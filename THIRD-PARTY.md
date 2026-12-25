@@ -17,6 +17,8 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `src/base/strings/base.strings.utf_string_conversions.pas` | `base/strings/utf_string_conversions.h`, `.cc` | BSD |
 | `src/base/strings/base.strings.utf_string_conversion_utils.pas` | `base/strings/utf_string_conversion_utils.h`, `.cc`; `base/third_party/icu/icu_utf.h` | BSD; the last one ICU's, see below |
 | `src/third_party/modp_b64/modp_b64.pas` | `third_party/modp_b64/modp_b64.h`, `.cc` | Nick Galbreath's, a BSD one: `licences/modp_b64.txt` |
+| `src/third_party/zlib/zlib.zutil.pas`, `zlib.inflate.pas`, `zlib.deflate.pas` | `third_party/zlib/zlib.h`, `zutil.*`, `adler32.c`, `crc32.c`; `inflate.*`, `inftrees.*`, `inffast.*`, `uncompr.c`; `deflate.*`, `trees.c`, `compress.c`, `contrib/optimizations/insert_string.h` | zlib's: `licences/zlib.txt` |
+| `src/third_party/zlib/google/compression_utils.pas`, `compression_utils_portable.pas` | `third_party/zlib/google/compression_utils.h`, `.cc`, `compression_utils_portable.h`, `.cc` | BSD |
 | `src/url/url.url_constants.pas` | `url/url_constants.h` | BSD |
 | `src/url/url.url_parse.*` | `url/third_party/mozilla/url_parse.h`, `.cc`, `url/url_parse_file.cc`, `url_parse_internal.h`, `url_file.h` | BSD, and Mozilla's, see below |
 | `src/url/url.url_canon*` | `url/url_canon.h`, `url_canon*.cc`, `url_canon_internal.h`, `url_canon_ip.h`, `url_features.cc` | BSD |
@@ -29,6 +31,8 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `tests/string_number_conversions_unittest.pas`, `string_util_unittest.pas`, `utf_string_conversions_unittest.pas` | those of the same names in `base/strings/`, and `utf_string_conversion_utils_unittest.cc` | BSD |
 | `tests/base64_unittest.pas`, `hash_unittest.pas`, `pickle_unittest.pas`, `rand_util_unittest.pas`, `token_unittest.pas`, `unguessable_token_unittest.pas` | those of the same names in `base/` and `base/hash/` | BSD |
 | `tests/url_parse_unittest.pas`, `url_canon_unittest.pas`, `url_util_unittest.pas`, `scheme_host_port_unittest.pas`, `origin_unittest.pas`, `gurl_unittest.pas` | those of the same names in `url/`, `origin_abstract_tests.h` and `gurl_abstract_tests.h` | BSD |
+| `tests/utils_unittest.pas`, `compression_utils_unittest.pas` | `third_party/zlib/contrib/tests/utils_unittest.cc`, `third_party/zlib/google/compression_utils_unittest.cc` | BSD |
+| `tests/infcover.pas` | `third_party/zlib/contrib/tests/infcover.cc` | zlib's |
 
 `url_parse` is based on a file of Mozilla's, and is under the Mozilla Public License 1.1, or the GNU GPL 2 or LGPL 2.1 or later: `licences/mozilla_url_parse.txt`.
 

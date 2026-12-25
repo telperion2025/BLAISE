@@ -14,7 +14,7 @@ trap 'rm -rf "$W"' EXIT
 run() { echo "$1 ..."; shift; "$@" >"$W/log" 2>&1 || { tail -30 "$W/log" >&2; exit 1; }; }
 
 echo "Fetching Free Pascal ..."
-curl -fsSL "https://gitlab.com/freepascal.org/fpc/source/-/archive/$FPC_COMMIT/fpc.tar.gz" | tar xz -C "$W" --strip-components=1
+curl -fsSL --retry 5 "https://gitlab.com/freepascal.org/fpc/source/-/archive/$FPC_COMMIT/fpc.tar.gz" | tar xz -C "$W" --strip-components=1
 cd "$W"
 run "Building the compiler for Intel" make all FPC="$(command -v ppcx64)" OVERRIDEVERSIONCHECK=1
 run "Installing it" make install INSTALL_PREFIX="$W/inst" FPC="$W/compiler/ppcx64"

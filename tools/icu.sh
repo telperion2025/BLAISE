@@ -10,7 +10,7 @@ S=upstream/icu-$ICU; D=${BLAISE_FPC:-$HOME/.blaise-fpc}; T=src/third_party/icu
 mkdir -p "$S"
 while read -r sum f; do
   o=$S/$(basename "$f")
-  [ -f "$o" ] || curl -fsSL -o "$o" "https://raw.githubusercontent.com/unicode-org/icu/release-$ICU/icu4c/source/data/unidata/$f"
+  [ -f "$o" ] || curl -fsSL --retry 5 --retry-all-errors -o "$o" "https://raw.githubusercontent.com/unicode-org/icu/release-$ICU/icu4c/source/data/unidata/$f"
   echo "$sum  $o" | sha256sum -c --quiet
 done <<'SUMS'
 bccc5a5ca1baea3de767e8266d59ffa13ff99595bea37ca82415851386f57dbd ppucd.txt

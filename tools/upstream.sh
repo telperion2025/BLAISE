@@ -8,6 +8,6 @@ cd "$(dirname "$0")/.."
 [ $# -gt 0 ] || { echo "usage: upstream.sh path-in-chromium ..." >&2; exit 1; }
 for f; do
   o=upstream/$CHROMIUM/$f
-  [ -f "$o" ] || curl -fsSL --create-dirs -o "$o" "https://raw.githubusercontent.com/chromium/chromium/$CHROMIUM/$f"
+  [ -f "$o" ] || curl -fsSL --retry 5 --retry-all-errors --create-dirs -o "$o" "https://raw.githubusercontent.com/chromium/chromium/$CHROMIUM/$f"
   echo "$o"
 done
