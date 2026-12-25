@@ -34,4 +34,4 @@ jobs:
       - name: Are the names and the tests for HTML Chromium's?
         run: tools/names.py --check && tools/css.py --check && tools/html5lib.py --check
       - name: Is the reference still what Chromium 150 does?
-        run: tools/reference.py --check
+        run: tools/reference.py --check && tools/css_values.py --check

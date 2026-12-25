@@ -115,6 +115,8 @@ type
     class function CreateSpaceSeparated: TCSSValueList; static;
     class function CreateCommaSeparated: TCSSValueList; static;
     class function CreateSlashSeparated: TCSSValueList; static;
+    { of those that are not nil }
+    class function SpaceSeparatedOf(const Values: array of TCSSValue): TCSSValueList; static;
     procedure Trace(Visitor: TVisitor); override;
     procedure Append(Value: TCSSValue);
     { was there one? }
@@ -139,6 +141,20 @@ type
     constructor Create(FunctionType: TCSSValueID; Separator: TCSSValueListSeparator = TCSSValueListSeparator.kComma);
     function CssText: UnicodeString; override;
     property FunctionType: TCSSValueID read FFunctionType;
+  end;
+
+  { a value that is made of others, of which some may be nil. Where a class adds more, it extends Equals_ }
+  TCSSCompoundValue = class(TCSSValue)
+  private
+    FParts: TCSSValues;
+  protected
+    function Equals_(Other: TCSSValue): Boolean; override;
+    function GetPart(Index: LongInt): TCSSValue; inline;
+    procedure SetPart(Index: LongInt; Value: TCSSValue); inline;
+    constructor CreateOf(const Parts: array of TCSSValue);
+  public
+    procedure Trace(Visitor: TVisitor); override;
+    function HasRandomFunctions: Boolean; override;
   end;
 
   TIdenticalValuesPolicy = (kDropIdenticalValues, kKeepIdenticalValues);
@@ -335,6 +351,14 @@ begin
   Result := TCSSValueList.Create(TCSSValueListSeparator.kSlash);
 end;
 
+class function TCSSValueList.SpaceSeparatedOf(const Values: array of TCSSValue): TCSSValueList;
+var Value: TCSSValue;
+begin
+  Result := TCSSValueList.Create(TCSSValueListSeparator.kSpace);
+  for Value in Values do
+    if Value <> nil then Result.Append(Value);
+end;
+
 procedure TCSSValueList.Trace(Visitor: TVisitor);
 var I: SizeInt;
 begin
@@ -440,6 +464,50 @@ end;
 function TCSSFunctionValue.CssText: UnicodeString;
 begin
   Result := GetCSSValueName(FFunctionType) + '(' + inherited CssText + ')';
+end;
+
+{ TCSSCompoundValue }
+
+constructor TCSSCompoundValue.CreateOf(const Parts: array of TCSSValue);
+var I: SizeInt;
+begin
+  inherited Create;
+  SetLength(FParts, Length(Parts));
+  for I := 0 to High(Parts) do FParts[I] := Parts[I];
+end;
+
+function TCSSCompoundValue.GetPart(Index: LongInt): TCSSValue;
+begin
+  Result := FParts[Index];
+end;
+
+procedure TCSSCompoundValue.SetPart(Index: LongInt; Value: TCSSValue);
+begin
+  FParts[Index] := Value;
+end;
+
+function TCSSCompoundValue.Equals_(Other: TCSSValue): Boolean;
+var I: SizeInt; Others: TCSSValues;
+begin
+  Others := TCSSCompoundValue(Other).FParts;
+  if Length(FParts) <> Length(Others) then Exit(False);
+  for I := 0 to High(FParts) do
+    if not Same(FParts[I], Others[I]) then Exit(False);
+  Result := True;
+end;
+
+procedure TCSSCompoundValue.Trace(Visitor: TVisitor);
+var Part: TCSSValue;
+begin
+  for Part in FParts do Visitor.Trace(Part);
+end;
+
+function TCSSCompoundValue.HasRandomFunctions: Boolean;
+var Part: TCSSValue;
+begin
+  for Part in FParts do
+    if (Part <> nil) and Part.HasRandomFunctions then Exit(True);
+  Result := False;
 end;
 
 { TCSSValuePair }

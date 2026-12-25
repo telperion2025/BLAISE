@@ -52,8 +52,11 @@ type
     { an angle with percentages }
     kCalcPercentAngle,
     kCalcOther);
+  TCalculationResultCategories = set of TCalculationResultCategory;
 
   TCSSNumericLiteralValue = class;
+
+  TCSSMathExpressionNode = class;
 
   TCSSPrimitiveValue = class(TCSSValue)
   protected
@@ -65,6 +68,10 @@ type
   public
     { what becomes a TCSSNumericLiteralValue or a TCSSMathFunctionValue }
     class function CreateFromLength(const Length: TLength; Zoom: Single): TCSSPrimitiveValue; static;
+    function ToMathExpressionNode: TCSSMathExpressionNode;
+    { Value less this one, worked out if that is possible }
+    function SubtractFrom(Value: Double; UnitType: TUnitType): TCSSPrimitiveValue;
+    function MultipliedBy(Number: Double): TCSSPrimitiveValue;
 
     function IsNumber: Boolean; virtual; abstract;
     { calc() may come to a number where one without a fraction is needed }
@@ -488,6 +495,33 @@ begin
 end;
 
 { TCSSPrimitiveValue }
+
+function TCSSPrimitiveValue.ToMathExpressionNode: TCSSMathExpressionNode;
+begin
+  if Self is TCSSMathFunctionValue then Result := TCSSMathFunctionValue(Self).ExpressionNode
+  else Result := TCSSMathExpressionNumericLiteral.Create(TCSSNumericLiteralValue(Self));
+end;
+
+{ nil for nil }
+function ValueOfNode(Node: TCSSMathExpressionNode): TCSSPrimitiveValue;
+begin
+  if Node = nil then Exit(nil);
+  if Node is TCSSMathExpressionNumericLiteral then
+    Result := TCSSNumericLiteralValue.Create(Node.DoubleValue, Node.ResolvedUnitType)
+  else Result := TCSSMathFunctionValue.Create(Node, TCSSValueRange.kAll);
+end;
+
+function TCSSPrimitiveValue.SubtractFrom(Value: Double; UnitType: TUnitType): TCSSPrimitiveValue;
+begin
+  Result := ValueOfNode(TCSSMathExpressionOperation.CreateArithmeticOperationSimplified(
+    TCSSMathExpressionNumericLiteral.Create(Value, UnitType), ToMathExpressionNode, TCalculationOperator.kSubtract));
+end;
+
+function TCSSPrimitiveValue.MultipliedBy(Number: Double): TCSSPrimitiveValue;
+begin
+  Result := ValueOfNode(TCSSMathExpressionOperation.CreateArithmeticOperationSimplified(ToMathExpressionNode,
+    TCSSMathExpressionNumericLiteral.Create(Number, TUnitType.kNumber), TCalculationOperator.kMultiply));
+end;
 
 class function TCSSPrimitiveValue.CreateFromLength(const Length: TLength; Zoom: Single): TCSSPrimitiveValue;
 var

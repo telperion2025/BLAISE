@@ -107,6 +107,28 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/css/blink.css_value.pas` | `css_value.h`, `.cc`, `css_identifier_value.*`, `css_custom_ident_value.*`, `css_string_value.*`, `css_value_list.*`, `css_value_pair.*`, `css_function_value.h`, `css_inherited_value.*` and the like, `css_value_pool.h`. LGPL 2 |
 | `core/css/blink.css_primitive_value.pas` | `css_primitive_value.h`, `.cc`, `css_numeric_literal_value.*`, `css_math_function_value.*`, `css_math_expression_node.*`, `css_math_operator.*`. LGPL 2, BSD |
 | `core/css/blink.css_math_expression_node_parser.pas` | the parser in `css_math_expression_node.cc`. BSD |
+| `core/css/blink.css_basic_shape_values.pas` | `css/css_basic_shape_values.h` and `.cc`. BSD: `licences/blink-apple.txt` |
+| `core/css/blink.css_color_value.pas` | `css/css_color.*`, `css_unresolved_color_value.*`, `css_relative_color_value.*`, `css_color_mix_value.*`, `css_contrast_color_value.*`, `css_initial_color_value.*`, `css_light_dark_value_pair.*`, `color_function.h` and `properties/css_color_function_parser.*`. BSD |
+| `core/css/blink.css_grid_values.pas` | `css/css_bracketed_value_list.*`, `css_grid_auto_repeat_value.*`, `css_grid_integer_repeat_value.*` and `css_grid_template_areas_value.*`. BSD: `licences/blink-apple.txt` |
+| `core/css/blink.css_image_values.pas` | `css/css_url_data.*`, `css_uri_value.*`, `css_image_value.*`, `css_cursor_image_value.*`, `css_image_set_value.*`, `css_image_set_option_value.*`, `css_image_set_type_value.*`, `css_crossfade_value.*`, `css_image_generator_value.*` and `css_gradient_value.*`. LGPL 2 |
+| `core/css/blink.css_property_value.pas` | `css/css_property_value.h`, `css_pending_system_font_value.*` and `css_initial_value.*`. LGPL 2 |
+| `core/css/blink.css_syntax_definition.pas` | `css/css_syntax_component.h`, `css/css_syntax_definition.*` and `css/css_attr_type.*`. BSD |
+| `core/css/blink.css_unparsed_values.pas` | `css/css_variable_data.*`, `css/css_unparsed_declaration_value.*`, `css/css_pending_substitution_value.*`, `css/css_invalid_variable_value.*` and `css/css_cyclic_variable_value.*`. BSD |
+| `core/css/blink.css_values.pas` | `css/css_quad_value.*`, `css_counter_value.*`, `css_counter_content_value.*`, `css_content_distribution_value.*`, `css_repeat_style_value.*`, `css_border_image_slice_value.*`, `css_reflect_value.*`, `css_ratio_value.*`, `css_shadow_value.*`, `css_superellipse_value.*`, `css_font_family_value.*`, `css_font_feature_value.*`, `css_font_variation_value.*`, `css_font_style_range_value.*`, `css_palette_mix_value.*`, `css_axis_value.*`, `css_repeat_value.*` and `css_timing_function_value.*`. LGPL 2 |
+| `core/css/blink.ua_counter_style_map.pas` | `css/ua_counter_style_map.cc`. BSD |
+| `core/css/parser/blink.css_parser_fast_paths.pas` | `css/parser/css_parser_fast_paths.h` and `.cc`. BSD |
+| `core/css/parser/blink.css_property_parser.pas` | `css/parser/css_property_parser.*`. BSD |
+| `core/css/parser/blink.css_variable_parser.pas` | `css/parser/css_variable_parser.*`. BSD |
+| `core/css/properties/blink.css_longhands.pas` | `css/properties/longhands/longhands_custom.cc` and `css/properties/css_parsing_utils.cc`. BSD |
+| `core/css/properties/blink.css_parsing_utils.pas` | `css/properties/css_parsing_utils.h` and `.cc` and `css_color_function_parser.h` and `.cc`. BSD |
+| `core/css/properties/blink.css_parsing_utils_effects.pas` | `css/properties/css_parsing_utils.h` and `.cc`. BSD |
+| `core/css/properties/blink.css_parsing_utils_images.pas` | `css/properties/css_parsing_utils.h` and `.cc`. BSD |
+| `core/css/properties/blink.css_parsing_utils_layout.pas` | `css/properties/css_parsing_utils.h` and `.cc`. BSD |
+| `core/css/properties/blink.css_parsing_utils_text.pas` | `css/properties/css_parsing_utils.h` and `.cc` and `css/parser/font_variant_*_parser.*`. BSD |
+| `core/css/properties/blink.css_shorthands.pas` | `css/properties/shorthands/shorthands_custom.cc`, `css/properties/css_parsing_utils.cc` and the InitialValue functions of `css/properties/longhands/longhands_custom.cc`. BSD |
+| `core/style/blink.grid_area.pas` | `style/grid_area.h`. BSD: `licences/blink-apple.txt` |
+| `tests/css_variable_parser_unittest.pas` | `core/css/parser/css_variable_parser_test.cc`, `core/css/css_syntax_definition_test.cc`, `core/css/css_attr_type_test.cc`. BSD |
+| `tests/css_values_data.inc` | declarations from `css/` of the web-platform-tests: `licences/web-platform-tests.txt`. Made by `tools/css_values.py` |
 | `tests/html5lib_unittest.pas`, `html5lib_data.inc` | `html/syntax/parsing/` of the web-platform-tests: `licences/web-platform-tests.txt`. The data is from html5lib, made by `tools/html5lib.py`: `licences/html5lib-tests.txt` |
 
 BoringSSL is under the Apache License 2.0. Look at the head of a file before porting it.

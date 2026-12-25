@@ -13,7 +13,7 @@ unit blink.css_parser_context;
 
 interface
 
-uses blink.heap, blink.atomic_string, blink.hash_map, blink.css_parser_mode;
+uses base.strings.string_view, url.gurl, blink.heap, blink.atomic_string, blink.hash_map, blink.css_parser_mode;
 
 type
   { does not change once it is made }
@@ -21,10 +21,18 @@ type
   private
     FMode: TCSSParserMode;
     FIsHTMLDocument: Boolean;
+    FBaseUrl: TGURL;
   public
-    constructor Create(AMode: TCSSParserMode; AIsHTMLDocument: Boolean = False);
+    constructor Create(AMode: TCSSParserMode; AIsHTMLDocument: Boolean = False); overload;
+    { ABaseUrl: that of the style sheet }
+    constructor Create(AMode: TCSSParserMode; AIsHTMLDocument: Boolean; const ABaseUrl: TGURL); overload;
     { the same with another mode }
     function WithMode(AMode: TCSSParserMode): TCSSParserContext;
+    { is it for elements, so that they can have a part in values? }
+    function InElementContext: Boolean;
+    { an empty address stays empty }
+    function CompleteNonEmptyUrl(const Url: UnicodeString): UnicodeString;
+    property BaseUrl: TGURL read FBaseUrl;
     property Mode: TCSSParserMode read FMode;
     { then names of elements and attributes are the same in capitals }
     property IsHTMLDocument: Boolean read FIsHTMLDocument;
@@ -55,9 +63,28 @@ begin
   FIsHTMLDocument := AIsHTMLDocument;
 end;
 
+constructor TCSSParserContext.Create(AMode: TCSSParserMode; AIsHTMLDocument: Boolean; const ABaseUrl: TGURL);
+begin
+  Create(AMode, AIsHTMLDocument);
+  FBaseUrl := ABaseUrl;
+end;
+
+function TCSSParserContext.InElementContext: Boolean;
+begin
+  Result := not (FMode in [kCSSFontFaceRuleMode, kCSSPropertyRuleMode, kCSSFontPaletteValuesRuleMode,
+    kCSSCounterStyleRuleMode]);
+end;
+
+function TCSSParserContext.CompleteNonEmptyUrl(const Url: UnicodeString): UnicodeString;
+begin
+  if Url = '' then Result := ''
+  else if FBaseUrl.IsValid then Result := FBaseUrl.Resolve(SV(Url)).PossiblyInvalidSpec
+  else Result := TGURL.Create(SV(Url)).PossiblyInvalidSpec;
+end;
+
 function TCSSParserContext.WithMode(AMode: TCSSParserMode): TCSSParserContext;
 begin
-  if AMode = FMode then Result := Self else Result := TCSSParserContext.Create(AMode, FIsHTMLDocument);
+  if AMode = FMode then Result := Self else Result := TCSSParserContext.Create(AMode, FIsHTMLDocument, FBaseUrl);
 end;
 
 constructor TCSSNamespaces.Create;
