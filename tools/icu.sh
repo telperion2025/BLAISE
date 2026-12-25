@@ -10,12 +10,14 @@ S=upstream/icu-$ICU; D=${BLAISE_FPC:-$HOME/.blaise-fpc}; T=src/third_party/icu
 mkdir -p "$S"
 while read -r sum f; do
   o=$S/$(basename "$f")
-  [ -f "$o" ] || curl -fsSL --retry 5 --retry-all-errors -o "$o" "https://raw.githubusercontent.com/unicode-org/icu/release-$ICU/icu4c/source/data/unidata/$f"
+  [ -f "$o" ] || curl -fsSL --retry 5 --retry-all-errors -o "$o" "https://raw.githubusercontent.com/unicode-org/icu/release-$ICU/icu4c/source/$f"
   echo "$sum  $o" | sha256sum -c --quiet
 done <<'SUMS'
-bccc5a5ca1baea3de767e8266d59ffa13ff99595bea37ca82415851386f57dbd ppucd.txt
-a274f51047c087e5190792ec3a3bea9dff6dfd7155f61f88b2c476205f460c92 norm2/nfc.txt
-e833f817eaefbb4949620c2f8a4510746eaa48f1ed239cb1d3893af2770dd035 norm2/uts46.txt
+bccc5a5ca1baea3de767e8266d59ffa13ff99595bea37ca82415851386f57dbd data/unidata/ppucd.txt
+a274f51047c087e5190792ec3a3bea9dff6dfd7155f61f88b2c476205f460c92 data/unidata/norm2/nfc.txt
+e833f817eaefbb4949620c2f8a4510746eaa48f1ed239cb1d3893af2770dd035 data/unidata/norm2/uts46.txt
+911b76cdee1723f681fcee98994bc09b8f32a4b8f4d00461ad0bed810ec86cea common/unicode/uchar.h
+293adf40390583c1c5394d3dc1794ed1669e8356cdf292ca5eaac145a2a5d1e0 common/unicode/uscript.h
 SUMS
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT

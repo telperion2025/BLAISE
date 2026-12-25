@@ -3,11 +3,12 @@
 
     tools/reference.py            writes tests/expected/<page>.png and .json
     tools/reference.py --check    only says whether they are still the same
+    tools/reference.py --browser  fetches Chromium and says where it is
 
 The .json has the place and size of every box: tag, id, x, y, width, height.
 Chromium comes from Google's builds for testing, the font Ahem from
 Chromium's own tests; both are fetched once, into build/ and upstream/.
-They serve for comparison only: nothing of them goes into BLAISE.
+They serve for comparison; only tools/breaks.sh takes ICU's data from it.
 Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
 """
 import base64, functools, http.server, json, os, struct, subprocess, sys, tempfile, threading, urllib.request, zipfile, zlib
@@ -154,6 +155,9 @@ class Chromium:
 
 
 def main():
+    if sys.argv[1:] == ['--browser']:
+        print(browser())
+        return
     check = sys.argv[1:] == ['--check']
     if sys.argv[1:] and not check:
         sys.exit(__doc__)

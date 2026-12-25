@@ -49,7 +49,14 @@ Chromium has parts of its own from others. These come from [ICU](https://icu.uni
 | `src/third_party/icu/icu.punycode.pas` | `source/common/punycode.cpp` |
 | `src/third_party/icu/icu.uts46.pas` | `source/common/uts46.cpp` |
 | `src/third_party/icu/icu.uchar.pas`, `icu.normalizer2.pas` | Written for BLAISE, to answer as `uchar.h` and `normalizer2.h` do |
-| `src/third_party/icu/icu.uchar_data.inc`, `icu.normalizer2_data.inc` | Made by `tools/icu.sh` from `icu4c/source/data/unidata/ppucd.txt`, `norm2/nfc.txt` and `norm2/uts46.txt` |
+| `src/third_party/icu/icu.uscript.pas` | Written for BLAISE, to answer as `uscript.h` does |
+| `src/third_party/icu/icu.uchar_data.inc`, `icu.normalizer2_data.inc`, `icu.uscript_data.inc`, `icu.ucase_data.inc` | Made by `tools/icu.sh` from `icu4c/source/data/unidata/ppucd.txt`, `norm2/nfc.txt` and `norm2/uts46.txt` |
+| `src/third_party/icu/icu.ublock_codes.inc`, `icu.uscript_codes.inc` | Made by `tools/icu.sh` from `source/common/unicode/uchar.h` and `uscript.h` |
+| `src/third_party/icu/icu.ucase.pas` | `source/common/ucase.cpp` |
+| `src/third_party/icu/icu.casemap.pas`, `icu.casemap_greek.inc` | `source/common/ustrcase.cpp`, `edits.h` |
+| `src/third_party/icu/icu.ubidi.pas` | `source/common/ubidi.cpp`, `ubidiln.cpp` |
+| `src/third_party/icu/icu.brkiter.pas` | `source/common/rbbi.cpp`, `rbbi_cache.cpp`, `brkiter.cpp`, `dictbe.cpp`, `brkeng.cpp`, `dictionarydata.cpp`, `ucptrie.cpp`, `bytestrie.cpp` |
+| `src/third_party/icu/icu.brkiter_rules.inc`, `icu.brkiter_dictionaries.inc` | Taken by `tools/breaks.sh` from the `icudtl.dat` that comes with Chromium. The Lao and Burmese dictionaries, and some words of the test, have licences of their own, which are in the same file |
 
 `src/third_party/icu/icu.ucnv.pas` was written for BLAISE as well. Its tables, `icu.ucnv_data.inc`, are made by `tools/encodings.sh` from the indexes of the [WHATWG's Encoding Standard](https://encoding.spec.whatwg.org/), under a BSD licence: `licences/whatwg_encoding.txt`.
 

@@ -1,11 +1,12 @@
-{ icu.ucnv - from Unicode to the character set of a web page. Written for BLAISE,
+{ icu.ucnv - between Unicode and the character set of a web page. Written for BLAISE,
   to do what ucnv.h of ICU 78.3 does with the character sets that Chromium
   gives it, which are those of the WHATWG's Encoding Standard. The tables are
   made from that by tools/encodings.sh. Copyright (c) 2026 telperion2025. BSD
   licence, see LICENSE; for the tables licences/whatwg_encoding.txt.
 
   What is different from ICU:
-  - Only the way from Unicode is here so far. Reading pages needs the other.
+  - To Unicode there are only the sets with one byte for each character. For
+    all others Blink has decoders of its own.
   - The names are the standard's, so iso-8859-1 is windows-1252, for one.
   - UTF-16 and "replacement" give UTF-8, as nothing is ever sent in them.
   - Half of a surrogate pair becomes U+FFFD. ICU stops there, if only what to do
@@ -16,7 +17,7 @@ unit icu.ucnv;
 
 interface
 
-uses base.strings.string_view;
+uses base.containers.span, base.strings.string_view;
 
 type
   { What to write for a character that is not in the set. It has to be ASCII. }
@@ -31,6 +32,10 @@ type
     { Adds to Output. Each call is a text of its own. }
     procedure FromUnicode(const Input: TStringView16; Unassigned: TUnassignedCallback; var Output: RawByteString);
       virtual; abstract;
+    { Only for sets with one byte for each character. Adds to Output, with
+      U+FFFD for bytes that stand for nothing. False if there are any; with
+      StopOnError it ends before the first. }
+    function ToUnicode(const Input: TByteSpan; StopOnError: Boolean; var Output: UnicodeString): Boolean; virtual;
   end;
 
 { nil if there is no such set. Whoever calls this frees it. }
@@ -69,6 +74,7 @@ type
     FTable: Integer;
   public
     function Encode(Code: LongWord; var Output: RawByteString): Boolean; override;
+    function ToUnicode(const Input: TByteSpan; StopOnError: Boolean; var Output: UnicodeString): Boolean; override;
   end;
 
   TGb18030Converter = class(TSimpleConverter)
@@ -197,6 +203,14 @@ begin
   Result := Code;
 end;
 
+{ UConverter }
+
+function UConverter.ToUnicode(const Input: TByteSpan; StopOnError: Boolean; var Output: UnicodeString): Boolean;
+begin
+  CHECK(False);
+  Result := False;
+end;
+
 { TSimpleConverter }
 
 procedure TSimpleConverter.FromUnicode(const Input: TStringView16; Unassigned: TUnassignedCallback;
@@ -246,6 +260,34 @@ begin
       Exit(True);
     end;
   Result := False;
+end;
+
+function TSingleByteConverter.ToUnicode(const Input: TByteSpan; StopOnError: Boolean;
+  var Output: UnicodeString): Boolean;
+var
+  i, N: SizeInt;
+  Code: Word;
+begin
+  Result := True;
+  N := Length(Output);
+  SetLength(Output, N + Input.Len);
+  for i := 0 to Input.Len - 1 do
+  begin
+    Code := Input[i];
+    if Code >= $80 then
+      Code := kSingleByte[FTable, Code - $80];
+    { the table has 0 for them }
+    if (Code = 0) and (Input[i] <> 0) then
+    begin
+      Result := False;
+      if StopOnError then
+        Break;
+      Code := kReplacementCharacter;
+    end;
+    Inc(N);
+    Output[N] := WideChar(Code);
+  end;
+  SetLength(Output, N);
 end;
 
 function TGb18030Converter.Encode(Code: LongWord; var Output: RawByteString): Boolean;
