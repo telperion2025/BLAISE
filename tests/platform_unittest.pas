@@ -1,4 +1,5 @@
-{ platform_unittest - does the system give what blaise.platform promises?
+{ platform_unittest - does the system give what blaise.platform promises, and
+  the compiler what it should?
   Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit platform_unittest;
 
@@ -90,8 +91,38 @@ begin
   EXPECT_TRUE(PlatformUnmap(p, PAGE));
 end;
 
+type
+  TOwn = class
+    Previous, Next: TOwn;
+  end;
+
+  TOwner = class
+    Root: TOwn;
+    constructor Create;
+  end;
+
+constructor TOwner.Create;
+begin
+  inherited Create;
+  Root := TOwn.Create;
+  Root.Next := Root;
+  { at the same offset as Root itself }
+  Root.Previous := Root;
+end;
+
+{ An assignment that Free Pascal loses without tools/fpc.patch }
+procedure OwnField;
+var Owner: TOwner;
+begin
+  Owner := TOwner.Create;
+  EXPECT_TRUE(Owner.Root.Previous = Owner.Root, 'this compiler does not have tools/fpc.patch');
+  Owner.Root.Free;
+  Owner.Free;
+end;
+
 procedure RegisterTests;
 begin
+  TEST('CompilerTest', 'OwnField', OwnField);
   TEST('Platform', 'Clock', @Clock);
   TEST('Platform', 'Chance', @Chance);
   TEST('Platform', 'Memory', @Memory);

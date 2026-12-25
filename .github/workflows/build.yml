@@ -13,11 +13,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install what setup.sh names
-        run: sudo apt-get update -q && sudo apt-get install -qy fpc binutils binutils-aarch64-linux-gnu make curl qemu-user-static
+        run: sudo apt-get update -q && sudo apt-get install -qy fpc binutils binutils-aarch64-linux-gnu make curl patch qemu-user-static
       - uses: actions/cache@v4
         with:
           path: ~/.blaise-fpc
-          key: fpc-${{ runner.os }}-${{ hashFiles('versions.sh', 'tools/setup.sh') }}
+          key: fpc-${{ runner.os }}-${{ hashFiles('versions.sh', 'tools/setup.sh', 'tools/fpc.patch') }}
       - run: tools/setup.sh
       - name: Unit tests on Intel
         run: ./build.sh linux x86_64 && build/linux-x86_64/unittests

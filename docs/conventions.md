@@ -26,6 +26,13 @@
 | a parameter `T*` for a result | `out`, or `var` where the original leaves it alone at times |
 | `BUILDFLAG(IS_WIN)` | `{$ifdef WINDOWS}`. What is behind it is ported too |
 | a feature that can be switched | a variable with the value it has in this version |
+| `BindOnce`, `BindRepeating` | an anonymous procedure, or a method as it is: `TClosure`, `TCallback<A>` |
+| `BindOnce(&TFoo::Bar, weak_factory_.GetWeakPtr())` | `BindWeak(FFactory.GetRef, Bar)` |
+| `std::move(callback).Run()` | `RunOnce(Callback)` |
+| `flat_map`, `flat_set` | `TFlatMap`, `TFlatSet` |
+| `EnumSet` | Pascal's own `set of` |
+| `base::HeapArray` | a dynamic array |
+| `StringPrintf` | `Format`, or `+` |
 | `CHECK` | a runtime error, in every build. `EXPECT_CHECK_DEATH` of the tests catches it |
 | `x / 0.0` | infinity, as in C++: `blaise.platform` turns the errors off that Pascal would make of it |
 
@@ -45,8 +52,15 @@ So where it matters when an object is freed, and with weak pointers, locks and `
 
 A function may be given the variable that its result goes to: `u := u.Resolve(s)`. The original relies on the two being different, so in a port `Result` is written last.
 
+## Threads
+
+There are none yet: GIOCONDA's programs cannot have any. Everything runs in one queue of tasks, `TSingleThreadTaskExecutor`, and what Chromium gives to other threads is posted there too. So locks, `Thread`, `WaitableEvent` and the thread pool are not ported, and whatever takes long must be done in parts. Threads come with milestone 7, on the systems that have them; a unit that is ported before says at its top what it would then need.
+
 ## Traps
 
+- An anonymous procedure captures variables, not their values. In a loop, let a function make it, whose parameters are its own.
+- A new object given straight to a `const` parameter of an interface type is never freed. Give it to a variable first.
+- Fields and variables of simple types are not 0 in a record or `object` on the stack. A `class operator Initialize` sets them.
 - `Double(x)` of a `QWord` converts the number. For its bits there is `base.bit_cast`.
 - `$FFFFFFFFFFFFFFFF` is a signed number, -1. Write `QWord($FFFFFFFFFFFFFFFF)`.
 - A comment `{ }` within a comment goes on until both are closed, so no sets like `{h,cc}` in one.
@@ -62,4 +76,4 @@ A function may be given the variable that its result goes to: `u := u.Resolve(s)
 
 ## Changing a pinned version
 
-Free Pascal: only for a reason, in a commit of its own, with all tests run before and after. Chromium: not at all, except to a later 150 for a fix, and then every ported file that has changed is gone through.
+Free Pascal: only for a reason, and so with `tools/fpc.patch`, which corrects its compiler. It is done in a commit of its own, with all tests run before and after. Chromium: not at all, except to a later 150 for a fix, and then every ported file that has changed is gone through.

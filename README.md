@@ -4,7 +4,7 @@ A port of Chromium's browser engine to Pascal, to be compiled with Free Pascal. 
 
 There is no C or C++ in it, and it links to no library in those languages, except for the systems' own on macOS and Windows. Where the processor demands it there is a little assembly language.
 
-**There is no browser yet.** This is milestone 1, the foundations. So far there are the handling of text and numbers, web addresses, and names of computers in any language; compression is next.
+**There is no browser yet.** This is milestone 1, the foundations. So far there are the handling of text in any language, numbers and time, web addresses, compression, and the queue of tasks that everything will run in.
 
 ## What it is pinned to
 
@@ -12,7 +12,7 @@ There is no C or C++ in it, and it links to no library in those languages, excep
 | --- | --- | --- |
 | Chromium | 150.0.7871.323 | The one that is ported |
 | Chromium for testing | 150.0.7871.124 | The nearest one that Google publishes as a program, to compare with |
-| Free Pascal | 3.3.1, commit `0c256cb2` | The releases lack closures and vector instructions for ARM |
+| Free Pascal | 3.3.1, commit `0c256cb2` | The releases lack closures and vector instructions for ARM. `tools/fpc.patch` corrects an error in its optimiser |
 | ICU | 78.3 | The one in this Chromium. Our tables of characters are made from its data |
 | WHATWG's Encoding Standard | commit `12e5ae95` | The character sets of web pages, as Chromium has them |
 

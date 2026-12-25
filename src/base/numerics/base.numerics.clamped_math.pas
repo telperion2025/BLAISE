@@ -5,13 +5,67 @@
   copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
 
   What is different here:
-  - The original has templates for all kinds of numbers, and a class with
-    operators. These are functions, for Int64 and Double. }
+  - The functions are for Int64 and Double only.
+  - A result of TClampedNumeric has the same kind as the number it comes from,
+    also if the other number is of a wider kind. In the original it has the
+    wider one. Numbers with a point are not here; they have infinity. }
 unit base.numerics.clamped_math;
 
-{$mode delphi}{$H+}{$Q-}{$R-}
+{$mode delphi}{$H+}{$Q-}{$R-}{$scopedenums on}
+{ whether T has a sign is known when it is compiled }
+{$warn 6018 off}
 
 interface
+
+uses base.numerics.safe_conversions;
+
+type
+  { T is a whole number of any size }
+  TClampedNumeric<T> = record
+  private
+    FValue: T;
+    function Wide: TWideNumber; inline;
+  public
+    class operator Initialize(var X: TClampedNumeric<T>);
+    class operator Implicit(A: Int64): TClampedNumeric<T>;
+    class operator Implicit(A: QWord): TClampedNumeric<T>;
+    class operator Implicit(A: Double): TClampedNumeric<T>;
+    function RawValue: T; inline;
+    function Abs: TClampedNumeric<T>;
+    function Max(const B: TClampedNumeric<T>): TClampedNumeric<T>;
+    function Min(const B: TClampedNumeric<T>): TClampedNumeric<T>;
+    class operator Add(const A, B: TClampedNumeric<T>): TClampedNumeric<T>;
+    class operator Add(const A: TClampedNumeric<T>; B: Int64): TClampedNumeric<T>;
+    class operator Add(const A: TClampedNumeric<T>; B: QWord): TClampedNumeric<T>;
+    class operator Add(A: Int64; const B: TClampedNumeric<T>): TClampedNumeric<T>;
+    class operator Subtract(const A, B: TClampedNumeric<T>): TClampedNumeric<T>;
+    class operator Subtract(const A: TClampedNumeric<T>; B: Int64): TClampedNumeric<T>;
+    class operator Subtract(const A: TClampedNumeric<T>; B: QWord): TClampedNumeric<T>;
+    class operator Subtract(A: Int64; const B: TClampedNumeric<T>): TClampedNumeric<T>;
+    class operator Multiply(const A, B: TClampedNumeric<T>): TClampedNumeric<T>;
+    class operator Multiply(const A: TClampedNumeric<T>; B: Int64): TClampedNumeric<T>;
+    class operator Multiply(const A: TClampedNumeric<T>; B: QWord): TClampedNumeric<T>;
+    class operator Multiply(A: Int64; const B: TClampedNumeric<T>): TClampedNumeric<T>;
+    class operator IntDivide(const A, B: TClampedNumeric<T>): TClampedNumeric<T>;
+    class operator IntDivide(const A: TClampedNumeric<T>; B: Int64): TClampedNumeric<T>;
+    class operator IntDivide(const A: TClampedNumeric<T>; B: QWord): TClampedNumeric<T>;
+    class operator IntDivide(A: Int64; const B: TClampedNumeric<T>): TClampedNumeric<T>;
+    class operator Modulus(const A, B: TClampedNumeric<T>): TClampedNumeric<T>;
+    class operator Modulus(const A: TClampedNumeric<T>; B: Int64): TClampedNumeric<T>;
+    class operator Modulus(const A: TClampedNumeric<T>; B: QWord): TClampedNumeric<T>;
+    class operator Modulus(A: Int64; const B: TClampedNumeric<T>): TClampedNumeric<T>;
+    { of B only as many bits count as A has }
+    class operator BitwiseAnd(const A, B: TClampedNumeric<T>): TClampedNumeric<T>;
+    class operator BitwiseAnd(const A: TClampedNumeric<T>; B: Int64): TClampedNumeric<T>;
+    class operator BitwiseOr(const A, B: TClampedNumeric<T>): TClampedNumeric<T>;
+    class operator BitwiseOr(const A: TClampedNumeric<T>; B: Int64): TClampedNumeric<T>;
+    class operator BitwiseXor(const A, B: TClampedNumeric<T>): TClampedNumeric<T>;
+    class operator BitwiseXor(const A: TClampedNumeric<T>; B: Int64): TClampedNumeric<T>;
+    class operator LeftShift(const A: TClampedNumeric<T>; Shift: LongWord): TClampedNumeric<T>;
+    class operator RightShift(const A: TClampedNumeric<T>; Shift: LongWord): TClampedNumeric<T>;
+    class operator LogicalNot(const A: TClampedNumeric<T>): TClampedNumeric<T>;
+    class operator Negative(const A: TClampedNumeric<T>): TClampedNumeric<T>;
+  end;
 
 function ClampAdd(A, B: Int64): Int64; inline;
 function ClampSub(A, B: Int64): Int64; inline;
@@ -33,6 +87,262 @@ function SaturatedInt64(A: Double): Int64;
 function SaturatedInt(A: Int64): LongInt; inline;
 
 implementation
+
+uses base.numerics.checked_math;
+
+{ ------------------------------------------------- TClampedNumeric --- }
+
+function TClampedNumeric<T>.Wide: TWideNumber;
+begin
+  if T(-1) < T(0) then Result := base.numerics.safe_conversions.Wide(Int64(FValue))
+  else Result := base.numerics.safe_conversions.Wide(QWord(FValue));
+end;
+
+class operator TClampedNumeric<T>.Initialize(var X: TClampedNumeric<T>);
+begin
+  X.FValue := T(0);
+end;
+
+class operator TClampedNumeric<T>.Implicit(A: Int64): TClampedNumeric<T>;
+begin
+  Result.FValue := saturated_cast<T>(A);
+end;
+
+class operator TClampedNumeric<T>.Implicit(A: QWord): TClampedNumeric<T>;
+begin
+  Result.FValue := saturated_cast<T>(A);
+end;
+
+class operator TClampedNumeric<T>.Implicit(A: Double): TClampedNumeric<T>;
+begin
+  Result.FValue := saturated_cast<T>(A);
+end;
+
+function TClampedNumeric<T>.RawValue: T;
+begin
+  Result := FValue;
+end;
+
+function TClampedNumeric<T>.Abs: TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  R := Wide;
+  R.Negative := False;
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+function TClampedNumeric<T>.Max(const B: TClampedNumeric<T>): TClampedNumeric<T>;
+begin
+  if FValue > B.FValue then Result := Self else Result := B;
+end;
+
+function TClampedNumeric<T>.Min(const B: TClampedNumeric<T>): TClampedNumeric<T>;
+begin
+  if FValue < B.FValue then Result := Self else Result := B;
+end;
+
+class operator TClampedNumeric<T>.Add(const A, B: TClampedNumeric<T>): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Plus, A.Wide, B.Wide, R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.Add(const A: TClampedNumeric<T>; B: Int64): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Plus, A.Wide, base.numerics.safe_conversions.Wide(B), R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.Add(const A: TClampedNumeric<T>; B: QWord): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Plus, A.Wide, base.numerics.safe_conversions.Wide(B), R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.Add(A: Int64; const B: TClampedNumeric<T>): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Plus, base.numerics.safe_conversions.Wide(A), B.Wide, R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.Subtract(const A, B: TClampedNumeric<T>): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Minus, A.Wide, B.Wide, R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.Subtract(const A: TClampedNumeric<T>; B: Int64): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Minus, A.Wide, base.numerics.safe_conversions.Wide(B), R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.Subtract(const A: TClampedNumeric<T>; B: QWord): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Minus, A.Wide, base.numerics.safe_conversions.Wide(B), R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.Subtract(A: Int64; const B: TClampedNumeric<T>): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Minus, base.numerics.safe_conversions.Wide(A), B.Wide, R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.Multiply(const A, B: TClampedNumeric<T>): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Times, A.Wide, B.Wide, R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.Multiply(const A: TClampedNumeric<T>; B: Int64): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Times, A.Wide, base.numerics.safe_conversions.Wide(B), R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.Multiply(const A: TClampedNumeric<T>; B: QWord): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Times, A.Wide, base.numerics.safe_conversions.Wide(B), R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.Multiply(A: Int64; const B: TClampedNumeric<T>): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Times, base.numerics.safe_conversions.Wide(A), B.Wide, R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.IntDivide(const A, B: TClampedNumeric<T>): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Divided, A.Wide, B.Wide, R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.IntDivide(const A: TClampedNumeric<T>; B: Int64): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Divided, A.Wide, base.numerics.safe_conversions.Wide(B), R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.IntDivide(const A: TClampedNumeric<T>; B: QWord): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Divided, A.Wide, base.numerics.safe_conversions.Wide(B), R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.IntDivide(A: Int64; const B: TClampedNumeric<T>): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Divided, base.numerics.safe_conversions.Wide(A), B.Wide, R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.Modulus(const A, B: TClampedNumeric<T>): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Modulo, A.Wide, B.Wide, R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.Modulus(const A: TClampedNumeric<T>; B: Int64): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Modulo, A.Wide, base.numerics.safe_conversions.Wide(B), R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.Modulus(const A: TClampedNumeric<T>; B: QWord): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Modulo, A.Wide, base.numerics.safe_conversions.Wide(B), R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.Modulus(A: Int64; const B: TClampedNumeric<T>): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Modulo, base.numerics.safe_conversions.Wide(A), B.Wide, R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.BitwiseAnd(const A, B: TClampedNumeric<T>): TClampedNumeric<T>;
+begin
+  Result.FValue := T(QWord(A.FValue) and QWord(B.FValue));
+end;
+
+class operator TClampedNumeric<T>.BitwiseAnd(const A: TClampedNumeric<T>; B: Int64): TClampedNumeric<T>;
+begin
+  Result.FValue := T(QWord(A.FValue) and QWord(B));
+end;
+
+class operator TClampedNumeric<T>.BitwiseOr(const A, B: TClampedNumeric<T>): TClampedNumeric<T>;
+begin
+  Result.FValue := T(QWord(A.FValue) or QWord(B.FValue));
+end;
+
+class operator TClampedNumeric<T>.BitwiseOr(const A: TClampedNumeric<T>; B: Int64): TClampedNumeric<T>;
+begin
+  Result.FValue := T(QWord(A.FValue) or QWord(B));
+end;
+
+class operator TClampedNumeric<T>.BitwiseXor(const A, B: TClampedNumeric<T>): TClampedNumeric<T>;
+begin
+  Result.FValue := T(QWord(A.FValue) xor QWord(B.FValue));
+end;
+
+class operator TClampedNumeric<T>.BitwiseXor(const A: TClampedNumeric<T>; B: Int64): TClampedNumeric<T>;
+begin
+  Result.FValue := T(QWord(A.FValue) xor QWord(B));
+end;
+
+class operator TClampedNumeric<T>.LeftShift(const A: TClampedNumeric<T>; Shift: LongWord): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  R := A.Wide;
+  { 0 stays 0 }
+  if R.Magnitude <> 0 then
+    if (Shift >= 64) or (R.Magnitude > High(QWord) shr Shift) then R.Magnitude := High(QWord)
+    else R.Magnitude := R.Magnitude shl Shift;
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+class operator TClampedNumeric<T>.RightShift(const A: TClampedNumeric<T>; Shift: LongWord): TClampedNumeric<T>;
+begin
+  if Shift > 63 then Shift := 63;
+  if A.Wide.Negative then Result.FValue := T(SarInt64(Int64(A.FValue), Shift))
+  else if Shift >= SizeOf(T) * 8 then Result.FValue := T(0)
+  else Result.FValue := T(QWord(A.FValue) shr Shift);
+end;
+
+class operator TClampedNumeric<T>.LogicalNot(const A: TClampedNumeric<T>): TClampedNumeric<T>;
+begin
+  Result.FValue := T(not QWord(A.FValue));
+end;
+
+class operator TClampedNumeric<T>.Negative(const A: TClampedNumeric<T>): TClampedNumeric<T>;
+var R: TWideNumber;
+begin
+  Operate(TWideOperation.Minus, base.numerics.safe_conversions.Wide(Int64(0)), A.Wide, R);
+  Result.FValue := saturated_cast<T>(R);
+end;
+
+{ ------------------------------------------------------- functions --- }
 
 function ClampAdd(A, B: Int64): Int64;
 begin

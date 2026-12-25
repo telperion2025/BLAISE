@@ -1,0 +1,85 @@
+{ base.timer.elapsed_timer - how long has it been? Ported from
+  base/timer/elapsed_timer.h and .cc, Chromium 150.0.7871.323. Copyright 2013
+  The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD
+  licence, see LICENSE.
+
+    Timer := TElapsedTimer.Create;
+    ...
+    Took := Timer.Elapsed;
+
+  What is different here: without ScopedMockElapsedTimersForTest;
+  TScopedTimeClockOverrides changes these as well. }
+unit base.timer.elapsed_timer;
+
+{$mode delphi}{$H+}
+
+interface
+
+uses base.time.time;
+
+type
+  TElapsedTimer = record
+  private
+    FStartTime: TTimeTicks;
+  public
+    class function Create: TElapsedTimer; static;
+    function Elapsed: TTimeDelta;
+    property StartTime: TTimeTicks read FStartTime;
+  end;
+
+  { how long this thread has worked }
+  TElapsedThreadTimer = record
+  private
+    FSupported: Boolean;
+    FBegin: TThreadTicks;
+  public
+    class function Create: TElapsedThreadTimer; static;
+    { 0 if the system cannot say }
+    function Elapsed: TTimeDelta;
+    property IsSupported: Boolean read FSupported;
+  end;
+
+  { without the time that the computer was asleep }
+  TElapsedLiveTimer = record
+  private
+    FStartTime: TLiveTicks;
+  public
+    class function Create: TElapsedLiveTimer; static;
+    function Elapsed: TTimeDelta;
+    property StartTime: TLiveTicks read FStartTime;
+  end;
+
+implementation
+
+class function TElapsedTimer.Create: TElapsedTimer;
+begin
+  Result.FStartTime := TTimeTicks.Now;
+end;
+
+function TElapsedTimer.Elapsed: TTimeDelta;
+begin
+  Result := TTimeTicks.Now - FStartTime;
+end;
+
+class function TElapsedThreadTimer.Create: TElapsedThreadTimer;
+begin
+  Result.FSupported := TThreadTicks.IsSupported;
+  if Result.FSupported then Result.FBegin := TThreadTicks.Now else Result.FBegin := Default(TThreadTicks);
+end;
+
+function TElapsedThreadTimer.Elapsed: TTimeDelta;
+begin
+  if FSupported then Result := TThreadTicks.Now - FBegin else Result := Default(TTimeDelta);
+end;
+
+class function TElapsedLiveTimer.Create: TElapsedLiveTimer;
+begin
+  Result.FStartTime := TLiveTicks.Now;
+end;
+
+function TElapsedLiveTimer.Elapsed: TTimeDelta;
+begin
+  Result := TLiveTicks.Now - FStartTime;
+end;
+
+end.

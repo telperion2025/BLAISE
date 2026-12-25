@@ -1,0 +1,23 @@
+What tools/setup.sh changes in Free Pascal's compiler before building it. The
+compiler is under the GNU GPL, version 2 or later, and so is this.
+
+On Intel its optimiser took "mov 16(reg),reg" and then "mov reg,16(reg)" for the
+same place in memory, and dropped the second. So at -O2 an assignment such as
+Root.Previous := Root was lost, if Root and Previous are at the same offset.
+Free Pascal 3.2.2 does it as well. The test is CompilerTest.OwnField in
+tests/platform_unittest.pas.
+--- a/compiler/x86/aoptx86.pas
++++ b/compiler/x86/aoptx86.pas
+@@ -4929,7 +4929,11 @@
+                 {  mov reg1, mem1     or     mov mem1, reg1
+                    mov mem2, reg2            mov reg2, mem2}
+               begin
+-                if OpsEqual(taicpu(hp1).oper[1]^,taicpu(p).oper[0]^) then
++                if OpsEqual(taicpu(hp1).oper[1]^,taicpu(p).oper[0]^) and
++                  { mov 16(reg1),reg1; mov reg1,16(reg1) are two places in memory }
++                  not((taicpu(p).oper[0]^.typ=top_ref) and
++                    (taicpu(p).oper[1]^.typ=top_reg) and
++                    RegInRef(taicpu(p).oper[1]^.reg,taicpu(p).oper[0]^.ref^)) then
+                   { mov reg1, mem1     or     mov mem1, reg1
+                     mov mem2, reg1            mov reg2, mem1}
+                   begin

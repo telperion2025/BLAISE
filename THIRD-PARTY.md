@@ -4,20 +4,27 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 
 | File here | From Chromium | Licence |
 | --- | --- | --- |
-| `src/base/base.base64.pas` | `base/base64.h`, `.cc` | BSD, see `LICENSE` |
+| `src/base/base.auto_reset.pas`, `base.bits.pas`, `base.observer_list.pas`, `base.run_loop.pas` | those of the same names in `base/`: `.h`, and `run_loop.cc` | BSD, see `LICENSE` |
+| `src/base/base.base64.pas` | `base/base64.h`, `.cc` | BSD |
 | `src/base/base.pickle.pas` | `base/pickle.h`, `.cc` | BSD |
 | `src/base/base.rand_util.pas` | `base/rand_util.h`, `.cc` | BSD |
 | `src/base/base.token.pas`, `base.unguessable_token.pas` | `base/token.h`, `.cc`, `base/unguessable_token.h`, `.cc` | BSD |
 | `src/base/containers/base.containers.span.pas` | `base/containers/span.h` | BSD |
+| `src/base/containers/base.containers.flat_tree.pas` | `base/containers/flat_tree.h`, `flat_set.h`, `flat_map.h` | BSD |
+| `src/base/containers/base.containers.linked_list.pas`, `base.containers.lru_cache.pas` | `base/containers/linked_list.h`, `lru_cache.h` | BSD |
+| `src/base/functional/base.functional.callback.pas` | `base/functional/callback.h`, `callback_helpers.h`, `base/cancelable_callback.h`, `base/barrier_closure.h`, `.cc` | BSD |
 | `src/base/hash/base.hash.hash.pas` | `base/hash/hash.h`, `.cc` | BSD |
 | `src/base/third_party/superfasthash/superfasthash.pas` | `base/third_party/superfasthash/superfasthash.c` | Paul Hsieh's, a BSD one: `licences/superfasthash.txt` |
 | `src/base/memory/base.memory.scoped_refptr.pas` | `base/memory/ref_counted.h`, `base/memory/scoped_refptr.h` | BSD |
+| `src/base/memory/base.memory.weak_ptr.pas` | `base/memory/weak_ptr.h`, `.cc` | BSD |
 | `src/base/strings/base.strings.string_number_conversions.*` | `base/strings/string_number_conversions.h`, `.cc`, `string_number_conversions_internal.h` | BSD |
 | `src/base/strings/base.strings.string_util.*` | `base/strings/string_util.h`, `.cc`, `string_util_constants.cc`, `string_util_impl_helpers.h` | BSD |
 | `src/base/strings/base.strings.utf_string_conversions.pas` | `base/strings/utf_string_conversions.h`, `.cc` | BSD |
 | `src/base/strings/base.strings.utf_string_conversion_utils.pas` | `base/strings/utf_string_conversion_utils.h`, `.cc`; `base/third_party/icu/icu_utf.h` | BSD; the last one ICU's, see below |
-| `src/base/numerics/base.numerics.clamped_math.pas` | `base/numerics/clamped_math.h`, `safe_conversions.h` and their `_impl.h` | BSD |
+| `src/base/numerics/base.numerics.clamped_math.pas`, `base.numerics.checked_math.pas`, `base.numerics.safe_conversions.pas` | those of the same names in `base/numerics/`: `.h` and `_impl.h` | BSD |
 | `src/base/time/base.time.time.pas`, `base.time.time_base.inc`, `base.time.time_override.pas` | `base/time/time.h`, `.cc`, `time_exploded_posix.cc`, `time_conversion_posix.cc`, `time_now_posix.cc`, `time_override.h`, `.cc` | BSD |
+| `src/base/task/base.task.sequenced_task_runner.pas`, `base.task.single_thread_task_executor.pas` | `base/task/sequenced_task_runner.h`, `.cc`, `single_thread_task_runner.h`, `delayed_task_handle.h`, `single_thread_task_executor.h` | BSD |
+| `src/base/timer/base.timer.timer.pas`, `base.timer.elapsed_timer.pas` | `base/timer/timer.h`, `.cc`, `elapsed_timer.h`, `.cc` | BSD |
 | `src/base/third_party/nspr/base.third_party.nspr.prtime.pas` | `base/third_party/nspr/prtime.h`, `.cc` | Mozilla's, MPL 2.0: `licences/nspr.txt` |
 | `src/third_party/modp_b64/modp_b64.pas` | `third_party/modp_b64/modp_b64.h`, `.cc` | Nick Galbreath's, a BSD one: `licences/modp_b64.txt` |
 | `src/third_party/brotli/brotli.common.pas`, `brotli.dictionary.inc`, `brotli.decode.pas` | `third_party/brotli/common/*`; `include/brotli/decode.h`, `dec/*` | the Brotli Authors', MIT: `licences/brotli.txt` |
@@ -33,6 +40,12 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `src/url/url.scheme_host_port.pas` | `url/scheme_host_port.h`, `.cc` | BSD |
 | `src/url/url.origin.pas` | `url/origin.h`, `.cc` | BSD |
 | `tests/scoped_refptr_unittest.pas` | `base/memory/ref_counted_unittest.cc` | BSD |
+| `tests/auto_reset_unittest.pas`, `bits_unittest.pas`, `observer_list_unittest.pas` | those of the same names in `base/` | BSD |
+| `tests/callback_unittest.pas` | `base/functional/callback_unittest.cc`, `callback_helpers_unittest.cc`, `base/cancelable_callback_unittest.cc`, `base/barrier_closure_unittest.cc` | BSD |
+| `tests/flat_tree_unittest.pas`, `linked_list_unittest.pas`, `lru_cache_unittest.pas` | those of the same names in `base/containers/`, and `flat_set_unittest.cc`, `flat_map_unittest.cc` | BSD |
+| `tests/run_loop_unittest.pas`, `base.test.task_environment.pas` | `base/run_loop_unittest.cc`, `base/task/sequenced_task_runner_unittest.cc`, `single_thread_task_runner_unittest.cc`, `sequence_manager/sequence_manager_impl_unittest.cc`, `base/test/task_environment.h`, `task_environment_unittest.cc` | BSD |
+| `tests/safe_numerics_unittest.pas`, `weak_ptr_unittest.pas` | those of the same names in `base/` and `base/memory/` | BSD |
+| `tests/timer_unittest.pas` | `base/timer/timer_unittest.cc`, `elapsed_timer_unittest.cc` | BSD |
 | `tests/string_number_conversions_unittest.pas`, `string_util_unittest.pas`, `utf_string_conversions_unittest.pas` | those of the same names in `base/strings/`, and `utf_string_conversion_utils_unittest.cc` | BSD |
 | `tests/time_unittest.pas`, `pr_time_unittest.pas` | those of the same names in `base/time/` | BSD |
 | `tests/base64_unittest.pas`, `hash_unittest.pas`, `pickle_unittest.pas`, `rand_util_unittest.pas`, `token_unittest.pas`, `unguessable_token_unittest.pas` | those of the same names in `base/` and `base/hash/` | BSD |
@@ -63,5 +76,7 @@ Chromium has parts of its own from others. These come from [ICU](https://icu.uni
 Not every part of Chromium is under that licence. Parts of Blink are under the GNU LGPL 2 or later, and BoringSSL is under the Apache License 2.0. Look at the head of the file before porting it.
 
 `tests/expected/` holds what Chromium makes of our own test pages. Chromium itself and the font Ahem are fetched for the comparison and are not part of BLAISE.
+
+`tools/fpc.patch` changes some lines of Free Pascal's compiler, and is under its licence, the GNU GPL 2 or later. The compiler makes BLAISE but is not part of it.
 
 BLAISE is not made, endorsed or supported by the Chromium project or Google.
