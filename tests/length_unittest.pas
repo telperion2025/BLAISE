@@ -505,7 +505,7 @@ begin
   Operation1 := BuildOperationNode([13.0, 17.0], TCalculationOperator.kMax);
   Operation2 := BuildOperationNode([17.0, 13.0], TCalculationOperator.kMax);
   Operation3 := BuildOperationNode([17.0, 13.0], TCalculationOperator.kMax);
-  EXPECT_FLOAT(Operation1.Evaluate(MaxSingle), Operation2.Evaluate(MaxSingle));
+  EXPECT_FLOAT(Operation1.Evaluate(kMaxFloat), Operation2.Evaluate(kMaxFloat));
   EXPECT_TRUE(Operation2.SameAs(Operation3));
 end;
 
@@ -522,22 +522,22 @@ begin
   OperationMod175 := BuildOperationNode([17, 5], TCalculationOperator.kMod);
   OperandsRemTwoMods := [OperationMod185, OperationMod175];
   OperationRemTwoMods := TCalculationExpressionOperationNode.Create(OperandsRemTwoMods, TCalculationOperator.kRem);
-  EXPECT_FLOAT(OperationNearest11.Evaluate(MaxSingle), 1.0);
-  EXPECT_FLOAT(OperationMod11.Evaluate(MaxSingle), 0.0);
-  EXPECT_FLOAT(OperationRem11.Evaluate(MaxSingle), 0.0);
-  EXPECT_FLOAT(OperationRemTwoMods.Evaluate(MaxSingle), 1.0);
+  EXPECT_FLOAT(OperationNearest11.Evaluate(kMaxFloat), 1.0);
+  EXPECT_FLOAT(OperationMod11.Evaluate(kMaxFloat), 0.0);
+  EXPECT_FLOAT(OperationRem11.Evaluate(kMaxFloat), 0.0);
+  EXPECT_FLOAT(OperationRemTwoMods.Evaluate(kMaxFloat), 1.0);
 end;
 
 procedure CalculationExpressionOperationNodeTest_ExponentialFunctions;
 begin
-  EXPECT_FLOAT(BuildOperationNode([3.0, 4.0], TCalculationOperator.kHypot).Evaluate(MaxSingle), 5.0);
-  EXPECT_FLOAT(BuildOperationNode([3e37, 4e37], TCalculationOperator.kHypot).Evaluate(MaxSingle), 5e37);
-  EXPECT_FLOAT(BuildOperationNode([8e-46, 15e-46], TCalculationOperator.kHypot).Evaluate(MaxSingle), 17e-46);
-  EXPECT_FLOAT(BuildOperationNode([6e37, 6e37, 17e37], TCalculationOperator.kHypot).Evaluate(MaxSingle), 19e37);
-  EXPECT_FLOAT(BuildOperationNode([-3.0, 4.0], TCalculationOperator.kHypot).Evaluate(MaxSingle), 5.0);
-  EXPECT_FLOAT(BuildOperationNode([-3.0, -4.0], TCalculationOperator.kHypot).Evaluate(MaxSingle), 5.0);
-  EXPECT_FLOAT(BuildOperationNode([-0.0, +0.0], TCalculationOperator.kHypot).Evaluate(MaxSingle), +0.0);
-  EXPECT_FLOAT(BuildOperationNode([6e37, -6e37, -17e37], TCalculationOperator.kHypot).Evaluate(MaxSingle),
+  EXPECT_FLOAT(BuildOperationNode([3.0, 4.0], TCalculationOperator.kHypot).Evaluate(kMaxFloat), 5.0);
+  EXPECT_FLOAT(BuildOperationNode([3e37, 4e37], TCalculationOperator.kHypot).Evaluate(kMaxFloat), 5e37);
+  EXPECT_FLOAT(BuildOperationNode([8e-46, 15e-46], TCalculationOperator.kHypot).Evaluate(kMaxFloat), 17e-46);
+  EXPECT_FLOAT(BuildOperationNode([6e37, 6e37, 17e37], TCalculationOperator.kHypot).Evaluate(kMaxFloat), 19e37);
+  EXPECT_FLOAT(BuildOperationNode([-3.0, 4.0], TCalculationOperator.kHypot).Evaluate(kMaxFloat), 5.0);
+  EXPECT_FLOAT(BuildOperationNode([-3.0, -4.0], TCalculationOperator.kHypot).Evaluate(kMaxFloat), 5.0);
+  EXPECT_FLOAT(BuildOperationNode([-0.0, +0.0], TCalculationOperator.kHypot).Evaluate(kMaxFloat), +0.0);
+  EXPECT_FLOAT(BuildOperationNode([6e37, -6e37, -17e37], TCalculationOperator.kHypot).Evaluate(kMaxFloat),
     19e37);
 end;
 
@@ -566,7 +566,7 @@ begin
   PixelsAndZeroPercentOperationSign :=
     TCalculationExpressionOperationNode.CreateSimplified(Children, TCalculationOperator.kSign);
   EXPECT_TRUE(PixelsAndZeroPercentOperationSign is TCalculationExpressionNumberNode);
-  EXPECT_FLOAT(PixelsAndZeroPercentOperationSign.Evaluate(MaxSingle), -1.0);
+  EXPECT_FLOAT(PixelsAndZeroPercentOperationSign.Evaluate(kMaxFloat), -1.0);
 end;
 
 procedure CalculationExpressionOperationNodeTest_SignRelatedFunctionsPixelsOnly;
@@ -578,7 +578,7 @@ begin
   Children := [PixelsNode];
   PixelsOperationSign := TCalculationExpressionOperationNode.CreateSimplified(Children, TCalculationOperator.kSign);
   EXPECT_TRUE(PixelsOperationSign is TCalculationExpressionOperationNode);
-  EXPECT_TRUE(Signbit(PixelsOperationSign.Evaluate(MaxSingle)));
+  EXPECT_TRUE(Signbit(PixelsOperationSign.Evaluate(kMaxFloat)));
 end;
 
 procedure CalculationExpressionOperationNodeTest_SignRelatedFunctions;
@@ -593,13 +593,13 @@ begin
   OperationSignMinus1 := BuildOperationNode([-1.0], TCalculationOperator.kSign);
   OperationSign0 := BuildOperationNode([0.0], TCalculationOperator.kSign);
   OperationSignMinus0 := BuildOperationNode([-0.0], TCalculationOperator.kSign);
-  EXPECT_FLOAT(OperationAbs1.Evaluate(MaxSingle), 1.0);
-  EXPECT_FLOAT(OperationAbsMinus1.Evaluate(MaxSingle), 1.0);
-  EXPECT_FLOAT(OperationAbsMinus0.Evaluate(MaxSingle), 0.0);
-  EXPECT_FLOAT(OperationSign1.Evaluate(MaxSingle), 1.0);
-  EXPECT_FLOAT(OperationSignMinus1.Evaluate(MaxSingle), -1.0);
-  EXPECT_FLOAT(OperationSign0.Evaluate(MaxSingle), 0.0);
-  EXPECT_TRUE(Signbit(OperationSignMinus0.Evaluate(MaxSingle)));
+  EXPECT_FLOAT(OperationAbs1.Evaluate(kMaxFloat), 1.0);
+  EXPECT_FLOAT(OperationAbsMinus1.Evaluate(kMaxFloat), 1.0);
+  EXPECT_FLOAT(OperationAbsMinus0.Evaluate(kMaxFloat), 0.0);
+  EXPECT_FLOAT(OperationSign1.Evaluate(kMaxFloat), 1.0);
+  EXPECT_FLOAT(OperationSignMinus1.Evaluate(kMaxFloat), -1.0);
+  EXPECT_FLOAT(OperationSign0.Evaluate(kMaxFloat), 0.0);
+  EXPECT_TRUE(Signbit(OperationSignMinus0.Evaluate(kMaxFloat)));
 end;
 
 procedure CalculationExpressionOperationNodeTest_ExplicitPixelsAndPercent;
@@ -634,9 +634,9 @@ end;
 
 procedure CalculationExpressionOperationNodeTest_ProgressNotation;
 begin
-  EXPECT_FLOAT(BuildOperationNode([3.0, 0.0, 1.0], TCalculationOperator.kProgress).Evaluate(MaxSingle), 1.0);
-  EXPECT_FLOAT(BuildOperationNode([10.0, 5.0, 10.0], TCalculationOperator.kProgress).Evaluate(MaxSingle), 1.0);
-  EXPECT_TRUE(IsNan(BuildOperationNode([0.0, 0.0, 0.0], TCalculationOperator.kProgress).Evaluate(MaxSingle)));
+  EXPECT_FLOAT(BuildOperationNode([3.0, 0.0, 1.0], TCalculationOperator.kProgress).Evaluate(kMaxFloat), 1.0);
+  EXPECT_FLOAT(BuildOperationNode([10.0, 5.0, 10.0], TCalculationOperator.kProgress).Evaluate(kMaxFloat), 1.0);
+  EXPECT_TRUE(IsNan(BuildOperationNode([0.0, 0.0, 0.0], TCalculationOperator.kProgress).Evaluate(kMaxFloat)));
 end;
 
 procedure CalculationExpressionOperationNodeTest_ColorChannelKeywordNode;
@@ -672,8 +672,8 @@ begin
   EvaluationInput.ColorChannels[TColorChannelKeyword.kH] := 120;
   EvaluationInput.ColorChannels[TColorChannelKeyword.kS] := 0.3;
   EvaluationInput.ColorChannels[TColorChannelKeyword.kL] := 0.6;
-  EXPECT_FLOAT(OperationNode.Evaluate(MaxSingle, EvaluationInput), 60.0);
-  EXPECT_FLOAT(OperationNode.Evaluate(MaxSingle), 0.0);
+  EXPECT_FLOAT(OperationNode.Evaluate(kMaxFloat, EvaluationInput), 60.0);
+  EXPECT_FLOAT(OperationNode.Evaluate(kMaxFloat), 0.0);
 end;
 
 procedure RegisterTests;

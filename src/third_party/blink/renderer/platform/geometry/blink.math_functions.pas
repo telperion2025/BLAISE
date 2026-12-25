@@ -25,6 +25,11 @@ type
     kAbs, kSign, kProgress, kContainerProgress, kCalcSize, kMediaProgress, kPow, kSin, kCos, kTan, kAsin, kAcos,
     kAtan, kAtan2, kRandom);
 
+const
+  { Free Pascal's MaxSingle and MaxDouble are rounded to two digits }
+  kMaxFloat: Single = 3.4028234663852886e38;
+  kMaxDouble: Double = 1.7976931348623157e308;
+
 { exact, with the sign of A }
 function Fmod(A, B: Double): Double;
 function SignBit(A: Double): Boolean; inline;
@@ -98,7 +103,7 @@ end;
 
 function ClampToFloat(Value: Double): Single;
 begin
-  Result := ClampToFloat(Value, -MaxSingle, MaxSingle);
+  Result := ClampToFloat(Value, -kMaxFloat, kMaxFloat);
 end;
 
 function ClampToFloat(Value: Double; Lowest, Highest: Single): Single;

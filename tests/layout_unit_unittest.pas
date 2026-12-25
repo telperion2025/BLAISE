@@ -17,7 +17,7 @@ procedure RegisterTests;
 implementation
 
 uses
-  Math, blaise.testing, blink.layout_unit;
+  Math, blaise.testing, blink.layout_unit, blink.math_functions;
 
 procedure EXPECT_EQ(const Wanted, Got: TLayoutUnit); overload;
 begin
@@ -100,9 +100,9 @@ begin
   EXPECT_NEAR(LayoutUnit(-345634.12335).ToFloat, -345634.12335, kTolerance);
   EXPECT_NEAR(LayoutUnit(-345634).ToFloat, -345634.0, kTolerance);
   
-  EXPECT_EQ(TLayoutUnit.Max, LayoutUnit(MaxSingle));
+  EXPECT_EQ(TLayoutUnit.Max, LayoutUnit(kMaxFloat));
   EXPECT_EQ(TLayoutUnit.Max, LayoutUnit(Infinity));
-  EXPECT_EQ(TLayoutUnit.Min, LayoutUnit(-MaxSingle));
+  EXPECT_EQ(TLayoutUnit.Min, LayoutUnit(-kMaxFloat));
   EXPECT_EQ(TLayoutUnit.Min, LayoutUnit(-Infinity));
   EXPECT_EQ(LayoutUnit(0), TLayoutUnit.Clamp(NaN));
 end;
@@ -114,9 +114,9 @@ begin
   EXPECT_EQ(LayoutUnit(1.25 + kTolerance), TLayoutUnit.FromFloatCeil(1.25 + kTolerance / 2));
   EXPECT_EQ(LayoutUnit(0), TLayoutUnit.FromFloatCeil((-kTolerance) / 2));
   
-  EXPECT_EQ(TLayoutUnit.Max, TLayoutUnit.FromFloatCeil(MaxSingle));
+  EXPECT_EQ(TLayoutUnit.Max, TLayoutUnit.FromFloatCeil(kMaxFloat));
   EXPECT_EQ(TLayoutUnit.Max, TLayoutUnit.FromFloatCeil(Infinity));
-  EXPECT_EQ(TLayoutUnit.Min, TLayoutUnit.FromFloatCeil(-MaxSingle));
+  EXPECT_EQ(TLayoutUnit.Min, TLayoutUnit.FromFloatCeil(-kMaxFloat));
   EXPECT_EQ(TLayoutUnit.Min, TLayoutUnit.FromFloatCeil(-Infinity));
   EXPECT_EQ(LayoutUnit(0), TLayoutUnit.FromFloatCeil(NaN));
 end;
@@ -128,9 +128,9 @@ begin
   EXPECT_EQ(LayoutUnit(1.25), TLayoutUnit.FromFloatFloor(1.25 + kTolerance / 2));
   EXPECT_EQ(LayoutUnit(-kTolerance), TLayoutUnit.FromFloatFloor((-kTolerance) / 2));
   
-  EXPECT_EQ(TLayoutUnit.Max, TLayoutUnit.FromFloatFloor(MaxSingle));
+  EXPECT_EQ(TLayoutUnit.Max, TLayoutUnit.FromFloatFloor(kMaxFloat));
   EXPECT_EQ(TLayoutUnit.Max, TLayoutUnit.FromFloatFloor(Infinity));
-  EXPECT_EQ(TLayoutUnit.Min, TLayoutUnit.FromFloatFloor(-MaxSingle));
+  EXPECT_EQ(TLayoutUnit.Min, TLayoutUnit.FromFloatFloor(-kMaxFloat));
   EXPECT_EQ(TLayoutUnit.Min, TLayoutUnit.FromFloatFloor(-Infinity));
   EXPECT_EQ(LayoutUnit(0), TLayoutUnit.FromFloatFloor(NaN));
 end;
@@ -143,9 +143,9 @@ begin
   EXPECT_EQ(LayoutUnit(1.25 + kTolerance), TLayoutUnit.FromFloatRound(1.25 + kTolerance * 3 / 4));
   EXPECT_EQ(LayoutUnit(-kTolerance), TLayoutUnit.FromFloatRound((-kTolerance) * 3 / 4));
   
-  EXPECT_EQ(TLayoutUnit.Max, TLayoutUnit.FromFloatRound(MaxSingle));
+  EXPECT_EQ(TLayoutUnit.Max, TLayoutUnit.FromFloatRound(kMaxFloat));
   EXPECT_EQ(TLayoutUnit.Max, TLayoutUnit.FromFloatRound(Infinity));
-  EXPECT_EQ(TLayoutUnit.Min, TLayoutUnit.FromFloatRound(-MaxSingle));
+  EXPECT_EQ(TLayoutUnit.Min, TLayoutUnit.FromFloatRound(-kMaxFloat));
   EXPECT_EQ(TLayoutUnit.Min, TLayoutUnit.FromFloatRound(-Infinity));
   EXPECT_EQ(LayoutUnit(0), TLayoutUnit.FromFloatRound(NaN));
 end;
