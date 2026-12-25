@@ -17,6 +17,7 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `src/base/strings/base.strings.utf_string_conversions.pas` | `base/strings/utf_string_conversions.h`, `.cc` | BSD |
 | `src/base/strings/base.strings.utf_string_conversion_utils.pas` | `base/strings/utf_string_conversion_utils.h`, `.cc`; `base/third_party/icu/icu_utf.h` | BSD; the last one ICU's, see below |
 | `src/third_party/modp_b64/modp_b64.pas` | `third_party/modp_b64/modp_b64.h`, `.cc` | Nick Galbreath's, a BSD one: `licences/modp_b64.txt` |
+| `src/third_party/brotli/brotli.common.pas`, `brotli.dictionary.inc`, `brotli.decode.pas` | `third_party/brotli/common/*`; `include/brotli/decode.h`, `dec/*` | the Brotli Authors', MIT: `licences/brotli.txt` |
 | `src/third_party/zlib/zlib.zutil.pas`, `zlib.inflate.pas`, `zlib.deflate.pas` | `third_party/zlib/zlib.h`, `zutil.*`, `adler32.c`, `crc32.c`; `inflate.*`, `inftrees.*`, `inffast.*`, `uncompr.c`; `deflate.*`, `trees.c`, `compress.c`, `contrib/optimizations/insert_string.h` | zlib's: `licences/zlib.txt` |
 | `src/third_party/zlib/google/compression_utils.pas`, `compression_utils_portable.pas` | `third_party/zlib/google/compression_utils.h`, `.cc`, `compression_utils_portable.h`, `.cc` | BSD |
 | `src/url/url.url_constants.pas` | `url/url_constants.h` | BSD |
