@@ -44,6 +44,7 @@ To look at the original, or at what it does:
     tools/breaks.sh                                    # takes the rules for breaking lines and words again
     tools/encodings.sh                                 # makes the tables of character sets again
     tools/names.py                                     # makes the lists of HTML's and SVG's names again
+    tools/css.py                                       # makes the lists of CSS's words and properties again
     tools/html5lib.py                                  # makes the tests for reading HTML again
 
 ## Where things are

@@ -840,8 +840,27 @@ begin
   end;
 end;
 
+{ not in the original, whose library double-conversion has tests of its own }
+procedure AsJavaScript;
+begin
+  EXPECT_EQ('100000000000000000000', NumberToEcmaString(1e20));
+  EXPECT_EQ('1e+21', NumberToEcmaString(1e21));
+  EXPECT_EQ('0.000001', NumberToEcmaString(1e-6));
+  EXPECT_EQ('1.5e-7', NumberToEcmaString(1.5e-7));
+  EXPECT_EQ('0.1', NumberToEcmaString(0.1));
+  EXPECT_EQ('0', NumberToEcmaString(-0.0));
+  EXPECT_EQ('1.00000e+6', NumberToPrecisionString(1e6, 6));
+  EXPECT_EQ('1.00000e+6', NumberToPrecisionString(999999.5, 6));
+  EXPECT_EQ('123456', NumberToPrecisionString(123456, 6));
+  EXPECT_EQ('0.333333', NumberToPrecisionString(1 / 3, 6));
+  EXPECT_EQ('0.00000123457', NumberToPrecisionString(0.00000123456789, 6));
+  EXPECT_EQ('1.00000e-7', NumberToPrecisionString(1e-7, 6));
+  EXPECT_EQ('10', NumberToPrecisionString(9.9999999, 6));
+end;
+
 procedure RegisterTests;
 begin
+  TEST('StringNumberConversions', 'AsJavaScript', AsJavaScript);
   TEST('StringNumberConversionsTest', 'NumberToString', @TestNumberToString);
   TEST('StringNumberConversionsTest', 'Uint64ToString', @TestUint64ToString);
   TEST('StringNumberConversionsTest', 'SizeTToString', @TestSizeTToString);

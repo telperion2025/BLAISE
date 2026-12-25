@@ -51,7 +51,12 @@ procedure AppendCodePoint(var S: UnicodeString; C: LongInt);
 { the character of Unicode at I, which goes on to the next }
 function NextCodePoint(const S: UnicodeString; var I: SizeInt): LongInt;
 
+{ String::Number: so many digits of it that count, no zeros at the end }
+function NumberToText(Value: Double; Precision: LongInt = 6): UnicodeString;
+
 implementation
+
+uses base.strings.string_number_conversions;
 
 function IsAscii(C: WideChar): Boolean;
 begin
@@ -217,6 +222,11 @@ begin
     Result := (Result - $D800) shl 10 + (Ord(S[I]) - $DC00) + $10000;
     Inc(I);
   end;
+end;
+
+function NumberToText(Value: Double; Precision: LongInt): UnicodeString;
+begin
+  Result := UnicodeString(NumberToPrecisionString(Value, Precision));
 end;
 
 end.

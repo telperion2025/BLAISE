@@ -89,6 +89,10 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/html/parser/blink.html_entity_parser.pas`, `blink.html_entity_table.inc` | `html_entity_parser.h`, `.cc`, `html_entity_search.cc`, `html_entity_names.json5`. BSD |
 | `core/html/parser/blink.html_tokenizer.pas` | `html_token.h`, `html_tokenizer.h`, `.cc`, `input_stream_preprocessor.h`. BSD |
 | `core/html/parser/blink.atomic_html_token.pas`, `blink.html_element_stack.pas`, `blink.html_construction_site.pas`, `blink.html_tree_builder.pas`, `blink.html_document_parser.pas` | the files with these names, `html_stack_item.h`, `html_formatting_element_list.h`, `.cc`. BSD |
+| `platform/wtf/text/blink.string_view.pas` | Written for BLAISE, to do what `string_view.h` does |
+| `core/css/blink.css_value_keywords*`, `blink.css_property_*`, `blink.css_unit_type*`, `core/css/parser/blink.at_rule_descriptors*`, `blink.css_parser_mode.pas` | The tables are made by `tools/css.py` from the `.json5` files of `core/css/`; the rest is after `css_primitive_value.h` (LGPL), `css_parser_mode.h`, `css_property_parser.cc` and what Chromium's build makes. BSD |
+| `core/css/blink.css_markup.pas` | `core/css/css_markup.h`, `.cc`, `core/css/parser/css_parser_idioms.h`. BSD |
+| `core/css/parser/blink.css_tokenizer.pas` | `css_parser_token.h`, `.cc`, `css_tokenizer.h`, `.cc`, `css_tokenizer_input_stream.h`, `.cc`, `css_parser_token_stream.h`, `.cc`, `css_parser_save_point.h`, `css_parser_idioms.cc`. BSD |
 | `tests/html5lib_unittest.pas`, `html5lib_data.inc` | `html/syntax/parsing/` of the web-platform-tests: `licences/web-platform-tests.txt`. The data is from html5lib, made by `tools/html5lib.py`: `licences/html5lib-tests.txt` |
 
 BoringSSL is under the Apache License 2.0. Look at the head of a file before porting it.

@@ -25,6 +25,12 @@ function NumberToString(Value: QWord): RawByteString; overload;
 { as few digits as it takes to get the same number back; with an exponent
   below 1e-6 and from 1e12 on }
 function NumberToString(Value: Double): RawByteString; overload;
+{ as JavaScript writes it: with an exponent below 1e-6 and from 1e21 on }
+function NumberToEcmaString(Value: Double): RawByteString;
+{ Digits of it that count, zeros at the end taken away unless there is an
+  exponent. That there is below 1e-6 and when the number has more digits before
+  the point }
+function NumberToPrecisionString(Value: Double; Digits: LongInt): RawByteString;
 function NumberToString16(Value: LongInt): UnicodeString; overload;
 function NumberToString16(Value: LongWord): UnicodeString; overload;
 function NumberToString16(Value: Int64): UnicodeString; overload;
@@ -393,17 +399,11 @@ begin
   Result := DoubleToBits(Value) shr 63 <> 0;
 end;
 
-function NumberToString(Value: Double): RawByteString;
-var Digits: RawByteString; Point: LongInt;
+{ Digits with the point after so many of them; with an exponent below 1e-6 and
+  when more than Limit would be before the point }
+function PlacePoint(const Digits: RawByteString; Point, Limit: LongInt; Negative: Boolean): RawByteString;
 begin
-  if IsSpecial(Value) then Exit('');
-  if Value = 0 then
-  begin
-    Digits := '0';
-    Point := 1;
-  end
-  else ShortestDigits(Abs(Value), Digits, Point);
-  if (Point - 1 < -6) or (Point - 1 >= 12) then
+  if (Point - 1 < -6) or (Point > Limit) then
   begin
     Result := Digits[1];
     if Length(Digits) > 1 then Result := Result + '.' + Copy(Digits, 2, MaxInt);
@@ -414,7 +414,82 @@ begin
   else if Point <= 0 then Result := '0.' + StringOfChar(AnsiChar('0'), -Point) + Digits
   else if Point >= Length(Digits) then Result := Digits + StringOfChar(AnsiChar('0'), Point - Length(Digits))
   else Result := Copy(Digits, 1, Point) + '.' + Copy(Digits, Point + 1, MaxInt);
-  if IsNegative(Value) then Result := '-' + Result;
+  if Negative then Result := '-' + Result;
+end;
+
+function NumberToString(Value: Double): RawByteString;
+var Digits: RawByteString; Point: LongInt;
+begin
+  if IsSpecial(Value) then Exit('');
+  if Value = 0 then
+  begin
+    Digits := '0';
+    Point := 1;
+  end
+  else ShortestDigits(Abs(Value), Digits, Point);
+  Result := PlacePoint(Digits, Point, 12, IsNegative(Value));
+end;
+
+{ what JavaScript calls the numbers that are none }
+function SpecialName(Value: Double): RawByteString;
+begin
+  if Value <> Value then Result := 'NaN'
+  else if Value < 0 then Result := '-Infinity'
+  else Result := 'Infinity';
+end;
+
+function NumberToEcmaString(Value: Double): RawByteString;
+var Digits: RawByteString; Point: LongInt;
+begin
+  if IsSpecial(Value) then Exit(SpecialName(Value));
+  if Value = 0 then Exit('0');
+  ShortestDigits(Abs(Value), Digits, Point);
+  Result := PlacePoint(Digits, Point, 21, Value < 0);
+end;
+
+function NumberToPrecisionString(Value: Double; Digits: LongInt): RawByteString;
+var
+  F: QWord; E, I, Point: LongInt; Num, Den: TBig; Text: RawByteString;
+begin
+  if IsSpecial(Value) then Exit(SpecialName(Value));
+  if Value = 0 then Exit('0');
+  Split(Value, F, E);
+  BigSet(Num, F);
+  BigSet(Den, 1);
+  if E >= 0 then BigShl(Num, E) else BigShl(Den, -E);
+  Point := EstimateLog10(F, E);
+  if Point >= 0 then BigMulPow10(Den, Point) else BigMulPow10(Num, -Point);
+  if BigCompare(Num, Den) >= 0 then Inc(Point) else BigMulAdd(Num, 10, 0);
+  Text := StringOfChar(AnsiChar('0'), Digits);
+  for I := 1 to Digits do
+  begin
+    Text[I] := AnsiChar(Ord('0') + BigDigit(Num, Den));
+    if I < Digits then BigMulAdd(Num, 10, 0);
+  end;
+  { the rest, a half rounded up }
+  BigShl(Num, 1);
+  if BigCompare(Num, Den) >= 0 then
+  begin
+    I := Digits;
+    while (I > 0) and (Text[I] = '9') do
+    begin
+      Text[I] := '0';
+      Dec(I);
+    end;
+    if I > 0 then Inc(Text[I])
+    else
+    begin
+      Text[1] := '1';
+      Inc(Point);
+    end;
+  end;
+  if (Point - 1 >= -6) and (Point <= Digits) then
+  begin
+    I := Digits;
+    while (I > 1) and (Text[I] = '0') do Dec(I);
+    SetLength(Text, I);
+  end;
+  Result := PlacePoint(Text, Point, Digits, Value < 0);
 end;
 
 function NumberToStringWithFixedPrecision(Value: Double; Digits: LongInt): RawByteString;
