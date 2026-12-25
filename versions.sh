@@ -9,3 +9,5 @@ REFERENCE=150.0.7871.124
 FPC_COMMIT=0c256cb2c669ef5d09ac2dd4cba2abaf4b1271ef
 # the ICU that this Chromium has: Unicode 17.0.0
 ICU=78.3
+# the WHATWG's Encoding Standard, whose tables Chromium has, at this commit
+WHATWG_ENCODING=12e5ae955f719d0cbb597547af9e1c68b28db923

@@ -25,5 +25,7 @@ jobs:
         run: ./build.sh linux aarch64 && qemu-aarch64-static build/linux-aarch64/unittests
       - name: Are the tables of characters what ICU gives?
         run: tools/icu.sh --check
+      - name: Are the tables of character sets what the Encoding Standard gives?
+        run: tools/encodings.sh --check
       - name: Is the reference still what Chromium 150 does?
         run: tools/reference.py --check

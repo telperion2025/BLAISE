@@ -23,6 +23,7 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `src/url/url.url_constants.pas` | `url/url_constants.h` | BSD |
 | `src/url/url.url_parse.*` | `url/third_party/mozilla/url_parse.h`, `.cc`, `url/url_parse_file.cc`, `url_parse_internal.h`, `url_file.h` | BSD, and Mozilla's, see below |
 | `src/url/url.url_canon*` | `url/url_canon.h`, `url_canon*.cc`, `url_canon_internal.h`, `url_canon_ip.h`, `url_features.cc` | BSD |
+| `src/url/url.url_canon_icu.pas` | `url/url_canon_icu.h`, `.cc` | BSD |
 | `src/url/url.url_idna.pas` | `url/url_idna_icu.cc` | BSD |
 | `src/url/url.url_util.*` | `url/url_util.h`, `.cc` | BSD |
 | `src/url/url.gurl.pas` | `url/gurl.h`, `.cc` | BSD |
@@ -31,7 +32,7 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `tests/scoped_refptr_unittest.pas` | `base/memory/ref_counted_unittest.cc` | BSD |
 | `tests/string_number_conversions_unittest.pas`, `string_util_unittest.pas`, `utf_string_conversions_unittest.pas` | those of the same names in `base/strings/`, and `utf_string_conversion_utils_unittest.cc` | BSD |
 | `tests/base64_unittest.pas`, `hash_unittest.pas`, `pickle_unittest.pas`, `rand_util_unittest.pas`, `token_unittest.pas`, `unguessable_token_unittest.pas` | those of the same names in `base/` and `base/hash/` | BSD |
-| `tests/url_parse_unittest.pas`, `url_canon_unittest.pas`, `url_util_unittest.pas`, `scheme_host_port_unittest.pas`, `origin_unittest.pas`, `gurl_unittest.pas` | those of the same names in `url/`, `origin_abstract_tests.h` and `gurl_abstract_tests.h` | BSD |
+| `tests/url_parse_unittest.pas`, `url_canon_unittest.pas`, `url_canon_icu_unittest.pas`, `url_util_unittest.pas`, `scheme_host_port_unittest.pas`, `origin_unittest.pas`, `gurl_unittest.pas` | those of the same names in `url/`, `origin_abstract_tests.h` and `gurl_abstract_tests.h` | BSD |
 | `tests/utils_unittest.pas`, `compression_utils_unittest.pas` | `third_party/zlib/contrib/tests/utils_unittest.cc`, `third_party/zlib/google/compression_utils_unittest.cc` | BSD |
 | `tests/infcover.pas` | `third_party/zlib/contrib/tests/infcover.cc` | zlib's |
 
@@ -45,6 +46,8 @@ Chromium has parts of its own from others. These come from [ICU](https://icu.uni
 | `src/third_party/icu/icu.uts46.pas` | `source/common/uts46.cpp` |
 | `src/third_party/icu/icu.uchar.pas`, `icu.normalizer2.pas` | Written for BLAISE, to answer as `uchar.h` and `normalizer2.h` do |
 | `src/third_party/icu/icu.uchar_data.inc`, `icu.normalizer2_data.inc` | Made by `tools/icu.sh` from `icu4c/source/data/unidata/ppucd.txt`, `norm2/nfc.txt` and `norm2/uts46.txt` |
+
+`src/third_party/icu/icu.ucnv.pas` was written for BLAISE as well. Its tables, `icu.ucnv_data.inc`, are made by `tools/encodings.sh` from the indexes of the [WHATWG's Encoding Standard](https://encoding.spec.whatwg.org/), under a BSD licence: `licences/whatwg_encoding.txt`.
 
 Not every part of Chromium is under that licence. Parts of Blink are under the GNU LGPL 2 or later, and BoringSSL is under the Apache License 2.0. Look at the head of the file before porting it.
 

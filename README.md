@@ -14,6 +14,7 @@ There is no C or C++ in it, and it links to no library in those languages, excep
 | Chromium for testing | 150.0.7871.124 | The nearest one that Google publishes as a program, to compare with |
 | Free Pascal | 3.3.1, commit `0c256cb2` | The releases lack closures and vector instructions for ARM |
 | ICU | 78.3 | The one in this Chromium. Our tables of characters are made from its data |
+| WHATWG's Encoding Standard | commit `12e5ae95` | The character sets of web pages, as Chromium has them |
 
 `versions.sh` says so to every script.
 
@@ -40,6 +41,7 @@ To look at the original, or at what it does:
     tools/upstream.sh base/memory/scoped_refptr.h      # fetches that file of Chromium
     tools/reference.py                                 # has Chromium lay out and draw tests/pages
     tools/icu.sh                                       # makes the tables of characters again
+    tools/encodings.sh                                 # makes the tables of character sets again
 
 ## Where things are
 
