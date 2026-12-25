@@ -1,0 +1,379 @@
+{ blink.math_functions - what the functions of CSS's calc() work out: rounding to
+  steps, angles in degrees, and random numbers. After Chromium 150's
+  third_party/blink/renderer/platform/geometry/math_functions.h and .cc, with
+  what they need of platform/wtf/math_extras.h and
+  ui/gfx/geometry/sin_cos_degrees.h. Copyright 2022 The Chromium Authors.
+  Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+
+  What is different here:
+  - TCalculationOperator is the only kind of operator that these take; it is
+    from calculation_expression_node.h.
+  - Fmod is written out, as Free Pascal's own loses digits when A is much
+    larger than B. }
+unit blink.math_functions;
+
+{$mode delphi}{$H+}{$Q-}{$R-}{$scopedenums on}
+
+interface
+
+type
+  TCalculationOperator = (
+    kAdd, kSubtract,
+    { a division is made a multiplication too }
+    kMultiply, kInvert,
+    kMin, kMax, kClamp, kRoundNearest, kRoundUp, kRoundDown, kRoundToZero, kMod, kRem, kLog, kExp, kSqrt, kHypot,
+    kAbs, kSign, kProgress, kContainerProgress, kCalcSize, kMediaProgress, kPow, kSin, kCos, kTan, kAsin, kAcos,
+    kAtan, kAtan2, kRandom);
+
+{ exact, with the sign of A }
+function Fmod(A, B: Double): Double;
+function SignBit(A: Double): Boolean; inline;
+function CopySign(Value, Sign: Double): Double; inline;
+{ A if one of them is no number, as in C++ }
+function StdMin(A, B: Single): Single; overload; inline;
+function StdMin(A, B: Double): Double; overload; inline;
+function StdMax(A, B: Single): Single; overload; inline;
+function StdMax(A, B: Double): Double; overload; inline;
+{ never infinite; NaN stays }
+function ClampToFloat(Value: Double): Single; overload;
+function ClampToFloat(Value: Double; Lowest, Highest: Single): Single; overload;
+{ equal, where 0 and -0 are not, and NaN is equal to NaN }
+function EqualsPreservingZeroSign(A, B: Single): Boolean; overload;
+function EqualsPreservingZeroSign(A, B: Double): Boolean; overload;
+
+function Deg2rad(A: Double): Double; inline;
+function Rad2deg(A: Double): Double; inline;
+{ exact at the multiples of 90, and TanDegrees at those of 45 }
+function SinDegrees(Degrees: Double): Double;
+function CosDegrees(Degrees: Double): Double;
+function TanDegrees(Degrees: Double): Double;
+
+{ kSin to kTan take degrees, kAsin to kAtan2 return them. B is for kAtan2 only }
+function EvaluateTrigonometricFunction(Op: TCalculationOperator; A: Double; B: Double = 0): Double;
+{ kRoundNearest to kRem }
+function EvaluateSteppedValueFunction(Op: TCalculationOperator; A, B: Double): Double; overload;
+function EvaluateSteppedValueFunction(Op: TCalculationOperator; A, B: Single): Single; overload;
+function EvaluateRoundDownFunction(A, B: Double): Double; overload;
+function EvaluateSignFunction(A: Double): Double;
+{ RandomBase is from 0 to 1 }
+function ComputeCSSRandomValue(RandomBase, Min, Max: Double; HasStep: Boolean = False; Step: Double = 0): Double;
+
+implementation
+
+uses Math, base.numerics.safe_conversions;
+
+const kSignMask = QWord($8000000000000000);
+
+function SignBit(A: Double): Boolean;
+begin
+  Result := PInt64(@A)^ < 0;
+end;
+
+function CopySign(Value, Sign: Double): Double;
+var Bits: QWord;
+begin
+  Bits := (PQWord(@Value)^ and not kSignMask) or (PQWord(@Sign)^ and kSignMask);
+  Result := PDouble(@Bits)^;
+end;
+
+function StdMin(A, B: Single): Single;
+begin
+  if B < A then Result := B else Result := A;
+end;
+
+function StdMin(A, B: Double): Double;
+begin
+  if B < A then Result := B else Result := A;
+end;
+
+function StdMax(A, B: Single): Single;
+begin
+  if A < B then Result := B else Result := A;
+end;
+
+function StdMax(A, B: Double): Double;
+begin
+  if A < B then Result := B else Result := A;
+end;
+
+function ClampToFloat(Value: Double): Single;
+begin
+  Result := ClampToFloat(Value, -MaxSingle, MaxSingle);
+end;
+
+function ClampToFloat(Value: Double; Lowest, Highest: Single): Single;
+begin
+  if Value >= Highest then Result := Highest
+  else if Value <= Lowest then Result := Lowest
+  else Result := Value;
+end;
+
+function EqualsPreservingZeroSign(A, B: Single): Boolean;
+begin
+  Result := (PLongWord(@A)^ = PLongWord(@B)^) or ((A = B) and (A <> 0));
+end;
+
+function EqualsPreservingZeroSign(A, B: Double): Boolean;
+begin
+  Result := (PQWord(@A)^ = PQWord(@B)^) or ((A = B) and (A <> 0));
+end;
+
+{ the two parts of A, which is not negative: A = Fraction * 2^Power. Fraction has its 53rd bit set }
+procedure TakeApart(A: Double; out Fraction: QWord; out Power: LongInt);
+var Bits: QWord;
+begin
+  Bits := PQWord(@A)^;
+  Fraction := Bits and ((QWord(1) shl 52) - 1);
+  Power := Bits shr 52;
+  if Power <> 0 then Fraction := Fraction or (QWord(1) shl 52)
+  else
+  begin
+    Power := 1;
+    while Fraction < QWord(1) shl 52 do
+    begin
+      Fraction := Fraction shl 1;
+      Dec(Power);
+    end;
+  end;
+end;
+
+function Fmod(A, B: Double): Double;
+var
+  X, Y, Bits: QWord;
+  PowerX, PowerY: LongInt;
+begin
+  if IsNan(A) or IsNan(B) or IsInfinite(A) or (B = 0) then Exit(NaN);
+  if IsInfinite(B) or (Abs(A) < Abs(B)) then Exit(A);
+  if Abs(A) = Abs(B) then Exit(CopySign(0, A));
+  TakeApart(Abs(A), X, PowerX);
+  TakeApart(Abs(B), Y, PowerY);
+  while PowerX > PowerY do
+  begin
+    if X >= Y then X := X - Y;
+    X := X shl 1;
+    Dec(PowerX);
+  end;
+  if X >= Y then X := X - Y;
+  if X = 0 then Exit(CopySign(0, A));
+  while X < QWord(1) shl 52 do
+  begin
+    X := X shl 1;
+    Dec(PowerX);
+  end;
+  if PowerX > 0 then Bits := (X and ((QWord(1) shl 52) - 1)) or (QWord(PowerX) shl 52)
+  else Bits := X shr (1 - PowerX);
+  Result := CopySign(PDouble(@Bits)^, A);
+end;
+
+function Deg2rad(A: Double): Double;
+begin
+  Result := A * (Pi / 180);
+end;
+
+function Rad2deg(A: Double): Double;
+begin
+  Result := A * (180 / Pi);
+end;
+
+{ if Degrees is a multiple of Part, which one, from 0 on }
+function IsMultiple(Degrees, Part: Double; Around: LongInt; out Which: LongInt): Boolean;
+var N: Double;
+begin
+  Which := 0;
+  if not (Abs(Degrees) < 90000000) then Exit(False);
+  N := Degrees / Part;
+  Which := Trunc(N);
+  Result := Which = N;
+  Which := Which and (Around - 1);
+end;
+
+function SinDegrees(Degrees: Double): Double;
+const Values: array[0..3] of Double = (0, 1, 0, -1);
+var Which: LongInt;
+begin
+  if IsMultiple(Degrees, 90, 4, Which) then Exit(Values[Which]);
+  if IsNan(Degrees) or IsInfinite(Degrees) then Exit(NaN);
+  Result := Sin(Deg2rad(Degrees));
+end;
+
+function CosDegrees(Degrees: Double): Double;
+const Values: array[0..3] of Double = (1, 0, -1, 0);
+var Which: LongInt;
+begin
+  if IsMultiple(Degrees, 90, 4, Which) then Exit(Values[Which]);
+  if IsNan(Degrees) or IsInfinite(Degrees) then Exit(NaN);
+  Result := Cos(Deg2rad(Degrees));
+end;
+
+function TanDegrees(Degrees: Double): Double;
+var Which: LongInt;
+begin
+  if IsNan(Degrees) or IsInfinite(Degrees) then Exit(NaN);
+  if not IsMultiple(Degrees, 45, 8, Which) then Exit(Tan(Deg2rad(Degrees)));
+  case Which of
+    1, 5: Result := 1;
+    2: Result := Infinity;
+    3, 7: Result := -1;
+    6: Result := NegInfinity;
+    else Result := 0;
+  end;
+end;
+
+function EvaluateTrigonometricFunction(Op: TCalculationOperator; A, B: Double): Double;
+begin
+  Result := NaN;
+  case Op of
+    TCalculationOperator.kSin: Result := SinDegrees(A);
+    TCalculationOperator.kCos: Result := CosDegrees(A);
+    TCalculationOperator.kTan: Result := TanDegrees(A);
+    TCalculationOperator.kAsin:
+      if Abs(A) <= 1 then
+        if A = 0 then Result := A else Result := Rad2deg(ArcSin(A));
+    TCalculationOperator.kAcos:
+      if Abs(A) <= 1 then Result := Rad2deg(ArcCos(A));
+    TCalculationOperator.kAtan:
+      if IsInfinite(A) then Result := CopySign(90, A)
+      else if A = 0 then Result := A
+      else if not IsNan(A) then Result := Rad2deg(ArcTan(A));
+    TCalculationOperator.kAtan2:
+      if IsNan(A) or IsNan(B) then Result := NaN
+      else if A = 0 then
+        if SignBit(B) then Result := CopySign(180, A) else Result := A
+      else if IsInfinite(A) then
+        if not IsInfinite(B) then Result := CopySign(90, A)
+        else if B > 0 then Result := CopySign(45, A)
+        else Result := CopySign(135, A)
+      else if IsInfinite(B) then
+        if B > 0 then Result := CopySign(0, A) else Result := CopySign(180, A)
+      else Result := Rad2deg(ArcTan2(A, B));
+  end;
+end;
+
+{ the multiples of B at both sides of A. T is Single or Double: the sums are made with as many digits as in the
+  original }
+procedure GetNearestMultiples<T>(A, B: T; out Lower, Upper: T);
+var
+  C, Other: T;
+  IsNegative: Boolean;
+begin
+  IsNegative := A < 0;
+  A := Abs(A);
+  B := Abs(B);
+  C := -Fmod(A, B);
+  Lower := A + C;
+  { by size, so that nothing is lost when one is very small }
+  if Abs(A) > Abs(C) then
+  begin
+    Other := A; A := C; C := Other;
+  end;
+  if Abs(A) > Abs(B) then
+  begin
+    Other := A; A := B; B := Other;
+  end;
+  if Abs(B) > Abs(C) then
+  begin
+    Other := B; B := C; C := Other;
+  end;
+  Upper := A + B;
+  Upper := Upper + C;
+  if IsNegative then
+  begin
+    Other := -Lower;
+    Lower := -Upper;
+    Upper := Other;
+  end;
+end;
+
+function RoundDown<T>(A, B: T): T;
+var Lower, Upper: T;
+begin
+  GetNearestMultiples<T>(A, B, Lower, Upper);
+  if IsInfinite(A) or not IsInfinite(B) then Result := Lower
+  else if A = 0 then Result := A
+  else if SignBit(A) then Result := NegInfinity
+  else Result := 0;
+end;
+
+function Stepped<T>(Op: TCalculationOperator; A, B: T): T;
+var
+  Lower, Upper, Distance, Half, Other: T;
+  IsRound, IsNegative: Boolean;
+begin
+  IsRound := Op in [TCalculationOperator.kRoundNearest..TCalculationOperator.kRoundToZero];
+  if (B = 0) or (IsInfinite(A) and IsInfinite(B)) then Exit(NaN);
+  if IsRound and ((Fmod(A, B) = 0) or IsInfinite(A)) then Exit(A);
+  if not IsRound and IsInfinite(A) then Exit(NaN);
+  GetNearestMultiples<T>(A, B, Lower, Upper);
+  Result := NaN;
+  case Op of
+    TCalculationOperator.kRoundNearest:
+      begin
+        if IsInfinite(B) then Exit(CopySign(0, A));
+        IsNegative := A < 0;
+        if IsNegative then
+        begin
+          Other := Lower; Lower := Upper; Upper := Other;
+        end;
+        Distance := Abs(Fmod(A, B));
+        Half := Abs(B) / 2;
+        if (Distance < Half) or (IsNegative and (Distance = Half)) then Result := Lower else Result := Upper;
+      end;
+    TCalculationOperator.kRoundUp:
+      if not IsInfinite(B) then Result := Upper
+      else if A = 0 then Result := A
+      else if SignBit(A) then Result := CopySign(0, -1)
+      else Result := Infinity;
+    TCalculationOperator.kRoundDown: Result := RoundDown<T>(A, B);
+    TCalculationOperator.kRoundToZero:
+      if IsInfinite(B) then Result := CopySign(0, A)
+      else if Abs(Upper) < Abs(Lower) then Result := Upper
+      else Result := Lower;
+    TCalculationOperator.kMod:
+      begin
+        if IsInfinite(B) and (SignBit(A) <> SignBit(B)) then Exit(NaN);
+        Result := Fmod(A, B);
+        if Result = 0 then Result := CopySign(0, B)
+        else if SignBit(Result) <> SignBit(B) then Result := Result + B;
+      end;
+    TCalculationOperator.kRem: Result := Fmod(A, B);
+  end;
+end;
+
+function EvaluateSteppedValueFunction(Op: TCalculationOperator; A, B: Double): Double;
+begin
+  Result := Stepped<Double>(Op, A, B);
+end;
+
+function EvaluateSteppedValueFunction(Op: TCalculationOperator; A, B: Single): Single;
+begin
+  Result := Stepped<Single>(Op, A, B);
+end;
+
+function EvaluateRoundDownFunction(A, B: Double): Double;
+begin
+  Result := RoundDown<Double>(A, B);
+end;
+
+function EvaluateSignFunction(A: Double): Double;
+begin
+  if (A = 0) or IsNan(A) then Result := A
+  else if A > 0 then Result := 1
+  else Result := -1;
+end;
+
+function ComputeCSSRandomValue(RandomBase, Min, Max: Double; HasStep: Boolean; Step: Double): Double;
+var N, Index: LongInt;
+begin
+  if Max < Min then Max := Min;
+  if IsInfinite(Min) then Exit(Min);
+  if IsInfinite(Max - Min) or IsNan(Min) or IsNan(Max) then Exit(NaN);
+  if not HasStep then Exit(Min + RandomBase * (Max - Min));
+  if IsInfinite(Step) then Exit(Min);
+  if IsNan(Step) then Exit(NaN);
+  if Step <= 0 then Exit(Min + RandomBase * (Max - Min));
+  N := saturated_cast<LongInt>((Max - Min) / Step);
+  Index := saturated_cast<LongInt>(EvaluateRoundDownFunction(RandomBase * (Double(N) + 1), 1));
+  Result := Min + Index * Step;
+end;
+
+end.

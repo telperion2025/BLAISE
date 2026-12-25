@@ -97,6 +97,9 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/css/parser/blink.css_selector_parser.pas` | `css_selector_parser.h`, `.cc`. BSD |
 | `core/css/blink.css_selector.pas` | `css_selector.h`, `.cc`, `css_selector_list.h`, `.cc`, `parser/css_nesting_type.h`. LGPL 2 |
 | `core/style/blink.computed_style_constants.pas` | the pseudo-elements of `computed_style_constants.h`. LGPL 2 |
+| `platform/geometry/blink.math_functions.pas` | `platform/geometry/math_functions.h`, `.cc`. BSD |
+| `platform/geometry/blink.layout_unit.pas` | `platform/geometry/layout_unit.h`, `.cc`. BSD |
+| `platform/geometry/blink.length.pas` | `platform/geometry/length.h`, `.cc`, `calculation_value.h`, `.cc`, `calculation_expression_node.h`, `.cc`, `evaluation_input.h`, `color_channel_keyword.h`. LGPL 2 |
 | `tests/html5lib_unittest.pas`, `html5lib_data.inc` | `html/syntax/parsing/` of the web-platform-tests: `licences/web-platform-tests.txt`. The data is from html5lib, made by `tools/html5lib.py`: `licences/html5lib-tests.txt` |
 
 BoringSSL is under the Apache License 2.0. Look at the head of a file before porting it.
