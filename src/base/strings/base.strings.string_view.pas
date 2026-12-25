@@ -1,0 +1,79 @@
+{ base.strings.string_view - what std::string_view and std::u16string_view are
+  in C++: a look at text that belongs to somebody else.
+
+  Written for this port; the original uses the standard library. What is
+  different here:
+  - SV(s) makes a view of a string: it is not done silently, because the
+    compiler could not choose between the two kinds then.
+  - std::optional<std::string_view> is a view too: HasValue is false for
+    NoView, whose length is -1.
+  - Reading outside of a view ends the program, as it does in Chromium.
+
+  A view is only good for as long as the string is there, unchanged. The
+  result of a function that is given to SV at once stays until the end of the
+  procedure (docs/conventions.md, "When things end").
+
+  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+unit base.strings.string_view;
+
+{$mode delphi}{$H+}{$macro on}
+
+interface
+
+const
+  { size_t(-1): not found, or as far as it goes }
+  npos = High(SizeInt);
+
+type
+{$define INTERFACE_PART}
+{$define TView := TStringView}{$define CHAR := AnsiChar}{$define PCHAR_ := PAnsiChar}{$define TText := RawByteString}
+{$I base.strings.string_view.inc}
+{$define TView := TStringView16}{$define CHAR := WideChar}{$define PCHAR_ := PWideChar}{$define TText := UnicodeString}
+{$I base.strings.string_view.inc}
+{$undef INTERFACE_PART}
+
+function SV(const S: RawByteString): TStringView; overload; inline;
+function SV(const S: UnicodeString): TStringView16; overload; inline;
+function SV(Data: PAnsiChar; Len: SizeInt): TStringView; overload; inline;
+function SV(Data: PWideChar; Len: SizeInt): TStringView16; overload; inline;
+
+{ CHECK of the original: it holds in every build }
+procedure CHECK(Condition: Boolean); inline;
+
+implementation
+
+procedure CHECK(Condition: Boolean);
+begin
+  if not Condition then RunError(227);
+end;
+
+{$define TView := TStringView}{$define CHAR := AnsiChar}{$define PCHAR_ := PAnsiChar}{$define TText := RawByteString}
+{$I base.strings.string_view.inc}
+{$define TView := TStringView16}{$define CHAR := WideChar}{$define PCHAR_ := PWideChar}{$define TText := UnicodeString}
+{$I base.strings.string_view.inc}
+
+function SV(const S: RawByteString): TStringView;
+begin
+  Result.Data := PAnsiChar(S);          { never nil: an empty string has a #0 }
+  Result.Len := Length(S);
+end;
+
+function SV(const S: UnicodeString): TStringView16;
+begin
+  Result.Data := PWideChar(S);
+  Result.Len := Length(S);
+end;
+
+function SV(Data: PAnsiChar; Len: SizeInt): TStringView;
+begin
+  Result.Data := Data;
+  Result.Len := Len;
+end;
+
+function SV(Data: PWideChar; Len: SizeInt): TStringView16;
+begin
+  Result.Data := Data;
+  Result.Len := Len;
+end;
+
+end.

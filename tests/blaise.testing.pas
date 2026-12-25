@@ -18,6 +18,8 @@ unit blaise.testing;
 
 interface
 
+uses base.strings.string_view;
+
 type
   TTestProc = procedure;
 
@@ -31,14 +33,24 @@ procedure RUN_ALL_TESTS;
 procedure EXPECT_TRUE(Value: Boolean; const What: string = '');
 procedure EXPECT_FALSE(Value: Boolean; const What: string = '');
 procedure EXPECT_EQ(Wanted, Got: Int64; const What: string = ''); overload;
-procedure EXPECT_EQ(const Wanted, Got: string; const What: string = ''); overload;
+procedure EXPECT_EQ(const Wanted, Got: RawByteString; const What: string = ''); overload;
+procedure EXPECT_EQ(const Wanted, Got: UnicodeString; const What: string = ''); overload;
+procedure EXPECT_EQ(const Wanted, Got: TStringView; const What: string = ''); overload;
+procedure EXPECT_EQ(const Wanted, Got: TStringView16; const What: string = ''); overload;
+procedure EXPECT_EQ(const Wanted: TStringView; const Got: RawByteString; const What: string = ''); overload;
+procedure EXPECT_EQ(const Wanted: TStringView16; const Got: UnicodeString; const What: string = ''); overload;
+{ at most four numbers away }
+procedure EXPECT_DOUBLE_EQ(Wanted, Got: Double; const What: string = '');
 { the same object? }
 procedure EXPECT_EQ(Wanted, Got: TObject; const What: string = ''); overload;
 procedure ADD_FAILURE(const What: string);
 
+{ C++'s u"text". What it is given must stay, as with SV }
+function u(const Text: UnicodeString): TStringView16; inline;
+
 implementation
 
-uses SysUtils, blaise.platform;
+uses SysUtils, base.bit_cast, blaise.platform;
 
 type
   TTest = record
@@ -90,12 +102,81 @@ end;
 
 procedure EXPECT_EQ(Wanted, Got: Int64; const What: string);
 begin
-  Check(Wanted = Got, What, 'wanted ' + IntToStr(Wanted) + ', got ' + IntToStr(Got));
+  if Wanted = Got then Check(True, '', '')
+  else Check(False, What, 'wanted ' + IntToStr(Wanted) + ', got ' + IntToStr(Got));
 end;
 
-procedure EXPECT_EQ(const Wanted, Got: string; const What: string);
+function u(const Text: UnicodeString): TStringView16;
 begin
-  Check(Wanted = Got, What, 'wanted "' + Wanted + '", got "' + Got + '"');
+  Result := SV(Text);
+end;
+
+{ what can be seen as it is, and everything else as \x and its number }
+function Shown(const V: TStringView): string; overload;
+var i: SizeInt;
+begin
+  if not V.HasValue then Exit('nothing');
+  Result := '';
+  for i := 0 to V.Len - 1 do
+    if V[i] in [' '..'~'] then Result := Result + V[i] else Result := Result + '\x' + HexStr(Ord(V[i]), 2);
+  Result := '"' + Result + '"';
+end;
+
+function Shown(const V: TStringView16): string; overload;
+var i: SizeInt;
+begin
+  if not V.HasValue then Exit('nothing');
+  Result := '';
+  for i := 0 to V.Len - 1 do
+    if (V[i] >= ' ') and (V[i] <= '~') then Result := Result + AnsiChar(Ord(V[i]))
+    else Result := Result + '\x' + HexStr(Ord(V[i]), 4);
+  Result := 'u"' + Result + '"';
+end;
+
+procedure EXPECT_EQ(const Wanted, Got: TStringView; const What: string);
+begin
+  if (Wanted.HasValue = Got.HasValue) and (Wanted = Got) then Check(True, '', '')
+  else Check(False, What, 'wanted ' + Shown(Wanted) + ', got ' + Shown(Got));
+end;
+
+procedure EXPECT_EQ(const Wanted, Got: TStringView16; const What: string);
+begin
+  if (Wanted.HasValue = Got.HasValue) and (Wanted = Got) then Check(True, '', '')
+  else Check(False, What, 'wanted ' + Shown(Wanted) + ', got ' + Shown(Got));
+end;
+
+procedure EXPECT_EQ(const Wanted, Got: RawByteString; const What: string);
+begin
+  EXPECT_EQ(SV(Wanted), SV(Got), What);
+end;
+
+procedure EXPECT_EQ(const Wanted, Got: UnicodeString; const What: string);
+begin
+  EXPECT_EQ(SV(Wanted), SV(Got), What);
+end;
+
+procedure EXPECT_EQ(const Wanted: TStringView; const Got: RawByteString; const What: string);
+begin
+  EXPECT_EQ(Wanted, SV(Got), What);
+end;
+
+procedure EXPECT_EQ(const Wanted: TStringView16; const Got: UnicodeString; const What: string);
+begin
+  EXPECT_EQ(Wanted, SV(Got), What);
+end;
+
+procedure EXPECT_DOUBLE_EQ(Wanted, Got: Double; const What: string);
+
+  { so that numbers which are neighbours differ by 1, over 0 too }
+  function Place(X: Double): Int64;
+  begin
+    Result := Int64(DoubleToBits(X));
+    if Result < 0 then Result := Low(Int64) - Result;
+  end;
+
+begin
+  Check((Wanted = Got) or (Abs(Place(Wanted) - Place(Got)) <= 4), What,
+    'wanted ' + FloatToStr(Wanted) + ', got ' + FloatToStr(Got));
 end;
 
 procedure EXPECT_EQ(Wanted, Got: TObject; const What: string);
