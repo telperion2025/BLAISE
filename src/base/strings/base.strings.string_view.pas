@@ -40,15 +40,25 @@ function SV(Data: PWideChar; Len: SizeInt): TStringView16; overload; inline;
 { CHECK of the original: it holds in every build }
 procedure CHECK(Condition: Boolean); inline;
 
+var
+  { for tests, which want to go on after it: called before the program ends }
+  CheckFailure: procedure;
+
 const
   { where an empty view points to }
   kNothing: WideChar = #0;
 
 implementation
 
+procedure CheckFailed;
+begin
+  if Assigned(CheckFailure) then CheckFailure();
+  RunError(227);
+end;
+
 procedure CHECK(Condition: Boolean);
 begin
-  if not Condition then RunError(227);
+  if not Condition then CheckFailed;
 end;
 
 {$define TView := TStringView}{$define CHAR := AnsiChar}{$define PCHAR_ := PAnsiChar}{$define TText := RawByteString}

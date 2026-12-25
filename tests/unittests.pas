@@ -6,10 +6,10 @@ program unittests;
 
 uses
   blaise.testing, base64_unittest, brotli_unittest, compression_utils_unittest, gurl_unittest, hash_unittest,
-  origin_unittest, pickle_unittest, platform_unittest, rand_util_unittest, scheme_host_port_unittest,
-  scoped_refptr_unittest, string_number_conversions_unittest, string_util_unittest, token_unittest,
-  unguessable_token_unittest, url_canon_icu_unittest, url_canon_unittest, url_parse_unittest, url_util_unittest,
-  utf_string_conversions_unittest, utils_unittest;
+  origin_unittest, pickle_unittest, pr_time_unittest, platform_unittest, rand_util_unittest, scheme_host_port_unittest,
+  scoped_refptr_unittest, string_number_conversions_unittest, string_util_unittest, time_unittest, time_zone_unittest,
+  token_unittest, unguessable_token_unittest, url_canon_icu_unittest, url_canon_unittest, url_parse_unittest,
+  url_util_unittest, utf_string_conversions_unittest, utils_unittest;
 
 begin
   platform_unittest.RegisterTests;
@@ -20,6 +20,9 @@ begin
   hash_unittest.RegisterTests;
   base64_unittest.RegisterTests;
   rand_util_unittest.RegisterTests;
+  time_zone_unittest.RegisterTests;
+  time_unittest.RegisterTests;
+  pr_time_unittest.RegisterTests;
   pickle_unittest.RegisterTests;
   token_unittest.RegisterTests;
   unguessable_token_unittest.RegisterTests;

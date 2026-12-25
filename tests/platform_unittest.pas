@@ -18,13 +18,13 @@ const
 procedure Clock;
 var a, b: Int64; i: LongInt; Back: Boolean;
 begin
-  a := PlatformMillis;
+  a := PlatformMicros;
   EXPECT_TRUE(a >= 0);
   Back := False;
   b := a;
   for i := 1 to 100000 do
   begin
-    b := PlatformMillis;
+    b := PlatformMicros;
     if b < a then Back := True;
     a := b;
   end;

@@ -15,8 +15,13 @@ type
 const
   PlatformName = 'GIOCONDA';
 
-{ milliseconds from any starting point, never backwards }
-function PlatformMillis: Int64;
+{ microseconds from any starting point, never backwards }
+function PlatformMicros: Int64;
+{ the time of day: microseconds since 1970 began, in UTC. Somebody may set it }
+function PlatformTimeOfDay: Int64;
+{ microseconds that the processor has worked for this thread }
+function PlatformThreadMicros: Int64;
+procedure PlatformSleep(Micros: Int64);
 { bytes of chance, fit for secrets }
 function PlatformRandom(Buf: Pointer; Size: SizeInt): Boolean;
 
@@ -26,32 +31,58 @@ function PlatformMap(Size: PtrUInt): Pointer;
 function PlatformProtect(At: Pointer; Size: PtrUInt; Access: TPlatformAccess): Boolean;
 function PlatformUnmap(At: Pointer; Size: PtrUInt): Boolean;
 
+{ of the environment; nil when it is not there }
+function PlatformEnv(const Name: RawByteString): PAnsiChar;
+{ all of a small file; False when it cannot be read or has more than MaxSize }
+function PlatformFile(const Name: RawByteString; MaxSize: LongInt; out Bytes: RawByteString): Boolean;
+
 implementation
 
-uses cunix;
+uses Math, Strings, cunix;
 
 const
   PROT_NONE = 0; PROT_READ = 1; PROT_WRITE = 2; PROT_EXEC = 4;
   MAP_PRIVATE = 2; MAP_ANON = $1000;
 
 var
-  LastMillis: LongInt;
-  MillisBase: Int64;
+  LastMicros: Int64;
 
-{ The system gives the time of day in 31 bits. It starts again from 0 now and
-  then, which is a long way back; a short way back is somebody setting the
-  clock, and then time stands still here until it has caught up }
-function PlatformMillis: Int64;
-var t: LongInt;
+{ until 2106, since the system has 32 bits for the seconds }
+function PlatformTimeOfDay: Int64;
+var t: TTimeval;
 begin
-  t := millitime;
-  if t > LastMillis then LastMillis := t
-  else if LastMillis - t > $40000000 then
-  begin
-    Inc(MillisBase, $80000000);
-    LastMillis := t;
-  end;
-  Result := MillisBase + LastMillis;
+  syscall(SYS_gettimeofday, LongInt(@t));
+  Result := Int64(LongWord(t.tv_sec)) * 1000000 + t.tv_usec;
+end;
+
+{ The system has only the time of day. When somebody puts the clock back, time
+  stands still here until it has caught up }
+function PlatformMicros: Int64;
+begin
+  Result := PlatformTimeOfDay;
+  if Result < LastMicros then Result := LastMicros;
+  LastMicros := Result;
+end;
+
+{ of the whole program, as the system knows no other }
+function PlatformThreadMicros: Int64;
+var u: TRusage;
+begin
+  if getrusage(0, u) < 0 then Exit(0);
+  Result := (Int64(u.ru_utime.tv_sec) + u.ru_stime.tv_sec) * 1000000 + u.ru_utime.tv_usec + u.ru_stime.tv_usec;
+end;
+
+procedure PlatformSleep(Micros: Int64);
+var
+  Until_, Left: Int64;
+begin
+  Until_ := PlatformMicros + Micros;
+  repeat
+    Left := Until_ - PlatformMicros;
+    if Left <= 0 then Break;
+    if Left > 60000000 then Left := 60000000;
+    poll(nil, 0, (Left + 999) div 1000);
+  until False;
 end;
 
 function PlatformRandom(Buf: Pointer; Size: SizeInt): Boolean;
@@ -89,4 +120,41 @@ begin
   Result := munmap(At, Size) = 0;
 end;
 
+function PlatformEnv(const Name: RawByteString): PAnsiChar;
+var p: PPChar;
+begin
+  p := environ;
+  while (p <> nil) and (p^ <> nil) do
+  begin
+    if (StrLComp(p^, PAnsiChar(Name), Length(Name)) = 0) and (p^[Length(Name)] = '=') then
+      Exit(p^ + Length(Name) + 1);
+    Inc(p);
+  end;
+  Result := nil;
+end;
+
+function PlatformFile(const Name: RawByteString; MaxSize: LongInt; out Bytes: RawByteString): Boolean;
+var h, Got, Size: LongInt;
+begin
+  Bytes := '';
+  if Length(Name) > 255 then Exit(False);
+  h := fdopen(Name, O_RDONLY);
+  if h < 0 then Exit(False);
+  SetLength(Bytes, MaxSize + 1);
+  Size := 0;
+  repeat
+    Got := fdread(h, Bytes[Size + 1], MaxSize + 1 - Size);
+    if (Got < 0) and (errno = EINTR) then Continue;
+    if Got > 0 then Inc(Size, Got);
+  until (Got <= 0) or (Size > MaxSize);
+  fdclose(h);
+  Result := (Got = 0) and (Size <= MaxSize);
+  if not Result then Size := 0;
+  SetLength(Bytes, Size);
+end;
+
+initialization
+  { as in C++, x / 0 is infinity and 0 / 0 no number, and not an error. Holds
+    for the threads made later too }
+  SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide, exOverflow, exUnderflow, exPrecision]);
 end.

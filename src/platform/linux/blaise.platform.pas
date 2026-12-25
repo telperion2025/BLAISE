@@ -16,8 +16,13 @@ type
 const
   PlatformName = 'Linux';
 
-{ milliseconds from any starting point, never backwards }
-function PlatformMillis: Int64;
+{ microseconds from any starting point, never backwards }
+function PlatformMicros: Int64;
+{ the time of day: microseconds since 1970 began, in UTC. Somebody may set it }
+function PlatformTimeOfDay: Int64;
+{ microseconds that the processor has worked for this thread }
+function PlatformThreadMicros: Int64;
+procedure PlatformSleep(Micros: Int64);
 { bytes of chance, fit for secrets }
 function PlatformRandom(Buf: Pointer; Size: SizeInt): Boolean;
 
@@ -27,15 +32,44 @@ function PlatformMap(Size: PtrUInt): Pointer;
 function PlatformProtect(At: Pointer; Size: PtrUInt; Access: TPlatformAccess): Boolean;
 function PlatformUnmap(At: Pointer; Size: PtrUInt): Boolean;
 
+{ of the environment; nil when it is not there }
+function PlatformEnv(const Name: RawByteString): PAnsiChar;
+{ all of a small file; False when it cannot be read or has more than MaxSize }
+function PlatformFile(const Name: RawByteString; MaxSize: LongInt; out Bytes: RawByteString): Boolean;
+
 implementation
 
-uses BaseUnix, UnixType, Linux;
+uses Math, BaseUnix, Unix, UnixType, Linux;
 
-function PlatformMillis: Int64;
+function Clock(Which: clockid_t): Int64;
 var t: TTimeSpec;
 begin
-  clock_gettime(CLOCK_MONOTONIC, @t);
-  Result := Int64(t.tv_sec) * 1000 + t.tv_nsec div 1000000;
+  clock_gettime(Which, @t);
+  Result := Int64(t.tv_sec) * 1000000 + t.tv_nsec div 1000;
+end;
+
+function PlatformMicros: Int64;
+begin
+  Result := Clock(CLOCK_MONOTONIC);
+end;
+
+function PlatformTimeOfDay: Int64;
+begin
+  Result := Clock(CLOCK_REALTIME);
+end;
+
+function PlatformThreadMicros: Int64;
+begin
+  Result := Clock(CLOCK_THREAD_CPUTIME_ID);
+end;
+
+procedure PlatformSleep(Micros: Int64);
+var t, Rest: TTimeSpec;
+begin
+  if Micros <= 0 then Exit;
+  Rest.tv_sec := Micros div 1000000;
+  Rest.tv_nsec := Micros mod 1000000 * 1000;
+  repeat t := Rest until (fpNanoSleep(@t, @Rest) = 0) or (fpGetErrno <> ESysEINTR);
 end;
 
 function PlatformRandom(Buf: Pointer; Size: SizeInt): Boolean;
@@ -98,4 +132,34 @@ begin
   Result := fpMunmap(At, Size) = 0;
 end;
 
+function PlatformEnv(const Name: RawByteString): PAnsiChar;
+begin
+  Result := fpGetEnv(PAnsiChar(Name));
+end;
+
+function PlatformFile(const Name: RawByteString; MaxSize: LongInt; out Bytes: RawByteString): Boolean;
+var
+  h: cint;
+  Got, Size: TSSize;
+begin
+  Bytes := '';
+  h := fpOpen(Name, O_RDONLY);
+  if h < 0 then Exit(False);
+  SetLength(Bytes, MaxSize + 1);
+  Size := 0;
+  repeat
+    Got := fpRead(h, @Bytes[Size + 1], MaxSize + 1 - Size);
+    if (Got < 0) and (fpGetErrno = ESysEINTR) then Continue;
+    if Got > 0 then Inc(Size, Got);
+  until (Got <= 0) or (Size > MaxSize);
+  fpClose(h);
+  Result := (Got = 0) and (Size <= MaxSize);
+  if not Result then Size := 0;
+  SetLength(Bytes, Size);
+end;
+
+initialization
+  { as in C++, x / 0 is infinity and 0 / 0 no number, and not an error. Holds
+    for the threads made later too }
+  SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide, exOverflow, exUnderflow, exPrecision]);
 end.

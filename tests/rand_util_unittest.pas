@@ -2,9 +2,8 @@
   The names are the original's. Copyright 2011 The Chromium Authors; Pascal
   version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
 
-  Left out: RandTimeDelta and RandTimeDeltaUpTo, until base.time is here;
-  RandomChoice, as the function is; and RandBytesPerf, which is not run in the
-  original either. }
+  Left out: RandomChoice, as the function is; and RandBytesPerf, which is not run
+  in the original either. }
 unit rand_util_unittest;
 
 {$mode delphi}{$H+}
@@ -15,7 +14,7 @@ procedure RegisterTests;
 
 implementation
 
-uses base.strings.string_view, base.containers.span, base.rand_util, blaise.testing;
+uses base.strings.string_view, base.containers.span, base.time.time, base.rand_util, blaise.testing;
 
 procedure TestRandIntInclusive;
 var
@@ -29,6 +28,30 @@ begin
   EXPECT_EQ(Max, RandIntInclusive(Max, Max));
   { its own assertions look at the result }
   for I := 1 to 40 do RandIntInclusive(Min, Max);
+end;
+
+procedure TestRandTimeDelta;
+var
+  Delta: TTimeDelta;
+begin
+  Delta := RandTimeDelta(-Seconds(2), -Seconds(1));
+  EXPECT_TRUE(Delta >= -Seconds(2));
+  EXPECT_TRUE(Delta < -Seconds(1));
+  Delta := RandTimeDelta(-Seconds(2), Seconds(2));
+  EXPECT_TRUE(Delta >= -Seconds(2));
+  EXPECT_TRUE(Delta < Seconds(2));
+  Delta := RandTimeDelta(Seconds(1), Seconds(2));
+  EXPECT_TRUE(Delta >= Seconds(1));
+  EXPECT_TRUE(Delta < Seconds(2));
+end;
+
+procedure TestRandTimeDeltaUpTo;
+var
+  Delta: TTimeDelta;
+begin
+  Delta := RandTimeDeltaUpTo(Seconds(2));
+  EXPECT_FALSE(Delta.is_negative);
+  EXPECT_TRUE(Delta < Seconds(2));
 end;
 
 procedure TestRandDouble;
@@ -355,6 +378,8 @@ end;
 procedure RegisterTests;
 begin
   TEST('RandUtilTest', 'RandIntInclusive', @TestRandIntInclusive);
+  TEST('RandUtilTest', 'RandTimeDelta', @TestRandTimeDelta);
+  TEST('RandUtilTest', 'RandTimeDeltaUpTo', @TestRandTimeDeltaUpTo);
   TEST('RandUtilTest', 'RandDouble', @TestRandDouble);
   TEST('RandUtilTest', 'RandFloat', @TestRandFloat);
   TEST('RandUtilTest', 'RandBool', @TestRandBool);

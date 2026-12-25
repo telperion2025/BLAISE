@@ -16,6 +16,9 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `src/base/strings/base.strings.string_util.*` | `base/strings/string_util.h`, `.cc`, `string_util_constants.cc`, `string_util_impl_helpers.h` | BSD |
 | `src/base/strings/base.strings.utf_string_conversions.pas` | `base/strings/utf_string_conversions.h`, `.cc` | BSD |
 | `src/base/strings/base.strings.utf_string_conversion_utils.pas` | `base/strings/utf_string_conversion_utils.h`, `.cc`; `base/third_party/icu/icu_utf.h` | BSD; the last one ICU's, see below |
+| `src/base/numerics/base.numerics.clamped_math.pas` | `base/numerics/clamped_math.h`, `safe_conversions.h` and their `_impl.h` | BSD |
+| `src/base/time/base.time.time.pas`, `base.time.time_base.inc`, `base.time.time_override.pas` | `base/time/time.h`, `.cc`, `time_exploded_posix.cc`, `time_conversion_posix.cc`, `time_now_posix.cc`, `time_override.h`, `.cc` | BSD |
+| `src/base/third_party/nspr/base.third_party.nspr.prtime.pas` | `base/third_party/nspr/prtime.h`, `.cc` | Mozilla's, MPL 2.0: `licences/nspr.txt` |
 | `src/third_party/modp_b64/modp_b64.pas` | `third_party/modp_b64/modp_b64.h`, `.cc` | Nick Galbreath's, a BSD one: `licences/modp_b64.txt` |
 | `src/third_party/brotli/brotli.common.pas`, `brotli.dictionary.inc`, `brotli.decode.pas` | `third_party/brotli/common/*`; `include/brotli/decode.h`, `dec/*` | the Brotli Authors', MIT: `licences/brotli.txt` |
 | `src/third_party/zlib/zlib.zutil.pas`, `zlib.inflate.pas`, `zlib.deflate.pas` | `third_party/zlib/zlib.h`, `zutil.*`, `adler32.c`, `crc32.c`; `inflate.*`, `inftrees.*`, `inffast.*`, `uncompr.c`; `deflate.*`, `trees.c`, `compress.c`, `contrib/optimizations/insert_string.h` | zlib's: `licences/zlib.txt` |
@@ -31,6 +34,7 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `src/url/url.origin.pas` | `url/origin.h`, `.cc` | BSD |
 | `tests/scoped_refptr_unittest.pas` | `base/memory/ref_counted_unittest.cc` | BSD |
 | `tests/string_number_conversions_unittest.pas`, `string_util_unittest.pas`, `utf_string_conversions_unittest.pas` | those of the same names in `base/strings/`, and `utf_string_conversion_utils_unittest.cc` | BSD |
+| `tests/time_unittest.pas`, `pr_time_unittest.pas` | those of the same names in `base/time/` | BSD |
 | `tests/base64_unittest.pas`, `hash_unittest.pas`, `pickle_unittest.pas`, `rand_util_unittest.pas`, `token_unittest.pas`, `unguessable_token_unittest.pas` | those of the same names in `base/` and `base/hash/` | BSD |
 | `tests/url_parse_unittest.pas`, `url_canon_unittest.pas`, `url_canon_icu_unittest.pas`, `url_util_unittest.pas`, `scheme_host_port_unittest.pas`, `origin_unittest.pas`, `gurl_unittest.pas` | those of the same names in `url/`, `origin_abstract_tests.h` and `gurl_abstract_tests.h` | BSD |
 | `tests/utils_unittest.pas`, `compression_utils_unittest.pas` | `third_party/zlib/contrib/tests/utils_unittest.cc`, `third_party/zlib/google/compression_utils_unittest.cc` | BSD |

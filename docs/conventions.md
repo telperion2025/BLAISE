@@ -26,7 +26,8 @@
 | a parameter `T*` for a result | `out`, or `var` where the original leaves it alone at times |
 | `BUILDFLAG(IS_WIN)` | `{$ifdef WINDOWS}`. What is behind it is ported too |
 | a feature that can be switched | a variable with the value it has in this version |
-| `CHECK` | a runtime error, in every build |
+| `CHECK` | a runtime error, in every build. `EXPECT_CHECK_DEATH` of the tests catches it |
+| `x / 0.0` | infinity, as in C++: `blaise.platform` turns the errors off that Pascal would make of it |
 
 Classes that refer to each other in a circle belong in one unit, since the interfaces of Pascal's units cannot. A unit of half a million lines is no trouble to the compiler; `{$I}` divides it into files.
 
@@ -50,6 +51,7 @@ A function may be given the variable that its result goes to: `u := u.Resolve(s)
 - `$FFFFFFFFFFFFFFFF` is a signed number, -1. Write `QWord($FFFFFFFFFFFFFFFF)`.
 - A comment `{ }` within a comment goes on until both are closed, so no sets like `{h,cc}` in one.
 - `Create(...)` called within a constructor of a record makes another record. Write `Self := TThing.Create(...)`.
+- `x = 13.1` compares with more digits than a `Double` has. Compare with a variable, or `Double(13.1)`.
 - `{$if SizeOf(CHAR) = 1}` does not see a macro. Where the two inclusions differ, there is a `{$define}` around one of them.
 
 ## Tests

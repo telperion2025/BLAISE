@@ -5,7 +5,6 @@
   What is different here:
   - The bytes come from the system, by blaise.platform. The original can also
     ask BoringSSL for them, which asks the system.
-  - What works with TimeDelta waits for base.time.
   - RandomShuffle and RandomChoice, templates of one line, are left out:
     RandGenerator(Length(A)) is the place of one of A. }
 unit base.rand_util;
@@ -14,7 +13,7 @@ unit base.rand_util;
 
 interface
 
-uses base.strings.string_view, base.containers.span;
+uses base.strings.string_view, base.containers.span, base.time.time;
 
 { All of these are good enough for secrets, and may be called by any thread }
 procedure RandBytes(const Output: TByteSpan);
@@ -25,6 +24,9 @@ function RandUint64: QWord;
 function RandIntInclusive(Min, Max: LongInt): LongInt;
 { from 0 up to, but without, Range }
 function RandGenerator(Range: QWord): QWord;
+{ from Start up to, but without, Limit; neither may be for ever }
+function RandTimeDelta(Start, Limit: TTimeDelta): TTimeDelta;
+function RandTimeDeltaUpTo(Limit: TTimeDelta): TTimeDelta;
 { from 0 up to, but without, 1 }
 function RandDouble: Double;
 function RandFloat: Single;
@@ -182,6 +184,19 @@ var B: Byte;
 begin
   RandBytes(ByteSpan(@B, 1));
   Result := Odd(B);
+end;
+
+function RandTimeDelta(Start, Limit: TTimeDelta): TTimeDelta;
+begin
+  CHECK(Start < Limit);
+  CHECK(not Start.is_min);
+  CHECK(not Limit.is_max);
+  Result := Start + Microseconds(Int64(RandGenerator((Limit - Start).InMicroseconds)));
+end;
+
+function RandTimeDeltaUpTo(Limit: TTimeDelta): TTimeDelta;
+begin
+  Result := RandTimeDelta(Microseconds(0), Limit);
 end;
 
 function BitsToOpenEndedUnitInterval(Bits: QWord): Double;

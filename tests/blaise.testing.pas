@@ -14,7 +14,7 @@
   Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit blaise.testing;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$modeswitch nestedprocvars}
 
 interface
 
@@ -22,6 +22,7 @@ uses base.strings.string_view;
 
 type
   TTestProc = procedure;
+  TNestedProc = procedure is nested;
 
 procedure TEST(const Suite, Name: string; Proc: TTestProc);
 { the next test cannot pass here, and why. It runs all the same, is counted
@@ -46,6 +47,8 @@ procedure EXPECT_DOUBLE_EQ(Wanted, Got: Double; const What: string = '');
 { the same object? }
 procedure EXPECT_EQ(Wanted, Got: TObject; const What: string = ''); overload;
 procedure ADD_FAILURE(const What: string);
+{ a CHECK must end it }
+procedure EXPECT_CHECK_DEATH(Proc: TNestedProc; const What: string = '');
 
 { C++'s u"text". What it is given must stay, as with SV }
 function u(const Text: UnicodeString): TStringView16; inline;
@@ -209,6 +212,29 @@ begin
   Check(Wanted = Got, What, 'not the same object');
 end;
 
+type
+  ECheckFailure = class(Exception);
+
+procedure RaiseCheckFailure;
+begin
+  raise ECheckFailure.Create('');
+end;
+
+procedure EXPECT_CHECK_DEATH(Proc: TNestedProc; const What: string);
+var
+  Died: Boolean;
+begin
+  Died := False;
+  CheckFailure := RaiseCheckFailure;
+  try
+    Proc;
+  except
+    on ECheckFailure do Died := True;
+  end;
+  CheckFailure := nil;
+  Check(Died, What, 'it goes on');
+end;
+
 function Chosen(const Name: string): Boolean;
 var i: LongInt;
 begin
@@ -222,7 +248,7 @@ begin
   Ran := 0;
   Failed := 0;
   Known := 0;
-  Start := PlatformMillis;
+  Start := PlatformMicros;
   for i := 0 to High(Tests) do
   begin
     if not Chosen(Tests[i].Name) then Continue;
@@ -251,7 +277,7 @@ begin
       Inc(Failed);
     end;
   end;
-  WriteLn(PlatformName, ': ', Ran, ' tests, ', Failed, ' failed, ', Known, ' known to fail, ', PlatformMillis - Start, ' ms');
+  WriteLn(PlatformName, ': ', Ran, ' tests, ', Failed, ' failed, ', Known, ' known to fail, ', (PlatformMicros - Start) div 1000, ' ms');
   if (Failed > 0) or (Ran = 0) then Halt(1);
   Halt(0);
 end;
