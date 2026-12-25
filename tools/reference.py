@@ -109,7 +109,7 @@ class Chromium:
             os.dup2(b, 4)
         self.p = subprocess.Popen(
             [exe, '--remote-debugging-pipe', '--no-sandbox', '--disable-gpu', '--hide-scrollbars',
-             '--force-device-scale-factor=1', '--font-render-hinting=none', '--disable-lcd-text', f'--user-data-dir={self.home.name}', 'about:blank'],
+             '--force-device-scale-factor=1', '--disable-lcd-text', f'--user-data-dir={self.home.name}', 'about:blank'],
             preexec_fn=pipes, close_fds=False, env={**os.environ, 'FONTCONFIG_FILE': fonts}, stderr=subprocess.DEVNULL)
         os.close(toread)
         os.close(towrite)
