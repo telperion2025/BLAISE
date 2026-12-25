@@ -57,8 +57,12 @@ type
   private
     FObject: TGarbageCollected;
     FPrevious, FNext: Pointer;
+    { Free Pascal runs no Initialize for a variable of a unit or program that is an array of these: such a one is all
+      zeros, and becomes a root when first something is put in it }
+    FLinked: Boolean;
     function Get: T; inline;
-    procedure Put(Value: T); inline;
+    { not inline: its @Self would then not be the place of the variable }
+    procedure Put(Value: T);
   public
     class operator Initialize(var P: TPersistent<T>);
     class operator Finalize(var P: TPersistent<T>);
@@ -185,21 +189,24 @@ class operator TPersistent<T>.Initialize(var P: TPersistent<T>);
 begin
   P.FObject := nil;
   LinkRoot(@P);
+  P.FLinked := True;
 end;
 
 class operator TPersistent<T>.Finalize(var P: TPersistent<T>);
 begin
-  UnlinkRoot(@P);
+  if P.FLinked then UnlinkRoot(@P);
+  P.FLinked := False;
 end;
 
 class operator TPersistent<T>.AddRef(var P: TPersistent<T>);
 begin
   LinkRoot(@P);
+  P.FLinked := True;
 end;
 
 class operator TPersistent<T>.Copy(constref Source: TPersistent<T>; var Dest: TPersistent<T>);
 begin
-  Dest.FObject := Source.FObject;
+  Dest.Obj := T(Source.FObject);
 end;
 
 function TPersistent<T>.Get: T;
@@ -209,6 +216,11 @@ end;
 
 procedure TPersistent<T>.Put(Value: T);
 begin
+  if not FLinked then
+  begin
+    LinkRoot(@Self);
+    FLinked := True;
+  end;
   FObject := Value;
 end;
 

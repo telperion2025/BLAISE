@@ -890,40 +890,16 @@ begin
   Result := True;
 end;
 
-function Log2Of(A: Single): Single;
-begin
-  if A > 0 then Result := Log2(A)
-  else if A = 0 then Result := NegInfinity
-  else Result := NaN;
-end;
-
 function LogOf(const A: TOperands): Single;
 begin
-  if Length(A) = 2 then Result := Log2Of(A[0]) / Log2Of(A[1])
-  else if A[0] > 0 then Result := Ln(A[0])
-  else if A[0] = 0 then Result := NegInfinity
-  else Result := NaN;
+  if Length(A) = 2 then Result := Single(StdLog2(A[0])) / Single(StdLog2(A[1])) else Result := StdLog(A[0]);
 end;
 
 function HypotOf(const A: TOperands): Single;
 var Operand: Single;
 begin
   Result := 0;
-  { by way of a Double nothing overflows, however large }
-  for Operand in A do
-    if IsInfinite(Operand) or IsInfinite(Result) then Result := Infinity
-    else Result := Sqrt(Double(Result) * Result + Double(Operand) * Operand);
-end;
-
-function PowerOf(Base, Exponent: Single): Single;
-begin
-  if (Exponent = 0) or (Base = 1) then Result := 1
-  else if IsNan(Base) or IsNan(Exponent) then Result := NaN
-  else if (Base < 0) and (Frac(Exponent) <> 0) then Result := NaN
-  else if (Base = 0) and (Exponent < 0) then
-    if SignBit(Base) and (Frac(Exponent / 2) <> 0) and (Frac(Exponent) = 0) then Result := NegInfinity
-    else Result := Infinity
-  else Result := Power(Base, Exponent);
+  for Operand in A do Result := StdHypot(Result, Operand);
 end;
 
 function ProgressOf(const A: TOperands): Single;
@@ -1019,7 +995,7 @@ begin
     TCalculationOperator.kProgress, TCalculationOperator.kMediaProgress, TCalculationOperator.kContainerProgress:
       if AllPixels(Children, Pixels) then Exit(FromNumber(ProgressOf(Pixels)));
     TCalculationOperator.kPow:
-      if IsNumber(0) and IsNumber(1) then Exit(FromNumber(PowerOf(Number(0), Number(1))));
+      if IsNumber(0) and IsNumber(1) then Exit(FromNumber(StdPow(Number(0), Number(1))));
     TCalculationOperator.kAtan2:
       if AllPixels(Children, Pixels) then
         Exit(FromPixels(EvaluateTrigonometricFunction(Op, Pixels[0], Pixels[1])));
@@ -1067,7 +1043,7 @@ begin
     TCalculationOperator.kSign: Result := EvaluateSignFunction(Values[0]);
     TCalculationOperator.kProgress, TCalculationOperator.kMediaProgress, TCalculationOperator.kContainerProgress:
       Result := ProgressOf(Values);
-    TCalculationOperator.kPow: Result := PowerOf(Values[0], Values[1]);
+    TCalculationOperator.kPow: Result := StdPow(Values[0], Values[1]);
     TCalculationOperator.kSin, TCalculationOperator.kCos, TCalculationOperator.kTan:
       begin
         if FChildren[0].EvaluatesToNumber then Values[0] := Rad2deg(Values[0]);

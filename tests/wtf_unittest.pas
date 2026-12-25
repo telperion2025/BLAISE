@@ -41,6 +41,26 @@ begin
   TraceVector<TThing>(Visitor, Many);
 end;
 
+var
+  Kept: array[0..2] of TPersistent<TThing>;
+
+{ Free Pascal does not initialize an array like this one }
+procedure ArrayOfPersistents;
+var Before: SizeInt; I: LongInt;
+begin
+  CollectAllGarbage;
+  Before := NumberOfHeapObjects;
+  for I := 0 to 2 do Kept[I].Obj := TThing.Create;
+  CollectAllGarbage;
+  EXPECT_EQ(Before + 3, NumberOfHeapObjects);
+  Kept[1] := Kept[0];
+  CollectAllGarbage;
+  EXPECT_EQ(Before + 2, NumberOfHeapObjects);
+  for I := 0 to 2 do Kept[I].Obj := nil;
+  CollectAllGarbage;
+  EXPECT_EQ(Before, NumberOfHeapObjects);
+end;
+
 procedure MakeRing(var Root: TPersistent<TThing>);
 var A, B, C: TThing;
 begin
@@ -185,6 +205,7 @@ end;
 procedure RegisterTests;
 begin
   TEST('Heap', 'Collects', Collects);
+  TEST('Heap', 'ArrayOfPersistents', ArrayOfPersistents);
   TEST('Vector', 'All', Vectors);
   TEST('HashMap', 'All', Maps);
   TEST('Optional', 'All', Optionals);

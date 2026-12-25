@@ -264,6 +264,8 @@ type
     procedure Leave;
   end;
 
+{ False, and nothing is read, if no comma comes next }
+function ConsumeCommaIncludingWhitespace(var Stream: TCSSParserTokenStream): Boolean;
 function ClosingTokenType(OpeningType: TCSSParserTokenType): TCSSParserTokenType;
 { would the two be read as something else with nothing between them? }
 function NeedsInsertedComment(const A, B: TCSSParserToken): Boolean;
@@ -481,6 +483,12 @@ begin
   else
     Text := Text + kText[FType];
   end;
+end;
+
+function ConsumeCommaIncludingWhitespace(var Stream: TCSSParserTokenStream): Boolean;
+begin
+  Result := Stream.Peek^.GetType = kCommaToken;
+  if Result then Stream.ConsumeIncludingWhitespace;
 end;
 
 function ClosingTokenType(OpeningType: TCSSParserTokenType): TCSSParserTokenType;

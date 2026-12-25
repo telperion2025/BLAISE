@@ -83,6 +83,7 @@ There are none yet: GIOCONDA's programs cannot have any. Everything runs in one 
 - An anonymous procedure captures variables, not their values. In a loop, let a function make it, whose parameters are its own.
 - A new object given straight to a `const` parameter of an interface type is never freed. Give it to a variable first.
 - Fields and variables of simple types are not 0 in a record or `object` on the stack. A `class operator Initialize` sets them.
+- But `Initialize` is not called for a variable of a unit or program that is an array of such records. It is all zeros, and that must do.
 - `Double(x)` of a `QWord` converts the number. For its bits there is `base.bit_cast`.
 - `$FFFFFFFFFFFFFFFF` is a signed number, -1. Write `QWord($FFFFFFFFFFFFFFFF)`.
 - A comment `{ }` within a comment goes on until both are closed, so no sets like `{h,cc}` in one.

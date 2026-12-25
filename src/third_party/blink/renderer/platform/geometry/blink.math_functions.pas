@@ -19,8 +19,8 @@ interface
 type
   TCalculationOperator = (
     kAdd, kSubtract,
-    { a division is made a multiplication too }
-    kMultiply, kInvert,
+    { a division becomes these two; kDivide is there only while a calculation is read }
+    kMultiply, kInvert, kDivide,
     kMin, kMax, kClamp, kRoundNearest, kRoundUp, kRoundDown, kRoundToZero, kMod, kRem, kLog, kExp, kSqrt, kHypot,
     kAbs, kSign, kProgress, kContainerProgress, kCalcSize, kMediaProgress, kPow, kSin, kCos, kTan, kAsin, kAcos,
     kAtan, kAtan2, kRandom);
@@ -42,9 +42,17 @@ function StdMax(A, B: Double): Double; overload; inline;
 { never infinite; NaN stays }
 function ClampToFloat(Value: Double): Single; overload;
 function ClampToFloat(Value: Double; Lowest, Highest: Single): Single; overload;
+{ the nearest whole number that fits; 0 for NaN }
+function ClampToInteger(Value: Double): LongInt;
 { equal, where 0 and -0 are not, and NaN is equal to NaN }
 function EqualsPreservingZeroSign(A, B: Single): Boolean; overload;
 function EqualsPreservingZeroSign(A, B: Double): Boolean; overload;
+
+{ as those of C++ for all numbers, with infinity or NaN where there is no answer. Exact where it is a power of 2 }
+function StdLog(A: Double): Double;
+function StdLog2(A: Double): Double;
+function StdPow(Base, Exponent: Double): Double;
+function StdHypot(A, B: Double): Double;
 
 function Deg2rad(A: Double): Double; inline;
 function Rad2deg(A: Double): Double; inline;
@@ -357,6 +365,74 @@ end;
 function EvaluateRoundDownFunction(A, B: Double): Double;
 begin
   Result := RoundDown<Double>(A, B);
+end;
+
+function ClampToInteger(Value: Double): LongInt;
+begin
+  if IsNan(Value) then Result := 0
+  else if Value >= High(LongInt) then Result := High(LongInt)
+  else if Value <= Low(LongInt) then Result := Low(LongInt)
+  else Result := Trunc(Value);
+end;
+
+function StdLog(A: Double): Double;
+begin
+  if IsNan(A) or (A < 0) then Result := NaN
+  else if A = 0 then Result := NegInfinity
+  else if IsInfinite(A) then Result := A
+  else Result := Ln(A);
+end;
+
+function StdLog2(A: Double): Double;
+var
+  Mantissa: Double;
+  Exponent: LongInt;
+begin
+  if IsNan(A) or (A <= 0) or IsInfinite(A) then Exit(StdLog(A));
+  Frexp(A, Mantissa, Exponent);
+  if Mantissa = 0.5 then Result := Exponent - 1 else Result := Exponent + Ln(Mantissa) / Ln(Double(2));
+end;
+
+function StdPow(Base, Exponent: Double): Double;
+var IsOdd: Boolean;
+begin
+  if (Exponent = 0) or (Base = 1) then Exit(1);
+  if IsNan(Base) or IsNan(Exponent) then Exit(NaN);
+  if IsInfinite(Exponent) then
+  begin
+    if Abs(Base) = 1 then Result := 1
+    else if (Abs(Base) > 1) = (Exponent > 0) then Result := Infinity
+    else Result := 0;
+    Exit;
+  end;
+  { from 2 to the 53rd on every number is even }
+  IsOdd := (Abs(Exponent) < 9007199254740992) and (Frac(Exponent) = 0) and (Frac(Exponent / 2) <> 0);
+  if (Base = 0) or IsInfinite(Base) then
+  begin
+    if (Base = 0) = (Exponent > 0) then Result := 0 else Result := Infinity;
+    if IsOdd and SignBit(Base) then Result := -Result;
+  end
+  else if (Base < 0) and (Frac(Exponent) <> 0) then Result := NaN
+  else if Exponent = 0.5 then Result := Sqrt(Base)
+  else Result := Power(Base, Exponent);
+end;
+
+function StdHypot(A, B: Double): Double;
+var T: Double;
+begin
+  A := Abs(A);
+  B := Abs(B);
+  if IsInfinite(A) or IsInfinite(B) then Exit(Infinity);
+  if A < B then
+  begin
+    T := A;
+    A := B;
+    B := T;
+  end;
+  { over a wide range the squares neither overflow nor vanish }
+  if (A = 0) or IsNan(A) or IsNan(B) then Result := A + B
+  else if (A < 1e150) and (A > 1e-140) then Result := Sqrt(A * A + B * B)
+  else Result := A * Sqrt(1 + Sqr(B / A));
 end;
 
 function EvaluateSignFunction(A: Double): Double;

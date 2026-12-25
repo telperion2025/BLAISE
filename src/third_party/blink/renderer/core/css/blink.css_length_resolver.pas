@@ -44,6 +44,9 @@ type
     constructor Create(Zoom: Single);
     { in pixels, with zoom. UnitType is that of a length }
     function ZoomedComputedPixels(Value: Double; UnitType: TUnitType): Double;
+    { the place of the element among those of its parent, from 1, and how many there are. 0 without an element }
+    function SiblingIndex: LongInt; virtual;
+    function SiblingCount: LongInt; virtual;
     property Zoom: Single read FZoom write FZoom;
   end;
 
@@ -84,6 +87,16 @@ const
   kBlockSize = 3;
   kSmaller = 4;
   kLarger = 5;
+
+function TCSSLengthResolver.SiblingIndex: LongInt;
+begin
+  Result := 0;
+end;
+
+function TCSSLengthResolver.SiblingCount: LongInt;
+begin
+  Result := 0;
+end;
 
 constructor TCSSLengthResolver.Create(Zoom: Single);
 begin
