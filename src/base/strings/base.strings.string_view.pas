@@ -40,6 +40,10 @@ function SV(Data: PWideChar; Len: SizeInt): TStringView16; overload; inline;
 { CHECK of the original: it holds in every build }
 procedure CHECK(Condition: Boolean); inline;
 
+const
+  { where an empty view points to }
+  kNothing: WideChar = #0;
+
 implementation
 
 procedure CHECK(Condition: Boolean);
@@ -54,14 +58,18 @@ end;
 
 function SV(const S: RawByteString): TStringView;
 begin
-  Result.Data := PAnsiChar(S);          { never nil: an empty string has a #0 }
+  Result.Data := Pointer(S);
   Result.Len := Length(S);
+  { never nil, so that an empty text is not taken for none at all. PAnsiChar
+    would do the same, but not for a constant in an inline function }
+  if Result.Data = nil then Result.Data := @kNothing;
 end;
 
 function SV(const S: UnicodeString): TStringView16;
 begin
-  Result.Data := PWideChar(S);
+  Result.Data := Pointer(S);
   Result.Len := Length(S);
+  if Result.Data = nil then Result.Data := @kNothing;
 end;
 
 function SV(Data: PAnsiChar; Len: SizeInt): TStringView;

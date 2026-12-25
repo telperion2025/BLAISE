@@ -47,6 +47,9 @@ procedure ADD_FAILURE(const What: string);
 
 { C++'s u"text". What it is given must stay, as with SV }
 function u(const Text: UnicodeString): TStringView16; inline;
+{ what a const char* is, in tables: nil is NoView }
+function Z(Text: PAnsiChar): TStringView; overload;
+function Z(Text: PWideChar): TStringView16; overload;
 
 implementation
 
@@ -104,6 +107,16 @@ procedure EXPECT_EQ(Wanted, Got: Int64; const What: string);
 begin
   if Wanted = Got then Check(True, '', '')
   else Check(False, What, 'wanted ' + IntToStr(Wanted) + ', got ' + IntToStr(Got));
+end;
+
+function Z(Text: PAnsiChar): TStringView;
+begin
+  if Text = nil then Result := TStringView.NoView else Result := SV(Text, StrLen(Text));
+end;
+
+function Z(Text: PWideChar): TStringView16;
+begin
+  if Text = nil then Result := TStringView16.NoView else Result := SV(Text, StrLen(Text));
 end;
 
 function u(const Text: UnicodeString): TStringView16;
