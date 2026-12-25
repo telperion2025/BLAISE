@@ -15,7 +15,7 @@
   - What makes a length is called FromPixels and FromPercent. }
 unit blink.length;
 
-{$mode delphi}{$modeswitch nestedprocvars}{$H+}{$Q-}{$R-}{$scopedenums on}
+{$mode delphi}{$modeswitch nestedprocvars}{$H+}{$Q-}{$R-}{$scopedenums on}{$excessprecision off}
 
 interface
 
@@ -285,6 +285,7 @@ type
 function NoEvaluationInput: TEvaluationInput;
 
 function BlendNumbers(From, Target: Double; Progress: Double): Double; inline;
+function BlendFloats(From, Target: Single; Progress: Double): Single;
 
 implementation
 

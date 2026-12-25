@@ -30,6 +30,7 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `src/third_party/modp_b64/modp_b64.pas` | `third_party/modp_b64/modp_b64.h`, `.cc` | Nick Galbreath's, a BSD one: `licences/modp_b64.txt` |
 | `src/third_party/brotli/brotli.common.pas`, `brotli.dictionary.inc`, `brotli.decode.pas` | `third_party/brotli/common/*`; `include/brotli/decode.h`, `dec/*` | the Brotli Authors', MIT: `licences/brotli.txt` |
 | `src/third_party/zlib/zlib.zutil.pas`, `zlib.inflate.pas`, `zlib.deflate.pas` | `third_party/zlib/zlib.h`, `zutil.*`, `adler32.c`, `crc32.c`; `inflate.*`, `inftrees.*`, `inffast.*`, `uncompr.c`; `deflate.*`, `trees.c`, `compress.c`, `contrib/optimizations/insert_string.h` | zlib's: `licences/zlib.txt` |
+| `src/third_party/skia/skia.skcms.pas`, `skia.color.pas` | Skia 530bf5f: `modules/skcms/skcms.cc`, `include/core/SkColorSpace.h`, `SkColor.h`, `src/core/SkColor.cpp`; and Chromium's `skia/ext/skcms_ext.cc` | BSD: `licences/skia.txt` |
 | `src/third_party/zlib/google/compression_utils.pas`, `compression_utils_portable.pas` | `third_party/zlib/google/compression_utils.h`, `.cc`, `compression_utils_portable.h`, `.cc` | BSD |
 | `src/url/url.url_constants.pas` | `url/url_constants.h` | BSD |
 | `src/url/url.url_parse.*` | `url/third_party/mozilla/url_parse.h`, `.cc`, `url/url_parse_file.cc`, `url_parse_internal.h`, `url_file.h` | BSD, and Mozilla's, see below |
@@ -51,6 +52,7 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `tests/time_unittest.pas`, `pr_time_unittest.pas` | those of the same names in `base/time/` | BSD |
 | `tests/base64_unittest.pas`, `hash_unittest.pas`, `pickle_unittest.pas`, `rand_util_unittest.pas`, `token_unittest.pas`, `unguessable_token_unittest.pas` | those of the same names in `base/` and `base/hash/` | BSD |
 | `tests/url_parse_unittest.pas`, `url_canon_unittest.pas`, `url_canon_icu_unittest.pas`, `url_util_unittest.pas`, `scheme_host_port_unittest.pas`, `origin_unittest.pas`, `gurl_unittest.pas` | those of the same names in `url/`, `origin_abstract_tests.h` and `gurl_abstract_tests.h` | BSD |
+| `src/ui/gfx/gfx.color_conversions.pas` | `ui/gfx/color_conversions.*` | BSD |
 | `tests/utils_unittest.pas`, `compression_utils_unittest.pas` | `third_party/zlib/contrib/tests/utils_unittest.cc`, `third_party/zlib/google/compression_utils_unittest.cc` | BSD |
 | `tests/infcover.pas` | `third_party/zlib/contrib/tests/infcover.cc` | zlib's |
 
@@ -100,6 +102,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `platform/geometry/blink.math_functions.pas` | `platform/geometry/math_functions.h`, `.cc`. BSD |
 | `platform/geometry/blink.layout_unit.pas` | `platform/geometry/layout_unit.h`, `.cc`. BSD |
 | `platform/geometry/blink.length.pas` | `platform/geometry/length.h`, `.cc`, `calculation_value.h`, `.cc`, `calculation_expression_node.h`, `.cc`, `evaluation_input.h`, `color_channel_keyword.h`. LGPL 2 |
+| `platform/graphics/blink.color.pas`, `blink.color_names.inc` | `platform/graphics/color.h`, `.cc`; the names are made by `tools/css.py` from `platform/color_data.gperf`. BSD: `licences/blink-apple.txt` |
 | `core/css/blink.css_length_resolver.pas` | `css_length_resolver.h`, `.cc`, `css_value_clamping_utils.h`, `.cc`, and the units of `css_primitive_value.h`, `.cc`. LGPL 2, BSD |
 | `core/css/blink.css_value.pas` | `css_value.h`, `.cc`, `css_identifier_value.*`, `css_custom_ident_value.*`, `css_string_value.*`, `css_value_list.*`, `css_value_pair.*`, `css_function_value.h`, `css_inherited_value.*` and the like, `css_value_pool.h`. LGPL 2 |
 | `core/css/blink.css_primitive_value.pas` | `css_primitive_value.h`, `.cc`, `css_numeric_literal_value.*`, `css_math_function_value.*`, `css_math_expression_node.*`, `css_math_operator.*`. LGPL 2, BSD |

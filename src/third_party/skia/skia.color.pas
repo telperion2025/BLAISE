@@ -1,0 +1,61 @@
+{ skia.color - a colour as four numbers. After include/core/SkColor.h and
+  src/core/SkColor.cpp of the Skia that is in Chromium 150. Copyright 2006 The
+  Android Open Source Project, Copyright 2006 Google Inc. Pascal version
+  copyright (c) 2026 telperion2025. BSD licence, see licences/skia.txt. }
+unit skia.color;
+
+{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}
+
+interface
+
+type
+  { $AARRGGBB, not multiplied by alpha }
+  TSkColor = LongWord;
+
+  { sRGB. From 0 to 1, but more or less is possible }
+  TSkColor4f = record
+    R, G, B, A: Single;
+    constructor Create(ARed, AGreen, ABlue, AnAlpha: Single);
+    function ToSkColor: TSkColor;
+    { with the others multiplied by alpha, and back }
+    function Premul: TSkColor4f;
+    function Unpremul: TSkColor4f;
+  end;
+
+implementation
+
+constructor TSkColor4f.Create(ARed, AGreen, ABlue, AnAlpha: Single);
+begin
+  R := ARed;
+  G := AGreen;
+  B := ABlue;
+  A := AnAlpha;
+end;
+
+function ToByte(Value: Single): LongWord;
+begin
+  Value := Value * Single(255) + Single(0.5);
+  { no number is 0 }
+  if not (Value > 0) then Exit(0);
+  if Value >= 255 then Result := 255 else Result := Trunc(Value);
+end;
+
+function TSkColor4f.ToSkColor: TSkColor;
+begin
+  Result := ToByte(A) shl 24 or ToByte(R) shl 16 or ToByte(G) shl 8 or ToByte(B);
+end;
+
+function TSkColor4f.Premul: TSkColor4f;
+begin
+  Result := TSkColor4f.Create(R * A, G * A, B * A, A);
+end;
+
+function TSkColor4f.Unpremul: TSkColor4f;
+var Factor: Single;
+begin
+  if A = 0 then Exit(TSkColor4f.Create(0, 0, 0, 0));
+  Factor := Single(1) / A;
+  Result := TSkColor4f.Create(R * Factor, G * Factor, B * Factor, A);
+end;
+
+end.

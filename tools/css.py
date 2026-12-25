@@ -223,4 +223,12 @@ out += '  kLonghandPlaces: array[0..%d] of Word = (\n' % len(shorthands)
 out += listing([str(a) for a, b in places] + [str(len(lists))]) + ');\n'
 write('core/css/blink.css_property_data.inc', out)
 
+# --- the names of colours
+
+colors = re.findall(r'^(\w+), 0x(\w{8})$', fetch('platform/color_data.gperf'), re.M)
+out = HEAD % 'color_data.gperf'
+out += 'const\n  { sorted by name }\n  kNamedColors: array[0..%d] of TNamedColor = (\n' % (len(colors) - 1)
+out += listing(["(Name: '%s'; Value: $%s)" % (n, v.upper()) for n, v in sorted(colors)]) + ');\n'
+write('platform/graphics/blink.color_names.inc', out)
+
 finish("The lists of CSS's names are Chromium's.")

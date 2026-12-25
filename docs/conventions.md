@@ -88,6 +88,7 @@ There are none yet: GIOCONDA's programs cannot have any. Everything runs in one 
 - `$FFFFFFFFFFFFFFFF` is a signed number, -1. Write `QWord($FFFFFFFFFFFFFFFF)`.
 - A comment `{ }` within a comment goes on until both are closed, so no sets like `{h,cc}` in one.
 - `Create(...)` called within a constructor of a record makes another record. Write `Self := TThing.Create(...)`.
+- Free Pascal works out `Single` expressions with the digits of a `Double`, and C++ does not. A unit that ports `float` code begins with `{$excessprecision off}`.
 - `x = 13.1` compares with more digits than a `Double` has. Compare with a variable, or `Double(13.1)`.
 - `{$if SizeOf(CHAR) = 1}` does not see a macro. Where the two inclusions differ, there is a `{$define}` around one of them.
 

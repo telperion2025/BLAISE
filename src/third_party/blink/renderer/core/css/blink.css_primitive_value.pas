@@ -23,7 +23,7 @@
   The reading of calculations is in blink.css_math_expression_node_parser. }
 unit blink.css_primitive_value;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$scopedenums on}{$excessprecision off}
 
 interface
 

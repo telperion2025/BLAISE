@@ -6,7 +6,7 @@ program unittests;
 
 uses
   blaise.testing, auto_reset_unittest, base64_unittest, bits_unittest, brotli_unittest, callback_unittest,
-  compression_utils_unittest, css_math_expression_node_unittest, css_parser_token_stream_unittest,
+  color_unittest, compression_utils_unittest, css_math_expression_node_unittest, css_parser_token_stream_unittest,
   css_selector_parser_unittest, css_selector_unittest, css_tokenizer_unittest, css_value_unittest, flat_tree_unittest,
   gurl_unittest, hash_unittest, html5lib_unittest, html_tokenizer_unittest, icu_brkiter_unittest, icu_ubidi_unittest,
   icu_uchar_unittest, icu_ucnv_unittest, layout_unit_unittest, length_unittest, linked_list_unittest,
@@ -22,6 +22,7 @@ begin
   auto_reset_unittest.RegisterTests;
   bits_unittest.RegisterTests;
   callback_unittest.RegisterTests;
+  color_unittest.RegisterTests;
   css_math_expression_node_unittest.RegisterTests;
   css_parser_token_stream_unittest.RegisterTests;
   css_selector_parser_unittest.RegisterTests;

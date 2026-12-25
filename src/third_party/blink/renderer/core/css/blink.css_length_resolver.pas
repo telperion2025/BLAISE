@@ -12,7 +12,7 @@
   - The positions of anchors are not here yet; they come with layout. }
 unit blink.css_length_resolver;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$scopedenums on}{$excessprecision off}
 
 interface
 
