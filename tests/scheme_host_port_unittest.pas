@@ -8,12 +8,16 @@ unit scheme_host_port_unittest;
 
 interface
 
+uses url.gurl;
+
 procedure RegisterTests;
+{ for origin_unittest too }
+procedure ExpectParsedUrlsEqual(const A, B: TGURL);
 
 implementation
 
 uses
-  base.strings.string_view, url.url_parse, url.url_canon, url.url_util, url.gurl, url.scheme_host_port, blaise.testing;
+  base.strings.string_view, url.url_parse, url.url_canon, url.url_util, url.scheme_host_port, blaise.testing;
 
 type
   TTupleCase = record

@@ -4,8 +4,7 @@
   licence, see LICENSE.
 
   Left out: DebugAlias, whose macro keeps an address readable in what a crash
-  leaves behind. PortZero ends before its questions about origins, until
-  url.origin is here. }
+  leaves behind. }
 unit gurl_unittest;
 
 {$mode delphi}{$H+}
@@ -18,7 +17,8 @@ implementation
 
 uses
   base.strings.string_view, base.strings.string_number_conversions, base.strings.utf_string_conversions, url.url_parse,
-  url.url_canon, url.url_constants, url.gurl, url.scheme_host_port, blaise.testing;
+  url.url_canon, url.url_constants, url.gurl, url.origin, url.scheme_host_port,
+  blaise.testing;
 
 type
   TPair = record
@@ -974,6 +974,7 @@ procedure TestPortZero;
 var
   PortZeroUrl, DefaultPort: TGURL;
   Tuple: TSchemeHostPort;
+  ResolvedOrigin: TOrigin;
 begin
   PortZeroUrl := GURL('http://127.0.0.1:0/blah');
   { a Port of 0 is one like any other in an address }
@@ -986,10 +987,17 @@ begin
   EXPECT_EQ(PortZeroUrl.Scheme, Tuple.Scheme);
   EXPECT_EQ(PortZeroUrl.Host, Tuple.Host);
   EXPECT_EQ(PortZeroUrl.Port, NumberToString(Tuple.Port));
+  { were the tuple not valid, this would be an opaque one }
+  ResolvedOrigin := TOrigin.Resolve(PortZeroUrl, TOrigin.Create_(GURL('http://other.com')));
+  EXPECT_FALSE(ResolvedOrigin.Opaque);
+  EXPECT_EQ(PortZeroUrl.Scheme, ResolvedOrigin.Scheme);
+  EXPECT_EQ(PortZeroUrl.Host, ResolvedOrigin.Host);
+  EXPECT_EQ(PortZeroUrl.Port, NumberToString(ResolvedOrigin.Port));
   { and not the same as none }
   DefaultPort := GURL('http://127.0.0.1/foo');
   EXPECT_EQ(0, TSchemeHostPort.Create(PortZeroUrl).Port);
   EXPECT_EQ(80, TSchemeHostPort.Create(DefaultPort).Port);
+  EXPECT_FALSE(TOrigin.Create_(DefaultPort).IsSameOriginWith(ResolvedOrigin));
 end;
 
 { ---- gurl_abstract_tests.h ---- }

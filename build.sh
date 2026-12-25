@@ -11,7 +11,7 @@ OS=${1:-linux}; ARCH=${2:-x86_64}; PROG=${3:-tests/unittests.pas}
 O=build/$OS-$ARCH; N=$(basename "$PROG" .pas)
 mkdir -p "$O/o"
 UNITS="-Fusrc/platform/$OS -Futests"
-for d in base base/memory base/strings third_party/icu url; do UNITS="$UNITS -Fusrc/$d -Fisrc/$d"; done
+for d in $(find src -type d -not -path 'src/platform*' | sort); do UNITS="$UNITS -Fu$d -Fi$d"; done
 case $ARCH in
   x86_64) PC=ppcx64; X=${CROSS_X86:-} ;;
   aarch64) PC=ppcrossa64; X=${CROSS_ARM:-aarch64-linux-gnu-} ;;

@@ -4,11 +4,19 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 
 | File here | From Chromium | Licence |
 | --- | --- | --- |
-| `src/base/memory/base.memory.scoped_refptr.pas` | `base/memory/ref_counted.h`, `base/memory/scoped_refptr.h` | BSD, see `LICENSE` |
+| `src/base/base.base64.pas` | `base/base64.h`, `.cc` | BSD, see `LICENSE` |
+| `src/base/base.pickle.pas` | `base/pickle.h`, `.cc` | BSD |
+| `src/base/base.rand_util.pas` | `base/rand_util.h`, `.cc` | BSD |
+| `src/base/base.token.pas`, `base.unguessable_token.pas` | `base/token.h`, `.cc`, `base/unguessable_token.h`, `.cc` | BSD |
+| `src/base/containers/base.containers.span.pas` | `base/containers/span.h` | BSD |
+| `src/base/hash/base.hash.hash.pas` | `base/hash/hash.h`, `.cc` | BSD |
+| `src/base/third_party/superfasthash/superfasthash.pas` | `base/third_party/superfasthash/superfasthash.c` | Paul Hsieh's, a BSD one: `licences/superfasthash.txt` |
+| `src/base/memory/base.memory.scoped_refptr.pas` | `base/memory/ref_counted.h`, `base/memory/scoped_refptr.h` | BSD |
 | `src/base/strings/base.strings.string_number_conversions.*` | `base/strings/string_number_conversions.h`, `.cc`, `string_number_conversions_internal.h` | BSD |
 | `src/base/strings/base.strings.string_util.*` | `base/strings/string_util.h`, `.cc`, `string_util_constants.cc`, `string_util_impl_helpers.h` | BSD |
 | `src/base/strings/base.strings.utf_string_conversions.pas` | `base/strings/utf_string_conversions.h`, `.cc` | BSD |
 | `src/base/strings/base.strings.utf_string_conversion_utils.pas` | `base/strings/utf_string_conversion_utils.h`, `.cc`; `base/third_party/icu/icu_utf.h` | BSD; the last one ICU's, see below |
+| `src/third_party/modp_b64/modp_b64.pas` | `third_party/modp_b64/modp_b64.h`, `.cc` | Nick Galbreath's, a BSD one: `licences/modp_b64.txt` |
 | `src/url/url.url_constants.pas` | `url/url_constants.h` | BSD |
 | `src/url/url.url_parse.*` | `url/third_party/mozilla/url_parse.h`, `.cc`, `url/url_parse_file.cc`, `url_parse_internal.h`, `url_file.h` | BSD, and Mozilla's, see below |
 | `src/url/url.url_canon*` | `url/url_canon.h`, `url_canon*.cc`, `url_canon_internal.h`, `url_canon_ip.h`, `url_features.cc` | BSD |
@@ -16,9 +24,11 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `src/url/url.url_util.*` | `url/url_util.h`, `.cc` | BSD |
 | `src/url/url.gurl.pas` | `url/gurl.h`, `.cc` | BSD |
 | `src/url/url.scheme_host_port.pas` | `url/scheme_host_port.h`, `.cc` | BSD |
+| `src/url/url.origin.pas` | `url/origin.h`, `.cc` | BSD |
 | `tests/scoped_refptr_unittest.pas` | `base/memory/ref_counted_unittest.cc` | BSD |
 | `tests/string_number_conversions_unittest.pas`, `string_util_unittest.pas`, `utf_string_conversions_unittest.pas` | those of the same names in `base/strings/`, and `utf_string_conversion_utils_unittest.cc` | BSD |
-| `tests/url_parse_unittest.pas`, `url_canon_unittest.pas`, `url_util_unittest.pas`, `scheme_host_port_unittest.pas`, `gurl_unittest.pas` | those of the same names in `url/`, and `gurl_abstract_tests.h` | BSD |
+| `tests/base64_unittest.pas`, `hash_unittest.pas`, `pickle_unittest.pas`, `rand_util_unittest.pas`, `token_unittest.pas`, `unguessable_token_unittest.pas` | those of the same names in `base/` and `base/hash/` | BSD |
+| `tests/url_parse_unittest.pas`, `url_canon_unittest.pas`, `url_util_unittest.pas`, `scheme_host_port_unittest.pas`, `origin_unittest.pas`, `gurl_unittest.pas` | those of the same names in `url/`, `origin_abstract_tests.h` and `gurl_abstract_tests.h` | BSD |
 
 `url_parse` is based on a file of Mozilla's, and is under the Mozilla Public License 1.1, or the GNU GPL 2 or LGPL 2.1 or later: `licences/mozilla_url_parse.txt`.
 
