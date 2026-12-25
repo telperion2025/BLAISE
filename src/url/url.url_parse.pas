@@ -1,10 +1,22 @@
 { url.url_parse - finds the parts of a web address without changing it. Ported
   from url/third_party/mozilla/url_parse.h and .cc, url/url_parse_file.cc,
   url/url_parse_internal.h and url/url_file.h, Chromium 150.0.7871.323.
-  Copyright 2007-2013 The Chromium Authors; based on nsURLParsers.cc in
-  Mozilla, copyright (C) 1998 Netscape Communications Corporation, see
-  THIRD-PARTY.md; Pascal version copyright (c) 2026 telperion2025. BSD
-  licence, see LICENSE.
+  Copyright 2007-2013 The Chromium Authors; Pascal version copyright (c) 2026
+  telperion2025. BSD licence, see LICENSE.
+
+  Based on nsURLParsers.cc from Mozilla, of which this must be said: The
+  contents of this file are subject to the Mozilla Public License Version 1.1
+  (the "License"); you may not use this file except in compliance with the
+  License. You may obtain a copy of the License at http://www.mozilla.org/MPL/
+  Software distributed under the License is distributed on an "AS IS" basis,
+  WITHOUT WARRANTY OF ANY KIND, either express or implied. See the License for
+  the specific language governing rights and limitations under the License.
+  The Original Code is mozilla.org code. The Initial Developer of the Original
+  Code is Netscape Communications Corporation. Portions created by the Initial
+  Developer are Copyright (C) 1998 the Initial Developer. All Rights Reserved.
+  Contributor(s): Darin Fisher (original author); the authors above.
+  Alternatively, it may be used under the GNU GPL 2 or the GNU LGPL 2.1, or
+  later ones: licences/mozilla_url_parse.txt has the whole notice.
 
   What is different here:
   - Component is TComponent, and its begin and end() are Start and EndPos:

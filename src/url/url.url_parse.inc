@@ -1,5 +1,5 @@
 { the part of url.url_parse that is the same for both kinds of character; TView
-  and CHAR say which. }
+  and CHAR say which. Its licence is at the top of url.url_parse.pas. }
 {$ifdef INTERFACE_PART}
 { http and what is like it: scheme, two slashes (or any number of them), host,
   path, query and ref }

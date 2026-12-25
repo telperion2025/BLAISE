@@ -7,3 +7,5 @@ CHROMIUM=150.0.7871.323
 REFERENCE=150.0.7871.124
 # Free Pascal's development branch (3.3.1) at this commit
 FPC_COMMIT=0c256cb2c669ef5d09ac2dd4cba2abaf4b1271ef
+# the ICU that this Chromium has: Unicode 17.0.0
+ICU=78.3

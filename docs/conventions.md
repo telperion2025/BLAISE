@@ -6,6 +6,7 @@
 - Classes, functions and tests keep the original's names, with `T` before the names of classes. Whoever knows Chromium should find their way, and a search in the original should find the same thing.
 - The top of a ported file names the original files, their version and copyright, and **what is different here** or not there yet.
 - Every unit begins with `{$mode delphi}{$H+}`: generics are written there as in C++.
+- A word of Pascal's that the original uses as a name gets another one, or a `_` behind it: `begin` and `end()` of a `Component` are `Start` and `EndPos`.
 - Only `blaise.platform` calls the system.
 
 ## Classes
@@ -16,14 +17,22 @@
 | `ptr = object`, `ptr = nullptr`, `std::move` | `Assign`, `Reset`, `MoveFrom` |
 | A second base class | an interface, or an object that the class contains |
 | A template that only stores or passes on | a generic |
-| A template that calculates | written out, or generated |
+| A template for `char` and `char16_t` | a file `.inc` that the unit includes twice, with macros that say which: `TView`, `CHAR`, `TText` |
+| Another template that calculates | written out, or generated |
+| `std::string`, `std::u16string` | `RawByteString`, `UnicodeString`. Never `string`: its bytes may be converted |
+| `std::string_view`, `std::u16string_view` | `TStringView`, `TStringView16`; `SV(s)` makes one |
+| `std::optional<std::string_view>` | the same, where `NoView` is none |
+| `DCHECK` | `Assert`, which only counts in a build with `-Sa` |
+| a parameter `T*` for a result | `out`, or `var` where the original leaves it alone at times |
+| `BUILDFLAG(IS_WIN)` | `{$ifdef WINDOWS}`. What is behind it is ported too |
+| a feature that can be switched | a variable with the value it has in this version |
 | `CHECK` | a runtime error, in every build |
 
 Classes that refer to each other in a circle belong in one unit, since the interfaces of Pascal's units cannot. A unit of half a million lines is no trouble to the compiler; `{$I}` divides it into files.
 
 ## When things end
 
-This is the difference most likely to cause mistakes. C++ destroys a temporary at the end of the statement. Free Pascal keeps it until the end of the **procedure**, in every version tried (3.2.2, 3.2.4 and 3.3.1):
+This is the difference most likely to cause mistakes. C++ destroys a temporary at the end of the statement. Free Pascal keeps it until the end of the **procedure**:
 
     Use(MakeThing);      { C++ has freed the thing here. Pascal has not. }
     Rest;
@@ -31,10 +40,17 @@ This is the difference most likely to cause mistakes. C++ destroys a temporary a
 So where it matters when an object is freed, and with weak pointers, locks and `scoped_refptr` it does:
 
 - give a function's result to a variable, and `Reset` it when it is done with;
-- or put the statement in a procedure of its own;
-- do not write an operator `:=` that turns an object into a record that counts. Free Pascal before 3.3.1 keeps a hidden copy, which is why `scoped_refptr` has `Assign`.
+- or put the statement in a procedure of its own.
 
-`p := F(p)`, with a counting record as both result and parameter, leaves a hidden copy before 3.3.1. The test `ResultOverItsOwnParameter` watches that.
+A function may be given the variable that its result goes to: `u := u.Resolve(s)`. The original relies on the two being different, so in a port `Result` is written last.
+
+## Traps
+
+- `Double(x)` of a `QWord` converts the number. For its bits there is `base.bit_cast`.
+- `$FFFFFFFFFFFFFFFF` is a signed number, -1. Write `QWord($FFFFFFFFFFFFFFFF)`.
+- A comment `{ }` within a comment goes on until both are closed, so no sets like `{h,cc}` in one.
+- `Create(...)` called within a constructor of a record makes another record. Write `Self := TThing.Create(...)`.
+- `{$if SizeOf(CHAR) = 1}` does not see a macro. Where the two inclusions differ, there is a `{$define}` around one of them.
 
 ## Tests
 

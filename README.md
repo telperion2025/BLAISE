@@ -4,7 +4,7 @@ A port of Chromium's browser engine to Pascal, to be compiled with Free Pascal. 
 
 There is no C or C++ in it, and it links to no library in those languages, except for the systems' own on macOS and Windows. Where the processor demands it there is a little assembly language.
 
-**There is no browser yet.** This is milestone 0: the ground to build on, and one small ported unit to try it with.
+**There is no browser yet.** This is milestone 1, the foundations. So far there are the handling of text and numbers, web addresses, and names of computers in any language; compression is next.
 
 ## What it is pinned to
 
@@ -13,6 +13,7 @@ There is no C or C++ in it, and it links to no library in those languages, excep
 | Chromium | 150.0.7871.323 | The one that is ported |
 | Chromium for testing | 150.0.7871.124 | The nearest one that Google publishes as a program, to compare with |
 | Free Pascal | 3.3.1, commit `0c256cb2` | The releases lack closures and vector instructions for ARM |
+| ICU | 78.3 | The one in this Chromium. Our tables of characters are made from its data |
 
 `versions.sh` says so to every script.
 
@@ -32,12 +33,13 @@ For GIOCONDA, with its source built and its image made by its own scripts:
     ./build.sh gioconda x86_64        # or aarch64, for the Raspberry Pi
     tests/gioconda.py x86_64          # runs them there, in QEMU
 
-GIOCONDA still has Free Pascal 3.2.2, so for now what is shared has to compile with both.
+This needs a GIOCONDA that has Free Pascal 3.3.1.
 
 To look at the original, or at what it does:
 
     tools/upstream.sh base/memory/scoped_refptr.h      # fetches that file of Chromium
     tools/reference.py                                 # has Chromium lay out and draw tests/pages
+    tools/icu.sh                                       # makes the tables of characters again
 
 ## Where things are
 
@@ -49,6 +51,7 @@ To look at the original, or at what it does:
 | `tests/pages`, `tests/expected` | Pages, and what Chromium 150 makes of them: a picture, and the place of every box |
 | `tools/` | Fetching and building what is needed |
 | `docs/conventions.md` | How C++ becomes Pascal here |
+| `licences/` | Those of other people's work, where it is not the same as ours |
 
 ## Milestones
 

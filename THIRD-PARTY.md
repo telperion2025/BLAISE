@@ -5,7 +5,31 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | File here | From Chromium | Licence |
 | --- | --- | --- |
 | `src/base/memory/base.memory.scoped_refptr.pas` | `base/memory/ref_counted.h`, `base/memory/scoped_refptr.h` | BSD, see `LICENSE` |
-| `tests/scoped_refptr_unittest.pas` | `base/memory/ref_counted_unittest.cc` | BSD, see `LICENSE` |
+| `src/base/strings/base.strings.string_number_conversions.*` | `base/strings/string_number_conversions.h`, `.cc`, `string_number_conversions_internal.h` | BSD |
+| `src/base/strings/base.strings.string_util.*` | `base/strings/string_util.h`, `.cc`, `string_util_constants.cc`, `string_util_impl_helpers.h` | BSD |
+| `src/base/strings/base.strings.utf_string_conversions.pas` | `base/strings/utf_string_conversions.h`, `.cc` | BSD |
+| `src/base/strings/base.strings.utf_string_conversion_utils.pas` | `base/strings/utf_string_conversion_utils.h`, `.cc`; `base/third_party/icu/icu_utf.h` | BSD; the last one ICU's, see below |
+| `src/url/url.url_constants.pas` | `url/url_constants.h` | BSD |
+| `src/url/url.url_parse.*` | `url/third_party/mozilla/url_parse.h`, `.cc`, `url/url_parse_file.cc`, `url_parse_internal.h`, `url_file.h` | BSD, and Mozilla's, see below |
+| `src/url/url.url_canon*` | `url/url_canon.h`, `url_canon*.cc`, `url_canon_internal.h`, `url_canon_ip.h`, `url_features.cc` | BSD |
+| `src/url/url.url_idna.pas` | `url/url_idna_icu.cc` | BSD |
+| `src/url/url.url_util.*` | `url/url_util.h`, `.cc` | BSD |
+| `src/url/url.gurl.pas` | `url/gurl.h`, `.cc` | BSD |
+| `src/url/url.scheme_host_port.pas` | `url/scheme_host_port.h`, `.cc` | BSD |
+| `tests/scoped_refptr_unittest.pas` | `base/memory/ref_counted_unittest.cc` | BSD |
+| `tests/string_number_conversions_unittest.pas`, `string_util_unittest.pas`, `utf_string_conversions_unittest.pas` | those of the same names in `base/strings/`, and `utf_string_conversion_utils_unittest.cc` | BSD |
+| `tests/url_parse_unittest.pas`, `url_canon_unittest.pas`, `url_util_unittest.pas`, `scheme_host_port_unittest.pas`, `gurl_unittest.pas` | those of the same names in `url/`, and `gurl_abstract_tests.h` | BSD |
+
+`url_parse` is based on a file of Mozilla's, and is under the Mozilla Public License 1.1, or the GNU GPL 2 or LGPL 2.1 or later: `licences/mozilla_url_parse.txt`.
+
+Chromium has parts of its own from others. These come from [ICU](https://icu.unicode.org/) 78.3, Unicode's library, and are under the Unicode licence: `licences/icu.txt`.
+
+| File here | From ICU |
+| --- | --- |
+| `src/third_party/icu/icu.punycode.pas` | `source/common/punycode.cpp` |
+| `src/third_party/icu/icu.uts46.pas` | `source/common/uts46.cpp` |
+| `src/third_party/icu/icu.uchar.pas`, `icu.normalizer2.pas` | Written for BLAISE, to answer as `uchar.h` and `normalizer2.h` do |
+| `src/third_party/icu/icu.uchar_data.inc`, `icu.normalizer2_data.inc` | Made by `tools/icu.sh` from `icu4c/source/data/unidata/ppucd.txt`, `norm2/nfc.txt` and `norm2/uts46.txt` |
 
 Not every part of Chromium is under that licence. Parts of Blink are under the GNU LGPL 2 or later, and BoringSSL is under the Apache License 2.0. Look at the head of the file before porting it.
 

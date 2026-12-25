@@ -10,7 +10,8 @@ cd "$(dirname "$0")"
 OS=${1:-linux}; ARCH=${2:-x86_64}; PROG=${3:-tests/unittests.pas}
 O=build/$OS-$ARCH; N=$(basename "$PROG" .pas)
 mkdir -p "$O/o"
-UNITS="-Fusrc/base -Fusrc/base/memory -Fusrc/platform/$OS -Futests"
+UNITS="-Fusrc/platform/$OS -Futests"
+for d in base base/memory base/strings third_party/icu url; do UNITS="$UNITS -Fusrc/$d -Fisrc/$d"; done
 case $ARCH in
   x86_64) PC=ppcx64; X=${CROSS_X86:-} ;;
   aarch64) PC=ppcrossa64; X=${CROSS_ARM:-aarch64-linux-gnu-} ;;
@@ -25,7 +26,7 @@ case $OS in
   gioconda)
     G=$(realpath "${GIOCONDA:?where is the source of Gioconda?}"); R=$G/build/$ARCH/rtl
     [ -f "$R/system.ppu" ] || { echo "build.sh: build Gioconda for $ARCH first" >&2; exit 1; }
-    [ "$ARCH" = x86_64 ] || PC=${GIOCONDA_FPC:-$HOME/.gioconda-fpc}/bin/$PC
+    PC=${GIOCONDA_FPC:-$HOME/.gioconda-fpc}/bin/$PC
     rm -f "$O"/o/link*.res
     $PC -n -l- -vew -Tlinux -uLINUX -uUNIX -uHASUNIX -dGIOCONDA -O2 -Xd "-XP$X" -Cn "-Fu$R" $UNITS "-Fu$G/lib" "-Fi$G/sys" "-FU$O/o" "-FE$O/o" "$PROG"
     # Gioconda has a linker of its own, and one way for programs to start

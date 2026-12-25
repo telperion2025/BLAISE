@@ -33,12 +33,14 @@ procedure RUN_ALL_TESTS;
 procedure EXPECT_TRUE(Value: Boolean; const What: string = '');
 procedure EXPECT_FALSE(Value: Boolean; const What: string = '');
 procedure EXPECT_EQ(Wanted, Got: Int64; const What: string = ''); overload;
+procedure EXPECT_EQ(Wanted, Got: Boolean; const What: string = ''); overload;
 procedure EXPECT_EQ(const Wanted, Got: RawByteString; const What: string = ''); overload;
 procedure EXPECT_EQ(const Wanted, Got: UnicodeString; const What: string = ''); overload;
 procedure EXPECT_EQ(const Wanted, Got: TStringView; const What: string = ''); overload;
 procedure EXPECT_EQ(const Wanted, Got: TStringView16; const What: string = ''); overload;
 procedure EXPECT_EQ(const Wanted: TStringView; const Got: RawByteString; const What: string = ''); overload;
 procedure EXPECT_EQ(const Wanted: TStringView16; const Got: UnicodeString; const What: string = ''); overload;
+procedure EXPECT_EQ(const Wanted: RawByteString; const Got: TStringView; const What: string = ''); overload;
 { at most four numbers away }
 procedure EXPECT_DOUBLE_EQ(Wanted, Got: Double; const What: string = '');
 { the same object? }
@@ -176,6 +178,16 @@ end;
 procedure EXPECT_EQ(const Wanted: TStringView16; const Got: UnicodeString; const What: string);
 begin
   EXPECT_EQ(Wanted, SV(Got), What);
+end;
+
+procedure EXPECT_EQ(const Wanted: RawByteString; const Got: TStringView; const What: string);
+begin
+  EXPECT_EQ(SV(Wanted), Got, What);
+end;
+
+procedure EXPECT_EQ(Wanted, Got: Boolean; const What: string);
+begin
+  Check(Wanted = Got, What, 'is ' + BoolToStr(Got, True));
 end;
 
 procedure EXPECT_DOUBLE_EQ(Wanted, Got: Double; const What: string);

@@ -331,9 +331,6 @@ begin
   TEST(S, 'CheckScopedRefptrNullBeforeObjectDestruction', @CheckScopedRefptrNullBeforeObjectDestruction);
   TEST(S, 'ParametersAndArrays', @ParametersAndArrays);
   TEST(S, 'ResultOfAFunction', @ResultOfAFunction);
-  {$if FPC_FULLVERSION < 30301}
-  KNOWN_FAILURE('Free Pascal before 3.3.1 keeps a copy until the end of the procedure');
-  {$endif}
   TEST(S, 'ResultOverItsOwnParameter', @ResultOverItsOwnParameter);
 end;
 
