@@ -1,0 +1,27 @@
+# Linux on both processors. GIOCONDA is tried by hand, with tests/gioconda.py.
+name: build
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install what setup.sh names
+        run: sudo apt-get update -q && sudo apt-get install -qy fpc binutils binutils-aarch64-linux-gnu make curl qemu-user-static
+      - uses: actions/cache@v4
+        with:
+          path: ~/.blaise-fpc
+          key: fpc-${{ runner.os }}-${{ hashFiles('versions.sh', 'tools/setup.sh') }}
+      - run: tools/setup.sh
+      - name: Unit tests on Intel
+        run: ./build.sh linux x86_64 && build/linux-x86_64/unittests
+      - name: Unit tests on ARM
+        run: ./build.sh linux aarch64 && qemu-aarch64-static build/linux-aarch64/unittests
+      - name: Is the reference still what Chromium 150 does?
+        run: tools/reference.py --check

@@ -1,0 +1,9 @@
+# versions.sh - what BLAISE is pinned to. Every script reads it from here.
+# Changing one of these is a decision of its own: see docs/conventions.md.
+
+# the Chromium that is being ported
+CHROMIUM=150.0.7871.323
+# the nearest build of it that Google publishes for testing, to compare with
+REFERENCE=150.0.7871.124
+# Free Pascal's development branch (3.3.1) at this commit
+FPC_COMMIT=0c256cb2c669ef5d09ac2dd4cba2abaf4b1271ef

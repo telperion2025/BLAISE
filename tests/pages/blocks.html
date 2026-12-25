@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<!-- blocks: margins that collapse, borders, padding, floats, text in Ahem -->
+<html><head><meta charset="utf-8"><title>blocks</title>
+<style>
+@font-face { font-family: Ahem; src: url(Ahem.ttf); }
+body { margin: 8px; font: 16px/20px Ahem; color: #004080; background: #fff; }
+.a { margin: 20px 0; padding: 10px; border: 5px solid #800000; background: #ffe0a0; }
+.b { margin: 30px 40px; height: 40px; background: #208040; }
+.f { float: left; width: 100px; height: 60px; background: #a0a0ff; }
+.w { width: 200px; }
+</style></head><body>
+<div id="one" class="a"><div id="in" class="b"></div></div>
+<div id="two" class="b"></div>
+<div id="float" class="f"></div>
+<p id="text" class="w">XX XXXX X XXX XXXXX XX</p>
+</body></html>

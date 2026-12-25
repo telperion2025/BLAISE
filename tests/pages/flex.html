@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<!-- flex: growing, shrinking, wrapping, and a grid beside it -->
+<html><head><meta charset="utf-8"><title>flex</title>
+<style>
+@font-face { font-family: Ahem; src: url(Ahem.ttf); }
+body { margin: 0; font: 10px/10px Ahem; background: #fff; }
+.row { display: flex; width: 600px; gap: 10px; margin: 10px; background: #e0e0e0; }
+.row > div { height: 30px; background: #c04040; }
+.wrap { flex-wrap: wrap; align-items: center; }
+.wrap > div { width: 170px; }
+.grid { display: grid; grid-template-columns: 100px 1fr 2fr; gap: 5px; width: 605px; margin: 10px; }
+.grid > div { height: 25px; background: #4060c0; }
+</style></head><body>
+<div id="grow" class="row"><div id="g1" style="flex: 1"></div><div id="g2" style="flex: 2"></div><div id="g3" style="width: 100px"></div></div>
+<div id="wrap" class="row wrap"><div id="w1"></div><div id="w2" style="height: 50px"></div><div id="w3"></div><div id="w4"></div></div>
+<div id="grid" class="grid"><div id="c1"></div><div id="c2"></div><div id="c3"></div><div id="c4" style="grid-column: 2 / 4"></div></div>
+</body></html>

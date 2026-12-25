@@ -1,0 +1,101 @@
+{ platform_unittest - does the system give what blaise.platform promises?
+  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+unit platform_unittest;
+
+{$mode delphi}{$H+}
+
+interface
+
+procedure RegisterTests;
+
+implementation
+
+uses blaise.platform, blaise.testing;
+
+const
+  PAGE = 4096;
+
+procedure Clock;
+var a, b: Int64; i: LongInt; Back: Boolean;
+begin
+  a := PlatformMillis;
+  EXPECT_TRUE(a >= 0);
+  Back := False;
+  b := a;
+  for i := 1 to 100000 do
+  begin
+    b := PlatformMillis;
+    if b < a then Back := True;
+    a := b;
+  end;
+  EXPECT_FALSE(Back, 'the clock went backwards');
+end;
+
+procedure Chance;
+var a, b: array[0..31] of Byte; i, Same: LongInt;
+begin
+  FillChar(a, SizeOf(a), 0);
+  FillChar(b, SizeOf(b), 0);
+  EXPECT_TRUE(PlatformRandom(@a, SizeOf(a)));
+  EXPECT_TRUE(PlatformRandom(@b, SizeOf(b)));
+  Same := 0;
+  for i := 0 to High(a) do if a[i] = b[i] then Inc(Same);
+  EXPECT_TRUE(Same < 16, 'two lots of chance are nearly the same');
+end;
+
+procedure Memory;
+const Size = 64 * PAGE;
+var p: PByte; i, Sum: LongInt;
+begin
+  p := PlatformMap(Size);
+  EXPECT_TRUE(p <> nil);
+  if p = nil then Exit;
+  EXPECT_EQ(0, PtrUInt(p) mod PAGE);
+  Sum := 0;
+  for i := 0 to Size - 1 do Inc(Sum, p[i]);
+  EXPECT_EQ(0, Sum);
+  for i := 0 to Size - 1 do p[i] := i and 255;
+  EXPECT_TRUE(PlatformProtect(p, Size, paRead));
+  EXPECT_EQ(77, p[Size - 256 + 77]);
+  EXPECT_TRUE(PlatformUnmap(p, Size));
+end;
+
+{ What a JavaScript compiler will do: write a function, run it, and write
+  another in the same place, which must not run as the first. }
+procedure CodeMadeAtRunTime;
+type
+  TAdd = function(a, b: LongInt): LongInt;
+const
+{$ifdef CPUAARCH64}
+  Add: array[0..1] of LongWord = ($0B010000, $D65F03C0);      { add w0, w0, w1; ret }
+  Sub: array[0..1] of LongWord = ($4B010000, $D65F03C0);      { sub w0, w0, w1; ret }
+{$endif}
+{$ifdef CPUX86_64}
+  Add: array[0..4] of Byte = ($89, $F8, $01, $F0, $C3);       { mov eax, edi; add eax, esi; ret }
+  Sub: array[0..4] of Byte = ($89, $F8, $29, $F0, $C3);       { mov eax, edi; sub eax, esi; ret }
+{$endif}
+var p: Pointer; f: TAdd;
+begin
+  p := PlatformMap(PAGE);
+  EXPECT_TRUE(p <> nil);
+  if p = nil then Exit;
+  @f := p;
+  Move(Add, p^, SizeOf(Add));
+  EXPECT_TRUE(PlatformProtect(p, PAGE, paReadExecute));
+  EXPECT_EQ(42, f(40, 2));
+  EXPECT_TRUE(PlatformProtect(p, PAGE, paReadWrite));
+  Move(Sub, p^, SizeOf(Sub));
+  EXPECT_TRUE(PlatformProtect(p, PAGE, paReadExecute));
+  EXPECT_EQ(38, f(40, 2));
+  EXPECT_TRUE(PlatformUnmap(p, PAGE));
+end;
+
+procedure RegisterTests;
+begin
+  TEST('Platform', 'Clock', @Clock);
+  TEST('Platform', 'Chance', @Chance);
+  TEST('Platform', 'Memory', @Memory);
+  TEST('Platform', 'CodeMadeAtRunTime', @CodeMadeAtRunTime);
+end;
+
+end.
