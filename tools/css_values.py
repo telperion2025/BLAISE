@@ -86,4 +86,5 @@ def main():
     print('%d declarations' % len(rows))
 
 
-main()
+if __name__ == '__main__':
+    main()

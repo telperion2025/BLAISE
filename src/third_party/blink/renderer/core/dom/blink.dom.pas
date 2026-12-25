@@ -192,6 +192,8 @@ type
   private
     FTagName: TQualifiedName;
     FAttributes: TAttributes;
+    FClassNames: TVector<TAtomicString>;
+    FIdForStyleResolution: TAtomicString;
   protected
     { an attribute is new, has another value, or (Null) is gone }
     procedure AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean); virtual;
@@ -222,11 +224,16 @@ type
     procedure SetAttribute(const Name: TQualifiedName; const Value: TAtomicString);
     procedure RemoveAttribute(const Name: TQualifiedName);
     function GetIdAttribute: TAtomicString; inline;
+    { a or area, or a of SVG, with an address }
+    function IsLink: Boolean; inline;
     { of a form, to which it may belong }
     function IsFormAssociated: Boolean; virtual;
     procedure AssociateWithForm(Form: TElement); virtual;
     property TagQName: TQualifiedName read FTagName;
     property Attributes: TAttributes read FAttributes;
+    { to compare with selectors: in quirks mode in small letters }
+    property ClassNames: TVector<TAtomicString> read FClassNames;
+    property IdForStyleResolution: TAtomicString read FIdForStyleResolution;
   end;
   TElementClass = class of TElement;
 
@@ -862,7 +869,42 @@ begin
 end;
 
 procedure TElement.AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean);
+
+  procedure SplitClassNames;
+  var
+    Text: UnicodeString;
+    I, First: SizeInt;
+  begin
+    Text := Value;
+    if GetDocument.InQuirksMode then Text := ToAsciiLowerString(Text);
+    FClassNames.Clear;
+    I := 1;
+    while I <= System.Length(Text) do
+    begin
+      while (I <= System.Length(Text)) and IsHTMLSpace(Text[I]) do Inc(I);
+      First := I;
+      while (I <= System.Length(Text)) and not IsHTMLSpace(Text[I]) do Inc(I);
+      if I > First then FClassNames.PushBack(TAtomicString.Create(@Text[First], I - First));
+    end;
+  end;
+
 begin
+  if Name = kClassAttr then SplitClassNames
+  else if Name = kIdAttr then
+  begin
+    FIdForStyleResolution := Value;
+    if GetDocument.InQuirksMode then FIdForStyleResolution := Value.ToAsciiLower;
+  end
+  else if Name = kHrefAttr then
+  begin
+    if (HTMLTag in [kATag, kAreaTag]) or (TagQName = kSVGATag) then SetFlag(kIsLinkFlag, not IsNull);
+  end
+  else if (Name = kXLinkHrefAttr) and (TagQName = kSVGATag) then SetFlag(kIsLinkFlag, not IsNull);
+end;
+
+function TElement.IsLink: Boolean;
+begin
+  Result := GetFlag(kIsLinkFlag);
 end;
 
 procedure TElement.ParserSetAttributes(const NewAttributes: TAttributes);

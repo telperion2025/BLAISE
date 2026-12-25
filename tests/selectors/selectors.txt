@@ -1,0 +1,168 @@
+:root
+:empty
+:first-child
+:last-child
+:only-child
+:first-of-type
+:last-of-type
+:only-of-type
+:nth-child(2n+1)
+:nth-child(3)
+:nth-child(-n+2)
+:nth-last-child(2n)
+:nth-last-child(1)
+:nth-of-type(2)
+:nth-of-type(2n)
+:nth-last-of-type(2)
+:nth-child(2 of div, span)
+:nth-last-child(odd of [id])
+:any-link
+:link
+:visited
+:enabled
+:disabled
+:checked
+:indeterminate
+:default
+:required
+:optional
+:read-only
+:read-write
+:placeholder-shown
+:valid
+:invalid
+:in-range
+:out-of-range
+:user-valid
+:user-invalid
+:open
+:defined
+:focus
+:active
+:target
+:lang(en)
+:lang(de)
+:lang(fr)
+:lang(zh)
+:lang("")
+:dir(ltr)
+:dir(rtl)
+:fullscreen
+:modal
+:popover-open
+:autofill
+:scope
+:scope > *
+body :not(div)
+div p
+div > p
+p + p
+p ~ p
+* > * > *
+div ~ *
+div + *
+[id]
+[class~="a"]
+[id^="t"]
+[id$="t"]
+[id*="e"]
+[lang
+="en"]
+[id="Test" i]
+[type="TEXT"]
+[type="text" s]
+[dir]
+:is(div, span) > :is(p, a)
+:where(body) *
+:has(> div)
+:has(p)
+:has(+ *)
+:has(~ div)
+:has(> * > *)
+:has(:checked)
+:has(+ * span)
+:has(~ * > *)
+:not(:has(*))
+div:has(:is(a, p) b)
+form :invalid
+fieldset:valid
+form:valid
+option:checked
+select > option:nth-child(2)
+:paused
+:muted
+:playing
+*
+li:nth-child(even)
+td:nth-child(n+2)
+tr:nth-last-child(-n+3) td
+:not(:first-child):not(:last-child)
+input:not([type])
+svg *
+linearGradient
+lineargradient
+[viewbox]
+[viewBox]
+math *
+html
+body
+head > *
+:not(*)
+:-webkit-any(p, div)
+:-webkit-any-link
+html:has(form) input
+.a
+.A
+.a.b
+.ABC
+#Test
+#test
+.a.c
+svg|a
+*|a
+.d
+[data-a~="two"]
+[data-a~="one two"]
+[data-b=""]
+[data-b^=""]
+[title|="Test"]
+[title|="test" i]
+[title$="-X"]
+[title$="-X" i]
+[xml\:lang]
+[*|lang]
+:lang(en-GB)
+:lang(nl)
+:lang(de-at)
+:lang(fr-CA)
+li.x:nth-child(4n)
+:nth-child(even of .x)
+:nth-last-child(1 of .x)
+li:nth-child(3n - 1)
+ul > :nth-last-of-type(-n+2)
+body > div:has(section > p + h2)
+section section p
+section > section > p
+div section > p
+:has(> section > section)
+body:has(video)
+p:has(+ p[lang])
+p:not(.deep, [lang])
+:is()
+p:is(:not(div *))
+form input:invalid + input
+fieldset:invalid
+fieldset :disabled
+fieldset > legend :enabled
+form :default
+:root > body > :last-child
+td:first-child + td + td
+li:not(.x) + .x ~ .x
+table tr:only-child
+:-webkit-any(ul, table) :first-child
+::before
+p::first-line
+::part(x)
+:host
+&
+&.a

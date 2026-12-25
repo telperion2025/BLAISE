@@ -13,11 +13,11 @@ uses
   icu_uchar_unittest, icu_ucnv_unittest, layout_unit_unittest, length_unittest, linked_list_unittest,
   lru_cache_unittest, media_query_unittest, observer_list_unittest, origin_unittest, pickle_unittest,
   platform_unittest, pr_time_unittest, rand_util_unittest, run_loop_unittest, safe_numerics_unittest,
-  scheme_host_port_unittest, scoped_refptr_unittest, span_reader_unittest, span_writer_unittest,
-  string_number_conversions_unittest, string_split_unittest, string_util_unittest, time_unittest, time_zone_unittest,
-  timer_unittest, token_unittest, unguessable_token_unittest, url_canon_icu_unittest, url_canon_unittest,
-  url_parse_unittest, url_util_unittest, utf_string_conversions_unittest, utils_unittest, weak_ptr_unittest,
-  wtf_unittest;
+  scheme_host_port_unittest, scoped_refptr_unittest, selector_checker_unittest, span_reader_unittest,
+  span_writer_unittest, string_number_conversions_unittest, string_split_unittest, string_util_unittest,
+  time_unittest, time_zone_unittest, timer_unittest, token_unittest, unguessable_token_unittest,
+  url_canon_icu_unittest, url_canon_unittest, url_parse_unittest, url_util_unittest, utf_string_conversions_unittest,
+  utils_unittest, weak_ptr_unittest, wtf_unittest;
 
 begin
   platform_unittest.RegisterTests;
@@ -49,6 +49,7 @@ begin
   observer_list_unittest.RegisterTests;
   run_loop_unittest.RegisterTests;
   scoped_refptr_unittest.RegisterTests;
+  selector_checker_unittest.RegisterTests;
   span_reader_unittest.RegisterTests;
   span_writer_unittest.RegisterTests;
   string_number_conversions_unittest.RegisterTests;

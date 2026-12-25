@@ -20,8 +20,9 @@ unit blink.style_rule;
 
 interface
 
-uses blink.heap, blink.atomic_string, blink.css_value_keywords, blink.css_property_names, blink.css_parser_context,
-  blink.css_value, blink.css_image_values, blink.css_syntax_definition, blink.css_property_value_set,
+uses blink.heap, blink.atomic_string, blink.dom, blink.css_value_keywords, blink.css_property_names,
+  blink.css_parser_context, blink.css_value, blink.css_image_values, blink.css_syntax_definition,
+  blink.css_property_value_set,
   blink.css_selector, blink.media_query, blink.container_query;
 
 type
@@ -136,13 +137,19 @@ type
   private
     FFrom: TStyleRule;
     FTo: TCSSSelectorList;
+    FParent: TStyleScope;
+    FImplicitRoot: TElement;
   public
     { both may be nil: then it begins at the element that the style sheet is in }
     constructor Create(AFrom: TStyleRule; ATo: TCSSSelectorList);
+    { the same in another one, or in none, and in a style sheet that is in the element ImplicitRoot }
+    function CopyWithParent(Parent: TStyleScope; ImplicitRoot: TElement): TStyleScope;
     procedure Trace(Visitor: TVisitor); override;
     function IsImplicit: Boolean;
     property From: TStyleRule read FFrom;
     property To_: TCSSSelectorList read FTo;
+    property Parent: TStyleScope read FParent;
+    property ImplicitRoot: TElement read FImplicitRoot;
   end;
 
   TStyleRuleScope = class(TStyleRuleGroup)
@@ -515,6 +522,15 @@ procedure TStyleScope.Trace(Visitor: TVisitor);
 begin
   Visitor.Trace(FFrom);
   Visitor.Trace(FTo);
+  Visitor.Trace(FParent);
+  Visitor.Trace(FImplicitRoot);
+end;
+
+function TStyleScope.CopyWithParent(Parent: TStyleScope; ImplicitRoot: TElement): TStyleScope;
+begin
+  Result := TStyleScope.Create(FFrom, FTo);
+  Result.FParent := Parent;
+  Result.FImplicitRoot := ImplicitRoot;
 end;
 
 function TStyleScope.IsImplicit: Boolean;

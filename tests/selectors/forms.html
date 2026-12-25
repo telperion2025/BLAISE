@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html><body>
+<form id="f"><input name="a" required><input name="b" value="x" required><input type="email" value="a@b.c"><input type="email" value="a@"><input
+type="email" multiple value="a@b.c, d@e.f"><input type="url" value="http://a/"><input type="url" value="a b"><input type="number" min="1" max="5"
+value="3"><input type="number" min="1" max="5" value="7"><input type="number" min="1" step="2" value="4"><input type="number" value="x"
+required><input type="range" min="1" max="5" value="9"><input type="date" min="2020-01-01" value="2019-12-31"><input type="date"
+min="2020-01-01" value="2020-02-30"><input type="time" min="09:00" max="10:00" value="09:30"><input type="week" max="2020-W10"
+value="2020-W53"><input type="checkbox" checked><input type="checkbox" required><input type="radio" name="r" checked><input type="radio"
+name="r" checked><input type="radio" name="s"><input type="radio" name="s" required><input type="TEXT" placeholder="p"><input
+placeholder="p" value="v"><input type="hidden" required><input readonly required><button>a</button><button type="button">b</button><input
+type="submit"><textarea required></textarea><textarea readonly></textarea><textarea placeholder="p">
+</textarea></form>
+<input type="radio" name="s" checked form="f"><input type="submit" form="f"><input type="checkbox" list="l"><datalist id="l"><option
+selected>o</option></datalist><input list="l">
+<fieldset disabled><legend><input></legend><legend><input></legend><input><select><option></option></select><fieldset><button>c</button></fieldset></fieldset>
+<fieldset><input required></fieldset><fieldset><input></fieldset>
+<select><option disabled>1</option><option>2</option><optgroup disabled><option>3</option></optgroup></select>
+<select><option selected>1</option><option selected>2</option></select><select multiple><option selected>1</option><option selected>2</option></select>
+<select size="3"><option>1</option></select><select required><option value="">choose</option><option>1</option></select><select disabled
+required><option>1</option></select>
+<progress></progress><progress value="1"></progress><output></output><meter></meter>
+<div contenteditable><p>x</p><div contenteditable="false"><p>y</p></div></div>
+</body></html>

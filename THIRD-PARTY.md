@@ -84,10 +84,13 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | --- | --- |
 | `src/third_party/blink/renderer/platform/heap/blink.heap.pas`, `platform/wtf/blink.vector.pas`, `blink.hash_map.pas`, `blink.optional.pas`, `platform/wtf/text/blink.atomic_string.pas`, `blink.string_functions.pas`, `blink.literal_buffer.pas` | Written for BLAISE, to do what `heap/` and `wtf/` do |
 | `platform/text/blink.segmented_string.pas` | `platform/text/segmented_string.h`, `.cc`. LGPL |
+| `platform/text/blink.text_direction.pas` | `platform/text/text_direction.h`, `bidi_paragraph.*`. BSD |
 | `core/dom/blink.qualified_name.pas`, `blink.qualified_name_lists.inc` | `core/dom/qualified_name.h`, `.cc`. LGPL. The lists are made by `tools/names.py` |
 | `core/dom/blink.attribute.pas` | `core/dom/attribute.h`, `attribute_collection.h`. LGPL |
 | `core/dom/blink.dom.pas` | parts of `core/dom/node.h`, `container_node.h`, `element.h`, `document.h`, `character_data.h` and others named in it. LGPL |
 | `core/html/blink.html_elements.pas` | parts of `core/html/`. BSD |
+| `core/html/blink.element_language.pas` | parts of `core/dom/element.*` and `core/html/html_element.*`. LGPL 2 |
+| `core/html/forms/blink.form_state.pas` | parts of the elements in `core/html/forms/`, named at its top. LGPL 2, BSD |
 | `core/html/parser/blink.html_entity_parser.pas`, `blink.html_entity_table.inc` | `html_entity_parser.h`, `.cc`, `html_entity_search.cc`, `html_entity_names.json5`. BSD |
 | `core/html/parser/blink.html_tokenizer.pas` | `html_token.h`, `html_tokenizer.h`, `.cc`, `input_stream_preprocessor.h`. BSD |
 | `core/html/parser/blink.atomic_html_token.pas`, `blink.html_element_stack.pas`, `blink.html_construction_site.pas`, `blink.html_tree_builder.pas`, `blink.html_document_parser.pas` | the files with these names, `html_stack_item.h`, `html_formatting_element_list.h`, `.cc`. BSD |
@@ -122,6 +125,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/css/blink.media_query.pas` | `css/media_query_exp.*`, `css/media_query.*`, `css/media_query_set.h` and `css/media_list.*`. BSD, LGPL 2 |
 | `core/css/blink.media_query_evaluator.pas` | `css/media_query_evaluator.*`. BSD: `licences/blink-apple.txt` |
 | `core/css/blink.media_values.pas` | `css/media_values.*` and `css/media_values_cached.*`. BSD |
+| `core/css/blink.selector_checker.pas` | `css/selector_checker.*`, `css/nth_index_cache.*` and `css/style_scope_frame.*`. LGPL 2 |
 | `core/css/blink.style_rule.pas` | `css/style_rule*`, `css/style_scope.*`, `css/style_sheet_contents.*` and the text of `css/css_import_rule.cc` and its like. LGPL 2, BSD |
 | `core/css/parser/blink.at_rule_descriptor_parser.pas` | `css/parser/at_rule_descriptor_parser.*`, `css/parser/at_rule_counter_style_descriptor_parser.cc` and `css/properties/css_parsing_utils.cc`. BSD |
 | `core/css/parser/blink.conditional_parser.pas` | `css/parser/conditional_parser.*`. BSD |
@@ -143,6 +147,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/style/blink.grid_area.pas` | `style/grid_area.h`. BSD: `licences/blink-apple.txt` |
 | `tests/css_variable_parser_unittest.pas` | `core/css/parser/css_variable_parser_test.cc`, `core/css/css_syntax_definition_test.cc`, `core/css/css_attr_type_test.cc`. BSD |
 | `tests/css_parser_unittest.pas`, `tests/media_query_unittest.pas` | the tests of the same parts in `core/css/`, named at the top of each. BSD |
+| `tests/selector_checker_unittest.pas` | written for BLAISE, after `core/css/selector_checker_test.cc`. BSD. Its data is made by `tools/selector_matching.py` |
 | `tests/css_values_data.inc` | declarations from `css/` of the web-platform-tests: `licences/web-platform-tests.txt`. Made by `tools/css_values.py` |
 | `tests/html5lib_unittest.pas`, `html5lib_data.inc` | `html/syntax/parsing/` of the web-platform-tests: `licences/web-platform-tests.txt`. The data is from html5lib, made by `tools/html5lib.py`: `licences/html5lib-tests.txt` |
 
