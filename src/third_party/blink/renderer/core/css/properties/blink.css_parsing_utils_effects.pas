@@ -55,6 +55,8 @@ function ConsumeBackgroundBox(var Stream: TCSSParserTokenStream; Context: TCSSPa
 function ConsumePrefixedBackgroundBox(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 function ConsumePrefixedBackgroundBoxOrText(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 function ConsumeBackgroundClip(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
+{ under its old name it knows no border-area }
+function ConsumePrefixedBackgroundClip(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 function ConsumeBackgroundSize(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 { one length is for both directions }
 function ConsumeWebkitBackgroundSize(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
@@ -437,6 +439,12 @@ begin
   Words := ConsumeWordsInAnyOrder(Stream, [[Kw.kBorderArea], [Kw.kText]]);
   if Words = nil then Exit;
   if Words.Count = 1 then Result := Words[0] else Result := DroppingPair(Words[0], Words[1]);
+end;
+
+function ConsumePrefixedBackgroundClip(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
+begin
+  Result := ConsumeBackgroundBox(Stream, Context);
+  if Result = nil then Result := ConsumeIdent(Stream, [Kw.kText]);
 end;
 
 function BackgroundSize(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; OneIsForBoth: Boolean):

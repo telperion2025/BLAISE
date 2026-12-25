@@ -1227,11 +1227,44 @@ begin
   else Result := nil;
 end;
 
+{ ::-webkit- with a name that we do not know is a selector, but not one that @supports is true for }
+function IsUnknownWebKitPseudoElement(const Selector: TCSSSelector): Boolean;
+const
+  kPrefix = '-webkit-';
+  { those that there are, after -webkit- }
+  kWebKitPseudoElements: array[0..52] of UnicodeString = (
+    'calendar-picker-indicator', 'clear-button', 'color-swatch', 'color-swatch-wrapper', 'date-and-time-value',
+    'datetime-edit', 'datetime-edit-ampm-field', 'datetime-edit-day-field', 'datetime-edit-fields-wrapper',
+    'datetime-edit-hour-field', 'datetime-edit-millisecond-field', 'datetime-edit-minute-field',
+    'datetime-edit-month-field', 'datetime-edit-second-field', 'datetime-edit-text', 'datetime-edit-week-field',
+    'datetime-edit-year-field', 'file-upload-button', 'inner-spin-button', 'input-placeholder', 'media-controls',
+    'media-controls-current-time-display', 'media-controls-enclosure', 'media-controls-fullscreen-button',
+    'media-controls-mute-button', 'media-controls-overlay-enclosure', 'media-controls-overlay-play-button',
+    'media-controls-panel', 'media-controls-play-button', 'media-controls-timeline',
+    'media-controls-timeline-container', 'media-controls-time-remaining-display',
+    'media-controls-toggle-closed-captions-button', 'media-controls-volume-slider', 'media-slider-container',
+    'media-slider-thumb', 'media-text-track-container', 'media-text-track-display', 'media-text-track-region',
+    'media-text-track-region-container', 'meter-bar', 'meter-even-less-good-value', 'meter-inner-element',
+    'meter-optimum-value', 'meter-suboptimum-value', 'progress-bar', 'progress-inner-element', 'progress-value',
+    'search-cancel-button', 'slider-container', 'slider-runnable-track', 'slider-thumb',
+    'textfield-decoration-container');
+var
+  Name, Known: UnicodeString;
+begin
+  if Selector.PseudoType <> kPseudoWebKitCustomElement then Exit(False);
+  Name := UnicodeString(Selector.Value);
+  if Copy(Name, 1, Length(kPrefix)) = kPrefix then
+    for Known in kWebKitPseudoElements do
+      if Copy(Name, Length(kPrefix) + 1, MaxInt) = Known then Exit(False);
+  Result := True;
+end;
+
 function SupportsComplexSelector(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): Boolean;
 var
   Parser: TSelectorParser;
   Options: TSelectorParserOptions;
   Flags: TResultFlags;
+  Selector: TCSSSelector;
 begin
   Options.Context := Context;
   Parser.Init(Options);
@@ -1240,6 +1273,9 @@ begin
   Flags := [];
   Result := Parser.ConsumeComplexSelector(Stream, TCSSNestingType.kNone, Flags) and not Parser.FFailedParsing and
     Stream.AtEnd;
+  if Result then
+    for Selector in Parser.TakeFrom(0) do
+      if IsUnknownWebKitPseudoElement(Selector) then Exit(False);
 end;
 
 function ConsumeANPlusB(var Stream: TCSSParserTokenStream; out A, B: LongInt): Boolean;

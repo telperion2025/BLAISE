@@ -81,7 +81,11 @@ begin
     TCSSPropertyID.kWebkitUserDrag, TCSSPropertyID.kWebkitUserModify, TCSSPropertyID.kUserSelect,
     TCSSPropertyID.kWhiteSpaceCollapse, TCSSPropertyID.kTextWrapMode, TCSSPropertyID.kTextWrapStyle,
     TCSSPropertyID.kWordBreak, TCSSPropertyID.kBorderInlineStartStyle, TCSSPropertyID.kBorderInlineEndStyle,
-    TCSSPropertyID.kBorderBlockStartStyle, TCSSPropertyID.kBorderBlockEndStyle: Result := True;
+    TCSSPropertyID.kBorderBlockStartStyle, TCSSPropertyID.kBorderBlockEndStyle,
+    { old names that know other words }
+    TCSSPropertyID.kWebkitTextOrientation, TCSSPropertyID.kWebkitBoxDecorationBreak, TCSSPropertyID.kWebkitLineBreak,
+    TCSSPropertyID.kWebkitRubyPosition, TCSSPropertyID.kWebkitTextCombine, TCSSPropertyID.kWebkitWritingMode:
+      Result := True;
     else Result := False;
   end;
 end;
@@ -311,7 +315,7 @@ begin
       end;
     TCSSPropertyID.kShapeRendering:
       case Value of
-        TCSSValueID.kAuto, TCSSValueID.kOptimizespeed, TCSSValueID.kCrispedges, TCSSValueID.kGeometricprecision:
+        TCSSValueID.kAuto, TCSSValueID.kOptimizespeed, TCSSValueID.kCrispEdgesSVG, TCSSValueID.kGeometricprecision:
         Exit(True);
       end;
     TCSSPropertyID.kSpeak:

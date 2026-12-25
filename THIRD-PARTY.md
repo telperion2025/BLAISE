@@ -112,9 +112,23 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/css/blink.css_grid_values.pas` | `css/css_bracketed_value_list.*`, `css_grid_auto_repeat_value.*`, `css_grid_integer_repeat_value.*` and `css_grid_template_areas_value.*`. BSD: `licences/blink-apple.txt` |
 | `core/css/blink.css_image_values.pas` | `css/css_url_data.*`, `css_uri_value.*`, `css_image_value.*`, `css_cursor_image_value.*`, `css_image_set_value.*`, `css_image_set_option_value.*`, `css_image_set_type_value.*`, `css_crossfade_value.*`, `css_image_generator_value.*` and `css_gradient_value.*`. LGPL 2 |
 | `core/css/blink.css_property_value.pas` | `css/css_property_value.h`, `css_pending_system_font_value.*` and `css_initial_value.*`. LGPL 2 |
-| `core/css/blink.css_syntax_definition.pas` | `css/css_syntax_component.h`, `css/css_syntax_definition.*` and `css/css_attr_type.*`. BSD |
+| `core/css/blink.css_syntax_definition.pas` | `css/css_syntax_component.h`, `css/css_syntax_definition.*`, `css/css_syntax_string_parser.*` and `css/css_attr_type.*`. BSD |
 | `core/css/blink.css_unparsed_values.pas` | `css/css_variable_data.*`, `css/css_unparsed_declaration_value.*`, `css/css_pending_substitution_value.*`, `css/css_invalid_variable_value.*` and `css/css_cyclic_variable_value.*`. BSD |
 | `core/css/blink.css_values.pas` | `css/css_quad_value.*`, `css_counter_value.*`, `css_counter_content_value.*`, `css_content_distribution_value.*`, `css_repeat_style_value.*`, `css_border_image_slice_value.*`, `css_reflect_value.*`, `css_ratio_value.*`, `css_shadow_value.*`, `css_superellipse_value.*`, `css_font_family_value.*`, `css_font_feature_value.*`, `css_font_variation_value.*`, `css_font_style_range_value.*`, `css_palette_mix_value.*`, `css_axis_value.*`, `css_repeat_value.*` and `css_timing_function_value.*`. LGPL 2 |
+| `core/css/blink.conditional_exp_node.pas` | `css/conditional_exp_node.*`, `css/kleene_value.h`. BSD |
+| `core/css/blink.container_query.pas` | `css/container_query.*`, `css/container_query_set.*`, `css/container_selector.*` and `css/parser/container_query_parser.*`. BSD |
+| `core/css/blink.css_font_face_values.pas` | `css/css_font_face_src_value.*` and `css/css_unicode_range_value.*`. BSD: `licences/blink-apple.txt`; LGPL 2 |
+| `core/css/blink.css_property_value_set.pas` | `css/css_property_value_set.*` and part of `css/parser/css_parser_impl.cc`. LGPL 2 |
+| `core/css/blink.media_query.pas` | `css/media_query_exp.*`, `css/media_query.*`, `css/media_query_set.h` and `css/media_list.*`. BSD, LGPL 2 |
+| `core/css/blink.media_query_evaluator.pas` | `css/media_query_evaluator.*`. BSD: `licences/blink-apple.txt` |
+| `core/css/blink.media_values.pas` | `css/media_values.*` and `css/media_values_cached.*`. BSD |
+| `core/css/blink.style_rule.pas` | `css/style_rule*`, `css/style_scope.*`, `css/style_sheet_contents.*` and the text of `css/css_import_rule.cc` and its like. LGPL 2, BSD |
+| `core/css/parser/blink.at_rule_descriptor_parser.pas` | `css/parser/at_rule_descriptor_parser.*`, `css/parser/at_rule_counter_style_descriptor_parser.cc` and `css/properties/css_parsing_utils.cc`. BSD |
+| `core/css/parser/blink.conditional_parser.pas` | `css/parser/conditional_parser.*`. BSD |
+| `core/css/parser/blink.css_at_rule_id.pas` | `css/parser/css_at_rule_id.*`. BSD |
+| `core/css/parser/blink.css_parser.pas` | `css/parser/css_parser.*`, `css/parser/css_parser_impl.*` and `css/style_scope.cc`. BSD |
+| `core/css/parser/blink.css_supports_parser.pas` | `css/parser/css_supports_parser.*` and `css/properties/css_parsing_utils.cc`. BSD |
+| `core/css/parser/blink.media_query_parser.pas` | `css/parser/media_query_parser.*`, `css/parser/container_query_parser.*` and `css/media_query_exp.cc`. BSD |
 | `core/css/blink.ua_counter_style_map.pas` | `css/ua_counter_style_map.cc`. BSD |
 | `core/css/parser/blink.css_parser_fast_paths.pas` | `css/parser/css_parser_fast_paths.h` and `.cc`. BSD |
 | `core/css/parser/blink.css_property_parser.pas` | `css/parser/css_property_parser.*`. BSD |
@@ -128,6 +142,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/css/properties/blink.css_shorthands.pas` | `css/properties/shorthands/shorthands_custom.cc`, `css/properties/css_parsing_utils.cc` and the InitialValue functions of `css/properties/longhands/longhands_custom.cc`. BSD |
 | `core/style/blink.grid_area.pas` | `style/grid_area.h`. BSD: `licences/blink-apple.txt` |
 | `tests/css_variable_parser_unittest.pas` | `core/css/parser/css_variable_parser_test.cc`, `core/css/css_syntax_definition_test.cc`, `core/css/css_attr_type_test.cc`. BSD |
+| `tests/css_parser_unittest.pas`, `tests/media_query_unittest.pas` | the tests of the same parts in `core/css/`, named at the top of each. BSD |
 | `tests/css_values_data.inc` | declarations from `css/` of the web-platform-tests: `licences/web-platform-tests.txt`. Made by `tools/css_values.py` |
 | `tests/html5lib_unittest.pas`, `html5lib_data.inc` | `html/syntax/parsing/` of the web-platform-tests: `licences/web-platform-tests.txt`. The data is from html5lib, made by `tools/html5lib.py`: `licences/html5lib-tests.txt` |
 

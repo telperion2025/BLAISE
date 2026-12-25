@@ -645,7 +645,7 @@ begin
     P.kBackgroundBlendMode:
       Result := List(@ConsumeBackgroundBlendMode);
     P.kBackgroundClip:
-      Result := List(@ConsumeBackgroundClip);
+      if UseAlias then Result := List(@ConsumePrefixedBackgroundClip) else Result := List(@ConsumeBackgroundClip);
     P.kBackgroundOrigin:
       if UseAlias then Result := List(@ConsumePrefixedBackgroundBox) else Result := List(@ConsumeBackgroundBox);
     P.kBackgroundImage, P.kMaskImage:
@@ -783,10 +783,7 @@ begin
         if Result = nil then Result := ConsumeNumber(Stream, Context, kNonNegative);
       end;
     P.kAppearance:
-      begin
-        if UseAlias then Prop := P.kAliasWebkitAppearance;
-        if IsValidKeywordPropertyAndValue(Prop, Stream.Peek.Id, Context.Mode) then Result := ConsumeIdent(Stream);
-      end;
+      if IsValidKeywordPropertyAndValue(Prop, Stream.Peek.Id, Context.Mode) then Result := ConsumeIdent(Stream);
     P.kInternalAlignContentBlock:
       Result := ConsumeIdent(Stream, [Kw.kCenter, Kw.kNormal]);
     P.kInternalEmptyLineHeight:

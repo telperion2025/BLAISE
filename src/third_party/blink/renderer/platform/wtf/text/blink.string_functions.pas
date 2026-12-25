@@ -34,6 +34,10 @@ function IsHTMLSpecialWhitespace(C: WideChar): Boolean; inline;
 function IsAllHTMLSpaces(const S: UnicodeString): Boolean;
 function StripLeadingAndTrailingHTMLSpaces(const S: UnicodeString): UnicodeString;
 
+{ without spaces at both ends, and with one for several in between. All spaces of Unicode count, but for those that do
+  not break a line }
+function SimplifyWhiteSpace(const S: UnicodeString): UnicodeString;
+
 function HasAsciiUpper(const S: UnicodeString): Boolean;
 function ToAsciiLowerString(const S: UnicodeString): UnicodeString;
 function ToAsciiUpperString(const S: UnicodeString): UnicodeString;
@@ -134,6 +138,28 @@ begin
   while (First <= Last) and IsHTMLSpace(S[First]) do Inc(First);
   while (Last >= First) and IsHTMLSpace(S[Last]) do Dec(Last);
   if (First = 1) and (Last = Length(S)) then Result := S else Result := Copy(S, First, Last - First + 1);
+end;
+
+function SimplifyWhiteSpace(const S: UnicodeString): UnicodeString;
+var C: WideChar; Count: SizeInt; IsPending: Boolean;
+begin
+  SetLength(Result, Length(S));
+  Count := 0;
+  IsPending := False;
+  for C in S do
+    case Ord(C) of
+      9..13, 32, $1680, $2000..$200A, $2028, $205F, $3000: IsPending := Count > 0;
+    else
+      if IsPending then
+      begin
+        Inc(Count);
+        Result[Count] := ' ';
+        IsPending := False;
+      end;
+      Inc(Count);
+      Result[Count] := C;
+    end;
+  SetLength(Result, Count);
 end;
 
 function HasAsciiUpper(const S: UnicodeString): Boolean;

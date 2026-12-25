@@ -1,7 +1,8 @@
 { blink.css_syntax_definition - what a property that the page made may be, such
   as "<length> | auto". After Chromium 150's
   third_party/blink/renderer/core/css/css_syntax_component.h,
-  css/css_syntax_definition.* and css/css_attr_type.*. Copyright 2015-2025 The
+  css/css_syntax_definition.*, css/css_syntax_string_parser.* and
+  css/css_attr_type.*. Copyright 2015-2025 The
   Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
   licence, see LICENSE. }
 unit blink.css_syntax_definition;
@@ -36,6 +37,8 @@ type
     class function Numeric: TCSSSyntaxDefinition; static;
     { False if it is not one }
     class function Consume(var Stream: TCSSParserTokenStream; out Syntax: TCSSSyntaxDefinition): Boolean; static;
+    { the text of syntax: in @property, where no space may be in <...>. False if it is not one }
+    class function ParseText(const Text: UnicodeString; out Syntax: TCSSSyntaxDefinition): Boolean; static;
     { without | }
     class function ConsumeComponent(var Stream: TCSSParserTokenStream; out Syntax: TCSSSyntaxDefinition): Boolean;
       static;
@@ -61,7 +64,7 @@ type
 
 implementation
 
-uses blink.string_view, blink.atomic_string, blink.css_parser_mode, blink.css_value_keywords,
+uses blink.string_view, blink.atomic_string, blink.css_markup, blink.css_parser_mode, blink.css_value_keywords,
   blink.css_primitive_value, blink.css_values,
   blink.css_parsing_utils, blink.css_parsing_utils_images, blink.css_parsing_utils_effects, blink.css_variable_parser;
 
@@ -218,6 +221,94 @@ begin
     if HasMore then Stream.ConsumeIncludingWhitespace;
   until not HasMore;
   Result := True;
+end;
+
+class function TCSSSyntaxDefinition.ParseText(const Text: UnicodeString; out Syntax: TCSSSyntaxDefinition): Boolean;
+var At: LongInt;
+
+  { the end of the text is #0 }
+  function Next: WideChar;
+  begin
+    if At < Length(Text) then Result := Text[At + 1] else Result := #0;
+  end;
+
+  procedure SkipSpace;
+  begin
+    while Next in [#9, #10, #12, #13, #32] do Inc(At);
+  end;
+
+  function DataTypeName(var Component: TCSSSyntaxComponent): Boolean;
+  var I: TCSSSyntaxType; Start: LongInt; Name: UnicodeString;
+  begin
+    Result := False;
+    Start := At;
+    while IsNameCodePoint(Next) do Inc(At);
+    if Next <> '>' then Exit;
+    Name := Copy(Text, Start + 1, At - Start);
+    Inc(At);
+    for I := Low(kTypeNames) to High(kTypeNames) do
+      if Name = kTypeNames[I] then
+      begin
+        Component.SyntaxType := I;
+        Exit(True);
+      end;
+  end;
+
+  function Word(var Component: TCSSSyntaxComponent): Boolean;
+  var Tokenizer: TCSSTokenizer; Token: TCSSParserToken;
+  begin
+    if not (IsNameStartCodePoint(Next) or (Next = '\')) then Exit(False);
+    Tokenizer.Init(Text, At);
+    Token := Tokenizer.TokenizeSingle;
+    Result := (Token.GetType = kIdentToken) and not IsCSSWideKeyword(Token.Id) and
+      (Token.Id <> TCSSValueID.kDefault);
+    if not Result then Exit;
+    At := Tokenizer.Offset;
+    Component.SyntaxType := TCSSSyntaxType.kIdent;
+    Component.Ident := Token.Value.ToString;
+  end;
+
+  function OneComponent: Boolean;
+  var Component: TCSSSyntaxComponent;
+  begin
+    Component := Default(TCSSSyntaxComponent);
+    if Next = '<' then
+    begin
+      Inc(At);
+      Result := DataTypeName(Component);
+    end
+    else
+      Result := Word(Component);
+    if not Result then Exit;
+    if Component.SyntaxType <> TCSSSyntaxType.kTransformList then
+    begin
+      if Next = '+' then Component.Repeat_ := TCSSSyntaxRepeat.kSpaceSeparated
+      else if Next = '#' then Component.Repeat_ := TCSSSyntaxRepeat.kCommaSeparated;
+      if Component.Repeat_ <> TCSSSyntaxRepeat.kNone then Inc(At);
+    end;
+    SetLength(Syntax.Components, Length(Syntax.Components) + 1);
+    Syntax.Components[High(Syntax.Components)] := Component;
+  end;
+
+begin
+  Syntax := Default(TCSSSyntaxDefinition);
+  At := 0;
+  SkipSpace;
+  if Next = '*' then
+  begin
+    Inc(At);
+    SkipSpace;
+    Syntax := Universal;
+    Exit(At >= Length(Text));
+  end;
+  repeat
+    SkipSpace;
+    if not OneComponent then Exit(False);
+    SkipSpace;
+    if At >= Length(Text) then Exit(True);
+    Inc(At);
+  until Text[At] <> '|';
+  Result := False;
 end;
 
 class function TCSSSyntaxDefinition.ConsumeComponent(var Stream: TCSSParserTokenStream; out Syntax:

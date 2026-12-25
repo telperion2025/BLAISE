@@ -874,9 +874,9 @@ end;
 function TReader.Font: Boolean;
 const
   { what font puts back, without a way to say it }
-  ToNormal: array[0..8] of TCSSPropertyID = (P.kFontVariantLigatures, P.kFontVariantNumeric, P.kFontVariantEastAsian,
-    P.kFontVariantAlternates, P.kFontLanguageOverride, P.kFontFeatureSettings, P.kFontVariationSettings,
-    P.kFontVariantPosition, P.kFontVariantEmoji);
+  PutBack: array[0..11] of TCSSPropertyID = (P.kFontVariantLigatures, P.kFontVariantNumeric, P.kFontVariantEastAsian,
+    P.kFontVariantAlternates, P.kFontSizeAdjust, P.kFontLanguageOverride, P.kFontKerning, P.kFontOpticalSizing,
+    P.kFontFeatureSettings, P.kFontVariationSettings, P.kFontVariantPosition, P.kFontVariantEmoji);
 var Style, Caps, Weight, Stretch, Size, LineHeight, Family: TCSSValue; I: LongInt;
 begin
   Result := False;
@@ -925,10 +925,13 @@ begin
   if Family = nil then Exit;
   AddOr(P.kFontStyle, Style, Kw.kNormal);
   AddOr(P.kFontVariantCaps, Caps, Kw.kNormal);
-  for I := 0 to High(ToNormal) do AddWord(ToNormal[I], Kw.kNormal);
-  AddWord(P.kFontSizeAdjust, Kw.kNone);
-  AddWord(P.kFontKerning, Kw.kAuto);
-  AddWord(P.kFontOpticalSizing, Kw.kAuto);
+  for I := 0 to High(PutBack) do
+    case PutBack[I] of
+      P.kFontSizeAdjust: AddWord(PutBack[I], Kw.kNone);
+      P.kFontKerning, P.kFontOpticalSizing: AddWord(PutBack[I], Kw.kAuto);
+    else
+      AddWord(PutBack[I], Kw.kNormal);
+    end;
   AddOr(P.kFontWeight, Weight, Kw.kNormal);
   AddOr(P.kFontStretch, Stretch, Kw.kNormal);
   Add(P.kFontSize, Size);
@@ -1346,8 +1349,8 @@ begin
     P.kAnimation: Result := Animation([P.kAnimationDuration, P.kAnimationTimingFunction, P.kAnimationDelay,
     P.kAnimationIterationCount, P.kAnimationDirection, P.kAnimationFillMode, P.kAnimationPlayState,
     P.kAnimationName, P.kAnimationTimeline, P.kAnimationRangeStart, P.kAnimationRangeEnd]);
-    P.kTransition: Result := Animation([P.kTransitionDuration, P.kTransitionTimingFunction, P.kTransitionDelay,
-    P.kTransitionBehavior, P.kTransitionProperty]);
+    P.kTransition: Result := Animation([P.kTransitionBehavior, P.kTransitionDuration, P.kTransitionTimingFunction,
+    P.kTransitionDelay, P.kTransitionProperty]);
     P.kBackground, P.kMask: Result := BackgroundOrMask;
     P.kBackgroundPosition, P.kMaskPosition: Result := BackgroundOrMaskPosition;
     P.kBorder: Result := Border(P.kBorderWidth, P.kBorderStyle, P.kBorderColor);

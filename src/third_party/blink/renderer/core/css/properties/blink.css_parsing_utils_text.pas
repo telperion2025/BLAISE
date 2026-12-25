@@ -21,6 +21,8 @@ uses blink.css_value_keywords, blink.css_tokenizer, blink.css_parser_context, bl
   blink.css_parsing_utils;
 
 { --- fonts }
+{ a string, or words with one space between them; not serif and its like }
+function ConsumeFamilyName(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 function ConsumeFontFamily(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 function ConsumeFontSize(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; Unitless: TUnitlessQuirk):
   TCSSValue;
@@ -124,7 +126,6 @@ end;
 
 { --- fonts }
 
-{ the words of a name without quotes, with one space between them }
 function ConsumeFamilyName(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TCSSValue;
 var Name: UnicodeString; First: TCSSValueID; Count: LongInt;
 begin
@@ -294,7 +295,7 @@ begin
     if (C < #$20) or (C > #$7E) then Exit(nil);
   Tag := TAtomicString.Create(Text);
   if IsVariation then Value := ConsumeNumber(Stream, Context, kAll) else Value := ConsumeInteger(Stream, Context);
-  if (Value = nil) and IsVariation then Exit(nil);
+  if (Value = nil) and IsVariation and not IsFontFace(Context) then Exit(nil);
   if Value = nil then
   begin
     Switch := ConsumeIdent(Stream, [Kw.kOn, Kw.kOff]);
