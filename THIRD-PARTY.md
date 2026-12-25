@@ -11,13 +11,14 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `src/base/base.token.pas`, `base.unguessable_token.pas` | `base/token.h`, `.cc`, `base/unguessable_token.h`, `.cc` | BSD |
 | `src/base/containers/base.containers.span.pas` | `base/containers/span.h` | BSD |
 | `src/base/containers/base.containers.flat_tree.pas` | `base/containers/flat_tree.h`, `flat_set.h`, `flat_map.h` | BSD |
-| `src/base/containers/base.containers.linked_list.pas`, `base.containers.lru_cache.pas` | `base/containers/linked_list.h`, `lru_cache.h` | BSD |
+| `src/base/containers/base.containers.linked_list.pas`, `base.containers.lru_cache.pas`, `base.containers.span_reader.pas`, `base.containers.span_writer.pas` | `base/containers/linked_list.h`, `lru_cache.h`, `span_reader.h`, `span_writer.h` | BSD |
 | `src/base/functional/base.functional.callback.pas` | `base/functional/callback.h`, `callback_helpers.h`, `base/cancelable_callback.h`, `base/barrier_closure.h`, `.cc` | BSD |
 | `src/base/hash/base.hash.hash.pas` | `base/hash/hash.h`, `.cc` | BSD |
 | `src/base/third_party/superfasthash/superfasthash.pas` | `base/third_party/superfasthash/superfasthash.c` | Paul Hsieh's, a BSD one: `licences/superfasthash.txt` |
 | `src/base/memory/base.memory.scoped_refptr.pas` | `base/memory/ref_counted.h`, `base/memory/scoped_refptr.h` | BSD |
 | `src/base/memory/base.memory.weak_ptr.pas` | `base/memory/weak_ptr.h`, `.cc` | BSD |
 | `src/base/strings/base.strings.string_number_conversions.*` | `base/strings/string_number_conversions.h`, `.cc`, `string_number_conversions_internal.h` | BSD |
+| `src/base/strings/base.strings.string_split.*` | `base/strings/string_split.h`, `.cc`, `string_split_internal.h` | BSD |
 | `src/base/strings/base.strings.string_util.*` | `base/strings/string_util.h`, `.cc`, `string_util_constants.cc`, `string_util_impl_helpers.h` | BSD |
 | `src/base/strings/base.strings.utf_string_conversions.pas` | `base/strings/utf_string_conversions.h`, `.cc` | BSD |
 | `src/base/strings/base.strings.utf_string_conversion_utils.pas` | `base/strings/utf_string_conversion_utils.h`, `.cc`; `base/third_party/icu/icu_utf.h` | BSD; the last one ICU's, see below |
@@ -42,11 +43,11 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `tests/scoped_refptr_unittest.pas` | `base/memory/ref_counted_unittest.cc` | BSD |
 | `tests/auto_reset_unittest.pas`, `bits_unittest.pas`, `observer_list_unittest.pas` | those of the same names in `base/` | BSD |
 | `tests/callback_unittest.pas` | `base/functional/callback_unittest.cc`, `callback_helpers_unittest.cc`, `base/cancelable_callback_unittest.cc`, `base/barrier_closure_unittest.cc` | BSD |
-| `tests/flat_tree_unittest.pas`, `linked_list_unittest.pas`, `lru_cache_unittest.pas` | those of the same names in `base/containers/`, and `flat_set_unittest.cc`, `flat_map_unittest.cc` | BSD |
+| `tests/flat_tree_unittest.pas`, `linked_list_unittest.pas`, `lru_cache_unittest.pas`, `span_reader_unittest.pas`, `span_writer_unittest.pas` | those of the same names in `base/containers/`, and `flat_set_unittest.cc`, `flat_map_unittest.cc` | BSD |
 | `tests/run_loop_unittest.pas`, `base.test.task_environment.pas` | `base/run_loop_unittest.cc`, `base/task/sequenced_task_runner_unittest.cc`, `single_thread_task_runner_unittest.cc`, `sequence_manager/sequence_manager_impl_unittest.cc`, `base/test/task_environment.h`, `task_environment_unittest.cc` | BSD |
 | `tests/safe_numerics_unittest.pas`, `weak_ptr_unittest.pas` | those of the same names in `base/` and `base/memory/` | BSD |
 | `tests/timer_unittest.pas` | `base/timer/timer_unittest.cc`, `elapsed_timer_unittest.cc` | BSD |
-| `tests/string_number_conversions_unittest.pas`, `string_util_unittest.pas`, `utf_string_conversions_unittest.pas` | those of the same names in `base/strings/`, and `utf_string_conversion_utils_unittest.cc` | BSD |
+| `tests/string_number_conversions_unittest.pas`, `string_split_unittest.pas`, `string_util_unittest.pas`, `utf_string_conversions_unittest.pas` | those of the same names in `base/strings/`, and `utf_string_conversion_utils_unittest.cc` | BSD |
 | `tests/time_unittest.pas`, `pr_time_unittest.pas` | those of the same names in `base/time/` | BSD |
 | `tests/base64_unittest.pas`, `hash_unittest.pas`, `pickle_unittest.pas`, `rand_util_unittest.pas`, `token_unittest.pas`, `unguessable_token_unittest.pas` | those of the same names in `base/` and `base/hash/` | BSD |
 | `tests/url_parse_unittest.pas`, `url_canon_unittest.pas`, `url_canon_icu_unittest.pas`, `url_util_unittest.pas`, `scheme_host_port_unittest.pas`, `origin_unittest.pas`, `gurl_unittest.pas` | those of the same names in `url/`, `origin_abstract_tests.h` and `gurl_abstract_tests.h` | BSD |

@@ -4,7 +4,7 @@ A port of Chromium's browser engine to Pascal, to be compiled with Free Pascal. 
 
 There is no C or C++ in it, and it links to no library in those languages, except for the systems' own on macOS and Windows. Where the processor demands it there is a little assembly language.
 
-**There is no browser yet.** This is milestone 1, the foundations. So far there are the handling of text in any language, numbers and time, web addresses, compression, and the queue of tasks that everything will run in.
+**There is no browser yet.** Milestone 1, the foundations, is written: the handling of text in any language, numbers and time, web addresses, compression, and the queue of tasks that everything will run in. The rest of Chromium's `base` is ported when something first needs it.
 
 ## What it is pinned to
 
