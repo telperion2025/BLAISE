@@ -8,7 +8,7 @@ It is reached when 100 chosen pages have their boxes in the same places as in Ch
 | --- | --- |
 | Strings, containers, names, memory | done |
 | Reading HTML | done. Of the 1752 tests of the web-platform-tests 1742 pass, each with the text at once and one character at a time. The others are named in `tests/html5lib_unittest.pas`, with the reasons |
-| Style sheets: reading them, and which rule wins | next |
+| Style sheets: reading them, and which rule wins | begun: tokens, the tables of words and properties, and selectors are done |
 | Fonts and text | |
 | Layout: blocks, lines, flex, grid, tables | |
 | Drawing | |

@@ -93,6 +93,10 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/css/blink.css_value_keywords*`, `blink.css_property_*`, `blink.css_unit_type*`, `core/css/parser/blink.at_rule_descriptors*`, `blink.css_parser_mode.pas` | The tables are made by `tools/css.py` from the `.json5` files of `core/css/`; the rest is after `css_primitive_value.h` (LGPL), `css_parser_mode.h`, `css_property_parser.cc` and what Chromium's build makes. BSD |
 | `core/css/blink.css_markup.pas` | `core/css/css_markup.h`, `.cc`, `core/css/parser/css_parser_idioms.h`. BSD |
 | `core/css/parser/blink.css_tokenizer.pas` | `css_parser_token.h`, `.cc`, `css_tokenizer.h`, `.cc`, `css_tokenizer_input_stream.h`, `.cc`, `css_parser_token_stream.h`, `.cc`, `css_parser_save_point.h`, `css_parser_idioms.cc`. BSD |
+| `core/css/parser/blink.css_parser_context.pas` | `core/css/parser/css_parser_context.h`, `.cc`, and the namespaces of `core/css/style_sheet_contents.h`, `.cc`. LGPL 2 |
+| `core/css/parser/blink.css_selector_parser.pas` | `css_selector_parser.h`, `.cc`. BSD |
+| `core/css/blink.css_selector.pas` | `css_selector.h`, `.cc`, `css_selector_list.h`, `.cc`, `parser/css_nesting_type.h`. LGPL 2 |
+| `core/style/blink.computed_style_constants.pas` | the pseudo-elements of `computed_style_constants.h`. LGPL 2 |
 | `tests/html5lib_unittest.pas`, `html5lib_data.inc` | `html/syntax/parsing/` of the web-platform-tests: `licences/web-platform-tests.txt`. The data is from html5lib, made by `tools/html5lib.py`: `licences/html5lib-tests.txt` |
 
 BoringSSL is under the Apache License 2.0. Look at the head of a file before porting it.
