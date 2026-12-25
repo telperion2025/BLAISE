@@ -10,13 +10,26 @@ Chromium's own tests; both are fetched once, into build/ and upstream/.
 They serve for comparison only: nothing of them goes into BLAISE.
 Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
 """
-import base64, functools, http.server, json, os, subprocess, sys, tempfile, threading, urllib.request, zipfile
+import base64, functools, http.server, json, os, struct, subprocess, sys, tempfile, threading, urllib.request, zipfile, zlib
 from pathlib import Path
 
 TOP = Path(__file__).resolve().parent.parent
 PINS = dict(l.strip().split('=', 1) for l in open(TOP / 'versions.sh') if '=' in l and not l.startswith('#'))
 WIDTH, HEIGHT = 800, 600
 AHEM = 'third_party/blink/web_tests/external/wpt/fonts/Ahem.ttf'
+FONTS = """<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <dir>/usr/share/fonts</dir>
+  <cachedir>{cache}</cachedir>
+  <match target="pattern">
+    <edit name="antialias" mode="assign"><bool>true</bool></edit>
+    <edit name="hinting" mode="assign"><bool>false</bool></edit>
+    <edit name="hintstyle" mode="assign"><const>hintnone</const></edit>
+    <edit name="rgba" mode="assign"><const>none</const></edit>
+  </match>
+</fontconfig>
+"""
 BOXES = """document.fonts.ready.then(() => JSON.stringify(
   [...document.querySelectorAll('body, body *')].map(e => {
     const r = e.getBoundingClientRect();
@@ -39,10 +52,54 @@ def browser():
     return exe
 
 
+def pixels(png):
+    """width, bytes in a dot, and the rows of a PNG as Chromium writes them"""
+    at, data = 8, b''
+    while at < len(png):
+        size, kind = struct.unpack('>I4s', png[at:at + 8])
+        body = png[at + 8:at + 8 + size]
+        if kind == b'IHDR':
+            width, height, depth, colour = struct.unpack('>IIBB', body[:10])
+        elif kind == b'IDAT':
+            data += body
+        at += size + 12
+    n = {2: 3, 6: 4}[colour]
+    raw, stride, rows = zlib.decompress(data), width * n, []
+    above = bytearray(stride)
+    for y in range(height):
+        how, row = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride) if how else ():
+            a, b, c = row[i - n] if i >= n else 0, above[i], above[i - n] if i >= n else 0
+            if how == 4:
+                near = [abs(b - c), abs(a - c), abs(a + b - 2 * c)]
+                a = (a, b, c)[near.index(min(near))]
+            row[i] = row[i] + (0, a, b, (a + b) // 2, a)[how] & 255
+        rows.append(bytes(row))
+        above = row
+    return width, n, rows
+
+
+def difference(old, new):
+    """'' when two pictures are the same, or where they are not"""
+    (w, n, a), (w2, n2, b) = pixels(old), pixels(new)
+    if (w, n, len(a)) != (w2, n2, len(b)):
+        return 'the picture has another size'
+    dots = [(x, y) for y in range(len(a)) if a[y] != b[y] for x in range(w) if a[y][x * n:x * n + n] != b[y][x * n:x * n + n]]
+    if not dots:
+        return ''
+    x, y = dots[0]
+    return (f'{len(dots)} dots of the picture, x {min(d[0] for d in dots)} to {max(d[0] for d in dots)}, y {min(d[1] for d in dots)} to '
+            f'{max(d[1] for d in dots)}; at {x},{y} {a[y][x * n:x * n + n].hex()} is now {b[y][x * n:x * n + n].hex()}')
+
+
 class Chromium:
     """talks to the browser through a pair of pipes: JSON, with a 0 after each message"""
     def __init__(self, exe):
         self.home = tempfile.TemporaryDirectory()
+        # how letters are smoothed is not to depend on this computer's settings
+        fonts = self.home.name + '/fonts.conf'
+        with open(fonts, 'w') as f:
+            f.write(FONTS.format(cache=self.home.name + '/fonts'))
         toread, out = os.pipe()
         back, towrite = os.pipe()
         def pipes():
@@ -52,8 +109,8 @@ class Chromium:
             os.dup2(b, 4)
         self.p = subprocess.Popen(
             [exe, '--remote-debugging-pipe', '--no-sandbox', '--disable-gpu', '--hide-scrollbars',
-             '--force-device-scale-factor=1', f'--user-data-dir={self.home.name}', 'about:blank'],
-            preexec_fn=pipes, close_fds=False, stderr=subprocess.DEVNULL)
+             '--force-device-scale-factor=1', '--font-render-hinting=none', '--disable-lcd-text', f'--user-data-dir={self.home.name}', 'about:blank'],
+            preexec_fn=pipes, close_fds=False, env={**os.environ, 'FONTCONFIG_FILE': fonts}, stderr=subprocess.DEVNULL)
         os.close(toread)
         os.close(towrite)
         self.out, self.back, self.n, self.session = out, open(back, 'rb'), 0, None
@@ -117,9 +174,15 @@ def main():
             text = '[\n' + ',\n'.join(json.dumps(b) for b in boxes) + '\n]\n'
             j, p = (TOP / 'tests/expected' / (f.stem + e) for e in ('.json', '.png'))
             if check:
-                same = j.exists() and j.read_text() == text and p.exists() and p.read_bytes() == picture
-                print('ok  ' if same else 'FAIL', f.name)
-                bad += not same
+                if not (j.exists() and p.exists()):
+                    wrong = ['there is no reference yet']
+                else:
+                    was, now = j.read_text().splitlines(), text.splitlines()
+                    wrong = [f'box {a} is now {b}' for a, b in zip(was, now) if a != b]
+                    wrong += ['another number of boxes'] * (len(was) != len(now)) + [difference(p.read_bytes(), picture)]
+                wrong = [w for w in wrong if w]
+                print('FAIL' if wrong else 'ok  ', f.name, *wrong, sep='\n     ' if wrong else ' ')
+                bad += bool(wrong)
             else:
                 j.write_text(text)
                 p.write_bytes(picture)
