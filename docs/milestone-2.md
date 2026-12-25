@@ -1,0 +1,21 @@
+# Milestone 2: a saved page, drawn as Chromium draws it
+
+It is reached when 100 chosen pages have their boxes in the same places as in Chromium, to the pixel, and look the same but for the smoothing of letters. Then it is decided whether to go on.
+
+`tools/reference.py` has Chromium lay out and draw the pages in `tests/pages`; what comes of it is in `tests/expected`.
+
+| Part | State |
+| --- | --- |
+| Strings, containers, names, memory | done |
+| Reading HTML | done. Of the 1752 tests of the web-platform-tests 1742 pass, each with the text at once and one character at a time. The others are named in `tests/html5lib_unittest.pas`, with the reasons |
+| Style sheets: reading them, and which rule wins | next |
+| Fonts and text | |
+| Layout: blocks, lines, flex, grid, tables | |
+| Drawing | |
+| From two pages to a hundred | |
+
+What reading HTML does not do yet:
+
+- run scripts, or stop for them;
+- make shadow trees of `<template shadowrootmode>`, or let `<template for>` change other elements;
+- show the chosen option in `<selectedcontent>`.

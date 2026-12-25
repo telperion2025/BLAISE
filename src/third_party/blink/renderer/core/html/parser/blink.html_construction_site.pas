@@ -1,0 +1,841 @@
+{ blink.html_construction_site - puts what the tree builder makes of a page into
+  the document. Ported from core/html/parser/html_construction_site.h, .cc of
+  Blink, Chromium 150.0.7871.323. Copyright (C) 2010 Google, Inc., 2011, 2014
+  Apple Inc.; Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  licences/blink-apple.txt.
+
+  What is different here:
+
+  - No elements that scripts define, no shadow trees that the page declares, no
+    templates that patch other elements, and no sanitizer yet.
+  - It is an object of the heap, and not a part of the tree builder. }
+unit blink.html_construction_site;
+
+{$mode delphi}{$H+}
+
+interface
+
+uses blink.heap, blink.vector, blink.atomic_string, blink.literal_buffer, blink.qualified_name, blink.attribute,
+  blink.dom, blink.atomic_html_token, blink.html_element_stack;
+
+const
+  { deeper than this, elements become siblings }
+  kMaximumHTMLParserDOMTreeDepth = 512;
+
+type
+  TConstructionOperation = (kInsert, kInsertText, kInsertAlreadyParsedChild, kReparent, kTakeAllChildren);
+
+  { what is done to the document, once there is nothing else in the way }
+  TConstructionTask = record
+    Operation: TConstructionOperation;
+    Parent: TContainerNode;
+    { nil for the end }
+    NextChild: TNode;
+    { for kTakeAllChildren the one that they are taken from }
+    Child: TNode;
+    SelfClosing: Boolean;
+  end;
+
+  TInsertionLocation = record
+    Parent: TContainerNode;
+    NextChild: TNode;
+  end;
+
+  { text that comes in pieces }
+  TPendingText = record
+    Parent: TContainerNode;
+    NextChild: TNode;
+    Text: TLiteralBuffer;
+    function IsEmpty: Boolean;
+    procedure Discard;
+  end;
+
+  THTMLConstructionSite = class(TGarbageCollected)
+  private
+    FDocument: TDocument;
+    { the document, or the fragment that is read into }
+    FAttachmentRoot: TContainerNode;
+    FHead: THTMLStackItem;
+    FForm: TElement;
+    FOpenElements: THTMLElementStack;
+    FActiveFormattingElements: THTMLFormattingElementList;
+    FTaskQueue: TVector<TConstructionTask>;
+    FPendingText: TPendingText;
+    FIsParsingFragment: Boolean;
+    { "foster parenting": what may not be in a table goes before it }
+    FRedirectAttachToFosterParent: Boolean;
+    FInQuirksMode: Boolean;
+  public
+    procedure ExecuteTask(var Task: TConstructionTask);
+    procedure ExecuteQueuedTasks;
+    procedure QueueTask(const Task: TConstructionTask; ShouldFlushPendingText: Boolean);
+    procedure FlushPendingText;
+    procedure AttachLater(const Location: TInsertionLocation; Child: TNode; SelfClosing: Boolean = False); overload;
+    procedure AttachLater(Parent: TContainerNode; Child: TNode); overload;
+    constructor Create(Document: TDocument; FragmentTarget: TContainerNode; ContextElement: TElement);
+    procedure Trace(Visitor: TVisitor); override;
+    function TakeForm: TElement;
+    procedure ProcessEndOfFile;
+    procedure SetAttributes(Element: TElement; Token: PAtomicHTMLToken);
+    procedure InsertHTMLHtmlStartTagBeforeHTML(Token: PAtomicHTMLToken);
+    procedure InsertHTMLBodyStartTagInBody(Token: PAtomicHTMLToken);
+    procedure InsertDoctype(Token: PAtomicHTMLToken);
+    procedure SetCompatibilityModeFromDoctype(Tag: THTMLTag; const PublicId, SystemId: UnicodeString);
+    procedure InsertHTMLTemplateElement(Token: PAtomicHTMLToken);
+    procedure InsertScriptElement(Token: PAtomicHTMLToken);
+    function CurrentInsertionLocation: TInsertionLocation;
+    procedure InsertTextNode(const Text: UnicodeString);
+    function OwnerDocumentForCurrentNode: TDocument;
+    function CreateElement(Token: PAtomicHTMLToken; const NamespaceUri: TAtomicString): TElement;
+    procedure MergeAttributesFromTokenIntoElement(Token: PAtomicHTMLToken; Element: TElement);
+    procedure InsertHTMLHtmlStartTagInBody(Token: PAtomicHTMLToken);
+    procedure SetDefaultCompatibilityMode;
+    procedure SetCompatibilityMode(const Mode: TCompatibilityMode);
+    procedure FinishedParsing;
+    procedure InsertProcessingInstruction(Token: PAtomicHTMLToken);
+    procedure InsertProcessingInstructionOnDocument(Token: PAtomicHTMLToken);
+    procedure InsertProcessingInstructionOnHTMLHtmlElement(Token: PAtomicHTMLToken);
+    procedure InsertComment(Token: PAtomicHTMLToken);
+    procedure InsertCommentOnDocument(Token: PAtomicHTMLToken);
+    procedure InsertCommentOnHTMLHtmlElement(Token: PAtomicHTMLToken);
+    procedure InsertHTMLHeadElement(Token: PAtomicHTMLToken);
+    procedure InsertHTMLBodyElement(Token: PAtomicHTMLToken);
+    procedure InsertHTMLFormElement(Token: PAtomicHTMLToken; IsDemoted, IsParsingTemplateContents: Boolean);
+    procedure InsertHTMLElement(Token: PAtomicHTMLToken);
+    procedure InsertSelfClosingHTMLElementDestroyingToken(Token: PAtomicHTMLToken);
+    procedure InsertFormattingElement(Token: PAtomicHTMLToken);
+    procedure InsertForeignElement(Token: PAtomicHTMLToken; const NamespaceUri: TAtomicString);
+    procedure Reparent(NewParent, Child: THTMLStackItem);
+    procedure InsertAlreadyParsedChild(NewParent, Child: THTMLStackItem);
+    procedure TakeAllChildren(NewParent, OldParent: THTMLStackItem);
+    function CreateElementFromSavedToken(Item: THTMLStackItem): THTMLStackItem;
+    function IndexOfFirstUnopenFormattingElement(var FirstUnopenElementIndex: LongInt): Boolean;
+    procedure ReconstructTheActiveFormattingElements;
+    procedure GenerateImpliedEndTagsWithExclusion(const Name: THTMLTokenName);
+    procedure GenerateImpliedEndTags;
+    function InQuirksMode: Boolean;
+    procedure FindFosterSite(var Task: TConstructionTask);
+    function ShouldFosterParent: Boolean;
+    procedure FosterParent(Node: TNode);
+    procedure Flush;
+    function HasPendingTasks: Boolean;
+    function IsEmpty: Boolean;
+    function CurrentElement: TElement;
+    function CurrentNode: TContainerNode;
+    function CurrentStackItem: THTMLStackItem;
+    function OneBelowTop: THTMLStackItem;
+    function OpenElements: PHTMLElementStack;
+    function ActiveFormattingElements: PHTMLFormattingElementList;
+    function CurrentIsRootNode: Boolean;
+    function Head: TElement;
+    function HeadStackItem: THTMLStackItem;
+    function IsFormElementPointerNonNull: Boolean;
+    property RedirectAttachToFosterParent: Boolean read FRedirectAttachToFosterParent
+      write FRedirectAttachToFosterParent;
+  end;
+
+implementation
+
+uses blink.string_functions, blink.html_elements, blink.html_tokenizer, base.strings.string_view, icu.brkiter;
+
+function NewTask(Operation: TConstructionOperation): TConstructionTask;
+begin
+  Result.Operation := Operation;
+  Result.Parent := nil;
+  Result.NextChild := nil;
+  Result.Child := nil;
+  Result.SelfClosing := False;
+end;
+
+{ in these a long text stays in one piece }
+function ShouldUseLengthLimit(Node: TContainerNode): Boolean;
+begin
+  Result := not (Node.HasTagName(kScriptTag) or Node.HasTagName(kStyleTag) or Node.HasTagName(kSVGScriptTag));
+end;
+
+procedure Insert(var Task: TConstructionTask);
+begin
+  { what is in a template goes into its content }
+  if Task.Parent is THTMLTemplateElement then Task.Parent := THTMLTemplateElement(Task.Parent).Content;
+  if Task.NextChild <> nil then Task.Parent.ParserInsertBefore(Task.Child, Task.NextChild)
+  else Task.Parent.ParserAppendChild(Task.Child);
+end;
+
+function HasImpliedEndTag(Item: THTMLStackItem): Boolean;
+begin
+  case Item.GetHTMLTag of
+    kDdTag, kDtTag, kLiTag, kOptionTag, kOptgroupTag, kPTag, kRbTag, kRpTag, kRtTag, kRTCTag:
+      Exit(Item.IsHTMLNamespace);
+  else
+    Exit(False);
+  end;
+end;
+
+procedure ExecuteInsertTask(var Task: TConstructionTask);
+begin
+  Insert(Task);
+  if Task.Child is TElement then
+  begin
+    TElement(Task.Child).BeginParsingChildren;
+    if Task.SelfClosing then TElement(Task.Child).FinishParsingChildren;
+  end;
+end;
+
+function TextFitsInContainer(Node: TContainerNode; Length: SizeInt): Boolean;
+begin
+  Result := (Length < TText.kDefaultLengthLimit) or not ShouldUseLengthLimit(Node);
+end;
+
+procedure ExecuteInsertTextTask(var Task: TConstructionTask);
+var NewText: TText; PreviousChild: TNode;
+begin
+  NewText := TText(Task.Child);
+  if Task.NextChild <> nil then PreviousChild := Task.NextChild.PreviousSibling
+  else PreviousChild := Task.Parent.LastChild;
+  if (PreviousChild is TText) and
+     TextFitsInContainer(Task.Parent, TText(PreviousChild).Length + NewText.Length) then
+  begin
+    TText(PreviousChild).ParserAppendData(NewText.Data);
+    Exit;
+  end;
+  Insert(Task);
+end;
+
+procedure THTMLConstructionSite.ExecuteTask(var Task: TConstructionTask);
+begin
+  case Task.Operation of
+    kInsert: ExecuteInsertTask(Task);
+    kInsertText: ExecuteInsertTextTask(Task);
+    kInsertAlreadyParsedChild: Insert(Task);
+    kReparent: Task.Parent.ParserAppendChild(Task.Child);
+    kTakeAllChildren: Task.Parent.ParserTakeAllChildrenFrom(TContainerNode(Task.Child));
+  end;
+end;
+
+procedure THTMLConstructionSite.ExecuteQueuedTasks;
+var I: SizeInt; Queue: TVector<TConstructionTask>;
+begin
+  if FTaskQueue.IsEmpty then Exit;
+  Queue.Swap(FTaskQueue);
+  for I := 0 to Queue.Size - 1 do ExecuteTask(Queue.At(I)^);
+end;
+
+procedure THTMLConstructionSite.QueueTask(const Task: TConstructionTask; ShouldFlushPendingText: Boolean);
+begin
+  if ShouldFlushPendingText then FlushPendingText;
+  FTaskQueue.PushBack(Task);
+end;
+
+{ where a text may be cut that is to be cut at Proposed: not within a letter }
+function FindBreakIndexBetween(const Text: UnicodeString; CurrentPosition, Proposed: SizeInt): SizeInt;
+var Iterator: TBreakIterator; First, Count, Found: SizeInt;
+begin
+  if Proposed = Length(Text) then Exit(Proposed);
+  First := CurrentPosition;
+  Count := Proposed - CurrentPosition + 2;
+  if Count > Length(Text) - CurrentPosition then Count := Length(Text) - CurrentPosition;
+  Iterator := TBreakIterator.Create(TBreakRules.Character);
+  Iterator.SetText(SV(PWideChar(Text) + First, Count));
+  if Iterator.IsBoundary(Proposed - First) then Result := Proposed
+  else
+  begin
+    Found := Iterator.Preceding(Proposed - First);
+    if Found > 0 then Result := First + Found else Result := Length(Text);
+  end;
+  Iterator.Free;
+end;
+
+procedure THTMLConstructionSite.FlushPendingText;
+var Text: UnicodeString; Position, BreakIndex: SizeInt; Task: TConstructionTask;
+begin
+  if FPendingText.IsEmpty then Exit;
+  Text := FPendingText.Text.AsString;
+  Position := 0;
+  while Position < Length(Text) do
+  begin
+    BreakIndex := Length(Text);
+    if (BreakIndex - Position > TText.kDefaultLengthLimit) and ShouldUseLengthLimit(FPendingText.Parent) then
+      BreakIndex := FindBreakIndexBetween(Text, Position, Position + TText.kDefaultLengthLimit);
+    Task := NewTask(kInsertText);
+    Task.Parent := FPendingText.Parent;
+    Task.NextChild := FPendingText.NextChild;
+    Task.Child := TText.Create(Task.Parent.GetDocument, Copy(Text, Position + 1, BreakIndex - Position));
+    QueueTask(Task, False);
+    Position := BreakIndex;
+  end;
+  FPendingText.Discard;
+end;
+
+procedure TPendingText.Discard;
+begin
+  Parent := nil;
+  NextChild := nil;
+  Text.Clear;
+end;
+
+procedure THTMLConstructionSite.AttachLater(const Location: TInsertionLocation; Child: TNode;
+  SelfClosing: Boolean = False);
+var Task: TConstructionTask;
+begin
+  if ShouldFosterParent then
+  begin
+    FosterParent(Child);
+    Exit;
+  end;
+  Task := NewTask(kInsert);
+  Task.Parent := Location.Parent;
+  Task.NextChild := Location.NextChild;
+  Task.Child := Child;
+  Task.SelfClosing := SelfClosing;
+  if (FOpenElements.StackDepth > kMaximumHTMLParserDOMTreeDepth) and (Task.Parent.ParentNode <> nil) then
+    Task.Parent := Task.Parent.ParentNode;
+  QueueTask(Task, True);
+end;
+
+procedure THTMLConstructionSite.AttachLater(Parent: TContainerNode; Child: TNode);
+var Location: TInsertionLocation;
+begin
+  Location.Parent := Parent;
+  Location.NextChild := nil;
+  AttachLater(Location, Child);
+end;
+
+{ FragmentTarget and ContextElement are nil for a whole document }
+constructor THTMLConstructionSite.Create(Document: TDocument; FragmentTarget: TContainerNode;
+  ContextElement: TElement);
+var Node: TNode;
+begin
+  FDocument := Document;
+  if FragmentTarget <> nil then FAttachmentRoot := FragmentTarget else FAttachmentRoot := Document;
+  FIsParsingFragment := FragmentTarget <> nil;
+  FInQuirksMode := Document.InQuirksMode;
+  FOpenElements.Init;
+  if (FragmentTarget <> nil) and not ContextElement.GetDocument.IsTemplateDocument then
+  begin
+    Node := ContextElement;
+    while (Node <> nil) and not Node.HasTagName(kFormTag) do Node := Node.ParentNode;
+    FForm := TElement(Node);
+  end;
+end;
+
+procedure THTMLConstructionSite.Trace(Visitor: TVisitor);
+var I: SizeInt;
+begin
+  inherited Trace(Visitor);
+  Visitor.Trace(FDocument);
+  Visitor.Trace(FAttachmentRoot);
+  Visitor.Trace(FHead);
+  Visitor.Trace(FForm);
+  FOpenElements.Trace(Visitor);
+  FActiveFormattingElements.Trace(Visitor);
+  for I := 0 to FTaskQueue.Size - 1 do
+  begin
+    Visitor.Trace(FTaskQueue[I].Parent);
+    Visitor.Trace(FTaskQueue[I].NextChild);
+    Visitor.Trace(FTaskQueue[I].Child);
+  end;
+  Visitor.Trace(FPendingText.Parent);
+  Visitor.Trace(FPendingText.NextChild);
+end;
+
+function THTMLConstructionSite.TakeForm: TElement;
+begin
+  Result := FForm;
+  FForm := nil;
+end;
+
+procedure THTMLConstructionSite.ProcessEndOfFile;
+begin
+  Flush;
+  FOpenElements.PopAll;
+end;
+
+procedure THTMLConstructionSite.SetAttributes(Element: TElement; Token: PAtomicHTMLToken);
+begin
+  Element.ParserSetAttributes(Token.Attributes);
+  if Token.HasDuplicateAttribute then Element.SetFlag(kHasDuplicateAttributesFlag);
+end;
+
+procedure THTMLConstructionSite.InsertHTMLHtmlStartTagBeforeHTML(Token: PAtomicHTMLToken);
+var Element: TElement;
+begin
+  Element := FDocument.CreateElement(kHTMLTag);
+  SetAttributes(Element, Token);
+  AttachLater(FAttachmentRoot, Element);
+  FOpenElements.PushHTMLHtmlElement(THTMLStackItem.Create(Element, Token));
+  ExecuteQueuedTasks;
+end;
+
+procedure THTMLConstructionSite.InsertHTMLBodyStartTagInBody(Token: PAtomicHTMLToken);
+begin
+  MergeAttributesFromTokenIntoElement(Token, FOpenElements.BodyElement);
+end;
+
+procedure THTMLConstructionSite.InsertDoctype(Token: PAtomicHTMLToken);
+begin
+  AttachLater(FAttachmentRoot, TDocumentType.Create(FDocument, Token.Name, Token.PublicIdentifier,
+    Token.SystemIdentifier));
+  if FIsParsingFragment then Exit;
+  if Token.ForceQuirks then SetCompatibilityMode(kQuirksMode)
+  else SetCompatibilityModeFromDoctype(Token.HTMLTag, Token.PublicIdentifier, Token.SystemIdentifier);
+end;
+
+procedure THTMLConstructionSite.SetCompatibilityModeFromDoctype(Tag: THTMLTag; const PublicId,
+  SystemId: UnicodeString);
+const
+  { of these the beginning is enough }
+  kQuirks: array[0..56] of UnicodeString = (
+    '+//Silmaril//dtd html Pro v0r11 19970101//',
+    '-//AdvaSoft Ltd//DTD HTML 3.0 asWedit + extensions//',
+    '-//AS//DTD HTML 3.0 asWedit + extensions//',
+    '-//IETF//DTD HTML 2.0 Level 1//',
+    '-//IETF//DTD HTML 2.0 Level 2//',
+    '-//IETF//DTD HTML 2.0 Strict Level 1//',
+    '-//IETF//DTD HTML 2.0 Strict Level 2//',
+    '-//IETF//DTD HTML 2.0 Strict//',
+    '-//IETF//DTD HTML 2.0//',
+    '-//IETF//DTD HTML 2.1E//',
+    '-//IETF//DTD HTML 3.0//',
+    '-//IETF//DTD HTML 3.2 Final//',
+    '-//IETF//DTD HTML 3.2//',
+    '-//IETF//DTD HTML 3//',
+    '-//IETF//DTD HTML Level 0//',
+    '-//IETF//DTD HTML Level 1//',
+    '-//IETF//DTD HTML Level 2//',
+    '-//IETF//DTD HTML Level 3//',
+    '-//IETF//DTD HTML Strict Level 0//',
+    '-//IETF//DTD HTML Strict Level 1//',
+    '-//IETF//DTD HTML Strict Level 2//',
+    '-//IETF//DTD HTML Strict Level 3//',
+    '-//IETF//DTD HTML Strict//',
+    '-//IETF//DTD HTML//',
+    '-//Metrius//DTD Metrius Presentational//',
+    '-//Microsoft//DTD Internet Explorer 2.0 HTML Strict//',
+    '-//Microsoft//DTD Internet Explorer 2.0 HTML//',
+    '-//Microsoft//DTD Internet Explorer 2.0 Tables//',
+    '-//Microsoft//DTD Internet Explorer 3.0 HTML Strict//',
+    '-//Microsoft//DTD Internet Explorer 3.0 HTML//',
+    '-//Microsoft//DTD Internet Explorer 3.0 Tables//',
+    '-//Netscape Comm. Corp.//DTD HTML//',
+    '-//Netscape Comm. Corp.//DTD Strict HTML//',
+    '-//O''Reilly and Associates//DTD HTML 2.0//',
+    '-//O''Reilly and Associates//DTD HTML Extended 1.0//',
+    '-//O''Reilly and Associates//DTD HTML Extended Relaxed 1.0//',
+    '-//SoftQuad Software//DTD HoTMetaL PRO 6.0::19990601::extensions to HTML 4.0//',
+    '-//SoftQuad//DTD HoTMetaL PRO 4.0::19971010::extensions to HTML 4.0//',
+    '-//Spyglass//DTD HTML 2.0 Extended//',
+    '-//SQ//DTD HTML 2.0 HoTMetaL + extensions//',
+    '-//Sun Microsystems Corp.//DTD HotJava HTML//',
+    '-//Sun Microsystems Corp.//DTD HotJava Strict HTML//',
+    '-//W3C//DTD HTML 3 1995-03-24//',
+    '-//W3C//DTD HTML 3.2 Draft//',
+    '-//W3C//DTD HTML 3.2 Final//',
+    '-//W3C//DTD HTML 3.2//',
+    '-//W3C//DTD HTML 3.2S Draft//',
+    '-//W3C//DTD HTML 4.0 Frameset//',
+    '-//W3C//DTD HTML 4.0 Transitional//',
+    '-//W3C//DTD HTML Experimental 19960712//',
+    '-//W3C//DTD HTML Experimental 970421//',
+    '-//W3C//DTD W3 HTML//',
+    '-//W3O//DTD W3 HTML 3.0//',
+    '-//WebTechs//DTD Mozilla HTML 2.0//',
+    '-//WebTechs//DTD Mozilla HTML//',
+    '-//W3C//DTD HTML 4.01 Frameset//',
+    '-//W3C//DTD HTML 4.01 Transitional//');
+var Quirks, Transitional: Boolean; I: LongInt;
+begin
+  Transitional := StartsWithIgnoringAsciiCase(PublicId, '-//W3C//DTD HTML 4.01 Frameset//') or
+    StartsWithIgnoringAsciiCase(PublicId, '-//W3C//DTD HTML 4.01 Transitional//');
+  Quirks := (Tag <> kHTMLTag) or (Transitional and (SystemId = '')) or
+    EqualIgnoringAsciiCase(PublicId, '-//W3O//DTD W3 HTML Strict 3.0//EN//') or
+    EqualIgnoringAsciiCase(PublicId, '-/W3C/DTD HTML 4.0 Transitional/EN') or
+    EqualIgnoringAsciiCase(PublicId, 'HTML') or
+    EqualIgnoringAsciiCase(SystemId, 'http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd');
+  for I := 0 to High(kQuirks) do
+    if StartsWithIgnoringAsciiCase(PublicId, kQuirks[I]) then Quirks := True;
+  if Quirks then SetCompatibilityMode(kQuirksMode)
+  else if Transitional or StartsWithIgnoringAsciiCase(PublicId, '-//W3C//DTD XHTML 1.0 Frameset//') or
+     StartsWithIgnoringAsciiCase(PublicId, '-//W3C//DTD XHTML 1.0 Transitional//') then
+    SetCompatibilityMode(kLimitedQuirksMode)
+  else SetCompatibilityMode(kNoQuirksMode);
+end;
+
+{ a template gets a marker, and what is in it becomes its content }
+procedure THTMLConstructionSite.InsertHTMLTemplateElement(Token: PAtomicHTMLToken);
+begin
+  InsertHTMLElement(Token);
+end;
+
+procedure THTMLConstructionSite.InsertScriptElement(Token: PAtomicHTMLToken);
+begin
+  InsertHTMLElement(Token);
+end;
+
+function THTMLConstructionSite.CurrentInsertionLocation: TInsertionLocation;
+begin
+  Result.Parent := CurrentNode;
+  Result.NextChild := nil;
+end;
+
+procedure THTMLConstructionSite.InsertTextNode(const Text: UnicodeString);
+var Task: TConstructionTask;
+begin
+  Task := NewTask(kInsert);
+  Task.Parent := CurrentNode;
+  if ShouldFosterParent then FindFosterSite(Task);
+  if Task.Parent is THTMLTemplateElement then Task.Parent := THTMLTemplateElement(Task.Parent).Content;
+  { text that goes elsewhere, such as before a table, is a text of its own }
+  if not FPendingText.IsEmpty and
+     ((FPendingText.Parent <> Task.Parent) or (FPendingText.NextChild <> Task.NextChild)) then FlushPendingText;
+  FPendingText.Parent := Task.Parent;
+  FPendingText.NextChild := Task.NextChild;
+  FPendingText.Text.Append(Text);
+end;
+
+function THTMLConstructionSite.OwnerDocumentForCurrentNode: TDocument;
+begin
+  if CurrentNode is THTMLTemplateElement then Result := THTMLTemplateElement(CurrentNode).Content.GetDocument
+  else Result := CurrentNode.GetDocument;
+end;
+
+function THTMLConstructionSite.CreateElement(Token: PAtomicHTMLToken; const NamespaceUri: TAtomicString): TElement;
+var TagName: TQualifiedName;
+begin
+  if Token.IsValidHTMLTag and (NamespaceUri = kXHTMLNamespaceURI) then TagName := Token.HTMLTag
+  else TagName := TQualifiedName.Create(NullAtom, Token.Name, NamespaceUri);
+  Result := OwnerDocumentForCurrentNode.CreateElement(TagName);
+  Result.SetFlag(kCreatedByParserFlag);
+  if Result.IsFormAssociated and (FForm <> nil) then Result.AssociateWithForm(FForm);
+  SetAttributes(Result, Token);
+end;
+
+function CreateProcessingInstructionFromToken(Token: PAtomicHTMLToken; Document: TDocument): TProcessingInstruction;
+begin
+  Result := TProcessingInstruction.Create(Document, Token.ProcessingInstructionTarget, Token.Data);
+end;
+
+procedure THTMLConstructionSite.MergeAttributesFromTokenIntoElement(Token: PAtomicHTMLToken; Element: TElement);
+var TokenAttribute: TAttribute;
+begin
+  if Token.Attributes.IsEmpty then Exit;
+  for TokenAttribute in Token.Attributes do
+  begin
+    if not Element.HasAttribute(TokenAttribute.Name) then
+      Element.SetAttribute(TokenAttribute.Name, TokenAttribute.Value);
+  end;
+end;
+
+procedure THTMLConstructionSite.InsertHTMLHtmlStartTagInBody(Token: PAtomicHTMLToken);
+begin
+  if FIsParsingFragment then Exit;
+  MergeAttributesFromTokenIntoElement(Token, FOpenElements.HtmlElement);
+end;
+
+procedure THTMLConstructionSite.SetDefaultCompatibilityMode;
+begin
+  if FIsParsingFragment then Exit;
+  SetCompatibilityMode(kQuirksMode);
+end;
+
+procedure THTMLConstructionSite.SetCompatibilityMode(const Mode: TCompatibilityMode);
+begin
+  FInQuirksMode := Mode = kQuirksMode;
+  FDocument.CompatibilityMode := Mode;
+end;
+
+procedure THTMLConstructionSite.FinishedParsing;
+begin
+  Flush;
+  FDocument.FinishedParsing;
+end;
+
+procedure THTMLConstructionSite.InsertProcessingInstruction(Token: PAtomicHTMLToken);
+begin
+  AttachLater(CurrentInsertionLocation, CreateProcessingInstructionFromToken(Token, OwnerDocumentForCurrentNode));
+end;
+
+procedure THTMLConstructionSite.InsertProcessingInstructionOnDocument(Token: PAtomicHTMLToken);
+begin
+  AttachLater(FAttachmentRoot, CreateProcessingInstructionFromToken(Token, FDocument));
+end;
+
+procedure THTMLConstructionSite.InsertProcessingInstructionOnHTMLHtmlElement(Token: PAtomicHTMLToken);
+begin
+  AttachLater(FOpenElements.RootNode, CreateProcessingInstructionFromToken(Token, FDocument));
+end;
+
+procedure THTMLConstructionSite.InsertComment(Token: PAtomicHTMLToken);
+begin
+  AttachLater(CurrentInsertionLocation, TComment.Create(OwnerDocumentForCurrentNode, Token.Data));
+end;
+
+procedure THTMLConstructionSite.InsertCommentOnDocument(Token: PAtomicHTMLToken);
+begin
+  AttachLater(FAttachmentRoot, TComment.Create(FDocument, Token.Data));
+end;
+
+procedure THTMLConstructionSite.InsertCommentOnHTMLHtmlElement(Token: PAtomicHTMLToken);
+var Parent: TContainerNode;
+begin
+  Parent := FOpenElements.RootNode;
+  AttachLater(Parent, TComment.Create(Parent.GetDocument, Token.Data));
+end;
+
+procedure THTMLConstructionSite.InsertHTMLHeadElement(Token: PAtomicHTMLToken);
+begin
+  FHead := THTMLStackItem.Create(CreateElement(Token, kXHTMLNamespaceURI), Token);
+  AttachLater(CurrentInsertionLocation, FHead.GetElement);
+  FOpenElements.PushHTMLHeadElement(FHead);
+end;
+
+procedure THTMLConstructionSite.InsertHTMLBodyElement(Token: PAtomicHTMLToken);
+var Body: TElement;
+begin
+  Body := CreateElement(Token, kXHTMLNamespaceURI);
+  AttachLater(CurrentInsertionLocation, Body);
+  FOpenElements.PushHTMLBodyElement(THTMLStackItem.Create(Body, Token));
+end;
+
+procedure THTMLConstructionSite.InsertHTMLFormElement(Token: PAtomicHTMLToken; IsDemoted,
+  IsParsingTemplateContents: Boolean);
+var FormElement: TElement;
+begin
+  FormElement := CreateElement(Token, kXHTMLNamespaceURI);
+  if not IsParsingTemplateContents then FForm := FormElement;
+  AttachLater(CurrentInsertionLocation, FormElement);
+  FOpenElements.Push(THTMLStackItem.Create(FormElement, Token));
+end;
+
+procedure THTMLConstructionSite.InsertHTMLElement(Token: PAtomicHTMLToken);
+var Element: TElement;
+begin
+  Element := CreateElement(Token, kXHTMLNamespaceURI);
+  AttachLater(CurrentInsertionLocation, Element);
+  FOpenElements.Push(THTMLStackItem.Create(Element, Token));
+end;
+
+procedure THTMLConstructionSite.InsertSelfClosingHTMLElementDestroyingToken(Token: PAtomicHTMLToken);
+begin
+  AttachLater(CurrentInsertionLocation, CreateElement(Token, kXHTMLNamespaceURI), True);
+end;
+
+procedure THTMLConstructionSite.InsertFormattingElement(Token: PAtomicHTMLToken);
+begin
+  InsertHTMLElement(Token);
+  if Token.GetAttributeItem(kIsAttr) <> nil then Exit;
+  FActiveFormattingElements.Append(CurrentStackItem);
+end;
+
+procedure THTMLConstructionSite.InsertForeignElement(Token: PAtomicHTMLToken; const NamespaceUri: TAtomicString);
+var Element: TElement;
+begin
+  Element := CreateElement(Token, NamespaceUri);
+  AttachLater(CurrentInsertionLocation, Element, Token.SelfClosing);
+  if not Token.SelfClosing then FOpenElements.Push(THTMLStackItem.Create(Element, Token, NamespaceUri));
+end;
+
+procedure THTMLConstructionSite.Reparent(NewParent, Child: THTMLStackItem);
+var Task: TConstructionTask;
+begin
+  Task := NewTask(kReparent);
+  Task.Parent := NewParent.GetNode;
+  Task.Child := Child.GetNode;
+  QueueTask(Task, True);
+end;
+
+procedure THTMLConstructionSite.InsertAlreadyParsedChild(NewParent, Child: THTMLStackItem);
+var Task: TConstructionTask;
+begin
+  if NewParent.CausesFosterParenting then
+  begin
+    FosterParent(Child.GetNode);
+    Exit;
+  end;
+  Task := NewTask(kInsertAlreadyParsedChild);
+  Task.Parent := NewParent.GetNode;
+  Task.Child := Child.GetNode;
+  QueueTask(Task, True);
+end;
+
+procedure THTMLConstructionSite.TakeAllChildren(NewParent, OldParent: THTMLStackItem);
+var Task: TConstructionTask;
+begin
+  Task := NewTask(kTakeAllChildren);
+  Task.Parent := NewParent.GetNode;
+  Task.Child := OldParent.GetNode;
+  QueueTask(Task, True);
+end;
+
+function THTMLConstructionSite.CreateElementFromSavedToken(Item: THTMLStackItem): THTMLStackItem;
+var Element: TElement; FakeToken: TAtomicHTMLToken;
+begin
+  FakeToken := TAtomicHTMLToken.Create(kStartTag, Item.GetTokenName);
+  FakeToken.Attributes := Item.Attributes;
+  Element := CreateElement(@FakeToken, Item.NamespaceURI);
+  Result := THTMLStackItem.Create(Element, @FakeToken, Item.NamespaceURI);
+end;
+
+function THTMLConstructionSite.IndexOfFirstUnopenFormattingElement(var FirstUnopenElementIndex: LongInt): Boolean;
+var Index: LongInt; Entry: THTMLStackItem;
+begin
+  if FActiveFormattingElements.IsEmpty then Exit(False);
+  Index := FActiveFormattingElements.Size;
+  repeat
+    Dec(Index);
+    Entry := FActiveFormattingElements.At[Index];
+    if (Entry = nil) or FOpenElements.Contains(Entry.GetElement) then
+    begin
+      FirstUnopenElementIndex := Index + 1;
+      Exit(FirstUnopenElementIndex < FActiveFormattingElements.Size);
+    end;
+  until Index = 0;
+  FirstUnopenElementIndex := Index;
+  Result := True;
+end;
+
+procedure THTMLConstructionSite.ReconstructTheActiveFormattingElements;
+var
+  FirstUnopenElementIndex, UnopenEntryIndex: LongInt;
+  Reconstructed: THTMLStackItem;
+begin
+  if not IndexOfFirstUnopenFormattingElement(FirstUnopenElementIndex) then Exit;
+  UnopenEntryIndex := FirstUnopenElementIndex;
+  while UnopenEntryIndex < FActiveFormattingElements.Size do
+  begin
+    Reconstructed := CreateElementFromSavedToken(FActiveFormattingElements.At[UnopenEntryIndex]);
+    AttachLater(CurrentInsertionLocation, Reconstructed.GetNode);
+    FOpenElements.Push(Reconstructed);
+    FActiveFormattingElements.At[UnopenEntryIndex] := Reconstructed;
+    Inc(UnopenEntryIndex);
+  end;
+end;
+
+procedure THTMLConstructionSite.GenerateImpliedEndTagsWithExclusion(const Name: THTMLTokenName);
+begin
+  while HasImpliedEndTag(CurrentStackItem) and not CurrentStackItem.MatchesHTMLTag(Name) do
+    FOpenElements.Pop;
+end;
+
+procedure THTMLConstructionSite.GenerateImpliedEndTags;
+begin
+  while HasImpliedEndTag(CurrentStackItem) do FOpenElements.Pop;
+end;
+
+function THTMLConstructionSite.InQuirksMode: Boolean;
+begin
+  Result := FInQuirksMode;
+end;
+
+procedure THTMLConstructionSite.FindFosterSite(var Task: TConstructionTask);
+var LastTemplate, LastTable: THTMLStackItem; Parent: TContainerNode;
+begin
+  LastTemplate := FOpenElements.Topmost(kTemplateTag);
+  LastTable := FOpenElements.Topmost(kTableTag);
+  if (LastTemplate <> nil) and ((LastTable = nil) or LastTemplate.IsAboveItemInStack(LastTable)) then
+  begin
+    Task.Parent := LastTemplate.GetElement;
+    Exit;
+  end;
+  if LastTable = nil then
+  begin
+    Task.Parent := FOpenElements.RootNode;
+    Exit;
+  end;
+  Parent := LastTable.GetElement.ParentNode;
+  if Parent <> nil then
+  begin
+    Task.Parent := Parent;
+    Task.NextChild := LastTable.GetElement;
+    Exit;
+  end;
+  Task.Parent := LastTable.NextItemInStack.GetNode;
+end;
+
+function THTMLConstructionSite.ShouldFosterParent: Boolean;
+begin
+  Result := FRedirectAttachToFosterParent and CurrentStackItem.IsElementNode and
+    CurrentStackItem.CausesFosterParenting;
+end;
+
+procedure THTMLConstructionSite.FosterParent(Node: TNode);
+var Task: TConstructionTask;
+begin
+  Task := NewTask(kInsert);
+  FindFosterSite(Task);
+  Task.Child := Node;
+  QueueTask(Task, True);
+end;
+
+procedure THTMLConstructionSite.Flush;
+begin
+  if not HasPendingTasks then Exit;
+  FlushPendingText;
+  ExecuteQueuedTasks;
+end;
+
+function THTMLConstructionSite.HasPendingTasks: Boolean;
+begin
+  Result := not FPendingText.IsEmpty or not FTaskQueue.IsEmpty;
+end;
+
+function THTMLConstructionSite.IsEmpty: Boolean;
+begin
+  Result := FOpenElements.StackDepth = 0;
+end;
+
+function THTMLConstructionSite.CurrentElement: TElement;
+begin
+  Result := FOpenElements.Top;
+end;
+
+function THTMLConstructionSite.CurrentNode: TContainerNode;
+begin
+  Result := FOpenElements.TopNode;
+end;
+
+function THTMLConstructionSite.CurrentStackItem: THTMLStackItem;
+begin
+  Result := FOpenElements.TopStackItem;
+end;
+
+function THTMLConstructionSite.OneBelowTop: THTMLStackItem;
+begin
+  Result := FOpenElements.OneBelowTop;
+end;
+
+function THTMLConstructionSite.OpenElements: PHTMLElementStack;
+begin
+  Result := @FOpenElements;
+end;
+
+function THTMLConstructionSite.ActiveFormattingElements: PHTMLFormattingElementList;
+begin
+  Result := @FActiveFormattingElements;
+end;
+
+function THTMLConstructionSite.CurrentIsRootNode: Boolean;
+begin
+  Result := FOpenElements.TopNode = FOpenElements.RootNode;
+end;
+
+function THTMLConstructionSite.Head: TElement;
+begin
+  Result := FHead.GetElement;
+end;
+
+function THTMLConstructionSite.HeadStackItem: THTMLStackItem;
+begin
+  Result := FHead;
+end;
+
+function THTMLConstructionSite.IsFormElementPointerNonNull: Boolean;
+begin
+  Result := FForm <> nil;
+end;
+
+function TPendingText.IsEmpty: Boolean;
+begin
+  Result := Text.IsEmpty;
+end;
+
+end.

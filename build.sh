@@ -21,14 +21,14 @@ case $OS in
   linux)
     D=${BLAISE_FPC:-$HOME/.blaise-fpc}
     [ -x "$D/$PC" ] || { echo "build.sh: run tools/setup.sh first" >&2; exit 1; }
-    "$D/$PC" -n -l- -vew -O2 "-XP$X" "-Fu$D/units/$ARCH-linux/*" $UNITS "-FU$O/o" "-FE$O" "$PROG"
+    "$D/$PC" -n -l- -vew -vm6060 -O2 "-XP$X" "-Fu$D/units/$ARCH-linux/*" $UNITS "-FU$O/o" "-FE$O" "$PROG"
     ;;
   gioconda)
     G=$(realpath "${GIOCONDA:?where is the source of Gioconda?}"); R=$G/build/$ARCH/rtl
     [ -f "$R/system.ppu" ] || { echo "build.sh: build Gioconda for $ARCH first" >&2; exit 1; }
     PC=${GIOCONDA_FPC:-$HOME/.gioconda-fpc}/bin/$PC
     rm -f "$O"/o/link*.res
-    $PC -n -l- -vew -Tlinux -uLINUX -uUNIX -uHASUNIX -dGIOCONDA -O2 -Xd "-XP$X" -Cn "-Fu$R" $UNITS "-Fu$G/lib" "-Fi$G/sys" "-FU$O/o" "-FE$O/o" "$PROG"
+    $PC -n -l- -vew -vm6060 -Tlinux -uLINUX -uUNIX -uHASUNIX -dGIOCONDA -O2 -Xd "-XP$X" -Cn "-Fu$R" $UNITS "-Fu$G/lib" "-Fi$G/sys" "-FU$O/o" "-FE$O/o" "$PROG"
     # Gioconda has a linker of its own, and one way for programs to start
     OBJS=$(sed -n '/^INPUT *(/,/^)/p' "$O"/o/link*.res | grep '\.o$' | grep -v 'prt0\|crti\|crtbegin\|crtend\|crtn' | awk '!seen[$0]++')
     fpc -v0 -O2 "-Fi$G/lib" "-FU$O" "-FE$O" "$G/cmd/ld.pas" >/dev/null

@@ -74,7 +74,24 @@ Chromium has parts of its own from others. These come from [ICU](https://icu.uni
 
 `src/third_party/icu/icu.ucnv.pas` was written for BLAISE as well. Its tables, `icu.ucnv_data.inc`, are made by `tools/encodings.sh` from the indexes of the [WHATWG's Encoding Standard](https://encoding.spec.whatwg.org/), under a BSD licence: `licences/whatwg_encoding.txt`.
 
-Not every part of Chromium is under that licence. Parts of Blink are under the GNU LGPL 2 or later, and BoringSSL is under the Apache License 2.0. Look at the head of the file before porting it.
+## Blink
+
+Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, `licences/blink-apple.txt`, or under the GNU Library or Lesser General Public License: version 2 or later, `licences/lgpl-2.txt`, or 2.1, `licences/lgpl-2.1.txt`. The head of each file names its own, and those who wrote it. The LGPL asks that whoever gets a program with these files also gets their source and may change it; all of BLAISE is public, which does that.
+
+| File here, in `src/third_party/blink/renderer/` | From Chromium, in the same folder |
+| --- | --- |
+| `src/third_party/blink/renderer/platform/heap/blink.heap.pas`, `platform/wtf/blink.vector.pas`, `blink.hash_map.pas`, `blink.optional.pas`, `platform/wtf/text/blink.atomic_string.pas`, `blink.string_functions.pas`, `blink.literal_buffer.pas` | Written for BLAISE, to do what `heap/` and `wtf/` do |
+| `platform/text/blink.segmented_string.pas` | `platform/text/segmented_string.h`, `.cc`. LGPL |
+| `core/dom/blink.qualified_name.pas`, `blink.qualified_name_lists.inc` | `core/dom/qualified_name.h`, `.cc`. LGPL. The lists are made by `tools/names.py` |
+| `core/dom/blink.attribute.pas` | `core/dom/attribute.h`, `attribute_collection.h`. LGPL |
+| `core/dom/blink.dom.pas` | parts of `core/dom/node.h`, `container_node.h`, `element.h`, `document.h`, `character_data.h` and others named in it. LGPL |
+| `core/html/blink.html_elements.pas` | parts of `core/html/`. BSD |
+| `core/html/parser/blink.html_entity_parser.pas`, `blink.html_entity_table.inc` | `html_entity_parser.h`, `.cc`, `html_entity_search.cc`, `html_entity_names.json5`. BSD |
+| `core/html/parser/blink.html_tokenizer.pas` | `html_token.h`, `html_tokenizer.h`, `.cc`, `input_stream_preprocessor.h`. BSD |
+| `core/html/parser/blink.atomic_html_token.pas`, `blink.html_element_stack.pas`, `blink.html_construction_site.pas`, `blink.html_tree_builder.pas`, `blink.html_document_parser.pas` | the files with these names, `html_stack_item.h`, `html_formatting_element_list.h`, `.cc`. BSD |
+| `tests/html5lib_unittest.pas`, `html5lib_data.inc` | `html/syntax/parsing/` of the web-platform-tests: `licences/web-platform-tests.txt`. The data is from html5lib, made by `tools/html5lib.py`: `licences/html5lib-tests.txt` |
+
+BoringSSL is under the Apache License 2.0. Look at the head of a file before porting it.
 
 `tests/expected/` holds what Chromium makes of our own test pages. Chromium itself and the font Ahem are fetched for the comparison and are not part of BLAISE.
 

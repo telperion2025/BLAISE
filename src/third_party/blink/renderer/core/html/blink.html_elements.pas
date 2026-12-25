@@ -1,0 +1,82 @@
+{ blink.html_elements - the elements of HTML that do more than others. Ported
+  from core/html/html_template_element.h, .cc of Blink, Chromium 150.0.7871.323.
+  Copyright (c) 2012, 2013 Google Inc.; Pascal version copyright (c) 2026
+  telperion2025. BSD licence, see licences/blink-apple.txt.
+
+  What is different here: only what reading a page needs is here yet. }
+unit blink.html_elements;
+
+{$mode delphi}{$H+}
+
+interface
+
+uses blink.heap, blink.atomic_string, blink.qualified_name, blink.dom;
+
+type
+  { what is in it belongs to a document of its own, and is not shown }
+  THTMLTemplateElement = class(THTMLElement)
+  private
+    FContent: TDocumentFragment;
+    function GetContent: TDocumentFragment;
+  protected
+    procedure DidMoveToNewDocument(OldDocument: TDocument); override;
+  public
+    procedure Trace(Visitor: TVisitor); override;
+    property Content: TDocumentFragment read GetContent;
+  end;
+
+  { an element that may belong to a form }
+  THTMLFormAssociatedElement = class(THTMLElement)
+  private
+    FForm: TElement;
+  public
+    procedure Trace(Visitor: TVisitor); override;
+    function IsFormAssociated: Boolean; override;
+    procedure AssociateWithForm(Form: TElement); override;
+    property Form: TElement read FForm;
+  end;
+
+implementation
+
+function THTMLTemplateElement.GetContent: TDocumentFragment;
+begin
+  if FContent = nil then FContent := TDocumentFragment.Create(GetDocument.EnsureTemplateDocument);
+  Result := FContent;
+end;
+
+procedure THTMLTemplateElement.DidMoveToNewDocument(OldDocument: TDocument);
+begin
+  inherited DidMoveToNewDocument(OldDocument);
+  if FContent <> nil then GetDocument.EnsureTemplateDocument.AdoptNode(FContent);
+end;
+
+procedure THTMLTemplateElement.Trace(Visitor: TVisitor);
+begin
+  inherited Trace(Visitor);
+  Visitor.Trace(FContent);
+end;
+
+procedure THTMLFormAssociatedElement.Trace(Visitor: TVisitor);
+begin
+  inherited Trace(Visitor);
+  Visitor.Trace(FForm);
+end;
+
+function THTMLFormAssociatedElement.IsFormAssociated: Boolean;
+begin
+  Result := True;
+end;
+
+procedure THTMLFormAssociatedElement.AssociateWithForm(Form: TElement);
+begin
+  FForm := Form;
+end;
+
+var
+  Tag: THTMLTag;
+
+initialization
+  HTMLElementClasses[kTemplateTag] := THTMLTemplateElement;
+  for Tag in [kButtonTag, kFieldsetTag, kInputTag, kObjectTag, kOutputTag, kSelectTag, kTextareaTag, kImgTag] do
+    HTMLElementClasses[Tag] := THTMLFormAssociatedElement;
+end.

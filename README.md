@@ -43,6 +43,8 @@ To look at the original, or at what it does:
     tools/icu.sh                                       # makes the tables of characters again
     tools/breaks.sh                                    # takes the rules for breaking lines and words again
     tools/encodings.sh                                 # makes the tables of character sets again
+    tools/names.py                                     # makes the lists of HTML's and SVG's names again
+    tools/html5lib.py                                  # makes the tests for reading HTML again
 
 ## Where things are
 
@@ -54,6 +56,7 @@ To look at the original, or at what it does:
 | `tests/pages`, `tests/expected` | Pages, and what Chromium 150 makes of them: a picture, and the place of every box |
 | `tools/` | Fetching and building what is needed |
 | `docs/conventions.md` | How C++ becomes Pascal here |
+| `docs/milestone-2.md` | What the present milestone is made of, and how far it is |
 | `licences/` | Those of other people's work, where it is not the same as ours |
 
 ## Milestones
@@ -72,4 +75,4 @@ To look at the original, or at what it does:
 
 ## Licence
 
-BSD, as Chromium: see `LICENSE`, and `THIRD-PARTY.md` for what comes from where.
+BSD, as Chromium: see `LICENSE`. Some files from Blink are under the GNU LGPL instead, as they are there. `THIRD-PARTY.md` says what comes from where.

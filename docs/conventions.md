@@ -52,6 +52,28 @@ So where it matters when an object is freed, and with weak pointers, locks and `
 
 A function may be given the variable that its result goes to: `u := u.Resolve(s)`. The original relies on the two being different, so in a port `Result` is written last.
 
+## Blink
+
+Blink has containers, strings and a memory management of its own, and so has the port:
+
+| Blink | Here |
+| --- | --- |
+| `String`, `StringView` | `UnicodeString`. There is no version with 8 bits, and null is the same as empty |
+| `AtomicString` | `TAtomicString`: equal ones are the same, so comparing is quick |
+| `StringBuilder`, `UCharLiteralBuffer` | `TLiteralBuffer`, or `+` |
+| `Vector`, `HashMap`, `HashSet`, `std::optional` | `TVector`, `THashMap`, `THashSet`, `TOptional`. As values they are copied when changed, not when assigned |
+| `html_names::kDivTag`, `kClassAttr`, `svg_names::kPathTag` | `kDivTag`, `kClassAttr`, `kSVGPathTag`: numbers, which become a `TQualifiedName` where one is wanted |
+| `GarbageCollected`, `RefCounted`, `std::unique_ptr` | a class from `TGarbageCollected`. Nobody frees it |
+| `Member<T>` | a field, named in `Trace` |
+| `Persistent<T>` | `TPersistent<T>` |
+| `STACK_ALLOCATED`, `DISALLOW_NEW` | a record; a pointer to one is `PThing` |
+| `DynamicTo<T>`, `IsA<T>` | `is` and a cast |
+| `RuntimeEnabledFeatures` | what is `stable` in this version is on, all else is off, and the question is left out |
+
+Objects are only collected between tasks, when `CollectGarbageIfNeeded` is called. So what a procedure holds in its variables is safe, and a forgotten `Trace` shows as an object that is gone later.
+
+`UseCounter`, console messages, metrics and probes for DevTools are left out.
+
 ## Threads
 
 There are none yet: GIOCONDA's programs cannot have any. Everything runs in one queue of tasks, `TSingleThreadTaskExecutor`, and what Chromium gives to other threads is posted there too. So locks, `Thread`, `WaitableEvent` and the thread pool are not ported, and whatever takes long must be done in parts. Threads come with milestone 7, on the systems that have them; a unit that is ported before says at its top what it would then need.
