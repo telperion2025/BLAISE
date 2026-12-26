@@ -22,7 +22,8 @@ implementation
 uses
   blink.heap, blink.optional, blink.layout_unit, blink.writing_mode, blink.computed_style, blink.css_value_keywords,
   blink.layout_style, blink.style_alignment, blink.layout_geometry, blink.layout_object, blink.constraint_space,
-  blink.layout_result, blink.length_utils, blink.block_node, blink.absolute_utils;
+  blink.layout_result, blink.length_utils, blink.block_node, blink.absolute_utils, blink.grid_data,
+  blink.grid_layout_utils;
 
 type
   TContainingBlockInfo = record
@@ -175,6 +176,9 @@ begin
     for I := 0 to High(FInlines) do
       if FInlines[I].Inline_ = Candidate.InlineContainer then
         Exit(FInlines[I]);
+  if IsPlacedWithinGridArea(FBuilder.LayoutObject, Candidate.Box.Style) then
+    Result.Rect := OutOfFlowContainingRect(FBuilder.Box, FBuilder.AlgorithmData as TGridLayoutData,
+      Candidate.Box.Style, FDefault.Rect);
 end;
 
 function TOutOfFlowLayoutPart.LayoutNode(const Candidate: TLogicalOofNode): TLayoutResult;

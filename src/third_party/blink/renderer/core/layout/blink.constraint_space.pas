@@ -36,6 +36,12 @@ type
     Ascent, Descent: TLayoutUnit;
   end;
 
+  { what only one kind of layout knows }
+  TConstraintSpaceData = class abstract(TGarbageCollected)
+  public
+    function IsSame(Other: TConstraintSpaceData): Boolean; virtual; abstract;
+  end;
+
   TConstraintSpace = class(TGarbageCollected)
   private
     FMode: TWritingDirectionMode;
@@ -90,7 +96,7 @@ type
     TableIndex: LongInt;
 
     { what a subgrid gets from its grid }
-    GridSubtree: TGarbageCollected;
+    GridSubtree: TConstraintSpaceData;
 
     { --- MathML }
     TargetStretchInlineSize: TLayoutUnit;
@@ -408,6 +414,11 @@ begin
   Result := BlockAutoBehavior <> TAutoSizeBehavior.kFitContent;
 end;
 
+function IsSameData(A, B: TConstraintSpaceData): Boolean;
+begin
+  Result := (A = B) or ((A <> nil) and (B <> nil) and A.IsSame(B));
+end;
+
 function TConstraintSpace.IsSame(Other: TConstraintSpace): Boolean;
 
   function SameSides(const A, B: TLogicalBoxSides): Boolean;
@@ -443,7 +454,7 @@ begin
     (HideTableCellIfEmpty = Other.HideTableCellIfEmpty) and (TableCellBorders = Other.TableCellBorders) and
     IsSameUnit(TableCellAlignmentBaseline, Other.TableCellAlignmentBaseline) and
     (TableCellColumnIndex = Other.TableCellColumnIndex) and (TableData = Other.TableData) and
-    (TableIndex = Other.TableIndex) and (GridSubtree = Other.GridSubtree) and
+    (TableIndex = Other.TableIndex) and IsSameData(GridSubtree, Other.GridSubtree) and
     (TargetStretchInlineSize = Other.TargetStretchInlineSize) and
     (HasTargetStretchBlockSizes = Other.HasTargetStretchBlockSizes) and
     (TargetStretchBlockSizes.Ascent = Other.TargetStretchBlockSizes.Ascent) and

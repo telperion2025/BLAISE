@@ -335,6 +335,10 @@ type
   end;
 
   TLayoutGrid = class(TLayoutBlock)
+  public
+    { where its items go, once that is known }
+    Cache: TGarbageCollected;
+    procedure Trace(Visitor: TVisitor); override;
   end;
 
   { a box with something from outside in it }
@@ -1356,6 +1360,12 @@ procedure TLayoutTable.Trace(Visitor: TVisitor);
 begin
   Visitor.Trace(Grid);
   inherited;
+end;
+
+procedure TLayoutGrid.Trace(Visitor: TVisitor);
+begin
+  inherited Trace(Visitor);
+  Visitor.Trace(Cache);
 end;
 
 function TLayoutTable.CanBeDirectChild(Child: TLayoutObject): Boolean;

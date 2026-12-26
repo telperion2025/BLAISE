@@ -100,7 +100,7 @@ uses
   blink.qualified_name, blink.atomic_string,
   blink.css_value_keywords, blink.text_direction, blink.layout_style, blink.inline_node, blink.block_layout_algorithm,
   blink.replaced_layout_algorithm, blink.table_layout_utils, blink.table_layout_algorithm,
-  blink.flex_layout_algorithm;
+  blink.flex_layout_algorithm, blink.grid_layout_algorithm;
 
 const
   kMaxResults = 6;
@@ -259,6 +259,8 @@ begin
     Result := TTableRowLayoutAlgorithm
   else if Box.IsFlexibleBox then
     Result := TFlexLayoutAlgorithm
+  else if Box.IsGrid then
+    Result := TGridLayoutAlgorithm
   else
     Result := TBlockLayoutAlgorithm;
 end;

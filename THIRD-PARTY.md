@@ -227,6 +227,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/html/parser/blink.html_parser_idioms.pas` | `html/parser/html_parser_idioms.*` and `html/html_dimension.*`. BSD: `licences/blink-apple.txt` |
 | `core/style/blink.computed_style.pas`, `.inc` | `style/computed_style.*`, `computed_style_base_constants.h`, `style_variables.*` and its like. The fields are made by `tools/css.py`. LGPL 2 |
 | `core/style/blink.grid_area.pas` | `style/grid_area.h`. BSD: `licences/blink-apple.txt` |
+| `core/style/blink.grid_track_list.pas` | `style/grid_track_size.h`, `grid_track_list.*`, `grid_position.h`, `computed_grid_track_list.h`, `computed_grid_template_areas.*`, and parts of `css/resolver/style_builder_converter.cc`. BSD: `licences/blink-apple.txt` |
 | `core/style/blink.layout_style.pas` | `style/computed_style.*` and `computed_style_constants.h`. LGPL 2 |
 | `platform/text/blink.writing_mode.pas` | `platform/text/writing_mode.h`, `writing_direction_mode.h`, `writing_mode_utils.h`. BSD |
 | `core/layout/geometry/blink.layout_geometry.pas` | `layout/geometry/`, and `layout/min_max_sizes.h`. BSD |
@@ -239,6 +240,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/layout/blink.block_node.pas`, `blink.block_layout_algorithm.pas`, `blink.replaced_layout_algorithm.pas`, `blink.out_of_flow_layout_part.pas` | the files with these names in `layout/`, `layout_input_node.*` and `inline/inline_containing_block_utils.*`. BSD |
 | `core/layout/inline/` | the files with these names in `layout/inline/`, and `line_box_fragment_builder.*`, `logical_line_item.*`, `inline_child_layout_context.*`. BSD |
 | `core/layout/flex/`, `core/layout/blink.baseline_utils.pas`, `core/layout/geometry/blink.layout_unit_diffuser.pas` | `layout/flex/`, `layout/baseline_utils.h`, `logical_box_fragment.h` and `geometry/layout_unit_diffuser.h`. BSD |
+| `core/layout/grid/` | `layout/grid/`. BSD |
 | `core/layout/table/` | the files with these names in `layout/table/`, and `table_section_layout_algorithm.*`, `table_row_layout_algorithm.*`, `table_node.*`, `table_child_iterator.*`, `table_constraint_space_data.h`, `table_fragment_data.h`, `table_column_location.h` and `layout_table_column_visitor.h`. BSD, LGPL 2 |
 | `tests/table_layout_utils_unittest.pas` | `layout/table/table_layout_utils_test.cc`, `layout_table_test.cc`. BSD |
 | `core/layout/list/blink.list_marker.pas` | `layout/list/`. BSD, LGPL 2 |

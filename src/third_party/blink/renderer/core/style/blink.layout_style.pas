@@ -357,8 +357,14 @@ begin
 end;
 
 function TLayoutStyle.MayHaveMargin: Boolean;
+
+  function Counts(const Margin: TLength): Boolean;
+  begin
+    Result := not Margin.IsZero or Margin.IsAuto;
+  end;
+
 begin
-  Result := not MarginLeft.IsZero or not MarginRight.IsZero or not MarginTop.IsZero or not MarginBottom.IsZero;
+  Result := Counts(MarginLeft) or Counts(MarginRight) or Counts(MarginTop) or Counts(MarginBottom);
 end;
 
 { --- containment, overflow and stacking }

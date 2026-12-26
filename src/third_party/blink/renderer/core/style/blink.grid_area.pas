@@ -34,9 +34,12 @@ type
     function IsUntranslatedDefinite: Boolean; inline;
     function IsTranslatedDefinite: Boolean; inline;
     function IsIndefinite: Boolean; inline;
+    { the lines at both ends are in it }
+    function Contains(Line: LongInt): Boolean;
     function Intersects(const Other: TGridSpan): Boolean;
     { lines before the first are counted }
     procedure Translate(Offset: LongInt);
+    procedure Intersect(Start, End_: LongInt);
     property StartLine: LongInt read FStartLine;
     property EndLine: LongInt read FEndLine;
   end;
@@ -45,6 +48,9 @@ type
     Columns, Rows: TGridSpan;
     constructor Create(const ARows, AColumns: TGridSpan);
     class operator Equal(const A, B: TGridArea): Boolean;
+    function Span(OfColumns: Boolean): TGridSpan; inline;
+    procedure SetSpan(const Value: TGridSpan; OfColumns: Boolean);
+    procedure Transpose;
   end;
 
   TNamedGridArea = record
@@ -57,20 +63,21 @@ type
 
 implementation
 
+uses Math;
+
 function MakeSpan(StartLine, EndLine: LongInt; SpanType: TGridSpanType): TGridSpan;
-
-  function Clamp(Line: LongInt): LongInt;
-  begin
-    if Line > kGridMaxTracks then Result := kGridMaxTracks
-    else if Line < -kGridMaxTracks then Result := -kGridMaxTracks
-    else Result := Line;
-  end;
-
 begin
-  Assert(StartLine < EndLine);
   Result.FType := SpanType;
-  Result.FStartLine := Clamp(StartLine);
-  Result.FEndLine := Clamp(EndLine);
+  if SpanType = TGridSpanType.kIndefinite then
+  begin
+    Result.FStartLine := 0;
+    Result.FEndLine := EnsureRange(EndLine, 1, kGridMaxTracks);
+  end
+  else
+  begin
+    Result.FStartLine := EnsureRange(StartLine, -kGridMaxTracks, kGridMaxTracks - 1);
+    Result.FEndLine := EnsureRange(EndLine, Result.FStartLine + 1, kGridMaxTracks);
+  end;
 end;
 
 class function TGridSpan.UntranslatedDefinite(StartLine, EndLine: LongInt): TGridSpan;
@@ -80,7 +87,6 @@ end;
 
 class function TGridSpan.TranslatedDefinite(StartLine, EndLine: LongInt): TGridSpan;
 begin
-  Assert(StartLine >= 0);
   Result := MakeSpan(StartLine, EndLine, TGridSpanType.kTranslatedDefinite);
 end;
 
@@ -114,16 +120,29 @@ begin
   Result := FType = TGridSpanType.kIndefinite;
 end;
 
+function TGridSpan.Contains(Line: LongInt): Boolean;
+begin
+  Assert(IsTranslatedDefinite);
+  Result := (Line >= FStartLine) and (Line <= FEndLine);
+end;
+
 function TGridSpan.Intersects(const Other: TGridSpan): Boolean;
 begin
   Assert(IsTranslatedDefinite and Other.IsTranslatedDefinite);
-  Result := (FStartLine < Other.FEndLine) and (Other.FStartLine < FEndLine);
+  { those that end where this one begins count as well }
+  Result := (FStartLine < Other.FEndLine) and (FEndLine >= Other.FStartLine);
 end;
 
 procedure TGridSpan.Translate(Offset: LongInt);
 begin
-  Assert(IsUntranslatedDefinite);
+  Assert(not IsIndefinite);
   Self := TranslatedDefinite(FStartLine + Offset, FEndLine + Offset);
+end;
+
+procedure TGridSpan.Intersect(Start, End_: LongInt);
+begin
+  Assert(not IsIndefinite);
+  Self := TranslatedDefinite(Max(FStartLine, Start), Min(FEndLine, End_));
 end;
 
 constructor TGridArea.Create(const ARows, AColumns: TGridSpan);
@@ -135,6 +154,31 @@ end;
 class operator TGridArea.Equal(const A, B: TGridArea): Boolean;
 begin
   Result := (A.Rows = B.Rows) and (A.Columns = B.Columns);
+end;
+
+function TGridArea.Span(OfColumns: Boolean): TGridSpan;
+begin
+  if OfColumns then
+    Result := Columns
+  else
+    Result := Rows;
+end;
+
+procedure TGridArea.SetSpan(const Value: TGridSpan; OfColumns: Boolean);
+begin
+  if OfColumns then
+    Columns := Value
+  else
+    Rows := Value;
+end;
+
+procedure TGridArea.Transpose;
+var
+  Kept: TGridSpan;
+begin
+  Kept := Columns;
+  Columns := Rows;
+  Rows := Kept;
 end;
 
 end.
