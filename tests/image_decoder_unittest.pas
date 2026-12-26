@@ -201,8 +201,10 @@ procedure Svg;
 begin
   EXPECT_EQ('30x96 30:96', Natural('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="30px" ' +
     'height="1in" viewBox="0 0 1 1"/>'));
-  EXPECT_EQ('30x 4:3', Natural('<svg width="30" height="50%" viewBox="0 0 4 3"></svg>'));
-  EXPECT_EQ('x 0:0', Natural('<svg></svg>'));
+  EXPECT_EQ('30x 4:3', Natural('<svg xmlns="http://www.w3.org/2000/svg" width="30" height="50%" viewBox="0 0 4 3"/>'));
+  EXPECT_EQ('x 0:0', Natural('<svg xmlns="http://www.w3.org/2000/svg"></svg>'));
+  { without the namespace it is an element of no kind }
+  EXPECT_EQ('none', Natural('<svg width="30" height="50"></svg>'));
   EXPECT_EQ('none', Natural('<html></html>'));
 end;
 

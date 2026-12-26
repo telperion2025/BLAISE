@@ -20,11 +20,14 @@ unit blink.layout_object;
 interface
 
 uses
-  blink.heap, blink.layout_unit, blink.css_value, blink.computed_style_constants, blink.dom, blink.computed_style,
-  blink.layout_style, blink.image_resource, blink.svg_layout_data;
+  blink.heap, blink.vector, url.gurl, blink.layout_unit, blink.css_value, blink.computed_style_constants, blink.dom,
+  blink.computed_style, blink.layout_style, blink.image_resource, blink.svg_layout_data, blink.layout_geometry;
 
 type
   TLayoutView = class;
+  { nil if there is no such file, or it is not for this page }
+  TViewOfFile = function(const Url: TGURL): TLayoutView of object;
+  TOnFileNeeded = procedure(View: TLayoutView) of object;
   TLayoutBlock = class;
   TLayoutBlockFlow = class;
   TLayoutBox = class;
@@ -419,6 +422,8 @@ type
   { an svg within a page of HTML }
   TLayoutSVGRoot = class(TLayoutReplaced)
   public
+    { as large as this without padding and borders, whatever it says, if it is a picture. Empty otherwise }
+    ContainerSize: TPhysicalSize;
     function IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean; override;
   end;
 
@@ -453,7 +458,16 @@ type
     { for what is in a first line; and is there anything to ask for? }
     OnFirstLineStyle: TInheritingStyle;
     UsesFirstLineRules: Boolean;
+    BaseUrl: TGURL;
+    { of a file of SVG, for what is in there }
+    OnViewOfFile: TViewOfFile;
+    { called each time that something of such a file is asked for, so that it is ready to be painted }
+    OnFileNeeded: TOnFileNeeded;
+    { as long as this one is needed, these are }
+    Kept: TVector<TGarbageCollected>;
     WindowWidth, WindowHeight: LongInt;
+    { it is a picture, and has no white paper behind it }
+    IsTransparent: Boolean;
     { the root or the body, whose background is drawn all over the window instead of in its box }
     BackgroundSource: TLayoutObject;
     constructor CreateFor(ADocument: TDocument; AInitialStyle: TComputedStyle);
@@ -1761,7 +1775,10 @@ begin
 end;
 
 procedure TLayoutView.Trace(Visitor: TVisitor);
+var
+  I: SizeInt;
 begin
+  for I := 0 to Kept.Size - 1 do Visitor.Trace(Kept[I]);
   Visitor.Trace(FDocument);
   Visitor.Trace(FInitialStyle);
   Visitor.Trace(FViewportElement);

@@ -3,7 +3,7 @@
   Copyright (C) 1999 Lars Knoll and others, 2003, 2005, 2006, 2007, 2008 Apple Inc., The Chromium Authors; Pascal
   version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. What is different here:
   - It is looked up from the value again for each drawing.
-  - Not here yet: -webkit-cross-fade() and SVG, of which nothing is drawn. }
+  - Not here yet: -webkit-cross-fade(). }
 unit blink.style_image;
 
 {$mode delphi}{$H+}
@@ -73,7 +73,8 @@ end;
 
 function TStyleImage.HasIntrinsicSize: Boolean;
 begin
-  Result := (FResource <> nil) and (FResource.Sizing.HasWidth or FResource.Sizing.HasHeight);
+  Result := (FResource <> nil) and (FResource.Sizing.HasWidth or FResource.Sizing.HasHeight or
+    (FResource.Sizing.RatioWidth > 0));
 end;
 
 function Zoomed(const Size, Factor: Single): Single;
@@ -132,7 +133,7 @@ function TStyleImage.GetImage(Style: TComputedStyle; const Size: TSizeF): IImage
 begin
   Result := nil;
   if FResource <> nil then
-    Result := FResource.GetImage
+    Result := FResource.GetImage(Size, Style.EffectiveZoom)
   else if (FValue is TCSSGradientValue) and not Size.IsEmpty then
     Result := TGradientImage.Create(CreateCSSGradient(TCSSGradientValue(FValue), Size, Style.CurrentColor,
       Style.EffectiveZoom), Size);

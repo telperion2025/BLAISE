@@ -70,7 +70,7 @@ begin
   inherited;
   FTrees := TPropertyTrees.Create;
   FLayers := TPaintLayerTree.Create(FView.Obj, FResult.Obj.Box);
-  BuildPaintProperties(FView.Obj, FTrees);
+  BuildPaintProperties(FView.Obj, FEngine.Obj.Images, FTrees);
   AddFragment(FResult.Obj.Box, Default(TPhysicalOffset));
 end;
 

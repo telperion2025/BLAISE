@@ -22,14 +22,16 @@ def ask_chromium(root, pages, kind='.json'):
     """the boxes of each page, as tests/expected has them, or with '.png' its picture"""
     folder = TOP / 'build' / 'boxes'
     folder.mkdir(parents=True, exist_ok=True)
-    names = {p: hashlib.sha256(p.encode() + b'\n' + (root / p).read_bytes()).hexdigest()[:24] for p in pages}
+    # it was read as HTML before
+    names = {p: hashlib.sha256(p.encode() + (b' as XML\n' if p.endswith('.xht') else b'\n') + (root / p).read_bytes())
+             .hexdigest()[:24] for p in pages}
     missing = [p for p in pages if not (folder / (names[p] + kind)).exists()]
     if missing:
         ahem = reference.upstream(reference.AHEM)
 
         class Pages(http.server.SimpleHTTPRequestHandler):
-            # we have no reader for XML
-            extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, '.xht': 'text/html'}
+            extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, '.xht': 'application/xhtml+xml',
+                              '.xhtml': 'application/xhtml+xml'}
 
             def translate_path(self, path):
                 found = super().translate_path(path)

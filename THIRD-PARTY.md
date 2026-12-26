@@ -204,7 +204,9 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/html/blink.element_language.pas` | parts of `core/dom/element.*` and `core/html/html_element.*`. LGPL 2 |
 | `core/html/forms/blink.form_state.pas` | parts of the elements in `core/html/forms/`, named at its top. LGPL 2, BSD |
 | `core/html/blink.embedded_content.pas` | parts of `html_plugin_element.*`, `html_object_element.*`, `html_embed_element.*`, `html_image_element.*`. LGPL 2 |
-| `core/svg/` | the files of the same names in `core/svg/`, `svg_length_context.*`, `svg_rect.*`, `svg_path_*`, `svg_path.*`, `svg_transform_list.*`, `svg_preserve_aspect_ratio.*`, `svg_point_list.*`, `svg_fit_to_view_box.*`, and part of `layout/svg/layout_svg_root.*`. LGPL 2 |
+| `core/svg/` | the files of the same names in `core/svg/`, `svg_length_context.*`, `svg_rect.*`, `svg_path_*`, `svg_path.*`, `svg_transform_list.*`, `svg_preserve_aspect_ratio.*`, `svg_point_list.*`, `svg_fit_to_view_box.*`, `svg_view_spec.*`, and part of `layout/svg/layout_svg_root.*`. LGPL 2 |
+| `core/svg/graphics/blink.svg_image.pas` | `core/svg/graphics/svg_image.*`, `svg_image_for_container.*`, `isolated_svg_document_host.*`. BSD: `licences/blink-apple.txt` |
+| `core/xml/parser/blink.xml_document_parser.pas` | `core/xml/parser/xml_document_parser.*`, `xml_errors.*`, `xhtml_subset.*`. LGPL 2. And what these use of `third_party/libxml/src/parser.c`, MIT: `licences/libxml.txt` |
 | `core/layout/svg/` | `core/layout/svg/`: `layout_svg_*`, `svg_layout_support.*`, `svg_resources.*`, `layout_svg_resource_{container,gradient,pattern}.*` and those of the two kinds of gradients, `svg_content_container.*`, `transform_helper.*`, `svg_marker_data.*`; `core/svg/svg_length_functions.*`, `svg_*_element.cc`. LGPL 2 |
 | `platform/transforms/blink.affine_transform.pas` | `platform/transforms/affine_transform.*`. BSD |
 | `core/html/shadow/` | `html/shadow/shadow_element_*`, `html/html_image_fallback_helper.*`, and parts of the elements and their types in `html/` and `html/forms/`, named at the top of each. LGPL 2, BSD |

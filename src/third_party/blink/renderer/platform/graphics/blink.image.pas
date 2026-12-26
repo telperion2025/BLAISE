@@ -51,6 +51,8 @@ type
   public
     function HasIntrinsicSize: Boolean; virtual;
     function Size: TSizeF; virtual; abstract;
+    { a whole number of pixels }
+    function WholeSize: TSize; virtual;
     function IsOpaque: Boolean; virtual;
     procedure Draw(Context: TPaintRecorder; const Dest, Src: TRectF; Blend: TSkBlendMode; Quality: TFilterQuality;
       IsStrict: Boolean = True);
@@ -151,6 +153,11 @@ begin
   Result := True;
 end;
 
+function TImage.WholeSize: TSize;
+begin
+  Result := ToFlooredSize(Size);
+end;
+
 function TImage.IsOpaque: Boolean;
 begin
   Result := False;
@@ -174,8 +181,7 @@ begin
     Exit;
   end;
   Visible := Src;
-  { a whole number of pixels, as Blink has it }
-  Visible.Intersect(TRectF.Create(TRect.Create(TPoint.Create(0, 0), ToFlooredSize(Size))));
+  Visible.Intersect(TRectF.Create(TRect.Create(TPoint.Create(0, 0), WholeSize)));
   if Dest.IsEmpty or Visible.IsEmpty then
     Exit;
   Flags := FlagsFor(Blend, Quality);

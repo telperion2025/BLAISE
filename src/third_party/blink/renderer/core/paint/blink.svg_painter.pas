@@ -90,7 +90,7 @@ type
 { the rectangle that a mask leaves of something with the box Box }
 function MaskerBounds(Masker: TLayoutObject; const Box: TRectF; Zoom: Single): TRectF;
 { is there a mask? Then nothing is drawn outside of Bounds }
-function MaskBoundsInSVG(AnObject: TLayoutObject; out Bounds: TRectF): Boolean;
+function MaskBoundsInSVG(AnObject: TLayoutObject; Images: TImageLoader; out Bounds: TRectF): Boolean;
 
 implementation
 
@@ -283,6 +283,7 @@ var
   Source: TStyleImage;
   Image: IImage;
   Dest, Part: TRectF;
+  Ratio: TSVGPreserveAspectRatio;
   Size: TSizeF;
   Context: TPaintRecorder;
 begin
@@ -299,14 +300,16 @@ begin
   Context := FArtifact.BeginItem;
   Dest := AnObject.SVG.ObjectBox;
   Size := TSizeF.Create(Dest.Width * Style.EffectiveZoom, Dest.Height * Style.EffectiveZoom);
+  Ratio := TSVGPreserveAspectRatio.Parse(SVGAttribute(AnObject.Element, kSVGPreserveAspectRatioAttr));
+  if Ratio.IsNone then
+    Size := Source.ImageSize(Style.EffectiveZoom, Size);
   Image := nil;
   if not Size.IsEmpty then
     Image := Source.GetImage(Style, Size);
   if Image <> nil then
   begin
     Part := TRectF.Create(TPointF.Create(0, 0), Image.Size);
-    TSVGPreserveAspectRatio.Parse(SVGAttribute(AnObject.Element, kSVGPreserveAspectRatioAttr))
-      .TransformRect(Dest, Part);
+    Ratio.TransformRect(Dest, Part);
     Image.Draw(Context, Dest, Part, kSkBlendSrcOver, ImageQualityOf(Style));
   end;
   EndItemOf(AnObject);
@@ -773,40 +776,49 @@ begin
     if Index < TCSSValueList(Result).Count then
       Result := TCSSValueList(Result)[Index]
     else
-      Result := nil;
+      Result := nil
+  else if Index > 0 then
+    Result := nil;
 end;
 
-function IsLocalUrl(Value: TCSSValue): Boolean;
-begin
-  Result := (Value is TCSSURIValue) and TCSSURIValue(Value).UrlData.IsLocal;
-end;
-
-function MaskBoundsInSVG(AnObject: TLayoutObject; out Bounds: TRectF): Boolean;
+function MaskBoundsInSVG(AnObject: TLayoutObject; Images: TImageLoader; out Bounds: TRectF): Boolean;
 var
   Style: TComputedStyle;
   Value: TCSSValue;
   Masker: TLayoutObject;
+  Image: TStyleImage;
   I: LongInt;
 begin
   Result := False;
   Style := AnObject.Style;
   if not HasMask(Style) then
     Exit;
-  if IsLocalUrl(MaskValue(Style, 0)) and (MaskValue(Style, 1) = nil)
-    and (ResourceOfUrl(MaskValue(Style, 0), AnObject, TSVGKind.kMasker) = nil) then
-    Exit;
+  { a single one that cannot be had }
+  Value := MaskValue(Style, 0);
+  if MaskValue(Style, 1) = nil then
+    if IsUrlOf(Value, AnObject, kSVGMaskTag) then
+    begin
+      if ResourceOfUrl(Value, AnObject, TSVGKind.kMasker) = nil then
+        Exit;
+    end
+    else
+    begin
+      Image := TStyleImage.Create(Value, Images);
+      if not Image.IsNone and not Image.CanRender then
+        Exit;
+    end;
   Bounds := TRectF.Create(0, 0, 0, 0);
   I := 0;
   repeat
     Value := MaskValue(Style, I);
-    if IsLocalUrl(Value) then
+    if IsUrlOf(Value, AnObject, kSVGMaskTag) then
     begin
       Masker := ResourceOfUrl(Value, AnObject, TSVGKind.kMasker);
       if Masker <> nil then
         Bounds.Union(MaskerBounds(Masker, AnObject.SVG.ObjectBox, 1));
     end;
     Inc(I);
-  until (Value = nil) or not (Style.MaskImage is TCSSValueList) or (Style.MaskImage is TCSSFunctionValue);
+  until Value = nil;
   Bounds.Union(AnObject.SVG.DecoratedBox);
   Result := True;
 end;
@@ -895,7 +907,7 @@ var
   Masker: TLayoutObject;
 begin
   Style := AnObject.Style;
-  Layers := MaskLayersOf(Style, FImages);
+  Layers := MaskLayersFor(AnObject, FImages);
   for I := High(Layers) downto 0 do
   begin
     Value := MaskValue(Style, I);
@@ -910,7 +922,7 @@ begin
       Context.BeginLayer(kSkLumaColorFilter, Composite);
       Composite := kSkBlendSrcOver;
     end;
-    if IsLocalUrl(Value) then
+    if IsUrlOf(Value, AnObject, kSVGMaskTag) then
     begin
       Masker := ResourceOfUrl(Value, AnObject, TSVGKind.kMasker);
       if Masker <> nil then

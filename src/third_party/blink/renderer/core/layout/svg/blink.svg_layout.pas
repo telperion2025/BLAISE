@@ -17,8 +17,8 @@ interface
 
 uses
   gfx.geometry, skia.paint, skia.scan_hair, blink.affine_transform, blink.css_primitive_value, blink.css_value,
-  blink.computed_style, blink.dom, blink.layout_geometry, blink.length, blink.layout_object, blink.layout_result,
-  blink.qualified_name,
+  blink.computed_style, blink.dom, url.gurl, blink.layout_geometry, blink.length, blink.layout_object,
+  blink.layout_result, blink.qualified_name, blink.fill_layer, blink.image_resource,
   blink.svg_layout_data, blink.svg_length, blink.svg_marker_data;
 
 type
@@ -47,6 +47,14 @@ function TransformOfStyle(AnObject: TLayoutObject): TAffineTransform;
 function ResourceOf(Value: TCSSValue; Asker: TLayoutObject; Kind: TSVGKind): TLayoutObject;
 { the same for one of a list }
 function ResourceOfUrl(Value: TCSSValue; Asker: TLayoutObject; Kind: TSVGKind): TLayoutObject;
+{ names Value something in this document, or in another file what has that tag? }
+function IsUrlOf(Value: TCSSValue; Asker: TLayoutObject; Tag: TSVGTag): Boolean;
+{ of an attribute href that is seen in View. That becomes the one that the element is in }
+function ElementOfHref(View: TLayoutView; const Href: UnicodeString; out Found: TLayoutView): TElement;
+{ of an address that is asked for in View }
+function ElementOfAddress(const Address: TGURL; var View: TLayoutView): TElement;
+{ the layers of mask, those with a mask in another file too }
+function MaskLayersFor(AnObject: TLayoutObject; Images: TImageLoader): TFillLayers;
 { of something with url(#name) or #name }
 function ElementOfReference(Document: TDocument; const Url: UnicodeString): TElement;
 { a gradient or a pattern, and those that it names one after the other. They say what it leaves out }
@@ -73,10 +81,10 @@ uses
   Math, base.strings.string_view, base.strings.utf_string_conversions, url.url_util, gfx.transform, skia.dash,
   skia.path, skia.path_measure, skia.geometry, skia.rect, skia.rrect, skia.stroke, blink.atomic_string,
   blink.block_node, blink.constraint_space, blink.css_image_values, blink.css_unit_type, blink.css_value_keywords,
-  blink.embedded_content, blink.float_rounded_rect, blink.html_parser_idioms, blink.image_resource,
+  blink.embedded_content, blink.float_rounded_rect, blink.html_parser_idioms,
   blink.layout_style, blink.layout_unit, blink.length_functions, blink.math_functions,
   blink.string_functions, blink.style_transform, blink.svg_parser_utilities, blink.svg_path,
-  blink.svg_preserve_aspect_ratio;
+  blink.svg_preserve_aspect_ratio, blink.svg_view_spec;
 
 type
   Kw = TCSSValueID;
@@ -178,7 +186,6 @@ function ElementOfReference(Document: TDocument; const Url: UnicodeString): TEle
 var
   Name: UnicodeString;
 begin
-  { those in other files are not there }
   if (Length(Url) < 2) or (Url[1] <> '#') then
     Exit(nil);
   Name := Copy(Url, 2, MaxInt);
@@ -187,12 +194,44 @@ begin
   Result := Document.GetElementById(TAtomicString.Create(Name));
 end;
 
+function ElementOfAddress(const Address: TGURL; var View: TLayoutView): TElement;
+var
+  Own: TLayoutView;
+begin
+  Result := nil;
+  Own := View;
+  if not Address.EqualsIgnoringRef(View.BaseUrl) then
+  begin
+    if not Assigned(View.OnViewOfFile) then
+      Exit;
+    View := View.OnViewOfFile(Address);
+    if (View <> nil) and Assigned(Own.OnFileNeeded) then
+      Own.OnFileNeeded(View);
+  end;
+  if View = nil then
+    Exit;
+  if Address.Ref <> '' then
+    Result := ElementOfReference(View.Document, '#' + UnicodeString(Address.Ref))
+  else if View <> Own then
+    Result := View.Document.DocumentElement;
+end;
+
+function ElementOfHref(View: TLayoutView; const Href: UnicodeString; out Found: TLayoutView): TElement;
+begin
+  Found := View;
+  if (Href <> '') and (Href[1] = '#') then
+    Result := ElementOfReference(View.Document, Href)
+  else
+    Result := ElementOfAddress(View.BaseUrl.Resolve(SV(Href)), Found);
+end;
+
 { the next one that a pattern or a gradient takes what it does not say itself from, or nil }
 function TemplateOf(Server: TLayoutObject): TLayoutObject;
 var
+  View: TLayoutView;
   Element: TElement;
 begin
-  Element := ElementOfReference(Server.View.Document, HrefOfSVG(Server.Element));
+  Element := ElementOfHref(Server.View, HrefOfSVG(Server.Element), View);
   if Element = nil then
     Exit(nil);
   Result := LayoutObjectOf(Element);
@@ -227,14 +266,53 @@ end;
 
 function HasCycle(Resource: TLayoutObject): Boolean; forward;
 
+{ it may be in another file }
+function ElementOfUrl(const Url: TCSSUrlData; Asker: TLayoutObject): TElement;
+var
+  View: TLayoutView;
+begin
+  if Url.IsLocal then
+    Exit(ElementOfReference(Asker.View.Document,
+      StripLeadingAndTrailingHTMLSpaces(UnicodeString(Url.UnresolvedUrl))));
+  View := Asker.View;
+  Result := ElementOfAddress(TGURL.Create(SV(Url.ResolvedUrl.Text)), View);
+end;
+
+function IsUrlOf(Value: TCSSValue; Asker: TLayoutObject; Tag: TSVGTag): Boolean;
+var
+  Element: TElement;
+begin
+  Result := Value is TCSSURIValue;
+  if not Result or TCSSURIValue(Value).UrlData.IsLocal then
+    Exit;
+  Element := ElementOfUrl(TCSSURIValue(Value).UrlData, Asker);
+  Result := (Element <> nil) and Element.IsSVGElement and (Element.TagQName.Impl.SVGTag = Tag);
+end;
+
+function MaskLayersFor(AnObject: TLayoutObject; Images: TImageLoader): TFillLayers;
+var
+  I: SizeInt;
+  Value: TCSSValue;
+begin
+  Result := MaskLayersOf(AnObject.Style, Images);
+  for I := 0 to High(Result) do
+  begin
+    Value := AnObject.Style.MaskImage;
+    if (Value is TCSSValueList) and not (Value is TCSSFunctionValue) then
+      Value := TCSSValueList(Value)[I];
+    if IsUrlOf(Value, AnObject, kSVGMaskTag) then
+      Result[I].SVGMask := Value;
+  end;
+end;
+
 function ResourceOfUrl(Value: TCSSValue; Asker: TLayoutObject; Kind: TSVGKind): TLayoutObject;
 var
   Element: TElement;
 begin
   Result := nil;
-  if not (Value is TCSSURIValue) or not TCSSURIValue(Value).UrlData.IsLocal then
+  if not (Value is TCSSURIValue) then
     Exit;
-  Element := ElementOfReference(Asker.View.Document, UnicodeString(TCSSURIValue(Value).UrlData.UnresolvedUrl));
+  Element := ElementOfUrl(TCSSURIValue(Value).UrlData, Asker);
   if Element = nil then
     Exit;
   Result := LayoutObjectOf(Element);
@@ -270,9 +348,9 @@ var
       Exit;
     end;
     Url := Value;
-    if not (Url is TCSSURIValue) or not TCSSURIValue(Url).UrlData.IsLocal then
+    if not (Url is TCSSURIValue) then
       Exit;
-    Element := ElementOfReference(AnObject.View.Document, UnicodeString(TCSSURIValue(Url).UrlData.UnresolvedUrl));
+    Element := ElementOfUrl(TCSSURIValue(Url).UrlData, AnObject);
     if Element = nil then
       Exit;
     Resource := LayoutObjectOf(Element);
@@ -606,17 +684,50 @@ begin
   Data.ViewBox := TRectF.Create(0, 0, 0, 0);
   Data.HasEmptyViewBox := False;
   Text := SVGAttribute(AnObject.Element, kSVGViewBoxAttr);
-  if (Text <> '') and ParseViewBox(Text, Box) then
+  if (Data.View <> nil) and Data.View.HasViewBox then
+  begin
+    Data.ViewBox := Data.View.ViewBox;
+    Data.HasEmptyViewBox := Data.ViewBox.IsEmpty;
+  end
+  else if (Text <> '') and ParseViewBox(Text, Box) then
   begin
     Data.ViewBox := Box;
     Data.HasEmptyViewBox := Box.IsEmpty;
-  end;
+  end
+  else if Data.IsInImage then
+    { a picture is stretched even if it does not say what of }
+    Data.ViewBox := TRectF.Create(0, 0,
+      SVGAttributeLength(AnObject, AnObject.Element, SVGAttribute(AnObject.Element, kSVGWidthAttr), PerCent(100),
+        TSVGLengthMode.kWidth, Data.Viewport.Size),
+      SVGAttributeLength(AnObject, AnObject.Element, SVGAttribute(AnObject.Element, kSVGHeightAttr), PerCent(100),
+        TSVGLengthMode.kHeight, Data.Viewport.Size));
 end;
 
 function FittedViewBox(AnObject: TLayoutObject; const Viewport: TSizeF): TAffineTransform;
+var
+  Ratio: TSVGPreserveAspectRatio;
+  View: TSVGViewSpec;
+  Box: TRectF;
+  Style: TComputedStyle;
+  M: TTransform;
 begin
-  Result := ViewBoxToViewTransform(AnObject.SVG.ViewBox,
-    TSVGPreserveAspectRatio.Parse(SVGAttribute(AnObject.Element, kSVGPreserveAspectRatioAttr)), Viewport);
+  View := AnObject.SVG.View;
+  if (View <> nil) and View.HasRatio then
+    Ratio := View.Ratio
+  else if AnObject.SVG.IsInImage and not ((View <> nil) and View.HasViewBox) and
+    not ParseViewBox(SVGAttribute(AnObject.Element, kSVGViewBoxAttr), Box) then
+    Ratio.IsNone := True
+  else
+    Ratio := TSVGPreserveAspectRatio.Parse(SVGAttribute(AnObject.Element, kSVGPreserveAspectRatioAttr));
+  Result := ViewBoxToViewTransform(AnObject.SVG.ViewBox, Ratio, Viewport);
+  if (View <> nil) and (View.Transform <> nil) then
+  begin
+    Style := TComputedStyle.Copy(AnObject.Style);
+    Style.SetTransform(View.Transform);
+    M := TTransform.Translation(0, 0);
+    ApplyTransformList(Style, Viewport, M);
+    Result := Result * TAffineTransform.From(M);
+  end;
 end;
 
 procedure LayoutChildren(AnObject: TLayoutObject);

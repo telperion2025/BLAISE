@@ -142,8 +142,8 @@ function IsSystemColor(ID: TCSSValueID): Boolean;
 
 implementation
 
-uses Math, base.strings.string_view, blink.string_view, blink.atomic_string, blink.string_functions, blink.optional,
-  blink.css_length_resolver, blink.css_values;
+uses url.gurl, Math, base.strings.string_view, blink.string_view, blink.atomic_string, blink.string_functions,
+  blink.optional, blink.css_length_resolver, blink.css_values;
 
 { --- words }
 
@@ -659,10 +659,22 @@ end;
 
 function CollectUrlData(const Url: UnicodeString; const Modifiers: TCSSUrlRequestModifiers;
   Context: TCSSParserContext): TCSSUrlData;
+var
+  Absolute: TGURL;
 begin
   Result.UnresolvedUrl := TAtomicString.Create(Url);
   Result.ResolvedUrl := TAtomicString.Create(Context.CompleteNonEmptyUrl(Url));
   Result.IsLocal := (Url <> '') and (Url[1] = '#');
+  if not Result.IsLocal and (Pos('#', Url) > 0) then
+  begin
+    { of the page, but written in another way }
+    Absolute := Context.BaseUrl.Resolve(SV(Url));
+    if Absolute.IsValid and Absolute.EqualsIgnoringRef(Context.BaseUrl) then
+    begin
+      Result.IsLocal := True;
+      Result.UnresolvedUrl := TAtomicString.Create('#' + UnicodeString(Absolute.Ref));
+    end;
+  end;
   Result.IsPotentiallyDanglingMarkup := (Pos('<', Url) > 0) and ((Pos(#10, Url) > 0) or (Pos(#13, Url) > 0) or
     (Pos(#9, Url) > 0));
   Result.Modifiers := Modifiers;

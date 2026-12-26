@@ -634,6 +634,7 @@ begin
     kPseudoHas: Result := CheckHas(Context);
     kPseudoRelativeAnchor: Result := Context.RelativeAnchor = Element;
 
+    kPseudoTarget: Result := Element = Element.GetDocument.CSSTarget;
     kPseudoRoot: Result := Element = Element.GetDocument.DocumentElement;
     kPseudoEmpty: Result := IsEmptyElement(Element);
     kPseudoFirstChild: Result := PreviousElementSibling(Element) = nil;

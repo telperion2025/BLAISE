@@ -41,10 +41,12 @@ type
     FPreferredTitle: UnicodeString;
     FOnLoadStyleSheet: TLoadStyleSheet;
     FImages: TImageLoader;
+    function NewSheet(const Url: TGURL): TStyleSheetContents;
     function Parse(const Text: UnicodeString; const Url: TGURL): TStyleSheetContents;
     procedure LoadImports(Sheet: TStyleSheetContents; const Above: TVector<UnicodeString>);
     procedure AddSheet(Sheet: TStyleSheetContents; Owner: TElement);
     procedure AddSheetOf(Element: TElement);
+    procedure AddSheetOfInstruction(Instruction: TProcessingInstruction);
     procedure FindSheets(Node: TNode);
     procedure RegisterProperties;
     procedure FindFontFaces;
@@ -70,6 +72,7 @@ type
     function ImageOf(Element: TElement; out Density: Single): TImageResource; overload;
     function ImageOf(Element: TElement): TImageResource; overload;
     property Images: TImageLoader read FImages;
+    property BaseUrl: TGURL read FBaseUrl;
     property OnLoadStyleSheet: TLoadStyleSheet read FOnLoadStyleSheet write FOnLoadStyleSheet;
     { its Loader loads the fonts of the page }
     property FontSelector: TCSSFontSelector read FFontSelector;
@@ -85,7 +88,7 @@ function StyleOf(Element: TElement): TComputedStyle; inline;
 implementation
 
 uses
-  base.strings.string_view, blink.atomic_string, blink.string_functions, blink.string_view, blink.color,
+  SysUtils, base.strings.string_view, blink.atomic_string, blink.string_functions, blink.string_view, blink.color,
   blink.qualified_name, blink.css_parser_mode, blink.css_parser_context, blink.css_parser, blink.media_query,
   blink.media_query_parser, blink.css_unparsed_values, blink.property_registration, blink.css_value,
   blink.html_parser_idioms, blink.presentation_attributes, blink.style_color, blink.style_builder, blink.shadow_trees,
@@ -132,7 +135,7 @@ begin
   FFontSelector := TCSSFontSelector.Create;
   FSettings.FontSelector := FFontSelector;
   if Document.InQuirksMode then Mode := kHTMLQuirksMode else Mode := kHTMLStandardMode;
-  FSettings.ParserContext := TCSSParserContext.Create(Mode, True, FBaseUrl);
+  FSettings.ParserContext := TCSSParserContext.Create(Mode, not Document.IsXML, FBaseUrl);
   FSettings.InitialStyle := CreateInitialStyle(FSettings);
 end;
 
@@ -164,10 +167,16 @@ end;
 
 { --- style sheets }
 
+function TStyleEngine.NewSheet(const Url: TGURL): TStyleSheetContents;
+begin
+  Result := TStyleSheetContents.Create(
+    TCSSParserContext.Create(FSettings.ParserContext.Mode, not FDocument.IsXML, Url));
+end;
+
 function TStyleEngine.Parse(const Text: UnicodeString; const Url: TGURL): TStyleSheetContents;
 var Above: TVector<UnicodeString>;
 begin
-  Result := TStyleSheetContents.Create(TCSSParserContext.Create(FSettings.ParserContext.Mode, True, Url));
+  Result := NewSheet(Url);
   ParseStyleSheet(Text, Result);
   Above.PushBack(UnicodeString(Url.Spec));
   LoadImports(Result, Above);
@@ -191,7 +200,7 @@ begin
     Url := Sheet.Context.BaseUrl.Resolve(SV(Import.Href));
     if not Url.IsValid or (Above.Find(UnicodeString(Url.Spec)) >= 0) or not FOnLoadStyleSheet(Url, Text) then
       Continue;
-    Import.StyleSheet := TStyleSheetContents.Create(TCSSParserContext.Create(FSettings.ParserContext.Mode, True, Url));
+    Import.StyleSheet := NewSheet(Url);
     ParseStyleSheet(Text, Import.StyleSheet);
     Below := Above;
     Below.PushBack(UnicodeString(Url.Spec));
@@ -276,6 +285,55 @@ begin
   end;
 end;
 
+{ <?xml-stylesheet href="..."?> }
+procedure TStyleEngine.AddSheetOfInstruction(Instruction: TProcessingInstruction);
+
+  { attributes are written as in a tag }
+  function Value(const Name: UnicodeString): UnicodeString;
+  var
+    At, Finish: SizeInt;
+    Data, Found: UnicodeString;
+  begin
+    Data := Instruction.Data;
+    At := 1;
+    repeat
+      while (At <= Length(Data)) and IsHTMLSpace(Data[At]) do Inc(At);
+      Finish := At;
+      while (Finish <= Length(Data)) and (Data[Finish] <> '=') and not IsHTMLSpace(Data[Finish]) do Inc(Finish);
+      Found := Copy(Data, At, Finish - At);
+      At := Finish;
+      while (At <= Length(Data)) and (IsHTMLSpace(Data[At]) or (Data[At] = '=')) do Inc(At);
+      if (At > Length(Data)) or (Data[At] <> '"') and (Data[At] <> '''') then Exit('');
+      Finish := At + 1;
+      while (Finish <= Length(Data)) and (Data[Finish] <> Data[At]) do Inc(Finish);
+      if Found = Name then
+        Exit(UnicodeStringReplace(Copy(Data, At + 1, Finish - At - 1), '&amp;', '&', [rfReplaceAll]));
+      At := Finish + 1;
+    until False;
+  end;
+
+var
+  Kind, Text, Title: UnicodeString;
+  Url: TGURL;
+begin
+  if (Instruction.Target <> 'xml-stylesheet') or not Assigned(FOnLoadStyleSheet) then Exit;
+  Kind := Value('type');
+  if (Kind <> '') and (Kind <> 'text/css') then Exit;
+  Title := Value('title');
+  if Value('alternate') = 'yes' then
+  begin
+    if (Title = '') or (Title <> FPreferredTitle) then Exit;
+  end
+  else if Title <> '' then
+  begin
+    if FPreferredTitle = '' then FPreferredTitle := Title;
+    if Title <> FPreferredTitle then Exit;
+  end;
+  if (Value('media') <> '') and not FMedium.Eval(TMediaQueryParser.ParseMediaQuerySet(Value('media'))) then Exit;
+  Url := CompleteUrl(Value('href'));
+  if Url.IsValid and FOnLoadStyleSheet(Url, Text) then AddSheet(Parse(Text, Url), nil);
+end;
+
 procedure TStyleEngine.FindSheets(Node: TNode);
 begin
   Node := Node.FirstChild;
@@ -285,7 +343,9 @@ begin
     begin
       AddSheetOf(TElement(Node));
       FindSheets(Node);
-    end;
+    end
+    else if (Node is TProcessingInstruction) and FDocument.IsXML and (Node.ParentNode = FDocument) then
+      AddSheetOfInstruction(TProcessingInstruction(Node));
     Node := Node.NextSibling;
   end;
 end;
@@ -448,7 +508,9 @@ var
     Style := Resolver.StyleForElement(Element, Surroundings);
     Element.Style := Style;
     Style.SetIsEnsuredInDisplayNone(IsHidden);
-    IsHidden := IsHidden or (Style.Display = TDisplay.kNone);
+    { in an svg there may be something in there that others ask for }
+    IsHidden := IsHidden or (Style.Display = TDisplay.kNone) and not (Element.IsSVGElement and
+      (Element.TagQName.Impl.SVGTag in [kSVGGTag, kSVGMarkerTag]));
     if Surroundings.RootStyle = nil then Surroundings.RootStyle := Style;
     Surroundings.ParentStyle := Style;
     if Style.Display <> TDisplay.kContents then

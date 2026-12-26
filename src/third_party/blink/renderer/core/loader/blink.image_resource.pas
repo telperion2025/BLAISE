@@ -11,8 +11,8 @@ unit blink.image_resource;
 interface
 
 uses
-  SysUtils, url.gurl, blink.heap, blink.hash_map, blink.atomic_string, blink.dom, blink.css_value, blink.image,
-  blink.image_decoder, cc.paint_image;
+  SysUtils, gfx.geometry, url.gurl, blink.heap, blink.hash_map, blink.atomic_string, blink.dom, blink.css_value,
+  blink.image, blink.image_decoder, cc.paint_image;
 
 type
   TLoadImage = function(const Url: TGURL; out Data: TBytes): Boolean of object;
@@ -33,16 +33,21 @@ type
     FIsBroken: Boolean;
     { what comes of Data, once it is needed: as it is there, and turned }
     FRaw, FUpright: TPaintImage;
-    procedure ReadSvg;
+    { nil if it is none }
+    FSvg: TGarbageCollected;
+    procedure ReadSvg(const Fragment: RawByteString);
   public
-    constructor Create(const Data: TBytes);
+    { Fragment is what the address has after its # }
+    constructor Create(const Data: TBytes; const Fragment: RawByteString = '');
+    procedure Trace(Visitor: TVisitor); override;
     destructor Destroy; override;
     { it was not found, or cannot be shown }
     property IsBroken: Boolean read FIsBroken;
     { nothing was found }
     function IsMissing: Boolean; inline;
-    { nil if it cannot be drawn. It must not be used longer than this }
-    function GetImage: IImage;
+    { for this size, which has the zoom of the page in it, if it can have any. nil if it cannot be drawn. It must not be
+      used longer than this }
+    function GetImage(const Size: TSizeF; Zoom: Single): IImage;
     property Data: TBytes read FData;
     property Info: TImageInfo read FInfo;
     property Sizing: TNaturalSizing read FSizing;
@@ -67,9 +72,8 @@ type
 implementation
 
 uses
-  gfx.geometry, base.strings.string_view, base.strings.utf_string_conversions, blink.network_utils, blink.string_view,
-  blink.qualified_name, blink.html_document_parser, blink.css_image_values, blink.css_primitive_value,
-  blink.svg_length, skia.image, skia.pixmap;
+  base.strings.string_view, blink.network_utils, blink.css_image_values, blink.css_primitive_value,
+  blink.svg_image, skia.image, skia.pixmap;
 
 type
   { pixels are read once they are needed }
@@ -172,7 +176,7 @@ end;
 
 { TImageResource }
 
-constructor TImageResource.Create(const Data: TBytes);
+constructor TImageResource.Create(const Data: TBytes; const Fragment: RawByteString);
 begin
   inherited Create;
   FData := Data;
@@ -182,8 +186,14 @@ begin
   begin
     FIsBroken := True;
     if FInfo.Kind = TImageKind.kUnknown then
-      ReadSvg;
+      ReadSvg(Fragment);
   end;
+end;
+
+procedure TImageResource.Trace(Visitor: TVisitor);
+begin
+  Visitor.Trace(FSvg);
+  inherited;
 end;
 
 destructor TImageResource.Destroy;
@@ -194,8 +204,10 @@ begin
   inherited;
 end;
 
-function TImageResource.GetImage: IImage;
+function TImageResource.GetImage(const Size: TSizeF; Zoom: Single): IImage;
 begin
+  if FSvg <> nil then
+    Exit(TSVGImage(FSvg).GetImage(Size, Zoom));
   if FIsBroken or (FInfo.Kind = TImageKind.kUnknown) then
     Exit(nil);
   if FRaw = nil then
@@ -208,23 +220,18 @@ begin
   Result := TBitmapImage.Create(FRaw, FUpright, FInfo.Orientation, False);
 end;
 
-procedure TImageResource.ReadSvg;
+procedure TImageResource.ReadSvg(const Fragment: RawByteString);
 var
-  Text: RawByteString;
-  Node: TNode;
+  Svg: TSVGImage;
 begin
-  SetLength(Text, Length(FData));
-  if Text <> '' then
-    Move(FData[0], Text[1], Length(Text));
-  if Pos('<svg', Text) = 0 then
+  if FData = nil then
     Exit;
-  Node := ParseHTMLDocument(UTF8ToUTF16(SV(Text)));
-  while (Node <> nil) and not (Node.IsElementNode and (TElement(Node).TagQName.Impl.SVGTag = kSVGSvgTag)) do
-    Node := NextElement(Node);
-  if Node = nil then
+  Svg := TSVGImage.Create(FData, Fragment);
+  if not Svg.IsValid then
     Exit;
+  FSvg := Svg;
   FIsBroken := False;
-  FSizing := NaturalSizingOfSVG(TElement(Node), nil, nil, TSizeF.Create(0, 0));
+  FSizing := Svg.Sizing;
 end;
 
 function TImageResource.IsMissing: Boolean;
@@ -260,7 +267,7 @@ begin
     IsThere := Url.IsValid and Assigned(FOnLoadImage) and FOnLoadImage(Url, Data);
   if not IsThere then
     Data := nil;
-  Result := TImageResource.Create(Data);
+  Result := TImageResource.Create(Data, Url.Ref);
   FKnown.Insert(Key, Result);
 end;
 

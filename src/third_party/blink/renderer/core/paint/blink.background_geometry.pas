@@ -461,7 +461,7 @@ begin
     else
       Area := PaintRect;
     Dest := PaintRect;
-    WithoutBorder := not Context.IsBlockBackground or not Layer.IsPlacedOver or Context.IsView
+    WithoutBorder := not Context.IsBlockBackground or Layer.IsMask or not Layer.IsPlacedOver or Context.IsView
       or Context.IsCellOfContainer or not IsWordValue(Context.PositioningStyle.BorderImageSource, Kw.kNone)
       or (Context.PositioningStyle.BorderCollapse = Kw.kCollapse);
     DestOutsets := OutsetsOf(Context.EffectiveClip(Layer), True, WithoutBorder, Context, Dest, Area);

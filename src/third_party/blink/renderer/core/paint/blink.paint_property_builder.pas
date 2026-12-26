@@ -13,10 +13,10 @@ unit blink.paint_property_builder;
 interface
 
 uses
-  blink.css_value_keywords, blink.layout_object, blink.paint_property_nodes;
+  blink.css_value_keywords, blink.image_resource, blink.layout_object, blink.paint_property_nodes;
 
 { fills in where each box of the page is, for blink.paint_layer. The page itself has the state Root }
-procedure BuildPaintProperties(View: TLayoutView; Trees: TPropertyTrees);
+procedure BuildPaintProperties(View: TLayoutView; Images: TImageLoader; Trees: TPropertyTrees);
 { does it cut off what is in it, across and down? }
 procedure GetOverflowClipAxes(AnObject: TLayoutObject; out ClipsX, ClipsY: Boolean);
 
@@ -53,6 +53,7 @@ type
   TPropertyBuilder = class
   private
     FTrees: TPropertyTrees;
+    FImages: TImageLoader;
     FObject: TLayoutObject;
     FStyle: TComputedStyle;
     FData: TObjectPaint;
@@ -133,7 +134,9 @@ begin
   ClipsY := False;
   if not AnObject.IsBox then
     Exit;
-  if (AnObject is TLayoutView) or AnObject.ShouldApplyPaintContainment or (AnObject is TLayoutTextControlSingleLine)
+  if (AnObject is TLayoutView)
+    or (AnObject is TLayoutSVGRoot) and (AnObject.Element = AnObject.View.Document.DocumentElement)
+    or AnObject.ShouldApplyPaintContainment or (AnObject is TLayoutTextControlSingleLine)
     or IsInputButton(AnObject) or IsMenuList(AnObject) or not RespectsCSSOverflow(AnObject) then
   begin
     ClipsX := True;
@@ -432,7 +435,7 @@ var
 begin
   Result := HasMask(FStyle);
   if IsInSVG then
-    Result := MaskBoundsInSVG(FObject, Bounds);
+    Result := MaskBoundsInSVG(FObject, FImages, Bounds);
   if not Result or IsInSVG and (FObject.SVG.Kind <> TSVGKind.kForeignObject) then
     Exit;
   R := TPhysicalRect.Create(Default(TPhysicalOffset), Size);
@@ -766,7 +769,7 @@ begin
   end;
 end;
 
-procedure BuildPaintProperties(View: TLayoutView; Trees: TPropertyTrees);
+procedure BuildPaintProperties(View: TLayoutView; Images: TImageLoader; Trees: TPropertyTrees);
 var
   Builder: TPropertyBuilder;
   Context: TContext;
@@ -781,6 +784,7 @@ begin
   Context.CanInheritBackface := True;
   Builder := TPropertyBuilder.Create;
   Builder.FTrees := Trees;
+  Builder.FImages := Images;
   try
     Builder.Build(View, Context);
   finally

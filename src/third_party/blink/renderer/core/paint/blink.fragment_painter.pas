@@ -24,9 +24,9 @@ procedure PaintPage(View: TLayoutView; Fragment: TPhysicalBoxFragment; Images: T
 implementation
 
 uses
-  gfx.geometry, gfx.transform, skia.blend_mode, cc.paint_op_buffer, blink.background_geometry, blink.box_border_painter,
-  blink.box_painter, blink.box_decoration_painter, blink.color, blink.computed_style, blink.css_value,
-  blink.css_value_keywords, blink.fill_layer,
+  blink.block_node, gfx.geometry, gfx.transform, skia.blend_mode, cc.paint_op_buffer, blink.background_geometry,
+  blink.box_border_painter, blink.box_painter, blink.box_decoration_painter, blink.color, blink.computed_style,
+  blink.css_value, blink.css_value_keywords, blink.fill_layer,
   blink.font_metrics, blink.graphics_context, blink.layout_geometry, blink.layout_style, blink.layout_unit,
   blink.nine_piece_image_painter, blink.outline_painter, blink.paint_layer, blink.paint_property_builder,
   blink.paint_property_nodes,
@@ -735,7 +735,7 @@ var
   Style: TComputedStyle;
   ViewData, RootData: TObjectPaint;
   Before, Own: TPropertyState;
-  Color, White: TColor;
+  Color, Base: TColor;
   Window, Where: TRect;
   ImageOffset: TPhysicalOffset;
   RootBox: TLayoutObject;
@@ -746,7 +746,10 @@ var
 begin
   Style := FView.Style;
   ViewData := PaintOf(FView);
-  White := TColor.FromRGB(255, 255, 255);
+  { what is below all }
+  Base := TColor.FromRGB(255, 255, 255);
+  if FView.IsTransparent then
+    Base := TColor.FromRGBA32(0);
   Window := TRect.Create(0, 0, FView.WindowWidth, FView.WindowHeight);
   RootBox := nil;
   RootData := nil;
@@ -769,7 +772,7 @@ begin
       HasBackdrop := True;
       HasOwnEffect := Own.Effect <> ViewData.Contents.Effect;
       BeginItem;
-      FContext.FillRect(Window, White);
+      FContext.FillRect(Window, Base);
       EndItem(Window);
     end;
   end;
@@ -778,7 +781,7 @@ begin
   if (RootData = nil) or (RootData.Fragment = nil) then
   begin
     BeginItem;
-    FContext.FillRect(Window, White);
+    FContext.FillRect(Window, Base);
     EndItem(Window);
     FArtifact.State := Before;
     Exit;
@@ -818,7 +821,7 @@ begin
   Background.Context := FContext;
   if IsSeparate and not HasOwnEffect then
   begin
-    FContext.FillRect(Where, White);
+    FContext.FillRect(Where, Base);
     FContext.BeginLayer(Single(1));
   end;
   if IsSeparate then
@@ -827,7 +830,7 @@ begin
       FContext.FillRect(Where, Color, kSkBlendSrc);
   end
   else
-    FContext.FillRect(Where, White.Blend(Color));
+    FContext.FillRect(Where, Base.Blend(Color));
   for I := Last downto 0 do
     Background.PaintLayer(Background.Layers[I], TPhysicalRect.EnclosingRect(TRectF.Create(Where)));
   if IsSeparate and not HasOwnEffect then
@@ -942,7 +945,7 @@ begin
     begin
       Piece := PieceOf(Data.Container, I, Data.PaintOffset);
       BeginItem;
-      FDecorations.PaintInlineMask(Piece);
+      FDecorations.PaintInlineMask(Piece, Data.LayoutObject);
       Finish(Piece.Rect);
     end;
 end;
@@ -963,14 +966,47 @@ begin
   FDecorations.Context := OuterContext;
 end;
 
+type
+  { what is taken from other files needs layers and properties too }
+  TFilesInPage = class
+    Images: TImageLoader;
+    Trees: TPropertyTrees;
+    Layers: array of TPaintLayerTree;
+    procedure Prepare(View: TLayoutView);
+    destructor Destroy; override;
+  end;
+
+procedure TFilesInPage.Prepare(View: TLayoutView);
+begin
+  if PaintOf(View) <> nil then
+    Exit;
+  SetLength(Layers, Length(Layers) + 1);
+  Layers[High(Layers)] := TPaintLayerTree.Create(View, LayoutPage(View).Box);
+  BuildPaintProperties(View, Images, Trees);
+end;
+
+destructor TFilesInPage.Destroy;
+var
+  I: SizeInt;
+begin
+  for I := 0 to High(Layers) do
+    Layers[I].Free;
+  inherited;
+end;
+
 procedure PaintPage(View: TLayoutView; Fragment: TPhysicalBoxFragment; Images: TImageLoader; Artifact: TPaintArtifact);
 var
   Layers: TPaintLayerTree;
   Painter: TPagePainter;
+  Files: TFilesInPage;
 begin
+  Files := TFilesInPage.Create;
+  Files.Trees := Artifact.Trees;
+  Files.Images := Images;
+  View.OnFileNeeded := Files.Prepare;
   Layers := TPaintLayerTree.Create(View, Fragment);
   try
-    BuildPaintProperties(View, Artifact.Trees);
+    BuildPaintProperties(View, Images, Artifact.Trees);
     Painter := TPagePainter.Create;
     try
       Painter.FView := View;
@@ -988,7 +1024,9 @@ begin
       Painter.Free;
     end;
   finally
+    View.OnFileNeeded := nil;
     Layers.Free;
+    Files.Free;
   end;
 end;
 

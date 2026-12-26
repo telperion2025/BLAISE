@@ -13,7 +13,7 @@ interface
 
 uses
   gfx.geometry, blink.image_resource, blink.layout_geometry, skia.path, blink.affine_transform, blink.dom, blink.heap,
-  blink.svg_marker_data;
+  blink.svg_marker_data, blink.svg_view_spec;
 
 type
   TSVGKind = (
@@ -71,6 +71,11 @@ type
     NonScalingTransform: TAffineTransform;
     NonScalingPath: TSkPath;
 
+    { --- of the root of a file that is shown as a picture }
+    IsInImage: Boolean;
+    { which part of it is asked for. nil for all }
+    View: TSVGViewSpec;
+
     { --- of an image, nil if there is none }
     Image: TImageResource;
     { of a foreignObject: a TPhysicalBoxFragment, and where it is }
@@ -101,6 +106,7 @@ end;
 procedure TSVGLayoutData.Trace(Visitor: TVisitor);
 begin
   Visitor.Trace(UseElement);
+  Visitor.Trace(View);
   Visitor.Trace(Image);
   Visitor.Trace(Content);
 end;

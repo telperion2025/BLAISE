@@ -22,10 +22,11 @@ uses
   selector_checker_unittest, shape_result_unittest, shaping_line_breaker_unittest, skia_aaclip_unittest,
   skia_path_unittest, skia_shapes_unittest, skrifa_unittest, span_reader_unittest, span_writer_unittest,
   string_number_conversions_unittest, string_split_unittest, string_util_unittest, style_cascade_unittest,
-  style_engine_unittest, svg_parser_utilities_unittest, svg_path_unittest, table_layout_utils_unittest,
-  text_break_iterator_unittest, text_resource_decoder_unittest, time_unittest, time_zone_unittest, timer_unittest,
-  token_unittest, unguessable_token_unittest, url_canon_icu_unittest, url_canon_unittest, url_parse_unittest,
-  url_util_unittest, utf_string_conversions_unittest, utils_unittest, weak_ptr_unittest, wtf_unittest;
+  style_engine_unittest, svg_image_unittest, svg_parser_utilities_unittest, svg_path_unittest,
+  table_layout_utils_unittest, text_break_iterator_unittest, text_resource_decoder_unittest, time_unittest,
+  time_zone_unittest, timer_unittest, token_unittest, unguessable_token_unittest, url_canon_icu_unittest,
+  url_canon_unittest, url_parse_unittest, url_util_unittest, utf_string_conversions_unittest, utils_unittest,
+  weak_ptr_unittest, wtf_unittest, xml_document_parser_unittest;
 
 begin
   platform_unittest.RegisterTests;
@@ -93,6 +94,7 @@ begin
   string_util_unittest.RegisterTests;
   style_cascade_unittest.RegisterTests;
   style_engine_unittest.RegisterTests;
+  svg_image_unittest.RegisterTests;
   svg_parser_utilities_unittest.RegisterTests;
   svg_path_unittest.RegisterTests;
   table_layout_utils_unittest.RegisterTests;
@@ -122,5 +124,6 @@ begin
   gurl_unittest.RegisterTests;
   weak_ptr_unittest.RegisterTests;
   wtf_unittest.RegisterTests;
+  xml_document_parser_unittest.RegisterTests;
   RUN_ALL_TESTS;
 end.

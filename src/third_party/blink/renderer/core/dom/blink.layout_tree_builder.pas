@@ -18,7 +18,7 @@ unit blink.layout_tree_builder;
 interface
 
 uses
-  blink.computed_style_constants, blink.css_value_keywords, blink.css_value, blink.dom, blink.computed_style,
+  url.gurl, blink.computed_style_constants, blink.css_value_keywords, blink.css_value, blink.dom, blink.computed_style,
   blink.layout_object, blink.style_engine, blink.style_resolver, blink.counters_attachment_context;
 
 type
@@ -41,8 +41,28 @@ type
     FCounters: TCountersAttachmentContext;
     FQuoteDepth: LongInt;
     FRootStyle: TComputedStyle;
-    { those whose content is being put in just now, from outside to inside }
+    { those whose content is being put in just now, from outside to inside. They get copies, which style sheets see as
+      if there were nothing around them }
     FUses: TArray<TElement>;
+    { each use that is within a copy, and the one that it is a copy of }
+    FCopiedUses: array of record
+      Copied, Original: TElement;
+    end;
+    { other files that are asked for: of SVG }
+    FFiles: array of record
+      Url: TGURL;
+      Engine: TStyleEngine;
+      Builder: TLayoutTreeBuilder;
+      { nil if there is none }
+      View: TLayoutView;
+    end;
+    { where the styles of what is put in just now come from }
+    FResolverOfUse: TStyleResolver;
+    { nil for the page itself }
+    FEngineOfUse: TStyleEngine;
+    FUseNow: TElement;
+    function ViewOfFile(const Url: TGURL): TLayoutView;
+    function CopyForUse(Element: TElement): TElement;
     function Surroundings(Parent: TComputedStyle; Element: TElement): TStyleSurroundings;
     function CreateBox(Element: TElement; PseudoId: TPseudoId; Style: TComputedStyle; Item: TLayoutObject):
       TLayoutObject;
@@ -83,10 +103,12 @@ type
 implementation
 
 uses
-  gfx.geometry, base.strings.string_view, icu.uchar, blink.atomic_string, blink.qualified_name, blink.string_functions,
+  SysUtils, gfx.geometry, base.strings.string_view, icu.uchar, blink.atomic_string, blink.qualified_name,
+  blink.string_functions,
   blink.css_property_names, blink.css_values, blink.css_image_values, blink.layout_style, blink.counter_style,
   blink.character_break_iterator, blink.html_parser_idioms, blink.image_resource, blink.form_state,
-  blink.shadow_elements, blink.embedded_content, blink.svg_length, blink.svg_layout, blink.svg_layout_data;
+  blink.shadow_elements, blink.embedded_content, blink.svg_length, blink.svg_layout,
+  blink.svg_layout_data, blink.svg_image, blink.block_node, blink.media_values;
 
 type
   Kw = TCSSValueID;
@@ -156,7 +178,10 @@ begin
 end;
 
 destructor TLayoutTreeBuilder.Destroy;
+var
+  I: SizeInt;
 begin
+  for I := 0 to High(FFiles) do FFiles[I].Builder.Free;
   FCounters.Free;
   FResolver.Free;
   inherited;
@@ -538,7 +563,9 @@ begin
   else Result := TLayoutSVGObject.Create(FView, Element);
   Result.SVG := TSVGLayoutData.Create(Kind);
   if IsUsed then Result.SVG.UseElement := Parent.Element;
-  if Kind = TSVGKind.kImage then Result.SVG.Image := FEngine.ImageOf(Element);
+  if Kind <> TSVGKind.kImage then Exit;
+  if FEngineOfUse = nil then Result.SVG.Image := FEngine.ImageOf(Element)
+  else Result.SVG.Image := FEngine.Images.Load(FEngineOfUse.BaseUrl.Resolve(SV(EmbeddedUrl(Element))));
 end;
 
 { by a use, or within something that is used }
@@ -554,21 +581,27 @@ procedure TLayoutTreeBuilder.AttachSVG(Element: TElement; ParentStyle: TComputed
 var
   Style: TComputedStyle;
   Box: TLayoutObject;
+  Above: TElement;
+  IsHidden: Boolean;
   Context: TContext;
   Child: TNode;
 begin
-  if (FUses <> nil) and not CanBeUsed(Element) then Exit;
-  if FUses = nil then
+  Element.LayoutObject := nil;
+  if FUses <> nil then
   begin
-    Element.LayoutObject := nil;
-    Style := StyleOf(Element);
-  end
-  else
-    Style := FResolver.StyleForElement(Element, Surroundings(ParentStyle, FlatParentElement(Element)));
-  if (Style = nil) or (Style.Display in [TDisplay.kNone, TDisplay.kContents]) or not IsForUs(Element) then Exit;
+    Above := FlatParentElement(Element);
+    if Above = nil then Above := FUseNow;
+    Element.Style := FResolverOfUse.StyleForElement(Element, Surroundings(ParentStyle, Above));
+  end;
+  Style := StyleOf(Element);
+  if (Style = nil) or not IsForUs(Element) then Exit;
+  { these are there for others although nobody can see them }
+  IsHidden := (Style.Display = TDisplay.kNone) and (Element.TagQName.Impl.SVGTag in [kSVGGTag, kSVGMarkerTag]);
+  if (Style.Display in [TDisplay.kNone, TDisplay.kContents]) and not IsHidden then Exit;
   Box := CreateSVG(Element, Parent);
   if Box = nil then Exit;
-  if FUses = nil then Element.LayoutObject := Box;
+  if IsHidden and (Box.SVG.Kind = TSVGKind.kContainer) then Box.SVG.Kind := TSVGKind.kHiddenContainer;
+  Element.LayoutObject := Box;
   Box.SetStyle(Style);
   Parent.InsertChild(Box, nil);
   case Box.SVG.Kind of
@@ -618,16 +651,102 @@ begin
 end;
 
 { what is named by it stands in it, with a style that depends on where it stands now }
+function TLayoutTreeBuilder.ViewOfFile(const Url: TGURL): TLayoutView;
+var
+  Name: string;
+  I: SizeInt;
+  Image: TImageResource;
+  Document: TDocument;
+begin
+  for I := 0 to High(FFiles) do
+    if FFiles[I].Url.EqualsIgnoringRef(Url) then Exit(FFiles[I].View);
+  I := Length(FFiles);
+  SetLength(FFiles, I + 1);
+  FFiles[I].Url := Url;
+  Result := nil;
+  { only from where the page itself is from }
+  if not Url.IsValid or not Url.SchemeIs('data') and
+    ((Url.Scheme <> FEngine.BaseUrl.Scheme) or (Url.Host <> FEngine.BaseUrl.Host) or
+    (Url.Port <> FEngine.BaseUrl.Port)) then Exit;
+  { only XML. Until a type comes with the data, the name has to say what is not }
+  Name := LowerCase(ExtractFileExt(string(Url.Path)));
+  if (Name = '.html') or (Name = '.htm') then Exit;
+  Image := FEngine.Images.Load(Url.GetWithoutRef);
+  if Image.Data = nil then Exit;
+  Document := DocumentOfSVG(Image.Data);
+  { it does not load anything more }
+  FFiles[I].Engine := TStyleEngine.Create(Document, Url.GetWithoutRef, TMediaValuesData.Create(0, 0));
+  FFiles[I].Engine.UpdateActiveStyle;
+  FFiles[I].Engine.RecalcStyle;
+  FFiles[I].Builder := TLayoutTreeBuilder.Create(FFiles[I].Engine);
+  Result := FFiles[I].Builder.Build(Document);
+  LayoutPage(Result);
+  FFiles[I].View := Result;
+  FView.Kept.PushBack(FFiles[I].Engine);
+  FView.Kept.PushBack(Result);
+end;
+
+{ without what cannot be used }
+function TLayoutTreeBuilder.CopyForUse(Element: TElement): TElement;
+var
+  Child: TNode;
+begin
+  Result := TElement(Element.CloneNode(False));
+  if Element.TagQName.Impl.SVGTag = kSVGUseTag then
+  begin
+    SetLength(FCopiedUses, Length(FCopiedUses) + 1);
+    FCopiedUses[High(FCopiedUses)].Copied := Result;
+    FCopiedUses[High(FCopiedUses)].Original := Element;
+  end;
+  Child := Element.FirstChild;
+  while Child <> nil do
+  begin
+    if not Child.IsElementNode then Result.AppendChild(Child.CloneNode(False))
+    else if CanBeUsed(TElement(Child)) then Result.AppendChild(CopyForUse(TElement(Child)));
+    Child := Child.NextSibling;
+  end;
+end;
+
 procedure TLayoutTreeBuilder.AttachUse(Use: TElement; Style: TComputedStyle; Box: TLayoutObject);
 var
   Target: TElement;
+  Original, Before: TElement;
   Outer: TNode;
-  I: SizeInt;
+  I, Known: SizeInt;
+  Where: TLayoutView;
+  Address: UnicodeString;
+  Url: TGURL;
+  Resolver: TStyleResolver;
+  Engine: TStyleEngine;
+
+  function ViewOf(Element: TElement): TLayoutView;
+  var
+    I: SizeInt;
+  begin
+    for I := 0 to High(FFiles) do
+      if (FFiles[I].View <> nil) and (FFiles[I].View.Document = Element.GetDocument) then
+        Exit(FFiles[I].View);
+    Result := FView;
+  end;
+
 begin
-  Target := ElementOfReference(FView.Document, HrefOfSVG(Use));
+  Original := Use;
+  for I := 0 to High(FCopiedUses) do
+    if FCopiedUses[I].Copied = Use then Original := FCopiedUses[I].Original;
+  { in a copy from another file it is meant as it is there }
+  Address := HrefOfSVG(Use);
+  Where := ViewOf(Original);
+  if (Where = FView) or (Address <> '') and (Address[1] = '#') then
+    Target := ElementOfHref(Where, Address, Where)
+  else
+  begin
+    Url := Where.BaseUrl.Resolve(SV(Address));
+    Where := FView;
+    Target := ElementOfAddress(Url, Where);
+  end;
   if (Target = nil) or not CanBeUsed(Target) then Exit;
   { one within itself }
-  Outer := Use;
+  Outer := Original;
   while Outer <> nil do
   begin
     if Outer = Target then Exit;
@@ -642,8 +761,25 @@ begin
       Outer := Outer.ParentNode;
     end;
   end;
-  Insert(Use, FUses, Length(FUses));
-  AttachSVG(Target, Style, Box);
+  Known := Length(FCopiedUses);
+  Insert(Original, FUses, Length(FUses));
+  Resolver := FResolverOfUse;
+  Engine := FEngineOfUse;
+  FEngineOfUse := nil;
+  Before := FUseNow;
+  FUseNow := Use;
+  FResolverOfUse := FResolver;
+  for I := 0 to High(FFiles) do
+    if FFiles[I].View = Where then
+    begin
+      FResolverOfUse := FFiles[I].Builder.FResolver;
+      FEngineOfUse := FFiles[I].Engine;
+    end;
+  AttachSVG(CopyForUse(Target), Style, Box);
+  FResolverOfUse := Resolver;
+  FEngineOfUse := Engine;
+  FUseNow := Before;
+  SetLength(FCopiedUses, Known);
   SetLength(FUses, High(FUses));
 end;
 
@@ -1155,6 +1291,8 @@ begin
   Result := FView;
   FView.OnFirstLineStyle := InheritingStyle;
   FView.UsesFirstLineRules := True;
+  FView.BaseUrl := FEngine.BaseUrl;
+  FView.OnViewOfFile := ViewOfFile;
   FView.WindowWidth := Trunc(FEngine.MediaValues.Data.ViewportWidth);
   FView.WindowHeight := Trunc(FEngine.MediaValues.Data.ViewportHeight);
   Style := TComputedStyle.Copy(FView.InitialStyle);

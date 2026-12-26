@@ -1040,6 +1040,13 @@ var
 
 begin
   Style := Box.Style;
+  if (Box is TLayoutSVGRoot) and not TLayoutSVGRoot(Box).ContainerSize.IsEmpty then
+  begin
+    Result := ToLogicalSize(TLayoutSVGRoot(Box).ContainerSize, Style.GetWritingMode);
+    Result.InlineSize := Result.InlineSize + BorderPadding.InlineSum;
+    Result.BlockSize := Result.BlockSize + BorderPadding.BlockSum;
+    Exit;
+  end;
   IsOfBorderBox := Style.RatioIsOfBorderBox;
   Ratio := ReplacedAspectRatio(Box);
   HasNatural := NormalizedNaturalSize(Box, BorderPadding, Ratio, Natural);

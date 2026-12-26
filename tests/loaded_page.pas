@@ -44,7 +44,8 @@ implementation
 
 uses
   Classes, blaise.platform, base.containers.span, base.strings.string_view, blink.atomic_string, blink.block_node,
-  blink.font_cache, blink.html_document_parser, blink.media_values, blink.text_resource_decoder, skia.font_manager;
+  blink.font_cache, blink.html_document_parser, blink.media_values, blink.text_resource_decoder,
+  blink.xml_document_parser, skia.font_manager;
 
 function ReadFile(const Name: RawByteString): TBytes;
 var
@@ -63,12 +64,22 @@ end;
 constructor TLoadedPage.Create(const Name: string);
 var
   Text: RawByteString;
+  Suffix: string;
   Decoder: TTextResourceDecoder;
 begin
   if not PlatformFile(PageRoot + '/' + Name, 100 * 1024 * 1024, Text) then
     raise Exception.Create('cannot read ' + Name);
-  Decoder := TTextResourceDecoder.Create(TResourceContentType.kHTML, Latin1Encoding);
-  FDocument.Obj := ParseHTMLDocument(Decoder.Decode(AsByteSpan(Text)));
+  Suffix := LowerCase(ExtractFileExt(Name));
+  if (Suffix = '.svg') or (Suffix = '.xht') or (Suffix = '.xhtml') or (Suffix = '.xml') then
+  begin
+    Decoder := TTextResourceDecoder.Create(TResourceContentType.kXML, UTF8Encoding);
+    FDocument.Obj := ParseXMLDocument(Decoder.Decode(AsByteSpan(Text)));
+  end
+  else
+  begin
+    Decoder := TTextResourceDecoder.Create(TResourceContentType.kHTML, Latin1Encoding);
+    FDocument.Obj := ParseHTMLDocument(Decoder.Decode(AsByteSpan(Text)));
+  end;
   FEncoding := Decoder.Encoding;
   FEngine.Obj := TStyleEngine.Create(FDocument.Obj, TGURL.Create(SV('http://page.test/' + Name)),
     TMediaValuesData.Create(kWidth, kHeight));

@@ -12,7 +12,7 @@ unit blink.svg_preserve_aspect_ratio;
 interface
 
 uses
-  gfx.geometry, blink.affine_transform;
+  gfx.geometry, blink.affine_transform, blink.svg_parser_utilities;
 
 type
   TSVGAlign = (kMin, kMid, kMax);
@@ -26,6 +26,8 @@ type
     class operator Initialize(var Ratio: TSVGPreserveAspectRatio);
     { what is wrong is xMidYMid meet, as if it had said nothing }
     class function Parse(const Text: UnicodeString): TSVGPreserveAspectRatio; static;
+    { moves Cursor on. False if it is wrong }
+    class function Take(var Cursor: TSVGCursor; out Ratio: TSVGPreserveAspectRatio): Boolean; static;
     { from the view box to a place at the origin that is as large as Viewport. Neither may be empty }
     function ComputeTransform(const ViewBox: TRectF; const Viewport: TSizeF): TAffineTransform;
     { for a picture: which part of it is to be drawn where }
@@ -37,9 +39,6 @@ function ViewBoxToViewTransform(const ViewBox: TRectF; const Ratio: TSVGPreserve
   TAffineTransform;
 
 implementation
-
-uses
-  blink.svg_parser_utilities;
 
 class operator TSVGPreserveAspectRatio.Initialize(var Ratio: TSVGPreserveAspectRatio);
 begin
@@ -65,13 +64,12 @@ begin
   Result := False;
 end;
 
-class function TSVGPreserveAspectRatio.Parse(const Text: UnicodeString): TSVGPreserveAspectRatio;
+class function TSVGPreserveAspectRatio.Take(var Cursor: TSVGCursor; out Ratio: TSVGPreserveAspectRatio): Boolean;
 var
-  Cursor: TSVGCursor;
-  Ratio, Usual: TSVGPreserveAspectRatio;
+  Usual: TSVGPreserveAspectRatio;
 begin
-  Result := Usual;
-  Cursor.Init(Text);
+  Ratio := Usual;
+  Result := False;
   Cursor.SkipSpaces;
   if Cursor.SkipToken('none') then
     Ratio.IsNone := True
@@ -82,8 +80,17 @@ begin
   if not Cursor.SkipToken('meet') and Cursor.SkipToken('slice') then
     Ratio.IsSlice := not Ratio.IsNone;
   Cursor.SkipSpaces;
-  if Cursor.AtEnd then
-    Result := Ratio;
+  Result := True;
+end;
+
+class function TSVGPreserveAspectRatio.Parse(const Text: UnicodeString): TSVGPreserveAspectRatio;
+var
+  Cursor: TSVGCursor;
+  Usual: TSVGPreserveAspectRatio;
+begin
+  Cursor.Init(Text);
+  if not Take(Cursor, Result) or not Cursor.AtEnd then
+    Result := Usual;
 end;
 
 function TSVGPreserveAspectRatio.ComputeTransform(const ViewBox: TRectF; const Viewport: TSizeF): TAffineTransform;

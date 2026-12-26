@@ -65,7 +65,7 @@ type
     procedure PaintInline(const Piece: TInlinePiece);
     { what their masks leave }
     procedure PaintMask(Fragment: TPhysicalBoxFragment; const Rect: TPhysicalRect);
-    procedure PaintInlineMask(const Piece: TInlinePiece);
+    procedure PaintInlineMask(const Piece: TInlinePiece; AnObject: TLayoutObject);
     { the borders that the cells of a table share. Offset is that of the table }
     procedure PaintCollapsedBorders(Table: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
     function LayersOf(Style: TComputedStyle): TFillLayers;
@@ -79,7 +79,7 @@ function SidesOf(Fragment: TPhysicalBoxFragment): TBoxSides;
 implementation
 
 uses
-  blink.css_value_keywords, blink.graphics_context, blink.layout_style, blink.length_utils,
+  blink.svg_layout, blink.css_value_keywords, blink.graphics_context, blink.layout_style, blink.length_utils,
   blink.outline_painter, blink.paint_layer, blink.style_color, blink.table_borders, blink.writing_mode;
 
 type
@@ -394,7 +394,7 @@ begin
   if Fragment.IsFieldsetContainer then
     Place.Contract(FieldsetOutsets(Fragment, CutOut));
   Background := TBoxBackground.Create(Context, Fragment.Style, ContextOf(Fragment));
-  Background.Layers := MaskLayersOf(Fragment.Style, FImages);
+  Background.Layers := MaskLayersFor(Fragment.LayoutObject, FImages);
   Background.OnPaintSVGMask := OnPaintSVGMask;
   Background.Paint(Place);
   Image := TNinePieceImage.MaskOf(Fragment.Style, FImages);
@@ -402,7 +402,7 @@ begin
     Image.Paint(Context, Place, SidesOf(Fragment));
 end;
 
-procedure TBoxDecorationPainter.PaintInlineMask(const Piece: TInlinePiece);
+procedure TBoxDecorationPainter.PaintInlineMask(const Piece: TInlinePiece; AnObject: TLayoutObject);
 var
   Background: TBoxBackground;
   Image: TNinePieceImage;
@@ -410,7 +410,7 @@ begin
   Background := TBoxBackground.Create(Context, Piece.Style,
     TBackgroundContext.Create(Piece.Style, Piece.Border, Piece.Padding));
   Background.Geometry.IsBlockBackground := False;
-  Background.Layers := MaskLayersOf(Piece.Style, FImages);
+  Background.Layers := MaskLayersFor(AnObject, FImages);
   Background.OnPaintSVGMask := OnPaintSVGMask;
   Background.PieceSize := Piece.Rect.Size;
   PaintPieceLayers(Background, Piece);

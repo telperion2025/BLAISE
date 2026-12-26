@@ -299,7 +299,8 @@ type
   private
     FCompatibilityMode: TCompatibilityMode;
     FTemplateDocument, FTemplateDocumentHost: TDocument;
-    FParsing: Boolean;
+    FParsing, FIsXML: Boolean;
+    FCSSTarget: TElement;
   protected
     function CanAcceptChild(NewChild, NextChild: TNode): Boolean; override;
   public
@@ -327,6 +328,10 @@ type
     procedure FinishedParsing;
     property CompatibilityMode: TCompatibilityMode read FCompatibilityMode write FCompatibilityMode;
     property Parsing: Boolean read FParsing write FParsing;
+    { and not HTML: then capital and small letters are not the same }
+    property IsXML: Boolean read FIsXML write FIsXML;
+    { which the address names after its #, or nil }
+    property CSSTarget: TElement read FCSSTarget write FCSSTarget;
   end;
 
 var
@@ -960,7 +965,7 @@ end;
 
 function TElement.TagName: UnicodeString;
 begin
-  if (Self is THTMLElement) and not FTagName.HasPrefix then Result := FTagName.LocalNameUpper
+  if (Self is THTMLElement) and not FTagName.HasPrefix and not GetDocument.IsXML then Result := FTagName.LocalNameUpper
   else Result := FTagName.ToString;
 end;
 
@@ -1172,6 +1177,7 @@ begin
   inherited Trace(Visitor);
   Visitor.Trace(FTemplateDocument);
   Visitor.Trace(FTemplateDocumentHost);
+  Visitor.Trace(FCSSTarget);
 end;
 
 function TDocument.GetNodeType: TNodeType;
