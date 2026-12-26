@@ -235,9 +235,11 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/css/blink.counters_attachment_context.pas` | `css/counters_attachment_context.*`, `style/counter_directives.*` and `html/list_item_ordinal.*`. BSD |
 | `core/layout/blink.layout_object.pas` | `layout/layout_object.*`, `layout_box*`, `layout_block*`, `layout_inline.*`, `layout_text*`, `layout_view.*`, `layout_replaced.*`, `layout_quote.*`, `layout_counter.*` and the boxes of `layout/flex/`, `grid/`, `list/` and `table/`. LGPL 2, BSD |
 | `core/layout/blink.constraint_space.pas`, `blink.layout_result.pas`, `blink.fragment_builder.pas` | `layout/constraint_space*`, `layout_result.*`, `physical_*fragment.*`, `box_fragment_builder.*`, `line_box_fragment_builder.*`, `fragment_builder.*`. BSD |
-| `core/layout/blink.length_utils.pas`, `blink.absolute_utils.pas`, `blink.floats_utils.pas`, `blink.table_layout_utils.pas` | the files with these names in `layout/` and `layout/table/`. BSD |
+| `core/layout/blink.length_utils.pas`, `blink.absolute_utils.pas`, `blink.floats_utils.pas` | the files with these names in `layout/`. BSD |
 | `core/layout/blink.block_node.pas`, `blink.block_layout_algorithm.pas`, `blink.replaced_layout_algorithm.pas`, `blink.out_of_flow_layout_part.pas` | the files with these names in `layout/`, `layout_input_node.*` and `inline/inline_containing_block_utils.*`. BSD |
 | `core/layout/inline/` | the files with these names in `layout/inline/`, and `line_box_fragment_builder.*`, `logical_line_item.*`, `inline_child_layout_context.*`. BSD |
+| `core/layout/table/` | the files with these names in `layout/table/`, and `table_section_layout_algorithm.*`, `table_row_layout_algorithm.*`, `table_node.*`, `table_child_iterator.*`, `table_constraint_space_data.h`, `table_fragment_data.h`, `table_column_location.h` and `layout_table_column_visitor.h`. BSD, LGPL 2 |
+| `tests/table_layout_utils_unittest.pas` | `layout/table/table_layout_utils_test.cc`, `layout_table_test.cc`. BSD |
 | `core/layout/list/blink.list_marker.pas` | `layout/list/`. BSD, LGPL 2 |
 | `core/style/blink.style_alignment.pas` | `style/style_self_alignment_data.h`, `style_content_alignment_data.h`, and parts of `computed_style.*`. BSD |
 | `core/loader/blink.image_resource.pas` | `loader/resource/image_resource_content.*`, `svg/graphics/svg_image.*`, `style/style_image.h`. LGPL 2 |

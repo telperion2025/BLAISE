@@ -302,6 +302,10 @@ type
   protected
     function CanBeDirectChild(Child: TLayoutObject): Boolean; override;
     function NewPart: TLayoutObject; override;
+  public
+    { its borders and columns, once they are known }
+    Grid: TGarbageCollected;
+    procedure Trace(Visitor: TVisitor); override;
   end;
 
   TLayoutTableSection = class(TLayoutTableBox)
@@ -1346,6 +1350,12 @@ end;
 function TLayoutTableBox.RespectsCSSOverflow: Boolean;
 begin
   Result := IsTable and inherited;
+end;
+
+procedure TLayoutTable.Trace(Visitor: TVisitor);
+begin
+  Visitor.Trace(Grid);
+  inherited;
 end;
 
 function TLayoutTable.CanBeDirectChild(Child: TLayoutObject): Boolean;

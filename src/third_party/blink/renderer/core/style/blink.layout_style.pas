@@ -120,7 +120,10 @@ type
     function HyphenString: UnicodeString;
     function HasTextTransform(Word: TCSSValueID): Boolean;
 
-    { --- lists and floats }
+    { --- tables, lists and floats }
+    { its first row says how wide columns are }
+    function IsFixedTableLayout: Boolean;
+    function TableBorderSpacing: TLogicalSize;
     { with a picture in place of a disc or a number }
     function GeneratesMarkerImage: Boolean;
     { which side, and past which floats, for the direction of the container }
@@ -759,7 +762,20 @@ begin
   Result := HasWord(TextTransform, Word);
 end;
 
-{ --- lists and floats }
+{ --- tables, lists and floats }
+
+function TLayoutStyle.IsFixedTableLayout: Boolean;
+begin
+  Result := (TableLayout = Kw.kFixed) and not LogicalWidth.HasAuto and not LogicalWidth.HasMaxContent;
+end;
+
+function TLayoutStyle.TableBorderSpacing: TLogicalSize;
+begin
+  if BorderCollapse = Kw.kCollapse then
+    Result := Default(TLogicalSize)
+  else
+    Result := TLogicalSize.Create(LayoutUnit(WebkitBorderHorizontalSpacing), LayoutUnit(WebkitBorderVerticalSpacing));
+end;
 
 function TLayoutStyle.GeneratesMarkerImage: Boolean;
 begin

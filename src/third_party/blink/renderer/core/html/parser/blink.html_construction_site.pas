@@ -384,7 +384,7 @@ procedure THTMLConstructionSite.SetCompatibilityModeFromDoctype(Tag: THTMLTag; c
   SystemId: UnicodeString);
 const
   { of these the beginning is enough }
-  kQuirks: array[0..56] of UnicodeString = (
+  kQuirks: array[0..54] of UnicodeString = (
     '+//Silmaril//dtd html Pro v0r11 19970101//',
     '-//AdvaSoft Ltd//DTD HTML 3.0 asWedit + extensions//',
     '-//AS//DTD HTML 3.0 asWedit + extensions//',
@@ -439,9 +439,7 @@ const
     '-//W3C//DTD W3 HTML//',
     '-//W3O//DTD W3 HTML 3.0//',
     '-//WebTechs//DTD Mozilla HTML 2.0//',
-    '-//WebTechs//DTD Mozilla HTML//',
-    '-//W3C//DTD HTML 4.01 Frameset//',
-    '-//W3C//DTD HTML 4.01 Transitional//');
+    '-//WebTechs//DTD Mozilla HTML//');
 var Quirks, Transitional: Boolean; I: LongInt;
 begin
   Transitional := StartsWithIgnoringAsciiCase(PublicId, '-//W3C//DTD HTML 4.01 Frameset//') or

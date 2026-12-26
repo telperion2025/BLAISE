@@ -100,7 +100,7 @@ uses
   gfx.geometry, blink.length, blink.length_functions, blink.computed_style_constants, blink.string_functions,
   blink.qualified_name, blink.atomic_string,
   blink.css_value_keywords, blink.text_direction, blink.layout_style, blink.inline_node, blink.block_layout_algorithm,
-  blink.replaced_layout_algorithm;
+  blink.replaced_layout_algorithm, blink.table_layout_utils, blink.table_layout_algorithm;
 
 const
   kMaxResults = 6;
@@ -251,6 +251,12 @@ function AlgorithmFor(Box: TLayoutBox): TLayoutAlgorithmClass;
 begin
   if Box.IsReplaced then
     Result := TReplacedLayoutAlgorithm
+  else if Box.IsTable then
+    Result := TTableLayoutAlgorithm
+  else if Box.IsTableSection then
+    Result := TTableSectionLayoutAlgorithm
+  else if Box.IsTableRow then
+    Result := TTableRowLayoutAlgorithm
   else
     Result := TBlockLayoutAlgorithm;
 end;
@@ -572,13 +578,13 @@ end;
 
 function TableBorder(Table: TLayoutBox): TBoxStrut;
 begin
-  Result := ComputeBordersForInline(Table.Style);
+  Result := TableBordersOf(Table).TableBorder;
 end;
 
 function ComputeTableInlineSize(Table: TLayoutBox; Space: TConstraintSpace; const BorderPadding: TBoxStrut):
   TLayoutUnit;
 begin
-  Result := Space.AvailableSize.InlineSize;
+  Result := InlineSizeOfTable(Table, Space, BorderPadding);
 end;
 
 end.

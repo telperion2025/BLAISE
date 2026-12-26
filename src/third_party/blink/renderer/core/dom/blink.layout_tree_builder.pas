@@ -63,6 +63,8 @@ type
     function ViewportElement: TElement;
     procedure PropagateStyles;
   public
+    { do scripts run in this page? }
+    Scripting: Boolean;
     { the styles are there already }
     constructor Create(Engine: TStyleEngine);
     destructor Destroy; override;
@@ -235,7 +237,9 @@ begin
         kBrTag: Kind := TLayoutBR;
         kWbrTag: Kind := TLayoutWordBreak;
         kImgTag: Kind := TLayoutImage;
-        kIframeTag, kVideoTag, kCanvasTag, kEmbedTag: Kind := TLayoutReplaced;
+        kIframeTag, kVideoTag, kEmbedTag: Kind := TLayoutReplaced;
+        { without scripts what is inside a canvas is shown }
+        kCanvasTag: if Scripting then Kind := TLayoutReplaced;
       end;
   end
   else if PseudoId = kPseudoIdMarker then

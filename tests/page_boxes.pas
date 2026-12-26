@@ -12,7 +12,8 @@ uses
   SysUtils, Classes, blaise.platform, base.strings.string_view, base.strings.utf_string_conversions, url.gurl,
   blink.heap, blink.atomic_string, blink.hash_map, blink.font_cache, skia.font_manager, blink.dom,
   blink.html_document_parser, blink.media_values, blink.style_engine, blink.layout_object, blink.layout_tree_builder,
-  blink.layout_unit, blink.layout_geometry, blink.layout_result, blink.block_node;
+  blink.layout_unit, blink.writing_mode, blink.layout_style, blink.layout_geometry, blink.layout_result,
+  blink.block_node, blink.table_types;
 
 const
   kWidth = 800;
@@ -37,6 +38,7 @@ type
     function LoadStyleSheet(const Url: TGURL; out Text: UnicodeString): Boolean;
     procedure AddRect(Box: TLayoutObject; const Offset: TPhysicalOffset; const Size: TPhysicalSize);
     procedure AddRectOfItem(Item: TFragmentItem; const Offset: TPhysicalOffset);
+    procedure AddColumns(Table: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
     procedure AddFragment(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
     procedure Write_(Element: TElement);
   public
@@ -196,12 +198,73 @@ begin
   end;
 end;
 
+{ columns have no fragment: they are as high as all sections. One that there is no room for is in the corner of the
+  table or of its group }
+procedure TPage.AddColumns(Table: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
+var
+  Mode: TWritingDirectionMode;
+  Converter: TWritingModeConverter;
+  Data: TTableFragmentData;
+  Sections: TLogicalRect;
+  Before: TLayoutUnit;
+  I: SizeInt;
+  Child: TLayoutObject;
+
+  procedure Add(Column: TLayoutObject; const Corner: TPhysicalOffset);
+  var
+    Rect, High_: TLogicalRect;
+    Physical: TPhysicalRect;
+    I: SizeInt;
+  begin
+    Physical := TPhysicalRect.Create(Corner, Default(TPhysicalSize));
+    for I := 0 to High(Data.ColumnGeometries) do
+      if Data.ColumnGeometries[I].Column = Column then
+      begin
+        Rect := TLogicalRect.Create(Before + Data.ColumnGeometries[I].InlineOffset, LayoutUnit(0),
+          Data.ColumnGeometries[I].InlineSize, LayoutUnit(0));
+        High_ := Sections;
+        High_.Offset.InlineOffset := Rect.Offset.InlineOffset;
+        High_.Size.InlineSize := Rect.Size.InlineSize;
+        Rect.Unite(High_);
+        Physical := Converter.ToPhysical(Rect);
+        Physical.Offset := Physical.Offset + Offset;
+      end;
+    AddRect(Column, Physical.Offset, Physical.Size);
+    Column := Column.FirstChild;
+    while Column <> nil do
+    begin
+      Add(Column, Physical.Offset);
+      Column := Column.NextSibling;
+    end;
+  end;
+
+begin
+  Mode := Table.Style.GetWritingDirection;
+  Converter := TWritingModeConverter.Create(Mode, Table.Size);
+  Data := Table.TableData as TTableFragmentData;
+  Sections := Default(TLogicalRect);
+  for I := 0 to High(Table.Children) do
+    if Table.Children[I].Fragment.LayoutObject.IsTableSection then
+      Sections.Unite(Converter.ToLogical(TPhysicalRect.Create(Table.Children[I].Offset,
+        Table.Children[I].Fragment.Size)));
+  Before := ToLogicalStrut(Table.Border + Table.Padding, Mode).InlineStart + Table.Style.TableBorderSpacing.InlineSize;
+  Child := Table.LayoutObject.FirstChild;
+  while Child <> nil do
+  begin
+    if Child.IsTableColumn then
+      Add(Child, Offset);
+    Child := Child.NextSibling;
+  end;
+end;
+
 procedure TPage.AddFragment(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
 var
   I: SizeInt;
   Item: TFragmentItem;
 begin
   AddRect(Fragment.LayoutObject, Offset, Fragment.Size);
+  if Fragment.IsTable then
+    AddColumns(Fragment, Offset);
   for I := 0 to High(Fragment.Children) do
     if Fragment.Children[I].Fragment.IsBox then
       AddFragment(TPhysicalBoxFragment(Fragment.Children[I].Fragment), Offset + Fragment.Children[I].Offset);
