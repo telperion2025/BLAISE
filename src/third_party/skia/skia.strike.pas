@@ -9,14 +9,14 @@
   What is different here:
   - letters are always smoothed, not for the red, green and blue parts of a pixel, and their
     outlines are not fitted to pixels;
-  - no letters in colours yet. }
+  - letters in colours are only pictures, and none are made of layers of outlines. }
 unit skia.strike;
 
 {$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
 
 interface
 
-uses skia.draw, skia.font, skia.paint, skia.rect;
+uses skia.draw, skia.font, skia.image, skia.paint, skia.rect;
 
 { draws Count letters. Each has its place, to which Origin is added }
 procedure SkDrawGlyphs(const Draw: TSkDraw; const Font: TSkFont; Glyphs: PWord;
@@ -32,8 +32,9 @@ procedure SkPurgeStrikes;
 implementation
 
 uses
-  Math, base.memory.scoped_refptr, libm.singles, skia.blitter, skia.color, skia.dash, skia.geometry, skia.mask_blur,
-  skia.matrix, skia.path, skia.pixmap, skia.raster_clip, skia.scan_hair, skia.stroke, skia.typeface, skrifa.outline;
+  SysUtils, Math, base.memory.scoped_refptr, libm.singles, skia.blitter, skia.color, skia.color_filter,
+  skia.dash, skia.geometry, skia.mask_blur, skia.matrix, skia.path, skia.pixmap, skia.raster_clip, skia.scan_hair,
+  skia.stroke, skia.typeface, skrifa.bitmap, skrifa.outline, png.decoder;
 
 const
   { above this size letters are drawn as shapes, made of outlines of the size after it }
@@ -72,8 +73,12 @@ type
     { the number of the glyph, and how many quarters of a pixel it is moved right and down }
     ID: LongWord;
     HasPath, HasImage, IsHairline: Boolean;
+    { not for one that is a picture }
     Path: TSkPath;
     Mask: TSkOwnMask;
+    { it is a picture: Bounds is that of Mask }
+    IsPicture: Boolean;
+    Picture: ISkImage;
   end;
 
   TStrike = class
@@ -91,6 +96,8 @@ type
     function PostMatrix: TSkMatrix;
     procedure ComputeMatrices;
     procedure MakePath(G: PGlyph);
+    function MatrixOfPicture(G: PGlyph; const Bitmap: TGlyphBitmap): TSkMatrix;
+    function PreparePicture(G: PGlyph): Boolean;
   public
     constructor Create(const Key: TStrikeKey; Typeface: TSkTypeface);
     destructor Destroy; override;
@@ -156,6 +163,8 @@ begin
   C := Paint.Color;
   if (Paint.Shader <> nil) and not Paint.Shader.AsLuminanceColor(C) then
     C := TSkColor4f.Create(0.5, 0.5, 0.5, 1);
+  if Paint.ColorFilter <> nil then
+    C := SkFilterColor(C, Paint.ColorFilter);
   Color := C.ToSkColor;
   Result := (Coarse(Color shr 16 and 255) * 54 + Coarse(Color shr 8 and 255) * 183 +
     Coarse(Color and 255) * 19) shr 8 shr 5;
@@ -335,8 +344,62 @@ begin
   G.IsHairline := Rec.IsHairline;
 end;
 
+function TStrike.MatrixOfPicture(G: PGlyph; const Bitmap: TGlyphBitmap): TSkMatrix;
+begin
+  Result := SkGlyphBitmapMatrix(FTypeface.Get.Font, Bitmap, FOutlineSize, FRemaining);
+  if FKey.IsSubpixel <> 0 then
+    Result.PostTranslate((G.ID and 3) * Single(0.25), (G.ID shr 18) * Single(0.25));
+end;
+
+function TStrike.PreparePicture(G: PGlyph): Boolean;
+var
+  Bitmap: TGlyphBitmap;
+  Remaining: TSkMatrix;
+  Png: TPngDecoder;
+  Bytes: TBytes;
+  Source, Made: TSkBitmap;
+  Draw: TSkDraw;
+  Clip: TSkRasterClip;
+  Paint: TSkPaint;
+begin
+  Result := G.Picture <> nil;
+  if Result or G.HasImage then
+    Exit;
+  G.HasImage := True;
+  if not FindGlyphBitmap(FTypeface.Get.Font, G.ID shr 2 and $FFFF, FOutlineSize, Bitmap) then
+    Exit;
+  SetLength(Bytes, Bitmap.Png.Size);
+  Move(Bitmap.Png.Data^, Bytes[0], Length(Bytes));
+  Png := TPngDecoder.Create(Bytes);
+  try
+    if not Png.ReadInfo then
+      Exit;
+    Source.Allocate(Png.Width, Png.Height);
+    Png.ReadPixels(PLongWord(Source.Pixmap.Pixels), Png.Width, True);
+  finally
+    Png.Free;
+  end;
+  Made.Allocate(G.Mask.Bounds.Width, G.Mask.Bounds.Height);
+  Draw.Dst := Made.Pixmap;
+  Clip := TSkRasterClip.Make(Draw.Dst.Bounds);
+  Draw.Clip := @Clip;
+  { the part of a pixel is turned with the letter here, but not in MatrixOfPicture }
+  Remaining := FRemaining;
+  if FKey.IsSubpixel <> 0 then
+    Remaining.PreTranslate((G.ID and 3) * Single(0.25), (G.ID shr 18) * Single(0.25));
+  Draw.CTM := SkGlyphBitmapMatrix(FTypeface.Get.Font, Bitmap, FOutlineSize, Remaining);
+  Draw.CTM.PostTranslate(-G.Mask.Bounds.Left, -G.Mask.Bounds.Top);
+  Draw.HasNoSpace := True;
+  Draw.DrawImageRect(SkMakeImage(Source), TSkRect.Make(Source.Pixmap.Bounds), TSkRect.Make(Source.Pixmap.Bounds),
+    TSkSampling.Make(kSkFilterLinear, kSkMipmapNearest), Paint, False);
+  G.Picture := SkMakeImage(Made);
+  Inc(FByteCount, G.Mask.Bounds.Width * G.Mask.Bounds.Height * 4);
+  Result := True;
+end;
+
 function TStrike.Glyph(ID: LongWord): PGlyph;
 var
+  Bitmap: TGlyphBitmap;
   Bucket: LongInt;
   Bounds: TSkRect;
 begin
@@ -353,9 +416,18 @@ begin
   Result.HasPath := False;
   Result.HasImage := False;
   Result.IsHairline := False;
+  Result.IsPicture := HasGlyphBitmap(FTypeface.Get.Font, ID shr 2 and $FFFF);
   Result.Mask.Bounds := Default(TSkIRect);
   Result.Next := FGlyphs[Bucket];
   FGlyphs[Bucket] := Result;
+  if Result.IsPicture then
+  begin
+    if FindGlyphBitmap(FTypeface.Get.Font, ID shr 2 and $FFFF, FOutlineSize, Bitmap) then
+      Result.Mask.Bounds := MatrixOfPicture(Result, Bitmap).MapRect(TSkRect.MakeWH(Bitmap.Width, Bitmap.Height))
+        .RoundOut;
+    Inc(FByteCount, SizeOf(TGlyph));
+    Exit;
+  end;
   MakePath(Result);
   Bounds := Result.Path.Bounds;
   if not Bounds.IsEmpty or Result.IsHairline then
@@ -373,9 +445,26 @@ var
   Clip: TSkRasterClip;
   Paint: TSkPaint;
   Blurred: TSkOwnMask;
+  Pixels: PLongWord;
   I: LongInt;
 begin
   Result := not G.Mask.Bounds.IsEmpty and (G.Mask.Bounds.Width < 8192);
+  if Result and G.IsPicture then
+  begin
+    Result := PreparePicture(G);
+    if not Result or (FKey.BlurSigma <= 0) then
+      Exit;
+    { a soft picture has only one colour }
+    G.Mask.Allocate;
+    Pixels := PLongWord(G.Picture.Pixmap.Pixels);
+    for I := 0 to High(G.Mask.Bytes) do
+      G.Mask.Bytes[I] := Pixels[I] shr 24;
+    G.IsPicture := False;
+    G.Picture := nil;
+    if TSkMaskBlur.Make(FKey.BlurSigma, FKey.BlurIgnoresCTM = 0).BlurMask(G.Mask, PostMatrix, Blurred) then
+      G.Mask := Blurred;
+    Exit;
+  end;
   if not Result or G.HasImage then
     Exit;
   G.HasImage := True;
@@ -669,15 +758,18 @@ var
   P: TSkPoint;
   I, MaskX, MaskY: LongInt;
   ID: LongWord;
+  OnlyPictures: Boolean;
 begin
   if Draw.Clip^.IsEmpty or (Count = 0) then
     Exit;
   M := Draw.CTM;
   M.PreTranslate(Origin.X, Origin.Y);
-  if ShouldDrawAsPath(Paint, Font, M) then
+  OnlyPictures := ShouldDrawAsPath(Paint, Font, M);
+  if OnlyPictures then
   begin
     DrawAsPaths(Draw, Font, Glyphs, Positions, Count, Origin, Paint);
-    Exit;
+    if M.HasPerspective or Font.Typeface.Get.Font.Cbdt.IsEmpty and Font.Typeface.Get.Font.Sbix.IsEmpty then
+      Exit;
   end;
   Strike := FindStrike(KeyFor(Font, Paint, M), Font.Typeface.Get);
   { along a line that goes straight, letters are only moved that way by parts of a pixel }
@@ -705,8 +797,15 @@ begin
       LongWord(Trunc(Single(Single(Single(P.X - SkFloor(P.X)) + Single(1)) * Single(4))) and MaskX) or
       LongWord(Trunc(Single(Single(Single(P.Y - SkFloor(P.Y)) + Single(1)) * Single(4))) and MaskY) shl 18;
     G := Strike.Glyph(ID);
+    if OnlyPictures and not G.IsPicture then
+      Continue;
     if not Strike.PrepareImage(G) then
       Continue;
+    if G.IsPicture then
+    begin
+      Draw.DrawLayer(G.Picture, G.Mask.Bounds.Left + SkFloorToInt(P.X), G.Mask.Bounds.Top + SkFloorToInt(P.Y), Paint);
+      Continue;
+    end;
     Mask := G.Mask.AsMask;
     Mask.Bounds.Offset(SkFloorToInt(P.X), SkFloorToInt(P.Y));
     Draw.Clip^.BlitMask(Mask, Blitter);

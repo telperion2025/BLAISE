@@ -4,8 +4,6 @@
   Copyright The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. What is
   different here:
   - The boxes that lines belong to are looked for when a text has lines, and not kept while the page is drawn.
-  - The shadows of lines are drawn one by one like those of letters, and not as a picture that is made soft. Those of
-    wavy lines are missing.
   - Not here: marks for spelling and grammar, selected text, and lines that leave out spaces. }
 unit blink.text_decoration_painter;
 
@@ -15,7 +13,8 @@ interface
 
 uses
   gfx.geometry, blink.box_border_painter, blink.color, blink.computed_style, blink.font, blink.layout_geometry,
-  blink.layout_result, blink.layout_unit, blink.shape_result_bloberizer, cc.paint_op_buffer;
+  blink.layout_result, blink.layout_unit, blink.shape_result_bloberizer, cc.paint_op_buffer,
+  skia.image_filter_types;
 
 type
   { a fill and a stroke, in the order that they are drawn in }
@@ -76,11 +75,10 @@ type
     function Resolve(Index: LongInt): TResolved;
     { Bounds: of all that is drawn of the line }
     procedure ClipToInk(Bounds: TRectF; Thickness: Single);
-    procedure PaintInSVG(const Line: TRectF; Stroke: TStrokeStyle; DoubleOffset, WavyOffset: Single;
-      const Looper: TDrawLooper; IsShadow: Boolean);
-    procedure PaintLine(const D: TResolved; Kind: TLineKind; Offset: Single; const Looper: TDrawLooper;
-      IsShadow: Boolean);
-    procedure PaintAll(LineThrough: Boolean; const Looper: TDrawLooper; IsShadow: Boolean);
+    procedure PaintInSVG(const Line: TRectF; Stroke: TStrokeStyle; DoubleOffset, WavyOffset: Single);
+    procedure PaintLine(const D: TResolved; Kind: TLineKind; Offset: Single; IsShadow: Boolean);
+    procedure PaintAll(LineThrough, IsShadow: Boolean);
+    function ShadowFilter: ISkImageFilter;
     procedure Paint(LineThrough: Boolean);
   public
     constructor Create(Context: TPaintRecorder; const Text: TDecoratedText);
@@ -101,7 +99,7 @@ uses
   Math, icu.uscript, blink.css_value, blink.css_value_keywords, blink.float_rounded_rect,
   blink.font_description, blink.font_metrics, blink.graphics_context, blink.layout_object,
   blink.layout_style, blink.length, blink.length_functions, blink.shadow, blink.simple_font_data, blink.writing_mode,
-  skia.draw, skia.matrix, skia.paint, skia.path, skia.rect, skia.shader, skia.stroke;
+  skia.color, skia.draw, skia.image_filters, skia.matrix, skia.paint, skia.path, skia.rect, skia.shader, skia.stroke;
 
 type
   Kw = TCSSValueID;
@@ -267,12 +265,12 @@ end;
 
 { --- drawing them }
 
-procedure DrawAsRect(Context: TPaintRecorder; const Line: TRectF; const Color: TColor; const Looper: TDrawLooper);
+procedure DrawAsRect(Context: TPaintRecorder; const Line: TRectF; const Color: TColor);
 var
   R: TRectF;
 begin
   R := TRectF.Create(Line.X, Floor(Single(Line.Y + 0.5)), Line.Width, Max(Floor(Line.Height), 1));
-  Context.FillRect(R, Color, Looper);
+  Context.FillRect(R, Color);
 end;
 
 { the middle of a dotted or dashed line, from A to B }
@@ -458,7 +456,7 @@ begin
   FItem := Text.Container.Items.Items[Text.ItemIndex];
   FStyle := FItem.Style;
   FDecorations := FStyle.TextDecorations;
-  if FItem.StyleVariant = TStyleVariant.kEllipsis then
+  if FItem.StyleVariant in [TStyleVariant.kEllipsis, TStyleVariant.kFirstLineEllipsis] then
     FDecorations := nil;
   if (FDecorations = nil) or (FDecorations.Items.Size = 0) then
     Exit;
@@ -634,8 +632,7 @@ begin
 end;
 
 { nothing is moved to whole pixels }
-procedure TDecorationPainter.PaintInSVG(const Line: TRectF; Stroke: TStrokeStyle; DoubleOffset, WavyOffset: Single;
-  const Looper: TDrawLooper; IsShadow: Boolean);
+procedure TDecorationPainter.PaintInSVG(const Line: TRectF; Stroke: TStrokeStyle; DoubleOffset, WavyOffset: Single);
 var
   I: LongInt;
   Flags: TPaintFlags;
@@ -644,8 +641,6 @@ begin
   for I := 0 to High(FText.Paints) do
   begin
     Flags := FText.Paints[I];
-    if IsShadow then
-      Flags.Looper := Looper;
     case Stroke of
       kWavyStroke:
         if (Flags.Paint.Style = kSkFill) and not Flags.HasShader and (Flags.Looper = nil) then
@@ -666,8 +661,7 @@ begin
   end;
 end;
 
-procedure TDecorationPainter.PaintLine(const D: TResolved; Kind: TLineKind; Offset: Single; const Looper: TDrawLooper;
-  IsShadow: Boolean);
+procedure TDecorationPainter.PaintLine(const D: TResolved; Kind: TLineKind; Offset: Single; IsShadow: Boolean);
 var
   Line, Bounds: TRectF;
   Stroke: TStrokeStyle;
@@ -703,7 +697,7 @@ begin
     Exit;
   if FText.IsSVG then
   begin
-    PaintInSVG(Line, Stroke, DoubleOffset, WavyOffset, Looper, IsShadow);
+    PaintInSVG(Line, Stroke, DoubleOffset, WavyOffset);
     Exit;
   end;
   Color := D.Source.Color;
@@ -711,25 +705,23 @@ begin
     Color := TColor.FromRGB(0, 0, 0);
   case Stroke of
     kWavyStroke:
-      if not IsShadow then
-        DrawWave(FContext, Line, WavyOffset, TPaintFlags.Make(Color.ToSkColor4f).Paint);
+      DrawWave(FContext, Line, WavyOffset, TPaintFlags.Make(Color.ToSkColor4f).Paint);
     kDottedStroke, kDashedStroke:
       begin
         Flags := TPaintFlags.Make(Color.ToSkColor4f, FSmooth);
-        Flags.Looper := Looper;
         DrawAsStroke(FContext, Line, Stroke, Flags);
       end;
   else
-    DrawAsRect(FContext, Line, Color, Looper);
+    DrawAsRect(FContext, Line, Color);
     if Stroke = kDoubleStroke then
     begin
       Line.Y := Line.Y + DoubleOffset;
-      DrawAsRect(FContext, Line, Color, Looper);
+      DrawAsRect(FContext, Line, Color);
     end;
   end;
 end;
 
-procedure TDecorationPainter.PaintAll(LineThrough: Boolean; const Looper: TDrawLooper; IsShadow: Boolean);
+procedure TDecorationPainter.PaintAll(LineThrough, IsShadow: Boolean);
 var
   I: LongInt;
   D: TResolved;
@@ -744,8 +736,7 @@ begin
     if LineThrough then
     begin
       if D.HasLineThrough then
-        PaintLine(D, kLineThrough, 2 * D.Font.PrimaryFont.FontMetrics.FloatAscent / 3 - D.Thickness / 2, Looper,
-          IsShadow);
+        PaintLine(D, kLineThrough, 2 * D.Font.PrimaryFont.FontMetrics.FloatAscent / 3 - D.Thickness / 2, IsShadow);
       Continue;
     end;
     if D.HasUnderline then
@@ -755,7 +746,7 @@ begin
         Offset := UnderlineOffset(FStyle, D.Font, kUnder, TLength.Create(TLengthType.kAuto), D.Thickness)
       else
         Offset := UnderlineOffset(FStyle, D.Font, Position, D.Source.UnderlineOffset, D.Thickness);
-      PaintLine(D, kUnderline, Offset + D.OffsetFromBox.ToFloat, Looper, IsShadow);
+      PaintLine(D, kUnderline, Offset + D.OffsetFromBox.ToFloat, IsShadow);
     end;
     if D.HasOverline then
     begin
@@ -763,14 +754,40 @@ begin
         Offset := OffsetForUnder(D.Source.UnderlineOffset, FStyle, D.Font, D.Thickness, kTopOfEmHeight)
       else
         Offset := OffsetForUnder(TLength.Create(TLengthType.kAuto), FStyle, D.Font, D.Thickness, kTextTop);
-      PaintLine(D, kOverline, Offset, Looper, IsShadow);
+      PaintLine(D, kOverline, Offset, IsShadow);
     end;
   end;
 end;
 
+{ the shadows of what is drawn with it, without that itself. nil if there are none }
+function TDecorationPainter.ShadowFilter: ISkImageFilter;
+var
+  Shadows: TShadows;
+  Filters: TSkImageFilters;
+  Sigma: Single;
+  I: LongInt;
+begin
+  Shadows := ShadowsOf(FStyle.TextShadow, FStyle);
+  Filters := nil;
+  { the last one is below the others }
+  for I := High(Shadows) downto 0 do
+    if Shadows[I].Color.Alpha > 0 then
+    begin
+      Sigma := BlurRadiusToSigma(Shadows[I].Blur);
+      Insert(SkMakeDropShadowFilter(Shadows[I].X, Shadows[I].Y, Sigma, Sigma, Shadows[I].Color.ToSkColor4f, True, nil),
+        Filters, Length(Filters));
+    end;
+  if Filters = nil then
+    Result := nil
+  else if Length(Filters) = 1 then
+    Result := Filters[0]
+  else
+    Result := SkMakeMergeFilter(Filters);
+end;
+
 procedure TDecorationPainter.Paint(LineThrough: Boolean);
 var
-  Looper: TDrawLooper;
+  Shadow: TPaintFlags;
   I: LongInt;
   Any: Boolean;
 begin
@@ -784,12 +801,18 @@ begin
   if not Any then
     Exit;
   FContext.Save;
-  Looper := nil;
   if not FText.IsTextClip then
-    Looper := TextShadowLooper(FStyle, False);
-  if Looper <> nil then
-    PaintAll(LineThrough, Looper, True);
-  PaintAll(LineThrough, nil, False);
+  begin
+    Shadow := TPaintFlags.Make(TSkColor4f.Create(0, 0, 0, 1));
+    Shadow.ImageFilter := ShadowFilter;
+    if Shadow.ImageFilter <> nil then
+    begin
+      FContext.SaveLayer(nil, Shadow);
+      PaintAll(LineThrough, True);
+      FContext.Restore;
+    end;
+  end;
+  PaintAll(LineThrough, False);
   FContext.Restore;
 end;
 
@@ -800,8 +823,8 @@ begin
   Painter := TDecorationPainter.Create(nil, Text);
   if (Painter.FDecorations <> nil) and (Painter.FDecorations.Items.Size > 0) then
   begin
-    Painter.PaintAll(False, nil, False);
-    Painter.PaintAll(True, nil, False);
+    Painter.PaintAll(False, False);
+    Painter.PaintAll(True, False);
   end;
   Result := Painter.FBounds;
   Painter.Free;

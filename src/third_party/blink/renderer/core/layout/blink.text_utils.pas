@@ -19,7 +19,7 @@ function ComputeTextWidth(const Text: UnicodeString; Style: TComputedStyle): Sin
 implementation
 
 uses
-  blink.text_direction, blink.character, blink.font, blink.harfbuzz_shaper, blink.shape_result,
+  blink.text_direction, blink.character, blink.font, blink.font_description, blink.harfbuzz_shaper, blink.shape_result,
   blink.shape_result_spacing;
 
 function ComputeTextWidth(const Text: UnicodeString; Style: TComputedStyle): Single;
@@ -29,6 +29,7 @@ var
   Spacing: TShapeResultSpacing;
   Shaped: TShapeResult;
   First, Next: LongInt;
+  IsVertical: Boolean;
 begin
   Result := 0;
   if Text = '' then Exit;
@@ -39,6 +40,7 @@ begin
   if not BaseDirectionForString(Text, Direction) then Direction := TTextDirection.kLtr;
   Spacing := TShapeResultSpacing.Create(Normalized);
   Spacing.SetSpacing(Style.Font.Description^);
+  IsVertical := Style.Font.Description.Orientation <> kFontHorizontal;
   First := 1;
   while First <= Length(Normalized) do
   begin
@@ -47,7 +49,7 @@ begin
       while (Next <= Length(Normalized)) and (Normalized[Next] <> #32) do Inc(Next);
     OneWord := Copy(Normalized, First, Next - First);
     if not BaseDirectionForString(OneWord, WordDirection) then WordDirection := Direction;
-    Shaped := THarfBuzzShaper.Create(OneWord).Shape(Style.Font, WordDirection);
+    Shaped := THarfBuzzShaper.Create(OneWord, IsVertical).Shape(Style.Font, WordDirection);
     if Spacing.HasSpacing then Shaped.ApplySpacing(Spacing, First - 1);
     Result := Result + Shaped.Width;
     First := Next;

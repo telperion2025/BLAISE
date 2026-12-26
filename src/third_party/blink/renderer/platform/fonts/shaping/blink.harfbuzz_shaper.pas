@@ -30,8 +30,10 @@ type
   THarfBuzzShaper = record
   private
     FText: UnicodeString;
+    FIsWide: Boolean;
   public
-    class function Create(const Text: UnicodeString): THarfBuzzShaper; static;
+    { without IsWide, a text with only the letters of Latin-1 stands upright in vertical lines }
+    class function Create(const Text: UnicodeString; IsWide: Boolean = False): THarfBuzzShaper; static;
     { the characters from Start to End_, counted from 0. What is around them may have an influence }
     function Shape(Font: TFont; Direction: TTextDirection; Start, End_: LongInt): TShapeResult; overload;
     { Ranges are the segments, as TRunSegmenter gives them }
@@ -763,8 +765,9 @@ end;
 
 { ------------------------------------------------- THarfBuzzShaper --- }
 
-class function THarfBuzzShaper.Create(const Text: UnicodeString): THarfBuzzShaper;
+class function THarfBuzzShaper.Create(const Text: UnicodeString; IsWide: Boolean): THarfBuzzShaper;
 begin
+  Result.FIsWide := IsWide;
   Result.FText := Text;
 end;
 
@@ -774,8 +777,7 @@ var
   Segmenter: TRunSegmenter;
   Range: TRunSegmenterRange;
 begin
-  { in vertical lines these letters lie on their side, which only the segmenter knows }
-  if IsLatin1Text(SV(FText)) and (Font.Description.Orientation = kFontHorizontal) then
+  if not FIsWide and IsLatin1Text(SV(FText)) then
     Exit(Shape(Font, Direction, Start, End_, TRunSegmenterRange.Create(Start, End_, USCRIPT_LATIN),
       TShapeOptions.None));
   Shaping := TShaping.Create(FText, Font, Direction, Start, End_, TShapeOptions.None);

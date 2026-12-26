@@ -45,6 +45,9 @@ type
 { Size is that of an em in pixels. False if the font has no such glyph, or it is broken. A glyph such as the space has
   an empty path }
 function GlyphOutline(Font: TSkrifaFont; Glyph: TGlyphID; Size: Single; out Path: TGlyphPath): Boolean;
+{ what the table glyf has for it: the number of contours, its smallest x and y, its largest x and y... Empty if there is
+  no outline }
+function GlyphData(Font: TSkrifaFont; Glyph: TGlyphID): TFontData;
 
 implementation
 
@@ -205,6 +208,14 @@ begin
   if First = Last then Exit(True);
   Data := FGlyf.Slice(First, Last - First);
   Result := Data.Has(0, 10);
+end;
+
+function GlyphData(Font: TSkrifaFont; Glyph: TGlyphID): TFontData;
+var Scaler: TGlyfScaler;
+begin
+  Scaler := TGlyfScaler.Create(Font, 0);
+  if not Scaler.DataOf(Glyph, Result) then Result := TFontData.Create(nil, 0);
+  Scaler.Free;
 end;
 
 procedure TGlyfScaler.ScalePhantoms;

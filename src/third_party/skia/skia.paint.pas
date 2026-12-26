@@ -36,6 +36,8 @@ type
     class operator Initialize(var P: TSkPaint);
     { from 0 to 255, as the colour has it }
     function Alpha: Byte;
+    { whatever is drawn with it, everything stays as it was }
+    function DrawsNothing: Boolean;
     procedure SetAlpha(Value: Byte);
     procedure SetColor(Value: TSkColor);
     function StrokeRec(ResScale: Single = 1): TSkStrokeRec;
@@ -54,6 +56,12 @@ begin
   P.AntiAlias := False;
   P.Dither := False;
   P.BlendMode := kSkBlendSrcOver;
+end;
+
+function TSkPaint.DrawsNothing: Boolean;
+begin
+  Result := (BlendMode = kSkBlendDst) or (Alpha = 0) and (ColorFilter = nil) and (BlendMode in [kSkBlendSrcOver,
+    kSkBlendSrcATop, kSkBlendDstOut, kSkBlendDstOver, kSkBlendPlus]);
 end;
 
 function TSkPaint.Alpha: Byte;

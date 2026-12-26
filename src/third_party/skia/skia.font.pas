@@ -17,7 +17,7 @@ unit skia.font;
 
 interface
 
-uses base.memory.scoped_refptr, gfx.geometry, skrifa.font, skrifa.outline, skia.typeface;
+uses base.memory.scoped_refptr, gfx.geometry, skrifa.font, skrifa.bitmap, skrifa.outline, skia.matrix, skia.typeface;
 
 type
   { heights go down, so what is above the baseline is negative, but XHeight and
@@ -57,10 +57,14 @@ type
   end;
 
 function BoundsOfPath(const Path: TGlyphPath): TRectF;
+{ where the picture of a glyph goes, if its origin is at 0, 0 and the letters are changed by Remaining when they have
+  their size }
+function SkGlyphBitmapMatrix(Font: TSkrifaFont; const Bitmap: TGlyphBitmap; Size: Single;
+  const Remaining: TSkMatrix): TSkMatrix;
 
 implementation
 
-uses Math;
+uses Math, skia.rect;
 
 const
   { above this, glyphs are measured in the size after it }
@@ -84,6 +88,19 @@ begin
       if Y > Y1 then Y1 := Y;
     end;
   Result := TRectF.Create(X0, Y0, X1 - X0, Y1 - Y0);
+end;
+
+function SkGlyphBitmapMatrix(Font: TSkrifaFont; const Bitmap: TGlyphBitmap; Size: Single;
+  const Remaining: TSkMatrix): TSkMatrix;
+var ImageToSize, UnitsToSize: Single;
+begin
+  Result := Remaining;
+  ImageToSize := Size / Bitmap.Ppem;
+  UnitsToSize := Size / Font.UnitsPerEm;
+  Result.PreTranslate(Single(Bitmap.BearingX * UnitsToSize), -Single(Bitmap.BearingY * UnitsToSize));
+  Result.PreScale(ImageToSize, ImageToSize);
+  Result.PreTranslate(Bitmap.InnerBearingX, -Bitmap.InnerBearingY);
+  if Bitmap.IsFromBottom then Result.PreTranslate(0, -Bitmap.Height);
 end;
 
 constructor TSkFont.Create(ATypeface: TSkTypeface; ASize: Single);
@@ -116,9 +133,11 @@ begin
 end;
 
 function TSkFont.Width(Glyph: TSkGlyphID): Single;
-var Scale, InSize: Single;
+var Scale, InSize: Single; Bitmap: TGlyphBitmap;
 begin
   InSize := Canonical(Scale);
+  if FindGlyphBitmap(Typeface.Get.Font, Glyph, InSize, Bitmap) and Bitmap.HasAdvance then
+    Exit(Single(Bitmap.Advance * Single(InSize / Bitmap.Ppem)) * Scale);
   Result := Typeface.Get.Font.AdvanceWidth(Glyph, InSize) * Scale;
 end;
 
@@ -134,9 +153,16 @@ begin
 end;
 
 function TSkFont.Bounds(Glyph: TSkGlyphID): TRectF;
-var Outline: TGlyphPath; Scale, InSize, X0, Y0, X1, Y1, Extra: Single; Rect: TRectF;
+var Outline: TGlyphPath; Scale, InSize, X0, Y0, X1, Y1, Extra: Single; Rect: TRectF; Bitmap: TGlyphBitmap; R: TSkRect;
 begin
   InSize := Canonical(Scale);
+  if FindGlyphBitmap(Typeface.Get.Font, Glyph, InSize, Bitmap) then
+  begin
+    R := SkGlyphBitmapMatrix(Typeface.Get.Font, Bitmap, InSize, TSkMatrix.MakeAll(1, SkewX, 0, 0, 1, 0, 0, 0, 1))
+      .MapRect(TSkRect.MakeWH(Bitmap.Width, Bitmap.Height));
+    R := TSkRect.Make(R.RoundOut);
+    Exit(TRectF.Create(R.Left * Scale, R.Top * Scale, R.Width * Scale, R.Height * Scale));
+  end;
   if not GlyphOutline(Typeface.Get.Font, Glyph, InSize, Outline) then Exit(TRectF.Create(0, 0, 0, 0));
   SkewPath(Outline);
   Rect := BoundsOfPath(Outline);

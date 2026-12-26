@@ -738,6 +738,9 @@ begin
   Background.Geometry.ElementOffset := Offset - PartRect.Offset;
   Background.Geometry.PositioningSize := PartRect.Size;
   Background.Geometry.PositioningStyle := Part.Style;
+  { those of the part, which has none }
+  Background.Geometry.Border := Default(TPhysicalBoxStrut);
+  Background.Geometry.Padding := Default(TPhysicalBoxStrut);
   Background.Layers := LayersOf(Part.Style);
   Background.Color := BackgroundColorOf(Part.Style);
   Background.Paint(Rect);

@@ -20,13 +20,14 @@ uses
   outline_painter_unittest, page_fonts_unittest, pickle_unittest, platform_unittest, pr_time_unittest,
   rand_util_unittest, run_loop_unittest, run_segmenter_unittest, safe_numerics_unittest, scheme_host_port_unittest,
   scoped_refptr_unittest, scrolled_boxes_unittest, selector_checker_unittest, shape_result_unittest,
-  shaping_line_breaker_unittest, skia_aaclip_unittest, skia_path_unittest, skia_shapes_unittest, skrifa_unittest,
-  span_reader_unittest, span_writer_unittest, string_number_conversions_unittest, string_split_unittest,
-  string_util_unittest, style_cascade_unittest, style_engine_unittest, svg_image_unittest, svg_layout_unittest,
-  svg_parser_utilities_unittest, svg_path_unittest, table_layout_utils_unittest, text_break_iterator_unittest,
-  text_resource_decoder_unittest, time_unittest, time_zone_unittest, timer_unittest, token_unittest,
-  unguessable_token_unittest, url_canon_icu_unittest, url_canon_unittest, url_parse_unittest, url_util_unittest,
-  utf_string_conversions_unittest, utils_unittest, weak_ptr_unittest, wtf_unittest, xml_document_parser_unittest;
+  shaping_line_breaker_unittest, skia_aaclip_unittest, skia_path_unittest, skia_shapes_unittest,
+  skrifa_bitmap_unittest, skrifa_unittest, span_reader_unittest, span_writer_unittest,
+  string_number_conversions_unittest, string_split_unittest, string_util_unittest, style_cascade_unittest,
+  style_engine_unittest, svg_image_unittest, svg_layout_unittest, svg_parser_utilities_unittest, svg_path_unittest,
+  table_layout_utils_unittest, text_break_iterator_unittest, text_resource_decoder_unittest, time_unittest,
+  time_zone_unittest, timer_unittest, token_unittest, unguessable_token_unittest, url_canon_icu_unittest,
+  url_canon_unittest, url_parse_unittest, url_util_unittest, utf_string_conversions_unittest, utils_unittest,
+  weak_ptr_unittest, wtf_unittest, xml_document_parser_unittest;
 
 begin
   platform_unittest.RegisterTests;
@@ -89,6 +90,7 @@ begin
   skia_aaclip_unittest.RegisterTests;
   skia_path_unittest.RegisterTests;
   skia_shapes_unittest.RegisterTests;
+  skrifa_bitmap_unittest.RegisterTests;
   skrifa_unittest.RegisterTests;
   span_reader_unittest.RegisterTests;
   span_writer_unittest.RegisterTests;

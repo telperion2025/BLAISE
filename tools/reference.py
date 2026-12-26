@@ -30,8 +30,10 @@ SMOOTHING = """
     <edit name="rgba" mode="assign"><const>none</const></edit>
   </match>
 </fontconfig>"""
-# once letters are there and colours have changed
-BOXES = """Promise.all([document.fonts.ready, ...document.getAnimations().filter(
+# once letters are there and colours have changed. What moves for ever would look different each time, so it is shown as if
+# it had no animation: those come with milestone 4
+BOXES = """document.getAnimations().filter(a => a.effect.getComputedTiming().endTime === Infinity).forEach(a => a.cancel()),
+Promise.all([document.fonts.ready, ...document.getAnimations().filter(
     a => a instanceof CSSTransition).map(a => a.finished)]).then(() => JSON.stringify(
   [...document.querySelectorAll('body, body *')].map(e => {
     const r = e.getBoundingClientRect();

@@ -1139,8 +1139,8 @@ begin
     Kw.kSmaller, Kw.kLarger, Kw.kMath:
       begin
         Result.IsAbsolute := Parent.IsAbsolute;
-        if ID = Kw.kSmaller then Result.Value := Parent.Value / Single(1.2)
-        else if ID = Kw.kLarger then Result.Value := Parent.Value * Single(1.2)
+        if ID = Kw.kSmaller then Result.Value := Double(Parent.Value) / Double(1.2)
+        else if ID = Kw.kLarger then Result.Value := Double(Parent.Value) * Double(1.2)
         else if State.ParentStyle <> nil then Result.Value := Parent.Value * MathScriptScaleFactor(State);
       end;
   end;

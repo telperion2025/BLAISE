@@ -228,7 +228,7 @@ function MakeDrawRecordOp(const Rec: IPaintRecord; KeepsState: Boolean = True): 
 implementation
 
 uses
-  skia.blend_mode, skia.draw, skia.image_shader, skia.mask_blur, skia.pixmap, skia.scan_hair,
+  skia.blend_mode, skia.color_filter, skia.draw, skia.image_shader, skia.mask_blur, skia.pixmap, skia.scan_hair,
   skia.stroke;
 
 { ---- TPaintFlags ------------------------------------------------------------------- }
@@ -482,10 +482,16 @@ begin
         Layered.Color.A := 1;
       if FFlags.Looper[I].BlurSigma > 0 then
         Layered.Blur := TSkMaskBlur.Make(FFlags.Looper[I].BlurSigma, not FFlags.Looper[I].IsPostTransform);
-      Alpha := Layered.Color.A;
-      Layered.Color := FFlags.Looper[I].Color;
-      Layered.Color.A := Layered.Color.A * Alpha;
-      Layered.Shader := nil;
+      if FKind = kDrawTextOp then
+        { letters may be pictures, with colours of their own }
+        Layered.ColorFilter := SkMakeBlendColorFilter(FFlags.Looper[I].Color, kSkBlendSrcIn)
+      else
+      begin
+        Alpha := Layered.Color.A;
+        Layered.Color := FFlags.Looper[I].Color;
+        Layered.Color.A := Layered.Color.A * Alpha;
+        Layered.Shader := nil;
+      end;
     end;
     if FFlags.Looper[I].IsPostTransform then
     begin

@@ -181,6 +181,8 @@ begin
   Ellipsis := TLogicalLineItem.Create;
   Ellipsis.LayoutObject := Child.FindLayoutObject;
   Ellipsis.StyleVariant := TStyleVariant.kEllipsis;
+  if Info.UseFirstLineStyle then
+    Ellipsis.StyleVariant := TStyleVariant.kFirstLineEllipsis;
   Ellipsis.ShapeResult := Shape;
   Ellipsis.IsGeneratedText := True;
   Ellipsis.GeneratedText := Text;

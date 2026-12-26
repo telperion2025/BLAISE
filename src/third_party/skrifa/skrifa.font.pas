@@ -39,7 +39,7 @@ type
     FTableCount: LongInt;
     FCharacters, FVariants: TFontData;
     FKind: TMappingKind;
-    FHead, FHhea, FHmtx, FOS2, FPost: TFontData;
+    FHead, FHhea, FHmtx, FOS2, FPost, FCblc, FCbdt, FSbix: TFontData;
     FGlyphCount, FLongMetricCount: LongInt;
     FUnitsPerEm: Word;
     function GetHasGlyphMap: Boolean;
@@ -73,6 +73,10 @@ type
     property IsSymbol: Boolean read GetIsSymbol;
     property Head: TFontData read FHead;
     property OS2: TFontData read FOS2;
+    { of glyphs that are pictures }
+    property Cblc: TFontData read FCblc;
+    property Cbdt: TFontData read FCbdt;
+    property Sbix: TFontData read FSbix;
   end;
 
 { how many fonts there are in the file: 1, if it is no collection }
@@ -126,6 +130,9 @@ begin
   FHmtx := Table('hmtx');
   FOS2 := Table('OS/2');
   FPost := Table('post');
+  FCblc := Table('CBLC');
+  FCbdt := Table('CBDT');
+  FSbix := Table('sbix');
   FUnitsPerEm := FHead.U16(18);
   FGlyphCount := Table('maxp').U16(4);
   FLongMetricCount := FHhea.U16(34);

@@ -661,14 +661,14 @@ end;
 procedure TSkCanvas.DrawImageRect(const Image: ISkImage; const Src, Dst: TSkRect;
   const Sampling: TSkSampling; const Paint: TSkPaint; IsStrict: Boolean);
 begin
-  if not Dst.IsEmpty and not Src.IsEmpty and Dst.IsFinite and Src.IsFinite then
+  if not Dst.IsEmpty and not Src.IsEmpty and Dst.IsFinite and Src.IsFinite and not Paint.DrawsNothing then
     Draw.DrawImageRect(Image, Src, Dst, Sampling, Paint, IsStrict);
 end;
 
 procedure TSkCanvas.DrawGlyphs(const Font: TSkFont; Glyphs: PWord; Positions: PSkPoint;
   Count: LongInt; const Origin: TSkPoint; const Paint: TSkPaint);
 begin
-  if Count > 0 then
+  if (Count > 0) and not Paint.DrawsNothing then
     SkDrawGlyphs(Draw, Font, Glyphs, Positions, Count, Origin, Paint);
 end;
 

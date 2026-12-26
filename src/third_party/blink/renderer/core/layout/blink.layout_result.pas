@@ -24,8 +24,8 @@ type
   { those from kAtomicInline on have floats and margins of their own }
   TBoxType = (kNormalBox, kInlineBox, kAtomicInline, kFloating, kOutOfFlow, kBlockFlowRoot, kRenderedLegend);
 
-  { with what style it is drawn: the usual one, that of a first line, or the one of an ellipsis }
-  TStyleVariant = (kStandard, kFirstLine, kEllipsis);
+  { with what style it is drawn: the usual one, that of a first line, or for an ellipsis that of the block }
+  TStyleVariant = (kStandard, kFirstLine, kEllipsis, kFirstLineEllipsis);
 
   TPhysicalFragment = class;
   TPhysicalBoxFragment = class;
@@ -226,6 +226,8 @@ type
     function Line: TPhysicalLineBoxFragment;
   end;
 
+function StyleOfVariant(Of_: TLayoutObject; Variant: TStyleVariant): TComputedStyle;
+
 implementation
 
 uses blink.css_value_keywords, blink.css_property_names, blink.layout_style;
@@ -304,6 +306,14 @@ begin
   Result := IsBox and (TPhysicalBoxFragment(Self).BoxType = TBoxType.kOutOfFlow);
 end;
 
+function StyleOfVariant(Of_: TLayoutObject; Variant: TStyleVariant): TComputedStyle;
+begin
+  if (Variant in [TStyleVariant.kEllipsis, TStyleVariant.kFirstLineEllipsis]) and not Of_.IsLayoutBlockFlow and
+    (Of_.ContainingBlock <> nil) then
+    Of_ := Of_.ContainingBlock;
+  Result := Of_.StyleFor(Variant in [TStyleVariant.kFirstLine, TStyleVariant.kFirstLineEllipsis]);
+end;
+
 function TPhysicalFragment.IsFormattingContextRoot: Boolean;
 begin
   Result := IsBox and (TPhysicalBoxFragment(Self).BoxType >= TBoxType.kAtomicInline);
@@ -311,7 +321,7 @@ end;
 
 function TPhysicalFragment.Style: TComputedStyle;
 begin
-  Result := LayoutObject.StyleFor(StyleVariant = TStyleVariant.kFirstLine);
+  Result := StyleOfVariant(LayoutObject, StyleVariant);
 end;
 
 function TPhysicalFragment.LogicalSize(const Mode: TWritingDirectionMode): TLogicalSize;
@@ -337,7 +347,7 @@ end;
 
 function TFragmentItem.Style: TComputedStyle;
 begin
-  Result := LayoutObject.StyleFor(StyleVariant = TStyleVariant.kFirstLine);
+  Result := StyleOfVariant(LayoutObject, StyleVariant);
 end;
 
 function TFragmentItem.Text(Container: TPhysicalBoxFragment): UnicodeString;
