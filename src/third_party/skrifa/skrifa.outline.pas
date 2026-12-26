@@ -706,7 +706,9 @@ var
   I: LongInt;
 begin
   Path := Default(TGlyphPath);
-  if Font.Table('glyf').IsEmpty or Font.Table('loca').IsEmpty then
+  { glyf may well be there and empty, if no glyph has an outline }
+  if Font.Table('loca').IsEmpty or Font.Table('glyf').IsEmpty and
+    not (Font.Table('CFF ').IsEmpty and Font.Table('CFF2').IsEmpty) then
   begin
     if Font.Outlines = nil then Font.Outlines := TCffOutlines.Create(Font);
     Result := TCffOutlines(Font.Outlines).Draw(Glyph, Size, Path);
