@@ -27,7 +27,7 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `src/base/task/base.task.sequenced_task_runner.pas`, `base.task.single_thread_task_executor.pas` | `base/task/sequenced_task_runner.h`, `.cc`, `single_thread_task_runner.h`, `delayed_task_handle.h`, `single_thread_task_executor.h` | BSD |
 | `src/base/timer/base.timer.timer.pas`, `base.timer.elapsed_timer.pas` | `base/timer/timer.h`, `.cc`, `elapsed_timer.h`, `.cc` | BSD |
 | `src/base/third_party/nspr/base.third_party.nspr.prtime.pas` | `base/third_party/nspr/prtime.h`, `.cc` | Mozilla's, MPL 2.0: `licences/nspr.txt` |
-| `src/cc/paint/cc.paint_image.pas` | `cc/paint/draw_image.cc`, `paint_op.cc`, `paint_flags.cc`, `paint_shader.cc`, `cc/tiles/mipmap_util.cc`, `software_image_decode_cache.cc`, `software_image_decode_cache_utils.cc` | BSD |
+| `src/cc/paint/cc.paint_image.pas` | `cc/paint/draw_image.cc`, `paint_op.cc`, `paint_flags.cc`, `paint_shader.cc`, `cc/tiles/mipmap_util.cc`, `software_image_decode_cache.cc`, `software_image_decode_cache_utils.cc`, `cc/raster/task_graph_work_queue.cc` | BSD |
 | `src/cc/paint/cc.paint_op_buffer.pas` | `cc/paint/paint_op.cc`, `paint_op_buffer.cc`, `paint_op_buffer_iterator.cc`, `paint_flags.cc`, `paint_shader.cc`, `scoped_raster_flags.cc`, `draw_looper.cc`, `display_item_list.cc`; and Skia's `src/shaders/SkPictureShader.cpp`: `licences/skia.txt` | BSD |
 | `src/cc/paint/cc.paint_filter.pas` | `cc/paint/paint_filter.cc`; and Skia's `src/effects/imagefilters/SkPictureImageFilter.cpp`, `SkImageImageFilter.cpp`, `src/core/SkImageFilterTypes.cpp`: `licences/skia.txt` | BSD |
 | `src/third_party/modp_b64/modp_b64.pas` | `third_party/modp_b64/modp_b64.h`, `.cc` | Nick Galbreath's, a BSD one: `licences/modp_b64.txt` |
@@ -247,7 +247,12 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `platform/graphics/blink.graphics_context.pas` | `platform/graphics/graphics_context.*`. BSD: `licences/blink-apple.txt` |
 | `platform/graphics/blink.image.pas` | `platform/graphics/image.cc`, `bitmap_image.cc`, `generated_image.cc`, `gradient_generated_image.cc`, `image_orientation.cc`. BSD: `licences/blink-apple.txt` |
 | `platform/graphics/paint/blink.paint_property_nodes.pas` | `platform/graphics/paint/` `*_paint_property_node.*`, `property_tree_state.*`, `geometry_mapper.cc`, `geometry_mapper_transform_cache.cc`. BSD |
-| `platform/graphics/paint/blink.paint_artifact.pas` | `platform/graphics/paint/paint_chunker.cc`, `paint_controller.cc`, `drawing_display_item.h`, `platform/graphics/compositing/paint_chunks_to_cc_layer.cc`, `chunk_to_layer_mapper.cc`, `cc/tiles/picture_layer_tiling.cc`, `cc/raster/raster_source.cc`. BSD |
+| `platform/graphics/paint/blink.paint_artifact.pas` | `platform/graphics/paint/paint_chunker.cc`, `paint_controller.cc`, `drawing_display_item.h`, `platform/graphics/compositing/paint_chunks_to_cc_layer.cc`, `chunk_to_layer_mapper.cc`. BSD |
+| `platform/graphics/paint/blink.cull_rect.pas` | `platform/graphics/paint/cull_rect.*`. BSD |
+| `platform/graphics/compositing/blink.pending_layer.pas` | `platform/graphics/compositing/pending_layer.*`, the class Layerizer of `paint_artifact_compositor.cc`. BSD |
+| `platform/graphics/compositing/blink.property_tree_manager.pas` | `platform/graphics/compositing/property_tree_manager.*`, `paint_artifact_compositor.cc`, `content_layer_client_impl.cc`, `adjust_mask_layer_geometry.cc`. BSD |
+| `platform/graphics/compositing/blink.layer_drawing.pas` | `cc/trees/draw_property_utils.cc`, `cc/layers/picture_layer_impl.cc`, `solid_color_layer_impl.cc`, `render_surface_impl.cc`, `tile_based_layer_impl.h`, `cc/tiles/picture_layer_tiling.cc`, `tile_size_calculator.cc`, `tiling_coverage_iterator.h`, `cc/base/tiling_data.cc`, `cc/raster/raster_source.cc`, `components/viz/service/display/software_renderer.cc`. BSD |
+| `core/paint/blink.compositing_reason_finder.pas` | `paint/compositing/compositing_reason_finder.*` and parts of `paint/paint_layer.cc`. LGPL 2, BSD |
 | `platform/geometry/blink.float_rounded_rect.pas` | `platform/geometry/float_rounded_rect.*`, `infinite_int_rect.h`. BSD |
 | `platform/fonts/shaping/blink.shape_result_bloberizer.pas` | `platform/fonts/shaping/shape_result_bloberizer.cc`, `platform/fonts/font.cc`. LGPL 2 |
 | `core/css/blink.css_length_resolver.pas` | `css_length_resolver.h`, `.cc`, `css_value_clamping_utils.h`, `.cc`, and the units of `css_primitive_value.h`, `.cc`. LGPL 2, BSD |
@@ -349,6 +354,11 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/svg/graphics/filters/blink.svg_filter_builder.pas` | `svg/graphics/filters/svg_filter_builder.cc`, `svg_fe_image.cc`, `svg/svg_filter_element.cc`, `svg_filter_primitive_standard_attributes.cc`, `svg_fe_*_element.cc`. LGPL 2 |
 | `platform/graphics/filters/blink.filter_effect.pas` | `platform/graphics/filters/`, `platform/graphics/interpolation_space.cc`. LGPL 2, BSD |
 | `platform/graphics/blink.compositor_filter_operations.pas` | `platform/graphics/compositor_filter_operations.*`, `cc/paint/filter_operation.cc`, `filter_operations.cc`, `render_surface_filters.cc`. BSD |
+| `tests/test_paint_artifact.pas` | `platform/testing/test_paint_artifact.*`, `paint_property_test_helpers.*`. BSD |
+| `tests/pending_layer_unittest.pas` | `platform/graphics/compositing/pending_layer_test.cc`. BSD |
+| `tests/paint_artifact_compositor_unittest.pas` | `platform/graphics/compositing/paint_artifact_compositor_test.cc`. BSD |
+| `tests/compositing_reason_finder_unittest.pas` | `paint/compositing/compositing_reason_finder_test.cc`. BSD |
+| `tests/rect_unittest.pas` | `ui/gfx/geometry/rect_unittest.cc`, `rect_f_unittest.cc`. BSD |
 | `tests/filters_unittest.pas` | `cc/paint/filter_operations_unittest.cc`, `platform/graphics/filters/fe_composite_test.cc`. BSD |
 | `core/paint/blink.fragment_painter.pas` | `paint/box_fragment_painter.cc`, `inline_box_fragment_painter.cc`, `paint_layer_painter.cc`, `scoped_paint_state.cc`, `replaced_painter.cc`, `view_painter.cc`. BSD: `licences/blink-apple.txt` |
 | `core/paint/blink.nine_piece_image_grid.pas`, `blink.nine_piece_image_painter.pas` | `paint/nine_piece_image_grid.*`, `nine_piece_image_painter.cc`, `css/resolver/css_to_style_map.cc`, `style/nine_piece_image.*`. BSD, LGPL 2 |

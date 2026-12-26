@@ -252,7 +252,8 @@ function TEmbeddedPage.IsFromElsewhere: Boolean;
 var
   Url, Base: TGURL;
 begin
-  if FOwner.HasTagName(kIframeTag) and FOwner.HasAttribute(TQualifiedName(kSrcdocAttr)) or (EmbeddedUrl(FOwner) = '') then
+  if FOwner.HasTagName(kIframeTag) and FOwner.HasAttribute(TQualifiedName(kSrcdocAttr)) or
+    (EmbeddedUrl(FOwner) = '') then
     Exit(False);
   Url := FOuter.CompleteUrl(EmbeddedUrl(FOwner));
   Base := FOuter.BaseUrl;

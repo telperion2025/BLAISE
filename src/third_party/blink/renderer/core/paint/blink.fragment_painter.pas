@@ -1039,7 +1039,8 @@ function HasVisibleContent(AnObject: TLayoutObject): Boolean;
 var
   Child: TLayoutObject;
 begin
-  if AnObject.Style.Visibility = Kw.kVisible then
+  if (AnObject.Style.Visibility = Kw.kVisible) or (AnObject.PaintData <> nil) and (PaintOf(AnObject).Filter <> nil)
+    and PaintOf(AnObject).Filter.HasReferenceFilter then
     Exit(True);
   Child := AnObject.FirstChild;
   while Child <> nil do

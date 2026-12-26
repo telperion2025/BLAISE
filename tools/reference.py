@@ -30,9 +30,19 @@ SMOOTHING = """
     <edit name="rgba" mode="assign"><const>none</const></edit>
   </match>
 </fontconfig>"""
-# once letters are there and colours have changed. What moves for ever would look different each time, so it is shown as if
-# it had no animation: those come with milestone 4
-BOXES = """document.getAnimations().filter(a => a.effect.getComputedTiming().endTime === Infinity).forEach(a => a.cancel()),
+# all is laid out once more, as what arrives late can leave traces. Then once letters are there and
+# colours have changed. What moves for ever would look different each time, so it is shown as if it had no
+# animation: those come with milestone 4
+BOXES = """(h => {
+  if (!h || !h.style) return;
+  const old = h.getAttribute('style'), focused = document.activeElement;
+  h.style.display = 'none';
+  h.getBoundingClientRect();
+  if (old === null) h.removeAttribute('style'); else h.setAttribute('style', old);
+  h.getBoundingClientRect();
+  if (focused && focused !== document.activeElement) focused.focus();
+})(document.documentElement),
+document.getAnimations().filter(a => a.effect.getComputedTiming().endTime === Infinity).forEach(a => a.cancel()),
 Promise.all([document.fonts.ready, ...document.getAnimations().filter(
     a => a instanceof CSSTransition).map(a => a.finished)]).then(() => JSON.stringify(
   [...document.querySelectorAll('body, body *')].map(e => {
@@ -156,6 +166,10 @@ class Chromium:
         self.p = subprocess.Popen(
             [exe, '--remote-debugging-pipe', '--no-sandbox', '--disable-gpu', '--hide-scrollbars',
              '--force-device-scale-factor=1', '--disable-lcd-text', '--font-render-hinting=none',
+             # what arrives late is not to be drawn on its own, as edges can then look a little different each time
+             '--disable-partial-raster',
+             # one picture may be made smaller from another that is ready: that is not to be a matter of luck
+             '--num-raster-threads=1',
              # pages may ask for things elsewhere, and are to get nothing
              '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
              f'--user-data-dir={self.home.name}', 'about:blank'],

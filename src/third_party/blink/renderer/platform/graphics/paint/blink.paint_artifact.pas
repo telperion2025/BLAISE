@@ -1,9 +1,8 @@
 { blink.paint_artifact - all that is drawn on a page, in order, each with its place in the three trees of
   blink.cull_rect, blink.paint_property_nodes; and how it becomes one list of steps for Skia. After Chromium 150's
   third_party/blink/renderer/platform/graphics/paint/paint_chunker.cc, paint_controller.cc and drawing_display_item.h,
-  and platform/graphics/compositing/paint_chunks_to_cc_layer.cc and chunk_to_layer_mapper.cc. The tiles are after
-  cc/tiles/picture_layer_tiling.cc and cc/raster/raster_source.cc. Copyright 2014-2024 The Chromium Authors. Pascal
-  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+  and platform/graphics/compositing/paint_chunks_to_cc_layer.cc and chunk_to_layer_mapper.cc. Copyright
+  2014-2024 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
 
   What is different here:
   - Nothing is kept for the next time.
@@ -119,9 +118,6 @@ type
     { what is drawn next cannot be seen }
     property IsInvisible: Boolean read FIsInvisible write SetInvisible;
   end;
-
-{ draws the list as Chromium does, in tiles: how colours are dithered depends on them }
-procedure RasterInTiles(List: TDisplayItemList; const Pixmap: TSkPixmap);
 
 implementation
 
@@ -809,61 +805,6 @@ begin
   EndTransform;
   UpdateEffectBounds(B.Bounds, FCurrent.Transform);
   PopState;
-end;
-
-{ --- the tiles --- }
-
-procedure RasterInTiles(List: TDisplayItemList; const Pixmap: TSkPixmap);
-const
-  kTileSize = 256;
-  { they overlap by a pixel on each side }
-  kStep = kTileSize - 2;
-
-  function TileCount(Size: LongInt): LongInt;
-  begin
-    Result := 1;
-    if Size > kTileSize then
-      Result := 1 + (Size - 3) div kStep;
-  end;
-
-  function TileSize(Start, Whole: LongInt): LongInt;
-  begin
-    Result := Whole - Start;
-    if Result > kTileSize then
-      Result := kTileSize;
-  end;
-
-var
-  Tile: TSkBitmap;
-  Canvas: TSkCanvas;
-  I, J, X, Y, Width, Height, Row, FromX: LongInt;
-begin
-  for J := 0 to TileCount(Pixmap.Height) - 1 do
-    for I := 0 to TileCount(Pixmap.Width) - 1 do
-    begin
-      X := I * kStep;
-      Y := J * kStep;
-      Width := TileSize(X, Pixmap.Width);
-      Height := TileSize(Y, Pixmap.Height);
-      Tile.Allocate(Width, Height);
-      Canvas := TSkCanvas.Create(Tile.Pixmap);
-      try
-        Canvas.Translate(-X, -Y);
-        List.Raster(Canvas, 0, List.BackdropAt);
-      finally
-        Canvas.Free;
-      end;
-      FromX := Ord(I > 0);
-      for Row := Ord(J > 0) to Height - 1 do
-        Move(Tile.Pixmap.Addr32(FromX, Row)^, Pixmap.Addr32(X + FromX, Y + Row)^, (Width - FromX) * 4);
-    end;
-  if List.BackdropAt < List.StepCount then
-  begin
-    { Chromium puts such pages together from layers }
-    Canvas := TSkCanvas.Create(Pixmap);
-    List.Raster(Canvas, List.BackdropAt, List.StepCount);
-    Canvas.Free;
-  end;
 end;
 
 end.

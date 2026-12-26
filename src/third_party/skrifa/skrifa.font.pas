@@ -75,6 +75,8 @@ type
     property OS2: TFontData read FOS2;
     { of glyphs that are pictures }
     property Cblc: TFontData read FCblc;
+    { and not only pictures }
+    function HasOutlines: Boolean;
     property Cbdt: TFontData read FCbdt;
     property Sbix: TFontData read FSbix;
   end;
@@ -194,6 +196,11 @@ begin
     FKind := Kind;
     FCharacters := Subtable;
   end;
+end;
+
+function TSkrifaFont.HasOutlines: Boolean;
+begin
+  Result := not Table('glyf').IsEmpty or not Table('CFF ').IsEmpty or not Table('CFF2').IsEmpty;
 end;
 
 function TSkrifaFont.GetHasGlyphMap: Boolean;

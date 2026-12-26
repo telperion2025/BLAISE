@@ -51,7 +51,7 @@ implementation
 
 uses base.strings.string_view, icu.uscript, icu.casemap, blink.string_functions, blink.layout_locale, blink.character,
   blink.font_description, blink.simple_font_data, blink.han_kerning, harfbuzz.unicode, harfbuzz.buffer, harfbuzz.layout,
-  harfbuzz.shaper, harfbuzz.shape, harfbuzz.tag;
+  blink.font_metrics, harfbuzz.shaper, harfbuzz.shape, harfbuzz.tag;
 
 class function TShapeOptions.None: TShapeOptions;
 begin
@@ -578,6 +578,13 @@ begin
   end;
 end;
 
+{ to a whole number of 65536ths }
+procedure RoundPosition(var Value: LongInt);
+begin
+  if Value and $FFFF <> 0 then
+    Value := LRoundF(Single(Value) / 65536) * 65536;
+end;
+
 procedure TShaping.ShapeRange(const Features: THbFeatures; Ranges: TFontDataForRangeSet;
   const Language: RawByteString);
 var
@@ -602,6 +609,14 @@ begin
   FBuffer.Direction := Direction;
   HbShape(FCurrentFont.PlatformData.GetHarfBuzzFace.GetScaledFont(Ranges.Ranges, HbIsVertical(Direction),
     FFont.Description.SpecifiedSize), FBuffer, All);
+  if FCurrentFont.SkFont.IsOnWholePixels then
+    for I := 0 to FBuffer.Len - 1 do
+    begin
+      RoundPosition(FBuffer.Pos[I].XOffset);
+      RoundPosition(FBuffer.Pos[I].YOffset);
+      RoundPosition(FBuffer.Pos[I].XAdvance);
+      RoundPosition(FBuffer.Pos[I].YAdvance);
+    end;
 end;
 
 function CanvasRotationForRun(Orientation: TFontOrientation; Render: TRenderOrientation;

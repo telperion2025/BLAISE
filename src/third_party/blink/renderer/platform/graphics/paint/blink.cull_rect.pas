@@ -159,17 +159,24 @@ var
   Last, Next: TPropertyState;
   NeedsExpansion: Boolean;
   I, Distance: LongInt;
+  Filtered: TClipNode;
 begin
   Result.FIsInfinite := True;
   Result.FHasBounds := False;
   Result.FRect := TRect.Create(0, 0, 0, 0);
   Scrollings := nil;
   NeedsExpansion := False;
+  { what a filter moves can come from anywhere }
+  Filtered := Destination.Clip.NearestMovingFilterClip;
+  if Filtered <> nil then
+    Last := TPropertyState.Create(Filtered.MovingFilter.Space, Filtered, Root.Effect)
+  else
+    Last := Root;
   Node := Destination.Transform;
-  while Node <> Root.Transform do
+  while Node <> Last.Transform do
   begin
     { it is not in the page }
-    if Node = nil then
+    if (Node = nil) or Node.Matrix.HasPerspective then
       Exit;
     if Node.Scroll <> nil then
       Insert(Node, Scrollings, 0)
@@ -177,7 +184,6 @@ begin
       NeedsExpansion := True;
     Node := Node.Parent;
   end;
-  Last := Root;
   for I := 0 to High(Scrollings) do
   begin
     Next := TPropertyState.Create(Scrollings[I].Parent, Scrollings[I].Scroll.OverflowClip, Root.Effect);

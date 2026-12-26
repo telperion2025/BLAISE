@@ -7,9 +7,9 @@
   licences/skia.txt.
 
   What is different here:
-  - Glyphs are never moved to whole pixels: the instructions in a font for that
-    don't run, and widths keep their fractions. So Edging, Hinting and Subpixel
-    are not there.
+  - The outlines of glyphs are never changed to fit whole pixels: the instructions
+    in a font for that don't run, and widths keep their fractions. So Edging and
+    Hinting are not there. IsOnWholePixels is the opposite of Subpixel.
   - What Embolden adds is only estimated in Bounds. }
 unit skia.font;
 
@@ -42,6 +42,8 @@ type
     Size, SkewX: Single;
     { bold, though the font isn't }
     Embolden: Boolean;
+    { glyphs are not drawn at parts of a pixel }
+    IsOnWholePixels: Boolean;
     constructor Create(ATypeface: TSkTypeface; ASize: Single);
     function UnicharToGlyph(C: LongWord): TSkGlyphID;
     function Width(Glyph: TSkGlyphID): Single;
@@ -109,6 +111,7 @@ begin
   Size := ASize;
   SkewX := 0;
   Embolden := False;
+  IsOnWholePixels := False;
 end;
 
 function TSkFont.Canonical(out Scale: Single): Single;

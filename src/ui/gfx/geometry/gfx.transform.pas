@@ -189,12 +189,6 @@ end;
 
 class function TTransform.Affine(A, B, C, D, E, F: Double): TTransform;
 begin
-  if (B = 0) and (C = 0) then
-  begin
-    Result := Scaling(A, D);
-    Result.FTranslation := TVector2dF.Create(E, F);
-    Exit;
-  end;
   Result := ColMajor([A, B, 0, 0, C, D, 0, 0, 0, 0, 1, 0, E, F, 0, 1]);
 end;
 

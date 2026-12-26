@@ -1266,7 +1266,8 @@ end;
 
 function TLayoutBox.IsScrollContainer: Boolean;
 begin
-  Result := FHasNonVisibleOverflow and Style.IsScrollContainer;
+  { what cannot be scrolled is cut off instead }
+  Result := not IsReplaced and FHasNonVisibleOverflow and Style.IsScrollContainer;
 end;
 
 { --- TLayoutBlock --- }

@@ -13,8 +13,9 @@ unit blink.property_tree_manager;
 interface
 
 uses
-  cc.paint_op_buffer, gfx.geometry, skia.blend_mode, skia.color, skia.path, skia.rrect, blink.compositor_filter_operations,
-  blink.paint_artifact, blink.paint_property_nodes, blink.pending_layer;
+  cc.paint_op_buffer, gfx.geometry, skia.blend_mode, skia.color, skia.path, skia.rrect,
+  blink.compositor_filter_operations, blink.paint_artifact, blink.paint_property_nodes,
+  blink.pending_layer;
 
 type
   { why something is drawn on pixels of its own first. For the last two it is not, if it is a single layer }

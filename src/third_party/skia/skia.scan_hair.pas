@@ -22,9 +22,11 @@ type
 
 { lines from each point to the next one }
 procedure SkHairLine(P: PSkPoint; Count: LongInt; Clip: PSkIRect; Blitter: TSkBlitter);
-procedure SkAntiHairLine(P: PSkPoint; Count: LongInt; Clip: PSkIRect; Blitter: TSkBlitter);
+{ Parts: when what may be drawn on is not all of Clip }
+procedure SkAntiHairLine(P: PSkPoint; Count: LongInt; Clip: PSkIRect; Blitter: TSkBlitter;
+  const Parts: TSkIRects = nil);
 procedure SkHairPath(const Raw: TSkPathRaw; Clip: PSkIRect; Blitter: TSkBlitter; Cap: TSkStrokeCap;
-  AntiAlias: Boolean);
+  AntiAlias: Boolean; const Parts: TSkIRects = nil);
 procedure SkHairRect(const Rect: TSkRect; const Clip: TSkIRect; Blitter: TSkBlitter);
 
 procedure SkFillIRect(const R: TSkIRect; const Clip: TSkIRect; Blitter: TSkBlitter);
@@ -393,13 +395,14 @@ begin
   Clipping.Free;
 end;
 
-procedure SkAntiHairLine(P: PSkPoint; Count: LongInt; Clip: PSkIRect; Blitter: TSkBlitter);
+procedure SkAntiHairLine(P: PSkPoint; Count: LongInt; Clip: PSkIRect; Blitter: TSkBlitter;
+  const Parts: TSkIRects);
 var
   Fixed, ClipBounds: TSkRect;
   Pts: array[0..1] of TSkPoint;
   I: LongInt;
   X0, Y0, X1, Y1: TSkFDot6;
-  R: TSkIRect;
+  R, Part, LineRect: TSkIRect;
   LineClip: PSkIRect;
 begin
   if (Clip <> nil) and Clip^.IsEmpty then
@@ -428,6 +431,16 @@ begin
         SkFDot6Ceil(SkMax(X0, X1)) + 1, SkFDot6Ceil(SkMax(Y0, Y1)) + 1);
       if not TSkIRect.Intersects(Clip^, R) then
         Continue;
+      if Parts <> nil then
+      begin
+        for Part in Parts do
+        begin
+          LineRect := R;
+          if LineRect.Intersect(Part) then
+            DoAntiHairLine(X0, Y0, X1, Y1, @LineRect, Blitter);
+        end;
+        Continue;
+      end;
       if Clip^.Contains(R) then
         LineClip := nil
       else
@@ -451,6 +464,7 @@ type
   { where the lines go }
   THairTarget = record
     Clip: PSkIRect;
+    Parts: TSkIRects;
     Inset, Outset: TSkRect;
     Blitter: TSkBlitter;
     AntiAlias: Boolean;
@@ -466,7 +480,7 @@ type
 procedure THairTarget.Lines(P: PSkPoint; Count: LongInt; AClip: PSkIRect);
 begin
   if AntiAlias then
-    SkAntiHairLine(P, Count, AClip, Blitter)
+    SkAntiHairLine(P, Count, AClip, Blitter, Parts)
   else
     SkHairLine(P, Count, AClip, Blitter);
 end;
@@ -701,7 +715,7 @@ begin
 end;
 
 procedure SkHairPath(const Raw: TSkPathRaw; Clip: PSkIRect; Blitter: TSkBlitter; Cap: TSkStrokeCap;
-  AntiAlias: Boolean);
+  AntiAlias: Boolean; const Parts: TSkIRects);
 var
   Target: THairTarget;
   Iter: TSkPathIter;
@@ -724,6 +738,7 @@ begin
   if Raw.IsEmpty then
     Exit;
   Target.Clip := Clip;
+  Target.Parts := Parts;
   Target.Blitter := Blitter;
   Target.AntiAlias := AntiAlias;
   if Clip <> nil then

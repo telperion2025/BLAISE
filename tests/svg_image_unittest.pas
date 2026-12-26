@@ -12,8 +12,8 @@ procedure RegisterTests;
 implementation
 
 uses
-  SysUtils, gfx.geometry, blaise.testing, blink.heap, blink.image, blink.image_resource, blink.paint_artifact,
-  blink.svg_image, cc.paint_image, cc.paint_op_buffer, skia.blend_mode, skia.pixmap;
+  SysUtils, gfx.geometry, blaise.testing, blink.heap, blink.image, blink.image_resource,
+  blink.svg_image, cc.paint_image, cc.paint_op_buffer, skia.blend_mode, skia.canvas, skia.pixmap;
 
 const
   kSpace = 'xmlns=''http://www.w3.org/2000/svg''';
@@ -35,6 +35,7 @@ var
   Recorder: TPaintRecorder;
   List: TDisplayItemList;
   Bitmap: TSkBitmap;
+  Canvas: TSkCanvas;
   Place: TRectF;
 begin
   Holder.Obj := Image;
@@ -47,7 +48,9 @@ begin
     List.Push(MakeDrawRecordOp(Recorder.Finish, True));
     List.EndPaintOfUnpaired(TRect.Create(0, 0, Size, Size));
     Bitmap.Allocate(Size, Size);
-    RasterInTiles(List, Bitmap.Pixmap);
+    Canvas := TSkCanvas.Create(Bitmap.Pixmap);
+    List.Raster(Canvas);
+    Canvas.Free;
   finally
     Recorder.Free;
     List.Free;

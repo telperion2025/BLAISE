@@ -971,8 +971,10 @@ begin
     Exit(kPartialCombine);
   end;
   { a convex shape needs both its sides, even if they are at the same place }
+{$ifndef SK_LEGACY_ALPHA_RUNS}
   if not CanCullToTheRight then
     Exit;
+{$endif}
   if Edge^.FirstY = Last^.FirstY then
   begin
     if Edge^.LastY = Last^.LastY then
@@ -1025,8 +1027,10 @@ begin
       Exit;
     Exit(kPartialCombine);
   end;
+{$ifndef SK_LEGACY_ALPHA_RUNS}
   if not CanCullToTheRight then
     Exit;
+{$endif}
   if Alike(Edge^.UpperY, Last^.UpperY) then
   begin
     if Alike(Edge^.LowerY, Last^.LowerY) then

@@ -33,7 +33,8 @@ type
     { lengths of dashes and gaps in turn, and how far into them the line starts. False when there
       are no such dashes, and then the line has no gaps }
     function Init(const Intervals: array of Single; Phase: Single): Boolean;
-    function IsNone: Boolean; inline;
+    function IsNone: Boolean;
+    function IntervalCount: LongInt; inline;
     { False, and Dst is empty, when Src is to stay as it is. Where the dashes are outlines
       already, Rec becomes one that fills }
     function FilterPath(var Dst: TSkPathBuilder; const Src: TSkPath; var Rec: TSkStrokeRec;
@@ -187,6 +188,11 @@ begin
     end;
   end;
   Result := True;
+end;
+
+function TSkDash.IntervalCount: LongInt;
+begin
+  Result := Length(FIntervals);
 end;
 
 function TSkDash.IsNone: Boolean;

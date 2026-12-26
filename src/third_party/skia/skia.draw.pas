@@ -598,7 +598,7 @@ begin
   if (Paint.ColorFilter = nil) and IsSprite(M, P.Width, P.Height, Sampling, Paint.AntiAlias) then
   begin
     Place := TSkIRect.MakeXYWH(SkRoundToInt(M.TransX), SkRoundToInt(M.TransY), P.Width, P.Height);
-    if Clip^.IsRect or Clip^.QuickContains(Place) then
+    if Clip^.IsWhole or Clip^.QuickContains(Place) then
     begin
       Blitter := SkCreateSpriteBlitter(Dst, Paint, P, Place.Left, Place.Top);
       Clip^.FillIRect(Place, Blitter);

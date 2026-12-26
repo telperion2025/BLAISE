@@ -152,13 +152,23 @@ end;
 function SticksToScroller(AnObject: TLayoutObject): Boolean;
 var
   Style: TComputedStyle;
-  Scroller: TLayoutObject;
+  Around, Scroller: TLayoutObject;
   Fragment: TPhysicalBoxFragment;
   Area, Shown: TPhysicalSize;
 begin
   Style := AnObject.Style;
   if not HasStickyPosition(Style) then
     Exit(False);
+  { in a box that stays where it is it does not move either }
+  Around := AnObject;
+  while (Around <> nil) and not (Around is TLayoutView) do
+  begin
+    if IsFixedToView(Around) then
+      Exit(False);
+    if (Around <> AnObject) and (Around is TLayoutBox) and TLayoutBox(Around).IsScrollContainer then
+      Break;
+    Around := Around.Container;
+  end;
   Scroller := StickyScroller(AnObject);
   if (Scroller = nil) or (PaintOf(Scroller) = nil) or (PaintOf(Scroller).Fragment = nil) then
     Exit(False);
@@ -180,6 +190,8 @@ var
   Layer: TPaintLayer;
 begin
   Result := [];
+  if PaintOf(AnObject) = nil then
+    Exit;
   Style := AnObject.Style;
   if IsLeafOf3dScene(AnObject) then
     Include(Result, kTransform3DSceneLeafReason);

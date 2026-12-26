@@ -255,13 +255,14 @@ begin
     Result := (Size = 26) and ReadFrameControl(Offset)
   else if (Kind = 'gAMA') and (Size = 4) and not FHasImageData and not FHasGamma then
   begin
-    FGamma := Single(Long(Offset)) / 100000;
+    { multiplied, as dividing by 100000 would not give quite the same }
+    FGamma := Single(Long(Offset)) * Single(0.00001);
     FHasGamma := True;
   end
   else if (Kind = 'cHRM') and (Size = 32) and not FHasImageData and not FHasPrimaries then
   begin
     for I := 0 to High(FPrimaries) do
-      FPrimaries[I] := Single(Long(Offset + I * 4)) / 100000;
+      FPrimaries[I] := Single(Long(Offset + I * 4)) * Single(0.00001);
     FHasPrimaries := True;
   end
   else if (Kind = 'sRGB') and (Size = 1) and not FHasImageData then

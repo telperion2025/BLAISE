@@ -72,6 +72,8 @@ type
   protected
     { a list in a list draws pictures by the short way too, but not one that is a pattern }
     procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); virtual; abstract;
+    { how many paths a graphics card would find hard }
+    function SlowPaths: LongInt; virtual;
   public
     property Kind: TPaintOpKind read FKind;
   end;
@@ -84,6 +86,7 @@ type
     procedure RasterWithAlpha(Canvas: TSkCanvas; IsPattern: Boolean; Alpha: Single);
     procedure RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint);
       virtual; abstract;
+    function SlowPaths: LongInt; override;
   public
     constructor Create(const Flags: TPaintFlags);
     property Flags: TPaintFlags read FFlags;
@@ -110,7 +113,7 @@ type
   TPaintOpBuffer = class(TInterfacedObject, IPaintRecord)
   private
     FOps: array of TPaintOp;
-    FCount: LongInt;
+    FCount, FSlowPaths: LongInt;
     function GetOp(Index: LongInt): TPaintOp; inline;
     { Indices: of those that are to be drawn; nil for all }
     procedure PlaybackSome(Canvas: TSkCanvas; IsPattern, KeepsState: Boolean; Indices: PLongInt;
@@ -642,6 +645,7 @@ type
     FOp: TSkClipOp;
   protected
     procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+    function SlowPaths: LongInt; override;
   end;
 
   TDrawColorOp = class(TPaintOp)
@@ -683,6 +687,7 @@ type
   private
     FPath: TSkPath;
   protected
+    function SlowPaths: LongInt; override;
     procedure RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint); override;
   end;
 
@@ -690,6 +695,7 @@ type
   private
     FA, FB: TSkPoint;
   protected
+    function SlowPaths: LongInt; override;
     procedure RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint); override;
   end;
 
@@ -716,6 +722,7 @@ type
     FKeepsState: Boolean;
   protected
     procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+    function SlowPaths: LongInt; override;
   end;
 
 procedure TSaveOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
@@ -788,6 +795,46 @@ end;
 procedure TClipRRectOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
 begin
   Canvas.ClipRRect(FRRect, FAntiAlias, FOp);
+end;
+
+function TPaintOp.SlowPaths: LongInt;
+begin
+  Result := 0;
+end;
+
+function TPaintOpWithFlags.SlowPaths: LongInt;
+begin
+  Result := Ord(not FFlags.Paint.Dash.IsNone);
+end;
+
+function TClipPathOp.SlowPaths: LongInt;
+begin
+  Result := Ord(FAntiAlias and not FPath.IsConvex);
+end;
+
+function TDrawPathOp.SlowPaths: LongInt;
+begin
+  Result := inherited;
+  if not FFlags.Paint.AntiAlias or FPath.IsConvex then
+    Exit;
+  if (FFlags.Paint.Style = kSkStroke) and (FFlags.Paint.StrokeWidth = 0) then
+    Exit;
+  if (FFlags.Paint.Style = kSkFill) and (FPath.Bounds.Width < 64) and (FPath.Bounds.Height < 64)
+    and not FPath.IsVolatile then
+    Exit;
+  Inc(Result);
+end;
+
+function TDrawLineOp.SlowPaths: LongInt;
+begin
+  Result := inherited;
+  if (Result > 0) and (FFlags.Paint.StrokeCap <> kSkRoundCap) and (FFlags.Paint.Dash.IntervalCount = 2) then
+    Dec(Result);
+end;
+
+function TDrawRecordOp.SlowPaths: LongInt;
+begin
+  Result := FRecord.Buffer.FSlowPaths;
 end;
 
 procedure TClipPathOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
@@ -1000,8 +1047,15 @@ begin
   Result := FOps[Index];
 end;
 
+{ How many there are is only of use to a graphics card. But to find out whether a path is convex
+  is done here once and for all, before it is moved to where it is drawn, and rounding can make
+  the answer another one there. So what comes after the sixth one can look different }
 procedure TPaintOpBuffer.Push(Op: TPaintOp);
+const
+  kEnoughSlowPaths = 6;
 begin
+  if FSlowPaths < kEnoughSlowPaths then
+    Inc(FSlowPaths, Op.SlowPaths);
   if FCount = Length(FOps) then
     SetLength(FOps, FCount * 2 + 4);
   FOps[FCount] := Op;

@@ -1,7 +1,8 @@
 { skia.region - the outline of several rectangles together. After src/core/SkRegion.cpp and SkRegion_path.cpp of the
   Skia that is in Chromium 150. Copyright 2006 and 2011 The Android Open Source Project. Pascal version copyright (c)
   2026 telperion2025. BSD licence, see licences/skia.txt.
-  What is different here: there are no regions that one can keep and change, only their outline. }
+  What is different here: there is no class for regions. A region is a list of rectangles in the order of Skia's own:
+  bands from top to bottom, in each from left to right, with nothing in common and as few as there can be. }
 unit skia.region;
 
 {$mode delphi}{$H+}
@@ -9,15 +10,16 @@ unit skia.region;
 interface
 
 uses
-  gfx.geometry, skia.path;
+  gfx.geometry, skia.path, skia.rect;
 
 { goes round what lies in any of the rectangles, holes the other way round. Empty ones do not count }
 function SkBoundaryPath(const Rects: array of TRect): TSkPath;
 
-implementation
+{ what a region has outside of R, and what it has within }
+function SkRegionWithout(const Region: TSkIRects; const R: TSkIRect): TSkIRects;
+function SkRegionWithin(const Region: TSkIRects; const R: TSkIRect): TSkIRects;
 
-uses
-  skia.rect;
+implementation
 
 type
   TInterval = record
@@ -146,6 +148,60 @@ begin
     else
       Insert(Band, Result, Length(Result));
   end;
+end;
+
+procedure Add(var Rects: TArray<TRect>; Left, Top, Right, Bottom: LongInt);
+begin
+  if (Left < Right) and (Top < Bottom) then
+    Insert(TRect.Create(Left, Top, Right - Left, Bottom - Top), Rects, Length(Rects));
+end;
+
+function RegionOf(const Rects: array of TRect): TSkIRects;
+var
+  Band: TBand;
+  Part: TInterval;
+begin
+  Result := nil;
+  for Band in BandsOf(Rects) do
+    for Part in Band.Parts do
+      Insert(TSkIRect.MakeLTRB(Part.Left, Band.Top, Part.Right, Band.Bottom), Result, Length(Result));
+end;
+
+function SkRegionWithout(const Region: TSkIRects; const R: TSkIRect): TSkIRects;
+var
+  Pieces: TArray<TRect>;
+  Rect, Both: TSkIRect;
+begin
+  Pieces := nil;
+  for Rect in Region do
+  begin
+    Both := Rect;
+    if not Both.Intersect(R) then
+    begin
+      Add(Pieces, Rect.Left, Rect.Top, Rect.Right, Rect.Bottom);
+      Continue;
+    end;
+    Add(Pieces, Rect.Left, Rect.Top, Rect.Right, Both.Top);
+    Add(Pieces, Rect.Left, Both.Top, Both.Left, Both.Bottom);
+    Add(Pieces, Both.Right, Both.Top, Rect.Right, Both.Bottom);
+    Add(Pieces, Rect.Left, Both.Bottom, Rect.Right, Rect.Bottom);
+  end;
+  Result := RegionOf(Pieces);
+end;
+
+function SkRegionWithin(const Region: TSkIRects; const R: TSkIRect): TSkIRects;
+var
+  Pieces: TArray<TRect>;
+  Rect, Both: TSkIRect;
+begin
+  Pieces := nil;
+  for Rect in Region do
+  begin
+    Both := Rect;
+    if Both.Intersect(R) then
+      Add(Pieces, Both.Left, Both.Top, Both.Right, Both.Bottom);
+  end;
+  Result := RegionOf(Pieces);
 end;
 
 { --- and their upright sides, put together }

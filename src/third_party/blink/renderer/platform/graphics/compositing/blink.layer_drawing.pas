@@ -27,9 +27,9 @@ procedure DrawArtifact(Artifact: TPaintArtifact; const Target: TSkPixmap);
 implementation
 
 uses
-  Math, cc.paint_op_buffer, gfx.geometry, gfx.transform, skia.blend_mode, skia.canvas, skia.color, skia.draw,
-  skia.image, skia.image_filter_types, skia.image_shader, skia.m44, skia.matrix, skia.paint, skia.path, skia.rect,
-  skia.rrect, skia.shader, blink.compositor_filter_operations, blink.paint_property_nodes,
+  Math, cc.paint_image, cc.paint_op_buffer, gfx.geometry, gfx.transform, skia.blend_mode, skia.canvas, skia.color,
+  skia.draw, skia.image, skia.image_filter_types, skia.image_shader, skia.m44, skia.matrix, skia.paint, skia.path,
+  skia.rect, skia.rrect, skia.shader, blink.compositor_filter_operations, blink.paint_property_nodes,
   blink.pending_layer;
 
 type
@@ -107,6 +107,8 @@ type
     procedure Place(Surface: TSurface);
     procedure PlaceLayer(var P: TPlacing);
     procedure FindContent(Surface: TSurface);
+    { also if nothing is drawn on it }
+    function IsShown(Surface: TSurface): Boolean;
     procedure SwitchTo(Surface: TSurface);
     procedure DrawSurface(Surface: TSurface);
     procedure DrawLayer(const P: TPlacing);
@@ -127,6 +129,14 @@ const
 function EnclosingClipRect(const R: TRectF): TRect; inline;
 begin
   Result := ToEnclosingRectIgnoringError(R, kClipError);
+end;
+
+{ a filter spreads Inside over Around. What may spread into Inside? }
+function SpreadBack(const Inside, Around: TRect): TRect;
+begin
+  Result := TRect.Bounds(Min(Inside.X, Inside.X + Inside.Right - Around.Right),
+    Min(Inside.Y, Inside.Y + Inside.Bottom - Around.Bottom), Max(Inside.Right, Inside.Right + Inside.X - Around.X),
+    Max(Inside.Bottom, Inside.Bottom + Inside.Y - Around.Y));
 end;
 
 function MapEnclosing(const M: TTransform; const R: TRect): TRect;
@@ -152,6 +162,12 @@ end;
 function SkRectOf(const R: TRectF): TSkRect; overload; inline;
 begin
   Result := TSkRect.MakeXYWH(R.X, R.Y, R.Width, R.Height);
+end;
+
+{ something can be seen even if nothing is drawn with it }
+function MakesContent(Effect: TLayerEffect): Boolean; inline;
+begin
+  Result := (Effect.Filters <> nil) and Effect.Filters.HasReferenceFilter;
 end;
 
 { how much larger it makes things. False: that depends on the place }
@@ -419,9 +435,7 @@ begin
   if not SourceToDestinationProjection(FTree.Root.Transform, Clip.MovingFilter.Space, M) then
     Exit;
   Inside := EnclosingClipRect(M.MapRect(Result));
-  Around := Clip.MovingFilter.MapRect(Inside);
-  Around := TRect.Bounds(Min(Around.X, 2 * Inside.X - Around.X), Min(Around.Y, 2 * Inside.Y - Around.Y),
-    Max(Around.Right, 2 * Inside.Right - Around.Right), Max(Around.Bottom, 2 * Inside.Bottom - Around.Bottom));
+  Around := SpreadBack(Inside, Clip.MovingFilter.MapRect(Inside));
   SourceToDestinationProjection(Clip.MovingFilter.Space, FTree.Root.Transform, M);
   Result.Union(M.MapRect(TRectF.Create(Around)));
 end;
@@ -577,7 +591,7 @@ begin
       begin
         { as far as what is cut off may be brought back }
         Shown := MapEnclosing(Back, Shown);
-        Shown := OutputOf(Shown);
+        Shown := SpreadBack(Shown, OutputOf(Shown));
         Shown := MapEnclosing(Surface.FToTarget, Shown);
       end;
       Shown.Intersect(Around);
@@ -586,7 +600,7 @@ begin
       Surface.FContent.Intersect(Shown);
     end;
   end;
-  if Surface.FContent.IsEmpty or (Surface.FTarget.FTarget = nil) then
+  if Surface.FContent.IsEmpty and not MakesContent(Surface.FEffect) or (Surface.FTarget.FTarget = nil) then
     Exit;
   R := Surface.FToTarget.MapRect(TRectF.Create(OutputOf(Surface.FContent)));
   if Surface.FIsClipped then
@@ -670,13 +684,13 @@ begin
 end;
 
 { Raster: from the layer to the pixels of all tiles together }
-procedure RasterTile(Layer: TCompositedLayer; const Raster: TAxisTransform; const Content: TRect; Width, Height: LongInt;
+procedure RasterTile(Layer: TCompositedLayer; const Raster: TAxisTransform; const Content: TRect;
   out Tile: TSkBitmap);
 var
   Canvas: TSkCanvas;
   Paint: TSkPaint;
 begin
-  Tile.Allocate(Width, Height);
+  Tile.Allocate(Content.Width, Content.Height);
   Canvas := TSkCanvas.Create(Tile.Pixmap);
   if Layer.IsOpaque and ((Raster.X <> 0) or (Raster.Y <> 0) or (Raster.ScaleX <> 1) or (Raster.ScaleY <> 1)) then
   begin
@@ -856,7 +870,12 @@ begin
         OnCanvas(Canvas).DrawRect(SkRectOf(Geometry), Plain);
         Continue;
       end;
-      RasterTile(Layer, Raster, Tile, Tiling.Width, Tiling.Height, Pixels);
+      { the last tiles are as large as the others, also where nothing is left to be drawn }
+      Tile := TRect.Create(Tile.X, Tile.Y, Tiling.Width, Tiling.Height);
+      BeginTileImages;
+      RasterTile(Layer, Raster, Tile, Pixels);
+      if not EndTileImages then
+        RasterTile(Layer, Raster, Tile, Pixels);
       Paint.AntiAlias := IsAA;
       OnCanvas(Canvas).DrawImageRect(SkMakeImage(Pixels), SkRectOf(Texture), SkRectOf(Geometry),
         TSkSampling.Make(kSkFilterLinear, kSkMipmapNone), Paint, True);
@@ -893,8 +912,7 @@ begin
   Raster.X := 0;
   Raster.Y := 0;
   RasterTile(Layer, Raster, TRect.Create(0, 0, Ceil(Layer.Size.Width * Raster.ScaleX),
-    Ceil(Layer.Size.Height * Raster.ScaleY)), Ceil(Layer.Size.Width * Raster.ScaleX),
-    Ceil(Layer.Size.Height * Raster.ScaleY), Result);
+    Ceil(Layer.Size.Height * Raster.ScaleY)), Result);
 end;
 
 { all is drawn on it: now it is drawn on its target }
@@ -937,8 +955,9 @@ begin
     Own.Scale(Surface.FScale.X, Surface.FScale.Y);
     Own.SaveLayer(nil, Plain, Filter);
     Own.Scale(1 / Surface.FScale.X, 1 / Surface.FScale.Y);
-    Own.DrawImageRect(SkMakeImage(Surface.FPixels), TSkRect.MakeWH(Surface.FContent.Width, Surface.FContent.Height),
-      SkRectOf(Surface.FContent), TSkSampling.Make(kSkFilterNearest, kSkMipmapNone), Plain, True);
+    if not Surface.FContent.IsEmpty then
+      Own.DrawImageRect(SkMakeImage(Surface.FPixels), TSkRect.MakeWH(Surface.FContent.Width, Surface.FContent.Height),
+        SkRectOf(Surface.FContent), TSkSampling.Make(kSkFilterNearest, kSkMipmapNone), Plain, True);
     Own.Restore;
     Own.Free;
   end;
@@ -991,6 +1010,17 @@ begin
   Canvas.Restore;
 end;
 
+function TLayerDrawing.IsShown(Surface: TSurface): Boolean;
+begin
+  while Surface <> nil do
+  begin
+    if Surface.FContent.IsEmpty and not MakesContent(Surface.FEffect) then
+      Exit(False);
+    Surface := Surface.FTarget;
+  end;
+  Result := True;
+end;
+
 { what comes next is drawn on Surface }
 procedure TLayerDrawing.SwitchTo(Surface: TSurface);
 var
@@ -1039,7 +1069,6 @@ var
   I, N: LongInt;
   L: TCompositedLayer;
   E: TLayerEffect;
-  S: TSurface;
   IsHidden: Boolean;
 begin
   N := 0;
@@ -1048,7 +1077,8 @@ begin
   begin
     L := FTree[I];
     E := L.Effect;
-    IsHidden := not L.DrawsContent or L.IsBackdropMask or (L.Size.Width <= 0) or (L.Size.Height <= 0);
+    IsHidden := not L.DrawsContent or L.IsBackdropMask
+      or ((L.Size.Width <= 0) or (L.Size.Height <= 0)) and not MakesContent(L.Effect);
     while (E <> nil) and not IsHidden do
     begin
       IsHidden := E.Opacity = 0;
@@ -1070,12 +1100,7 @@ begin
     FindContent(FSurfaces[I]);
   for I := 0 to High(FPlacings) do
   begin
-    if not FPlacings[I].IsShown then
-      Continue;
-    S := FPlacings[I].Surface;
-    while (S <> nil) and not S.FContent.IsEmpty do
-      S := S.FTarget;
-    if S <> nil then
+    if not FPlacings[I].IsShown or not IsShown(FPlacings[I].Surface) then
       Continue;
     SwitchTo(FPlacings[I].Surface);
     DrawLayer(FPlacings[I]);

@@ -7,7 +7,9 @@
 
   What is different here:
   - the clip is always one rectangle. What a clip of another form needs is in
-    skia.raster_clip. }
+    skia.raster_clip.
+  SK_LEGACY_ALPHA_RUNS is Skia's own switch: the way of a slightly older Skia, the one
+  in the build of Chromium that tests/page_picture is compared with. }
 unit skia.scan;
 
 {$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
@@ -1412,6 +1414,10 @@ begin
   Edge := RightE^.Next;
   Y := SkMax(LeftE^.UpperY, RightE^.UpperY);
   repeat
+{$ifdef SK_LEGACY_ALPHA_RUNS}
+    if not Advance(LeftE) or not Advance(RightE) then
+      Exit;
+{$else}
     while (LeftE^.LowerY <= Y) or (RightE^.LowerY <= Y) do
     begin
       if not Advance(LeftE) or not Advance(RightE) then
@@ -1420,6 +1426,7 @@ begin
       Y := SkMax(Y, SkMax(LeftE^.UpperY, RightE^.UpperY));
       Blitter.FlushIfYChanged(PrevY, Y);
     end;
+{$endif}
     if SkFixedFloorToInt(Y) >= StopY then
       Exit;
     LeftE^.GoY(Y);

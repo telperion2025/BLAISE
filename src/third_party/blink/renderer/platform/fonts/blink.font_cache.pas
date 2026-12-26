@@ -261,7 +261,8 @@ begin
   AddNumber(Result, PlatformData.Typeface.UniqueID);
   AddBytes(Result, PlatformData.Size, 4);
   AddNumber(Result, LongWord(Ord(PlatformData.SyntheticBold) or Ord(PlatformData.SyntheticItalic) shl 1
-    or Ord(PlatformData.TextRendering) shl 2 or Ord(PlatformData.Orientation) shl 4));
+    or Ord(PlatformData.TextRendering) shl 2 or Ord(PlatformData.Orientation) shl 4
+    or Ord(PlatformData.IsOnWholePixels) shl 8));
   AddFeatures(Result, PlatformData.ResolvedFeatures);
 end;
 

@@ -3,12 +3,15 @@
   halves, and what is left is done by mixing four pixels. After Chromium 150's
   cc/paint/draw_image.cc, paint_op.cc (DrawImageRectOp), paint_flags.cc
   (FilterQualityToSkSamplingOptions), paint_shader.cc (CreateDecodedImage),
-  cc/tiles/mipmap_util.cc, software_image_decode_cache.cc and
+  cc/tiles/mipmap_util.cc, software_image_decode_cache.cc, cc/raster/task_graph_work_queue.cc and
   software_image_decode_cache_utils.cc. Copyright 2015-2017 The Chromium Authors. Pascal
   version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
 
   What is different here:
   - each picture keeps the smaller versions it was drawn with, for as long as it lives;
+  - in Chromium the versions a tile needs are made before it is drawn, by tasks that all have the
+    same priority. They are taken from a heap, so not in the order of the drawing, and one version
+    may be made from another that is ready. Here a tile where that matters is drawn once more;
   - pictures of more than 64 megabytes are not cut first;
   - no HDR and no gain maps. }
 unit cc.paint_image;
@@ -33,6 +36,7 @@ type
     FWidth, FHeight: LongInt;
     FImage: ISkImage;
     FScaled: array of TScaled;
+    procedure Forget(const Src: TSkIRect; Width, Height: LongInt);
   protected
     { one of the size Width by Height, or nil where it cannot be made so at once. What is made
       here is asked for once }
@@ -66,9 +70,102 @@ function CreatePaintImageShader(Image: TPaintImage; TileX, TileY: TSkTileMode;
 { IsUpscale: it will be larger in both directions; else that is not known }
 function SamplingFor(Quality: TFilterQuality; IsUpscale: Boolean): TSkSampling;
 
+{ around the drawing of a tile. False: it has to be drawn again, as versions of pictures that were
+  made for it have now been made in the order of Chromium's tasks }
+procedure BeginTileImages;
+function EndTileImages: Boolean;
+
 implementation
 
 uses skia.image_shader;
+
+type
+  { a version of a picture that was made for the tile. One as large as the picture has no Width }
+  TRequest = record
+    Image: TPaintImage;
+    Src: TSkIRect;
+    Width, Height: LongInt;
+  end;
+
+var
+  IsInTile: Boolean = False;
+  Requests: array of TRequest;
+
+procedure Note(Image: TPaintImage; const Src: TSkIRect; Width, Height: LongInt);
+var
+  R: TRequest;
+begin
+  if not IsInTile then
+    Exit;
+  R.Image := Image;
+  R.Src := Src;
+  R.Width := Width;
+  R.Height := Height;
+  Insert(R, Requests, Length(Requests));
+end;
+
+procedure BeginTileImages;
+begin
+  Requests := nil;
+  IsInTile := True;
+end;
+
+{ the order in which the heap of the C++ library gives back Count elements that are all equal }
+function HeapOrder(Count: LongInt): TArray<LongInt>;
+var
+  Heap: TArray<LongInt>;
+  I, Start, Hole, Top: LongInt;
+begin
+  SetLength(Heap, Count);
+  SetLength(Result, Count);
+  for I := 0 to Count - 1 do
+    Heap[I] := I;
+  { made a heap }
+  for Start := Count div 2 - 1 downto 0 do
+  begin
+    Top := Heap[Start];
+    Hole := Start;
+    while 2 * Hole + 1 < Count do
+    begin
+      Heap[Hole] := Heap[2 * Hole + 1];
+      Hole := 2 * Hole + 1;
+    end;
+    Heap[Hole] := Top;
+  end;
+  { and emptied }
+  for I := 0 to Count - 1 do
+  begin
+    Result[I] := Heap[0];
+    Hole := 0;
+    while 2 * Hole + 1 < Count - I do
+    begin
+      Heap[Hole] := Heap[2 * Hole + 1];
+      Hole := 2 * Hole + 1;
+    end;
+    Heap[Hole] := Heap[Count - I - 1];
+  end;
+end;
+
+function EndTileImages: Boolean;
+var
+  I, J: LongInt;
+begin
+  IsInTile := False;
+  Result := True;
+  for I := 1 to High(Requests) do
+    for J := 0 to I - 1 do
+      if Requests[I].Image = Requests[J].Image then
+        Result := False;
+  if Result then
+    Exit;
+  for I := 0 to High(Requests) do
+    Requests[I].Image.Forget(Requests[I].Src, Requests[I].Width, Requests[I].Height);
+  for I in HeapOrder(Length(Requests)) do
+    if Requests[I].Width = 0 then
+      Requests[I].Image.Image
+    else
+      Requests[I].Image.Scaled(Requests[I].Src, Requests[I].Width, Requests[I].Height);
+end;
 
 constructor TPaintImage.Create(Width, Height: LongInt);
 begin
@@ -82,6 +179,17 @@ begin
   if FImage = nil then
     FImage := Decode(FWidth, FHeight);
   Result := FImage;
+end;
+
+procedure TPaintImage.Forget(const Src: TSkIRect; Width, Height: LongInt);
+var
+  I: LongInt;
+begin
+  if Width = 0 then
+    FImage := nil;
+  for I := High(FScaled) downto 0 do
+    if (FScaled[I].Src = Src) and (FScaled[I].Width = Width) and (FScaled[I].Height = Height) then
+      Delete(FScaled, I, 1);
 end;
 
 function TPaintImage.Scaled(const Src: TSkIRect; Width, Height: LongInt): ISkImage;
@@ -102,6 +210,8 @@ begin
   S.Width := Width;
   S.Height := Height;
   S.Image := nil;
+  if (Best < 0) or (FScaled[Best].Width <> Width) or (FScaled[Best].Height <> Height) then
+    Note(Self, Src, Width, Height);
   if Best >= 0 then
   begin
     From := FScaled[Best].Image;
@@ -215,6 +325,8 @@ begin
   Level := LevelForSize(Src.Width, Src.Height, Width, Height);
   if (Quality = kFilterNone) or (Level = 0) or not IsKnown then
   begin
+    if Image.FImage = nil then
+      Note(Image, Src, 0, 0);
     Result.Image := Image.Image;
     Exit;
   end;

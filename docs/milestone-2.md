@@ -12,8 +12,14 @@ It is reached when 100 chosen pages have their boxes in the same places as in Ch
 | Style sheets: reading them, and which rule wins | done, but for what is listed below. `tools/css_values.py`, `selector_matching.py` and `computed_styles.py` compare it with Chromium |
 | Fonts and text | shaping, fallback fonts, spacing, breaking lines, the font of a style and the fonts that a page brings along (WOFF, WOFF2 and plain) are done, but for what is listed below |
 | Layout: blocks, lines, flex, grid, tables | done, but for columns, ruby and what is as rare. `tools/layout.py` compares it with Chromium |
-| Drawing | under way. Colours, gradients, borders, shadows, transforms, layers, text, pictures from files, masks, clip paths, SVG with its text and pictures that are SVG, pages within pages and controls with the look of the system, outlines and focus rings, and boxes that stick to a side are done; filters are not. `tools/shapes.py` and `tools/pictures.py` compare it with Chromium |
-| From two pages to a hundred | |
+| Drawing | under way. Colours, gradients, borders, shadows, transforms, layers, text, pictures from files, masks, clip paths, SVG with its text and pictures that are SVG, pages within pages and controls with the look of the system, outlines and focus rings, and boxes that stick to a side are done, and so are filters. What there is to draw is sorted into layers, drawn in tiles and put together as Chromium's compositor does. `tools/shapes.py` and `tools/pictures.py` compare it with Chromium |
+| From two pages to a hundred | under way. `tests/sites.txt` names 105 pages of open projects, and `tools/sites.py` fetches and compares them: 99 look as in Chromium, to the pixel. The others need columns, CFF outlines, controls for video and audio, or are laid out differently |
+
+How the comparison is made:
+
+- Chromium draws with the processor, on one thread, without scripts and with every tile whole, so that its pictures are the same each time. All is laid out once more before the picture is taken, as what arrives late can leave traces.
+- Animations that never end are cancelled in Chromium. They come with milestone 4.
+- `tests/page_picture.pas` is compiled with Skia's switch `SK_LEGACY_ALPHA_RUNS`. The build of Chromium that draws the reference, 150.0.7871.124, has a slightly older Skia than the source BLAISE is made from, 150.0.7871.323, and that switch is its way of adding up the edges of shapes. All else is compiled without it.
 
 What reading HTML does not do yet:
 

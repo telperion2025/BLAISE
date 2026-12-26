@@ -179,6 +179,8 @@ var
   Image: IImage;
   Size: TSizeF;
 begin
+  if Fragment.Style.ContentVisibility = TCSSValueID.kHidden then
+    Exit;
   Content := ContentBoxOf(Fragment, Offset);
   if TLayoutReplaced(Fragment.LayoutObject).Page <> nil then
   begin

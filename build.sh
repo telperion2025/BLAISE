@@ -13,6 +13,8 @@ O=build/$OS-$ARCH; N=$(basename "$PROG" .pas)
 # for another one can end in "Internal error"
 U=$O/o/$N
 mkdir -p "$U"
+# it is compared with a build of Chromium whose Skia is slightly older: skia.scan says more
+[ "$N" != page_picture ] || EXTRA=-dSK_LEGACY_ALPHA_RUNS
 UNITS="-Fusrc/platform/$OS -Futests"
 for d in $(find src -type d -not -path 'src/platform*' | sort); do UNITS="$UNITS -Fu$d -Fi$d"; done
 case $ARCH in
@@ -24,14 +26,14 @@ case $OS in
   linux)
     D=${BLAISE_FPC:-$HOME/.blaise-fpc}
     [ -x "$D/$PC" ] || { echo "build.sh: run tools/setup.sh first" >&2; exit 1; }
-    "$D/$PC" -n -l- -vew -vm6060 -O2 "-XP$X" "-Fu$D/units/$ARCH-linux/*" $UNITS "-FU$U" "-FE$O" "$PROG"
+    "$D/$PC" -n -l- -vew -vm6060 -O2 $EXTRA "-XP$X" "-Fu$D/units/$ARCH-linux/*" $UNITS "-FU$U" "-FE$O" "$PROG"
     ;;
   gioconda)
     G=$(realpath "${GIOCONDA:?where is the source of Gioconda?}"); R=$G/build/$ARCH/rtl
     [ -f "$R/system.ppu" ] || { echo "build.sh: build Gioconda for $ARCH first" >&2; exit 1; }
     PC=${GIOCONDA_FPC:-$HOME/.gioconda-fpc}/bin/$PC
     rm -f "$U"/link*.res
-    $PC -n -l- -vew -vm6060 -Tlinux -uLINUX -uUNIX -uHASUNIX -dGIOCONDA -O2 -Xd "-XP$X" -Cn "-Fu$R" $UNITS "-Fu$G/lib" "-Fi$G/sys" "-FU$U" "-FE$U" "$PROG"
+    $PC -n -l- -vew -vm6060 -Tlinux -uLINUX -uUNIX -uHASUNIX -dGIOCONDA -O2 $EXTRA -Xd "-XP$X" -Cn "-Fu$R" $UNITS "-Fu$G/lib" "-Fi$G/sys" "-FU$U" "-FE$U" "$PROG"
     # Gioconda has a linker of its own, and one way for programs to start
     OBJS=$(sed -n '/^INPUT *(/,/^)/p' "$U"/link*.res | grep '\.o$' | grep -v 'prt0\|crti\|crtbegin\|crtend\|crtn' | awk '!seen[$0]++')
     fpc -v0 -O2 "-Fi$G/lib" "-FU$O" "-FE$O" "$G/cmd/ld.pas" >/dev/null

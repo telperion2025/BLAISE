@@ -5,8 +5,8 @@
   telperion2025. BSD licence, see licences/skia.txt.
 
   What is different here:
-  - there are no regions. When whole pixels are left that are no rectangle they are kept as a
-    clip of any form is, with all or nothing of each pixel;
+  - only what rectangles cut out of rectangles is kept as a region. What other forms leave of whole
+    pixels is kept as a clip of any form is, with all or nothing of each pixel;
   - what is drawn through a clip are its methods;
   - there is no shader to clip with. }
 unit skia.raster_clip;
@@ -15,7 +15,7 @@ unit skia.raster_clip;
 
 interface
 
-uses skia.rect, skia.matrix, skia.rrect, skia.path, skia.blitter, skia.scan_hair, skia.aaclip;
+uses skia.rect, skia.matrix, skia.rrect, skia.path, skia.blitter, skia.region, skia.scan_hair, skia.aaclip;
 
 type
   PSkRasterClip = ^TSkRasterClip;
@@ -24,23 +24,27 @@ type
     { what a blitter needs to draw only within a clip }
     TWrapper = record
       Blitter: TSkBlitter;
-      Owned: TSkAAClipBlitter;
+      Owned: TSkBlitter;
       procedure Done; inline;
     end;
   private
     FIsAA: Boolean;
     FRect: TSkIRect;
+    { when whole pixels are left that are no rectangle: which. FRect is around them }
+    FParts: TSkIRects;
     FAA: TSkAAClip;
     procedure ConvertToAA;
     function Update: Boolean;
+    procedure SetParts(const Parts: TSkIRects);
     { as Wrap, but Blitter as it is when all of R is within the clip. Bounds is then nil }
     function WrapUnlessWithin(const R: TSkIRect; Blitter: TSkBlitter; out ClipRect: PSkIRect): TWrapper;
   public
     class function Make(const R: TSkIRect): TSkRasterClip; static;
     function Bounds: TSkIRect; inline;
     function IsEmpty: Boolean; inline;
-    { nothing but whole pixels }
     function IsRect: Boolean; inline;
+    { nothing but whole pixels }
+    function IsWhole: Boolean; inline;
     function AA: PSkAAClip; inline;
     { all of these: False when nothing is left }
     function SetEmpty: Boolean;
@@ -76,6 +80,133 @@ implementation
 
 uses skia.scan;
 
+{ ---- a blitter for several rectangles ---------------------------------------------- }
+
+type
+  TRegionBlitter = class(TSkBlitter)
+  private
+    FBlitter: TSkBlitter;
+    FParts: TSkIRects;
+  public
+    constructor Create(Blitter: TSkBlitter; const Parts: TSkIRects);
+    procedure BlitH(X, Y, Width: LongInt); override;
+    procedure BlitAntiH(X, Y: LongInt; Alpha: PByte; Runs: PSmallInt); override;
+    procedure BlitV(X, Y, Height: LongInt; Alpha: Byte); override;
+    procedure BlitRect(X, Y, Width, Height: LongInt); override;
+    procedure BlitAntiRect(X, Y, Width, Height: LongInt; LeftAlpha, RightAlpha: Byte); override;
+    procedure BlitMask(const Mask: TSkMask; const Clip: TSkIRect); override;
+  end;
+
+constructor TRegionBlitter.Create(Blitter: TSkBlitter; const Parts: TSkIRects);
+begin
+  FBlitter := Blitter;
+  FParts := Parts;
+end;
+
+procedure TRegionBlitter.BlitH(X, Y, Width: LongInt);
+var
+  Part: TSkIRect;
+begin
+  for Part in FParts do
+    if (Y >= Part.Top) and (Y < Part.Bottom) and (X < Part.Right) and (X + Width > Part.Left) then
+      FBlitter.BlitH(SkMax(X, Part.Left), Y, SkMin(X + Width, Part.Right) - SkMax(X, Part.Left));
+end;
+
+procedure TRegionBlitter.BlitAntiH(X, Y: LongInt; Alpha: PByte; Runs: PSmallInt);
+var
+  Part: TSkIRect;
+  Width, Left, Right, PreviousRight: LongInt;
+begin
+  Width := SkRunsWidth(Runs);
+  PreviousRight := X;
+  for Part in FParts do
+  begin
+    if (Y < Part.Top) or (Y >= Part.Bottom) or (X >= Part.Right) or (X + Width <= Part.Left) then
+      Continue;
+    Left := SkMax(X, Part.Left);
+    Right := SkMin(X + Width, Part.Right);
+    TSkAlphaRuns.Break(Runs, Alpha, Left - X, Right - Left);
+    { nothing between this part and the one before }
+    if Left > PreviousRight then
+    begin
+      Alpha[PreviousRight - X] := 0;
+      Runs[PreviousRight - X] := Left - PreviousRight;
+    end;
+    PreviousRight := Right;
+  end;
+  if PreviousRight > X then
+  begin
+    Runs[PreviousRight - X] := 0;
+    FBlitter.BlitAntiH(X, Y, Alpha, Runs);
+  end;
+end;
+
+procedure TRegionBlitter.BlitV(X, Y, Height: LongInt; Alpha: Byte);
+var
+  Part, R: TSkIRect;
+begin
+  for Part in FParts do
+  begin
+    R := TSkIRect.MakeXYWH(X, Y, 1, Height);
+    if R.Intersect(Part) then
+      FBlitter.BlitV(X, R.Top, R.Height, Alpha);
+  end;
+end;
+
+procedure TRegionBlitter.BlitRect(X, Y, Width, Height: LongInt);
+var
+  Part, R: TSkIRect;
+begin
+  for Part in FParts do
+  begin
+    R := TSkIRect.MakeXYWH(X, Y, Width, Height);
+    if R.Intersect(Part) then
+      FBlitter.BlitRect(R.Left, R.Top, R.Width, R.Height);
+  end;
+end;
+
+procedure TRegionBlitter.BlitAntiRect(X, Y, Width, Height: LongInt; LeftAlpha, RightAlpha: Byte);
+var
+  Part, R: TSkIRect;
+  A, B: Byte;
+begin
+  for Part in FParts do
+  begin
+    { a side lies on each side of Width }
+    R := TSkIRect.MakeXYWH(X, Y, Width + 2, Height);
+    if not R.Intersect(Part) then
+      Continue;
+    A := 255;
+    if R.Left = X then
+      A := LeftAlpha;
+    B := 255;
+    if R.Right = X + Width + 2 then
+      B := RightAlpha;
+    if (A = 255) and (B = 255) then
+      FBlitter.BlitRect(R.Left, R.Top, R.Width, R.Height)
+    else if R.Width <> 1 then
+      FBlitter.BlitAntiRect(R.Left, R.Top, R.Width - 2, R.Height, A, B)
+    else if R.Left = X then
+      FBlitter.BlitV(R.Left, R.Top, R.Height, A)
+    else
+      FBlitter.BlitV(R.Left, R.Top, R.Height, B);
+  end;
+end;
+
+procedure TRegionBlitter.BlitMask(const Mask: TSkMask; const Clip: TSkIRect);
+var
+  Part, R: TSkIRect;
+begin
+  for Part in FParts do
+  begin
+    R := Clip;
+    if R.Intersect(Part) then
+      FBlitter.BlitMask(Mask, R);
+  end;
+end;
+
+{ ---- the clip ---------------------------------------------------------------------- }
+
 procedure TSkRasterClip.TWrapper.Done;
 begin
   Owned.Free;
@@ -104,6 +235,11 @@ end;
 
 function TSkRasterClip.IsRect: Boolean;
 begin
+  Result := not FIsAA and (FParts = nil);
+end;
+
+function TSkRasterClip.IsWhole: Boolean;
+begin
   Result := not FIsAA;
 end;
 
@@ -117,6 +253,7 @@ begin
   FIsAA := False;
   FAA.SetEmpty;
   FRect.SetEmpty;
+  FParts := nil;
   Result := False;
 end;
 
@@ -124,6 +261,7 @@ function TSkRasterClip.SetRect(const R: TSkIRect): Boolean;
 begin
   FIsAA := False;
   FAA.SetEmpty;
+  FParts := nil;
   if R.IsEmpty then
     FRect.SetEmpty
   else
@@ -131,9 +269,39 @@ begin
   Result := not FRect.IsEmpty;
 end;
 
+procedure TSkRasterClip.SetParts(const Parts: TSkIRects);
+var
+  Part: TSkIRect;
+begin
+  if Parts = nil then
+    SetEmpty
+  else if Length(Parts) = 1 then
+    SetRect(Parts[0])
+  else
+  begin
+    FRect := Parts[0];
+    for Part in Parts do
+      FRect := TSkIRect.MakeLTRB(SkMin(FRect.Left, Part.Left), SkMin(FRect.Top, Part.Top),
+        SkMax(FRect.Right, Part.Right), SkMax(FRect.Bottom, Part.Bottom));
+    FParts := Parts;
+  end;
+end;
+
 procedure TSkRasterClip.ConvertToAA;
+var
+  Holes: TSkIRects;
+  R: TSkIRect;
 begin
   FAA.SetRect(FRect);
+  if FParts <> nil then
+  begin
+    Holes := [FRect];
+    for R in FParts do
+      Holes := SkRegionWithout(Holes, R);
+    for R in Holes do
+      FAA.Op(R, kSkClipDifference);
+    FParts := nil;
+  end;
   FIsAA := True;
 end;
 
@@ -153,15 +321,21 @@ function TSkRasterClip.Op(const R: TSkIRect; AOp: TSkClipOp): Boolean;
 begin
   if not FIsAA then
   begin
-    if AOp = kSkClipIntersect then
+    if FParts <> nil then
+    begin
+      if AOp = kSkClipIntersect then
+        SetParts(SkRegionWithin(FParts, R))
+      else
+        SetParts(SkRegionWithout(FParts, R));
+    end
+    else if AOp = kSkClipIntersect then
     begin
       if not FRect.Intersect(R) then
         SetEmpty;
-      Exit(not FRect.IsEmpty);
-    end;
-    if not TSkIRect.Intersects(FRect, R) then
-      Exit(not FRect.IsEmpty);
-    ConvertToAA;
+    end
+    else if TSkIRect.Intersects(FRect, R) then
+      SetParts(SkRegionWithout([FRect], R));
+    Exit(not FRect.IsEmpty);
   end;
   FAA.Op(R, AOp);
   Result := Update;
@@ -209,7 +383,7 @@ begin
   if IsEmpty then
     Exit(False);
   Device := Path.Transform(M);
-  if not FIsAA and (AOp = kSkClipIntersect) then
+  if IsRect and (AOp = kSkClipIntersect) then
   begin
     FIsAA := True;
     FAA.SetPath(Device, FRect, AntiAlias);
@@ -225,6 +399,8 @@ begin
 end;
 
 procedure TSkRasterClip.Translate(DX, DY: LongInt);
+var
+  I: LongInt;
 begin
   if FIsAA then
   begin
@@ -232,7 +408,13 @@ begin
     Update;
   end
   else if not FRect.IsEmpty then
+  begin
     FRect.Offset(DX, DY);
+    { another clip may have the same list }
+    FParts := Copy(FParts);
+    for I := 0 to High(FParts) do
+      FParts[I].Offset(DX, DY);
+  end;
 end;
 
 function TSkRasterClip.QuickContains(const R: TSkIRect): Boolean;
@@ -240,7 +422,7 @@ begin
   if FIsAA then
     Result := FAA.QuickContains(R)
   else
-    Result := FRect.Contains(R);
+    Result := (FParts = nil) and FRect.Contains(R);
 end;
 
 function TSkRasterClip.QuickReject(const R: TSkIRect): Boolean;
@@ -257,6 +439,11 @@ begin
   if FIsAA then
   begin
     Result.Owned := TSkAAClipBlitter.Create(Blitter, @FAA);
+    Result.Blitter := Result.Owned;
+  end
+  else if FParts <> nil then
+  begin
+    Result.Owned := TRegionBlitter.Create(Blitter, FParts);
     Result.Blitter := Result.Owned;
   end;
 end;
@@ -330,7 +517,13 @@ end;
 procedure TSkRasterClip.AntiFillRect(const R: TSkRect; Blitter: TSkBlitter);
 var
   W: TWrapper;
+  Part: TSkIRect;
 begin
+  { part by part, which matters where only some of a pixel's height is filled }
+  for Part in FParts do
+    SkAntiFillRect(R, Part, Blitter);
+  if FParts <> nil then
+    Exit;
   W := Wrap(Blitter);
   SkAntiFillRect(R, Bounds, W.Blitter);
   W.Done;
@@ -371,6 +564,11 @@ var
   W: TWrapper;
   R: PSkIRect;
 begin
+  if FParts <> nil then
+  begin
+    SkAntiHairLine(P, Count, @FRect, Blitter, FParts);
+    Exit;
+  end;
   W := WrapUnlessWithin(TSkRect.BoundsOrEmpty(P, Count).RoundOut.MakeOutset(1, 1), Blitter, R);
   SkAntiHairLine(P, Count, R, W.Blitter);
   W.Done;
@@ -394,6 +592,11 @@ begin
   Around := Raw.Bounds.RoundOut.MakeOutset(Reach, Reach);
   if QuickReject(Around) then
     Exit;
+  if AntiAlias and (FParts <> nil) then
+  begin
+    SkHairPath(Raw, @FRect, Blitter, Cap, True, FParts);
+    Exit;
+  end;
   W := WrapUnlessWithin(Around, Blitter, R);
   SkHairPath(Raw, R, W.Blitter, Cap, AntiAlias);
   W.Done;

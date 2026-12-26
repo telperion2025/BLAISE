@@ -87,6 +87,8 @@ type
     class function Intersects(const A, B: TSkIRect): Boolean; static;
     procedure Join(const R: TSkIRect);
   end;
+
+  TSkIRects = TArray<TSkIRect>;
   TSkIRectArray = array of TSkIRect;
 
   PSkRect = ^TSkRect;

@@ -591,7 +591,7 @@ begin
     Result.BlurSigma := Paint.Blur.Sigma;
     Result.BlurIgnoresCTM := Ord(Paint.Blur.IgnoresCTM);
   end;
-  Result.IsSubpixel := 1;
+  Result.IsSubpixel := Ord(not Font.IsOnWholePixels);
 end;
 
 { ---- what a letter covers ---------------------------------------------------------- }
@@ -775,11 +775,18 @@ begin
   { along a line that goes straight, letters are only moved that way by parts of a pixel }
   MaskX := 3;
   MaskY := 3;
-  if Strike.FKey.Post[2] = 0 then
+  if Font.IsOnWholePixels then
+  begin
+    MaskX := 0;
+    MaskY := 0;
+  end
+  else if Strike.FKey.Post[2] = 0 then
     MaskY := 0
   else if Strike.FKey.Post[0] = 0 then
     MaskX := 0;
-  if MaskX = 0 then
+  if MaskX + MaskY = 0 then
+    M.PostTranslate(0.5, 0.5)
+  else if MaskX = 0 then
     M.PostTranslate(0.5, kSubpixelRound)
   else if MaskY = 0 then
     M.PostTranslate(kSubpixelRound, 0.5)

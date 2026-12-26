@@ -8,8 +8,9 @@
 
   What is different here:
   - These classes know each other, so they share a unit.
-  - Letters are always placed at fractions of pixels, and hinting is off, as in Chromium on Linux when it tests
-    itself. So the table VDMX is not read.
+  - Hinting is off, and letters are placed at fractions of pixels, as in Chromium on Linux when the settings of
+    fontconfig say so. Only a font of nothing but pictures is placed at whole pixels, if a page names it. The table
+    VDMX is not read.
   - HasSpaceInLigaturesOrKerning is missing; only a canvas asks for it. GlyphForMathCharacter will come with MathML.
   - How the Chinese and Japanese punctuation of a font looks is worked out by blink.han_kerning, which puts itself in
     OnHanKerningData. }
@@ -132,6 +133,7 @@ type
     function IsVerticalAnyUpright: Boolean;
     function IsVerticalNonCJKUpright: Boolean;
     function FontContainsCharacter(C: LongInt): Boolean;
+    function IsOnWholePixels: Boolean;
     function CreateSkFont: TSkFont;
     function IsEqual(Other: TFontPlatformData): Boolean;
     function GetHash: LongWord;
@@ -276,7 +278,7 @@ function SkiaScalarToHarfBuzzPosition(Value: Single): LongInt;
 
 implementation
 
-uses Math, base.numerics.safe_conversions, skrifa.font_data, harfbuzz.unicode, harfbuzz.base;
+uses Math, skia.rect, base.numerics.safe_conversions, skrifa.font_data, harfbuzz.unicode, harfbuzz.base;
 
 const
   kSmallCapsFontSizeMultiplier: Single = 0.7;
@@ -345,6 +347,18 @@ function TypefaceHasAnySupportedColorTable(Typeface: TSkTypeface): Boolean;
 
 begin
   Result := (Typeface <> nil) and (Has('sbix') or (Has('CPAL') and Has('COLR')) or (Has('CBDT') and Has('CBLC')));
+end;
+
+function UsedWidth(const Font: TSkFont; Glyph: TSkGlyphID): Single;
+begin
+  Result := Font.Width(Glyph);
+  if Font.IsOnWholePixels then Result := SkRoundToInt(Result);
+end;
+
+function UsedBounds(const Font: TSkFont; Glyph: TSkGlyphID): TRectF;
+begin
+  Result := Font.Bounds(Glyph);
+  if Font.IsOnWholePixels then Result := TRectF.Create(ToEnclosingRect(Result));
 end;
 
 function RoundToWhole(Value: Single): Single;
@@ -540,7 +554,7 @@ end;
 function THarfBuzzFont.GlyphHAdvance(Glyph: LongWord): LongInt;
 begin
   if Glyph = kUnmatchedVSGlyphId then Exit(0);
-  Result := SkiaScalarToHarfBuzzPosition(FFont.Width(Glyph));
+  Result := SkiaScalarToHarfBuzzPosition(UsedWidth(FFont, Glyph));
 end;
 
 function THarfBuzzFont.GlyphVAdvance(Glyph: LongWord): LongInt;
@@ -563,7 +577,7 @@ begin
   Extents := Default(THbGlyphExtents);
   Result := True;
   if Glyph = kUnmatchedVSGlyphId then Exit;
-  R := FFont.Bounds(Glyph);
+  R := UsedBounds(FFont, Glyph);
   Extents.XBearing := SkiaScalarToHarfBuzzPosition(R.X);
   Extents.YBearing := SkiaScalarToHarfBuzzPosition(-R.Y);
   Extents.Width := SkiaScalarToHarfBuzzPosition(R.Width);
@@ -717,6 +731,13 @@ begin
   Result := Typeface.UnicharToGlyph(C) <> 0;
 end;
 
+{ fontconfig says that a font without outlines is not to be smoothed. It is only asked about fonts with a name, and
+  what is not smoothed goes to whole pixels }
+function TFontPlatformData.IsOnWholePixels: Boolean;
+begin
+  Result := (FFamily <> '') and not Typeface.Font.HasOutlines;
+end;
+
 function TFontPlatformData.CreateSkFont: TSkFont;
 var S: Single;
 begin
@@ -725,6 +746,7 @@ begin
   Result := TSkFont.Create(Typeface, S);
   Result.Embolden := FSyntheticBold;
   if FSyntheticItalic then Result.SkewX := -0.25;
+  Result.IsOnWholePixels := IsOnWholePixels;
 end;
 
 function TFontPlatformData.IsEqual(Other: TFontPlatformData): Boolean;
@@ -732,7 +754,8 @@ var I: SizeInt;
 begin
   Result := (Typeface = Other.Typeface) and (FSize = Other.FSize) and (FSyntheticBold = Other.FSyntheticBold)
     and (FSyntheticItalic = Other.FSyntheticItalic) and (FTextRendering = Other.FTextRendering)
-    and (FOrientation = Other.FOrientation) and (Length(FResolvedFeatures) = Length(Other.FResolvedFeatures));
+    and (FOrientation = Other.FOrientation) and (IsOnWholePixels = Other.IsOnWholePixels)
+    and (Length(FResolvedFeatures) = Length(Other.FResolvedFeatures));
   if not Result then Exit;
   for I := 0 to High(FResolvedFeatures) do
     if (FResolvedFeatures[I].Tag <> Other.FResolvedFeatures[I].Tag)
@@ -951,12 +974,12 @@ end;
 
 function TSimpleFontData.WidthForGlyph(Glyph: TGlyph): Single;
 begin
-  if FPlatformData.Size = 0 then Result := 0 else Result := FFont.Width(Glyph);
+  if FPlatformData.Size = 0 then Result := 0 else Result := UsedWidth(FFont, Glyph);
 end;
 
 function TSimpleFontData.BoundsForGlyph(Glyph: TGlyph): TRectF;
 begin
-  if FPlatformData.Size = 0 then Result := Default(TRectF) else Result := FFont.Bounds(Glyph);
+  if FPlatformData.Size = 0 then Result := Default(TRectF) else Result := UsedBounds(FFont, Glyph);
 end;
 
 function TSimpleFontData.PreciseBoundsForGlyph(Glyph: TGlyph): TRectF;
