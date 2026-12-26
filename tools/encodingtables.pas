@@ -220,6 +220,7 @@ begin
   WriteSingleByte;
   Output_.Add('  { the others have two bytes a character, and one number for both; 0 is for none }');
   WriteCodes('kJis0208', ReadIndex('jis0208', 0));
+  WriteCodes('kJis0212', ReadIndex('jis0212', 0));
   WriteCodes('kBig5', ReadIndex('big5', 0));
   WriteCodes('kEucKr', ReadIndex('euc-kr', 0));
   WriteCodes('kGb18030', ReadIndex('gb18030', 0));

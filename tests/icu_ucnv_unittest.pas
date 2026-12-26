@@ -74,9 +74,75 @@ begin
   C.Free;
 end;
 
+{ what Chromium's TextDecoder makes of the same bytes }
+procedure SeveralBytes;
+const
+  kSome: array[0..31] of Byte = ($1B, $28, $42, $4A, $49, $24, $40, $21, $30, $7E, $0E, $0F, $5C, $80, $A1, $8E, $8F,
+    $81, $FE, $39, $35, $E3, $FF, $A0, $C3, $F0, $90, $1B, $28, $42, $24, $7F);
+  kNames: array[0..9] of string = ('utf-8', 'gbk', 'gb18030', 'big5', 'euc-kr', 'euc-jp', 'shift_jis',
+    'iso-2022-jp', 'x-user-defined', 'windows-1252');
+  kLengths: array[0..9] of LongInt = (309194, 269065, 269065, 274055, 278155, 292014, 291838, 307415, 316608, 316608);
+  kSums: array[0..9] of string = ('B5FE3C19', 'B10EAD86', 'B10EAD86', '0B6EF719', '1AEE034A', 'A3C98100', '2DA64FB9',
+    'ABF29125', 'CE54A9EC', '7E39EEA7');
+var
+  Parts: array[0..2] of RawByteString;
+  Last: LongWord;
+
+  function Next: Byte;
+  begin
+    Last := (Last * 4005 + 12345) and $FFFF;
+    Result := Last shr 8;
+  end;
+
+var
+  I, J, Count: LongInt;
+  C: UConverter;
+  Text: UnicodeString;
+  Crc: LongWord;
+begin
+  SetLength(Parts[0], 3 * 65536);
+  for I := 0 to 255 do
+    for J := 0 to 255 do
+    begin
+      Parts[0][3 * (256 * I + J) + 1] := AnsiChar(I);
+      Parts[0][3 * (256 * I + J) + 2] := AnsiChar(J);
+      Parts[0][3 * (256 * I + J) + 3] := #10;
+    end;
+  Last := 1;
+  SetLength(Parts[1], 60000);
+  for I := 1 to 60000 do Parts[1][I] := AnsiChar(Next);
+  SetLength(Parts[2], 60000);
+  for I := 1 to 60000 do Parts[2][I] := AnsiChar(kSome[Next shr 3]);
+  for I := 0 to High(kNames) do
+  begin
+    C := ucnv_open(kNames[I]);
+    Crc := 0;
+    Count := 0;
+    for J := 0 to 2 do
+    begin
+      Text := '';
+      C.ToUnicode(AsByteSpan(Parts[J]), False, Text);
+      { these four Chromium takes for halves of one character }
+      if kNames[I] = 'big5' then
+      begin
+        Text := UnicodeStringReplace(Text, #$CA#$304, #$93#$DF04, [rfReplaceAll]);
+        Text := UnicodeStringReplace(Text, #$CA#$30C, #$93#$DF0C, [rfReplaceAll]);
+        Text := UnicodeStringReplace(Text, #$EA#$304, #$B3#$DF04, [rfReplaceAll]);
+        Text := UnicodeStringReplace(Text, #$EA#$30C, #$B3#$DF0C, [rfReplaceAll]);
+      end;
+      Crc := crc32(Crc, PByte(Text), 2 * Length(Text));
+      Inc(Count, Length(Text));
+    end;
+    EXPECT_EQ(kLengths[I], Count, kNames[I]);
+    EXPECT_EQ(kSums[I], IntToHex(Crc, 8), kNames[I]);
+    C.Free;
+  end;
+end;
+
 procedure RegisterTests;
 begin
   TEST('IcuUcnvTest', 'SingleByte', SingleByte);
+  TEST('IcuUcnvTest', 'SeveralBytes', SeveralBytes);
   TEST('IcuUcnvTest', 'StopOnError', StopOnError);
 end;
 
