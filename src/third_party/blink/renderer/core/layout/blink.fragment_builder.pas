@@ -404,18 +404,6 @@ var
   ChildSize: TLogicalSize;
   Bounds: TLogicalRect;
 
-  { does what is too large stick out on that side? }
-  function Overflows(Side: TPhysicalDirection): Boolean;
-  begin
-    case Side of
-      TPhysicalDirection.kUp: Result := HasTopOverflow(Box.Style);
-      TPhysicalDirection.kDown: Result := not HasTopOverflow(Box.Style);
-      TPhysicalDirection.kLeft: Result := HasLeftOverflow(Box.Style);
-    else
-      Result := not HasLeftOverflow(Box.Style);
-    end;
-  end;
-
   { on the side where one can scroll margins count, on the other one only if they are negative }
   procedure Restrict(var Scrolled, Other: TLayoutUnit; const Extent: TLayoutUnit);
   begin
@@ -437,11 +425,11 @@ begin
   Bounds := TLogicalRect.Create(Offset, ChildSize);
   if not Margins.IsEmpty then
   begin
-    if Overflows(Mode.InlineStart) then
+    if OverflowsTo(Box, Mode.InlineStart) then
       Restrict(Margins.InlineStart, Margins.InlineEnd, ChildSize.InlineSize)
     else
       Restrict(Margins.InlineEnd, Margins.InlineStart, ChildSize.InlineSize);
-    if Overflows(Mode.BlockStart) then
+    if OverflowsTo(Box, Mode.BlockStart) then
       Restrict(Margins.BlockStart, Margins.BlockEnd, ChildSize.BlockSize)
     else
       Restrict(Margins.BlockEnd, Margins.BlockStart, ChildSize.BlockSize);

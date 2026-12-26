@@ -31,15 +31,28 @@ type
   TFitContentMode = (kNormal, kMinContribution, kMaxContribution);
   TReplacedSizeMode = (kNormal, kIgnoreInlineLengths, kIgnoreBlockLengths);
 
-  { in place of auto. kAuto leaves it as it is }
-  TAutoLength = TLengthType;
+  { in place of auto }
+  TAutoLength = record
+    Length: TLength;
+    { leaves it as it is }
+    class function kAuto: TAutoLength; static; inline;
+    class function kMinContent: TAutoLength; static; inline;
+    class function kMaxContent: TAutoLength; static; inline;
+    class function kMinIntrinsic: TAutoLength; static; inline;
+    class function kFitContent: TAutoLength; static; inline;
+    class function kStretch: TAutoLength; static; inline;
+    class function Create(const Size: TLayoutUnit): TAutoLength; static; inline;
+    class operator Implicit(AType: TLengthType): TAutoLength; inline;
+    function IsAuto: Boolean; inline;
+    function IsStretch: Boolean; inline;
+  end;
 
 { --- one length. All sizes are of the border box. kIndefiniteSize if it says nothing or cannot be known }
 function ResolveMinInlineLength(Space: TConstraintSpace; Style: TComputedStyle; const BorderPadding: TBoxStrut;
-  Sizes: TMinMaxSizesFunc; const Length: TLength; AutoLength: TAutoLength; const Available: TLayoutUnit;
+  Sizes: TMinMaxSizesFunc; const Length: TLength; const AutoLength: TAutoLength; const Available: TLayoutUnit;
   FitContentMode: TFitContentMode = TFitContentMode.kNormal): TLayoutUnit; overload;
 function ResolveMinInlineLength(Space: TConstraintSpace; Style: TComputedStyle; const BorderPadding: TBoxStrut;
-  Sizes: TMinMaxSizesFunc; const Length: TLength; AutoLength: TAutoLength = TAutoLength.kAuto): TLayoutUnit; overload;
+  Sizes: TMinMaxSizesFunc; const Length: TLength; const AutoLength: TAutoLength): TLayoutUnit; overload;
 { Max if it says nothing }
 function ResolveMaxInlineLength(Space: TConstraintSpace; Style: TComputedStyle; const BorderPadding: TBoxStrut;
   Sizes: TMinMaxSizesFunc; const Length: TLength; const Available: TLayoutUnit;
@@ -47,19 +60,19 @@ function ResolveMaxInlineLength(Space: TConstraintSpace; Style: TComputedStyle; 
 function ResolveMaxInlineLength(Space: TConstraintSpace; Style: TComputedStyle; const BorderPadding: TBoxStrut;
   Sizes: TMinMaxSizesFunc; const Length: TLength): TLayoutUnit; overload;
 function ResolveMainInlineLength(Space: TConstraintSpace; Style: TComputedStyle; const BorderPadding: TBoxStrut;
-  Sizes: TMinMaxSizesFunc; const Length: TLength; AutoLength: TAutoLength; const Available: TLayoutUnit;
+  Sizes: TMinMaxSizesFunc; const Length: TLength; const AutoLength: TAutoLength; const Available: TLayoutUnit;
   KeywordBehavior: TCalcSizeKeywordBehavior = TCalcSizeKeywordBehavior.kAsSpecified): TLayoutUnit; overload;
 function ResolveMainInlineLength(Space: TConstraintSpace; Style: TComputedStyle; const BorderPadding: TBoxStrut;
-  Sizes: TMinMaxSizesFunc; const Length: TLength; AutoLength: TAutoLength): TLayoutUnit; overload;
+  Sizes: TMinMaxSizesFunc; const Length: TLength; const AutoLength: TAutoLength): TLayoutUnit; overload;
 { PercentageSize: nil for that of Space }
 function ResolveMinBlockLength(Space: TConstraintSpace; Style: TComputedStyle; const BorderPadding: TBoxStrut;
-  BlockSize: TBlockSizeFunc; const Length: TLength; AutoLength: TAutoLength; const Available: TLayoutUnit;
+  BlockSize: TBlockSizeFunc; const Length: TLength; const AutoLength: TAutoLength; const Available: TLayoutUnit;
   PercentageSize: PLayoutUnit = nil): TLayoutUnit;
 function ResolveMaxBlockLength(Space: TConstraintSpace; Style: TComputedStyle; const BorderPadding: TBoxStrut;
   BlockSize: TBlockSizeFunc; const Length: TLength; const Available: TLayoutUnit;
   PercentageSize: PLayoutUnit = nil): TLayoutUnit;
 function ResolveMainBlockLength(Space: TConstraintSpace; Style: TComputedStyle; const BorderPadding: TBoxStrut;
-  BlockSize: TBlockSizeFunc; const Length: TLength; AutoLength: TAutoLength; const Available: TLayoutUnit):
+  BlockSize: TBlockSizeFunc; const Length: TLength; const AutoLength: TAutoLength; const Available: TLayoutUnit):
   TLayoutUnit;
 { without knowing the content }
 function ResolveInitialMinBlockLength(Space: TConstraintSpace; Style: TComputedStyle; const BorderPadding: TBoxStrut;
@@ -86,12 +99,12 @@ function ComputeInitialMinMaxBlockSizes(Space: TConstraintSpace; Box: TLayoutBox
 function ComputeInitialMinMaxBlockSizes(Space: TConstraintSpace; Box: TLayoutBox; const BorderPadding: TBoxStrut):
   TMinMaxSizes; overload;
 function ComputeMinMaxBlockSizes(Space: TConstraintSpace; Box: TLayoutBox; const BorderPadding: TBoxStrut;
-  AutoMinLength: TAutoLength; BlockSize: TBlockSizeFunc; const Available: TLayoutUnit): TMinMaxSizes;
+  const AutoMinLength: TAutoLength; BlockSize: TBlockSizeFunc; const Available: TLayoutUnit): TMinMaxSizes;
 function ComputeMinMaxInlineSizes(Space: TConstraintSpace; Box: TLayoutBox; const BorderPadding: TBoxStrut;
-  AutoMinLength: TAutoLength; Sizes: TMinMaxSizesFunc; IgnoreTransferred: Boolean; FitContentMode: TFitContentMode;
-  const Available: TLayoutUnit): TMinMaxSizes; overload;
+  const AutoMinLength: TAutoLength; Sizes: TMinMaxSizesFunc; IgnoreTransferred: Boolean;
+  FitContentMode: TFitContentMode; const Available: TLayoutUnit): TMinMaxSizes; overload;
 function ComputeMinMaxInlineSizes(Space: TConstraintSpace; Box: TLayoutBox; const BorderPadding: TBoxStrut;
-  AutoMinLength: TAutoLength; Sizes: TMinMaxSizesFunc): TMinMaxSizes; overload;
+  const AutoMinLength: TAutoLength; Sizes: TMinMaxSizesFunc): TMinMaxSizes; overload;
 
 { --- how much a child asks for in a container that fits its content. Margins are not in it }
 function ComputeMinAndMaxContentContribution(ParentStyle: TComputedStyle; Child: TLayoutBox; Space: TConstraintSpace;
@@ -179,21 +192,71 @@ implementation
 
 uses blink.length_functions, blink.dom, blink.block_node;
 
+class function TAutoLength.kAuto: TAutoLength;
+begin
+  Result.Length := TLength.Create(TLengthType.kAuto);
+end;
+
+class function TAutoLength.kMinContent: TAutoLength;
+begin
+  Result.Length := TLength.Create(TLengthType.kMinContent);
+end;
+
+class function TAutoLength.kMaxContent: TAutoLength;
+begin
+  Result.Length := TLength.Create(TLengthType.kMaxContent);
+end;
+
+class function TAutoLength.kMinIntrinsic: TAutoLength;
+begin
+  Result.Length := TLength.Create(TLengthType.kMinIntrinsic);
+end;
+
+class function TAutoLength.kFitContent: TAutoLength;
+begin
+  Result.Length := TLength.Create(TLengthType.kFitContent);
+end;
+
+class function TAutoLength.kStretch: TAutoLength;
+begin
+  Result.Length := TLength.Create(TLengthType.kStretch);
+end;
+
+class function TAutoLength.Create(const Size: TLayoutUnit): TAutoLength;
+begin
+  Result.Length := TLength.FromPixels(Size.ToFloat);
+end;
+
+class operator TAutoLength.Implicit(AType: TLengthType): TAutoLength;
+begin
+  Result.Length := TLength.Create(AType);
+end;
+
+function TAutoLength.IsAuto: Boolean;
+begin
+  Result := Length.IsAuto;
+end;
+
+function TAutoLength.IsStretch: Boolean;
+begin
+  Result := Length.IsStretch;
+end;
+
 function UnknownBlockSize(SizeType: TSizeType): TLayoutUnit;
 begin
   Result := kIndefiniteSize;
 end;
 
-function LengthOrAuto(const Length: TLength; AutoLength: TAutoLength): TLength;
+function LengthOrAuto(const Length: TLength; const AutoLength: TAutoLength): TLength;
 begin
-  if Length.IsAuto and (AutoLength <> TAutoLength.kAuto) then
-    Result := TLength.Create(AutoLength)
+  if Length.IsAuto then
+    Result := AutoLength.Length
   else
     Result := Length;
 end;
 
 function ResolveInlineLength(Space: TConstraintSpace; Style: TComputedStyle; const BorderPadding: TBoxStrut;
-  Sizes: TMinMaxSizesFunc; const OriginalLength: TLength; AutoLength: TAutoLength; Use: TLengthUse;
+  Sizes: TMinMaxSizesFunc; const OriginalLength: TLength; const AutoLength: TAutoLength; Use: TLengthUse;
   FitContentMode: TFitContentMode; const OverrideAvailable: TLayoutUnit; KeywordBehavior: TCalcSizeKeywordBehavior):
   TLayoutUnit;
 var
@@ -299,7 +362,7 @@ begin
 end;
 
 function ResolveBlockLength(Space: TConstraintSpace; Style: TComputedStyle; const BorderPadding: TBoxStrut;
-  const OriginalLength: TLength; AutoLength: TAutoLength; Use: TLengthUse; const OverrideAvailable: TLayoutUnit;
+  const OriginalLength: TLength; const AutoLength: TAutoLength; Use: TLengthUse; const OverrideAvailable: TLayoutUnit;
   OverridePercentageSize: PLayoutUnit; BlockSize: TBlockSizeFunc): TLayoutUnit;
 var
   Length: TLength;
@@ -387,7 +450,7 @@ begin
 end;
 
 function ResolveMinInlineLength(Space: TConstraintSpace; Style: TComputedStyle; const BorderPadding: TBoxStrut;
-  Sizes: TMinMaxSizesFunc; const Length: TLength; AutoLength: TAutoLength; const Available: TLayoutUnit;
+  Sizes: TMinMaxSizesFunc; const Length: TLength; const AutoLength: TAutoLength; const Available: TLayoutUnit;
   FitContentMode: TFitContentMode): TLayoutUnit;
 begin
   Result := ResolveInlineLength(Space, Style, BorderPadding, Sizes, Length, AutoLength, TLengthUse.kMin,
@@ -397,7 +460,7 @@ begin
 end;
 
 function ResolveMinInlineLength(Space: TConstraintSpace; Style: TComputedStyle; const BorderPadding: TBoxStrut;
-  Sizes: TMinMaxSizesFunc; const Length: TLength; AutoLength: TAutoLength): TLayoutUnit;
+  Sizes: TMinMaxSizesFunc; const Length: TLength; const AutoLength: TAutoLength): TLayoutUnit;
 begin
   Result := ResolveMinInlineLength(Space, Style, BorderPadding, Sizes, Length, AutoLength, kIndefiniteSize);
 end;
@@ -419,7 +482,7 @@ begin
 end;
 
 function ResolveMainInlineLength(Space: TConstraintSpace; Style: TComputedStyle; const BorderPadding: TBoxStrut;
-  Sizes: TMinMaxSizesFunc; const Length: TLength; AutoLength: TAutoLength; const Available: TLayoutUnit;
+  Sizes: TMinMaxSizesFunc; const Length: TLength; const AutoLength: TAutoLength; const Available: TLayoutUnit;
   KeywordBehavior: TCalcSizeKeywordBehavior): TLayoutUnit;
 begin
   Result := ResolveInlineLength(Space, Style, BorderPadding, Sizes, Length, AutoLength, TLengthUse.kMain,
@@ -427,13 +490,13 @@ begin
 end;
 
 function ResolveMainInlineLength(Space: TConstraintSpace; Style: TComputedStyle; const BorderPadding: TBoxStrut;
-  Sizes: TMinMaxSizesFunc; const Length: TLength; AutoLength: TAutoLength): TLayoutUnit;
+  Sizes: TMinMaxSizesFunc; const Length: TLength; const AutoLength: TAutoLength): TLayoutUnit;
 begin
   Result := ResolveMainInlineLength(Space, Style, BorderPadding, Sizes, Length, AutoLength, kIndefiniteSize);
 end;
 
 function ResolveMinBlockLength(Space: TConstraintSpace; Style: TComputedStyle; const BorderPadding: TBoxStrut;
-  BlockSize: TBlockSizeFunc; const Length: TLength; AutoLength: TAutoLength; const Available: TLayoutUnit;
+  BlockSize: TBlockSizeFunc; const Length: TLength; const AutoLength: TAutoLength; const Available: TLayoutUnit;
   PercentageSize: PLayoutUnit): TLayoutUnit;
 begin
   Result := ResolveBlockLength(Space, Style, BorderPadding, Length, AutoLength, TLengthUse.kMin, Available,
@@ -453,7 +516,7 @@ begin
 end;
 
 function ResolveMainBlockLength(Space: TConstraintSpace; Style: TComputedStyle; const BorderPadding: TBoxStrut;
-  BlockSize: TBlockSizeFunc; const Length: TLength; AutoLength: TAutoLength; const Available: TLayoutUnit):
+  BlockSize: TBlockSizeFunc; const Length: TLength; const AutoLength: TAutoLength; const Available: TLayoutUnit):
   TLayoutUnit;
 begin
   Result := ResolveBlockLength(Space, Style, BorderPadding, Length, AutoLength, TLengthUse.kMain, Available, nil,
@@ -539,14 +602,14 @@ begin
 end;
 
 function ComputeMinMaxBlockSizes(Space: TConstraintSpace; Box: TLayoutBox; const BorderPadding: TBoxStrut;
-  AutoMinLength: TAutoLength; BlockSize: TBlockSizeFunc; const Available: TLayoutUnit): TMinMaxSizes;
+  const AutoMinLength: TAutoLength; BlockSize: TBlockSizeFunc; const Available: TLayoutUnit): TMinMaxSizes;
 begin
   Result.MinSize := ResolveMinBlockLength(Space, Box.Style, BorderPadding, BlockSize, Box.Style.LogicalMinHeight,
     AutoMinLength, Available);
   Result.MaxSize := ResolveMaxBlockLength(Space, Box.Style, BorderPadding, BlockSize, Box.Style.LogicalMaxHeight,
     Available);
   { the least size by itself is not more than what max-height allows }
-  if (AutoMinLength <> TAutoLength.kAuto) and Box.Style.LogicalMinHeight.HasAuto then
+  if not AutoMinLength.IsAuto and Box.Style.LogicalMinHeight.HasAuto then
     Result.MinSize := MinUnit(Result.MinSize, Result.MaxSize);
   { a table is never smaller than its content }
   if Box.IsTable then
@@ -555,8 +618,8 @@ begin
 end;
 
 function ComputeMinMaxInlineSizes(Space: TConstraintSpace; Box: TLayoutBox; const BorderPadding: TBoxStrut;
-  AutoMinLength: TAutoLength; Sizes: TMinMaxSizesFunc; IgnoreTransferred: Boolean; FitContentMode: TFitContentMode;
-  const Available: TLayoutUnit): TMinMaxSizes;
+  const AutoMinLength: TAutoLength; Sizes: TMinMaxSizesFunc; IgnoreTransferred: Boolean;
+  FitContentMode: TFitContentMode; const Available: TLayoutUnit): TMinMaxSizes;
 var
   Style: TComputedStyle;
   Transferred: TMinMaxSizes;
@@ -566,7 +629,7 @@ begin
     Available, FitContentMode);
   Result.MaxSize := ResolveMaxInlineLength(Space, Style, BorderPadding, Sizes, Style.LogicalMaxWidth, Available,
     FitContentMode);
-  if (AutoMinLength <> TAutoLength.kAuto) and Style.LogicalMinWidth.HasAuto then
+  if not AutoMinLength.IsAuto and Style.LogicalMinWidth.HasAuto then
     Result.MinSize := MinUnit(Result.MinSize, Result.MaxSize);
   if not IgnoreTransferred and (Style.AspectRatioType <> TAspectRatioType.kAuto) and Style.LogicalWidth.HasAuto and
     (Space.InlineAutoBehavior <> TAutoSizeBehavior.kStretchExplicit) then
@@ -581,7 +644,7 @@ begin
 end;
 
 function ComputeMinMaxInlineSizes(Space: TConstraintSpace; Box: TLayoutBox; const BorderPadding: TBoxStrut;
-  AutoMinLength: TAutoLength; Sizes: TMinMaxSizesFunc): TMinMaxSizes;
+  const AutoMinLength: TAutoLength; Sizes: TMinMaxSizesFunc): TMinMaxSizes;
 begin
   Result := ComputeMinMaxInlineSizes(Space, Box, BorderPadding, AutoMinLength, Sizes, False, TFitContentMode.kNormal,
     kIndefiniteSize);
@@ -605,7 +668,8 @@ begin
   Result := TMinMaxSizesResult.Create(TMinMaxSizes.Create(ComputeReplacedSize(Child, Space, BorderPadding).InlineSize));
   { with a percentage it can become as narrow as the container needs it }
   if Style.LogicalWidth.HasPercent or Style.LogicalMaxWidth.HasPercent then
-    Result.Sizes.MinSize := ResolveMinInlineLength(Space, Style, BorderPadding, OnlyBorders, Style.LogicalMinWidth);
+    Result.Sizes.MinSize := ResolveMinInlineLength(Space, Style, BorderPadding, OnlyBorders, Style.LogicalMinWidth,
+      TAutoLength.kAuto);
   Result.DependsOnBlockConstraints := Style.LogicalHeight.MayHavePercentDependence or
     Style.LogicalMinHeight.MayHavePercentDependence or Style.LogicalMaxHeight.MayHavePercentDependence or
     (Style.LogicalHeight.HasAuto and Space.IsBlockAutoBehaviorStretch);
@@ -744,7 +808,7 @@ begin
   { with a ratio it is still not smaller than its content }
   AutoMin := TAutoLength.kAuto;
   if MayApplyRatio and not Style.IsScrollContainer and
-    (Width.HasContentOrIntrinsic or (Width.HasAuto and (AutoLength <> TAutoLength.kStretch))) then
+    (Width.HasContentOrIntrinsic or (Width.HasAuto and not AutoLength.IsStretch)) then
     AutoMin := TAutoLength.kMinIntrinsic;
 
   Result := ComputeMinMaxInlineSizes(Space, Box, BorderPadding, AutoMin, Sizes).ClampSizeToMinAndMax(
@@ -831,7 +895,7 @@ begin
 
   AutoMin := TAutoLength.kAuto;
   if (IntrinsicSize <> kIndefiniteSize) and MayApplyRatio and not Style.IsScrollContainer and
-    (Height.HasContentOrIntrinsic or (Height.HasAuto and (AutoLength <> TAutoLength.kStretch))) then
+    (Height.HasContentOrIntrinsic or (Height.HasAuto and not AutoLength.IsStretch)) then
     AutoMin := TAutoLength.kMinIntrinsic;
 
   Result := ResolveMainBlockLength(Space, Style, BorderPadding, ContentSize, Height, AutoLength, Available);
@@ -1013,7 +1077,8 @@ begin
     InlineLimits := Transferred
   else
   begin
-    InlineLimits.MinSize := ResolveMinInlineLength(Space, Style, BorderPadding, InlineSizeFunc, Style.LogicalMinWidth);
+    InlineLimits.MinSize := ResolveMinInlineLength(Space, Style, BorderPadding, InlineSizeFunc, Style.LogicalMinWidth,
+      TAutoLength.kAuto);
     InlineLimits.MaxSize := MaxUnit(InlineLimits.MinSize, ResolveMaxInlineLength(Space, Style, BorderPadding,
       InlineSizeFunc, Style.LogicalMaxWidth));
     if Space.IsFixedInlineSize then

@@ -145,12 +145,26 @@ begin
   ComparePage(kPages[3]);
 end;
 
+{ the root has no parent, so this is a share of the initial size }
+procedure StyleEngineTest_RootFontSizeInPercent;
+var
+  Document: TDocument;
+  Engine: TPersistent<TStyleEngine>;
+begin
+  Document := ParseHTMLDocument('<!DOCTYPE html><style>html { font-size: 125% }</style>');
+  Engine.Obj := TStyleEngine.Create(Document, TGURL.Create(SV('about:blank')), TMediaValuesData.Create(800, 600));
+  Engine.Obj.UpdateActiveStyle;
+  Engine.Obj.RecalcStyle(True);
+  EXPECT_DOUBLE_EQ(20, StyleOf(Document.DocumentElement).FontSize);
+end;
+
 procedure RegisterTests;
 begin
   TEST('StyleEngineTest', 'Cascade', StyleEngineTest_Cascade);
   TEST('StyleEngineTest', 'Elements', StyleEngineTest_Elements);
   TEST('StyleEngineTest', 'Quirks', StyleEngineTest_Quirks);
   TEST('StyleEngineTest', 'Declarations', StyleEngineTest_Declarations);
+  TEST('StyleEngineTest', 'RootFontSizeInPercent', StyleEngineTest_RootFontSizeInPercent);
 end;
 
 end.

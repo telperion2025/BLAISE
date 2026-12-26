@@ -120,6 +120,21 @@ type
     function HyphenString: UnicodeString;
     function HasTextTransform(Word: TCSSValueID): Boolean;
 
+    { --- flex containers, with -webkit-box }
+    function IsColumnFlexbox: Boolean;
+    { from the end on }
+    function IsReverseFlexbox: Boolean;
+    function IsWrapReverseFlexbox: Boolean;
+    function IsMultiLineFlexbox: Boolean;
+    { with flex-wrap: balance how many lines there are at least. 0 without it }
+    function BalancedFlexLineCount: LongInt;
+    { of a box in ParentStyle's box }
+    function FlexGrowIn(ParentStyle: TComputedStyle): Single;
+    function FlexShrinkIn(ParentStyle: TComputedStyle): Single;
+    { 0 for normal }
+    function UsedRowGap(const PercentageSize: TLayoutUnit): TLayoutUnit;
+    function UsedColumnGap(const PercentageSize: TLayoutUnit): TLayoutUnit;
+
     { --- tables, lists and floats }
     { its first row says how wide columns are }
     function IsFixedTableLayout: Boolean;
@@ -760,6 +775,81 @@ end;
 function TLayoutStyle.HasTextTransform(Word: TCSSValueID): Boolean;
 begin
   Result := HasWord(TextTransform, Word);
+end;
+
+{ --- flex containers }
+
+function TLayoutStyle.IsColumnFlexbox: Boolean;
+begin
+  if IsDeprecatedFlexbox then
+    Result := WebkitBoxOrient = Kw.kVertical
+  else
+    Result := (FlexDirection = Kw.kColumn) or (FlexDirection = Kw.kColumnReverse);
+end;
+
+function TLayoutStyle.IsReverseFlexbox: Boolean;
+begin
+  if IsDeprecatedFlexbox then
+    Result := WebkitBoxDirection = Kw.kReverse
+  else
+    Result := (FlexDirection = Kw.kRowReverse) or (FlexDirection = Kw.kColumnReverse);
+end;
+
+{ flex-wrap may be two words }
+function HasFlexWrapWord(Style: TComputedStyle; Word: TCSSValueID): Boolean;
+var
+  I: SizeInt;
+begin
+  Result := IsWordValue(Style.FlexWrap, Word);
+  if Style.FlexWrap is TCSSValueList then
+    for I := 0 to TCSSValueList(Style.FlexWrap).Count - 1 do
+      Result := Result or IsWordValue(TCSSValueList(Style.FlexWrap)[I], Word);
+end;
+
+function TLayoutStyle.IsWrapReverseFlexbox: Boolean;
+begin
+  Result := not IsDeprecatedFlexbox and HasFlexWrapWord(Self, Kw.kWrapReverse);
+end;
+
+function TLayoutStyle.IsMultiLineFlexbox: Boolean;
+begin
+  Result := not IsDeprecatedFlexbox and not HasFlexWrapWord(Self, Kw.kNowrap);
+end;
+
+function TLayoutStyle.BalancedFlexLineCount: LongInt;
+begin
+  if IsDeprecatedFlexbox or not HasFlexWrapWord(Self, Kw.kBalance) then
+    Result := 0
+  else
+    Result := FlexLineCount;
+end;
+
+function TLayoutStyle.FlexGrowIn(ParentStyle: TComputedStyle): Single;
+begin
+  if not ParentStyle.IsDeprecatedFlexbox then
+    Result := FlexGrow
+  else if WebkitBoxFlex > 0 then
+    Result := WebkitBoxFlex
+  else
+    Result := 0;
+end;
+
+function TLayoutStyle.FlexShrinkIn(ParentStyle: TComputedStyle): Single;
+begin
+  if ParentStyle.IsDeprecatedFlexbox then
+    Result := FlexGrowIn(ParentStyle)
+  else
+    Result := FlexShrink;
+end;
+
+function TLayoutStyle.UsedRowGap(const PercentageSize: TLayoutUnit): TLayoutUnit;
+begin
+  Result := MinimumValueForLength(RowGap, MaxUnit(PercentageSize, LayoutUnit(0)));
+end;
+
+function TLayoutStyle.UsedColumnGap(const PercentageSize: TLayoutUnit): TLayoutUnit;
+begin
+  Result := MinimumValueForLength(ColumnGap, MaxUnit(PercentageSize, LayoutUnit(0)));
 end;
 
 { --- tables, lists and floats }

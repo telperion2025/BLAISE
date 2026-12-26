@@ -77,9 +77,8 @@ function UseParentPercentageBlockSizeForChildren(Box: TLayoutBox): Boolean;
 function IsFormControl(Element: TElement): Boolean;
 function IsRenderedLegend(LayoutObject: TLayoutObject): Boolean;
 function IsTextControlPlaceholder(LayoutObject: TLayoutObject): Boolean;
-{ does what is too large stick out at the top or on the left? }
-function HasTopOverflow(Style: TComputedStyle): Boolean;
-function HasLeftOverflow(Style: TComputedStyle): Boolean;
+{ does what is too large stick out on that side? }
+function OverflowsTo(Box: TLayoutBox; Side: TPhysicalDirection): Boolean;
 
 { --- sizes that do not come from the content. kIndefiniteSize if there is none. Inline_: along the lines }
 { contain-intrinsic-size, only if contain: size is in effect }
@@ -100,7 +99,8 @@ uses
   gfx.geometry, blink.length, blink.length_functions, blink.computed_style_constants, blink.string_functions,
   blink.qualified_name, blink.atomic_string,
   blink.css_value_keywords, blink.text_direction, blink.layout_style, blink.inline_node, blink.block_layout_algorithm,
-  blink.replaced_layout_algorithm, blink.table_layout_utils, blink.table_layout_algorithm;
+  blink.replaced_layout_algorithm, blink.table_layout_utils, blink.table_layout_algorithm,
+  blink.flex_layout_algorithm;
 
 const
   kMaxResults = 6;
@@ -257,6 +257,8 @@ begin
     Result := TTableSectionLayoutAlgorithm
   else if Box.IsTableRow then
     Result := TTableRowLayoutAlgorithm
+  else if Box.IsFlexibleBox then
+    Result := TFlexLayoutAlgorithm
   else
     Result := TBlockLayoutAlgorithm;
 end;
@@ -500,24 +502,31 @@ begin
   Result := False;
 end;
 
-function HasTopOverflow(Style: TComputedStyle): Boolean;
+function OverflowsTo(Box: TLayoutBox; Side: TPhysicalDirection): Boolean;
+var
+  Mode: TWritingDirectionMode;
+  Style: TComputedStyle;
+  ToInlineStart, ToBlockStart: Boolean;
 begin
-  case Style.GetWritingMode of
-    TWritingMode.kHorizontalTb: Result := False;
-    TWritingMode.kSidewaysLr: Result := Style.GetDirection = TTextDirection.kLtr;
+  Style := Box.Style;
+  Mode := Style.GetWritingDirection;
+  ToInlineStart := False;
+  ToBlockStart := False;
+  if Box.IsFlexibleBox then
+    if Style.IsColumnFlexbox then
+    begin
+      ToBlockStart := Style.IsReverseFlexbox;
+      ToInlineStart := Style.IsWrapReverseFlexbox;
+    end
+    else
+    begin
+      ToInlineStart := Style.IsReverseFlexbox;
+      ToBlockStart := Style.IsWrapReverseFlexbox;
+    end;
+  if (Side = Mode.InlineStart) or (Side = Mode.InlineEnd) then
+    Result := ToInlineStart = (Side = Mode.InlineStart)
   else
-    Result := Style.GetDirection = TTextDirection.kRtl;
-  end;
-end;
-
-function HasLeftOverflow(Style: TComputedStyle): Boolean;
-begin
-  case Style.GetWritingMode of
-    TWritingMode.kHorizontalTb: Result := Style.GetDirection = TTextDirection.kRtl;
-    TWritingMode.kVerticalRl, TWritingMode.kSidewaysRl: Result := True;
-  else
-    Result := False;
-  end;
+    Result := ToBlockStart = (Side = Mode.BlockStart);
 end;
 
 { --- sizes that do not come from the content --- }

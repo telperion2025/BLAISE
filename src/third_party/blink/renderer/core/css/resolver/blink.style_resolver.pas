@@ -179,7 +179,7 @@ begin
     Result.SetIsLink(True);
     Result.SetIsInsideLink(True);
   end;
-  State := TStyleResolverState.Create(FSettings, Element, PseudoId, Surroundings.ParentStyle, LayoutParent,
+  State := TStyleResolverState.Create(FSettings, Element, PseudoId, Parent, LayoutParent,
     Surroundings.RootStyle);
   try
     State.Style := Result;
