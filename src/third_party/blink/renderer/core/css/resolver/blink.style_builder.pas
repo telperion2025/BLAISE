@@ -1275,6 +1275,38 @@ procedure ApplyWebkitBorderImage(State: TStyleResolverState; Value: TCSSValue);
 var
   Words, Sides: TCSSValues;
   Item: TCSSValue;
+
+  { lengths are for the border too }
+  procedure SetBorderWidths(Widths: TCSSValue);
+  var
+    Quad: TCSSQuadValue;
+
+    function IsFixed(Side: TCSSValue; out Width: Single): Boolean;
+    var
+      Primitive: TCSSPrimitiveValue;
+      Length: TLength;
+    begin
+      Result := False;
+      Width := 0;
+      if not (Side is TCSSPrimitiveValue) then Exit;
+      Primitive := TCSSPrimitiveValue(Side);
+      if Primitive.IsNumber then Exit;
+      Length := Primitive.ConvertToLength(State.Lengths);
+      Result := Length.IsFixed;
+      if Result then Width := Length.Pixels;
+    end;
+
+  var
+    Width: Single;
+  begin
+    if not (Widths is TCSSQuadValue) then Exit;
+    Quad := TCSSQuadValue(Widths);
+    if IsFixed(Quad.Top, Width) then State.Style.SetBorderTopWidth(Width);
+    if IsFixed(Quad.Right, Width) then State.Style.SetBorderRightWidth(Width);
+    if IsFixed(Quad.Bottom, Width) then State.Style.SetBorderBottomWidth(Width);
+    if IsFixed(Quad.Left, Width) then State.Style.SetBorderLeftWidth(Width);
+  end;
+
 begin
   Collect(Value, Words);
   for Item in Words do
@@ -1282,7 +1314,11 @@ begin
     begin
       Collect(Item, Sides);
       if Length(Sides) > 0 then State.Style.SetBorderImageSlice(State.Computer.Compute(Sides[0], False));
-      if Length(Sides) > 1 then State.Style.SetBorderImageWidth(State.Computer.Compute(Sides[1], False));
+      if Length(Sides) > 1 then
+      begin
+        State.Style.SetBorderImageWidth(State.Computer.Compute(Sides[1], False));
+        SetBorderWidths(Sides[1]);
+      end;
       if Length(Sides) > 2 then State.Style.SetBorderImageOutset(State.Computer.Compute(Sides[2], False));
     end
     else if Item is TCSSBorderImageSliceValue then

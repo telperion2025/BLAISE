@@ -6,7 +6,7 @@
   - A background that moves with the content of its box (background-attachment: local) lies as if nothing were scrolled,
     in the box itself.
   - Not here: border-shape, animated colours, dark mode, printing, and scrolling backgrounds as layers of their own.
-  - Not here yet: border-image, masks that count how bright they are, and masks of SVG. }
+  - Not here yet: masks that count how bright they are, and masks of SVG. }
 unit blink.box_painter;
 
 {$mode delphi}{$H+}

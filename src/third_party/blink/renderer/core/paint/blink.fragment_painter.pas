@@ -532,6 +532,23 @@ var
   Piece: TInlinePiece;
   Before, After, Size: TLayoutUnit;
   I: LongInt;
+
+  { all pieces side by side, with Start before this one }
+  function StripFrom(const Start: TLayoutUnit): TPhysicalRect;
+  begin
+    Result := Piece.Rect;
+    if Style.IsHorizontalWritingMode then
+    begin
+      Result.Left := Result.Left - Start;
+      Result.Width := Result.Width + Before + After;
+    end
+    else
+    begin
+      Result.Top := Result.Top - Start;
+      Result.Height := Result.Height + Before + After;
+    end;
+  end;
+
 begin
   Item := Container.Items.Items[Index];
   Style := Item.Style;
@@ -562,21 +579,11 @@ begin
       After := After + Size;
   end;
   Piece.HasOthers := Piece.HasOthers and (Style.BoxDecorationBreak <> Kw.kClone);
+  Piece.BorderStrip := StripFrom(Before);
   if Style.GetDirection = TTextDirection.kLtr then
-    Size := Before
+    Piece.Strip := Piece.BorderStrip
   else
-    Size := After;
-  Piece.Strip := Piece.Rect;
-  if Style.IsHorizontalWritingMode then
-  begin
-    Piece.Strip.Left := Piece.Strip.Left - Size;
-    Piece.Strip.Width := Piece.Strip.Width + Before + After;
-  end
-  else
-  begin
-    Piece.Strip.Top := Piece.Strip.Top - Size;
-    Piece.Strip.Height := Piece.Strip.Height + Before + After;
-  end;
+    Piece.Strip := StripFrom(After);
   SetViewportFor(Item.LayoutObject, Style);
   FMaskBox := Container;
   FMaskItem := Index;

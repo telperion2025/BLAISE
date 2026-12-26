@@ -5,7 +5,7 @@
   What is different here:
   - boxes are in one piece, never spread over several pages or columns;
   - a row or a column whose background is clipped to text gets none;
-  - buttons and fields do not look as the system draws them yet, and border-image is not there yet. }
+  - buttons and fields do not look as the system draws them yet. }
 unit blink.box_decoration_painter;
 
 {$mode delphi}{$H+}
@@ -28,6 +28,8 @@ type
     { it has others. Then they are one long strip, and this is where that is }
     HasOthers: Boolean;
     Strip: TPhysicalRect;
+    { the same for border-image, which goes from left to right also if the text doesn't }
+    BorderStrip: TPhysicalRect;
   end;
 
   TBoxDecorationPainter = class
@@ -43,6 +45,8 @@ type
     procedure PaintIntoCell(Cell: TPhysicalBoxFragment; const Offset: TPhysicalOffset; Part: TLayoutObject;
       const PartRect: TPhysicalRect);
     procedure PaintFieldset(Fieldset: TPhysicalBoxFragment; const Rect: TPhysicalRect);
+    function BleedOf(Style: TComputedStyle; const Layers: TFillLayers; HasBorder, IsAlwaysClipped: Boolean):
+      TBleedAvoidance;
     function ContextOf(Fragment: TPhysicalBoxFragment): TBackgroundContext;
   public
     { where all is drawn }
@@ -69,7 +73,8 @@ function SidesOf(Fragment: TPhysicalBoxFragment): TBoxSides;
 implementation
 
 uses
-  blink.css_value_keywords, blink.graphics_context, blink.layout_style, blink.length_utils, blink.outline_painter,
+  blink.css_value_keywords, blink.graphics_context, blink.layout_style, blink.length_utils,
+  blink.nine_piece_image_painter, blink.outline_painter,
   blink.paint_layer, blink.style_color, blink.table_borders, blink.writing_mode;
 
 type
@@ -88,11 +93,16 @@ end;
 function BoxVisualRect(const Rect: TPhysicalRect; Style: TComputedStyle): TRect;
 var
   R: TRectF;
-  Around: TPhysicalRect;
+  Around, WithOutline: TPhysicalRect;
 begin
   Around := Rect;
+  Around.Expand(BorderImageOutsets(Style));
   if Style.HasOutline then
-    Around.Inflate(LayoutUnit(OutlineExtent(Style)));
+  begin
+    WithOutline := Rect;
+    WithOutline.Inflate(LayoutUnit(OutlineExtent(Style)));
+    Around.UniteEvenIfEmpty(WithOutline);
+  end;
   Result := ToEnclosingRect(Around);
   if not HasShadow(Style) then
     Exit;
@@ -134,6 +144,18 @@ begin
   Style := Fragment.Style;
   Result := Style.HasBackground or Style.HasBorderDecoration and not Fragment.HasCollapsedBorders or HasShadow(Style)
     or Fragment.IsTable and (TTableFragmentData(Fragment.TableData).ColumnGeometries <> nil);
+end;
+
+function TBoxDecorationPainter.BleedOf(Style: TComputedStyle; const Layers: TFillLayers;
+  HasBorder, IsAlwaysClipped: Boolean): TBleedAvoidance;
+begin
+  if HasBorder and TNinePieceImage.BorderOf(Style, FImages).CanRender then
+  begin
+    if HasBorderRadius(Style) or not BorderImageOutsets(Style).IsZero then
+      Exit(kBleedNone);
+    HasBorder := False;
+  end;
+  Result := BleedAvoidanceFor(Style, Layers, BackgroundColorOf(Style), HasBorder, IsAlwaysClipped);
 end;
 
 function TBoxDecorationPainter.ContextOf(Fragment: TPhysicalBoxFragment): TBackgroundContext;
@@ -196,7 +218,7 @@ begin
   if HasBackground then
   begin
     Layers := LayersOf(Style);
-    Bleed := BleedAvoidanceFor(Style, Layers, BackgroundColorOf(Style), HasBorder, Box is TLayoutImage);
+    Bleed := BleedOf(Style, Layers, HasBorder, Box is TLayoutImage);
   end;
   if BleedAvoidanceIsClipping(Bleed) then
   begin
@@ -226,7 +248,7 @@ begin
     else
       PaintInsetBoxShadow(Context, Rect, Style, Sides);
   if HasBorder then
-    PaintBoxBorder(Context, Rect, Style, Bleed, Sides);
+    PaintBorderOrImage(Context, Rect, Style, FImages, Bleed, Sides);
   if Bleed = kBleedClipLayer then
     Context.EndLayer;
   if BleedAvoidanceIsClipping(Bleed) then
@@ -239,6 +261,9 @@ procedure TBoxDecorationPainter.PaintInline(const Piece: TInlinePiece);
 var
   Background: TBoxBackground;
   I: LongInt;
+  Image: TNinePieceImage;
+  Outsets: TPhysicalBoxStrut;
+  R: TPhysicalRect;
 begin
   if HasShadow(Piece.Style) then
     PaintNormalBoxShadow(Context, Piece.Rect, Piece.Style, Piece.Sides);
@@ -267,8 +292,30 @@ begin
     end;
   if HasShadow(Piece.Style) then
     PaintInsetBoxShadow(Context, Piece.Rect, Piece.Style, Piece.Sides);
-  if Piece.Style.HasBorderDecoration then
-    PaintBoxBorder(Context, Piece.Rect, Piece.Style, kBleedNone, Piece.Sides);
+  if not Piece.Style.HasBorderDecoration then
+    Exit;
+  Image := TNinePieceImage.BorderOf(Piece.Style, FImages);
+  if not Piece.HasOthers or not Image.CanRender then
+  begin
+    PaintBorderOrImage(Context, Piece.Rect, Piece.Style, FImages, kBleedNone, Piece.Sides);
+    Exit;
+  end;
+  { a part of what goes around the whole strip }
+  Outsets := Image.Outsets;
+  if not (kTopSide in Piece.Sides) then
+    Outsets.Top := LayoutUnit(0);
+  if not (kRightSide in Piece.Sides) then
+    Outsets.Right := LayoutUnit(0);
+  if not (kBottomSide in Piece.Sides) then
+    Outsets.Bottom := LayoutUnit(0);
+  if not (kLeftSide in Piece.Sides) then
+    Outsets.Left := LayoutUnit(0);
+  R := Piece.Rect;
+  R.Expand(Outsets);
+  Context.Save;
+  Context.Clip(ToPixelSnappedRect(R));
+  Image.Paint(Context, Piece.BorderStrip);
+  Context.Restore;
 end;
 
 { --- fieldsets }
@@ -343,7 +390,7 @@ begin
   if HasShadow(Style) then
     PaintNormalBoxShadow(Context, Rest, Style);
   Layers := LayersOf(Style);
-  Bleed := BleedAvoidanceFor(Style, Layers, BackgroundColorOf(Style), Style.HasBorderDecoration, False);
+  Bleed := BleedOf(Style, Layers, Style.HasBorderDecoration, False);
   Context.Save;
   if BleedAvoidanceIsClipping(Bleed) then
   begin
@@ -365,7 +412,7 @@ begin
   begin
     CutOut := CutOut + Rect.Offset;
     Context.ClipOut(TRectF.Create(ToPixelSnappedRect(CutOut)));
-    PaintBoxBorder(Context, Rest, Style, Bleed);
+    PaintBorderOrImage(Context, Rest, Style, FImages, Bleed);
   end;
   if Bleed = kBleedClipLayer then
     Context.EndLayer;

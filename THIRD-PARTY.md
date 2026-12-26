@@ -323,6 +323,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/paint/blink.box_decoration_painter.pas` | `paint/box_fragment_painter.cc`, `box_decoration_data.h`, `table_painters.cc`, `fieldset_painter.cc`, `fieldset_paint_info.cc`, `inline_box_fragment_painter.cc`. BSD |
 | `core/paint/blink.box_painter.pas` | `paint/box_painter_base.*`, `box_decoration_data.*`, `rounded_inner_rect_clipper.*`. BSD |
 | `core/paint/blink.fragment_painter.pas` | `paint/box_fragment_painter.cc`, `inline_box_fragment_painter.cc`, `paint_layer_painter.cc`, `scoped_paint_state.cc`, `replaced_painter.cc`, `view_painter.cc`. BSD: `licences/blink-apple.txt` |
+| `core/paint/blink.nine_piece_image_grid.pas`, `blink.nine_piece_image_painter.pas` | `paint/nine_piece_image_grid.*`, `nine_piece_image_painter.cc`, `css/resolver/css_to_style_map.cc`, `style/nine_piece_image.*`. BSD, LGPL 2 |
 | `core/paint/blink.outline_painter.pas` | `paint/outline_painter.cc`, `fragment_painter.cc`. BSD |
 | `core/paint/blink.paint_layer.pas` | `paint/paint_layer.*`, `paint_layer_stacking_node.*`, `fragment_data.h`. LGPL 2 |
 | `core/paint/blink.paint_property_builder.pas` | `paint/paint_property_tree_builder.cc`. BSD |
