@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""shapes.py - random shapes and gradients, and how the real Chromium 150 draws them.
+"""shapes.py - random shapes, gradients and pictures, and how the real Chromium 150 draws them.
 
     tools/shapes.py            writes tests/skia_shapes_data.inc
     tools/shapes.py --check    only says whether it would still be the same
@@ -8,10 +8,11 @@ Every row is one kind of shape, twenty of it in cells of 40 by 40 pixels, on
 pages of 800 by 600. tests/skia_shapes_unittest.pas draws them with the Pascal
 version of Skia. A line of the table is what is drawn, and before it the CRC-32
 of the red, green and blue bytes of the cell in Chromium's picture. Then comes a
-page of gradients of CSS, each a box of 38 by 38 with a pixel around it.
+page of gradients of CSS, each a box of 38 by 38 with a pixel around it, and one
+of pictures of other sizes, each with pixels of its own.
 Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
 """
-import math, random, sys, zlib
+import base64, math, random, struct, sys, zlib
 import reference
 
 TABLE = reference.TOP / 'tests/skia_shapes_data.inc'
@@ -223,6 +224,50 @@ class Gradient:
         return f'hwb({r.randrange(360)} {r.randrange(60)}% {r.randrange(60)}%)'
 
 
+SIZES = [(1, 1), (1, 9), (9, 1), (2, 2), (5, 5), (16, 16), (20, 30), (40, 30), (37, 81), (100, 64),
+         (64, 64), (200, 150), (301, 17), (3, 200), (128, 128)]
+
+
+class Picture:
+    """a picture, drawn larger, smaller or as it is"""
+
+    def __init__(self, r, how, index):
+        self.x, self.y = index % COLUMNS * CELL, index // COLUMNS * CELL
+        w, h = r.choice(SIZES if how != 'moved' else [s for s in SIZES if max(s) <= 40])
+        if how == 'moved':
+            x, y, width, height = r.choice([0, 1, 3]), r.choice([0, 2, 5]), w, h
+            if r.random() < .5:
+                x, y = x + round(r.random(), 2), y + round(r.random(), 2)
+        else:
+            width, height = (round(min(36, max(1, r.choice([size, size / 2, size / 4, size * 2, r.uniform(1, 36)]))),
+                                   r.choice([0, 1, 3])) for size in (w, h))
+            x, y = (round(r.uniform(0, 38 - size), r.choice([0, 0, 1, 2, 3])) for size in (width, height))
+        place = [number(v) for v in (self.x + x, self.y + y, width, height)]
+        self.seed, self.smooth, self.holes = index + 1, r.randrange(3) > 0, r.randrange(2)
+        url = 'data:image/png;base64,' + base64.b64encode(self.png(w, h)).decode()
+        self.svg = ('<image preserveAspectRatio="none" x="%s" y="%s" width="%s" height="%s"' % tuple(place)
+                    + ' style="image-rendering:pixelated"' * (how == 'coarse') + f' href="{url}"/>')
+        self.op = ' '.join(map(str, [self.seed, int(self.smooth), self.holes, w, h, *place, int(how == 'coarse')]))
+
+    def png(self, width, height):
+        """the same pixels as MakePicture of tests/skia_shapes_unittest.pas"""
+        state, rows = self.seed, []
+        for y in range(height):
+            row = [0]
+            for x in range(width):
+                state = (state * 1103515245 + 12345) % 2 ** 32
+                rgb = [state >> shift & 255 for shift in (8, 16, 24)]
+                if self.smooth:
+                    rgb = [abs((x * (c + self.seed % 7) * 5 + y * (self.seed % 5 + 1) * 9 + c * 90) % 510 - 255)
+                           for c in range(3)]
+                row += [0] * 4 if self.holes and state >> 20 & 3 == 0 else rgb + [255]
+            rows.append(bytes(row))
+        chunks = [(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0)),
+                  (b'IDAT', zlib.compress(b''.join(rows))), (b'IEND', b'')]
+        return b'\x89PNG\r\n\x1a\n' + b''.join(struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
+                                                for t, d in chunks)
+
+
 def lines_of(chromium, body, cells):
     """body as a page, and a line of the table for each cell"""
     page = reference.TOP / 'build/shapes.html'
@@ -258,9 +303,12 @@ def table():
     gradients = [Gradient(r, ('linear', 'radial', 'conic')[i % 3], i) for i in range(COLUMNS * ROWS)]
     boxes = '\n'.join(f'<div style="position:absolute;left:{g.x + 1}px;top:{g.y + 1}px;width:38px;height:38px;'
                       f'background:{g.op}"></div>' for g in gradients)
-    return '\n'.join(['{ made by tools/shapes.py: random shapes and gradients, and the CRC-32 of how Chromium 150 '
-                      'draws them }', 'const', *array('kShapes', lines),
-                      *array('kGradients', list(lines_of(chromium, boxes, gradients)))]) + '\n'
+    pictures = [Picture(r, ('scaled', 'moved', 'coarse')[i % 3], i) for i in range(COLUMNS * ROWS)]
+    drawn = '\n'.join(['<svg width="800" height="600" style="display:block">', *(p.svg for p in pictures), '</svg>'])
+    return '\n'.join(['{ made by tools/shapes.py: random shapes, gradients and pictures, and the CRC-32 of '
+                      'how Chromium 150 draws them }', 'const', *array('kShapes', lines),
+                      *array('kGradients', list(lines_of(chromium, boxes, gradients))),
+                      *array('kPictures', list(lines_of(chromium, drawn, pictures)))]) + '\n'
 
 
 if __name__ == '__main__':

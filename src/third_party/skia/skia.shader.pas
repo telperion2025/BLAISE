@@ -11,7 +11,7 @@ unit skia.shader;
 
 interface
 
-uses skia.color, skia.matrix, skia.raster_pipeline, skia.rect;
+uses skia.color, skia.matrix, skia.pixmap, skia.raster_pipeline, skia.rect;
 
 type
   { what happens outside: the edge goes on, it starts again, it goes back, or nothing }
@@ -37,6 +37,14 @@ type
     DstBounds: TSkRect;
   end;
 
+  { gives colours for places }
+  TSkShaderContext = class
+  public
+    { all of them are opaque }
+    IsOpaque: Boolean;
+    procedure ShadeSpan(X, Y: LongInt; Dst: PSkPMColor; Count: LongInt); virtual; abstract;
+  end;
+
   ISkShader = interface
     ['{5C0E1C0B-6C3C-4E0E-9C39-0C2B1F6B7A11}']
     function IsOpaque: Boolean;
@@ -45,6 +53,9 @@ type
     { adds steps that give colours multiplied by alpha. False if nothing is to be drawn }
     function AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
       const Matrix: TSkMatrixRec): Boolean;
+    { a short way to the colours, for a surface of the kind kSkN32, or nil if there is none.
+      Alpha is that of the paint }
+    function MakeContext(const Matrix: TSkMatrix; Alpha: Byte): TSkShaderContext;
   end;
 
   TSkShader = class(TInterfacedObject, ISkShader)
@@ -53,6 +64,7 @@ type
     function IsConstant: Boolean; virtual;
     function AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
       const Matrix: TSkMatrixRec): Boolean; virtual; abstract;
+    function MakeContext(const Matrix: TSkMatrix; Alpha: Byte): TSkShaderContext; virtual;
   end;
 
 function SkMakeColorShader(const Color: TSkColor4f): ISkShader;
@@ -89,6 +101,7 @@ type
     function IsConstant: Boolean; override;
     function AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
       const Matrix: TSkMatrixRec): Boolean; override;
+    function MakeContext(const Matrix: TSkMatrix; Alpha: Byte): TSkShaderContext; override;
   end;
 
 { ---- TSkMatrixRec ------------------------------------------------------------------ }
@@ -137,6 +150,11 @@ begin
   Result := False;
 end;
 
+function TSkShader.MakeContext(const Matrix: TSkMatrix; Alpha: Byte): TSkShaderContext;
+begin
+  Result := nil;
+end;
+
 function TSkColorShader.IsOpaque: Boolean;
 begin
   Result := FColor.A = 1;
@@ -174,6 +192,11 @@ function TSkLocalMatrixShader.AppendStages(var P: TSkRasterPipeline; const Rec: 
   const Matrix: TSkMatrixRec): Boolean;
 begin
   Result := FShader.AppendStages(P, Rec, Matrix.Concat(FMatrix));
+end;
+
+function TSkLocalMatrixShader.MakeContext(const Matrix: TSkMatrix; Alpha: Byte): TSkShaderContext;
+begin
+  Result := FShader.MakeContext(TSkMatrix.Concat(Matrix, FMatrix), Alpha);
 end;
 
 function SkMakeColorShader(const Color: TSkColor4f): ISkShader;

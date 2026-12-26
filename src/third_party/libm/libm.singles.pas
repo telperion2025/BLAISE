@@ -1,7 +1,7 @@
 { libm.singles - sines, logarithms, powers and so on of single numbers, wrong in the last bit
   just where those of the GNU C library are, on which Chromium runs under Linux. After Arm's
-  optimized-routines (math/powf.c, logf.c, sinf.c, cosf.c, sincosf.h and their tables), which that
-  library took over, and its own (2.39) sysdeps/ieee754/flt-32/s_atanf.c, e_atan2f.c,
+  optimized-routines (math/powf.c, logf.c, log2f.c, sinf.c, cosf.c, sincosf.h and their tables), which
+  that library took over, and its own (2.39) sysdeps/ieee754/flt-32/s_atanf.c, e_atan2f.c,
   e_acosf.c, k_tanf.c, s_tanf.c and s_cbrtf.c. Copyright (c) 2017-2021 Arm Limited. Copyright
   (C) 1993 by Sun Microsystems, Inc. All rights reserved. Copyright (C) 1997-2024 Free Software
   Foundation, Inc. Pascal version copyright (c) 2026 telperion2025. See licences/libm.txt, and
@@ -23,6 +23,7 @@ function AcosF(X: Single): Single;
 function AtanF(X: Single): Single;
 function Atan2F(Y, X: Single): Single;
 function LogF(X: Single): Single;
+function Log2F(X: Single): Single;
 function PowF(Base, Exponent: Single): Single;
 function CbrtF(X: Single): Single;
 
@@ -379,6 +380,8 @@ const
   kLn2: Double = 0.69314718055994529;
   kLogSeries: array[0..4] of Double = (0.28845758110921399, -0.36092606229713164, 0.48089848147257702,
     -0.72134746750062906, 1.4426950408774342);
+  kLog2Series: array[0..3] of Double = (-0.36051725506874704, 0.48112470787672912,
+    -0.72134762998677693, 1.4426950186867042);
   { 2 ** (I / 32), without I shl 47 }
   kPowerTable: array[0..31] of QWord = (
     $3FF0000000000000, $3FEFD9B0D3158574, $3FEFB5586CF9890F, $3FEF9301D0125B51,
@@ -422,6 +425,24 @@ begin
   Y := kNaturalLog[I] + SarLongint(LongInt(Top), 23) * kLn2;
   R2 := R * R;
   R2 := (kNaturalSeries[0] * R2 + (kNaturalSeries[1] * R + kNaturalSeries[2])) * R2 + (Y + R);
+  Result := R2;
+end;
+
+function Log2F(X: Single): Single;
+var Bits, Rest, Top: LongWord; I: LongInt; R, R2, Y: Double;
+begin
+  if X = 0 then Exit(NegInfinity);
+  if IsNan(X) or (X < 0) then Exit(NaN);
+  if IsInfinite(X) then Exit(X);
+  Bits := BitsOf(X);
+  if Bits < $800000 then Bits := BitsOf(X * Single(8388608)) - 23 shl 23;
+  Rest := Bits - $3F330000;
+  I := (Rest shr 19) and 15;
+  Top := Rest and $FF800000;
+  R := Double(SingleOf(Bits - Top)) * kLogTable[I].Inverse - 1;
+  Y := kLogTable[I].Log + SarLongint(LongInt(Top), 23);
+  R2 := R * R;
+  R2 := (kLog2Series[0] * R2 + (kLog2Series[1] * R + kLog2Series[2])) * R2 + (kLog2Series[3] * R + Y);
   Result := R2;
 end;
 

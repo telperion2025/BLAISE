@@ -9,7 +9,7 @@ Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
 """
 import ctypes, struct, zlib
 
-NAMES = 'sinf cosf tanf acosf atanf atan2f logf powf cbrtf'.split()
+NAMES = 'sinf cosf tanf acosf atanf atan2f logf powf cbrtf log2f'.split()
 library = ctypes.CDLL('libm.so.6')
 
 

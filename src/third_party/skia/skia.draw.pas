@@ -10,7 +10,7 @@ interface
 
 uses
   skia.rect, skia.matrix, skia.rrect, skia.path, skia.pixmap, skia.blitter, skia.raster_clip,
-  skia.scan_hair, skia.stroke, skia.dash, skia.paint;
+  skia.scan_hair, skia.stroke, skia.dash, skia.paint, skia.image;
 
 type
   { points on their own, each two joined, or all of them }
@@ -21,6 +21,10 @@ type
     procedure DrawDevPath(const Raw: TSkPathRaw; const Paint: TSkPaint; DoFill: Boolean);
     function DrawHairPoints(Mode: TSkPointMode; Points: PSkPoint; Count: LongInt;
       const Paint: TSkPaint): Boolean;
+    procedure DrawRectWith(const R: TSkRect; const Paint: TSkPaint; PaintMatrix: PSkMatrix;
+      const Shown: TSkRect);
+    procedure DrawBitmap(const Image: ISkImage; const Matrix: TSkMatrix; const Shown: TSkRect;
+      const Sampling: TSkSampling; const Paint: TSkPaint);
     procedure DrawDashedLine(const A, B: TSkPoint; const Paint: TSkPaint);
   public
     Dst: TSkPixmap;
@@ -31,7 +35,14 @@ type
     procedure DrawRRect(const R: TSkRRect; const Paint: TSkPaint);
     procedure DrawPath(const Path: TSkPath; const Paint: TSkPaint);
     procedure DrawPoints(Mode: TSkPointMode; Points: PSkPoint; Count: LongInt; const Paint: TSkPaint);
+    { Src, a part of Image, comes to fill R. IsStrict: what is beside that part does not show
+      at the edges, even where pixels are mixed. Only alpha of Paint counts }
+    procedure DrawImageRect(const Image: ISkImage; const Src, R: TSkRect;
+      const Sampling: TSkSampling; const Paint: TSkPaint; IsStrict: Boolean);
   end;
+
+{ Src made as large as Dst is }
+procedure SkScalePixels(const Src: ISkImage; const Dst: TSkPixmap; const Sampling: TSkSampling);
 
 { the outline of what Paint draws of Src. False: Dst is to be drawn as a thin line }
 function SkFillPathWithPaint(const Src: TSkPath; const Paint: TSkPaint; out Dst: TSkPath;
@@ -39,7 +50,9 @@ function SkFillPathWithPaint(const Src: TSkPath; const Paint: TSkPaint; out Dst:
 
 implementation
 
-uses skia.argb32_blitter, skia.blend_mode, skia.color, skia.pipeline_blitter;
+uses
+  skia.argb32_blitter, skia.blend_mode, skia.color, skia.image_shader, skia.pipeline_blitter, skia.shader,
+  skia.sprite_blitter;
 
 type
   TRectKind = (kFillRect, kStrokeRect, kHairRect, kPathRect);
@@ -53,6 +66,7 @@ function ChooseBlitter(const Draw: TSkDraw; const Paint: TSkPaint; const DevBoun
 var
   P: TSkPaint;
   IsSolid: Boolean;
+  Context: TSkShaderContext;
 begin
   P := Paint;
   IsSolid := (P.Alpha = 255) and (P.Shader = nil);
@@ -74,9 +88,15 @@ begin
   end;
   P.Dither := P.Dither and (P.Shader <> nil) and not P.Shader.IsConstant;
   { the short ways are only for colours over others }
-  if not P.Dither and (P.Shader = nil) and (P.BlendMode = kSkBlendSrcOver) and FitsInBytes(P.Color)
-    and (Draw.Dst.Format = kSkN32) then
-    Exit(SkCreateColorBlitter(Draw.Dst, P.Color.ToSkColor));
+  if not P.Dither and (P.BlendMode = kSkBlendSrcOver) and (Draw.Dst.Format = kSkN32) then
+    if P.Shader <> nil then
+    begin
+      Context := P.Shader.MakeContext(Draw.CTM, P.Alpha);
+      if Context <> nil then
+        Exit(TSkARGB32ShaderBlitter.Create(Draw.Dst, Context));
+    end
+    else if FitsInBytes(P.Color) then
+      Exit(SkCreateColorBlitter(Draw.Dst, P.Color.ToSkColor));
   Result := SkCreatePipelineBlitter(Draw.Dst, P, Draw.CTM, DevBounds);
   if Result = nil then
     Result := TSkNullBlitter.Create;
@@ -211,7 +231,15 @@ begin
 end;
 
 procedure TSkDraw.DrawRect(const R: TSkRect; const Paint: TSkPaint);
+begin
+  DrawRectWith(R, Paint, nil, R);
+end;
+
+{ With PaintMatrix R is what it takes to Shown, and so is what is to be drawn of the shader }
+procedure TSkDraw.DrawRectWith(const R: TSkRect; const Paint: TSkPaint; PaintMatrix: PSkMatrix;
+  const Shown: TSkRect);
 var
+  Draw: TSkDraw;
   Kind: TRectKind;
   Dev, Box: TSkRect;
   Corners: array[0..1] of TSkPoint;
@@ -220,11 +248,14 @@ var
 begin
   if Clip^.IsEmpty then
     Exit;
+  Draw := Self;
+  if PaintMatrix <> nil then
+    Draw.CTM.PreConcat(PaintMatrix^);
   Kind := RectKindOf(R, Paint, CTM);
   if Kind <> kPathRect then
   begin
-    Corners[0].SetXY(R.Left, R.Top);
-    Corners[1].SetXY(R.Right, R.Bottom);
+    Corners[0].SetXY(Shown.Left, Shown.Top);
+    Corners[1].SetXY(Shown.Right, Shown.Bottom);
     CTM.MapPoints(@Corners[0], @Corners[0], 2);
     Dev := TSkRect.MakeLTRB(Corners[0].X, Corners[0].Y, Corners[1].X, Corners[1].Y).MakeSorted;
     Box := Dev;
@@ -243,12 +274,12 @@ begin
   end;
   if Kind = kPathRect then
   begin
-    DrawPath(TSkPath.MakeRect(R), Paint);
+    Draw.DrawPath(TSkPath.MakeRect(R), Paint);
     Exit;
   end;
   if Clip^.QuickReject(Box.RoundOut) then
     Exit;
-  Blitter := ChooseBlitter(Self, Paint, Dev);
+  Blitter := ChooseBlitter(Draw, Paint, Dev);
   case Kind of
     kFillRect:
       if Paint.AntiAlias then
@@ -464,6 +495,150 @@ begin
     else
       Inc(I);
   end;
+end;
+
+{ ---- pictures ---------------------------------------------------------------------- }
+
+{ the pixels are neither scaled nor turned, nor mixed, but only put down }
+function IsSprite(const M: TSkMatrix; Width, Height: LongInt; const Sampling: TSkSampling;
+  AntiAlias: Boolean): Boolean;
+var
+  Sixteenths, Moved: TSkIRect;
+  R: TSkRect;
+begin
+  if (Sampling.IsCubic and (Sampling.B <> 0)) or not M.IsScaleTranslate then
+    Exit(False);
+  if (Sampling.Filter = kSkFilterLinear) and ((Frac(M.TransX) <> 0) or (Frac(M.TransY) <> 0)) then
+    Exit(False);
+  if not AntiAlias and M.IsTranslate then
+    Exit(True);
+  if (M.ScaleX < 0) or (M.ScaleY < 0) then
+    Exit(False);
+  R := M.MapRect(TSkRect.MakeWH(Width, Height));
+  Moved := TSkIRect.MakeXYWH(SkRoundToInt(M.TransX), SkRoundToInt(M.TransY), Width, Height);
+  if AntiAlias then
+  begin
+    R := TSkRect.MakeLTRB(R.Left * 16, R.Top * 16, R.Right * 16, R.Bottom * 16);
+    Moved := TSkIRect.MakeLTRB(Moved.Left * 16, Moved.Top * 16, Moved.Right * 16, Moved.Bottom * 16);
+  end;
+  Sixteenths := R.Round;
+  Result := Moved = Sixteenths;
+end;
+
+{ Matrix takes the picture to Shown }
+procedure TSkDraw.DrawBitmap(const Image: ISkImage; const Matrix: TSkMatrix; const Shown: TSkRect;
+  const Sampling: TSkSampling; const Paint: TSkPaint);
+var
+  M: TSkMatrix;
+  P: TSkPixmap;
+  WithShader: TSkPaint;
+  Place: TSkIRect;
+  Blitter: TSkBlitter;
+begin
+  P := Image.Pixmap;
+  if Clip^.IsEmpty or (P.Width = 0) or (P.Height = 0) then
+    Exit;
+  M := TSkMatrix.Concat(CTM, Matrix);
+  if Clip^.QuickReject(M.MapRect(TSkRect.MakeWH(P.Width, P.Height)).RoundOut) then
+    Exit;
+  if IsSprite(M, P.Width, P.Height, Sampling, Paint.AntiAlias) then
+  begin
+    Place := TSkIRect.MakeXYWH(SkRoundToInt(M.TransX), SkRoundToInt(M.TransY), P.Width, P.Height);
+    if Clip^.IsRect or Clip^.QuickContains(Place) then
+    begin
+      Blitter := SkCreateSpriteBlitter(Dst, Paint, P, Place.Left, Place.Top);
+      Clip^.FillIRect(Place, Blitter);
+      Blitter.Free;
+      Exit;
+    end;
+  end;
+  WithShader := Paint;
+  WithShader.Shader := SkMakeImageShader(Image, kSkTileClamp, kSkTileClamp, Sampling, TSkMatrix.Identity);
+  DrawRectWith(TSkRect.MakeWH(P.Width, P.Height), WithShader, @Matrix, Shown);
+end;
+
+function RectToRectOrIdentity(const Src, Dst: TSkRect): TSkMatrix;
+begin
+  if not TSkMatrix.RectToRect(Src, Dst, kSkFillScaleToFit, Result) then
+    Result := TSkMatrix.Identity;
+end;
+
+procedure TSkDraw.DrawImageRect(const Image: ISkImage; const Src, R: TSkRect;
+  const Sampling: TSkSampling; const Paint: TSkPaint; IsStrict: Boolean);
+var
+  Bounds, Part, Shown: TSkRect;
+  M: TSkMatrix;
+  Plain: TSkPaint;
+  How: TSkSampling;
+  Pixels: TSkIRect;
+  Bitmap: TSkBitmap;
+begin
+  Plain := Paint;
+  Plain.Style := kSkFill;
+  Plain.Dash := Default(TSkDash);
+  How := Sampling;
+  { in smaller versions the edges are mixed already }
+  if IsStrict and (How.Mipmap <> kSkMipmapNone) then
+    How := TSkSampling.Make(How.Filter);
+  Bounds := TSkRect.Make(Image.Pixmap.Bounds);
+  M := RectToRectOrIdentity(Src, R);
+  Part := Src;
+  Shown := R;
+  if not Bounds.Contains(Src) then
+  begin
+    if not Part.Intersect(Bounds) then
+      Exit;
+    Shown := M.MapRect(Part);
+    if not Shown.IsFinite then
+      Exit;
+  end;
+  if Part.Contains(Bounds) then
+  begin
+    DrawBitmap(Image, M, Shown, How, Plain);
+    Exit;
+  end;
+  if IsStrict or How.IsNearest then
+  begin
+    Pixels := Part.RoundOut;
+    Bitmap := Image.Bitmap;
+    Bitmap.Pixmap := Bitmap.Pixmap.Subset(Pixels);
+    M.PreTranslate(Pixels.Left, Pixels.Top);
+    if (Pixels.Left = 0) and (Pixels.Top = 0) and (Part = TSkRect.Make(Pixels)) then
+      DrawBitmap(SkMakeImage(Bitmap), M, Shown, How, Plain)
+    else
+    begin
+      Plain.Shader := SkMakeImageShader(SkMakeImage(Bitmap), kSkTileClamp, kSkTileClamp, How, M);
+      DrawRect(Shown, Plain);
+    end;
+    Exit;
+  end;
+  Plain.Shader := SkMakeImageShader(Image, kSkTileClamp, kSkTileClamp, How, M);
+  DrawRect(Shown, Plain);
+end;
+
+procedure SkScalePixels(const Src: ISkImage; const Dst: TSkPixmap; const Sampling: TSkSampling);
+var
+  P: TSkPixmap;
+  Draw: TSkDraw;
+  Clip: TSkRasterClip;
+  Paint: TSkPaint;
+  Row: LongInt;
+begin
+  P := Src.Pixmap;
+  if (P.Width = Dst.Width) and (P.Height = Dst.Height) then
+  begin
+    for Row := 0 to P.Height - 1 do
+      Move(P.Addr32(0, Row)^, Dst.Addr32(0, Row)^, P.Width * 4);
+    Exit;
+  end;
+  Draw.Dst := Dst;
+  Draw.CTM := TSkMatrix.Identity;
+  Clip := TSkRasterClip.Make(Dst.Bounds);
+  Draw.Clip := @Clip;
+  Paint.BlendMode := kSkBlendSrc;
+  Paint.Shader := SkMakeImageShader(Src, kSkTileClamp, kSkTileClamp, Sampling,
+    RectToRectOrIdentity(TSkRect.Make(P.Bounds), TSkRect.Make(Dst.Bounds)));
+  Draw.DrawPaint(Paint);
 end;
 
 end.

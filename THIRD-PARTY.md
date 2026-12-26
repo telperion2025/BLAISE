@@ -27,6 +27,7 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `src/base/task/base.task.sequenced_task_runner.pas`, `base.task.single_thread_task_executor.pas` | `base/task/sequenced_task_runner.h`, `.cc`, `single_thread_task_runner.h`, `delayed_task_handle.h`, `single_thread_task_executor.h` | BSD |
 | `src/base/timer/base.timer.timer.pas`, `base.timer.elapsed_timer.pas` | `base/timer/timer.h`, `.cc`, `elapsed_timer.h`, `.cc` | BSD |
 | `src/base/third_party/nspr/base.third_party.nspr.prtime.pas` | `base/third_party/nspr/prtime.h`, `.cc` | Mozilla's, MPL 2.0: `licences/nspr.txt` |
+| `src/cc/paint/cc.paint_image.pas` | `cc/paint/draw_image.cc`, `paint_op.cc`, `paint_flags.cc`, `paint_shader.cc`, `cc/tiles/mipmap_util.cc`, `software_image_decode_cache.cc`, `software_image_decode_cache_utils.cc` | BSD |
 | `src/third_party/modp_b64/modp_b64.pas` | `third_party/modp_b64/modp_b64.h`, `.cc` | Nick Galbreath's, a BSD one: `licences/modp_b64.txt` |
 | `src/third_party/brotli/brotli.common.pas`, `brotli.dictionary.inc`, `brotli.decode.pas` | `third_party/brotli/common/*`; `include/brotli/decode.h`, `dec/*` | the Brotli Authors', MIT: `licences/brotli.txt` |
 | `src/third_party/zlib/zlib.zutil.pas`, `zlib.inflate.pas`, `zlib.deflate.pas` | `third_party/zlib/zlib.h`, `zutil.*`, `adler32.c`, `crc32.c`; `inflate.*`, `inftrees.*`, `inffast.*`, `uncompr.c`; `deflate.*`, `trees.c`, `compress.c`, `contrib/optimizations/insert_string.h` | zlib's: `licences/zlib.txt` |
@@ -120,6 +121,10 @@ Shapes are drawn as Skia's own software drawing does it, of the same commit and 
 | `src/third_party/skia/skia.color_space.pas` | `include/core/SkColorSpace.h`, `src/core/SkColorSpace.cpp`, `SkColorSpaceXformSteps.*` |
 | `src/third_party/skia/skia.shader.pas` | `src/shaders/SkShaderBase.*`, `SkColorShader.cpp`, `SkEmptyShader.cpp`, `SkLocalMatrixShader.*` |
 | `src/third_party/skia/skia.gradient.pas` | `include/effects/SkGradient.h`, `src/shaders/gradients/` |
+| `src/third_party/skia/skia.image.pas` | `include/core/SkImage.h`, `SkSamplingOptions.h`, `src/image/SkImage_Raster.cpp`, `src/core/SkSamplingPriv.h`, `src/core/SkMipmap.*`, `SkMipmapHQDownSampler.cpp`, `SkMipmapAccessor.*` |
+| `src/third_party/skia/skia.image_shader.pas` | `src/shaders/SkImageShader.*` |
+| `src/third_party/skia/skia.bitmap_context.pas` | `src/core/SkBitmapProcState.*`, `SkBitmapProcState_matrixProcs.cpp`, `src/opts/SkBitmapProcState_opts.h`, `src/shaders/SkBitmapProcShader.*` |
+| `src/third_party/skia/skia.sprite_blitter.pas` | `src/core/SkBlitter_Sprite.cpp`, `SkSpriteBlitter_ARGB32.cpp` |
 | `src/third_party/skia/skia.pipeline_blitter.pas` | `src/core/SkRasterPipelineBlitter.cpp` |
 | `src/third_party/skia/skia.draw.pas` | `src/core/SkDraw.*`, `SkDrawProcs.h`, `SkPathUtils.cpp`, `SkBlitter.cpp` |
 | `tests/skia_path_unittest.pas` | `tests/PathTest.cpp`, `PathMeasureTest.cpp`, `DashPathEffectTest.cpp`, `GeometryTest.cpp` |
@@ -129,7 +134,7 @@ The sines, powers and so on of single numbers are the same to the last bit as th
 
 | File here | From there |
 | --- | --- |
-| `src/third_party/libm/libm.singles.pas` | `math/powf.c`, `logf.c`, `sinf.c`, `cosf.c`, `sincosf.h` and their tables; glibc's `sysdeps/ieee754/flt-32/s_atanf.c`, `e_atan2f.c`, `e_acosf.c`, `k_tanf.c`, `s_tanf.c`, `s_cbrtf.c` |
+| `src/third_party/libm/libm.singles.pas` | `math/powf.c`, `logf.c`, `log2f.c`, `sinf.c`, `cosf.c`, `sincosf.h` and their tables; glibc's `sysdeps/ieee754/flt-32/s_atanf.c`, `e_atan2f.c`, `e_acosf.c`, `k_tanf.c`, `s_tanf.c`, `s_cbrtf.c` |
 
 The compressed fonts of web pages are unpacked as by [woff2](https://github.com/google/woff2), of which Chromium has a copy, under the MIT licence: `licences/woff2.txt`. Every font of a page is looked through as by the [OpenType Sanitizer](https://github.com/khaledhosny/ots), commit 46bea987, under a BSD licence: `licences/ots.txt`.
 

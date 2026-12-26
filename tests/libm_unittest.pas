@@ -15,7 +15,7 @@ implementation
 uses SysUtils, Math, blaise.testing, zlib.zutil, libm.singles;
 
 const
-  kExpected: array[0..8] of record
+  kExpected: array[0..9] of record
     Name: AnsiString;
     Crc: LongWord;
   end = (
@@ -27,7 +27,8 @@ const
     (Name: 'Atan2F'; Crc: $A98A3CD8),
     (Name: 'LogF'; Crc: $C2C3FD9A),
     (Name: 'PowF'; Crc: $FC5E70F3),
-    (Name: 'CbrtF'; Crc: $AD7D3DB2));
+    (Name: 'CbrtF'; Crc: $AD7D3DB2),
+    (Name: 'Log2F'; Crc: $56C2A211));
 
 function Evaluate(Which: LongInt; X, Y: Single): Single;
 begin
@@ -40,8 +41,9 @@ begin
     5: Result := Atan2F(X, Y);
     6: Result := LogF(X);
     7: Result := PowF(X, Y);
+    8: Result := CbrtF(X);
   else
-    Result := CbrtF(X);
+    Result := Log2F(X);
   end;
   if IsNan(Result) then
     Result := 0;
@@ -50,7 +52,7 @@ end;
 procedure SameAsGlibc;
 var
   State: QWord;
-  Crcs: array[0..8] of LongWord;
+  Crcs: array[0..9] of LongWord;
   I, J: LongInt;
   X, Y, Value: Single;
 
@@ -74,13 +76,13 @@ begin
   begin
     X := Argument($38000000, $0C000000);
     Y := Argument($3A000000, $08000000);
-    for J := 0 to 8 do
+    for J := 0 to 9 do
     begin
       Value := Evaluate(J, X, Y);
       Crcs[J] := crc32(Crcs[J], @Value, 4);
     end;
   end;
-  for J := 0 to 8 do
+  for J := 0 to 9 do
     EXPECT_TRUE(Crcs[J] = kExpected[J].Crc, kExpected[J].Name);
 end;
 

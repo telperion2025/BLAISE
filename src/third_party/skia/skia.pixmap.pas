@@ -18,7 +18,9 @@ type
   { $AARRGGBB, red, green and blue multiplied by alpha }
   TSkPMColor = LongWord;
   PSkPMColor = ^TSkPMColor;
-  TSkPixelFormat = (kSkN32, kSkA8);
+  { colours; one byte of coverage; or colours again, for pixels that Skia keeps with red first.
+    They are kept the same way here, but their colours are not worked out by the short ways }
+  TSkPixelFormat = (kSkN32, kSkA8, kSkRGBA);
 
   PSkPixmap = ^TSkPixmap;
   { pixels that belong to something else }
@@ -269,10 +271,10 @@ begin
   Pixmap.Width := Width;
   Pixmap.Height := Height;
   Pixmap.Format := Format;
-  if Format = kSkN32 then
-    Pixmap.RowBytes := Width * 4
+  if Format = kSkA8 then
+    Pixmap.RowBytes := (Width + 3) and not 3
   else
-    Pixmap.RowBytes := (Width + 3) and not 3;
+    Pixmap.RowBytes := Width * 4;
   SetLength(FStorage, PtrInt(Pixmap.RowBytes div 4) * Height);
   Pixmap.Pixels := @FStorage[0];
 end;

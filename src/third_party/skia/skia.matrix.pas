@@ -92,6 +92,8 @@ type
     procedure PostTranslate(DX, DY: Single);
     procedure PreScale(SX, SY: Single);
     procedure PostScale(SX, SY: Single);
+    { divides what comes out }
+    procedure PostIDiv(DivX, DivY: LongInt);
     procedure SetTranslateX(X: Single);
     procedure SetTranslateY(Y: Single);
     { False when nothing undoes it }
@@ -588,6 +590,19 @@ procedure TSkMatrix.PostScale(SX, SY: Single);
 begin
   if (SX = 1) and (SY = 1) then Exit;
   PostConcat(Scale(SX, SY));
+end;
+
+procedure TSkMatrix.PostIDiv(DivX, DivY: LongInt);
+var InvX, InvY: Single; I: LongInt;
+begin
+  InvX := Single(1) / DivX;
+  InvY := Single(1) / DivY;
+  for I := 0 to 2 do
+  begin
+    FMat[I] := FMat[I] * InvX;
+    FMat[I + 3] := FMat[I + 3] * InvY;
+  end;
+  FindKind;
 end;
 
 procedure TSkMatrix.SetTranslateX(X: Single);

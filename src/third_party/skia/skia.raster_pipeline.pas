@@ -87,20 +87,22 @@ type
     Stride: LongInt;
   end;
 
+  TSkCubicWeights = array[0..15] of Single;
+
   PSkGatherContext = ^TSkGatherContext;
   TSkGatherContext = record
     Pixels: PByte;
     Stride: LongInt;
     Width, Height: Single;
     { for bicubic }
-    Weights: array[0..15] of Single;
+    Weights: TSkCubicWeights;
     RoundDownAtInteger: Boolean;
   end;
 
   PSkSamplerContext = ^TSkSamplerContext;
   TSkSamplerContext = record
     X, Y, FX, FY, ScaleX, ScaleY: TSkLanes;
-    Weights: array[0..15] of Single;
+    Weights: TSkCubicWeights;
     WX, WY: array[0..3] of TSkLanes;
   end;
 

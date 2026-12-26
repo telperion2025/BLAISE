@@ -43,7 +43,10 @@ type
 
 { nil if there is nothing to draw }
 function SkCreatePipelineBlitter(const Dst: TSkPixmap; const Paint: TSkPaint; const CTM: TSkMatrix;
-  const DevBounds: TSkRect): TSkBlitter;
+  const DevBounds: TSkRect): TSkBlitter; overload;
+{ takes the colours from pixels, in place of the shader of Paint }
+function SkCreatePipelineBlitter(const Dst: TSkPixmap; const Paint: TSkPaint;
+  const Source: TSkMemoryContext; IsOpaque: Boolean): TSkBlitter; overload;
 
 implementation
 
@@ -76,6 +79,24 @@ begin
     B.FColor.Append(TSkPipelineOp.Scale1Float, Alpha);
   end;
   B.SetUp(Paint, IsOpaque and Paint.Shader.IsOpaque, Paint.Shader.IsConstant);
+end;
+
+function SkCreatePipelineBlitter(const Dst: TSkPixmap; const Paint: TSkPaint;
+  const Source: TSkMemoryContext; IsOpaque: Boolean): TSkBlitter;
+var B: TSkPipelineBlitter; Memory: PSkMemoryContext; Alpha: PSingle;
+begin
+  B := TSkPipelineBlitter.Create(Dst);
+  Result := B;
+  Memory := B.FArena.Alloc(SizeOf(TSkMemoryContext));
+  Memory^ := Source;
+  B.FColor.AppendLoad(kSkN32, Memory);
+  if Paint.Color.A <> 1 then
+  begin
+    Alpha := B.FArena.AllocSingles(1);
+    Alpha^ := Paint.Color.A;
+    B.FColor.Append(TSkPipelineOp.Scale1Float, Alpha);
+  end;
+  B.SetUp(Paint, IsOpaque and (Paint.Color.A = 1), False);
 end;
 
 { ---- TSkPipelineBlitter ------------------------------------------------------------ }
@@ -116,7 +137,7 @@ begin
     FColor.AppendConstantColor(Color^);
     IsOpaque := Color.A = 1;
   end
-  else if Paint.Dither and (FDst.Format = kSkN32) then
+  else if Paint.Dither and (FDst.Format <> kSkA8) then
   begin
     Rate := FArena.AllocSingles(1);
     Rate^ := 1 / 255;
@@ -135,7 +156,7 @@ begin
   end;
   FDstMemory.Pixels := FDst.Pixels;
   FDstMemory.Stride := FDst.RowBytes;
-  if FDst.Format = kSkN32 then FDstMemory.Stride := FDst.RowBytes div 4;
+  if FDst.Format <> kSkA8 then FDstMemory.Stride := FDst.RowBytes div 4;
 end;
 
 procedure TSkPipelineBlitter.BlitH(X, Y, Width: LongInt);
@@ -149,7 +170,7 @@ begin
   begin
     while Height > 0 do
     begin
-      if FDst.Format = kSkN32 then SkMemSet32(FDst.Addr32(X, Y), FMemSetColor, Width)
+      if FDst.Format <> kSkA8 then SkMemSet32(FDst.Addr32(X, Y), FMemSetColor, Width)
       else FillChar(FDst.Addr8(X, Y)^, Width, FMemSetColor and 255);
       Inc(Y);
       Dec(Height);

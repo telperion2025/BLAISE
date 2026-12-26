@@ -1,5 +1,5 @@
 { skia_shapes_unittest - fills and strokes 1,200 random shapes, and draws 300
-  gradients of CSS. Each of their cells has to come out as in Chromium 150's own
+  gradients of CSS and 300 pictures. Each of their cells has to come out as in Chromium 150's own
   picture of them, to the last bit. The shapes and Chromium's answers come from
   tools/shapes.py.
   Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
@@ -17,8 +17,8 @@ implementation
 uses
   SysUtils, blaise.testing, blaise.platform, zlib.zutil, skia.rect, skia.matrix, skia.rrect, skia.geometry,
   skia.color, skia.path, skia.pixmap, skia.aaclip, skia.raster_clip, skia.scan_hair, skia.stroke, skia.paint,
-  skia.shader, skia.draw, gfx.geometry, blink.color, blink.gradient, blink.dom, blink.computed_style, blink.css_value,
-  blink.css_image_values, blink.css_gradient_image, layout_test_page;
+  skia.shader, skia.draw, skia.image, cc.paint_image, gfx.geometry, blink.color, blink.gradient, blink.dom,
+  blink.computed_style, blink.css_value, blink.css_image_values, blink.css_gradient_image, layout_test_page;
 
 {$I skia_shapes_data.inc}
 
@@ -272,6 +272,62 @@ begin
   end;
 end;
 
+{ random dots or stripes of colour, with holes or without }
+function MakePicture(Seed: LongWord; IsSmooth, HasHoles: Boolean; Width, Height: LongInt): TPaintImage;
+var
+  B: TSkBitmap;
+  State, Pixel: LongWord;
+  X, Y, C: LongInt;
+begin
+  B.Allocate(Width, Height);
+  State := Seed;
+  for Y := 0 to Height - 1 do
+    for X := 0 to Width - 1 do
+    begin
+      State := LongWord(QWord(State) * 1103515245 + 12345);
+      Pixel := $FF000000;
+      for C := 0 to 2 do
+        if IsSmooth then
+          Pixel := Pixel or LongWord(Abs((X * (C + LongInt(Seed mod 7)) * 5 + Y * (LongInt(Seed mod 5) + 1) * 9 +
+            C * 90) mod 510 - 255)) shl (16 - 8 * C)
+        else
+          Pixel := Pixel or (State shr (8 + 8 * C) and 255) shl (16 - 8 * C);
+      if HasHoles and (State shr 20 and 3 = 0) then
+        Pixel := 0;
+      B.Pixmap.Addr32(X, Y)^ := Pixel;
+    end;
+  Result := TPixelPaintImage.Create(SkMakeImage(B));
+end;
+
+var
+  Pictures: array[0..High(kPictures)] of TPaintImage;
+
+procedure DrawPictures(const D: TSkDraw; const Clip: TSkRasterClip; First: LongInt);
+const
+  kQualities: array[Boolean] of TFilterQuality = (kFilterMedium, kFilterNone);
+var
+  I, J: LongInt;
+  R: TReader;
+  N: array[0..9] of Single;
+  Paint: TSkPaint;
+  Draw: TSkDraw;
+begin
+  Draw := D;
+  Paint := Default(TSkPaint);
+  Paint.AntiAlias := True;
+  Paint.Color.A := 1;
+  for I := 0 to High(kPictures) do
+  begin
+    R.Init(Copy(kPictures[I], 10, MaxInt));
+    for J := 0 to High(N) do
+      N[J] := R.Number;
+    if Pictures[I] = nil then
+      Pictures[I] := MakePicture(Trunc(N[0]), N[1] = 1, N[2] = 1, Trunc(N[3]), Trunc(N[4]));
+    DrawPaintImageRect(Draw, Pictures[I], TSkRect.MakeWH(N[3], N[4]), TSkRect.MakeXYWH(N[5], N[6], N[7], N[8]),
+      kQualities[N[9] = 1], Paint, True);
+  end;
+end;
+
 type
   TDrawCells = procedure(const D: TSkDraw; const Clip: TSkRasterClip; First: LongInt);
 
@@ -387,9 +443,24 @@ begin
   end;
 end;
 
+procedure PicturesSameAsChromium;
+var
+  Page: TSkBitmap;
+  I: LongInt;
+begin
+  Page.Allocate(kWidth, kHeight);
+  DrawPage(Page.Pixmap, DrawPictures, 0);
+  for I := 0 to High(kPictures) do
+  begin
+    CheckCell(Page.Pixmap, I, kPictures[I]);
+    FreeAndNil(Pictures[I]);
+  end;
+end;
+
 procedure RegisterTests;
 begin
   TEST('SkiaShapesTest', 'GradientsSameAsChromium', GradientsSameAsChromium);
+  TEST('SkiaShapesTest', 'PicturesSameAsChromium', PicturesSameAsChromium);
   TEST('SkiaShapesTest', 'SameAsChromium', SameAsChromium);
 end;
 

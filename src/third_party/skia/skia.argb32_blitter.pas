@@ -13,7 +13,7 @@ unit skia.argb32_blitter;
 
 interface
 
-uses skia.rect, skia.color, skia.pixmap, skia.blitter;
+uses skia.rect, skia.color, skia.pixmap, skia.blitter, skia.shader;
 
 type
   { draws one colour. This is for one that shines through; the others know shorter ways, and
@@ -51,14 +51,6 @@ type
     procedure BlitAntiH(X, Y: LongInt; Alpha: PByte; Runs: PSmallInt); override;
     procedure BlitAntiH2(X, Y: LongInt; A0, A1: Byte); override;
     procedure BlitAntiV2(X, Y: LongInt; A0, A1: Byte); override;
-  end;
-
-  { gives colours for places }
-  TSkShaderContext = class
-  public
-    { all of them are opaque }
-    IsOpaque: Boolean;
-    procedure ShadeSpan(X, Y: LongInt; Dst: PSkPMColor; Count: LongInt); virtual; abstract;
   end;
 
   TSkARGB32ShaderBlitter = class(TSkBlitter)
