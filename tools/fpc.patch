@@ -11,6 +11,11 @@ On all processors it took "(A >= 0) and (B >= 0)" for a test of one value
 against two bounds, if A and B are known when compiling, and then said False
 when A is the larger. Free Pascal 3.2.2 does not do so. The test is
 CompilerTest.TwoKnownBounds.
+
+On 64-bit ARM, in F(1, Give(2)) with F a nested procedure and Give a parameter
+"is nested", it put F's hidden parameter on the stack before it called Give,
+whose own then took its place. So F saw the variables of another procedure. Free
+Pascal 3.2.4 does not do so. The test is CompilerTest.NestedArgument.
 --- a/compiler/x86/aoptx86.pas
 +++ b/compiler/x86/aoptx86.pas
 @@ -4929,7 +4929,11 @@
@@ -37,3 +42,17 @@ CompilerTest.TwoKnownBounds.
                cr:=tordconstnode(noder.left).value;
                valuer:=noder.right;
              end
+--- a/compiler/symdef.pas
++++ b/compiler/symdef.pas
+@@ -6567,7 +6567,10 @@
+           if tsym(parast.SymList[i]).typ=paravarsym then
+             begin
+               p:=tparavarsym(parast.SymList[i]);
+-              if not p.is_used then
++              { the caller leaves out an unused $parentfp only if it knows the routine:
++                not for a procvar, nor before the routine has been implemented }
++              if (side=callerside) and paramanager.can_opt_unused_para(p) or
++                 (side<>callerside) and not p.is_used then
+                 continue;
+               { check if no parameter is located on the stack }
+               if (is_open_array(p.vardef) or

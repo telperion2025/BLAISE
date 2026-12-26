@@ -8,3 +8,5 @@
   has the correction from `tools/fpc.patch`.
 - [ ] Report the second one, in conditions with values known when compiling, in the
   same way: [reports/fpc-range-test.md](reports/fpc-range-test.md).
+- [ ] Report the third one, in calls of nested procedures on ARM, in the same way:
+  [reports/fpc-nested-argument.md](reports/fpc-nested-argument.md).

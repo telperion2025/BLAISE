@@ -3,7 +3,7 @@
   Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit platform_unittest;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$modeswitch nestedprocvars}
 
 interface
 
@@ -135,10 +135,41 @@ begin
   EXPECT_FALSE(AllWithin(4, 21, C));
 end;
 
+type
+  TGive = function(A: LongInt): LongInt is nested;
+
+function WithArgument(Give: TGive): LongInt;
+var Base: LongInt;
+
+  function Sum(A, B: LongInt): LongInt;
+  begin
+    Result := Base + A + B;
+  end;
+
+begin
+  Base := 1000;
+  Result := Sum(10, Give(2));
+end;
+
+{ and a call in the argument of another one, both nested }
+procedure NestedArgument;
+var More: LongInt;
+
+  function Give(A: LongInt): LongInt;
+  begin
+    Result := A + More;
+  end;
+
+begin
+  More := 3;
+  EXPECT_EQ(1015, WithArgument(Give));
+end;
+
 procedure RegisterTests;
 begin
   TEST('CompilerTest', 'OwnField', OwnField);
   TEST('CompilerTest', 'TwoKnownBounds', TwoKnownBounds);
+  TEST('CompilerTest', 'NestedArgument', NestedArgument);
   TEST('Platform', 'Clock', @Clock);
   TEST('Platform', 'Chance', @Chance);
   TEST('Platform', 'Memory', @Memory);
