@@ -117,13 +117,22 @@ end;
 
 procedure LayoutTreeTest_NotRendered;
 begin
-  ExpectTree('"a"', 'a<b>b</b><script>c</script><noscript>d</noscript>', 'b { display: none }');
+  ExpectTree('"a"', 'a<b>b</b><script>c</script>', 'b { display: none }');
   ExpectTree('DIV:BlockFlow', '<div>a<b>b</b></div>', 'div { content-visibility: hidden }');
 end;
 
 procedure LayoutTextTest_WordBreakElement;
 begin
   ExpectTree('"foo " "" " bar"', 'foo <wbr> bar');
+end;
+
+procedure HTMLNoScriptElementTest_IsShownWithoutScripts;
+const
+  kHtml = '<body>a<noscript><i>b</i></noscript>';
+begin
+  ExpectTree('"a" NOSCRIPT:Inline(I:Inline("b"))', 'a<noscript><i>b</i></noscript>');
+  LoadPage(kHtml, False, True);
+  EXPECT_TRUE(LayoutObjectOf(LayoutView.Document.Body).FirstChild.NextSibling = nil, 'with scripts it is not');
 end;
 
 { --- content --- }
@@ -370,6 +379,7 @@ begin
   TEST('LayoutTreeTest', 'TableParts', LayoutTreeTest_TableParts);
   TEST('LayoutTreeTest', 'DisplayContents', LayoutTreeTest_DisplayContents);
   TEST('LayoutTreeTest', 'NotRendered', LayoutTreeTest_NotRendered);
+  TEST('HTMLNoScriptElementTest', 'IsShownWithoutScripts', HTMLNoScriptElementTest_IsShownWithoutScripts);
   TEST('LayoutTextTest', 'WordBreakElement', LayoutTextTest_WordBreakElement);
   TEST('LayoutTreeTest', 'Content', LayoutTreeTest_Content);
   TEST('LayoutTreeTest', 'Quotes', LayoutTreeTest_Quotes);

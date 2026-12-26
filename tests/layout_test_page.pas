@@ -10,7 +10,7 @@ interface
 uses blink.dom, blink.layout_object, blink.layout_result, blink.style_engine;
 
 { a page of 800 by 600. It stays until the next one }
-procedure LoadPage(const Html: UnicodeString; IsQuirky: Boolean = False);
+procedure LoadPage(const Html: UnicodeString; IsQuirky: Boolean = False; Scripting: Boolean = False);
 function GetElementById(const Id: UnicodeString): TElement;
 { nil if there is no such element, or it has none }
 function BoxOf(const Id: UnicodeString): TLayoutObject;
@@ -42,15 +42,16 @@ var
   Document: TPersistent<TDocument>;
   Builder: TLayoutTreeBuilder;
 
-procedure LoadPage(const Html: UnicodeString; IsQuirky: Boolean);
+procedure LoadPage(const Html: UnicodeString; IsQuirky, Scripting: Boolean);
 begin
-  if IsQuirky then Document.Obj := ParseHTMLDocument(Html)
-  else Document.Obj := ParseHTMLDocument('<!DOCTYPE html>' + Html);
+  if IsQuirky then Document.Obj := ParseHTMLDocument(Html, Scripting)
+  else Document.Obj := ParseHTMLDocument('<!DOCTYPE html>' + Html, Scripting);
   Engine.Obj := TStyleEngine.Create(Document.Obj, TGURL.Create(SV('about:blank')), TMediaValuesData.Create(800, 600));
   Engine.Obj.UpdateActiveStyle;
   Engine.Obj.RecalcStyle;
   Builder.Free;
   Builder := TLayoutTreeBuilder.Create(Engine.Obj);
+  Builder.Scripting := Scripting;
   View.Obj := Builder.Build(Document.Obj);
 end;
 
