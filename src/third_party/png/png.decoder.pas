@@ -1,0 +1,633 @@
+{ png.decoder - reads PNG pictures. After the crate png 0.18 that is in Chromium 150's
+  third_party/rust/chromium_crates_io/vendor/png-v0_18 (decoder/stream.rs, decoder/mod.rs, decoder/transform.rs,
+  filter/mod.rs, adam7.rs), and what Skia does with its rows (src/codec/SkPngRustCodec.cpp, SkPngCodecBase.cpp,
+  SkSwizzler.cpp). Copyright 2015 nwin, and 2015-2024 The Chromium Authors and Google LLC. Pascal version copyright (c)
+  2026 telperion2025. Under the MIT licence, see licences/png.txt, and BSD, see licences/skia.txt.
+
+  What is different here:
+  - All of a file is there from the beginning.
+  - Of one that moves only the first picture is read.
+  - Colours are left as they are; ColorSpace and Profile say what they stand for.
+    cICP is not read. }
+unit png.decoder;
+
+{$mode delphi}{$H+}{$pointermath on}{$Q-}{$R-}
+
+interface
+
+uses SysUtils, skia.color_space;
+
+type
+  TPngColorType = (kPngGray, kPngRgb, kPngIndexed, kPngGrayAlpha, kPngRgba);
+
+  TPngDecoder = class
+  private
+    FData: TBytes;
+    { of the next chunk }
+    FOffset: SizeInt;
+    FWidth, FHeight, FBitDepth: LongInt;
+    FColorType: TPngColorType;
+    FIsInterlaced: Boolean;
+    FPalette, FTransparent, FExif, FProfile: TBytes;
+    FHasHeader, FHasPalette, FHasTransparent, FHasExif, FHasImageData: Boolean;
+    FIsAnimated, FHasFrameControl: Boolean;
+    FNextSequence: LongWord;
+    FHasGamma, FHasPrimaries, FIsSRGB: Boolean;
+    FGamma: Single;
+    { white, red, green and blue, each x and y }
+    FPrimaries: array[0..7] of Single;
+    FIsPremultiplied: Boolean;
+    FFrameLeft, FFrameTop, FFrameWidth, FFrameHeight: LongInt;
+    FTable: array[Byte] of LongWord;
+    function Long(Offset: SizeInt): LongWord;
+    function ReadHeader(Offset: SizeInt): Boolean;
+    function ReadTransparent(const Bytes: TBytes): Boolean;
+    function ReadAnimation(Offset: SizeInt): Boolean;
+    function ReadFrameControl(Offset: SizeInt): Boolean;
+    function ReadChunk(const Kind: AnsiString; Offset: SizeInt; Size: LongWord): Boolean;
+    function ReadUntil(const Kind: AnsiString): Boolean;
+    function JoinData(const Kind: AnsiString; out Joined: TBytes): Boolean;
+    function Packed_(R, G, B, A: LongWord): LongWord; inline;
+    procedure ReadProfile(Offset: SizeInt; Size: LongWord);
+    procedure MakeTable;
+    procedure ExpandRow(Row: PByte; Count: LongInt; Dst: PLongWord; Step: LongInt);
+    function BitsPerPixel: LongInt;
+  public
+    constructor Create(const Data: TBytes);
+    { all that comes before the pixels. False if it cannot be shown }
+    function ReadInfo: Boolean;
+    { False if it is sRGB, or nothing is known }
+    function ColorSpace(out Space: TSkColorSpace): Boolean;
+    { Pixels are all 0, and Stride pixels from one line to the next. They get blue, green, red and alpha, multiplied by
+      alpha if so asked. False if some of the picture is not there, or broken: then only what comes before that is
+      drawn }
+    function ReadPixels(Pixels: PLongWord; Stride: SizeInt; IsPremultiplied: Boolean): Boolean;
+    property Width: LongInt read FWidth;
+    property Height: LongInt read FHeight;
+    { how the picture was held: a TIFF header and what comes after it }
+    property Exif: TBytes read FExif;
+    { a colour profile, or nil. It counts more than ColorSpace }
+    property Profile: TBytes read FProfile;
+    property ColorType: TPngColorType read FColorType;
+  end;
+
+implementation
+
+uses skia.skcms, zlib.zutil, zlib.inflate;
+
+const
+  kLargestSide = 1000000;
+  kChannels: array[TPngColorType] of LongInt = (1, 3, 1, 2, 4);
+
+constructor TPngDecoder.Create(const Data: TBytes);
+begin
+  inherited Create;
+  FData := Data;
+end;
+
+function TPngDecoder.Long(Offset: SizeInt): LongWord;
+begin
+  Result := LongWord(FData[Offset]) shl 24 or LongWord(FData[Offset + 1]) shl 16 or
+    LongWord(FData[Offset + 2]) shl 8 or FData[Offset + 3];
+end;
+
+function TPngDecoder.BitsPerPixel: LongInt;
+begin
+  Result := FBitDepth * kChannels[FColorType];
+end;
+
+{ Raw gets what was packed in Data, and Result is how much that is }
+function Unpack(const Data: TBytes; var Raw: TBytes): SizeInt;
+var
+  Stream: z_stream;
+begin
+  Result := 0;
+  if (Data = nil) or (Raw = nil) then
+    Exit;
+  FillChar(Stream, SizeOf(Stream), 0);
+  if inflateInit(@Stream) <> Z_OK then
+    Exit;
+  Stream.next_in := @Data[0];
+  Stream.avail_in := Length(Data);
+  Stream.next_out := @Raw[0];
+  Stream.avail_out := Length(Raw);
+  { errors are seen by there being too little }
+  inflate(@Stream, Z_SYNC_FLUSH);
+  Result := Length(Raw) - Stream.avail_out;
+  inflateEnd(@Stream);
+end;
+
+{ ---- what comes before the pixels -------------------------------------------------- }
+
+function TPngDecoder.ReadHeader(Offset: SizeInt): Boolean;
+var
+  W, H: LongWord;
+begin
+  Result := False;
+  W := Long(Offset);
+  H := Long(Offset + 4);
+  FBitDepth := FData[Offset + 8];
+  if (W = 0) or (H = 0) or (W > kLargestSide) or (H > kLargestSide) or not (FBitDepth in [1, 2, 4, 8, 16]) then
+    Exit;
+  FWidth := W;
+  FHeight := H;
+  case FData[Offset + 9] of
+    0: FColorType := kPngGray;
+    2: FColorType := kPngRgb;
+    3: FColorType := kPngIndexed;
+    4: FColorType := kPngGrayAlpha;
+    6: FColorType := kPngRgba;
+  else
+    Exit;
+  end;
+  if (FBitDepth < 8) and not (FColorType in [kPngGray, kPngIndexed]) or
+    (FBitDepth = 16) and (FColorType = kPngIndexed) then
+    Exit;
+  { ways of packing, of filtering and of interlacing }
+  if (FData[Offset + 10] <> 0) or (FData[Offset + 11] <> 0) or (FData[Offset + 12] > 1) then
+    Exit;
+  FIsInterlaced := FData[Offset + 12] = 1;
+  FFrameWidth := FWidth;
+  FFrameHeight := FHeight;
+  FHasHeader := True;
+  Result := True;
+end;
+
+function TPngDecoder.ReadTransparent(const Bytes: TBytes): Boolean;
+begin
+  Result := False;
+  if FHasTransparent then
+    Exit;
+  case FColorType of
+    kPngGray: if Length(Bytes) < 2 then Exit;
+    kPngRgb: if Length(Bytes) < 6 then Exit;
+    kPngIndexed: if not FHasPalette or FHasImageData then Exit;
+  else
+    Exit;
+  end;
+  FTransparent := Bytes;
+  FHasTransparent := True;
+  Result := True;
+end;
+
+function TPngDecoder.ReadAnimation(Offset: SizeInt): Boolean;
+var
+  Frames: LongWord;
+begin
+  Result := not FHasImageData and not FIsAnimated;
+  Frames := Long(Offset);
+  if Result and (Frames > 0) and (Frames <= $7FFFFFFF) and (Long(Offset + 4) <= $7FFFFFFF) then
+    FIsAnimated := True;
+end;
+
+function TPngDecoder.ReadFrameControl(Offset: SizeInt): Boolean;
+var
+  W, H, X, Y: LongWord;
+begin
+  Result := False;
+  if Long(Offset) <> FNextSequence then
+    Exit;
+  Inc(FNextSequence);
+  W := Long(Offset + 4);
+  H := Long(Offset + 8);
+  X := Long(Offset + 12);
+  Y := Long(Offset + 16);
+  { what becomes of it afterwards, and is it drawn over what is there? }
+  if (FData[Offset + 24] > 2) or (FData[Offset + 25] > 1) then
+    Exit;
+  if (W = 0) or (H = 0) or (Int64(X) + W > FWidth) or (Int64(Y) + H > FHeight) then
+    Exit;
+  if not FHasImageData and ((X <> 0) or (Y <> 0) or (W <> FWidth) or (H <> FHeight)) then
+    Exit;
+  FFrameLeft := X;
+  FFrameTop := Y;
+  FFrameWidth := W;
+  FFrameHeight := H;
+  FHasFrameControl := True;
+  Result := True;
+end;
+
+{ a name, a byte that says how it is packed, and the profile }
+procedure TPngDecoder.ReadProfile(Offset: SizeInt; Size: LongWord);
+var
+  At, Count: SizeInt;
+  Raw: TBytes;
+begin
+  At := Offset;
+  while (At < Offset + Size) and (FData[At] <> 0) do
+    Inc(At);
+  if (At = Offset) or (At - Offset > 79) or (At + 2 >= Offset + Size) or (FData[At + 1] <> 0) then
+    Exit;
+  Raw := nil;
+  SetLength(Raw, 128);
+  { it begins with how long it is }
+  if Unpack(Copy(FData, At + 2, Offset + Size - At - 2), Raw) < 128 then
+    Exit;
+  Count := SizeInt(Raw[0]) shl 24 or Raw[1] shl 16 or Raw[2] shl 8 or Raw[3];
+  if (Count < 128) or (Count > 64 * 1024 * 1024) then
+    Exit;
+  SetLength(Raw, Count);
+  if Unpack(Copy(FData, At + 2, Offset + Size - At - 2), Raw) = Count then
+    FProfile := Raw;
+end;
+
+{ False if there is an error in it }
+function TPngDecoder.ReadChunk(const Kind: AnsiString; Offset: SizeInt; Size: LongWord): Boolean;
+var
+  I: LongInt;
+begin
+  Result := True;
+  if Kind = 'IHDR' then
+    Result := not FHasHeader and (Size = 13) and ReadHeader(Offset)
+  else if Kind = 'PLTE' then
+  begin
+    Result := not FHasPalette and (Size >= 3) and (Size <= 768);
+    FPalette := Copy(FData, Offset, Size);
+    FHasPalette := True;
+  end
+  else if Kind = 'IEND' then
+    Result := Size = 0
+  else if Kind = 'tRNS' then
+    Result := (Size >= 1) and (Size <= 256) and ReadTransparent(Copy(FData, Offset, Size))
+  else if Kind = 'acTL' then
+    Result := (Size = 8) and ReadAnimation(Offset)
+  else if Kind = 'fcTL' then
+    Result := (Size = 26) and ReadFrameControl(Offset)
+  else if (Kind = 'gAMA') and (Size = 4) and not FHasImageData and not FHasGamma then
+  begin
+    FGamma := Single(Long(Offset)) / 100000;
+    FHasGamma := True;
+  end
+  else if (Kind = 'cHRM') and (Size = 32) and not FHasImageData and not FHasPrimaries then
+  begin
+    for I := 0 to High(FPrimaries) do
+      FPrimaries[I] := Single(Long(Offset + I * 4)) / 100000;
+    FHasPrimaries := True;
+  end
+  else if (Kind = 'sRGB') and (Size = 1) and not FHasImageData then
+    FIsSRGB := FIsSRGB or (FData[Offset] <= 3)
+  else if (Kind = 'iCCP') and not FHasImageData and (FProfile = nil) then
+    ReadProfile(Offset, Size)
+  else if (Kind = 'eXIf') and not FHasExif then
+  begin
+    FExif := Copy(FData, Offset, Size);
+    FHasExif := True;
+  end;
+end;
+
+{ Kinds that begin with a capital letter have to be understood }
+function IsCritical(const Kind: AnsiString): Boolean;
+begin
+  Result := Ord(Kind[1]) and $20 = 0;
+end;
+
+{ reads chunks, and stops before one of Kind. False if there is none, or an error before it }
+function TPngDecoder.ReadUntil(const Kind: AnsiString): Boolean;
+var
+  Size: LongWord;
+  Name: AnsiString;
+  IsIntact: Boolean;
+begin
+  Result := False;
+  while FOffset + 8 <= Length(FData) do
+  begin
+    Size := Long(FOffset);
+    SetString(Name, PAnsiChar(@FData[FOffset + 4]), 4);
+    if not FHasHeader and (Name <> 'IHDR') then
+      Exit;
+    if Name = Kind then
+      Exit(True);
+    if FOffset + 12 + Int64(Size) > Length(FData) then
+      Exit;
+    if (Name <> 'IDAT') and (Name <> 'fdAT') then
+    begin
+      if IsCritical(Name) and (Name <> 'IHDR') and (Name <> 'PLTE') and (Name <> 'IEND') then
+        Exit;
+      IsIntact := crc32(0, @FData[FOffset + 4], Size + 4) = Long(FOffset + 8 + Size);
+      if not (IsIntact and ReadChunk(Name, FOffset + 8, Size)) and
+        (IsCritical(Name) or IsIntact and (Name = 'fcTL')) then
+        Exit;
+    end;
+    FOffset := FOffset + 12 + Size;
+    if Name = 'IEND' then
+      Exit;
+  end;
+end;
+
+function TPngDecoder.ReadInfo: Boolean;
+const
+  kSignature: array[0..7] of Byte = (137, 80, 78, 71, 13, 10, 26, 10);
+begin
+  Result := (Length(FData) >= 8) and CompareMem(@FData[0], @kSignature[0], 8);
+  FOffset := 8;
+  Result := Result and ReadUntil('IDAT');
+end;
+
+function TPngDecoder.ColorSpace(out Space: TSkColorSpace): Boolean;
+var
+  I: LongInt;
+  Transfer: TSkTransferFunction;
+  Gamut: TSkMatrix3x3;
+begin
+  Space := TSkColorSpace.SRGB;
+  Result := False;
+  if FIsSRGB or not FHasGamma or (FGamma <= 0) then
+    Exit;
+  Gamut := kSkGamutSRGB;
+  if FHasPrimaries then
+  begin
+    for I := 0 to High(FPrimaries) do
+      if FPrimaries[I] > 1 then
+        Exit;
+    if FPrimaries[1] = 0 then
+      Exit;
+    Gamut := PrimariesToXYZD50(FPrimaries[2], FPrimaries[3], FPrimaries[4], FPrimaries[5], FPrimaries[6],
+      FPrimaries[7], FPrimaries[0], FPrimaries[1]);
+  end
+  else if Abs(FGamma * Single(2.2) - 1) < Single(0.05) then
+    Exit;
+  Transfer := kSkTransferLinear;
+  Transfer.G := 1 / FGamma;
+  Result := TSkColorSpace.MakeForImage(Transfer, Gamut, Space) and not Space.IsNearly(TSkColorSpace.SRGB);
+end;
+
+{ ---- the pixels -------------------------------------------------------------------- }
+
+{ what is in the chunks of Kind that follow one another. False if there is an error in one: then only what comes before
+  it }
+function TPngDecoder.JoinData(const Kind: AnsiString; out Joined: TBytes): Boolean;
+var
+  Size, Before: LongWord;
+  Count, Total: SizeInt;
+  Name: AnsiString;
+begin
+  Result := False;
+  FHasImageData := True;
+  Joined := nil;
+  Total := 0;
+  SetLength(Joined, Length(FData) - FOffset);
+  Before := 0;
+  if Kind = 'fdAT' then
+    Before := 4;
+  while FOffset + 8 <= Length(FData) do
+  begin
+    Size := Long(FOffset);
+    SetString(Name, PAnsiChar(@FData[FOffset + 4]), 4);
+    if Name <> Kind then
+    begin
+      Result := True;
+      Break;
+    end;
+    if Size < Before then
+      Break;
+    Count := Length(FData) - FOffset - 8;
+    if Count > Size then
+      Count := Size;
+    if Count > Before then
+    begin
+      Move(FData[FOffset + 8 + Before], Joined[Total], Count - Before);
+      Inc(Total, Count - Before);
+    end;
+    if (FOffset + 12 + Int64(Size) > Length(FData)) or
+      (crc32(0, @FData[FOffset + 4], Size + 4) <> Long(FOffset + 8 + Size)) then
+      Break;
+    if Before > 0 then
+    begin
+      if Long(FOffset + 8) <> FNextSequence then
+        Break;
+      Inc(FNextSequence);
+    end;
+    FOffset := FOffset + 12 + Size;
+  end;
+  SetLength(Joined, Total);
+end;
+
+function Premultiplied(C, A: LongWord): LongWord; inline;
+begin
+  C := C * A + 128;
+  Result := (C + C shr 8) shr 8;
+end;
+
+function TPngDecoder.Packed_(R, G, B, A: LongWord): LongWord; inline;
+begin
+  if FIsPremultiplied and (A <> 255) then
+  begin
+    R := Premultiplied(R, A);
+    G := Premultiplied(G, A);
+    B := Premultiplied(B, A);
+  end;
+  Result := A shl 24 or R shl 16 or G shl 8 or B;
+end;
+
+procedure TPngDecoder.MakeTable;
+var
+  I, Count, Scale: LongInt;
+  A: LongWord;
+begin
+  Count := 1 shl FBitDepth;
+  if FColorType = kPngGray then
+  begin
+    Scale := 255 div (Count - 1);
+    for I := 0 to Count - 1 do
+      FTable[I] := Packed_(I * Scale, I * Scale, I * Scale, 255);
+    { the first byte counts only with 16 bits }
+    if FHasTransparent and (FTransparent[1] < Count) then
+      FTable[FTransparent[1]] := 0;
+    Exit;
+  end;
+  for I := 0 to 255 do
+    if I < Length(FPalette) div 3 then
+    begin
+      A := 255;
+      if I < Length(FTransparent) then
+        A := FTransparent[I];
+      FTable[I] := Packed_(FPalette[I * 3], FPalette[I * 3 + 1], FPalette[I * 3 + 2], A);
+    end
+    else
+      { more than there are }
+      FTable[I] := FTable[I - 1];
+end;
+
+{ the pixels of Row go to every Step-th one from Dst }
+procedure TPngDecoder.ExpandRow(Row: PByte; Count: LongInt; Dst: PLongWord; Step: LongInt);
+var
+  I, Shift, Mask, Size: LongInt;
+begin
+  { from one sample to the next; of two bytes only the first is used }
+  Size := FBitDepth div 8;
+  if (FColorType in [kPngGray, kPngIndexed]) and (FBitDepth <= 8) then
+  begin
+    Mask := 1 shl FBitDepth - 1;
+    Shift := 8;
+    for I := 0 to Count - 1 do
+    begin
+      Dec(Shift, FBitDepth);
+      Dst^ := FTable[(Row^ shr Shift) and Mask];
+      Inc(Dst, Step);
+      if Shift = 0 then
+      begin
+        Shift := 8;
+        Inc(Row);
+      end;
+    end;
+    Exit;
+  end;
+  for I := 0 to Count - 1 do
+  begin
+    case FColorType of
+      kPngGray:
+        if FHasTransparent and (Row[0] = FTransparent[0]) and (Row[1] = FTransparent[1]) then
+          Dst^ := 0
+        else
+          Dst^ := Packed_(Row[0], Row[0], Row[0], 255);
+      kPngGrayAlpha:
+        Dst^ := Packed_(Row[0], Row[0], Row[0], Row[Size]);
+      kPngRgb:
+        if FHasTransparent and ((Size = 1) and (Row[0] = FTransparent[1]) and (Row[1] = FTransparent[3]) and
+          (Row[2] = FTransparent[5]) or (Size = 2) and CompareMem(Row, @FTransparent[0], 6)) then
+          Dst^ := 0
+        else
+          Dst^ := Packed_(Row[0], Row[Size], Row[2 * Size], 255);
+    else
+      Dst^ := Packed_(Row[0], Row[Size], Row[2 * Size], Row[3 * Size]);
+    end;
+    Inc(Dst, Step);
+    Inc(Row, Size * kChannels[FColorType]);
+  end;
+end;
+
+function Paeth(A, B, C: LongInt): Byte; inline;
+var
+  PA, PB, PC: LongInt;
+begin
+  PA := Abs(B - C);
+  PB := Abs(A - C);
+  PC := Abs(A + B - 2 * C);
+  if (PA <= PB) and (PA <= PC) then
+    Result := A
+  else if PB <= PC then
+    Result := B
+  else
+    Result := C;
+end;
+
+{ Row is what is left after what the bytes before and above say. Above is nil in the first row. Left is how far the
+  pixel before is. False if there is no such filter }
+function Unfilter(Filter: Byte; Row, Above: PByte; Count, Left: LongInt): Boolean;
+var
+  I: LongInt;
+begin
+  Result := Filter <= 4;
+  case Filter of
+    1:
+      for I := Left to Count - 1 do
+        Row[I] := Byte(Row[I] + Row[I - Left]);
+    2:
+      if Above <> nil then
+        for I := 0 to Count - 1 do
+          Row[I] := Byte(Row[I] + Above[I]);
+    3:
+      for I := 0 to Count - 1 do
+        if Above = nil then
+        begin
+          if I >= Left then
+            Row[I] := Byte(Row[I] + Row[I - Left] shr 1);
+        end
+        else if I < Left then
+          Row[I] := Byte(Row[I] + Above[I] shr 1)
+        else
+          Row[I] := Byte(Row[I] + (Row[I - Left] + Above[I]) shr 1);
+    4:
+      for I := 0 to Count - 1 do
+        if Above = nil then
+        begin
+          if I >= Left then
+            Row[I] := Byte(Row[I] + Row[I - Left]);
+        end
+        else if I < Left then
+          Row[I] := Byte(Row[I] + Above[I])
+        else
+          Row[I] := Byte(Row[I] + Paeth(Row[I - Left], Above[I], Above[I - Left]));
+  end;
+end;
+
+function TPngDecoder.ReadPixels(Pixels: PLongWord; Stride: SizeInt; IsPremultiplied: Boolean): Boolean;
+type
+  TPass = record
+    X, Y, StepX, StepY: LongInt;
+  end;
+const
+  kPasses: array[0..6] of TPass = ((X: 0; Y: 0; StepX: 8; StepY: 8), (X: 4; Y: 0; StepX: 8; StepY: 8),
+    (X: 0; Y: 4; StepX: 4; StepY: 8), (X: 2; Y: 0; StepX: 4; StepY: 4), (X: 0; Y: 2; StepX: 2; StepY: 4),
+    (X: 1; Y: 0; StepX: 2; StepY: 2), (X: 0; Y: 1; StepX: 1; StepY: 2));
+  kWhole: TPass = (X: 0; Y: 0; StepX: 1; StepY: 1);
+var
+  Joined, Raw: TBytes;
+  Total: Int64;
+  Count, At: SizeInt;
+  I, Last, Y, W, H, RowSize: LongInt;
+  Pass: TPass;
+  Above: PByte;
+
+  procedure Choose(Index: LongInt);
+  begin
+    Pass := kWhole;
+    if FIsInterlaced then
+      Pass := kPasses[Index];
+    W := (FFrameWidth - Pass.X + Pass.StepX - 1) div Pass.StepX;
+    H := (FFrameHeight - Pass.Y + Pass.StepY - 1) div Pass.StepY;
+    RowSize := (Int64(W) * BitsPerPixel + 7) div 8;
+    { there are no rows without pixels }
+    if W = 0 then
+      H := 0;
+  end;
+
+begin
+  Result := False;
+  FIsPremultiplied := IsPremultiplied;
+  if (FColorType = kPngIndexed) and not FHasPalette then
+    Exit;
+  if FIsAnimated and not FHasFrameControl then
+  begin
+    { this one is only for those that cannot move pictures: the first comes later }
+    if not JoinData('IDAT', Joined) or not ReadUntil('fdAT') or not FHasFrameControl then
+      Exit;
+    JoinData('fdAT', Joined);
+  end
+  else
+    JoinData('IDAT', Joined);
+  if (FColorType in [kPngGray, kPngIndexed]) and (FBitDepth <= 8) then
+    MakeTable;
+  Last := 0;
+  if FIsInterlaced then
+    Last := High(kPasses);
+  Total := 0;
+  for I := 0 to Last do
+  begin
+    Choose(I);
+    Total := Total + Int64(H) * (RowSize + 1);
+  end;
+  Raw := nil;
+  SetLength(Raw, Total);
+  Count := Unpack(Joined, Raw);
+  Joined := nil;
+  Pixels := Pixels + FFrameTop * Stride + FFrameLeft;
+  At := 0;
+  for I := 0 to Last do
+  begin
+    Choose(I);
+    Above := nil;
+    for Y := 0 to H - 1 do
+    begin
+      if (At + 1 + RowSize > Count) or
+        not Unfilter(Raw[At], @Raw[At + 1], Above, RowSize, (BitsPerPixel + 7) div 8) then
+        Exit(False);
+      Above := @Raw[At + 1];
+      ExpandRow(Above, W, Pixels + (Pass.Y + Y * Pass.StepY) * Stride + Pass.X, Pass.StepX);
+      At := At + 1 + RowSize;
+    end;
+  end;
+  Result := True;
+end;
+
+end.

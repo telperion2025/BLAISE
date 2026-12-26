@@ -1,4 +1,5 @@
-{ image_decoder_unittest - the sizes of pictures. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+{ image_decoder_unittest - the sizes of pictures, and their pixels.
+  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit image_decoder_unittest;
 
 {$mode delphi}{$H+}
@@ -9,7 +10,7 @@ procedure RegisterTests;
 
 implementation
 
-uses SysUtils, blaise.testing, blink.image_decoder, blink.image_resource;
+uses SysUtils, blaise.testing, blink.image_decoder, blink.image_resource, skia.color, skia.pixmap;
 
 function Bytes(const Text: RawByteString): TBytes;
 begin
@@ -29,7 +30,7 @@ end;
 
 procedure Sizes;
 const
-  kPng = #137'PNG'#13#10#26#10#0#0#0#13'IHDR'#0#0#1#44#0#0#0#5;
+  kPng = #137'PNG'#13#10#26#10#0#0#0#13'IHDR'#0#0#1','#0#0#0#5#8#6#0#0#0#255#169#209'?'#0#0#0#0'IDAT5'#175#6#30;
   kExif = 'Exif'#0#0'II*'#0#8#0#0#0#1#0#$12#1#3#0#1#0#0#0#6#0#0#0#0#0#0#0;
   kFrame = #255#$C0#0#17#8#0#20#0#30#3#1#17#0#2#17#1#3#17#1;
 begin
@@ -52,6 +53,49 @@ begin
   EXPECT_EQ('none', SizeOf_(#137'PNG'#13#10#26#10));
   EXPECT_EQ('none', SizeOf_('GIF89a'));
   EXPECT_EQ('none', SizeOf_(#255#216#255#$E1#255));
+  { too large }
+  EXPECT_EQ('none', SizeOf_(#137'PNG'#13#10#26#10#0#0#0#13'IHDR'#0#0#128#0#0#1#0#0#8#6#0#0#0#128#192'I'#19 +
+    #0#0#0#0'IDAT5'#175#6#30));
+end;
+
+{ the colours of all pixels, multiplied by alpha }
+function PixelsOf(const Text: RawByteString): string;
+var
+  Info: TImageInfo;
+  Bitmap: TSkBitmap;
+  X, Y: LongInt;
+begin
+  Result := 'none';
+  if not ReadImageInfo(Bytes(Text), Info) or not DecodeImage(Bytes(Text), Info, Bitmap) then
+    Exit;
+  Result := '';
+  for Y := 0 to Bitmap.Pixmap.Height - 1 do
+    for X := 0 to Bitmap.Pixmap.Width - 1 do
+      Result := Result + ' ' + IntToHex(Bitmap.Pixmap.Addr32(X, Y)^, 8);
+  Delete(Result, 1, 1);
+end;
+
+procedure Png;
+const
+  kStart = #137'PNG'#13#10#26#10#0#0#0#13'IHDR'#0#0#0;
+  kEnd = #0#0#0#0'IEND'#174'B`'#130;
+  { each line is written in another way }
+  kFilters = kStart + #3#0#0#0#5#8#6#0#0#0#128'qV'#162#0#0#0'IIDATx'#218#5#193'1'#1#128'0'#12#4#192#15' '#161'"' +
+    #222#1#149#241'8'#192#10'['#7'Dd'#237#132#141#172'L'#196'M'#184'3'#10#225#137#222#189#180'd'#214'>H'#232'4'#172 +
+    'j'#243'E'#203#15'w]['#194#145#207'0'#225'(0'#162#20'AJ'#248#1'@'#223#25#237'i'#163'z'#21 + kEnd;
+  { two bits for a pixel, in seven passes }
+  kPalette = kStart + #5#0#0#0#3#2#3#0#0#1'Q_'#29#253#0#0#0#12'PLTE'#255#0#0#0#255#0#1#2#3#10#20#30'_'#164#0#222 +
+    #0#0#0#3'tRNS'#255#128#0#127'mhx'#0#0#0#20'IDATx'#218'c`'#0#130#6#6#5#134#2' '#220#216#0#0#12'Q'#2#178#240'||' +
+    #193 + kEnd;
+  { 16 bits for a pixel. One grey is not there }
+  kGray = kStart + #3#0#0#0#2#16#0#0#0#0#232#143#229#133#0#0#0#2'tRNS@'#0#134#234#130'='#0#0#0#22'IDATx'#218'c``h' +
+    #248#255#255'?'#131#144#137#3#3#195#127#0'#'#226#5#3#214'm'#244#183 + kEnd;
+begin
+  EXPECT_EQ('C81F3F00 00000000 50003F50 FF0028FF 00000000 50190D00 50190D0D FF505000 280D1F28 500D0D3F 00000000 ' +
+    'FF50FF50 FF28C8C8 280D1F1F 00000000', PixelsOf(kFilters));
+  EXPECT_EQ('FFFF0000 80008000 00000000 FF0A141E FFFF0000 00000000 FF0A141E FFFF0000 80008000 00000000 FFFF0000 ' +
+    '80008000 00000000 FF0A141E FFFF0000', PixelsOf(kPalette));
+  EXPECT_EQ('FF000000 FF808080 FFFFFFFF FF121212 00000000 FF000000', PixelsOf(kGray));
 end;
 
 function Natural(const Text: RawByteString): string;
@@ -86,6 +130,7 @@ begin
   TEST('ImageDecoder', 'Sizes', Sizes);
   TEST('ImageDecoder', 'Broken', Broken);
   TEST('ImageDecoder', 'Svg', Svg);
+  TEST('ImageDecoder', 'Png', Png);
 end;
 
 end.

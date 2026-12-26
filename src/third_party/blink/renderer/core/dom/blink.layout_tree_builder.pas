@@ -205,6 +205,8 @@ begin
       Image := FEngine.Images.ImageOf(TLayoutImage(Box).Source, Scale);
       if Image = nil then Exit;
     end
+    else if ShadowPartOf(Element) = TShadowPart.kAltTextImage then
+      Image := FEngine.Images.BrokenImage
     else
     begin
       Image := FEngine.ImageOf(Element, Density);
@@ -237,7 +239,8 @@ begin
   case ShadowPartOf(Element) of
     TShadowPart.kInnerEditor: Exit(TLayoutTextControlInnerEditor);
     TShadowPart.kSliderContainer: Exit(TLayoutFlexibleBox);
-    TShadowPart.kSliderThumb, TShadowPart.kSliderTrack, TShadowPart.kAltTextImage: Exit(TLayoutBlockFlow);
+    TShadowPart.kSliderThumb, TShadowPart.kSliderTrack: Exit(TLayoutBlockFlow);
+    TShadowPart.kAltTextImage: Exit(TLayoutImage);
   end;
   case Element.HTMLTag of
     kButtonTag:

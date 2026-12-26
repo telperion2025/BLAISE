@@ -131,7 +131,9 @@ end;
 function TStyleImage.GetImage(Style: TComputedStyle; const Size: TSizeF): IImage;
 begin
   Result := nil;
-  if (FValue is TCSSGradientValue) and not Size.IsEmpty then
+  if FResource <> nil then
+    Result := FResource.GetImage
+  else if (FValue is TCSSGradientValue) and not Size.IsEmpty then
     Result := TGradientImage.Create(CreateCSSGradient(TCSSGradientValue(FValue), Size, Style.CurrentColor,
       Style.EffectiveZoom), Size);
 end;

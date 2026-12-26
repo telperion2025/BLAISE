@@ -33,6 +33,7 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `src/third_party/brotli/brotli.common.pas`, `brotli.dictionary.inc`, `brotli.decode.pas` | `third_party/brotli/common/*`; `include/brotli/decode.h`, `dec/*` | the Brotli Authors', MIT: `licences/brotli.txt` |
 | `src/third_party/zlib/zlib.zutil.pas`, `zlib.inflate.pas`, `zlib.deflate.pas` | `third_party/zlib/zlib.h`, `zutil.*`, `adler32.c`, `crc32.c`; `inflate.*`, `inftrees.*`, `inffast.*`, `uncompr.c`; `deflate.*`, `trees.c`, `compress.c`, `contrib/optimizations/insert_string.h` | zlib's: `licences/zlib.txt` |
 | `src/third_party/skia/skia.skcms.pas`, `skia.color.pas` | Skia 530bf5f: `modules/skcms/skcms.cc`, `include/core/SkColorSpace.h`, `SkColor.h`, `src/core/SkColor.cpp`; and Chromium's `skia/ext/skcms_ext.cc` | BSD: `licences/skia.txt` |
+| `src/third_party/png/png.decoder.pas` | the Rust crate png 0.18, and Skia's `src/codec/SkPngRustCodec.cpp`, `experimental/rust_png/ffi/FFI.rs` | the PNG Rust Project Developers', MIT: `licences/png.txt`; BSD: `licences/skia.txt` |
 | `src/third_party/zlib/google/compression_utils.pas`, `compression_utils_portable.pas` | `third_party/zlib/google/compression_utils.h`, `.cc`, `compression_utils_portable.h`, `.cc` | BSD |
 | `src/url/url.url_constants.pas` | `url/url_constants.h` | BSD |
 | `src/url/url.url_parse.*` | `url/third_party/mozilla/url_parse.h`, `.cc`, `url/url_parse_file.cc`, `url_parse_internal.h`, `url_file.h` | BSD, and Mozilla's, see below |
@@ -121,6 +122,7 @@ Shapes are drawn as Skia's own software drawing does it, of the same commit and 
 | `src/third_party/skia/skia.paint.pas` | `include/core/SkPaint.h`, `src/core/SkPaint.cpp` |
 | `src/third_party/skia/skia.raster_pipeline.pas`, `skia.raster_pipeline_high.pas`, `skia.raster_pipeline_low.pas` | `src/core/SkRasterPipeline.*`, `SkRasterPipelineOpList.h`, `SkRasterPipelineOpContexts.h`, `src/opts/SkRasterPipeline_opts.h` |
 | `src/third_party/skia/skia.color_space.pas` | `include/core/SkColorSpace.h`, `src/core/SkColorSpace.cpp`, `SkColorSpaceXformSteps.*` |
+| `src/third_party/skia/skia.icc.pas` | `modules/skcms/skcms.cc`, `src/core/SkColorSpace.cpp`; and Chromium's `platform/image-decoders/image_decoder.cc` | BSD: `licences/skia.txt` |
 | `src/third_party/skia/skia.shader.pas` | `src/shaders/SkShaderBase.*`, `SkColorShader.cpp`, `SkEmptyShader.cpp`, `SkLocalMatrixShader.*` |
 | `src/third_party/skia/skia.gradient.pas` | `include/effects/SkGradient.h`, `src/shaders/gradients/` |
 | `src/third_party/skia/skia.image.pas` | `include/core/SkImage.h`, `SkSamplingOptions.h`, `src/image/SkImage_Raster.cpp`, `src/core/SkSamplingPriv.h`, `src/core/SkMipmap.*`, `SkMipmapHQDownSampler.cpp`, `SkMipmapAccessor.*` |
@@ -326,6 +328,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/paint/blink.text_decoration_painter.pas` | `paint/text_decoration_info.cc`, `text_decoration_painter.cc`, `decoration_line_painter.cc`, `inline_paint_context.cc`, `layout/text_decoration_offset.cc`. BSD |
 | `core/paint/blink.text_painter.pas` | `paint/text_fragment_painter.cc`, `text_painter.cc`, `line_relative_rect.cc`. BSD |
 | `core/loader/blink.image_resource.pas` | `loader/resource/image_resource_content.*`, `svg/graphics/svg_image.*`, `style/style_image.h`. LGPL 2 |
+| `core/loader/blink.icons.inc` | the pictures of `third_party/blink/public/default_100_percent/blink/`, by `tools/icons.py`. BSD |
 | `platform/image-decoders/blink.image_decoder.pas` | `platform/image-decoders/`. BSD |
 | `platform/network/blink.network_utils.pas` | `platform/network/network_utils.*`, `net/base/data_url.cc`. BSD |
 | `tests/block_layout_algorithm_unittest.pas` | `layout/block_layout_algorithm_test.cc`, `out_of_flow_layout_part_test.cc`. BSD |
@@ -346,7 +349,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 
 BoringSSL is under the Apache License 2.0. Look at the head of a file before porting it.
 
-`tests/expected/` holds what Chromium makes of our own test pages. Chromium itself and the font Ahem are fetched for the comparison and are not part of BLAISE.
+`tests/expected/` holds what Chromium makes of our own test pages. The pictures in `tests/pages/pictures.html` are from Willem van Schaik's PngSuite: "Permission to use, copy, modify and distribute these images for any purpose and without fee is hereby granted. (c) Willem van Schaik, 1996, 2011". Chromium itself and the font Ahem are fetched for the comparison and are not part of BLAISE.
 
 `tools/fpc.patch` changes some lines of Free Pascal's compiler, and is under its licence, the GNU GPL 2 or later. The compiler makes BLAISE but is not part of it.
 

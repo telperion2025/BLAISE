@@ -1,4 +1,4 @@
-{ blink.image_decoder - what kind of picture some bytes are, and how large it is. After Chromium 150's
+{ blink.image_decoder - what kind of picture some bytes are, how large it is, and its pixels. After Chromium 150's
   third_party/blink/renderer/platform/image-decoders/image_decoder.*, and the decoders beside it. Copyright 2006 Apple
   Inc., 2010 Google Inc. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
 
@@ -9,7 +9,7 @@ unit blink.image_decoder;
 
 interface
 
-uses SysUtils;
+uses SysUtils, skia.pixmap;
 
 type
   TImageKind = (kUnknown, kPng, kJpeg, kGif, kWebp, kBmp, kIco, kAvif);
@@ -24,8 +24,13 @@ type
 
 { False if it is no picture, or a broken one }
 function ReadImageInfo(const Data: TBytes; out Info: TImageInfo): Boolean;
+{ its pixels, not yet turned. Of one that moves the first picture; of one that breaks off what comes before. False if
+  there is nothing to be shown }
+function DecodeImage(const Data: TBytes; const Info: TImageInfo; out Bitmap: TSkBitmap): Boolean;
 
 implementation
+
+uses png.decoder, skia.color_space, skia.icc;
 
 const
   kLargestSide = 1 shl 26;
@@ -116,25 +121,67 @@ begin
   end;
 end;
 
-procedure ReadPng(const Reader: TReader; var Info: TImageInfo);
+procedure ReadPng(const Data: TBytes; var Info: TImageInfo);
 var
-  Offset: SizeInt;
-  Size: Int64;
+  Decoder: TPngDecoder;
+  Reader: TReader;
 begin
-  if not Reader.HasText(12, 'IHDR') then
-    Exit;
-  Info.Width := Reader.Long(16);
-  Info.Height := Reader.Long(20);
-  Offset := 8;
-  while Offset + 12 <= Length(Reader.Data) do
+  Decoder := TPngDecoder.Create(Data);
+  if Decoder.ReadInfo then
   begin
-    Size := Reader.Long(Offset);
-    if Reader.HasText(Offset + 4, 'eXIf') and (Offset + 12 + Size <= Length(Reader.Data)) then
-      Info.Orientation := ReadExifOrientation(Reader, Offset + 8, Size);
-    if Reader.HasText(Offset + 4, 'IDAT') then
-      Break;
-    Offset := Offset + 12 + Size;
+    Info.Width := Decoder.Width;
+    Info.Height := Decoder.Height;
+    Reader.Data := Decoder.Exif;
+    Info.Orientation := ReadExifOrientation(Reader, 0, Length(Reader.Data));
   end;
+  Decoder.Free;
+end;
+
+{ Pixels, which are not yet multiplied by alpha, become sRGB, and are multiplied }
+procedure ApplyProfile(const Pixels: TSkPixmap; const Profile: TSkIccProfile);
+var
+  Space: TSkColorSpace;
+begin
+  Space := Profile.ColorSpace;
+  if Space.IsNearly(TSkColorSpace.SRGB) then
+    Profile.Convert(Pixels, Space, kSkPremul)
+  else
+  begin
+    if not Profile.IsNearly(Space) then
+      Profile.Convert(Pixels, Space, kSkUnpremul);
+    SkConvertToSRGB(Pixels, Space);
+  end;
+end;
+
+procedure DecodePng(const Data: TBytes; var Bitmap: TSkBitmap);
+var
+  Decoder: TPngDecoder;
+  Profile: TSkIccProfile;
+  Space: TSkColorSpace;
+  HasProfile, HasSpace: Boolean;
+begin
+  Decoder := TPngDecoder.Create(Data);
+  if Decoder.ReadInfo then
+  begin
+    HasProfile := (Decoder.Profile <> nil) and Profile.Read(Decoder.Profile);
+    if HasProfile and Profile.IsGray and not (Decoder.ColorType in [kPngGray, kPngGrayAlpha]) then
+    begin
+      { it cannot be meant }
+      HasProfile := False;
+      HasSpace := False;
+    end
+    else
+      HasSpace := not HasProfile and Decoder.ColorSpace(Space);
+    HasProfile := HasProfile and not Profile.IsNearly(TSkColorSpace.SRGB);
+    Bitmap.Allocate(Decoder.Width, Decoder.Height);
+    Decoder.ReadPixels(PLongWord(Bitmap.Pixmap.Addr32(0, 0)), Bitmap.Pixmap.RowBytes div 4,
+      not HasProfile and not HasSpace);
+    if HasProfile then
+      ApplyProfile(Bitmap.Pixmap, Profile)
+    else if HasSpace then
+      SkConvertToSRGB(Bitmap.Pixmap, Space);
+  end;
+  Decoder.Free;
 end;
 
 procedure ReadJpeg(const Reader: TReader; var Info: TImageInfo);
@@ -273,7 +320,7 @@ begin
   if Reader.HasText(0, #137'PNG'#13#10#26#10) then
   begin
     Info.Kind := TImageKind.kPng;
-    ReadPng(Reader, Info);
+    ReadPng(Data, Info);
   end
   else if Reader.HasText(0, #255#216#255) then
   begin
@@ -307,13 +354,23 @@ begin
     Info.Kind := TImageKind.kAvif;
     ReadAvif(Reader, Info);
   end;
-  Result := (Info.Width > 0) and (Info.Height > 0) and (Info.Width < kLargestSide) and (Info.Height < kLargestSide);
+  Result := (Info.Width > 0) and (Info.Height > 0) and (Info.Width < kLargestSide) and
+    (Info.Height < kLargestSide) and (Int64(Info.Width) * Info.Height < 1 shl 29);
   if Info.Orientation >= 5 then
   begin
     Side := Info.Width;
     Info.Width := Info.Height;
     Info.Height := Side;
   end;
+end;
+
+function DecodeImage(const Data: TBytes; const Info: TImageInfo; out Bitmap: TSkBitmap): Boolean;
+begin
+  Bitmap := Default(TSkBitmap);
+  case Info.Kind of
+    TImageKind.kPng: DecodePng(Data, Bitmap);
+  end;
+  Result := not Bitmap.IsEmpty;
 end;
 
 end.

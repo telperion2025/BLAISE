@@ -11,7 +11,8 @@ unit blink.image_resource;
 interface
 
 uses
-  SysUtils, url.gurl, blink.heap, blink.hash_map, blink.atomic_string, blink.dom, blink.css_value, blink.image_decoder;
+  SysUtils, url.gurl, blink.heap, blink.hash_map, blink.atomic_string, blink.dom, blink.css_value, blink.image,
+  blink.image_decoder, cc.paint_image;
 
 type
   TLoadImage = function(const Url: TGURL; out Data: TBytes): Boolean of object;
@@ -30,13 +31,18 @@ type
     FInfo: TImageInfo;
     FSizing: TNaturalSizing;
     FIsBroken: Boolean;
+    { what comes of Data, once it is needed: as it is there, and turned }
+    FRaw, FUpright: TPaintImage;
     procedure ReadSvg;
   public
     constructor Create(const Data: TBytes);
+    destructor Destroy; override;
     { it was not found, or cannot be shown }
     property IsBroken: Boolean read FIsBroken;
     { nothing was found }
     function IsMissing: Boolean; inline;
+    { nil if it cannot be drawn. It must not be used longer than this }
+    function GetImage: IImage;
     property Data: TBytes read FData;
     property Info: TImageInfo read FInfo;
     property Sizing: TNaturalSizing read FSizing;
@@ -47,9 +53,12 @@ type
     { by address }
     FKnown: THashMap<RawByteString, TImageResource>;
     FOnLoadImage: TLoadImage;
+    FBrokenImage: TImageResource;
   public
     procedure Trace(Visitor: TVisitor); override;
     function Load(const Url: TGURL): TImageResource;
+    { what is shown instead of one that is broken }
+    function BrokenImage: TImageResource;
     { one of CSS. nil if it is made, such as a gradient. Scale is how many of its pixels are one of CSS }
     function ImageOf(Value: TCSSValue; out Scale: Double): TImageResource;
     property OnLoadImage: TLoadImage read FOnLoadImage write FOnLoadImage;
@@ -60,7 +69,94 @@ implementation
 uses
   gfx.geometry, base.strings.string_view, base.strings.utf_string_conversions, blink.network_utils, blink.string_view,
   blink.qualified_name, blink.html_document_parser, blink.css_image_values, blink.css_primitive_value,
-  blink.svg_length;
+  blink.svg_length, skia.image, skia.pixmap;
+
+type
+  { pixels are read once they are needed }
+  TEncodedPaintImage = class(TPaintImage)
+  private
+    FData: TBytes;
+    FInfo: TImageInfo;
+  protected
+    function Decode(Width, Height: LongInt): ISkImage; override;
+  public
+    constructor Create(const Data: TBytes; const Info: TImageInfo);
+  end;
+
+  { another one, turned as Orientation says }
+  TTurnedPaintImage = class(TPaintImage)
+  private
+    FSource: TPaintImage;
+    FOrientation: LongInt;
+  protected
+    function Decode(Width, Height: LongInt): ISkImage; override;
+  public
+    constructor Create(Source: TPaintImage; Orientation: LongInt);
+  end;
+
+{ TEncodedPaintImage }
+
+constructor TEncodedPaintImage.Create(const Data: TBytes; const Info: TImageInfo);
+begin
+  if Info.Orientation >= 5 then
+    inherited Create(Info.Height, Info.Width)
+  else
+    inherited Create(Info.Width, Info.Height);
+  FData := Data;
+  FInfo := Info;
+end;
+
+function TEncodedPaintImage.Decode(Width, Height: LongInt): ISkImage;
+var
+  Bitmap: TSkBitmap;
+begin
+  Result := nil;
+  if (Width = Self.Width) and (Height = Self.Height) and DecodeImage(FData, FInfo, Bitmap) then
+    Result := SkMakeImage(Bitmap);
+end;
+
+{ TTurnedPaintImage }
+
+constructor TTurnedPaintImage.Create(Source: TPaintImage; Orientation: LongInt);
+begin
+  if Orientation >= 5 then
+    inherited Create(Source.Height, Source.Width)
+  else
+    inherited Create(Source.Width, Source.Height);
+  FSource := Source;
+  FOrientation := Orientation;
+end;
+
+function TTurnedPaintImage.Decode(Width, Height: LongInt): ISkImage;
+var
+  Src: TSkPixmap;
+  Turned: TSkBitmap;
+  X, Y, FromX, FromY: LongInt;
+begin
+  Result := nil;
+  if (Width <> Self.Width) or (Height <> Self.Height) or (FSource.Image = nil) then
+    Exit;
+  Src := FSource.Image.Pixmap;
+  Turned.Allocate(Width, Height);
+  for Y := 0 to Height - 1 do
+    for X := 0 to Width - 1 do
+    begin
+      { from 5 on rows have become columns }
+      FromX := X;
+      FromY := Y;
+      if FOrientation >= 5 then
+      begin
+        FromX := Y;
+        FromY := X;
+      end;
+      if FOrientation in [2, 3, 7, 8] then
+        FromX := Src.Width - 1 - FromX;
+      if FOrientation in [3, 4, 6, 7] then
+        FromY := Src.Height - 1 - FromY;
+      Turned.Pixmap.Addr32(X, Y)^ := Src.Addr32(FromX, FromY)^;
+    end;
+  Result := SkMakeImage(Turned);
+end;
 
 { TNaturalSizing }
 
@@ -88,6 +184,28 @@ begin
     if FInfo.Kind = TImageKind.kUnknown then
       ReadSvg;
   end;
+end;
+
+destructor TImageResource.Destroy;
+begin
+  if FUpright <> FRaw then
+    FUpright.Free;
+  FRaw.Free;
+  inherited;
+end;
+
+function TImageResource.GetImage: IImage;
+begin
+  if FIsBroken or (FInfo.Kind = TImageKind.kUnknown) then
+    Exit(nil);
+  if FRaw = nil then
+  begin
+    FRaw := TEncodedPaintImage.Create(FData, FInfo);
+    FUpright := FRaw;
+    if FInfo.Orientation > 1 then
+      FUpright := TTurnedPaintImage.Create(FRaw, FInfo.Orientation);
+  end;
+  Result := TBitmapImage.Create(FRaw, FUpright, FInfo.Orientation, False);
 end;
 
 procedure TImageResource.ReadSvg;
@@ -122,6 +240,7 @@ var
 begin
   for Entry in FKnown do
     Visitor.Trace(Entry.Value);
+  Visitor.Trace(FBrokenImage);
   inherited;
 end;
 
@@ -143,6 +262,22 @@ begin
     Data := nil;
   Result := TImageResource.Create(Data);
   FKnown.Insert(Key, Result);
+end;
+
+{$I blink.icons.inc}
+
+function TImageLoader.BrokenImage: TImageResource;
+var
+  Data: TBytes;
+begin
+  if FBrokenImage = nil then
+  begin
+    Data := nil;
+    SetLength(Data, Length(kBrokenImageIcon));
+    Move(kBrokenImageIcon, Data[0], Length(Data));
+    FBrokenImage := TImageResource.Create(Data);
+  end;
+  Result := FBrokenImage;
 end;
 
 function TImageLoader.ImageOf(Value: TCSSValue; out Scale: Double): TImageResource;
