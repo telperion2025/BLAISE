@@ -93,6 +93,32 @@ Font files are found and measured as [Skia](https://skia.org/) does, of the comm
 | `src/third_party/skia/skia.font.pas` | `src/core/SkFont.cpp`, `SkStrikeSpec.cpp`, `SkScalerContext.cpp`, `src/ports/SkTypeface_fontations.cpp` |
 | `src/third_party/skia/skia.font_manager.pas` | `src/ports/SkFontConfigInterface_direct.cpp`, and Chromium's `ui/gfx/font_fallback_linux.cc` |
 
+Shapes are drawn as Skia's own software drawing does it, of the same commit and under the same licence.
+
+| File here | From Skia |
+| --- | --- |
+| `src/third_party/skia/skia.rect.pas` | `include/core/SkPoint.h`, `SkRect.h`, `include/private/base/SkFixed.h`, `SkFloatingPoint.h`, `SkMath.h`, `src/core/SkPoint.cpp`, `SkRect.cpp`, `SkFDot6.h` |
+| `src/third_party/skia/skia.matrix.pas` | `include/core/SkMatrix.h`, `src/core/SkMatrix.cpp` |
+| `src/third_party/skia/skia.geometry.pas` | `src/core/SkGeometry.*`, `src/base/SkBezierCurves.cpp`, `SkCubics.cpp`, `SkQuads.cpp` |
+| `src/third_party/skia/skia.rrect.pas` | `include/core/SkRRect.h`, `src/core/SkRRect.cpp`, `SkScaleToSides.h` |
+| `src/third_party/skia/skia.path.pas` | `include/core/SkPath.h`, `SkPathBuilder.h`, `SkPathIter.h`, `src/core/SkPath*.cpp`, `SkPathPriv.*`, `SkPathRaw.*`, `SkPathRawShapes.*`, `SkPathMakers.h` |
+| `src/third_party/skia/skia.edge_clipper.pas` | `src/core/SkEdgeClipper.*`, `SkLineClipper.*` |
+| `src/third_party/skia/skia.edge.pas` | `src/core/SkEdge.*`, `SkAnalyticEdge.*`, `SkEdgeBuilder.*`, `src/base/SkTSort.h` |
+| `src/third_party/skia/skia.blitter.pas` | `src/core/SkBlitter.*`, `SkAlphaRuns.*`, `SkMask.h`, `SkScanPriv.h` |
+| `src/third_party/skia/skia.scan.pas` | `src/core/SkScan_Path.cpp`, `SkScan_AAAPath.cpp`, `SkScan_AntiPath.cpp` |
+| `src/third_party/skia/skia.scan_hair.pas` | `src/core/SkScan_Hairline.cpp`, `SkScan_Antihair.cpp`, `SkScan.cpp` |
+| `src/third_party/skia/skia.aaclip.pas` | `src/core/SkAAClip.*` |
+| `src/third_party/skia/skia.raster_clip.pas` | `src/core/SkRasterClip.*` |
+| `src/third_party/skia/skia.pixmap.pas` | `include/core/SkPixmap.h`, `src/core/SkColorPriv.h`, `SkColorData.h`, `SkBlitRow_D32.cpp`, `src/opts/SkBlitRow_opts.h` |
+| `src/third_party/skia/skia.argb32_blitter.pas` | `src/core/SkBlitter_ARGB32.cpp`, `src/opts/SkBlitMask_opts.h` |
+| `src/third_party/skia/skia.stroke.pas` | `include/core/SkStrokeRec.h`, `src/core/SkStroke.*`, `SkStrokerPriv.*`, `SkStrokeRec.cpp` |
+| `src/third_party/skia/skia.path_measure.pas` | `include/core/SkContourMeasure.h`, `SkPathMeasure.h`, `src/core/SkContourMeasure.cpp`, `SkPathMeasure.cpp` |
+| `src/third_party/skia/skia.dash.pas` | `src/utils/SkDashPath.cpp`, `src/effects/SkDashPathEffect.cpp` |
+| `src/third_party/skia/skia.paint.pas` | `include/core/SkPaint.h`, `SkBlendMode.h`, `src/core/SkPaint.cpp`, `SkBlendMode.cpp` |
+| `src/third_party/skia/skia.draw.pas` | `src/core/SkDraw.*`, `SkDrawProcs.h`, `SkPathUtils.cpp`, `SkBlitter.cpp` |
+| `tests/skia_path_unittest.pas` | `tests/PathTest.cpp`, `PathMeasureTest.cpp`, `DashPathEffectTest.cpp`, `GeometryTest.cpp` |
+| `tests/skia_aaclip_unittest.pas` | `tests/AAClipTest.cpp` |
+
 The compressed fonts of web pages are unpacked as by [woff2](https://github.com/google/woff2), of which Chromium has a copy, under the MIT licence: `licences/woff2.txt`. Every font of a page is looked through as by the [OpenType Sanitizer](https://github.com/khaledhosny/ots), commit 46bea987, under a BSD licence: `licences/ots.txt`.
 
 | File here | From there |

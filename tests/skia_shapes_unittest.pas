@@ -1,0 +1,321 @@
+{ skia_shapes_unittest - fills and strokes 1,200 random shapes, each of whose
+  cells has to come out as in Chromium 150's own picture of them, to the last
+  bit. The shapes and Chromium's answers come from tools/shapes.py.
+  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+unit skia_shapes_unittest;
+
+{$mode delphi}{$H+}
+{$excessprecision off}
+
+interface
+
+procedure RegisterTests;
+
+implementation
+
+uses
+  SysUtils, blaise.testing, blaise.platform, zlib.zutil, skia.rect, skia.matrix, skia.rrect, skia.geometry,
+  skia.color, skia.path, skia.pixmap, skia.aaclip, skia.raster_clip, skia.scan_hair, skia.stroke, skia.paint,
+  skia.draw;
+
+{$I skia_shapes_data.inc}
+
+const
+  kWidth = 800;
+  kHeight = 600;
+  kCell = 40;
+  kColumns = kWidth div kCell;
+  kShapesPerPage = kColumns * (kHeight div kCell);
+  { Chromium draws a page in tiles of 256, which share a pixel on each side }
+  kTile = 256;
+  kTileStep = 254;
+
+type
+  TReader = record
+    Text: AnsiString;
+    At: LongInt;
+    procedure Init(const S: AnsiString);
+    function Word: AnsiString;
+    function AtEnd: Boolean;
+    function Number: Single;
+    function PathNumber: Single;
+    function Rect: TSkRect;
+    function Path: TSkPath;
+  end;
+
+procedure TReader.Init(const S: AnsiString);
+begin
+  Text := S;
+  At := 1;
+end;
+
+function TReader.AtEnd: Boolean;
+begin
+  Result := At > Length(Text);
+end;
+
+function TReader.Word: AnsiString;
+var
+  Start: LongInt;
+begin
+  Start := At;
+  while (At <= Length(Text)) and (Text[At] <> ' ') do
+    Inc(At);
+  Result := Copy(Text, Start, At - Start);
+  Inc(At);
+end;
+
+function TReader.Number: Single;
+var
+  Error: LongInt;
+begin
+  Val(Word, Result, Error);
+  EXPECT_EQ(0, Error);
+end;
+
+{ a number in a path or a transform, which Blink adds up in floats }
+function TReader.PathNumber: Single;
+var
+  S: AnsiString;
+  I, First, Point: LongInt;
+  Scale, Decimals: Single;
+begin
+  S := Word;
+  First := 1;
+  if S[1] = '-' then
+    First := 2;
+  Point := Pos('.', S);
+  if Point = 0 then
+    Point := Length(S) + 1;
+  Result := 0;
+  Scale := 1;
+  for I := Point - 1 downto First do
+  begin
+    Result := Result + Scale * Single(Ord(S[I]) - Ord('0'));
+    Scale := Scale * Single(10);
+  end;
+  Decimals := 0;
+  Scale := 1;
+  for I := Point + 1 to Length(S) do
+  begin
+    Scale := Scale * Single(0.1);
+    Decimals := Decimals + Single(Ord(S[I]) - Ord('0')) * Scale;
+  end;
+  Result := Result + Decimals;
+  if First = 2 then
+    Result := -Result;
+end;
+
+function TReader.Rect: TSkRect;
+var
+  X, Y, W: Single;
+begin
+  X := Number;
+  Y := Number;
+  W := Number;
+  Result := TSkRect.MakeXYWH(X, Y, W, Number);
+end;
+
+function TReader.Path: TSkPath;
+var
+  B: TSkPathBuilder;
+  P: array[0..5] of Single;
+  Command: AnsiString;
+  I, Count: LongInt;
+begin
+  repeat
+    Command := Word;
+    Count := 2;
+    case Command[1] of
+      'Q': Count := 4;
+      'C': Count := 6;
+      'Z': Count := 0;
+      ';': Break;
+    end;
+    for I := 0 to Count - 1 do
+      P[I] := PathNumber;
+    case Command[1] of
+      'M': B.MoveTo(P[0], P[1]);
+      'L': B.LineTo(P[0], P[1]);
+      'Q': B.QuadTo(P[0], P[1], P[2], P[3]);
+      'C': B.CubicTo(P[0], P[1], P[2], P[3], P[4], P[5]);
+    else
+      B.Close;
+    end;
+  until False;
+  Result := B.Snapshot;
+end;
+
+procedure DrawShape(D: TSkDraw; Clip: TSkRasterClip; const Shape: AnsiString);
+var
+  R: TReader;
+  Command: AnsiString;
+  Path, ClipPath: TSkPath;
+  Paint: TSkPaint;
+  Rect: TSkRect;
+  M: array[0..5] of Single;
+  Dashes: array of Single;
+  I: LongInt;
+  IsRect: Boolean;
+begin
+  D.Clip := @Clip;
+  Paint := Default(TSkPaint);
+  Paint.AntiAlias := True;
+  IsRect := False;
+  R.Init(Shape);
+  R.Word;
+  while not R.AtEnd do
+  begin
+    Command := R.Word;
+    case Command[1] of
+      'R':
+        begin
+          IsRect := True;
+          Rect := R.Rect;
+        end;
+      'Q':
+        begin
+          Rect := R.Rect;
+          M[0] := R.Number;
+          Path := TSkPath.MakeRRect(TSkRRect.MakeRectXY(Rect, M[0], R.Number), kSkPathCW, 0);
+        end;
+      'O':
+        begin
+          for I := 0 to 3 do
+            M[I] := R.Number;
+          Path := TSkPath.MakeOval(TSkRect.MakeXYWH(M[0] - M[2], M[1] - M[3], M[2] * 2, M[3] * 2));
+        end;
+      'W': Path := R.Path;
+      'E':
+        begin
+          Path := R.Path;
+          Path.FillType := kSkEvenOdd;
+        end;
+      'N': Paint.AntiAlias := False;
+      'T':
+        begin
+          for I := 0 to 5 do
+            M[I] := R.PathNumber;
+          D.CTM.PreConcat(TSkMatrix.MakeAll(M[0], M[2], M[4], M[1], M[3], M[5], 0, 0, 1));
+        end;
+      'K':
+        begin
+          ClipPath := R.Path;
+          { Blink cuts off at the box around the path too }
+          Clip.Op(TSkRect.Make(ClipPath.TightBounds.RoundOut), D.CTM, kSkClipIntersect, True);
+          Clip.Op(ClipPath, D.CTM, kSkClipIntersect, True);
+        end;
+      'F', 'S':
+        begin
+          Paint.Color.R := R.Number * Single(1 / 255);
+          Paint.Color.G := R.Number * Single(1 / 255);
+          Paint.Color.B := R.Number * Single(1 / 255);
+          Paint.Color.A := R.Number;
+          if Command = 'F' then
+            Continue;
+          Paint.Style := kSkStroke;
+          Paint.StrokeWidth := R.Number;
+          Paint.StrokeCap := TSkStrokeCap(Trunc(R.Number));
+          Paint.StrokeJoin := TSkStrokeJoin(Trunc(R.Number));
+          Paint.StrokeMiter := R.Number;
+          if not R.AtEnd then
+          begin
+            SetLength(Dashes, Trunc(R.Number));
+            for I := 0 to High(Dashes) do
+              Dashes[I] := R.Number;
+            Paint.Dash.Init(Dashes, R.Number);
+          end;
+          if Paint.AntiAlias or (Paint.StrokeWidth >= 1) then
+            Continue;
+          { a thin line without smoothing might vanish: Chromium does this instead }
+          if (Paint.StrokeCap = kSkButtCap) and (Paint.StrokeJoin = kSkMiterJoin) then
+          begin
+            Paint.Color.A := Paint.Color.A * Paint.StrokeWidth;
+            Paint.StrokeWidth := 0;
+          end
+          else
+            Paint.AntiAlias := True;
+        end;
+    end;
+  end;
+  if IsRect then
+    D.DrawRect(Rect, Paint)
+  else
+    D.DrawPath(Path, Paint);
+end;
+
+procedure DrawPage(const Page: TSkPixmap; First: LongInt);
+var
+  Bitmap: TSkBitmap;
+  D: TSkDraw;
+  Clip: TSkRasterClip;
+  I, X, Y, Left, Top: LongInt;
+begin
+  Top := 0;
+  while Top < kHeight - 2 do
+  begin
+    Left := 0;
+    while Left < kWidth - 2 do
+    begin
+      Bitmap.Allocate(SkMin(kTile, kWidth - Left), SkMin(kTile, kHeight - Top));
+      Bitmap.Pixmap.Erase($FFFFFFFF);
+      D := Default(TSkDraw);
+      D.Dst := Bitmap.Pixmap;
+      D.CTM := TSkMatrix.Translate(-Left, -Top);
+      Clip := TSkRasterClip.Make(D.Dst.Bounds);
+      for I := First to First + kShapesPerPage - 1 do
+        DrawShape(D, Clip, kShapes[I]);
+      for Y := Ord(Top > 0) to D.Dst.Height - 1 do
+      begin
+        X := Ord(Left > 0);
+        Move(D.Dst.Addr32(X, Y)^, Page.Addr32(Left + X, Top + Y)^, (D.Dst.Width - X) * 4);
+      end;
+      Inc(Left, kTileStep);
+    end;
+    Inc(Top, kTileStep);
+  end;
+end;
+
+function CellCrc(const Page: TSkPixmap; Cell: LongInt): LongWord;
+var
+  X, Y, Left, Top: LongInt;
+  Pixel: LongWord;
+  RGB: array[0..2] of Byte;
+begin
+  Result := 0;
+  Left := Cell mod kColumns * kCell;
+  Top := Cell div kColumns * kCell;
+  for Y := Top to Top + kCell - 1 do
+    for X := Left to Left + kCell - 1 do
+    begin
+      Pixel := Page.Addr32(X, Y)^;
+      RGB[0] := Byte(Pixel shr 16);
+      RGB[1] := Byte(Pixel shr 8);
+      RGB[2] := Byte(Pixel);
+      Result := crc32(Result, @RGB[0], 3);
+    end;
+end;
+
+procedure SameAsChromium;
+var
+  Page: TSkBitmap;
+  First, I: LongInt;
+begin
+  Page.Allocate(kWidth, kHeight);
+  First := 0;
+  while First < Length(kShapes) do
+  begin
+    DrawPage(Page.Pixmap, First);
+    for I := 0 to kShapesPerPage - 1 do
+      EXPECT_TRUE(LowerCase(IntToHex(CellCrc(Page.Pixmap, I), 8)) = Copy(kShapes[First + I], 1, 8),
+        kShapes[First + I]);
+    Inc(First, kShapesPerPage);
+  end;
+end;
+
+procedure RegisterTests;
+begin
+  TEST('SkiaShapesTest', 'SameAsChromium', SameAsChromium);
+end;
+
+end.

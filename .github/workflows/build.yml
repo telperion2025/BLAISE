@@ -41,4 +41,4 @@ jobs:
         run: ./build.sh linux x86_64 tests/harfbuzz_shape.pas && tools/harfbuzz_shape.py build/linux-x86_64/harfbuzz_shape
       - name: Is the reference still what Chromium 150 does?
         run: tools/reference.py --check && tools/css_values.py --check && tools/selector_matching.py --check &&
-          tools/computed_styles.py --check
+          tools/computed_styles.py --check && tools/shapes.py --check

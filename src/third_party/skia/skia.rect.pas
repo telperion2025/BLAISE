@@ -1,0 +1,1023 @@
+{ skia.rect - points and rectangles, and the numbers they are made of: with a
+  point that floats, with 16 bits after the point (SkFixed) and with 6 (SkFDot6).
+  After include/core/SkPoint.h, SkRect.h, include/private/base/SkFixed.h,
+  SkFloatingPoint.h, SkMath.h, src/core/SkPoint.cpp, SkRect.cpp and SkFDot6.h of the
+  Skia that is in Chromium 150. Copyright 2006 The Android Open Source Project,
+  Copyright 2006 Google Inc. Pascal version copyright (c) 2026 telperion2025. BSD
+  licence, see licences/skia.txt.
+
+  What is different here:
+  - a number that does not fit in an integer is not pinned by a plain conversion,
+    as it is not in Skia either; the result is another one than there. }
+unit skia.rect;
+
+{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+
+interface
+
+type
+  { 16 bits before the point and 16 after it }
+  TSkFixed = LongInt;
+  PSkFixed = ^TSkFixed;
+  { 26 and 6 }
+  TSkFDot6 = LongInt;
+
+  PSkPoint = ^TSkPoint;
+  TSkPoint = record
+    X, Y: Single;
+    class function Make(AX, AY: Single): TSkPoint; static; inline;
+    class operator Add(const A, B: TSkPoint): TSkPoint; inline;
+    class operator Subtract(const A, B: TSkPoint): TSkPoint; inline;
+    class operator Multiply(const A: TSkPoint; Factor: Single): TSkPoint; inline;
+    class operator Negative(const A: TSkPoint): TSkPoint; inline;
+    class operator Equal(const A, B: TSkPoint): Boolean; inline;
+    class operator NotEqual(const A, B: TSkPoint): Boolean; inline;
+    procedure SetXY(AX, AY: Single); inline;
+    procedure Offset(DX, DY: Single); inline;
+    function IsZero: Boolean; inline;
+    function IsFinite: Boolean; inline;
+    function Dot(const B: TSkPoint): Single; inline;
+    function Cross(const B: TSkPoint): Single; inline;
+    function Length: Single;
+    function LengthSqd: Single; inline;
+    { makes it so long; False and (0, 0) when it has no direction }
+    function SetLength(ALength: Single): Boolean; overload;
+    function SetLength(AX, AY, ALength: Single): Boolean; overload;
+    function Normalize: Boolean;
+    function SetNormalize(AX, AY: Single): Boolean;
+    { a quarter turn }
+    function RotatedCW: TSkPoint; inline;
+    function RotatedCCW: TSkPoint; inline;
+  end;
+  TSkVector = TSkPoint;
+  TSkPointArray = array of TSkPoint;
+
+  TSkPoint3 = record
+    X, Y, Z: Single;
+    class function Make(AX, AY, AZ: Single): TSkPoint3; static; inline;
+  end;
+  PSkPoint3 = ^TSkPoint3;
+
+  PSkIRect = ^TSkIRect;
+  TSkIRect = record
+    Left, Top, Right, Bottom: LongInt;
+    class function MakeEmpty: TSkIRect; static; inline;
+    class function MakeLTRB(L, T, R, B: LongInt): TSkIRect; static; inline;
+    class function MakeWH(W, H: LongInt): TSkIRect; static; inline;
+    class function MakeXYWH(X, Y, W, H: LongInt): TSkIRect; static;
+    class operator Equal(const A, B: TSkIRect): Boolean;
+    class operator NotEqual(const A, B: TSkIRect): Boolean;
+    procedure SetEmpty; inline;
+    procedure SetLTRB(L, T, R, B: LongInt); inline;
+    function Width: LongInt; inline;
+    function Height: LongInt; inline;
+    function IsEmpty: Boolean;
+    function MakeOffset(DX, DY: LongInt): TSkIRect;
+    function MakeOutset(DX, DY: LongInt): TSkIRect;
+    procedure Offset(DX, DY: LongInt);
+    procedure Outset(DX, DY: LongInt);
+    function Contains(X, Y: LongInt): Boolean; overload; inline;
+    function Contains(const R: TSkIRect): Boolean; overload;
+    { what is in both; False and unchanged if that is nothing }
+    function Intersect(const R: TSkIRect): Boolean; overload;
+    function Intersect(const A, B: TSkIRect): Boolean; overload;
+    class function Intersects(const A, B: TSkIRect): Boolean; static;
+    procedure Join(const R: TSkIRect);
+  end;
+  TSkIRectArray = array of TSkIRect;
+
+  PSkRect = ^TSkRect;
+  TSkRect = record
+    Left, Top, Right, Bottom: Single;
+    class function MakeEmpty: TSkRect; static; inline;
+    class function MakeLTRB(L, T, R, B: Single): TSkRect; static; inline;
+    class function MakeWH(W, H: Single): TSkRect; static; inline;
+    class function MakeXYWH(X, Y, W, H: Single): TSkRect; static; inline;
+    class function Make(const R: TSkIRect): TSkRect; static; inline;
+    { the smallest one round these; False when one of them is not a number }
+    class function Bounds(Points: PSkPoint; Count: LongInt; out R: TSkRect): Boolean; static;
+    class function BoundsOrEmpty(Points: PSkPoint; Count: LongInt): TSkRect; static;
+    class operator Equal(const A, B: TSkRect): Boolean;
+    class operator NotEqual(const A, B: TSkRect): Boolean;
+    procedure SetEmpty; inline;
+    procedure SetLTRB(L, T, R, B: Single); inline;
+    function Width: Single; inline;
+    function Height: Single; inline;
+    function CenterX: Single;
+    function CenterY: Single;
+    function IsEmpty: Boolean; inline;
+    function IsSorted: Boolean; inline;
+    function IsFinite: Boolean;
+    function MakeOffset(DX, DY: Single): TSkRect;
+    function MakeInset(DX, DY: Single): TSkRect;
+    function MakeOutset(DX, DY: Single): TSkRect;
+    function MakeSorted: TSkRect;
+    procedure Offset(DX, DY: Single);
+    procedure Inset(DX, DY: Single);
+    procedure Outset(DX, DY: Single);
+    procedure Sort;
+    function Contains(X, Y: Single): Boolean; overload;
+    function Contains(const R: TSkRect): Boolean; overload;
+    function Intersect(const R: TSkRect): Boolean; overload;
+    function Intersect(const A, B: TSkRect): Boolean; overload;
+    class function Intersects(const A, B: TSkRect): Boolean; static;
+    procedure Join(const R: TSkRect);
+    { to whole numbers: the nearest, outwards, inwards }
+    function Round: TSkIRect;
+    function RoundOut: TSkIRect;
+    function RoundIn: TSkIRect;
+  end;
+
+const
+  kSkFixed1 = 1 shl 16;
+  kSkFixedHalf = 1 shl 15;
+  kSkFDot6One = 64;
+  kSkFDot6Half = 32;
+  kSkMaxS32 = LongInt($7FFFFFFF);
+  { -SK_MaxS32, as Skia has it }
+  kSkMinS32 = -kSkMaxS32;
+  kSkScalarNearlyZero: Single = 1 / 4096;
+  kSkScalarMax: Single = 3.402823466e+38;
+
+function SkFixedMul(A, B: TSkFixed): TSkFixed; inline;
+function SkFixedDiv(Numer, Denom: TSkFixed): TSkFixed;
+function SkIntToFixed(N: LongInt): TSkFixed; inline;
+function SkFixedRoundToInt(X: TSkFixed): LongInt; inline;
+function SkFixedCeilToInt(X: TSkFixed): LongInt; inline;
+function SkFixedFloorToInt(X: TSkFixed): LongInt; inline;
+function SkFixedRoundToFixed(X: TSkFixed): TSkFixed; inline;
+function SkFixedCeilToFixed(X: TSkFixed): TSkFixed; inline;
+function SkFixedFloorToFixed(X: TSkFixed): TSkFixed; inline;
+function SkFixedToFDot6(X: TSkFixed): TSkFDot6; inline;
+function SkFloatToFixed(X: Single): TSkFixed; inline;
+function SkFixedToFloat(X: TSkFixed): Single; inline;
+function SkFDot6Floor(X: TSkFDot6): LongInt; inline;
+function SkFDot6Ceil(X: TSkFDot6): LongInt; inline;
+function SkFDot6Round(X: TSkFDot6): LongInt; inline;
+function SkFDot6ToFixed(X: TSkFDot6): TSkFixed; inline;
+function SkFDot6Div(A, B: TSkFDot6): TSkFixed; inline;
+function SkFloatToFDot6(X: Single): TSkFDot6; inline;
+
+{ towards minus infinity: what C's >> does }
+function Asr32(X: LongInt; Shift: Integer): LongInt; inline;
+function SatAdd32(A, B: LongInt): LongInt; inline;
+function SatSub32(A, B: LongInt): LongInt; inline;
+function PinToS32(X: Int64): LongInt; inline;
+function SkAbs32(X: LongInt): LongInt; inline;
+
+{ whole numbers from ones that float. The first is C's (int) }
+function FloatToInt(X: Single): LongInt; inline;
+function DoubleToInt(X: Double): LongInt; inline;
+function FloatSaturateToInt(X: Single): LongInt;
+function DoubleSaturateToInt(X: Double): LongInt;
+function SkFloor(X: Single): Single; overload;
+function SkFloor(X: Double): Double; overload;
+function SkCeil(X: Single): Single; overload;
+function SkCeil(X: Double): Double; overload;
+{ halves go up }
+function SkRound(X: Single): Single;
+function SkFloorToInt(X: Single): LongInt;
+function SkCeilToInt(X: Single): LongInt;
+function SkRoundToInt(X: Single): LongInt;
+
+function SkIsFinite(X: Single): Boolean; overload; inline;
+function SkIsFinite(X: Double): Boolean; overload; inline;
+function SkIsNaN(X: Single): Boolean; inline;
+{ all of them }
+function SkIsFinite(const X, Y: Single): Boolean; overload; inline;
+function SkArePointsFinite(Points: PSkPoint; Count: LongInt): Boolean;
+function SkNearlyZero(X: Single): Boolean; overload; inline;
+function SkNearlyZero(X, Tolerance: Single): Boolean; overload; inline;
+function SkNearlyEqual(X, Y: Single): Boolean; overload; inline;
+function SkNearlyEqual(X, Y, Tolerance: Single): Boolean; overload; inline;
+function SkMidpoint(A, B: Single): Single; inline;
+function SkMin(A, B: Single): Single; overload; inline;
+function SkMax(A, B: Single): Single; overload; inline;
+function SkMin(A, B: LongInt): LongInt; overload; inline;
+function SkMax(A, B: LongInt): LongInt; overload; inline;
+{ Value, no less than Low and no more than High }
+function SkPin(Value, Low, High: Single): Single; overload; inline;
+function SkPin(Value, Low, High: LongInt): LongInt; overload; inline;
+
+function SkDotProduct(const A, B: TSkPoint): Single; inline;
+function SkCrossProduct(const A, B: TSkPoint): Single; inline;
+function SkLength(DX, DY: Single): Single;
+function SkDistanceToSqd(const A, B: TSkPoint): Single; inline;
+function SkDistance(const A, B: TSkPoint): Single;
+function SkPointsNearlyEqual(const A, B: TSkPoint; Tolerance: Single): Boolean; overload;
+function SkPointsNearlyEqual(const A, B: TSkPoint): Boolean; overload;
+function SkDistanceToLineSegmentBetweenSqd(const P, A, B: TSkPoint): Single;
+function SkDistanceToLineBetweenSqd(const P, A, B: TSkPoint): Single;
+
+implementation
+
+{ numbers }
+
+function Asr32(X: LongInt; Shift: Integer): LongInt;
+begin
+  Result := SarLongint(X, Shift);
+end;
+
+function PinToS32(X: Int64): LongInt;
+begin
+  if X > High(LongInt) then Result := High(LongInt)
+  else if X < Low(LongInt) then Result := Low(LongInt)
+  else Result := LongInt(X);
+end;
+
+function SatAdd32(A, B: LongInt): LongInt;
+begin
+  Result := PinToS32(Int64(A) + B);
+end;
+
+function SatSub32(A, B: LongInt): LongInt;
+begin
+  Result := PinToS32(Int64(A) - B);
+end;
+
+function SkAbs32(X: LongInt): LongInt;
+begin
+  if X < 0 then Result := -X else Result := X;
+end;
+
+function SkFixedMul(A, B: TSkFixed): TSkFixed;
+begin
+  Result := LongInt(SarInt64(Int64(A) * B, 16));
+end;
+
+function SkFixedDiv(Numer, Denom: TSkFixed): TSkFixed;
+begin
+  Result := PinToS32((Int64(Numer) shl 16) div Denom);
+end;
+
+function SkIntToFixed(N: LongInt): TSkFixed;
+begin
+  Result := LongInt(LongWord(N) shl 16);
+end;
+
+function SkFixedRoundToInt(X: TSkFixed): LongInt;
+begin
+  Result := SarLongint(LongInt(X + kSkFixedHalf), 16);
+end;
+
+function SkFixedCeilToInt(X: TSkFixed): LongInt;
+begin
+  Result := SarLongint(LongInt(X + kSkFixed1 - 1), 16);
+end;
+
+function SkFixedFloorToInt(X: TSkFixed): LongInt;
+begin
+  Result := SarLongint(X, 16);
+end;
+
+function SkFixedRoundToFixed(X: TSkFixed): TSkFixed;
+begin
+  Result := LongInt(LongWord(X + kSkFixedHalf) and $FFFF0000);
+end;
+
+function SkFixedCeilToFixed(X: TSkFixed): TSkFixed;
+begin
+  Result := LongInt(LongWord(X + kSkFixed1 - 1) and $FFFF0000);
+end;
+
+function SkFixedFloorToFixed(X: TSkFixed): TSkFixed;
+begin
+  Result := LongInt(LongWord(X) and $FFFF0000);
+end;
+
+function SkFixedToFDot6(X: TSkFixed): TSkFDot6;
+begin
+  Result := SarLongint(X, 10);
+end;
+
+function SkFloatToFixed(X: Single): TSkFixed;
+begin
+  Result := FloatSaturateToInt(X * Single(65536));
+end;
+
+function SkFixedToFloat(X: TSkFixed): Single;
+begin
+  Result := Single(X) * Single(1.52587890625e-5);
+end;
+
+function SkFDot6Floor(X: TSkFDot6): LongInt;
+begin
+  Result := SarLongint(X, 6);
+end;
+
+function SkFDot6Ceil(X: TSkFDot6): LongInt;
+begin
+  Result := SarLongint(LongInt(X + 63), 6);
+end;
+
+function SkFDot6Round(X: TSkFDot6): LongInt;
+begin
+  Result := SarLongint(LongInt(X + kSkFDot6Half), 6);
+end;
+
+function SkFDot6ToFixed(X: TSkFDot6): TSkFixed;
+begin
+  Result := LongInt(LongWord(X) shl 10);
+end;
+
+function SkFDot6Div(A, B: TSkFDot6): TSkFixed;
+begin
+  if (A >= -32768) and (A <= 32767) then
+    Result := LongInt(LongWord(A) shl 16) div B
+  else
+    Result := SkFixedDiv(A, B);
+end;
+
+function SkFloatToFDot6(X: Single): TSkFDot6;
+begin
+  Result := FloatToInt(X * Single(64));
+end;
+
+function FloatToInt(X: Single): LongInt;
+begin
+  Result := LongInt(Trunc(X));
+end;
+
+function DoubleToInt(X: Double): LongInt;
+begin
+  Result := LongInt(Trunc(X));
+end;
+
+function FloatSaturateToInt(X: Single): LongInt;
+begin
+  { no number is the largest }
+  if not (X < 2147483520) then Exit(2147483520);
+  if not (X > -2147483520) then Exit(-2147483520);
+  Result := LongInt(Trunc(X));
+end;
+
+function DoubleSaturateToInt(X: Double): LongInt;
+begin
+  if not (X < kSkMaxS32) then Exit(kSkMaxS32);
+  if not (X > kSkMinS32) then Exit(kSkMinS32);
+  Result := LongInt(Trunc(X));
+end;
+
+function SkFloor(X: Single): Single;
+var Whole: Single;
+begin
+  { from here on there is nothing after the point; and no number stays that }
+  if not (Abs(X) < 8388608) then Exit(X);
+  Whole := Trunc(X);
+  if Whole > X then Whole := Whole - 1;
+  Result := Whole;
+end;
+
+function SkFloor(X: Double): Double;
+var Whole: Double;
+begin
+  if not (Abs(X) < 4503599627370496.0) then Exit(X);
+  Whole := Trunc(X);
+  if Whole > X then Whole := Whole - 1;
+  Result := Whole;
+end;
+
+function SkCeil(X: Single): Single;
+begin
+  Result := -SkFloor(Single(-X));
+end;
+
+function SkCeil(X: Double): Double;
+begin
+  Result := -SkFloor(Double(-X));
+end;
+
+function SkRound(X: Single): Single;
+begin
+  Result := SkFloor(Double(X) + 0.5);
+end;
+
+function SkFloorToInt(X: Single): LongInt;
+begin
+  Result := FloatSaturateToInt(SkFloor(X));
+end;
+
+function SkCeilToInt(X: Single): LongInt;
+begin
+  Result := FloatSaturateToInt(SkCeil(X));
+end;
+
+function SkRoundToInt(X: Single): LongInt;
+begin
+  Result := FloatSaturateToInt(SkRound(X));
+end;
+
+function SkIsFinite(X: Single): Boolean;
+begin
+  Result := (LongWord(PLongWord(@X)^) and $7F800000) <> $7F800000;
+end;
+
+function SkIsFinite(X: Double): Boolean;
+begin
+  Result := (PQWord(@X)^ and QWord($7FF0000000000000)) <> QWord($7FF0000000000000);
+end;
+
+function SkIsFinite(const X, Y: Single): Boolean;
+begin
+  Result := SkIsFinite(X) and SkIsFinite(Y);
+end;
+
+function SkIsNaN(X: Single): Boolean;
+begin
+  Result := (PLongWord(@X)^ and $7FFFFFFF) > $7F800000;
+end;
+
+function SkArePointsFinite(Points: PSkPoint; Count: LongInt): Boolean;
+var I: LongInt;
+begin
+  for I := 0 to Count - 1 do
+    if not Points[I].IsFinite then Exit(False);
+  Result := True;
+end;
+
+function SkNearlyZero(X: Single): Boolean;
+begin
+  Result := Abs(X) <= kSkScalarNearlyZero;
+end;
+
+function SkNearlyZero(X, Tolerance: Single): Boolean;
+begin
+  Result := Abs(X) <= Tolerance;
+end;
+
+function SkNearlyEqual(X, Y: Single): Boolean;
+begin
+  Result := Abs(Single(X - Y)) <= kSkScalarNearlyZero;
+end;
+
+function SkNearlyEqual(X, Y, Tolerance: Single): Boolean;
+begin
+  Result := Abs(Single(X - Y)) <= Tolerance;
+end;
+
+function SkMidpoint(A, B: Single): Single;
+begin
+  Result := 0.5 * (Double(A) + Double(B));
+end;
+
+function SkMin(A, B: Single): Single;
+begin
+  if B < A then Result := B else Result := A;
+end;
+
+function SkMax(A, B: Single): Single;
+begin
+  if A < B then Result := B else Result := A;
+end;
+
+function SkMin(A, B: LongInt): LongInt;
+begin
+  if B < A then Result := B else Result := A;
+end;
+
+function SkMax(A, B: LongInt): LongInt;
+begin
+  if A < B then Result := B else Result := A;
+end;
+
+function SkPin(Value, Low, High: Single): Single;
+begin
+  Result := SkMax(Low, SkMin(Value, High));
+end;
+
+function SkPin(Value, Low, High: LongInt): LongInt;
+begin
+  Result := SkMax(Low, SkMin(Value, High));
+end;
+
+{ TSkPoint }
+
+class function TSkPoint.Make(AX, AY: Single): TSkPoint;
+begin
+  Result.X := AX;
+  Result.Y := AY;
+end;
+
+class operator TSkPoint.Add(const A, B: TSkPoint): TSkPoint;
+begin
+  Result.X := A.X + B.X;
+  Result.Y := A.Y + B.Y;
+end;
+
+class operator TSkPoint.Subtract(const A, B: TSkPoint): TSkPoint;
+begin
+  Result.X := A.X - B.X;
+  Result.Y := A.Y - B.Y;
+end;
+
+class operator TSkPoint.Multiply(const A: TSkPoint; Factor: Single): TSkPoint;
+begin
+  Result.X := A.X * Factor;
+  Result.Y := A.Y * Factor;
+end;
+
+class operator TSkPoint.Negative(const A: TSkPoint): TSkPoint;
+begin
+  Result.X := -A.X;
+  Result.Y := -A.Y;
+end;
+
+class operator TSkPoint.Equal(const A, B: TSkPoint): Boolean;
+begin
+  Result := (A.X = B.X) and (A.Y = B.Y);
+end;
+
+class operator TSkPoint.NotEqual(const A, B: TSkPoint): Boolean;
+begin
+  Result := (A.X <> B.X) or (A.Y <> B.Y);
+end;
+
+procedure TSkPoint.SetXY(AX, AY: Single);
+begin
+  X := AX;
+  Y := AY;
+end;
+
+procedure TSkPoint.Offset(DX, DY: Single);
+begin
+  X := X + DX;
+  Y := Y + DY;
+end;
+
+function TSkPoint.IsZero: Boolean;
+begin
+  Result := (X = 0) and (Y = 0);
+end;
+
+function TSkPoint.IsFinite: Boolean;
+begin
+  Result := SkIsFinite(X) and SkIsFinite(Y);
+end;
+
+function TSkPoint.Dot(const B: TSkPoint): Single;
+begin
+  Result := X * B.X + Y * B.Y;
+end;
+
+function TSkPoint.Cross(const B: TSkPoint): Single;
+begin
+  Result := X * B.Y - Y * B.X;
+end;
+
+function TSkPoint.Length: Single;
+begin
+  Result := SkLength(X, Y);
+end;
+
+function TSkPoint.LengthSqd: Single;
+begin
+  Result := X * X + Y * Y;
+end;
+
+function TSkPoint.SetLength(AX, AY, ALength: Single): Boolean;
+var XX, YY, Scale: Double;
+begin
+  XX := AX;
+  YY := AY;
+  Scale := Double(ALength) / Sqrt(XX * XX + YY * YY);
+  AX := XX * Scale;
+  AY := YY * Scale;
+  if not SkIsFinite(AX, AY) or ((AX = 0) and (AY = 0)) then
+  begin
+    SetXY(0, 0);
+    Exit(False);
+  end;
+  SetXY(AX, AY);
+  Result := True;
+end;
+
+function TSkPoint.SetLength(ALength: Single): Boolean;
+begin
+  Result := SetLength(X, Y, ALength);
+end;
+
+function TSkPoint.Normalize: Boolean;
+begin
+  Result := SetLength(X, Y, 1);
+end;
+
+function TSkPoint.SetNormalize(AX, AY: Single): Boolean;
+begin
+  Result := SetLength(AX, AY, 1);
+end;
+
+function TSkPoint.RotatedCW: TSkPoint;
+begin
+  Result.X := -Y;
+  Result.Y := X;
+end;
+
+function TSkPoint.RotatedCCW: TSkPoint;
+begin
+  Result.X := Y;
+  Result.Y := -X;
+end;
+
+class function TSkPoint3.Make(AX, AY, AZ: Single): TSkPoint3;
+begin
+  Result.X := AX;
+  Result.Y := AY;
+  Result.Z := AZ;
+end;
+
+function SkDotProduct(const A, B: TSkPoint): Single;
+begin
+  Result := A.X * B.X + A.Y * B.Y;
+end;
+
+function SkCrossProduct(const A, B: TSkPoint): Single;
+begin
+  Result := A.X * B.Y - A.Y * B.X;
+end;
+
+function SkLength(DX, DY: Single): Single;
+var Sqd: Single; XX, YY: Double;
+begin
+  Sqd := DX * DX + DY * DY;
+  if SkIsFinite(Sqd) then Exit(Sqrt(Sqd));
+  XX := DX;
+  YY := DY;
+  Result := Sqrt(XX * XX + YY * YY);
+end;
+
+function SkDistanceToSqd(const A, B: TSkPoint): Single;
+var DX, DY: Single;
+begin
+  DX := A.X - B.X;
+  DY := A.Y - B.Y;
+  Result := DX * DX + DY * DY;
+end;
+
+function SkDistance(const A, B: TSkPoint): Single;
+begin
+  Result := SkLength(A.X - B.X, A.Y - B.Y);
+end;
+
+function SkPointsNearlyEqual(const A, B: TSkPoint; Tolerance: Single): Boolean;
+begin
+  Result := SkNearlyZero(A.X - B.X, Tolerance) and SkNearlyZero(A.Y - B.Y, Tolerance);
+end;
+
+function SkPointsNearlyEqual(const A, B: TSkPoint): Boolean;
+begin
+  Result := SkPointsNearlyEqual(A, B, kSkScalarNearlyZero);
+end;
+
+function SkDistanceToLineBetweenSqd(const P, A, B: TSkPoint): Single;
+var U, V: TSkPoint; Det, Temp: Single;
+begin
+  U := B - A;
+  V := P - A;
+  Det := U.Cross(V);
+  Temp := Det / U.LengthSqd;
+  Temp := Temp * Det;
+  if not SkIsFinite(Temp) then Exit(V.LengthSqd);
+  Result := Temp;
+end;
+
+function SkDistanceToLineSegmentBetweenSqd(const P, A, B: TSkPoint): Single;
+var U, V: TSkPoint; UV: Single;
+begin
+  U := B - A;
+  V := P - A;
+  UV := U.Dot(V);
+  if UV <= 0 then Exit(V.LengthSqd);
+  if UV > U.LengthSqd then Exit(SkDistanceToSqd(B, P));
+  Result := SkDistanceToLineBetweenSqd(P, A, B);
+end;
+
+{ TSkIRect }
+
+class function TSkIRect.MakeEmpty: TSkIRect;
+begin
+  Result.SetLTRB(0, 0, 0, 0);
+end;
+
+class function TSkIRect.MakeLTRB(L, T, R, B: LongInt): TSkIRect;
+begin
+  Result.SetLTRB(L, T, R, B);
+end;
+
+class function TSkIRect.MakeWH(W, H: LongInt): TSkIRect;
+begin
+  Result.SetLTRB(0, 0, W, H);
+end;
+
+class function TSkIRect.MakeXYWH(X, Y, W, H: LongInt): TSkIRect;
+begin
+  Result.SetLTRB(X, Y, SatAdd32(X, W), SatAdd32(Y, H));
+end;
+
+class operator TSkIRect.Equal(const A, B: TSkIRect): Boolean;
+begin
+  Result := (A.Left = B.Left) and (A.Top = B.Top) and (A.Right = B.Right) and (A.Bottom = B.Bottom);
+end;
+
+class operator TSkIRect.NotEqual(const A, B: TSkIRect): Boolean;
+begin
+  Result := not (A = B);
+end;
+
+procedure TSkIRect.SetEmpty;
+begin
+  SetLTRB(0, 0, 0, 0);
+end;
+
+procedure TSkIRect.SetLTRB(L, T, R, B: LongInt);
+begin
+  Left := L;
+  Top := T;
+  Right := R;
+  Bottom := B;
+end;
+
+function TSkIRect.Width: LongInt;
+begin
+  Result := LongInt(Right - Left);
+end;
+
+function TSkIRect.Height: LongInt;
+begin
+  Result := LongInt(Bottom - Top);
+end;
+
+function TSkIRect.IsEmpty: Boolean;
+var W, H: Int64;
+begin
+  W := Int64(Right) - Left;
+  H := Int64(Bottom) - Top;
+  { a size that does not fit counts as none }
+  Result := (W <= 0) or (H <= 0) or ((W or H) > High(LongInt));
+end;
+
+function TSkIRect.MakeOffset(DX, DY: LongInt): TSkIRect;
+begin
+  Result.SetLTRB(SatAdd32(Left, DX), SatAdd32(Top, DY), SatAdd32(Right, DX), SatAdd32(Bottom, DY));
+end;
+
+function TSkIRect.MakeOutset(DX, DY: LongInt): TSkIRect;
+begin
+  Result.SetLTRB(SatSub32(Left, DX), SatSub32(Top, DY), SatAdd32(Right, DX), SatAdd32(Bottom, DY));
+end;
+
+procedure TSkIRect.Offset(DX, DY: LongInt);
+begin
+  Self := MakeOffset(DX, DY);
+end;
+
+procedure TSkIRect.Outset(DX, DY: LongInt);
+begin
+  Self := MakeOutset(DX, DY);
+end;
+
+function TSkIRect.Contains(X, Y: LongInt): Boolean;
+begin
+  Result := (X >= Left) and (X < Right) and (Y >= Top) and (Y < Bottom);
+end;
+
+function TSkIRect.Contains(const R: TSkIRect): Boolean;
+begin
+  Result := not R.IsEmpty and not IsEmpty and (Left <= R.Left) and (Top <= R.Top) and
+    (Right >= R.Right) and (Bottom >= R.Bottom);
+end;
+
+function TSkIRect.Intersect(const A, B: TSkIRect): Boolean;
+var Both: TSkIRect;
+begin
+  Both.SetLTRB(SkMax(A.Left, B.Left), SkMax(A.Top, B.Top), SkMin(A.Right, B.Right),
+    SkMin(A.Bottom, B.Bottom));
+  if Both.IsEmpty then Exit(False);
+  Self := Both;
+  Result := True;
+end;
+
+function TSkIRect.Intersect(const R: TSkIRect): Boolean;
+begin
+  Result := Intersect(Self, R);
+end;
+
+class function TSkIRect.Intersects(const A, B: TSkIRect): Boolean;
+var Both: TSkIRect;
+begin
+  Both.SetEmpty;
+  Result := Both.Intersect(A, B);
+end;
+
+procedure TSkIRect.Join(const R: TSkIRect);
+begin
+  if (R.Left >= R.Right) or (R.Top >= R.Bottom) then Exit;
+  if (Left >= Right) or (Top >= Bottom) then
+    Self := R
+  else
+    SetLTRB(SkMin(Left, R.Left), SkMin(Top, R.Top), SkMax(Right, R.Right), SkMax(Bottom, R.Bottom));
+end;
+
+{ TSkRect }
+
+class function TSkRect.MakeEmpty: TSkRect;
+begin
+  Result.SetLTRB(0, 0, 0, 0);
+end;
+
+class function TSkRect.MakeLTRB(L, T, R, B: Single): TSkRect;
+begin
+  Result.SetLTRB(L, T, R, B);
+end;
+
+class function TSkRect.MakeWH(W, H: Single): TSkRect;
+begin
+  Result.SetLTRB(0, 0, W, H);
+end;
+
+class function TSkRect.MakeXYWH(X, Y, W, H: Single): TSkRect;
+begin
+  Result.SetLTRB(X, Y, X + W, Y + H);
+end;
+
+class function TSkRect.Make(const R: TSkIRect): TSkRect;
+begin
+  Result.SetLTRB(R.Left, R.Top, R.Right, R.Bottom);
+end;
+
+class function TSkRect.Bounds(Points: PSkPoint; Count: LongInt; out R: TSkRect): Boolean;
+var I: LongInt;
+begin
+  R.SetEmpty;
+  if Count <= 0 then Exit(True);
+  if not SkArePointsFinite(Points, Count) then Exit(False);
+  R.SetLTRB(Points[0].X, Points[0].Y, Points[0].X, Points[0].Y);
+  for I := 1 to Count - 1 do
+  begin
+    if Points[I].X < R.Left then R.Left := Points[I].X;
+    if Points[I].Y < R.Top then R.Top := Points[I].Y;
+    if Points[I].X > R.Right then R.Right := Points[I].X;
+    if Points[I].Y > R.Bottom then R.Bottom := Points[I].Y;
+  end;
+  Result := True;
+end;
+
+class function TSkRect.BoundsOrEmpty(Points: PSkPoint; Count: LongInt): TSkRect;
+begin
+  TSkRect.Bounds(Points, Count, Result);
+end;
+
+class operator TSkRect.Equal(const A, B: TSkRect): Boolean;
+begin
+  Result := (A.Left = B.Left) and (A.Top = B.Top) and (A.Right = B.Right) and (A.Bottom = B.Bottom);
+end;
+
+class operator TSkRect.NotEqual(const A, B: TSkRect): Boolean;
+begin
+  Result := not (A = B);
+end;
+
+procedure TSkRect.SetEmpty;
+begin
+  SetLTRB(0, 0, 0, 0);
+end;
+
+procedure TSkRect.SetLTRB(L, T, R, B: Single);
+begin
+  Left := L;
+  Top := T;
+  Right := R;
+  Bottom := B;
+end;
+
+function TSkRect.Width: Single;
+begin
+  Result := Right - Left;
+end;
+
+function TSkRect.Height: Single;
+begin
+  Result := Bottom - Top;
+end;
+
+function TSkRect.CenterX: Single;
+begin
+  Result := SkMidpoint(Left, Right);
+end;
+
+function TSkRect.CenterY: Single;
+begin
+  Result := SkMidpoint(Top, Bottom);
+end;
+
+function TSkRect.IsEmpty: Boolean;
+begin
+  Result := not ((Left < Right) and (Top < Bottom));
+end;
+
+function TSkRect.IsSorted: Boolean;
+begin
+  Result := (Left <= Right) and (Top <= Bottom);
+end;
+
+function TSkRect.IsFinite: Boolean;
+begin
+  Result := SkIsFinite(Left, Top) and SkIsFinite(Right, Bottom);
+end;
+
+function TSkRect.MakeOffset(DX, DY: Single): TSkRect;
+begin
+  Result.SetLTRB(Left + DX, Top + DY, Right + DX, Bottom + DY);
+end;
+
+function TSkRect.MakeInset(DX, DY: Single): TSkRect;
+begin
+  Result.SetLTRB(Left + DX, Top + DY, Right - DX, Bottom - DY);
+end;
+
+function TSkRect.MakeOutset(DX, DY: Single): TSkRect;
+begin
+  Result.SetLTRB(Left - DX, Top - DY, Right + DX, Bottom + DY);
+end;
+
+function TSkRect.MakeSorted: TSkRect;
+begin
+  Result.SetLTRB(SkMin(Left, Right), SkMin(Top, Bottom), SkMax(Left, Right), SkMax(Top, Bottom));
+end;
+
+procedure TSkRect.Offset(DX, DY: Single);
+begin
+  Self := MakeOffset(DX, DY);
+end;
+
+procedure TSkRect.Inset(DX, DY: Single);
+begin
+  Self := MakeInset(DX, DY);
+end;
+
+procedure TSkRect.Outset(DX, DY: Single);
+begin
+  Self := MakeOutset(DX, DY);
+end;
+
+procedure TSkRect.Sort;
+begin
+  Self := MakeSorted;
+end;
+
+function TSkRect.Contains(X, Y: Single): Boolean;
+begin
+  Result := (X >= Left) and (X < Right) and (Y >= Top) and (Y < Bottom);
+end;
+
+function TSkRect.Contains(const R: TSkRect): Boolean;
+begin
+  Result := not R.IsEmpty and not IsEmpty and (Left <= R.Left) and (Top <= R.Top) and
+    (Right >= R.Right) and (Bottom >= R.Bottom);
+end;
+
+function TSkRect.Intersect(const A, B: TSkRect): Boolean;
+var Both: TSkRect;
+begin
+  Both.SetLTRB(SkMax(A.Left, B.Left), SkMax(A.Top, B.Top), SkMin(A.Right, B.Right),
+    SkMin(A.Bottom, B.Bottom));
+  if Both.IsEmpty then Exit(False);
+  Self := Both;
+  Result := True;
+end;
+
+function TSkRect.Intersect(const R: TSkRect): Boolean;
+begin
+  Result := Intersect(R, Self);
+end;
+
+class function TSkRect.Intersects(const A, B: TSkRect): Boolean;
+begin
+  Result := (SkMax(A.Left, B.Left) < SkMin(A.Right, B.Right)) and
+    (SkMax(A.Top, B.Top) < SkMin(A.Bottom, B.Bottom));
+end;
+
+procedure TSkRect.Join(const R: TSkRect);
+begin
+  if R.IsEmpty then Exit;
+  if IsEmpty then
+    Self := R
+  else
+    SetLTRB(SkMin(Left, R.Left), SkMin(Top, R.Top), SkMax(Right, R.Right), SkMax(Bottom, R.Bottom));
+end;
+
+function TSkRect.Round: TSkIRect;
+begin
+  Result.SetLTRB(SkRoundToInt(Left), SkRoundToInt(Top), SkRoundToInt(Right), SkRoundToInt(Bottom));
+end;
+
+function TSkRect.RoundOut: TSkIRect;
+begin
+  Result.SetLTRB(SkFloorToInt(Left), SkFloorToInt(Top), SkCeilToInt(Right), SkCeilToInt(Bottom));
+end;
+
+function TSkRect.RoundIn: TSkIRect;
+begin
+  Result.SetLTRB(SkCeilToInt(Left), SkCeilToInt(Top), SkFloorToInt(Right), SkFloorToInt(Bottom));
+end;
+
+end.

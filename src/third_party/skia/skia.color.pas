@@ -16,6 +16,7 @@ type
   TSkColor4f = record
     R, G, B, A: Single;
     constructor Create(ARed, AGreen, ABlue, AnAlpha: Single);
+    class function FromSkColor(Color: TSkColor): TSkColor4f; static;
     function ToSkColor: TSkColor;
     { with the others multiplied by alpha, and back }
     function Premul: TSkColor4f;
@@ -30,6 +31,16 @@ begin
   G := AGreen;
   B := ABlue;
   A := AnAlpha;
+end;
+
+class function TSkColor4f.FromSkColor(Color: TSkColor): TSkColor4f;
+const
+  kFactor: Single = 1 / 255;
+begin
+  Result.R := Single(Color shr 16 and 255) * kFactor;
+  Result.G := Single(Color shr 8 and 255) * kFactor;
+  Result.B := Single(Color and 255) * kFactor;
+  Result.A := Single(Color shr 24) * kFactor;
 end;
 
 function ToByte(Value: Single): LongWord;

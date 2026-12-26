@@ -1,0 +1,285 @@
+{ skia.pixmap - the pixels themselves, and what is done with their colours: four bytes for
+  each, blue first in memory, already multiplied by alpha. After include/core/SkPixmap.h,
+  src/core/SkColorPriv.h, SkColorData.h and SkBlitRow_D32.cpp and src/opts/SkBlitRow_opts.h
+  of the Skia that is in Chromium 150. Copyright 2006, 2015 The Android Open Source Project.
+  Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/skia.txt.
+
+  What is different here:
+  - pixels are of this one kind, or one byte each that says how much is covered. }
+unit skia.pixmap;
+
+{$mode delphi}{$H+}{$Q-}{$R-}{$pointermath on}
+
+interface
+
+uses skia.rect, skia.color;
+
+type
+  { $AARRGGBB, red, green and blue multiplied by alpha }
+  TSkPMColor = LongWord;
+  PSkPMColor = ^TSkPMColor;
+  TSkPixelFormat = (kSkN32, kSkA8);
+
+  PSkPixmap = ^TSkPixmap;
+  { pixels that belong to something else }
+  TSkPixmap = record
+    Pixels: PByte;
+    Width, Height, RowBytes: LongInt;
+    Format: TSkPixelFormat;
+    { nothing shines through }
+    IsOpaque: Boolean;
+    function Addr32(X, Y: LongInt): PSkPMColor; inline;
+    function Addr8(X, Y: LongInt): PByte; inline;
+    function Bounds: TSkIRect; inline;
+    procedure Erase(Color: TSkPMColor);
+    { a part of it, which has to be within }
+    function Subset(const R: TSkIRect): TSkPixmap;
+  end;
+
+  { pixels of its own. Copies share them }
+  TSkBitmap = record
+  private
+    FStorage: array of LongWord;
+  public
+    Pixmap: TSkPixmap;
+    { all of it transparent }
+    procedure Allocate(Width, Height: LongInt; Format: TSkPixelFormat = kSkN32);
+    function IsEmpty: Boolean; inline;
+  end;
+
+  { a row of colours over another. Alpha is for the whole row }
+  TSkBlitRowProc = procedure(Dst, Src: PSkPMColor; Count: LongInt; Alpha: Byte);
+
+function SkMulDiv255Round(A, B: LongWord): LongWord; inline;
+function SkPreMultiplyColor(Color: TSkColor): TSkPMColor;
+{ Scale from 0 to 256 }
+function SkAlphaMulQ(Color: TSkPMColor; Scale: LongWord): TSkPMColor; inline;
+function SkPMSrcOver(Src, Dst: TSkPMColor): TSkPMColor; inline;
+{ between the two: at 256 Src }
+function SkPMLerp(Src, Dst: TSkPMColor; Scale: LongWord): TSkPMColor; inline;
+{ at 255 Src; the nearest there is }
+function SkFastFourByteInterp(Src, Dst: TSkPMColor; Weight: LongWord): TSkPMColor; inline;
+{ Src, covered so much, over Dst }
+function SkBlendARGB32(Src, Dst: TSkPMColor; AA: LongWord): TSkPMColor; inline;
+{ (x y + x) / 256 of each of the four }
+function SkApproxScale(Color: TSkPMColor; Scale: LongWord): TSkPMColor; inline;
+
+procedure SkMemSet32(Dst: PSkPMColor; Value: TSkPMColor; Count: LongInt); inline;
+{ one colour over a row }
+procedure SkBlitRowColor32(Dst: PSkPMColor; Count: LongInt; Color: TSkPMColor);
+function SkBlitRowFor(HasSrcAlpha, HasGlobalAlpha: Boolean): TSkBlitRowProc;
+
+implementation
+
+const
+  kMask = LongWord($00FF00FF);
+
+function SkMulDiv255Round(A, B: LongWord): LongWord;
+begin
+  Result := A * B + 128;
+  Result := (Result + Result shr 8) shr 8;
+end;
+
+function SkPreMultiplyColor(Color: TSkColor): TSkPMColor;
+var
+  A: LongWord;
+begin
+  A := Color shr 24;
+  if A = 255 then
+    Exit(Color);
+  Result := A shl 24 or SkMulDiv255Round(Color shr 16 and 255, A) shl 16
+    or SkMulDiv255Round(Color shr 8 and 255, A) shl 8 or SkMulDiv255Round(Color and 255, A);
+end;
+
+function SkAlphaMulQ(Color: TSkPMColor; Scale: LongWord): TSkPMColor;
+begin
+  Result := (LongWord((Color and kMask) * Scale) shr 8) and kMask
+    or LongWord((Color shr 8 and kMask) * Scale) and not kMask;
+end;
+
+function SkPMSrcOver(Src, Dst: TSkPMColor): TSkPMColor;
+var
+  Scale, RB, AG, Sum: LongWord;
+begin
+  Scale := 256 - Src shr 24;
+  RB := (LongWord((Dst and kMask) * Scale) shr 8) and kMask + Src and kMask;
+  AG := LongWord((Dst shr 8 and kMask) * Scale) and not kMask;
+  { each at most 255 }
+  Sum := AG shr 8 + Src shr 8 and kMask;
+  Result := RB or Sum shl 8;
+  if (RB or Sum) and $01000100 <> 0 then
+  begin
+    if RB and $100 <> 0 then
+      RB := RB or $FF;
+    if RB and $1000000 <> 0 then
+      RB := RB or $FF0000;
+    if Sum and $100 <> 0 then
+      Sum := Sum or $FF;
+    if Sum and $1000000 <> 0 then
+      Sum := Sum or $FF0000;
+    Result := RB and kMask or (Sum and kMask) shl 8;
+  end;
+end;
+
+function SkPMLerp(Src, Dst: TSkPMColor; Scale: LongWord): TSkPMColor;
+begin
+  Result := (LongWord((Src and kMask) * Scale + (Dst and kMask) * (256 - Scale)) shr 8) and kMask
+    or LongWord((Src shr 8 and kMask) * Scale + (Dst shr 8 and kMask) * (256 - Scale)) and not kMask;
+end;
+
+function SkFastFourByteInterp(Src, Dst: TSkPMColor; Weight: LongWord): TSkPMColor;
+begin
+  Result := SkPMLerp(Src, Dst, Weight + Weight shr 7);
+end;
+
+function SkBlendARGB32(Src, Dst: TSkPMColor; AA: LongWord): TSkPMColor;
+var
+  SrcScale, DstScale: LongWord;
+begin
+  SrcScale := AA + 1;
+  DstScale := $FFFF - (Src shr 24) * SrcScale;
+  DstScale := (DstScale + DstScale shr 8) shr 8;
+  Result := (LongWord((Src and kMask) * SrcScale + (Dst and kMask) * DstScale) shr 8) and kMask
+    or LongWord((Src shr 8 and kMask) * SrcScale + (Dst shr 8 and kMask) * DstScale) and not kMask;
+end;
+
+function SkApproxScale(Color: TSkPMColor; Scale: LongWord): TSkPMColor;
+begin
+  Result := SkAlphaMulQ(Color, Scale + 1);
+end;
+
+{ ---- rows -------------------------------------------------------------------------- }
+
+procedure SkMemSet32(Dst: PSkPMColor; Value: TSkPMColor; Count: LongInt);
+begin
+  FillDWord(Dst^, Count, Value);
+end;
+
+procedure SkBlitRowColor32(Dst: PSkPMColor; Count: LongInt; Color: TSkPMColor);
+var
+  Scale, D: LongWord;
+  I: LongInt;
+begin
+  if Color shr 24 = 0 then
+    Exit;
+  if Color shr 24 = 255 then
+  begin
+    SkMemSet32(Dst, Color, Count);
+    Exit;
+  end;
+  Scale := 256 - Color shr 24;
+  for I := 0 to Count - 1 do
+  begin
+    { what goes over 255 begins again at 0, in each byte for itself: so it is there }
+    D := SkAlphaMulQ(Dst[I], Scale);
+    Dst[I] := (D and kMask + Color and kMask) and kMask
+      or ((D shr 8 and kMask + Color shr 8 and kMask) and kMask) shl 8;
+  end;
+end;
+
+procedure RowOpaque(Dst, Src: PSkPMColor; Count: LongInt; Alpha: Byte);
+begin
+  Move(Src^, Dst^, Count * 4);
+end;
+
+procedure RowBlend(Dst, Src: PSkPMColor; Count: LongInt; Alpha: Byte);
+var
+  I: LongInt;
+begin
+  for I := 0 to Count - 1 do
+    Dst[I] := SkPMLerp(Src[I], Dst[I], Alpha + 1);
+end;
+
+procedure RowSrcAlpha(Dst, Src: PSkPMColor; Count: LongInt; Alpha: Byte);
+var
+  I: LongInt;
+begin
+  for I := 0 to Count - 1 do
+    Dst[I] := SkPMSrcOver(Src[I], Dst[I]);
+end;
+
+procedure RowSrcAlphaBlend(Dst, Src: PSkPMColor; Count: LongInt; Alpha: Byte);
+var
+  I: LongInt;
+begin
+  for I := 0 to Count - 1 do
+    Dst[I] := SkBlendARGB32(Src[I], Dst[I], Alpha);
+end;
+
+function SkBlitRowFor(HasSrcAlpha, HasGlobalAlpha: Boolean): TSkBlitRowProc;
+begin
+  if HasSrcAlpha then
+  begin
+    if HasGlobalAlpha then
+      Result := RowSrcAlphaBlend
+    else
+      Result := RowSrcAlpha;
+  end
+  else if HasGlobalAlpha then
+    Result := RowBlend
+  else
+    Result := RowOpaque;
+end;
+
+{ ---- TSkPixmap, TSkBitmap ---------------------------------------------------------- }
+
+function TSkPixmap.Addr32(X, Y: LongInt): PSkPMColor;
+begin
+  Result := PSkPMColor(Pixels + PtrInt(Y) * RowBytes) + X;
+end;
+
+function TSkPixmap.Addr8(X, Y: LongInt): PByte;
+begin
+  Result := Pixels + PtrInt(Y) * RowBytes + X;
+end;
+
+function TSkPixmap.Bounds: TSkIRect;
+begin
+  Result := TSkIRect.MakeWH(Width, Height);
+end;
+
+procedure TSkPixmap.Erase(Color: TSkPMColor);
+var
+  Y: LongInt;
+begin
+  for Y := 0 to Height - 1 do
+    if Format = kSkN32 then
+      SkMemSet32(Addr32(0, Y), Color, Width)
+    else
+      FillChar(Addr8(0, Y)^, Width, Color shr 24);
+end;
+
+function TSkPixmap.Subset(const R: TSkIRect): TSkPixmap;
+begin
+  Result := Self;
+  if Format = kSkN32 then
+    Result.Pixels := PByte(Addr32(R.Left, R.Top))
+  else
+    Result.Pixels := Addr8(R.Left, R.Top);
+  Result.Width := R.Width;
+  Result.Height := R.Height;
+end;
+
+procedure TSkBitmap.Allocate(Width, Height: LongInt; Format: TSkPixelFormat);
+begin
+  FStorage := nil;
+  Pixmap := Default(TSkPixmap);
+  if (Width <= 0) or (Height <= 0) then
+    Exit;
+  Pixmap.Width := Width;
+  Pixmap.Height := Height;
+  Pixmap.Format := Format;
+  if Format = kSkN32 then
+    Pixmap.RowBytes := Width * 4
+  else
+    Pixmap.RowBytes := (Width + 3) and not 3;
+  SetLength(FStorage, PtrInt(Pixmap.RowBytes div 4) * Height);
+  Pixmap.Pixels := @FStorage[0];
+end;
+
+function TSkBitmap.IsEmpty: Boolean;
+begin
+  Result := Pixmap.Pixels = nil;
+end;
+
+end.
