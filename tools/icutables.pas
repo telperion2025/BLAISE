@@ -269,10 +269,10 @@ const
   BracketTypes: array[0..2] of string = ('n', 'o', 'c');
   Orientations: array[0..3] of string = ('R', 'Tr', 'Tu', 'U');
   { in the order of TBinaryProperty in icu.uchar }
-  Binaries: array[0..27] of string = ('Alpha', 'WSpace', 'Lower', 'Upper', 'Cased', 'CI', 'SD', 'CWU', 'Ideo', 'UIdeo',
+  Binaries: array[0..29] of string = ('Alpha', 'WSpace', 'Lower', 'Upper', 'Cased', 'CI', 'SD', 'CWU', 'Ideo', 'UIdeo',
     'DI', 'Gr_Base', 'Gr_Ext', 'ExtPict', 'Emoji', 'EPres', 'EMod', 'EBase', 'EComp', 'RI', 'Bidi_M', 'Bidi_C',
       'Join_C',
-    'VS', 'Dash', 'QMark', 'Dia', 'NChar');
+    'VS', 'Dash', 'QMark', 'Dia', 'NChar', 'IDS', 'IDC');
 
 { The numbers of the blocks are in the header, each with where it starts }
 procedure MakeBlocks(Blocks: TStringList);

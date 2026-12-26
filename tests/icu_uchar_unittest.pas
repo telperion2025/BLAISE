@@ -1,6 +1,6 @@
 { icu_uchar_unittest - tests of icu.uchar, icu.uscript, icu.ucase and
   icu.casemap. These are not ICU's own tests: every character is asked, and
-  what comes out must have the CRC that ICU 78.3 itself gives. A CRC is that of
+  what comes out must have the CRC that ICU 78.3 itself gives (of the last two properties: its file ppucd.txt). A CRC is that of
   the results as 32-bit numbers, the lowest byte first.
   Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit icu_uchar_unittest;
@@ -53,7 +53,7 @@ const
     '5B7A70A0', '84AF9306', 'AD175819', '4F1DC513', '89E106D6', 'C26597E2', '7D4D3E17', '6EF43609',
     'FBF33602', '453711E2', 'F4C790AD', 'A8515CFF', 'D329F4DB', 'E5F463E1', 'D9088E88', '50403B02',
     'FC5E8DB3', '21A58AD6', '3A5FF1F1', 'ACCB13DB', '7609B42C', 'C971EB7A', '681D96AA', '4DAA25DA',
-    '3C38F6B4', 'F8CBC19C', '07B4241B', '6EEC6041');
+    '3C38F6B4', 'F8CBC19C', '07B4241B', '6EEC6041', '2E0B6CA9', 'A443B4FC');
 var V: TNumbers; P: TBinaryProperty; C: LongInt;
 begin
   for P in TBinaryProperty do

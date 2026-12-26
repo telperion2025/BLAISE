@@ -8,16 +8,16 @@ check = sys.argv[1:] == ['--check']
 stale = False
 
 
-def fetch(path):
+def fetch(path, folder=BLINK):
     """the text of a file of Chromium"""
-    where = subprocess.run([ROOT + '/tools/upstream.sh', BLINK + path], check=True, stdout=subprocess.PIPE, text=True)
+    where = subprocess.run([ROOT + '/tools/upstream.sh', folder + path], check=True, stdout=subprocess.PIPE, text=True)
     with open(os.path.join(ROOT, where.stdout.strip()), encoding='utf-8') as f:
         return f.read()
 
 
-def write(name, text):
+def write(name, text, folder=BLINK):
     global stale
-    path = os.path.join(ROOT, 'src', BLINK, name)
+    path = os.path.join(ROOT, 'src', folder, name)
     if check:
         with open(path, encoding='ascii') as f:
             if f.read() != text:

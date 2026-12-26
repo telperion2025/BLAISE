@@ -34,7 +34,8 @@ type
   TBinaryProperty = (Alphabetic, WhiteSpace, Lowercase, Uppercase, Cased, CaseIgnorable, SoftDotted,
     ChangesWhenUppercased, Ideographic, UnifiedIdeograph, DefaultIgnorableCodePoint, GraphemeBase, GraphemeExtend,
     ExtendedPictographic, Emoji, EmojiPresentation, EmojiModifier, EmojiModifierBase, EmojiComponent, RegionalIndicator,
-    BidiMirrored, BidiControl, JoinControl, VariationSelector, Dash, QuotationMark, Diacritic, NoncharacterCodePoint);
+    BidiMirrored, BidiControl, JoinControl, VariationSelector, Dash, QuotationMark, Diacritic, NoncharacterCodePoint,
+    IDStart, IDContinue);
 
   { the classes of UAX #14, by their short names }
   TLineBreak = (XX, AI, AL, B2, BA, BB, BK, CB, CL, CM, CR, EX, GL, HY, ID, &IN, &IS, LF, NS, NU, OP, PO, PR, QU, SA,
