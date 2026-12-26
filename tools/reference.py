@@ -172,7 +172,8 @@ class Chromium:
             if m.get('method') == 'Page.loadEventFired':
                 self.loaded = True
 
-    def page(self, url, scripts=True):
+    def page(self, url, scripts=True, quickly=False):
+        """its boxes and its picture. quickly: the picture may be a large file"""
         if not self.session:
             target = self.call('Target.createTarget', url='about:blank')['targetId']
             self.session = self.call('Target.attachToTarget', targetId=target, flatten=True)['sessionId']
@@ -185,7 +186,7 @@ class Chromium:
             if self.read().get('method') == 'Page.loadEventFired':
                 self.loaded = True
         boxes = json.loads(self.call('Runtime.evaluate', expression=BOXES, awaitPromise=True)['result']['value'])
-        return boxes, base64.b64decode(self.call('Page.captureScreenshot', format='png')['data'])
+        return boxes, base64.b64decode(self.call('Page.captureScreenshot', format='png', optimizeForSpeed=quickly)['data'])
 
 
 def main():

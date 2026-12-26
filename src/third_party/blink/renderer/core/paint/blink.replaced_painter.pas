@@ -1,0 +1,176 @@
+{ blink.replaced_painter - what stands in place of an element: pictures. After Chromium 150's
+  core/paint/image_painter.cc and core/layout/layout_replaced.cc. Copyright The Chromium Authors and others, see
+  licences/lgpl-2.txt. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later.
+  What is different here: object-view-box, areas of image maps, videos, canvases and embedded pages are not there. }
+unit blink.replaced_painter;
+
+{$mode delphi}{$H+}
+
+interface
+
+uses
+  gfx.geometry, blink.image_resource, blink.layout_geometry, blink.layout_object, blink.layout_result,
+  cc.paint_op_buffer;
+
+{ of Box's content, which can be larger than its content box. Offset is that of Box }
+function ReplacedContentRect(Fragment: TPhysicalBoxFragment; Images: TImageLoader; const Offset: TPhysicalOffset):
+  TPhysicalRect;
+{ is there anything? Then nothing is drawn outside of VisualRect }
+function NeedsPaintReplaced(Fragment: TPhysicalBoxFragment; Images: TImageLoader; const Offset: TPhysicalOffset;
+  out VisualRect: TRect): Boolean;
+procedure PaintReplaced(Context: TPaintRecorder; Fragment: TPhysicalBoxFragment; Images: TImageLoader;
+  const Offset: TPhysicalOffset);
+
+implementation
+
+uses
+  skia.blend_mode, blink.box_painter, blink.color, blink.computed_style, blink.css_value, blink.css_value_keywords,
+  blink.graphics_context, blink.image, blink.layout_style, blink.layout_unit, blink.length_functions,
+  blink.style_image;
+
+type
+  Kw = TCSSValueID;
+
+function ImageOf(Fragment: TPhysicalBoxFragment; Images: TImageLoader): TStyleImage;
+var
+  Box: TLayoutImage;
+begin
+  Box := TLayoutImage(Fragment.LayoutObject);
+  if Box.Source <> nil then
+    Result := TStyleImage.Create(Box.Source, Images)
+  else
+    Result := TStyleImage.OfResource(Box.Image);
+end;
+
+function ContentBoxOf(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset): TPhysicalRect;
+begin
+  Result := TPhysicalRect.Create(Offset, Fragment.Size);
+  Result.Contract(Fragment.Border + Fragment.Padding);
+end;
+
+function ReplacedContentRect(Fragment: TPhysicalBoxFragment; Images: TImageLoader; const Offset: TPhysicalOffset):
+  TPhysicalRect;
+var
+  Style: TComputedStyle;
+  Base: TPhysicalRect;
+  Sizing: TNaturalSizing;
+  Natural, Aspect, Size: TPhysicalSize;
+  Position: TCSSValue;
+  Whole: TSizeF;
+  Fit: TCSSValueID;
+
+  function PositionOf(Value: TCSSValue; const Room: TLayoutUnit): TLayoutUnit;
+  begin
+    Result := MinimumValueForLength(ComputedLength(Value, Style.EffectiveZoom), Room);
+  end;
+
+begin
+  Style := Fragment.Style;
+  Base := ContentBoxOf(Fragment, Offset);
+  Result := Base;
+  if not (Fragment.LayoutObject is TLayoutImage) then
+    Exit;
+  Fit := Style.ObjectFit;
+  Sizing := ImageOf(Fragment, Images).NaturalSizing(Style.EffectiveZoom);
+  Natural := Default(TPhysicalSize);
+  if Sizing.HasWidth and Sizing.HasHeight then
+    Natural := TPhysicalSize.Create(LayoutUnit(Sizing.Width), LayoutUnit(Sizing.Height));
+  Aspect := TPhysicalSize.Create(LayoutUnit(Sizing.RatioWidth), LayoutUnit(Sizing.RatioHeight));
+  if Natural.IsEmpty and Aspect.IsEmpty then
+    Exit;
+  Size := Base.Size;
+  if ((Fit = Kw.kContain) or (Fit = Kw.kCover) or (Fit = Kw.kScaleDown)) and not Aspect.IsEmpty then
+    Size := Size.FitToAspectRatio(Aspect, Fit = Kw.kCover);
+  if (Fit = Kw.kNone) or (Fit = Kw.kScaleDown) and (Size.Width > Natural.Width) then
+    if Natural.IsEmpty then
+    begin
+      Whole := ImageOf(Fragment, Images).ImageSize(Style.EffectiveZoom, TSizeF.Create(Base.Width.ToFloat,
+        Base.Height.ToFloat));
+      Size := TPhysicalSize.Create(LayoutUnit(Whole.Width), LayoutUnit(Whole.Height));
+    end
+    else
+      Size := Natural;
+  Position := Style.ObjectPosition;
+  Result.Size := Size;
+  if Position is TCSSValuePair then
+    Result.Offset := Base.Offset + TPhysicalOffset.Create(
+      PositionOf(TCSSValuePair(Position).First, Base.Width - Size.Width),
+      PositionOf(TCSSValuePair(Position).Second, Base.Height - Size.Height));
+end;
+
+function NeedsPaintReplaced(Fragment: TPhysicalBoxFragment; Images: TImageLoader; const Offset: TPhysicalOffset;
+  out VisualRect: TRect): Boolean;
+var
+  Content: TPhysicalRect;
+begin
+  VisualRect := TRect.Create(0, 0, 0, 0);
+  if not (Fragment.LayoutObject is TLayoutImage) then
+    Exit(False);
+  Content := ContentBoxOf(Fragment, Offset);
+  if ImageOf(Fragment, Images).IsNone then
+  begin
+    { an empty frame, if it is large enough }
+    Result := (Content.Width > 2) and (Content.Height > 2);
+    VisualRect := ToEnclosingRect(TPhysicalRect.Create(Offset, Fragment.Size));
+  end
+  else
+  begin
+    Result := not Content.IsEmpty;
+    VisualRect := ToEnclosingRect(Content);
+  end;
+end;
+
+{ Part of From corresponds to what of Onto? }
+function MapRect(const Part, From, Onto: TRectF): TRectF;
+var
+  X, Y: Single;
+begin
+  X := Onto.Width / From.Width;
+  Y := Onto.Height / From.Height;
+  Result := TRectF.Create(Onto.X + (Part.X - From.X) * X, Onto.Y + (Part.Y - From.Y) * Y, Part.Width * X,
+    Part.Height * Y);
+end;
+
+procedure PaintReplaced(Context: TPaintRecorder; Fragment: TPhysicalBoxFragment; Images: TImageLoader;
+  const Offset: TPhysicalOffset);
+var
+  Content, Whole: TPhysicalRect;
+  Frame, Src: TRectF;
+  Dest, Shown: TRect;
+  Source: TStyleImage;
+  Image: IImage;
+  Size: TSizeF;
+begin
+  Content := ContentBoxOf(Fragment, Offset);
+  Source := ImageOf(Fragment, Images);
+  if Source.IsNone then
+  begin
+    Frame := TRectF.Create(ToPixelSnappedRect(Content));
+    Frame.Inset(0.5);
+    Context.StrokeRect(Frame, TColor.FromRGB(211, 211, 211), 1);
+    Exit;
+  end;
+  if not Source.CanRender then
+    Exit;
+  Whole := ReplacedContentRect(Fragment, Images, Offset);
+  Dest := ToPixelSnappedRect(Whole);
+  if Dest.IsEmpty then
+    Exit;
+  Image := Source.GetImage(Fragment.Style, TSizeF.Create(Whole.Width.ToFloat, Whole.Height.ToFloat));
+  if Image = nil then
+    Exit;
+  Size := Image.Size;
+  Src := TRectF.Create(0, 0, Size.Width, Size.Height);
+  if not Content.Contains(Whole) then
+  begin
+    Shown := ToPixelSnappedRect(Content);
+    Shown.Intersect(Dest);
+    if Shown.IsEmpty then
+      Exit;
+    Src := MapRect(TRectF.Create(Shown), TRectF.Create(Dest), Src);
+    Dest := Shown;
+  end;
+  Image.Draw(Context, TRectF.Create(Dest), Src, kSkBlendSrcOver, ImageQualityOf(Fragment.Style));
+end;
+
+end.

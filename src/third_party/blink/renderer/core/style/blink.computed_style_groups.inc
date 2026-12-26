@@ -7,7 +7,6 @@ type
   TStyleBaseData = record
     CounterIncrement, CounterReset, CounterSet, VerticalAlign: TCSSValue;
     PseudoElementStyles: TPseudoIdFlags;
-    EffectiveZIndex: LongInt;
     Position, BoxSizing, Clear, ContentVisibility, Floating, OverflowAnchor, OverflowX, OverflowY, TableLayout,
     TransformBox, UnicodeBidi: TCSSValueID;
     Display, OriginalDisplay: TDisplay;
@@ -15,8 +14,7 @@ type
     EffectiveAppearance: TAppearance;
     BaselineEdge: TBaselineEdge;
     IsLink, IsInBlockifyingDisplay, IsInInlinifyingDisplay, IsFlexOrGridItem, IsEnsuredInDisplayNone,
-    ForcesStackingContext, HasAuthorBackground, HasAuthorBorder, AllowsZIndex, HasAutoZIndexInEffect,
-    IgnoresOverflowForBaseline: Boolean;
+    ForcesStackingContext, HasAuthorBackground, HasAuthorBorder, AllowsZIndex, IgnoresOverflowForBaseline: Boolean;
   end;
   PStyleBaseData = ^TStyleBaseData;
 

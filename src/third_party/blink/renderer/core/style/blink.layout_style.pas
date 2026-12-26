@@ -152,10 +152,12 @@ type
   end;
 
 function IsWordValue(Value: TCSSValue; Word: TCSSValueID): Boolean;
-{ of a computed value, which is in pixels or per cent }
+{ or one of a list }
+function HasWord(Value: TCSSValue; Word: TCSSValueID): Boolean;
 { for computed values, which are in pixels before zoom }
 function NewPixelResolver(Zoom: Single): TCSSLengthResolver;
-function ComputedLength(Value: TCSSValue): TLength;
+{ of a computed value, which is in pixels or per cent }
+function ComputedLength(Value: TCSSValue; Zoom: Single = 1): TLength;
 
 implementation
 
@@ -212,11 +214,11 @@ begin
   Result := TPixelResolver.Create(Zoom);
 end;
 
-function ComputedLength(Value: TCSSValue): TLength;
+function ComputedLength(Value: TCSSValue; Zoom: Single): TLength;
 var
   Resolver: TPixelResolver;
 begin
-  Resolver := TPixelResolver.Create(1);
+  Resolver := TPixelResolver.Create(Zoom);
   try
     Result := TCSSPrimitiveValue(Value).ConvertToLength(Resolver);
   finally

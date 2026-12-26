@@ -18,15 +18,12 @@ import reference
 from reference import TOP
 
 
-def ask_chromium(root, pages):
-    """the boxes of each page, as tests/expected has them"""
+def ask_chromium(root, pages, kind='.json'):
+    """the boxes of each page, as tests/expected has them, or with '.png' its picture"""
     folder = TOP / 'build' / 'boxes'
     folder.mkdir(parents=True, exist_ok=True)
-    files = {}
-    for page in pages:
-        text = (root / page).read_bytes()
-        files[page] = folder / (hashlib.sha256(page.encode() + b'\n' + text).hexdigest()[:24] + '.json')
-    missing = [p for p in pages if not files[p].exists()]
+    names = {p: hashlib.sha256(p.encode() + b'\n' + (root / p).read_bytes()).hexdigest()[:24] for p in pages}
+    missing = [p for p in pages if not (folder / (names[p] + kind)).exists()]
     if missing:
         ahem = reference.upstream(reference.AHEM)
 
@@ -43,20 +40,27 @@ def ask_chromium(root, pages):
 
         web = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Pages, directory=root))
         threading.Thread(target=web.serve_forever, daemon=True).start()
-        c = reference.Chromium(reference.browser())
-        try:
-            for page in missing:
-                boxes = c.page(f'http://127.0.0.1:{web.server_address[1]}/{page}', scripts=False)[0]
-                files[page].write_text('[\n' + ',\n'.join(json.dumps(b) for b in boxes) + '\n]\n')
-        finally:
-            c.p.kill()
-            c.p.wait()
-    return {p: json.loads(files[p].read_text()) for p in pages}
+        exe = reference.browser()
+
+        def ask(some):
+            c = reference.Chromium(exe)
+            try:
+                for page in some:
+                    boxes, picture = c.page(f'http://127.0.0.1:{web.server_address[1]}/{page}', scripts=False, quickly=True)
+                    (folder / (names[page] + '.json')).write_text('[\n' + ',\n'.join(json.dumps(b) for b in boxes) + '\n]\n')
+                    (folder / (names[page] + '.png')).write_bytes(picture)
+            finally:
+                c.p.kill()
+                c.p.wait()
+
+        with ThreadPoolExecutor(3) as pool:
+            list(pool.map(ask, [missing[i::3] for i in range(min(3, len(missing)))]))
+    return {p: (folder / (names[p] + kind)).read_bytes() for p in pages}
 
 
-def ask_blaise(program, root, pages):
+def ask_blaise(program, root, pages, *options):
     """the same, or a text with what went wrong"""
-    command = [program, root, TOP / 'tests/fonts.txt', reference.fonts(), reference.upstream(reference.AHEM)]
+    command = [program, root, TOP / 'tests/fonts.txt', reference.fonts(), reference.upstream(reference.AHEM), *options]
 
     def ask(some):
         try:
@@ -105,7 +109,7 @@ def main():
     if args.page:
         root = args.root or Path('.')
         pages = args.page
-        old = ask_chromium(root, pages)
+        old = {p: json.loads(b) for p, b in ask_chromium(root, pages).items()}
     else:
         root = TOP / 'tests/pages'
         pages = sorted(f.name for f in root.glob('*.html'))

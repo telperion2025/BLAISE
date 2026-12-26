@@ -290,26 +290,6 @@ begin
   PStyleBaseData(ForWriting(TStyleGroupID.kBase)).EffectiveAppearance := Value;
 end;
 
-function TComputedStyle.EffectiveZIndex: LongInt;
-begin
-  Result := PStyleBaseData(FGroups[TStyleGroupID.kBase].Data).EffectiveZIndex;
-end;
-
-procedure TComputedStyle.SetEffectiveZIndex(Value: LongInt);
-begin
-  PStyleBaseData(ForWriting(TStyleGroupID.kBase)).EffectiveZIndex := Value;
-end;
-
-function TComputedStyle.HasAutoZIndexInEffect: Boolean;
-begin
-  Result := PStyleBaseData(FGroups[TStyleGroupID.kBase].Data).HasAutoZIndexInEffect;
-end;
-
-procedure TComputedStyle.SetHasAutoZIndexInEffect(Value: Boolean);
-begin
-  PStyleBaseData(ForWriting(TStyleGroupID.kBase)).HasAutoZIndexInEffect := Value;
-end;
-
 function TComputedStyle.IgnoresOverflowForBaseline: Boolean;
 begin
   Result := PStyleBaseData(FGroups[TStyleGroupID.kBase].Data).IgnoresOverflowForBaseline;

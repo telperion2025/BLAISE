@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<!-- Letters, shadows, borders, colours that go over into each other, layers, and what covers what.
+     Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. -->
+<title>drawing</title>
+<style>
+body { font: 16px/1.4 serif; margin: 10px }
+h1 { font-size: 26px; margin: 4px 0; text-shadow: 2px 2px 3px silver }
+p { margin: 5px 0 }
+.box { float: left; width: 90px; height: 60px; margin: 6px; font: 12px sans-serif }
+.stack { position: relative; clear: left; height: 90px }
+.stack div { position: absolute; width: 80px; height: 50px }
+table { border-collapse: collapse } td { border: 2px solid teal; padding: 2px 6px }
+</style>
+<h1>The quick brown fox</h1>
+<p>Jumps over the lazy dog. AVAW fi ffl <b>bold</b> <i>italic</i> <a href=x>a link</a>, <u>gypsy</u> <s>struck</s>,
+<span style="text-decoration: underline wavy red">wavy</span> <code>monospace 0123456789</code>
+<p style="font: 13px sans-serif; color: #0008">Small letters which shine through a little.
+<p style="background: #222; color: #eee; padding: 2px 5px">Light on dark, with <span style="border: 1px solid gold;
+border-radius: 5px; background: navy">a border</span> in the line.
+<div class=box style="background: linear-gradient(30deg, red, gold 40%, blue)">linear</div>
+<div class=box style="background: radial-gradient(circle at 30% 30%, white, green)">radial</div>
+<div class=box style="background: conic-gradient(from 45deg, red, yellow, lime, aqua, blue, magenta, red)">conic</div>
+<div class=box style="border: 6px double maroon; border-radius: 20px 5px">double</div>
+<div class=box style="border: 5px dashed; border-color: red green blue black">dashed</div>
+<div class=box style="border: 8px ridge orange">ridge</div>
+<div class=box style="box-shadow: 4px 4px 8px gray, inset 0 0 10px red; border-radius: 12px">shadows</div>
+<div class=box style="border: 4px dotted purple; transform: rotate(12deg) scale(.9)">turned</div>
+<div class=box style="opacity: .5; background: teal; outline: 3px solid red">half there</div>
+<div class=box style="overflow: hidden; border-radius: 30px; background: silver"><div style="background: red; width: 200px;
+height: 20px"></div>cut off by a round corner</div>
+<div class=stack>
+<div style="background: red; left: 10px; top: 10px; z-index: 2">2</div>
+<div style="background: lime; left: 50px; top: 20px; z-index: 1">1</div>
+<div style="background: aqua; left: 90px; top: 30px">0</div>
+<div style="background: gold; left: 0; top: 40px; z-index: -1; width: 200px">-1</div>
+<div style="background: magenta; left: 150px; top: 5px; mix-blend-mode: multiply">multiply</div>
+</div>
+<table><tr><td>one<td style="background: beige">two<tr><td style="border: 5px solid red">three<td>four</table>
+<ul><li>a disc<li type=square>a square</ul>

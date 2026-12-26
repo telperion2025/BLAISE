@@ -1,0 +1,719 @@
+{ skia.strike - letters as they are drawn: their outlines, moved by quarters of a pixel, and the
+  masks made of them, which are kept to be used again. After src/core/SkScalerContext.cpp, .h,
+  SkStrike.cpp, SkStrikeCache.cpp, SkStrikeSpec.cpp, SkGlyph.cpp, .h, SkGlyphRunPainter.cpp,
+  SkDraw_text.cpp, SkMaskGamma.cpp, .h, src/utils/SkMatrix22.cpp and
+  src/ports/SkTypeface_fontations.cpp of the Skia that is in Chromium 150. Copyright 2006 The
+  Android Open Source Project; 2012, 2018, 2019, 2022, 2023 Google Inc. Pascal version copyright
+  (c) 2026 telperion2025. BSD licence, see licences/skia.txt.
+
+  What is different here:
+  - letters are always smoothed, not for the red, green and blue parts of a pixel, and their
+    outlines are not fitted to pixels;
+  - no letters in colours yet. }
+unit skia.strike;
+
+{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+
+interface
+
+uses skia.draw, skia.font, skia.paint, skia.rect;
+
+{ draws Count letters. Each has its place, to which Origin is added }
+procedure SkDrawGlyphs(const Draw: TSkDraw; const Font: TSkFont; Glyphs: PWord;
+  Positions: PSkPoint; Count: LongInt; const Origin: TSkPoint; const Paint: TSkPaint);
+
+{ how much of the band from Top to Bottom the letter covers. False if it is not in it }
+function SkGlyphIntercept(const Font: TSkFont; Glyph: Word; const Position: TSkPoint; Top, Bottom: Single;
+  out Left, Right: Single): Boolean;
+
+{ forgets all letters that were drawn }
+procedure SkPurgeStrikes;
+
+implementation
+
+uses
+  Math, base.memory.scoped_refptr, libm.singles, skia.blitter, skia.color, skia.dash, skia.geometry, skia.mask_blur,
+  skia.matrix, skia.path, skia.pixmap, skia.raster_clip, skia.scan_hair, skia.stroke, skia.typeface, skrifa.outline;
+
+const
+  { above this size letters are drawn as shapes, made of outlines of the size after it }
+  kMaskSizeLimit = 256;
+  kPathSize = 64;
+  { as Chromium has them on Linux: 0.2 and 1.2, as whole numbers of 255 and of 64 }
+  kContrast: Single = 51 / 255;
+  kGamma: Single = 76 / 64;
+  kSubpixelRound: Single = 1 / 8;
+  { more letters than this are not kept }
+  kMaxStrikes = 64;
+  kMaxStrikeBytes = 2 * 1024 * 1024;
+
+type
+  { all on which the look of a letter depends }
+  TStrikeKey = packed record
+    Typeface: LongWord;
+    Size, SkewX: Single;
+    { ScaleX, SkewX, SkewY, ScaleY }
+    Post: array[0..3] of Single;
+    { less than 0: filled }
+    FrameWidth, Miter: Single;
+    Cap, Join: LongInt;
+    IsFrameAndFill: LongInt;
+    { 0: not blurred }
+    BlurSigma: Single;
+    BlurIgnoresCTM: LongInt;
+    { from 0 to 7, how light the colour is }
+    Luminance: LongInt;
+    IsSubpixel: LongInt;
+  end;
+
+  PGlyph = ^TGlyph;
+  TGlyph = record
+    Next: PGlyph;
+    { the number of the glyph, and how many quarters of a pixel it is moved right and down }
+    ID: LongWord;
+    HasPath, HasImage, IsHairline: Boolean;
+    Path: TSkPath;
+    Mask: TSkOwnMask;
+  end;
+
+  TStrike = class
+  private const
+    kBuckets = 128;
+  private
+    FKey: TStrikeKey;
+    FTypeface: scoped_refptr<TSkTypeface>;
+    { the size of the outlines, and what is done with them then }
+    FOutlineSize: Single;
+    FRemaining: TSkMatrix;
+    FGlyphs: array[0..kBuckets - 1] of PGlyph;
+    FByteCount: LongInt;
+    { what is done with letters after they have their size and slant }
+    function PostMatrix: TSkMatrix;
+    procedure ComputeMatrices;
+    procedure MakePath(G: PGlyph);
+  public
+    constructor Create(const Key: TStrikeKey; Typeface: TSkTypeface);
+    destructor Destroy; override;
+    function Glyph(ID: LongWord): PGlyph;
+    { False: there is nothing to draw }
+    function PrepareImage(G: PGlyph): Boolean;
+  end;
+
+{ ---- darker and lighter letters ---------------------------------------------------- }
+
+type
+  TMaskTable = array[Byte] of Byte;
+
+var
+  MaskTables: array[0..7] of TMaskTable;
+  HasMaskTables: Boolean;
+
+{ letters are made a little bolder, the more so the darker they are, and mixed with the
+  background as light adds up. The background isn't known: it is taken to be the opposite }
+procedure MakeMaskTables;
+var
+  Lum, I, Level: LongInt;
+  Src, LinSrc, Dst, LinDst, Contrast, Raw, A, LinOut, Out_: Single;
+begin
+  for Lum := 0 to 7 do
+  begin
+    Level := Lum shl 5 or Lum shl 2 or Lum shr 1;
+    Src := Single(Level) / Single(255);
+    LinSrc := PowF(Src, kGamma);
+    Dst := Single(1) - Src;
+    LinDst := PowF(Dst, kGamma);
+    Contrast := kContrast * LinDst;
+    for I := 0 to 255 do
+    begin
+      Raw := Single(I) / Single(255);
+      A := Raw + Single(Single(Single(Single(1) - Raw) * Contrast) * Raw);
+      if Abs(Src - Dst) >= Single(1 / 256) then
+      begin
+        LinOut := Single(LinSrc * A) + Single(Single(Single(1) - A) * LinDst);
+        Out_ := PowF(LinOut, Single(1) / kGamma);
+        A := Single(Out_ - Dst) / Single(Src - Dst);
+      end;
+      MaskTables[Lum][I] := SkRoundToInt(Single(255) * A);
+    end;
+  end;
+  HasMaskTables := True;
+end;
+
+{ the table for a colour }
+function LuminanceOf(const Paint: TSkPaint): LongInt;
+var
+  C: TSkColor4f;
+  Color: TSkColor;
+
+  { with three bits only, but from 0 to 255 }
+  function Coarse(Value: LongInt): LongInt;
+  begin
+    Value := Value shr 5;
+    Result := Value shl 5 or Value shl 2 or Value shr 1;
+  end;
+
+begin
+  C := Paint.Color;
+  if (Paint.Shader <> nil) and not Paint.Shader.AsLuminanceColor(C) then
+    C := TSkColor4f.Create(0.5, 0.5, 0.5, 1);
+  Color := C.ToSkColor;
+  Result := (Coarse(Color shr 16 and 255) * 54 + Coarse(Color shr 8 and 255) * 183 +
+    Coarse(Color and 255) * 19) shr 8 shr 5;
+end;
+
+{ ---- the letters of one font, size and colour -------------------------------------- }
+
+constructor TStrike.Create(const Key: TStrikeKey; Typeface: TSkTypeface);
+begin
+  inherited Create;
+  FKey := Key;
+  FTypeface.Assign(Typeface);
+  ComputeMatrices;
+end;
+
+destructor TStrike.Destroy;
+var
+  I: LongInt;
+  G, Next: PGlyph;
+begin
+  for I := 0 to High(FGlyphs) do
+  begin
+    G := FGlyphs[I];
+    while G <> nil do
+    begin
+      Next := G.Next;
+      Dispose(G);
+      G := Next;
+    end;
+  end;
+  inherited;
+end;
+
+{ turns H to the right }
+function GivensRotation(const H: TSkPoint): TSkMatrix;
+var
+  C, S, T, U: Single;
+
+  function WithSign(Value, Sign: Single): Single;
+  begin
+    Result := Abs(Value);
+    if PLongInt(@Sign)^ < 0 then
+      Result := -Result;
+  end;
+
+begin
+  if H.Y = 0 then
+  begin
+    C := WithSign(1, H.X);
+    S := 0;
+  end
+  else if H.X = 0 then
+  begin
+    C := 0;
+    S := -WithSign(1, H.Y);
+  end
+  else if Abs(H.Y) > Abs(H.X) then
+  begin
+    T := H.X / H.Y;
+    U := WithSign(Single(Sqrt(Single(Single(1) + Single(T * T)))), H.Y);
+    S := Single(-1) / U;
+    C := -S * T;
+  end
+  else
+  begin
+    T := H.Y / H.X;
+    U := WithSign(Single(Sqrt(Single(Single(1) + Single(T * T)))), H.X);
+    C := Single(1) / U;
+    S := -C * T;
+  end;
+  Result := TSkMatrix.SinCos(S, C);
+end;
+
+function TStrike.PostMatrix: TSkMatrix;
+begin
+  Result := TSkMatrix.MakeAll(FKey.Post[0], FKey.Post[1], 0, FKey.Post[2], FKey.Post[3], 0, 0, 0, 1);
+end;
+
+{ outlines are made as large as they come out from top to bottom, before they are turned }
+procedure TStrike.ComputeMatrices;
+var
+  A, GA: TSkMatrix;
+  Size: Single;
+  IsTurned: Boolean;
+begin
+  A := TSkMatrix.Scale(FKey.Size, FKey.Size);
+  if FKey.SkewX <> 0 then
+    A.PostConcat(TSkMatrix.MakeAll(1, FKey.SkewX, 0, 0, 1, 0, 0, 0, 1));
+  A.PostConcat(PostMatrix);
+  IsTurned := (A.SkewX <> 0) or (A.SkewY <> 0) or (A.ScaleX < 0) or (A.ScaleY < 0);
+  GA := A;
+  if IsTurned then
+    GA := TSkMatrix.Concat(GivensRotation(A.MapPoint(TSkPoint.Make(1, 0))), A);
+  if (Abs(GA.ScaleX) <= kSkScalarNearlyZero) or (Abs(GA.ScaleY) <= kSkScalarNearlyZero) or
+    not GA.IsFinite then
+  begin
+    FOutlineSize := 1;
+    FRemaining := TSkMatrix.Scale(0, 0);
+    Exit;
+  end;
+  Size := Abs(GA.ScaleY);
+  FOutlineSize := Size;
+  FRemaining := TSkMatrix.Identity;
+  if IsTurned then
+  begin
+    FRemaining := A;
+    FRemaining.PreScale(Single(1) / Size, Single(1) / Size);
+  end
+  else if A.ScaleX <> A.ScaleY then
+    FRemaining := TSkMatrix.Scale(A.ScaleX / Size, 1);
+end;
+
+procedure TStrike.MakePath(G: PGlyph);
+var
+  Outline: TGlyphPath;
+  Builder, Stroked: TSkPathBuilder;
+  I, At: LongInt;
+  Post, Inverse: TSkMatrix;
+  Rec: TSkStrokeRec;
+
+  function Point(Index: LongInt): TSkPoint;
+  begin
+    Result := TSkPoint.Make(Outline.Points[Index].X, Outline.Points[Index].Y);
+  end;
+
+begin
+  if not GlyphOutline(FTypeface.Get.Font, G.ID shr 2 and $FFFF, FOutlineSize, Outline) then
+    Exit;
+  G.HasPath := True;
+  At := 0;
+  for I := 0 to Outline.VerbCount - 1 do
+    case Outline.Verbs[I] of
+      TGlyphVerb.kMoveTo:
+        begin
+          Builder.MoveTo(Point(At));
+          Inc(At);
+        end;
+      TGlyphVerb.kLineTo:
+        begin
+          Builder.LineTo(Point(At));
+          Inc(At);
+        end;
+      TGlyphVerb.kQuadTo:
+        begin
+          Builder.QuadTo(Point(At), Point(At + 1));
+          Inc(At, 2);
+        end;
+      TGlyphVerb.kClose:
+        Builder.Close;
+    end;
+  G.Path := Builder.Detach;
+  if not FRemaining.IsIdentity then
+    G.Path := G.Path.Transform(FRemaining);
+  if (FKey.IsSubpixel <> 0) and ((G.ID and 3 <> 0) or (G.ID shr 18 <> 0)) then
+    G.Path := G.Path.Offset((G.ID and 3) * Single(0.25), (G.ID shr 18) * Single(0.25));
+  if FKey.FrameWidth < 0 then
+    Exit;
+  { lines have their width before the letter is turned }
+  Post := PostMatrix;
+  if not Post.Invert(Inverse) then
+  begin
+    G.Path := TSkPath.Empty;
+    Exit;
+  end;
+  G.Path := G.Path.Transform(Inverse);
+  Rec := TSkStrokeRec.Fill;
+  Rec.Width := FKey.FrameWidth;
+  Rec.StrokeAndFill := FKey.IsFrameAndFill <> 0;
+  if Rec.StrokeAndFill and (Rec.Width = 0) then
+    Rec.SetFill;
+  Rec.Cap := TSkStrokeCap(FKey.Cap);
+  Rec.Join := TSkStrokeJoin(FKey.Join);
+  Rec.MiterLimit := FKey.Miter;
+  if Rec.ApplyToPath(G.Path, Stroked) then
+    G.Path := Stroked.Detach;
+  G.Path := G.Path.Transform(Post);
+  G.IsHairline := Rec.IsHairline;
+end;
+
+function TStrike.Glyph(ID: LongWord): PGlyph;
+var
+  Bucket: LongInt;
+  Bounds: TSkRect;
+begin
+  Bucket := (ID xor ID shr 7) mod kBuckets;
+  Result := FGlyphs[Bucket];
+  while Result <> nil do
+  begin
+    if Result.ID = ID then
+      Exit;
+    Result := Result.Next;
+  end;
+  New(Result);
+  Result.ID := ID;
+  Result.HasPath := False;
+  Result.HasImage := False;
+  Result.IsHairline := False;
+  Result.Mask.Bounds := Default(TSkIRect);
+  Result.Next := FGlyphs[Bucket];
+  FGlyphs[Bucket] := Result;
+  MakePath(Result);
+  Bounds := Result.Path.Bounds;
+  if not Bounds.IsEmpty or Result.IsHairline then
+  begin
+    Result.Mask.Bounds := Bounds.RoundOut;
+    if Result.IsHairline then
+      Result.Mask.Bounds := Result.Mask.Bounds.MakeOutset(1, 1);
+  end;
+  Inc(FByteCount, SizeOf(TGlyph) + Length(Result.Path.Points) * SizeOf(TSkPoint));
+end;
+
+function TStrike.PrepareImage(G: PGlyph): Boolean;
+var
+  Draw: TSkDraw;
+  Clip: TSkRasterClip;
+  Paint: TSkPaint;
+  Blurred: TSkOwnMask;
+  I: LongInt;
+begin
+  Result := not G.Mask.Bounds.IsEmpty and (G.Mask.Bounds.Width < 8192);
+  if not Result or G.HasImage then
+    Exit;
+  G.HasImage := True;
+  G.Mask.Allocate;
+  Draw := Default(TSkDraw);
+  Draw.Dst.Pixels := @G.Mask.Bytes[0];
+  Draw.Dst.Width := G.Mask.Bounds.Width;
+  Draw.Dst.Height := G.Mask.Bounds.Height;
+  Draw.Dst.RowBytes := G.Mask.Bounds.Width;
+  Draw.Dst.Format := kSkA8;
+  Draw.MaskMode := kSkGlyphMask;
+  Clip := TSkRasterClip.Make(Draw.Dst.Bounds);
+  Draw.Clip := @Clip;
+  Draw.CTM := TSkMatrix.Translate(-G.Mask.Bounds.Left, -G.Mask.Bounds.Top);
+  Paint.AntiAlias := True;
+  Paint.Color.A := 1;
+  if G.IsHairline then
+    Paint.Style := kSkStroke;
+  Draw.DrawPath(G.Path, Paint);
+  if FKey.BlurSigma > 0 then
+  begin
+    { soft letters are not made bolder }
+    if TSkMaskBlur.Make(FKey.BlurSigma, FKey.BlurIgnoresCTM = 0).BlurMask(G.Mask, PostMatrix, Blurred) then
+      G.Mask := Blurred;
+  end
+  else
+  begin
+    if not HasMaskTables then
+      MakeMaskTables;
+    for I := 0 to High(G.Mask.Bytes) do
+      G.Mask.Bytes[I] := MaskTables[FKey.Luminance][G.Mask.Bytes[I]];
+  end;
+  Inc(FByteCount, Length(G.Mask.Bytes));
+end;
+
+{ ---- those that are kept ----------------------------------------------------------- }
+
+var
+  { the one that was used last comes first }
+  Strikes: array of TStrike;
+
+procedure SkPurgeStrikes;
+var
+  I: LongInt;
+begin
+  for I := 0 to High(Strikes) do
+    Strikes[I].Free;
+  Strikes := nil;
+end;
+
+function FindStrike(const Key: TStrikeKey; Typeface: TSkTypeface): TStrike;
+var
+  I, Bytes: LongInt;
+begin
+  Result := nil;
+  for I := 0 to High(Strikes) do
+    if CompareByte(Strikes[I].FKey, Key, SizeOf(Key)) = 0 then
+    begin
+      Result := Strikes[I];
+      if I > 0 then
+      begin
+        Delete(Strikes, I, 1);
+        Insert(Result, Strikes, 0);
+      end;
+      Exit;
+    end;
+  Bytes := 0;
+  for I := 0 to High(Strikes) do
+    Inc(Bytes, Strikes[I].FByteCount);
+  while (Strikes <> nil) and ((Bytes > kMaxStrikeBytes) or (Length(Strikes) >= kMaxStrikes)) do
+  begin
+    Dec(Bytes, Strikes[High(Strikes)].FByteCount);
+    Strikes[High(Strikes)].Free;
+    SetLength(Strikes, Length(Strikes) - 1);
+  end;
+  Result := TStrike.Create(Key, Typeface);
+  Insert(Result, Strikes, 0);
+end;
+
+function KeyFor(const Font: TSkFont; const Paint: TSkPaint; const M: TSkMatrix): TStrikeKey;
+
+  function Relaxed(Value: Single): Single;
+  begin
+    { + 0: not -0, for which another strike would be made }
+    Result := Single(SkFloor(Single(Single(Value * Single(1024)) + Single(0.5))) / Single(1024)) + Single(0);
+  end;
+
+var
+  Extra: Single;
+begin
+  FillChar(Result, SizeOf(Result), 0);
+  Result.Typeface := Font.Typeface.Get.UniqueID;
+  Result.Size := Font.Size;
+  Result.SkewX := Font.SkewX;
+  Result.Post[0] := Relaxed(M.ScaleX);
+  Result.Post[1] := Relaxed(M.SkewX);
+  Result.Post[2] := Relaxed(M.SkewY);
+  Result.Post[3] := Relaxed(M.ScaleY);
+  Result.FrameWidth := -1;
+  if (Paint.Style <> kSkFill) and (Paint.StrokeWidth >= 0) then
+  begin
+    Result.FrameWidth := Paint.StrokeWidth;
+    Result.Miter := Paint.StrokeMiter;
+    Result.Cap := Ord(Paint.StrokeCap);
+    Result.Join := Ord(Paint.StrokeJoin);
+    Result.IsFrameAndFill := Ord(Paint.Style = kSkStrokeAndFill);
+  end;
+  Extra := Font.ExtraWidth;
+  if Extra > 0 then
+    if Result.FrameWidth >= 0 then
+      Result.FrameWidth := Result.FrameWidth + Extra
+    else
+    begin
+      Result.FrameWidth := Extra;
+      Result.Miter := kSkDefaultMiter;
+      Result.Cap := Ord(kSkButtCap);
+      Result.Join := Ord(kSkMiterJoin);
+      Result.IsFrameAndFill := 1;
+    end;
+  if Paint.Blur.IsNone then
+    Result.Luminance := LuminanceOf(Paint)
+  else
+  begin
+    Result.BlurSigma := Paint.Blur.Sigma;
+    Result.BlurIgnoresCTM := Ord(Paint.Blur.IgnoresCTM);
+  end;
+  Result.IsSubpixel := 1;
+end;
+
+{ ---- what a letter covers ---------------------------------------------------------- }
+
+function SkGlyphIntercept(const Font: TSkFont; Glyph: Word; const Position: TSkPoint; Top, Bottom: Single;
+  out Left, Right: Single): Boolean;
+var
+  Large: TSkFont;
+  Paint: TSkPaint;
+  G: PGlyph;
+  Scale, First, Last: Single;
+  Iter: TSkPathIter;
+  Bounds: TSkRect;
+
+  procedure Expand(X: Single);
+  begin
+    if X < First then
+      First := X;
+    if X > Last then
+      Last := X;
+  end;
+
+  procedure CrossAt(Y: Single; Count: LongInt);
+  var
+    T: Single;
+    Xs: array[0..2] of Single;
+    I: LongInt;
+  begin
+    if Count > 2 then
+    begin
+      for I := 0 to SkIntersectWithHorizontalLine(Iter.Points, Count = 4, Y, @Xs[0]) - 1 do
+        Expand(Xs[I]);
+      Exit;
+    end;
+    if Iter.Points[1].Y = Iter.Points[0].Y then
+      Exit;
+    T := Single(Y - Iter.Points[0].Y) / Single(Iter.Points[1].Y - Iter.Points[0].Y);
+    if (T >= 0) and (T < 1) then
+      Expand(Iter.Points[0].X + Single(T * Single(Iter.Points[1].X - Iter.Points[0].X)));
+  end;
+
+  procedure AddCurve(Count: LongInt);
+  var
+    I: LongInt;
+    Above, Below: Single;
+  begin
+    Above := Iter.Points[0].Y;
+    Below := Above;
+    for I := 1 to Count - 1 do
+    begin
+      if Iter.Points[I].Y < Above then
+        Above := Iter.Points[I].Y;
+      if Iter.Points[I].Y > Below then
+        Below := Iter.Points[I].Y;
+    end;
+    if (Top > Below) or (Above > Bottom) then
+      Exit;
+    CrossAt(Top, Count);
+    CrossAt(Bottom, Count);
+    for I := 0 to Count - 1 do
+      if (Top < Iter.Points[I].Y) and (Iter.Points[I].Y < Bottom) then
+        Expand(Iter.Points[I].X);
+  end;
+
+begin
+  Result := False;
+  Large := Font;
+  Large.Size := kPathSize;
+  Scale := Font.Size / kPathSize;
+  if Scale = 0 then
+    Exit;
+  G := FindStrike(KeyFor(Large, Paint, TSkMatrix.Identity), Font.Typeface.Get).Glyph(LongWord(Glyph) shl 2);
+  if not G.HasPath then
+    Exit;
+  Top := Single(Top - Position.Y) / Scale;
+  Bottom := Single(Bottom - Position.Y) / Scale;
+  Bounds := G.Path.Bounds;
+  if (Bounds.Bottom < Top) or (Bottom < Bounds.Top) then
+    Exit;
+  First := MaxSingle;
+  Last := -MaxSingle;
+  Iter := G.Path.Iter;
+  while Iter.Next do
+    case Iter.Verb of
+      kSkLine, kSkClose: AddCurve(2);
+      kSkQuad: AddCurve(3);
+      kSkCubic: AddCurve(4);
+    end;
+  Result := First < Last;
+  Left := Single(First * Scale) + Position.X;
+  Right := Single(Last * Scale) + Position.X;
+end;
+
+{ ---- drawing ----------------------------------------------------------------------- }
+
+function ShouldDrawAsPath(const Paint: TSkPaint; const Font: TSkFont; const M: TSkMatrix): Boolean;
+const
+  kMost: Single = kMaskSizeLimit * kMaskSizeLimit;
+var
+  Text: TSkMatrix;
+begin
+  if (Paint.Style = kSkStroke) and (Paint.StrokeWidth = 0) or M.HasPerspective then
+    Exit(True);
+  Text := TSkMatrix.Scale(Font.Size, Font.Size);
+  if Font.SkewX <> 0 then
+    Text.PostConcat(TSkMatrix.MakeAll(1, Font.SkewX, 0, 0, 1, 0, 0, 0, 1));
+  Text.PostConcat(M);
+  Result := (Single(Text.ScaleX * Text.ScaleX) + Single(Text.SkewY * Text.SkewY) > kMost) or
+    (Single(Text.SkewX * Text.SkewX) + Single(Text.ScaleY * Text.ScaleY) > kMost);
+end;
+
+procedure DrawAsPaths(const Draw: TSkDraw; const Font: TSkFont; Glyphs: PWord;
+  Positions: PSkPoint; Count: LongInt; const Origin: TSkPoint; const Paint: TSkPaint);
+var
+  PathFont: TSkFont;
+  PathPaint: TSkPaint;
+  Strike: TStrike;
+  Scale: Single;
+  Place: TSkMatrix;
+  Each: TSkDraw;
+  G: PGlyph;
+  I: LongInt;
+  NeedsExact: Boolean;
+begin
+  PathFont := Font;
+  PathFont.Size := kPathSize;
+  Scale := Font.Size / kPathSize;
+  PathPaint := Paint;
+  PathPaint.Style := kSkFill;
+  PathPaint.Dash := Default(TSkDash);
+  PathPaint.Blur.Sigma := 0;
+  Strike := FindStrike(KeyFor(PathFont, PathPaint, TSkMatrix.Identity), Font.Typeface.Get);
+  PathPaint := Paint;
+  PathPaint.AntiAlias := True;
+  NeedsExact := (Paint.Shader <> nil) or not Paint.Dash.IsNone or not Paint.Blur.IsNone or
+    (Paint.Style <> kSkFill) and (Paint.StrokeWidth <> 0);
+  for I := 0 to Count - 1 do
+  begin
+    if not Positions[I].IsFinite then
+      Continue;
+    G := Strike.Glyph(LongWord(Glyphs[I]) shl 2);
+    if not G.HasPath then
+      Continue;
+    Place := TSkMatrix.ScaleTranslate(Scale, Scale, Origin.X + Positions[I].X, Origin.Y + Positions[I].Y);
+    if NeedsExact then
+      Draw.DrawPath(G.Path.Transform(Place), PathPaint)
+    else
+    begin
+      Each := Draw;
+      Each.CTM.PreConcat(Place);
+      Each.DrawPath(G.Path, PathPaint);
+    end;
+  end;
+end;
+
+procedure SkDrawGlyphs(const Draw: TSkDraw; const Font: TSkFont; Glyphs: PWord;
+  Positions: PSkPoint; Count: LongInt; const Origin: TSkPoint; const Paint: TSkPaint);
+var
+  M: TSkMatrix;
+  Strike: TStrike;
+  Blitter: TSkBlitter;
+  Mask: TSkMask;
+  G: PGlyph;
+  P: TSkPoint;
+  I, MaskX, MaskY: LongInt;
+  ID: LongWord;
+begin
+  if Draw.Clip^.IsEmpty or (Count = 0) then
+    Exit;
+  M := Draw.CTM;
+  M.PreTranslate(Origin.X, Origin.Y);
+  if ShouldDrawAsPath(Paint, Font, M) then
+  begin
+    DrawAsPaths(Draw, Font, Glyphs, Positions, Count, Origin, Paint);
+    Exit;
+  end;
+  Strike := FindStrike(KeyFor(Font, Paint, M), Font.Typeface.Get);
+  { along a line that goes straight, letters are only moved that way by parts of a pixel }
+  MaskX := 3;
+  MaskY := 3;
+  if Strike.FKey.Post[2] = 0 then
+    MaskY := 0
+  else if Strike.FKey.Post[0] = 0 then
+    MaskX := 0;
+  if MaskX = 0 then
+    M.PostTranslate(0.5, kSubpixelRound)
+  else if MaskY = 0 then
+    M.PostTranslate(kSubpixelRound, 0.5)
+  else
+    M.PostTranslate(kSubpixelRound, kSubpixelRound);
+  Blitter := Draw.CreateBlitter(Paint);
+  for I := 0 to Count - 1 do
+  begin
+    if not Positions[I].IsFinite then
+      Continue;
+    P := M.MapPoint(Positions[I]);
+    if not ((Abs(P.X) < 1e9) and (Abs(P.Y) < 1e9)) then
+      Continue;
+    ID := LongWord(Glyphs[I]) shl 2 or
+      LongWord(Trunc(Single(Single(Single(P.X - SkFloor(P.X)) + Single(1)) * Single(4))) and MaskX) or
+      LongWord(Trunc(Single(Single(Single(P.Y - SkFloor(P.Y)) + Single(1)) * Single(4))) and MaskY) shl 18;
+    G := Strike.Glyph(ID);
+    if not Strike.PrepareImage(G) then
+      Continue;
+    Mask := G.Mask.AsMask;
+    Mask.Bounds.Offset(SkFloorToInt(P.X), SkFloorToInt(P.Y));
+    Draw.Clip^.BlitMask(Mask, Blitter);
+  end;
+  Blitter.Free;
+end;
+
+finalization
+  SkPurgeStrikes;
+end.

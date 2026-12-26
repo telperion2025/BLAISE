@@ -1,0 +1,1320 @@
+{ cc.paint_op_buffer - all that is drawn, as a list which can be played back any number of
+  times, for one part of the page after the other. After Chromium 150's cc/paint/paint_op.cc,
+  paint_op_buffer.cc, paint_op_buffer_iterator.cc, paint_flags.cc, paint_shader.cc,
+  scoped_raster_flags.cc, draw_looper.cc and display_item_list.cc, and
+  src/shaders/SkPictureShader.cpp of its Skia. Copyright 2011-2023 The Chromium Authors; 2014
+  The Android Open Source Project. Pascal version copyright (c) 2026 telperion2025. BSD
+  licence, see LICENSE and licences/skia.txt.
+
+  What is different here:
+  - each step is an object of its own;
+  - a shadow has the colour of its layer at once, not by a colour filter, since that comes to
+    the same for all that is opaque or has one colour;
+  - pictures are owned by the page, and have to stay as long as a list that draws them;
+  - no filters yet. }
+unit cc.paint_op_buffer;
+
+{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+
+interface
+
+uses
+  cc.paint_image, gfx.geometry, skia.aaclip, skia.canvas, skia.color, skia.font, skia.image, skia.matrix,
+  skia.paint, skia.path, skia.rect, skia.rrect, skia.shader;
+
+type
+  { colours that can only be worked out when it is known how large they will be }
+  IPaintShader = interface
+    ['{7A2C1D9E-3B1E-4D7B-9C31-5D0A4B6E2F01}']
+    { nil: nothing can be drawn }
+    function Resolve(const CTM: TSkMatrix; Quality: TFilterQuality): ISkShader;
+  end;
+
+  { what is drawn more than once: shadows, and then the thing itself }
+  TLooperLayer = record
+    Offset: TSkPoint;
+    BlurSigma: Single;
+    Color: TSkColor4f;
+    { the thing itself }
+    IsUnmodified: Boolean;
+    { the offset and the blur are in pixels, whatever the matrix is }
+    IsPostTransform: Boolean;
+    { the shadow is as strong for something that shines through }
+    OverridesAlpha: Boolean;
+  end;
+  { the first one is on top }
+  TDrawLooper = array of TLooperLayer;
+
+  TPaintFlags = record
+    Paint: TSkPaint;
+    { in place of Paint.Shader }
+    Shader: IPaintShader;
+    Looper: TDrawLooper;
+    Quality: TFilterQuality;
+    class operator Initialize(var F: TPaintFlags);
+    class function Make(const Color: TSkColor4f; AntiAlias: Boolean = False): TPaintFlags; static;
+    function HasShader: Boolean; inline;
+    function NothingToDraw: Boolean;
+    { being drawn with half the alpha is the same as being drawn, and then shown by half }
+    function SupportsFoldingAlpha: Boolean;
+  end;
+
+  TPaintOpKind = (kOtherOp, kSaveLayerAlphaOp, kRestoreOp, kDrawRecordOp, kDrawColorOp, kDrawTextOp,
+    kDrawOp);
+
+  TPaintOp = class
+  private
+    FKind: TPaintOpKind;
+  protected
+    { a list in a list draws pictures by the short way too, but not one that is a pattern }
+    procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); virtual; abstract;
+  public
+    property Kind: TPaintOpKind read FKind;
+  end;
+
+  TPaintOpWithFlags = class(TPaintOp)
+  private
+    FFlags: TPaintFlags;
+  protected
+    procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+    procedure RasterWithAlpha(Canvas: TSkCanvas; IsPattern: Boolean; Alpha: Single);
+    procedure RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint);
+      virtual; abstract;
+  public
+    constructor Create(const Flags: TPaintFlags);
+    property Flags: TPaintFlags read FFlags;
+  end;
+
+  { letters of one font }
+  TGlyphRun = record
+    Font: TSkFont;
+    Glyphs: array of Word;
+    Positions: TSkPointArray;
+  end;
+  TGlyphRuns = array of TGlyphRun;
+
+  TPaintOpBuffer = class;
+
+  { what was drawn, not to be changed any more }
+  IPaintRecord = interface
+    ['{2F0E5B57-8C0F-4E6A-A1BB-0C9E7E4B5D02}']
+    function Buffer: TPaintOpBuffer;
+    { KeepsState: the matrix and the clip are afterwards what they were }
+    procedure Playback(Canvas: TSkCanvas; IsPattern: Boolean = False; KeepsState: Boolean = True);
+  end;
+
+  TPaintOpBuffer = class(TInterfacedObject, IPaintRecord)
+  private
+    FOps: array of TPaintOp;
+    FCount: LongInt;
+    function GetOp(Index: LongInt): TPaintOp; inline;
+    { Indices: of those that are to be drawn; nil for all }
+    procedure PlaybackSome(Canvas: TSkCanvas; IsPattern, KeepsState: Boolean; Indices: PLongInt;
+      IndexCount: LongInt);
+  public
+    destructor Destroy; override;
+    function Buffer: TPaintOpBuffer;
+    procedure Push(Op: TPaintOp);
+    procedure Playback(Canvas: TSkCanvas; IsPattern: Boolean = False; KeepsState: Boolean = True);
+    property Count: LongInt read FCount;
+    property Ops[Index: LongInt]: TPaintOp read GetOp; default;
+  end;
+
+  { draws on a list }
+  TPaintRecorder = class
+  private
+    FBuffer: TPaintOpBuffer;
+    FHold: IPaintRecord;
+    FSaveCount: LongInt;
+  public
+    constructor Create;
+    function IsEmpty: Boolean;
+    { what was drawn until now; the next starts a new list }
+    function Finish: IPaintRecord;
+    property SaveCount: LongInt read FSaveCount;
+    procedure Save;
+    { Bounds nil: not known }
+    procedure SaveLayer(Bounds: PSkRect; const Flags: TPaintFlags);
+    procedure SaveLayerAlpha(Bounds: PSkRect; Alpha: Single);
+    procedure Restore;
+    procedure RestoreToCount(Count: LongInt);
+    procedure Translate(DX, DY: Single);
+    procedure Scale(SX, SY: Single);
+    procedure Concat(const M: TSkM44); overload;
+    procedure Concat(const M: TSkMatrix); overload;
+    { with kSkClipDifference it is what is left out }
+    procedure ClipRect(const R: TSkRect; AntiAlias: Boolean = False; Op: TSkClipOp = kSkClipIntersect);
+    procedure ClipRRect(const R: TSkRRect; AntiAlias: Boolean; Op: TSkClipOp = kSkClipIntersect);
+    procedure ClipPath(const Path: TSkPath; AntiAlias: Boolean; Op: TSkClipOp = kSkClipIntersect);
+    procedure DrawColor(const Color: TSkColor4f);
+    procedure DrawRect(const R: TSkRect; const Flags: TPaintFlags);
+    procedure DrawRRect(const R: TSkRRect; const Flags: TPaintFlags);
+    procedure DrawDRRect(const Outer, Inner: TSkRRect; const Flags: TPaintFlags);
+    procedure DrawOval(const R: TSkRect; const Flags: TPaintFlags);
+    procedure DrawPath(const Path: TSkPath; const Flags: TPaintFlags);
+    procedure DrawLine(const A, B: TSkPoint; const Flags: TPaintFlags; AsPath: Boolean = False);
+    procedure DrawImageRect(Image: TPaintImage; const Src, Dst: TSkRect; const Flags: TPaintFlags;
+      IsStrict: Boolean = True);
+    procedure DrawText(const Runs: TGlyphRuns; X, Y: Single; const Flags: TPaintFlags);
+    procedure DrawRecord(const Rec: IPaintRecord; KeepsState: Boolean = True);
+    destructor Destroy; override;
+  end;
+
+  { a list of which each step has the place where it can be seen, so that only some have to
+    be played back for a part of the page. Steps come in groups: those between StartPaint and
+    one of the three that end it }
+  TDisplayItemList = class
+  private type
+    TPairedBegin = record
+      First, Count: LongInt;
+    end;
+  private
+    FBuffer: TPaintOpBuffer;
+    FHold: IPaintRecord;
+    FVisualRects: array of TRect;
+    FBegins: array of TPairedBegin;
+    procedure Grow(const R: TRect);
+    function RectCount: LongInt; inline;
+  public
+    constructor Create;
+    procedure Push(Op: TPaintOp);
+    { the steps since the last end can be seen there }
+    procedure EndPaintOfUnpaired(const VisualRect: TRect);
+    { they are undone by steps to come, and count for what is drawn until then }
+    procedure EndPaintOfPairedBegin;
+    procedure EndPaintOfPairedEnd;
+    { of a step that starts a layer: what is drawn on it lies there }
+    procedure UpdateSaveLayerBounds(Op: TPaintOp; const Bounds: TSkRect);
+    procedure Raster(Canvas: TSkCanvas);
+    property Buffer: TPaintOpBuffer read FBuffer;
+  end;
+
+{ colours that are worked out already }
+function MakePaintShader(const Shader: ISkShader): IPaintShader;
+function MakeImagePaintShader(Image: TPaintImage; TileX, TileY: TSkTileMode;
+  const Local: TSkMatrix): IPaintShader;
+{ the part Tile of a list, again and again }
+function MakeRecordPaintShader(const Rec: IPaintRecord; const Tile: TSkRect;
+  TileX, TileY: TSkTileMode; const Local: TSkMatrix): IPaintShader;
+
+{ of something that is in a list }
+function MakeSaveOp: TPaintOp;
+function MakeRestoreOp: TPaintOp;
+function MakeTranslateOp(DX, DY: Single): TPaintOp;
+function MakeConcatOp(const M: TSkM44): TPaintOp;
+function MakeClipRectOp(const R: TSkRect; AntiAlias: Boolean;
+  AOp: TSkClipOp = kSkClipIntersect): TPaintOp;
+function MakeClipRRectOp(const R: TSkRRect; AntiAlias: Boolean;
+  AOp: TSkClipOp = kSkClipIntersect): TPaintOp;
+function MakeClipPathOp(const Path: TSkPath; AntiAlias: Boolean;
+  AOp: TSkClipOp = kSkClipIntersect): TPaintOp;
+function MakeSaveLayerOp(Bounds: PSkRect; const Flags: TPaintFlags): TPaintOp;
+function MakeSaveLayerAlphaOp(Bounds: PSkRect; Alpha: Single): TPaintOp;
+function MakeDrawRecordOp(const Rec: IPaintRecord; KeepsState: Boolean = True): TPaintOp;
+
+implementation
+
+uses
+  skia.blend_mode, skia.draw, skia.image_shader, skia.mask_blur, skia.pixmap, skia.scan_hair,
+  skia.stroke;
+
+{ ---- TPaintFlags ------------------------------------------------------------------- }
+
+class operator TPaintFlags.Initialize(var F: TPaintFlags);
+begin
+  F.Quality := kFilterNone;
+end;
+
+class function TPaintFlags.Make(const Color: TSkColor4f; AntiAlias: Boolean): TPaintFlags;
+begin
+  Result.Paint := Default(TSkPaint);
+  Result.Paint.StrokeMiter := kSkDefaultMiter;
+  Result.Paint.BlendMode := kSkBlendSrcOver;
+  Result.Paint.Color := Color;
+  Result.Paint.AntiAlias := AntiAlias;
+  Result.Shader := nil;
+  Result.Looper := nil;
+  Result.Quality := kFilterNone;
+end;
+
+function TPaintFlags.HasShader: Boolean;
+begin
+  Result := Shader <> nil;
+end;
+
+function TPaintFlags.NothingToDraw: Boolean;
+begin
+  if Looper <> nil then
+    Exit(False);
+  case Paint.BlendMode of
+    kSkBlendSrcOver, kSkBlendSrcATop, kSkBlendDstOut, kSkBlendDstOver, kSkBlendPlus:
+      Result := Paint.Color.A = 0;
+    kSkBlendDst:
+      Result := True;
+  else
+    Result := False;
+  end;
+end;
+
+function TPaintFlags.SupportsFoldingAlpha: Boolean;
+begin
+  Result := (Paint.BlendMode = kSkBlendSrcOver) and (Looper = nil);
+end;
+
+{ ---- shaders ----------------------------------------------------------------------- }
+
+type
+  TPlainPaintShader = class(TInterfacedObject, IPaintShader)
+  private
+    FShader: ISkShader;
+  public
+    constructor Create(const Shader: ISkShader);
+    function Resolve(const CTM: TSkMatrix; Quality: TFilterQuality): ISkShader;
+  end;
+
+  TTiledPaintShader = class(TInterfacedObject)
+  private
+    FTileX, FTileY: TSkTileMode;
+    FLocal: TSkMatrix;
+  end;
+
+  TImagePaintShader = class(TTiledPaintShader, IPaintShader)
+  private
+    FImage: TPaintImage;
+  public
+    function Resolve(const CTM: TSkMatrix; Quality: TFilterQuality): ISkShader;
+  end;
+
+  TRecordPaintShader = class(TTiledPaintShader, IPaintShader)
+  private
+    FRecord: IPaintRecord;
+    FTile: TSkRect;
+    { the last one that was made }
+    FImage: ISkImage;
+    FScaleX, FScaleY: Single;
+  public
+    function Resolve(const CTM: TSkMatrix; Quality: TFilterQuality): ISkShader;
+  end;
+
+constructor TPlainPaintShader.Create(const Shader: ISkShader);
+begin
+  inherited Create;
+  FShader := Shader;
+end;
+
+function TPlainPaintShader.Resolve(const CTM: TSkMatrix; Quality: TFilterQuality): ISkShader;
+begin
+  Result := FShader;
+end;
+
+function TImagePaintShader.Resolve(const CTM: TSkMatrix; Quality: TFilterQuality): ISkShader;
+begin
+  Result := CreatePaintImageShader(FImage, FTileX, FTileY, FLocal, CTM, Quality);
+end;
+
+function TRecordPaintShader.Resolve(const CTM: TSkMatrix; Quality: TFilterQuality): ISkShader;
+const
+  kMaxTileArea = 2048 * 2048;
+var
+  Total, Rest, Fit, Local: TSkMatrix;
+  SX, SY, Width, Height, Area, Shrink: Single;
+  TileWidth, TileHeight: LongInt;
+  Bitmap: TSkBitmap;
+  Canvas: TSkCanvas;
+  Sampling: TSkSampling;
+begin
+  Total := TSkMatrix.Concat(CTM, FLocal);
+  if not Total.DecomposeScale(SX, SY, Rest) then
+  begin
+    Area := Abs(Single(Total.ScaleX * Total.ScaleY) - Single(Total.SkewX * Total.SkewY));
+    SX := 1;
+    if SkIsFinite(Area) and not SkNearlyZero(Area) then
+      SX := Sqrt(Area);
+    SY := SX;
+  end;
+  Width := SX * FTile.Width;
+  Height := SY * FTile.Height;
+  Area := Width * Height;
+  if Area > kMaxTileArea then
+  begin
+    Shrink := Sqrt(Single(kMaxTileArea / Area));
+    Width := Width * Shrink;
+    Height := Height * Shrink;
+  end;
+  TileWidth := SkCeilToInt(Width);
+  TileHeight := SkCeilToInt(Height);
+  if (TileWidth <= 0) or (TileHeight <= 0) then
+    Exit(nil);
+  SX := TileWidth / FTile.Width;
+  SY := TileHeight / FTile.Height;
+  if (FImage = nil) or (SX <> FScaleX) or (SY <> FScaleY) then
+  begin
+    Bitmap.Allocate(TileWidth, TileHeight, kSkRGBA);
+    Canvas := TSkCanvas.Create(Bitmap.Pixmap);
+    if TSkMatrix.RectToRect(TSkRect.MakeWH(FTile.Width, FTile.Height), TSkRect.MakeWH(TileWidth, TileHeight),
+      kSkFillScaleToFit, Fit) then
+      Canvas.Concat(Fit);
+    Canvas.Translate(-FTile.Left, -FTile.Top);
+    FRecord.Playback(Canvas, True);
+    Canvas.Free;
+    FImage := SkMakeImage(Bitmap);
+    FScaleX := SX;
+    FScaleY := SY;
+  end;
+  Local := TSkMatrix.Concat(FLocal, TSkMatrix.Scale(Single(1) / SX, Single(1) / SY));
+  Sampling := TSkSampling.Make(SamplingFor(Quality, False).Filter);
+  Result := SkMakeImageShader(FImage, FTileX, FTileY, Sampling, Local);
+end;
+
+function MakePaintShader(const Shader: ISkShader): IPaintShader;
+begin
+  Result := nil;
+  if Shader <> nil then
+    Result := TPlainPaintShader.Create(Shader);
+end;
+
+function MakeImagePaintShader(Image: TPaintImage; TileX, TileY: TSkTileMode;
+  const Local: TSkMatrix): IPaintShader;
+var
+  S: TImagePaintShader;
+begin
+  S := TImagePaintShader.Create;
+  S.FImage := Image;
+  S.FTileX := TileX;
+  S.FTileY := TileY;
+  S.FLocal := Local;
+  Result := S;
+end;
+
+function MakeRecordPaintShader(const Rec: IPaintRecord; const Tile: TSkRect;
+  TileX, TileY: TSkTileMode; const Local: TSkMatrix): IPaintShader;
+var
+  S: TRecordPaintShader;
+begin
+  S := TRecordPaintShader.Create;
+  S.FRecord := Rec;
+  S.FTile := Tile;
+  S.FTileX := TileX;
+  S.FTileY := TileY;
+  S.FLocal := Local;
+  Result := S;
+end;
+
+{ ---- drawing with flags ------------------------------------------------------------ }
+
+constructor TPaintOpWithFlags.Create(const Flags: TPaintFlags);
+begin
+  inherited Create;
+  FFlags := Flags;
+  FKind := kDrawOp;
+end;
+
+procedure TPaintOpWithFlags.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
+begin
+  RasterWithAlpha(Canvas, IsPattern, 1);
+end;
+
+{ a line that isn't smooth, but thinner than a pixel, becomes a paler one, or smooth }
+procedure AdjustStroke(var Paint: TSkPaint; const CTM: TSkMatrix);
+var
+  SX, SY: Single;
+  Rest: TSkMatrix;
+begin
+  if Paint.AntiAlias or (Paint.Style = kSkFill) or (Paint.StrokeWidth = 0) or
+    not CTM.DecomposeScale(SX, SY, Rest) then
+    Exit;
+  SX := Paint.StrokeWidth * SX;
+  SY := Paint.StrokeWidth * SY;
+  if (SX >= 1) and (SY >= 1) then
+    Exit;
+  if (Paint.StrokeCap = kSkButtCap) and (Paint.StrokeJoin = kSkMiterJoin) and (SX < 1) and (SY < 1) then
+  begin
+    Paint.StrokeWidth := 0;
+    Paint.Color.A := Paint.Color.A * Single(Sqrt(Single(SX * SY)));
+  end
+  else
+    Paint.AntiAlias := True;
+end;
+
+procedure TPaintOpWithFlags.RasterWithAlpha(Canvas: TSkCanvas; IsPattern: Boolean; Alpha: Single);
+var
+  Paint, Layered: TSkPaint;
+  I: LongInt;
+  M: TSkM44;
+begin
+  Paint := FFlags.Paint;
+  if Alpha <> 1 then
+    Paint.Color.A := Paint.Color.A * Alpha;
+  if FFlags.Shader <> nil then
+  begin
+    Paint.Shader := FFlags.Shader.Resolve(Canvas.Draw.CTM, FFlags.Quality);
+    if Paint.Shader = nil then
+      Exit;
+  end;
+  AdjustStroke(Paint, Canvas.Draw.CTM);
+  if FFlags.Looper = nil then
+  begin
+    RasterWithPaint(Canvas, IsPattern, Paint);
+    Exit;
+  end;
+  for I := High(FFlags.Looper) downto 0 do
+  begin
+    Canvas.Save;
+    Layered := Paint;
+    if not FFlags.Looper[I].IsUnmodified then
+    begin
+      if FFlags.Looper[I].OverridesAlpha then
+        Layered.Color.A := 1;
+      if FFlags.Looper[I].BlurSigma > 0 then
+        Layered.Blur := TSkMaskBlur.Make(FFlags.Looper[I].BlurSigma, not FFlags.Looper[I].IsPostTransform);
+      Alpha := Layered.Color.A;
+      Layered.Color := FFlags.Looper[I].Color;
+      Layered.Color.A := Layered.Color.A * Alpha;
+      Layered.Shader := nil;
+    end;
+    if FFlags.Looper[I].IsPostTransform then
+    begin
+      M := Canvas.CTM;
+      M.PostTranslate(FFlags.Looper[I].Offset.X, FFlags.Looper[I].Offset.Y);
+      Canvas.SetMatrix(M);
+    end
+    else
+      Canvas.Translate(FFlags.Looper[I].Offset.X, FFlags.Looper[I].Offset.Y);
+    RasterWithPaint(Canvas, IsPattern, Layered);
+    Canvas.Restore;
+  end;
+end;
+
+{ ---- the steps --------------------------------------------------------------------- }
+
+type
+  TSaveOp = class(TPaintOp)
+  protected
+    procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+  end;
+
+  TRestoreOp = class(TPaintOp)
+  protected
+    procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+  end;
+
+  TLayerOp = class(TPaintOp)
+  private
+    FHasBounds: Boolean;
+    FBounds: TSkRect;
+    function BoundsHint: PSkRect;
+  public
+    constructor Create(Bounds: PSkRect);
+  end;
+
+  TSaveLayerOp = class(TLayerOp)
+  private
+    FFlags: TPaintFlags;
+  protected
+    procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+  end;
+
+  TSaveLayerAlphaOp = class(TLayerOp)
+  private
+    FAlpha: Single;
+  protected
+    procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+  end;
+
+  TPairOp = class(TPaintOp)
+  private
+    FX, FY: Single;
+  public
+    constructor Create(X, Y: Single);
+  end;
+
+  TTranslateOp = class(TPairOp)
+  protected
+    procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+  end;
+
+  TScaleOp = class(TPairOp)
+  protected
+    procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+  end;
+
+  TConcatOp = class(TPaintOp)
+  private
+    FMatrix: TSkM44;
+  protected
+    procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+  end;
+
+  TClipRectOp = class(TPaintOp)
+  private
+    FRect: TSkRect;
+    FAntiAlias: Boolean;
+    FOp: TSkClipOp;
+  protected
+    procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+  end;
+
+  TClipRRectOp = class(TPaintOp)
+  private
+    FRRect: TSkRRect;
+    FAntiAlias: Boolean;
+    FOp: TSkClipOp;
+  protected
+    procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+  end;
+
+  TClipPathOp = class(TPaintOp)
+  private
+    FPath: TSkPath;
+    FAntiAlias: Boolean;
+    FOp: TSkClipOp;
+  protected
+    procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+  end;
+
+  TDrawColorOp = class(TPaintOp)
+  private
+    FColor: TSkColor4f;
+  protected
+    procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+  public
+    constructor Create(const Color: TSkColor4f);
+  end;
+
+  TDrawRectOp = class(TPaintOpWithFlags)
+  private
+    FRect: TSkRect;
+  protected
+    procedure RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint); override;
+  end;
+
+  TDrawOvalOp = class(TDrawRectOp)
+  protected
+    procedure RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint); override;
+  end;
+
+  TDrawRRectOp = class(TPaintOpWithFlags)
+  private
+    FRRect: TSkRRect;
+  protected
+    procedure RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint); override;
+  end;
+
+  TDrawDRRectOp = class(TDrawRRectOp)
+  private
+    FInner: TSkRRect;
+  protected
+    procedure RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint); override;
+  end;
+
+  TDrawPathOp = class(TPaintOpWithFlags)
+  private
+    FPath: TSkPath;
+  protected
+    procedure RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint); override;
+  end;
+
+  TDrawLineOp = class(TPaintOpWithFlags)
+  private
+    FA, FB: TSkPoint;
+  protected
+    procedure RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint); override;
+  end;
+
+  TDrawImageRectOp = class(TPaintOpWithFlags)
+  private
+    FImage: TPaintImage;
+    FSrc, FDst: TSkRect;
+    FIsStrict: Boolean;
+  protected
+    procedure RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint); override;
+  end;
+
+  TDrawTextOp = class(TPaintOpWithFlags)
+  private
+    FRuns: TGlyphRuns;
+    FOrigin: TSkPoint;
+  protected
+    procedure RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint); override;
+  end;
+
+  TDrawRecordOp = class(TPaintOp)
+  private
+    FRecord: IPaintRecord;
+    FKeepsState: Boolean;
+  protected
+    procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+  end;
+
+procedure TSaveOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
+begin
+  Canvas.Save;
+end;
+
+procedure TRestoreOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
+begin
+  Canvas.Restore;
+end;
+
+constructor TLayerOp.Create(Bounds: PSkRect);
+begin
+  inherited Create;
+  FHasBounds := Bounds <> nil;
+  if FHasBounds then
+    FBounds := Bounds^;
+end;
+
+function TLayerOp.BoundsHint: PSkRect;
+begin
+  Result := nil;
+  if FHasBounds then
+    Result := @FBounds;
+end;
+
+procedure TSaveLayerOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
+begin
+  Canvas.SaveLayer(BoundsHint, FFlags.Paint);
+end;
+
+procedure TSaveLayerAlphaOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
+begin
+  Canvas.SaveLayer(BoundsHint, FAlpha);
+end;
+
+constructor TPairOp.Create(X, Y: Single);
+begin
+  inherited Create;
+  FX := X;
+  FY := Y;
+end;
+
+procedure TTranslateOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
+begin
+  Canvas.Translate(FX, FY);
+end;
+
+procedure TScaleOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
+begin
+  Canvas.Scale(FX, FY);
+end;
+
+procedure TConcatOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
+begin
+  Canvas.Concat(FMatrix);
+end;
+
+procedure TClipRectOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
+begin
+  Canvas.ClipRect(FRect, FAntiAlias, FOp);
+end;
+
+procedure TClipRRectOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
+begin
+  Canvas.ClipRRect(FRRect, FAntiAlias, FOp);
+end;
+
+procedure TClipPathOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
+begin
+  Canvas.ClipPath(FPath, FAntiAlias, FOp);
+end;
+
+constructor TDrawColorOp.Create(const Color: TSkColor4f);
+begin
+  inherited Create;
+  FColor := Color;
+  FKind := kDrawColorOp;
+end;
+
+procedure TDrawColorOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
+var
+  Paint: TSkPaint;
+begin
+  Paint.Color := FColor;
+  Canvas.DrawPaint(Paint);
+end;
+
+procedure TDrawRectOp.RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint);
+begin
+  Canvas.DrawRect(FRect, Paint);
+end;
+
+procedure TDrawOvalOp.RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint);
+begin
+  Canvas.DrawOval(FRect, Paint);
+end;
+
+procedure TDrawRRectOp.RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint);
+begin
+  Canvas.DrawRRect(FRRect, Paint);
+end;
+
+procedure TDrawDRRectOp.RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint);
+begin
+  Canvas.DrawDRRect(FRRect, FInner, Paint);
+end;
+
+procedure TDrawPathOp.RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint);
+begin
+  Canvas.DrawPath(FPath, Paint);
+end;
+
+procedure TDrawLineOp.RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint);
+begin
+  Canvas.DrawLine(FA, FB, Paint);
+end;
+
+{ in a pattern pictures are not made smaller beforehand }
+function PatternSampling(Quality: TFilterQuality; const CTM: TSkMatrix; const Src, Dst: TSkRect): TSkSampling;
+var
+  M, Rest: TSkMatrix;
+  SX, SY: Single;
+begin
+  if not TSkMatrix.RectToRect(Src, Dst, kSkFillScaleToFit, M) then
+    M := TSkMatrix.Identity;
+  M := TSkMatrix.Concat(CTM, M);
+  Result := SamplingFor(Quality, M.DecomposeScale(SX, SY, Rest) and (SX > 1) and (SY > 1));
+end;
+
+procedure TDrawImageRectOp.RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint);
+var
+  Draw: TSkDraw;
+begin
+  Draw := Canvas.Draw;
+  if not IsPattern then
+    DrawPaintImageRect(Draw, FImage, FSrc, FDst, FFlags.Quality, Paint, FIsStrict)
+  else if FImage.Image <> nil then
+    Draw.DrawImageRect(FImage.Image, FSrc, FDst, PatternSampling(FFlags.Quality, Draw.CTM, FSrc, FDst), Paint,
+      FIsStrict);
+end;
+
+procedure TDrawTextOp.RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint);
+var
+  I: LongInt;
+begin
+  for I := 0 to High(FRuns) do
+    Canvas.DrawGlyphs(FRuns[I].Font, Pointer(FRuns[I].Glyphs), Pointer(FRuns[I].Positions),
+      Length(FRuns[I].Glyphs), FOrigin, Paint);
+end;
+
+procedure TDrawRecordOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
+begin
+  FRecord.Playback(Canvas, IsPattern, FKeepsState);
+end;
+
+{ ---- making them ------------------------------------------------------------------- }
+
+function MakeSaveOp: TPaintOp;
+begin
+  Result := TSaveOp.Create;
+end;
+
+function MakeRestoreOp: TPaintOp;
+begin
+  Result := TRestoreOp.Create;
+  Result.FKind := kRestoreOp;
+end;
+
+function MakeTranslateOp(DX, DY: Single): TPaintOp;
+begin
+  Result := TTranslateOp.Create(DX, DY);
+end;
+
+function MakeConcatOp(const M: TSkM44): TPaintOp;
+var
+  Op: TConcatOp;
+begin
+  Op := TConcatOp.Create;
+  Op.FMatrix := M;
+  Result := Op;
+end;
+
+function MakeClipRectOp(const R: TSkRect; AntiAlias: Boolean; AOp: TSkClipOp): TPaintOp;
+var
+  Op: TClipRectOp;
+begin
+  Op := TClipRectOp.Create;
+  Op.FRect := R;
+  Op.FAntiAlias := AntiAlias;
+  Op.FOp := AOp;
+  Result := Op;
+end;
+
+function MakeClipRRectOp(const R: TSkRRect; AntiAlias: Boolean; AOp: TSkClipOp): TPaintOp;
+var
+  Op: TClipRRectOp;
+begin
+  Op := TClipRRectOp.Create;
+  Op.FRRect := R;
+  Op.FAntiAlias := AntiAlias;
+  Op.FOp := AOp;
+  Result := Op;
+end;
+
+function MakeClipPathOp(const Path: TSkPath; AntiAlias: Boolean; AOp: TSkClipOp): TPaintOp;
+var
+  Op: TClipPathOp;
+begin
+  Op := TClipPathOp.Create;
+  Op.FPath := Path;
+  Op.FAntiAlias := AntiAlias;
+  Op.FOp := AOp;
+  Result := Op;
+end;
+
+function MakeSaveLayerOp(Bounds: PSkRect; const Flags: TPaintFlags): TPaintOp;
+var
+  Op: TSaveLayerOp;
+begin
+  Op := TSaveLayerOp.Create(Bounds);
+  Op.FFlags := Flags;
+  Result := Op;
+end;
+
+function MakeSaveLayerAlphaOp(Bounds: PSkRect; Alpha: Single): TPaintOp;
+var
+  Op: TSaveLayerAlphaOp;
+begin
+  Op := TSaveLayerAlphaOp.Create(Bounds);
+  Op.FAlpha := Alpha;
+  Op.FKind := kSaveLayerAlphaOp;
+  Result := Op;
+end;
+
+function MakeDrawRecordOp(const Rec: IPaintRecord; KeepsState: Boolean): TPaintOp;
+var
+  Op: TDrawRecordOp;
+begin
+  Op := TDrawRecordOp.Create;
+  Op.FRecord := Rec;
+  Op.FKeepsState := KeepsState;
+  Op.FKind := kDrawRecordOp;
+  Result := Op;
+end;
+
+{ ---- TPaintOpBuffer ---------------------------------------------------------------- }
+
+destructor TPaintOpBuffer.Destroy;
+var
+  I: LongInt;
+begin
+  for I := 0 to FCount - 1 do
+    FOps[I].Free;
+  inherited;
+end;
+
+function TPaintOpBuffer.Buffer: TPaintOpBuffer;
+begin
+  Result := Self;
+end;
+
+function TPaintOpBuffer.GetOp(Index: LongInt): TPaintOp;
+begin
+  Result := FOps[Index];
+end;
+
+procedure TPaintOpBuffer.Push(Op: TPaintOp);
+begin
+  if FCount = Length(FOps) then
+    SetLength(FOps, FCount * 2 + 4);
+  FOps[FCount] := Op;
+  Inc(FCount);
+end;
+
+{ the only thing that Op draws, or nil if it draws none or more }
+function SingleDrawingOp(Op: TPaintOp): TPaintOp;
+begin
+  while Op.Kind = kDrawRecordOp do
+  begin
+    if TDrawRecordOp(Op).FRecord.Buffer.Count <> 1 then
+      Exit(nil);
+    Op := TDrawRecordOp(Op).FRecord.Buffer[0];
+  end;
+  Result := Op;
+  if Op.Kind < kDrawColorOp then
+    Result := nil;
+end;
+
+procedure TPaintOpBuffer.PlaybackSome(Canvas: TSkCanvas; IsPattern, KeepsState: Boolean;
+  Indices: PLongInt; IndexCount: LongInt);
+var
+  I, Last, SaveCount: LongInt;
+  Op, Drawing: TPaintOp;
+  Color: TSkColor4f;
+  Paint: TSkPaint;
+
+  { nil at the end }
+  function Peek(Ahead: LongInt): TPaintOp;
+  begin
+    if I + Ahead >= Last then
+      Result := nil
+    else if Indices = nil then
+      Result := FOps[I + Ahead]
+    else
+      Result := FOps[Indices[I + Ahead]];
+  end;
+
+  { a layer with only one thing is not needed }
+  function Fold: Boolean;
+  var
+    Second, Third: TPaintOp;
+  begin
+    Result := False;
+    Second := Peek(1);
+    if Second = nil then
+      Exit;
+    if Second.Kind = kRestoreOp then
+    begin
+      Inc(I, 2);
+      Exit(True);
+    end;
+    Third := Peek(2);
+    if (Third = nil) or (Third.Kind <> kRestoreOp) then
+      Exit;
+    Drawing := SingleDrawingOp(Second);
+    if Drawing = nil then
+      Exit;
+    if (Drawing.Kind = kDrawOp) and TPaintOpWithFlags(Drawing).FFlags.SupportsFoldingAlpha then
+      TPaintOpWithFlags(Drawing).RasterWithAlpha(Canvas, IsPattern, TSaveLayerAlphaOp(Op).FAlpha)
+    else if Drawing.Kind = kDrawColorOp then
+    begin
+      Color := TDrawColorOp(Drawing).FColor;
+      Color.A := TSaveLayerAlphaOp(Op).FAlpha * Color.A;
+      Paint.Color := Color;
+      Canvas.DrawPaint(Paint);
+    end
+    else
+      Exit;
+    Inc(I, 3);
+    Result := True;
+  end;
+
+begin
+  Last := FCount;
+  if Indices <> nil then
+    Last := IndexCount;
+  if Last = 0 then
+    Exit;
+  SaveCount := Canvas.SaveCount;
+  if KeepsState then
+    Canvas.Save;
+  I := 0;
+  while I < Last do
+  begin
+    Op := Peek(0);
+    if (Op.Kind = kSaveLayerAlphaOp) and Fold then
+      Continue;
+    Op.Raster(Canvas, IsPattern);
+    Inc(I);
+  end;
+  if KeepsState then
+    Canvas.RestoreToCount(SaveCount);
+end;
+
+procedure TPaintOpBuffer.Playback(Canvas: TSkCanvas; IsPattern, KeepsState: Boolean);
+begin
+  PlaybackSome(Canvas, IsPattern, KeepsState, nil, 0);
+end;
+
+{ ---- TPaintRecorder ---------------------------------------------------------------- }
+
+constructor TPaintRecorder.Create;
+begin
+  inherited Create;
+  Finish;
+end;
+
+destructor TPaintRecorder.Destroy;
+begin
+  FHold := nil;
+  inherited;
+end;
+
+function TPaintRecorder.IsEmpty: Boolean;
+begin
+  Result := FBuffer.Count = 0;
+end;
+
+function TPaintRecorder.Finish: IPaintRecord;
+begin
+  Result := FHold;
+  FBuffer := TPaintOpBuffer.Create;
+  FHold := FBuffer;
+  FSaveCount := 1;
+end;
+
+procedure TPaintRecorder.Save;
+begin
+  Inc(FSaveCount);
+  FBuffer.Push(MakeSaveOp);
+end;
+
+procedure TPaintRecorder.SaveLayer(Bounds: PSkRect; const Flags: TPaintFlags);
+begin
+  Inc(FSaveCount);
+  FBuffer.Push(MakeSaveLayerOp(Bounds, Flags));
+end;
+
+procedure TPaintRecorder.SaveLayerAlpha(Bounds: PSkRect; Alpha: Single);
+begin
+  Inc(FSaveCount);
+  FBuffer.Push(MakeSaveLayerAlphaOp(Bounds, Alpha));
+end;
+
+procedure TPaintRecorder.Restore;
+begin
+  Dec(FSaveCount);
+  FBuffer.Push(MakeRestoreOp);
+end;
+
+procedure TPaintRecorder.RestoreToCount(Count: LongInt);
+begin
+  while FSaveCount > Count do
+    Restore;
+end;
+
+procedure TPaintRecorder.Translate(DX, DY: Single);
+begin
+  FBuffer.Push(MakeTranslateOp(DX, DY));
+end;
+
+procedure TPaintRecorder.Scale(SX, SY: Single);
+begin
+  FBuffer.Push(TScaleOp.Create(SX, SY));
+end;
+
+procedure TPaintRecorder.Concat(const M: TSkM44);
+begin
+  FBuffer.Push(MakeConcatOp(M));
+end;
+
+procedure TPaintRecorder.Concat(const M: TSkMatrix);
+begin
+  FBuffer.Push(MakeConcatOp(TSkM44.Make(M)));
+end;
+
+procedure TPaintRecorder.ClipRect(const R: TSkRect; AntiAlias: Boolean; Op: TSkClipOp);
+begin
+  FBuffer.Push(MakeClipRectOp(R, AntiAlias, Op));
+end;
+
+procedure TPaintRecorder.ClipRRect(const R: TSkRRect; AntiAlias: Boolean; Op: TSkClipOp);
+begin
+  { as cc does it }
+  if R.IsRect then
+    ClipRect(R.Rect, AntiAlias, Op)
+  else
+    FBuffer.Push(MakeClipRRectOp(R, AntiAlias, Op));
+end;
+
+procedure TPaintRecorder.ClipPath(const Path: TSkPath; AntiAlias: Boolean; Op: TSkClipOp);
+begin
+  FBuffer.Push(MakeClipPathOp(Path, AntiAlias, Op));
+end;
+
+procedure TPaintRecorder.DrawColor(const Color: TSkColor4f);
+begin
+  FBuffer.Push(TDrawColorOp.Create(Color));
+end;
+
+procedure TPaintRecorder.DrawRect(const R: TSkRect; const Flags: TPaintFlags);
+var
+  Op: TDrawRectOp;
+begin
+  Op := TDrawRectOp.Create(Flags);
+  Op.FRect := R;
+  FBuffer.Push(Op);
+end;
+
+procedure TPaintRecorder.DrawRRect(const R: TSkRRect; const Flags: TPaintFlags);
+var
+  Op: TDrawRRectOp;
+begin
+  Op := TDrawRRectOp.Create(Flags);
+  Op.FRRect := R;
+  FBuffer.Push(Op);
+end;
+
+procedure TPaintRecorder.DrawDRRect(const Outer, Inner: TSkRRect; const Flags: TPaintFlags);
+var
+  Op: TDrawDRRectOp;
+begin
+  if Outer.IsEmpty then
+    Exit;
+  if Inner.IsEmpty then
+  begin
+    DrawRRect(Outer, Flags);
+    Exit;
+  end;
+  Op := TDrawDRRectOp.Create(Flags);
+  Op.FRRect := Outer;
+  Op.FInner := Inner;
+  FBuffer.Push(Op);
+end;
+
+procedure TPaintRecorder.DrawOval(const R: TSkRect; const Flags: TPaintFlags);
+var
+  Op: TDrawOvalOp;
+begin
+  Op := TDrawOvalOp.Create(Flags);
+  Op.FRect := R;
+  FBuffer.Push(Op);
+end;
+
+procedure TPaintRecorder.DrawPath(const Path: TSkPath; const Flags: TPaintFlags);
+var
+  Op: TDrawPathOp;
+begin
+  Op := TDrawPathOp.Create(Flags);
+  Op.FPath := Path;
+  FBuffer.Push(Op);
+end;
+
+procedure TPaintRecorder.DrawLine(const A, B: TSkPoint; const Flags: TPaintFlags; AsPath: Boolean);
+var
+  Op: TDrawLineOp;
+begin
+  if AsPath then
+  begin
+    DrawPath(TSkPath.MakeLine(A, B), Flags);
+    Exit;
+  end;
+  Op := TDrawLineOp.Create(Flags);
+  Op.FA := A;
+  Op.FB := B;
+  FBuffer.Push(Op);
+end;
+
+procedure TPaintRecorder.DrawImageRect(Image: TPaintImage; const Src, Dst: TSkRect;
+  const Flags: TPaintFlags; IsStrict: Boolean);
+var
+  Op: TDrawImageRectOp;
+begin
+  Op := TDrawImageRectOp.Create(Flags);
+  Op.FImage := Image;
+  Op.FSrc := Src;
+  Op.FDst := Dst;
+  Op.FIsStrict := IsStrict;
+  FBuffer.Push(Op);
+end;
+
+procedure TPaintRecorder.DrawText(const Runs: TGlyphRuns; X, Y: Single; const Flags: TPaintFlags);
+var
+  Op: TDrawTextOp;
+begin
+  Op := TDrawTextOp.Create(Flags);
+  Op.FRuns := Runs;
+  Op.FOrigin := TSkPoint.Make(X, Y);
+  Op.FKind := kDrawTextOp;
+  FBuffer.Push(Op);
+end;
+
+procedure TPaintRecorder.DrawRecord(const Rec: IPaintRecord; KeepsState: Boolean);
+begin
+  if (Rec <> nil) and (Rec.Buffer.Count > 0) then
+    FBuffer.Push(MakeDrawRecordOp(Rec, KeepsState));
+end;
+
+{ ---- TDisplayItemList -------------------------------------------------------------- }
+
+constructor TDisplayItemList.Create;
+begin
+  inherited Create;
+  FBuffer := TPaintOpBuffer.Create;
+  FHold := FBuffer;
+end;
+
+function TDisplayItemList.RectCount: LongInt;
+begin
+  Result := Length(FVisualRects);
+end;
+
+procedure TDisplayItemList.Push(Op: TPaintOp);
+begin
+  FBuffer.Push(Op);
+end;
+
+procedure TDisplayItemList.Grow(const R: TRect);
+begin
+  if FBegins <> nil then
+    FVisualRects[FBegins[High(FBegins)].First].Union(R);
+end;
+
+procedure TDisplayItemList.EndPaintOfUnpaired(const VisualRect: TRect);
+var
+  I, First: LongInt;
+begin
+  First := RectCount;
+  if First = FBuffer.Count then
+    Exit;
+  SetLength(FVisualRects, FBuffer.Count);
+  for I := First to High(FVisualRects) do
+    FVisualRects[I] := VisualRect;
+  Grow(VisualRect);
+end;
+
+procedure TDisplayItemList.EndPaintOfPairedBegin;
+var
+  I, First: LongInt;
+begin
+  SetLength(FBegins, Length(FBegins) + 1);
+  First := RectCount;
+  FBegins[High(FBegins)].First := First;
+  FBegins[High(FBegins)].Count := FBuffer.Count - First;
+  SetLength(FVisualRects, FBuffer.Count);
+  for I := First to High(FVisualRects) do
+    FVisualRects[I] := Default(TRect);
+end;
+
+procedure TDisplayItemList.EndPaintOfPairedEnd;
+var
+  B: TPairedBegin;
+  R: TRect;
+  I, First: LongInt;
+begin
+  B := FBegins[High(FBegins)];
+  SetLength(FBegins, Length(FBegins) - 1);
+  R := FVisualRects[B.First];
+  for I := 1 to B.Count - 1 do
+    FVisualRects[B.First + I] := R;
+  First := RectCount;
+  SetLength(FVisualRects, FBuffer.Count);
+  for I := First to High(FVisualRects) do
+    FVisualRects[I] := R;
+  Grow(R);
+end;
+
+procedure TDisplayItemList.UpdateSaveLayerBounds(Op: TPaintOp; const Bounds: TSkRect);
+begin
+  (Op as TLayerOp).FHasBounds := True;
+  (Op as TLayerOp).FBounds := Bounds;
+end;
+
+procedure TDisplayItemList.Raster(Canvas: TSkCanvas);
+var
+  Bounds: TSkIRect;
+  Inverse: TSkMatrix;
+  R: TSkRect;
+  Shown: TRect;
+  Indices: array of LongInt;
+  I, Count: LongInt;
+begin
+  Bounds := Canvas.DeviceClipBounds;
+  if Bounds.IsEmpty or not Canvas.CTM.AsM33.Invert(Inverse) then
+    Exit;
+  { some smooth edges reach a pixel further }
+  R := Inverse.MapRect(TSkRect.Make(Bounds.MakeOutset(1, 1)));
+  Shown := ToEnclosingRect(TRectF.Create(R.Left, R.Top, R.Width, R.Height));
+  Indices := nil;
+  SetLength(Indices, RectCount + 1);
+  Count := 0;
+  for I := 0 to RectCount - 1 do
+    if FVisualRects[I].Intersects(Shown) then
+    begin
+      Indices[Count] := I;
+      Inc(Count);
+    end;
+  if Count > 0 then
+    FBuffer.PlaybackSome(Canvas, False, True, Pointer(Indices), Count);
+end;
+
+end.

@@ -4,7 +4,7 @@
   licences/skia.txt.
 
   What is different here:
-  - a paint is a plain record; the only path effects are dashes;
+  - a paint is a plain record; the only path effects are dashes, and the only mask filters blurs;
   - blenders of one's own are left out. }
 unit skia.paint;
 
@@ -12,7 +12,7 @@ unit skia.paint;
 
 interface
 
-uses skia.blend_mode, skia.color, skia.dash, skia.scan_hair, skia.shader, skia.stroke;
+uses skia.blend_mode, skia.color, skia.dash, skia.mask_blur, skia.scan_hair, skia.shader, skia.stroke;
 
 type
   TSkPaintStyle = (kSkFill, kSkStroke, kSkStrokeAndFill);
@@ -28,6 +28,8 @@ type
     Dash: TSkDash;
     { colours for places, in place of Color, of which only alpha counts then }
     Shader: ISkShader;
+    { soft edges }
+    Blur: TSkMaskBlur;
     class operator Initialize(var P: TSkPaint);
     { from 0 to 255, as the colour has it }
     function Alpha: Byte;

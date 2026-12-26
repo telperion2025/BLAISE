@@ -50,6 +50,8 @@ type
     function IsOpaque: Boolean;
     { one colour }
     function IsConstant: Boolean;
+    { about how light it is, for letters. False if that is not known }
+    function AsLuminanceColor(out C: TSkColor4f): Boolean;
     { adds steps that give colours multiplied by alpha. False if nothing is to be drawn }
     function AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
       const Matrix: TSkMatrixRec): Boolean;
@@ -62,6 +64,7 @@ type
   public
     function IsOpaque: Boolean; virtual;
     function IsConstant: Boolean; virtual;
+    function AsLuminanceColor(out C: TSkColor4f): Boolean; virtual;
     function AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
       const Matrix: TSkMatrixRec): Boolean; virtual; abstract;
     function MakeContext(const Matrix: TSkMatrix; Alpha: Byte): TSkShaderContext; virtual;
@@ -142,6 +145,12 @@ end;
 
 function TSkShader.IsOpaque: Boolean;
 begin
+  Result := False;
+end;
+
+function TSkShader.AsLuminanceColor(out C: TSkColor4f): Boolean;
+begin
+  C := Default(TSkColor4f);
   Result := False;
 end;
 

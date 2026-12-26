@@ -16,6 +16,10 @@ type
   { points on their own, each two joined, or all of them }
   TSkPointMode = (kSkPoints, kSkLines, kSkPolygon);
 
+  { what is drawn on a surface of one byte: colours like anywhere else; how much of each pixel is
+    covered; or that, added to what is covered already }
+  TSkMaskMode = (kSkNoMask, kSkCoverageMask, kSkGlyphMask);
+
   TSkDraw = record
   private
     procedure DrawDevPath(const Raw: TSkPathRaw; const Paint: TSkPaint; DoFill: Boolean);
@@ -30,6 +34,10 @@ type
     Dst: TSkPixmap;
     CTM: TSkMatrix;
     Clip: PSkRasterClip;
+    MaskMode: TSkMaskMode;
+    class operator Initialize(var D: TSkDraw);
+    { to be freed by the caller }
+    function CreateBlitter(const Paint: TSkPaint): TSkBlitter;
     procedure DrawPaint(const Paint: TSkPaint);
     procedure DrawRect(const R: TSkRect; const Paint: TSkPaint);
     procedure DrawRRect(const R: TSkRRect; const Paint: TSkPaint);
@@ -39,6 +47,8 @@ type
       at the edges, even where pixels are mixed. Only alpha of Paint counts }
     procedure DrawImageRect(const Image: ISkImage; const Src, R: TSkRect;
       const Sampling: TSkSampling; const Paint: TSkPaint; IsStrict: Boolean);
+    { all of Image, pixel by pixel, whatever CTM is. X and Y are pixels of the device }
+    procedure DrawLayer(const Image: ISkImage; X, Y: LongInt; const Paint: TSkPaint);
   end;
 
 { Src made as large as Dst is }
@@ -51,8 +61,8 @@ function SkFillPathWithPaint(const Src: TSkPath; const Paint: TSkPaint; out Dst:
 implementation
 
 uses
-  skia.argb32_blitter, skia.blend_mode, skia.color, skia.image_shader, skia.pipeline_blitter, skia.shader,
-  skia.sprite_blitter;
+  skia.a8_blitter, skia.argb32_blitter, skia.blend_mode, skia.color, skia.image_shader, skia.pipeline_blitter,
+  skia.shader, skia.sprite_blitter;
 
 type
   TRectKind = (kFillRect, kStrokeRect, kHairRect, kPathRect);
@@ -68,6 +78,8 @@ var
   IsSolid: Boolean;
   Context: TSkShaderContext;
 begin
+  if Draw.MaskMode <> kSkNoMask then
+    Exit(SkCreateA8Blitter(Draw.Dst, Draw.MaskMode = kSkCoverageMask));
   P := Paint;
   IsSolid := (P.Alpha = 255) and (P.Shader = nil);
   case P.BlendMode of
@@ -207,7 +219,7 @@ begin
   Style := Paint.Style;
   if (Style = kSkStrokeAndFill) and (Paint.StrokeWidth = 0) then
     Style := kSkFill;
-  if not Paint.Dash.IsNone or not M.RectStaysRect or (Style = kSkStrokeAndFill) then
+  if not Paint.Dash.IsNone or not Paint.Blur.IsNone or not M.RectStaysRect or (Style = kSkStrokeAndFill) then
     Result := kPathRect
   else if Style = kSkFill then
     Result := kFillRect
@@ -217,6 +229,17 @@ begin
     Result := kStrokeRect
   else
     Result := kPathRect;
+end;
+
+class operator TSkDraw.Initialize(var D: TSkDraw);
+begin
+  D.Clip := nil;
+  D.MaskMode := kSkNoMask;
+end;
+
+function TSkDraw.CreateBlitter(const Paint: TSkPaint): TSkBlitter;
+begin
+  Result := ChooseBlitter(Self, Paint, Default(TSkRect));
 end;
 
 procedure TSkDraw.DrawPaint(const Paint: TSkPaint);
@@ -301,7 +324,23 @@ begin
 end;
 
 procedure TSkDraw.DrawRRect(const R: TSkRRect; const Paint: TSkPaint);
+var
+  Coverage: Single;
+  Dev: TSkRRect;
+  Blitter: TSkBlitter;
+  IsDrawn: Boolean;
 begin
+  if Clip^.IsEmpty then
+    Exit;
+  if not Paint.Blur.IsNone and Paint.Dash.IsNone and (Paint.Style = kSkFill) and
+    not TreatAsHairline(Paint, CTM, Coverage) and R.Transform(CTM, Dev) then
+  begin
+    Blitter := ChooseBlitter(Self, Paint, R.Rect);
+    IsDrawn := Paint.Blur.DrawRRect(Dev, CTM, Clip^, Blitter);
+    Blitter.Free;
+    if IsDrawn then
+      Exit;
+  end;
   DrawPath(TSkPath.MakeRRect(R), Paint);
 end;
 
@@ -312,7 +351,9 @@ begin
   if TooBigForMath(Raw.Bounds) then
     Exit;
   Blitter := ChooseBlitter(Self, Paint, Raw.Bounds);
-  if not DoFill then
+  if not Paint.Blur.IsNone and Paint.Blur.DrawPath(Raw, CTM, Clip^, Blitter, DoFill) then
+    { done }
+  else if not DoFill then
     Clip^.HairPath(Raw, Blitter, Paint.StrokeCap, Paint.AntiAlias)
   else if Paint.AntiAlias then
     Clip^.AntiFillPath(Raw, Blitter)
@@ -365,7 +406,7 @@ var
   R, ClipBounds: TSkRect;
 begin
   Result := False;
-  if not Paint.Dash.IsNone then
+  if not Paint.Dash.IsNone or not Paint.Blur.IsNone then
     Exit;
   Radius := -1;
   if Paint.StrokeWidth = 0 then
@@ -555,6 +596,21 @@ begin
   WithShader := Paint;
   WithShader.Shader := SkMakeImageShader(Image, kSkTileClamp, kSkTileClamp, Sampling, TSkMatrix.Identity);
   DrawRectWith(TSkRect.MakeWH(P.Width, P.Height), WithShader, @Matrix, Shown);
+end;
+
+procedure TSkDraw.DrawLayer(const Image: ISkImage; X, Y: LongInt; const Paint: TSkPaint);
+var
+  Draw: TSkDraw;
+  Layer: TSkPaint;
+begin
+  Draw := Self;
+  Draw.CTM := TSkMatrix.Translate(X, Y);
+  Layer := Paint;
+  Layer.Style := kSkFill;
+  Layer.Dash := Default(TSkDash);
+  Layer.Blur.Sigma := 0;
+  Layer.AntiAlias := True;
+  Draw.DrawBitmap(Image, TSkMatrix.Identity, TSkRect.Make(Image.Pixmap.Bounds), Default(TSkSampling), Layer);
 end;
 
 function RectToRectOrIdentity(const Src, Dst: TSkRect): TSkMatrix;

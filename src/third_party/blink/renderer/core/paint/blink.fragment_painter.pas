@@ -1,0 +1,876 @@
+{ blink.fragment_painter - goes through a page that has been laid out, from the back to the front, and draws what is
+  there. After Chromium 150's core/paint/box_fragment_painter.cc, inline_box_fragment_painter.cc,
+  paint_layer_painter.cc, scoped_paint_state.cc, replaced_painter.cc and view_painter.cc. Copyright The Chromium
+  Authors and others, see licences/blink-apple.txt. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  LICENSE.
+  What is different here:
+  - the page is drawn once as a whole: nothing is kept for the next time, and nothing is left out because it is outside
+    of the window;
+  - boxes are in one piece, never spread over several pages or columns;
+  - no selection, no caret, no scrollbars, no links for printing, no colours forced by the system;
+  - masks, clip-path, filters, SVG and MathML are not there yet. }
+unit blink.fragment_painter;
+
+{$mode delphi}{$H+}
+
+interface
+
+uses
+  blink.layout_object, blink.image_resource, blink.layout_result, blink.paint_artifact;
+
+{ Fragment is that of all of View }
+procedure PaintPage(View: TLayoutView; Fragment: TPhysicalBoxFragment; Images: TImageLoader; Artifact: TPaintArtifact);
+
+implementation
+
+uses
+  gfx.geometry, gfx.transform, skia.blend_mode, cc.paint_op_buffer, blink.background_geometry, blink.box_border_painter,
+  blink.box_painter,
+  blink.box_decoration_painter, blink.color, blink.computed_style, blink.css_value_keywords, blink.fill_layer,
+  blink.font_metrics, blink.graphics_context, blink.layout_geometry, blink.layout_style, blink.layout_unit,
+  blink.outline_painter, blink.paint_layer, blink.paint_property_builder, blink.paint_property_nodes,
+  blink.replaced_painter, blink.text_direction, blink.text_painter;
+
+type
+  Kw = TCSSValueID;
+
+  { first the backgrounds of all blocks, then floats, then lines with all that is in them, then outlines. The ones
+    with Self and Descendants are for layers, which draw what is below them in between }
+  TPaintPhase = (kBlockBackgroundPhase, kSelfBlockBackgroundPhase, kDescendantBlockBackgroundsPhase, kFloatPhase,
+    kForegroundPhase, kOutlinePhase, kSelfOutlinePhase, kDescendantOutlinesPhase, kTextClipPhase);
+
+  TPagePainter = class
+  private
+    FView: TLayoutView;
+    FImages: TImageLoader;
+    FArtifact: TPaintArtifact;
+    FDecorations: TBoxDecorationPainter;
+    { while an item is drawn; or else nil }
+    FContext: TPaintRecorder;
+    { whose letters a background is clipped to: a box, or the item of an inline box in the lines of one }
+    FMaskBox: TPhysicalBoxFragment;
+    FMaskItem: LongInt;
+    FMaskOffset: TPhysicalOffset;
+    procedure BeginItem;
+    procedure EndItem(const VisualRect: TRect);
+    procedure PaintTextMask(const MaskRect: TRect);
+    procedure SetViewportFor(Box: TLayoutObject; Style: TComputedStyle);
+
+    procedure Paint(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase);
+    procedure PaintInPhase(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase);
+    procedure PaintObject(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase; const Offset: TPhysicalOffset);
+    procedure PaintReplacedObject(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase);
+    procedure PaintDecorations(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
+    procedure PaintBlockChildren(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase; const Offset: TPhysicalOffset);
+    procedure PaintLines(Container: TPhysicalBoxFragment; Phase: TPaintPhase; const Offset: TPhysicalOffset);
+    procedure PaintLineBackground(Container: TPhysicalBoxFragment; Line: TFragmentItem;
+      const Offset: TPhysicalOffset);
+    procedure PaintItems(Container: TPhysicalBoxFragment; First, Next: LongInt; Phase: TPaintPhase;
+      const Offset, ParentOffset: TPhysicalOffset);
+    procedure PaintBoxItem(Container: TPhysicalBoxFragment; Index: LongInt; Phase: TPaintPhase;
+      const Offset, ParentOffset: TPhysicalOffset);
+    procedure PaintInlineBox(Container: TPhysicalBoxFragment; Index: LongInt; Phase: TPaintPhase;
+      const Offset: TPhysicalOffset);
+    procedure PaintInlineDecorations(Container: TPhysicalBoxFragment; Index: LongInt; const Offset: TPhysicalOffset);
+    procedure PaintInlineOutline(Container: TPhysicalBoxFragment; Index: LongInt; const Offset: TPhysicalOffset);
+    procedure PaintFloats(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase);
+    procedure PaintFloatingItems(Container: TPhysicalBoxFragment; First, Next: LongInt; Phase: TPaintPhase);
+    procedure PaintOutlineOf(const Rects: TOutlineRects; Style: TComputedStyle);
+
+    procedure PaintViewBackground(Fragment: TPhysicalBoxFragment);
+    procedure PaintLayer(Layer: TPaintLayer);
+    procedure PaintLayerInPhase(Layer: TPaintLayer; Phase: TPaintPhase);
+  end;
+
+function ForDescendants(Phase: TPaintPhase): TPaintPhase;
+begin
+  case Phase of
+    kDescendantBlockBackgroundsPhase: Result := kBlockBackgroundPhase;
+    kDescendantOutlinesPhase: Result := kOutlinePhase;
+  else
+    Result := Phase;
+  end;
+end;
+
+function HasOwnLayer(Fragment: TPhysicalFragment): Boolean;
+var
+  Data: TObjectPaint;
+begin
+  if not Fragment.IsBox or (Fragment.LayoutObject = nil) then
+    Exit(False);
+  Data := PaintOf(Fragment.LayoutObject);
+  Result := (Data <> nil) and (Data.Layer <> nil);
+end;
+
+function IsVisible(Fragment: TPhysicalBoxFragment): Boolean;
+begin
+  if Fragment.IsHiddenForPaint then
+    Exit(False);
+  { cells of a row that is hidden can be visible, and show its background }
+  Result := (Fragment.Style.Visibility = Kw.kVisible)
+    or (Fragment.Style.Display in [TDisplay.kTableRowGroup, TDisplay.kTableRow, TDisplay.kTableColumn,
+      TDisplay.kTableColumnGroup]);
+end;
+
+{ --- items }
+
+procedure TPagePainter.BeginItem;
+begin
+  Assert(FContext = nil);
+  FContext := FArtifact.BeginItem;
+  FDecorations.Context := FContext;
+end;
+
+procedure TPagePainter.EndItem(const VisualRect: TRect);
+begin
+  FContext := nil;
+  FDecorations.Context := nil;
+  FArtifact.EndItem(VisualRect);
+end;
+
+procedure TPagePainter.PaintTextMask(const MaskRect: TRect);
+var
+  Item: TFragmentItem;
+begin
+  if FMaskItem < 0 then
+    PaintObject(FMaskBox, kTextClipPhase, FMaskOffset)
+  else
+  begin
+    Item := FMaskBox.Items.Items[FMaskItem];
+    PaintItems(FMaskBox, FMaskItem + 1, FMaskItem + Item.DescendantsCount, kTextClipPhase, FMaskOffset,
+      Item.Rect.Offset);
+  end;
+end;
+
+{ where the window is, for a background that does not move with the page }
+procedure TPagePainter.SetViewportFor(Box: TLayoutObject; Style: TComputedStyle);
+var
+  M: TTransform;
+begin
+  FDecorations.HasViewport := False;
+  if not HasWord(Style.BackgroundAttachment, Kw.kFixed) then
+    Exit;
+  while Box <> nil do
+  begin
+    if Box.IsBox and Box.Style.HasTransform then
+      Exit;
+    Box := Box.Parent;
+  end;
+  if not SourceToDestinationProjection(PaintOf(FView).State.Transform, FArtifact.State.Transform, M) then
+    Exit;
+  FDecorations.HasViewport := True;
+  FDecorations.Viewport := TPhysicalRect.EnclosingRect(TRectF.Create(ToRoundedRect(
+    M.MapRect(TRectF.Create(0, 0, FView.WindowWidth, FView.WindowHeight)))));
+end;
+
+{ --- blocks }
+
+procedure TPagePainter.Paint(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase);
+begin
+  if Fragment.IsHiddenForPaint then
+    Exit;
+  { a picture, an inline-block and such in a line is drawn as a whole }
+  if Fragment.IsPaintedAtomically and not HasOwnLayer(Fragment) and (Phase <> kTextClipPhase) then
+  begin
+    if Phase <> kForegroundPhase then
+      Exit;
+    PaintInPhase(Fragment, kBlockBackgroundPhase);
+    PaintInPhase(Fragment, kFloatPhase);
+    PaintInPhase(Fragment, kForegroundPhase);
+    PaintInPhase(Fragment, kOutlinePhase);
+  end
+  else
+    PaintInPhase(Fragment, Phase);
+end;
+
+procedure TPagePainter.PaintInPhase(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase);
+var
+  Data: TObjectPaint;
+  Before, Own: TPropertyState;
+  IsMoved: Boolean;
+  T: TVector2dF;
+begin
+  Data := PaintOf(Fragment.LayoutObject);
+  if Fragment.LayoutObject.IsReplaced then
+  begin
+    PaintReplacedObject(Fragment, Phase);
+    Exit;
+  end;
+  if FContext <> nil then
+  begin
+    { this is drawn for a mask, within another item }
+    IsMoved := Data.HasOffsetTranslation and (Data.Layer = nil);
+    if IsMoved then
+    begin
+      T := Data.TransformBefore.Matrix.To2dTranslation;
+      FContext.Save;
+      FContext.Translate(T.X, T.Y);
+    end;
+    PaintObject(Fragment, Phase, Data.PaintOffset);
+    if IsMoved then
+      FContext.Restore;
+    Exit;
+  end;
+  Before := FArtifact.State;
+  if Data.HasOffsetTranslation and (Data.Layer = nil) then
+  begin
+    Own := Before;
+    Own.Transform := Data.State.Transform;
+    FArtifact.State := Own;
+  end;
+  Own := FArtifact.State;
+  if Phase in [kBlockBackgroundPhase, kSelfBlockBackgroundPhase] then
+    PaintObject(Fragment, kSelfBlockBackgroundPhase, Data.PaintOffset);
+  if not (Phase in [kSelfBlockBackgroundPhase, kSelfOutlinePhase]) then
+  begin
+    FArtifact.State := Data.Contents;
+    case Phase of
+      kBlockBackgroundPhase: PaintObject(Fragment, kDescendantBlockBackgroundsPhase, Data.PaintOffset);
+      kOutlinePhase: PaintObject(Fragment, kDescendantOutlinesPhase, Data.PaintOffset);
+    else
+      PaintObject(Fragment, Phase, Data.PaintOffset);
+    end;
+    FArtifact.State := Own;
+  end;
+  if Phase in [kOutlinePhase, kSelfOutlinePhase] then
+    PaintObject(Fragment, kSelfOutlinePhase, Data.PaintOffset);
+  FArtifact.State := Before;
+end;
+
+procedure TPagePainter.PaintObject(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase; const Offset: TPhysicalOffset);
+var
+  IsShown: Boolean;
+  Rects: TOutlineRects;
+begin
+  IsShown := IsVisible(Fragment);
+  if Phase = kSelfBlockBackgroundPhase then
+  begin
+    if IsShown then
+      PaintDecorations(Fragment, Offset);
+    Exit;
+  end;
+  if Phase <> kSelfOutlinePhase then
+  begin
+    if Phase <> kFloatPhase then
+      if Fragment.Items <> nil then
+        PaintLines(Fragment, Phase, Offset)
+      else if not Fragment.IsInlineFormattingContext then
+        PaintBlockChildren(Fragment, Phase, Offset);
+    if (Phase in [kFloatPhase, kTextClipPhase]) and Fragment.HasFloatingDescendantsForPaint then
+      PaintFloats(Fragment, Phase);
+  end;
+  if not IsShown then
+    Exit;
+  if (Phase = kDescendantBlockBackgroundsPhase) and Fragment.IsTable and Fragment.HasCollapsedBorders then
+  begin
+    BeginItem;
+    FDecorations.PaintCollapsedBorders(Fragment, Offset);
+    EndItem(BoxVisualRect(TPhysicalRect.Create(Offset, Fragment.Size), Fragment.Style));
+  end;
+  if (Phase in [kOutlinePhase, kSelfOutlinePhase]) and Fragment.Style.HasOutline then
+  begin
+    SetLength(Rects, 1);
+    Rects[0] := TPhysicalRect.Create(Offset, Fragment.Size);
+    PaintOutlineOf(Rects, Fragment.Style);
+  end;
+end;
+
+procedure TPagePainter.PaintDecorations(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
+var
+  Rect: TPhysicalRect;
+begin
+  if Fragment.LayoutObject = FView then
+  begin
+    PaintViewBackground(Fragment);
+    Exit;
+  end;
+  if not FDecorations.NeedsPaint(Fragment) then
+    Exit;
+  SetViewportFor(Fragment.LayoutObject, Fragment.Style);
+  Rect := TPhysicalRect.Create(Offset, Fragment.Size);
+  FMaskBox := Fragment;
+  FMaskItem := -1;
+  FMaskOffset := Offset;
+  BeginItem;
+  FDecorations.Paint(Fragment, Rect);
+  EndItem(BoxVisualRect(Rect, Fragment.Style));
+end;
+
+procedure TPagePainter.PaintReplacedObject(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase);
+var
+  Data: TObjectPaint;
+  Before, Own: TPropertyState;
+  VisualRect: TRect;
+  Rects: TOutlineRects;
+begin
+  if (FContext <> nil) or not (Phase in [kBlockBackgroundPhase, kSelfBlockBackgroundPhase, kForegroundPhase,
+    kOutlinePhase, kSelfOutlinePhase]) or (Fragment.Style.Visibility <> Kw.kVisible) then
+    Exit;
+  Data := PaintOf(Fragment.LayoutObject);
+  Before := FArtifact.State;
+  if Data.HasOffsetTranslation and (Data.Layer = nil) then
+  begin
+    Own := Before;
+    Own.Transform := Data.State.Transform;
+    FArtifact.State := Own;
+  end;
+  case Phase of
+    kBlockBackgroundPhase, kSelfBlockBackgroundPhase:
+      PaintDecorations(Fragment, Data.PaintOffset);
+    kOutlinePhase, kSelfOutlinePhase:
+      if Fragment.Style.HasOutline then
+      begin
+        SetLength(Rects, 1);
+        Rects[0] := TPhysicalRect.Create(Data.PaintOffset, Fragment.Size);
+        PaintOutlineOf(Rects, Fragment.Style);
+      end;
+  else
+    if NeedsPaintReplaced(Fragment, FImages, Data.PaintOffset, VisualRect) then
+    begin
+      FArtifact.State := Data.Contents;
+      BeginItem;
+      PaintReplaced(FContext, Fragment, FImages, Data.PaintOffset);
+      EndItem(VisualRect);
+    end;
+  end;
+  FArtifact.State := Before;
+end;
+
+procedure TPagePainter.PaintBlockChildren(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase;
+  const Offset: TPhysicalOffset);
+var
+  I: LongInt;
+  Child: TPhysicalBoxFragment;
+begin
+  for I := 0 to High(Fragment.Children) do
+  begin
+    Child := TPhysicalBoxFragment(Fragment.Children[I].Fragment);
+    if Child.IsFloating then
+      Continue;
+    if not HasOwnLayer(Child) then
+      Paint(Child, ForDescendants(Phase))
+    else if Phase = kTextClipPhase then
+      PaintObject(Child, Phase, Offset + Fragment.Children[I].Offset);
+  end;
+end;
+
+procedure TPagePainter.PaintOutlineOf(const Rects: TOutlineRects; Style: TComputedStyle);
+begin
+  BeginItem;
+  PaintOutline(FContext, Rects, Style);
+  EndItem(OutlineVisualRect(Rects, Style));
+end;
+
+{ --- lines }
+
+procedure TPagePainter.PaintLines(Container: TPhysicalBoxFragment; Phase: TPaintPhase; const Offset: TPhysicalOffset);
+var
+  I: LongInt;
+  Items: TFragmentItems;
+  Item: TFragmentItem;
+begin
+  Items := Container.Items;
+  Phase := ForDescendants(Phase);
+  I := 0;
+  if Phase in [kBlockBackgroundPhase, kDescendantBlockBackgroundsPhase] then
+  begin
+    { only blocks that are in an inline }
+    while I <= High(Items.Items) do
+    begin
+      Item := Items.Items[I];
+      Inc(I);
+      if Item.Line <> nil then
+      begin
+        if not Item.Line.IsBlockInInline then
+          Inc(I, Item.DescendantsCount - 1);
+      end
+      else if Item.Box <> nil then
+        if HasOwnLayer(Item.Box) then
+          Inc(I, Item.DescendantsCount - 1)
+        else if Item.Box.IsBlockInInline and not Item.Box.IsHiddenForPaint then
+          PaintBoxItem(Container, I - 1, Phase, Offset, Default(TPhysicalOffset));
+    end;
+    Exit;
+  end;
+  if not (Phase in [kForegroundPhase, kTextClipPhase, kOutlinePhase]) then
+    Exit;
+  while I <= High(Items.Items) do
+  begin
+    Item := Items.Items[I];
+    if Item.ItemType = TFragmentItemType.kLine then
+    begin
+      if (Phase = kForegroundPhase) and (Item.Line.StyleVariant = TStyleVariant.kFirstLine) then
+        PaintLineBackground(Container, Item, Offset);
+      PaintItems(Container, I + 1, I + Item.DescendantsCount, Phase, Offset, Item.Rect.Offset);
+    end
+    else if (Item.Box <> nil) and not Item.Box.IsFloating and Item.LayoutObject.IsListMarker then
+      PaintBoxItem(Container, I, Phase, Offset, Default(TPhysicalOffset));
+    Inc(I, Item.DescendantsCount);
+  end;
+end;
+
+{ of ::first-line }
+procedure TPagePainter.PaintLineBackground(Container: TPhysicalBoxFragment; Line: TFragmentItem;
+  const Offset: TPhysicalOffset);
+var
+  Style: TComputedStyle;
+  Piece: TInlinePiece;
+  Text: TFontHeight;
+begin
+  Style := Line.Line.Style;
+  if (Style = Container.LayoutObject.Style) or (Style.Visibility <> Kw.kVisible) then
+    Exit;
+  Text := Style.Font.PrimaryFont.FontMetrics.GetFontHeight(Style.GetFontBaseline);
+  Piece := Default(TInlinePiece);
+  Piece.Style := Style;
+  Piece.Border := Container.Border;
+  Piece.Padding := Container.Padding;
+  Piece.Sides := kAllSides;
+  Piece.Rect.Offset := Offset + Line.Rect.Offset;
+  if Style.IsHorizontalWritingMode then
+  begin
+    Piece.Rect.Top := Piece.Rect.Top + Line.Line.Metrics.Ascent - Text.Ascent;
+    Piece.Rect.Size := TPhysicalSize.Create(Line.Rect.Width, Text.LineHeight);
+  end
+  else
+  begin
+    Piece.Rect.Left := Piece.Rect.Left + Line.Rect.Width - Line.Line.Metrics.Ascent - Text.Descent;
+    Piece.Rect.Size := TPhysicalSize.Create(Text.LineHeight, Line.Rect.Height);
+  end;
+  SetViewportFor(Container.LayoutObject, Style);
+  FMaskBox := Container;
+  FMaskItem := -1;
+  FMaskOffset := Offset;
+  BeginItem;
+  FDecorations.PaintInline(Piece);
+  EndItem(BoxVisualRect(Piece.Rect, Style));
+end;
+
+{ Offset: of Container. ParentOffset: of the line or the inline box around these, within Container }
+procedure TPagePainter.PaintItems(Container: TPhysicalBoxFragment; First, Next: LongInt; Phase: TPaintPhase;
+  const Offset, ParentOffset: TPhysicalOffset);
+var
+  Item: TFragmentItem;
+  Rect: TPhysicalRect;
+begin
+  while First < Next do
+  begin
+    Item := Container.Items.Items[First];
+    case Item.ItemType of
+      TFragmentItemType.kText:
+        if not Item.IsHiddenForPaint and (Phase in [kForegroundPhase, kTextClipPhase]) and IsTextVisible(Item) then
+        begin
+          Rect := TextRectOf(Item, ParentOffset, Offset);
+          if Phase = kTextClipPhase then
+            PaintText(FContext, Container, First, Rect, Offset, True)
+          else
+          begin
+            BeginItem;
+            PaintText(FContext, Container, First, Rect, Offset, False);
+            EndItem(TextVisualRect(Container, First, Rect));
+          end;
+        end;
+      TFragmentItemType.kBox:
+        if not Item.IsHiddenForPaint then
+          PaintBoxItem(Container, First, Phase, Offset, ParentOffset);
+      TFragmentItemType.kLine:
+        PaintItems(Container, First + 1, First + Item.DescendantsCount, Phase, Offset, ParentOffset);
+    end;
+    Inc(First, Item.DescendantsCount);
+  end;
+end;
+
+procedure TPagePainter.PaintBoxItem(Container: TPhysicalBoxFragment; Index: LongInt; Phase: TPaintPhase;
+  const Offset, ParentOffset: TPhysicalOffset);
+var
+  Item: TFragmentItem;
+begin
+  Item := Container.Items.Items[Index];
+  { an inline with nothing to draw of its own }
+  if Item.Box = nil then
+  begin
+    PaintItems(Container, Index + 1, Index + Item.DescendantsCount, Phase, Offset, ParentOffset);
+    Exit;
+  end;
+  if HasOwnLayer(Item.Box) and (Phase <> kTextClipPhase) or Item.Box.IsFloating then
+    Exit;
+  if (Item.Box.BoxType = TBoxType.kAtomicInline) or Item.LayoutObject.IsListMarker then
+    Paint(Item.Box, Phase)
+  else if Item.Box.BoxType = TBoxType.kInlineBox then
+    PaintInlineBox(Container, Index, Phase, Offset)
+  else
+    Paint(Item.Box, ForDescendants(Phase));
+end;
+
+procedure TPagePainter.PaintInlineBox(Container: TPhysicalBoxFragment; Index: LongInt; Phase: TPaintPhase;
+  const Offset: TPhysicalOffset);
+var
+  Item: TFragmentItem;
+begin
+  Item := Container.Items.Items[Index];
+  if Phase = kForegroundPhase then
+    PaintInlineDecorations(Container, Index, Offset);
+  if Phase = kSelfBlockBackgroundPhase then
+    Exit;
+  if Phase <> kSelfOutlinePhase then
+  begin
+    if Phase <> kFloatPhase then
+      PaintItems(Container, Index + 1, Index + Item.DescendantsCount, ForDescendants(Phase), Offset,
+        Item.Rect.Offset);
+    if (Phase in [kFloatPhase, kTextClipPhase]) and Item.Box.HasFloatingDescendantsForPaint then
+      PaintFloatingItems(Container, Index + 1, Index + Item.DescendantsCount, Phase);
+  end;
+  if (Phase in [kOutlinePhase, kSelfOutlinePhase]) and IsVisible(Item.Box) and Item.Style.HasOutline then
+    PaintInlineOutline(Container, Index, Offset);
+end;
+
+procedure TPagePainter.PaintInlineDecorations(Container: TPhysicalBoxFragment; Index: LongInt;
+  const Offset: TPhysicalOffset);
+var
+  Item, Other: TFragmentItem;
+  Style: TComputedStyle;
+  Piece: TInlinePiece;
+  Before, After, Size: TLayoutUnit;
+  I: LongInt;
+begin
+  Item := Container.Items.Items[Index];
+  Style := Item.Style;
+  if (Style.Visibility <> Kw.kVisible) or Item.Box.IsOpaque or not Style.HasBoxDecorationBackground then
+    Exit;
+  Piece.Style := Style;
+  Piece.Border := Item.Box.Border;
+  Piece.Padding := Item.Box.Padding;
+  Piece.Rect := TPhysicalRect.Create(Offset + Item.Rect.Offset, Item.Box.Size);
+  Piece.Sides := SidesOf(Item.Box);
+  { its background goes on from one line to the next }
+  Before := LayoutUnit(0);
+  After := LayoutUnit(0);
+  Piece.HasOthers := False;
+  for I := 0 to High(Container.Items.Items) do
+  begin
+    Other := Container.Items.Items[I];
+    if (Other.LayoutObject <> Item.LayoutObject) or (Other = Item) or (Other.Box = nil) then
+      Continue;
+    Piece.HasOthers := True;
+    if Style.IsHorizontalWritingMode then
+      Size := Other.Box.Size.Width
+    else
+      Size := Other.Box.Size.Height;
+    if I < Index then
+      Before := Before + Size
+    else
+      After := After + Size;
+  end;
+  Piece.HasOthers := Piece.HasOthers and (Style.BoxDecorationBreak <> Kw.kClone);
+  if Style.GetDirection = TTextDirection.kLtr then
+    Size := Before
+  else
+    Size := After;
+  Piece.Strip := Piece.Rect;
+  if Style.IsHorizontalWritingMode then
+  begin
+    Piece.Strip.Left := Piece.Strip.Left - Size;
+    Piece.Strip.Width := Piece.Strip.Width + Before + After;
+  end
+  else
+  begin
+    Piece.Strip.Top := Piece.Strip.Top - Size;
+    Piece.Strip.Height := Piece.Strip.Height + Before + After;
+  end;
+  SetViewportFor(Item.LayoutObject, Style);
+  FMaskBox := Container;
+  FMaskItem := Index;
+  FMaskOffset := Offset;
+  BeginItem;
+  FDecorations.PaintInline(Piece);
+  EndItem(BoxVisualRect(Piece.Rect, Style));
+end;
+
+{ around all pieces at once, and what stands in them }
+procedure TPagePainter.PaintInlineOutline(Container: TPhysicalBoxFragment; Index: LongInt;
+  const Offset: TPhysicalOffset);
+var
+  Items: TArray<TFragmentItem>;
+  I, J: LongInt;
+  Rects: TOutlineRects;
+
+  procedure Add(const Rect: TPhysicalRect);
+  begin
+    Insert(Rect + Offset, Rects, Length(Rects));
+  end;
+
+begin
+  Items := Container.Items.Items;
+  for I := 0 to Index - 1 do
+    if (Items[I].LayoutObject = Items[Index].LayoutObject) and (Items[I].Box <> nil) then
+      Exit;
+  Rects := nil;
+  for I := Index to High(Items) do
+  begin
+    if (Items[I].LayoutObject <> Items[Index].LayoutObject) or (Items[I].Box = nil) then
+      Continue;
+    if ((Items[I].Rect.Width <> 0) or (Items[I].Rect.Height <> 0)) and not Items[I].Box.IsOpaque then
+      Add(Items[I].Rect);
+    for J := I + 1 to I + Items[I].DescendantsCount - 1 do
+      if (Items[J].Box <> nil) and (Items[J].Box.BoxType <> TBoxType.kInlineBox)
+        and not Items[J].LayoutObject.IsListMarker then
+        Add(Items[J].Rect);
+  end;
+  if Rects <> nil then
+    PaintOutlineOf(Rects, Items[Index].Style);
+end;
+
+{ --- floats }
+
+function PhaseOfFloat(Phase: TPaintPhase): TPaintPhase;
+begin
+  Result := Phase;
+  if Phase = kFloatPhase then
+    Result := kForegroundPhase;
+end;
+
+procedure TPagePainter.PaintFloats(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase);
+var
+  Data: TObjectPaint;
+  Before: TPropertyState;
+  I: LongInt;
+  Child: TPhysicalBoxFragment;
+begin
+  Before := FArtifact.State;
+  if FContext = nil then
+  begin
+    Data := PaintOf(Fragment.LayoutObject);
+    if (Data <> nil) and Fragment.LayoutObject.IsBox then
+      FArtifact.State := Data.Contents;
+  end;
+  for I := 0 to High(Fragment.Children) do
+  begin
+    if not Fragment.Children[I].Fragment.IsBox or HasOwnLayer(Fragment.Children[I].Fragment) then
+      Continue;
+    Child := TPhysicalBoxFragment(Fragment.Children[I].Fragment);
+    if Child.IsFloating then
+      Paint(Child, PhaseOfFloat(Phase))
+    else if Child.IsPaintedAtomically or not Child.HasFloatingDescendantsForPaint then
+      Continue
+    else if Child.LayoutObject.HasNonVisibleOverflow then
+      Paint(Child, Phase)
+    else
+      PaintFloats(Child, Phase);
+  end;
+  if Fragment.Items <> nil then
+    PaintFloatingItems(Fragment, 0, Length(Fragment.Items.Items), Phase);
+  FArtifact.State := Before;
+end;
+
+procedure TPagePainter.PaintFloatingItems(Container: TPhysicalBoxFragment; First, Next: LongInt; Phase: TPaintPhase);
+var
+  Item: TFragmentItem;
+begin
+  while First < Next do
+  begin
+    Item := Container.Items.Items[First];
+    Inc(First);
+    if Item.Box = nil then
+      Continue;
+    if HasOwnLayer(Item.Box) then
+      Inc(First, Item.DescendantsCount - 1)
+    else if Item.Box.IsFloating then
+      Paint(Item.Box, PhaseOfFloat(Phase))
+    else if Item.Box.IsBlockInInline and Item.Box.HasFloatingDescendantsForPaint then
+      Paint(Item.Box, Phase);
+  end;
+end;
+
+{ --- the background of the page }
+
+procedure TPagePainter.PaintViewBackground(Fragment: TPhysicalBoxFragment);
+var
+  Style: TComputedStyle;
+  ViewData, RootData: TObjectPaint;
+  Before, Own: TPropertyState;
+  Color, White: TColor;
+  Window, Where: TRect;
+  ImageOffset: TPhysicalOffset;
+  RootBox: TLayoutObject;
+  Background: TBoxBackground;
+  Last, I: LongInt;
+  IsSeparate, HasBackdrop, HasOwnEffect: Boolean;
+  M: TTransform;
+begin
+  Style := FView.Style;
+  ViewData := PaintOf(FView);
+  White := TColor.FromRGB(255, 255, 255);
+  Window := TRect.Create(0, 0, FView.WindowWidth, FView.WindowHeight);
+  RootBox := nil;
+  RootData := nil;
+  if FView.Document.DocumentElement <> nil then
+    RootBox := LayoutObjectOf(FView.Document.DocumentElement);
+  if (RootBox <> nil) and RootBox.IsBox then
+    RootData := PaintOf(RootBox);
+  Before := FArtifact.State;
+  Own := ViewData.Contents;
+  HasBackdrop := False;
+  HasOwnEffect := False;
+  FArtifact.State := Own;
+  if (RootData <> nil) and (RootData.Fragment <> nil) and Style.HasBackground then
+  begin
+    { if the root is moved, or half transparent, then so is its background }
+    Own := RootData.State;
+    Own.Transform := RootData.TransformBefore;
+    if Own <> ViewData.Contents then
+    begin
+      HasBackdrop := True;
+      HasOwnEffect := Own.Effect <> ViewData.Contents.Effect;
+      BeginItem;
+      FContext.FillRect(Window, White);
+      EndItem(Window);
+    end;
+  end;
+  FArtifact.State := Own;
+  Where := Window;
+  if (RootData = nil) or (RootData.Fragment = nil) then
+  begin
+    BeginItem;
+    FContext.FillRect(Window, White);
+    EndItem(Window);
+    FArtifact.State := Before;
+    Exit;
+  end;
+  if Own.Transform <> ViewData.Contents.Transform then
+  begin
+    if SourceToDestinationProjection(ViewData.Contents.Transform, Own.Transform, M) then
+      Where := gfx.geometry.ToEnclosingRect(M.MapRect(TRectF.Create(Window)))
+    else
+      Where := TRect.Create(0, 0, 0, 0);
+    ImageOffset := TPhysicalOffset.Create(LayoutUnit(Where.X), LayoutUnit(Where.Y));
+  end
+  else
+    ImageOffset := -RootData.PaintOffset;
+  if Where.IsEmpty then
+  begin
+    FArtifact.State := Before;
+    Exit;
+  end;
+  Color := BackgroundColorOf(Style);
+  Background := TBoxBackground.Create(nil, Style, TBackgroundContext.Create(Style, RootData.Fragment.Border,
+    RootData.Fragment.Padding));
+  Background.Layers := FDecorations.LayersOf(Style);
+  IsSeparate := NeedOwnLayer(Background.Layers, Last);
+  if HasOwnEffect then
+    IsSeparate := True
+  else if Color.IsOpaque then
+    IsSeparate := False;
+  SetViewportFor(FView, Style);
+  Background.Geometry.IsView := True;
+  Background.Geometry.PositioningStyle := RootBox.Style;
+  Background.Geometry.PositioningSize := RootData.Fragment.Size;
+  Background.Geometry.ElementOffset := ImageOffset;
+  Background.Geometry.HasViewport := FDecorations.HasViewport;
+  Background.Geometry.Viewport := FDecorations.Viewport;
+  BeginItem;
+  Background.Context := FContext;
+  if IsSeparate and not HasOwnEffect then
+  begin
+    FContext.FillRect(Where, White);
+    FContext.BeginLayer(Single(1));
+  end;
+  if IsSeparate then
+  begin
+    if not Color.IsFullyTransparent then
+      FContext.FillRect(Where, Color, kSkBlendSrc);
+  end
+  else
+    FContext.FillRect(Where, White.Blend(Color));
+  for I := Last downto 0 do
+    Background.PaintLayer(Background.Layers[I], TPhysicalRect.EnclosingRect(TRectF.Create(Where)));
+  if IsSeparate and not HasOwnEffect then
+    FContext.EndLayer;
+  if HasBackdrop then
+    Where.Union(Window);
+  EndItem(Where);
+  FArtifact.State := Before;
+end;
+
+{ --- layers }
+
+procedure TPagePainter.PaintLayerInPhase(Layer: TPaintLayer; Phase: TPaintPhase);
+var
+  Data: TObjectPaint;
+  I: LongInt;
+  Item: TFragmentItem;
+begin
+  Data := PaintOf(Layer.LayoutObject);
+  if Data.Fragment <> nil then
+    Paint(Data.Fragment, Phase)
+  else if Data.Container <> nil then
+    for I := 0 to High(Data.Container.Items.Items) do
+    begin
+      Item := Data.Container.Items.Items[I];
+      if (Item.LayoutObject = Layer.LayoutObject) and (Item.Box <> nil) then
+        PaintInlineBox(Data.Container, I, Phase, Data.PaintOffset);
+    end;
+end;
+
+procedure TPagePainter.PaintLayer(Layer: TPaintLayer);
+const
+  { less is not to be seen }
+  kLeastOpacity: Single = 0.0004;
+var
+  Style: TComputedStyle;
+  Data: TObjectPaint;
+  Own: TPropertyState;
+  I: LongInt;
+begin
+  Style := Layer.LayoutObject.Style;
+  if (Style.Opacity < kLeastOpacity) and not Style.HasBackdropFilter and not Style.HasWillChange('opacity') then
+    Exit;
+  Data := PaintOf(Layer.LayoutObject);
+  { it takes no part in the layout }
+  if (Data.Fragment = nil) and (Data.Container = nil) then
+    Exit;
+  Own := Data.State;
+  FArtifact.State := Own;
+  FArtifact.ForceNewChunk;
+  PaintLayerInPhase(Layer, kSelfBlockBackgroundPhase);
+  for I := 0 to High(Layer.Negative) do
+    PaintLayer(Layer.Negative[I]);
+  FArtifact.State := Own;
+  FArtifact.ForceNewChunk;
+  PaintLayerInPhase(Layer, kDescendantBlockBackgroundsPhase);
+  PaintLayerInPhase(Layer, kFloatPhase);
+  PaintLayerInPhase(Layer, kForegroundPhase);
+  PaintLayerInPhase(Layer, kDescendantOutlinesPhase);
+  if Style.HasOutline then
+    PaintLayerInPhase(Layer, kSelfOutlinePhase);
+  for I := 0 to High(Layer.NormalFlow) do
+    PaintLayer(Layer.NormalFlow[I]);
+  for I := 0 to High(Layer.Positive) do
+    PaintLayer(Layer.Positive[I]);
+end;
+
+procedure PaintPage(View: TLayoutView; Fragment: TPhysicalBoxFragment; Images: TImageLoader; Artifact: TPaintArtifact);
+var
+  Layers: TPaintLayerTree;
+  Painter: TPagePainter;
+begin
+  Layers := TPaintLayerTree.Create(View, Fragment);
+  try
+    BuildPaintProperties(View, Artifact.Trees);
+    Painter := TPagePainter.Create;
+    try
+      Painter.FView := View;
+      Painter.FImages := Images;
+      Painter.FArtifact := Artifact;
+      Painter.FDecorations := TBoxDecorationPainter.Create(Images);
+      Painter.FDecorations.OnPaintText := Painter.PaintTextMask;
+      Painter.PaintLayer(Layers.Root);
+    finally
+      Painter.FDecorations.Free;
+      Painter.Free;
+    end;
+  finally
+    Layers.Free;
+  end;
+end;
+
+end.

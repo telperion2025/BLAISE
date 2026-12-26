@@ -1,0 +1,726 @@
+{ blink.text_decoration_painter - lines under, over and through text. After Chromium 150's
+  third_party/blink/renderer/core/paint/text_decoration_info.cc, text_decoration_painter.cc, decoration_line_painter.cc,
+  inline_paint_context.cc and core/layout/text_decoration_offset.cc.
+  Copyright The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. What is
+  different here:
+  - The boxes that lines belong to are looked for when a text has lines, and not kept while the page is drawn.
+  - The shadows of lines are drawn one by one like those of letters, and not as a picture that is made soft. Those of
+    wavy lines are missing.
+  - Not here: marks for spelling and grammar, selected text, and lines that leave out spaces.
+  - Not here yet: SVG. }
+unit blink.text_decoration_painter;
+
+{$mode delphi}{$H+}{$excessprecision off}
+
+interface
+
+uses
+  gfx.geometry, blink.color, blink.computed_style, blink.layout_geometry, blink.layout_result, blink.layout_unit,
+  blink.shape_result_bloberizer, cc.paint_op_buffer;
+
+type
+  { the text that is to get lines. In vertical text all of this is as if it were horizontal }
+  TDecoratedText = record
+    { the box with the lines, and the text in its Items }
+    Container: TPhysicalBoxFragment;
+    ItemIndex: LongInt;
+    { of Container }
+    PaintOffset: TPhysicalOffset;
+    { of the text }
+    Left, Top, Width: TLayoutUnit;
+    { and of its first letter }
+    OriginX, OriginY: Single;
+    { all is black }
+    IsTextClip: Boolean;
+  end;
+
+  TDecorationPainter = class
+  private type
+    TBox = record
+      Style: TComputedStyle;
+      { of its text, in the box with the lines }
+      Top: TLayoutUnit;
+    end;
+    TBoxes = array of TBox;
+    TLineKind = (kUnderline, kOverline, kLineThrough);
+    { what is there of one text-decoration }
+    TResolved = record
+      Source: TAppliedTextDecoration;
+      Style: TComputedStyle;
+      HasUnderline, HasOverline, HasLineThrough: Boolean;
+      { the line is on the other side, as in vertical Japanese }
+      IsFlipped: Boolean;
+      Thickness: Single;
+      { from the box that the line belongs to }
+      OffsetFromBox: TLayoutUnit;
+    end;
+  private
+    FContext: TPaintRecorder;
+    FText: TDecoratedText;
+    FItem: TFragmentItem;
+    FStyle: TComputedStyle;
+    FDecorations: TAppliedTextDecorations;
+    FBoxes: TBoxes;
+    FHasBoxes, FSmooth: Boolean;
+    { of all lines, while they are not drawn but measured: then there is no context }
+    FBounds: TRectF;
+    function FindBoxes: TBoxes;
+    function BoxOf(Inline_: TObject; LineIndex: LongInt; Style: TComputedStyle): TBox;
+    function Resolve(Index: LongInt): TResolved;
+    { Bounds: of all that is drawn of the line }
+    procedure ClipToInk(Bounds: TRectF; Thickness: Single);
+    procedure PaintLine(const D: TResolved; Kind: TLineKind; Offset: Single; const Looper: TDrawLooper;
+      IsShadow: Boolean);
+    procedure PaintAll(LineThrough: Boolean; const Looper: TDrawLooper; IsShadow: Boolean);
+    procedure Paint(LineThrough: Boolean);
+  public
+    constructor Create(Context: TPaintRecorder; const Text: TDecoratedText);
+    { below the letters, and above them }
+    procedure PaintExceptLineThrough;
+    procedure PaintOnlyLineThrough;
+    { where all lines of Text are }
+    class function BoundsOf(const Text: TDecoratedText): TRectF; static;
+  end;
+
+function HasTextDecorations(Style: TComputedStyle): Boolean;
+{ the shadows of Style's text. Without the text itself, or with it }
+function TextShadowLooper(Style: TComputedStyle; WithText: Boolean): TDrawLooper;
+
+implementation
+
+uses
+  Math, icu.uscript, blink.css_value, blink.css_value_keywords, blink.float_rounded_rect, blink.font,
+  blink.font_description, blink.font_metrics, blink.box_border_painter, blink.graphics_context, blink.layout_object,
+  blink.layout_style, blink.length, blink.length_functions, blink.shadow, blink.simple_font_data, blink.writing_mode,
+  skia.path, skia.rect, skia.shader, skia.matrix, skia.stroke;
+
+type
+  Kw = TCSSValueID;
+
+  TWave = record
+    Length, ControlPointDistance, Phase: Single;
+  end;
+
+const
+  kMaxDilation = 13;
+
+function HasTextDecorations(Style: TComputedStyle): Boolean;
+begin
+  Result := (Style.TextDecorations <> nil) and (Style.TextDecorations.Items.Size > 0);
+end;
+
+{ halves go away from 0 }
+function RoundAway(Value: Single): Single;
+begin
+  if Value < 0 then
+    Result := Ceil(Double(Value) - 0.5)
+  else
+    Result := Floor(Double(Value) + 0.5);
+end;
+
+function TextShadowLooper(Style: TComputedStyle; WithText: Boolean): TDrawLooper;
+var
+  Shadows: TShadows;
+  Itself: TLooperLayer;
+  I: LongInt;
+begin
+  Shadows := ShadowsOf(Style.TextShadow, Style);
+  Result := nil;
+  if Shadows = nil then
+    Exit;
+  if WithText then
+  begin
+    Itself := Default(TLooperLayer);
+    Itself.IsUnmodified := True;
+    Insert(Itself, Result, 0);
+  end;
+  for I := 0 to High(Shadows) do
+    Insert(Shadows[I].Looper[0], Result, Length(Result));
+end;
+
+{ --- where lines are }
+
+type
+  TUnderlinePosition = (kNearBaselineAuto, kNearBaselineFromFont, kUnder, kOver);
+
+function UnderlinePositionOf(Style: TComputedStyle): TUnderlinePosition;
+var
+  Position: TCSSValue;
+  Script: LongInt;
+begin
+  Position := Style.TextUnderlinePosition;
+  if Style.GetFontBaseline <> kCentralBaseline then
+  begin
+    if HasWord(Position, Kw.kUnder) then
+      Exit(kUnder);
+    if HasWord(Position, Kw.kFromFont) then
+      Exit(kNearBaselineFromFont);
+    Exit(kNearBaselineAuto);
+  end;
+  Script := Style.Font.Description.GetScript;
+  if (Script = USCRIPT_KATAKANA_OR_HIRAGANA) or (Script = USCRIPT_HANGUL) then
+  begin
+    if HasWord(Position, Kw.kLeft) then
+      Exit(kUnder);
+    Exit(kOver);
+  end;
+  if HasWord(Position, Kw.kRight) then
+    Exit(kOver);
+  Result := kUnder;
+end;
+
+function UnderlineOffsetToPixels(const Offset: TLength; Style: TComputedStyle): Single;
+begin
+  if Offset.IsAuto then
+    Exit(0);
+  Result := FloatValueForLength(Offset, Style.Font.Description.ComputedSize);
+end;
+
+function UnderlineOffsetAuto(Font: TSimpleFontData; const Offset: TLength; Pixels, Thickness: Single): LongInt;
+var
+  Gap: LongInt;
+begin
+  Gap := 0;
+  if Offset.IsAuto then
+    Gap := Max(1, Ceil(Single(Thickness / 2)));
+  Result := Trunc(Font.FontMetrics.Ascent + Gap + RoundAway(Pixels));
+end;
+
+{ TextStyle is that of the text, BoxStyle that of the box that the line belongs to }
+function OffsetForUnder(const Offset: TLength; TextStyle, BoxStyle: TComputedStyle; Thickness: Single;
+  Position: TFontVerticalPositionType): LongInt;
+var
+  Font: TSimpleFontData;
+  Baseline: TFontBaseline;
+  Pixels, Place: TLayoutUnit;
+begin
+  Font := BoxStyle.Font.PrimaryFont;
+  if Font = nil then
+    Exit(0);
+  Baseline := TextStyle.GetFontBaseline;
+  Pixels := TLayoutUnit.FromFloatRound(UnderlineOffsetToPixels(Offset, BoxStyle));
+  if IsLineOverSide(Position) then
+    Pixels := -Pixels;
+  Place := TLayoutUnit.FromFloatRound(Font.FontMetrics.FloatAscentTo(Baseline) -
+    Font.VerticalPosition(Position, Baseline).ToFloat) + Pixels;
+  Result := Place.Floor;
+  if Position = kTextTop then
+    Result := Result - Floor(Thickness)
+  else if IsLineOverSide(Position) then
+    Result := Result - 1 - Floor(Thickness)
+  else
+    Result := Result + 1;
+end;
+
+function UnderlineOffset(TextStyle, BoxStyle: TComputedStyle; Position: TUnderlinePosition; const Offset: TLength;
+  Thickness: Single): LongInt;
+var
+  Font: TSimpleFontData;
+  Pixels: Single;
+begin
+  if Position = kUnder then
+    Exit(OffsetForUnder(Offset, TextStyle, BoxStyle, Thickness, kBottomOfEmHeight));
+  Font := BoxStyle.Font.PrimaryFont;
+  Pixels := UnderlineOffsetToPixels(Offset, BoxStyle);
+  if (Position = kNearBaselineFromFont) and Font.FontMetrics.UnderlinePosition.HasValue then
+    Exit(Trunc(RoundAway(Font.FontMetrics.FloatAscent + Font.FontMetrics.UnderlinePosition.Value + Pixels)));
+  Result := UnderlineOffsetAuto(Font, Offset, Pixels, Thickness);
+end;
+
+function ThicknessOf(const Decoration: TAppliedTextDecoration; BoxStyle: TComputedStyle): Single;
+var
+  Size: Single;
+  Font: TSimpleFontData;
+begin
+  Size := BoxStyle.Font.Description.ComputedSize;
+  Result := Size / 10;
+  Font := BoxStyle.Font.PrimaryFont;
+  if (Decoration.Thickness <> nil) and not IsWordValue(Decoration.Thickness, Kw.kAuto) and (Font <> nil) then
+    if not IsWordValue(Decoration.Thickness, Kw.kFromFont) then
+      Result := RoundAway(FloatValueForLength(ComputedLength(Decoration.Thickness, Decoration.Zoom), Size))
+    else if Font.FontMetrics.UnderlineThickness.HasValue then
+      Result := Font.FontMetrics.UnderlineThickness.Value;
+  if Result < 1 then
+    Result := 1;
+end;
+
+function StrokeStyleOf(Style: TCSSValueID): TStrokeStyle;
+begin
+  case Style of
+    Kw.kDouble: Result := kDoubleStroke;
+    Kw.kDotted: Result := kDottedStroke;
+    Kw.kDashed: Result := kDashedStroke;
+    Kw.kWavy: Result := kWavyStroke;
+  else
+    Result := kSolidStroke;
+  end;
+end;
+
+{ --- drawing them }
+
+procedure DrawAsRect(Context: TPaintRecorder; const Line: TRectF; const Color: TColor; const Looper: TDrawLooper);
+var
+  R: TRectF;
+begin
+  R := TRectF.Create(Line.X, Floor(Single(Line.Y + 0.5)), Line.Width, Max(Floor(Line.Height), 1));
+  Context.FillRect(R, Color, Looper);
+end;
+
+{ the middle of a dotted or dashed line, from A to B }
+procedure GetSnappedPoints(const Line: TRectF; out A, B: TPoint);
+begin
+  A := TPoint.Create(Trunc(Line.X), Floor(Single(Line.Y + Max(Single(Line.Height / 2), 0.5))));
+  B := TPoint.Create(Trunc(Single(Line.X + Line.Width)), A.Y);
+end;
+
+procedure DrawAsStroke(Context: TPaintRecorder; const Line: TRectF; Stroke: TStrokeStyle; const Color: TColor;
+  IsSmooth: Boolean; const Looper: TDrawLooper);
+var
+  A, B: TPoint;
+  Thickness: LongInt;
+  Flags: TPaintFlags;
+  P, Q: TSkPoint;
+begin
+  GetSnappedPoints(Line, A, B);
+  Thickness := Trunc(RoundAway(Line.Height));
+  Flags := TPaintFlags.Make(Color.ToSkColor4f, IsSmooth);
+  SetupStroke(Flags, Line.Height, Stroke, B.X - A.X, Thickness);
+  Flags.Looper := Looper;
+  P := TSkPoint.Make(A.X, A.Y);
+  Q := TSkPoint.Make(B.X, B.Y);
+  if Odd(Thickness) then
+  begin
+    P.Y := P.Y + 0.5;
+    Q.Y := Q.Y + 0.5;
+  end;
+  if (Stroke = kDottedStroke) and (Thickness > 3) then
+  begin
+    P.X := P.X + Thickness / 2;
+    Q.X := Q.X - Thickness / 2;
+  end;
+  Context.DrawLine(P, Q, Flags);
+end;
+
+function MakeWave(Thickness: Single): TWave;
+begin
+  Thickness := Max(1, Thickness);
+  Result.Length := 1 + 2 * RoundAway(2 * Thickness + 0.5);
+  Result.ControlPointDistance := 0.5 + RoundAway(3 * Thickness + 0.5);
+  Result.Phase := -Result.Length;
+end;
+
+function WavyPath(const Wave: TWave): TSkPath;
+const
+  kY = 0.5;
+var
+  Builder: TSkPathBuilder;
+  X: Single;
+begin
+  X := Wave.Phase;
+  Builder.MoveTo(TSkPoint.Make(X, kY));
+  while X < 2 * Wave.Length do
+  begin
+    Builder.CubicTo(X + Wave.Length * 0.5, kY + Wave.ControlPointDistance, X + Wave.Length * 0.5,
+      kY - Wave.ControlPointDistance, X + Wave.Length, kY);
+    X := X + Wave.Length;
+  end;
+  Result := Builder.Detach;
+end;
+
+{ of one wave }
+function WavyBounds(const Wave: TWave; const Path: TSkPath; Thickness: Single): TRectF;
+var
+  Rec: TSkStrokeRec;
+  Stroked: TSkPathBuilder;
+  Bounds: TSkRect;
+begin
+  Rec := TSkStrokeRec.Fill;
+  Rec.Width := Thickness;
+  Rec.ResScale := 0.3;
+  Rec.ApplyToPath(Path, Stroked);
+  Bounds := Stroked.Detach.TightBounds;
+  Result := TRectF.Create(0, Floor(Bounds.Top), Wave.Length, Ceil(Bounds.Bottom) - Floor(Bounds.Top));
+end;
+
+{ where all of it is }
+function WavyRect(const Line: TRectF; Offset: Single): TRectF;
+var
+  Wave: TWave;
+  Bounds: TRectF;
+begin
+  Wave := MakeWave(Line.Height);
+  Bounds := WavyBounds(Wave, WavyPath(Wave), Line.Height);
+  Result := TRectF.Create(Line.X, Line.Y + Bounds.Y + Offset, Line.Width, Bounds.Height);
+end;
+
+procedure DrawWave(Context: TPaintRecorder; const Line: TRectF; Offset: Single; const Color: TColor);
+var
+  Wave: TWave;
+  Path: TSkPath;
+  Bounds, Where: TRectF;
+  Recorder: TPaintRecorder;
+  Flags: TPaintFlags;
+begin
+  Wave := MakeWave(Line.Height);
+  Path := WavyPath(Wave);
+  Bounds := WavyBounds(Wave, Path, Line.Height);
+  Recorder := TPaintRecorder.Create;
+  Recorder.Translate(0, -Bounds.Y);
+  Recorder.DrawPath(Path, MakeStrokeFlags(Color, Line.Height));
+  Flags.Paint.AntiAlias := True;
+  Flags.Paint.Color.A := 1;
+  Flags.Shader := MakeRecordPaintShader(Recorder.Finish, TSkRect.MakeWH(Bounds.Width, Bounds.Height), kSkTileRepeat,
+    kSkTileDecal, TSkMatrix.Identity);
+  Recorder.Free;
+  Where := WavyRect(Line, Offset);
+  Context.Save;
+  Context.Translate(Where.X, Where.Y);
+  Context.DrawRect(TSkRect.MakeWH(Where.Width, Where.Height), Flags);
+  Context.Restore;
+end;
+
+function BoundsOfLine(const Line: TRectF; Stroke: TStrokeStyle; DoubleOffset, WavyOffset: Single): TRectF;
+var
+  A, B: TPoint;
+begin
+  Result := Line;
+  case Stroke of
+    kDottedStroke, kDashedStroke:
+      begin
+        GetSnappedPoints(Line, A, B);
+        Result := TRectF.Create(A.X, A.Y - RoundAway(Line.Height) / 2, B.X - A.X, RoundAway(Line.Height));
+      end;
+    kWavyStroke:
+      Result := WavyRect(Line, WavyOffset);
+    kDoubleStroke:
+      begin
+        if DoubleOffset < 0 then
+          Result.Y := Result.Y + DoubleOffset;
+        Result.Height := Result.Height + Abs(DoubleOffset);
+      end;
+  end;
+end;
+
+{ TDecorationPainter }
+
+constructor TDecorationPainter.Create(Context: TPaintRecorder; const Text: TDecoratedText);
+var
+  I: LongInt;
+begin
+  inherited Create;
+  FContext := Context;
+  FText := Text;
+  FItem := Text.Container.Items.Items[Text.ItemIndex];
+  FStyle := FItem.Style;
+  FDecorations := FStyle.TextDecorations;
+  if FItem.StyleVariant = TStyleVariant.kEllipsis then
+    FDecorations := nil;
+  if (FDecorations = nil) or (FDecorations.Items.Size = 0) then
+    Exit;
+  FBoxes := FindBoxes;
+  FHasBoxes := True;
+  for I := 0 to FDecorations.Items.Size - 1 do
+    if (FDecorations.Items[I].Style = Kw.kDotted) or (FDecorations.Items[I].Style = Kw.kDashed) then
+      FSmooth := True;
+end;
+
+{ Inline_: an inline around the text. Lines are counted from its text, and not from its padding }
+function TDecorationPainter.BoxOf(Inline_: TObject; LineIndex: LongInt; Style: TComputedStyle): TBox;
+var
+  I: LongInt;
+  Items: TArray<TFragmentItem>;
+  Box: TLayoutObject;
+begin
+  Result.Style := Style;
+  Items := FText.Container.Items.Items;
+  for I := FText.ItemIndex - 1 downto LineIndex + 1 do
+    if (Items[I].LayoutObject = Inline_) and (I + Items[I].DescendantsCount > FText.ItemIndex) then
+    begin
+      Result.Top := Items[I].Rect.Top;
+      if Items[I].Box <> nil then
+        Result.Top := Result.Top + Items[I].Box.ContentOffset.Top;
+      Exit;
+    end;
+  { it has no box of its own: then it is where the first thing in it is }
+  for I := LineIndex + 1 to FText.ItemIndex do
+  begin
+    Box := Items[I].LayoutObject;
+    while (Box <> nil) and (Box <> Inline_) and (Box <> FText.Container.LayoutObject) do
+      Box := Box.Parent;
+    if Box = Inline_ then
+    begin
+      Result.Top := Items[I].Rect.Top;
+      Exit;
+    end;
+  end;
+  Result.Top := FItem.Rect.Top;
+end;
+
+{ for each of the decorations. Fewer if it is not known to which box one belongs }
+function TDecorationPainter.FindBoxes: TBoxes;
+var
+  LineIndex, I: LongInt;
+  Items: TArray<TFragmentItem>;
+  Line: TFragmentItem;
+  Box: TLayoutObject;
+  IsFirstLine: Boolean;
+  Found: TBoxes;
+  Of_: TBox;
+
+  function CountOf(Style: TComputedStyle): LongInt;
+  begin
+    Result := 0;
+    if Style.TextDecorations <> nil then
+      Result := Style.TextDecorations.Items.Size;
+  end;
+
+  { those that Box has and what is around it has not }
+  procedure Collect(Box: TLayoutObject);
+  var
+    Style, Around: TComputedStyle;
+    First, I: LongInt;
+    New: TBox;
+  begin
+    if (Box = nil) or (Box = FText.Container.LayoutObject) or (Box.Parent = nil) then
+      Exit;
+    Style := Box.StyleFor(IsFirstLine);
+    Around := Box.Parent.StyleFor(IsFirstLine);
+    First := CountOf(Around);
+    if CountOf(Style) >= First then
+      Collect(Box.Parent)
+    else
+      { it starts anew }
+      First := 0;
+    if CountOf(Style) <= First then
+      Exit;
+    New := BoxOf(Box, LineIndex, Style);
+    if Length(Found) > First then
+      SetLength(Found, First);
+    for I := First to CountOf(Style) - 1 do
+      Insert(New, Found, Length(Found));
+  end;
+
+begin
+  Items := FText.Container.Items.Items;
+  LineIndex := FText.ItemIndex;
+  while (LineIndex > 0) and (Items[LineIndex].ItemType <> TFragmentItemType.kLine) do
+    Dec(LineIndex);
+  Line := Items[LineIndex];
+  IsFirstLine := FItem.StyleVariant = TStyleVariant.kFirstLine;
+  Found := nil;
+  if (Line.ItemType = TFragmentItemType.kLine) and (CountOf(Line.Style) > 0) then
+  begin
+    Of_.Style := Line.Style;
+    Of_.Top := Line.Rect.Top;
+    if (Line.Line <> nil) and (Of_.Style.Font.PrimaryFont <> nil) then
+      Of_.Top := Of_.Top + Line.Line.Metrics.Ascent - Of_.Style.Font.PrimaryFont.FontMetrics.FixedAscent;
+    for I := 0 to CountOf(Line.Style) - 1 do
+      Insert(Of_, Found, Length(Found));
+  end;
+  Box := FItem.LayoutObject;
+  if Box.IsText then
+    Box := Box.Parent;
+  Collect(Box);
+  Result := Found;
+end;
+
+function TDecorationPainter.Resolve(Index: LongInt): TResolved;
+var
+  WasUnder: Boolean;
+begin
+  Result.Source := FDecorations.Items[Index];
+  Result.HasUnderline := HasWord(Result.Source.Line, Kw.kUnderline);
+  Result.HasOverline := HasWord(Result.Source.Line, Kw.kOverline);
+  Result.HasLineThrough := HasWord(Result.Source.Line, Kw.kLineThrough);
+  if FHasBoxes and ((Index > High(FBoxes)) or not IsHorizontalWritingMode(FBoxes[Index].Style.GetWritingMode)) then
+    FHasBoxes := False;
+  Result.Style := FStyle;
+  Result.OffsetFromBox := LayoutUnit(0);
+  if FHasBoxes then
+    Result.Style := FBoxes[Index].Style;
+  Result.IsFlipped := UnderlinePositionOf(Result.Style) = kOver;
+  if Result.IsFlipped then
+  begin
+    WasUnder := Result.HasUnderline;
+    Result.HasUnderline := Result.HasOverline;
+    Result.HasOverline := WasUnder;
+  end;
+  if FHasBoxes and Result.HasUnderline then
+    Result.OffsetFromBox := FBoxes[Index].Top + FText.PaintOffset.Top - FText.Top;
+  Result.Thickness := ThicknessOf(Result.Source, Result.Style);
+end;
+
+{ the line is interrupted where letters go below it }
+procedure TDecorationPainter.ClipToInk(Bounds: TRectF; Thickness: Single);
+var
+  Intercepts: TTextIntercepts;
+  I: LongInt;
+  Top, Dilation: Single;
+  Hole: TRectF;
+  Text: UnicodeString;
+begin
+  if (FStyle.TextDecorationSkipInk = Kw.kNone) or (FItem.ShapeResult = nil) or FStyle.Font.ShouldSkipDrawing then
+    Exit;
+  Bounds.Inset(TInsetsF.TLBR(0.5, 0, 0.5, 0));
+  Top := Bounds.Y - FText.OriginY;
+  if FItem.IsGeneratedText then
+    Text := FItem.GeneratedText
+  else if (FItem.StyleVariant = TStyleVariant.kFirstLine) and
+    (FText.Container.Items.FirstLineTextContent <> '') then
+    Text := FText.Container.Items.FirstLineTextContent
+  else
+    Text := FText.Container.Items.TextContent;
+  Intercepts := InterceptsOf(TextBlobsOf(FItem.ShapeResult, FStyle.TextDecorationSkipInk <> Kw.kAll, Text), Top,
+    Top + Bounds.Height);
+  Dilation := Min(Thickness, kMaxDilation);
+  for I := 0 to High(Intercepts) do
+  begin
+    Hole := TRectF.Create(FText.OriginX + Intercepts[I].Start, FText.OriginY + Top,
+      Intercepts[I].End_ - Intercepts[I].Start, Bounds.Height);
+    Hole.Outset(TOutsetsF.TLBR(1, Dilation, 1, Dilation));
+    FContext.ClipOut(Hole);
+  end;
+end;
+
+procedure TDecorationPainter.PaintLine(const D: TResolved; Kind: TLineKind; Offset: Single; const Looper: TDrawLooper;
+  IsShadow: Boolean);
+var
+  Line, Bounds: TRectF;
+  Stroke: TStrokeStyle;
+  DoubleOffset, WavyOffset: Single;
+  Color: TColor;
+begin
+  Line := TRectF.Create(FText.Left.ToFloat, FText.Top.ToFloat + Offset, FText.Width.ToFloat, D.Thickness);
+  Stroke := StrokeStyleOf(D.Source.Style);
+  DoubleOffset := D.Thickness + 1;
+  WavyOffset := DoubleOffset;
+  case Kind of
+    kOverline:
+      begin
+        DoubleOffset := -DoubleOffset;
+        WavyOffset := DoubleOffset;
+      end;
+    kLineThrough:
+      begin
+        DoubleOffset := Floor(DoubleOffset);
+        WavyOffset := 0;
+      end;
+  end;
+  Bounds := BoundsOfLine(Line, Stroke, DoubleOffset, WavyOffset);
+  if FContext = nil then
+  begin
+    FBounds.Union(Bounds);
+    Exit;
+  end;
+  if Kind <> kLineThrough then
+    ClipToInk(Bounds, Line.Height);
+  if Line.Width <= 0 then
+    Exit;
+  Color := D.Source.Color;
+  if IsShadow or FText.IsTextClip then
+    Color := TColor.FromRGB(0, 0, 0);
+  case Stroke of
+    kWavyStroke:
+      if not IsShadow then
+        DrawWave(FContext, Line, WavyOffset, Color);
+    kDottedStroke, kDashedStroke:
+      DrawAsStroke(FContext, Line, Stroke, Color, FSmooth, Looper);
+  else
+    DrawAsRect(FContext, Line, Color, Looper);
+    if Stroke = kDoubleStroke then
+    begin
+      Line.Y := Line.Y + DoubleOffset;
+      DrawAsRect(FContext, Line, Color, Looper);
+    end;
+  end;
+end;
+
+procedure TDecorationPainter.PaintAll(LineThrough: Boolean; const Looper: TDrawLooper; IsShadow: Boolean);
+var
+  I: LongInt;
+  D: TResolved;
+  Position: TUnderlinePosition;
+  Offset: Single;
+begin
+  for I := 0 to FDecorations.Items.Size - 1 do
+  begin
+    D := Resolve(I);
+    if D.Style.Font.PrimaryFont = nil then
+      Continue;
+    if LineThrough then
+    begin
+      if D.HasLineThrough then
+        PaintLine(D, kLineThrough, 2 * D.Style.Font.PrimaryFont.FontMetrics.FloatAscent / 3 - D.Thickness / 2, Looper,
+          IsShadow);
+      Continue;
+    end;
+    if D.HasUnderline then
+    begin
+      Position := UnderlinePositionOf(D.Style);
+      if D.IsFlipped then
+        Offset := UnderlineOffset(FStyle, D.Style, kUnder, TLength.Create(TLengthType.kAuto), D.Thickness)
+      else
+        Offset := UnderlineOffset(FStyle, D.Style, Position, D.Source.UnderlineOffset, D.Thickness);
+      PaintLine(D, kUnderline, Offset + D.OffsetFromBox.ToFloat, Looper, IsShadow);
+    end;
+    if D.HasOverline then
+    begin
+      if D.IsFlipped then
+        Offset := OffsetForUnder(D.Source.UnderlineOffset, FStyle, D.Style, D.Thickness, kTopOfEmHeight)
+      else
+        Offset := OffsetForUnder(TLength.Create(TLengthType.kAuto), FStyle, D.Style, D.Thickness, kTextTop);
+      PaintLine(D, kOverline, Offset, Looper, IsShadow);
+    end;
+  end;
+end;
+
+procedure TDecorationPainter.Paint(LineThrough: Boolean);
+var
+  Looper: TDrawLooper;
+  I: LongInt;
+  Any: Boolean;
+begin
+  if FDecorations = nil then
+    Exit;
+  Any := False;
+  for I := 0 to FDecorations.Items.Size - 1 do
+    Any := Any or (LineThrough and HasWord(FDecorations.Items[I].Line, Kw.kLineThrough)) or
+      (not LineThrough and (HasWord(FDecorations.Items[I].Line, Kw.kUnderline) or
+      HasWord(FDecorations.Items[I].Line, Kw.kOverline)));
+  if not Any then
+    Exit;
+  FContext.Save;
+  Looper := nil;
+  if not FText.IsTextClip then
+    Looper := TextShadowLooper(FStyle, False);
+  if Looper <> nil then
+    PaintAll(LineThrough, Looper, True);
+  PaintAll(LineThrough, nil, False);
+  FContext.Restore;
+end;
+
+class function TDecorationPainter.BoundsOf(const Text: TDecoratedText): TRectF;
+var
+  Painter: TDecorationPainter;
+begin
+  Painter := TDecorationPainter.Create(nil, Text);
+  if (Painter.FDecorations <> nil) and (Painter.FDecorations.Items.Size > 0) then
+  begin
+    Painter.PaintAll(False, nil, False);
+    Painter.PaintAll(True, nil, False);
+  end;
+  Result := Painter.FBounds;
+  Painter.Free;
+end;
+
+procedure TDecorationPainter.PaintExceptLineThrough;
+begin
+  Paint(False);
+end;
+
+procedure TDecorationPainter.PaintOnlyLineThrough;
+begin
+  Paint(True);
+end;
+
+end.

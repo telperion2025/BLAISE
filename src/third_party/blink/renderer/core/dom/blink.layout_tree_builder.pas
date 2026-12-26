@@ -898,6 +898,8 @@ begin
   Style.SetWritingMode(From.WritingMode);
   Style.SetDirection(From.Direction);
   if (BodyStyle <> nil) and not RootStyle.HasBackground then From := BodyStyle else From := RootStyle;
+  if From = RootStyle then FView.BackgroundSource := LayoutObjectOf(Root)
+  else FView.BackgroundSource := LayoutObjectOf(Body);
   Style.CopyField(TCSSPropertyID.kBackgroundColor, From);
   Style.CopyField(TCSSPropertyID.kBackgroundImage, From);
   Style.CopyField(TCSSPropertyID.kBackgroundPositionX, From);

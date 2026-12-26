@@ -81,6 +81,7 @@ type
   public
     constructor Create(const Gradient: TSkGradient; const PointsToUnit: TSkMatrix);
     function IsOpaque: Boolean; override;
+    function AsLuminanceColor(out C: TSkColor4f): Boolean; override;
     function AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
       const Matrix: TSkMatrixRec): Boolean; override;
   end;
@@ -331,6 +332,26 @@ begin
     end;
   SetLength(FPositions, Kept);
   SetLength(FColors, Kept);
+end;
+
+function TSkGradientShader.AsLuminanceColor(out C: TSkColor4f): Boolean;
+var
+  I: LongInt;
+  Scale: Single;
+begin
+  C := Default(TSkColor4f);
+  for I := 0 to High(FColors) do
+  begin
+    C.R := C.R + FColors[I].R;
+    C.G := C.G + FColors[I].G;
+    C.B := C.B + FColors[I].B;
+  end;
+  Scale := Single(1) / Length(FColors);
+  C.R := C.R * Scale;
+  C.G := C.G * Scale;
+  C.B := C.B * Scale;
+  C.A := 1;
+  Result := True;
 end;
 
 function TSkGradientShader.IsOpaque: Boolean;

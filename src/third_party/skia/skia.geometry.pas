@@ -89,6 +89,9 @@ function SkMeasureNonInflectCubicRotation(Pts: PSkPoint): Single;
 function SkChopMonoCubicAtX(Src: PSkPoint; X: Single; Dst: PSkPoint): Boolean;
 function SkChopMonoCubicAtY(Src: PSkPoint; Y: Single; Dst: PSkPoint): Boolean;
 
+{ where a curve of three points, or one of four, is at the height Y. Xs has room for three }
+function SkIntersectWithHorizontalLine(Src: PSkPoint; IsCubic: Boolean; Y: Single; Xs: PSingle): LongInt;
+
 function SkMeasureAngleBetweenVectors(const A, B: TSkVector): Single;
 function SkFindBisector(const A, B: TSkVector): TSkVector;
 
@@ -1079,6 +1082,51 @@ type
     function Denom(T: Single): Single;
     function Eval(T: Single): TSkPoint;
   end;
+
+{ on 0 or on 1 if it is as good as there }
+function PinTRange(T: Double): Double;
+begin
+  if Single(T + 1.0) = 1 then Exit(0);
+  if Single(T) = 1 then Exit(1);
+  Result := T;
+end;
+
+function SkIntersectWithHorizontalLine(Src: PSkPoint; IsCubic: Boolean; Y: Single; Xs: PSingle): LongInt;
+var
+  AX, BX, CX, AY, BY, CY, T: Double;
+  Roots: array[0..2] of Double;
+  I, Count: LongInt;
+begin
+  if IsCubic then
+  begin
+    AX := -Double(Src[0].X) + 3 * Double(Src[1].X) - 3 * Double(Src[2].X) + Src[3].X;
+    BX := 3 * Double(Src[0].X) - 6 * Double(Src[1].X) + 3 * Double(Src[2].X);
+    CX := -3 * Double(Src[0].X) + 3 * Double(Src[1].X);
+    AY := -Double(Src[0].Y) + 3 * Double(Src[1].Y) - 3 * Double(Src[2].Y) + Src[3].Y;
+    BY := 3 * Double(Src[0].Y) - 6 * Double(Src[1].Y) + 3 * Double(Src[2].Y);
+    CY := -3 * Double(Src[0].Y) + 3 * Double(Src[1].Y);
+    Count := CubicRootsReal(AY, BY, CY, Double(Src[0].Y) - Y, @Roots[0]);
+  end
+  else
+  begin
+    AX := 0;
+    BX := Double(Src[0].X) - 2 * Double(Src[1].X) + Src[2].X;
+    CX := -2 * (Double(Src[0].X) - Src[1].X);
+    AY := Double(Src[0].Y) - 2 * Double(Src[1].Y) + Src[2].Y;
+    BY := -2 * (Double(Src[0].Y) - Src[1].Y);
+    Count := QuadRootsReal(AY, BY, Double(Src[0].Y) - Y, @Roots[0]);
+  end;
+  Result := 0;
+  for I := 0 to Count - 1 do
+  begin
+    T := PinTRange(Roots[I]);
+    if (T >= 0) and (T <= 1) then
+    begin
+      Xs[Result] := CubicAt(AX, BX, CX, Src[0].X, T);
+      Inc(Result);
+    end;
+  end;
+end;
 
 procedure TConicCoeff.Init(const Conic: TSkConic);
 var P1W: TSkPoint;

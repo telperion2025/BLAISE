@@ -1,0 +1,593 @@
+{ blink.paint_property_builder - finds out for each box how it is moved, what cuts it off and what is done to it as a
+  whole. After Chromium 150's third_party/blink/renderer/core/paint/paint_property_tree_builder.cc.
+  Copyright The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. What is
+  different here:
+  - The trees are made anew for each picture of the page, so there is nothing to compare with the last ones. Nodes that
+    would change nothing are left out.
+  - Nothing is animated or scrolled, and there are no transitions between views.
+  - Not here yet: sticky positions, clip-path, masks, filters, reflections, backdrop-filter, and SVG. }
+unit blink.paint_property_builder;
+
+{$mode delphi}{$H+}
+
+interface
+
+uses
+  blink.css_value_keywords, blink.layout_object, blink.paint_property_nodes;
+
+{ fills in where each box of the page is, for blink.paint_layer. The page itself has the state Root }
+procedure BuildPaintProperties(View: TLayoutView; Trees: TPropertyTrees);
+{ does it cut off what is in it, across and down? }
+procedure GetOverflowClipAxes(AnObject: TLayoutObject; out ClipsX, ClipsY: Boolean);
+
+implementation
+
+uses
+  gfx.geometry, gfx.transform, blink.computed_style, blink.css_value, blink.css_primitive_value, blink.dom,
+  blink.fill_layer, blink.qualified_name, blink.form_state, blink.float_rounded_rect, blink.layout_geometry,
+  blink.layout_result, blink.layout_style, blink.layout_unit, blink.length, blink.length_functions,
+  blink.box_border_painter, blink.paint_layer, blink.style_transform;
+
+type
+  Kw = TCSSValueID;
+
+  { where something goes that is in a box }
+  TPlace = record
+    Transform: TTransformNode;
+    Clip: TClipNode;
+    Offset: TPhysicalOffset;
+  end;
+
+  TContext = record
+    Current: TPlace;
+    { for those that are placed against another box than the one they are in }
+    Absolute, Fixed: TPlace;
+    Effect: TEffectNode;
+    Flattens: Boolean;
+    RenderingContext: Pointer;
+    CanInheritBackface: Boolean;
+  end;
+
+  TPropertyBuilder = class
+  private
+    FTrees: TPropertyTrees;
+    FObject: TLayoutObject;
+    FStyle: TComputedStyle;
+    FData: TObjectPaint;
+    FContext: TContext;
+    function Size: TPhysicalSize;
+    function HasTransform: Boolean;
+    function NeedsIsolation: Boolean;
+    function NeedsOffsetTranslation: Boolean;
+    procedure UpdateOffset;
+    procedure AddTransform(const M: TTransform; const Box: TPhysicalRect; Backface: TBackfaceVisibility);
+    procedure UpdateTransforms;
+    function NeedsEffect: Boolean;
+    function CanUseCurrentClip: Boolean;
+    procedure UpdateEffect;
+    procedure AddClip(const LayoutRect: TRectF; const PaintRect: TFloatRoundedRect);
+    procedure UpdateCssClip;
+    function NeedsOverflowClip: Boolean;
+    procedure UpdateOverflowClip;
+    procedure UpdatePerspective;
+    procedure Build(AnObject: TLayoutObject; const Context: TContext);
+  end;
+
+function IsInputOfType(AnObject: TLayoutObject; const Types: array of TInputType): Boolean;
+var
+  I: LongInt;
+  Kind: TInputType;
+begin
+  Result := False;
+  if (AnObject.Element = nil) or not AnObject.Element.HasTagName(kInputTag) then
+    Exit;
+  Kind := GetInputType(AnObject.Element);
+  for I := 0 to High(Types) do
+    if Kind = Types[I] then
+      Exit(True);
+end;
+
+function IsInputButton(AnObject: TLayoutObject): Boolean;
+begin
+  Result := IsInputOfType(AnObject, [TInputType.kButton, TInputType.kSubmit, TInputType.kReset]);
+end;
+
+function IsMenuList(AnObject: TLayoutObject): Boolean;
+begin
+  Result := (AnObject.Element <> nil) and AnObject.Element.HasTagName(kSelectTag)
+    and (AnObject.Style.EffectiveAppearance = TAppearance.kMenulist);
+end;
+
+{ the kind that is cut off at its content even if overflow says otherwise }
+function RespectsCSSOverflow(AnObject: TLayoutObject): Boolean;
+var
+  Element: TElement;
+begin
+  if not AnObject.IsReplaced then
+    Exit(True);
+  Element := AnObject.Element;
+  Result := (Element <> nil) and ((AnObject is TLayoutSVGRoot) or Element.HasTagName(kVideoTag)
+    or Element.HasTagName(kCanvasTag) or Element.HasTagName(kImgTag) or Element.HasTagName(kIframeTag)
+    or Element.HasTagName(kObjectTag) or Element.HasTagName(kEmbedTag) or Element.HasTagName(kFrameTag));
+end;
+
+procedure GetOverflowClipAxes(AnObject: TLayoutObject; out ClipsX, ClipsY: Boolean);
+var
+  Style: TComputedStyle;
+begin
+  Style := AnObject.Style;
+  ClipsX := False;
+  ClipsY := False;
+  if not AnObject.IsBox then
+    Exit;
+  if (AnObject is TLayoutView) or AnObject.ShouldApplyPaintContainment or (AnObject is TLayoutTextControlSingleLine)
+    or IsInputButton(AnObject) or IsMenuList(AnObject) or not RespectsCSSOverflow(AnObject) then
+  begin
+    ClipsX := True;
+    ClipsY := True;
+    Exit;
+  end;
+  if AnObject.IsReplaced then
+  begin
+    if Style.IsOverflowVisibleAlongBothAxes then
+      Exit;
+  end
+  else if not AnObject.HasNonVisibleOverflow then
+    Exit;
+  ClipsX := TLayoutBox(AnObject).IsScrollContainer or (Style.OverflowX <> Kw.kVisible);
+  ClipsY := TLayoutBox(AnObject).IsScrollContainer or (Style.OverflowY <> Kw.kVisible);
+end;
+
+type
+  TClipMargin = record
+    Box: TCSSValueID;
+    Margin: TLayoutUnit;
+  end;
+
+function ClipMarginOf(Style: TComputedStyle): TClipMargin;
+var
+  Value: TCSSValue;
+
+  procedure Take(Part: TCSSValue);
+  begin
+    if Part is TCSSIdentifierValue then
+      Result.Box := TCSSIdentifierValue(Part).ValueID
+    else if Part <> nil then
+      Result.Margin := LayoutUnit(ComputedLength(Part, Style.EffectiveZoom).Pixels);
+  end;
+
+begin
+  Result.Box := Kw.kPaddingBox;
+  Result.Margin := LayoutUnit(0);
+  Value := Style.OverflowClipMargin;
+  if Value is TCSSValueList then
+  begin
+    Take(TCSSValueList(Value)[0]);
+    if TCSSValueList(Value).Count > 1 then
+      Take(TCSSValueList(Value)[1]);
+  end
+  else
+    Take(Value);
+end;
+
+function SnappedClip(const R: TPhysicalRect): TFloatRoundedRect;
+begin
+  Result := TFloatRoundedRect.Create(ToPixelSnappedRect(R));
+end;
+
+{ TPropertyBuilder }
+
+function TPropertyBuilder.Size: TPhysicalSize;
+begin
+  if FData.Fragment <> nil then
+    Result := FData.Fragment.Size
+  else
+    Result := Default(TPhysicalSize);
+end;
+
+function TPropertyBuilder.HasTransform: Boolean;
+begin
+  Result := FObject.IsBox and FStyle.HasTransform;
+end;
+
+function TPropertyBuilder.NeedsIsolation: Boolean;
+begin
+  Result := FObject.ShouldApplyPaintContainment or FStyle.ContainsStyle and FObject.ShouldApplyLayoutContainment;
+end;
+
+function TPropertyBuilder.NeedsOffsetTranslation: Boolean;
+begin
+  Result := (FObject is TLayoutView) or NeedsIsolation or HasTransform or (FObject is TLayoutSVGRoot)
+    or (FData.Layer <> nil) and (HasReflection(FStyle) or FStyle.HasBackdropFilter)
+    or (FStyle.BackfaceVisibility = Kw.kHidden) and (FObject.IsBox or (FData.Layer <> nil))
+    or FObject.IsBox and FStyle.HasWillChange('transform');
+end;
+
+{ a box that is moved as a whole starts at a whole pixel. What is left over goes on to those in it, unless they are
+  scaled or turned }
+procedure TPropertyBuilder.UpdateOffset;
+var
+  X, Y: LongInt;
+  Rest: TPhysicalOffset;
+  M: TTransform;
+  KeepsX, KeepsY: Boolean;
+  Scale: TVector2dF;
+begin
+  case FStyle.Position of
+    Kw.kAbsolute: FContext.Current := FContext.Absolute;
+    Kw.kFixed: FContext.Current := FContext.Fixed;
+  end;
+  if FObject.IsBox then
+    FContext.Current.Offset := FContext.Current.Offset + FData.Location;
+  FData.HasOffsetTranslation := NeedsOffsetTranslation;
+  if not FData.HasOffsetTranslation then
+    Exit;
+  X := FContext.Current.Offset.Left.Round;
+  Y := FContext.Current.Offset.Top.Round;
+  if NeedsIsolation then
+    Rest := Default(TPhysicalOffset)
+  else
+  begin
+    Rest := FContext.Current.Offset - TPhysicalOffset.Create(LayoutUnit(X), LayoutUnit(Y));
+    if not Rest.IsZero and HasTransform then
+    begin
+      M := TTransform.Translation(0, 0);
+      ApplyTranslate(FStyle, Size, M);
+      ApplyRotate(FStyle, M);
+      ApplyScale(FStyle, M);
+      ApplyTransformList(FStyle, Size, M);
+      KeepsX := M.IsIdentityOrTranslation;
+      KeepsY := KeepsX;
+      if not KeepsX and M.IsScaleOrTranslation then
+      begin
+        Scale := M.To2dScale;
+        KeepsX := Scale.X = 1;
+        KeepsY := Scale.Y = 1;
+      end;
+      if not KeepsX then
+        Rest.Left := LayoutUnit(0);
+      if not KeepsY then
+        Rest.Top := LayoutUnit(0);
+    end;
+  end;
+  FContext.Current.Offset := Rest;
+  if (X <> 0) or (Y <> 0) then
+    FContext.Current.Transform := FTrees.Own(TTransformNode.Create(FContext.Current.Transform,
+      TTransform.Translation(X, Y), 0, 0, 0, FContext.Flattens, FContext.RenderingContext));
+end;
+
+procedure TPropertyBuilder.AddTransform(const M: TTransform; const Box: TPhysicalRect; Backface: TBackfaceVisibility);
+var
+  Origin: TPointF;
+  Z: Single;
+begin
+  Origin := TPointF.Create(0, 0);
+  Z := 0;
+  if HasTransform then
+    Origin := TransformOriginOf(FStyle, Box, Z);
+  FContext.Current.Transform := FTrees.Own(TTransformNode.Create(FContext.Current.Transform, M, Origin.X, Origin.Y, Z,
+    FContext.Flattens, FContext.RenderingContext, Backface));
+  if not M.Is2dTransform then
+    FContext.Flattens := False;
+end;
+
+procedure TPropertyBuilder.UpdateTransforms;
+var
+  Box: TPhysicalRect;
+  M, Identity: TTransform;
+  Backface: TBackfaceVisibility;
+  StartsContext: Boolean;
+begin
+  Identity := TTransform.Translation(0, 0);
+  Box := TPhysicalRect.Create(FContext.Current.Offset, Size);
+  if (FStyle.TransformBox = Kw.kContentBox) or (FStyle.TransformBox = Kw.kFillBox) then
+    if FData.Fragment <> nil then
+      Box.Contract(FData.Fragment.Border + FData.Fragment.Padding);
+  if FObject.IsBox then
+  begin
+    if not IsWordValue(FStyle.Translate, Kw.kNone) then
+    begin
+      M := Identity;
+      ApplyTranslate(FStyle, Box.Size, M);
+      AddTransform(M, Box, kBackfaceInherited);
+    end;
+    if not IsWordValue(FStyle.Rotate, Kw.kNone) then
+    begin
+      M := Identity;
+      ApplyRotate(FStyle, M);
+      AddTransform(M, Box, kBackfaceInherited);
+    end;
+    if not IsWordValue(FStyle.Scale, Kw.kNone) then
+    begin
+      M := Identity;
+      ApplyScale(FStyle, M);
+      AddTransform(M, Box, kBackfaceInherited);
+    end;
+  end;
+  if (FStyle.BackfaceVisibility = Kw.kHidden) or FObject.IsBox
+    and (not IsWordValue(FStyle.Transform, Kw.kNone) or Preserves3d(FStyle)) then
+  begin
+    M := Identity;
+    if FObject.IsBox then
+      ApplyTransformList(FStyle, Box.Size, M);
+    StartsContext := FObject.IsBox and Preserves3d(FStyle) and (FContext.RenderingContext = nil);
+    if StartsContext then
+      FContext.RenderingContext := FObject;
+    if FStyle.BackfaceVisibility = Kw.kHidden then
+      Backface := kBackfaceHidden
+    else if StartsContext or not FContext.CanInheritBackface or Has3dTransform(FStyle) then
+      Backface := kBackfaceVisible
+    else
+      Backface := kBackfaceInherited;
+    AddTransform(M, Box, Backface);
+    if Preserves3d(FStyle) then
+      FContext.Flattens := False
+    else
+    begin
+      FContext.RenderingContext := nil;
+      FContext.Flattens := True;
+    end;
+  end
+  else if not FObject.IsAnonymous then
+  begin
+    FContext.RenderingContext := nil;
+    FContext.Flattens := True;
+  end;
+end;
+
+function TPropertyBuilder.NeedsEffect: Boolean;
+begin
+  if FData.Layer = nil then
+    Exit(False);
+  Result := FData.Layer.IsStackingContext and (FData.Layer.HasNonIsolatedDescendantWithBlendMode
+    or (FStyle.MixBlendMode <> Kw.kNormal) or (FStyle.Opacity <> 1));
+end;
+
+{ not if there is something in it that something else cuts off }
+function TPropertyBuilder.CanUseCurrentClip: Boolean;
+
+  function IsCutOffOtherwise(Container: TLayoutObject): Boolean;
+  begin
+    Result := (Container <> nil) and (PaintOf(Container) <> nil)
+      and (PaintOf(Container).Contents.Clip <> FContext.Current.Clip);
+  end;
+
+begin
+  Result := not IsCutOffOtherwise(FData.Layer.AbsoluteContainer) and not IsCutOffOtherwise(FData.Layer.FixedContainer);
+end;
+
+procedure TPropertyBuilder.UpdateEffect;
+var
+  OutputClip: TClipNode;
+begin
+  if not NeedsEffect then
+    Exit;
+  OutputClip := nil;
+  if CanUseCurrentClip then
+    OutputClip := FContext.Current.Clip;
+  FData.Effect := FTrees.Own(TEffectNode.Create(FContext.Effect, FContext.Current.Transform, OutputClip,
+    FStyle.Opacity, BlendModeOf(FStyle.MixBlendMode)));
+  FContext.Effect := FData.Effect;
+end;
+
+procedure TPropertyBuilder.AddClip(const LayoutRect: TRectF; const PaintRect: TFloatRoundedRect);
+begin
+  FContext.Current.Clip := FTrees.Own(TClipNode.Create(FContext.Current.Clip, FContext.Current.Transform, LayoutRect,
+    PaintRect));
+end;
+
+{ the property clip }
+procedure TPropertyBuilder.UpdateCssClip;
+var
+  Value: TCSSFunctionValue;
+  R: TPhysicalRect;
+  Whole: TPhysicalSize;
+
+  function Side(Index: LongInt; const OfWhole, IfAuto: TLayoutUnit): TLayoutUnit;
+  var
+    Part: TCSSValue;
+  begin
+    Part := Value[Index];
+    if IsWordValue(Part, Kw.kAuto) then
+      Exit(IfAuto);
+    Result := ValueForLength(ComputedLength(Part, FStyle.EffectiveZoom), OfWhole);
+  end;
+
+var
+  Before: TClipNode;
+  Top, Right, Bottom, Left: TLayoutUnit;
+begin
+  if not FObject.IsOutOfFlow or not (FStyle.Clip is TCSSFunctionValue) then
+    Exit;
+  Value := TCSSFunctionValue(FStyle.Clip);
+  Whole := Size;
+  Top := Side(0, Whole.Height, LayoutUnit(0));
+  Right := Side(1, Whole.Width, Whole.Width);
+  Bottom := Side(2, Whole.Height, Whole.Height);
+  Left := Side(3, Whole.Width, LayoutUnit(0));
+  R := TPhysicalRect.Create(FContext.Current.Offset + TPhysicalOffset.Create(Left, Top),
+    TPhysicalSize.Create(Right - Left, Bottom - Top));
+  Before := FContext.Current.Clip;
+  AddClip(R.ToRectF, SnappedClip(R));
+  { those that are fixed to something further out are cut off too }
+  if not FObject.CanContainFixed then
+    if FContext.Fixed.Clip = Before then
+      FContext.Fixed.Clip := FContext.Current.Clip
+    else
+      FContext.Fixed.Clip := FTrees.Own(TClipNode.Create(FContext.Fixed.Clip, FContext.Current.Transform, R.ToRectF,
+        SnappedClip(R)));
+end;
+
+function TPropertyBuilder.NeedsOverflowClip: Boolean;
+var
+  ClipsX, ClipsY: Boolean;
+begin
+  GetOverflowClipAxes(FObject, ClipsX, ClipsY);
+  Result := ClipsX or ClipsY;
+  { an image is only drawn within its content anyway }
+  if Result and (FObject is TLayoutImage) and not HasBorderRadius(FStyle) then
+    Result := (ClipMarginOf(FStyle).Box <> Kw.kContentBox) and RespectsCSSOverflow(FObject);
+end;
+
+procedure TPropertyBuilder.UpdateOverflowClip;
+var
+  ClipsX, ClipsY, HasMargin: Boolean;
+  Box, R: TPhysicalRect;
+  Border, Padding, Outsets: TPhysicalBoxStrut;
+  Inner: TFloatRoundedRect;
+  InnerLayout: TRectF;
+  Margin: TClipMargin;
+begin
+  if (FData.Fragment = nil) or not FObject.IsBox or not NeedsOverflowClip then
+    Exit;
+  GetOverflowClipAxes(FObject, ClipsX, ClipsY);
+  Box := TPhysicalRect.Create(FContext.Current.Offset, Size);
+  Border := FData.Fragment.Border;
+  Padding := FData.Fragment.Padding;
+  if FObject is TLayoutView then
+  begin
+    Box.Size := TPhysicalSize.Create(LayoutUnit(TLayoutView(FObject).WindowWidth),
+      LayoutUnit(TLayoutView(FObject).WindowHeight));
+    AddClip(Box.ToRectF, SnappedClip(Box));
+    Exit;
+  end;
+  if FObject.IsReplaced and not RespectsCSSOverflow(FObject) then
+  begin
+    Inner := SnappedRoundedBorderWithOutsets(FStyle, Box, -(Border + Padding));
+    AddClip(Inner.Rect, Inner);
+    Exit;
+  end;
+  Outsets := Default(TPhysicalBoxStrut);
+  Margin := ClipMarginOf(FStyle);
+  HasMargin := ClipsX and ClipsY and not TLayoutBox(FObject).IsScrollContainer
+    and ((Margin.Margin <> 0) or (Margin.Box <> Kw.kPaddingBox));
+  if HasMargin then
+  begin
+    if Margin.Box = Kw.kBorderBox then
+      Outsets := Border
+    else if Margin.Box = Kw.kContentBox then
+      Outsets := -Padding;
+    Outsets := Outsets + TPhysicalBoxStrut.Create(Margin.Margin, Margin.Margin, Margin.Margin, Margin.Margin);
+  end;
+  { round corners first }
+  if HasBorderRadius(FStyle) and ClipsX and ClipsY then
+  begin
+    Inner := SnappedRoundedInnerBorder(FStyle, Box);
+    R := Box;
+    R.Contract(Border);
+    if HasMargin then
+    begin
+      R.Expand(Outsets);
+      Inner.OutsetWithCornerCorrection(TOutsetsF.TLBR(Outsets.Top.ToFloat, Outsets.Left.ToFloat,
+        Outsets.Bottom.ToFloat, Outsets.Right.ToFloat));
+    end;
+    InnerLayout := R.ToRectF;
+    AddClip(InnerLayout, Inner);
+  end;
+  R := Box;
+  R.Contract(Border);
+  if not ClipsX then
+  begin
+    R.Left := LayoutUnit(InfiniteIntRect.X);
+    R.Width := LayoutUnit(InfiniteIntRect.Width);
+  end;
+  if not ClipsY then
+  begin
+    R.Top := LayoutUnit(InfiniteIntRect.Y);
+    R.Height := LayoutUnit(InfiniteIntRect.Height);
+  end;
+  if HasMargin then
+    R.Expand(Outsets);
+  { the words of a menu must not run into its arrow }
+  if IsMenuList(FObject) then
+    R.Contract(Padding);
+  AddClip(R.ToRectF, SnappedClip(R));
+end;
+
+procedure TPropertyBuilder.UpdatePerspective;
+var
+  M: TTransform;
+  Origin: TPointF;
+begin
+  if not FObject.IsBox or (FStyle.Perspective = nil) or IsWordValue(FStyle.Perspective, Kw.kNone) then
+    Exit;
+  M := TTransform.Translation(0, 0);
+  M.ApplyPerspectiveDepth(UsedPerspective(FStyle));
+  Origin := PerspectiveOriginOf(FStyle, Size);
+  FContext.Current.Transform := FTrees.Own(TTransformNode.Create(FContext.Current.Transform, M,
+    Origin.X + FContext.Current.Offset.Left.ToFloat, Origin.Y + FContext.Current.Offset.Top.ToFloat, 0,
+    FContext.Flattens, FContext.RenderingContext));
+  FContext.Flattens := False;
+end;
+
+procedure TPropertyBuilder.Build(AnObject: TLayoutObject; const Context: TContext);
+var
+  Child: TLayoutObject;
+  ForChildren: TContext;
+begin
+  FObject := AnObject;
+  FStyle := AnObject.Style;
+  FData := PaintOf(AnObject);
+  FContext := Context;
+  { an inline that takes no part in the lines, or a box that has not been laid out }
+  if FData <> nil then
+  begin
+    UpdateOffset;
+    if FObject is TLayoutView then
+    begin
+      FContext.Absolute.Transform := FContext.Current.Transform;
+      FContext.Fixed.Transform := FContext.Current.Transform;
+    end;
+    FData.TransformBefore := FContext.Current.Transform;
+    UpdateTransforms;
+    UpdateEffect;
+    UpdateCssClip;
+    FData.PaintOffset := FContext.Current.Offset;
+    FData.State := TPropertyState.Create(FContext.Current.Transform, FContext.Current.Clip, FContext.Effect);
+    FContext.CanInheritBackface := FContext.Flattens;
+    UpdateOverflowClip;
+    UpdatePerspective;
+    FData.Contents := TPropertyState.Create(FContext.Current.Transform, FContext.Current.Clip, FContext.Effect);
+  end
+  else if not FObject.IsAnonymous then
+  begin
+    FContext.RenderingContext := nil;
+    FContext.Flattens := True;
+  end;
+  if FObject.CanContainAbsolute then
+    FContext.Absolute := FContext.Current;
+  if FObject.CanContainFixed or (FObject is TLayoutView) then
+    FContext.Fixed := FContext.Current;
+  ForChildren := FContext;
+  Child := AnObject.FirstChild;
+  while Child <> nil do
+  begin
+    if not Child.IsText then
+      Build(Child, ForChildren);
+    Child := Child.NextSibling;
+  end;
+end;
+
+procedure BuildPaintProperties(View: TLayoutView; Trees: TPropertyTrees);
+var
+  Builder: TPropertyBuilder;
+  Context: TContext;
+begin
+  Context := Default(TContext);
+  Context.Current.Transform := Trees.Root.Transform;
+  Context.Current.Clip := Trees.Root.Clip;
+  Context.Absolute := Context.Current;
+  Context.Fixed := Context.Current;
+  Context.Effect := Trees.Root.Effect;
+  Context.Flattens := True;
+  Context.CanInheritBackface := True;
+  Builder := TPropertyBuilder.Create;
+  Builder.FTrees := Trees;
+  try
+    Builder.Build(View, Context);
+  finally
+    Builder.Free;
+  end;
+end;
+
+end.

@@ -9,16 +9,9 @@ program page_boxes;
 {$mode delphi}{$H+}
 
 uses
-  SysUtils, Classes, blaise.platform, base.containers.span, base.strings.string_view, url.gurl, blink.text_encoding,
-  blink.text_resource_decoder,
-  blink.heap, blink.atomic_string, blink.hash_map, blink.font_cache, skia.font_manager, blink.dom,
-  blink.html_document_parser, blink.media_values, blink.style_engine, blink.layout_object, blink.layout_tree_builder,
+  SysUtils, blaise.platform, gfx.geometry, gfx.transform, blink.hash_map, blink.dom, blink.layout_object,
   blink.layout_unit, blink.writing_mode, blink.layout_style, blink.layout_geometry, blink.layout_result,
-  blink.block_node, blink.table_types;
-
-const
-  kWidth = 800;
-  kHeight = 600;
+  blink.paint_layer, blink.paint_property_builder, blink.paint_property_nodes, blink.table_types, loaded_page;
 
 type
   TBounds = record
@@ -27,21 +20,22 @@ type
     HasArea: Boolean;
   end;
 
-  TPage = class
+  TPage = class(TLoadedPage)
   private
-    FEngine: TPersistent<TStyleEngine>;
-    FDocument: TPersistent<TDocument>;
-    FView: TPersistent<TLayoutView>;
-    FBuilder: TLayoutTreeBuilder;
-    FEncoding: TTextEncoding;
     FBounds: THashMap<TLayoutObject, TBounds>;
-    function LoadFont(const Url: TGURL; out Data: TBytes): Boolean;
-    function LoadImage(const Url: TGURL; out Data: TBytes): Boolean;
-    function LoadStyleSheet(const Url: TGURL; out Text: UnicodeString): Boolean;
+    FTrees: TPropertyTrees;
+    FLayers: TPaintLayerTree;
+    { of the box that is being gone through: from it to the page, with all transforms. Unlike when it is drawn nothing
+      is moved to whole pixels }
+    FMatrix: TTransform;
+    FOffset: TPhysicalOffset;
+    { Rect as it is seen, with all transforms }
+    function Shown(const Rect: TPhysicalRect): TRectF;
     procedure AddRect(Box: TLayoutObject; const Offset: TPhysicalOffset; const Size: TPhysicalSize);
     procedure AddRectOfItem(Item: TFragmentItem; const Offset: TPhysicalOffset);
     procedure AddColumns(Table: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
     procedure AddFragment(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
+    procedure AddItems(Items: TFragmentItems; const Offset: TPhysicalOffset);
     procedure Write_(Element: TElement);
   public
     constructor Create(const Name: string);
@@ -50,21 +44,8 @@ type
   end;
 
 var
-  Root: string;
   { with PAGE_ITEMS=1 in the environment what is in the lines is printed too }
   PrintsItems: Boolean;
-
-function ReadFile(const Name: RawByteString): TBytes;
-var
-  Text: RawByteString;
-begin
-  Result := nil;
-  if not PlatformFile(Name, 100 * 1024 * 1024, Text) then
-    Exit;
-  SetLength(Result, Length(Text));
-  if Text <> '' then
-    Move(Text[1], Result[0], Length(Text));
-end;
 
 { as short as JavaScript writes a number }
 function Number(Value: Double): string;
@@ -85,81 +66,52 @@ end;
 { TPage }
 
 constructor TPage.Create(const Name: string);
-var
-  PageResult: TPersistent<TLayoutResult>;
-  Text: RawByteString;
-  Decoder: TTextResourceDecoder;
 begin
-  if not PlatformFile(Root + '/' + Name, 100 * 1024 * 1024, Text) then
-    raise Exception.Create('cannot read ' + Name);
-  Decoder := TTextResourceDecoder.Create(TResourceContentType.kHTML, Latin1Encoding);
-  FDocument.Obj := ParseHTMLDocument(Decoder.Decode(AsByteSpan(Text)));
-  FEncoding := Decoder.Encoding;
-  FEngine.Obj := TStyleEngine.Create(FDocument.Obj, TGURL.Create(SV('http://page.test/' + Name)),
-    TMediaValuesData.Create(kWidth, kHeight));
-  FEngine.Obj.OnLoadStyleSheet := LoadStyleSheet;
-  FEngine.Obj.FontSelector.Loader.OnLoadFont := LoadFont;
-  FEngine.Obj.Images.OnLoadImage := LoadImage;
-  FEngine.Obj.UpdateActiveStyle;
-  FEngine.Obj.RecalcStyle;
-  { which fonts it takes is known only once there are letters to be drawn }
-  repeat
-    if FBuilder <> nil then
-    begin
-      FEngine.Obj.FontSelector.Loader.LoadWaiting;
-      FEngine.Obj.RecalcStyle;
-      FBuilder.Free;
-    end;
-    FBuilder := TLayoutTreeBuilder.Create(FEngine.Obj);
-    FBuilder.IncludingHiddenContent := True;
-    FView.Obj := FBuilder.Build(FDocument.Obj);
-    PageResult.Obj := LayoutPage(FView.Obj);
-  until not FEngine.Obj.FontSelector.Loader.HasWaiting;
-  AddFragment(PageResult.Obj.Box, Default(TPhysicalOffset));
+  inherited;
+  FTrees := TPropertyTrees.Create;
+  FLayers := TPaintLayerTree.Create(FView.Obj, FResult.Obj.Box);
+  BuildPaintProperties(FView.Obj, FTrees);
+  AddFragment(FResult.Obj.Box, Default(TPhysicalOffset));
 end;
 
 destructor TPage.Destroy;
 begin
-  FBuilder.Free;
+  FLayers.Free;
+  FTrees.Free;
   inherited;
 end;
 
-function TPage.LoadFont(const Url: TGURL; out Data: TBytes): Boolean;
-begin
-  Data := ReadFile(Root + Url.Path);
-  if (Data = nil) and (ExtractFileName(Url.Path) = 'Ahem.ttf') then
-    Data := ReadFile(ParamStr(4));
-  Result := Data <> nil;
-end;
-
-function TPage.LoadImage(const Url: TGURL; out Data: TBytes): Boolean;
-begin
-  Data := ReadFile(Root + Url.Path);
-  Result := Data <> nil;
-end;
-
-function TPage.LoadStyleSheet(const Url: TGURL; out Text: UnicodeString): Boolean;
+{ how a box with its corner at PaintOffset is moved from Source to Destination, seen from that corner. What the
+  perspective of the box around it does to it is not counted }
+function MatrixBetween(Source, Destination: TTransformNode; const PaintOffset: TPhysicalOffset): TTransform;
 var
-  Bytes: RawByteString;
-  Decoder: TTextResourceDecoder;
+  Middle: TTransform;
 begin
-  Result := PlatformFile(Root + Url.Path, 100 * 1024 * 1024, Bytes);
-  if not Result then
+  Result := TTransform.Translation(0, 0);
+  if (Source = Destination) or not SourceToDestinationProjection(Source, Destination, Middle) then
     Exit;
-  { one that does not say in what it is written is written as the page }
-  Decoder := TTextResourceDecoder.Create(TResourceContentType.kCSS, FEncoding);
-  Text := Decoder.Decode(AsByteSpan(Bytes));
+  Result.Translate(-PaintOffset.Left.ToFloat, -PaintOffset.Top.ToFloat);
+  Result.PreConcat(Middle);
+  Result.Translate(PaintOffset.Left.ToFloat, PaintOffset.Top.ToFloat);
+end;
+
+function TPage.Shown(const Rect: TPhysicalRect): TRectF;
+begin
+  Result := TPhysicalRect.Create(Rect.Offset - FOffset, Rect.Size).ToRectF;
+  Result := FMatrix.MapRect(Result);
 end;
 
 procedure TPage.AddRect(Box: TLayoutObject; const Offset: TPhysicalOffset; const Size: TPhysicalSize);
 var
   New, Old: TBounds;
   Entry: THashMap<TLayoutObject, TBounds>.PEntry;
+  Rect: TRectF;
 begin
-  New.Left := Offset.Left.ToFloat;
-  New.Top := Offset.Top.ToFloat;
-  New.Right := New.Left + Size.Width.ToFloat;
-  New.Bottom := New.Top + Size.Height.ToFloat;
+  Rect := Shown(TPhysicalRect.Create(Offset, Size));
+  New.Left := Rect.X;
+  New.Top := Rect.Y;
+  New.Right := Rect.X + Rect.Width;
+  New.Bottom := Rect.Y + Rect.Height;
   New.HasArea := (Size.Width > 0) and (Size.Height > 0);
   Entry := FBounds.Find(Box);
   if Entry <> nil then
@@ -270,21 +222,39 @@ end;
 procedure TPage.AddFragment(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
 var
   I: SizeInt;
-  Item: TFragmentItem;
+  Paint: TObjectPaint;
+  Outer: TTransform;
+  OuterOffset: TPhysicalOffset;
 begin
+  Outer := FMatrix;
+  OuterOffset := FOffset;
+  FMatrix.Translate((Offset.Left - FOffset.Left).ToFloat, (Offset.Top - FOffset.Top).ToFloat);
+  FOffset := Offset;
+  Paint := PaintOf(Fragment.LayoutObject);
+  if Paint <> nil then
+    FMatrix.PreConcat(MatrixBetween(Paint.State.Transform, Paint.TransformBefore, Paint.PaintOffset));
   AddRect(Fragment.LayoutObject, Offset, Fragment.Size);
   if Fragment.IsTable then
     AddColumns(Fragment, Offset);
   for I := 0 to High(Fragment.Children) do
     if Fragment.Children[I].Fragment.IsBox then
       AddFragment(TPhysicalBoxFragment(Fragment.Children[I].Fragment), Offset + Fragment.Children[I].Offset);
-  if Fragment.Items = nil then
-    Exit;
-  for I := 0 to High(Fragment.Items.Items) do
+  if Fragment.Items <> nil then
+    AddItems(Fragment.Items, Offset);
+  FMatrix := Outer;
+  FOffset := OuterOffset;
+end;
+
+procedure TPage.AddItems(Items: TFragmentItems; const Offset: TPhysicalOffset);
+var
+  I: SizeInt;
+  Item: TFragmentItem;
+begin
+  for I := 0 to High(Items.Items) do
   begin
-    Item := Fragment.Items.Items[I];
+    Item := Items.Items[I];
     if PrintsItems then
-      PrintItem(Item, Fragment.Items);
+      PrintItem(Item, Items);
     if Item.ItemType = TFragmentItemType.kLine then
       Continue;
     if (Item.Box <> nil) and Item.LayoutObject.IsBox then
@@ -345,38 +315,14 @@ begin
   end;
 end;
 
-procedure PrepareFonts;
-var
-  Manager: TSkFontManager;
-  Lines: TStringList;
-  Fields: TStringArray;
-  I: LongInt;
-begin
-  Manager := TSkFontManager.Create(ReadFile);
-  Lines := TStringList.Create;
-  Lines.LoadFromFile(ParamStr(2));
-  for I := 0 to Lines.Count - 1 do
-  begin
-    Fields := Lines[I].Split([#9]);
-    if Length(Fields) < 3 then
-      Continue;
-    if Fields[0] = 'font' then
-      Manager.AddFile(ParamStr(3) + '/' + Fields[1])
-    else if Fields[0] = 'alias' then
-      Manager.AddAlias(UnicodeString(Fields[1]), UnicodeString(Fields[2]));
-  end;
-  Lines.Free;
-  FontCache.FontManager := Manager;
-  FontCache.SystemFontFamily := TAtomicString.Create('sans');
-end;
-
 var
   Page: TPage;
   I: LongInt;
 begin
-  Root := ParamStr(1);
+  PageRoot := ParamStr(1);
+  AhemFile := ParamStr(4);
   PrintsItems := GetEnvironmentVariable('PAGE_ITEMS') <> '';
-  PrepareFonts;
+  PrepareFonts(ParamStr(2), ParamStr(3));
   for I := 5 to ParamCount do
   begin
     WriteLn('# ', ParamStr(I));

@@ -78,6 +78,8 @@ type
     Marker: TMarkerData;
     { what others keep here }
     LayoutData: TGarbageCollected;
+    { what blink.paint_layer keeps here while the page is drawn }
+    PaintData: TObject;
     { ANode is nil for an anonymous one, and for a pseudo-element its element. The style is still to be given }
     constructor Create(AView: TLayoutView; ANode: TNode; APseudoId: TPseudoId = kPseudoIdNone); virtual;
     procedure Trace(Visitor: TVisitor); override;
@@ -432,6 +434,8 @@ type
     OnFirstLineStyle: TInheritingStyle;
     UsesFirstLineRules: Boolean;
     WindowWidth, WindowHeight: LongInt;
+    { the root or the body, whose background is drawn all over the window instead of in its box }
+    BackgroundSource: TLayoutObject;
     constructor CreateFor(ADocument: TDocument; AInitialStyle: TComputedStyle);
     procedure Trace(Visitor: TVisitor); override;
     function IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean; override;

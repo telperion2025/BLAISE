@@ -134,6 +134,8 @@ type
     function HasSameField(ID: TCSSPropertyID; Other: TComputedStyle): Boolean;
     { are they the same in all of it? }
     function SharesGroup(Group: TStyleGroupID; Other: TComputedStyle): Boolean;
+    { z-index where it counts, else 0 }
+    function EffectiveZIndex: LongInt;
     { the field, if it is of that kind }
     function Keyword(ID: TCSSPropertyID): TCSSValueID;
     function Length(ID: TCSSPropertyID): TLength;
@@ -355,6 +357,13 @@ function TComputedStyle.ForWriting(Group: TStyleGroupID): Pointer;
 begin
   if not (Group in FOwned) then Own(Group);
   Result := FGroups[Group].Data;
+end;
+
+function TComputedStyle.EffectiveZIndex: LongInt;
+begin
+  Result := 0;
+  if AllowsZIndex then
+    Result := ZIndex;
 end;
 
 function TComputedStyle.SharesGroup(Group: TStyleGroupID; Other: TComputedStyle): Boolean;

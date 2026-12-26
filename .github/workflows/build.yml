@@ -42,3 +42,6 @@ jobs:
       - name: Is the reference still what Chromium 150 does?
         run: tools/reference.py --check && tools/css_values.py --check && tools/selector_matching.py --check &&
           tools/computed_styles.py --check && tools/shapes.py --check
+      - name: Are our own test pages laid out and drawn as in Chromium 150?
+        run: ./build.sh linux x86_64 tests/page_boxes.pas && tools/layout.py build/linux-x86_64/page_boxes &&
+          ./build.sh linux x86_64 tests/page_picture.pas && tools/pictures.py build/linux-x86_64/page_picture

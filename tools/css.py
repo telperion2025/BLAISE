@@ -338,8 +338,6 @@ EXTRA = [
     ('Base', 'HasAuthorBackground', 'Boolean'), ('Base', 'HasAuthorBorder', 'Boolean'),
     ('Base', 'AllowsZIndex', 'Boolean'), ('Box', 'HasAutoZIndex', 'Boolean'),
     ('Rare', 'OutlineStyleIsAuto', 'Boolean'), ('Base', 'EffectiveAppearance', 'TAppearance'),
-    ('Base', 'EffectiveZIndex', 'LongInt'),
-    ('Base', 'HasAutoZIndexInEffect', 'Boolean'),
     ('Base', 'IgnoresOverflowForBaseline', 'Boolean'),
     ('Base', 'BaselineEdge', 'TBaselineEdge'),
     ('Inherited', 'EffectiveZoom', 'Single'), ('Inherited', 'IsInsideLink', 'Boolean'),

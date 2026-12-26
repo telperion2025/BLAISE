@@ -20,7 +20,7 @@ uses skia.rect, skia.matrix, skia.rrect, skia.path, skia.blitter, skia.scan_hair
 type
   PSkRasterClip = ^TSkRasterClip;
   TSkRasterClip = record
-  private type
+  public type
     { what a blitter needs to draw only within a clip }
     TWrapper = record
       Blitter: TSkBlitter;
@@ -33,8 +33,7 @@ type
     FAA: TSkAAClip;
     procedure ConvertToAA;
     function Update: Boolean;
-    function Wrap(Blitter: TSkBlitter): TWrapper;
-    { the same, but as it is when all of R is within the clip. Bounds is then nil }
+    { as Wrap, but Blitter as it is when all of R is within the clip. Bounds is then nil }
     function WrapUnlessWithin(const R: TSkIRect; Blitter: TSkBlitter; out ClipRect: PSkIRect): TWrapper;
   public
     class function Make(const R: TSkIRect): TSkRasterClip; static;
@@ -55,6 +54,8 @@ type
     function QuickContains(const R: TSkIRect): Boolean;
     function QuickReject(const R: TSkIRect): Boolean; inline;
 
+    { Blitter, to be used within Bounds only, for what the clip has of that }
+    function Wrap(Blitter: TSkBlitter): TWrapper;
     procedure FillPath(const Raw: TSkPathRaw; Blitter: TSkBlitter);
     procedure AntiFillPath(const Raw: TSkPathRaw; Blitter: TSkBlitter);
     procedure FillTriangle(P: PSkPoint; Blitter: TSkBlitter);
@@ -68,6 +69,7 @@ type
     procedure HairPath(const Raw: TSkPathRaw; Blitter: TSkBlitter; Cap: TSkStrokeCap; AntiAlias: Boolean);
     procedure HairRect(const R: TSkRect; Blitter: TSkBlitter);
     procedure AntiHairRect(const R: TSkRect; Blitter: TSkBlitter);
+    procedure BlitMask(const Mask: TSkMask; Blitter: TSkBlitter);
   end;
 
 implementation
@@ -418,6 +420,19 @@ begin
   P[3].SetXY(R.Left, R.Bottom);
   P[4] := P[0];
   AntiHairLine(@P[0], 5, Blitter);
+end;
+
+procedure TSkRasterClip.BlitMask(const Mask: TSkMask; Blitter: TSkBlitter);
+var
+  R: TSkIRect;
+  W: TWrapper;
+begin
+  R := Mask.Bounds;
+  if not R.Intersect(Bounds) then
+    Exit;
+  W := Wrap(Blitter);
+  W.Blitter.BlitMask(Mask, R);
+  W.Done;
 end;
 
 end.

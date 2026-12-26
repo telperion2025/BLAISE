@@ -28,6 +28,7 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `src/base/timer/base.timer.timer.pas`, `base.timer.elapsed_timer.pas` | `base/timer/timer.h`, `.cc`, `elapsed_timer.h`, `.cc` | BSD |
 | `src/base/third_party/nspr/base.third_party.nspr.prtime.pas` | `base/third_party/nspr/prtime.h`, `.cc` | Mozilla's, MPL 2.0: `licences/nspr.txt` |
 | `src/cc/paint/cc.paint_image.pas` | `cc/paint/draw_image.cc`, `paint_op.cc`, `paint_flags.cc`, `paint_shader.cc`, `cc/tiles/mipmap_util.cc`, `software_image_decode_cache.cc`, `software_image_decode_cache_utils.cc` | BSD |
+| `src/cc/paint/cc.paint_op_buffer.pas` | `cc/paint/paint_op.cc`, `paint_op_buffer.cc`, `paint_op_buffer_iterator.cc`, `paint_flags.cc`, `paint_shader.cc`, `scoped_raster_flags.cc`, `draw_looper.cc`, `display_item_list.cc`; and Skia's `src/shaders/SkPictureShader.cpp`: `licences/skia.txt` | BSD |
 | `src/third_party/modp_b64/modp_b64.pas` | `third_party/modp_b64/modp_b64.h`, `.cc` | Nick Galbreath's, a BSD one: `licences/modp_b64.txt` |
 | `src/third_party/brotli/brotli.common.pas`, `brotli.dictionary.inc`, `brotli.decode.pas` | `third_party/brotli/common/*`; `include/brotli/decode.h`, `dec/*` | the Brotli Authors', MIT: `licences/brotli.txt` |
 | `src/third_party/zlib/zlib.zutil.pas`, `zlib.inflate.pas`, `zlib.deflate.pas` | `third_party/zlib/zlib.h`, `zutil.*`, `adler32.c`, `crc32.c`; `inflate.*`, `inftrees.*`, `inffast.*`, `uncompr.c`; `deflate.*`, `trees.c`, `compress.c`, `contrib/optimizations/insert_string.h` | zlib's: `licences/zlib.txt` |
@@ -54,6 +55,7 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `tests/base64_unittest.pas`, `hash_unittest.pas`, `pickle_unittest.pas`, `rand_util_unittest.pas`, `token_unittest.pas`, `unguessable_token_unittest.pas` | those of the same names in `base/` and `base/hash/` | BSD |
 | `tests/url_parse_unittest.pas`, `url_canon_unittest.pas`, `url_canon_icu_unittest.pas`, `url_util_unittest.pas`, `scheme_host_port_unittest.pas`, `origin_unittest.pas`, `gurl_unittest.pas` | those of the same names in `url/`, `origin_abstract_tests.h` and `gurl_abstract_tests.h` | BSD |
 | `src/ui/gfx/geometry/gfx.geometry.pas` | `ui/gfx/geometry/point*`, `vector2d*`, `size*`, `rect*`, `insets*`, `outsets*` | BSD |
+| `src/ui/gfx/geometry/gfx.transform.pas` | `ui/gfx/geometry/transform.*`, `matrix44.*`, `axis_transform2d.h`, `sin_cos_degrees.h`, `skia_conversions.cc` | BSD |
 | `src/ui/gfx/gfx.color_conversions.pas` | `ui/gfx/color_conversions.*` | BSD |
 | `tests/utils_unittest.pas`, `compression_utils_unittest.pas` | `third_party/zlib/contrib/tests/utils_unittest.cc`, `third_party/zlib/google/compression_utils_unittest.cc` | BSD |
 | `tests/infcover.pas` | `third_party/zlib/contrib/tests/infcover.cc` | zlib's |
@@ -127,6 +129,10 @@ Shapes are drawn as Skia's own software drawing does it, of the same commit and 
 | `src/third_party/skia/skia.sprite_blitter.pas` | `src/core/SkBlitter_Sprite.cpp`, `SkSpriteBlitter_ARGB32.cpp` |
 | `src/third_party/skia/skia.pipeline_blitter.pas` | `src/core/SkRasterPipelineBlitter.cpp` |
 | `src/third_party/skia/skia.draw.pas` | `src/core/SkDraw.*`, `SkDrawProcs.h`, `SkPathUtils.cpp`, `SkBlitter.cpp` |
+| `src/third_party/skia/skia.a8_blitter.pas` | `src/core/SkBlitter_A8.cpp` |
+| `src/third_party/skia/skia.strike.pas` | `src/core/SkScalerContext.*`, `SkStrike*.cpp`, `SkGlyph.*`, `SkGlyphRunPainter.cpp`, `SkDraw_text.cpp`, `SkMaskGamma.*`, `SkTextBlob.cpp`, `src/utils/SkMatrix22.cpp`, `src/ports/SkTypeface_fontations.cpp` |
+| `src/third_party/skia/skia.mask_blur.pas` | `src/core/SkMaskBlurFilter.cpp`, `SkBlurMask.cpp`, `SkBlurMaskFilterImpl.cpp`, `SkMaskFilterBase.cpp`, `SkGaussFilter.cpp` |
+| `src/third_party/skia/skia.canvas.pas` | `include/core/SkM44.h`, `src/core/SkCanvas.cpp`, `SkM44.cpp`, `SkDevice.cpp`, `SkBitmapDevice.cpp`, `SkRasterClipStack.h` |
 | `tests/skia_path_unittest.pas` | `tests/PathTest.cpp`, `PathMeasureTest.cpp`, `DashPathEffectTest.cpp`, `GeometryTest.cpp` |
 | `tests/skia_aaclip_unittest.pas` | `tests/AAClipTest.cpp` |
 
@@ -215,6 +221,12 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `platform/geometry/blink.length.pas` | `platform/geometry/length.h`, `.cc`, `calculation_value.h`, `.cc`, `calculation_expression_node.h`, `.cc`, `evaluation_input.h`, `color_channel_keyword.h`. LGPL 2 |
 | `platform/graphics/blink.color.pas`, `blink.color_names.inc` | `platform/graphics/color.h`, `.cc`; the names are made by `tools/css.py` from `platform/color_data.gperf`. BSD: `licences/blink-apple.txt` |
 | `platform/graphics/blink.gradient.pas` | `platform/graphics/gradient.h`, `.cc`. BSD: `licences/blink-apple.txt` |
+| `platform/graphics/blink.graphics_context.pas` | `platform/graphics/graphics_context.*`. BSD: `licences/blink-apple.txt` |
+| `platform/graphics/blink.image.pas` | `platform/graphics/image.cc`, `bitmap_image.cc`, `generated_image.cc`, `gradient_generated_image.cc`, `image_orientation.cc`. BSD: `licences/blink-apple.txt` |
+| `platform/graphics/paint/blink.paint_property_nodes.pas` | `platform/graphics/paint/` `*_paint_property_node.*`, `property_tree_state.*`, `geometry_mapper.cc`, `geometry_mapper_transform_cache.cc`. BSD |
+| `platform/graphics/paint/blink.paint_artifact.pas` | `platform/graphics/paint/paint_chunker.cc`, `paint_controller.cc`, `drawing_display_item.h`, `platform/graphics/compositing/paint_chunks_to_cc_layer.cc`, `chunk_to_layer_mapper.cc`, `cc/tiles/picture_layer_tiling.cc`, `cc/raster/raster_source.cc`. BSD |
+| `platform/geometry/blink.float_rounded_rect.pas` | `platform/geometry/float_rounded_rect.*`, `infinite_int_rect.h`. BSD |
+| `platform/fonts/shaping/blink.shape_result_bloberizer.pas` | `platform/fonts/shaping/shape_result_bloberizer.cc`, `platform/fonts/font.cc`. LGPL 2 |
 | `core/css/blink.css_length_resolver.pas` | `css_length_resolver.h`, `.cc`, `css_value_clamping_utils.h`, `.cc`, and the units of `css_primitive_value.h`, `.cc`. LGPL 2, BSD |
 | `core/css/blink.css_value.pas` | `css_value.h`, `.cc`, `css_identifier_value.*`, `css_custom_ident_value.*`, `css_string_value.*`, `css_value_list.*`, `css_value_pair.*`, `css_function_value.h`, `css_inherited_value.*` and the like, `css_value_pool.h`. LGPL 2 |
 | `core/css/blink.css_primitive_value.pas` | `css_primitive_value.h`, `.cc`, `css_numeric_literal_value.*`, `css_math_function_value.*`, `css_math_expression_node.*`, `css_math_operator.*`. LGPL 2, BSD |
@@ -298,6 +310,21 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `tests/table_layout_utils_unittest.pas` | `layout/table/table_layout_utils_test.cc`, `layout_table_test.cc`. BSD |
 | `core/layout/list/blink.list_marker.pas` | `layout/list/`. BSD, LGPL 2 |
 | `core/style/blink.style_alignment.pas` | `style/style_self_alignment_data.h`, `style_content_alignment_data.h`, and parts of `computed_style.*`. BSD |
+| `core/style/blink.fill_layer.pas` | `style/fill_layer.*`, `css/resolver/css_to_style_map.cc`. LGPL 2 |
+| `core/style/blink.shadow.pas` | `style/shadow_data.*`, `shadow_list.*`. LGPL 2 |
+| `core/style/blink.style_image.pas` | `style/style_image.h`, `style_fetched_image.cc`, `style_generated_image.cc`. LGPL 2 |
+| `core/paint/blink.background_geometry.pas` | `paint/background_image_geometry.*`, `box_background_paint_context.*`. LGPL 2 |
+| `core/paint/blink.box_border_painter.pas` | `paint/box_border_painter.*`, `contoured_border_geometry.*`, `style/border_edge.*`, `platform/graphics/styled_stroke_data.cc`. BSD |
+| `core/paint/blink.box_decoration_painter.pas` | `paint/box_fragment_painter.cc`, `box_decoration_data.h`, `table_painters.cc`, `fieldset_painter.cc`, `fieldset_paint_info.cc`, `inline_box_fragment_painter.cc`. BSD |
+| `core/paint/blink.box_painter.pas` | `paint/box_painter_base.*`, `box_decoration_data.*`, `rounded_inner_rect_clipper.*`. BSD |
+| `core/paint/blink.fragment_painter.pas` | `paint/box_fragment_painter.cc`, `inline_box_fragment_painter.cc`, `paint_layer_painter.cc`, `scoped_paint_state.cc`, `replaced_painter.cc`, `view_painter.cc`. BSD: `licences/blink-apple.txt` |
+| `core/paint/blink.outline_painter.pas` | `paint/outline_painter.cc`, `fragment_painter.cc`. BSD |
+| `core/paint/blink.paint_layer.pas` | `paint/paint_layer.*`, `paint_layer_stacking_node.*`, `fragment_data.h`. LGPL 2 |
+| `core/paint/blink.paint_property_builder.pas` | `paint/paint_property_tree_builder.cc`. BSD |
+| `core/paint/blink.replaced_painter.pas` | `paint/image_painter.cc`, `layout/layout_replaced.cc`. LGPL 2 |
+| `core/paint/blink.style_transform.pas` | `css/resolver/transform_builder.cc`, `style/style_*_transform_operation.h`, `platform/transforms/*_operation.cc`. LGPL 2 |
+| `core/paint/blink.text_decoration_painter.pas` | `paint/text_decoration_info.cc`, `text_decoration_painter.cc`, `decoration_line_painter.cc`, `inline_paint_context.cc`, `layout/text_decoration_offset.cc`. BSD |
+| `core/paint/blink.text_painter.pas` | `paint/text_fragment_painter.cc`, `text_painter.cc`, `line_relative_rect.cc`. BSD |
 | `core/loader/blink.image_resource.pas` | `loader/resource/image_resource_content.*`, `svg/graphics/svg_image.*`, `style/style_image.h`. LGPL 2 |
 | `platform/image-decoders/blink.image_decoder.pas` | `platform/image-decoders/`. BSD |
 | `platform/network/blink.network_utils.pas` | `platform/network/network_utils.*`, `net/base/data_url.cc`. BSD |

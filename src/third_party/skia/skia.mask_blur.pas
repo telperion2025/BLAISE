@@ -1,0 +1,734 @@
+{ skia.mask_blur - shapes with soft edges, as shadows have them. After
+  src/core/SkMaskBlurFilter.cpp, SkBlurMask.cpp, SkBlurMaskFilterImpl.cpp, SkMaskFilterBase.cpp,
+  SkGaussFilter.cpp and SkDraw.cpp of the Skia that is in Chromium 150. Copyright 2006, 2017
+  The Android Open Source Project and Google LLC. Pascal version copyright (c) 2026
+  telperion2025. BSD licence, see licences/skia.txt.
+
+  What is different here:
+  - only the usual style, with both sides of the edge blurred, is here;
+  - a wide blur goes over a row once, not from both ends: the sums are whole numbers, so that
+    the result is the same;
+  - nothing is kept for the next time. }
+unit skia.mask_blur;
+
+{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+
+interface
+
+uses skia.blitter, skia.matrix, skia.path, skia.raster_clip, skia.rect, skia.rrect;
+
+type
+  { a mask with bytes of its own }
+  TSkOwnMask = record
+    Bounds: TSkIRect;
+    Bytes: array of Byte;
+    function Width: LongInt; inline;
+    function Height: LongInt; inline;
+    procedure Allocate;
+    function AsMask: TSkMask;
+  end;
+
+  TSkMaskBlur = record
+  private
+    function DeviceSigma(const CTM: TSkMatrix): Single;
+  public
+    { 0: not blurred }
+    Sigma: Single;
+    { Sigma is for the device, whatever the matrix is }
+    IgnoresCTM: Boolean;
+    class operator Initialize(var B: TSkMaskBlur);
+    class function Make(ASigma: Single; RespectCTM: Boolean = True): TSkMaskBlur; static;
+    function IsNone: Boolean; inline;
+    { draws the shape, which is in pixels of the device already, blurred. False: nothing was
+      drawn, and the shape is to be drawn some other way }
+    function DrawPath(const Raw: TSkPathRaw; const CTM: TSkMatrix; var Clip: TSkRasterClip;
+      Blitter: TSkBlitter; IsFill: Boolean): Boolean;
+    function DrawRRect(const R: TSkRRect; const CTM: TSkMatrix; var Clip: TSkRasterClip;
+      Blitter: TSkBlitter): Boolean;
+    { False: too little to be seen, and there is no Dst }
+    function BlurMask(const Src: TSkOwnMask; const CTM: TSkMatrix; out Dst: TSkOwnMask): Boolean;
+  end;
+
+implementation
+
+uses Math, skia.a8_blitter, skia.geometry, skia.pixmap, skia.scan_hair;
+
+const
+  { of the short blurs: how far they can reach }
+  kMaxSmallRadius = 4;
+
+type
+  TGauss = array[0..7] of Double;
+  TFactors = array[0..kMaxSmallRadius] of Word;
+
+  { three averages, one after the other, of Window pixels each. When that is even, the last one
+    is of one more }
+  TBoxes = record
+    Window, Border: LongInt;
+    Weight: QWord;
+    class function Make(Sigma: Double): TBoxes; static;
+    { from a row to a column, so that doing it twice gives an upright picture }
+    procedure Blur(Src: PByte; SrcCount: LongInt; Dst: PByte; DstStep: LongInt);
+  end;
+
+  TRectsResult = (kDrawn, kFailed, kNotForRects);
+
+function TSkOwnMask.Width: LongInt;
+begin
+  Result := Bounds.Right - Bounds.Left;
+end;
+
+function TSkOwnMask.Height: LongInt;
+begin
+  Result := Bounds.Bottom - Bounds.Top;
+end;
+
+procedure TSkOwnMask.Allocate;
+begin
+  Bytes := nil;
+  SetLength(Bytes, PtrInt(Width) * Height);
+end;
+
+function TSkOwnMask.AsMask: TSkMask;
+begin
+  Result.Image := Pointer(Bytes);
+  Result.Bounds := Bounds;
+  Result.RowBytes := Width;
+  Result.Format := kSkMaskA8;
+end;
+
+{ ---- short blurs ------------------------------------------------------------------- }
+
+procedure Normalize(var Gauss: TGauss; Count: LongInt);
+var
+  Sum: Double;
+  I: LongInt;
+begin
+  Sum := 0;
+  for I := Count - 1 downto 1 do
+    Sum := Sum + 2 * Gauss[I];
+  Sum := Sum + Gauss[0];
+  for I := 0 to Count - 1 do
+    Gauss[I] := Gauss[I] / Sum;
+  { all of them together are exactly 1 }
+  Sum := 0;
+  for I := Count - 1 downto 1 do
+    Sum := Sum + 2 * Gauss[I];
+  Gauss[0] := 1 - Sum;
+end;
+
+{ modified Bessel functions of the first kind }
+function BesselI(Order: LongInt; T: Double): Double;
+var
+  Quarter, Factor: Double;
+  K: LongInt;
+begin
+  Quarter := T * T / 4;
+  if Order = 0 then
+    Result := 1
+  else
+    Result := T / 2;
+  Factor := Result;
+  K := 1;
+  while Factor > 1 / 1000000 do
+  begin
+    Factor := Factor * (Quarter / (K * (K + Order)));
+    Result := Result + Factor;
+    Inc(K);
+  end;
+end;
+
+{ how much each pixel gets of those at 0, 1, 2 ... from it. The result is how far it reaches }
+function SmallFactors(Sigma: Double; out Factors: TFactors): LongInt;
+var
+  Variance, D: Double;
+  B, Gauss: TGauss;
+  I, N: LongInt;
+begin
+  Variance := Sigma * Sigma;
+  D := Exp(Variance);
+  B[0] := BesselI(0, Variance);
+  B[1] := BesselI(1, Variance);
+  Gauss[0] := B[0] / D;
+  Gauss[1] := B[1] / D;
+  N := 1;
+  while Gauss[N] > 1 / 100 do
+  begin
+    B[N + 1] := -(2 * N / Variance) * B[N] + B[N - 1];
+    Gauss[N + 1] := B[N + 1] / D;
+    Inc(N);
+  end;
+  Normalize(Gauss, N);
+  FillChar(Factors, SizeOf(Factors), 0);
+  for I := 0 to N - 1 do
+    Factors[I] := Word(Floor(Gauss[I] * 65536 + 0.5));
+  Result := N - 1;
+end;
+
+{ Count + 2 * Radius bytes come out }
+procedure SmallBlur(Src: PByte; SrcStep, Count: LongInt; Dst: PByte; DstStep: LongInt;
+  const Factors: TFactors; Radius: LongInt; Sums: PWord);
+var
+  I, K: LongInt;
+  S: LongWord;
+  Part: Word;
+begin
+  for I := 0 to Count + 2 * Radius - 1 do
+    Sums[I] := $80;
+  for I := 0 to Count - 1 do
+  begin
+    S := LongWord(Src^) shl 8;
+    Inc(Src, SrcStep);
+    if S = 0 then
+      Continue;
+    Inc(Sums[I + Radius], (S * Factors[0]) shr 16);
+    for K := 1 to Radius do
+    begin
+      Part := (S * Factors[K]) shr 16;
+      Inc(Sums[I + Radius - K], Part);
+      Inc(Sums[I + Radius + K], Part);
+    end;
+  end;
+  for I := 0 to Count + 2 * Radius - 1 do
+  begin
+    Dst^ := Sums[I] shr 8;
+    Inc(Dst, DstStep);
+  end;
+end;
+
+{ ---- wide blurs -------------------------------------------------------------------- }
+
+class function TBoxes.Make(Sigma: Double): TBoxes;
+var
+  Divisor: LongInt;
+begin
+  Result.Window := Max(1, Floor(Sigma * 3 * Sqrt(2 * Pi) / 4 + 0.5));
+  Divisor := Result.Window * Result.Window * Result.Window;
+  if Odd(Result.Window) then
+    Result.Border := 3 * ((Result.Window - 1) div 2)
+  else
+  begin
+    Result.Border := 3 * (Result.Window div 2) - 1;
+    Inc(Divisor, Result.Window * Result.Window);
+  end;
+  Result.Weight := QWord(Trunc(Double(4294967296.0) / Divisor + 0.5));
+end;
+
+procedure TBoxes.Blur(Src: PByte; SrcCount: LongInt; Dst: PByte; DstStep: LongInt);
+var
+  Buffer: array of LongWord;
+  Size0, Size2, I, C0, C2: LongInt;
+  Edge, Sum0, Sum1, Sum2: LongWord;
+begin
+  Size0 := Window - 1;
+  Size2 := Size0 + Ord(not Odd(Window));
+  Buffer := nil;
+  { with room for one, should there be none }
+  SetLength(Buffer, 2 * Size0 + Size2 + 3);
+  C0 := 0;
+  C2 := 0;
+  Sum0 := 0;
+  Sum1 := 0;
+  Sum2 := 0;
+  for I := 0 to SrcCount + 2 * Border - 1 do
+  begin
+    Edge := 0;
+    if I < SrcCount then
+      Edge := Src[I];
+    Inc(Sum0, Edge);
+    Inc(Sum1, Sum0);
+    Inc(Sum2, Sum1);
+    Dst^ := (Weight * Sum2 + QWord($80000000)) shr 32;
+    Inc(Dst, DstStep);
+    if Size2 > 0 then
+    begin
+      Dec(Sum2, Buffer[2 * Size0 + C2]);
+      Buffer[2 * Size0 + C2] := Sum1;
+      Inc(C2);
+      if C2 = Size2 then
+        C2 := 0;
+    end
+    else
+      Sum2 := 0;
+    if Size0 > 0 then
+    begin
+      Dec(Sum1, Buffer[Size0 + C0]);
+      Buffer[Size0 + C0] := Sum0;
+      Dec(Sum0, Buffer[C0]);
+      Buffer[C0] := Edge;
+      Inc(C0);
+      if C0 = Size0 then
+        C0 := 0;
+    end
+    else
+    begin
+      Sum1 := 0;
+      Sum0 := 0;
+    end;
+  end;
+end;
+
+{ ---- masks ------------------------------------------------------------------------- }
+
+{ how much the blur adds on each side. False: there is none }
+function MarginOf(Sigma: Single; out Margin: LongInt): Boolean;
+var
+  S: Double;
+  Factors: TFactors;
+begin
+  Margin := 0;
+  S := EnsureRange(Double(Sigma), 0, 135);
+  if S < 1 / 3 then
+    Exit(False);
+  if S < 2 then
+    Margin := SmallFactors(S, Factors)
+  else
+    Margin := TBoxes.Make(S).Border;
+  Result := True;
+end;
+
+function BlurBySigma(const Src: TSkOwnMask; Sigma: Single; out Dst: TSkOwnMask): Boolean;
+var
+  Margin, W, H, NewW, NewH, I: LongInt;
+  S: Double;
+  Factors: TFactors;
+  Boxes: TBoxes;
+  Between: array of Byte;
+  Sums: array of Word;
+begin
+  if not MarginOf(Sigma, Margin) then
+    Exit(False);
+  W := Src.Width;
+  H := Src.Height;
+  Dst.Bounds := Src.Bounds.MakeOutset(Margin, Margin);
+  Dst.Allocate;
+  NewW := Dst.Width;
+  NewH := Dst.Height;
+  if (W <= 0) or (H <= 0) then
+    Exit(False);
+  Between := nil;
+  S := EnsureRange(Double(Sigma), 0, 135);
+  if S < 2 then
+  begin
+    { columns first }
+    SmallFactors(S, Factors);
+    SetLength(Between, W * NewH);
+    Sums := nil;
+    SetLength(Sums, Max(NewW, NewH));
+    for I := 0 to W - 1 do
+      SmallBlur(@Src.Bytes[I], W, H, @Between[I], W, Factors, Margin, Pointer(Sums));
+    for I := 0 to NewH - 1 do
+      SmallBlur(@Between[I * W], 1, W, @Dst.Bytes[I * NewW], 1, Factors, Margin, Pointer(Sums));
+  end
+  else
+  begin
+    { rows first }
+    Boxes := TBoxes.Make(S);
+    SetLength(Between, H * NewW);
+    for I := 0 to H - 1 do
+      Boxes.Blur(@Src.Bytes[I * W], W, @Between[I], H);
+    for I := 0 to NewW - 1 do
+      Boxes.Blur(@Between[I * H], H, @Dst.Bytes[I], NewW);
+  end;
+  Result := True;
+end;
+
+{ the part of Path that is within Mask.Bounds }
+procedure DrawIntoMask(var Mask: TSkOwnMask; const Path: TSkPath; IsFill: Boolean);
+var
+  Device: TSkPixmap;
+  Clip: TSkRasterClip;
+  Blitter: TSkBlitter;
+  Moved: TSkPath;
+begin
+  Mask.Allocate;
+  Device.Pixels := Pointer(Mask.Bytes);
+  Device.Width := Mask.Width;
+  Device.Height := Mask.Height;
+  Device.RowBytes := Mask.Width;
+  Device.Format := kSkA8;
+  Device.IsOpaque := False;
+  Clip := TSkRasterClip.Make(Device.Bounds);
+  if (Mask.Bounds.Left = 0) and (Mask.Bounds.Top = 0) then
+    Moved := Path
+  else
+    Moved := Path.Transform(TSkMatrix.Translate(-Mask.Bounds.Left, -Mask.Bounds.Top));
+  if not Moved.IsFinite then
+    Exit;
+  Blitter := SkCreateA8Blitter(Device, False);
+  if IsFill then
+    Clip.AntiFillPath(Moved.Raw(True), Blitter)
+  else
+    Clip.HairPath(Moved.Raw(True), Blitter, kSkButtCap, True);
+  Blitter.Free;
+end;
+
+{ ---- blurred rectangles ------------------------------------------------------------ }
+
+{ of a parabola put together of three pieces, which is close to the bell curve }
+function GaussianIntegral(X: Single): Single;
+var
+  X2, X3: Single;
+begin
+  if X > Single(1.5) then
+    Exit(0);
+  if X < Single(-1.5) then
+    Exit(1);
+  X2 := X * X;
+  X3 := X2 * X;
+  if X > Single(0.5) then
+    Exit(Single(0.5625) - Single(Single(Single(X3 / Single(6)) -
+      Single(Single(Single(3) * X2) * Single(0.25))) + Single(Single(1.125) * X)));
+  if X > Single(-0.5) then
+    Exit(Single(0.5) - Single(Single(Single(0.75) * X) - Single(X3 / Single(3))));
+  Result := Single(0.4375) + Single(Single(Single(-X3 / Single(6)) -
+    Single(Single(Single(3) * X2) * Single(0.25))) - Single(Single(1.125) * X));
+end;
+
+procedure BlurredScanline(Pixels: PByte; Width: LongInt; Sigma: Single);
+var
+  Profile: array of Byte;
+  Size, Center, Sharp, X, At: LongInt;
+  Inverse, Span, G: Single;
+begin
+  Size := SkCeilToInt(Single(6) * Sigma);
+  Profile := nil;
+  SetLength(Profile, Size);
+  Center := Size shr 1;
+  Inverse := Single(1) / Single(Single(2) * Sigma);
+  Profile[0] := 255;
+  for X := 1 to Size - 1 do
+    Profile[X] := 255 - Byte(Trunc(Single(Single(255) *
+      GaussianIntegral(Single(Single(Center - X) - Single(0.5)) * Inverse))));
+  Sharp := Width - Size;
+  Center := (Size and not 1) - 1;
+  for X := 0 to Width - 1 do
+    if LongWord(Size) <= LongWord(Sharp) then
+    begin
+      At := SarLongint(Abs(X * 2 + 1 - Width) - (Sharp - Center), 1);
+      if At < 0 then
+        At := 0;
+      Pixels[X] := Profile[At];
+    end
+    else
+    begin
+      Span := Single(LongWord(Sharp)) / Single(Single(2) * Sigma);
+      G := Single(1.5) - Single(Single(Single(X) + Single(0.5)) / Single(Single(2) * Sigma));
+      Pixels[X] := Byte(Trunc(Single(Single(255) *
+        Single(GaussianIntegral(G) - GaussianIntegral(Single(G + Span))))));
+    end;
+end;
+
+function BlurredRectBounds(const R: TSkRect; Sigma: Single; out Bounds: TSkIRect): Boolean;
+var
+  Size, Pad: LongInt;
+begin
+  Size := SkCeilToInt(Single(6) * Sigma);
+  Pad := Size div 2;
+  Bounds := TSkIRect.MakeLTRB(SkRoundToInt(Single(R.Left - Pad)), SkRoundToInt(Single(R.Top - Pad)),
+    SkRoundToInt(Single(R.Right + Pad)), SkRoundToInt(Single(R.Bottom + Pad)));
+  Result := Size > 0;
+end;
+
+function BlurRect(const R: TSkRect; Sigma: Single; out Dst: TSkOwnMask): Boolean;
+var
+  Row, Column: array of Byte;
+  X, Y, W: LongInt;
+begin
+  if not BlurredRectBounds(R, Sigma, Dst.Bounds) or Dst.Bounds.IsEmpty then
+    Exit(False);
+  Dst.Allocate;
+  W := Dst.Width;
+  Row := nil;
+  Column := nil;
+  SetLength(Row, W);
+  SetLength(Column, Dst.Height);
+  BlurredScanline(Pointer(Row), W, Sigma);
+  BlurredScanline(Pointer(Column), Dst.Height, Sigma);
+  for Y := 0 to Dst.Height - 1 do
+    for X := 0 to W - 1 do
+      Dst.Bytes[Y * W + X] := SkMulDiv255Round(Row[X], Column[Y]);
+  Result := True;
+end;
+
+{ ---- nine pieces: corners, edges and the middle ------------------------------------ }
+
+{ only the row and the column at CX, CY of Mask are stretched, until all of it covers Outer }
+procedure DrawNineClipped(const Mask: TSkMask; const Outer: TSkIRect; CX, CY: LongInt;
+  FillCenter: Boolean; const Clip: TSkIRect; Blitter: TSkBlitter);
+
+  { part of Mask, with its corner at X, Y }
+  procedure Corner(L, T, R, B, X, Y: LongInt);
+  var
+    M: TSkMask;
+    Shown: TSkIRect;
+  begin
+    if (R <= L) or (B <= T) then
+      Exit;
+    M := Mask;
+    M.Image := Mask.Addr8(L, T);
+    M.Bounds := TSkIRect.MakeXYWH(X, Y, R - L, B - T);
+    Shown := M.Bounds;
+    if Shown.Intersect(Clip) then
+      Blitter.BlitMask(M, Shown);
+  end;
+
+  { all pixels of a row are alike }
+  procedure Rows(const Piece: TSkIRect; Shift: LongInt);
+  var
+    R: TSkIRect;
+    Y, Width: LongInt;
+    Runs: array of SmallInt;
+    Alpha: array of Byte;
+  begin
+    R := Piece;
+    if not R.Intersect(Clip) then
+      Exit;
+    Width := R.Right - R.Left;
+    Runs := nil;
+    Alpha := nil;
+    SetLength(Runs, Width + 1);
+    SetLength(Alpha, Width + 1);
+    for Y := R.Top to R.Bottom - 1 do
+    begin
+      { the blitter may change them }
+      Runs[0] := Width;
+      Runs[Width] := 0;
+      Alpha[0] := Mask.Addr8(CX, Y + Shift)^;
+      Blitter.BlitAntiH(R.Left, Y, Pointer(Alpha), Pointer(Runs));
+    end;
+  end;
+
+  { all pixels of a column are alike }
+  procedure Columns(const Piece: TSkIRect; Shift: LongInt);
+  var
+    M: TSkMask;
+    R: TSkIRect;
+  begin
+    R := Piece;
+    if not R.Intersect(Clip) then
+      Exit;
+    M.Image := Mask.Addr8(R.Left + Shift, CY);
+    M.Bounds := R;
+    M.RowBytes := 0;
+    M.Format := kSkMaskA8;
+    Blitter.BlitMask(M, R);
+  end;
+
+var
+  B, Inner, R: TSkIRect;
+begin
+  B := Mask.Bounds;
+  Corner(B.Left, B.Top, CX, CY, Outer.Left, Outer.Top);
+  Corner(CX + 1, B.Top, B.Right, CY, Outer.Right - (B.Right - CX - 1), Outer.Top);
+  Corner(B.Left, CY + 1, CX, B.Bottom, Outer.Left, Outer.Bottom - (B.Bottom - CY - 1));
+  Corner(CX + 1, CY + 1, B.Right, B.Bottom, Outer.Right - (B.Right - CX - 1),
+    Outer.Bottom - (B.Bottom - CY - 1));
+  Inner := TSkIRect.MakeLTRB(Outer.Left + CX - B.Left, Outer.Top + CY - B.Top,
+    Outer.Right + (CX + 1 - B.Right), Outer.Bottom + (CY + 1 - B.Bottom));
+  R := Inner;
+  if FillCenter and R.Intersect(Clip) then
+    Blitter.BlitRect(R.Left, R.Top, R.Right - R.Left, R.Bottom - R.Top);
+  Rows(TSkIRect.MakeLTRB(Inner.Left, Outer.Top, Inner.Right, Inner.Top), B.Top - Outer.Top);
+  Rows(TSkIRect.MakeLTRB(Inner.Left, Inner.Bottom, Inner.Right, Outer.Bottom), B.Bottom - Outer.Bottom);
+  Columns(TSkIRect.MakeLTRB(Outer.Left, Inner.Top, Inner.Left, Inner.Bottom), B.Left - Outer.Left);
+  Columns(TSkIRect.MakeLTRB(Inner.Right, Inner.Top, Outer.Right, Inner.Bottom), B.Right - Outer.Right);
+end;
+
+procedure DrawNine(Mask: TSkMask; const Outer: TSkIRect; CX, CY: LongInt; FillCenter: Boolean;
+  var Clip: TSkRasterClip; Blitter: TSkBlitter);
+var
+  Shown: TSkIRect;
+  W: TSkRasterClip.TWrapper;
+begin
+  Mask.Bounds := TSkIRect.MakeWH(Mask.Bounds.Width, Mask.Bounds.Height);
+  Shown := Outer;
+  if not Shown.Intersect(Clip.Bounds) then
+    Exit;
+  W := Clip.Wrap(Blitter);
+  DrawNineClipped(Mask, Outer, CX, CY, FillCenter, Shown, W.Blitter);
+  W.Done;
+end;
+
+function Exceeds(const R: TSkRect; Limit: Single): Boolean;
+begin
+  Result := (R.Left < -Limit) or (R.Top < -Limit) or (R.Right > Limit) or (R.Bottom > Limit) or
+    (R.Width > Limit) or (R.Height > Limit);
+end;
+
+{ Count is 1, or 2 for a rectangle with a hole }
+function DrawRects(const Outer, Hole: TSkRect; Count: LongInt; Sigma: Single; var Clip: TSkRasterClip;
+  Blitter: TSkBlitter): TRectsResult;
+var
+  Src, Blurred: TSkOwnMask;
+  Dst, Inner: TSkIRect;
+  Margin, CX, CY, SmallW, SmallH: LongInt;
+  DX, DY: Single;
+  Small, SmallHole: TSkRect;
+  Builder: TSkPathBuilder;
+begin
+  if Exceeds(Outer, 32767) then
+    Exit(kNotForRects);
+  Src.Bounds := Outer.RoundOut;
+  if Count = 1 then
+  begin
+    if not BlurredRectBounds(Outer, Sigma, Dst) then
+      Exit(kFailed);
+  end
+  else
+  begin
+    if not MarginOf(Sigma, Margin) then
+      Exit(kFailed);
+    Dst := Src.Bounds.MakeOutset(Margin, Margin);
+  end;
+  SmallW := Dst.Width - Src.Width + 2;
+  SmallH := Dst.Height - Src.Height + 2;
+  CX := SmallW;
+  CY := SmallH;
+  Inner := Src.Bounds;
+  if Count = 2 then
+  begin
+    Inner := Hole.RoundIn;
+    CX := SmallW + (Inner.Left - Src.Bounds.Left);
+    CY := SmallH + (Inner.Top - Src.Bounds.Top);
+  end;
+  { with one pixel to stretch }
+  Inc(SmallW);
+  Inc(SmallH);
+  DX := Inner.Width - SmallW;
+  DY := Inner.Height - SmallH;
+  if (DX < 0) or (DY < 0) then
+    Exit(kNotForRects);
+  Small := TSkRect.MakeLTRB(Outer.Left, Outer.Top, Outer.Right - DX, Outer.Bottom - DY);
+  if (Small.Width < 2) or (Small.Height < 2) then
+    Exit(kNotForRects);
+  if Count = 2 then
+  begin
+    SmallHole := TSkRect.MakeLTRB(Hole.Left, Hole.Top, Hole.Right - DX, Hole.Bottom - DY);
+    Builder.AddRect(Small);
+    Builder.AddRect(SmallHole);
+    Builder.FillType := kSkEvenOdd;
+    Src.Bounds := Small.RoundOut;
+    if Src.Bounds.IsEmpty then
+      Exit(kFailed);
+    DrawIntoMask(Src, Builder.Detach, True);
+    if not BlurBySigma(Src, Sigma, Blurred) then
+      Exit(kFailed);
+  end
+  else if not BlurRect(Small, Sigma, Blurred) then
+    Exit(kFailed);
+  DrawNine(Blurred.AsMask, Dst, CX, CY, Count = 1, Clip, Blitter);
+  Result := kDrawn;
+end;
+
+{ ---- TSkMaskBlur ------------------------------------------------------------------- }
+
+class operator TSkMaskBlur.Initialize(var B: TSkMaskBlur);
+begin
+  B.Sigma := 0;
+  B.IgnoresCTM := False;
+end;
+
+class function TSkMaskBlur.Make(ASigma: Single; RespectCTM: Boolean): TSkMaskBlur;
+begin
+  Result.Sigma := 0;
+  if SkIsFinite(ASigma) and (ASigma > 0) then
+    Result.Sigma := ASigma;
+  Result.IgnoresCTM := not RespectCTM;
+end;
+
+function TSkMaskBlur.IsNone: Boolean;
+begin
+  Result := Sigma = 0;
+end;
+
+function TSkMaskBlur.DeviceSigma(const CTM: TSkMatrix): Single;
+begin
+  Result := Sigma;
+  if not IgnoresCTM then
+    Result := CTM.MapRadius(Sigma);
+  if Result > 128 then
+    Result := 128;
+end;
+
+function TSkMaskBlur.DrawPath(const Raw: TSkPathRaw; const CTM: TSkMatrix; var Clip: TSkRasterClip;
+  Blitter: TSkBlitter; IsFill: Boolean): Boolean;
+var
+  S: Single;
+  Outer, Hole: TSkRect;
+  OuterDirection, HoleDirection: TSkPathDirection;
+  Count, Margin: LongInt;
+  Src, Blurred: TSkOwnMask;
+  Shape: TSkPathBuilder;
+begin
+  S := DeviceSigma(CTM);
+  if IsFill then
+  begin
+    Count := 0;
+    if SkIsNestedFillRects(Raw, Outer, Hole, OuterDirection, HoleDirection) then
+      Count := 2
+    else if Raw.IsRect(Outer) then
+      Count := 1;
+    if Count > 0 then
+      case DrawRects(Outer, Hole, Count, S, Clip, Blitter) of
+        kDrawn: Exit(True);
+        kFailed: Exit(False);
+      end;
+  end;
+  if Raw.IsEmpty or not MarginOf(S, Margin) then
+    Exit(False);
+  if Raw.IsInverse then
+    Src.Bounds := Clip.Bounds.MakeOutset(Min(Margin, 128), Min(Margin, 128))
+  else
+  begin
+    Src.Bounds := Raw.Bounds.MakeOutset(0.5, 0.5).RoundOut;
+    if not Src.Bounds.Intersect(Clip.Bounds.MakeOutset(Min(Margin, 128), Min(Margin, 128))) then
+      Exit(False);
+  end;
+  Shape.AddRaw(Raw);
+  Shape.FillType := Raw.FillType;
+  DrawIntoMask(Src, Shape.Detach, IsFill);
+  Result := BlurBySigma(Src, S, Blurred);
+  if Result then
+    Clip.BlitMask(Blurred.AsMask, Blitter);
+end;
+
+function TSkMaskBlur.DrawRRect(const R: TSkRRect; const CTM: TSkMatrix; var Clip: TSkRasterClip;
+  Blitter: TSkBlitter): Boolean;
+var
+  S: Single;
+  Margin, Left, Right, Top, Bottom: LongInt;
+  Bounds: TSkRect;
+  Radii: TSkRadii;
+  Small: TSkRRect;
+  Src, Blurred: TSkOwnMask;
+begin
+  S := DeviceSigma(CTM);
+  Bounds := R.Rect;
+  if R.IsRect then
+    Exit(DrawRects(Bounds, Bounds, 1, S, Clip, Blitter) = kDrawn);
+  if R.IsEmpty or R.IsOval or Exceeds(Bounds, 32767) or not MarginOf(S, Margin) then
+    Exit(False);
+  Radii := R.Radii;
+  Left := SkCeilToInt(SkMax(Radii[kSkUpperLeft].X, Radii[kSkLowerLeft].X)) + Margin;
+  Right := SkCeilToInt(SkMax(Radii[kSkUpperRight].X, Radii[kSkLowerRight].X)) + Margin;
+  Top := SkCeilToInt(SkMax(Radii[kSkUpperLeft].Y, Radii[kSkUpperRight].Y)) + Margin;
+  Bottom := SkCeilToInt(SkMax(Radii[kSkLowerLeft].Y, Radii[kSkLowerRight].Y)) + Margin;
+  if (Left + Right + 1 >= Bounds.Width) or (Top + Bottom + 1 >= Bounds.Height) then
+    Exit(False);
+  Small := TSkRRect.MakeRectRadii(TSkRect.MakeWH(Left + Right + 1, Top + Bottom + 1), Radii);
+  Src.Bounds := Small.Rect.RoundOut;
+  DrawIntoMask(Src, TSkPath.MakeRRect(Small), True);
+  if not BlurBySigma(Src, S, Blurred) then
+    Exit(False);
+  DrawNine(Blurred.AsMask, Bounds.RoundOut.MakeOutset(Margin, Margin), Margin + Left, Margin + Top, True,
+    Clip, Blitter);
+  Result := True;
+end;
+
+function TSkMaskBlur.BlurMask(const Src: TSkOwnMask; const CTM: TSkMatrix; out Dst: TSkOwnMask): Boolean;
+begin
+  Result := BlurBySigma(Src, DeviceSigma(CTM), Dst);
+end;
+
+end.

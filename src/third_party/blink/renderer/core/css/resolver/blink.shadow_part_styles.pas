@@ -266,7 +266,7 @@ begin
   Style.SetBorderRightStyle(Kw.kSolid);
   Style.SetBorderBottomStyle(Kw.kSolid);
   Style.SetBorderLeftStyle(Kw.kSolid);
-  Color := Word(Kw.kSilver);
+  Color := TCSSColor.Create(TColor.FromRGB($C0, $C0, $C0));
   Style.SetBorderTopColor(Color);
   Style.SetBorderRightColor(Color);
   Style.SetBorderBottomColor(Color);

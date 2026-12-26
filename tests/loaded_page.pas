@@ -1,0 +1,153 @@
+{ loaded_page - reads a page from a folder with all that it asks for, and lays it out, for the programs that compare
+  pages with Chromium. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+unit loaded_page;
+
+{$mode delphi}{$H+}
+
+interface
+
+uses
+  SysUtils, url.gurl, blink.heap, blink.dom, blink.layout_object, blink.layout_result, blink.layout_tree_builder,
+  blink.style_engine, blink.text_encoding;
+
+const
+  kWidth = 800;
+  kHeight = 600;
+
+type
+  TLoadedPage = class
+  private
+    FEncoding: TTextEncoding;
+    FBuilder: TLayoutTreeBuilder;
+    function LoadFont(const Url: TGURL; out Data: TBytes): Boolean;
+    function LoadImage(const Url: TGURL; out Data: TBytes): Boolean;
+    function LoadStyleSheet(const Url: TGURL; out Text: UnicodeString): Boolean;
+  protected
+    FEngine: TPersistent<TStyleEngine>;
+    FDocument: TPersistent<TDocument>;
+    FView: TPersistent<TLayoutView>;
+    FResult: TPersistent<TLayoutResult>;
+  public
+    { Name is within PageRoot }
+    constructor Create(const Name: string);
+    destructor Destroy; override;
+  end;
+
+var
+  { the folder that addresses begin at, and the file of the font Ahem, for pages that ask for one that is not there }
+  PageRoot, AhemFile: string;
+
+{ List is tests/fonts.txt, Folder the one with those fonts }
+procedure PrepareFonts(const List, Folder: string);
+
+implementation
+
+uses
+  Classes, blaise.platform, base.containers.span, base.strings.string_view, blink.atomic_string, blink.block_node,
+  blink.font_cache, blink.html_document_parser, blink.media_values, blink.text_resource_decoder, skia.font_manager;
+
+function ReadFile(const Name: RawByteString): TBytes;
+var
+  Text: RawByteString;
+begin
+  Result := nil;
+  if not PlatformFile(Name, 100 * 1024 * 1024, Text) then
+    Exit;
+  SetLength(Result, Length(Text));
+  if Text <> '' then
+    Move(Text[1], Result[0], Length(Text));
+end;
+
+{ TLoadedPage }
+
+constructor TLoadedPage.Create(const Name: string);
+var
+  Text: RawByteString;
+  Decoder: TTextResourceDecoder;
+begin
+  if not PlatformFile(PageRoot + '/' + Name, 100 * 1024 * 1024, Text) then
+    raise Exception.Create('cannot read ' + Name);
+  Decoder := TTextResourceDecoder.Create(TResourceContentType.kHTML, Latin1Encoding);
+  FDocument.Obj := ParseHTMLDocument(Decoder.Decode(AsByteSpan(Text)));
+  FEncoding := Decoder.Encoding;
+  FEngine.Obj := TStyleEngine.Create(FDocument.Obj, TGURL.Create(SV('http://page.test/' + Name)),
+    TMediaValuesData.Create(kWidth, kHeight));
+  FEngine.Obj.OnLoadStyleSheet := LoadStyleSheet;
+  FEngine.Obj.FontSelector.Loader.OnLoadFont := LoadFont;
+  FEngine.Obj.Images.OnLoadImage := LoadImage;
+  FEngine.Obj.UpdateActiveStyle;
+  FEngine.Obj.RecalcStyle;
+  { which fonts it takes is known only once there are letters to be drawn }
+  repeat
+    if FBuilder <> nil then
+    begin
+      FEngine.Obj.FontSelector.Loader.LoadWaiting;
+      FEngine.Obj.RecalcStyle;
+      FBuilder.Free;
+    end;
+    FBuilder := TLayoutTreeBuilder.Create(FEngine.Obj);
+    FBuilder.IncludingHiddenContent := True;
+    FView.Obj := FBuilder.Build(FDocument.Obj);
+    FResult.Obj := LayoutPage(FView.Obj);
+  until not FEngine.Obj.FontSelector.Loader.HasWaiting;
+end;
+
+destructor TLoadedPage.Destroy;
+begin
+  FBuilder.Free;
+  inherited;
+end;
+
+function TLoadedPage.LoadFont(const Url: TGURL; out Data: TBytes): Boolean;
+begin
+  Data := ReadFile(PageRoot + Url.Path);
+  if (Data = nil) and (ExtractFileName(Url.Path) = 'Ahem.ttf') then
+    Data := ReadFile(AhemFile);
+  Result := Data <> nil;
+end;
+
+function TLoadedPage.LoadImage(const Url: TGURL; out Data: TBytes): Boolean;
+begin
+  Data := ReadFile(PageRoot + Url.Path);
+  Result := Data <> nil;
+end;
+
+function TLoadedPage.LoadStyleSheet(const Url: TGURL; out Text: UnicodeString): Boolean;
+var
+  Bytes: RawByteString;
+  Decoder: TTextResourceDecoder;
+begin
+  Result := PlatformFile(PageRoot + Url.Path, 100 * 1024 * 1024, Bytes);
+  if not Result then
+    Exit;
+  { one that does not say in what it is written is written as the page }
+  Decoder := TTextResourceDecoder.Create(TResourceContentType.kCSS, FEncoding);
+  Text := Decoder.Decode(AsByteSpan(Bytes));
+end;
+
+procedure PrepareFonts(const List, Folder: string);
+var
+  Manager: TSkFontManager;
+  Lines: TStringList;
+  Fields: TStringArray;
+  I: LongInt;
+begin
+  Manager := TSkFontManager.Create(ReadFile);
+  Lines := TStringList.Create;
+  Lines.LoadFromFile(List);
+  for I := 0 to Lines.Count - 1 do
+  begin
+    Fields := Lines[I].Split([#9]);
+    if Length(Fields) < 3 then
+      Continue;
+    if Fields[0] = 'font' then
+      Manager.AddFile(Folder + '/' + Fields[1])
+    else if Fields[0] = 'alias' then
+      Manager.AddAlias(UnicodeString(Fields[1]), UnicodeString(Fields[2]));
+  end;
+  Lines.Free;
+  FontCache.FontManager := Manager;
+  FontCache.SystemFontFamily := TAtomicString.Create('sans');
+end;
+
+end.

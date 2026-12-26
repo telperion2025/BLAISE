@@ -59,10 +59,6 @@
     procedure SetAllowsZIndex(Value: Boolean);
     function EffectiveAppearance: TAppearance; inline;
     procedure SetEffectiveAppearance(Value: TAppearance);
-    function EffectiveZIndex: LongInt; inline;
-    procedure SetEffectiveZIndex(Value: LongInt);
-    function HasAutoZIndexInEffect: Boolean; inline;
-    procedure SetHasAutoZIndexInEffect(Value: Boolean);
     function IgnoresOverflowForBaseline: Boolean; inline;
     procedure SetIgnoresOverflowForBaseline(Value: Boolean);
     function BaselineEdge: TBaselineEdge; inline;
