@@ -45,6 +45,7 @@ type
     function Surroundings(Parent: TComputedStyle; Element: TElement): TStyleSurroundings;
     function CreateBox(Element: TElement; PseudoId: TPseudoId; Style: TComputedStyle; Item: TLayoutObject):
       TLayoutObject;
+    procedure SetNaturalSize(Box: TLayoutReplaced; Element: TElement);
     function InsertBox(Element: TElement; PseudoId: TPseudoId; Style: TComputedStyle; const Context: TContext;
       Item: TLayoutObject = nil): TLayoutObject;
     procedure AttachElement(Element: TElement; var Context: TContext);
@@ -74,7 +75,7 @@ implementation
 uses
   base.strings.string_view, icu.uchar, blink.atomic_string, blink.qualified_name, blink.string_functions,
   blink.css_property_names, blink.css_values, blink.css_image_values, blink.layout_style, blink.counter_style,
-  blink.character_break_iterator;
+  blink.character_break_iterator, blink.html_parser_idioms, blink.image_resource;
 
 type
   Kw = TCSSValueID;
@@ -171,6 +172,48 @@ end;
 
 { --- boxes }
 
+{ Element may be nil if Box is an image with a source }
+procedure TLayoutTreeBuilder.SetNaturalSize(Box: TLayoutReplaced; Element: TElement);
+const
+  kDefaultWidth = 300;
+  kDefaultHeight = 150;
+var
+  Image: TImageResource;
+  Sizing: TNaturalSizing;
+  Scale: Double;
+
+  function CanvasSide(const Name: TQualifiedName; Default_: LongWord): LongWord;
+  begin
+    if not ParseHTMLNonNegativeInteger(Element.GetAttribute(Name).Text, Result) then Result := Default_;
+  end;
+
+begin
+  Scale := 1;
+  if Box is TLayoutImage then
+  begin
+    if TLayoutImage(Box).Source <> nil then
+    begin
+      Image := FEngine.Images.ImageOf(TLayoutImage(Box).Source, Scale);
+      if Image = nil then Exit;
+    end
+    else Image := FEngine.Images.Load(FEngine.CompleteUrl(Element.GetAttribute(TQualifiedName(kSrcAttr)).Text));
+    TLayoutImage(Box).Image := Image;
+    Sizing := Image.Sizing;
+    if Image.IsBroken then Sizing := TNaturalSizing.Create(0, 0);
+  end
+  else if Element.HTMLTag = kCanvasTag then
+    Sizing := TNaturalSizing.Create(CanvasSide(TQualifiedName(kWidthAttr), kDefaultWidth),
+      CanvasSide(TQualifiedName(kHeightAttr), kDefaultHeight))
+  else if Element.HTMLTag = kVideoTag then Sizing := TNaturalSizing.Create(kDefaultWidth, kDefaultHeight)
+  else Exit;
+  Box.HasNaturalWidth := Sizing.HasWidth;
+  Box.HasNaturalHeight := Sizing.HasHeight;
+  Box.NaturalWidth := Sizing.Width / Scale;
+  Box.NaturalHeight := Sizing.Height / Scale;
+  Box.NaturalRatioWidth := Sizing.RatioWidth;
+  Box.NaturalRatioHeight := Sizing.RatioHeight;
+end;
+
 { Item is the list item, if this is its marker }
 function TLayoutTreeBuilder.CreateBox(Element: TElement; PseudoId: TPseudoId; Style: TComputedStyle;
   Item: TLayoutObject): TLayoutObject;
@@ -217,6 +260,7 @@ begin
     end;
   Result := Kind.Create(FView, Element, PseudoId);
   if Replaced then TLayoutImage(Result).Source := ContentItems(Style)[0];
+  if Result is TLayoutReplaced then SetNaturalSize(TLayoutReplaced(Result), Element);
   if IsDisplayListItem(Style.Display) and (Kind.InheritsFrom(TLayoutBlockFlow) or Kind.InheritsFrom(TLayoutInline)) then
     Result.ListItem := TListItemData.Create;
   if PseudoId = kPseudoIdMarker then
@@ -501,6 +545,7 @@ begin
     begin
       Image := TLayoutImage.Create(FView, nil);
       Image.Source := Items[I];
+      SetNaturalSize(Image, nil);
       Image.SetStyle(Inheriting);
       if Box.IsChildAllowed(Image, Image.Style) then Box.AddChild(Image);
     end;
@@ -521,6 +566,7 @@ begin
   begin
     Image := TLayoutImage.Create(FView, nil);
     Image.Source := Item.Style.ListStyleImage;
+    SetNaturalSize(Image, nil);
     Image.SetStyle(FView.AnonymousStyle(Box.Style, TDisplay.kInline));
     Box.AddChild(Image);
     Exit;
@@ -791,6 +837,8 @@ begin
   Result := FView;
   FView.OnFirstLineStyle := InheritingStyle;
   FView.UsesFirstLineRules := True;
+  FView.WindowWidth := Trunc(FEngine.MediaValues.Data.ViewportWidth);
+  FView.WindowHeight := Trunc(FEngine.MediaValues.Data.ViewportHeight);
   Style := TComputedStyle.Copy(FView.InitialStyle);
   Style.SetDisplay(TDisplay.kBlock);
   Style.SetPosition(Kw.kAbsolute);

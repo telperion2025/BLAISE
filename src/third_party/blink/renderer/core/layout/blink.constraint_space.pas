@@ -1,0 +1,454 @@
+{ blink.constraint_space - what a box is told when it is laid out: the room there is, and what floats and margins
+  come from above. After Chromium 150's third_party/blink/renderer/core/layout/constraint_space.h,
+  constraint_space_builder.h and line_clamp_data.h. Copyright 2017 The Chromium Authors. Pascal version copyright (c)
+  2026 telperion2025. BSD licence, see LICENSE.
+
+  What is different here:
+  - The space is its own builder: it is made for a child, filled in, and not changed after that.
+  - Nothing about pages and columns, text-box-trim, margin-trim, or the parts of line-clamp that are switched off
+    in Chromium 150.
+  - No guess at the place in the formatting context from an earlier layout. It only saves time. }
+unit blink.constraint_space;
+{$mode delphi}{$H+}
+{$scopedenums on}
+
+interface
+
+uses
+  blink.heap, blink.layout_unit, blink.optional, blink.writing_mode, blink.layout_geometry, blink.exclusion_space;
+
+type
+  TOptionalUnit = TOptional<TLayoutUnit>;
+
+  { what auto is as a size: stretched only if there is no ratio, stretched in any case, or as the content needs }
+  TAutoSizeBehavior = (kFitContent, kStretchImplicit, kStretchExplicit);
+  TBaselineAlgorithmType = (kDefault, kInlineBlock);
+  { what in a box moves with it as long as its place is not known }
+  TAdjoiningObjectType = (kFloatLeft, kFloatRight, kInlineOutOfFlow);
+  TAdjoiningObjectTypes = set of TAdjoiningObjectType;
+  TDecorationPercentageResolutionType = (kContainingBlockInlineSize, kContainingBlockSize);
+
+  TLogicalBoxSides = record
+    InlineStart, InlineEnd, BlockStart, BlockEnd: Boolean;
+  end;
+
+  TMathTargetStretchBlockSizes = record
+    Ascent, Descent: TLayoutUnit;
+  end;
+
+  TConstraintSpace = class(TGarbageCollected)
+  private
+    FMode: TWritingDirectionMode;
+    FIsInParallelFlow, FAdjustInlineSize: Boolean;
+    function AdjustedSize(const Size: TLogicalSize): TLogicalSize;
+  public
+    { the width for a box that runs across its container, if the container has no height }
+    OrthogonalFallbackInlineSize: TLayoutUnit;
+    UsesOrthogonalFallbackInlineSize: Boolean;
+
+    AvailableSize, PercentageSize: TLogicalSize;
+    { for images and the like, if it is another height. Otherwise kIndefiniteSize }
+    ReplacedChildPercentageBlockSize: TLayoutUnit;
+    DecorationPercentageType: TDecorationPercentageResolutionType;
+    IsFixedInlineSize, IsFixedBlockSize, IsInitialBlockSizeIndefinite: Boolean;
+    InlineAutoBehavior, BlockAutoBehavior: TAutoSizeBehavior;
+    MinBlockSizeShouldEncompassIntrinsicSize: Boolean;
+    IgnoreMarginsForStretch: TLogicalBoxSides;
+
+    IsNewFormattingContext: Boolean;
+    { a part of its container: no borders, margins or sizes of its own }
+    IsAnonymous: Boolean;
+    IsPaintedAtomically, IsHiddenForPaint: Boolean;
+    UseFirstLineStyle: Boolean;
+    BaselineAlgorithmType: TBaselineAlgorithmType;
+
+    { --- floats and margins from above. Only within the same formatting context }
+    BfcOffset: TBfcOffset;
+    ForcedBfcBlockOffset: TOptionalUnit;
+    MarginStrut: TMarginStrut;
+    ExclusionSpace: TExclusionSpace;
+    AdjoiningObjectTypes: TAdjoiningObjectTypes;
+    AncestorHasClearancePastAdjoiningFloats: Boolean;
+    IsPushedByFloats: Boolean;
+    { Min if there is none }
+    ClearanceOffset: TLayoutUnit;
+    { of ruby in the line before }
+    BlockStartAnnotationSpace: TLayoutUnit;
+    { text ends after that many lines }
+    ClampsLines: Boolean;
+    LinesUntilClamp: LongInt;
+
+    { --- tables }
+    IsTableCell, IsTableCellChild, IsTableCellWithCollapsedBorders: Boolean;
+    IsRestrictedBlockSizeTableCell, IsRestrictedBlockSizeTableCellChild: Boolean;
+    HideTableCellIfEmpty: Boolean;
+    TableCellBorders: TBoxStrut;
+    TableCellAlignmentBaseline: TOptionalUnit;
+    TableCellColumnIndex: LongInt;
+    { what rows and sections get from their table }
+    TableData: TGarbageCollected;
+    TableIndex: LongInt;
+
+    { what a subgrid gets from its grid }
+    GridSubtree: TGarbageCollected;
+
+    { --- MathML }
+    TargetStretchInlineSize: TLayoutUnit;
+    HasTargetStretchBlockSizes: Boolean;
+    TargetStretchBlockSizes: TMathTargetStretchBlockSizes;
+
+    { all sizes and offsets that are set are those of the container's writing mode. AdjustInlineSize: with a fallback
+      if they are not known }
+    constructor Create(ContainerMode: TWritingMode; const Mode: TWritingDirectionMode; IsNewFc: Boolean;
+      AdjustInlineSize: Boolean = True);
+    constructor Copy(Source: TConstraintSpace);
+    procedure Trace(Visitor: TVisitor); override;
+
+    { and what percentages are of }
+    procedure SetAvailableSize(const Size: TLogicalSize);
+    procedure SetPercentageSize(const Size: TLogicalSize);
+    procedure SetReplacedChildPercentageSize(const Size: TLogicalSize);
+    procedure SetIsFixedInlineSize(Value: Boolean);
+    procedure SetIsFixedBlockSize(Value: Boolean);
+    procedure SetIsInitialBlockSizeIndefinite(Value: Boolean);
+    procedure SetInlineAutoBehavior(Value: TAutoSizeBehavior);
+    procedure SetBlockAutoBehavior(Value: TAutoSizeBehavior);
+    procedure SetIgnoreMarginsForStretch(ContainerMode: TWritingMode; OverIsStart, UnderIsEnd: Boolean);
+    { these do nothing for a new formatting context }
+    procedure SetMarginStrut(const Value: TMarginStrut);
+    procedure SetBfcOffset(const Value: TBfcOffset);
+    procedure SetClearanceOffset(const Value: TLayoutUnit);
+    procedure SetExclusionSpace(const Value: TExclusionSpace);
+    procedure SetAdjoiningObjectTypes(Value: TAdjoiningObjectTypes);
+    procedure SetTableCellBorders(const Borders: TBoxStrut; const CellMode, TableMode: TWritingDirectionMode);
+    procedure SetTableCellAlignmentBaseline(const Value: TOptionalUnit);
+
+    function HasClearanceOffset: Boolean; inline;
+    function ExpectedBfcBlockOffset: TLayoutUnit;
+    function MarginPaddingPercentageSize: TLogicalSize;
+    function ReplacedChildPercentageSize: TLogicalSize;
+    function ReplacedChildPercentageResolutionBlockSize: TLayoutUnit;
+    function IsInlineAutoBehaviorStretch: Boolean; inline;
+    function IsBlockAutoBehaviorStretch: Boolean; inline;
+    { would a box be laid out in the same way? }
+    function IsSame(Other: TConstraintSpace): Boolean;
+
+    property Mode: TWritingDirectionMode read FMode;
+    property IsInParallelFlow: Boolean read FIsInParallelFlow;
+  end;
+
+const
+  kAdjoiningFloatBoth = [TAdjoiningObjectType.kFloatLeft, TAdjoiningObjectType.kFloatRight];
+
+function IsSameUnit(const A, B: TOptionalUnit): Boolean;
+
+implementation
+
+function IsSameUnit(const A, B: TOptionalUnit): Boolean;
+begin
+  Result := (A.HasValue = B.HasValue) and (not A.HasValue or (A.Value = B.Value));
+end;
+
+constructor TConstraintSpace.Create(ContainerMode: TWritingMode; const Mode: TWritingDirectionMode; IsNewFc,
+  AdjustInlineSize: Boolean);
+begin
+  inherited Create;
+  FMode := Mode;
+  FIsInParallelFlow := IsParallelWritingMode(ContainerMode, Mode.WritingMode);
+  FAdjustInlineSize := AdjustInlineSize;
+  OrthogonalFallbackInlineSize := kIndefiniteSize;
+  ReplacedChildPercentageBlockSize := kIndefiniteSize;
+  TargetStretchInlineSize := kIndefiniteSize;
+  IsNewFormattingContext := IsNewFc;
+  ClearanceOffset := TLayoutUnit.Min;
+  TableIndex := -1;
+end;
+
+constructor TConstraintSpace.Copy(Source: TConstraintSpace);
+begin
+  inherited Create;
+  FMode := Source.FMode;
+  FIsInParallelFlow := Source.FIsInParallelFlow;
+  FAdjustInlineSize := Source.FAdjustInlineSize;
+  OrthogonalFallbackInlineSize := Source.OrthogonalFallbackInlineSize;
+  UsesOrthogonalFallbackInlineSize := Source.UsesOrthogonalFallbackInlineSize;
+  AvailableSize := Source.AvailableSize;
+  PercentageSize := Source.PercentageSize;
+  ReplacedChildPercentageBlockSize := Source.ReplacedChildPercentageBlockSize;
+  DecorationPercentageType := Source.DecorationPercentageType;
+  IsFixedInlineSize := Source.IsFixedInlineSize;
+  IsFixedBlockSize := Source.IsFixedBlockSize;
+  IsInitialBlockSizeIndefinite := Source.IsInitialBlockSizeIndefinite;
+  InlineAutoBehavior := Source.InlineAutoBehavior;
+  BlockAutoBehavior := Source.BlockAutoBehavior;
+  MinBlockSizeShouldEncompassIntrinsicSize := Source.MinBlockSizeShouldEncompassIntrinsicSize;
+  IgnoreMarginsForStretch := Source.IgnoreMarginsForStretch;
+  IsNewFormattingContext := Source.IsNewFormattingContext;
+  IsAnonymous := Source.IsAnonymous;
+  IsPaintedAtomically := Source.IsPaintedAtomically;
+  IsHiddenForPaint := Source.IsHiddenForPaint;
+  UseFirstLineStyle := Source.UseFirstLineStyle;
+  BaselineAlgorithmType := Source.BaselineAlgorithmType;
+  BfcOffset := Source.BfcOffset;
+  ForcedBfcBlockOffset := Source.ForcedBfcBlockOffset;
+  MarginStrut := Source.MarginStrut;
+  ExclusionSpace := Source.ExclusionSpace;
+  AdjoiningObjectTypes := Source.AdjoiningObjectTypes;
+  AncestorHasClearancePastAdjoiningFloats := Source.AncestorHasClearancePastAdjoiningFloats;
+  IsPushedByFloats := Source.IsPushedByFloats;
+  ClearanceOffset := Source.ClearanceOffset;
+  BlockStartAnnotationSpace := Source.BlockStartAnnotationSpace;
+  ClampsLines := Source.ClampsLines;
+  LinesUntilClamp := Source.LinesUntilClamp;
+  IsTableCell := Source.IsTableCell;
+  IsTableCellChild := Source.IsTableCellChild;
+  IsTableCellWithCollapsedBorders := Source.IsTableCellWithCollapsedBorders;
+  IsRestrictedBlockSizeTableCell := Source.IsRestrictedBlockSizeTableCell;
+  IsRestrictedBlockSizeTableCellChild := Source.IsRestrictedBlockSizeTableCellChild;
+  HideTableCellIfEmpty := Source.HideTableCellIfEmpty;
+  TableCellBorders := Source.TableCellBorders;
+  TableCellAlignmentBaseline := Source.TableCellAlignmentBaseline;
+  TableCellColumnIndex := Source.TableCellColumnIndex;
+  TableData := Source.TableData;
+  TableIndex := Source.TableIndex;
+  GridSubtree := Source.GridSubtree;
+  TargetStretchInlineSize := Source.TargetStretchInlineSize;
+  HasTargetStretchBlockSizes := Source.HasTargetStretchBlockSizes;
+  TargetStretchBlockSizes := Source.TargetStretchBlockSizes;
+end;
+
+procedure TConstraintSpace.Trace(Visitor: TVisitor);
+begin
+  ExclusionSpace.Trace(Visitor);
+  Visitor.Trace(TableData);
+  Visitor.Trace(GridSubtree);
+end;
+
+{ from the container's inline and block size to those of this box }
+function TConstraintSpace.AdjustedSize(const Size: TLogicalSize): TLogicalSize;
+begin
+  if FIsInParallelFlow then
+    Exit(Size);
+  Result := TLogicalSize.Create(Size.BlockSize, Size.InlineSize);
+  if FAdjustInlineSize and (Result.InlineSize = kIndefiniteSize) then
+  begin
+    Result.InlineSize := OrthogonalFallbackInlineSize;
+    UsesOrthogonalFallbackInlineSize := True;
+  end;
+end;
+
+procedure TConstraintSpace.SetAvailableSize(const Size: TLogicalSize);
+begin
+  AvailableSize := AdjustedSize(Size);
+  PercentageSize := AvailableSize;
+end;
+
+procedure TConstraintSpace.SetPercentageSize(const Size: TLogicalSize);
+begin
+  PercentageSize := AdjustedSize(Size);
+end;
+
+procedure TConstraintSpace.SetReplacedChildPercentageSize(const Size: TLogicalSize);
+begin
+  ReplacedChildPercentageBlockSize := Size.BlockSize;
+end;
+
+procedure TConstraintSpace.SetIsFixedInlineSize(Value: Boolean);
+begin
+  if FIsInParallelFlow then
+    IsFixedInlineSize := Value
+  else
+    IsFixedBlockSize := Value;
+end;
+
+procedure TConstraintSpace.SetIsFixedBlockSize(Value: Boolean);
+begin
+  if FIsInParallelFlow then
+    IsFixedBlockSize := Value
+  else
+    IsFixedInlineSize := Value;
+end;
+
+procedure TConstraintSpace.SetIsInitialBlockSizeIndefinite(Value: Boolean);
+begin
+  if FIsInParallelFlow then
+    IsInitialBlockSizeIndefinite := Value;
+end;
+
+procedure TConstraintSpace.SetInlineAutoBehavior(Value: TAutoSizeBehavior);
+begin
+  if FIsInParallelFlow then
+    InlineAutoBehavior := Value
+  else
+    BlockAutoBehavior := Value;
+end;
+
+procedure TConstraintSpace.SetBlockAutoBehavior(Value: TAutoSizeBehavior);
+begin
+  if FIsInParallelFlow then
+    BlockAutoBehavior := Value
+  else
+    InlineAutoBehavior := Value;
+end;
+
+{ the sides are where the container's blocks begin and end }
+procedure TConstraintSpace.SetIgnoreMarginsForStretch(ContainerMode: TWritingMode; OverIsStart, UnderIsEnd: Boolean);
+
+  procedure Ignore(Side: TPhysicalDirection);
+  begin
+    if Side = FMode.InlineStart then
+      IgnoreMarginsForStretch.InlineStart := True
+    else if Side = FMode.InlineEnd then
+      IgnoreMarginsForStretch.InlineEnd := True
+    else if Side = FMode.BlockStart then
+      IgnoreMarginsForStretch.BlockStart := True
+    else
+      IgnoreMarginsForStretch.BlockEnd := True;
+  end;
+
+var
+  Container: TWritingDirectionMode;
+begin
+  Container := TWritingDirectionMode.Create(ContainerMode, FMode.Direction);
+  if OverIsStart then
+    Ignore(Container.BlockStart);
+  if UnderIsEnd then
+    Ignore(Container.BlockEnd);
+end;
+
+procedure TConstraintSpace.SetMarginStrut(const Value: TMarginStrut);
+begin
+  if not IsNewFormattingContext then
+    MarginStrut := Value;
+end;
+
+procedure TConstraintSpace.SetBfcOffset(const Value: TBfcOffset);
+begin
+  if not IsNewFormattingContext then
+    BfcOffset := Value;
+end;
+
+procedure TConstraintSpace.SetClearanceOffset(const Value: TLayoutUnit);
+begin
+  if not IsNewFormattingContext then
+    ClearanceOffset := Value;
+end;
+
+procedure TConstraintSpace.SetExclusionSpace(const Value: TExclusionSpace);
+begin
+  if not IsNewFormattingContext then
+    ExclusionSpace := Value;
+end;
+
+procedure TConstraintSpace.SetAdjoiningObjectTypes(Value: TAdjoiningObjectTypes);
+begin
+  if not IsNewFormattingContext then
+    AdjoiningObjectTypes := Value;
+end;
+
+procedure TConstraintSpace.SetTableCellBorders(const Borders: TBoxStrut; const CellMode,
+  TableMode: TWritingDirectionMode);
+begin
+  TableCellBorders := ToLogicalStrut(Borders.ToPhysical(TableMode), CellMode);
+end;
+
+procedure TConstraintSpace.SetTableCellAlignmentBaseline(const Value: TOptionalUnit);
+begin
+  if FIsInParallelFlow then
+    TableCellAlignmentBaseline := Value;
+end;
+
+function TConstraintSpace.HasClearanceOffset: Boolean;
+begin
+  Result := ClearanceOffset <> TLayoutUnit.Min;
+end;
+
+function TConstraintSpace.ExpectedBfcBlockOffset: TLayoutUnit;
+begin
+  if ForcedBfcBlockOffset.HasValue then
+    Result := ForcedBfcBlockOffset.Value
+  else
+    Result := BfcOffset.BlockOffset;
+end;
+
+{ both are of the width, in general }
+function TConstraintSpace.MarginPaddingPercentageSize: TLogicalSize;
+var
+  Size: TLayoutUnit;
+begin
+  if DecorationPercentageType = TDecorationPercentageResolutionType.kContainingBlockSize then
+    Exit(PercentageSize);
+  Size := LayoutUnit(0);
+  if FIsInParallelFlow then
+    Size := PercentageSize.InlineSize
+  else if PercentageSize.BlockSize <> kIndefiniteSize then
+    Size := PercentageSize.BlockSize;
+  Result := TLogicalSize.Create(Size, Size);
+end;
+
+function TConstraintSpace.ReplacedChildPercentageResolutionBlockSize: TLayoutUnit;
+begin
+  Result := ReplacedChildPercentageBlockSize;
+  if Result = kIndefiniteSize then
+    Result := PercentageSize.BlockSize;
+end;
+
+function TConstraintSpace.ReplacedChildPercentageSize: TLogicalSize;
+begin
+  Result := TLogicalSize.Create(PercentageSize.InlineSize, ReplacedChildPercentageResolutionBlockSize);
+end;
+
+function TConstraintSpace.IsInlineAutoBehaviorStretch: Boolean;
+begin
+  Result := InlineAutoBehavior <> TAutoSizeBehavior.kFitContent;
+end;
+
+function TConstraintSpace.IsBlockAutoBehaviorStretch: Boolean;
+begin
+  Result := BlockAutoBehavior <> TAutoSizeBehavior.kFitContent;
+end;
+
+function TConstraintSpace.IsSame(Other: TConstraintSpace): Boolean;
+
+  function SameSides(const A, B: TLogicalBoxSides): Boolean;
+  begin
+    Result := (A.InlineStart = B.InlineStart) and (A.InlineEnd = B.InlineEnd) and (A.BlockStart = B.BlockStart) and
+      (A.BlockEnd = B.BlockEnd);
+  end;
+
+begin
+  Result := (AvailableSize = Other.AvailableSize) and (PercentageSize = Other.PercentageSize) and
+    (FMode = Other.FMode) and (FIsInParallelFlow = Other.FIsInParallelFlow) and
+    (UsesOrthogonalFallbackInlineSize = Other.UsesOrthogonalFallbackInlineSize) and
+    (ReplacedChildPercentageBlockSize = Other.ReplacedChildPercentageBlockSize) and
+    (DecorationPercentageType = Other.DecorationPercentageType) and
+    (IsFixedInlineSize = Other.IsFixedInlineSize) and (IsFixedBlockSize = Other.IsFixedBlockSize) and
+    (IsInitialBlockSizeIndefinite = Other.IsInitialBlockSizeIndefinite) and
+    (InlineAutoBehavior = Other.InlineAutoBehavior) and (BlockAutoBehavior = Other.BlockAutoBehavior) and
+    (MinBlockSizeShouldEncompassIntrinsicSize = Other.MinBlockSizeShouldEncompassIntrinsicSize) and
+    SameSides(IgnoreMarginsForStretch, Other.IgnoreMarginsForStretch) and
+    (IsNewFormattingContext = Other.IsNewFormattingContext) and (IsAnonymous = Other.IsAnonymous) and
+    (IsPaintedAtomically = Other.IsPaintedAtomically) and (IsHiddenForPaint = Other.IsHiddenForPaint) and
+    (UseFirstLineStyle = Other.UseFirstLineStyle) and (BaselineAlgorithmType = Other.BaselineAlgorithmType) and
+    (BfcOffset = Other.BfcOffset) and IsSameUnit(ForcedBfcBlockOffset, Other.ForcedBfcBlockOffset) and
+    (MarginStrut = Other.MarginStrut) and (AdjoiningObjectTypes = Other.AdjoiningObjectTypes) and
+    (AncestorHasClearancePastAdjoiningFloats = Other.AncestorHasClearancePastAdjoiningFloats) and
+    (IsPushedByFloats = Other.IsPushedByFloats) and (ClearanceOffset = Other.ClearanceOffset) and
+    (BlockStartAnnotationSpace = Other.BlockStartAnnotationSpace) and (ClampsLines = Other.ClampsLines) and
+    (LinesUntilClamp = Other.LinesUntilClamp);
+  Result := Result and (IsTableCell = Other.IsTableCell) and (IsTableCellChild = Other.IsTableCellChild) and
+    (IsTableCellWithCollapsedBorders = Other.IsTableCellWithCollapsedBorders) and
+    (IsRestrictedBlockSizeTableCell = Other.IsRestrictedBlockSizeTableCell) and
+    (IsRestrictedBlockSizeTableCellChild = Other.IsRestrictedBlockSizeTableCellChild) and
+    (HideTableCellIfEmpty = Other.HideTableCellIfEmpty) and (TableCellBorders = Other.TableCellBorders) and
+    IsSameUnit(TableCellAlignmentBaseline, Other.TableCellAlignmentBaseline) and
+    (TableCellColumnIndex = Other.TableCellColumnIndex) and (TableData = Other.TableData) and
+    (TableIndex = Other.TableIndex) and (GridSubtree = Other.GridSubtree) and
+    (TargetStretchInlineSize = Other.TargetStretchInlineSize) and
+    (HasTargetStretchBlockSizes = Other.HasTargetStretchBlockSizes) and
+    (TargetStretchBlockSizes.Ascent = Other.TargetStretchBlockSizes.Ascent) and
+    (TargetStretchBlockSizes.Descent = Other.TargetStretchBlockSizes.Descent);
+  Result := Result and (ExclusionSpace = Other.ExclusionSpace);
+end;
+
+end.

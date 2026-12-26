@@ -1,0 +1,319 @@
+{ blink.image_decoder - what kind of picture some bytes are, and how large it is. After Chromium 150's
+  third_party/blink/renderer/platform/image-decoders/image_decoder.*, and the decoders beside it. Copyright 2006 Apple
+  Inc., 2010 Google Inc. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+
+  What is different here:
+  - Sizes are read without a decoder. SVG is not one of the kinds, because it is a document. }
+unit blink.image_decoder;
+{$mode delphi}{$H+}{$scopedenums on}
+
+interface
+
+uses SysUtils;
+
+type
+  TImageKind = (kUnknown, kPng, kJpeg, kGif, kWebp, kBmp, kIco, kAvif);
+
+  TImageInfo = record
+    Kind: TImageKind;
+    { as it is to be seen, after it was turned }
+    Width, Height: LongInt;
+    { 1 to 8, as EXIF has it. From 5 on it lies on its side }
+    Orientation: LongInt;
+  end;
+
+{ False if it is no picture, or a broken one }
+function ReadImageInfo(const Data: TBytes; out Info: TImageInfo): Boolean;
+
+implementation
+
+const
+  kLargestSide = 1 shl 26;
+
+type
+  { numbers beyond the end are 0 }
+  TReader = record
+    Data: TBytes;
+    IsLittle: Boolean;
+    function Byte_(Offset: SizeInt): LongInt;
+    function Word_(Offset: SizeInt): LongInt;
+    function Long(Offset: SizeInt): Int64;
+    function HasText(Offset: SizeInt; const Text: RawByteString): Boolean;
+  end;
+
+function TReader.Byte_(Offset: SizeInt): LongInt;
+begin
+  if (Offset < 0) or (Offset >= Length(Data)) then
+    Result := 0
+  else
+    Result := Data[Offset];
+end;
+
+function TReader.Word_(Offset: SizeInt): LongInt;
+begin
+  if IsLittle then
+    Result := Byte_(Offset) or Byte_(Offset + 1) shl 8
+  else
+    Result := Byte_(Offset) shl 8 or Byte_(Offset + 1);
+end;
+
+function TReader.Long(Offset: SizeInt): Int64;
+begin
+  if IsLittle then
+    Result := Int64(Word_(Offset)) or Int64(Word_(Offset + 2)) shl 16
+  else
+    Result := Int64(Word_(Offset)) shl 16 or Word_(Offset + 2);
+end;
+
+function TReader.HasText(Offset: SizeInt; const Text: RawByteString): Boolean;
+var
+  I: SizeInt;
+begin
+  Result := False;
+  if Offset + Length(Text) > Length(Data) then
+    Exit;
+  for I := 1 to Length(Text) do
+    if Data[Offset + I - 1] <> Ord(Text[I]) then
+      Exit;
+  Result := True;
+end;
+
+{ how the picture was held when it was taken. Offset is where the TIFF header is }
+function ReadExifOrientation(Reader: TReader; Offset, Size: SizeInt): LongInt;
+const
+  kOrientationTag = $112;
+  kShort = 3;
+var
+  Directory, Entry: SizeInt;
+  I: LongInt;
+begin
+  Result := 1;
+  if Size < 14 then
+    Exit;
+  if Reader.HasText(Offset, 'II*'#0) then
+    Reader.IsLittle := True
+  else if Reader.HasText(Offset, 'MM'#0'*') then
+    Reader.IsLittle := False
+  else
+    Exit;
+  Directory := Reader.Long(Offset + 4);
+  if Directory > Size - 2 then
+    Exit;
+  Directory := Directory + Offset;
+  for I := 0 to Reader.Word_(Directory) - 1 do
+  begin
+    Entry := Directory + 2 + I * 12;
+    if Entry + 12 > Offset + Size then
+      Exit;
+    if (Reader.Word_(Entry) = kOrientationTag) and (Reader.Word_(Entry + 2) = kShort) and
+      (Reader.Long(Entry + 4) = 1) then
+    begin
+      Result := Reader.Word_(Entry + 8);
+      if (Result < 1) or (Result > 8) then
+        Result := 1;
+      Exit;
+    end;
+  end;
+end;
+
+procedure ReadPng(const Reader: TReader; var Info: TImageInfo);
+var
+  Offset: SizeInt;
+  Size: Int64;
+begin
+  if not Reader.HasText(12, 'IHDR') then
+    Exit;
+  Info.Width := Reader.Long(16);
+  Info.Height := Reader.Long(20);
+  Offset := 8;
+  while Offset + 12 <= Length(Reader.Data) do
+  begin
+    Size := Reader.Long(Offset);
+    if Reader.HasText(Offset + 4, 'eXIf') and (Offset + 12 + Size <= Length(Reader.Data)) then
+      Info.Orientation := ReadExifOrientation(Reader, Offset + 8, Size);
+    if Reader.HasText(Offset + 4, 'IDAT') then
+      Break;
+    Offset := Offset + 12 + Size;
+  end;
+end;
+
+procedure ReadJpeg(const Reader: TReader; var Info: TImageInfo);
+var
+  Offset: SizeInt;
+  Marker, Size: LongInt;
+begin
+  Offset := 2;
+  while Offset + 4 <= Length(Reader.Data) do
+  begin
+    if Reader.Byte_(Offset) <> $FF then
+    begin
+      Inc(Offset);
+      Continue;
+    end;
+    Marker := Reader.Byte_(Offset + 1);
+    if (Marker = $FF) or (Marker = 0) or (Marker = 1) or ((Marker >= $D0) and (Marker <= $D8)) then
+    begin
+      { fillers, and markers without anything after them }
+      if Marker = $FF then
+        Inc(Offset)
+      else
+        Inc(Offset, 2);
+      Continue;
+    end;
+    Size := Reader.Word_(Offset + 2);
+    case Marker of
+      $E1:
+        if Reader.HasText(Offset + 4, 'Exif'#0) and (Offset + 2 + Size <= Length(Reader.Data)) then
+          Info.Orientation := ReadExifOrientation(Reader, Offset + 10, Size - 8);
+      $C0..$C3, $C5..$C7, $C9..$CB, $CD..$CF:
+        begin
+          Info.Height := Reader.Word_(Offset + 5);
+          Info.Width := Reader.Word_(Offset + 7);
+          Exit;
+        end;
+      $D9, $DA: Exit;
+    end;
+    Offset := Offset + 2 + Size;
+  end;
+end;
+
+procedure ReadWebp(Reader: TReader; var Info: TImageInfo);
+var
+  Bits: Int64;
+  Offset: SizeInt;
+begin
+  Reader.IsLittle := True;
+  if Reader.HasText(12, 'VP8 ') then
+  begin
+    Info.Width := Reader.Word_(26) and $3FFF;
+    Info.Height := Reader.Word_(28) and $3FFF;
+  end
+  else if Reader.HasText(12, 'VP8L') then
+  begin
+    Bits := Reader.Long(21);
+    Info.Width := (Bits and $3FFF) + 1;
+    Info.Height := ((Bits shr 14) and $3FFF) + 1;
+  end
+  else if Reader.HasText(12, 'VP8X') then
+  begin
+    Info.Width := (Reader.Long(24) and $FFFFFF) + 1;
+    Info.Height := (Reader.Long(27) and $FFFFFF) + 1;
+    Offset := 12;
+    while Offset + 8 <= Length(Reader.Data) do
+    begin
+      if Reader.HasText(Offset, 'EXIF') then
+        Info.Orientation := ReadExifOrientation(Reader, Offset + 8, Reader.Long(Offset + 4));
+      Offset := Offset + 8 + (Reader.Long(Offset + 4) + 1) and not Int64(1);
+    end;
+  end;
+end;
+
+procedure ReadBmp(Reader: TReader; Offset: SizeInt; var Info: TImageInfo);
+begin
+  Reader.IsLittle := True;
+  if Reader.Long(Offset) = 12 then
+  begin
+    Info.Width := Reader.Word_(Offset + 4);
+    Info.Height := Reader.Word_(Offset + 6);
+  end
+  else
+  begin
+    Info.Width := LongInt(Reader.Long(Offset + 4));
+    { below zero if the first line is the upper one }
+    Info.Height := Abs(LongInt(Reader.Long(Offset + 8)));
+  end;
+end;
+
+{ the largest of those that are in it }
+procedure ReadIco(Reader: TReader; var Info: TImageInfo);
+var
+  I, Width, Height: LongInt;
+begin
+  Reader.IsLittle := True;
+  for I := 0 to Reader.Word_(4) - 1 do
+  begin
+    Width := Reader.Byte_(6 + I * 16);
+    Height := Reader.Byte_(7 + I * 16);
+    if Width = 0 then
+      Width := 256;
+    if Height = 0 then
+      Height := 256;
+    if Int64(Width) * Height > Int64(Info.Width) * Info.Height then
+    begin
+      Info.Width := Width;
+      Info.Height := Height;
+    end;
+  end;
+end;
+
+{ the size is in a property of the picture, somewhere in the boxes at the start }
+procedure ReadAvif(const Reader: TReader; var Info: TImageInfo);
+var
+  I: SizeInt;
+begin
+  for I := 0 to Length(Reader.Data) - 16 do
+    if Reader.HasText(I, 'ispe') and (Reader.Long(I + 8) * Reader.Long(I + 12) > Int64(Info.Width) * Info.Height) then
+    begin
+      Info.Width := Reader.Long(I + 8);
+      Info.Height := Reader.Long(I + 12);
+    end
+    else if Reader.HasText(I, 'mdat') then
+      Exit;
+end;
+
+function ReadImageInfo(const Data: TBytes; out Info: TImageInfo): Boolean;
+var
+  Reader: TReader;
+  Side: LongInt;
+begin
+  Info := Default(TImageInfo);
+  Info.Orientation := 1;
+  Reader.Data := Data;
+  Reader.IsLittle := False;
+  if Reader.HasText(0, #137'PNG'#13#10#26#10) then
+  begin
+    Info.Kind := TImageKind.kPng;
+    ReadPng(Reader, Info);
+  end
+  else if Reader.HasText(0, #255#216#255) then
+  begin
+    Info.Kind := TImageKind.kJpeg;
+    ReadJpeg(Reader, Info);
+  end
+  else if Reader.HasText(0, 'GIF87a') or Reader.HasText(0, 'GIF89a') then
+  begin
+    Info.Kind := TImageKind.kGif;
+    Reader.IsLittle := True;
+    Info.Width := Reader.Word_(6);
+    Info.Height := Reader.Word_(8);
+  end
+  else if Reader.HasText(0, 'RIFF') and Reader.HasText(8, 'WEBPVP') then
+  begin
+    Info.Kind := TImageKind.kWebp;
+    ReadWebp(Reader, Info);
+  end
+  else if Reader.HasText(0, 'BM') then
+  begin
+    Info.Kind := TImageKind.kBmp;
+    ReadBmp(Reader, 14, Info);
+  end
+  else if Reader.HasText(0, #0#0#1#0) or Reader.HasText(0, #0#0#2#0) then
+  begin
+    Info.Kind := TImageKind.kIco;
+    ReadIco(Reader, Info);
+  end
+  else if Reader.HasText(4, 'ftypavif') or Reader.HasText(4, 'ftypavis') then
+  begin
+    Info.Kind := TImageKind.kAvif;
+    ReadAvif(Reader, Info);
+  end;
+  Result := (Info.Width > 0) and (Info.Height > 0) and (Info.Width < kLargestSide) and (Info.Height < kLargestSide);
+  if Info.Orientation >= 5 then
+  begin
+    Side := Info.Width;
+    Info.Width := Info.Height;
+    Info.Height := Side;
+  end;
+end;
+
+end.

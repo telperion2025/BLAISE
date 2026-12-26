@@ -234,6 +234,16 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/css/blink.counter_style.pas`, `blink.ua_counter_styles.inc` | `css/counter_style.*`, `css/counter_style_map.*`; the styles are taken over by `tools/css.py` from `css/ua_counter_style_map.cc`. BSD |
 | `core/css/blink.counters_attachment_context.pas` | `css/counters_attachment_context.*`, `style/counter_directives.*` and `html/list_item_ordinal.*`. BSD |
 | `core/layout/blink.layout_object.pas` | `layout/layout_object.*`, `layout_box*`, `layout_block*`, `layout_inline.*`, `layout_text*`, `layout_view.*`, `layout_replaced.*`, `layout_quote.*`, `layout_counter.*` and the boxes of `layout/flex/`, `grid/`, `list/` and `table/`. LGPL 2, BSD |
+| `core/layout/blink.constraint_space.pas`, `blink.layout_result.pas`, `blink.fragment_builder.pas` | `layout/constraint_space*`, `layout_result.*`, `physical_*fragment.*`, `box_fragment_builder.*`, `line_box_fragment_builder.*`, `fragment_builder.*`. BSD |
+| `core/layout/blink.length_utils.pas`, `blink.absolute_utils.pas`, `blink.floats_utils.pas`, `blink.table_layout_utils.pas` | the files with these names in `layout/` and `layout/table/`. BSD |
+| `core/layout/blink.block_node.pas`, `blink.block_layout_algorithm.pas`, `blink.replaced_layout_algorithm.pas`, `blink.out_of_flow_layout_part.pas` | the files with these names in `layout/`, `layout_input_node.*` and `inline/inline_containing_block_utils.*`. BSD |
+| `core/layout/inline/` | the files with these names in `layout/inline/`, and `line_box_fragment_builder.*`, `logical_line_item.*`, `inline_child_layout_context.*`. BSD |
+| `core/layout/list/blink.list_marker.pas` | `layout/list/`. BSD, LGPL 2 |
+| `core/style/blink.style_alignment.pas` | `style/style_self_alignment_data.h`, `style_content_alignment_data.h`, and parts of `computed_style.*`. BSD |
+| `core/loader/blink.image_resource.pas` | `loader/resource/image_resource_content.*`, `svg/graphics/svg_image.*`, `style/style_image.h`. LGPL 2 |
+| `platform/image-decoders/blink.image_decoder.pas` | `platform/image-decoders/`. BSD |
+| `platform/network/blink.network_utils.pas` | `platform/network/network_utils.*`, `net/base/data_url.cc`. BSD |
+| `tests/block_layout_algorithm_unittest.pas` | `layout/block_layout_algorithm_test.cc`, `out_of_flow_layout_part_test.cc`. BSD |
 | `core/dom/blink.layout_tree_builder.pas` | `dom/layout_tree_builder.*`, parts of `dom/element.cc`, `text.cc`, `pseudo_element.cc`, `first_letter_pseudo_element.cc`, `layout/list/list_marker.*`, `style/content_data.*`, `css/resolver/style_resolver.cc` and `html/html_html_element.cc`. LGPL 2, BSD |
 | `tests/css_variable_parser_unittest.pas` | `core/css/parser/css_variable_parser_test.cc`, `core/css/css_syntax_definition_test.cc`, `core/css/css_attr_type_test.cc`. BSD |
 | `tests/css_parser_unittest.pas`, `tests/media_query_unittest.pas` | the tests of the same parts in `core/css/`, named at the top of each. BSD |

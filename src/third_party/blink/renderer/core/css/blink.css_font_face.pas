@@ -173,7 +173,7 @@ type
 implementation
 
 uses
-  Math, base.strings.string_view, base.base64, blink.string_view, blink.string_functions, blink.optional,
+  Math, base.strings.string_view, blink.network_utils, blink.string_view, blink.string_functions, blink.optional,
   blink.css_property_names, blink.css_value_keywords, blink.css_values, blink.css_primitive_value,
   blink.css_font_face_values, blink.font_cache, blink.font_size_functions, blink.font_builder;
 
@@ -398,52 +398,6 @@ end;
 function TFontLoader.GetHasWaiting: Boolean;
 begin
   Result := FWaiting <> nil;
-end;
-
-{ data:, which nobody needs to load }
-function ReadDataUrl(const Url: TGURL; out Data: TBytes): Boolean;
-var Text, Bytes: RawByteString; Comma, I, Count: LongInt; IsBase64: Boolean;
-
-  function Digit(C: AnsiChar): LongInt;
-  begin
-    case C of
-      '0'..'9': Result := Ord(C) - Ord('0');
-      'A'..'F': Result := Ord(C) - Ord('A') + 10;
-      'a'..'f': Result := Ord(C) - Ord('a') + 10;
-      else Result := -1;
-    end;
-  end;
-
-begin
-  Data := nil;
-  Text := Url.GetContent;
-  Comma := Pos(',', Text);
-  if Comma = 0 then Exit(False);
-  IsBase64 := Pos(';base64,', LowerCase(Copy(Text, 1, Comma))) > 0;
-  Delete(Text, 1, Comma);
-  SetLength(Bytes, Length(Text));
-  I := 1;
-  Count := 0;
-  while I <= Length(Text) do
-  begin
-    Inc(Count);
-    if (Text[I] = '%') and (I + 2 <= Length(Text)) and (Digit(Text[I + 1]) >= 0) and (Digit(Text[I + 2]) >= 0) then
-    begin
-      Bytes[Count] := AnsiChar(Digit(Text[I + 1]) * 16 + Digit(Text[I + 2]));
-      Inc(I, 3);
-    end
-    else
-    begin
-      Bytes[Count] := Text[I];
-      Inc(I);
-    end;
-  end;
-  SetLength(Bytes, Count);
-  if IsBase64 and not Base64Decode(SV(Bytes), Bytes, TBase64DecodePolicy.kForgiving) then Exit(False);
-  Result := Bytes <> '';
-  if not Result then Exit;
-  SetLength(Data, Length(Bytes));
-  Move(Bytes[1], Data[0], Length(Bytes));
 end;
 
 procedure TFontLoader.LoadWaiting;

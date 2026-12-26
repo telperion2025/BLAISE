@@ -2,9 +2,9 @@
   layout_object_child_list.*, layout_box_model_object.*, layout_box.*, layout_block.*, layout_block_flow.*,
   layout_inline.*, layout_text.*, layout_text_fragment.*, layout_view.*, layout_replaced.*, layout_image.*,
   layout_br.*, layout_word_break.*, layout_counter.*, layout_quote.*, flex/, grid/, list/ and table/ of Blink,
-  Chromium 150.0.7871.323. Copyright (C) 1999 Lars Knoll, 1999 Antti Koivisto, 2000 Dirk Mueller, 2000 Simon
-  Hausmann, 2003-2013 Apple Inc., 2006 Andrew Wellington, 2009 Google Inc. and others; Pascal version copyright
-  (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+  Chromium 150.0.7871.323. Copyright (C) 1999 Lars Knoll, 1999 Antti Koivisto, 2000 Dirk Mueller, 2000 Simon Hausmann,
+  2003-2013 Apple Inc., 2006 Andrew Wellington, 2009 Google Inc. and others; Pascal version copyright (c) 2026
+  telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
   - All these classes know each other, which in Pascal takes one unit. What a layout makes of them, and how, is in
@@ -21,7 +21,7 @@ interface
 
 uses
   blink.heap, blink.layout_unit, blink.css_value, blink.computed_style_constants, blink.dom, blink.computed_style,
-  blink.layout_style;
+  blink.layout_style, blink.image_resource;
 
 type
   TLayoutView = class;
@@ -181,6 +181,9 @@ type
   public
     procedure SetText(const AText: UnicodeString);
     procedure AddChild(Child: TLayoutObject; Before: TLayoutObject = nil); override;
+    { as text-transform says. Previous is the character before AText }
+    class function TransformText(AStyle: TComputedStyle; const AText: UnicodeString; Previous: WideChar): UnicodeString;
+      static;
     { of the page }
     property OriginalText: UnicodeString read FOriginalText;
     { after text-transform and -webkit-text-security }
@@ -216,6 +219,10 @@ type
   protected
     procedure UpdateFromStyle; override;
   public
+    { it is drawn or moves others, so it needs a box in the lines. Others have only their content. Known once the
+      lines of
+      its block are laid out }
+    ShouldCreateBoxFragment: Boolean;
     constructor Create(AView: TLayoutView; ANode: TNode; APseudoId: TPseudoId = kPseudoIdNone); override;
     procedure AddChild(Child: TLayoutObject; Before: TLayoutObject = nil); override;
   end;
@@ -252,11 +259,18 @@ type
   private
     procedure MakeChildrenNonInline(InsertionPoint: TLayoutObject);
   public
+    { what is in its lines, once it is known }
+    InlineData: TGarbageCollected;
     constructor Create(AView: TLayoutView; ANode: TNode; APseudoId: TPseudoId = kPseudoIdNone); override;
     procedure AddChild(Child: TLayoutObject; Before: TLayoutObject = nil); override;
+    procedure Trace(Visitor: TVisitor); override;
     function CreatesNewFormattingContext: Boolean; override;
+    { does text that is too long end with an ellipsis? }
+    function ShouldTruncateOverflowingText: Boolean;
     { the box of ::first-letter with initial-letter }
     function IsInitialLetterBox: Boolean;
+    { an anonymous block has it only if it is at the beginning }
+    function CanContainFirstFormattedLine: Boolean;
     { the first one below that has lines and to which that of this one belongs }
     function NearestInnerBlockWithFirstLine: TLayoutBlockFlow;
   end;
@@ -333,6 +347,8 @@ type
   public
     { of the property content or list-style-image; nil for that of its element }
     Source: TCSSValue;
+    { nil if it is made, such as a gradient }
+    Image: TImageResource;
     procedure Trace(Visitor: TVisitor); override;
   end;
 
@@ -351,6 +367,7 @@ type
     { for what is in a first line; and is there anything to ask for? }
     OnFirstLineStyle: TInheritingStyle;
     UsesFirstLineRules: Boolean;
+    WindowWidth, WindowHeight: LongInt;
     constructor CreateFor(ADocument: TDocument; AInitialStyle: TComputedStyle);
     procedure Trace(Visitor: TVisitor); override;
     function IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean; override;
@@ -371,7 +388,7 @@ implementation
 uses
   base.strings.string_view, icu.casemap, icu.ucase, icu.brkiter, blink.atomic_string, blink.qualified_name,
   blink.css_value_keywords, blink.css_property_names, blink.layout_locale, blink.character_break_iterator,
-  blink.html_parser_idioms;
+  blink.html_parser_idioms, blink.style_alignment;
 
 type
   Kw = TCSSValueID;
@@ -932,14 +949,26 @@ begin
       Result[I] := WideChar(Ord(Result[I]) - ($1C90 - $10D0));
 end;
 
-procedure TLayoutText.Transform;
+class function TLayoutText.TransformText(AStyle: TComputedStyle; const AText: UnicodeString; Previous: WideChar):
+  UnicodeString;
 
   function LocaleOf: RawByteString;
   begin
     Result := '';
-    if Style.Font.Description.Locale <> nil then
-      Result := RawByteString(Style.Font.Description.Locale.LocaleString.Text);
+    if AStyle.Font.Description.Locale <> nil then
+      Result := RawByteString(AStyle.Font.Description.Locale.LocaleString.Text);
   end;
+
+begin
+  Result := AText;
+  if Result = '' then Exit;
+  if AStyle.HasTextTransform(Kw.kCapitalize) then Result := Capitalize(Result, Previous)
+  else if AStyle.HasTextTransform(Kw.kUppercase) then
+    Result := WithoutNewGeorgianCapitals(CaseMapToUpper(LocaleOf, SV(Result)))
+  else if AStyle.HasTextTransform(Kw.kLowercase) then Result := CaseMapToLower(LocaleOf, SV(Result));
+end;
+
+procedure TLayoutText.Transform;
 
   procedure Mask(C: WideChar);
   var I: SizeInt;
@@ -949,12 +978,7 @@ procedure TLayoutText.Transform;
   end;
 
 begin
-  FText := FOriginalText;
-  if FText = '' then Exit;
-  if Style.HasTextTransform(Kw.kCapitalize) then FText := Capitalize(FText, PreviousCharacter)
-  else if Style.HasTextTransform(Kw.kUppercase) then
-    FText := WithoutNewGeorgianCapitals(CaseMapToUpper(LocaleOf, SV(FText)))
-  else if Style.HasTextTransform(Kw.kLowercase) then FText := CaseMapToLower(LocaleOf, SV(FText));
+  FText := TransformText(Style, FOriginalText, PreviousCharacter);
   case Style.WebkitTextSecurity of
     Kw.kDisc: Mask(#$2022);
     Kw.kCircle: Mask(#$25E6);
@@ -1214,12 +1238,44 @@ begin
     FParent.IsGrid or IsDocumentElement or (Style.Display in [TDisplay.kFlowRoot, TDisplay.kFlowRootListItem]) or
     ShouldApplyPaintContainment or ShouldApplyLayoutContainment or Style.IsSizeContainer or Style.HasLineClamp or
     Style.SpecifiesColumns or (Style.ColumnSpan = Kw.kAll) or
-    not Style.IsWord(TCSSPropertyID.kAlignContent, Kw.kNormal);
+    not ToContentAlignment(Style.AlignContent).IsNormal;
+end;
+
+procedure TLayoutBlockFlow.Trace(Visitor: TVisitor);
+begin
+  inherited;
+  Visitor.Trace(InlineData);
+end;
+
+function TLayoutBlockFlow.ShouldTruncateOverflowingText: Boolean;
+var
+  Box: TLayoutObject;
+begin
+  Box := Self;
+  if IsAnonymousBlockFlow then
+  begin
+    Box := Parent;
+    if (Box = nil) or not Box.BehavesLikeBlockContainer then
+      Exit(False);
+  end;
+  Result := Box.HasNonVisibleOverflow and not IsWordValue(Box.Style.TextOverflow, TCSSValueID.kClip);
 end;
 
 function TLayoutBlockFlow.IsInitialLetterBox: Boolean;
 begin
   Result := (FPseudoId = kPseudoIdFirstLetter) and not Style.IsWord(TCSSPropertyID.kInitialLetter, Kw.kNormal);
+end;
+
+function TLayoutBlockFlow.CanContainFirstFormattedLine: Boolean;
+var
+  Previous: TLayoutObject;
+begin
+  if not IsAnonymousBlockFlow or Style.IsFlexOrGridItem then
+    Exit(True);
+  Previous := PreviousSibling;
+  while (Previous <> nil) and Previous.IsOutsideListMarker do
+    Previous := Previous.PreviousSibling;
+  Result := Previous = nil;
 end;
 
 function TLayoutBlockFlow.NearestInnerBlockWithFirstLine: TLayoutBlockFlow;
@@ -1356,6 +1412,7 @@ end;
 procedure TLayoutImage.Trace(Visitor: TVisitor);
 begin
   Visitor.Trace(Source);
+  Visitor.Trace(Image);
   inherited;
 end;
 

@@ -20,7 +20,7 @@ interface
 uses
   url.gurl, blink.heap, blink.vector, blink.hash_map, blink.dom, blink.style_rule, blink.rule_set, blink.cascade_layer,
   blink.media_values, blink.media_query_evaluator, blink.computed_style, blink.style_resolver_state,
-  blink.css_font_selector, blink.counter_style, blink.style_resolver;
+  blink.css_font_selector, blink.counter_style, blink.style_resolver, blink.image_resource;
 
 type
   { False if it cannot be had }
@@ -40,6 +40,7 @@ type
     { of the style sheets that have a title, only those with this one count }
     FPreferredTitle: UnicodeString;
     FOnLoadStyleSheet: TLoadStyleSheet;
+    FImages: TImageLoader;
     function Parse(const Text: UnicodeString; const Url: TGURL): TStyleSheetContents;
     procedure LoadImports(Sheet: TStyleSheetContents; const Above: TVector<UnicodeString>);
     procedure AddSheet(Sheet: TStyleSheetContents; Owner: TElement);
@@ -54,6 +55,8 @@ type
     constructor Create(Document: TDocument; const BaseUrl: TGURL; const Media: TMediaValuesData);
     destructor Destroy; override;
     procedure Trace(Visitor: TVisitor); override;
+    { of an attribute. Spaces around it do not count }
+    function CompleteUrl(const Text: UnicodeString): TGURL;
     { reads the style sheets of the page, in the order in which they are there }
     procedure UpdateActiveStyle;
     { gives a style to every element. What is within display: none gets one only if IncludingHidden }
@@ -61,12 +64,14 @@ type
     { for more styles, such as those of pseudo-elements. It belongs to the caller, and no garbage may be collected
       while it is there }
     function NewResolver: TStyleResolver;
+    property Images: TImageLoader read FImages;
     property OnLoadStyleSheet: TLoadStyleSheet read FOnLoadStyleSheet write FOnLoadStyleSheet;
     { its Loader loads the fonts of the page }
     property FontSelector: TCSSFontSelector read FFontSelector;
     { with those of @counter-style }
     property CounterStyles: TCounterStyleMap read FCounterStyles;
     property Settings: TStyleSettings read FSettings;
+    property MediaValues: TMediaValues read FMediaValues;
   end;
 
 { nil if it has none yet }
@@ -100,6 +105,7 @@ begin
   FMedium := TMediaQueryEvaluator.Create(FMediaValues);
   FSettings := TStyleSettings.Create(Document, Data.ViewportWidth, Data.ViewportHeight);
   FSettings.MediaEvaluator := FMedium;
+  FImages := TImageLoader.Create;
   FFontSelector := TCSSFontSelector.Create;
   FSettings.FontSelector := FFontSelector;
   if Document.InQuirksMode then Mode := kHTMLQuirksMode else Mode := kHTMLStandardMode;
@@ -114,9 +120,15 @@ begin
   inherited;
 end;
 
+function TStyleEngine.CompleteUrl(const Text: UnicodeString): TGURL;
+begin
+  Result := FBaseUrl.Resolve(SV(StripLeadingAndTrailingHTMLSpaces(Text)));
+end;
+
 procedure TStyleEngine.Trace(Visitor: TVisitor);
 begin
   Visitor.Trace(FDocument);
+  Visitor.Trace(FImages);
   Visitor.Trace(FLayerMap);
   Visitor.Trace(FFontSelector);
   Visitor.Trace(FCounterStyles);
@@ -230,7 +242,7 @@ begin
     end
     else if IsAlternate(Text) then Exit;
     if not MediaMatch then Exit;
-    Url := FBaseUrl.Resolve(SV(StripLeadingAndTrailingHTMLSpaces(Value(TQualifiedName(kHrefAttr)))));
+    Url := CompleteUrl(Value(TQualifiedName(kHrefAttr)));
     if Url.IsValid and FOnLoadStyleSheet(Url, Text) then AddSheet(Parse(Text, Url), Element);
   end
   else if (Element.HTMLTag = kStyleTag) or Element.IsSVGElement and (Element.TagQName.Impl.SVGTag = kSVGStyleTag) then

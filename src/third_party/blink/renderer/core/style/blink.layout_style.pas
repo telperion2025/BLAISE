@@ -13,12 +13,14 @@ interface
 
 uses
   blink.layout_unit, blink.length, blink.css_value_keywords, blink.css_property_names, blink.css_value,
-  blink.text_direction, blink.writing_mode, blink.layout_geometry, blink.exclusion_space, blink.font,
-  blink.computed_style;
+  blink.text_direction, blink.writing_mode, blink.layout_geometry, blink.exclusion_space, blink.font_metrics,
+  blink.font, blink.computed_style;
 
 type
   TContainment = (kInlineSize, kBlockSize, kStyle, kLayout, kPaint);
   TContainments = set of TContainment;
+  { kAuto too if the ratio is of no use, such as 0 / 1 }
+  TAspectRatioType = (kAuto, kAutoAndRatio, kRatio);
 
   TLayoutStyle = class helper for TComputedStyle
     function GetWritingMode: TWritingMode;
@@ -38,6 +40,8 @@ type
 
     { --- what is drawn around the content }
     function HasBackground: Boolean;
+    { 0 where no line is drawn }
+    function UsedBorderWidths: TPhysicalBoxStrut;
     function HasBorder: Boolean;
     function HasBorderDecoration: Boolean;
     function HasBoxDecorationBackground: Boolean;
@@ -73,6 +77,26 @@ type
     function LogicalMaxWidth: TLength;
     function LogicalMaxHeight: TLength;
     function BoxSizingIsBorderBox: Boolean;
+    function AspectRatioType: TAspectRatioType;
+    { width to height, only if it is not kAuto }
+    function LayoutAspectRatio: TPhysicalSize;
+    function LogicalAspectRatio: TLogicalSize;
+    { with auto the ratio is that of the content }
+    function RatioIsOfBorderBox: Boolean;
+    { of contain-intrinsic-width and -height. kIndefiniteSize if they say nothing }
+    function ContainIntrinsicSize(Inline_: Boolean): TLayoutUnit;
+    { the sides are those of a container with that mode }
+    function MarginsFor(const Mode: TWritingDirectionMode; Side: TLogicalDirection): TLength;
+    { in the same way for padding, and for this style's own mode }
+    function LogicalPadding(Side: TLogicalDirection): TLength;
+    function HasMarginBlockStartQuirk: Boolean;
+    function HasMarginBlockEndQuirk: Boolean;
+    { overflow in the direction of the blocks }
+    function OverflowBlockDirection: TCSSValueID;
+    { what lines are aligned to }
+    function GetFontBaseline: TFontBaseline;
+    { position: relative, but not sticky }
+    function IsRelative: Boolean;
 
     { --- lines }
     function ShouldPreserveWhiteSpaces: Boolean;
@@ -87,6 +111,10 @@ type
     function ShouldBreakWords: Boolean;
     function IsCollapsibleWhiteSpace(C: WideChar): Boolean;
     function ComputedLineHeight(InFont: TFont = nil): TLayoutUnit;
+    function TextIndentLength: TLength;
+    function GetTabSize: TTabSize;
+    { text-indent: hanging, each-line }
+    function HasTextIndentWord(Word: TCSSValueID): Boolean;
     { it has a number of lines after which text ends }
     function HasLineClamp: Boolean;
     function HyphenString: UnicodeString;
@@ -105,15 +133,70 @@ type
   end;
 
 function IsWordValue(Value: TCSSValue; Word: TCSSValueID): Boolean;
+{ of a computed value, which is in pixels or per cent }
+function ComputedLength(Value: TCSSValue): TLength;
 
 implementation
 
 uses
-  blink.color, blink.style_color, blink.computed_style_constants, blink.length_functions, blink.simple_font_data,
-  blink.font_metrics;
+  gfx.geometry, blink.css_length_resolver, blink.css_primitive_value, blink.color, blink.style_color,
+  blink.computed_style_constants, blink.length_functions, blink.simple_font_data;
 
 type
   Kw = TCSSValueID;
+
+  { computed values are in pixels already }
+  TPixelResolver = class(TCSSLengthResolver)
+  protected
+    function FontUnit(Which: TFontUnit; OfRoot: Boolean; Zoom: Single): Single; override;
+    function ViewportWidth(Kind: TViewportKind): Double; override;
+    function ViewportHeight(Kind: TViewportKind): Double; override;
+    function ContainerWidth: Double; override;
+    function ContainerHeight: Double; override;
+    function IsHorizontalWritingMode: Boolean; override;
+  end;
+
+function TPixelResolver.FontUnit(Which: TFontUnit; OfRoot: Boolean; Zoom: Single): Single;
+begin
+  Result := 0;
+end;
+
+function TPixelResolver.ViewportWidth(Kind: TViewportKind): Double;
+begin
+  Result := 0;
+end;
+
+function TPixelResolver.ViewportHeight(Kind: TViewportKind): Double;
+begin
+  Result := 0;
+end;
+
+function TPixelResolver.ContainerWidth: Double;
+begin
+  Result := 0;
+end;
+
+function TPixelResolver.ContainerHeight: Double;
+begin
+  Result := 0;
+end;
+
+function TPixelResolver.IsHorizontalWritingMode: Boolean;
+begin
+  Result := True;
+end;
+
+function ComputedLength(Value: TCSSValue): TLength;
+var
+  Resolver: TPixelResolver;
+begin
+  Resolver := TPixelResolver.Create(1);
+  try
+    Result := TCSSPrimitiveValue(Value).ConvertToLength(Resolver);
+  finally
+    Resolver.Free;
+  end;
+end;
 
 function IsWordValue(Value: TCSSValue; Word: TCSSValueID): Boolean;
 begin
@@ -214,9 +297,24 @@ begin
   Result := (ResolveColor(BackgroundColor, CurrentColor).Alpha > 0) or not IsNone(BackgroundImage);
 end;
 
+function TLayoutStyle.UsedBorderWidths: TPhysicalBoxStrut;
+
+  function Used(Line: TCSSValueID; Width: Single): TLayoutUnit;
+  begin
+    if (Line = Kw.kNone) or (Line = Kw.kHidden) then
+      Result := LayoutUnit(0)
+    else
+      Result := LayoutUnit(Trunc(Width));
+  end;
+
+begin
+  Result := TPhysicalBoxStrut.Create(Used(BorderTopStyle, BorderTopWidth), Used(BorderRightStyle, BorderRightWidth),
+    Used(BorderBottomStyle, BorderBottomWidth), Used(BorderLeftStyle, BorderLeftWidth));
+end;
+
 function TLayoutStyle.HasBorder: Boolean;
 begin
-  Result := (BorderLeftWidth <> 0) or (BorderRightWidth <> 0) or (BorderTopWidth <> 0) or (BorderBottomWidth <> 0);
+  Result := not UsedBorderWidths.IsZero;
 end;
 
 function TLayoutStyle.HasBorderDecoration: Boolean;
@@ -380,6 +478,138 @@ begin
   if IsHorizontalWritingMode then Result := Width else Result := Height;
 end;
 
+{ of a / b, or auto and that in a list. 0 by 0 for auto alone }
+function RatioOf(Value: TCSSValue; out HasAuto: Boolean): TPhysicalSize;
+var
+  Items: TCSSValueList;
+  Ratio: TSizeF;
+begin
+  Result := Default(TPhysicalSize);
+  HasAuto := False;
+  if not (Value is TCSSValueList) then
+    Exit;
+  Items := TCSSValueList(Value);
+  if (Items.Count = 2) and (Items[1] is TCSSValueList) then
+  begin
+    HasAuto := True;
+    Items := TCSSValueList(Items[1]);
+  end;
+  Ratio.Width := TCSSPrimitiveValue(Items[0]).ComputeNumber(nil);
+  Ratio.Height := TCSSPrimitiveValue(Items[1]).ComputeNumber(nil);
+  Result := LayoutRatioFromSizeF(Ratio);
+end;
+
+function TLayoutStyle.AspectRatioType: TAspectRatioType;
+var
+  HasAuto: Boolean;
+begin
+  if RatioOf(AspectRatio, HasAuto).IsEmpty then
+    Result := TAspectRatioType.kAuto
+  else if HasAuto then
+    Result := TAspectRatioType.kAutoAndRatio
+  else
+    Result := TAspectRatioType.kRatio;
+end;
+
+function TLayoutStyle.LayoutAspectRatio: TPhysicalSize;
+var
+  HasAuto: Boolean;
+begin
+  Result := RatioOf(AspectRatio, HasAuto);
+end;
+
+function TLayoutStyle.LogicalAspectRatio: TLogicalSize;
+begin
+  Result := ToLogicalSize(LayoutAspectRatio, GetWritingMode);
+end;
+
+function TLayoutStyle.RatioIsOfBorderBox: Boolean;
+begin
+  Result := BoxSizingIsBorderBox and (AspectRatioType = TAspectRatioType.kRatio);
+end;
+
+function TLayoutStyle.ContainIntrinsicSize(Inline_: Boolean): TLayoutUnit;
+var
+  Value: TCSSValue;
+  I: SizeInt;
+begin
+  Result := kIndefiniteSize;
+  if Inline_ = IsHorizontalWritingMode then
+    Value := ContainIntrinsicWidth
+  else
+    Value := ContainIntrinsicHeight;
+  if Value is TCSSPrimitiveValue then
+    Exit(LayoutUnit(TCSSPrimitiveValue(Value).ComputeValueInCanonicalUnit(nil)));
+  if Value is TCSSValueList then
+    for I := 0 to TCSSValueList(Value).Count - 1 do
+      if TCSSValueList(Value)[I] is TCSSPrimitiveValue then
+        Exit(LayoutUnit(TCSSPrimitiveValue(TCSSValueList(Value)[I]).ComputeValueInCanonicalUnit(nil)));
+end;
+
+function PhysicalSide(const Mode: TWritingDirectionMode; Side: TLogicalDirection): TPhysicalDirection;
+begin
+  case Side of
+    TLogicalDirection.kInlineStart: Result := Mode.InlineStart;
+    TLogicalDirection.kInlineEnd: Result := Mode.InlineEnd;
+    TLogicalDirection.kBlockStart: Result := Mode.BlockStart;
+  else
+    Result := Mode.BlockEnd;
+  end;
+end;
+
+function TLayoutStyle.MarginsFor(const Mode: TWritingDirectionMode; Side: TLogicalDirection): TLength;
+begin
+  case PhysicalSide(Mode, Side) of
+    TPhysicalDirection.kUp: Result := MarginTop;
+    TPhysicalDirection.kRight: Result := MarginRight;
+    TPhysicalDirection.kDown: Result := MarginBottom;
+  else
+    Result := MarginLeft;
+  end;
+end;
+
+function TLayoutStyle.LogicalPadding(Side: TLogicalDirection): TLength;
+begin
+  case PhysicalSide(GetWritingDirection, Side) of
+    TPhysicalDirection.kUp: Result := PaddingTop;
+    TPhysicalDirection.kRight: Result := PaddingRight;
+    TPhysicalDirection.kDown: Result := PaddingBottom;
+  else
+    Result := PaddingLeft;
+  end;
+end;
+
+function TLayoutStyle.HasMarginBlockStartQuirk: Boolean;
+begin
+  Result := MayHaveMargin and MarginsFor(GetWritingDirection, TLogicalDirection.kBlockStart).Quirk;
+end;
+
+function TLayoutStyle.HasMarginBlockEndQuirk: Boolean;
+begin
+  Result := MayHaveMargin and MarginsFor(GetWritingDirection, TLogicalDirection.kBlockEnd).Quirk;
+end;
+
+function TLayoutStyle.OverflowBlockDirection: TCSSValueID;
+begin
+  if IsHorizontalWritingMode then
+    Result := OverflowY
+  else
+    Result := OverflowX;
+end;
+
+function TLayoutStyle.GetFontBaseline: TFontBaseline;
+begin
+  if not IsHorizontalTypographicMode(GetWritingMode) and (TextOrientation <> Kw.kSideways) then
+    Result := kCentralBaseline
+  else
+    Result := kAlphabeticBaseline;
+end;
+
+function TLayoutStyle.IsRelative: Boolean;
+begin
+  Result := Position = Kw.kRelative;
+end;
+
 function TLayoutStyle.LogicalHeight: TLength;
 begin
   if IsHorizontalWritingMode then Result := Height else Result := Width;
@@ -479,6 +709,37 @@ begin
   if Height.HasPercent then
     Exit(MinimumValueForLength(Height, TLayoutUnit.FromFloatRound(InFont.Description.ComputedSize)));
   Result := TLayoutUnit.FromFloatRound(Height.Pixels);
+end;
+
+function TLayoutStyle.TextIndentLength: TLength;
+var
+  Value: TCSSValue;
+begin
+  Value := TextIndent;
+  if Value is TCSSValueList then
+    Value := TCSSValueList(Value)[0];
+  Result := ComputedLength(Value);
+end;
+
+function TLayoutStyle.GetTabSize: TTabSize;
+var
+  Size: TCSSPrimitiveValue;
+begin
+  Size := TabSize as TCSSPrimitiveValue;
+  if Size.IsNumber then
+    Result := TTabSize.Create(Size.ComputeNumber(nil))
+  else
+    Result := TTabSize.Create(ComputedLength(Size).Pixels, False);
+end;
+
+function TLayoutStyle.HasTextIndentWord(Word: TCSSValueID): Boolean;
+var
+  I: SizeInt;
+begin
+  Result := False;
+  if TextIndent is TCSSValueList then
+    for I := 1 to TCSSValueList(TextIndent).Count - 1 do
+      Result := Result or IsWordValue(TCSSValueList(TextIndent)[I], Word);
 end;
 
 function TLayoutStyle.HasLineClamp: Boolean;

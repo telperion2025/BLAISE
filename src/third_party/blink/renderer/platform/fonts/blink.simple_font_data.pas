@@ -1,22 +1,18 @@
-{ blink.simple_font_data - one font in one size: its letters, their widths, and
-  its measures. After Chromium 150's third_party/blink/renderer/platform/fonts/
-  simple_font_data.cc, font_platform_data.cc, font_metrics.cc, font_data.h,
-  custom_font_data.h, shaping/harfbuzz_face.cc, shaping/harfbuzz_font_data.h,
-  shaping/variation_selector_mode.cc, skia/skia_text_metrics.cc,
-  opentype/open_type_vertical_data.cc, opentype/open_type_baseline_metrics.cc
-  and opentype/color_table_lookup.cc. Copyright (C) 2005, 2008, 2010 Apple
-  Inc., 2006 Alexey Proskuryakov, 2006-2013 Google Inc., 2011-2025 The Chromium
-  Authors, 2012 Koji Ishii; Pascal version copyright (c) 2026 telperion2025.
-  BSD licence, see LICENSE.
+{ blink.simple_font_data - one font in one size: its letters, their widths, and its measures. After Chromium 150's
+  third_party/blink/renderer/platform/fonts/ simple_font_data.cc, font_platform_data.cc, font_metrics.cc, font_data.h,
+  custom_font_data.h, shaping/harfbuzz_face.cc, shaping/harfbuzz_font_data.h, shaping/variation_selector_mode.cc,
+  skia/skia_text_metrics.cc, opentype/open_type_vertical_data.cc, opentype/open_type_baseline_metrics.cc and
+  opentype/color_table_lookup.cc. Copyright (C) 2005, 2008, 2010 Apple Inc., 2006 Alexey Proskuryakov, 2006-2013
+  Google Inc., 2011-2025 The Chromium Authors, 2012 Koji Ishii; Pascal version copyright (c) 2026 telperion2025. BSD
+  licence, see LICENSE.
 
   What is different here:
   - These classes know each other, so they share a unit.
-  - Letters are always placed at fractions of pixels, and hinting is off, as in
-    Chromium on Linux when it tests itself. So the table VDMX is not read.
-  - HasSpaceInLigaturesOrKerning is missing; only a canvas asks for it.
-    GlyphForMathCharacter will come with MathML.
-  - How the Chinese and Japanese punctuation of a font looks is worked out by
-    blink.han_kerning, which puts itself in OnHanKerningData. }
+  - Letters are always placed at fractions of pixels, and hinting is off, as in Chromium on Linux when it tests
+    itself. So the table VDMX is not read.
+  - HasSpaceInLigaturesOrKerning is missing; only a canvas asks for it. GlyphForMathCharacter will come with MathML.
+  - How the Chinese and Japanese punctuation of a font looks is worked out by blink.han_kerning, which puts itself in
+    OnHanKerningData. }
 unit blink.simple_font_data;
 
 {$mode delphi}{$H+}{$pointermath on}{$excessprecision off}{$Q-}{$R-}
@@ -272,7 +268,7 @@ var
 
 function GetVariationSelectorModeFromFontVariantEmoji(Emoji: TFontVariantEmoji): TVariationSelectorMode;
 function IsLineOverSide(Position: TFontVerticalPositionType): Boolean; inline;
-procedure AscentDescentWithHacks(const Font: TSkFont; SubpixelAscentDescent: Boolean;
+procedure AscentDescentWithHacks(const Font: TSkFont; SubpixelAscentDescent, AvoidsCutLetters: Boolean;
   const MetricsOverride: TFontMetricsOverride; out Ascent, Descent: Single);
 function TypefaceHasAnySupportedColorTable(Typeface: TSkTypeface): Boolean;
 { with 16 bits after the point }
@@ -356,7 +352,7 @@ begin
   Result := ClampFloor(Value + Double(0.5));
 end;
 
-procedure AscentDescentWithHacks(const Font: TSkFont; SubpixelAscentDescent: Boolean;
+procedure AscentDescentWithHacks(const Font: TSkFont; SubpixelAscentDescent, AvoidsCutLetters: Boolean;
   const MetricsOverride: TFontMetricsOverride; out Ascent, Descent: Single);
 var Metrics: TSkFontMetrics;
 begin
@@ -372,8 +368,8 @@ begin
   end;
   Ascent := RoundToWhole(-Metrics.Ascent);
   Descent := RoundToWhole(Metrics.Descent);
-  { rounding down cuts letters off at the bottom, so one pixel moves there from above }
-  if (Descent < Metrics.Descent) and (Ascent >= 1) then
+  { rounding down cuts letters off at the bottom. If asked for, one pixel moves there from above }
+  if AvoidsCutLetters and (Descent < Metrics.Descent) and (Ascent >= 1) then
   begin
     Descent := Descent + 1;
     Ascent := Ascent - 1;
@@ -620,7 +616,8 @@ begin
   Font.FFont := FPlatformData.CreateSkFont;
   if IsVertical then
   begin
-    AscentDescentWithHacks(Font.FFont, False, TFontMetricsOverride.None, Ascent, Descent);
+    AscentDescentWithHacks(Font.FFont, False, FPlatformData.TextRendering = kGeometricPrecision,
+      TFontMetricsOverride.None, Ascent, Descent);
     Font.FAscentFallback := Ascent;
     Font.FHeightFallback := LRoundF(Ascent) + LRoundF(Descent);
     Font.FSizePerUnit := FPlatformData.Size / Max(1, Font.Face.UnitsPerEm);
@@ -830,7 +827,8 @@ var Metrics: TSkFontMetrics; Ascent, Descent, XHeight, LineGap: Single; Glyph: T
 begin
   if FPlatformData.Size = 0 then Exit;
   Metrics := FFont.Metrics;
-  AscentDescentWithHacks(FFont, SubpixelAscentDescent, MetricsOverride, Ascent, Descent);
+  AscentDescentWithHacks(FFont, SubpixelAscentDescent, FPlatformData.TextRendering = kGeometricPrecision,
+    MetricsOverride, Ascent, Descent);
   FFontMetrics.FloatAscent := Ascent;
   FFontMetrics.FloatDescent := Descent;
   FFontMetrics.CapHeight := Metrics.CapHeight;

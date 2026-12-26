@@ -172,12 +172,13 @@ class Chromium:
             if m.get('method') == 'Page.loadEventFired':
                 self.loaded = True
 
-    def page(self, url):
+    def page(self, url, scripts=True):
         if not self.session:
             target = self.call('Target.createTarget', url='about:blank')['targetId']
             self.session = self.call('Target.attachToTarget', targetId=target, flatten=True)['sessionId']
             self.call('Page.enable')
             self.call('Emulation.setDeviceMetricsOverride', width=WIDTH, height=HEIGHT, deviceScaleFactor=1, mobile=False)
+            self.call('Emulation.setScriptExecutionDisabled', value=not scripts)
         self.loaded = False
         self.call('Page.navigate', url=url)
         while not self.loaded:
