@@ -30,7 +30,7 @@ function DecodeImage(const Data: TBytes; const Info: TImageInfo; out Bitmap: TSk
 
 implementation
 
-uses png.decoder, skia.color_space, skia.icc;
+uses png.decoder, wuffs.gif, skia.color, skia.color_space, skia.icc, blink.bmp_image_reader;
 
 const
   kLargestSide = 1 shl 26;
@@ -184,6 +184,32 @@ begin
   Decoder.Free;
 end;
 
+procedure ReadGif(const Data: TBytes; var Info: TImageInfo);
+var
+  Decoder: TGifDecoder;
+begin
+  Decoder := TGifDecoder.Create(Data);
+  if Decoder.ReadInfo then
+  begin
+    Info.Width := Decoder.Width;
+    Info.Height := Decoder.Height;
+  end;
+  Decoder.Free;
+end;
+
+procedure DecodeGif(const Data: TBytes; var Bitmap: TSkBitmap);
+var
+  Decoder: TGifDecoder;
+begin
+  Decoder := TGifDecoder.Create(Data);
+  if Decoder.ReadInfo then
+  begin
+    Bitmap.Allocate(Decoder.Width, Decoder.Height);
+    Decoder.ReadPixels(PLongWord(Bitmap.Pixmap.Addr32(0, 0)), Bitmap.Pixmap.RowBytes div 4);
+  end;
+  Decoder.Free;
+end;
+
 procedure ReadJpeg(const Reader: TReader; var Info: TImageInfo);
 var
   Offset: SizeInt;
@@ -255,42 +281,131 @@ begin
   end;
 end;
 
-procedure ReadBmp(Reader: TReader; Offset: SizeInt; var Info: TImageInfo);
+{ the header of the file, and what comes after it }
+function OpenBmp(const Data: TBytes): TBmpImageReader;
+const
+  kHeaderSize = 14;
+var
+  Reader: TReader;
+  Offset: SizeInt;
 begin
+  Reader.Data := Data;
   Reader.IsLittle := True;
-  if Reader.Long(Offset) = 12 then
-  begin
-    Info.Width := Reader.Word_(Offset + 4);
-    Info.Height := Reader.Word_(Offset + 6);
-  end
-  else
-  begin
-    Info.Width := LongInt(Reader.Long(Offset + 4));
-    { below zero if the first line is the upper one }
-    Info.Height := Abs(LongInt(Reader.Long(Offset + 8)));
-  end;
+  Offset := 0;
+  { there are several in it }
+  if Reader.HasText(0, 'BA') then
+    Offset := kHeaderSize;
+  if not Reader.HasText(Offset, 'BM') or (Length(Data) < Offset + kHeaderSize) then
+    Exit(nil);
+  Result := TBmpImageReader.Create(Data, Offset + kHeaderSize, Reader.Long(Offset + 10), False);
 end;
 
-{ the largest of those that are in it }
-procedure ReadIco(Reader: TReader; var Info: TImageInfo);
+procedure ReadBmp(const Data: TBytes; var Info: TImageInfo);
 var
-  I, Width, Height: LongInt;
+  Reader: TBmpImageReader;
 begin
-  Reader.IsLittle := True;
-  for I := 0 to Reader.Word_(4) - 1 do
+  Reader := OpenBmp(Data);
+  if (Reader <> nil) and Reader.ReadHeader then
   begin
-    Width := Reader.Byte_(6 + I * 16);
-    Height := Reader.Byte_(7 + I * 16);
-    if Width = 0 then
-      Width := 256;
-    if Height = 0 then
-      Height := 256;
-    if Int64(Width) * Height > Int64(Info.Width) * Info.Height then
+    Info.Width := Reader.Width;
+    Info.Height := Reader.Height;
+  end;
+  Reader.Free;
+end;
+
+{ False if there is something wrong with it }
+function ReadBmpPixels(Reader: TBmpImageReader; var Bitmap: TSkBitmap): Boolean;
+begin
+  Bitmap.Allocate(Reader.Width, Reader.Height);
+  Result := Reader.ReadPixels(Bitmap);
+  if Reader.HasProfile and not Reader.Profile.IsNearly(TSkColorSpace.SRGB) then
+    ApplyProfile(Bitmap.Pixmap, Reader.Profile)
+  else if Reader.HasSpace and not Reader.Space.IsNearly(TSkColorSpace.SRGB) then
+    SkConvertToSRGB(Bitmap.Pixmap, Reader.Space);
+end;
+
+procedure DecodeBmp(const Data: TBytes; var Bitmap: TSkBitmap);
+var
+  Reader: TBmpImageReader;
+begin
+  Reader := OpenBmp(Data);
+  if (Reader <> nil) and Reader.ReadHeader then
+    ReadBmpPixels(Reader, Bitmap);
+  Reader.Free;
+end;
+
+{ the largest of those that are in it, and of these the one with the most colours. Offset is where it is }
+procedure ReadIco(const Data: TBytes; var Info: TImageInfo; out Offset: Int64);
+const
+  kCursor = 2;
+  kEntrySize = 16;
+var
+  Reader: TReader;
+  Count, I, Width, Height, Bits, MostBits, Colors: LongInt;
+  Start: Int64;
+begin
+  Reader.Data := Data;
+  Reader.IsLittle := True;
+  Offset := 0;
+  MostBits := 0;
+  Count := Reader.Word_(4);
+  if Length(Data) < 6 + Count * kEntrySize then
+    Exit;
+  for I := 0 to Count - 1 do
+  begin
+    Start := 6 + I * kEntrySize;
+    { 0 is 256 }
+    Width := (Reader.Byte_(Start) + 255) and 255 + 1;
+    Height := (Reader.Byte_(Start + 1) + 255) and 255 + 1;
+    Bits := 0;
+    if Reader.Word_(2) <> kCursor then
+      Bits := Reader.Word_(Start + 6);
+    if Bits = 0 then
+    begin
+      Colors := (Reader.Byte_(Start + 2) + 255) and 255;
+      while Colors > 0 do
+      begin
+        Inc(Bits);
+        Colors := Colors shr 1;
+      end;
+    end;
+    if Reader.Long(Start + 12) < 6 + Count * kEntrySize then
+    begin
+      Info.Width := 0;
+      Exit;
+    end;
+    if (Width * Height > Info.Width * Info.Height) or (Width * Height = Info.Width * Info.Height) and
+      (Bits > MostBits) then
     begin
       Info.Width := Width;
       Info.Height := Height;
+      MostBits := Bits;
+      Offset := Reader.Long(Start + 12);
     end;
   end;
+end;
+
+procedure DecodeIco(const Data: TBytes; var Bitmap: TSkBitmap);
+var
+  Info: TImageInfo;
+  Offset: Int64;
+  Reader: TBmpImageReader;
+  Whole: TReader;
+begin
+  Info := Default(TImageInfo);
+  ReadIco(Data, Info, Offset);
+  Whole.Data := Data;
+  if Whole.HasText(Offset, #137'PNG') then
+  begin
+    DecodePng(Copy(Data, Offset, Length(Data)), Bitmap);
+    if (Bitmap.Pixmap.Width <> Info.Width) or (Bitmap.Pixmap.Height <> Info.Height) then
+      Bitmap := Default(TSkBitmap);
+    Exit;
+  end;
+  Reader := TBmpImageReader.Create(Data, Offset, 0, True);
+  if Reader.ReadHeader and (Reader.Width = Info.Width) and (Reader.Height = Info.Height) then
+    ReadBmpPixels(Reader, Bitmap);
+  Reader.Free;
 end;
 
 { the size is in a property of the picture, somewhere in the boxes at the start }
@@ -312,6 +427,7 @@ function ReadImageInfo(const Data: TBytes; out Info: TImageInfo): Boolean;
 var
   Reader: TReader;
   Side: LongInt;
+  Offset: Int64;
 begin
   Info := Default(TImageInfo);
   Info.Orientation := 1;
@@ -330,24 +446,22 @@ begin
   else if Reader.HasText(0, 'GIF87a') or Reader.HasText(0, 'GIF89a') then
   begin
     Info.Kind := TImageKind.kGif;
-    Reader.IsLittle := True;
-    Info.Width := Reader.Word_(6);
-    Info.Height := Reader.Word_(8);
+    ReadGif(Data, Info);
   end
   else if Reader.HasText(0, 'RIFF') and Reader.HasText(8, 'WEBPVP') then
   begin
     Info.Kind := TImageKind.kWebp;
     ReadWebp(Reader, Info);
   end
-  else if Reader.HasText(0, 'BM') then
+  else if Reader.HasText(0, 'BM') or Reader.HasText(0, 'BA') then
   begin
     Info.Kind := TImageKind.kBmp;
-    ReadBmp(Reader, 14, Info);
+    ReadBmp(Data, Info);
   end
   else if Reader.HasText(0, #0#0#1#0) or Reader.HasText(0, #0#0#2#0) then
   begin
     Info.Kind := TImageKind.kIco;
-    ReadIco(Reader, Info);
+    ReadIco(Data, Info, Offset);
   end
   else if Reader.HasText(4, 'ftypavif') or Reader.HasText(4, 'ftypavis') then
   begin
@@ -369,6 +483,9 @@ begin
   Bitmap := Default(TSkBitmap);
   case Info.Kind of
     TImageKind.kPng: DecodePng(Data, Bitmap);
+    TImageKind.kGif: DecodeGif(Data, Bitmap);
+    TImageKind.kBmp: DecodeBmp(Data, Bitmap);
+    TImageKind.kIco: DecodeIco(Data, Bitmap);
   end;
   Result := not Bitmap.IsEmpty;
 end;

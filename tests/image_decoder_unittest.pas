@@ -38,13 +38,14 @@ begin
   EXPECT_EQ('30x20', SizeOf_(#255#216 + kFrame));
   { it lies on its side }
   EXPECT_EQ('20x30', SizeOf_(#255#216#255#$E1#0 + AnsiChar(Length(kExif) + 2) + kExif + kFrame));
-  EXPECT_EQ('258x3', SizeOf_('GIF89a'#2#1#3#0));
+  EXPECT_EQ('258x3', SizeOf_('GIF89a'#2#1#3#0#0#0#0','#0#0#0#0#1#0#1#0));
   EXPECT_EQ('16x9', SizeOf_('RIFF'#0#0#0#0'WEBPVP8 '#0#0#0#0#0#0#0#$9D#1#$2A#16#0#9#0));
   EXPECT_EQ('2x5', SizeOf_('RIFF'#0#0#0#0'WEBPVP8L'#0#0#0#0#$2F#1#0#1#0));
   { its first line is the upper one }
-  EXPECT_EQ('7x4', SizeOf_('BM'#0#0#0#0#0#0#0#0#54#0#0#0#40#0#0#0#7#0#0#0#$FC#$FF#$FF#$FF));
-  EXPECT_EQ('256x256', SizeOf_(#0#0#1#0#2#0#16#16 + StringOfChar(AnsiChar(#0), 14) + #0#0 +
-    StringOfChar(AnsiChar(#0), 14)));
+  EXPECT_EQ('7x4', SizeOf_('BM'#0#0#0#0#0#0#0#0#54#0#0#0#40#0#0#0#7#0#0#0#$FC#$FF#$FF#$FF#1#0#24 +
+    StringOfChar(AnsiChar(#0), 25)));
+  EXPECT_EQ('256x256', SizeOf_(#0#0#1#0#2#0#16#16 + StringOfChar(AnsiChar(#0), 10) + #38#0#0#0#0#0 +
+    StringOfChar(AnsiChar(#0), 10) + #38#0#0#0));
 end;
 
 procedure Broken;
@@ -98,6 +99,24 @@ begin
   EXPECT_EQ('FF000000 FF808080 FFFFFFFF FF121212 00000000 FF000000', PixelsOf(kGray));
 end;
 
+procedure Gif;
+begin
+  { in four passes, and not as wide as the picture }
+  EXPECT_EQ('00000000 FFFF0000 FFFF0000 FFFF0000 FFFF0000 FFFF0000 00000000 FF00FF00 FF0000FF 00000000 FFFF0000 ' +
+    'FF00FF00 00000000 FF0000FF FF0000FF FF0000FF FF0000FF FF0000FF 00000000 00000000 FFFF0000 FF00FF00 FF0000FF ' +
+    '00000000 00000000 FF00FF00 FF00FF00 FF00FF00 FF00FF00 FF00FF00',
+    PixelsOf('GIF89a'#6#0#5#0#129#0#0#255#0#0#0#255#0#0#0#255#9#9#9'!'#249#4#1#0#0#3#0','#1#0#0#0#5#0#5#0'@'#2#10 +
+    #132#29#153#194#28'2@'#136'o'#20#0';'));
+end;
+
+procedure Bmp;
+begin
+  { four bits for a pixel, with runs, the lowest line first }
+  EXPECT_EQ('FF0000FF FF00FF00 FFFF0000 FFFF0000 FF00FF00 FFFF0000', PixelsOf('BM'#0#0#0#0#0#0#0#0'B'#0#0#0'('#0#0#0 +
+    #3#0#0#0#2#0#0#0#1#0#4#0#2#0#0#0#0#0#0#0#0#0#0#0#0#0#0#0#3#0#0#0#0#0#0#0#0#0#255#0#0#255#0#0#255#0#0#0#3#1#0#0 +
+    #0#3'!'#0#0#1));
+end;
+
 function Natural(const Text: RawByteString): string;
 var
   Sizing: TNaturalSizing;
@@ -131,6 +150,8 @@ begin
   TEST('ImageDecoder', 'Broken', Broken);
   TEST('ImageDecoder', 'Svg', Svg);
   TEST('ImageDecoder', 'Png', Png);
+  TEST('ImageDecoder', 'Gif', Gif);
+  TEST('ImageDecoder', 'Bmp', Bmp);
 end;
 
 end.

@@ -34,6 +34,7 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `src/third_party/zlib/zlib.zutil.pas`, `zlib.inflate.pas`, `zlib.deflate.pas` | `third_party/zlib/zlib.h`, `zutil.*`, `adler32.c`, `crc32.c`; `inflate.*`, `inftrees.*`, `inffast.*`, `uncompr.c`; `deflate.*`, `trees.c`, `compress.c`, `contrib/optimizations/insert_string.h` | zlib's: `licences/zlib.txt` |
 | `src/third_party/skia/skia.skcms.pas`, `skia.color.pas` | Skia 530bf5f: `modules/skcms/skcms.cc`, `include/core/SkColorSpace.h`, `SkColor.h`, `src/core/SkColor.cpp`; and Chromium's `skia/ext/skcms_ext.cc` | BSD: `licences/skia.txt` |
 | `src/third_party/png/png.decoder.pas` | the Rust crate png 0.18, and Skia's `src/codec/SkPngRustCodec.cpp`, `experimental/rust_png/ffi/FFI.rs` | the PNG Rust Project Developers', MIT: `licences/png.txt`; BSD: `licences/skia.txt` |
+| `src/third_party/wuffs/wuffs.gif.pas` | Wuffs 0.3: `std/gif/decode_gif.wuffs`, `std/lzw/decode_lzw.wuffs` | the Wuffs Authors', MIT: `licences/wuffs.txt` |
 | `src/third_party/zlib/google/compression_utils.pas`, `compression_utils_portable.pas` | `third_party/zlib/google/compression_utils.h`, `.cc`, `compression_utils_portable.h`, `.cc` | BSD |
 | `src/url/url.url_constants.pas` | `url/url_constants.h` | BSD |
 | `src/url/url.url_parse.*` | `url/third_party/mozilla/url_parse.h`, `.cc`, `url/url_parse_file.cc`, `url_parse_internal.h`, `url_file.h` | BSD, and Mozilla's, see below |
@@ -330,6 +331,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/loader/blink.image_resource.pas` | `loader/resource/image_resource_content.*`, `svg/graphics/svg_image.*`, `style/style_image.h`. LGPL 2 |
 | `core/loader/blink.icons.inc` | the pictures of `third_party/blink/public/default_100_percent/blink/`, by `tools/icons.py`. BSD |
 | `platform/image-decoders/blink.image_decoder.pas` | `platform/image-decoders/`. BSD |
+| `platform/image-decoders/blink.bmp_image_reader.pas` | `platform/image-decoders/bmp/bmp_image_reader.*`. BSD |
 | `platform/network/blink.network_utils.pas` | `platform/network/network_utils.*`, `net/base/data_url.cc`. BSD |
 | `tests/block_layout_algorithm_unittest.pas` | `layout/block_layout_algorithm_test.cc`, `out_of_flow_layout_part_test.cc`. BSD |
 | `tests/fieldset_layout_algorithm_unittest.pas` | `layout/forms/fieldset_layout_algorithm_test.cc`, `layout_text_control_inner_editor_test.cc`. BSD |
