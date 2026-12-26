@@ -186,6 +186,7 @@ begin
     FCascade.Apply(State);
     Result.SetOriginalDisplay(Result.Display);
     AdjustComputedStyle(State, Surroundings.LayoutParent);
+    State.FinishFont;
     Result.SetPseudoElementStyles(FCascade.MatchResult.PseudoElementStyles);
     { what quirks mode gives to a table }
     if (PseudoId = kPseudoIdNone) and (Element.HTMLTag = kBodyTag) then

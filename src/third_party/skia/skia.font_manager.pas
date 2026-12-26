@@ -28,7 +28,7 @@ type
     TEntry = class
       FileName: RawByteString;
       Index: LongInt;
-      Names: TArray<UnicodeString>;
+      Names, UniqueNames: TArray<UnicodeString>;
       Style: TSkFontStyle;
       { once somebody has asked for it }
       Typeface: scoped_refptr<TSkTypeface>;
@@ -62,6 +62,8 @@ type
     function Resolve(const Name: UnicodeString): UnicodeString;
     { nil if there is no such family. The typeface belongs to the font manager }
     function MatchFamilyStyle(const Family: UnicodeString; const Style: TSkFontStyle): TSkTypeface;
+    { by the full name of one font, or its name for PostScript }
+    function MatchUniqueName(const Name: UnicodeString): TSkTypeface;
     { some font, if there is any }
     function MatchAny(const Style: TSkFontStyle): TSkTypeface;
     { some font that has C, best one for Language, such as zh-TW. nil if no font has it }
@@ -149,6 +151,7 @@ begin
     Entry.FileName := FileName;
     Entry.Index := I;
     Entry.Names := Face.Get.FamilyNames;
+    Entry.UniqueNames := Face.Get.UniqueNames;
     Entry.Style := Face.Get.FontStyle;
     Insert(Entry, FEntries, Length(FEntries));
     Result := True;
@@ -242,6 +245,16 @@ begin
     Best := D;
     Result := Entry;
   end;
+end;
+
+function TSkFontManager.MatchUniqueName(const Name: UnicodeString): TSkTypeface;
+var Entry: TEntry; Known, Key: UnicodeString;
+begin
+  Key := KeyOf(Name);
+  for Entry in FEntries do
+    for Known in Entry.UniqueNames do
+      if KeyOf(Known) = Key then Exit(Load(Entry));
+  Result := nil;
 end;
 
 function TSkFontManager.MatchFamilyStyle(const Family: UnicodeString; const Style: TSkFontStyle): TSkTypeface;

@@ -9,8 +9,8 @@
   What is different here:
   - Chromium keeps the sizes that lengths depend on in an object which it renews when one of them changes. Here they
     are read from the style each time.
-  - There are no fonts yet. An ex and a ch are half an em, and a line of normal height is 1.15 em. GetFontUnit is
-    for the fonts to come. }
+  - The font is made only if a length asks for it, and in the end if it is not that of the parent.
+  - Without any fonts an ex and a ch are half an em, and a line of normal height is 1.15 em. }
 unit blink.style_resolver_state;
 
 {$mode delphi}{$H+}{$scopedenums on}
@@ -20,7 +20,7 @@ interface
 uses
   blink.heap, blink.css_value_keywords, blink.css_value, blink.css_length_resolver, blink.dom,
   blink.computed_style_constants, blink.computed_style, blink.style_color, blink.computed_value,
-  blink.property_registration, blink.css_parser_context, blink.media_query_evaluator;
+  blink.property_registration, blink.css_parser_context, blink.media_query_evaluator, blink.font;
 
 const
   kMaximumAllowedFontSize = 10000;
@@ -45,6 +45,8 @@ type
     ParserContext: TCSSParserContext;
     { for media() in if(). May be nil, and then none matches }
     MediaEvaluator: TMediaQueryEvaluator;
+    { knows the fonts of the page. May be nil }
+    FontSelector: TFontSelector;
     { every property as it is at first }
     InitialStyle: TComputedStyle;
     class function Create(ADocument: TDocument; Width, Height: Double): TStyleSettings; static;
@@ -54,7 +56,7 @@ type
   TStyleLengthResolver = class(TCSSLengthResolver)
   private
     FState: TStyleResolverState;
-    function UnitOf(Which: TFontUnit; Style: TComputedStyle; Zoom: Single): Single;
+    function UnitOf(Which: TFontUnit; Style: TComputedStyle; Font: TFont; Zoom: Single): Single;
   protected
     function FontUnit(Which: TFontUnit; OfRoot: Boolean; Zoom: Single): Single; override;
     function ViewportWidth(Kind: TViewportKind): Double; override;
@@ -88,6 +90,9 @@ type
     FFontSize: TFontSize;
     FHasFontSize, FOwnLineHeight: Boolean;
     FHasAppliedFont: Boolean;
+    { of the style as it is after UpdateFont, or nil if nobody asked }
+    FFont: TFont;
+    function CurrentFont: TFont;
     function ParentFontSize: TFontSize;
     function IsMonospace(Style: TComputedStyle): Boolean;
     procedure SetStyle(Style: TComputedStyle);
@@ -104,6 +109,8 @@ type
     procedure UpdateFont;
     { and after line-height: an lh is now the element's own }
     procedure UpdateLineHeight;
+    { when the style is complete }
+    procedure FinishFont;
     function FontSizeForKeyword(Keyword: LongInt; IsMonospace: Boolean): Single;
     function IsRoot: Boolean;
     property Settings: PStyleSettings read FSettings;
@@ -132,7 +139,8 @@ function LegacyFontSize(const Settings: TStyleSettings; Pixels: LongInt; IsMonos
 
 implementation
 
-uses Math, blink.length, blink.css_values;
+uses Math, blink.length, blink.length_functions, blink.layout_unit, blink.css_values, blink.css_property_names,
+  blink.font_description, blink.simple_font_data, blink.font_cache, blink.font_builder;
 
 { --- TStyleSettings }
 
@@ -232,32 +240,62 @@ begin
   FState := State;
 end;
 
-function TStyleLengthResolver.UnitOf(Which: TFontUnit; Style: TComputedStyle; Zoom: Single): Single;
-var Height: TLength;
+function TStyleLengthResolver.UnitOf(Which: TFontUnit; Style: TComputedStyle; Font: TFont; Zoom: Single): Single;
+var Height: TLength; Data: TSimpleFontData; Size: Single;
 begin
   Result := Style.FontSpecifiedSize * Zoom;
-  case Which of
-    TFontUnit.kEx, TFontUnit.kCh: Result := Result / 2;
-    TFontUnit.kCap: Result := Result * Single(0.7);
-    TFontUnit.kLineHeight:
-      begin
-        Height := Style.LineHeight;
-        if Height.IsAuto then Result := Result * Single(1.15)
-        else if Height.IsPercent then
-          Result := Style.FontSize * Height.Percent / 100 / Style.EffectiveZoom * Zoom
-        else Result := Height.Pixels / Style.EffectiveZoom * Zoom;
-      end;
+  if Which = TFontUnit.kEm then Exit;
+  if Which = TFontUnit.kLineHeight then
+  begin
+    Height := Style.LineHeight;
+    if Height.IsPercent then
+      Exit(MinimumValueForLength(Height, TLayoutUnit.Clamp(Style.FontSize)).ToFloat / Style.EffectiveZoom * Zoom);
+    if not Height.IsAuto then Exit(Height.Pixels / Style.EffectiveZoom * Zoom);
+  end;
+  Data := nil;
+  if Font <> nil then
+    case Which of
+      TFontUnit.kCh: Data := Font.PrimaryFontWithDigitZero;
+      TFontUnit.kIc: Data := Font.PrimaryFontWithCjkWater;
+      else Data := Font.PrimaryFont;
+    end;
+  if FontCache.FontManager = nil then
+    case Which of
+      TFontUnit.kEx, TFontUnit.kCh: Result := Result / 2;
+      TFontUnit.kCap: Result := Result * Single(0.7);
+      TFontUnit.kLineHeight: Result := Result * Single(1.15);
+    end
+  else if Data = nil then
+    case Which of
+      TFontUnit.kEx: Result := Result / 2;
+      TFontUnit.kIc: ;
+      else Result := 0;
+    end
+  else
+  begin
+    { these have the zoom of the style in them }
+    case Which of
+      TFontUnit.kEx: if Data.FontMetrics.HasXHeight then Size := Data.FontMetrics.XHeight else Exit(Result / 2);
+      TFontUnit.kCh: Size := Data.FontMetrics.ZeroWidth;
+      TFontUnit.kCap: Size := Data.FontMetrics.CapHeight;
+      TFontUnit.kIc: Size := Data.IdeographicInlineSize.ValueOr(Style.FontSize);
+      else Size := Data.FontMetrics.LineSpacing;
+    end;
+    Result := Size / Style.EffectiveZoom * Zoom;
   end;
 end;
 
 function TStyleLengthResolver.FontUnit(Which: TFontUnit; OfRoot: Boolean; Zoom: Single): Single;
-var Style: TComputedStyle;
+var Style: TComputedStyle; Font: TFont;
 begin
   if OfRoot and (FState.FRootStyle <> nil) then Style := FState.FRootStyle
   else if (Which = TFontUnit.kLineHeight) and not FState.FOwnLineHeight and (FState.FParentStyle <> nil) then
     Style := FState.FParentStyle
   else Style := FState.FStyle;
-  Result := UnitOf(Which, Style, Zoom);
+  if Which = TFontUnit.kEm then Font := nil
+  else if Style = FState.FStyle then Font := FState.CurrentFont
+  else Font := Style.Font;
+  Result := UnitOf(Which, Style, Font, Zoom);
 end;
 
 function TStyleLengthResolver.ViewportWidth(Kind: TViewportKind): Double;
@@ -409,7 +447,7 @@ end;
 procedure TStyleResolverState.UpdateFont;
 var
   Size: TFontSize;
-  Factor: Single;
+  Factor, Computed: Single;
   Monospace: Boolean;
 begin
   if FHasFontSize then Size := FFontSize
@@ -434,15 +472,48 @@ begin
     end;
   end;
   FHasAppliedFont := True;
+  FFont := nil;
+  Computed := ComputedFontSize(FSettings^, FStyle.EffectiveZoom, Size.Value, Size.IsAbsolute);
+  { nothing is written if nothing changes, as then the style goes on sharing with its parent }
+  if (Size.Keyword = FStyle.FontKeywordSize) and (Size.Value = FStyle.FontSpecifiedSize) and
+    (Size.IsAbsolute = FStyle.FontIsAbsoluteSize) and (Computed = FStyle.FontSize) then Exit;
   FStyle.SetFontKeywordSize(Size.Keyword);
   FStyle.SetFontSpecifiedSize(Size.Value);
   FStyle.SetFontIsAbsoluteSize(Size.IsAbsolute);
-  FStyle.SetFontSize(ComputedFontSize(FSettings^, FStyle.EffectiveZoom, Size.Value, Size.IsAbsolute));
+  FStyle.SetFontSize(Computed);
 end;
 
 procedure TStyleResolverState.UpdateLineHeight;
 begin
   FOwnLineHeight := True;
+end;
+
+function TStyleResolverState.CurrentFont: TFont;
+begin
+  { until then an ex is that of the parent }
+  if not FHasAppliedFont then Exit(FStyle.Font);
+  if FFont = nil then FFont := CreateFont(FStyle, FSettings.InitialStyle, FUnzoomed, FSettings.FontSelector);
+  Result := FFont;
+end;
+
+procedure TStyleResolverState.FinishFont;
+const
+  { all that is not in the group of the font, but counts for it }
+  kOthers: array[0..5] of TCSSPropertyID = (TCSSPropertyID.kLetterSpacing, TCSSPropertyID.kWordSpacing,
+    TCSSPropertyID.kWebkitLocale, TCSSPropertyID.kWritingMode, TCSSPropertyID.kTextOrientation,
+    TCSSPropertyID.kTextSpacingTrim);
+var Source: TComputedStyle; ID: TCSSPropertyID; IsSame: Boolean;
+begin
+  Source := FParentStyle;
+  if Source = nil then Source := FSettings.InitialStyle;
+  if (Source <> nil) and (FStyle.Font <> nil) and
+    FStyle.SharesGroup(TStyleGroupID.kFont, Source) then
+  begin
+    IsSame := True;
+    for ID in kOthers do IsSame := IsSame and FStyle.HasSameField(ID, Source);
+    if IsSame then Exit;
+  end;
+  FStyle.Font := CreateFont(FStyle, FSettings.InitialStyle, FUnzoomed, FSettings.FontSelector);
 end;
 
 end.

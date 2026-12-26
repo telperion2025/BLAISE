@@ -343,7 +343,7 @@ EXTRA = [
     ('Inherited', 'DarkColorScheme', 'Boolean'), ('Inherited', 'CurrentColor', 'TColor'),
     # font-size: 1 to 8 for xx-small to xxx-large, else 0; the size before zoom and before a smallest one
     ('Font', 'FontKeywordSize', 'LongInt'), ('Font', 'FontSpecifiedSize', 'Single'),
-    ('Font', 'FontIsAbsoluteSize', 'Boolean'), ('Font', 'FontGenericFamily', 'TCSSValueID'),
+    ('Font', 'FontIsAbsoluteSize', 'Boolean'),
     ('Text', 'TextDecorations', 'TAppliedTextDecorations')]
 
 TYPES = {'keyword': 'TCSSValueID', 'length': 'TLength', 'number': 'Single', 'integer': 'LongInt', 'value': 'TCSSValue'}

@@ -125,8 +125,8 @@ type
     FontSize, FontStretch, FontWeight, FontSpecifiedSize: Single;
     FontKeywordSize: LongInt;
     FontKerning, FontOpticalSizing, FontSynthesisSmallCaps, FontSynthesisStyle, FontSynthesisWeight,
-    FontVariantCaps, FontVariantEmoji, FontVariantPosition, TextRendering, TextSpacingTrim, WebkitFontSmoothing,
-    FontGenericFamily: TCSSValueID;
+    FontVariantCaps, FontVariantEmoji, FontVariantPosition, TextRendering, TextSpacingTrim,
+    WebkitFontSmoothing: TCSSValueID;
     FontIsAbsoluteSize: Boolean;
   end;
   PStyleFontData = ^TStyleFontData;

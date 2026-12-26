@@ -111,6 +111,8 @@ type
     property SystemFontFamily: TAtomicString read FSystemFontFamily write FSystemFontFamily;
   end;
 
+{ all on which a TFontPlatformData depends, but not the font itself }
+function FontCacheKey(const Description: TFontDescription): RawByteString;
 { the only one }
 function FontCache: TFontCache;
 { another name for the same font, or empty }
@@ -230,8 +232,7 @@ begin
   if Features <> nil then AddBytes(Key, Features[0], Length(Features) * SizeOf(TFontFeatureValue));
 end;
 
-{ all on which a TFontPlatformData depends, but not the font itself }
-function KeyOfDescription(const Description: TFontDescription): RawByteString;
+function FontCacheKey(const Description: TFontDescription): RawByteString;
 var Size: Single; Hundredths: QWord;
 begin
   Result := '';
@@ -357,7 +358,7 @@ begin
     if FSystemFontFamily.IsEmpty or (FSystemFontFamily.Text = 'system-ui') then Exit(nil);
     Exit(GetFontPlatformData(Description, FSystemFontFamily, kNoAlternate));
   end;
-  Key := KeyOfDescription(Description) + 'n';
+  Key := FontCacheKey(Description) + 'n';
   if Name <> '' then AddBytes(Key, Name[1], Length(Name) * 2);
   Result := TFontPlatformData(FPlatformData.Find(Key));
   if (Result <> nil) or (FFontManager = nil) then Exit;
@@ -375,7 +376,7 @@ function TFontCache.GetFontPlatformData(const Description: TFontDescription;
   Typeface: TSkTypeface): TFontPlatformData;
 var Key: RawByteString;
 begin
-  Key := KeyOfDescription(Description) + 't';
+  Key := FontCacheKey(Description) + 't';
   AddNumber(Key, Typeface.UniqueID);
   Result := TFontPlatformData(FPlatformData.Find(Key));
   if Result <> nil then Exit;

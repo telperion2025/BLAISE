@@ -8,7 +8,9 @@
 
   What is different here:
   - It does all anew each time that it is asked, and nothing by itself.
-  - A style sheet of a link comes from a function that the program gives. }
+  - A style sheet of a link comes from a function that the program gives, and
+    so does a font. Fonts are loaded when the program asks for it, and then
+    the styles have to be made anew. }
 unit blink.style_engine;
 
 {$mode delphi}{$H+}{$scopedenums on}
@@ -17,7 +19,8 @@ interface
 
 uses
   url.gurl, blink.heap, blink.vector, blink.dom, blink.style_rule, blink.rule_set, blink.cascade_layer,
-  blink.media_values, blink.media_query_evaluator, blink.computed_style, blink.style_resolver_state;
+  blink.media_values, blink.media_query_evaluator, blink.computed_style, blink.style_resolver_state,
+  blink.css_font_selector;
 
 type
   { False if it cannot be had }
@@ -30,6 +33,7 @@ type
     FMediaValues: TMediaValues;
     FMedium: TMediaQueryEvaluator;
     FSettings: TStyleSettings;
+    FFontSelector: TCSSFontSelector;
     FRuleSets: TVector<TRuleSet>;
     FLayerMap: TCascadeLayerMap;
     { of the style sheets that have a title, only those with this one count }
@@ -41,6 +45,7 @@ type
     procedure AddSheetOf(Element: TElement);
     procedure FindSheets(Node: TNode);
     procedure RegisterProperties;
+    procedure FindFontFaces;
     procedure FindLinkColors;
   public
     { BaseUrl is that of the document }
@@ -52,6 +57,8 @@ type
     { gives a style to every element. What is within display: none gets one only if IncludingHidden }
     procedure RecalcStyle(IncludingHidden: Boolean = False);
     property OnLoadStyleSheet: TLoadStyleSheet read FOnLoadStyleSheet write FOnLoadStyleSheet;
+    { its Loader loads the fonts of the page }
+    property FontSelector: TCSSFontSelector read FFontSelector;
     property Settings: TStyleSettings read FSettings;
   end;
 
@@ -86,6 +93,8 @@ begin
   FMedium := TMediaQueryEvaluator.Create(FMediaValues);
   FSettings := TStyleSettings.Create(Document, Data.ViewportWidth, Data.ViewportHeight);
   FSettings.MediaEvaluator := FMedium;
+  FFontSelector := TCSSFontSelector.Create;
+  FSettings.FontSelector := FFontSelector;
   if Document.InQuirksMode then Mode := kHTMLQuirksMode else Mode := kHTMLStandardMode;
   FSettings.ParserContext := TCSSParserContext.Create(Mode, True, BaseUrl);
   FSettings.InitialStyle := CreateInitialStyle(FSettings);
@@ -102,6 +111,7 @@ procedure TStyleEngine.Trace(Visitor: TVisitor);
 begin
   Visitor.Trace(FDocument);
   Visitor.Trace(FLayerMap);
+  Visitor.Trace(FFontSelector);
   Visitor.Trace(FSettings.Document);
   Visitor.Trace(FSettings.Registry);
   Visitor.Trace(FSettings.ParserContext);
@@ -273,6 +283,21 @@ begin
     end;
 end;
 
+{ @font-face }
+procedure TStyleEngine.FindFontFaces;
+var I, J: SizeInt; Order: Word;
+begin
+  FFontSelector.Clear;
+  for I := 0 to FRuleSets.Size - 1 do
+    for J := 0 to FRuleSets[I].OtherRules.Size - 1 do
+    begin
+      if not (FRuleSets[I].OtherRules[J].Rule is TStyleRuleFontFace) then Continue;
+      Order := kImplicitOuterLayerOrder;
+      if FLayerMap <> nil then Order := FLayerMap.GetLayerOrder(FRuleSets[I].OtherRules[J].Layer);
+      FFontSelector.AddRule(TStyleRuleFontFace(FRuleSets[I].OtherRules[J].Rule), Order, FMediaValues);
+    end;
+end;
+
 procedure TStyleEngine.UpdateActiveStyle;
 var
   Layers: TVector<TCascadeLayer>;
@@ -286,6 +311,7 @@ begin
     if FRuleSets[I].RootLayer <> nil then Layers.PushBack(FRuleSets[I].RootLayer);
   if Layers.Size > 0 then FLayerMap := TCascadeLayerMap.Create(Layers);
   RegisterProperties;
+  FindFontFaces;
 end;
 
 { --- styles }

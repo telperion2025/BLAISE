@@ -3640,16 +3640,6 @@ begin
   PStyleFontData(ForWriting(TStyleGroupID.kFont)).FontIsAbsoluteSize := Value;
 end;
 
-function TComputedStyle.FontGenericFamily: TCSSValueID;
-begin
-  Result := PStyleFontData(FGroups[TStyleGroupID.kFont].Data).FontGenericFamily;
-end;
-
-procedure TComputedStyle.SetFontGenericFamily(Value: TCSSValueID);
-begin
-  PStyleFontData(ForWriting(TStyleGroupID.kFont)).FontGenericFamily := Value;
-end;
-
 function TComputedStyle.ColorScheme: TCSSValue;
 begin
   Result := PStyleTextData(FGroups[TStyleGroupID.kText].Data).ColorScheme;

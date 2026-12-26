@@ -9,7 +9,7 @@ It is reached when 100 chosen pages have their boxes in the same places as in Ch
 | Strings, containers, names, memory | done |
 | Reading HTML | done. Of the 1752 tests of the web-platform-tests 1742 pass, each with the text at once and one character at a time. The others are named in `tests/html5lib_unittest.pas`, with the reasons |
 | Style sheets: reading them, and which rule wins | done, but for what is listed below. `tools/css_values.py`, `selector_matching.py` and `computed_styles.py` compare it with Chromium |
-| Fonts and text | shaping, fallback fonts, spacing and breaking lines are done. Fonts that a page brings along are next |
+| Fonts and text | shaping, fallback fonts, spacing, breaking lines, the font of a style and the fonts that a page brings along (WOFF, WOFF2 and plain) are done, but for what is listed below |
 | Layout: blocks, lines, flex, grid, tables | |
 | Drawing | |
 | From two pages to a hundred | |
@@ -19,3 +19,10 @@ What reading HTML does not do yet:
 - run scripts, or stop for them;
 - make shadow trees of `<template shadowrootmode>`, or let `<template for>` change other elements;
 - show the chosen option in `<selectedcontent>`.
+
+What fonts and text do not do yet:
+
+- vary the weight or width of a variable font: it looks as it is at first;
+- read outlines in CFF and CFF2;
+- use `@font-palette-values` and `@font-feature-values`;
+- place coloured pictures of letters just as Chromium does.

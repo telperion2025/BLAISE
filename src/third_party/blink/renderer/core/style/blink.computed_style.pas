@@ -22,7 +22,7 @@ interface
 
 uses
   blink.heap, blink.hash_map, blink.vector, blink.atomic_string, blink.color, blink.length, blink.css_value_keywords,
-  blink.css_property_names, blink.computed_style_constants, blink.css_value, blink.css_unparsed_values;
+  blink.css_property_names, blink.computed_style_constants, blink.css_value, blink.css_unparsed_values, blink.font;
 
 type
   { the words of display in all the ways that they may go together }
@@ -114,6 +114,7 @@ type
     FOwned: set of TStyleGroupID;
     FInheritedVariables, FNonInheritedVariables: TStyleVariables;
     FOwnsVariables: Boolean;
+    FFont: TFont;
     function ForWriting(Group: TStyleGroupID): Pointer; inline;
     procedure Own(Group: TStyleGroupID);
   public
@@ -127,6 +128,8 @@ type
     procedure CopyField(ID: TCSSPropertyID; Source: TComputedStyle);
     { are they the same for the property? }
     function HasSameField(ID: TCSSPropertyID; Other: TComputedStyle): Boolean;
+    { then they are the same in all of it }
+    function SharesGroup(Group: TStyleGroupID; Other: TComputedStyle): Boolean;
     { the field, if it is of that kind }
     function Keyword(ID: TCSSPropertyID): TCSSValueID;
     function Length(ID: TCSSPropertyID): TLength;
@@ -146,6 +149,8 @@ type
     { nil if there are none }
     property InheritedVariables: TStyleVariables read FInheritedVariables;
     property NonInheritedVariables: TStyleVariables read FNonInheritedVariables;
+    { made of all the properties that say something of it }
+    property Font: TFont read FFont write FFont;
 
     { do lines go from left to right, or from right to left? }
     function IsHorizontalWritingMode: Boolean;
@@ -314,6 +319,7 @@ begin
   Initial.FOwned := [];
   Parent.FOwnsVariables := False;
   FInheritedVariables := Parent.FInheritedVariables;
+  FFont := Parent.FFont;
 end;
 
 constructor TComputedStyle.Copy(Source: TComputedStyle);
@@ -323,6 +329,7 @@ begin
   Source.FOwnsVariables := False;
   FInheritedVariables := Source.FInheritedVariables;
   FNonInheritedVariables := Source.FNonInheritedVariables;
+  FFont := Source.FFont;
 end;
 
 procedure TComputedStyle.Trace(Visitor: TVisitor);
@@ -331,6 +338,7 @@ begin
   for Group := Low(Group) to High(Group) do Visitor.Trace(FGroups[Group]);
   Visitor.Trace(FInheritedVariables);
   Visitor.Trace(FNonInheritedVariables);
+  Visitor.Trace(FFont);
 end;
 
 procedure TComputedStyle.Own(Group: TStyleGroupID);
@@ -343,6 +351,11 @@ function TComputedStyle.ForWriting(Group: TStyleGroupID): Pointer;
 begin
   if not (Group in FOwned) then Own(Group);
   Result := FGroups[Group].Data;
+end;
+
+function TComputedStyle.SharesGroup(Group: TStyleGroupID; Other: TComputedStyle): Boolean;
+begin
+  Result := FGroups[Group] = Other.FGroups[Group];
 end;
 
 function TComputedStyle.Keyword(ID: TCSSPropertyID): TCSSValueID;

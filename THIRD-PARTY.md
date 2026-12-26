@@ -93,6 +93,13 @@ Font files are found and measured as [Skia](https://skia.org/) does, of the comm
 | `src/third_party/skia/skia.font.pas` | `src/core/SkFont.cpp`, `SkStrikeSpec.cpp`, `SkScalerContext.cpp`, `src/ports/SkTypeface_fontations.cpp` |
 | `src/third_party/skia/skia.font_manager.pas` | `src/ports/SkFontConfigInterface_direct.cpp`, and Chromium's `ui/gfx/font_fallback_linux.cc` |
 
+The compressed fonts of web pages are unpacked as by [woff2](https://github.com/google/woff2), of which Chromium has a copy, under the MIT licence: `licences/woff2.txt`. Every font of a page is looked through as by the [OpenType Sanitizer](https://github.com/khaledhosny/ots), commit 46bea987, under a BSD licence: `licences/ots.txt`.
+
+| File here | From there |
+| --- | --- |
+| `src/third_party/woff2/woff2.woff2_dec.pas` | `src/woff2_dec.cc`, `table_tags.cc`, `variable_length.cc`, `woff2_common.cc` |
+| `src/third_party/ots/ots.ots.pas` | parts of `src/ots.cc` |
+
 They are put beside each other by [HarfBuzz](https://harfbuzz.github.io/), of the commit that is in `versions.sh`, under its own MIT licence: `licences/harfbuzz.txt`.
 
 | File here, in `src/third_party/harfbuzz/` | From HarfBuzz's `src/` |
@@ -123,6 +130,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `platform/text/blink.text_direction.pas` | `platform/text/text_direction.h`, `bidi_paragraph.*`. BSD |
 | `platform/fonts/blink.font.pas` | `platform/fonts/font.*`, `font_fallback_list.*`, `font_fallback_map.*`, `font_fallback_iterator.*`, `font_selector.*`, `segmented_font_data.*`, `font_data_for_range_set.*`, `platform/text/tab_size.h`. LGPL 2, BSD |
 | `platform/fonts/blink.font_cache.pas` | `platform/fonts/font_cache.*`, `skia/font_cache_skia.cc`, `linux/font_cache_linux.cc`, `font_platform_data_cache.*`, `font_data_cache.*`, `alternate_font_family.h`, `generic_font_family_settings.*`. BSD |
+| `platform/fonts/blink.font_custom_platform_data.pas` | `platform/fonts/font_custom_platform_data.*`, `web_font_decoder.*`. BSD: `licences/blink-apple.txt` |
 | `platform/fonts/blink.font_description.pas` | `platform/fonts/font_description.*`, `font_family.*`, `resolved_font_features.*`, `opentype/font_settings.*`, `shaping/font_features.*` and small ones named in it. LGPL 2, BSD |
 | `platform/fonts/blink.font_metrics.pas` | `platform/fonts/font_metrics.*`, `font_height.*`, `font_baseline.h`. BSD |
 | `platform/fonts/blink.font_selection_types.pas` | `platform/fonts/font_selection_types.*`, `font_selection_algorithm.*`. BSD |
@@ -174,6 +182,11 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/css/blink.css_property_value_set.pas` | `css/css_property_value_set.*` and part of `css/parser/css_parser_impl.cc`. LGPL 2 |
 | `core/css/blink.media_query.pas` | `css/media_query_exp.*`, `css/media_query.*`, `css/media_query_set.h` and `css/media_list.*`. BSD, LGPL 2 |
 | `core/css/blink.media_query_evaluator.pas` | `css/media_query_evaluator.*`. BSD: `licences/blink-apple.txt` |
+| `core/css/blink.css_font_face.pas` | `css/font_face.*`, `css_font_face.*`, `css_font_face_source.*`, `local_font_face_source.*`, `remote_font_face_source.*`, `css_custom_font_data.h`, `css_segmented_font_face.*`. BSD: `licences/blink-apple.txt` |
+| `core/css/blink.css_font_selector.pas`, `blink.font_face_cache.pas` | `css/css_font_selector.*`, `css_font_selector_base.*`, `font_face_cache.*`. BSD: `licences/blink-apple.txt` |
+| `core/css/blink.font_size_functions.pas` | a part of `css/font_size_functions.*`. BSD |
+| `core/css/resolver/blink.font_builder.pas` | `css/resolver/font_builder.*`, and parts of `style_builder_converter.cc` and `core/style/computed_style.cc`. LGPL 2, BSD |
+| `tests/page_fonts_unittest.pas` | `css/font_face_cache_test.cc`, `font_size_functions_test.cc`. BSD |
 | `core/css/blink.media_values.pas` | `css/media_values.*` and `css/media_values_cached.*`. BSD |
 | `core/css/blink.selector_checker.pas` | `css/selector_checker.*`, `css/nth_index_cache.*` and `css/style_scope_frame.*`. LGPL 2 |
 | `core/css/blink.style_rule.pas` | `css/style_rule*`, `css/style_scope.*`, `css/style_sheet_contents.*` and the text of `css/css_import_rule.cc` and its like. LGPL 2, BSD |

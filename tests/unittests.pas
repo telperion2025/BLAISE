@@ -13,8 +13,8 @@ uses
   harfbuzz_shaper_unittest, harfbuzz_unittest, hash_unittest, html5lib_unittest, html_tokenizer_unittest,
   icu_brkiter_unittest, icu_ubidi_unittest, icu_uchar_unittest, icu_ucnv_unittest, layout_locale_unittest,
   layout_unit_unittest, length_unittest, linked_list_unittest, lru_cache_unittest, media_query_unittest,
-  observer_list_unittest, origin_unittest, pickle_unittest, platform_unittest, pr_time_unittest, rand_util_unittest,
-  run_loop_unittest, run_segmenter_unittest, safe_numerics_unittest, scheme_host_port_unittest,
+  observer_list_unittest, origin_unittest, page_fonts_unittest, pickle_unittest, platform_unittest, pr_time_unittest,
+  rand_util_unittest, run_loop_unittest, run_segmenter_unittest, safe_numerics_unittest, scheme_host_port_unittest,
   scoped_refptr_unittest, selector_checker_unittest, shape_result_unittest, shaping_line_breaker_unittest,
   skrifa_unittest, span_reader_unittest, span_writer_unittest, string_number_conversions_unittest,
   string_split_unittest, string_util_unittest, style_cascade_unittest, style_engine_unittest,
@@ -57,6 +57,7 @@ begin
   lru_cache_unittest.RegisterTests;
   media_query_unittest.RegisterTests;
   observer_list_unittest.RegisterTests;
+  page_fonts_unittest.RegisterTests;
   run_loop_unittest.RegisterTests;
   run_segmenter_unittest.RegisterTests;
   scoped_refptr_unittest.RegisterTests;

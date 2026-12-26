@@ -42,7 +42,7 @@ type
     FUniqueID: LongWord;
     FFontStyle: TSkFontStyle;
     FFamilyName: UnicodeString;
-    FFamilyNames: TArray<UnicodeString>;
+    FFamilyNames, FUniqueNames: TArray<UnicodeString>;
     procedure ReadStyle;
     procedure ReadNames;
   public
@@ -67,6 +67,8 @@ type
     property FamilyName: UnicodeString read FFamilyName;
     { all by which a page may call it }
     property FamilyNames: TArray<UnicodeString> read FFamilyNames;
+    { of this one alone, and not of the family: the full name and that for PostScript }
+    property UniqueNames: TArray<UnicodeString> read FUniqueNames;
   end;
 
 implementation
@@ -140,6 +142,8 @@ end;
 procedure TSkTypeface.ReadNames;
 const
   kFamilyName = 1;
+  kFullName = 4;
+  kPostScriptName = 6;
   kTypographicFamilyName = 16;
   kWwsFamilyName = 21;
   kOnlyWws = $100;
@@ -175,13 +179,13 @@ var
     else Result := -1;
   end;
 
-  procedure AddName(const Name: UnicodeString);
+  procedure AddName(var Names: TArray<UnicodeString>; const Name: UnicodeString);
   var Known: UnicodeString;
   begin
     if Name = '' then Exit;
-    for Known in FFamilyNames do
+    for Known in Names do
       if Known = Name then Exit;
-    Insert(Name, FFamilyNames, Length(FFamilyNames));
+    Insert(Name, Names, Length(Names));
   end;
 
   { False: there is no such name }
@@ -209,10 +213,11 @@ begin
   Strings := Table.From(Table.U16(4));
   if (FFont.OS2.U16(62) and kOnlyWws <> 0) or not Choose(kWwsFamilyName) then
     if not Choose(kTypographicFamilyName) then Choose(kFamilyName);
-  AddName(FFamilyName);
+  AddName(FFamilyNames, FFamilyName);
   for I := 0 to LongInt(Table.U16(2)) - 1 do
     case Table.U16(6 + I * 12 + 6) of
-      kFamilyName, kTypographicFamilyName, kWwsFamilyName: AddName(Text(6 + I * 12));
+      kFamilyName, kTypographicFamilyName, kWwsFamilyName: AddName(FFamilyNames, Text(6 + I * 12));
+      kFullName, kPostScriptName: AddName(FUniqueNames, Text(6 + I * 12));
     end;
 end;
 

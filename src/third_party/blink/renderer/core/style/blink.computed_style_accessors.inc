@@ -738,8 +738,6 @@
     procedure SetFontSpecifiedSize(Value: Single);
     function FontIsAbsoluteSize: Boolean; inline;
     procedure SetFontIsAbsoluteSize(Value: Boolean);
-    function FontGenericFamily: TCSSValueID; inline;
-    procedure SetFontGenericFamily(Value: TCSSValueID);
     { text }
     function ColorScheme: TCSSValue; inline;
     procedure SetColorScheme(Value: TCSSValue);

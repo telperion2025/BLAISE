@@ -6,17 +6,19 @@ unit shaping_fonts;
 
 interface
 
-uses blink.font, blink.font_description;
+uses SysUtils, blink.font, blink.font_description;
 
 { from now on FontCache has only these fonts: Arimo, DejaVu Sans, Lohit Devanagari, M+ 1p and Ahem }
 procedure UseTestFonts;
+{ the file: one of those, ArimoBold, or that as BoldWoff and BoldWoff2. nil if there is none }
+function ReadTestFont(const Name: RawByteString): TBytes;
 { of that family, and else of what has the character }
 function TestDescription(const Family: UnicodeString; Size: Single): TFontDescription;
 function CreateTestFont(const Family: UnicodeString; Size: Single): TFont;
 
 implementation
 
-uses SysUtils, base.base64, base.strings.string_view, compression_utils, blink.atomic_string, blink.font_cache,
+uses base.base64, base.strings.string_view, compression_utils, blink.atomic_string, blink.font_cache,
   skia.font_manager;
 
 const
@@ -50,6 +52,8 @@ begin
   else if Name = 'LohitDevanagari' then Result := Unpack(kLohitDevanagari)
   else if Name = 'Mplus' then Result := Unpack(kMplus)
   else if Name = 'Ahem' then Result := Unpack(kAhem)
+  else if Name = 'BoldWoff' then Result := Unpack(kBoldWoff)
+  else if Name = 'BoldWoff2' then Result := Unpack(kBoldWoff2)
   else Result := nil;
 end;
 

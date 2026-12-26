@@ -15,7 +15,7 @@ implementation
 uses
   blaise.testing, url.gurl, base.strings.string_view, blink.heap, blink.atomic_string, blink.qualified_name,
   blink.dom, blink.html_document_parser, blink.css_property_names, blink.css_value_keywords, blink.media_values,
-  blink.computed_style, blink.computed_style_text, blink.style_engine;
+  blink.computed_style, blink.computed_style_text, blink.font_cache, blink.style_engine;
 
 type
   TStyledPage = record
@@ -97,6 +97,8 @@ begin
   Data.PrimaryHover := False;
   Data.AnyHover := False;
   Data.Scripting := TCSSValueID.kEnabled;
+  { what Chromium said was with fonts that are not here }
+  FontCache.FontManager := nil;
   Engine.Obj := TStyleEngine.Create(Document, TGURL.Create(SV('about:blank')), Data);
   Engine.Obj.UpdateActiveStyle;
   Engine.Obj.RecalcStyle(True);

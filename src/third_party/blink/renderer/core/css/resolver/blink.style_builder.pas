@@ -1405,7 +1405,8 @@ begin
     P.kFontFamily:
       if Value is TCSSValueList then Style.SetFontFamily(Value)
       else if Value is TCSSPendingSystemFontValue then Style.SetFontFamily(FontFamilyOf('Arial'))
-      else Style.SetFontFamily(InitialFontFamily);
+      { the very same, as a font that nobody chose is told by that }
+      else Style.SetFontFamily(State.Settings.InitialStyle.FontFamily);
     P.kLineHeight: Style.SetLineHeight(ConvertLineHeight(State, Value));
     P.kLetterSpacing, P.kWordSpacing:
       if WordOf(Value) = Kw.kNormal then Style.SetLength(ID, TLength.FromPixels(0))
@@ -1707,6 +1708,7 @@ begin
     SetColor(Result, TColor.FromRGBA32($FF000000));
     Result.SetDisplay(TDisplay.kInline);
     Result.SetOriginalDisplay(TDisplay.kInline);
+    State.FinishFont;
   finally
     State.Free;
   end;
