@@ -35,6 +35,8 @@ type
 
 { how far the border-image goes beyond the box, whether it could be loaded or not }
 function BorderImageOutsets(Style: TComputedStyle): TPhysicalBoxStrut;
+{ the same for a -webkit-mask-box-image }
+function MaskBoxImageOutsets(Style: TComputedStyle): TPhysicalBoxStrut;
 { the border of a box, with a picture or without }
 procedure PaintBorderOrImage(Context: TPaintRecorder; const Rect: TPhysicalRect; Style: TComputedStyle;
   Images: TImageLoader; Bleed: TBleedAvoidance; Sides: TBoxSides = kAllSides);
@@ -276,6 +278,14 @@ begin
     Result := Default(TPhysicalBoxStrut)
   else
     Result := OutsetsFrom(Style.BorderImageOutset, Style);
+end;
+
+function MaskBoxImageOutsets(Style: TComputedStyle): TPhysicalBoxStrut;
+begin
+  if (Style.WebkitMaskBoxImageSource = nil) or IsWordValue(Style.WebkitMaskBoxImageSource, Kw.kNone) then
+    Result := Default(TPhysicalBoxStrut)
+  else
+    Result := OutsetsFrom(Style.WebkitMaskBoxImageOutset, Style);
 end;
 
 procedure PaintBorderOrImage(Context: TPaintRecorder; const Rect: TPhysicalRect; Style: TComputedStyle;

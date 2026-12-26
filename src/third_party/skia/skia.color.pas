@@ -9,6 +9,9 @@ unit skia.color;
 interface
 
 type
+  { what is done to colours before they are drawn. Luma: how light they are becomes how opaque they are }
+  TSkColorFilter = (kSkNoColorFilter, kSkLumaColorFilter, kSkSRGBToLinearColorFilter);
+
   { $AARRGGBB, not multiplied by alpha }
   TSkColor = LongWord;
 

@@ -205,7 +205,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/html/forms/blink.form_state.pas` | parts of the elements in `core/html/forms/`, named at its top. LGPL 2, BSD |
 | `core/html/blink.embedded_content.pas` | parts of `html_plugin_element.*`, `html_object_element.*`, `html_embed_element.*`, `html_image_element.*`. LGPL 2 |
 | `core/svg/` | the files of the same names in `core/svg/`, `svg_length_context.*`, `svg_rect.*`, `svg_path_*`, `svg_path.*`, `svg_transform_list.*`, `svg_preserve_aspect_ratio.*`, `svg_point_list.*`, `svg_fit_to_view_box.*`, and part of `layout/svg/layout_svg_root.*`. LGPL 2 |
-| `core/layout/svg/` | `core/layout/svg/`: `layout_svg_*`, `svg_layout_support.*`, `svg_content_container.*`, `transform_helper.*`, `svg_marker_data.*`; `core/svg/svg_length_functions.*`, `svg_*_element.cc`. LGPL 2 |
+| `core/layout/svg/` | `core/layout/svg/`: `layout_svg_*`, `svg_layout_support.*`, `svg_resources.*`, `layout_svg_resource_{container,gradient,pattern}.*` and those of the two kinds of gradients, `svg_content_container.*`, `transform_helper.*`, `svg_marker_data.*`; `core/svg/svg_length_functions.*`, `svg_*_element.cc`. LGPL 2 |
 | `platform/transforms/blink.affine_transform.pas` | `platform/transforms/affine_transform.*`. BSD |
 | `core/html/shadow/` | `html/shadow/shadow_element_*`, `html/html_image_fallback_helper.*`, and parts of the elements and their types in `html/` and `html/forms/`, named at the top of each. LGPL 2, BSD |
 | `core/css/resolver/blink.shadow_part_styles.pas` | `html/shadow/progress_shadow_element.*`, `layout/layout_theme_default.*`, and parts of `html/forms/`, named at its top. LGPL 2, BSD |
@@ -324,6 +324,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/paint/blink.box_border_painter.pas` | `paint/box_border_painter.*`, `contoured_border_geometry.*`, `style/border_edge.*`, `platform/graphics/styled_stroke_data.cc`. BSD |
 | `core/paint/blink.box_decoration_painter.pas` | `paint/box_fragment_painter.cc`, `box_decoration_data.h`, `table_painters.cc`, `fieldset_painter.cc`, `fieldset_paint_info.cc`, `inline_box_fragment_painter.cc`. BSD |
 | `core/paint/blink.box_painter.pas` | `paint/box_painter_base.*`, `box_decoration_data.*`, `rounded_inner_rect_clipper.*`. BSD |
+| `core/paint/blink.clip_path.pas` | `paint/clip_path_clipper.cc`, `paint/geometry_box_utils.cc`, `style/basic_shapes.cc`, `css/basic_shape_functions.cc`, `layout/svg/layout_svg_resource_clipper.cc`. LGPL 2, BSD |
 | `core/paint/blink.fragment_painter.pas` | `paint/box_fragment_painter.cc`, `inline_box_fragment_painter.cc`, `paint_layer_painter.cc`, `scoped_paint_state.cc`, `replaced_painter.cc`, `view_painter.cc`. BSD: `licences/blink-apple.txt` |
 | `core/paint/blink.nine_piece_image_grid.pas`, `blink.nine_piece_image_painter.pas` | `paint/nine_piece_image_grid.*`, `nine_piece_image_painter.cc`, `css/resolver/css_to_style_map.cc`, `style/nine_piece_image.*`. BSD, LGPL 2 |
 | `core/paint/blink.outline_painter.pas` | `paint/outline_painter.cc`, `fragment_painter.cc`. BSD |
@@ -331,6 +332,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/paint/blink.paint_property_builder.pas` | `paint/paint_property_tree_builder.cc`. BSD |
 | `core/paint/blink.replaced_painter.pas` | `paint/image_painter.cc`, `layout/layout_replaced.cc`. LGPL 2 |
 | `core/paint/blink.style_transform.pas` | `css/resolver/transform_builder.cc`, `style/style_*_transform_operation.h`, `platform/transforms/*_operation.cc`. LGPL 2 |
+| `core/paint/blink.svg_painter.pas` | `paint/svg_*_painter.cc`, `paint/scoped_svg_paint_state.cc`, `paint/clip_path_clipper.cc`, `layout/svg/layout_svg_resource_{clipper,masker,pattern}.cc`. LGPL 2, BSD |
 | `core/paint/blink.text_decoration_painter.pas` | `paint/text_decoration_info.cc`, `text_decoration_painter.cc`, `decoration_line_painter.cc`, `inline_paint_context.cc`, `layout/text_decoration_offset.cc`. BSD |
 | `core/paint/blink.text_painter.pas` | `paint/text_fragment_painter.cc`, `text_painter.cc`, `line_relative_rect.cc`. BSD |
 | `core/loader/blink.image_resource.pas` | `loader/resource/image_resource_content.*`, `svg/graphics/svg_image.*`, `style/style_image.h`. LGPL 2 |

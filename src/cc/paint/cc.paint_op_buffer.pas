@@ -187,6 +187,8 @@ type
     procedure UpdateSaveLayerBounds(Op: TPaintOp; const Bounds: TSkRect);
     procedure Raster(Canvas: TSkCanvas);
     property Buffer: TPaintOpBuffer read FBuffer;
+    { lasts longer than this list }
+    property AsRecord: IPaintRecord read FHold;
   end;
 
 { colours that are worked out already }
@@ -258,7 +260,7 @@ end;
 
 function TPaintFlags.SupportsFoldingAlpha: Boolean;
 begin
-  Result := (Paint.BlendMode = kSkBlendSrcOver) and (Looper = nil);
+  Result := (Paint.BlendMode = kSkBlendSrcOver) and (Paint.ColorFilter = kSkNoColorFilter) and (Looper = nil);
 end;
 
 { ---- shaders ----------------------------------------------------------------------- }
@@ -1244,8 +1246,6 @@ var
   I, First: LongInt;
 begin
   First := RectCount;
-  if First = FBuffer.Count then
-    Exit;
   SetLength(FVisualRects, FBuffer.Count);
   for I := First to High(FVisualRects) do
     FVisualRects[I] := VisualRect;

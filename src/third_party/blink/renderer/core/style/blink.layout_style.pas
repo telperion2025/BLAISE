@@ -159,6 +159,14 @@ function NewPixelResolver(Zoom: Single): TCSSLengthResolver;
 { of a computed value, which is in pixels or per cent }
 function ComputedLength(Value: TCSSValue; Zoom: Single = 1): TLength;
 
+function HasMask(Style: TComputedStyle): Boolean;
+function HasClipPath(Style: TComputedStyle): Boolean;
+function HasReflection(Style: TComputedStyle): Boolean;
+{ one that also makes a stacking context }
+function HasStackingGroupingProperty(Style: TComputedStyle): Boolean;
+{ what is in such a one is flattened first }
+function HasGroupingProperty(Style: TComputedStyle): Boolean;
+
 implementation
 
 uses
@@ -930,6 +938,49 @@ begin
   for Group := TStyleGroupID.kInherited to High(Group) do
     if not SharesGroup(Group, Other) then Exit(False);
   Result := InheritedVariables = Other.InheritedVariables;
+end;
+
+{ is none of its layers something else than none? }
+function IsNothing(Value: TCSSValue): Boolean;
+var
+  I: SizeInt;
+begin
+  if (Value = nil) or IsWordValue(Value, Kw.kNone) then
+    Exit(True);
+  if not (Value is TCSSValueList) or (Value is TCSSFunctionValue) then
+    Exit(False);
+  for I := 0 to TCSSValueList(Value).Count - 1 do
+    if not IsWordValue(TCSSValueList(Value)[I], Kw.kNone) then
+      Exit(False);
+  Result := True;
+end;
+
+function HasMask(Style: TComputedStyle): Boolean;
+begin
+  Result := not IsNothing(Style.MaskImage) or not IsNothing(Style.WebkitMaskBoxImageSource);
+end;
+
+function HasClipPath(Style: TComputedStyle): Boolean;
+begin
+  Result := not IsNothing(Style.ClipPath);
+end;
+
+function HasReflection(Style: TComputedStyle): Boolean;
+begin
+  Result := not IsNothing(Style.WebkitBoxReflect);
+end;
+
+function HasStackingGroupingProperty(Style: TComputedStyle): Boolean;
+begin
+  Result := (Style.Opacity <> 1) or Style.HasWillChange('opacity') or Style.HasFilter or HasReflection(Style)
+    or HasClipPath(Style) or (Style.Isolation <> Kw.kAuto) or HasMask(Style) or (Style.MixBlendMode <> Kw.kNormal)
+    or Style.HasBackdropFilter;
+end;
+
+function HasGroupingProperty(Style: TComputedStyle): Boolean;
+begin
+  Result := HasStackingGroupingProperty(Style)
+    or not IsWordValue(Style.Clip, Kw.kAuto) and Style.HasOutOfFlowPosition;
 end;
 
 end.

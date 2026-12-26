@@ -81,7 +81,7 @@ begin
   if Draw.MaskMode <> kSkNoMask then
     Exit(SkCreateA8Blitter(Draw.Dst, Draw.MaskMode = kSkCoverageMask));
   P := Paint;
-  IsSolid := (P.Alpha = 255) and (P.Shader = nil);
+  IsSolid := (P.Alpha = 255) and (P.Shader = nil) and (P.ColorFilter = kSkNoColorFilter);
   case P.BlendMode of
     kSkBlendSrc:
       if IsSolid then
@@ -94,10 +94,19 @@ begin
     kSkBlendClear:
       begin
         P.Shader := nil;
+        P.ColorFilter := kSkNoColorFilter;
         P.BlendMode := kSkBlendSrc;
         P.SetColor(0);
       end;
   end;
+  if P.ColorFilter <> kSkNoColorFilter then
+    if P.Shader <> nil then
+    begin
+      P.Shader := SkMakeFilterShader(P.Shader, P.Color.A, P.ColorFilter);
+      P.Color.A := 1;
+    end
+    else
+      P.Color := SkFilterColor(P.Color, P.ColorFilter);
   P.Dither := P.Dither and (P.Shader <> nil) and not P.Shader.IsConstant;
   { the short ways are only for colours over others }
   if not P.Dither and (P.BlendMode = kSkBlendSrcOver) and (Draw.Dst.Format = kSkN32) then
@@ -582,7 +591,7 @@ begin
   M := TSkMatrix.Concat(CTM, Matrix);
   if Clip^.QuickReject(M.MapRect(TSkRect.MakeWH(P.Width, P.Height)).RoundOut) then
     Exit;
-  if IsSprite(M, P.Width, P.Height, Sampling, Paint.AntiAlias) then
+  if (Paint.ColorFilter = kSkNoColorFilter) and IsSprite(M, P.Width, P.Height, Sampling, Paint.AntiAlias) then
   begin
     Place := TSkIRect.MakeXYWH(SkRoundToInt(M.TransX), SkRoundToInt(M.TransY), P.Width, P.Height);
     if Clip^.IsRect or Clip^.QuickContains(Place) then

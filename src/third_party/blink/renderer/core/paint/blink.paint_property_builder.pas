@@ -5,7 +5,7 @@
   - The trees are made anew for each picture of the page, so there is nothing to compare with the last ones. Nodes that
     would change nothing are left out.
   - Nothing is animated or scrolled, and there are no transitions between views.
-  - Not here yet: sticky positions, clip-path, masks, filters, reflections, backdrop-filter, and SVG. }
+  - Not here yet: sticky positions, filters, reflections and backdrop-filter. }
 unit blink.paint_property_builder;
 
 {$mode delphi}{$H+}
@@ -23,7 +23,9 @@ procedure GetOverflowClipAxes(AnObject: TLayoutObject; out ClipsX, ClipsY: Boole
 implementation
 
 uses
-  gfx.geometry, gfx.transform, blink.computed_style, blink.css_value, blink.css_primitive_value, blink.dom,
+  gfx.geometry, gfx.transform, skia.blend_mode, skia.path, blink.affine_transform, blink.clip_path,
+  blink.nine_piece_image_painter, blink.svg_layout, blink.svg_layout_data, blink.svg_painter, blink.computed_style,
+  blink.css_value, blink.css_values, blink.css_primitive_value, blink.dom,
   blink.fill_layer, blink.qualified_name, blink.form_state, blink.float_rounded_rect, blink.layout_geometry,
   blink.layout_result, blink.layout_style, blink.layout_unit, blink.length, blink.length_functions,
   blink.box_border_painter, blink.paint_layer, blink.style_transform;
@@ -55,6 +57,9 @@ type
     FStyle: TComputedStyle;
     FData: TObjectPaint;
     FContext: TContext;
+    { clip-path leaves no more than this, and only a mask can do it }
+    FNeedsClipPathMask: Boolean;
+    FClipPathBounds: TRectF;
     function Size: TPhysicalSize;
     function SizeInFloats: TSizeF;
     function HasTransform: Boolean;
@@ -63,7 +68,11 @@ type
     procedure UpdateOffset;
     procedure AddTransform(const M: TTransform; const Box: TPhysicalRect; Backface: TBackfaceVisibility);
     procedure UpdateTransforms;
+    procedure UseClip(Clip: TClipNode);
+    procedure UpdateClipPath;
     function NeedsEffect: Boolean;
+    function LinesBox: TPhysicalRect;
+    function MaskBounds(out Bounds: TRectF): Boolean;
     function CanUseCurrentClip: Boolean;
     procedure UpdateEffect;
     procedure AddClip(const LayoutRect: TRectF; const PaintRect: TFloatRoundedRect);
@@ -71,6 +80,9 @@ type
     function NeedsOverflowClip: Boolean;
     procedure UpdateOverflowClip;
     procedure UpdatePerspective;
+    function IsInSVG: Boolean;
+    procedure UpdateSVGTransform;
+    procedure UpdateSVGContents;
     procedure Build(AnObject: TLayoutObject; const Context: TContext);
   end;
 
@@ -344,12 +356,91 @@ begin
   end;
 end;
 
+{ also for those in it that are placed against something further out }
+procedure TPropertyBuilder.UseClip(Clip: TClipNode);
+begin
+  FContext.Current.Clip := Clip;
+  FContext.Absolute.Clip := Clip;
+  FContext.Fixed.Clip := Clip;
+end;
+
+procedure TPropertyBuilder.UpdateClipPath;
+var
+  Offset: TVector2dF;
+  Path: TSkPath;
+  R: TFloatRoundedRect;
+  Clip: TClipNode;
+  IsRounded: Boolean;
+begin
+  FNeedsClipPathMask := False;
+  if (FData.Layer = nil) and not IsInSVG or not ClipPathBounds(FObject, FClipPathBounds) then
+    Exit;
+  Offset := TVector2dF.Create(0, 0);
+  if not IsInSVG then
+    Offset := TVector2dF.Create(FContext.Current.Offset.Left.ToFloat, FContext.Current.Offset.Top.ToFloat);
+  FClipPathBounds.Offset(Offset.X, Offset.Y);
+  if not PathOfClip(FObject, Offset, Path) then
+  begin
+    FNeedsClipPathMask := True;
+    Exit;
+  end;
+  IsRounded := PathToRoundedRect(Path, R);
+  if not IsRounded then
+    R := TFloatRoundedRect.Create(gfx.geometry.ToEnclosingRect(FClipPathBounds));
+  Clip := FTrees.Own(TClipNode.Create(FContext.Current.Clip, FContext.Current.Transform, FClipPathBounds, R));
+  if not IsRounded then
+  begin
+    Clip.HasPath := True;
+    Clip.Path := Path;
+  end;
+  FData.ClipPathClip := Clip;
+  UseClip(Clip);
+end;
+
 function TPropertyBuilder.NeedsEffect: Boolean;
 begin
-  if FData.Layer = nil then
+  if FNeedsClipPathMask then
+    Exit(True);
+  if IsInSVG then
+  begin
+    if FObject.SVG.IsHidden then
+      Exit(False);
+    if FObject.SVG.IsContainer and HasGroupingProperty(FStyle) and HasNonIsolatedBlending(FObject) then
+      Exit(True);
+  end
+  else if (FData.Layer = nil) or not FData.Layer.IsStackingContext then
     Exit(False);
-  Result := FData.Layer.IsStackingContext and (FData.Layer.HasNonIsolatedDescendantWithBlendMode
-    or (FStyle.MixBlendMode <> Kw.kNormal) or (FStyle.Opacity <> 1));
+  Result := (FData.Layer <> nil) and FData.Layer.HasNonIsolatedDescendantWithBlendMode
+    or (FStyle.MixBlendMode <> Kw.kNormal) or (FStyle.Opacity <> 1) or HasMask(FStyle);
+end;
+
+{ around all pieces of an inline }
+function TPropertyBuilder.LinesBox: TPhysicalRect;
+var
+  Item: TFragmentItem;
+begin
+  Result := Default(TPhysicalRect);
+  if FData.Container <> nil then
+    for Item in FData.Container.Items.Items do
+      if Item.LayoutObject = FObject then
+        Result.Unite(Item.Rect);
+end;
+
+function TPropertyBuilder.MaskBounds(out Bounds: TRectF): Boolean;
+var
+  R: TPhysicalRect;
+begin
+  Result := HasMask(FStyle);
+  if IsInSVG then
+    Result := MaskBoundsInSVG(FObject, Bounds);
+  if not Result or IsInSVG and (FObject.SVG.Kind <> TSVGKind.kForeignObject) then
+    Exit;
+  R := TPhysicalRect.Create(Default(TPhysicalOffset), Size);
+  if FData.Fragment = nil then
+    R := LinesBox;
+  R.Expand(MaskBoxImageOutsets(FStyle));
+  R.Offset := R.Offset + FContext.Current.Offset;
+  Bounds := R.ToRectF;
 end;
 
 { not if there is something in it that something else cuts off }
@@ -362,21 +453,48 @@ function TPropertyBuilder.CanUseCurrentClip: Boolean;
   end;
 
 begin
+  if FData.Layer = nil then
+    Exit(True);
   Result := not IsCutOffOtherwise(FData.Layer.AbsoluteContainer) and not IsCutOffOtherwise(FData.Layer.FixedContainer);
 end;
 
 procedure TPropertyBuilder.UpdateEffect;
 var
-  OutputClip: TClipNode;
+  OutputClip, Before: TClipNode;
+  Mask, Combined: TRectF;
+  IsMasked: Boolean;
+  Last: TEffectNode;
 begin
   if not NeedsEffect then
     Exit;
+  Before := FContext.Current.Clip;
+  IsMasked := MaskBounds(Mask);
   OutputClip := nil;
   if CanUseCurrentClip then
     OutputClip := FContext.Current.Clip;
   FData.Effect := FTrees.Own(TEffectNode.Create(FContext.Effect, FContext.Current.Transform, OutputClip,
     FStyle.Opacity, BlendModeOf(FStyle.MixBlendMode)));
   FContext.Effect := FData.Effect;
+  if not IsMasked and not FNeedsClipPathMask then
+    Exit;
+  Combined := FClipPathBounds;
+  if IsMasked then
+  begin
+    Combined := Mask;
+    if FNeedsClipPathMask then
+      Combined.Intersect(FClipPathBounds);
+  end;
+  FData.MaskClip := FTrees.Own(TClipNode.Create(Before, FContext.Current.Transform, Combined,
+    TFloatRoundedRect.Create(gfx.geometry.ToEnclosingRect(Combined))));
+  Last := FData.Effect;
+  if IsMasked then
+  begin
+    FData.Mask := FTrees.Own(TEffectNode.Create(Last, FContext.Current.Transform, Before, 1, kSkBlendDstIn));
+    Last := FData.Mask;
+  end;
+  if FNeedsClipPathMask then
+    FData.ClipPathMask := FTrees.Own(TEffectNode.Create(Last, FContext.Current.Transform, Before, 1, kSkBlendDstIn));
+  UseClip(FData.MaskClip);
 end;
 
 procedure TPropertyBuilder.AddClip(const LayoutRect: TRectF; const PaintRect: TFloatRoundedRect);
@@ -388,15 +506,12 @@ end;
 { the property clip }
 procedure TPropertyBuilder.UpdateCssClip;
 var
-  Value: TCSSFunctionValue;
+  Value: TCSSQuadValue;
   R: TPhysicalRect;
   Whole: TPhysicalSize;
 
-  function Side(Index: LongInt; const OfWhole, IfAuto: TLayoutUnit): TLayoutUnit;
-  var
-    Part: TCSSValue;
+  function Side(Part: TCSSValue; const OfWhole, IfAuto: TLayoutUnit): TLayoutUnit;
   begin
-    Part := Value[Index];
     if IsWordValue(Part, Kw.kAuto) then
       Exit(IfAuto);
     Result := ValueForLength(ComputedLength(Part, FStyle.EffectiveZoom), OfWhole);
@@ -406,14 +521,14 @@ var
   Before: TClipNode;
   Top, Right, Bottom, Left: TLayoutUnit;
 begin
-  if not FObject.IsOutOfFlow or not (FStyle.Clip is TCSSFunctionValue) then
+  if not FObject.IsOutOfFlow or not (FStyle.Clip is TCSSQuadValue) then
     Exit;
-  Value := TCSSFunctionValue(FStyle.Clip);
+  Value := TCSSQuadValue(FStyle.Clip);
   Whole := Size;
-  Top := Side(0, Whole.Height, LayoutUnit(0));
-  Right := Side(1, Whole.Width, Whole.Width);
-  Bottom := Side(2, Whole.Height, Whole.Height);
-  Left := Side(3, Whole.Width, LayoutUnit(0));
+  Top := Side(Value.Top, Whole.Height, LayoutUnit(0));
+  Right := Side(Value.Right, Whole.Width, Whole.Width);
+  Bottom := Side(Value.Bottom, Whole.Height, Whole.Height);
+  Left := Side(Value.Left, Whole.Width, LayoutUnit(0));
   R := TPhysicalRect.Create(FContext.Current.Offset + TPhysicalOffset.Create(Left, Top),
     TPhysicalSize.Create(Right - Left, Bottom - Top));
   Before := FContext.Current.Clip;
@@ -529,6 +644,69 @@ begin
   FContext.Flattens := False;
 end;
 
+{ --- what is in an svg }
+
+function TPropertyBuilder.IsInSVG: Boolean;
+begin
+  Result := (FObject.SVG <> nil) and (FObject.SVG.Kind <> TSVGKind.kRoot);
+end;
+
+procedure TPropertyBuilder.UpdateSVGTransform;
+begin
+  { what is asked for by others is drawn by itself, and starts anew }
+  if FObject.SVG.IsHidden then
+  begin
+    FContext.Current.Transform := FTrees.Root.Transform;
+    FContext.Current.Clip := FTrees.Root.Clip;
+    FContext.Current.Offset := Default(TPhysicalOffset);
+    FContext.Absolute := FContext.Current;
+    FContext.Fixed := FContext.Current;
+    FContext.Effect := FTrees.Root.Effect;
+  end;
+  if FObject.SVG.ToParent.IsIdentity then
+    Exit;
+  FData.Transform := FTrees.Own(TTransformNode.Create(FContext.Current.Transform,
+    FObject.SVG.ToParent.ToTransform, 0, 0,
+    0, FContext.Flattens));
+  FContext.Current.Transform := FData.Transform;
+  FContext.Flattens := True;
+  FContext.RenderingContext := nil;
+end;
+
+{ the view box of an svg, and what is cut off around it }
+procedure TPropertyBuilder.UpdateSVGContents;
+var
+  Snapped: TRect;
+  M: TAffineTransform;
+  Whole: TPhysicalSize;
+  R: TRectF;
+begin
+  if FObject.SVG.Kind = TSVGKind.kRoot then
+  begin
+    Whole := Size;
+    Snapped := ToPixelSnappedRect(TPhysicalRect.Create(FContext.Current.Offset, Whole));
+    M := TAffineTransform.Translation(Snapped.X, Snapped.Y);
+    if (FObject.Element = FObject.View.Document.DocumentElement) and not Whole.IsEmpty then
+      M.Scale(Snapped.Width / Whole.Width.ToFloat, Snapped.Height / Whole.Height.ToFloat);
+    M.PreConcat(FObject.SVG.ToParent);
+    FContext.Current.Offset := Default(TPhysicalOffset);
+    if M.IsIdentity then
+      Exit;
+    FContext.Current.Transform := FTrees.Own(TTransformNode.Create(FContext.Current.Transform, M.ToTransform, 0, 0, 0,
+      FContext.Flattens, FContext.RenderingContext));
+    FContext.Flattens := True;
+    FContext.RenderingContext := nil;
+  end
+  else if (FObject.SVG.Kind = TSVGKind.kViewportContainer) and CutsOffOverflow(FStyle) then
+  begin
+    { the view box is part of the transform }
+    M := FObject.SVG.LocalTransform.Inverse * FObject.SVG.ToParent;
+    R := M.Inverse.MapRect(FObject.SVG.Viewport);
+    AddClip(R, TFloatRoundedRect.Create(R));
+    FData.OverflowClip := FContext.Current.Clip;
+  end;
+end;
+
 procedure TPropertyBuilder.Build(AnObject: TLayoutObject; const Context: TContext);
 var
   Child: TLayoutObject;
@@ -541,14 +719,23 @@ begin
   { an inline that takes no part in the lines, or a box that has not been laid out }
   if FData <> nil then
   begin
-    UpdateOffset;
+    if IsInSVG then
+    begin
+      UpdateSVGTransform;
+      if FObject.IsBox then
+        FContext.Current.Offset := FData.Location;
+    end
+    else
+      UpdateOffset;
     if FObject is TLayoutView then
     begin
       FContext.Absolute.Transform := FContext.Current.Transform;
       FContext.Fixed.Transform := FContext.Current.Transform;
     end;
     FData.TransformBefore := FContext.Current.Transform;
-    UpdateTransforms;
+    if not IsInSVG then
+      UpdateTransforms;
+    UpdateClipPath;
     UpdateEffect;
     UpdateCssClip;
     FData.PaintOffset := FContext.Current.Offset;
@@ -556,6 +743,8 @@ begin
     FContext.CanInheritBackface := FContext.Flattens;
     UpdateOverflowClip;
     UpdatePerspective;
+    if FObject.SVG <> nil then
+      UpdateSVGContents;
     FData.Contents := TPropertyState.Create(FContext.Current.Transform, FContext.Current.Clip, FContext.Effect);
   end
   else if not FObject.IsAnonymous then

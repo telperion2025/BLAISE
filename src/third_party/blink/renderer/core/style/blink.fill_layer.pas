@@ -10,7 +10,7 @@ unit blink.fill_layer;
 interface
 
 uses
-  skia.blend_mode, blink.computed_style, blink.css_value_keywords, blink.image_resource, blink.length,
+  skia.blend_mode, blink.computed_style, blink.css_value, blink.css_value_keywords, blink.image_resource, blink.length,
   blink.style_image;
 
 type
@@ -40,6 +40,8 @@ type
     Blend: TSkBlendMode;
     { for a mask, whether it counts how bright it is: kLuminance, kAlpha or kMatchSource }
     MaskMode: TCSSValueID;
+    { and url(#name) if it is an element mask of an svg; or else nil }
+    SVGMask: TCSSValue;
     function ImageTiles: Boolean;
     { nothing behind it can be seen through it }
     function ImageOccludesNextLayers: Boolean;
@@ -58,7 +60,7 @@ function BlendModeOf(Word: TCSSValueID): TSkBlendMode;
 implementation
 
 uses
-  blink.css_value, blink.css_values, blink.layout_style;
+  blink.css_image_values, blink.css_values, blink.layout_style;
 
 type
   Kw = TCSSValueID;
@@ -295,6 +297,8 @@ begin
   begin
     Result[I].IsMask := True;
     Result[I].Image := TStyleImage.Create(ItemOf(Style.MaskImage, I), Images);
+    if (ItemOf(Style.MaskImage, I) is TCSSURIValue) and TCSSURIValue(ItemOf(Style.MaskImage, I)).UrlData.IsLocal then
+      Result[I].SVGMask := ItemOf(Style.MaskImage, I);
     TakePosition(ItemOf(Style.WebkitMaskPositionX, I), Zoom, Result[I].PositionX, Result[I].IsFromRight);
     TakePosition(ItemOf(Style.WebkitMaskPositionY, I), Zoom, Result[I].PositionY, Result[I].IsFromBottom);
     TakeRepeat(Result[I], ItemOf(Style.MaskRepeat, I));

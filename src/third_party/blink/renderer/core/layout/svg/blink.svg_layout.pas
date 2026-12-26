@@ -18,7 +18,11 @@ interface
 uses
   gfx.geometry, skia.paint, skia.scan_hair, blink.affine_transform, blink.css_primitive_value, blink.css_value,
   blink.computed_style, blink.dom, blink.layout_geometry, blink.length, blink.layout_object, blink.layout_result,
+  blink.qualified_name,
   blink.svg_layout_data, blink.svg_length, blink.svg_marker_data;
+
+type
+  TLayoutObjects = array of TLayoutObject;
 
 { of all that are in the page }
 procedure LayoutAllSVG(Page: TPhysicalBoxFragment);
@@ -30,6 +34,7 @@ procedure LayoutSVGRoot(Root: TLayoutObject; const Content: TPhysicalRect);
 { what percentages are of, for something in an svg }
 function ViewportOf(AnObject: TLayoutObject): TSizeF;
 function LengthIn(const Viewport: TSizeF; Mode: TSVGLengthMode): Single;
+function SVGAttribute(Element: TElement; Attr: TSVGAttr): UnicodeString;
 { of a property. 0 for auto }
 function SVGLengthOf(Value: TCSSValue; Style: TComputedStyle; Whole: Single): Single; overload;
 function SVGLengthOf(const Length: TLength; Style: TComputedStyle; Whole: Single): Single; overload;
@@ -40,8 +45,14 @@ function SVGAttributeLength(AnObject: TLayoutObject; Element: TElement; const Te
 function TransformOfStyle(AnObject: TLayoutObject): TAffineTransform;
 { the element that url() names, or nil. Then it is a resource of this kind }
 function ResourceOf(Value: TCSSValue; Asker: TLayoutObject; Kind: TSVGKind): TLayoutObject;
+{ the same for one of a list }
+function ResourceOfUrl(Value: TCSSValue; Asker: TLayoutObject; Kind: TSVGKind): TLayoutObject;
 { of something with url(#name) or #name }
 function ElementOfReference(Document: TDocument; const Url: UnicodeString): TElement;
+{ a gradient or a pattern, and those that it names one after the other. They say what it leaves out }
+function TemplatesOf(Server: TLayoutObject): TLayoutObjects;
+{ the one of them with something in it, or nil }
+function PatternContentOf(Pattern: TLayoutObject): TLayoutObject;
 function HasFill(Style: TComputedStyle): Boolean;
 function HasStroke(Style: TComputedStyle): Boolean;
 function HasMarkers(AnObject: TLayoutObject): Boolean;
@@ -63,14 +74,14 @@ uses
   skia.path, skia.path_measure, skia.geometry, skia.rect, skia.rrect, skia.stroke, blink.atomic_string,
   blink.block_node, blink.constraint_space, blink.css_image_values, blink.css_unit_type, blink.css_value_keywords,
   blink.embedded_content, blink.float_rounded_rect, blink.html_parser_idioms, blink.image_resource,
-  blink.layout_style, blink.layout_unit, blink.length_functions, blink.math_functions, blink.qualified_name,
+  blink.layout_style, blink.layout_unit, blink.length_functions, blink.math_functions,
   blink.string_functions, blink.style_transform, blink.svg_parser_utilities, blink.svg_path,
   blink.svg_preserve_aspect_ratio;
 
 type
   Kw = TCSSValueID;
 
-function Attribute(Element: TElement; Attr: TSVGAttr): UnicodeString;
+function SVGAttribute(Element: TElement; Attr: TSVGAttr): UnicodeString;
 begin
   Result := UnicodeString(Element.GetAttribute(TQualifiedName(Attr)));
 end;
@@ -176,22 +187,144 @@ begin
   Result := Document.GetElementById(TAtomicString.Create(Name));
 end;
 
-function ResourceOf(Value: TCSSValue; Asker: TLayoutObject; Kind: TSVGKind): TLayoutObject;
+{ the next one that a pattern or a gradient takes what it does not say itself from, or nil }
+function TemplateOf(Server: TLayoutObject): TLayoutObject;
+var
+  Element: TElement;
+begin
+  Element := ElementOfReference(Server.View.Document, HrefOfSVG(Server.Element));
+  if Element = nil then
+    Exit(nil);
+  Result := LayoutObjectOf(Element);
+  if (Result <> nil) and ((Result.SVG = nil) or (Result.SVG.Kind <> Server.SVG.Kind)) then
+    Result := nil;
+end;
+
+function TemplatesOf(Server: TLayoutObject): TLayoutObjects;
+var
+  I: LongInt;
+begin
+  Result := nil;
+  while Server <> nil do
+  begin
+    for I := 0 to High(Result) do
+      if Result[I] = Server then
+        Exit;
+    Insert(Server, Result, Length(Result));
+    Server := TemplateOf(Server);
+  end;
+end;
+
+function PatternContentOf(Pattern: TLayoutObject): TLayoutObject;
+var
+  One: TLayoutObject;
+begin
+  for One in TemplatesOf(Pattern) do
+    if One.Element.FirstElementChild <> nil then
+      Exit(One);
+  Result := nil;
+end;
+
+function HasCycle(Resource: TLayoutObject): Boolean; forward;
+
+function ResourceOfUrl(Value: TCSSValue; Asker: TLayoutObject; Kind: TSVGKind): TLayoutObject;
 var
   Element: TElement;
 begin
   Result := nil;
-  if Value is TCSSValueList then
-    if TCSSValueList(Value).Count > 0 then
-      Value := TCSSValueList(Value)[0];
   if not (Value is TCSSURIValue) or not TCSSURIValue(Value).UrlData.IsLocal then
     Exit;
   Element := ElementOfReference(Asker.View.Document, UnicodeString(TCSSURIValue(Value).UrlData.UnresolvedUrl));
   if Element = nil then
     Exit;
   Result := LayoutObjectOf(Element);
-  if (Result <> nil) and ((Result.SVG = nil) or (Result.SVG.Kind <> Kind)) then
+  if (Result <> nil) and ((Result.SVG = nil) or (Result.SVG.Kind <> Kind) or HasCycle(Result)) then
     Result := nil;
+end;
+
+function ResourceOf(Value: TCSSValue; Asker: TLayoutObject; Kind: TSVGKind): TLayoutObject;
+begin
+  if (Value is TCSSValueList) and (TCSSValueList(Value).Count > 0) then
+    Value := TCSSValueList(Value)[0];
+  Result := ResourceOfUrl(Value, Asker, Kind);
+end;
+
+{ does what AnObject asks for lead back to a resource that is being checked? }
+function FindCycleIn(AnObject: TLayoutObject): Boolean;
+var
+  Style: TComputedStyle;
+
+  function Leads(Value: TCSSValue; Kinds: TSVGKinds): Boolean;
+  var
+    Url: TCSSValue;
+    Element: TElement;
+    Resource: TLayoutObject;
+    I: LongInt;
+  begin
+    Result := False;
+    if Value is TCSSValueList then
+    begin
+      for I := 0 to TCSSValueList(Value).Count - 1 do
+        if Leads(TCSSValueList(Value)[I], Kinds) then
+          Exit(True);
+      Exit;
+    end;
+    Url := Value;
+    if not (Url is TCSSURIValue) or not TCSSURIValue(Url).UrlData.IsLocal then
+      Exit;
+    Element := ElementOfReference(AnObject.View.Document, UnicodeString(TCSSURIValue(Url).UrlData.UnresolvedUrl));
+    if Element = nil then
+      Exit;
+    Resource := LayoutObjectOf(Element);
+    Result := (Resource <> nil) and (Resource.SVG <> nil) and (Resource.SVG.Kind in Kinds) and HasCycle(Resource);
+  end;
+
+begin
+  Style := AnObject.Style;
+  Result := Leads(Style.ClipPath, [TSVGKind.kClipper])
+    or Leads(Style.MarkerStart, [TSVGKind.kMarker]) or Leads(Style.MarkerMid, [TSVGKind.kMarker])
+    or Leads(Style.MarkerEnd, [TSVGKind.kMarker]) or Leads(Style.Fill, [TSVGKind.kPattern])
+    or Leads(Style.Stroke, [TSVGKind.kPattern]) or Leads(Style.MaskImage, [TSVGKind.kMasker]);
+end;
+
+function FindCycleBelow(AnObject: TLayoutObject): Boolean;
+var
+  Child: TLayoutObject;
+begin
+  Result := False;
+  Child := AnObject.FirstChild;
+  while Child <> nil do
+  begin
+    if (Child.SVG <> nil) and not (Child.SVG.Kind in kSVGResourceKinds) then
+      if FindCycleIn(Child) or FindCycleBelow(Child) then
+        Exit(True);
+    Child := Child.NextSibling;
+  end;
+end;
+
+function HasCycle(Resource: TLayoutObject): Boolean;
+var
+  Content: TLayoutObject;
+begin
+  case Resource.SVG.Cycle of
+    TSVGCycleState.kChecking, TSVGCycleState.kFound: Exit(True);
+    TSVGCycleState.kNone: Exit(False);
+  end;
+  Resource.SVG.Cycle := TSVGCycleState.kChecking;
+  case Resource.SVG.Kind of
+    TSVGKind.kMarker, TSVGKind.kClipper: Result := FindCycleIn(Resource) or FindCycleBelow(Resource);
+    TSVGKind.kPattern:
+      begin
+        Content := PatternContentOf(Resource);
+        Result := (Content <> nil) and FindCycleBelow(Content);
+      end;
+  else
+    Result := FindCycleBelow(Resource);
+  end;
+  if Result then
+    Resource.SVG.Cycle := TSVGCycleState.kFound
+  else
+    Resource.SVG.Cycle := TSVGCycleState.kNone;
 end;
 
 function IsNoneValue(Value: TCSSValue): Boolean;
@@ -437,7 +570,7 @@ var
   P: TPointF;
 begin
   Element := Marker.Element;
-  Orient := Attribute(Element, kSVGOrientAttr);
+  Orient := SVGAttribute(Element, kSVGOrientAttr);
   Angle := Position.Angle;
   if Orient = 'auto-start-reverse' then
   begin
@@ -448,12 +581,13 @@ begin
     Angle := ParseAngle(Orient);
   Result := TAffineTransform.Translation(Position.Origin.X, Position.Origin.Y);
   Result.Rotate(Angle);
-  if Attribute(Element, kSVGMarkerUnitsAttr) <> 'userSpaceOnUse' then
+  if SVGAttribute(Element, kSVGMarkerUnitsAttr) <> 'userSpaceOnUse' then
     Result.Scale(StrokeWidth);
   Viewport := ViewportOf(Marker);
   P := Marker.SVG.ToParent.MapPoint(TPointF.Create(
-    SVGAttributeLength(Marker, Element, Attribute(Element, kSVGRefXAttr), Pixels(0), TSVGLengthMode.kWidth, Viewport),
-    SVGAttributeLength(Marker, Element, Attribute(Element, kSVGRefYAttr), Pixels(0), TSVGLengthMode.kHeight,
+    SVGAttributeLength(Marker, Element, SVGAttribute(Element, kSVGRefXAttr), Pixels(0),
+      TSVGLengthMode.kWidth, Viewport),
+    SVGAttributeLength(Marker, Element, SVGAttribute(Element, kSVGRefYAttr), Pixels(0), TSVGLengthMode.kHeight,
       Viewport)));
   Result.Translate(-P.X, -P.Y);
 end;
@@ -471,7 +605,7 @@ begin
   Data := AnObject.SVG;
   Data.ViewBox := TRectF.Create(0, 0, 0, 0);
   Data.HasEmptyViewBox := False;
-  Text := Attribute(AnObject.Element, kSVGViewBoxAttr);
+  Text := SVGAttribute(AnObject.Element, kSVGViewBoxAttr);
   if (Text <> '') and ParseViewBox(Text, Box) then
   begin
     Data.ViewBox := Box;
@@ -482,7 +616,7 @@ end;
 function FittedViewBox(AnObject: TLayoutObject; const Viewport: TSizeF): TAffineTransform;
 begin
   Result := ViewBoxToViewTransform(AnObject.SVG.ViewBox,
-    TSVGPreserveAspectRatio.Parse(Attribute(AnObject.Element, kSVGPreserveAspectRatioAttr)), Viewport);
+    TSVGPreserveAspectRatio.Parse(SVGAttribute(AnObject.Element, kSVGPreserveAspectRatioAttr)), Viewport);
 end;
 
 procedure LayoutChildren(AnObject: TLayoutObject);
@@ -516,7 +650,6 @@ var
   Data: TSVGLayoutData;
   Element: TElement;
   Viewport: TSizeF;
-  Offset: TPointF;
 
   function Side(Attr: TSVGAttr; Default: TCSSPrimitiveValue; Mode: TSVGLengthMode): Single;
   var
@@ -527,15 +660,29 @@ var
     if (Data.UseElement <> nil) and (Attr in [kSVGWidthAttr, kSVGHeightAttr])
       and Data.UseElement.HasAttribute(TQualifiedName(Attr)) then
       Owner := Data.UseElement;
-    Result := SVGAttributeLength(AnObject, Element, Attribute(Owner, Attr), Default, Mode, Viewport);
+    Result := SVGAttributeLength(AnObject, Element, SVGAttribute(Owner, Attr), Default, Mode, Viewport);
+  end;
+
+  procedure TakeTransform;
+  var
+    Offset: TPointF;
+  begin
+    Data.LocalTransform := TransformOfStyle(AnObject);
+    if Element.TagQName.Impl.SVGTag = kSVGUseTag then
+    begin
+      Offset := PairOf(AnObject.Style.X, AnObject.Style.Y, AnObject.Style, Viewport);
+      Data.LocalTransform.Translate(Offset.X, Offset.Y);
+    end;
+    Data.ToParent := Data.LocalTransform;
+    if Data.Kind = TSVGKind.kViewportContainer then
+      Data.ToParent := Data.LocalTransform * (TAffineTransform.Translation(Data.Viewport.X, Data.Viewport.Y)
+        * FittedViewBox(AnObject, Data.Viewport.Size));
   end;
 
 begin
   Data := AnObject.SVG;
   Element := AnObject.Element;
   Viewport := ViewportOf(AnObject);
-  { something in it may ask for this }
-  Data.ToParent := TAffineTransform.Identity;
   if Data.Kind = TSVGKind.kViewportContainer then
   begin
     ReadViewBox(AnObject);
@@ -549,27 +696,23 @@ begin
     Data.Viewport := TRectF.Create(0, 0, Side(kSVGMarkerWidthAttr, Pixels(3), TSVGLengthMode.kWidth),
       Side(kSVGMarkerHeightAttr, Pixels(3), TSVGLengthMode.kHeight));
   end;
+  { something in it may ask for this }
+  Data.ToParent := TAffineTransform.Identity;
+  if not Data.IsHidden then
+    TakeTransform
+  else if Data.Kind = TSVGKind.kMarker then
+    Data.ToParent := FittedViewBox(AnObject, Data.Viewport.Size);
   LayoutChildren(AnObject);
   if Data.IsHidden then
   begin
     { it has a box for those that ask for it, but not for its parent }
     Data.HasBox := False;
-    if Data.Kind = TSVGKind.kMarker then
-      Data.ToParent := FittedViewBox(AnObject, Data.Viewport.Size)
-    else if Data.Kind in [TSVGKind.kClipper, TSVGKind.kPattern, TSVGKind.kGradient] then
+    if Data.Kind in [TSVGKind.kClipper, TSVGKind.kPattern, TSVGKind.kGradient] then
       Data.LocalTransform := TransformOfStyle(AnObject);
     Exit;
   end;
-  Data.LocalTransform := TransformOfStyle(AnObject);
-  if Element.TagQName.Impl.SVGTag = kSVGUseTag then
-  begin
-    Offset := PairOf(AnObject.Style.X, AnObject.Style.Y, AnObject.Style, Viewport);
-    Data.LocalTransform.Translate(Offset.X, Offset.Y);
-  end;
-  Data.ToParent := Data.LocalTransform;
-  if Data.Kind = TSVGKind.kViewportContainer then
-    Data.ToParent := Data.LocalTransform * (TAffineTransform.Translation(Data.Viewport.X, Data.Viewport.Y)
-      * FittedViewBox(AnObject, Data.Viewport.Size));
+  { now its box is known, which it may be relative to }
+  TakeTransform;
 end;
 
 function SegmentsOfPoints(const Points: TPointFs; IsClosed: Boolean): TSVGPathSegments;
@@ -687,7 +830,7 @@ var
 
   function Side(Attr: TSVGAttr; Mode: TSVGLengthMode): Single;
   begin
-    Result := SVGAttributeLength(AnObject, Element, Attribute(Element, Attr), Pixels(0), Mode, Viewport);
+    Result := SVGAttributeLength(AnObject, Element, SVGAttribute(Element, Attr), Pixels(0), Mode, Viewport);
   end;
 
 begin
@@ -714,12 +857,12 @@ begin
       end;
     kSVGPolygonTag, kSVGPolylineTag:
       begin
-        if not ParseSVGPoints(Attribute(Element, kSVGPointsAttr), Points) then
+        if not ParseSVGPoints(SVGAttribute(Element, kSVGPointsAttr), Points) then
           Points := nil;
         Segments := SegmentsOfPoints(Points, Element.TagQName.Impl.SVGTag = kSVGPolygonTag);
       end;
   else
-    ParseSVGPath(Attribute(Element, kSVGDAttr), Segments);
+    ParseSVGPath(SVGAttribute(Element, kSVGDAttr), Segments);
   end;
   if Segments <> nil then
   begin
@@ -740,7 +883,7 @@ begin
     LengthIn(Viewport, TSVGLengthMode.kOther));
   { so many units is all of the line said to be long }
   Data.DashScale := 1;
-  Text := Attribute(Element, kSVGPathLengthAttr);
+  Text := SVGAttribute(Element, kSVGPathLengthAttr);
   if (Text = '') or not (AnObject.Style.StrokeDasharray is TCSSValueList) then
     Exit;
   Cursor.Init(Text);

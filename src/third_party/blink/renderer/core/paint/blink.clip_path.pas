@@ -1,0 +1,706 @@
+{ blink.clip_path - what the property clip-path leaves of a box, or of something in an svg: as a path, or as a picture
+  to mask it with. After Chromium 150's third_party/blink/renderer/core/paint/clip_path_clipper.cc,
+  core/paint/geometry_box_utils.cc, core/style/basic_shapes.cc, core/css/basic_shape_functions.cc and
+  core/layout/svg/layout_svg_resource_clipper.cc. Copyright The Chromium Authors, Copyright (C) 2012 Adobe Systems
+  Incorporated, Copyright (C) 2004-2007 Nikolas Zimmermann, Rob Buis, Eric Seidel, Copyright (C) 2008 Dirk Schulze and
+  others; Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt, and for the first
+  four BSD licence, see LICENSE. What is different here:
+  - Paths are not joined or cut with each other: a clipPath with several shapes, or with a clip-path of its own, is
+    always a mask.
+  - No path(), shape() or animations. }
+unit blink.clip_path;
+
+{$mode delphi}{$H+}{$excessprecision off}
+
+interface
+
+uses
+  gfx.geometry, skia.path, blink.affine_transform, blink.float_rounded_rect, blink.layout_object;
+
+{ the clipPath that it names, or nil }
+function ClipperOf(AnObject: TLayoutObject): TLayoutObject;
+{ the box that the clip-path of AnObject is relative to, in its own space: that of a box starts at its corner }
+function ClipReferenceBox(AnObject: TLayoutObject): TRectF;
+{ all that is left is in Bounds. False: nothing is cut off }
+function ClipPathBounds(AnObject: TLayoutObject; out Bounds: TRectF): Boolean;
+{ False: only a mask can do it }
+function PathOfClip(AnObject: TLayoutObject; const Offset: TVector2dF; out Path: TSkPath): Boolean;
+{ the same for the clip-path of Clipper itself, which cuts Owner with the box Box }
+function PathOfNestedClip(Clipper: TLayoutObject; const Box: TRectF; Owner: TLayoutObject; out Path: TSkPath): Boolean;
+{ from what is in Clipper to the one that it cuts, which has the box Box }
+function ClipContentTransform(Clipper: TLayoutObject; const Box: TRectF; Owner: TLayoutObject): TAffineTransform;
+{ does this child of a clipPath count? }
+function ContributesToClip(Child: TLayoutObject): Boolean;
+{ is it only a rectangle, perhaps with round corners? }
+function PathToRoundedRect(const Path: TSkPath; out R: TFloatRoundedRect): Boolean;
+
+implementation
+
+uses
+  Math, skia.geometry, skia.rect, skia.rrect, blink.box_border_painter, blink.computed_style,
+  blink.css_basic_shape_values, blink.css_image_values, blink.css_value, blink.css_value_keywords,
+  blink.layout_geometry, blink.layout_result, blink.layout_style, blink.layout_unit, blink.length,
+  blink.length_functions, blink.math_functions, blink.paint_layer, blink.qualified_name, blink.svg_layout,
+  blink.svg_layout_data;
+
+type
+  Kw = TCSSValueID;
+
+  TClipSource = record
+    { one of the three }
+    Shape: TCSSValue;
+    IsUrl, IsBoxOnly: Boolean;
+    Box: TCSSValueID;
+  end;
+
+{ is it in an svg? The svg itself is not }
+function IsSVGChild(AnObject: TLayoutObject): Boolean;
+begin
+  Result := (AnObject.SVG <> nil) and (AnObject.SVG.Kind <> TSVGKind.kRoot);
+end;
+
+function UsesZoomedBox(AnObject: TLayoutObject): Boolean;
+begin
+  Result := not IsSVGChild(AnObject) or (AnObject.SVG.Kind = TSVGKind.kForeignObject);
+end;
+
+function SourceOf(AnObject: TLayoutObject): TClipSource;
+var
+  Value: TCSSValue;
+begin
+  Result.Shape := nil;
+  Result.IsUrl := False;
+  Result.IsBoxOnly := False;
+  Result.Box := Kw.kBorderBox;
+  Value := AnObject.Style.ClipPath;
+  if (Value is TCSSValueList) and not (Value is TCSSBasicShapePolygonValue) then
+  begin
+    if TCSSValueList(Value).Count > 1 then
+      Result.Box := TCSSIdentifierValue(TCSSValueList(Value)[1]).ValueID;
+    Value := TCSSValueList(Value)[0];
+  end;
+  if Value is TCSSIdentifierValue then
+  begin
+    Result.IsBoxOnly := True;
+    Result.Box := TCSSIdentifierValue(Value).ValueID;
+  end
+  else if Value is TCSSURIValue then
+    Result.IsUrl := True
+  else
+    Result.Shape := Value;
+end;
+
+function ClipperOf(AnObject: TLayoutObject): TLayoutObject;
+begin
+  Result := ResourceOf(AnObject.Style.ClipPath, AnObject, TSVGKind.kClipper);
+end;
+
+{ --- boxes --- }
+
+function BorderBoxOf(AnObject: TLayoutObject; out Border, Padding, Margins: TPhysicalBoxStrut): TPhysicalRect;
+var
+  Data: TObjectPaint;
+  Fragment: TPhysicalBoxFragment;
+  Item: TFragmentItem;
+begin
+  Result := Default(TPhysicalRect);
+  Border := Default(TPhysicalBoxStrut);
+  Padding := Border;
+  Margins := Border;
+  Data := PaintOf(AnObject);
+  if Data = nil then
+    Exit;
+  Fragment := Data.Fragment;
+  if (Fragment = nil) and (Data.Container <> nil) then
+    for Item in Data.Container.Items.Items do
+      if (Item.LayoutObject = AnObject) and (Item.Box <> nil) then
+      begin
+        Fragment := Item.Box;
+        Result.Offset := Item.Rect.Offset;
+        Break;
+      end;
+  if Fragment = nil then
+    Exit;
+  Result.Size := Fragment.Size;
+  Border := Fragment.Border;
+  Padding := Fragment.Padding;
+  Margins := Fragment.Margins;
+end;
+
+function OutsetsOf(Box: TCSSValueID; const Border, Padding, Margins: TPhysicalBoxStrut): TPhysicalBoxStrut;
+begin
+  Result := Default(TPhysicalBoxStrut);
+  case Box of
+    Kw.kPaddingBox: Result := -Border;
+    Kw.kContentBox, Kw.kFillBox: Result := -(Border + Padding);
+    Kw.kMarginBox: Result := Margins;
+    Kw.kHalfBorderBox: Result := TPhysicalBoxStrut.Create(-Border.Top / 2, -Border.Right / 2, -Border.Bottom / 2,
+      -Border.Left / 2);
+  end;
+end;
+
+function ClipReferenceBox(AnObject: TLayoutObject): TRectF;
+var
+  Source: TClipSource;
+  Border, Padding, Margins: TPhysicalBoxStrut;
+  Box: TPhysicalRect;
+  Zoom: Single;
+begin
+  Source := SourceOf(AnObject);
+  if not IsSVGChild(AnObject) then
+  begin
+    Box := BorderBoxOf(AnObject, Border, Padding, Margins);
+    Box.Expand(OutsetsOf(Source.Box, Border, Padding, Margins));
+    Exit(Box.ToRectF);
+  end;
+  if Source.IsUrl then
+    Source.Box := Kw.kFillBox;
+  Zoom := AnObject.Style.EffectiveZoom;
+  case Source.Box of
+    Kw.kPaddingBox, Kw.kContentBox, Kw.kFillBox: Result := AnObject.SVG.ObjectBox;
+    Kw.kViewBox:
+      begin
+        Result := TRectF.Create(TPointF.Create(0, 0), ViewportOf(AnObject));
+        if UsesZoomedBox(AnObject) then
+          Result.Scale(Zoom);
+      end;
+  else
+    Result := StrokeBoxOf(AnObject);
+  end;
+end;
+
+function RoundedReferenceBox(AnObject: TLayoutObject; Box: TCSSValueID): TFloatRoundedRect;
+var
+  Border, Padding, Margins, Outsets: TPhysicalBoxStrut;
+  Whole: TPhysicalRect;
+  By: TOutsetsF;
+begin
+  if IsSVGChild(AnObject) then
+    Exit(TFloatRoundedRect.Create(ClipReferenceBox(AnObject)));
+  Whole := BorderBoxOf(AnObject, Border, Padding, Margins);
+  Result := RoundedBorder(AnObject.Style, Whole);
+  Outsets := OutsetsOf(Box, Border, Padding, Margins);
+  By := TOutsetsF.TLBR(Outsets.Top.ToFloat, Outsets.Left.ToFloat, Outsets.Bottom.ToFloat, Outsets.Right.ToFloat);
+  if Box = Kw.kMarginBox then
+    Result.OutsetWithCornerCorrection(By)
+  else
+    Result.Outset(By);
+end;
+
+{ --- shapes --- }
+
+type
+  TShapeMaker = record
+    Style: TComputedStyle;
+    Box: TRectF;
+    Scale: Single;
+    function LengthOf(Value: TCSSValue): TLength;
+    function Along(Value: TCSSValue; Whole: Single): Single;
+    function CenterAlong(Value: TCSSValue; Whole: Single): Single;
+    function CornerSize(Value: TCSSValuePair): TSizeF;
+    function EllipsePath(Value: TCSSBasicShapeEllipseValue): TSkPath;
+    function PolygonPath(Value: TCSSBasicShapePolygonValue): TSkPath;
+    function BoxPath(Value: TCSSBasicShapeBoxValue): TSkPath;
+    function PathOf(Value: TCSSValue): TSkPath;
+  end;
+
+function TShapeMaker.LengthOf(Value: TCSSValue): TLength;
+begin
+  Result := ComputedLength(Value, Style.EffectiveZoom);
+end;
+
+function TShapeMaker.Along(Value: TCSSValue; Whole: Single): Single;
+begin
+  Result := FloatValueForLength(LengthOf(Value), Whole);
+end;
+
+function TShapeMaker.CenterAlong(Value: TCSSValue; Whole: Single): Single;
+var
+  Word: TCSSValueID;
+  Offset: TLength;
+begin
+  Word := Kw.kTop;
+  Offset := TLength.FromPercent(0);
+  if Value = nil then
+    Word := Kw.kCenter
+  else if Value is TCSSIdentifierValue then
+    Word := TCSSIdentifierValue(Value).ValueID
+  else if Value is TCSSValuePair then
+  begin
+    Word := TCSSIdentifierValue(TCSSValuePair(Value).First).ValueID;
+    Offset := LengthOf(TCSSValuePair(Value).Second);
+  end
+  else
+    Offset := LengthOf(Value);
+  case Word of
+    Kw.kRight, Kw.kBottom: Offset := Offset.SubtractFromOneHundredPercent;
+    Kw.kCenter: Offset := TLength.FromPercent(50);
+  end;
+  Result := FloatValueForLength(Offset, Whole);
+end;
+
+function Hypotenuse(X, Y: Single): Single;
+begin
+  Result := Sqrt(Double(X) * X + Double(Y) * Y);
+end;
+
+function RadiusToCorner(const Center: TPointF; const Size: TSizeF; Closest: Boolean): Single;
+var
+  X, Y: Single;
+begin
+  X := Size.Width - Center.X;
+  Y := Size.Height - Center.Y;
+  if Closest then
+    Result := Hypotenuse(Min(Center.X, X), Min(Center.Y, Y))
+  else
+    Result := Hypotenuse(Max(Center.X, X), Max(Center.Y, Y));
+end;
+
+function TShapeMaker.EllipsePath(Value: TCSSBasicShapeEllipseValue): TSkPath;
+var
+  Center, Middle: TPointF;
+  RadiusX, RadiusY, Rest, RestY: Single;
+  Builder: TSkPathBuilder;
+
+  function WordOf(Radius: TCSSValue): TCSSValueID;
+  begin
+    if Radius = nil then
+      Result := Kw.kClosestSide
+    else if Radius is TCSSIdentifierValue then
+      Result := TCSSIdentifierValue(Radius).ValueID
+    else
+      Result := Kw.kInvalid;
+  end;
+
+  function OneRadius(Radius: TCSSValue; At, Whole: Single): Single;
+  begin
+    case WordOf(Radius) of
+      Kw.kClosestSide: Result := Min(Abs(At), Abs(Single(Whole - At)));
+      Kw.kFarthestSide: Result := Max(At, Abs(Single(Whole - At)));
+      Kw.kClosestCorner: Result := RadiusToCorner(Center, Box.Size, True);
+      Kw.kFarthestCorner: Result := RadiusToCorner(Center, Box.Size, False);
+    else
+      Result := Along(Radius, Whole);
+    end;
+  end;
+
+begin
+  Center := TPointF.Create(CenterAlong(Value.CenterX, Box.Width), CenterAlong(Value.CenterY, Box.Height));
+  if Value.IsCircle then
+  begin
+    Rest := Abs(Single(Box.Width - Center.X));
+    RestY := Abs(Single(Box.Height - Center.Y));
+    case WordOf(Value.RadiusX) of
+      Kw.kClosestSide: RadiusX := Min(Min(Abs(Center.X), Rest), Min(Abs(Center.Y), RestY));
+      Kw.kFarthestSide: RadiusX := Max(Max(Center.X, Rest), Max(Center.Y, RestY));
+      Kw.kClosestCorner: RadiusX := RadiusToCorner(Center, Box.Size, True);
+      Kw.kFarthestCorner: RadiusX := RadiusToCorner(Center, Box.Size, False);
+    else
+      RadiusX := Along(Value.RadiusX, Hypotenuse(Box.Width, Box.Height) / Single(Sqrt(2)));
+    end;
+    RadiusY := RadiusX;
+  end
+  else
+  begin
+    RadiusX := OneRadius(Value.RadiusX, Center.X, Box.Width);
+    RadiusY := OneRadius(Value.RadiusY, Center.Y, Box.Height);
+  end;
+  Middle := TPointF.Create((Center.X + Box.X) * Scale, (Center.Y + Box.Y) * Scale);
+  RadiusX := RadiusX * Scale;
+  RadiusY := RadiusY * Scale;
+  Builder.AddOval(TSkRect.MakeLTRB(Middle.X - RadiusX, Middle.Y - RadiusY, Middle.X + RadiusX, Middle.Y + RadiusY),
+    kSkPathCW, 1);
+  Result := Builder.Detach;
+end;
+
+const
+  { shorter than this nothing is made round }
+  kLeastRounding: Single = 0.5;
+  { from 1 to the next Double }
+  DoubleEpsilon = 2.220446049250313e-16;
+
+{ how round the corner between the lines from Before to Corner and from there to After can be }
+function CornerRadius(const Before, Corner, After: TPointF; Wanted: Single): Single;
+var
+  InX, InY, OutX, OutY, InLength, OutLength: Single;
+  Angle, HalfTan, Radius: Double;
+begin
+  Result := 0;
+  InX := Corner.X - Before.X;
+  InY := Corner.Y - Before.Y;
+  OutX := After.X - Corner.X;
+  OutY := After.Y - Corner.Y;
+  InLength := Hypotenuse(InX, InY);
+  OutLength := Hypotenuse(OutX, OutY);
+  if (Wanted <= 0) or (InLength <= kLeastRounding) or (OutLength <= kLeastRounding) then
+    Exit;
+  InX := InX / InLength;
+  InY := InY / InLength;
+  OutX := OutX / OutLength;
+  OutY := OutY / OutLength;
+  Angle := ArcCos(EnsureRange(-(Double(InX) * OutX + Double(InY) * OutY), -1, 1));
+  if (Angle <= DoubleEpsilon) or (Abs(Angle - Pi) <= DoubleEpsilon) then
+    Exit;
+  HalfTan := Tan(Angle / 2);
+  if HalfTan <= DoubleEpsilon then
+    Exit;
+  Radius := Min(Double(Wanted), Min(HalfTan * InLength * 0.5, HalfTan * OutLength * 0.5));
+  if Radius > DoubleEpsilon then
+    Result := Radius;
+end;
+
+function TShapeMaker.PolygonPath(Value: TCSSBasicShapePolygonValue): TSkPath;
+var
+  Builder: TSkPathBuilder;
+  Points: array of TPointF;
+  Radius, Own: Single;
+  I, Count: LongInt;
+  Before, After: TPointF;
+begin
+  if Value.IsEvenOdd then
+    Builder.FillType := kSkEvenOdd;
+  Count := Value.Count div 2;
+  if Count = 0 then
+    Exit(Builder.Detach);
+  SetLength(Points, Count);
+  for I := 0 to Count - 1 do
+    Points[I] := TPointF.Create(Single(Along(Value[2 * I], Box.Width) + Box.X) * Scale,
+      Single(Along(Value[2 * I + 1], Box.Height) + Box.Y) * Scale);
+  Radius := 0;
+  if Value.RoundingRadius <> nil then
+    Radius := Along(Value.RoundingRadius, 0) * Scale;
+  if (Radius <= kLeastRounding) or (Count < 3) then
+  begin
+    Builder.MoveTo(Points[0].X, Points[0].Y);
+    for I := 1 to Count - 1 do
+      Builder.LineTo(Points[I].X, Points[I].Y);
+  end
+  else
+  begin
+    Before := Points[Count - 1];
+    Builder.MoveTo(Single(0.5) * Before.X + Single(0.5) * Points[0].X, Single(0.5) * Before.Y
+      + Single(0.5) * Points[0].Y);
+    for I := 0 to Count - 1 do
+    begin
+      After := Points[(I + 1) mod Count];
+      Own := CornerRadius(Before, Points[I], After, Radius);
+      if Own > 0 then
+        Builder.ArcTo(TSkPoint.Make(Points[I].X, Points[I].Y), TSkPoint.Make(After.X, After.Y), Own)
+      else
+        Builder.LineTo(Points[I].X, Points[I].Y);
+      Before := Points[I];
+    end;
+  end;
+  Builder.Close;
+  Result := Builder.Detach;
+end;
+
+function TShapeMaker.CornerSize(Value: TCSSValuePair): TSizeF;
+begin
+  if Value = nil then
+    Exit(TSizeF.Create(0, 0));
+  Result := TSizeF.Create(Along(Value.First, Box.Width) * Scale, Along(Value.Second, Box.Height) * Scale);
+end;
+
+{ from the right or the bottom, for a place counted from the other side }
+function FromOtherSide(const Length: TLength; Whole: Single): Single;
+begin
+  Result := FloatValueForLength(Length.SubtractFromOneHundredPercent, Whole);
+end;
+
+function TShapeMaker.BoxPath(Value: TCSSBasicShapeBoxValue): TSkPath;
+var
+  Left, Top, Right, Bottom: Single;
+  Inset: TCSSBasicShapeInsetValue;
+  Rect: TCSSBasicShapeRectValue;
+  XYWH: TCSSBasicShapeXYWHValue;
+  R: TRectF;
+  Rounded: TFloatRoundedRect;
+  Builder: TSkPathBuilder;
+
+  function IsAuto(Side: TCSSValue): Boolean;
+  begin
+    Result := Side is TCSSIdentifierValue;
+  end;
+
+  function Near(Side: TCSSValue; Whole: Single): Single;
+  begin
+    Result := 0;
+    if not IsAuto(Side) then
+      Result := Along(Side, Whole);
+  end;
+
+  function Far(Side: TCSSValue; Whole: Single): Single;
+  begin
+    Result := 0;
+    if not IsAuto(Side) then
+      Result := FromOtherSide(LengthOf(Side), Whole);
+  end;
+
+begin
+  if Value is TCSSBasicShapeInsetValue then
+  begin
+    Inset := TCSSBasicShapeInsetValue(Value);
+    Left := Along(Inset.Left, Box.Width);
+    Top := Along(Inset.Top, Box.Height);
+    Right := Along(Inset.Right, Box.Width);
+    Bottom := Along(Inset.Bottom, Box.Height);
+  end
+  else if Value is TCSSBasicShapeRectValue then
+  begin
+    Rect := TCSSBasicShapeRectValue(Value);
+    Left := Near(Rect.Left, Box.Width);
+    Top := Near(Rect.Top, Box.Height);
+    Right := Far(Rect.Right, Box.Width);
+    Bottom := Far(Rect.Bottom, Box.Height);
+  end
+  else
+  begin
+    XYWH := TCSSBasicShapeXYWHValue(Value);
+    Left := Along(XYWH.X, Box.Width);
+    Top := Along(XYWH.Y, Box.Height);
+    Right := Box.Width - Single(Left + Along(XYWH.Width, Box.Width));
+    Bottom := Box.Height - Single(Top + Along(XYWH.Height, Box.Height));
+  end;
+  R := TRectF.Create(Single(Left + Box.X) * Scale, Single(Top + Box.Y) * Scale,
+    Max(Single(Single(Box.Width - Left) - Right), Single(0)) * Scale,
+    Max(Single(Single(Box.Height - Top) - Bottom), Single(0)) * Scale);
+  Rounded := TFloatRoundedRect.Create(R, TCornerRadii.Create(CornerSize(Value.TopLeftRadius),
+    CornerSize(Value.TopRightRadius), CornerSize(Value.BottomLeftRadius), CornerSize(Value.BottomRightRadius)));
+  Rounded.ConstrainRadii;
+  Builder.AddRRect(Rounded.ToSkRRect, kSkPathCW, 0);
+  Result := Builder.Detach;
+end;
+
+function TShapeMaker.PathOf(Value: TCSSValue): TSkPath;
+begin
+  if Value is TCSSBasicShapeEllipseValue then
+    Result := EllipsePath(TCSSBasicShapeEllipseValue(Value))
+  else if Value is TCSSBasicShapePolygonValue then
+    Result := PolygonPath(TCSSBasicShapePolygonValue(Value))
+  else if Value is TCSSBasicShapeBoxValue then
+    Result := BoxPath(TCSSBasicShapeBoxValue(Value))
+  else
+    Result := Default(TSkPath);
+end;
+
+{ in the space of Owner }
+function PathOfShape(Shape: TCSSValue; Style: TComputedStyle; const Box: TRectF; Owner: TLayoutObject): TSkPath;
+var
+  Maker: TShapeMaker;
+begin
+  Maker.Style := Style;
+  Maker.Box := Box;
+  Maker.Scale := 1;
+  if not UsesZoomedBox(Owner) then
+  begin
+    Maker.Box.Scale(Owner.Style.EffectiveZoom);
+    Maker.Scale := Single(1) / Owner.Style.EffectiveZoom;
+  end;
+  Result := Maker.PathOf(Shape);
+end;
+
+{ --- clipPath --- }
+
+type
+  TClipStrategy = (kNoClip, kMaskClip, kPathClip);
+
+function IsUse(AnObject: TLayoutObject): Boolean;
+begin
+  Result := (AnObject.Element <> nil) and AnObject.Element.IsSVGElement
+    and (AnObject.Element.TagQName.Impl.SVGTag = kSVGUseTag);
+end;
+
+function StrategyFor(Child: TLayoutObject): TClipStrategy;
+begin
+  Result := kNoClip;
+  if Child.SVG = nil then
+    Exit;
+  if IsUse(Child) then
+  begin
+    { only if it stands for a shape or a text itself }
+    if (Child.FirstChild <> nil) and not IsUse(Child.FirstChild) then
+      Result := StrategyFor(Child.FirstChild);
+  end
+  else if Child.Style.Visibility = Kw.kVisible then
+    case Child.SVG.Kind of
+      TSVGKind.kShape: Result := kPathClip;
+      TSVGKind.kText: Result := kMaskClip;
+    end;
+  if (Result = kPathClip) and HasClipPath(Child.Style) then
+    Result := kMaskClip;
+end;
+
+function ContributesToClip(Child: TLayoutObject): Boolean;
+begin
+  Result := StrategyFor(Child) <> kNoClip;
+end;
+
+function PathOfChild(Child: TLayoutObject): TSkPath;
+begin
+  if IsUse(Child) then
+    Result := PathOfChild(Child.FirstChild)
+  else
+  begin
+    Result := Child.SVG.Path;
+    if Child.Style.ClipRule = Kw.kEvenodd then
+      Result.FillType := kSkEvenOdd
+    else
+      Result.FillType := kSkWinding;
+  end;
+  Result := Result.Transform(Child.SVG.LocalTransform.ToSkMatrix);
+end;
+
+{ all that is in it, as one path }
+function ContentPath(Clipper: TLayoutObject; out Path: TSkPath): Boolean;
+var
+  Child: TLayoutObject;
+begin
+  Path := Default(TSkPath);
+  Result := False;
+  Child := Clipper.FirstChild;
+  while Child <> nil do
+  begin
+    case StrategyFor(Child) of
+      kMaskClip: Exit;
+      kPathClip:
+        if Path.IsEmpty then
+          Path := PathOfChild(Child)
+        else if not PathOfChild(Child).IsEmpty then
+          Exit;
+    end;
+    Child := Child.NextSibling;
+  end;
+  Result := True;
+end;
+
+function IsOfBox(Clipper: TLayoutObject): Boolean;
+begin
+  Result := SVGAttribute(Clipper.Element, kSVGClipPathUnitsAttr) = 'objectBoundingBox';
+end;
+
+function OwnTransform(Clipper: TLayoutObject; const Box: TRectF): TAffineTransform;
+begin
+  Result := Clipper.SVG.LocalTransform;
+  if IsOfBox(Clipper) then
+  begin
+    Result.Translate(Box.X, Box.Y);
+    Result.Scale(Box.Width, Box.Height);
+  end;
+end;
+
+function ClipContentTransform(Clipper: TLayoutObject; const Box: TRectF; Owner: TLayoutObject): TAffineTransform;
+begin
+  Result := TAffineTransform.Identity;
+  if not IsOfBox(Clipper) and UsesZoomedBox(Owner) then
+  begin
+    if not IsSVGChild(Owner) then
+      Result.Translate(Box.X, Box.Y);
+    Result.Scale(Owner.Style.EffectiveZoom);
+  end;
+  Result.PreConcat(OwnTransform(Clipper, Box));
+end;
+
+function PathToRoundedRect(const Path: TSkPath; out R: TFloatRoundedRect): Boolean;
+var
+  Rect: TSkRect;
+  Rounded: TSkRRect;
+begin
+  Result := True;
+  if Path.IsRect(Rect) then
+    R := TFloatRoundedRect.Create(ToRectF(Rect))
+  else if Path.IsRRect(Rounded) then
+    R := TFloatRoundedRect.Create(Rounded)
+  else if Path.IsOval(Rect) then
+    R := TFloatRoundedRect.Create(TSkRRect.MakeOval(Rect))
+  else
+    Result := False;
+end;
+
+{ what the clip-path of Asker leaves of Owner }
+function PathFor(Asker, Owner: TLayoutObject; const Reference: TRectF; const Offset: TVector2dF; out Path: TSkPath):
+  Boolean;
+var
+  Source: TClipSource;
+  Clipper: TLayoutObject;
+  Box: TFloatRoundedRect;
+  Builder: TSkPathBuilder;
+  M: TAffineTransform;
+begin
+  Result := True;
+  Source := SourceOf(Asker);
+  if Source.Shape <> nil then
+  begin
+    Path := PathOfShape(Source.Shape, Owner.Style, Reference, Owner);
+    if not Offset.IsZero then
+      Path := Path.Offset(Offset.X, Offset.Y);
+    Exit;
+  end;
+  if Source.IsBoxOnly then
+  begin
+    Box := RoundedReferenceBox(Owner, Source.Box);
+    Box.Move(Offset);
+    Builder.AddRRect(Box.ToSkRRect, kSkPathCW, 0);
+    Path := Builder.Detach;
+    Exit;
+  end;
+  Clipper := ClipperOf(Asker);
+  if (Clipper = nil) or HasClipPath(Clipper.Style) or not ContentPath(Clipper, Path) then
+    Exit(False);
+  M := TAffineTransform.Translation(Offset.X, Offset.Y)
+    * ClipContentTransform(Clipper, Reference, Owner);
+  if not M.IsIdentity then
+    Path := Path.Transform(M.ToSkMatrix);
+end;
+
+function PathOfClip(AnObject: TLayoutObject; const Offset: TVector2dF; out Path: TSkPath): Boolean;
+begin
+  Result := PathFor(AnObject, AnObject, ClipReferenceBox(AnObject), Offset, Path);
+end;
+
+function PathOfNestedClip(Clipper: TLayoutObject; const Box: TRectF; Owner: TLayoutObject; out Path: TSkPath): Boolean;
+begin
+  Result := PathFor(Clipper, Owner, Box, TVector2dF.Create(0, 0), Path);
+end;
+
+function ClipPathBounds(AnObject: TLayoutObject; out Bounds: TRectF): Boolean;
+var
+  Source: TClipSource;
+  Box: TRectF;
+  Clipper, Child: TLayoutObject;
+begin
+  Result := False;
+  if not HasClipPath(AnObject.Style) then
+    Exit;
+  Source := SourceOf(AnObject);
+  Box := ClipReferenceBox(AnObject);
+  if Source.IsUrl then
+  begin
+    Clipper := ClipperOf(AnObject);
+    if Clipper = nil then
+      Exit;
+    Bounds := TRectF.Create(0, 0, 0, 0);
+    Child := Clipper.FirstChild;
+    while Child <> nil do
+    begin
+      if ContributesToClip(Child) then
+        Bounds.Union(Child.SVG.ToParent.MapRect(Child.SVG.DecoratedBox));
+      Child := Child.NextSibling;
+    end;
+    Bounds := OwnTransform(Clipper, Box).MapRect(Bounds);
+    if UsesZoomedBox(AnObject) and not IsOfBox(Clipper) then
+    begin
+      Bounds.Scale(AnObject.Style.EffectiveZoom);
+      if not IsSVGChild(AnObject) then
+        Bounds.Offset(Box.X, Box.Y);
+    end;
+  end
+  else if Source.IsBoxOnly then
+    Bounds := Box
+  else
+    Bounds := ToRectF(PathOfShape(Source.Shape, AnObject.Style, Box, AnObject).TightBounds);
+  Bounds.Intersect(TRectF.Create(InfiniteIntRect));
+  Result := True;
+end;
+
+end.

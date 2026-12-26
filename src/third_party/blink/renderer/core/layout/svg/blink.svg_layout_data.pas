@@ -30,6 +30,8 @@ type
     kRoot);
   TSVGKinds = set of TSVGKind;
 
+  TSVGCycleState = (kUnknown, kChecking, kNone, kFound);
+
   TSVGGeometry = (kEmpty, kPath, kLine, kRectangle, kRoundedRectangle, kEllipse, kCircle);
 
   TSVGLayoutData = class(TGarbageCollected)
@@ -40,6 +42,8 @@ type
 
     { --- from here on it is found out by the layout }
     IsLaidOut, IsInLayout: Boolean;
+    { does a resource need itself, by way of others? }
+    Cycle: TSVGCycleState;
     { of the property transform, with x and y of a use }
     LocalTransform: TAffineTransform;
     { with the view box also: from what is in it to its parent. Of the root it is to its border box }

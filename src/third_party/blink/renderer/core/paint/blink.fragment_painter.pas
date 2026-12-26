@@ -8,7 +8,7 @@
     of the window;
   - boxes are in one piece, never spread over several pages or columns;
   - no selection, no caret, no scrollbars, no links for printing, no colours forced by the system;
-  - masks, clip-path, filters, SVG and MathML are not there yet. }
+  - filters and MathML are not there yet. }
 unit blink.fragment_painter;
 
 {$mode delphi}{$H+}
@@ -25,11 +25,13 @@ implementation
 
 uses
   gfx.geometry, gfx.transform, skia.blend_mode, cc.paint_op_buffer, blink.background_geometry, blink.box_border_painter,
-  blink.box_painter,
-  blink.box_decoration_painter, blink.color, blink.computed_style, blink.css_value_keywords, blink.fill_layer,
+  blink.box_painter, blink.box_decoration_painter, blink.color, blink.computed_style, blink.css_value,
+  blink.css_value_keywords, blink.fill_layer,
   blink.font_metrics, blink.graphics_context, blink.layout_geometry, blink.layout_style, blink.layout_unit,
-  blink.outline_painter, blink.paint_layer, blink.paint_property_builder, blink.paint_property_nodes,
-  blink.replaced_painter, blink.text_direction, blink.text_painter;
+  blink.nine_piece_image_painter, blink.outline_painter, blink.paint_layer, blink.paint_property_builder,
+  blink.paint_property_nodes,
+  blink.replaced_painter, blink.svg_layout, blink.svg_layout_data, blink.svg_painter, blink.text_direction,
+  blink.text_painter;
 
 type
   Kw = TCSSValueID;
@@ -51,9 +53,14 @@ type
     FMaskBox: TPhysicalBoxFragment;
     FMaskItem: LongInt;
     FMaskOffset: TPhysicalOffset;
+    FSVG: TSVGPainter;
+    { whose mask is drawn }
+    FMasked: TLayoutObject;
     procedure BeginItem;
     procedure EndItem(const VisualRect: TRect);
     procedure PaintTextMask(const MaskRect: TRect);
+    procedure PaintSVGMask(Url: TCSSValue; const Box: TRectF; Zoom: Single; Composite: TSkBlendMode;
+      AppliesType: Boolean);
     procedure SetViewportFor(Box: TLayoutObject; Style: TComputedStyle);
 
     procedure Paint(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase);
@@ -71,6 +78,7 @@ type
       const Offset, ParentOffset: TPhysicalOffset);
     procedure PaintInlineBox(Container: TPhysicalBoxFragment; Index: LongInt; Phase: TPaintPhase;
       const Offset: TPhysicalOffset);
+    function PieceOf(Container: TPhysicalBoxFragment; Index: LongInt; const Offset: TPhysicalOffset): TInlinePiece;
     procedure PaintInlineDecorations(Container: TPhysicalBoxFragment; Index: LongInt; const Offset: TPhysicalOffset);
     procedure PaintInlineOutline(Container: TPhysicalBoxFragment; Index: LongInt; const Offset: TPhysicalOffset);
     procedure PaintFloats(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase);
@@ -80,6 +88,8 @@ type
     procedure PaintViewBackground(Fragment: TPhysicalBoxFragment);
     procedure PaintLayer(Layer: TPaintLayer);
     procedure PaintLayerInPhase(Layer: TPaintLayer; Phase: TPaintPhase);
+    procedure PaintLayerInSVG(Layer: TPaintLayer; Artifact: TPaintArtifact);
+    procedure PaintMask(Data: TObjectPaint);
   end;
 
 function ForDescendants(Phase: TPaintPhase): TPaintPhase;
@@ -140,6 +150,16 @@ begin
     PaintItems(FMaskBox, FMaskItem + 1, FMaskItem + Item.DescendantsCount, kTextClipPhase, FMaskOffset,
       Item.Rect.Offset);
   end;
+end;
+
+procedure TPagePainter.PaintSVGMask(Url: TCSSValue; const Box: TRectF; Zoom: Single; Composite: TSkBlendMode;
+  AppliesType: Boolean);
+var
+  Masker: TLayoutObject;
+begin
+  Masker := ResourceOfUrl(Url, FMasked, TSVGKind.kMasker);
+  if Masker <> nil then
+    FSVG.DrawMasker(FContext, Masker, Box, Zoom, Composite, AppliesType);
 end;
 
 { where the window is, for a background that does not move with the page }
@@ -304,7 +324,8 @@ var
   Rects: TOutlineRects;
 begin
   if (FContext <> nil) or not (Phase in [kBlockBackgroundPhase, kSelfBlockBackgroundPhase, kForegroundPhase,
-    kOutlinePhase, kSelfOutlinePhase]) or (Fragment.Style.Visibility <> Kw.kVisible) then
+    kOutlinePhase, kSelfOutlinePhase]) or (Fragment.Style.Visibility <> Kw.kVisible)
+    and not ((Phase = kForegroundPhase) and (Fragment.LayoutObject is TLayoutSVGRoot)) then
     Exit;
   Data := PaintOf(Fragment.LayoutObject);
   Before := FArtifact.State;
@@ -325,7 +346,15 @@ begin
         PaintOutlineOf(Rects, Fragment.Style);
       end;
   else
-    if NeedsPaintReplaced(Fragment, FImages, Data.PaintOffset, VisualRect) then
+    if Fragment.LayoutObject is TLayoutSVGRoot then
+    begin
+      if not ToPixelSnappedRect(TPhysicalRect.Create(Data.PaintOffset, Fragment.Size)).IsEmpty then
+      begin
+        FArtifact.State := Data.Contents;
+        FSVG.PaintRoot(Fragment.LayoutObject);
+      end;
+    end
+    else if NeedsPaintReplaced(Fragment, FImages, Data.PaintOffset, VisualRect) then
     begin
       FArtifact.State := Data.Contents;
       BeginItem;
@@ -524,19 +553,18 @@ begin
     PaintInlineOutline(Container, Index, Offset);
 end;
 
-procedure TPagePainter.PaintInlineDecorations(Container: TPhysicalBoxFragment; Index: LongInt;
-  const Offset: TPhysicalOffset);
+function TPagePainter.PieceOf(Container: TPhysicalBoxFragment; Index: LongInt; const Offset: TPhysicalOffset):
+  TInlinePiece;
 var
   Item, Other: TFragmentItem;
   Style: TComputedStyle;
-  Piece: TInlinePiece;
   Before, After, Size: TLayoutUnit;
   I: LongInt;
 
   { all pieces side by side, with Start before this one }
-  function StripFrom(const Start: TLayoutUnit): TPhysicalRect;
+  function StripFrom(const Rect: TPhysicalRect; const Start: TLayoutUnit): TPhysicalRect;
   begin
-    Result := Piece.Rect;
+    Result := Rect;
     if Style.IsHorizontalWritingMode then
     begin
       Result.Left := Result.Left - Start;
@@ -552,23 +580,21 @@ var
 begin
   Item := Container.Items.Items[Index];
   Style := Item.Style;
-  if (Style.Visibility <> Kw.kVisible) or Item.Box.IsOpaque or not Style.HasBoxDecorationBackground then
-    Exit;
-  Piece.Style := Style;
-  Piece.Border := Item.Box.Border;
-  Piece.Padding := Item.Box.Padding;
-  Piece.Rect := TPhysicalRect.Create(Offset + Item.Rect.Offset, Item.Box.Size);
-  Piece.Sides := SidesOf(Item.Box);
+  Result.Style := Style;
+  Result.Border := Item.Box.Border;
+  Result.Padding := Item.Box.Padding;
+  Result.Rect := TPhysicalRect.Create(Offset + Item.Rect.Offset, Item.Box.Size);
+  Result.Sides := SidesOf(Item.Box);
   { its background goes on from one line to the next }
   Before := LayoutUnit(0);
   After := LayoutUnit(0);
-  Piece.HasOthers := False;
+  Result.HasOthers := False;
   for I := 0 to High(Container.Items.Items) do
   begin
     Other := Container.Items.Items[I];
     if (Other.LayoutObject <> Item.LayoutObject) or (Other = Item) or (Other.Box = nil) then
       Continue;
-    Piece.HasOthers := True;
+    Result.HasOthers := True;
     if Style.IsHorizontalWritingMode then
       Size := Other.Box.Size.Width
     else
@@ -578,12 +604,26 @@ begin
     else
       After := After + Size;
   end;
-  Piece.HasOthers := Piece.HasOthers and (Style.BoxDecorationBreak <> Kw.kClone);
-  Piece.BorderStrip := StripFrom(Before);
+  Result.HasOthers := Result.HasOthers and (Style.BoxDecorationBreak <> Kw.kClone);
+  Result.BorderStrip := StripFrom(Result.Rect, Before);
   if Style.GetDirection = TTextDirection.kLtr then
-    Piece.Strip := Piece.BorderStrip
+    Result.Strip := Result.BorderStrip
   else
-    Piece.Strip := StripFrom(After);
+    Result.Strip := StripFrom(Result.Rect, After);
+end;
+
+procedure TPagePainter.PaintInlineDecorations(Container: TPhysicalBoxFragment; Index: LongInt;
+  const Offset: TPhysicalOffset);
+var
+  Item: TFragmentItem;
+  Style: TComputedStyle;
+  Piece: TInlinePiece;
+begin
+  Item := Container.Items.Items[Index];
+  Style := Item.Style;
+  if (Style.Visibility <> Kw.kVisible) or Item.Box.IsOpaque or not Style.HasBoxDecorationBackground then
+    Exit;
+  Piece := PieceOf(Container, Index, Offset);
   SetViewportFor(Item.LayoutObject, Style);
   FMaskBox := Container;
   FMaskItem := Index;
@@ -853,6 +893,74 @@ begin
     PaintLayer(Layer.NormalFlow[I]);
   for I := 0 to High(Layer.Positive) do
     PaintLayer(Layer.Positive[I]);
+  if Data.Mask <> nil then
+    if (Layer.LayoutObject.SVG <> nil) and (Layer.LayoutObject.SVG.Kind = TSVGKind.kForeignObject) then
+      FSVG.PaintMask(Layer.LayoutObject)
+    else
+      PaintMask(Data);
+  if Data.ClipPathMask <> nil then
+    FSVG.PaintClipPathMask(Layer.LayoutObject);
+end;
+
+{ what lies on it and is not opaque lets nothing through }
+procedure TPagePainter.PaintMask(Data: TObjectPaint);
+var
+  Own: TPropertyState;
+  Rect: TPhysicalRect;
+  Items: TFragmentItems;
+  Piece: TInlinePiece;
+  I: LongInt;
+
+  procedure Finish(const Place: TPhysicalRect);
+  var
+    Outer: TPhysicalRect;
+  begin
+    Outer := Place;
+    Outer.Expand(MaskBoxImageOutsets(Data.LayoutObject.Style));
+    EndItem(UnionRects(BoxVisualRect(Place, Data.LayoutObject.Style), gfx.geometry.ToEnclosingRect(Outer.ToRectF)));
+  end;
+
+begin
+  if Data.LayoutObject.Style.Visibility <> Kw.kVisible then
+    Exit;
+  Own := Data.State;
+  Own.Clip := Data.Mask.OutputClip;
+  Own.Effect := Data.Mask;
+  FArtifact.State := Own;
+  FMasked := Data.LayoutObject;
+  if Data.Fragment <> nil then
+  begin
+    Rect := TPhysicalRect.Create(Data.PaintOffset, Data.Fragment.Size);
+    BeginItem;
+    FDecorations.PaintMask(Data.Fragment, Rect);
+    Finish(Rect);
+    Exit;
+  end;
+  Items := Data.Container.Items;
+  for I := 0 to High(Items.Items) do
+    if (Items.Items[I].LayoutObject = Data.LayoutObject) and (Items.Items[I].Box <> nil) then
+    begin
+      Piece := PieceOf(Data.Container, I, Data.PaintOffset);
+      BeginItem;
+      FDecorations.PaintInlineMask(Piece);
+      Finish(Piece.Rect);
+    end;
+end;
+
+{ a foreignObject, perhaps in the middle of something else }
+procedure TPagePainter.PaintLayerInSVG(Layer: TPaintLayer; Artifact: TPaintArtifact);
+var
+  Outer: TPaintArtifact;
+  OuterContext: TPaintRecorder;
+begin
+  Outer := FArtifact;
+  OuterContext := FContext;
+  FArtifact := Artifact;
+  FContext := nil;
+  PaintLayer(Layer);
+  FArtifact := Outer;
+  FContext := OuterContext;
+  FDecorations.Context := OuterContext;
 end;
 
 procedure PaintPage(View: TLayoutView; Fragment: TPhysicalBoxFragment; Images: TImageLoader; Artifact: TPaintArtifact);
@@ -870,8 +978,12 @@ begin
       Painter.FArtifact := Artifact;
       Painter.FDecorations := TBoxDecorationPainter.Create(Images);
       Painter.FDecorations.OnPaintText := Painter.PaintTextMask;
+      Painter.FDecorations.OnPaintSVGMask := Painter.PaintSVGMask;
+      Painter.FSVG := TSVGPainter.Create(Images, Artifact);
+      Painter.FSVG.OnPaintLayer := Painter.PaintLayerInSVG;
       Painter.PaintLayer(Layers.Root);
     finally
+      Painter.FSVG.Free;
       Painter.FDecorations.Free;
       Painter.Free;
     end;

@@ -47,7 +47,7 @@ type
     LoadF32, StoreF32, ColorBurn, ColorDodge, SoftLight, Hue, Saturation, Color, Luminosity,
     Matrix3x3, Matrix3x4, Matrix4x5, Parametric, Gamma,
     CssLabToXYZ, CssOklabToLinearSRGB, CssHCLToLab,
-    CssHSLToSRGB, CssHWBToSRGB, ByteTables,
+    CssHSLToSRGB, CssHWBToSRGB, ByteTables, Luma,
     MirrorX, RepeatX, MirrorY, RepeatY, NegateX,
     BilinearSetup, BilinearNX, BilinearPX, BilinearNY, BilinearPY, Accumulate,
     BicubicSetup, BicubicN3X, BicubicN1X, BicubicP1X, BicubicP3X,

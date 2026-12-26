@@ -1439,6 +1439,21 @@ begin
   end;
 end;
 
+{ the colour filter of masks }
+procedure Luma(var S: TSkHighState; Context: Pointer);
+var I: LongInt;
+begin
+  for I := 0 to S.Count - 1 do
+  begin
+    S.A[I] := S.R[I] * Single(0.2126) + S.G[I] * Single(0.7152) + S.B[I] * Single(0.0722);
+    if S.A[I] < 0 then S.A[I] := 0
+    else if S.A[I] > 1 then S.A[I] := 1;
+    S.R[I] := 0;
+    S.G[I] := 0;
+    S.B[I] := 0;
+  end;
+end;
+
 procedure ByteTables(var S: TSkHighState; Context: Pointer);
 var I: LongInt; T: PSkTablesContext;
 begin
@@ -1705,7 +1720,7 @@ const
     @Unpremul, @UnpremulPolar, @Dither, @LoadF32, @StoreF32, @ColorBurn, @ColorDodge,
     @SoftLight, @Hue, @Saturation, @ColorStage, @Luminosity, @Matrix3x3, @Matrix3x4, @Matrix4x5,
     @Parametric, @Gamma, @CssLabToXYZ, @CssOklabToLinearSRGB, @CssHCLToLab,
-    @CssHSLToSRGB, @CssHWBToSRGB, @ByteTables, @MirrorX, @RepeatX, @MirrorY,
+    @CssHSLToSRGB, @CssHWBToSRGB, @ByteTables, @Luma, @MirrorX, @RepeatX, @MirrorY,
     @RepeatY, @NegateX, @BilinearSetup, @BilinearNX, @BilinearPX, @BilinearNY, @BilinearPY,
     @Accumulate, @BicubicSetup, @BicubicN3X, @BicubicN1X, @BicubicP1X, @BicubicP3X, @BicubicN3Y,
     @BicubicN1Y, @BicubicP1Y, @BicubicP3Y, @BicubicClampN32, @BilerpClampN32, @MipmapLinearInit,

@@ -15,7 +15,7 @@ interface
 uses
   gfx.geometry, blink.color, blink.computed_style, blink.background_geometry, blink.box_border_painter,
   blink.box_painter, blink.fill_layer, blink.image_resource, blink.layout_geometry, blink.layout_object,
-  blink.layout_result, blink.layout_unit, blink.table_types, cc.paint_op_buffer;
+  blink.layout_result, blink.layout_unit, blink.nine_piece_image_painter, blink.table_types, cc.paint_op_buffer;
 
 type
   { an inline box in one of its lines }
@@ -44,6 +44,8 @@ type
       const PartRect: TPhysicalRect);
     procedure PaintIntoCell(Cell: TPhysicalBoxFragment; const Offset: TPhysicalOffset; Part: TLayoutObject;
       const PartRect: TPhysicalRect);
+    procedure PaintPieceLayers(var Background: TBoxBackground; const Piece: TInlinePiece);
+    procedure PaintPieceImage(const Image: TNinePieceImage; const Piece: TInlinePiece);
     procedure PaintFieldset(Fieldset: TPhysicalBoxFragment; const Rect: TPhysicalRect);
     function BleedOf(Style: TComputedStyle; const Layers: TFillLayers; HasBorder, IsAlwaysClipped: Boolean):
       TBleedAvoidance;
@@ -55,11 +57,15 @@ type
     HasViewport: Boolean;
     Viewport: TPhysicalRect;
     OnPaintText: TPaintTextMask;
+    OnPaintSVGMask: TPaintSVGMask;
     constructor Create(Images: TImageLoader);
     { is there anything? }
     function NeedsPaint(Fragment: TPhysicalBoxFragment): Boolean;
     procedure Paint(Fragment: TPhysicalBoxFragment; const Rect: TPhysicalRect);
     procedure PaintInline(const Piece: TInlinePiece);
+    { what their masks leave }
+    procedure PaintMask(Fragment: TPhysicalBoxFragment; const Rect: TPhysicalRect);
+    procedure PaintInlineMask(const Piece: TInlinePiece);
     { the borders that the cells of a table share. Offset is that of the table }
     procedure PaintCollapsedBorders(Table: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
     function LayersOf(Style: TComputedStyle): TFillLayers;
@@ -74,8 +80,7 @@ implementation
 
 uses
   blink.css_value_keywords, blink.graphics_context, blink.layout_style, blink.length_utils,
-  blink.nine_piece_image_painter, blink.outline_painter,
-  blink.paint_layer, blink.style_color, blink.table_borders, blink.writing_mode;
+  blink.outline_painter, blink.paint_layer, blink.style_color, blink.table_borders, blink.writing_mode;
 
 type
   Kw = TCSSValueID;
@@ -257,82 +262,17 @@ end;
 
 { --- inline boxes }
 
-procedure TBoxDecorationPainter.PaintInline(const Piece: TInlinePiece);
-var
-  Background: TBoxBackground;
-  I: LongInt;
-  Image: TNinePieceImage;
-  Outsets: TPhysicalBoxStrut;
-  R: TPhysicalRect;
-begin
-  if HasShadow(Piece.Style) then
-    PaintNormalBoxShadow(Context, Piece.Rect, Piece.Style, Piece.Sides);
-  Background := TBoxBackground.Create(Context, Piece.Style,
-    TBackgroundContext.Create(Piece.Style, Piece.Border, Piece.Padding));
-  Background.Geometry.IsBlockBackground := False;
-  Background.Geometry.HasViewport := HasViewport;
-  Background.Geometry.Viewport := Viewport;
-  Background.Layers := LayersOf(Piece.Style);
-  Background.Color := BackgroundColorOf(Piece.Style);
-  Background.OnPaintText := OnPaintText;
-  Background.PieceSize := Piece.Rect.Size;
-  for I := High(Background.Layers) downto 0 do
-    if Piece.HasOthers and (Background.Layers[I].Image.CanRender or HasBorderRadius(Piece.Style)) then
-    begin
-      Context.Save;
-      Context.Clip(ToPixelSnappedRect(Piece.Rect));
-      Background.HasMultipleBoxes := True;
-      Background.PaintLayer(Background.Layers[I], Piece.Strip);
-      Context.Restore;
-    end
-    else
-    begin
-      Background.HasMultipleBoxes := False;
-      Background.PaintLayer(Background.Layers[I], Piece.Rect);
-    end;
-  if HasShadow(Piece.Style) then
-    PaintInsetBoxShadow(Context, Piece.Rect, Piece.Style, Piece.Sides);
-  if not Piece.Style.HasBorderDecoration then
-    Exit;
-  Image := TNinePieceImage.BorderOf(Piece.Style, FImages);
-  if not Piece.HasOthers or not Image.CanRender then
-  begin
-    PaintBorderOrImage(Context, Piece.Rect, Piece.Style, FImages, kBleedNone, Piece.Sides);
-    Exit;
-  end;
-  { a part of what goes around the whole strip }
-  Outsets := Image.Outsets;
-  if not (kTopSide in Piece.Sides) then
-    Outsets.Top := LayoutUnit(0);
-  if not (kRightSide in Piece.Sides) then
-    Outsets.Right := LayoutUnit(0);
-  if not (kBottomSide in Piece.Sides) then
-    Outsets.Bottom := LayoutUnit(0);
-  if not (kLeftSide in Piece.Sides) then
-    Outsets.Left := LayoutUnit(0);
-  R := Piece.Rect;
-  R.Expand(Outsets);
-  Context.Save;
-  Context.Clip(ToPixelSnappedRect(R));
-  Image.Paint(Context, Piece.BorderStrip);
-  Context.Restore;
-end;
-
-{ --- fieldsets }
-
-procedure TBoxDecorationPainter.PaintFieldset(Fieldset: TPhysicalBoxFragment; const Rect: TPhysicalRect);
+{ the border goes through the middle of the legend. CutOut: where the legend is instead of it }
+function FieldsetOutsets(Fieldset: TPhysicalBoxFragment; out CutOut: TPhysicalRect): TPhysicalBoxStrut;
 var
   Style: TComputedStyle;
-  Legend, CutOut, Rest: TPhysicalRect;
+  Legend: TPhysicalRect;
   Mode: TWritingDirectionMode;
   Outsets: TPhysicalBoxStrut;
   Relative, Offset: TLogicalOffset;
   Size: TPhysicalSize;
   LegendSize, BorderSize, Excess: TLayoutUnit;
   Converter: TWritingModeConverter;
-  Background: TBoxBackground;
-  Layers: TFillLayers;
-  Bleed: TBleedAvoidance;
 begin
   Style := Fieldset.Style;
   Mode := Style.GetWritingDirection;
@@ -353,7 +293,6 @@ begin
     Offset.BlockOffset := Offset.BlockOffset - Relative.BlockOffset;
     Legend.Offset := Converter.ToPhysical(Offset, Legend.Size);
   end;
-  { the border goes through the middle of the legend }
   Outsets := Default(TPhysicalBoxStrut);
   if Style.IsHorizontalWritingMode then
   begin
@@ -385,6 +324,142 @@ begin
     if Mode.IsFlippedBlocks then
       CutOut.Left := Fieldset.Size.Width - LegendSize;
   end;
+  Result := Outsets;
+end;
+
+procedure TBoxDecorationPainter.PaintPieceLayers(var Background: TBoxBackground; const Piece: TInlinePiece);
+var
+  I: LongInt;
+
+  procedure PaintOne(const Rect: TPhysicalRect);
+  begin
+    if Background.Layers[I].IsMask then
+      Background.PaintMaskLayer(Background.Layers[I], Rect)
+    else
+      Background.PaintLayer(Background.Layers[I], Rect);
+  end;
+
+begin
+  for I := High(Background.Layers) downto 0 do
+    if Piece.HasOthers and (Background.Layers[I].Image.CanRender or HasBorderRadius(Piece.Style)) then
+    begin
+      Context.Save;
+      Context.Clip(ToPixelSnappedRect(Piece.Rect));
+      Background.HasMultipleBoxes := True;
+      PaintOne(Piece.Strip);
+      Context.Restore;
+    end
+    else
+    begin
+      Background.HasMultipleBoxes := False;
+      PaintOne(Piece.Rect);
+    end;
+end;
+
+{ if it has others, then a part of what goes around the whole strip }
+procedure TBoxDecorationPainter.PaintPieceImage(const Image: TNinePieceImage; const Piece: TInlinePiece);
+var
+  Outsets: TPhysicalBoxStrut;
+  R: TPhysicalRect;
+begin
+  if not Piece.HasOthers then
+  begin
+    Image.Paint(Context, Piece.Rect, Piece.Sides);
+    Exit;
+  end;
+  Outsets := Image.Outsets;
+  if not (kTopSide in Piece.Sides) then
+    Outsets.Top := LayoutUnit(0);
+  if not (kRightSide in Piece.Sides) then
+    Outsets.Right := LayoutUnit(0);
+  if not (kBottomSide in Piece.Sides) then
+    Outsets.Bottom := LayoutUnit(0);
+  if not (kLeftSide in Piece.Sides) then
+    Outsets.Left := LayoutUnit(0);
+  R := Piece.Rect;
+  R.Expand(Outsets);
+  Context.Save;
+  Context.Clip(ToPixelSnappedRect(R));
+  Image.Paint(Context, Piece.BorderStrip);
+  Context.Restore;
+end;
+
+procedure TBoxDecorationPainter.PaintMask(Fragment: TPhysicalBoxFragment; const Rect: TPhysicalRect);
+var
+  Background: TBoxBackground;
+  Place, CutOut: TPhysicalRect;
+  Image: TNinePieceImage;
+begin
+  Place := Rect;
+  if Fragment.IsFieldsetContainer then
+    Place.Contract(FieldsetOutsets(Fragment, CutOut));
+  Background := TBoxBackground.Create(Context, Fragment.Style, ContextOf(Fragment));
+  Background.Layers := MaskLayersOf(Fragment.Style, FImages);
+  Background.OnPaintSVGMask := OnPaintSVGMask;
+  Background.Paint(Place);
+  Image := TNinePieceImage.MaskOf(Fragment.Style, FImages);
+  if Image.CanRender then
+    Image.Paint(Context, Place, SidesOf(Fragment));
+end;
+
+procedure TBoxDecorationPainter.PaintInlineMask(const Piece: TInlinePiece);
+var
+  Background: TBoxBackground;
+  Image: TNinePieceImage;
+begin
+  Background := TBoxBackground.Create(Context, Piece.Style,
+    TBackgroundContext.Create(Piece.Style, Piece.Border, Piece.Padding));
+  Background.Geometry.IsBlockBackground := False;
+  Background.Layers := MaskLayersOf(Piece.Style, FImages);
+  Background.OnPaintSVGMask := OnPaintSVGMask;
+  Background.PieceSize := Piece.Rect.Size;
+  PaintPieceLayers(Background, Piece);
+  Image := TNinePieceImage.MaskOf(Piece.Style, FImages);
+  if Image.CanRender then
+    PaintPieceImage(Image, Piece);
+end;
+
+procedure TBoxDecorationPainter.PaintInline(const Piece: TInlinePiece);
+var
+  Background: TBoxBackground;
+  Image: TNinePieceImage;
+begin
+  if HasShadow(Piece.Style) then
+    PaintNormalBoxShadow(Context, Piece.Rect, Piece.Style, Piece.Sides);
+  Background := TBoxBackground.Create(Context, Piece.Style,
+    TBackgroundContext.Create(Piece.Style, Piece.Border, Piece.Padding));
+  Background.Geometry.IsBlockBackground := False;
+  Background.Geometry.HasViewport := HasViewport;
+  Background.Geometry.Viewport := Viewport;
+  Background.Layers := LayersOf(Piece.Style);
+  Background.Color := BackgroundColorOf(Piece.Style);
+  Background.OnPaintText := OnPaintText;
+  Background.PieceSize := Piece.Rect.Size;
+  PaintPieceLayers(Background, Piece);
+  if HasShadow(Piece.Style) then
+    PaintInsetBoxShadow(Context, Piece.Rect, Piece.Style, Piece.Sides);
+  if not Piece.Style.HasBorderDecoration then
+    Exit;
+  Image := TNinePieceImage.BorderOf(Piece.Style, FImages);
+  if Image.CanRender then
+    PaintPieceImage(Image, Piece)
+  else
+    PaintBorderOrImage(Context, Piece.Rect, Piece.Style, FImages, kBleedNone, Piece.Sides);
+end;
+
+{ --- fieldsets }
+
+procedure TBoxDecorationPainter.PaintFieldset(Fieldset: TPhysicalBoxFragment; const Rect: TPhysicalRect);
+var
+  Style: TComputedStyle;
+  CutOut, Rest: TPhysicalRect;
+  Outsets: TPhysicalBoxStrut;
+  Background: TBoxBackground;
+  Layers: TFillLayers;
+  Bleed: TBleedAvoidance;
+begin
+  Style := Fieldset.Style;
+  Outsets := FieldsetOutsets(Fieldset, CutOut);
   Rest := Rect;
   Rest.Contract(Outsets);
   if HasShadow(Style) then

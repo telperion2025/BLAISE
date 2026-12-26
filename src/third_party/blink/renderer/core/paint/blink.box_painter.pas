@@ -14,12 +14,16 @@ unit blink.box_painter;
 interface
 
 uses
-  gfx.geometry, blink.color, blink.computed_style, blink.fill_layer, blink.background_geometry,
-  blink.box_border_painter, blink.float_rounded_rect, blink.layout_geometry, cc.paint_image, cc.paint_op_buffer;
+  gfx.geometry, blink.color, blink.computed_style, blink.css_value, blink.fill_layer, blink.background_geometry,
+  blink.box_border_painter, blink.float_rounded_rect, blink.layout_geometry, cc.paint_image, cc.paint_op_buffer,
+  skia.blend_mode;
 
 type
   { draws the letters of a box, for background-clip: text }
   TPaintTextMask = procedure(const MaskRect: TRect) of object;
+  { draws the element mask that Url names, for something with the box Box }
+  TPaintSVGMask = procedure(Url: TCSSValue; const Box: TRectF; Zoom: Single; Composite: TSkBlendMode;
+    AppliesType: Boolean) of object;
 
   { a background, and the box that it is for }
   TBoxBackground = record
@@ -34,12 +38,15 @@ type
     IsScrollContainer: Boolean;
     { nil if there is no text to clip to }
     OnPaintText: TPaintTextMask;
+    OnPaintSVGMask: TPaintSVGMask;
     { the inline is on several lines, and this piece is so large }
     HasMultipleBoxes: Boolean;
     PieceSize: TPhysicalSize;
     class function Create(AContext: TPaintRecorder; AStyle: TComputedStyle; const AGeometry: TBackgroundContext):
       TBoxBackground; static;
     procedure PaintLayer(const Layer: TFillLayer; const Rect: TPhysicalRect);
+    { the same if it is one of a mask }
+    procedure PaintMaskLayer(const Layer: TFillLayer; const Rect: TPhysicalRect);
     { from the back to the front }
     procedure Paint(const Rect: TPhysicalRect);
   end;
@@ -65,9 +72,9 @@ function ImageQualityOf(Style: TComputedStyle): TFilterQuality;
 implementation
 
 uses
-  Math, blink.css_primitive_value, blink.css_value, blink.css_value_keywords, blink.css_values,
+  Math, blink.css_primitive_value, blink.css_value_keywords, blink.css_values,
   blink.graphics_context, blink.image, blink.layout_style, blink.layout_unit, blink.shadow,
-  blink.style_color, skia.blend_mode;
+  blink.style_color, skia.color;
 
 type
   Kw = TCSSValueID;
@@ -432,6 +439,38 @@ begin
   Result.Sides := kAllSides;
 end;
 
+{ one that is for its lightness, or an element mask, needs some care }
+procedure TBoxBackground.PaintMaskLayer(const Layer: TFillLayer; const Rect: TPhysicalRect);
+var
+  Plain: TFillLayer;
+  Blend: TSkBlendMode;
+begin
+  if (Layer.SVGMask = nil) and (Layer.Image.IsNone or not Layer.Image.CanRender) then
+    Exit;
+  Plain := Layer;
+  Blend := kSkBlendSrcOver;
+  if Layer.HasNext then
+    Blend := Layer.Blend;
+  if Layer.MaskMode = Kw.kLuminance then
+  begin
+    Context.BeginLayer(kSkLumaColorFilter, Blend);
+    Blend := kSkBlendSrcOver;
+    Plain.Blend := kSkBlendSrcOver;
+  end;
+  if Layer.SVGMask = nil then
+    PaintLayer(Plain, Rect)
+  else if Assigned(OnPaintSVGMask) then
+  begin
+    Context.Save;
+    Context.Translate(Rect.Left.ToFloat, Rect.Top.ToFloat);
+    OnPaintSVGMask(Layer.SVGMask, TRectF.Create(0, 0, Rect.Width.ToFloat, Rect.Height.ToFloat), Style.EffectiveZoom,
+      Blend, Layer.MaskMode = Kw.kMatchSource);
+    Context.Restore;
+  end;
+  if Layer.MaskMode = Kw.kLuminance then
+    Context.EndLayer;
+end;
+
 procedure TBoxBackground.PaintLayer(const Layer: TFillLayer; const Rect: TPhysicalRect);
 var
   PaintsImage, PaintsColor, IsBorderFill, IsLocal, IsRounded: Boolean;
@@ -678,7 +717,10 @@ begin
   if NeedsLayer then
     Context.BeginLayer(Single(1));
   for I := Last downto 0 do
-    PaintLayer(Layers[I], Rect);
+    if Layers[I].IsMask then
+      PaintMaskLayer(Layers[I], Rect)
+    else
+      PaintLayer(Layers[I], Rect);
   if NeedsLayer then
     Context.EndLayer;
 end;

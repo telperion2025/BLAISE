@@ -28,6 +28,7 @@ type
     Dash: TSkDash;
     { colours for places, in place of Color, of which only alpha counts then }
     Shader: ISkShader;
+    ColorFilter: TSkColorFilter;
     { soft edges }
     Blur: TSkMaskBlur;
     class operator Initialize(var P: TSkPaint);
@@ -51,6 +52,7 @@ begin
   P.AntiAlias := False;
   P.Dither := False;
   P.BlendMode := kSkBlendSrcOver;
+  P.ColorFilter := kSkNoColorFilter;
 end;
 
 function TSkPaint.Alpha: Byte;

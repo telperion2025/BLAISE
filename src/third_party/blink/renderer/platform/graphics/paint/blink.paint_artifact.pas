@@ -37,6 +37,7 @@ type
     PChunk = ^TChunk;
   private
     FTrees: TPropertyTrees;
+    FOwnsTrees: Boolean;
     FItems: array of TItem;
     FItemCount: LongInt;
     FChunks: array of TChunk;
@@ -47,6 +48,8 @@ type
     FIsDrawing: Boolean;
   public
     constructor Create;
+    { for a part of a picture that is drawn as a whole: with the trees of the page }
+    constructor CreateWithin(ATrees: TPropertyTrees);
     destructor Destroy; override;
     { draws one item: with what this gives, and then EndItem }
     function BeginItem: TPaintRecorder;
@@ -126,8 +129,14 @@ type
 
 constructor TPaintArtifact.Create;
 begin
+  CreateWithin(TPropertyTrees.Create);
+  FOwnsTrees := True;
+end;
+
+constructor TPaintArtifact.CreateWithin(ATrees: TPropertyTrees);
+begin
   inherited Create;
-  FTrees := TPropertyTrees.Create;
+  FTrees := ATrees;
   FState := FTrees.Root;
   FRecorder := TPaintRecorder.Create;
 end;
@@ -135,7 +144,8 @@ end;
 destructor TPaintArtifact.Destroy;
 begin
   FRecorder.Free;
-  FTrees.Free;
+  if FOwnsTrees then
+    FTrees.Free;
   inherited;
 end;
 
@@ -200,9 +210,11 @@ begin
       C.SwitchToTransform(FChunks[I].State.Transform);
       for J := FChunks[I].First to FChunks[I].First + FChunks[I].Count - 1 do
       begin
-        if FItems[J].Rec.Buffer.Count = 0 then
+        { but a mask with nothing in it leaves nothing }
+        if (FItems[J].Rec.Buffer.Count = 0) and IsRootEffect then
           Continue;
-        Result.Push(MakeDrawRecordOp(FItems[J].Rec));
+        if FItems[J].Rec.Buffer.Count > 0 then
+          Result.Push(MakeDrawRecordOp(FItems[J].Rec));
         Result.EndPaintOfUnpaired(C.MapVisualRect(FItems[J].VisualRect));
       end;
       C.UpdateEffectBounds(TRectF.Create(FChunks[I].DrawableBounds), FChunks[I].State.Transform);

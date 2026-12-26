@@ -13,7 +13,7 @@ unit blink.background_geometry;
 interface
 
 uses
-  blink.computed_style, blink.fill_layer, blink.layout_geometry, blink.layout_unit;
+  gfx.geometry, blink.computed_style, blink.fill_layer, blink.layout_geometry, blink.layout_unit;
 
 type
   { what the background of a box depends on }
@@ -53,6 +53,9 @@ type
     Dest, SnappedDest: TPhysicalRect;
     TileSize, Spacing: TPhysicalSize;
     procedure Calculate(const Layer: TFillLayer; const Context: TBackgroundContext; const PaintRect: TPhysicalRect);
+    { for something in an svg: with other boxes than others have }
+    procedure CalculateInSVG(const Layer: TFillLayer; Style: TComputedStyle;
+      const PositioningArea, PaintingArea: TRectF);
     { where the first tile is, from the corner of SnappedDest; never more than 0 }
     function Phase: TPhysicalOffset;
   end;
@@ -60,7 +63,7 @@ type
 implementation
 
 uses
-  gfx.geometry, blink.css_value_keywords, blink.image_resource, blink.layout_style, blink.length,
+  blink.css_value_keywords, blink.image_resource, blink.layout_style, blink.length,
   blink.length_functions, blink.box_border_painter, skia.blend_mode;
 
 type
@@ -490,6 +493,23 @@ begin
     SnappedDest.Intersect(PaintRect);
   end;
   SnappedDest := Snapped(SnappedDest);
+end;
+
+procedure TBackgroundGeometry.CalculateInSVG(const Layer: TFillLayer; Style: TComputedStyle; const PositioningArea,
+  PaintingArea: TRectF);
+var
+  Area: TPhysicalRect;
+  BoxOffset: TPhysicalOffset;
+begin
+  FPhase := Default(TPhysicalOffset);
+  TileSize := Default(TPhysicalSize);
+  Spacing := Default(TPhysicalSize);
+  Area := TPhysicalRect.EnclosingRect(PositioningArea);
+  Dest := TPhysicalRect.EnclosingRect(PaintingArea);
+  BoxOffset := Area.Offset - Dest.Offset;
+  SnappedDest := Dest;
+  TakeTileSize(Layer, Style, Area.Size, Area.Size);
+  TakePosition(Layer, Default(TPhysicalOffset), Area.Size, Area.Size, BoxOffset, BoxOffset);
 end;
 
 function TBackgroundGeometry.Phase: TPhysicalOffset;

@@ -600,7 +600,7 @@ var
 begin
   Style := Node.Style;
   Result := Node.CanContainAbsolute or NeedsBoxByItself(Style) or (Style.Position <> Kw.kStatic) or
-    (Style.Opacity <> 1) or Style.HasFilter or Node.ShouldApplyPaintContainment or
+    HasGroupingProperty(Style) or Node.ShouldApplyPaintContainment or
     Node.ShouldApplyLayoutContainment or ((Node.FirstLineStyle <> Style) and NeedsBoxByItself(Node.FirstLineStyle));
 end;
 

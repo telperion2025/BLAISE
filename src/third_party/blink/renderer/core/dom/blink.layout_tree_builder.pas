@@ -541,6 +541,15 @@ begin
   if Kind = TSVGKind.kImage then Result.SVG.Image := FEngine.ImageOf(Element);
 end;
 
+{ by a use, or within something that is used }
+function CanBeUsed(Element: TElement): Boolean;
+begin
+  Result := Element.IsSVGElement and (Element.TagQName.Impl.SVGTag in [kSVGATag, kSVGCircleTag, kSVGDescTag,
+    kSVGEllipseTag, kSVGGTag, kSVGImageTag, kSVGLineTag, kSVGMetadataTag, kSVGPathTag, kSVGPolygonTag,
+    kSVGPolylineTag, kSVGRectTag, kSVGSvgTag, kSVGSwitchTag, kSVGSymbolTag, kSVGTextTag, kSVGTextPathTag,
+    kSVGTitleTag, kSVGTSpanTag, kSVGUseTag]);
+end;
+
 procedure TLayoutTreeBuilder.AttachSVG(Element: TElement; ParentStyle: TComputedStyle; Parent: TLayoutObject);
 var
   Style: TComputedStyle;
@@ -548,6 +557,7 @@ var
   Context: TContext;
   Child: TNode;
 begin
+  if (FUses <> nil) and not CanBeUsed(Element) then Exit;
   if FUses = nil then
   begin
     Element.LayoutObject := nil;
@@ -615,10 +625,7 @@ var
   I: SizeInt;
 begin
   Target := ElementOfReference(FView.Document, HrefOfSVG(Use));
-  if (Target = nil) or not Target.IsSVGElement or not (Target.TagQName.Impl.SVGTag in [kSVGATag, kSVGCircleTag,
-    kSVGDescTag, kSVGEllipseTag, kSVGGTag, kSVGImageTag, kSVGLineTag, kSVGMetadataTag, kSVGPathTag, kSVGPolygonTag,
-    kSVGPolylineTag, kSVGRectTag, kSVGSvgTag, kSVGSwitchTag, kSVGSymbolTag, kSVGTextTag, kSVGTextPathTag,
-    kSVGTitleTag, kSVGTSpanTag, kSVGUseTag]) then Exit;
+  if (Target = nil) or not CanBeUsed(Target) then Exit;
   { one within itself }
   Outer := Use;
   while Outer <> nil do

@@ -14,13 +14,15 @@ unit blink.graphics_context;
 interface
 
 uses
-  gfx.geometry, skia.blend_mode, skia.path, skia.paint, blink.color, blink.float_rounded_rect, cc.paint_op_buffer;
+  gfx.geometry, skia.blend_mode, skia.color, skia.path, skia.paint, blink.color, blink.float_rounded_rect,
+  cc.paint_op_buffer;
 
 type
   TGraphicsContext = class helper for TPaintRecorder
     { what is not Alpha, Blend and so on goes on a layer first. EndLayer puts it down }
     procedure BeginLayer(Alpha: Single); overload;
     procedure BeginLayer(Blend: TSkBlendMode); overload;
+    procedure BeginLayer(Filter: TSkColorFilter; Blend: TSkBlendMode); overload;
     procedure EndLayer;
 
     procedure FillRect(const R: TRect; const Color: TColor; Blend: TSkBlendMode = kSkBlendSrcOver); overload;
@@ -88,6 +90,16 @@ procedure TGraphicsContext.BeginLayer(Blend: TSkBlendMode);
 var
   Flags: TPaintFlags;
 begin
+  Flags.Paint.BlendMode := Blend;
+  SaveLayer(nil, Flags);
+end;
+
+procedure TGraphicsContext.BeginLayer(Filter: TSkColorFilter; Blend: TSkBlendMode);
+var
+  Flags: TPaintFlags;
+begin
+  Flags := TPaintFlags.Make(TSkColor4f.Create(0, 0, 0, 1));
+  Flags.Paint.ColorFilter := Filter;
   Flags.Paint.BlendMode := Blend;
   SaveLayer(nil, Flags);
 end;

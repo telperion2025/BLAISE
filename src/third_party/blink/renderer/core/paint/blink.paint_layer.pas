@@ -39,6 +39,11 @@ type
     TransformBefore: TTransformNode;
     { nil if there is none }
     Effect, Mask, ClipPathMask: TEffectNode;
+    { how much the masks can leave, and what clip-path leaves without a mask }
+    MaskClip, ClipPathClip: TClipNode;
+    { only of something in an svg: how it is moved, and what cuts off its content }
+    Transform: TTransformNode;
+    OverflowClip: TClipNode;
     Layer: TPaintLayer;
   end;
 
@@ -77,6 +82,7 @@ type
     FLayerCount: LongInt;
     FRoot: TPaintLayer;
     procedure Walk(Fragment: TPhysicalBoxFragment);
+    procedure WalkSVG(Parent: TLayoutObject);
     procedure MakeLayers(AnObject: TLayoutObject; AParent: TPaintLayer);
     procedure MarkContainers(AnObject: TLayoutObject);
   public
@@ -91,16 +97,15 @@ function PaintOf(AnObject: TLayoutObject): TObjectPaint; inline;
 function IsStackingContext(AnObject: TLayoutObject): Boolean;
 { will it be drawn after others, by its z-index? }
 function IsStacked(AnObject: TLayoutObject): Boolean;
-function HasMask(Style: TComputedStyle): Boolean;
-function HasClipPath(Style: TComputedStyle): Boolean;
-function HasReflection(Style: TComputedStyle): Boolean;
-{ what is in such a one is flattened first }
-function HasGroupingProperty(Style: TComputedStyle): Boolean;
 function Preserves3d(Style: TComputedStyle): Boolean;
+{ of a container in an svg or the svg: is something in it mixed with what is behind it, and nothing in between does it
+  by itself first? }
+function HasNonIsolatedBlending(Container: TLayoutObject): Boolean;
 
 implementation
 
 uses
+  blink.svg_layout_data,
   blink.css_value, blink.css_value_keywords, blink.computed_style_constants, blink.layout_style;
 
 type
@@ -126,49 +131,6 @@ begin
     SetLength(Current.FObjects, 2 * Current.FCount + 256);
   Current.FObjects[Current.FCount] := Result;
   Inc(Current.FCount);
-end;
-
-{ is none of its layers something else than none? }
-function IsNone(Value: TCSSValue): Boolean;
-var
-  I: SizeInt;
-begin
-  if (Value = nil) or IsWordValue(Value, Kw.kNone) then
-    Exit(True);
-  if not (Value is TCSSValueList) or (Value is TCSSFunctionValue) then
-    Exit(False);
-  for I := 0 to TCSSValueList(Value).Count - 1 do
-    if not IsWordValue(TCSSValueList(Value)[I], Kw.kNone) then
-      Exit(False);
-  Result := True;
-end;
-
-function HasMask(Style: TComputedStyle): Boolean;
-begin
-  Result := not IsNone(Style.MaskImage) or not IsNone(Style.WebkitMaskBoxImageSource);
-end;
-
-function HasClipPath(Style: TComputedStyle): Boolean;
-begin
-  Result := not IsNone(Style.ClipPath);
-end;
-
-function HasReflection(Style: TComputedStyle): Boolean;
-begin
-  Result := not IsNone(Style.WebkitBoxReflect);
-end;
-
-function HasStackingGroupingProperty(Style: TComputedStyle): Boolean;
-begin
-  Result := (Style.Opacity <> 1) or Style.HasWillChange('opacity') or Style.HasFilter or HasReflection(Style)
-    or HasClipPath(Style) or (Style.Isolation <> Kw.kAuto) or HasMask(Style) or (Style.MixBlendMode <> Kw.kNormal)
-    or Style.HasBackdropFilter;
-end;
-
-function HasGroupingProperty(Style: TComputedStyle): Boolean;
-begin
-  Result := HasStackingGroupingProperty(Style)
-    or not IsWordValue(Style.Clip, Kw.kAuto) and Style.HasOutOfFlowPosition;
 end;
 
 function Preserves3d(Style: TComputedStyle): Boolean;
@@ -214,6 +176,25 @@ end;
 function EffectiveZIndex(Layer: TPaintLayer): LongInt; inline;
 begin
   Result := Layer.FObject.Style.EffectiveZIndex;
+end;
+
+function HasNonIsolatedBlending(Container: TLayoutObject): Boolean;
+var
+  Child: TLayoutObject;
+begin
+  Child := Container.FirstChild;
+  while Child <> nil do
+  begin
+    if (Child.SVG <> nil) and not Child.SVG.IsHidden then
+    begin
+      if Child.Style.MixBlendMode <> Kw.kNormal then
+        Exit(True);
+      if Child.SVG.IsContainer and not HasGroupingProperty(Child.Style) and HasNonIsolatedBlending(Child) then
+        Exit(True);
+    end;
+    Child := Child.NextSibling;
+  end;
+  Result := False;
 end;
 
 { TPaintLayer }
@@ -373,7 +354,10 @@ procedure TPaintLayerTree.Walk(Fragment: TPhysicalBoxFragment);
       Data.Fragment := Box;
       Data.Location := Location;
     end;
-    Walk(Box);
+    if Box.LayoutObject is TLayoutSVGRoot then
+      WalkSVG(Box.LayoutObject)
+    else
+      Walk(Box);
   end;
 
 var
@@ -405,6 +389,30 @@ begin
   end;
 end;
 
+procedure TPaintLayerTree.WalkSVG(Parent: TLayoutObject);
+var
+  Child: TLayoutObject;
+  Data: TObjectPaint;
+begin
+  Child := Parent.FirstChild;
+  while Child <> nil do
+  begin
+    if Child.SVG <> nil then
+    begin
+      Data := NeedPaintOf(Child);
+      if Child.SVG.Kind <> TSVGKind.kForeignObject then
+        WalkSVG(Child)
+      else if Child.SVG.Content <> nil then
+      begin
+        Data.Fragment := TPhysicalBoxFragment(Child.SVG.Content);
+        Data.Location := Child.SVG.Location;
+        Walk(Data.Fragment);
+      end;
+    end;
+    Child := Child.NextSibling;
+  end;
+end;
+
 { tells all layers between AnObject and the box that it is placed against }
 procedure TPaintLayerTree.MarkContainers(AnObject: TLayoutObject);
 var
@@ -432,10 +440,19 @@ var
   Layer, Up: TPaintLayer;
   Child: TLayoutObject;
   Style: TComputedStyle;
+  IsInSVG, HasBlending, HasLayer: Boolean;
 begin
   Style := AnObject.Style;
-  if AnObject.IsBox and (IsStacked(AnObject) or (Style.BackfaceVisibility = Kw.kHidden)) or (AParent = nil)
-    or AnObject.IsLayoutInline and (IsStackingContext(AnObject) or (Style.Position <> Kw.kStatic)) then
+  { what is in an svg is drawn with it, in the order that it has there }
+  IsInSVG := (AnObject.SVG <> nil) and (AnObject.SVG.Kind <> TSVGKind.kRoot);
+  HasBlending := (AnObject.SVG <> nil) and (AnObject.SVG.Kind = TSVGKind.kRoot) and HasNonIsolatedBlending(AnObject);
+  if IsInSVG then
+    HasLayer := AnObject.SVG.Kind = TSVGKind.kForeignObject
+  else
+    HasLayer := (AParent = nil)
+      or AnObject.IsBox and (IsStacked(AnObject) or (Style.BackfaceVisibility = Kw.kHidden))
+      or AnObject.IsLayoutInline and (IsStackingContext(AnObject) or (Style.Position <> Kw.kStatic));
+  if HasLayer then
   begin
     Layer := TPaintLayer.Create;
     if FLayerCount = Length(FLayers) then
@@ -445,18 +462,18 @@ begin
     Layer.FObject := AnObject;
     Layer.FParent := AParent;
     Layer.FIsStacked := (AParent = nil) or IsStacked(AnObject);
-    Layer.FIsStackingContext := (AParent = nil) or IsStackingContext(AnObject);
+    Layer.FIsStackingContext := (AParent = nil) or IsStackingContext(AnObject) or IsInSVG;
     NeedPaintOf(AnObject).Layer := Layer;
     if AParent = nil then
       FRoot := Layer
-    else
+    else if not IsInSVG then
     begin
       if AParent.FChildCount = Length(AParent.FChildren) then
         SetLength(AParent.FChildren, 2 * AParent.FChildCount + 4);
       AParent.FChildren[AParent.FChildCount] := Layer;
       Inc(AParent.FChildCount);
     end;
-    if Style.MixBlendMode <> Kw.kNormal then
+    if (Style.MixBlendMode <> Kw.kNormal) and not IsInSVG then
     begin
       Up := AParent;
       while Up <> nil do
@@ -479,6 +496,17 @@ begin
     if AnObject.IsOutOfFlow then
       MarkContainers(AnObject);
     AParent := Layer;
+  end;
+  if HasBlending then
+  begin
+    Up := AParent;
+    while Up <> nil do
+    begin
+      Up.HasNonIsolatedDescendantWithBlendMode := True;
+      if Up.IsStackingContext then
+        Break;
+      Up := Up.FParent;
+    end;
   end;
   Child := AnObject.FirstChild;
   while Child <> nil do
