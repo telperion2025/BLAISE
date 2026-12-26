@@ -19,10 +19,13 @@ uses
   gfx.geometry, skia.paint, skia.scan_hair, blink.affine_transform, blink.css_primitive_value, blink.css_value,
   blink.computed_style, blink.dom, url.gurl, blink.layout_geometry, blink.length, blink.layout_object,
   blink.layout_result, blink.qualified_name, blink.fill_layer, blink.image_resource,
-  blink.svg_layout_data, blink.svg_length, blink.svg_marker_data;
+  blink.svg_layout_data, blink.svg_length, blink.svg_marker_data, blink.svg_path;
 
 type
   TLayoutObjects = array of TLayoutObject;
+
+{ the outline of a path, which its style may have changed }
+function SegmentsOf(Path: TElement): TSVGPathSegments;
 
 { of all that are in the page }
 procedure LayoutAllSVG(Page: TPhysicalBoxFragment);
@@ -66,6 +69,12 @@ function HasStroke(Style: TComputedStyle): Boolean;
 function HasMarkers(AnObject: TLayoutObject): Boolean;
 { width, joints, ends and dashes of its line }
 procedure SetStrokeOf(AnObject: TLayoutObject; var Paint: TSkPaint; WithDashes: Boolean);
+{ around letters that are Factor times as large }
+procedure SetTextStrokeOf(AnObject: TLayoutObject; var Paint: TSkPaint; Factor: Single);
+{ how much larger all in an svg is on the screen }
+function ScreenScalingFactor(AnObject: TLayoutObject): Single;
+{ what objectBoundingBox is for fills and masks: that of the whole text, for a part of one }
+function ReferenceBoxOf(AnObject: TLayoutObject): TRectF;
 function StrokeBoxOf(AnObject: TLayoutObject): TRectF;
 { where Marker is drawn, seen from the shape }
 function MarkerTransformation(Marker: TLayoutObject; const Position: TSVGMarkerPosition; StrokeWidth: Single):
@@ -74,17 +83,20 @@ function MarkerFor(Shape: TLayoutObject; const Position: TSVGMarkerPosition): TL
 function StrokeWidthForMarkers(Shape: TLayoutObject): Single;
 { overflow says that what is outside is not to be seen }
 function CutsOffOverflow(Style: TComputedStyle): Boolean;
+{ of a text or of an inline in it: with lines around letters and shadows, for a box without them }
+function VisualBoxOfText(AnObject: TLayoutObject; const Box: TRectF): TRectF;
 
 implementation
 
 uses
   Math, base.strings.string_view, base.strings.utf_string_conversions, url.url_util, gfx.transform, skia.dash,
   skia.path, skia.path_measure, skia.geometry, skia.rect, skia.rrect, skia.stroke, blink.atomic_string,
-  blink.block_node, blink.constraint_space, blink.css_image_values, blink.css_unit_type, blink.css_value_keywords,
-  blink.embedded_content, blink.float_rounded_rect, blink.html_parser_idioms,
+  blink.block_node, blink.constraint_space, blink.css_image_values, blink.css_path_values, blink.css_unit_type,
+  blink.css_value_keywords, blink.embedded_content, blink.float_rounded_rect, blink.html_parser_idioms,
   blink.layout_style, blink.layout_unit, blink.length_functions, blink.math_functions,
-  blink.string_functions, blink.style_transform, blink.svg_parser_utilities, blink.svg_path,
-  blink.svg_preserve_aspect_ratio, blink.svg_view_spec;
+  blink.string_functions, blink.style_transform, blink.svg_parser_utilities,
+  blink.svg_preserve_aspect_ratio, blink.svg_view_spec, blink.font, blink.font_description,
+  blink.font_size_functions, blink.shadow, blink.svg_text_layout_algorithm, blink.svg_text_layout_attributes_builder;
 
 type
   Kw = TCSSValueID;
@@ -92,6 +104,21 @@ type
 function SVGAttribute(Element: TElement; Attr: TSVGAttr): UnicodeString;
 begin
   Result := UnicodeString(Element.GetAttribute(TQualifiedName(Attr)));
+end;
+
+function SegmentsOf(Path: TElement): TSVGPathSegments;
+var
+  Value: TCSSValue;
+begin
+  Result := nil;
+  if Path.Style = nil then
+  begin
+    ParseSVGPath(SVGAttribute(Path, kSVGDAttr), Result);
+    Exit;
+  end;
+  Value := TComputedStyle(Path.Style).D;
+  if Value is TCSSPathValue then
+    Result := TCSSPathValue(Value).Segments;
 end;
 
 { --- lengths --- }
@@ -484,7 +511,8 @@ end;
 
 { --- lines around shapes --- }
 
-procedure SetStrokeOf(AnObject: TLayoutObject; var Paint: TSkPaint; WithDashes: Boolean);
+{ DashScale: what lengths of dashes are multiplied by }
+procedure SetStroke(AnObject: TLayoutObject; var Paint: TSkPaint; WithDashes: Boolean; Width, DashScale: Single);
 var
   Style: TComputedStyle;
   Whole: Single;
@@ -495,7 +523,7 @@ var
 begin
   Style := AnObject.Style;
   Paint.Style := kSkStroke;
-  Paint.StrokeWidth := AnObject.SVG.StrokeWidth;
+  Paint.StrokeWidth := Width;
   case Style.StrokeLinecap of
     Kw.kRound: Paint.StrokeCap := kSkRoundCap;
     Kw.kSquare: Paint.StrokeCap := kSkSquareCap;
@@ -520,13 +548,31 @@ begin
   Sum := 0;
   for I := 0 to High(Intervals) do
   begin
-    Intervals[I] := SVGLengthOf(List[I mod List.Count], Style, Whole) * AnObject.SVG.DashScale;
+    Intervals[I] := SVGLengthOf(List[I mod List.Count], Style, Whole) * DashScale;
     Sum := Sum + Intervals[I];
   end;
   if Sum = 0 then
     Exit;
-  Offset := SVGLengthOf(Style.StrokeDashoffset, Style, Whole) * AnObject.SVG.DashScale;
+  Offset := SVGLengthOf(Style.StrokeDashoffset, Style, Whole) * DashScale;
   Paint.Dash.Init(Intervals, Offset);
+end;
+
+procedure SetStrokeOf(AnObject: TLayoutObject; var Paint: TSkPaint; WithDashes: Boolean);
+begin
+  SetStroke(AnObject, Paint, WithDashes, AnObject.SVG.StrokeWidth, AnObject.SVG.DashScale);
+end;
+
+procedure SetTextStrokeOf(AnObject: TLayoutObject; var Paint: TSkPaint; Factor: Single);
+begin
+  SetStroke(AnObject, Paint, True, FloatValueForLength(ComputedLength(AnObject.Style.StrokeWidth),
+    LengthIn(ViewportOf(AnObject), TSVGLengthMode.kOther)) * Factor, Factor);
+end;
+
+function ReferenceBoxOf(AnObject: TLayoutObject): TRectF;
+begin
+  while (AnObject.SVG.Kind in [TSVGKind.kInline, TSVGKind.kInlineText]) and (AnObject.Parent.SVG <> nil) do
+    AnObject := AnObject.Parent;
+  Result := AnObject.SVG.ObjectBox;
 end;
 
 { quickly, and perhaps larger than it is }
@@ -564,6 +610,8 @@ var
   Stroke: TSkStrokeRec;
   Builder: TSkPathBuilder;
 begin
+  if AnObject.SVG.Kind = TSVGKind.kInline then
+    Exit(StrokeBoxOf(TLayoutObject(SVGTextRootOf(AnObject))));
   Result := AnObject.SVG.ObjectBox;
   if AnObject.SVG.IsContainer then
   begin
@@ -575,6 +623,14 @@ begin
         Result.Union(Child.SVG.ToParent.MapRect(StrokeBoxOf(Child)));
       Child := Child.NextSibling;
     end;
+    Exit;
+  end;
+  if AnObject.SVG.Kind = TSVGKind.kText then
+  begin
+    if Result.IsEmpty then
+      Result := TRectF.Create(0, 0, 0, 0)
+    else if HasStroke(AnObject.Style) then
+      Result.Outset(AnObject.SVG.StrokeWidth);
     Exit;
   end;
   if (AnObject.SVG.Kind <> TSVGKind.kShape) or not HasStroke(AnObject.Style) or not AnObject.SVG.HasBox then
@@ -973,7 +1029,7 @@ begin
         Segments := SegmentsOfPoints(Points, Element.TagQName.Impl.SVGTag = kSVGPolygonTag);
       end;
   else
-    ParseSVGPath(SVGAttribute(Element, kSVGDAttr), Segments);
+    Segments := SegmentsOf(Element);
   end;
   if Segments <> nil then
   begin
@@ -1182,6 +1238,162 @@ begin
   FindSVGIn(Fragment);
 end;
 
+{ --- letters --- }
+
+function ScreenScalingFactor(AnObject: TLayoutObject): Single;
+var
+  M: TAffineTransform;
+  Style: TComputedStyle;
+  Above: TTransform;
+begin
+  M := TransformToRoot(AnObject);
+  while (AnObject <> nil) and ((AnObject.SVG = nil) or (AnObject.SVG.Kind <> TSVGKind.kRoot)) do
+    AnObject := AnObject.Parent;
+  while AnObject <> nil do
+  begin
+    Style := AnObject.Style;
+    if Style.HasTransform and AnObject.IsBox then
+    begin
+      { only how large it becomes matters, not where it is }
+      Above := TTransform.Translation(0, 0);
+      ApplyRotate(Style, Above);
+      ApplyScale(Style, Above);
+      ApplyTransformList(Style, TSizeF.Create(0, 0), Above);
+      M := TAffineTransform.From(Above) * M;
+    end;
+    AnObject := AnObject.Parent;
+  end;
+  Result := ClampToFloat(Sqrt((M.XScaleSquared + M.YScaleSquared) / 2));
+  if Result = 0 then
+    Result := 1;
+end;
+
+{ it is shaped as large as it is seen, for large letters are not just larger ones of the same shape }
+procedure ScaleFont(AnObject: TLayoutObject; Factor: Single);
+const
+  kMaximumAllowedFontSize = 10000;
+var
+  Style: TComputedStyle;
+  Description: TFontDescription;
+  Size, Adjusted, Zoom: Single;
+begin
+  Style := AnObject.Style;
+  if Style.Font.Description.TextRendering = kGeometricPrecision then
+    Factor := 1;
+  AnObject.SVG.ScalingFactor := Factor;
+  Description := Style.Font.Description^;
+  Size := 0;
+  if Description.SpecifiedSize >= Single(1.1920929e-7) then
+    Size := Min(Single(kMaximumAllowedFontSize), Single(Description.SpecifiedSize * Factor));
+  if Size = Description.ComputedSize then
+  begin
+    AnObject.SVG.ScaledFont := Style.Font;
+    Exit;
+  end;
+  Zoom := Style.EffectiveZoom;
+  Description.LetterSpacingLength := TLength.FromPixels(Single(Description.LetterSpacing * Factor) / Zoom);
+  Description.WordSpacingLength := TLength.FromPixels(Single(Description.WordSpacing * Factor) / Zoom);
+  Description.ComputedSize := Size;
+  if Description.HasSizeAdjust and
+    MetricsMultiplierAdjustedFontSize(Style.Font.PrimaryFont, Description, Adjusted) then
+    Description.AdjustedSize := Adjusted;
+  AnObject.SVG.ScaledFont := TFont.Create(Description, Style.Font.Selector);
+end;
+
+function VisualBoxOfText(AnObject: TLayoutObject; const Box: TRectF): TRectF;
+var
+  Shadows: TShadows;
+  Around: TOutsetsF;
+  I: LongInt;
+begin
+  Result := Box;
+  if Box.IsEmpty then
+    Exit(TRectF.Create(0, 0, 0, 0));
+  if HasStroke(AnObject.Style) then
+    Result.Outset(FloatValueForLength(ComputedLength(AnObject.Style.StrokeWidth),
+      LengthIn(ViewportOf(AnObject), TSVGLengthMode.kOther)));
+  Shadows := ShadowsOf(AnObject.Style.TextShadow, AnObject.Style);
+  if Shadows = nil then
+    Exit;
+  Around := TOutsetsF.Create(0);
+  for I := 0 to High(Shadows) do
+    Around.SetToMax(Shadows[I].Outsets);
+  Result.Outset(Around);
+end;
+
+procedure LayoutText(AnObject: TLayoutObject);
+var
+  Data: TSVGLayoutData;
+  Style: TComputedStyle;
+  Space: TConstraintSpace;
+  Fragment: TPhysicalBoxFragment;
+  Child: TLayoutObject;
+  Item: TFragmentItem;
+  Factor: Single;
+  Box: TRectF;
+
+  { the inlines around it }
+  procedure UniteWithParents(Text: TLayoutObject; const Box: TRectF);
+  begin
+    Text := Text.Parent;
+    while (Text <> nil) and (Text <> AnObject) do
+    begin
+      if Text.SVG <> nil then
+      begin
+        Text.SVG.HasBox := True;
+        Text.SVG.ObjectBox.Union(Box);
+      end;
+      Text := Text.Parent;
+    end;
+  end;
+
+begin
+  Data := AnObject.SVG;
+  Style := AnObject.Style;
+  Data.LocalTransform := TransformOfStyle(AnObject);
+  Data.ToParent := Data.LocalTransform;
+  Factor := ScreenScalingFactor(AnObject);
+  ScaleFont(AnObject, Factor);
+  Child := AnObject.FirstChild;
+  while Child <> nil do
+  begin
+    ScaleFont(Child, Factor);
+    Child.SVG.HasBox := False;
+    Child.SVG.ObjectBox := TRectF.Create(0, 0, 0, 0);
+    Child := Child.NextInPreOrder(AnObject);
+  end;
+  { what was found out for letters of another size }
+  TLayoutBlockFlow(AnObject).InlineData := nil;
+  TLayoutBox(AnObject).LayoutData := nil;
+  Space := TConstraintSpace.Create(Style.GetWritingMode, Style.GetWritingDirection, True);
+  Space.SetAvailableSize(Default(TLogicalSize));
+  Fragment := LayoutBlockNode(TLayoutBox(AnObject), Space).Box;
+  Data.Content := Fragment;
+  Data.ObjectBox := TRectF.Create(0, 0, 0, 0);
+  Data.HasBox := Fragment.Items <> nil;
+  if Data.HasBox then
+    for Item in Fragment.Items.Items do
+      if Item.SVG <> nil then
+      begin
+        Box := ObjectBoxOfSVGText(Item);
+        Data.ObjectBox.Union(Box);
+        UniteWithParents(Item.LayoutObject, Box);
+      end;
+  Data.StrokeWidth := FloatValueForLength(ComputedLength(Style.StrokeWidth),
+    LengthIn(ViewportOf(AnObject), TSVGLengthMode.kOther));
+  Data.DecoratedBox := VisualBoxOfText(AnObject, Data.ObjectBox);
+  Child := AnObject.FirstChild;
+  while Child <> nil do
+  begin
+    if (Child.SVG <> nil) and (Child.SVG.Kind = TSVGKind.kInline) then
+      Child.SVG.DecoratedBox := VisualBoxOfText(Child, Child.SVG.ObjectBox);
+    Child := Child.NextInPreOrder(AnObject);
+  end;
+  { now its box is known, which it may be relative to }
+  Data.LocalTransform := TransformOfStyle(AnObject);
+  Data.ToParent := Data.LocalTransform;
+end;
+
 procedure LayoutObjectInSVG(AnObject: TLayoutObject);
 begin
   if (AnObject.SVG = nil) or AnObject.SVG.IsLaidOut or AnObject.SVG.IsInLayout then
@@ -1191,7 +1403,7 @@ begin
     TSVGKind.kShape: LayoutShape(AnObject);
     TSVGKind.kImage: LayoutImage(AnObject);
     TSVGKind.kForeignObject: LayoutForeignObject(AnObject);
-    TSVGKind.kText: ;
+    TSVGKind.kText: LayoutText(AnObject);
   else
     LayoutContainer(AnObject);
   end;
@@ -1209,7 +1421,7 @@ begin
     if Child.SVG <> nil then
     begin
       Child.SVG.IsLaidOut := False;
-      if Child.SVG.Kind <> TSVGKind.kForeignObject then
+      if not (Child.SVG.Kind in [TSVGKind.kForeignObject, TSVGKind.kText]) then
         MarkForLayout(Child);
     end;
     Child := Child.NextSibling;

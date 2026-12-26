@@ -5,7 +5,7 @@
   2026 telperion2025. BSD licence, see licences/blink-apple.txt.
 
   What is different here:
-  - path() and shape() are to come with the paths of SVG.
+  - path() and shape() are in blink.css_path_values.
   - What the five kinds with corners have in common is in one class. }
 unit blink.css_basic_shape_values;
 

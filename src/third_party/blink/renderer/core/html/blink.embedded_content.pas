@@ -40,6 +40,8 @@ function KindOfEmbedded(Element: TElement; IsThere: Boolean): TEmbeddedKind;
 { href of something in an svg, also with the prefix that it once needed }
 function HrefOfSVG(Element: TElement): UnicodeString;
 function EmbeddedUrl(Element: TElement): UnicodeString;
+{ what a file seems to be, going by the end of its name. Empty if that says nothing }
+function MimeTypeOfUrl(const Url: UnicodeString): UnicodeString;
 
 implementation
 
@@ -91,7 +93,6 @@ begin
     (Copy(MimeType, 1, 6) = 'audio/') or (Copy(MimeType, 1, 6) = 'video/');
 end;
 
-{ from the end of the name. Empty if that says nothing }
 function MimeTypeOfUrl(const Url: UnicodeString): UnicodeString;
 const
   kEndings: array[0..22, 0..1] of UnicodeString = (('jpg', 'image/jpeg'), ('jpeg', 'image/jpeg'),

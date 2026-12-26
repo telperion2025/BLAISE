@@ -49,7 +49,7 @@ type
 implementation
 
 uses
-  blink.text_direction;
+  blink.text_direction, blink.svg_text_layout_algorithm;
 
 constructor TFragmentItemsBuilder.Create(Data: TInlineNodeData; const Mode: TWritingDirectionMode);
 begin
@@ -262,6 +262,8 @@ begin
   if (FCount = 0) or (FResult <> nil) then
     Exit(FResult);
   ConvertToPhysical(OuterSize);
+  if FData.SVG <> nil then
+    PlaceSVGText(FData, FMode.WritingMode, FItems, FOffsets, FCount);
   Result := TFragmentItems.Create;
   FResult := Result;
   Result.Items := Copy(FItems, 0, FCount);

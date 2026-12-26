@@ -6,7 +6,7 @@
   - Nothing for ruby, text in SVG, upright digits in vertical text and columns or pages yet.
   - There are no dictionaries for hyphens: auto and keep-all do what manual and normal do for phrases and words. }
 unit blink.line_breaker;
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$modeswitch nestedprocvars}
 {$scopedenums on}
 
 interface
@@ -17,7 +17,7 @@ uses
   blink.shape_result,
   blink.shape_result_spacing, blink.shaping_line_breaker, blink.layout_geometry, blink.exclusion_space,
   blink.layout_object, blink.constraint_space, blink.layout_result, blink.floats_utils, blink.inline_item,
-  blink.line_info;
+  blink.line_info, blink.svg_text_data;
 
 type
   { lines as they are, or only their smallest and largest width }
@@ -96,6 +96,11 @@ type
 
     FIsFirstFormattedLine, FUseFirstLineStyle: Boolean;
     FAutoWrap, FDisallowAutoWrap: Boolean;
+    { of a text in an svg: does the place of any character but the first matter? How many characters are behind, and
+      what is said of them }
+    FNeedsSVGSegments: Boolean;
+    FSVGOffset: LongInt;
+    FSVGIterator: TSVGCharacterDataIterator;
     FBreakAnywhereIfOverflow, FOverrideBreakAnywhere, FDisablePhrase: Boolean;
     FForceNonEmptyIfLastLine: Boolean;
     FIsForcedBreak, FPreviousLineHadForcedBreak: Boolean;
@@ -134,6 +139,8 @@ type
     procedure ComputeCanBreakAfter(Piece: TInlineItemResult);
 
     function ShapeText(Item: TInlineItem; Start, End_: LongInt; const Options: TShapeOptions): TShapeResult;
+    function ShouldCreateNewSVGSegment: Boolean;
+    procedure SplitTextIntoSegments(Item: TInlineItem; Line: TLineInfo);
     procedure HandleText(Item: TInlineItem; Shape: TShapeResult; Line: TLineInfo);
     procedure HandleEmptyText(Item: TInlineItem; Line: TLineInfo);
     function BreakText(Index: LongInt; Item: TInlineItem; Shape: TShapeResult; AvailableWidth,
@@ -211,7 +218,7 @@ uses
   base.strings.string_view, icu.uchar, icu.brkiter, blink.character, blink.length, blink.length_functions,
   blink.writing_mode,
   blink.css_value_keywords, blink.computed_style_constants, blink.layout_style, blink.simple_font_data,
-  blink.hyphenation, blink.dom, blink.length_utils, blink.block_node;
+  blink.hyphenation, blink.dom, blink.length_utils, blink.block_node, blink.svg_text_layout_attributes_builder;
 
 type
   Kw = TCSSValueID;
@@ -297,7 +304,8 @@ var
   IsFlipped: Boolean;
 begin
   Style := Item.Style;
-  Result := Item.ShouldCreateBoxFragment and (Style.HasBorder or Style.MayHavePadding or Style.MayHaveMargin);
+  Result := Item.ShouldCreateBoxFragment and (Item.LayoutObject.SVG = nil) and
+    (Style.HasBorder or Style.MayHavePadding or Style.MayHaveMargin);
   if not Result then
     Exit;
   IsFlipped := IsFlippedLinesWritingMode(Style.GetWritingMode);
@@ -355,8 +363,14 @@ begin
         FText[FData.Items[I].StartOffset + 1] := #$A0;
   FIterator := TLazyLineBreakIterator.Create(FText);
   FShaper := THarfBuzzShaper.Create(FText);
-  FSpacing := TShapeResultSpacing.Create(FText);
-  FDisallowAutoWrap := Block.IsInitialLetterBox;
+  FSpacing := TShapeResultSpacing.Create(FText, Data.SVG <> nil);
+  FDisallowAutoWrap := Block.IsInitialLetterBox or (Data.SVG <> nil);
+  if Data.SVG <> nil then
+  begin
+    FNeedsSVGSegments := (Data.SVG.TextPathRanges <> nil) or (Data.SVG.TextLengthRanges <> nil) or
+      (Length(Data.SVG.Characters) > 1) or (Data.SVG.Characters <> nil) and (Data.SVG.Characters[0].Index > 0);
+    FSVGIterator.Init(Data.SVG);
+  end;
   UpdateAvailableWidth;
   if (BreakToken = nil) or (BreakToken.Style = nil) then
     Exit;
@@ -936,7 +950,7 @@ end;
 
 function TLineBreaker.ShapeText(Item: TInlineItem; Start, End_: LongInt; const Options: TShapeOptions): TShapeResult;
 begin
-  Result := FShaper.Shape(Item.Style.Font, Item.Direction, Start, End_, SegmentsWithin(FData.Segments, Start, End_),
+  Result := FShaper.Shape(Item.Font, Item.Direction, Start, End_, SegmentsWithin(FData.Segments, Start, End_),
     Options);
   if FSpacing.HasSpacing then
     Result.ApplySpacing(FSpacing);
@@ -945,6 +959,86 @@ end;
 procedure TLineBreaker.HandleEmptyText(Item: TInlineItem; Line: TLineInfo);
 begin
   AddEmptyItem(Item, Line);
+  MoveToNextOf(Item);
+end;
+
+{ in an svg a new piece begins with the next character if something is said of that }
+function TLineBreaker.ShouldCreateNewSVGSegment: Boolean;
+
+  function IsWithin(const Range: TSVGTextContentRange): Boolean;
+  begin
+    Result := (Range.First <= FSVGOffset) and (FSVGOffset <= Range.Last);
+  end;
+
+var
+  Range: TSVGTextContentRange;
+begin
+  for Range in FNodeData.SVG.TextPathRanges do
+    if IsWithin(Range) then
+      Exit(True);
+  for Range in FNodeData.SVG.TextLengthRanges do
+    if IsWithin(Range) and not AdjustsGlyphs(TLayoutObject(Range.LayoutObject)) then
+      Exit(True);
+  Result := FSVGIterator.AdvanceTo(FSVGOffset).Has <> [];
+end;
+
+procedure TLineBreaker.SplitTextIntoSegments(Item: TInlineItem; Line: TLineInfo);
+var
+  Shape: TShapeResult;
+  Indexes: TArray<LongInt>;
+
+  procedure Collect(CharacterIndex: LongInt; Glyph: TGlyph; const Offset: TGlyphOffset; TotalAdvance: Single;
+    IsHorizontal: Boolean; Rotation: TCanvasRotationInVertical; FontData: TSimpleFontData);
+  begin
+    if Shape.Direction = TTextDirection.kRtl then
+      Insert(CharacterIndex, Indexes, 0)
+    else
+      Insert(CharacterIndex, Indexes, Length(Indexes));
+  end;
+
+  { it is narrower than nothing if letter-spacing says so }
+  procedure Add(AView: TShapeResultView; EndOffset: LongInt);
+  var
+    Piece: TInlineItemResult;
+  begin
+    Piece := AddItem(Item, EndOffset, Line);
+    Piece.ShouldCreateLineBox := True;
+    Piece.ShapeResult := AView;
+    Piece.InlineSize := AView.SnappedWidth;
+    FCurrent.TextOffset := EndOffset;
+    FPosition := FPosition + Piece.InlineSize;
+  end;
+
+var
+  I, Start, Finish: LongInt;
+  ShouldSplit: Boolean;
+begin
+  Shape := Item.ShapeResult;
+  if FNeedsSVGSegments then
+    Shape.ForEachGlyph(0, Collect);
+  if Indexes = nil then
+    Add(TShapeResultView.Create(Shape), Item.EndOffset);
+  Start := FCurrent.TextOffset;
+  for I := 0 to High(Indexes) do
+  begin
+    if I < High(Indexes) then
+      Finish := Indexes[I + 1]
+    else
+      Finish := Shape.EndIndex;
+    ShouldSplit := I = High(Indexes);
+    while Start < Finish do
+    begin
+      Inc(FSVGOffset);
+      ShouldSplit := ShouldSplit or ShouldCreateNewSVGSegment;
+      if (Ord(FText[Start + 1]) and $FC00 = $D800) and (Start + 1 < Length(FText)) and
+        (Ord(FText[Start + 2]) and $FC00 = $DC00) then
+        Inc(Start);
+      Inc(Start);
+    end;
+    if ShouldSplit then
+      Add(TShapeResultView.Create(Shape, FCurrent.TextOffset, Finish), Finish);
+  end;
+  FTrailingWhitespace := TWhitespaceState.kUnknown;
   MoveToNextOf(Item);
 end;
 
@@ -988,6 +1082,11 @@ begin
   if HasHyphen then
     FPosition := FPosition - RemoveHyphen(Line);
 
+  if FNodeData.SVG <> nil then
+  begin
+    SplitTextIntoSegments(Item, Line);
+    Exit;
+  end;
   Piece := AddItem(Item, Line);
   Piece.ShouldCreateLineBox := True;
   Index := High(Line.Results);
@@ -1838,7 +1937,8 @@ var
 
 begin
   Piece := AddItem(Item, Line);
-  Piece.InlineSize := ComputeInlineEndSize(FSpace, Item.Style);
+  if FNodeData.SVG = nil then
+    Piece.InlineSize := ComputeInlineEndSize(FSpace, Item.Style);
   FPosition := FPosition + Piece.InlineSize;
   if not Item.IsEmptyItem then
     Piece.ShouldCreateLineBox := True;

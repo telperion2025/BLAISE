@@ -774,7 +774,8 @@ var
   Segmenter: TRunSegmenter;
   Range: TRunSegmenterRange;
 begin
-  if IsLatin1Text(SV(FText)) then
+  { in vertical lines these letters lie on their side, which only the segmenter knows }
+  if IsLatin1Text(SV(FText)) and (Font.Description.Orientation = kFontHorizontal) then
     Exit(Shape(Font, Direction, Start, End_, TRunSegmenterRange.Create(Start, End_, USCRIPT_LATIN),
       TShapeOptions.None));
   Shaping := TShaping.Create(FText, Font, Direction, Start, End_, TShapeOptions.None);

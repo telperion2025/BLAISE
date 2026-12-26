@@ -3,7 +3,7 @@
 .json5 files, from the pinned Chromium:  tools/css.py [--check]
 With --check it only says whether they are still the same.
 Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
-import re, sys
+import base64, re, sys
 
 from generate import HEAD, fetch, finish, json5, listing, write
 
@@ -340,6 +340,8 @@ EXTRA = [
     ('Rare', 'OutlineStyleIsAuto', 'Boolean'), ('Base', 'EffectiveAppearance', 'TAppearance'),
     ('Base', 'IgnoresOverflowForBaseline', 'Boolean'),
     ('Base', 'BaselineEdge', 'TBaselineEdge'),
+    # of an element of svg: dominant-baseline, but for words that mean another one. kInvalid elsewhere
+    ('Svg', 'CssDominantBaseline', 'TCSSValueID'),
     ('Inherited', 'EffectiveZoom', 'Single'), ('Inherited', 'IsInsideLink', 'Boolean'),
     # is it in something that has the looks of appearance: base-select?
     ('Inherited', 'InBaseAppearance', 'Boolean'),
@@ -477,9 +479,17 @@ SHEETS = [
     ('kMathMLSheet', ['css/mathml.css']),
     ('kPseudoElementSheet', ['css/marker.css', 'css/scroll_marker.css', 'css/scroll_button.css'])]
 
+def with_pictures(text):
+    """the pictures that a sheet names, in the sheet itself"""
+    def data(match):
+        picture = fetch('core/html/resources/' + match[1]).encode()
+        return 'url(data:image/svg+xml;base64,' + base64.b64encode(picture).decode() + ')'
+    return re.sub(r'url\((images/\w+\.svg)\)', data, text)
+
+
 wanted = set()
 out = """{ Made by tools/css.py from Chromium 150.0.7871.323, html/resources/*.css
-  and css/*.css. Do not change it by hand. Comments and spaces were taken out.
+  and css/*.css. Do not change it by hand. Comments and spaces were taken out, and pictures put in.
   html.css and quirks.css: Copyright (C) 2000-2003 Lars Knoll, 2003-2011 Apple
   Inc. svg.css: Copyright (C) 2005, 2006 Apple Computer, Inc. They are under
   the LGPL 2 or later, see licences/lgpl-2.txt. mathml.css: Copyright (C) 2014
@@ -488,7 +498,7 @@ out = """{ Made by tools/css.py from Chromium 150.0.7871.323, html/resources/*.c
 """
 lengths = []
 for name, paths in SHEETS:
-    text = ' '.join(fetch('core/' + path) for path in paths)
+    text = with_pictures(' '.join(fetch('core/' + path) for path in paths))
     text = re.sub(r'/\*.*?\*/', ' ', text, flags=re.S)
     text = ' '.join(text.split())
     text = re.sub(r' ?([{};]) ?', r'\1', text)

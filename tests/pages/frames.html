@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Pages within a page, and shapes made of commands</title>
+<style>
+body { background: #eef; }
+iframe { width: 200px; height: 100px; }
+.shape { display: inline-block; width: 100px; height: 80px; background: #36c; border: 4px solid #c33; padding: 3px; }
+</style>
+<iframe src="frames/inner.html"></iframe>
+<iframe srcdoc="<p>Hello <b>there</b><style>@media (max-width: 150px) { p { color: red } }</style>"
+  style="width: 120.5px; border-radius: 20px; border: 5px solid green"></iframe>
+<iframe src="frames/inner.html" frameborder="0" marginwidth="0"></iframe><br>
+<object data="frames/inner.html" width="150" height="80"></object>
+<embed src="frames/circle.svg" width="100" height="100" type="text/html">
+<iframe src="frames/circle.svg"></iframe>
+<iframe src="frames/plain.txt"></iframe><br>
+<iframe></iframe>
+<iframe src="frames.html"></iframe>
+<iframe src="frames/inner.html" style="visibility: hidden"></iframe>
+<iframe src="frames/inner.html" style="background: pink; padding: 10px"></iframe><br>
+<div class="shape" style="clip-path: path(evenodd, 'M10 10h60v40h-60z m10 10h30v10h-30z')"></div>
+<div class="shape" style="clip-path: shape(from 10px 20%, line to 80% 10px, curve to right bottom with 90% 10% / 60px 60px,
+  hline by -40px, vline to y-start, smooth by -10% 20px with 5px 5px from end, close)"></div>
+<div class="shape" style="clip-path: shape(from left 10px top 5px, arc to 80% 70% of 30px 20% cw large rotate 30deg,
+  line by -20px -20px, arc by 10px 40px of 50%, close) padding-box"></div>
+<svg width="120" height="90"><path style="d: path('M10 10L50 80 90 20Z')" fill="green"/></svg>

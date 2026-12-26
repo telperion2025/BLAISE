@@ -21,7 +21,8 @@ interface
 
 uses
   blink.heap, blink.vector, url.gurl, blink.layout_unit, blink.css_value, blink.computed_style_constants, blink.dom,
-  blink.computed_style, blink.layout_style, blink.image_resource, blink.svg_layout_data, blink.layout_geometry;
+  blink.computed_style, blink.layout_style, blink.image_resource, blink.svg_layout_data, blink.layout_geometry,
+  blink.font;
 
 type
   TLayoutView = class;
@@ -107,6 +108,10 @@ type
     { around blocks that are within an inline }
     function IsBlockInInline: Boolean; inline;
     function IsAtomicInline: Boolean; inline;
+    { a text in an svg. It is laid out like a block }
+    function IsSVGText: Boolean; inline;
+    { that of AStyle, which is one of this. In a text in an svg it is as large as on the screen }
+    function FontOf(AStyle: TComputedStyle): TFont;
     function IsFloatingOrOutOfFlow: Boolean; inline;
     function IsListMarker: Boolean; inline;
     function IsOutsideListMarker: Boolean;
@@ -407,6 +412,9 @@ type
     HasNaturalWidth, HasNaturalHeight: Boolean;
     NaturalWidth, NaturalHeight: Single;
     NaturalRatioWidth, NaturalRatioHeight: Single;
+    { a TEmbeddedPage, if it shows one }
+    Page: TGarbageCollected;
+    procedure Trace(Visitor: TVisitor); override;
     function IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean; override;
   end;
 
@@ -441,6 +449,24 @@ type
     procedure UpdateFromStyle; override;
   public
     function CreatesNewFormattingContext: Boolean; override;
+  end;
+
+  { a text, with letters and more inlines in it }
+  TLayoutSVGText = class(TLayoutBlockFlow)
+  protected
+    procedure UpdateFromStyle; override;
+    function RespectsCSSOverflow: Boolean; override;
+  public
+    function IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean; override;
+    function CreatesNewFormattingContext: Boolean; override;
+  end;
+
+  { a tspan or textPath, or an a in a text }
+  TLayoutSVGInline = class(TLayoutInline)
+  protected
+    procedure UpdateFromStyle; override;
+  public
+    function IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean; override;
   end;
 
   { asks for a style again, now with another one to inherit from }
@@ -649,6 +675,19 @@ function TLayoutObject.IsBlockInInline: Boolean;
 begin
   Result := (FNode = nil) and not FIsInline and IsLayoutBlockFlow and (FParent <> nil) and FParent.IsLayoutInline and
     not IsFloatingOrOutOfFlow;
+end;
+
+function TLayoutObject.IsSVGText: Boolean;
+begin
+  Result := (SVG <> nil) and (SVG.Kind = TSVGKind.kText);
+end;
+
+function TLayoutObject.FontOf(AStyle: TComputedStyle): TFont;
+begin
+  if (SVG <> nil) and (SVG.ScaledFont <> nil) then
+    Result := SVG.ScaledFont
+  else
+    Result := AStyle.Font;
 end;
 
 function TLayoutObject.IsAtomicInline: Boolean;
@@ -1116,6 +1155,7 @@ procedure TLayoutText.Transform;
     for I := 1 to Length(FText) do FText[I] := C;
   end;
 
+var I: SizeInt;
 begin
   FText := TransformText(Style, FOriginalText, PreviousCharacter);
   case Style.WebkitTextSecurity of
@@ -1123,6 +1163,9 @@ begin
     Kw.kCircle: Mask(#$25E6);
     Kw.kSquare: Mask(#$25A0);
   end;
+  if SVG <> nil then
+    for I := 1 to Length(FText) do
+      if (FText[I] = #9) or (FText[I] = #10) or (FText[I] = #13) then FText[I] := ' ';
 end;
 
 { TLayoutBR }
@@ -1756,6 +1799,65 @@ end;
 function TLayoutSVGForeignObject.CreatesNewFormattingContext: Boolean;
 begin
   Result := True;
+end;
+
+{ of a text or of what is in it }
+function IsPartOfSVGText(Child: TLayoutObject): Boolean;
+begin
+  Result := (Child.SVG <> nil) and (Child.SVG.Kind in [TSVGKind.kInline, TSVGKind.kInlineText]);
+end;
+
+procedure TLayoutSVGText.UpdateFromStyle;
+begin
+  inherited;
+  FIsInline := False;
+  FIsFloating := False;
+  FIsOutOfFlow := False;
+end;
+
+function TLayoutSVGText.RespectsCSSOverflow: Boolean;
+begin
+  Result := False;
+end;
+
+function TLayoutSVGText.IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean;
+begin
+  Result := IsPartOfSVGText(Child);
+end;
+
+function TLayoutSVGText.CreatesNewFormattingContext: Boolean;
+begin
+  Result := True;
+end;
+
+procedure TLayoutSVGInline.UpdateFromStyle;
+begin
+  inherited;
+  FIsFloating := False;
+end;
+
+function TLayoutSVGInline.IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean;
+
+  function IsTag(AnObject: TLayoutObject; Tag: TSVGTag): Boolean;
+  begin
+    Result := (AnObject.Element <> nil) and (AnObject.Element.TagQName.Impl.SVGTag = Tag);
+  end;
+
+begin
+  if not IsPartOfSVGText(Child) then
+    Exit(False);
+  if Child.IsText then
+    Exit(True);
+  if IsTag(Self, kSVGTextPathTag) and IsTag(Child, kSVGTextPathTag) then
+    Exit(False);
+  Result := not IsTag(Self, kSVGATag) or not IsTag(Child, kSVGATag) and
+    ((Parent = nil) or Parent.IsChildAllowed(Child, ChildStyle));
+end;
+
+procedure TLayoutReplaced.Trace(Visitor: TVisitor);
+begin
+  Visitor.Trace(Page);
+  inherited;
 end;
 
 procedure TLayoutImage.Trace(Visitor: TVisitor);

@@ -3080,6 +3080,16 @@ begin
   PStyleSvgData(ForWriting(TStyleGroupID.kSvg)).Y := Value;
 end;
 
+function TComputedStyle.CssDominantBaseline: TCSSValueID;
+begin
+  Result := PStyleSvgData(FGroups[TStyleGroupID.kSvg].Data).CssDominantBaseline;
+end;
+
+procedure TComputedStyle.SetCssDominantBaseline(Value: TCSSValueID);
+begin
+  PStyleSvgData(ForWriting(TStyleGroupID.kSvg)).CssDominantBaseline := Value;
+end;
+
 function TComputedStyle.Color: TCSSValue;
 begin
   Result := PStyleInheritedData(FGroups[TStyleGroupID.kInherited].Data).Color;

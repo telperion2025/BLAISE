@@ -1748,7 +1748,18 @@
       '</div>'#10'<div style="writing-mode: vertical-rl"></div>'#10'<div style="z-index: -789"></div>'#10'<' +
       'div style="z-index: 0"></div>'#10'<div style="z-index: auto"></div>'#10'<div style="zoom: 0.75"></di' +
       'v>'#10'<div style="zoom: calc(1 + (sign(2cqw - 3cqw) * 0.5))"></div>'#10'<div style="zoom: calc(100%' +
-      ' + (sign(2cqw - 10px) * 50%))"></div>';
+      ' + (sign(2cqw - 10px) * 50%))"></div>'#10'<div style="clip-path: shape(nonzero from left 10px top 0,' +
+      ' curve by 1em 2px with 3px 4px from start/1px 2px from end, hline to x-end, vline to center, hline t' +
+      'o right, smooth to right 5px top 2px with center, arc by 1px 2px of 3px ccw rotate .25turn small, ar' +
+      'c to top of 2px 2px cw large, vline by 1%, move to 1px 2px, close)"></div>'#10'<div style="clip-path' +
+      ': shape(from 1px 1px)"></div>'#10'<div style="clip-path: shape(from 1px 1px, line to 2px 3px 4px)"><' +
+      '/div>'#10'<div style="clip-path: path(nonzero, &quot;m1 1 h-5 v-3 c1 1 2 2 3.33333333 3 s 1 2 3 4 q1' +
+      ' 1 2 2 t3 3 a5 6 7 0 1 8 9 z m1 1e-7&quot;) border-box"></div>'#10'<div style="clip-path: path(&quot' +
+      ';m1 1 h-5 x&quot;)"></div>'#10'<div style="clip-path: path(&quot;&quot;)"></div>'#10'<div style="sha' +
+      'pe-outside: path(evenodd, &quot;M1 1L2 3&quot;)"></div>'#10'<div style="shape-outside: shape(evenodd' +
+      ' from 1em 1em, line by 1em 2em) content-box"></div>'#10'<div style="d: path(&quot;m1 1 h-5&quot;)"><' +
+      '/div>'#10'<div style="d: path(&quot;&quot;)"></div>'#10'<div style="d: path(evenodd, &quot;m1 1 h-5&' +
+      'quot;)"></div>'#10'<div style="d: none"></div>';
     Styles: 'accent-color: auto'#10'align-content: normal'#10'align-items: normal'#10'align-self: auto'#10'alignm' +
       'ent-baseline: auto'#10'anchor-name: none'#10'anchor-scope: none'#10'animation-composition: replace'#10 +
       'animation-delay: 0s'#10'animation-direction: normal'#10'animation-duration: 0s'#10'animation-fill-mo' +
@@ -3420,4 +3431,19 @@
       'ne'#10'zoom: 0.75'#10#10'column-rule-width: 6px'#10'display: block'#10'outline-width: 2px'#10'row-ru' +
       'le-width: 6px'#10'unicode-bidi: isolate'#10'view-transition-name: none'#10'zoom: 0.5'#10#10'column-r' +
       'ule-width: 2px'#10'display: block'#10'outline-width: 2.66667px'#10'row-rule-width: 2px'#10'unicode-b' +
-      'idi: isolate'#10'view-transition-name: none'#10'zoom: 1.5'));
+      'idi: isolate'#10'view-transition-name: none'#10'zoom: 1.5'#10#10'clip-path: shape(from 10px 0px, cur' +
+      've by 16px 2px with 3px 4px / 1px 2px from end, hline to 100%, vline to 50%, hline to 100%, smooth t' +
+      'o calc(100% - 5px) 2px with 50% 50%, arc by 1px 2px of 3px rotate 90deg, arc to 50% 0% of 2px 2px cw' +
+      ' large, vline by 1%, move to 1px 2px, close)'#10'display: block'#10'unicode-bidi: isolate'#10'view-t' +
+      'ransition-name: none'#10#10'display: block'#10'unicode-bidi: isolate'#10'view-transition-name: none'#10 +
+      #10'display: block'#10'unicode-bidi: isolate'#10'view-transition-name: none'#10#10'clip-path: path("M' +
+      ' 1 1 H -4 V -2 C -3 -1 -2 0 -0.666667 1 S 0.333333 3 2.33333 5 Q 3.33333 6 4.33333 7 T 7.33333 10 A ' +
+      '5 6 7 0 1 15.3333 19 Z M 2 1")'#10'display: block'#10'unicode-bidi: isolate'#10'view-transition-name' +
+      ': none'#10#10'display: block'#10'unicode-bidi: isolate'#10'view-transition-name: none'#10#10'display' +
+      ': block'#10'unicode-bidi: isolate'#10'view-transition-name: none'#10#10'display: block'#10'shape-out' +
+      'side: path(evenodd, "M 1 1 L 2 3")'#10'unicode-bidi: isolate'#10'view-transition-name: none'#10#10'd' +
+      'isplay: block'#10'shape-outside: shape(evenodd from 16px 16px, line by 16px 32px) content-box'#10'un' +
+      'icode-bidi: isolate'#10'view-transition-name: none'#10#10'd: path("M 1 1 H -4")'#10'display: block'#10 +
+      'unicode-bidi: isolate'#10'view-transition-name: none'#10#10'display: block'#10'unicode-bidi: isolate' +
+      #10'view-transition-name: none'#10#10'display: block'#10'unicode-bidi: isolate'#10'view-transition-na' +
+      'me: none'#10#10'display: block'#10'unicode-bidi: isolate'#10'view-transition-name: none'));

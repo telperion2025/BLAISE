@@ -32,7 +32,7 @@ uses
   Math, blink.optional, blink.color, blink.length, blink.math_functions, blink.layout_unit, blink.string_view,
   blink.css_unit_type, blink.css_value_keywords, blink.css_length_resolver, blink.css_parser_mode, blink.css_tokenizer,
   blink.css_parser_context, blink.css_primitive_value, blink.css_values, blink.css_color_value, blink.css_grid_values,
-  blink.css_basic_shape_values,
+  blink.css_basic_shape_values, blink.css_path_values,
   blink.css_unparsed_values, blink.css_syntax_definition, blink.css_property_value, blink.css_property_parser,
   blink.computed_style_constants, blink.grid_area, blink.style_color, blink.computed_value,
   blink.property_registration;
@@ -627,6 +627,35 @@ begin
   end;
 end;
 
+{ of shape(): the words for places become lengths }
+function ComputeCommands(State: TStyleResolverState; Shape: TCSSShapeValue): TCSSValue;
+var
+  Commands: TArray<TCSSShapeCommand>;
+  Command: TCSSShapeCommand;
+  I: SizeInt;
+
+  function Place(Value: TCSSValue): TCSSValue;
+  begin
+    if Value = nil then Exit(nil);
+    case WordOf(Value) of
+      Kw.kXStart, Kw.kYStart: Result := NumberValue(0, TUnitType.kPercentage);
+      Kw.kXEnd, Kw.kYEnd: Result := NumberValue(100, TUnitType.kPercentage);
+      else Result := ComputePosition(State, Value, True);
+    end;
+  end;
+
+begin
+  Commands := nil;
+  SetLength(Commands, Length(Shape.Commands));
+  for I := 0 to High(Commands) do
+  begin
+    Command := Shape.Commands[I];
+    Commands[I] := Command.WithParts(Place(Command.EndPoint), Place(Command.Control1), Place(Command.Control2),
+      State.Computer.Compute(Command.Radius, False), State.Computer.Compute(Command.Angle, False));
+  end;
+  Result := TCSSShapeValue.Create(Shape.IsEvenOdd, Place(Shape.Origin), Commands);
+end;
+
 function ComputeShape(State: TStyleResolverState; Value: TCSSValue): TCSSValue;
 var
   List: TCSSValueList;
@@ -640,6 +669,9 @@ begin
     for I := 0 to TCSSValueList(Value).Count - 1 do List.Append(ComputeShape(State, TCSSValueList(Value)[I]));
     Exit(List);
   end;
+  if Value is TCSSPathValue then
+    Exit(TCSSPathValue.Create(TCSSPathValue(Value).Segments, TCSSPathValue(Value).IsEvenOdd, True));
+  if Value is TCSSShapeValue then Exit(ComputeCommands(State, TCSSShapeValue(Value)));
   Result := State.Computer.Compute(Value, False);
   if (Value is TCSSBasicShapeRectValue) or (Value is TCSSBasicShapeXYWHValue) then
     Exit(InsetOf(State, TCSSBasicShapeBoxValue(Result)));
@@ -927,7 +959,7 @@ begin
     P.kTextEmphasisPosition: Result := WithoutLast(Value, Kw.kRight);
     P.kTextFit: Result := ComputeTextFit(State, Value);
     P.kFilter, P.kBackdropFilter: Result := ComputeFilters(State, Value);
-    P.kClipPath, P.kShapeOutside, P.kObjectViewBox: Result := ComputeShape(State, Value);
+    P.kClipPath, P.kShapeOutside, P.kObjectViewBox, P.kD: Result := ComputeShape(State, Value);
     P.kColumnRuleWidth, P.kRowRuleWidth: Result := ComputeLineWidths(State, Value);
     P.kTextDecorationLine:
       Result := InOrder(Value, [Kw.kUnderline, Kw.kOverline, Kw.kLineThrough, Kw.kBlink,

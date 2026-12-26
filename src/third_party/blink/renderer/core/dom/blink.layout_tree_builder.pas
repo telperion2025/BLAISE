@@ -71,6 +71,9 @@ type
       Item: TLayoutObject = nil): TLayoutObject;
     procedure AttachElement(Element: TElement; var Context: TContext);
     procedure AttachSVGChildren(Element: TElement; Style: TComputedStyle; Parent: TLayoutObject);
+    function StyleOfSVG(Element: TElement; ParentStyle: TComputedStyle): TComputedStyle;
+    procedure AttachTextOfSVG(Element: TElement; Style: TComputedStyle; var Context: TContext);
+    procedure AttachInlineOfSVG(Element: TElement; ParentStyle: TComputedStyle; var Context: TContext);
     procedure AttachSVG(Element: TElement; ParentStyle: TComputedStyle; Parent: TLayoutObject);
     function CreateSVG(Element: TElement; Parent: TLayoutObject): TLayoutObject;
     procedure AttachUse(Use: TElement; Style: TComputedStyle; Box: TLayoutObject);
@@ -107,7 +110,7 @@ uses
   blink.string_functions,
   blink.css_property_names, blink.css_values, blink.css_image_values, blink.layout_style, blink.counter_style,
   blink.character_break_iterator, blink.html_parser_idioms, blink.image_resource, blink.form_state,
-  blink.shadow_elements, blink.embedded_content, blink.svg_length, blink.svg_layout,
+  blink.shadow_elements, blink.embedded_content, blink.embedded_page, blink.svg_length, blink.svg_layout,
   blink.svg_layout_data, blink.svg_image, blink.block_node, blink.media_values;
 
 type
@@ -373,7 +376,12 @@ begin
   Result := Kind.Create(FView, Element, PseudoId);
   if Result is TLayoutSVGRoot then Result.SVG := TSVGLayoutData.Create(TSVGKind.kRoot);
   if Replaced then TLayoutImage(Result).Source := ContentItems(Style)[0];
-  if Result is TLayoutReplaced then SetNaturalSize(TLayoutReplaced(Result), Element);
+  if Result is TLayoutReplaced then
+  begin
+    SetNaturalSize(TLayoutReplaced(Result), Element);
+    if (Kind = TLayoutReplaced) and (Element.HTMLTag in [kIframeTag, kObjectTag, kEmbedTag]) then
+      TLayoutReplaced(Result).Page := TEmbeddedPage.Create(Element, FEngine);
+  end;
   { a fieldset or button is none, whatever display says }
   if IsDisplayListItem(Style.Display) and (Kind.InheritsFrom(TLayoutBlockFlow) or Kind.InheritsFrom(TLayoutInline)) and
     ((PseudoId <> kPseudoIdNone) or (ClassOfControl(Element, Style) = nil)) then
@@ -501,12 +509,22 @@ begin
       Kind := TSVGKind.kShape;
     kSVGImageTag: Kind := TSVGKind.kImage;
     kSVGForeignObjectTag: Kind := TSVGKind.kForeignObject;
+    kSVGTextTag: Kind := TSVGKind.kText;
   else
     Result := False;
   end;
   { nobody can see these there }
-  if IsHidden and (Kind in [TSVGKind.kShape, TSVGKind.kImage, TSVGKind.kForeignObject]) then
+  if IsHidden and (Kind in [TSVGKind.kShape, TSVGKind.kImage, TSVGKind.kForeignObject, TSVGKind.kText]) then
     Result := False;
+  { a page in a pattern, a mask and such is not drawn. One that a use put there is }
+  if Result and (Kind = TSVGKind.kForeignObject) then
+    while Result and (Parent <> nil) and (Parent.SVG <> nil) and (Parent.Element <> nil) do
+    begin
+      Result := not Parent.SVG.IsHidden;
+      if Parent.Element.TagQName.Impl.SVGTag = kSVGUseTag then
+        Break;
+      Parent := Parent.Parent;
+    end;
 end;
 
 { systemLanguage and requiredExtensions }
@@ -560,6 +578,7 @@ begin
   IsUsed := (Parent.Element <> nil) and (Parent.Element.TagQName.Impl.SVGTag = kSVGUseTag);
   if not KindOfSVG(Element, Parent, IsUsed, Kind) then Exit(nil);
   if Kind = TSVGKind.kForeignObject then Result := TLayoutSVGForeignObject.Create(FView, Element)
+  else if Kind = TSVGKind.kText then Result := TLayoutSVGText.Create(FView, Element)
   else Result := TLayoutSVGObject.Create(FView, Element);
   Result.SVG := TSVGLayoutData.Create(Kind);
   if IsUsed then Result.SVG.UseElement := Parent.Element;
@@ -577,14 +596,10 @@ begin
     kSVGTitleTag, kSVGTSpanTag, kSVGUseTag]);
 end;
 
-procedure TLayoutTreeBuilder.AttachSVG(Element: TElement; ParentStyle: TComputedStyle; Parent: TLayoutObject);
+{ nil if it is not for us }
+function TLayoutTreeBuilder.StyleOfSVG(Element: TElement; ParentStyle: TComputedStyle): TComputedStyle;
 var
-  Style: TComputedStyle;
-  Box: TLayoutObject;
   Above: TElement;
-  IsHidden: Boolean;
-  Context: TContext;
-  Child: TNode;
 begin
   Element.LayoutObject := nil;
   if FUses <> nil then
@@ -593,8 +608,70 @@ begin
     if Above = nil then Above := FUseNow;
     Element.Style := FResolverOfUse.StyleForElement(Element, Surroundings(ParentStyle, Above));
   end;
-  Style := StyleOf(Element);
-  if (Style = nil) or not IsForUs(Element) then Exit;
+  Result := StyleOf(Element);
+  if not IsForUs(Element) then Result := nil;
+end;
+
+{ letters, and elements with letters in them. Style is that of Element }
+procedure TLayoutTreeBuilder.AttachTextOfSVG(Element: TElement; Style: TComputedStyle; var Context: TContext);
+var
+  Child: TNode;
+begin
+  Child := Element.FirstChild;
+  while Child <> nil do
+  begin
+    if Child.IsTextNode then AttachText(TText(Child), Context)
+    else if Child.IsElementNode and TElement(Child).IsSVGElement then
+      AttachInlineOfSVG(TElement(Child), Style, Context);
+    Child := Child.NextSibling;
+  end;
+end;
+
+procedure TLayoutTreeBuilder.AttachInlineOfSVG(Element: TElement; ParentStyle: TComputedStyle; var Context: TContext);
+var
+  Style: TComputedStyle;
+  Box: TLayoutObject;
+  Inner: TContext;
+  Tag, ParentTag: TSVGTag;
+begin
+  Style := StyleOfSVG(Element, ParentStyle);
+  if (Style = nil) or (Style.Display = TDisplay.kNone) then Exit;
+  Tag := Element.TagQName.Impl.SVGTag;
+  if not (Tag in [kSVGTSpanTag, kSVGTextPathTag, kSVGATag]) then Exit;
+  if Style.Display = TDisplay.kContents then
+  begin
+    AttachTextOfSVG(Element, Style, Context);
+    Exit;
+  end;
+  ParentTag := FlatParentElement(Element).TagQName.Impl.SVGTag;
+  if (Tag = kSVGTextPathTag) and not (ParentTag in [kSVGATag, kSVGTextTag]) then Exit;
+  Box := TLayoutSVGInline.Create(FView, Element);
+  Box.SVG := TSVGLayoutData.Create(TSVGKind.kInline);
+  if not Context.Parent.IsChildAllowed(Box, Style) then Exit;
+  Element.LayoutObject := Box;
+  Box.SetStyle(Style);
+  Context.Parent.AddChild(Box, nil);
+  Inner := Default(TContext);
+  Inner.Parent := Box;
+  AttachTextOfSVG(Element, Style, Inner);
+  if AffectsWhitespaceSiblings(Box) then Context.PreviousInFlow := Box;
+end;
+
+procedure TLayoutTreeBuilder.AttachSVG(Element: TElement; ParentStyle: TComputedStyle; Parent: TLayoutObject);
+var
+  Style: TComputedStyle;
+  Box: TLayoutObject;
+  IsHidden: Boolean;
+  Context: TContext;
+  Child: TNode;
+begin
+  Style := StyleOfSVG(Element, ParentStyle);
+  if Style = nil then Exit;
+  if (Style.Display = TDisplay.kContents) and (Element.TagQName.Impl.SVGTag in [kSVGGTag, kSVGSvgTag]) then
+  begin
+    AttachSVGChildren(Element, Style, Parent);
+    Exit;
+  end;
   { these are there for others although nobody can see them }
   IsHidden := (Style.Display = TDisplay.kNone) and (Element.TagQName.Impl.SVGTag in [kSVGGTag, kSVGMarkerTag]);
   if (Style.Display in [TDisplay.kNone, TDisplay.kContents]) and not IsHidden then Exit;
@@ -619,6 +696,12 @@ begin
           Child := FlatNextSibling(Child);
         end;
         FCounters.LeaveObject(Box);
+      end;
+    TSVGKind.kText:
+      begin
+        Context := Default(TContext);
+        Context.Parent := Box;
+        AttachTextOfSVG(Element, Style, Context);
       end;
   else
     if Element.TagQName.Impl.SVGTag = kSVGUseTag then AttachUse(Element, Style, Box)
@@ -806,6 +889,8 @@ procedure TLayoutTreeBuilder.AttachText(Text: TText; var Context: TContext);
       Parent.IsFlexibleBox or Parent.IsGrid then
       if (Previous = nil) or not Previous.IsText or not Style.ShouldPreserveBreaks and EndsWithWhitespace(Previous) then
         Exit(False);
+    if (Parent.SVG <> nil) and Parent.SVG.IsText and Style.ShouldPreserveWhiteSpaces and Style.ShouldWrapLine then
+      Exit(False);
     if Style.ShouldPreserveBreaks then Exit(True);
     if Previous = nil then Exit(Parent.IsLayoutInline);
     if Previous.IsText then Exit(not EndsWithWhitespace(Previous));
@@ -813,7 +898,7 @@ procedure TLayoutTreeBuilder.AttachText(Text: TText; var Context: TContext);
   end;
 
 var
-  Style: TComputedStyle;
+  Style, WrapperStyle: TComputedStyle;
   Parent, Next, Wrapper: TLayoutObject;
   Box: TLayoutText;
 begin
@@ -825,17 +910,20 @@ begin
   { something is inherited from a display: contents: then there has to be an inline that has it }
   if (Style <> Parent.Style) and not Style.InheritedEqual(Parent.Style) then
   begin
-    Style := FView.AnonymousStyle(Style, TDisplay.kInline);
+    WrapperStyle := FView.AnonymousStyle(Style, TDisplay.kInline);
     Wrapper := TLayoutInline.Create(FView, nil);
-    Wrapper.SetStyle(Style);
-    if Parent.IsChildAllowed(Wrapper, Style) then
+    Wrapper.SetStyle(WrapperStyle);
+    if Parent.IsChildAllowed(Wrapper, WrapperStyle) then
     begin
+      Style := WrapperStyle;
       Parent.AddChild(Wrapper, Next);
       Parent := Wrapper;
       Next := nil;
     end;
   end;
   Box := TLayoutText.Create(FView, Text);
+  if (Parent.SVG <> nil) and Parent.SVG.IsText then
+    Box.SVG := TSVGLayoutData.Create(TSVGKind.kInlineText);
   if not Parent.IsChildAllowed(Box, Style) then Exit;
   Box.SetText(Text.Data);
   Text.LayoutObject := Box;

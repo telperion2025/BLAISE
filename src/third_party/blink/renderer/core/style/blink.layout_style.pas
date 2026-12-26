@@ -40,6 +40,7 @@ type
 
     { --- what is drawn around the content }
     function HasBackground: Boolean;
+    function HasBackgroundImage: Boolean;
     { 0 where no line is drawn }
     function UsedBorderWidths: TPhysicalBoxStrut;
     function HasBorder: Boolean;
@@ -330,7 +331,12 @@ end;
 
 function TLayoutStyle.HasBackground: Boolean;
 begin
-  Result := (ResolveColor(BackgroundColor, CurrentColor).Alpha > 0) or not IsNone(BackgroundImage);
+  Result := (ResolveColor(BackgroundColor, CurrentColor).Alpha > 0) or HasBackgroundImage;
+end;
+
+function TLayoutStyle.HasBackgroundImage: Boolean;
+begin
+  Result := not IsNone(BackgroundImage);
 end;
 
 function TLayoutStyle.UsedBorderWidths: TPhysicalBoxStrut;
@@ -649,6 +655,16 @@ end;
 
 function TLayoutStyle.GetFontBaseline: TFontBaseline;
 begin
+  case CssDominantBaseline of
+    Kw.kMiddle: Exit(kXMiddleBaseline);
+    Kw.kAlphabetic: Exit(kAlphabeticBaseline);
+    Kw.kHanging: Exit(kHangingBaseline);
+    Kw.kCentral: Exit(kCentralBaseline);
+    Kw.kTextBeforeEdge: Exit(kTextOverBaseline);
+    Kw.kTextAfterEdge: Exit(kTextUnderBaseline);
+    Kw.kIdeographic: Exit(kIdeographicUnderBaseline);
+    Kw.kMathematical: Exit(kMathBaseline);
+  end;
   if not IsHorizontalTypographicMode(GetWritingMode) and (TextOrientation <> Kw.kSideways) then
     Result := kCentralBaseline
   else

@@ -333,7 +333,7 @@ begin
   Result := CeilOf(Width);
   if Style.EffectiveAppearance <> TAppearance.kNoAppearance then
     Result := Result + LayoutUnit(Trunc(kPaddingStart * Style.EffectiveZoom) +
-      Trunc(kPaddingEnd * Style.EffectiveZoom) + Trunc(kScrollbarThickness * Style.EffectiveZoom));
+      Trunc(kPaddingEnd * Style.EffectiveZoom + kScrollbarThickness * Max(Style.EffectiveZoom, 1)));
 end;
 
 function BlockSizeOfMenuList(Select: TElement; Box: TLayoutBox): TLayoutUnit;

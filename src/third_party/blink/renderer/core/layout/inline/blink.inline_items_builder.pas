@@ -6,7 +6,7 @@
 
   What is different here:
   - Nothing is used again from an earlier layout, and there is no way back from the text to the document.
-  - Nothing for ruby, text in SVG, and upright digits in vertical text yet. }
+  - Nothing for ruby and upright digits in vertical text yet. }
 unit blink.inline_items_builder;
 {$mode delphi}{$H+}{$modeswitch nestedprocvars}
 
@@ -24,7 +24,7 @@ uses
   blink.text_direction, blink.writing_mode, blink.layout_geometry, blink.character, blink.font, blink.font_description,
   blink.font_metrics, blink.run_segmenter, blink.harfbuzz_shaper, blink.shape_result, blink.shape_result_spacing,
   blink.qualified_name, blink.dom, blink.constraint_space, blink.layout_result, blink.style_color, blink.length,
-  blink.list_marker;
+  blink.list_marker, blink.svg_text_data, blink.svg_text_layout_attributes_builder;
 
 type
   Kw = TCSSValueID;
@@ -60,6 +60,8 @@ type
   TInlineItemsBuilder = class
   private
     FBlock: TLayoutBlockFlow;
+    { of a text in an svg, if parts of it are placed by themselves }
+    FChunks: TArray<TSVGTextChunkOffsets>;
     FItems: TInlineItems;
     FCount: SizeInt;
     FText: UnicodeString;
@@ -94,6 +96,8 @@ type
     procedure InsertBreakAfterLeadingSpaces(const Text: UnicodeString; Box: TLayoutObject; var Start: SizeInt);
 
     procedure AppendText(Box: TLayoutText);
+    function AppendTextChunks(Box: TLayoutText): Boolean;
+    procedure ExitAndEnterSVGTextChunk(Box: TLayoutText);
     procedure AppendAtomicInline(Box: TLayoutObject);
     procedure AppendBlockInInline(Box: TLayoutObject);
     procedure EnterBidiContext(Node: TLayoutObject; Enter, Exit_: WideChar); overload;
@@ -106,7 +110,7 @@ type
     procedure ExitInline(Node: TLayoutObject);
     procedure Collect;
   public
-    constructor Create(Block: TLayoutBlockFlow);
+    constructor Create(Block: TLayoutBlockFlow; const Chunks: TArray<TSVGTextChunkOffsets> = nil);
     function Build: TInlineNodeData;
   end;
 
@@ -128,8 +132,9 @@ end;
 
 { TInlineItemsBuilder }
 
-constructor TInlineItemsBuilder.Create(Block: TLayoutBlockFlow);
+constructor TInlineItemsBuilder.Create(Block: TLayoutBlockFlow; const Chunks: TArray<TSVGTextChunkOffsets>);
 begin
+  FChunks := Chunks;
   FBlock := Block;
   FIsBlockLevel := True;
 end;
@@ -278,6 +283,8 @@ end;
 
 procedure TInlineItemsBuilder.AppendGeneratedBreakOpportunity(Box: TLayoutObject);
 begin
+  if FBlock.IsSVGText then
+    Exit;
   AppendBreakOpportunity(Box).IsGeneratedForLineBreak := True;
 end;
 
@@ -500,12 +507,57 @@ begin
     Exit;
   end;
   RestoreTrailingSpaceIfRemoved;
+  if (FChunks <> nil) and AppendTextChunks(Box) then
+    Exit;
   if Box.Style.ShouldPreserveWhiteSpaces then
     AppendPreserveWhitespace(Box.Text, Box)
-  else if Box.Style.ShouldPreserveBreaks then
+  else if Box.Style.ShouldPreserveBreaks and (Box.SVG = nil) then
     AppendPreserveNewline(Box.Text, Box)
   else
     AppendCollapseWhitespace(Box.Text, Box);
+end;
+
+{ the bidi contexts end where a chunk does and begin anew with the next one }
+procedure TInlineItemsBuilder.ExitAndEnterSVGTextChunk(Box: TLayoutText);
+var
+  I: SizeInt;
+begin
+  for I := High(FBidiContext) downto 0 do
+    AppendOpaque(TInlineItemType.kBidiControl, FBidiContext[I].Exit_, Box);
+  for I := 0 to High(FBidiContext) do
+    AppendOpaque(TInlineItemType.kBidiControl, FBidiContext[I].Enter, Box);
+end;
+
+{ False if it is in one piece }
+function TInlineItemsBuilder.AppendTextChunks(Box: TLayoutText): Boolean;
+var
+  I, Start, Offset: SizeInt;
+
+  procedure Append(Finish: SizeInt);
+  begin
+    if Finish <= Start then
+      Exit;
+    if Box.Style.ShouldCollapseWhiteSpaces then
+      AppendCollapseWhitespace(Copy(Box.Text, Start + 1, Finish - Start), Box)
+    else
+      AppendPreserveWhitespace(Copy(Box.Text, Start + 1, Finish - Start), Box);
+  end;
+
+begin
+  I := High(FChunks);
+  while (I >= 0) and (FChunks[I].LayoutObject <> Box) do
+    Dec(I);
+  if I < 0 then
+    Exit(False);
+  Start := 0;
+  for Offset in FChunks[I].Offsets do
+  begin
+    Append(Offset);
+    ExitAndEnterSVGTextChunk(Box);
+    Start := Offset;
+  end;
+  Append(Length(Box.Text));
+  Result := True;
 end;
 
 procedure TInlineItemsBuilder.AppendAtomicInline(Box: TLayoutObject);
@@ -563,6 +615,8 @@ var
   Style: TComputedStyle;
 begin
   Style := FBlock.Style;
+  if (FChunks <> nil) and (Style.WebkitRtlOrdering <> Kw.kVisual) then
+    EnterBidiContext(nil, Style, kLeftToRightIsolate, kRightToLeftIsolate, kPopDirectionalIsolate);
   if Style.WebkitRtlOrdering = Kw.kVisual then
     EnterBidiContext(nil, Style, kLeftToRightOverride, kRightToLeftOverride, kPopDirectionalFormatting)
   else
@@ -599,7 +653,7 @@ var
   Style: TComputedStyle;
 begin
   Style := Node.Style;
-  Result := Node.CanContainAbsolute or NeedsBoxByItself(Style) or (Style.Position <> Kw.kStatic) or
+  Result := (Node.SVG <> nil) or Node.CanContainAbsolute or NeedsBoxByItself(Style) or (Style.Position <> Kw.kStatic) or
     HasGroupingProperty(Style) or Node.ShouldApplyPaintContainment or
     Node.ShouldApplyLayoutContainment or ((Node.FirstLineStyle <> Style) and NeedsBoxByItself(Node.FirstLineStyle));
 end;
@@ -971,7 +1025,7 @@ var
     if Offsets = nil then
       Exit;
     for I := 0 to High(Offsets) do
-      Offsets[I].Spacing := Item.Style.Font.TextAutoSpaceInlineSize;
+      Offsets[I].Spacing := Item.Font.TextAutoSpaceInlineSize;
     Item.ShapeResult := TShapeResult.CreateCopy(Item.ShapeResult);
     Item.ShapeResult.ApplyTextAutoSpacing(Offsets);
     Offsets := nil;
@@ -1084,7 +1138,7 @@ var
   Ranges: TArray<TShapeRange>;
 begin
   Shaper := THarfBuzzShaper.Create(Data.Text);
-  Spacing := TShapeResultSpacing.Create(Data.Text);
+  Spacing := TShapeResultSpacing.Create(Data.Text, Block.IsSVGText);
   IsNextStartOfParagraph := True;
   Index := 0;
   while Index < Length(Data.Items) do
@@ -1097,7 +1151,7 @@ begin
         IsNextStartOfParagraph := Start.IsForcedLineBreak;
       Continue;
     end;
-    Font := Start.Style.Font;
+    Font := Start.Font;
     Options := TShapeOptions.None;
     Options.IsLineStart := IsNextStartOfParagraph;
     Options.HanKerningStart := IsNextStartOfParagraph and
@@ -1128,7 +1182,7 @@ begin
         if Item.Length > 0 then
         begin
           if (Item.TextType = TTextItemType.kSymbolMarker) or (Item.Direction <> Start.Direction) or
-            ((Item.Style <> Start.Style) and not Item.Style.Font.IsEqual(Font)) or
+            ((Item.Style <> Start.Style) and not Item.Font.IsEqual(Font)) or
             (Data.Text[Item.StartOffset + 1] = kZeroWidthNonJoiner) then
             Break;
           EndOffset := Item.EndOffset;
@@ -1247,12 +1301,31 @@ end;
 function PrepareInlineNode(Block: TLayoutBlockFlow): TInlineNodeData;
 var
   Builder: TInlineItemsBuilder;
+  SVG: TSVGInlineNodeData;
+  Offsets: TArray<LongInt>;
+
+  procedure Build(const Chunks: TArray<TSVGTextChunkOffsets>);
+  begin
+    Builder := TInlineItemsBuilder.Create(Block, Chunks);
+    try
+      Result := Builder.Build;
+    finally
+      Builder.Free;
+    end;
+  end;
+
 begin
-  Builder := TInlineItemsBuilder.Create(Block);
-  try
-    Result := Builder.Build;
-  finally
-    Builder.Free;
+  Build(nil);
+  if Block.IsSVGText then
+  begin
+    SVG := BuildSVGTextAttributes(Block, Result.Text, Result.Items, Offsets);
+    { one letter need not be put in order }
+    if (Block.FirstChild <> nil) and not (Block.FirstChild.IsText and (Block.FirstChild.NextSibling = nil) and
+      (Length(TLayoutText(Block.FirstChild).Text) <= 1)) then
+      FindSVGTextChunks(SVG, Result.Text, Result.Items, Offsets);
+    if SVG.ChunkOffsets <> nil then
+      Build(SVG.ChunkOffsets);
+    Result.SVG := SVG;
   end;
   SegmentBidiRuns(Block, Result);
   SegmentScriptRuns(Result);

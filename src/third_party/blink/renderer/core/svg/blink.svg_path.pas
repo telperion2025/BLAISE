@@ -74,14 +74,23 @@ type
 
 { False if something is wrong with it. Segments are those before that }
 function ParseSVGPath(const Text: UnicodeString; out Segments: TSVGPathSegments): Boolean;
-function BuildPath(const Segments: TSVGPathSegments): TSkPath;
+function BuildPath(const Segments: TSVGPathSegments; IsEvenOdd: Boolean = False): TSkPath;
+{ with its points counted from the origin, if the last one ended at Current and the line began at SubPath. Its Command
+  stays as it is }
+function Absolute(const Segment: TSVGPathSegment; const Current, SubPath: TPointF): TSVGPathSegment;
+{ the same outline, all of it counted from the origin }
+function AbsoluteSegments(const Segments: TSVGPathSegments): TSVGPathSegments;
+{ as d has it }
+function TextOfPath(const Segments: TSVGPathSegments): UnicodeString;
+function SameSegments(const A, B: TSVGPathSegments): Boolean;
 { the points of a polygon. If something is wrong with them there are none }
 function ParseSVGPoints(const Text: UnicodeString; out Points: TPointFs): Boolean;
 
 implementation
 
 uses
-  Math, skia.geometry, skia.rect, libm.singles, blink.affine_transform, blink.math_functions;
+  Math, skia.geometry, skia.rect, libm.singles, blink.affine_transform, blink.math_functions,
+  blink.string_functions;
 
 const
   kPiFloat: Single = 3.14159265358979323846;
@@ -336,7 +345,84 @@ begin
   end;
 end;
 
-function BuildPath(const Segments: TSVGPathSegments): TSkPath;
+function AbsoluteSegments(const Segments: TSVGPathSegments): TSVGPathSegments;
+var
+  Current, SubPath: TPointF;
+  Whole: TSVGPathSegment;
+  I: SizeInt;
+begin
+  Result := nil;
+  SetLength(Result, Length(Segments));
+  Current := TPointF.Create(0, 0);
+  SubPath := Current;
+  for I := 0 to High(Segments) do
+  begin
+    Whole := Absolute(Segments[I], Current, SubPath);
+    if (Whole.Command >= TSVGPathSegType.kMoveToAbs) and Odd(Ord(Whole.Command)) then
+      Dec(Whole.Command);
+    Result[I] := Whole;
+    Current := Whole.TargetPoint;
+    if Whole.Command = TSVGPathSegType.kMoveToAbs then
+      SubPath := Current;
+  end;
+end;
+
+function TextOfPath(const Segments: TSVGPathSegments): UnicodeString;
+const
+  kLetters: array[TSVGPathSegType] of WideChar = (#32, 'Z', 'M', 'm', 'L', 'l', 'C', 'c', 'Q', 'q', 'A', 'a', 'H', 'h',
+    'V', 'v', 'S', 's', 'T', 't');
+  kFlags: array[Boolean] of string[2] = (' 0', ' 1');
+var
+  Segment: TSVGPathSegment;
+
+  function PointText(const P: TPointF): UnicodeString;
+  begin
+    Result := ' ' + NumberToText(P.X) + ' ' + NumberToText(P.Y);
+  end;
+
+begin
+  Result := '';
+  for Segment in Segments do
+  begin
+    if Result <> '' then
+      Result := Result + ' ';
+    Result := Result + kLetters[Segment.Command];
+    case Segment.Command of
+      TSVGPathSegType.kClosePath: ;
+      TSVGPathSegType.kLineToHorizontalAbs, TSVGPathSegType.kLineToHorizontalRel:
+        Result := Result + ' ' + NumberToText(Segment.TargetPoint.X);
+      TSVGPathSegType.kLineToVerticalAbs, TSVGPathSegType.kLineToVerticalRel:
+        Result := Result + ' ' + NumberToText(Segment.TargetPoint.Y);
+      TSVGPathSegType.kCurveToCubicAbs, TSVGPathSegType.kCurveToCubicRel:
+        Result := Result + PointText(Segment.Point1) + PointText(Segment.Point2) + PointText(Segment.TargetPoint);
+      TSVGPathSegType.kCurveToCubicSmoothAbs, TSVGPathSegType.kCurveToCubicSmoothRel:
+        Result := Result + PointText(Segment.Point2) + PointText(Segment.TargetPoint);
+      TSVGPathSegType.kCurveToQuadraticAbs, TSVGPathSegType.kCurveToQuadraticRel:
+        Result := Result + PointText(Segment.Point1) + PointText(Segment.TargetPoint);
+      TSVGPathSegType.kArcAbs, TSVGPathSegType.kArcRel:
+        Result := Result + PointText(Segment.Point1) + ' ' + NumberToText(Segment.Point2.X)
+          + UnicodeString(kFlags[Segment.ArcLarge]) + UnicodeString(kFlags[Segment.ArcSweep])
+          + PointText(Segment.TargetPoint);
+    else
+      Result := Result + PointText(Segment.TargetPoint);
+    end;
+  end;
+end;
+
+function SameSegments(const A, B: TSVGPathSegments): Boolean;
+var
+  I: SizeInt;
+begin
+  if Length(A) <> Length(B) then
+    Exit(False);
+  for I := 0 to High(A) do
+    if (A[I].Command <> B[I].Command) or (A[I].TargetPoint <> B[I].TargetPoint) or (A[I].Point1 <> B[I].Point1)
+      or (A[I].Point2 <> B[I].Point2) or (A[I].ArcLarge <> B[I].ArcLarge) or (A[I].ArcSweep <> B[I].ArcSweep) then
+      Exit(False);
+  Result := True;
+end;
+
+function BuildPath(const Segments: TSVGPathSegments; IsEvenOdd: Boolean): TSkPath;
 const
   kSizes: array[Boolean] of TSkArcSize = (kSkSmallArc, kSkLargeArc);
   kSweeps: array[Boolean] of TSkPathDirection = (kSkPathCCW, kSkPathCW);
@@ -356,6 +442,8 @@ var
   end;
 
 begin
+  if IsEvenOdd then
+    Builder.FillType := kSkEvenOdd;
   Current := TPointF.Create(0, 0);
   SubPath := Current;
   LastControl := Current;

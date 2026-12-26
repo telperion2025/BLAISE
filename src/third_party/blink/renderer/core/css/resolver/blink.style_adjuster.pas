@@ -226,8 +226,10 @@ begin
     Style.CopyField(P.kColumnSpan, State.Settings.InitialStyle);
   end;
   case Style.DominantBaseline of
-    Kw.kUseScript: Style.SetDominantBaseline(Kw.kAlphabetic);
-    Kw.kNoChange, Kw.kResetSize: Style.SetDominantBaseline(State.LayoutParentStyle.DominantBaseline);
+    Kw.kUseScript: Style.SetCssDominantBaseline(Kw.kAlphabetic);
+    Kw.kNoChange, Kw.kResetSize: Style.SetCssDominantBaseline(State.LayoutParentStyle.CssDominantBaseline);
+  else
+    Style.SetCssDominantBaseline(Style.DominantBaseline);
   end;
 end;
 

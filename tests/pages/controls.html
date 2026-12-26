@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Controls with the look of the system</title>
+<style>
+body { margin: 8px; font: 14px Arial }
+p { margin: 6px 0 }
+.large { zoom: 1.7 }
+.small { zoom: .6 }
+.dark { color-scheme: dark; background: #222; padding: 5px }
+.own button, .own select, .own input { border-radius: 9px }
+</style>
+<p><button>Button</button> <button disabled>Off</button> <input type="submit" value="Go"> <input type="reset" disabled>
+<input value="text" size="8"> <input disabled value="off" size="8"> <input type="search" value="find" size="8">
+<input type="password" value="abc" size="8"> <input type="number" value="7">
+<p><textarea>Area</textarea> <textarea dir="rtl" rows="3">Right</textarea> <textarea disabled style="resize: none">Off</textarea>
+<select><option>One<option>Two</select> <select disabled><option>Off</select> <select dir="rtl"><option>Right</select>
+<select size="3"><option>1<option selected>2<option>3</select>
+<p><input type="checkbox"> <input type="checkbox" checked> <input type="checkbox" disabled>
+<input type="checkbox" checked disabled> <input type="radio"> <input type="radio" checked>
+<input type="radio" disabled> <input type="radio" checked disabled>
+<input type="range" value="20"> <input type="range" disabled> <input type="range" dir="rtl" value="20">
+<p><input type="range" value="90" list="marks"><datalist id="marks"><option value="10"><option value="50"><option value="100"></datalist>
+<progress value=".3"></progress> <progress dir="rtl" value=".3"></progress>
+<meter value=".4"></meter> <meter value=".9" low=".2" high=".5"></meter>
+<p><input type="date"> <input type="time" value="10:20"> <input type="color" value="#336699"> <input type="file">
+<p class="large"><button>Button</button> <input value="text" size="8"> <select><option>One</select>
+<input type="checkbox" checked> <input type="radio" checked> <progress value=".4"></progress>
+<p class="small"><button>Button</button> <input value="text" size="8"> <select><option>One</select>
+<input type="checkbox" checked> <input type="radio" checked> <progress value=".4"></progress>
+<p class="own"><button>R</button> <select><option>One</select> <input size="8"> <button style="background: pink">P</button>
+<input style="background-color: red" size="8"> <select style="border: 3px solid red"><option>One</select>
+<button style="appearance: none">None</button>
+<p class="dark"><button>Dark</button> <input value="text" size="8"> <input type="checkbox"> <input type="checkbox" checked>
+<input type="radio" checked> <input type="range"> <progress value=".5"></progress> <select><option>One</select> <input type="date">
+<p style="accent-color: yellow"><input type="checkbox" checked> <input type="radio" checked> <input type="range">
+<progress value=".5"></progress>
+<div style="display: inline-block; resize: both; overflow: auto; width: 60px; height: 30px; border: 2px solid; background: #444"></div>
+<p><input type="range" style="writing-mode: vertical-lr"> <progress value=".3" style="writing-mode: vertical-rl"></progress>
+<select style="writing-mode: vertical-rl"><option>One</select>

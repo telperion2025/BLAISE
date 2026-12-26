@@ -31,7 +31,7 @@ uses
   blink.nine_piece_image_painter, blink.outline_painter, blink.paint_layer, blink.paint_property_builder,
   blink.paint_property_nodes,
   blink.replaced_painter, blink.svg_layout, blink.svg_layout_data, blink.svg_painter, blink.text_direction,
-  blink.text_painter;
+  blink.text_painter, blink.theme_painter;
 
 type
   Kw = TCSSValueID;
@@ -83,6 +83,7 @@ type
     procedure PaintInlineOutline(Container: TPhysicalBoxFragment; Index: LongInt; const Offset: TPhysicalOffset);
     procedure PaintFloats(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase);
     procedure PaintFloatingItems(Container: TPhysicalBoxFragment; First, Next: LongInt; Phase: TPaintPhase);
+    procedure PaintResizerOf(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
     procedure PaintOutlineOf(const Rects: TOutlineRects; Style: TComputedStyle);
 
     procedure PaintViewBackground(Fragment: TPhysicalBoxFragment);
@@ -252,6 +253,8 @@ begin
     end;
     FArtifact.State := Own;
   end;
+  if (Phase = kForegroundPhase) and not HasOwnLayer(Fragment) then
+    PaintResizerOf(Fragment, Data.PaintOffset);
   if Phase in [kOutlinePhase, kSelfOutlinePhase] then
     PaintObject(Fragment, kSelfOutlinePhase, Data.PaintOffset);
   FArtifact.State := Before;
@@ -381,6 +384,20 @@ begin
     else if Phase = kTextClipPhase then
       PaintObject(Child, Phase, Offset + Fragment.Children[I].Offset);
   end;
+end;
+
+{ the corner to pull at. It lies above what the box contains }
+procedure TPagePainter.PaintResizerOf(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
+var
+  Corner: TRect;
+begin
+  if (Fragment.Style.Resize = Kw.kNone) or not Fragment.Style.IsScrollContainer
+    or (Fragment.Style.Visibility <> Kw.kVisible) then
+    Exit;
+  Corner := ResizerCorner(Fragment, Offset);
+  BeginItem;
+  PaintResizer(FContext, Corner, IsResizerOnLeft(Fragment.Style));
+  EndItem(Corner);
 end;
 
 procedure TPagePainter.PaintOutlineOf(const Rects: TOutlineRects; Style: TComputedStyle);
@@ -896,6 +913,11 @@ begin
     PaintLayer(Layer.NormalFlow[I]);
   for I := 0 to High(Layer.Positive) do
     PaintLayer(Layer.Positive[I]);
+  if Data.Fragment <> nil then
+  begin
+    FArtifact.State := Own;
+    PaintResizerOf(Data.Fragment, Data.PaintOffset);
+  end;
   if Data.Mask <> nil then
     if (Layer.LayoutObject.SVG <> nil) and (Layer.LayoutObject.SVG.Kind = TSVGKind.kForeignObject) then
       FSVG.PaintMask(Layer.LayoutObject)

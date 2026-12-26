@@ -118,10 +118,16 @@ type
     Pending: TArray<TPendingPositions>;
     { line-height: normal takes regard of all fonts }
     IncludeUsedFonts: Boolean;
+    { in a text in an svg: how much larger letters are than they say, and what of them stands on the same height as
+      those of the parent }
+    IsSVG: Boolean;
+    ScalingFactor: Single;
+    AlignmentType: TFontBaseline;
     NeedsBoxFragment: Boolean;
     constructor Create;
     procedure Trace(Visitor: TVisitor); override;
-    procedure ResetStyle(AStyle: TComputedStyle);
+    { of that object }
+    procedure ResetStyle(AStyle: TComputedStyle; AnObject: TLayoutObject);
     function HasMetrics: Boolean;
     procedure ComputeTextMetrics(AStyle: TComputedStyle; AFont: TFont; Baseline: TFontBaseline);
     { unless it has them }
@@ -156,6 +162,7 @@ type
     procedure EndBoxState(Space: TConstraintSpace; Index: LongInt; Line: TLogicalLineItems; Baseline: TFontBaseline);
     procedure AddBoxFragmentPlaceholder(Box: TInlineBoxState; Line: TLogicalLineItems; Baseline: TFontBaseline);
     procedure AddBoxData(Space: TConstraintSpace; Box: TInlineBoxState; Line: TLogicalLineItems);
+    function BaselineShiftInSVG(Index: LongInt): TLayoutUnit;
     function ApplyBaselineShift(Index: LongInt; Line: TLogicalLineItems; Baseline: TFontBaseline): Boolean;
     function MetricsForTopAndBottomAlign(Box: TInlineBoxState; Line: TLogicalLineItems): TFontHeight;
     function UpdateBoxDataFragmentRange(Line: TLogicalLineItems; Index: LongInt; var Parts: TArray<TBoxData>): LongInt;
@@ -193,7 +200,7 @@ implementation
 
 uses
   blink.optional, blink.length, blink.length_functions, blink.css_value, blink.css_value_keywords,
-  blink.simple_font_data, blink.layout_style, blink.length_utils, blink.fragment_builder;
+  blink.simple_font_data, blink.layout_style, blink.length_utils, blink.fragment_builder, blink.svg_layout;
 
 type
   Kw = TCSSValueID;
@@ -467,10 +474,26 @@ begin
   Visitor.Trace(Font);
 end;
 
-procedure TInlineBoxState.ResetStyle(AStyle: TComputedStyle);
+procedure TInlineBoxState.ResetStyle(AStyle: TComputedStyle; AnObject: TLayoutObject);
 begin
   Style := AStyle;
-  Font := AStyle.Font;
+  Font := AnObject.FontOf(AStyle);
+  IsSVG := (AnObject.SVG <> nil) and AnObject.SVG.IsText;
+  if not IsSVG then
+    Exit;
+  ScalingFactor := AnObject.SVG.ScalingFactor;
+  case AStyle.AlignmentBaseline of
+    Kw.kBeforeEdge, Kw.kTextBeforeEdge: AlignmentType := kTextOverBaseline;
+    Kw.kMiddle: AlignmentType := kXMiddleBaseline;
+    Kw.kCentral: AlignmentType := kCentralBaseline;
+    Kw.kAfterEdge, Kw.kTextAfterEdge: AlignmentType := kTextUnderBaseline;
+    Kw.kIdeographic: AlignmentType := kIdeographicUnderBaseline;
+    Kw.kAlphabetic: AlignmentType := kAlphabeticBaseline;
+    Kw.kHanging: AlignmentType := kHangingBaseline;
+    Kw.kMathematical: AlignmentType := kMathBaseline;
+  else
+    AlignmentType := AStyle.GetFontBaseline;
+  end;
 end;
 
 function TInlineBoxState.HasMetrics: Boolean;
@@ -480,7 +503,11 @@ end;
 
 procedure TInlineBoxState.ComputeTextMetrics(AStyle: TComputedStyle; AFont: TFont; Baseline: TFontBaseline);
 begin
-  if AFont.PrimaryFont <> nil then
+  if IsSVG and (AStyle.CssDominantBaseline <> Kw.kInvalid) and (AStyle.CssDominantBaseline <> Kw.kAuto) then
+    Baseline := AStyle.GetFontBaseline;
+  if (AFont.PrimaryFont <> nil) and IsSVG then
+    TextMetrics := AFont.PrimaryFont.FontMetrics.GetFloatFontHeight(Baseline)
+  else if AFont.PrimaryFont <> nil then
     TextMetrics := AFont.PrimaryFont.FontMetrics.GetFontHeight(Baseline)
   else
     TextMetrics := Default(TFontHeight);
@@ -643,7 +670,7 @@ begin
   { the first line may have another style }
   if LineBoxState.Style <> Info.LineStyle then
   begin
-    LineBoxState.ResetStyle(Info.LineStyle);
+    LineBoxState.ResetStyle(Info.LineStyle, Block);
     if not LineHeightQuirk then
     begin
       LineBoxState.ComputeTextMetrics(Info.LineStyle, LineBoxState.Font, Baseline);
@@ -651,7 +678,7 @@ begin
         (Block.Style.ComputedLineHeight > Info.LineStyle.ComputedLineHeight) then
       begin
         Usual := TInlineBoxState.Create;
-        Usual.ResetStyle(Block.Style);
+        Usual.ResetStyle(Block.Style, Block);
         Usual.ComputeTextMetrics(Block.Style, Block.Style.Font, Baseline);
         LineBoxState.TextMetrics := Usual.TextMetrics;
         LineBoxState.Metrics := Usual.Metrics;
@@ -667,7 +694,7 @@ begin
   Result := TInlineBoxState.Create;
   System.Insert(Result, FStack, Length(FStack));
   Result.FragmentStart := Line.Count;
-  Result.ResetStyle(Item.Style);
+  Result.ResetStyle(Item.Style, Item.LayoutObject);
   Result.Item := Item;
   Result.HasStartEdge := True;
   Result.Margins := Piece.Margins;
@@ -1101,6 +1128,42 @@ end;
 
 { --- vertical-align }
 
+{ how far down an element of a text in an svg goes, for baseline-shift and alignment-baseline }
+function TInlineLayoutStateStack.BaselineShiftInSVG(Index: LongInt): TLayoutUnit;
+
+  function Alignment(Box: TInlineBoxState): TLayoutUnit;
+  begin
+    Result := LayoutUnit(0);
+    if Box.Font.PrimaryFont <> nil then
+      Result := Box.Font.PrimaryFont.FontMetrics.FixedAscent(Box.Style.GetFontBaseline) -
+        Box.Font.PrimaryFont.FontMetrics.FixedAscent(Box.AlignmentType);
+  end;
+
+var
+  Box: TInlineBoxState;
+  Value: TCSSValue;
+  FontSize: Single;
+begin
+  Box := FStack[Index];
+  Value := Box.Style.BaselineShift;
+  Result := LayoutUnit(0);
+  if IsWordValue(Value, Kw.kSub) or IsWordValue(Value, Kw.kSuper) then
+  begin
+    if Box.Font.PrimaryFont <> nil then
+      Result := LayoutUnit(Single(Box.Font.PrimaryFont.FontMetrics.FloatHeight / 2));
+    if IsWordValue(Value, Kw.kSuper) and (Box.Font.PrimaryFont <> nil) then
+      Result := LayoutUnit(Single(-Box.Font.PrimaryFont.FontMetrics.FloatHeight / 2));
+  end
+  else if not (Value is TCSSIdentifierValue) then
+  begin
+    FontSize := Box.Font.Description.ComputedPixelSize / Box.ScalingFactor;
+    Result := LayoutUnit(Single(-SVGLengthOf(Value, Box.Style, FontSize) * Box.ScalingFactor));
+  end;
+  Result := Result + Alignment(Box);
+  if Index > 0 then
+    Result := Result - Alignment(FStack[Index - 1]);
+end;
+
 { True if it can only be placed later }
 function TInlineLayoutStateStack.ApplyBaselineShift(Index: LongInt; Line: TLogicalLineItems; Baseline: TFontBaseline):
   Boolean;
@@ -1177,6 +1240,16 @@ begin
 
   Align := VerticalAlignOf(Box.Style);
   End_ := Line.Count;
+  if Box.IsSVG then
+  begin
+    if Box.FragmentStart = End_ then
+      Exit;
+    Shift := BaselineShiftInSVG(Index);
+    if not Box.Metrics.IsEmpty then
+      Box.Metrics.Move(Shift);
+    Line.MoveInBlockDirection(Shift, Box.FragmentStart, End_);
+    Exit;
+  end;
   if (Align = TVerticalAlign.kBaseline) or (Box.FragmentStart = End_) or (Index = 0) then
     Exit;
 
@@ -1192,7 +1265,7 @@ begin
       end;
     TVerticalAlign.kLength:
       begin
-        Length_ := ComputedLength(Box.Style.VerticalAlign);
+        Length_ := ComputedLength(Box.Style.VerticalAlign, Box.Style.EffectiveZoom);
         if Length_.HasPercent then
           Height := Box.Style.ComputedLineHeight
         else

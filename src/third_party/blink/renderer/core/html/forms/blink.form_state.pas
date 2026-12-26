@@ -68,10 +68,15 @@ function SelectedOption(Select: TElement): TElement;
 function ParseNumber(const Text: UnicodeString; out Value: Double): Boolean;
 { is it a date or a time as inputs of that type have it? }
 function IsTemporalValue(Kind: TInputType; const Text: UnicodeString): Boolean;
-{ does it name a datalist? }
+{ the one that it names, or nil }
+function DatalistOf(Input: TElement): TElement;
 function HasDatalist(Input: TElement): Boolean;
 { where the thumb of a slider is, from 0 to 1 }
 function SliderRatio(Input: TElement): Double;
+{ the same for each value in its datalist that it can have }
+function SliderTicks(Input: TElement): TArray<Double>;
+{ how much of a progress element is done, from 0 to 1. -1 if nobody knows }
+function ProgressPosition(Element: TElement): Double;
 { what is submitted for it }
 function OptionValue(Option: TElement): UnicodeString;
 { that of an input or a textarea at the beginning, without what may not be in it }
@@ -81,7 +86,7 @@ implementation
 
 uses
   Math, SysUtils, base.strings.string_view, blink.atomic_string, blink.qualified_name, blink.string_functions,
-  blink.html_elements, url.gurl;
+  blink.html_elements, blink.html_parser_idioms, url.gurl;
 
 const
   kInputTypeNames: array[TInputType] of UnicodeString = ('text', 'hidden', 'search', 'tel', 'url', 'email', 'password',
@@ -425,16 +430,20 @@ end;
 
 { --- values --- }
 
-function HasDatalist(Input: TElement): Boolean;
+function DatalistOf(Input: TElement): TElement;
 var
   Id: TAtomicString;
-  List: TElement;
 begin
-  if (Input.HTMLTag <> kInputTag) or not Input.IsConnected then Exit(False);
+  if (Input.HTMLTag <> kInputTag) or not Input.IsConnected then Exit(nil);
   Id := Input.GetAttribute(TQualifiedName(kListAttr));
-  if Id.IsEmpty then Exit(False);
-  List := Input.GetDocument.GetElementById(Id);
-  Result := (List <> nil) and (List.HTMLTag = kDatalistTag);
+  if Id.IsEmpty then Exit(nil);
+  Result := Input.GetDocument.GetElementById(Id);
+  if (Result <> nil) and (Result.HTMLTag <> kDatalistTag) then Result := nil;
+end;
+
+function HasDatalist(Input: TElement): Boolean;
+begin
+  Result := DatalistOf(Input) <> nil;
 end;
 
 function WithoutLineBreaks(const Text: UnicodeString): UnicodeString;
@@ -486,6 +495,45 @@ begin
     if (Rounded >= Lowest) and (Rounded <= Highest) then Value := Rounded;
   end;
   Result := (Value - Lowest) / (Highest - Lowest);
+end;
+
+function SliderTicks(Input: TElement): TArray<Double>;
+var
+  List, Option: TElement;
+  Lowest, Highest, Step, Base, Value, Steps: Double;
+begin
+  Result := nil;
+  List := DatalistOf(Input);
+  if List = nil then Exit;
+  if not ParseNumber(Input.GetAttribute(TQualifiedName(kMinAttr)), Lowest) then Lowest := 0;
+  if not ParseNumber(Input.GetAttribute(TQualifiedName(kMaxAttr)), Highest) then Highest := 100;
+  if Highest <= Lowest then Exit;
+  if EqualIgnoringAsciiCase(Input.GetAttribute(TQualifiedName(kStepAttr)), 'any') then Step := 0
+  else if not ParseNumber(Input.GetAttribute(TQualifiedName(kStepAttr)), Step) or (Step <= 0) then Step := 1;
+  if not ParseNumber(Input.GetAttribute(TQualifiedName(kMinAttr)), Base) and
+    not ParseNumber(Input.GetAttribute(TQualifiedName(kValueAttr)), Base) then Base := 0;
+  Option := NextElement(List, List);
+  while Option <> nil do
+  begin
+    if (Option.HTMLTag = kOptionTag) and not IsDisabled(Option) and ParseNumber(OptionValue(Option), Value) and
+      (Value >= Lowest) and (Value <= Highest) then
+    begin
+      Steps := 0;
+      if Step > 0 then Steps := (Value - Base) / Step;
+      if Abs(Steps - Round(Steps)) < 1e-9 then Insert((Value - Lowest) / (Highest - Lowest), Result, Length(Result));
+    end;
+    Option := NextElement(Option, List);
+  end;
+end;
+
+function ProgressPosition(Element: TElement): Double;
+var Highest: Double;
+begin
+  if not Has(Element, kValueAttr) then Exit(-1);
+  Highest := ParseHTMLFloatingPointNumber(Element.GetAttribute(TQualifiedName(kMaxAttr)), 1);
+  if Highest <= 0 then Highest := 1;
+  Result := Min(Max(0, ParseHTMLFloatingPointNumber(Element.GetAttribute(TQualifiedName(kValueAttr)), 0)), Highest)
+    / Highest;
 end;
 
 { Two digits of Text at I. -1 if there are none }

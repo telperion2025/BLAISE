@@ -13,7 +13,7 @@ interface
 
 uses
   gfx.geometry, blink.image_resource, blink.layout_geometry, skia.path, blink.affine_transform, blink.dom, blink.heap,
-  blink.svg_marker_data, blink.svg_view_spec;
+  blink.svg_marker_data, blink.svg_view_spec, blink.font;
 
 type
   TSVGKind = (
@@ -26,6 +26,8 @@ type
     { not drawn either, but others ask for them }
     kClipper, kMasker, kMarker, kPattern, kGradient, kFilter,
     kShape, kImage, kForeignObject, kText,
+    { in a text: a tspan, textPath or a, and the letters themselves }
+    kInline, kInlineText,
     { the svg in a page }
     kRoot);
   TSVGKinds = set of TSVGKind;
@@ -78,14 +80,20 @@ type
 
     { --- of an image, nil if there is none }
     Image: TImageResource;
-    { of a foreignObject: a TPhysicalBoxFragment, and where it is }
+    { of a foreignObject and of a text: a TPhysicalBoxFragment, and where it is }
     Content: TGarbageCollected;
     Location: TPhysicalOffset;
+
+    { --- of a text and all in it: letters are shaped as large as they are on the screen, and then made as much smaller
+      as this says }
+    ScaledFont: TFont;
+    ScalingFactor: Single;
     constructor Create(AKind: TSVGKind);
     procedure Trace(Visitor: TVisitor); override;
     function IsContainer: Boolean;
     { it and what is in it are not drawn where they are }
     function IsHidden: Boolean;
+    function IsText: Boolean;
   end;
 
 const
@@ -98,6 +106,7 @@ constructor TSVGLayoutData.Create(AKind: TSVGKind);
 begin
   Kind := AKind;
   DashScale := 1;
+  ScalingFactor := 1;
   LocalTransform := TAffineTransform.Identity;
   ToParent := LocalTransform;
   NonScalingTransform := LocalTransform;
@@ -109,11 +118,17 @@ begin
   Visitor.Trace(View);
   Visitor.Trace(Image);
   Visitor.Trace(Content);
+  Visitor.Trace(ScaledFont);
 end;
 
 function TSVGLayoutData.IsContainer: Boolean;
 begin
   Result := (Kind <= TSVGKind.kFilter) or (Kind = TSVGKind.kRoot);
+end;
+
+function TSVGLayoutData.IsText: Boolean;
+begin
+  Result := Kind in [TSVGKind.kText, TSVGKind.kInline, TSVGKind.kInlineText];
 end;
 
 function TSVGLayoutData.IsHidden: Boolean;

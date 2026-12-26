@@ -108,6 +108,7 @@ type
   public
     function IsOpaque: Boolean; override;
     function IsConstant: Boolean; override;
+    function AsLuminanceColor(out C: TSkColor4f): Boolean; override;
     function AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
       const Matrix: TSkMatrixRec): Boolean; override;
     function MakeContext(const Matrix: TSkMatrix; Alpha: Byte): TSkShaderContext; override;
@@ -201,6 +202,11 @@ end;
 function TSkLocalMatrixShader.IsConstant: Boolean;
 begin
   Result := FShader.IsConstant;
+end;
+
+function TSkLocalMatrixShader.AsLuminanceColor(out C: TSkColor4f): Boolean;
+begin
+  Result := FShader.AsLuminanceColor(C);
 end;
 
 function TSkLocalMatrixShader.AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;

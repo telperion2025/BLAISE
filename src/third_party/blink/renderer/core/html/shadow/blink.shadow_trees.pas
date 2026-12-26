@@ -571,18 +571,10 @@ begin
 end;
 
 procedure TBuilder.BuildProgress(Element: TElement);
-var Position, Highest: Double;
 begin
-  Position := -1;
-  if Element.HasAttribute(kValueAttr) then
-  begin
-    Highest := ParseHTMLFloatingPointNumber(Attribute(Element, kMaxAttr), 1);
-    if Highest <= 0 then Highest := 1;
-    Position := Min(Max(0, ParseHTMLFloatingPointNumber(Attribute(Element, kValueAttr), 0)), Highest) / Highest;
-  end;
   Add(Add(Add(Element.AttachShadow, kDivTag, '-webkit-progress-inner-element', '', '', TShadowPart.kProgressPart),
     kDivTag, '-webkit-progress-bar', '', '', TShadowPart.kProgressPart),
-    kDivTag, '-webkit-progress-value', '', PercentageStyle(Position * 100), TShadowPart.kProgressPart);
+    kDivTag, '-webkit-progress-value', '', PercentageStyle(ProgressPosition(Element) * 100), TShadowPart.kProgressPart);
 end;
 
 procedure TBuilder.BuildMeter(Element: TElement);

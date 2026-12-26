@@ -344,7 +344,8 @@ begin
       Line.MoveInBlockDirection(Metrics.Ascent);
     end;
   end
-  else
+  else if not FBlock.IsSVGText then
+    { there everything is placed by itself }
     Line.MoveInBlockDirection(Metrics.Ascent);
   FBuilder.Size.InlineSize := InlineSize;
 end;

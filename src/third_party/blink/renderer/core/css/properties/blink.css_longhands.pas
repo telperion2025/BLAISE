@@ -29,7 +29,8 @@ implementation
 uses blink.css_value_keywords, blink.css_unit_type, blink.css_parser_mode, blink.css_primitive_value,
   blink.css_parsing_utils,
   blink.css_parsing_utils_images, blink.css_parsing_utils_layout, blink.css_parsing_utils_text,
-  blink.css_parsing_utils_effects, blink.css_basic_shape_values, blink.css_parser_fast_paths;
+  blink.css_parsing_utils_effects, blink.css_parsing_utils_paths, blink.css_basic_shape_values,
+  blink.css_parser_fast_paths;
 
 type
   Kw = TCSSValueID;
@@ -671,6 +672,8 @@ begin
       Result := List(@ConsumeMaskMode);
     P.kClip:
       Result := ConsumeClip(Stream, Context);
+    P.kD:
+      Result := ConsumePathOrNone(Stream);
     P.kClipPath:
       Result := ConsumeClipPath(Stream, Context);
     P.kShapeOutside:

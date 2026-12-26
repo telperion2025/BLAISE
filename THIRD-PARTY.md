@@ -61,6 +61,8 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `src/ui/gfx/geometry/gfx.geometry.pas` | `ui/gfx/geometry/point*`, `vector2d*`, `size*`, `rect*`, `insets*`, `outsets*` | BSD |
 | `src/ui/gfx/geometry/gfx.transform.pas` | `ui/gfx/geometry/transform.*`, `matrix44.*`, `axis_transform2d.h`, `sin_cos_degrees.h`, `skia_conversions.cc` | BSD |
 | `src/ui/gfx/gfx.color_conversions.pas` | `ui/gfx/color_conversions.*` | BSD |
+| `src/ui/gfx/gfx.color_utils.pas` | parts of `ui/gfx/color_utils.*` | BSD |
+| `src/ui/native_theme/ui.native_theme.pas` | `ui/native_theme/native_theme.cc`, `native_theme_base.*`, `native_theme_aura.*`, and the colours of `ui/color/` | BSD |
 | `tests/utils_unittest.pas`, `compression_utils_unittest.pas` | `third_party/zlib/contrib/tests/utils_unittest.cc`, `third_party/zlib/google/compression_utils_unittest.cc` | BSD |
 | `tests/infcover.pas` | `third_party/zlib/contrib/tests/infcover.cc` | zlib's |
 
@@ -203,11 +205,12 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/html/blink.html_elements.pas` | parts of `core/html/`. BSD |
 | `core/html/blink.element_language.pas` | parts of `core/dom/element.*` and `core/html/html_element.*`. LGPL 2 |
 | `core/html/forms/blink.form_state.pas` | parts of the elements in `core/html/forms/`, named at its top. LGPL 2, BSD |
+| `core/frame/blink.embedded_page.pas` | parts of `html/html_frame_element_base.*`, `html_iframe_element.*`, `image_document.cc`, `text_document.cc` and `paint/embedded_content_painter.cc`. LGPL 2, BSD |
 | `core/html/blink.embedded_content.pas` | parts of `html_plugin_element.*`, `html_object_element.*`, `html_embed_element.*`, `html_image_element.*`. LGPL 2 |
 | `core/svg/` | the files of the same names in `core/svg/`, `svg_length_context.*`, `svg_rect.*`, `svg_path_*`, `svg_path.*`, `svg_transform_list.*`, `svg_preserve_aspect_ratio.*`, `svg_point_list.*`, `svg_fit_to_view_box.*`, `svg_view_spec.*`, and part of `layout/svg/layout_svg_root.*`. LGPL 2 |
 | `core/svg/graphics/blink.svg_image.pas` | `core/svg/graphics/svg_image.*`, `svg_image_for_container.*`, `isolated_svg_document_host.*`. BSD: `licences/blink-apple.txt` |
 | `core/xml/parser/blink.xml_document_parser.pas` | `core/xml/parser/xml_document_parser.*`, `xml_errors.*`, `xhtml_subset.*`. LGPL 2. And what these use of `third_party/libxml/src/parser.c`, MIT: `licences/libxml.txt` |
-| `core/layout/svg/` | `core/layout/svg/`: `layout_svg_*`, `svg_layout_support.*`, `svg_resources.*`, `layout_svg_resource_{container,gradient,pattern}.*` and those of the two kinds of gradients, `svg_content_container.*`, `transform_helper.*`, `svg_marker_data.*`; `core/svg/svg_length_functions.*`, `svg_*_element.cc`. LGPL 2 |
+| `core/layout/svg/` | `core/layout/svg/`: `layout_svg_*`, `svg_layout_support.*`, `svg_resources.*`, `layout_svg_resource_{container,gradient,pattern}.*` and those of the two kinds of gradients, `svg_content_container.*`, `svg_text_layout_attributes_builder.*`, `svg_text_layout_algorithm.*`, `svg_character_data.h`, `svg_inline_node_data.h`, `layout_svg_text*`, `transform_helper.*`, `svg_marker_data.*`; `core/svg/svg_length_functions.*`, `svg_*_element.cc`. LGPL 2 |
 | `platform/transforms/blink.affine_transform.pas` | `platform/transforms/affine_transform.*`. BSD |
 | `core/html/shadow/` | `html/shadow/shadow_element_*`, `html/html_image_fallback_helper.*`, and parts of the elements and their types in `html/` and `html/forms/`, named at the top of each. LGPL 2, BSD |
 | `core/css/resolver/blink.shadow_part_styles.pas` | `html/shadow/progress_shadow_element.*`, `layout/layout_theme_default.*`, and parts of `html/forms/`, named at its top. LGPL 2, BSD |
@@ -240,6 +243,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/css/blink.css_value.pas` | `css_value.h`, `.cc`, `css_identifier_value.*`, `css_custom_ident_value.*`, `css_string_value.*`, `css_value_list.*`, `css_value_pair.*`, `css_function_value.h`, `css_inherited_value.*` and the like, `css_value_pool.h`. LGPL 2 |
 | `core/css/blink.css_primitive_value.pas` | `css_primitive_value.h`, `.cc`, `css_numeric_literal_value.*`, `css_math_function_value.*`, `css_math_expression_node.*`, `css_math_operator.*`. LGPL 2, BSD |
 | `core/css/blink.css_math_expression_node_parser.pas` | the parser in `css_math_expression_node.cc`. BSD |
+| `core/css/blink.css_path_values.pas` | `css/css_path_value.*`, `css/css_shape_value.*`. BSD |
 | `core/css/blink.css_basic_shape_values.pas` | `css/css_basic_shape_values.h` and `.cc`. BSD: `licences/blink-apple.txt` |
 | `core/css/blink.css_color_value.pas` | `css/css_color.*`, `css_unresolved_color_value.*`, `css_relative_color_value.*`, `css_color_mix_value.*`, `css_contrast_color_value.*`, `css_initial_color_value.*`, `css_light_dark_value_pair.*`, `color_function.h` and `properties/css_color_function_parser.*`. BSD |
 | `core/css/blink.css_grid_values.pas` | `css/css_bracketed_value_list.*`, `css_grid_auto_repeat_value.*`, `css_grid_integer_repeat_value.*` and `css_grid_template_areas_value.*`. BSD: `licences/blink-apple.txt` |
@@ -278,6 +282,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/css/properties/blink.css_parsing_utils_effects.pas` | `css/properties/css_parsing_utils.h` and `.cc`. BSD |
 | `core/css/properties/blink.css_parsing_utils_images.pas` | `css/properties/css_parsing_utils.h` and `.cc`. BSD |
 | `core/css/properties/blink.css_parsing_utils_layout.pas` | `css/properties/css_parsing_utils.h` and `.cc`. BSD |
+| `core/css/properties/blink.css_parsing_utils_paths.pas` | `css/properties/css_parsing_utils.h` and `.cc`. BSD |
 | `core/css/properties/blink.css_parsing_utils_text.pas` | `css/properties/css_parsing_utils.h` and `.cc` and `css/parser/font_variant_*_parser.*`. BSD |
 | `core/css/properties/blink.css_shorthands.pas` | `css/properties/shorthands/shorthands_custom.cc`, `css/properties/css_parsing_utils.cc` and the InitialValue functions of `css/properties/longhands/longhands_custom.cc`. BSD |
 | `core/css/blink.cascade_layer.pas` | `css/cascade_layer.*` and `css/cascade_layer_map.*`. BSD |
@@ -336,6 +341,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/paint/blink.style_transform.pas` | `css/resolver/transform_builder.cc`, `style/style_*_transform_operation.h`, `platform/transforms/*_operation.cc`. LGPL 2 |
 | `core/paint/blink.svg_painter.pas` | `paint/svg_*_painter.cc`, `paint/scoped_svg_paint_state.cc`, `paint/clip_path_clipper.cc`, `layout/svg/layout_svg_resource_{clipper,masker,pattern}.cc`. LGPL 2, BSD |
 | `core/paint/blink.text_decoration_painter.pas` | `paint/text_decoration_info.cc`, `text_decoration_painter.cc`, `decoration_line_painter.cc`, `inline_paint_context.cc`, `layout/text_decoration_offset.cc`. BSD |
+| `core/paint/blink.theme_painter.pas` | `paint/theme_painter.*`, `theme_painter_default.*`, `scrollable_area_painter.cc`, `paint_layer_scrollable_area.cc`, `layout/layout_progress.cc`, `layout/layout_theme_default.cc`. LGPL 2, BSD |
 | `core/paint/blink.text_painter.pas` | `paint/text_fragment_painter.cc`, `text_painter.cc`, `line_relative_rect.cc`. BSD |
 | `core/loader/blink.image_resource.pas` | `loader/resource/image_resource_content.*`, `svg/graphics/svg_image.*`, `style/style_image.h`. LGPL 2 |
 | `core/loader/blink.icons.inc` | the pictures of `third_party/blink/public/default_100_percent/blink/`, by `tools/icons.py`. BSD |
@@ -347,6 +353,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `tests/text_resource_decoder_unittest.pas` | `core/html/parser/text_resource_decoder_test.cc`, `platform/wtf/text/text_encoding_test.cc`. BSD |
 | `tests/svg_parser_utilities_unittest.pas` | `core/svg/svg_parser_utilities_test.cc`. BSD |
 | `tests/affine_transform_unittest.pas` | `platform/transforms/affine_transform_test.cc`. BSD |
+| `tests/svg_layout_unittest.pas` | the tests in `core/layout/svg/` and `core/svg/` that are named at its top. BSD |
 | `tests/svg_path_unittest.pas` | `core/svg/svg_path_parser_test.cc`. BSD |
 | `tests/html_srcset_parser_unittest.pas` | `core/html/parser/html_srcset_parser_test.cc`, `core/css/parser/sizes_attribute_parser_test.cc`. BSD |
 | `core/dom/blink.layout_tree_builder.pas` | `dom/layout_tree_builder.*`, parts of `dom/element.cc`, `text.cc`, `pseudo_element.cc`, `first_letter_pseudo_element.cc`, `layout/list/list_marker.*`, `style/content_data.*`, `css/resolver/style_resolver.cc` and `html/html_html_element.cc`. LGPL 2, BSD |

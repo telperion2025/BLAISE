@@ -3,7 +3,7 @@
   Copyright The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. What is
   different here:
   - Not here: selected text, marks for spelling and for what was searched, and the caret.
-  - Not here yet: the marks of text-emphasis, text that is combined or fitted, and SVG. }
+  - Not here yet: the marks of text-emphasis, and text that is combined or fitted. }
 unit blink.text_painter;
 
 {$mode delphi}{$H+}{$excessprecision off}
@@ -11,7 +11,14 @@ unit blink.text_painter;
 interface
 
 uses
-  gfx.geometry, blink.layout_geometry, blink.layout_result, cc.paint_op_buffer;
+  gfx.geometry, blink.affine_transform, blink.computed_style, blink.layout_geometry, blink.layout_object,
+  blink.layout_result, blink.text_decoration_painter, cc.paint_op_buffer;
+
+type
+  { how AnObject, an inline or a whole text in an svg, wants what is drawn for it. ShaderTransform: what is drawn is
+    drawn with the inverse of it. Letters are as much larger as the scale of AnObject says }
+  TMakeSVGTextPaints = function(AnObject: TLayoutObject; TextStyle: TComputedStyle;
+    const ShaderTransform: TAffineTransform): TSVGTextPaints of object;
 
 { is there anything to draw? }
 function IsTextVisible(Item: TFragmentItem): Boolean;
@@ -23,14 +30,19 @@ function TextVisualRect(Container: TPhysicalBoxFragment; ItemIndex: LongInt; con
 { IsTextClip: only the shape is wanted, in black }
 procedure PaintText(Context: TPaintRecorder; Container: TPhysicalBoxFragment; ItemIndex: LongInt;
   const Rect: TPhysicalRect; const PaintOffset: TPhysicalOffset; IsTextClip: Boolean);
+{ does paint-order put the stroke before the fill? }
+function StrokesFirst(Style: TComputedStyle): Boolean;
+{ of a text in an svg }
+procedure PaintTextInSVG(Context: TPaintRecorder; Container: TPhysicalBoxFragment; ItemIndex: LongInt;
+  const MakePaints: TMakeSVGTextPaints);
 
 implementation
 
 uses
-  gfx.transform, blink.color, blink.computed_style, blink.css_value, blink.css_value_keywords,
-  blink.float_rounded_rect, blink.font, blink.graphics_context, blink.layout_object, blink.layout_style,
+  gfx.transform, blink.color, blink.css_value, blink.css_value_keywords,
+  blink.float_rounded_rect, blink.font, blink.graphics_context, blink.layout_style,
   blink.layout_unit, blink.list_marker, blink.shadow, blink.shape_result_bloberizer, blink.simple_font_data,
-  blink.style_color, blink.text_decoration_painter, blink.text_direction, blink.writing_mode,
+  blink.style_color, blink.svg_text_layout_algorithm, blink.text_direction, blink.writing_mode,
   skia.paint, skia.path, skia.rect;
 
 type
@@ -266,6 +278,7 @@ var
   Decorated: TDecoratedText;
   Lines: TDecorationPainter;
 begin
+  Decorated := Default(TDecoratedText);
   Item := Container.Items.Items[ItemIndex];
   Style := Item.Style;
   if Item.TextType = TTextItemType.kSymbolMarker then
@@ -324,6 +337,121 @@ begin
   Lines.Free;
   if IsTurned then
     Context.Restore;
+end;
+
+{ --- in an svg --- }
+
+{ the one that the lines of a text belong to }
+function DecoratingObjectOf(Text: TLayoutObject): TLayoutObject;
+begin
+  Result := Text.Parent;
+  while (Result <> nil) and ((Result.Style.TextDecorationLine = nil) or
+    IsWordValue(Result.Style.TextDecorationLine, Kw.kNone)) do
+    Result := Result.Parent;
+end;
+
+procedure PaintTextInSVG(Context: TPaintRecorder; Container: TPhysicalBoxFragment; ItemIndex: LongInt;
+  const MakePaints: TMakeSVGTextPaints);
+var
+  Item: TFragmentItem;
+  Style: TComputedStyle;
+  Mode: TWritingMode;
+  Line: TLineRect;
+  Width, Height: Single;
+  Factor, X, Y: Single;
+  Ascent: LongInt;
+  ShaderTransform, M: TAffineTransform;
+  Blobs: TTextBlobs;
+  Paints: TSVGTextPaints;
+  Decorated: TDecoratedText;
+  Lines: TDecorationPainter;
+  Owner: TLayoutObject;
+
+  procedure DrawThem;
+  var
+    I: LongInt;
+  begin
+    for I := 0 to High(Paints) do
+      DrawTextBlobs(Context, Blobs, X, Y, Paints[I]);
+  end;
+
+begin
+  Item := Container.Items.Items[ItemIndex];
+  if Item.Font.ShouldSkipDrawing then
+    Exit;
+  Style := Item.Style;
+  Mode := Style.GetWritingMode;
+  { as if it were not stretched, for that is done by a transform }
+  Width := Item.SVG.Rect.Width;
+  Height := Item.SVG.Rect.Height;
+  if Item.SVG.LengthAdjustScale <> 1 then
+    if IsHorizontalWritingMode(Mode) then
+      Width := Width / Item.SVG.LengthAdjustScale
+    else
+      Height := Height / Item.SVG.LengthAdjustScale;
+  Line.Left := LayoutUnit(Item.SVG.Rect.X);
+  Line.Over := LayoutUnit(Item.SVG.Rect.Y);
+  Line.InlineSize := LayoutUnit(Width);
+  Line.BlockSize := LayoutUnit(Height);
+  Ascent := 0;
+  if Item.Font.PrimaryFont <> nil then
+    Ascent := Item.Font.PrimaryFont.FontMetrics.Ascent;
+  X := Line.Left.ToFloat;
+  Y := (Line.Over + Ascent).ToFloat;
+
+  Context.Save;
+  ShaderTransform := TAffineTransform.Identity;
+  Factor := SVGScalingFactorOf(Item);
+  if Factor <> 1 then
+  begin
+    Context.Scale(1 / Factor, 1 / Factor);
+    ShaderTransform.Scale(Factor);
+  end;
+  M := SVGTransformForPaint(Item);
+  if not M.IsIdentity then
+  begin
+    Context.Concat(M.ToSkM44);
+    ShaderTransform.PostConcat(M.Inverse);
+  end;
+  if not IsHorizontalWritingMode(Mode) then
+  begin
+    Line.InlineSize := LayoutUnit(Height);
+    Line.BlockSize := LayoutUnit(Width);
+    M := TAffineTransform.From(Line.ToPhysical(Mode));
+    Context.Concat(M.ToSkM44);
+    ShaderTransform.PostConcat(M.Inverse);
+  end;
+
+  Blobs := TextBlobsOf(Item.ShapeResult);
+  Paints := MakePaints(Item.LayoutObject.Parent, Style, ShaderTransform);
+  Lines := nil;
+  Owner := nil;
+  if HasTextDecorations(Style) then
+    Owner := DecoratingObjectOf(Item.LayoutObject);
+  if Owner <> nil then
+  begin
+    { twice, for its shadows are below the lines too }
+    if ShadowsOf(Style.TextShadow, Style) <> nil then
+      DrawThem;
+    Decorated := Default(TDecoratedText);
+    Decorated.Container := Container;
+    Decorated.ItemIndex := ItemIndex;
+    Decorated.Left := Line.Left;
+    Decorated.Top := Line.Over;
+    Decorated.Width := Line.InlineSize;
+    Decorated.OriginX := X;
+    Decorated.OriginY := Y;
+    Decorated.IsSVG := True;
+    Decorated.Font := Item.Font;
+    Decorated.Paints := MakePaints(Owner, Style, ShaderTransform);
+    Lines := TDecorationPainter.Create(Context, Decorated);
+    Lines.PaintExceptLineThrough;
+  end;
+  DrawThem;
+  if Lines <> nil then
+    Lines.PaintOnlyLineThrough;
+  Lines.Free;
+  Context.Restore;
 end;
 
 end.

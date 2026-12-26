@@ -102,7 +102,7 @@ type
     Cx, Cy, R, Rx, Ry, X, Y: TLength;
     BaselineShift, D, FloodColor, LightingColor, StopColor: TCSSValue;
     FloodOpacity, StopOpacity: Single;
-    AlignmentBaseline, BufferedRendering, MaskType, VectorEffect: TCSSValueID;
+    AlignmentBaseline, BufferedRendering, MaskType, VectorEffect, CssDominantBaseline: TCSSValueID;
   end;
   PStyleSvgData = ^TStyleSvgData;
 

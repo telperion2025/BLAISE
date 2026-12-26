@@ -38,10 +38,11 @@ implementation
 
 uses
   Math, skia.geometry, skia.rect, skia.rrect, blink.box_border_painter, blink.computed_style,
-  blink.css_basic_shape_values, blink.css_image_values, blink.css_value, blink.css_value_keywords,
+  blink.css_basic_shape_values, blink.css_image_values, blink.css_path_values, blink.css_primitive_value,
+  blink.css_value, blink.css_value_keywords,
   blink.layout_geometry, blink.layout_result, blink.layout_style, blink.layout_unit, blink.length,
   blink.length_functions, blink.math_functions, blink.paint_layer, blink.qualified_name, blink.svg_layout,
-  blink.svg_layout_data;
+  blink.svg_layout_data, blink.svg_path;
 
 type
   Kw = TCSSValueID;
@@ -157,7 +158,7 @@ begin
     Source.Box := Kw.kFillBox;
   Zoom := AnObject.Style.EffectiveZoom;
   case Source.Box of
-    Kw.kPaddingBox, Kw.kContentBox, Kw.kFillBox: Result := AnObject.SVG.ObjectBox;
+    Kw.kPaddingBox, Kw.kContentBox, Kw.kFillBox: Result := ReferenceBoxOf(AnObject);
     Kw.kViewBox:
       begin
         Result := TRectF.Create(TPointF.Create(0, 0), ViewportOf(AnObject));
@@ -201,6 +202,9 @@ type
     function EllipsePath(Value: TCSSBasicShapeEllipseValue): TSkPath;
     function PolygonPath(Value: TCSSBasicShapePolygonValue): TSkPath;
     function BoxPath(Value: TCSSBasicShapeBoxValue): TSkPath;
+    { of path() and shape(): to the box from the origin }
+    function Placed(const Path: TSkPath; Zoom: Single): TSkPath;
+    function CommandsPath(Value: TCSSShapeValue): TSkPath;
     function PathOf(Value: TCSSValue): TSkPath;
   end;
 
@@ -472,8 +476,104 @@ begin
   Result := Builder.Detach;
 end;
 
+function TShapeMaker.Placed(const Path: TSkPath; Zoom: Single): TSkPath;
+var
+  Transform: TAffineTransform;
+begin
+  Transform := TAffineTransform.Translation(Box.X, Box.Y);
+  Transform.Scale(Zoom * Scale);
+  Result := Path;
+  if not Transform.IsIdentity then
+    Result := Path.Transform(Transform.ToSkMatrix);
+end;
+
+function TShapeMaker.CommandsPath(Value: TCSSShapeValue): TSkPath;
+var
+  Segments: TSVGPathSegments;
+  Current, SubPath: TPointF;
+  Command: TCSSShapeCommand;
+  Radius: Single;
+  I: SizeInt;
+
+  function PointOf(Place: TCSSValue): TPointF;
+  begin
+    Result := TPointF.Create(CenterAlong(TCSSValuePair(Place).First, Box.Width),
+      CenterAlong(TCSSValuePair(Place).Second, Box.Height));
+  end;
+
+  function ControlPoint(Place: TCSSValue; Origin: TCSSValueID; const Target: TPointF): TPointF;
+  begin
+    Result := PointOf(Place);
+    if Origin = Kw.kStart then
+      Result := Result + Current
+    else if Origin = Kw.kEnd then
+      Result := Result + Target;
+  end;
+
+  procedure SetTarget(var Segment: TSVGPathSegment);
+  begin
+    case Segment.Command of
+      TSVGPathSegType.kClosePath: ;
+      TSVGPathSegType.kLineToHorizontalAbs, TSVGPathSegType.kLineToHorizontalRel:
+        Segment.TargetPoint.X := CenterAlong(Command.EndPoint, Box.Width);
+      TSVGPathSegType.kLineToVerticalAbs, TSVGPathSegType.kLineToVerticalRel:
+        Segment.TargetPoint.Y := CenterAlong(Command.EndPoint, Box.Height);
+    else
+      Segment.TargetPoint := PointOf(Command.EndPoint);
+    end;
+    { those of a curve may count from its end, so it has to be known }
+    if Command.Control1 = nil then
+      Exit;
+    if Odd(Ord(Segment.Command)) then
+    begin
+      Segment.TargetPoint := Segment.TargetPoint + Current;
+      Dec(Segment.Command);
+    end;
+    Segment.Point1 := ControlPoint(Command.Control1, Command.Origin1, Segment.TargetPoint);
+    if Command.Control2 <> nil then
+      Segment.Point2 := ControlPoint(Command.Control2, Command.Origin2, Segment.TargetPoint)
+    else
+      Segment.Point2 := Segment.Point1;
+  end;
+
+begin
+  Segments := nil;
+  SetLength(Segments, Length(Value.Commands) + 1);
+  Segments[0].Command := TSVGPathSegType.kMoveToAbs;
+  Segments[0].TargetPoint := PointOf(Value.Origin);
+  Current := Segments[0].TargetPoint;
+  SubPath := Current;
+  for I := 1 to High(Segments) do
+  begin
+    Command := Value.Commands[I - 1];
+    Segments[I].Command := Command.Command;
+    SetTarget(Segments[I]);
+    if Command.Radius <> nil then
+    begin
+      if Command.Radius is TCSSValuePair then
+        Segments[I].Point1 := PointOf(Command.Radius)
+      else
+      begin
+        Radius := Along(Command.Radius, Hypotenuse(Box.Width, Box.Height) / Double(Sqrt(2)));
+        Segments[I].Point1 := TPointF.Create(Radius, Radius);
+      end;
+      Segments[I].Point2.X := TCSSPrimitiveValue(Command.Angle).ComputeDegrees(nil);
+      Segments[I].ArcLarge := Command.IsLarge;
+      Segments[I].ArcSweep := Command.IsClockwise;
+    end;
+    Current := Absolute(Segments[I], Current, SubPath).TargetPoint;
+    if Segments[I].Command in [TSVGPathSegType.kMoveToAbs, TSVGPathSegType.kMoveToRel] then
+      SubPath := Current;
+  end;
+  Result := Placed(BuildPath(Segments, Value.IsEvenOdd), 1);
+end;
+
 function TShapeMaker.PathOf(Value: TCSSValue): TSkPath;
 begin
+  if Value is TCSSPathValue then
+    Exit(Placed(BuildPath(TCSSPathValue(Value).Segments, TCSSPathValue(Value).IsEvenOdd), Style.EffectiveZoom));
+  if Value is TCSSShapeValue then
+    Exit(CommandsPath(TCSSShapeValue(Value)));
   if Value is TCSSBasicShapeEllipseValue then
     Result := EllipsePath(TCSSBasicShapeEllipseValue(Value))
   else if Value is TCSSBasicShapePolygonValue then
@@ -698,7 +798,7 @@ begin
   else if Source.IsBoxOnly then
     Bounds := Box
   else
-    Bounds := ToRectF(PathOfShape(Source.Shape, AnObject.Style, Box, AnObject).TightBounds);
+    Bounds := ToRectF(PathOfShape(Source.Shape, AnObject.Style, Box, AnObject).Bounds);
   Bounds.Intersect(TRectF.Create(InfiniteIntRect));
   Result := True;
 end;

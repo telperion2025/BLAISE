@@ -4,7 +4,7 @@
   core/layout/svg/layout_svg_resource_{clipper,masker,pattern}.cc. Copyright The Chromium Authors, Copyright (C) 2006
   Nikolas Zimmermann, Copyright (C) Research In Motion Limited 2009-2010 and others; Pascal version copyright (c) 2026
   telperion2025. BSD licence, see LICENSE, and LGPL 2 or later, see licences/lgpl-2.txt. What is different here:
-  - No filters and no texts yet.
+  - No filters yet.
   - Nothing is kept: a pattern or a mask is drawn anew for each one that it is used by. }
 unit blink.svg_painter;
 
@@ -15,7 +15,7 @@ interface
 uses
   gfx.geometry, skia.blend_mode, skia.paint, cc.paint_op_buffer, blink.affine_transform, blink.computed_style,
   blink.css_value, blink.fill_layer, blink.image_resource, blink.layout_object, blink.paint_artifact, blink.paint_layer,
-  blink.svg_paint_servers;
+  blink.svg_paint_servers, blink.text_decoration_painter;
 
 type
   { a fill or a stroke, and the object that said it }
@@ -49,6 +49,12 @@ type
     procedure PaintContainer(AnObject: TLayoutObject);
     procedure PaintShape(AnObject: TLayoutObject);
     procedure PaintImage(AnObject: TLayoutObject);
+    procedure PaintTextElement(AnObject: TLayoutObject);
+    { some of the pieces of a text, and the inlines around them }
+    procedure PaintTextItems(Text: TLayoutObject; First, Finish: LongInt);
+    procedure PaintOutlinesInText(Text: TLayoutObject);
+    function MakeTextPaints(AnObject: TLayoutObject; TextStyle: TComputedStyle;
+      const ShaderTransform: TAffineTransform): TSVGTextPaints;
     procedure PaintOutlineOf(AnObject: TLayoutObject);
     procedure ApplyTransform(Data: TObjectPaint);
     procedure ApplyEffects(Data: TObjectPaint);
@@ -101,7 +107,8 @@ uses
   blink.float_rounded_rect, blink.gradient, blink.graphics_context, blink.image, blink.layout_geometry,
   blink.layout_style, blink.layout_unit, blink.outline_painter, blink.paint_property_nodes, blink.qualified_name,
   blink.style_color, blink.style_image, blink.svg_layout, blink.svg_layout_data, blink.svg_length,
-  blink.svg_marker_data, blink.svg_preserve_aspect_ratio;
+  blink.svg_marker_data, blink.svg_preserve_aspect_ratio, blink.font, blink.font_description, blink.layout_result,
+  blink.text_painter;
 
 type
   Kw = TCSSValueID;
@@ -154,6 +161,7 @@ begin
     TSVGKind.kContainer, TSVGKind.kViewportContainer: PaintContainer(AnObject);
     TSVGKind.kShape: PaintShape(AnObject);
     TSVGKind.kImage: PaintImage(AnObject);
+    TSVGKind.kText: PaintTextElement(AnObject);
     TSVGKind.kForeignObject:
       if Data.Layer <> nil then
         OnPaintLayer(Data.Layer, FArtifact);
@@ -325,9 +333,134 @@ begin
   if FIsClipMask or not AnObject.Style.HasOutline or (AnObject.Style.Visibility <> Kw.kVisible) then
     Exit;
   SetLength(Rects, 1);
-  Rects[0] := TPhysicalRect.EnclosingRect(AnObject.SVG.DecoratedBox);
+  if AnObject.SVG.IsText then
+    Rects[0] := TPhysicalRect.EnclosingRect(AnObject.SVG.ObjectBox)
+  else
+    Rects[0] := TPhysicalRect.EnclosingRect(AnObject.SVG.DecoratedBox);
   PaintOutline(FArtifact.BeginItem, Rects, AnObject.Style);
   FArtifact.EndItem(OutlineVisualRect(Rects, AnObject.Style));
+end;
+
+{ --- texts --- }
+
+procedure TSVGPainter.PaintTextElement(AnObject: TLayoutObject);
+var
+  Data: TObjectPaint;
+  Transformed: TPropertyState;
+  Fragment: TPhysicalBoxFragment;
+begin
+  Fragment := TPhysicalBoxFragment(AnObject.SVG.Content);
+  if (Fragment = nil) or (Fragment.Items = nil) then
+    Exit;
+  Data := PaintOf(AnObject);
+  ApplyTransform(Data);
+  Transformed := FArtifact.State;
+  ApplyEffects(Data);
+  PaintTextItems(AnObject, 0, Length(Fragment.Items.Items));
+  FinishEffects(AnObject, Data);
+  FArtifact.State := Transformed;
+  if not FIsClipMask then
+    PaintOutlinesInText(AnObject);
+  PaintOutlineOf(AnObject);
+end;
+
+procedure TSVGPainter.PaintTextItems(Text: TLayoutObject; First, Finish: LongInt);
+var
+  Fragment: TPhysicalBoxFragment;
+  Item: TFragmentItem;
+  Before: TPropertyState;
+  Data: TObjectPaint;
+begin
+  Fragment := TPhysicalBoxFragment(Text.SVG.Content);
+  while First < Finish do
+  begin
+    Item := Fragment.Items.Items[First];
+    case Item.ItemType of
+      TFragmentItemType.kBox:
+        begin
+          Data := PaintOf(Item.LayoutObject);
+          if not Item.IsHiddenForPaint then
+          begin
+            Before := FArtifact.State;
+            if Data <> nil then
+              ApplyEffects(Data);
+            PaintTextItems(Text, First + 1, First + Item.DescendantsCount);
+            if Data <> nil then
+              FinishEffects(Item.LayoutObject, Data);
+            FArtifact.State := Before;
+          end;
+          Inc(First, Item.DescendantsCount);
+          Continue;
+        end;
+      TFragmentItemType.kText:
+        if (Item.SVG <> nil) and IsTextVisible(Item) then
+        begin
+          PaintTextInSVG(FArtifact.BeginItem, Fragment, First, MakeTextPaints);
+          FArtifact.EndItem(gfx.geometry.ToEnclosingRect(VisualBoxOfText(Item.LayoutObject.Parent,
+            Item.LayoutObject.Parent.SVG.ObjectBox)));
+        end;
+    end;
+    Inc(First);
+  end;
+end;
+
+procedure TSVGPainter.PaintOutlinesInText(Text: TLayoutObject);
+var
+  Item: TFragmentItem;
+begin
+  for Item in TPhysicalBoxFragment(Text.SVG.Content).Items.Items do
+    if (Item.ItemType = TFragmentItemType.kBox) and not Item.IsHiddenForPaint then
+      PaintOutlineOf(Item.LayoutObject);
+end;
+
+function TSVGPainter.MakeTextPaints(AnObject: TLayoutObject; TextStyle: TComputedStyle;
+  const ShaderTransform: TAffineTransform): TSVGTextPaints;
+var
+  Style: TComputedStyle;
+  M: TAffineTransform;
+  Factor: Single;
+
+  procedure Add(IsStroke: Boolean);
+  var
+    Flags: TPaintFlags;
+    Value: TCSSValue;
+  begin
+    Value := Style.Fill;
+    if IsStroke then
+      Value := Style.Stroke;
+    if not IsPainted(Value) or IsStroke and not HasStroke(Style) then
+      Exit;
+    Flags := TPaintFlags.Make(TSkColor4f.Create(0, 0, 0, 1), True);
+    if not PreparePaint(AnObject, IsStroke, @M, Flags) then
+      Exit;
+    if IsStroke then
+      SetTextStrokeOf(AnObject, Flags.Paint, Factor);
+    if IsStroke = StrokesFirst(Style) then
+      Insert(Flags, Result, 0)
+    else
+      Insert(Flags, Result, Length(Result));
+  end;
+
+begin
+  Result := nil;
+  if FIsClipMask then
+  begin
+    SetLength(Result, 1);
+    Result[0] := TPaintFlags.Make(TSkColor4f.Create(0, 0, 0, 1), True);
+    Exit;
+  end;
+  Style := AnObject.Style;
+  M := ShaderTransform;
+  Factor := 1;
+  if Style.VectorEffect <> Kw.kNonScalingStroke then
+    if AnObject.SVG.IsText then
+      Factor := AnObject.SVG.ScalingFactor
+    else if Style.Font.Description.TextRendering <> kGeometricPrecision then
+      Factor := ScreenScalingFactor(AnObject);
+  Add(False);
+  Add(True);
+  if Result <> nil then
+    Result[0].Looper := TextShadowLooper(Style, True);
 end;
 
 { --- colours --- }
@@ -384,7 +517,7 @@ var
       Before := Additional^;
     if (IsWordValue(Value, Kw.kContextFill) or IsWordValue(Value, Kw.kContextStroke)) and FContextPaints.IsKnown then
       Before := Before * FContextPaints.Transform.Inverse;
-    Box := Paint.Owner.SVG.ObjectBox;
+    Box := ReferenceBoxOf(Paint.Owner);
     Server := ResourceOfUrl(Url, Paint.Owner, TSVGKind.kGradient);
     if Server <> nil then
     begin
@@ -441,7 +574,8 @@ begin
   end;
   if (Paint.Value = nil) or IsWordValue(Paint.Value, Kw.kNone) then
     Exit(False);
-  Color := ResolveColor(Paint.Value, Paint.Owner.Style.CurrentColor);
+  { of the one that is drawn, also if another gave the colour }
+  Color := ResolveColor(Paint.Value, Style.CurrentColor);
   Color.Alpha := Color.Alpha * Opacity;
   Flags.Paint.Color := Color.ToSkColor4f;
   FilterColors;
@@ -815,7 +949,7 @@ begin
     begin
       Masker := ResourceOfUrl(Value, AnObject, TSVGKind.kMasker);
       if Masker <> nil then
-        Bounds.Union(MaskerBounds(Masker, AnObject.SVG.ObjectBox, 1));
+        Bounds.Union(MaskerBounds(Masker, ReferenceBoxOf(AnObject), 1));
     end;
     Inc(I);
   until Value = nil;
@@ -855,7 +989,7 @@ var
       kNoClipFill, kTextFill: Result := AnObject.SVG.DecoratedBox;
       kStrokeBoxFill, kBorderFill, kBorderAreaFill, kBorderAreaTextFill: Result := StrokeBoxOf(AnObject);
     else
-      Result := AnObject.SVG.ObjectBox;
+      Result := ReferenceBoxOf(AnObject);
     end;
     Result.Scale(ToZoomed);
   end;
@@ -926,7 +1060,7 @@ begin
     begin
       Masker := ResourceOfUrl(Value, AnObject, TSVGKind.kMasker);
       if Masker <> nil then
-        DrawMasker(Context, Masker, AnObject.SVG.ObjectBox, ZoomIn(AnObject), Composite,
+        DrawMasker(Context, Masker, ReferenceBoxOf(AnObject), ZoomIn(AnObject), Composite,
           Layers[I].MaskMode = Kw.kMatchSource);
     end
     else

@@ -14,8 +14,8 @@ unit blink.svg_image;
 interface
 
 uses
-  SysUtils, gfx.geometry, blink.heap, blink.dom, blink.image, blink.image_resource, blink.style_engine,
-  blink.svg_view_spec, cc.paint_op_buffer;
+  SysUtils, gfx.geometry, blink.heap, blink.dom, blink.image, blink.image_resource, blink.layout_object,
+  blink.style_engine, blink.svg_view_spec, cc.paint_op_buffer;
 
 type
   TSVGImage = class(TGarbageCollected)
@@ -31,9 +31,12 @@ type
     FView: TSVGViewSpec;
     FSizing: TNaturalSizing;
     FDrawings: array of TDrawing;
+    { that for which it is being laid out }
+    FSizeNow: TSizeF;
     function Root: TElement;
     function StyleFor(const Window: TSize): TStyleEngine;
     procedure FindSizing;
+    procedure Prepare(View: TLayoutView);
     function RecordFor(const Size: TSizeF): IPaintRecord;
   public
     { Fragment is what the address has after its # }
@@ -52,9 +55,8 @@ implementation
 
 uses
   base.containers.span, base.strings.string_view, base.strings.utf_string_conversions, url.gurl, url.url_util,
-  blink.atomic_string, blink.block_node, blink.computed_style, blink.float_rounded_rect, blink.fragment_painter,
-  blink.layout_geometry, blink.layout_object, blink.layout_result, blink.layout_tree_builder, blink.layout_unit,
-  blink.media_values, blink.paint_artifact, blink.qualified_name, blink.svg_length, blink.svg_preserve_aspect_ratio,
+  blink.atomic_string, blink.computed_style, blink.embedded_page, blink.float_rounded_rect, blink.layout_geometry,
+  blink.layout_unit, blink.media_values, blink.qualified_name, blink.svg_length, blink.svg_preserve_aspect_ratio,
   blink.text_encoding, blink.text_resource_decoder, blink.xml_document_parser, cc.paint_image, skia.blend_mode,
   skia.color, skia.matrix, skia.paint, skia.rect, skia.shader;
 
@@ -167,62 +169,32 @@ begin
     FSizing := Default(TNaturalSizing);
 end;
 
+procedure TSVGImage.Prepare(View: TLayoutView);
+var
+  Box: TLayoutObject;
+begin
+  View.IsTransparent := True;
+  Box := LayoutObjectOf(Root);
+  if not (Box is TLayoutSVGRoot) then
+    Exit;
+  TLayoutSVGRoot(Box).ContainerSize := TPhysicalSize.Create(TLayoutUnit.FromFloatFloor(FSizeNow.Width),
+    TLayoutUnit.FromFloatFloor(FSizeNow.Height));
+  Box.SVG.IsInImage := True;
+  Box.SVG.View := FView;
+end;
+
 function TSVGImage.RecordFor(const Size: TSizeF): IPaintRecord;
 var
   I: SizeInt;
   Drawing: TDrawing;
-  Builder: TLayoutTreeBuilder;
-  View: TLayoutView;
-  Fragment: TPhysicalBoxFragment;
-  Artifact: TPaintArtifact;
-  List: TDisplayItemList;
-
-  procedure Lay;
-  var
-    Box: TLayoutObject;
-  begin
-    Builder.Free;
-    Builder := TLayoutTreeBuilder.Create(Drawing.Engine);
-    View := Builder.Build(FDocument);
-    View.IsTransparent := True;
-    Box := LayoutObjectOf(Root);
-    if Box is TLayoutSVGRoot then
-    begin
-      TLayoutSVGRoot(Box).ContainerSize := TPhysicalSize.Create(TLayoutUnit.FromFloatFloor(Size.Width),
-        TLayoutUnit.FromFloatFloor(Size.Height));
-      Box.SVG.IsInImage := True;
-      Box.SVG.View := FView;
-    end;
-    Fragment := LayoutPage(View).Box;
-  end;
-
 begin
   for I := 0 to High(FDrawings) do
     if FDrawings[I].Size = Size then
       Exit(FDrawings[I].Rec);
   Drawing.Size := Size;
   Drawing.Engine := StyleFor(ToRoundedSize(Size));
-  Builder := nil;
-  Artifact := nil;
-  List := nil;
-  try
-    Lay;
-    { fonts that are in the file are read once it is known that they are needed }
-    if Drawing.Engine.FontSelector.Loader.HasWaiting then
-    begin
-      Drawing.Engine.FontSelector.Loader.LoadWaiting;
-      Drawing.Engine.RecalcStyle;
-      Lay;
-    end;
-    Artifact := TPaintArtifact.Create;
-    PaintPage(View, Fragment, Drawing.Engine.Images, Artifact);
-    List := Artifact.ToDisplayList(Artifact.Trees.Root);
-    Drawing.Rec := List.AsRecord;
-  finally
-    List.Free;
-    Artifact.Free;
-    Builder.Free;
-  end;
+  FSizeNow := Size;
+  Drawing.Rec := RecordPage(FDocument, Drawing.Engine, Prepare);
   SetLength(FDrawings, Length(FDrawings) + 1);
   FDrawings[High(FDrawings)] := Drawing;
   Result := Drawing.Rec;

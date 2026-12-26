@@ -48,7 +48,7 @@ uses
   blink.css_primitive_value, blink.css_values, blink.css_color_value, blink.css_image_values, blink.css_markup,
   blink.css_property_value, blink.css_parser_mode, blink.css_tokenizer, blink.css_property_parser,
   blink.css_unparsed_values, blink.css_parsing_utils, blink.html_parser_idioms, blink.form_state,
-  blink.svg_transform_list;
+  blink.css_path_values, blink.svg_path, blink.svg_transform_list;
 
 type
   Kw = TCSSValueID;
@@ -891,14 +891,26 @@ begin
   end;
 end;
 
+function IsSVGTextContent(Element: TElement): Boolean;
+begin
+  Result := Element.TagQName.Impl.SVGTag in [kSVGTextTag, kSVGTspanTag, kSVGTextPathTag];
+end;
+
 procedure TCollector.CollectSVG(const Attr: TAttribute);
 var
   ID: TCSSPropertyID;
   Stream: TCSSParserTokenStream;
   Value: TCSSValue;
   Properties: TCSSPropertyValues;
+  Path: TSVGPathSegments;
 begin
   if Attr.Name.Matches(kXMLLangAttr) then AddLocale(UnicodeString(Attr.Value));
+  if Attr.Name.Matches(kXMLSpaceAttr) and IsSVGTextContent(Element) then
+  begin
+    if Attr.Value.Text = 'preserve' then AddKeyword(P.kWhiteSpaceCollapse, Kw.kPreserve)
+    else AddKeyword(P.kWhiteSpaceCollapse, Kw.kCollapse);
+    AddKeyword(P.kTextWrapMode, Kw.kNowrap);
+  end;
   if not Attr.NamespaceURI.IsEmpty then Exit;
   if Attr.Name.Impl.SVGAttr = kSVGLangAttr then
   begin
@@ -908,6 +920,13 @@ begin
   if IsTransformOf(Element, Attr.Name.Impl.SVGAttr) then
   begin
     Style.Add(P.kTransform, ParseSVGTransformList(UnicodeString(Attr.Value)));
+    Exit;
+  end;
+  if (Attr.Name.Impl.SVGAttr = kSVGDAttr) and (Element.TagQName.Impl.SVGTag = kSVGPathTag) then
+  begin
+    { as far as it is right }
+    ParseSVGPath(UnicodeString(Attr.Value), Path);
+    Style.Add(P.kD, TCSSPathValue.Create(Path));
     Exit;
   end;
   ID := SVGAttributeProperty(Attr.Name.Impl.SVGAttr);
@@ -925,10 +944,10 @@ begin
   Value := ParseSingleValue(P.kX, Stream, Context);
   if not (Value is TCSSPrimitiveValue) then
   begin
-    { with var() perhaps }
+    { with var() perhaps. What comes of that needs a unit }
     Properties := Default(TCSSPropertyValues);
     Stream.Init(UnicodeString(Attr.Value));
-    if ParsePropertyValue(P.kX, False, Stream, Context, Properties) and
+    if ParsePropertyValue(P.kX, False, Stream, Context.WithMode(kHTMLStandardMode), Properties) and
       (Properties[0].Value is TCSSUnparsedDeclarationValue) then Value := Properties[0].Value
     { what is wrong leaves it as it is without the attribute }
     else if ((ID = P.kWidth) or (ID = P.kHeight)) and

@@ -1,7 +1,7 @@
 { blink.replaced_painter - what stands in place of an element: pictures. After Chromium 150's
   core/paint/image_painter.cc and core/layout/layout_replaced.cc. Copyright The Chromium Authors and others, see
   licences/lgpl-2.txt. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later.
-  What is different here: object-view-box, areas of image maps, videos, canvases and embedded pages are not there. }
+  What is different here: object-view-box, areas of image maps, videos and canvases are not there. }
 unit blink.replaced_painter;
 
 {$mode delphi}{$H+}
@@ -24,9 +24,9 @@ procedure PaintReplaced(Context: TPaintRecorder; Fragment: TPhysicalBoxFragment;
 implementation
 
 uses
-  skia.blend_mode, blink.box_painter, blink.color, blink.computed_style, blink.css_value, blink.css_value_keywords,
-  blink.graphics_context, blink.image, blink.layout_style, blink.layout_unit, blink.length_functions,
-  blink.style_image;
+  skia.blend_mode, skia.rect, blink.box_painter, blink.color, blink.computed_style, blink.css_value,
+  blink.css_value_keywords, blink.graphics_context, blink.image, blink.layout_style, blink.layout_unit,
+  blink.length_functions, blink.style_image, blink.embedded_page;
 
 type
   Kw = TCSSValueID;
@@ -98,15 +98,41 @@ begin
       PositionOf(TCSSValuePair(Position).Second, Base.Height - Size.Height));
 end;
 
+{ of a page: in whole pixels }
+function FrameRectOf(const Content: TPhysicalRect): TRect;
+begin
+  Result := TRect.Create(Content.Offset.Left.Round, Content.Offset.Top.Round, Content.Width.Round,
+    Content.Height.Round);
+end;
+
+procedure PaintEmbeddedPage(Context: TPaintRecorder; Page: TEmbeddedPage; const Frame: TRect);
+var
+  Rec: IPaintRecord;
+begin
+  Rec := Page.GetRecord(Frame.Size);
+  if Rec = nil then
+    Exit;
+  Context.Save;
+  Context.Translate(Frame.X, Frame.Y);
+  Context.ClipRect(TSkRect.MakeWH(Frame.Width, Frame.Height));
+  Context.DrawRecord(Rec);
+  Context.Restore;
+end;
+
 function NeedsPaintReplaced(Fragment: TPhysicalBoxFragment; Images: TImageLoader; const Offset: TPhysicalOffset;
   out VisualRect: TRect): Boolean;
 var
   Content: TPhysicalRect;
 begin
   VisualRect := TRect.Create(0, 0, 0, 0);
-  if not (Fragment.LayoutObject is TLayoutImage) then
-    Exit(False);
   Content := ContentBoxOf(Fragment, Offset);
+  if not (Fragment.LayoutObject is TLayoutImage) then
+  begin
+    Result := (Fragment.LayoutObject is TLayoutReplaced) and (TLayoutReplaced(Fragment.LayoutObject).Page <> nil);
+    if Result then
+      VisualRect := FrameRectOf(Content);
+    Exit;
+  end;
   if ImageOf(Fragment, Images).IsNone then
   begin
     { an empty frame, if it is large enough }
@@ -142,6 +168,11 @@ var
   Size: TSizeF;
 begin
   Content := ContentBoxOf(Fragment, Offset);
+  if TLayoutReplaced(Fragment.LayoutObject).Page <> nil then
+  begin
+    PaintEmbeddedPage(Context, TEmbeddedPage(TLayoutReplaced(Fragment.LayoutObject).Page), FrameRectOf(Content));
+    Exit;
+  end;
   Source := ImageOf(Fragment, Images);
   if Source.IsNone then
   begin

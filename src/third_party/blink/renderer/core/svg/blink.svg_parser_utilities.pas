@@ -29,6 +29,9 @@ type
 { one or two numbers. If there is one, Y is the same }
 function ParseNumberOptionalNumber(const Text: UnicodeString; out X, Y: Single): Boolean;
 
+{ #9, #10, #12, #13 and the space }
+function IsSVGSpace(C: WideChar): Boolean; inline;
+
 implementation
 
 uses Math;

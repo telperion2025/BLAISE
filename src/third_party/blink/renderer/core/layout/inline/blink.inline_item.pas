@@ -14,7 +14,7 @@ interface
 
 uses
   icu.ubidi, blink.heap, blink.text_direction, blink.computed_style, blink.layout_object, blink.constraint_space,
-  blink.layout_result, blink.run_segmenter, blink.shape_result;
+  blink.layout_result, blink.run_segmenter, blink.shape_result, blink.font, blink.svg_text_data;
 
 type
   { kControl: a line feed, tab or place where a line may end. The markers of lists that are before the content have a
@@ -52,6 +52,8 @@ type
     procedure Trace(Visitor: TVisitor); override;
     function Length: LongInt; inline;
     function Style: TComputedStyle;
+    { of letters in an svg it is as large as they are on the screen }
+    function Font: TFont;
     function IsForcedLineBreak: Boolean; inline;
     function IsFloatingOrOutOfFlow: Boolean; inline;
     { to letters on both sides it is as if it were not there }
@@ -92,6 +94,8 @@ type
     IsBisectLineBreakDisabled, IsScoreLineBreakDisabled: Boolean;
     { with the style of ::first-line. nil if there is none }
     FirstLineData: TInlineItemsData;
+    { of a text in an svg }
+    SVG: TSVGInlineNodeData;
     procedure Trace(Visitor: TVisitor); override;
     function DataFor(IsFirstLine: Boolean): TInlineItemsData;
   end;
@@ -220,6 +224,11 @@ begin
   Result := LayoutObject.StyleFor(StyleVariant = TStyleVariant.kFirstLine);
 end;
 
+function TInlineItem.Font: TFont;
+begin
+  Result := LayoutObject.FontOf(Style);
+end;
+
 function TInlineItem.IsForcedLineBreak: Boolean;
 begin
   Result := TextType = TTextItemType.kForcedLineBreak;
@@ -294,6 +303,7 @@ procedure TInlineNodeData.Trace(Visitor: TVisitor);
 begin
   inherited;
   Visitor.Trace(FirstLineData);
+  Visitor.Trace(SVG);
 end;
 
 function TInlineNodeData.DataFor(IsFirstLine: Boolean): TInlineItemsData;

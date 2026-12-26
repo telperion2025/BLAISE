@@ -64,7 +64,8 @@ function ConsumeBasicShape(var Stream: TCSSParserTokenStream; Context: TCSSParse
 
 implementation
 
-uses Math, blink.css_unit_type, blink.color, blink.css_length_resolver, blink.css_basic_shape_values;
+uses Math, blink.css_unit_type, blink.color, blink.css_length_resolver, blink.css_basic_shape_values,
+  blink.css_parsing_utils_paths;
 
 const
   kAll = TCSSValueRange.kAll;
@@ -836,7 +837,8 @@ begin
   if Stream.Peek.GetType <> kFunctionToken then Exit(nil);
   ID := Stream.Peek.FunctionId;
   case ID of
-    TCSSValueID.kCircle, TCSSValueID.kEllipse, TCSSValueID.kPolygon, TCSSValueID.kInset: ;
+    TCSSValueID.kCircle, TCSSValueID.kEllipse, TCSSValueID.kPolygon, TCSSValueID.kInset, TCSSValueID.kPath,
+    TCSSValueID.kShape: ;
     TCSSValueID.kRect, TCSSValueID.kXywh: if not WithRectangles then Exit(nil);
     else Exit(nil);
   end;
@@ -846,6 +848,8 @@ begin
     TCSSValueID.kCircle: Result := CircleArguments(Stream, Context);
     TCSSValueID.kEllipse: Result := EllipseArguments(Stream, Context);
     TCSSValueID.kPolygon: Result := PolygonArguments(Stream, Context);
+    TCSSValueID.kPath: Result := PathArguments(Stream);
+    TCSSValueID.kShape: Result := ShapeArguments(Stream, Context);
     else Result := BoxArguments(ID, Stream, Context);
   end;
   if (Result <> nil) and not Guard.Release then Result := nil;

@@ -18,7 +18,7 @@ interface
 uses
   blink.heap, blink.layout_unit, blink.optional, blink.text_direction, blink.writing_mode, blink.font_metrics,
   blink.shape_result, blink.computed_style, blink.layout_geometry, blink.exclusion_space, blink.layout_object,
-  blink.constraint_space;
+  blink.constraint_space, blink.font, blink.svg_text_data;
 
 type
   { those from kAtomicInline on have floats and margins of their own }
@@ -118,8 +118,12 @@ type
     { a line, or a box. An inline box with nothing in it that shows has none }
     Line: TPhysicalLineBoxFragment;
     Box: TPhysicalBoxFragment;
+    { of letters in an svg. nil elsewhere }
+    SVG: TSVGTextFragment;
     procedure Trace(Visitor: TVisitor); override;
     function Style: TComputedStyle;
+    { of letters in an svg it is as large as they are on the screen }
+    function Font: TFont;
     { of the first or the usual line }
     function Text(Container: TPhysicalBoxFragment): UnicodeString;
   end;
@@ -320,6 +324,12 @@ begin
   Visitor.Trace(ShapeResult);
   Visitor.Trace(Line);
   Visitor.Trace(Box);
+  Visitor.Trace(SVG);
+end;
+
+function TFragmentItem.Font: TFont;
+begin
+  Result := LayoutObject.FontOf(Style);
 end;
 
 function TFragmentItem.Style: TComputedStyle;

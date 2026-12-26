@@ -397,7 +397,8 @@ begin
   Child := Parent.FirstChild;
   while Child <> nil do
   begin
-    if Child.SVG <> nil then
+    { the letters have the style of what is around them }
+    if (Child.SVG <> nil) and (Child.SVG.Kind <> TSVGKind.kInlineText) then
     begin
       Data := NeedPaintOf(Child);
       if Child.SVG.Kind <> TSVGKind.kForeignObject then

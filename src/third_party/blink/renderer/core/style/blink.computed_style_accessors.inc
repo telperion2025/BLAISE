@@ -624,6 +624,8 @@
     procedure SetX(const Value: TLength);
     function Y: TLength; inline;
     procedure SetY(const Value: TLength);
+    function CssDominantBaseline: TCSSValueID; inline;
+    procedure SetCssDominantBaseline(Value: TCSSValueID);
     { inherited }
     function Color: TCSSValue; inline;
     procedure SetColor(Value: TCSSValue);

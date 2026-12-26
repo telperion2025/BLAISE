@@ -4,8 +4,7 @@
   Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
   What is different here:
   - boxes are in one piece, never spread over several pages or columns;
-  - a row or a column whose background is clipped to text gets none;
-  - buttons and fields do not look as the system draws them yet. }
+  - a row or a column whose background is clipped to text gets none. }
 unit blink.box_decoration_painter;
 
 {$mode delphi}{$H+}
@@ -80,7 +79,8 @@ implementation
 
 uses
   blink.svg_layout, blink.css_value_keywords, blink.graphics_context, blink.layout_style, blink.length_utils,
-  blink.outline_painter, blink.paint_layer, blink.style_color, blink.table_borders, blink.writing_mode;
+  blink.outline_painter, blink.paint_layer, blink.style_color, blink.table_borders, blink.theme_painter,
+  blink.writing_mode;
 
 type
   Kw = TCSSValueID;
@@ -148,6 +148,7 @@ var
 begin
   Style := Fragment.Style;
   Result := Style.HasBackground or Style.HasBorderDecoration and not Fragment.HasCollapsedBorders or HasShadow(Style)
+    or HasAppearance(Style)
     or Fragment.IsTable and (TTableFragmentData(Fragment.TableData).ColumnGeometries <> nil);
 end;
 
@@ -204,7 +205,7 @@ procedure TBoxDecorationPainter.PaintBox(Fragment: TPhysicalBoxFragment; const R
 var
   Style: TComputedStyle;
   Box: TLayoutObject;
-  HasBackground, HasBorder: Boolean;
+  HasBackground, HasBorder, HasTheme: Boolean;
   Background: TBoxBackground;
   Bleed: TBleedAvoidance;
   Layers: TFillLayers;
@@ -232,7 +233,8 @@ begin
     if Bleed = kBleedClipLayer then
       Context.BeginLayer(Single(1));
   end;
-  if HasBackground then
+  HasTheme := HasAppearance(Style) and PaintTheme(Context, Fragment, Rect);
+  if HasBackground and not HasTheme then
   begin
     Background := TBoxBackground.Create(Context, Style, ContextOf(Fragment));
     Background.Layers := Layers;
@@ -243,6 +245,8 @@ begin
     Background.OnPaintText := OnPaintText;
     Background.Paint(Rect);
   end;
+  if HasAppearance(Style) and not HasTheme then
+    PaintThemeDecorations(Context, Fragment, Rect);
   if HasShadow(Style) then
     if Box.IsTableCell then
     begin
@@ -252,7 +256,7 @@ begin
     end
     else
       PaintInsetBoxShadow(Context, Rect, Style, Sides);
-  if HasBorder then
+  if HasBorder and not HasTheme and not ThemeReplacesBorder(Style) then
     PaintBorderOrImage(Context, Rect, Style, FImages, Bleed, Sides);
   if Bleed = kBleedClipLayer then
     Context.EndLayer;
