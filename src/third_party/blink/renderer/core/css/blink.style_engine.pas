@@ -1,0 +1,353 @@
+{ blink.style_engine - finds the style sheets of a document, and gives each
+  element its style. After Chromium 150's third_party/blink/renderer/core/css/
+  style_engine.*, core/dom/style_element.* and core/html/link_style.*.
+  Copyright (C) 1999 Lars Knoll, 1999 Antti Koivisto, 2001 Dirk Mueller,
+  2004-2010 Apple Inc., 2006 Alexey Proskuryakov, 2008-2009 Torch Mobile Inc.,
+  2010 Nokia Corporation and/or its subsidiary(-ies). LGPL 2 or later, see
+  licences/lgpl-2.txt. Pascal version copyright (c) 2026 telperion2025.
+
+  What is different here:
+  - It does all anew each time that it is asked, and nothing by itself.
+  - A style sheet of a link comes from a function that the program gives. }
+unit blink.style_engine;
+
+{$mode delphi}{$H+}{$scopedenums on}
+
+interface
+
+uses
+  url.gurl, blink.heap, blink.vector, blink.dom, blink.style_rule, blink.rule_set, blink.cascade_layer,
+  blink.media_values, blink.media_query_evaluator, blink.computed_style, blink.style_resolver_state;
+
+type
+  { False if it cannot be had }
+  TLoadStyleSheet = function(const Url: TGURL; out Text: UnicodeString): Boolean of object;
+
+  TStyleEngine = class(TGarbageCollected)
+  private
+    FDocument: TDocument;
+    FBaseUrl: TGURL;
+    FMediaValues: TMediaValues;
+    FMedium: TMediaQueryEvaluator;
+    FSettings: TStyleSettings;
+    FRuleSets: TVector<TRuleSet>;
+    FLayerMap: TCascadeLayerMap;
+    { of the style sheets that have a title, only those with this one count }
+    FPreferredTitle: UnicodeString;
+    FOnLoadStyleSheet: TLoadStyleSheet;
+    function Parse(const Text: UnicodeString; const Url: TGURL): TStyleSheetContents;
+    procedure LoadImports(Sheet: TStyleSheetContents; const Above: TVector<UnicodeString>);
+    procedure AddSheet(Sheet: TStyleSheetContents; Owner: TElement);
+    procedure AddSheetOf(Element: TElement);
+    procedure FindSheets(Node: TNode);
+    procedure RegisterProperties;
+    procedure FindLinkColors;
+  public
+    { BaseUrl is that of the document }
+    constructor Create(Document: TDocument; const BaseUrl: TGURL; const Media: TMediaValuesData);
+    destructor Destroy; override;
+    procedure Trace(Visitor: TVisitor); override;
+    { reads the style sheets of the page, in the order in which they are there }
+    procedure UpdateActiveStyle;
+    { gives a style to every element. What is within display: none gets one only if IncludingHidden }
+    procedure RecalcStyle(IncludingHidden: Boolean = False);
+    property OnLoadStyleSheet: TLoadStyleSheet read FOnLoadStyleSheet write FOnLoadStyleSheet;
+    property Settings: TStyleSettings read FSettings;
+  end;
+
+{ nil if it has none yet }
+function StyleOf(Element: TElement): TComputedStyle; inline;
+
+implementation
+
+uses
+  base.strings.string_view, blink.atomic_string, blink.string_functions, blink.string_view, blink.color,
+  blink.qualified_name, blink.css_parser_mode, blink.css_parser_context, blink.css_parser, blink.media_query,
+  blink.media_query_parser, blink.css_unparsed_values, blink.property_registration, blink.css_value,
+  blink.html_parser_idioms, blink.presentation_attributes, blink.style_color, blink.style_builder, blink.style_resolver;
+
+function StyleOf(Element: TElement): TComputedStyle;
+begin
+  Result := TComputedStyle(Element.Style);
+end;
+
+{ TStyleEngine }
+
+constructor TStyleEngine.Create(Document: TDocument; const BaseUrl: TGURL; const Media: TMediaValuesData);
+var
+  Data: TMediaValuesData;
+  Mode: TCSSParserMode;
+begin
+  FDocument := Document;
+  FBaseUrl := BaseUrl;
+  Data := Media;
+  Data.StrictMode := not Document.InQuirksMode;
+  FMediaValues := TMediaValues.Create(Data);
+  FMedium := TMediaQueryEvaluator.Create(FMediaValues);
+  FSettings := TStyleSettings.Create(Document, Data.ViewportWidth, Data.ViewportHeight);
+  FSettings.MediaEvaluator := FMedium;
+  if Document.InQuirksMode then Mode := kHTMLQuirksMode else Mode := kHTMLStandardMode;
+  FSettings.ParserContext := TCSSParserContext.Create(Mode, True, BaseUrl);
+  FSettings.InitialStyle := CreateInitialStyle(FSettings);
+end;
+
+destructor TStyleEngine.Destroy;
+begin
+  FMedium.Free;
+  FMediaValues.Free;
+  inherited;
+end;
+
+procedure TStyleEngine.Trace(Visitor: TVisitor);
+begin
+  Visitor.Trace(FDocument);
+  Visitor.Trace(FLayerMap);
+  Visitor.Trace(FSettings.Document);
+  Visitor.Trace(FSettings.Registry);
+  Visitor.Trace(FSettings.ParserContext);
+  Visitor.Trace(FSettings.InitialStyle);
+  TraceVector<TRuleSet>(Visitor, FRuleSets);
+end;
+
+{ --- style sheets }
+
+function TStyleEngine.Parse(const Text: UnicodeString; const Url: TGURL): TStyleSheetContents;
+var Above: TVector<UnicodeString>;
+begin
+  Result := TStyleSheetContents.Create(TCSSParserContext.Create(FSettings.ParserContext.Mode, True, Url));
+  ParseStyleSheet(Text, Result);
+  Above.PushBack(UnicodeString(Url.Spec));
+  LoadImports(Result, Above);
+end;
+
+{ Above: the addresses of the style sheets around it, which it may not import again }
+procedure TStyleEngine.LoadImports(Sheet: TStyleSheetContents; const Above: TVector<UnicodeString>);
+var
+  I: SizeInt;
+  Import: TStyleRuleImport;
+  Url: TGURL;
+  Text: UnicodeString;
+  Below: TVector<UnicodeString>;
+begin
+  if not Assigned(FOnLoadStyleSheet) then Exit;
+  for I := 0 to Sheet.RuleCount - 1 do
+  begin
+    if not (Sheet[I] is TStyleRuleImport) then Continue;
+    Import := TStyleRuleImport(Sheet[I]);
+    if not Import.IsSupported then Continue;
+    Url := Sheet.Context.BaseUrl.Resolve(SV(Import.Href));
+    if not Url.IsValid or (Above.Find(UnicodeString(Url.Spec)) >= 0) or not FOnLoadStyleSheet(Url, Text) then
+      Continue;
+    Import.StyleSheet := TStyleSheetContents.Create(TCSSParserContext.Create(FSettings.ParserContext.Mode, True, Url));
+    ParseStyleSheet(Text, Import.StyleSheet);
+    Below := Above;
+    Below.PushBack(UnicodeString(Url.Spec));
+    LoadImports(Import.StyleSheet, Below);
+  end;
+end;
+
+procedure TStyleEngine.AddSheet(Sheet: TStyleSheetContents; Owner: TElement);
+var Rules: TRuleSet;
+begin
+  Rules := TRuleSet.Create;
+  Rules.AddRulesFromSheet(Sheet, FMedium, Owner);
+  FRuleSets.PushBack(Rules);
+end;
+
+{ if it is a style or a link that brings one }
+procedure TStyleEngine.AddSheetOf(Element: TElement);
+
+  function Value(const Name: TQualifiedName): UnicodeString;
+  begin
+    Result := UnicodeString(Element.GetAttribute(Name));
+  end;
+
+  { is it for another choice than the one that the page begins with? }
+  function IsAlternate(const Title: UnicodeString): Boolean;
+  begin
+    if Title = '' then Exit(False);
+    if FPreferredTitle = '' then FPreferredTitle := Title;
+    Result := Title <> FPreferredTitle;
+  end;
+
+  function MediaMatch: Boolean;
+  begin
+    Result := not Element.HasAttribute(TQualifiedName(kMediaAttr)) or
+      FMedium.Eval(TMediaQueryParser.ParseMediaQuerySet(Value(TQualifiedName(kMediaAttr))));
+  end;
+
+  function HasWord(const Text, Wanted: UnicodeString): Boolean;
+  begin
+    Result := Pos(' ' + Wanted + ' ', ' ' + ToAsciiLowerString(SimplifyWhiteSpace(Text)) + ' ') > 0;
+  end;
+
+  function OwnText: UnicodeString;
+  var Child: TNode;
+  begin
+    Result := '';
+    Child := Element.FirstChild;
+    while Child <> nil do
+    begin
+      if Child.IsTextNode then Result := Result + Child.NodeValue;
+      Child := Child.NextSibling;
+    end;
+  end;
+
+var
+  Kind, Text: UnicodeString;
+  Url: TGURL;
+begin
+  Kind := Value(TQualifiedName(kTypeAttr));
+  if Element.HTMLTag = kLinkTag then
+  begin
+    if not HasWord(Value(TQualifiedName(kRelAttr)), 'stylesheet') or
+      Element.HasAttribute(TQualifiedName(kDisabledAttr)) or (Value(TQualifiedName(kHrefAttr)) = '') or
+      not Assigned(FOnLoadStyleSheet) then Exit;
+    Kind := ToAsciiLowerString(StripLeadingAndTrailingHTMLSpaces(Kind));
+    if (Kind <> '') and (Pos('text/css', Kind) <> 1) then Exit;
+    Text := Value(TQualifiedName(kTitleAttr));
+    if HasWord(Value(TQualifiedName(kRelAttr)), 'alternate') then
+    begin
+      if (Text = '') or (Text <> FPreferredTitle) then Exit;
+    end
+    else if IsAlternate(Text) then Exit;
+    if not MediaMatch then Exit;
+    Url := FBaseUrl.Resolve(SV(StripLeadingAndTrailingHTMLSpaces(Value(TQualifiedName(kHrefAttr)))));
+    if Url.IsValid and FOnLoadStyleSheet(Url, Text) then AddSheet(Parse(Text, Url), Element);
+  end
+  else if (Element.HTMLTag = kStyleTag) or Element.IsSVGElement and (Element.TagQName.Impl.SVGTag = kSVGStyleTag) then
+  begin
+    if (Kind <> '') and (ToAsciiLowerString(Kind) <> 'text/css') then Exit;
+    if Element.IsHTMLElement and IsAlternate(Value(TQualifiedName(kTitleAttr))) or not MediaMatch then Exit;
+    AddSheet(Parse(OwnText, FBaseUrl), Element);
+  end;
+end;
+
+procedure TStyleEngine.FindSheets(Node: TNode);
+begin
+  Node := Node.FirstChild;
+  while Node <> nil do
+  begin
+    if Node.IsElementNode then
+    begin
+      AddSheetOf(TElement(Node));
+      FindSheets(Node);
+    end;
+    Node := Node.NextSibling;
+  end;
+end;
+
+{ @property. Of those of one name the one in the highest layer counts, and then the last }
+procedure TStyleEngine.RegisterProperties;
+var
+  Orders: TVector<Word>;
+  Names: TVector<TAtomicString>;
+  I, J, Place: SizeInt;
+  Rule: TStyleRuleProperty;
+  Data: TCSSVariableData;
+  Order: Word;
+begin
+  FSettings.Registry := TPropertyRegistry.Create;
+  for I := 0 to FRuleSets.Size - 1 do
+    for J := 0 to FRuleSets[I].OtherRules.Size - 1 do
+    begin
+      if not (FRuleSets[I].OtherRules[J].Rule is TStyleRuleProperty) then Continue;
+      Rule := TStyleRuleProperty(FRuleSets[I].OtherRules[J].Rule);
+      Order := kImplicitOuterLayerOrder;
+      if FLayerMap <> nil then Order := FLayerMap.GetLayerOrder(FRuleSets[I].OtherRules[J].Layer);
+      Place := Names.Find(Rule.Name);
+      if Place >= 0 then
+      begin
+        if Order < Orders[Place] then Continue;
+        Orders[Place] := Order;
+      end
+      else
+      begin
+        Names.PushBack(Rule.Name);
+        Orders.PushBack(Order);
+      end;
+      Data := nil;
+      if Rule.Initial <> nil then Data := TCSSVariableData.Create(Rule.Initial.CssText);
+      FSettings.Registry.Declare(Rule.Name, TPropertyRegistration.Create(Rule.Syntax, Rule.Inherits_, Rule.Initial,
+        Data));
+    end;
+end;
+
+procedure TStyleEngine.UpdateActiveStyle;
+var
+  Layers: TVector<TCascadeLayer>;
+  I: SizeInt;
+begin
+  FRuleSets.Clear;
+  FLayerMap := nil;
+  FPreferredTitle := '';
+  FindSheets(FDocument);
+  for I := 0 to FRuleSets.Size - 1 do
+    if FRuleSets[I].RootLayer <> nil then Layers.PushBack(FRuleSets[I].RootLayer);
+  if Layers.Size > 0 then FLayerMap := TCascadeLayerMap.Create(Layers);
+  RegisterProperties;
+end;
+
+{ --- styles }
+
+{ <body link=... alink=... vlink=...> }
+procedure TStyleEngine.FindLinkColors;
+var Body: TElement;
+
+  function ColorOf(const Name: TQualifiedName; out Color: TColor): Boolean;
+  begin
+    Result := ParseLegacyColor(UnicodeString(Body.GetAttribute(Name)), Color);
+  end;
+
+var Color: TColor;
+begin
+  FSettings.LinkColors := Default(TTextLinkColors);
+  Body := FDocument.Body;
+  if (Body = nil) or (Body.HTMLTag <> kBodyTag) then Exit;
+  if ColorOf(TQualifiedName(kLinkAttr), Color) then FSettings.LinkColors.Link := Color;
+  if ColorOf(TQualifiedName(kVlinkAttr), Color) then FSettings.LinkColors.VisitedLink := Color;
+  if ColorOf(TQualifiedName(kAlinkAttr), Color) then FSettings.LinkColors.ActiveLink := Color;
+end;
+
+procedure TStyleEngine.RecalcStyle(IncludingHidden: Boolean);
+var
+  Resolver: TStyleResolver;
+
+  procedure Recalc(Element: TElement; Surroundings: TStyleSurroundings; IsHidden: Boolean);
+  var
+    Style: TComputedStyle;
+    Child: TNode;
+  begin
+    Style := Resolver.StyleForElement(Element, Surroundings);
+    Element.Style := Style;
+    Style.SetIsEnsuredInDisplayNone(IsHidden);
+    IsHidden := IsHidden or (Style.Display = TDisplay.kNone);
+    if Surroundings.RootStyle = nil then Surroundings.RootStyle := Style;
+    Surroundings.ParentStyle := Style;
+    if Style.Display <> TDisplay.kContents then
+    begin
+      Surroundings.LayoutParent := Element;
+      Surroundings.LayoutParentStyle := Style;
+    end;
+    Child := Element.FirstChild;
+    while Child <> nil do
+    begin
+      if Child.IsElementNode then
+        if IncludingHidden or not IsHidden then Recalc(TElement(Child), Surroundings, IsHidden)
+        else TElement(Child).Style := nil;
+      Child := Child.NextSibling;
+    end;
+  end;
+
+begin
+  if FDocument.DocumentElement = nil then Exit;
+  FindLinkColors;
+  Resolver := TStyleResolver.Create(@FSettings, FRuleSets, FLayerMap);
+  try
+    Recalc(FDocument.DocumentElement, Default(TStyleSurroundings), False);
+  finally
+    Resolver.Free;
+  end;
+end;
+
+end.

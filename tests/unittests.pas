@@ -6,25 +6,28 @@ program unittests;
 
 uses
   blaise.testing, auto_reset_unittest, base64_unittest, bits_unittest, brotli_unittest, callback_unittest,
-  color_unittest, compression_utils_unittest, css_math_expression_node_unittest, css_parser_token_stream_unittest,
-  css_parser_unittest, css_selector_parser_unittest, css_selector_unittest, css_tokenizer_unittest,
-  css_value_unittest, css_values_unittest, css_variable_parser_unittest, flat_tree_unittest, gurl_unittest,
-  hash_unittest, html5lib_unittest, html_tokenizer_unittest, icu_brkiter_unittest, icu_ubidi_unittest,
-  icu_uchar_unittest, icu_ucnv_unittest, layout_unit_unittest, length_unittest, linked_list_unittest,
-  lru_cache_unittest, media_query_unittest, observer_list_unittest, origin_unittest, pickle_unittest,
-  platform_unittest, pr_time_unittest, rand_util_unittest, run_loop_unittest, safe_numerics_unittest,
-  scheme_host_port_unittest, scoped_refptr_unittest, selector_checker_unittest, span_reader_unittest,
-  span_writer_unittest, string_number_conversions_unittest, string_split_unittest, string_util_unittest,
-  time_unittest, time_zone_unittest, timer_unittest, token_unittest, unguessable_token_unittest,
-  url_canon_icu_unittest, url_canon_unittest, url_parse_unittest, url_util_unittest, utf_string_conversions_unittest,
-  utils_unittest, weak_ptr_unittest, wtf_unittest;
+  cascade_layer_unittest, color_unittest, compression_utils_unittest, css_if_parser_unittest,
+  css_math_expression_node_unittest, css_parser_token_stream_unittest, css_parser_unittest,
+  css_selector_parser_unittest, css_selector_unittest, css_tokenizer_unittest, css_value_unittest,
+  css_values_unittest, css_variable_parser_unittest, flat_tree_unittest, gurl_unittest, hash_unittest,
+  html5lib_unittest, html_tokenizer_unittest, icu_brkiter_unittest, icu_ubidi_unittest, icu_uchar_unittest,
+  icu_ucnv_unittest, layout_unit_unittest, length_unittest, linked_list_unittest, lru_cache_unittest,
+  media_query_unittest, observer_list_unittest, origin_unittest, pickle_unittest, platform_unittest, pr_time_unittest,
+  rand_util_unittest, run_loop_unittest, safe_numerics_unittest, scheme_host_port_unittest, scoped_refptr_unittest,
+  selector_checker_unittest, span_reader_unittest, span_writer_unittest, string_number_conversions_unittest,
+  string_split_unittest, string_util_unittest, style_cascade_unittest, style_engine_unittest, time_unittest,
+  time_zone_unittest, timer_unittest, token_unittest, unguessable_token_unittest, url_canon_icu_unittest,
+  url_canon_unittest, url_parse_unittest, url_util_unittest, utf_string_conversions_unittest, utils_unittest,
+  weak_ptr_unittest, wtf_unittest;
 
 begin
   platform_unittest.RegisterTests;
   auto_reset_unittest.RegisterTests;
   bits_unittest.RegisterTests;
   callback_unittest.RegisterTests;
+  cascade_layer_unittest.RegisterTests;
   color_unittest.RegisterTests;
+  css_if_parser_unittest.RegisterTests;
   css_math_expression_node_unittest.RegisterTests;
   css_parser_token_stream_unittest.RegisterTests;
   css_parser_unittest.RegisterTests;
@@ -55,6 +58,8 @@ begin
   string_number_conversions_unittest.RegisterTests;
   string_split_unittest.RegisterTests;
   string_util_unittest.RegisterTests;
+  style_cascade_unittest.RegisterTests;
+  style_engine_unittest.RegisterTests;
   timer_unittest.RegisterTests;
   utf_string_conversions_unittest.RegisterTests;
   hash_unittest.RegisterTests;

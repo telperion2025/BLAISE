@@ -26,6 +26,7 @@ type
   private
     FAutoRepeatID: TCSSValueID;
   protected
+    procedure TakeFrom(Source: TCSSValue; Map: TCSSValueMap); override;
     function Equals_(Other: TCSSValue): Boolean; override;
   public
     constructor Create(AutoRepeatID: TCSSValueID);
@@ -40,6 +41,7 @@ type
     FLimit: LongInt;
     function Clamp(Repetitions: Double): LongInt;
   protected
+    procedure TakeFrom(Source: TCSSValue; Map: TCSSValueMap); override;
     function Equals_(Other: TCSSValue): Boolean; override;
   public
     { Limit: no more than that }
@@ -88,6 +90,12 @@ begin
   FAutoRepeatID := AutoRepeatID;
 end;
 
+procedure TCSSGridAutoRepeatValue.TakeFrom(Source: TCSSValue; Map: TCSSValueMap);
+begin
+  inherited TakeFrom(Source, Map);
+  FAutoRepeatID := TCSSGridAutoRepeatValue(Source).FAutoRepeatID;
+end;
+
 function TCSSGridAutoRepeatValue.Equals_(Other: TCSSValue): Boolean;
 begin
   Result := inherited Equals_(Other) and (FAutoRepeatID = TCSSGridAutoRepeatValue(Other).FAutoRepeatID);
@@ -111,6 +119,13 @@ procedure TCSSGridIntegerRepeatValue.Trace(Visitor: TVisitor);
 begin
   inherited Trace(Visitor);
   Visitor.Trace(FRepetitions);
+end;
+
+procedure TCSSGridIntegerRepeatValue.TakeFrom(Source: TCSSValue; Map: TCSSValueMap);
+begin
+  inherited TakeFrom(Source, Map);
+  FLimit := TCSSGridIntegerRepeatValue(Source).FLimit;
+  FRepetitions := TCSSPrimitiveValue(Map.Map(TCSSGridIntegerRepeatValue(Source).FRepetitions));
 end;
 
 function TCSSGridIntegerRepeatValue.Equals_(Other: TCSSValue): Boolean;

@@ -171,7 +171,7 @@ def flags(p):
                       ('accepts_numeric_literal', 'kAcceptsNumericLiteral'), ('overlapping', 'kOverlapping'),
                       ('legacy_overlapping', 'kLegacyOverlapping'), ('layout_dependent', 'kLayoutDependent'),
                       ('includes_currentcolor', 'kIncludesCurrentColor')):
-        if p[key]:
+        if p[key] or (key == 'overlapping' and p['legacy_overlapping']):
             result.append(flag)
     if p['surrogate_for']:
         result.append('kSurrogate')
@@ -223,6 +223,239 @@ out += '  kLonghandPlaces: array[0..%d] of Word = (\n' % len(shorthands)
 out += listing([str(a) for a, b in places] + [str(len(lists))]) + ');\n'
 write('core/css/blink.css_property_data.inc', out)
 
+# --- what a computed style holds
+
+# what is kept of each property: a word, a TLength, a TCSSValue, or a number. All else follows from the description
+KINDS = {
+    'border-bottom-width': 'number', 'border-left-width': 'number', 'border-right-width': 'number',
+    'border-top-width': 'number', 'outline-width': 'number', 'outline-offset': 'number', 'perspective': 'value',
+    '-webkit-border-horizontal-spacing': 'number', '-webkit-border-vertical-spacing': 'number',
+    '-webkit-text-stroke-width': 'number', 'font-size': 'number', 'font-weight': 'number', 'font-stretch': 'number',
+    'column-count': 'value', 'column-width': 'value', 'column-height': 'value', 'column-gap': 'length',
+    'row-gap': 'length', 'cursor': 'value', 'line-height': 'length', 'text-indent': 'value', 'contain': 'value',
+    'container-type': 'value', 'touch-action': 'value', 'scrollbar-gutter': 'value', 'stroke-dashoffset': 'value',
+    'text-decoration-line': 'value', 'text-transform': 'value', 'display': None, '-internal-font-size-delta': None,
+    'baseline-shift': 'value', '-webkit-text-decorations-in-effect': None, 'all': None, 'size': None,
+    'text-underline-offset': 'length', 'ruby-position': 'keyword', 'image-orientation': 'value',
+    'position-visibility': 'value', 'text-underline-position': 'value', 'text-emphasis-position': 'value',
+    'paint-order': 'value', 'text-box-edge': 'value', 'grid-auto-flow': 'value',
+    '-internal-align-content-block': None, '-internal-empty-line-height': 'keyword'}
+# those that set parts of others
+KINDS |= dict.fromkeys(
+    ['-webkit-border-image', '-webkit-mask-box-image-outset', '-webkit-perspective-origin-x',
+     '-webkit-perspective-origin-y', '-webkit-transform-origin-x', '-webkit-transform-origin-y',
+     '-webkit-transform-origin-z', '-webkit-box-decoration-break'])
+KINDS['-webkit-mask-box-image-outset'] = 'value'
+KEYWORDS = """appearance white-space-collapse clip-rule fill-rule stroke-linecap stroke-linejoin text-justify
+    scroll-behavior page-orientation font-kerning text-rendering font-variant-caps font-variant-position
+    font-variant-emoji font-optical-sizing font-synthesis-weight font-synthesis-style font-synthesis-small-caps
+    -webkit-font-smoothing text-spacing-trim""".split()
+
+INITIAL = {
+    '-webkit-border-horizontal-spacing': '0', '-webkit-border-vertical-spacing': '0', '-webkit-locale': 'auto',
+    '-webkit-tap-highlight-color': 'rgba(0, 0, 0, 0.18)', '-webkit-text-stroke-width': '0',
+    '-webkit-line-clamp': 'none',
+    'accent-color': 'auto', 'align-content': 'normal', 'align-items': 'normal', 'align-self': 'auto',
+    'animation-delay': '0s', 'animation-direction': 'normal', 'animation-duration': 'auto',
+    'animation-iteration-count': '1', 'animation-play-state': 'running', 'animation-timing-function': 'ease',
+    'animation-composition': 'replace', 'animation-timeline': 'auto', 'animation-range-start': 'normal',
+    'animation-range-end': 'normal', 'appearance': 'none', 'aspect-ratio': 'auto', 'background-attachment': 'scroll',
+    'background-blend-mode': 'normal', 'background-clip': 'border-box', 'background-color': 'transparent',
+    'background-origin': 'padding-box', 'background-position-x': '0%', 'background-position-y': '0%',
+    'background-repeat': 'repeat', 'background-size': 'auto', 'baseline-shift': '0', 'border-image-outset': '0',
+    'border-image-repeat': 'stretch', 'border-image-slice': '100%', 'border-image-width': '1', 'clip': 'auto',
+    'caret-color': 'auto', 'clip-rule': 'nonzero', 'color': 'black', 'color-scheme': 'normal', 'column-count': 'auto',
+    'column-gap': 'normal', 'column-height': 'auto', 'column-width': 'auto', 'content': 'normal',
+    'contain-intrinsic-height': 'none', 'contain-intrinsic-width': 'none', 'container-type': 'normal', 'cursor': 'auto',
+    'cx': '0', 'cy': '0', 'dynamic-range-limit': 'no-limit', 'fill': 'black', 'fill-opacity': '1',
+    'fill-rule': 'nonzero',
+    'flex-basis': 'auto', 'flex-wrap': 'nowrap', 'flood-color': 'black', 'flood-opacity': '1',
+    'font-family': 'initial', 'font-feature-settings': 'normal', 'font-kerning': 'auto',
+    'font-language-override': 'normal', 'font-optical-sizing': 'auto', 'font-palette': 'normal', 'font-size': '16px',
+    'font-size-adjust': 'none', 'font-stretch': 'normal', 'font-style': 'normal', 'font-synthesis-small-caps': 'auto',
+    'font-synthesis-style': 'auto', 'font-synthesis-weight': 'auto', 'font-variant-alternates': 'normal',
+    'font-variant-caps': 'normal', 'font-variant-east-asian': 'normal', 'font-variant-emoji': 'normal',
+    'font-variant-ligatures': 'normal', 'font-variant-numeric': 'normal', 'font-variant-position': 'normal',
+    'font-variation-settings': 'normal', 'font-weight': 'normal', '-webkit-font-smoothing': 'auto',
+    'grid-auto-columns': 'auto', 'grid-auto-flow': 'row', 'grid-auto-rows': 'auto', 'grid-column-end': 'auto',
+    'grid-column-start': 'auto', 'grid-row-end': 'auto', 'grid-row-start': 'auto', 'hyphenate-character': 'auto',
+    'hyphenate-limit-chars': 'auto', 'image-orientation': 'from-image', 'initial-letter': 'normal',
+    'interest-delay-end': 'normal', 'interest-delay-start': 'normal', 'justify-content': 'normal',
+    'justify-items': 'legacy', 'justify-self': 'auto', 'letter-spacing': '0', 'lighting-color': 'white',
+    'line-height': 'normal', 'list-style-type': 'disc', 'mask-clip': 'border-box', 'mask-composite': 'add',
+    'mask-mode': 'match-source', 'mask-origin': 'border-box', 'mask-repeat': 'repeat', 'mask-size': 'auto',
+    '-webkit-mask-position-x': '0%', '-webkit-mask-position-y': '0%', '-webkit-mask-box-image-outset': '0',
+    '-webkit-mask-box-image-repeat': 'stretch', '-webkit-mask-box-image-slice': '0 fill',
+    '-webkit-mask-box-image-width': 'auto', 'object-position': '50% 50%', 'offset-anchor': 'auto',
+    'offset-distance': '0',
+    'offset-position': 'normal', 'offset-rotate': 'auto', 'outline-offset': '0', 'overflow-clip-margin': '0px',
+    'page': 'auto', 'page-orientation': 'upright', 'paint-order': 'normal', 'perspective-origin': '50% 50%',
+    'position-anchor': 'normal', 'position-visibility': 'anchors-visible', 'quotes': 'auto', 'r': '0',
+    'row-gap': 'normal', 'rx': 'auto', 'ry': 'auto', 'scroll-behavior': 'auto', 'scroll-snap-type': 'none',
+    'scrollbar-color': 'auto', 'scrollbar-gutter': 'auto', 'shape-margin': '0', 'stop-color': 'black',
+    'stop-opacity': '1',
+    'stroke-dashoffset': '0', 'stroke-linecap': 'butt', 'stroke-linejoin': 'miter', 'stroke-miterlimit': '4',
+    'stroke-opacity': '1', 'stroke-width': '1', 'tab-size': '8', 'text-align': 'start',
+    'text-decoration-thickness': 'auto',
+    'text-box-edge': 'auto', 'text-emphasis-position': 'over', 'text-indent': '0', 'text-justify': 'auto',
+    'text-overflow': 'clip', 'text-rendering': 'auto', 'text-size-adjust': 'auto', 'text-spacing-trim': 'normal',
+    'text-underline-offset': 'auto', 'text-underline-position': 'auto', 'touch-action': 'auto',
+    'transform-origin': '50% 50%', 'transition-behavior': 'normal', 'transition-delay': '0s',
+    'transition-duration': '0s',
+    'transition-property': 'all', 'transition-timing-function': 'ease', 'vertical-align': 'baseline',
+    'view-transition-group': 'normal', 'white-space-collapse': 'collapse', 'will-change': 'auto', 'word-spacing': '0',
+    'x': '0', 'y': '0', 'flex-line-count': '1', 'column-fill': 'balance', 'orphans': '2', 'widows': '2',
+    '-internal-empty-line-height': 'normal', 'scroll-timeline-axis': 'block', 'view-timeline-axis': 'block',
+    'view-timeline-inset': 'auto', 'timeline-trigger-activation-range-start': 'normal',
+    'timeline-trigger-activation-range-end': 'normal', 'timeline-trigger-active-range-start': 'auto',
+    'timeline-trigger-active-range-end': 'auto', 'timeline-trigger-source': 'auto', 'z-index': 'auto',
+    '-webkit-box-ordinal-group': '1', 'zoom': '1', 'opacity': '1', 'flex-shrink': '1'}
+for name in ('width', 'height', 'min-width', 'min-height', 'top', 'right', 'bottom', 'left', 'scroll-padding-top',
+             'scroll-padding-right', 'scroll-padding-bottom', 'scroll-padding-left'):
+    INITIAL[name] = 'auto'
+for a in ('top', 'right', 'bottom', 'left'):
+    INITIAL |= {'margin-' + a: '0', 'padding-' + a: '0', f'border-{a}-width': 'medium', f'border-{a}-color': 'currentcolor',
+                'scroll-margin-' + a: '0'}
+    for b in ('left', 'right'):
+        INITIAL |= {f'border-{a}-{b}-radius': '0', f'corner-{a}-{b}-shape': 'round'}
+for a in ('outline-color', 'text-decoration-color', 'text-emphasis-color', '-webkit-text-fill-color',
+          '-webkit-text-stroke-color', 'column-rule-color', 'row-rule-color'):
+    INITIAL[a] = 'currentcolor'
+for a in ('column', 'row'):
+    INITIAL |= {a + '-rule-style': 'none', a + '-rule-width': 'medium'}
+    for b in ('cap', 'junction'):
+        INITIAL |= {f'{a}-rule-inset-{b}-{c}': '0' for c in ('start', 'end')}
+INITIAL['outline-width'] = 'medium'
+
+# further fields that belong to no property alone: group, name, type
+EXTRA = [
+    ('Base', 'Display', 'TDisplay'), ('Base', 'OriginalDisplay', 'TDisplay'), ('Base', 'StyleType', 'TPseudoId'),
+    ('Base', 'PseudoElementStyles', 'TPseudoIdFlags'), ('Base', 'IsLink', 'Boolean'),
+    ('Base', 'IsInBlockifyingDisplay', 'Boolean'), ('Base', 'IsInInlinifyingDisplay', 'Boolean'),
+    ('Base', 'IsFlexOrGridItem', 'Boolean'), ('Base', 'IsEnsuredInDisplayNone', 'Boolean'), ('Base',
+    'ForcesStackingContext', 'Boolean'),
+    ('Base', 'HasAuthorBackground', 'Boolean'), ('Base', 'HasAuthorBorder', 'Boolean'),
+    ('Base', 'AllowsZIndex', 'Boolean'), ('Box', 'HasAutoZIndex', 'Boolean'),
+    ('Rare', 'OutlineStyleIsAuto', 'Boolean'), ('Base', 'EffectiveAppearance', 'TAppearance'),
+    ('Base', 'EffectiveZIndex', 'LongInt'),
+    ('Base', 'HasAutoZIndexInEffect', 'Boolean'),
+    ('Inherited', 'EffectiveZoom', 'Single'), ('Inherited', 'IsInsideLink', 'Boolean'),
+    ('Inherited', 'DarkColorScheme', 'Boolean'), ('Inherited', 'CurrentColor', 'TColor'),
+    # font-size: 1 to 8 for xx-small to xxx-large, else 0; the size before zoom and before a smallest one
+    ('Font', 'FontKeywordSize', 'LongInt'), ('Font', 'FontSpecifiedSize', 'Single'),
+    ('Font', 'FontIsAbsoluteSize', 'Boolean'), ('Font', 'FontGenericFamily', 'TCSSValueID'),
+    ('Text', 'TextDecorations', 'TAppliedTextDecorations')]
+
+TYPES = {'keyword': 'TCSSValueID', 'length': 'TLength', 'number': 'Single', 'integer': 'LongInt', 'value': 'TCSSValue'}
+
+
+def kind(p):
+    if p['name'] in KINDS:
+        return KINDS[p['name']]
+    if not p['is_property'] or not p['on'] or p['surrogate_for'] or p['visited_property_for'] or p['alternative_of']:
+        return None
+    # those that go with the way that the text runs are set as others are
+    if p['name'].startswith('-internal-') or group(p) and re.search('Block|Inline|Start|End', group(p)[1]):
+        return None
+    if p['name'] in KEYWORDS or p['field_template'] in ('keyword', 'keyword_custom'):
+        return 'keyword'
+    if p['field_template'] == '<length>':
+        return 'length'
+    if p['field_template'] == 'primitive':
+        if p['type_name'] == 'float':
+            return 'number'
+        if p['type_name'] in ('int', 'short', 'unsigned', 'unsigned short', 'uint16_t'):
+            return 'integer'
+    return 'value'
+
+
+def style_group(p):
+    """what is mostly set together is together, so that styles can share it"""
+    if p['name'].startswith('font-') or p['name'] in ('text-rendering', 'text-spacing-trim', '-webkit-font-smoothing'):
+        return 'Font'
+    g = p['field_group'] or ''
+    if p['inherited']:
+        return 'SvgText' if g.startswith('svginherited') else 'Inherited' if g in ('', 'inherited') else 'Text'
+    if p['name'].startswith(('grid-', 'flex-', 'order', 'align-', 'justify-', 'column-', 'row-', '-webkit-box-')):
+        return 'Items'
+    if p['name'].startswith(('animation-', 'transition-', 'timeline-', 'scroll-', 'view-', 'interest-', 'offset-')):
+        return 'Motion'
+    if g.startswith('svg') and p['name'] not in ('opacity', 'transform', 'transform-origin'):
+        return 'Svg'
+    if p['name'].startswith(('background-', 'mask-', '-webkit-mask-', 'border-image-')):
+        return 'Background'
+    if g in ('', 'box', 'surround'):
+        return {'': 'Base', 'box': 'Box', 'surround': 'Surround'}[g]
+    return 'Rare'
+
+
+GROUPS = ['Base', 'Box', 'Surround', 'Background', 'Items', 'Rare', 'Motion', 'Svg', 'Inherited', 'Font', 'Text', 'SvgText']
+fields = {g: [] for g in GROUPS}
+kept = {}
+for p in longhands:
+    if kind(p):
+        name = p['name_for_methods'] if (p['name_for_methods'] or '').lower() in ('floating', 'fontsize') else None
+        name = name or camel(p['name'].removeprefix('-'))
+        kept[p['name']] = (style_group(p), name, kind(p))
+        fields[style_group(p)].append((name, TYPES[kind(p)]))
+for g, name, type_name in EXTRA:
+    fields[g].append((name, type_name))
+# the largest first, so that there are no holes
+SIZES = ['TLength', 'TCSSValue', 'TAppliedTextDecorations', 'TColor', 'TPseudoIdFlags', 'Single', 'LongInt', 'TCSSValueID',
+         'TDisplay', 'TPseudoId', 'TAppearance', 'Boolean']
+out = HEAD % 'css_properties.json5'
+out += 'type\n  TStyleGroupID = (\n' + listing(['k' + g for g in GROUPS]) + ');\n'
+for g in GROUPS:
+    out += '\n  TStyle%sData = record\n' % g
+    for t in SIZES:
+        names = [n for n, t2 in fields[g] if t2 == t]
+        if names:
+            out += listing(names[:-1] + [f'{names[-1]}:~{t};']).replace('~', ' ') + '\n'
+    out += '  end;\n  PStyle%sData = ^TStyle%sData;\n' % (g, g)
+write('core/style/blink.computed_style_groups.inc', out)
+
+out = HEAD % 'css_properties.json5'
+body = HEAD % 'css_properties.json5'
+for g in GROUPS:
+    out += '    { %s }\n' % {'SvgText': 'inherited: of the lines and letters of SVG', 'Svg': 'of SVG'}.get(g, g.lower())
+    for n, t in fields[g]:
+        out += f'    function {n}: {t}; inline;\n    procedure Set{n}({"const " if t == "TLength" else ""}Value: {t});\n'
+        body += (f'function TComputedStyle.{n}: {t};\nbegin\n  Result := PStyle{g}Data(FGroups[TStyleGroupID.k{g}].Data).{n};\nend;\n\n'
+                 f'procedure TComputedStyle.Set{n}({"const " if t == "TLength" else ""}Value: {t});\nbegin\n'
+                 f'  PStyle{g}Data(ForWriting(TStyleGroupID.k{g})).{n} := Value;\nend;\n\n')
+write('core/style/blink.computed_style_accessors.inc', out)
+write('core/style/blink.computed_style_accessors_impl.inc', body)
+
+out = HEAD % 'css_properties.json5'
+out += "const\n  kGroupSizes: array[TStyleGroupID] of LongInt = (\n"
+out += listing([f'SizeOf(TStyle{g}Data)' for g in GROUPS]) + ');\n\n'
+for name, t in (('Lengths', ['TLength']), ('Pointers', ['TCSSValue', 'TAppliedTextDecorations'])):
+    out += '  { how many of these there are in each: they come first }\n' if name == 'Lengths' else ''
+    out += '  kGroup%s: array[TStyleGroupID] of LongInt = (\n' % name
+    out += listing([str(sum(t2 in t for n, t2 in fields[g])) for g in GROUPS]) + ');\n\n'
+out += '  { by property; those before the first and those without a field are kNoField }\n'
+out += '  kStyleFields: array[TCSSPropertyID.kInvalid..kLastLonghand] of TStyleField = (\n'
+none = '    (Kind: TStyleFieldKind.kNoField; Group: TStyleGroupID.kBase; Offset: 0; Initial: nil)'
+rows = [none, none]
+for p in longhands:
+    if p['name'] not in kept:
+        rows.append(none)
+        continue
+    g, n, k = kept[p['name']]
+    initial = INITIAL.get(p['name'])
+    if initial is None:
+        default = p['default_value']
+        if k == 'keyword' and isinstance(default, str) and '::' not in default and default != 'None':
+            initial = default
+        elif k in ('number', 'integer'):
+            initial = str(default).rstrip('fu')
+        else:
+            initial = 'none'
+    rows.append(f'    (Kind: TStyleFieldKind.k{k.capitalize()}; Group: TStyleGroupID.k{g};\n'
+                f'      Offset: LongInt(PtrUInt(@TStyle{g}Data(nil^).{n})); Initial: {quoted(initial)})')
+out += ',\n'.join(rows) + ');\n'
+write('core/style/blink.computed_style_fields.inc', out)
+
 # --- the names of colours
 
 colors = re.findall(r'^(\w+), 0x(\w{8})$', fetch('platform/color_data.gperf'), re.M)
@@ -230,5 +463,42 @@ out = HEAD % 'color_data.gperf'
 out += 'const\n  { sorted by name }\n  kNamedColors: array[0..%d] of TNamedColor = (\n' % (len(colors) - 1)
 out += listing(["(Name: '%s'; Value: $%s)" % (n, v.upper()) for n, v in sorted(colors)]) + ');\n'
 write('platform/graphics/blink.color_names.inc', out)
+
+# --- the style sheets of the browser itself
+
+SHEETS = [
+    # as Chromium for Linux puts them together
+    ('kHTMLSheet', ['html/resources/html.css', 'html/resources/input_multiple_fields.css', 'html/resources/linux.css']),
+    ('kQuirksSheet', ['html/resources/quirks.css']), ('kSVGSheet', ['css/svg.css']),
+    ('kMathMLSheet', ['css/mathml.css']),
+    ('kPseudoElementSheet', ['css/marker.css', 'css/scroll_marker.css', 'css/scroll_button.css'])]
+
+wanted = set()
+out = """{ Made by tools/css.py from Chromium 150.0.7871.323, html/resources/*.css
+  and css/*.css. Do not change it by hand. Comments and spaces were taken out.
+  html.css and quirks.css: Copyright (C) 2000-2003 Lars Knoll, 2003-2011 Apple
+  Inc. svg.css: Copyright (C) 2005, 2006 Apple Computer, Inc. They are under
+  the LGPL 2 or later, see licences/lgpl-2.txt. mathml.css: Copyright (C) 2014
+  Google Inc. The others: Copyright 2009 Google Inc., 2014-2025 The Chromium
+  Authors. BSD licence, see LICENSE. }
+"""
+lengths = []
+for name, paths in SHEETS:
+    text = ' '.join(fetch('core/' + path) for path in paths)
+    text = re.sub(r'/\*.*?\*/', ' ', text, flags=re.S)
+    text = ' '.join(text.split())
+    text = re.sub(r' ?([{};]) ?', r'\1', text)
+    wanted |= set(re.findall(r'blink-feature\((\w+)\)', text))
+    pieces = [text[i:i + 100] for i in range(0, len(text), 100)]
+    out += '\nconst\n  %sText: array[0..%d] of PAnsiChar = (\n' % (name, len(pieces) - 1)
+    out += ',\n'.join("    '" + piece.replace("'", "''") + "'" for piece in pieces) + ');\n'
+write('core/css/blink.css_default_style_sheets.inc', out)
+
+out = HEAD % 'runtime_enabled_features.json5'
+features = sorted(f for f in wanted if is_on(f))
+out += 'const\n  { those that the style sheets of the browser ask for, and that are on }\n'
+out += '  kBlinkFeatures: array[0..%d] of PWideChar = (\n' % (len(features) - 1)
+out += listing([quoted(f) for f in features]) + ');\n'
+write('core/css/parser/blink.blink_features.inc', out)
 
 finish("The lists of CSS's names are Chromium's.")

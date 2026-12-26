@@ -69,6 +69,7 @@ type
     FHotSpotSpecified: Boolean;
     FHotSpotX, FHotSpotY: LongInt;
   protected
+    procedure TakeFrom(Source: TCSSValue; Map: TCSSValueMap); override;
     function Equals_(Other: TCSSValue): Boolean; override;
   public
     constructor Create(Image: TCSSValue; HotSpotSpecified: Boolean; HotSpotX, HotSpotY: LongInt);
@@ -155,6 +156,7 @@ type
     function StopsText(const Before: UnicodeString): UnicodeString;
     function DeprecatedStopsText: UnicodeString;
   protected
+    procedure TakeFrom(Source: TCSSValue; Map: TCSSValueMap); override;
     function Equals_(Other: TCSSValue): Boolean; override;
     constructor CreateGradient(const Parts: array of TCSSValue; GradientType: TCSSGradientType; IsRepeating: Boolean);
   public
@@ -314,6 +316,14 @@ begin
   FHotSpotY := HotSpotY;
 end;
 
+procedure TCSSCursorImageValue.TakeFrom(Source: TCSSValue; Map: TCSSValueMap);
+begin
+  inherited TakeFrom(Source, Map);
+  FHotSpotSpecified := TCSSCursorImageValue(Source).FHotSpotSpecified;
+  FHotSpotX := TCSSCursorImageValue(Source).FHotSpotX;
+  FHotSpotY := TCSSCursorImageValue(Source).FHotSpotY;
+end;
+
 function TCSSCursorImageValue.Equals_(Other: TCSSValue): Boolean;
 var C: TCSSCursorImageValue;
 begin
@@ -452,6 +462,25 @@ begin
     if (Stop.Offset <> nil) and Stop.Offset.HasRandomFunctions or
       (Stop.Color <> nil) and Stop.Color.HasRandomFunctions then
       Exit(True);
+end;
+
+procedure TCSSGradientValue.TakeFrom(Source: TCSSValue; Map: TCSSValueMap);
+var
+  Gradient: TCSSGradientValue;
+  I: SizeInt;
+begin
+  inherited TakeFrom(Source, Map);
+  Gradient := TCSSGradientValue(Source);
+  FGradientType := Gradient.FGradientType;
+  FIsRepeating := Gradient.FIsRepeating;
+  FSpace := Gradient.FSpace;
+  FMethod := Gradient.FMethod;
+  SetLength(FStops, Length(Gradient.FStops));
+  for I := 0 to High(FStops) do
+  begin
+    FStops[I].Offset := TCSSPrimitiveValue(Map.Map(Gradient.FStops[I].Offset));
+    FStops[I].Color := Map.Map(Gradient.FStops[I].Color);
+  end;
 end;
 
 function TCSSGradientValue.Equals_(Other: TCSSValue): Boolean;

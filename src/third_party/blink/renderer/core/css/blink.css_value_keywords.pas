@@ -17,6 +17,9 @@ uses blink.string_view, blink.css_parser_mode;
 type
 {$I blink.css_value_keywords.inc}
 
+type
+  PCSSValueID = ^TCSSValueID;
+
 { kInvalid, if it is none. Capitals do not matter }
 function CssValueKeywordID(const Name: TStringView): TCSSValueID;
 function GetCSSValueName(ID: TCSSValueID): UnicodeString;

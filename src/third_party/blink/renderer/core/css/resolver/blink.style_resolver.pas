@@ -1,0 +1,198 @@
+{ blink.style_resolver - the style of an element: finds all declarations that
+  count for it, lets the cascade choose, and corrects what comes out. After
+  Chromium 150's third_party/blink/renderer/core/css/resolver/
+  style_resolver.*. Copyright (C) 1999 Lars Knoll, 1999 Antti Koivisto,
+  2004-2011 Apple Inc., 2006 Alexey Proskuryakov, 2006 Samuel Weinig, 2007
+  Alexey Proskuryakov and Nicholas Shanks, 2007-2008 Torch Mobile Inc., 2008
+  Eric Seidel, 2011 Andreas Kling, 2012 Google Inc. All rights reserved. LGPL 2
+  or later, see licences/lgpl-2.txt. Pascal version copyright (c) 2026
+  telperion2025.
+
+  What is different here:
+  - Each style is made anew: none is kept for another element that has the same
+    declarations.
+  - There are no shadow trees, no animations, no rules of the user, and no
+    @position-try. }
+unit blink.style_resolver;
+
+{$mode delphi}{$H+}{$scopedenums on}
+
+interface
+
+uses
+  blink.vector, blink.computed_style_constants, blink.dom, blink.css_property_value_set, blink.selector_checker,
+  blink.cascade_layer, blink.rule_set, blink.element_rule_collector, blink.computed_style,
+  blink.style_resolver_state, blink.style_cascade;
+
+type
+  { of the elements around the one that is asked for. Each may be nil }
+  TStyleSurroundings = record
+    { from which it inherits }
+    ParentStyle: TComputedStyle;
+    { the nearest that is not display: contents }
+    LayoutParent: TElement;
+    LayoutParentStyle: TComputedStyle;
+    { of the document element }
+    RootStyle: TComputedStyle;
+  end;
+
+  { It is good for one walk through a document: what it holds may be collected after that }
+  TStyleResolver = class
+  private
+    FSettings: PStyleSettings;
+    FRuleSets: TVector<TRuleSet>;
+    FLayerMap: TCascadeLayerMap;
+    FCascade: TStyleCascade;
+    FChecker: TSelectorChecker;
+    FEvaluateContainerQuery: TEvaluateContainerQuery;
+    procedure MatchUARules(Element: TElement; PseudoId: TPseudoId; Collector: TElementRuleCollector);
+    procedure MatchPresentationalHints(Element: TElement; Collector: TElementRuleCollector);
+    procedure MatchAll(Element: TElement; PseudoId: TPseudoId);
+  public
+    { RuleSets and LayerMap are those of the page. LayerMap may be nil }
+    constructor Create(Settings: PStyleSettings; const RuleSets: TVector<TRuleSet>; LayerMap: TCascadeLayerMap);
+    destructor Destroy; override;
+    function StyleForElement(Element: TElement; const Surroundings: TStyleSurroundings): TComputedStyle;
+    { of a pseudo-element of Element, whose style is the ParentStyle in Surroundings. nil if there are no rules for
+      it }
+    function StyleForPseudoElement(Element: TElement; PseudoId: TPseudoId; const Surroundings: TStyleSurroundings):
+      TComputedStyle;
+    property EvaluateContainerQuery: TEvaluateContainerQuery read FEvaluateContainerQuery write
+      FEvaluateContainerQuery;
+  end;
+
+implementation
+
+uses
+  blink.text_direction, blink.css_value_keywords, blink.css_property_names, blink.css_value, blink.css_color_value,
+  blink.css_property_value, blink.css_parser_mode, blink.css_parser_context, blink.css_parser,
+  blink.css_default_style_sheets, blink.qualified_name, blink.element_language, blink.presentation_attributes,
+  blink.style_adjuster;
+
+{ a declaration of only one property }
+function SingleDeclaration(ID: TCSSPropertyID; Value: TCSSValue): TCSSPropertyValueSet;
+var Values: TCSSPropertyValues;
+begin
+  Values := Default(TCSSPropertyValues);
+  Values.Add(ID, Value);
+  Result := TCSSPropertyValueSet.Create(Values, kHTMLStandardMode);
+end;
+
+{ TStyleResolver }
+
+constructor TStyleResolver.Create(Settings: PStyleSettings; const RuleSets: TVector<TRuleSet>; LayerMap:
+  TCascadeLayerMap);
+begin
+  FSettings := Settings;
+  FRuleSets := RuleSets;
+  FLayerMap := LayerMap;
+  FCascade := TStyleCascade.Create;
+  FChecker := TSelectorChecker.Create;
+end;
+
+destructor TStyleResolver.Destroy;
+begin
+  FChecker.Free;
+  FCascade.Free;
+  inherited;
+end;
+
+procedure TStyleResolver.MatchUARules(Element: TElement; PseudoId: TPseudoId; Collector: TElementRuleCollector);
+var Sheets: TVector<TRuleSet>;
+begin
+  if Element.IsHTMLElement then Sheets.PushBack(UserAgentRules(TUserAgentSheet.kHTMLSheet))
+  else if Element.IsSVGElement then Sheets.PushBack(UserAgentRules(TUserAgentSheet.kSVGSheet))
+  else if Element.IsMathMLElement then Sheets.PushBack(UserAgentRules(TUserAgentSheet.kMathMLSheet));
+  if Element.GetDocument.InQuirksMode then Sheets.PushBack(UserAgentRules(TUserAgentSheet.kQuirksSheet));
+  if PseudoId in [kPseudoIdMarker, kPseudoIdScrollMarker, kPseudoIdScrollButton..kPseudoIdScrollButtonBlockEnd] then
+    Sheets.PushBack(UserAgentRules(TUserAgentSheet.kPseudoElementSheet));
+  if Sheets.Size = 0 then Exit;
+  Collector.CollectMatchingRules(Sheets, nil, nil);
+  Collector.SortAndTransferMatchedRules(TCascadeOrigin.kUserAgent);
+end;
+
+procedure TStyleResolver.MatchPresentationalHints(Element: TElement; Collector: TElementRuleCollector);
+var Word: TCSSValueID;
+begin
+  Collector.AddElementStyleProperties(PresentationAttributeStyle(Element, FSettings.ParserContext),
+    TCascadeOrigin.kAuthorPresentationalHint);
+  Collector.AddElementStyleProperties(AdditionalPresentationAttributeStyle(Element),
+    TCascadeOrigin.kAuthorPresentationalHint);
+  if Element.IsHTMLElement and HasDirectionAuto(Element) then
+  begin
+    if DirectionalityOf(Element) = TTextDirection.kLtr then Word := TCSSValueID.kLtr else Word := TCSSValueID.kRtl;
+    Collector.AddElementStyleProperties(SingleDeclaration(TCSSPropertyID.kDirection,
+      TCSSIdentifierValue.Create(Word)), TCascadeOrigin.kAuthorPresentationalHint);
+  end;
+end;
+
+{ fills the match result of the cascade }
+procedure TStyleResolver.MatchAll(Element: TElement; PseudoId: TPseudoId);
+var
+  Collector: TElementRuleCollector;
+  Context: TCSSParserContext;
+  Text: UnicodeString;
+begin
+  Collector := TElementRuleCollector.Create(Element, PseudoId, FChecker, FCascade.MatchResult);
+  try
+    Collector.EvaluateContainerQuery := FEvaluateContainerQuery;
+    if (PseudoId = kPseudoIdNone) and (Element = Element.GetDocument.DocumentElement) then
+      Collector.AddElementStyleProperties(SingleDeclaration(TCSSPropertyID.kColor, TCSSInitialColorValue.Create),
+        TCascadeOrigin.kUserAgent);
+    MatchUARules(Element, PseudoId, Collector);
+    if PseudoId = kPseudoIdNone then MatchPresentationalHints(Element, Collector);
+    if FRuleSets.Size > 0 then Collector.CollectMatchingRules(FRuleSets, FLayerMap, Element.GetDocument);
+    Collector.SortAndTransferMatchedRules(TCascadeOrigin.kAuthor);
+    if (PseudoId <> kPseudoIdNone) or not Element.HasAttribute(TQualifiedName(kStyleAttr)) then Exit;
+    Text := UnicodeString(Element.GetAttribute(TQualifiedName(kStyleAttr)));
+    Context := FSettings.ParserContext;
+    { what is not HTML knows no quirks }
+    if not Element.IsHTMLElement then Context := Context.WithMode(kHTMLStandardMode);
+    Collector.AddElementStyleProperties(ParseInlineStyle(Text, Context), TCascadeOrigin.kAuthor, True);
+  finally
+    Collector.Free;
+  end;
+end;
+
+function TStyleResolver.StyleForElement(Element: TElement; const Surroundings: TStyleSurroundings): TComputedStyle;
+begin
+  Result := StyleForPseudoElement(Element, kPseudoIdNone, Surroundings);
+end;
+
+function TStyleResolver.StyleForPseudoElement(Element: TElement; PseudoId: TPseudoId; const Surroundings:
+  TStyleSurroundings): TComputedStyle;
+var
+  State: TStyleResolverState;
+  Parent, LayoutParent: TComputedStyle;
+begin
+  FCascade.Reset;
+  MatchAll(Element, PseudoId);
+  if (PseudoId <> kPseudoIdNone) and (FCascade.MatchResult.MatchedProperties.Size = 0) then Exit(nil);
+  Parent := Surroundings.ParentStyle;
+  if Parent = nil then Parent := FSettings.InitialStyle;
+  LayoutParent := Surroundings.LayoutParentStyle;
+  if LayoutParent = nil then LayoutParent := FSettings.InitialStyle;
+  Result := TComputedStyle.CreateInheriting(Parent, FSettings.InitialStyle);
+  Result.SetStyleType(PseudoId);
+  if (PseudoId = kPseudoIdNone) and Element.IsLink then
+  begin
+    Result.SetIsLink(True);
+    Result.SetIsInsideLink(True);
+  end;
+  State := TStyleResolverState.Create(FSettings, Element, PseudoId, Surroundings.ParentStyle, LayoutParent,
+    Surroundings.RootStyle);
+  try
+    State.Style := Result;
+    FCascade.Apply(State);
+    Result.SetOriginalDisplay(Result.Display);
+    AdjustComputedStyle(State, Surroundings.LayoutParent);
+    Result.SetPseudoElementStyles(FCascade.MatchResult.PseudoElementStyles);
+    { what quirks mode gives to a table }
+    if (PseudoId = kPseudoIdNone) and (Element.HTMLTag = kBodyTag) then
+      FSettings.LinkColors.Text := Result.CurrentColor;
+  finally
+    State.Free;
+  end;
+end;
+
+end.

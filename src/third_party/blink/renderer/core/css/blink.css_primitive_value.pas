@@ -439,6 +439,8 @@ function CanonicalUnit(UnitType: TUnitType): TUnitType;
 function UnitCategory(UnitType: TUnitType): TCalculationResultCategory;
 { a + b * c becomes as short as it can be }
 function MaybeSimplifySumOrProduct(Node: TCSSMathExpressionNode; IsProduct: Boolean): TCSSMathExpressionNode;
+{ the word for a channel of a colour }
+function ColorChannelKeywordToCSSValueID(Keyword: TColorChannelKeyword): TCSSValueID;
 { is it the none of clamp()? }
 function IsClampKeywordLiteral(Node: TCSSMathExpressionNode): Boolean;
 
@@ -1525,15 +1527,19 @@ end;
 
 function TCSSMathExpressionNumericLiteral.ToPixelsAndPercent(Resolver: TCSSLengthResolver;
   out Value: TPixelsAndPercent): Boolean;
+var Zoom: Single;
 begin
   Result := True;
+  Zoom := 1;
+  { there is none for the channels of a colour that were computed before }
+  if Resolver <> nil then Zoom := Resolver.Zoom;
   case FCategory of
     TCalculationResultCategory.kCalcLength:
       Value := TPixelsAndPercent.Create(FValue.ComputeLengthDouble(Resolver), 0, True, False);
     TCalculationResultCategory.kCalcPercent: Value := TPixelsAndPercent.Create(0, FValue.FNumber, False, True);
     { for border-image-width, a number is so many pixels }
     TCalculationResultCategory.kCalcNumber:
-      Value := TPixelsAndPercent.Create(ClampToFloat(ClampCSSDouble(FValue.FNumber)) * Resolver.Zoom, 0, True, False);
+      Value := TPixelsAndPercent.Create(ClampToFloat(ClampCSSDouble(FValue.FNumber)) * Zoom, 0, True, False);
     { and an angle, for the hue of a colour }
     TCalculationResultCategory.kCalcAngle:
       Value := TPixelsAndPercent.Create(ClampToFloat(ClampCSSDouble(FValue.FNumber)), 0, True, False);

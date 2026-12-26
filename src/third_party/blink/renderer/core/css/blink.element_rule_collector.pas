@@ -1,0 +1,256 @@
+{ blink.element_rule_collector - finds the rules that match an element, and puts
+  them in order. After Chromium 150's third_party/blink/renderer/core/css/
+  element_rule_collector.* and resolver/match_result.*, cascade_origin.h.
+  (C) 1999-2003 Lars Knoll, (C) 2004, 2005 Allan Sandfeld Jensen, (C) 2003-2013
+  Apple Inc., (C) 2006, 2007 Nicholas Shanks, (C) 2007 Alexey Proskuryakov, (C)
+  2007, 2008 Eric Seidel, (C) 2008, 2009 Torch Mobile Inc., (c) 2011 Code Aurora
+  Forum, (C) Research In Motion Limited 2011, (C) 2012, 2013 Google Inc. Pascal
+  version copyright (c) 2026 telperion2025. LGPL 2 or later, see
+  licences/lgpl-2.txt.
+
+  What is different here:
+  - There is no list of the rules for developer tools, and no count of which
+    are slow.
+  - What the style depends on is not noted. }
+unit blink.element_rule_collector;
+
+{$mode delphi}{$H+}{$scopedenums on}
+
+interface
+
+uses
+  blink.vector, blink.computed_style_constants, blink.dom, blink.css_property_value_set, blink.container_query,
+  blink.selector_checker, blink.cascade_layer, blink.rule_set;
+
+type
+  { who wrote it. The later wins, but for what is !important }
+  TCascadeOrigin = (kNone, kUserAgent, kUser, kAuthorPresentationalHint, kAuthor, kAnimation, kTransition);
+
+  { the declarations of a rule, or others that count for an element }
+  TMatchedProperties = record
+    Properties: TCSSPropertyValueSet;
+    Origin: TCascadeOrigin;
+    LayerOrder: Word;
+    ValidPropertyFilter: TValidPropertyFilter;
+    IsInlineStyle: Boolean;
+  end;
+  PMatchedProperties = ^TMatchedProperties;
+
+  TMatchResult = record
+    { those that win come last, but for what is !important }
+    MatchedProperties: TVector<TMatchedProperties>;
+    { for which there are rules }
+    PseudoElementStyles: TPseudoIdFlags;
+  end;
+  PMatchResult = ^TMatchResult;
+
+  { is it true for the container that is around the element? }
+  TEvaluateContainerQuery = function(Element: TElement; PseudoId: TPseudoId; Query: TContainerQuery): Boolean of
+    object;
+
+  TElementRuleCollector = class
+  private type
+    TMatchedRule = record
+      Data: PRuleData;
+      LayerOrder: Word;
+      Proximity: LongWord;
+      SheetIndex: LongInt;
+    end;
+  private
+    FElement: TElement;
+    FPseudoId: TPseudoId;
+    FChecker: TSelectorChecker;
+    FResult: PMatchResult;
+    FMatchedRules: TVector<TMatchedRule>;
+    FEvaluateContainerQuery: TEvaluateContainerQuery;
+    FLayerMap: TCascadeLayerMap;
+    FScope: TContainerNode;
+    procedure CollectFromList(List: TRuleDataList; SheetIndex: LongInt);
+    function ContainerMatches(Condition: TContainerCondition): Boolean;
+  public
+    { Checker and Target must stay longer than this object. PseudoId is kPseudoIdNone for the element itself }
+    constructor Create(Element: TElement; PseudoId: TPseudoId; Checker: TSelectorChecker; Target: PMatchResult);
+    { Scope is nil for the style sheets of the browser, else the document. LayerMap may be nil }
+    procedure CollectMatchingRules(const RuleSets: TVector<TRuleSet>; LayerMap: TCascadeLayerMap; Scope:
+      TContainerNode);
+    { of all that was collected since the last time }
+    procedure SortAndTransferMatchedRules(Origin: TCascadeOrigin);
+    { Properties may be nil }
+    procedure AddElementStyleProperties(Properties: TCSSPropertyValueSet; Origin: TCascadeOrigin; IsInlineStyle:
+      Boolean = False);
+    { as long as there is none, no container matches }
+    property EvaluateContainerQuery: TEvaluateContainerQuery read FEvaluateContainerQuery write
+      FEvaluateContainerQuery;
+  end;
+
+implementation
+
+uses blink.atomic_string, blink.string_functions, blink.attribute, blink.css_property_names;
+
+constructor TElementRuleCollector.Create(Element: TElement; PseudoId: TPseudoId; Checker: TSelectorChecker; Target:
+  PMatchResult);
+begin
+  FElement := Element;
+  FPseudoId := PseudoId;
+  FChecker := Checker;
+  FResult := Target;
+end;
+
+function TElementRuleCollector.ContainerMatches(Condition: TContainerCondition): Boolean;
+var
+  Query: TContainerQuery;
+  Found: Boolean;
+begin
+  while Condition <> nil do
+  begin
+    Found := False;
+    for Query in Condition.Queries do
+      if not Found and Assigned(FEvaluateContainerQuery) then
+        Found := FEvaluateContainerQuery(FElement, FPseudoId, Query);
+    if not Found then Exit(False);
+    Condition := Condition.Parent;
+  end;
+  Result := True;
+end;
+
+procedure TElementRuleCollector.CollectFromList(List: TRuleDataList; SheetIndex: LongInt);
+var
+  I: SizeInt;
+  Data: PRuleData;
+  Context: TSelectorCheckingContext;
+  Match: TSelectorMatchResult;
+  Matched: TMatchedRule;
+begin
+  if List = nil then Exit;
+  Context := Default(TSelectorCheckingContext);
+  Context.Element := FElement;
+  Context.Scope := FScope;
+  Context.PseudoId := FPseudoId;
+  for I := 0 to List.Rules.Size - 1 do
+  begin
+    Data := List.Rules.Peek(I);
+    if (FPseudoId <> kPseudoIdNone) and not Data.Selector.MatchesPseudoElement then Continue;
+    if Data.IsCoveredByBucketing then
+    begin
+      Match.DynamicPseudo := kPseudoIdNone;
+      Match.Proximity := kNoProximity;
+    end
+    else
+    begin
+      Context.Selector := Data.Selector;
+      Context.StyleScope := Data.Scope;
+      if not FChecker.Match(Context, Match) then Continue;
+    end;
+    { whether a pseudo-element's own container is right is asked when its style is made }
+    if (Data.Container <> nil) and ((FPseudoId <> kPseudoIdNone) or (Match.DynamicPseudo = kPseudoIdNone)) and
+      not ContainerMatches(Data.Container) then Continue;
+    if (Match.DynamicPseudo <> kPseudoIdNone) and (FPseudoId = kPseudoIdNone) then
+    begin
+      if Match.DynamicPseudo > kLastTrackedPublicPseudoId then Continue;
+      { without content there is nothing }
+      if (Match.DynamicPseudo in [kPseudoIdCheckMark, kPseudoIdBefore, kPseudoIdAfter, kPseudoIdExpandIcon,
+        kPseudoIdPickerIcon, kPseudoIdInterestButton]) and
+        (Data.Rule.Properties.FindPropertyIndex(TCSSPropertyID.kContent) < 0) then Continue;
+      Include(FResult.PseudoElementStyles, Match.DynamicPseudo);
+      Continue;
+    end;
+    Matched.Data := Data;
+    if FLayerMap = nil then Matched.LayerOrder := kImplicitOuterLayerOrder
+    else Matched.LayerOrder := FLayerMap.GetLayerOrder(Data.Layer);
+    Matched.Proximity := Match.Proximity;
+    Matched.SheetIndex := SheetIndex;
+    FMatchedRules.PushBack(Matched);
+  end;
+end;
+
+procedure TElementRuleCollector.CollectMatchingRules(const RuleSets: TVector<TRuleSet>; LayerMap: TCascadeLayerMap;
+  Scope: TContainerNode);
+var
+  Sheet, I: LongInt;
+  Rules: TRuleSet;
+  Name: TAtomicString;
+  Attribute: PAttribute;
+begin
+  FLayerMap := LayerMap;
+  FScope := Scope;
+  for Sheet := 0 to RuleSets.Size - 1 do
+  begin
+    Rules := RuleSets[Sheet];
+    if not FElement.IdForStyleResolution.IsEmpty then
+      CollectFromList(Rules.IdRules.At(FElement.IdForStyleResolution), Sheet);
+    for I := 0 to FElement.ClassNames.Size - 1 do
+    begin
+      Name := FElement.ClassNames.Peek(I)^;
+      { twice the same class is no reason to have the rule twice }
+      if FElement.ClassNames.Find(Name) = I then CollectFromList(Rules.ClassRules.At(Name), Sheet);
+    end;
+    if not Rules.AttrRules.IsEmpty then
+      for I := 0 to FElement.Attributes.Size - 1 do
+      begin
+        Attribute := FElement.Attributes.Peek(I);
+        CollectFromList(Rules.AttrRules.At(TAtomicString.Create(ToAsciiLowerString(UnicodeString(
+          Attribute.LocalName)))), Sheet);
+      end;
+    if FElement.IsLink then CollectFromList(Rules.LinkRules, Sheet);
+    CollectFromList(Rules.TagRules.At(TAtomicString.Create(ToAsciiLowerString(UnicodeString(FElement.LocalName)))),
+      Sheet);
+    if FElement.ParentNode = FElement.GetDocument then CollectFromList(Rules.RootRules, Sheet);
+    CollectFromList(Rules.UniversalRules, Sheet);
+  end;
+end;
+
+procedure TElementRuleCollector.SortAndTransferMatchedRules(Origin: TCascadeOrigin);
+
+  function Precedes(const A, B: TMatchedRule): Boolean;
+  begin
+    if A.LayerOrder <> B.LayerOrder then Exit(A.LayerOrder < B.LayerOrder);
+    if A.Data.Specificity <> B.Data.Specificity then Exit(A.Data.Specificity < B.Data.Specificity);
+    { who is nearer to the root of its scope comes later }
+    if A.Proximity <> B.Proximity then Exit(A.Proximity > B.Proximity);
+    if A.SheetIndex <> B.SheetIndex then Exit(A.SheetIndex < B.SheetIndex);
+    Result := A.Data.Position < B.Data.Position;
+  end;
+
+var
+  I, J: SizeInt;
+  Rule: TMatchedRule;
+  Matched: TMatchedProperties;
+begin
+  { there are few }
+  for I := 1 to FMatchedRules.Size - 1 do
+  begin
+    Rule := FMatchedRules[I];
+    J := I;
+    while (J > 0) and Precedes(Rule, FMatchedRules.Peek(J - 1)^) do
+    begin
+      FMatchedRules[J] := FMatchedRules[J - 1];
+      Dec(J);
+    end;
+    FMatchedRules[J] := Rule;
+  end;
+  for Rule in FMatchedRules do
+  begin
+    Matched.Properties := Rule.Data.Rule.Properties;
+    Matched.Origin := Origin;
+    Matched.LayerOrder := Rule.LayerOrder;
+    Matched.ValidPropertyFilter := Rule.Data.ValidPropertyFilter;
+    Matched.IsInlineStyle := False;
+    FResult.MatchedProperties.PushBack(Matched);
+  end;
+  FMatchedRules.Clear;
+end;
+
+procedure TElementRuleCollector.AddElementStyleProperties(Properties: TCSSPropertyValueSet; Origin: TCascadeOrigin;
+  IsInlineStyle: Boolean);
+var Matched: TMatchedProperties;
+begin
+  if Properties = nil then Exit;
+  Matched.Properties := Properties;
+  Matched.Origin := Origin;
+  Matched.LayerOrder := kImplicitOuterLayerOrder;
+  Matched.ValidPropertyFilter := kNoFilter;
+  Matched.IsInlineStyle := IsInlineStyle;
+  FResult.MatchedProperties.PushBack(Matched);
+end;
+
+end.

@@ -194,11 +194,13 @@ type
     FAttributes: TAttributes;
     FClassNames: TVector<TAtomicString>;
     FIdForStyleResolution: TAtomicString;
+    FStyle: TGarbageCollected;
   protected
     { an attribute is new, has another value, or (Null) is gone }
     procedure AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean); virtual;
   public
     constructor Create(const Name: TQualifiedName; ADocument: TDocument); virtual;
+    procedure Trace(Visitor: TVisitor); override;
     function GetNodeType: TNodeType; override;
     function NodeName: UnicodeString; override;
     { as a script sees it: in HTML with capital letters }
@@ -234,6 +236,8 @@ type
     { to compare with selectors: in quirks mode in small letters }
     property ClassNames: TVector<TAtomicString> read FClassNames;
     property IdForStyleResolution: TAtomicString read FIdForStyleResolution;
+    { a TComputedStyle, or nil: see StyleOf in blink.style_engine }
+    property Style: TGarbageCollected read FStyle write FStyle;
   end;
   TElementClass = class of TElement;
 
@@ -856,6 +860,12 @@ end;
 function TElement.HTMLTag: THTMLTag;
 begin
   Result := FTagName.Impl^.HTMLTag;
+end;
+
+procedure TElement.Trace(Visitor: TVisitor);
+begin
+  inherited;
+  Visitor.Trace(FStyle);
 end;
 
 procedure TElement.BeginParsingChildren;

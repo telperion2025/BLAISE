@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<style>
+@layer base, theme;
+@layer theme { p { color: teal; margin-left: 5px !important } #a { color: navy } }
+@layer base { p { color: maroon; margin-left: 7px !important; padding: 1em } }
+p { font-size: 20px; line-height: 1.5 }
+p { color: revert-layer }
+.big { font-size: 2em; margin: 1em 10%; border: thin solid }
+.big > * { font-size: larger; color: inherit; border: inherit }
+.vars { --size: 3px; --twice: calc(var(--size) * 2); --loop: var(--loop); --text: "a" "b" }
+.vars i { width: var(--twice); height: var(--none, 9px); top: var(--loop); content: var(--text); margin: var(--size) auto }
+@property --length { syntax: "<length>"; inherits: false; initial-value: 4px }
+.typed { --length: 2em; font-size: 10px }
+.typed b { width: var(--length) }
+@media (min-width: 700px) { em { letter-spacing: .1em } }
+@media (min-width: 900px) { em { letter-spacing: 9px } }
+@media print { em { color: red } }
+@supports (display: grid) and (not (display: nothing)) { .grid { display: grid; gap: 1em 2px;
+  grid-template: "a b" 1fr "c c" minmax(10px, 2em) / 1fr 20% } }
+.grid > * { display: inline; float: left; place-self: center end }
+@scope (.near) { u { color: green } }
+@scope (.far) { u { color: olive } }
+.zoom { zoom: 2; font-size: 10px; width: 10px; border: 1px dotted; line-height: 20px }
+.zoom s { zoom: .5; width: 3em }
+.nest { color: gray; & q { color: silver; .deep & { color: gold } } @media screen { opacity: .5 } }
+.shift { position: absolute; float: right; display: inline; inset: 1px auto 2% 3em }
+.wide { all: unset; margin-inline: 1px 2px }
+.rtl { direction: rtl; writing-mode: vertical-rl; margin-inline: 1px 2px; padding-block: 3px 4px; inline-size: 9px }
+.colors { color: rgb(1 2 3 / 50%); background: color-mix(in oklch, red, currentcolor); outline: auto;
+  border-color: hsl(120 50% 50%) currentcolor lab(50 20 30) transparent; border-style: solid }
+</style>
+<p>1<p id=a>2<p class=big><b>3</b><b style="border: 0">4</b></p>
+<div class=vars><i>5</i></div><div class=typed><b>6</b></div><em>7</em>
+<div class=grid><a>8</a><a href=x>9</a></div>
+<div class=far><div class=near><u>10</u></div><u>11</u></div><div class=near><div class=far><u>12</u></div></div>
+<div class=zoom><s>13</s></div><div class=deep><div class=nest><q>14</q></div></div><div class=nest><q>15</q></div>
+<span class=shift>16</span><p class=wide>17</p><div class=rtl><p>18</p></div><div class=colors><hr></div>

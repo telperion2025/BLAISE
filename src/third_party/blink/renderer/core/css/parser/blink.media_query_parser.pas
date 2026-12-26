@@ -52,6 +52,8 @@ type
     { nil if it is wrong }
     class function ParseCondition(var Stream: TCSSParserTokenStream): TConditionalExpNode; overload; static;
     class function ParseCondition(const Text: UnicodeString): TConditionalExpNode; overload; static;
+    { style(...), which is next in the stream }
+    class function ParseStyleFunction(var Stream: TCSSParserTokenStream): TConditionalExpNode; static;
   end;
 
 implementation
@@ -594,6 +596,17 @@ begin
   Parser := TContainerQueryParser.Create;
   try
     Result := Parser.ConsumeCondition(Stream);
+  finally
+    Parser.Free;
+  end;
+end;
+
+class function TContainerQueryParser.ParseStyleFunction(var Stream: TCSSParserTokenStream): TConditionalExpNode;
+var Parser: TContainerQueryParser;
+begin
+  Parser := TContainerQueryParser.Create;
+  try
+    Result := Parser.ConsumeFunction(Stream);
   finally
     Parser.Free;
   end;

@@ -29,6 +29,9 @@ function ParseRule(const Text: UnicodeString; Context: TCSSParserContext; Namesp
   NestingType: TCSSNestingType = TCSSNestingType.kNone; Parent: TStyleRule = nil): TStyleRuleBase;
 { what may be between @supports and the brace }
 function ParseSupportsCondition(const Text: UnicodeString; Context: TCSSParserContext): Boolean;
+{ what is between the parentheses of supports(), a condition or a declaration alone. False if it is neither }
+function ConsumeSupportsTest(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; out IsSupported: Boolean):
+  Boolean;
 { from, to and per cent, up to what is something else. nil if it is wrong }
 function ConsumeKeyframeKeyList(var Stream: TCSSParserTokenStream; Context: TCSSParserContext): TKeyframeOffsets;
 
@@ -1116,6 +1119,29 @@ begin
   Parser := TCSSParserImpl.Create(Context, nil);
   try
     Result := (Parser.ConsumeSupportsCondition(Stream) = TSupportsResult.kSupported) and Stream.AtEnd;
+  finally
+    Parser.Free;
+  end;
+end;
+
+function ConsumeSupportsTest(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; out IsSupported: Boolean):
+  Boolean;
+var
+  Parser: TCSSParserImpl;
+  State: TCSSParserTokenStream.TState;
+  Supported: TSupportsResult;
+begin
+  Stream.EnsureLookAhead;
+  State := Stream.Save;
+  Parser := TCSSParserImpl.Create(Context, nil);
+  try
+    IsSupported := (Stream.Peek.GetType = kIdentToken) and Parser.ConsumeSupportsDeclaration(Stream);
+    if IsSupported then Exit(True);
+    Stream.EnsureLookAhead;
+    Stream.Restore(State);
+    Supported := Parser.ConsumeSupportsCondition(Stream);
+    IsSupported := Supported = TSupportsResult.kSupported;
+    Result := Supported <> TSupportsResult.kParseFailure;
   finally
     Parser.Free;
   end;

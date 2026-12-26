@@ -24,11 +24,24 @@ interface
 uses blink.heap, blink.atomic_string, blink.css_value_keywords, blink.css_property_names, blink.length;
 
 type
+  TCSSValue = class;
+
+  { makes one value of another. See TCSSValue.Mapped }
+  TCSSValueMap = class
+  public
+    { Value may be nil, and then so is what it becomes }
+    function Map(Value: TCSSValue): TCSSValue; virtual; abstract;
+  end;
+
   TCSSValue = class(TGarbageCollected)
   protected
     { Other is of the same class }
     function Equals_(Other: TCSSValue): Boolean; virtual; abstract;
+    { for Mapped: all of Source, which is of the same class, that the parts do not hold }
+    procedure TakeFrom(Source: TCSSValue; Map: TCSSValueMap); virtual;
   public
+    { the same with each of its parts put through Map. Self if it has none, or none changes }
+    function Mapped(Map: TCSSValueMap): TCSSValue; virtual;
     { as it is written in a style sheet }
     function CssText: UnicodeString; virtual; abstract;
     { nil is equal to nil only }
@@ -111,6 +124,7 @@ type
   protected
     function Equals_(Other: TCSSValue): Boolean; override;
   public
+    function Mapped(Map: TCSSValueMap): TCSSValue; override;
     constructor Create(Separator: TCSSValueListSeparator);
     class function CreateSpaceSeparated: TCSSValueList; static;
     class function CreateCommaSeparated: TCSSValueList; static;
@@ -136,6 +150,7 @@ type
   private
     FFunctionType: TCSSValueID;
   protected
+    procedure TakeFrom(Source: TCSSValue; Map: TCSSValueMap); override;
     function Equals_(Other: TCSSValue): Boolean; override;
   public
     constructor Create(FunctionType: TCSSValueID; Separator: TCSSValueListSeparator = TCSSValueListSeparator.kComma);
@@ -153,6 +168,7 @@ type
     procedure SetPart(Index: LongInt; Value: TCSSValue); inline;
     constructor CreateOf(const Parts: array of TCSSValue);
   public
+    function Mapped(Map: TCSSValueMap): TCSSValue; override;
     procedure Trace(Visitor: TVisitor); override;
     function HasRandomFunctions: Boolean; override;
   end;
@@ -167,6 +183,7 @@ type
   protected
     function Equals_(Other: TCSSValue): Boolean; override;
   public
+    function Mapped(Map: TCSSValueMap): TCSSValue; override;
     constructor Create(First, Second: TCSSValue; Policy: TIdenticalValuesPolicy);
     procedure Trace(Visitor: TVisitor); override;
     function CssText: UnicodeString; override;
@@ -201,6 +218,15 @@ end;
 function TCSSValue.MayContainUrl: Boolean;
 begin
   Result := False;
+end;
+
+procedure TCSSValue.TakeFrom(Source: TCSSValue; Map: TCSSValueMap);
+begin
+end;
+
+function TCSSValue.Mapped(Map: TCSSValueMap): TCSSValue;
+begin
+  Result := Self;
 end;
 
 { TCSSIdentifierValue }
@@ -401,6 +427,20 @@ begin
   Result := False;
 end;
 
+function TCSSValueList.Mapped(Map: TCSSValueMap): TCSSValue;
+type TListClass = class of TCSSValueList;
+var
+  List: TCSSValueList;
+  I: SizeInt;
+begin
+  List := TListClass(ClassType).Create(FSeparator);
+  SetLength(List.FValues, FCount);
+  List.FCount := FCount;
+  for I := 0 to FCount - 1 do List.FValues[I] := Map.Map(FValues[I]);
+  List.TakeFrom(Self, Map);
+  if List.Equals_(Self) then Result := Self else Result := List;
+end;
+
 function TCSSValueList.Copy: TCSSValueList;
 begin
   Result := TCSSValueList.Create(FSeparator);
@@ -456,6 +496,12 @@ begin
   FFunctionType := FunctionType;
 end;
 
+procedure TCSSFunctionValue.TakeFrom(Source: TCSSValue; Map: TCSSValueMap);
+begin
+  inherited TakeFrom(Source, Map);
+  FFunctionType := TCSSFunctionValue(Source).FFunctionType;
+end;
+
 function TCSSFunctionValue.Equals_(Other: TCSSValue): Boolean;
 begin
   Result := (FFunctionType = TCSSFunctionValue(Other).FFunctionType) and inherited Equals_(Other);
@@ -474,6 +520,20 @@ begin
   inherited Create;
   SetLength(FParts, Length(Parts));
   for I := 0 to High(Parts) do FParts[I] := Parts[I];
+end;
+
+function TCSSCompoundValue.Mapped(Map: TCSSValueMap): TCSSValue;
+type TCompoundClass = class of TCSSCompoundValue;
+var
+  Parts: TCSSValues;
+  I: SizeInt;
+begin
+  Parts := nil;
+  SetLength(Parts, Length(FParts));
+  for I := 0 to High(Parts) do Parts[I] := Map.Map(FParts[I]);
+  Result := TCompoundClass(ClassType).CreateOf(Parts);
+  Result.TakeFrom(Self, Map);
+  if Result.Equals_(Self) then Result := Self;
 end;
 
 function TCSSCompoundValue.GetPart(Index: LongInt): TCSSValue;
@@ -526,6 +586,14 @@ begin
   inherited Trace(Visitor);
   Visitor.Trace(FFirst);
   Visitor.Trace(FSecond);
+end;
+
+function TCSSValuePair.Mapped(Map: TCSSValueMap): TCSSValue;
+var A, B: TCSSValue;
+begin
+  A := Map.Map(FFirst);
+  B := Map.Map(FSecond);
+  if (A = FFirst) and (B = FSecond) then Result := Self else Result := TCSSValuePair.Create(A, B, FPolicy);
 end;
 
 function TCSSValuePair.Equals_(Other: TCSSValue): Boolean;

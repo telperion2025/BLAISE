@@ -144,10 +144,31 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/css/properties/blink.css_parsing_utils_layout.pas` | `css/properties/css_parsing_utils.h` and `.cc`. BSD |
 | `core/css/properties/blink.css_parsing_utils_text.pas` | `css/properties/css_parsing_utils.h` and `.cc` and `css/parser/font_variant_*_parser.*`. BSD |
 | `core/css/properties/blink.css_shorthands.pas` | `css/properties/shorthands/shorthands_custom.cc`, `css/properties/css_parsing_utils.cc` and the InitialValue functions of `css/properties/longhands/longhands_custom.cc`. BSD |
+| `core/css/blink.cascade_layer.pas` | `css/cascade_layer.*` and `css/cascade_layer_map.*`. BSD |
+| `core/css/blink.computed_style_text.pas` | `css/properties/computed_style_utils.*`, `css/properties/longhands/longhands_custom.cc` and `css/css_computed_style_declaration.*`. BSD |
+| `core/css/blink.computed_value.pas` | `css/resolver/style_builder_converter.cc`. LGPL 2 |
+| `core/css/blink.css_default_style_sheets.pas`, `.inc` | `css/css_default_style_sheets.*`, and the browser's own style sheets in `html/resources/` and `css/`, taken over by `tools/css.py`. LGPL 2, BSD |
+| `core/css/blink.css_direction_aware_resolver.pas` | `css/properties/css_direction_aware_resolver.*`. BSD |
+| `core/css/blink.element_rule_collector.pas` | `css/element_rule_collector.*`, `css/resolver/match_result.*` and `css/resolver/cascade_origin.h`. LGPL 2 |
+| `core/css/blink.property_registration.pas` | `css/property_registration.*`, `css/property_registry.*` and `css/style_initial_data.*`. BSD |
+| `core/css/blink.rule_set.pas` | `css/rule_set.*`. LGPL 2 |
+| `core/css/blink.style_color.pas` | `css/style_color.*`, `dom/text_link_colors.*` and parts of `layout/layout_theme.cc` and `css/resolver/style_builder_converter.cc`. LGPL 2, BSD |
+| `core/css/blink.style_engine.pas` | `css/style_engine.*`, `dom/style_element.*` and `html/link_style.*`. LGPL 2 |
+| `core/css/parser/blink.css_if_parser.pas` | `css/parser/css_if_parser.*` and `css/if_condition.*`. BSD |
+| `core/css/resolver/blink.style_adjuster.pas` | `css/resolver/style_adjuster.*`, and parts of `layout/layout_theme*`, `layout/list/list_marker.*` and `style/fill_layer.*`. LGPL 2 |
+| `core/css/resolver/blink.style_builder.pas` | `css/resolver/style_builder.*`, `css/resolver/style_builder_converter.*`, `css/properties/longhands/longhands_custom.cc` and `custom_property.cc`. LGPL 2, BSD |
+| `core/css/resolver/blink.style_cascade.pas` | `css/resolver/style_cascade.*`, `cascade_map.*`, `cascade_priority.h`, `cascade_resolver.*`, `cascade_expansion.*` and `cascade_filter.h`. BSD |
+| `core/css/resolver/blink.style_resolver.pas` | `css/resolver/style_resolver.*`. LGPL 2 |
+| `core/css/resolver/blink.style_resolver_state.pas` | `css/resolver/style_resolver_state.*`, `css/resolver/font_builder.*`, `css/font_size_functions.*` and `css/css_to_length_conversion_data.*`. LGPL 2, BSD |
+| `core/html/blink.presentation_attributes.pas` | `CollectStyleForPresentationAttribute` of `dom/element.cc`, `html/`, `svg/svg_element.cc` and `mathml/mathml_element.cc`. LGPL 2 |
+| `core/html/parser/blink.html_parser_idioms.pas` | `html/parser/html_parser_idioms.*` and `html/html_dimension.*`. BSD: `licences/blink-apple.txt` |
+| `core/style/blink.computed_style.pas`, `.inc` | `style/computed_style.*`, `computed_style_base_constants.h`, `style_variables.*` and its like. The fields are made by `tools/css.py`. LGPL 2 |
 | `core/style/blink.grid_area.pas` | `style/grid_area.h`. BSD: `licences/blink-apple.txt` |
 | `tests/css_variable_parser_unittest.pas` | `core/css/parser/css_variable_parser_test.cc`, `core/css/css_syntax_definition_test.cc`, `core/css/css_attr_type_test.cc`. BSD |
 | `tests/css_parser_unittest.pas`, `tests/media_query_unittest.pas` | the tests of the same parts in `core/css/`, named at the top of each. BSD |
 | `tests/selector_checker_unittest.pas` | written for BLAISE, after `core/css/selector_checker_test.cc`. BSD. Its data is made by `tools/selector_matching.py` |
+| `tests/style_cascade_unittest.pas`, `cascade_layer_unittest.pas`, `css_if_parser_unittest.pas` | the tests of the same parts in `core/css/`, named at the top of each. BSD |
+| `tests/styles/declarations.txt` | declarations from `css/` of the web-platform-tests: `licences/web-platform-tests.txt`. `tests/computed_styles_data.inc` is made from it and from pages written for BLAISE by `tools/computed_styles.py` |
 | `tests/css_values_data.inc` | declarations from `css/` of the web-platform-tests: `licences/web-platform-tests.txt`. Made by `tools/css_values.py` |
 | `tests/html5lib_unittest.pas`, `html5lib_data.inc` | `html/syntax/parsing/` of the web-platform-tests: `licences/web-platform-tests.txt`. The data is from html5lib, made by `tools/html5lib.py`: `licences/html5lib-tests.txt` |
 

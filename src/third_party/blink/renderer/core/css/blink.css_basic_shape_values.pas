@@ -21,6 +21,7 @@ type
   private
     FIsCircle: Boolean;
   protected
+    procedure TakeFrom(Source: TCSSValue; Map: TCSSValueMap); override;
     function Equals_(Other: TCSSValue): Boolean; override;
   public
     constructor Create(RadiusX, RadiusY, CenterX, CenterY: TCSSValue);
@@ -38,6 +39,7 @@ type
     FIsEvenOdd: Boolean;
     FRoundingRadius: TCSSPrimitiveValue;
   protected
+    procedure TakeFrom(Source: TCSSValue; Map: TCSSValueMap); override;
     function Equals_(Other: TCSSValue): Boolean; override;
   public
     { its values are X and Y in turn. RoundingRadius may be nil }
@@ -122,6 +124,12 @@ begin
   FIsCircle := True;
 end;
 
+procedure TCSSBasicShapeEllipseValue.TakeFrom(Source: TCSSValue; Map: TCSSValueMap);
+begin
+  inherited TakeFrom(Source, Map);
+  FIsCircle := TCSSBasicShapeEllipseValue(Source).FIsCircle;
+end;
+
 function TCSSBasicShapeEllipseValue.Equals_(Other: TCSSValue): Boolean;
 begin
   Result := inherited Equals_(Other) and (FIsCircle = TCSSBasicShapeEllipseValue(Other).FIsCircle);
@@ -162,6 +170,13 @@ procedure TCSSBasicShapePolygonValue.Trace(Visitor: TVisitor);
 begin
   inherited Trace(Visitor);
   Visitor.Trace(FRoundingRadius);
+end;
+
+procedure TCSSBasicShapePolygonValue.TakeFrom(Source: TCSSValue; Map: TCSSValueMap);
+begin
+  inherited TakeFrom(Source, Map);
+  FIsEvenOdd := TCSSBasicShapePolygonValue(Source).FIsEvenOdd;
+  FRoundingRadius := TCSSPrimitiveValue(Map.Map(TCSSBasicShapePolygonValue(Source).FRoundingRadius));
 end;
 
 function TCSSBasicShapePolygonValue.Equals_(Other: TCSSValue): Boolean;

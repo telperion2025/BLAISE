@@ -7,7 +7,8 @@
   What is different here:
   - The one who reads whole style sheets descends from this, as it takes that
     to read a declaration.
-  - blink-feature(), for style sheets of the browser itself, is False for all. }
+  - blink-feature() knows only the parts of Blink that the style sheets of the
+    browser itself ask for. }
 unit blink.css_supports_parser;
 
 {$mode delphi}{$H+}{$scopedenums on}
@@ -45,7 +46,7 @@ function IsSupportedKeywordFormat(ID: TCSSValueID): Boolean;
 
 implementation
 
-uses blink.css_parsing_utils, blink.css_selector_parser, blink.css_at_rule_id;
+uses blink.css_parser_mode, blink.css_parsing_utils, blink.css_selector_parser, blink.css_at_rule_id;
 
 type
   Kw = TCSSValueID;
@@ -133,15 +134,32 @@ begin
   Result := TSupportsResult.kUnsupported;
 end;
 
-{ selector(), font-tech(), font-format(), at-rule() and named-feature() }
+{$I blink.blink_features.inc}
+
+{ selector(), font-tech(), font-format(), at-rule() and named-feature(); blink-feature() in a style sheet of the
+  browser }
 function TCSSSupportsParser.ConsumeFunction(var Stream: TCSSParserTokenStream): Boolean;
 var
   Name: TCSSValueID;
+  IsBlinkFeature: Boolean;
   Guard: TCSSParserTokenStream.TRestoringBlockGuard;
 
   function IsThere: Boolean;
-  var Word: TCSSIdentifierValue;
+  var
+    Word: TCSSIdentifierValue;
+    Feature: PWideChar;
   begin
+    if IsBlinkFeature then
+    begin
+      if Stream.Peek.GetType = kIdentToken then
+        for Feature in kBlinkFeatures do
+          if Stream.Peek.Value = Feature then
+          begin
+            Stream.ConsumeIncludingWhitespace;
+            Exit(True);
+          end;
+      Exit(False);
+    end;
     if Name = Kw.kSelector then Exit(SupportsComplexSelector(Stream, FContext));
     if Name = Kw.kAtRule then
     begin
@@ -161,8 +179,9 @@ var
 begin
   if Stream.Peek.GetType <> kFunctionToken then Exit(False);
   Name := Stream.Peek.FunctionId;
-  if not IdentMatches(Name, [Kw.kSelector, Kw.kFontTech, Kw.kFontFormat, Kw.kAtRule, Kw.kNamedFeature]) then
-    Exit(False);
+  IsBlinkFeature := (FContext.Mode = kUASheetMode) and (Stream.Peek.Value = 'blink-feature');
+  if not IsBlinkFeature and not IdentMatches(Name, [Kw.kSelector, Kw.kFontTech, Kw.kFontFormat, Kw.kAtRule,
+    Kw.kNamedFeature]) then Exit(False);
   Guard.Enter(Stream);
   Stream.ConsumeWhitespace;
   Result := IsThere and Guard.Release;

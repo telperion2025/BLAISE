@@ -5,7 +5,6 @@
   telperion2025. BSD licence, see LICENSE.
 
   What is different here:
-  - if() is not here yet: a declaration with it is left out.
   - Nothing is counted for statistics. }
 unit blink.css_variable_parser;
 
@@ -54,7 +53,7 @@ implementation
 
 uses blink.string_view, blink.string_functions, blink.css_parser_mode, blink.css_value_keywords,
   blink.css_syntax_definition,
-  blink.css_property_parser;
+  blink.css_property_parser, blink.css_if_parser;
 
 type
   Kw = TCSSValueID;
@@ -203,6 +202,33 @@ begin
   Result := ConsumeUnparsedValue(Stream, Context, False, kCommaToken, Features) and Stream.AtEnd;
 end;
 
+{ if(style(--a: 1): x; else: y) }
+function ConsumeIf(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; var Features:
+  TVariableDataFeatures): Boolean;
+var
+  Guard: TCSSParserTokenStream.TBlockGuard;
+  Parser: TCSSIfParser;
+begin
+  Guard.Enter(Stream);
+  Parser := TCSSIfParser.Create(Context);
+  try
+    Stream.ConsumeWhitespace;
+    while Parser.ConsumeIfCondition(Stream) <> nil do
+    begin
+      if Stream.Peek.GetType <> kColonToken then Exit(False);
+      Stream.ConsumeIncludingWhitespace;
+      if not ConsumeUnparsedValue(Stream, Context, False, kEOFToken, Features) then Exit(False);
+      if Stream.AtEnd then Exit(True);
+      if Stream.Peek.GetType <> kSemicolonToken then Exit(False);
+      Stream.ConsumeIncludingWhitespace;
+      if Stream.AtEnd then Exit(True);
+    end;
+    Result := False;
+  finally
+    Parser.Free;
+  end;
+end;
+
 { --name(...) }
 function ConsumeCustomFunction(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; var Features:
   TVariableDataFeatures): Boolean;
@@ -264,7 +290,8 @@ begin
             if not ConsumeCustomFunction(Stream, Context, Features) then HasError := True;
           end
           else IsReference := False;
-        Kw.kInherit, Kw.kIf: Exit(False);
+        Kw.kInherit: Exit(False);
+        Kw.kIf: if not ConsumeIf(Stream, Context, Features) then HasError := True;
         Kw.kVar: if not ConsumeVariableReference(Stream, Context, Features) then HasError := True;
         Kw.kEnv: if not ConsumeEnvVariableReference(Stream, Context, Features) then HasError := True;
         Kw.kAttr: if not ConsumeAttributeReference(Stream, Context, Features) then HasError := True;

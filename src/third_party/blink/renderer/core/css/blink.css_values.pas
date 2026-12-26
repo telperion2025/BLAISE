@@ -25,6 +25,7 @@ type
   private
     FIsRect: Boolean;
   protected
+    procedure TakeFrom(Source: TCSSValue; Map: TCSSValueMap); override;
     function Equals_(Other: TCSSValue): Boolean; override;
   public
     { IsRect: the rect() of clip }
@@ -44,6 +45,7 @@ type
     function GetIdentifier: TCSSCustomIdentValue;
     function GetValue: TCSSPrimitiveValue;
   protected
+    procedure TakeFrom(Source: TCSSValue; Map: TCSSValueMap); override;
     function Equals_(Other: TCSSValue): Boolean; override;
   public
     { Value may be nil }
@@ -103,6 +105,7 @@ type
     FFill: Boolean;
     function GetSlices: TCSSQuadValue;
   protected
+    procedure TakeFrom(Source: TCSSValue; Map: TCSSValueMap); override;
     function Equals_(Other: TCSSValue): Boolean; override;
   public
     constructor Create(Slices: TCSSQuadValue; Fill: Boolean);
@@ -180,6 +183,7 @@ type
     FTag: TAtomicString;
     function GetValue: TCSSPrimitiveValue;
   protected
+    procedure TakeFrom(Source: TCSSValue; Map: TCSSValueMap); override;
     function Equals_(Other: TCSSValue): Boolean; override;
   public
     constructor Create(const Tag: TAtomicString; Value: TCSSPrimitiveValue);
@@ -208,6 +212,7 @@ type
     FMethod: THueInterpolationMethod;
     function GetPercentage(Index: LongInt): TCSSPrimitiveValue;
   protected
+    procedure TakeFrom(Source: TCSSValue; Map: TCSSValueMap); override;
     function Equals_(Other: TCSSValue): Boolean; override;
   public
     constructor Create(Palette1, Palette2: TCSSValue; Percentage1, Percentage2: TCSSPrimitiveValue; Space: TColorSpace;
@@ -225,6 +230,8 @@ type
   TCSSAxisValue = class(TCSSValueList)
   private
     FAxisName: TCSSValueID;
+  protected
+    procedure TakeFrom(Source: TCSSValue; Map: TCSSValueMap); override;
   public
     constructor Create(AxisName: TCSSValueID); overload;
     constructor Create(X, Y, Z: TCSSPrimitiveValue); overload;
@@ -286,6 +293,7 @@ type
     FPosition: TStepPosition;
     function GetSteps: TCSSPrimitiveValue;
   protected
+    procedure TakeFrom(Source: TCSSValue; Map: TCSSValueMap); override;
     function Equals_(Other: TCSSValue): Boolean; override;
   public
     constructor Create(Steps: TCSSPrimitiveValue; Position: TStepPosition);
@@ -314,6 +322,12 @@ end;
 constructor TCSSQuadValue.Create(Value: TCSSValue);
 begin
   CreateOf([Value, Value, Value, Value]);
+end;
+
+procedure TCSSQuadValue.TakeFrom(Source: TCSSValue; Map: TCSSValueMap);
+begin
+  inherited TakeFrom(Source, Map);
+  FIsRect := TCSSQuadValue(Source).FIsRect;
 end;
 
 function TCSSQuadValue.Equals_(Other: TCSSValue): Boolean;
@@ -353,6 +367,12 @@ end;
 function TCSSCounterValue.GetValue: TCSSPrimitiveValue;
 begin
   Result := TCSSPrimitiveValue(GetPart(1));
+end;
+
+procedure TCSSCounterValue.TakeFrom(Source: TCSSValue; Map: TCSSValueMap);
+begin
+  inherited TakeFrom(Source, Map);
+  FIsReversed := TCSSCounterValue(Source).FIsReversed;
 end;
 
 function TCSSCounterValue.Equals_(Other: TCSSValue): Boolean;
@@ -494,6 +514,12 @@ end;
 function TCSSBorderImageSliceValue.GetSlices: TCSSQuadValue;
 begin
   Result := TCSSQuadValue(GetPart(0));
+end;
+
+procedure TCSSBorderImageSliceValue.TakeFrom(Source: TCSSValue; Map: TCSSValueMap);
+begin
+  inherited TakeFrom(Source, Map);
+  FFill := TCSSBorderImageSliceValue(Source).FFill;
 end;
 
 function TCSSBorderImageSliceValue.Equals_(Other: TCSSValue): Boolean;
@@ -638,6 +664,12 @@ begin
   Result := TCSSPrimitiveValue(GetPart(0));
 end;
 
+procedure TCSSFontFeatureValue.TakeFrom(Source: TCSSValue; Map: TCSSValueMap);
+begin
+  inherited TakeFrom(Source, Map);
+  FTag := TCSSFontFeatureValue(Source).FTag;
+end;
+
 function TCSSFontFeatureValue.Equals_(Other: TCSSValue): Boolean;
 begin
   Result := inherited Equals_(Other) and (FTag = TCSSFontFeatureValue(Other).FTag);
@@ -678,6 +710,13 @@ end;
 function TCSSPaletteMixValue.GetPercentage(Index: LongInt): TCSSPrimitiveValue;
 begin
   Result := TCSSPrimitiveValue(GetPart(Index));
+end;
+
+procedure TCSSPaletteMixValue.TakeFrom(Source: TCSSValue; Map: TCSSValueMap);
+begin
+  inherited TakeFrom(Source, Map);
+  FSpace := TCSSPaletteMixValue(Source).FSpace;
+  FMethod := TCSSPaletteMixValue(Source).FMethod;
 end;
 
 function TCSSPaletteMixValue.Equals_(Other: TCSSValue): Boolean;
@@ -742,6 +781,12 @@ begin
   Append(X);
   Append(Y);
   Append(Z);
+end;
+
+procedure TCSSAxisValue.TakeFrom(Source: TCSSValue; Map: TCSSValueMap);
+begin
+  inherited TakeFrom(Source, Map);
+  FAxisName := TCSSAxisValue(Source).FAxisName;
 end;
 
 function TCSSAxisValue.CssText: UnicodeString;
@@ -845,6 +890,12 @@ end;
 function TCSSStepsTimingFunctionValue.GetSteps: TCSSPrimitiveValue;
 begin
   Result := TCSSPrimitiveValue(GetPart(0));
+end;
+
+procedure TCSSStepsTimingFunctionValue.TakeFrom(Source: TCSSValue; Map: TCSSValueMap);
+begin
+  inherited TakeFrom(Source, Map);
+  FPosition := TCSSStepsTimingFunctionValue(Source).FPosition;
 end;
 
 function TCSSStepsTimingFunctionValue.Equals_(Other: TCSSValue): Boolean;

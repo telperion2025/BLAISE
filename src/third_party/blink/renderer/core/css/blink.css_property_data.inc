@@ -1794,8 +1794,9 @@ const
       TCSSPropertyFlag.kValidForKeyframe, TCSSPropertyFlag.kAffectedByZoom, TCSSPropertyFlag.kIdempotent]; Other:
       TCSSPropertyID.kInvalid; Group: TLogicalPropertyGroup.kNone; Side: TLogicalPropertySide.kNone; Separator: #32),
     (Name: '-webkit-border-image'; Flags: [TCSSPropertyFlag.kValidForFirstLetter,
-      TCSSPropertyFlag.kValidForKeyframe, TCSSPropertyFlag.kIdempotent, TCSSPropertyFlag.kLegacyOverlapping]; Other:
-      TCSSPropertyID.kInvalid; Group: TLogicalPropertyGroup.kNone; Side: TLogicalPropertySide.kNone; Separator: #32),
+      TCSSPropertyFlag.kValidForKeyframe, TCSSPropertyFlag.kIdempotent, TCSSPropertyFlag.kOverlapping,
+      TCSSPropertyFlag.kLegacyOverlapping]; Other: TCSSPropertyID.kInvalid; Group: TLogicalPropertyGroup.kNone; Side:
+      TLogicalPropertySide.kNone; Separator: #32),
     (Name: '-webkit-border-vertical-spacing'; Flags: [TCSSPropertyFlag.kInherited, TCSSPropertyFlag.kAffectedByAll,
       TCSSPropertyFlag.kInterpolable, TCSSPropertyFlag.kValidForFirstLetter, TCSSPropertyFlag.kValidForKeyframe,
       TCSSPropertyFlag.kAffectedByZoom, TCSSPropertyFlag.kIdempotent]; Other: TCSSPropertyID.kInvalid; Group:
@@ -1854,11 +1855,13 @@ const
       TCSSPropertyFlag.kValidForKeyframe, TCSSPropertyFlag.kIdempotent]; Other: TCSSPropertyID.kInvalid; Group:
       TLogicalPropertyGroup.kNone; Side: TLogicalPropertySide.kNone; Separator: #32),
     (Name: '-webkit-perspective-origin-x'; Flags: [TCSSPropertyFlag.kInterpolable,
-      TCSSPropertyFlag.kValidForKeyframe, TCSSPropertyFlag.kIdempotent, TCSSPropertyFlag.kLegacyOverlapping]; Other:
-      TCSSPropertyID.kInvalid; Group: TLogicalPropertyGroup.kNone; Side: TLogicalPropertySide.kNone; Separator: #32),
+      TCSSPropertyFlag.kValidForKeyframe, TCSSPropertyFlag.kIdempotent, TCSSPropertyFlag.kOverlapping,
+      TCSSPropertyFlag.kLegacyOverlapping]; Other: TCSSPropertyID.kInvalid; Group: TLogicalPropertyGroup.kNone; Side:
+      TLogicalPropertySide.kNone; Separator: #32),
     (Name: '-webkit-perspective-origin-y'; Flags: [TCSSPropertyFlag.kInterpolable,
-      TCSSPropertyFlag.kValidForKeyframe, TCSSPropertyFlag.kIdempotent, TCSSPropertyFlag.kLegacyOverlapping]; Other:
-      TCSSPropertyID.kInvalid; Group: TLogicalPropertyGroup.kNone; Side: TLogicalPropertySide.kNone; Separator: #32),
+      TCSSPropertyFlag.kValidForKeyframe, TCSSPropertyFlag.kIdempotent, TCSSPropertyFlag.kOverlapping,
+      TCSSPropertyFlag.kLegacyOverlapping]; Other: TCSSPropertyID.kInvalid; Group: TLogicalPropertyGroup.kNone; Side:
+      TLogicalPropertySide.kNone; Separator: #32),
     (Name: '-webkit-rtl-ordering'; Flags: [TCSSPropertyFlag.kInherited, TCSSPropertyFlag.kAffectedByAll,
       TCSSPropertyFlag.kValidForKeyframe, TCSSPropertyFlag.kIdempotent]; Other: TCSSPropertyID.kInvalid; Group:
       TLogicalPropertyGroup.kNone; Side: TLogicalPropertySide.kNone; Separator: #32),
@@ -1891,14 +1894,14 @@ const
       TCSSPropertyFlag.kValidForKeyframe, TCSSPropertyFlag.kAffectedByZoom, TCSSPropertyFlag.kIdempotent]; Other:
       TCSSPropertyID.kInvalid; Group: TLogicalPropertyGroup.kNone; Side: TLogicalPropertySide.kNone; Separator: #32),
     (Name: '-webkit-transform-origin-x'; Flags: [TCSSPropertyFlag.kInterpolable, TCSSPropertyFlag.kValidForKeyframe,
-      TCSSPropertyFlag.kIdempotent, TCSSPropertyFlag.kLegacyOverlapping]; Other: TCSSPropertyID.kInvalid; Group:
-      TLogicalPropertyGroup.kNone; Side: TLogicalPropertySide.kNone; Separator: #32),
+      TCSSPropertyFlag.kIdempotent, TCSSPropertyFlag.kOverlapping, TCSSPropertyFlag.kLegacyOverlapping]; Other:
+      TCSSPropertyID.kInvalid; Group: TLogicalPropertyGroup.kNone; Side: TLogicalPropertySide.kNone; Separator: #32),
     (Name: '-webkit-transform-origin-y'; Flags: [TCSSPropertyFlag.kInterpolable, TCSSPropertyFlag.kValidForKeyframe,
-      TCSSPropertyFlag.kIdempotent, TCSSPropertyFlag.kLegacyOverlapping]; Other: TCSSPropertyID.kInvalid; Group:
-      TLogicalPropertyGroup.kNone; Side: TLogicalPropertySide.kNone; Separator: #32),
+      TCSSPropertyFlag.kIdempotent, TCSSPropertyFlag.kOverlapping, TCSSPropertyFlag.kLegacyOverlapping]; Other:
+      TCSSPropertyID.kInvalid; Group: TLogicalPropertyGroup.kNone; Side: TLogicalPropertySide.kNone; Separator: #32),
     (Name: '-webkit-transform-origin-z'; Flags: [TCSSPropertyFlag.kInterpolable, TCSSPropertyFlag.kValidForKeyframe,
-      TCSSPropertyFlag.kIdempotent, TCSSPropertyFlag.kLegacyOverlapping]; Other: TCSSPropertyID.kInvalid; Group:
-      TLogicalPropertyGroup.kNone; Side: TLogicalPropertySide.kNone; Separator: #32),
+      TCSSPropertyFlag.kIdempotent, TCSSPropertyFlag.kOverlapping, TCSSPropertyFlag.kLegacyOverlapping]; Other:
+      TCSSPropertyID.kInvalid; Group: TLogicalPropertyGroup.kNone; Side: TLogicalPropertySide.kNone; Separator: #32),
     (Name: '-webkit-user-drag'; Flags: [TCSSPropertyFlag.kAffectedByAll, TCSSPropertyFlag.kValidForKeyframe,
       TCSSPropertyFlag.kIdempotent]; Other: TCSSPropertyID.kInvalid; Group: TLogicalPropertyGroup.kNone; Side:
       TLogicalPropertySide.kNone; Separator: #32),
