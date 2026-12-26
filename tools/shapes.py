@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""shapes.py - random shapes, and how the real Chromium 150 fills them.
+"""shapes.py - random shapes and gradients, and how the real Chromium 150 draws them.
 
     tools/shapes.py            writes tests/skia_shapes_data.inc
     tools/shapes.py --check    only says whether it would still be the same
@@ -7,7 +7,8 @@
 Every row is one kind of shape, twenty of it in cells of 40 by 40 pixels, on
 pages of 800 by 600. tests/skia_shapes_unittest.pas draws them with the Pascal
 version of Skia. A line of the table is what is drawn, and before it the CRC-32
-of the red, green and blue bytes of the cell in Chromium's picture.
+of the red, green and blue bytes of the cell in Chromium's picture. Then comes a
+page of gradients of CSS, each a box of 38 by 38 with a pixel around it.
 Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
 """
 import math, random, sys, zlib
@@ -147,6 +148,101 @@ class Shape:
         self.svg += '/>'
 
 
+SPACES = 'srgb srgb-linear display-p3 a98-rgb prophoto-rgb rec2020 lab oklab xyz xyz-d50 xyz-d65'.split()
+POLAR = 'hsl hwb lch oklch'.split()
+HUES = ['', '', ' shorter hue', ' longer hue', ' increasing hue', ' decreasing hue']
+
+
+class Gradient:
+    """a gradient of CSS"""
+
+    def __init__(self, r, kind, index):
+        self.r, self.x, self.y = r, index % COLUMNS * CELL, index // COLUMNS * CELL
+        r = self.r
+        space = ''
+        if r.random() < .45:
+            space = 'in ' + (r.choice(SPACES) if r.random() < .5 else r.choice(POLAR) + r.choice(HUES))
+        if kind == 'linear':
+            head = [r.choice(['', 'to right', 'to left', 'to top', 'to top left', 'to bottom right', '90deg',
+                              '0deg', '270deg', f'{r.randrange(-400, 400)}deg', '0.13turn', '45deg'])]
+        elif kind == 'radial':
+            head = [r.choice(['', 'circle', 'ellipse', 'closest-side', 'circle farthest-side',
+                              'ellipse closest-corner', 'circle closest-corner', '15px', '10px 25px', '30% 40%'])]
+        else:
+            head = [r.choice(['', 'from 45deg', f'from {r.randrange(-300, 300)}deg'])]
+        if kind != 'linear':
+            head.append(r.choice(['', '', 'at left', 'at 30% 70%', 'at 10px 25px', 'at right 5px bottom 25%',
+                                  'at calc(50% + 4px) top', 'at -10px 50%']))
+        head = ' '.join(part for part in head + [space] if part)
+        self.kind, self.anything = kind, r.random() < .6
+        self.op = (r.choice(['', '', 'repeating-']) + kind + '-gradient(' + (head and head + ', ')
+                   + ', '.join(self.stops()) + ')')
+
+    def stops(self):
+        r, count = self.r, self.r.choice([2, 2, 2, 3, 3, 4, 6])
+        for i in range(count):
+            place = r.random()
+            if place < .3:
+                place = ' %d%%' % r.randrange(-20 if r.random() < .3 else 0, 121)
+            elif place < .42:
+                place = ' ' + self.length()
+            elif place < .47:
+                place = f' {r.randrange(50)}% {r.randrange(50, 100)}%'
+            elif place < .5:
+                place = f' calc({r.randrange(50)}% + {self.length()})'
+            else:
+                place = ''
+            yield self.colour() + place
+            if i < count - 1 and r.random() < .15:
+                yield f'{r.randrange(101)}%'
+
+    def length(self):
+        return f'{self.r.randrange(-90, 460)}deg' if self.kind == 'conic' else f'{self.r.randrange(-8, 45)}px'
+
+    def colour(self):
+        r, which = self.r, self.r.random()
+        part = lambda: r.choice([0, 255, r.randrange(256)])
+        maybe = lambda s: s if r.random() > .12 else 'none'
+        unit = lambda most=1, least=0: str(round(r.uniform(least, most), 2))
+        if which < .6 or not self.anything:
+            alpha = f' / {r.choice([0, .5, .8])}' if r.random() < .25 else ''
+            return f'rgb({part()} {part()} {part()}{alpha})'
+        if which < .65:
+            return r.choice(['transparent', 'currentcolor', 'red', 'teal', 'white', 'black'])
+        if which < .7:
+            space = r.choice([s for s in SPACES if 'lab' not in s])
+            return f'color({space} {maybe(unit())} {maybe(unit())} {unit()})'
+        if which < .76:
+            return f'oklch({maybe(unit())} {maybe(unit(.4))} {maybe(str(r.randrange(360)))})'
+        if which < .82:
+            return f"lch({r.randrange(101)} {maybe(str(r.randrange(130)))} {r.randrange(360)} / {maybe('0.7')})"
+        if which < .88:
+            return f'hsl({maybe(str(r.randrange(360)))} {r.randrange(101)}% {r.randrange(101)}%)'
+        if which < .94:
+            return f'oklab({unit()} {unit(.3, -.3)} {maybe(unit(.3, -.3))})'
+        return f'hwb({r.randrange(360)} {r.randrange(60)}% {r.randrange(60)}%)'
+
+
+def lines_of(chromium, body, cells):
+    """body as a page, and a line of the table for each cell"""
+    page = reference.TOP / 'build/shapes.html'
+    page.write_text('<!doctype html><body style="margin:0;background:white;color:#0a7">' + body)
+    _, dot, picture = reference.pixels(chromium.page('file://' + str(page))[1])
+    for cell in cells:
+        crc = 0
+        for y in range(cell.y, cell.y + CELL):
+            crc = zlib.crc32(b''.join(bytes(picture[y][x * dot:x * dot + 3])
+                                      for x in range(cell.x, cell.x + CELL)), crc)
+        yield '%08x %s' % (crc, cell.op)
+
+
+def array(name, lines):
+    yield f'  {name}: array[0..{len(lines) - 1}] of AnsiString = ('
+    for i, line in enumerate(lines):
+        parts = [line[j:j + 110] for j in range(0, len(line), 110)]
+        yield ' +\n'.join("    '%s'" % p for p in parts) + (',' if i + 1 < len(lines) else ');')
+
+
 def table():
     rows = [(kind, False, None) for kind in FILLED] + [(kind, True, None) for kind in STROKED]
     for change in ('turned', 'crisp', 'clipped'):
@@ -154,26 +250,17 @@ def table():
         rows += [(k, True, change) for k in STROKED if k not in ('oval', 'polygon', 'quad', 'polyline')]
     rows += [rows[i % len(rows)] for i in range(-len(rows) % ROWS)]
     r, chromium, lines = random.Random(150), reference.Chromium(reference.browser()), []
-    page = reference.TOP / 'build/shapes.html'
     for first in range(0, len(rows), ROWS):
         shapes = [Shape(r, *row, y * COLUMNS + x) for y, row in enumerate(rows[first:first + ROWS])
                   for x in range(COLUMNS)]
-        page.write_text('<!doctype html><body style="margin:0;background:white">'
-                        '<svg width="800" height="600" style="display:block">\n'
-                        + '\n'.join(s.before + s.svg for s in shapes) + '\n</svg>')
-        _, dot, picture = reference.pixels(chromium.page('file://' + str(page))[1])
-        for s in shapes:
-            crc = 0
-            for y in range(s.y, s.y + CELL):
-                for x in range(s.x, s.x + CELL):
-                    crc = zlib.crc32(picture[y][x * dot:x * dot + 3], crc)
-            lines.append('%08x %s' % (crc, s.op))
-    out = ['{ made by tools/shapes.py: random shapes, and the CRC-32 of how Chromium 150 draws them }', 'const',
-           f'  kShapes: array[0..{len(lines) - 1}] of AnsiString = (']
-    for i, line in enumerate(lines):
-        parts = [line[j:j + 110] for j in range(0, len(line), 110)]
-        out.append(' +\n'.join("    '%s'" % p for p in parts) + (',' if i + 1 < len(lines) else ');'))
-    return '\n'.join(out) + '\n'
+        lines += lines_of(chromium, '<svg width="800" height="600" style="display:block">\n'
+                          + '\n'.join(s.before + s.svg for s in shapes) + '\n</svg>', shapes)
+    gradients = [Gradient(r, ('linear', 'radial', 'conic')[i % 3], i) for i in range(COLUMNS * ROWS)]
+    boxes = '\n'.join(f'<div style="position:absolute;left:{g.x + 1}px;top:{g.y + 1}px;width:38px;height:38px;'
+                      f'background:{g.op}"></div>' for g in gradients)
+    return '\n'.join(['{ made by tools/shapes.py: random shapes and gradients, and the CRC-32 of how Chromium 150 '
+                      'draws them }', 'const', *array('kShapes', lines),
+                      *array('kGradients', list(lines_of(chromium, boxes, gradients)))]) + '\n'
 
 
 if __name__ == '__main__':

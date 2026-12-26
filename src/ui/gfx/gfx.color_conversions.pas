@@ -35,7 +35,7 @@ function SRGBToHWB(R, G, B: Single): TSkVector3;
 
 implementation
 
-uses Math, blink.math_functions;
+uses Math, libm.singles, blink.math_functions;
 
 const
   kD50_X: Single = 0.9642;
@@ -61,7 +61,7 @@ end;
 { also for what is less than 0 }
 function CubeRoot(X: Single): Single;
 begin
-  if X < 0 then Result := -StdPow(-X, kOneThird) else Result := StdPow(X, kOneThird);
+  if X < 0 then Result := -PowF(-X, kOneThird) else Result := PowF(X, kOneThird);
 end;
 
 function LabToXYZD50(L, A, B: Single): TSkVector3;
@@ -86,7 +86,7 @@ function XYZD50ToLab(X, Y, Z: Single): TSkVector3;
   begin
     if T <= Single(24 / 116) * Single(24 / 116) * Single(24 / 116) then
       Result := Single(841 / 108) * T + Single(16 / 116)
-    else Result := StdPow(T, kOneThird);
+    else Result := PowF(T, kOneThird);
   end;
 
 begin
@@ -116,8 +116,8 @@ function LchToLab(L, C, H: Single): TSkVector3;
 var Angle, Sine, Cosine: Single;
 begin
   Angle := H * kPi / Single(180);
-  Cosine := Cos(Double(Angle));
-  Sine := Sin(Double(Angle));
+  Cosine := CosF(Angle);
+  Sine := SinF(Angle);
   Result := TSkVector3.Create(L, C * Cosine, C * Sine);
 end;
 
@@ -125,7 +125,7 @@ function LabToLch(L, A, B: Single): TSkVector3;
 var Chroma, Angle: Single;
 begin
   Chroma := Sqrt(Double(Single(A * A + B * B)));
-  Angle := ArcTan2(Double(B), Double(A));
+  Angle := Atan2F(B, A);
   Result := TSkVector3.Create(L, Chroma, Angle * Single(180) / kPi);
 end;
 

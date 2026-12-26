@@ -79,13 +79,7 @@ function InvertTransferApproximate(const T: TSkTransferFunction): TSkTransferFun
 
 implementation
 
-uses Math, blink.math_functions;
-
-{ std::pow of two floats }
-function PowSingle(Base, Exponent: Single): Single;
-begin
-  Result := StdPow(Base, Exponent);
-end;
+uses Math, libm.singles, blink.math_functions;
 
 constructor TSkVector3.Create(A, B, C: Single);
 begin
@@ -175,7 +169,7 @@ begin
   if AbsX <= T.D then Exit(Sign * (T.C * AbsX + T.F));
   Base := StdMax(Single(T.A * AbsX + T.B), Single(0));
   if T.G = 1 then Exit(Sign * (Base + T.E));
-  Result := Sign * (PowSingle(Base, T.G) + T.E);
+  Result := Sign * (PowF(Base, T.G) + T.E);
 end;
 
 { C, D and F of the inverse, and G, A, B and E but for the last step. AtD is what the upper part of T is at D, and
@@ -204,14 +198,14 @@ end;
 function InvertTransfer(const T: TSkTransferFunction; out Inverse: TSkTransferFunction): Boolean;
 var AtOne, Sign: Single;
 begin
-  if not StartInverse(T, PowSingle(T.A * T.D + T.B, T.G) + T.E, PowSingle(T.A, -T.G), Inverse) then Exit(False);
+  if not StartInverse(T, PowF(T.A * T.D + T.B, T.G) + T.E, PowF(T.A, -T.G), Inverse) then Exit(False);
   { so that 1 stays 1 there and back }
   AtOne := EvaluateTransfer(T, 1);
   if IsNan(AtOne) or IsInfinite(AtOne) then Exit(False);
   if AtOne < 0 then Sign := -1 else Sign := 1;
   AtOne := AtOne * Sign;
   if AtOne < Inverse.D then Inverse.F := Single(1) - Sign * Inverse.C * AtOne
-  else Inverse.E := Single(1) - Sign * PowSingle(Inverse.A * AtOne + Inverse.B, Inverse.G);
+  else Inverse.E := Single(1) - Sign * PowF(Inverse.A * AtOne + Inverse.B, Inverse.G);
   Result := True;
 end;
 

@@ -366,7 +366,7 @@ end;
 class function TColor.HueInterpolation(Value1, Value2, Percentage: Single; Method: THueInterpolationMethod): Single;
 var Difference: Single;
 begin
-  Assert((Value1 >= 0) and (Value1 < 360) and (Value2 >= 0) and (Value2 < 360));
+  { what comes from Oklab may be below 0 }
   Difference := Value2 - Value1;
   case Method of
     THueInterpolationMethod.kShorter:

@@ -39,14 +39,47 @@ function SkFillPathWithPaint(const Src: TSkPath; const Paint: TSkPaint; out Dst:
 
 implementation
 
-uses skia.argb32_blitter;
+uses skia.argb32_blitter, skia.blend_mode, skia.color, skia.pipeline_blitter;
 
 type
   TRectKind = (kFillRect, kStrokeRect, kHairRect, kPathRect);
 
-function ChooseBlitter(const Draw: TSkDraw; const Paint: TSkPaint; const DevBounds: TSkRect): TSkBlitter;
+function FitsInBytes(const C: TSkColor4f): Boolean;
 begin
-  Result := SkCreateColorBlitter(Draw.Dst, Paint.Color.ToSkColor);
+  Result := (C.R >= 0) and (C.R <= 1) and (C.G >= 0) and (C.G <= 1) and (C.B >= 0) and (C.B <= 1);
+end;
+
+function ChooseBlitter(const Draw: TSkDraw; const Paint: TSkPaint; const DevBounds: TSkRect): TSkBlitter;
+var
+  P: TSkPaint;
+  IsSolid: Boolean;
+begin
+  P := Paint;
+  IsSolid := (P.Alpha = 255) and (P.Shader = nil);
+  case P.BlendMode of
+    kSkBlendSrc:
+      if IsSolid then
+        P.BlendMode := kSkBlendSrcOver;
+    kSkBlendDst:
+      Exit(TSkNullBlitter.Create);
+    kSkBlendDstIn:
+      if IsSolid then
+        Exit(TSkNullBlitter.Create);
+    kSkBlendClear:
+      begin
+        P.Shader := nil;
+        P.BlendMode := kSkBlendSrc;
+        P.SetColor(0);
+      end;
+  end;
+  P.Dither := P.Dither and (P.Shader <> nil) and not P.Shader.IsConstant;
+  { the short ways are only for colours over others }
+  if not P.Dither and (P.Shader = nil) and (P.BlendMode = kSkBlendSrcOver) and FitsInBytes(P.Color)
+    and (Draw.Dst.Format = kSkN32) then
+    Exit(SkCreateColorBlitter(Draw.Dst, P.Color.ToSkColor));
+  Result := SkCreatePipelineBlitter(Draw.Dst, P, Draw.CTM, DevBounds);
+  if Result = nil then
+    Result := TSkNullBlitter.Create;
 end;
 
 function SkFillPathWithPaint(const Src: TSkPath; const Paint: TSkPaint; out Dst: TSkPath;

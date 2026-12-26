@@ -14,7 +14,7 @@ interface
 uses
   blink.layout_unit, blink.length, blink.css_value_keywords, blink.css_property_names, blink.css_value,
   blink.text_direction, blink.writing_mode, blink.layout_geometry, blink.exclusion_space, blink.font_metrics,
-  blink.font, blink.computed_style;
+  blink.font, blink.css_length_resolver, blink.computed_style;
 
 type
   TContainment = (kInlineSize, kBlockSize, kStyle, kLayout, kPaint);
@@ -153,12 +153,14 @@ type
 
 function IsWordValue(Value: TCSSValue; Word: TCSSValueID): Boolean;
 { of a computed value, which is in pixels or per cent }
+{ for computed values, which are in pixels before zoom }
+function NewPixelResolver(Zoom: Single): TCSSLengthResolver;
 function ComputedLength(Value: TCSSValue): TLength;
 
 implementation
 
 uses
-  gfx.geometry, blink.css_length_resolver, blink.css_primitive_value, blink.color, blink.style_color,
+  gfx.geometry, blink.css_primitive_value, blink.color, blink.style_color,
   blink.computed_style_constants, blink.length_functions, blink.simple_font_data;
 
 type
@@ -203,6 +205,11 @@ end;
 function TPixelResolver.IsHorizontalWritingMode: Boolean;
 begin
   Result := True;
+end;
+
+function NewPixelResolver(Zoom: Single): TCSSLengthResolver;
+begin
+  Result := TPixelResolver.Create(Zoom);
 end;
 
 function ComputedLength(Value: TCSSValue): TLength;

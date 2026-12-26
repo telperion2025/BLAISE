@@ -223,6 +223,9 @@ function IntersectRects(const A, B: TRectF): TRectF; overload;
 function UnionRects(const A, B: TRect): TRect; overload;
 function UnionRects(const A, B: TRectF): TRectF; overload;
 
+{ not so large that a few steps more would make it infinite. No number is 0 }
+function ClampFloatGeometry(Value: Double): Single;
+
 implementation
 
 uses Math, base.numerics.safe_conversions;
@@ -1071,6 +1074,15 @@ function UnionRects(const A, B: TRectF): TRectF;
 begin
   Result := A;
   Result.Union(B);
+end;
+
+function ClampFloatGeometry(Value: Double): Single;
+const kMost: Single = 3.4028234663852886e38 / 1e6;
+begin
+  if IsNan(Value) then Exit(0);
+  if Value > kMost then Exit(kMost);
+  if Value < -kMost then Exit(-kMost);
+  Result := Value;
 end;
 
 end.

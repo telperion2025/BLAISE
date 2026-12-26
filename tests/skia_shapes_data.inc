@@ -1,4 +1,4 @@
-{ made by tools/shapes.py: random shapes, and the CRC-32 of how Chromium 150 draws them }
+{ made by tools/shapes.py: random shapes and gradients, and the CRC-32 of how Chromium 150 draws them }
 const
   kShapes: array[0..1199] of AnsiString = (
     '4623e990 R 8.539 6.12 21.255 10.482 F 255 0 255 1',
@@ -1886,3 +1886,452 @@ const
     'efb73d2f Q 687.821 572.139 13.471 12.831 4.04 1.476 S 255 187 255 0.25 3.168 1 0 10',
     '8383e362 Q 731.719 566.491 8.007 18.46 2.037 1.125 S 179 255 255 1 1 1 2 10',
     'f8f93cf4 Q 770.136 565.785 24.939 21.796 5.006 5.721 S 0 0 0 0.25 3.332 2 0 10');
+  kGradients: array[0..299] of AnsiString = (
+    '55e10ccf linear-gradient(to right in srgb, rgb(0 0 175 / 0.5) calc(13% + 35px), rgb(65 0 101))',
+    'd7341364 radial-gradient(oklch(0.04 0.29 311), rgb(255 255 194))',
+    '2f56c9e0 conic-gradient(rgb(155 23 0), rgb(111 255 132) -1deg, 83%, rgb(0 0 45) 65%, rgb(138 46 129 / 0.5) 23%' +
+    ' 86%, 32%, rgb(255 189 112), 44%, rgb(0 0 62))',
+    '2cb00942 linear-gradient(270deg in xyz, rgb(0 255 121) 79%, rgb(0 255 87) 62%)',
+    '9a1a027e radial-gradient(ellipse closest-corner at 30% 70%, hwb(152 28% 46%), rgb(0 0 0), hsl(141 48% 91%) 60%' +
+    ')',
+    '545c837a conic-gradient(from 97deg at -10px 50%, hwb(191 30% 13%) -18%, rgb(255 0 255) 12% 62%)',
+    '9915296f repeating-linear-gradient(to bottom right, rgb(0 255 65) 83%, rgb(0 85 0) 82%, rgb(156 255 0 / 0.8), ' +
+    'rgb(0 255 255))',
+    '5f95ff56 radial-gradient(ellipse at right 5px bottom 25%, lch(21 36 161 / 0.7) 41%, 86%, lch(97 none 281 / 0.7' +
+    '), rgb(0 0 176) 12% 50%, rgb(53 44 0) 28%)',
+    '18684c0f repeating-conic-gradient(at 30% 70%, red -70deg, rgb(0 60 0) 62%, rgb(80 255 12))',
+    '99c8486f linear-gradient(0deg, rgb(186 0 255 / 0.8), rgb(75 255 17 / 0), rgb(255 0 111))',
+    '2defea75 radial-gradient(circle in oklch decreasing hue, hsl(none 7% 17%) 23%, rgb(255 255 0) 85%, rgb(0 255 5' +
+    '2) 43%, rgb(223 50 60))',
+    '0f3c33ca conic-gradient(rgb(0 0 255), rgb(255 51 255), rgb(255 214 138), rgb(235 43 187) -31deg, rgb(255 255 0' +
+    '), rgb(193 255 240) 179deg)',
+    '19f02519 linear-gradient(to top in oklch, rgb(255 255 0) 71%, rgb(86 0 48) 42px, 93%, rgb(255 0 255) 43%, rgb(' +
+    '0 0 136))',
+    '644383a0 repeating-radial-gradient(circle closest-corner at -10px 50% in hsl decreasing hue, rgb(0 255 0 / 0) ' +
+    '51%, rgb(249 71 255), rgb(66 0 0 / 0.8) 32%)',
+    '8e7fe2d7 conic-gradient(at calc(50% + 4px) top, hwb(10 59% 45%), 48%, rgb(0 0 255))',
+    '099b86c2 repeating-linear-gradient(to top, rgb(94 225 255) 57%, rgb(0 0 195))',
+    '7a2db7bd radial-gradient(at calc(50% + 4px) top in srgb-linear, color(prophoto-rgb 0.69 0.32 0.54) 14px, rgb(2' +
+    '55 37 169) 39%)',
+    '6cc8a625 repeating-conic-gradient(from 45deg at 10px 25px, lch(59 none 123 / 0.7), lch(7 62 125 / 0.7))',
+    '4e8a655d linear-gradient(90deg, rgb(255 0 128) 67%, rgb(26 83 143), 80%, rgb(104 255 179) 59%, 85%, rgb(0 255 ' +
+    '255) 20px)',
+    '67cddd36 radial-gradient(15px at 10px 25px in hsl longer hue, oklch(0.1 0.21 173) 50%, rgb(255 186 184), 61%, ' +
+    'rgb(0 177 255 / 0), oklab(0.55 -0.04 0.29))',
+    '7451569d conic-gradient(from 206deg, rgb(255 250 0) calc(34% + -90deg), rgb(0 255 0 / 0), lch(98 0 6 / none))',
+    '30791421 linear-gradient(to bottom right in hwb longer hue, rgb(0 255 187) 68%, rgb(254 0 206 / 0.5), rgb(255 ' +
+    '255 0) 67%, rgb(255 0 46 / 0.5), rgb(52 255 0), rgb(242 116 0))',
+    'a98abbb6 radial-gradient(15px, rgb(0 0 0), rgb(255 0 107), rgb(255 0 197), rgb(0 255 255) 32% 62%, rgb(0 0 224' +
+    ' / 0.5), rgb(23 255 255))',
+    '9979548e conic-gradient(from 220deg at right 5px bottom 25%, rgb(0 0 255), rgb(0 0 105) 112%)',
+    'c9dc6475 repeating-linear-gradient(282deg in a98-rgb, hwb(358 48% 59%) 63%, rgb(88 255 205), rgb(255 0 110))',
+    '5ab41903 radial-gradient(15px at calc(50% + 4px) top in lch, hwb(131 49% 24%), rgb(0 0 0), oklch(none 0.06 110' +
+    '), rgb(147 168 255), rgb(133 255 255) 43%, rgb(0 111 255))',
+    'a0764c8f conic-gradient(from 45deg at -10px 50%, rgb(255 52 251 / 0), rgb(31 0 0))',
+    '7323a8e5 repeating-linear-gradient(to bottom right in srgb, rgb(193 41 255) 83%, rgb(203 255 249), rgb(133 161' +
+    ' 0))',
+    'dd50b218 repeating-radial-gradient(30% 40% at calc(50% + 4px) top in lch increasing hue, rgb(0 33 255) 59%, rg' +
+    'b(18 0 255 / 0.5) 12px, rgb(0 0 0))',
+    '3401573a conic-gradient(at -10px 50%, hsl(22 37% 83%) 3%, hsl(76 56% 96%) 34% 99%, rgb(20 255 0), rgb(0 255 0)' +
+    ')',
+    '5442b2fc linear-gradient(45deg, oklch(0.11 0.09 none) 35px, color(display-p3 0.18 0.14 0.42), hsl(88 83% 5%) 1' +
+    '%, rgb(255 0 4) 76%, rgb(0 77 0), rgb(208 255 44))',
+    '353ff630 radial-gradient(15px at -10px 50% in lch, rgb(98 0 87) 40%, oklch(0.88 0.24 none), oklab(0.95 -0.24 -' +
+    '0.05))',
+    '11f01b76 repeating-conic-gradient(from -278deg, rgb(0 190 0), rgb(255 0 65) 41%, hwb(213 21% 37%))',
+    'ceeb0fa8 linear-gradient(90deg in xyz-d65, rgb(0 255 134), rgb(255 255 0) 5px, rgb(0 255 255))',
+    '29208168 repeating-radial-gradient(ellipse closest-corner at calc(50% + 4px) top, rgb(225 2 255) 5%, rgb(0 255' +
+    ' 255), rgb(0 255 0), rgb(255 0 255 / 0.8) 1px)',
+    '09f8da4e conic-gradient(at left, teal, 26%, oklab(0.36 -0.27 0.16) 42% 70%, rgb(0 0 162) 42%, 86%, rgb(255 219' +
+    ' 0 / 0), rgb(0 228 255), hsl(88 4% 7%) 45%)',
+    '19d25b2d linear-gradient(90deg, rgb(0 97 255 / 0.5) 58%, hwb(313 38% 14%) 0%)',
+    '74696d57 repeating-radial-gradient(ellipse, hsl(232 59% 68%), rgb(255 158 0 / 0.5) 34% 98%)',
+    'f2eb410b conic-gradient(at left in hsl shorter hue, transparent, rgb(190 0 255))',
+    '88b376e3 linear-gradient(to top left in oklch shorter hue, rgb(153 0 210 / 0), hwb(342 39% 21%) -6px, rgb(255 ' +
+    '29 0) 45% 63%, rgb(234 167 230) 97%, hwb(10 35% 37%), rgb(65 255 39 / 0.5) 106%)',
+    '3ec5f915 repeating-radial-gradient(circle farthest-side at left in hsl increasing hue, rgb(55 191 82) 63%, 5%,' +
+    ' rgb(0 0 0) 1px, rgb(255 150 10), rgb(57 0 129) 109%, rgb(255 197 0), rgb(255 255 255 / 0.8))',
+    '6996021e conic-gradient(at 10px 25px, rgb(255 255 255), rgb(0 0 81))',
+    '588bd333 linear-gradient(to top in oklch, oklab(0.4 -0.23 -0.17), hwb(86 57% 43%), rgb(255 1 255 / 0))',
+    'c88e9a49 radial-gradient(circle farthest-side at 10px 25px, lch(67 88 45 / 0.7), oklch(0.47 0.21 57) 45%, lch(' +
+    '60 47 138 / 0.7), lch(11 124 223 / 0.7) 116%, rgb(0 83 188 / 0), hwb(132 3% 4%) 62%)',
+    'a195d8b7 conic-gradient(at right 5px bottom 25%, rgb(38 198 0), rgb(244 0 40) 96%, rgb(255 0 255) 176deg)',
+    'b0398ea6 linear-gradient(270deg, rgb(53 52 88), rgb(0 31 255))',
+    'e4d696ba repeating-radial-gradient(10px 25px at -10px 50% in xyz, rgb(0 0 255 / 0.5) 6px, rgb(255 255 255))',
+    '3323b1c3 repeating-conic-gradient(at 30% 70% in hwb increasing hue, rgb(0 0 0), 6%, rgb(0 255 255) 117%, 41%, ' +
+    'rgb(0 255 255) 49% 59%)',
+    '340d797d linear-gradient(to right in oklch shorter hue, rgb(135 0 255 / 0.5) 23px, rgb(3 230 147 / 0))',
+    'd6036620 repeating-radial-gradient(ellipse at -10px 50% in xyz, rgb(255 255 242) 48% 82%, 83%, rgb(0 216 255) ' +
+    '27%)',
+    'ec40096e conic-gradient(at 30% 70% in xyz, rgb(255 255 131) 65%, oklch(0.9 0.1 107), hsl(210 64% 39%) 46% 89%)',
+    'addd67fd linear-gradient(to right, rgb(123 0 255 / 0), 28%, rgb(187 163 174))',
+    '6509b1b4 radial-gradient(10px 25px at -10px 50%, rgb(200 255 0) 38%, rgb(255 0 88) 50%, rgb(0 255 0))',
+    'cc7be962 conic-gradient(from 45deg in rec2020, oklch(0.01 0.04 87) 183deg, rgb(0 0 0), 89%, hsl(305 15% 48%))',
+    '69bebd6c linear-gradient(270deg, rgb(0 255 255 / 0.5), rgb(79 59 132), rgb(160 0 255))',
+    '37fe7c4f radial-gradient(at left, rgb(53 238 255 / 0.8), 64%, rgb(255 255 255) 3px)',
+    'c62e2874 conic-gradient(from 45deg at left, rgb(224 255 0 / 0.8), rgb(255 255 255), 44%, rgb(255 255 255))',
+    '9950be84 repeating-linear-gradient(270deg in oklab, rgb(241 111 0) 10%, rgb(191 255 237) -4px)',
+    '5601014b radial-gradient(15px at -10px 50%, color(xyz-d65 0.41 0.25 0.94) 46%, color(rec2020 0.01 0.83 0.14) 7' +
+    '9%)',
+    '24477d14 conic-gradient(from 45deg at 30% 70%, rgb(255 255 200) 67%, rgb(255 0 202) 5%)',
+    '12df9101 linear-gradient(0.13turn in lch, rgb(255 11 93), rgb(255 151 255 / 0.8))',
+    '570a0699 repeating-radial-gradient(circle closest-corner, rgb(255 0 0) 16%, rgb(0 255 254) 1%)',
+    '0106ce38 conic-gradient(from -61deg, oklch(0.47 0.27 353), color(display-p3 0.09 0.45 0.82) 23% 54%, rgb(0 255' +
+    ' 255), oklch(0.44 none 160) calc(19% + 309deg))',
+    'e91801b1 linear-gradient(to top in hwb, rgb(171 96 0 / 0.8) 65%, rgb(0 0 255) 1px, rgb(52 255 255 / 0.8))',
+    '2574f3cb repeating-radial-gradient(ellipse at 10px 25px, oklch(0.78 0.01 164), color(rec2020 none 0.25 0.51) c' +
+    'alc(14% + 32px), oklch(0.37 0.25 126) 35px, oklab(0.6 0.0 0.12) 77%)',
+    '3185a63a repeating-conic-gradient(from 207deg at -10px 50%, rgb(225 0 255) 55%, 95%, oklch(0.84 0.2 28) 10%)',
+    'a7e6a141 linear-gradient(in prophoto-rgb, rgb(0 0 0), rgb(11 255 0 / 0))',
+    'a1e10360 repeating-radial-gradient(15px at left in oklch shorter hue, rgb(0 255 0), rgb(67 0 253), rgb(0 0 15)' +
+    ')',
+    'c97aa77d conic-gradient(from 45deg at left, color(rec2020 0.43 0.49 0.94) 4%, hsl(80 0% 74%), 57%, rgb(255 216' +
+    ' 191) 119%)',
+    'b603ca3d linear-gradient(to top, rgb(255 0 255) 47%, rgb(255 0 45), rgb(0 255 220) -12%)',
+    '49afbf66 radial-gradient(circle at calc(50% + 4px) top, rgb(255 154 0 / 0.8) 47%, rgb(255 255 249), 18%, rgb(2' +
+    '55 0 137), rgb(65 255 0) 17%)',
+    '3aceb0bf conic-gradient(from -117deg at right 5px bottom 25% in oklab, rgb(173 255 255 / 0) calc(0% + 200deg),' +
+    ' rgb(255 0 0), rgb(255 0 0), rgb(50 122 117))',
+    '42edae65 linear-gradient(270deg, rgb(0 255 144 / 0), oklab(0.02 0.05 -0.07), oklch(0.98 0.09 62) 69%)',
+    'a2baf6b9 repeating-radial-gradient(30% 40%, oklch(0.82 0.09 none), rgb(221 255 219) 49%, rgb(255 255 94), rgb(' +
+    '21 0 0 / 0.8) 83%)',
+    '761baded conic-gradient(from 45deg at -10px 50%, rgb(255 0 0 / 0.5) -7deg, oklch(none 0.3 157), 9%, rgb(0 255 ' +
+    '255), lch(29 112 268 / 0.7) 413deg)',
+    'adc8bc18 linear-gradient(in srgb-linear, rgb(255 0 255 / 0), hsl(3 2% 25%), hsl(350 23% 83%) 99%, lch(24 6 98 ' +
+    '/ 0.7) 31px)',
+    '0aac114c repeating-radial-gradient(closest-side at 10px 25px, color(a98-rgb 0.4 0.83 0.81) 80%, currentcolor 3' +
+    '9%, lch(59 63 88 / 0.7) 31%, rgb(156 255 255) 11%, oklch(0.38 0.05 268) 83%, oklch(0.01 0.0 166))',
+    'acd52bb1 conic-gradient(from 45deg at right 5px bottom 25%, rgb(0 93 0) 193deg, rgb(255 0 0 / 0) 111%, rgb(255' +
+    ' 255 181) 352deg, rgb(255 255 159), 61%, rgb(0 16 255) 99%, 20%, rgb(255 213 0))',
+    '617fe6fa linear-gradient(45deg, rgb(255 0 255), 24%, rgb(0 0 121) 114%)',
+    'dc131db4 radial-gradient(ellipse, rgb(255 255 205) 32px, rgb(197 255 216) 59%)',
+    '7e7dade4 conic-gradient(from 284deg at -10px 50%, rgb(50 0 75 / 0), rgb(255 126 255) 40%, 73%, rgb(255 0 117))',
+    '76e60092 repeating-linear-gradient(to bottom right, rgb(255 0 0) -15%, rgb(0 0 99 / 0.5))',
+    'feb30798 repeating-radial-gradient(circle at right 5px bottom 25%, oklch(0.02 0.34 150), hwb(287 20% 12%), whi' +
+    'te 112%)',
+    'c35f9a58 conic-gradient(rgb(255 226 255), rgb(121 0 0) 6% 73%)',
+    '2ac86f19 linear-gradient(45deg in xyz-d65, rgb(255 255 255 / 0.5) 96%, rgb(0 91 178), rgb(0 0 0), rgb(255 17 2' +
+    '55))',
+    '244b550c radial-gradient(ellipse at calc(50% + 4px) top in xyz-d65, rgb(125 4 0) 90%, 61%, rgb(0 255 255), rgb' +
+    '(64 0 165 / 0))',
+    'fded12ed conic-gradient(in prophoto-rgb, rgb(183 0 255) -61deg, rgb(255 134 217), rgb(255 255 0) calc(41% + 21' +
+    '0deg), oklab(0.63 -0.29 0.03))',
+    '4d084558 linear-gradient(45deg in lch, oklch(0.83 0.12 58) 12%, rgb(25 255 255))',
+    'f3c1364f radial-gradient(circle farthest-side at 10px 25px in hsl longer hue, rgb(255 0 255), rgb(0 0 174 / 0)' +
+    ' 110%, rgb(45 212 78 / 0.8) 2px, 18%, rgb(0 0 255 / 0), rgb(150 255 0) 120%, rgb(0 94 0 / 0.5) 36px)',
+    '6d850d46 conic-gradient(at 30% 70%, rgb(208 255 255 / 0.5) 14% 89%, rgb(255 48 26) 43%, rgb(255 0 255))',
+    '227fb324 linear-gradient(-346deg in hsl increasing hue, hsl(296 13% 73%) 6px, rgb(255 51 255) 118%, rgb(255 25' +
+    '5 255), rgb(35 0 84 / 0.8), 94%, oklab(0.75 0.04 -0.22), currentcolor)',
+    '393ec4ec radial-gradient(30% 40% at calc(50% + 4px) top in xyz, rgb(0 112 0 / 0) 42% 58%, rgb(255 0 0) 105%, 4' +
+    '3%, rgb(0 30 255))',
+    '51224dac conic-gradient(from 45deg at 30% 70% in a98-rgb, rgb(211 0 0), 95%, rgb(133 143 98), rgb(25 0 74), rg' +
+    'b(255 52 51), 29%, rgb(255 41 0 / 0.5) 24%, rgb(255 255 44 / 0.5))',
+    '27fd6ad3 repeating-linear-gradient(270deg in hsl shorter hue, lch(88 44 87 / 0.7), white, rgb(255 0 0))',
+    'dca7c67c radial-gradient(ellipse at 10px 25px in xyz-d65, rgb(255 99 0), rgb(255 80 0))',
+    '61ce2559 conic-gradient(from 45deg at -10px 50% in xyz, rgb(182 255 0), rgb(0 58 71) 113%, rgb(0 0 0 / 0.8) 57' +
+    '%)',
+    '62c15250 repeating-linear-gradient(to top left in srgb, oklab(0.93 0.02 -0.25), hsl(86 53% 69%) calc(29% + -5p' +
+    'x), lch(61 101 339 / 0.7) 39px)',
+    '5a1c8d77 repeating-radial-gradient(15px at 30% 70% in hwb decreasing hue, rgb(44 0 0) 6%, rgb(255 255 242 / 0)' +
+    ', rgb(0 87 47))',
+    '12a49765 repeating-conic-gradient(from 45deg at calc(50% + 4px) top in oklch shorter hue, rgb(118 0 0) calc(44' +
+    '% + -40deg), oklab(0.27 0.28 none))',
+    '066605c8 linear-gradient(to right, lch(86 105 54 / 0.7), color(srgb 0.18 0.83 0.96), rgb(123 50 107))',
+    '6a3d3650 radial-gradient(circle closest-corner at 30% 70%, rgb(255 255 255) 1px, rgb(245 255 0) 44% 77%, rgb(0' +
+    ' 198 182) 8px)',
+    '08adc49e conic-gradient(from 45deg at calc(50% + 4px) top in srgb, rgb(0 204 118) 81%, rgb(0 255 255))',
+    'ebf65c63 linear-gradient(0.13turn, rgb(222 103 0) 72%, 87%, rgb(233 136 0 / 0), 68%, rgb(255 203 0))',
+    '23da514e repeating-radial-gradient(ellipse closest-corner at left, rgb(255 255 255), 16%, hwb(210 51% 42%) 92%' +
+    ', hsl(54 85% 13%))',
+    'c346099e repeating-conic-gradient(from 45deg in lch longer hue, rgb(0 182 255), rgb(30 0 34 / 0.5), rgb(255 0 ' +
+    '0))',
+    'ebb0b31a linear-gradient(270deg, rgb(255 61 249) 82%, rgb(255 186 0 / 0.5) calc(43% + -3px))',
+    'de0b7dbb radial-gradient(closest-side at 30% 70%, rgb(255 0 0) 46%, 93%, oklch(0.61 none 290))',
+    'b97bc5b4 conic-gradient(from 45deg, color(rec2020 0.8 0.36 0.77), rgb(217 255 0), 16%, rgb(12 0 255 / 0.8) 424' +
+    'deg, color(a98-rgb none 0.37 0.6) 19% 54%, rgb(0 0 255), rgb(0 255 37 / 0.8))',
+    '6b7639a0 repeating-linear-gradient(to top, rgb(0 0 255 / 0.8), lch(88 122 273 / 0.7) 87%, oklch(0.67 0.19 89),' +
+    ' rgb(26 52 0), lch(99 76 99 / none), rgb(0 255 255))',
+    'ed3d3a8d radial-gradient(circle closest-corner at 10px 25px in display-p3, rgb(255 255 25 / 0.5) 70%, 3%, rgb(' +
+    '0 119 246) 14%)',
+    'b66550c1 conic-gradient(at -10px 50% in hwb increasing hue, rgb(202 232 255) calc(18% + 247deg), rgb(116 255 0' +
+    ' / 0.8) 46%)',
+    '91d72d49 repeating-linear-gradient(71deg, oklch(0.29 0.27 none) 6%, hwb(296 44% 28%))',
+    '8b3ef20f repeating-radial-gradient(at 10px 25px in lch increasing hue, rgb(255 0 255) 116%, rgb(0 255 255 / 0.' +
+    '8))',
+    'f64ba1f6 conic-gradient(from -101deg at right 5px bottom 25% in lch longer hue, rgb(2 255 40) calc(21% + 412de' +
+    'g), rgb(154 128 43 / 0) 56%, rgb(25 0 255 / 0.5) 57%)',
+    '6b171eb0 linear-gradient(45deg, rgb(255 255 255 / 0.5) -5px, 93%, rgb(255 255 177 / 0) 1px)',
+    '227bd925 radial-gradient(circle in prophoto-rgb, rgb(255 255 0 / 0), rgb(255 0 0) 42%)',
+    '2a4e0721 conic-gradient(from 45deg at 30% 70% in hsl longer hue, rgb(255 0 0), rgb(0 72 0))',
+    '12731b90 repeating-linear-gradient(270deg in prophoto-rgb, oklab(0.41 -0.25 0.14) 99%, rgb(0 223 0 / 0.8))',
+    '1ec2dd1f radial-gradient(circle closest-corner at -10px 50%, rgb(255 29 22), rgb(255 33 255 / 0.8))',
+    '770de96f repeating-conic-gradient(from -174deg at 30% 70% in xyz-d65, lch(40 79 46 / none) 46%, rgb(22 0 255 /' +
+    ' 0.8), hsl(248 85% 3%))',
+    'b36104aa linear-gradient(to bottom right, rgb(0 0 255), rgb(255 255 104), rgb(216 255 3 / 0.8) 16% 58%)',
+    'dc474165 radial-gradient(ellipse at calc(50% + 4px) top, rgb(0 174 0), 81%, lch(30 56 92 / 0.7))',
+    'a2e0e18a repeating-conic-gradient(from 45deg in hsl decreasing hue, rgb(81 15 3) 165deg, 19%, rgb(255 0 255) 9' +
+    '5%, 69%, rgb(0 37 255 / 0.8) -64deg, oklch(0.6 0.07 292) 112%)',
+    '678060f3 linear-gradient(0.13turn, rgb(255 255 58) 107%, rgb(0 163 130 / 0.8), 54%, rgb(0 157 255 / 0.8), rgb(' +
+    '0 0 205 / 0.8), rgb(255 255 255), rgb(0 255 255) 59%)',
+    '1ed49df8 radial-gradient(10px 25px, hwb(340 58% 41%) 38%, white 19px)',
+    'b793a907 conic-gradient(from 45deg at calc(50% + 4px) top, rgb(0 255 255) 47% 79%, rgb(0 255 0))',
+    'b8676a2b repeating-linear-gradient(to top left in hsl, rgb(255 255 255) 10%, rgb(0 99 255), rgb(100 0 255 / 0.' +
+    '8) 50%, rgb(102 12 255))',
+    '47b437c1 radial-gradient(30% 40% at left in xyz-d65, rgb(0 141 0), 87%, oklch(0.41 0.29 123), rgb(125 64 103),' +
+    ' rgb(255 191 81 / 0.5))',
+    '92edbf7a repeating-conic-gradient(from 45deg at calc(50% + 4px) top in lch, rgb(157 161 255) 447deg, hwb(209 1' +
+    '9% 43%), oklab(0.48 0.19 -0.09) 3%)',
+    'bbaf8cdf linear-gradient(0deg, oklab(0.49 -0.09 -0.14) 27px, 52%, rgb(0 115 255), hwb(220 37% 46%))',
+    'a75fb7b1 radial-gradient(circle in lch longer hue, rgb(255 255 255) -8px, lch(32 91 87 / 0.7), rgb(174 0 255))',
+    'da0add0e conic-gradient(at left in oklch shorter hue, rgb(255 0 255) 45%, rgb(92 0 201) 49%)',
+    'a0c857ca linear-gradient(-58deg, rgb(17 0 248), rgb(255 140 255) 20% 69%)',
+    '7456d759 radial-gradient(10px 25px at calc(50% + 4px) top, rgb(0 0 255), rgb(255 81 0))',
+    '096bb7af conic-gradient(from 45deg at -10px 50% in hsl, rgb(255 255 200), 68%, rgb(0 252 85) 50%, rgb(51 255 1' +
+    '25))',
+    'e0721280 linear-gradient(to bottom right in oklch longer hue, rgb(0 255 179), rgb(156 75 0))',
+    'be0298b6 radial-gradient(circle, oklch(0.38 none 13), oklab(0.63 0.25 0.05) 87%, color(srgb 0.54 0.65 0.81))',
+    '6509b1b4 repeating-conic-gradient(at 10px 25px in hsl, rgb(255 255 0) 9%, rgb(0 98 175), rgb(0 255 0) 9%)',
+    '655fd952 linear-gradient(0deg, rgb(0 255 199 / 0) -4px, rgb(0 118 31) 43%, rgb(75 136 255) 30px)',
+    'cfaa041e repeating-radial-gradient(15px at 10px 25px in rec2020, rgb(0 5 233) -3px, oklab(0.44 0.09 0.16))',
+    'c4fb41f0 conic-gradient(from 45deg at calc(50% + 4px) top in lab, rgb(255 255 170 / 0.8) 16%, rgb(255 23 255),' +
+    ' rgb(255 202 255))',
+    'b4048ef4 linear-gradient(to top in xyz-d50, rgb(255 0 255 / 0.5), rgb(20 0 255) -1%)',
+    'eb602ee5 radial-gradient(closest-side at right 5px bottom 25%, rgb(255 255 0) 52%, rgb(0 255 31) 113%, rgb(56 ' +
+    '255 0 / 0.5) 57%, rgb(255 0 255) 118%, 47%, rgb(68 0 244) 4% 61%, 94%, rgb(255 255 255 / 0.5))',
+    '1f3beb9b repeating-conic-gradient(rgb(232 255 255 / 0.5) 45%, rgb(0 203 1) 198deg)',
+    '0cf4064a linear-gradient(0deg, rgb(255 255 100) 106%, rgb(119 255 0))',
+    '335464b7 radial-gradient(ellipse closest-corner at right 5px bottom 25% in oklch longer hue, color(display-p3 ' +
+    '0.46 0.5 0.14), lch(94 114 12 / 0.7), rgb(0 106 255) -8px, rgb(167 0 90) -2px)',
+    '9fcdcfd6 conic-gradient(from 74deg at -10px 50%, hsl(353 53% 50%), oklch(0.89 none 329), hwb(220 59% 1%) -64de' +
+    'g, rgb(255 40 0))',
+    '2d235d8a repeating-linear-gradient(to top left in oklab, lch(62 31 20 / 0.7) 60%, oklab(0.1 0.11 0.12) 7% 51%,' +
+    ' 24%, rgb(255 255 255 / 0), lch(70 74 35 / 0.7) 113%, rgb(0 255 255 / 0), hsl(271 19% 96%) -18%)',
+    '87274801 repeating-radial-gradient(closest-side at 30% 70%, rgb(255 255 0 / 0.5) 37%, oklch(0.09 0.27 356))',
+    '08595a34 conic-gradient(at left in srgb, hwb(270 10% 51%), hwb(55 35% 16%) 57%)',
+    'a675fbb8 linear-gradient(45deg, rgb(0 0 129) 98%, 38%, color(srgb-linear 0.32 0.57 0.81), teal, hwb(122 44% 18' +
+    '%), rgb(0 18 184) 24%, rgb(255 0 255) -4%)',
+    '7db7946c repeating-radial-gradient(ellipse closest-corner at calc(50% + 4px) top in hwb increasing hue, rgb(0 ' +
+    '0 253), rgb(172 0 59) 21%, rgb(63 0 41) 14px, lch(1 63 33 / 0.7))',
+    '3949e637 conic-gradient(from 45deg at 30% 70% in xyz, black 31%, rgb(25 255 0) 105%)',
+    'e6a954e0 repeating-linear-gradient(45deg, oklab(0.91 0.24 -0.29), rgb(22 0 0) 7%, color(xyz-d50 0.46 0.62 0.45' +
+    ') 28px)',
+    '6a6f1106 radial-gradient(10px 25px at -10px 50% in srgb-linear, rgb(255 0 146) 38%, rgb(17 53 49) 52%, rgb(255' +
+    ' 255 255), rgb(255 255 1) 120%)',
+    '06134c44 conic-gradient(from 258deg at 30% 70%, rgb(189 255 255) 29%, 38%, rgb(115 0 24) 130deg)',
+    '91ff2e65 linear-gradient(to top left in rec2020, rgb(59 161 115) 3px, 88%, oklch(0.47 0.03 291) 11%, hsl(201 8' +
+    '3% 34%))',
+    'e9f0218c repeating-radial-gradient(ellipse at 30% 70% in oklab, rgb(0 255 0), 92%, rgb(0 0 0 / 0.8), oklab(0.4' +
+    ' 0.17 0.27), 66%, rgb(255 255 165), rgb(255 114 255), rgb(0 0 255 / 0.5))',
+    'a2d293be repeating-conic-gradient(from 87deg at 30% 70% in display-p3, rgb(0 255 0), rgb(0 0 231) 22%, rgb(167' +
+    ' 0 255))',
+    'ac35e24a linear-gradient(to bottom right in xyz, rgb(0 0 0) 48% 84%, transparent calc(47% + 6px), rgb(9 255 25' +
+    '5) 17%)',
+    'f96bb761 radial-gradient(circle farthest-side in rec2020, hwb(301 52% 38%) 2%, rgb(0 79 49) 117%)',
+    '1eedb6cc conic-gradient(from 45deg in rec2020, rgb(255 0 47) 62deg, rgb(10 255 0), rgb(255 255 255 / 0.5))',
+    '73db23e0 linear-gradient(270deg in xyz-d50, lch(18 11 263 / 0.7), teal)',
+    '2633ab49 radial-gradient(closest-side at left in oklch increasing hue, rgb(255 255 172) 100%, oklch(0.29 0.33 ' +
+    '116) 15px)',
+    '1a7385fe conic-gradient(from 45deg at right 5px bottom 25%, hsl(none 2% 98%), rgb(7 0 255 / 0))',
+    '5b5a5018 linear-gradient(0deg in rec2020, rgb(239 34 255 / 0.8), color(xyz-d65 0.75 0.61 0.26) 60%, rgb(135 0 ' +
+    '179 / 0) 1px)',
+    '03f85ee4 repeating-radial-gradient(circle farthest-side at right 5px bottom 25%, oklch(none none 113), oklch(0' +
+    '.69 0.36 167), rgb(65 0 103) 70%)',
+    'e69dd153 conic-gradient(from 45deg at right 5px bottom 25% in display-p3, rgb(48 106 229) 21%, rgb(0 233 0), r' +
+    'gb(0 0 0) 0% 90%, rgb(0 255 0) 89%, hwb(44 42% 54%), lch(36 66 134 / 0.7))',
+    '9e52b398 linear-gradient(90deg, rgb(0 255 0) 8%, 27%, lch(36 none 17 / 0.7) 89%, hwb(27 43% 22%))',
+    '6dad1e0e radial-gradient(closest-side in srgb, rgb(240 255 0), 0%, rgb(0 120 23) 83%)',
+    '6b171eb0 conic-gradient(from 289deg at -10px 50%, rgb(251 0 0 / 0) 370deg, rgb(117 255 255) 8%, lch(9 69 115 /' +
+    ' 0.7) 73%, rgb(88 89 0), hsl(272 100% 65%), oklch(0.41 0.19 216))',
+    'e38edb13 linear-gradient(to top, rgb(255 0 217), rgb(35 255 255), rgb(186 138 0) calc(2% + 18px))',
+    '885d0859 radial-gradient(30% 40% at calc(50% + 4px) top, rgb(109 255 66) 76%, oklch(0.69 0.11 103) 26% 53%)',
+    'ad5041d1 conic-gradient(from -140deg at -10px 50%, hwb(130 43% 31%), lch(36 70 19 / 0.7) 47%)',
+    '1773f320 repeating-linear-gradient(45deg in hwb, rgb(0 255 255) 11px, rgb(255 0 103), oklab(0.07 0.3 0.21) 18%' +
+    ', hwb(283 39% 34%) 36px)',
+    '40736d53 repeating-radial-gradient(ellipse closest-corner at 30% 70%, rgb(0 0 0) 51%, rgb(255 216 223))',
+    'b988152c conic-gradient(at -10px 50%, lch(27 85 60 / 0.7) 35% 59%, 55%, rgb(63 0 0 / 0.5))',
+    'd90aa2c8 linear-gradient(249deg, rgb(0 0 16) -12%, rgb(207 255 0))',
+    '6d189b72 radial-gradient(circle farthest-side at right 5px bottom 25% in hsl, hsl(316 90% 18%) 68%, rgb(255 25' +
+    '5 142) 21%, color(xyz-d50 0.45 0.36 0.44) 30px, hsl(221 34% 60%) 3px, hwb(70 8% 42%), rgb(173 99 70))',
+    '74628066 conic-gradient(from 45deg at calc(50% + 4px) top in oklch shorter hue, rgb(255 112 0), rgb(0 57 78) 8' +
+    '3%)',
+    '3e3e000f linear-gradient(90deg, rgb(173 149 255) calc(12% + 23px), rgb(13 48 77), rgb(0 0 0) 38%, rgb(255 0 25' +
+    '5))',
+    'cc147517 radial-gradient(30% 40% in srgb-linear, rgb(0 40 255) -1px, rgb(255 0 0 / 0.5))',
+    '72e750f1 repeating-conic-gradient(from 45deg, rgb(0 75 0) 51%, 50%, rgb(163 255 255) 26%)',
+    '8221384e linear-gradient(0deg in display-p3, rgb(0 0 0), rgb(52 165 255), rgb(0 255 255) 119%, rgb(227 0 249) ' +
+    '94%, rgb(255 0 239), rgb(255 255 0) 39%)',
+    'bc60a48b radial-gradient(ellipse at right 5px bottom 25%, rgb(255 255 0) 9%, hsl(311 38% 34%) 37px)',
+    '177697ce repeating-conic-gradient(at right 5px bottom 25%, oklch(0.27 0.28 138), color(rec2020 none 0.31 0.33)' +
+    ' 67%)',
+    'ff4cb27a linear-gradient(45deg in srgb-linear, rgb(122 76 255 / 0.5) 19% 95%, rgb(209 236 17), rgb(0 0 0))',
+    '26c85a7d radial-gradient(circle closest-corner in hwb shorter hue, rgb(255 0 255) 37%, rgb(180 195 90), rgb(0 ' +
+    '93 0) 33%, rgb(255 0 34) -2px)',
+    '016b1845 conic-gradient(from -204deg at 30% 70% in rec2020, rgb(0 0 3) 38%, rgb(255 0 255) 76deg)',
+    'ddc98f97 repeating-linear-gradient(270deg in hwb longer hue, oklch(none 0.11 139) 43% 56%, rgb(230 0 255), lch' +
+    '(0 20 75 / 0.7), lch(78 none 147 / none), oklch(0.59 0.3 258), hsl(113 48% 67%))',
+    '6d48421d radial-gradient(ellipse closest-corner in hwb shorter hue, rgb(0 255 121), rgb(255 255 255 / 0.8), rg' +
+    'b(255 213 205))',
+    '4f6c575a repeating-conic-gradient(in hwb, rgb(46 111 137), 96%, rgb(255 0 255), 37%, rgb(210 0 230))',
+    '8d5b273c repeating-linear-gradient(45deg, color(rec2020 0.61 0.32 0.54), rgb(255 0 137), lch(62 none 294 / 0.7' +
+    ') 1px)',
+    'ee861574 radial-gradient(circle at calc(50% + 4px) top, rgb(0 96 0) 93%, rgb(0 255 255 / 0.5) 84%, rgb(193 255' +
+    ' 52) 85%, rgb(138 255 0))',
+    'f134a926 repeating-conic-gradient(from 113deg at -10px 50% in hsl decreasing hue, rgb(0 255 0) -14%, rgb(255 2' +
+    '55 0 / 0.5) 3% 67%)',
+    '4d566c7b linear-gradient(0deg in oklch, rgb(254 0 0) 59%, hwb(67 35% 15%))',
+    '6e919e99 repeating-radial-gradient(ellipse closest-corner at right 5px bottom 25% in a98-rgb, rgb(0 255 255 / ' +
+    '0.5) 53%, rgb(98 0 95 / 0.5), 31%, hwb(167 56% 41%) 95%)',
+    '9b238f18 conic-gradient(from 45deg at calc(50% + 4px) top, rgb(170 255 255), rgb(255 0 255))',
+    '2bbd6e31 linear-gradient(45deg in hwb, rgb(77 131 0) 52%, rgb(0 0 28) -7px, rgb(156 237 255 / 0), rgb(107 255 ' +
+    '0) calc(29% + 17px), rgb(76 0 191) 34px, rgb(255 0 0))',
+    '07224912 radial-gradient(circle at right 5px bottom 25% in oklab, rgb(0 255 216) 8%, lch(9 5 84 / 0.7), rgb(0 ' +
+    '106 111))',
+    '39ad669e repeating-conic-gradient(from -275deg, rgb(0 255 255) 87%, rgb(0 0 219 / 0) 28%, rgb(255 0 255) 47%)',
+    '106c5dd9 linear-gradient(to left, rgb(0 200 255), rgb(0 116 0))',
+    '3cd2fdcd repeating-radial-gradient(circle at left, rgb(0 255 205), rgb(0 255 0) 55%)',
+    'c283089a conic-gradient(from 45deg at left, rgb(119 0 64), rgb(78 255 145 / 0.5) 109%)',
+    '5b08ad66 linear-gradient(45deg, hsl(none 28% 29%) 7px, rgb(139 255 0) 81%, lch(55 116 168 / 0.7))',
+    'b98d0603 radial-gradient(ellipse at calc(50% + 4px) top, rgb(255 255 0) 104%, rgb(0 101 129 / 0.5), rgb(255 25' +
+    '5 0))',
+    'b2b445d0 repeating-conic-gradient(from 119deg in a98-rgb, rgb(255 187 255) 66%, rgb(255 255 232), rgb(0 255 75' +
+    '), rgb(78 255 0 / 0.8), rgb(0 0 255), rgb(0 255 0))',
+    '63c658a6 linear-gradient(90deg, oklab(0.84 0.02 0.2) -8px, rgb(0 23 0 / 0.5) 25px, rgb(255 0 97), rgb(0 71 255' +
+    '))',
+    '05e2d285 radial-gradient(30% 40%, rgb(0 255 0) 0%, rgb(255 69 255))',
+    'e2a5b062 conic-gradient(from 45deg at 30% 70%, rgb(255 0 233) 55%, color(xyz 0.94 0.68 0.21))',
+    '8f559771 linear-gradient(0deg in hsl, hsl(28 72% 91%), red, hsl(135 19% 3%), rgb(0 255 183), oklch(none 0.15 2' +
+    '20) 108%, rgb(0 255 228 / 0))',
+    '184c905f repeating-radial-gradient(30% 40% at 30% 70% in a98-rgb, rgb(0 255 0) calc(26% + -7px), 11%, lch(93 3' +
+    '1 130 / 0.7))',
+    '39ad669e repeating-conic-gradient(at -10px 50%, rgb(255 0 255) 1% 56%, rgb(255 3 0 / 0))',
+    '2b622fee linear-gradient(to bottom right in xyz-d50, rgb(0 53 255) 34%, rgb(255 255 91))',
+    'c4c24e3f radial-gradient(circle farthest-side, rgb(0 255 16) 29% 69%, rgb(255 0 213) 37%)',
+    'bfc437bb repeating-conic-gradient(at left, rgb(255 255 255) 63%, rgb(85 22 186), rgb(255 0 255 / 0) 44%, rgb(0' +
+    ' 255 0))',
+    '0b908cbd repeating-linear-gradient(to left, oklab(0.26 -0.1 -0.11) 10px, 82%, rgb(255 255 182) 40% 59%)',
+    'c95bc59e radial-gradient(circle farthest-side, rgb(255 255 60), rgb(0 48 121), color(display-p3 0.04 0.27 0.96' +
+    '))',
+    'c745b5f4 conic-gradient(from -234deg at 30% 70% in xyz-d50, rgb(87 0 57) 116%, color(srgb-linear 0.87 0.54 0.1' +
+    '9) -10%)',
+    '7340a156 linear-gradient(rgb(198 255 0) -4px, rgb(192 93 69))',
+    '53839d22 repeating-radial-gradient(circle closest-corner at 10px 25px, rgb(161 255 93 / 0.8) 32px, oklch(0.83 ' +
+    'none 228) 59%)',
+    '667198c2 repeating-conic-gradient(from 267deg at calc(50% + 4px) top in xyz-d65, oklch(0.36 0.21 none), hwb(21' +
+    '4 15% 52%) 110%)',
+    '91e06b98 linear-gradient(to right, rgb(255 133 0), 37%, color(display-p3 0.41 0.46 0.28), oklch(0.95 0.2 303) ' +
+    '68%)',
+    '75e53157 radial-gradient(ellipse closest-corner at 10px 25px, rgb(255 223 195), color(xyz 0.11 none 0.52) 45%,' +
+    ' rgb(255 0 255))',
+    'b48aee73 conic-gradient(from 45deg at 30% 70% in srgb-linear, teal, hsl(274 99% 79%) 88%, rgb(172 255 0) 88%)',
+    'c645f27a linear-gradient(0.13turn in srgb, hwb(46 13% 48%) 34%, rgb(0 0 255), hwb(171 20% 36%) 28% 84%)',
+    '3c3592e7 radial-gradient(circle closest-corner in rec2020, rgb(0 114 255 / 0.8) 117%, rgb(135 44 255 / 0), rgb' +
+    '(255 0 0) 85%)',
+    'eb377e2d repeating-conic-gradient(at left in hwb decreasing hue, currentcolor 373deg, hsl(36 22% 13%), 56%, rg' +
+    'b(0 255 255 / 0.5), rgb(155 58 255), oklch(none none none), red)',
+    '9eb5d22d repeating-linear-gradient(-194deg in xyz-d50, rgb(109 0 236 / 0), rgb(167 0 213 / 0.8), 25%, rgb(255 ' +
+    '255 103 / 0.5) 37%)',
+    'e256c181 repeating-radial-gradient(ellipse, rgb(255 255 157), rgb(0 129 0) 37%, rgb(255 255 255) calc(35% + 2p' +
+    'x))',
+    'f1c957f4 repeating-conic-gradient(from 45deg in display-p3, lch(30 28 125 / 0.7) 378deg, rgb(0 50 255), hsl(no' +
+    'ne 75% 9%) 6% 96%)',
+    'e35d73c9 linear-gradient(45deg, hsl(243 35% 25%), color(rec2020 0.85 0.46 0.48), rgb(0 255 255), rgb(0 255 255' +
+    ' / 0.8) -5%)',
+    '3c628d0f radial-gradient(ellipse at right 5px bottom 25% in display-p3, hwb(24 37% 56%) 23px, rgb(0 255 0) 32%' +
+    ', rgb(255 0 0 / 0), oklab(0.08 -0.18 0.03) 35%, rgb(255 255 255) 36%, teal 39px)',
+    'e0c98af1 conic-gradient(from 290deg, rgb(113 255 255), 14%, rgb(255 255 255 / 0), 30%, rgb(0 0 4) calc(30% + -' +
+    '28deg))',
+    '2f0440f6 repeating-linear-gradient(90deg in srgb, rgb(255 0 255) 9%, rgb(133 207 102) 54%, rgb(9 0 0) 54%)',
+    '73ac730e radial-gradient(30% 40% at right 5px bottom 25%, rgb(0 255 0) 43% 63%, rgb(150 0 255))',
+    '28e8e465 repeating-conic-gradient(at -10px 50%, currentcolor 156deg, rgb(255 199 217))',
+    'b2843ca3 linear-gradient(270deg, rgb(255 255 93), rgb(157 0 221) 22% 72%)',
+    'a3f86f87 radial-gradient(circle farthest-side at 10px 25px in xyz, rgb(0 0 0), rgb(104 255 0) 73%, rgb(154 0 1' +
+    '43 / 0), rgb(52 250 0) 5%, rgb(19 255 255) 24px, rgb(0 255 0 / 0) 74%)',
+    'fa298457 repeating-conic-gradient(from -3deg at -10px 50%, rgb(133 13 0), rgb(0 0 39) 105%)',
+    '27bdb119 linear-gradient(to bottom right in rec2020, hsl(197 69% 78%), rgb(255 255 143))',
+    '067cccd0 repeating-radial-gradient(10px 25px at 10px 25px in hwb, rgb(236 255 255), rgb(0 0 15) 84%)',
+    'a0966e56 repeating-conic-gradient(from 109deg at calc(50% + 4px) top in oklch increasing hue, red 113%, color(' +
+    'a98-rgb none 0.17 0.17) 59deg)',
+    '392fc50e linear-gradient(0deg, rgb(255 233 0) 0%, 65%, rgb(255 252 0 / 0.8) 0%)',
+    'c15bb9ec radial-gradient(at 10px 25px, white, white, rgb(35 0 255), rgb(0 0 0))',
+    '255625dd conic-gradient(from -154deg, rgb(176 66 255), rgb(37 0 255), rgb(191 255 0), rgb(0 0 0))',
+    'a36f6869 repeating-linear-gradient(0deg in rec2020, rgb(0 255 255) 13px, color(prophoto-rgb none 0.67 0.7) 78%' +
+    ', rgb(255 231 255 / 0.8) 18px, rgb(0 112 93), rgb(128 0 0), oklab(0.57 0.02 -0.09) 21%)',
+    '7b24e782 radial-gradient(30% 40% at right 5px bottom 25% in srgb-linear, rgb(255 134 101 / 0.8) 74%, rgb(35 21' +
+    '7 61) 63%, 47%, rgb(74 210 0) 120%)',
+    '12cb6262 conic-gradient(from -142deg at calc(50% + 4px) top, lch(10 none 317 / 0.7), lch(31 125 58 / 0.7) 94%,' +
+    ' rgb(216 0 0), rgb(0 106 0), rgb(161 0 0), rgb(255 111 169) 40%)',
+    '9d5b12dc linear-gradient(to top, rgb(0 255 0 / 0) -15%, rgb(0 0 0) 10px, rgb(255 255 168) 62%)',
+    '38f867eb repeating-radial-gradient(15px at right 5px bottom 25%, rgb(18 0 255) calc(26% + 36px), rgb(33 255 2)' +
+    ' 8%, rgb(0 77 255 / 0.8), rgb(255 255 143))',
+    '68aa741a conic-gradient(from 45deg at -10px 50%, oklch(0.54 0.01 143) 158deg, currentcolor 91%, oklab(0.0 0.14' +
+    ' -0.08))',
+    '046dd50b linear-gradient(to bottom right, rgb(0 205 0) 52%, rgb(0 0 0) 42px)',
+    '70b129c2 repeating-radial-gradient(closest-side at 30% 70% in hsl shorter hue, rgb(255 0 8) 92%, rgb(255 0 255' +
+    ' / 0.5) 45%, rgb(255 255 0 / 0.8), lch(32 44 84 / 0.7) calc(17% + 44px))',
+    '6b171eb0 conic-gradient(from 45deg at calc(50% + 4px) top, rgb(255 116 13 / 0), rgb(255 255 255))',
+    '6fe9f8b3 repeating-linear-gradient(to top, oklab(0.01 0.15 none) 100%, oklch(0.84 0.23 298) 1px, oklab(0.54 -0' +
+    '.25 -0.17), transparent 69%, red 8px, rgb(255 0 255) 112%)',
+    'f717e40b repeating-radial-gradient(ellipse at -10px 50% in lab, rgb(46 255 184), rgb(0 255 255))',
+    '556a2806 conic-gradient(from -40deg, color(srgb-linear 0.09 0.63 0.98) 46%, rgb(255 255 96) 307deg)',
+    '2eef33de linear-gradient(to bottom right in xyz, rgb(216 0 255) 36%, rgb(169 255 0), oklch(0.66 0.04 136))',
+    'f9626d57 radial-gradient(in hsl decreasing hue, rgb(196 255 197), rgb(0 0 0) 110%)',
+    '8aaeedbf conic-gradient(from 45deg, rgb(255 242 0 / 0) 387deg, rgb(0 79 0) 236deg)',
+    '2cfc3252 linear-gradient(to top, rgb(255 0 255 / 0.8), rgb(0 0 255))',
+    '2e0f7528 repeating-radial-gradient(15px, hwb(328 13% 0%) 48% 86%, hsl(none 77% 65%), 100%, rgb(255 255 255) 75' +
+    '%)',
+    '33e435a4 repeating-conic-gradient(from 192deg at calc(50% + 4px) top in hwb, oklab(0.5 -0.23 0.24), oklch(0.85' +
+    ' 0.11 213), oklch(none 0.26 73))',
+    '0e4ceb26 linear-gradient(to top in oklch, rgb(255 0 0 / 0) 79%, rgb(19 0 255 / 0.8), 29%, red)',
+    '93804a7b repeating-radial-gradient(circle closest-corner at right 5px bottom 25% in hsl, rgb(0 42 255 / 0), co' +
+    'lor(xyz 0.17 0.86 0.14))',
+    '4c146842 repeating-conic-gradient(at left, rgb(255 255 0) 39% 70%, rgb(251 0 255), rgb(255 0 3) 3% 77%)',
+    '8c96c69e linear-gradient(in hwb, rgb(0 0 0), rgb(223 209 201), 24%, rgb(255 255 0), 60%, rgb(167 9 157 / 0))',
+    '036acc89 radial-gradient(30% 40%, hsl(none 20% 71%) 4px, rgb(0 41 255) calc(14% + 3px), rgb(0 255 255 / 0.5))',
+    '74cd1651 conic-gradient(from 45deg at -10px 50%, hsl(26 88% 20%) 22% 59%, lch(37 60 179 / 0.7) -11deg)',
+    '92e7e5b7 linear-gradient(0deg, rgb(202 255 0), 62%, lch(6 127 241 / 0.7), color(srgb 0.1 0.09 0.01), hwb(19 43' +
+    '% 21%) 88%, rgb(0 255 0) 55%, 68%, rgb(255 255 0 / 0) 39%)',
+    '8e34cb36 radial-gradient(closest-side at right 5px bottom 25% in oklab, rgb(157 0 109 / 0.8), rgb(106 97 19 / ' +
+    '0) 81%)',
+    '072b7dac repeating-conic-gradient(from 45deg at 10px 25px in display-p3, rgb(0 0 255) calc(13% + -13deg), rgb(' +
+    '0 255 142), teal 4%)',
+    '9b8318a7 linear-gradient(to right in srgb-linear, currentcolor 25px, 77%, rgb(0 0 0 / 0.8))',
+    '7b59b9c9 radial-gradient(15px at -10px 50% in lch shorter hue, rgb(66 203 0), rgb(255 255 178 / 0), 54%, oklab' +
+    '(0.5 0.13 0.18))',
+    '8566a832 conic-gradient(from 45deg at right 5px bottom 25%, hsl(192 32% 8%), oklch(0.02 0.21 272) 48%)',
+    '07dd7f09 linear-gradient(to left in lab, hsl(333 13% 17%), rgb(255 186 0))',
+    '1bd30da2 repeating-radial-gradient(15px at 10px 25px, rgb(255 0 0 / 0), 76%, rgb(0 22 255) 109%)',
+    'b0824232 repeating-conic-gradient(from 248deg at right 5px bottom 25% in lch longer hue, rgb(0 0 255) 59%, rgb' +
+    '(255 255 206))',
+    '3ed48b3a repeating-linear-gradient(45deg in xyz-d65, rgb(80 0 255) 78%, rgb(255 128 243) 15%, rgb(0 255 255 / ' +
+    '0), rgb(255 0 255) 11%, rgb(156 255 255) 44%, 11%, rgb(244 0 0 / 0.5) 77%)',
+    '73e30e21 radial-gradient(ellipse, rgb(188 0 179), rgb(218 255 220) 38%, 74%, rgb(29 255 0) calc(42% + 17px), r' +
+    'gb(172 255 219), rgb(0 0 255) 97%, rgb(0 251 18 / 0.8) 88%)',
+    '490b5f6b conic-gradient(from -270deg at left in lch longer hue, rgb(194 220 255), rgb(44 0 40), rgb(44 255 255' +
+    ' / 0.8))',
+    'a10b07d3 repeating-linear-gradient(to left, rgb(0 0 0), rgb(255 0 255 / 0) -6%, rgb(255 255 0) 58%, 14%, hwb(2' +
+    '73 48% 52%) 44% 56%)',
+    '5b73c4f2 repeating-radial-gradient(circle at right 5px bottom 25%, rgb(0 255 0), rgb(255 0 255) 6%, rgb(255 25' +
+    '5 175 / 0), rgb(0 195 255), rgb(255 109 247), rgb(55 0 77) 64%)',
+    'ccfd3935 repeating-conic-gradient(at 10px 25px, rgb(255 157 255), 39%, rgb(0 91 77) 43%)',
+    '5335daec linear-gradient(90deg in lch longer hue, oklab(0.74 0.25 -0.21), rgb(0 255 200))',
+    '4cd7fbe4 radial-gradient(circle at -10px 50% in prophoto-rgb, lch(31 4 46 / 0.7) 42%, rgb(255 81 255) 69%)',
+    '6509b1b4 repeating-conic-gradient(from -185deg in srgb, rgb(255 255 164) 73%, rgb(60 44 0 / 0.5) 66%, rgb(0 25' +
+    '5 0) 30% 87%)',
+    '15c54a2e repeating-linear-gradient(to top left in a98-rgb, rgb(0 236 0 / 0.5) 46%, rgb(112 0 255 / 0.5) 3px)',
+    '5e7528cd radial-gradient(15px at calc(50% + 4px) top, rgb(0 255 0), rgb(49 226 255) 54%, rgb(0 255 98) 17% 96%' +
+    ', 86%, rgb(255 0 2 / 0.5) 2px)',
+    '4976d90a conic-gradient(from 45deg, rgb(5 0 8) 34%, rgb(0 198 0) 73%)',
+    'a15b728f linear-gradient(to left in srgb, rgb(0 43 255), 82%, rgb(19 255 0) 38%, rgb(255 252 255) 54%)',
+    '5a83122e radial-gradient(30% 40% at 30% 70%, lch(20 82 238 / 0.7), lch(56 106 275 / 0.7) 44% 95%, rgb(156 0 20' +
+    '2) 93%)',
+    'f4f75d10 conic-gradient(from 45deg at left, rgb(255 209 163), rgb(21 255 255) 20%, rgb(0 255 7), rgb(255 40 0)' +
+    ' 29%, rgb(0 0 255), rgb(255 255 50))',
+    '356265c1 repeating-linear-gradient(90deg in srgb-linear, rgb(255 0 63 / 0), rgb(255 255 154 / 0.8), rgb(255 25' +
+    '5 172) 111%, rgb(130 0 0) 116%)',
+    '64c0baa4 radial-gradient(30% 40% at 10px 25px in xyz-d65, rgb(183 0 108), rgb(0 255 208), rgb(255 255 255))',
+    '91179dc5 conic-gradient(from 162deg at -10px 50% in lch shorter hue, lch(12 none 244 / 0.7), 53%, rgb(0 44 151' +
+    '), rgb(0 0 0))',
+    '84e7c121 linear-gradient(270deg, rgb(0 150 0), rgb(102 252 113), rgb(255 255 0), 94%, hsl(286 82% 59%))',
+    'dce81143 radial-gradient(ellipse at 10px 25px in hsl, rgb(0 255 0) 45%, rgb(203 255 0 / 0.8), 31%, rgb(249 255' +
+    ' 255) 34% 64%)',
+    'ea3e6992 conic-gradient(from 251deg at calc(50% + 4px) top, rgb(236 175 0) 39%, rgb(0 255 255 / 0.8) -81deg)');

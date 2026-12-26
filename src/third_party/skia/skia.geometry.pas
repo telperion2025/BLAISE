@@ -94,7 +94,7 @@ function SkFindBisector(const A, B: TSkVector): TSkVector;
 
 implementation
 
-uses Math;
+uses Math, libm.singles;
 
 const
   kPi: Single = 3.14159265;
@@ -293,7 +293,7 @@ var Cosine: Single;
 begin
   Cosine := A.Dot(B) / Single(Sqrt(Single(A.Dot(A) * B.Dot(B))));
   Cosine := SkMax(SkMin(1, Cosine), -1);
-  Result := ArcCos(Double(Cosine));
+  Result := AcosF(Cosine);
 end;
 
 function SkFindBisector(const A, B: TSkVector): TSkVector;
@@ -562,14 +562,14 @@ begin
   begin
     { three of them }
     Temp := R / Single(Sqrt(Q3));
-    Theta := ArcCos(Double(SkPin(Temp, -1, 1)));
+    Theta := AcosF(SkPin(Temp, -1, 1));
     Neg2RootQ := Single(-2) * Single(Sqrt(Q));
     Temp := Theta / Single(3);
-    T[0] := SkPin(Neg2RootQ * Single(Cos(Double(Temp))) - Third, 0, 1);
+    T[0] := SkPin(Neg2RootQ * CosF(Temp) - Third, 0, 1);
     Temp := (Theta + Single(2) * kPi) / Single(3);
-    T[1] := SkPin(Neg2RootQ * Single(Cos(Double(Temp))) - Third, 0, 1);
+    T[1] := SkPin(Neg2RootQ * CosF(Temp) - Third, 0, 1);
     Temp := (Theta - Single(2) * kPi) / Single(3);
-    T[2] := SkPin(Neg2RootQ * Single(Cos(Double(Temp))) - Third, 0, 1);
+    T[2] := SkPin(Neg2RootQ * CosF(Temp) - Third, 0, 1);
     for I := 2 downto 1 do
       for J := 1 to I do
         if T[J] < T[J - 1] then
@@ -588,7 +588,7 @@ begin
     Exit;
   end;
   Root := Abs(R) + Single(Sqrt(R2MinusQ3));
-  Root := Power(Double(Root), Double(Single(0.3333333)));
+  Root := PowF(Root, 0.3333333);
   if R > 0 then Root := -Root;
   if Root <> 0 then Root := Root + Q / Root;
   T[0] := SkPin(Root - Third, 0, 1);

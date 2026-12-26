@@ -1,6 +1,7 @@
-{ skia_shapes_unittest - fills and strokes 1,200 random shapes, each of whose
-  cells has to come out as in Chromium 150's own picture of them, to the last
-  bit. The shapes and Chromium's answers come from tools/shapes.py.
+{ skia_shapes_unittest - fills and strokes 1,200 random shapes, and draws 300
+  gradients of CSS. Each of their cells has to come out as in Chromium 150's own
+  picture of them, to the last bit. The shapes and Chromium's answers come from
+  tools/shapes.py.
   Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit skia_shapes_unittest;
 
@@ -16,7 +17,8 @@ implementation
 uses
   SysUtils, blaise.testing, blaise.platform, zlib.zutil, skia.rect, skia.matrix, skia.rrect, skia.geometry,
   skia.color, skia.path, skia.pixmap, skia.aaclip, skia.raster_clip, skia.scan_hair, skia.stroke, skia.paint,
-  skia.draw;
+  skia.shader, skia.draw, gfx.geometry, blink.color, blink.gradient, blink.dom, blink.computed_style, blink.css_value,
+  blink.css_image_values, blink.css_gradient_image, layout_test_page;
 
 {$I skia_shapes_data.inc}
 
@@ -244,12 +246,41 @@ begin
     D.DrawPath(Path, Paint);
 end;
 
-procedure DrawPage(const Page: TSkPixmap; First: LongInt);
+var
+  Shaders: array[0..High(kGradients)] of ISkShader;
+
+procedure DrawShapes(const D: TSkDraw; const Clip: TSkRasterClip; First: LongInt);
+var I: LongInt;
+begin
+  for I := First to First + kShapesPerPage - 1 do
+    DrawShape(D, Clip, kShapes[I]);
+end;
+
+procedure DrawGradients(const D: TSkDraw; const Clip: TSkRasterClip; First: LongInt);
+var
+  I: LongInt;
+  Paint: TSkPaint;
+begin
+  Paint := Default(TSkPaint);
+  Paint.AntiAlias := True;
+  Paint.Dither := True;
+  Paint.Color.A := 1;
+  for I := 0 to High(kGradients) do
+  begin
+    Paint.Shader := Shaders[I];
+    D.DrawRect(TSkRect.MakeXYWH(I mod kColumns * kCell + 1, I div kColumns * kCell + 1, kCell - 2, kCell - 2), Paint);
+  end;
+end;
+
+type
+  TDrawCells = procedure(const D: TSkDraw; const Clip: TSkRasterClip; First: LongInt);
+
+procedure DrawPage(const Page: TSkPixmap; Draw: TDrawCells; First: LongInt);
 var
   Bitmap: TSkBitmap;
   D: TSkDraw;
   Clip: TSkRasterClip;
-  I, X, Y, Left, Top: LongInt;
+  X, Y, Left, Top: LongInt;
 begin
   Top := 0;
   while Top < kHeight - 2 do
@@ -263,8 +294,8 @@ begin
       D.Dst := Bitmap.Pixmap;
       D.CTM := TSkMatrix.Translate(-Left, -Top);
       Clip := TSkRasterClip.Make(D.Dst.Bounds);
-      for I := First to First + kShapesPerPage - 1 do
-        DrawShape(D, Clip, kShapes[I]);
+      D.Clip := @Clip;
+      Draw(D, Clip, First);
       for Y := Ord(Top > 0) to D.Dst.Height - 1 do
       begin
         X := Ord(Left > 0);
@@ -296,6 +327,11 @@ begin
     end;
 end;
 
+procedure CheckCell(const Page: TSkPixmap; Cell: LongInt; const Line: AnsiString);
+begin
+  EXPECT_TRUE(LowerCase(IntToHex(CellCrc(Page, Cell), 8)) = Copy(Line, 1, 8), Line);
+end;
+
 procedure SameAsChromium;
 var
   Page: TSkBitmap;
@@ -305,16 +341,55 @@ begin
   First := 0;
   while First < Length(kShapes) do
   begin
-    DrawPage(Page.Pixmap, First);
+    DrawPage(Page.Pixmap, DrawShapes, First);
     for I := 0 to kShapesPerPage - 1 do
-      EXPECT_TRUE(LowerCase(IntToHex(CellCrc(Page.Pixmap, I), 8)) = Copy(kShapes[First + I], 1, 8),
-        kShapes[First + I]);
+      CheckCell(Page.Pixmap, I, kShapes[First + I]);
     Inc(First, kShapesPerPage);
+  end;
+end;
+
+procedure GradientsSameAsChromium;
+var
+  Page: TSkBitmap;
+  Html: UnicodeString;
+  I, X, Y: LongInt;
+  Style: TComputedStyle;
+  Value: TCSSValue;
+  Gradient: TGradient;
+begin
+  Html := '<body style="color:#0a7">';
+  for I := 0 to High(kGradients) do
+    Html := Html + '<div id="g' + UnicodeString(IntToStr(I)) + '" style="background:' +
+      UnicodeString(Copy(kGradients[I], 10, MaxInt)) + '"></div>';
+  LoadPage(Html);
+  for I := 0 to High(kGradients) do
+  begin
+    X := I mod kColumns * kCell + 1;
+    Y := I div kColumns * kCell + 1;
+    Style := TComputedStyle(GetElementById('g' + UnicodeString(IntToStr(I))).Style);
+    Value := Style.BackgroundImage;
+    if Value is TCSSValueList then
+      Value := TCSSValueList(Value)[0];
+    Shaders[I] := nil;
+    EXPECT_TRUE(Value is TCSSGradientValue, kGradients[I]);
+    if not (Value is TCSSGradientValue) then
+      Exit;
+    Gradient := CreateCSSGradient(TCSSGradientValue(Value), TSizeF.Create(kCell - 2, kCell - 2), Style.CurrentColor, 1);
+    Shaders[I] := Gradient.CreateShader(TSkMatrix.Translate(X, Y));
+    Gradient.Free;
+  end;
+  Page.Allocate(kWidth, kHeight);
+  DrawPage(Page.Pixmap, DrawGradients, 0);
+  for I := 0 to High(kGradients) do
+  begin
+    CheckCell(Page.Pixmap, I, kGradients[I]);
+    Shaders[I] := nil;
   end;
 end;
 
 procedure RegisterTests;
 begin
+  TEST('SkiaShapesTest', 'GradientsSameAsChromium', GradientsSameAsChromium);
   TEST('SkiaShapesTest', 'SameAsChromium', SameAsChromium);
 end;
 

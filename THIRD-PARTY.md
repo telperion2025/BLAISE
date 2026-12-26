@@ -114,10 +114,22 @@ Shapes are drawn as Skia's own software drawing does it, of the same commit and 
 | `src/third_party/skia/skia.stroke.pas` | `include/core/SkStrokeRec.h`, `src/core/SkStroke.*`, `SkStrokerPriv.*`, `SkStrokeRec.cpp` |
 | `src/third_party/skia/skia.path_measure.pas` | `include/core/SkContourMeasure.h`, `SkPathMeasure.h`, `src/core/SkContourMeasure.cpp`, `SkPathMeasure.cpp` |
 | `src/third_party/skia/skia.dash.pas` | `src/utils/SkDashPath.cpp`, `src/effects/SkDashPathEffect.cpp` |
-| `src/third_party/skia/skia.paint.pas` | `include/core/SkPaint.h`, `SkBlendMode.h`, `src/core/SkPaint.cpp`, `SkBlendMode.cpp` |
+| `src/third_party/skia/skia.blend_mode.pas` | `include/core/SkBlendMode.h`, `src/core/SkBlendMode.cpp` |
+| `src/third_party/skia/skia.paint.pas` | `include/core/SkPaint.h`, `src/core/SkPaint.cpp` |
+| `src/third_party/skia/skia.raster_pipeline.pas`, `skia.raster_pipeline_high.pas`, `skia.raster_pipeline_low.pas` | `src/core/SkRasterPipeline.*`, `SkRasterPipelineOpList.h`, `SkRasterPipelineOpContexts.h`, `src/opts/SkRasterPipeline_opts.h` |
+| `src/third_party/skia/skia.color_space.pas` | `include/core/SkColorSpace.h`, `src/core/SkColorSpace.cpp`, `SkColorSpaceXformSteps.*` |
+| `src/third_party/skia/skia.shader.pas` | `src/shaders/SkShaderBase.*`, `SkColorShader.cpp`, `SkEmptyShader.cpp`, `SkLocalMatrixShader.*` |
+| `src/third_party/skia/skia.gradient.pas` | `include/effects/SkGradient.h`, `src/shaders/gradients/` |
+| `src/third_party/skia/skia.pipeline_blitter.pas` | `src/core/SkRasterPipelineBlitter.cpp` |
 | `src/third_party/skia/skia.draw.pas` | `src/core/SkDraw.*`, `SkDrawProcs.h`, `SkPathUtils.cpp`, `SkBlitter.cpp` |
 | `tests/skia_path_unittest.pas` | `tests/PathTest.cpp`, `PathMeasureTest.cpp`, `DashPathEffectTest.cpp`, `GeometryTest.cpp` |
 | `tests/skia_aaclip_unittest.pas` | `tests/AAClipTest.cpp` |
+
+The sines, powers and so on of single numbers are the same to the last bit as those of the GNU C library, on which Chromium runs under Linux: they are of [Arm's optimized-routines](https://github.com/ARM-software/optimized-routines) v24.01 under the MIT licence, Sun's fdlibm as it is in [glibc](https://sourceware.org/glibc/) 2.39, and one of glibc itself under LGPL 2.1 or later: `licences/libm.txt`.
+
+| File here | From there |
+| --- | --- |
+| `src/third_party/libm/libm.singles.pas` | `math/powf.c`, `logf.c`, `sinf.c`, `cosf.c`, `sincosf.h` and their tables; glibc's `sysdeps/ieee754/flt-32/s_atanf.c`, `e_atan2f.c`, `e_acosf.c`, `k_tanf.c`, `s_tanf.c`, `s_cbrtf.c` |
 
 The compressed fonts of web pages are unpacked as by [woff2](https://github.com/google/woff2), of which Chromium has a copy, under the MIT licence: `licences/woff2.txt`. Every font of a page is looked through as by the [OpenType Sanitizer](https://github.com/khaledhosny/ots), commit 46bea987, under a BSD licence: `licences/ots.txt`.
 
@@ -197,6 +209,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `platform/geometry/blink.layout_unit.pas` | `platform/geometry/layout_unit.h`, `.cc`. BSD |
 | `platform/geometry/blink.length.pas` | `platform/geometry/length.h`, `.cc`, `calculation_value.h`, `.cc`, `calculation_expression_node.h`, `.cc`, `evaluation_input.h`, `color_channel_keyword.h`. LGPL 2 |
 | `platform/graphics/blink.color.pas`, `blink.color_names.inc` | `platform/graphics/color.h`, `.cc`; the names are made by `tools/css.py` from `platform/color_data.gperf`. BSD: `licences/blink-apple.txt` |
+| `platform/graphics/blink.gradient.pas` | `platform/graphics/gradient.h`, `.cc`. BSD: `licences/blink-apple.txt` |
 | `core/css/blink.css_length_resolver.pas` | `css_length_resolver.h`, `.cc`, `css_value_clamping_utils.h`, `.cc`, and the units of `css_primitive_value.h`, `.cc`. LGPL 2, BSD |
 | `core/css/blink.css_value.pas` | `css_value.h`, `.cc`, `css_identifier_value.*`, `css_custom_ident_value.*`, `css_string_value.*`, `css_value_list.*`, `css_value_pair.*`, `css_function_value.h`, `css_inherited_value.*` and the like, `css_value_pool.h`. LGPL 2 |
 | `core/css/blink.css_primitive_value.pas` | `css_primitive_value.h`, `.cc`, `css_numeric_literal_value.*`, `css_math_function_value.*`, `css_math_expression_node.*`, `css_math_operator.*`. LGPL 2, BSD |
@@ -205,6 +218,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/css/blink.css_color_value.pas` | `css/css_color.*`, `css_unresolved_color_value.*`, `css_relative_color_value.*`, `css_color_mix_value.*`, `css_contrast_color_value.*`, `css_initial_color_value.*`, `css_light_dark_value_pair.*`, `color_function.h` and `properties/css_color_function_parser.*`. BSD |
 | `core/css/blink.css_grid_values.pas` | `css/css_bracketed_value_list.*`, `css_grid_auto_repeat_value.*`, `css_grid_integer_repeat_value.*` and `css_grid_template_areas_value.*`. BSD: `licences/blink-apple.txt` |
 | `core/css/blink.css_image_values.pas` | `css/css_url_data.*`, `css_uri_value.*`, `css_image_value.*`, `css_cursor_image_value.*`, `css_image_set_value.*`, `css_image_set_option_value.*`, `css_image_set_type_value.*`, `css_crossfade_value.*`, `css_image_generator_value.*` and `css_gradient_value.*`. LGPL 2 |
+| `core/css/blink.css_gradient_image.pas` | `css/css_gradient_value.cc`. BSD: `licences/blink-apple.txt` |
 | `core/css/blink.css_property_value.pas` | `css/css_property_value.h`, `css_pending_system_font_value.*` and `css_initial_value.*`. LGPL 2 |
 | `core/css/blink.css_syntax_definition.pas` | `css/css_syntax_component.h`, `css/css_syntax_definition.*`, `css/css_syntax_string_parser.*` and `css/css_attr_type.*`. BSD |
 | `core/css/blink.css_unparsed_values.pas` | `css/css_variable_data.*`, `css/css_unparsed_declaration_value.*`, `css/css_pending_substitution_value.*`, `css/css_invalid_variable_value.*` and `css/css_cyclic_variable_value.*`. BSD |

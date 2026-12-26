@@ -51,10 +51,14 @@ type
     class function MakeAll(ScaleX, SkewX, TransX, SkewY, ScaleY, TransY, Persp0, Persp1,
       Persp2: Single): TSkMatrix; static;
     class function Translate(DX, DY: Single): TSkMatrix; static;
-    class function Scale(SX, SY: Single): TSkMatrix; static;
+    class function Scale(SX, SY: Single): TSkMatrix; overload; static;
     class function ScaleTranslate(SX, SY, TX, TY: Single): TSkMatrix; static;
-    class function SinCos(Sine, Cosine: Single): TSkMatrix; static;
-    class function RotateDeg(Degrees: Single): TSkMatrix; static;
+    class function SinCos(Sine, Cosine: Single): TSkMatrix; overload; static;
+    class function RotateDeg(Degrees: Single): TSkMatrix; overload; static;
+    { these leave the point Center where it is }
+    class function Scale(SX, SY: Single; const Center: TSkPoint): TSkMatrix; overload; static;
+    class function SinCos(Sine, Cosine: Single; const Center: TSkPoint): TSkMatrix; overload; static;
+    class function RotateDeg(Degrees: Single; const Center: TSkPoint): TSkMatrix; overload; static;
     { A after B: what B makes of a point, A works on }
     class function Concat(const A, B: TSkMatrix): TSkMatrix; static;
     class function RectToRect(const Src, Dst: TSkRect; Fit: TSkScaleToFit;
@@ -114,7 +118,7 @@ function SkComputeResScaleForStroking(const M: TSkMatrix): Single;
 
 implementation
 
-uses Math;
+uses Math, libm.singles;
 
 const
   { nothing nearer to the eye than this is seen }
@@ -215,16 +219,42 @@ begin
   Result := MakeAll(Cosine, -Sine, 0, Sine, Cosine, 0, 0, 0, 1);
 end;
 
-class function TSkMatrix.RotateDeg(Degrees: Single): TSkMatrix;
-var Radians, S, C: Single;
+procedure SinCosDeg(Degrees: Single; out S, C: Single);
+var Radians: Single;
 begin
   Radians := Degrees * Single(Single(3.14159265) / Single(180));
-  S := Sin(Double(Radians));
-  C := Cos(Double(Radians));
+  S := SinF(Radians);
+  C := CosF(Radians);
   { a quarter turn is to be exact }
   if SkNearlyZero(S, 1 / 65536) then S := 0;
   if SkNearlyZero(C, 1 / 65536) then C := 0;
+end;
+
+class function TSkMatrix.RotateDeg(Degrees: Single): TSkMatrix;
+var S, C: Single;
+begin
+  SinCosDeg(Degrees, S, C);
   Result := SinCos(S, C);
+end;
+
+class function TSkMatrix.Scale(SX, SY: Single; const Center: TSkPoint): TSkMatrix;
+begin
+  Result := ScaleTranslate(SX, SY, Center.X - SX * Center.X, Center.Y - SY * Center.Y);
+end;
+
+class function TSkMatrix.SinCos(Sine, Cosine: Single; const Center: TSkPoint): TSkMatrix;
+var Rest: Single;
+begin
+  Rest := Single(1) - Cosine;
+  Result := MakeAll(Cosine, -Sine, Sine * Center.Y + Rest * Center.X,
+    Sine, Cosine, -Sine * Center.X + Rest * Center.Y, 0, 0, 1);
+end;
+
+class function TSkMatrix.RotateDeg(Degrees: Single; const Center: TSkPoint): TSkMatrix;
+var S, C: Single;
+begin
+  SinCosDeg(Degrees, S, C);
+  Result := SinCos(S, C, Center);
 end;
 
 class function TSkMatrix.Concat(const A, B: TSkMatrix): TSkMatrix;

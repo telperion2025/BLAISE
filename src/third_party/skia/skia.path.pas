@@ -242,7 +242,7 @@ function SkPerspectiveClip(const Path: TSkPath; const M: TSkMatrix; out Clipped:
 
 implementation
 
-uses Math, skia.edge_clipper;
+uses Math, libm.singles, skia.edge_clipper;
 
 const
   kRoot2Over2: Single = 0.707106781;
@@ -1999,26 +1999,16 @@ const
   kSinCosNearlyZero: Single = 1 / 65536;
   kPi: Single = 3.14159265;
 
-function SinOf(X: Single): Single; inline;
-begin
-  Result := Sin(Double(X));
-end;
-
-function CosOf(X: Single): Single; inline;
-begin
-  Result := Cos(Double(X));
-end;
-
 function SinSnapToZero(X: Single): Single;
 begin
-  Result := SinOf(X);
+  Result := SinF(X);
   if Abs(Result) <= kSinCosNearlyZero then
     Result := 0;
 end;
 
 function CosSnapToZero(X: Single): Single;
 begin
-  Result := CosOf(X);
+  Result := CosF(X);
   if Abs(Result) <= kSinCosNearlyZero then
     Result := 0;
 end;
@@ -2094,8 +2084,8 @@ begin
   if StartV = StopV then
   begin
     EndAngle := ToRadians(StartAngle + SweepAngle);
-    Single_.SetXY(Oval.CenterX + Oval.Width / 2 * CosOf(EndAngle),
-      Oval.CenterY + Oval.Height / 2 * SinOf(EndAngle));
+    Single_.SetXY(Oval.CenterX + Oval.Width / 2 * CosF(EndAngle),
+      Oval.CenterY + Oval.Height / 2 * SinF(EndAngle));
     AddFirst(Single_);
     Exit;
   end;
@@ -2204,8 +2194,8 @@ begin
   Center.Offset(-Delta.Y, Delta.X);
   U[0] := U[0] - Center;
   U[1] := U[1] - Center;
-  Theta1 := ArcTan2(Double(U[0].Y), Double(U[0].X));
-  Theta2 := ArcTan2(Double(U[1].Y), Double(U[1].X));
+  Theta1 := Atan2F(U[0].Y, U[0].X);
+  Theta2 := Atan2F(U[1].Y, U[1].X);
   ThetaArc := Theta2 - Theta1;
   if (ThetaArc < 0) and (Sweep = kSkPathCW) then
     ThetaArc := ThetaArc + kPi * 2
@@ -2222,11 +2212,11 @@ begin
   { a third of a circle at most }
   Segments := SkCeilToInt(Abs(ThetaArc / (2 * kPi / 3)));
   ThetaWidth := ThetaArc / Segments;
-  T := Tan(Double(Single(0.5) * ThetaWidth));
+  T := TanF(Single(0.5) * ThetaWidth);
   if not SkIsFinite(T) then
     Exit;
   StartTheta := Theta1;
-  W := Sqrt(Single(0.5) + CosOf(ThetaWidth) * Single(0.5));
+  W := Sqrt(Single(0.5) + CosF(ThetaWidth) * Single(0.5));
   { a quarter of a circle between whole numbers is to have whole numbers }
   ExpectIntegers := SkNearlyZero(kPi / 2 - Abs(ThetaWidth)) and IsWhole(RX) and IsWhole(RY) and
     IsWhole(EndPoint.X) and IsWhole(EndPoint.Y);
