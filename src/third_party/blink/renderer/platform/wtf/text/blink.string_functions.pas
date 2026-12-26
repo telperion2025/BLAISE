@@ -12,6 +12,8 @@ unit blink.string_functions;
 
 interface
 
+uses base.strings.string_view;
+
 const
   kReplacementCharacter = WideChar($FFFD);
 
@@ -54,9 +56,18 @@ function ContainsIgnoringAsciiCase(const S, Part: UnicodeString): Boolean;
 procedure AppendCodePoint(var S: UnicodeString; C: LongInt);
 { the character of Unicode at I, which goes on to the next }
 function NextCodePoint(const S: UnicodeString; var I: SizeInt): LongInt;
+{ the one at I, counted from 0. The second half of a pair is a character by itself }
+function CodePointAt(const Text: TStringView16; I: SizeInt): LongInt;
+{ the first and the second half of a pair, and the character that both are }
+function IsLead(C: LongInt): Boolean; inline;
+function IsTrail(C: LongInt): Boolean; inline;
+function Supplementary(Lead, Trail: LongInt): LongInt; inline;
 
 { String::Number: so many digits of it that count, no zeros at the end }
 function NumberToText(Value: Double; Precision: LongInt = 6): UnicodeString;
+
+{ no character is above U+00FF }
+function IsLatin1Text(const Text: TStringView16): Boolean;
 
 implementation
 
@@ -250,9 +261,39 @@ begin
   end;
 end;
 
+function IsLead(C: LongInt): Boolean;
+begin
+  Result := C and $FFFFFC00 = $D800;
+end;
+
+function IsTrail(C: LongInt): Boolean;
+begin
+  Result := C and $FFFFFC00 = $DC00;
+end;
+
+function Supplementary(Lead, Trail: LongInt): LongInt;
+begin
+  Result := (Lead - $D800) shl 10 + (Trail - $DC00) + $10000;
+end;
+
+function CodePointAt(const Text: TStringView16; I: SizeInt): LongInt;
+begin
+  Result := Ord(Text.Data[I]);
+  if IsLead(Result) and (I + 1 < Text.Len) and IsTrail(Ord(Text.Data[I + 1])) then
+    Result := Supplementary(Result, Ord(Text.Data[I + 1]));
+end;
+
 function NumberToText(Value: Double; Precision: LongInt): UnicodeString;
 begin
   Result := UnicodeString(NumberToPrecisionString(Value, Precision));
+end;
+
+function IsLatin1Text(const Text: TStringView16): Boolean;
+var I: LongInt;
+begin
+  for I := 0 to Text.Len - 1 do
+    if Text.Data[I] > #$FF then Exit(False);
+  Result := True;
 end;
 
 end.

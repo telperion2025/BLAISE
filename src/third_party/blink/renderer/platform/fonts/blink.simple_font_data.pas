@@ -1,0 +1,1076 @@
+{ blink.simple_font_data - one font in one size: its letters, their widths, and
+  its measures. After Chromium 150's third_party/blink/renderer/platform/fonts/
+  simple_font_data.cc, font_platform_data.cc, font_metrics.cc, font_data.h,
+  custom_font_data.h, shaping/harfbuzz_face.cc, shaping/harfbuzz_font_data.h,
+  shaping/variation_selector_mode.cc, skia/skia_text_metrics.cc,
+  opentype/open_type_vertical_data.cc, opentype/open_type_baseline_metrics.cc
+  and opentype/color_table_lookup.cc. Copyright (C) 2005, 2008, 2010 Apple
+  Inc., 2006 Alexey Proskuryakov, 2006-2013 Google Inc., 2011-2025 The Chromium
+  Authors, 2012 Koji Ishii; Pascal version copyright (c) 2026 telperion2025.
+  BSD licence, see LICENSE.
+
+  What is different here:
+  - These classes know each other, so they share a unit.
+  - Letters are always placed at fractions of pixels, and hinting is off, as in
+    Chromium on Linux when it tests itself. So the table VDMX is not read.
+  - HasSpaceInLigaturesOrKerning is missing; only a canvas asks for it.
+    GlyphForMathCharacter will come with MathML.
+  - How the Chinese and Japanese punctuation of a font looks is worked out by
+    blink.han_kerning, which puts itself in OnHanKerningData. }
+unit blink.simple_font_data;
+
+{$mode delphi}{$H+}{$pointermath on}{$excessprecision off}{$Q-}{$R-}
+
+interface
+
+uses base.memory.scoped_refptr, gfx.geometry, blink.heap, blink.optional, blink.layout_unit, blink.layout_locale,
+  blink.character, blink.unicode_range_set, blink.font_description, blink.font_metrics, skia.typeface, skia.font,
+  harfbuzz.layout;
+
+const
+  { a font has the character, but not in the form that the selector behind it asks for }
+  kUnmatchedVSGlyphId = $FFFFFFFF;
+
+type
+  TGlyph = TSkGlyphID;
+
+  TVariationSelectorMode = (kUseSpecifiedVariationSelector, kIgnoreVariationSelector, kForceVariationSelector15,
+    kForceVariationSelector16, kUseUnicodeDefaultPresentation);
+
+  { widths and heights for vertical text }
+  TOpenTypeVerticalData = class
+  private
+    FAdvanceWidths, FAdvanceHeights: TArray<Word>;
+    FTopSideBearings: TArray<SmallInt>;
+    FOriginGlyphs: TArray<Word>;
+    FOrigins: TArray<SmallInt>;
+    FDefaultOriginY: SmallInt;
+    FSizePerUnit, FAscentFallback: Single;
+    FHeightFallback: LongInt;
+    procedure LoadMetrics(Typeface: TSkTypeface);
+  public
+    constructor Create(Typeface: TSkTypeface);
+    procedure SetScaleAndFallbackMetrics(SizePerUnit, Ascent: Single; Height: LongInt);
+    function AdvanceHeight(Glyph: TGlyph): Single;
+    { from the origin for vertical text to that for horizontal text }
+    procedure GetVerticalTranslation(const Font: TSkFont; Glyph: TGlyph; out X, Y: Single);
+  end;
+
+  { what HarfBuzz asks about the glyphs of a typeface. It serves all sizes, one after the other }
+  THarfBuzzFont = class(THbFont)
+  private
+    FFont: TSkFont;
+    FRangeSet: TUnicodeRangeSet;
+    FSizePerUnit, FAscentFallback, FHeightFallback: Single;
+    FVerticalData: TOpenTypeVerticalData;
+    { 0: not known, 1: none, 2: it has pictures with colours }
+    FColorTables: Byte;
+    function Lookup(C, Selector: LongWord; out Glyph: LongWord): Boolean;
+    function HasColorTable: Boolean;
+    function VerticalData: TOpenTypeVerticalData;
+  public
+    destructor Destroy; override;
+    function NominalGlyph(C: LongWord; out Glyph: LongWord): Boolean; override;
+    function VariationGlyph(C, Selector: LongWord; out Glyph: LongWord): Boolean; override;
+    function GlyphHAdvance(Glyph: LongWord): LongInt; override;
+    function GlyphVAdvance(Glyph: LongWord): LongInt; override;
+    function GlyphVOrigin(Glyph: LongWord; out X, Y: LongInt): Boolean; override;
+    function GlyphExtents(Glyph: LongWord; out Extents: THbGlyphExtents): Boolean; override;
+  end;
+
+  { one for each typeface }
+  THarfBuzzFontData = class(TGarbageCollected)
+  private
+    FTypeface: scoped_refptr<TSkTypeface>;
+    FFace: THbFace;
+    FFont: THarfBuzzFont;
+  public
+    constructor Create(Typeface: TSkTypeface);
+    destructor Destroy; override;
+    procedure Trace(Visitor: TVisitor); override;
+  end;
+
+  TFontPlatformData = class;
+
+  THarfBuzzFace = class(TGarbageCollected)
+  private
+    FPlatformData: TFontPlatformData;
+    FData: THarfBuzzFontData;
+  public
+    constructor Create(PlatformData: TFontPlatformData);
+    procedure Trace(Visitor: TVisitor); override;
+    { it is only good until the next one is asked for. RangeSet may be nil }
+    function GetScaledFont(RangeSet: TUnicodeRangeSet; IsVertical: Boolean; SpecifiedSize: Single): THbFont; overload;
+    function GetScaledFont: THbFont; overload;
+    { 0 if there is none }
+    function GlyphForCharacter(C: LongInt): TGlyph;
+    function GlyphForVariation(C, Selector: LongInt): LongWord;
+    { good until another size of the typeface is asked for }
+    function VerticalData: TOpenTypeVerticalData;
+    { of the plan with which to shape }
+    function Face: THbFace;
+  end;
+
+  { a typeface in a size, and what is done to it }
+  TFontPlatformData = class(TGarbageCollected)
+  private
+    FTypeface: scoped_refptr<TSkTypeface>;
+    FFamily: UnicodeString;
+    FSize: Single;
+    FSyntheticBold, FSyntheticItalic: Boolean;
+    FTextRendering: TTextRenderingMode;
+    FOrientation: TFontOrientation;
+    FResolvedFeatures: TResolvedFontFeatures;
+    FHarfBuzzFace: THarfBuzzFace;
+    function GetTypeface: TSkTypeface; inline;
+  public
+    constructor Create(ATypeface: TSkTypeface; const Family: UnicodeString; ASize: Single; ASyntheticBold,
+      ASyntheticItalic: Boolean; ATextRendering: TTextRenderingMode; const Features: TResolvedFontFeatures;
+      AnOrientation: TFontOrientation = kFontHorizontal);
+    { the same in another size }
+    constructor CreateScaled(Source: TFontPlatformData; ASize: Single);
+    procedure Trace(Visitor: TVisitor); override;
+    { as the font calls itself }
+    function FontFamilyName: UnicodeString;
+    function GetHarfBuzzFace: THarfBuzzFace;
+    function IsVerticalAnyUpright: Boolean;
+    function IsVerticalNonCJKUpright: Boolean;
+    function FontContainsCharacter(C: LongInt): Boolean;
+    function CreateSkFont: TSkFont;
+    function IsEqual(Other: TFontPlatformData): Boolean;
+    function GetHash: LongWord;
+    property Typeface: TSkTypeface read GetTypeface;
+    property Size: Single read FSize;
+    { change it only in one that nobody else has yet }
+    property SyntheticBold: Boolean read FSyntheticBold write FSyntheticBold;
+    property SyntheticItalic: Boolean read FSyntheticItalic write FSyntheticItalic;
+    property TextRendering: TTextRenderingMode read FTextRendering;
+    property Orientation: TFontOrientation read FOrientation;
+    property ResolvedFeatures: TResolvedFontFeatures read FResolvedFeatures;
+  end;
+
+  { where a font from an @font-face stands }
+  TCustomFontData = class(TGarbageCollected)
+  public
+    procedure BeginLoadIfNeeded; virtual;
+    function IsLoading: Boolean; virtual;
+    function IsLoadingFallback: Boolean; virtual;
+    function ShouldSkipDrawing: Boolean; virtual;
+    function IsPendingDataUrl: Boolean; virtual;
+  end;
+
+  TSimpleFontData = class;
+
+  { one font, or several for different characters }
+  TFontData = class(TGarbageCollected)
+  public
+    function FontDataForCharacter(C: LongInt): TSimpleFontData; virtual; abstract;
+    function IsCustomFont: Boolean; virtual; abstract;
+    function IsLoading: Boolean; virtual; abstract;
+    function IsLoadingFallback: Boolean; virtual; abstract;
+    function IsSegmented: Boolean; virtual; abstract;
+    function ShouldSkipDrawing: Boolean; virtual; abstract;
+  end;
+
+  { what an @font-face says instead of the font, as parts of the size }
+  TFontMetricsOverride = record
+    Ascent, Descent, LineGap: TOptional<Single>;
+    class function None: TFontMetricsOverride; static;
+    class operator Equal(const A, B: TFontMetricsOverride): Boolean;
+  end;
+
+  TFontVerticalPositionType = (kTextTop, kTextBottom, kTopOfEmHeight, kBottomOfEmHeight);
+
+  { how the punctuation of a font sits in its square }
+  THanKerningFontData = record
+    HasAlternateSpacing, HasContextualSpacing, IsQuoteFullwidth: Boolean;
+    TypeForDot, TypeForColon, TypeForSemicolon: THanKerningCharType;
+  end;
+
+  TSimpleFontData = class(TFontData)
+  private type
+    THanKerningCacheEntry = record
+      Locale: TLayoutLocale;
+      IsHorizontal: Boolean;
+      Data: THanKerningFontData;
+    end;
+  private
+    FFontMetrics: TFontMetrics;
+    FMaxCharWidth, FAvgCharWidth: Single;
+    FPlatformData: TFontPlatformData;
+    FFont: TSkFont;
+    FSpaceGlyph, FZeroGlyph: TGlyph;
+    FSpaceWidth: Single;
+    FSmallCaps, FEmphasisMark: TSimpleFontData;
+    FCustomFontData: TCustomFontData;
+    FHasIdeographicWidth, FHasIdeographicHeight: Boolean;
+    FIdeographicWidth, FIdeographicHeight: TOptional<Single>;
+    FHanKerningCache: array[0..1] of THanKerningCacheEntry;
+    FNormalizedTypo: TFontHeight;
+    procedure PlatformInit(SubpixelAscentDescent: Boolean; const MetricsOverride: TFontMetricsOverride);
+    procedure PlatformGlyphInit;
+    function CreateScaledFontData(const Description: TFontDescription; Factor: Single): TSimpleFontData;
+    procedure ComputeNormalizedTypoAscentAndDescent;
+    function TrySetNormalizedTypoAscentAndDescent(Ascent, Descent: Single): Boolean;
+    function ZeroInlineSize: Single;
+  public
+    { what has been shaped in it; only blink.shape_cache knows what it is }
+    ShapeCache: TGarbageCollected;
+    constructor Create(PlatformData: TFontPlatformData; CustomData: TCustomFontData = nil); overload;
+    constructor Create(PlatformData: TFontPlatformData; CustomData: TCustomFontData; SubpixelAscentDescent: Boolean;
+      const MetricsOverride: TFontMetricsOverride); overload;
+    procedure Trace(Visitor: TVisitor); override;
+    function FontDataForCharacter(C: LongInt): TSimpleFontData; override;
+    function IsCustomFont: Boolean; override;
+    function IsLoading: Boolean; override;
+    function IsLoadingFallback: Boolean; override;
+    function IsSegmented: Boolean; override;
+    function ShouldSkipDrawing: Boolean; override;
+    function IsPendingDataUrlCustomFont: Boolean;
+
+    { smaller ones, for small capitals and for the marks of text-emphasis }
+    function SmallCapsFontData(const Description: TFontDescription): TSimpleFontData;
+    function EmphasisMarkFontData(const Description: TFontDescription): TSimpleFontData;
+    function MetricsOverriddenFontData(const MetricsOverride: TFontMetricsOverride): TSimpleFontData;
+
+    function GlyphForCharacter(C: LongInt): TGlyph;
+    function WidthForGlyph(Glyph: TGlyph): Single;
+    { in whole pixels around it, unless the font is very big }
+    function BoundsForGlyph(Glyph: TGlyph): TRectF;
+    function PreciseBoundsForGlyph(Glyph: TGlyph): TRectF;
+
+    { a square letter such as U+6C34, along the line }
+    function IdeographicInlineSize: TOptional<Single>;
+    function IdeographicAdvanceWidth: TOptional<Single>;
+    function IdeographicAdvanceHeight: TOptional<Single>;
+    { what text-autospace adds }
+    function TextAutoSpaceInlineSize: Single;
+    { ascent and descent of the letters without what is around them: together they are the size }
+    function NormalizedTypoAscentAndDescent(Baseline: TFontBaseline = kAlphabeticBaseline): TFontHeight;
+    function NormalizedTypoAscent(Baseline: TFontBaseline = kAlphabeticBaseline): TLayoutUnit;
+    function NormalizedTypoDescent(Baseline: TFontBaseline = kAlphabeticBaseline): TLayoutUnit;
+    function VerticalPosition(Position: TFontVerticalPositionType; Baseline: TFontBaseline): TLayoutUnit;
+    function InternalLeading: Single;
+    function HanKerningData(Locale: TLayoutLocale; IsHorizontal: Boolean): THanKerningFontData;
+
+    property PlatformData: TFontPlatformData read FPlatformData;
+    property FontMetrics: TFontMetrics read FFontMetrics;
+    property SkFont: TSkFont read FFont;
+    property CustomFontData: TCustomFontData read FCustomFontData;
+    property MaxCharWidth: Single read FMaxCharWidth;
+    property AvgCharWidth: Single read FAvgCharWidth;
+    property SpaceWidth: Single read FSpaceWidth;
+    property SpaceGlyph: TGlyph read FSpaceGlyph;
+    property ZeroGlyph: TGlyph read FZeroGlyph;
+  end;
+
+var
+  { while text is shaped: what to make of the selectors for pictures }
+  VariationSelectorMode: TVariationSelectorMode = kUseSpecifiedVariationSelector;
+  OnHanKerningData: procedure(Font: TSimpleFontData; Locale: TLayoutLocale; IsHorizontal: Boolean;
+    out Data: THanKerningFontData);
+
+function GetVariationSelectorModeFromFontVariantEmoji(Emoji: TFontVariantEmoji): TVariationSelectorMode;
+function IsLineOverSide(Position: TFontVerticalPositionType): Boolean; inline;
+procedure AscentDescentWithHacks(const Font: TSkFont; SubpixelAscentDescent: Boolean;
+  const MetricsOverride: TFontMetricsOverride; out Ascent, Descent: Single);
+function TypefaceHasAnySupportedColorTable(Typeface: TSkTypeface): Boolean;
+{ with 16 bits after the point }
+function SkiaScalarToHarfBuzzPosition(Value: Single): LongInt;
+
+implementation
+
+uses Math, base.numerics.safe_conversions, skrifa.font_data, harfbuzz.unicode, harfbuzz.base;
+
+const
+  kSmallCapsFontSizeMultiplier: Single = 0.7;
+  kEmphasisMarkFontSizeMultiplier: Single = 0.5;
+  kCjkWaterCharacter = $6C34;
+
+type
+  { a table of a font file }
+  TTable = skrifa.font_data.TFontData;
+
+  { FontGlobalContext: what is kept as long as the program runs }
+  TFontGlobalContext = class(TGarbageCollected)
+    { by the numbers of the typefaces; nil where there is none any more }
+    HarfBuzzFonts: array of THarfBuzzFontData;
+    procedure Trace(Visitor: TVisitor); override;
+  end;
+
+var
+  GlobalContext: TPersistent<TFontGlobalContext>;
+
+procedure TFontGlobalContext.Trace(Visitor: TVisitor);
+var I: SizeInt;
+begin
+  for I := 0 to High(HarfBuzzFonts) do Visitor.TraceWeak(HarfBuzzFonts[I]);
+end;
+
+function GetHarfBuzzFontData(Typeface: TSkTypeface): THarfBuzzFontData;
+var Context: TFontGlobalContext; ID: SizeInt;
+begin
+  if GlobalContext.Obj = nil then GlobalContext.Obj := TFontGlobalContext.Create;
+  Context := GlobalContext.Obj;
+  ID := Typeface.UniqueID;
+  if ID >= Length(Context.HarfBuzzFonts) then SetLength(Context.HarfBuzzFonts, ID + ID div 2 + 8);
+  Result := Context.HarfBuzzFonts[ID];
+  if Result <> nil then Exit;
+  Result := THarfBuzzFontData.Create(Typeface);
+  Context.HarfBuzzFonts[ID] := Result;
+end;
+
+function GetVariationSelectorModeFromFontVariantEmoji(Emoji: TFontVariantEmoji): TVariationSelectorMode;
+begin
+  case Emoji of
+    kTextVariantEmoji: Result := kForceVariationSelector15;
+    kEmojiVariantEmoji: Result := kForceVariationSelector16;
+    kUnicodeVariantEmoji: Result := kUseUnicodeDefaultPresentation;
+    else Result := kUseSpecifiedVariationSelector;
+  end;
+end;
+
+function IsLineOverSide(Position: TFontVerticalPositionType): Boolean;
+begin
+  Result := Position in [kTextTop, kTopOfEmHeight];
+end;
+
+function SkiaScalarToHarfBuzzPosition(Value: Single): LongInt;
+begin
+  Result := saturated_cast<LongInt>(Value * Single(65536));
+end;
+
+function TypefaceHasAnySupportedColorTable(Typeface: TSkTypeface): Boolean;
+
+  function Has(const Name: AnsiString): Boolean;
+  begin
+    Result := not Typeface.Table(Name).IsEmpty;
+  end;
+
+begin
+  Result := (Typeface <> nil) and (Has('sbix') or (Has('CPAL') and Has('COLR')) or (Has('CBDT') and Has('CBLC')));
+end;
+
+function RoundToWhole(Value: Single): Single;
+begin
+  Result := ClampFloor(Value + Double(0.5));
+end;
+
+procedure AscentDescentWithHacks(const Font: TSkFont; SubpixelAscentDescent: Boolean;
+  const MetricsOverride: TFontMetricsOverride; out Ascent, Descent: Single);
+var Metrics: TSkFontMetrics;
+begin
+  Metrics := Font.Metrics;
+  if MetricsOverride.Ascent.HasValue then Metrics.Ascent := -Font.Size * MetricsOverride.Ascent.Value;
+  if MetricsOverride.Descent.HasValue then Metrics.Descent := Font.Size * MetricsOverride.Descent.Value;
+  { for very small fonts, whose rounded heights would be too far off }
+  if SubpixelAscentDescent and ((-Metrics.Ascent < 3) or (-Metrics.Ascent + Metrics.Descent < 2)) then
+  begin
+    Ascent := -Metrics.Ascent;
+    Descent := Metrics.Descent;
+    Exit;
+  end;
+  Ascent := RoundToWhole(-Metrics.Ascent);
+  Descent := RoundToWhole(Metrics.Descent);
+  { rounding down cuts letters off at the bottom, so one pixel moves there from above }
+  if (Descent < Metrics.Descent) and (Ascent >= 1) then
+  begin
+    Descent := Descent + 1;
+    Ascent := Ascent - 1;
+  end;
+end;
+
+{ TOpenTypeVerticalData }
+
+constructor TOpenTypeVerticalData.Create(Typeface: TSkTypeface);
+begin
+  inherited Create;
+  LoadMetrics(Typeface);
+end;
+
+procedure TOpenTypeVerticalData.LoadMetrics(Typeface: TSkTypeface);
+var Header, Metrics, Origins: TTable; Count, I, Extra: LongInt;
+begin
+  Header := Typeface.Table('hhea');
+  if Header.Size < 36 then Exit;
+  Count := Header.U16(34);
+  Metrics := Typeface.Table('hmtx');
+  if (Count = 0) or (Metrics.Size < Count * 4) then Exit;
+  SetLength(FAdvanceWidths, Count);
+  for I := 0 to Count - 1 do FAdvanceWidths[I] := Metrics.U16(4 * I);
+
+  Header := Typeface.Table('vhea');
+  if Header.Size < 36 then Exit;
+  Count := Header.U16(34);
+  if Count = 0 then Exit;
+  { in fonts with outlines as PostScript has them }
+  Origins := Typeface.Table('VORG');
+  if (Origins.Size >= 8) and (Origins.Size >= 8 + 4 * Origins.U16(6)) then
+  begin
+    FDefaultOriginY := Origins.I16(4);
+    I := Origins.U16(6);
+    if I = 0 then
+    begin
+      FOriginGlyphs := [0];
+      FOrigins := [FDefaultOriginY];
+    end
+    else
+    begin
+      SetLength(FOriginGlyphs, I);
+      SetLength(FOrigins, I);
+      for I := 0 to High(FOrigins) do
+      begin
+        FOriginGlyphs[I] := Origins.U16(8 + 4 * I);
+        FOrigins[I] := Origins.I16(10 + 4 * I);
+      end;
+    end;
+  end;
+
+  Metrics := Typeface.Table('vmtx');
+  if Metrics.Size < Count * 4 then Exit;
+  SetLength(FAdvanceHeights, Count);
+  for I := 0 to Count - 1 do FAdvanceHeights[I] := Metrics.U16(4 * I);
+  if FOrigins <> nil then Exit;
+  Extra := Metrics.Size - 4 * Count;
+  if Odd(Extra) then Exit;
+  SetLength(FTopSideBearings, Count + Extra div 2);
+  for I := 0 to Count - 1 do FTopSideBearings[I] := Metrics.I16(4 * I + 2);
+  for I := 0 to Extra div 2 - 1 do FTopSideBearings[Count + I] := Metrics.I16(4 * Count + 2 * I);
+end;
+
+procedure TOpenTypeVerticalData.SetScaleAndFallbackMetrics(SizePerUnit, Ascent: Single; Height: LongInt);
+begin
+  FSizePerUnit := SizePerUnit;
+  FAscentFallback := Ascent;
+  FHeightFallback := Height;
+end;
+
+function TOpenTypeVerticalData.AdvanceHeight(Glyph: TGlyph): Single;
+begin
+  if FAdvanceHeights = nil then Exit(FHeightFallback);
+  Result := FAdvanceHeights[Min(Glyph, High(FAdvanceHeights))] * FSizePerUnit;
+end;
+
+procedure TOpenTypeVerticalData.GetVerticalTranslation(const Font: TSkFont; Glyph: TGlyph; out X, Y: Single);
+var I: LongInt;
+begin
+  X := 0;
+  if FAdvanceWidths <> nil then
+    X := -Single(FAdvanceWidths[Min(Glyph, High(FAdvanceWidths))] * FSizePerUnit) / 2;
+  if FOrigins <> nil then
+  begin
+    if Glyph <> 0 then
+      for I := 0 to High(FOriginGlyphs) do
+        if FOriginGlyphs[I] = Glyph then
+        begin
+          Y := -FOrigins[I] * FSizePerUnit;
+          Exit;
+        end;
+    Y := -FDefaultOriginY * FSizePerUnit;
+  end
+  else if FTopSideBearings <> nil then
+    Y := Font.Bounds(Glyph).Y - Single(FTopSideBearings[Min(Glyph, High(FTopSideBearings))] * FSizePerUnit)
+  else Y := -FAscentFallback;
+end;
+
+{ THarfBuzzFont }
+
+destructor THarfBuzzFont.Destroy;
+begin
+  FVerticalData.Free;
+  inherited Destroy;
+end;
+
+function THarfBuzzFont.HasColorTable: Boolean;
+begin
+  if FColorTables = 0 then
+    if TypefaceHasAnySupportedColorTable(FFont.Typeface.Get) then FColorTables := 2 else FColorTables := 1;
+  Result := FColorTables = 2;
+end;
+
+function THarfBuzzFont.VerticalData: TOpenTypeVerticalData;
+begin
+  if FVerticalData = nil then FVerticalData := TOpenTypeVerticalData.Create(FFont.Typeface.Get);
+  FVerticalData.SetScaleAndFallbackMetrics(FSizePerUnit, FAscentFallback, Trunc(FHeightFallback));
+  Result := FVerticalData;
+end;
+
+function THarfBuzzFont.Lookup(C, Selector: LongWord; out Glyph: LongWord): Boolean;
+var IsSequence, Consider, WantsText, WantsEmoji: Boolean;
+begin
+  Glyph := 0;
+  if (FRangeSet <> nil) and not FRangeSet.Contains(C) then Exit(False);
+  { HarfBuzz hides them as it does spaces }
+  if (C = kLineSeparatorCharacter) or (C = kParagraphSeparatorCharacter) then C := kSpaceCharacter;
+
+  IsSequence := (VariationSelectorMode <> kIgnoreVariationSelector) and (Selector <> 0)
+    and IsUnicodeVariationSelector(Selector) and IsVariationSequence(C, Selector);
+  Consider := IsSequence or (VariationSelectorMode >= kForceVariationSelector15) and IsEmoji(C);
+  if not Consider then
+    if Selector = 0 then Exit(inherited NominalGlyph(C, Glyph))
+    else Exit(inherited VariationGlyph(C, Selector, Glyph));
+
+  if not IsSequence then
+    if (VariationSelectorMode = kForceVariationSelector15)
+      or (VariationSelectorMode = kUseUnicodeDefaultPresentation) and IsEmojiTextDefault(C) then
+      Selector := kVariationSelector15Character
+    else if (VariationSelectorMode = kForceVariationSelector16)
+      or (VariationSelectorMode = kUseUnicodeDefaultPresentation) and IsEmojiEmojiDefault(C) then
+      Selector := kVariationSelector16Character;
+  WantsText := Selector = kVariationSelector15Character;
+  WantsEmoji := Selector = kVariationSelector16Character;
+  if inherited VariationGlyph(C, Selector, Glyph) then Exit(True);
+
+  Result := inherited NominalGlyph(C, Glyph);
+  if not Result then Exit;
+  { the character without the selector will do only where it looks as asked for }
+  if WantsText or WantsEmoji then
+  begin
+    if HasColorTable = WantsText then Glyph := kUnmatchedVSGlyphId;
+  end
+  else Glyph := kUnmatchedVSGlyphId;
+end;
+
+function THarfBuzzFont.NominalGlyph(C: LongWord; out Glyph: LongWord): Boolean;
+begin
+  Result := Lookup(C, 0, Glyph);
+end;
+
+function THarfBuzzFont.VariationGlyph(C, Selector: LongWord; out Glyph: LongWord): Boolean;
+begin
+  Result := Lookup(C, Selector, Glyph);
+end;
+
+function THarfBuzzFont.GlyphHAdvance(Glyph: LongWord): LongInt;
+begin
+  if Glyph = kUnmatchedVSGlyphId then Exit(0);
+  Result := SkiaScalarToHarfBuzzPosition(FFont.Width(Glyph));
+end;
+
+function THarfBuzzFont.GlyphVAdvance(Glyph: LongWord): LongInt;
+begin
+  Result := SkiaScalarToHarfBuzzPosition(-VerticalData.AdvanceHeight(Glyph));
+end;
+
+function THarfBuzzFont.GlyphVOrigin(Glyph: LongWord; out X, Y: LongInt): Boolean;
+var DX, DY: Single;
+begin
+  VerticalData.GetVerticalTranslation(FFont, Glyph, DX, DY);
+  X := SkiaScalarToHarfBuzzPosition(-DX);
+  Y := SkiaScalarToHarfBuzzPosition(-DY);
+  Result := True;
+end;
+
+function THarfBuzzFont.GlyphExtents(Glyph: LongWord; out Extents: THbGlyphExtents): Boolean;
+var R: TRectF;
+begin
+  Extents := Default(THbGlyphExtents);
+  Result := True;
+  if Glyph = kUnmatchedVSGlyphId then Exit;
+  R := FFont.Bounds(Glyph);
+  Extents.XBearing := SkiaScalarToHarfBuzzPosition(R.X);
+  Extents.YBearing := SkiaScalarToHarfBuzzPosition(-R.Y);
+  Extents.Width := SkiaScalarToHarfBuzzPosition(R.Width);
+  Extents.Height := SkiaScalarToHarfBuzzPosition(-R.Height);
+end;
+
+{ THarfBuzzFontData }
+
+constructor THarfBuzzFontData.Create(Typeface: TSkTypeface);
+begin
+  inherited Create;
+  FTypeface.Assign(Typeface);
+  FFace := THbFace.Create(Typeface.Font);
+  FFont := THarfBuzzFont.Create(FFace);
+  FFont.FFont := TSkFont.Create(Typeface, 0);
+end;
+
+destructor THarfBuzzFontData.Destroy;
+begin
+  FFont.Free;
+  FFace.Free;
+  inherited Destroy;
+end;
+
+procedure THarfBuzzFontData.Trace(Visitor: TVisitor);
+begin
+  Visitor.Trace(FFont.FRangeSet);
+end;
+
+{ THarfBuzzFace }
+
+constructor THarfBuzzFace.Create(PlatformData: TFontPlatformData);
+begin
+  inherited Create;
+  FPlatformData := PlatformData;
+  FData := GetHarfBuzzFontData(PlatformData.Typeface);
+end;
+
+procedure THarfBuzzFace.Trace(Visitor: TVisitor);
+begin
+  Visitor.Trace(FPlatformData);
+  Visitor.Trace(FData);
+end;
+
+function THarfBuzzFace.GetScaledFont(RangeSet: TUnicodeRangeSet; IsVertical: Boolean; SpecifiedSize: Single): THbFont;
+var Font: THarfBuzzFont; Scale: LongInt; Ascent, Descent: Single;
+begin
+  Font := FData.FFont;
+  Font.FRangeSet := RangeSet;
+  Font.FFont := FPlatformData.CreateSkFont;
+  if IsVertical then
+  begin
+    AscentDescentWithHacks(Font.FFont, False, TFontMetricsOverride.None, Ascent, Descent);
+    Font.FAscentFallback := Ascent;
+    Font.FHeightFallback := LRoundF(Ascent) + LRoundF(Descent);
+    Font.FSizePerUnit := FPlatformData.Size / Max(1, Font.Face.UnitsPerEm);
+  end;
+  Scale := SkiaScalarToHarfBuzzPosition(FPlatformData.Size);
+  Font.SetScale(Scale, Scale);
+  Result := Font;
+end;
+
+function THarfBuzzFace.GetScaledFont: THbFont;
+begin
+  Result := GetScaledFont(nil, False, FPlatformData.Size);
+end;
+
+function THarfBuzzFace.GlyphForCharacter(C: LongInt): TGlyph;
+var Glyph: LongWord;
+begin
+  FData.FFont.NominalGlyph(C, Glyph);
+  Result := TGlyph(Glyph);
+end;
+
+function THarfBuzzFace.GlyphForVariation(C, Selector: LongInt): LongWord;
+begin
+  FData.FFont.VariationGlyph(C, Selector, Result);
+end;
+
+function THarfBuzzFace.VerticalData: TOpenTypeVerticalData;
+begin
+  GetScaledFont(FData.FFont.FRangeSet, True, FPlatformData.Size);
+  Result := FData.FFont.VerticalData;
+end;
+
+function THarfBuzzFace.Face: THbFace;
+begin
+  Result := FData.FFace;
+end;
+
+{ TFontPlatformData }
+
+constructor TFontPlatformData.Create(ATypeface: TSkTypeface; const Family: UnicodeString; ASize: Single;
+  ASyntheticBold, ASyntheticItalic: Boolean; ATextRendering: TTextRenderingMode; const Features: TResolvedFontFeatures;
+  AnOrientation: TFontOrientation);
+begin
+  inherited Create;
+  FTypeface.Assign(ATypeface);
+  FFamily := Family;
+  FSize := ASize;
+  FSyntheticBold := ASyntheticBold;
+  FSyntheticItalic := ASyntheticItalic;
+  FTextRendering := ATextRendering;
+  FResolvedFeatures := Features;
+  FOrientation := AnOrientation;
+end;
+
+constructor TFontPlatformData.CreateScaled(Source: TFontPlatformData; ASize: Single);
+begin
+  Create(Source.Typeface, Source.FFamily, ASize, Source.FSyntheticBold, Source.FSyntheticItalic,
+    Source.FTextRendering, Source.FResolvedFeatures, Source.FOrientation);
+end;
+
+procedure TFontPlatformData.Trace(Visitor: TVisitor);
+begin
+  Visitor.Trace(FHarfBuzzFace);
+end;
+
+function TFontPlatformData.GetTypeface: TSkTypeface;
+begin
+  Result := FTypeface.Get;
+end;
+
+function TFontPlatformData.FontFamilyName: UnicodeString;
+var Name: UnicodeString;
+begin
+  for Name in Typeface.FamilyNames do
+    if Name <> '' then Exit(Name);
+  Result := '';
+end;
+
+function TFontPlatformData.GetHarfBuzzFace: THarfBuzzFace;
+begin
+  if FHarfBuzzFace = nil then FHarfBuzzFace := THarfBuzzFace.Create(Self);
+  Result := FHarfBuzzFace;
+end;
+
+function TFontPlatformData.IsVerticalAnyUpright: Boolean;
+begin
+  Result := blink.font_description.IsVerticalAnyUpright(FOrientation);
+end;
+
+function TFontPlatformData.IsVerticalNonCJKUpright: Boolean;
+begin
+  Result := FOrientation = kFontVerticalUpright;
+end;
+
+function TFontPlatformData.FontContainsCharacter(C: LongInt): Boolean;
+begin
+  Result := Typeface.UnicharToGlyph(C) <> 0;
+end;
+
+function TFontPlatformData.CreateSkFont: TSkFont;
+var S: Single;
+begin
+  S := FSize;
+  if S < 0 then S := 12;
+  Result := TSkFont.Create(Typeface, S);
+  Result.Embolden := FSyntheticBold;
+  if FSyntheticItalic then Result.SkewX := -0.25;
+end;
+
+function TFontPlatformData.IsEqual(Other: TFontPlatformData): Boolean;
+var I: SizeInt;
+begin
+  Result := (Typeface = Other.Typeface) and (FSize = Other.FSize) and (FSyntheticBold = Other.FSyntheticBold)
+    and (FSyntheticItalic = Other.FSyntheticItalic) and (FTextRendering = Other.FTextRendering)
+    and (FOrientation = Other.FOrientation) and (Length(FResolvedFeatures) = Length(Other.FResolvedFeatures));
+  if not Result then Exit;
+  for I := 0 to High(FResolvedFeatures) do
+    if (FResolvedFeatures[I].Tag <> Other.FResolvedFeatures[I].Tag)
+      or (FResolvedFeatures[I].Value <> Other.FResolvedFeatures[I].Value) then Exit(False);
+end;
+
+function TFontPlatformData.GetHash: LongWord;
+begin
+  Result := Typeface.UniqueID xor (LongWord($01010101) * LongWord(Ord(FOrientation) shl 2
+    or Ord(FSyntheticBold) shl 1 or Ord(FSyntheticItalic))) xor PLongWord(@FSize)^;
+end;
+
+{ TCustomFontData }
+
+procedure TCustomFontData.BeginLoadIfNeeded;
+begin
+end;
+
+function TCustomFontData.IsLoading: Boolean;
+begin
+  Result := False;
+end;
+
+function TCustomFontData.IsLoadingFallback: Boolean;
+begin
+  Result := False;
+end;
+
+function TCustomFontData.ShouldSkipDrawing: Boolean;
+begin
+  Result := False;
+end;
+
+function TCustomFontData.IsPendingDataUrl: Boolean;
+begin
+  Result := False;
+end;
+
+{ TFontMetricsOverride }
+
+class function TFontMetricsOverride.None: TFontMetricsOverride;
+begin
+  Result.Ascent.Reset;
+  Result.Descent.Reset;
+  Result.LineGap.Reset;
+end;
+
+class operator TFontMetricsOverride.Equal(const A, B: TFontMetricsOverride): Boolean;
+begin
+  Result := (A.Ascent = B.Ascent) and (A.Descent = B.Descent) and (A.LineGap = B.LineGap);
+end;
+
+{ TSimpleFontData }
+
+constructor TSimpleFontData.Create(PlatformData: TFontPlatformData; CustomData: TCustomFontData);
+begin
+  Create(PlatformData, CustomData, False, TFontMetricsOverride.None);
+end;
+
+constructor TSimpleFontData.Create(PlatformData: TFontPlatformData; CustomData: TCustomFontData;
+  SubpixelAscentDescent: Boolean; const MetricsOverride: TFontMetricsOverride);
+begin
+  inherited Create;
+  FPlatformData := PlatformData;
+  FCustomFontData := CustomData;
+  FFont := PlatformData.CreateSkFont;
+  PlatformInit(SubpixelAscentDescent, MetricsOverride);
+  PlatformGlyphInit;
+end;
+
+procedure TSimpleFontData.Trace(Visitor: TVisitor);
+begin
+  Visitor.Trace(FPlatformData);
+  Visitor.Trace(ShapeCache);
+  Visitor.Trace(FSmallCaps);
+  Visitor.Trace(FEmphasisMark);
+  Visitor.Trace(FCustomFontData);
+end;
+
+procedure TSimpleFontData.PlatformInit(SubpixelAscentDescent: Boolean; const MetricsOverride: TFontMetricsOverride);
+var Metrics: TSkFontMetrics; Ascent, Descent, XHeight, LineGap: Single; Glyph: TGlyph;
+
+  function Baseline(const Name: AnsiString): TOptional<Single>;
+  var Position: LongInt;
+  begin
+    if HbOtLayoutGetBaseline(FPlatformData.GetHarfBuzzFace.GetScaledFont, HbTag(Name),
+      IsVerticalBaseline(FPlatformData.Orientation), HbTag('DFLT'), Position) then
+      Result := Single(Position) * Single(1 / 65536)
+    else Result.Reset;
+  end;
+
+begin
+  if FPlatformData.Size = 0 then Exit;
+  Metrics := FFont.Metrics;
+  AscentDescentWithHacks(FFont, SubpixelAscentDescent, MetricsOverride, Ascent, Descent);
+  FFontMetrics.FloatAscent := Ascent;
+  FFontMetrics.FloatDescent := Descent;
+  FFontMetrics.CapHeight := Metrics.CapHeight;
+  if Metrics.HasUnderline then
+  begin
+    FFontMetrics.UnderlinePosition := Metrics.UnderlinePosition;
+    FFontMetrics.UnderlineThickness := Metrics.UnderlineThickness;
+  end;
+  if Metrics.XHeight <> 0 then
+  begin
+    XHeight := Metrics.XHeight;
+    FFontMetrics.XHeight := XHeight;
+  end
+  else
+  begin
+    { as good a guess as any, from Times New Roman and Helvetica }
+    XHeight := Ascent * Double(0.56);
+    FFontMetrics.XHeight := XHeight;
+    FFontMetrics.SetHasXHeight(False);
+  end;
+  if MetricsOverride.LineGap.HasValue then LineGap := MetricsOverride.LineGap.Value * FPlatformData.Size
+  else LineGap := Metrics.Leading;
+  FFontMetrics.SetLineGap(LineGap);
+  FFontMetrics.SetLineSpacing(LRoundF(Ascent) + LRoundF(Descent) + LRoundF(LineGap));
+
+  FMaxCharWidth := RoundToWhole(Metrics.XMax - Metrics.XMin);
+  FAvgCharWidth := Metrics.AvgCharWidth;
+  if FAvgCharWidth = 0 then
+  begin
+    Glyph := GlyphForCharacter(Ord('x'));
+    if Glyph <> 0 then FAvgCharWidth := WidthForGlyph(Glyph) else FAvgCharWidth := XHeight;
+  end;
+  FFontMetrics.IdeographicBaseline := Baseline('ideo');
+  FFontMetrics.AlphabeticBaseline := Baseline('romn');
+  FFontMetrics.HangingBaseline := Baseline('hang');
+end;
+
+procedure TSimpleFontData.PlatformGlyphInit;
+begin
+  if FPlatformData.Typeface.GlyphCount = 0 then Exit;
+  FSpaceGlyph := GlyphForCharacter(kSpaceCharacter);
+  FSpaceWidth := WidthForGlyph(FSpaceGlyph);
+  FZeroGlyph := GlyphForCharacter(Ord('0'));
+  FFontMetrics.ZeroWidth := ZeroInlineSize;
+end;
+
+function TSimpleFontData.ZeroInlineSize: Single;
+begin
+  if FZeroGlyph <> 0 then
+    if FPlatformData.Orientation <> kFontVerticalUpright then Result := WidthForGlyph(FZeroGlyph)
+    else Result := FPlatformData.GetHarfBuzzFace.VerticalData.AdvanceHeight(FZeroGlyph)
+  else if FPlatformData.IsVerticalNonCJKUpright then Result := FFont.Size
+  else Result := FFont.Size * Single(0.5);
+end;
+
+function TSimpleFontData.FontDataForCharacter(C: LongInt): TSimpleFontData;
+begin
+  Result := Self;
+end;
+
+function TSimpleFontData.IsCustomFont: Boolean;
+begin
+  Result := FCustomFontData <> nil;
+end;
+
+function TSimpleFontData.IsLoading: Boolean;
+begin
+  Result := (FCustomFontData <> nil) and FCustomFontData.IsLoading;
+end;
+
+function TSimpleFontData.IsLoadingFallback: Boolean;
+begin
+  Result := (FCustomFontData <> nil) and FCustomFontData.IsLoadingFallback;
+end;
+
+function TSimpleFontData.IsSegmented: Boolean;
+begin
+  Result := False;
+end;
+
+function TSimpleFontData.ShouldSkipDrawing: Boolean;
+begin
+  Result := (FCustomFontData <> nil) and FCustomFontData.ShouldSkipDrawing;
+end;
+
+function TSimpleFontData.IsPendingDataUrlCustomFont: Boolean;
+begin
+  Result := (FCustomFontData <> nil) and FCustomFontData.IsPendingDataUrl;
+end;
+
+function TSimpleFontData.CreateScaledFontData(const Description: TFontDescription; Factor: Single): TSimpleFontData;
+var Custom: TCustomFontData;
+begin
+  if IsCustomFont then Custom := TCustomFontData.Create else Custom := nil;
+  Result := TSimpleFontData.Create(TFontPlatformData.CreateScaled(FPlatformData,
+    LRoundF(Description.ComputedSize * Factor)), Custom);
+end;
+
+function TSimpleFontData.SmallCapsFontData(const Description: TFontDescription): TSimpleFontData;
+begin
+  if FSmallCaps = nil then FSmallCaps := CreateScaledFontData(Description, kSmallCapsFontSizeMultiplier);
+  Result := FSmallCaps;
+end;
+
+function TSimpleFontData.EmphasisMarkFontData(const Description: TFontDescription): TSimpleFontData;
+begin
+  if FEmphasisMark = nil then FEmphasisMark := CreateScaledFontData(Description, kEmphasisMarkFontSizeMultiplier);
+  Result := FEmphasisMark;
+end;
+
+function TSimpleFontData.MetricsOverriddenFontData(const MetricsOverride: TFontMetricsOverride): TSimpleFontData;
+begin
+  Result := TSimpleFontData.Create(FPlatformData, FCustomFontData, False, MetricsOverride);
+end;
+
+function TSimpleFontData.GlyphForCharacter(C: LongInt): TGlyph;
+begin
+  Result := FPlatformData.GetHarfBuzzFace.GlyphForCharacter(C);
+end;
+
+function TSimpleFontData.WidthForGlyph(Glyph: TGlyph): Single;
+begin
+  if FPlatformData.Size = 0 then Result := 0 else Result := FFont.Width(Glyph);
+end;
+
+function TSimpleFontData.BoundsForGlyph(Glyph: TGlyph): TRectF;
+begin
+  if FPlatformData.Size = 0 then Result := Default(TRectF) else Result := FFont.Bounds(Glyph);
+end;
+
+function TSimpleFontData.PreciseBoundsForGlyph(Glyph: TGlyph): TRectF;
+begin
+  if FPlatformData.Size = 0 then Result := Default(TRectF) else Result := FFont.PathBounds(Glyph);
+end;
+
+function TSimpleFontData.IdeographicAdvanceWidth: TOptional<Single>;
+var Glyph: TGlyph;
+begin
+  if not FHasIdeographicWidth then
+  begin
+    FHasIdeographicWidth := True;
+    Glyph := GlyphForCharacter(kCjkWaterCharacter);
+    if Glyph <> 0 then FIdeographicWidth := WidthForGlyph(Glyph);
+  end;
+  Result := FIdeographicWidth;
+end;
+
+function TSimpleFontData.IdeographicAdvanceHeight: TOptional<Single>;
+var Glyph: TGlyph;
+begin
+  if not FHasIdeographicHeight then
+  begin
+    FHasIdeographicHeight := True;
+    Glyph := GlyphForCharacter(kCjkWaterCharacter);
+    if Glyph <> 0 then FIdeographicHeight := FPlatformData.GetHarfBuzzFace.VerticalData.AdvanceHeight(Glyph);
+  end;
+  Result := FIdeographicHeight;
+end;
+
+function TSimpleFontData.IdeographicInlineSize: TOptional<Single>;
+begin
+  if FPlatformData.Orientation <> kFontVerticalUpright then Result := IdeographicAdvanceWidth
+  else Result := IdeographicAdvanceHeight;
+end;
+
+function TSimpleFontData.TextAutoSpaceInlineSize: Single;
+begin
+  Result := IdeographicInlineSize.ValueOr(FPlatformData.Size) / 8;
+end;
+
+function TSimpleFontData.TrySetNormalizedTypoAscentAndDescent(Ascent, Descent: Single): Boolean;
+var Height, Em: Single; Normalized: TLayoutUnit;
+begin
+  Height := Ascent + Descent;
+  if (Height <= 0) or (Ascent < 0) or (Ascent > Height) then Exit(False);
+  Em := FPlatformData.Size;
+  Normalized := TLayoutUnit.FromFloatRound(Ascent * Em / Height);
+  FNormalizedTypo := TFontHeight.Create(Normalized, TLayoutUnit.FromFloatRound(Em) - Normalized);
+  Result := True;
+end;
+
+procedure TSimpleFontData.ComputeNormalizedTypoAscentAndDescent;
+var Table: TTable;
+begin
+  Table := FPlatformData.Typeface.Table('OS/2');
+  if Table.Has(68, 4) and (Table.I16(68) > 0)
+    and TrySetNormalizedTypoAscentAndDescent(Table.I16(68), -Table.I16(70)) then Exit;
+  TrySetNormalizedTypoAscentAndDescent(FFontMetrics.FloatAscent, FFontMetrics.FloatDescent);
+end;
+
+function TSimpleFontData.NormalizedTypoAscentAndDescent(Baseline: TFontBaseline): TFontHeight;
+var Height: TLayoutUnit;
+begin
+  if Baseline = kAlphabeticBaseline then
+  begin
+    if FNormalizedTypo.Ascent.IsZero then ComputeNormalizedTypoAscentAndDescent;
+    Exit(FNormalizedTypo);
+  end;
+  Height := TLayoutUnit.FromFloatRound(FPlatformData.Size);
+  Result := TFontHeight.Create(Height - Height / 2, Height / 2);
+end;
+
+function TSimpleFontData.NormalizedTypoAscent(Baseline: TFontBaseline): TLayoutUnit;
+begin
+  Result := NormalizedTypoAscentAndDescent(Baseline).Ascent;
+end;
+
+function TSimpleFontData.NormalizedTypoDescent(Baseline: TFontBaseline): TLayoutUnit;
+begin
+  Result := NormalizedTypoAscentAndDescent(Baseline).Descent;
+end;
+
+function TSimpleFontData.VerticalPosition(Position: TFontVerticalPositionType; Baseline: TFontBaseline): TLayoutUnit;
+begin
+  case Position of
+    kTextTop: Result := LayoutUnit(FFontMetrics.AscentTo(Baseline));
+    kTextBottom: Result := LayoutUnit(-FFontMetrics.DescentTo(Baseline));
+    kTopOfEmHeight: Result := NormalizedTypoAscent(Baseline);
+    else Result := -NormalizedTypoDescent(Baseline);
+  end;
+end;
+
+function TSimpleFontData.InternalLeading: Single;
+begin
+  Result := FFontMetrics.FloatHeight - FPlatformData.Size;
+end;
+
+function TSimpleFontData.HanKerningData(Locale: TLayoutLocale; IsHorizontal: Boolean): THanKerningFontData;
+var I: LongInt; Entry: THanKerningCacheEntry;
+begin
+  for I := 0 to High(FHanKerningCache) do
+    if (FHanKerningCache[I].Locale = Locale) and (FHanKerningCache[I].IsHorizontal = IsHorizontal) then
+      Exit(FHanKerningCache[I].Data);
+  Entry.Locale := Locale;
+  Entry.IsHorizontal := IsHorizontal;
+  Entry.Data := Default(THanKerningFontData);
+  if Assigned(OnHanKerningData) then OnHanKerningData(Self, Locale, IsHorizontal, Entry.Data);
+  FHanKerningCache[1] := FHanKerningCache[0];
+  FHanKerningCache[0] := Entry;
+  Result := Entry.Data;
+end;
+
+end.

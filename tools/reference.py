@@ -73,13 +73,17 @@ def fonts():
 
 
 def font_settings(cache):
-    """what fontconfig is to read: Chromium's own for its tests, and SMOOTHING"""
+    """what fontconfig is to read: Chromium's own for its tests, the order in
+    tests/fonts.txt, as it would otherwise depend on this computer, and SMOOTHING"""
     text = upstream(TEST_FONTS).read_text()
     for old, new in (('/fontconfig_caches', cache), ('/test_fonts', str(fonts())), ('</fontconfig>', SMOOTHING)):
         if text.count(old) != 1:
             sys.exit(f'reference.py: {TEST_FONTS} has not one {old}')
         text = text.replace(old, new)
-    return text
+    lines = [l.split('\t') for l in open(TOP / 'tests/fonts.txt') if l.startswith('font\t')]
+    names = dict.fromkeys(l[2].strip() for l in lines)
+    order = ''.join(f'<edit name="family" mode="append_last"><string>{n}</string></edit>' for n in names)
+    return text.replace('</fontconfig>', f'<match target="pattern">{order}</match></fontconfig>')
 
 
 def pixels(png):
@@ -138,7 +142,8 @@ class Chromium:
             os.dup2(b, 4)
         self.p = subprocess.Popen(
             [exe, '--remote-debugging-pipe', '--no-sandbox', '--disable-gpu', '--hide-scrollbars',
-             '--force-device-scale-factor=1', '--disable-lcd-text', f'--user-data-dir={self.home.name}', 'about:blank'],
+             '--force-device-scale-factor=1', '--disable-lcd-text', '--font-render-hinting=none',
+             f'--user-data-dir={self.home.name}', 'about:blank'],
             preexec_fn=pipes, close_fds=False, env={**os.environ, 'FONTCONFIG_FILE': settings}, stderr=subprocess.DEVNULL)
         os.close(toread)
         os.close(towrite)

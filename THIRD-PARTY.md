@@ -52,6 +52,7 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `tests/time_unittest.pas`, `pr_time_unittest.pas` | those of the same names in `base/time/` | BSD |
 | `tests/base64_unittest.pas`, `hash_unittest.pas`, `pickle_unittest.pas`, `rand_util_unittest.pas`, `token_unittest.pas`, `unguessable_token_unittest.pas` | those of the same names in `base/` and `base/hash/` | BSD |
 | `tests/url_parse_unittest.pas`, `url_canon_unittest.pas`, `url_canon_icu_unittest.pas`, `url_util_unittest.pas`, `scheme_host_port_unittest.pas`, `origin_unittest.pas`, `gurl_unittest.pas` | those of the same names in `url/`, `origin_abstract_tests.h` and `gurl_abstract_tests.h` | BSD |
+| `src/ui/gfx/geometry/gfx.geometry.pas` | `ui/gfx/geometry/point*`, `vector2d*`, `size*`, `rect*`, `insets*`, `outsets*` | BSD |
 | `src/ui/gfx/gfx.color_conversions.pas` | `ui/gfx/color_conversions.*` | BSD |
 | `tests/utils_unittest.pas`, `compression_utils_unittest.pas` | `third_party/zlib/contrib/tests/utils_unittest.cc`, `third_party/zlib/google/compression_utils_unittest.cc` | BSD |
 | `tests/infcover.pas` | `third_party/zlib/contrib/tests/infcover.cc` | zlib's |
@@ -84,6 +85,14 @@ Letters are read from fonts by [skrifa](https://github.com/googlefonts/fontation
 | `src/third_party/skrifa/skrifa.font.pas` | `skrifa/src/charmap.rs`, `metrics.rs`, `read-fonts/src/lib.rs`, `tables/cmap.rs`, `hmtx.rs` |
 | `src/third_party/skrifa/skrifa.outline.pas` | `skrifa/src/outline/glyf/`, `outline/path.rs`, `read-fonts/src/tables/glyf.rs` |
 
+Font files are found and measured as [Skia](https://skia.org/) does, of the commit that is in `versions.sh`, under a BSD licence: `licences/skia.txt`.
+
+| File here | From Skia |
+| --- | --- |
+| `src/third_party/skia/skia.typeface.pas` | `include/core/SkFontStyle.h`, `SkTypeface.h`, `src/ports/SkTypeface_fontations.cpp` |
+| `src/third_party/skia/skia.font.pas` | `src/core/SkFont.cpp`, `SkStrikeSpec.cpp`, `SkScalerContext.cpp`, `src/ports/SkTypeface_fontations.cpp` |
+| `src/third_party/skia/skia.font_manager.pas` | `src/ports/SkFontConfigInterface_direct.cpp`, and Chromium's `ui/gfx/font_fallback_linux.cc` |
+
 They are put beside each other by [HarfBuzz](https://harfbuzz.github.io/), of the commit that is in `versions.sh`, under its own MIT licence: `licences/harfbuzz.txt`.
 
 | File here, in `src/third_party/harfbuzz/` | From HarfBuzz's `src/` |
@@ -92,6 +101,7 @@ They are put beside each other by [HarfBuzz](https://harfbuzz.github.io/), of th
 | `harfbuzz.buffer.pas` | `hb-buffer.*`, `hb-set-digest.hh`, a part of `hb-ot-layout.hh` |
 | `harfbuzz.layout.pas` | `hb-ot-layout-common.hh`, `hb-ot-layout.*`, `OT/Layout/Common/`, `OT/Layout/GDEF/`, `hb-font.hh` |
 | `harfbuzz.apply.pas` | `hb-ot-layout-gsubgpos.hh`, `hb-ot-layout.cc`, `OT/Layout/GSUB/`, `OT/Layout/GPOS/` |
+| `harfbuzz.base.pas` | `hb-ot-layout-base-table.hh` |
 | `harfbuzz.tag.pas` | `hb-ot-tag.cc` |
 | `harfbuzz.map.pas` | `hb-ot-map.*` |
 | `harfbuzz.kern.pas` | `hb-kern.hh`, `hb-ot-kern-table.hh` |
@@ -100,7 +110,7 @@ They are put beside each other by [HarfBuzz](https://harfbuzz.github.io/), of th
 | `harfbuzz.shaper_*.pas` | the `hb-ot-shaper-*` of the same names |
 | `harfbuzz.*_data.inc` | Made by `tools/harfbuzz.py` from the tables and state machines of `src/` |
 
-`tests/font_data.inc` is made by `tools/test_font.py`, and its font is BLAISE's own.
+`tests/font_data.inc` is made by `tools/test_font.py`, and its font is BLAISE's own. `tests/shaping_fonts.inc` has some letters of Arimo, DejaVu Sans, Lohit Devanagari, M+ 1p and Ahem, taken by `tools/shaping_fonts.py` from the fonts of Chromium's tests: `licences/test-fonts.txt`.
 
 ## Blink
 
@@ -111,6 +121,20 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `src/third_party/blink/renderer/platform/heap/blink.heap.pas`, `platform/wtf/blink.vector.pas`, `blink.hash_map.pas`, `blink.optional.pas`, `platform/wtf/text/blink.atomic_string.pas`, `blink.string_functions.pas`, `blink.literal_buffer.pas` | Written for BLAISE, to do what `heap/` and `wtf/` do |
 | `platform/text/blink.segmented_string.pas` | `platform/text/segmented_string.h`, `.cc`. LGPL |
 | `platform/text/blink.text_direction.pas` | `platform/text/text_direction.h`, `bidi_paragraph.*`. BSD |
+| `platform/fonts/blink.font.pas` | `platform/fonts/font.*`, `font_fallback_list.*`, `font_fallback_map.*`, `font_fallback_iterator.*`, `font_selector.*`, `segmented_font_data.*`, `font_data_for_range_set.*`, `platform/text/tab_size.h`. LGPL 2, BSD |
+| `platform/fonts/blink.font_cache.pas` | `platform/fonts/font_cache.*`, `skia/font_cache_skia.cc`, `linux/font_cache_linux.cc`, `font_platform_data_cache.*`, `font_data_cache.*`, `alternate_font_family.h`, `generic_font_family_settings.*`. BSD |
+| `platform/fonts/blink.font_description.pas` | `platform/fonts/font_description.*`, `font_family.*`, `resolved_font_features.*`, `opentype/font_settings.*`, `shaping/font_features.*` and small ones named in it. LGPL 2, BSD |
+| `platform/fonts/blink.font_metrics.pas` | `platform/fonts/font_metrics.*`, `font_height.*`, `font_baseline.h`. BSD |
+| `platform/fonts/blink.font_selection_types.pas` | `platform/fonts/font_selection_types.*`, `font_selection_algorithm.*`. BSD |
+| `platform/fonts/blink.run_segmenter.pas` | `platform/fonts/shaping/run_segmenter.*`, `script_run_iterator.*`, `orientation_iterator.*`, `small_caps_iterator.*`, `symbols_iterator.*`, `utf16_ragel_iterator.*`. BSD. The scanner of pictures is that of [emoji-segmenter](https://github.com/google/emoji-segmenter), Apache licence: `licences/emoji-segmenter.txt` |
+| `platform/fonts/blink.simple_font_data.pas` | `platform/fonts/simple_font_data.*`, `font_platform_data.*`, `font_metrics.*`, `shaping/harfbuzz_face.*`, `opentype/open_type_vertical_data.*`, `open_type_baseline_metrics.*` and small ones named in it. BSD |
+| `platform/fonts/blink.unicode_range_set.pas` | `platform/fonts/unicode_range_set.*`. BSD |
+| `platform/fonts/shaping/blink.han_kerning.pas`, `blink.harfbuzz_shaper.pas`, `blink.shape_result.pas`, `blink.shape_result_spacing.pas`, `blink.shaping_line_breaker.pas` | the files with these names, and those named at the top of each. BSD |
+| `platform/geometry/blink.length_functions.pas` | `platform/geometry/length_functions.*`. LGPL 2 |
+| `platform/text/blink.character.pas`, `blink.character_data.inc` | `platform/text/character.*`, `character_emoji.cc`, `character_variation_sequences.*`. BSD. The table is made by `tools/characters.sh`, after `character_property_data_generator.cc` |
+| `platform/text/blink.character_break_iterator.pas`, `blink.text_break_iterator.pas` | `platform/text/character_break_iterator.*`, `text_break_iterator.*`, `text_break_iterator_icu.cc`. LGPL 2 |
+| `platform/text/blink.hyphenation.pas`, `blink.justification_opportunity.pas`, `blink.layout_locale.pas` | the files with these names, and `locale_to_script_mapping.*`. BSD |
+| `tests/character_unittest.pas`, `font_description_unittest.pas`, `harfbuzz_shaper_unittest.pas`, `layout_locale_unittest.pas`, `run_segmenter_unittest.pas`, `shape_result_unittest.pas`, `shaping_line_breaker_unittest.pas`, `text_break_iterator_unittest.pas` | the tests of the same parts in `platform/`, named at the top of each. BSD |
 | `core/dom/blink.qualified_name.pas`, `blink.qualified_name_lists.inc` | `core/dom/qualified_name.h`, `.cc`. LGPL. The lists are made by `tools/names.py` |
 | `core/dom/blink.attribute.pas` | `core/dom/attribute.h`, `attribute_collection.h`. LGPL |
 | `core/dom/blink.dom.pas` | parts of `core/dom/node.h`, `container_node.h`, `element.h`, `document.h`, `character_data.h` and others named in it. LGPL |

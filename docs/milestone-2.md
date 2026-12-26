@@ -8,8 +8,8 @@ It is reached when 100 chosen pages have their boxes in the same places as in Ch
 | --- | --- |
 | Strings, containers, names, memory | done |
 | Reading HTML | done. Of the 1752 tests of the web-platform-tests 1742 pass, each with the text at once and one character at a time. The others are named in `tests/html5lib_unittest.pas`, with the reasons |
-| Style sheets: reading them, and which rule wins | begun: tokens, the tables of words and properties, and selectors are done |
-| Fonts and text | |
+| Style sheets: reading them, and which rule wins | done, but for what is listed below. `tools/css_values.py`, `selector_matching.py` and `computed_styles.py` compare it with Chromium |
+| Fonts and text | shaping, fallback fonts, spacing and breaking lines are done. Fonts that a page brings along are next |
 | Layout: blocks, lines, flex, grid, tables | |
 | Drawing | |
 | From two pages to a hundred | |

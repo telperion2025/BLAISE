@@ -387,17 +387,36 @@ begin
 end;
 
 procedure HbShape(Font: THbFont; Buffer: THarfBuzzBuffer; const Features: THbFeatures);
-var Plan: THbShapePlan; Properties: THbSegmentProperties;
+const kMaxPlans = 16;
+var Face: THbFace; Plan: TObject; Properties: THbSegmentProperties; I: LongInt;
 begin
   Properties.Direction := Buffer.Direction;
   Properties.Script := Buffer.Script;
   Properties.Language := Buffer.Language;
-  Plan := THbShapePlan.Create(Font.Face, Properties, Features);
-  try
-    HbShapeWithPlan(Plan, Font, Buffer, Features);
-  finally
-    Plan.Free;
+  Face := Font.Face;
+  I := 0;
+  while (I < Length(Face.Plans)) and not THbShapePlan(Face.Plans[I]).IsFor(Properties, Features) do Inc(I);
+  if I = Length(Face.Plans) then
+  begin
+    Plan := THbShapePlan.Create(Face, Properties, Features);
+    if I < kMaxPlans then
+      SetLength(Face.Plans, I + 1)
+    else
+    begin
+      Dec(I);
+      Face.Plans[I].Free;
+    end;
+  end
+  else
+    Plan := Face.Plans[I];
+  { to the front }
+  while I > 0 do
+  begin
+    Face.Plans[I] := Face.Plans[I - 1];
+    Dec(I);
   end;
+  Face.Plans[0] := Plan;
+  HbShapeWithPlan(THbShapePlan(Plan), Font, Buffer, Features);
 end;
 
 end.

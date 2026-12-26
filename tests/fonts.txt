@@ -1,0 +1,116 @@
+# The fonts of the reference pictures: which file is asked first for a character
+# that the page's own fonts don't have, and other names for families, as in
+# Chromium's third_party/test_fonts/fontconfig/fonts.conf. Fields have a tab between.
+
+alias	Times	Tinos
+alias	sans	DejaVu Sans
+alias	sans serif	Arimo
+alias	Helvetica	Arimo
+alias	sans-serif	Arimo
+alias	serif	Tinos
+alias	mono	Cousine
+alias	monospace	Cousine
+alias	Courier	Cousine
+alias	cursive	Comic Sans MS
+alias	fantasy	Impact
+alias	Monaco	Tinos
+alias	Arial	Arimo
+alias	Courier New	Cousine
+alias	Georgia	Gelasio
+alias	Times New Roman	Tinos
+alias	Verdana	Arimo
+alias	NonAntiAliasedSans	Arimo
+alias	SlightHintedGeorgia	Gelasio
+alias	NonHintedSans	Arimo
+alias	AutohintedSerif	Arimo
+alias	HintedSerif	Arimo
+alias	FullAndAutoHintedSerif	Arimo
+alias	SubpixelEnabledArial	Arimo
+alias	SubpixelDisabledArial	Arimo
+alias	SubpixelPositioning	Tinos
+alias	SubpixelPositioningAhem	ahem
+alias	SlightHintedTimesNewRoman	Tinos
+
+font	DejaVuSans.ttf	DejaVu Sans
+font	DejaVuSans-Bold.ttf	DejaVu Sans
+font	Garuda.ttf	Garuda
+font	Lohit-Gurmukhi.ttf	Lohit Gurmukhi
+font	Lohit-Tamil.ttf	Lohit Tamil
+font	Lohit-Devanagari.ttf	Lohit Devanagari
+font	NotoSansSymbols2-Regular.ttf	Noto Sans Symbols 2
+font	NotoSansCJK-VF.otf.ttc	Noto Sans CJK JP
+font	NotoSansKhmer-Regular.ttf	Noto Sans Khmer
+font	NotoSansTibetan-Regular.ttf	Noto Sans Tibetan
+font	MuktiNarrow.ttf	Mukti Narrow
+font	Arimo-Bold.ttf	Arimo
+font	Arimo-BoldItalic.ttf	Arimo
+font	Arimo-Italic.ttf	Arimo
+font	Arimo-Regular.ttf	Arimo
+font	Tinos-Bold.ttf	Tinos
+font	Tinos-BoldItalic.ttf	Tinos
+font	Tinos-Italic.ttf	Tinos
+font	Tinos-Regular.ttf	Tinos
+font	Cousine-Bold.ttf	Cousine
+font	Cousine-BoldItalic.ttf	Cousine
+font	Cousine-Italic.ttf	Cousine
+font	Cousine-Regular.ttf	Cousine
+font	Gelasio-Bold.ttf	Gelasio
+font	Gelasio-BoldItalic.ttf	Gelasio
+font	Gelasio-Italic.ttf	Gelasio
+font	Gelasio-Regular.ttf	Gelasio
+font	GardinerModBug.ttf	GardinerMod
+font	GardinerModCat.ttf	GardinerMod
+font	NotoColorEmoji.ttf	Noto Color Emoji
+font	Ahem.ttf	Ahem
+font	csstest-ascii.ttf	CSSTest ASCII
+font	csstest-basic-bold.ttf	CSSTest Basic
+font	csstest-basic-bolditalic.ttf	CSSTest Basic
+font	csstest-basic-italic.ttf	CSSTest Basic
+font	csstest-basic-regular.ttf	CSSTest Basic
+font	csstest-fallback.ttf	CSSTest Fallback
+font	csstest-familyname-bold.ttf	CSSTest FamilyName
+font	csstest-familyname-funkyA.ttf	small-caps 1in CSSTest FamilyName Funky
+font	csstest-familyname-funkyB.ttf	x-large CSSTest FamilyName Funky
+font	csstest-familyname-funkyC.ttf	12px CSSTest FamilyName Funky
+font	csstest-familyname.ttf	CSSTest FamilyName
+font	csstest-verify.ttf	CSSTest Verify
+font	csstest-weights-100.ttf	CSSTest Weights 100
+font	csstest-weights-1479-w1.ttf	CSSTest Weights W1479 W1
+font	csstest-weights-1479-w4.ttf	CSSTest Weights W1479 W4
+font	csstest-weights-1479-w7.ttf	CSSTest Weights W1479 W7
+font	csstest-weights-1479-w9.ttf	CSSTest Weights W1479 W9
+font	csstest-weights-15-w1.ttf	CSSTest Weights W15 W1
+font	csstest-weights-15-w5.ttf	CSSTest Weights W15 W5
+font	csstest-weights-200.ttf	CSSTest Weights 200
+font	csstest-weights-24-w2.ttf	CSSTest Weights W24 W2
+font	csstest-weights-24-w4.ttf	CSSTest Weights W24 W4
+font	csstest-weights-2569-w2.ttf	CSSTest Weights W2569 W2
+font	csstest-weights-2569-w5.ttf	CSSTest Weights W2569 W5
+font	csstest-weights-2569-w6.ttf	CSSTest Weights W2569 W6
+font	csstest-weights-2569-w9.ttf	CSSTest Weights W2569 W9
+font	csstest-weights-258-w2.ttf	CSSTest Weights W258 W2
+font	csstest-weights-258-w5.ttf	CSSTest Weights W258 W5
+font	csstest-weights-258-w8.ttf	CSSTest Weights W258 W8
+font	csstest-weights-300.ttf	CSSTest Weights 300
+font	csstest-weights-3589-w3.ttf	CSSTest Weights W3589 W3
+font	csstest-weights-3589-w5.ttf	CSSTest Weights W3589 W5
+font	csstest-weights-3589-w8.ttf	CSSTest Weights W3589 W8
+font	csstest-weights-3589-w9.ttf	CSSTest Weights W3589 W9
+font	csstest-weights-400.ttf	CSSTest Weights 400
+font	csstest-weights-47-w4.ttf	CSSTest Weights W47 W4
+font	csstest-weights-47-w7.ttf	CSSTest Weights W47 W7
+font	csstest-weights-500.ttf	CSSTest Weights 500
+font	csstest-weights-600.ttf	CSSTest Weights 600
+font	csstest-weights-700.ttf	CSSTest Weights 700
+font	csstest-weights-800.ttf	CSSTest Weights 800
+font	csstest-weights-900.ttf	CSSTest Weights 900
+font	csstest-weights-full-w1.ttf	CSSTest Weights Full W1
+font	csstest-weights-full-w2.ttf	CSSTest Weights Full W2
+font	csstest-weights-full-w3.ttf	CSSTest Weights Full W3
+font	csstest-weights-full-w4.ttf	CSSTest Weights Full W4
+font	csstest-weights-full-w5.ttf	CSSTest Weights Full W5
+font	csstest-weights-full-w6.ttf	CSSTest Weights Full W6
+font	csstest-weights-full-w7.ttf	CSSTest Weights Full W7
+font	csstest-weights-full-w8.ttf	CSSTest Weights Full W8
+font	csstest-weights-full-w9.ttf	CSSTest Weights Full W9
+font	csstest-weights.ttf	CSSTest Weights

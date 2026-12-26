@@ -139,6 +139,8 @@ type
     function GetGsub: THbLayoutTable;
     function GetGpos: THbLayoutTable;
   public
+    { the plans that HbShape has made for it, the last one used first }
+    Plans: TArray<TObject>;
     { it does not own Font }
     constructor Create(Font: TSkrifaFont);
     destructor Destroy; override;
@@ -642,7 +644,9 @@ begin
 end;
 
 destructor THbFace.Destroy;
+var Plan: TObject;
 begin
+  for Plan in Plans do Plan.Free;
   FGdef.Free;
   FTables[kHbGsub].Free;
   FTables[kHbGpos].Free;
