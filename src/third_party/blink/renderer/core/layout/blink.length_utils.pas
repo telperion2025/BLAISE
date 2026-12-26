@@ -171,7 +171,8 @@ function ClampIntrinsicBlockSize(Space: TConstraintSpace; Box: TLayoutBox; const
 { False if the children count }
 function CalculateMinMaxSizesIgnoringChildren(Box: TLayoutBox; const BorderPadding: TBoxStrut;
   out Sizes: TMinMaxSizesResult): Boolean;
-function CalculateIntrinsicBlockSizeIgnoringChildren(Box: TLayoutBox; const BorderPadding: TBoxStrut): TLayoutUnit;
+function CalculateIntrinsicBlockSizeIgnoringChildren(Box: TLayoutBox; const BorderPadding: TBoxStrut;
+  ChildrenAreLaidOut: Boolean = False): TLayoutUnit;
 
 { --- position: relative }
 function ComputeRelativeOffset(Style: TComputedStyle; const Container: TWritingDirectionMode;
@@ -190,7 +191,7 @@ function AdjustToClearance(const ClearanceOffset: TLayoutUnit; var Offset: TBfcO
 
 implementation
 
-uses blink.length_functions, blink.dom, blink.block_node;
+uses blink.length_functions, blink.dom, blink.block_node, blink.control_sizes;
 
 class function TAutoLength.kAuto: TAutoLength;
 begin
@@ -1352,11 +1353,12 @@ begin
     Result.BlockSize := Space.ReplacedChildPercentageResolutionBlockSize;
 end;
 
-function CalculateIntrinsicBlockSizeIgnoringChildren(Box: TLayoutBox; const BorderPadding: TBoxStrut): TLayoutUnit;
+function CalculateIntrinsicBlockSizeIgnoringChildren(Box: TLayoutBox; const BorderPadding: TBoxStrut;
+  ChildrenAreLaidOut: Boolean = False): TLayoutUnit;
 begin
   Result := IntrinsicContentSizeByContainment(Box, False);
   if Result = kIndefiniteSize then
-    Result := DefaultIntrinsicContentSize(Box, False);
+    Result := DefaultIntrinsicContentSize(Box, False, ChildrenAreLaidOut);
   if Result <> kIndefiniteSize then
     Result := Result + BorderPadding.BlockSum
   else if Box.ShouldApplyBlockSizeContainment then
@@ -1368,7 +1370,7 @@ function ClampIntrinsicBlockSize(Space: TConstraintSpace; Box: TLayoutBox; const
 var
   MarginSum: TLayoutUnit;
 begin
-  Result := CalculateIntrinsicBlockSizeIgnoringChildren(Box, BorderPadding);
+  Result := CalculateIntrinsicBlockSizeIgnoringChildren(Box, BorderPadding, True);
   if Result <> kIndefiniteSize then
     Exit;
   Result := CurrentSize;
@@ -1511,7 +1513,9 @@ begin
   if Child.IsReplaced or Child.IsTable then
     Exit(False);
   Element := Child.Element;
-  Result := (Element = nil) or Child.IsPseudoElement or not IsFormControl(Element);
+  { a control whose looks the page itself gives is a box like any other }
+  Result := (Element = nil) or Child.IsPseudoElement or not IsFormControl(Element) or
+    (Child.Style.EffectiveAppearance = TAppearance.kBaseSelect);
 end;
 
 function AdjustToClearance(const ClearanceOffset: TLayoutUnit; var Offset: TBfcOffset): Boolean;

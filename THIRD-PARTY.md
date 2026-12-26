@@ -149,6 +149,10 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/html/blink.html_elements.pas` | parts of `core/html/`. BSD |
 | `core/html/blink.element_language.pas` | parts of `core/dom/element.*` and `core/html/html_element.*`. LGPL 2 |
 | `core/html/forms/blink.form_state.pas` | parts of the elements in `core/html/forms/`, named at its top. LGPL 2, BSD |
+| `core/html/shadow/` | `html/shadow/shadow_element_*`, `html/html_image_fallback_helper.*`, and parts of the elements and their types in `html/` and `html/forms/`, named at the top of each. LGPL 2, BSD |
+| `core/css/resolver/blink.shadow_part_styles.pas` | `html/shadow/progress_shadow_element.*`, `layout/layout_theme_default.*`, and parts of `html/forms/`, named at its top. LGPL 2, BSD |
+| `core/html/parser/blink.text_resource_decoder.pas` | `text_resource_decoder.*`, `html_meta_charset_parser.*`. LGPL 2 |
+| `platform/wtf/text/blink.text_encoding.pas` | `platform/wtf/text/text_encoding.*`, `text_encoding_registry.*`, `text_codec_utf16.*`. BSD: `licences/blink-apple.txt` |
 | `core/html/parser/blink.html_entity_parser.pas`, `blink.html_entity_table.inc` | `html_entity_parser.h`, `.cc`, `html_entity_search.cc`, `html_entity_names.json5`. BSD |
 | `core/html/parser/blink.html_tokenizer.pas` | `html_token.h`, `html_tokenizer.h`, `.cc`, `input_stream_preprocessor.h`. BSD |
 | `core/html/parser/blink.atomic_html_token.pas`, `blink.html_element_stack.pas`, `blink.html_construction_site.pas`, `blink.html_tree_builder.pas`, `blink.html_document_parser.pas` | the files with these names, `html_stack_item.h`, `html_formatting_element_list.h`, `.cc`. BSD |
@@ -240,6 +244,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/layout/blink.block_node.pas`, `blink.block_layout_algorithm.pas`, `blink.replaced_layout_algorithm.pas`, `blink.out_of_flow_layout_part.pas` | the files with these names in `layout/`, `layout_input_node.*` and `inline/inline_containing_block_utils.*`. BSD |
 | `core/layout/inline/` | the files with these names in `layout/inline/`, and `line_box_fragment_builder.*`, `logical_line_item.*`, `inline_child_layout_context.*`. BSD |
 | `core/layout/flex/`, `core/layout/blink.baseline_utils.pas`, `core/layout/geometry/blink.layout_unit_diffuser.pas` | `layout/flex/`, `layout/baseline_utils.h`, `logical_box_fragment.h` and `geometry/layout_unit_diffuser.h`. BSD |
+| `core/layout/forms/`, `core/layout/blink.text_utils.pas` | `layout/forms/`, `layout/text_utils.*`, `platform/fonts/plain_text_node.*`, and parts of `layout/layout_box.cc` and `layout/layout_theme*.cc`. LGPL 2, BSD |
 | `core/layout/grid/` | `layout/grid/`. BSD |
 | `core/layout/table/` | the files with these names in `layout/table/`, and `table_section_layout_algorithm.*`, `table_row_layout_algorithm.*`, `table_node.*`, `table_child_iterator.*`, `table_constraint_space_data.h`, `table_fragment_data.h`, `table_column_location.h` and `layout_table_column_visitor.h`. BSD, LGPL 2 |
 | `tests/table_layout_utils_unittest.pas` | `layout/table/table_layout_utils_test.cc`, `layout_table_test.cc`. BSD |
@@ -249,6 +254,8 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `platform/image-decoders/blink.image_decoder.pas` | `platform/image-decoders/`. BSD |
 | `platform/network/blink.network_utils.pas` | `platform/network/network_utils.*`, `net/base/data_url.cc`. BSD |
 | `tests/block_layout_algorithm_unittest.pas` | `layout/block_layout_algorithm_test.cc`, `out_of_flow_layout_part_test.cc`. BSD |
+| `tests/fieldset_layout_algorithm_unittest.pas` | `layout/forms/fieldset_layout_algorithm_test.cc`, `layout_text_control_inner_editor_test.cc`. BSD |
+| `tests/text_resource_decoder_unittest.pas` | `core/html/parser/text_resource_decoder_test.cc`, `platform/wtf/text/text_encoding_test.cc`. BSD |
 | `core/dom/blink.layout_tree_builder.pas` | `dom/layout_tree_builder.*`, parts of `dom/element.cc`, `text.cc`, `pseudo_element.cc`, `first_letter_pseudo_element.cc`, `layout/list/list_marker.*`, `style/content_data.*`, `css/resolver/style_resolver.cc` and `html/html_html_element.cc`. LGPL 2, BSD |
 | `tests/css_variable_parser_unittest.pas` | `core/css/parser/css_variable_parser_test.cc`, `core/css/css_syntax_definition_test.cc`, `core/css/css_attr_type_test.cc`. BSD |
 | `tests/css_parser_unittest.pas`, `tests/media_query_unittest.pas` | the tests of the same parts in `core/css/`, named at the top of each. BSD |

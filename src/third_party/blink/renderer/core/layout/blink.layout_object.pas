@@ -1,7 +1,7 @@
 { blink.layout_object - the tree of boxes and texts that a page is laid out as. After core/layout/layout_object.*,
   layout_object_child_list.*, layout_box_model_object.*, layout_box.*, layout_block.*, layout_block_flow.*,
   layout_inline.*, layout_text.*, layout_text_fragment.*, layout_view.*, layout_replaced.*, layout_image.*,
-  layout_br.*, layout_word_break.*, layout_counter.*, layout_quote.*, flex/, grid/, list/ and table/ of Blink,
+  layout_br.*, layout_word_break.*, layout_counter.*, layout_quote.*, flex/, forms/, grid/, list/ and table/ of Blink,
   Chromium 150.0.7871.323. Copyright (C) 1999 Lars Knoll, 1999 Antti Koivisto, 2000 Dirk Mueller, 2000 Simon Hausmann,
   2003-2013 Apple Inc., 2006 Andrew Wellington, 2009 Google Inc. and others; Pascal version copyright (c) 2026
   telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
@@ -113,11 +113,20 @@ type
     function IsTablePart: Boolean;
     function IsFlexibleBox: Boolean; inline;
     function IsGrid: Boolean; inline;
+    function IsFieldset: Boolean; inline;
+    { it may stand on the upper border of a fieldset }
+    function IsRenderedLegendCandidate: Boolean;
+    { and it does }
+    function IsRenderedLegend: Boolean;
+    { an image or a control }
+    function IsSemiReplaced: Boolean;
     function IsReplaced: Boolean; inline;
     function IsBR: Boolean; inline;
     function IsRelativelyPositioned: Boolean;
     function BehavesLikeBlockContainer: Boolean;
+    { of paint and layout; and of sizes }
     function IsEligibleForContainment: Boolean; virtual;
+    function IsEligibleForSizeContainment: Boolean; virtual;
     function ShouldApplyPaintContainment: Boolean;
     function ShouldApplyLayoutContainment: Boolean;
     function ShouldApplySizeContainment: Boolean;
@@ -206,6 +215,8 @@ type
     FCompleteText: UnicodeString;
     FStart: SizeInt;
   public
+    { not empty if it is a counter that is drawn as such a triangle }
+    SymbolName: UnicodeString;
     procedure SetFragment(const Complete: UnicodeString; AStart, ALength: SizeInt);
     property CompleteText: UnicodeString read FCompleteText;
     property Start: SizeInt read FStart;
@@ -241,6 +252,7 @@ type
     { its floats and margins stay within }
     function CreatesNewFormattingContext: Boolean; virtual;
     function IsEligibleForContainment: Boolean; override;
+    function IsEligibleForSizeContainment: Boolean; override;
     { are its lines from above to below, and its container's not, or the other way round? }
     function IsWritingModeRoot: Boolean;
     function IsScrollContainer: Boolean;
@@ -253,6 +265,8 @@ type
     function FirstLineStyleParentBlock: TLayoutBlock;
   public
     procedure AddChild(Child: TLayoutObject; Before: TLayoutObject = nil); override;
+    { has it the height of a line even if there is nothing in it, as where one can write? }
+    function HasLineIfEmpty: Boolean;
   end;
 
   TLayoutBlockFlow = class(TLayoutBlock)
@@ -273,6 +287,44 @@ type
     function CanContainFirstFormattedLine: Boolean;
     { the first one below that has lines and to which that of this one belongs }
     function NearestInnerBlockWithFirstLine: TLayoutBlockFlow;
+  end;
+
+  { all but the legend goes into an anonymous box, since what is below the legend is laid out as display says }
+  TLayoutFieldset = class(TLayoutBlockFlow)
+  private
+    function ContentStyle(ADisplay: TDisplay): TComputedStyle;
+  protected
+    procedure UpdateFromStyle; override;
+    function RespectsCSSOverflow: Boolean; override;
+  public
+    constructor Create(AView: TLayoutView; ANode: TNode; APseudoId: TPseudoId = kPseudoIdNone); override;
+    procedure AddChild(Child: TLayoutObject; Before: TLayoutObject = nil); override;
+    function CreatesNewFormattingContext: Boolean; override;
+    { nil if it has none }
+    function Legend: TLayoutBox;
+    function Content: TLayoutBlock;
+  end;
+
+  { an input or textarea to write in }
+  TLayoutTextControl = class abstract(TLayoutBlockFlow)
+  public
+    function CreatesNewFormattingContext: Boolean; override;
+  end;
+
+  TLayoutTextControlSingleLine = class(TLayoutTextControl)
+  protected
+    function RespectsCSSOverflow: Boolean; override;
+  end;
+
+  TLayoutTextControlMultiLine = class(TLayoutTextControl)
+  end;
+
+  { of the text in there. Each line of a textarea is a block of its own }
+  TLayoutTextControlInnerEditor = class(TLayoutBlockFlow)
+  private
+    function IsMultiLine: Boolean;
+  public
+    procedure AddChild(Child: TLayoutObject; Before: TLayoutObject = nil); override;
   end;
 
   TLayoutTableCell = class(TLayoutBlockFlow)
@@ -396,7 +448,7 @@ implementation
 uses
   base.strings.string_view, icu.casemap, icu.ucase, icu.brkiter, blink.atomic_string, blink.qualified_name,
   blink.css_value_keywords, blink.css_property_names, blink.layout_locale, blink.character_break_iterator,
-  blink.html_parser_idioms, blink.style_alignment;
+  blink.html_parser_idioms, blink.style_alignment, blink.form_state;
 
 type
   Kw = TCSSValueID;
@@ -457,10 +509,17 @@ end;
 
 procedure TLayoutObject.UpdateFromStyle;
 
+  { the box all but the legend is in }
+  function IsContentOfFieldset: Boolean;
+  begin
+    Result := IsAnonymous and (FParent <> nil) and FParent.IsFieldset;
+  end;
+
   function IsFixedContainer: Boolean;
   begin
     if Self = FView then Exit(True);
     if not IsDocumentElement and (Style.HasFilter or Style.HasBackdropFilter) then Exit(True);
+    if (Self is TLayoutTextControl) or IsContentOfFieldset and FParent.FCanContainFixed then Exit(True);
     if IsBox and Style.HasTransformRelatedProperty then Exit(True);
     Result := IsEligibleForContainment and (Style.ContainsPaint or Style.ContainsLayout or
       Style.HasWillChange('contain'));
@@ -472,7 +531,8 @@ begin
   FIsOutOfFlow := Style.HasOutOfFlowPosition;
   FHasBoxDecorationBackground := Style.HasBoxDecorationBackground;
   FCanContainFixed := IsFixedContainer;
-  FCanContainAbsolute := FCanContainFixed or (Style.Position <> Kw.kStatic) or Style.HasWillChange('position');
+  FCanContainAbsolute := FCanContainFixed or (Style.Position <> Kw.kStatic) or Style.HasWillChange('position') or
+    IsContentOfFieldset and FParent.FCanContainAbsolute;
 end;
 
 function TLayoutObject.RespectsCSSOverflow: Boolean;
@@ -538,7 +598,7 @@ end;
 function TLayoutObject.IsAnonymousBlockFlow: Boolean;
 begin
   { a table cell has another display, and an outside marker or such is not anonymous }
-  Result := IsAnonymous and (Style.Display in [TDisplay.kBlock, TDisplay.kFlowRoot]) and IsLayoutBlockFlow and
+  Result := IsAnonymous and (Style.Display = TDisplay.kBlock) and IsLayoutBlockFlow and
     (Style.StyleType = kPseudoIdNone) and not IsListMarker and (Self <> FView);
 end;
 
@@ -618,6 +678,29 @@ begin
   Result := Self is TLayoutGrid;
 end;
 
+function TLayoutObject.IsFieldset: Boolean;
+begin
+  Result := Self is TLayoutFieldset;
+end;
+
+function TLayoutObject.IsRenderedLegendCandidate: Boolean;
+begin
+  Result := not FIsOutOfFlow and (FPseudoId = kPseudoIdNone) and (Element <> nil) and
+    (Element.HTMLTag = kLegendTag) and not Style.IsFloating;
+end;
+
+function TLayoutObject.IsRenderedLegend: Boolean;
+begin
+  Result := IsRenderedLegendCandidate and (FParent <> nil) and FParent.IsFieldset and
+    (TLayoutFieldset(FParent).Legend = Self);
+end;
+
+function TLayoutObject.IsSemiReplaced: Boolean;
+begin
+  Result := (Element <> nil) and (FPseudoId = kPseudoIdNone) and ((Element.HTMLTag = kImgTag) or
+    IsFormControl(Element) and (Element.HTMLTag <> kFieldsetTag));
+end;
+
 function TLayoutObject.IsReplaced: Boolean;
 begin
   Result := Self is TLayoutReplaced;
@@ -643,6 +726,11 @@ begin
   Result := False;
 end;
 
+function TLayoutObject.IsEligibleForSizeContainment: Boolean;
+begin
+  Result := False;
+end;
+
 function TLayoutObject.ShouldApplyPaintContainment: Boolean;
 begin
   Result := IsEligibleForContainment and Style.ContainsPaint;
@@ -655,17 +743,17 @@ end;
 
 function TLayoutObject.ShouldApplySizeContainment: Boolean;
 begin
-  Result := IsEligibleForContainment and Style.ContainsSize;
+  Result := IsEligibleForSizeContainment and Style.ContainsSize;
 end;
 
 function TLayoutObject.ShouldApplyInlineSizeContainment: Boolean;
 begin
-  Result := IsEligibleForContainment and Style.ContainsInlineSize;
+  Result := IsEligibleForSizeContainment and Style.ContainsInlineSize;
 end;
 
 function TLayoutObject.ShouldApplyBlockSizeContainment: Boolean;
 begin
-  Result := IsEligibleForContainment and Style.ContainsBlockSize;
+  Result := IsEligibleForSizeContainment and Style.ContainsBlockSize;
 end;
 
 { --- children }
@@ -1077,7 +1165,12 @@ end;
 
 function TLayoutBox.IsEligibleForContainment: Boolean;
 begin
-  Result := True;
+  Result := not IsTableRow and not IsTableSection;
+end;
+
+function TLayoutBox.IsEligibleForSizeContainment: Boolean;
+begin
+  Result := not IsTable and not IsTableSection and not IsTableRow and not IsTableCell;
 end;
 
 function TLayoutBox.IsWritingModeRoot: Boolean;
@@ -1091,6 +1184,31 @@ begin
 end;
 
 { --- TLayoutBlock --- }
+
+{ can one write in it, and not in what it is in? }
+function IsRootEditableElement(Node: TNode): Boolean;
+
+  function IsEditable(Node: TNode): Boolean;
+  begin
+    while Node <> nil do
+    begin
+      if Node.IsElementNode and TElement(Node).IsHTMLElement and (TElement(Node).Style <> nil) then
+        Exit(TComputedStyle(TElement(Node).Style).WebkitUserModify <> Kw.kReadOnly);
+      Node := Node.ParentNode;
+    end;
+    Result := False;
+  end;
+
+begin
+  Result := (Node <> nil) and Node.IsElementNode and IsEditable(Node) and ((Node.ParentNode = nil) or
+    not Node.ParentNode.IsElementNode or not IsEditable(Node.ParentNode) or
+    (TElement(Node).HTMLTag = kBodyTag));
+end;
+
+function TLayoutBlock.HasLineIfEmpty: Boolean;
+begin
+  Result := (FirstLineStyle.InternalEmptyLineHeight = Kw.kFabricated) or IsRootEditableElement(Node);
+end;
 
 function TLayoutBlock.AnonymousBlock: TLayoutBlockFlow;
 begin
@@ -1226,7 +1344,8 @@ begin
   { not that of TLayoutBlock, which has only blocks }
   AddWrappedChild(Child, Before);
   { an anonymous block around blocks is of no use }
-  if MadeNonInline and IsAnonymousBlockFlow and (FParent <> nil) and FParent.IsLayoutBlockFlow then
+  if MadeNonInline and IsAnonymousBlockFlow and (FParent <> nil) and FParent.IsLayoutBlockFlow and
+    not FParent.IsFieldset and not (FParent is TLayoutTextControlInnerEditor) then
   begin
     Above := FParent;
     Next := FNext;
@@ -1242,7 +1361,8 @@ end;
 
 function TLayoutBlockFlow.CreatesNewFormattingContext: Boolean;
 begin
-  Result := IsInline or IsFloatingOrOutOfFlow or IsScrollContainer or IsWritingModeRoot or FParent.IsFlexibleBox or
+  Result := IsRenderedLegend or IsSemiReplaced or IsInline or IsFloatingOrOutOfFlow or IsScrollContainer or
+    IsWritingModeRoot or FParent.IsFlexibleBox or
     FParent.IsGrid or IsDocumentElement or (Style.Display in [TDisplay.kFlowRoot, TDisplay.kFlowRootListItem]) or
     ShouldApplyPaintContainment or ShouldApplyLayoutContainment or Style.IsSizeContainer or Style.HasLineClamp or
     Style.SpecifiesColumns or (Style.ColumnSpan = Kw.kAll) or
@@ -1297,6 +1417,143 @@ begin
     Child := Child.FFirstChild;
   end;
   Result := nil;
+end;
+
+{ --- controls --- }
+
+constructor TLayoutFieldset.Create(AView: TLayoutView; ANode: TNode; APseudoId: TPseudoId);
+begin
+  inherited;
+  FChildrenInline := False;
+end;
+
+function TLayoutFieldset.CreatesNewFormattingContext: Boolean;
+begin
+  Result := True;
+end;
+
+{ the box in it does this }
+function TLayoutFieldset.RespectsCSSOverflow: Boolean;
+begin
+  Result := False;
+end;
+
+function TLayoutFieldset.ContentStyle(ADisplay: TDisplay): TComputedStyle;
+begin
+  Result := FView.AnonymousStyle(Style, ADisplay);
+  Result.SetAlignContent(Style.AlignContent);
+  Result.SetAlignItems(Style.AlignItems);
+  Result.SetBorderBottomLeftRadius(Style.BorderBottomLeftRadius);
+  Result.SetBorderBottomRightRadius(Style.BorderBottomRightRadius);
+  Result.SetBorderTopLeftRadius(Style.BorderTopLeftRadius);
+  Result.SetBorderTopRightRadius(Style.BorderTopRightRadius);
+  Result.SetPaddingTop(Style.PaddingTop);
+  Result.SetPaddingRight(Style.PaddingRight);
+  Result.SetPaddingBottom(Style.PaddingBottom);
+  Result.SetPaddingLeft(Style.PaddingLeft);
+  Result.SetBoxDecorationBreak(Style.BoxDecorationBreak);
+  if Style.SpecifiesColumns then
+  begin
+    Result.SetColumnCount(Style.ColumnCount);
+    Result.SetColumnWidth(Style.ColumnWidth);
+    Result.SetColumnHeight(Style.ColumnHeight);
+    Result.SetColumnWrap(Style.ColumnWrap);
+  end;
+  Result.SetColumnGap(Style.ColumnGap);
+  Result.SetColumnFill(Style.ColumnFill);
+  Result.SetColumnRuleColor(Style.ColumnRuleColor);
+  Result.SetRowRuleColor(Style.RowRuleColor);
+  Result.SetColumnRuleStyle(Style.ColumnRuleStyle);
+  Result.SetRowRuleStyle(Style.RowRuleStyle);
+  Result.SetColumnRuleWidth(Style.ColumnRuleWidth);
+  Result.SetRowRuleWidth(Style.RowRuleWidth);
+  Result.SetFlexDirection(Style.FlexDirection);
+  Result.SetFlexWrap(Style.FlexWrap);
+  Result.SetGridAutoColumns(Style.GridAutoColumns);
+  Result.SetGridAutoFlow(Style.GridAutoFlow);
+  Result.SetGridAutoRows(Style.GridAutoRows);
+  Result.SetGridColumnEnd(Style.GridColumnEnd);
+  Result.SetGridColumnStart(Style.GridColumnStart);
+  Result.SetGridRowEnd(Style.GridRowEnd);
+  Result.SetGridRowStart(Style.GridRowStart);
+  Result.SetGridTemplateColumns(Style.GridTemplateColumns);
+  Result.SetGridTemplateRows(Style.GridTemplateRows);
+  Result.SetGridTemplateAreas(Style.GridTemplateAreas);
+  Result.SetRowGap(Style.RowGap);
+  Result.SetJustifyContent(Style.JustifyContent);
+  Result.SetJustifyItems(Style.JustifyItems);
+  Result.SetOverflowX(Style.OverflowX);
+  Result.SetOverflowY(Style.OverflowY);
+  Result.SetUnicodeBidi(Style.UnicodeBidi);
+end;
+
+procedure TLayoutFieldset.UpdateFromStyle;
+var Box: TLayoutBlock;
+begin
+  inherited;
+  if FFirstChild <> nil then Exit;
+  case Style.Display of
+    TDisplay.kFlex, TDisplay.kInlineFlex:
+    begin
+      Box := TLayoutFlexibleBox.Create(FView, nil);
+      Box.SetStyle(ContentStyle(TDisplay.kFlex));
+    end;
+    TDisplay.kGrid, TDisplay.kInlineGrid:
+    begin
+      Box := TLayoutGrid.Create(FView, nil);
+      Box.SetStyle(ContentStyle(TDisplay.kGrid));
+    end;
+  else
+    Box := TLayoutBlockFlow.Create(FView, nil);
+    Box.SetStyle(ContentStyle(TDisplay.kFlowRoot));
+  end;
+  InsertChild(Box, nil);
+  { it depends on the parent what it is the containing block of }
+  Box.UpdateFromStyle;
+end;
+
+function TLayoutFieldset.Legend: TLayoutBox;
+begin
+  if FFirstChild.IsAnonymous then Result := nil else Result := TLayoutBox(FFirstChild);
+end;
+
+function TLayoutFieldset.Content: TLayoutBlock;
+begin
+  Result := TLayoutBlock(FLastChild);
+end;
+
+procedure TLayoutFieldset.AddChild(Child, Before: TLayoutObject);
+begin
+  if Child.IsRenderedLegendCandidate and (Legend = nil) then InsertChild(Child, FFirstChild)
+  else Content.AddChild(Child, Before);
+end;
+
+function TLayoutTextControl.CreatesNewFormattingContext: Boolean;
+begin
+  Result := True;
+end;
+
+{ the text in it moves, and not the field }
+function TLayoutTextControlSingleLine.RespectsCSSOverflow: Boolean;
+begin
+  Result := False;
+end;
+
+function TLayoutTextControlInnerEditor.IsMultiLine: Boolean;
+begin
+  Result := Node.ShadowHost.HTMLTag = kTextareaTag;
+end;
+
+procedure TLayoutTextControlInnerEditor.AddChild(Child, Before: TLayoutObject);
+begin
+  if not IsMultiLine then
+  begin
+    inherited;
+    Exit;
+  end;
+  Assert(Before = nil);
+  if (FLastChild = nil) or FLastChild.FLastChild.IsBR then inherited AddChild(AnonymousBlock);
+  FLastChild.AddChild(Child);
 end;
 
 { --- tables --- }

@@ -87,7 +87,9 @@ function InitialContentPositionOffset(const Data: TContentAlignment; const FreeS
 implementation
 
 uses
-  blink.length, blink.css_value_keywords, blink.text_direction, blink.font_metrics, blink.layout_style,
+  blink.length, blink.dom, blink.qualified_name, blink.form_state, blink.css_value_keywords, blink.text_direction,
+  blink.font_metrics,
+  blink.layout_style,
   blink.baseline_utils, blink.layout_unit_diffuser, blink.table_layout_algorithm;
 
 type
@@ -1086,6 +1088,9 @@ begin
     end;
     LineOffset := LineOffset + Lines[LineIndex].CrossSize + BetweenLines.Next + FLineGap;
   end;
+  { a slider stands on its lower edge }
+  if (Box.Element <> nil) and (Box.Element.HTMLTag = kInputTag) and (GetInputType(Box.Element) = TInputType.kRange) then
+    Exit;
   Builder.FirstBaseline := Accumulator.FirstBaseline;
   Builder.LastBaseline := Accumulator.LastBaseline;
 end;

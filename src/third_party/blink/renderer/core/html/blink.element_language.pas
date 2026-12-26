@@ -76,7 +76,8 @@ begin
       Language := Item.Value;
       Exit(True);
     end;
-    Node := Node.ParentElement;
+    if Node.ParentNode is TShadowRoot then Node := TShadowRoot(Node.ParentNode).Host
+    else Node := Node.ParentElement;
   end;
   Result := Element.IsConnected and DocumentLanguage(Element.GetDocument, Language);
 end;
@@ -149,7 +150,8 @@ begin
   while Element <> nil do
   begin
     if GetOwnDirection(Element, Result) then Exit;
-    Element := Element.ParentElement;
+    if Element.ParentNode is TShadowRoot then Element := TShadowRoot(Element.ParentNode).Host
+    else Element := Element.ParentElement;
   end;
   Result := TTextDirection.kLtr;
 end;

@@ -7,7 +7,7 @@
   licences/blink-apple.txt.
 
   What is different here:
-  - Only what presentation attributes need. }
+  - Only what attributes of the style and of controls need. }
 unit blink.html_parser_idioms;
 
 {$mode delphi}{$H+}{$scopedenums on}
@@ -26,11 +26,13 @@ type
 { These take spaces before the number, and anything after it. False if there is none, or if it is too large }
 function ParseHTMLInteger(const Text: UnicodeString; out Value: LongInt): Boolean;
 function ParseHTMLNonNegativeInteger(const Text: UnicodeString; out Value: LongWord): Boolean;
+{ the number that it begins with, or Fallback }
+function ParseHTMLFloatingPointNumber(const Text: UnicodeString; const Fallback: Double): Double;
 function ParseDimensionValue(const Text: UnicodeString; out Dimension: THTMLDimension): Boolean;
 
 implementation
 
-uses blink.string_functions;
+uses Math, blink.string_functions;
 
 { the sign is among the digits }
 function ReadInteger(const Text: UnicodeString; Lowest, Highest: Int64; out Value: Int64): Boolean;
@@ -68,6 +70,48 @@ begin
   Value := 0;
   Result := ReadInteger(Text, 0, High(LongWord), Found);
   if Result then Value := Found;
+end;
+
+function ParseHTMLFloatingPointNumber(const Text: UnicodeString; const Fallback: Double): Double;
+var
+  I, First, Digits: SizeInt;
+  Code: LongInt;
+
+  procedure SkipDigits;
+  begin
+    while (I <= Length(Text)) and IsAsciiDigit(Text[I]) do
+    begin
+      Inc(I);
+      Inc(Digits);
+    end;
+  end;
+
+var AtExponent: SizeInt;
+begin
+  Result := Fallback;
+  I := 1;
+  while (I <= Length(Text)) and IsHTMLSpace(Text[I]) do Inc(I);
+  First := I;
+  if (I <= Length(Text)) and ((Text[I] = '+') or (Text[I] = '-')) then Inc(I);
+  Digits := 0;
+  SkipDigits;
+  if (I <= Length(Text)) and (Text[I] = '.') then
+  begin
+    Inc(I);
+    SkipDigits;
+  end;
+  if Digits = 0 then Exit;
+  if (I <= Length(Text)) and ((Text[I] = 'e') or (Text[I] = 'E')) then
+  begin
+    AtExponent := I;
+    Inc(I);
+    if (I <= Length(Text)) and ((Text[I] = '+') or (Text[I] = '-')) then Inc(I);
+    Digits := 0;
+    SkipDigits;
+    if Digits = 0 then I := AtExponent;
+  end;
+  Val(RawByteString(Copy(Text, First, I - First)), Result, Code);
+  if (Code <> 0) or IsInfinite(Result) or IsNan(Result) then Result := Fallback;
 end;
 
 function ParseDimensionValue(const Text: UnicodeString; out Dimension: THTMLDimension): Boolean;

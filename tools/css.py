@@ -239,7 +239,7 @@ KINDS = {
     'text-underline-offset': 'length', 'ruby-position': 'keyword', 'image-orientation': 'value',
     'position-visibility': 'value', 'text-underline-position': 'value', 'text-emphasis-position': 'value',
     'paint-order': 'value', 'text-box-edge': 'value', 'grid-auto-flow': 'value',
-    '-internal-align-content-block': None, '-internal-empty-line-height': 'keyword'}
+    '-internal-align-content-block': 'keyword', '-internal-empty-line-height': 'keyword'}
 # those that set parts of others
 KINDS |= dict.fromkeys(
     ['-webkit-border-image', '-webkit-mask-box-image-outset', '-webkit-perspective-origin-x',
@@ -280,6 +280,7 @@ INITIAL = {
     'grid-auto-columns': 'auto', 'grid-auto-flow': 'row', 'grid-auto-rows': 'auto', 'grid-column-end': 'auto',
     'grid-column-start': 'auto', 'grid-row-end': 'auto', 'grid-row-start': 'auto', 'hyphenate-character': 'auto',
     'hyphenate-limit-chars': 'auto', 'image-orientation': 'from-image', 'initial-letter': 'normal',
+    '-internal-align-content-block': 'normal',
     'interest-delay-end': 'normal', 'interest-delay-start': 'normal', 'justify-content': 'normal',
     'justify-items': 'legacy', 'justify-self': 'auto', 'letter-spacing': '0', 'lighting-color': 'white',
     'line-height': 'normal', 'list-style-type': 'disc', 'mask-clip': 'border-box', 'mask-composite': 'add',
@@ -339,7 +340,11 @@ EXTRA = [
     ('Rare', 'OutlineStyleIsAuto', 'Boolean'), ('Base', 'EffectiveAppearance', 'TAppearance'),
     ('Base', 'EffectiveZIndex', 'LongInt'),
     ('Base', 'HasAutoZIndexInEffect', 'Boolean'),
+    ('Base', 'IgnoresOverflowForBaseline', 'Boolean'),
+    ('Base', 'BaselineEdge', 'TBaselineEdge'),
     ('Inherited', 'EffectiveZoom', 'Single'), ('Inherited', 'IsInsideLink', 'Boolean'),
+    # is it in something that has the looks of appearance: base-select?
+    ('Inherited', 'InBaseAppearance', 'Boolean'),
     ('Inherited', 'DarkColorScheme', 'Boolean'), ('Inherited', 'CurrentColor', 'TColor'),
     # font-size: 1 to 8 for xx-small to xxx-large, else 0; the size before zoom and before a smallest one
     ('Font', 'FontKeywordSize', 'LongInt'), ('Font', 'FontSpecifiedSize', 'Single'),
@@ -402,7 +407,8 @@ for g, name, type_name in EXTRA:
     fields[g].append((name, type_name))
 # the largest first, so that there are no holes
 SIZES = ['TLength', 'TCSSValue', 'TAppliedTextDecorations', 'TColor', 'TPseudoIdFlags', 'Single', 'LongInt', 'TCSSValueID',
-         'TDisplay', 'TPseudoId', 'TAppearance', 'Boolean']
+         'TDisplay', 'TPseudoId', 'TAppearance', 'TBaselineEdge',
+         'Boolean']
 out = HEAD % 'css_properties.json5'
 out += 'type\n  TStyleGroupID = (\n' + listing(['k' + g for g in GROUPS]) + ');\n'
 for g in GROUPS:

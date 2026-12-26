@@ -63,6 +63,10 @@
     procedure SetEffectiveZIndex(Value: LongInt);
     function HasAutoZIndexInEffect: Boolean; inline;
     procedure SetHasAutoZIndexInEffect(Value: Boolean);
+    function IgnoresOverflowForBaseline: Boolean; inline;
+    procedure SetIgnoresOverflowForBaseline(Value: Boolean);
+    function BaselineEdge: TBaselineEdge; inline;
+    procedure SetBaselineEdge(Value: TBaselineEdge);
     { box }
     function BaselineSource: TCSSValueID; inline;
     procedure SetBaselineSource(Value: TCSSValueID);
@@ -378,6 +382,8 @@
     procedure SetFilter(Value: TCSSValue);
     function InitialLetter: TCSSValue; inline;
     procedure SetInitialLetter(Value: TCSSValue);
+    function InternalAlignContentBlock: TCSSValueID; inline;
+    procedure SetInternalAlignContentBlock(Value: TCSSValueID);
     function Isolation: TCSSValueID; inline;
     procedure SetIsolation(Value: TCSSValueID);
     function MixBlendMode: TCSSValueID; inline;
@@ -677,6 +683,8 @@
     procedure SetEffectiveZoom(Value: Single);
     function IsInsideLink: Boolean; inline;
     procedure SetIsInsideLink(Value: Boolean);
+    function InBaseAppearance: Boolean; inline;
+    procedure SetInBaseAppearance(Value: Boolean);
     function DarkColorScheme: Boolean; inline;
     procedure SetDarkColorScheme(Value: Boolean);
     function CurrentColor: TColor; inline;

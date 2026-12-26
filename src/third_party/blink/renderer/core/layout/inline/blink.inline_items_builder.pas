@@ -679,7 +679,7 @@ begin
       if Node.Style.Font.PrimaryFont <> nil then
       begin
         AppendText(TLayoutText(Node));
-        if SymbolMarkerOf(Node) <> nil then
+        if SymbolNameOf(Node) <> '' then
           FItems[FCount - 1].TextType := TTextItemType.kSymbolMarker;
       end;
     end
@@ -1082,7 +1082,6 @@ var
   IsNextStartOfParagraph: Boolean;
   Range: TShapeRange;
   Ranges: TArray<TShapeRange>;
-  Marker: TMarkerData;
 begin
   Shaper := THarfBuzzShaper.Create(Data.Text);
   Spacing := TShapeResultSpacing.Create(Data.Text);
@@ -1107,9 +1106,8 @@ begin
     IsNextStartOfParagraph := False;
     if Start.TextType = TTextItemType.kSymbolMarker then
     begin
-      Marker := SymbolMarkerOf(Start.LayoutObject);
       Start.ShapeResult := TShapeResult.CreateForSpaces(Font, Start.Direction, Start.StartOffset, Start.Length,
-        WidthOfSymbol(Start.Style, Marker.SymbolName).ToFloat);
+        WidthOfSymbol(Start.Style, SymbolNameOf(Start.LayoutObject)).ToFloat);
       Inc(Index);
       Continue;
     end;

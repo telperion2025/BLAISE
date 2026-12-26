@@ -9,20 +9,21 @@ uses
   brotli_unittest, callback_unittest, cascade_layer_unittest, character_unittest, color_unittest,
   compression_utils_unittest, counter_style_unittest, css_if_parser_unittest, css_math_expression_node_unittest,
   css_parser_token_stream_unittest, css_parser_unittest, css_selector_parser_unittest, css_selector_unittest,
-  css_tokenizer_unittest, css_value_unittest, css_values_unittest, css_variable_parser_unittest, flat_tree_unittest,
-  flex_layout_algorithm_unittest, font_description_unittest, grid_layout_algorithm_unittest,
-  grid_track_collection_unittest, gurl_unittest, harfbuzz_shaper_unittest, harfbuzz_unittest, hash_unittest,
-  html5lib_unittest, html_tokenizer_unittest, icu_brkiter_unittest, icu_ubidi_unittest, icu_uchar_unittest,
-  icu_ucnv_unittest, image_decoder_unittest, layout_geometry_unittest, layout_locale_unittest, layout_tree_unittest,
-  layout_unit_unittest, length_unittest, linked_list_unittest, lru_cache_unittest, media_query_unittest,
-  observer_list_unittest, origin_unittest, page_fonts_unittest, pickle_unittest, platform_unittest, pr_time_unittest,
-  rand_util_unittest, run_loop_unittest, run_segmenter_unittest, safe_numerics_unittest, scheme_host_port_unittest,
-  scoped_refptr_unittest, selector_checker_unittest, shape_result_unittest, shaping_line_breaker_unittest,
-  skrifa_unittest, span_reader_unittest, span_writer_unittest, string_number_conversions_unittest,
-  string_split_unittest, string_util_unittest, style_cascade_unittest, style_engine_unittest,
-  table_layout_utils_unittest, text_break_iterator_unittest, time_unittest, time_zone_unittest, timer_unittest,
-  token_unittest, unguessable_token_unittest, url_canon_icu_unittest, url_canon_unittest, url_parse_unittest,
-  url_util_unittest, utf_string_conversions_unittest, utils_unittest, weak_ptr_unittest, wtf_unittest;
+  css_tokenizer_unittest, css_value_unittest, css_values_unittest, css_variable_parser_unittest,
+  fieldset_layout_algorithm_unittest, flat_tree_unittest, flex_layout_algorithm_unittest, font_description_unittest,
+  grid_layout_algorithm_unittest, grid_track_collection_unittest, gurl_unittest, harfbuzz_shaper_unittest,
+  harfbuzz_unittest, hash_unittest, html5lib_unittest, html_tokenizer_unittest, icu_brkiter_unittest,
+  icu_ubidi_unittest, icu_uchar_unittest, icu_ucnv_unittest, image_decoder_unittest, layout_geometry_unittest,
+  layout_locale_unittest, layout_tree_unittest, layout_unit_unittest, length_unittest, linked_list_unittest,
+  lru_cache_unittest, media_query_unittest, observer_list_unittest, origin_unittest, page_fonts_unittest,
+  pickle_unittest, platform_unittest, pr_time_unittest, rand_util_unittest, run_loop_unittest, run_segmenter_unittest,
+  safe_numerics_unittest, scheme_host_port_unittest, scoped_refptr_unittest, selector_checker_unittest,
+  shape_result_unittest, shaping_line_breaker_unittest, skrifa_unittest, span_reader_unittest, span_writer_unittest,
+  string_number_conversions_unittest, string_split_unittest, string_util_unittest, style_cascade_unittest,
+  style_engine_unittest, table_layout_utils_unittest, text_break_iterator_unittest, text_resource_decoder_unittest,
+  time_unittest, time_zone_unittest, timer_unittest, token_unittest, unguessable_token_unittest,
+  url_canon_icu_unittest, url_canon_unittest, url_parse_unittest, url_util_unittest, utf_string_conversions_unittest,
+  utils_unittest, weak_ptr_unittest, wtf_unittest;
 
 begin
   platform_unittest.RegisterTests;
@@ -44,6 +45,7 @@ begin
   css_value_unittest.RegisterTests;
   css_values_unittest.RegisterTests;
   css_variable_parser_unittest.RegisterTests;
+  fieldset_layout_algorithm_unittest.RegisterTests;
   flat_tree_unittest.RegisterTests;
   flex_layout_algorithm_unittest.RegisterTests;
   font_description_unittest.RegisterTests;
@@ -84,6 +86,7 @@ begin
   style_engine_unittest.RegisterTests;
   table_layout_utils_unittest.RegisterTests;
   text_break_iterator_unittest.RegisterTests;
+  text_resource_decoder_unittest.RegisterTests;
   timer_unittest.RegisterTests;
   utf_string_conversions_unittest.RegisterTests;
   hash_unittest.RegisterTests;

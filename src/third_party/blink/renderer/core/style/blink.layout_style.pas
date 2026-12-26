@@ -91,8 +91,9 @@ type
     function LogicalPadding(Side: TLogicalDirection): TLength;
     function HasMarginBlockStartQuirk: Boolean;
     function HasMarginBlockEndQuirk: Boolean;
-    { overflow in the direction of the blocks }
+    { overflow in the direction of the blocks, and along the lines }
     function OverflowBlockDirection: TCSSValueID;
+    function OverflowInlineDirection: TCSSValueID;
     { what lines are aligned to }
     function GetFontBaseline: TFontBaseline;
     { position: relative, but not sticky }
@@ -563,11 +564,11 @@ begin
   else
     Value := ContainIntrinsicHeight;
   if Value is TCSSPrimitiveValue then
-    Exit(LayoutUnit(TCSSPrimitiveValue(Value).ComputeValueInCanonicalUnit(nil)));
+    Exit(LayoutUnit(ComputedLength(Value).Pixels));
   if Value is TCSSValueList then
     for I := 0 to TCSSValueList(Value).Count - 1 do
       if TCSSValueList(Value)[I] is TCSSPrimitiveValue then
-        Exit(LayoutUnit(TCSSPrimitiveValue(TCSSValueList(Value)[I]).ComputeValueInCanonicalUnit(nil)));
+        Exit(LayoutUnit(ComputedLength(TCSSValueList(Value)[I]).Pixels));
 end;
 
 function PhysicalSide(const Mode: TWritingDirectionMode; Side: TLogicalDirection): TPhysicalDirection;
@@ -611,6 +612,14 @@ end;
 function TLayoutStyle.HasMarginBlockEndQuirk: Boolean;
 begin
   Result := MayHaveMargin and MarginsFor(GetWritingDirection, TLogicalDirection.kBlockEnd).Quirk;
+end;
+
+function TLayoutStyle.OverflowInlineDirection: TCSSValueID;
+begin
+  if IsHorizontalWritingMode then
+    Result := OverflowX
+  else
+    Result := OverflowY;
 end;
 
 function TLayoutStyle.OverflowBlockDirection: TCSSValueID;

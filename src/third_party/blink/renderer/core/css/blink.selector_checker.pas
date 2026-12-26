@@ -105,7 +105,7 @@ implementation
 
 uses
   blink.qualified_name, blink.attribute, blink.string_functions, blink.text_direction, blink.element_language,
-  blink.form_state;
+  blink.computed_style, blink.form_state;
 
 { --- languages --- }
 
@@ -277,18 +277,6 @@ begin
   Result := Element.HTMLTag in [kAudioTag, kVideoTag];
 end;
 
-function HasDatalist(Element: TElement): Boolean;
-var
-  Id: TAtomicString;
-  List: TElement;
-begin
-  if (Element.HTMLTag <> kInputTag) or not Element.IsConnected then Exit(False);
-  Id := Element.GetAttribute(TQualifiedName(kListAttr));
-  if Id.IsEmpty then Exit(False);
-  List := Element.GetDocument.GetElementById(Id);
-  Result := (List <> nil) and (List.HTMLTag = kDatalistTag);
-end;
-
 function CheckLanguage(Element: TElement; const Ranges: TAtomicStrings): Boolean;
 var
   Language: TAtomicString;
@@ -440,6 +428,14 @@ begin
         Next.Element := PreviousElementSibling(Next.Element);
       end;
       Result := kSelectorFailsAllSiblings;
+    end;
+    kUAShadow:
+    begin
+      Next.Element := Next.Element.ShadowHost;
+      { a page does not reach the parts of the parts }
+      if (Next.Element = nil) or (Context.Scope <> nil) and Next.Element.IsInShadowTree then
+        Exit(kSelectorFailsCompletely);
+      Result := MatchSelector(Next, Match);
     end;
     else Result := kSelectorFailsCompletely;
   end;
@@ -620,7 +616,7 @@ end;
 function TSelectorChecker.CheckPseudoClass(const Context: TSelectorCheckingContext): Boolean;
 var
   Selector: PCSSSelector;
-  Element: TElement;
+  Element, Host: TElement;
   List: PCSSSelector;
 begin
   Selector := Context.Selector;
@@ -679,6 +675,18 @@ begin
     kPseudoTextField: Result := IsTextField(Element);
     kPseudoListBox: Result := (Element.HTMLTag = kSelectTag) and not IsMenuList(Element);
     kPseudoHasDatalist: Result := HasDatalist(Element);
+    kPseudoHostHasNonAutoAppearance:
+    begin
+      Host := Element.ShadowHost;
+      Result := (Host <> nil) and (Host.Style <> nil) and
+        (TComputedStyle(Host.Style).EffectiveAppearance <> TAppearance.kNoAppearance);
+    end;
+    kPseudoSelectHasSlottedButton:
+      if (Element.HTMLTag = kSelectTag) and IsMenuList(Element) then
+      begin
+        Host := Element.FirstElementChild;
+        Result := (Host <> nil) and (Host.HTMLTag = kButtonTag);
+      end;
 
     kPseudoOpen: Result := (Element.HTMLTag in [kDetailsTag, kDialogTag]) and Element.HasAttribute(kOpenAttr);
     kPseudoPaused: Result := IsMedia(Element);
@@ -688,12 +696,25 @@ end;
 
 function TSelectorChecker.CheckPseudoElement(const Context: TSelectorCheckingContext;
   var Match: TSelectorMatchResult): Boolean;
+
+  { is it that part of a shadow tree? }
+  function IsPart(const Name: UnicodeString): Boolean;
+  begin
+    Result := Context.Element.IsInShadowTree and (Context.Element.ShadowPseudoId.Text = Name);
+  end;
+
 begin
   if Context.IsInNestedSelector then Exit(False);
   case Context.Selector.PseudoType of
-    { those in shadow trees, and what comes from films and from changes of page }
-    kPseudoCue, kPseudoPart, kPseudoFileSelectorButton, kPseudoPicker, kPseudoPlaceholder, kPseudoDetailsContent,
-    kPseudoPermissionIcon, kPseudoWebKitCustomElement, kPseudoBlinkInternalElement, kPseudoSlotted,
+    kPseudoFileSelectorButton: Exit(IsPart('-webkit-file-upload-button'));
+    kPseudoPicker: Exit((Context.Selector.Argument.Text = 'select') and IsPart('picker(select)'));
+    kPseudoPlaceholder: Exit(IsPart('-webkit-input-placeholder'));
+    kPseudoDetailsContent: Exit(IsPart('details-content'));
+    kPseudoPermissionIcon: Exit(IsPart('permission-icon'));
+    kPseudoWebKitCustomElement, kPseudoBlinkInternalElement:
+      Exit(Context.Element.IsInShadowTree and (Context.Element.ShadowPseudoId = Context.Selector.Value));
+    { those in shadow trees of the page, and what comes from films and from changes of page }
+    kPseudoCue, kPseudoPart, kPseudoSlotted,
     kPseudoViewTransition, kPseudoViewTransitionGroup, kPseudoViewTransitionGroupChildren,
     kPseudoViewTransitionImagePair, kPseudoViewTransitionOld, kPseudoViewTransitionNew, kPseudoScrollbarButton,
     kPseudoScrollbarCorner, kPseudoScrollbarThumb, kPseudoScrollbarTrack, kPseudoScrollbarTrackPiece,
@@ -736,6 +757,7 @@ var
   Activation: TScopeActivation;
   Map: TScopeMap;
   Found: TScopeMap.PEntry;
+  Above: TElement;
   IsRoot: Boolean;
   I: SizeInt;
 begin
@@ -745,9 +767,11 @@ begin
   Result := Default(TScopeActivations);
   if not Outer.IsEmpty then
   begin
-    if (TNode(Element) <> Outer[0].Root) and (Element.ParentElement <> nil) then
+    Above := Element.ParentElement;
+    if Above = nil then Above := Element.ShadowHost;
+    if (TNode(Element) <> Outer[0].Root) and (Above <> nil) then
     begin
-      OfParent := CalculateActivations(Element.ParentElement, StyleScope, Outer);
+      OfParent := CalculateActivations(Above, StyleScope, Outer);
       for I := 0 to OfParent.Size - 1 do
       begin
         Activation := OfParent[I];

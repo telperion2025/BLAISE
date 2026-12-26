@@ -10,8 +10,8 @@
   Pascal version copyright (c) 2026 telperion2025.
 
   What is different here:
-  - There are no shadow trees, no top layer, no forced colours, no touch and no
-    view transitions.
+  - There is no top layer, no forced colours, no touch and no view transitions.
+  - What controls do with their own styles is in blink.shadow_part_styles.
   - The backdrop filter of the root is not taken away.
   - A group of scroll markers does not get its containment yet. }
 unit blink.style_adjuster;
@@ -33,6 +33,8 @@ function EquivalentInlineDisplay(Display: TDisplay): TDisplay;
 { does all that is in it become a block, or inline? }
 function BlockifiesChildren(Style: TComputedStyle): Boolean;
 function InlinifiesChildren(Style: TComputedStyle): Boolean;
+{ contenteditable="plaintext-only" keeps its spaces }
+procedure AdjustForEditing(Style: TComputedStyle);
 { an svg element that is not in another }
 function IsOutermostSVG(Element: TElement): Boolean;
 
@@ -41,7 +43,8 @@ implementation
 uses
   blink.vector, blink.length, blink.layout_unit, blink.qualified_name, blink.css_value_keywords,
   blink.css_property_names, blink.css_value, blink.css_primitive_value, blink.css_unit_type,
-  blink.computed_style_constants, blink.style_color, blink.form_state;
+  blink.computed_style_constants, blink.style_color, blink.form_state,
+  blink.shadow_elements;
 
 type
   Kw = TCSSValueID;
@@ -328,7 +331,8 @@ begin
   Style := State.Style;
   Base := State.LayoutParentStyle.TextDecorations;
   if (Style.Display in [TDisplay.kInlineBlock, TDisplay.kInlineTable, TDisplay.kWebkitInlineBox,
-    TDisplay.kInlineFlex, TDisplay.kInlineGrid, TDisplay.kInlineFlowRootListItem, TDisplay.kMath, TDisplay.kRubyText]) or
+    TDisplay.kInlineFlex, TDisplay.kInlineGrid, TDisplay.kInlineFlowRootListItem, TDisplay.kMath,
+    TDisplay.kRubyText]) or
     Style.IsFloating or Style.HasOutOfFlowPosition or IsOutermostSVG(Element) then Base := nil;
   if not IsKeyword(Style.TextDecorationLine, Kw.kNone) then
   begin
@@ -379,7 +383,6 @@ begin
   end;
 end;
 
-{ contenteditable="plaintext-only" keeps its spaces }
 procedure AdjustForEditing(Style: TComputedStyle);
 begin
   if (Style.WebkitUserModify = Kw.kReadWritePlaintextOnly) and ((Style.WhiteSpaceCollapse = Kw.kCollapse) or
@@ -398,6 +401,14 @@ end;
 
 function AutoAppearanceFor(Element: TElement): TAppearance;
 begin
+  case ShadowPartOf(Element) of
+    TShadowPart.kSpinButton: Exit(TAppearance.kInnerSpinButton);
+    TShadowPart.kSearchCancelButton: Exit(TAppearance.kSearchFieldCancelButton);
+    TShadowPart.kSliderThumb: Exit(TAppearance.kSliderThumbHorizontal);
+    TShadowPart.kSliderContainer: Exit(TAppearance.kSliderHorizontal);
+  end;
+  if Element.IsInShadowTree and (Element.ShadowPseudoId.Text = '-webkit-meter-inner-element') then
+    Exit(TAppearance.kMeter);
   case Element.HTMLTag of
     kButtonTag: Result := TAppearance.kButton;
     kMeterTag: Result := TAppearance.kMeter;
@@ -425,7 +436,7 @@ begin
   Result := AutoAppearanceFor(Element);
   case Word of
     Kw.kNone: Exit(TAppearance.kNoAppearance);
-    Kw.kBaseSelect: if Element.HTMLTag = kSelectTag then Exit(TAppearance.kBaseSelect);
+    Kw.kBaseSelect: if SupportsBaseSelect(Element) then Exit(TAppearance.kBaseSelect);
     Kw.kButton: if Result in [TAppearance.kPushButton, TAppearance.kSquareButton] then Exit(TAppearance.kButton);
     Kw.kMenulistButton: if Result = TAppearance.kMenulist then Exit(TAppearance.kMenulistButton);
     Kw.kSliderVertical: if Result = TAppearance.kSliderHorizontal then Exit(TAppearance.kSliderVertical);
@@ -461,6 +472,8 @@ var
 begin
   Style := State.Style;
   Style.SetEffectiveAppearance(TAppearance.kNoAppearance);
+  if (State.PseudoId = kPseudoIdNone) and SupportsBaseSelect(State.Element) then
+    Style.SetInBaseAppearance(Style.Appearance = Kw.kBaseSelect);
   if (Element = nil) or (Style.Appearance = Kw.kNone) then Exit;
   Appearance := AppearanceFor(Element, Style.Appearance);
   if IsControlStyled(Appearance, Style) then

@@ -160,7 +160,7 @@ end;
 { around a pseudo-element is its element }
 function ParentOf(Box: TLayoutObject): TElement;
 begin
-  if Box.IsPseudoElement then Result := Box.Element else Result := Box.Element.ParentElement;
+  if Box.IsPseudoElement then Result := Box.Element else Result := FlatParentElement(Box.Element);
 end;
 
 { which has a box }
@@ -168,14 +168,14 @@ function LayoutParentOf(Box: TLayoutObject): TElement;
 begin
   Result := ParentOf(Box);
   while (Result <> nil) and (Result.Style <> nil) and
-    (TComputedStyle(Result.Style).Display = TDisplay.kContents) do Result := Result.ParentElement;
+    (TComputedStyle(Result.Style).Display = TDisplay.kContents) do Result := FlatParentElement(Result);
 end;
 
 function IsAncestorOf(Ancestor: TElement; Box: TLayoutObject): Boolean;
 var Current: TElement;
 begin
   Current := ParentOf(Box);
-  while (Current <> nil) and (Current <> Ancestor) do Current := Current.ParentElement;
+  while (Current <> nil) and (Current <> Ancestor) do Current := FlatParentElement(Current);
   Result := Current <> nil;
 end;
 
@@ -196,7 +196,7 @@ begin
   while Current <> nil do
   begin
     if IsListOwner(Current) then Exit(Current);
-    Current := Current.ParentElement;
+    Current := FlatParentElement(Current);
   end;
 end;
 
@@ -220,7 +220,7 @@ function CountItems(List: TElement): LongInt;
     Style: TComputedStyle;
   begin
     Result := 0;
-    Child := Element.FirstChild;
+    Child := FlatFirstChild(Element);
     while Child <> nil do
     begin
       if Child.IsElementNode and (TElement(Child).Style <> nil) then
@@ -233,7 +233,7 @@ function CountItems(List: TElement): LongInt;
           Inc(Result, CountIn(TElement(Child)));
         end;
       end;
-      Child := Child.NextSibling;
+      Child := FlatNextSibling(Child);
     end;
   end;
 

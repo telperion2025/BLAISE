@@ -105,6 +105,8 @@ type
       var Previous: TPreviousInflowPosition): Boolean;
     function PositionListMarkerWithoutLines(var Previous: TPreviousInflowPosition): Boolean;
     function LayoutListMarker(Marker: TLayoutBox): TLayoutResult;
+    { the text that says what to write into a field }
+    procedure LayoutPlaceholder(Placeholder: TLayoutBox; var Previous: TPreviousInflowPosition);
     function OffsetBesideFloats(Marker: TLayoutBox; const BlockOffset: TLayoutUnit): TLayoutUnit;
   public
     constructor Create(ABox: TLayoutBox; ASpace: TConstraintSpace; const AGeometry: TFragmentGeometry); override;
@@ -126,7 +128,7 @@ uses
   blink.text_direction, blink.css_value, blink.css_value_keywords, blink.dom, blink.qualified_name,
   blink.computed_style_constants,
   blink.style_alignment, blink.layout_style, blink.floats_utils, blink.table_layout_utils,
-  blink.list_marker;
+  blink.list_marker, blink.form_state, blink.shadow_elements;
 
 type
   Kw = TCSSValueID;
@@ -186,7 +188,18 @@ procedure AlignBlockContent(Builder: TBoxFragmentBuilder; const ContentBlockSize
 var
   Alignment: TBlockContentAlignment;
   Free: TLayoutUnit;
+  Element: TElement;
 begin
+  if Builder.Style.InternalAlignContentBlock = Kw.kCenter then
+  begin
+    Free := Builder.Size.BlockSize - ContentBlockSize;
+    Element := Builder.Box.Element;
+    if (Element <> nil) and ((Element.HTMLTag = kButtonTag) or (Element.HTMLTag = kInputTag) and
+      (GetInputType(Element) in [TInputType.kSubmit, TInputType.kReset, TInputType.kButton])) then
+      Free := Free.ClampNegativeToZero;
+    Builder.MoveChildrenInDirection(Free / 2, True);
+    Exit;
+  end;
   if not (Builder.Style.Display in [TDisplay.kBlock, TDisplay.kInlineBlock, TDisplay.kFlowRoot, TDisplay.kListItem,
     TDisplay.kTableCell, TDisplay.kTableCaption]) then
     Exit;
@@ -299,6 +312,50 @@ begin
   Result := True;
 end;
 
+procedure TBlockLayoutAlgorithm.LayoutPlaceholder(Placeholder: TLayoutBox; var Previous: TPreviousInflowPosition);
+var
+  Available: TLogicalSize;
+  IsFixed, IsNewFc: Boolean;
+  Inner: TPhysicalFragment;
+  Node: TLayoutInputNode;
+  PlaceholderResult: TLayoutResult;
+  Offset: TLogicalOffset;
+  Own, Moved: TLayoutUnit;
+begin
+  Available := ChildAvailableSize;
+  IsFixed := Style.FieldSizing = Kw.kFixed;
+  { it has the place of what somebody writes }
+  if IsFixed and (Builder.Children <> nil) then
+  begin
+    Inner := Builder.Children[0].Fragment;
+    if Inner.IsBox and IsTextControlContainer(Inner.LayoutObject.Node) and (Inner.Children <> nil) then
+      Available.InlineSize := Inner.Children[0].Fragment.LogicalSize(Space.Mode).InlineSize;
+  end;
+  Node := TLayoutInputNode.Create(Placeholder);
+  IsNewFc := Node.CreatesNewFormattingContext;
+  PlaceholderResult := LayoutBlockNode(Placeholder, CreateChildSpace(Node, ComputeChildData(Previous, Node, IsNewFc),
+    Available, IsNewFc, TOptionalUnit.None, False, LayoutUnit(0)));
+  Offset := TLogicalOffset.Create(BorderPadding.InlineStart, BorderPadding.BlockStart);
+  if (Box.Element.HTMLTag <> kTextareaTag) and Builder.FirstBaseline.HasValue and
+    PlaceholderResult.Box.FirstBaselineFor(Space.Mode).HasValue then
+  begin
+    Own := PlaceholderResult.Box.FirstBaselineFor(Space.Mode).Value;
+    Offset.BlockOffset := Builder.FirstBaseline.Value - Own;
+    if not IsFixed and (Offset.BlockOffset < BorderPadding.BlockStart) then
+    begin
+      { it is higher, and the field grows with it }
+      Moved := BorderPadding.BlockStart - Offset.BlockOffset;
+      Builder.Children[0].Offset.BlockOffset := Builder.Children[0].Offset.BlockOffset + Moved;
+      Builder.SetBaselines(Builder.FirstBaseline.Value + Moved);
+      Offset.BlockOffset := BorderPadding.BlockStart;
+    end;
+  end;
+  Builder.AddResult(PlaceholderResult, Offset);
+  if not IsFixed then
+    Previous.LogicalBlockOffset := MaxUnit(Previous.LogicalBlockOffset, Offset.BlockOffset +
+      PlaceholderResult.Fragment.LogicalSize(Space.Mode).BlockSize);
+end;
+
 function TBlockLayoutAlgorithm.PositionListMarkerWithoutLines(var Previous: TPreviousInflowPosition): Boolean;
 var
   Marker: TLayoutBox;
@@ -401,7 +458,8 @@ begin
   Child := FirstChildNode(Box);
   while not Child.IsNull do
   begin
-    if Child.IsOutOfFlow then
+    if Child.IsOutOfFlow or not Child.IsInline and IsTextControlPlaceholder(Child.Box) and
+      (Style.FieldSizing = Kw.kFixed) then
     begin
       Child := Child.NextSibling;
       Continue;
@@ -493,6 +551,7 @@ function TBlockLayoutAlgorithm.LayoutChildren: TLayoutResult;
 var
   Previous: TPreviousInflowPosition;
   ContentEdge: TLayoutUnit;
+  Placeholder: TLayoutBox;
   Child: TLayoutInputNode;
   BreakToken: TInlineBreakToken;
   Status: TLayoutStatus;
@@ -529,6 +588,7 @@ begin
   if IsQuirkyContainer(Box) then
     Previous.MarginStrut.IsQuirkyContainerStart := True;
 
+  Placeholder := nil;
   Child := FirstChildNode(Box);
   BreakToken := nil;
   while not Child.IsNull do
@@ -537,6 +597,8 @@ begin
       HandleOutOfFlow(Previous, Child.Box)
     else if Child.IsFloating then
       HandleFloat(Previous, Child.Box)
+    else if not Child.IsInline and IsTextControlPlaceholder(Child.Box) then
+      Placeholder := Child.Box
     else if Child.IsInline or not Child.Box.IsOutsideListMarker or OccupiesWholeLine(Child.Box) then
     begin
       if Child.CreatesNewFormattingContext then
@@ -549,6 +611,8 @@ begin
     if BreakToken = nil then
       Child := Child.NextSibling;
   end;
+  if Placeholder <> nil then
+    LayoutPlaceholder(Placeholder, Previous);
   FIntrinsicBlockSize := ContentEdge;
   Result := FinishLayout(Previous);
 end;
@@ -556,7 +620,7 @@ end;
 { of an input or something that can be written in }
 function HasLineEvenIfEmpty(Box: TLayoutBox): Boolean;
 begin
-  Result := Box.IsLayoutBlockFlow and (Box.FirstLineStyle.InternalEmptyLineHeight = Kw.kFabricated) and
+  Result := Box.IsLayoutBlockFlow and TLayoutBlockFlow(Box).HasLineIfEmpty and
     ((Box.FirstChild = nil) or (Box.ChildrenInline and IsInlineNodeBlockLevel(TLayoutBlockFlow(Box))));
 end;
 
@@ -896,6 +960,7 @@ begin
     Result.IsTableCellChild := True;
     Result.IsRestrictedBlockSizeTableCellChild := Space.IsRestrictedBlockSizeTableCell and
       (FChildPercentageSize.BlockSize = kIndefiniteSize) and not Child.IsReplaced and
+      (Child.IsInline or not Child.Box.IsSemiReplaced) and
       ChildStyle.LogicalHeight.HasPercent and ((ChildStyle.OverflowBlockDirection = Kw.kAuto) or
       (ChildStyle.OverflowBlockDirection = Kw.kScroll));
   end;
@@ -1279,6 +1344,9 @@ begin
     ChildResult.Fragment.LogicalSize(Space.Mode).InlineSize), LayoutUnit(0));
   if ChildOffset.HasValue and Builder.BfcBlockOffset.HasValue then
     LogicalOffset.BlockOffset := ChildOffset.Value - Builder.BfcBlockOffset.Value;
+  if ShadowPartOf(ChildResult.Fragment.LayoutObject.Node) = TShadowPart.kSliderThumb then
+    LogicalOffset.InlineOffset := LogicalOffset.InlineOffset + LayoutUnit(SliderRatio(Box.Node.ShadowHost) *
+      (ChildAvailableSize.InlineSize - ChildResult.Fragment.LogicalSize(Space.Mode).InlineSize).ToFloat);
   if not PositionOrPropagateListMarker(ChildResult.Fragment, LogicalOffset, Previous) then
     Exit(TLayoutStatus.kBfcBlockOffsetResolved);
   if ChildResult.Fragment.IsLineBox then

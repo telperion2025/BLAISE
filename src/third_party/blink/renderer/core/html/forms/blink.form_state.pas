@@ -31,7 +31,7 @@ type
 
 { kText if the attribute is missing or wrong }
 function GetInputType(Input: TElement): TInputType;
-{ an input that somebody types into }
+{ an input that somebody types text or a number into }
 function IsTextField(Element: TElement): Boolean;
 { to which form it belongs, or nil }
 function FormOwner(Control: TElement): TElement;
@@ -45,6 +45,8 @@ function IsChecked(Input: TElement): Boolean;
 function IsSelected(Option: TElement): Boolean;
 { one that shows what may be chosen in a list of its own }
 function IsMenuList(Select: TElement): Boolean;
+{ does appearance: base-select do something for it? }
+function SupportsBaseSelect(Element: TElement): Boolean;
 { is it what is submitted, checked or chosen if one does nothing? }
 function IsDefaultControl(Element: TElement): Boolean;
 function IsRequiredControl(Element: TElement): Boolean;
@@ -58,6 +60,20 @@ function CanBeValidated(Element: TElement): Boolean;
 function IsValid(Element: TElement): Boolean;
 function IsInRange(Input: TElement): Boolean;
 function IsOutOfRange(Input: TElement): Boolean;
+{ the choices of a select, one after the other: Previous is the select itself for the first. nil after the last }
+function NextOption(Previous: TNode; Select: TElement): TElement;
+{ which one is chosen if there can only be one, or nil }
+function SelectedOption(Select: TElement): TElement;
+{ a number as HTML has it: no plus before it, no point at the end, nothing around it }
+function ParseNumber(const Text: UnicodeString; out Value: Double): Boolean;
+{ is it a date or a time as inputs of that type have it? }
+function IsTemporalValue(Kind: TInputType; const Text: UnicodeString): Boolean;
+{ does it name a datalist? }
+function HasDatalist(Input: TElement): Boolean;
+{ where the thumb of a slider is, from 0 to 1 }
+function SliderRatio(Input: TElement): Double;
+{ what is submitted for it }
+function OptionValue(Option: TElement): UnicodeString;
 { that of an input or a textarea at the beginning, without what may not be in it }
 function InitialValue(Control: TElement): UnicodeString;
 
@@ -98,7 +114,7 @@ end;
 
 function IsTextField(Element: TElement): Boolean;
 begin
-  Result := (Element.HTMLTag = kInputTag) and (GetInputType(Element) in kTypedTypes);
+  Result := (Element.HTMLTag = kInputTag) and (GetInputType(Element) in kTextTypes + [kNumber]);
 end;
 
 function AncestorWithTag(Node: TNode; Tag: THTMLTag): TElement;
@@ -288,7 +304,11 @@ begin
   else Result := SizeOfSelect(Select) <= 1;
 end;
 
-{ of a select. nil after the last }
+function SupportsBaseSelect(Element: TElement): Boolean;
+begin
+  Result := (Element.HTMLTag = kSelectTag) and not (Has(Element, kMultipleAttr) and IsMenuList(Element));
+end;
+
 function NextOption(Previous: TNode; Select: TElement): TElement;
 begin
   Result := NextElement(Previous, Select);
@@ -306,7 +326,6 @@ begin
   end;
 end;
 
-{ which one is chosen if there can only be one, or nil }
 function SelectedOption(Select: TElement): TElement;
 var Option, FirstEnabled: TElement;
 begin
@@ -406,6 +425,18 @@ end;
 
 { --- values --- }
 
+function HasDatalist(Input: TElement): Boolean;
+var
+  Id: TAtomicString;
+  List: TElement;
+begin
+  if (Input.HTMLTag <> kInputTag) or not Input.IsConnected then Exit(False);
+  Id := Input.GetAttribute(TQualifiedName(kListAttr));
+  if Id.IsEmpty then Exit(False);
+  List := Input.GetDocument.GetElementById(Id);
+  Result := (List <> nil) and (List.HTMLTag = kDatalistTag);
+end;
+
 function WithoutLineBreaks(const Text: UnicodeString): UnicodeString;
 var C: WideChar;
 begin
@@ -414,7 +445,6 @@ begin
     if (C <> #10) and (C <> #13) then Result := Result + C;
 end;
 
-{ as HTML has it: no plus before it, no point at the end, nothing around it }
 function ParseNumber(const Text: UnicodeString; out Value: Double): Boolean;
 var
   I: SizeInt;
@@ -427,6 +457,35 @@ begin
     if not IsAsciiDigit(Text[I]) and (Pos(Text[I], '-+.eE') = 0) then Exit(False);
   Val(RawByteString(Text), Value, Code);
   Result := (Code = 0) and not IsInfinite(Value) and not IsNan(Value);
+end;
+
+function SliderRatio(Input: TElement): Double;
+
+  function NumberOf(Attr: THTMLAttr; const Default: Double): Double;
+  begin
+    if not ParseNumber(Input.GetAttribute(TQualifiedName(Attr)), Result) then Result := Default;
+  end;
+
+var
+  Value, Lowest, Highest, Step, Rounded: Double;
+  Text: UnicodeString;
+begin
+  Lowest := NumberOf(kMinAttr, 0);
+  Highest := NumberOf(kMaxAttr, 100);
+  if Highest <= Lowest then Exit(0);
+  Value := NumberOf(kValueAttr, (Lowest + Highest) / 2);
+  Value := Max(Lowest, Min(Value, Highest));
+  Text := Input.GetAttribute(TQualifiedName(kStepAttr));
+  if not EqualIgnoringAsciiCase(Text, 'any') then
+  begin
+    if not ParseNumber(Text, Step) or (Step <= 0) then Step := 1;
+    Rounded := (Value - NumberOf(kMinAttr, NumberOf(kValueAttr, 0))) / Step;
+    Rounded := NumberOf(kMinAttr, NumberOf(kValueAttr, 0)) + Floor(Rounded + 0.5) * Step;
+    if Rounded > Highest then Rounded := Rounded - Step
+    else if Rounded < Lowest then Rounded := Rounded + Step;
+    if (Rounded >= Lowest) and (Rounded <= Highest) then Value := Rounded;
+  end;
+  Result := (Value - Lowest) / (Highest - Lowest);
 end;
 
 { Two digits of Text at I. -1 if there are none }
@@ -446,7 +505,7 @@ begin
   end;
 end;
 
-{ is it a date or a time as inputs of that type have it? Then comparing two of them as text gives the earlier one }
+{ comparing two of them as text gives the earlier one }
 function IsTemporalValue(Kind: TInputType; const Text: UnicodeString): Boolean;
 
   function IsTime(const Text: UnicodeString): Boolean;
@@ -703,7 +762,6 @@ begin
   end;
 end;
 
-{ what is submitted for it }
 function OptionValue(Option: TElement): UnicodeString;
 begin
   if Has(Option, kValueAttr) then Result := Option.GetAttribute(TQualifiedName(kValueAttr))

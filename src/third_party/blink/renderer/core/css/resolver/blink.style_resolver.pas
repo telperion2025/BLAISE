@@ -67,7 +67,7 @@ uses
   blink.text_direction, blink.css_value_keywords, blink.css_property_names, blink.css_value, blink.css_color_value,
   blink.css_property_value, blink.css_parser_mode, blink.css_parser_context, blink.css_parser,
   blink.css_default_style_sheets, blink.qualified_name, blink.element_language, blink.presentation_attributes,
-  blink.style_adjuster;
+  blink.style_adjuster, blink.shadow_part_styles;
 
 { a declaration of only one property }
 function SingleDeclaration(ID: TCSSPropertyID; Value: TCSSValue): TCSSPropertyValueSet;
@@ -132,7 +132,18 @@ var
   Collector: TElementRuleCollector;
   Context: TCSSParserContext;
   Text: UnicodeString;
+  Inline_: TCSSPropertyValueSet;
+  IsBefore: Boolean;
 begin
+  Inline_ := nil;
+  if (PseudoId = kPseudoIdNone) and Element.HasAttribute(TQualifiedName(kStyleAttr)) then
+  begin
+    Text := UnicodeString(Element.GetAttribute(TQualifiedName(kStyleAttr)));
+    Context := FSettings.ParserContext;
+    { what is not HTML knows no quirks }
+    if not Element.IsHTMLElement then Context := Context.WithMode(kHTMLStandardMode);
+    Inline_ := ParseInlineStyle(Text, Context);
+  end;
   Collector := TElementRuleCollector.Create(Element, PseudoId, FChecker, FCascade.MatchResult);
   try
     Collector.EvaluateContainerQuery := FEvaluateContainerQuery;
@@ -141,14 +152,13 @@ begin
         TCascadeOrigin.kUserAgent);
     MatchUARules(Element, PseudoId, Collector);
     if PseudoId = kPseudoIdNone then MatchPresentationalHints(Element, Collector);
+    { what the page says about a part with a name of its own counts more than what the browser wrote there }
+    IsBefore := Element.IsInShadowTree and not Element.ShadowPseudoId.IsEmpty and
+      (Element.ShadowPseudoId.Text[1] <> '-');
+    if IsBefore then Collector.AddElementStyleProperties(Inline_, TCascadeOrigin.kAuthor, False, 0);
     if FRuleSets.Size > 0 then Collector.CollectMatchingRules(FRuleSets, FLayerMap, Element.GetDocument);
     Collector.SortAndTransferMatchedRules(TCascadeOrigin.kAuthor);
-    if (PseudoId <> kPseudoIdNone) or not Element.HasAttribute(TQualifiedName(kStyleAttr)) then Exit;
-    Text := UnicodeString(Element.GetAttribute(TQualifiedName(kStyleAttr)));
-    Context := FSettings.ParserContext;
-    { what is not HTML knows no quirks }
-    if not Element.IsHTMLElement then Context := Context.WithMode(kHTMLStandardMode);
-    Collector.AddElementStyleProperties(ParseInlineStyle(Text, Context), TCascadeOrigin.kAuthor, True);
+    if not IsBefore then Collector.AddElementStyleProperties(Inline_, TCascadeOrigin.kAuthor, True);
   finally
     Collector.Free;
   end;
@@ -165,6 +175,11 @@ var
   State: TStyleResolverState;
   Parent, LayoutParent: TComputedStyle;
 begin
+  if PseudoId = kPseudoIdNone then
+  begin
+    Result := CustomStyleForPart(Element, FSettings.InitialStyle);
+    if Result <> nil then Exit;
+  end;
   FCascade.Reset;
   MatchAll(Element, PseudoId);
   if (PseudoId <> kPseudoIdNone) and (FCascade.MatchResult.MatchedProperties.Size = 0) then Exit(nil);
@@ -187,6 +202,7 @@ begin
     Result.SetOriginalDisplay(Result.Display);
     AdjustComputedStyle(State, Surroundings.LayoutParent);
     State.FinishFont;
+    if PseudoId = kPseudoIdNone then AdjustStyleOfControl(Element, Result, FSettings.InitialStyle);
     Result.SetPseudoElementStyles(FCascade.MatchResult.PseudoElementStyles);
     { what quirks mode gives to a table }
     if (PseudoId = kPseudoIdNone) and (Element.HTMLTag = kBodyTag) then

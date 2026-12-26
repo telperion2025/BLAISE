@@ -10,7 +10,6 @@
   - The whole tree is made at once, from the first element to the last.
   - Pseudo-elements are no elements: they get their style when their box is made.
   - Quotation marks are the usual ones of English unless the style names others.
-  - Controls of forms are laid out as what they hold.
   - The top layer, ::backdrop and scroll markers are not there. }
 unit blink.layout_tree_builder;
 
@@ -65,6 +64,9 @@ type
   public
     { do scripts run in this page? }
     Scripting: Boolean;
+    { shall there be boxes also of what content-visibility: hidden hides? A script that asks for the place of
+      something in there gets one }
+    IncludingHiddenContent: Boolean;
     { the styles are there already }
     constructor Create(Engine: TStyleEngine);
     destructor Destroy; override;
@@ -77,7 +79,8 @@ implementation
 uses
   base.strings.string_view, icu.uchar, blink.atomic_string, blink.qualified_name, blink.string_functions,
   blink.css_property_names, blink.css_values, blink.css_image_values, blink.layout_style, blink.counter_style,
-  blink.character_break_iterator, blink.html_parser_idioms, blink.image_resource;
+  blink.character_break_iterator, blink.html_parser_idioms, blink.image_resource, blink.form_state,
+  blink.shadow_elements;
 
 type
   Kw = TCSSValueID;
@@ -156,7 +159,8 @@ end;
 { for the style of what is in Element, or is a pseudo-element of it }
 function TLayoutTreeBuilder.Surroundings(Parent: TComputedStyle; Element: TElement): TStyleSurroundings;
 begin
-  while (Element <> nil) and (StyleOf(Element).Display = TDisplay.kContents) do Element := Element.ParentElement;
+  while (Element <> nil) and (StyleOf(Element).Display = TDisplay.kContents) do
+    Element := FlatParentElement(Element);
   Result.ParentStyle := Parent;
   Result.LayoutParent := Element;
   Result.LayoutParentStyle := nil;
@@ -168,7 +172,7 @@ function TLayoutTreeBuilder.InheritingStyle(Element: TElement; PseudoId: TPseudo
   TComputedStyle;
 begin
   if PseudoId = kPseudoIdNone then
-    Result := FResolver.StyleForElement(Element, Surroundings(Parent, Element.ParentElement))
+    Result := FResolver.StyleForElement(Element, Surroundings(Parent, FlatParentElement(Element)))
   else Result := FResolver.StyleForPseudoElement(Element, PseudoId, Surroundings(Parent, Element));
 end;
 
@@ -216,6 +220,55 @@ begin
   Box.NaturalRatioHeight := Sizing.RatioHeight;
 end;
 
+{ what the control or a part of it is laid out as, or nil if that depends on display alone }
+function ClassOfControl(Element: TElement; Style: TComputedStyle): TLayoutObjectClass;
+var IsPlainInline: Boolean;
+begin
+  Result := nil;
+  IsPlainInline := Style.Display in [TDisplay.kInline, TDisplay.kInlineListItem, TDisplay.kRuby, TDisplay.kRubyText];
+  case ShadowPartOf(Element) of
+    TShadowPart.kInnerEditor: Exit(TLayoutTextControlInnerEditor);
+    TShadowPart.kSliderContainer: Exit(TLayoutFlexibleBox);
+    TShadowPart.kSliderThumb, TShadowPart.kSliderTrack, TShadowPart.kAltTextImage: Exit(TLayoutBlockFlow);
+  end;
+  case Element.HTMLTag of
+    kButtonTag:
+      if not (Style.Display in [TDisplay.kGrid, TDisplay.kInlineGrid, TDisplay.kFlex, TDisplay.kInlineFlex]) then
+        Result := TLayoutBlockFlow;
+    kFieldsetTag: Result := TLayoutFieldset;
+    kSelectTag:
+      { what the page itself gives the looks is laid out as display says }
+      if Style.EffectiveAppearance = TAppearance.kBaseSelect then Exit
+      else if IsMenuList(Element) then Result := TLayoutFlexibleBox else Result := TLayoutBlockFlow;
+    kTextareaTag: Result := TLayoutTextControlMultiLine;
+    kProgressTag: if Style.EffectiveAppearance <> TAppearance.kNoAppearance then Result := TLayoutBlockFlow;
+    kInputTag:
+      case GetInputType(Element) of
+        TInputType.kText, TInputType.kSearch, TInputType.kTel, TInputType.kUrl, TInputType.kEmail,
+          TInputType.kPassword, TInputType.kNumber: Result := TLayoutTextControlSingleLine;
+        TInputType.kSubmit, TInputType.kReset, TInputType.kButton, TInputType.kFile: Result := TLayoutBlockFlow;
+        TInputType.kRange: Result := TLayoutFlexibleBox;
+        TInputType.kImage: if Element.ShadowRoot = nil then Result := TLayoutImage;
+        TInputType.kCheckbox, TInputType.kRadio:
+          if Style.Display = TDisplay.kInlineListItem then Result := TLayoutBlockFlow;
+      else if IsPlainInline then Result := TLayoutBlockFlow;
+      end;
+    { with a description, since it cannot be shown }
+    kImgTag: if Element.ShadowRoot <> nil then Result := TLayoutBlockFlow else Result := TLayoutImage;
+  end;
+end;
+
+{ in a list that the page itself gives the looks }
+function IsOptionWithCheckMark(Element: TElement): Boolean;
+var Select: TNode;
+begin
+  if Element.HTMLTag <> kOptionTag then Exit(False);
+  Select := Element.ParentNode;
+  while (Select <> nil) and not (Select.IsElementNode and (TElement(Select).HTMLTag = kSelectTag)) do
+    Select := Select.ParentNode;
+  Result := (Select <> nil) and (StyleOf(TElement(Select)).EffectiveAppearance = TAppearance.kBaseSelect);
+end;
+
 { Item is the list item, if this is its marker }
 function TLayoutTreeBuilder.CreateBox(Element: TElement; PseudoId: TPseudoId; Style: TComputedStyle;
   Item: TLayoutObject): TLayoutObject;
@@ -236,10 +289,10 @@ begin
       case Element.HTMLTag of
         kBrTag: Kind := TLayoutBR;
         kWbrTag: Kind := TLayoutWordBreak;
-        kImgTag: Kind := TLayoutImage;
         kIframeTag, kVideoTag, kEmbedTag: Kind := TLayoutReplaced;
         { without scripts what is inside a canvas is shown }
         kCanvasTag: if Scripting then Kind := TLayoutReplaced;
+      else Kind := ClassOfControl(Element, Style);
       end;
   end
   else if PseudoId = kPseudoIdMarker then
@@ -265,7 +318,9 @@ begin
   Result := Kind.Create(FView, Element, PseudoId);
   if Replaced then TLayoutImage(Result).Source := ContentItems(Style)[0];
   if Result is TLayoutReplaced then SetNaturalSize(TLayoutReplaced(Result), Element);
-  if IsDisplayListItem(Style.Display) and (Kind.InheritsFrom(TLayoutBlockFlow) or Kind.InheritsFrom(TLayoutInline)) then
+  { a fieldset or button is none, whatever display says }
+  if IsDisplayListItem(Style.Display) and (Kind.InheritsFrom(TLayoutBlockFlow) or Kind.InheritsFrom(TLayoutInline)) and
+    ((PseudoId <> kPseudoIdNone) or (ClassOfControl(Element, Style) = nil)) then
     Result.ListItem := TListItemData.Create;
   if PseudoId = kPseudoIdMarker then
   begin
@@ -330,19 +385,23 @@ begin
     end;
     FCounters.EnterObject(Box);
   end;
-  if (Box = nil) or (Style.ContentVisibility <> Kw.kHidden) then
+  if (Box = nil) or IncludingHiddenContent or (Style.ContentVisibility <> Kw.kHidden) then
   begin
     if (Box <> nil) and (Box.ListItem <> nil) then
       AttachPseudo(Element, kPseudoIdMarker, Style, Box, Inner);
+    if (kPseudoIdCheckMark in Style.PseudoElementStyles) and IsOptionWithCheckMark(Element) then
+      AttachPseudo(Element, kPseudoIdCheckMark, Style, nil, Inner);
     if kPseudoIdBefore in Style.PseudoElementStyles then AttachPseudo(Element, kPseudoIdBefore, Style, nil, Inner);
-    Child := Element.FirstChild;
+    Child := FlatFirstChild(Element);
     while Child <> nil do
     begin
       if Child.IsElementNode then AttachElement(TElement(Child), Inner)
       else if Child.IsTextNode then AttachText(TText(Child), Inner);
-      Child := Child.NextSibling;
+      Child := FlatNextSibling(Child);
     end;
     if kPseudoIdAfter in Style.PseudoElementStyles then AttachPseudo(Element, kPseudoIdAfter, Style, nil, Inner);
+    if (kPseudoIdPickerIcon in Style.PseudoElementStyles) and (Element.HTMLTag = kSelectTag) then
+      AttachPseudo(Element, kPseudoIdPickerIcon, Style, nil, Inner);
     if (kPseudoIdFirstLetter in Style.PseudoElementStyles) and (Box <> nil) then AttachFirstLetter(Element);
   end;
   if Box <> nil then
@@ -389,7 +448,7 @@ var
   Box: TLayoutText;
 begin
   Text.LayoutObject := nil;
-  Style := StyleOf(Text.ParentElement);
+  Style := StyleOf(FlatParentElement(Text));
   if not IsNeeded(Style) then Exit;
   Parent := Context.Parent;
   Next := Context.Next;
@@ -495,11 +554,13 @@ end;
 { what the property content says }
 procedure TLayoutTreeBuilder.AttachContent(Box: TLayoutObject);
 
-  procedure AddText(Parent: TLayoutObject; Style: TComputedStyle; const Text: UnicodeString);
+  procedure AddText(Parent: TLayoutObject; Style: TComputedStyle; const Text: UnicodeString;
+    const SymbolName: UnicodeString = '');
   var Fragment: TLayoutTextFragment;
   begin
     Fragment := TLayoutTextFragment.Create(FView, nil);
     Fragment.SetFragment(Text, 0, Length(Text));
+    Fragment.SymbolName := SymbolName;
     Fragment.SetStyle(Style);
     if Parent.IsChildAllowed(Fragment, Style) then Parent.AddChild(Fragment);
   end;
@@ -510,19 +571,36 @@ procedure TLayoutTreeBuilder.AttachContent(Box: TLayoutObject);
     Result := TComputedStyle.CreateInheriting(Box.Style, FView.InitialStyle);
   end;
 
-  function CounterText(Counter: TCSSCounterContentValue): UnicodeString;
+  procedure AddCounter(Counter: TCSSCounterContentValue);
   var
     Values: TArray<LongInt>;
     CounterStyle: TCounterStyle;
     I: SizeInt;
+    Text: UnicodeString;
   begin
     Values := FCounters.GetCounterValues(Box, Counter.Identifier, Counter.Separator = '');
-    if Counter.ListStyle.Text = 'none' then Exit('');
+    if Counter.ListStyle.Text = 'none' then
+    begin
+      AddText(Box, Box.Style, '');
+      Exit;
+    end;
     CounterStyle := FEngine.CounterStyles.Find(Counter.ListStyle);
     if CounterStyle = nil then CounterStyle := DecimalCounterStyle;
-    Result := CounterStyle.GenerateRepresentation(Values[0]);
+    if CounterStyle.IsPredefinedSymbolMarker and ((CounterStyle.Name.Text = 'disclosure-open') or
+      (CounterStyle.Name.Text = 'disclosure-closed')) then
+    begin
+      { these are drawn, and only what is between them is text }
+      for I := High(Values) downto 0 do
+      begin
+        AddText(Box, Box.Style, CounterStyle.GenerateRepresentation(Values[I]), CounterStyle.Name.Text);
+        if (I > 0) and (Counter.Separator <> '') then AddText(Box, Box.Style, Counter.Separator);
+      end;
+      Exit;
+    end;
+    Text := CounterStyle.GenerateRepresentation(Values[0]);
     for I := 1 to High(Values) do
-      Result := CounterStyle.GenerateRepresentation(Values[I]) + Counter.Separator + Result;
+      Text := CounterStyle.GenerateRepresentation(Values[I]) + Counter.Separator + Text;
+    AddText(Box, Box.Style, Text);
   end;
 
 var
@@ -536,7 +614,7 @@ begin
   for I := 0 to Items.Count - 1 do
     if Items[I] is TCSSStringValue then AddText(Box, Box.Style, TCSSStringValue(Items[I]).Value)
     else if Items[I] is TCSSCounterContentValue then
-      AddText(Box, Box.Style, CounterText(TCSSCounterContentValue(Items[I])))
+      AddCounter(TCSSCounterContentValue(Items[I]))
     else if Items[I] is TCSSIdentifierValue then
     begin
       Quote := TLayoutQuote.Create(FView, nil);

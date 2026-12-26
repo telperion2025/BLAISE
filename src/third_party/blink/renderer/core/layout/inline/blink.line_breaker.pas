@@ -202,7 +202,6 @@ function ComputeOpenTagResult(Item: TInlineItem; Space: TConstraintSpace; Piece:
 { the smallest and the largest width of an atomic inline or a float, without margins }
 function ContentContributionOf(Child: TLayoutBox; Block: TLayoutBlockFlow; Space: TConstraintSpace):
   TMinMaxSizesResult;
-function HasLineIfEmpty(Block: TLayoutBox): Boolean;
 { tabs in the lines are as wide as spaces of it }
 function FontForTab(Block: TLayoutBox): TFont;
 
@@ -237,11 +236,6 @@ begin
 end;
 
 { --- helpers --- }
-
-function HasLineIfEmpty(Block: TLayoutBox): Boolean;
-begin
-  Result := Block.FirstLineStyle.InternalEmptyLineHeight = Kw.kFabricated;
-end;
 
 function FontForTab(Block: TLayoutBox): TFont;
 begin
@@ -740,7 +734,7 @@ begin
     FDisableBisect := False;
   end;
   if not CreatesLine then
-    if HasLineIfEmpty(FBlock) then
+    if FBlock.HasLineIfEmpty then
       Line.HasLineEvenIfEmpty := True
     else
       Line.IsEmptyLine := True;

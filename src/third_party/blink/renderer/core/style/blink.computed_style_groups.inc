@@ -13,8 +13,10 @@ type
     Display, OriginalDisplay: TDisplay;
     StyleType: TPseudoId;
     EffectiveAppearance: TAppearance;
+    BaselineEdge: TBaselineEdge;
     IsLink, IsInBlockifyingDisplay, IsInInlinifyingDisplay, IsFlexOrGridItem, IsEnsuredInDisplayNone,
-    ForcesStackingContext, HasAuthorBackground, HasAuthorBorder, AllowsZIndex, HasAutoZIndexInEffect: Boolean;
+    ForcesStackingContext, HasAuthorBackground, HasAuthorBorder, AllowsZIndex, HasAutoZIndexInEffect,
+    IgnoresOverflowForBaseline: Boolean;
   end;
   PStyleBaseData = ^TStyleBaseData;
 
@@ -74,10 +76,10 @@ type
     TouchAction, Transform, TransformOrigin, Translate, TriggerScope, WillChange: TCSSValue;
     Zoom, Opacity, OutlineOffset, OutlineWidth, ShapeImageThreshold: Single;
     ReadingOrder, WebkitLineClamp: LongInt;
-    Appearance, AppRegion, BackfaceVisibility, BreakAfter, BreakBefore, BreakInside, FieldSizing, Isolation,
-    MixBlendMode, ObjectFit, OutlineStyle, Overlay, OverscrollBehaviorX, OverscrollBehaviorY, PageMarginSafety,
-    PageOrientation, PositionTryOrder, ReadingFlow, Resize, RuleOverlap, ScrollbarWidth, TextDecorationStyle,
-    TransformStyle, WebkitUserDrag: TCSSValueID;
+    Appearance, AppRegion, BackfaceVisibility, BreakAfter, BreakBefore, BreakInside, FieldSizing,
+    InternalAlignContentBlock, Isolation, MixBlendMode, ObjectFit, OutlineStyle, Overlay, OverscrollBehaviorX,
+    OverscrollBehaviorY, PageMarginSafety, PageOrientation, PositionTryOrder, ReadingFlow, Resize, RuleOverlap,
+    ScrollbarWidth, TextDecorationStyle, TransformStyle, WebkitUserDrag: TCSSValueID;
     OutlineStyleIsAuto: Boolean;
   end;
   PStyleRareData = ^TStyleRareData;
@@ -114,7 +116,7 @@ type
     Direction, WritingMode, BorderCollapse, CaptionSide, CaretAnimation, CaretShape, ListStylePosition,
     PointerEvents, PrintColorAdjust, TextAlign, TextWrapMode, TextWrapStyle, Visibility, WebkitRtlOrdering,
     WhiteSpaceCollapse: TCSSValueID;
-    IsInsideLink, DarkColorScheme: Boolean;
+    IsInsideLink, InBaseAppearance, DarkColorScheme: Boolean;
   end;
   PStyleInheritedData = ^TStyleInheritedData;
 

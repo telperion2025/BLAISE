@@ -464,7 +464,8 @@ const
       Offset: LongInt(PtrUInt(@TStyleMotionData(nil^).InterestDelayEnd)); Initial: 'normal'),
     (Kind: TStyleFieldKind.kValue; Group: TStyleGroupID.kMotion;
       Offset: LongInt(PtrUInt(@TStyleMotionData(nil^).InterestDelayStart)); Initial: 'normal'),
-    (Kind: TStyleFieldKind.kNoField; Group: TStyleGroupID.kBase; Offset: 0; Initial: nil),
+    (Kind: TStyleFieldKind.kKeyword; Group: TStyleGroupID.kRare;
+      Offset: LongInt(PtrUInt(@TStyleRareData(nil^).InternalAlignContentBlock)); Initial: 'normal'),
     (Kind: TStyleFieldKind.kKeyword; Group: TStyleGroupID.kText;
       Offset: LongInt(PtrUInt(@TStyleTextData(nil^).InternalEmptyLineHeight)); Initial: 'normal'),
     (Kind: TStyleFieldKind.kNoField; Group: TStyleGroupID.kBase; Offset: 0; Initial: nil),

@@ -9,7 +9,8 @@ program page_boxes;
 {$mode delphi}{$H+}
 
 uses
-  SysUtils, Classes, blaise.platform, base.strings.string_view, base.strings.utf_string_conversions, url.gurl,
+  SysUtils, Classes, blaise.platform, base.containers.span, base.strings.string_view, url.gurl, blink.text_encoding,
+  blink.text_resource_decoder,
   blink.heap, blink.atomic_string, blink.hash_map, blink.font_cache, skia.font_manager, blink.dom,
   blink.html_document_parser, blink.media_values, blink.style_engine, blink.layout_object, blink.layout_tree_builder,
   blink.layout_unit, blink.writing_mode, blink.layout_style, blink.layout_geometry, blink.layout_result,
@@ -32,6 +33,7 @@ type
     FDocument: TPersistent<TDocument>;
     FView: TPersistent<TLayoutView>;
     FBuilder: TLayoutTreeBuilder;
+    FEncoding: TTextEncoding;
     FBounds: THashMap<TLayoutObject, TBounds>;
     function LoadFont(const Url: TGURL; out Data: TBytes): Boolean;
     function LoadImage(const Url: TGURL; out Data: TBytes): Boolean;
@@ -86,10 +88,13 @@ constructor TPage.Create(const Name: string);
 var
   PageResult: TPersistent<TLayoutResult>;
   Text: RawByteString;
+  Decoder: TTextResourceDecoder;
 begin
   if not PlatformFile(Root + '/' + Name, 100 * 1024 * 1024, Text) then
     raise Exception.Create('cannot read ' + Name);
-  FDocument.Obj := ParseHTMLDocument(UTF8ToUTF16(SV(Text)));
+  Decoder := TTextResourceDecoder.Create(TResourceContentType.kHTML, Latin1Encoding);
+  FDocument.Obj := ParseHTMLDocument(Decoder.Decode(AsByteSpan(Text)));
+  FEncoding := Decoder.Encoding;
   FEngine.Obj := TStyleEngine.Create(FDocument.Obj, TGURL.Create(SV('http://page.test/' + Name)),
     TMediaValuesData.Create(kWidth, kHeight));
   FEngine.Obj.OnLoadStyleSheet := LoadStyleSheet;
@@ -106,6 +111,7 @@ begin
       FBuilder.Free;
     end;
     FBuilder := TLayoutTreeBuilder.Create(FEngine.Obj);
+    FBuilder.IncludingHiddenContent := True;
     FView.Obj := FBuilder.Build(FDocument.Obj);
     PageResult.Obj := LayoutPage(FView.Obj);
   until not FEngine.Obj.FontSelector.Loader.HasWaiting;
@@ -135,10 +141,14 @@ end;
 function TPage.LoadStyleSheet(const Url: TGURL; out Text: UnicodeString): Boolean;
 var
   Bytes: RawByteString;
+  Decoder: TTextResourceDecoder;
 begin
   Result := PlatformFile(Root + Url.Path, 100 * 1024 * 1024, Bytes);
-  if Result then
-    Text := UTF8ToUTF16(SV(Bytes));
+  if not Result then
+    Exit;
+  { one that does not say in what it is written is written as the page }
+  Decoder := TTextResourceDecoder.Create(TResourceContentType.kCSS, FEncoding);
+  Text := Decoder.Decode(AsByteSpan(Bytes));
 end;
 
 procedure TPage.AddRect(Box: TLayoutObject; const Offset: TPhysicalOffset; const Size: TPhysicalSize);

@@ -14,7 +14,7 @@ function WidthOfSymbol(Style: TComputedStyle; const SymbolName: UnicodeString): 
 function RelativeSymbolMarkerRect(Style: TComputedStyle; const SymbolName: UnicodeString; const Width: TLayoutUnit):
   TPhysicalRect;
 { the marker that the text belongs to. nil if it is not the symbol of one }
-function SymbolMarkerOf(Text: TLayoutObject): TMarkerData;
+function SymbolNameOf(Text: TLayoutObject): UnicodeString;
 { how far a marker with list-style-position: outside is before the content }
 function OutsideListMarkerOffset(Marker: TLayoutBox; const MarkerInlineSize: TLayoutUnit): TLayoutUnit;
 
@@ -76,12 +76,13 @@ begin
     TTextDirection.kLtr), TPhysicalSize.Create(Width, Size)).ToPhysical(Rect);
 end;
 
-function SymbolMarkerOf(Text: TLayoutObject): TMarkerData;
+function SymbolNameOf(Text: TLayoutObject): UnicodeString;
 begin
-  Result := nil;
-  if (Text.Parent <> nil) and (Text.Parent.Marker <> nil) and
+  Result := '';
+  if Text is TLayoutTextFragment then Result := TLayoutTextFragment(Text).SymbolName;
+  if (Result = '') and (Text.Parent <> nil) and (Text.Parent.Marker <> nil) and
     (Text.Parent.Marker.TextType = TMarkerTextType.kSymbolValue) then
-    Result := Text.Parent.Marker;
+    Result := Text.Parent.Marker.SymbolName;
 end;
 
 function OutsideListMarkerOffset(Marker: TLayoutBox; const MarkerInlineSize: TLayoutUnit): TLayoutUnit;

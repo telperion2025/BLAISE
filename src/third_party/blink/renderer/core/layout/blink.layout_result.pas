@@ -376,7 +376,8 @@ end;
 
 function TPhysicalBoxFragment.ForceInlineBaselineSynthesis: Boolean;
 begin
-  Result := UseLastBaselineForInlineBaseline and TLayoutBox(LayoutObject).IsScrollContainer;
+  Result := UseLastBaselineForInlineBaseline and TLayoutBox(LayoutObject).IsScrollContainer and
+    not Style.IgnoresOverflowForBaseline;
 end;
 
 { what scrolls has its baseline within it, wherever the line is }
@@ -405,6 +406,7 @@ function TPhysicalBoxFragment.BaselineMetrics(const Mode: TWritingDirectionMode;
 var
   Position: TOptionalUnit;
   BlockSize, Height: TLayoutUnit;
+  Strut, BorderPadding: TLineBoxStrut;
 begin
   BlockSize := LogicalSize(Mode).BlockSize;
   case Style.BaselineSource of
@@ -427,12 +429,29 @@ begin
     Result.Descent := Result.Descent + LineMargins.LineUnder;
     Exit;
   end;
-  { its lower margin edge, or the middle }
-  Height := BlockSize + LineMargins.BlockSum;
+  { its lower edge, or the middle }
+  Strut := LineMargins;
+  Height := BlockSize;
+  case Style.BaselineEdge of
+    TBaselineEdge.kMarginBox:
+    begin
+      Height := Height + Strut.BlockSum;
+      Strut := Default(TLineBoxStrut);
+    end;
+    TBaselineEdge.kContentBox:
+    begin
+      BorderPadding := TLineBoxStrut.Create(ToLogicalStrut(Border + Padding, Mode), Mode.IsFlippedLines);
+      Height := (Height - BorderPadding.BlockSum).ClampNegativeToZero;
+      Strut.LineOver := Strut.LineOver + BorderPadding.LineOver;
+      Strut.LineUnder := Strut.LineUnder + BorderPadding.LineUnder;
+    end;
+  end;
   if Baseline = kAlphabeticBaseline then
     Result := TFontHeight.Create(Height, LayoutUnit(0))
   else
     Result := TFontHeight.Create(Height - Height / 2, Height / 2);
+  Result.Ascent := Result.Ascent + Strut.LineOver;
+  Result.Descent := Result.Descent + Strut.LineUnder;
 end;
 
 { --- the rest --- }

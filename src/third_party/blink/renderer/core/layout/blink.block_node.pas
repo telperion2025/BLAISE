@@ -54,6 +54,8 @@ type
 { the whole page, in a window of the size that View knows }
 function LayoutPage(View: TLayoutView): TLayoutResult;
 function LayoutBlockNode(Box: TLayoutBox; Space: TConstraintSpace): TLayoutResult;
+{ as it was laid out the last time. 0 by 0 if it was not }
+function LaidOutSizeOf(Box: TLayoutBox): TPhysicalSize;
 { one that stands in a line. ParentSpace is that of the block with the line }
 function LayoutAtomicInline(Box: TLayoutBox; ParentSpace: TConstraintSpace; ParentStyle: TComputedStyle;
   UseFirstLineStyle: Boolean; BaselineAlgorithm: TBaselineAlgorithmType = TBaselineAlgorithmType.kInlineBlock):
@@ -83,8 +85,6 @@ function OverflowsTo(Box: TLayoutBox; Side: TPhysicalDirection): Boolean;
 { --- sizes that do not come from the content. kIndefiniteSize if there is none. Inline_: along the lines }
 { contain-intrinsic-size, only if contain: size is in effect }
 function IntrinsicContentSizeByContainment(Box: TLayoutBox; Inline_: Boolean): TLayoutUnit;
-{ of controls }
-function DefaultIntrinsicContentSize(Box: TLayoutBox; Inline_: Boolean): TLayoutUnit;
 { of an image or the like }
 function ReplacedNaturalSize(Box: TLayoutBox): TLogicalSize;
 { empty if it has none }
@@ -100,7 +100,8 @@ uses
   blink.qualified_name, blink.atomic_string,
   blink.css_value_keywords, blink.text_direction, blink.layout_style, blink.inline_node, blink.block_layout_algorithm,
   blink.replaced_layout_algorithm, blink.table_layout_utils, blink.table_layout_algorithm,
-  blink.flex_layout_algorithm, blink.grid_layout_algorithm;
+  blink.flex_layout_algorithm, blink.grid_layout_algorithm, blink.fieldset_layout_algorithm, blink.shadow_elements,
+  blink.form_state;
 
 const
   kMaxResults = 6;
@@ -257,6 +258,8 @@ begin
     Result := TTableSectionLayoutAlgorithm
   else if Box.IsTableRow then
     Result := TTableRowLayoutAlgorithm
+  else if Box.IsFieldset then
+    Result := TFieldsetLayoutAlgorithm
   else if Box.IsFlexibleBox then
     Result := TFlexLayoutAlgorithm
   else if Box.IsGrid then
@@ -299,6 +302,14 @@ begin
   Insert(Result, Data.Results, 0);
   if Length(Data.Results) > kMaxResults then
     SetLength(Data.Results, kMaxResults);
+end;
+
+function LaidOutSizeOf(Box: TLayoutBox): TPhysicalSize;
+begin
+  if DataOf(Box).Results = nil then
+    Result := Default(TPhysicalSize)
+  else
+    Result := DataOf(Box).Results[0].Box.Size;
 end;
 
 function LayoutAtomicInline(Box: TLayoutBox; ParentSpace: TConstraintSpace; ParentStyle: TComputedStyle;
@@ -485,8 +496,14 @@ begin
       Exit(False);
     Exit(Box.Style.Display in [TDisplay.kBlock, TDisplay.kInlineBlock, TDisplay.kFlowRoot]);
   end;
-  Result := IsQuirky and Box.Style.LogicalHeight.IsAuto and not IsQuirkyAndFillsViewport(Box) and
-    not Box.IsReplaced and not Box.IsTableCell and not Box.IsOutOfFlow and not Box.IsGrid and not Box.IsFlexibleBox;
+  if not IsQuirky or not Box.Style.LogicalHeight.IsAuto or IsQuirkyAndFillsViewport(Box) then
+    Exit(False);
+  { a height of the thumb of a slider is of that of the slider }
+  if (Box.Node <> nil) and Box.Node.IsInShadowTree and (Box.Node.ShadowHost.HTMLTag = kInputTag) and
+    (GetInputType(Box.Node.ShadowHost) = TInputType.kRange) then
+    Exit(True);
+  Result := not Box.IsReplaced and not Box.IsTableCell and not Box.IsOutOfFlow and not Box.IsGrid and
+    not Box.IsFlexibleBox;
 end;
 
 function IsFormControl(Element: TElement): Boolean;
@@ -496,12 +513,12 @@ end;
 
 function IsRenderedLegend(LayoutObject: TLayoutObject): Boolean;
 begin
-  Result := False;
+  Result := LayoutObject.IsRenderedLegend;
 end;
 
 function IsTextControlPlaceholder(LayoutObject: TLayoutObject): Boolean;
 begin
-  Result := False;
+  Result := LayoutObject.IsBox and not LayoutObject.IsPseudoElement and IsPlaceholderPart(LayoutObject.Node);
 end;
 
 function OverflowsTo(Box: TLayoutBox; Side: TPhysicalDirection): Boolean;
@@ -539,11 +556,6 @@ begin
     Result := Box.Style.ContainIntrinsicSize(Inline_)
   else
     Result := kIndefiniteSize;
-end;
-
-function DefaultIntrinsicContentSize(Box: TLayoutBox; Inline_: Boolean): TLayoutUnit;
-begin
-  Result := kIndefiniteSize;
 end;
 
 function ReplacedNaturalSize(Box: TLayoutBox): TLogicalSize;

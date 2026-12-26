@@ -1,6 +1,6 @@
 { blink.dom - a document and the nodes that it is made of. Ported from
   core/dom/node.h, .cc, container_node.h, .cc, element.h, .cc, document.h, .cc,
-  document_type.h, document_fragment.h, character_data.h, .cc, text.h, .cc,
+  document_type.h, document_fragment.h, shadow_root.h, flat_tree_traversal.h, character_data.h, .cc, text.h, .cc,
   comment.h, processing_instruction.h, node_traversal.h and
   element_traversal.h of Blink, Chromium 150.0.7871.323. Copyright (C) 1999
   Lars Knoll, 1999 Antti Koivisto, 2001 Peter Kelly, 2001 Dirk Mueller, 2006
@@ -12,7 +12,9 @@
 
   - All these classes know each other, which in Pascal takes one unit.
   - It holds what reading and showing a page needs: no events, scripts,
-    mutation observers, live collections or shadow trees yet.
+    mutation observers or live collections yet.
+  - The only shadow trees are those of the browser itself, such as what is
+    inside a text field. Who builds one gives each slot its nodes.
   - Attributes are always kept in the element. The original also has them as
     properties of the style and of animated SVG, and shares them.
   - An error that the original throws is a result False here. }
@@ -32,7 +34,7 @@ type
   TCompatibilityMode = (kQuirksMode, kLimitedQuirksMode, kNoQuirksMode);
 
   TNodeFlag = (kIsContainerFlag, kIsConnectedFlag, kIsFinishedParsingChildrenFlag, kIsLinkFlag,
-    kCreatedByParserFlag, kHasDuplicateAttributesFlag);
+    kCreatedByParserFlag, kHasDuplicateAttributesFlag, kIsInShadowTreeFlag);
   TNodeFlags = set of TNodeFlag;
 
   TContainerNode = class;
@@ -40,6 +42,8 @@ type
   TDocument = class;
   TDocumentType = class;
   TDocumentFragment = class;
+  TShadowRoot = class;
+  TSlotElement = class;
 
   TNode = class(TGarbageCollected)
   private
@@ -47,6 +51,7 @@ type
     FDocument: TDocument;
     FParent: TContainerNode;
     FPrevious, FNext: TNode;
+    FAssignedSlot: TSlotElement;
     FLayoutObject: TGarbageCollected;
   protected
     { this node, or one above it, is now below InsertionPoint; and no longer }
@@ -77,6 +82,10 @@ type
     function LastChild: TNode; inline;
     function HasChildren: Boolean; inline;
     function ParentElement: TElement;
+    { in whose shadow tree it is, or nil }
+    function ShadowHost: TElement;
+    { is it part of a shadow tree of the browser? }
+    function IsInShadowTree: Boolean; inline;
     { is Other this node, or below it? }
     function Contains(Other: TNode): Boolean;
     function IsDescendantOf(Other: TNode): Boolean;
@@ -84,6 +93,9 @@ type
     function TreeRoot: TNode;
     { takes it out of its parent }
     procedure Remove;
+    { a new node like this one, without a parent; Deep: with all that is below it.
+      Not for documents, fragments and the kinds of nodes that only stand beside a document }
+    function CloneNode(Deep: Boolean): TNode;
     function GetFlag(Flag: TNodeFlag): Boolean; inline;
     procedure SetFlag(Flag: TNodeFlag; Value: Boolean = True); inline;
     property GetDocument: TDocument read FDocument;
@@ -92,6 +104,8 @@ type
     property NextSibling: TNode read FNext;
     { a TLayoutObject, or nil: see LayoutObjectOf in blink.layout_object }
     property LayoutObject: TGarbageCollected read FLayoutObject write FLayoutObject;
+    { which shows it, if its parent has a shadow tree; or nil }
+    property AssignedSlot: TSlotElement read FAssignedSlot;
   end;
 
   TContainerNode = class(TNode)
@@ -191,6 +205,16 @@ type
     function NodeName: UnicodeString; override;
   end;
 
+  { the root of what an element shows in place of its children. It has no parent }
+  TShadowRoot = class(TDocumentFragment)
+  private
+    FHost: TElement;
+  public
+    constructor Create(AHost: TElement);
+    procedure Trace(Visitor: TVisitor); override;
+    property Host: TElement read FHost;
+  end;
+
   TElement = class(TContainerNode)
   private
     FTagName: TQualifiedName;
@@ -198,6 +222,8 @@ type
     FClassNames: TVector<TAtomicString>;
     FIdForStyleResolution: TAtomicString;
     FStyle: TGarbageCollected;
+    FShadowRoot: TShadowRoot;
+    FShadowPseudoId: TAtomicString;
   protected
     { an attribute is new, has another value, or (Null) is gone }
     procedure AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean); virtual;
@@ -241,10 +267,26 @@ type
     property IdForStyleResolution: TAtomicString read FIdForStyleResolution;
     { a TComputedStyle, or nil: see StyleOf in blink.style_engine }
     property Style: TGarbageCollected read FStyle write FStyle;
+    { gives it a new shadow tree, which is empty; and takes that away }
+    function AttachShadow: TShadowRoot;
+    procedure DetachShadow;
+    { nil if it has none }
+    property ShadowRoot: TShadowRoot read FShadowRoot;
+    { the name by which style sheets know a part of a shadow tree, such as -webkit-slider-thumb }
+    property ShadowPseudoId: TAtomicString read FShadowPseudoId write FShadowPseudoId;
   end;
   TElementClass = class of TElement;
 
   THTMLElement = class(TElement)
+  end;
+
+  { the place in a shadow tree where children of the host are shown }
+  TSlotElement = class(THTMLElement)
+  private
+    FAssigned: TVector<TNode>;
+  public
+    procedure Trace(Visitor: TVisitor); override;
+    procedure Assign(Node: TNode);
   end;
 
   TSVGElement = class(TElement)
@@ -302,6 +344,13 @@ function NextElement(Node: TNode; StayWithin: TNode = nil): TElement;
 function NextElementSibling(Node: TNode): TElement;
 function PreviousElementSibling(Node: TNode): TElement;
 
+{ --- the tree as it is shown: with the shadow trees, and without the children of a host that no slot shows --- }
+
+function FlatFirstChild(Node: TNode): TNode;
+function FlatNextSibling(Node: TNode): TNode;
+{ nil also for what is not shown }
+function FlatParentElement(Node: TNode): TElement;
+
 implementation
 
 uses blink.string_functions;
@@ -348,6 +397,39 @@ begin
   Result := TElement(Node);
 end;
 
+function FlatFirstChild(Node: TNode): TNode;
+begin
+  if not (Node is TElement) then Exit(Node.FirstChild);
+  if TElement(Node).FShadowRoot <> nil then Result := TElement(Node).FShadowRoot.FirstChild
+  else if (Node is TSlotElement) and (TSlotElement(Node).FAssigned.Size > 0) then
+    Result := TSlotElement(Node).FAssigned[0]
+  else Result := Node.FirstChild;
+end;
+
+function FlatNextSibling(Node: TNode): TNode;
+var Index: SizeInt;
+begin
+  if Node.FAssignedSlot = nil then Exit(Node.FNext);
+  { mostly the next is just the next; what is left out are comments }
+  Result := Node.FNext;
+  while (Result <> nil) and (Result.FAssignedSlot = nil) and not (Result is TElement) and not (Result is TText) do
+    Result := Result.FNext;
+  if (Result <> nil) and (Result.FAssignedSlot = Node.FAssignedSlot) then Exit;
+  Index := Node.FAssignedSlot.FAssigned.Find(Node) + 1;
+  if Index < Node.FAssignedSlot.FAssigned.Size then Result := Node.FAssignedSlot.FAssigned[Index] else Result := nil;
+end;
+
+function FlatParentElement(Node: TNode): TElement;
+begin
+  if Node.FAssignedSlot <> nil then Result := Node.FAssignedSlot
+  else if Node.FParent is TShadowRoot then Result := TShadowRoot(Node.FParent).FHost
+  else
+  begin
+    Result := Node.ParentElement;
+    if (Result <> nil) and (Result.FShadowRoot <> nil) then Result := nil;
+  end;
+end;
+
 { --- TNode --- }
 
 constructor TNode.Create(ADocument: TDocument);
@@ -362,6 +444,7 @@ begin
   Visitor.Trace(FParent);
   Visitor.Trace(FPrevious);
   Visitor.Trace(FNext);
+  Visitor.Trace(FAssignedSlot);
   Visitor.Trace(FLayoutObject);
 end;
 
@@ -463,6 +546,19 @@ begin
   if FParent is TElement then Result := TElement(FParent) else Result := nil;
 end;
 
+function TNode.IsInShadowTree: Boolean;
+begin
+  Result := kIsInShadowTreeFlag in FFlags;
+end;
+
+function TNode.ShadowHost: TElement;
+var Root: TNode;
+begin
+  if not IsInShadowTree then Exit(nil);
+  Root := TreeRoot;
+  if Root is TShadowRoot then Result := TShadowRoot(Root).FHost else Result := nil;
+end;
+
 function TNode.Contains(Other: TNode): Boolean;
 begin
   while (Other <> nil) and (Other <> Self) do Other := Other.FParent;
@@ -480,6 +576,31 @@ begin
   while Result.FParent <> nil do Result := Result.FParent;
 end;
 
+function TNode.CloneNode(Deep: Boolean): TNode;
+var
+  Child: TNode;
+  Attribute: TAttribute;
+begin
+  if Self is TElement then
+  begin
+    Result := FDocument.CreateElement(TElement(Self).TagQName);
+    for Attribute in TElement(Self).Attributes do TElement(Result).SetAttribute(Attribute.Name, Attribute.Value);
+  end
+  else if Self is TCDATASection then Exit(TCDATASection.Create(FDocument, TText(Self).Data))
+  else if Self is TText then Exit(TText.Create(FDocument, TText(Self).Data))
+  else if Self is TComment then Exit(TComment.Create(FDocument, TComment(Self).Data))
+  else if Self is TProcessingInstruction then
+    Exit(TProcessingInstruction.Create(FDocument, TProcessingInstruction(Self).Target, TCharacterData(Self).Data))
+  else Exit(nil);
+  if not Deep then Exit;
+  Child := FirstChild;
+  while Child <> nil do
+  begin
+    TElement(Result).AppendChild(Child.CloneNode(True));
+    Child := Child.NextSibling;
+  end;
+end;
+
 procedure TNode.Remove;
 begin
   if FParent <> nil then FParent.RemoveChild(Self);
@@ -488,11 +609,13 @@ end;
 procedure TNode.InsertedInto(InsertionPoint: TContainerNode);
 begin
   if InsertionPoint.IsConnected then SetFlag(kIsConnectedFlag);
+  if InsertionPoint.IsInShadowTree then SetFlag(kIsInShadowTreeFlag);
 end;
 
 procedure TNode.RemovedFrom(InsertionPoint: TContainerNode);
 begin
   SetFlag(kIsConnectedFlag, False);
+  SetFlag(kIsInShadowTreeFlag, False);
 end;
 
 procedure TNode.DidMoveToNewDocument(OldDocument: TDocument);
@@ -870,6 +993,55 @@ procedure TElement.Trace(Visitor: TVisitor);
 begin
   inherited;
   Visitor.Trace(FStyle);
+  Visitor.Trace(FShadowRoot);
+end;
+
+function TElement.AttachShadow: TShadowRoot;
+begin
+  DetachShadow;
+  Result := TShadowRoot.Create(Self);
+  FShadowRoot := Result;
+end;
+
+procedure TElement.DetachShadow;
+var Child: TNode;
+begin
+  FShadowRoot := nil;
+  Child := FirstChild;
+  while Child <> nil do
+  begin
+    Child.FAssignedSlot := nil;
+    Child := Child.FNext;
+  end;
+end;
+
+{ --- shadow trees --- }
+
+constructor TShadowRoot.Create(AHost: TElement);
+begin
+  inherited Create(AHost.GetDocument);
+  FHost := AHost;
+  SetFlag(kIsInShadowTreeFlag);
+  SetFlag(kIsConnectedFlag, AHost.IsConnected);
+end;
+
+procedure TShadowRoot.Trace(Visitor: TVisitor);
+begin
+  inherited Trace(Visitor);
+  Visitor.Trace(FHost);
+end;
+
+procedure TSlotElement.Trace(Visitor: TVisitor);
+var I: SizeInt;
+begin
+  inherited Trace(Visitor);
+  for I := 0 to FAssigned.Size - 1 do Visitor.Trace(FAssigned[I]);
+end;
+
+procedure TSlotElement.Assign(Node: TNode);
+begin
+  FAssigned.PushBack(Node);
+  Node.FAssignedSlot := Self;
 end;
 
 procedure TElement.BeginParsingChildren;

@@ -310,6 +310,26 @@ begin
   PStyleBaseData(ForWriting(TStyleGroupID.kBase)).HasAutoZIndexInEffect := Value;
 end;
 
+function TComputedStyle.IgnoresOverflowForBaseline: Boolean;
+begin
+  Result := PStyleBaseData(FGroups[TStyleGroupID.kBase].Data).IgnoresOverflowForBaseline;
+end;
+
+procedure TComputedStyle.SetIgnoresOverflowForBaseline(Value: Boolean);
+begin
+  PStyleBaseData(ForWriting(TStyleGroupID.kBase)).IgnoresOverflowForBaseline := Value;
+end;
+
+function TComputedStyle.BaselineEdge: TBaselineEdge;
+begin
+  Result := PStyleBaseData(FGroups[TStyleGroupID.kBase].Data).BaselineEdge;
+end;
+
+procedure TComputedStyle.SetBaselineEdge(Value: TBaselineEdge);
+begin
+  PStyleBaseData(ForWriting(TStyleGroupID.kBase)).BaselineEdge := Value;
+end;
+
 function TComputedStyle.BaselineSource: TCSSValueID;
 begin
   Result := PStyleBoxData(FGroups[TStyleGroupID.kBox].Data).BaselineSource;
@@ -1860,6 +1880,16 @@ begin
   PStyleRareData(ForWriting(TStyleGroupID.kRare)).InitialLetter := Value;
 end;
 
+function TComputedStyle.InternalAlignContentBlock: TCSSValueID;
+begin
+  Result := PStyleRareData(FGroups[TStyleGroupID.kRare].Data).InternalAlignContentBlock;
+end;
+
+procedure TComputedStyle.SetInternalAlignContentBlock(Value: TCSSValueID);
+begin
+  PStyleRareData(ForWriting(TStyleGroupID.kRare)).InternalAlignContentBlock := Value;
+end;
+
 function TComputedStyle.Isolation: TCSSValueID;
 begin
   Result := PStyleRareData(FGroups[TStyleGroupID.kRare].Data).Isolation;
@@ -3338,6 +3368,16 @@ end;
 procedure TComputedStyle.SetIsInsideLink(Value: Boolean);
 begin
   PStyleInheritedData(ForWriting(TStyleGroupID.kInherited)).IsInsideLink := Value;
+end;
+
+function TComputedStyle.InBaseAppearance: Boolean;
+begin
+  Result := PStyleInheritedData(FGroups[TStyleGroupID.kInherited].Data).InBaseAppearance;
+end;
+
+procedure TComputedStyle.SetInBaseAppearance(Value: Boolean);
+begin
+  PStyleInheritedData(ForWriting(TStyleGroupID.kInherited)).InBaseAppearance := Value;
 end;
 
 function TComputedStyle.DarkColorScheme: Boolean;

@@ -212,7 +212,8 @@ uses
   blink.css_property_value_set, blink.css_primitive_value, blink.css_syntax_definition, blink.css_property_parser,
   blink.css_variable_parser, blink.css_if_parser, blink.css_direction_aware_resolver, blink.media_query_evaluator,
   blink.property_registration, blink.computed_value, blink.computed_style, blink.computed_style_constants,
-  blink.selector_checker, blink.rule_set, blink.style_builder, blink.qualified_name, blink.attribute, blink.dom;
+  blink.selector_checker, blink.rule_set, blink.style_builder, blink.qualified_name, blink.attribute, blink.form_state,
+  blink.dom;
 
 type
   Kw = TCSSValueID;
@@ -1109,10 +1110,15 @@ end;
 { the first value, or the second for an element that the page may give all of its look }
 function TStyleCascade.ResolveAutoBase(var Stream: TCSSParserTokenStream; Context: TCSSParserContext; var Target:
   TTokenSequence): Boolean;
+var IsBase, CanBeBase: Boolean;
 begin
   if DetectCycle(TNodeKind.kProperty, P.kAppearance, Default(TAtomicString)) then Exit(False);
   LookupAndApply(P.kAppearance);
-  if (FState.Style.Keyword(P.kAppearance) = Kw.kBaseSelect) and (FState.Element.HTMLTag = kSelectTag) then
+  CanBeBase := (FState.PseudoId = kPseudoIdNone) and SupportsBaseSelect(FState.Element);
+  { what cannot have such looks takes them over from the element that it is in }
+  if CanBeBase then IsBase := FState.Style.Keyword(P.kAppearance) = Kw.kBaseSelect
+  else IsBase := FState.Style.InBaseAppearance;
+  if IsBase then
   begin
     Stream.SkipUntilPeekedTypeIs([kCommaToken]);
     Stream.ConsumeIncludingWhitespace;

@@ -75,9 +75,9 @@ type
       TContainerNode);
     { of all that was collected since the last time }
     procedure SortAndTransferMatchedRules(Origin: TCascadeOrigin);
-    { Properties may be nil }
+    { Properties may be nil. LayerOrder: 0 for what counts less than any rule of its origin }
     procedure AddElementStyleProperties(Properties: TCSSPropertyValueSet; Origin: TCascadeOrigin; IsInlineStyle:
-      Boolean = False);
+      Boolean = False; LayerOrder: Word = kImplicitOuterLayerOrder);
     { as long as there is none, no container matches }
     property EvaluateContainerQuery: TEvaluateContainerQuery read FEvaluateContainerQuery write
       FEvaluateContainerQuery;
@@ -168,14 +168,28 @@ procedure TElementRuleCollector.CollectMatchingRules(const RuleSets: TVector<TRu
 var
   Sheet, I: LongInt;
   Rules: TRuleSet;
-  Name: TAtomicString;
+  Name, Other: TAtomicString;
   Attribute: PAttribute;
 begin
   FLayerMap := LayerMap;
   FScope := Scope;
+  Name := FElement.ShadowPseudoId;
+  if not Name.IsEmpty then
+    { some have a second name, or one with something in brackets }
+    if Name.Text = '-webkit-input-placeholder' then Other := TAtomicString.Create('placeholder')
+    else if Name.Text = '-webkit-file-upload-button' then Other := TAtomicString.Create('file-selector-button')
+    else if Name.Text = 'picker(select)' then Other := TAtomicString.Create('picker');
   for Sheet := 0 to RuleSets.Size - 1 do
   begin
     Rules := RuleSets[Sheet];
+    if FElement.IsInShadowTree and not Rules.UAShadowPseudoRules.IsEmpty then
+    begin
+      if not FElement.ShadowPseudoId.IsEmpty then
+        CollectFromList(Rules.UAShadowPseudoRules.At(FElement.ShadowPseudoId), Sheet);
+      if not Other.IsEmpty then CollectFromList(Rules.UAShadowPseudoRules.At(Other), Sheet);
+    end;
+    { nothing else of what the page says is about what the browser made }
+    if FElement.IsInShadowTree and (Scope <> nil) then Continue;
     if not FElement.IdForStyleResolution.IsEmpty then
       CollectFromList(Rules.IdRules.At(FElement.IdForStyleResolution), Sheet);
     for I := 0 to FElement.ClassNames.Size - 1 do
@@ -241,13 +255,13 @@ begin
 end;
 
 procedure TElementRuleCollector.AddElementStyleProperties(Properties: TCSSPropertyValueSet; Origin: TCascadeOrigin;
-  IsInlineStyle: Boolean);
+  IsInlineStyle: Boolean; LayerOrder: Word);
 var Matched: TMatchedProperties;
 begin
   if Properties = nil then Exit;
   Matched.Properties := Properties;
   Matched.Origin := Origin;
-  Matched.LayerOrder := kImplicitOuterLayerOrder;
+  Matched.LayerOrder := LayerOrder;
   Matched.ValidPropertyFilter := kNoFilter;
   Matched.IsInlineStyle := IsInlineStyle;
   FResult.MatchedProperties.PushBack(Matched);

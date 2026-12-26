@@ -35,7 +35,11 @@ type
   { how a control is drawn. The first two are no controls of the system }
   TAppearance = (
     kNoAppearance, kBaseSelect, kPushButton, kSquareButton, kButton, kCheckbox, kRadio, kListbox, kMenulist,
-    kMenulistButton, kMeter, kProgressBar, kSliderHorizontal, kSliderVertical, kSearchField, kTextArea, kTextField);
+    kMenulistButton, kMeter, kProgressBar, kSliderHorizontal, kSliderVertical, kSearchField, kTextArea, kTextField,
+    kInnerSpinButton, kSliderThumbHorizontal, kSliderThumbVertical, kSearchFieldCancelButton);
+
+  { on which edge a line puts something that has no baseline }
+  TBaselineEdge = (kMarginBox, kBorderBox, kContentBox);
 
   { one underline or other line, from the element that has it to all within }
   TAppliedTextDecoration = record

@@ -50,6 +50,7 @@ type
     procedure FindFontFaces;
     procedure FindCounterStyles;
     procedure FindLinkColors;
+    function IsBrokenImage(Element: TElement): Boolean;
   public
     { BaseUrl is that of the document }
     constructor Create(Document: TDocument; const BaseUrl: TGURL; const Media: TMediaValuesData);
@@ -83,7 +84,7 @@ uses
   base.strings.string_view, blink.atomic_string, blink.string_functions, blink.string_view, blink.color,
   blink.qualified_name, blink.css_parser_mode, blink.css_parser_context, blink.css_parser, blink.media_query,
   blink.media_query_parser, blink.css_unparsed_values, blink.property_registration, blink.css_value,
-  blink.html_parser_idioms, blink.presentation_attributes, blink.style_color, blink.style_builder;
+  blink.html_parser_idioms, blink.presentation_attributes, blink.style_color, blink.style_builder, blink.shadow_trees;
 
 function StyleOf(Element: TElement): TComputedStyle;
 begin
@@ -384,6 +385,12 @@ begin
   Result := TStyleResolver.Create(@FSettings, FRuleSets, FLayerMap);
 end;
 
+function TStyleEngine.IsBrokenImage(Element: TElement): Boolean;
+begin
+  Result := not Element.HasAttribute(kSrcAttr) or
+    FImages.Load(CompleteUrl(Element.GetAttribute(TQualifiedName(kSrcAttr)))).IsBroken;
+end;
+
 procedure TStyleEngine.RecalcStyle(IncludingHidden: Boolean);
 var
   Resolver: TStyleResolver;
@@ -404,12 +411,20 @@ var
       Surroundings.LayoutParent := Element;
       Surroundings.LayoutParentStyle := Style;
     end;
-    Child := Element.FirstChild;
+    Child := FlatFirstChild(Element);
     while Child <> nil do
     begin
       if Child.IsElementNode then
         if IncludingHidden or not IsHidden then Recalc(TElement(Child), Surroundings, IsHidden)
         else TElement(Child).Style := nil;
+      Child := FlatNextSibling(Child);
+    end;
+    if Element.ShadowRoot = nil then Exit;
+    { what has no place in its shadow tree }
+    Child := Element.FirstChild;
+    while Child <> nil do
+    begin
+      if Child.IsElementNode and (Child.AssignedSlot = nil) then TElement(Child).Style := nil;
       Child := Child.NextSibling;
     end;
   end;
@@ -417,6 +432,7 @@ var
 begin
   if FDocument.DocumentElement = nil then Exit;
   FindLinkColors;
+  BuildShadowTrees(FDocument, IsBrokenImage);
   Resolver := NewResolver;
   try
     Recalc(FDocument.DocumentElement, Default(TStyleSurroundings), False);

@@ -19,47 +19,6 @@ uses
   blink.layout_object, blink.constraint_space, blink.layout_result, blink.length_utils, blink.block_node,
   layout_test_page;
 
-{ width x height(child, child ...), each child with its place before it }
-function Dump(Fragment: TPhysicalFragment): string;
-var
-  I: SizeInt;
-begin
-  Result := Fragment.Size.Width.ToInt.ToString + 'x' + Fragment.Size.Height.ToInt.ToString;
-  if Fragment.Children = nil then
-    Exit;
-  Result := Result + '(';
-  for I := 0 to High(Fragment.Children) do
-  begin
-    if I > 0 then
-      Result := Result + ', ';
-    Result := Result + Fragment.Children[I].Offset.Left.ToInt.ToString + ',' +
-      Fragment.Children[I].Offset.Top.ToInt.ToString + ' ' + Dump(Fragment.Children[I].Fragment);
-  end;
-  Result := Result + ')';
-end;
-
-{ the box with the id container, in a space of that size. -1: no height }
-function LayoutIn(Width, Height: LongInt; IsStretched: Boolean = True; IsNewFc: Boolean = False): TPhysicalFragment;
-var
-  Space: TConstraintSpace;
-  Size: TLogicalSize;
-  Box: TLayoutBox;
-begin
-  Box := TLayoutBox(BoxOf('container'));
-  Space := TConstraintSpace.Create(TWritingMode.kHorizontalTb,
-    TWritingDirectionMode.Create(TWritingMode.kHorizontalTb, TTextDirection.kLtr), IsNewFc or
-    Box.CreatesNewFormattingContext);
-  Size.InlineSize := LayoutUnit(Width);
-  Size.BlockSize := LayoutUnit(Height);
-  if Height < 0 then
-    Size.BlockSize := kIndefiniteSize;
-  Space.SetAvailableSize(Size);
-  Space.SetPercentageSize(Size);
-  if IsStretched then
-    Space.SetInlineAutoBehavior(TAutoSizeBehavior.kStretchImplicit);
-  Result := LayoutBlockNode(Box, Space).Fragment;
-end;
-
 function FragmentOf(const Id: UnicodeString): TPhysicalFragment;
 
   function Find(Fragment: TPhysicalFragment): TPhysicalFragment;
@@ -79,18 +38,6 @@ function FragmentOf(const Id: UnicodeString): TPhysicalFragment;
 
 begin
   Result := Find(LayoutPage(LayoutView).Box);
-end;
-
-function MinMax: string;
-var
-  Space: TConstraintSpace;
-  Sizes: TMinMaxSizes;
-begin
-  Space := TConstraintSpace.Create(TWritingMode.kHorizontalTb,
-    TWritingDirectionMode.Create(TWritingMode.kHorizontalTb, TTextDirection.kLtr), False);
-  Sizes := ComputeMinMaxSizes(TLayoutBox(BoxOf('container')), TWritingMode.kHorizontalTb, TSizeType.kContent,
-    Space).Sizes;
-  Result := Sizes.MinSize.ToInt.ToString + ' ' + Sizes.MaxSize.ToInt.ToString;
 end;
 
 procedure LayoutBlockChildren;

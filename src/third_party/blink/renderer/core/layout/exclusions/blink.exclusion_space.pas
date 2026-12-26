@@ -321,9 +321,9 @@ end;
 function Intersects(const Opportunity: TLayoutOpportunity; const Offset: TBfcOffset; const InlineSize: TLayoutUnit):
   Boolean;
 begin
-  with Opportunity.Rect do
-    Result := (EndOffset.LineOffset >= Offset.LineOffset) and
-      (StartOffset.LineOffset <= Offset.LineOffset + InlineSize) and (EndOffset.BlockOffset > Offset.BlockOffset);
+  Result := (Opportunity.Rect.EndOffset.LineOffset >= Offset.LineOffset) and
+    (Opportunity.Rect.StartOffset.LineOffset <= Offset.LineOffset + InlineSize) and
+    (Opportunity.Rect.EndOffset.BlockOffset > Offset.BlockOffset);
 end;
 
 { the part of a closed area that is in that space }
