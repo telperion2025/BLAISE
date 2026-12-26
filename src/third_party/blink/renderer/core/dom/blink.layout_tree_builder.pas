@@ -80,7 +80,7 @@ uses
   base.strings.string_view, icu.uchar, blink.atomic_string, blink.qualified_name, blink.string_functions,
   blink.css_property_names, blink.css_values, blink.css_image_values, blink.layout_style, blink.counter_style,
   blink.character_break_iterator, blink.html_parser_idioms, blink.image_resource, blink.form_state,
-  blink.shadow_elements;
+  blink.shadow_elements, blink.embedded_content;
 
 type
   Kw = TCSSValueID;
@@ -187,6 +187,7 @@ var
   Image: TImageResource;
   Sizing: TNaturalSizing;
   Scale: Double;
+  Density: Single;
 
   function CanvasSide(const Name: TQualifiedName; Default_: LongWord): LongWord;
   begin
@@ -202,7 +203,13 @@ begin
       Image := FEngine.Images.ImageOf(TLayoutImage(Box).Source, Scale);
       if Image = nil then Exit;
     end
-    else Image := FEngine.Images.Load(FEngine.CompleteUrl(Element.GetAttribute(TQualifiedName(kSrcAttr)).Text));
+    else
+    begin
+      Image := FEngine.ImageOf(Element, Density);
+      Scale := Density;
+      { a video is not as large as a picture that cannot be shown }
+      if Image.IsBroken and (Element.HTMLTag = kVideoTag) then Exit;
+    end;
     TLayoutImage(Box).Image := Image;
     Sizing := Image.Sizing;
     if Image.IsBroken then Sizing := TNaturalSizing.Create(0, 0);
@@ -210,7 +217,6 @@ begin
   else if Element.HTMLTag = kCanvasTag then
     Sizing := TNaturalSizing.Create(CanvasSide(TQualifiedName(kWidthAttr), kDefaultWidth),
       CanvasSide(TQualifiedName(kHeightAttr), kDefaultHeight))
-  else if Element.HTMLTag = kVideoTag then Sizing := TNaturalSizing.Create(kDefaultWidth, kDefaultHeight)
   else Exit;
   Box.HasNaturalWidth := Sizing.HasWidth;
   Box.HasNaturalHeight := Sizing.HasHeight;
@@ -289,7 +295,15 @@ begin
       case Element.HTMLTag of
         kBrTag: Kind := TLayoutBR;
         kWbrTag: Kind := TLayoutWordBreak;
-        kIframeTag, kVideoTag, kEmbedTag: Kind := TLayoutReplaced;
+        kIframeTag, kAudioTag: Kind := TLayoutReplaced;
+        kVideoTag: if EmbeddedUrl(Element) <> '' then Kind := TLayoutImage else Kind := TLayoutReplaced;
+        kObjectTag, kEmbedTag:
+          case KindOfEmbedded(Element, not FEngine.ImageOf(Element).IsMissing) of
+            TEmbeddedKind.kFrame: Kind := TLayoutReplaced;
+            TEmbeddedKind.kImage:
+              if (Element.HTMLTag = kEmbedTag) or (EmbeddedUrl(Element) = '') or
+                not FEngine.ImageOf(Element).IsBroken then Kind := TLayoutImage;
+          end;
         { without scripts what is inside a canvas is shown }
         kCanvasTag: if Scripting then Kind := TLayoutReplaced;
       else Kind := ClassOfControl(Element, Style);
@@ -352,7 +366,8 @@ end;
 function IsNeverRendered(Element: TElement): Boolean;
 begin
   Result := (Element.HTMLTag in [kNoscriptTag, kNoembedTag, kNoframesTag]) or (Element.HTMLTag = kInputTag) and
-    (ToAsciiLowerString(UnicodeString(Element.GetAttribute(TQualifiedName(kTypeAttr)))) = 'hidden');
+    (ToAsciiLowerString(UnicodeString(Element.GetAttribute(TQualifiedName(kTypeAttr)))) = 'hidden') or
+    (Element.HTMLTag = kEmbedTag) and (KindOfEmbedded(Element, True) = TEmbeddedKind.kNothing);
 end;
 
 procedure TLayoutTreeBuilder.AttachElement(Element: TElement; var Context: TContext);

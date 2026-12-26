@@ -307,7 +307,18 @@ begin
   begin
     Entry := FBounds.Find(Box);
     if Entry <> nil then
-      Bounds := Entry.Value;
+      Bounds := Entry.Value
+    else if Box.IsLayoutInline then
+    begin
+      { an empty one is in the corner of what it is in }
+      Entry := FBounds.Find(Box.ContainingBlock);
+      if Entry <> nil then
+      begin
+        Bounds := Entry.Value;
+        Bounds.Right := Bounds.Left;
+        Bounds.Bottom := Bounds.Top;
+      end;
+    end;
   end;
   WriteLn('["', UTF8Encode(Element.LocalName.Text), '", "',
     UTF8Encode(StringReplace(Element.GetIdAttribute.Text, '"', '\"', [rfReplaceAll])), '", ', Number(Bounds.Left), ', ',

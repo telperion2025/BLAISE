@@ -216,7 +216,7 @@ begin
   Data.MaxHeight := Style.MaxHeight;
   Data.IsReplaced := IsImageReplaced(Host, Style);
   HasAlt := Host.HasAttribute(kAltAttr);
-  HasSource := Host.HasAttribute(kSrcAttr);
+  HasSource := not Host.GetAttribute(TQualifiedName(kSrcAttr)).IsEmpty;
   Alt := FindShadowPart(Host, TShadowPart.kAltTextContainer);
   Data.RepresentsNothing := TElement(Alt.LastChild).FirstChild = nil;
   if HasSource then Data.RepresentsNothing := Data.RepresentsNothing and HasAlt;

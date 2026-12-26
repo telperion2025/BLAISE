@@ -653,13 +653,25 @@ begin
   AddText(Add(Container, kSpanTag, '', 'alttext'), Text);
 end;
 
+{ is there no address at all? One that is there and empty is a picture that failed, but one of spaces is not }
+function HasNoSource(Image: TElement): Boolean;
+var Source: UnicodeString;
+begin
+  if (Image.ParentElement <> nil) and (Image.ParentElement.HTMLTag = kPictureTag) then Exit(False);
+  Source := Attribute(Image, kSrcAttr) + Attribute(Image, kSrcsetAttr);
+  if Source = '' then
+    Result := not Image.HasAttribute(kSrcAttr) and not Image.HasAttribute(kSrcsetAttr)
+  else
+    Result := StripLeadingAndTrailingHTMLSpaces(Source) = '';
+end;
+
 procedure TBuilder.BuildImage(Image: TElement; IsBroken: TIsBrokenImage);
 var Text: UnicodeString;
 begin
   Text := Attribute(Image, kAltAttr);
   if not Image.HasAttribute(kAltAttr) then Text := Attribute(Image, kTitleAttr);
   { one that has nothing at all just stays empty }
-  if not Image.HasAttribute(kSrcAttr) and (Text = '') or not IsBroken(Image) then Exit;
+  if (Text = '') and HasNoSource(Image) or not IsBroken(Image) then Exit;
   BuildAltText(Image, Text);
 end;
 

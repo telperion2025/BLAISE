@@ -67,7 +67,7 @@ uses
   blink.text_direction, blink.css_value_keywords, blink.css_property_names, blink.css_value, blink.css_color_value,
   blink.css_property_value, blink.css_parser_mode, blink.css_parser_context, blink.css_parser,
   blink.css_default_style_sheets, blink.qualified_name, blink.element_language, blink.presentation_attributes,
-  blink.style_adjuster, blink.shadow_part_styles;
+  blink.style_adjuster, blink.shadow_part_styles, blink.html_srcset_parser, blink.embedded_content;
 
 { a declaration of only one property }
 function SingleDeclaration(ID: TCSSPropertyID; Value: TCSSValue): TCSSPropertyValueSet;
@@ -112,12 +112,21 @@ begin
 end;
 
 procedure TStyleResolver.MatchPresentationalHints(Element: TElement; Collector: TElementRuleCollector);
-var Word: TCSSValueID;
+var
+  Word: TCSSValueID;
+  Source: TElement;
 begin
   Collector.AddElementStyleProperties(PresentationAttributeStyle(Element, FSettings.ParserContext),
     TCascadeOrigin.kAuthorPresentationalHint);
   Collector.AddElementStyleProperties(AdditionalPresentationAttributeStyle(Element),
     TCascadeOrigin.kAuthorPresentationalHint);
+  if (Element.HTMLTag = kImgTag) and (Element.ParentElement <> nil) and
+    (Element.ParentElement.HTMLTag = kPictureTag) and (FSettings.MediaEvaluator <> nil) then
+  begin
+    Source := SourceOfImage(Element, FSettings.ParserContext, FSettings.MediaEvaluator).Element;
+    if Source <> nil then
+      Collector.AddElementStyleProperties(SizeStyleOfSource(Source), TCascadeOrigin.kAuthorPresentationalHint);
+  end;
   if Element.IsHTMLElement and HasDirectionAuto(Element) then
   begin
     if DirectionalityOf(Element) = TTextDirection.kLtr then Word := TCSSValueID.kLtr else Word := TCSSValueID.kRtl;

@@ -33,6 +33,8 @@ uses blink.color, blink.dom, blink.css_parser_context, blink.css_property_value_
 function PresentationAttributeStyle(Element: TElement; Context: TCSSParserContext): TCSSPropertyValueSet;
 { what a table says about its borders and those of its cells. nil if it says nothing }
 function AdditionalPresentationAttributeStyle(Element: TElement): TCSSPropertyValueSet;
+{ the size that a source element gives to the img of its picture. nil if it says nothing }
+function SizeStyleOfSource(Source: TElement): TCSSPropertyValueSet;
 { is its direction that of its text? }
 function HasDirectionAuto(Element: TElement): Boolean;
 { as bgcolor and its like read it: nearly any text is a colour }
@@ -969,6 +971,22 @@ begin
     else if Element.IsMathMLElement then Collector.CollectMathML(Attributes.Peek(I)^);
   if Collector.Style.Count = 0 then Exit(nil);
   Result := TCSSPropertyValueSet.Create(Collector.Style, Collector.Context.Mode);
+end;
+
+function SizeStyleOfSource(Source: TElement): TCSSPropertyValueSet;
+var
+  Collector: TCollector;
+  Width, Height: PAttribute;
+begin
+  Width := Source.AttributeItem(kWidthAttr);
+  Height := Source.AttributeItem(kHeightAttr);
+  if (Width = nil) and (Height = nil) then Exit(nil);
+  Collector := Default(TCollector);
+  Collector.Element := Source;
+  Collector.AddKeywords([P.kWidth, P.kHeight, P.kAspectRatio], Kw.kAuto);
+  if Width <> nil then Collector.CollectImage(Width^, True);
+  if Height <> nil then Collector.CollectImage(Height^, True);
+  Result := TCSSPropertyValueSet.Create(Collector.Style, TCSSParserMode.kHTMLQuirksMode);
 end;
 
 function ParentTable(Element: TElement): TElement;

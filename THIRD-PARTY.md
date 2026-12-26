@@ -149,9 +149,11 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/html/blink.html_elements.pas` | parts of `core/html/`. BSD |
 | `core/html/blink.element_language.pas` | parts of `core/dom/element.*` and `core/html/html_element.*`. LGPL 2 |
 | `core/html/forms/blink.form_state.pas` | parts of the elements in `core/html/forms/`, named at its top. LGPL 2, BSD |
+| `core/html/blink.embedded_content.pas` | parts of `html_plugin_element.*`, `html_object_element.*`, `html_embed_element.*`, `html_image_element.*`. LGPL 2 |
 | `core/html/shadow/` | `html/shadow/shadow_element_*`, `html/html_image_fallback_helper.*`, and parts of the elements and their types in `html/` and `html/forms/`, named at the top of each. LGPL 2, BSD |
 | `core/css/resolver/blink.shadow_part_styles.pas` | `html/shadow/progress_shadow_element.*`, `layout/layout_theme_default.*`, and parts of `html/forms/`, named at its top. LGPL 2, BSD |
 | `core/html/parser/blink.text_resource_decoder.pas` | `text_resource_decoder.*`, `html_meta_charset_parser.*`. LGPL 2 |
+| `core/html/parser/blink.html_srcset_parser.pas` | `html_srcset_parser.*`. BSD |
 | `platform/wtf/text/blink.text_encoding.pas` | `platform/wtf/text/text_encoding.*`, `text_encoding_registry.*`, `text_codec_utf16.*`. BSD: `licences/blink-apple.txt` |
 | `core/html/parser/blink.html_entity_parser.pas`, `blink.html_entity_table.inc` | `html_entity_parser.h`, `.cc`, `html_entity_search.cc`, `html_entity_names.json5`. BSD |
 | `core/html/parser/blink.html_tokenizer.pas` | `html_token.h`, `html_tokenizer.h`, `.cc`, `input_stream_preprocessor.h`. BSD |
@@ -256,8 +258,10 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `tests/block_layout_algorithm_unittest.pas` | `layout/block_layout_algorithm_test.cc`, `out_of_flow_layout_part_test.cc`. BSD |
 | `tests/fieldset_layout_algorithm_unittest.pas` | `layout/forms/fieldset_layout_algorithm_test.cc`, `layout_text_control_inner_editor_test.cc`. BSD |
 | `tests/text_resource_decoder_unittest.pas` | `core/html/parser/text_resource_decoder_test.cc`, `platform/wtf/text/text_encoding_test.cc`. BSD |
+| `tests/html_srcset_parser_unittest.pas` | `core/html/parser/html_srcset_parser_test.cc`, `core/css/parser/sizes_attribute_parser_test.cc`. BSD |
 | `core/dom/blink.layout_tree_builder.pas` | `dom/layout_tree_builder.*`, parts of `dom/element.cc`, `text.cc`, `pseudo_element.cc`, `first_letter_pseudo_element.cc`, `layout/list/list_marker.*`, `style/content_data.*`, `css/resolver/style_resolver.cc` and `html/html_html_element.cc`. LGPL 2, BSD |
 | `tests/css_variable_parser_unittest.pas` | `core/css/parser/css_variable_parser_test.cc`, `core/css/css_syntax_definition_test.cc`, `core/css/css_attr_type_test.cc`. BSD |
+| `core/css/parser/blink.sizes_attribute_parser.pas` | `sizes_attribute_parser.*`. BSD |
 | `tests/css_parser_unittest.pas`, `tests/media_query_unittest.pas` | the tests of the same parts in `core/css/`, named at the top of each. BSD |
 | `tests/selector_checker_unittest.pas` | written for BLAISE, after `core/css/selector_checker_test.cc`. BSD. Its data is made by `tools/selector_matching.py` |
 | `tests/counter_style_unittest.pas`, `layout_geometry_unittest.pas`, `layout_tree_unittest.pas`, `layout_test_page.pas` | the tests of the same parts in `core/css/`, `core/dom/` and `core/layout/`, named at the top of each. BSD |

@@ -65,6 +65,10 @@ type
     { for more styles, such as those of pseudo-elements. It belongs to the caller, and no garbage may be collected
       while it is there }
     function NewResolver: TStyleResolver;
+    { what an img, input, object, embed or video shows. Broken if it has none. Density: how many of its pixels are
+      one of CSS }
+    function ImageOf(Element: TElement; out Density: Single): TImageResource; overload;
+    function ImageOf(Element: TElement): TImageResource; overload;
     property Images: TImageLoader read FImages;
     property OnLoadStyleSheet: TLoadStyleSheet read FOnLoadStyleSheet write FOnLoadStyleSheet;
     { its Loader loads the fonts of the page }
@@ -84,7 +88,8 @@ uses
   base.strings.string_view, blink.atomic_string, blink.string_functions, blink.string_view, blink.color,
   blink.qualified_name, blink.css_parser_mode, blink.css_parser_context, blink.css_parser, blink.media_query,
   blink.media_query_parser, blink.css_unparsed_values, blink.property_registration, blink.css_value,
-  blink.html_parser_idioms, blink.presentation_attributes, blink.style_color, blink.style_builder, blink.shadow_trees;
+  blink.html_parser_idioms, blink.presentation_attributes, blink.style_color, blink.style_builder, blink.shadow_trees,
+  blink.html_srcset_parser, blink.embedded_content;
 
 function StyleOf(Element: TElement): TComputedStyle;
 begin
@@ -93,13 +98,30 @@ end;
 
 { TStyleEngine }
 
+{ the page can say itself what its addresses begin with }
+function BaseUrlOf(Document: TDocument; const Url: TGURL): TGURL;
+var
+  Element: TElement;
+  Text: UnicodeString;
+begin
+  Result := Url;
+  Element := NextElement(Document);
+  while (Element <> nil) and not ((Element.HTMLTag = kBaseTag) and Element.HasAttribute(kHrefAttr)) do
+    Element := NextElement(Element);
+  if Element = nil then Exit;
+  Text := StripLeadingAndTrailingHTMLSpaces(Element.GetAttribute(TQualifiedName(kHrefAttr)).Text);
+  if Text = '' then Exit;
+  Result := Url.Resolve(SV(Text));
+  if Result.IsEmpty or Result.SchemeIs('data') or Result.SchemeIs('javascript') then Result := Url;
+end;
+
 constructor TStyleEngine.Create(Document: TDocument; const BaseUrl: TGURL; const Media: TMediaValuesData);
 var
   Data: TMediaValuesData;
   Mode: TCSSParserMode;
 begin
   FDocument := Document;
-  FBaseUrl := BaseUrl;
+  FBaseUrl := BaseUrlOf(Document, BaseUrl);
   Data := Media;
   Data.StrictMode := not Document.InQuirksMode;
   FMediaValues := TMediaValues.Create(Data);
@@ -110,7 +132,7 @@ begin
   FFontSelector := TCSSFontSelector.Create;
   FSettings.FontSelector := FFontSelector;
   if Document.InQuirksMode then Mode := kHTMLQuirksMode else Mode := kHTMLStandardMode;
-  FSettings.ParserContext := TCSSParserContext.Create(Mode, True, BaseUrl);
+  FSettings.ParserContext := TCSSParserContext.Create(Mode, True, FBaseUrl);
   FSettings.InitialStyle := CreateInitialStyle(FSettings);
 end;
 
@@ -385,10 +407,33 @@ begin
   Result := TStyleResolver.Create(@FSettings, FRuleSets, FLayerMap);
 end;
 
+function TStyleEngine.ImageOf(Element: TElement; out Density: Single): TImageResource;
+var
+  Source: TImageSource;
+  Url: UnicodeString;
+begin
+  Density := 1;
+  if Element.HTMLTag = kImgTag then
+  begin
+    Source := SourceOfImage(Element, FSettings.ParserContext, FMedium);
+    Density := Source.Candidate.Density;
+    Url := Source.Candidate.Url;
+  end
+  else Url := EmbeddedUrl(Element);
+  { without an address it is not the page itself }
+  Url := StripLeadingAndTrailingHTMLSpaces(Url);
+  if Url = '' then Result := FImages.Load(Default(TGURL)) else Result := FImages.Load(CompleteUrl(Url));
+end;
+
+function TStyleEngine.ImageOf(Element: TElement): TImageResource;
+var Density: Single;
+begin
+  Result := ImageOf(Element, Density);
+end;
+
 function TStyleEngine.IsBrokenImage(Element: TElement): Boolean;
 begin
-  Result := not Element.HasAttribute(kSrcAttr) or
-    FImages.Load(CompleteUrl(Element.GetAttribute(TQualifiedName(kSrcAttr)))).IsBroken;
+  Result := ImageOf(Element).IsBroken;
 end;
 
 procedure TStyleEngine.RecalcStyle(IncludingHidden: Boolean);

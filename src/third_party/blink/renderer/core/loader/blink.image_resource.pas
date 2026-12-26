@@ -35,6 +35,8 @@ type
     constructor Create(const Data: TBytes);
     { it was not found, or cannot be shown }
     property IsBroken: Boolean read FIsBroken;
+    { nothing was found }
+    function IsMissing: Boolean; inline;
     property Data: TBytes read FData;
     property Info: TImageInfo read FInfo;
     property Sizing: TNaturalSizing read FSizing;
@@ -158,6 +160,11 @@ begin
     FSizing.RatioWidth := Width;
     FSizing.RatioHeight := Height;
   end;
+end;
+
+function TImageResource.IsMissing: Boolean;
+begin
+  Result := FData = nil;
 end;
 
 { TImageLoader }

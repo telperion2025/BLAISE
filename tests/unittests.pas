@@ -12,18 +12,18 @@ uses
   css_tokenizer_unittest, css_value_unittest, css_values_unittest, css_variable_parser_unittest,
   fieldset_layout_algorithm_unittest, flat_tree_unittest, flex_layout_algorithm_unittest, font_description_unittest,
   grid_layout_algorithm_unittest, grid_track_collection_unittest, gurl_unittest, harfbuzz_shaper_unittest,
-  harfbuzz_unittest, hash_unittest, html5lib_unittest, html_tokenizer_unittest, icu_brkiter_unittest,
-  icu_ubidi_unittest, icu_uchar_unittest, icu_ucnv_unittest, image_decoder_unittest, layout_geometry_unittest,
-  layout_locale_unittest, layout_tree_unittest, layout_unit_unittest, length_unittest, linked_list_unittest,
-  lru_cache_unittest, media_query_unittest, observer_list_unittest, origin_unittest, page_fonts_unittest,
-  pickle_unittest, platform_unittest, pr_time_unittest, rand_util_unittest, run_loop_unittest, run_segmenter_unittest,
-  safe_numerics_unittest, scheme_host_port_unittest, scoped_refptr_unittest, selector_checker_unittest,
-  shape_result_unittest, shaping_line_breaker_unittest, skrifa_unittest, span_reader_unittest, span_writer_unittest,
-  string_number_conversions_unittest, string_split_unittest, string_util_unittest, style_cascade_unittest,
-  style_engine_unittest, table_layout_utils_unittest, text_break_iterator_unittest, text_resource_decoder_unittest,
-  time_unittest, time_zone_unittest, timer_unittest, token_unittest, unguessable_token_unittest,
-  url_canon_icu_unittest, url_canon_unittest, url_parse_unittest, url_util_unittest, utf_string_conversions_unittest,
-  utils_unittest, weak_ptr_unittest, wtf_unittest;
+  harfbuzz_unittest, hash_unittest, html5lib_unittest, html_srcset_parser_unittest, html_tokenizer_unittest,
+  icu_brkiter_unittest, icu_ubidi_unittest, icu_uchar_unittest, icu_ucnv_unittest, image_decoder_unittest,
+  layout_geometry_unittest, layout_locale_unittest, layout_tree_unittest, layout_unit_unittest, length_unittest,
+  linked_list_unittest, lru_cache_unittest, media_query_unittest, observer_list_unittest, origin_unittest,
+  page_fonts_unittest, pickle_unittest, platform_unittest, pr_time_unittest, rand_util_unittest, run_loop_unittest,
+  run_segmenter_unittest, safe_numerics_unittest, scheme_host_port_unittest, scoped_refptr_unittest,
+  selector_checker_unittest, shape_result_unittest, shaping_line_breaker_unittest, skrifa_unittest,
+  span_reader_unittest, span_writer_unittest, string_number_conversions_unittest, string_split_unittest,
+  string_util_unittest, style_cascade_unittest, style_engine_unittest, table_layout_utils_unittest,
+  text_break_iterator_unittest, text_resource_decoder_unittest, time_unittest, time_zone_unittest, timer_unittest,
+  token_unittest, unguessable_token_unittest, url_canon_icu_unittest, url_canon_unittest, url_parse_unittest,
+  url_util_unittest, utf_string_conversions_unittest, utils_unittest, weak_ptr_unittest, wtf_unittest;
 
 begin
   platform_unittest.RegisterTests;
@@ -54,6 +54,7 @@ begin
   harfbuzz_shaper_unittest.RegisterTests;
   harfbuzz_unittest.RegisterTests;
   html5lib_unittest.RegisterTests;
+  html_srcset_parser_unittest.RegisterTests;
   html_tokenizer_unittest.RegisterTests;
   icu_uchar_unittest.RegisterTests;
   icu_ucnv_unittest.RegisterTests;
