@@ -28,7 +28,7 @@ begin
   try
     PaintPage(FView.Obj, FResult.Obj.Box, FEngine.Obj.Images, Artifact);
     List := Artifact.ToDisplayList(Artifact.Trees.Root);
-    Bitmap.Allocate(kWidth, kHeight);
+    Bitmap.Allocate(PageWidth, PageHeight);
     RasterInTiles(List, Bitmap.Pixmap);
   finally
     List.Free;
@@ -36,7 +36,7 @@ begin
   end;
   Assign(F, FileName);
   Rewrite(F, 1);
-  BlockWrite(F, Bitmap.Pixmap.Pixels^, kWidth * kHeight * 4);
+  BlockWrite(F, Bitmap.Pixmap.Pixels^, PageWidth * PageHeight * 4);
   Close(F);
 end;
 

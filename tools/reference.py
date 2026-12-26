@@ -17,7 +17,8 @@ from pathlib import Path
 
 TOP = Path(__file__).resolve().parent.parent
 PINS = dict(l.strip().split('=', 1) for l in open(TOP / 'versions.sh') if '=' in l and not l.startswith('#'))
-WIDTH, HEIGHT = 800, 600
+# the size of the window. PAGE_SIZE=1200x3000 is another, for tests/page_boxes.pas and page_picture.pas too
+WIDTH, HEIGHT = map(int, os.environ.get('PAGE_SIZE', '800x600').split('x'))
 AHEM = 'third_party/blink/web_tests/external/wpt/fonts/Ahem.ttf'
 TEST_FONTS = 'third_party/test_fonts/fontconfig/fonts.conf'
 # how letters are smoothed is not to depend on the settings of this computer
@@ -29,7 +30,9 @@ SMOOTHING = """
     <edit name="rgba" mode="assign"><const>none</const></edit>
   </match>
 </fontconfig>"""
-BOXES = """document.fonts.ready.then(() => JSON.stringify(
+# once letters are there and colours have changed
+BOXES = """Promise.all([document.fonts.ready, ...document.getAnimations().filter(
+    a => a instanceof CSSTransition).map(a => a.finished)]).then(() => JSON.stringify(
   [...document.querySelectorAll('body, body *')].map(e => {
     const r = e.getBoundingClientRect();
     return [e.localName, e.id, r.x, r.y, r.width, r.height];
@@ -100,8 +103,13 @@ def pixels(png):
     n = {2: 3, 6: 4}[colour]
     raw, stride, rows = zlib.decompress(data), width * n, []
     above = bytearray(stride)
+    low, high = (int.from_bytes(bytes([b]) * stride) for b in (127, 128))
     for y in range(height):
         how, row = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        if how == 2:
+            # all bytes at once, their highest bits apart
+            a, b = int.from_bytes(row), int.from_bytes(above)
+            row, how = bytearray(((a & low) + (b & low) ^ (a ^ b) & high).to_bytes(stride)), 0
         for i in range(stride) if how else ():
             a, b, c = row[i - n] if i >= n else 0, above[i], above[i - n] if i >= n else 0
             if how == 4:
@@ -140,11 +148,16 @@ class Chromium:
             a, b = os.dup2(toread, 100), os.dup2(towrite, 101)
             os.dup2(a, 3)
             os.dup2(b, 4)
+        # not by way of a proxy either
+        surroundings = {k: v for k, v in os.environ.items() if not k.lower().endswith('_proxy')}
+        surroundings['FONTCONFIG_FILE'] = settings
         self.p = subprocess.Popen(
             [exe, '--remote-debugging-pipe', '--no-sandbox', '--disable-gpu', '--hide-scrollbars',
              '--force-device-scale-factor=1', '--disable-lcd-text', '--font-render-hinting=none',
+             # pages may ask for things elsewhere, and are to get nothing
+             '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
              f'--user-data-dir={self.home.name}', 'about:blank'],
-            preexec_fn=pipes, close_fds=False, env={**os.environ, 'FONTCONFIG_FILE': settings}, stderr=subprocess.DEVNULL)
+            preexec_fn=pipes, close_fds=False, env=surroundings, stderr=subprocess.DEVNULL)
         os.close(toread)
         os.close(towrite)
         self.out, self.back, self.n, self.session = out, open(back, 'rb'), 0, None
@@ -185,6 +198,8 @@ class Chromium:
         while not self.loaded:
             if self.read().get('method') == 'Page.loadEventFired':
                 self.loaded = True
+        # it hovers over what is in the corner
+        self.call('Input.dispatchMouseEvent', type='mouseMoved', x=WIDTH + 100, y=HEIGHT + 100)
         boxes = json.loads(self.call('Runtime.evaluate', expression=BOXES, awaitPromise=True)['result']['value'])
         return boxes, base64.b64decode(self.call('Page.captureScreenshot', format='png', optimizeForSpeed=quickly)['data'])
 

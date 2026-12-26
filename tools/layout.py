@@ -6,7 +6,7 @@
 PROGRAM is tests/page_boxes.pas, compiled. Without a PAGE it takes all that
 are in tests/pages, and compares them with tests/expected. For other pages,
 which are named from FOLDER on, it asks Chromium, without scripts, and keeps
-the answer in build/boxes. -v shows all boxes that are elsewhere.
+the answer in build/boxes. PAGE_SIZE=1200x3000 makes the window larger. -v shows all boxes that are elsewhere.
 Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
 """
 import argparse, functools, hashlib, http.server, json, subprocess, sys, threading
@@ -23,7 +23,8 @@ def ask_chromium(root, pages, kind='.json'):
     folder = TOP / 'build' / 'boxes'
     folder.mkdir(parents=True, exist_ok=True)
     # it was read as HTML before
-    names = {p: hashlib.sha256(p.encode() + (b' as XML\n' if p.endswith('.xht') else b'\n') + (root / p).read_bytes())
+    size = b'' if (reference.WIDTH, reference.HEIGHT) == (800, 600) else b'%d %d\n' % (reference.WIDTH, reference.HEIGHT)
+    names = {p: hashlib.sha256(p.encode() + (b' as XML\n' if p.endswith('.xht') else b'\n') + size + (root / p).read_bytes())
              .hexdigest()[:24] for p in pages}
     missing = [p for p in pages if not (folder / (names[p] + kind)).exists()]
     if missing:
@@ -99,6 +100,12 @@ def differences(old, new):
     if [b[:2] for b in old] != [b[:2] for b in new]:
         return ['the elements are others']
     return [f'{a} is {b[2:]}' for a, b in zip(old, new) if any(abs(x - y) > 0.0001 for x, y in zip(a[2:], b[2:]))]
+
+
+def check(program, root, pages):
+    """what is wrong with each page: the first box, or ''"""
+    old, new = ask_chromium(root, pages), ask_blaise(program, root, pages)
+    return {p: (differences(json.loads(old[p]), new[p]) or [''])[0] for p in pages}
 
 
 def main():

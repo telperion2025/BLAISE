@@ -413,10 +413,11 @@ begin
 end;
 
 { elements that show nothing, whatever their style says }
-function IsNeverRendered(Element: TElement): Boolean;
+function IsNeverRendered(Element: TElement; Scripting: Boolean): Boolean;
 begin
   Result := Element.IsSVGElement and (Element.TagQName.Impl.SVGTag <> kSVGSvgTag) or
-    (Element.HTMLTag in [kNoscriptTag, kNoembedTag, kNoframesTag]) or (Element.HTMLTag = kInputTag) and
+    (Element.HTMLTag in [kNoembedTag, kNoframesTag]) or (Element.HTMLTag = kNoscriptTag) and Scripting or
+    (Element.HTMLTag = kInputTag) and
     (ToAsciiLowerString(UnicodeString(Element.GetAttribute(TQualifiedName(kTypeAttr)))) = 'hidden') or
     (Element.HTMLTag = kEmbedTag) and (KindOfEmbedded(Element, True) = TEmbeddedKind.kNothing);
 end;
@@ -431,7 +432,7 @@ var
 begin
   Element.LayoutObject := nil;
   Style := StyleOf(Element);
-  if (Style = nil) or (Style.Display = TDisplay.kNone) or IsNeverRendered(Element) then Exit;
+  if (Style = nil) or (Style.Display = TDisplay.kNone) or IsNeverRendered(Element, Scripting) then Exit;
   Inner := Context;
   Box := InsertBox(Element, kPseudoIdNone, Style, Context);
   if Box <> nil then

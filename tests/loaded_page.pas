@@ -10,10 +10,6 @@ uses
   SysUtils, url.gurl, blink.heap, blink.dom, blink.layout_object, blink.layout_result, blink.layout_tree_builder,
   blink.style_engine, blink.text_encoding;
 
-const
-  kWidth = 800;
-  kHeight = 600;
-
 type
   TLoadedPage = class
   private
@@ -34,6 +30,9 @@ type
   end;
 
 var
+  { of the window. PAGE_SIZE=1200x3000 is another }
+  PageWidth: LongInt = 800;
+  PageHeight: LongInt = 600;
   { the folder that addresses begin at, and the file of the font Ahem, for pages that ask for one that is not there }
   PageRoot, AhemFile: string;
 
@@ -45,7 +44,7 @@ implementation
 uses
   Classes, blaise.platform, base.containers.span, base.strings.string_view, blink.atomic_string, blink.block_node,
   blink.font_cache, blink.html_document_parser, blink.media_values, blink.text_resource_decoder,
-  blink.xml_document_parser, skia.font_manager;
+  blink.xml_document_parser, skia.font_manager, url.url_util;
 
 function ReadFile(const Name: RawByteString): TBytes;
 var
@@ -57,6 +56,14 @@ begin
   SetLength(Result, Length(Text));
   if Text <> '' then
     Move(Text[1], Result[0], Length(Text));
+end;
+
+{ '' if it is not in that folder }
+function FileOf(const Url: TGURL): string;
+begin
+  Result := '';
+  if Url.Host = 'page.test' then
+    Result := PageRoot + DecodeUrlEscapeSequences(SV(Url.Path), TDecodeUrlMode.kUtf8OrIsomorphic);
 end;
 
 { TLoadedPage }
@@ -82,7 +89,7 @@ begin
   end;
   FEncoding := Decoder.Encoding;
   FEngine.Obj := TStyleEngine.Create(FDocument.Obj, TGURL.Create(SV('http://page.test/' + Name)),
-    TMediaValuesData.Create(kWidth, kHeight));
+    TMediaValuesData.Create(PageWidth, PageHeight));
   FEngine.Obj.OnLoadStyleSheet := LoadStyleSheet;
   FEngine.Obj.FontSelector.Loader.OnLoadFont := LoadFont;
   FEngine.Obj.Images.OnLoadImage := LoadImage;
@@ -111,7 +118,7 @@ end;
 
 function TLoadedPage.LoadFont(const Url: TGURL; out Data: TBytes): Boolean;
 begin
-  Data := ReadFile(PageRoot + Url.Path);
+  Data := ReadFile(FileOf(Url));
   if (Data = nil) and (ExtractFileName(Url.Path) = 'Ahem.ttf') then
     Data := ReadFile(AhemFile);
   Result := Data <> nil;
@@ -119,7 +126,7 @@ end;
 
 function TLoadedPage.LoadImage(const Url: TGURL; out Data: TBytes): Boolean;
 begin
-  Data := ReadFile(PageRoot + Url.Path);
+  Data := ReadFile(FileOf(Url));
   Result := Data <> nil;
 end;
 
@@ -128,7 +135,7 @@ var
   Bytes: RawByteString;
   Decoder: TTextResourceDecoder;
 begin
-  Result := PlatformFile(PageRoot + Url.Path, 100 * 1024 * 1024, Bytes);
+  Result := (FileOf(Url) <> '') and PlatformFile(FileOf(Url), 100 * 1024 * 1024, Bytes);
   if not Result then
     Exit;
   { one that does not say in what it is written is written as the page }
@@ -138,11 +145,18 @@ end;
 
 procedure PrepareFonts(const List, Folder: string);
 var
+  Size: string;
   Manager: TSkFontManager;
   Lines: TStringList;
   Fields: TStringArray;
   I: LongInt;
 begin
+  Size := GetEnvironmentVariable('PAGE_SIZE');
+  if Size <> '' then
+  begin
+    PageWidth := StrToInt(Copy(Size, 1, Pos('x', Size) - 1));
+    PageHeight := StrToInt(Copy(Size, Pos('x', Size) + 1, 9));
+  end;
   Manager := TSkFontManager.Create(ReadFile);
   Lines := TStringList.Create;
   Lines.LoadFromFile(List);

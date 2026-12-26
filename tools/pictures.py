@@ -45,7 +45,8 @@ def compare(old, new, least):
     dots, most = [], 0
     for y, (a, b) in enumerate(zip(old, new)):
         if a != b:
-            for x in range(WIDTH):
+            for x in (x for i in range(0, WIDTH, 16) if a[i * 3:i * 3 + 48] != b[i * 3:i * 3 + 48]
+                      for x in range(i, min(i + 16, WIDTH))):
                 p, q = a[x * 3:x * 3 + 3], b[x * 3:x * 3 + 3]
                 if p != q:
                     far = max(abs(i - j) for i, j in zip(p, q))
@@ -78,6 +79,24 @@ def judge(page, png, file, least, save):
             f'y {dots[0][1]} to {dots[-1][1]}, the most by {most}')
 
 
+def check(program, root, pages, old, least=1, save=None):
+    """what is wrong with each page, or ''. old has Chromium's pictures"""
+    if save:
+        save.mkdir(parents=True, exist_ok=True)
+    result = {}
+    with tempfile.TemporaryDirectory() as folder, ProcessPoolExecutor(3) as pool:
+        for i in range(0, len(pages), 100):
+            some = pages[i:i + 100]
+            said = layout.ask_blaise(program, root, some, folder)
+            for page in some:
+                if not isinstance(said[page], str):
+                    file = Path(folder) / (page.replace('/', '_') + '.raw')
+                    said[page] = pool.submit(judge, page, old[page], file, least, save)
+            for page in some:
+                result[page] = said[page] if isinstance(said[page], str) else said[page].result()
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('program')
@@ -95,24 +114,13 @@ def main():
         root = TOP / 'tests/pages'
         pages = sorted(f.name for f in root.glob('*.html'))
         old = {p: (TOP / 'tests/expected' / (p[:-5] + '.png')).read_bytes() for p in pages}
-    if args.save:
-        args.save.mkdir(parents=True, exist_ok=True)
-    bad = 0
-    with tempfile.TemporaryDirectory() as folder, ProcessPoolExecutor(3) as pool:
-        for i in range(0, len(pages), 100):
-            some = pages[i:i + 100]
-            said = layout.ask_blaise(args.program, root, some, folder)
-            for page in some:
-                if not isinstance(said[page], str):
-                    said[page] = pool.submit(judge, page, old[page], Path(folder) / (page.replace('/', '_') + '.raw'),
-                                             args.least, args.save)
-            for page in some:
-                wrong = said[page] if isinstance(said[page], str) else said[page].result()
-                bad += bool(wrong)
-                if wrong:
-                    print(f'FAIL {page}: {wrong}')
-                elif args.v:
-                    print('ok  ', page)
+    result = check(args.program, root, pages, old, args.least, args.save)
+    for page, wrong in result.items():
+        if wrong:
+            print(f'FAIL {page}: {wrong}')
+        elif args.v:
+            print('ok  ', page)
+    bad = sum(map(bool, result.values()))
     print(f'{len(pages) - bad} of {len(pages)} pages look as in Chromium')
     sys.exit(bad > 0)
 
