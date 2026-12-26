@@ -268,6 +268,7 @@ end;
 procedure TSVGPainter.EndItemOf(AnObject: TLayoutObject);
 var
   Outset: TRasterEffectOutset;
+  Place: TRect;
 begin
   Outset := kNoRasterOutset;
   if (AnObject.SVG.Kind = TSVGKind.kShape) and HasStroke(AnObject.Style) and (AnObject.SVG.StrokeWidth > 0) then
@@ -275,7 +276,9 @@ begin
       Outset := kHalfPixelOutset
     else
       Outset := kWholePixelOutset;
-  FArtifact.EndItem(gfx.geometry.ToEnclosingRect(AnObject.SVG.DecoratedBox), Outset);
+  Place := gfx.geometry.ToEnclosingRect(AnObject.SVG.DecoratedBox);
+  FArtifact.RecordHitTest(Place, IsClickedThrough(AnObject.Style));
+  FArtifact.EndItem(Place, Outset);
 end;
 
 procedure TSVGPainter.PaintShape(AnObject: TLayoutObject);

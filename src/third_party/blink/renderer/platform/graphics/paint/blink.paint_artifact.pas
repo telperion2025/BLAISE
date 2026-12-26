@@ -1,13 +1,14 @@
 { blink.paint_artifact - all that is drawn on a page, in order, each with its place in the three trees of
-  blink.paint_property_nodes; and how it becomes one list of steps for Skia. After Chromium 150's
+  blink.cull_rect, blink.paint_property_nodes; and how it becomes one list of steps for Skia. After Chromium 150's
   third_party/blink/renderer/platform/graphics/paint/paint_chunker.cc, paint_controller.cc and drawing_display_item.h,
   and platform/graphics/compositing/paint_chunks_to_cc_layer.cc and chunk_to_layer_mapper.cc. The tiles are after
   cc/tiles/picture_layer_tiling.cc and cc/raster/raster_source.cc. Copyright 2014-2024 The Chromium Authors. Pascal
   version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
 
   What is different here:
-  - The whole page is one layer. Nothing is kept for the next time.
-  - What scrolls within a page is drawn into the same list. }
+  - Nothing is kept for the next time.
+  - Of what can be clicked on it is only known where there is something, and whether clicks go through it.
+  - What is scrolled within a layer is in its list as it is now. }
 unit blink.paint_artifact;
 
 {$mode delphi}{$H+}{$excessprecision off}
@@ -15,11 +16,37 @@ unit blink.paint_artifact;
 interface
 
 uses
-  gfx.geometry, gfx.transform, skia.pixmap, cc.paint_op_buffer, blink.paint_property_nodes;
+  gfx.geometry, gfx.transform, skia.pixmap, cc.paint_op_buffer, blink.cull_rect, blink.paint_property_nodes;
 
 type
   { how much further than its rectangle something may reach because of smooth edges }
   TRasterEffectOutset = (kNoRasterOutset, kHalfPixelOutset, kWholePixelOutset);
+
+  { items with the same state }
+  TPaintChunk = record
+    State: TPropertyState;
+    First, Count: LongInt;
+    { Bounds: also of what can only be clicked on }
+    Bounds, DrawableBounds: TRect;
+    { a part that nothing shines through }
+    OpaqueRect: TRect;
+    Outset: TRasterEffectOutset;
+    Background: TBackgroundColor;
+    HasText: Boolean;
+    { clicks go through all of it }
+    IsClickedThrough: Boolean;
+    { it is there, but so faint that it is not drawn }
+    IsInvisible: Boolean;
+    { not nil: it draws nothing, but shows where this can be scrolled }
+    Scrolling: TTransformNode;
+    function DrawsContent: Boolean;
+  end;
+  PPaintChunk = ^TPaintChunk;
+
+  TChunkIndices = array of LongInt;
+
+  { IsBackground: that of a box or of the page }
+  TPaintItemKind = (kOrdinaryItem, kBackgroundItem);
 
   TPaintArtifact = class
   private type
@@ -27,25 +54,29 @@ type
       Rec: IPaintRecord;
       VisualRect: TRect;
     end;
-    { items with the same state }
-    TChunk = record
-      State: TPropertyState;
-      First, Count: LongInt;
-      DrawableBounds: TRect;
-      Outset: TRasterEffectOutset;
-    end;
-    PChunk = ^TChunk;
   private
     FTrees: TPropertyTrees;
     FOwnsTrees: Boolean;
     FItems: array of TItem;
     FItemCount: LongInt;
-    FChunks: array of TChunk;
+    FChunks: array of TPaintChunk;
     FChunkCount: LongInt;
     FState: TPropertyState;
     FStartsChunk: Boolean;
+    FIsInvisible: Boolean;
     FRecorder: TPaintRecorder;
     FIsDrawing: Boolean;
+    { of the window }
+    FCullState: TPropertyState;
+    { for the clip and transform of FCulledState }
+    FCullRect: TCullRect;
+    FCulledState: TPropertyState;
+    FIsCulling: Boolean;
+    function GetChunk(Index: LongInt): PPaintChunk; inline;
+    procedure SetInvisible(Value: Boolean);
+    procedure AddBounds(const R: TRect; IsClickedThrough: Boolean);
+    procedure AddBackground(const Color: TBackgroundColor);
+    procedure FinishChunk;
   public
     constructor Create;
     { for a part of a picture that is drawn as a whole: with the trees of the page }
@@ -54,17 +85,39 @@ type
     { draws one item: with what this gives, and then EndItem }
     function BeginItem: TPaintRecorder;
     { VisualRect: nothing is drawn outside of it }
-    procedure EndItem(const VisualRect: TRect; Outset: TRasterEffectOutset = kNoRasterOutset);
+    procedure EndItem(const VisualRect: TRect; Outset: TRasterEffectOutset = kNoRasterOutset;
+      Kind: TPaintItemKind = kOrdinaryItem);
+    { from now on what is far from the window, which has the state Root, is left out }
+    procedure CullTo(const Root: TPropertyState);
+    { is R, in the space of State, near enough? }
+    function IsNear(const R: TRect): Boolean;
+    { something that can be clicked on, or that is in the way of what is behind it }
+    procedure RecordHitTest(const R: TRect; IsClickedThrough: Boolean);
+    { the place R where Scrolling can be scrolled }
+    procedure RecordScrollHitTest(Scrolling: TTransformNode; const R: TRect; IsClickedThrough: Boolean);
     { what follows does not go with what was before, even if the state is the same }
     procedure ForceNewChunk;
     { its effects are done even if nothing is drawn with this state }
     procedure EnsureChunk;
+    { all is recorded }
+    procedure Finish;
     { for a layer with the state LayerState }
-    function ToDisplayList(const LayerState: TPropertyState): TDisplayItemList;
+    function ToDisplayList(const LayerState: TPropertyState): TDisplayItemList; overload;
+    { with these chunks only, and with Offset as its corner }
+    function ToDisplayList(const LayerState: TPropertyState; const Chunks: TChunkIndices; const Offset: TVector2dF):
+      TDisplayItemList; overload;
+    { will what is drawn next go into the last chunk? }
+    function StartsNewChunk: Boolean;
+    { is there something in the last chunk already, but nothing to click on? }
+    function IsClickedThrough: Boolean;
     property Trees: TPropertyTrees read FTrees;
     { of what is drawn next }
     property State: TPropertyState read FState write FState;
     property ItemCount: LongInt read FItemCount;
+    property ChunkCount: LongInt read FChunkCount;
+    property Chunks[Index: LongInt]: PPaintChunk read GetChunk;
+    { what is drawn next cannot be seen }
+    property IsInvisible: Boolean read FIsInvisible write SetInvisible;
   end;
 
 { draws the list as Chromium does, in tiles: how colours are dithered depends on them }
@@ -73,7 +126,11 @@ procedure RasterInTiles(List: TDisplayItemList; const Pixmap: TSkPixmap);
 implementation
 
 uses
-  skia.blend_mode, skia.canvas, skia.color, skia.path, skia.rect, blink.float_rounded_rect;
+  gfx.color_utils, skia.blend_mode, skia.canvas, skia.color, skia.path, skia.rect, blink.float_rounded_rect;
+
+const
+  { how much of something a colour must fill to be its background }
+  kLeastBackground: Single = 0.5;
 
 type
   TEntryKind = (kClipEntry, kClipOmittedEntry, kEffectEntry);
@@ -95,6 +152,8 @@ type
   private
     FList: TDisplayItemList;
     FLayerState, FChunkState: TPropertyState;
+    FLayerOffset: TVector2dF;
+    FIsMoved: Boolean;
     FCurrent: TPropertyState;
     { not nil: FCurrent.Transform was gone to from here with a step of its own }
     FPreviousTransform: TTransformNode;
@@ -105,6 +164,7 @@ type
     FClipRect: TClipBounds;
     FHasMovingFilter: Boolean;
     FOutset: TRasterEffectOutset;
+    procedure MoveOnce;
     procedure SwitchToChunk(const State: TPropertyState; Outset: TRasterEffectOutset);
     function MapVisualRect(const R: TRect): TRect;
     procedure ApplyTransform(Target: TTransformNode; IfZeroToo: Boolean);
@@ -123,11 +183,16 @@ type
     procedure UpdateEffectBounds(const Bounds: TRectF; Transform: TTransformNode);
     function TopIsClip: Boolean;
   public
-    constructor Create(AList: TDisplayItemList; const ALayerState: TPropertyState);
+    constructor Create(AList: TDisplayItemList; const ALayerState: TPropertyState; const ALayerOffset: TVector2dF);
     procedure Finish;
   end;
 
 { --- what is drawn --- }
+
+function TPaintChunk.DrawsContent: Boolean;
+begin
+  Result := not IsInvisible and not DrawableBounds.IsEmpty;
+end;
 
 constructor TPaintArtifact.Create;
 begin
@@ -158,32 +223,156 @@ begin
   Result := FRecorder;
 end;
 
-procedure TPaintArtifact.EndItem(const VisualRect: TRect; Outset: TRasterEffectOutset);
+procedure TPaintArtifact.EndItem(const VisualRect: TRect; Outset: TRasterEffectOutset; Kind: TPaintItemKind);
 var
-  Chunk: PChunk;
+  Chunk: PPaintChunk;
+  Rec: IPaintRecord;
+  Place: TRect;
 begin
   FIsDrawing := False;
+  Rec := FRecorder.Finish;
+  if not IsNear(VisualRect) then
+    Exit;
   if FItemCount = Length(FItems) then
     SetLength(FItems, FItemCount * 2 + 16);
-  FItems[FItemCount].Rec := FRecorder.Finish;
-  FItems[FItemCount].VisualRect := VisualRect;
+  Place := TightVisualRect(Rec, VisualRect);
+  FItems[FItemCount].Rec := Rec;
+  FItems[FItemCount].VisualRect := Place;
   EnsureChunk;
   Chunk := @FChunks[FChunkCount - 1];
   Inc(Chunk.Count);
-  if FItems[FItemCount].Rec.Buffer.Count > 0 then
-    Chunk.DrawableBounds.Union(VisualRect);
+  Inc(FItemCount);
+  AddBounds(Place, True);
+  if Rec.Buffer.Count > 0 then
+  begin
+    Chunk.DrawableBounds.Union(Place);
+    AddBackground(BackgroundColorOf(Rec, Place, Kind = kBackgroundItem));
+    Chunk.OpaqueRect := MaximumCoveredRect(Chunk.OpaqueRect, OpaqueRectOf(Rec, Place));
+    Chunk.HasText := Chunk.HasText or HasText(Rec);
+  end;
   if Outset > Chunk.Outset then
     Chunk.Outset := Outset;
-  Inc(FItemCount);
+end;
+
+procedure TPaintArtifact.AddBounds(const R: TRect; IsClickedThrough: Boolean);
+var
+  Chunk: PPaintChunk;
+begin
+  Chunk := @FChunks[FChunkCount - 1];
+  if Chunk.Bounds.IsEmpty then
+    Chunk.IsClickedThrough := IsClickedThrough
+  else if not R.IsEmpty then
+    Chunk.IsClickedThrough := Chunk.IsClickedThrough and IsClickedThrough;
+  Chunk.Bounds.Union(R);
+end;
+
+procedure TPaintArtifact.AddBackground(const Color: TBackgroundColor);
+var
+  Chunk: PPaintChunk;
+  Least: Single;
+begin
+  Chunk := @FChunks[FChunkCount - 1];
+  Least := Single(kLeastBackground * Chunk.Bounds.Width) * Chunk.Bounds.Height;
+  if (Color.Area < Chunk.Background.Area) and (Color.Area < Least) then
+    Exit;
+  if (Chunk.Background.Area >= Least) and (Color.Color.A <> 1) then
+  begin
+    Chunk.Background.Area := Color.Area;
+    Chunk.Background.Color := TSkColor4f.FromSkColor(GetResultingPaintColor(Color.Color.ToSkColor,
+      Chunk.Background.Color.ToSkColor));
+  end
+  else
+    Chunk.Background := Color;
+end;
+
+procedure TPaintArtifact.FinishChunk;
+var
+  Chunk: PPaintChunk;
+begin
+  if FChunkCount = 0 then
+    Exit;
+  Chunk := @FChunks[FChunkCount - 1];
+  if (Chunk.Count > 1) or (Chunk.Background.Area <> Single(Single(Chunk.Bounds.Width) * Chunk.Bounds.Height)) then
+    Chunk.Background.IsSolid := False;
+end;
+
+procedure TPaintArtifact.Finish;
+begin
+  FinishChunk;
+end;
+
+function TPaintArtifact.GetChunk(Index: LongInt): PPaintChunk;
+begin
+  Result := @FChunks[Index];
+end;
+
+procedure TPaintArtifact.SetInvisible(Value: Boolean);
+begin
+  if Value = FIsInvisible then
+    Exit;
+  FIsInvisible := Value;
+  ForceNewChunk;
+end;
+
+procedure TPaintArtifact.RecordHitTest(const R: TRect; IsClickedThrough: Boolean);
+begin
+  if R.IsEmpty or not IsNear(R) then
+    Exit;
+  EnsureChunk;
+  AddBounds(R, IsClickedThrough);
+end;
+
+procedure TPaintArtifact.RecordScrollHitTest(Scrolling: TTransformNode; const R: TRect; IsClickedThrough: Boolean);
+begin
+  if not IsNear(R) then
+    Exit;
+  ForceNewChunk;
+  EnsureChunk;
+  AddBounds(R, IsClickedThrough);
+  FChunks[FChunkCount - 1].Scrolling := Scrolling;
+  ForceNewChunk;
+end;
+
+procedure TPaintArtifact.CullTo(const Root: TPropertyState);
+begin
+  FIsCulling := True;
+  FCullState := Root;
+  FCulledState := Default(TPropertyState);
+end;
+
+function TPaintArtifact.IsNear(const R: TRect): Boolean;
+begin
+  if not FIsCulling then
+    Exit(True);
+  if (FState.Transform <> FCulledState.Transform) or (FState.Clip <> FCulledState.Clip) then
+  begin
+    FCulledState := FState;
+    FCullRect := TCullRect.Create(FCullState, FState);
+  end;
+  Result := FCullRect.Intersects(R);
+end;
+
+function TPaintArtifact.IsClickedThrough: Boolean;
+begin
+  Result := not StartsNewChunk and not FChunks[FChunkCount - 1].Bounds.IsEmpty
+    and FChunks[FChunkCount - 1].IsClickedThrough;
+end;
+
+function TPaintArtifact.StartsNewChunk: Boolean;
+begin
+  Result := FStartsChunk or (FChunkCount = 0) or (FChunks[FChunkCount - 1].State <> FState);
 end;
 
 procedure TPaintArtifact.EnsureChunk;
 begin
-  if not FStartsChunk and (FChunkCount > 0) and (FChunks[FChunkCount - 1].State = FState) then
+  if not StartsNewChunk then
     Exit;
+  FinishChunk;
   if FChunkCount = Length(FChunks) then
     SetLength(FChunks, FChunkCount * 2 + 16);
-  FChunks[FChunkCount] := Default(TChunk);
+  FChunks[FChunkCount] := Default(TPaintChunk);
+  FChunks[FChunkCount].IsClickedThrough := True;
+  FChunks[FChunkCount].IsInvisible := FIsInvisible;
   FChunks[FChunkCount].State := FState;
   FChunks[FChunkCount].First := FItemCount;
   Inc(FChunkCount);
@@ -197,19 +386,36 @@ end;
 
 function TPaintArtifact.ToDisplayList(const LayerState: TPropertyState): TDisplayItemList;
 var
+  All: TChunkIndices;
+  I: LongInt;
+begin
+  All := nil;
+  SetLength(All, FChunkCount);
+  for I := 0 to High(All) do
+    All[I] := I;
+  Result := ToDisplayList(LayerState, All, TVector2dF.Create(0, 0));
+end;
+
+function TPaintArtifact.ToDisplayList(const LayerState: TPropertyState; const Chunks: TChunkIndices;
+  const Offset: TVector2dF): TDisplayItemList;
+var
   C: TConversion;
-  I, J: LongInt;
+  Which, I, J: LongInt;
   IsRootEffect: Boolean;
 begin
   Result := TDisplayItemList.Create;
-  C := TConversion.Create(Result, LayerState);
+  C := TConversion.Create(Result, LayerState, Offset);
   try
-    for I := 0 to FChunkCount - 1 do
+    for Which := 0 to High(Chunks) do
     begin
+      I := Chunks[Which];
+      if FChunks[I].IsInvisible or (FChunks[I].Count = 0) and (C.FCurrent.Effect = FChunks[I].State.Effect) then
+        Continue;
       IsRootEffect := FChunks[I].State.Effect = FTrees.Root.Effect;
       if (FChunks[I].Count = 1) and IsRootEffect and (C.FCurrent.Effect = FChunks[I].State.Effect) and
         (FItems[FChunks[I].First].Rec.Buffer.Count = 0) then
         Continue;
+      C.MoveOnce;
       C.SwitchToChunk(FChunks[I].State, FChunks[I].Outset);
       C.SwitchToEffect(FChunks[I].State.Effect);
       C.SwitchToClip(FChunks[I].State.Clip);
@@ -233,7 +439,8 @@ end;
 
 { --- from one state to the next --- }
 
-constructor TConversion.Create(AList: TDisplayItemList; const ALayerState: TPropertyState);
+constructor TConversion.Create(AList: TDisplayItemList; const ALayerState: TPropertyState;
+  const ALayerOffset: TVector2dF);
 begin
   inherited Create;
   FList := AList;
@@ -241,6 +448,19 @@ begin
   FChunkState := ALayerState;
   FCurrent := ALayerState;
   FClipRect := TClipBounds.Infinite;
+  FLayerOffset := ALayerOffset;
+  FTransform := TTransform.Translation(-FLayerOffset);
+end;
+
+{ the corner of the layer }
+procedure TConversion.MoveOnce;
+begin
+  if FIsMoved or FLayerOffset.IsZero then
+    Exit;
+  FList.Push(MakeSaveOp);
+  FList.Push(MakeTranslateOp(-FLayerOffset.X, -FLayerOffset.Y));
+  FList.EndPaintOfPairedBegin;
+  FIsMoved := True;
 end;
 
 procedure TConversion.Finish;
@@ -251,6 +471,8 @@ begin
     else
       EndClip;
   EndTransform;
+  if FIsMoved then
+    AppendRestore;
 end;
 
 procedure TConversion.SwitchToChunk(const State: TPropertyState; Outset: TRasterEffectOutset);
@@ -259,13 +481,18 @@ begin
   if State = FChunkState then
     Exit;
   if State.Transform <> FChunkState.Transform then
-    if not SourceToDestinationProjection(State.Transform, FLayerState.Transform, FTransform) then
+    if SourceToDestinationProjection(State.Transform, FLayerState.Transform, FTransform) then
+      FTransform.PostTranslate(-FLayerOffset.X, -FLayerOffset.Y)
+    else
       FTransform := TTransform.Scaling(0, 0);
   FHasMovingFilter := State.Clip.NearestMovingFilterClip <> FLayerState.Clip.NearestMovingFilterClip;
   if FHasMovingFilter then
     FClipRect := TClipBounds.Infinite
   else
+  begin
     FClipRect := LocalToAncestorClipRect(State.Clip, FLayerState.Clip, FLayerState.Transform);
+    FClipRect.Move(-FLayerOffset);
+  end;
   FChunkState := State;
 end;
 
@@ -277,7 +504,10 @@ begin
   if R.IsEmpty then
     Exit;
   if FHasMovingFilter then
-    Mapped := LocalToAncestorVisualRect(FChunkState, FLayerState, TRectF.Create(R))
+  begin
+    Mapped := LocalToAncestorVisualRect(FChunkState, FLayerState, TRectF.Create(R));
+    Mapped.Offset(-FLayerOffset);
+  end
   else
   begin
     Mapped := FTransform.MapRect(TRectF.Create(R));

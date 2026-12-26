@@ -16,6 +16,10 @@ uses
   gfx.geometry, gfx.transform, blink.computed_style;
 
 { each does its own part before what M does already. Size is that of the reference box }
+type
+  { kDepthThatDoesNothing: there is a function for it, like translateZ(0) }
+  TTransformDepth = (kNoDepth, kDepthThatDoesNothing, kDepth);
+
 procedure ApplyTranslate(Style: TComputedStyle; const Size: TSizeF; var M: TTransform);
 procedure ApplyRotate(Style: TComputedStyle; var M: TTransform);
 procedure ApplyScale(Style: TComputedStyle; var M: TTransform);
@@ -24,6 +28,13 @@ procedure ApplyTransformList(Style: TComputedStyle; const Size: TSizeF; var M: T
 { is there one that leaves the plane? }
 function Has3dTransform(Style: TComputedStyle): Boolean;
 { Z comes from transform-origin only }
+{ does the property transform move anything out of the plane? }
+function DepthOfTransformList(Style: TComputedStyle): TTransformDepth;
+function TransformListHasPerspective(Style: TComputedStyle): Boolean;
+{ the same for the properties translate, rotate and scale }
+function TranslatesInDepth(Style: TComputedStyle): Boolean;
+function RotatesInDepth(Style: TComputedStyle): Boolean;
+function ScalesInDepth(Style: TComputedStyle): Boolean;
 function TransformOriginOf(Style: TComputedStyle; const Box: TRectF; out Z: Single): TPointF;
 function PerspectiveOriginOf(Style: TComputedStyle; const Size: TSizeF): TPointF;
 function UsedPerspective(Style: TComputedStyle): Single;
@@ -305,6 +316,95 @@ begin
   for I := 0 to TCSSValueList(Value).Count - 1 do
     if Is3d(TCSSValueList(Value)[I] as TCSSFunctionValue) then
       Exit(True);
+end;
+
+function TranslatesInDepth(Style: TComputedStyle): Boolean;
+var
+  A: TArguments;
+begin
+  if IsNone(Style.Translate) then
+    Exit(False);
+  A := ArgumentsOf(Style.Translate, Style);
+  Result := (A.Count > 2) and (A.Pixels(2) <> 0);
+end;
+
+function RotatesInDepth(Style: TComputedStyle): Boolean;
+var
+  A: TArguments;
+begin
+  if IsNone(Style.Rotate) then
+    Exit(False);
+  A := ArgumentsOf(Style.Rotate, Style);
+  Result := (A.Count > 1) and ((A.Number(0) <> 0) or (A.Number(1) <> 0));
+end;
+
+function ScalesInDepth(Style: TComputedStyle): Boolean;
+var
+  A: TArguments;
+begin
+  if IsNone(Style.Scale) then
+    Exit(False);
+  A := ArgumentsOf(Style.Scale, Style);
+  Result := (A.Count > 2) and (A.Factor(2) <> 1);
+end;
+
+function DepthOf(F: TCSSFunctionValue; Style: TComputedStyle): TTransformDepth;
+var
+  A: TArguments;
+  HasEffect: Boolean;
+begin
+  A := ArgumentsOf(F, Style);
+  case F.FunctionType of
+    Kw.kScaleZ: HasEffect := A.Factor(0) <> 1;
+    Kw.kScale3d: HasEffect := A.Factor(2) <> 1;
+    Kw.kTranslateZ: HasEffect := A.Pixels(0) <> 0;
+    Kw.kTranslate3d: HasEffect := A.Pixels(2) <> 0;
+    Kw.kRotateX, Kw.kRotateY: HasEffect := A.Degrees(0) <> 0;
+    Kw.kRotate3d: HasEffect := (A.Degrees(3) <> 0) and ((A.Number(0) <> 0) or (A.Number(1) <> 0));
+    Kw.kMatrix3d: HasEffect := True;
+  else
+    Exit(kNoDepth);
+  end;
+  if HasEffect then
+    Result := kDepth
+  else
+    Result := kDepthThatDoesNothing;
+end;
+
+function DepthOfTransformList(Style: TComputedStyle): TTransformDepth;
+var
+  Value: TCSSValue;
+  I: LongInt;
+  Next: TTransformDepth;
+begin
+  Result := kNoDepth;
+  Value := Style.Transform;
+  if IsNone(Value) then
+    Exit;
+  if Value is TCSSFunctionValue then
+    Exit(DepthOf(TCSSFunctionValue(Value), Style));
+  for I := 0 to TCSSValueList(Value).Count - 1 do
+  begin
+    Next := DepthOf(TCSSValueList(Value)[I] as TCSSFunctionValue, Style);
+    if Next > Result then
+      Result := Next;
+  end;
+end;
+
+function TransformListHasPerspective(Style: TComputedStyle): Boolean;
+var
+  Value: TCSSValue;
+  I: LongInt;
+begin
+  Value := Style.Transform;
+  if IsNone(Value) then
+    Exit(False);
+  if Value is TCSSFunctionValue then
+    Exit(TCSSFunctionValue(Value).FunctionType = Kw.kPerspective);
+  for I := 0 to TCSSValueList(Value).Count - 1 do
+    if (TCSSValueList(Value)[I] as TCSSFunctionValue).FunctionType = Kw.kPerspective then
+      Exit(True);
+  Result := False;
 end;
 
 { left, center, 30% and so on are lengths by now }

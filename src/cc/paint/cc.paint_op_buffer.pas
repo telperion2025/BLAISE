@@ -28,6 +28,8 @@ type
     ['{7A2C1D9E-3B1E-4D7B-9C31-5D0A4B6E2F01}']
     { nil: nothing can be drawn }
     function Resolve(const CTM: TSkMatrix; Quality: TFilterQuality): ISkShader;
+    { False if it is not known without working them out }
+    function IsOpaque: Boolean;
   end;
 
   { what is drawn more than once: shadows, and then the thing itself }
@@ -122,6 +124,15 @@ type
     property Ops[Index: LongInt]: TPaintOp read GetOp; default;
   end;
 
+  { what most of something is filled with }
+  TBackgroundColor = record
+    Color: TSkColor4f;
+    { 0: nothing is known }
+    Area: Single;
+    { there is nothing else }
+    IsSolid: Boolean;
+  end;
+
   { draws on a list }
   TPaintRecorder = class
   private
@@ -208,6 +219,16 @@ function MakeImagePaintShader(Image: TPaintImage; TileX, TileY: TSkTileMode;
 function MakeRecordPaintShader(const Rec: IPaintRecord; const Tile: TSkRect;
   TileX, TileY: TSkTileMode; const Local: TSkMatrix): IPaintShader;
 
+{ --- what can be said of a list without drawing it. Nothing of it can be seen outside of VisualRect }
+
+{ a part, as large as is found without much ado, that nothing shines through }
+function OpaqueRectOf(const Rec: IPaintRecord; const VisualRect: TRect): TRect;
+{ GoesOn: something that is no plain rectangle may come first }
+function BackgroundColorOf(const Rec: IPaintRecord; const VisualRect: TRect; GoesOn: Boolean): TBackgroundColor;
+{ if it is a single rectangle then that, or else VisualRect }
+function TightVisualRect(const Rec: IPaintRecord; const VisualRect: TRect): TRect;
+function HasText(const Rec: IPaintRecord): Boolean;
+
 { of something that is in a list }
 function MakeSaveOp: TPaintOp;
 function MakeRestoreOp: TPaintOp;
@@ -228,7 +249,7 @@ function MakeDrawRecordOp(const Rec: IPaintRecord; KeepsState: Boolean = True): 
 implementation
 
 uses
-  skia.blend_mode, skia.color_filter, skia.draw, skia.image_shader, skia.mask_blur, skia.pixmap, skia.scan_hair,
+  Math, skia.blend_mode, skia.color_filter, skia.draw, skia.image_shader, skia.mask_blur, skia.pixmap, skia.scan_hair,
   skia.stroke;
 
 { ---- TPaintFlags ------------------------------------------------------------------- }
@@ -284,6 +305,7 @@ type
     FShader: ISkShader;
   public
     constructor Create(const Shader: ISkShader);
+    function IsOpaque: Boolean;
     function Resolve(const CTM: TSkMatrix; Quality: TFilterQuality): ISkShader;
   end;
 
@@ -291,6 +313,8 @@ type
   private
     FTileX, FTileY: TSkTileMode;
     FLocal: TSkMatrix;
+  public
+    function IsOpaque: Boolean;
   end;
 
   TImagePaintShader = class(TTiledPaintShader, IPaintShader)
@@ -320,6 +344,17 @@ end;
 function TPlainPaintShader.Resolve(const CTM: TSkMatrix; Quality: TFilterQuality): ISkShader;
 begin
   Result := FShader;
+end;
+
+function TPlainPaintShader.IsOpaque: Boolean;
+begin
+  Result := FShader.IsOpaque;
+end;
+
+{ whether a picture has holes comes out when its pixels are read }
+function TTiledPaintShader.IsOpaque: Boolean;
+begin
+  Result := False;
 end;
 
 function TImagePaintShader.Resolve(const CTM: TSkMatrix; Quality: TFilterQuality): ISkShader;
@@ -1059,6 +1094,148 @@ end;
 procedure TPaintOpBuffer.Playback(Canvas: TSkCanvas; IsPattern, KeepsState: Boolean);
 begin
   PlaybackSome(Canvas, IsPattern, KeepsState, nil, 0);
+end;
+
+{ ---- what can be said of a list ---------------------------------------------------- }
+
+{ something other than its own shape and colour may come of it }
+function IsChanged(const Flags: TPaintFlags): Boolean;
+begin
+  Result := (Flags.Paint.Style <> kSkFill) or (Flags.Looper <> nil) or (Flags.Paint.ColorFilter <> nil)
+    or (Flags.ImageFilter <> nil) or not (Flags.Paint.BlendMode in [kSkBlendSrc, kSkBlendSrcOver]);
+end;
+
+function IsPlain(Op: TPaintOp): Boolean;
+begin
+  Result := (Op is TPaintOpWithFlags) and not IsChanged(TPaintOpWithFlags(Op).FFlags)
+    and not TPaintOpWithFlags(Op).FFlags.HasShader;
+end;
+
+function RectOf(const R: TSkRect): TRectF;
+begin
+  Result := TRectF.Create(R.Left, R.Top, R.Width, R.Height);
+end;
+
+function OpaqueRectOfOp(Op: TPaintOp; const VisualRect: TRect): TRect;
+const
+  { a corner is within this part of its radius }
+  kCorner: Single = 0.3;
+var
+  R: TSkRRect;
+  Whole: TRectF;
+  Left, Top, Right, Bottom: Single;
+begin
+  Result := TRect.Create(0, 0, 0, 0);
+  if Op is TDrawRecordOp then
+    Exit(OpaqueRectOf(TDrawRecordOp(Op).FRecord, VisualRect));
+  if not (Op is TPaintOpWithFlags) then
+    Exit;
+  with TPaintOpWithFlags(Op) do
+    if IsChanged(FFlags) or (FFlags.Paint.Color.A <> 1) or FFlags.HasShader and not FFlags.Shader.IsOpaque then
+      Exit;
+  if Op.ClassType = TDrawRectOp then
+    Result := ToEnclosedRect(RectOf(TDrawRectOp(Op).FRect))
+  else if Op.ClassType = TDrawRRectOp then
+  begin
+    R := TDrawRRectOp(Op).FRRect;
+    Whole := RectOf(R.Rect);
+    Top := Max(R.Radii[kSkUpperLeft].Y, R.Radii[kSkUpperRight].Y) * kCorner;
+    Right := Max(R.Radii[kSkUpperRight].X, R.Radii[kSkLowerRight].X) * kCorner;
+    Bottom := Max(R.Radii[kSkLowerLeft].Y, R.Radii[kSkLowerRight].Y) * kCorner;
+    Left := Max(R.Radii[kSkUpperLeft].X, R.Radii[kSkLowerLeft].X) * kCorner;
+    Whole.Inset(TInsetsF.TLBR(Top, Left, Bottom, Right));
+    Result := ToEnclosedRect(Whole);
+  end;
+end;
+
+function OpaqueRectOf(const Rec: IPaintRecord; const VisualRect: TRect): TRect;
+const
+  kMostSteps = 8;
+var
+  Steps: TPaintOpBuffer;
+  Clip: TRect;
+  I: LongInt;
+begin
+  Result := TRect.Create(0, 0, 0, 0);
+  Steps := Rec.Buffer;
+  Clip := VisualRect;
+  for I := 0 to Min(Steps.Count, kMostSteps) - 1 do
+  begin
+    if Steps[I] is TSaveOp then
+      Continue;
+    if Steps[I] is TClipRectOp then
+    begin
+      Clip.Intersect(ToEnclosedRect(RectOf(TClipRectOp(Steps[I]).FRect)));
+      Continue;
+    end;
+    if not (Steps[I].Kind in [kDrawRecordOp, kDrawColorOp, kDrawTextOp, kDrawOp]) then
+      Break;
+    Result := MaximumCoveredRect(Result, OpaqueRectOfOp(Steps[I], VisualRect));
+    Result.Intersect(Clip);
+    if Result = VisualRect then
+      Break;
+  end;
+end;
+
+function BackgroundColorOf(const Rec: IPaintRecord; const VisualRect: TRect; GoesOn: Boolean): TBackgroundColor;
+var
+  Steps: TPaintOpBuffer;
+  I: LongInt;
+  R: TSkRect;
+begin
+  Result.Color := TSkColor4f.Create(0, 0, 0, 0);
+  Result.Area := 0;
+  Result.IsSolid := False;
+  Steps := Rec.Buffer;
+  for I := 0 to Steps.Count - 1 do
+  begin
+    if not IsPlain(Steps[I]) then
+      if GoesOn then
+        Continue
+      else
+        Exit;
+    if Steps[I].ClassType = TDrawRectOp then
+      R := TDrawRectOp(Steps[I]).FRect
+    else if Steps[I].ClassType = TDrawRRectOp then
+      R := TDrawRRectOp(Steps[I]).FRRect.Rect
+    else
+      Exit;
+    Result.Color := TPaintOpWithFlags(Steps[I]).FFlags.Paint.Color;
+    Result.Area := R.Width * R.Height;
+    Result.IsSolid := (Steps.Count = 1) and (Steps[I].ClassType = TDrawRectOp) and not VisualRect.IsEmpty
+      and (R.Left <= VisualRect.X) and (R.Top <= VisualRect.Y) and (R.Right >= VisualRect.Right)
+      and (R.Bottom >= VisualRect.Bottom);
+    Exit;
+  end;
+end;
+
+function TightVisualRect(const Rec: IPaintRecord; const VisualRect: TRect): TRect;
+var
+  Op: TPaintOp;
+begin
+  Result := VisualRect;
+  if Rec.Buffer.Count <> 1 then
+    Exit;
+  Op := Rec.Buffer[0];
+  if not IsPlain(Op) then
+    Exit;
+  if Op.ClassType = TDrawRectOp then
+    Result := ToEnclosingRect(RectOf(TDrawRectOp(Op).FRect))
+  else if Op.ClassType = TDrawRRectOp then
+    Result := ToEnclosingRect(RectOf(TDrawRRectOp(Op).FRRect.Rect));
+end;
+
+function HasText(const Rec: IPaintRecord): Boolean;
+var
+  Steps: TPaintOpBuffer;
+  I: LongInt;
+begin
+  Result := False;
+  Steps := Rec.Buffer;
+  for I := 0 to Steps.Count - 1 do
+    if (Steps[I].Kind = kDrawTextOp)
+      or (Steps[I].Kind = kDrawRecordOp) and HasText(TDrawRecordOp(Steps[I]).FRecord) then
+      Exit(True);
 end;
 
 { ---- TPaintRecorder ---------------------------------------------------------------- }

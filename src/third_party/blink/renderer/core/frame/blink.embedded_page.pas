@@ -37,6 +37,8 @@ type
     procedure Trace(Visitor: TVisitor); override;
     { drawn in this size. nil if there is nothing in it }
     function GetRecord(const Size: TSize): IPaintRecord;
+    { it has another origin than the page around it, so it is drawn by itself }
+    function IsFromElsewhere: Boolean;
   end;
 
 { lays out what Engine has styles for, and draws it }
@@ -244,6 +246,18 @@ end;
 procedure TEmbeddedPage.Prepare(View: TLayoutView);
 begin
   View.IsTransparent := True;
+end;
+
+function TEmbeddedPage.IsFromElsewhere: Boolean;
+var
+  Url, Base: TGURL;
+begin
+  if FOwner.HasTagName(kIframeTag) and FOwner.HasAttribute(TQualifiedName(kSrcdocAttr)) or (EmbeddedUrl(FOwner) = '') then
+    Exit(False);
+  Url := FOuter.CompleteUrl(EmbeddedUrl(FOwner));
+  Base := FOuter.BaseUrl;
+  Result := Url.IsValid and not Url.SchemeIs('about') and ((Url.Host <> Base.Host) or (Url.Scheme <> Base.Scheme)
+    or (Url.Port <> Base.Port));
 end;
 
 function TEmbeddedPage.GetRecord(const Size: TSize): IPaintRecord;

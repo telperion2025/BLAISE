@@ -154,7 +154,7 @@ var
   Color: TColor;
   I: LongInt;
   Shadows: TShadows;
-  IsBoth: Boolean;
+  IsBoth, IsView: Boolean;
 
   { the borders let nothing through }
   function BordersCover: Boolean;
@@ -174,7 +174,8 @@ begin
   InBorderBox := True;
   InContents := False;
   Style := Fragment.Style;
-  if not ScrollsOverflow(Fragment) or not IsWordValue(Style.BorderImageSource, Kw.kNone) then
+  IsView := Fragment.LayoutObject is TLayoutView;
+  if not IsView and not ScrollsOverflow(Fragment) or not IsWordValue(Style.BorderImageSource, Kw.kNone) then
     Exit;
   Shadows := ShadowsOf(Style.BoxShadow, Style);
   for I := 0 to High(Shadows) do
@@ -185,7 +186,8 @@ begin
   IsBoth := False;
   for I := 0 to High(Layers) do
   begin
-    if Layers[I].Attachment = Kw.kLocal then
+    { the background of the page moves with it if it is not fixed }
+    if (Layers[I].Attachment = Kw.kLocal) or IsView and (Layers[I].Attachment <> Kw.kFixed) then
       Continue;
     if not Layers[I].Image.IsNone or Layers[I].HasNext or Color.IsFullyTransparent then
       Exit;

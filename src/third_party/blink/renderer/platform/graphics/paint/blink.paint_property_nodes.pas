@@ -1,13 +1,14 @@
 { blink.paint_property_nodes - where on the page something is drawn: how it is moved and turned, what it is cut off by,
   and whether it shines through. Each of the three is a tree, and what is drawn has a place in each. After Chromium
   150's third_party/blink/renderer/platform/graphics/paint/transform_paint_property_node.h,
-  clip_paint_property_node.h, effect_paint_property_node.h, property_tree_state.h, geometry_mapper.cc and
-  geometry_mapper_transform_cache.cc.
+  clip_paint_property_node.h, effect_paint_property_node.h, scroll_paint_property_node.h, property_tree_state.cc,
+  geometry_mapper.cc and geometry_mapper_transform_cache.cc, and platform/graphics/compositing_reasons.h.
   Copyright 2015-2024 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
 
   What is different here:
   - A node does not change once it is made. A page that is drawn again gets new ones, and TPropertyTrees owns them all.
-  - There are no scrollers of their own, no layers and no animations. }
+  - A scroller is known by the transform that moves what is in it.
+  - There are no animations. }
 unit blink.paint_property_nodes;
 
 {$mode delphi}{$H+}{$excessprecision off}
@@ -19,12 +20,66 @@ uses
   blink.float_rounded_rect;
 
 type
+  { why something gets a layer of its own, whatever else is on the page }
+  TCompositingReason = (k3DTransformReason, kTrivial3DTransformReason, k3DTranslateReason, k3DRotateReason,
+    k3DScaleReason, kPerspectiveWith3DDescendantsReason, kPreserve3DWith3DDescendantsReason,
+    kTransform3DSceneLeafReason, kFixedPositionReason, kFixedToBottomReason, kStickyPositionReason, kIFrameReason,
+    kRootScrollerReason, kViewportReason, kBackdropFilterReason, kBackdropFilterMaskReason, kWillChangeTransformReason,
+    kWillChangeTranslateReason, kWillChangeRotateReason, kWillChangeScaleReason, kWillChangeOpacityReason,
+    kWillChangeFilterReason, kWillChangeBackdropFilterReason, kWillChangeMixBlendModeReason, kWillChangeClipPathReason,
+    kWillChangeMaskReason, kWillChangeOtherReason);
+  TCompositingReasons = set of TCompositingReason;
+
+const
+  { which of them go to which node of a box }
+  kReasonsForOffset = [kFixedPositionReason, kFixedToBottomReason, kIFrameReason];
+  kReasonsForTranslate = [k3DTranslateReason, kWillChangeTranslateReason];
+  kReasonsForRotate = [k3DRotateReason, kWillChangeRotateReason];
+  kReasonsForScale = [k3DScaleReason, kWillChangeScaleReason];
+  kReasonsForTransform = [k3DTransformReason, kTrivial3DTransformReason, kWillChangeTransformReason,
+    kWillChangeOtherReason, kPerspectiveWith3DDescendantsReason, kPreserve3DWith3DDescendantsReason];
+  kReasonsForScrolling = [kRootScrollerReason];
+  kReasonsForEffect = [kWillChangeOpacityReason, kBackdropFilterReason, kWillChangeBackdropFilterReason,
+    kWillChangeMixBlendModeReason, kTransform3DSceneLeafReason];
+  kReasonsForFilter = [kWillChangeFilterReason];
+  { they do not make an effect, but one that is there gets a layer }
+  kReasonsForEffectToo = [k3DTransformReason, kTrivial3DTransformReason, kWillChangeTransformReason];
+
+type
   TPropertyNode = class
   private
     FDepth: LongInt;
   end;
 
+  TClipNode = class;
+
   TBackfaceVisibility = (kBackfaceInherited, kBackfaceVisible, kBackfaceHidden);
+
+  { what moves with a scroller }
+  TScrollArea = class
+  public
+    { in the space around the scroller, and in its own }
+    ContainerRect, ContentsRect: TRect;
+    OverflowClip: TClipNode;
+    { by the user }
+    IsScrollable: Boolean;
+    { it does not want a layer of its own }
+    IsPlain: Boolean;
+    { it wants one even if letters are drawn less well then }
+    WantsLayer: Boolean;
+  end;
+
+  { of a box that stays in the window. Two such ones can share a layer if they agree }
+  TStickyRule = record
+    HasLeft, HasRight, HasTop, HasBottom: Boolean;
+    Left, Right, Top, Bottom: Single;
+    Shown, Box, Room: TRectF;
+    { of the offset }
+    SnapX, SnapY: Single;
+    ScrollerX, ScrollerY: Pointer;
+    ShiftsBox, ShiftsRoom: Pointer;
+    function AgreesWith(const Other: TStickyRule): Boolean;
+  end;
 
   TTransformNode = class(TPropertyNode)
   private
@@ -33,6 +88,9 @@ type
     FFlattens: Boolean;
     FContext: Pointer;
     FIsBackfaceHidden: Boolean;
+    FReasons: TCompositingReasons;
+    FScroll: TScrollArea;
+    FStickyRule: ^TStickyRule;
     { up to where there are only plain moves }
     FRootOf2dTranslation: TTransformNode;
     FTo2dTranslationRoot: TVector2dF;
@@ -48,8 +106,23 @@ type
   public
     constructor Create(AParent: TTransformNode; const AMatrix: TTransform; OriginX: Single = 0; OriginY: Single = 0;
       OriginZ: Single = 0; AFlattens: Boolean = True; AContext: Pointer = nil;
-      ABackface: TBackfaceVisibility = kBackfaceInherited);
+      ABackface: TBackfaceVisibility = kBackfaceInherited; AReasons: TCompositingReasons = []);
+    { AScroll is freed with it }
+    constructor CreateForScrolling(AParent: TTransformNode; const Offset: TVector2dF; AScroll: TScrollArea;
+      AFlattens: Boolean; AContext: Pointer; AReasons: TCompositingReasons);
+    destructor Destroy; override;
+    procedure SetStickyRule(const Rule: TStickyRule);
     function IsIdentity: Boolean; inline;
+    function IsIdentityOr2dTranslation: Boolean; inline;
+    { itself or one around it; nil if there is none }
+    function NearestComposited: TTransformNode;
+    { itself or one around it, or the root }
+    function NearestScroll: TTransformNode;
+    { they can be drawn on the same layer, although each could be moved by itself }
+    function CanMergeForFixedPosition(Other: TTransformNode): Boolean;
+    function CanMergeForStickyPosition(Other: TTransformNode): Boolean;
+    function FlattensAsParent: Boolean;
+    function ShowsBackfaceAsParent: Boolean;
     { it is turned away, and then it is not to be seen }
     function IsBackfaceInvisible: Boolean;
     property Parent: TTransformNode read FParent;
@@ -59,6 +132,10 @@ type
     property MatrixWithOrigin: TTransform read FLocal;
     { those with the same one are in the same space; nil for flat ones }
     property RenderingContext: Pointer read FContext;
+    property IsBackfaceHidden: Boolean read FIsBackfaceHidden;
+    property Reasons: TCompositingReasons read FReasons;
+    { nil: it is not for scrolling }
+    property Scroll: TScrollArea read FScroll;
   end;
 
   TEffectNode = class;
@@ -98,10 +175,18 @@ type
     { not nil: what is behind BackdropBounds is seen through it }
     BackdropFilters: ICompositorFilters;
     BackdropBounds: TSkPath;
+    Reasons: TCompositingReasons;
+    { it is only there because its transform makes things smaller or larger, and does nothing by itself }
+    IsForScale: Boolean;
     { OutputClip is nil if what is drawn is cut off in several ways }
     constructor Create(AParent: TEffectNode; ASpace: TTransformNode; AOutputClip: TClipNode; AOpacity: Single = 1;
       ABlendMode: TSkBlendMode = kSkBlendSrcOver);
     function HasReferenceFilter: Boolean;
+    { it needs what is behind it }
+    function MayHaveBackdropEffect: Boolean;
+    { also if nothing is drawn with it }
+    function DrawsContent: Boolean;
+    function IsOpacityOnly: Boolean;
     { where something in R can be seen after the filters }
     function MapRect(const R: TRect): TRect;
     property Parent: TEffectNode read FParent;
@@ -117,6 +202,9 @@ type
     class operator Equal(const A, B: TPropertyState): Boolean; inline;
     class operator NotEqual(const A, B: TPropertyState): Boolean; inline;
   end;
+
+  { has a scroller a layer for what is in it? }
+  TIsCompositedScroll = function(Node: TTransformNode): Boolean of object;
 
   TPropertyTrees = class
   private
@@ -136,6 +224,8 @@ type
   { a rectangle that may be without limits }
   TClipBounds = record
     IsInfinite: Boolean;
+    { nothing is lost by saying it as a rectangle }
+    IsTight: Boolean;
     Rect: TRectF;
     class function Infinite: TClipBounds; static;
     class function Create(const R: TRectF): TClipBounds; static;
@@ -153,18 +243,31 @@ function SourceToDestinationProjection(Source, Destination: TTransformNode; out 
 { what the clips between them leave, for one with the transform of Ancestor }
 function LocalToAncestorClipRect(Local, AncestorClip: TClipNode; AncestorTransform: TTransformNode): TClipBounds;
 { where something with the one state is, for one with the other. Clips make it smaller }
-function LocalToAncestorVisualRect(const Local, Ancestor: TPropertyState; const R: TRectF): TRectF;
+function LocalToAncestorVisualRect(const Local, Ancestor: TPropertyState; const R: TRectF): TRectF; overload;
+{ IsTight: all of R can be seen there, and it is still a rectangle }
+function LocalToAncestorVisualRect(const Local, Ancestor: TPropertyState; const R: TRectF; var IsTight: Boolean):
+  TRectF; overload;
+{ True: nothing with that state can be seen beyond Limit }
+function VisibilityLimit(const State: TPropertyState; out Limit: TRectF): Boolean;
+{ also if something is scrolled }
+function MightOverlapForCompositing(const R1: TRectF; const State1: TPropertyState; const R2: TRectF;
+  const State2: TPropertyState): Boolean;
+{ something with the state Home, and something with the state Guest that has the same effect, can be drawn on one layer
+  with the state Common }
+function CanUpcastWith(const Home, Guest: TPropertyState; IsCompositedScroll: TIsCompositedScroll;
+  out Common: TPropertyState): Boolean;
 
 implementation
 
 { --- moving and turning --- }
 
 constructor TTransformNode.Create(AParent: TTransformNode; const AMatrix: TTransform; OriginX, OriginY, OriginZ: Single;
-  AFlattens: Boolean; AContext: Pointer; ABackface: TBackfaceVisibility);
+  AFlattens: Boolean; AContext: Pointer; ABackface: TBackfaceVisibility; AReasons: TCompositingReasons);
 var
   T: TVector2dF;
 begin
   inherited Create;
+  FReasons := AReasons;
   FParent := AParent;
   FMatrix := AMatrix;
   FFlattens := AFlattens;
@@ -217,6 +320,89 @@ begin
   if not FHasPlane then
     FPlaneRoot := FRootOf2dTranslation;
   FScreenIsKnown := FPlaneRoot.FParent = nil;
+end;
+
+constructor TTransformNode.CreateForScrolling(AParent: TTransformNode; const Offset: TVector2dF; AScroll: TScrollArea;
+  AFlattens: Boolean; AContext: Pointer; AReasons: TCompositingReasons);
+begin
+  Create(AParent, TTransform.Translation(Offset), 0, 0, 0, AFlattens, AContext, kBackfaceInherited, AReasons);
+  FScroll := AScroll;
+end;
+
+destructor TTransformNode.Destroy;
+begin
+  FScroll.Free;
+  if FStickyRule <> nil then
+    Dispose(FStickyRule);
+  inherited;
+end;
+
+procedure TTransformNode.SetStickyRule(const Rule: TStickyRule);
+begin
+  if FStickyRule = nil then
+    New(FStickyRule);
+  FStickyRule^ := Rule;
+end;
+
+function TTransformNode.IsIdentityOr2dTranslation: Boolean;
+begin
+  Result := FMatrix.IsIdentityOr2dTranslation;
+end;
+
+function TTransformNode.NearestComposited: TTransformNode;
+begin
+  Result := Self;
+  while (Result <> nil) and (Result.FReasons = []) do
+    Result := Result.FParent;
+end;
+
+function TTransformNode.NearestScroll: TTransformNode;
+begin
+  Result := Self;
+  while (Result.FScroll = nil) and (Result.FParent <> nil) do
+    Result := Result.FParent;
+end;
+
+function IsFixedOnly(const Reasons: TCompositingReasons): Boolean;
+begin
+  Result := (kFixedPositionReason in Reasons) and (Reasons - [kFixedPositionReason, kFixedToBottomReason] = []);
+end;
+
+function TTransformNode.CanMergeForFixedPosition(Other: TTransformNode): Boolean;
+begin
+  Result := IsFixedOnly(FReasons) and (FReasons = Other.FReasons) and (FParent = Other.FParent);
+end;
+
+function TTransformNode.CanMergeForStickyPosition(Other: TTransformNode): Boolean;
+begin
+  if (FReasons <> [kStickyPositionReason]) or (Other.FReasons <> [kStickyPositionReason])
+    or (FParent.NearestComposited <> Other.FParent.NearestComposited) then
+    Exit(False);
+  Result := (FStickyRule <> nil) and (Other.FStickyRule <> nil) and FStickyRule^.AgreesWith(Other.FStickyRule^);
+end;
+
+function TTransformNode.FlattensAsParent: Boolean;
+begin
+  Result := (FParent = nil) or (FFlattens = FParent.FFlattens);
+end;
+
+function TTransformNode.ShowsBackfaceAsParent: Boolean;
+begin
+  Result := (FParent = nil) or (FIsBackfaceHidden = FParent.FIsBackfaceHidden);
+end;
+
+function TStickyRule.AgreesWith(const Other: TStickyRule): Boolean;
+begin
+  if (HasLeft <> Other.HasLeft) or (HasRight <> Other.HasRight) or (HasTop <> Other.HasTop)
+    or (HasBottom <> Other.HasBottom) or not (Shown = Other.Shown) or not (Room = Other.Room)
+    or (ScrollerX <> Other.ScrollerX) or (ScrollerY <> Other.ScrollerY) or (ShiftsBox <> Other.ShiftsBox)
+    or (ShiftsRoom <> Other.ShiftsRoom) then
+    Exit(False);
+  if (HasLeft or HasRight) and ((Left <> Other.Left) or (Right <> Other.Right) or (Box.X <> Other.Box.X)
+    or (Box.Width <> Other.Box.Width) or (SnapX <> Other.SnapX)) then
+    Exit(False);
+  Result := not (HasTop or HasBottom) or (Top = Other.Top) and (Bottom = Other.Bottom) and (Box.Y = Other.Box.Y)
+    and (Box.Height = Other.Box.Height) and (SnapY = Other.SnapY);
 end;
 
 procedure TTransformNode.ApplyToPlaneRoot(var M: TTransform);
@@ -375,6 +561,22 @@ begin
   Result := (Filters <> nil) and Filters.HasReferenceFilter;
 end;
 
+function TEffectNode.MayHaveBackdropEffect: Boolean;
+begin
+  Result := (BlendMode <> kSkBlendSrcOver) or (BackdropFilters <> nil)
+    or (kWillChangeBackdropFilterReason in Reasons);
+end;
+
+function TEffectNode.DrawsContent: Boolean;
+begin
+  Result := (Filters <> nil) or (kWillChangeFilterReason in Reasons) or MayHaveBackdropEffect;
+end;
+
+function TEffectNode.IsOpacityOnly: Boolean;
+begin
+  Result := (Filters = nil) and not MayHaveBackdropEffect;
+end;
+
 function TEffectNode.MapRect(const R: TRect): TRect;
 begin
   if Filters = nil then
@@ -496,12 +698,14 @@ end;
 class function TClipBounds.Infinite: TClipBounds;
 begin
   Result.IsInfinite := True;
+  Result.IsTight := True;
   Result.Rect := TRectF.Create(InfiniteIntRect);
 end;
 
 class function TClipBounds.Create(const R: TRectF): TClipBounds;
 begin
   Result.IsInfinite := False;
+  Result.IsTight := True;
   Result.Rect := R;
 end;
 
@@ -510,9 +714,11 @@ begin
   if Other.IsInfinite then
     Exit;
   if IsInfinite then
-    Self := Other
+    Rect := Other.Rect
   else
     Rect.Intersect(Other.Rect);
+  IsInfinite := False;
+  IsTight := IsTight and Other.IsTight;
 end;
 
 procedure TClipBounds.Move(const By: TVector2dF);
@@ -524,66 +730,328 @@ end;
 procedure TClipBounds.Map(const M: TTransform);
 begin
   if M.IsIdentityOr2dTranslation then
-    Move(M.To2dTranslation)
-  else if not IsInfinite then
+  begin
+    Move(M.To2dTranslation);
+    Exit;
+  end;
+  IsTight := False;
+  if not IsInfinite then
     Rect := M.MapRect(Rect);
 end;
 
-function LocalToAncestorClipRect(Local, AncestorClip: TClipNode; AncestorTransform: TTransformNode): TClipBounds;
+{ may something with the one transform be anywhere for one with the other, since it stays in the window? }
+function MovesWithScrolling(Source, Destination: TTransformNode): Boolean;
+var
+  Node: TTransformNode;
+begin
+  if Source = Destination then
+    Exit(False);
+  if (Source.FParent = Destination) and Source.IsIdentityOr2dTranslation then
+    Exit(kStickyPositionReason in Source.FReasons);
+  if (Destination.FParent = Source) and Destination.IsIdentityOr2dTranslation then
+    Exit(False);
+  Node := Source;
+  while Node <> nil do
+  begin
+    if kStickyPositionReason in Node.FReasons then
+      Exit(True);
+    Node := Node.FParent;
+  end;
+  Result := False;
+end;
+
+function ClipRectFor(Local, AncestorClip: TClipNode; AncestorTransform: TTransformNode; ForOverlap: Boolean):
+  TClipBounds;
 var
   Mapped: TClipBounds;
   Projection: TTransform;
 begin
   if (Local = AncestorClip) or (Local = nil) then
     Exit(TClipBounds.Infinite);
-  Result := LocalToAncestorClipRect(Local.FParent, AncestorClip, AncestorTransform);
+  Result := ClipRectFor(Local.FParent, AncestorClip, AncestorTransform, ForOverlap);
   if Local.MovingFilter <> nil then
     Exit;
   if not SourceToDestinationProjection(Local.FSpace, AncestorTransform, Projection) then
     Exit(TClipBounds.Create(TRectF.Create(0, 0, 0, 0)));
+  if ForOverlap and MovesWithScrolling(Local.FSpace, AncestorTransform) then
+    Exit;
   Mapped := TClipBounds.Create(Local.LayoutRect);
+  Mapped.IsTight := not Local.HasPath and not Local.PaintRect.IsRounded;
   Mapped.Map(Projection);
   Result.Intersect(Mapped);
 end;
 
-function VisualRectWithoutFilters(const Local, Ancestor: TPropertyState; const R: TRectF): TRectF;
-var
-  Bounds: TClipBounds;
-  Projection: TTransform;
+function LocalToAncestorClipRect(Local, AncestorClip: TClipNode; AncestorTransform: TTransformNode): TClipBounds;
 begin
-  if (Local.Transform = Ancestor.Transform) and (Local.Clip = Ancestor.Clip) then
-    Exit(R);
-  if not SourceToDestinationProjection(Local.Transform, Ancestor.Transform, Projection) then
-    Exit(TRectF.Create(0, 0, 0, 0));
-  Bounds := TClipBounds.Create(R);
-  Bounds.Map(Projection);
-  Bounds.Intersect(LocalToAncestorClipRect(Local.Clip, Ancestor.Clip, Ancestor.Transform));
-  Result := Bounds.Rect;
+  Result := ClipRectFor(Local, AncestorClip, AncestorTransform, False);
 end;
 
-function LocalToAncestorVisualRect(const Local, Ancestor: TPropertyState; const R: TRectF): TRectF;
+procedure MapWithoutFilters(const Local, Ancestor: TPropertyState; ForOverlap: Boolean; var Bounds: TClipBounds);
+var
+  Projection: TTransform;
+begin
+  if Local.Effect <> Ancestor.Effect then
+    Bounds.IsTight := False;
+  if (Local.Transform = Ancestor.Transform) and (Local.Clip = Ancestor.Clip) then
+    Exit;
+  if not SourceToDestinationProjection(Local.Transform, Ancestor.Transform, Projection) then
+  begin
+    Bounds := TClipBounds.Create(TRectF.Create(0, 0, 0, 0));
+    Exit;
+  end;
+  if ForOverlap and MovesWithScrolling(Local.Transform, Ancestor.Transform) then
+  begin
+    Bounds := TClipBounds.Infinite;
+    Bounds.IsTight := False;
+  end
+  else
+    Bounds.Map(Projection);
+  Bounds.Intersect(ClipRectFor(Local.Clip, Ancestor.Clip, Ancestor.Transform, ForOverlap));
+end;
+
+procedure MapToAncestor(const Local, Ancestor: TPropertyState; ForOverlap: Boolean; var Bounds: TClipBounds);
 var
   Clip, Last: TClipNode;
   From, Next: TPropertyState;
 begin
-  Result := R;
   From := Local;
   Clip := Local.Clip.NearestMovingFilterClip;
   Last := Ancestor.Clip.NearestMovingFilterClip;
   while Clip <> Last do
   begin
     if Clip = nil then
-      Exit(TClipBounds.Infinite.Rect);
+    begin
+      Bounds := TClipBounds.Infinite;
+      Bounds.IsTight := False;
+      Exit;
+    end;
     Next := TPropertyState.Create(Clip.Space, Clip, From.Effect);
-    Result := VisualRectWithoutFilters(From, Next, Result);
-    if Result.IsEmpty then
-      Exit(TRectF.Create(0, 0, 0, 0));
-    Result := TRectF.Create(Clip.MovingFilter.MapRect(ToEnclosingRect(Result)));
+    MapWithoutFilters(From, Next, ForOverlap, Bounds);
+    if Bounds.Rect.IsEmpty then
+    begin
+      Bounds := TClipBounds.Create(TRectF.Create(0, 0, 0, 0));
+      Exit;
+    end;
+    Bounds := TClipBounds.Create(TRectF.Create(Clip.MovingFilter.MapRect(ToEnclosingRect(Bounds.Rect))));
+    Bounds.IsTight := False;
     From := Next;
     From.Clip := Clip.Parent;
     Clip := From.Clip.NearestMovingFilterClip;
   end;
-  Result := VisualRectWithoutFilters(From, Ancestor, Result);
+  MapWithoutFilters(From, Ancestor, ForOverlap, Bounds);
+end;
+
+function LocalToAncestorVisualRect(const Local, Ancestor: TPropertyState; const R: TRectF; var IsTight: Boolean):
+  TRectF;
+var
+  Bounds: TClipBounds;
+begin
+  Bounds := TClipBounds.Create(R);
+  MapToAncestor(Local, Ancestor, False, Bounds);
+  IsTight := Bounds.IsTight;
+  Result := Bounds.Rect;
+end;
+
+function LocalToAncestorVisualRect(const Local, Ancestor: TPropertyState; const R: TRectF): TRectF;
+var
+  IsTight: Boolean;
+begin
+  Result := LocalToAncestorVisualRect(Local, Ancestor, R, IsTight);
+end;
+
+function VisibilityLimit(const State: TPropertyState; out Limit: TRectF): Boolean;
+begin
+  Result := True;
+  if State.Clip.FSpace = State.Transform then
+    Limit := State.Clip.PaintRect.Rect
+  else if State.Transform.FScroll <> nil then
+    Limit := TRectF.Create(State.Transform.FScroll.ContentsRect)
+  else
+    Result := False;
+end;
+
+{ --- may the one lie on the other? --- }
+
+function RectForOverlap(const R: TRectF; const Local, Ancestor: TPropertyState): TRectF;
+var
+  Bounds: TClipBounds;
+  Limit: TRectF;
+begin
+  Bounds := TClipBounds.Create(R);
+  MapToAncestor(Local, Ancestor, True, Bounds);
+  Result := Bounds.Rect;
+  if VisibilityLimit(Ancestor, Limit) then
+    Result.Intersect(Limit);
+end;
+
+{ to the space around the scroller Scrolling, with all places where it can be }
+procedure MapAboveScroll(Scrolling: TTransformNode; const Root: TPropertyState; var R: TRectF;
+  var State: TPropertyState);
+var
+  Area: TScrollArea;
+  Inner: TPropertyState;
+  Width, Height: Single;
+begin
+  Area := Scrolling.FScroll;
+  Inner := TPropertyState.Create(Scrolling, Root.Clip, Root.Effect);
+  if Area.OverflowClip <> nil then
+    Inner.Clip := Area.OverflowClip;
+  R := RectForOverlap(R, State, Inner);
+  Width := Area.ContentsRect.Width - Area.ContainerRect.Width;
+  Height := Area.ContentsRect.Height - Area.ContainerRect.Height;
+  if Width < 0 then
+    Width := 0;
+  if Height < 0 then
+    Height := 0;
+  R := TRectF.Create(R.X - Width, R.Y - Height, R.Width + Width, R.Height + Height);
+  R.Intersect(TRectF.Create(Area.ContainerRect));
+  State := TPropertyState.Create(Scrolling.FParent, Root.Clip, Root.Effect);
+  if Area.OverflowClip <> nil then
+    State.Clip := Area.OverflowClip.FParent;
+end;
+
+function MightOverlapForCompositing(const R1: TRectF; const State1: TPropertyState; const R2: TRectF;
+  const State2: TPropertyState): Boolean;
+var
+  Common, Root: TPropertyState;
+  Scroll1, Scroll2, CommonScroll: TTransformNode;
+
+  { a clip that is scrolled in another way does not count. True: nothing is known }
+  function IgnoreClips(Scrolling: TTransformNode; var State: TPropertyState): Boolean;
+  var
+    Clip: TClipNode;
+  begin
+    Result := False;
+    Clip := State.Clip;
+    while Clip <> Common.Clip do
+    begin
+      if Clip.FSpace.NearestScroll <> Scrolling then
+      begin
+        if State.Clip.NearestMovingFilterClip <> Clip.NearestMovingFilterClip then
+          Exit(True);
+        State.Clip := Clip.FParent;
+        Exit;
+      end;
+      Clip := Clip.FParent;
+    end;
+  end;
+
+  procedure MoveOut(Scrolling: TTransformNode; var R: TRectF; var State: TPropertyState);
+  begin
+    while Scrolling <> CommonScroll do
+    begin
+      MapAboveScroll(Scrolling, Root, R, State);
+      Scrolling := Scrolling.FParent.NearestScroll;
+    end;
+  end;
+
+var
+  Local1, Local2: TPropertyState;
+  A, B: TRectF;
+begin
+  if (State1.Transform = State2.Transform) and (State1.Clip = State2.Clip) then
+    Exit(R1.Intersects(R2));
+  Common := TPropertyState.Create(CommonAncestor(State1.Transform, State2.Transform),
+    CommonAncestor(State1.Clip, State2.Clip), State1.Effect);
+  Root := Common;
+  while Root.Transform.FParent <> nil do
+    Root.Transform := Root.Transform.FParent;
+  while Root.Clip.FParent <> nil do
+    Root.Clip := Root.Clip.FParent;
+  while Root.Effect.FParent <> nil do
+    Root.Effect := Root.Effect.FParent;
+  Common.Effect := Root.Effect;
+  Scroll1 := State1.Transform.NearestScroll;
+  Scroll2 := State2.Transform.NearestScroll;
+  Local1 := State1;
+  Local2 := State2;
+  if IgnoreClips(Scroll1, Local1) or IgnoreClips(Scroll2, Local2) then
+    Exit(True);
+  if Scroll1 = Scroll2 then
+    Exit(RectForOverlap(R1, State1, Common).Intersects(RectForOverlap(R2, State2, Common)));
+  A := R1;
+  B := R2;
+  CommonScroll := Common.Transform.NearestScroll;
+  MoveOut(Scroll1, A, Local1);
+  MoveOut(Scroll2, B, Local2);
+  Result := RectForOverlap(A, Local1, Common).Intersects(RectForOverlap(B, Local2, Common));
+end;
+
+{ --- on one layer --- }
+
+type
+  TBoundary = (kOtherBoundary, kSameBoundary, kSameThroughMerging);
+
+function BoundaryBetween(A, B: TTransformNode; IsCompositedScroll: TIsCompositedScroll): TBoundary;
+
+  function NearestCompositedScroll(Node: TTransformNode): TTransformNode;
+  begin
+    Result := Node;
+    while Result.FParent <> nil do
+    begin
+      if IsCompositedScroll(Result) then
+        Exit;
+      Result := Result.FParent.NearestScroll;
+    end;
+    Result := nil;
+  end;
+
+var
+  CompositedA, CompositedB, ScrollA, ScrollB: TTransformNode;
+begin
+  CompositedA := A.NearestComposited;
+  CompositedB := B.NearestComposited;
+  if CompositedA <> CompositedB then
+  begin
+    if (CompositedA <> nil) and (CompositedB <> nil) and (CompositedA.CanMergeForFixedPosition(CompositedB)
+      or CompositedA.CanMergeForStickyPosition(CompositedB)) then
+      Exit(kSameThroughMerging);
+    Exit(kOtherBoundary);
+  end;
+  ScrollA := A.NearestScroll;
+  ScrollB := B.NearestScroll;
+  if (ScrollA = ScrollB) or (NearestCompositedScroll(ScrollA) = NearestCompositedScroll(ScrollB)) then
+    Result := kSameBoundary
+  else
+    Result := kOtherBoundary;
+end;
+
+function CanUpcastWith(const Home, Guest: TPropertyState; IsCompositedScroll: TIsCompositedScroll;
+  out Common: TPropertyState): Boolean;
+
+  function ClipsAreWithin(Clip: TClipNode): Boolean;
+  begin
+    while Clip <> Common.Clip do
+    begin
+      if BoundaryBetween(Common.Transform, Clip.FSpace, IsCompositedScroll) = kOtherBoundary then
+        Exit(False);
+      Clip := Clip.FParent;
+    end;
+    Result := True;
+  end;
+
+var
+  Boundary: TBoundary;
+begin
+  Common := Home;
+  if Home.Transform <> Guest.Transform then
+  begin
+    Boundary := BoundaryBetween(Home.Transform, Guest.Transform, IsCompositedScroll);
+    if (Boundary = kOtherBoundary)
+      or (Home.Transform.FIsBackfaceHidden <> Guest.Transform.FIsBackfaceHidden) then
+      Exit(False);
+    if Boundary = kSameBoundary then
+      Common.Transform := CommonAncestor(Home.Transform, Guest.Transform)
+    else
+      Common.Transform := Home.Transform.NearestComposited;
+  end;
+  if Home.Clip <> Guest.Clip then
+  begin
+    Common.Clip := CommonAncestor(Home.Clip, Guest.Clip);
+    if not ClipsAreWithin(Home.Clip) or not ClipsAreWithin(Guest.Clip) then
+      Exit(False);
+  end;
+  Result := True;
 end;
 
 end.

@@ -32,6 +32,9 @@ function ComputeStickyOffset(AnObject: TLayoutObject; const Scrolled: TPhysicalO
 function StickyScroller(AnObject: TLayoutObject): TLayoutObject;
 { False if it has not been laid out }
 function StickyConstraintsOf(AnObject: TLayoutObject; out Constraints: TStickyConstraints): Boolean;
+{ the next box around it, up to the one that Constraints name, that is sticky too.
+  AnObject is the box itself or its holder }
+function StickyBoxAround(AnObject: TLayoutObject; const Constraints: TStickyConstraints): TLayoutObject;
 
 implementation
 
@@ -241,10 +244,26 @@ begin
   Constraints.Shown.Offset := Constraints.Shown.Offset - BorderOffset;
 end;
 
+function StickyBoxAround(AnObject: TLayoutObject; const Constraints: TStickyConstraints): TLayoutObject;
+var
+  Around: TObjectPaint;
+begin
+  if AnObject = Constraints.Holder then
+    Around := FirstSticky(AnObject, Constraints.Scroller)
+  else if AnObject.IsBox then
+    Around := FirstSticky(LocationContainer(AnObject), Constraints.Holder)
+  else
+    Around := FirstSticky(AnObject.Container, Constraints.Holder);
+  Result := nil;
+  if Around <> nil then
+    Result := Around.LayoutObject;
+end;
+
 function ComputeStickyOffset(AnObject: TLayoutObject; const Scrolled: TPhysicalOffset): TPhysicalOffset;
 var
   Constraints: TStickyConstraints;
-  Data, Around: TObjectPaint;
+  Data: TObjectPaint;
+  Around: TLayoutObject;
   Style: TComputedStyle;
   BoxShift, RoomShift: TPhysicalOffset;
   Mode: TWritingDirectionMode;
@@ -257,15 +276,12 @@ begin
   Constraints.Shown.Offset := Constraints.Shown.Offset + Scrolled;
   BoxShift := Default(TPhysicalOffset);
   RoomShift := Default(TPhysicalOffset);
-  if AnObject.IsBox then
-    Around := FirstSticky(LocationContainer(AnObject), Constraints.Holder)
-  else
-    Around := FirstSticky(AnObject.Container, Constraints.Holder);
+  Around := StickyBoxAround(AnObject, Constraints);
   if Around <> nil then
-    BoxShift := Around.StickyBoxOffset;
-  Around := FirstSticky(Constraints.Holder, Constraints.Scroller);
+    BoxShift := PaintOf(Around).StickyBoxOffset;
+  Around := StickyBoxAround(Constraints.Holder, Constraints);
   if Around <> nil then
-    RoomShift := Around.StickyContainerOffset;
+    RoomShift := PaintOf(Around).StickyContainerOffset;
   Mode := Constraints.Holder.Style.GetWritingDirection;
   if not (Style.Left.IsAuto and Style.Right.IsAuto) then
     Result.Left := OffsetInAxis(RangeOf(Constraints.Box, True), RangeOf(Constraints.Room, True),

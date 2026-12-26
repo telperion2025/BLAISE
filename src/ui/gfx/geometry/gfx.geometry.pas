@@ -222,6 +222,9 @@ function IntersectRects(const A, B: TRect): TRect; overload;
 function IntersectRects(const A, B: TRectF): TRectF; overload;
 function UnionRects(const A, B: TRect): TRect; overload;
 function UnionRects(const A, B: TRectF): TRectF; overload;
+{ the largest that is found without much ado within what both cover }
+function MaximumCoveredRect(const A, B: TRect): TRect; overload;
+function MaximumCoveredRect(const A, B: TRectF): TRectF; overload;
 
 { not so large that a few steps more would make it infinite. No number is 0 }
 function ClampFloatGeometry(Value: Double): Single;
@@ -1074,6 +1077,48 @@ function UnionRects(const A, B: TRectF): TRectF;
 begin
   Result := A;
   Result.Union(B);
+end;
+
+function MaximumCoveredRect(const A, B: TRect): TRect;
+var
+  Common, Grown: TRect;
+begin
+  Result := A;
+  if B.Size.Area64 > Result.Size.Area64 then
+    Result := B;
+  Common := A;
+  Common.InclusiveIntersect(B);
+  if Common.Size.IsZero then
+    Exit;
+  Grown := TRect.Bounds(Common.X, Min(A.Y, B.Y), Common.Right, Max(A.Bottom, B.Bottom));
+  if Grown.Size.Area64 > Result.Size.Area64 then
+    Result := Grown;
+  Grown := TRect.Bounds(Min(A.X, B.X), Common.Y, Max(A.Right, B.Right), Common.Bottom);
+  if Grown.Size.Area64 > Result.Size.Area64 then
+    Result := Grown;
+end;
+
+function MaximumCoveredRect(const A, B: TRectF): TRectF;
+var
+  Common, Grown: TRectF;
+begin
+  Result := A;
+  if B.Size.Area > Result.Size.Area then
+    Result := B;
+  Common := A;
+  Common.InclusiveIntersect(B);
+  if Common.Size.IsZero then
+    Exit;
+  Grown := Common;
+  Grown.Y := Min(A.Y, B.Y);
+  Grown.Height := Max(A.Bottom, B.Bottom) - Grown.Y;
+  if Grown.Size.Area > Result.Size.Area then
+    Result := Grown;
+  Grown := Common;
+  Grown.X := Min(A.X, B.X);
+  Grown.Width := Max(A.Right, B.Right) - Grown.X;
+  if Grown.Size.Area > Result.Size.Area then
+    Result := Grown;
 end;
 
 function ClampFloatGeometry(Value: Double): Single;

@@ -19,7 +19,8 @@ uses
   blink.layout_object, blink.image_resource, blink.layout_result, blink.paint_artifact;
 
 { Fragment is that of all of View }
-procedure PaintPage(View: TLayoutView; Fragment: TPhysicalBoxFragment; Images: TImageLoader; Artifact: TPaintArtifact);
+procedure PaintPage(View: TLayoutView; Fragment: TPhysicalBoxFragment; Images: TImageLoader; Artifact: TPaintArtifact;
+  IsWindow: Boolean = False);
 
 implementation
 
@@ -57,7 +58,7 @@ type
     { whose mask is drawn }
     FMasked: TLayoutObject;
     procedure BeginItem;
-    procedure EndItem(const VisualRect: TRect);
+    procedure EndItem(const VisualRect: TRect; Kind: TPaintItemKind = kOrdinaryItem);
     procedure PaintTextMask(const MaskRect: TRect);
     procedure PaintSVGMask(Url: TCSSValue; const Box: TRectF; Zoom: Single; Composite: TSkBlendMode;
       AppliesType: Boolean);
@@ -66,6 +67,7 @@ type
     procedure Paint(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase);
     procedure PaintInPhase(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase);
     procedure PaintObject(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase; const Offset: TPhysicalOffset);
+    procedure RecordScrollHitTest(Data: TObjectPaint);
     procedure PaintReplacedObject(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase);
     procedure PaintDecorations(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
     procedure PaintBlockChildren(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase; const Offset: TPhysicalOffset);
@@ -87,11 +89,16 @@ type
     procedure PaintResizerOf(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
     procedure PaintOutlineOf(const Rects: TOutlineRects; Style: TComputedStyle);
 
+    function WholePage(Fragment: TPhysicalBoxFragment): TRect;
+    function StateOfRootBackground: TPropertyState;
+    function HasOwnRootState: Boolean;
     procedure PaintViewBackground(Fragment: TPhysicalBoxFragment);
+    function StartsChunk(Layer: TPaintLayer; Data: TObjectPaint): Boolean;
     procedure PaintLayer(Layer: TPaintLayer);
     procedure PaintLayerInPhase(Layer: TPaintLayer; Phase: TPaintPhase);
     procedure PaintLayerInSVG(Layer: TPaintLayer; Artifact: TPaintArtifact);
     procedure PaintMask(Data: TObjectPaint);
+    procedure RecordWindow;
   end;
 
 function ForDescendants(Phase: TPaintPhase): TPaintPhase;
@@ -124,6 +131,12 @@ begin
       TDisplay.kTableColumnGroup]);
 end;
 
+{ is there something to scroll in it? }
+function HasScroll(Data: TObjectPaint): Boolean;
+begin
+  Result := (Data.Contents.Transform <> Data.State.Transform) and (Data.Contents.Transform.Scroll <> nil);
+end;
+
 { --- items }
 
 procedure TPagePainter.BeginItem;
@@ -133,11 +146,11 @@ begin
   FDecorations.Context := FContext;
 end;
 
-procedure TPagePainter.EndItem(const VisualRect: TRect);
+procedure TPagePainter.EndItem(const VisualRect: TRect; Kind: TPaintItemKind);
 begin
   FContext := nil;
   FDecorations.Context := nil;
-  FArtifact.EndItem(VisualRect);
+  FArtifact.EndItem(VisualRect, kNoRasterOutset, Kind);
 end;
 
 procedure TPagePainter.PaintTextMask(const MaskRect: TRect);
@@ -243,27 +256,34 @@ begin
   Own := FArtifact.State;
   if Phase in [kBlockBackgroundPhase, kSelfBlockBackgroundPhase] then
   begin
-    FDecorations.LocateBackground(Fragment, InBorderBox, InContents);
+    if (Fragment.LayoutObject = FView) and HasOwnRootState then
+    begin
+      InBorderBox := False;
+      InContents := True;
+    end
+    else
+      FDecorations.LocateBackground(Fragment, InBorderBox, InContents);
     FDecorations.SkipsBackground := not InBorderBox;
     PaintObject(Fragment, kSelfBlockBackgroundPhase, Data.PaintOffset);
-    FDecorations.SkipsBackground := False;
-    if InContents then
+    if InContents or HasScroll(Data) and ((Fragment.LayoutObject = FView) or ScrollsOverflow(Fragment)) then
     begin
       FArtifact.State := Data.Contents;
+      FDecorations.SkipsBackground := not InContents;
       FDecorations.IsInContents := True;
       PaintObject(Fragment, kSelfBlockBackgroundPhase, Data.PaintOffset);
       FDecorations.IsInContents := False;
       FArtifact.State := Own;
     end;
+    FDecorations.SkipsBackground := False;
   end;
   if not (Phase in [kSelfBlockBackgroundPhase, kSelfOutlinePhase]) then
   begin
     FArtifact.State := Data.Contents;
     case Phase of
-      kBlockBackgroundPhase: PaintObject(Fragment, kDescendantBlockBackgroundsPhase, Data.PaintOffset);
-      kOutlinePhase: PaintObject(Fragment, kDescendantOutlinesPhase, Data.PaintOffset);
+      kBlockBackgroundPhase: PaintObject(Fragment, kDescendantBlockBackgroundsPhase, Data.ContentsOffset);
+      kOutlinePhase: PaintObject(Fragment, kDescendantOutlinesPhase, Data.ContentsOffset);
     else
-      PaintObject(Fragment, Phase, Data.PaintOffset);
+      PaintObject(Fragment, Phase, Data.ContentsOffset);
     end;
     FArtifact.State := Own;
   end;
@@ -318,22 +338,26 @@ procedure TPagePainter.PaintDecorations(Fragment: TPhysicalBoxFragment; const Of
 var
   Rect, Visible: TPhysicalRect;
   Shown, Whole: TRect;
+  Data: TObjectPaint;
 begin
+  Data := PaintOf(Fragment.LayoutObject);
   if Fragment.LayoutObject = FView then
   begin
-    PaintViewBackground(Fragment);
+    if not FDecorations.SkipsBackground then
+      PaintViewBackground(Fragment)
+    else if FDecorations.IsInContents then
+      FArtifact.RecordHitTest(WholePage(Fragment), IsClickedThrough(Fragment.Style));
+    if not FDecorations.IsInContents and HasScroll(Data) then
+      RecordScrollHitTest(Data);
     Exit;
   end;
-  if not FDecorations.NeedsPaint(Fragment) then
-    Exit;
-  SetViewportFor(Fragment.LayoutObject, Fragment.Style);
   Rect := TPhysicalRect.Create(Offset, Fragment.Size);
   FMaskBox := Fragment;
   FMaskItem := -1;
   FMaskOffset := Offset;
   if FDecorations.IsInContents then
   begin
-    Rect := ScrollableOverflowOf(Fragment) + Offset;
+    Rect := ScrollableOverflowOf(Fragment) + Data.ContentsOffset;
     Rect.Expand(Fragment.Border);
     Visible := TPhysicalRect.Create(Offset, Fragment.Size);
     Visible.Contract(Fragment.Border);
@@ -345,9 +369,25 @@ begin
   end
   else
     Shown := BoxVisualRect(Rect, Fragment.Style);
-  BeginItem;
-  FDecorations.Paint(Fragment, Rect);
-  EndItem(Shown);
+  if FDecorations.NeedsPaint(Fragment) and not (FDecorations.IsInContents and FDecorations.SkipsBackground) then
+  begin
+    SetViewportFor(Fragment.LayoutObject, Fragment.Style);
+    BeginItem;
+    FDecorations.Paint(Fragment, Rect);
+    EndItem(Shown, kBackgroundItem);
+  end;
+  if not (Fragment.IsTablePart and not Fragment.IsTable and not Fragment.LayoutObject.IsTableCell) then
+    FArtifact.RecordHitTest(ToPixelSnappedRect(Rect), IsClickedThrough(Fragment.Style));
+  if not FDecorations.IsInContents and HasScroll(Data) then
+    RecordScrollHitTest(Data);
+end;
+
+{ where the wheel of a mouse scrolls it }
+procedure TPagePainter.RecordScrollHitTest(Data: TObjectPaint);
+begin
+  if IsVisible(Data.Fragment) then
+    FArtifact.RecordScrollHitTest(Data.Contents.Transform, BoxVisualRect(TPhysicalRect.Create(Data.PaintOffset,
+      Data.Fragment.Size), Data.Fragment.Style), IsClickedThrough(Data.Fragment.Style));
 end;
 
 procedure TPagePainter.PaintReplacedObject(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase);
@@ -429,6 +469,7 @@ var
   Item: TFragmentItem;
   Metrics: TFontMetrics;
   Color: TColor;
+  Before, Own: TPropertyState;
 begin
   if not (Fragment.LayoutObject.Node is TElement) or
     (ShadowPartOf(Fragment.LayoutObject.Node) <> TShadowPart.kInnerEditor) then
@@ -473,12 +514,20 @@ begin
     Caret.Top := (Style.ComputedLineHeight - Caret.Height) / 2;
   end;
   Caret := Caret + Offset;
+  { it blinks, so it has a layer of its own }
+  Before := FArtifact.State;
+  Own := Before;
+  Own.Effect := FArtifact.Trees.Own(TEffectNode.Create(Before.Effect, Before.Transform, nil));
+  if HasScroll(PaintOf(FView)) then
+    Own.Effect.Reasons := [kWillChangeOpacityReason];
+  FArtifact.State := Own;
   BeginItem;
   Color := Style.CurrentColor;
   if not IsWordValue(Style.CaretColor, Kw.kAuto) then
     Color := ResolveColor(Style.CaretColor, Color);
   FContext.FillRect(ToPixelSnappedRect(Caret), Color);
   EndItem(ToPixelSnappedRect(Caret));
+  FArtifact.State := Before;
 end;
 
 { the corner to pull at. It lies above what the box contains }
@@ -588,7 +637,7 @@ begin
   FMaskOffset := Offset;
   BeginItem;
   FDecorations.PaintInline(Piece);
-  EndItem(BoxVisualRect(Piece.Rect, Style));
+  EndItem(BoxVisualRect(Piece.Rect, Style), kBackgroundItem);
 end;
 
 { Offset: of Container. ParentOffset: of the line or the inline box around these, within Container }
@@ -610,6 +659,8 @@ begin
             PaintText(FContext, Container, First, Rect, Offset, True)
           else
           begin
+            if (Item.Style.PointerEvents = Kw.kNone) or FArtifact.IsClickedThrough then
+              FArtifact.RecordHitTest(ToPixelSnappedRect(Rect), IsClickedThrough(Item.Style));
             BeginItem;
             PaintText(FContext, Container, First, Rect, Offset, False);
             EndItem(TextVisualRect(Container, First, Rect));
@@ -746,7 +797,7 @@ begin
   FMaskOffset := Offset;
   BeginItem;
   FDecorations.PaintInline(Piece);
-  EndItem(BoxVisualRect(Piece.Rect, Style));
+  EndItem(BoxVisualRect(Piece.Rect, Style), kBackgroundItem);
 end;
 
 { around all pieces at once, and what stands in them }
@@ -820,6 +871,39 @@ end;
 
 { --- the background of the page }
 
+{ all that can be scrolled to, and at least the window }
+function TPagePainter.WholePage(Fragment: TPhysicalBoxFragment): TRect;
+var
+  R: TPhysicalRect;
+begin
+  R := TPhysicalRect.Create(LayoutUnit(0), LayoutUnit(0), LayoutUnit(FView.WindowWidth),
+    LayoutUnit(FView.WindowHeight));
+  if FDecorations.IsInContents and HasScroll(PaintOf(FView)) then
+    R.Unite(ScrollableOverflowOf(Fragment) + PaintOf(FView).ContentsOffset);
+  Result := ToPixelSnappedRect(R);
+end;
+
+{ if the root element is moved, or half transparent, then so is its background }
+function TPagePainter.StateOfRootBackground: TPropertyState;
+var
+  Root: TLayoutObject;
+begin
+  Result := PaintOf(FView).Contents;
+  Root := nil;
+  if FView.Document.DocumentElement <> nil then
+    Root := LayoutObjectOf(FView.Document.DocumentElement);
+  if (Root = nil) or not Root.IsBox or (PaintOf(Root) = nil) or (PaintOf(Root).Fragment = nil)
+    or not FView.Style.HasBackground then
+    Exit;
+  Result := PaintOf(Root).State;
+  Result.Transform := PaintOf(Root).TransformBefore;
+end;
+
+function TPagePainter.HasOwnRootState: Boolean;
+begin
+  Result := StateOfRootBackground <> PaintOf(FView).Contents;
+end;
+
 procedure TPagePainter.PaintViewBackground(Fragment: TPhysicalBoxFragment);
 var
   Style: TComputedStyle;
@@ -840,7 +924,7 @@ begin
   Base := TColor.FromRGB(255, 255, 255);
   if FView.IsTransparent then
     Base := TColor.FromRGBA32(0);
-  Window := TRect.Create(0, 0, FView.WindowWidth, FView.WindowHeight);
+  Window := WholePage(Fragment);
   RootBox := nil;
   RootData := nil;
   if FView.Document.DocumentElement <> nil then
@@ -849,30 +933,27 @@ begin
     RootData := PaintOf(RootBox);
   Before := FArtifact.State;
   Own := ViewData.Contents;
-  HasBackdrop := False;
+  HasBackdrop := FDecorations.IsInContents and HasOwnRootState;
   HasOwnEffect := False;
-  FArtifact.State := Own;
-  if (RootData <> nil) and (RootData.Fragment <> nil) and Style.HasBackground then
+  if HasBackdrop then
   begin
-    { if the root is moved, or half transparent, then so is its background }
-    Own := RootData.State;
-    Own.Transform := RootData.TransformBefore;
-    if Own <> ViewData.Contents then
-    begin
-      HasBackdrop := True;
-      HasOwnEffect := Own.Effect <> ViewData.Contents.Effect;
-      BeginItem;
-      FContext.FillRect(Window, Base);
-      EndItem(Window);
-    end;
+    Own := StateOfRootBackground;
+    HasOwnEffect := Own.Effect <> ViewData.Contents.Effect;
+    FArtifact.State := ViewData.Contents;
+    BeginItem;
+    FContext.FillRect(Window, Base);
+    EndItem(Window, kBackgroundItem);
   end;
-  FArtifact.State := Own;
+  if FDecorations.IsInContents then
+    FArtifact.State := Own;
   Where := Window;
   if (RootData = nil) or (RootData.Fragment = nil) then
   begin
     BeginItem;
     FContext.FillRect(Window, Base);
-    EndItem(Window);
+    EndItem(Window, kBackgroundItem);
+    if FDecorations.IsInContents then
+      FArtifact.RecordHitTest(Window, IsClickedThrough(Style));
     FArtifact.State := Before;
     Exit;
   end;
@@ -927,7 +1008,9 @@ begin
     FContext.EndLayer;
   if HasBackdrop then
     Where.Union(Window);
-  EndItem(Where);
+  EndItem(Where, kBackgroundItem);
+  if FDecorations.IsInContents then
+    FArtifact.RecordHitTest(Window, IsClickedThrough(Style));
   FArtifact.State := Before;
 end;
 
@@ -951,6 +1034,72 @@ begin
     end;
 end;
 
+{ has the layer, without those in it, anything that visibility leaves? }
+function HasVisibleContent(AnObject: TLayoutObject): Boolean;
+var
+  Child: TLayoutObject;
+begin
+  if AnObject.Style.Visibility = Kw.kVisible then
+    Exit(True);
+  Child := AnObject.FirstChild;
+  while Child <> nil do
+  begin
+    if not Child.IsText and not ((Child.PaintData <> nil) and (PaintOf(Child).Layer <> nil))
+      and HasVisibleContent(Child) then
+      Exit(True);
+    Child := Child.NextSibling;
+  end;
+  Result := False;
+end;
+
+{ where the box itself is to be seen, but not what comes out of it }
+function VisualRectOfLayer(Layer: TPaintLayer; Data: TObjectPaint): TRect;
+var
+  R: TPhysicalRect;
+  Item: TFragmentItem;
+begin
+  if Data.Fragment <> nil then
+    R := TPhysicalRect.Create(Default(TPhysicalOffset), Data.Fragment.Size)
+  else
+  begin
+    R := Default(TPhysicalRect);
+    for Item in Data.Container.Items.Items do
+      if Item.LayoutObject = Data.LayoutObject then
+        R.Unite(Item.Rect);
+  end;
+  R.Offset := R.Offset + Data.PaintOffset;
+  Result := BoxVisualRect(R, Layer.LayoutObject.Style);
+  if Data.Filter <> nil then
+    Result := Data.Filter.MapRect(Result);
+end;
+
+{ Chromium keeps what was drawn of some layers for the next time, and then they have chunks of their own }
+function TPagePainter.StartsChunk(Layer: TPaintLayer; Data: TObjectPaint): Boolean;
+const
+  { a square of 100 pixels }
+  kLittle = 10000;
+var
+  Box: TLayoutObject;
+  Last: PPaintChunk;
+  Own, Both: TRect;
+begin
+  Box := Layer.LayoutObject;
+  if (Box.Element <> nil) and (Box.Element = FView.Document.DocumentElement) then
+    Exit(False);
+  if (Box.SVG = nil) and not Layer.IsStacked then
+    Exit(False);
+  if Layer.HasSeveralInside then
+    Exit(True);
+  if FArtifact.ChunkCount = 0 then
+    Exit(False);
+  Last := FArtifact.Chunks[FArtifact.ChunkCount - 1];
+  if (Last.State <> Data.State) or (IsClickedThrough(Box.Style) <> FArtifact.IsClickedThrough) then
+    Exit(True);
+  Own := VisualRectOfLayer(Layer, Data);
+  Both := UnionRects(Last.Bounds, Own);
+  Result := Both.Size.Area64 > kLittle + Last.Bounds.Size.Area64 + Own.Size.Area64;
+end;
+
 procedure TPagePainter.PaintLayer(Layer: TPaintLayer);
 const
   { less is not to be seen }
@@ -959,30 +1108,44 @@ var
   Style: TComputedStyle;
   Data: TObjectPaint;
   Own: TPropertyState;
-  I: LongInt;
+  I, FirstChunk: LongInt;
+  WasInvisible, HasContent, HasOwnChunks: Boolean;
 begin
   Style := Layer.LayoutObject.Style;
-  if (Style.Opacity < kLeastOpacity) and not Style.HasBackdropFilter and not Style.HasWillChange('opacity') then
-    Exit;
   Data := PaintOf(Layer.LayoutObject);
   { it takes no part in the layout }
   if (Data.Fragment = nil) and (Data.Container = nil) then
     Exit;
   Own := Data.State;
   FArtifact.State := Own;
-  FArtifact.ForceNewChunk;
-  if (Data.Filter <> nil) and Data.Filter.HasReferenceFilter
-    or (Data.Effect <> nil) and (Data.Effect.BackdropFilters <> nil) then
-    FArtifact.EnsureChunk;
-  PaintLayerInPhase(Layer, kSelfBlockBackgroundPhase);
+  HasContent := HasVisibleContent(Layer.LayoutObject) and (FArtifact.IsNear(VisualRectOfLayer(Layer, Data))
+    or FArtifact.IsNear(gfx.geometry.ToEnclosingRect((VisualOverflowOfLayer(Layer) + Data.PaintOffset).ToRectF)));
+  HasOwnChunks := HasContent and StartsChunk(Layer, Data);
+  if HasOwnChunks then
+    FArtifact.ForceNewChunk;
+  FirstChunk := FArtifact.ChunkCount;
+  WasInvisible := FArtifact.IsInvisible;
+  if (Style.Opacity < kLeastOpacity) and not Style.HasBackdropFilter and not Style.HasWillChange('opacity') then
+    FArtifact.IsInvisible := True;
+  FArtifact.State := Own;
+  if HasContent then
+  begin
+    if (Data.Filter <> nil) and Data.Filter.HasReferenceFilter
+      or (Data.Effect <> nil) and (Data.Effect.BackdropFilters <> nil)
+      and Data.Effect.BackdropFilters.HasReferenceFilter then
+      FArtifact.EnsureChunk;
+    PaintLayerInPhase(Layer, kSelfBlockBackgroundPhase);
+  end;
   for I := 0 to High(Layer.Negative) do
     PaintLayer(Layer.Negative[I]);
   FArtifact.State := Own;
-  FArtifact.ForceNewChunk;
-  PaintLayerInPhase(Layer, kDescendantBlockBackgroundsPhase);
-  PaintLayerInPhase(Layer, kFloatPhase);
-  PaintLayerInPhase(Layer, kForegroundPhase);
-  PaintLayerInPhase(Layer, kDescendantOutlinesPhase);
+  if HasContent then
+  begin
+    PaintLayerInPhase(Layer, kDescendantBlockBackgroundsPhase);
+    PaintLayerInPhase(Layer, kFloatPhase);
+    PaintLayerInPhase(Layer, kForegroundPhase);
+    PaintLayerInPhase(Layer, kDescendantOutlinesPhase);
+  end;
   if Style.HasOutline then
     PaintLayerInPhase(Layer, kSelfOutlinePhase);
   for I := 0 to High(Layer.NormalFlow) do
@@ -994,13 +1157,16 @@ begin
     FArtifact.State := Own;
     PaintResizerOf(Data.Fragment, Data.PaintOffset);
   end;
-  if Data.Mask <> nil then
+  if HasContent and (Data.Mask <> nil) then
     if (Layer.LayoutObject.SVG <> nil) and (Layer.LayoutObject.SVG.Kind = TSVGKind.kForeignObject) then
       FSVG.PaintMask(Layer.LayoutObject)
     else
       PaintMask(Data);
-  if Data.ClipPathMask <> nil then
+  if HasContent and (Data.ClipPathMask <> nil) then
     FSVG.PaintClipPathMask(Layer.LayoutObject);
+  FArtifact.IsInvisible := WasInvisible;
+  if HasOwnChunks and (FArtifact.ChunkCount > FirstChunk) then
+    FArtifact.ForceNewChunk;
 end;
 
 { what lies on it and is not opaque lets nothing through }
@@ -1064,6 +1230,16 @@ begin
   FDecorations.Context := OuterContext;
 end;
 
+{ the last layer is the one that a phone moves over the page. It has nothing on it }
+procedure TPagePainter.RecordWindow;
+var
+  Moved: TTransformNode;
+begin
+  Moved := PaintOf(FView).State.Transform.Parent;
+  FArtifact.State := TPropertyState.Create(Moved, FArtifact.Trees.Root.Clip, FArtifact.Trees.Root.Effect);
+  FArtifact.RecordScrollHitTest(Moved, TRect.Create(0, 0, FView.WindowWidth, FView.WindowHeight), True);
+end;
+
 type
   { what is taken from other files needs layers and properties too }
   TFilesInPage = class
@@ -1092,7 +1268,8 @@ begin
   inherited;
 end;
 
-procedure PaintPage(View: TLayoutView; Fragment: TPhysicalBoxFragment; Images: TImageLoader; Artifact: TPaintArtifact);
+procedure PaintPage(View: TLayoutView; Fragment: TPhysicalBoxFragment; Images: TImageLoader; Artifact: TPaintArtifact;
+  IsWindow: Boolean);
 var
   Layers: TPaintLayerTree;
   Painter: TPagePainter;
@@ -1104,7 +1281,7 @@ begin
   View.OnFileNeeded := Files.Prepare;
   Layers := TPaintLayerTree.Create(View, Fragment);
   try
-    BuildPaintProperties(View, Images, Artifact.Trees);
+    BuildPaintProperties(View, Images, Artifact.Trees, IsWindow);
     Painter := TPagePainter.Create;
     try
       Painter.FView := View;
@@ -1115,7 +1292,12 @@ begin
       Painter.FDecorations.OnPaintSVGMask := Painter.PaintSVGMask;
       Painter.FSVG := TSVGPainter.Create(Images, Artifact);
       Painter.FSVG.OnPaintLayer := Painter.PaintLayerInSVG;
+      if IsWindow then
+        Artifact.CullTo(PaintOf(View).State);
       Painter.PaintLayer(Layers.Root);
+      if IsWindow then
+        Painter.RecordWindow;
+      Artifact.Finish;
     finally
       Painter.FSVG.Free;
       Painter.FDecorations.Free;

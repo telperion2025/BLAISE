@@ -33,6 +33,8 @@ type
     PaintOffset: TPhysicalOffset;
     { for itself, and for what is in it }
     State, Contents: TPropertyState;
+    { as PaintOffset, but in the space of Contents }
+    ContentsOffset: TPhysicalOffset;
     { did it get a place of its own, so that its offset starts anew? }
     HasOffsetTranslation: Boolean;
     { of blink.sticky_position: how far such a box is moved within the one that holds it, and with all around that }
@@ -71,11 +73,22 @@ type
     { the boxes that such ones in it are placed against, if those are outside of this layer }
     AbsoluteContainer, FixedContainer: TLayoutObject;
     HasBackdropFilterDescendant: Boolean;
+    { more than one layer, counting those that only cut off what overflows }
+    HasSeveralInside: Boolean;
     property LayoutObject: TLayoutObject read FObject;
     property Parent: TPaintLayer read FParent;
     property IsStacked: Boolean read FIsStacked;
     property IsStackingContext: Boolean read FIsStackingContext;
   end;
+
+  { of any box with a layer in Chromium, also of one that only cuts off what overflows }
+  TLayerCount = record
+    Around: ^TLayerCount;
+    Layer: TPaintLayer;
+    Children: LongInt;
+    IsFirst: Boolean;
+  end;
+  PLayerCount = ^TLayerCount;
 
   { all of a page. The layout objects know theirs until this is freed }
   TPaintLayerTree = class
@@ -87,7 +100,7 @@ type
     FRoot: TPaintLayer;
     procedure Walk(Fragment: TPhysicalBoxFragment);
     procedure WalkSVG(Parent: TLayoutObject);
-    procedure MakeLayers(AnObject: TLayoutObject; AParent: TPaintLayer);
+    procedure MakeLayers(AnObject: TLayoutObject; AParent: TPaintLayer; Around: PLayerCount);
     procedure MarkContainers(AnObject: TLayoutObject);
   public
     { Fragment is that of the whole page }
@@ -102,6 +115,8 @@ function IsStackingContext(AnObject: TLayoutObject): Boolean;
 { will it be drawn after others, by its z-index? }
 function IsStacked(AnObject: TLayoutObject): Boolean;
 function Preserves3d(Style: TComputedStyle): Boolean;
+{ is it not in the way of a click on what is behind it? }
+function IsClickedThrough(Style: TComputedStyle): Boolean;
 { of a container in an svg or the svg: is something in it mixed with what is behind it, and nothing in between does it
   by itself first? }
 function HasNonIsolatedBlending(Container: TLayoutObject): Boolean;
@@ -141,6 +156,11 @@ function Preserves3d(Style: TComputedStyle): Boolean;
 begin
   Result := (Style.TransformStyle = Kw.kPreserve3d) and not HasGroupingProperty(Style)
     and Style.IsOverflowVisibleAlongBothAxes;
+end;
+
+function IsClickedThrough(Style: TComputedStyle): Boolean;
+begin
+  Result := (Style.Visibility <> Kw.kVisible) or (Style.PointerEvents = Kw.kNone);
 end;
 
 function WillChangeMakesStackingContext(Style: TComputedStyle): Boolean;
@@ -315,7 +335,7 @@ begin
   Current := Self;
   NeedPaintOf(View).Fragment := Fragment;
   Walk(Fragment);
-  MakeLayers(View, nil);
+  MakeLayers(View, nil, nil);
   for I := 0 to FLayerCount - 1 do
   begin
     Layer := FLayers[I];
@@ -440,12 +460,30 @@ begin
   end;
 end;
 
-procedure TPaintLayerTree.MakeLayers(AnObject: TLayoutObject; AParent: TPaintLayer);
+{ a layer in the one that Around counts for }
+procedure CountLayer(Around: PLayerCount; Layer: TPaintLayer; out Count: TLayerCount);
+begin
+  Count.Around := Around;
+  Count.Layer := Layer;
+  Count.Children := 0;
+  Count.IsFirst := False;
+  if Around = nil then
+    Exit;
+  Inc(Around.Children);
+  Count.IsFirst := Around.Children = 1;
+  if (Around.Children = 2) and (Around.Layer <> nil) then
+    Around.Layer.HasSeveralInside := True;
+  if Around.IsFirst and (Around.Around.Layer <> nil) then
+    Around.Around.Layer.HasSeveralInside := True;
+end;
+
+procedure TPaintLayerTree.MakeLayers(AnObject: TLayoutObject; AParent: TPaintLayer; Around: PLayerCount);
 var
   Layer, Up: TPaintLayer;
   Child: TLayoutObject;
   Style: TComputedStyle;
   IsInSVG, HasBlending, HasLayer: Boolean;
+  Count: TLayerCount;
 begin
   Style := AnObject.Style;
   { what is in an svg is drawn with it, in the order that it has there }
@@ -469,6 +507,8 @@ begin
     Layer.FIsStacked := (AParent = nil) or IsStacked(AnObject);
     Layer.FIsStackingContext := (AParent = nil) or IsStackingContext(AnObject) or IsInSVG;
     NeedPaintOf(AnObject).Layer := Layer;
+    CountLayer(Around, Layer, Count);
+    Around := @Count;
     if AParent = nil then
       FRoot := Layer
     else if not IsInSVG then
@@ -501,6 +541,11 @@ begin
     if AnObject.IsOutOfFlow then
       MarkContainers(AnObject);
     AParent := Layer;
+  end
+  else if AnObject.IsBox and not IsInSVG and AnObject.HasNonVisibleOverflow then
+  begin
+    CountLayer(Around, nil, Count);
+    Around := @Count;
   end;
   if HasBlending then
   begin
@@ -517,7 +562,7 @@ begin
   while Child <> nil do
   begin
     if not Child.IsText then
-      MakeLayers(Child, AParent);
+      MakeLayers(Child, AParent, Around);
     Child := Child.NextSibling;
   end;
 end;
