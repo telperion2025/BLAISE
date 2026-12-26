@@ -6,6 +6,11 @@ same place in memory, and dropped the second. So at -O2 an assignment such as
 Root.Previous := Root was lost, if Root and Previous are at the same offset.
 Free Pascal 3.2.2 does it as well. The test is CompilerTest.OwnField in
 tests/platform_unittest.pas.
+
+On all processors it took "(A >= 0) and (B >= 0)" for a test of one value
+against two bounds, if A and B are known when compiling, and then said False
+when A is the larger. Free Pascal 3.2.2 does not do so. The test is
+CompilerTest.TwoKnownBounds.
 --- a/compiler/x86/aoptx86.pas
 +++ b/compiler/x86/aoptx86.pas
 @@ -4929,7 +4929,11 @@
@@ -21,3 +26,14 @@ tests/platform_unittest.pas.
                    { mov reg1, mem1     or     mov mem1, reg1
                      mov mem2, reg1            mov reg2, mem1}
                    begin
+--- a/compiler/nadd.pas
++++ b/compiler/nadd.pas
+@@ -441,7 +441,7 @@
+ 
+           if noder.left.nodetype=ordconstn then
+             begin
+-              swapl:=true;
++              swapr:=true;
+               cr:=tordconstnode(noder.left).value;
+               valuer:=noder.right;
+             end

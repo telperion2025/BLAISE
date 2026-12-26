@@ -120,9 +120,25 @@ begin
   Owner.Free;
 end;
 
+function AllWithin(A, B, C: SizeInt): Boolean; inline;
+begin
+  Result := (A >= 0) and (B >= 0) and (B <= C);
+end;
+
+{ and a condition that it gets wrong without that patch }
+procedure TwoKnownBounds;
+var C: SizeInt;
+begin
+  C := 20;
+  EXPECT_TRUE(AllWithin(4, 2, C), 'this compiler does not have tools/fpc.patch');
+  EXPECT_TRUE(AllWithin(2, 4, C));
+  EXPECT_FALSE(AllWithin(4, 21, C));
+end;
+
 procedure RegisterTests;
 begin
   TEST('CompilerTest', 'OwnField', OwnField);
+  TEST('CompilerTest', 'TwoKnownBounds', TwoKnownBounds);
   TEST('Platform', 'Clock', @Clock);
   TEST('Platform', 'Chance', @Chance);
   TEST('Platform', 'Memory', @Memory);
