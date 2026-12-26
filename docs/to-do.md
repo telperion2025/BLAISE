@@ -10,3 +10,5 @@
   same way: [reports/fpc-range-test.md](reports/fpc-range-test.md).
 - [ ] Report the third one, in calls of nested procedures on ARM, in the same way:
   [reports/fpc-nested-argument.md](reports/fpc-nested-argument.md).
+- [ ] Report the fourth one, in routines that end with a call of themselves, in the same
+  way: [reports/fpc-tail-call.md](reports/fpc-tail-call.md).

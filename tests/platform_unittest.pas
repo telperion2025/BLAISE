@@ -165,11 +165,51 @@ begin
   EXPECT_EQ(1015, WithArgument(Give));
 end;
 
+type
+  TPart = record
+    First, Last: LongInt;
+    { more than goes into registers }
+    Rest: array[0..5] of LongInt;
+  end;
+
+procedure Halve(const Part: TPart; Level: LongInt; var Sum: LongInt);
+var
+  Parts: array[0..1] of TPart;
+  Middle: LongInt;
+begin
+  if Level = 0 then
+  begin
+    Sum := Sum * 10 + Part.Last - Part.First;
+    Exit;
+  end;
+  Middle := (Part.First + Part.Last) div 2;
+  Parts[1].First := Middle;
+  Parts[0].First := Part.First;
+  Parts[0].Last := Middle;
+  Parts[1].Last := Part.Last;
+  Halve(Parts[0], Level - 1, Sum);
+  Halve(Parts[1], Level - 1, Sum);
+end;
+
+{ and a routine that ends with a call of itself, for something that is its own }
+procedure CallAtTheEnd;
+var
+  Part: TPart;
+  Sum: LongInt;
+begin
+  Part.First := 0;
+  Part.Last := 8;
+  Sum := 0;
+  Halve(Part, 3, Sum);
+  EXPECT_EQ(11111111, Sum);
+end;
+
 procedure RegisterTests;
 begin
   TEST('CompilerTest', 'OwnField', OwnField);
   TEST('CompilerTest', 'TwoKnownBounds', TwoKnownBounds);
   TEST('CompilerTest', 'NestedArgument', NestedArgument);
+  TEST('CompilerTest', 'CallAtTheEnd', CallAtTheEnd);
   TEST('Platform', 'Clock', @Clock);
   TEST('Platform', 'Chance', @Chance);
   TEST('Platform', 'Memory', @Memory);

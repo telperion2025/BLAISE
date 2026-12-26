@@ -16,6 +16,12 @@ On 64-bit ARM, in F(1, Give(2)) with F a nested procedure and Give a parameter
 "is nested", it put F's hidden parameter on the stack before it called Give,
 whose own then took its place. So F saw the variables of another procedure. Free
 Pascal 3.2.4 does not do so. The test is CompilerTest.NestedArgument.
+
+On all processors a routine that ends with a call of itself jumps to its own
+start instead, at -O2. When it gave that call one of its local variables by
+address, such as Halve(Parts[1], Level - 1) with "const Part: TPart", the next
+round found that variable in its own way and wrote over it. Free Pascal 3.2.2
+does not do so. The test is CompilerTest.CallAtTheEnd.
 --- a/compiler/x86/aoptx86.pas
 +++ b/compiler/x86/aoptx86.pas
 @@ -4929,7 +4929,11 @@
@@ -56,3 +62,110 @@ Pascal 3.2.4 does not do so. The test is CompilerTest.NestedArgument.
                  continue;
                { check if no parameter is located on the stack }
                if (is_open_array(p.vardef) or
+--- a/compiler/opttail.pas
++++ b/compiler/opttail.pas
+@@ -49,6 +49,60 @@
+       end;
+ 
+ 
++    function is_passed_by_address(para : tparavarsym;p : tprocdef) : boolean;
++      begin
++        result:=(para.varspez in [vs_var,vs_constref]) or
++          ((para.varspez=vs_const) and
++          paramanager.push_addr_param(para.varspez,para.vardef,p.proccalloption)) or
++          ((para.varspez=vs_value) and is_open_array(para.vardef));
++      end;
++
++
++    { is n, or may it be, something in the stack frame of p? }
++    function is_in_own_frame(n : tnode;p : tprocdef) : boolean;
++      begin
++        result:=true;
++        while assigned(n) do
++          case n.nodetype of
++            subscriptn:
++              begin
++                if is_implicit_pointer_object_type(tsubscriptnode(n).left.resultdef) then
++                  exit(false);
++                n:=tsubscriptnode(n).left;
++              end;
++            vecn:
++              begin
++                if (tvecnode(n).left.resultdef.typ<>arraydef) or
++                   is_dynamic_array(tvecnode(n).left.resultdef) then
++                  exit;
++                n:=tvecnode(n).left;
++              end;
++            derefn:
++              exit(false);
++            loadn:
++              case tloadnode(n).symtableentry.typ of
++                staticvarsym:
++                  exit(false);
++                paravarsym:
++                  exit(not is_passed_by_address(tparavarsym(tloadnode(n).symtableentry),p));
++                else
++                  exit;
++              end;
++            else
++              exit;
++          end;
++      end;
++
++
++    function is_address_in_own_frame(var n: tnode; arg: pointer): foreachnoderesult;
++      begin
++        if (n.nodetype=addrn) and is_in_own_frame(taddrnode(n).left,tprocdef(arg)) then
++          result:=fen_norecurse_true
++        else
++          result:=fen_false;
++      end;
++
++
+     procedure do_opttail(var n : tnode;p : tprocdef);
+ 
+       var
+@@ -76,6 +130,22 @@
+               end;
+           end;
+ 
++        { the jump keeps the stack frame, so what a parameter refers to may not be
++          in it: the next round would change it }
++        function has_paras_in_own_frame(call: tcallnode): boolean;
++          var
++            n: tcallparanode;
++          begin
++            n:=tcallparanode(call.left);
++            result:=false;
++            while assigned(n) and not(result) do
++              begin
++                result:=(is_passed_by_address(n.parasym,p) and is_in_own_frame(n.left,p)) or
++                  foreachnodestatic(n.left,@is_address_in_own_frame,p);
++                n:=tcallparanode(n.right);
++              end;
++          end;
++
+         function is_optimizable_recursivecall(n : tnode) : boolean;
+           begin
+             result:=
+@@ -83,6 +153,7 @@
+               (tcallnode(n).procdefinition=p) and
+               (not assigned(tcallnode(n).methodpointer)) and
+               (not has_copyback_paras(tcallnode(n))) and
++              (not has_paras_in_own_frame(tcallnode(n))) and
+               { the cleanup is skipped by the jump, so it may only release
+                 temps, but not e.g. the copy of a value parameter made by
+                 the caller }
+@@ -160,11 +231,7 @@
+                             addstatement(calcstatements,paranode.fparainit);
+                             paranode.fparainit:=nil;
+                           end;
+-                        useaddr:=(paranode.parasym.varspez in [vs_var,vs_constref]) or
+-                          ((paranode.parasym.varspez=vs_const) and
+-                          paramanager.push_addr_param(paranode.parasym.varspez,paranode.parasym.vardef,p.proccalloption)) or
+-                          ((paranode.parasym.varspez=vs_value) and
+-                          is_open_array(paranode.parasym.vardef));
++                        useaddr:=is_passed_by_address(paranode.parasym,p);
+                         if useaddr then
+                           begin
+                             tempnode:=ctempcreatenode.create(voidpointertype,voidpointertype.size,tt_persistent,true);
