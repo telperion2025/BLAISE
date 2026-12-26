@@ -39,6 +39,7 @@ type
   end;
 
   { pixels of its own. Copies share them }
+  PSkBitmap = ^TSkBitmap;
   TSkBitmap = record
   private
     FStorage: array of LongWord;

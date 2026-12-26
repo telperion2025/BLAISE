@@ -7,7 +7,7 @@ program page_picture;
 {$mode delphi}{$H+}
 
 uses
-  SysUtils, blaise.platform, skia.pixmap, cc.paint_op_buffer, blink.fragment_painter, blink.paint_artifact,
+  SysUtils, blaise.platform, skia.pixmap, blink.fragment_painter, blink.layer_drawing, blink.paint_artifact,
   loaded_page;
 
 type
@@ -19,19 +19,15 @@ type
 procedure TPage.Draw(const FileName: string);
 var
   Artifact: TPaintArtifact;
-  List: TDisplayItemList;
   Bitmap: TSkBitmap;
   F: file;
 begin
   Artifact := TPaintArtifact.Create;
-  List := nil;
   try
-    PaintPage(FView.Obj, FResult.Obj.Box, FEngine.Obj.Images, Artifact);
-    List := Artifact.ToDisplayList(Artifact.Trees.Root);
+    PaintPage(FView.Obj, FResult.Obj.Box, FEngine.Obj.Images, Artifact, True);
     Bitmap.Allocate(PageWidth, PageHeight);
-    RasterInTiles(List, Bitmap.Pixmap);
+    DrawArtifact(Artifact, Bitmap.Pixmap);
   finally
-    List.Free;
     Artifact.Free;
   end;
   Assign(F, FileName);

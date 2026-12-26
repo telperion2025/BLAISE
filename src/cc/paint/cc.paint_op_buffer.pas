@@ -205,6 +205,13 @@ type
     { from this step on something depends on what was drawn before, also beside it. The number of
       steps if nothing does }
     function BackdropAt: LongInt;
+    { around all that can be seen }
+    function Bounds: TRect;
+    { it was found out that all of R gets one colour, which may be none. Only lists with at most MaxSteps steps are
+      looked at }
+    function HasOneColor(const R: TRect; MaxSteps: LongInt; out Color: TSkColor4f): Boolean;
+    { also those in lists in the list }
+    function AllStepCount: LongInt;
     property StepCount: LongInt read RectCount;
     property Buffer: TPaintOpBuffer read FBuffer;
     { lasts longer than this list }
@@ -1461,6 +1468,177 @@ begin
       FBackdropAt := FBegins[0].First;
   end;
   FBuffer.Push(Op);
+end;
+
+function TDisplayItemList.Bounds: TRect;
+var
+  I: LongInt;
+begin
+  Result := TRect.Create(0, 0, 0, 0);
+  for I := 0 to High(FVisualRects) do
+    Result.Union(FVisualRects[I]);
+end;
+
+function StepsOf(Buffer: TPaintOpBuffer): LongInt;
+var
+  I: LongInt;
+begin
+  Result := Buffer.Count;
+  for I := 0 to Buffer.Count - 1 do
+    if Buffer[I].ClassType = TDrawRecordOp then
+      Inc(Result, StepsOf(TDrawRecordOp(Buffer[I]).FRecord.Buffer));
+end;
+
+function TDisplayItemList.AllStepCount: LongInt;
+begin
+  Result := StepsOf(FBuffer);
+end;
+
+type
+  { plays a list back without drawing, only to see which colour is left }
+  TColorAnalyzer = class
+  private
+    FCanvas: TSkCanvas;
+    FDevice: TSkIRect;
+    FMaxSteps, FSteps: LongInt;
+    FColor: TSkColor4f;
+    FIsSolid, FIsTransparent: Boolean;
+    function LocalClip(out R: TSkRect): Boolean;
+    procedure Cover(IsAll: Boolean; const Color: TSkColor4f; Mode: TSkBlendMode; IsPlainColor: Boolean);
+    function Play(Op: TPaintOp): Boolean;
+    function PlayAll(Buffer: TPaintOpBuffer): Boolean;
+  end;
+
+{ False: something is cut off, or it is turned. R is what can be drawn on }
+function TColorAnalyzer.LocalClip(out R: TSkRect): Boolean;
+var
+  Shown: TSkIRect;
+  M, Back: TSkMatrix;
+begin
+  Shown := FCanvas.DeviceClipBounds;
+  M := FCanvas.CTM.AsM33;
+  Result := Shown.Contains(FDevice) and M.RectStaysRect and M.Invert(Back);
+  if Result then
+    R := Back.MapRect(TSkRect.Make(Shown));
+end;
+
+procedure TColorAnalyzer.Cover(IsAll: Boolean; const Color: TSkColor4f; Mode: TSkBlendMode; IsPlainColor: Boolean);
+var
+  Under: Single;
+begin
+  if IsAll and ((Mode = kSkBlendClear) or (Mode = kSkBlendSrc) and (Color.A = 0)) then
+    FIsTransparent := True
+  else if (Color.A <> 0) or (Mode <> kSkBlendSrc) then
+    FIsTransparent := False;
+  if not IsAll or not IsPlainColor or ((Mode <> kSkBlendSrc) and (Mode <> kSkBlendSrcOver)) then
+  begin
+    FIsSolid := False;
+    Exit;
+  end;
+  if Mode = kSkBlendSrc then
+  begin
+    FColor := Color;
+    FIsSolid := True;
+  end
+  else if (Color.A = 1) or FIsSolid then
+  begin
+    Under := Single(FColor.A * Single(1 - Color.A));
+    Under := Single(Color.A + Under);
+    if Under = 0 then
+      FColor := TSkColor4f.Create(0, 0, 0, 0)
+    else
+      FColor := TSkColor4f.Create(
+        (Color.R * Color.A + FColor.R * FColor.A * (1 - Color.A)) / Under,
+        (Color.G * Color.A + FColor.G * FColor.A * (1 - Color.A)) / Under,
+        (Color.B * Color.A + FColor.B * FColor.A * (1 - Color.A)) / Under, Under);
+    FIsSolid := True;
+  end;
+end;
+
+{ False: nothing can be said }
+function TColorAnalyzer.Play(Op: TPaintOp): Boolean;
+var
+  R: TSkRect;
+  Flags: ^TPaintFlags;
+  IsAll: Boolean;
+begin
+  Result := True;
+  if Op.ClassType = TDrawRecordOp then
+    Exit(PlayAll(TDrawRecordOp(Op).FRecord.Buffer));
+  if (Op is TPairOp) or (Op.ClassType = TConcatOp) or (Op.ClassType = TSaveOp) or (Op.ClassType = TRestoreOp)
+    or (Op.ClassType = TClipRectOp) and (TClipRectOp(Op).FOp = kSkClipIntersect) then
+    Op.Raster(FCanvas, False)
+  else if Op.ClassType = TClipRRectOp then
+    Result := (TClipRRectOp(Op).FOp = kSkClipIntersect) and LocalClip(R) and TClipRRectOp(Op).FRRect.Contains(R)
+  else if (Op.ClassType = TDrawColorOp) or (Op.ClassType = TDrawRectOp) or (Op.ClassType = TDrawRRectOp) then
+  begin
+    Inc(FSteps);
+    if FSteps > FMaxSteps then
+      Exit(False);
+    IsAll := LocalClip(R);
+    if Op.ClassType = TDrawColorOp then
+    begin
+      Cover(IsAll, TDrawColorOp(Op).FColor, kSkBlendSrcOver, True);
+      Exit;
+    end;
+    Flags := @TPaintOpWithFlags(Op).FFlags;
+    if Flags^.NothingToDraw then
+      Exit;
+    if Op.ClassType = TDrawRectOp then
+      IsAll := IsAll and TDrawRectOp(Op).FRect.Contains(R)
+    else
+      IsAll := IsAll and TDrawRRectOp(Op).FRRect.Contains(R);
+    Cover(IsAll, Flags^.Paint.Color, Flags^.Paint.BlendMode, not Flags^.HasShader and (Flags^.Looper = nil)
+      and (Flags^.Paint.ColorFilter = nil) and (Flags^.ImageFilter = nil) and (Flags^.Paint.Style = kSkFill));
+  end
+  else
+    Result := False;
+end;
+
+function TColorAnalyzer.PlayAll(Buffer: TPaintOpBuffer): Boolean;
+var
+  I, Saved: LongInt;
+begin
+  Saved := FCanvas.SaveCount;
+  for I := 0 to Buffer.Count - 1 do
+    if not Play(Buffer[I]) then
+      Exit(False);
+  FCanvas.RestoreToCount(Saved);
+  Result := True;
+end;
+
+function TDisplayItemList.HasOneColor(const R: TRect; MaxSteps: LongInt; out Color: TSkColor4f): Boolean;
+var
+  Analyzer: TColorAnalyzer;
+  Nowhere: TSkPixmap;
+  I: LongInt;
+begin
+  Color := TSkColor4f.Create(0, 0, 0, 0);
+  Result := True;
+  if FBuffer.Count = 0 then
+    Exit;
+  Nowhere := Default(TSkPixmap);
+  Nowhere.Width := R.Width;
+  Nowhere.Height := R.Height;
+  Analyzer := TColorAnalyzer.Create;
+  Analyzer.FCanvas := TSkCanvas.Create(Nowhere);
+  try
+    Analyzer.FCanvas.Translate(-R.X, -R.Y);
+    Analyzer.FDevice := TSkIRect.MakeWH(R.Width, R.Height);
+    Analyzer.FMaxSteps := MaxSteps;
+    Analyzer.FColor := Color;
+    Analyzer.FIsSolid := True;
+    Analyzer.FIsTransparent := True;
+    for I := 0 to FBuffer.Count - 1 do
+      if FVisualRects[I].Intersects(R) and not Analyzer.Play(FBuffer[I]) then
+        Exit(False);
+    if not Analyzer.FIsTransparent then
+      Color := Analyzer.FColor;
+    Result := Analyzer.FIsTransparent or Analyzer.FIsSolid;
+  finally
+    Analyzer.FCanvas.Free;
+    Analyzer.Free;
+  end;
 end;
 
 procedure TDisplayItemList.Grow(const R: TRect);

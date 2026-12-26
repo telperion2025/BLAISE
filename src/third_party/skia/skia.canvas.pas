@@ -99,6 +99,10 @@ type
     function IsClipEmpty: Boolean;
     { in pixels }
     function DeviceClipBounds: TSkIRect;
+    { what is drawn already within Path is seen through Filter. Mask, if it is not nil, says with its alpha how much of
+      that is to be seen; its corner is at MaskX and MaskY }
+    procedure DrawFilteredBackdrop(const Path: TSkPath; const Filter: ISkImageFilter; Alpha: Single; Mask: PSkBitmap;
+      MaskX, MaskY: LongInt);
 
     { with the matrix and the clip as they are now }
     function Draw: TSkDraw;
@@ -405,6 +409,22 @@ begin
   OnPixels.CTM := TSkMatrix.Identity;
   OnPixels.HasNoSpace := True;
   OnPixels.DrawRect(TSkRect.Make(Device), Paint);
+end;
+
+procedure TSkCanvas.DrawFilteredBackdrop(const Path: TSkPath; const Filter: ISkImageFilter; Alpha: Single;
+  Mask: PSkBitmap; MaskX, MaskY: LongInt);
+var
+  Backdrop: TBackdrop;
+begin
+  Backdrop.Filter := Filter;
+  Backdrop.Path := Path;
+  Backdrop.Alpha := Alpha;
+  Backdrop.HasMask := Mask <> nil;
+  if Mask <> nil then
+    Backdrop.Mask := Mask^;
+  Backdrop.MaskX := MaskX;
+  Backdrop.MaskY := MaskY;
+  DrawBackdrop(Backdrop);
 end;
 
 procedure TSkCanvas.Restore;
