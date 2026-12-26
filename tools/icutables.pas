@@ -696,6 +696,26 @@ begin
       Line := '   ';
     end;
   end;
+  Output_.Add('  { a character and what it is made of, one step only: two characters, or one and 0; in order }');
+  I := 0;
+  for C := 0 to LastCode do
+    if Direct[C] <> nil then Inc(I);
+  Output_.Add(Format('  kSteps: array[0..%d, 0..2] of LongInt = (', [I - 1]));
+  Line := '   ';
+  for C := 0 to LastCode do
+  begin
+    if Direct[C] = nil then Continue;
+    if Length(Direct[C]) > 2 then Fail(IntToHex(C, 4) + ' becomes more than two');
+    Dec(I);
+    if Length(Direct[C]) = 2 then B := Direct[C][1] else B := 0;
+    Line := Line + Format(' ($%x, $%x, $%x)', [C, Direct[C][0], B]);
+    if I = 0 then Line := Line + ');' else Line := Line + ',';
+    if (Length(Line) > 90) or (I = 0) then
+    begin
+      Output_.Add(Line);
+      Line := '   ';
+    end;
+  end;
   WriteLn('texts: ', Length(Pool.Words) * 2, ' bytes, pairs: ', Pairs.Count * 12);
   Finish('icu.normalizer2_data.inc');
 end;

@@ -25,6 +25,11 @@ function IsNormalized(Form: TNormalizer2; const S: TStringView16): Boolean;
 { where a mark goes: marks of different classes may be in any order, and are
   put in that of their classes. 0 is not a mark, or one that stays }
 function GetCombiningClass(C: UChar32): Byte;
+{ what the two are together in NFC, or -1 }
+function ComposePair(A, B: UChar32): UChar32;
+{ one step of the canonical decomposition: A and B, or only A and B = 0. False
+  if there is none }
+function GetRawDecomposition(C: UChar32; out A, B: UChar32): Boolean;
 
 implementation
 
@@ -76,7 +81,6 @@ begin
   Result := kUts46Blocks[kUts46Index[C shr kUts46Shift] shl kUts46Shift + C and (1 shl kUts46Shift - 1)];
 end;
 
-{ what the two are together, or -1 }
 function ComposePair(A, B: UChar32): UChar32;
 var Lo, Hi, M: LongInt;
 begin
@@ -94,6 +98,41 @@ begin
     else Hi := M - 1;
   end;
   Result := -1;
+end;
+
+function GetRawDecomposition(C: UChar32; out A, B: UChar32): Boolean;
+var Lo, Hi, M: LongInt;
+begin
+  if (C >= SBase) and (C < SBase + SCount) then
+  begin
+    M := C - SBase;
+    if M mod TCount = 0 then
+    begin
+      A := LBase + M div (VCount * TCount);
+      B := VBase + M mod (VCount * TCount) div TCount;
+    end
+    else begin
+      A := C - M mod TCount;
+      B := TBase + M mod TCount;
+    end;
+    Exit(True);
+  end;
+  Lo := 0;
+  Hi := High(kSteps);
+  while Lo <= Hi do
+  begin
+    M := (Lo + Hi) shr 1;
+    if kSteps[M, 0] < C then Lo := M + 1
+    else if kSteps[M, 0] > C then Hi := M - 1
+    else begin
+      A := kSteps[M, 1];
+      B := kSteps[M, 2];
+      Exit(True);
+    end;
+  end;
+  A := 0;
+  B := 0;
+  Result := False;
 end;
 
 class operator TItems.Initialize(var X: TItems);

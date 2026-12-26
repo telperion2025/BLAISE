@@ -1,0 +1,493 @@
+{ harfbuzz.map - which lookups of a font a text needs, in which order, and which
+  of its glyphs each is for. After HarfBuzz d639197ed529's src/hb-ot-map.hh,
+  hb-ot-map.cc and a part of hb-ot-layout.cc, which Chromium 150 has. Copyright
+  2009-2013 Red Hat, Inc., Google, Inc. and others. Pascal version copyright (c)
+  2026 telperion2025. MIT licence, see licences/harfbuzz.txt.
+
+  What is different here:
+  - A variable font is as it is without any variation until skrifa.font has
+    them. }
+unit harfbuzz.map;
+
+{$mode delphi}{$H+}{$Q-}{$R-}
+
+interface
+
+uses harfbuzz.unicode, harfbuzz.buffer, harfbuzz.layout;
+
+const
+  kHbMaxFeatureValue = 255;
+
+type
+  THbTagPair = array[THbTableIndex] of THbTag;
+  THbNumberPair = array[THbTableIndex] of LongInt;
+  THbFlagPair = array[THbTableIndex] of Boolean;
+
+  THbFeatureFlag = (
+    { for the whole text }
+    kHbGlobal,
+    { the shaper does something if the font doesn't have it }
+    kHbHasFallback,
+    { joiners are not passed over }
+    kHbManualZwnj, kHbManualZwj,
+    { if the language doesn't have it, that of any other will do }
+    kHbGlobalSearch,
+    { 255 is any of the alternates }
+    kHbRandom,
+    { it doesn't go beyond a syllable }
+    kHbPerSyllable);
+  THbFeatureFlags = set of THbFeatureFlag;
+
+  { it may change the text between two stages; True: other glyphs are there }
+  THbPauseFunction = function(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean of object;
+
+  THbLookupMap = record
+    Index: Word;
+    AutoZwnj, AutoZwj, Random, PerSyllable: Boolean;
+    Mask: LongWord;
+  end;
+
+  THbMap = class
+  private type
+    TFeature = record
+      Tag: THbTag;
+      Index, Stage: THbNumberPair;
+      Shift: Byte;
+      Mask, OneMask: LongWord;
+      NeedsFallback, AutoZwnj, AutoZwj, Random, PerSyllable: Boolean;
+    end;
+    TStage = record
+      { the first lookup that isn't in it }
+      LastLookup: LongInt;
+      Pause: THbPauseFunction;
+    end;
+  private
+    FFeatures: array of TFeature;
+    FLookups: array[THbTableIndex] of array of THbLookupMap;
+    FStages: array[THbTableIndex] of array of TStage;
+    function Find(Tag: THbTag): LongInt;
+  public
+    ChosenScript: THbTagPair;
+    FoundScript: THbFlagPair;
+    { of every glyph to begin with }
+    GlobalMask: LongWord;
+    function MaskOf(Tag: THbTag): LongWord;
+    function ShiftOf(Tag: THbTag): Byte;
+    { for the value 1 }
+    function OneMaskOf(Tag: THbTag): LongWord;
+    function NeedsFallback(Tag: THbTag): Boolean;
+    { whether the font has it in that table for the script and language }
+    function HasFeature(Table: THbTableIndex; Tag: THbTag): Boolean;
+    { the numbers of all lookups of the stage that the feature of GSUB is in }
+    function StageLookups(Tag: THbTag): TArray<LongInt>;
+    procedure Apply(Table: THbTableIndex; Font: THbFont; Buffer: THarfBuzzBuffer);
+  end;
+
+  THbMapBuilder = class
+  private type
+    TFeature = record
+      Tag: THbTag;
+      Number, MaxValue, DefaultValue: LongWord;
+      Flags: THbFeatureFlags;
+      Stage: THbNumberPair;
+    end;
+    TStage = record
+      Index: LongInt;
+      Pause: THbPauseFunction;
+    end;
+  private
+    FFace: THbFace;
+    FFeatures: array of TFeature;
+    FStages: array[THbTableIndex] of array of TStage;
+    FCurrentStage: THbNumberPair;
+    FScript, FLanguage: THbNumberPair;
+    procedure MergeFeatures;
+    procedure AddPause(Table: THbTableIndex; Pause: THbPauseFunction);
+  public
+    ChosenScript: THbTagPair;
+    FoundScript: THbFlagPair;
+    constructor Create(Face: THbFace; Script: THbScript; const Language: RawByteString);
+    procedure AddFeature(Tag: THbTag; Flags: THbFeatureFlags = []; Value: LongWord = 1);
+    procedure EnableFeature(Tag: THbTag; Flags: THbFeatureFlags = []; Value: LongWord = 1);
+    procedure DisableFeature(Tag: THbTag);
+    function HasFeature(Tag: THbTag): Boolean;
+    { what comes after it is applied after all that was before it }
+    procedure AddGsubPause(Pause: THbPauseFunction = nil);
+    { the features may be in any order }
+    procedure Compile(Map: THbMap);
+  end;
+
+implementation
+
+uses harfbuzz.tag, harfbuzz.apply;
+
+const
+  kMaxBits = 8;
+  { the bits below are kHbUnsafeToBreak and its like }
+  kFirstBit = 4;
+  kGlobalShift = 31;
+  kGlobalMask = LongWord($80000000);
+
+{ THbMap }
+
+function THbMap.Find(Tag: THbTag): LongInt;
+var Lo, Hi, M: LongInt;
+begin
+  Lo := 0;
+  Hi := High(FFeatures);
+  while Lo <= Hi do
+  begin
+    M := (Lo + Hi) div 2;
+    if FFeatures[M].Tag = Tag then Exit(M);
+    if FFeatures[M].Tag < Tag then Lo := M + 1 else Hi := M - 1;
+  end;
+  Result := -1;
+end;
+
+function THbMap.MaskOf(Tag: THbTag): LongWord;
+var I: LongInt;
+begin
+  I := Find(Tag);
+  if I < 0 then Result := 0 else Result := FFeatures[I].Mask;
+end;
+
+function THbMap.ShiftOf(Tag: THbTag): Byte;
+var I: LongInt;
+begin
+  I := Find(Tag);
+  if I < 0 then Result := 0 else Result := FFeatures[I].Shift;
+end;
+
+function THbMap.OneMaskOf(Tag: THbTag): LongWord;
+var I: LongInt;
+begin
+  I := Find(Tag);
+  if I < 0 then Result := 0 else Result := FFeatures[I].OneMask;
+end;
+
+function THbMap.NeedsFallback(Tag: THbTag): Boolean;
+var I: LongInt;
+begin
+  I := Find(Tag);
+  Result := (I >= 0) and FFeatures[I].NeedsFallback;
+end;
+
+function THbMap.HasFeature(Table: THbTableIndex; Tag: THbTag): Boolean;
+var I: LongInt;
+begin
+  I := Find(Tag);
+  Result := (I >= 0) and (FFeatures[I].Index[Table] <> kHbNotFound);
+end;
+
+function THbMap.StageLookups(Tag: THbTag): TArray<LongInt>;
+var I, Stage, First, Last: LongInt;
+begin
+  Result := nil;
+  I := Find(Tag);
+  if I < 0 then Exit;
+  Stage := FFeatures[I].Stage[kHbGsub];
+  if Stage > Length(FStages[kHbGsub]) then Exit;
+  if Stage = 0 then First := 0 else First := FStages[kHbGsub][Stage - 1].LastLookup;
+  if Stage < Length(FStages[kHbGsub]) then Last := FStages[kHbGsub][Stage].LastLookup
+  else Last := Length(FLookups[kHbGsub]);
+  SetLength(Result, Last - First);
+  for I := First to Last - 1 do Result[I - First] := FLookups[kHbGsub][I].Index;
+end;
+
+procedure THbMap.Apply(Table: THbTableIndex; Font: THbFont; Buffer: THarfBuzzBuffer);
+var Context: THbApplyContext; Stage, I: LongInt;
+begin
+  Context := THbApplyContext.Create(Table, Font, Buffer);
+  try
+    I := 0;
+    for Stage := 0 to High(FStages[Table]) do
+    begin
+      while I < FStages[Table][Stage].LastLookup do
+      begin
+        with FLookups[Table][I] do
+        begin
+          Context.LookupMask := Mask;
+          Context.AutoZwnj := AutoZwnj;
+          Context.AutoZwj := AutoZwj;
+          Context.Random := Random;
+          Context.PerSyllable := PerSyllable;
+          Context.Apply(Index);
+        end;
+        Inc(I);
+      end;
+      if Assigned(FStages[Table][Stage].Pause) and FStages[Table][Stage].Pause(Font, Buffer) then
+        Buffer.UpdateDigest;
+    end;
+  finally
+    Context.Free;
+  end;
+end;
+
+{ THbMapBuilder }
+
+constructor THbMapBuilder.Create(Face: THbFace; Script: THbScript; const Language: RawByteString);
+var Scripts, Languages: TArray<THbTag>; Table: THbTableIndex;
+begin
+  FFace := Face;
+  HbTagsFromScriptAndLanguage(Script, Language, Scripts, Languages);
+  for Table := kHbGsub to kHbGpos do
+  begin
+    FoundScript[Table] := Face.Table[Table].SelectScript(Scripts, FScript[Table], ChosenScript[Table]);
+    FLanguage[Table] := Face.Table[Table].SelectLanguage(FScript[Table], Languages);
+  end;
+end;
+
+procedure THbMapBuilder.AddFeature(Tag: THbTag; Flags: THbFeatureFlags; Value: LongWord);
+var F: TFeature;
+begin
+  if Tag = 0 then Exit;
+  F.Tag := Tag;
+  F.Number := Length(FFeatures);
+  F.MaxValue := Value;
+  F.Flags := Flags;
+  if kHbGlobal in Flags then F.DefaultValue := Value else F.DefaultValue := 0;
+  F.Stage := FCurrentStage;
+  Insert(F, FFeatures, Length(FFeatures));
+end;
+
+procedure THbMapBuilder.EnableFeature(Tag: THbTag; Flags: THbFeatureFlags; Value: LongWord);
+begin
+  AddFeature(Tag, Flags + [kHbGlobal], Value);
+end;
+
+procedure THbMapBuilder.DisableFeature(Tag: THbTag);
+begin
+  AddFeature(Tag, [kHbGlobal], 0);
+end;
+
+function THbMapBuilder.HasFeature(Tag: THbTag): Boolean;
+var Table: THbTableIndex; F: LongInt;
+begin
+  for Table := kHbGsub to kHbGpos do
+    for F in FFace.Table[Table].LanguageFeatures(FScript[Table], FLanguage[Table]) do
+      if FFace.Table[Table].FeatureTag(F) = Tag then Exit(True);
+  Result := False;
+end;
+
+procedure THbMapBuilder.AddPause(Table: THbTableIndex; Pause: THbPauseFunction);
+var S: TStage;
+begin
+  S.Index := FCurrentStage[Table];
+  S.Pause := Pause;
+  Insert(S, FStages[Table], Length(FStages[Table]));
+  Inc(FCurrentStage[Table]);
+end;
+
+procedure THbMapBuilder.AddGsubPause(Pause: THbPauseFunction);
+begin
+  AddPause(kHbGsub, Pause);
+end;
+
+{ sorted by their tags; of those that were given more than once, the last ones win }
+procedure THbMapBuilder.MergeFeatures;
+var I, J: LongInt; F: TFeature; Table: THbTableIndex;
+begin
+  for I := 1 to High(FFeatures) do
+  begin
+    F := FFeatures[I];
+    J := I;
+    while (J > 0) and (FFeatures[J - 1].Tag > F.Tag) do
+    begin
+      FFeatures[J] := FFeatures[J - 1];
+      Dec(J);
+    end;
+    FFeatures[J] := F;
+  end;
+  if FFeatures = nil then Exit;
+  J := 0;
+  for I := 1 to High(FFeatures) do
+    if FFeatures[I].Tag <> FFeatures[J].Tag then
+    begin
+      Inc(J);
+      FFeatures[J] := FFeatures[I];
+    end
+    else begin
+      if kHbGlobal in FFeatures[I].Flags then
+      begin
+        Include(FFeatures[J].Flags, kHbGlobal);
+        FFeatures[J].MaxValue := FFeatures[I].MaxValue;
+        FFeatures[J].DefaultValue := FFeatures[I].DefaultValue;
+      end
+      else begin
+        Exclude(FFeatures[J].Flags, kHbGlobal);
+        if FFeatures[I].MaxValue > FFeatures[J].MaxValue then FFeatures[J].MaxValue := FFeatures[I].MaxValue;
+      end;
+      if kHbHasFallback in FFeatures[I].Flags then Include(FFeatures[J].Flags, kHbHasFallback);
+      for Table := kHbGsub to kHbGpos do
+        if FFeatures[I].Stage[Table] < FFeatures[J].Stage[Table] then
+          FFeatures[J].Stage[Table] := FFeatures[I].Stage[Table];
+    end;
+  SetLength(FFeatures, J + 1);
+end;
+
+procedure THbMapBuilder.Compile(Map: THbMap);
+var
+  Table: THbTableIndex; Required, RequiredStage, Variation: THbNumberPair;
+  RequiredTag: THbTagPair; OfLanguage: array[THbTableIndex] of TArray<LongInt>;
+  I, F, NextBit, Bits, Stage, Previous, StageIndex: LongInt; Found: Boolean; M: THbMap.TFeature;
+  S: THbMap.TStage;
+
+  procedure AddLookups(Feature: LongInt; const Values: THbLookupMap);
+  var L: LongInt; New: THbLookupMap;
+  begin
+    if Feature = kHbNotFound then Exit;
+    New := Values;
+    for L in FFace.Table[Table].FeatureLookups(Feature, Variation[Table]) do
+    begin
+      if L >= FFace.Table[Table].LookupCount then Continue;
+      New.Index := L;
+      Insert(New, Map.FLookups[Table], Length(Map.FLookups[Table]));
+    end;
+  end;
+
+  { those from First on are sorted by their numbers, and each is there once }
+  procedure MergeLookups(First: LongInt);
+  var I, J: LongInt; L: THbLookupMap;
+  begin
+    if First + 1 >= Length(Map.FLookups[Table]) then Exit;
+    for I := First + 1 to High(Map.FLookups[Table]) do
+    begin
+      L := Map.FLookups[Table][I];
+      J := I;
+      while (J > First) and (Map.FLookups[Table][J - 1].Index > L.Index) do
+      begin
+        Map.FLookups[Table][J] := Map.FLookups[Table][J - 1];
+        Dec(J);
+      end;
+      Map.FLookups[Table][J] := L;
+    end;
+    J := First;
+    for I := First + 1 to High(Map.FLookups[Table]) do
+      if Map.FLookups[Table][I].Index <> Map.FLookups[Table][J].Index then
+      begin
+        Inc(J);
+        Map.FLookups[Table][J] := Map.FLookups[Table][I];
+      end
+      else begin
+        L := Map.FLookups[Table][I];
+        with Map.FLookups[Table][J] do
+        begin
+          Mask := Mask or L.Mask;
+          AutoZwnj := AutoZwnj and L.AutoZwnj;
+          AutoZwj := AutoZwj and L.AutoZwj;
+        end;
+      end;
+    SetLength(Map.FLookups[Table], J + 1);
+  end;
+
+var L: THbLookupMap;
+begin
+  Map.GlobalMask := kGlobalMask;
+  Map.ChosenScript := ChosenScript;
+  Map.FoundScript := FoundScript;
+  for Table := kHbGsub to kHbGpos do
+  begin
+    Required[Table] := FFace.Table[Table].RequiredFeature(FScript[Table], FLanguage[Table]);
+    RequiredStage[Table] := 0;
+    Variation[Table] := FFace.Table[Table].FindVariation([]);
+    RequiredTag[Table] := 0;
+    if Required[Table] <> kHbNotFound then RequiredTag[Table] := FFace.Table[Table].FeatureTag(Required[Table]);
+    OfLanguage[Table] := FFace.Table[Table].LanguageFeatures(FScript[Table], FLanguage[Table]);
+  end;
+  MergeFeatures;
+
+  { a bit of the mask for each feature that isn't simply on everywhere, or several if it has other values than 1 }
+  NextBit := kFirstBit;
+  for I := 0 to High(FFeatures) do
+    with FFeatures[I] do
+    begin
+      if (kHbGlobal in Flags) and (MaxValue = 1) then Bits := 0
+      else if MaxValue = 0 then Continue
+      else begin
+        Bits := BsrDWord(MaxValue) + 1;
+        if Bits > kMaxBits then Bits := kMaxBits;
+      end;
+      if NextBit + Bits >= kGlobalShift then Continue;
+      Found := False;
+      for Table := kHbGsub to kHbGpos do
+      begin
+        if RequiredTag[Table] = Tag then RequiredStage[Table] := Stage[Table];
+        M.Index[Table] := kHbNotFound;
+        for F in OfLanguage[Table] do
+          if FFace.Table[Table].FeatureTag(F) = Tag then
+          begin
+            M.Index[Table] := F;
+            Found := True;
+            Break;
+          end;
+      end;
+      if not Found and (kHbGlobalSearch in Flags) then
+        for Table := kHbGsub to kHbGpos do
+        begin
+          M.Index[Table] := FFace.Table[Table].FindFeature(Tag);
+          if M.Index[Table] <> kHbNotFound then Found := True;
+        end;
+      if not Found and not (kHbHasFallback in Flags) then Continue;
+      M.Tag := Tag;
+      M.Stage := Stage;
+      M.AutoZwnj := not (kHbManualZwnj in Flags);
+      M.AutoZwj := not (kHbManualZwj in Flags);
+      M.Random := kHbRandom in Flags;
+      M.PerSyllable := kHbPerSyllable in Flags;
+      if Bits = 0 then
+      begin
+        M.Shift := kGlobalShift;
+        M.Mask := kGlobalMask;
+      end
+      else begin
+        M.Shift := NextBit;
+        M.Mask := LongWord(1) shl (NextBit + Bits) - LongWord(1) shl NextBit;
+        Inc(NextBit, Bits);
+        Map.GlobalMask := Map.GlobalMask or (DefaultValue shl M.Shift and M.Mask);
+      end;
+      M.OneMask := LongWord(1) shl M.Shift and M.Mask;
+      M.NeedsFallback := not Found;
+      Insert(M, Map.FFeatures, Length(Map.FFeatures));
+    end;
+
+  AddPause(kHbGsub, nil);
+  AddPause(kHbGpos, nil);
+  for Table := kHbGsub to kHbGpos do
+  begin
+    StageIndex := 0;
+    Previous := 0;
+    for Stage := 0 to FCurrentStage[Table] - 1 do
+    begin
+      if (Required[Table] <> kHbNotFound) and (RequiredStage[Table] = Stage) then
+      begin
+        L := Default(THbLookupMap);
+        L.AutoZwnj := True;
+        L.AutoZwj := True;
+        L.Mask := kGlobalMask;
+        AddLookups(Required[Table], L);
+      end;
+      for I := 0 to High(Map.FFeatures) do
+        if Map.FFeatures[I].Stage[Table] = Stage then
+        begin
+          M := Map.FFeatures[I];
+          L.AutoZwnj := M.AutoZwnj;
+          L.AutoZwj := M.AutoZwj;
+          L.Random := M.Random;
+          L.PerSyllable := M.PerSyllable;
+          L.Mask := M.Mask;
+          AddLookups(M.Index[Table], L);
+        end;
+      MergeLookups(Previous);
+      Previous := Length(Map.FLookups[Table]);
+      if (StageIndex < Length(FStages[Table])) and (FStages[Table][StageIndex].Index = Stage) then
+      begin
+        S.LastLookup := Previous;
+        S.Pause := FStages[Table][StageIndex].Pause;
+        Insert(S, Map.FStages[Table], Length(Map.FStages[Table]));
+        Inc(StageIndex);
+      end;
+    end;
+  end;
+end;
+
+end.

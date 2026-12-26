@@ -1,0 +1,1397 @@
+{ harfbuzz.buffer - the characters that are to be shaped, and then the glyphs
+  that they became and where those go. After HarfBuzz d639197ed529's
+  src/hb-buffer.h, hb-buffer.hh, hb-buffer.cc, hb-set-digest.hh and parts of
+  hb-ot-layout.hh, which Chromium 150 has. Copyright 1998-2004 David Turner and
+  Werner Lemberg, 2004-2015 Red Hat, Inc., Google, Inc. and others. Pascal
+  version copyright (c) 2026 telperion2025. MIT licence, see
+  licences/harfbuzz.txt.
+
+  What is different here:
+  - The functions for one glyph, such as _hb_glyph_info_is_mark, are methods of
+    THbGlyphInfo.
+  - Its two spare numbers have a name for each use, and it is not checked who
+    uses them.
+  - What Chromium doesn't use is left out: adding one buffer to another, writing
+    a buffer as text and reading it, comparing two, messages. }
+unit harfbuzz.buffer;
+
+{$mode delphi}{$H+}{$Q-}{$R-}{$pointermath on}
+
+interface
+
+uses harfbuzz.unicode;
+
+const
+  { of a glyph's mask, when all is done }
+  kHbUnsafeToBreak = 1;
+  kHbUnsafeToConcat = 2;
+  kHbSafeToInsertTatweel = 4;
+  kHbGlyphFlagsDefined = 7;
+
+  { THbGlyphInfo.GlyphProps: the first three are as in a lookup's flags }
+  kHbBaseGlyph = $02;
+  kHbLigature = $04;
+  kHbMark = $08;
+  kHbSubstituted = $10;
+  kHbLigated = $20;
+  kHbMultiplied = $40;
+  kHbPreserve = kHbSubstituted or kHbLigated or kHbMultiplied;
+
+  { THbGlyphInfo.UnicodeProps: the category, and these. Above them the
+    combining class of a mark, or the THbSpace of a space }
+  kHbCategoryMask = $1F;
+  kHbIgnorable = $20;
+  kHbHidden = $40;
+  kHbContinuation = $80;
+  kHbZwj = $100;
+  kHbZwnj = $200;
+  kHbVariationSelector = $400;
+
+type
+  { which clusters are put together: a cluster is the characters whose glyphs
+    cannot be told apart }
+  THbClusterLevel = (kHbMonotoneGraphemes, kHbMonotoneCharacters, kHbCharacters, kHbGraphemes);
+  THbContentType = (kHbNoContent, kHbUnicode, kHbGlyphs);
+
+  THbBufferFlag = (kHbBeginningOfText, kHbEndOfText, kHbPreserveDefaultIgnorables, kHbRemoveDefaultIgnorables,
+    kHbDoNotInsertDottedCircle, kHbProduceUnsafeToConcat, kHbProduceSafeToInsertTatweel);
+  THbBufferFlags = set of THbBufferFlag;
+
+  { what there is in the text, so that the rest need not be looked for }
+  THbScratchFlag = (kHbHasFractionSlash, kHbHasDefaultIgnorables, kHbHasSpaceFallback, kHbHasGposAttachment, kHbHasCgj,
+    kHbHasBrokenSyllable, kHbHasVariationSelectorFallback, kHbHasContinuations, kHbShaper0, kHbShaper1);
+  THbScratchFlags = set of THbScratchFlag;
+
+  { says quickly that something is not in a set }
+  THbDigest = record
+    Masks: array[0..2] of QWord;
+    procedure Clear; inline;
+    procedure Fill; inline;
+    procedure Add(G: LongWord); inline;
+    procedure AddRange(A, B: LongWord);
+    procedure AddDigest(const D: THbDigest); inline;
+    function MayHave(G: LongWord): Boolean; inline;
+    function MayIntersect(const D: THbDigest): Boolean; inline;
+  end;
+
+  PHbGlyphInfo = ^THbGlyphInfo;
+  THbGlyphInfo = packed record
+    { a character, later a glyph }
+    Codepoint: LongWord;
+    Mask: LongWord;
+    { where in the text the first of its characters is }
+    Cluster: LongWord;
+    case Byte of
+      0: (
+        GlyphProps: Word;
+        LigProps: Byte;
+        Syllable: Byte;
+        UnicodeProps: Word;
+        case Byte of
+          0: (
+            { two bytes for the shaper }
+            ShaperCategory: Byte;
+            ShaperAuxiliary: Byte
+          );
+          1: (ShaperWord: Word);
+      );
+      { while characters are taken apart and put together }
+      1: (NormalizerGlyph: LongWord);
+      2: (
+        { the same place, but not the props of the glyph }
+        Unused: LongWord;
+        Unused2: Word;
+      );
+  end;
+
+  THbGlyphInfoHelper = record helper for THbGlyphInfo
+    function Category: Byte; inline;
+    procedure SetCategory(Value: Byte); inline;
+    function IsUnicodeMark: Boolean; inline;
+    function CombiningClass: Byte; inline;
+    procedure SetCombiningClass(Value: Byte); inline;
+    function IsUnicodeSpace: Boolean; inline;
+    function SpaceFallback: THbSpace; inline;
+    procedure SetSpaceFallback(Value: THbSpace); inline;
+    function IsVariationSelector: Boolean; inline;
+    procedure SetVariationSelector(Customize: Boolean);
+    function IsDefaultIgnorable: Boolean; inline;
+    procedure ClearDefaultIgnorable; inline;
+    function IsHidden: Boolean; inline;
+    procedure Unhide; inline;
+    function IsContinuation: Boolean; inline;
+    procedure ClearContinuation; inline;
+    function IsUnicodeFormat: Boolean; inline;
+    function IsZwnj: Boolean; inline;
+    function IsZwj: Boolean; inline;
+
+    { which ligature it is, or belongs to, and as which component }
+    procedure SetLigPropsForLigature(LigId, Components: LongWord); inline;
+    procedure SetLigPropsForMark(LigId, Component: LongWord); inline;
+    procedure SetLigPropsForComponent(Component: LongWord); inline;
+    function LigId: LongWord; inline;
+    function LigComponent: LongWord; inline;
+    function LigComponentCount: LongWord; inline;
+    function LigatedInternally: Boolean; inline;
+
+    function IsBaseGlyph: Boolean; inline;
+    function IsLigature: Boolean; inline;
+    function IsMark: Boolean; inline;
+    function Substituted: Boolean; inline;
+    function Ligated: Boolean; inline;
+    function Multiplied: Boolean; inline;
+    function LigatedAndDidntMultiply: Boolean; inline;
+    procedure ClearLigatedAndMultiplied; inline;
+    procedure ClearSubstituted; inline;
+  end;
+
+  PHbGlyphPosition = ^THbGlyphPosition;
+  THbGlyphPosition = packed record
+    XAdvance, YAdvance, XOffset, YOffset: LongInt;
+    { while glyphs are placed: how far away the one is that it goes with, and how }
+    AttachChain: SmallInt;
+    AttachType: Byte;
+    Unused: Byte;
+  end;
+
+  { whether B belongs to the same group as A, which is before it }
+  THbGroupFunction = function(const A, B: THbGlyphInfo): Boolean;
+  THbCompareFunction = function(const A, B: THbGlyphInfo): LongInt;
+  THbFilterFunction = function(const Info: THbGlyphInfo): Boolean;
+
+  THarfBuzzBuffer = class
+  public const
+    kContextLength = 5;
+  private
+    FPos: PHbGlyphPosition;
+    FAllocated: LongInt;
+    function Enlarge(Size: LongInt): Boolean;
+    function ShiftForward(Count: LongInt): Boolean;
+    procedure MergeClustersImpl(Start, End_: LongInt);
+    procedure MergeOutClustersImpl(Start, End_: LongInt);
+    procedure SetInfoFlags(Infos: PHbGlyphInfo; Start, End_: LongInt; Cluster, Flags: LongWord);
+    function FindMinCluster(Infos: PHbGlyphInfo; Start, End_: LongInt; Cluster: LongWord): LongWord;
+    procedure SetGlyphFlags(Flags: LongWord; Start, End_: LongInt; Interior, FromOutBuffer: Boolean);
+    function GetCur(I: LongInt): PHbGlyphInfo; inline;
+  public
+    Flags: THbBufferFlags;
+    ClusterLevel: THbClusterLevel;
+    { what becomes of an invisible character: this glyph, or 0 for a space }
+    Invisible: LongWord;
+    NotFound: LongWord;
+    { $FFFFFFFF: variation selectors that the font doesn't know are left out }
+    NotFoundVariationSelector: LongWord;
+    ContentType: THbContentType;
+    Direction: THbDirection;
+    Script: THbScript;
+    Language: RawByteString;
+
+    { False: there was no memory, or too much work }
+    Successful: Boolean;
+    HaveOutput, HavePositions: Boolean;
+    { glyphs are read from Info at Idx and written to OutInfo at OutLen. The two
+      are the same memory as long as no more was written than read }
+    Idx, Len, OutLen: LongInt;
+    Info, OutInfo: PHbGlyphInfo;
+    { what is before the text, backwards, and after it }
+    Context: array[0..1, 0..kContextLength - 1] of LongWord;
+    ContextLen: array[0..1] of LongInt;
+    Digest: THbDigest;
+    Serial: Byte;
+    RandomState: LongWord;
+    Scratch: THbScratchFlags;
+    MaxLen, MaxOps: LongInt;
+
+    constructor Create;
+    destructor Destroy; override;
+    { as new; ClearContents keeps the settings }
+    procedure Reset;
+    procedure ClearContents;
+    { the limits of the work for this text }
+    procedure Enter;
+    procedure Leave;
+
+    procedure Add(Codepoint, Cluster: LongWord);
+    { the characters from Start on, Count of them; those around them are the context }
+    procedure AddUtf16(Text: PWideChar; Length_, Start, Count: LongInt);
+    procedure AddLatin1(Text: PByte; Length_, Start, Count: LongInt);
+    procedure GuessSegmentProperties;
+
+    function Ensure(Size: LongInt): Boolean; inline;
+    function MakeRoomFor(CountIn, CountOut: LongInt): Boolean;
+    procedure ClearOutput;
+    procedure ClearPositions;
+    { what was written becomes what is read }
+    function Sync: Boolean;
+    function SyncSoFar: LongInt;
+    { go to where I glyphs have been written }
+    function MoveTo(I: LongInt): Boolean;
+    function BacktrackLen: LongInt; inline;
+    function LookaheadLen: LongInt; inline;
+    function NextSerial: Byte;
+    function AllocateLigId: Byte;
+
+    function ReplaceGlyphs(CountIn, CountOut: LongInt; Glyphs: PLongWord): Boolean;
+    function ReplaceGlyph(Glyph: LongWord): Boolean; inline;
+    function OutputGlyph(Glyph: LongWord): Boolean; inline;
+    function OutputInfo(const Item: THbGlyphInfo): Boolean;
+    function NextGlyph: Boolean;
+    function NextGlyphs(N: LongInt): Boolean;
+    procedure SkipGlyph; inline;
+    procedure DeleteGlyph;
+    procedure DeleteGlyphsInPlace(Filter: THbFilterFunction);
+
+    procedure ResetMasks(Mask: LongWord);
+    procedure AddMasks(Mask: LongWord);
+    procedure SetMasks(Value, Mask, ClusterStart, ClusterEnd: LongWord);
+
+    procedure ReverseRange(Start, End_: LongInt);
+    procedure Reverse;
+    { the groups in the other order, but each the same in itself }
+    procedure ReverseGroups(Group: THbGroupFunction; MergeClusters_: Boolean = False);
+    procedure ReverseClusters;
+    function GroupEnd(Start: LongInt; Group: THbGroupFunction): LongInt;
+    function GraphemeEnd(Start: LongInt): LongInt;
+    function ClusterEnd(Start: LongInt): LongInt;
+    function SyllableEnd(Start: LongInt): LongInt;
+    procedure Sort(Start, End_: LongInt; Compare: THbCompareFunction);
+
+    procedure MergeClusters(Start, End_: LongInt);
+    procedure MergeGraphemeClusters(Start, End_: LongInt);
+    procedure MergeOutClusters(Start, End_: LongInt);
+    procedure MergeOutGraphemeClusters(Start, End_: LongInt);
+    procedure UnsafeToBreak(Start: LongInt = 0; End_: LongInt = MaxInt);
+    procedure SafeToInsertTatweel(Start: LongInt = 0; End_: LongInt = MaxInt);
+    procedure UnsafeToConcat(Start: LongInt = 0; End_: LongInt = MaxInt);
+    procedure UnsafeToBreakFromOutBuffer(Start: LongInt; End_: LongInt = MaxInt);
+    procedure UnsafeToConcatFromOutBuffer(Start: LongInt; End_: LongInt = MaxInt);
+    procedure ClearGlyphFlags(Mask: LongWord);
+
+    { UnicodeProps of Item, from its character }
+    procedure SetUnicodeProps(var Item: THbGlyphInfo);
+    procedure SetContinuation(var Item: THbGlyphInfo); inline;
+    procedure UpdateDigest;
+    { only once there are positions }
+    property Pos: PHbGlyphPosition read FPos;
+    { the one to be read, and those after it }
+    property Cur[I: LongInt]: PHbGlyphInfo read GetCur;
+  end;
+
+function HbGraphemeGroup(const A, B: THbGlyphInfo): Boolean;
+
+implementation
+
+uses icu.uchar, icu.uscript;
+
+const
+  kMaxLenFactor = 256;
+  kMaxLenMin = 65536;
+  kMaxLenDefault = $3FFFFFFF;
+  kMaxOpsFactor = 4096;
+  kMaxOpsMin = 65536;
+  kMaxOpsDefault = $1FFFFFFF;
+
+  kIsLigBase = $10;
+  kInfoSize = SizeOf(THbGlyphInfo);
+
+{$if SizeOf(THbGlyphInfo) <> SizeOf(THbGlyphPosition)}
+  {$error they share memory}
+{$endif}
+
+{ THbDigest }
+
+procedure THbDigest.Clear;
+begin
+  Masks[0] := 0;
+  Masks[1] := 0;
+  Masks[2] := 0;
+end;
+
+procedure THbDigest.Fill;
+begin
+  Masks[0] := QWord(-1);
+  Masks[1] := QWord(-1);
+  Masks[2] := QWord(-1);
+end;
+
+procedure THbDigest.Add(G: LongWord);
+begin
+  Masks[0] := Masks[0] or QWord(1) shl (G shr 4 and 63);
+  Masks[1] := Masks[1] or QWord(1) shl (G and 63);
+  Masks[2] := Masks[2] or QWord(1) shl (G shr 6 and 63);
+end;
+
+procedure THbDigest.AddRange(A, B: LongWord);
+const Shifts: array[0..2] of Byte = (4, 0, 6);
+var I: LongInt; MA, MB: QWord;
+begin
+  for I := 0 to 2 do
+    if B shr Shifts[I] - A shr Shifts[I] >= 63 then Masks[I] := QWord(-1)
+    else begin
+      MA := QWord(1) shl (A shr Shifts[I] and 63);
+      MB := QWord(1) shl (B shr Shifts[I] and 63);
+      Masks[I] := Masks[I] or (MB + (MB - MA) - Ord(MB < MA));
+    end;
+end;
+
+procedure THbDigest.AddDigest(const D: THbDigest);
+begin
+  Masks[0] := Masks[0] or D.Masks[0];
+  Masks[1] := Masks[1] or D.Masks[1];
+  Masks[2] := Masks[2] or D.Masks[2];
+end;
+
+function THbDigest.MayHave(G: LongWord): Boolean;
+begin
+  Result := (Masks[0] shr (G shr 4 and 63)) and (Masks[1] shr (G and 63)) and (Masks[2] shr (G shr 6 and 63)) and 1 <>
+    0;
+end;
+
+function THbDigest.MayIntersect(const D: THbDigest): Boolean;
+begin
+  Result := (Masks[0] and D.Masks[0] <> 0) and (Masks[1] and D.Masks[1] <> 0) and (Masks[2] and D.Masks[2] <> 0);
+end;
+
+{ THbGlyphInfo }
+
+function THbGlyphInfoHelper.Category: Byte;
+begin
+  Result := UnicodeProps and kHbCategoryMask;
+end;
+
+procedure THbGlyphInfoHelper.SetCategory(Value: Byte);
+begin
+  UnicodeProps := Value or UnicodeProps and ($FF and not kHbCategoryMask);
+end;
+
+function THbGlyphInfoHelper.IsUnicodeMark: Boolean;
+begin
+  Result := IsMarkCategory(TCharCategory(Category));
+end;
+
+function THbGlyphInfoHelper.CombiningClass: Byte;
+begin
+  if IsUnicodeMark then Result := UnicodeProps shr 8 else Result := 0;
+end;
+
+procedure THbGlyphInfoHelper.SetCombiningClass(Value: Byte);
+begin
+  if IsUnicodeMark then UnicodeProps := Value shl 8 or UnicodeProps and $FF;
+end;
+
+function THbGlyphInfoHelper.IsUnicodeSpace: Boolean;
+begin
+  Result := Category = Ord(TCharCategory.SpaceSeparator);
+end;
+
+function THbGlyphInfoHelper.SpaceFallback: THbSpace;
+begin
+  if IsUnicodeSpace then Result := THbSpace(UnicodeProps shr 8) else Result := kNotSpace;
+end;
+
+procedure THbGlyphInfoHelper.SetSpaceFallback(Value: THbSpace);
+begin
+  if IsUnicodeSpace then UnicodeProps := Ord(Value) shl 8 or UnicodeProps and $FF;
+end;
+
+function THbGlyphInfoHelper.IsVariationSelector: Boolean;
+begin
+  Result := IsUnicodeFormat and (UnicodeProps and kHbVariationSelector <> 0);
+end;
+
+procedure THbGlyphInfoHelper.SetVariationSelector(Customize: Boolean);
+begin
+  if Customize then
+  begin
+    SetCategory(Ord(TCharCategory.FormatChar));
+    UnicodeProps := UnicodeProps or kHbVariationSelector;
+  end
+  else
+    { it was a mark before }
+    SetCategory(Ord(TCharCategory.NonSpacingMark));
+end;
+
+function THbGlyphInfoHelper.IsDefaultIgnorable: Boolean;
+begin
+  Result := (UnicodeProps and kHbIgnorable <> 0) and not Substituted;
+end;
+
+procedure THbGlyphInfoHelper.ClearDefaultIgnorable;
+begin
+  UnicodeProps := UnicodeProps and not kHbIgnorable;
+end;
+
+function THbGlyphInfoHelper.IsHidden: Boolean;
+begin
+  Result := UnicodeProps and kHbHidden <> 0;
+end;
+
+procedure THbGlyphInfoHelper.Unhide;
+begin
+  UnicodeProps := UnicodeProps and not kHbHidden;
+end;
+
+function THbGlyphInfoHelper.IsContinuation: Boolean;
+begin
+  Result := UnicodeProps and kHbContinuation <> 0;
+end;
+
+procedure THbGlyphInfoHelper.ClearContinuation;
+begin
+  UnicodeProps := UnicodeProps and not kHbContinuation;
+end;
+
+function THbGlyphInfoHelper.IsUnicodeFormat: Boolean;
+begin
+  Result := Category = Ord(TCharCategory.FormatChar);
+end;
+
+function THbGlyphInfoHelper.IsZwnj: Boolean;
+begin
+  Result := IsUnicodeFormat and (UnicodeProps and kHbZwnj <> 0);
+end;
+
+function THbGlyphInfoHelper.IsZwj: Boolean;
+begin
+  Result := IsUnicodeFormat and (UnicodeProps and kHbZwj <> 0);
+end;
+
+procedure THbGlyphInfoHelper.SetLigPropsForLigature(LigId, Components: LongWord);
+begin
+  LigProps := LigId shl 5 or kIsLigBase or Components and $F;
+end;
+
+procedure THbGlyphInfoHelper.SetLigPropsForMark(LigId, Component: LongWord);
+begin
+  LigProps := LigId shl 5 or Component and $F;
+end;
+
+procedure THbGlyphInfoHelper.SetLigPropsForComponent(Component: LongWord);
+begin
+  SetLigPropsForMark(0, Component);
+end;
+
+function THbGlyphInfoHelper.LigId: LongWord;
+begin
+  Result := LigProps shr 5;
+end;
+
+function THbGlyphInfoHelper.LigatedInternally: Boolean;
+begin
+  Result := LigProps and kIsLigBase <> 0;
+end;
+
+function THbGlyphInfoHelper.LigComponent: LongWord;
+begin
+  if LigatedInternally then Result := 0 else Result := LigProps and $F;
+end;
+
+function THbGlyphInfoHelper.LigComponentCount: LongWord;
+begin
+  if IsLigature and LigatedInternally then Result := LigProps and $F else Result := 1;
+end;
+
+function THbGlyphInfoHelper.IsBaseGlyph: Boolean;
+begin
+  Result := GlyphProps and kHbBaseGlyph <> 0;
+end;
+
+function THbGlyphInfoHelper.IsLigature: Boolean;
+begin
+  Result := GlyphProps and kHbLigature <> 0;
+end;
+
+function THbGlyphInfoHelper.IsMark: Boolean;
+begin
+  Result := GlyphProps and kHbMark <> 0;
+end;
+
+function THbGlyphInfoHelper.Substituted: Boolean;
+begin
+  Result := GlyphProps and kHbSubstituted <> 0;
+end;
+
+function THbGlyphInfoHelper.Ligated: Boolean;
+begin
+  Result := GlyphProps and kHbLigated <> 0;
+end;
+
+function THbGlyphInfoHelper.Multiplied: Boolean;
+begin
+  Result := GlyphProps and kHbMultiplied <> 0;
+end;
+
+function THbGlyphInfoHelper.LigatedAndDidntMultiply: Boolean;
+begin
+  Result := GlyphProps and (kHbLigated or kHbMultiplied) = kHbLigated;
+end;
+
+procedure THbGlyphInfoHelper.ClearLigatedAndMultiplied;
+begin
+  GlyphProps := GlyphProps and not (kHbLigated or kHbMultiplied);
+end;
+
+procedure THbGlyphInfoHelper.ClearSubstituted;
+begin
+  GlyphProps := GlyphProps and not kHbSubstituted;
+end;
+
+function HbGraphemeGroup(const A, B: THbGlyphInfo): Boolean;
+begin
+  Result := B.IsContinuation;
+end;
+
+function ClusterGroup(const A, B: THbGlyphInfo): Boolean;
+begin
+  Result := A.Cluster = B.Cluster;
+end;
+
+function SyllableGroup(const A, B: THbGlyphInfo): Boolean;
+begin
+  Result := A.Syllable = B.Syllable;
+end;
+
+{ THarfBuzzBuffer }
+
+constructor THarfBuzzBuffer.Create;
+begin
+  MaxLen := kMaxLenDefault;
+  MaxOps := kMaxOpsDefault;
+  Reset;
+end;
+
+destructor THarfBuzzBuffer.Destroy;
+begin
+  FreeMem(Info);
+  FreeMem(FPos);
+  inherited;
+end;
+
+procedure THarfBuzzBuffer.Reset;
+begin
+  Flags := [];
+  ClusterLevel := kHbMonotoneGraphemes;
+  Invisible := 0;
+  NotFound := 0;
+  NotFoundVariationSelector := $FFFFFFFF;
+  ClearContents;
+end;
+
+procedure THarfBuzzBuffer.ClearContents;
+begin
+  ContentType := kHbNoContent;
+  Direction := kHbInvalidDirection;
+  Script := kHbInvalidScript;
+  Language := '';
+  Successful := True;
+  HaveOutput := False;
+  HavePositions := False;
+  Idx := 0;
+  Len := 0;
+  OutLen := 0;
+  OutInfo := Info;
+  ContextLen[0] := 0;
+  ContextLen[1] := 0;
+  Serial := 0;
+  RandomState := 1;
+  Scratch := [];
+end;
+
+procedure THarfBuzzBuffer.Enter;
+begin
+  Serial := 0;
+  Scratch := [];
+  if Len <= MaxInt div kMaxLenFactor then
+  begin
+    MaxLen := Len * kMaxLenFactor;
+    if MaxLen < kMaxLenMin then MaxLen := kMaxLenMin;
+  end;
+  if Len <= MaxInt div kMaxOpsFactor then
+  begin
+    MaxOps := Len * kMaxOpsFactor;
+    if MaxOps < kMaxOpsMin then MaxOps := kMaxOpsMin;
+  end;
+end;
+
+procedure THarfBuzzBuffer.Leave;
+begin
+  MaxLen := kMaxLenDefault;
+  MaxOps := kMaxOpsDefault;
+  Serial := 0;
+end;
+
+function THarfBuzzBuffer.Enlarge(Size: LongInt): Boolean;
+var Separate: Boolean; N: Int64;
+begin
+  if (Size > MaxLen) or not Successful then
+  begin
+    Successful := False;
+    Exit(False);
+  end;
+  Separate := OutInfo <> Info;
+  N := FAllocated;
+  while Size >= N do Inc(N, N shr 1 + 32);
+  ReallocMem(FPos, N * kInfoSize);
+  ReallocMem(Info, N * kInfoSize);
+  if Separate then OutInfo := PHbGlyphInfo(FPos) else OutInfo := Info;
+  FAllocated := N;
+  Result := True;
+end;
+
+function THarfBuzzBuffer.Ensure(Size: LongInt): Boolean;
+begin
+  Result := (Size = 0) or (Size < FAllocated) or Enlarge(Size);
+end;
+
+{ If more is written than read, it goes to the memory of the positions }
+function THarfBuzzBuffer.MakeRoomFor(CountIn, CountOut: LongInt): Boolean;
+begin
+  if not Ensure(OutLen + CountOut) then Exit(False);
+  if (OutInfo = Info) and (OutLen + CountOut > Idx + CountIn) then
+  begin
+    Assert(HaveOutput);
+    OutInfo := PHbGlyphInfo(FPos);
+    Move(Info^, OutInfo^, OutLen * kInfoSize);
+  end;
+  Result := True;
+end;
+
+function THarfBuzzBuffer.ShiftForward(Count: LongInt): Boolean;
+begin
+  Assert(HaveOutput);
+  if not Ensure(Len + Count) then Exit(False);
+  Dec(MaxOps, Len - Idx);
+  if MaxOps < 0 then
+  begin
+    Successful := False;
+    Exit(False);
+  end;
+  Move(Info[Idx], Info[Idx + Count], (Len - Idx) * kInfoSize);
+  if Idx + Count > Len then FillChar(Info[Len], (Idx + Count - Len) * kInfoSize, 0);
+  Inc(Len, Count);
+  Inc(Idx, Count);
+  Result := True;
+end;
+
+procedure THarfBuzzBuffer.Add(Codepoint, Cluster: LongWord);
+begin
+  if not Ensure(Len + 1) then Exit;
+  FillChar(Info[Len], kInfoSize, 0);
+  Info[Len].Codepoint := Codepoint;
+  Info[Len].Cluster := Cluster;
+  Inc(Len);
+  ContextLen[1] := 0;
+  ContentType := kHbUnicode;
+end;
+
+{ half a pair of surrogates becomes U+FFFD }
+function ReadUtf16(Text: PWideChar; var I: LongInt; End_: LongInt): LongWord;
+begin
+  Result := Ord(Text[I]);
+  Inc(I);
+  if (Result < $D800) or (Result > $DFFF) then Exit;
+  if (Result < $DC00) and (I < End_) and (Ord(Text[I]) and $FC00 = $DC00) then
+  begin
+    Result := (Result - $D800) shl 10 + (Ord(Text[I]) - $DC00) + $10000;
+    Inc(I);
+  end
+  else
+    Result := $FFFD;
+end;
+
+function ReadUtf16Backwards(Text: PWideChar; var I: LongInt): LongWord;
+begin
+  Dec(I);
+  Result := Ord(Text[I]);
+  if (Result < $D800) or (Result > $DFFF) then Exit;
+  if (Result >= $DC00) and (I > 0) and (Ord(Text[I - 1]) and $FC00 = $D800) then
+  begin
+    Dec(I);
+    Result := (Ord(Text[I]) - $D800) shl 10 + (Result - $DC00) + $10000;
+  end
+  else
+    Result := $FFFD;
+end;
+
+procedure THarfBuzzBuffer.AddUtf16(Text: PWideChar; Length_, Start, Count: LongInt);
+var I, From, End_: LongInt; C: LongWord;
+begin
+  if not Ensure(Len + Count div 2) then Exit;
+  if (Len = 0) and (Start > 0) then
+  begin
+    ContextLen[0] := 0;
+    I := Start;
+    while (I > 0) and (ContextLen[0] < kContextLength) do
+    begin
+      Context[0, ContextLen[0]] := ReadUtf16Backwards(Text, I);
+      Inc(ContextLen[0]);
+    end;
+  end;
+  I := Start;
+  End_ := Start + Count;
+  while I < End_ do
+  begin
+    From := I;
+    C := ReadUtf16(Text, I, End_);
+    Add(C, From);
+  end;
+  ContextLen[1] := 0;
+  while (I < Length_) and (ContextLen[1] < kContextLength) do
+  begin
+    Context[1, ContextLen[1]] := ReadUtf16(Text, I, Length_);
+    Inc(ContextLen[1]);
+  end;
+  ContentType := kHbUnicode;
+end;
+
+procedure THarfBuzzBuffer.AddLatin1(Text: PByte; Length_, Start, Count: LongInt);
+var I: LongInt;
+begin
+  if not Ensure(Len + Count) then Exit;
+  if (Len = 0) and (Start > 0) then
+  begin
+    ContextLen[0] := 0;
+    while (Start - ContextLen[0] > 0) and (ContextLen[0] < kContextLength) do
+    begin
+      Context[0, ContextLen[0]] := Text[Start - ContextLen[0] - 1];
+      Inc(ContextLen[0]);
+    end;
+  end;
+  for I := Start to Start + Count - 1 do Add(Text[I], I);
+  ContextLen[1] := 0;
+  I := Start + Count;
+  while (I < Length_) and (ContextLen[1] < kContextLength) do
+  begin
+    Context[1, ContextLen[1]] := Text[I];
+    Inc(ContextLen[1]);
+    Inc(I);
+  end;
+  ContentType := kHbUnicode;
+end;
+
+procedure THarfBuzzBuffer.GuessSegmentProperties;
+var I: LongInt; S: THbScript;
+begin
+  if Script = kHbInvalidScript then
+    for I := 0 to Len - 1 do
+    begin
+      S := HbScriptOf(uscript_getScript(Info[I].Codepoint));
+      if (S = kHbCommonScript) or (S = kHbInheritedScript) or (S = kHbUnknownScript) then Continue;
+      Script := S;
+      Break;
+    end;
+  if Direction = kHbInvalidDirection then
+  begin
+    Direction := HbHorizontalDirection(Script);
+    if Direction = kHbInvalidDirection then Direction := kHbLtr;
+  end;
+end;
+
+procedure THarfBuzzBuffer.ClearOutput;
+begin
+  HaveOutput := True;
+  HavePositions := False;
+  Idx := 0;
+  OutLen := 0;
+  OutInfo := Info;
+end;
+
+procedure THarfBuzzBuffer.ClearPositions;
+begin
+  HaveOutput := False;
+  HavePositions := True;
+  OutLen := 0;
+  OutInfo := Info;
+  if Len > 0 then FillChar(FPos^, Len * kInfoSize, 0);
+end;
+
+function THarfBuzzBuffer.Sync: Boolean;
+begin
+  Assert(HaveOutput);
+  Result := Successful and NextGlyphs(Len - Idx);
+  if Result then
+  begin
+    if OutInfo <> Info then
+    begin
+      FPos := PHbGlyphPosition(Info);
+      Info := OutInfo;
+    end;
+    Len := OutLen;
+  end;
+  HaveOutput := False;
+  OutLen := 0;
+  OutInfo := Info;
+  Idx := 0;
+end;
+
+function THarfBuzzBuffer.SyncSoFar: LongInt;
+var HadOutput: Boolean; OutI, I, OldIdx: LongInt;
+begin
+  HadOutput := HaveOutput;
+  OutI := OutLen;
+  I := Idx;
+  OldIdx := Idx;
+  if Sync then Idx := OutI else Idx := I;
+  if HadOutput then
+  begin
+    HaveOutput := True;
+    OutLen := Idx;
+  end;
+  Result := Idx - OldIdx;
+end;
+
+function THarfBuzzBuffer.MoveTo(I: LongInt): Boolean;
+var Count: LongInt;
+begin
+  if not HaveOutput then
+  begin
+    Assert(I <= Len);
+    Idx := I;
+    Exit(True);
+  end;
+  if not Successful then Exit(False);
+  Assert(I <= OutLen + (Len - Idx));
+  if OutLen < I then
+  begin
+    Count := I - OutLen;
+    if not MakeRoomFor(Count, Count) then Exit(False);
+    Move(Info[Idx], OutInfo[OutLen], Count * kInfoSize);
+    Inc(Idx, Count);
+    Inc(OutLen, Count);
+  end
+  else if OutLen > I then
+  begin
+    { back: what was written is to be read again }
+    Count := OutLen - I;
+    if (Idx < Count) and not ShiftForward(Count - Idx) then Exit(False);
+    Dec(Idx, Count);
+    Dec(OutLen, Count);
+    Move(OutInfo[OutLen], Info[Idx], Count * kInfoSize);
+  end;
+  Result := True;
+end;
+
+function THarfBuzzBuffer.BacktrackLen: LongInt;
+begin
+  if HaveOutput then Result := OutLen else Result := Idx;
+end;
+
+function THarfBuzzBuffer.LookaheadLen: LongInt;
+begin
+  Result := Len - Idx;
+end;
+
+function THarfBuzzBuffer.GetCur(I: LongInt): PHbGlyphInfo;
+begin
+  Result := @Info[Idx + I];
+end;
+
+function THarfBuzzBuffer.NextSerial: Byte;
+begin
+  Inc(Serial);
+  if Serial = 0 then Inc(Serial);
+  Result := Serial;
+end;
+
+function THarfBuzzBuffer.AllocateLigId: Byte;
+begin
+  repeat
+    Result := NextSerial and 7;
+  until Result <> 0;
+end;
+
+function THarfBuzzBuffer.ReplaceGlyphs(CountIn, CountOut: LongInt; Glyphs: PLongWord): Boolean;
+var Orig: THbGlyphInfo; I: LongInt;
+begin
+  if not MakeRoomFor(CountIn, CountOut) then Exit(False);
+  Assert(Idx + CountIn <= Len);
+  MergeClusters(Idx, Idx + CountIn);
+  if Idx < Len then Orig := Info[Idx]
+  else if OutLen > 0 then Orig := OutInfo[OutLen - 1]
+  else Orig := OutInfo[0];
+  for I := 0 to CountOut - 1 do
+  begin
+    OutInfo[OutLen + I] := Orig;
+    OutInfo[OutLen + I].Codepoint := Glyphs[I];
+  end;
+  Inc(Idx, CountIn);
+  Inc(OutLen, CountOut);
+  Result := True;
+end;
+
+function THarfBuzzBuffer.ReplaceGlyph(Glyph: LongWord): Boolean;
+begin
+  Result := ReplaceGlyphs(1, 1, @Glyph);
+end;
+
+function THarfBuzzBuffer.OutputGlyph(Glyph: LongWord): Boolean;
+begin
+  Result := ReplaceGlyphs(0, 1, @Glyph);
+end;
+
+function THarfBuzzBuffer.OutputInfo(const Item: THbGlyphInfo): Boolean;
+var Copy: THbGlyphInfo;
+begin
+  { it may be in the memory that moves }
+  Copy := Item;
+  if not MakeRoomFor(0, 1) then Exit(False);
+  OutInfo[OutLen] := Copy;
+  Inc(OutLen);
+  Result := True;
+end;
+
+function THarfBuzzBuffer.NextGlyph: Boolean;
+begin
+  if HaveOutput then
+  begin
+    if (OutInfo <> Info) or (OutLen <> Idx) then
+    begin
+      if not Ensure(OutLen + 1) then Exit(False);
+      OutInfo[OutLen] := Info[Idx];
+    end;
+    Inc(OutLen);
+  end;
+  Inc(Idx);
+  Result := True;
+end;
+
+function THarfBuzzBuffer.NextGlyphs(N: LongInt): Boolean;
+begin
+  if HaveOutput then
+  begin
+    if (OutInfo <> Info) or (OutLen <> Idx) then
+    begin
+      if not Ensure(OutLen + N) then Exit(False);
+      Move(Info[Idx], OutInfo[OutLen], N * kInfoSize);
+    end;
+    Inc(OutLen, N);
+  end;
+  Inc(Idx, N);
+  Result := True;
+end;
+
+procedure THarfBuzzBuffer.SkipGlyph;
+begin
+  Inc(Idx);
+end;
+
+procedure SetCluster(var Item: THbGlyphInfo; Cluster: LongWord; Mask: LongWord = 0); inline;
+begin
+  if Item.Cluster <> Cluster then
+    Item.Mask := Item.Mask and not LongWord(kHbGlyphFlagsDefined) or Mask and kHbGlyphFlagsDefined;
+  Item.Cluster := Cluster;
+end;
+
+{ Its cluster must not be lost: it goes to the one before or after it }
+procedure THarfBuzzBuffer.DeleteGlyph;
+var Cluster, OldCluster, Mask: LongWord; I: LongInt;
+begin
+  Cluster := Info[Idx].Cluster;
+  if ((Idx + 1 < Len) and (Cluster = Info[Idx + 1].Cluster)) or
+    ((OutLen > 0) and (Cluster = OutInfo[OutLen - 1].Cluster)) then
+  begin
+    { others have it too }
+  end
+  else if OutLen > 0 then
+  begin
+    if Cluster < OutInfo[OutLen - 1].Cluster then
+    begin
+      Mask := Info[Idx].Mask;
+      OldCluster := OutInfo[OutLen - 1].Cluster;
+      I := OutLen;
+      while (I > 0) and (OutInfo[I - 1].Cluster = OldCluster) do
+      begin
+        SetCluster(OutInfo[I - 1], Cluster, Mask);
+        Dec(I);
+      end;
+    end;
+  end
+  else if Idx + 1 < Len then
+    MergeClusters(Idx, Idx + 2);
+  SkipGlyph;
+end;
+
+procedure THarfBuzzBuffer.DeleteGlyphsInPlace(Filter: THbFilterFunction);
+var I, J, K, Count: LongInt; Cluster, OldCluster, Mask: LongWord;
+begin
+  J := 0;
+  Count := Len;
+  for I := 0 to Count - 1 do
+  begin
+    if Filter(Info[I]) then
+    begin
+      Cluster := Info[I].Cluster;
+      if (I + 1 < Count) and (Cluster = Info[I + 1].Cluster) then Continue;
+      if J > 0 then
+      begin
+        if Cluster < Info[J - 1].Cluster then
+        begin
+          Mask := Info[I].Mask;
+          OldCluster := Info[J - 1].Cluster;
+          K := J;
+          while (K > 0) and (Info[K - 1].Cluster = OldCluster) do
+          begin
+            SetCluster(Info[K - 1], Cluster, Mask);
+            Dec(K);
+          end;
+        end;
+        Continue;
+      end;
+      if I + 1 < Count then MergeClusters(I, I + 2);
+      Continue;
+    end;
+    if J <> I then
+    begin
+      Info[J] := Info[I];
+      FPos[J] := FPos[I];
+    end;
+    Inc(J);
+  end;
+  Len := J;
+end;
+
+procedure THarfBuzzBuffer.ResetMasks(Mask: LongWord);
+var I: LongInt;
+begin
+  for I := 0 to Len - 1 do Info[I].Mask := Mask;
+end;
+
+procedure THarfBuzzBuffer.AddMasks(Mask: LongWord);
+var I: LongInt;
+begin
+  for I := 0 to Len - 1 do Info[I].Mask := Info[I].Mask or Mask;
+end;
+
+procedure THarfBuzzBuffer.SetMasks(Value, Mask, ClusterStart, ClusterEnd: LongWord);
+var I: LongInt;
+begin
+  if Mask = 0 then Exit;
+  Value := Value and Mask;
+  Dec(MaxOps, Len);
+  if MaxOps < 0 then Successful := False;
+  for I := 0 to Len - 1 do
+    if (ClusterStart <= Info[I].Cluster) and ((Info[I].Cluster < ClusterEnd) or (ClusterEnd = $FFFFFFFF)) then
+      Info[I].Mask := Info[I].Mask and not Mask or Value;
+end;
+
+procedure THarfBuzzBuffer.ReverseRange(Start, End_: LongInt);
+var I, J: LongInt; T: THbGlyphInfo; P: THbGlyphPosition;
+begin
+  if End_ - Start < 2 then Exit;
+  I := Start;
+  J := End_ - 1;
+  while I < J do
+  begin
+    T := Info[I];
+    Info[I] := Info[J];
+    Info[J] := T;
+    if HavePositions then
+    begin
+      P := FPos[I];
+      FPos[I] := FPos[J];
+      FPos[J] := P;
+    end;
+    Inc(I);
+    Dec(J);
+  end;
+end;
+
+procedure THarfBuzzBuffer.Reverse;
+begin
+  ReverseRange(0, Len);
+end;
+
+procedure THarfBuzzBuffer.ReverseGroups(Group: THbGroupFunction; MergeClusters_: Boolean);
+var Start, End_: LongInt;
+begin
+  Start := 0;
+  while Start < Len do
+  begin
+    End_ := GroupEnd(Start, Group);
+    if MergeClusters_ then MergeClusters(Start, End_);
+    ReverseRange(Start, End_);
+    Start := End_;
+  end;
+  Reverse;
+end;
+
+procedure THarfBuzzBuffer.ReverseClusters;
+begin
+  ReverseGroups(ClusterGroup);
+end;
+
+function THarfBuzzBuffer.GroupEnd(Start: LongInt; Group: THbGroupFunction): LongInt;
+begin
+  Result := Start + 1;
+  while (Result < Len) and Group(Info[Result - 1], Info[Result]) do Inc(Result);
+end;
+
+function THarfBuzzBuffer.GraphemeEnd(Start: LongInt): LongInt;
+begin
+  Result := GroupEnd(Start, HbGraphemeGroup);
+end;
+
+function THarfBuzzBuffer.ClusterEnd(Start: LongInt): LongInt;
+begin
+  Result := GroupEnd(Start, ClusterGroup);
+end;
+
+function THarfBuzzBuffer.SyllableEnd(Start: LongInt): LongInt;
+begin
+  Result := GroupEnd(Start, SyllableGroup);
+end;
+
+procedure THarfBuzzBuffer.Sort(Start, End_: LongInt; Compare: THbCompareFunction);
+var I, J: LongInt; T: THbGlyphInfo;
+begin
+  Assert(not HavePositions);
+  for I := Start + 1 to End_ - 1 do
+  begin
+    J := I;
+    while (J > Start) and (Compare(Info[J - 1], Info[I]) > 0) do Dec(J);
+    if I = J then Continue;
+    MergeClusters(J, I + 1);
+    T := Info[I];
+    Move(Info[J], Info[J + 1], (I - J) * kInfoSize);
+    Info[J] := T;
+  end;
+end;
+
+procedure THarfBuzzBuffer.MergeClusters(Start, End_: LongInt);
+begin
+  if End_ - Start < 2 then Exit;
+  if ClusterLevel in [kHbMonotoneGraphemes, kHbMonotoneCharacters] then MergeClustersImpl(Start, End_)
+  else UnsafeToBreak(Start, End_);
+end;
+
+procedure THarfBuzzBuffer.MergeGraphemeClusters(Start, End_: LongInt);
+begin
+  if End_ - Start < 2 then Exit;
+  if ClusterLevel in [kHbMonotoneGraphemes, kHbGraphemes] then MergeClustersImpl(Start, End_)
+  else UnsafeToBreak(Start, End_);
+end;
+
+procedure THarfBuzzBuffer.MergeOutClusters(Start, End_: LongInt);
+begin
+  if End_ - Start < 2 then Exit;
+  if ClusterLevel in [kHbMonotoneGraphemes, kHbMonotoneCharacters] then MergeOutClustersImpl(Start, End_);
+end;
+
+procedure THarfBuzzBuffer.MergeOutGraphemeClusters(Start, End_: LongInt);
+begin
+  if End_ - Start < 2 then Exit;
+  if ClusterLevel in [kHbMonotoneGraphemes, kHbGraphemes] then MergeOutClustersImpl(Start, End_);
+end;
+
+procedure THarfBuzzBuffer.MergeClustersImpl(Start, End_: LongInt);
+var Cluster, Old: LongWord; I: LongInt;
+begin
+  Dec(MaxOps, End_ - Start);
+  if MaxOps < 0 then Successful := False;
+  Cluster := Info[Start].Cluster;
+  for I := Start + 1 to End_ - 1 do
+    if Info[I].Cluster < Cluster then Cluster := Info[I].Cluster;
+  { the clusters at both ends as a whole }
+  if Cluster <> Info[End_ - 1].Cluster then
+    while (End_ < Len) and (Info[End_ - 1].Cluster = Info[End_].Cluster) do Inc(End_);
+  if Cluster <> Info[Start].Cluster then
+    while (Idx < Start) and (Info[Start - 1].Cluster = Info[Start].Cluster) do Dec(Start);
+  if (Idx = Start) and (Info[Start].Cluster <> Cluster) then
+  begin
+    Old := Info[Start].Cluster;
+    I := OutLen;
+    while (I > 0) and (OutInfo[I - 1].Cluster = Old) do
+    begin
+      SetCluster(OutInfo[I - 1], Cluster);
+      Dec(I);
+    end;
+  end;
+  for I := Start to End_ - 1 do SetCluster(Info[I], Cluster);
+end;
+
+procedure THarfBuzzBuffer.MergeOutClustersImpl(Start, End_: LongInt);
+var Cluster, Old: LongWord; I: LongInt;
+begin
+  Dec(MaxOps, End_ - Start);
+  if MaxOps < 0 then Successful := False;
+  Cluster := OutInfo[Start].Cluster;
+  for I := Start + 1 to End_ - 1 do
+    if OutInfo[I].Cluster < Cluster then Cluster := OutInfo[I].Cluster;
+  while (Start > 0) and (OutInfo[Start - 1].Cluster = OutInfo[Start].Cluster) do Dec(Start);
+  while (End_ < OutLen) and (OutInfo[End_ - 1].Cluster = OutInfo[End_].Cluster) do Inc(End_);
+  if End_ = OutLen then
+  begin
+    Old := OutInfo[End_ - 1].Cluster;
+    I := Idx;
+    while (I < Len) and (Info[I].Cluster = Old) do
+    begin
+      SetCluster(Info[I], Cluster);
+      Inc(I);
+    end;
+  end;
+  for I := Start to End_ - 1 do SetCluster(OutInfo[I], Cluster);
+end;
+
+{ Flags go to all that is not in Cluster }
+procedure THarfBuzzBuffer.SetInfoFlags(Infos: PHbGlyphInfo; Start, End_: LongInt; Cluster, Flags: LongWord);
+var First, Last: LongWord; I: LongInt;
+begin
+  if Start = End_ then Exit;
+  Dec(MaxOps, End_ - Start);
+  if MaxOps < 0 then Successful := False;
+  First := Infos[Start].Cluster;
+  Last := Infos[End_ - 1].Cluster;
+  if (ClusterLevel = kHbCharacters) or ((Cluster <> First) and (Cluster <> Last)) then
+  begin
+    for I := Start to End_ - 1 do
+      if Cluster <> Infos[I].Cluster then Infos[I].Mask := Infos[I].Mask or Flags;
+    Exit;
+  end;
+  if Cluster = First then
+  begin
+    I := End_;
+    while (Start < I) and (Infos[I - 1].Cluster <> First) do
+    begin
+      Infos[I - 1].Mask := Infos[I - 1].Mask or Flags;
+      Dec(I);
+    end;
+  end
+  else begin
+    I := Start;
+    while (I < End_) and (Infos[I].Cluster <> Last) do
+    begin
+      Infos[I].Mask := Infos[I].Mask or Flags;
+      Inc(I);
+    end;
+  end;
+end;
+
+function THarfBuzzBuffer.FindMinCluster(Infos: PHbGlyphInfo; Start, End_: LongInt; Cluster: LongWord): LongWord;
+var I: LongInt;
+begin
+  Result := Cluster;
+  if Start = End_ then Exit;
+  if ClusterLevel = kHbCharacters then
+  begin
+    for I := Start to End_ - 1 do
+      if Infos[I].Cluster < Result then Result := Infos[I].Cluster;
+    Exit;
+  end;
+  if Infos[Start].Cluster < Result then Result := Infos[Start].Cluster;
+  if Infos[End_ - 1].Cluster < Result then Result := Infos[End_ - 1].Cluster;
+end;
+
+{ Start is in OutInfo if FromOutBuffer, and End_ in Info. Interior: not to the
+  first cluster, as one can break before it }
+procedure THarfBuzzBuffer.SetGlyphFlags(Flags: LongWord; Start, End_: LongInt; Interior, FromOutBuffer: Boolean);
+var I: LongInt; Cluster: LongWord;
+begin
+  if (End_ <> MaxInt) and (LongWord(End_ - Start) > 255) then Exit;
+  if End_ > Len then End_ := Len;
+  if Interior and not FromOutBuffer and (End_ - Start < 2) then Exit;
+  if not FromOutBuffer or not HaveOutput then
+  begin
+    if not Interior then
+      for I := Start to End_ - 1 do Info[I].Mask := Info[I].Mask or Flags
+    else begin
+      Cluster := FindMinCluster(Info, Start, End_, $FFFFFFFF);
+      SetInfoFlags(Info, Start, End_, Cluster, Flags);
+    end;
+    Exit;
+  end;
+  Assert(Start <= OutLen);
+  Assert(Idx <= End_);
+  if not Interior then
+  begin
+    for I := Start to OutLen - 1 do OutInfo[I].Mask := OutInfo[I].Mask or Flags;
+    for I := Idx to End_ - 1 do Info[I].Mask := Info[I].Mask or Flags;
+  end
+  else begin
+    Cluster := FindMinCluster(Info, Idx, End_, $FFFFFFFF);
+    Cluster := FindMinCluster(OutInfo, Start, OutLen, Cluster);
+    SetInfoFlags(OutInfo, Start, OutLen, Cluster, Flags);
+    SetInfoFlags(Info, Idx, End_, Cluster, Flags);
+  end;
+end;
+
+procedure THarfBuzzBuffer.UnsafeToBreak(Start, End_: LongInt);
+begin
+  SetGlyphFlags(kHbUnsafeToBreak or kHbUnsafeToConcat, Start, End_, True, False);
+end;
+
+procedure THarfBuzzBuffer.SafeToInsertTatweel(Start, End_: LongInt);
+begin
+  if kHbProduceSafeToInsertTatweel in Flags then SetGlyphFlags(kHbSafeToInsertTatweel, Start, End_, True, False)
+  else UnsafeToBreak(Start, End_);
+end;
+
+procedure THarfBuzzBuffer.UnsafeToConcat(Start, End_: LongInt);
+begin
+  if kHbProduceUnsafeToConcat in Flags then SetGlyphFlags(kHbUnsafeToConcat, Start, End_, False, False);
+end;
+
+procedure THarfBuzzBuffer.UnsafeToBreakFromOutBuffer(Start, End_: LongInt);
+begin
+  SetGlyphFlags(kHbUnsafeToBreak or kHbUnsafeToConcat, Start, End_, True, True);
+end;
+
+procedure THarfBuzzBuffer.UnsafeToConcatFromOutBuffer(Start, End_: LongInt);
+begin
+  if kHbProduceUnsafeToConcat in Flags then SetGlyphFlags(kHbUnsafeToConcat, Start, End_, False, True);
+end;
+
+procedure THarfBuzzBuffer.ClearGlyphFlags(Mask: LongWord);
+var I: LongInt;
+begin
+  for I := 0 to Len - 1 do
+    Info[I].Mask := Info[I].Mask and not LongWord(kHbGlyphFlagsDefined) or Mask and kHbGlyphFlagsDefined;
+end;
+
+procedure THarfBuzzBuffer.SetUnicodeProps(var Item: THbGlyphInfo);
+var C: LongWord; Category: TCharCategory; Props: Word;
+begin
+  C := Item.Codepoint;
+  Category := u_charType(C);
+  Props := Ord(Category);
+  if C >= $80 then
+  begin
+    if harfbuzz.unicode.IsDefaultIgnorable(C) then
+    begin
+      Include(Scratch, kHbHasDefaultIgnorables);
+      Props := Props or kHbIgnorable;
+      case C of
+        $200C: Props := Props or kHbZwnj;
+        $200D: Props := Props or kHbZwj;
+        { Mongolian variation selectors, and tags: not to be seen, but lookups
+          have to see them }
+        $180B..$180D, $180F, $E0020..$E007F: Props := Props or kHbHidden;
+        $034F:
+        begin
+          Include(Scratch, kHbHasCgj);
+          Props := Props or kHbHidden;
+        end;
+      end;
+    end;
+    if IsMarkCategory(Category) then
+    begin
+      Include(Scratch, kHbHasContinuations);
+      Props := Props or kHbContinuation or ModifiedCombiningClass(C) shl 8;
+    end;
+  end;
+  Item.UnicodeProps := Props;
+end;
+
+procedure THarfBuzzBuffer.SetContinuation(var Item: THbGlyphInfo);
+begin
+  Include(Scratch, kHbHasContinuations);
+  Item.UnicodeProps := Item.UnicodeProps or kHbContinuation;
+end;
+
+procedure THarfBuzzBuffer.UpdateDigest;
+var I: LongInt;
+begin
+  Digest.Clear;
+  for I := 0 to Len - 1 do Digest.Add(Info[I].Codepoint);
+end;
+
+end.

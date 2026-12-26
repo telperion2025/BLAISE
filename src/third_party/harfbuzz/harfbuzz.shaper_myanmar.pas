@@ -1,0 +1,191 @@
+{ harfbuzz.shaper_myanmar - Burmese: puts the parts of a syllable in the order
+  that fonts expect. After HarfBuzz d639197ed529's src/hb-ot-shaper-
+  myanmar.cc, which Chromium 150 has. Copyright 2011-2013 Google, Inc. Pascal
+  version copyright (c) 2026 telperion2025. MIT licence, see
+  licences/harfbuzz.txt. }
+unit harfbuzz.shaper_myanmar;
+
+{$mode delphi}{$H+}{$Q-}{$R-}{$pointermath on}
+
+interface
+
+uses harfbuzz.unicode, harfbuzz.buffer, harfbuzz.layout, harfbuzz.map, harfbuzz.shaper, harfbuzz.shaper_syllabic;
+
+type
+  THbMyanmarShaper = class(THbSyllabicShaper)
+  private
+    function SetupSyllables(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
+    function Reorder(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
+    procedure ReorderSyllable(Buffer: THarfBuzzBuffer; Start, End_: LongInt);
+  public
+    procedure CollectFeatures(Builder: THbMapBuilder); override;
+    function Compose(A, B: LongWord; out AB: LongWord): Boolean; override;
+    procedure SetupMasks(Buffer: THarfBuzzBuffer; Font: THbFont); override;
+    class function ZeroWidthMarks: THbZeroWidthMarks; override;
+  end;
+
+  { Zawgyi, an old way to write Burmese that has a character for every shape, so that nothing may be done }
+  THbZawgyiShaper = class(THbShaper)
+  public
+    class function Normalization: THbNormalization; override;
+    class function ZeroWidthMarks: THbZeroWidthMarks; override;
+    class function FallbackPosition: Boolean; override;
+  end;
+
+implementation
+
+uses harfbuzz.shaper_indic_table;
+
+const
+  { one after another }
+  kBasicFeatures: array[0..3] of string[4] = ('rphf', 'pref', 'blwf', 'pstf');
+  { all together }
+  kOtherFeatures: array[0..3] of string[4] = ('pres', 'abvs', 'blws', 'psts');
+  kConsonants = [kOtC, kOtCS, kOtRa, kOtIV, kOtGB, kOtDOTTEDCIRCLE];
+
+procedure THbMyanmarShaper.CollectFeatures(Builder: THbMapBuilder);
+var I: LongInt;
+begin
+  Builder.AddGsubPause(SetupSyllables);
+  Builder.EnableFeature(HbTag('locl'), [kHbPerSyllable]);
+  Builder.EnableFeature(HbTag('ccmp'), [kHbPerSyllable]);
+  Builder.AddGsubPause(Reorder);
+  for I := 0 to High(kBasicFeatures) do
+  begin
+    Builder.EnableFeature(HbTag(kBasicFeatures[I]), [kHbManualZwj, kHbPerSyllable]);
+    Builder.AddGsubPause;
+  end;
+  for I := 0 to High(kOtherFeatures) do Builder.EnableFeature(HbTag(kOtherFeatures[I]), [kHbManualZwj]);
+end;
+
+function THbMyanmarShaper.Compose(A, B: LongWord; out AB: LongWord): Boolean;
+begin
+  Result := HbCompose(A, B, AB);
+end;
+
+procedure THbMyanmarShaper.SetupMasks(Buffer: THarfBuzzBuffer; Font: THbFont);
+var I: LongInt; Position: Byte;
+begin
+  for I := 0 to Buffer.Len - 1 do
+    HbIndicPropertiesOf(Buffer.Info[I].Codepoint, Buffer.Info[I].ShaperCategory, Position);
+end;
+
+function THbMyanmarShaper.SetupSyllables(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
+var Start, End_: LongInt;
+begin
+  HbFindSyllables(Buffer, HbMyanmarMachine);
+  Start := 0;
+  while Start < Buffer.Len do
+  begin
+    End_ := Buffer.SyllableEnd(Start);
+    Buffer.UnsafeToBreak(Start, End_);
+    Start := End_;
+  end;
+  Result := False;
+end;
+
+function ComparePositions(const A, B: THbGlyphInfo): LongInt;
+begin
+  Result := LongInt(A.ShaperAuxiliary) - LongInt(B.ShaperAuxiliary);
+end;
+
+procedure THbMyanmarShaper.ReorderSyllable(Buffer: THarfBuzzBuffer; Start, End_: LongInt);
+var I, Base, First, FirstLeft, LastLeft: LongInt; Info: PHbGlyphInfo; Position: Byte; HasReph: Boolean;
+begin
+  if not (Buffer.Info[Start].Syllable and $F in [kMyanmarBrokenCluster, kMyanmarConsonantSyllable]) then Exit;
+  Info := Buffer.Info;
+  { ra, asat and virama in front become kinzi, which goes above the letter }
+  HasReph := (Start + 3 <= End_) and (Info[Start].ShaperCategory = kOtRa) and
+    (Info[Start + 1].ShaperCategory = kOtAs) and (Info[Start + 2].ShaperCategory = kOtH);
+  First := Start;
+  if HasReph then Inc(First, 3);
+  Base := Start;
+  for I := First to End_ - 1 do
+    if (Info[I].ShaperCategory in kConsonants) and not Info[I].Ligated then
+    begin
+      Base := I;
+      Break;
+    end;
+
+  { ShaperAuxiliary is where in the syllable it goes }
+  for I := Start to First - 1 do Info[I].ShaperAuxiliary := kPosAfterMain;
+  for I := First to Base - 1 do Info[I].ShaperAuxiliary := kPosPreC;
+  if Base > First then First := Base;
+  if First < End_ then Info[First].ShaperAuxiliary := kPosBaseC;
+  Position := kPosAfterMain;
+  for I := First + 1 to End_ - 1 do
+    case Info[I].ShaperCategory of
+      kOtMR: Info[I].ShaperAuxiliary := kPosPreC;
+      kOtVPre: Info[I].ShaperAuxiliary := kPosPreM;
+      kOtVS: Info[I].ShaperAuxiliary := Info[I - 1].ShaperAuxiliary;
+      kOtVBlw:
+      begin
+        if Position = kPosAfterMain then Position := kPosBelowC
+        else if Position <> kPosBelowC then Position := kPosAfterSub;
+        Info[I].ShaperAuxiliary := Position;
+      end;
+      kOtA:
+        if Position = kPosBelowC then Info[I].ShaperAuxiliary := kPosBeforeSub
+        else Info[I].ShaperAuxiliary := Position;
+    else
+      if Position = kPosBelowC then Position := kPosAfterSub;
+      Info[I].ShaperAuxiliary := Position;
+    end;
+  Buffer.Sort(Start, End_, ComparePositions);
+
+  { several vowels on the left are in the other order, but each keeps its selectors after it }
+  FirstLeft := End_;
+  LastLeft := End_;
+  for I := Start to End_ - 1 do
+    if Info[I].ShaperAuxiliary = kPosPreM then
+    begin
+      if FirstLeft = End_ then FirstLeft := I;
+      LastLeft := I;
+    end;
+  if FirstLeft >= LastLeft then Exit;
+  Buffer.ReverseRange(FirstLeft, LastLeft + 1);
+  First := FirstLeft;
+  for I := FirstLeft to LastLeft do
+    if Info[I].ShaperCategory = kOtVPre then
+    begin
+      Buffer.ReverseRange(First, I + 1);
+      First := I + 1;
+    end;
+end;
+
+function THbMyanmarShaper.Reorder(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
+var Start, End_: LongInt;
+begin
+  Result := HbInsertDottedCircles(Font, Buffer, kMyanmarBrokenCluster, kOtDOTTEDCIRCLE);
+  Start := 0;
+  while Start < Buffer.Len do
+  begin
+    End_ := Buffer.SyllableEnd(Start);
+    ReorderSyllable(Buffer, Start, End_);
+    Start := End_;
+  end;
+end;
+
+class function THbMyanmarShaper.ZeroWidthMarks: THbZeroWidthMarks;
+begin
+  Result := kHbZeroWidthEarly;
+end;
+
+{ THbZawgyiShaper }
+
+class function THbZawgyiShaper.Normalization: THbNormalization;
+begin
+  Result := kHbNoNormalization;
+end;
+
+class function THbZawgyiShaper.ZeroWidthMarks: THbZeroWidthMarks;
+begin
+  Result := kHbNoZeroWidthMarks;
+end;
+
+class function THbZawgyiShaper.FallbackPosition: Boolean;
+begin
+  Result := False;
+end;
+
+end.

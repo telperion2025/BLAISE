@@ -1,0 +1,313 @@
+{ harfbuzz.shaper - what a script needs besides the rules that a font has for
+  it. This is the shaper for scripts that need nothing, from which the others
+  are made. After HarfBuzz d639197ed529's src/hb-ot-shape.hh, hb-ot-shaper.hh,
+  hb-ot-shaper-default.cc and the plan of hb-ot-shape.cc, which Chromium 150
+  has. Copyright 2009-2012 Red Hat, Inc., Google, Inc. and others. Pascal
+  version copyright (c) 2026 telperion2025. MIT licence, see
+  licences/harfbuzz.txt.
+
+  What is different here:
+  - A shaper is an object that belongs to the plan and has the data that it
+    needs, not a list of functions. }
+unit harfbuzz.shaper;
+
+{$mode delphi}{$H+}
+
+interface
+
+uses harfbuzz.unicode, harfbuzz.buffer, harfbuzz.layout, harfbuzz.map;
+
+const
+  { of marks that are put in order }
+  kHbMaxCombiningMarks = 32;
+
+type
+  { what becomes of letters with accents }
+  THbNormalization = (
+    { nothing }
+    kHbNoNormalization,
+    kHbDecomposed,
+    { one character as far as there is one, but only where marks are }
+    kHbComposedDiacritics,
+    { and everything else is taken apart first }
+    kHbComposedDiacriticsNoShortCircuit);
+
+  { when marks lose their width: never, before GPOS or after it }
+  THbZeroWidthMarks = (kHbNoZeroWidthMarks, kHbZeroWidthEarly, kHbZeroWidthLate);
+
+  { of the text From to To_ - 1, or of all of it }
+  THbFeature = record
+    Tag: THbTag;
+    Value: LongWord;
+    From, To_: LongWord;
+  end;
+  THbFeatures = TArray<THbFeature>;
+
+  { what the text is, as far as the plan depends on it }
+  THbSegmentProperties = record
+    Direction: THbDirection;
+    Script: THbScript;
+    Language: RawByteString;
+  end;
+
+  THbShaper = class;
+  THbShaperClass = class of THbShaper;
+
+  { all that has to be done with a text of these properties in this face }
+  THbShapePlan = class
+  private
+    FFace: THbFace;
+    FProperties: THbSegmentProperties;
+    FFeatures: THbFeatures;
+    FMap: THbMap;
+    FShaper: THbShaper;
+  public
+    FracMask, NumrMask, DnomMask, RtlmMask, KernMask: LongWord;
+    HasFrac, HasVert, HasGposMark, ZeroMarks, FallbackGlyphClasses, FallbackMarkPositioning,
+      AdjustMarkPositioningWhenZeroing, ApplyGpos, ApplyKern: Boolean;
+    constructor Create(Face: THbFace; const Properties: THbSegmentProperties; const Features: THbFeatures);
+    destructor Destroy; override;
+    { whether it is the one for these }
+    function IsFor(const Properties: THbSegmentProperties; const Features: THbFeatures): Boolean;
+    property Face: THbFace read FFace;
+    property Properties: THbSegmentProperties read FProperties;
+    property Features: THbFeatures read FFeatures;
+    property Map: THbMap read FMap;
+    property Shaper: THbShaper read FShaper;
+  end;
+
+  THbShaper = class
+  private
+    FPlan: THbShapePlan;
+  protected
+    { after GSUB doesn't need them any more }
+    function ClearSyllables(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
+    property Plan: THbShapePlan read FPlan;
+  public
+    constructor Create(APlan: THbShapePlan); virtual;
+    { the script's own features, and those that it doesn't want }
+    procedure CollectFeatures(Builder: THbMapBuilder); virtual;
+    procedure OverrideFeatures(Builder: THbMapBuilder); virtual;
+    { once the map is there }
+    procedure Prepare; virtual;
+    procedure PreprocessText(Buffer: THarfBuzzBuffer; Font: THbFont); virtual;
+    procedure PostprocessGlyphs(Buffer: THarfBuzzBuffer; Font: THbFont); virtual;
+    function Decompose(AB: LongWord; out A, B: LongWord): Boolean; virtual;
+    function Compose(A, B: LongWord; out AB: LongWord): Boolean; virtual;
+    procedure SetupMasks(Buffer: THarfBuzzBuffer; Font: THbFont); virtual;
+    procedure ReorderMarks(Buffer: THarfBuzzBuffer; Start, End_: LongInt); virtual;
+    { if it is not 0, GPOS is only applied if the font has it for this script }
+    class function GposTag: THbTag; virtual;
+    class function Normalization: THbNormalization; virtual;
+    class function ZeroWidthMarks: THbZeroWidthMarks; virtual;
+    { kerning from the table kern, and marks placed by their shapes }
+    class function FallbackPosition: Boolean; virtual;
+  end;
+
+function HbFeature(Tag: THbTag; Value: LongWord; From: LongWord = 0; To_: LongWord = $FFFFFFFF): THbFeature;
+function HbIsGlobal(const Feature: THbFeature): Boolean; inline;
+
+implementation
+
+uses harfbuzz.shaper_list, harfbuzz.kern;
+
+function HbFeature(Tag: THbTag; Value: LongWord; From, To_: LongWord): THbFeature;
+begin
+  Result.Tag := Tag;
+  Result.Value := Value;
+  Result.From := From;
+  Result.To_ := To_;
+end;
+
+function HbIsGlobal(const Feature: THbFeature): Boolean;
+begin
+  Result := (Feature.From = 0) and (Feature.To_ = $FFFFFFFF);
+end;
+
+{ THbShapePlan }
+
+procedure CollectFeatures(Builder: THbMapBuilder; const Properties: THbSegmentProperties; Shaper: THbShaper;
+  const Features: THbFeatures);
+var I: LongInt;
+begin
+  Builder.EnableFeature(HbTag('rvrn'));
+  Builder.AddGsubPause;
+  case Properties.Direction of
+    kHbLtr:
+    begin
+      Builder.EnableFeature(HbTag('ltra'));
+      Builder.EnableFeature(HbTag('ltrm'));
+    end;
+    kHbRtl:
+    begin
+      Builder.EnableFeature(HbTag('rtla'));
+      Builder.AddFeature(HbTag('rtlm'));
+    end;
+  end;
+  Builder.AddFeature(HbTag('frac'));
+  Builder.AddFeature(HbTag('numr'));
+  Builder.AddFeature(HbTag('dnom'));
+  Builder.EnableFeature(HbTag('rand'), [kHbRandom], kHbMaxFeatureValue);
+  { fonts for testing HarfBuzz have these }
+  Builder.EnableFeature(HbTag('Harf'));
+  Builder.EnableFeature(HbTag('HARF'));
+  Shaper.CollectFeatures(Builder);
+  Builder.EnableFeature(HbTag('Buzz'));
+  Builder.EnableFeature(HbTag('BUZZ'));
+  Builder.EnableFeature(HbTag('abvm'));
+  Builder.EnableFeature(HbTag('blwm'));
+  Builder.EnableFeature(HbTag('ccmp'));
+  Builder.EnableFeature(HbTag('locl'));
+  Builder.EnableFeature(HbTag('mark'), [kHbManualZwnj, kHbManualZwj]);
+  Builder.EnableFeature(HbTag('mkmk'), [kHbManualZwnj, kHbManualZwj]);
+  Builder.EnableFeature(HbTag('rlig'));
+  if HbIsHorizontal(Properties.Direction) then
+  begin
+    Builder.EnableFeature(HbTag('calt'));
+    Builder.EnableFeature(HbTag('clig'));
+    Builder.EnableFeature(HbTag('curs'));
+    Builder.EnableFeature(HbTag('dist'));
+    Builder.EnableFeature(HbTag('kern'), [kHbHasFallback]);
+    Builder.EnableFeature(HbTag('liga'));
+    Builder.EnableFeature(HbTag('rclt'));
+  end
+  else
+    { Many fonts have it only for some script, but it is needed for all }
+    Builder.EnableFeature(HbTag('vert'), [kHbGlobalSearch]);
+  for I := 0 to High(Features) do
+    if HbIsGlobal(Features[I]) then Builder.AddFeature(Features[I].Tag, [kHbGlobal], Features[I].Value)
+    else Builder.AddFeature(Features[I].Tag, [], Features[I].Value);
+  Shaper.OverrideFeatures(Builder);
+end;
+
+constructor THbShapePlan.Create(Face: THbFace; const Properties: THbSegmentProperties; const Features: THbFeatures);
+var Builder: THbMapBuilder; KernTag: THbTag; Kern: THbKern; HasGpos, HasGposKern: Boolean;
+begin
+  FFace := Face;
+  FProperties := Properties;
+  FFeatures := Features;
+  FMap := THbMap.Create;
+  Builder := THbMapBuilder.Create(Face, Properties.Script, Properties.Language);
+  try
+    FShaper := HbShaperFor(Properties.Script, Properties.Direction, Builder.ChosenScript[kHbGsub]).Create(Self);
+    CollectFeatures(Builder, Properties, FShaper, Features);
+    Builder.Compile(FMap);
+  finally
+    Builder.Free;
+  end;
+  FracMask := FMap.OneMaskOf(HbTag('frac'));
+  NumrMask := FMap.OneMaskOf(HbTag('numr'));
+  DnomMask := FMap.OneMaskOf(HbTag('dnom'));
+  HasFrac := (FracMask <> 0) or ((NumrMask <> 0) and (DnomMask <> 0));
+  RtlmMask := FMap.OneMaskOf(HbTag('rtlm'));
+  HasVert := FMap.OneMaskOf(HbTag('vert')) <> 0;
+  if HbIsHorizontal(Properties.Direction) then KernTag := HbTag('kern') else KernTag := HbTag('vkrn');
+  KernMask := FMap.MaskOf(KernTag);
+  HasGposKern := FMap.HasFeature(kHbGpos, KernTag);
+  FallbackGlyphClasses := not Face.Gdef.HasGlyphClasses;
+  HasGpos := Face.Gpos.HasData and ((FShaper.GposTag = 0) or (FShaper.GposTag = FMap.ChosenScript[kHbGpos]));
+  ApplyGpos := HasGpos;
+  Kern := THbKern.Create(Face);
+  try
+    if not HasGposKern or not ApplyGpos then ApplyKern := Kern.HasData and FShaper.FallbackPosition;
+    ZeroMarks := (FShaper.ZeroWidthMarks <> kHbNoZeroWidthMarks) and not (ApplyKern and Kern.HasStateMachine);
+    HasGposMark := FMap.OneMaskOf(HbTag('mark')) <> 0;
+    AdjustMarkPositioningWhenZeroing := not ApplyGpos and not (ApplyKern and Kern.HasCrossStream);
+  finally
+    Kern.Free;
+  end;
+  FallbackMarkPositioning := AdjustMarkPositioningWhenZeroing and FShaper.FallbackPosition;
+  FShaper.Prepare;
+end;
+
+destructor THbShapePlan.Destroy;
+begin
+  FShaper.Free;
+  FMap.Free;
+  inherited;
+end;
+
+function THbShapePlan.IsFor(const Properties: THbSegmentProperties; const Features: THbFeatures): Boolean;
+var I: LongInt;
+begin
+  Result := (Properties.Direction = FProperties.Direction) and (Properties.Script = FProperties.Script) and
+    (Properties.Language = FProperties.Language) and (Length(Features) = Length(FFeatures));
+  { where a feature applies makes no difference, but whether that is everywhere does }
+  if Result then
+    for I := 0 to High(Features) do
+      if (Features[I].Tag <> FFeatures[I].Tag) or (Features[I].Value <> FFeatures[I].Value) or
+        (HbIsGlobal(Features[I]) <> HbIsGlobal(FFeatures[I])) then Exit(False);
+end;
+
+{ THbShaper }
+
+constructor THbShaper.Create(APlan: THbShapePlan);
+begin
+  FPlan := APlan;
+end;
+
+function THbShaper.ClearSyllables(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
+begin
+  { it has a place of its own, so that nothing need be done }
+  Result := False;
+end;
+
+procedure THbShaper.CollectFeatures(Builder: THbMapBuilder);
+begin
+end;
+
+procedure THbShaper.OverrideFeatures(Builder: THbMapBuilder);
+begin
+end;
+
+procedure THbShaper.Prepare;
+begin
+end;
+
+procedure THbShaper.PreprocessText(Buffer: THarfBuzzBuffer; Font: THbFont);
+begin
+end;
+
+procedure THbShaper.PostprocessGlyphs(Buffer: THarfBuzzBuffer; Font: THbFont);
+begin
+end;
+
+function THbShaper.Decompose(AB: LongWord; out A, B: LongWord): Boolean;
+begin
+  Result := HbDecompose(AB, A, B);
+end;
+
+function THbShaper.Compose(A, B: LongWord; out AB: LongWord): Boolean;
+begin
+  Result := HbCompose(A, B, AB);
+end;
+
+procedure THbShaper.SetupMasks(Buffer: THarfBuzzBuffer; Font: THbFont);
+begin
+end;
+
+procedure THbShaper.ReorderMarks(Buffer: THarfBuzzBuffer; Start, End_: LongInt);
+begin
+end;
+
+class function THbShaper.GposTag: THbTag;
+begin
+  Result := 0;
+end;
+
+class function THbShaper.Normalization: THbNormalization;
+begin
+  Result := kHbComposedDiacritics;
+end;
+
+class function THbShaper.ZeroWidthMarks: THbZeroWidthMarks;
+begin
+  Result := kHbZeroWidthLate;
+end;
+
+class function THbShaper.FallbackPosition: Boolean;
+begin
+  Result := True;
+end;
+
+end.

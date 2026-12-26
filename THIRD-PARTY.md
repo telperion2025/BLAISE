@@ -76,6 +76,32 @@ Chromium has parts of its own from others. These come from [ICU](https://icu.uni
 
 `src/third_party/icu/icu.ucnv.pas` was written for BLAISE as well. Its tables, `icu.ucnv_data.inc`, are made by `tools/encodings.sh` from the indexes of the [WHATWG's Encoding Standard](https://encoding.spec.whatwg.org/), under a BSD licence: `licences/whatwg_encoding.txt`.
 
+Letters are read from fonts by [skrifa](https://github.com/googlefonts/fontations) 0.42.1 and read-fonts 0.39.2, which are under the MIT or the Apache licence. The first is used here: `licences/fontations.txt`.
+
+| File here | From Fontations |
+| --- | --- |
+| `src/third_party/skrifa/skrifa.font_data.pas` | parts of `font-types/src/fixed.rs` and `read-fonts/src/font_data.rs` |
+| `src/third_party/skrifa/skrifa.font.pas` | `skrifa/src/charmap.rs`, `metrics.rs`, `read-fonts/src/lib.rs`, `tables/cmap.rs`, `hmtx.rs` |
+| `src/third_party/skrifa/skrifa.outline.pas` | `skrifa/src/outline/glyf/`, `outline/path.rs`, `read-fonts/src/tables/glyf.rs` |
+
+They are put beside each other by [HarfBuzz](https://harfbuzz.github.io/), of the commit that is in `versions.sh`, under its own MIT licence: `licences/harfbuzz.txt`.
+
+| File here, in `src/third_party/harfbuzz/` | From HarfBuzz's `src/` |
+| --- | --- |
+| `harfbuzz.unicode.pas` | `hb-unicode.*`, `hb-common.cc`, `hb-icu.cc` |
+| `harfbuzz.buffer.pas` | `hb-buffer.*`, `hb-set-digest.hh`, a part of `hb-ot-layout.hh` |
+| `harfbuzz.layout.pas` | `hb-ot-layout-common.hh`, `hb-ot-layout.*`, `OT/Layout/Common/`, `OT/Layout/GDEF/`, `hb-font.hh` |
+| `harfbuzz.apply.pas` | `hb-ot-layout-gsubgpos.hh`, `hb-ot-layout.cc`, `OT/Layout/GSUB/`, `OT/Layout/GPOS/` |
+| `harfbuzz.tag.pas` | `hb-ot-tag.cc` |
+| `harfbuzz.map.pas` | `hb-ot-map.*` |
+| `harfbuzz.kern.pas` | `hb-kern.hh`, `hb-ot-kern-table.hh` |
+| `harfbuzz.normalize.pas`, `harfbuzz.fallback.pas` | `hb-ot-shape-normalize.*`, `hb-ot-shape-fallback.*` |
+| `harfbuzz.shaper.pas`, `harfbuzz.shape.pas`, `harfbuzz.shaper_list.pas` | `hb-ot-shape.*`, `hb-ot-shaper.hh`, `hb-ot-shaper-default.cc` |
+| `harfbuzz.shaper_*.pas` | the `hb-ot-shaper-*` of the same names |
+| `harfbuzz.*_data.inc` | Made by `tools/harfbuzz.py` from the tables and state machines of `src/` |
+
+`tests/font_data.inc` is made by `tools/test_font.py`, and its font is BLAISE's own.
+
 ## Blink
 
 Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, `licences/blink-apple.txt`, or under the GNU Library or Lesser General Public License: version 2 or later, `licences/lgpl-2.txt`, or 2.1, `licences/lgpl-2.1.txt`. The head of each file names its own, and those who wrote it. The LGPL asks that whoever gets a program with these files also gets their source and may change it; all of BLAISE is public, which does that.

@@ -1,0 +1,817 @@
+{ harfbuzz.layout - what a font says about the glyphs that go together: the
+  tables GDEF, GSUB and GPOS, as far as finding things in them. How they are
+  applied is in harfbuzz.apply. After HarfBuzz d639197ed529's
+  src/hb-ot-layout-common.hh, hb-ot-layout.hh, hb-ot-layout.cc,
+  hb-ot-layout-gsubgpos.hh, OT/Layout/Common, OT/Layout/GDEF and hb-font.hh,
+  which Chromium 150 has. Copyright 2007-2015 Red Hat, Inc., Google, Inc. and
+  others. Pascal version copyright (c) 2026 telperion2025. MIT licence, see
+  licences/harfbuzz.txt.
+
+  What is different here:
+  - HarfBuzz checks a whole table first, and then reads it without looking.
+    Here each number is looked for inside the table, and is 0 if it isn't.
+  - An extension lookup is replaced by the one that it stands for as soon as a
+    lookup is opened.
+  - Tables for more than 64K glyphs are left out, as Chromium does.
+  - There are no variations yet, as skrifa.font has none: of the conditions for
+    other features only the first kind is there, which asks for no more than the
+    coordinates.
+  - Nothing is remembered of where a glyph was found. What HarfBuzz remembers
+    also lets it pass over a lookup without marking the glyphs that it looked at
+    as unsafe to concatenate, so that there are sometimes more of these here.
+    Chromium doesn't ask for that mark. }
+unit harfbuzz.layout;
+
+{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}
+
+interface
+
+uses skrifa.font_data, skrifa.font, harfbuzz.unicode, harfbuzz.buffer;
+
+const
+  { of a lookup }
+  kHbRightToLeft = $0001;
+  kHbIgnoreBaseGlyphs = $0002;
+  kHbIgnoreLigatures = $0004;
+  kHbIgnoreMarks = $0008;
+  kHbIgnoreFlags = $000E;
+  kHbUseMarkFilteringSet = $0010;
+  kHbMarkAttachmentType = $FF00;
+
+  kHbNotCovered = -1;
+  { for a script, a language or a feature }
+  kHbNotFound = -1;
+
+type
+  THbTableIndex = (kHbGsub, kHbGpos);
+
+  { a list of glyphs }
+  THbCoverage = record
+    Data: TFontData;
+    { where in the list it is, or kHbNotCovered }
+    function IndexOf(Glyph: LongWord): LongInt;
+    procedure Collect(var Digest: THbDigest);
+  end;
+
+  { a number for each glyph }
+  THbClassDefinition = record
+    Data: TFontData;
+    function ClassOf(Glyph: LongWord): LongWord;
+  end;
+
+  THbSubtableKind = (kNoSubtable, kSingleSubst1, kSingleSubst2, kMultipleSubst, kAlternateSubst, kLigatureSubst,
+    kReverseChainSubst, kContext1, kContext2, kContext3, kChainContext1, kChainContext2, kChainContext3, kSinglePos1,
+    kSinglePos2, kPairPos1, kPairPos2, kCursivePos, kMarkBasePos, kMarkLigPos, kMarkMarkPos);
+
+  THbSubtable = record
+    Kind: THbSubtableKind;
+    Data: TFontData;
+    Coverage: THbCoverage;
+    Digest: THbDigest;
+  end;
+  PHbSubtable = ^THbSubtable;
+
+  THbLookup = class
+  public
+    { its flags, and above them the number of its set of marks }
+    Props: LongWord;
+    { from the end of the text to its start }
+    IsReverse: Boolean;
+    Subtables: array of THbSubtable;
+    Digest: THbDigest;
+    constructor Create(const Data: TFontData; Table: THbTableIndex);
+  end;
+
+  { GSUB or GPOS }
+  THbLayoutTable = class
+  private
+    FData, FScripts, FFeatures, FLookupList, FVariations: TFontData;
+    FTable: THbTableIndex;
+    FLookups: array of THbLookup;
+    function FindScript(Tag: THbTag): LongInt;
+    function LanguageSystem(Script, Language: LongInt): TFontData;
+    function GetLookupCount: LongInt;
+    function GetHasData: Boolean;
+  public
+    constructor Create(const Data: TFontData; Table: THbTableIndex);
+    destructor Destroy; override;
+    { nil: there is none }
+    function Lookup(Index: LongInt): THbLookup;
+    { the first of Tags that there is; False if only a default was found }
+    function SelectScript(const Tags: array of THbTag; out Script: LongInt; out Chosen: THbTag): Boolean;
+    function SelectLanguage(Script: LongInt; const Tags: array of THbTag): LongInt;
+    { kHbNotFound: none }
+    function RequiredFeature(Script, Language: LongInt): LongInt;
+    function LanguageFeatures(Script, Language: LongInt): TArray<LongInt>;
+    function FeatureCount: LongInt;
+    function FeatureTag(Feature: LongInt): THbTag;
+    function FindFeature(Tag: THbTag): LongInt;
+    { which of the changes to features there is for a variable font with these coordinates, or kHbNotFound }
+    function FindVariation(const Coordinates: array of LongInt): LongInt;
+    function FeatureLookups(Feature, Variation: LongInt): TArray<LongInt>;
+    property LookupCount: LongInt read GetLookupCount;
+    property HasData: Boolean read GetHasData;
+  end;
+
+  THbGdef = class
+  private
+    FData, FMarkSets: TFontData;
+    FGlyphClasses, FMarkClasses: THbClassDefinition;
+    FMarkSetCount: LongInt;
+    FHasGlyphClasses: Boolean;
+  public
+    { the other two are only for their length }
+    constructor Create(const Data, Gsub, Gpos: TFontData);
+    { kHbBaseGlyph, kHbLigature or kHbMark, with the class of the mark }
+    function GlyphProps(Glyph: LongWord): Word;
+    function MarkSetCovers(MarkSet: LongInt; Glyph: LongWord): Boolean;
+    function CheckLookupProps(Props: LongWord): LongWord;
+    property HasGlyphClasses: Boolean read FHasGlyphClasses;
+  end;
+
+  THbFace = class
+  private
+    FFont: TSkrifaFont;
+    FGdef: THbGdef;
+    FTables: array[THbTableIndex] of THbLayoutTable;
+    FUnitsPerEm: LongInt;
+    function GetTable(Index: THbTableIndex): THbLayoutTable;
+    function GetGsub: THbLayoutTable;
+    function GetGpos: THbLayoutTable;
+  public
+    { it does not own Font }
+    constructor Create(Font: TSkrifaFont);
+    destructor Destroy; override;
+    property Font: TSkrifaFont read FFont;
+    property Gdef: THbGdef read FGdef;
+    property Table[Index: THbTableIndex]: THbLayoutTable read GetTable;
+    property Gsub: THbLayoutTable read GetGsub;
+    property Gpos: THbLayoutTable read GetGpos;
+    property UnitsPerEm: LongInt read FUnitsPerEm;
+  end;
+
+  THbGlyphExtents = record
+    XBearing, YBearing, Width, Height: LongInt;
+  end;
+
+  { A face in a size. The virtual methods are what the font file says; whoever
+    draws the text may know better }
+  THbFont = class
+  private
+    FFace: THbFace;
+    FXScale, FYScale: LongInt;
+    FXMult, FYMult: Int64;
+    FXMultF, FYMultF: Single;
+  public
+    constructor Create(Face: THbFace);
+    { how much an em is }
+    procedure SetScale(X, Y: LongInt);
+    function EmScaleX(V: LongInt): LongInt; inline;
+    function EmScaleY(V: LongInt): LongInt; inline;
+    { for what has a fraction: to the nearest, and halves away from 0 }
+    function EmScaleFY(V: Single): LongInt;
+    function EmFScaleX(V: LongInt): Single; inline;
+    function EmFScaleY(V: LongInt): Single; inline;
+
+    function NominalGlyph(C: LongWord; out Glyph: LongWord): Boolean; virtual;
+    function VariationGlyph(C, Selector: LongWord; out Glyph: LongWord): Boolean; virtual;
+    function GlyphHAdvance(Glyph: LongWord): LongInt; virtual;
+    function GlyphVAdvance(Glyph: LongWord): LongInt; virtual;
+    function GlyphVOrigin(Glyph: LongWord; out X, Y: LongInt): Boolean; virtual;
+    function GlyphExtents(Glyph: LongWord; out Extents: THbGlyphExtents): Boolean; virtual;
+    { above and below the line, both up }
+    function HExtents(out Ascender, Descender: LongInt): Boolean; virtual;
+
+    function HasGlyph(C: LongWord): Boolean;
+    { of the direction the text is written in }
+    procedure AdvanceForDirection(Glyph: LongWord; Direction: THbDirection; out X, Y: LongInt);
+    { from the origin for horizontal text to that for Direction }
+    procedure OriginForDirection(Glyph: LongWord; Direction: THbDirection; out X, Y: LongInt);
+    property Face: THbFace read FFace;
+    property XScale: LongInt read FXScale;
+    property YScale: LongInt read FYScale;
+  end;
+
+{ to the nearest, and halves up }
+function HbRound(X: Single): LongInt; inline;
+{ what the I-th 16-bit offset in the list at Offset leads to; before the list is its length }
+function HbOffsetInList(const Data: TFontData; Offset, I: SizeInt): TFontData; inline;
+
+implementation
+
+uses Math, skrifa.outline;
+
+function HbRound(X: Single): LongInt;
+var S: Single;
+begin
+  S := X + 0.5;
+  Result := Floor(S);
+end;
+
+function HbOffsetInList(const Data: TFontData; Offset, I: SizeInt): TFontData;
+begin
+  if (I < 0) or (I >= Data.U16(Offset)) then Result := TFontData.Create(nil, 0)
+  else Result := Data.At16(Offset + 2 + I * 2);
+end;
+
+{ THbCoverage }
+
+function THbCoverage.IndexOf(Glyph: LongWord): LongInt;
+var Lo, Hi, M: LongInt; G: LongWord;
+begin
+  Lo := 0;
+  Hi := LongInt(Data.U16(2)) - 1;
+  case Data.U16(0) of
+    1:
+      while Lo <= Hi do
+      begin
+        M := (Lo + Hi) shr 1;
+        G := Data.U16(4 + M * 2);
+        if Glyph < G then Hi := M - 1
+        else if Glyph > G then Lo := M + 1
+        else Exit(M);
+      end;
+    2:
+      while Lo <= Hi do
+      begin
+        M := (Lo + Hi) shr 1;
+        G := Data.U16(4 + M * 6);
+        if Glyph < G then Hi := M - 1
+        else if Glyph > Data.U16(6 + M * 6) then Lo := M + 1
+        else Exit(LongInt(Data.U16(8 + M * 6)) + LongInt(Glyph - G));
+      end;
+  end;
+  Result := kHbNotCovered;
+end;
+
+procedure THbCoverage.Collect(var Digest: THbDigest);
+var I, First, Last: LongInt;
+begin
+  case Data.U16(0) of
+    1:
+      for I := 0 to LongInt(Data.U16(2)) - 1 do Digest.Add(Data.U16(4 + I * 2));
+    2:
+      for I := 0 to LongInt(Data.U16(2)) - 1 do
+      begin
+        First := Data.U16(4 + I * 6);
+        Last := Data.U16(6 + I * 6);
+        if First <= Last then Digest.AddRange(First, Last);
+      end;
+  end;
+end;
+
+{ THbClassDefinition }
+
+function THbClassDefinition.ClassOf(Glyph: LongWord): LongWord;
+var Lo, Hi, M: LongInt; G: LongWord;
+begin
+  case Data.U16(0) of
+    1:
+    begin
+      G := Data.U16(2);
+      if (Glyph >= G) and (Glyph - G < Data.U16(4)) then Exit(Data.U16(6 + (Glyph - G) * 2));
+    end;
+    2:
+    begin
+      Lo := 0;
+      Hi := LongInt(Data.U16(2)) - 1;
+      while Lo <= Hi do
+      begin
+        M := (Lo + Hi) shr 1;
+        if Glyph < Data.U16(4 + M * 6) then Hi := M - 1
+        else if Glyph > Data.U16(6 + M * 6) then Lo := M + 1
+        else Exit(Data.U16(8 + M * 6));
+      end;
+    end;
+  end;
+  Result := 0;
+end;
+
+{ THbLookup }
+
+function SubtableKind(Table: THbTableIndex; LookupType, Format: Word): THbSubtableKind;
+begin
+  Result := kNoSubtable;
+  if Table = kHbGpos then
+    { the types for contexts have other numbers }
+    case LookupType of
+      1:
+        case Format of
+          1: Exit(kSinglePos1);
+          2: Exit(kSinglePos2);
+        end;
+      2:
+        case Format of
+          1: Exit(kPairPos1);
+          2: Exit(kPairPos2);
+        end;
+      3: if Format = 1 then Exit(kCursivePos);
+      4: if Format = 1 then Exit(kMarkBasePos);
+      5: if Format = 1 then Exit(kMarkLigPos);
+      6: if Format = 1 then Exit(kMarkMarkPos);
+      7: LookupType := 5;
+      8: LookupType := 6;
+    else
+      Exit;
+    end
+  else
+    case LookupType of
+      1:
+        case Format of
+          1: Exit(kSingleSubst1);
+          2: Exit(kSingleSubst2);
+        end;
+      2: if Format = 1 then Exit(kMultipleSubst);
+      3: if Format = 1 then Exit(kAlternateSubst);
+      4: if Format = 1 then Exit(kLigatureSubst);
+      8: if Format = 1 then Exit(kReverseChainSubst);
+    end;
+  case LookupType of
+    5:
+      case Format of
+        1: Result := kContext1;
+        2: Result := kContext2;
+        3: Result := kContext3;
+      end;
+    6:
+      case Format of
+        1: Result := kChainContext1;
+        2: Result := kChainContext2;
+        3: Result := kChainContext3;
+      end;
+  end;
+end;
+
+constructor THbLookup.Create(const Data: TFontData; Table: THbTableIndex);
+const kExtension: array[THbTableIndex] of Word = (7, 9);
+var I, Count, Position: LongInt; LookupType, SubType: Word; Sub: TFontData;
+begin
+  LookupType := Data.U16(0);
+  Props := Data.U16(2);
+  Count := Data.U16(4);
+  if Props and kHbUseMarkFilteringSet <> 0 then Inc(Props, LongWord(Data.U16(6 + Count * 2)) shl 16);
+  SetLength(Subtables, Count);
+  for I := 0 to Count - 1 do
+  begin
+    Sub := Data.At16(6 + I * 2);
+    SubType := LookupType;
+    if SubType = kExtension[Table] then
+    begin
+      if Sub.U16(0) = 1 then SubType := Sub.U16(2) else SubType := 0;
+      Sub := Sub.At32(4);
+      if SubType = kExtension[Table] then SubType := 0;
+    end;
+    if (I = 0) and (Table = kHbGsub) then IsReverse := SubType = 8;
+    Subtables[I].Kind := SubtableKind(Table, SubType, Sub.U16(0));
+    Subtables[I].Data := Sub;
+    { all kinds but two have it at the same place }
+    Position := 2;
+    case Subtables[I].Kind of
+      kContext3: Position := 6;
+      kChainContext3: Position := 6 + Sub.U16(2) * 2;
+    end;
+    Subtables[I].Coverage.Data := Sub.At16(Position);
+    Subtables[I].Digest.Clear;
+    if Subtables[I].Kind <> kNoSubtable then Subtables[I].Coverage.Collect(Subtables[I].Digest);
+    Digest.AddDigest(Subtables[I].Digest);
+  end;
+end;
+
+{ THbLayoutTable }
+
+constructor THbLayoutTable.Create(const Data: TFontData; Table: THbTableIndex);
+begin
+  FTable := Table;
+  FData := Data;
+  if Data.U16(0) = 1 then
+  begin
+    FScripts := Data.At16(4);
+    FFeatures := Data.At16(6);
+    FLookupList := Data.At16(8);
+    if Data.U16(2) >= 1 then FVariations := Data.At32(10);
+  end;
+  SetLength(FLookups, FLookupList.U16(0));
+end;
+
+destructor THbLayoutTable.Destroy;
+var L: THbLookup;
+begin
+  for L in FLookups do L.Free;
+  inherited;
+end;
+
+function THbLayoutTable.GetHasData: Boolean;
+begin
+  Result := FData.U32(0) <> 0;
+end;
+
+function THbLayoutTable.GetLookupCount: LongInt;
+begin
+  Result := Length(FLookups);
+end;
+
+function THbLayoutTable.Lookup(Index: LongInt): THbLookup;
+begin
+  if (Index < 0) or (Index >= Length(FLookups)) then Exit(nil);
+  if FLookups[Index] = nil then FLookups[Index] := THbLookup.Create(HbOffsetInList(FLookupList, 0, Index), FTable);
+  Result := FLookups[Index];
+end;
+
+{ in a sorted list of tags, each with an offset }
+function FindTag(const Data: TFontData; Offset: LongInt; Tag: THbTag): LongInt;
+var Lo, Hi, M: LongInt; T: THbTag;
+begin
+  Lo := 0;
+  Hi := LongInt(Data.U16(Offset)) - 1;
+  while Lo <= Hi do
+  begin
+    M := (Lo + Hi) shr 1;
+    T := Data.U32(Offset + 2 + M * 6);
+    if Tag < T then Hi := M - 1
+    else if Tag > T then Lo := M + 1
+    else Exit(M);
+  end;
+  Result := kHbNotFound;
+end;
+
+function THbLayoutTable.FindScript(Tag: THbTag): LongInt;
+begin
+  Result := FindTag(FScripts, 0, Tag);
+end;
+
+function THbLayoutTable.SelectScript(const Tags: array of THbTag; out Script: LongInt; out Chosen: THbTag): Boolean;
+const kDefaults: array[0..2] of THbTag = ($44464C54 { DFLT }, $64666C74 { dflt }, $6C61746E { latn });
+var Tag: THbTag;
+begin
+  for Tag in Tags do
+  begin
+    Script := FindScript(Tag);
+    Chosen := Tag;
+    if Script <> kHbNotFound then Exit(True);
+  end;
+  for Tag in kDefaults do
+  begin
+    Script := FindScript(Tag);
+    Chosen := Tag;
+    if Script <> kHbNotFound then Exit(False);
+  end;
+  Chosen := 0;
+  Result := False;
+end;
+
+function ScriptData(const Scripts: TFontData; Script: LongInt): TFontData;
+begin
+  if (Script < 0) or (Script >= Scripts.U16(0)) then Result := TFontData.Create(nil, 0)
+  else Result := Scripts.At16(2 + Script * 6 + 4);
+end;
+
+{ kHbNotFound is the script's default }
+function THbLayoutTable.SelectLanguage(Script: LongInt; const Tags: array of THbTag): LongInt;
+var Data: TFontData; Tag: THbTag;
+begin
+  Data := ScriptData(FScripts, Script);
+  for Tag in Tags do
+  begin
+    Result := FindTag(Data, 2, Tag);
+    if Result <> kHbNotFound then Exit;
+  end;
+  Result := FindTag(Data, 2, $64666C74 { dflt });
+end;
+
+function THbLayoutTable.LanguageSystem(Script, Language: LongInt): TFontData;
+begin
+  Result := ScriptData(FScripts, Script);
+  if Language = kHbNotFound then Result := Result.At16(0)
+  else if Language < Result.U16(2) then Result := Result.At16(4 + Language * 6 + 4)
+  else Result := TFontData.Create(nil, 0);
+end;
+
+function THbLayoutTable.RequiredFeature(Script, Language: LongInt): LongInt;
+var Data: TFontData;
+begin
+  Data := LanguageSystem(Script, Language);
+  if not Data.Has(0, 6) then Exit(kHbNotFound);
+  Result := Data.U16(2);
+  if Result = $FFFF then Result := kHbNotFound;
+end;
+
+function THbLayoutTable.LanguageFeatures(Script, Language: LongInt): TArray<LongInt>;
+var Data: TFontData; I: LongInt;
+begin
+  Data := LanguageSystem(Script, Language);
+  Result := nil;
+  SetLength(Result, Data.U16(4));
+  for I := 0 to High(Result) do Result[I] := Data.U16(6 + I * 2);
+end;
+
+function THbLayoutTable.FeatureCount: LongInt;
+begin
+  Result := FFeatures.U16(0);
+end;
+
+function THbLayoutTable.FeatureTag(Feature: LongInt): THbTag;
+begin
+  if (Feature < 0) or (Feature >= FeatureCount) then Result := 0 else Result := FFeatures.U32(2 + Feature * 6);
+end;
+
+function THbLayoutTable.FindFeature(Tag: THbTag): LongInt;
+var I: LongInt;
+begin
+  for I := 0 to FeatureCount - 1 do
+    if FeatureTag(I) = Tag then Exit(I);
+  Result := kHbNotFound;
+end;
+
+function THbLayoutTable.FindVariation(const Coordinates: array of LongInt): LongInt;
+var Conditions: TFontData;
+
+  function IsMet(const Condition: TFontData): Boolean;
+  var Axis, Coordinate: LongInt;
+  begin
+    if Condition.U16(0) <> 1 then Exit(False);
+    Axis := Condition.U16(2);
+    if Axis < Length(Coordinates) then Coordinate := Coordinates[Axis] else Coordinate := 0;
+    Result := (Condition.I16(4) <= Coordinate) and (Coordinate <= Condition.I16(6));
+  end;
+
+var I, J: LongInt; AllMet: Boolean;
+begin
+  for I := 0 to FVariations.I32(4) - 1 do
+  begin
+    if not FVariations.Has(8 + SizeInt(I) * 8, 8) then Break;
+    Conditions := FVariations.At32(8 + SizeInt(I) * 8);
+    AllMet := True;
+    for J := 0 to LongInt(Conditions.U16(0)) - 1 do AllMet := AllMet and IsMet(Conditions.At32(2 + J * 4));
+    if AllMet then Exit(I);
+  end;
+  Result := kHbNotFound;
+end;
+
+function THbLayoutTable.FeatureLookups(Feature, Variation: LongInt): TArray<LongInt>;
+var Data, Changes: TFontData; I: LongInt;
+begin
+  Result := nil;
+  if (Feature < 0) or (Feature >= FeatureCount) then Exit;
+  Data := FFeatures.At16(2 + Feature * 6 + 4);
+  if Variation <> kHbNotFound then
+  begin
+    Changes := FVariations.At32(8 + SizeInt(Variation) * 8 + 4);
+    for I := 0 to LongInt(Changes.U16(4)) - 1 do
+      if Changes.U16(6 + I * 6) = Feature then
+      begin
+        Data := Changes.At32(8 + I * 6);
+        Break;
+      end;
+  end;
+  SetLength(Result, Data.U16(2));
+  for I := 0 to High(Result) do Result[I] := Data.U16(4 + I * 2);
+end;
+
+{ THbGdef }
+
+{ Old versions of some of Microsoft's and Apple's fonts call their letters
+  marks there: Times New Roman, Tahoma, Himalaya, Cambria, Lucida Grande ... }
+function IsBlocklisted(Gdef, Gsub, Gpos: LongInt): Boolean;
+const
+  kLengths: array[0..39, 0..2] of LongInt = (
+    (442, 2874, 42038), (430, 2874, 40662), (442, 2874, 39116), (430, 2874, 39374), (490, 3046, 41638),
+    (478, 3046, 41902), (898, 12554, 46470), (910, 12566, 47732), (928, 23298, 59332), (940, 23310, 60732),
+    (964, 23836, 60072), (976, 23832, 61456), (994, 24474, 60336), (1006, 24470, 61740), (1006, 24576, 61346),
+    (1018, 24572, 62828), (1006, 24576, 61352), (1018, 24572, 62834), (832, 7324, 47162), (844, 7302, 45474),
+    (180, 13054, 7254), (192, 12638, 7254), (192, 12690, 7254), (188, 248, 3852), (188, 264, 3426),
+    (1058, 47032, 11818), (1046, 47030, 12600), (1058, 71796, 16770), (1046, 71790, 17862), (1046, 71788, 17112),
+    (1058, 71794, 17514), (1330, 109904, 57938), (1330, 109904, 58972), (1004, 59092, 14836), (588, 5078, 14418),
+    (588, 5078, 14238), (894, 17162, 33960), (894, 17154, 34472), (816, 7868, 17052), (816, 7868, 17138));
+var I: LongInt;
+begin
+  for I := 0 to High(kLengths) do
+    if (kLengths[I, 0] = Gdef) and (kLengths[I, 1] = Gsub) and (kLengths[I, 2] = Gpos) then Exit(True);
+  Result := False;
+end;
+
+constructor THbGdef.Create(const Data, Gsub, Gpos: TFontData);
+begin
+  if (Data.U16(0) <> 1) or IsBlocklisted(Data.Size, Gsub.Size, Gpos.Size) then Exit;
+  FData := Data;
+  FHasGlyphClasses := Data.U16(4) <> 0;
+  FGlyphClasses.Data := Data.At16(4);
+  FMarkClasses.Data := Data.At16(10);
+  if Data.U16(2) >= 2 then FMarkSets := Data.At16(12);
+  if FMarkSets.U16(0) = 1 then FMarkSetCount := FMarkSets.U16(2);
+end;
+
+function THbGdef.GlyphProps(Glyph: LongWord): Word;
+begin
+  case FGlyphClasses.ClassOf(Glyph) of
+    1: Result := kHbBaseGlyph;
+    2: Result := kHbLigature;
+    3: Result := kHbMark or FMarkClasses.ClassOf(Glyph) shl 8;
+  else
+    Result := 0;
+  end;
+end;
+
+function THbGdef.MarkSetCovers(MarkSet: LongInt; Glyph: LongWord): Boolean;
+var Coverage: THbCoverage;
+begin
+  if MarkSet >= FMarkSetCount then Exit(False);
+  Coverage.Data := FMarkSets.At32(4 + MarkSet * 4);
+  Result := Coverage.IndexOf(Glyph) <> kHbNotCovered;
+end;
+
+function THbGdef.CheckLookupProps(Props: LongWord): LongWord;
+begin
+  Result := Props;
+  if (Props and kHbUseMarkFilteringSet <> 0) and (LongInt(Props shr 16) >= FMarkSetCount) then
+    Result := Props and not LongWord(kHbUseMarkFilteringSet);
+end;
+
+{ THbFace }
+
+constructor THbFace.Create(Font: TSkrifaFont);
+var Gsub, Gpos: TFontData;
+begin
+  FFont := Font;
+  Gsub := Font.Table('GSUB');
+  Gpos := Font.Table('GPOS');
+  FGdef := THbGdef.Create(Font.Table('GDEF'), Gsub, Gpos);
+  FTables[kHbGsub] := THbLayoutTable.Create(Gsub, kHbGsub);
+  FTables[kHbGpos] := THbLayoutTable.Create(Gpos, kHbGpos);
+  FUnitsPerEm := Font.UnitsPerEm;
+  if (FUnitsPerEm < 16) or (FUnitsPerEm > 16384) then FUnitsPerEm := 1000;
+end;
+
+destructor THbFace.Destroy;
+begin
+  FGdef.Free;
+  FTables[kHbGsub].Free;
+  FTables[kHbGpos].Free;
+  inherited;
+end;
+
+function THbFace.GetTable(Index: THbTableIndex): THbLayoutTable;
+begin
+  Result := FTables[Index];
+end;
+
+function THbFace.GetGsub: THbLayoutTable;
+begin
+  Result := FTables[kHbGsub];
+end;
+
+function THbFace.GetGpos: THbLayoutTable;
+begin
+  Result := FTables[kHbGpos];
+end;
+
+{ THbFont }
+
+constructor THbFont.Create(Face: THbFace);
+begin
+  FFace := Face;
+  SetScale(Face.UnitsPerEm, Face.UnitsPerEm);
+end;
+
+procedure THbFont.SetScale(X, Y: LongInt);
+var Scale: Single;
+begin
+  FXScale := X;
+  FYScale := Y;
+  { with no more digits than a Single has }
+  Scale := Int64(X) * 65536;
+  Scale := Scale / FFace.UnitsPerEm;
+  FXMult := Trunc(Scale);
+  Scale := Int64(Y) * 65536;
+  Scale := Scale / FFace.UnitsPerEm;
+  FYMult := Trunc(Scale);
+  FXMultF := X / FFace.UnitsPerEm;
+  FYMultF := Y / FFace.UnitsPerEm;
+end;
+
+function THbFont.EmScaleX(V: LongInt): LongInt;
+begin
+  Result := SarInt64(V * FXMult + 32768, 16);
+end;
+
+function THbFont.EmScaleY(V: LongInt): LongInt;
+begin
+  Result := SarInt64(V * FYMult + 32768, 16);
+end;
+
+function THbFont.EmScaleFY(V: Single): LongInt;
+var S: Single;
+begin
+  S := V * FYMultF;
+  if S < 0 then Result := Ceil(S - 0.5) else Result := Floor(S + 0.5);
+end;
+
+function THbFont.EmFScaleX(V: LongInt): Single;
+begin
+  Result := V * FXMultF;
+end;
+
+function THbFont.EmFScaleY(V: LongInt): Single;
+begin
+  Result := V * FYMultF;
+end;
+
+function THbFont.NominalGlyph(C: LongWord; out Glyph: LongWord): Boolean;
+begin
+  Glyph := FFace.Font.GlyphOf(C);
+  Result := Glyph <> 0;
+end;
+
+function THbFont.VariationGlyph(C, Selector: LongWord; out Glyph: LongWord): Boolean;
+begin
+  case FFace.Font.GlyphOfVariant(C, Selector, Glyph) of
+    kUseDefault: Result := NominalGlyph(C, Glyph);
+    kVariantGlyph: Result := True;
+  else
+    Glyph := 0;
+    Result := False;
+  end;
+end;
+
+function THbFont.GlyphHAdvance(Glyph: LongWord): LongInt;
+begin
+  Result := EmScaleX(FFace.Font.AdvanceOf(Glyph));
+end;
+
+function THbFont.HExtents(out Ascender, Descender: LongInt): Boolean;
+var M: TSkrifaMetrics;
+begin
+  M := FFace.Font.Metrics(FFace.Font.UnitsPerEm);
+  Ascender := EmScaleFY(M.Ascent);
+  Descender := EmScaleFY(M.Descent);
+  Result := (M.Ascent <> 0) or (M.Descent <> 0);
+end;
+
+{ no vertical metrics are read yet: OpenTypeVerticalData does that for Blink }
+function THbFont.GlyphVAdvance(Glyph: LongWord): LongInt;
+var Ascender, Descender: LongInt;
+begin
+  if HExtents(Ascender, Descender) then Result := -(Ascender - Descender) else Result := -FYScale;
+end;
+
+function THbFont.GlyphVOrigin(Glyph: LongWord; out X, Y: LongInt): Boolean;
+var Ascender, Descender: LongInt; Extents: THbGlyphExtents;
+begin
+  X := GlyphHAdvance(Glyph) div 2;
+  if not HExtents(Ascender, Descender) then
+  begin
+    Ascender := Trunc(FYScale * 0.8);
+    Descender := Ascender - FYScale;
+  end;
+  if GlyphExtents(Glyph, Extents) then
+    { in the middle of the line }
+    Y := Extents.YBearing + SarLongint(Ascender - Descender - -Extents.Height, 1)
+  else
+    Y := Ascender;
+  Result := True;
+end;
+
+function THbFont.GlyphExtents(Glyph: LongWord; out Extents: THbGlyphExtents): Boolean;
+var Path: TGlyphPath; I: LongInt; XMin, YMin, XMax, YMax: Single;
+begin
+  Extents := Default(THbGlyphExtents);
+  Result := GlyphOutline(FFace.Font, Glyph, FFace.UnitsPerEm, Path);
+  if not Result or (Path.PointCount = 0) then Exit;
+  XMin := Path.Points[0].X;
+  XMax := XMin;
+  YMin := -Path.Points[0].Y;
+  YMax := YMin;
+  { its y goes down }
+  for I := 1 to Path.PointCount - 1 do
+  begin
+    XMin := Min(XMin, Path.Points[I].X);
+    XMax := Max(XMax, Path.Points[I].X);
+    YMin := Min(YMin, -Path.Points[I].Y);
+    YMax := Max(YMax, -Path.Points[I].Y);
+  end;
+  Extents.XBearing := EmScaleX(Floor(XMin));
+  Extents.YBearing := EmScaleY(Ceil(YMax));
+  Extents.Width := EmScaleX(Ceil(XMax)) - Extents.XBearing;
+  Extents.Height := EmScaleY(Floor(YMin)) - Extents.YBearing;
+end;
+
+function THbFont.HasGlyph(C: LongWord): Boolean;
+var Glyph: LongWord;
+begin
+  Result := NominalGlyph(C, Glyph);
+end;
+
+procedure THbFont.AdvanceForDirection(Glyph: LongWord; Direction: THbDirection; out X, Y: LongInt);
+begin
+  X := 0;
+  Y := 0;
+  if HbIsHorizontal(Direction) then X := GlyphHAdvance(Glyph) else Y := GlyphVAdvance(Glyph);
+end;
+
+procedure THbFont.OriginForDirection(Glyph: LongWord; Direction: THbDirection; out X, Y: LongInt);
+begin
+  X := 0;
+  Y := 0;
+  if HbIsVertical(Direction) then GlyphVOrigin(Glyph, X, Y);
+end;
+
+end.

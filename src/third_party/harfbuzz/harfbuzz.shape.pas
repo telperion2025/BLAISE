@@ -1,0 +1,403 @@
+{ harfbuzz.shape - turns a text of one script, direction and font into glyphs and
+  where they go. After HarfBuzz d639197ed529's src/hb-ot-shape.cc and
+  hb-shape.cc, which Chromium 150 has. Copyright 2009-2012 Red Hat, Inc., Google,
+  Inc. and others. Pascal version copyright (c) 2026 telperion2025. MIT licence,
+  see licences/harfbuzz.txt.
+
+  What is different here:
+  - Fonts that only have Apple's tables for this (morx, kerx, trak) are shaped
+    without them. }
+unit harfbuzz.shape;
+
+{$mode delphi}{$H+}{$Q-}{$R-}{$pointermath on}
+
+interface
+
+uses harfbuzz.unicode, harfbuzz.buffer, harfbuzz.layout, harfbuzz.shaper;
+
+{ Afterwards the characters in Buffer are glyphs, each with the number of the
+  character that it came from. The properties of Buffer must have been set }
+procedure HbShape(Font: THbFont; Buffer: THarfBuzzBuffer; const Features: THbFeatures = nil);
+{ the same with a plan for the face of the font and these properties and features }
+procedure HbShapeWithPlan(Plan: THbShapePlan; Font: THbFont; Buffer: THarfBuzzBuffer; const Features: THbFeatures);
+
+implementation
+
+uses icu.uchar, harfbuzz.apply, harfbuzz.normalize, harfbuzz.fallback, harfbuzz.kern;
+
+const
+  kLetters = [TCharCategory.LowercaseLetter, TCharCategory.ModifierLetter, TCharCategory.OtherLetter,
+    TCharCategory.TitlecaseLetter, TCharCategory.UppercaseLetter];
+  kDottedCircle = $25CC;
+  kFractionSlash = $2044;
+
+function IsRegionalIndicator(C: LongWord): Boolean; inline;
+begin
+  Result := (C >= $1F1E6) and (C <= $1F1FF);
+end;
+
+function CategoryOf(const Info: THbGlyphInfo): TCharCategory; inline;
+begin
+  Result := TCharCategory(Info.Category);
+end;
+
+{ and which characters go on with the one before them, besides marks }
+procedure SetUnicodeProps(Buffer: THarfBuzzBuffer);
+var I: LongInt; C: LongWord; Category: TCharCategory; Info: PHbGlyphInfo;
+begin
+  Info := Buffer.Info;
+  I := 0;
+  while I < Buffer.Len do
+  begin
+    Buffer.SetUnicodeProps(Info[I]);
+    C := Info[I].Codepoint;
+    if C >= $80 then
+    begin
+      Category := CategoryOf(Info[I]);
+      if Category in [TCharCategory.LowercaseLetter, TCharCategory.UppercaseLetter, TCharCategory.TitlecaseLetter,
+        TCharCategory.OtherLetter, TCharCategory.SpaceSeparator] then
+      else if (Category = TCharCategory.ModifierSymbol) and (C >= $1F3FB) and (C <= $1F3FF) then
+        Buffer.SetContinuation(Info[I])
+      else if (I > 0) and IsRegionalIndicator(C) then
+      begin
+        { two of them are a flag }
+        if IsRegionalIndicator(Info[I - 1].Codepoint) and not Info[I - 1].IsContinuation then
+          Buffer.SetContinuation(Info[I]);
+      end
+      else if Info[I].IsZwj then
+      begin
+        Buffer.SetContinuation(Info[I]);
+        if (I + 1 < Buffer.Len) and
+          u_hasBinaryProperty(Info[I + 1].Codepoint, TBinaryProperty.ExtendedPictographic) then
+        begin
+          Inc(I);
+          Buffer.SetUnicodeProps(Info[I]);
+          Buffer.SetContinuation(Info[I]);
+        end;
+      end
+      { voiced sound marks of half width, and the tags of a flag }
+      else if (C = $FF9E) or (C = $FF9F) or ((C >= $E0020) and (C <= $E007F)) then Buffer.SetContinuation(Info[I])
+      else if C = kFractionSlash then Include(Buffer.Scratch, kHbHasFractionSlash);
+    end;
+    Inc(I);
+  end;
+end;
+
+{ a mark at the start of a text has nothing to stand on }
+procedure InsertDottedCircle(Buffer: THarfBuzzBuffer; Font: THbFont);
+var Circle: THbGlyphInfo;
+begin
+  if (kHbDoNotInsertDottedCircle in Buffer.Flags) or not (kHbBeginningOfText in Buffer.Flags) or
+    (Buffer.ContextLen[0] > 0) or not Buffer.Info[0].IsUnicodeMark or not Font.HasGlyph(kDottedCircle) then Exit;
+  Circle := Default(THbGlyphInfo);
+  Circle.Codepoint := kDottedCircle;
+  Buffer.SetUnicodeProps(Circle);
+  Buffer.ClearOutput;
+  Buffer.Idx := 0;
+  Circle.Cluster := Buffer.Cur[0].Cluster;
+  Circle.Mask := Buffer.Cur[0].Mask;
+  Buffer.OutputInfo(Circle);
+  Buffer.Sync;
+end;
+
+procedure FormClusters(Buffer: THarfBuzzBuffer);
+var Start, End_: LongInt;
+begin
+  if not (kHbHasContinuations in Buffer.Scratch) then Exit;
+  Start := 0;
+  while Start < Buffer.Len do
+  begin
+    End_ := Buffer.GraphemeEnd(Start);
+    Buffer.MergeGraphemeClusters(Start, End_);
+    Start := End_;
+  end;
+end;
+
+{ Fonts have rules for the direction that a script is written in. In the other one the text is turned round }
+procedure EnsureNativeDirection(Buffer: THarfBuzzBuffer);
+var Direction, Native: THbDirection; I: LongInt; FoundNumber, FoundLetter: Boolean;
+begin
+  Direction := Buffer.Direction;
+  Native := HbHorizontalDirection(Buffer.Script);
+  { numbers go from left to right in every script }
+  if (Native = kHbRtl) and (Direction = kHbLtr) then
+  begin
+    FoundNumber := False;
+    FoundLetter := False;
+    for I := 0 to Buffer.Len - 1 do
+      if CategoryOf(Buffer.Info[I]) in kLetters then
+      begin
+        FoundLetter := True;
+        Break;
+      end
+      else if (CategoryOf(Buffer.Info[I]) = TCharCategory.DecimalDigitNumber) or
+        IsRegionalIndicator(Buffer.Info[I].Codepoint) then FoundNumber := True;
+    if FoundNumber and not FoundLetter then Native := kHbLtr;
+  end;
+  if (HbIsHorizontal(Direction) and (Direction <> Native) and (Native <> kHbInvalidDirection)) or
+    (HbIsVertical(Direction) and (Direction <> kHbTtb)) then
+  begin
+    Buffer.ReverseGroups(HbGraphemeGroup, Buffer.ClusterLevel = kHbMonotoneCharacters);
+    Buffer.Direction := HbReverse(Direction);
+  end;
+end;
+
+{ brackets for text from right to left, and signs for vertical text }
+procedure RotateChars(Plan: THbShapePlan; Font: THbFont; Buffer: THarfBuzzBuffer; Target: THbDirection);
+var I: LongInt; C: LongWord;
+begin
+  if HbIsBackward(Target) then
+    for I := 0 to Buffer.Len - 1 do
+    begin
+      C := u_charMirror(Buffer.Info[I].Codepoint);
+      if (C <> Buffer.Info[I].Codepoint) and Font.HasGlyph(C) then Buffer.Info[I].Codepoint := C
+      else Buffer.Info[I].Mask := Buffer.Info[I].Mask or Plan.RtlmMask;
+    end;
+  if HbIsVertical(Target) and not Plan.HasVert then
+    for I := 0 to Buffer.Len - 1 do
+    begin
+      C := VerticalCharFor(Buffer.Info[I].Codepoint);
+      if (C <> Buffer.Info[I].Codepoint) and Font.HasGlyph(C) then Buffer.Info[I].Codepoint := C;
+    end;
+end;
+
+{ digits around a fraction slash }
+procedure SetupFractionMasks(Plan: THbShapePlan; Buffer: THarfBuzzBuffer);
+var Before, After, Swap: LongWord; I, J, Start, End_: LongInt;
+begin
+  if not (kHbHasFractionSlash in Buffer.Scratch) or not Plan.HasFrac then Exit;
+  Before := Plan.NumrMask or Plan.FracMask;
+  After := Plan.FracMask or Plan.DnomMask;
+  if not HbIsForward(Buffer.Direction) then
+  begin
+    Swap := Before;
+    Before := After;
+    After := Swap;
+  end;
+  I := 0;
+  while I < Buffer.Len do
+  begin
+    if Buffer.Info[I].Codepoint = kFractionSlash then
+    begin
+      Start := I;
+      End_ := I + 1;
+      while (Start > 0) and (CategoryOf(Buffer.Info[Start - 1]) = TCharCategory.DecimalDigitNumber) do Dec(Start);
+      while (End_ < Buffer.Len) and (CategoryOf(Buffer.Info[End_]) = TCharCategory.DecimalDigitNumber) do Inc(End_);
+      if (Start = I) or (End_ = I + 1) then
+      begin
+        if Start = I then Buffer.UnsafeToConcat(Start, Start + 1);
+        if End_ = I + 1 then Buffer.UnsafeToConcat(End_ - 1, End_);
+      end
+      else begin
+        Buffer.UnsafeToBreak(Start, End_);
+        for J := Start to I - 1 do Buffer.Info[J].Mask := Buffer.Info[J].Mask or Before;
+        Buffer.Info[I].Mask := Buffer.Info[I].Mask or Plan.FracMask;
+        for J := I + 1 to End_ - 1 do Buffer.Info[J].Mask := Buffer.Info[J].Mask or After;
+        I := End_ - 1;
+      end;
+    end;
+    Inc(I);
+  end;
+end;
+
+procedure SetupMasks(Plan: THbShapePlan; Font: THbFont; Buffer: THarfBuzzBuffer; const Features: THbFeatures);
+var I: LongInt;
+begin
+  SetupFractionMasks(Plan, Buffer);
+  Plan.Shaper.SetupMasks(Buffer, Font);
+  for I := 0 to High(Features) do
+    with Features[I] do
+      if not HbIsGlobal(Features[I]) then
+        Buffer.SetMasks(Value shl Plan.Map.ShiftOf(Tag), Plan.Map.MaskOf(Tag), From, To_);
+end;
+
+procedure SynthesizeGlyphClasses(Buffer: THarfBuzzBuffer);
+var I: LongInt;
+begin
+  for I := 0 to Buffer.Len - 1 do
+    if (CategoryOf(Buffer.Info[I]) <> TCharCategory.NonSpacingMark) or Buffer.Info[I].IsDefaultIgnorable then
+      Buffer.Info[I].GlyphProps := kHbBaseGlyph
+    else Buffer.Info[I].GlyphProps := kHbMark;
+end;
+
+procedure Substitute(Plan: THbShapePlan; Font: THbFont; Buffer: THarfBuzzBuffer; const Features: THbFeatures;
+  Target: THbDirection);
+var I: LongInt;
+begin
+  RotateChars(Plan, Font, Buffer, Target);
+  HbNormalize(Plan.Shaper, Buffer, Font);
+  SetupMasks(Plan, Font, Buffer, Features);
+  if Plan.FallbackMarkPositioning then HbFallbackRecategorizeMarks(Buffer);
+  { from here on they are glyphs }
+  for I := 0 to Buffer.Len - 1 do Buffer.Info[I].Codepoint := Buffer.Info[I].NormalizerGlyph;
+  Buffer.ContentType := kHbGlyphs;
+  HbSubstituteStart(Font, Buffer);
+  if Plan.FallbackGlyphClasses then SynthesizeGlyphClasses(Buffer);
+  Buffer.UpdateDigest;
+  Plan.Map.Apply(kHbGsub, Font, Buffer);
+end;
+
+procedure ZeroMarkWidths(Buffer: THarfBuzzBuffer; AdjustOffsets: Boolean);
+var I: LongInt;
+begin
+  for I := 0 to Buffer.Len - 1 do
+    if Buffer.Info[I].IsMark then
+      with Buffer.Pos[I] do
+      begin
+        if AdjustOffsets then
+        begin
+          Dec(XOffset, XAdvance);
+          Dec(YOffset, YAdvance);
+        end;
+        XAdvance := 0;
+        YAdvance := 0;
+      end;
+end;
+
+{ invisible characters take no place }
+procedure ZeroWidthDefaultIgnorables(Buffer: THarfBuzzBuffer);
+var I: LongInt;
+begin
+  if not (kHbHasDefaultIgnorables in Buffer.Scratch) or
+    (Buffer.Flags * [kHbPreserveDefaultIgnorables, kHbRemoveDefaultIgnorables] <> []) then Exit;
+  for I := 0 to Buffer.Len - 1 do
+    if Buffer.Info[I].IsDefaultIgnorable then
+    begin
+      Buffer.Pos[I].XAdvance := 0;
+      Buffer.Pos[I].YAdvance := 0;
+      if HbIsHorizontal(Buffer.Direction) then Buffer.Pos[I].XOffset := 0 else Buffer.Pos[I].YOffset := 0;
+    end;
+end;
+
+procedure Position(Plan: THbShapePlan; Font: THbFont; Buffer: THarfBuzzBuffer);
+var I, X, Y: LongInt; AdjustOffsets: Boolean; Kern: THbKern;
+begin
+  Buffer.ClearPositions;
+  if HbIsHorizontal(Buffer.Direction) then
+    for I := 0 to Buffer.Len - 1 do Buffer.Pos[I].XAdvance := Font.GlyphHAdvance(Buffer.Info[I].Codepoint)
+  else
+    for I := 0 to Buffer.Len - 1 do
+    begin
+      Buffer.Pos[I].YAdvance := Font.GlyphVAdvance(Buffer.Info[I].Codepoint);
+      if Font.GlyphVOrigin(Buffer.Info[I].Codepoint, X, Y) then
+      begin
+        Dec(Buffer.Pos[I].XOffset, X);
+        Dec(Buffer.Pos[I].YOffset, Y);
+      end;
+    end;
+  if kHbHasSpaceFallback in Buffer.Scratch then HbFallbackSpaces(Font, Buffer);
+
+  AdjustOffsets := Plan.AdjustMarkPositioningWhenZeroing and HbIsForward(Buffer.Direction);
+  HbPositionStart(Buffer);
+  if Plan.ZeroMarks and (Plan.Shaper.ZeroWidthMarks = kHbZeroWidthEarly) then ZeroMarkWidths(Buffer, AdjustOffsets);
+  if Plan.ApplyGpos then Plan.Map.Apply(kHbGpos, Font, Buffer);
+  if Plan.ApplyKern then
+  begin
+    Kern := THbKern.Create(Font.Face);
+    Kern.Apply(Font, Buffer, Plan.KernMask);
+    Kern.Free;
+  end;
+  if Plan.ZeroMarks and (Plan.Shaper.ZeroWidthMarks = kHbZeroWidthLate) then ZeroMarkWidths(Buffer, AdjustOffsets);
+  ZeroWidthDefaultIgnorables(Buffer);
+  HbPositionFinishOffsets(Buffer);
+  if Plan.FallbackMarkPositioning then HbFallbackMarkPosition(Plan, Font, Buffer, AdjustOffsets);
+  if HbIsBackward(Buffer.Direction) then Buffer.Reverse;
+end;
+
+procedure DealWithVariationSelectors(Buffer: THarfBuzzBuffer);
+var I: LongInt; P: PHbGlyphPosition;
+begin
+  if not (kHbHasVariationSelectorFallback in Buffer.Scratch) or (Buffer.NotFoundVariationSelector = $FFFFFFFF) then
+    Exit;
+  for I := 0 to Buffer.Len - 1 do
+    if Buffer.Info[I].IsVariationSelector then
+    begin
+      Buffer.Info[I].Codepoint := Buffer.NotFoundVariationSelector;
+      P := @Buffer.Pos[I];
+      P.XAdvance := 0;
+      P.YAdvance := 0;
+      P.XOffset := 0;
+      P.YOffset := 0;
+      Buffer.Info[I].SetVariationSelector(False);
+    end;
+end;
+
+function IsIgnorableGlyph(const Info: THbGlyphInfo): Boolean;
+begin
+  Result := Info.IsDefaultIgnorable;
+end;
+
+procedure HideDefaultIgnorables(Buffer: THarfBuzzBuffer; Font: THbFont);
+var I: LongInt; Invisible: LongWord;
+begin
+  if not (kHbHasDefaultIgnorables in Buffer.Scratch) or (kHbPreserveDefaultIgnorables in Buffer.Flags) then Exit;
+  Invisible := Buffer.Invisible;
+  if not (kHbRemoveDefaultIgnorables in Buffer.Flags) and
+    ((Invisible <> 0) or Font.NominalGlyph(32, Invisible)) then
+  begin
+    for I := 0 to Buffer.Len - 1 do
+      if Buffer.Info[I].IsDefaultIgnorable then Buffer.Info[I].Codepoint := Invisible;
+  end
+  else Buffer.DeleteGlyphsInPlace(IsIgnorableGlyph);
+end;
+
+{ all glyphs of a cluster have the same flags }
+procedure PropagateFlags(Buffer: THarfBuzzBuffer);
+var Start, End_, I: LongInt; Keep, Mask: LongWord; Tatweel: Boolean;
+begin
+  Keep := kHbGlyphFlagsDefined;
+  if not (kHbProduceUnsafeToConcat in Buffer.Flags) then Keep := Keep and not kHbUnsafeToConcat;
+  Tatweel := kHbProduceSafeToInsertTatweel in Buffer.Flags;
+  Start := 0;
+  while Start < Buffer.Len do
+  begin
+    End_ := Buffer.ClusterEnd(Start);
+    Mask := 0;
+    for I := Start to End_ - 1 do Mask := Mask or Buffer.Info[I].Mask;
+    if Tatweel then
+    begin
+      if Mask and kHbUnsafeToBreak <> 0 then Mask := Mask and not kHbSafeToInsertTatweel;
+      if Mask and kHbSafeToInsertTatweel <> 0 then Mask := Mask or kHbUnsafeToBreak or kHbUnsafeToConcat;
+    end;
+    for I := Start to End_ - 1 do Buffer.Info[I].Mask := Mask and Keep;
+    Start := End_;
+  end;
+end;
+
+procedure HbShapeWithPlan(Plan: THbShapePlan; Font: THbFont; Buffer: THarfBuzzBuffer; const Features: THbFeatures);
+var Target: THbDirection;
+begin
+  if Buffer.Len = 0 then Exit;
+  Buffer.Enter;
+  Target := Buffer.Direction;
+  Buffer.ResetMasks(Plan.Map.GlobalMask);
+  SetUnicodeProps(Buffer);
+  InsertDottedCircle(Buffer, Font);
+  FormClusters(Buffer);
+  EnsureNativeDirection(Buffer);
+  Plan.Shaper.PreprocessText(Buffer, Font);
+  Substitute(Plan, Font, Buffer, Features, Target);
+  Position(Plan, Font, Buffer);
+  DealWithVariationSelectors(Buffer);
+  HideDefaultIgnorables(Buffer, Font);
+  Plan.Shaper.PostprocessGlyphs(Buffer, Font);
+  PropagateFlags(Buffer);
+  Buffer.Direction := Target;
+  Buffer.Leave;
+end;
+
+procedure HbShape(Font: THbFont; Buffer: THarfBuzzBuffer; const Features: THbFeatures);
+var Plan: THbShapePlan; Properties: THbSegmentProperties;
+begin
+  Properties.Direction := Buffer.Direction;
+  Properties.Script := Buffer.Script;
+  Properties.Language := Buffer.Language;
+  Plan := THbShapePlan.Create(Font.Face, Properties, Features);
+  try
+    HbShapeWithPlan(Plan, Font, Buffer, Features);
+  finally
+    Plan.Free;
+  end;
+end;
+
+end.

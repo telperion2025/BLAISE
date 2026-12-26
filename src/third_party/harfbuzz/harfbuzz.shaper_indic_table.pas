@@ -1,0 +1,71 @@
+{ harfbuzz.shaper_indic_table - what the characters of Indian scripts, of Khmer
+  and of Burmese are in a syllable, and which sequences are syllables. After
+  HarfBuzz d639197ed529's src/hb-ot-shaper-indic-table.cc and the machines
+  hb-ot-shaper-indic-machine.rl, -khmer-machine.rl and -myanmar-machine.rl, which
+  Chromium 150 has. Copyright 2011-2012 Google, Inc. Pascal version copyright (c)
+  2026 telperion2025. MIT licence, see licences/harfbuzz.txt. }
+unit harfbuzz.shaper_indic_table;
+
+{$mode delphi}{$H+}
+
+interface
+
+uses harfbuzz.shaper_syllabic;
+
+{$I harfbuzz.shaper_indic_data.inc}
+
+{ kOt... and kPos... }
+procedure HbIndicPropertiesOf(C: LongWord; out Category, Position: Byte);
+
+function HbIndicMachine: THbSyllableMachine;
+function HbKhmerMachine: THbSyllableMachine;
+function HbMyanmarMachine: THbSyllableMachine;
+
+implementation
+
+procedure HbIndicPropertiesOf(C: LongWord; out Category, Position: Byte);
+var Low_, High_, Middle: LongInt;
+begin
+  Low_ := 0;
+  High_ := High(kIndicCategories);
+  { the last one that isn't after C }
+  while Low_ < High_ do
+  begin
+    Middle := (Low_ + High_ + 1) div 2;
+    if kIndicCategories[Middle] shr 10 <= C then Low_ := Middle else High_ := Middle - 1;
+  end;
+  Category := kIndicCategories[Low_] and $3F;
+  Position := kIndicCategories[Low_] shr 6 and $F;
+end;
+
+function HbIndicMachine: THbSyllableMachine;
+begin
+  Result.Columns := @kIndicColumns;
+  Result.Moves := @kIndicMoves;
+  Result.Ends := @kIndicEnds;
+  Result.LastCategory := High(kIndicColumns);
+  Result.ColumnCount := Length(kIndicMoves[0]);
+  Result.BrokenKind := kIndicBrokenCluster;
+end;
+
+function HbKhmerMachine: THbSyllableMachine;
+begin
+  Result.Columns := @kKhmerColumns;
+  Result.Moves := @kKhmerMoves;
+  Result.Ends := @kKhmerEnds;
+  Result.LastCategory := High(kKhmerColumns);
+  Result.ColumnCount := Length(kKhmerMoves[0]);
+  Result.BrokenKind := kKhmerBrokenCluster;
+end;
+
+function HbMyanmarMachine: THbSyllableMachine;
+begin
+  Result.Columns := @kMyanmarColumns;
+  Result.Moves := @kMyanmarMoves;
+  Result.Ends := @kMyanmarEnds;
+  Result.LastCategory := High(kMyanmarColumns);
+  Result.ColumnCount := Length(kMyanmarMoves[0]);
+  Result.BrokenKind := kMyanmarBrokenCluster;
+end;
+
+end.

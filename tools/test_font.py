@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""test_font.py - make tests/font_data.inc: a font with boxes for letters, and
+what HarfBuzz makes of texts in it:  tools/test_font.py [--check]
+With --check it only says whether they are still the same. It needs
+fonttools 4.69.1 and uharfbuzz 0.57.0 (pip install).
+Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+import io, os, sys, textwrap
+import uharfbuzz
+from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
+from fontTools.fontBuilder import FontBuilder
+from fontTools.pens.ttGlyphPen import TTGlyphPen
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TARGET = ROOT + '/tests/font_data.inc'
+
+# name, character, width, height
+BOXES = [('space', 0x20, 250, 0), ('A', 0x41, 700, 700), ('V', 0x56, 680, 700), ('f', 0x66, 300, 720),
+         ('i', 0x69, 240, 690), ('e', 0x65, 440, 460), ('one', 0x31, 500, 660), ('two', 0x32, 500, 670),
+         ('fraction', 0x2044, 160, 660), ('acute', 0x301, 0, 640), ('dotbelow', 0x323, 0, 0),
+         ('dottedcircle', 0x25CC, 560, 500), ('zwj', 0x200D, 0, 0), ('zwnj', 0x200C, 0, 0),
+         ('beh', 0x628, 900, 300), ('alef', 0x627, 230, 700), ('lam', 0x644, 600, 710), ('fatha', 0x64E, 0, 860),
+         ('ka', 0x915, 760, 620), ('ra', 0x930, 420, 610), ('ssa', 0x937, 640, 630), ('virama', 0x94D, 0, 0),
+         ('signi', 0x93F, 260, 800), ('signaa', 0x93E, 250, 620), ('gaL', 0x1100, 900, 800), ('aV', 0x1161, 300, 800),
+         ('gakT', 0x11A8, 0, 200), ('ga', 0xAC00, 920, 810), ('u5b57', 0x5B57, 1000, 880),
+         ('u1f468', 0x1F468, 1200, 900), ('u1f467', 0x1F467, 1210, 900)]
+# without a character of their own
+MORE = [('fi', 560, 720), ('one.numr', 300, 700), ('two.dnom', 310, 300), ('A.sc', 500, 500), ('V.sc', 480, 500),
+        ('beh.init', 310, 310), ('beh.medi', 320, 320), ('beh.fina', 910, 330), ('alef.fina', 240, 720),
+        ('lam.init', 250, 730), ('lam.medi', 260, 740), ('lam.fina', 610, 750), ('lamalef', 620, 760),
+        ('kssa', 800, 640), ('ka.half', 420, 640), ('reph', 0, 900), ('gaL.l', 500, 800), ('aV.v', 400, 800),
+        ('gakT.t', 0, 210), ('family', 1300, 910), ('fraction.vert', 170, 200)]
+
+FEATURES = '''
+languagesystem DFLT dflt; languagesystem latn dflt; languagesystem latn TRK; languagesystem arab dflt;
+languagesystem dev2 dflt; languagesystem hang dflt;
+feature liga { script latn; language dflt; sub f i by fi; language TRK exclude_dflt; sub f i by f i; } liga;
+feature numr { sub one by one.numr; } numr;
+feature dnom { sub two by two.dnom; } dnom;
+feature smcp { sub [A V] by [A.sc V.sc]; } smcp;
+feature vert { sub fraction by fraction.vert; } vert;
+feature ccmp { sub u1f468 zwj u1f467 by family; } ccmp;
+feature init { script arab; sub [beh lam] by [beh.init lam.init]; } init;
+feature medi { script arab; sub [beh lam] by [beh.medi lam.medi]; } medi;
+feature fina { script arab; sub [beh lam alef] by [beh.fina lam.fina alef.fina]; } fina;
+feature rlig { script arab; lookupflag IgnoreMarks; sub lam.init alef.fina by lamalef; } rlig;
+feature akhn { script dev2; sub ka virama ssa by kssa; } akhn;
+feature rphf { script dev2; sub ra virama by reph; } rphf;
+feature half { script dev2; sub ka virama by ka.half; } half;
+feature ljmo { script hang; sub gaL by gaL.l; } ljmo;
+feature vjmo { script hang; sub aV by aV.v; } vjmo;
+feature tjmo { script hang; sub gakT by gakT.t; } tjmo;
+markClass [acute] <anchor -20 480> @ABOVE;
+markClass [fatha] <anchor -10 600> @ABOVE;
+markClass [dotbelow] <anchor -30 -10> @BELOW;
+markClass [reph] <anchor 0 640> @ABOVE;
+feature kern { pos A V -80; pos V A -75; pos [A.sc V.sc] [A.sc V.sc] -33; } kern;
+feature mark {
+  pos base [A V e] <anchor 350 700> mark @ABOVE <anchor 340 0> mark @BELOW;
+  pos base [beh beh.init beh.medi beh.fina ka ssa kssa] <anchor 200 520> mark @ABOVE;
+  pos ligature lamalef <anchor 400 770> mark @ABOVE ligComponent <anchor 100 765> mark @ABOVE;
+} mark;
+feature mkmk { markClass [acute] <anchor -20 480> @TOP; pos mark acute <anchor -20 830> mark @TOP; } mkmk;
+'''.replace("sub f i by f i;", "sub f by f;")
+
+# text, direction, script, language, size, features
+CASES = [
+    ('AVAVA', '', '', '', 1000, ''), ('AVAVA', '', '', '', 1000, '-kern'), ('AVA', '', '', '', 16 * 65536, ''),
+    ('AVA', '', '', '', 1000, 'smcp'), ('AVAV', '', '', '', 1000, 'smcp[1:3]'), ('fie fi', '', '', '', 1000, ''),
+    ('fi', '', '', 'tr', 1000, ''), ('f\u200ci', '', '', '', 1000, ''), ('f\u200di', '', '', '', 1000, ''),
+    ('1\u20442', '', '', '', 1000, ''), ('A1\u204422', '', '', '', 1000, ''),
+    ('A\u0301', '', '', '', 1000, ''), ('A\u0301\u0301V', '', '', '', 1000, ''), ('A\u0301\u0323', '', '', '', 1000, ''),
+    ('\u00e9', '', '', '', 1000, ''), ('\u0301e', '', '', '', 1000, ''), ('AV', 'rtl', '', '', 1000, ''),
+    ('A\u2044V', 'ttb', '', '', 1000, ''), ('A\U0001F600V', '', '', '', 1000, ''),
+    ('\u0628\u0628\u0628', '', '', '', 1000, ''), ('\u0628\u0627\u0628', '', '', '', 1000, ''),
+    ('\u0628\u200d', '', '', '', 1000, ''), ('\u0628\u064e\u0628\u064e', '', '', '', 1000, ''),
+    ('\u0644\u0627', '', '', '', 1000, ''), ('\u0644\u064e\u0627\u064e', '', '', '', 1000, ''),
+    ('\u0628\u0644\u0627', '', '', '', 1000, ''),
+    ('\u0915\u093f', '', '', '', 1000, ''), ('\u0915\u094d\u0937\u093f', '', '', '', 1000, ''),
+    ('\u0930\u094d\u0915\u093e', '', '', '', 1000, ''), ('\u0915\u094d\u0915\u093f', '', '', '', 1000, ''),
+    ('\u0915\u094d\u200c\u0937', '', '', '', 1000, ''), ('\u093f', '', '', '', 1000, ''),
+    ('\u0930\u094d\u0915\u094d\u0937\u093f', '', '', '', 1000, ''),
+    ('\uac00', '', '', '', 1000, ''), ('\u1100\u1161', '', '', '', 1000, ''),
+    ('\u1100\u1161\u11a8', '', '', '', 1000, ''), ('\uac01', '', '', '', 1000, ''),
+    ('\U0001F468\u200d\U0001F467', '', '', '', 1000, ''), ('\u5b57\u5b57', 'ttb', '', '', 1000, ''),
+]
+
+
+def box(width, height):
+    pen = TTGlyphPen(None)
+    if height:
+        pen.moveTo((20, -10))
+        pen.lineTo((20, height))
+        pen.lineTo((max(width, 60) - 20, height))
+        pen.lineTo((max(width, 60) - 20, -10))
+        pen.closePath()
+    return pen.glyph()
+
+
+def make_font():
+    builder = FontBuilder(1000, isTTF=True)
+    glyphs = {'.notdef': box(500, 700)}
+    widths = {'.notdef': 500}
+    for name, _, width, height in BOXES:
+        glyphs[name], widths[name] = box(width, height), width
+    for name, width, height in MORE:
+        glyphs[name], widths[name] = box(width, height), width
+    # only curves, and no point on them: TrueType puts them in the middle
+    pen = TTGlyphPen(None)
+    pen.qCurveTo((30, 0), (30, 500), (530, 500), (530, 0), None)
+    pen.closePath()
+    glyphs['o'], widths['o'] = pen.glyph(), 560
+    # two glyphs in one, the second half as big
+    pen = TTGlyphPen(glyphs)
+    pen.addComponent('o', (1, 0, 0, 1, 0, 0))
+    pen.addComponent('A', (0.5, 0, 0, 0.5, 100, 520))
+    glyphs['oacute'], widths['oacute'] = pen.glyph(), 560
+    builder.setupGlyphOrder(list(glyphs))
+    builder.setupCharacterMap({code: name for name, code, _, _ in BOXES} | {0x6F: 'o', 0xF3: 'oacute'})
+    builder.setupGlyf(glyphs)
+    table = builder.font['glyf']
+    builder.setupHorizontalMetrics({n: (w, getattr(table[n], 'xMin', 0) if table[n].numberOfContours else 0)
+                                    for n, w in widths.items()})
+    builder.setupHorizontalHeader(ascent=900, descent=-250, lineGap=30)
+    builder.setupNameTable({'familyName': 'Blaise Test', 'styleName': 'Regular'})
+    builder.setupOS2(sTypoAscender=800, sTypoDescender=-200, sTypoLineGap=90, usWinAscent=950, usWinDescent=260,
+                     sxHeight=460, sCapHeight=700, yStrikeoutPosition=300, yStrikeoutSize=50)
+    builder.setupPost(underlinePosition=-100, underlineThickness=60, keepGlyphNames=False)
+    addOpenTypeFeaturesFromString(builder.font, FEATURES)
+    # the same bytes each time
+    builder.font['head'].created = builder.font['head'].modified = 0
+    builder.font.recalcTimestamp = False
+    out = io.BytesIO()
+    builder.save(out)
+    return out.getvalue()
+
+
+def shape(face, case):
+    text, direction, script, language, size, features = case
+    buffer = uharfbuzz.Buffer()
+    buffer.add_str(text)
+    if direction:
+        buffer.direction = direction
+    buffer.guess_segment_properties()
+    if language:
+        buffer.language = language
+    font = uharfbuzz.Font(face)
+    font.scale = (size, size)
+    chosen = {}
+    if features:
+        tag, _, part = features.lstrip('-').partition('[')
+        value = not features.startswith('-')
+        chosen[tag] = [(*map(int, part[:-1].split(':')), int(value))] if part else value
+    uharfbuzz.shape(font, buffer, chosen, shapers=['ot'])
+    return '|'.join(f'{i.codepoint},{i.cluster},{p.x_offset},{p.y_offset},{p.x_advance},{p.y_advance}'
+                    for i, p in zip(buffer.glyph_infos, buffer.glyph_positions))
+
+
+def main():
+    data = make_font()
+    lines = ['{ Made by tools/test_font.py; do not edit. A font with boxes for letters, and what HarfBuzz makes',
+             '  of texts in it. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }',
+             f'  kTestFont: array[0..{len(data) - 1}] of Byte = (']
+    lines += textwrap.wrap(', '.join(map(str, data)), 116, initial_indent='    ', subsequent_indent='    ')
+    lines += ['  );', f'  kShapingCases: array[0..{len(CASES) - 1}] of TShapingCase = (']
+    face = uharfbuzz.Face(data)
+    for n, case in enumerate(CASES):
+        text, direction, _, language, size, features = case
+        glyphs = shape(face, case)
+        parts = [glyphs[i:i + 100] for i in range(0, len(glyphs), 100)]
+        lines.append(f"    (Text: '{','.join('%X' % ord(c) for c in text)}'; Direction: '{direction}'; "
+                     f"Language: '{language}'; Size: {size}; Features: '{features}';")
+        lines.append('      Glyphs: ' + ' +\n        '.join(f"'{p}'" for p in parts) + ')' + ',' * (n < len(CASES) - 1))
+    text = '\n'.join(lines) + '\n  );\n'
+    if '--check' in sys.argv:
+        with open(TARGET, encoding='utf-8') as file:
+            if file.read() != text:
+                sys.exit(TARGET + ' is not what tools/test_font.py gives')
+        return
+    with open(TARGET, 'w', encoding='utf-8') as file:
+        file.write(text)
+
+
+main()
