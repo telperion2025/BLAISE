@@ -6,14 +6,15 @@
   telperion2025. MIT licence, see licences/fontations.txt.
 
   What is different here:
-  - There are no variations yet: a variable font is as it is without any. }
+  - A font keeps the settings for its weight, width and other axes. With other
+    settings it is another font. }
 unit skrifa.font;
 
 {$mode delphi}{$H+}{$excessprecision off}
 
 interface
 
-uses SysUtils, skrifa.font_data;
+uses SysUtils, skrifa.font_data, skrifa.variations;
 
 type
   TGlyphID = LongWord;
@@ -42,6 +43,11 @@ type
     FHead, FHhea, FHmtx, FOS2, FPost, FCblc, FCbdt, FSbix: TFontData;
     FGlyphCount, FLongMetricCount: LongInt;
     FUnitsPerEm: Word;
+    FAxes: TVariationAxes;
+    FSettings: TVariationSettings;
+    FCoords: TVariationCoords;
+    FHvar, FMvar: TFontData;
+    FGlyphVariations: TGlyphVariations;
     function GetHasGlyphMap: Boolean;
     function GetIsSymbol: Boolean;
     procedure ChooseMappings;
@@ -50,7 +56,9 @@ type
     function Lookup(CodePoint: LongWord): TGlyphID;
   public
     { Index: which one of a collection. IsValid is False if it is no font }
-    constructor Create(const Bytes: TBytes; Index: LongInt = 0);
+    constructor Create(const Bytes: TBytes; Index: LongInt = 0); overload;
+    constructor Create(const Bytes: TBytes; Index: LongInt; const Settings: TVariationSettings); overload;
+    destructor Destroy; override;
     function IsValid: Boolean;
     { empty if there is none }
     function Table(Tag: LongWord): TFontData; overload;
@@ -59,9 +67,11 @@ type
     function GlyphOf(CodePoint: LongWord): TGlyphID;
     { with a variation selector after it }
     function GlyphOfVariant(CodePoint, Selector: LongWord; out Glyph: TGlyphID): TVariantMapping;
-    { in units of the font }
+    { in units of the font, without its settings }
     function AdvanceOf(Glyph: TGlyphID): LongInt;
     function LeftSideBearing(Glyph: TGlyphID): LongInt;
+    { with them }
+    function VariedAdvanceOf(Glyph: TGlyphID): LongInt;
     { Size is that of an em, in pixels }
     function AdvanceWidth(Glyph: TGlyphID; Size: Single): Single;
     function Metrics(Size: Single): TSkrifaMetrics;
@@ -79,6 +89,17 @@ type
     function HasOutlines: Boolean;
     property Cbdt: TFontData read FCbdt;
     property Sbix: TFontData read FSbix;
+    { those that can be set; none for most fonts }
+    property Axes: TVariationAxes read FAxes;
+    { one for each axis }
+    property Settings: TVariationSettings read FSettings;
+    { empty if all are as they are without settings }
+    property Coords: TVariationCoords read FCoords;
+    { nil if the settings do not change outlines }
+    property GlyphVariations: TGlyphVariations read FGlyphVariations;
+    { there is a table of how the settings change widths }
+    function HasWidthVariations: Boolean;
+    property Bytes: TBytes read FBytes;
   end;
 
 { how many fonts there are in the file: 1, if it is no collection }
@@ -86,7 +107,7 @@ function FontCount(const Bytes: TBytes): LongInt;
 
 implementation
 
-
+uses skrifa.outline;
 
 const
   kCollectionTag = $74746366;
@@ -108,10 +129,24 @@ end;
 { TSkrifaFont }
 
 constructor TSkrifaFont.Create(const Bytes: TBytes; Index: LongInt);
+begin
+  Create(Bytes, Index, nil);
+end;
+
+destructor TSkrifaFont.Destroy;
+begin
+  FGlyphVariations.Free;
+  FAxes.Free;
+  inherited;
+end;
+
+constructor TSkrifaFont.Create(const Bytes: TBytes; Index: LongInt; const Settings: TVariationSettings);
 var
   Start: SizeInt;
   Version: LongWord;
 begin
+  { so that there is one even if the font is broken }
+  FAxes := TVariationAxes.Create(TFontData.Create(nil, 0), TFontData.Create(nil, 0));
   FBytes := Bytes;
   FFile := WholeOf(FBytes);
   Start := 0;
@@ -140,6 +175,15 @@ begin
   FLongMetricCount := FHhea.U16(34);
   if FLongMetricCount * 4 > FHmtx.Size then FLongMetricCount := FHmtx.Size div 4;
   ChooseMappings;
+  if Table('fvar').IsEmpty then Exit;
+  FAxes.Free;
+  FAxes := TVariationAxes.Create(Table('fvar'), Table('avar'));
+  FSettings := FAxes.Complete(Settings);
+  FCoords := FAxes.Location(Settings);
+  if FCoords = nil then Exit;
+  FHvar := Table('HVAR');
+  FMvar := Table('MVAR');
+  if not Table('gvar').IsEmpty then FGlyphVariations := TGlyphVariations.Create(Table('gvar'));
 end;
 
 function TSkrifaFont.IsValid: Boolean;
@@ -336,6 +380,21 @@ begin
   else Result := FHmtx.I16(SizeInt(FLongMetricCount) * 2 + SizeInt(Glyph) * 2);
 end;
 
+function TSkrifaFont.HasWidthVariations: Boolean;
+begin
+  Result := not FHvar.IsEmpty;
+end;
+
+function TSkrifaFont.VariedAdvanceOf(Glyph: TGlyphID): LongInt;
+var Bearing, Move: LongInt;
+begin
+  Result := AdvanceOf(Glyph);
+  if FCoords = nil then Exit;
+  if HasWidthVariations then Move := HvarDelta(FHvar, 8, Glyph, FCoords)
+  else GlyphSizeDeltas(Self, Glyph, Bearing, Move);
+  Inc(Result, Move);
+end;
+
 function TSkrifaFont.FixedScale(Size: Single): TFixed;
 begin
   Result := DivFixed(Trunc(Size * 64), FUnitsPerEm);
@@ -344,20 +403,44 @@ end;
 function TSkrifaFont.AdvanceWidth(Glyph: TGlyphID; Size: Single): Single;
 begin
   if (Glyph >= LongWord(FGlyphCount)) or (FUnitsPerEm = 0) then Exit(0);
-  Result := FixedToSingle(MulDiv(FixedScale(Size), AdvanceOf(Glyph), 64));
+  Result := FixedToSingle(MulDiv(FixedScale(Size), VariedAdvanceOf(Glyph), 64));
 end;
 
 function TSkrifaFont.Metrics(Size: Single): TSkrifaMetrics;
 const kUseTypoMetrics = 1 shl 7;
 var
   Scale: Single;
-  HasTypo: Boolean;
 
   procedure UseTypo;
   begin
     Result.Ascent := FOS2.I16(68) * Scale;
     Result.Descent := FOS2.I16(70) * Scale;
     Result.Leading := FOS2.I16(72) * Scale;
+  end;
+
+  { the height of a line }
+  procedure ReadLineMetrics;
+  begin
+    if not FOS2.IsEmpty and (FOS2.U16(62) and kUseTypoMetrics <> 0) then
+    begin
+      UseTypo;
+      Exit;
+    end;
+    Result.Ascent := FHhea.I16(4) * Scale;
+    Result.Descent := FHhea.I16(6) * Scale;
+    Result.Leading := FHhea.I16(8) * Scale;
+    if (Result.Ascent <> 0) or (Result.Descent <> 0) or FOS2.IsEmpty then Exit;
+    if (FOS2.I16(68) <> 0) or (FOS2.I16(70) <> 0) then UseTypo
+    else
+    begin
+      Result.Ascent := FOS2.U16(74) * Scale;
+      Result.Descent := -(FOS2.U16(76) * Scale);
+    end;
+  end;
+
+  procedure Vary(var Value: Single; const Name: AnsiString);
+  begin
+    Value := Value + Single(MvarDelta(FMvar, FontTag(Name), FCoords) * Scale);
   end;
 
 begin
@@ -376,7 +459,6 @@ begin
     Result.UnderlineThickness := FPost.I16(10) * Scale;
   end;
   Result.MaxWidth := FHhea.U16(10) * Scale;
-  HasTypo := not FOS2.IsEmpty and (FOS2.U16(62) and kUseTypoMetrics <> 0);
   if not FOS2.IsEmpty then
   begin
     Result.AverageWidth := FOS2.I16(2) * Scale;
@@ -389,20 +471,25 @@ begin
     Result.StrikeoutThickness := FOS2.I16(26) * Scale;
     Result.StrikeoutOffset := FOS2.I16(28) * Scale;
   end;
-  if HasTypo then
+  ReadLineMetrics;
+  if FMvar.IsEmpty then Exit;
+  Vary(Result.Ascent, 'hasc');
+  Vary(Result.Descent, 'hdsc');
+  Vary(Result.Leading, 'hlgp');
+  if FOS2.U16(0) >= 2 then
   begin
-    UseTypo;
-    Exit;
+    Vary(Result.CapHeight, 'cpht');
+    Vary(Result.XHeight, 'xhgt');
   end;
-  Result.Ascent := FHhea.I16(4) * Scale;
-  Result.Descent := FHhea.I16(6) * Scale;
-  Result.Leading := FHhea.I16(8) * Scale;
-  if (Result.Ascent <> 0) or (Result.Descent <> 0) or FOS2.IsEmpty then Exit;
-  if (FOS2.I16(68) <> 0) or (FOS2.I16(70) <> 0) then UseTypo
-  else
+  if Result.HasUnderline then
   begin
-    Result.Ascent := FOS2.U16(74) * Scale;
-    Result.Descent := -(FOS2.U16(76) * Scale);
+    Vary(Result.UnderlineOffset, 'undo');
+    Vary(Result.UnderlineThickness, 'unds');
+  end;
+  if Result.HasStrikeout then
+  begin
+    Vary(Result.StrikeoutOffset, 'stro');
+    Vary(Result.StrikeoutThickness, 'strs');
   end;
 end;
 

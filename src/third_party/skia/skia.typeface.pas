@@ -7,7 +7,7 @@
 
   What is different here:
   - It is always a file with outlines, which skrifa.font reads.
-  - There are no variations yet, nor coloured glyphs.
+  - There are no coloured glyphs yet.
   - Of the names in other languages only the names of the family are read. }
 unit skia.typeface;
 
@@ -15,7 +15,8 @@ unit skia.typeface;
 
 interface
 
-uses SysUtils, base.memory.scoped_refptr, skrifa.font_data, skrifa.font, skrifa.outline;
+uses SysUtils, base.memory.scoped_refptr, skrifa.font_data, skrifa.font, skrifa.outline,
+  skrifa.variations;
 
 type
   TSkGlyphID = Word;
@@ -39,17 +40,22 @@ type
   TSkTypeface = class(TRefCounted)
   private
     FFont: TSkrifaFont;
+    FIndex: LongInt;
     FUniqueID: LongWord;
     FFontStyle: TSkFontStyle;
     FFamilyName: UnicodeString;
     FFamilyNames, FUniqueNames: TArray<UnicodeString>;
     procedure ReadStyle;
+    procedure VaryStyle;
     procedure ReadNames;
   public
     { Index: which one of a collection. IsValid is False if it is no font }
-    constructor Create(const Bytes: TBytes; Index: LongInt = 0);
+    constructor Create(const Bytes: TBytes; Index: LongInt = 0); overload;
+    constructor Create(const Bytes: TBytes; Index: LongInt; const Settings: TVariationSettings); overload;
     destructor Destroy; override;
     function IsValid: Boolean;
+    { the same with other settings, of which those count that the font knows. It may be this one }
+    function Clone(const Settings: TVariationSettings): scoped_refptr<TSkTypeface>;
     { 0 if there is none }
     function UnicharToGlyph(C: LongWord): TSkGlyphID;
     function GlyphCount: LongInt;
@@ -97,13 +103,35 @@ var LastUniqueID: LongWord = 0;
 
 constructor TSkTypeface.Create(const Bytes: TBytes; Index: LongInt);
 begin
-  FFont := TSkrifaFont.Create(Bytes, Index);
+  Create(Bytes, Index, nil);
+end;
+
+constructor TSkTypeface.Create(const Bytes: TBytes; Index: LongInt; const Settings: TVariationSettings);
+begin
+  FIndex := Index;
+  FFont := TSkrifaFont.Create(Bytes, Index, Settings);
   Inc(LastUniqueID);
   FUniqueID := LastUniqueID;
   FFontStyle := TSkFontStyle.Create(kSkNormalWeight, kSkNormalWidth, kUprightSlant);
   if not IsValid then Exit;
   ReadStyle;
+  VaryStyle;
   ReadNames;
+end;
+
+function TSkTypeface.Clone(const Settings: TVariationSettings): scoped_refptr<TSkTypeface>;
+var Wanted: TVariationSettings; Setting: TVariationSetting; Coords: TVariationCoords; I: LongInt; IsSame: Boolean;
+begin
+  { what is not among them stays as it is }
+  Wanted := Copy(FFont.Settings);
+  for Setting in Settings do
+    for I := 0 to High(Wanted) do
+      if Wanted[I].Tag = Setting.Tag then Wanted[I].Value := Setting.Value;
+  Coords := FFont.Axes.Location(Wanted);
+  IsSame := Length(Coords) = Length(FFont.Coords);
+  if IsSame then
+    for I := 0 to High(Coords) do IsSame := IsSame and (Coords[I] = FFont.Coords[I]);
+  if IsSame then Result.Assign(Self) else Result.Assign(TSkTypeface.Create(FFont.Bytes, FIndex, Wanted));
 end;
 
 destructor TSkTypeface.Destroy;
@@ -137,6 +165,46 @@ begin
     if Selection and 1 <> 0 then FFontStyle.Weight := kSkBoldWeight;
     if Selection and 2 <> 0 then FFontStyle.Slant := kItalicSlant;
   end;
+end;
+
+{ to the nearest, and halves away from 0 }
+function RoundOf(Value: Single): LongInt;
+begin
+  if Value < 0 then Result := -Trunc(Double(-Value) + 0.5) else Result := Trunc(Double(Value) + 0.5);
+end;
+
+procedure TSkTypeface.VaryStyle;
+const
+  { up to which value each width goes }
+  kWidths: array[1..8] of Single = (56.25, 68.75, 81.25, 93.75, 106.25, 118.75, 137.5, 175);
+var Setting: TVariationSetting; HasSlant, HasItalic, IsSlanted, IsItalic: Boolean; Width: LongInt;
+begin
+  HasSlant := False;
+  HasItalic := False;
+  IsSlanted := False;
+  IsItalic := False;
+  for Setting in FFont.Settings do
+    if Setting.Tag = FontTag('wght') then FFontStyle.Weight := RoundOf(Setting.Value)
+    else if Setting.Tag = FontTag('wdth') then
+    begin
+      Width := 1;
+      while (Width < 9) and (Setting.Value > kWidths[Width]) do Inc(Width);
+      FFontStyle.Width := Width;
+    end
+    else if Setting.Tag = FontTag('slnt') then
+    begin
+      HasSlant := True;
+      IsSlanted := Setting.Value <> 0;
+    end
+    else if Setting.Tag = FontTag('ital') then
+    begin
+      HasItalic := True;
+      IsItalic := Setting.Value <> 0;
+    end;
+  if IsItalic then FFontStyle.Slant := kItalicSlant
+  else if IsSlanted then FFontStyle.Slant := kObliqueSlant
+  else if HasItalic and (HasSlant or (FFontStyle.Slant = kItalicSlant)) then FFontStyle.Slant := kUprightSlant
+  else if HasSlant and (FFontStyle.Slant = kObliqueSlant) then FFontStyle.Slant := kUprightSlant;
 end;
 
 procedure TSkTypeface.ReadNames;

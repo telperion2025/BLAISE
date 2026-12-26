@@ -238,6 +238,12 @@ begin
   S := Top;
   if S^.Clip.IsEmpty then
     Exit;
+  if (Filter = nil) and Paint.DrawsNothing then
+  begin
+    { nothing until Restore is to be seen }
+    S^.Clip.SetEmpty;
+    Exit;
+  end;
   Hint := BoundsHint;
   { then something is drawn also where the layer has nothing }
   if (Filter = nil) and ((Paint.ColorFilter <> nil) and SkFilterAffectsTransparentBlack(Paint.ColorFilter) or

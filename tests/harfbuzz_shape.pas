@@ -1,7 +1,8 @@
 { harfbuzz_shape - shapes the texts that tools/harfbuzz_shape.py gives it, to be
   compared with HarfBuzz's own tests. It reads a line for each text:
     font, number in the font, size (0: the units of the font), direction or -,
-    script or -, language or -, cluster level, flags, what is before the text,
+    script or -, language or -, cluster level, flags, settings of a variable
+    font (wght=600, with commas between, or -), what is before the text,
     the text and what is after it (characters in hexadecimal with commas
     between, or -), and features (tag, value, start and end with commas
     between) for as many as there are, all with a tabulator between.
@@ -12,8 +13,8 @@ program harfbuzz_shape;
 
 {$mode delphi}{$H+}{$pointermath on}
 
-uses SysUtils, Math, Classes, Generics.Collections, skrifa.font_data, skrifa.font, harfbuzz.unicode, harfbuzz.buffer,
-  harfbuzz.layout, harfbuzz.shaper, harfbuzz.shape;
+uses SysUtils, Math, Classes, Generics.Collections, skrifa.font_data, skrifa.variations, skrifa.font, harfbuzz.unicode,
+  harfbuzz.buffer, harfbuzz.layout, harfbuzz.shaper, harfbuzz.shape;
 
 type
   { What HarfBuzz itself reads in a font file and Chromium doesn't leave to it:
@@ -37,7 +38,7 @@ type
   private
     FFonts: TDictionary<string, THbFace>;
     FBuffer: THarfBuzzBuffer;
-    function FaceOf(const Name: string; Index: LongInt): THbFace;
+    function FaceOf(const Name: string; Index: LongInt; const Settings: string): THbFace;
   public
     constructor Create;
     destructor Destroy; override;
@@ -114,7 +115,8 @@ end;
 
 function TTestFont.GlyphHAdvance(Glyph: LongWord): LongInt;
 begin
-  Result := EmScaleX(MetricOf(FHmtx, 'hhea', Glyph, Face.UnitsPerEm div 2, False));
+  Result := EmScaleX(MetricOf(FHmtx, 'hhea', Glyph, Face.UnitsPerEm div 2, False)
+    + Face.Font.VariedAdvanceOf(Glyph) - Face.Font.AdvanceOf(Glyph));
 end;
 
 function TTestFont.GlyphVAdvance(Glyph: LongWord): LongInt;
@@ -197,10 +199,23 @@ begin
   inherited;
 end;
 
-function TShaper.FaceOf(const Name: string; Index: LongInt): THbFace;
+{ such as wght=600,wdth=80 }
+function SettingsOf(const Text: string): TVariationSettings;
+var Part: string; Pair: TArray<string>;
+begin
+  Result := nil;
+  if Text = '-' then Exit;
+  for Part in Text.Split([',']) do
+  begin
+    Pair := Part.Split(['=']);
+    Insert(TVariationSetting.Create(HbTag(Pair[0]), StrToFloat(Pair[1])), Result, Length(Result));
+  end;
+end;
+
+function TShaper.FaceOf(const Name: string; Index: LongInt; const Settings: string): THbFace;
 var Stream: TMemoryStream; Bytes: TBytes; Key: string;
 begin
-  Key := Name + '#' + IntToStr(Index);
+  Key := Name + '#' + IntToStr(Index) + '#' + Settings;
   if FFonts.TryGetValue(Key, Result) then Exit;
   Stream := TMemoryStream.Create;
   try
@@ -210,7 +225,7 @@ begin
   finally
     Stream.Free;
   end;
-  Result := THbFace.Create(TSkrifaFont.Create(Bytes, Index));
+  Result := THbFace.Create(TSkrifaFont.Create(Bytes, Index, SettingsOf(Settings)));
   FFonts.Add(Key, Result);
 end;
 
@@ -231,9 +246,9 @@ var
 begin
   Parts := Line.Split([#9]);
   FBuffer.Reset;
-  Before := CharactersOf(Parts[8]);
-  Text := CharactersOf(Parts[9]);
-  After := CharactersOf(Parts[10]);
+  Before := CharactersOf(Parts[9]);
+  Text := CharactersOf(Parts[10]);
+  After := CharactersOf(Parts[11]);
   for I := 0 to High(Text) do FBuffer.Add(Text[I], I);
   FBuffer.ContentType := kHbUnicode;
   for I := 0 to Min(Length(Before), FBuffer.kContextLength) - 1 do
@@ -259,13 +274,13 @@ begin
     if StrToInt(Parts[7]) shr I and 1 <> 0 then Include(FBuffer.Flags, THbBufferFlag(I));
   FBuffer.GuessSegmentProperties;
   Features := nil;
-  SetLength(Features, Length(Parts) - 11);
+  SetLength(Features, Length(Parts) - 12);
   for I := 0 to High(Features) do
   begin
-    Values := Parts[11 + I].Split([',']);
+    Values := Parts[12 + I].Split([',']);
     Features[I] := HbFeature(HbTag(Values[0]), StrToInt64(Values[1]), StrToInt64(Values[2]), StrToInt64(Values[3]));
   end;
-  Font := TTestFont.Create(FaceOf(Parts[0], StrToInt(Parts[1])));
+  Font := TTestFont.Create(FaceOf(Parts[0], StrToInt(Parts[1]), Parts[8]));
   Output := TStringBuilder.Create;
   try
     Size := StrToInt(Parts[2]);

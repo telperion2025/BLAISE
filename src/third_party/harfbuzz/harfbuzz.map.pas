@@ -2,11 +2,7 @@
   of its glyphs each is for. After HarfBuzz d639197ed529's src/hb-ot-map.hh,
   hb-ot-map.cc and a part of hb-ot-layout.cc, which Chromium 150 has. Copyright
   2009-2013 Red Hat, Inc., Google, Inc. and others. Pascal version copyright (c)
-  2026 telperion2025. MIT licence, see licences/harfbuzz.txt.
-
-  What is different here:
-  - A variable font is as it is without any variation until skrifa.font has
-    them. }
+  2026 telperion2025. MIT licence, see licences/harfbuzz.txt. }
 unit harfbuzz.map;
 
 {$mode delphi}{$H+}{$Q-}{$R-}
@@ -389,7 +385,7 @@ begin
   begin
     Required[Table] := FFace.Table[Table].RequiredFeature(FScript[Table], FLanguage[Table]);
     RequiredStage[Table] := 0;
-    Variation[Table] := FFace.Table[Table].FindVariation([]);
+    Variation[Table] := FFace.Table[Table].FindVariation(FFace.Font.Coords);
     RequiredTag[Table] := 0;
     if Required[Table] <> kHbNotFound then RequiredTag[Table] := FFace.Table[Table].FeatureTag(Required[Table]);
     OfLanguage[Table] := FFace.Table[Table].LanguageFeatures(FScript[Table], FLanguage[Table]);

@@ -196,8 +196,9 @@ SHLANA-6 SHLANA-7 SHLANA-8 SHLANA-9'''.split()
 
 
 # a font that is made to be broken: HarfBuzz checks its table and drops what is wrong, and the port reads on as HarfBuzz
-# does in Rust, which has an answer of its own there
-KNOWN = {'in-house/harfbust.tests': 1}
+# does in Rust, which has an answer of its own there. And the height of a glyph in vertical text after its settings have
+# changed its outline, which Chromium doesn't leave to HarfBuzz: the port's test program reads it as it is without them
+KNOWN = {'in-house/harfbust.tests': 1, 'in-house/vertical.tests': 1}
 
 
 def options(text):
@@ -234,6 +235,7 @@ def feature(text):
 def request(font, o):
     return '\t'.join(map(str, [font, o.face_index, o.font_size, o.direction or '-', o.script or '-', o.language or '-',
                                o.cluster_level, sum(bit for name, bit in FLAGS.items() if getattr(o, name)),
+                               ','.join(v.replace(' ', '') for v in o.variations) or '-',
                                characters(o.unicodes_before), characters(o.text), characters(o.unicodes_after)] +
                               [feature(f) for part in o.features for f in part.split(',') if f.strip()]))
 
@@ -277,8 +279,6 @@ def why_not(font, o, unknown):
         return 'fonts of macOS'
     with open(font, 'rb') as file:
         found = tables(file.read(), o.face_index)
-    if o.variations:
-        return 'variations'
     if o.show_extents or unknown:
         return 'options'
     if o.shaper not in ('', 'ot'):

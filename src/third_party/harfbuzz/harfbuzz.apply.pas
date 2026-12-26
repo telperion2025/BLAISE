@@ -107,7 +107,7 @@ type
     function ApplyLigatures(const Ligatures: TFontData): Boolean;
     function ApplyReverseChain(const S: THbSubtable; Index: LongInt): Boolean;
 
-    function ApplyValue(Format: Word; const Values: TFontData; Offset: LongInt; var P: THbGlyphPosition): Boolean;
+    function ApplyValue(Format: Word; const Base: TFontData; Offset: LongInt; var P: THbGlyphPosition): Boolean;
     function ApplyPair(const S: THbSubtable; Index: LongInt): Boolean;
     function ApplyPairClasses(const S: THbSubtable): Boolean;
     function ApplyCursive(const S: THbSubtable; Index: LongInt): Boolean;
@@ -943,18 +943,25 @@ end;
 
 { ---------------------------------------------------------------- GPOS --- }
 
-{ Format says which numbers there are. Result: whether one of them is not 0 }
-function THbApplyContext.ApplyValue(Format: Word; const Values: TFontData; Offset: LongInt;
+{ Format says which numbers there are; they are at Offset in Base. Result: whether one of them is not 0 }
+function THbApplyContext.ApplyValue(Format: Word; const Base: TFontData; Offset: LongInt;
   var P: THbGlyphPosition): Boolean;
 var IsHorizontal: Boolean;
 
   function Take: LongInt;
   begin
-    Result := Values.I16(Offset);
+    Result := Base.I16(Offset);
     Inc(Offset, 2);
   end;
 
-var V: LongInt;
+  { what the font says about its settings }
+  function TakeDevice: TFontData;
+  begin
+    Result := Base.At16(Offset);
+    Inc(Offset, 2);
+  end;
+
+var V: LongInt; Device: TFontData;
 begin
   Result := False;
   IsHorizontal := HbIsHorizontal(Direction);
@@ -987,6 +994,37 @@ begin
       Result := Result or (V <> 0);
       { up is positive in the font, but text goes down }
       Dec(P.YAdvance, Font.EmScaleY(V));
+    end;
+  end;
+  if not Font.IsVaried then Exit;
+  if Format and 16 <> 0 then
+  begin
+    Device := TakeDevice;
+    Result := Result or not Device.IsEmpty;
+    Inc(P.XOffset, Font.DeviceDeltaX(Device));
+  end;
+  if Format and 32 <> 0 then
+  begin
+    Device := TakeDevice;
+    Result := Result or not Device.IsEmpty;
+    Inc(P.YOffset, Font.DeviceDeltaY(Device));
+  end;
+  if Format and 64 <> 0 then
+  begin
+    Device := TakeDevice;
+    if IsHorizontal then
+    begin
+      Result := Result or not Device.IsEmpty;
+      Inc(P.XAdvance, Font.DeviceDeltaX(Device));
+    end;
+  end;
+  if Format and 128 <> 0 then
+  begin
+    Device := TakeDevice;
+    if not IsHorizontal then
+    begin
+      Result := Result or not Device.IsEmpty;
+      Dec(P.YAdvance, Font.DeviceDeltaY(Device));
     end;
   end;
 end;
@@ -1079,10 +1117,13 @@ procedure GetAnchor(Font: THbFont; const Anchor: TFontData; out X, Y: Single);
 begin
   X := 0;
   Y := 0;
-  { formats 2 and 3 have corrections for whole pixels and variable fonts }
+  { format 2 has a correction for whole pixels }
   if (Anchor.U16(0) < 1) or (Anchor.U16(0) > 3) then Exit;
   X := Font.EmFScaleX(Anchor.I16(2));
   Y := Font.EmFScaleY(Anchor.I16(4));
+  if (Anchor.U16(0) <> 3) or not Font.IsVaried then Exit;
+  X := X + Font.DeviceDeltaX(Anchor.At16(6));
+  Y := Y + Font.DeviceDeltaY(Anchor.At16(8));
 end;
 
 { A chain that leads away from the glyph I is turned round, so that all lead to NewParent }

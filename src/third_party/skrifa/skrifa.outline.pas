@@ -8,7 +8,7 @@
 
   What is different here:
   - The instructions in the font that move points to whole pixels do not run.
-  - There are no variations yet, and no fonts with a CFF table. }
+  - There are no fonts with a CFF table yet. }
 unit skrifa.outline;
 
 {$mode delphi}{$H+}{$excessprecision off}
@@ -48,8 +48,13 @@ function GlyphOutline(Font: TSkrifaFont; Glyph: TGlyphID; Size: Single; out Path
 { what the table glyf has for it: the number of contours, its smallest x and y, its largest x and y... Empty if there is
   no outline }
 function GlyphData(Font: TSkrifaFont; Glyph: TGlyphID): TFontData;
+{ by how much the settings of a variable font move where the glyph begins, and widen it: for fonts that have no table
+  for that }
+procedure GlyphSizeDeltas(Font: TSkrifaFont; Glyph: TGlyphID; out Bearing, Advance: LongInt);
 
 implementation
+
+uses skrifa.variations;
 
 const
   kPhantomCount = 4;
@@ -71,6 +76,7 @@ const
   kUseMyMetrics = 512;
   kScaledOffset = 2048;
   kUnscaledOffset = 4096;
+  kMetricsRecursionLimit = 64;
 
 type
   TOutlinePoint = record
@@ -94,9 +100,12 @@ type
     procedure Reserve(Count: LongInt);
     function DataOf(Glyph: TGlyphID; out Data: TFontData): Boolean;
     procedure ScalePhantoms;
+    function IsVaried: Boolean;
     function Load(Glyph: TGlyphID; Depth: LongInt): Boolean;
-    function LoadSimple(const Data: TFontData; ContourCount: LongInt): Boolean;
-    function LoadComposite(const Data: TFontData; Depth: LongInt): Boolean;
+    function LoadSimple(Glyph: TGlyphID; const Data: TFontData; ContourCount: LongInt): Boolean;
+    procedure ScaleVaried(Glyph: TGlyphID; First, ContourCount: LongInt);
+    function LoadComposite(Glyph: TGlyphID; const Data: TFontData; Depth: LongInt): Boolean;
+    procedure LoadEmpty(Glyph: TGlyphID);
     function ToPath(var Path: TGlyphPath): Boolean;
   public
     constructor Create(Font: TSkrifaFont; Size: Single);
@@ -245,21 +254,98 @@ begin
   ContourCount := Data.I16(0);
   if Data.IsEmpty then
   begin
-    ScalePhantoms;
+    LoadEmpty(Glyph);
     Result := True;
   end
-  else if ContourCount >= 0 then Result := LoadSimple(Data, ContourCount)
-  else Result := LoadComposite(Data, Depth);
+  else if ContourCount >= 0 then Result := LoadSimple(Glyph, Data, ContourCount)
+  else Result := LoadComposite(Glyph, Data, Depth);
 end;
 
-function TGlyfScaler.LoadSimple(const Data: TFontData; ContourCount: LongInt): Boolean;
+function TGlyfScaler.IsVaried: Boolean;
+begin
+  Result := (FFont.Coords <> nil) and (FFont.GlyphVariations <> nil);
+end;
+
+procedure TGlyfScaler.LoadEmpty(Glyph: TGlyphID);
+var Moves: TDeltaPoints; I: LongInt;
+begin
+  if IsVaried and FFont.GlyphVariations.PhantomDeltas(Glyph, FFont.Coords, 0, Moves) then
+    for I := 0 to 1 do
+    begin
+      Inc(FPhantom[I].X, FixedToInt(Moves[I].X));
+      Inc(FPhantom[I].Y, FixedToInt(Moves[I].Y));
+    end;
+  ScalePhantoms;
+end;
+
+{ the points of the last glyph, from First on, are still in units of the font.
+  Those of a broken font can be too large for this: they wrap around }
+{$push}{$Q-}{$R-}
+procedure TGlyfScaler.ScaleVaried(Glyph: TGlyphID; First, ContourCount: LongInt);
+var Points, Moves: TDeltaPoints; Ends: array of LongInt; I, Count: LongInt;
+
+  { V has 16 bits after the point, as has Move }
+  function Scale(V, Move: TFixed): TF26Dot6;
+  begin
+    Result := SarLongInt(MulFixed(LongInt(SarLongInt(V, 10) + SarLongInt(Move + $200, 10)), FScale) + 32, 6);
+  end;
+
+begin
+  Count := FPointCount - First;
+  Points := nil;
+  SetLength(Points, Count + kPhantomCount);
+  for I := 0 to Count - 1 do
+  begin
+    Points[I].X := FPoints[First + I].X * $10000;
+    Points[I].Y := FPoints[First + I].Y * $10000;
+  end;
+  for I := 0 to kPhantomCount - 1 do
+  begin
+    Points[Count + I].X := FPhantom[I].X * $10000;
+    Points[Count + I].Y := FPhantom[I].Y * $10000;
+  end;
+  Ends := nil;
+  SetLength(Ends, ContourCount);
+  for I := 0 to ContourCount - 1 do Ends[I] := FEnds[FEndCount - ContourCount + I] - First;
+  if not FFont.GlyphVariations.Deltas(Glyph, FFont.Coords, Points, Ends, Moves) then
+  begin
+    for I := First to FPointCount - 1 do
+    begin
+      FPoints[I].X := MulFixed(FPoints[I].X, FScale);
+      FPoints[I].Y := MulFixed(FPoints[I].Y, FScale);
+    end;
+    ScalePhantoms;
+    Exit;
+  end;
+  for I := 0 to Count - 1 do
+  begin
+    FPoints[First + I].X := Scale(Points[I].X, Moves[I].X);
+    FPoints[First + I].Y := Scale(Points[I].Y, Moves[I].Y);
+  end;
+  for I := 0 to kPhantomCount - 1 do
+  begin
+    { FreeType rounds those in the table HVAR, and here it is as if they came from there }
+    if FFont.HasWidthVariations then
+    begin
+      Moves[Count + I].X := FixedToInt(Moves[Count + I].X) * $10000;
+      Moves[Count + I].Y := FixedToInt(Moves[Count + I].Y) * $10000;
+    end;
+    FPhantom[I].X := Scale(Points[Count + I].X, Moves[Count + I].X);
+    FPhantom[I].Y := Scale(Points[Count + I].Y, Moves[Count + I].Y);
+  end;
+end;
+{$pop}
+
+function TGlyfScaler.LoadSimple(Glyph: TGlyphID; const Data: TFontData; ContourCount: LongInt): Boolean;
 var
   PointCount, Base, Last, I, Run: LongInt;
   Position, X, Y: SizeInt;
   Flags: array of Byte;
   Flag: Byte;
+  ScalesNow: Boolean;
 begin
   Result := False;
+  ScalesNow := not IsVaried;
   Position := 10;
   if not Data.Has(Position, ContourCount * 2 + 2) then Exit;
   if FEndCount + ContourCount > Length(FEnds) then SetLength(FEnds, (FEndCount + ContourCount) * 2);
@@ -318,7 +404,7 @@ begin
       Inc(X, Data.I16(Position));
       Inc(Position, 2);
     end;
-    FPoints[Base + I].X := MulFixed(X, FScale);
+    if ScalesNow then FPoints[Base + I].X := MulFixed(X, FScale) else FPoints[Base + I].X := X;
   end;
   Y := 0;
   for I := 0 to PointCount - 1 do
@@ -336,11 +422,11 @@ begin
       Inc(Y, Data.I16(Position));
       Inc(Position, 2);
     end;
-    FPoints[Base + I].Y := MulFixed(Y, FScale);
+    if ScalesNow then FPoints[Base + I].Y := MulFixed(Y, FScale) else FPoints[Base + I].Y := Y;
     FOnCurve[Base + I] := Flag and kOnCurve <> 0;
   end;
   Inc(FPointCount, PointCount);
-  ScalePhantoms;
+  if ScalesNow then ScalePhantoms else ScaleVaried(Glyph, Base, ContourCount);
   Result := True;
 end;
 
@@ -352,28 +438,96 @@ begin
   if A > B then Result := A + (3 * B) shr 3 else Result := B + (3 * A) shr 3;
 end;
 
-function TGlyfScaler.LoadComposite(const Data: TFontData; Depth: LongInt): Boolean;
+{ the number of bytes of the component there, and its flags. 0: it is not there }
+function ComponentSize(const Data: TFontData; Position: SizeInt; out Flags: LongInt): LongInt;
+begin
+  Flags := Data.U16(Position);
+  Result := 4 + 2 * (1 + Flags and kArgsAreWords);
+  if Flags and kHasScale <> 0 then Inc(Result, 2)
+  else if Flags and kHasXAndYScale <> 0 then Inc(Result, 4)
+  else if Flags and kHasTwoByTwo <> 0 then Inc(Result, 8);
+  if not Data.Has(Position, Result) then Result := 0;
+end;
+
+{ how many components there are. Of them, Metrics is the last one that also gives the glyph its width, if there is one }
+function CountComponents(const Data: TFontData; out Metrics: LongInt): LongInt;
+var Position: SizeInt; Flags, Size: LongInt;
+begin
+  Result := 0;
+  Metrics := -1;
+  Position := 10;
+  repeat
+    Size := ComponentSize(Data, Position, Flags);
+    if Size = 0 then Break;
+    if Flags and kUseMyMetrics <> 0 then Metrics := Data.U16(Position + 2);
+    Inc(Result);
+    Inc(Position, Size);
+  until Flags and kMoreComponents = 0;
+end;
+
+procedure GlyphSizeDeltas(Font: TSkrifaFont; Glyph: TGlyphID; out Bearing, Advance: LongInt);
+var Scaler: TGlyfScaler; Data: TFontData; Count, Metrics, Depth, ContourCount: LongInt; Moves: TDeltaPoints;
+begin
+  Bearing := 0;
+  Advance := 0;
+  if (Font.Coords = nil) or (Font.GlyphVariations = nil) then Exit;
+  Scaler := TGlyfScaler.Create(Font, 0);
+  try
+    Count := 0;
+    for Depth := 0 to kMetricsRecursionLimit do
+    begin
+      Count := 0;
+      if not Scaler.DataOf(Glyph, Data) then Exit;
+      if Data.IsEmpty then Break;
+      ContourCount := Data.I16(0);
+      if ContourCount > 0 then Count := LongInt(Data.U16(8 + ContourCount * 2)) + 1;
+      if ContourCount >= 0 then Break;
+      Count := CountComponents(Data, Metrics);
+      if Metrics < 0 then Break;
+      if Depth = kMetricsRecursionLimit then Exit;
+      Glyph := Metrics;
+    end;
+    if not Font.GlyphVariations.PhantomDeltas(Glyph, Font.Coords, Count, Moves) then Exit;
+    Bearing := FixedToInt(Moves[0].X);
+    Advance := FixedToInt(Moves[1].X - Moves[0].X);
+  finally
+    Scaler.Free;
+  end;
+end;
+
+function TGlyfScaler.LoadComposite(Glyph: TGlyphID; const Data: TFontData; Depth: LongInt): Boolean;
 const kOne = $10000;
 var
   Position: SizeInt;
-  Base, First, Flags, Size, I, X, Y: LongInt;
-  Glyph: TGlyphID;
+  Base, First, Flags, Component, Count, I, X, Y: LongInt;
   XX, YX, XY, YY: TF26Dot6;
   HasTransform: Boolean;
   Phantom: TPhantoms;
   Offset: TOutlinePoint;
+  Origins, Moves: TDeltaPoints;
 begin
+  Moves := nil;
+  if IsVaried then
+  begin
+    Count := CountComponents(Data, I);
+    Origins := nil;
+    SetLength(Origins, Count + kPhantomCount);
+    if not FFont.GlyphVariations.Deltas(Glyph, FFont.Coords, Origins, [], Moves) then Moves := nil
+    else
+      for I := 0 to kPhantomCount - 1 do
+      begin
+        Inc(FPhantom[I].X, FixedToInt(Moves[Count + I].X));
+        Inc(FPhantom[I].Y, FixedToInt(Moves[Count + I].Y));
+      end;
+  end;
   ScalePhantoms;
   Base := FPointCount;
   Position := 10;
+  Component := -1;
   repeat
-    Flags := Data.U16(Position);
+    if ComponentSize(Data, Position, Flags) = 0 then Break;
     Glyph := Data.U16(Position + 2);
-    Size := 4 + 2 * (1 + Flags and kArgsAreWords);
-    if Flags and kHasScale <> 0 then Inc(Size, 2)
-    else if Flags and kHasXAndYScale <> 0 then Inc(Size, 4)
-    else if Flags and kHasTwoByTwo <> 0 then Inc(Size, 8);
-    if not Data.Has(Position, Size) then Break;
+    Inc(Component);
     Inc(Position, 4);
     if Flags and kArgsAreWords <> 0 then
     begin
@@ -429,6 +583,11 @@ begin
       begin
         X := MulFixed(X, Hypotenuse(XX, XY));
         Y := MulFixed(Y, Hypotenuse(YY, YX));
+      end;
+      if Moves <> nil then
+      begin
+        Inc(X, FixedToInt(Moves[Component].X));
+        Inc(Y, FixedToInt(Moves[Component].Y));
       end;
       Offset.X := MulFixed(X, FScale);
       Offset.Y := MulFixed(Y, FScale);

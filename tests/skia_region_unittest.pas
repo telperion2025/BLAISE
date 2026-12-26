@@ -190,8 +190,31 @@ begin
   end;
 end;
 
+{ a layer that is not to be seen leaves no trace, also not the least one }
+procedure InvisibleLayer;
+var
+  Bitmap: TSkBitmap;
+  Canvas: TSkCanvas;
+  Alpha: LongInt;
+begin
+  for Alpha := 0 to 1 do
+  begin
+    Bitmap.Allocate(kSize, kSize);
+    Canvas := TSkCanvas.Create(Bitmap.Pixmap);
+    Canvas.SaveLayer(nil, Alpha);
+    DrawShape(Canvas, 0, TSkRect.MakeXYWH(2, 2, 10, 10));
+    Canvas.Restore;
+    EXPECT_EQ(Alpha = 1, Bitmap.Pixmap.Addr32(5, 5)^ <> 0);
+    { and what comes after it is there again }
+    DrawShape(Canvas, 0, TSkRect.MakeXYWH(2, 14, 10, 8));
+    EXPECT_TRUE(Bitmap.Pixmap.Addr32(5, 18)^ <> 0);
+    Canvas.Free;
+  end;
+end;
+
 procedure RegisterTests;
 begin
+  TEST('SkiaRegionTest', 'InvisibleLayer', InvisibleLayer);
   TEST('SkiaRegionTest', 'WithoutAndWithin', WithoutAndWithin);
   TEST('SkiaRegionTest', 'DrawWithHoles', DrawWithHoles);
 end;

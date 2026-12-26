@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
-"""test_font.py - make tests/font_data.inc: a font with boxes for letters, and
-what HarfBuzz makes of texts in it:  tools/test_font.py [--check]
+"""test_font.py - make tests/font_data.inc: a font with boxes for letters, another
+one of which the weight and the width can be set, and what HarfBuzz makes of
+texts in them:  tools/test_font.py [--check]
 With --check it only says whether they are still the same. It needs
-fonttools 4.69.1 and uharfbuzz 0.57.0 (pip install).
+fonttools 4.69.1, uharfbuzz 0.54.1 (HarfBuzz 14.2.0) and freetype-py 2.5.1 (pip install).
 Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
 import io, os, sys, textwrap
-import uharfbuzz
+import freetype, uharfbuzz
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib import newTable
+from fontTools.ttLib.tables import otTables
+from fontTools.ttLib.tables.TupleVariation import TupleVariation
+from fontTools.varLib.varStore import OnlineVarStoreBuilder
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TARGET = ROOT + '/tests/font_data.inc'
@@ -134,6 +139,133 @@ def make_font():
     return out.getvalue()
 
 
+VARIABLE_FEATURES = '''
+languagesystem DFLT dflt; languagesystem latn dflt;
+conditionset heavy { wght 700 900; } heavy;
+variation rvrn heavy { sub V by V.heavy; } rvrn;
+markClass acute <anchor (wght=400:0 wght=900:-40) 480> @ABOVE;
+feature kern { pos A V (wght=100:-40 wght=400:-80 wght=900:-200); pos V A <0 0 (wdth=50:-30 wdth=100:-70) 0>; } kern;
+feature mark { pos base A <anchor (wght=400:350 wght=900:420) (wght=400:700 wght=900:760)> mark @ABOVE; } mark;
+'''
+
+HEAVY, LIGHT, WIDE, BOTH = ({'wght': (0, 1, 1)}, {'wght': (-1, -1, 0)}, {'wdth': (0, 1, 1)},
+                            {'wght': (0, 1, 1), 'wdth': (0, 1, 1)})
+# only in the middle
+SOME = {'wght': (0.25, 0.5, 0.75)}
+
+
+def make_variable_font():
+    builder = FontBuilder(1000, isTTF=True)
+    glyphs = {'.notdef': box(500, 700), 'A': box(700, 700), 'V': box(680, 700), 'V.heavy': box(690, 710),
+              'acute': box(0, 640)}
+    # eight points, of which two are not on the curve
+    pen = TTGlyphPen(None)
+    pen.moveTo((30, 0))
+    pen.lineTo((30, 300))
+    pen.qCurveTo((30, 500), (230, 500))
+    pen.lineTo((330, 500))
+    pen.qCurveTo((530, 500), (530, 300))
+    pen.lineTo((530, 0))
+    pen.closePath()
+    glyphs['o'] = pen.glyph()
+    pen = TTGlyphPen(glyphs)
+    pen.addComponent('o', (1, 0, 0, 1, 0, 0))
+    pen.addComponent('A', (0.5, 0, 0, 0.5, 100, 520))
+    glyphs['oacute'] = pen.glyph()
+    widths = {'.notdef': 500, 'A': 700, 'V': 680, 'V.heavy': 690, 'acute': 0, 'o': 560, 'oacute': 560}
+    builder.setupGlyphOrder(list(glyphs))
+    builder.setupCharacterMap({0x41: 'A', 0x56: 'V', 0x301: 'acute', 0x6F: 'o', 0xF3: 'oacute'})
+    builder.setupGlyf(glyphs)
+    table = builder.font['glyf']
+    builder.setupHorizontalMetrics({n: (w, getattr(table[n], 'xMin', 0)) for n, w in widths.items()})
+    builder.setupHorizontalHeader(ascent=900, descent=-250, lineGap=30)
+    builder.setupNameTable({'familyName': 'Blaise Variable Test', 'styleName': 'Regular'})
+    builder.setupOS2(sTypoAscender=800, sTypoDescender=-200, sTypoLineGap=90, usWinAscent=950, usWinDescent=260,
+                     sxHeight=460, sCapHeight=700, yStrikeoutPosition=300, yStrikeoutSize=50)
+    builder.setupPost(underlinePosition=-100, underlineThickness=60, keepGlyphNames=False)
+    builder.setupFvar([('wght', 100, 400, 900, 'Weight'), ('wdth', 50, 100, 200, 'Width')],
+                      [{'stylename': 'Black Wide', 'location': {'wght': 900, 'wdth': 200}}])
+    avar = newTable('avar')
+    avar.segments = {'wght': {-1: -1, 0: 0, 0.5: 0.625, 1: 1}, 'wdth': {-1: -1, 0: 0, 1: 1}}
+    builder.font['avar'] = avar
+    # of the four points behind those of the glyph only the second moves: the end of the glyph
+    boxed = [(0, 0), (0, 0), (60, 0), (60, 0), (0, 0), (80, 0), (0, 0), (0, 0)]
+    builder.setupGvar({
+        '.notdef': [], 'V': [], 'V.heavy': [], 'acute': [],
+        'A': [TupleVariation(HEAVY, boxed), TupleVariation(LIGHT, [(-x // 2, y) for x, y in boxed]),
+              TupleVariation(WIDE, [(x * 3, y) for x, y in boxed]), TupleVariation(BOTH, [(7, 5)] * 4 + [(0, 0)] * 4)],
+        # those that are None move with the others of their contour
+        'o': [TupleVariation(HEAVY, [(-10, 0), None, None, (31, 45), None, None, None, (77, 3), (0, 0), (90, 0), (0, 0),
+                                     (0, 0)]),
+              TupleVariation(WIDE, [None, None, (0, 0), None, None, (301, -20), None, None, (0, 0), (310, 0), (0, 0),
+                                    (0, 0)]),
+              TupleVariation(SOME, [None, (3, 17)] + [None] * 6 + [None, None, None, None])],
+        'oacute': [TupleVariation(HEAVY, [(0, 0), (21, 33), (0, 0), (90, 0), (0, 0), (0, 0)])]})
+    addOpenTypeFeaturesFromString(builder.font, VARIABLE_FEATURES)
+    for tag in 'HVAR', 'MVAR':
+        store = OnlineVarStoreBuilder(['wght', 'wdth'])
+        store.setSupports([HEAVY, LIGHT, WIDE])
+        table = builder.font[tag] = newTable(tag)
+        table.table = made = getattr(otTables, tag)()
+        made.Version = 0x00010000
+        if tag == 'HVAR':
+            made.AdvWidthMap = otTables.VarIdxMap()
+            made.AdvWidthMap.mapping = {n: store.storeDeltas({'A': [80, -40, 240], 'o': [90, 0, 310],
+                                                             'oacute': [90, 0, 310]}.get(n, [0, 0, 0])) for n in glyphs}
+            made.LsbMap = made.RsbMap = None
+        else:
+            made.Reserved, made.ValueRecordSize, made.ValueRecord = 0, 8, []
+            for name, deltas in (('hasc', [20, 0, 0]), ('undo', [-15, 5, 0]), ('unds', [30, -20, 0]), ('xhgt', [44, 0, 0])):
+                record = otTables.MetricsValueRecord()
+                record.ValueTag, record.VarIdx = name, store.storeDeltas(deltas)
+                made.ValueRecord.append(record)
+            made.ValueRecordCount = len(made.ValueRecord)
+        made.VarStore = store.finish()
+    builder.font['head'].created = builder.font['head'].modified = 0
+    builder.font.recalcTimestamp = False
+    out = io.BytesIO()
+    builder.save(out)
+    return out.getvalue()
+
+
+# text, weight, width, size
+VARIABLE_CASES = [('AVA', 400, 100, 1000), ('AVA', 900, 100, 1000), ('AVA', 650, 100, 1000), ('AVA', 250, 50, 1000),
+                  ('AVA', 650, 150, 16 * 65536), ('A\u0301', 400, 100, 1000), ('A\u0301', 720, 100, 16 * 65536),
+                  ('o\u00f3V', 612, 133, 16 * 65536)]
+
+
+def shape_variable(face, case):
+    text, weight, width, size = case
+    buffer = uharfbuzz.Buffer()
+    buffer.add_str(text)
+    buffer.guess_segment_properties()
+    font = uharfbuzz.Font(face)
+    font.scale = (size, size)
+    font.set_variations({'wght': weight, 'wdth': width})
+    uharfbuzz.shape(font, buffer, {}, shapers=['ot'])
+    return shown(buffer)
+
+
+# glyph, weight, width, size
+OUTLINES = [(1, 400, 100, 1000), (1, 900, 100, 1000), (1, 250, 100, 1000), (1, 650, 150, 16), (5, 900, 100, 1000),
+            (5, 400, 170, 1000), (5, 640, 121, 17), (6, 900, 100, 1000), (6, 640, 121, 17)]
+
+
+def outline(data, case):
+    """what FreeType makes of it, in 64ths of a pixel: the points, each with 1 if it is on the curve"""
+    glyph, weight, width, size = case
+    face = freetype.Face(io.BytesIO(data))
+    face.set_var_design_coords([weight, width])
+    face.set_char_size(size * 64)
+    face.load_glyph(glyph, freetype.FT_LOAD_NO_HINTING | freetype.FT_LOAD_NO_BITMAP)
+    return ' '.join(f'{x},{y},{t & 1}' for (x, y), t in zip(face.glyph.outline.points, face.glyph.outline.tags))
+
+
+def shown(buffer):
+    return '|'.join(f'{i.codepoint},{i.cluster},{p.x_offset},{p.y_offset},{p.x_advance},{p.y_advance}'
+                    for i, p in zip(buffer.glyph_infos, buffer.glyph_positions))
+
+
 def shape(face, case):
     text, direction, script, language, size, features = case
     buffer = uharfbuzz.Buffer()
@@ -151,17 +283,20 @@ def shape(face, case):
         value = not features.startswith('-')
         chosen[tag] = [(*map(int, part[:-1].split(':')), int(value))] if part else value
     uharfbuzz.shape(font, buffer, chosen, shapers=['ot'])
-    return '|'.join(f'{i.codepoint},{i.cluster},{p.x_offset},{p.y_offset},{p.x_advance},{p.y_advance}'
-                    for i, p in zip(buffer.glyph_infos, buffer.glyph_positions))
+    return shown(buffer)
+
+
+def bytes_of(name, data):
+    return ([f'  {name}: array[0..{len(data) - 1}] of Byte = ('] +
+            textwrap.wrap(', '.join(map(str, data)), 116, initial_indent='    ', subsequent_indent='    ') + ['  );'])
 
 
 def main():
     data = make_font()
     lines = ['{ Made by tools/test_font.py; do not edit. A font with boxes for letters, and what HarfBuzz makes',
-             '  of texts in it. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }',
-             f'  kTestFont: array[0..{len(data) - 1}] of Byte = (']
-    lines += textwrap.wrap(', '.join(map(str, data)), 116, initial_indent='    ', subsequent_indent='    ')
-    lines += ['  );', f'  kShapingCases: array[0..{len(CASES) - 1}] of TShapingCase = (']
+             '  of texts in it. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }']
+    lines += bytes_of('kTestFont', data)
+    lines += [f'  kShapingCases: array[0..{len(CASES) - 1}] of TShapingCase = (']
     face = uharfbuzz.Face(data)
     for n, case in enumerate(CASES):
         text, direction, _, language, size, features = case
@@ -170,6 +305,22 @@ def main():
         lines.append(f"    (Text: '{','.join('%X' % ord(c) for c in text)}'; Direction: '{direction}'; "
                      f"Language: '{language}'; Size: {size}; Features: '{features}';")
         lines.append('      Glyphs: ' + ' +\n        '.join(f"'{p}'" for p in parts) + ')' + ',' * (n < len(CASES) - 1))
+    lines.append('  );')
+    data = make_variable_font()
+    face = uharfbuzz.Face(data)
+    lines += bytes_of('kVariableFont', data)
+    lines.append(f'  kVariableShapingCases: array[0..{len(VARIABLE_CASES) - 1}] of TVariableCase = (')
+    for n, case in enumerate(VARIABLE_CASES):
+        text, weight, width, size = case
+        lines.append(f"    (Text: '{','.join('%X' % ord(c) for c in text)}'; Glyph: 0; Weight: {weight}; Width: {width}; "
+                     f"Size: {size};")
+        lines.append(f"      Expected: '{shape_variable(face, case)}')" + ',' * (n < len(VARIABLE_CASES) - 1))
+    lines += ['  );', f'  kVariableOutlines: array[0..{len(OUTLINES) - 1}] of TVariableCase = (']
+    for n, case in enumerate(OUTLINES):
+        points = outline(data, case)
+        parts = [points[i:i + 100] for i in range(0, len(points), 100)]
+        lines.append("    (Text: ''; Glyph: %d; Weight: %d; Width: %d; Size: %d;" % case)
+        lines.append('      Expected: ' + ' +\n        '.join(f"'{p}'" for p in parts) + ')' + ',' * (n < len(OUTLINES) - 1))
     text = '\n'.join(lines) + '\n  );\n'
     if '--check' in sys.argv:
         with open(TARGET, encoding='utf-8') as file:

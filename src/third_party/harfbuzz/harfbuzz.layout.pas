@@ -13,8 +13,9 @@
   - An extension lookup is replaced by the one that it stands for as soon as a
     lookup is opened.
   - Tables for more than 64K glyphs are left out, as Chromium does.
-  - There are no variations yet, as skrifa.font has none: of the conditions for
-    other features only the first kind is there, which asks for no more than the
+  - The settings of a variable font are those of skrifa.font. HarfBuzz works
+    them out itself, with numbers of another kind. Of the conditions for other
+    features only the first kind is there, which asks for no more than the
     coordinates.
   - Nothing is remembered of where a glyph was found. What HarfBuzz remembers
     also lets it pass over a lookup without marking the glyphs that it looked at
@@ -26,7 +27,7 @@ unit harfbuzz.layout;
 
 interface
 
-uses skrifa.font_data, skrifa.font, harfbuzz.unicode, harfbuzz.buffer;
+uses skrifa.font_data, skrifa.variations, skrifa.font, harfbuzz.unicode, harfbuzz.buffer;
 
 const
   { of a lookup }
@@ -107,7 +108,7 @@ type
     function FeatureTag(Feature: LongInt): THbTag;
     function FindFeature(Tag: THbTag): LongInt;
     { which of the changes to features there is for a variable font with these coordinates, or kHbNotFound }
-    function FindVariation(const Coordinates: array of LongInt): LongInt;
+    function FindVariation(const Coordinates: array of SmallInt): LongInt;
     function FeatureLookups(Feature, Variation: LongInt): TArray<LongInt>;
     property LookupCount: LongInt read GetLookupCount;
     property HasData: Boolean read GetHasData;
@@ -119,6 +120,7 @@ type
     FGlyphClasses, FMarkClasses: THbClassDefinition;
     FMarkSetCount: LongInt;
     FHasGlyphClasses: Boolean;
+    FVariationStore: TItemVariationStore;
   public
     { the other two are only for their length }
     constructor Create(const Data, Gsub, Gpos: TFontData);
@@ -127,6 +129,8 @@ type
     function MarkSetCovers(MarkSet: LongInt; Glyph: LongWord): Boolean;
     function CheckLookupProps(Props: LongWord): LongWord;
     property HasGlyphClasses: Boolean read FHasGlyphClasses;
+    { how much the places of glyphs change in a variable font }
+    property VariationStore: TItemVariationStore read FVariationStore;
   end;
 
   THbFace = class
@@ -171,9 +175,15 @@ type
     function EmScaleX(V: LongInt): LongInt; inline;
     function EmScaleY(V: LongInt): LongInt; inline;
     { for what has a fraction: to the nearest, and halves away from 0 }
+    function EmScaleFX(V: Single): LongInt;
     function EmScaleFY(V: Single): LongInt;
     function EmFScaleX(V: LongInt): Single; inline;
     function EmFScaleY(V: LongInt): Single; inline;
+    { what to add for the settings of a variable font; Device is what the font says of that }
+    function DeviceDeltaX(const Device: TFontData): LongInt;
+    function DeviceDeltaY(const Device: TFontData): LongInt;
+    { it has settings, and not only its own defaults }
+    function IsVaried: Boolean; inline;
 
     function NominalGlyph(C: LongWord; out Glyph: LongWord): Boolean; virtual;
     function VariationGlyph(C, Selector: LongWord; out Glyph: LongWord): Boolean; virtual;
@@ -524,7 +534,7 @@ begin
   Result := kHbNotFound;
 end;
 
-function THbLayoutTable.FindVariation(const Coordinates: array of LongInt): LongInt;
+function THbLayoutTable.FindVariation(const Coordinates: array of SmallInt): LongInt;
 var Conditions: TFontData;
 
   function IsMet(const Condition: TFontData): Boolean;
@@ -599,6 +609,7 @@ begin
   FGlyphClasses.Data := Data.At16(4);
   FMarkClasses.Data := Data.At16(10);
   if Data.U16(2) >= 2 then FMarkSets := Data.At16(12);
+  if Data.U16(2) >= 3 then FVariationStore.Data := Data.At32(14);
   if FMarkSets.U16(0) = 1 then FMarkSetCount := FMarkSets.U16(2);
 end;
 
@@ -702,11 +713,42 @@ begin
   Result := SarInt64(V * FYMult + 32768, 16);
 end;
 
-function THbFont.EmScaleFY(V: Single): LongInt;
-var S: Single;
+function RoundAway(S: Single): LongInt; inline;
 begin
-  S := V * FYMultF;
   if S < 0 then Result := Ceil(S - 0.5) else Result := Floor(S + 0.5);
+end;
+
+function THbFont.EmScaleFX(V: Single): LongInt;
+begin
+  Result := RoundAway(V * FXMultF);
+end;
+
+function THbFont.EmScaleFY(V: Single): LongInt;
+begin
+  Result := RoundAway(V * FYMultF);
+end;
+
+function THbFont.IsVaried: Boolean;
+begin
+  Result := FFace.Font.Coords <> nil;
+end;
+
+{ in units of the font. The other formats of Device are for sizes in whole pixels, which there are none of here }
+function DeltaOf(Face: THbFace; const Device: TFontData): Single;
+const kVariationIndex = $8000;
+begin
+  if (Face.Font.Coords = nil) or (Device.U16(4) <> kVariationIndex) then Exit(0);
+  Result := Face.Gdef.VariationStore.SingleDelta(Device.U16(0), Device.U16(2), Face.Font.Coords);
+end;
+
+function THbFont.DeviceDeltaX(const Device: TFontData): LongInt;
+begin
+  Result := EmScaleFX(DeltaOf(FFace, Device));
+end;
+
+function THbFont.DeviceDeltaY(const Device: TFontData): LongInt;
+begin
+  Result := EmScaleFY(DeltaOf(FFace, Device));
 end;
 
 function THbFont.EmFScaleX(V: LongInt): Single;
@@ -728,7 +770,11 @@ end;
 function THbFont.VariationGlyph(C, Selector: LongWord; out Glyph: LongWord): Boolean;
 begin
   case FFace.Font.GlyphOfVariant(C, Selector, Glyph) of
-    kUseDefault: Result := NominalGlyph(C, Glyph);
+    kUseDefault: begin
+      { from the font itself: NominalGlyph may look for a selector of its own }
+      Glyph := FFace.Font.GlyphOf(C);
+      Result := Glyph <> 0;
+    end;
     kVariantGlyph: Result := True;
   else
     Glyph := 0;
@@ -738,7 +784,7 @@ end;
 
 function THbFont.GlyphHAdvance(Glyph: LongWord): LongInt;
 begin
-  Result := EmScaleX(FFace.Font.AdvanceOf(Glyph));
+  Result := EmScaleX(FFace.Font.VariedAdvanceOf(Glyph));
 end;
 
 function THbFont.HExtents(out Ascender, Descender: LongInt): Boolean;

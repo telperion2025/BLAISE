@@ -70,6 +70,30 @@ begin
   Skrifa.Free;
 end;
 
+{ widths, places of accents, kerning and other glyphs, as the weight and width have it }
+procedure ShapeVaried;
+var
+  Face: THbFace; Font: THbFont; Skrifa: TSkrifaFont; Buffer: THarfBuzzBuffer; I, J: LongInt; Parts: TArray<string>;
+begin
+  for I := 0 to High(kVariableShapingCases) do
+  begin
+    Skrifa := CreateVariableFont(kVariableShapingCases[I].Weight, kVariableShapingCases[I].Width);
+    Face := THbFace.Create(Skrifa);
+    Font := THbFont.Create(Face);
+    Buffer := THarfBuzzBuffer.Create;
+    Parts := kVariableShapingCases[I].Text.Split([',']);
+    for J := 0 to High(Parts) do Buffer.Add(StrToInt('$' + Parts[J]), J);
+    Buffer.GuessSegmentProperties;
+    Font.SetScale(kVariableShapingCases[I].Size, kVariableShapingCases[I].Size);
+    HbShape(Font, Buffer, nil);
+    EXPECT_EQ(kVariableShapingCases[I].Expected, GlyphsOf(Buffer), IntToStr(I));
+    Buffer.Free;
+    Font.Free;
+    Face.Free;
+    Skrifa.Free;
+  end;
+end;
+
 procedure Utf16;
 const
   { the last is half a pair }
@@ -137,6 +161,7 @@ end;
 procedure RegisterTests;
 begin
   TEST('HarfBuzzTest', 'Shape', Shape);
+  TEST('HarfBuzzTest', 'ShapeVaried', ShapeVaried);
   TEST('HarfBuzzTest', 'Utf16', Utf16);
   TEST('HarfBuzzTest', 'Latin1', Latin1);
   TEST('HarfBuzzTest', 'Context', Context);

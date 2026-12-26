@@ -95,6 +95,7 @@ Letters are read from fonts by [skrifa](https://github.com/googlefonts/fontation
 | `src/third_party/skrifa/skrifa.font_data.pas` | parts of `font-types/src/fixed.rs` and `read-fonts/src/font_data.rs` |
 | `src/third_party/skrifa/skrifa.font.pas` | `skrifa/src/charmap.rs`, `metrics.rs`, `read-fonts/src/lib.rs`, `tables/cmap.rs`, `hmtx.rs` |
 | `src/third_party/skrifa/skrifa.outline.pas` | `skrifa/src/outline/glyf/`, `outline/path.rs`, `read-fonts/src/tables/glyf.rs` |
+| `src/third_party/skrifa/skrifa.variations.pas` | `skrifa/src/variation.rs`, `outline/glyf/deltas.rs`, `read-fonts/src/tables/avar.rs`, `fvar.rs`, `gvar.rs`, `hvar.rs`, `mvar.rs`, `variations.rs` |
 
 Font files are found and measured as [Skia](https://skia.org/) does, of the commit that is in `versions.sh`, under a BSD licence: `licences/skia.txt`.
 

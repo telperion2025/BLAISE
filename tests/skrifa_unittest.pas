@@ -1,5 +1,5 @@
-{ skrifa_unittest - tests of skrifa.font and skrifa.outline, with a font of
-  boxes. Written for BLAISE: skrifa's own tests need fonts that can't be here.
+{ skrifa_unittest - tests of skrifa.font, skrifa.outline and skrifa.variations,
+  with a font of boxes. Written for BLAISE: skrifa's own tests need fonts that can't be here.
   Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit skrifa_unittest;
 
@@ -11,7 +11,9 @@ procedure RegisterTests;
 
 implementation
 
-uses SysUtils, skrifa.font, skrifa.outline, test_font, blaise.testing;
+uses
+  SysUtils, skrifa.font_data, skrifa.font, skrifa.outline, skrifa.variations, skia.typeface,
+  base.memory.scoped_refptr, test_font, blaise.testing;
 
 procedure Characters;
 var Font: TSkrifaFont; Glyph: TGlyphID;
@@ -133,8 +135,165 @@ begin
   EXPECT_TRUE(Valid);
 end;
 
+function CoordsOf(Weight, Width: LongInt): string;
+var Font: TSkrifaFont; Coord: SmallInt;
+begin
+  Font := CreateVariableFont(Weight, Width);
+  Result := '';
+  for Coord in Font.Coords do Result := Result + IntToStr(Coord) + ' ';
+  Font.Free;
+end;
+
+procedure Axes;
+var Font: TSkrifaFont; Axis: TVariationAxis; Settings: TVariationSettings;
+begin
+  Font := CreateVariableFont(9999, 120);
+  EXPECT_EQ(2, Length(Font.Axes.Axes));
+  EXPECT_TRUE(Font.Axes.Find(FontTag('wght'), Axis));
+  EXPECT_EQ(100 * 65536, Axis.Minimum);
+  EXPECT_EQ(400 * 65536, Axis.Default_);
+  EXPECT_EQ(900 * 65536, Axis.Maximum);
+  EXPECT_FALSE(Font.Axes.Find(FontTag('slnt'), Axis));
+  { no more than there is }
+  EXPECT_DOUBLE_EQ(900, Font.Settings[0].Value);
+  EXPECT_DOUBLE_EQ(120, Font.Settings[1].Value);
+  EXPECT_EQ(1, Font.Axes.InstanceCount);
+  Settings := Font.Axes.Instance(0);
+  EXPECT_EQ(2, Length(Settings));
+  EXPECT_DOUBLE_EQ(900, Settings[0].Value);
+  EXPECT_DOUBLE_EQ(200, Settings[1].Value);
+  EXPECT_TRUE(Font.Axes.Instance(1) = nil);
+  Font.Free;
+  { as without settings }
+  EXPECT_EQ('', CoordsOf(400, 100));
+  EXPECT_EQ('16384 0 ', CoordsOf(900, 100));
+  EXPECT_EQ('-16384 -8192 ', CoordsOf(0, 75));
+  { the line for the weight has a bend: half the way is 0.625 }
+  EXPECT_EQ('10240 3277 ', CoordsOf(650, 120));
+  EXPECT_EQ('5120 0 ', CoordsOf(525, 100));
+  EXPECT_EQ('13312 0 ', CoordsOf(775, 100));
+end;
+
+procedure VariedOutlines;
+var Font: TSkrifaFont; I, P, J: LongInt; Path: TGlyphPath; Text: string;
+begin
+  for I := 0 to High(kVariableOutlines) do
+  begin
+    Font := CreateVariableFont(kVariableOutlines[I].Weight, kVariableOutlines[I].Width);
+    EXPECT_TRUE(GlyphOutline(Font, kVariableOutlines[I].Glyph, kVariableOutlines[I].Size, Path));
+    Text := '';
+    P := 0;
+    for J := 0 to Path.VerbCount - 1 do
+    begin
+      if Path.Verbs[J] = kClose then Continue;
+      if Path.Verbs[J] = kQuadTo then
+      begin
+        Text := Text + Format('%d,%d,0 ', [Round(Path.Points[P].X * 64), Round(-Path.Points[P].Y * 64)]);
+        Inc(P);
+      end;
+      Text := Text + Format('%d,%d,1 ', [Round(Path.Points[P].X * 64), Round(-Path.Points[P].Y * 64)]);
+      Inc(P);
+    end;
+    EXPECT_EQ(kVariableOutlines[I].Expected, TrimRight(Text));
+    Font.Free;
+  end;
+end;
+
+procedure VariedWidths;
+var Font: TSkrifaFont; Bytes: TBytes; I: LongInt; HasTable: Boolean;
+begin
+  for HasTable := False to True do
+  begin
+    Bytes := VariableFontBytes;
+    { with another name the table is not found, and the widths come from the outlines }
+    if not HasTable then
+      for I := 0 to High(Bytes) - 3 do
+        if (Bytes[I] = Ord('H')) and (Bytes[I + 1] = Ord('V')) and (Bytes[I + 2] = Ord('A')) then Bytes[I] := Ord('X');
+    Font := TSkrifaFont.Create(Bytes, 0, WeightAndWidth(900, 100));
+    EXPECT_EQ(HasTable, Font.HasWidthVariations);
+    EXPECT_EQ(700, Font.AdvanceOf(1));
+    EXPECT_EQ(780, Font.VariedAdvanceOf(1));
+    EXPECT_EQ(680, Font.VariedAdvanceOf(2));
+    EXPECT_EQ(650, Font.VariedAdvanceOf(6));
+    EXPECT_DOUBLE_EQ(390, Font.AdvanceWidth(1, 500));
+    Font.Free;
+  end;
+end;
+
+procedure VariedHeights;
+var Font: TSkrifaFont; M: TSkrifaMetrics;
+begin
+  Font := CreateVariableFont(900, 100);
+  M := Font.Metrics(500);
+  EXPECT_DOUBLE_EQ(460, M.Ascent);
+  EXPECT_DOUBLE_EQ(-125, M.Descent);
+  EXPECT_DOUBLE_EQ(252, M.XHeight);
+  EXPECT_DOUBLE_EQ(350, M.CapHeight);
+  EXPECT_DOUBLE_EQ(-57.5, M.UnderlineOffset);
+  EXPECT_DOUBLE_EQ(45, M.UnderlineThickness);
+  Font.Free;
+end;
+
+procedure VariedTypeface;
+var Face, Other, Same: scoped_refptr<TSkTypeface>;
+begin
+  Face.Assign(TSkTypeface.Create(VariableFontBytes));
+  EXPECT_EQ(400, Face.Get.FontStyle.Weight);
+  EXPECT_EQ(5, Face.Get.FontStyle.Width);
+  Other := Face.Get.Clone(WeightAndWidth(700, 50));
+  EXPECT_TRUE(Other.Get <> Face.Get);
+  EXPECT_TRUE(Other.Get.UniqueID <> Face.Get.UniqueID);
+  EXPECT_EQ(700, Other.Get.FontStyle.Weight);
+  EXPECT_EQ(1, Other.Get.FontStyle.Width);
+  EXPECT_TRUE(Other.Get.IsBold);
+  { what is not given stays }
+  Same := Other.Get.Clone([TVariationSetting.Create(FontTag('wght'), 700)]);
+  EXPECT_TRUE(Same.Get = Other.Get);
+  Same := Other.Get.Clone([TVariationSetting.Create(FontTag('opsz'), 7)]);
+  EXPECT_TRUE(Same.Get = Other.Get);
+end;
+
+procedure BrokenVariableFonts;
+var Bytes, Part: TBytes; Font: TSkrifaFont; Size, Glyph, I: LongInt; Path: TGlyphPath; Valid: Boolean;
+begin
+  Bytes := VariableFontBytes;
+  Valid := True;
+  Size := Length(Bytes);
+  while Size > 0 do
+  begin
+    Dec(Size, 7);
+    if Size < 0 then Size := 0;
+    { the end is missing, or one byte of it is another one }
+    for I := 0 to 1 do
+    begin
+      if I = 0 then Part := Copy(Bytes, 0, Size)
+      else
+      begin
+        Part := Copy(Bytes);
+        Part[Size] := Part[Size] xor $FF;
+      end;
+      Font := TSkrifaFont.Create(Part, 0, WeightAndWidth(613, 133));
+      Font.Metrics(16);
+      for Glyph := 0 to 7 do
+      begin
+        GlyphOutline(Font, Glyph, 16, Path);
+        Valid := Valid and (Font.AdvanceOf(Glyph) < 65536);
+        Font.VariedAdvanceOf(Glyph);
+      end;
+      Font.Free;
+    end;
+  end;
+  EXPECT_TRUE(Valid);
+end;
+
 procedure RegisterTests;
 begin
+  TEST('SkrifaTest', 'Axes', Axes);
+  TEST('SkrifaTest', 'VariedOutlines', VariedOutlines);
+  TEST('SkrifaTest', 'VariedWidths', VariedWidths);
+  TEST('SkrifaTest', 'VariedHeights', VariedHeights);
+  TEST('SkrifaTest', 'VariedTypeface', VariedTypeface);
+  TEST('SkrifaTest', 'BrokenVariableFonts', BrokenVariableFonts);
   TEST('SkrifaTest', 'Characters', Characters);
   TEST('SkrifaTest', 'Widths', Widths);
   TEST('SkrifaTest', 'Heights', Heights);

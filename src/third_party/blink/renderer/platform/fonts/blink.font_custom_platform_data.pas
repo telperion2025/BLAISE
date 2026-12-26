@@ -5,7 +5,6 @@
   telperion2025. BSD licence, see licences/blink-apple.txt and LICENSE.
 
   What is different here:
-  - A variable font stays as it is without settings.
   - There are no palettes. }
 unit blink.font_custom_platform_data;
 
@@ -32,7 +31,7 @@ type
 
 implementation
 
-uses ots.ots;
+uses ots.ots, skrifa.font_data, skrifa.variations;
 
 class function TFontCustomPlatformData.FromBytes(const Data: TBytes): TFontCustomPlatformData;
 var Font: TBytes; Face: scoped_refptr<TSkTypeface>;
@@ -55,10 +54,72 @@ end;
 
 function TFontCustomPlatformData.GetFontPlatformData(const Description: TFontDescription;
   const Capabilities: TFontSelectionCapabilities): TFontPlatformData;
+var Request: TFontSelectionRequest; Settings: TVariationSettings; Bold, Italic: Boolean;
+
+  procedure Add(Tag: LongWord; Value: Single);
+  begin
+    Insert(TVariationSetting.Create(Tag, Value), Settings, Length(Settings));
+  end;
+
+  { False if the font has no such axis, or the page says itself between what the font is to stay }
+  function RangeOfAxis(const Range: TFontSelectionRange; const Name: AnsiString; out Own: TFontSelectionRange): Boolean;
+  var Axis: TVariationAxis;
+  begin
+    Own := Range;
+    if not Range.IsSetFromAuto or not Typeface.Font.Axes.Find(FontTag(Name), Axis) then Exit(False);
+    Own := TFontSelectionRange.Create(TFontSelectionValue.Create(FixedToSingle(Axis.Minimum)),
+      TFontSelectionValue.Create(FixedToSingle(Axis.Maximum)));
+    Result := Own.IsValid;
+    if not Result then Own := Range;
+  end;
+
+  procedure AddSelected;
+  var Range: TFontSelectionRange;
+  begin
+    if RangeOfAxis(Capabilities.Weight, 'wght', Range) then
+      Bold := Bold and not (Range.Maximum > kNormalWeightValue) and (Request.Weight >= kBoldThreshold);
+    Add(FontTag('wght'), Range.ClampToRange(Request.Weight).ToFloat);
+    RangeOfAxis(Capabilities.Width, 'wdth', Range);
+    Add(FontTag('wdth'), Range.ClampToRange(Request.Width).ToFloat);
+    { in a style sheet a font leans to the right with positive angles, and in a font file with negative ones }
+    if RangeOfAxis(Capabilities.Slope, 'slnt', Range) then
+    begin
+      Italic := Italic and not (Range.Minimum < kNormalSlopeValue) and (Request.Slope >= kItalicSlopeValue);
+      Add(FontTag('slnt'), Range.ClampToRange(-Request.Slope).ToFloat);
+    end
+    else Add(FontTag('slnt'), -Range.ClampToRange(Request.Slope).ToFloat);
+  end;
+
+  procedure AddGiven;
+  var Given: TFontVariationAxis; Axis: TVariationAxis; HasOpticalSize: Boolean;
+  begin
+    HasOpticalSize := False;
+    for Given in Description.VariationSettings do
+    begin
+      HasOpticalSize := HasOpticalSize or (Given.Tag = FontTag('opsz'));
+      Add(Given.Tag, Given.Value);
+    end;
+    if HasOpticalSize then Exit;
+    if Description.OpticalSizing = kAutoOpticalSizing then Add(FontTag('opsz'), Description.AdjustedSpecifiedSize)
+    else if Typeface.Font.Axes.Find(FontTag('opsz'), Axis) then
+      Add(FontTag('opsz'), FixedToSingle(Axis.Default_));
+  end;
+
+var Varied: scoped_refptr<TSkTypeface>;
 begin
-  Result := TFontPlatformData.Create(Typeface, '', Description.EffectiveFontSize,
-    Description.SyntheticBold and Description.SyntheticBoldAllowed and not Typeface.IsBold,
-    Description.SyntheticItalic and Description.SyntheticItalicAllowed and not Typeface.IsItalic,
+  Bold := Description.SyntheticBold and Description.SyntheticBoldAllowed;
+  Italic := Description.SyntheticItalic and Description.SyntheticItalicAllowed;
+  Varied := FTypeface;
+  if Typeface.Font.Axes.Axes <> nil then
+  begin
+    Request := Description.SelectionRequest;
+    Settings := nil;
+    AddSelected;
+    AddGiven;
+    Varied := Typeface.Clone(Settings);
+  end;
+  Result := TFontPlatformData.Create(Varied.Get, '', Description.EffectiveFontSize,
+    Bold and not Typeface.IsBold, Italic and not Typeface.IsItalic,
     Description.TextRendering, Description.ResolveFontFeatures, Description.Orientation);
 end;
 
