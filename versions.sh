@@ -13,5 +13,7 @@ ICU=78.3
 WHATWG_ENCODING=12e5ae955f719d0cbb597547af9e1c68b28db923
 # the HarfBuzz that this Chromium has
 HARFBUZZ=d639197ed529b05c27f38ebaab365a621d5edad5
+# the libwebp that this Chromium has
+LIBWEBP=c00d83f6642e7838a12bb03bca94237f03cc2e00
 # the fonts that Chromium's own tests use, as its DEPS names them, and their SHA-256
 TEST_FONTS=9c07d19d9c5ee1ff94f717e6fb17e0c8c354e6f9:f0e9628f9e43e3f3476cde06a1849058de460e0e037b7449ce0d42b9a73c37d5

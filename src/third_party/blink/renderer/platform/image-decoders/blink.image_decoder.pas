@@ -31,7 +31,7 @@ function DecodeImage(const Data: TBytes; const Info: TImageInfo; Width, Height: 
 
 implementation
 
-uses jpeg.decoder, png.decoder, wuffs.gif, skia.color, skia.color_space, skia.icc, blink.bmp_image_reader;
+uses jpeg.decoder, png.decoder, webp.demux, wuffs.gif, skia.color, skia.color_space, skia.icc, blink.bmp_image_reader;
 
 const
   kLargestSide = 1 shl 26;
@@ -259,35 +259,39 @@ begin
   Decoder.Free;
 end;
 
-procedure ReadWebp(Reader: TReader; var Info: TImageInfo);
+procedure ReadWebp(const Data: TBytes; var Info: TImageInfo);
 var
-  Bits: Int64;
-  Offset: SizeInt;
+  Demuxer: TWebpDemuxer;
 begin
-  Reader.IsLittle := True;
-  if Reader.HasText(12, 'VP8 ') then
+  Demuxer := TWebpDemuxer.Create(Data);
+  if Demuxer.Read then
   begin
-    Info.Width := Reader.Word_(26) and $3FFF;
-    Info.Height := Reader.Word_(28) and $3FFF;
-  end
-  else if Reader.HasText(12, 'VP8L') then
-  begin
-    Bits := Reader.Long(21);
-    Info.Width := (Bits and $3FFF) + 1;
-    Info.Height := ((Bits shr 14) and $3FFF) + 1;
-  end
-  else if Reader.HasText(12, 'VP8X') then
-  begin
-    Info.Width := (Reader.Long(24) and $FFFFFF) + 1;
-    Info.Height := (Reader.Long(27) and $FFFFFF) + 1;
-    Offset := 12;
-    while Offset + 8 <= Length(Reader.Data) do
-    begin
-      if Reader.HasText(Offset, 'EXIF') then
-        Info.Orientation := ReadExifOrientation(Reader, Offset + 8, Reader.Long(Offset + 4));
-      Offset := Offset + 8 + (Reader.Long(Offset + 4) + 1) and not Int64(1);
-    end;
+    Info.Width := Demuxer.Width;
+    Info.Height := Demuxer.Height;
   end;
+  Demuxer.Free;
+end;
+
+procedure DecodeWebp(const Data: TBytes; var Bitmap: TSkBitmap);
+var
+  Demuxer: TWebpDemuxer;
+  Frame: TWebpFrame;
+  Profile: TSkIccProfile;
+  HasProfile, Premultiply: Boolean;
+begin
+  Demuxer := TWebpDemuxer.Create(Data);
+  if Demuxer.Read then
+  begin
+    Frame := Demuxer.Frame;
+    HasProfile := not Demuxer.IsAnimated and (Demuxer.Profile <> nil) and Profile.Read(Demuxer.Profile) and
+      not Profile.IsGray and not Profile.IsNearly(TSkColorSpace.SRGB);
+    Premultiply := Demuxer.HasAlpha and not HasProfile;
+    Bitmap.Allocate(Demuxer.Width, Demuxer.Height);
+    if ReadWebpFrame(Frame, PLongWord(Bitmap.Pixmap.Addr32(Frame.X, Frame.Y)), Bitmap.Pixmap.RowBytes div 4,
+      Premultiply) and HasProfile then
+      ApplyProfile(Bitmap.Pixmap, Profile);
+  end;
+  Demuxer.Free;
 end;
 
 { the header of the file, and what comes after it }
@@ -460,7 +464,7 @@ begin
   else if Reader.HasText(0, 'RIFF') and Reader.HasText(8, 'WEBPVP') then
   begin
     Info.Kind := TImageKind.kWebp;
-    ReadWebp(Reader, Info);
+    ReadWebp(Data, Info);
   end
   else if Reader.HasText(0, 'BM') or Reader.HasText(0, 'BA') then
   begin
@@ -507,6 +511,7 @@ begin
   case Info.Kind of
     TImageKind.kPng: DecodePng(Data, Bitmap);
     TImageKind.kGif: DecodeGif(Data, Bitmap);
+    TImageKind.kWebp: DecodeWebp(Data, Bitmap);
     TImageKind.kBmp: DecodeBmp(Data, Bitmap);
     TImageKind.kIco: DecodeIco(Data, Bitmap);
   end;

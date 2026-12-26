@@ -42,8 +42,8 @@ begin
   { it lies on its side }
   EXPECT_EQ('20x30', SizeOf_(#255#216#255#$E1#0 + AnsiChar(Length(kExif) + 2) + kExif + kFrame));
   EXPECT_EQ('258x3', SizeOf_('GIF89a'#2#1#3#0#0#0#0','#0#0#0#0#1#0#1#0));
-  EXPECT_EQ('16x9', SizeOf_('RIFF'#0#0#0#0'WEBPVP8 '#0#0#0#0#0#0#0#$9D#1#$2A#16#0#9#0));
-  EXPECT_EQ('2x5', SizeOf_('RIFF'#0#0#0#0'WEBPVP8L'#0#0#0#0#$2F#1#0#1#0));
+  EXPECT_EQ('16x9', SizeOf_('RIFF'#22#0#0#0'WEBPVP8 '#10#0#0#0#$10#0#0#$9D#1#$2A#16#0#9#0));
+  EXPECT_EQ('2x5', SizeOf_('RIFF'#18#0#0#0'WEBPVP8L'#5#0#0#0#$2F#1#0#1#0#0));
   { its first line is the upper one }
   EXPECT_EQ('7x4', SizeOf_('BM'#0#0#0#0#0#0#0#0#54#0#0#0#40#0#0#0#7#0#0#0#$FC#$FF#$FF#$FF#1#0#24 +
     StringOfChar(AnsiChar(#0), 25)));
@@ -206,6 +206,36 @@ begin
   EXPECT_EQ('none', Natural('<html></html>'));
 end;
 
+procedure Webp;
+const
+  { of 3 by 5, with alpha }
+  kLossy =
+    'UklGRnIAAABXRUJQVlA4WAoAAAAQAAAAAgAABAAAQUxQSBAAAAAAf42bf42bf42af4yZf4uXVlA4IDwAAADwAQCdASoDAAUAAkA4JbACdLoAAwhA' +
+    'W5AA/rdHo3uDQ3Oxw3rv//a0bc/6t2X/Vofw4ftk4DTciIesgAA=';
+  { the same without loss }
+  kLossless =
+    'UklGRnoAAABXRUJQVlA4TG0AAAAvAgABEHegqJEkZcm/oRW0bzhGG4oaSVKy+1r//tYAHDNGQds2TC9/xOuUBACCIFUy37kHXQeEioIa+1z+vbNN' +
+    'AIKX00sTlz8D3gdIhDc0G6t8nKYOoRCSJOdyBDiP4zj/qjd4pIj+x8Ha76dTAA==';
+  { of 16 by 16, without alpha }
+  kOpaque =
+    'UklGRpIAAABXRUJQVlA4IIYAAACQAgCdASoQABAAAkA4JbACdLoAfiIDU/17I2ceUAD2R/NTXtoz5HtvBChh/N0AdMp0nH43xzmgQrbH3+8R/6Rp' +
+    'rvMkJpvt3xVHUvx2ey3wpkOjDgiNz9lsq/+x3UOuxKMun//Xf2/599q385CyRkfrTJdp0yOB/dhfIoE7YhBGt+RT71EAAA==';
+  kLossy3 = '7F5E4F00 8C4D3E00 997C6C09';
+  kLossless3 = '7F635201 8C4D4103 99866B00';
+  kOpaque9 = 'FFD1AF00 FFCEAA00 FFCBA200 FFC49D04 FFB79A0E FF7F6D00 FF110C00 FF1F1700';
+var
+  Bytes: TBytes;
+begin
+  EXPECT_TRUE(Base64Decode(SV(kLossy), Bytes));
+  EXPECT_EQ(kLossy3, LineOf(Bytes, 3, 5, 3));
+  { one that breaks off is broken }
+  EXPECT_EQ('none', LineOf(Copy(Bytes, 0, Length(Bytes) - 1), 3, 5, 3));
+  EXPECT_TRUE(Base64Decode(SV(kLossless), Bytes));
+  EXPECT_EQ(kLossless3, LineOf(Bytes, 3, 5, 3));
+  EXPECT_TRUE(Base64Decode(SV(kOpaque), Bytes));
+  EXPECT_EQ(kOpaque9, LineOf(Bytes, 16, 16, 9));
+end;
+
 procedure RegisterTests;
 begin
   TEST('ImageDecoder', 'Sizes', Sizes);
@@ -215,6 +245,7 @@ begin
   TEST('ImageDecoder', 'Gif', Gif);
   TEST('ImageDecoder', 'Bmp', Bmp);
   TEST('ImageDecoder', 'Jpeg', Jpeg);
+  TEST('ImageDecoder', 'Webp', Webp);
 end;
 
 end.

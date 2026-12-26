@@ -36,8 +36,8 @@ jobs:
       - name: Are the names and the tests for HTML Chromium's?
         run: tools/names.py --check && tools/css.py --check && tools/html5lib.py --check &&
           tools/icons.py --check
-      - name: Are the tables for shaping HarfBuzz's?
-        run: tools/harfbuzz.py --check
+      - name: Are the tables for shaping HarfBuzz's, and those for WebP libwebp's?
+        run: tools/harfbuzz.py --check && tools/webp.py --check
       - name: HarfBuzz's own tests for shaping
         run: ./build.sh linux x86_64 tests/harfbuzz_shape.pas && tools/harfbuzz_shape.py build/linux-x86_64/harfbuzz_shape
       - name: Is the reference still what Chromium 150 does?
