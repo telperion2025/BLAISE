@@ -59,10 +59,11 @@ type
   TItemVariationStore = record
   private
     function RegionData(Outer, Inner: LongWord; out Items: TFontData; out Position: SizeInt): Boolean;
-    function RegionScalar(Region: LongInt; const Coords: TVariationCoords): TFixed;
     function RegionScalarF(Region: LongInt; const Coords: TVariationCoords; IsHarfBuzz: Boolean): Single;
   public
     Data: TFontData;
+    { how much of what belongs to a part of the axes applies }
+    function RegionScalar(Region: LongInt; const Coords: TVariationCoords): TFixed;
     { in whole units }
     function Delta(Outer, Inner: LongWord; const Coords: TVariationCoords): LongInt;
     function DoubleDelta(Outer, Inner: LongWord; const Coords: TVariationCoords): Double;
@@ -349,7 +350,6 @@ end;
 
 { TItemVariationStore }
 
-{ how much of what belongs to a part of the axes applies }
 function TItemVariationStore.RegionScalar(Region: LongInt; const Coords: TVariationCoords): TFixed;
 var Regions: TFontData; Position: SizeInt; I, Count, Start, Peak, Stop, Coord: LongInt;
 begin

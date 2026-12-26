@@ -17,7 +17,7 @@ unit skia.font_manager;
 
 interface
 
-uses SysUtils, Classes, base.memory.scoped_refptr, skia.typeface;
+uses SysUtils, Classes, base.memory.scoped_refptr, skrifa.variations, skia.typeface;
 
 type
   { an empty result: there is no such file }
@@ -28,6 +28,10 @@ type
     TEntry = class
       FileName: RawByteString;
       Index: LongInt;
+      { of a variable font, for one of those that it has a name for }
+      Settings: TVariationSettings;
+      { the first one of the same file, or nil if this is it }
+      First: TEntry;
       Names, UniqueNames: TArray<UnicodeString>;
       Style: TSkFontStyle;
       { once somebody has asked for it }
@@ -138,8 +142,29 @@ begin
 end;
 
 function TSkFontManager.AddFile(const FileName: RawByteString): Boolean;
-var Bytes: TBytes; I: LongInt; Entry: TEntry; Face: scoped_refptr<TSkTypeface>;
+var
+  Bytes: TBytes;
+  I, Instance: LongInt;
+  First: TEntry;
+  Face, Varied: scoped_refptr<TSkTypeface>;
+
+  procedure Add(From: TSkTypeface; const Settings: TVariationSettings);
+  var Entry: TEntry;
+  begin
+    Entry := TEntry.Create;
+    Entry.FileName := FileName;
+    Entry.Index := I;
+    Entry.Settings := Settings;
+    Entry.First := First;
+    Entry.Names := From.FamilyNames;
+    if Settings = nil then Entry.UniqueNames := From.UniqueNames;
+    Entry.Style := From.FontStyle;
+    Insert(Entry, FEntries, Length(FEntries));
+    if First = nil then First := Entry;
+  end;
+
 begin
+  First := nil;
   Bytes := FReadFile(FileName);
   Result := False;
   if Bytes = nil then Exit;
@@ -147,13 +172,13 @@ begin
   begin
     Face.Assign(TSkTypeface.Create(Bytes, I));
     if not Face.Get.IsValid then Continue;
-    Entry := TEntry.Create;
-    Entry.FileName := FileName;
-    Entry.Index := I;
-    Entry.Names := Face.Get.FamilyNames;
-    Entry.UniqueNames := Face.Get.UniqueNames;
-    Entry.Style := Face.Get.FontStyle;
-    Insert(Entry, FEntries, Length(FEntries));
+    Add(Face.Get, nil);
+    { such as "Black" }
+    for Instance := 0 to Face.Get.Font.Axes.InstanceCount - 1 do
+    begin
+      Varied := Face.Get.Clone(Face.Get.Font.Axes.Instance(Instance));
+      if Varied.Get <> Face.Get then Add(Varied.Get, Face.Get.Font.Axes.Instance(Instance));
+    end;
     Result := True;
   end;
   FIsSorted := False;
@@ -220,11 +245,13 @@ begin
 end;
 
 function TSkFontManager.Load(Entry: TEntry): TSkTypeface;
-var Face: TSkTypeface;
+var Face: TSkTypeface; Bytes: TBytes;
 begin
   if not Entry.Typeface.IsSet then
   begin
-    Face := TSkTypeface.Create(FReadFile(Entry.FileName), Entry.Index);
+    { the file is there only once }
+    if Entry.First = nil then Bytes := FReadFile(Entry.FileName) else Bytes := Load(Entry.First).Font.Bytes;
+    Face := TSkTypeface.Create(Bytes, Entry.Index, Entry.Settings);
     { a file that is gone meanwhile stays an empty font }
     Entry.Typeface.Assign(Face);
   end;

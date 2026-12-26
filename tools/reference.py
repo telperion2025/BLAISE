@@ -166,6 +166,8 @@ class Chromium:
         self.p = subprocess.Popen(
             [exe, '--remote-debugging-pipe', '--no-sandbox', '--disable-gpu', '--hide-scrollbars',
              '--force-device-scale-factor=1', '--disable-lcd-text', '--font-render-hinting=none',
+             # as if there were a mouse, whatever this computer has: styles can ask for that
+             '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
              # what arrives late is not to be drawn on its own, as edges can then look a little different each time
              '--disable-partial-raster',
              # one picture may be made smaller from another that is ready: that is not to be a matter of luck

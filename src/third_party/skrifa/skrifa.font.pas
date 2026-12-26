@@ -55,6 +55,8 @@ type
     function Lookup12(CodePoint: LongWord): TGlyphID;
     function Lookup(CodePoint: LongWord): TGlyphID;
   public
+    { what skrifa.outline has read of the tables CFF and CFF2; nil if that is not needed yet }
+    Outlines: TObject;
     { Index: which one of a collection. IsValid is False if it is no font }
     constructor Create(const Bytes: TBytes; Index: LongInt = 0); overload;
     constructor Create(const Bytes: TBytes; Index: LongInt; const Settings: TVariationSettings); overload;
@@ -135,6 +137,7 @@ end;
 
 destructor TSkrifaFont.Destroy;
 begin
+  Outlines.Free;
   FGlyphVariations.Free;
   FAxes.Free;
   inherited;

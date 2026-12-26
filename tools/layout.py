@@ -23,7 +23,7 @@ def ask_chromium(root, pages, kind='.json'):
     folder = TOP / 'build' / 'boxes'
     folder.mkdir(parents=True, exist_ok=True)
     # these were read as HTML, and drawn in parts by several threads, before
-    size = b'' if (reference.WIDTH, reference.HEIGHT) == (800, 600) else b'%d %d whole in turn afresh\n' % (reference.WIDTH, reference.HEIGHT)
+    size = b'' if (reference.WIDTH, reference.HEIGHT) == (800, 600) else b'%d %d whole in turn afresh with a mouse\n' % (reference.WIDTH, reference.HEIGHT)
     names = {p: hashlib.sha256(p.encode() + (b' as XML\n' if p.endswith('.xht') else b'\n') + size + (root / p).read_bytes())
              .hexdigest()[:24] for p in pages}
     missing = [p for p in pages if not (folder / (names[p] + kind)).exists()]

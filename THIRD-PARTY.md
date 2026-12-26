@@ -92,6 +92,7 @@ Letters are read from fonts by [skrifa](https://github.com/googlefonts/fontation
 | File here | From Fontations |
 | --- | --- |
 | `src/third_party/skrifa/skrifa.bitmap.pas` | `read-fonts/src/tables/bitmap.rs`, `cbdt.rs`, `cblc.rs`, `sbix.rs`, `skrifa/src/bitmap.rs`; and Skia's `src/ports/fontations/src/bitmap.rs` |
+| `src/third_party/skrifa/skrifa.cff.pas` | `read-fonts/src/ps/cs.rs`, `num.rs`, `transform.rs`, `encoding.rs`, `read-fonts/src/ps/cff/`, `skrifa/src/outline/cff/mod.rs` |
 | `src/third_party/skrifa/skrifa.font_data.pas` | parts of `font-types/src/fixed.rs` and `read-fonts/src/font_data.rs` |
 | `src/third_party/skrifa/skrifa.font.pas` | `skrifa/src/charmap.rs`, `metrics.rs`, `read-fonts/src/lib.rs`, `tables/cmap.rs`, `hmtx.rs` |
 | `src/third_party/skrifa/skrifa.outline.pas` | `skrifa/src/outline/glyf/`, `outline/path.rs`, `read-fonts/src/tables/glyf.rs` |

@@ -312,6 +312,11 @@ begin
           Builder.QuadTo(Point(At), Point(At + 1));
           Inc(At, 2);
         end;
+      TGlyphVerb.kCubicTo:
+        begin
+          Builder.CubicTo(Point(At), Point(At + 1), Point(At + 2));
+          Inc(At, 3);
+        end;
       TGlyphVerb.kClose:
         Builder.Close;
     end;

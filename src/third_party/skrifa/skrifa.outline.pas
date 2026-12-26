@@ -7,8 +7,7 @@
   licences/fontations.txt; BSD licence for the last, see licences/skia.txt.
 
   What is different here:
-  - The instructions in the font that move points to whole pixels do not run.
-  - There are no fonts with a CFF table yet. }
+  - The instructions in the font that move points to whole pixels do not run. }
 unit skrifa.outline;
 
 {$mode delphi}{$H+}{$excessprecision off}
@@ -39,6 +38,7 @@ type
     procedure MoveTo(X, Y: Single);
     procedure LineTo(X, Y: Single);
     procedure QuadTo(X1, Y1, X, Y: Single);
+    procedure CubicTo(X1, Y1, X2, Y2, X, Y: Single);
     procedure Close;
   end;
 
@@ -54,7 +54,7 @@ procedure GlyphSizeDeltas(Font: TSkrifaFont; Glyph: TGlyphID; out Bearing, Advan
 
 implementation
 
-uses skrifa.variations;
+uses skrifa.variations, skrifa.cff;
 
 const
   kPhantomCount = 4;
@@ -171,6 +171,30 @@ begin
   GoTo_(Point);
   Add(kQuadTo);
   AddPoint(Control);
+  AddPoint(Point);
+end;
+
+procedure TGlyphPath.CubicTo(X1, Y1, X2, Y2, X, Y: Single);
+var
+  First, Second, Point: TGlyphPoint;
+
+  function IsCurrent(const P: TGlyphPoint): Boolean;
+  begin
+    Result := (Current.X = P.X) and (Current.Y = P.Y);
+  end;
+
+begin
+  First.X := X1;
+  First.Y := -Y1;
+  Second.X := X2;
+  Second.Y := -Y2;
+  Point.X := X;
+  Point.Y := -Y;
+  if IsCurrent(First) and IsCurrent(Second) and IsCurrent(Point) then Exit;
+  GoTo_(Point);
+  Add(kCubicTo);
+  AddPoint(First);
+  AddPoint(Second);
   AddPoint(Point);
 end;
 
@@ -682,6 +706,13 @@ var
   I: LongInt;
 begin
   Path := Default(TGlyphPath);
+  if Font.Table('glyf').IsEmpty or Font.Table('loca').IsEmpty then
+  begin
+    if Font.Outlines = nil then Font.Outlines := TCffOutlines.Create(Font);
+    Result := TCffOutlines(Font.Outlines).Draw(Glyph, Size, Path);
+    if not Result then Path := Default(TGlyphPath);
+    Exit;
+  end;
   Scaler := TGlyfScaler.Create(Font, Size);
   try
     if not Scaler.Load(Glyph, 0) then Exit(False);

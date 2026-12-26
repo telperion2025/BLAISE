@@ -7,7 +7,7 @@ unit test_font;
 
 interface
 
-uses SysUtils, skrifa.font, skrifa.variations;
+uses SysUtils, skrifa.font, skrifa.outline, skrifa.variations;
 
 type
   { the characters in hexadecimal; for each glyph its number, cluster, offsets and advances }
@@ -32,6 +32,8 @@ function CreateTestFont: TSkrifaFont;
 function VariableFontBytes: TBytes;
 function CreateVariableFont(Weight, Width: LongInt): TSkrifaFont;
 function WeightAndWidth(Weight, Width: LongInt): TVariationSettings;
+{ the points of Path as Expected has them }
+function PointsOf(const Path: TGlyphPath): string;
 
 implementation
 
@@ -59,6 +61,37 @@ end;
 function CreateVariableFont(Weight, Width: LongInt): TSkrifaFont;
 begin
   Result := TSkrifaFont.Create(VariableFontBytes, 0, WeightAndWidth(Weight, Width));
+end;
+
+function PointsOf(const Path: TGlyphPath): string;
+var P, I, OffCurve: LongInt;
+
+  procedure Add(IsOnCurve: LongInt);
+  begin
+    if Result <> '' then Result := Result + ' ';
+    Result := Result + Format('%d,%d,%d', [Round(Path.Points[P].X * 64), Round(-Path.Points[P].Y * 64), IsOnCurve]);
+    Inc(P);
+  end;
+
+begin
+  Result := '';
+  P := 0;
+  for I := 0 to Path.VerbCount - 1 do
+  begin
+    if Path.Verbs[I] = TGlyphVerb.kClose then Continue;
+    case Path.Verbs[I] of
+      TGlyphVerb.kQuadTo: OffCurve := 1;
+      TGlyphVerb.kCubicTo: OffCurve := 2;
+    else
+      OffCurve := 0;
+    end;
+    while OffCurve > 0 do
+    begin
+      Add(0);
+      Dec(OffCurve);
+    end;
+    Add(1);
+  end;
 end;
 
 end.

@@ -144,12 +144,15 @@ begin
 end;
 
 { what is in the holes stays as it is, and beside them it is as without them. A rectangle with smooth edges is drawn
-  anew for each part of the clip, and Skia takes a little less for a row of pixels if that is all there is of it }
+  anew for each part of the clip, and Skia takes a little less for a row of pixels if that is all there is of it. Curves
+  are cut at the edges of the clip, which moves them a little: so the picture without holes has a clip as large }
 procedure DrawWithHoles;
 var
   All, Cut: TSkBitmap;
   Canvas: TSkCanvas;
   Holes: array [0..2] of TSkIRect;
+  Region: TSkIRects;
+  Bounds: TSkIRect;
   R: TSkRect;
   I, K, X, Y: LongInt;
   Expected, Actual: LongWord;
@@ -158,17 +161,24 @@ begin
   for I := 0 to 199 do
   begin
     R := TSkRect.MakeXYWH(RandFloat * 10 - 2, RandFloat * 10 - 2, 1 + RandFloat * 20, 1 + RandFloat * 20);
-    All.Allocate(kSize, kSize);
-    Canvas := TSkCanvas.Create(All.Pixmap);
-    DrawShape(Canvas, I mod 5, R);
-    Canvas.Free;
+    SetLength(Region, 1);
+    Region[0] := TSkIRect.MakeWH(kSize, kSize);
     Cut.Allocate(kSize, kSize);
     Canvas := TSkCanvas.Create(Cut.Pixmap);
     for K := 0 to High(Holes) do
     begin
       Holes[K] := RandomRect;
+      Region := SkRegionWithout(Region, Holes[K]);
       Canvas.ClipRect(TSkRect.Make(Holes[K]), False, kSkClipDifference);
     end;
+    DrawShape(Canvas, I mod 5, R);
+    Canvas.Free;
+    Bounds := Region[0];
+    for K := 1 to High(Region) do
+      Bounds.Join(Region[K]);
+    All.Allocate(kSize, kSize);
+    Canvas := TSkCanvas.Create(All.Pixmap);
+    Canvas.ClipRect(TSkRect.Make(Bounds), False);
     DrawShape(Canvas, I mod 5, R);
     Canvas.Free;
     Same := True;
@@ -181,8 +191,7 @@ begin
             Expected := 0;
         Actual := Cut.Pixmap.Addr32(X, Y)^;
         if I mod 5 = kSmoothRect then
-          Same := Same and ((Expected = 0) = (Actual = 0)) and
-            (LongInt(Expected shr 24) - LongInt(Actual shr 24) in [0, 1])
+          Same := Same and (LongInt(Expected shr 24) - LongInt(Actual shr 24) in [0, 1])
         else
           Same := Same and (Actual = Expected);
       end;

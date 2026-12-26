@@ -11,8 +11,8 @@ program page_boxes;
 uses
   SysUtils, blaise.platform, gfx.geometry, gfx.transform, blink.hash_map, blink.dom, blink.layout_object,
   blink.layout_unit, blink.writing_mode, blink.layout_style, blink.layout_geometry, blink.layout_result,
-  blink.paint_layer, blink.sticky_position, blink.paint_property_builder, blink.paint_property_nodes,
-  blink.svg_layout_data, blink.table_types, loaded_page;
+  blink.paint_layer, blink.qualified_name, blink.sticky_position, blink.paint_property_builder,
+  blink.paint_property_nodes, blink.svg_layout_data, blink.table_types, loaded_page;
 
 type
   TBounds = record
@@ -338,7 +338,8 @@ var
 begin
   Bounds := Default(TBounds);
   Box := LayoutObjectOf(Element);
-  if Box <> nil then
+  { Chromium has no box for a wbr that a page could ask for }
+  if (Box <> nil) and not Element.HasTagName(kWbrTag) then
   begin
     Entry := FBounds.Find(Box);
     if Entry <> nil then

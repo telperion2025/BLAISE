@@ -145,13 +145,18 @@ begin
 end;
 
 function TSkFont.ExtraWidth: Single;
-const kSmall = 9; kBig = 36; kSmallRatio = 1 / 24; kBigRatio = 1 / 32;
-var Ratio: Single;
+const kSmall: Single = 9; kBig: Single = 36; kSmallRatio: Single = 1 / 24; kBigRatio: Single = 1 / 32;
+var Ratio, Part: Single;
 begin
+  { step by step: the last bit of the width can decide how a tight bend is drawn }
   if not Embolden then Exit(0);
   if Size <= kSmall then Ratio := kSmallRatio
   else if Size >= kBig then Ratio := kBigRatio
-  else Ratio := kSmallRatio + (Size - kSmall) / (kBig - kSmall) * (kBigRatio - kSmallRatio);
+  else
+  begin
+    Part := Single(Size - kSmall) / Single(kBig - kSmall);
+    Ratio := kSmallRatio + Single(Single(kBigRatio - kSmallRatio) * Part);
+  end;
   Result := Size * Ratio;
 end;
 

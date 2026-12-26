@@ -1,4 +1,4 @@
-{ skrifa_unittest - tests of skrifa.font, skrifa.outline and skrifa.variations,
+{ skrifa_unittest - tests of skrifa.font, skrifa.outline, skrifa.variations and skia.font,
   with a font of boxes. Written for BLAISE: skrifa's own tests need fonts that can't be here.
   Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit skrifa_unittest;
@@ -12,7 +12,7 @@ procedure RegisterTests;
 implementation
 
 uses
-  SysUtils, skrifa.font_data, skrifa.font, skrifa.outline, skrifa.variations, skia.typeface,
+  SysUtils, skrifa.font_data, skrifa.font, skrifa.outline, skrifa.variations, skia.typeface, skia.font,
   base.memory.scoped_refptr, test_font, blaise.testing;
 
 procedure Characters;
@@ -175,26 +175,13 @@ begin
 end;
 
 procedure VariedOutlines;
-var Font: TSkrifaFont; I, P, J: LongInt; Path: TGlyphPath; Text: string;
+var Font: TSkrifaFont; I: LongInt; Path: TGlyphPath;
 begin
   for I := 0 to High(kVariableOutlines) do
   begin
     Font := CreateVariableFont(kVariableOutlines[I].Weight, kVariableOutlines[I].Width);
     EXPECT_TRUE(GlyphOutline(Font, kVariableOutlines[I].Glyph, kVariableOutlines[I].Size, Path));
-    Text := '';
-    P := 0;
-    for J := 0 to Path.VerbCount - 1 do
-    begin
-      if Path.Verbs[J] = kClose then Continue;
-      if Path.Verbs[J] = kQuadTo then
-      begin
-        Text := Text + Format('%d,%d,0 ', [Round(Path.Points[P].X * 64), Round(-Path.Points[P].Y * 64)]);
-        Inc(P);
-      end;
-      Text := Text + Format('%d,%d,1 ', [Round(Path.Points[P].X * 64), Round(-Path.Points[P].Y * 64)]);
-      Inc(P);
-    end;
-    EXPECT_EQ(kVariableOutlines[I].Expected, TrimRight(Text));
+    EXPECT_EQ(kVariableOutlines[I].Expected, PointsOf(Path));
     Font.Free;
   end;
 end;
@@ -253,6 +240,24 @@ begin
   EXPECT_TRUE(Same.Get = Other.Get);
 end;
 
+{ to the last bit: it can decide how a tight bend of a small letter is drawn }
+procedure WidthAddedForBold;
+const
+  kSizes: array[0..7] of Single = (8, 12, 13, 14, 16, 17.5, 36, 40);
+  kExtra: array[0..7] of LongWord = ($3EAAAAAB, $3EF8E38F, $3F0587E7, $3F0E6B76, $3F1F9ADE, $3F2BF9AE, $3F900000, $3FA00000);
+var Face: scoped_refptr<TSkTypeface>; Font: TSkFont; Extra: Single; I: LongInt;
+begin
+  Face.Assign(TSkTypeface.Create(VariableFontBytes));
+  for I := 0 to High(kSizes) do
+  begin
+    Font := TSkFont.Create(Face.Get, kSizes[I]);
+    EXPECT_EQ(0, Round(Font.ExtraWidth));
+    Font.Embolden := True;
+    Extra := Font.ExtraWidth;
+    EXPECT_EQ(kExtra[I], PLongWord(@Extra)^);
+  end;
+end;
+
 procedure BrokenVariableFonts;
 var Bytes, Part: TBytes; Font: TSkrifaFont; Size, Glyph, I: LongInt; Path: TGlyphPath; Valid: Boolean;
 begin
@@ -293,6 +298,7 @@ begin
   TEST('SkrifaTest', 'VariedWidths', VariedWidths);
   TEST('SkrifaTest', 'VariedHeights', VariedHeights);
   TEST('SkrifaTest', 'VariedTypeface', VariedTypeface);
+  TEST('SkrifaTest', 'WidthAddedForBold', WidthAddedForBold);
   TEST('SkrifaTest', 'BrokenVariableFonts', BrokenVariableFonts);
   TEST('SkrifaTest', 'Characters', Characters);
   TEST('SkrifaTest', 'Widths', Widths);

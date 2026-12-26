@@ -13,7 +13,7 @@ It is reached when 100 chosen pages have their boxes in the same places as in Ch
 | Fonts and text | shaping, fallback fonts, spacing, breaking lines, the font of a style and the fonts that a page brings along (WOFF, WOFF2 and plain) are done, but for what is listed below |
 | Layout: blocks, lines, flex, grid, tables | done, but for columns, ruby and what is as rare. `tools/layout.py` compares it with Chromium |
 | Drawing | under way. Colours, gradients, borders, shadows, transforms, layers, text, pictures from files, masks, clip paths, SVG with its text and pictures that are SVG, pages within pages and controls with the look of the system, outlines and focus rings, and boxes that stick to a side are done, and so are filters. What there is to draw is sorted into layers, drawn in tiles and put together as Chromium's compositor does. `tools/shapes.py` and `tools/pictures.py` compare it with Chromium |
-| From two pages to a hundred | under way. `tests/sites.txt` names 105 pages of open projects, and `tools/sites.py` fetches and compares them: 100 look as in Chromium, to the pixel, in a window of 1200 by 3000, and of 95 of these all boxes are in the same places, also further down. The others need columns, CFF2 outlines, controls for video and audio, and animation inside an SVG picture |
+| From two pages to a hundred | under way. `tests/sites.txt` names 105 pages of open projects, and `tools/sites.py` fetches and compares them: 100 look as in Chromium, to the pixel, in a window of 1200 by 3000, and of 98 of these all boxes are in the same places, also further down. The others need columns, controls for video and audio, and animation inside an SVG picture |
 
 How the comparison is made:
 
@@ -29,7 +29,5 @@ What reading HTML does not do yet:
 
 What fonts and text do not do yet:
 
-- take the named instances of variable fonts of the system, as "Black", from one file;
-- read outlines in CFF and CFF2;
 - use `@font-palette-values` and `@font-feature-values`;
 - place coloured pictures of letters just as Chromium does.
