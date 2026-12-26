@@ -47,7 +47,8 @@ uses
   blink.css_value_keywords, blink.css_property_names, blink.css_unit_type, blink.css_value,
   blink.css_primitive_value, blink.css_values, blink.css_color_value, blink.css_image_values, blink.css_markup,
   blink.css_property_value, blink.css_parser_mode, blink.css_tokenizer, blink.css_property_parser,
-  blink.css_unparsed_values, blink.css_parsing_utils, blink.html_parser_idioms, blink.form_state;
+  blink.css_unparsed_values, blink.css_parsing_utils, blink.html_parser_idioms, blink.form_state,
+  blink.svg_transform_list;
 
 type
   Kw = TCSSValueID;
@@ -874,6 +875,22 @@ begin
   end;
 end;
 
+{ is it the attribute that stands for the property transform? }
+function IsTransformOf(Element: TElement; Attr: TSVGAttr): Boolean;
+begin
+  case Attr of
+    kSVGTransformAttr:
+      Result := Element.TagQName.Impl.SVGTag in [kSVGATag, kSVGCircleTag, kSVGClipPathTag, kSVGDefsTag, kSVGEllipseTag,
+        kSVGForeignObjectTag, kSVGGTag, kSVGImageTag, kSVGLineTag, kSVGPathTag, kSVGPolygonTag, kSVGPolylineTag,
+        kSVGRectTag, kSVGSvgTag, kSVGSwitchTag, kSVGTextTag, kSVGUseTag];
+    kSVGPatternTransformAttr: Result := Element.TagQName.Impl.SVGTag = kSVGPatternTag;
+    kSVGGradientTransformAttr:
+      Result := Element.TagQName.Impl.SVGTag in [kSVGLinearGradientTag, kSVGRadialGradientTag];
+  else
+    Result := False;
+  end;
+end;
+
 procedure TCollector.CollectSVG(const Attr: TAttribute);
 var
   ID: TCSSPropertyID;
@@ -886,6 +903,11 @@ begin
   if Attr.Name.Impl.SVGAttr = kSVGLangAttr then
   begin
     if not Element.HasAttribute(kXMLLangAttr) then AddLocale(UnicodeString(Attr.Value));
+    Exit;
+  end;
+  if IsTransformOf(Element, Attr.Name.Impl.SVGAttr) then
+  begin
+    Style.Add(P.kTransform, ParseSVGTransformList(UnicodeString(Attr.Value)));
     Exit;
   end;
   ID := SVGAttributeProperty(Attr.Name.Impl.SVGAttr);

@@ -1,0 +1,114 @@
+{ blink.svg_layout_data - what is known of where things are in an svg. After the fields of the classes in Chromium 150's
+  third_party/blink/renderer/core/layout/svg/. Copyright (C) 2004-2008 Nikolas Zimmermann, 2004-2010 Rob Buis, 2005,
+  2006 Apple Inc., 2009 Google Inc., 2011, 2012 Research In Motion Limited, 2012, 2014 Intel Corporation and others.
+  Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+
+  What is different here:
+  - It is one record of facts for all sorts of them, and not a class for each. blink.svg_layout fills it in. }
+unit blink.svg_layout_data;
+
+{$mode delphi}{$H+}{$scopedenums on}
+
+interface
+
+uses
+  gfx.geometry, blink.image_resource, blink.layout_geometry, skia.path, blink.affine_transform, blink.dom, blink.heap,
+  blink.svg_marker_data;
+
+type
+  TSVGKind = (
+    { a g, a, switch or use }
+    kContainer,
+    { an svg within another one, or a symbol that is used }
+    kViewportContainer,
+    { it is not drawn: defs, or a symbol }
+    kHiddenContainer,
+    { not drawn either, but others ask for them }
+    kClipper, kMasker, kMarker, kPattern, kGradient, kFilter,
+    kShape, kImage, kForeignObject, kText,
+    { the svg in a page }
+    kRoot);
+  TSVGKinds = set of TSVGKind;
+
+  TSVGGeometry = (kEmpty, kPath, kLine, kRectangle, kRoundedRectangle, kEllipse, kCircle);
+
+  TSVGLayoutData = class(TGarbageCollected)
+  public
+    Kind: TSVGKind;
+    { the use that this stands for, if it is what that names }
+    UseElement: TElement;
+
+    { --- from here on it is found out by the layout }
+    IsLaidOut, IsInLayout: Boolean;
+    { of the property transform, with x and y of a use }
+    LocalTransform: TAffineTransform;
+    { with the view box also: from what is in it to its parent. Of the root it is to its border box }
+    ToParent: TAffineTransform;
+    { of a container that is empty this is wrong, and of a shape that cannot be seen }
+    HasBox: Boolean;
+    { without and with lines and markers }
+    ObjectBox, DecoratedBox: TRectF;
+    { of the root, of one within it, of a marker and of a foreignObject. In its parent }
+    Viewport: TRectF;
+    { empty without one }
+    ViewBox: TRectF;
+    { there is one, but it is empty: then nothing is drawn }
+    HasEmptyViewBox: Boolean;
+
+    { --- shapes }
+    Geometry: TSVGGeometry;
+    Path: TSkPath;
+    Markers: TSVGMarkerPositions;
+    StrokeWidth: Single;
+    { what lengths of dashes are multiplied by }
+    DashScale: Single;
+    { vector-effect: non-scaling-stroke: from here to the page, without zoom, and the path there }
+    HasNonScalingStroke: Boolean;
+    NonScalingTransform: TAffineTransform;
+    NonScalingPath: TSkPath;
+
+    { --- of an image, nil if there is none }
+    Image: TImageResource;
+    { of a foreignObject: a TPhysicalBoxFragment, and where it is }
+    Content: TGarbageCollected;
+    Location: TPhysicalOffset;
+    constructor Create(AKind: TSVGKind);
+    procedure Trace(Visitor: TVisitor); override;
+    function IsContainer: Boolean;
+    { it and what is in it are not drawn where they are }
+    function IsHidden: Boolean;
+  end;
+
+const
+  kSVGResourceKinds = [TSVGKind.kClipper, TSVGKind.kMasker, TSVGKind.kMarker, TSVGKind.kPattern, TSVGKind.kGradient,
+    TSVGKind.kFilter];
+
+implementation
+
+constructor TSVGLayoutData.Create(AKind: TSVGKind);
+begin
+  Kind := AKind;
+  DashScale := 1;
+  LocalTransform := TAffineTransform.Identity;
+  ToParent := LocalTransform;
+  NonScalingTransform := LocalTransform;
+end;
+
+procedure TSVGLayoutData.Trace(Visitor: TVisitor);
+begin
+  Visitor.Trace(UseElement);
+  Visitor.Trace(Image);
+  Visitor.Trace(Content);
+end;
+
+function TSVGLayoutData.IsContainer: Boolean;
+begin
+  Result := (Kind <= TSVGKind.kFilter) or (Kind = TSVGKind.kRoot);
+end;
+
+function TSVGLayoutData.IsHidden: Boolean;
+begin
+  Result := (Kind = TSVGKind.kHiddenContainer) or (Kind in kSVGResourceKinds);
+end;
+
+end.

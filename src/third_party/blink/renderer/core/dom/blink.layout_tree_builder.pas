@@ -41,6 +41,8 @@ type
     FCounters: TCountersAttachmentContext;
     FQuoteDepth: LongInt;
     FRootStyle: TComputedStyle;
+    { those whose content is being put in just now, from outside to inside }
+    FUses: TArray<TElement>;
     function Surroundings(Parent: TComputedStyle; Element: TElement): TStyleSurroundings;
     function CreateBox(Element: TElement; PseudoId: TPseudoId; Style: TComputedStyle; Item: TLayoutObject):
       TLayoutObject;
@@ -48,6 +50,10 @@ type
     function InsertBox(Element: TElement; PseudoId: TPseudoId; Style: TComputedStyle; const Context: TContext;
       Item: TLayoutObject = nil): TLayoutObject;
     procedure AttachElement(Element: TElement; var Context: TContext);
+    procedure AttachSVGChildren(Element: TElement; Style: TComputedStyle; Parent: TLayoutObject);
+    procedure AttachSVG(Element: TElement; ParentStyle: TComputedStyle; Parent: TLayoutObject);
+    function CreateSVG(Element: TElement; Parent: TLayoutObject): TLayoutObject;
+    procedure AttachUse(Use: TElement; Style: TComputedStyle; Box: TLayoutObject);
     procedure AttachText(Text: TText; var Context: TContext);
     procedure AttachPseudo(Element: TElement; PseudoId: TPseudoId; Parent: TComputedStyle; Item: TLayoutObject;
       var Context: TContext);
@@ -80,7 +86,7 @@ uses
   gfx.geometry, base.strings.string_view, icu.uchar, blink.atomic_string, blink.qualified_name, blink.string_functions,
   blink.css_property_names, blink.css_values, blink.css_image_values, blink.layout_style, blink.counter_style,
   blink.character_break_iterator, blink.html_parser_idioms, blink.image_resource, blink.form_state,
-  blink.shadow_elements, blink.embedded_content, blink.svg_length;
+  blink.shadow_elements, blink.embedded_content, blink.svg_length, blink.svg_layout, blink.svg_layout_data;
 
 type
   Kw = TCSSValueID;
@@ -340,6 +346,7 @@ begin
     else Kind := TLayoutBlockFlow;
     end;
   Result := Kind.Create(FView, Element, PseudoId);
+  if Result is TLayoutSVGRoot then Result.SVG := TSVGLayoutData.Create(TSVGKind.kRoot);
   if Replaced then TLayoutImage(Result).Source := ContentItems(Style)[0];
   if Result is TLayoutReplaced then SetNaturalSize(TLayoutReplaced(Result), Element);
   { a fieldset or button is none, whatever display says }
@@ -375,7 +382,8 @@ end;
 { elements that show nothing, whatever their style says }
 function IsNeverRendered(Element: TElement): Boolean;
 begin
-  Result := (Element.HTMLTag in [kNoscriptTag, kNoembedTag, kNoframesTag]) or (Element.HTMLTag = kInputTag) and
+  Result := Element.IsSVGElement and (Element.TagQName.Impl.SVGTag <> kSVGSvgTag) or
+    (Element.HTMLTag in [kNoscriptTag, kNoembedTag, kNoframesTag]) or (Element.HTMLTag = kInputTag) and
     (ToAsciiLowerString(UnicodeString(Element.GetAttribute(TQualifiedName(kTypeAttr)))) = 'hidden') or
     (Element.HTMLTag = kEmbedTag) and (KindOfEmbedded(Element, True) = TEmbeddedKind.kNothing);
 end;
@@ -405,6 +413,7 @@ begin
   begin
     if Box.IsText or Box.IsReplaced then
     begin
+      if Box is TLayoutSVGRoot then AttachSVGChildren(Element, Style, Box);
       if AffectsWhitespaceSiblings(Box) then Context.PreviousInFlow := Box;
       Exit;
     end;
@@ -436,6 +445,199 @@ begin
     if AffectsWhitespaceSiblings(Box) then Context.PreviousInFlow := Box;
   end
   else Context.PreviousInFlow := Inner.PreviousInFlow;
+end;
+
+{ --- svg }
+
+{ does an svg in a page have a box for it? Then what it is }
+function KindOfSVG(Element: TElement; Parent: TLayoutObject; IsUsed: Boolean; out Kind: TSVGKind): Boolean;
+var
+  IsHidden: Boolean;
+begin
+  IsHidden := Parent.SVG.Kind = TSVGKind.kHiddenContainer;
+  Result := True;
+  case Element.TagQName.Impl.SVGTag of
+    kSVGGTag, kSVGSwitchTag, kSVGUseTag: Kind := TSVGKind.kContainer;
+    kSVGATag:
+      begin
+        Kind := TSVGKind.kContainer;
+        Result := (Parent.Element = nil) or (Parent.Element.TagQName.Impl.SVGTag <> kSVGATag);
+      end;
+    kSVGSvgTag: Kind := TSVGKind.kViewportContainer;
+    kSVGSymbolTag: if IsUsed then Kind := TSVGKind.kViewportContainer else Kind := TSVGKind.kHiddenContainer;
+    kSVGDefsTag: Kind := TSVGKind.kHiddenContainer;
+    kSVGClipPathTag: Kind := TSVGKind.kClipper;
+    kSVGMaskTag: Kind := TSVGKind.kMasker;
+    kSVGMarkerTag: Kind := TSVGKind.kMarker;
+    kSVGPatternTag: Kind := TSVGKind.kPattern;
+    kSVGLinearGradientTag, kSVGRadialGradientTag: Kind := TSVGKind.kGradient;
+    kSVGFilterTag: Kind := TSVGKind.kFilter;
+    kSVGCircleTag, kSVGEllipseTag, kSVGLineTag, kSVGPathTag, kSVGPolygonTag, kSVGPolylineTag, kSVGRectTag:
+      Kind := TSVGKind.kShape;
+    kSVGImageTag: Kind := TSVGKind.kImage;
+    kSVGForeignObjectTag: Kind := TSVGKind.kForeignObject;
+  else
+    Result := False;
+  end;
+  { nobody can see these there }
+  if IsHidden and (Kind in [TSVGKind.kShape, TSVGKind.kImage, TSVGKind.kForeignObject]) then
+    Result := False;
+end;
+
+{ systemLanguage and requiredExtensions }
+function IsForUs(Element: TElement): Boolean;
+
+  function NextPart(var Rest: UnicodeString; Separator: WideChar): UnicodeString;
+  var I: SizeInt;
+  begin
+    I := Pos(Separator, Rest);
+    if I = 0 then I := Length(Rest) + 1;
+    Result := StripLeadingAndTrailingHTMLSpaces(Copy(Rest, 1, I - 1));
+    Delete(Rest, 1, I);
+  end;
+
+  function IsOurLanguage(const Name: UnicodeString): Boolean;
+  begin
+    { en is asked for, and we have en-US }
+    Result := (Name = 'en') or (Name = 'en-us');
+  end;
+
+var
+  Rest, Part: UnicodeString;
+  Found: Boolean;
+begin
+  if Element.HasAttribute(TQualifiedName(kSVGRequiredExtensionsAttr)) then
+  begin
+    Rest := StripLeadingAndTrailingHTMLSpaces(
+      UnicodeString(Element.GetAttribute(TQualifiedName(kSVGRequiredExtensionsAttr))));
+    if Rest = '' then Exit(False);
+    while Rest <> '' do
+    begin
+      Part := NextPart(Rest, ' ');
+      if (Part <> '') and (Part <> 'http://www.w3.org/1999/xhtml') and
+        (Part <> 'http://www.w3.org/1998/Math/MathML') then Exit(False);
+    end;
+  end;
+  if not Element.HasAttribute(TQualifiedName(kSVGSystemLanguageAttr)) then Exit(True);
+  Rest := ToAsciiLowerString(UnicodeString(Element.GetAttribute(TQualifiedName(kSVGSystemLanguageAttr))));
+  Found := False;
+  while Rest <> '' do
+    if IsOurLanguage(NextPart(Rest, ',')) then Found := True;
+  Result := Found;
+end;
+
+{ nil if there is none }
+function TLayoutTreeBuilder.CreateSVG(Element: TElement; Parent: TLayoutObject): TLayoutObject;
+var
+  Kind: TSVGKind;
+  IsUsed: Boolean;
+begin
+  IsUsed := (Parent.Element <> nil) and (Parent.Element.TagQName.Impl.SVGTag = kSVGUseTag);
+  if not KindOfSVG(Element, Parent, IsUsed, Kind) then Exit(nil);
+  if Kind = TSVGKind.kForeignObject then Result := TLayoutSVGForeignObject.Create(FView, Element)
+  else Result := TLayoutSVGObject.Create(FView, Element);
+  Result.SVG := TSVGLayoutData.Create(Kind);
+  if IsUsed then Result.SVG.UseElement := Parent.Element;
+  if Kind = TSVGKind.kImage then Result.SVG.Image := FEngine.ImageOf(Element);
+end;
+
+procedure TLayoutTreeBuilder.AttachSVG(Element: TElement; ParentStyle: TComputedStyle; Parent: TLayoutObject);
+var
+  Style: TComputedStyle;
+  Box: TLayoutObject;
+  Context: TContext;
+  Child: TNode;
+begin
+  if FUses = nil then
+  begin
+    Element.LayoutObject := nil;
+    Style := StyleOf(Element);
+  end
+  else
+    Style := FResolver.StyleForElement(Element, Surroundings(ParentStyle, FlatParentElement(Element)));
+  if (Style = nil) or (Style.Display in [TDisplay.kNone, TDisplay.kContents]) or not IsForUs(Element) then Exit;
+  Box := CreateSVG(Element, Parent);
+  if Box = nil then Exit;
+  if FUses = nil then Element.LayoutObject := Box;
+  Box.SetStyle(Style);
+  Parent.InsertChild(Box, nil);
+  case Box.SVG.Kind of
+    TSVGKind.kShape, TSVGKind.kImage, TSVGKind.kGradient, TSVGKind.kFilter: ;
+    TSVGKind.kForeignObject:
+      begin
+        Context := Default(TContext);
+        Context.Parent := Box;
+        FCounters.EnterObject(Box);
+        Child := FlatFirstChild(Element);
+        while Child <> nil do
+        begin
+          if Child.IsElementNode then AttachElement(TElement(Child), Context)
+          else if Child.IsTextNode then AttachText(TText(Child), Context);
+          Child := FlatNextSibling(Child);
+        end;
+        FCounters.LeaveObject(Box);
+      end;
+  else
+    if Element.TagQName.Impl.SVGTag = kSVGUseTag then AttachUse(Element, Style, Box)
+    else AttachSVGChildren(Element, Style, Box);
+  end;
+end;
+
+{ Style is that of Element }
+procedure TLayoutTreeBuilder.AttachSVGChildren(Element: TElement; Style: TComputedStyle; Parent: TLayoutObject);
+var
+  Child: TNode;
+  IsSwitch: Boolean;
+begin
+  IsSwitch := Element.TagQName.Impl.SVGTag = kSVGSwitchTag;
+  Child := Element.FirstChild;
+  while Child <> nil do
+  begin
+    if Child.IsElementNode and TElement(Child).IsSVGElement then
+    begin
+      { only the first one that is for us }
+      if IsSwitch and IsForUs(TElement(Child)) then
+      begin
+        AttachSVG(TElement(Child), Style, Parent);
+        Exit;
+      end;
+      if not IsSwitch then AttachSVG(TElement(Child), Style, Parent);
+    end;
+    Child := Child.NextSibling;
+  end;
+end;
+
+{ what is named by it stands in it, with a style that depends on where it stands now }
+procedure TLayoutTreeBuilder.AttachUse(Use: TElement; Style: TComputedStyle; Box: TLayoutObject);
+var
+  Target: TElement;
+  Outer: TNode;
+  I: SizeInt;
+begin
+  Target := ElementOfReference(FView.Document, HrefOfSVG(Use));
+  if (Target = nil) or not Target.IsSVGElement or not (Target.TagQName.Impl.SVGTag in [kSVGATag, kSVGCircleTag,
+    kSVGDescTag, kSVGEllipseTag, kSVGGTag, kSVGImageTag, kSVGLineTag, kSVGMetadataTag, kSVGPathTag, kSVGPolygonTag,
+    kSVGPolylineTag, kSVGRectTag, kSVGSvgTag, kSVGSwitchTag, kSVGSymbolTag, kSVGTextTag, kSVGTextPathTag,
+    kSVGTitleTag, kSVGTSpanTag, kSVGUseTag]) then Exit;
+  { one within itself }
+  Outer := Use;
+  while Outer <> nil do
+  begin
+    if Outer = Target then Exit;
+    Outer := Outer.ParentNode;
+  end;
+  for I := 0 to High(FUses) do
+  begin
+    Outer := FUses[I];
+    while Outer <> nil do
+    begin
+      if Outer = Target then Exit;
+      Outer := Outer.ParentNode;
+    end;
+  end;
+  Insert(Use, FUses, Length(FUses));
+  AttachSVG(Target, Style, Box);
+  SetLength(FUses, High(FUses));
 end;
 
 { --- text }

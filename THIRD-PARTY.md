@@ -204,7 +204,9 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/html/blink.element_language.pas` | parts of `core/dom/element.*` and `core/html/html_element.*`. LGPL 2 |
 | `core/html/forms/blink.form_state.pas` | parts of the elements in `core/html/forms/`, named at its top. LGPL 2, BSD |
 | `core/html/blink.embedded_content.pas` | parts of `html_plugin_element.*`, `html_object_element.*`, `html_embed_element.*`, `html_image_element.*`. LGPL 2 |
-| `core/svg/` | the files of the same names in `core/svg/`, `svg_length_context.*`, `svg_rect.*`, `svg_fit_to_view_box.*`, and part of `layout/svg/layout_svg_root.*`. LGPL 2 |
+| `core/svg/` | the files of the same names in `core/svg/`, `svg_length_context.*`, `svg_rect.*`, `svg_path_*`, `svg_path.*`, `svg_transform_list.*`, `svg_preserve_aspect_ratio.*`, `svg_point_list.*`, `svg_fit_to_view_box.*`, and part of `layout/svg/layout_svg_root.*`. LGPL 2 |
+| `core/layout/svg/` | `core/layout/svg/`: `layout_svg_*`, `svg_layout_support.*`, `svg_content_container.*`, `transform_helper.*`, `svg_marker_data.*`; `core/svg/svg_length_functions.*`, `svg_*_element.cc`. LGPL 2 |
+| `platform/transforms/blink.affine_transform.pas` | `platform/transforms/affine_transform.*`. BSD |
 | `core/html/shadow/` | `html/shadow/shadow_element_*`, `html/html_image_fallback_helper.*`, and parts of the elements and their types in `html/` and `html/forms/`, named at the top of each. LGPL 2, BSD |
 | `core/css/resolver/blink.shadow_part_styles.pas` | `html/shadow/progress_shadow_element.*`, `layout/layout_theme_default.*`, and parts of `html/forms/`, named at its top. LGPL 2, BSD |
 | `core/html/parser/blink.text_resource_decoder.pas` | `text_resource_decoder.*`, `html_meta_charset_parser.*`. LGPL 2 |
@@ -340,6 +342,8 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `tests/fieldset_layout_algorithm_unittest.pas` | `layout/forms/fieldset_layout_algorithm_test.cc`, `layout_text_control_inner_editor_test.cc`. BSD |
 | `tests/text_resource_decoder_unittest.pas` | `core/html/parser/text_resource_decoder_test.cc`, `platform/wtf/text/text_encoding_test.cc`. BSD |
 | `tests/svg_parser_utilities_unittest.pas` | `core/svg/svg_parser_utilities_test.cc`. BSD |
+| `tests/affine_transform_unittest.pas` | `platform/transforms/affine_transform_test.cc`. BSD |
+| `tests/svg_path_unittest.pas` | `core/svg/svg_path_parser_test.cc`. BSD |
 | `tests/html_srcset_parser_unittest.pas` | `core/html/parser/html_srcset_parser_test.cc`, `core/css/parser/sizes_attribute_parser_test.cc`. BSD |
 | `core/dom/blink.layout_tree_builder.pas` | `dom/layout_tree_builder.*`, parts of `dom/element.cc`, `text.cc`, `pseudo_element.cc`, `first_letter_pseudo_element.cc`, `layout/list/list_marker.*`, `style/content_data.*`, `css/resolver/style_resolver.cc` and `html/html_html_element.cc`. LGPL 2, BSD |
 | `tests/css_variable_parser_unittest.pas` | `core/css/parser/css_variable_parser_test.cc`, `core/css/css_syntax_definition_test.cc`, `core/css/css_attr_type_test.cc`. BSD |

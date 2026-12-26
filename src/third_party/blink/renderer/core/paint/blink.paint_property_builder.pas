@@ -56,6 +56,7 @@ type
     FData: TObjectPaint;
     FContext: TContext;
     function Size: TPhysicalSize;
+    function SizeInFloats: TSizeF;
     function HasTransform: Boolean;
     function NeedsIsolation: Boolean;
     function NeedsOffsetTranslation: Boolean;
@@ -185,6 +186,14 @@ begin
     Result := Default(TPhysicalSize);
 end;
 
+function TPropertyBuilder.SizeInFloats: TSizeF;
+var
+  Whole: TPhysicalSize;
+begin
+  Whole := Size;
+  Result := TSizeF.Create(Whole.Width.ToFloat, Whole.Height.ToFloat);
+end;
+
 function TPropertyBuilder.HasTransform: Boolean;
 begin
   Result := FObject.IsBox and FStyle.HasTransform;
@@ -232,10 +241,10 @@ begin
     if not Rest.IsZero and HasTransform then
     begin
       M := TTransform.Translation(0, 0);
-      ApplyTranslate(FStyle, Size, M);
+      ApplyTranslate(FStyle, SizeInFloats, M);
       ApplyRotate(FStyle, M);
       ApplyScale(FStyle, M);
-      ApplyTransformList(FStyle, Size, M);
+      ApplyTransformList(FStyle, SizeInFloats, M);
       KeepsX := M.IsIdentityOrTranslation;
       KeepsY := KeepsX;
       if not KeepsX and M.IsScaleOrTranslation then
@@ -264,7 +273,7 @@ begin
   Origin := TPointF.Create(0, 0);
   Z := 0;
   if HasTransform then
-    Origin := TransformOriginOf(FStyle, Box, Z);
+    Origin := TransformOriginOf(FStyle, Box.ToRectF, Z);
   FContext.Current.Transform := FTrees.Own(TTransformNode.Create(FContext.Current.Transform, M, Origin.X, Origin.Y, Z,
     FContext.Flattens, FContext.RenderingContext, Backface));
   if not M.Is2dTransform then
@@ -288,7 +297,7 @@ begin
     if not IsWordValue(FStyle.Translate, Kw.kNone) then
     begin
       M := Identity;
-      ApplyTranslate(FStyle, Box.Size, M);
+      ApplyTranslate(FStyle, Box.ToRectF.Size, M);
       AddTransform(M, Box, kBackfaceInherited);
     end;
     if not IsWordValue(FStyle.Rotate, Kw.kNone) then
@@ -309,7 +318,7 @@ begin
   begin
     M := Identity;
     if FObject.IsBox then
-      ApplyTransformList(FStyle, Box.Size, M);
+      ApplyTransformList(FStyle, Box.ToRectF.Size, M);
     StartsContext := FObject.IsBox and Preserves3d(FStyle) and (FContext.RenderingContext = nil);
     if StartsContext then
       FContext.RenderingContext := FObject;
@@ -513,7 +522,7 @@ begin
     Exit;
   M := TTransform.Translation(0, 0);
   M.ApplyPerspectiveDepth(UsedPerspective(FStyle));
-  Origin := PerspectiveOriginOf(FStyle, Size);
+  Origin := PerspectiveOriginOf(FStyle, SizeInFloats);
   FContext.Current.Transform := FTrees.Own(TTransformNode.Create(FContext.Current.Transform, M,
     Origin.X + FContext.Current.Offset.Left.ToFloat, Origin.Y + FContext.Current.Offset.Top.ToFloat, 0,
     FContext.Flattens, FContext.RenderingContext));

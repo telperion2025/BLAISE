@@ -37,6 +37,8 @@ function SourceOfImage(Image: TElement; Context: TCSSParserContext; Evaluator: T
 { of an object or embed. IsThere: could the file be found? }
 function KindOfEmbedded(Element: TElement; IsThere: Boolean): TEmbeddedKind;
 { the address of an object, embed or the picture of a video, or empty }
+{ href of something in an svg, also with the prefix that it once needed }
+function HrefOfSVG(Element: TElement): UnicodeString;
 function EmbeddedUrl(Element: TElement): UnicodeString;
 
 implementation
@@ -132,10 +134,20 @@ begin
       Exit(kEndings[I, 1]);
 end;
 
+function HrefOfSVG(Element: TElement): UnicodeString;
+begin
+  if Element.HasAttribute(TQualifiedName(kSVGHrefAttr)) then
+    Result := UnicodeString(Element.GetAttribute(TQualifiedName(kSVGHrefAttr)))
+  else
+    Result := UnicodeString(Element.GetAttribute(kXLinkHrefAttr));
+end;
+
 function EmbeddedUrl(Element: TElement): UnicodeString;
 var
   Attr: THTMLAttr;
 begin
+  if Element.IsSVGElement then
+    Exit(StripLeadingAndTrailingHTMLSpaces(HrefOfSVG(Element)));
   case Element.HTMLTag of
     kObjectTag: Attr := kDataAttr;
     kVideoTag: Attr := kPosterAttr;

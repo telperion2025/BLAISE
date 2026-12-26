@@ -21,7 +21,7 @@ interface
 
 uses
   blink.heap, blink.layout_unit, blink.css_value, blink.computed_style_constants, blink.dom, blink.computed_style,
-  blink.layout_style, blink.image_resource;
+  blink.layout_style, blink.image_resource, blink.svg_layout_data;
 
 type
   TLayoutView = class;
@@ -80,6 +80,8 @@ type
     LayoutData: TGarbageCollected;
     { what blink.paint_layer keeps here while the page is drawn }
     PaintData: TObject;
+    { nil if it is no part of an svg }
+    SVG: TSVGLayoutData;
     { ANode is nil for an anonymous one, and for a pseudo-element its element. The style is still to be given }
     constructor Create(AView: TLayoutView; ANode: TNode; APseudoId: TPseudoId = kPseudoIdNone); virtual;
     procedure Trace(Visitor: TVisitor); override;
@@ -416,6 +418,24 @@ type
 
   { an svg within a page of HTML }
   TLayoutSVGRoot = class(TLayoutReplaced)
+  public
+    function IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean; override;
+  end;
+
+  { all that is in an svg, but for texts and what follows. SVG says what it is }
+  TLayoutSVGObject = class(TLayoutObject)
+  protected
+    procedure UpdateFromStyle; override;
+  public
+    function IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean; override;
+  end;
+
+  { has HTML in it }
+  TLayoutSVGForeignObject = class(TLayoutBlockFlow)
+  protected
+    procedure UpdateFromStyle; override;
+  public
+    function CreatesNewFormattingContext: Boolean; override;
   end;
 
   { asks for a style again, now with another one to inherit from }
@@ -493,6 +513,7 @@ procedure TLayoutObject.Trace(Visitor: TVisitor);
 var Child: TLayoutObject;
 begin
   Visitor.Trace(FNode);
+  Visitor.Trace(SVG);
   Visitor.Trace(FStyle);
   Visitor.Trace(FFirstLineStyle);
   Visitor.Trace(FView);
@@ -1692,6 +1713,35 @@ end;
 function TLayoutReplaced.IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean;
 begin
   Result := False;
+end;
+
+function TLayoutSVGRoot.IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean;
+begin
+  Result := Child.SVG <> nil;
+end;
+
+procedure TLayoutSVGObject.UpdateFromStyle;
+begin
+end;
+
+function TLayoutSVGObject.IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean;
+begin
+  Result := Child.SVG <> nil;
+end;
+
+procedure TLayoutSVGForeignObject.UpdateFromStyle;
+begin
+  inherited;
+  FIsInline := False;
+  FIsFloating := False;
+  FIsOutOfFlow := False;
+  FCanContainAbsolute := True;
+  FCanContainFixed := True;
+end;
+
+function TLayoutSVGForeignObject.CreatesNewFormattingContext: Boolean;
+begin
+  Result := True;
 end;
 
 procedure TLayoutImage.Trace(Visitor: TVisitor);

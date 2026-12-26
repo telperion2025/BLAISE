@@ -13,26 +13,26 @@ unit blink.style_transform;
 interface
 
 uses
-  gfx.geometry, gfx.transform, blink.computed_style, blink.layout_geometry;
+  gfx.geometry, gfx.transform, blink.computed_style;
 
 { each does its own part before what M does already. Size is that of the reference box }
-procedure ApplyTranslate(Style: TComputedStyle; const Size: TPhysicalSize; var M: TTransform);
+procedure ApplyTranslate(Style: TComputedStyle; const Size: TSizeF; var M: TTransform);
 procedure ApplyRotate(Style: TComputedStyle; var M: TTransform);
 procedure ApplyScale(Style: TComputedStyle; var M: TTransform);
 { of the property transform }
-procedure ApplyTransformList(Style: TComputedStyle; const Size: TPhysicalSize; var M: TTransform);
+procedure ApplyTransformList(Style: TComputedStyle; const Size: TSizeF; var M: TTransform);
 { is there one that leaves the plane? }
 function Has3dTransform(Style: TComputedStyle): Boolean;
 { Z comes from transform-origin only }
-function TransformOriginOf(Style: TComputedStyle; const Box: TPhysicalRect; out Z: Single): TPointF;
-function PerspectiveOriginOf(Style: TComputedStyle; const Size: TPhysicalSize): TPointF;
+function TransformOriginOf(Style: TComputedStyle; const Box: TRectF; out Z: Single): TPointF;
+function PerspectiveOriginOf(Style: TComputedStyle; const Size: TSizeF): TPointF;
 function UsedPerspective(Style: TComputedStyle): Single;
 
 implementation
 
 uses
   Math, blink.css_value, blink.css_value_keywords, blink.css_primitive_value, blink.css_length_resolver, blink.length,
-  blink.length_functions, blink.layout_unit, blink.layout_style;
+  blink.length_functions, blink.layout_style;
 
 type
   Kw = TCSSValueID;
@@ -47,7 +47,7 @@ type
     { percentages are parts of 1 }
     function Factor(Index: LongInt): Double;
     function Degrees(Index: LongInt): Double;
-    function Length(Index: LongInt; const Whole: TLayoutUnit): Single;
+    function Length(Index: LongInt; Whole: Single): Single;
     function Pixels(Index: LongInt): Double;
   end;
 
@@ -82,9 +82,9 @@ begin
   Result := TCSSPrimitiveValue(At(Index)).ComputeDegrees(Resolver);
 end;
 
-function TArguments.Length(Index: LongInt; const Whole: TLayoutUnit): Single;
+function TArguments.Length(Index: LongInt; Whole: Single): Single;
 begin
-  Result := FloatValueForLength(TCSSPrimitiveValue(At(Index)).ConvertToLength(Resolver), Whole.ToFloat);
+  Result := FloatValueForLength(TCSSPrimitiveValue(At(Index)).ConvertToLength(Resolver), Whole);
 end;
 
 function TArguments.Pixels(Index: LongInt): Double;
@@ -103,7 +103,7 @@ begin
   Result := (Value = nil) or IsWordValue(Value, Kw.kNone);
 end;
 
-procedure ApplyTranslate(Style: TComputedStyle; const Size: TPhysicalSize; var M: TTransform);
+procedure ApplyTranslate(Style: TComputedStyle; const Size: TSizeF; var M: TTransform);
 var
   A: TArguments;
   X, Y, Z: Single;
@@ -152,7 +152,7 @@ begin
   M.Scale3d(X, Y, Z);
 end;
 
-procedure ApplyFunction(F: TCSSFunctionValue; Style: TComputedStyle; const Size: TPhysicalSize; var M: TTransform);
+procedure ApplyFunction(F: TCSSFunctionValue; Style: TComputedStyle; const Size: TSizeF; var M: TTransform);
 var
   A: TArguments;
   X, Y: Double;
@@ -262,7 +262,7 @@ begin
   end;
 end;
 
-procedure ApplyTransformList(Style: TComputedStyle; const Size: TPhysicalSize; var M: TTransform);
+procedure ApplyTransformList(Style: TComputedStyle; const Size: TSizeF; var M: TTransform);
 var
   Value: TCSSValue;
   I: LongInt;
@@ -308,13 +308,13 @@ begin
 end;
 
 { left, center, 30% and so on are lengths by now }
-function PointOf(Value: TCSSValue; Style: TComputedStyle; const Size: TPhysicalSize; out Z: Single): TPointF;
+function PointOf(Value: TCSSValue; Style: TComputedStyle; const Size: TSizeF; out Z: Single): TPointF;
 var
   A: TArguments;
   First, Second: TCSSValue;
 begin
   Z := 0;
-  Result := TPointF.Create(Size.Width.ToFloat / 2, Size.Height.ToFloat / 2);
+  Result := TPointF.Create(Size.Width / 2, Size.Height / 2);
   if Value = nil then
     Exit;
   if Value is TCSSValuePair then
@@ -332,19 +332,19 @@ begin
     if A.Count > 2 then
       Z := A.Pixels(2);
   end;
-  Result.X := FloatValueForLength(ComputedLength(First, Style.EffectiveZoom), Size.Width.ToFloat);
+  Result.X := FloatValueForLength(ComputedLength(First, Style.EffectiveZoom), Size.Width);
   if Second <> nil then
-    Result.Y := FloatValueForLength(ComputedLength(Second, Style.EffectiveZoom), Size.Height.ToFloat);
+    Result.Y := FloatValueForLength(ComputedLength(Second, Style.EffectiveZoom), Size.Height);
 end;
 
-function TransformOriginOf(Style: TComputedStyle; const Box: TPhysicalRect; out Z: Single): TPointF;
+function TransformOriginOf(Style: TComputedStyle; const Box: TRectF; out Z: Single): TPointF;
 begin
   Result := PointOf(Style.TransformOrigin, Style, Box.Size, Z);
-  Result.X := Result.X + Box.Left.ToFloat;
-  Result.Y := Result.Y + Box.Top.ToFloat;
+  Result.X := Result.X + Box.X;
+  Result.Y := Result.Y + Box.Y;
 end;
 
-function PerspectiveOriginOf(Style: TComputedStyle; const Size: TPhysicalSize): TPointF;
+function PerspectiveOriginOf(Style: TComputedStyle; const Size: TSizeF): TPointF;
 var
   Z: Single;
 begin

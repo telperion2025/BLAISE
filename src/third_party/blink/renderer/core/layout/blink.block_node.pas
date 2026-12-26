@@ -101,7 +101,7 @@ uses
   blink.css_value_keywords, blink.text_direction, blink.layout_style, blink.inline_node, blink.block_layout_algorithm,
   blink.replaced_layout_algorithm, blink.table_layout_utils, blink.table_layout_algorithm,
   blink.flex_layout_algorithm, blink.grid_layout_algorithm, blink.fieldset_layout_algorithm, blink.shadow_elements,
-  blink.form_state;
+  blink.form_state, blink.svg_layout;
 
 const
   kMaxResults = 6;
@@ -282,6 +282,7 @@ begin
   Space.SetIsFixedInlineSize(True);
   Space.SetIsFixedBlockSize(True);
   Result := LayoutBlockNode(View, Space);
+  LayoutAllSVG(Result.Box);
 end;
 
 function LayoutBlockNode(Box: TLayoutBox; Space: TConstraintSpace): TLayoutResult;
