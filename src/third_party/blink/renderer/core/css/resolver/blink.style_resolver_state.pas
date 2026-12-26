@@ -56,7 +56,6 @@ type
   TStyleLengthResolver = class(TCSSLengthResolver)
   private
     FState: TStyleResolverState;
-    function UnitOf(Which: TFontUnit; Style: TComputedStyle; Font: TFont; Zoom: Single): Single;
   protected
     function FontUnit(Which: TFontUnit; OfRoot: Boolean; Zoom: Single): Single; override;
     function ViewportWidth(Kind: TViewportKind): Double; override;
@@ -136,6 +135,9 @@ type
 function ComputedFontSize(const Settings: TStyleSettings; Zoom, SpecifiedSize: Single; IsAbsolute: Boolean): Single;
 { the word for size="..." of the element font, 1 to 7 }
 function LegacyFontSize(const Settings: TStyleSettings; Pixels: LongInt; IsMonospace: Boolean): LongInt;
+
+{ how long a unit is in a style, whose font is Font }
+function FontUnitOf(Which: TFontUnit; Style: TComputedStyle; Font: TFont; Zoom: Single): Single;
 
 implementation
 
@@ -240,7 +242,7 @@ begin
   FState := State;
 end;
 
-function TStyleLengthResolver.UnitOf(Which: TFontUnit; Style: TComputedStyle; Font: TFont; Zoom: Single): Single;
+function FontUnitOf(Which: TFontUnit; Style: TComputedStyle; Font: TFont; Zoom: Single): Single;
 var Height: TLength; Data: TSimpleFontData; Size: Single;
 begin
   Result := Style.FontSpecifiedSize * Zoom;
@@ -295,7 +297,7 @@ begin
   if Which = TFontUnit.kEm then Font := nil
   else if Style = FState.FStyle then Font := FState.CurrentFont
   else Font := Style.Font;
-  Result := UnitOf(Which, Style, Font, Zoom);
+  Result := FontUnitOf(Which, Style, Font, Zoom);
 end;
 
 function TStyleLengthResolver.ViewportWidth(Kind: TViewportKind): Double;

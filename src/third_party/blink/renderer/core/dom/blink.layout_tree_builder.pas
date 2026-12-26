@@ -77,10 +77,10 @@ type
 implementation
 
 uses
-  base.strings.string_view, icu.uchar, blink.atomic_string, blink.qualified_name, blink.string_functions,
+  gfx.geometry, base.strings.string_view, icu.uchar, blink.atomic_string, blink.qualified_name, blink.string_functions,
   blink.css_property_names, blink.css_values, blink.css_image_values, blink.layout_style, blink.counter_style,
   blink.character_break_iterator, blink.html_parser_idioms, blink.image_resource, blink.form_state,
-  blink.shadow_elements, blink.embedded_content;
+  blink.shadow_elements, blink.embedded_content, blink.svg_length;
 
 type
   Kw = TCSSValueID;
@@ -196,7 +196,9 @@ var
 
 begin
   Scale := 1;
-  if Box is TLayoutImage then
+  if Box is TLayoutSVGRoot then Sizing := NaturalSizingOfSVG(Element, StyleOf(Element),
+    TComputedStyle(FView.Document.DocumentElement.Style), TSizeF.Create(FView.WindowWidth, FView.WindowHeight))
+  else if Box is TLayoutImage then
   begin
     if TLayoutImage(Box).Source <> nil then
     begin
@@ -290,6 +292,11 @@ begin
     begin
       Kind := TLayoutImage;
       Replaced := True;
+    end
+    else
+    if Element.IsSVGElement then
+    begin
+      if Element.TagQName.Impl.SVGTag = kSVGSvgTag then Kind := TLayoutSVGRoot;
     end
     else
       case Element.HTMLTag of

@@ -20,10 +20,11 @@ uses
   run_segmenter_unittest, safe_numerics_unittest, scheme_host_port_unittest, scoped_refptr_unittest,
   selector_checker_unittest, shape_result_unittest, shaping_line_breaker_unittest, skrifa_unittest,
   span_reader_unittest, span_writer_unittest, string_number_conversions_unittest, string_split_unittest,
-  string_util_unittest, style_cascade_unittest, style_engine_unittest, table_layout_utils_unittest,
-  text_break_iterator_unittest, text_resource_decoder_unittest, time_unittest, time_zone_unittest, timer_unittest,
-  token_unittest, unguessable_token_unittest, url_canon_icu_unittest, url_canon_unittest, url_parse_unittest,
-  url_util_unittest, utf_string_conversions_unittest, utils_unittest, weak_ptr_unittest, wtf_unittest;
+  string_util_unittest, style_cascade_unittest, style_engine_unittest, svg_parser_utilities_unittest,
+  table_layout_utils_unittest, text_break_iterator_unittest, text_resource_decoder_unittest, time_unittest,
+  time_zone_unittest, timer_unittest, token_unittest, unguessable_token_unittest, url_canon_icu_unittest,
+  url_canon_unittest, url_parse_unittest, url_util_unittest, utf_string_conversions_unittest, utils_unittest,
+  weak_ptr_unittest, wtf_unittest;
 
 begin
   platform_unittest.RegisterTests;
@@ -85,6 +86,7 @@ begin
   string_util_unittest.RegisterTests;
   style_cascade_unittest.RegisterTests;
   style_engine_unittest.RegisterTests;
+  svg_parser_utilities_unittest.RegisterTests;
   table_layout_utils_unittest.RegisterTests;
   text_break_iterator_unittest.RegisterTests;
   text_resource_decoder_unittest.RegisterTests;

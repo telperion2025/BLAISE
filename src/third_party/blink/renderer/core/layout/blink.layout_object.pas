@@ -412,6 +412,10 @@ type
     procedure Trace(Visitor: TVisitor); override;
   end;
 
+  { an svg within a page of HTML }
+  TLayoutSVGRoot = class(TLayoutReplaced)
+  end;
+
   { asks for a style again, now with another one to inherit from }
   TInheritingStyle = function(Element: TElement; PseudoId: TPseudoId; Parent: TComputedStyle): TComputedStyle of object;
 

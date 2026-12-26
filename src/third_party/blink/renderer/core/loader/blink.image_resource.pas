@@ -58,8 +58,9 @@ type
 implementation
 
 uses
-  Math, base.strings.string_view, base.strings.utf_string_conversions, blink.network_utils, blink.string_view,
-  blink.qualified_name, blink.html_document_parser, blink.css_image_values, blink.css_primitive_value;
+  gfx.geometry, base.strings.string_view, base.strings.utf_string_conversions, blink.network_utils, blink.string_view,
+  blink.qualified_name, blink.html_document_parser, blink.css_image_values, blink.css_primitive_value,
+  blink.svg_length;
 
 { TNaturalSizing }
 
@@ -89,48 +90,10 @@ begin
   end;
 end;
 
-{ in pixels. False for percentages, and if there is no number }
-function ReadSvgLength(const Text: UnicodeString; out Pixels: Single): Boolean;
-const
-  kUnits: array[0..6] of string = ('', 'px', 'pt', 'pc', 'mm', 'cm', 'in');
-  kPixels: array[0..6] of Double = (1, 1, 96 / 72, 16, 96 / 25.4, 96 / 2.54, 96);
-var
-  S, UnitName: string;
-  Settings: TFormatSettings;
-  Value: Double;
-  Count, I: SizeInt;
-begin
-  Result := False;
-  S := Trim(string(Text));
-  Count := Length(S);
-  while (Count > 0) and not (S[Count] in ['0'..'9', '.']) do
-    Dec(Count);
-  UnitName := LowerCase(Copy(S, Count + 1, MaxInt));
-  Settings := DefaultFormatSettings;
-  Settings.DecimalSeparator := '.';
-  if not TryStrToFloat(Copy(S, 1, Count), Value, Settings) or (Value < 0) then
-    Exit;
-  for I := 0 to High(kUnits) do
-    if UnitName = kUnits[I] then
-    begin
-      Pixels := Value * kPixels[I];
-      Exit(True);
-    end;
-end;
-
 procedure TImageResource.ReadSvg;
 var
   Text: RawByteString;
   Node: TNode;
-  Parts: TStringArray;
-  Settings: TFormatSettings;
-  Width, Height: Double;
-
-  function Attribute(const Name: UnicodeString): UnicodeString;
-  begin
-    Result := TElement(Node).GetAttribute(TQualifiedName.Create(TAtomicString.Create(Name))).Text;
-  end;
-
 begin
   SetLength(Text, Length(FData));
   if Text <> '' then
@@ -138,28 +101,12 @@ begin
   if Pos('<svg', Text) = 0 then
     Exit;
   Node := ParseHTMLDocument(UTF8ToUTF16(SV(Text)));
-  while (Node <> nil) and not (Node.IsElementNode and (TElement(Node).LocalName.Text = 'svg')) do
+  while (Node <> nil) and not (Node.IsElementNode and (TElement(Node).TagQName.Impl.SVGTag = kSVGSvgTag)) do
     Node := NextElement(Node);
   if Node = nil then
     Exit;
   FIsBroken := False;
-  FSizing.HasWidth := ReadSvgLength(Attribute('width'), FSizing.Width);
-  FSizing.HasHeight := ReadSvgLength(Attribute('height'), FSizing.Height);
-  if FSizing.HasWidth and FSizing.HasHeight then
-  begin
-    FSizing.RatioWidth := FSizing.Width;
-    FSizing.RatioHeight := FSizing.Height;
-    Exit;
-  end;
-  Settings := DefaultFormatSettings;
-  Settings.DecimalSeparator := '.';
-  Parts := string(Attribute('viewBox')).Split([' ', ',', #9, #10, #13], TStringSplitOptions.ExcludeEmpty);
-  if (Length(Parts) = 4) and TryStrToFloat(Parts[2], Width, Settings) and TryStrToFloat(Parts[3], Height, Settings) and
-    (Width > 0) and (Height > 0) then
-  begin
-    FSizing.RatioWidth := Width;
-    FSizing.RatioHeight := Height;
-  end;
+  FSizing := NaturalSizingOfSVG(TElement(Node), nil, nil, TSizeF.Create(0, 0));
 end;
 
 function TImageResource.IsMissing: Boolean;
