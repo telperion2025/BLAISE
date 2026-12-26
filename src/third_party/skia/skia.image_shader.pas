@@ -246,11 +246,12 @@ var
   Upper, Lower: TLevel;
   IsClamped: Boolean;
 begin
-  if not Matrix.TotalMatrix.Invert(Inverse) then
+  Inverse := TSkMatrix.Identity;
+  if Matrix.IsTotalValid and not Matrix.TotalMatrix.Invert(Inverse) then
     Exit(False);
   Access := TSkMipmapAccessor.Create(FImage, Inverse, FSampling.Mipmap);
   Filter := FSampling.Filter;
-  if Filter = kSkFilterLinear then
+  if (Filter = kSkFilterLinear) and Matrix.IsTotalValid then
   begin
     { moved by whole pixels there is nothing to mix }
     ToUpper := TSkMatrix.Concat(Access.UpperInverse, Inverse);

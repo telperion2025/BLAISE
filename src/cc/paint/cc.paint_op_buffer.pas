@@ -11,7 +11,7 @@
   - a shadow has the colour of its layer at once, not by a colour filter, since that comes to
     the same for all that is opaque or has one colour;
   - pictures are owned by the page, and have to stay as long as a list that draws them;
-  - no filters yet. }
+  - only a layer can have a filter. }
 unit cc.paint_op_buffer;
 
 {$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
@@ -19,8 +19,8 @@ unit cc.paint_op_buffer;
 interface
 
 uses
-  cc.paint_image, gfx.geometry, skia.aaclip, skia.canvas, skia.color, skia.font, skia.image, skia.matrix,
-  skia.paint, skia.path, skia.rect, skia.rrect, skia.shader;
+  cc.paint_image, gfx.geometry, skia.aaclip, skia.canvas, skia.color, skia.font, skia.image,
+  skia.image_filter_types, skia.m44, skia.matrix, skia.paint, skia.path, skia.rect, skia.rrect, skia.shader;
 
 type
   { colours that can only be worked out when it is known how large they will be }
@@ -51,6 +51,8 @@ type
     Shader: IPaintShader;
     Looper: TDrawLooper;
     Quality: TFilterQuality;
+    { of a layer }
+    ImageFilter: ISkImageFilter;
     class operator Initialize(var F: TPaintFlags);
     class function Make(const Color: TSkColor4f; AntiAlias: Boolean = False): TPaintFlags; static;
     function HasShader: Boolean; inline;
@@ -173,6 +175,7 @@ type
     FHold: IPaintRecord;
     FVisualRects: array of TRect;
     FBegins: array of TPairedBegin;
+    FBackdropAt: LongInt;
     procedure Grow(const R: TRect);
     function RectCount: LongInt; inline;
   public
@@ -185,7 +188,13 @@ type
     procedure EndPaintOfPairedEnd;
     { of a step that starts a layer: what is drawn on it lies there }
     procedure UpdateSaveLayerBounds(Op: TPaintOp; const Bounds: TSkRect);
-    procedure Raster(Canvas: TSkCanvas);
+    procedure Raster(Canvas: TSkCanvas); overload;
+    { the steps from First on, Last not included. No layer or clip may be open at either }
+    procedure Raster(Canvas: TSkCanvas; First, Last: LongInt); overload;
+    { from this step on something depends on what was drawn before, also beside it. The number of
+      steps if nothing does }
+    function BackdropAt: LongInt;
+    property StepCount: LongInt read RectCount;
     property Buffer: TPaintOpBuffer read FBuffer;
     { lasts longer than this list }
     property AsRecord: IPaintRecord read FHold;
@@ -211,6 +220,8 @@ function MakeClipRRectOp(const R: TSkRRect; AntiAlias: Boolean;
 function MakeClipPathOp(const Path: TSkPath; AntiAlias: Boolean;
   AOp: TSkClipOp = kSkClipIntersect): TPaintOp;
 function MakeSaveLayerOp(Bounds: PSkRect; const Flags: TPaintFlags): TPaintOp;
+{ what is within Path is seen through Filter behind that layer }
+function MakeSaveBackdropLayerOp(const Flags: TPaintFlags; const Path: TSkPath; const Filter: ISkImageFilter): TPaintOp;
 function MakeSaveLayerAlphaOp(Bounds: PSkRect; Alpha: Single): TPaintOp;
 function MakeDrawRecordOp(const Rec: IPaintRecord; KeepsState: Boolean = True): TPaintOp;
 
@@ -236,6 +247,7 @@ begin
   Result.Paint.AntiAlias := AntiAlias;
   Result.Shader := nil;
   Result.Looper := nil;
+  Result.ImageFilter := nil;
   Result.Quality := kFilterNone;
 end;
 
@@ -260,7 +272,8 @@ end;
 
 function TPaintFlags.SupportsFoldingAlpha: Boolean;
 begin
-  Result := (Paint.BlendMode = kSkBlendSrcOver) and (Paint.ColorFilter = nil) and (Looper = nil);
+  Result := (Paint.BlendMode = kSkBlendSrcOver) and (Paint.ColorFilter = nil) and (ImageFilter = nil) and
+    (Looper = nil);
 end;
 
 { ---- shaders ----------------------------------------------------------------------- }
@@ -516,6 +529,15 @@ type
     procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
   end;
 
+  TSaveBackdropLayerOp = class(TLayerOp)
+  private
+    FFlags: TPaintFlags;
+    FPath: TSkPath;
+    FFilter: ISkImageFilter;
+  protected
+    procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+  end;
+
   TSaveLayerAlphaOp = class(TLayerOp)
   private
     FAlpha: Single;
@@ -675,7 +697,12 @@ end;
 
 procedure TSaveLayerOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
 begin
-  Canvas.SaveLayer(BoundsHint, FFlags.Paint);
+  Canvas.SaveLayer(BoundsHint, FFlags.Paint, FFlags.ImageFilter);
+end;
+
+procedure TSaveBackdropLayerOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
+begin
+  Canvas.SaveBackdropLayer(BoundsHint, FFlags.Paint, FPath, FFilter);
 end;
 
 procedure TSaveLayerAlphaOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
@@ -869,6 +896,17 @@ var
 begin
   Op := TSaveLayerOp.Create(Bounds);
   Op.FFlags := Flags;
+  Result := Op;
+end;
+
+function MakeSaveBackdropLayerOp(const Flags: TPaintFlags; const Path: TSkPath; const Filter: ISkImageFilter): TPaintOp;
+var
+  Op: TSaveBackdropLayerOp;
+begin
+  Op := TSaveBackdropLayerOp.Create(nil);
+  Op.FFlags := Flags;
+  Op.FPath := Path;
+  Op.FFilter := Filter;
   Result := Op;
 end;
 
@@ -1223,6 +1261,7 @@ begin
   inherited Create;
   FBuffer := TPaintOpBuffer.Create;
   FHold := FBuffer;
+  FBackdropAt := -1;
 end;
 
 function TDisplayItemList.RectCount: LongInt;
@@ -1232,6 +1271,12 @@ end;
 
 procedure TDisplayItemList.Push(Op: TPaintOp);
 begin
+  if (FBackdropAt < 0) and (Op is TSaveBackdropLayerOp) then
+  begin
+    FBackdropAt := RectCount;
+    if FBegins <> nil then
+      FBackdropAt := FBegins[0].First;
+  end;
   FBuffer.Push(Op);
 end;
 
@@ -1289,7 +1334,19 @@ begin
   (Op as TLayerOp).FBounds := Bounds;
 end;
 
+function TDisplayItemList.BackdropAt: LongInt;
+begin
+  Result := FBackdropAt;
+  if Result < 0 then
+    Result := RectCount;
+end;
+
 procedure TDisplayItemList.Raster(Canvas: TSkCanvas);
+begin
+  Raster(Canvas, 0, RectCount);
+end;
+
+procedure TDisplayItemList.Raster(Canvas: TSkCanvas; First, Last: LongInt);
 var
   Bounds: TSkIRect;
   Inverse: TSkMatrix;
@@ -1305,9 +1362,9 @@ begin
   R := Inverse.MapRect(TSkRect.Make(Bounds.MakeOutset(1, 1)));
   Shown := ToEnclosingRect(TRectF.Create(R.Left, R.Top, R.Width, R.Height));
   Indices := nil;
-  SetLength(Indices, RectCount + 1);
+  SetLength(Indices, Last - First + 1);
   Count := 0;
-  for I := 0 to RectCount - 1 do
+  for I := First to Last - 1 do
     if FVisualRects[I].Intersects(Shown) then
     begin
       Indices[Count] := I;

@@ -12,7 +12,7 @@ unit blink.scrollable_overflow;
 interface
 
 uses
-  blink.layout_geometry, blink.layout_result;
+  gfx.transform, blink.layout_geometry, blink.layout_result;
 
 { from the corner of the box. At least what is within its borders }
 function ScrollableOverflowOf(Fragment: TPhysicalBoxFragment): TPhysicalRect;
@@ -23,11 +23,13 @@ function ScrollsOverflow(Fragment: TPhysicalBoxFragment): Boolean;
 { does it start with its left or its top end, or with the other one? }
 function HasLeftOverflow(Fragment: TPhysicalBoxFragment): Boolean;
 function HasTopOverflow(Fragment: TPhysicalBoxFragment): Boolean;
+{ transform and its kind, from the corner of the box }
+function BoxTransformOf(Fragment: TPhysicalBoxFragment): TTransform;
 
 implementation
 
 uses
-  gfx.geometry, gfx.transform, blink.computed_style, blink.css_value_keywords, blink.layout_object,
+  gfx.geometry, blink.computed_style, blink.css_value_keywords, blink.layout_object,
   blink.layout_style, blink.layout_unit, blink.paint_property_builder, blink.style_transform, blink.text_direction,
   blink.writing_mode;
 
@@ -68,38 +70,44 @@ begin
   end;
 end;
 
-{ from the space of Child to that of Container, but for the place where it is }
-function TransformInContainer(Child, Container: TPhysicalBoxFragment; out M: TTransform): Boolean;
+function BoxTransformOf(Fragment: TPhysicalBoxFragment): TTransform;
 var
   Style: TComputedStyle;
   Box: TPhysicalRect;
   Size: TSizeF;
   Origin: TPointF;
-  Perspective: TTransform;
-  HasPerspective: Boolean;
   Z: Single;
 begin
+  Style := Fragment.Style;
+  Result := TTransform.Translation(0, 0);
+  Box := TPhysicalRect.Create(Default(TPhysicalOffset), Fragment.Size);
+  if (Style.TransformBox = Kw.kContentBox) or (Style.TransformBox = Kw.kFillBox) then
+    Box.Contract(Fragment.Border + Fragment.Padding);
+  Size := Box.ToRectF.Size;
+  Origin := TransformOriginOf(Style, Box.ToRectF, Z);
+  Result.Translate3d(Origin.X, Origin.Y, Z);
+  ApplyTranslate(Style, Size, Result);
+  ApplyRotate(Style, Result);
+  ApplyScale(Style, Result);
+  ApplyTransformList(Style, Size, Result);
+  Result.Translate3d(-Origin.X, -Origin.Y, -Z);
+end;
+
+{ from the space of Child to that of Container, but for the place where it is }
+function TransformInContainer(Child, Container: TPhysicalBoxFragment; out M: TTransform): Boolean;
+var
+  Origin: TPointF;
+  Perspective: TTransform;
+  HasPerspective: Boolean;
+begin
   M := TTransform.Translation(0, 0);
-  Style := Child.Style;
   HasPerspective := (Container.Style.Perspective <> nil) and not IsWordValue(Container.Style.Perspective, Kw.kNone)
     and (Child.LayoutObject.Parent = Container.LayoutObject);
-  Result := HasPerspective or Child.LayoutObject.IsBox and Style.HasTransform;
+  Result := HasPerspective or Child.LayoutObject.IsBox and Child.Style.HasTransform;
   if not Result then
     Exit;
-  if Style.HasTransform then
-  begin
-    Box := TPhysicalRect.Create(Default(TPhysicalOffset), Child.Size);
-    if (Style.TransformBox = Kw.kContentBox) or (Style.TransformBox = Kw.kFillBox) then
-      Box.Contract(Child.Border + Child.Padding);
-    Size := Box.ToRectF.Size;
-    Origin := TransformOriginOf(Style, Box.ToRectF, Z);
-    M.Translate3d(Origin.X, Origin.Y, Z);
-    ApplyTranslate(Style, Size, M);
-    ApplyRotate(Style, M);
-    ApplyScale(Style, M);
-    ApplyTransformList(Style, Size, M);
-    M.Translate3d(-Origin.X, -Origin.Y, -Z);
-  end;
+  if Child.Style.HasTransform then
+    M := BoxTransformOf(Child);
   if HasPerspective then
   begin
     Origin := PerspectiveOriginOf(Container.Style, TSizeF.Create(Container.Size.Width.ToFloat,

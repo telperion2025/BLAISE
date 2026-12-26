@@ -20,6 +20,15 @@ uses skia.raster_pipeline;
 { there is one for every step }
 function SkHighStage(Op: TSkPipelineOp): TSkHighStage;
 
+{ ---- what these steps calculate with }
+
+{ F M + A, rounded once }
+function Mad(F, M, A: Single): Single; inline;
+{ 1 / A, or 0 if that is not a number }
+function UnpremulScale(A: Single): Single; inline;
+{ nearly X to the power of Y }
+function ApproximatePow(X, Y: Single): Single;
+
 implementation
 
 uses skia.rect, skia.skcms;
@@ -880,6 +889,13 @@ begin
   end;
 end;
 
+procedure SrcOverN32(var S: TSkHighState; Context: Pointer);
+begin
+  LoadN32Dst(S, Context);
+  SrcOver(S, nil);
+  StoreN32(S, Context);
+end;
+
 { ---- places ------------------------------------------------------------------------ }
 
 procedure MatrixTranslate(var S: TSkHighState; Context: Pointer);
@@ -1703,6 +1719,11 @@ begin
   end;
 end;
 
+procedure RunCustom(var S: TSkHighState; Context: Pointer);
+begin
+  TSkPipelineStep(Context).Run(S);
+end;
+
 { ---- the table --------------------------------------------------------------------- }
 
 const
@@ -1716,8 +1737,8 @@ const
     @Difference, @Exclusion, @HardLight, @Lighten, @Overlay, @MatrixTranslate,
     @MatrixScaleTranslate, @Matrix2x3, @MatrixPerspective, @DecalX, @DecalY, @DecalXAndY,
     @ApplyVectorMask, @ClampX1, @MirrorX1, @RepeatX1, @ClampXAndY, @EvenlySpacedGradient,
-    @Gradient, @EvenlySpaced2StopGradient, @XYToUnitAngle, @XYToRadius, @SetRGB, @UniformColor,
-    @Unpremul, @UnpremulPolar, @Dither, @LoadF32, @StoreF32, @ColorBurn, @ColorDodge,
+    @Gradient, @EvenlySpaced2StopGradient, @XYToUnitAngle, @XYToRadius, @SrcOverN32, @SetRGB,
+    @UniformColor, @Unpremul, @UnpremulPolar, @Dither, @LoadF32, @StoreF32, @ColorBurn, @ColorDodge,
     @SoftLight, @Hue, @Saturation, @ColorStage, @Luminosity, @Matrix3x3, @Matrix3x4, @Matrix4x5,
     @Parametric, @Gamma, @CssLabToXYZ, @CssOklabToLinearSRGB, @CssHCLToLab,
     @CssHSLToSRGB, @CssHWBToSRGB, @ByteTables, @Luma, @MirrorX, @RepeatX, @MirrorY,
@@ -1727,7 +1748,7 @@ const
     @MipmapLinearUpdate, @MipmapLinearFinish, @ApplyVectorMask, @XYTo2ptConicalStrip,
     @XYTo2ptConicalFocalOnCircle, @XYTo2ptConicalWellBehaved, @XYTo2ptConicalSmaller,
     @XYTo2ptConicalGreater, @Mask2ptConicalNaN, @Mask2ptConicalDegenerates,
-    @Alter2ptConicalCompensateFocal, @Alter2ptConicalUnswap
+    @Alter2ptConicalCompensateFocal, @Alter2ptConicalUnswap, @RunCustom
   );
 
 function SkHighStage(Op: TSkPipelineOp): TSkHighStage;

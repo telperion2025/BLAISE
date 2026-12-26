@@ -1,0 +1,875 @@
+{ skia.effect_shaders - shaders that work on the colours of other shaders, or make noise. After
+  src/shaders/SkBlendShader.cpp, SkPerlinNoiseShaderImpl.*, src/core/SkKnownRuntimeEffects.cpp,
+  src/sksl/sksl_rt_shader.sksl and the stage perlin_noise of src/opts/SkRasterPipeline_opts.h
+  of the Skia that is in Chromium 150. Copyright 2013, 2023, 2024 Google Inc. Pascal version
+  copyright (c) 2026 telperion2025. BSD licence, see licences/skia.txt.
+
+  What is different here: Skia has most of these as programs in a language of its own, SkSL.
+  Here they are Pascal, with the same calculations in the same order. }
+unit skia.effect_shaders;
+
+{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+
+interface
+
+uses skia.blend_mode, skia.rect, skia.shader;
+
+type
+  TSkFour = array[0..3] of Single;
+  TSkSingles = array of Single;
+
+  { how many numbers beside and below each other, and which of them is for the pixel itself }
+  TSkConvolution = record
+    Width, Height, OffsetX, OffsetY: LongInt;
+    Kernel: TSkSingles;
+    { the sum is Gain times as much, and Bias, from 0 to 1, more }
+    Gain, Bias: Single;
+    { otherwise alpha stays as it is }
+    WithAlpha: Boolean;
+  end;
+
+  TSkLightKind = (kSkDistantLight, kSkPointLight, kSkSpotLight);
+
+  TSkLighting = record
+    Kind: TSkLightKind;
+    IsSpecular: Boolean;
+    { of the surface where it is opaque }
+    Depth: Single;
+    Shininess: Single;
+    Location, Direction: TSkPoint3;
+    Falloff, CosCutoff: Single;
+    { red, green and blue, how much it reflects already in them }
+    Color: array[0..2] of Single;
+  end;
+
+{ Src drawn on Dst }
+function SkMakeBlendShader(Mode: TSkBlendMode; const Dst, Src: ISkShader): ISkShader;
+{ K[0] Src Dst + K[1] Src + K[2] Dst + K[3] }
+function SkMakeArithmeticShader(const K: TSkFour; KeepsPremul: Boolean; const Dst, Src: ISkShader): ISkShader;
+{ stitched if it has a size, so that it can be repeated. nil if the numbers mean nothing }
+function SkMakeNoiseShader(IsFractal: Boolean; FrequencyX, FrequencyY: Single; Octaves: LongInt;
+  Seed: Single; TileWidth, TileHeight: LongInt): ISkShader;
+{ nothing outside of Bounds, whose edges are smooth }
+function SkMakeDecalShader(const Image: ISkShader; const Bounds: TSkRect): ISkShader;
+{ colours moved by what the channels ChannelX and ChannelY of Map say }
+function SkMakeDisplacementShader(const Map, Colors: ISkShader; ScaleX, ScaleY: Single;
+  ChannelX, ChannelY: LongInt): ISkShader;
+{ which way a surface looks that is as high as Alphas is opaque }
+function SkMakeNormalShader(const Alphas: ISkShader; const Edges: TSkRect; Depth: Single): ISkShader;
+function SkMakeLightingShader(const Normals: ISkShader; const Lighting: TSkLighting): ISkShader;
+{ the most of 2 Radius + 1 pixels next to each other, or the least }
+function SkMakeLinearMorphologyShader(const Child: ISkShader; IsDilate, IsVertical: Boolean;
+  Radius: LongInt): ISkShader;
+{ of two pixels, so far on either side }
+function SkMakeSparseMorphologyShader(const Child: ISkShader; IsDilate, IsVertical: Boolean;
+  Radius: LongInt): ISkShader;
+function SkMakeConvolutionShader(const Child: ISkShader; const What: TSkConvolution): ISkShader;
+
+implementation
+
+uses skia.color, skia.matrix, skia.raster_pipeline, skia.raster_pipeline_high;
+
+type
+  { colours of a few pixels }
+  TColors = array[0..3] of TSkLanes;
+
+  TSkEffectShader = class;
+
+  TSkEffectStep = class(TSkPipelineStep)
+  private
+    FShader: TSkEffectShader;
+    FChildren: array[0..1] of TSkRasterPipeline;
+    FState: TSkHighState;
+  public
+    { the places that were asked for }
+    X, Y: TSkLanes;
+    Count: LongInt;
+    procedure Run(var S: TSkHighState); override;
+    { colours of a child }
+    procedure Eval(Child: LongInt; const AX, AY: TSkLanes; out C: TColors);
+    procedure EvalNear(Child: LongInt; DX, DY: Single; out C: TColors);
+  end;
+
+  TSkEffectShader = class(TSkShader)
+  protected
+    { nil stands for one that draws nothing }
+    FChildren: array[0..1] of ISkShader;
+    FChildCount: LongInt;
+    { the child is only asked for the places that this one is asked for }
+    FPassesThrough: array[0..1] of Boolean;
+    procedure Shade(Step: TSkEffectStep; out C: TColors); virtual; abstract;
+  public
+    function AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
+      const Matrix: TSkMatrixRec): Boolean; override;
+  end;
+
+function Clamp01(X: Single): Single; inline;
+begin
+  if not (X > 0) then
+    Result := 0
+  else if X > 1 then
+    Result := 1
+  else
+    Result := X;
+end;
+
+function Dot(const A, B: TSkPoint3): Single; inline;
+begin
+  Result := Mad(A.X, B.X, Mad(A.Y, B.Y, A.Z * B.Z));
+end;
+
+function Normalized(const P: TSkPoint3): TSkPoint3;
+var
+  Long: Single;
+begin
+  Long := Sqrt(Dot(P, P));
+  Result.X := P.X / Long;
+  Result.Y := P.Y / Long;
+  Result.Z := P.Z / Long;
+end;
+
+{ ---- running them ------------------------------------------------------------------ }
+
+procedure TSkEffectStep.Run(var S: TSkHighState);
+var
+  C: TColors;
+begin
+  X := S.R;
+  Y := S.G;
+  Count := S.Count;
+  FState.Count := S.Count;
+  FState.X := S.X;
+  FState.Y := S.Y;
+  FShader.Shade(Self, C);
+  S.R := C[0];
+  S.G := C[1];
+  S.B := C[2];
+  S.A := C[3];
+end;
+
+procedure TSkEffectStep.Eval(Child: LongInt; const AX, AY: TSkLanes; out C: TColors);
+begin
+  FState.R := AX;
+  FState.G := AY;
+  FChildren[Child].RunOn(FState);
+  C[0] := FState.R;
+  C[1] := FState.G;
+  C[2] := FState.B;
+  C[3] := FState.A;
+end;
+
+procedure TSkEffectStep.EvalNear(Child: LongInt; DX, DY: Single; out C: TColors);
+var
+  AX, AY: TSkLanes;
+  I: LongInt;
+begin
+  for I := 0 to Count - 1 do
+  begin
+    AX[I] := X[I] + DX;
+    AY[I] := Y[I] + DY;
+  end;
+  Eval(Child, AX, AY, C);
+end;
+
+function TSkEffectShader.AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
+  const Matrix: TSkMatrixRec): Boolean;
+var
+  Rest, ForChild: TSkMatrixRec;
+  Step: TSkEffectStep;
+  I: LongInt;
+begin
+  if not Matrix.Apply(P, TSkMatrix.Identity, Rest) then
+    Exit(False);
+  Step := TSkEffectStep.Create;
+  P.Arena.Own(Step);
+  Step.FShader := Self;
+  for I := 0 to FChildCount - 1 do
+  begin
+    Step.FChildren[I] := TSkRasterPipeline.Create(P.Arena);
+    ForChild := Rest;
+    if not FPassesThrough[I] then
+      ForChild.IsTotalValid := False;
+    if FChildren[I] = nil then
+      Step.FChildren[I].AppendConstantColor(TSkColor4f.Create(0, 0, 0, 0))
+    else if not FChildren[I].AppendStages(Step.FChildren[I], Rec, ForChild) then
+      Exit(False);
+  end;
+  P.Append(TSkPipelineOp.Custom, Step);
+  Result := True;
+end;
+
+{ ---- two over each other ----------------------------------------------------------- }
+
+type
+  TSkBlendShader = class(TSkShader)
+  private
+    FMode: TSkBlendMode;
+    FDst, FSrc: ISkShader;
+  public
+    function AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
+      const Matrix: TSkMatrixRec): Boolean; override;
+  end;
+
+  TSkArithmeticShader = class(TSkEffectShader)
+  private
+    FK: TSkFour;
+    FKeepsPremul: Boolean;
+  protected
+    procedure Shade(Step: TSkEffectStep; out C: TColors); override;
+  end;
+
+function TSkBlendShader.AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
+  const Matrix: TSkMatrixRec): Boolean;
+var
+  Kept: Pointer;
+begin
+  Kept := P.Arena.Alloc(SizeOf(TColors));
+  if not FDst.AppendStages(P, Rec, Matrix) then
+    Exit(False);
+  P.Append(TSkPipelineOp.StoreSrc, Kept);
+  if not FSrc.AppendStages(P, Rec, Matrix) then
+    Exit(False);
+  P.Append(TSkPipelineOp.LoadDst, Kept);
+  P.AppendBlendMode(FMode);
+  Result := True;
+end;
+
+function SkMakeBlendShader(Mode: TSkBlendMode; const Dst, Src: ISkShader): ISkShader;
+var
+  Made: TSkBlendShader;
+begin
+  case Mode of
+    kSkBlendClear: Exit(SkMakeColorShader(TSkColor4f.Create(0, 0, 0, 0)));
+    kSkBlendDst: Exit(Dst);
+    kSkBlendSrc: Exit(Src);
+  end;
+  Made := TSkBlendShader.Create;
+  Made.FMode := Mode;
+  Made.FDst := Dst;
+  Made.FSrc := Src;
+  Result := Made;
+end;
+
+function SkMakeArithmeticShader(const K: TSkFour; KeepsPremul: Boolean; const Dst, Src: ISkShader): ISkShader;
+var
+  Made: TSkArithmeticShader;
+begin
+  Made := TSkArithmeticShader.Create;
+  Made.FK := K;
+  Made.FKeepsPremul := KeepsPremul;
+  Made.FChildCount := 2;
+  Made.FChildren[0] := Src;
+  Made.FChildren[1] := Dst;
+  Made.FPassesThrough[0] := True;
+  Made.FPassesThrough[1] := True;
+  Result := Made;
+end;
+
+procedure TSkArithmeticShader.Shade(Step: TSkEffectStep; out C: TColors);
+var
+  Src, Dst: TColors;
+  I, J: LongInt;
+  Sum, Most: Single;
+begin
+  Step.Eval(0, Step.X, Step.Y, Src);
+  Step.Eval(1, Step.X, Step.Y, Dst);
+  for J := 3 downto 0 do
+    for I := 0 to Step.Count - 1 do
+    begin
+      Sum := Single(Single(FK[0] * Src[J][I]) * Dst[J][I]) + Single(FK[1] * Src[J][I]);
+      Sum := Sum + Single(FK[2] * Dst[J][I]);
+      Sum := Clamp01(Sum + FK[3]);
+      if FKeepsPremul and (J < 3) then
+      begin
+        Most := C[3][I];
+        if Sum > Most then
+          Sum := Most;
+      end;
+      C[J][I] := Sum;
+    end;
+end;
+
+{ ---- noise ------------------------------------------------------------------------- }
+
+const
+  kBlockSize = 256;
+
+type
+  TSkNoiseShader = class(TSkEffectShader)
+  private
+    FIsFractal, FIsStitched: Boolean;
+    FFrequencyX, FFrequencyY, FStitchX, FStitchY: Single;
+    FOctaves, FSeed: LongInt;
+    FSelector: array[0..kBlockSize - 1] of Byte;
+    { of each channel, directions with 0 for -1 and 65535 for 1 }
+    FNoise: array[0..3, 0..kBlockSize - 1, 0..1] of Word;
+    function Random: LongInt;
+    procedure Init(Seed: Single);
+    procedure Stitch(Width, Height: Single);
+  protected
+    procedure Shade(Step: TSkEffectStep; out C: TColors); override;
+  end;
+
+const
+  kRandMaximum = 2147483647;
+
+function TSkNoiseShader.Random: LongInt;
+const
+  kAmplitude = 16807;
+  kQ = 127773;
+  kR = 2836;
+begin
+  Result := LongInt(kAmplitude * (FSeed mod kQ) - kR * (FSeed div kQ));
+  if Result <= 0 then
+    Inc(Result, kRandMaximum);
+  FSeed := Result;
+end;
+
+procedure TSkNoiseShader.Init(Seed: Single);
+const
+  kHalfMax: Single = 32767.5;
+var
+  Channel, I, J, K: LongInt;
+  Kept: Byte;
+  Raw: array[0..3, 0..kBlockSize - 1, 0..1] of Word;
+  Gradient: TSkPoint;
+begin
+  FSeed := FloatSaturateToInt(Seed);
+  if FSeed <= 0 then
+    FSeed := -(FSeed mod (kRandMaximum - 1)) + 1;
+  if FSeed > kRandMaximum - 1 then
+    FSeed := kRandMaximum - 1;
+  for Channel := 0 to 3 do
+    for I := 0 to kBlockSize - 1 do
+    begin
+      FSelector[I] := I;
+      Raw[Channel][I][0] := Random mod (2 * kBlockSize);
+      Raw[Channel][I][1] := Random mod (2 * kBlockSize);
+    end;
+  for I := kBlockSize - 1 downto 1 do
+  begin
+    Kept := FSelector[I];
+    J := Random mod kBlockSize;
+    FSelector[I] := FSelector[J];
+    FSelector[J] := Kept;
+  end;
+  for Channel := 0 to 3 do
+    for I := 0 to kBlockSize - 1 do
+    begin
+      K := FSelector[I];
+      Gradient.X := Single(Raw[Channel][K][0] - kBlockSize) * Single(1 / kBlockSize);
+      Gradient.Y := Single(Raw[Channel][K][1] - kBlockSize) * Single(1 / kBlockSize);
+      Gradient.Normalize;
+      FNoise[Channel][I][0] := SkRoundToInt(Single(Gradient.X + 1) * kHalfMax);
+      FNoise[Channel][I][1] := SkRoundToInt(Single(Gradient.Y + 1) * kHalfMax);
+    end;
+end;
+
+procedure TSkNoiseShader.Stitch(Width, Height: Single);
+
+  { so that a whole number of waves fits }
+  procedure Fit(var Frequency: Single; Size: Single);
+  var
+    Low_, High_: Single;
+  begin
+    if Frequency = 0 then
+      Exit;
+    Low_ := SkFloor(Single(Size * Frequency)) / Size;
+    High_ := SkCeil(Single(Size * Frequency)) / Size;
+    if (Low_ <> 0) and (Single(Frequency / Low_) < Single(High_ / Frequency)) then
+      Frequency := Low_
+    else
+      Frequency := High_;
+  end;
+
+  function Wrap(Size: Single): Single;
+  begin
+    Result := SkMin(SkRoundToInt(Size), kRandMaximum - 4096);
+  end;
+
+begin
+  Fit(FFrequencyX, Width);
+  Fit(FFrequencyY, Height);
+  FStitchX := Wrap(Width * FFrequencyX);
+  FStitchY := Wrap(Height * FFrequencyY);
+  FIsStitched := True;
+end;
+
+procedure TSkNoiseShader.Shade(Step: TSkEffectStep; out C: TColors);
+var
+  I, Octave, Channel: LongInt;
+  X, Y, StitchX, StitchY, Ratio, FloorX, FloorY, CeilX, CeilY, FractX, FractY, SmoothX, SmoothY,
+    Upper, Lower, Noise: Single;
+  LatticeX, LatticeY, B00, B10, B01, B11: LongInt;
+  Sum: array[0..3] of Single;
+
+  function Along(Index: LongInt; DX, DY: Single): Single;
+  const
+    kTo1: Single = 2 / 65535;
+  var
+    VX, VY: Single;
+  begin
+    VX := Mad(FNoise[Channel][Index][0], kTo1, -1);
+    VY := Mad(FNoise[Channel][Index][1], kTo1, -1);
+    Result := Mad(VX, DX, VY * DY);
+  end;
+
+  function Lerp(From, Till, T: Single): Single;
+  begin
+    Result := Mad(Till - From, T, From);
+  end;
+
+begin
+  for I := 0 to Step.Count - 1 do
+  begin
+    X := Single(Step.X[I] + Single(0.5)) * FFrequencyX;
+    Y := Single(Step.Y[I] + Single(0.5)) * FFrequencyY;
+    for Channel := 0 to 3 do
+      Sum[Channel] := 0;
+    StitchX := FStitchX;
+    StitchY := FStitchY;
+    Ratio := 1;
+    for Octave := 1 to FOctaves do
+    begin
+      FloorX := SkFloor(X);
+      FloorY := SkFloor(Y);
+      CeilX := FloorX + 1;
+      CeilY := FloorY + 1;
+      FractX := X - FloorX;
+      FractY := Y - FloorY;
+      if FIsStitched then
+      begin
+        if FloorX >= StitchX then
+          FloorX := FloorX - StitchX;
+        if FloorY >= StitchY then
+          FloorY := FloorY - StitchY;
+        if CeilX >= StitchX then
+          CeilX := CeilX - StitchX;
+        if CeilY >= StitchY then
+          CeilY := CeilY - StitchY;
+      end;
+      LatticeX := FSelector[FloatSaturateToInt(FloorX) and 255];
+      LatticeY := FSelector[FloatSaturateToInt(CeilX) and 255];
+      B00 := FloatSaturateToInt(LatticeX + FloorY) and 255;
+      B10 := FloatSaturateToInt(LatticeY + FloorY) and 255;
+      B01 := FloatSaturateToInt(LatticeX + CeilY) and 255;
+      B11 := FloatSaturateToInt(LatticeY + CeilY) and 255;
+      SmoothX := Single(FractX * FractX) * Single(Single(3) - Single(Single(2) * FractX));
+      SmoothY := Single(FractY * FractY) * Single(Single(3) - Single(Single(2) * FractY));
+      for Channel := 0 to 3 do
+      begin
+        Upper := Lerp(Along(B00, FractX, FractY), Along(B10, FractX - 1, FractY), SmoothX);
+        Lower := Lerp(Along(B01, FractX, FractY - 1), Along(B11, FractX - 1, FractY - 1), SmoothX);
+        Noise := Lerp(Upper, Lower, SmoothY);
+        if not FIsFractal then
+          Noise := Abs(Noise);
+        Sum[Channel] := Mad(Noise, Ratio, Sum[Channel]);
+      end;
+      X := X * 2;
+      Y := Y * 2;
+      StitchX := StitchX * 2;
+      StitchY := StitchY * 2;
+      Ratio := Ratio * Single(0.5);
+    end;
+    if FIsFractal then
+      for Channel := 0 to 3 do
+        Sum[Channel] := Mad(Sum[Channel], 0.5, 0.5);
+    for Channel := 0 to 2 do
+      C[Channel][I] := Clamp01(Sum[Channel]) * Sum[3];
+    C[3][I] := Clamp01(Sum[3]);
+  end;
+end;
+
+function SkMakeNoiseShader(IsFractal: Boolean; FrequencyX, FrequencyY: Single; Octaves: LongInt;
+  Seed: Single; TileWidth, TileHeight: LongInt): ISkShader;
+var
+  Made: TSkNoiseShader;
+begin
+  if not (FrequencyX >= 0) or not (FrequencyY >= 0) or not SkIsFinite(FrequencyX, FrequencyY) or
+    not SkIsFinite(Seed) or (Octaves < 0) or (Octaves > 255) or (TileWidth < 0) or (TileHeight < 0) then
+    Exit(nil);
+  if Octaves = 0 then
+    if IsFractal then
+      Exit(SkMakeColorShader(TSkColor4f.Create(0.5, 0.5, 0.5, 0.5)))
+    else
+      Exit(SkMakeColorShader(TSkColor4f.Create(0, 0, 0, 0)));
+  Made := TSkNoiseShader.Create;
+  Made.FIsFractal := IsFractal;
+  Made.FFrequencyX := FrequencyX;
+  Made.FFrequencyY := FrequencyY;
+  Made.FOctaves := Octaves;
+  Made.Init(Seed);
+  if (TileWidth > 0) and (TileHeight > 0) then
+    Made.Stitch(TileWidth, TileHeight);
+  Result := Made;
+end;
+
+{ ---- one from another -------------------------------------------------------------- }
+
+type
+  TSkDecalShader = class(TSkEffectShader)
+  private
+    FBounds: TSkRect;
+  protected
+    procedure Shade(Step: TSkEffectStep; out C: TColors); override;
+  end;
+
+  TSkDisplacementShader = class(TSkEffectShader)
+  private
+    FScaleX, FScaleY: Single;
+    FChannelX, FChannelY: LongInt;
+  protected
+    procedure Shade(Step: TSkEffectStep; out C: TColors); override;
+  end;
+
+  TSkNormalShader = class(TSkEffectShader)
+  private
+    FEdges: TSkRect;
+    FNegDepth: Single;
+  protected
+    procedure Shade(Step: TSkEffectStep; out C: TColors); override;
+  end;
+
+  TSkLightingShader = class(TSkEffectShader)
+  private
+    FWhat: TSkLighting;
+  protected
+    procedure Shade(Step: TSkEffectStep; out C: TColors); override;
+  end;
+
+  TSkMorphologyShader = class(TSkEffectShader)
+  private
+    FFlip, FDX, FDY: Single;
+    FRadius: LongInt;
+    FIsSparse: Boolean;
+  protected
+    procedure Shade(Step: TSkEffectStep; out C: TColors); override;
+  end;
+
+  TSkConvolutionShader = class(TSkEffectShader)
+  private
+    FWhat: TSkConvolution;
+  protected
+    procedure Shade(Step: TSkEffectStep; out C: TColors); override;
+  end;
+
+procedure TSkDecalShader.Shade(Step: TSkEffectStep; out C: TColors);
+var
+  I, J: LongInt;
+  Part: Single;
+begin
+  Step.Eval(0, Step.X, Step.Y, C);
+  for I := 0 to Step.Count - 1 do
+  begin
+    Part := Clamp01(Step.X[I] - FBounds.Left + Single(0.5)) * Clamp01(Step.Y[I] - FBounds.Top + Single(0.5));
+    Part := Part * Clamp01(FBounds.Right - Step.X[I] + Single(0.5));
+    Part := Part * Clamp01(FBounds.Bottom - Step.Y[I] + Single(0.5));
+    for J := 0 to 3 do
+      C[J][I] := C[J][I] * Part;
+  end;
+end;
+
+function SkMakeDecalShader(const Image: ISkShader; const Bounds: TSkRect): ISkShader;
+var
+  Made: TSkDecalShader;
+begin
+  Made := TSkDecalShader.Create;
+  Made.FChildCount := 1;
+  Made.FChildren[0] := Image;
+  Made.FPassesThrough[0] := True;
+  Made.FBounds := Bounds;
+  Result := Made;
+end;
+
+procedure TSkDisplacementShader.Shade(Step: TSkEffectStep; out C: TColors);
+var
+  Map: TColors;
+  X, Y: TSkLanes;
+  I: LongInt;
+
+  function Displaced(Channel: LongInt; Scale: Single): Single;
+  begin
+    Result := Map[Channel][I];
+    if Channel < 3 then
+      Result := Result * UnpremulScale(Map[3][I]);
+    Result := Scale * Single(Clamp01(Result) - Single(0.5));
+  end;
+
+begin
+  Step.Eval(0, Step.X, Step.Y, Map);
+  for I := 0 to Step.Count - 1 do
+  begin
+    X[I] := Step.X[I] + Displaced(FChannelX, FScaleX);
+    Y[I] := Step.Y[I] + Displaced(FChannelY, FScaleY);
+  end;
+  Step.Eval(1, X, Y, C);
+end;
+
+function SkMakeDisplacementShader(const Map, Colors: ISkShader; ScaleX, ScaleY: Single;
+  ChannelX, ChannelY: LongInt): ISkShader;
+var
+  Made: TSkDisplacementShader;
+begin
+  if Colors = nil then
+    Exit(nil);
+  Made := TSkDisplacementShader.Create;
+  Made.FChildCount := 2;
+  Made.FChildren[0] := Map;
+  Made.FChildren[1] := Colors;
+  Made.FPassesThrough[0] := True;
+  Made.FScaleX := ScaleX;
+  Made.FScaleY := ScaleY;
+  Made.FChannelX := ChannelX;
+  Made.FChannelY := ChannelY;
+  Result := Made;
+end;
+
+procedure TSkNormalShader.Shade(Step: TSkEffectStep; out C: TColors);
+var
+  { by column, from the left, and row }
+  Alphas: array[-1..1, -1..1] of TSkLanes;
+  Column, Row, I: LongInt;
+  X, Y: TSkLanes;
+  Seen: TColors;
+  N: TSkPoint3;
+
+  function Pin(Value, Least, Most: Single): Single;
+  begin
+    Result := SkMin(SkMax(Value, Least), Most);
+  end;
+
+  { the middle one counts twice }
+  function Sobel(const A, B, C: TSkLanes): Single;
+  begin
+    Result := Mad(0.25, A[I], Mad(0.5, B[I], Single(0.25) * C[I]));
+  end;
+
+begin
+  for Column := -1 to 1 do
+    for Row := -1 to 1 do
+    begin
+      for I := 0 to Step.Count - 1 do
+      begin
+        X[I] := Pin(Step.X[I] + Column, FEdges.Left, FEdges.Right);
+        Y[I] := Pin(Step.Y[I] + Row, FEdges.Top, FEdges.Bottom);
+      end;
+      Step.Eval(0, X, Y, Seen);
+      Alphas[Column][Row] := Seen[3];
+    end;
+  for I := 0 to Step.Count - 1 do
+  begin
+    N.X := Sobel(Alphas[1][-1], Alphas[1][0], Alphas[1][1]) - Sobel(Alphas[-1][-1], Alphas[-1][0], Alphas[-1][1]);
+    N.Y := Sobel(Alphas[-1][1], Alphas[0][1], Alphas[1][1]) - Sobel(Alphas[-1][-1], Alphas[0][-1], Alphas[1][-1]);
+    N.X := FNegDepth * N.X;
+    N.Y := FNegDepth * N.Y;
+    N.Z := 1;
+    N := Normalized(N);
+    C[0][I] := N.X;
+    C[1][I] := N.Y;
+    C[2][I] := N.Z;
+    C[3][I] := Alphas[0][0][I];
+  end;
+end;
+
+function SkMakeNormalShader(const Alphas: ISkShader; const Edges: TSkRect; Depth: Single): ISkShader;
+var
+  Made: TSkNormalShader;
+begin
+  Made := TSkNormalShader.Create;
+  Made.FChildCount := 1;
+  Made.FChildren[0] := Alphas;
+  Made.FEdges := Edges;
+  Made.FNegDepth := -Depth;
+  Result := Made;
+end;
+
+procedure TSkLightingShader.Shade(Step: TSkEffectStep; out C: TColors);
+const
+  kConeThreshold: Single = 0.016;
+var
+  Normals: TColors;
+  I, J: LongInt;
+  N, ToLight, Half: TSkPoint3;
+  Color: array[0..2] of Single;
+  Scale, Angle, Coeff: Single;
+begin
+  Step.Eval(0, Step.X, Step.Y, Normals);
+  for I := 0 to Step.Count - 1 do
+  begin
+    N := TSkPoint3.Make(Normals[0][I], Normals[1][I], Normals[2][I]);
+    if FWhat.Kind = kSkDistantLight then
+      ToLight := FWhat.Direction
+    else
+      ToLight := Normalized(TSkPoint3.Make(FWhat.Location.X - Step.X[I], FWhat.Location.Y - Step.Y[I],
+        FWhat.Location.Z - Single(FWhat.Depth * Normals[3][I])));
+    for J := 0 to 2 do
+      Color[J] := FWhat.Color[J];
+    if FWhat.Kind = kSkSpotLight then
+    begin
+      { weaker away from where it is directed }
+      Angle := -Dot(ToLight, FWhat.Direction);
+      if Angle < FWhat.CosCutoff then
+        Scale := 0
+      else
+      begin
+        Scale := ApproximatePow(Angle, FWhat.Falloff);
+        if Angle < Single(FWhat.CosCutoff + kConeThreshold) then
+          Scale := Single(Scale * Single(Angle - FWhat.CosCutoff)) * Single(1 / 0.016);
+      end;
+      for J := 0 to 2 do
+        Color[J] := Color[J] * Scale;
+    end;
+    if FWhat.IsSpecular then
+    begin
+      Half := Normalized(TSkPoint3.Make(ToLight.X, ToLight.Y, ToLight.Z + 1));
+      Coeff := ApproximatePow(Dot(N, Half), FWhat.Shininess);
+    end
+    else
+      Coeff := Dot(N, ToLight);
+    for J := 0 to 2 do
+      C[J][I] := Clamp01(Coeff * Color[J]);
+    if FWhat.IsSpecular then
+      C[3][I] := SkMax(SkMax(C[0][I], C[1][I]), C[2][I])
+    else
+      C[3][I] := 1;
+  end;
+end;
+
+function SkMakeLightingShader(const Normals: ISkShader; const Lighting: TSkLighting): ISkShader;
+var
+  Made: TSkLightingShader;
+begin
+  Made := TSkLightingShader.Create;
+  Made.FChildCount := 1;
+  Made.FChildren[0] := Normals;
+  Made.FPassesThrough[0] := True;
+  Made.FWhat := Lighting;
+  Result := Made;
+end;
+
+procedure TSkMorphologyShader.Shade(Step: TSkEffectStep; out C: TColors);
+
+  { the least is the most of what is turned round }
+  procedure Join(DX, DY: Single; IsFirst: Boolean);
+  var
+    Seen: TColors;
+    I, J: LongInt;
+  begin
+    Step.EvalNear(0, DX, DY, Seen);
+    for J := 0 to 3 do
+      for I := 0 to Step.Count - 1 do
+        if IsFirst or (FFlip * Seen[J][I] > C[J][I]) then
+          C[J][I] := FFlip * Seen[J][I];
+  end;
+
+var
+  I, J: LongInt;
+begin
+  if FIsSparse then
+  begin
+    Join(FDX * FRadius, FDY * FRadius, True);
+    Join(-FDX * FRadius, -FDY * FRadius, False);
+  end
+  else
+  begin
+    Join(0, 0, True);
+    for J := 1 to FRadius do
+    begin
+      Join(FDX * J, FDY * J, False);
+      Join(-FDX * J, -FDY * J, False);
+    end;
+  end;
+  for J := 0 to 3 do
+    for I := 0 to Step.Count - 1 do
+      C[J][I] := FFlip * C[J][I];
+end;
+
+function MakeMorphologyShader(const Child: ISkShader; IsDilate, IsVertical, IsSparse: Boolean;
+  Radius: LongInt): ISkShader;
+var
+  Made: TSkMorphologyShader;
+begin
+  Made := TSkMorphologyShader.Create;
+  Made.FChildCount := 1;
+  Made.FChildren[0] := Child;
+  if IsDilate then
+    Made.FFlip := 1
+  else
+    Made.FFlip := -1;
+  Made.FDX := Ord(not IsVertical);
+  Made.FDY := Ord(IsVertical);
+  Made.FRadius := Radius;
+  Made.FIsSparse := IsSparse;
+  Result := Made;
+end;
+
+function SkMakeLinearMorphologyShader(const Child: ISkShader; IsDilate, IsVertical: Boolean;
+  Radius: LongInt): ISkShader;
+begin
+  Result := MakeMorphologyShader(Child, IsDilate, IsVertical, False, Radius);
+end;
+
+function SkMakeSparseMorphologyShader(const Child: ISkShader; IsDilate, IsVertical: Boolean;
+  Radius: LongInt): ISkShader;
+begin
+  Result := MakeMorphologyShader(Child, IsDilate, IsVertical, True, Radius);
+end;
+
+procedure TSkConvolutionShader.Shade(Step: TSkEffectStep; out C: TColors);
+var
+  Seen, Sum: TColors;
+  Alphas: TSkLanes;
+  I, J, Column, Row: LongInt;
+  Weight, Scale, Most: Single;
+begin
+  FillChar(Sum, SizeOf(Sum), 0);
+  FillChar(Alphas, SizeOf(Alphas), 0);
+  for Row := 0 to FWhat.Height - 1 do
+    for Column := 0 to FWhat.Width - 1 do
+    begin
+      Weight := FWhat.Kernel[Row * FWhat.Width + Column];
+      Step.EvalNear(0, Column - FWhat.OffsetX, Row - FWhat.OffsetY, Seen);
+      for I := 0 to Step.Count - 1 do
+      begin
+        if not FWhat.WithAlpha then
+        begin
+          if (Row = FWhat.OffsetY) and (Column = FWhat.OffsetX) then
+            Alphas[I] := Seen[3][I];
+          Scale := UnpremulScale(Seen[3][I]);
+          for J := 0 to 2 do
+            Seen[J][I] := Seen[J][I] * Scale;
+        end;
+        for J := 0 to 3 do
+          Sum[J][I] := Sum[J][I] + Single(Seen[J][I] * Weight);
+      end;
+    end;
+  for I := 0 to Step.Count - 1 do
+  begin
+    for J := 0 to 3 do
+      C[J][I] := Single(Sum[J][I] * FWhat.Gain) + FWhat.Bias;
+    if FWhat.WithAlpha then
+      C[3][I] := Clamp01(C[3][I])
+    else
+    begin
+      for J := 0 to 2 do
+        C[J][I] := C[J][I] * Alphas[I];
+      C[3][I] := Alphas[I];
+    end;
+    Most := C[3][I];
+    for J := 0 to 2 do
+      C[J][I] := SkMin(SkMax(C[J][I], 0), Most);
+  end;
+end;
+
+function SkMakeConvolutionShader(const Child: ISkShader; const What: TSkConvolution): ISkShader;
+var
+  Made: TSkConvolutionShader;
+begin
+  Made := TSkConvolutionShader.Create;
+  Made.FChildCount := 1;
+  Made.FChildren[0] := Child;
+  Made.FWhat := What;
+  Result := Made;
+end;
+
+end.

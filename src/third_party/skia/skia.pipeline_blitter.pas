@@ -22,6 +22,8 @@ type
     FColor, FRect, FAntiH, FMask: TSkRasterPipeline;
     FBlendMode: TSkBlendMode;
     FIsMemSet: Boolean;
+    { rounds as Skia does for pixels that say nothing about their colours }
+    FIsPlain: Boolean;
     FMemSetColor: LongWord;
     { what the steps look at while they run }
     FDstMemory, FMaskMemory: PSkMemoryContext;
@@ -41,9 +43,9 @@ type
     procedure BlitAntiV2(X, Y: LongInt; A0, A1: Byte); override;
   end;
 
-{ nil if there is nothing to draw }
+{ nil if there is nothing to draw. HasSpace: Dst says which colours its numbers stand for }
 function SkCreatePipelineBlitter(const Dst: TSkPixmap; const Paint: TSkPaint; const CTM: TSkMatrix;
-  const DevBounds: TSkRect): TSkBlitter; overload;
+  const DevBounds: TSkRect; HasSpace: Boolean): TSkBlitter; overload;
 { takes the colours from pixels, in place of the shader of Paint }
 function SkCreatePipelineBlitter(const Dst: TSkPixmap; const Paint: TSkPaint;
   const Source: TSkMemoryContext; IsOpaque: Boolean): TSkBlitter; overload;
@@ -53,11 +55,12 @@ implementation
 uses skia.shader;
 
 function SkCreatePipelineBlitter(const Dst: TSkPixmap; const Paint: TSkPaint; const CTM: TSkMatrix;
-  const DevBounds: TSkRect): TSkBlitter;
+  const DevBounds: TSkRect; HasSpace: Boolean): TSkBlitter;
 var B: TSkPipelineBlitter; Rec: TSkStageRec; IsOpaque: Boolean; Alpha: PSingle;
 begin
   B := TSkPipelineBlitter.Create(Dst);
   Result := B;
+  B.FIsPlain := not HasSpace and not Paint.Dither and (Dst.Format = kSkN32);
   IsOpaque := Paint.Color.A = 1;
   if Paint.Shader = nil then
   begin
@@ -181,12 +184,17 @@ begin
   begin
     FRect.Extend(FColor);
     FRect.Append(TSkPipelineOp.Clamp01);
-    if FBlendMode <> kSkBlendSrc then
+    if FIsPlain and (FBlendMode = kSkBlendSrcOver) then
+      FRect.Append(TSkPipelineOp.SrcOverN32, FDstMemory)
+    else
     begin
-      FRect.AppendLoadDst(FDst.Format, FDstMemory);
-      FRect.AppendBlendMode(FBlendMode);
+      if FBlendMode <> kSkBlendSrc then
+      begin
+        FRect.AppendLoadDst(FDst.Format, FDstMemory);
+        FRect.AppendBlendMode(FBlendMode);
+      end;
+      FRect.AppendStore(FDst.Format, FDstMemory);
     end;
-    FRect.AppendStore(FDst.Format, FDstMemory);
   end;
   FRect.Run(X, Y, Width, Height);
 end;

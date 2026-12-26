@@ -83,6 +83,8 @@ type
     procedure Contract(const Strut: TPhysicalBoxStrut);
     procedure Inflate(const D: TLayoutUnit);
     function ToRectF: TRectF; inline;
+    { around it, all sides on whole pixels }
+    function ExpandedToPixels: TPhysicalRect;
     property Left: TLayoutUnit read Offset.Left write Offset.Left;
     property Top: TLayoutUnit read Offset.Top write Offset.Top;
     property Width: TLayoutUnit read Size.Width write Size.Width;
@@ -611,6 +613,15 @@ end;
 function TPhysicalRect.ToRectF: TRectF;
 begin
   Result := TRectF.Create(Left.ToFloat, Top.ToFloat, Width.ToFloat, Height.ToFloat);
+end;
+
+function TPhysicalRect.ExpandedToPixels: TPhysicalRect;
+var
+  L, T: TLayoutUnit;
+begin
+  L := LayoutUnit(Left.Floor);
+  T := LayoutUnit(Top.Floor);
+  Result := TPhysicalRect.Create(L, T, LayoutUnit(Right.Ceil) - L, LayoutUnit(Bottom.Ceil) - T);
 end;
 
 class operator TPhysicalRect.Add(const A: TPhysicalRect; const B: TPhysicalOffset): TPhysicalRect;

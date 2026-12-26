@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<title>Filters</title>
+<style>
+body { margin: 10px; font: 14px Arial }
+.box { width: 80px; height: 60px; margin: 10px; float: left; background: linear-gradient(red, blue); border: 3px solid green }
+.round { border-radius: 30px; background: #fc0 }
+.row { clear: left }
+</style>
+<div class="box" style="filter: grayscale(1)"></div>
+<div class="box" style="filter: sepia(.7)"></div>
+<div class="box" style="filter: hue-rotate(90deg)"></div>
+<div class="box" style="filter: opacity(.4)"></div>
+<div class="box" style="filter: contrast(.5) brightness(2)"></div>
+<div class="row">
+<div class="box round" style="filter: blur(3px)"></div>
+<div class="box round" style="filter: drop-shadow(6px 4px 3px rgba(0, 0, 0, .6))">Shadow</div>
+<div class="box round" style="filter: url(#morph)">Thick</div>
+<div class="box round" style="filter: url(#light)"></div>
+<div class="box" style="filter: url(#noise)"></div>
+</div>
+<svg width="300" height="80" style="display: block; clear: left">
+  <filter id="morph"><feMorphology operator="dilate" radius="2"/></filter>
+  <filter id="light"><feGaussianBlur in="SourceAlpha" stdDeviation="4"/>
+    <feDiffuseLighting surfaceScale="5" lighting-color="#cde"><feDistantLight azimuth="45" elevation="50"/></feDiffuseLighting>
+    <feComposite operator="in" in2="SourceGraphic"/></filter>
+  <filter id="noise"><feTurbulence baseFrequency=".05" numOctaves="2" seed="3"/>
+    <feBlend in="SourceGraphic" mode="multiply"/></filter>
+  <filter id="matrix"><feColorMatrix type="matrix" values="0 1 0 0 0  0 0 1 0 0  1 0 0 0 0  0 0 0 1 0"/>
+    <feOffset dx="5" dy="5" result="o"/><feMerge><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  <circle cx="40" cy="40" r="25" fill="#e40" filter="url(#matrix)"/>
+  <text x="90" y="50" font-size="30" filter="url(#matrix)">Filters</text>
+</svg>

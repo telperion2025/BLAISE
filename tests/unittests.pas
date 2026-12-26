@@ -10,8 +10,8 @@ uses
   color_unittest, compression_utils_unittest, counter_style_unittest, css_if_parser_unittest,
   css_math_expression_node_unittest, css_parser_token_stream_unittest, css_parser_unittest,
   css_selector_parser_unittest, css_selector_unittest, css_tokenizer_unittest, css_value_unittest,
-  css_values_unittest, css_variable_parser_unittest, fieldset_layout_algorithm_unittest, flat_tree_unittest,
-  flex_layout_algorithm_unittest, font_description_unittest, grid_layout_algorithm_unittest,
+  css_values_unittest, css_variable_parser_unittest, fieldset_layout_algorithm_unittest, filters_unittest,
+  flat_tree_unittest, flex_layout_algorithm_unittest, font_description_unittest, grid_layout_algorithm_unittest,
   grid_track_collection_unittest, gurl_unittest, harfbuzz_shaper_unittest, harfbuzz_unittest, hash_unittest,
   html5lib_unittest, html_srcset_parser_unittest, html_tokenizer_unittest, icu_brkiter_unittest, icu_ubidi_unittest,
   icu_uchar_unittest, icu_ucnv_unittest, image_decoder_unittest, layout_geometry_unittest, layout_locale_unittest,
@@ -50,6 +50,7 @@ begin
   css_values_unittest.RegisterTests;
   css_variable_parser_unittest.RegisterTests;
   fieldset_layout_algorithm_unittest.RegisterTests;
+  filters_unittest.RegisterTests;
   flat_tree_unittest.RegisterTests;
   flex_layout_algorithm_unittest.RegisterTests;
   font_description_unittest.RegisterTests;

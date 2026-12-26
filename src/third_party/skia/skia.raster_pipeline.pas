@@ -42,6 +42,7 @@ type
     MatrixTranslate, MatrixScaleTranslate, Matrix2x3, MatrixPerspective,
     DecalX, DecalY, DecalXAndY, CheckDecalMask, ClampX1, MirrorX1, RepeatX1, ClampXAndY,
     EvenlySpacedGradient, Gradient, EvenlySpaced2StopGradient, XYToUnitAngle, XYToRadius,
+    SrcOverN32,
     { and these do not }
     UnboundedSetRGB, UnboundedUniformColor, Unpremul, UnpremulPolar, Dither,
     LoadF32, StoreF32, ColorBurn, ColorDodge, SoftLight, Hue, Saturation, Color, Luminosity,
@@ -56,7 +57,9 @@ type
     ApplyVectorMask, XYTo2ptConicalStrip, XYTo2ptConicalFocalOnCircle,
     XYTo2ptConicalWellBehaved, XYTo2ptConicalSmaller, XYTo2ptConicalGreater,
     Mask2ptConicalNaN, Mask2ptConicalDegenerates, Alter2ptConicalCompensateFocal,
-    Alter2ptConicalUnswap);
+    Alter2ptConicalUnswap,
+    { what an object of the kind TSkPipelineStep does }
+    Custom);
 
   TSkLanes = array[0..kSkPipelineWidth - 1] of Single;
   TSkWordLanes = array[0..kSkPipelineWidth - 1] of Word;
@@ -160,16 +163,25 @@ type
     R, G, B, A: PByte;
   end;
 
+  { a step that is not in the list. It belongs to the arena, and is the context of Custom }
+  TSkPipelineStep = class
+  public
+    procedure Run(var S: TSkHighState); virtual; abstract;
+  end;
+
   { memory that lives as long as this }
   TSkPipelineArena = class
   private
     FBlocks: array of Pointer;
     FCount: LongInt;
+    FSteps: array of TSkPipelineStep;
   public
     destructor Destroy; override;
     { all zero }
     function Alloc(Size: SizeInt): Pointer;
     function AllocSingles(Count: LongInt): PSingle;
+    { takes Step over }
+    procedure Own(Step: TSkPipelineStep);
   end;
 
   TSkPipelineStage = record
@@ -190,7 +202,7 @@ type
     FCount: LongInt;
     FProgram: array of TProgramStep;
     FCompiled, FLow: Boolean;
-    procedure Compile;
+    procedure Compile(IsExact: Boolean = False);
   public
     Arena: TSkPipelineArena;
     constructor Create(AnArena: TSkPipelineArena);
@@ -208,6 +220,8 @@ type
     procedure AppendLoadDst(Format: TSkPixelFormat; Context: PSkMemoryContext);
     procedure AppendStore(Format: TSkPixelFormat; Context: PSkMemoryContext);
     procedure Run(X, Y, Width, Height: LongInt);
+    { only on what is in S, and exactly }
+    procedure RunOn(var S: TSkHighState);
     { with whole numbers }
     function IsLow: Boolean;
   end;
@@ -222,6 +236,7 @@ destructor TSkPipelineArena.Destroy;
 var I: LongInt;
 begin
   for I := 0 to FCount - 1 do FreeMem(FBlocks[I]);
+  for I := 0 to High(FSteps) do FSteps[I].Free;
   inherited;
 end;
 
@@ -236,6 +251,12 @@ end;
 function TSkPipelineArena.AllocSingles(Count: LongInt): PSingle;
 begin
   Result := Alloc(SizeInt(Count) * SizeOf(Single));
+end;
+
+procedure TSkPipelineArena.Own(Step: TSkPipelineStep);
+begin
+  SetLength(FSteps, Length(FSteps) + 1);
+  FSteps[High(FSteps)] := Step;
 end;
 
 { ---- TSkRasterPipeline -------------------------------------------------------------- }
@@ -391,11 +412,11 @@ begin
   else Append(TSkPipelineOp.StoreN32, Context);
 end;
 
-procedure TSkRasterPipeline.Compile;
+procedure TSkRasterPipeline.Compile(IsExact: Boolean);
 var I: LongInt;
 begin
   FCompiled := True;
-  FLow := True;
+  FLow := not IsExact;
   for I := 0 to FCount - 1 do
     if not Assigned(SkLowStage(FStages[I].Op)) then FLow := False;
   FProgram := nil;
@@ -406,6 +427,13 @@ begin
     if FLow then FProgram[I].Low := SkLowStage(FStages[I].Op)
     else FProgram[I].High := SkHighStage(FStages[I].Op);
   end;
+end;
+
+procedure TSkRasterPipeline.RunOn(var S: TSkHighState);
+var I: LongInt;
+begin
+  if not FCompiled or FLow then Compile(True);
+  for I := 0 to FCount - 1 do FProgram[I].High(S, FProgram[I].Context);
 end;
 
 function TSkRasterPipeline.IsLow: Boolean;

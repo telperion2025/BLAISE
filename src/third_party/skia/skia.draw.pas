@@ -27,14 +27,14 @@ type
       const Paint: TSkPaint): Boolean;
     procedure DrawRectWith(const R: TSkRect; const Paint: TSkPaint; PaintMatrix: PSkMatrix;
       const Shown: TSkRect);
-    procedure DrawBitmap(const Image: ISkImage; const Matrix: TSkMatrix; const Shown: TSkRect;
-      const Sampling: TSkSampling; const Paint: TSkPaint);
     procedure DrawDashedLine(const A, B: TSkPoint; const Paint: TSkPaint);
   public
     Dst: TSkPixmap;
     CTM: TSkMatrix;
     Clip: PSkRasterClip;
     MaskMode: TSkMaskMode;
+    { Dst does not say which colours its numbers stand for }
+    HasNoSpace: Boolean;
     class operator Initialize(var D: TSkDraw);
     { to be freed by the caller }
     function CreateBlitter(const Paint: TSkPaint): TSkBlitter;
@@ -47,6 +47,9 @@ type
       at the edges, even where pixels are mixed. Only alpha of Paint counts }
     procedure DrawImageRect(const Image: ISkImage; const Src, R: TSkRect;
       const Sampling: TSkSampling; const Paint: TSkPaint; IsStrict: Boolean);
+    { all of Image; what Shown says is to be as large as it }
+    procedure DrawBitmap(const Image: ISkImage; const Matrix: TSkMatrix; const Shown: TSkRect;
+      const Sampling: TSkSampling; const Paint: TSkPaint);
     { all of Image, pixel by pixel, whatever CTM is. X and Y are pixels of the device }
     procedure DrawLayer(const Image: ISkImage; X, Y: LongInt; const Paint: TSkPaint);
   end;
@@ -118,7 +121,7 @@ begin
     end
     else if FitsInBytes(P.Color) then
       Exit(SkCreateColorBlitter(Draw.Dst, P.Color.ToSkColor));
-  Result := SkCreatePipelineBlitter(Draw.Dst, P, Draw.CTM, DevBounds);
+  Result := SkCreatePipelineBlitter(Draw.Dst, P, Draw.CTM, DevBounds, not Draw.HasNoSpace);
   if Result = nil then
     Result := TSkNullBlitter.Create;
 end;
@@ -244,6 +247,7 @@ class operator TSkDraw.Initialize(var D: TSkDraw);
 begin
   D.Clip := nil;
   D.MaskMode := kSkNoMask;
+  D.HasNoSpace := False;
 end;
 
 function TSkDraw.CreateBlitter(const Paint: TSkPaint): TSkBlitter;

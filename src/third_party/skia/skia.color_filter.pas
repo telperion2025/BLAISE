@@ -22,6 +22,8 @@ type
     { adds the steps for colours multiplied by alpha, which stay so }
     procedure AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean);
     function IsAlphaUnchanged: Boolean;
+    { it does no more than draw a colour on what is there, and so }
+    function IsBlend(out Mode: TSkBlendMode): Boolean;
   end;
 
   { four rows of what to take of red, green, blue, alpha and 1 }
@@ -54,6 +56,7 @@ type
   public
     procedure AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean); virtual; abstract;
     function IsAlphaUnchanged: Boolean; virtual;
+    function IsBlend(out Mode: TSkBlendMode): Boolean; virtual;
   end;
 
   TSkBlendColorFilter = class(TSkColorFilter)
@@ -63,6 +66,7 @@ type
   public
     procedure AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean); override;
     function IsAlphaUnchanged: Boolean; override;
+    function IsBlend(out Mode: TSkBlendMode): Boolean; override;
   end;
 
   TSkMatrixColorFilter = class(TSkColorFilter)
@@ -105,6 +109,18 @@ type
 function TSkColorFilter.IsAlphaUnchanged: Boolean;
 begin
   Result := False;
+end;
+
+function TSkColorFilter.IsBlend(out Mode: TSkBlendMode): Boolean;
+begin
+  Mode := kSkBlendSrcOver;
+  Result := False;
+end;
+
+function TSkBlendColorFilter.IsBlend(out Mode: TSkBlendMode): Boolean;
+begin
+  Mode := FMode;
+  Result := True;
 end;
 
 { ---- another colour drawn on them -------------------------------------------------- }

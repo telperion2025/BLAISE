@@ -486,6 +486,10 @@ var
 begin
   Names := WillChange;
   if (Names = nil) or IsWordValue(Names, Kw.kAuto) then Exit(False);
+  { a shorthand stands for all that it sets }
+  if (Name = 'mask-image') and HasWillChange('mask') then Exit(True);
+  if (Name = '-webkit-mask-box-image-source') and HasWillChange('-webkit-mask-box-image') then Exit(True);
+  if ((Name = 'offset-path') or (Name = 'offset-position')) and HasWillChange('offset') then Exit(True);
   if Names is TCSSValueList then
   begin
     for I := 0 to TCSSValueList(Names).Count - 1 do

@@ -5,7 +5,7 @@
   - The trees are made anew for each picture of the page, so there is nothing to compare with the last ones. Nodes that
     would change nothing are left out.
   - Nothing is animated or scrolled, and there are no transitions between views.
-  - Not here yet: filters, reflections and backdrop-filter. }
+  - An effect that is there only for a layer of its own is made if a backdrop-filter in it needs one. }
 unit blink.paint_property_builder;
 
 {$mode delphi}{$H+}
@@ -32,7 +32,8 @@ uses
   blink.css_value, blink.css_values, blink.css_primitive_value, blink.dom,
   blink.fill_layer, blink.qualified_name, blink.form_state, blink.float_rounded_rect,
   blink.layout_style, blink.layout_unit, blink.length, blink.length_functions,
-  blink.box_border_painter, blink.paint_layer, blink.sticky_position, blink.style_transform;
+  blink.box_border_painter, blink.compositor_filter_operations, blink.filter_effect_builder, blink.paint_layer,
+  blink.sticky_position, blink.style_transform, blink.visual_overflow;
 
 type
   Kw = TCSSValueID;
@@ -65,6 +66,8 @@ type
     { clip-path leaves no more than this, and only a mask can do it }
     FNeedsClipPathMask: Boolean;
     FClipPathBounds: TRectF;
+    { what is in a clipPath has no filters }
+    FIsInClipper: Boolean;
     function Size: TPhysicalSize;
     function SizeInFloats: TSizeF;
     function HasTransform: Boolean;
@@ -80,7 +83,10 @@ type
     function LinesBox: TPhysicalRect;
     function MaskBounds(out Bounds: TRectF): Boolean;
     function CanUseCurrentClip: Boolean;
+    procedure UseBackdropFilter;
     procedure UpdateEffect;
+    function FiltersOfBox(out Reach: TRect): ICompositorFilters;
+    procedure UpdateFilter;
     procedure AddClip(const LayoutRect: TRectF; const PaintRect: TFloatRoundedRect);
     procedure UpdateCssClip;
     function NeedsOverflowClip: Boolean;
@@ -253,9 +259,11 @@ end;
 function TPropertyBuilder.NeedsOffsetTranslation: Boolean;
 begin
   Result := (FObject is TLayoutView) or NeedsIsolation or HasTransform or NeedsStickyTransform
-    or (FObject is TLayoutSVGRoot) or (FData.Layer <> nil) and (HasReflection(FStyle) or FStyle.HasBackdropFilter)
+    or (FObject is TLayoutSVGRoot) or (FData.Layer <> nil) and (HasReflection(FStyle) or FStyle.HasBackdropFilter
+    or HasReferenceFilter(FStyle))
     or (FStyle.BackfaceVisibility = Kw.kHidden) and (FObject.IsBox or (FData.Layer <> nil))
-    or FObject.IsBox and FStyle.HasWillChange('transform');
+    or FObject.IsBox and (FStyle.HasWillChange('transform')
+    or (FStyle.Position = Kw.kFixed) and (FObject.Container is TLayoutView));
 end;
 
 { a box that is moved as a whole starts at a whole pixel. What is left over goes on to those in it, unless they are
@@ -476,6 +484,14 @@ begin
   end
   else if (FData.Layer = nil) or not FData.Layer.IsStackingContext then
     Exit(False);
+  { behind something in it is only what it has drawn itself }
+  if (FData.Layer <> nil) and FData.Layer.HasBackdropFilterDescendant and ((FData.ClipPathClip <> nil)
+    or FStyle.HasWillChange('opacity') or FStyle.HasWillChange('filter') or FStyle.HasWillChange('backdrop-filter')
+    or FStyle.HasWillChange('mix-blend-mode') or FStyle.HasWillChange('clip-path') or
+      FStyle.HasWillChange('mask-image')) then
+    Exit(True);
+  if (FData.Layer <> nil) and (FStyle.BackdropFilter is TCSSValueList) then
+    Exit(True);
   Result := (FData.Layer <> nil) and FData.Layer.HasNonIsolatedDescendantWithBlendMode
     or (FStyle.MixBlendMode <> Kw.kNormal) or (FStyle.Opacity <> 1) or HasMask(FStyle);
 end;
@@ -524,6 +540,31 @@ begin
   Result := not IsCutOffOtherwise(FData.Layer.AbsoluteContainer) and not IsCutOffOtherwise(FData.Layer.FixedContainer);
 end;
 
+procedure TPropertyBuilder.UseBackdropFilter;
+var
+  Box: TPhysicalRect;
+  Viewport: TSizeF;
+  Filters: ICompositorFilters;
+  Path: TSkPathBuilder;
+begin
+  if (FData.Layer = nil) or not (FStyle.BackdropFilter is TCSSValueList) then
+    Exit;
+  { there is a node that moves the corner here }
+  Box := TPhysicalRect.Create(Default(TPhysicalOffset), Size);
+  Viewport := SizeInFloats;
+  if FData.Fragment = nil then
+  begin
+    Box := LinesBox;
+    Viewport := Box.ToRectF.Size;
+  end;
+  Filters := BuildBackdropFilters(FObject, Box.ToRectF, Viewport, FImages, FTrees);
+  if Filters.Count = 0 then
+    Exit;
+  Path.AddRRect(SnappedRoundedBorderWithOutsets(FStyle, Box, Default(TPhysicalBoxStrut)).ToSkRRect);
+  FData.Effect.BackdropFilters := Filters;
+  FData.Effect.BackdropBounds := Path.Detach;
+end;
+
 procedure TPropertyBuilder.UpdateEffect;
 var
   OutputClip, Before: TClipNode;
@@ -541,6 +582,10 @@ begin
   FData.Effect := FTrees.Own(TEffectNode.Create(FContext.Effect, FContext.Current.Transform, OutputClip,
     FStyle.Opacity, BlendModeOf(FStyle.MixBlendMode)));
   FContext.Effect := FData.Effect;
+  UseBackdropFilter;
+  { Chromium's compositor counts in whole steps }
+  if (FData.Layer <> nil) and FData.Layer.HasBackdropFilterDescendant then
+    FData.Effect.Opacity := Trunc(FStyle.Opacity * 255) / 255;
   if not IsMasked and not FNeedsClipPathMask then
     Exit;
   Combined := FClipPathBounds;
@@ -561,6 +606,56 @@ begin
   if FNeedsClipPathMask then
     FData.ClipPathMask := FTrees.Own(TEffectNode.Create(Last, FContext.Current.Transform, Before, 1, kSkBlendDstIn));
   UseClip(FData.MaskClip);
+end;
+
+{ Reach: what they leave of all that is drawn with the box }
+function TPropertyBuilder.FiltersOfBox(out Reach: TRect): ICompositorFilters;
+var
+  Box: TRectF;
+  Viewport: TSizeF;
+begin
+  Box := TRectF.Create(0, 0, 0, 0);
+  if HasFilterThatMovesPixels(FStyle) then
+    Box := VisualOverflowOfLayer(FData.Layer).ToRectF;
+  Viewport := SizeInFloats;
+  if FData.Fragment = nil then
+    Viewport := LinesBox.ToRectF.Size;
+  Result := BuildFiltersOfBox(FObject, Box, not IsInSVG, Viewport, FData.Fragment, FContext.Current.Offset, FImages,
+    FTrees);
+  Reach := Result.MapRect(gfx.geometry.ToEnclosingRect(Box));
+end;
+
+procedure TPropertyBuilder.UpdateFilter;
+var
+  Filters: ICompositorFilters;
+  Reach: TRect;
+begin
+  if FData.Layer <> nil then
+  begin
+    if not FStyle.HasFilter and not HasReflection(FStyle) then
+      Exit;
+    Filters := FiltersOfBox(Reach);
+  end
+  else
+  begin
+    if not IsInSVG or not FStyle.HasFilter or FIsInClipper then
+      Exit;
+    Filters := BuildFiltersInSVG(FObject, FImages, FTrees);
+    Reach := Filters.MapRect(gfx.geometry.ToEnclosingRect(FObject.SVG.DecoratedBox));
+  end;
+  FData.Filter := FTrees.Own(TEffectNode.Create(FContext.Effect, FContext.Current.Transform, FContext.Current.Clip, 1,
+    kSkBlendSrcOver));
+  FContext.Effect := FData.Filter;
+  if Filters.Count = 0 then
+    Exit;
+  FData.Filter.Filters := Filters;
+  FData.Filter.FilterReach := Reach;
+  if not Filters.MovesPixels then
+    Exit;
+  FData.FilterClip := FTrees.Own(TClipNode.Create(FContext.Current.Clip, FContext.Current.Transform,
+    TRectF.Create(InfiniteIntRect), TFloatRoundedRect.Create(InfiniteIntRect)));
+  FData.FilterClip.MovingFilter := FData.Filter;
+  FContext.Current.Clip := FData.FilterClip;
 end;
 
 procedure TPropertyBuilder.AddClip(const LayoutRect: TRectF; const PaintRect: TFloatRoundedRect);
@@ -765,7 +860,11 @@ procedure TPropertyBuilder.Build(AnObject: TLayoutObject; const Context: TContex
 var
   Child: TLayoutObject;
   ForChildren: TContext;
+  WasInClipper: Boolean;
 begin
+  WasInClipper := FIsInClipper;
+  if (AnObject.SVG <> nil) and (AnObject.SVG.Kind = TSVGKind.kClipper) then
+    FIsInClipper := True;
   FObject := AnObject;
   FStyle := AnObject.Style;
   FData := PaintOf(AnObject);
@@ -792,6 +891,7 @@ begin
     UpdateClipPath;
     UpdateEffect;
     UpdateCssClip;
+    UpdateFilter;
     FData.PaintOffset := FContext.Current.Offset;
     FData.State := TPropertyState.Create(FContext.Current.Transform, FContext.Current.Clip, FContext.Effect);
     FContext.CanInheritBackface := FContext.Flattens;
@@ -818,6 +918,7 @@ begin
       Build(Child, ForChildren);
     Child := Child.NextSibling;
   end;
+  FIsInClipper := WasInClipper;
 end;
 
 procedure BuildPaintProperties(View: TLayoutView; Images: TImageLoader; Trees: TPropertyTrees);

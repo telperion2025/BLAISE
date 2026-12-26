@@ -31,7 +31,7 @@ uses
   blink.layout_geometry, blink.layout_style, blink.layout_unit, blink.nine_piece_image_painter, blink.outline_painter,
   blink.paint_layer, blink.paint_property_builder, blink.paint_property_nodes, blink.computed_style_constants,
   blink.replaced_painter, blink.scrollable_overflow, blink.svg_layout, blink.svg_layout_data, blink.svg_painter,
-  blink.text_direction, blink.text_painter, blink.theme_painter;
+  blink.text_direction, blink.text_painter, blink.theme_painter, blink.visual_overflow;
 
 type
   Kw = TCSSValueID;
@@ -85,10 +85,6 @@ type
     procedure PaintFloatingItems(Container: TPhysicalBoxFragment; First, Next: LongInt; Phase: TPaintPhase);
     procedure PaintCaretOf(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
     procedure PaintResizerOf(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
-    procedure AddOutlineRects(var Rects: TOutlineRects; Fragment: TPhysicalBoxFragment;
-      const Offset: TPhysicalOffset; IsAuto: Boolean);
-    procedure AddOutlineRectsOfItems(var Rects: TOutlineRects; Container: TPhysicalBoxFragment; First, Last: LongInt;
-      const Offset: TPhysicalOffset; IsAuto: Boolean; WithText: Boolean = True);
     procedure PaintOutlineOf(const Rects: TOutlineRects; Style: TComputedStyle);
 
     procedure PaintViewBackground(Fragment: TPhysicalBoxFragment);
@@ -753,97 +749,12 @@ begin
   EndItem(BoxVisualRect(Piece.Rect, Style));
 end;
 
-{ a control shows nothing of what does not fit into it }
-function HasControlClip(AnObject: TLayoutObject): Boolean;
-var
-  Element: TElement;
-begin
-  if not (AnObject.Node is TElement) then
-    Exit(False);
-  Element := TElement(AnObject.Node);
-  Result := IsTextField(Element) or (AnObject.Style.EffectiveAppearance = TAppearance.kMenulist)
-    or (Element.HTMLTag = kInputTag) and (GetInputType(Element) in [TInputType.kButton, TInputType.kSubmit,
-    TInputType.kReset]);
-end;
-
-{ IsAuto: what is in it and does not fit into it counts too }
-procedure TPagePainter.AddOutlineRects(var Rects: TOutlineRects; Fragment: TPhysicalBoxFragment;
-  const Offset: TPhysicalOffset; IsAuto: Boolean);
-var
-  I: LongInt;
-  Child: TPhysicalFragment;
-begin
-  if not Fragment.LayoutObject.IsAnonymousBlockFlow then
-    Insert(TPhysicalRect.Create(Offset, Fragment.Size), Rects, Length(Rects));
-  if not IsAuto or (Fragment.Style.OverflowX <> Kw.kVisible) or (Fragment.Style.OverflowY <> Kw.kVisible)
-    or HasControlClip(Fragment.LayoutObject) then
-    Exit;
-  if Fragment.Items <> nil then
-  begin
-    AddOutlineRectsOfItems(Rects, Fragment, 0, High(Fragment.Items.Items), Offset, True);
-    Exit;
-  end;
-  for I := 0 to High(Fragment.Children) do
-  begin
-    Child := Fragment.Children[I].Fragment;
-    if Child.IsBox and not Child.IsOutOfFlow and not Child.LayoutObject.IsListMarker then
-      AddOutlineRects(Rects, TPhysicalBoxFragment(Child), Offset + Fragment.Children[I].Offset, True);
-  end;
-end;
-
-{ not of inline boxes, but of what stands in them }
-procedure TPagePainter.AddOutlineRectsOfItems(var Rects: TOutlineRects; Container: TPhysicalBoxFragment; First,
-  Last: LongInt; const Offset: TPhysicalOffset; IsAuto, WithText: Boolean);
-var
-  I: LongInt;
-  Item: TFragmentItem;
-begin
-  I := First;
-  while I <= Last do
-  begin
-    Item := Container.Items.Items[I];
-    Inc(I);
-    { an inline box in another one: only what is no text }
-    if (Item.Box <> nil) and (Item.Box.BoxType = TBoxType.kInlineBox) then
-    begin
-      AddOutlineRectsOfItems(Rects, Container, I, I + Item.DescendantsCount - 2, Offset, IsAuto, False);
-      I := I - 1 + Item.DescendantsCount;
-    end
-    else if (Item.ItemType = TFragmentItemType.kText) and IsAuto and WithText then
-      Insert(Item.Rect + Offset, Rects, Length(Rects))
-    else if Item.Box <> nil then
-    begin
-      if not Item.LayoutObject.IsListMarker then
-        AddOutlineRects(Rects, Item.Box, Offset + Item.Rect.Offset, IsAuto);
-      I := I - 1 + Item.DescendantsCount;
-    end;
-  end;
-end;
-
 { around all pieces at once, and what stands in them }
 procedure TPagePainter.PaintInlineOutline(Container: TPhysicalBoxFragment; Index: LongInt;
   const Offset: TPhysicalOffset);
-var
-  Items: TArray<TFragmentItem>;
-  I: LongInt;
-  Rects: TOutlineRects;
-
 begin
-  Items := Container.Items.Items;
-  for I := 0 to Index - 1 do
-    if (Items[I].LayoutObject = Items[Index].LayoutObject) and (Items[I].Box <> nil) then
-      Exit;
-  Rects := nil;
-  for I := Index to High(Items) do
-  begin
-    if (Items[I].LayoutObject <> Items[Index].LayoutObject) or (Items[I].Box = nil) then
-      Continue;
-    if ((Items[I].Rect.Width <> 0) or (Items[I].Rect.Height <> 0)) and not Items[I].Box.IsOpaque then
-      Insert(Items[I].Rect + Offset, Rects, Length(Rects));
-    AddOutlineRectsOfItems(Rects, Container, I + 1, I + Items[I].DescendantsCount - 1, Offset,
-      Items[Index].Style.OutlineStyleIsAuto);
-  end;
-  PaintOutlineOf(Rects, Items[Index].Style);
+  if IsFirstPiece(Container, Index) then
+    PaintOutlineOf(OutlineRectsOfInline(Container, Index, Offset), Container.Items.Items[Index].Style);
 end;
 
 { --- floats }
@@ -1060,6 +971,9 @@ begin
   Own := Data.State;
   FArtifact.State := Own;
   FArtifact.ForceNewChunk;
+  if (Data.Filter <> nil) and Data.Filter.HasReferenceFilter
+    or (Data.Effect <> nil) and (Data.Effect.BackdropFilters <> nil) then
+    FArtifact.EnsureChunk;
   PaintLayerInPhase(Layer, kSelfBlockBackgroundPhase);
   for I := 0 to High(Layer.Negative) do
     PaintLayer(Layer.Negative[I]);

@@ -31,6 +31,7 @@ type
     class function Make(AFilter: TSkFilterMode; AMipmap: TSkMipmapMode = kSkMipmapNone): TSkSampling; static;
     class function MakeCubic(AB, AC: Single): TSkSampling; static;
     function IsNearest: Boolean;
+    class operator Equal(const X, Y: TSkSampling): Boolean;
   end;
 
   ISkImage = interface
@@ -92,6 +93,12 @@ begin
   Result.IsCubic := True;
   Result.B := AB;
   Result.C := AC;
+end;
+
+class operator TSkSampling.Equal(const X, Y: TSkSampling): Boolean;
+begin
+  Result := (X.Filter = Y.Filter) and (X.Mipmap = Y.Mipmap) and (X.IsCubic = Y.IsCubic) and
+    (not X.IsCubic or (X.B = Y.B) and (X.C = Y.C));
 end;
 
 function TSkSampling.IsNearest: Boolean;

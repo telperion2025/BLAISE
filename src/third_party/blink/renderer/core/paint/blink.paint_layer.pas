@@ -40,9 +40,11 @@ type
     { without its own properties transform, rotate and so on }
     TransformBefore: TTransformNode;
     { nil if there is none }
-    Effect, Mask, ClipPathMask: TEffectNode;
+    Effect, Filter, Mask, ClipPathMask: TEffectNode;
     { how much the masks can leave, and what clip-path leaves without a mask }
     MaskClip, ClipPathClip: TClipNode;
+    { cuts off nothing, but what is in it is moved by Filter }
+    FilterClip: TClipNode;
     { only of something in an svg: how it is moved, and what cuts off its content }
     Transform: TTransformNode;
     OverflowClip: TClipNode;
@@ -454,7 +456,7 @@ begin
   else
     HasLayer := (AParent = nil)
       or AnObject.IsBox and (IsStacked(AnObject) or (Style.BackfaceVisibility = Kw.kHidden))
-      or AnObject.IsLayoutInline and (IsStackingContext(AnObject) or (Style.Position <> Kw.kStatic));
+      or AnObject.IsLayoutInline and (HasGroupingProperty(Style) or (Style.Position <> Kw.kStatic));
   if HasLayer then
   begin
     Layer := TPaintLayer.Create;

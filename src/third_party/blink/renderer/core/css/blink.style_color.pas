@@ -42,6 +42,8 @@ function ComputeColor(Value: TCSSValue; const Context: TColorContext): TCSSValue
 { of what ComputeColor gives }
 function ResolveColor(Value: TCSSValue; const CurrentColor: TColor): TColor;
 function IsCurrentColor(Value: TCSSValue): Boolean;
+{ or is it made from that }
+function DependsOnCurrentColor(Value: TCSSValue): Boolean;
 
 implementation
 
@@ -60,6 +62,19 @@ end;
 function IsCurrentColor(Value: TCSSValue): Boolean;
 begin
   Result := (Value is TCSSIdentifierValue) and (TCSSIdentifierValue(Value).ValueID = Kw.kCurrentcolor);
+end;
+
+function DependsOnCurrentColor(Value: TCSSValue): Boolean;
+begin
+  if Value is TCSSColorMixValue then
+    Result := DependsOnCurrentColor(TCSSColorMixValue(Value).Color1) or
+      DependsOnCurrentColor(TCSSColorMixValue(Value).Color2)
+  else if Value is TCSSRelativeColorValue then
+    Result := DependsOnCurrentColor(TCSSRelativeColorValue(Value).OriginColor)
+  else if Value is TCSSContrastColorValue then
+    Result := DependsOnCurrentColor(TCSSContrastColorValue(Value).Color)
+  else
+    Result := IsCurrentColor(Value);
 end;
 
 function SystemColor(Word: TCSSValueID; IsDark: Boolean): TRGBA32;

@@ -18,6 +18,8 @@ type
 
 { a pixel that is covered in part can be drawn as one that shines through }
 function SkBlendSupportsCoverageAsAlpha(Mode: TSkBlendMode): Boolean;
+{ it changes what is there even where nothing is drawn }
+function SkBlendAffectsTransparentBlack(Mode: TSkBlendMode): Boolean;
 
 implementation
 
@@ -25,6 +27,12 @@ function SkBlendSupportsCoverageAsAlpha(Mode: TSkBlendMode): Boolean;
 begin
   Result := Mode in [kSkBlendDst, kSkBlendDstOver, kSkBlendPlus, kSkBlendDstOut, kSkBlendSrcATop,
     kSkBlendSrcOver, kSkBlendXor];
+end;
+
+function SkBlendAffectsTransparentBlack(Mode: TSkBlendMode): Boolean;
+begin
+  Result := Mode in [kSkBlendClear, kSkBlendSrc, kSkBlendSrcIn, kSkBlendDstIn, kSkBlendSrcOut,
+    kSkBlendDstATop, kSkBlendModulate];
 end;
 
 end.

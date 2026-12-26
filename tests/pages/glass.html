@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en">
+<title>Filters of what lies behind a box</title>
+<style>
+body { margin: 10px; font: 14px Arial }
+.behind { position: absolute; left: 20px; top: 40px; width: 400px; height: 80px;
+  background: repeating-linear-gradient(90deg, #06c 0 20px, #fff 20px 40px) }
+.glass { position: absolute; top: 50px; width: 90px; height: 60px }
+</style>
+<p>Stripes under glass.</p>
+<div class="behind"></div>
+<div class="glass" style="left: 30px; backdrop-filter: invert(1)"></div>
+<div class="glass" style="left: 140px; backdrop-filter: grayscale(1); border-radius: 20px"></div>
+<div class="glass" style="left: 250px; backdrop-filter: blur(6px)"></div>

@@ -25,7 +25,9 @@ function IsTextVisible(Item: TFragmentItem): Boolean;
 { where the text at ItemIndex is. ParentOffset: of the line or the inline box that it is in. Both are in Container, and
   PaintOffset is that of Container }
 function TextRectOf(Item: TFragmentItem; const ParentOffset, PaintOffset: TPhysicalOffset): TPhysicalRect;
-{ letters may reach out of their rectangle }
+{ letters may reach out of their rectangle, which is as large as Size: how far, from its corner }
+function TextInkOverflow(Container: TPhysicalBoxFragment; ItemIndex: LongInt; const Size: TPhysicalSize): TPhysicalRect;
+{ the same around Rect, in whole pixels }
 function TextVisualRect(Container: TPhysicalBoxFragment; ItemIndex: LongInt; const Rect: TPhysicalRect): TRect;
 { IsTextClip: only the shape is wanted, in black }
 procedure PaintText(Context: TPaintRecorder; Container: TPhysicalBoxFragment; ItemIndex: LongInt;
@@ -88,7 +90,7 @@ begin
     Ink.Expand(TPhysicalBoxStrut.Create(Top, Right, Bottom, Left));
 end;
 
-function TextVisualRect(Container: TPhysicalBoxFragment; ItemIndex: LongInt; const Rect: TPhysicalRect): TRect;
+function TextInkOverflow(Container: TPhysicalBoxFragment; ItemIndex: LongInt; const Size: TPhysicalSize): TPhysicalRect;
 var
   Item: TFragmentItem;
   Style: TComputedStyle;
@@ -130,10 +132,14 @@ begin
     ExpandForShadow(Ink, Around, Style.GetWritingMode);
   end;
   Ink := TWritingModeConverter.Create(TWritingDirectionMode.Create(Style.GetWritingMode, TTextDirection.kLtr),
-    Rect.Size).ToPhysical(TLogicalRect.Create(Ink.Offset.Left, Ink.Offset.Top, Ink.Size.Width, Ink.Size.Height));
-  Ink.Unite(TPhysicalRect.Create(TPhysicalOffset.Create(LayoutUnit(0), LayoutUnit(0)), Rect.Size));
-  Ink.Offset := Ink.Offset + Rect.Offset;
-  Result := ToEnclosingRect(Ink);
+    Size).ToPhysical(TLogicalRect.Create(Ink.Offset.Left, Ink.Offset.Top, Ink.Size.Width, Ink.Size.Height));
+  Ink.Unite(TPhysicalRect.Create(TPhysicalOffset.Create(LayoutUnit(0), LayoutUnit(0)), Size));
+  Result := Ink;
+end;
+
+function TextVisualRect(Container: TPhysicalBoxFragment; ItemIndex: LongInt; const Rect: TPhysicalRect): TRect;
+begin
+  Result := ToEnclosingRect(TextInkOverflow(Container, ItemIndex, Rect.Size) + Rect.Offset);
 end;
 
 { --- marks of lists }

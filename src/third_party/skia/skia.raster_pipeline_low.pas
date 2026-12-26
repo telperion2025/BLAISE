@@ -483,6 +483,22 @@ begin
   end;
 end;
 
+{ onto the pixels themselves, in one step. It rounds in another way }
+procedure SrcOverN32(var S: TSkLowState; Context: Pointer);
+var I: LongInt; Rest: LongWord;
+begin
+  LoadN32Dst(S, Context);
+  for I := 0 to S.Count - 1 do
+  begin
+    Rest := Inv(S.A[I]);
+    S.R[I] := S.R[I] + Div255(S.DR[I] * Rest);
+    S.G[I] := S.G[I] + Div255(S.DG[I] * Rest);
+    S.B[I] := S.B[I] + Div255(S.DB[I] * Rest);
+    S.A[I] := S.A[I] + Div255(S.DA[I] * Rest);
+  end;
+  StoreN32(S, Context);
+end;
+
 function SrcATopOf(S, D, SA, DA: LongWord): Word;
 begin
   Result := Div255(S * DA + D * Inv(SA));
@@ -871,7 +887,7 @@ end;
 { ---- the table --------------------------------------------------------------------- }
 
 const
-  kLastLow = TSkPipelineOp.XYToRadius;
+  kLastLow = TSkPipelineOp.SrcOverN32;
   kStages: array[TSkPipelineOp.MoveSrcDst..kLastLow] of TSkLowStage = (
     @MoveSrcDst, @MoveDstSrc, @SwapSrcDst, @StageClamp01, @ClampA01, @ClampGamut, @Premul,
     @ForceOpaque, @SetRGB, @BlackColor, @WhiteColor, @UniformColor, @SeedShader, @LoadA8,
@@ -882,7 +898,8 @@ const
     @Difference, @Exclusion, @HardLight, @Lighten, @Overlay, @MatrixTranslate,
     @MatrixScaleTranslate, @Matrix2x3, @MatrixPerspective, @DecalX, @DecalY, @DecalXAndY,
     @CheckDecalMask, @ClampX1, @MirrorX1, @RepeatX1, @ClampXAndY, @EvenlySpacedGradient,
-    @Gradient, @EvenlySpaced2StopGradient, @XYToUnitAngle, @XYToRadius
+    @Gradient, @EvenlySpaced2StopGradient, @XYToUnitAngle, @XYToRadius,
+    @SrcOverN32
   );
 
 function SkLowStage(Op: TSkPipelineOp): TSkLowStage;

@@ -44,6 +44,9 @@ function SVGLengthOf(const Length: TLength; Style: TComputedStyle; Whole: Single
 { of an attribute }
 function SVGAttributeLength(AnObject: TLayoutObject; Element: TElement; const Text: UnicodeString;
   Default: TCSSPrimitiveValue; Mode: TSVGLengthMode; const Viewport: TSizeF): Single;
+{ of something in View that may not be laid out }
+function SVGLengthInView(View: TLayoutView; Style: TComputedStyle; Value: TCSSPrimitiveValue; Mode: TSVGLengthMode;
+  const Viewport: TSizeF): Single;
 { the property transform and those with it, for this object. Box: what it is relative to, or nil for finding it out }
 function TransformOfStyle(AnObject: TLayoutObject): TAffineTransform;
 { the element that url() names, or nil. Then it is a resource of this kind }
@@ -58,6 +61,8 @@ function ElementOfHref(View: TLayoutView; const Href: UnicodeString; out Found: 
 function ElementOfAddress(const Address: TGURL; var View: TLayoutView): TElement;
 { the layers of mask, those with a mask in another file too }
 function MaskLayersFor(AnObject: TLayoutObject; Images: TImageLoader): TFillLayers;
+{ what url() names for Asker. View becomes the one that it is in }
+function ElementOfUrlValue(Value: TCSSValue; Asker: TLayoutObject; out View: TLayoutView): TElement;
 { of something with url(#name) or #name }
 function ElementOfReference(Document: TDocument; const Url: UnicodeString): TElement;
 { a gradient or a pattern, and those that it names one after the other. They say what it leaves out }
@@ -174,22 +179,27 @@ begin
   Result := TPointF.Create(SVGLengthOf(X, Style, Viewport.Width), SVGLengthOf(Y, Style, Viewport.Height));
 end;
 
-function SVGAttributeLength(AnObject: TLayoutObject; Element: TElement; const Text: UnicodeString;
-  Default: TCSSPrimitiveValue; Mode: TSVGLengthMode; const Viewport: TSizeF): Single;
+function SVGLengthInView(View: TLayoutView; Style: TComputedStyle; Value: TCSSPrimitiveValue; Mode: TSVGLengthMode;
+  const Viewport: TSizeF): Single;
 var
   Context: TSVGLengthContext;
   Root: TElement;
   RootStyle: TComputedStyle;
 begin
   RootStyle := nil;
-  Root := AnObject.View.Document.DocumentElement;
+  Root := View.Document.DocumentElement;
   if Root <> nil then
     RootStyle := TComputedStyle(Root.Style);
-  Context := TSVGLengthContext.Create(AnObject.Style, RootStyle, TSizeF.Create(AnObject.View.WindowWidth,
-    AnObject.View.WindowHeight));
+  Context := TSVGLengthContext.Create(Style, RootStyle, TSizeF.Create(View.WindowWidth, View.WindowHeight));
   Context.Viewport := Viewport;
-  Result := Context.ValueOf(ParseSVGLength(Text, Default), Mode);
+  Result := Context.ValueOf(Value, Mode);
   Context.Free;
+end;
+
+function SVGAttributeLength(AnObject: TLayoutObject; Element: TElement; const Text: UnicodeString;
+  Default: TCSSPrimitiveValue; Mode: TSVGLengthMode; const Viewport: TSizeF): Single;
+begin
+  Result := SVGLengthInView(AnObject.View, AnObject.Style, ParseSVGLength(Text, Default), Mode, Viewport);
 end;
 
 function Pixels(Value: Double): TCSSPrimitiveValue;
@@ -294,25 +304,28 @@ end;
 function HasCycle(Resource: TLayoutObject): Boolean; forward;
 
 { it may be in another file }
-function ElementOfUrl(const Url: TCSSUrlData; Asker: TLayoutObject): TElement;
+function ElementOfUrlValue(Value: TCSSValue; Asker: TLayoutObject; out View: TLayoutView): TElement;
 var
-  View: TLayoutView;
+  Url: TCSSUrlData;
 begin
-  if Url.IsLocal then
-    Exit(ElementOfReference(Asker.View.Document,
-      StripLeadingAndTrailingHTMLSpaces(UnicodeString(Url.UnresolvedUrl))));
   View := Asker.View;
+  if not (Value is TCSSURIValue) then
+    Exit(nil);
+  Url := TCSSURIValue(Value).UrlData;
+  if Url.IsLocal then
+    Exit(ElementOfReference(View.Document, StripLeadingAndTrailingHTMLSpaces(UnicodeString(Url.UnresolvedUrl))));
   Result := ElementOfAddress(TGURL.Create(SV(Url.ResolvedUrl.Text)), View);
 end;
 
 function IsUrlOf(Value: TCSSValue; Asker: TLayoutObject; Tag: TSVGTag): Boolean;
 var
+  View: TLayoutView;
   Element: TElement;
 begin
   Result := Value is TCSSURIValue;
   if not Result or TCSSURIValue(Value).UrlData.IsLocal then
     Exit;
-  Element := ElementOfUrl(TCSSURIValue(Value).UrlData, Asker);
+  Element := ElementOfUrlValue(Value, Asker, View);
   Result := (Element <> nil) and Element.IsSVGElement and (Element.TagQName.Impl.SVGTag = Tag);
 end;
 
@@ -334,12 +347,11 @@ end;
 
 function ResourceOfUrl(Value: TCSSValue; Asker: TLayoutObject; Kind: TSVGKind): TLayoutObject;
 var
+  View: TLayoutView;
   Element: TElement;
 begin
   Result := nil;
-  if not (Value is TCSSURIValue) then
-    Exit;
-  Element := ElementOfUrl(TCSSURIValue(Value).UrlData, Asker);
+  Element := ElementOfUrlValue(Value, Asker, View);
   if Element = nil then
     Exit;
   Result := LayoutObjectOf(Element);
@@ -361,7 +373,7 @@ var
 
   function Leads(Value: TCSSValue; Kinds: TSVGKinds): Boolean;
   var
-    Url: TCSSValue;
+    View: TLayoutView;
     Element: TElement;
     Resource: TLayoutObject;
     I: LongInt;
@@ -374,10 +386,7 @@ var
           Exit(True);
       Exit;
     end;
-    Url := Value;
-    if not (Url is TCSSURIValue) then
-      Exit;
-    Element := ElementOfUrl(TCSSURIValue(Url).UrlData, AnObject);
+    Element := ElementOfUrlValue(Value, AnObject, View);
     if Element = nil then
       Exit;
     Resource := LayoutObjectOf(Element);
@@ -389,7 +398,8 @@ begin
   Result := Leads(Style.ClipPath, [TSVGKind.kClipper])
     or Leads(Style.MarkerStart, [TSVGKind.kMarker]) or Leads(Style.MarkerMid, [TSVGKind.kMarker])
     or Leads(Style.MarkerEnd, [TSVGKind.kMarker]) or Leads(Style.Fill, [TSVGKind.kPattern])
-    or Leads(Style.Stroke, [TSVGKind.kPattern]) or Leads(Style.MaskImage, [TSVGKind.kMasker]);
+    or Leads(Style.Stroke, [TSVGKind.kPattern]) or Leads(Style.MaskImage, [TSVGKind.kMasker])
+    or Leads(Style.Filter, [TSVGKind.kFilter]);
 end;
 
 function FindCycleBelow(AnObject: TLayoutObject): Boolean;

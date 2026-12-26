@@ -15,7 +15,8 @@ unit blink.paint_property_nodes;
 interface
 
 uses
-  gfx.geometry, gfx.transform, skia.blend_mode, skia.path, blink.float_rounded_rect;
+  gfx.geometry, gfx.transform, skia.blend_mode, skia.path, blink.compositor_filter_operations,
+  blink.float_rounded_rect;
 
 type
   TPropertyNode = class
@@ -90,10 +91,19 @@ type
   public
     Opacity: Single;
     BlendMode: TSkBlendMode;
+    { nil: none. A node with some has no other effects }
+    Filters: ICompositorFilters;
+    { how far they go if one of them is that of an svg }
+    FilterReach: TRect;
+    { not nil: what is behind BackdropBounds is seen through it }
+    BackdropFilters: ICompositorFilters;
+    BackdropBounds: TSkPath;
     { OutputClip is nil if what is drawn is cut off in several ways }
     constructor Create(AParent: TEffectNode; ASpace: TTransformNode; AOutputClip: TClipNode; AOpacity: Single = 1;
       ABlendMode: TSkBlendMode = kSkBlendSrcOver);
-    function HasRealEffects: Boolean;
+    function HasReferenceFilter: Boolean;
+    { where something in R can be seen after the filters }
+    function MapRect(const R: TRect): TRect;
     property Parent: TEffectNode read FParent;
     property Space: TTransformNode read FSpace;
     property OutputClip: TClipNode read FOutputClip;
@@ -360,9 +370,19 @@ begin
     FDepth := FParent.FDepth + 1;
 end;
 
-function TEffectNode.HasRealEffects: Boolean;
+function TEffectNode.HasReferenceFilter: Boolean;
 begin
-  Result := (Opacity <> 1) or (BlendMode <> kSkBlendSrcOver);
+  Result := (Filters <> nil) and Filters.HasReferenceFilter;
+end;
+
+function TEffectNode.MapRect(const R: TRect): TRect;
+begin
+  if Filters = nil then
+    Result := R
+  else if Filters.HasReferenceFilter then
+    Result := FilterReach
+  else
+    Result := Filters.MapRect(R);
 end;
 
 { --- all three --- }
@@ -526,7 +546,7 @@ begin
   Result.Intersect(Mapped);
 end;
 
-function LocalToAncestorVisualRect(const Local, Ancestor: TPropertyState; const R: TRectF): TRectF;
+function VisualRectWithoutFilters(const Local, Ancestor: TPropertyState; const R: TRectF): TRectF;
 var
   Bounds: TClipBounds;
   Projection: TTransform;
@@ -539,6 +559,31 @@ begin
   Bounds.Map(Projection);
   Bounds.Intersect(LocalToAncestorClipRect(Local.Clip, Ancestor.Clip, Ancestor.Transform));
   Result := Bounds.Rect;
+end;
+
+function LocalToAncestorVisualRect(const Local, Ancestor: TPropertyState; const R: TRectF): TRectF;
+var
+  Clip, Last: TClipNode;
+  From, Next: TPropertyState;
+begin
+  Result := R;
+  From := Local;
+  Clip := Local.Clip.NearestMovingFilterClip;
+  Last := Ancestor.Clip.NearestMovingFilterClip;
+  while Clip <> Last do
+  begin
+    if Clip = nil then
+      Exit(TClipBounds.Infinite.Rect);
+    Next := TPropertyState.Create(Clip.Space, Clip, From.Effect);
+    Result := VisualRectWithoutFilters(From, Next, Result);
+    if Result.IsEmpty then
+      Exit(TRectF.Create(0, 0, 0, 0));
+    Result := TRectF.Create(Clip.MovingFilter.MapRect(ToEnclosingRect(Result)));
+    From := Next;
+    From.Clip := Clip.Parent;
+    Clip := From.Clip.NearestMovingFilterClip;
+  end;
+  Result := VisualRectWithoutFilters(From, Ancestor, Result);
 end;
 
 end.

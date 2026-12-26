@@ -20,15 +20,17 @@ type
   { the matrix from the shader to pixels, while the steps are put together }
   TSkMatrixRec = record
   private
-    FCTM, FPendingLocal: TSkMatrix;
+    FCTM, FTotalLocal, FPendingLocal: TSkMatrix;
     FIsApplied: Boolean;
   public
+    { what is known of the matrix is true for the places that are asked for }
+    IsTotalValid: Boolean;
     constructor Create(const CTM: TSkMatrix);
     { adds steps from a pixel to a place, and then PostInverse. False if there is no way back }
     function Apply(var P: TSkRasterPipeline; const PostInverse: TSkMatrix;
       out Rest: TSkMatrixRec): Boolean;
     function Concat(const M: TSkMatrix): TSkMatrixRec;
-    { of all that was not applied yet }
+    { of all, whether applied or not }
     function TotalMatrix: TSkMatrix;
   end;
 
@@ -115,33 +117,37 @@ type
 constructor TSkMatrixRec.Create(const CTM: TSkMatrix);
 begin
   FCTM := CTM;
+  FTotalLocal := TSkMatrix.Identity;
   FPendingLocal := TSkMatrix.Identity;
   FIsApplied := False;
+  IsTotalValid := True;
 end;
 
 function TSkMatrixRec.TotalMatrix: TSkMatrix;
 begin
-  if FIsApplied then Result := FPendingLocal else Result := TSkMatrix.Concat(FCTM, FPendingLocal);
+  Result := TSkMatrix.Concat(FCTM, FTotalLocal);
 end;
 
 function TSkMatrixRec.Apply(var P: TSkRasterPipeline; const PostInverse: TSkMatrix;
   out Rest: TSkMatrixRec): Boolean;
-var Inverse: TSkMatrix;
+var Total, Inverse: TSkMatrix;
 begin
-  Result := TotalMatrix.Invert(Inverse);
+  Total := FPendingLocal;
+  if not FIsApplied then Total := TSkMatrix.Concat(FCTM, Total);
+  Result := Total.Invert(Inverse);
   if not Result then Exit;
   if not FIsApplied then P.Append(TSkPipelineOp.SeedShader);
   P.AppendMatrix(TSkMatrix.Concat(PostInverse, Inverse));
-  Rest.FCTM := FCTM;
+  Rest := Self;
   Rest.FPendingLocal := TSkMatrix.Identity;
   Rest.FIsApplied := True;
 end;
 
 function TSkMatrixRec.Concat(const M: TSkMatrix): TSkMatrixRec;
 begin
-  Result.FCTM := FCTM;
+  Result := Self;
+  Result.FTotalLocal := TSkMatrix.Concat(FTotalLocal, M);
   Result.FPendingLocal := TSkMatrix.Concat(FPendingLocal, M);
-  Result.FIsApplied := FIsApplied;
 end;
 
 { ---- the shaders ------------------------------------------------------------------- }

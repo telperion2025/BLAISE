@@ -29,6 +29,7 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `src/base/third_party/nspr/base.third_party.nspr.prtime.pas` | `base/third_party/nspr/prtime.h`, `.cc` | Mozilla's, MPL 2.0: `licences/nspr.txt` |
 | `src/cc/paint/cc.paint_image.pas` | `cc/paint/draw_image.cc`, `paint_op.cc`, `paint_flags.cc`, `paint_shader.cc`, `cc/tiles/mipmap_util.cc`, `software_image_decode_cache.cc`, `software_image_decode_cache_utils.cc` | BSD |
 | `src/cc/paint/cc.paint_op_buffer.pas` | `cc/paint/paint_op.cc`, `paint_op_buffer.cc`, `paint_op_buffer_iterator.cc`, `paint_flags.cc`, `paint_shader.cc`, `scoped_raster_flags.cc`, `draw_looper.cc`, `display_item_list.cc`; and Skia's `src/shaders/SkPictureShader.cpp`: `licences/skia.txt` | BSD |
+| `src/cc/paint/cc.paint_filter.pas` | `cc/paint/paint_filter.cc`; and Skia's `src/effects/imagefilters/SkPictureImageFilter.cpp`, `SkImageImageFilter.cpp`, `src/core/SkImageFilterTypes.cpp`: `licences/skia.txt` | BSD |
 | `src/third_party/modp_b64/modp_b64.pas` | `third_party/modp_b64/modp_b64.h`, `.cc` | Nick Galbreath's, a BSD one: `licences/modp_b64.txt` |
 | `src/third_party/brotli/brotli.common.pas`, `brotli.dictionary.inc`, `brotli.decode.pas` | `third_party/brotli/common/*`; `include/brotli/decode.h`, `dec/*` | the Brotli Authors', MIT: `licences/brotli.txt` |
 | `src/third_party/zlib/zlib.zutil.pas`, `zlib.inflate.pas`, `zlib.deflate.pas` | `third_party/zlib/zlib.h`, `zutil.*`, `adler32.c`, `crc32.c`; `inflate.*`, `inftrees.*`, `inffast.*`, `uncompr.c`; `deflate.*`, `trees.c`, `compress.c`, `contrib/optimizations/insert_string.h` | zlib's: `licences/zlib.txt` |
@@ -142,7 +143,12 @@ Shapes are drawn as Skia's own software drawing does it, of the same commit and 
 | `src/third_party/skia/skia.a8_blitter.pas` | `src/core/SkBlitter_A8.cpp` |
 | `src/third_party/skia/skia.strike.pas` | `src/core/SkScalerContext.*`, `SkStrike*.cpp`, `SkGlyph.*`, `SkGlyphRunPainter.cpp`, `SkDraw_text.cpp`, `SkMaskGamma.*`, `SkTextBlob.cpp`, `src/utils/SkMatrix22.cpp`, `src/ports/SkTypeface_fontations.cpp` |
 | `src/third_party/skia/skia.mask_blur.pas` | `src/core/SkMaskBlurFilter.cpp`, `SkBlurMask.cpp`, `SkBlurMaskFilterImpl.cpp`, `SkMaskFilterBase.cpp`, `SkGaussFilter.cpp` |
-| `src/third_party/skia/skia.canvas.pas` | `include/core/SkM44.h`, `src/core/SkCanvas.cpp`, `SkM44.cpp`, `SkDevice.cpp`, `SkBitmapDevice.cpp`, `SkRasterClipStack.h` |
+| `src/third_party/skia/skia.canvas.pas` | `src/core/SkCanvas.cpp`, `SkDevice.cpp`, `SkBitmapDevice.cpp`, `SkRasterClipStack.h`; and Chromium's `components/viz/service/display/software_renderer.cc` for backdrops. BSD |
+| `src/third_party/skia/skia.m44.pas` | `include/core/SkM44.h`, `src/core/SkM44.cpp`, `SkMatrixInvert.cpp` |
+| `src/third_party/skia/skia.effect_shaders.pas` | `src/shaders/SkBlendShader.cpp`, `SkPerlinNoiseShaderImpl.*`, `src/core/SkKnownRuntimeEffects.cpp`, `src/sksl/sksl_rt_shader.sksl`, `src/opts/SkRasterPipeline_opts.h` |
+| `src/third_party/skia/skia.blur_engine.pas` | `src/core/SkBlurEngine.*` |
+| `src/third_party/skia/skia.image_filter_types.pas` | `src/core/SkImageFilterTypes.*`, `SkImageFilter_Base.h`, `SkSpecialImage.cpp`, `SkRect.cpp`, `SkMatrixPriv.h` |
+| `src/third_party/skia/skia.image_filters.pas` | `src/effects/imagefilters/*.cpp`, `src/core/SkImageFilter.cpp` |
 | `tests/skia_path_unittest.pas` | `tests/PathTest.cpp`, `PathMeasureTest.cpp`, `DashPathEffectTest.cpp`, `GeometryTest.cpp` |
 | `tests/skia_aaclip_unittest.pas` | `tests/AAClipTest.cpp` |
 
@@ -337,6 +343,12 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/paint/blink.box_decoration_painter.pas` | `paint/box_fragment_painter.cc`, `box_decoration_data.h`, `table_painters.cc`, `fieldset_painter.cc`, `fieldset_paint_info.cc`, `inline_box_fragment_painter.cc`. BSD |
 | `core/paint/blink.box_painter.pas` | `paint/box_painter_base.*`, `box_decoration_data.*`, `rounded_inner_rect_clipper.*`. BSD |
 | `core/paint/blink.clip_path.pas` | `paint/clip_path_clipper.cc`, `paint/geometry_box_utils.cc`, `style/basic_shapes.cc`, `css/basic_shape_functions.cc`, `layout/svg/layout_svg_resource_clipper.cc`. LGPL 2, BSD |
+| `core/paint/blink.filter_effect_builder.pas` | `paint/filter_effect_builder.cc`, `box_reflection_utils.cc`, `paint_layer.cc`, `layout/svg/svg_resources.cc`, `style/filter_operations.cc`, `platform/graphics/box_reflection.cc`, `filters/paint_filter_builder.cc`. LGPL 2, BSD |
+| `core/paint/blink.visual_overflow.pas` | `layout/ink_overflow.cc`, `physical_box_fragment.cc`, `inline/fragment_item.cc`, `layout_inline.cc`, `svg/layout_svg_root.cc`, `paint/paint_layer.cc`. LGPL 2, BSD |
+| `core/svg/graphics/filters/blink.svg_filter_builder.pas` | `svg/graphics/filters/svg_filter_builder.cc`, `svg_fe_image.cc`, `svg/svg_filter_element.cc`, `svg_filter_primitive_standard_attributes.cc`, `svg_fe_*_element.cc`. LGPL 2 |
+| `platform/graphics/filters/blink.filter_effect.pas` | `platform/graphics/filters/`, `platform/graphics/interpolation_space.cc`. LGPL 2, BSD |
+| `platform/graphics/blink.compositor_filter_operations.pas` | `platform/graphics/compositor_filter_operations.*`, `cc/paint/filter_operation.cc`, `filter_operations.cc`, `render_surface_filters.cc`. BSD |
+| `tests/filters_unittest.pas` | `cc/paint/filter_operations_unittest.cc`, `platform/graphics/filters/fe_composite_test.cc`. BSD |
 | `core/paint/blink.fragment_painter.pas` | `paint/box_fragment_painter.cc`, `inline_box_fragment_painter.cc`, `paint_layer_painter.cc`, `scoped_paint_state.cc`, `replaced_painter.cc`, `view_painter.cc`. BSD: `licences/blink-apple.txt` |
 | `core/paint/blink.nine_piece_image_grid.pas`, `blink.nine_piece_image_painter.pas` | `paint/nine_piece_image_grid.*`, `nine_piece_image_painter.cc`, `css/resolver/css_to_style_map.cc`, `style/nine_piece_image.*`. BSD, LGPL 2 |
 | `core/paint/blink.outline_painter.pas` | `paint/outline_painter.cc`, `fragment_painter.cc`, `platform/graphics/platform_focus_ring.cc`. BSD |

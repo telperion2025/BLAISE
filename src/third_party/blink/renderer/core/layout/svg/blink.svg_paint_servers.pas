@@ -13,7 +13,7 @@ interface
 
 uses
   gfx.geometry, blink.affine_transform, blink.css_primitive_value, blink.dom, blink.gradient, blink.layout_object,
-  blink.qualified_name;
+  blink.qualified_name, blink.computed_style;
 
 type
   { one tile of a pattern }
@@ -28,8 +28,11 @@ type
   end;
 
 { a rectangle that a mask or a pattern names with x, y, width and height. OfBox: they are parts of Box }
-function SVGRectangleOf(AnObject: TLayoutObject; OfBox: Boolean; const Box: TRectF; Element: TElement;
+function SVGRectangleOf(AnObject: TLayoutObject; OfBox: Boolean; const Box: TRectF;
   X, Y, Width, Height: TCSSPrimitiveValue): TRectF;
+{ the same for something that may not be laid out }
+function SVGRectangleIn(View: TLayoutView; Style: TComputedStyle; OfBox: Boolean; const Box: TRectF;
+  const Viewport: TSizeF; X, Y, Width, Height: TCSSPrimitiveValue): TRectF;
 { a number, or a percentage }
 function ParseSVGNumberOrPercentage(const Text: UnicodeString): Single;
 { the caller frees it. nil: it cannot be drawn. Transform is from the gradient to the shape }
@@ -40,7 +43,7 @@ function MakeSVGPattern(Server: TLayoutObject; const Box: TRectF; out Tile: TSVG
 implementation
 
 uses
-  blink.color, blink.computed_style, blink.css_unit_type, blink.css_value_keywords, blink.layout_style,
+  blink.color, blink.css_unit_type, blink.css_value_keywords, blink.layout_style,
   blink.style_color, blink.svg_layout,
   blink.svg_length, blink.svg_parser_utilities, blink.svg_preserve_aspect_ratio;
 
@@ -61,17 +64,17 @@ begin
   Result := TCSSNumericLiteralValue.Create(Value, TUnitType.kUserUnits);
 end;
 
-function SVGRectangleOf(AnObject: TLayoutObject; OfBox: Boolean; const Box: TRectF; Element: TElement;
-  X, Y, Width, Height: TCSSPrimitiveValue): TRectF;
+function SVGRectangleIn(View: TLayoutView; Style: TComputedStyle; OfBox: Boolean; const Box: TRectF;
+  const Viewport: TSizeF; X, Y, Width, Height: TCSSPrimitiveValue): TRectF;
 
   function Side(Value: TCSSPrimitiveValue; Mode: TSVGLengthMode; Whole: Single): Single;
   begin
     if not OfBox then
-      Exit(SVGAttributeLength(AnObject, Element, '', Value, Mode, ViewportOf(AnObject)));
+      Exit(SVGLengthInView(View, Style, Value, Mode, Viewport));
     { 50% is as good as 0.5 }
     if Value.IsPercentage then
-      Exit(SVGAttributeLength(AnObject, Element, '', Value, TSVGLengthMode.kWidth, TSizeF.Create(Whole, Whole)));
-    Result := SVGAttributeLength(AnObject, Element, '', Value, Mode, TSizeF.Create(1, 1)) * Whole;
+      Exit(SVGLengthInView(View, Style, Value, TSVGLengthMode.kWidth, TSizeF.Create(Whole, Whole)));
+    Result := SVGLengthInView(View, Style, Value, Mode, TSizeF.Create(1, 1)) * Whole;
   end;
 
 begin
@@ -79,6 +82,12 @@ begin
     Side(Width, TSVGLengthMode.kWidth, Box.Width), Side(Height, TSVGLengthMode.kHeight, Box.Height));
   if OfBox then
     Result.Offset(Box.X, Box.Y);
+end;
+
+function SVGRectangleOf(AnObject: TLayoutObject; OfBox: Boolean; const Box: TRectF;
+  X, Y, Width, Height: TCSSPrimitiveValue): TRectF;
+begin
+  Result := SVGRectangleIn(AnObject.View, AnObject.Style, OfBox, Box, ViewportOf(AnObject), X, Y, Width, Height);
 end;
 
 function ParseSVGNumberOrPercentage(const Text: UnicodeString): Single;
@@ -269,7 +278,7 @@ begin
   OfBox := Attributes.Text(kSVGPatternUnitsAttr) <> kUserSpace;
   if (Tile.Content = nil) or OfBox and Box.IsEmpty then
     Exit;
-  Bounds := SVGRectangleOf(Server, OfBox, Box, Server.Element, Attributes.Length(kSVGXAttr, Pixels(0)),
+  Bounds := SVGRectangleOf(Server, OfBox, Box, Attributes.Length(kSVGXAttr, Pixels(0)),
     Attributes.Length(kSVGYAttr, Pixels(0)), Attributes.Length(kSVGWidthAttr, Pixels(0)),
     Attributes.Length(kSVGHeightAttr, Pixels(0)));
   if Bounds.IsEmpty then

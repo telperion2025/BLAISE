@@ -75,11 +75,12 @@ type
       Composite: TSkBlendMode);
     procedure DrawMaskLayers(Context: TPaintRecorder; AnObject: TLayoutObject);
 
-    { what one of them draws for itself. Which: a marker, a pattern, a clipPath or a mask }
-    function RecordOf(Which: TLayoutObject): IPaintRecord;
   public
     { for a foreignObject }
     OnPaintLayer: TPaintLayerOnArtifact;
+    { what one of them draws for itself. Which: a marker, a pattern, a clipPath or a mask; anything else is drawn as it
+      is, for a filter }
+    function RecordOf(Which: TLayoutObject): IPaintRecord;
     { all goes to Artifact }
     constructor Create(Images: TImageLoader; Artifact: TPaintArtifact);
     { all that is in one. The state of the artifact is that of its content }
@@ -163,7 +164,7 @@ begin
     TSVGKind.kImage: PaintImage(AnObject);
     TSVGKind.kText: PaintTextElement(AnObject);
     TSVGKind.kForeignObject:
-      if Data.Layer <> nil then
+      if (Data.Layer <> nil) and Assigned(OnPaintLayer) then
         OnPaintLayer(Data.Layer, FArtifact);
   end;
   FContextPaints := ContextPaints;
@@ -183,18 +184,30 @@ begin
     FContextPaints.Transform := FContextPaints.Transform * TAffineTransform.From(Data.Transform.Matrix);
 end;
 
+{ does it have a filter that may draw something where there is nothing? }
+function MakesSomething(Data: TObjectPaint): Boolean;
+begin
+  Result := (Data <> nil) and (Data.Filter <> nil) and Data.Filter.HasReferenceFilter;
+end;
+
 procedure TSVGPainter.ApplyEffects(Data: TObjectPaint);
 var
   State: TPropertyState;
 begin
   State := FArtifact.State;
-  if Data.Effect <> nil then
+  if Data.Filter <> nil then
+    State.Effect := Data.Filter
+  else if Data.Effect <> nil then
     State.Effect := Data.Effect;
-  if Data.MaskClip <> nil then
+  if Data.FilterClip <> nil then
+    State.Clip := Data.FilterClip
+  else if Data.MaskClip <> nil then
     State.Clip := Data.MaskClip
   else if Data.ClipPathClip <> nil then
     State.Clip := Data.ClipPathClip;
   FArtifact.State := State;
+  if MakesSomething(Data) then
+    FArtifact.EnsureChunk;
 end;
 
 { draws the masks over what was drawn }
@@ -225,9 +238,9 @@ var
   State, Transformed: TPropertyState;
   Paints: TSVGContextPaints;
 begin
-  if AnObject.SVG.HasEmptyViewBox or (AnObject.FirstChild = nil) then
-    Exit;
   Data := PaintOf(AnObject);
+  if AnObject.SVG.HasEmptyViewBox or (AnObject.FirstChild = nil) and not MakesSomething(Data) then
+    Exit;
   ApplyTransform(Data);
   Transformed := FArtifact.State;
   if Data.OverflowClip <> nil then
@@ -269,15 +282,20 @@ procedure TSVGPainter.PaintShape(AnObject: TLayoutObject);
 var
   Data: TObjectPaint;
   Transformed: TPropertyState;
+  IsShown: Boolean;
 begin
-  if (AnObject.SVG.Geometry = TSVGGeometry.kEmpty) or (AnObject.Style.Visibility <> Kw.kVisible) then
-    Exit;
   Data := PaintOf(AnObject);
+  IsShown := AnObject.Style.Visibility = Kw.kVisible;
+  if (AnObject.SVG.Geometry = TSVGGeometry.kEmpty) or not IsShown and not MakesSomething(Data) then
+    Exit;
   ApplyTransform(Data);
   Transformed := FArtifact.State;
   ApplyEffects(Data);
-  DrawShape(FArtifact.BeginItem, AnObject);
-  EndItemOf(AnObject);
+  if IsShown then
+  begin
+    DrawShape(FArtifact.BeginItem, AnObject);
+    EndItemOf(AnObject);
+  end;
   FinishEffects(AnObject, Data);
   FArtifact.State := Transformed;
   PaintOutlineOf(AnObject);
@@ -296,15 +314,20 @@ var
   Context: TPaintRecorder;
 begin
   Style := AnObject.Style;
-  if (AnObject.SVG.Image = nil) or (Style.Visibility <> Kw.kVisible) then
+  Data := PaintOf(AnObject);
+  if (AnObject.SVG.Image = nil) or (Style.Visibility <> Kw.kVisible) and not MakesSomething(Data) then
     Exit;
   Source := TStyleImage.OfResource(AnObject.SVG.Image);
   if not Source.CanRender then
     Exit;
-  Data := PaintOf(AnObject);
   ApplyTransform(Data);
   Transformed := FArtifact.State;
   ApplyEffects(Data);
+  if Style.Visibility <> Kw.kVisible then
+  begin
+    FArtifact.State := Transformed;
+    Exit;
+  end;
   Context := FArtifact.BeginItem;
   Dest := AnObject.SVG.ObjectBox;
   Size := TSizeF.Create(Dest.Width * Style.EffectiveZoom, Dest.Height * Style.EffectiveZoom);
@@ -774,6 +797,8 @@ begin
           Child := Child.NextSibling;
         end;
       end;
+    TSVGKind.kContainer, TSVGKind.kViewportContainer, TSVGKind.kShape, TSVGKind.kImage, TSVGKind.kText,
+      TSVGKind.kForeignObject, TSVGKind.kInline, TSVGKind.kInlineText: PaintObject(Which);
   else
     FContextPaints.IsKnown := False;
     FIsClipMask := False;
@@ -869,7 +894,7 @@ var
 begin
   Element := Masker.Element;
   OfBox := SVGAttribute(Element, kSVGMaskUnitsAttr) <> 'userSpaceOnUse';
-  Result := SVGRectangleOf(Masker, OfBox, Box, Element, Side(kSVGXAttr, -10), Side(kSVGYAttr, -10),
+  Result := SVGRectangleOf(Masker, OfBox, Box, Side(kSVGXAttr, -10), Side(kSVGYAttr, -10),
     Side(kSVGWidthAttr, 120), Side(kSVGHeightAttr, 120));
   if not OfBox then
     Result.Scale(Zoom);

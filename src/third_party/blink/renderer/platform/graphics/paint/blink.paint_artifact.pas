@@ -57,6 +57,8 @@ type
     procedure EndItem(const VisualRect: TRect; Outset: TRasterEffectOutset = kNoRasterOutset);
     { what follows does not go with what was before, even if the state is the same }
     procedure ForceNewChunk;
+    { its effects are done even if nothing is drawn with this state }
+    procedure EnsureChunk;
     { for a layer with the state LayerState }
     function ToDisplayList(const LayerState: TPropertyState): TDisplayItemList;
     property Trees: TPropertyTrees read FTrees;
@@ -165,16 +167,7 @@ begin
     SetLength(FItems, FItemCount * 2 + 16);
   FItems[FItemCount].Rec := FRecorder.Finish;
   FItems[FItemCount].VisualRect := VisualRect;
-  if FStartsChunk or (FChunkCount = 0) or (FChunks[FChunkCount - 1].State <> FState) then
-  begin
-    if FChunkCount = Length(FChunks) then
-      SetLength(FChunks, FChunkCount * 2 + 16);
-    FChunks[FChunkCount] := Default(TChunk);
-    FChunks[FChunkCount].State := FState;
-    FChunks[FChunkCount].First := FItemCount;
-    Inc(FChunkCount);
-    FStartsChunk := False;
-  end;
+  EnsureChunk;
   Chunk := @FChunks[FChunkCount - 1];
   Inc(Chunk.Count);
   if FItems[FItemCount].Rec.Buffer.Count > 0 then
@@ -182,6 +175,19 @@ begin
   if Outset > Chunk.Outset then
     Chunk.Outset := Outset;
   Inc(FItemCount);
+end;
+
+procedure TPaintArtifact.EnsureChunk;
+begin
+  if not FStartsChunk and (FChunkCount > 0) and (FChunks[FChunkCount - 1].State = FState) then
+    Exit;
+  if FChunkCount = Length(FChunks) then
+    SetLength(FChunks, FChunkCount * 2 + 16);
+  FChunks[FChunkCount] := Default(TChunk);
+  FChunks[FChunkCount].State := FState;
+  FChunks[FChunkCount].First := FItemCount;
+  Inc(FChunkCount);
+  FStartsChunk := False;
 end;
 
 procedure TPaintArtifact.ForceNewChunk;
@@ -512,7 +518,19 @@ begin
   end
   else
     EndClips;
-  if Effect.BlendMode <> kSkBlendSrcOver then
+  if Effect.Filters <> nil then
+  begin
+    Flags := TPaintFlags.Make(TSkColor4f.Create(0, 0, 0, 1));
+    Flags.ImageFilter := Effect.Filters.BuildImageFilter;
+    B.Layer := MakeSaveLayerOp(nil, Flags);
+  end
+  else if Effect.BackdropFilters <> nil then
+  begin
+    Flags := TPaintFlags.Make(TSkColor4f.Create(0, 0, 0, Effect.Opacity));
+    Flags.Paint.BlendMode := Effect.BlendMode;
+    B.Layer := MakeSaveBackdropLayerOp(Flags, Effect.BackdropBounds, Effect.BackdropFilters.BuildImageFilter);
+  end
+  else if Effect.BlendMode <> kSkBlendSrcOver then
   begin
     Flags := TPaintFlags.Make(TSkColor4f.Create(0, 0, 0, Effect.Opacity));
     Flags.Paint.BlendMode := Effect.BlendMode;
@@ -525,8 +543,17 @@ begin
   PushState(kEffectEntry);
   B.Transform := FCurrent.Transform;
   B.Bounds := TRectF.Create(0, 0, 0, 0);
+  if Effect.HasReferenceFilter then
+    B.Bounds := TRectF.Create(Effect.FilterReach);
+  if Effect.BackdropFilters <> nil then
+    B.Bounds := TRectF.Create(gfx.geometry.ToEnclosingRect(ToRectF(Effect.BackdropBounds.Bounds)));
   Insert(B, FEffectBounds, Length(FEffectBounds));
   FCurrent.Effect := Effect;
+  { it may draw something where there is nothing }
+  if Effect.HasReferenceFilter then
+    FList.EndPaintOfUnpaired(MapVisualRect(Effect.FilterReach));
+  if Effect.BackdropFilters <> nil then
+    FList.EndPaintOfUnpaired(MapVisualRect(gfx.geometry.ToEnclosingRect(B.Bounds)));
 end;
 
 procedure TConversion.UpdateEffectBounds(const Bounds: TRectF; Transform: TTransformNode);
@@ -544,8 +571,10 @@ var
   B: TEffectBounds;
 begin
   B := FEffectBounds[High(FEffectBounds)];
-  if not B.Bounds.IsEmpty then
+  if not B.Bounds.IsEmpty or (FCurrent.Effect.Filters <> nil) then
     FList.UpdateSaveLayerBounds(B.Layer, ToSkRect(B.Bounds));
+  if FCurrent.Effect.Filters <> nil then
+    B.Bounds := TRectF.Create(FCurrent.Effect.MapRect(gfx.geometry.ToEnclosingRect(B.Bounds)));
   SetLength(FEffectBounds, Length(FEffectBounds) - 1);
   EndTransform;
   UpdateEffectBounds(B.Bounds, FCurrent.Transform);
@@ -590,7 +619,7 @@ begin
       Canvas := TSkCanvas.Create(Tile.Pixmap);
       try
         Canvas.Translate(-X, -Y);
-        List.Raster(Canvas);
+        List.Raster(Canvas, 0, List.BackdropAt);
       finally
         Canvas.Free;
       end;
@@ -598,6 +627,13 @@ begin
       for Row := Ord(J > 0) to Height - 1 do
         Move(Tile.Pixmap.Addr32(FromX, Row)^, Pixmap.Addr32(X + FromX, Y + Row)^, (Width - FromX) * 4);
     end;
+  if List.BackdropAt < List.StepCount then
+  begin
+    { Chromium puts such pages together from layers }
+    Canvas := TSkCanvas.Create(Pixmap);
+    List.Raster(Canvas, List.BackdropAt, List.StepCount);
+    Canvas.Free;
+  end;
 end;
 
 end.

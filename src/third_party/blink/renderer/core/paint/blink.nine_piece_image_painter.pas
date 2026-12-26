@@ -25,6 +25,10 @@ type
   public
     class function BorderOf(Style: TComputedStyle; Images: TImageLoader): TNinePieceImage; static;
     class function MaskOf(Style: TComputedStyle; Images: TImageLoader): TNinePieceImage; static;
+    { the mask of a -webkit-box-reflect, or nil }
+    class function MaskOfReflection(Mask: TCSSValue; Style: TComputedStyle; Images: TImageLoader): TNinePieceImage;
+      static;
+    function IsNone: Boolean; inline;
     { there is one, and it could be loaded }
     function CanRender: Boolean;
     { it can go beyond the box }
@@ -45,7 +49,7 @@ implementation
 
 uses
   Math, gfx.geometry, skia.blend_mode, blink.box_painter, blink.css_length_resolver, blink.css_primitive_value,
-  blink.css_values, blink.image,
+  blink.css_unit_type, blink.css_values, blink.image,
   blink.layout_style, blink.layout_unit, blink.length, blink.nine_piece_image_grid;
 
 type
@@ -100,6 +104,47 @@ begin
   Result.FWidth := Style.WebkitMaskBoxImageWidth;
   Result.FOutset := Style.WebkitMaskBoxImageOutset;
   Result.FRepeat := Style.WebkitMaskBoxImageRepeat;
+end;
+
+class function TNinePieceImage.MaskOfReflection(Mask: TCSSValue; Style: TComputedStyle;
+  Images: TImageLoader): TNinePieceImage;
+var
+  Source, Part: TCSSValue;
+  Sizes: TCSSValueList;
+  Zero: TCSSValue;
+  I: LongInt;
+begin
+  Result.FStyle := Style;
+  Source := nil;
+  Zero := TCSSNumericLiteralValue.Create(0, TUnitType.kNumber);
+  Result.FSlice := TCSSBorderImageSliceValue.Create(TCSSQuadValue.Create(Zero), True);
+  Result.FWidth := nil;
+  Result.FOutset := nil;
+  Result.FRepeat := nil;
+  if Mask is TCSSValueList then
+    for I := 0 to TCSSValueList(Mask).Count - 1 do
+    begin
+      Part := TCSSValueList(Mask)[I];
+      if (Part is TCSSValueList) and (TCSSValueList(Part).Separator = TCSSValueListSeparator.kSlash) then
+      begin
+        Sizes := TCSSValueList(Part);
+        Result.FSlice := Sizes[0];
+        if Sizes.Count > 1 then
+          Result.FWidth := Sizes[1];
+        if Sizes.Count > 2 then
+          Result.FOutset := Sizes[2];
+      end
+      else if I = 0 then
+        Source := Part
+      else
+        Result.FRepeat := Part;
+    end;
+  Result.FImage := TStyleImage.Create(Source, Images);
+end;
+
+function TNinePieceImage.IsNone: Boolean;
+begin
+  Result := FImage.IsNone;
 end;
 
 function TNinePieceImage.CanRender: Boolean;

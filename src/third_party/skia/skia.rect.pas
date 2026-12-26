@@ -71,7 +71,10 @@ type
     procedure SetLTRB(L, T, R, B: LongInt); inline;
     function Width: LongInt; inline;
     function Height: LongInt; inline;
+    { also: too large to have a size }
     function IsEmpty: Boolean;
+    { however large it is }
+    function IsEmpty64: Boolean; inline;
     function MakeOffset(DX, DY: LongInt): TSkIRect;
     function MakeOutset(DX, DY: LongInt): TSkIRect;
     procedure Offset(DX, DY: LongInt);
@@ -744,6 +747,11 @@ end;
 function TSkIRect.Height: LongInt;
 begin
   Result := LongInt(Bottom - Top);
+end;
+
+function TSkIRect.IsEmpty64: Boolean;
+begin
+  Result := (Right <= Left) or (Bottom <= Top);
 end;
 
 function TSkIRect.IsEmpty: Boolean;

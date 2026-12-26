@@ -45,6 +45,8 @@ type
     property IsBroken: Boolean read FIsBroken;
     { nothing was found }
     function IsMissing: Boolean; inline;
+    { made of shapes, not of pixels }
+    function IsDrawing: Boolean; inline;
     { for this size, which has the zoom of the page in it, if it can have any. nil if it cannot be drawn. It must not be
       used longer than this }
     function GetImage(const Size: TSizeF; Zoom: Single): IImage;
@@ -232,6 +234,11 @@ begin
   FSvg := Svg;
   FIsBroken := False;
   FSizing := Svg.Sizing;
+end;
+
+function TImageResource.IsDrawing: Boolean;
+begin
+  Result := FSvg <> nil;
 end;
 
 function TImageResource.IsMissing: Boolean;

@@ -484,10 +484,7 @@ end;
 
 { does an svg in a page have a box for it? Then what it is }
 function KindOfSVG(Element: TElement; Parent: TLayoutObject; IsUsed: Boolean; out Kind: TSVGKind): Boolean;
-var
-  IsHidden: Boolean;
 begin
-  IsHidden := Parent.SVG.Kind = TSVGKind.kHiddenContainer;
   Result := True;
   case Element.TagQName.Impl.SVGTag of
     kSVGGTag, kSVGSwitchTag, kSVGUseTag: Kind := TSVGKind.kContainer;
@@ -513,10 +510,8 @@ begin
   else
     Result := False;
   end;
-  { nobody can see these there }
-  if IsHidden and (Kind in [TSVGKind.kShape, TSVGKind.kImage, TSVGKind.kForeignObject, TSVGKind.kText]) then
-    Result := False;
-  { a page in a pattern, a mask and such is not drawn. One that a use put there is }
+  { shapes that nobody sees there may be named by a feImage. A page in a pattern,
+    a mask and such is not drawn. One that a use put there is }
   if Result and (Kind = TSVGKind.kForeignObject) then
     while Result and (Parent <> nil) and (Parent.SVG <> nil) and (Parent.Element <> nil) do
     begin
