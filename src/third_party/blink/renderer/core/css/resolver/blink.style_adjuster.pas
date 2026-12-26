@@ -438,6 +438,7 @@ begin
   Result := AutoAppearanceFor(Element);
   case Word of
     Kw.kNone: Exit(TAppearance.kNoAppearance);
+    Kw.kInternalMediaControl: Exit(TAppearance.kMediaControl);
     Kw.kBaseSelect: if SupportsBaseSelect(Element) then Exit(TAppearance.kBaseSelect);
     Kw.kButton: if Result in [TAppearance.kPushButton, TAppearance.kSquareButton] then Exit(TAppearance.kButton);
     Kw.kMenulistButton: if Result = TAppearance.kMenulist then Exit(TAppearance.kMenulistButton);

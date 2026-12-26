@@ -19,7 +19,8 @@ interface
 
 uses
   url.gurl, blink.heap, blink.vector, blink.hash_map, blink.dom, blink.style_rule, blink.rule_set, blink.cascade_layer,
-  blink.media_values, blink.media_query_evaluator, blink.computed_style, blink.style_resolver_state,
+  blink.media_values, blink.media_query_evaluator, blink.media_controls, blink.computed_style,
+  blink.style_resolver_state,
   blink.css_font_selector, blink.counter_style, blink.style_resolver, blink.image_resource;
 
 type
@@ -42,6 +43,8 @@ type
     FOnLoadStyleSheet: TLoadStyleSheet;
     FMayHaveFocus: Boolean;
     FImages: TImageLoader;
+    { by address: how long it is. Less than 0 if it is no sound }
+    FDurations: THashMap<RawByteString, Double>;
     function NewSheet(const Url: TGURL): TStyleSheetContents;
     function Parse(const Text: UnicodeString; const Url: TGURL): TStyleSheetContents;
     procedure LoadImports(Sheet: TStyleSheetContents; const Above: TVector<UnicodeString>);
@@ -54,6 +57,8 @@ type
     procedure FindCounterStyles;
     procedure FindLinkColors;
     function IsBrokenImage(Element: TElement): Boolean;
+    function DurationOf(const Url: TGURL): Double;
+    function InfoOfMedia(Element: TElement): TMediaInfo;
   public
     { BaseUrl is that of the document }
     constructor Create(Document: TDocument; const BaseUrl: TGURL; const Media: TMediaValuesData);
@@ -95,7 +100,8 @@ uses
   blink.color, blink.qualified_name, blink.css_parser_mode, blink.css_parser_context, blink.css_parser,
   blink.media_query, blink.media_query_parser, blink.css_unparsed_values, blink.property_registration, blink.css_value,
   blink.html_parser_idioms, blink.presentation_attributes, blink.style_color, blink.style_builder, blink.shadow_trees,
-  blink.html_srcset_parser, blink.embedded_content;
+  blink.html_srcset_parser, blink.embedded_content, blink.css_value_keywords,
+  blink.media_resource, blink.network_utils, media.mpeg_audio;
 
 function StyleOf(Element: TElement): TComputedStyle;
 begin
@@ -500,6 +506,46 @@ begin
   Result := ImageOf(Element).IsBroken;
 end;
 
+function TStyleEngine.DurationOf(const Url: TGURL): Double;
+var
+  Data: TBytes;
+  IsThere: Boolean;
+begin
+  if FDurations.Contains(Url.Spec) then Exit(FDurations.At(Url.Spec));
+  Data := nil;
+  if Url.SchemeIs('data') then IsThere := ReadDataUrl(Url, Data)
+  else IsThere := Assigned(FImages.OnLoadImage) and FImages.OnLoadImage(Url, Data);
+  if not IsThere or not MpegAudioDuration(Data, Result) then Result := -1;
+  FDurations.Insert(Url.Spec, Result);
+end;
+
+function TStyleEngine.InfoOfMedia(Element: TElement): TMediaInfo;
+var
+  Address: UnicodeString;
+  Addresses: TVector<UnicodeString>;
+  Url: TGURL;
+  Duration: Double;
+begin
+  Result := NoMedia;
+  Addresses := AddressesOfMedia(Element, FMedium);
+  for Address in Addresses do
+  begin
+    Url := CompleteUrl(Address);
+    if not Url.IsValid then Continue;
+    if PreloadOf(Element) = TMediaPreload.kNone then
+    begin
+      Result.State := TMediaState.kNotLoaded;
+      Exit;
+    end;
+    Duration := DurationOf(Url);
+    if Duration < 0 then Continue;
+    Result.State := TMediaState.kStopped;
+    Result.HasAudio := True;
+    Result.Duration := Duration;
+    Exit;
+  end;
+end;
+
 procedure TStyleEngine.RecalcStyle(IncludingHidden: Boolean);
 var
   Resolver: TStyleResolver;
@@ -543,7 +589,7 @@ var
 begin
   if FDocument.DocumentElement = nil then Exit;
   FindLinkColors;
-  BuildShadowTrees(FDocument, IsBrokenImage);
+  BuildShadowTrees(FDocument, IsBrokenImage, InfoOfMedia, FMediaValues.Data.Scripting <> TCSSValueID.kNone);
   Resolver := NewResolver;
   try
     Recalc(FDocument.DocumentElement, Default(TStyleSurroundings), False);

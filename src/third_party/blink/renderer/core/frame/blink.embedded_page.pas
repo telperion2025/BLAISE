@@ -49,8 +49,9 @@ implementation
 uses
   base.containers.span, base.strings.string_view, blink.atomic_string, blink.block_node,
   blink.embedded_content, blink.fragment_painter, blink.html_document_parser, blink.html_parser_idioms,
-  blink.layout_result, blink.layout_tree_builder, blink.media_values, blink.network_utils, blink.paint_artifact,
-  blink.qualified_name, blink.text_encoding, blink.text_resource_decoder, blink.xml_document_parser;
+  blink.layout_result, blink.layout_tree_builder, blink.media_controls, blink.media_values, blink.network_utils,
+  blink.paint_artifact, blink.qualified_name, blink.text_encoding, blink.text_resource_decoder,
+  blink.xml_document_parser;
 
 const
   { so many pages may be within each other }
@@ -88,6 +89,11 @@ begin
     while Engine.FontSelector.Loader.HasWaiting do
     begin
       Engine.FontSelector.Loader.LoadWaiting;
+      Engine.RecalcStyle;
+      Lay;
+    end;
+    while UpdateMediaControls(Document) do
+    begin
       Engine.RecalcStyle;
       Lay;
     end;

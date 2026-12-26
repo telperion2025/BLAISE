@@ -21,14 +21,18 @@ unit blink.shadow_trees;
 
 interface
 
-uses blink.dom;
+uses blink.dom, blink.media_controls;
 
 type
   { is there no picture that this element could show? }
   TIsBrokenImage = function(Element: TElement): Boolean of object;
+  { what is there of this film or sound? }
+  TInfoOfMedia = function(Element: TElement): TMediaInfo of object;
 
 { gives all elements of the document that have such a tree theirs }
-procedure BuildShadowTrees(Document: TDocument; IsBroken: TIsBrokenImage);
+procedure BuildShadowTrees(Document: TDocument; IsBroken: TIsBrokenImage; InfoOf: TInfoOfMedia; HasScripts: Boolean);
+{ gives an input that moves a knob what it consists of }
+procedure BuildSliderParts(Input: TElement);
 { what a list to choose from shows for it }
 function OptionLabel(Option: TElement): UnicodeString;
 
@@ -69,6 +73,7 @@ type
     procedure BuildDetails(Details: TElement);
     procedure BuildAltText(Element: TElement; const Text: UnicodeString);
     procedure BuildImage(Image: TElement; IsBroken: TIsBrokenImage);
+    procedure BuildMedia(Media: TElement; InfoOf: TInfoOfMedia; const State: TMediaControlsState);
   end;
 
 function Attribute(Element: TElement; Attr: THTMLAttr): UnicodeString;
@@ -714,15 +719,35 @@ begin
   end;
 end;
 
-procedure BuildShadowTrees(Document: TDocument; IsBroken: TIsBrokenImage);
+procedure TBuilder.BuildMedia(Media: TElement; InfoOf: TInfoOfMedia; const State: TMediaControlsState);
+var
+  Info: TMediaInfo;
+begin
+  if Assigned(InfoOf) then Info := InfoOf(Media) else Info := NoMedia;
+  Media.AttachShadow;
+  BuildMediaControls(Media, Info, State);
+end;
+
+procedure BuildSliderParts(Input: TElement);
+var
+  Builder: TBuilder;
+begin
+  Builder.Document := Input.GetDocument;
+  Builder.BuildSlider(Input);
+end;
+
+procedure BuildShadowTrees(Document: TDocument; IsBroken: TIsBrokenImage; InfoOf: TInfoOfMedia; HasScripts: Boolean);
 var
   Builder: TBuilder;
   Element: TElement;
+  FirstState, State: TMediaControlsState;
 begin
   Builder.Document := Document;
   Element := NextElement(Document);
   while Element <> nil do
   begin
+    if MediaControlsOf(Element) <> nil then State := MediaControlsOf(Element).State
+    else State := FirstState;
     if Element.ShadowRoot <> nil then Element.DetachShadow;
     case Element.HTMLTag of
       kInputTag: Builder.BuildInput(Element, IsBroken);
@@ -738,6 +763,9 @@ begin
       kMeterTag: Builder.BuildMeter(Element);
       kDetailsTag: Builder.BuildDetails(Element);
       kImgTag: Builder.BuildImage(Element, IsBroken);
+      { without scripts nobody else could make it play }
+      kAudioTag, kVideoTag:
+        if not HasScripts or Element.HasAttribute(kControlsAttr) then Builder.BuildMedia(Element, InfoOf, State);
     end;
     Element := NextElement(Element);
   end;

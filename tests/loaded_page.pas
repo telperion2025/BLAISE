@@ -43,7 +43,7 @@ implementation
 
 uses
   Classes, blaise.platform, base.containers.span, base.strings.string_view, blink.atomic_string, blink.block_node,
-  blink.font_cache, blink.html_document_parser, blink.media_values, blink.text_resource_decoder,
+  blink.font_cache, blink.html_document_parser, blink.media_controls, blink.media_values, blink.text_resource_decoder,
   blink.xml_document_parser, skia.font_manager, url.url_util;
 
 function ReadFile(const Name: RawByteString): TBytes;
@@ -107,7 +107,7 @@ begin
     FBuilder.IncludingHiddenContent := True;
     FView.Obj := FBuilder.Build(FDocument.Obj);
     FResult.Obj := LayoutPage(FView.Obj);
-  until not FEngine.Obj.FontSelector.Loader.HasWaiting;
+  until not UpdateMediaControls(FDocument.Obj) and not FEngine.Obj.FontSelector.Loader.HasWaiting;
 end;
 
 destructor TLoadedPage.Destroy;

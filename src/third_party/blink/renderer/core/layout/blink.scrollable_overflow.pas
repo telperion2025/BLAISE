@@ -281,7 +281,7 @@ begin
     (Fragment.Size.Width - Fragment.Border.HorizontalSum).ClampNegativeToZero,
     (Fragment.Size.Height - Fragment.Border.VerticalSum).ClampNegativeToZero);
   Whole := Inside;
-  if Fragment.LayoutObject.IsReplaced then
+  if Fragment.LayoutObject.IsReplaced and not (Fragment.LayoutObject is TLayoutMedia) then
     Exit;
   if Fragment.Items <> nil then
     AddItems;

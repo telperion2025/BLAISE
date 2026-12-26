@@ -374,6 +374,10 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/paint/blink.text_decoration_painter.pas` | `paint/text_decoration_info.cc`, `text_decoration_painter.cc`, `decoration_line_painter.cc`, `inline_paint_context.cc`, `layout/text_decoration_offset.cc`. BSD |
 | `core/paint/blink.theme_painter.pas` | `paint/theme_painter.*`, `theme_painter_default.*`, `scrollable_area_painter.cc`, `paint_layer_scrollable_area.cc`, `layout/layout_progress.cc`, `layout/layout_theme_default.cc`. LGPL 2, BSD |
 | `core/paint/blink.text_painter.pas` | `paint/text_fragment_painter.cc`, `text_painter.cc`, `line_relative_rect.cc`. BSD |
+| `modules/media_controls/blink.media_controls.pas` | `modules/media_controls/media_controls_impl.*`, `media_controls_shared_helper.*` and `elements/`, `core/html/media/media_controls.*`. BSD, parts of it as in `licences/blink-apple.txt`. The style sheet and pictures of `modules/media_controls/resources/` are taken over by `tools/css.py`. BSD |
+| `core/html/media/blink.media_resource.pas` | parts of `core/html/media/html_media_element.cc`. BSD: `licences/blink-apple.txt` |
+| `src/media/formats/media.mpeg_audio.pas` | Chromium's `media/formats/mpeg/mpeg1_audio_stream_parser.cc`, `mpeg_audio_stream_parser_base.cc`. BSD |
+| `tests/media_controls_unittest.pas` | `modules/media_controls/media_controls_impl_test.cc`. BSD |
 | `core/loader/blink.image_resource.pas` | `loader/resource/image_resource_content.*`, `svg/graphics/svg_image.*`, `style/style_image.h`. LGPL 2 |
 | `core/loader/blink.icons.inc` | the pictures of `third_party/blink/public/default_100_percent/blink/`, by `tools/icons.py`. BSD |
 | `platform/image-decoders/blink.image_decoder.pas` | `platform/image-decoders/`. BSD |

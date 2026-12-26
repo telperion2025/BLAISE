@@ -80,7 +80,8 @@ begin
   Style := Fragment.Style;
   Base := ContentBoxOf(Fragment, Offset);
   Result := Base;
-  if not (Fragment.LayoutObject is TLayoutImage) then
+  if not (Fragment.LayoutObject is TLayoutImage) or (Fragment.LayoutObject is TLayoutMedia)
+    and HasNoImage(Fragment) then
     Exit;
   Fit := Style.ObjectFit;
   Sizing := ImageOf(Fragment, Images).NaturalSizing(Style.EffectiveZoom);
@@ -145,6 +146,9 @@ begin
       VisualRect := FrameRectOf(Content);
     Exit;
   end;
+  if (Fragment.LayoutObject is TLayoutMedia) and (HasNoImage(Fragment)
+    or TLayoutImage(Fragment.LayoutObject).Image.IsBroken) then
+    Exit(False);
   if HasNoImage(Fragment) then
   begin
     { an empty frame, if it is large enough }

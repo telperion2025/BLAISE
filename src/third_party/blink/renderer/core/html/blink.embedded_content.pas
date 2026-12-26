@@ -42,6 +42,8 @@ function HrefOfSVG(Element: TElement): UnicodeString;
 function EmbeddedUrl(Element: TElement): UnicodeString;
 { what a file seems to be, going by the end of its name. Empty if that says nothing }
 function MimeTypeOfUrl(const Url: UnicodeString): UnicodeString;
+{ of an attribute type, without what may follow a semicolon }
+function MimeTypeOf(const Text: UnicodeString): UnicodeString;
 
 implementation
 

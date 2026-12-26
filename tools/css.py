@@ -478,19 +478,24 @@ SHEETS = [
     ('kHTMLSheet', ['html/resources/html.css', 'html/resources/input_multiple_fields.css', 'html/resources/linux.css']),
     ('kQuirksSheet', ['html/resources/quirks.css']), ('kSVGSheet', ['css/svg.css']),
     ('kMathMLSheet', ['css/mathml.css']),
-    ('kPseudoElementSheet', ['css/marker.css', 'css/scroll_marker.css', 'css/scroll_button.css'])]
+    ('kPseudoElementSheet', ['css/marker.css', 'css/scroll_marker.css', 'css/scroll_button.css']),
+    ('kMediaControlsSheet', ['modules/media_controls/resources/mediaControls.css'])]
 
-def with_pictures(text):
+def with_pictures(text, folder):
     """the pictures that a sheet names, in the sheet itself"""
     def data(match):
-        picture = fetch('core/html/resources/' + match[1]).encode()
+        picture = fetch(folder + '/' + match[1]).encode()
         return 'url(data:image/svg+xml;base64,' + base64.b64encode(picture).decode() + ')'
-    return re.sub(r'url\((images/\w+\.svg)\)', data, text)
+    return re.sub(r"url\('?((?:\w+/)?\w+\.svg)'?\)", data, text)
+
+
+def path_of(sheet):
+    return sheet if sheet.startswith('modules/') else 'core/' + sheet
 
 
 wanted = set()
-out = """{ Made by tools/css.py from Chromium 150.0.7871.323, html/resources/*.css
-  and css/*.css. Do not change it by hand. Comments and spaces were taken out, and pictures put in.
+out = """{ Made by tools/css.py from Chromium 150.0.7871.323, html/resources/*.css,
+  css/*.css and mediaControls.css. Do not change it by hand. Comments and spaces were taken out, and pictures put in.
   html.css and quirks.css: Copyright (C) 2000-2003 Lars Knoll, 2003-2011 Apple
   Inc. svg.css: Copyright (C) 2005, 2006 Apple Computer, Inc. They are under
   the LGPL 2 or later, see licences/lgpl-2.txt. mathml.css: Copyright (C) 2014
@@ -499,7 +504,8 @@ out = """{ Made by tools/css.py from Chromium 150.0.7871.323, html/resources/*.c
 """
 lengths = []
 for name, paths in SHEETS:
-    text = with_pictures(' '.join(fetch('core/' + path) for path in paths))
+    folder = path_of(paths[0]).rsplit('/', 1)[0]
+    text = with_pictures(' '.join(fetch(path_of(path)) for path in paths), folder)
     text = re.sub(r'/\*.*?\*/', ' ', text, flags=re.S)
     text = ' '.join(text.split())
     text = re.sub(r' ?([{};]) ?', r'\1', text)

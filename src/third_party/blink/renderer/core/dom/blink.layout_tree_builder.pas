@@ -243,6 +243,7 @@ begin
       Image := FEngine.Images.BrokenImage
     else
     begin
+      if (Box is TLayoutMedia) and ((Element.HTMLTag = kAudioTag) or (EmbeddedUrl(Element) = '')) then Exit;
       Image := FEngine.ImageOf(Element, Density);
       Scale := Density;
       { a video is not as large as a picture that cannot be shown }
@@ -339,8 +340,8 @@ begin
       case Element.HTMLTag of
         kBrTag: Kind := TLayoutBR;
         kWbrTag: Kind := TLayoutWordBreak;
-        kIframeTag, kAudioTag: Kind := TLayoutReplaced;
-        kVideoTag: if EmbeddedUrl(Element) <> '' then Kind := TLayoutImage else Kind := TLayoutReplaced;
+        kIframeTag: Kind := TLayoutReplaced;
+        kAudioTag, kVideoTag: Kind := TLayoutMedia;
         kObjectTag, kEmbedTag:
           case KindOfEmbedded(Element, not FEngine.ImageOf(Element).IsMissing) of
             TEmbeddedKind.kFrame: Kind := TLayoutReplaced;
@@ -397,7 +398,8 @@ end;
 function TLayoutTreeBuilder.InsertBox(Element: TElement; PseudoId: TPseudoId; Style: TComputedStyle;
   const Context: TContext; Item: TLayoutObject): TLayoutObject;
 begin
-  if Context.Parent.IsReplaced or (Style.Display in [TDisplay.kNone, TDisplay.kContents]) then Exit(nil);
+  if Context.Parent.IsReplaced and not (Context.Parent is TLayoutMedia)
+    or (Style.Display in [TDisplay.kNone, TDisplay.kContents]) then Exit(nil);
   Result := CreateBox(Element, PseudoId, Style, Item);
   if not Context.Parent.IsChildAllowed(Result, Style) then Exit(nil);
   if PseudoId = kPseudoIdNone then Element.LayoutObject := Result;
@@ -445,7 +447,7 @@ begin
   Depth := FQuoteDepth;
   if Box <> nil then
   begin
-    if Box.IsText or Box.IsReplaced then
+    if Box.IsText or Box.IsReplaced and not (Box is TLayoutMedia) then
     begin
       if Box is TLayoutSVGRoot then AttachSVGChildren(Element, Style, Box);
       if AffectsWhitespaceSiblings(Box) then Context.PreviousInFlow := Box;

@@ -56,6 +56,8 @@ function LayoutPage(View: TLayoutView): TLayoutResult;
 function LayoutBlockNode(Box: TLayoutBox; Space: TConstraintSpace): TLayoutResult;
 { as it was laid out the last time. 0 by 0 if it was not }
 function LaidOutSizeOf(Box: TLayoutBox): TPhysicalSize;
+{ the same without borders and paddings }
+function LaidOutContentSizeOf(Box: TLayoutBox): TPhysicalSize;
 { one that stands in a line. ParentSpace is that of the block with the line }
 function LayoutAtomicInline(Box: TLayoutBox; ParentSpace: TConstraintSpace; ParentStyle: TComputedStyle;
   UseFirstLineStyle: Boolean; BaselineAlgorithm: TBaselineAlgorithmType = TBaselineAlgorithmType.kInlineBlock):
@@ -311,6 +313,18 @@ begin
     Result := Default(TPhysicalSize)
   else
     Result := DataOf(Box).Results[0].Box.Size;
+end;
+
+function LaidOutContentSizeOf(Box: TLayoutBox): TPhysicalSize;
+var
+  Fragment: TPhysicalBoxFragment;
+begin
+  Result := LaidOutSizeOf(Box);
+  if DataOf(Box).Results = nil then
+    Exit;
+  Fragment := DataOf(Box).Results[0].Box;
+  Result.Width := Result.Width - Fragment.Border.HorizontalSum - Fragment.Padding.HorizontalSum;
+  Result.Height := Result.Height - Fragment.Border.VerticalSum - Fragment.Padding.VerticalSum;
 end;
 
 function LayoutAtomicInline(Box: TLayoutBox; ParentSpace: TConstraintSpace; ParentStyle: TComputedStyle;

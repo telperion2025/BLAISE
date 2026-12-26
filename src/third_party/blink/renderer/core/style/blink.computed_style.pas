@@ -36,7 +36,9 @@ type
   TAppearance = (
     kNoAppearance, kBaseSelect, kPushButton, kSquareButton, kButton, kCheckbox, kRadio, kListbox, kMenulist,
     kMenulistButton, kMeter, kProgressBar, kSliderHorizontal, kSliderVertical, kSearchField, kTextArea, kTextField,
-    kInnerSpinButton, kSliderThumbHorizontal, kSliderThumbVertical, kSearchFieldCancelButton);
+    kInnerSpinButton, kSliderThumbHorizontal, kSliderThumbVertical, kSearchFieldCancelButton,
+    { its rules say how it looks, but for borders }
+    kMediaControl);
 
   { on which edge a line puts something that has no baseline }
   TBaselineEdge = (kMarginBox, kBorderBox, kContentBox);

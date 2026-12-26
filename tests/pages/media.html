@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en">
+<title>The controls of sounds and films that are not there, or not loaded yet</title>
+<style>
+body { margin: 8px; font: 16px Arimo; }
+audio, video { display: block; margin: 0 0 10px; }
+.wide { width: 420px; }
+.framed { border: 5px solid teal; border-radius: 20px; padding: 6px; background: gold; }
+</style>
+<audio id="nothing" controls></audio>
+<audio id="later" class="wide" controls preload="none" src="later.mp3"></audio>
+<video id="film" controls width="300" height="150"></video>
+<video id="framed" class="framed" controls width="240" height="130"></video>
+</html>

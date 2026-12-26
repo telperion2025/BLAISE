@@ -427,6 +427,13 @@ type
     procedure Trace(Visitor: TVisitor); override;
   end;
 
+  { a film or a sound. What it consists of is only what the browser put there, and all of that is as large as it is.
+    Image is what is seen as long as a film does not play }
+  TLayoutMedia = class(TLayoutImage)
+  public
+    function IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean; override;
+  end;
+
   { an svg within a page of HTML }
   TLayoutSVGRoot = class(TLayoutReplaced)
   public
@@ -1771,6 +1778,11 @@ end;
 function TLayoutReplaced.IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean;
 begin
   Result := False;
+end;
+
+function TLayoutMedia.IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean;
+begin
+  Result := (Child.Node <> nil) and not ChildStyle.HasOutOfFlowPosition and Child.IsFlexibleBox;
 end;
 
 function TLayoutSVGRoot.IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean;

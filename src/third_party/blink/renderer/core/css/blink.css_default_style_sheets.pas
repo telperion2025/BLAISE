@@ -5,8 +5,8 @@
   see licences/lgpl-2.txt. Pascal version copyright (c) 2026 telperion2025.
 
   What is different here:
-  - There are none for the controls of films, for full screen, for forced
-    colours, for the source of a page and for JSON.
+  - There are none for full screen, for forced colours, for the source of a
+    page and for JSON.
   - What marquee says in its hidden part about itself is here too, after
     core/html/html_marquee_element.cc. }
 unit blink.css_default_style_sheets;
@@ -18,7 +18,7 @@ interface
 uses blink.rule_set;
 
 type
-  TUserAgentSheet = (kHTMLSheet, kQuirksSheet, kSVGSheet, kMathMLSheet, kPseudoElementSheet);
+  TUserAgentSheet = (kHTMLSheet, kQuirksSheet, kSVGSheet, kMathMLSheet, kPseudoElementSheet, kMediaControlsSheet);
 
 { they are read when first they are needed, and stay }
 function UserAgentRules(Sheet: TUserAgentSheet): TRuleSet;
@@ -68,7 +68,8 @@ begin
     TUserAgentSheet.kQuirksSheet: Result := Joined(kQuirksSheetText);
     TUserAgentSheet.kSVGSheet: Result := Joined(kSVGSheetText);
     TUserAgentSheet.kMathMLSheet: Result := Joined(kMathMLSheetText);
-    else Result := Joined(kPseudoElementSheetText);
+    TUserAgentSheet.kPseudoElementSheet: Result := Joined(kPseudoElementSheetText);
+    else Result := Joined(kMediaControlsSheetText);
   end;
 end;
 

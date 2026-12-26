@@ -813,7 +813,7 @@ begin
   GetOverflowClipAxes(FObject, ClipsX, ClipsY);
   Result := ClipsX or ClipsY;
   { an image is only drawn within its content anyway }
-  if Result and (FObject is TLayoutImage) and not HasBorderRadius(FStyle) then
+  if Result and (FObject is TLayoutImage) and not (FObject is TLayoutMedia) and not HasBorderRadius(FStyle) then
     Result := (ClipMarginOf(FStyle).Box <> Kw.kContentBox) and RespectsCSSOverflow(FObject);
 end;
 

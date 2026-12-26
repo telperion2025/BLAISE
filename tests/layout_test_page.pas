@@ -11,6 +11,8 @@ uses blink.dom, blink.layout_object, blink.layout_result, blink.style_engine;
 
 { a page of 800 by 600. It stays until the next one }
 procedure LoadPage(const Html: UnicodeString; IsQuirky: Boolean = False; Scripting: Boolean = False);
+{ gives new styles and boxes to the same page, after something in it was changed }
+procedure Reload;
 function GetElementById(const Id: UnicodeString): TElement;
 { nil if there is no such element, or it has none }
 function BoxOf(const Id: UnicodeString): TLayoutObject;
@@ -34,24 +36,36 @@ uses
   SysUtils, blink.layout_unit, blink.layout_geometry, blink.text_direction, blink.writing_mode,
   blink.constraint_space, blink.length_utils, blink.block_node, blink.layout_style, base.strings.string_view,
   url.gurl, blink.heap, blink.atomic_string, blink.computed_style_constants, blink.html_document_parser,
-  blink.media_values, blink.layout_tree_builder;
+  blink.media_values, blink.layout_tree_builder,
+  blink.css_value_keywords;
 
 var
   Engine: TPersistent<TStyleEngine>;
   View: TPersistent<TLayoutView>;
   Document: TPersistent<TDocument>;
   Builder: TLayoutTreeBuilder;
+  HasScripting: Boolean;
 
 procedure LoadPage(const Html: UnicodeString; IsQuirky, Scripting: Boolean);
+var
+  Media: TMediaValuesData;
 begin
   if IsQuirky then Document.Obj := ParseHTMLDocument(Html, Scripting)
   else Document.Obj := ParseHTMLDocument('<!DOCTYPE html>' + Html, Scripting);
-  Engine.Obj := TStyleEngine.Create(Document.Obj, TGURL.Create(SV('about:blank')), TMediaValuesData.Create(800, 600));
+  Media := TMediaValuesData.Create(800, 600);
+  if Scripting then Media.Scripting := TCSSValueID.kEnabled;
+  Engine.Obj := TStyleEngine.Create(Document.Obj, TGURL.Create(SV('about:blank')), Media);
   Engine.Obj.UpdateActiveStyle;
+  HasScripting := Scripting;
+  Reload;
+end;
+
+procedure Reload;
+begin
   Engine.Obj.RecalcStyle;
   Builder.Free;
   Builder := TLayoutTreeBuilder.Create(Engine.Obj);
-  Builder.Scripting := Scripting;
+  Builder.Scripting := HasScripting;
   View.Obj := Builder.Build(Document.Obj);
 end;
 

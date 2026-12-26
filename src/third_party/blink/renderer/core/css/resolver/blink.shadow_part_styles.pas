@@ -336,7 +336,8 @@ begin
     TAppearance.kSliderVertical: Style.SetEffectiveAppearance(TAppearance.kSliderThumbVertical);
     TAppearance.kSliderHorizontal: Style.SetEffectiveAppearance(TAppearance.kSliderThumbHorizontal);
   end;
-  if Style.EffectiveAppearance = TAppearance.kNoAppearance then Exit;
+  if not (Style.EffectiveAppearance in [TAppearance.kSliderThumbHorizontal, TAppearance.kSliderThumbVertical]) then
+    Exit;
   Style.SetWidth(TLength.FromPixels(kSize * Style.EffectiveZoom));
   Style.SetHeight(TLength.FromPixels(kSize * Style.EffectiveZoom));
 end;

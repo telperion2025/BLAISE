@@ -97,6 +97,17 @@ begin
   inherited;
 end;
 
+{ is it one of the buttons and such of a film or a sound? }
+function IsInMediaControls(Element: TElement): Boolean;
+begin
+  while Element.IsInShadowTree do
+  begin
+    Element := Element.ShadowHost;
+    if Element.HTMLTag in [kAudioTag, kVideoTag] then Exit(True);
+  end;
+  Result := False;
+end;
+
 procedure TStyleResolver.MatchUARules(Element: TElement; PseudoId: TPseudoId; Collector: TElementRuleCollector);
 var Sheets: TVector<TRuleSet>;
 begin
@@ -106,7 +117,15 @@ begin
   if Element.GetDocument.InQuirksMode then Sheets.PushBack(UserAgentRules(TUserAgentSheet.kQuirksSheet));
   if PseudoId in [kPseudoIdMarker, kPseudoIdScrollMarker, kPseudoIdScrollButton..kPseudoIdScrollButtonBlockEnd] then
     Sheets.PushBack(UserAgentRules(TUserAgentSheet.kPseudoElementSheet));
-  if Sheets.Size = 0 then Exit;
+  if Sheets.Size > 0 then
+  begin
+    Collector.CollectMatchingRules(Sheets, nil, nil);
+    Collector.SortAndTransferMatchedRules(TCascadeOrigin.kUserAgent);
+  end;
+  if not IsInMediaControls(Element) then Exit;
+  { these win against the others, however specific those are }
+  Sheets.Clear;
+  Sheets.PushBack(UserAgentRules(TUserAgentSheet.kMediaControlsSheet));
   Collector.CollectMatchingRules(Sheets, nil, nil);
   Collector.SortAndTransferMatchedRules(TCascadeOrigin.kUserAgent);
 end;
