@@ -6,31 +6,29 @@
     tools/reference.py --browser  fetches Chromium and says where it is
 
 The .json has the place and size of every box: tag, id, x, y, width, height.
-Chromium comes from Google's builds for testing, the font Ahem from
-Chromium's own tests; both are fetched once, into build/ and upstream/.
+Chromium comes from Google's builds for testing, the fonts from Chromium's
+own tests; both are fetched once, into build/ and upstream/.
 They serve for comparison; only tools/breaks.sh takes ICU's data from it.
 Copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
 """
-import base64, functools, http.server, json, os, struct, subprocess, sys, tempfile, threading, urllib.request, zipfile, zlib
+import base64, functools, hashlib, http.server, io, json, os, struct, subprocess, sys, tarfile, tempfile, threading
+import urllib.request, zipfile, zlib
 from pathlib import Path
 
 TOP = Path(__file__).resolve().parent.parent
 PINS = dict(l.strip().split('=', 1) for l in open(TOP / 'versions.sh') if '=' in l and not l.startswith('#'))
 WIDTH, HEIGHT = 800, 600
 AHEM = 'third_party/blink/web_tests/external/wpt/fonts/Ahem.ttf'
-FONTS = """<?xml version="1.0"?>
-<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
-<fontconfig>
-  <dir>/usr/share/fonts</dir>
-  <cachedir>{cache}</cachedir>
+TEST_FONTS = 'third_party/test_fonts/fontconfig/fonts.conf'
+# how letters are smoothed is not to depend on the settings of this computer
+SMOOTHING = """
   <match target="pattern">
     <edit name="antialias" mode="assign"><bool>true</bool></edit>
     <edit name="hinting" mode="assign"><bool>false</bool></edit>
     <edit name="hintstyle" mode="assign"><const>hintnone</const></edit>
     <edit name="rgba" mode="assign"><const>none</const></edit>
   </match>
-</fontconfig>
-"""
+</fontconfig>"""
 BOXES = """document.fonts.ready.then(() => JSON.stringify(
   [...document.querySelectorAll('body, body *')].map(e => {
     const r = e.getBoundingClientRect();
@@ -51,6 +49,37 @@ def browser():
                 if i.external_attr >> 16:
                     os.chmod(folder / i.filename, i.external_attr >> 16 & 0o777)
     return exe
+
+
+def upstream(path):
+    """a file of Chromium's source"""
+    return TOP / subprocess.run([TOP / 'tools/upstream.sh', path], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def fonts():
+    """the folder with the fonts that Chromium's own tests use"""
+    name, wanted = PINS['TEST_FONTS'].split(':')
+    folder = TOP / 'build' / ('fonts-' + name[:12])
+    if not folder.exists():
+        (TOP / 'build').mkdir(exist_ok=True)
+        data = urllib.request.urlopen('https://storage.googleapis.com/chromium-fonts/' + name).read()
+        if hashlib.sha256(data).hexdigest() != wanted:
+            sys.exit('reference.py: the fonts for tests are not those that versions.sh names')
+        part = Path(str(folder) + '.part')
+        with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+            tar.extractall(part, filter='data')
+        part.rename(folder)
+    return folder
+
+
+def font_settings(cache):
+    """what fontconfig is to read: Chromium's own for its tests, and SMOOTHING"""
+    text = upstream(TEST_FONTS).read_text()
+    for old, new in (('/fontconfig_caches', cache), ('/test_fonts', str(fonts())), ('</fontconfig>', SMOOTHING)):
+        if text.count(old) != 1:
+            sys.exit(f'reference.py: {TEST_FONTS} has not one {old}')
+        text = text.replace(old, new)
+    return text
 
 
 def pixels(png):
@@ -97,10 +126,9 @@ class Chromium:
     """talks to the browser through a pair of pipes: JSON, with a 0 after each message"""
     def __init__(self, exe):
         self.home = tempfile.TemporaryDirectory()
-        # how letters are smoothed is not to depend on this computer's settings
-        fonts = self.home.name + '/fonts.conf'
-        with open(fonts, 'w') as f:
-            f.write(FONTS.format(cache=self.home.name + '/fonts'))
+        settings = self.home.name + '/fonts.conf'
+        with open(settings, 'w') as f:
+            f.write(font_settings(self.home.name + '/fonts'))
         toread, out = os.pipe()
         back, towrite = os.pipe()
         def pipes():
@@ -111,7 +139,7 @@ class Chromium:
         self.p = subprocess.Popen(
             [exe, '--remote-debugging-pipe', '--no-sandbox', '--disable-gpu', '--hide-scrollbars',
              '--force-device-scale-factor=1', '--disable-lcd-text', f'--user-data-dir={self.home.name}', 'about:blank'],
-            preexec_fn=pipes, close_fds=False, env={**os.environ, 'FONTCONFIG_FILE': fonts}, stderr=subprocess.DEVNULL)
+            preexec_fn=pipes, close_fds=False, env={**os.environ, 'FONTCONFIG_FILE': settings}, stderr=subprocess.DEVNULL)
         os.close(toread)
         os.close(towrite)
         self.out, self.back, self.n, self.session = out, open(back, 'rb'), 0, None
@@ -161,11 +189,11 @@ def main():
     check = sys.argv[1:] == ['--check']
     if sys.argv[1:] and not check:
         sys.exit(__doc__)
-    font = subprocess.run([TOP / 'tools/upstream.sh', AHEM], check=True, capture_output=True, text=True).stdout.strip()
+    font = upstream(AHEM)
 
     class Pages(http.server.SimpleHTTPRequestHandler):
         def translate_path(self, path):
-            return str(TOP / font) if path == '/Ahem.ttf' else super().translate_path(path)
+            return str(font) if path == '/Ahem.ttf' else super().translate_path(path)
         def log_message(self, *a):
             pass
 
