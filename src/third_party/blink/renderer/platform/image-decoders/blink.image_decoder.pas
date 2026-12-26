@@ -25,12 +25,13 @@ type
 { False if it is no picture, or a broken one }
 function ReadImageInfo(const Data: TBytes; out Info: TImageInfo): Boolean;
 { its pixels, not yet turned. Of one that moves the first picture; of one that breaks off what comes before. False if
-  there is nothing to be shown }
-function DecodeImage(const Data: TBytes; const Info: TImageInfo; out Bitmap: TSkBitmap): Boolean;
+  there is nothing to be shown, or if it cannot be made of Width by Height at once. In its own size it can }
+function DecodeImage(const Data: TBytes; const Info: TImageInfo; Width, Height: LongInt;
+  out Bitmap: TSkBitmap): Boolean;
 
 implementation
 
-uses png.decoder, wuffs.gif, skia.color, skia.color_space, skia.icc, blink.bmp_image_reader;
+uses jpeg.decoder, png.decoder, wuffs.gif, skia.color, skia.color_space, skia.icc, blink.bmp_image_reader;
 
 const
   kLargestSide = 1 shl 26;
@@ -210,44 +211,52 @@ begin
   Decoder.Free;
 end;
 
-procedure ReadJpeg(const Reader: TReader; var Info: TImageInfo);
+procedure ReadJpeg(const Data: TBytes; var Info: TImageInfo);
 var
-  Offset: SizeInt;
-  Marker, Size: LongInt;
+  Decoder: TJpegDecoder;
+  Reader: TReader;
 begin
-  Offset := 2;
-  while Offset + 4 <= Length(Reader.Data) do
+  Decoder := TJpegDecoder.Create(Data);
+  if Decoder.ReadInfo then
   begin
-    if Reader.Byte_(Offset) <> $FF then
-    begin
-      Inc(Offset);
-      Continue;
-    end;
-    Marker := Reader.Byte_(Offset + 1);
-    if (Marker = $FF) or (Marker = 0) or (Marker = 1) or ((Marker >= $D0) and (Marker <= $D8)) then
-    begin
-      { fillers, and markers without anything after them }
-      if Marker = $FF then
-        Inc(Offset)
-      else
-        Inc(Offset, 2);
-      Continue;
-    end;
-    Size := Reader.Word_(Offset + 2);
-    case Marker of
-      $E1:
-        if Reader.HasText(Offset + 4, 'Exif'#0) and (Offset + 2 + Size <= Length(Reader.Data)) then
-          Info.Orientation := ReadExifOrientation(Reader, Offset + 10, Size - 8);
-      $C0..$C3, $C5..$C7, $C9..$CB, $CD..$CF:
-        begin
-          Info.Height := Reader.Word_(Offset + 5);
-          Info.Width := Reader.Word_(Offset + 7);
-          Exit;
-        end;
-      $D9, $DA: Exit;
-    end;
-    Offset := Offset + 2 + Size;
+    Info.Width := Decoder.Width;
+    Info.Height := Decoder.Height;
+    Reader.Data := Decoder.Exif;
+    Info.Orientation := ReadExifOrientation(Reader, 0, Length(Reader.Data));
   end;
+  Decoder.Free;
+end;
+
+procedure DecodeJpeg(const Data: TBytes; Width, Height: LongInt; var Bitmap: TSkBitmap);
+var
+  Decoder: TJpegDecoder;
+  Profile: TSkIccProfile;
+  HasProfile: Boolean;
+begin
+  Decoder := TJpegDecoder.Create(Data);
+  if Decoder.ReadInfo then
+  begin
+    { the smallest size that is not too small }
+    if Decoder.CanScale then
+    begin
+      Decoder.Scale := 1;
+      while (Decoder.Scale < 8) and ((Decoder.OutputWidth < Width) or (Decoder.OutputHeight < Height)) do
+        Decoder.Scale := Decoder.Scale + 1;
+    end;
+    if (Decoder.OutputWidth = Width) and (Decoder.OutputHeight = Height) then
+    begin
+      HasProfile := (Decoder.Profile <> nil) and Profile.Read(Decoder.Profile);
+      case Decoder.ColorSpace of
+        kJpegCMYK, kJpegYCCK: HasProfile := False;
+        kJpegRGB, kJpegYCbCr: HasProfile := HasProfile and not Profile.IsGray;
+      end;
+      Bitmap.Allocate(Width, Height);
+      Decoder.ReadPixels(PLongWord(Bitmap.Pixmap.Addr32(0, 0)), Bitmap.Pixmap.RowBytes div 4);
+      if HasProfile and not Profile.IsNearly(TSkColorSpace.SRGB) then
+        ApplyProfile(Bitmap.Pixmap, Profile);
+    end;
+  end;
+  Decoder.Free;
 end;
 
 procedure ReadWebp(Reader: TReader; var Info: TImageInfo);
@@ -441,7 +450,7 @@ begin
   else if Reader.HasText(0, #255#216#255) then
   begin
     Info.Kind := TImageKind.kJpeg;
-    ReadJpeg(Reader, Info);
+    ReadJpeg(Data, Info);
   end
   else if Reader.HasText(0, 'GIF87a') or Reader.HasText(0, 'GIF89a') then
   begin
@@ -478,9 +487,23 @@ begin
   end;
 end;
 
-function DecodeImage(const Data: TBytes; const Info: TImageInfo; out Bitmap: TSkBitmap): Boolean;
+function DecodeImage(const Data: TBytes; const Info: TImageInfo; Width, Height: LongInt;
+  out Bitmap: TSkBitmap): Boolean;
+var
+  OwnWidth, OwnHeight: LongInt;
 begin
   Bitmap := Default(TSkBitmap);
+  OwnWidth := Info.Width;
+  OwnHeight := Info.Height;
+  if Info.Orientation >= 5 then
+  begin
+    OwnWidth := Info.Height;
+    OwnHeight := Info.Width;
+  end;
+  if Info.Kind = TImageKind.kJpeg then
+    DecodeJpeg(Data, Width, Height, Bitmap)
+  else if (Width <> OwnWidth) or (Height <> OwnHeight) then
+    Exit(False);
   case Info.Kind of
     TImageKind.kPng: DecodePng(Data, Bitmap);
     TImageKind.kGif: DecodeGif(Data, Bitmap);

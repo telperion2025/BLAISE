@@ -10,7 +10,9 @@ procedure RegisterTests;
 
 implementation
 
-uses SysUtils, blaise.testing, blink.image_decoder, blink.image_resource, skia.color, skia.pixmap;
+uses
+  SysUtils, Math, base.base64, base.strings.string_view, blaise.testing,
+  blink.image_decoder, blink.image_resource, skia.color, skia.pixmap;
 
 function Bytes(const Text: RawByteString): TBytes;
 begin
@@ -32,7 +34,8 @@ procedure Sizes;
 const
   kPng = #137'PNG'#13#10#26#10#0#0#0#13'IHDR'#0#0#1','#0#0#0#5#8#6#0#0#0#255#169#209'?'#0#0#0#0'IDAT5'#175#6#30;
   kExif = 'Exif'#0#0'II*'#0#8#0#0#0#1#0#$12#1#3#0#1#0#0#0#6#0#0#0#0#0#0#0;
-  kFrame = #255#$C0#0#17#8#0#20#0#30#3#1#17#0#2#17#1#3#17#1;
+  { and the header of a scan: only then it is known to be one }
+  kFrame = #255#$C0#0#17#8#0#20#0#30#3#1#17#0#2#17#1#3#17#1#255#$DA#0#12#3#1#0#2#0#3#0#0'?'#0;
 begin
   EXPECT_EQ('300x5', SizeOf_(kPng));
   EXPECT_EQ('30x20', SizeOf_(#255#216 + kFrame));
@@ -67,7 +70,8 @@ var
   X, Y: LongInt;
 begin
   Result := 'none';
-  if not ReadImageInfo(Bytes(Text), Info) or not DecodeImage(Bytes(Text), Info, Bitmap) then
+  if not ReadImageInfo(Bytes(Text), Info) or
+    not DecodeImage(Bytes(Text), Info, Info.Width, Info.Height, Bitmap) then
     Exit;
   Result := '';
   for Y := 0 to Bitmap.Pixmap.Height - 1 do
@@ -117,6 +121,64 @@ begin
     #0#3'!'#0#0#1));
 end;
 
+{ the first 8 pixels of a line, of a picture that is made in the size Width by Height }
+function LineOf(const Data: TBytes; Width, Height, Line: LongInt): string;
+var
+  Info: TImageInfo;
+  Bitmap: TSkBitmap;
+  X: LongInt;
+begin
+  Result := 'none';
+  if not ReadImageInfo(Data, Info) or not DecodeImage(Data, Info, Width, Height, Bitmap) then
+    Exit;
+  Result := '';
+  for X := 0 to Min(Bitmap.Pixmap.Width, 8) - 1 do
+    Result := Result + ' ' + IntToHex(Bitmap.Pixmap.Addr32(X, Line)^, 8);
+  Delete(Result, 1, 1);
+end;
+
+procedure Jpeg;
+const
+  { of 16 by 32, with a quarter as many colours. It has no tables of codes, and a marker after half of it }
+  kSequential =
+    '/9j/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjsh' +
+    'ITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCAAgABADASIAAhEBAxEB/90ABAAB/9oA' +
+    'DAMBAAIRAxEAPwDmYIc44rShtwBk8UlrEAMmr8MX8TcnsK0SioptXZ1YSqf/0K9vF8ij1rQhj6H8vpTII/lHHatCGL29qydT3V/X9dTmwlU//9k=';
+  { the same in several scans }
+  kProgressive =
+    '/9j/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjsh' +
+    'ITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wgARCAAgABADASIAAhEBAxEB/8QAFwABAQEB' +
+    'AAAAAAAAAAAAAAAABAECBf/EABYBAQEBAAAAAAAAAAAAAAAAAAMCBP/aAAwDAQACEAMQAAAB5iYiliMoLL//xAAWEAEBAQAAAAAAAAAAAAAAAAAB' +
+    'AAL/2gAIAQEAAQUCCM2SCyQQQX//xAAWEQADAAAAAAAAAAAAAAAAAAAAAgP/2gAIAQMBAT8BkxJj/8QAFxEAAwEAAAAAAAAAAAAAAAAAABEhEv/a' +
+    'AAgBAgEBPwGI1D//xAAUEAEAAAAAAAAAAAAAAAAAAAAw/9oACAEBAAY/Ag//xAAYEAADAQEAAAAAAAAAAAAAAAABECEAQf/aAAgBAQABPyF9djoB' +
+    'Ulf/2gAMAwEAAgADAAAAECD/AP/EABQRAQAAAAAAAAAAAAAAAAAAABD/2gAIAQMBAT8QP//EABkRAQACAwAAAAAAAAAAAAAAAAEA8BEhQf/aAAgB' +
+    'AgEBPxAAFMsdFvZ//8QAHRAAAgICAwEAAAAAAAAAAAAAAAERIUFhMVFxkf/aAAgBAQABPxCaKEJS6EpSzaPCKbs4H88KlYNOj//Z';
+  kLine0 = 'FF03000B FF0A000F FF150417 FF1F0417 FF280114 FF36020E FF470604 FF580900';
+  kLine17 = 'FF006736 FF0B713F FF207E4A FF31836C FF407C9E FF4A77A0 FF557778 FF5F7171';
+  kHalf3 = 'FF093200 FF213126 FF3D276F FF61249D FF8C29AA FFAE2DA4 FFC42AA2 FFC9209F';
+  kSmall3 = 'FF0A3D12 FF2E3D68 FF6340A8 FF8F3F94 FFA5345F FFCE4966';
+  kNothing = '00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000';
+  kSecondHalf = 214;
+var
+  Sequential, Progressive: TBytes;
+begin
+  EXPECT_TRUE(Base64Decode(SV(kSequential), Sequential));
+  EXPECT_TRUE(Base64Decode(SV(kProgressive), Progressive));
+  EXPECT_EQ(kLine0, LineOf(Sequential, 16, 32, 0));
+  EXPECT_EQ(kLine17, LineOf(Sequential, 16, 32, 17));
+  EXPECT_EQ(kLine0, LineOf(Progressive, 16, 32, 0));
+  EXPECT_EQ(kLine17, LineOf(Progressive, 16, 32, 17));
+  { smaller at once, by eighths }
+  EXPECT_EQ(kHalf3, LineOf(Sequential, 8, 16, 3));
+  EXPECT_EQ(kSmall3, LineOf(Progressive, 6, 12, 3));
+  EXPECT_EQ('none', LineOf(Sequential, 8, 15, 3));
+  { the last two lines that are there need the next ones }
+  Sequential := Copy(Sequential, 0, kSecondHalf);
+  EXPECT_EQ(kLine0, LineOf(Sequential, 16, 32, 0));
+  EXPECT_FALSE(LineOf(Sequential, 16, 32, 13) = kNothing);
+  EXPECT_EQ(kNothing, LineOf(Sequential, 16, 32, 14));
+end;
+
 function Natural(const Text: RawByteString): string;
 var
   Sizing: TNaturalSizing;
@@ -152,6 +214,7 @@ begin
   TEST('ImageDecoder', 'Png', Png);
   TEST('ImageDecoder', 'Gif', Gif);
   TEST('ImageDecoder', 'Bmp', Bmp);
+  TEST('ImageDecoder', 'Jpeg', Jpeg);
 end;
 
 end.

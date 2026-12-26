@@ -33,6 +33,7 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `src/third_party/brotli/brotli.common.pas`, `brotli.dictionary.inc`, `brotli.decode.pas` | `third_party/brotli/common/*`; `include/brotli/decode.h`, `dec/*` | the Brotli Authors', MIT: `licences/brotli.txt` |
 | `src/third_party/zlib/zlib.zutil.pas`, `zlib.inflate.pas`, `zlib.deflate.pas` | `third_party/zlib/zlib.h`, `zutil.*`, `adler32.c`, `crc32.c`; `inflate.*`, `inftrees.*`, `inffast.*`, `uncompr.c`; `deflate.*`, `trees.c`, `compress.c`, `contrib/optimizations/insert_string.h` | zlib's: `licences/zlib.txt` |
 | `src/third_party/skia/skia.skcms.pas`, `skia.color.pas` | Skia 530bf5f: `modules/skcms/skcms.cc`, `include/core/SkColorSpace.h`, `SkColor.h`, `src/core/SkColor.cpp`; and Chromium's `skia/ext/skcms_ext.cc` | BSD: `licences/skia.txt` |
+| `src/third_party/libjpeg_turbo/jpeg.decoder.pas` | libjpeg-turbo 3: `src/jd*.c`, `jidctint.c`, `jidctred.c`, `jstdhuff.c`, `jutils.c`; and Blink's `platform/image-decoders/jpeg/jpeg_image_decoder.cc` | the Independent JPEG Group's and a BSD one: `licences/libjpeg-turbo.txt` |
 | `src/third_party/png/png.decoder.pas` | the Rust crate png 0.18, and Skia's `src/codec/SkPngRustCodec.cpp`, `experimental/rust_png/ffi/FFI.rs` | the PNG Rust Project Developers', MIT: `licences/png.txt`; BSD: `licences/skia.txt` |
 | `src/third_party/wuffs/wuffs.gif.pas` | Wuffs 0.3: `std/gif/decode_gif.wuffs`, `std/lzw/decode_lzw.wuffs` | the Wuffs Authors', MIT: `licences/wuffs.txt` |
 | `src/third_party/zlib/google/compression_utils.pas`, `compression_utils_portable.pas` | `third_party/zlib/google/compression_utils.h`, `.cc`, `compression_utils_portable.h`, `.cc` | BSD |
@@ -348,6 +349,8 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `tests/styles/declarations.txt` | declarations from `css/` of the web-platform-tests: `licences/web-platform-tests.txt`. `tests/computed_styles_data.inc` is made from it and from pages written for BLAISE by `tools/computed_styles.py` |
 | `tests/css_values_data.inc` | declarations from `css/` of the web-platform-tests: `licences/web-platform-tests.txt`. Made by `tools/css_values.py` |
 | `tests/html5lib_unittest.pas`, `html5lib_data.inc` | `html/syntax/parsing/` of the web-platform-tests: `licences/web-platform-tests.txt`. The data is from html5lib, made by `tools/html5lib.py`: `licences/html5lib-tests.txt` |
+
+This software is based in part on the work of the Independent JPEG Group.
 
 BoringSSL is under the Apache License 2.0. Look at the head of a file before porting it.
 

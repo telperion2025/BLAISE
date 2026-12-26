@@ -111,7 +111,7 @@ var
   Bitmap: TSkBitmap;
 begin
   Result := nil;
-  if (Width = Self.Width) and (Height = Self.Height) and DecodeImage(FData, FInfo, Bitmap) then
+  if DecodeImage(FData, FInfo, Width, Height, Bitmap) then
     Result := SkMakeImage(Bitmap);
 end;
 
