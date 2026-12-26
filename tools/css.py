@@ -494,6 +494,21 @@ for name, paths in SHEETS:
     out += ',\n'.join("    '" + piece.replace("'", "''") + "'" for piece in pieces) + ');\n'
 write('core/css/blink.css_default_style_sheets.inc', out)
 
+# --- the kinds of numbering that the browser knows
+
+rules = re.findall(r'ua_rules.Set\((?:AtomicString\("([\w-]+)"\)|keywords::k(\w+)), R"CSS\((.*?)\)CSS"\);',
+                   fetch('core/css/ua_counter_style_map.cc'), re.S)
+out = HEAD % 'ua_counter_style_map.cc'
+out += 'const\n  kUACounterStyles: array[0..%d] of TUACounterStyle = (\n' % (len(rules) - 1)
+rows = []
+for name, keyword, text in rules:
+    name = name or re.sub(r'(?<!^)([A-Z])', r'-\1', keyword).lower()
+    text = ' '.join(text.split()).replace("'", '"')
+    lines = [f"    (Name: '{name}'; Text:"] + [f"      '{text[i:i + 100]}' +" for i in range(0, len(text), 100)]
+    rows.append('\n'.join(lines)[:-2] + ')')
+out += ',\n'.join(rows) + ');\n'
+write('core/css/blink.ua_counter_styles.inc', out)
+
 out = HEAD % 'runtime_enabled_features.json5'
 features = sorted(f for f in wanted if is_on(f))
 out += 'const\n  { those that the style sheets of the browser ask for, and that are on }\n'

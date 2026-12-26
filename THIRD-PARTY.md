@@ -227,9 +227,18 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/html/parser/blink.html_parser_idioms.pas` | `html/parser/html_parser_idioms.*` and `html/html_dimension.*`. BSD: `licences/blink-apple.txt` |
 | `core/style/blink.computed_style.pas`, `.inc` | `style/computed_style.*`, `computed_style_base_constants.h`, `style_variables.*` and its like. The fields are made by `tools/css.py`. LGPL 2 |
 | `core/style/blink.grid_area.pas` | `style/grid_area.h`. BSD: `licences/blink-apple.txt` |
+| `core/style/blink.layout_style.pas` | `style/computed_style.*` and `computed_style_constants.h`. LGPL 2 |
+| `platform/text/blink.writing_mode.pas` | `platform/text/writing_mode.h`, `writing_direction_mode.h`, `writing_mode_utils.h`. BSD |
+| `core/layout/geometry/blink.layout_geometry.pas` | `layout/geometry/`, and `layout/min_max_sizes.h`. BSD |
+| `core/layout/exclusions/blink.exclusion_space.pas` | `layout/exclusions/`. BSD |
+| `core/css/blink.counter_style.pas`, `blink.ua_counter_styles.inc` | `css/counter_style.*`, `css/counter_style_map.*`; the styles are taken over by `tools/css.py` from `css/ua_counter_style_map.cc`. BSD |
+| `core/css/blink.counters_attachment_context.pas` | `css/counters_attachment_context.*`, `style/counter_directives.*` and `html/list_item_ordinal.*`. BSD |
+| `core/layout/blink.layout_object.pas` | `layout/layout_object.*`, `layout_box*`, `layout_block*`, `layout_inline.*`, `layout_text*`, `layout_view.*`, `layout_replaced.*`, `layout_quote.*`, `layout_counter.*` and the boxes of `layout/flex/`, `grid/`, `list/` and `table/`. LGPL 2, BSD |
+| `core/dom/blink.layout_tree_builder.pas` | `dom/layout_tree_builder.*`, parts of `dom/element.cc`, `text.cc`, `pseudo_element.cc`, `first_letter_pseudo_element.cc`, `layout/list/list_marker.*`, `style/content_data.*`, `css/resolver/style_resolver.cc` and `html/html_html_element.cc`. LGPL 2, BSD |
 | `tests/css_variable_parser_unittest.pas` | `core/css/parser/css_variable_parser_test.cc`, `core/css/css_syntax_definition_test.cc`, `core/css/css_attr_type_test.cc`. BSD |
 | `tests/css_parser_unittest.pas`, `tests/media_query_unittest.pas` | the tests of the same parts in `core/css/`, named at the top of each. BSD |
 | `tests/selector_checker_unittest.pas` | written for BLAISE, after `core/css/selector_checker_test.cc`. BSD. Its data is made by `tools/selector_matching.py` |
+| `tests/counter_style_unittest.pas`, `layout_geometry_unittest.pas`, `layout_tree_unittest.pas`, `layout_test_page.pas` | the tests of the same parts in `core/css/`, `core/dom/` and `core/layout/`, named at the top of each. BSD |
 | `tests/style_cascade_unittest.pas`, `cascade_layer_unittest.pas`, `css_if_parser_unittest.pas` | the tests of the same parts in `core/css/`, named at the top of each. BSD |
 | `tests/styles/declarations.txt` | declarations from `css/` of the web-platform-tests: `licences/web-platform-tests.txt`. `tests/computed_styles_data.inc` is made from it and from pages written for BLAISE by `tools/computed_styles.py` |
 | `tests/css_values_data.inc` | declarations from `css/` of the web-platform-tests: `licences/web-platform-tests.txt`. Made by `tools/css_values.py` |

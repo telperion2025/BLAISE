@@ -1,0 +1,809 @@
+{ blink.layout_tree_builder - makes the boxes and texts of a page from its elements and their styles. After
+  core/dom/layout_tree_builder.*, layout_tree_builder_traversal.*, the AttachLayoutTree functions of element.cc,
+  text.cc, pseudo_element.cc and first_letter_pseudo_element.cc, core/layout/list/list_marker.*,
+  core/style/content_data.* and parts of core/css/resolver/style_resolver.cc and html/html_html_element.cc of Blink,
+  Chromium 150.0.7871.323. Copyright (C) 1999 Lars Knoll, 1999 Antti Koivisto, 2001 Peter Kelly, 2001 Dirk Mueller,
+  2003-2011 Apple Inc., 2007 David Smith, 2007 Eric Seidel, 2008, 2009 Torch Mobile Inc., 2013, 2014 Google Inc.
+  and others; Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
+
+  What is different here:
+  - The whole tree is made at once, from the first element to the last.
+  - Pseudo-elements are no elements: they get their style when their box is made.
+  - Quotation marks are the usual ones of English unless the style names others.
+  - Controls of forms are laid out as what they hold.
+  - The top layer, ::backdrop and scroll markers are not there. }
+unit blink.layout_tree_builder;
+
+{$mode delphi}{$H+}{$scopedenums on}
+
+interface
+
+uses
+  blink.computed_style_constants, blink.css_value_keywords, blink.css_value, blink.dom, blink.computed_style,
+  blink.layout_object, blink.style_engine, blink.style_resolver, blink.counters_attachment_context;
+
+type
+  TLayoutTreeBuilder = class
+  private type
+    { where the next box goes }
+    TContext = record
+      Parent: TLayoutObject;
+      { to know whether spaces after it count }
+      PreviousInFlow: TLayoutObject;
+      { goes before it. nil for the end }
+      Next: TLayoutObject;
+    end;
+    { in how far the first letter may still come }
+    TPunctuation = (kNotSeen, kSeen, kDisallow);
+  private
+    FEngine: TStyleEngine;
+    FResolver: TStyleResolver;
+    FView: TLayoutView;
+    FCounters: TCountersAttachmentContext;
+    FQuoteDepth: LongInt;
+    FRootStyle: TComputedStyle;
+    function Surroundings(Parent: TComputedStyle; Element: TElement): TStyleSurroundings;
+    function CreateBox(Element: TElement; PseudoId: TPseudoId; Style: TComputedStyle; Item: TLayoutObject):
+      TLayoutObject;
+    function InsertBox(Element: TElement; PseudoId: TPseudoId; Style: TComputedStyle; const Context: TContext;
+      Item: TLayoutObject = nil): TLayoutObject;
+    procedure AttachElement(Element: TElement; var Context: TContext);
+    procedure AttachText(Text: TText; var Context: TContext);
+    procedure AttachPseudo(Element: TElement; PseudoId: TPseudoId; Parent: TComputedStyle; Item: TLayoutObject;
+      var Context: TContext);
+    procedure AttachContent(Box: TLayoutObject);
+    procedure AttachMarkerContent(Box: TLayoutObject);
+    procedure AttachFirstLetter(Element: TElement);
+    function FirstLetterLength(const Text: UnicodeString; PreserveBreaks: Boolean; var Punctuation: TPunctuation):
+      SizeInt;
+    function FirstLetterText(Box: TLayoutObject): TLayoutText;
+    function QuoteText(Style: TComputedStyle; Word: TCSSValueID): UnicodeString;
+    function InheritingStyle(Element: TElement; PseudoId: TPseudoId; Parent: TComputedStyle): TComputedStyle;
+    function ViewportElement: TElement;
+    procedure PropagateStyles;
+  public
+    { the styles are there already }
+    constructor Create(Engine: TStyleEngine);
+    destructor Destroy; override;
+    { It asks this builder for the styles of first lines, so that must stay until the page is laid out }
+    function Build(Document: TDocument): TLayoutView;
+  end;
+
+implementation
+
+uses
+  base.strings.string_view, icu.uchar, blink.atomic_string, blink.qualified_name, blink.string_functions,
+  blink.css_property_names, blink.css_values, blink.css_image_values, blink.layout_style, blink.counter_style,
+  blink.character_break_iterator;
+
+type
+  Kw = TCSSValueID;
+
+function StyleOf(Element: TElement): TComputedStyle; inline;
+begin
+  Result := TComputedStyle(Element.Style);
+end;
+
+{ --- the property content --- }
+
+function ContentIsNormal(Style: TComputedStyle): Boolean;
+begin
+  Result := (Style.Content = nil) or IsWordValue(Style.Content, Kw.kNormal);
+end;
+
+function ContentIsNone(Style: TComputedStyle): Boolean;
+begin
+  Result := IsWordValue(Style.Content, Kw.kNone);
+end;
+
+{ without the text that replaces it for those who cannot see it. nil if there is nothing }
+function ContentItems(Style: TComputedStyle): TCSSValueList;
+var Value: TCSSValue;
+begin
+  Value := Style.Content;
+  if not (Value is TCSSValueList) then Exit(nil);
+  if (TCSSValueList(Value).Separator = TCSSValueListSeparator.kSlash) and (TCSSValueList(Value).Count > 0) then
+    Value := TCSSValueList(Value)[0];
+  if Value is TCSSValueList then Result := TCSSValueList(Value) else Result := nil;
+end;
+
+function IsImageValue(Value: TCSSValue): Boolean;
+begin
+  Result := not (Value is TCSSStringValue) and not (Value is TCSSCounterContentValue) and
+    not (Value is TCSSIdentifierValue);
+end;
+
+{ content: url(...) takes the place of what is in an element }
+function ReplacesElement(Style: TComputedStyle): Boolean;
+var Items: TCSSValueList;
+begin
+  Items := ContentItems(Style);
+  Result := (Items <> nil) and (Items.Count = 1) and IsImageValue(Items[0]);
+end;
+
+{ --- containment, as asked for by a style alone --- }
+
+function AppliesAnyContainment(Style: TComputedStyle): Boolean;
+var IsTablePart: Boolean;
+begin
+  if Style.ContainsStyle then Exit(True);
+  if Style.Display in [TDisplay.kNone, TDisplay.kContents, TDisplay.kInline] then Exit(False);
+  IsTablePart := IsDisplayTableType(Style.Display) and (Style.Display <> TDisplay.kTableCaption);
+  if (Style.ContainsInlineSize or Style.ContainsBlockSize) and not IsTablePart then Exit(True);
+  Result := (Style.ContainsLayout or Style.ContainsPaint) and
+    (not IsTablePart or Style.IsDisplayTable or (Style.Display = TDisplay.kTableCell));
+end;
+
+{ TLayoutTreeBuilder }
+
+constructor TLayoutTreeBuilder.Create(Engine: TStyleEngine);
+begin
+  FEngine := Engine;
+  FResolver := Engine.NewResolver;
+  FCounters := TCountersAttachmentContext.Create;
+end;
+
+destructor TLayoutTreeBuilder.Destroy;
+begin
+  FCounters.Free;
+  FResolver.Free;
+  inherited;
+end;
+
+{ for the style of what is in Element, or is a pseudo-element of it }
+function TLayoutTreeBuilder.Surroundings(Parent: TComputedStyle; Element: TElement): TStyleSurroundings;
+begin
+  while (Element <> nil) and (StyleOf(Element).Display = TDisplay.kContents) do Element := Element.ParentElement;
+  Result.ParentStyle := Parent;
+  Result.LayoutParent := Element;
+  Result.LayoutParentStyle := nil;
+  if Element <> nil then Result.LayoutParentStyle := StyleOf(Element);
+  Result.RootStyle := FRootStyle;
+end;
+
+function TLayoutTreeBuilder.InheritingStyle(Element: TElement; PseudoId: TPseudoId; Parent: TComputedStyle):
+  TComputedStyle;
+begin
+  if PseudoId = kPseudoIdNone then
+    Result := FResolver.StyleForElement(Element, Surroundings(Parent, Element.ParentElement))
+  else Result := FResolver.StyleForPseudoElement(Element, PseudoId, Surroundings(Parent, Element));
+end;
+
+{ --- boxes }
+
+{ Item is the list item, if this is its marker }
+function TLayoutTreeBuilder.CreateBox(Element: TElement; PseudoId: TPseudoId; Style: TComputedStyle;
+  Item: TLayoutObject): TLayoutObject;
+var
+  Kind: TLayoutObjectClass;
+  Replaced: Boolean;
+begin
+  Kind := nil;
+  Replaced := False;
+  if PseudoId = kPseudoIdNone then
+  begin
+    if ReplacesElement(Style) then
+    begin
+      Kind := TLayoutImage;
+      Replaced := True;
+    end
+    else
+      case Element.HTMLTag of
+        kBrTag: Kind := TLayoutBR;
+        kWbrTag: Kind := TLayoutWordBreak;
+        kImgTag: Kind := TLayoutImage;
+        kIframeTag, kVideoTag, kCanvasTag, kEmbedTag: Kind := TLayoutReplaced;
+      end;
+  end
+  else if PseudoId = kPseudoIdMarker then
+    if (StyleOf(Element).Display = TDisplay.kInlineListItem) or (Item <> nil) and
+      (Item.Style.ListStylePosition = Kw.kInside) then Kind := TLayoutInline
+    else Kind := TLayoutBlockFlow;
+  if (PseudoId = kPseudoIdFirstLetter) and not Style.IsWord(TCSSPropertyID.kInitialLetter, Kw.kNormal) then
+    Kind := TLayoutBlockFlow;
+  if Kind = nil then
+    case Style.Display of
+      TDisplay.kInline, TDisplay.kInlineListItem, TDisplay.kRuby, TDisplay.kRubyText: Kind := TLayoutInline;
+      TDisplay.kTable, TDisplay.kInlineTable: Kind := TLayoutTable;
+      TDisplay.kTableRowGroup, TDisplay.kTableHeaderGroup, TDisplay.kTableFooterGroup: Kind := TLayoutTableSection;
+      TDisplay.kTableRow: Kind := TLayoutTableRow;
+      TDisplay.kTableColumnGroup, TDisplay.kTableColumn: Kind := TLayoutTableColumn;
+      TDisplay.kTableCell: Kind := TLayoutTableCell;
+      TDisplay.kTableCaption: Kind := TLayoutTableCaption;
+      TDisplay.kWebkitBox, TDisplay.kWebkitInlineBox, TDisplay.kFlex, TDisplay.kInlineFlex:
+        Kind := TLayoutFlexibleBox;
+      TDisplay.kGrid, TDisplay.kInlineGrid: Kind := TLayoutGrid;
+    else Kind := TLayoutBlockFlow;
+    end;
+  Result := Kind.Create(FView, Element, PseudoId);
+  if Replaced then TLayoutImage(Result).Source := ContentItems(Style)[0];
+  if IsDisplayListItem(Style.Display) and (Kind.InheritsFrom(TLayoutBlockFlow) or Kind.InheritsFrom(TLayoutInline)) then
+    Result.ListItem := TListItemData.Create;
+  if PseudoId = kPseudoIdMarker then
+  begin
+    Result.Marker := TMarkerData.Create;
+    Result.Marker.ListItem := Item;
+  end;
+end;
+
+{ nil if none is needed, or may be there }
+function TLayoutTreeBuilder.InsertBox(Element: TElement; PseudoId: TPseudoId; Style: TComputedStyle;
+  const Context: TContext; Item: TLayoutObject): TLayoutObject;
+begin
+  if Context.Parent.IsReplaced or (Style.Display in [TDisplay.kNone, TDisplay.kContents]) then Exit(nil);
+  Result := CreateBox(Element, PseudoId, Style, Item);
+  if not Context.Parent.IsChildAllowed(Result, Style) then Exit(nil);
+  if PseudoId = kPseudoIdNone then Element.LayoutObject := Result;
+  Result.SetStyle(Style);
+  Context.Parent.AddChild(Result, Context.Next);
+  if Result.ListItem <> nil then Result.ListItem.Value := FCounters.NextOrdinal(Result);
+end;
+
+{ do spaces that come after it depend on it? }
+function AffectsWhitespaceSiblings(Box: TLayoutObject): Boolean;
+begin
+  Result := not Box.IsFloatingOrOutOfFlow and not Box.IsOutsideListMarker;
+end;
+
+{ elements that show nothing, whatever their style says }
+function IsNeverRendered(Element: TElement): Boolean;
+begin
+  Result := (Element.HTMLTag in [kNoscriptTag, kNoembedTag, kNoframesTag]) or (Element.HTMLTag = kInputTag) and
+    (ToAsciiLowerString(UnicodeString(Element.GetAttribute(TQualifiedName(kTypeAttr)))) = 'hidden');
+end;
+
+procedure TLayoutTreeBuilder.AttachElement(Element: TElement; var Context: TContext);
+var
+  Style: TComputedStyle;
+  Box: TLayoutObject;
+  Inner: TContext;
+  Child: TNode;
+  Depth: LongInt;
+begin
+  Element.LayoutObject := nil;
+  Style := StyleOf(Element);
+  if (Style = nil) or (Style.Display = TDisplay.kNone) or IsNeverRendered(Element) then Exit;
+  Inner := Context;
+  Box := InsertBox(Element, kPseudoIdNone, Style, Context);
+  if Box <> nil then
+  begin
+    Inner.Parent := Box;
+    Inner.PreviousInFlow := nil;
+    Inner.Next := nil;
+  end
+  else if Style.Display <> TDisplay.kContents then Exit;
+  Depth := FQuoteDepth;
+  if Box <> nil then
+  begin
+    if Box.IsText or Box.IsReplaced then
+    begin
+      if AffectsWhitespaceSiblings(Box) then Context.PreviousInFlow := Box;
+      Exit;
+    end;
+    FCounters.EnterObject(Box);
+  end;
+  if (Box = nil) or (Style.ContentVisibility <> Kw.kHidden) then
+  begin
+    if (Box <> nil) and (Box.ListItem <> nil) then
+      AttachPseudo(Element, kPseudoIdMarker, Style, Box, Inner);
+    if kPseudoIdBefore in Style.PseudoElementStyles then AttachPseudo(Element, kPseudoIdBefore, Style, nil, Inner);
+    Child := Element.FirstChild;
+    while Child <> nil do
+    begin
+      if Child.IsElementNode then AttachElement(TElement(Child), Inner)
+      else if Child.IsTextNode then AttachText(TText(Child), Inner);
+      Child := Child.NextSibling;
+    end;
+    if kPseudoIdAfter in Style.PseudoElementStyles then AttachPseudo(Element, kPseudoIdAfter, Style, nil, Inner);
+    if (kPseudoIdFirstLetter in Style.PseudoElementStyles) and (Box <> nil) then AttachFirstLetter(Element);
+  end;
+  if Box <> nil then
+  begin
+    FCounters.LeaveObject(Box);
+    if Style.ContainsStyle then FQuoteDepth := Depth;
+    if AffectsWhitespaceSiblings(Box) then Context.PreviousInFlow := Box;
+  end
+  else Context.PreviousInFlow := Inner.PreviousInFlow;
+end;
+
+{ --- text }
+
+function EndsWithWhitespace(Text: TLayoutObject): Boolean;
+var S: UnicodeString;
+begin
+  S := TLayoutText(Text).Text;
+  Result := (S <> '') and (AnsiChar(S[Length(S)]) in [#9..#13, ' ']) and (Ord(S[Length(S)]) < 128);
+end;
+
+procedure TLayoutTreeBuilder.AttachText(Text: TText; var Context: TContext);
+
+  { do spaces between other things matter? }
+  function IsNeeded(Style: TComputedStyle): Boolean;
+  var Parent, Previous: TLayoutObject;
+  begin
+    Parent := Context.Parent;
+    Previous := Context.PreviousInFlow;
+    if Parent.IsReplaced or Parent.IsText or (Text.Length = 0) then Exit(False);
+    if not Text.ContainsOnlyWhitespace then Exit(True);
+    if Parent.IsTable or Parent.IsTableRow or Parent.IsTableSection or Parent.IsTableColumn or
+      Parent.IsFlexibleBox or Parent.IsGrid then
+      if (Previous = nil) or not Previous.IsText or not Style.ShouldPreserveBreaks and EndsWithWhitespace(Previous) then
+        Exit(False);
+    if Style.ShouldPreserveBreaks then Exit(True);
+    if Previous = nil then Exit(Parent.IsLayoutInline);
+    if Previous.IsText then Exit(not EndsWithWhitespace(Previous));
+    Result := Previous.IsInline and not Previous.IsBR;
+  end;
+
+var
+  Style: TComputedStyle;
+  Parent, Next, Wrapper: TLayoutObject;
+  Box: TLayoutText;
+begin
+  Text.LayoutObject := nil;
+  Style := StyleOf(Text.ParentElement);
+  if not IsNeeded(Style) then Exit;
+  Parent := Context.Parent;
+  Next := Context.Next;
+  { something is inherited from a display: contents: then there has to be an inline that has it }
+  if (Style <> Parent.Style) and not Style.InheritedEqual(Parent.Style) then
+  begin
+    Style := FView.AnonymousStyle(Style, TDisplay.kInline);
+    Wrapper := TLayoutInline.Create(FView, nil);
+    Wrapper.SetStyle(Style);
+    if Parent.IsChildAllowed(Wrapper, Style) then
+    begin
+      Parent.AddChild(Wrapper, Next);
+      Parent := Wrapper;
+      Next := nil;
+    end;
+  end;
+  Box := TLayoutText.Create(FView, Text);
+  if not Parent.IsChildAllowed(Box, Style) then Exit;
+  Box.SetText(Text.Data);
+  Text.LayoutObject := Box;
+  Box.SetStyle(Style);
+  Parent.AddChild(Box, Next);
+  Context.PreviousInFlow := Box;
+end;
+
+{ --- pseudo-elements }
+
+{ Parent is the style of Element, or if Item is a pseudo-element that has a marker then of that }
+procedure TLayoutTreeBuilder.AttachPseudo(Element: TElement; PseudoId: TPseudoId; Parent: TComputedStyle;
+  Item: TLayoutObject; var Context: TContext);
+var
+  Style: TComputedStyle;
+  Box: TLayoutObject;
+  Inner: TContext;
+begin
+  Style := FResolver.StyleForPseudoElement(Element, PseudoId, Surroundings(Parent, Element));
+  if (Style = nil) or (Style.Display = TDisplay.kNone) or ContentIsNone(Style) then Exit;
+  if ContentIsNormal(Style) and ((PseudoId <> kPseudoIdMarker) or
+    IsWordValue(Parent.ListStyleType, Kw.kNone) and not Parent.GeneratesMarkerImage) then Exit;
+  Box := InsertBox(Element, PseudoId, Style, Context, Item);
+  if Box = nil then
+  begin
+    { display: contents: only what it says }
+    if (Style.Display = TDisplay.kContents) and not Context.Parent.IsReplaced then
+    begin
+      Box := TLayoutInline.Create(FView, Element, PseudoId);
+      Style := FView.AnonymousStyle(Style, TDisplay.kInline);
+      Box.SetStyle(Style);
+      Context.Parent.AddChild(Box, Context.Next);
+      AttachContent(Box);
+      Context.PreviousInFlow := Box;
+    end;
+    Exit;
+  end;
+  FCounters.EnterObject(Box);
+  if Item <> nil then Item.ListItem.Marker := Box;
+  if (PseudoId <> kPseudoIdMarker) and (Box.ListItem <> nil) then
+  begin
+    Inner := Default(TContext);
+    Inner.Parent := Box;
+    AttachPseudo(Element, kPseudoIdMarker, Style, Box, Inner);
+  end;
+  if (PseudoId = kPseudoIdMarker) and ContentIsNormal(Style) then AttachMarkerContent(Box)
+  else AttachContent(Box);
+  FCounters.LeaveObject(Box);
+  if AffectsWhitespaceSiblings(Box) then Context.PreviousInFlow := Box;
+end;
+
+function TLayoutTreeBuilder.QuoteText(Style: TComputedStyle; Word: TCSSValueID): UnicodeString;
+
+  function Mark(Depth, Which: LongInt): UnicodeString;
+  const kUsual: array[0..3] of WideChar = (#$201C, #$201D, #$2018, #$2019);
+  var
+    List: TCSSValueList;
+    Pairs: LongInt;
+  begin
+    if Depth < 0 then Exit('');
+    if Style.Quotes is TCSSValueList then
+    begin
+      List := TCSSValueList(Style.Quotes);
+      Pairs := List.Count div 2;
+      if Pairs = 0 then Exit('');
+      if Depth >= Pairs then Depth := Pairs - 1;
+      Exit(TCSSStringValue(List[2 * Depth + Which]).Value);
+    end;
+    if IsWordValue(Style.Quotes, Kw.kNone) then Exit('');
+    if Depth > 1 then Depth := 1;
+    Result := kUsual[2 * Depth + Which];
+  end;
+
+begin
+  Result := '';
+  case Word of
+    Kw.kOpenQuote: Result := Mark(FQuoteDepth, 0);
+    Kw.kCloseQuote: Result := Mark(FQuoteDepth - 1, 1);
+  end;
+  case Word of
+    Kw.kOpenQuote, Kw.kNoOpenQuote: Inc(FQuoteDepth);
+    Kw.kCloseQuote, Kw.kNoCloseQuote: if FQuoteDepth > 0 then Dec(FQuoteDepth);
+  end;
+end;
+
+{ what the property content says }
+procedure TLayoutTreeBuilder.AttachContent(Box: TLayoutObject);
+
+  procedure AddText(Parent: TLayoutObject; Style: TComputedStyle; const Text: UnicodeString);
+  var Fragment: TLayoutTextFragment;
+  begin
+    Fragment := TLayoutTextFragment.Create(FView, nil);
+    Fragment.SetFragment(Text, 0, Length(Text));
+    Fragment.SetStyle(Style);
+    if Parent.IsChildAllowed(Fragment, Style) then Parent.AddChild(Fragment);
+  end;
+
+  { with what is inherited from the box, and nothing else }
+  function Inheriting: TComputedStyle;
+  begin
+    Result := TComputedStyle.CreateInheriting(Box.Style, FView.InitialStyle);
+  end;
+
+  function CounterText(Counter: TCSSCounterContentValue): UnicodeString;
+  var
+    Values: TArray<LongInt>;
+    CounterStyle: TCounterStyle;
+    I: SizeInt;
+  begin
+    Values := FCounters.GetCounterValues(Box, Counter.Identifier, Counter.Separator = '');
+    if Counter.ListStyle.Text = 'none' then Exit('');
+    CounterStyle := FEngine.CounterStyles.Find(Counter.ListStyle);
+    if CounterStyle = nil then CounterStyle := DecimalCounterStyle;
+    Result := CounterStyle.GenerateRepresentation(Values[0]);
+    for I := 1 to High(Values) do
+      Result := CounterStyle.GenerateRepresentation(Values[I]) + Counter.Separator + Result;
+  end;
+
+var
+  Items: TCSSValueList;
+  I: SizeInt;
+  Quote: TLayoutQuote;
+  Image: TLayoutImage;
+begin
+  Items := ContentItems(Box.Style);
+  if Items = nil then Exit;
+  for I := 0 to Items.Count - 1 do
+    if Items[I] is TCSSStringValue then AddText(Box, Box.Style, TCSSStringValue(Items[I]).Value)
+    else if Items[I] is TCSSCounterContentValue then
+      AddText(Box, Box.Style, CounterText(TCSSCounterContentValue(Items[I])))
+    else if Items[I] is TCSSIdentifierValue then
+    begin
+      Quote := TLayoutQuote.Create(FView, nil);
+      Quote.SetStyle(Inheriting);
+      if not Box.IsChildAllowed(Quote, Quote.Style) then Continue;
+      AddText(Quote, Quote.Style, QuoteText(Quote.Style, TCSSIdentifierValue(Items[I]).ValueID));
+      Box.AddChild(Quote);
+    end
+    else
+    begin
+      Image := TLayoutImage.Create(FView, nil);
+      Image.Source := Items[I];
+      Image.SetStyle(Inheriting);
+      if Box.IsChildAllowed(Image, Image.Style) then Box.AddChild(Image);
+    end;
+end;
+
+{ a disc, a number, or the picture of list-style-image }
+procedure TLayoutTreeBuilder.AttachMarkerContent(Box: TLayoutObject);
+var
+  Item: TLayoutObject;
+  Image: TLayoutImage;
+  Fragment: TLayoutTextFragment;
+  CounterStyle: TCounterStyle;
+  Text: UnicodeString;
+  Kind: TCSSValue;
+begin
+  Item := Box.Marker.ListItem;
+  if Item.Style.GeneratesMarkerImage then
+  begin
+    Image := TLayoutImage.Create(FView, nil);
+    Image.Source := Item.Style.ListStyleImage;
+    Image.SetStyle(FView.AnonymousStyle(Box.Style, TDisplay.kInline));
+    Box.AddChild(Image);
+    Exit;
+  end;
+  Kind := Item.Style.ListStyleType;
+  if IsWordValue(Kind, Kw.kNone) then Exit;
+  if Kind is TCSSStringValue then
+  begin
+    Text := TCSSStringValue(Kind).Value;
+    Box.Marker.TextType := TMarkerTextType.kStatic;
+  end
+  else
+  begin
+    CounterStyle := FEngine.CounterStyles.Find(TAtomicString.Create(Kind.CssText));
+    if CounterStyle = nil then CounterStyle := DecimalCounterStyle;
+    if CounterStyle.IsPredefinedSymbolMarker then
+    begin
+      Text := CounterStyle.GenerateRepresentationWithPrefixAndSuffix(0);
+      Box.Marker.TextType := TMarkerTextType.kSymbolValue;
+      Box.Marker.SymbolName := CounterStyle.Name.Text;
+    end
+    else
+    begin
+      Text := CounterStyle.GenerateRepresentationWithPrefixAndSuffix(Item.ListItem.Value);
+      Box.Marker.TextType := TMarkerTextType.kOrdinalValue;
+    end;
+  end;
+  Fragment := TLayoutTextFragment.Create(FView, nil);
+  Fragment.SetFragment(Text, 0, Length(Text));
+  Fragment.SetStyle(FView.AnonymousStyle(Box.Style, Box.Style.Display));
+  Box.AddChild(Fragment);
+end;
+
+{ --- ::first-letter }
+
+{ with the punctuation around it. 0 if the text has none }
+function TLayoutTreeBuilder.FirstLetterLength(const Text: UnicodeString; PreserveBreaks: Boolean;
+  var Punctuation: TPunctuation): SizeInt;
+
+  function IsSpaceAt(I: SizeInt): Boolean;
+  var C: WideChar;
+  begin
+    C := Text[I + 1];
+    if (C = #10) or (C = #13) then Result := not PreserveBreaks
+    else if Ord(C) < 128 then Result := AnsiChar(C) in [#9..#13, ' ']
+    else Result := (C = #$00A0) or (u_charDirection(Ord(C)) = TCharDirection.WhiteSpaceNeutral);
+  end;
+
+  function IsPunctuationAt(I: SizeInt): Boolean;
+  var C: LongInt;
+  begin
+    C := Ord(Text[I + 1]);
+    if (C >= $D800) and (C <= $DBFF) and (I + 1 < Length(Text)) then
+      C := $10000 + (C - $D800) shl 10 + (Ord(Text[I + 2]) - $DC00);
+    Result := u_charType(C) in [TCharCategory.StartPunctuation, TCharCategory.EndPunctuation,
+      TCharCategory.InitialPunctuation, TCharCategory.FinalPunctuation, TCharCategory.OtherPunctuation];
+  end;
+
+var
+  Start: SizeInt;
+  View: TStringView16;
+begin
+  Result := 0;
+  if Text = '' then Exit;
+  View := SV(Text);
+  if Punctuation = TPunctuation.kNotSeen then
+  begin
+    while (Result < Length(Text)) and IsSpaceAt(Result) do Inc(Result);
+    if Result = Length(Text) then Exit(0);
+  end;
+  Start := Result;
+  while (Result < Length(Text)) and IsPunctuationAt(Result) do Inc(Result, LengthOfGraphemeCluster(View, Result));
+  if (Result = Length(Text)) and (Result > Start) then
+  begin
+    { the letter may be in the next text }
+    Punctuation := TPunctuation.kSeen;
+    Exit;
+  end;
+  Punctuation := TPunctuation.kDisallow;
+  if IsSpaceAt(Result) or (Text[Result + 1] = #10) or (Text[Result + 1] = #13) then Exit(0);
+  Inc(Result, LengthOfGraphemeCluster(View, Result));
+  while (Result < Length(Text)) and IsPunctuationAt(Result) do Inc(Result, LengthOfGraphemeCluster(View, Result));
+end;
+
+function OriginalText(Text: TLayoutText): UnicodeString;
+begin
+  if Text is TLayoutTextFragment then Result := TLayoutTextFragment(Text).CompleteText
+  else Result := Text.OriginalText;
+end;
+
+{ in which the first letter of a block is, or nil }
+function TLayoutTreeBuilder.FirstLetterText(Box: TLayoutObject): TLayoutText;
+
+  function FirstInline: TLayoutObject;
+  begin
+    Result := Box.FirstChild;
+    while Result <> nil do
+      if Result.IsFloatingOrOutOfFlow then Result := Result.NextSibling
+      else if Result.IsListMarker then Result := Result.NextInPreOrderAfterChildren(Result.Marker.ListItem)
+      else if Result.IsInline then Exit
+      else if not Result.BehavesLikeBlockContainer or (Result.Element <> nil) and (Result.Element.HTMLTag = kButtonTag)
+        or (kPseudoIdFirstLetter in Result.Style.PseudoElementStyles) then Exit(nil)
+      else Result := Result.FirstChild;
+  end;
+
+var
+  Current, StayWithin: TLayoutObject;
+  WithPunctuation, Text: TLayoutText;
+  Punctuation: TPunctuation;
+begin
+  Result := nil;
+  if not Box.BehavesLikeBlockContainer then Exit;
+  Current := FirstInline;
+  if Current = nil then Exit;
+  StayWithin := Current.Parent;
+  WithPunctuation := nil;
+  Punctuation := TPunctuation.kNotSeen;
+  while Current <> nil do
+  begin
+    if Current.Style.StyleType = kPseudoIdFirstLetter then
+      if Current.IsFloatingOrOutOfFlow then Current := Current.FirstChild else Current := Current.NextSibling
+    else if Current.IsListMarker then Current := Current.NextInPreOrderAfterChildren(StayWithin)
+    else if Current.IsInline then
+    begin
+      if Current.IsText then
+      begin
+        Text := TLayoutText(Current);
+        if (Text.Style.WebkitTextSecurity <> Kw.kNone) or Text.IsBR or (Text is TLayoutWordBreak) then Exit;
+        if FirstLetterLength(OriginalText(Text), Text.Style.ShouldPreserveBreaks, Punctuation) > 0 then
+        begin
+          if WithPunctuation = nil then WithPunctuation := Text;
+          if Punctuation <> TPunctuation.kSeen then Exit(WithPunctuation);
+        end
+        else if Punctuation = TPunctuation.kDisallow then Exit;
+      end
+      else if Current.IsAtomicInline then Exit;
+      Current := Current.NextInPreOrder(StayWithin);
+    end
+    else if Current.IsFloatingOrOutOfFlow then Current := Current.NextInPreOrderAfterChildren(StayWithin)
+    else Exit;
+  end;
+end;
+
+procedure TLayoutTreeBuilder.AttachFirstLetter(Element: TElement);
+var
+  Text: TLayoutText;
+  Style: TComputedStyle;
+  Context: TContext;
+  Box, Parent: TLayoutObject;
+  Whole: UnicodeString;
+  Count: SizeInt;
+  Punctuation: TPunctuation;
+  Rest, Letter: TLayoutTextFragment;
+begin
+  Text := FirstLetterText(LayoutObjectOf(Element));
+  if Text = nil then Exit;
+  Style := FResolver.StyleForPseudoElement(Element, kPseudoIdFirstLetter,
+    Surroundings(Text.Parent.FirstLineStyle, Element));
+  if (Style = nil) or (Style.Display = TDisplay.kNone) then Exit;
+  Context := Default(TContext);
+  Context.Parent := Text.Parent;
+  Context.Next := Text;
+  Box := InsertBox(Element, kPseudoIdFirstLetter, Style, Context);
+  if Box = nil then Exit;
+  Whole := OriginalText(Text);
+  Punctuation := TPunctuation.kNotSeen;
+  Count := FirstLetterLength(Whole, Text.Style.ShouldPreserveBreaks, Punctuation);
+  if (Count = 0) and Text.Parent.IsLayoutInline then Count := Length(Whole);
+  { the text falls into two }
+  Rest := TLayoutTextFragment.Create(FView, Text.Node);
+  Rest.SetFragment(Whole, Count, Length(Whole) - Count);
+  Rest.SetStyle(Text.Style);
+  if Text.Node <> nil then Text.Node.LayoutObject := Rest;
+  Parent := Text.Parent;
+  Parent.InsertChild(Rest, Text);
+  Letter := TLayoutTextFragment.Create(FView, nil);
+  Letter.SetFragment(Whole, 0, Count);
+  Letter.SetStyle(Style);
+  Box.AddChild(Letter);
+  Parent.RemoveChild(Text);
+end;
+
+{ --- the page }
+
+{ whose overflow is that of the window }
+function TLayoutTreeBuilder.ViewportElement: TElement;
+var Root, Body: TElement;
+begin
+  Root := FView.Document.DocumentElement;
+  if (Root = nil) or (StyleOf(Root) = nil) then Exit(nil);
+  Result := Root;
+  Body := FView.Document.Body;
+  if not StyleOf(Root).IsOverflowVisibleAlongBothAxes or (Body = nil) or (Body.HTMLTag <> kBodyTag) or
+    (StyleOf(Body) = nil) or AppliesAnyContainment(StyleOf(Root)) or AppliesAnyContainment(StyleOf(Body)) then Exit;
+  Result := Body;
+end;
+
+{ the window has the background, the direction and the overflow of the root or the body }
+procedure TLayoutTreeBuilder.PropagateStyles;
+
+  function Scrolls(Overflow: TCSSValueID): TCSSValueID;
+  begin
+    case Overflow of
+      Kw.kVisible: Result := Kw.kAuto;
+      Kw.kClip: Result := Kw.kHidden;
+    else Result := Overflow;
+    end;
+  end;
+
+var
+  Root, Body: TElement;
+  RootBox: TLayoutObject;
+  RootStyle, BodyStyle, From, Style: TComputedStyle;
+  Child: TNode;
+begin
+  Root := FView.Document.DocumentElement;
+  if (Root = nil) or (Root.LayoutObject = nil) then Exit;
+  RootStyle := StyleOf(Root);
+  BodyStyle := nil;
+  Body := FView.Document.Body;
+  if (Body <> nil) and (Body.HTMLTag = kBodyTag) and (Body.LayoutObject <> nil) and
+    not AppliesAnyContainment(RootStyle) and not AppliesAnyContainment(StyleOf(Body)) then BodyStyle := StyleOf(Body);
+  Style := TComputedStyle.Copy(FView.Style);
+  if BodyStyle <> nil then From := BodyStyle else From := RootStyle;
+  Style.SetWritingMode(From.WritingMode);
+  Style.SetDirection(From.Direction);
+  if (BodyStyle <> nil) and not RootStyle.HasBackground then From := BodyStyle else From := RootStyle;
+  Style.CopyField(TCSSPropertyID.kBackgroundColor, From);
+  Style.CopyField(TCSSPropertyID.kBackgroundImage, From);
+  Style.CopyField(TCSSPropertyID.kBackgroundPositionX, From);
+  Style.CopyField(TCSSPropertyID.kBackgroundPositionY, From);
+  Style.CopyField(TCSSPropertyID.kBackgroundSize, From);
+  Style.CopyField(TCSSPropertyID.kBackgroundRepeat, From);
+  Style.CopyField(TCSSPropertyID.kBackgroundAttachment, From);
+  Style.CopyField(TCSSPropertyID.kBackgroundOrigin, From);
+  Style.CopyField(TCSSPropertyID.kBackgroundBlendMode, From);
+  Style.CopyField(TCSSPropertyID.kImageRendering, From);
+  if (BodyStyle <> nil) and RootStyle.IsOverflowVisibleAlongBothAxes then From := BodyStyle else From := RootStyle;
+  Style.SetOverflowX(Scrolls(From.OverflowX));
+  Style.SetOverflowY(Scrolls(From.OverflowY));
+  Style.CopyField(TCSSPropertyID.kColor, RootStyle);
+  Style.SetCurrentColor(RootStyle.CurrentColor);
+  Style.SetScrollbarWidth(RootStyle.ScrollbarWidth);
+  Style.SetScrollbarGutter(RootStyle.ScrollbarGutter);
+  FView.SetStyle(Style);
+  { the root is laid out in the direction of the body }
+  if (BodyStyle = nil) or (Root.HTMLTag <> kHtmlTag) or
+    (BodyStyle.WritingMode = RootStyle.WritingMode) and (BodyStyle.Direction = RootStyle.Direction) then Exit;
+  Style := TComputedStyle.Copy(RootStyle);
+  Style.SetWritingMode(BodyStyle.WritingMode);
+  Style.SetDirection(BodyStyle.Direction);
+  RootBox := LayoutObjectOf(Root);
+  RootBox.SetStyle(Style);
+  Child := Root.FirstChild;
+  while Child <> nil do
+  begin
+    if Child.IsTextNode and (Child.LayoutObject <> nil) then LayoutObjectOf(Child).SetStyle(Style);
+    Child := Child.NextSibling;
+  end;
+end;
+
+function TLayoutTreeBuilder.Build(Document: TDocument): TLayoutView;
+var
+  Style: TComputedStyle;
+  Context: TContext;
+begin
+  FView := TLayoutView.CreateFor(Document, FEngine.Settings.InitialStyle);
+  Result := FView;
+  FView.OnFirstLineStyle := InheritingStyle;
+  FView.UsesFirstLineRules := True;
+  Style := TComputedStyle.Copy(FView.InitialStyle);
+  Style.SetDisplay(TDisplay.kBlock);
+  Style.SetPosition(Kw.kAbsolute);
+  Style.SetOverflowX(Kw.kAuto);
+  Style.SetOverflowY(Kw.kAuto);
+  FView.SetStyle(Style);
+  if Document.DocumentElement = nil then Exit;
+  FRootStyle := StyleOf(Document.DocumentElement);
+  FView.ViewportElement := ViewportElement;
+  Context := Default(TContext);
+  Context.Parent := FView;
+  AttachElement(Document.DocumentElement, Context);
+  PropagateStyles;
+end;
+
+end.

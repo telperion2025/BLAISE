@@ -47,6 +47,7 @@ type
     FDocument: TDocument;
     FParent: TContainerNode;
     FPrevious, FNext: TNode;
+    FLayoutObject: TGarbageCollected;
   protected
     { this node, or one above it, is now below InsertionPoint; and no longer }
     procedure InsertedInto(InsertionPoint: TContainerNode); virtual;
@@ -89,6 +90,8 @@ type
     property ParentNode: TContainerNode read FParent;
     property PreviousSibling: TNode read FPrevious;
     property NextSibling: TNode read FNext;
+    { a TLayoutObject, or nil: see LayoutObjectOf in blink.layout_object }
+    property LayoutObject: TGarbageCollected read FLayoutObject write FLayoutObject;
   end;
 
   TContainerNode = class(TNode)
@@ -359,6 +362,7 @@ begin
   Visitor.Trace(FParent);
   Visitor.Trace(FPrevious);
   Visitor.Trace(FNext);
+  Visitor.Trace(FLayoutObject);
 end;
 
 function TNode.NodeValue: UnicodeString;

@@ -128,7 +128,7 @@ type
     procedure CopyField(ID: TCSSPropertyID; Source: TComputedStyle);
     { are they the same for the property? }
     function HasSameField(ID: TCSSPropertyID; Other: TComputedStyle): Boolean;
-    { then they are the same in all of it }
+    { are they the same in all of it? }
     function SharesGroup(Group: TStyleGroupID; Other: TComputedStyle): Boolean;
     { the field, if it is of that kind }
     function Keyword(ID: TCSSPropertyID): TCSSValueID;
@@ -355,7 +355,8 @@ end;
 
 function TComputedStyle.SharesGroup(Group: TStyleGroupID; Other: TComputedStyle): Boolean;
 begin
-  Result := FGroups[Group] = Other.FGroups[Group];
+  Result := (FGroups[Group] = Other.FGroups[Group]) or
+    (CompareByte(FGroups[Group].Data^, Other.FGroups[Group].Data^, kGroupSizes[Group]) = 0);
 end;
 
 function TComputedStyle.Keyword(ID: TCSSPropertyID): TCSSValueID;

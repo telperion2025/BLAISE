@@ -12,27 +12,36 @@ interface
 { Name is in small letters }
 function IsUACounterStyleName(const Name: UnicodeString): Boolean;
 
+{ the descriptors, as in a rule @counter-style. Empty if there is no such name }
+function UACounterStyleText(const Name: UnicodeString): UnicodeString;
+
 implementation
 
-const
-  kNames: array[0..61] of PWideChar = (
-    'decimal', 'decimal-leading-zero', 'arabic-indic', 'armenian', 'upper-armenian', 'lower-armenian', 'bengali',
-    'cambodian', 'khmer', 'cjk-decimal', 'devanagari', 'georgian', 'gujarati', 'gurmukhi', 'hebrew', 'kannada', 'lao',
-    'malayalam', 'mongolian', 'myanmar', 'oriya', 'persian', 'lower-roman', 'upper-roman', 'tamil', 'telugu', 'thai',
-    'tibetan', 'lower-alpha', 'lower-latin', 'upper-alpha', 'upper-latin', 'lower-greek', 'hiragana',
-    'hiragana-iroha', 'katakana', 'katakana-iroha', 'disc', 'circle', 'square', 'disclosure-open',
-    'disclosure-closed', 'cjk-earthly-branch', 'cjk-heavenly-stem', 'japanese-informal', 'japanese-formal',
-    'korean-hangul-formal', 'korean-hanja-informal', 'korean-hanja-formal', 'simp-chinese-informal',
-    'simp-chinese-formal', 'trad-chinese-informal', 'trad-chinese-formal', 'cjk-ideographic', 'ethiopic-numeric',
-    'ethiopic-halehame', 'ethiopic-halehame-am', 'ethiopic-halehame-ti-er', 'ethiopic-halehame-ti-et', 'hangul',
-    'hangul-consonant', 'urdu');
+type
+  TUACounterStyle = record
+    Name: PWideChar;
+    Text: AnsiString;
+  end;
+
+{$I blink.ua_counter_styles.inc}
+
+function IndexOf(const Name: UnicodeString): LongInt;
+begin
+  for Result := 0 to High(kUACounterStyles) do
+    if kUACounterStyles[Result].Name = Name then Exit;
+  Result := -1;
+end;
 
 function IsUACounterStyleName(const Name: UnicodeString): Boolean;
-var Known: PWideChar;
 begin
-  for Known in kNames do
-    if Known = Name then Exit(True);
-  Result := False;
+  Result := IndexOf(Name) >= 0;
+end;
+
+function UACounterStyleText(const Name: UnicodeString): UnicodeString;
+var Index: LongInt;
+begin
+  Index := IndexOf(Name);
+  if Index < 0 then Result := '' else Result := UnicodeString(kUACounterStyles[Index].Text);
 end;
 
 end.

@@ -18,9 +18,9 @@ unit blink.style_engine;
 interface
 
 uses
-  url.gurl, blink.heap, blink.vector, blink.dom, blink.style_rule, blink.rule_set, blink.cascade_layer,
+  url.gurl, blink.heap, blink.vector, blink.hash_map, blink.dom, blink.style_rule, blink.rule_set, blink.cascade_layer,
   blink.media_values, blink.media_query_evaluator, blink.computed_style, blink.style_resolver_state,
-  blink.css_font_selector;
+  blink.css_font_selector, blink.counter_style, blink.style_resolver;
 
 type
   { False if it cannot be had }
@@ -34,6 +34,7 @@ type
     FMedium: TMediaQueryEvaluator;
     FSettings: TStyleSettings;
     FFontSelector: TCSSFontSelector;
+    FCounterStyles: TCounterStyleMap;
     FRuleSets: TVector<TRuleSet>;
     FLayerMap: TCascadeLayerMap;
     { of the style sheets that have a title, only those with this one count }
@@ -46,6 +47,7 @@ type
     procedure FindSheets(Node: TNode);
     procedure RegisterProperties;
     procedure FindFontFaces;
+    procedure FindCounterStyles;
     procedure FindLinkColors;
   public
     { BaseUrl is that of the document }
@@ -56,9 +58,14 @@ type
     procedure UpdateActiveStyle;
     { gives a style to every element. What is within display: none gets one only if IncludingHidden }
     procedure RecalcStyle(IncludingHidden: Boolean = False);
+    { for more styles, such as those of pseudo-elements. It belongs to the caller, and no garbage may be collected
+      while it is there }
+    function NewResolver: TStyleResolver;
     property OnLoadStyleSheet: TLoadStyleSheet read FOnLoadStyleSheet write FOnLoadStyleSheet;
     { its Loader loads the fonts of the page }
     property FontSelector: TCSSFontSelector read FFontSelector;
+    { with those of @counter-style }
+    property CounterStyles: TCounterStyleMap read FCounterStyles;
     property Settings: TStyleSettings read FSettings;
   end;
 
@@ -71,7 +78,7 @@ uses
   base.strings.string_view, blink.atomic_string, blink.string_functions, blink.string_view, blink.color,
   blink.qualified_name, blink.css_parser_mode, blink.css_parser_context, blink.css_parser, blink.media_query,
   blink.media_query_parser, blink.css_unparsed_values, blink.property_registration, blink.css_value,
-  blink.html_parser_idioms, blink.presentation_attributes, blink.style_color, blink.style_builder, blink.style_resolver;
+  blink.html_parser_idioms, blink.presentation_attributes, blink.style_color, blink.style_builder;
 
 function StyleOf(Element: TElement): TComputedStyle;
 begin
@@ -112,6 +119,7 @@ begin
   Visitor.Trace(FDocument);
   Visitor.Trace(FLayerMap);
   Visitor.Trace(FFontSelector);
+  Visitor.Trace(FCounterStyles);
   Visitor.Trace(FSettings.Document);
   Visitor.Trace(FSettings.Registry);
   Visitor.Trace(FSettings.ParserContext);
@@ -298,6 +306,29 @@ begin
     end;
 end;
 
+{ @counter-style }
+procedure TStyleEngine.FindCounterStyles;
+var
+  Orders: THashMap<TAtomicString, Word>;
+  I, J: SizeInt;
+  Order: Word;
+  Rule: TStyleRuleCounterStyle;
+begin
+  FCounterStyles := TCounterStyleMap.Create(GetUACounterStyleMap);
+  for I := 0 to FRuleSets.Size - 1 do
+    for J := 0 to FRuleSets[I].OtherRules.Size - 1 do
+    begin
+      if not (FRuleSets[I].OtherRules[J].Rule is TStyleRuleCounterStyle) then Continue;
+      Rule := TStyleRuleCounterStyle(FRuleSets[I].OtherRules[J].Rule);
+      Order := kImplicitOuterLayerOrder;
+      if FLayerMap <> nil then Order := FLayerMap.GetLayerOrder(FRuleSets[I].OtherRules[J].Layer);
+      if Orders.Contains(Rule.Name) and (Orders.At(Rule.Name) > Order) then Continue;
+      Orders.Set_(Rule.Name, Order);
+      FCounterStyles.Add(Rule, FMediaValues);
+    end;
+  FCounterStyles.ResolveReferences;
+end;
+
 procedure TStyleEngine.UpdateActiveStyle;
 var
   Layers: TVector<TCascadeLayer>;
@@ -312,6 +343,7 @@ begin
   if Layers.Size > 0 then FLayerMap := TCascadeLayerMap.Create(Layers);
   RegisterProperties;
   FindFontFaces;
+  FindCounterStyles;
 end;
 
 { --- styles }
@@ -333,6 +365,11 @@ begin
   if ColorOf(TQualifiedName(kLinkAttr), Color) then FSettings.LinkColors.Link := Color;
   if ColorOf(TQualifiedName(kVlinkAttr), Color) then FSettings.LinkColors.VisitedLink := Color;
   if ColorOf(TQualifiedName(kAlinkAttr), Color) then FSettings.LinkColors.ActiveLink := Color;
+end;
+
+function TStyleEngine.NewResolver: TStyleResolver;
+begin
+  Result := TStyleResolver.Create(@FSettings, FRuleSets, FLayerMap);
 end;
 
 procedure TStyleEngine.RecalcStyle(IncludingHidden: Boolean);
@@ -368,7 +405,7 @@ var
 begin
   if FDocument.DocumentElement = nil then Exit;
   FindLinkColors;
-  Resolver := TStyleResolver.Create(@FSettings, FRuleSets, FLayerMap);
+  Resolver := NewResolver;
   try
     Recalc(FDocument.DocumentElement, Default(TStyleSurroundings), False);
   finally

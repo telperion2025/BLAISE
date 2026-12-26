@@ -1,0 +1,135 @@
+{ layout_test_page - a page for the tests of layout, and its boxes written as text. The text is as that of Chromium
+  150's third_party/blink/renderer/core/testing/core_unit_test_helper.cc. Copyright 2014 The Chromium Authors; Pascal
+  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+unit layout_test_page;
+
+{$mode delphi}{$H+}
+
+interface
+
+uses blink.dom, blink.layout_object;
+
+{ a page of 800 by 600. It stays until the next one }
+procedure LoadPage(const Html: UnicodeString; IsQuirky: Boolean = False);
+function GetElementById(const Id: UnicodeString): TElement;
+{ nil if there is no such element, or it has none }
+function BoxOf(const Id: UnicodeString): TLayoutObject;
+function LayoutView: TLayoutView;
+{ a line for each box and each text }
+function ToSimpleLayoutTree(Box: TLayoutObject): UnicodeString;
+{ the same with less: Name(children), and texts in quotation marks }
+function Tree(Box: TLayoutObject): UnicodeString;
+
+implementation
+
+uses
+  base.strings.string_view, url.gurl, blink.heap, blink.atomic_string, blink.computed_style_constants,
+  blink.html_document_parser, blink.media_values, blink.style_engine, blink.layout_tree_builder;
+
+var
+  Engine: TPersistent<TStyleEngine>;
+  View: TPersistent<TLayoutView>;
+  Document: TPersistent<TDocument>;
+  Builder: TLayoutTreeBuilder;
+
+procedure LoadPage(const Html: UnicodeString; IsQuirky: Boolean);
+begin
+  if IsQuirky then Document.Obj := ParseHTMLDocument(Html)
+  else Document.Obj := ParseHTMLDocument('<!DOCTYPE html>' + Html);
+  Engine.Obj := TStyleEngine.Create(Document.Obj, TGURL.Create(SV('about:blank')), TMediaValuesData.Create(800, 600));
+  Engine.Obj.UpdateActiveStyle;
+  Engine.Obj.RecalcStyle;
+  Builder.Free;
+  Builder := TLayoutTreeBuilder.Create(Engine.Obj);
+  View.Obj := Builder.Build(Document.Obj);
+end;
+
+function GetElementById(const Id: UnicodeString): TElement;
+begin
+  Result := Document.Obj.GetElementById(TAtomicString.Create(Id));
+end;
+
+function BoxOf(const Id: UnicodeString): TLayoutObject;
+begin
+  Result := nil;
+  if GetElementById(Id) <> nil then Result := LayoutObjectOf(GetElementById(Id));
+end;
+
+function LayoutView: TLayoutView;
+begin
+  Result := View.Obj;
+end;
+
+function PseudoName(Id: TPseudoId): UnicodeString;
+begin
+  case Id of
+    kPseudoIdBefore: Result := '::before';
+    kPseudoIdAfter: Result := '::after';
+    kPseudoIdMarker: Result := '::marker';
+    kPseudoIdFirstLetter: Result := '::first-letter';
+  else Result := '::?';
+  end;
+end;
+
+function ToSimpleLayoutTree(Box: TLayoutObject): UnicodeString;
+
+  function Describe(Box: TLayoutObject): UnicodeString;
+  var Text: TLayoutText;
+  begin
+    Result := Box.Name;
+    if Box.IsAnonymous then Result := Result + ' (anonymous)'
+    else if Box.IsPseudoElement then Result := Result + ' ' + PseudoName(Box.PseudoId)
+    else if Box.Node.IsTextNode then Result := Result + ' #text "' + Box.Node.NodeValue + '"'
+    else
+    begin
+      Result := Result + ' ' + Box.Node.NodeName;
+      if not Box.Element.GetIdAttribute.IsEmpty then
+        Result := Result + ' id="' + Box.Element.GetIdAttribute.Text + '"';
+    end;
+    if not Box.IsText then Exit;
+    Text := TLayoutText(Box);
+    if Text is TLayoutTextFragment then Result := Result + ' ("' + Text.Text + '")';
+  end;
+
+  procedure Add(Box: TLayoutObject; const Lead: UnicodeString);
+  var
+    Child: TLayoutObject;
+    Next: UnicodeString;
+  begin
+    Child := Box.FirstChild;
+    while Child <> nil do
+    begin
+      Result := Result + Lead + '+--' + Describe(Child) + #10;
+      if Child.NextSibling <> nil then Next := '|  ' else Next := '   ';
+      Add(Child, Lead + Next);
+      Child := Child.NextSibling;
+    end;
+  end;
+
+begin
+  Result := #10 + Describe(Box) + #10;
+  Add(Box, '  ');
+end;
+
+function Tree(Box: TLayoutObject): UnicodeString;
+var Child: TLayoutObject;
+begin
+  if Box.IsText and not Box.IsBR then Exit('"' + TLayoutText(Box).Text + '"');
+  Result := Copy(Box.Name, 7, 255);
+  if Box.IsPseudoElement then Result := PseudoName(Box.PseudoId)
+  else if not Box.IsAnonymous then Result := Box.Node.NodeName + ':' + Result;
+  if Box.FirstChild = nil then Exit;
+  Result := Result + '(';
+  Child := Box.FirstChild;
+  while Child <> nil do
+  begin
+    Result := Result + Tree(Child);
+    Child := Child.NextSibling;
+    if Child <> nil then Result := Result + ' ';
+  end;
+  Result := Result + ')';
+end;
+
+finalization
+  Builder.Free;
+end.
