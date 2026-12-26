@@ -267,7 +267,7 @@ begin
   Scale := ResidualScale;
   Part := TRectF.Create(Src.X / FZoom, Src.Y / FZoom, Single(Src.Width / FZoom) * Scale.Width,
     Single(Src.Height / FZoom) * Scale.Height);
-  HasLayer := (Flags.Paint.Color.A < 1) or (Flags.Paint.ColorFilter <> kSkNoColorFilter) or
+  HasLayer := (Flags.Paint.Color.A < 1) or (Flags.Paint.ColorFilter <> nil) or
     (Flags.Paint.BlendMode <> kSkBlendSrcOver);
   if HasLayer then
   begin

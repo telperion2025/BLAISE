@@ -35,6 +35,8 @@ type
     State, Contents: TPropertyState;
     { did it get a place of its own, so that its offset starts anew? }
     HasOffsetTranslation: Boolean;
+    { of blink.sticky_position: how far such a box is moved within the one that holds it, and with all around that }
+    StickyBoxOffset, StickyContainerOffset: TPhysicalOffset;
     { without its own properties transform, rotate and so on }
     TransformBefore: TTransformNode;
     { nil if there is none }

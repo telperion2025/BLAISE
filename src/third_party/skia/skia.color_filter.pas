@@ -1,0 +1,321 @@
+{ skia.color_filter - what is done to colours before they are drawn. After
+  src/effects/colorfilters/SkColorFilterBase.cpp, SkBlendModeColorFilter.cpp,
+  SkMatrixColorFilter.cpp, SkTableColorFilter.cpp, SkColorSpaceXformColorFilter.cpp and
+  SkComposeColorFilter.cpp, and src/core/SkColorFilter.cpp of the Skia that is in Chromium 150.
+  Copyright 2006-2009 The Android Open Source Project; 2011-2023 Google Inc. Pascal version
+  copyright (c) 2026 telperion2025. BSD licence, see licences/skia.txt.
+
+  What is different here: filters written in SkSL are left out, but for that which makes how
+  light a colour is into how opaque it is. }
+unit skia.color_filter;
+
+{$mode delphi}{$H+}{$Q-}{$R-}{$excessprecision off}{$pointermath on}
+
+interface
+
+uses skia.blend_mode, skia.color, skia.raster_pipeline;
+
+type
+  { nil stands for none }
+  ISkColorFilter = interface
+    ['{8B0C5C5E-2D0F-4B7A-9A64-5D1B3E6C7F21}']
+    { adds the steps for colours multiplied by alpha, which stay so }
+    procedure AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean);
+    function IsAlphaUnchanged: Boolean;
+  end;
+
+  { four rows of what to take of red, green, blue, alpha and 1 }
+  TSkColorMatrix = array[0..19] of Single;
+  TSkColorTable = array[0..255] of Byte;
+
+{ Color drawn on what is there. May give nil }
+function SkMakeBlendColorFilter(const Color: TSkColor4f; Mode: TSkBlendMode): ISkColorFilter;
+{ nil if a number is none }
+function SkMakeMatrixColorFilter(const Matrix: TSkColorMatrix): ISkColorFilter;
+function SkMakeTableColorFilter(const A, R, G, B: TSkColorTable): ISkColorFilter;
+function SkMakeSRGBToLinearColorFilter: ISkColorFilter;
+function SkMakeLinearToSRGBColorFilter: ISkColorFilter;
+{ how light a colour is becomes how opaque it is }
+function SkMakeLumaColorFilter: ISkColorFilter;
+{ first Inner, then Outer. Each may be nil }
+function SkComposeColorFilters(const Outer, Inner: ISkColorFilter): ISkColorFilter;
+
+{ of a colour that is not multiplied by alpha }
+function SkFilterColor(const Color: TSkColor4f; const Filter: ISkColorFilter): TSkColor4f;
+{ where nothing is there will be something }
+function SkFilterAffectsTransparentBlack(const Filter: ISkColorFilter): Boolean;
+
+implementation
+
+uses skia.color_space, skia.rect;
+
+type
+  TSkColorFilter = class(TInterfacedObject, ISkColorFilter)
+  public
+    procedure AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean); virtual; abstract;
+    function IsAlphaUnchanged: Boolean; virtual;
+  end;
+
+  TSkBlendColorFilter = class(TSkColorFilter)
+  private
+    FColor: TSkColor4f;
+    FMode: TSkBlendMode;
+  public
+    procedure AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean); override;
+    function IsAlphaUnchanged: Boolean; override;
+  end;
+
+  TSkMatrixColorFilter = class(TSkColorFilter)
+  private
+    FMatrix: TSkColorMatrix;
+  public
+    procedure AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean); override;
+    function IsAlphaUnchanged: Boolean; override;
+  end;
+
+  TSkTableColorFilter = class(TSkColorFilter)
+  private
+    { alpha, red, green, blue }
+    FTables: array[0..3] of TSkColorTable;
+  public
+    procedure AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean); override;
+  end;
+
+  TSkGammaColorFilter = class(TSkColorFilter)
+  private
+    FToLinear: Boolean;
+  public
+    procedure AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean); override;
+    function IsAlphaUnchanged: Boolean; override;
+  end;
+
+  TSkLumaColorFilter = class(TSkColorFilter)
+  public
+    procedure AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean); override;
+  end;
+
+  TSkComposeColorFilter = class(TSkColorFilter)
+  private
+    FOuter, FInner: ISkColorFilter;
+  public
+    procedure AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean); override;
+    function IsAlphaUnchanged: Boolean; override;
+  end;
+
+function TSkColorFilter.IsAlphaUnchanged: Boolean;
+begin
+  Result := False;
+end;
+
+{ ---- another colour drawn on them -------------------------------------------------- }
+
+function SkMakeBlendColorFilter(const Color: TSkColor4f; Mode: TSkBlendMode): ISkColorFilter;
+var
+  Made: TSkBlendColorFilter;
+  Pinned: TSkColor4f;
+begin
+  Pinned := Color;
+  if not (Pinned.A > 0) then
+    Pinned.A := 0
+  else if Pinned.A > 1 then
+    Pinned.A := 1;
+  if Mode = kSkBlendClear then
+  begin
+    Pinned := TSkColor4f.Create(0, 0, 0, 0);
+    Mode := kSkBlendSrc;
+  end
+  else if Mode = kSkBlendSrcOver then
+    if Pinned.A = 0 then
+      Mode := kSkBlendDst
+    else if Pinned.A = 1 then
+      Mode := kSkBlendSrc;
+  { what changes nothing }
+  if (Mode = kSkBlendDst) or (Pinned.A = 1) and (Mode = kSkBlendDstIn) or (Pinned.A = 0) and
+    (Mode in [kSkBlendDstOver, kSkBlendDstOut, kSkBlendSrcATop, kSkBlendXor, kSkBlendDarken]) then
+    Exit(nil);
+  Made := TSkBlendColorFilter.Create;
+  Made.FColor := Pinned;
+  Made.FMode := Mode;
+  Result := Made;
+end;
+
+procedure TSkBlendColorFilter.AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean);
+begin
+  P.Append(TSkPipelineOp.MoveSrcDst);
+  P.AppendConstantColor(FColor.Premul);
+  P.AppendBlendMode(FMode);
+end;
+
+function TSkBlendColorFilter.IsAlphaUnchanged: Boolean;
+begin
+  Result := FMode in [kSkBlendDst, kSkBlendSrcATop];
+end;
+
+{ ---- each from all four ------------------------------------------------------------ }
+
+function SkMakeMatrixColorFilter(const Matrix: TSkColorMatrix): ISkColorFilter;
+var
+  Made: TSkMatrixColorFilter;
+  I: LongInt;
+begin
+  for I := 0 to High(Matrix) do
+    { neither infinite nor no number }
+    if not (Abs(Matrix[I]) <= 3.402823466e+38) then
+      Exit(nil);
+  Made := TSkMatrixColorFilter.Create;
+  Made.FMatrix := Matrix;
+  Result := Made;
+end;
+
+procedure TSkMatrixColorFilter.AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean);
+var
+  Numbers: PSingle;
+begin
+  if not IsOpaque then
+    P.Append(TSkPipelineOp.Unpremul);
+  Numbers := P.Arena.AllocSingles(Length(FMatrix));
+  Move(FMatrix, Numbers^, SizeOf(FMatrix));
+  P.Append(TSkPipelineOp.Matrix4x5, Numbers);
+  P.Append(TSkPipelineOp.Clamp01);
+  if not IsOpaque or not IsAlphaUnchanged then
+    P.Append(TSkPipelineOp.Premul);
+end;
+
+function TSkMatrixColorFilter.IsAlphaUnchanged: Boolean;
+begin
+  Result := SkNearlyZero(FMatrix[15]) and SkNearlyZero(FMatrix[16]) and SkNearlyZero(FMatrix[17])
+    and SkNearlyZero(FMatrix[18] - 1) and SkNearlyZero(FMatrix[19]);
+end;
+
+{ ---- each looked up ---------------------------------------------------------------- }
+
+function SkMakeTableColorFilter(const A, R, G, B: TSkColorTable): ISkColorFilter;
+var
+  Made: TSkTableColorFilter;
+begin
+  Made := TSkTableColorFilter.Create;
+  Made.FTables[0] := A;
+  Made.FTables[1] := R;
+  Made.FTables[2] := G;
+  Made.FTables[3] := B;
+  Result := Made;
+end;
+
+procedure TSkTableColorFilter.AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean);
+var
+  Tables: PByte;
+  Context: PSkTablesContext;
+begin
+  if not IsOpaque then
+    P.Append(TSkPipelineOp.Unpremul);
+  Tables := P.Arena.Alloc(SizeOf(FTables));
+  Move(FTables, Tables^, SizeOf(FTables));
+  Context := P.Arena.Alloc(SizeOf(TSkTablesContext));
+  Context.A := Tables;
+  Context.R := Tables + 256;
+  Context.G := Tables + 512;
+  Context.B := Tables + 768;
+  P.Append(TSkPipelineOp.ByteTables, Context);
+  if not IsOpaque or (FTables[0][255] <> 255) then
+    P.Append(TSkPipelineOp.Premul);
+end;
+
+{ ---- the others -------------------------------------------------------------------- }
+
+function MakeGammaColorFilter(ToLinear: Boolean): ISkColorFilter;
+var
+  Made: TSkGammaColorFilter;
+begin
+  Made := TSkGammaColorFilter.Create;
+  Made.FToLinear := ToLinear;
+  Result := Made;
+end;
+
+function SkMakeSRGBToLinearColorFilter: ISkColorFilter;
+begin
+  Result := MakeGammaColorFilter(True);
+end;
+
+function SkMakeLinearToSRGBColorFilter: ISkColorFilter;
+begin
+  Result := MakeGammaColorFilter(False);
+end;
+
+procedure TSkGammaColorFilter.AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean);
+begin
+  if not IsOpaque then
+    P.Append(TSkPipelineOp.Unpremul);
+  if FToLinear then
+    SkAppendColorSpaceSteps(P, TSkColorSpace.SRGB, kSkUnpremul, TSkColorSpace.SRGBLinear, kSkUnpremul)
+  else
+    SkAppendColorSpaceSteps(P, TSkColorSpace.SRGBLinear, kSkUnpremul, TSkColorSpace.SRGB, kSkUnpremul);
+  if not IsOpaque then
+    P.Append(TSkPipelineOp.Premul);
+end;
+
+function TSkGammaColorFilter.IsAlphaUnchanged: Boolean;
+begin
+  Result := True;
+end;
+
+function SkMakeLumaColorFilter: ISkColorFilter;
+begin
+  Result := TSkLumaColorFilter.Create;
+end;
+
+procedure TSkLumaColorFilter.AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean);
+begin
+  P.Append(TSkPipelineOp.Luma);
+end;
+
+function SkComposeColorFilters(const Outer, Inner: ISkColorFilter): ISkColorFilter;
+var
+  Made: TSkComposeColorFilter;
+begin
+  if Outer = nil then
+    Exit(Inner);
+  if Inner = nil then
+    Exit(Outer);
+  Made := TSkComposeColorFilter.Create;
+  Made.FOuter := Outer;
+  Made.FInner := Inner;
+  Result := Made;
+end;
+
+procedure TSkComposeColorFilter.AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean);
+begin
+  FInner.AppendStages(P, IsOpaque);
+  FOuter.AppendStages(P, IsOpaque and FInner.IsAlphaUnchanged);
+end;
+
+function TSkComposeColorFilter.IsAlphaUnchanged: Boolean;
+begin
+  Result := FOuter.IsAlphaUnchanged and FInner.IsAlphaUnchanged;
+end;
+
+{ ---- a single colour --------------------------------------------------------------- }
+
+function SkFilterColor(const Color: TSkColor4f; const Filter: ISkColorFilter): TSkColor4f;
+var
+  Arena: TSkPipelineArena;
+  P: TSkRasterPipeline;
+  Memory: TSkMemoryContext;
+begin
+  Arena := TSkPipelineArena.Create;
+  P := TSkRasterPipeline.Create(Arena);
+  P.AppendConstantColor(Color.Premul);
+  Filter.AppendStages(P, Color.A = 1);
+  Memory := Default(TSkMemoryContext);
+  Memory.Pixels := @Result;
+  P.Append(TSkPipelineOp.StoreF32, @Memory);
+  P.Run(0, 0, 1, 1);
+  Arena.Free;
+  Result := Result.Unpremul;
+end;
+
+function SkFilterAffectsTransparentBlack(const Filter: ISkColorFilter): Boolean;
+begin
+  Result := (Filter <> nil) and (SkFilterColor(TSkColor4f.Create(0, 0, 0, 0), Filter).ToSkColor <> 0);
+end;
+
+end.

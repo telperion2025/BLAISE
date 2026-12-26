@@ -7,7 +7,7 @@ unit layout_test_page;
 
 interface
 
-uses blink.dom, blink.layout_object, blink.layout_result;
+uses blink.dom, blink.layout_object, blink.layout_result, blink.style_engine;
 
 { a page of 800 by 600. It stays until the next one }
 procedure LoadPage(const Html: UnicodeString; IsQuirky: Boolean = False);
@@ -15,6 +15,7 @@ function GetElementById(const Id: UnicodeString): TElement;
 { nil if there is no such element, or it has none }
 function BoxOf(const Id: UnicodeString): TLayoutObject;
 function LayoutView: TLayoutView;
+function StyleEngine: TStyleEngine;
 { a line for each box and each text }
 function ToSimpleLayoutTree(Box: TLayoutObject): UnicodeString;
 { the same with less: Name(children), and texts in quotation marks }
@@ -33,7 +34,7 @@ uses
   SysUtils, blink.layout_unit, blink.layout_geometry, blink.text_direction, blink.writing_mode,
   blink.constraint_space, blink.length_utils, blink.block_node, blink.layout_style, base.strings.string_view,
   url.gurl, blink.heap, blink.atomic_string, blink.computed_style_constants, blink.html_document_parser,
-  blink.media_values, blink.style_engine, blink.layout_tree_builder;
+  blink.media_values, blink.layout_tree_builder;
 
 var
   Engine: TPersistent<TStyleEngine>;
@@ -67,6 +68,11 @@ end;
 function LayoutView: TLayoutView;
 begin
   Result := View.Obj;
+end;
+
+function StyleEngine: TStyleEngine;
+begin
+  Result := Engine.Obj;
 end;
 
 function PseudoName(Id: TPseudoId): UnicodeString;

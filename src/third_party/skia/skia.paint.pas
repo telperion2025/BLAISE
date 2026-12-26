@@ -12,7 +12,9 @@ unit skia.paint;
 
 interface
 
-uses skia.blend_mode, skia.color, skia.dash, skia.mask_blur, skia.scan_hair, skia.shader, skia.stroke;
+uses
+  skia.blend_mode, skia.color, skia.color_filter, skia.dash, skia.mask_blur, skia.scan_hair, skia.shader,
+  skia.stroke;
 
 type
   TSkPaintStyle = (kSkFill, kSkStroke, kSkStrokeAndFill);
@@ -28,7 +30,7 @@ type
     Dash: TSkDash;
     { colours for places, in place of Color, of which only alpha counts then }
     Shader: ISkShader;
-    ColorFilter: TSkColorFilter;
+    ColorFilter: ISkColorFilter;
     { soft edges }
     Blur: TSkMaskBlur;
     class operator Initialize(var P: TSkPaint);
@@ -52,7 +54,6 @@ begin
   P.AntiAlias := False;
   P.Dither := False;
   P.BlendMode := kSkBlendSrcOver;
-  P.ColorFilter := kSkNoColorFilter;
 end;
 
 function TSkPaint.Alpha: Byte;

@@ -158,6 +158,9 @@ type
     { around all children and their margins. Only for a box that scrolls }
     HasInflowBounds: Boolean;
     InflowBounds: TPhysicalRect;
+    { once blink.scrollable_overflow has been asked }
+    HasScrollableOverflow: Boolean;
+    ScrollableOverflow: TPhysicalRect;
     { of tables: borders that are shared, columns, and so on; and what is between the items of grids }
     TableData, GapData: TGarbageCollected;
     HasCollapsedBorders: Boolean;

@@ -260,7 +260,7 @@ end;
 
 function TPaintFlags.SupportsFoldingAlpha: Boolean;
 begin
-  Result := (Paint.BlendMode = kSkBlendSrcOver) and (Paint.ColorFilter = kSkNoColorFilter) and (Looper = nil);
+  Result := (Paint.BlendMode = kSkBlendSrcOver) and (Paint.ColorFilter = nil) and (Looper = nil);
 end;
 
 { ---- shaders ----------------------------------------------------------------------- }

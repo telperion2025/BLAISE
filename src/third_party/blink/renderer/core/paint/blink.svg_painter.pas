@@ -101,7 +101,7 @@ function MaskBoundsInSVG(AnObject: TLayoutObject; Images: TImageLoader; out Boun
 implementation
 
 uses
-  Math, skia.canvas, skia.color, skia.matrix, skia.path, skia.rect, skia.shader, cc.paint_image,
+  Math, skia.canvas, skia.color, skia.color_filter, skia.matrix, skia.path, skia.rect, skia.shader, cc.paint_image,
   blink.background_geometry, blink.box_painter, blink.clip_path, blink.color, blink.css_image_values,
   blink.css_unit_type, blink.css_primitive_value, blink.css_value_keywords, blink.dom,
   blink.float_rounded_rect, blink.gradient, blink.graphics_context, blink.image, blink.layout_geometry,
@@ -504,7 +504,7 @@ var
   procedure FilterColors;
   begin
     if FIsMask and (Style.ColorInterpolation = Kw.kLinearrgb) then
-      Flags.Paint.ColorFilter := kSkSRGBToLinearColorFilter;
+      Flags.Paint.ColorFilter := SkMakeSRGBToLinearColorFilter;
   end;
 
   function ApplyServer: Boolean;
@@ -893,7 +893,7 @@ begin
   Context.Clip(MaskerBounds(Masker, Box, Zoom));
   HasLayer := True;
   if AppliesType and (Masker.Style.MaskType = Kw.kLuminance) then
-    Context.BeginLayer(kSkLumaColorFilter, Composite)
+    Context.BeginLayer(SkMakeLumaColorFilter, Composite)
   else if Composite <> kSkBlendSrcOver then
     Context.BeginLayer(Composite)
   else
@@ -1056,7 +1056,7 @@ begin
     IsLuminance := Layers[I].MaskMode = Kw.kLuminance;
     if IsLuminance then
     begin
-      Context.BeginLayer(kSkLumaColorFilter, Composite);
+      Context.BeginLayer(SkMakeLumaColorFilter, Composite);
       Composite := kSkBlendSrcOver;
     end;
     if IsUrlOf(Value, AnObject, kSVGMaskTag) then

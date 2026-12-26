@@ -45,7 +45,7 @@ begin
   Result.FValue := Value;
   Result.FResource := nil;
   Result.FScale := 1;
-  if (Value is TCSSIdentifierValue) or (Value = nil) then
+  if (Value is TCSSIdentifierValue) or (Value is TCSSWideKeywordValue) or (Value = nil) then
     Result.FValue := nil
   else if not (Value is TCSSImageGeneratorValue) then
     Result.FResource := Images.ImageOf(Value, Result.FScale);

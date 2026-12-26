@@ -57,7 +57,11 @@ type
     Viewport: TPhysicalRect;
     OnPaintText: TPaintTextMask;
     OnPaintSVGMask: TPaintSVGMask;
+    { of a box with something to scroll: its background is drawn with what moves, or all but that }
+    IsInContents, SkipsBackground: Boolean;
     constructor Create(Images: TImageLoader);
+    { does the background of a box move with what can be scrolled in it, or may it do both? }
+    procedure LocateBackground(Fragment: TPhysicalBoxFragment; out InBorderBox, InContents: Boolean);
     { is there anything? }
     function NeedsPaint(Fragment: TPhysicalBoxFragment): Boolean;
     procedure Paint(Fragment: TPhysicalBoxFragment; const Rect: TPhysicalRect);
@@ -79,8 +83,8 @@ implementation
 
 uses
   blink.svg_layout, blink.css_value_keywords, blink.graphics_context, blink.layout_style, blink.length_utils,
-  blink.outline_painter, blink.paint_layer, blink.style_color, blink.table_borders, blink.theme_painter,
-  blink.writing_mode;
+  blink.outline_painter, blink.paint_layer, blink.scrollable_overflow, blink.shadow, blink.style_color,
+  blink.table_borders, blink.theme_painter, blink.writing_mode;
 
 type
   Kw = TCSSValueID;
@@ -142,11 +146,78 @@ begin
   Result := BackgroundLayersOf(Style, FImages);
 end;
 
+procedure TBoxDecorationPainter.LocateBackground(Fragment: TPhysicalBoxFragment;
+  out InBorderBox, InContents: Boolean);
+var
+  Style: TComputedStyle;
+  Layers: TFillLayers;
+  Color: TColor;
+  I: LongInt;
+  Shadows: TShadows;
+  IsBoth: Boolean;
+
+  { the borders let nothing through }
+  function BordersCover: Boolean;
+  var
+    Edges: TBorderEdges;
+    Side: TBoxSide;
+  begin
+    Result := True;
+    Edges := BorderEdgesOf(Style);
+    for Side := Low(TBoxSide) to High(TBoxSide) do
+      if (Edges[Side].UsedWidth <> 0)
+        and not (Edges[Side].Color.IsOpaque and (Edges[Side].Style = kSolidBorder)) then
+        Result := False;
+  end;
+
+begin
+  InBorderBox := True;
+  InContents := False;
+  Style := Fragment.Style;
+  if not ScrollsOverflow(Fragment) or not IsWordValue(Style.BorderImageSource, Kw.kNone) then
+    Exit;
+  Shadows := ShadowsOf(Style.BoxShadow, Style);
+  for I := 0 to High(Shadows) do
+    if Shadows[I].IsInset then
+      Exit;
+  Layers := LayersOf(Style);
+  Color := BackgroundColorOf(Style);
+  IsBoth := False;
+  for I := 0 to High(Layers) do
+  begin
+    if Layers[I].Attachment = Kw.kLocal then
+      Continue;
+    if not Layers[I].Image.IsNone or Layers[I].HasNext or Color.IsFullyTransparent then
+      Exit;
+    case Layers[I].Clip of
+      kPaddingFill: ;
+      kBorderFill:
+        if not BordersCover then
+          if Color.IsOpaque then
+            IsBoth := True
+          else
+            Exit;
+      kContentFill:
+        if not Fragment.Padding.IsZero then
+          Exit;
+    else
+      Exit;
+    end;
+  end;
+  if (Fragment.LayoutObject.Parent <> nil) and Preserves3d(Fragment.LayoutObject.Parent.Style)
+    and not Preserves3d(Style) then
+    Exit;
+  InBorderBox := IsBoth;
+  InContents := True;
+end;
+
 function TBoxDecorationPainter.NeedsPaint(Fragment: TPhysicalBoxFragment): Boolean;
 var
   Style: TComputedStyle;
 begin
   Style := Fragment.Style;
+  if IsInContents then
+    Exit(Style.HasBackground or HasAppearance(Style));
   Result := Style.HasBackground or Style.HasBorderDecoration and not Fragment.HasCollapsedBorders or HasShadow(Style)
     or HasAppearance(Style)
     or Fragment.IsTable and (TTableFragmentData(Fragment.TableData).ColumnGeometries <> nil);
@@ -205,26 +276,29 @@ procedure TBoxDecorationPainter.PaintBox(Fragment: TPhysicalBoxFragment; const R
 var
   Style: TComputedStyle;
   Box: TLayoutObject;
-  HasBackground, HasBorder, HasTheme: Boolean;
+  HasBackground, HasBorder, HasTheme, IsShaded: Boolean;
   Background: TBoxBackground;
   Bleed: TBleedAvoidance;
   Layers: TFillLayers;
   Sides: TBoxSides;
-  Inner: TPhysicalRect;
+  Inner, Area: TPhysicalRect;
 begin
   Style := Fragment.Style;
   Box := Fragment.LayoutObject;
   Sides := SidesOf(Fragment);
-  HasBackground := Style.HasBackground and not Box.IsDocumentElement and (Box <> Box.View.BackgroundSource);
-  HasBorder := Style.HasBorderDecoration and not Fragment.HasCollapsedBorders;
-  if HasShadow(Style) then
+  HasBackground := Style.HasBackground and not Box.IsDocumentElement and (Box <> Box.View.BackgroundSource)
+    and not SkipsBackground;
+  HasBorder := Style.HasBorderDecoration and not Fragment.HasCollapsedBorders and not IsInContents;
+  IsShaded := HasShadow(Style) and not IsInContents;
+  if IsShaded then
     PaintNormalBoxShadow(Context, Rect, Style, Sides, not HasBackground);
   Bleed := kBleedNone;
   Layers := nil;
   if HasBackground then
   begin
     Layers := LayersOf(Style);
-    Bleed := BleedOf(Style, Layers, HasBorder, Box is TLayoutImage);
+    if not IsInContents then
+      Bleed := BleedOf(Style, Layers, HasBorder, Box is TLayoutImage);
   end;
   if BleedAvoidanceIsClipping(Bleed) then
   begin
@@ -242,12 +316,25 @@ begin
     Background.Bleed := Bleed;
     Background.Sides := Sides;
     Background.IsScrollContainer := (Box is TLayoutBox) and TLayoutBox(Box).IsScrollContainer;
+    Background.IsInContents := IsInContents;
+    if Background.IsScrollContainer and not IsInContents then
+    begin
+      Area := ScrolledAreaOf(Fragment);
+      Background.ScrolledRect.Offset := Rect.Offset;
+      { what starts at its right end begins further to the left }
+      Background.ScrolledRect.Left := Rect.Left + LayoutUnit((Area.Left - Fragment.Border.Left).Ceil);
+      Background.ScrolledRect.Top := Rect.Top + LayoutUnit((Area.Top - Fragment.Border.Top).Ceil);
+      Background.ScrolledRect.Width := Area.Width + LayoutUnit(Fragment.Border.Left.ToInt)
+        + LayoutUnit(Fragment.Border.Right.ToInt);
+      Background.ScrolledRect.Height := Area.Height + LayoutUnit(Fragment.Border.Top.ToInt)
+        + LayoutUnit(Fragment.Border.Bottom.ToInt);
+    end;
     Background.OnPaintText := OnPaintText;
     Background.Paint(Rect);
   end;
   if HasAppearance(Style) and not HasTheme then
     PaintThemeDecorations(Context, Fragment, Rect);
-  if HasShadow(Style) then
+  if IsShaded then
     if Box.IsTableCell then
     begin
       Inner := Rect;

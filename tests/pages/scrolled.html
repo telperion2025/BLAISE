@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Boxes with more in them than they show, and what sticks to their sides</title>
+<style>
+body { margin: 8px; font: 14px Arial }
+.s { display: inline-block; overflow: auto; width: 150px; height: 80px; margin: 4px; border: 5px dotted green; padding: 7px }
+.s > p { margin: 0; width: 200px; height: 200px }
+.a { background: linear-gradient(red, blue) local, yellow }
+.b { background: linear-gradient(red, blue) local 10px 5px / 60px 40px no-repeat, linear-gradient(45deg, yellow, lime); border-style: dashed }
+.c { direction: rtl; border: 5px solid #0808; background: linear-gradient(90deg, red, blue) local content-box,
+  linear-gradient(lime, yellow) }
+.d { background: #cde; border: 5px double red; box-shadow: 3px 3px 3px inset }
+.e { overflow: hidden; background: linear-gradient(red, blue) local; border: 3px solid }
+.f { background: #cde; border: 8px dashed #c008 }
+.t, .u { position: sticky; background: #fc8; padding: 2px }
+.t { top: 12.5px }
+.u { bottom: 20px }
+.high { height: 70px; background: #eee }
+.in { position: relative; background: #cfc }
+.out { position: absolute; top: 10px; left: 25px; color: red }
+</style>
+<div class="s a"><p>one</div>
+<div class="s b"><p>&nbsp;</div>
+<div class="s c"><p>three</div>
+<div class="s d"><p>four</div>
+<div class="s e"><p>five</div>
+<div class="s f"><p>six</div>
+<div class="s d"><div class="t">sticks to the top</div><div class="high">much</div><div class="high">of it</div>
+  <div class="u">sticks to the bottom</div><div class="high">more</div></div>
+<div class="s d"><div class="high"></div><table><tr><td>a<tr><td class="u">cell<tr><td>b<tr><td>c</table>
+  <div class="high"></div></div>
+<div><div class="high"></div><span class="in">an inline<b class="out">placed against it</b></span></div>
+<h3 class="u">Always at the lower end of the window</h3>
+<div style="height: 400px"></div>

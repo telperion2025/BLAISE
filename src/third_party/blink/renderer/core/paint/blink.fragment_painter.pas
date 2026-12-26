@@ -24,14 +24,14 @@ procedure PaintPage(View: TLayoutView; Fragment: TPhysicalBoxFragment; Images: T
 implementation
 
 uses
-  blink.block_node, gfx.geometry, gfx.transform, skia.blend_mode, cc.paint_op_buffer, blink.background_geometry,
+  Math, blink.block_node, gfx.geometry, gfx.transform, skia.blend_mode, cc.paint_op_buffer, blink.background_geometry,
   blink.box_border_painter, blink.box_painter, blink.box_decoration_painter, blink.color, blink.computed_style,
   blink.css_value, blink.css_value_keywords, blink.autofocus, blink.dom, blink.shadow_elements, blink.style_color,
   blink.fill_layer, blink.form_state, blink.qualified_name, blink.font_metrics, blink.graphics_context,
   blink.layout_geometry, blink.layout_style, blink.layout_unit, blink.nine_piece_image_painter, blink.outline_painter,
   blink.paint_layer, blink.paint_property_builder, blink.paint_property_nodes, blink.computed_style_constants,
-  blink.replaced_painter, blink.svg_layout, blink.svg_layout_data, blink.svg_painter, blink.text_direction,
-  blink.text_painter, blink.theme_painter;
+  blink.replaced_painter, blink.scrollable_overflow, blink.svg_layout, blink.svg_layout_data, blink.svg_painter,
+  blink.text_direction, blink.text_painter, blink.theme_painter;
 
 type
   Kw = TCSSValueID;
@@ -213,7 +213,7 @@ procedure TPagePainter.PaintInPhase(Fragment: TPhysicalBoxFragment; Phase: TPain
 var
   Data: TObjectPaint;
   Before, Own: TPropertyState;
-  IsMoved: Boolean;
+  IsMoved, InBorderBox, InContents: Boolean;
   T: TVector2dF;
 begin
   Data := PaintOf(Fragment.LayoutObject);
@@ -246,7 +246,20 @@ begin
   end;
   Own := FArtifact.State;
   if Phase in [kBlockBackgroundPhase, kSelfBlockBackgroundPhase] then
+  begin
+    FDecorations.LocateBackground(Fragment, InBorderBox, InContents);
+    FDecorations.SkipsBackground := not InBorderBox;
     PaintObject(Fragment, kSelfBlockBackgroundPhase, Data.PaintOffset);
+    FDecorations.SkipsBackground := False;
+    if InContents then
+    begin
+      FArtifact.State := Data.Contents;
+      FDecorations.IsInContents := True;
+      PaintObject(Fragment, kSelfBlockBackgroundPhase, Data.PaintOffset);
+      FDecorations.IsInContents := False;
+      FArtifact.State := Own;
+    end;
+  end;
   if not (Phase in [kSelfBlockBackgroundPhase, kSelfOutlinePhase]) then
   begin
     FArtifact.State := Data.Contents;
@@ -307,7 +320,8 @@ end;
 
 procedure TPagePainter.PaintDecorations(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
 var
-  Rect: TPhysicalRect;
+  Rect, Visible: TPhysicalRect;
+  Shown, Whole: TRect;
 begin
   if Fragment.LayoutObject = FView then
   begin
@@ -321,9 +335,23 @@ begin
   FMaskBox := Fragment;
   FMaskItem := -1;
   FMaskOffset := Offset;
+  if FDecorations.IsInContents then
+  begin
+    Rect := ScrollableOverflowOf(Fragment) + Offset;
+    Rect.Expand(Fragment.Border);
+    Visible := TPhysicalRect.Create(Offset, Fragment.Size);
+    Visible.Contract(Fragment.Border);
+    Shown := ToPixelSnappedRect(Visible);
+    Visible.Size := ScrolledAreaOf(Fragment).Size;
+    Whole := ToPixelSnappedRect(Visible);
+    Shown.Width := Max(Shown.Width, Whole.Width);
+    Shown.Height := Max(Shown.Height, Whole.Height);
+  end
+  else
+    Shown := BoxVisualRect(Rect, Fragment.Style);
   BeginItem;
   FDecorations.Paint(Fragment, Rect);
-  EndItem(BoxVisualRect(Rect, Fragment.Style));
+  EndItem(Shown);
 end;
 
 procedure TPagePainter.PaintReplacedObject(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase);

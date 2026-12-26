@@ -36,6 +36,10 @@ type
     { the start and the end of an inline are perhaps on other lines }
     Sides: TBoxSides;
     IsScrollContainer: Boolean;
+    { what is drawn is the box as large as all that can be scrolled to in it, and it moves with that }
+    IsInContents: Boolean;
+    { of a scroll container: the same rectangle, for the layers that move if the others do not }
+    ScrolledRect: TPhysicalRect;
     { nil if there is no text to clip to }
     OnPaintText: TPaintTextMask;
     OnPaintSVGMask: TPaintSVGMask;
@@ -74,7 +78,7 @@ implementation
 uses
   Math, blink.css_primitive_value, blink.css_value_keywords, blink.css_values,
   blink.graphics_context, blink.image, blink.layout_style, blink.layout_unit, blink.shadow,
-  blink.style_color, skia.color;
+  blink.style_color, skia.color, skia.color_filter;
 
 type
   Kw = TCSSValueID;
@@ -453,7 +457,7 @@ begin
     Blend := Layer.Blend;
   if Layer.MaskMode = Kw.kLuminance then
   begin
-    Context.BeginLayer(kSkLumaColorFilter, Blend);
+    Context.BeginLayer(SkMakeLumaColorFilter, Blend);
     Blend := kSkBlendSrcOver;
     Plain.Blend := kSkBlendSrcOver;
   end;
@@ -473,7 +477,7 @@ end;
 
 procedure TBoxBackground.PaintLayer(const Layer: TFillLayer; const Rect: TPhysicalRect);
 var
-  PaintsImage, PaintsColor, IsBorderFill, IsLocal, IsRounded: Boolean;
+  PaintsImage, PaintsColor, IsBorderFill, IsLocal, IsRounded, IsAdjusted: Boolean;
   Image: IImage;
   Place: TBackgroundGeometry;
   Blend: TSkBlendMode;
@@ -481,7 +485,7 @@ var
   Border: TFloatRoundedRect;
   SnappedBorder, Outsets: TPhysicalBoxStrut;
   Clip: TFillBox;
-  Inner: TPhysicalRect;
+  Inner, Scrolled: TPhysicalRect;
   Whole: TRect;
 
   { the corners that the background gets }
@@ -570,7 +574,7 @@ var
   procedure PaintPlain(Mode: TSkBlendMode);
   begin
     if PaintsColor then
-      Context.FillRect(ToPixelSnappedRect(Rect), Color);
+      Context.FillRect(ToPixelSnappedRect(Scrolled), Color);
     if PaintsImage and not Place.SnappedDest.IsEmpty and not Place.TileSize.IsEmpty and (Image <> nil) then
       DrawTiledBackground(Context, Image, Place, Mode, Quality);
   end;
@@ -593,13 +597,17 @@ begin
     Exit;
   IsBorderFill := Layer.Clip in [kStrokeBoxFill, kViewBoxFill, kBorderFill];
   IsLocal := IsScrollContainer and (Layer.Attachment = Kw.kLocal);
-  IsRounded := HasBorderRadius(Style) and (Sides <> []) and (Layer.Clip <> kNoClipFill)
+  IsRounded := HasBorderRadius(Style) and not IsInContents and (Sides <> []) and (Layer.Clip <> kNoClipFill)
     and (IsLocal or not (IsBorderFill and BleedAvoidanceIsClipping(Bleed)));
   PaintsImage := not Layer.Image.IsNone and Layer.Image.CanRender;
   PaintsColor := not Layer.HasNext and not Color.IsFullyTransparent
     and (not PaintsImage or not Layer.ImageOccludesNextLayers);
   if not PaintsImage and not PaintsColor then
     Exit;
+  Scrolled := Rect;
+  if IsLocal and not IsInContents then
+    Scrolled := ScrolledRect;
+  IsAdjusted := Scrolled <> Rect;
   Blend := kSkBlendSrcOver;
   Quality := ImageQualityOf(Style);
   Place := Default(TBackgroundGeometry);
@@ -607,7 +615,7 @@ begin
   begin
     if Layer.HasNext or not Layer.IsMask then
       Blend := Layer.Blend;
-    Place.Calculate(Layer, Geometry, Rect);
+    Place.Calculate(Layer, Geometry, Scrolled);
     Image := Layer.Image.GetImage(Geometry.PositioningStyle,
       TSizeF.Create(Place.TileSize.Width.ToFloat, Place.TileSize.Height.ToFloat));
   end;
@@ -619,12 +627,12 @@ begin
   else
     Border := Default(TFloatRoundedRect);
   if not Geometry.IsCellOfContainer and not Layer.HasNext and IsBorderFill
-    and not (PaintsImage and ((Bleed = kBleedShrinkBackground) or IsLocal)) and PaintAtOnce then
+    and not (PaintsImage and ((Bleed = kBleedShrinkBackground) or IsAdjusted)) and PaintAtOnce then
     Exit;
 
   Clip := Geometry.EffectiveClip(Layer);
   Context.Save;
-  if IsLocal then
+  if IsLocal and not IsInContents then
   begin
     Inner := Rect;
     Inner.Contract(SnappedBorder);
@@ -678,7 +686,7 @@ begin
         Outsets.Bottom := LayoutUnit(0);
       if not (kLeftSide in Sides) then
         Outsets.Left := LayoutUnit(0);
-      Inner := Rect;
+      Inner := Scrolled;
       Inner.Contract(Outsets);
       Context.Clip(ToPixelSnappedRect(Inner));
     end;

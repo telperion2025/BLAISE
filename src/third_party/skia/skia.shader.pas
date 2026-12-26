@@ -11,7 +11,7 @@ unit skia.shader;
 
 interface
 
-uses skia.color, skia.matrix, skia.pixmap, skia.raster_pipeline, skia.rect;
+uses skia.color, skia.color_filter, skia.matrix, skia.pixmap, skia.raster_pipeline, skia.rect;
 
 type
   { what happens outside: the edge goes on, it starts again, it goes back, or nothing }
@@ -76,13 +76,9 @@ function SkMakeEmptyShader: ISkShader;
 { the same with a matrix. Shader may be nil }
 function SkShaderWithLocalMatrix(const Shader: ISkShader; const M: TSkMatrix): ISkShader;
 { its colours with Alpha, and then changed }
-function SkMakeFilterShader(const Shader: ISkShader; Alpha: Single; Filter: TSkColorFilter): ISkShader;
-{ a single colour changed }
-function SkFilterColor(const Color: TSkColor4f; Filter: TSkColorFilter): TSkColor4f;
+function SkMakeFilterShader(const Shader: ISkShader; Alpha: Single; const Filter: ISkColorFilter): ISkShader;
 
 implementation
-
-uses skia.color_space;
 
 type
   TSkColorShader = class(TSkShader)
@@ -246,25 +242,22 @@ begin
   Result := Made;
 end;
 
-procedure AppendColorFilter(var P: TSkRasterPipeline; Filter: TSkColorFilter);
-begin
-  case Filter of
-    kSkLumaColorFilter: P.Append(TSkPipelineOp.Luma);
-    kSkSRGBToLinearColorFilter:
-      SkAppendColorSpaceSteps(P, TSkColorSpace.SRGB, kSkPremul, TSkColorSpace.SRGBLinear, kSkPremul);
-  end;
-end;
-
 type
   TSkFilterShader = class(TSkShader)
   private
     FShader: ISkShader;
     FAlpha: Single;
-    FFilter: TSkColorFilter;
+    FFilter: ISkColorFilter;
   public
+    function IsOpaque: Boolean; override;
     function AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
       const Matrix: TSkMatrixRec): Boolean; override;
   end;
+
+function TSkFilterShader.IsOpaque: Boolean;
+begin
+  Result := FShader.IsOpaque and (FAlpha = 1) and FFilter.IsAlphaUnchanged;
+end;
 
 function TSkFilterShader.AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
   const Matrix: TSkMatrixRec): Boolean;
@@ -278,32 +271,18 @@ begin
     Alpha^ := FAlpha;
     P.Append(TSkPipelineOp.Scale1Float, Alpha);
   end;
-  AppendColorFilter(P, FFilter);
+  FFilter.AppendStages(P, (FAlpha = 1) and FShader.IsOpaque);
 end;
 
-function SkMakeFilterShader(const Shader: ISkShader; Alpha: Single; Filter: TSkColorFilter): ISkShader;
+function SkMakeFilterShader(const Shader: ISkShader; Alpha: Single; const Filter: ISkColorFilter): ISkShader;
 var Made: TSkFilterShader;
 begin
+  if (Shader = nil) or (Filter = nil) then Exit(Shader);
   Made := TSkFilterShader.Create;
   Made.FShader := Shader;
   Made.FAlpha := Alpha;
   Made.FFilter := Filter;
   Result := Made;
-end;
-
-function SkFilterColor(const Color: TSkColor4f; Filter: TSkColorFilter): TSkColor4f;
-var Arena: TSkPipelineArena; P: TSkRasterPipeline; Memory: TSkMemoryContext;
-begin
-  Arena := TSkPipelineArena.Create;
-  P := TSkRasterPipeline.Create(Arena);
-  P.AppendConstantColor(Color.Premul);
-  AppendColorFilter(P, Filter);
-  Memory := Default(TSkMemoryContext);
-  Memory.Pixels := @Result;
-  P.Append(TSkPipelineOp.StoreF32, @Memory);
-  P.Run(0, 0, 1, 1);
-  Arena.Free;
-  Result := Result.Unpremul;
 end;
 
 end.

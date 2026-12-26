@@ -61,8 +61,8 @@ function SkFillPathWithPaint(const Src: TSkPath; const Paint: TSkPaint; out Dst:
 implementation
 
 uses
-  skia.a8_blitter, skia.argb32_blitter, skia.blend_mode, skia.color, skia.image_shader, skia.pipeline_blitter,
-  skia.shader, skia.sprite_blitter;
+  skia.a8_blitter, skia.argb32_blitter, skia.blend_mode, skia.color, skia.color_filter, skia.image_shader,
+  skia.pipeline_blitter, skia.shader, skia.sprite_blitter;
 
 type
   TRectKind = (kFillRect, kStrokeRect, kHairRect, kPathRect);
@@ -81,7 +81,7 @@ begin
   if Draw.MaskMode <> kSkNoMask then
     Exit(SkCreateA8Blitter(Draw.Dst, Draw.MaskMode = kSkCoverageMask));
   P := Paint;
-  IsSolid := (P.Alpha = 255) and (P.Shader = nil) and (P.ColorFilter = kSkNoColorFilter);
+  IsSolid := (P.Alpha = 255) and (P.Shader = nil) and (P.ColorFilter = nil);
   case P.BlendMode of
     kSkBlendSrc:
       if IsSolid then
@@ -94,12 +94,12 @@ begin
     kSkBlendClear:
       begin
         P.Shader := nil;
-        P.ColorFilter := kSkNoColorFilter;
+        P.ColorFilter := nil;
         P.BlendMode := kSkBlendSrc;
         P.SetColor(0);
       end;
   end;
-  if P.ColorFilter <> kSkNoColorFilter then
+  if P.ColorFilter <> nil then
     if P.Shader <> nil then
     begin
       P.Shader := SkMakeFilterShader(P.Shader, P.Color.A, P.ColorFilter);
@@ -591,7 +591,7 @@ begin
   M := TSkMatrix.Concat(CTM, Matrix);
   if Clip^.QuickReject(M.MapRect(TSkRect.MakeWH(P.Width, P.Height)).RoundOut) then
     Exit;
-  if (Paint.ColorFilter = kSkNoColorFilter) and IsSprite(M, P.Width, P.Height, Sampling, Paint.AntiAlias) then
+  if (Paint.ColorFilter = nil) and IsSprite(M, P.Width, P.Height, Sampling, Paint.AntiAlias) then
   begin
     Place := TSkIRect.MakeXYWH(SkRoundToInt(M.TransX), SkRoundToInt(M.TransY), P.Width, P.Height);
     if Clip^.IsRect or Clip^.QuickContains(Place) then

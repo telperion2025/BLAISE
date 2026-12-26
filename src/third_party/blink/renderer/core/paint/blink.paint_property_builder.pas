@@ -5,7 +5,7 @@
   - The trees are made anew for each picture of the page, so there is nothing to compare with the last ones. Nodes that
     would change nothing are left out.
   - Nothing is animated or scrolled, and there are no transitions between views.
-  - Not here yet: sticky positions, filters, reflections and backdrop-filter. }
+  - Not here yet: filters, reflections and backdrop-filter. }
 unit blink.paint_property_builder;
 
 {$mode delphi}{$H+}
@@ -13,12 +13,16 @@ unit blink.paint_property_builder;
 interface
 
 uses
-  blink.css_value_keywords, blink.image_resource, blink.layout_object, blink.paint_property_nodes;
+  blink.css_value_keywords, blink.image_resource, blink.layout_geometry, blink.layout_object, blink.layout_result,
+  blink.paint_property_nodes;
 
 { fills in where each box of the page is, for blink.paint_layer. The page itself has the state Root }
 procedure BuildPaintProperties(View: TLayoutView; Images: TImageLoader; Trees: TPropertyTrees);
 { does it cut off what is in it, across and down? }
 procedure GetOverflowClipAxes(AnObject: TLayoutObject; out ClipsX, ClipsY: Boolean);
+{ of overflow-clip-margin: how far beyond its padding box something can still be seen. False if there is no
+  such margin }
+function OverflowClipMarginOutsets(Fragment: TPhysicalBoxFragment; out Outsets: TPhysicalBoxStrut): Boolean;
 
 implementation
 
@@ -26,9 +30,9 @@ uses
   gfx.geometry, gfx.transform, skia.blend_mode, skia.path, blink.affine_transform, blink.clip_path,
   blink.nine_piece_image_painter, blink.svg_layout, blink.svg_layout_data, blink.svg_painter, blink.computed_style,
   blink.css_value, blink.css_values, blink.css_primitive_value, blink.dom,
-  blink.fill_layer, blink.qualified_name, blink.form_state, blink.float_rounded_rect, blink.layout_geometry,
-  blink.layout_result, blink.layout_style, blink.layout_unit, blink.length, blink.length_functions,
-  blink.box_border_painter, blink.paint_layer, blink.style_transform;
+  blink.fill_layer, blink.qualified_name, blink.form_state, blink.float_rounded_rect,
+  blink.layout_style, blink.layout_unit, blink.length, blink.length_functions,
+  blink.box_border_painter, blink.paint_layer, blink.sticky_position, blink.style_transform;
 
 type
   Kw = TCSSValueID;
@@ -65,6 +69,7 @@ type
     function SizeInFloats: TSizeF;
     function HasTransform: Boolean;
     function NeedsIsolation: Boolean;
+    function NeedsStickyTransform: Boolean;
     function NeedsOffsetTranslation: Boolean;
     procedure UpdateOffset;
     procedure AddTransform(const M: TTransform; const Box: TPhysicalRect; Backface: TBackfaceVisibility);
@@ -186,6 +191,27 @@ begin
     Take(Value);
 end;
 
+function OverflowClipMarginOutsets(Fragment: TPhysicalBoxFragment; out Outsets: TPhysicalBoxStrut): Boolean;
+var
+  ClipsX, ClipsY: Boolean;
+  Margin: TClipMargin;
+begin
+  Outsets := Default(TPhysicalBoxStrut);
+  if Fragment.Style.OverflowClipMargin = nil then
+    Exit(False);
+  GetOverflowClipAxes(Fragment.LayoutObject, ClipsX, ClipsY);
+  Margin := ClipMarginOf(Fragment.Style);
+  Result := ClipsX and ClipsY and not TLayoutBox(Fragment.LayoutObject).IsScrollContainer
+    and ((Margin.Margin <> 0) or (Margin.Box <> Kw.kPaddingBox));
+  if not Result then
+    Exit;
+  if Margin.Box = Kw.kBorderBox then
+    Outsets := Fragment.Border
+  else if Margin.Box = Kw.kContentBox then
+    Outsets := -Fragment.Padding;
+  Outsets := Outsets + TPhysicalBoxStrut.Create(Margin.Margin, Margin.Margin, Margin.Margin, Margin.Margin);
+end;
+
 function SnappedClip(const R: TPhysicalRect): TFloatRoundedRect;
 begin
   Result := TFloatRoundedRect.Create(ToPixelSnappedRect(R));
@@ -219,10 +245,15 @@ begin
   Result := FObject.ShouldApplyPaintContainment or FStyle.ContainsStyle and FObject.ShouldApplyLayoutContainment;
 end;
 
+function TPropertyBuilder.NeedsStickyTransform: Boolean;
+begin
+  Result := HasStickyPosition(FStyle) and not FObject.IsTableColumn and (FObject.IsBox or (FData.Layer <> nil));
+end;
+
 function TPropertyBuilder.NeedsOffsetTranslation: Boolean;
 begin
-  Result := (FObject is TLayoutView) or NeedsIsolation or HasTransform or (FObject is TLayoutSVGRoot)
-    or (FData.Layer <> nil) and (HasReflection(FStyle) or FStyle.HasBackdropFilter)
+  Result := (FObject is TLayoutView) or NeedsIsolation or HasTransform or NeedsStickyTransform
+    or (FObject is TLayoutSVGRoot) or (FData.Layer <> nil) and (HasReflection(FStyle) or FStyle.HasBackdropFilter)
     or (FStyle.BackfaceVisibility = Kw.kHidden) and (FObject.IsBox or (FData.Layer <> nil))
     or FObject.IsBox and FStyle.HasWillChange('transform');
 end;
@@ -230,6 +261,29 @@ end;
 { a box that is moved as a whole starts at a whole pixel. What is left over goes on to those in it, unless they are
   scaled or turned }
 procedure TPropertyBuilder.UpdateOffset;
+
+  { something placed against an inline is counted from a box further out if the lines of that inline are in an
+    anonymous block }
+  function OffsetOfInlineContainer: TPhysicalOffset;
+  var
+    Around, Last: TLayoutObject;
+  begin
+    Result := Default(TPhysicalOffset);
+    if not FObject.IsOutOfFlow then
+      Exit;
+    Around := FObject.Container;
+    if (Around = nil) or Around.IsBox then
+      Exit;
+    Last := FObject.ContainingBlock;
+    Around := Around.ContainingBlock;
+    while (Around <> nil) and (Around <> Last) do
+    begin
+      if PaintOf(Around) <> nil then
+        Result := Result + PaintOf(Around).Location;
+      Around := Around.ContainingBlock;
+    end;
+  end;
+
 var
   X, Y: LongInt;
   Rest: TPhysicalOffset;
@@ -242,7 +296,7 @@ begin
     Kw.kFixed: FContext.Current := FContext.Fixed;
   end;
   if FObject.IsBox then
-    FContext.Current.Offset := FContext.Current.Offset + FData.Location;
+    FContext.Current.Offset := FContext.Current.Offset + FData.Location - OffsetOfInlineContainer;
   FData.HasOffsetTranslation := NeedsOffsetTranslation;
   if not FData.HasOffsetTranslation then
     Exit;
@@ -275,6 +329,15 @@ begin
     end;
   end;
   FContext.Current.Offset := Rest;
+  if (X <> 0) or (Y <> 0) then
+    FContext.Current.Transform := FTrees.Own(TTransformNode.Create(FContext.Current.Transform,
+      TTransform.Translation(X, Y), 0, 0, 0, FContext.Flattens, FContext.RenderingContext));
+  if not NeedsStickyTransform then
+    Exit;
+  Rest := FContext.Current.Offset + ComputeStickyOffset(FObject);
+  X := Rest.Left.Round;
+  Y := Rest.Top.Round;
+  FContext.Current.Offset := Rest - TPhysicalOffset.Create(LayoutUnit(X), LayoutUnit(Y));
   if (X <> 0) or (Y <> 0) then
     FContext.Current.Transform := FTrees.Own(TTransformNode.Create(FContext.Current.Transform,
       TTransform.Translation(X, Y), 0, 0, 0, FContext.Flattens, FContext.RenderingContext));
@@ -563,7 +626,6 @@ var
   Border, Padding, Outsets: TPhysicalBoxStrut;
   Inner: TFloatRoundedRect;
   InnerLayout: TRectF;
-  Margin: TClipMargin;
 begin
   if (FData.Fragment = nil) or not FObject.IsBox or not NeedsOverflowClip then
     Exit;
@@ -584,18 +646,7 @@ begin
     AddClip(Inner.Rect, Inner);
     Exit;
   end;
-  Outsets := Default(TPhysicalBoxStrut);
-  Margin := ClipMarginOf(FStyle);
-  HasMargin := ClipsX and ClipsY and not TLayoutBox(FObject).IsScrollContainer
-    and ((Margin.Margin <> 0) or (Margin.Box <> Kw.kPaddingBox));
-  if HasMargin then
-  begin
-    if Margin.Box = Kw.kBorderBox then
-      Outsets := Border
-    else if Margin.Box = Kw.kContentBox then
-      Outsets := -Padding;
-    Outsets := Outsets + TPhysicalBoxStrut.Create(Margin.Margin, Margin.Margin, Margin.Margin, Margin.Margin);
-  end;
+  HasMargin := OverflowClipMarginOutsets(FData.Fragment, Outsets);
   { round corners first }
   if HasBorderRadius(FStyle) and ClipsX and ClipsY then
   begin

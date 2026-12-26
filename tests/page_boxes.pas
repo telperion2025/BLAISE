@@ -11,7 +11,8 @@ program page_boxes;
 uses
   SysUtils, blaise.platform, gfx.geometry, gfx.transform, blink.hash_map, blink.dom, blink.layout_object,
   blink.layout_unit, blink.writing_mode, blink.layout_style, blink.layout_geometry, blink.layout_result,
-  blink.paint_layer, blink.paint_property_builder, blink.paint_property_nodes, blink.table_types, loaded_page;
+  blink.paint_layer, blink.sticky_position, blink.paint_property_builder, blink.paint_property_nodes,
+  blink.svg_layout_data, blink.table_types, loaded_page;
 
 type
   TBounds = record
@@ -34,6 +35,9 @@ type
     procedure AddRect(Box: TLayoutObject; const Offset: TPhysicalOffset; const Size: TPhysicalSize);
     procedure AddRectOfItem(Item: TFragmentItem; const Offset: TPhysicalOffset);
     procedure AddColumns(Table: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
+    { what is in an svg. Matrix is from there to the page }
+    procedure AddSVG(Parent: TLayoutObject; const Matrix: TTransform);
+    procedure AddBounds(Box: TLayoutObject; const Rect: TRectF; HasArea: Boolean);
     procedure AddFragment(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
     procedure AddItems(Items: TFragmentItems; const Offset: TPhysicalOffset);
     procedure Write_(Element: TElement);
@@ -102,17 +106,20 @@ begin
 end;
 
 procedure TPage.AddRect(Box: TLayoutObject; const Offset: TPhysicalOffset; const Size: TPhysicalSize);
+begin
+  AddBounds(Box, Shown(TPhysicalRect.Create(Offset, Size)), (Size.Width > 0) and (Size.Height > 0));
+end;
+
+procedure TPage.AddBounds(Box: TLayoutObject; const Rect: TRectF; HasArea: Boolean);
 var
   New, Old: TBounds;
   Entry: THashMap<TLayoutObject, TBounds>.PEntry;
-  Rect: TRectF;
 begin
-  Rect := Shown(TPhysicalRect.Create(Offset, Size));
   New.Left := Rect.X;
   New.Top := Rect.Y;
   New.Right := Rect.X + Rect.Width;
   New.Bottom := Rect.Y + Rect.Height;
-  New.HasArea := (Size.Width > 0) and (Size.Height > 0);
+  New.HasArea := HasArea;
   Entry := FBounds.Find(Box);
   if Entry <> nil then
   begin
@@ -219,21 +226,63 @@ begin
   end;
 end;
 
+procedure TPage.AddSVG(Parent: TLayoutObject; const Matrix: TTransform);
+var
+  Child: TLayoutObject;
+  ToPage, Outer: TTransform;
+  OuterOffset: TPhysicalOffset;
+begin
+  Child := Parent.FirstChild;
+  while Child <> nil do
+  begin
+    if (Child.SVG <> nil) and not Child.SVG.IsHidden then
+    begin
+      ToPage := Matrix * Child.SVG.ToParent.ToTransform;
+      case Child.SVG.Kind of
+        TSVGKind.kForeignObject:
+          if Child.SVG.Content <> nil then
+          begin
+            Outer := FMatrix;
+            OuterOffset := FOffset;
+            FMatrix := ToPage;
+            FOffset := Default(TPhysicalOffset);
+            AddFragment(TPhysicalBoxFragment(Child.SVG.Content), Child.SVG.Location);
+            FMatrix := Outer;
+            FOffset := OuterOffset;
+          end;
+        TSVGKind.kInline, TSVGKind.kInlineText: ;
+      else
+        AddBounds(Child, ToPage.MapRect(Child.SVG.ObjectBox), not Child.SVG.ObjectBox.IsEmpty);
+        if Child.SVG.IsContainer then
+          AddSVG(Child, ToPage);
+      end;
+    end;
+    Child := Child.NextSibling;
+  end;
+end;
+
 procedure TPage.AddFragment(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
 var
   I: SizeInt;
   Paint: TObjectPaint;
   Outer: TTransform;
-  OuterOffset: TPhysicalOffset;
+  OuterOffset, Moved: TPhysicalOffset;
 begin
   Outer := FMatrix;
   OuterOffset := FOffset;
   FMatrix.Translate((Offset.Left - FOffset.Left).ToFloat, (Offset.Top - FOffset.Top).ToFloat);
   FOffset := Offset;
   Paint := PaintOf(Fragment.LayoutObject);
+  if (Paint <> nil) and HasStickyPosition(Fragment.Style) then
+  begin
+    Moved := ComputeStickyOffset(Fragment.LayoutObject);
+    FMatrix.Translate(Moved.Left.ToFloat, Moved.Top.ToFloat);
+  end;
   if Paint <> nil then
     FMatrix.PreConcat(MatrixBetween(Paint.State.Transform, Paint.TransformBefore, Paint.PaintOffset));
   AddRect(Fragment.LayoutObject, Offset, Fragment.Size);
+  if (Fragment.LayoutObject.SVG <> nil) and (Fragment.LayoutObject.SVG.Kind = TSVGKind.kRoot) then
+    AddSVG(Fragment.LayoutObject, FMatrix * Fragment.LayoutObject.SVG.ToParent.ToTransform);
   if Fragment.IsTable then
     AddColumns(Fragment, Offset);
   for I := 0 to High(Fragment.Children) do
@@ -245,10 +294,25 @@ begin
   FOffset := OuterOffset;
 end;
 
+{ how far the inlines around Box, up to the box with its lines, have been moved because they stick to something }
+function StickyOffsetOfInlines(Box: TLayoutObject): TPhysicalOffset;
+begin
+  Result := Default(TPhysicalOffset);
+  if not Box.IsLayoutInline then
+    Box := Box.Parent;
+  while (Box <> nil) and Box.IsLayoutInline do
+  begin
+    if HasStickyPosition(Box.Style) then
+      Result := Result + ComputeStickyOffset(Box);
+    Box := Box.Parent;
+  end;
+end;
+
 procedure TPage.AddItems(Items: TFragmentItems; const Offset: TPhysicalOffset);
 var
   I: SizeInt;
   Item: TFragmentItem;
+  Moved: TPhysicalOffset;
 begin
   for I := 0 to High(Items.Items) do
   begin
@@ -257,11 +321,12 @@ begin
       PrintItem(Item, Items);
     if Item.ItemType = TFragmentItemType.kLine then
       Continue;
+    Moved := Offset + StickyOffsetOfInlines(Item.LayoutObject);
     if (Item.Box <> nil) and Item.LayoutObject.IsBox then
-      AddFragment(Item.Box, Offset + Item.Rect.Offset)
+      AddFragment(Item.Box, Moved + Item.Rect.Offset)
     else
-      AddRect(Item.LayoutObject, Offset + Item.Rect.Offset, Item.Rect.Size);
-    AddRectOfItem(Item, Offset);
+      AddRect(Item.LayoutObject, Moved + Item.Rect.Offset, Item.Rect.Size);
+    AddRectOfItem(Item, Moved);
   end;
 end;
 
