@@ -300,7 +300,7 @@ type
     FCompatibilityMode: TCompatibilityMode;
     FTemplateDocument, FTemplateDocumentHost: TDocument;
     FParsing, FIsXML: Boolean;
-    FCSSTarget: TElement;
+    FCSSTarget, FFocusedElement: TElement;
   protected
     function CanAcceptChild(NewChild, NextChild: TNode): Boolean; override;
   public
@@ -332,6 +332,8 @@ type
     property IsXML: Boolean read FIsXML write FIsXML;
     { which the address names after its #, or nil }
     property CSSTarget: TElement read FCSSTarget write FCSSTarget;
+    { what is typed goes there. nil if to none }
+    property FocusedElement: TElement read FFocusedElement write FFocusedElement;
   end;
 
 var
@@ -1178,6 +1180,7 @@ begin
   Visitor.Trace(FTemplateDocument);
   Visitor.Trace(FTemplateDocumentHost);
   Visitor.Trace(FCSSTarget);
+  Visitor.Trace(FFocusedElement);
 end;
 
 function TDocument.GetNodeType: TNodeType;

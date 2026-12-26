@@ -329,6 +329,7 @@ end;
 procedure TSVGPainter.PaintOutlineOf(AnObject: TLayoutObject);
 var
   Rects: TOutlineRects;
+  VisualRect: TRect;
 begin
   if FIsClipMask or not AnObject.Style.HasOutline or (AnObject.Style.Visibility <> Kw.kVisible) then
     Exit;
@@ -337,8 +338,10 @@ begin
     Rects[0] := TPhysicalRect.EnclosingRect(AnObject.SVG.ObjectBox)
   else
     Rects[0] := TPhysicalRect.EnclosingRect(AnObject.SVG.DecoratedBox);
+  if not OutlineVisualRect(Rects, AnObject.Style, VisualRect) then
+    Exit;
   PaintOutline(FArtifact.BeginItem, Rects, AnObject.Style);
-  FArtifact.EndItem(OutlineVisualRect(Rects, AnObject.Style));
+  FArtifact.EndItem(VisualRect);
 end;
 
 { --- texts --- }

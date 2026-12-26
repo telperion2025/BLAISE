@@ -1,0 +1,252 @@
+{ skia.region - the outline of several rectangles together. After src/core/SkRegion.cpp and SkRegion_path.cpp of the
+  Skia that is in Chromium 150. Copyright 2006 and 2011 The Android Open Source Project. Pascal version copyright (c)
+  2026 telperion2025. BSD licence, see licences/skia.txt.
+  What is different here: there are no regions that one can keep and change, only their outline. }
+unit skia.region;
+
+{$mode delphi}{$H+}
+
+interface
+
+uses
+  gfx.geometry, skia.path;
+
+{ goes round what lies in any of the rectangles, holes the other way round. Empty ones do not count }
+function SkBoundaryPath(const Rects: array of TRect): TSkPath;
+
+implementation
+
+uses
+  skia.rect;
+
+type
+  TInterval = record
+    Left, Right: LongInt;
+  end;
+  TIntervals = TArray<TInterval>;
+
+  { everything between two heights }
+  TBand = record
+    Top, Bottom: LongInt;
+    Parts: TIntervals;
+  end;
+
+  TEdge = record
+    X, Y0, Y1: LongInt;
+    HasY0Link, HasY1Link, IsTaken: Boolean;
+    Next: LongInt;
+    function Top: LongInt;
+    function ComesBefore(const E: TEdge): Boolean;
+  end;
+
+function TEdge.Top: LongInt;
+begin
+  if Y0 < Y1 then
+    Result := Y0
+  else
+    Result := Y1;
+end;
+
+function TEdge.ComesBefore(const E: TEdge): Boolean;
+begin
+  if X = E.X then
+    Result := Top < E.Top
+  else
+    Result := X < E.X;
+end;
+
+{ --- the rectangles, cut into bands }
+
+{ all heights at which a rectangle begins or ends, in order }
+function HeightsOf(const Rects: array of TRect): TArray<LongInt>;
+
+  procedure Add(Y: LongInt);
+  var
+    I: LongInt;
+  begin
+    I := Length(Result);
+    while (I > 0) and (Result[I - 1] > Y) do
+      Dec(I);
+    if (I = 0) or (Result[I - 1] <> Y) then
+      Insert(Y, Result, I);
+  end;
+
+var
+  I: LongInt;
+begin
+  Result := nil;
+  for I := 0 to High(Rects) do
+    if not Rects[I].IsEmpty then
+    begin
+      Add(Rects[I].Y);
+      Add(Rects[I].Bottom);
+    end;
+end;
+
+{ what the rectangles cover there. Parts that touch are one }
+function IntervalsAt(const Rects: array of TRect; Top, Bottom: LongInt): TIntervals;
+var
+  I, J, First: LongInt;
+  Part: TInterval;
+begin
+  Result := nil;
+  for I := 0 to High(Rects) do
+  begin
+    if Rects[I].IsEmpty or (Rects[I].Y > Top) or (Rects[I].Bottom < Bottom) then
+      Continue;
+    Part.Left := Rects[I].X;
+    Part.Right := Rects[I].Right;
+    First := 0;
+    while (First < Length(Result)) and (Result[First].Right < Part.Left) do
+      Inc(First);
+    J := First;
+    while (J < Length(Result)) and (Result[J].Left <= Part.Right) do
+    begin
+      if Result[J].Left < Part.Left then
+        Part.Left := Result[J].Left;
+      if Result[J].Right > Part.Right then
+        Part.Right := Result[J].Right;
+      Inc(J);
+    end;
+    Delete(Result, First, J - First);
+    Insert(Part, Result, First);
+  end;
+end;
+
+function AreEqual(const A, B: TIntervals): Boolean;
+var
+  I: LongInt;
+begin
+  if Length(A) <> Length(B) then
+    Exit(False);
+  for I := 0 to High(A) do
+    if (A[I].Left <> B[I].Left) or (A[I].Right <> B[I].Right) then
+      Exit(False);
+  Result := True;
+end;
+
+function BandsOf(const Rects: array of TRect): TArray<TBand>;
+var
+  Heights: TArray<LongInt>;
+  I: LongInt;
+  Band: TBand;
+begin
+  Result := nil;
+  Heights := HeightsOf(Rects);
+  for I := 1 to High(Heights) do
+  begin
+    Band.Top := Heights[I - 1];
+    Band.Bottom := Heights[I];
+    Band.Parts := IntervalsAt(Rects, Band.Top, Band.Bottom);
+    if Band.Parts = nil then
+      Continue;
+    if (Result <> nil) and (Result[High(Result)].Bottom = Band.Top)
+      and AreEqual(Result[High(Result)].Parts, Band.Parts) then
+      Result[High(Result)].Bottom := Band.Bottom
+    else
+      Insert(Band, Result, Length(Result));
+  end;
+end;
+
+{ --- and their upright sides, put together }
+
+function EdgesOf(const Bands: TArray<TBand>): TArray<TEdge>;
+
+  { a left side goes up, a right one down }
+  procedure Add(X, Y0, Y1: LongInt);
+  var
+    I: LongInt;
+    Edge: TEdge;
+  begin
+    Edge := Default(TEdge);
+    Edge.X := X;
+    Edge.Y0 := Y0;
+    Edge.Y1 := Y1;
+    I := Length(Result);
+    while (I > 0) and Edge.ComesBefore(Result[I - 1]) do
+      Dec(I);
+    Insert(Edge, Result, I);
+  end;
+
+var
+  I, J: LongInt;
+begin
+  Result := nil;
+  for I := 0 to High(Bands) do
+    for J := 0 to High(Bands[I].Parts) do
+    begin
+      Add(Bands[I].Parts[J].Left, Bands[I].Bottom, Bands[I].Top);
+      Add(Bands[I].Parts[J].Right, Bands[I].Top, Bands[I].Bottom);
+    end;
+end;
+
+{ finds the sides at the same height to the right of this one that come before and after it }
+procedure FindLinks(var Edges: TArray<TEdge>; Index: LongInt);
+var
+  I: LongInt;
+begin
+  if not Edges[Index].HasY0Link then
+    for I := Index + 1 to High(Edges) do
+      if not Edges[I].HasY1Link and (Edges[I].Y1 = Edges[Index].Y0) then
+      begin
+        Edges[I].Next := Index;
+        Edges[I].HasY1Link := True;
+        Break;
+      end;
+  if not Edges[Index].HasY1Link then
+    for I := Index + 1 to High(Edges) do
+      if not Edges[I].HasY0Link and (Edges[I].Y0 = Edges[Index].Y1) then
+      begin
+        Edges[Index].Next := I;
+        Edges[I].HasY0Link := True;
+        Break;
+      end;
+  Edges[Index].HasY0Link := True;
+  Edges[Index].HasY1Link := True;
+end;
+
+procedure AddContour(var Edges: TArray<TEdge>; First: LongInt; var Path: TSkPathBuilder);
+var
+  Last, This: LongInt;
+begin
+  Last := First;
+  This := Edges[First].Next;
+  Path.MoveTo(Edges[Last].X, Edges[Last].Y0);
+  Edges[Last].IsTaken := True;
+  repeat
+    if (Edges[Last].X <> Edges[This].X) or (Edges[Last].Y1 <> Edges[This].Y0) then
+    begin
+      Path.LineTo(Edges[Last].X, Edges[Last].Y1);
+      Path.LineTo(Edges[This].X, Edges[This].Y0);
+    end;
+    Last := This;
+    This := Edges[This].Next;
+    Edges[Last].IsTaken := True;
+  until This = First;
+  Path.LineTo(Edges[Last].X, Edges[Last].Y1);
+  Path.Close;
+end;
+
+function SkBoundaryPath(const Rects: array of TRect): TSkPath;
+var
+  Bands: TArray<TBand>;
+  Edges: TArray<TEdge>;
+  Path: TSkPathBuilder;
+  I: LongInt;
+begin
+  Bands := BandsOf(Rects);
+  if Bands = nil then
+    Exit(TSkPath.Empty);
+  if (Length(Bands) = 1) and (Length(Bands[0].Parts) = 1) then
+    Exit(TSkPath.MakeRect(TSkRect.MakeLTRB(Bands[0].Parts[0].Left, Bands[0].Top, Bands[0].Parts[0].Right,
+      Bands[0].Bottom)));
+  Edges := EdgesOf(Bands);
+  for I := 0 to High(Edges) do
+    FindLinks(Edges, I);
+  for I := 0 to High(Edges) do
+    if not Edges[I].IsTaken then
+      AddContour(Edges, I, Path);
+  Result := Path.Detach;
+end;
+
+end.

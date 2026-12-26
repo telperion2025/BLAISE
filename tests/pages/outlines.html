@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Outlines around lines of text and several boxes</title>
+<style>
+body{margin:8px;font:16px Arial}p{margin:10px 0;width:300px}span{outline:5px solid blue}
+.r{border-radius:6px}</style>
+<div style="columns:1;width:760px"><div style="float:left">
+<p>Some text with <span>an outline that goes over several lines, not all of</span> the same width.
+<p>Some text with <span class=r>an outline that goes over several lines, not all of</span> the same width.
+<p>Some text with <span class=r style="outline:7px double red">an outline that goes over several lines, not all of</span> the same.
+<p>Some text with <span style="outline:6px dotted red">an outline that goes over several lines, not all of</span> the same.
+<p>Some text with <span class=r style="outline:5px dashed #f008">an outline that goes over several lines, not all of</span> the same.
+<p>Some text with <span class=r style="outline:5px groove #88f">an outline that goes over several lines, not all of</span> the same.
+<p>Some text with <span style="outline:6px ridge #88f">an outline that goes over several lines, not all of</span> the same.
+</div><div style="float:left;margin-left:30px">
+<p>Some text with <span class=r style="outline:6px inset #88f8">an outline that goes over several lines, not all of</span> the same.
+<p>Some text with <span style="outline:3px outset #88f;outline-offset:3px">an outline that goes over several lines, not all of</span> the same.
+<p>Some text with <span style="outline:auto">an outline that goes over several lines, not all of</span> the same.
+<p>Some text with <span style="outline:auto red" class=r>an outline <b style="font-size:30px;border-radius:1px 2px 3px 4px;outline:auto">that</b> goes over several lines, not all of</span> the same.
+<p style="outline:auto;height:30px">Some text that goes over several lines, but not all that much. This should do it.
+<p style="outline:3px solid lime;height:30px">Some text that goes over several lines, but not.
+<p style="zoom:2;outline:auto;outline-offset:3px;border-radius:0 3px 3px 9px;width:100px">Large
+<p style="outline:3px dotted red;outline-offset:-12px;height:20px">Some<br>
+<span style="outline:1px ridge #aaf;background:yellow;outline-offset:-4px">a line<br>that goes on over several lines</span><p>
+<span style="outline:2px solid red">a <div>block</div> in it </span>
+<input type=checkbox style="outline:auto"> <input type=radio style="outline:auto"> <input style="outline:auto;width:50px"> <button style="outline:auto;color-scheme:dark">x</button>
+</div>
+<p style="outline:auto;width:60px;height:20px"><a>wide <b>text without space <i style="font-size:30px">large</i></b></a>

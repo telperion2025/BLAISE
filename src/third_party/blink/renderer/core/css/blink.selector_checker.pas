@@ -8,8 +8,9 @@
 
   What is different here:
   - A page is as it was read, and nobody is at it: nothing is hovered,
-    focused, visited, playing or shown on all of the screen. What an element
-    is affected by, to know when to ask again, is not noted.
+    visited, playing or shown on all of the screen, and only what asks for the
+    focus itself has it. What an element is affected by, to know when to ask
+    again, is not noted.
   - The only shadow trees are to be those of the controls, and they come with
     the controls. Nothing matches :host, ::slotted() or ::part().
   - A pseudo-element of a pseudo-element, such as ::before::marker, does not
@@ -635,6 +636,13 @@ begin
     kPseudoRelativeAnchor: Result := Context.RelativeAnchor = Element;
 
     kPseudoTarget: Result := Element = Element.GetDocument.CSSTarget;
+    kPseudoFocus, kPseudoFocusVisible: Result := Element = Element.GetDocument.FocusedElement;
+    kPseudoFocusWithin:
+    begin
+      Host := Element.GetDocument.FocusedElement;
+      while (Host <> nil) and (Host <> Element) do Host := FlatParentElement(Host);
+      Result := Host <> nil;
+    end;
     kPseudoRoot: Result := Element = Element.GetDocument.DocumentElement;
     kPseudoEmpty: Result := IsEmptyElement(Element);
     kPseudoFirstChild: Result := PreviousElementSibling(Element) = nil;

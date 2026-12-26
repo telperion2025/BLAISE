@@ -14,7 +14,8 @@ type
     EffectiveAppearance: TAppearance;
     BaselineEdge: TBaselineEdge;
     IsLink, IsInBlockifyingDisplay, IsInInlinifyingDisplay, IsFlexOrGridItem, IsEnsuredInDisplayNone,
-    ForcesStackingContext, HasAuthorBackground, HasAuthorBorder, AllowsZIndex, IgnoresOverflowForBaseline: Boolean;
+    ForcesStackingContext, HasAuthorBackground, HasAuthorBorder, HasAuthorBorderRadius, AllowsZIndex,
+    IgnoresOverflowForBaseline: Boolean;
   end;
   PStyleBaseData = ^TStyleBaseData;
 

@@ -26,10 +26,10 @@ implementation
 uses
   blink.block_node, gfx.geometry, gfx.transform, skia.blend_mode, cc.paint_op_buffer, blink.background_geometry,
   blink.box_border_painter, blink.box_painter, blink.box_decoration_painter, blink.color, blink.computed_style,
-  blink.css_value, blink.css_value_keywords, blink.fill_layer,
-  blink.font_metrics, blink.graphics_context, blink.layout_geometry, blink.layout_style, blink.layout_unit,
-  blink.nine_piece_image_painter, blink.outline_painter, blink.paint_layer, blink.paint_property_builder,
-  blink.paint_property_nodes,
+  blink.css_value, blink.css_value_keywords, blink.autofocus, blink.dom, blink.shadow_elements, blink.style_color,
+  blink.fill_layer, blink.form_state, blink.qualified_name, blink.font_metrics, blink.graphics_context,
+  blink.layout_geometry, blink.layout_style, blink.layout_unit, blink.nine_piece_image_painter, blink.outline_painter,
+  blink.paint_layer, blink.paint_property_builder, blink.paint_property_nodes, blink.computed_style_constants,
   blink.replaced_painter, blink.svg_layout, blink.svg_layout_data, blink.svg_painter, blink.text_direction,
   blink.text_painter, blink.theme_painter;
 
@@ -83,7 +83,12 @@ type
     procedure PaintInlineOutline(Container: TPhysicalBoxFragment; Index: LongInt; const Offset: TPhysicalOffset);
     procedure PaintFloats(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase);
     procedure PaintFloatingItems(Container: TPhysicalBoxFragment; First, Next: LongInt; Phase: TPaintPhase);
+    procedure PaintCaretOf(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
     procedure PaintResizerOf(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
+    procedure AddOutlineRects(var Rects: TOutlineRects; Fragment: TPhysicalBoxFragment;
+      const Offset: TPhysicalOffset; IsAuto: Boolean);
+    procedure AddOutlineRectsOfItems(var Rects: TOutlineRects; Container: TPhysicalBoxFragment; First, Last: LongInt;
+      const Offset: TPhysicalOffset; IsAuto: Boolean; WithText: Boolean = True);
     procedure PaintOutlineOf(const Rects: TOutlineRects; Style: TComputedStyle);
 
     procedure PaintViewBackground(Fragment: TPhysicalBoxFragment);
@@ -253,6 +258,8 @@ begin
     end;
     FArtifact.State := Own;
   end;
+  if Phase = kForegroundPhase then
+    PaintCaretOf(Fragment, Data.PaintOffset);
   if (Phase = kForegroundPhase) and not HasOwnLayer(Fragment) then
     PaintResizerOf(Fragment, Data.PaintOffset);
   if Phase in [kOutlinePhase, kSelfOutlinePhase] then
@@ -292,8 +299,8 @@ begin
   end;
   if (Phase in [kOutlinePhase, kSelfOutlinePhase]) and Fragment.Style.HasOutline then
   begin
-    SetLength(Rects, 1);
-    Rects[0] := TPhysicalRect.Create(Offset, Fragment.Size);
+    Rects := nil;
+    AddOutlineRects(Rects, Fragment, Offset, Fragment.Style.OutlineStyleIsAuto);
     PaintOutlineOf(Rects, Fragment.Style);
   end;
 end;
@@ -386,13 +393,77 @@ begin
   end;
 end;
 
+{ in a field that has the focus, before the first letter }
+procedure TPagePainter.PaintCaretOf(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
+const
+  kWidth = 1;
+var
+  Style: TComputedStyle;
+  Host: TElement;
+  Caret, Line: TPhysicalRect;
+  Room, X: TLayoutUnit;
+  Item: TFragmentItem;
+  Metrics: TFontMetrics;
+  Color: TColor;
+begin
+  if not (Fragment.LayoutObject.Node is TElement) or
+    (ShadowPartOf(Fragment.LayoutObject.Node) <> TShadowPart.kInnerEditor) then
+    Exit;
+  Host := TElement(Fragment.LayoutObject.Node).ShadowHost;
+  Style := Fragment.Style;
+  if not ShowsCaret(Host) or (Style.Visibility <> Kw.kVisible) or not Style.IsHorizontalWritingMode then
+    Exit;
+  Caret.Width := LayoutUnit(kWidth);
+  if (Fragment.Items <> nil) and (Length(Fragment.Items.Items) > 1)
+    and (Fragment.Items.Items[1].ItemType = TFragmentItemType.kText) then
+  begin
+    Line := Fragment.Items.Items[0].Rect;
+    Item := Fragment.Items.Items[1];
+    Caret := Item.Rect;
+    if Odd(Item.BidiLevel) then
+      Caret.Left := Caret.Left + Caret.Width;
+    Caret.Width := LayoutUnit(kWidth);
+    if Style.GetDirection = TTextDirection.kRtl then
+      Room := Line.Right
+    else
+      Room := MaxLayoutUnit(Fragment.Size.Width, Line.Right);
+    Room := Room - Caret.Width;
+    Caret.Left := LayoutUnit(MinLayoutUnit(Caret.Left, Room).Round);
+  end
+  else
+  begin
+    { there is no line, but a place for one }
+    Metrics := Style.Font.PrimaryFont.FontMetrics;
+    Room := Fragment.Size.Width - Caret.Width;
+    X := LayoutUnit(0);
+    if Style.GetDirection = TTextDirection.kRtl then
+      X := Room;
+    case Style.TextAlign of
+      Kw.kCenter, Kw.kWebkitCenter: X := Fragment.Size.Width / 2;
+      Kw.kRight, Kw.kWebkitRight: X := Room;
+      Kw.kLeft, Kw.kWebkitLeft: X := LayoutUnit(0);
+      Kw.kEnd: X := Room - X;
+    end;
+    Caret.Left := MinLayoutUnit(X, Room);
+    Caret.Height := LayoutUnit(Metrics.Height);
+    Caret.Top := (Style.ComputedLineHeight - Caret.Height) / 2;
+  end;
+  Caret := Caret + Offset;
+  BeginItem;
+  Color := Style.CurrentColor;
+  if not IsWordValue(Style.CaretColor, Kw.kAuto) then
+    Color := ResolveColor(Style.CaretColor, Color);
+  FContext.FillRect(ToPixelSnappedRect(Caret), Color);
+  EndItem(ToPixelSnappedRect(Caret));
+end;
+
 { the corner to pull at. It lies above what the box contains }
 procedure TPagePainter.PaintResizerOf(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
 var
   Corner: TRect;
 begin
-  if (Fragment.Style.Resize = Kw.kNone) or not Fragment.Style.IsScrollContainer
-    or (Fragment.Style.Visibility <> Kw.kVisible) then
+  if (Fragment.Style.Resize = Kw.kNone) or (Fragment.Style.StyleType <> kPseudoIdNone)
+    or not Fragment.Style.IsScrollContainer or (Fragment.Style.Visibility <> Kw.kVisible) then
     Exit;
   Corner := ResizerCorner(Fragment, Offset);
   BeginItem;
@@ -401,10 +472,14 @@ begin
 end;
 
 procedure TPagePainter.PaintOutlineOf(const Rects: TOutlineRects; Style: TComputedStyle);
+var
+  VisualRect: TRect;
 begin
+  if (Rects = nil) or not OutlineVisualRect(Rects, Style, VisualRect) then
+    Exit;
   BeginItem;
   PaintOutline(FContext, Rects, Style);
-  EndItem(OutlineVisualRect(Rects, Style));
+  EndItem(VisualRect);
 end;
 
 { --- lines }
@@ -540,10 +615,10 @@ begin
   end;
   if HasOwnLayer(Item.Box) and (Phase <> kTextClipPhase) or Item.Box.IsFloating then
     Exit;
-  if (Item.Box.BoxType = TBoxType.kAtomicInline) or Item.LayoutObject.IsListMarker then
-    Paint(Item.Box, Phase)
-  else if Item.Box.BoxType = TBoxType.kInlineBox then
+  if Item.Box.BoxType = TBoxType.kInlineBox then
     PaintInlineBox(Container, Index, Phase, Offset)
+  else if (Item.Box.BoxType = TBoxType.kAtomicInline) or Item.LayoutObject.IsListMarker then
+    Paint(Item.Box, Phase)
   else
     Paint(Item.Box, ForDescendants(Phase));
 end;
@@ -650,18 +725,80 @@ begin
   EndItem(BoxVisualRect(Piece.Rect, Style));
 end;
 
+{ a control shows nothing of what does not fit into it }
+function HasControlClip(AnObject: TLayoutObject): Boolean;
+var
+  Element: TElement;
+begin
+  if not (AnObject.Node is TElement) then
+    Exit(False);
+  Element := TElement(AnObject.Node);
+  Result := IsTextField(Element) or (AnObject.Style.EffectiveAppearance = TAppearance.kMenulist)
+    or (Element.HTMLTag = kInputTag) and (GetInputType(Element) in [TInputType.kButton, TInputType.kSubmit,
+    TInputType.kReset]);
+end;
+
+{ IsAuto: what is in it and does not fit into it counts too }
+procedure TPagePainter.AddOutlineRects(var Rects: TOutlineRects; Fragment: TPhysicalBoxFragment;
+  const Offset: TPhysicalOffset; IsAuto: Boolean);
+var
+  I: LongInt;
+  Child: TPhysicalFragment;
+begin
+  if not Fragment.LayoutObject.IsAnonymousBlockFlow then
+    Insert(TPhysicalRect.Create(Offset, Fragment.Size), Rects, Length(Rects));
+  if not IsAuto or (Fragment.Style.OverflowX <> Kw.kVisible) or (Fragment.Style.OverflowY <> Kw.kVisible)
+    or HasControlClip(Fragment.LayoutObject) then
+    Exit;
+  if Fragment.Items <> nil then
+  begin
+    AddOutlineRectsOfItems(Rects, Fragment, 0, High(Fragment.Items.Items), Offset, True);
+    Exit;
+  end;
+  for I := 0 to High(Fragment.Children) do
+  begin
+    Child := Fragment.Children[I].Fragment;
+    if Child.IsBox and not Child.IsOutOfFlow and not Child.LayoutObject.IsListMarker then
+      AddOutlineRects(Rects, TPhysicalBoxFragment(Child), Offset + Fragment.Children[I].Offset, True);
+  end;
+end;
+
+{ not of inline boxes, but of what stands in them }
+procedure TPagePainter.AddOutlineRectsOfItems(var Rects: TOutlineRects; Container: TPhysicalBoxFragment; First,
+  Last: LongInt; const Offset: TPhysicalOffset; IsAuto, WithText: Boolean);
+var
+  I: LongInt;
+  Item: TFragmentItem;
+begin
+  I := First;
+  while I <= Last do
+  begin
+    Item := Container.Items.Items[I];
+    Inc(I);
+    { an inline box in another one: only what is no text }
+    if (Item.Box <> nil) and (Item.Box.BoxType = TBoxType.kInlineBox) then
+    begin
+      AddOutlineRectsOfItems(Rects, Container, I, I + Item.DescendantsCount - 2, Offset, IsAuto, False);
+      I := I - 1 + Item.DescendantsCount;
+    end
+    else if (Item.ItemType = TFragmentItemType.kText) and IsAuto and WithText then
+      Insert(Item.Rect + Offset, Rects, Length(Rects))
+    else if Item.Box <> nil then
+    begin
+      if not Item.LayoutObject.IsListMarker then
+        AddOutlineRects(Rects, Item.Box, Offset + Item.Rect.Offset, IsAuto);
+      I := I - 1 + Item.DescendantsCount;
+    end;
+  end;
+end;
+
 { around all pieces at once, and what stands in them }
 procedure TPagePainter.PaintInlineOutline(Container: TPhysicalBoxFragment; Index: LongInt;
   const Offset: TPhysicalOffset);
 var
   Items: TArray<TFragmentItem>;
-  I, J: LongInt;
+  I: LongInt;
   Rects: TOutlineRects;
-
-  procedure Add(const Rect: TPhysicalRect);
-  begin
-    Insert(Rect + Offset, Rects, Length(Rects));
-  end;
 
 begin
   Items := Container.Items.Items;
@@ -674,14 +811,11 @@ begin
     if (Items[I].LayoutObject <> Items[Index].LayoutObject) or (Items[I].Box = nil) then
       Continue;
     if ((Items[I].Rect.Width <> 0) or (Items[I].Rect.Height <> 0)) and not Items[I].Box.IsOpaque then
-      Add(Items[I].Rect);
-    for J := I + 1 to I + Items[I].DescendantsCount - 1 do
-      if (Items[J].Box <> nil) and (Items[J].Box.BoxType <> TBoxType.kInlineBox)
-        and not Items[J].LayoutObject.IsListMarker then
-        Add(Items[J].Rect);
+      Insert(Items[I].Rect + Offset, Rects, Length(Rects));
+    AddOutlineRectsOfItems(Rects, Container, I + 1, I + Items[I].DescendantsCount - 1, Offset,
+      Items[Index].Style.OutlineStyleIsAuto);
   end;
-  if Rects <> nil then
-    PaintOutlineOf(Rects, Items[Index].Style);
+  PaintOutlineOf(Rects, Items[Index].Style);
 end;
 
 { --- floats }

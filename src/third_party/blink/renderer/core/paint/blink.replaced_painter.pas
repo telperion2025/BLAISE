@@ -26,7 +26,7 @@ implementation
 uses
   skia.blend_mode, skia.rect, blink.box_painter, blink.color, blink.computed_style, blink.css_value,
   blink.css_value_keywords, blink.graphics_context, blink.image, blink.layout_style, blink.layout_unit,
-  blink.length_functions, blink.style_image, blink.embedded_page;
+  blink.length_functions, blink.style_image, blink.dom, blink.embedded_page, blink.qualified_name;
 
 type
   Kw = TCSSValueID;
@@ -40,6 +40,18 @@ begin
     Result := TStyleImage.Create(Box.Source, Images)
   else
     Result := TStyleImage.OfResource(Box.Image);
+end;
+
+{ an img without an address, or one that does not get its picture }
+function HasNoImage(Fragment: TPhysicalBoxFragment): Boolean;
+var
+  Box: TLayoutImage;
+begin
+  Box := TLayoutImage(Fragment.LayoutObject);
+  Result := (Box.Source = nil) and ((Box.Image = nil) or Box.Image.IsMissing);
+  { with sizes the loader has been asked in vain, and what stands for a missing picture has no frame }
+  if Result and (Box.Node is TElement) then
+    Result := not TElement(Box.Node).HasAttribute(kSizesAttr);
 end;
 
 function ContentBoxOf(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset): TPhysicalRect;
@@ -133,7 +145,7 @@ begin
       VisualRect := FrameRectOf(Content);
     Exit;
   end;
-  if ImageOf(Fragment, Images).IsNone then
+  if HasNoImage(Fragment) then
   begin
     { an empty frame, if it is large enough }
     Result := (Content.Width > 2) and (Content.Height > 2);
@@ -174,11 +186,11 @@ begin
     Exit;
   end;
   Source := ImageOf(Fragment, Images);
-  if Source.IsNone then
+  if HasNoImage(Fragment) then
   begin
     Frame := TRectF.Create(ToPixelSnappedRect(Content));
     Frame.Inset(0.5);
-    Context.StrokeRect(Frame, TColor.FromRGB(211, 211, 211), 1);
+    Context.StrokeRect(Frame, TColor.FromRGB(192, 192, 192), 1);
     Exit;
   end;
   if not Source.CanRender then

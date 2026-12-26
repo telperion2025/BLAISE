@@ -233,6 +233,7 @@ begin
   SetMargins;
   FEngine := TStyleEngine.Create(FDocument, Url, TMediaValuesData.Create(FSize.Width, FSize.Height));
   FEngine.OnLoadStyleSheet := FOuter.OnLoadStyleSheet;
+  FEngine.MayHaveFocus := False;
   FEngine.Images.OnLoadImage := FOuter.Images.OnLoadImage;
   FEngine.FontSelector.Loader.OnLoadFont := FOuter.FontSelector.Loader.OnLoadFont;
   FEngine.UpdateActiveStyle;

@@ -122,12 +122,14 @@ Shapes are drawn as Skia's own software drawing does it, of the same commit and 
 | `src/third_party/skia/skia.argb32_blitter.pas` | `src/core/SkBlitter_ARGB32.cpp`, `src/opts/SkBlitMask_opts.h` |
 | `src/third_party/skia/skia.stroke.pas` | `include/core/SkStrokeRec.h`, `src/core/SkStroke.*`, `SkStrokerPriv.*`, `SkStrokeRec.cpp` |
 | `src/third_party/skia/skia.path_measure.pas` | `include/core/SkContourMeasure.h`, `SkPathMeasure.h`, `src/core/SkContourMeasure.cpp`, `SkPathMeasure.cpp` |
+| `src/third_party/skia/skia.corner_path.pas` | `src/effects/SkCornerPathEffect.cpp` |
 | `src/third_party/skia/skia.dash.pas` | `src/utils/SkDashPath.cpp`, `src/effects/SkDashPathEffect.cpp` |
 | `src/third_party/skia/skia.blend_mode.pas` | `include/core/SkBlendMode.h`, `src/core/SkBlendMode.cpp` |
 | `src/third_party/skia/skia.paint.pas` | `include/core/SkPaint.h`, `src/core/SkPaint.cpp` |
 | `src/third_party/skia/skia.raster_pipeline.pas`, `skia.raster_pipeline_high.pas`, `skia.raster_pipeline_low.pas` | `src/core/SkRasterPipeline.*`, `SkRasterPipelineOpList.h`, `SkRasterPipelineOpContexts.h`, `src/opts/SkRasterPipeline_opts.h` |
 | `src/third_party/skia/skia.color_space.pas` | `include/core/SkColorSpace.h`, `src/core/SkColorSpace.cpp`, `SkColorSpaceXformSteps.*` |
 | `src/third_party/skia/skia.icc.pas` | `modules/skcms/skcms.cc`, `src/core/SkColorSpace.cpp`; and Chromium's `platform/image-decoders/image_decoder.cc` | BSD: `licences/skia.txt` |
+| `src/third_party/skia/skia.region.pas` | parts of `src/core/SkRegion.cpp`, `SkRegion_path.cpp` |
 | `src/third_party/skia/skia.shader.pas` | `src/shaders/SkShaderBase.*`, `SkColorShader.cpp`, `SkEmptyShader.cpp`, `SkLocalMatrixShader.*` |
 | `src/third_party/skia/skia.gradient.pas` | `include/effects/SkGradient.h`, `src/shaders/gradients/` |
 | `src/third_party/skia/skia.image.pas` | `include/core/SkImage.h`, `SkSamplingOptions.h`, `src/image/SkImage_Raster.cpp`, `src/core/SkSamplingPriv.h`, `src/core/SkMipmap.*`, `SkMipmapHQDownSampler.cpp`, `SkMipmapAccessor.*` |
@@ -204,6 +206,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/dom/blink.dom.pas` | parts of `core/dom/node.h`, `container_node.h`, `element.h`, `document.h`, `character_data.h` and others named in it. LGPL |
 | `core/html/blink.html_elements.pas` | parts of `core/html/`. BSD |
 | `core/html/blink.element_language.pas` | parts of `core/dom/element.*` and `core/html/html_element.*`. LGPL 2 |
+| `core/html/forms/blink.autofocus.pas` | parts of `dom/document.cc`, `dom/element.cc`, `html/forms/html_form_control_element.cc`. LGPL 2 |
 | `core/html/forms/blink.form_state.pas` | parts of the elements in `core/html/forms/`, named at its top. LGPL 2, BSD |
 | `core/frame/blink.embedded_page.pas` | parts of `html/html_frame_element_base.*`, `html_iframe_element.*`, `image_document.cc`, `text_document.cc` and `paint/embedded_content_painter.cc`. LGPL 2, BSD |
 | `core/html/blink.embedded_content.pas` | parts of `html_plugin_element.*`, `html_object_element.*`, `html_embed_element.*`, `html_image_element.*`. LGPL 2 |
@@ -334,7 +337,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/paint/blink.clip_path.pas` | `paint/clip_path_clipper.cc`, `paint/geometry_box_utils.cc`, `style/basic_shapes.cc`, `css/basic_shape_functions.cc`, `layout/svg/layout_svg_resource_clipper.cc`. LGPL 2, BSD |
 | `core/paint/blink.fragment_painter.pas` | `paint/box_fragment_painter.cc`, `inline_box_fragment_painter.cc`, `paint_layer_painter.cc`, `scoped_paint_state.cc`, `replaced_painter.cc`, `view_painter.cc`. BSD: `licences/blink-apple.txt` |
 | `core/paint/blink.nine_piece_image_grid.pas`, `blink.nine_piece_image_painter.pas` | `paint/nine_piece_image_grid.*`, `nine_piece_image_painter.cc`, `css/resolver/css_to_style_map.cc`, `style/nine_piece_image.*`. BSD, LGPL 2 |
-| `core/paint/blink.outline_painter.pas` | `paint/outline_painter.cc`, `fragment_painter.cc`. BSD |
+| `core/paint/blink.outline_painter.pas` | `paint/outline_painter.cc`, `fragment_painter.cc`, `platform/graphics/platform_focus_ring.cc`. BSD |
 | `core/paint/blink.paint_layer.pas` | `paint/paint_layer.*`, `paint_layer_stacking_node.*`, `fragment_data.h`. LGPL 2 |
 | `core/paint/blink.paint_property_builder.pas` | `paint/paint_property_tree_builder.cc`. BSD |
 | `core/paint/blink.replaced_painter.pas` | `paint/image_painter.cc`, `layout/layout_replaced.cc`. LGPL 2 |
@@ -362,6 +365,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `tests/css_parser_unittest.pas`, `tests/media_query_unittest.pas` | the tests of the same parts in `core/css/`, named at the top of each. BSD |
 | `tests/selector_checker_unittest.pas` | written for BLAISE, after `core/css/selector_checker_test.cc`. BSD. Its data is made by `tools/selector_matching.py` |
 | `tests/counter_style_unittest.pas`, `layout_geometry_unittest.pas`, `layout_tree_unittest.pas`, `layout_test_page.pas` | the tests of the same parts in `core/css/`, `core/dom/` and `core/layout/`, named at the top of each. BSD |
+| `tests/outline_painter_unittest.pas` | written for BLAISE, after `core/paint/outline_painter_test.cc`, `core/html/forms/` and Skia's `tests/`. BSD |
 | `tests/style_cascade_unittest.pas`, `cascade_layer_unittest.pas`, `css_if_parser_unittest.pas` | the tests of the same parts in `core/css/`, named at the top of each. BSD |
 | `tests/styles/declarations.txt` | declarations from `css/` of the web-platform-tests: `licences/web-platform-tests.txt`. `tests/computed_styles_data.inc` is made from it and from pages written for BLAISE by `tools/computed_styles.py` |
 | `tests/css_values_data.inc` | declarations from `css/` of the web-platform-tests: `licences/web-platform-tests.txt`. Made by `tools/css_values.py` |

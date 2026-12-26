@@ -55,6 +55,8 @@
     procedure SetHasAuthorBackground(Value: Boolean);
     function HasAuthorBorder: Boolean; inline;
     procedure SetHasAuthorBorder(Value: Boolean);
+    function HasAuthorBorderRadius: Boolean; inline;
+    procedure SetHasAuthorBorderRadius(Value: Boolean);
     function AllowsZIndex: Boolean; inline;
     procedure SetAllowsZIndex(Value: Boolean);
     function EffectiveAppearance: TAppearance; inline;

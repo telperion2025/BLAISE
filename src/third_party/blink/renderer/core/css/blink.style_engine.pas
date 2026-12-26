@@ -40,6 +40,7 @@ type
     { of the style sheets that have a title, only those with this one count }
     FPreferredTitle: UnicodeString;
     FOnLoadStyleSheet: TLoadStyleSheet;
+    FMayHaveFocus: Boolean;
     FImages: TImageLoader;
     function NewSheet(const Url: TGURL): TStyleSheetContents;
     function Parse(const Text: UnicodeString; const Url: TGURL): TStyleSheetContents;
@@ -72,6 +73,8 @@ type
     function ImageOf(Element: TElement; out Density: Single): TImageResource; overload;
     function ImageOf(Element: TElement): TImageResource; overload;
     property Images: TImageLoader read FImages;
+    { the page is not in another one, so that something in it may have the focus }
+    property MayHaveFocus: Boolean read FMayHaveFocus write FMayHaveFocus;
     property BaseUrl: TGURL read FBaseUrl;
     property OnLoadStyleSheet: TLoadStyleSheet read FOnLoadStyleSheet write FOnLoadStyleSheet;
     { its Loader loads the fonts of the page }
@@ -88,9 +91,9 @@ function StyleOf(Element: TElement): TComputedStyle; inline;
 implementation
 
 uses
-  SysUtils, base.strings.string_view, blink.atomic_string, blink.string_functions, blink.string_view, blink.color,
-  blink.qualified_name, blink.css_parser_mode, blink.css_parser_context, blink.css_parser, blink.media_query,
-  blink.media_query_parser, blink.css_unparsed_values, blink.property_registration, blink.css_value,
+  SysUtils, blink.autofocus, base.strings.string_view, blink.atomic_string, blink.string_functions, blink.string_view,
+  blink.color, blink.qualified_name, blink.css_parser_mode, blink.css_parser_context, blink.css_parser,
+  blink.media_query, blink.media_query_parser, blink.css_unparsed_values, blink.property_registration, blink.css_value,
   blink.html_parser_idioms, blink.presentation_attributes, blink.style_color, blink.style_builder, blink.shadow_trees,
   blink.html_srcset_parser, blink.embedded_content;
 
@@ -124,6 +127,7 @@ var
   Mode: TCSSParserMode;
 begin
   FDocument := Document;
+  FMayHaveFocus := True;
   FBaseUrl := BaseUrlOf(Document, BaseUrl);
   Data := Media;
   Data.StrictMode := not Document.InQuirksMode;
@@ -543,6 +547,12 @@ begin
   Resolver := NewResolver;
   try
     Recalc(FDocument.DocumentElement, Default(TStyleSurroundings), False);
+    if FMayHaveFocus and (FDocument.FocusedElement = nil) then
+    begin
+      FDocument.FocusedElement := FindAutofocus(FDocument);
+      if FDocument.FocusedElement <> nil then
+        Recalc(FDocument.DocumentElement, Default(TStyleSurroundings), False);
+    end;
   finally
     Resolver.Free;
   end;

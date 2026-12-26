@@ -785,6 +785,7 @@ begin
   Flags := PropertyData(ID).Flags;
   if TCSSPropertyFlag.kBackground in Flags then FState.Style.SetHasAuthorBackground(True);
   if TCSSPropertyFlag.kBorder in Flags then FState.Style.SetHasAuthorBorder(True);
+  if TCSSPropertyFlag.kBorderRadius in Flags then FState.Style.SetHasAuthorBorderRadius(True);
 end;
 
 function TStyleCascade.Resolve(ID: TCSSPropertyID; const Name: TAtomicString; Value: TCSSValue; const Priority:

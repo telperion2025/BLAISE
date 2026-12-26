@@ -336,6 +336,7 @@ EXTRA = [
     ('Base', 'IsFlexOrGridItem', 'Boolean'), ('Base', 'IsEnsuredInDisplayNone', 'Boolean'), ('Base',
     'ForcesStackingContext', 'Boolean'),
     ('Base', 'HasAuthorBackground', 'Boolean'), ('Base', 'HasAuthorBorder', 'Boolean'),
+    ('Base', 'HasAuthorBorderRadius', 'Boolean'),
     ('Base', 'AllowsZIndex', 'Boolean'), ('Box', 'HasAutoZIndex', 'Boolean'),
     ('Rare', 'OutlineStyleIsAuto', 'Boolean'), ('Base', 'EffectiveAppearance', 'TAppearance'),
     ('Base', 'IgnoresOverflowForBaseline', 'Boolean'),

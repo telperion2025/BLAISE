@@ -270,6 +270,16 @@ begin
   PStyleBaseData(ForWriting(TStyleGroupID.kBase)).HasAuthorBorder := Value;
 end;
 
+function TComputedStyle.HasAuthorBorderRadius: Boolean;
+begin
+  Result := PStyleBaseData(FGroups[TStyleGroupID.kBase].Data).HasAuthorBorderRadius;
+end;
+
+procedure TComputedStyle.SetHasAuthorBorderRadius(Value: Boolean);
+begin
+  PStyleBaseData(ForWriting(TStyleGroupID.kBase)).HasAuthorBorderRadius := Value;
+end;
+
 function TComputedStyle.AllowsZIndex: Boolean;
 begin
   Result := PStyleBaseData(FGroups[TStyleGroupID.kBase].Data).AllowsZIndex;
