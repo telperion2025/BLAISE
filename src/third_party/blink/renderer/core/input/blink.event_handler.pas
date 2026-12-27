@@ -1186,6 +1186,8 @@ begin
       State.MayDrag := False;
       Result := True;
     end;
+    { From here on the pointer is gone as far as the page is concerned: it hears pointercancel, and then only events of
+      the drag. }
     TDragStart.kStarted:
     begin
       Result := True;

@@ -25,6 +25,8 @@ type
   TTextTrackList = class;
   TMediaHost = class;
 
+  { One text, with the times between which it is to be seen. What the text looks like is the business of blink.vtt_cue.
+    }
   TTextTrackCue = class(TEventTarget)
   private
     FId: UnicodeString;
@@ -52,6 +54,7 @@ type
   end;
   TCues = array of TTextTrackCue;
 
+  { The cues of a track, always sorted. }
   TTextTrackCueList = class(TScriptWrappable)
   public
     { by when they begin; those that end later first }
@@ -62,6 +65,8 @@ type
     function Remove(Cue: TTextTrackCue): Boolean;
   end;
 
+  { One track: for example the subtitles in one language. It comes from an element <track> or from a script. Its mode
+    says whether it is off, followed without being shown (hidden), or shown. }
   TTextTrack = class(TEventTarget)
   private
     FKind: TTextTrackKind;
@@ -100,6 +105,7 @@ type
     property Mode: TTextTrackMode read FMode;
   end;
 
+  { All tracks of a media element. }
   TTextTrackList = class(TEventTarget)
   private
     FOwner: TMediaHost;
@@ -174,6 +180,7 @@ const
     'metadata');
   kTextTrackModes: array[TTextTrackMode] of UnicodeString = ('disabled', 'hidden', 'showing');
 
+{ Says what stands behind the members of cues, tracks and lists. }
 procedure RegisterTextTracks;
 
 implementation
@@ -197,6 +204,7 @@ type
     Cue: TTextTrackCue;
   end;
 
+{ The place of a cue, or -1. }
 function IndexOfCue(const List: TCues; Cue: TTextTrackCue): SizeInt;
 begin
   Result := High(List);
@@ -229,12 +237,14 @@ begin
   Result := iTextTrackCue;
 end;
 
+{ The timeline must not know a cue whose times are changing. It gets it back in DidChange. }
 procedure TTextTrackCue.WillChange;
 begin
   if (FTrack <> nil) and (FTrack.Media <> nil) then
     FTrack.Media.Timeline.Remove([Self]);
 end;
 
+{ With other times the cue may have another place in its track. }
 procedure TTextTrackCue.DidChange(IsOrderChanged: Boolean);
 begin
   if FTrack = nil then
@@ -297,6 +307,7 @@ begin
   Result := iTextTrackCueList;
 end;
 
+{ Looks for the place by halving, since a film can have thousands of texts. }
 procedure TTextTrackCueList.Add(Cue: TTextTrackCue);
 var
   First, Last, Middle: SizeInt;
@@ -358,6 +369,7 @@ begin
   Result := Source.EventRealm;
 end;
 
+{ The media element that has it now. }
 function TTextTrack.Media: TMediaHost;
 begin
   Result := nil;
@@ -370,6 +382,7 @@ begin
   Result := FKind in [TTextTrackKind.kSubtitles, TTextTrackKind.kCaptions];
 end;
 
+{ Only an element <track> can say so. }
 function TTextTrack.IsDefault: Boolean;
 begin
   Result := (TrackElement <> nil) and TrackElement.HasAttribute(kDefaultAttr);
@@ -382,6 +395,7 @@ begin
   Result := FCues;
 end;
 
+{ A disabled track is not followed at all: its cues leave the timeline. }
 procedure TTextTrack.SetMode(Value: TTextTrackMode);
 begin
   if FMode = Value then
@@ -404,6 +418,7 @@ begin
     Result := EnsureCues;
 end;
 
+{ Those that are to be seen now, in the same list object each time. }
 function TTextTrack.ActiveCues: TTextTrackCueList;
 var
   Cue: TTextTrackCue;
@@ -434,6 +449,7 @@ begin
     FActiveCues.Items := nil;
 end;
 
+{ Many at once, when a file has been read. }
 procedure TTextTrack.AddCues(const List: TCues);
 var
   Cue: TTextTrackCue;
@@ -447,6 +463,7 @@ begin
     Media.Timeline.Add(EnsureCues.Items);
 end;
 
+{ For addCue(). A cue that is in another track leaves that one. }
 procedure TTextTrack.AddCue(Cue: TTextTrackCue);
 begin
   if IsNan(Cue.StartTime) or IsNan(Cue.EndTime) then
@@ -479,6 +496,7 @@ begin
   Visitor.Trace(Track);
 end;
 
+{ addtrack, removetrack and change come after the script that has caused them. }
 procedure TListTask.Run;
 var
   E: TEvent;
@@ -542,6 +560,7 @@ begin
     Dec(Result);
 end;
 
+{ The tracks of elements come first, in the order of these; then those of scripts. }
 procedure TTextTrackList.Append(Track: TTextTrack);
 var
   Index: LongInt;
@@ -607,6 +626,7 @@ begin
     Visitor.Trace(Cue);
 end;
 
+{ New cues are noted in FNew too, so that they do not count as missed if their time is over. }
 procedure TCueTimeline.Add(const List: TCues);
 var
   Cue: TTextTrackCue;
@@ -622,6 +642,7 @@ begin
     TimeMarchesOn;
 end;
 
+{ A cue that goes while it is shown is not shown any more, and gets no event for that. }
 procedure TCueTimeline.RemoveIt(Cue: TTextTrackCue);
 var
   I: SizeInt;
@@ -640,6 +661,7 @@ begin
   end;
 end;
 
+{ Others may have to be told that something changes. }
 procedure TCueTimeline.Remove(const List: TCues);
 var
   Cue: TTextTrackCue;
@@ -656,6 +678,7 @@ begin
   Result := Max(Cue.StartTime, Cue.EndTime);
 end;
 
+{ The order of events: by time, then by track, then by the place in the track. }
 function IsEventBefore(const A, B: TCueEvent): Boolean;
 var
   List: TTextTrackList;
@@ -672,6 +695,8 @@ begin
   Result := IndexOfCue(A.Cue.Track.FCues.Items, A.Cue) < IndexOfCue(B.Cue.Track.FCues.Items, B.Cue);
 end;
 
+{ "Time marches on", as the HTML standard calls it: compares what is to be seen now with what was seen the last time,
+  and fires enter, exit and cuechange. The numbers of the steps there are left out here. }
 procedure TCueTimeline.March;
 var
   Time, SeekTime: Double;
@@ -683,6 +708,7 @@ var
   IsChanged: Boolean;
   I: SizeInt;
 
+  { Puts an event into the sorted list. }
   procedure AddEvent(ATime: Double; ACue: TTextTrackCue);
   var
     E: TCueEvent;
@@ -696,6 +722,7 @@ var
     Insert(E, Events, Place);
   end;
 
+  { Notes a track once, in the order of the list of tracks. }
   procedure AddTrack(ATrack: TTextTrack);
   var
     Place: SizeInt;
@@ -715,12 +742,14 @@ begin
   Events := nil;
   Affected := nil;
   Time := FMedia.CurrentTime;
+  { Which cues does this moment lie in? }
   if FMedia.HasMetadata then
     for Cue in FCues do
       if (Cue.StartTime <= Time) and (Time <= LastMoment(Cue)) then
         AppendCue(Current, Cue);
   Previous := FActive;
   SeekTime := FMedia.LastSeekTime;
+  { Short cues can begin and end between two looks. They get both events. After a jump nothing counts as missed. }
   if (FLastTime >= 0) and (SeekTime < Time) then
     for Cue in FCues do
       if (Cue.StartTime > Max(SeekTime, FLastTime)) and (LastMoment(Cue) < Time) and (IndexOfCue(FNew, Cue) < 0) then
@@ -735,9 +764,11 @@ begin
   for Cue in Current do
     if not Cue.IsActive then
       IsChanged := True;
+  { Mostly nothing has happened. }
   if not IsChanged then
     Exit;
 
+  { A cue can ask for the film to stop at its end. }
   for Cue in Previous do
     if Cue.PausesOnExit and Cue.IsActive and (IndexOfCue(Current, Cue) < 0) and not FMedia.IsPaused then
       FMedia.Pause;
@@ -758,6 +789,7 @@ begin
     if IndexOfCue(Previous, Cue) < 0 then
       AddEvent(Cue.StartTime, Cue);
 
+  { Now the events are fired in their order. }
   for I := 0 to High(Events) do
   begin
     Cue := Events[I].Cue;
@@ -788,6 +820,7 @@ begin
   FActive := Current;
 end;
 
+{ A change that comes while we are at it is not lost: then it is done again. }
 procedure TCueTimeline.TimeMarchesOn;
 begin
   if FIgnore > 0 then
@@ -808,6 +841,7 @@ begin
   SetTimer;
 end;
 
+{ Wakes us when the next cue begins or ends. So nothing has to be looked at many times a second. }
 procedure TCueTimeline.SetTimer;
 var
   Time, Next: Double;
@@ -833,6 +867,7 @@ begin
   PostMethod(Self, Wake, Wait / 1000);
 end;
 
+{ Playing may have been stopped in the meantime. }
 procedure TCueTimeline.Wake;
 begin
   FNextWake := 0;
@@ -840,6 +875,7 @@ begin
     TimeMarchesOn;
 end;
 
+{ Another film comes. }
 procedure TCueTimeline.Reset;
 var
   Cue: TTextTrackCue;
@@ -878,6 +914,8 @@ begin
   Result := FTimeline;
 end;
 
+{ Shows the first track with default of each group, unless one of that group is shown already. Tracks with data for
+  scripts are only followed. }
 procedure TMediaHost.SelectTextTracks;
 type
   TGroup = (kTexts, kDescriptions, kChapters, kMetadata);
@@ -949,6 +987,7 @@ begin
     C.ReturnNull;
 end;
 
+{ null if there is none, or if the id is empty. }
 procedure GetCueById(C: TCall);
 var
   One: TTextTrackCue;

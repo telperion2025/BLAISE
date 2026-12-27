@@ -37,6 +37,7 @@ type
 
   TCompatibilityMode = (kQuirksMode, kLimitedQuirksMode, kNoQuirksMode);
 
+  { Facts about a node that are asked for so often that they are kept as bits. }
   TNodeFlag = (kIsContainerFlag, kIsConnectedFlag, kIsFinishedParsingChildrenFlag, kIsLinkFlag,
     kCreatedByParserFlag, kHasDuplicateAttributesFlag, kIsInShadowTreeFlag, kNeedsSlotEventFlag,
     kIsModalFlag, kIsPopoverShownFlag);
@@ -67,6 +68,8 @@ type
     procedure Trace(Visitor: TVisitor); override;
   end;
 
+  { One node of the tree. It knows its document, its parent and its neighbours. All that only few nodes have lies in
+    Extras, because a page can have a million nodes. }
   TNode = class(TEventTarget)
   private
     FFlags: TNodeFlags;
@@ -172,6 +175,8 @@ type
     Message: UnicodeString;
   end;
 
+  { A node that can have children: elements, documents and fragments. The children form a chain, of which this node
+    knows both ends. }
   TContainerNode = class(TNode)
   private
     FFirstChild, FLastChild: TNode;
@@ -220,6 +225,7 @@ type
     function FirstDescendantWithTag(const Name: TQualifiedName): TElement;
   end;
 
+  { What has text in place of children. }
   TCharacterData = class(TNode)
   private
     FData: UnicodeString;
@@ -343,6 +349,7 @@ type
     property Host: TElement read FHost;
   end;
 
+  { An element of any language. Its attributes are a list, since there are seldom more than a few. }
   TElement = class(TContainerNode)
   private
     FTagName: TQualifiedName;
@@ -430,6 +437,7 @@ type
     { the name by which style sheets know a part of a shadow tree, such as -webkit-slider-thumb }
     property ShadowPseudoId: TAtomicString read FShadowPseudoId write FShadowPseudoId;
   end;
+  { Which class an element gets is looked up by its name: see HTMLElementClasses. }
   TElementClass = class of TElement;
 
   THTMLElement = class(TElement)
@@ -458,6 +466,7 @@ type
   TMathMLElement = class(TElement)
   end;
 
+  { A whole page, or one that a script has made and that nobody sees. }
   TDocument = class(TContainerNode)
   private
     FCompatibilityMode: TCompatibilityMode;
@@ -616,6 +625,7 @@ uses v8.roots, blink.string_functions, blink.names;
 
 { --- walking --- }
 
+{ The next node that is not below Node: its neighbour, or that of the nearest parent that has one. }
 function NextNodeSkippingChildren(Node, StayWithin: TNode): TNode;
 begin
   while (Node <> nil) and (Node <> StayWithin) do
@@ -626,6 +636,7 @@ begin
   Result := nil;
 end;
 
+{ In the order of the document a node comes before its children, and these before its neighbours. }
 function NextNode(Node, StayWithin: TNode): TNode;
 begin
   Result := Node.FirstChild;
@@ -656,6 +667,7 @@ begin
   Result := TElement(Node);
 end;
 
+{ For a host this is the first child of its shadow tree, and for a slot the first node that it shows. }
 function FlatFirstChild(Node: TNode): TNode;
 begin
   if not (Node is TElement) then Exit(Node.FirstChild);
@@ -665,6 +677,7 @@ begin
   else Result := Node.FirstChild;
 end;
 
+{ For a node in a slot, the next one is the next in that slot. }
 function FlatNextSibling(Node: TNode): TNode;
 var Index: SizeInt;
 begin
@@ -678,6 +691,7 @@ begin
   if Index < Node.FAssignedSlot.FAssigned.Size then Result := Node.FAssignedSlot.FAssigned[Index] else Result := nil;
 end;
 
+{ The other way up. }
 function FlatParentElement(Node: TNode): TElement;
 begin
   if Node.FAssignedSlot <> nil then Result := Node.FAssignedSlot
@@ -689,6 +703,7 @@ begin
   end;
 end;
 
+{ The last node below the neighbour before it, or its parent. }
 function PreviousNode(Node, StayWithin: TNode): TNode;
 begin
   if Node = StayWithin then Exit(nil);
@@ -697,6 +712,7 @@ begin
   while Result.LastChild <> nil do Result := Result.LastChild;
 end;
 
+{ A shadow tree comes right behind its host, and before the children of the host. }
 function NextNodeInShadow(Node, StayWithin: TNode): TNode;
 begin
   if (Node is TElement) and (TElement(Node).FShadowRoot <> nil) then Exit(TElement(Node).FShadowRoot);
@@ -727,12 +743,14 @@ begin
   for I := 0 to High(Observers) do Visitor.Trace(Observers[I]);
 end;
 
+{ Made when something has to be put there. }
 function TNode.EnsureExtras: TNodeExtras;
 begin
   if FExtras = nil then FExtras := TNodeExtras.Create;
   Result := FExtras;
 end;
 
+{ A few names in a list: a table would be slower and larger. }
 function TNode.GetPart(const Name: UnicodeString): TScriptWrappable;
 var I: SizeInt;
 begin
@@ -758,6 +776,8 @@ end;
 
 { --- a node that gets events --- }
 
+{ From a node that a slot shows, an event goes to that slot. Shadow roots, documents and windows go on in their own way.
+  }
 function TNode.EventParent(Event: TEvent): TEventTarget;
 begin
   if FAssignedSlot <> nil then Result := FAssignedSlot else Result := FParent;
@@ -785,6 +805,8 @@ begin
   Result := (Other is TNode) and TreeRoot.ShadowIncludes(TNode(Other));
 end;
 
+{ What Other may know of this node. If it is in a shadow tree that Other is not in, that is the host of the tree, and so
+  on outwards. }
 function TNode.Retargeted(Other: TEventTarget): TEventTarget;
 var Root: TShadowRoot; Node: TNode;
 begin
@@ -823,6 +845,7 @@ begin
   Result := '';
 end;
 
+{ All text below it, joined. }
 function TNode.TextContent: UnicodeString;
 var Node: TNode;
 begin
@@ -836,6 +859,7 @@ begin
   end;
 end;
 
+{ See TNodeFlag. }
 function TNode.GetFlag(Flag: TNodeFlag): Boolean;
 begin
   Result := Flag in FFlags;
@@ -921,6 +945,7 @@ begin
   Result := kIsInShadowTreeFlag in FFlags;
 end;
 
+{ The flag spares most nodes the way up to the root. }
 function TNode.ShadowHost: TElement;
 var Root: TNode;
 begin
@@ -988,6 +1013,7 @@ begin
   Result := (Self is TElement) or (Self is TText);
 end;
 
+{ Same kind, same name, same attributes in any order, and the same children. }
 function TNode.IsEqualNode(Other: TNode): Boolean;
 var A, B: TNode; Attribute: TAttribute; I: SizeInt;
 begin
@@ -1026,6 +1052,8 @@ begin
   Result := A = B;
 end;
 
+{ Which of the two comes first, and is one within the other? Attributes count as if they came right behind their
+  element. }
 function TNode.ComparePosition(Other: TNode): LongInt;
 const
   kDisconnected = 1;
@@ -1040,6 +1068,7 @@ var
   MyDepth, ItsDepth, I: LongInt;
   Attribute: TAttribute;
 
+  { Nodes of different trees have no order. The standard wants one that stays the same, for which their addresses do. }
   function Apart: LongInt;
   begin
     if PtrUInt(Pointer(Self)) > PtrUInt(Pointer(Other)) then Result := kPreceding else Result := kFollowing;
@@ -1074,6 +1103,8 @@ begin
     Exit(kContains or kPreceding);
   if ((MyAttr = nil) and (Its <> Mine) and Mine.Contains(Its)) or ((ItsAttr <> nil) and (Mine = Its)) then
     Exit(kContainedBy or kFollowing);
+  { Neither is above the other. So both are followed up until they have the same parent, and there it is seen which
+    comes first. }
   MyDepth := 0;
   Node := Mine;
   while Node.FParent <> nil do
@@ -1115,6 +1146,8 @@ procedure TNode.CopyContentTo(Copy: TNode);
 begin
 end;
 
+{ Makes a node of the same class with the same state. Listeners are not copied, nor is anything that scripts have put on
+  the object. }
 function TNode.CloneNode(Deep: Boolean; Document_: TDocument): TNode;
 var
   Child, Copy_: TNode;
@@ -1163,6 +1196,7 @@ begin
   if Self is TElement then
   begin
     Old := TElement(Self).AuthorShadowRoot;
+    { The shadow tree is only copied if whoever made it has allowed that. }
     if (Old <> nil) and Old.IsClonable then
     begin
       Root := TElement(Result).AttachShadow;
@@ -1197,12 +1231,14 @@ begin
   if FParent <> nil then FParent.RemoveTold(Self);
 end;
 
+{ Takes over from the parent whether it is in a page, and in a shadow tree. }
 procedure TNode.InsertedInto(InsertionPoint: TContainerNode);
 begin
   if InsertionPoint.IsConnected then SetFlag(kIsConnectedFlag);
   if InsertionPoint.IsInShadowTree then SetFlag(kIsInShadowTreeFlag);
 end;
 
+{ A node that is still below a shadow root stays in a shadow tree, even if that has left the page. }
 procedure TNode.RemovedFrom(InsertionPoint: TContainerNode);
 begin
   SetFlag(kIsConnectedFlag, False);
@@ -1236,11 +1272,13 @@ procedure TContainerNode.ChildrenInserted;
 begin
 end;
 
+{ Only documents have further rules. }
 function TContainerNode.CanAcceptChild(NewChild, NextChild: TNode): Boolean;
 begin
   Result := not (NewChild is TDocument) and not (NewChild is TDocumentType);
 end;
 
+{ Takes a child out of the chain. }
 procedure TContainerNode.RemoveBetween(Previous, Next, OldChild: TNode);
 begin
   if Next <> nil then Next.FPrevious := Previous;
@@ -1252,6 +1290,7 @@ begin
   OldChild.FParent := nil;
 end;
 
+{ Puts a child into the chain before another. }
 procedure TContainerNode.InsertBeforeCommon(NextChild, NewChild: TNode);
 var Previous: TNode;
 begin
@@ -1263,6 +1302,7 @@ begin
   NewChild.FNext := NextChild;
 end;
 
+{ And at its end. }
 procedure TContainerNode.AppendChildCommon(Child: TNode);
 begin
   Child.FParent := Self;
@@ -1275,6 +1315,7 @@ begin
   FLastChild := Child;
 end;
 
+{ Tells all nodes of the new part that they have come here. No script runs in here, but what has to run is noted. }
 procedure TContainerNode.NotifyNodeInserted(Root: TNode);
 var Node: TNode;
 begin
@@ -1295,6 +1336,7 @@ begin
   if (Self is TElement) and (TElement(Self).FShadowRoot <> nil) then TElement(Self).FShadowRoot.AssignSlots;
 end;
 
+{ Tells them that they have gone. If the document has kept one of them as the focused one or the like, it forgets it. }
 procedure TContainerNode.NotifyNodeRemoved(Root: TNode);
 var Node: TNode; WasConnected: Boolean;
 begin
@@ -1349,8 +1391,10 @@ begin
   for I := 0 to Count - 1 do All[I].DidInsertSubtree;
 end;
 
+{ What the parser uses: observers are told by it and not by us, since it puts many nodes in at once. }
 procedure TContainerNode.ParserAppendChild(NewChild: TNode);
 begin
+  { A second doctype and the like are dropped. }
   if (Self is TDocument) and not CanAcceptChild(NewChild, nil) then Exit;
   Take(NewChild);
   AppendChildCommon(NewChild);
@@ -1382,6 +1426,7 @@ begin
   end;
 end;
 
+{ Ranges are told before, while the node still has its place. }
 procedure TContainerNode.ParserRemoveChild(OldChild: TNode);
 begin
   if OldChild.FParent <> Self then Exit;
@@ -1403,6 +1448,7 @@ begin
   end;
 end;
 
+{ For the code of the browser, which does not want exceptions. Of a fragment the children go in, one by one. }
 function TContainerNode.InsertBefore(NewChild, NextChild: TNode): Boolean;
 var Child, Following: TNode;
 begin
@@ -1451,6 +1497,7 @@ end;
 
 { --- the same as scripts have it --- }
 
+{ What the DOM standard calls "ensure pre-insert validity", with the messages of Chromium. }
 function TContainerNode.CheckInsertion(NewChild, NextChild, Replaced: TNode; out Error: TInsertionError): Boolean;
 
   function Fail(Code: TDOMExceptionCode; const Message: UnicodeString): Boolean;
@@ -1460,6 +1507,7 @@ function TContainerNode.CheckInsertion(NewChild, NextChild, Replaced: TNode; out
     Result := False;
   end;
 
+  { Would the node become its own ancestor? This also looks through shadow roots and templates to their hosts. }
   function HostIncludes: Boolean;
   var Node, Root: TNode;
   begin
@@ -1474,6 +1522,7 @@ function TContainerNode.CheckInsertion(NewChild, NextChild, Replaced: TNode; out
     Result := False;
   end;
 
+  { Is there a child of this kind from First up to Last, other than the one that goes? }
   function HasOther(NodeType: TNodeType; First, Last: TNode): Boolean;
   begin
     while (First <> nil) and (First <> Last) do
@@ -1503,6 +1552,7 @@ begin
   if (NewChild is TDocument) or (NewChild is TShadowRoot) or (NewChild is TAttr) then
     Exit(Fail(kOrder, 'Nodes of type ''' + NewChild.NodeName + ''' may not be inserted inside nodes of type ''' +
       NodeName + '''.'));
+  { From here on only documents: one doctype, then one element, and no text. }
   if not (Self is TDocument) then
   begin
     if NewChild is TDocumentType then
@@ -1542,6 +1592,7 @@ begin
   Result := True;
 end;
 
+{ As an array, which stays the same while the tree changes. }
 function ChildrenOf(Node: TNode): TNodes;
 var Child: TNode; Count: SizeInt;
 begin
@@ -1558,7 +1609,7 @@ begin
   SetLength(Result, Count);
 end;
 
-{ out of their parents they are already }
+{ All nodes get their places first, and only then may scripts run, as the standard has it. }
 procedure TContainerNode.InsertAll(const Nodes: TNodes; NextChild: TNode);
 var I: SizeInt; Before: TContainerNode;
 begin
@@ -1577,6 +1628,7 @@ begin
   ChildrenInserted;
 end;
 
+{ For insertBefore and appendChild. The node leaves its old place, then observers are told, and then it goes in. }
 procedure TContainerNode.Insert(NewChild, NextChild: TNode);
 var Nodes: TNodes; Previous, Child: TNode;
 begin
@@ -1599,9 +1651,11 @@ begin
   InsertAll(Nodes, NextChild);
 end;
 
+{ For replaceChild. Observers hear of both changes at once. }
 procedure TContainerNode.Replace(OldChild, NewChild: TNode);
 var Nodes, Gone: TNodes; Previous, Next, Child: TNode;
 begin
+  { Where the new nodes go: before what comes next, unless that is the new node itself. }
   Next := OldChild.FNext;
   if Next = NewChild then Next := NewChild.FNext;
   Previous := OldChild.FPrevious;
@@ -1630,6 +1684,7 @@ begin
   if Nodes <> nil then InsertAll(Nodes, Next);
 end;
 
+{ For textContent, innerHTML and replaceChildren. }
 procedure TContainerNode.ReplaceAll(NewChild: TNode);
 var Nodes, Gone: TNodes; Child: TNode;
 begin
@@ -1653,6 +1708,8 @@ begin
   if Nodes <> nil then InsertAll(Nodes, nil);
 end;
 
+{ For removeChild and remove(). Before that, the focus and what is shown on top have to leave the part that goes. This
+  can run scripts, and so the node may be somewhere else afterwards. }
 procedure TContainerNode.RemoveTold(OldChild: TNode);
 var Gone: TNodes; Previous, Next: TNode;
 begin
@@ -1683,6 +1740,7 @@ begin
   if Text = '' then ReplaceAll(nil) else ReplaceAll(TText.Create(FDocument, Text));
 end;
 
+{ Joins neighbouring texts into one, and removes empty ones. Ranges move along with their text. }
 procedure TContainerNode.Normalize;
 var Node, Next: TNode; Text: TText; Size: LongInt;
 begin
@@ -1728,6 +1786,7 @@ begin
   end;
 end;
 
+{ Goes through the tree. Chromium keeps a table of all ids. }
 function TContainerNode.GetElementById(const Id: TAtomicString): TElement;
 begin
   if Id.IsEmpty then Exit(nil);
@@ -1760,6 +1819,7 @@ begin
   Result := FData;
 end;
 
+{ Whoever has to tell observers uses ReplaceData. }
 procedure TCharacterData.SetData(const Text: UnicodeString);
 begin
   FData := Text;
@@ -1767,6 +1827,7 @@ begin
   if ParentNode <> nil then ParentNode.ChildrenChanged;
 end;
 
+{ Every change that a script makes to a text comes through here. }
 procedure TCharacterData.ReplaceData(Offset, Count: LongInt; const Text: UnicodeString);
 var New: UnicodeString;
 begin
@@ -1805,6 +1866,8 @@ begin
   Result := True;
 end;
 
+{ The new node gets what is behind Offset. Ranges are told after it is in its place, and before the text here gets
+  shorter. }
 function TText.SplitText(Offset: LongInt): TText;
 var Text: UnicodeString;
 begin
@@ -1819,6 +1882,7 @@ begin
   ReplaceData(Offset, System.Length(Text), '');
 end;
 
+{ With the text of all neighbours that are text too. }
 function TText.WholeText: UnicodeString;
 var Node: TNode;
 begin
@@ -1903,6 +1967,7 @@ begin
   Result := GetValue;
 end;
 
+{ As long as it belongs to an element, that has the value. }
 function TAttr.GetValue: UnicodeString;
 begin
   if FElement <> nil then Result := FElement.GetAttribute(FName) else Result := FValue;
@@ -2010,6 +2075,7 @@ begin
   Result := TagName;
 end;
 
+{ In capital letters for HTML, because that is what browsers have always done. }
 function TElement.TagName: UnicodeString;
 begin
   if (Self is THTMLElement) and not FTagName.HasPrefix and not GetDocument.IsXML then Result := FTagName.LocalNameUpper
@@ -2052,6 +2118,7 @@ begin
   for I := 0 to High(FAttrs) do Visitor.Trace(FAttrs[I]);
 end;
 
+{ An element with a dash in its name, which may get a class of its own, is a plain HTMLElement and not an unknown one. }
 function TElement.IdlInterface: LongInt;
 begin
   if Self is THTMLElement then
@@ -2085,6 +2152,7 @@ begin
   if (Result <> nil) and (Result.Mode = kUserAgentMode) then Result := nil;
 end;
 
+{ In HTML the letters of the name can be small or capital. }
 function TElement.AttributeIndex(const Name: UnicodeString): LongInt;
 var Wanted: UnicodeString;
 begin
@@ -2094,6 +2162,7 @@ begin
   Result := -1;
 end;
 
+{ Only attributes that a script has asked for as nodes have one. }
 function TElement.FindAttr(const Name: TQualifiedName): TAttr;
 begin
   for Result in FAttrs do
@@ -2101,6 +2170,7 @@ begin
   Result := nil;
 end;
 
+{ Makes the node of an attribute when it is asked for, and gives the same one from then on. }
 function TElement.AttrNode(const Name: TQualifiedName): TAttr;
 var I: SizeInt;
 begin
@@ -2127,6 +2197,7 @@ begin
     end;
 end;
 
+{ For setAttributeNode. If the element has such an attribute, that one goes and its node comes back. }
 function TElement.SetAttrNode(Attr: TAttr): TAttr;
 var I: SizeInt; Old: TAtomicString; New: TAtomicString;
 begin
@@ -2154,16 +2225,19 @@ begin
   AttributeChanged(Attr.FName, New, False);
 end;
 
+{ Must come before every change: observers want to know the old value. }
 procedure TElement.WillChangeAttribute(const Name: TQualifiedName; const Old, New: TAtomicString; WasNull,
   IsNull: Boolean);
 begin
   Inc(DOMVersion);
+  { An attribute like popovertarget can also be set to an element by a script. Setting its text ends that. }
   if (FExtras <> nil) and (FExtras.FNames <> nil) then Parts['elements ' + Name.LocalName.Text] := nil;
   if Assigned(DOMHooks.AttributeWillChange) then DOMHooks.AttributeWillChange(Self, Name, Old, WasNull);
   if (CustomDefinition <> nil) and Assigned(DOMHooks.CustomAttribute) then
     DOMHooks.CustomAttribute(Self, Name, Old, New, WasNull, IsNull);
 end;
 
+{ The children of the host are not shown any more unless there is a slot for them. }
 function TElement.AttachShadow: TShadowRoot;
 begin
   DetachShadow;
@@ -2185,6 +2259,7 @@ end;
 
 { --- shadow trees --- }
 
+{ It has no parent, so it takes over from its host if it is in a page. }
 constructor TShadowRoot.Create(AHost: TElement);
 begin
   inherited Create(AHost.GetDocument);
@@ -2205,6 +2280,7 @@ begin
   Result := iShadowRoot;
 end;
 
+{ On its way out of the shadow tree an event goes to the host. }
 function TShadowRoot.EventParent(Event: TEvent): TEventTarget;
 begin
   Result := FHost;
@@ -2218,6 +2294,8 @@ begin
   Result := Mode <> kOpenMode;
 end;
 
+{ The first slot in the tree with the name that the child wants; or, if they are given out by hand, the one that has it.
+  }
 function TShadowRoot.SlotFor(Child: TNode): TSlotElement;
 var Name: UnicodeString; Element: TElement; Node: TNode;
 begin
@@ -2239,6 +2317,8 @@ begin
   Result := nil;
 end;
 
+{ Works out anew which slot shows which child of the host. Only slots where something has changed are told, with the
+  event slotchange. }
 procedure TShadowRoot.AssignSlots;
 var
   Child: TNode;
@@ -2249,6 +2329,7 @@ var
   I, J: SizeInt;
   IsSame: Boolean;
 begin
+  { The shadow trees of the browser are filled by whoever builds them. }
   if Mode = kUserAgentMode then Exit;
   Slots := nil;
   Element := NextElement(Self, Self);
@@ -2299,6 +2380,7 @@ begin
   end;
 end;
 
+{ A new slot can take children from one that comes after it. }
 procedure TSlotElement.InsertedInto(InsertionPoint: TContainerNode);
 var Root: TShadowRoot;
 begin
@@ -2309,6 +2391,7 @@ begin
   Root.AssignSlots;
 end;
 
+{ If it has left its tree, its nodes look for another slot. }
 procedure TSlotElement.RemovedFrom(InsertionPoint: TContainerNode);
 var Root: TShadowRoot; HadNodes: Boolean; I: SizeInt;
 begin
@@ -2333,6 +2416,7 @@ begin
   if Root <> nil then Root.AssignSlots;
 end;
 
+{ What the slot shows. A slot can show another slot; with Flatten that one is replaced by what it shows. }
 function TSlotElement.AssignedNodes(Flatten: Boolean): TNodes;
 
   procedure Add(Node: TNode);
@@ -2388,9 +2472,11 @@ begin
   SetFlag(kIsFinishedParsingChildrenFlag);
 end;
 
+{ What every element does with its attributes. Classes for certain elements add to this. }
 procedure TElement.AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean);
 var Text: UnicodeString;
 
+  { The class names one by one, for the selectors. }
   procedure SplitClassNames;
   var
     Text: UnicodeString;
@@ -2422,6 +2508,7 @@ begin
   end
   else if (Name = kXLinkHrefAttr) and (TagQName = kSVGATag) then SetFlag(kIsLinkFlag, not IsNull)
   else if (Name = kPopoverAttr) and IsPopoverShown then PopoverChanged(Self)
+  { onclick and the like: the text becomes a listener. }
   else if Assigned(HandlerAttributeChanged) and Name.NamespaceURI.IsEmpty then
   begin
     Text := Name.LocalName;
@@ -2441,6 +2528,7 @@ begin
   Result := GetFlag(Flag);
 end;
 
+{ The styles depend on this, therefore the new version. }
 procedure TElement.SetShown(Flag: TNodeFlag; Value: Boolean);
 begin
   SetFlag(Flag, Value);
@@ -2452,6 +2540,7 @@ begin
   Result := GetFlag(kIsLinkFlag);
 end;
 
+{ All attributes are there before the first is told, since some look at others. }
 procedure TElement.ParserSetAttributes(const NewAttributes: TAttributes);
 var I: SizeInt;
 begin
@@ -2486,6 +2575,7 @@ begin
   Result := NullAtom;
 end;
 
+{ A change of the attribute slot can move the element to another slot of its parent. }
 procedure TElement.SetAttribute(const Name: TQualifiedName; const Value: TAtomicString);
 var I: SizeInt; Host: TElement;
 begin
@@ -2505,6 +2595,7 @@ begin
   if (Host <> nil) and (Host.FShadowRoot <> nil) and (Name = kSlotAttr) then Host.FShadowRoot.AssignSlots;
 end;
 
+{ Its node, if there is one, lives on without the element. }
 procedure TElement.RemoveAttribute(const Name: TQualifiedName);
 var I: SizeInt; Old: TAtomicString; Host: TElement;
 begin
@@ -2536,6 +2627,7 @@ end;
 
 { --- TDocument --- }
 
+{ As about:blank. Whoever loads something sets the rest. }
 constructor TDocument.Create;
 begin
   inherited Create(Self);
@@ -2562,6 +2654,7 @@ begin
   Visitor.Trace(FBase);
 end;
 
+{ Events go on to the window, except load, which would make the window think that the page has loaded. }
 function TDocument.EventParent(Event: TEvent): TEventTarget;
 begin
   Result := Window;
@@ -2617,6 +2710,7 @@ begin
   end;
 end;
 
+{ The class is found by namespace and name. }
 function TDocument.CreateElement(const Name: TQualifiedName): TElement;
 var Found: TElementClass;
 begin
@@ -2644,6 +2738,7 @@ begin
     Result.CustomState := kUndefinedElement;
 end;
 
+{ Every node knows its document. If one moves to another, all below it do too, with their shadow trees and attributes. }
 procedure TDocument.AdoptNode(Node: TNode);
 var Next: TNode; OldDocument: TDocument; Attr: TAttr;
 begin
@@ -2696,6 +2791,7 @@ begin
   while (Result <> nil) and not Result.HasTagName(kHeadTag) do Result := NextElementSibling(Result);
 end;
 
+{ Every relative address asks for this, so it is only looked for again after a change. }
 function TDocument.FirstBase: TElement;
 begin
   if FBaseVersion <> DOMVersion then
@@ -2748,6 +2844,8 @@ begin
   Result := FTemplateDocumentHost <> nil;
 end;
 
+{ What is in a template belongs to a document without a window, so that pictures are not loaded and scripts do not run.
+  }
 function TDocument.EnsureTemplateDocument: TDocument;
 begin
   if IsTemplateDocument then Exit(Self);

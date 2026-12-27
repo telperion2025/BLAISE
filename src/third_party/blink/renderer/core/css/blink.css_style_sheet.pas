@@ -46,7 +46,9 @@ type
     function Items: TCSSRules;
   end;
 
-  { a rule, or a style sheet, with rules in it }
+  { A rule, or a style sheet, with rules in it. The rules that the parser has made (TStyleRuleBase) are what styling
+    works with; the objects here are only made when a script asks for them, one for each rule. Both lists always have
+    the same length and order. }
   TRuleParent = class(TScriptWrappable)
   private
     { one for each that somebody has asked for }
@@ -154,6 +156,7 @@ function SheetsIn(Scope: TContainerNode): TCSSStyleSheets;
 function AdoptedSheetsOf(Scope: TContainerNode): TCSSStyleSheets;
 { the context of a style sheet in Document }
 function NewSheetContext(Document: TDocument; const Url: TGURL): TCSSParserContext;
+{ Says what stands behind the members of all these objects. }
 procedure RegisterStyleSheets;
 
 implementation
@@ -165,11 +168,13 @@ uses
   blink.css_property_names, blink.css_property_value, blink.css_value, blink.reflection, blink.conditional_exp_node,
   blink.container_query, blink.local_frame;
 
+{ Whoever keeps something that was worked out from style sheets compares this number to see if it still holds. }
 procedure NoteChange;
 begin
   Inc(StyleSheetsVersion);
 end;
 
+{ Old pages without a doctype are read less strictly, which is called quirks mode. }
 function NewSheetContext(Document: TDocument; const Url: TGURL): TCSSParserContext;
 var
   Mode: TCSSParserMode;
@@ -200,6 +205,7 @@ begin
   Result := iMediaList;
 end;
 
+{ The list has no queries of its own: it always asks the rule or the style sheet. }
 function TMediaList.Queries: TMediaQuerySet;
 begin
   if Rule = nil then Result := Sheet.MediaQueries
@@ -253,6 +259,8 @@ begin
   Visitor.Trace(FMedia);
 end;
 
+{ Makes the objects at the first call. The same object must come back each time, since scripts may have put something on
+  it. }
 function TRuleParent.Rules: TCSSRules;
 var
   Own: TStyleRules;
@@ -277,6 +285,7 @@ begin
   Result := FList;
 end;
 
+{ Puts a rule into both lists. The call of Rules makes sure that the list of objects is there before. }
 procedure TRuleParent.InsertRule(Rule: TStyleRuleBase; Index: LongInt);
 var
   Own: TStyleRules;
@@ -291,6 +300,7 @@ begin
   NoteChange;
 end;
 
+{ A script may still have the object of the deleted rule. It lives on, but belongs to nothing. }
 procedure TRuleParent.DeleteRule(Index: LongInt);
 var
   Own: TStyleRules;
@@ -333,6 +343,7 @@ begin
   Visitor.Trace(FImported);
 end;
 
+{ Rules of style can have others in them too, since CSS has nesting. }
 function TCSSRule.OwnRules: TStyleRules;
 begin
   if Rule is TStyleRule then Result := TStyleRule(Rule).ChildRules
@@ -351,6 +362,7 @@ begin
   Result := Sheet;
 end;
 
+{ Here is decided which of the many interfaces a script sees. The order matters where one class comes from another. }
 function TCSSRule.IdlInterface: LongInt;
 begin
   if Rule is TStyleRule then Result := iCSSStyleRule
@@ -381,6 +393,8 @@ begin
   else Result := iCSSRule;
 end;
 
+{ The rule as text, in the form that the standard gives: selector and declarations on one line, and rules with others in
+  them on several lines with two spaces before each. }
 function TCSSRule.CssText: UnicodeString;
 var
   Each: TCSSRule;
@@ -390,6 +404,7 @@ begin
   Set_ := Declarations;
   if Rule is TStyleRuleNestedDeclarations then Exit(StyleText(Set_));
   Result := Rule.PreludeText;
+  { Rules without a block end with a semicolon. }
   if (Rule is TStyleRuleImport) or (Rule is TStyleRuleNamespace) or (Rule is TStyleRuleLayerStatement) then
   begin
     if (Result <> '') and (Result[Length(Result)] <> ';') then Result := Result + ';';
@@ -438,6 +453,7 @@ begin
   Result := FStyle;
 end;
 
+{ The style sheet that @import has loaded; nil as long as it has not come. }
 function TCSSRule.Imported: TCSSStyleSheet;
 begin
   if (FImported = nil) and (Rule is TStyleRuleImport) and (TStyleRuleImport(Rule).StyleSheet <> nil) then
@@ -524,6 +540,8 @@ begin
   Result := Self;
 end;
 
+{ For replace() and replaceSync(). The objects of the old rules lose their style sheet, and @import is dropped, as the
+  standard wants it. }
 procedure TCSSStyleSheet.ReplaceText(const Text: UnicodeString);
 var
   Parsed: TStyleSheetContents;
@@ -543,6 +561,8 @@ begin
   NoteChange;
 end;
 
+{ A page can offer several styles to choose from by giving titles to its links: those with the title that was chosen
+  count, and those without one always do. In a shadow tree titles mean nothing. }
 function TCSSStyleSheet.CanBeActivated(const Preferred: UnicodeString): Boolean;
 begin
   if IsDisabled then Exit(False);
@@ -584,6 +604,7 @@ begin
   Result := TCSSStyleSheet(Node.Parts['sheet']);
 end;
 
+{ A new style sheet for an element, for example because its text has changed. The old one no longer knows its element. }
 procedure SetSheetOf(Node: TNode; Sheet: TCSSStyleSheet);
 var
   Old: TCSSStyleSheet;
@@ -595,6 +616,7 @@ begin
   NoteChange;
 end;
 
+{ Goes through all nodes of the scope. The array grows in larger steps, because pages can have many. }
 function SheetsIn(Scope: TContainerNode): TCSSStyleSheets;
 var
   Node: TNode;
@@ -624,6 +646,8 @@ end;
 
 { --- those that a script gives --- }
 
+{ The array that a script sees as adoptedStyleSheets. A script can change it with push() and the like without telling
+  anybody. }
 function AdoptedArray(Scope: TContainerNode): TTagged;
 var
   Holder: TValueHolder;
@@ -632,6 +656,8 @@ begin
   if Holder = nil then Result := UndefinedValue else Result := Holder.Value;
 end;
 
+{ Reads the style sheets out of an array of JavaScript. False if something else is in it; Sheets has those before that.
+  }
 function SheetsOfArray(V: TTagged; out Sheets: TCSSStyleSheets): Boolean;
 var
   Count, I: LongInt;
@@ -653,6 +679,7 @@ begin
   end;
 end;
 
+{ What is no style sheet, and all behind it, is left out. }
 function AdoptedSheetsOf(Scope: TContainerNode): TCSSStyleSheets;
 var
   V: TTagged;
@@ -689,6 +716,7 @@ begin
   C.Return(RuleOf(C).Sheet);
 end;
 
+{ The numbers are from the time when there were few kinds of rules. New ones have 0. }
 procedure GetRuleType(C: TCall);
 begin
   case C.This.IdlInterface of
@@ -755,6 +783,7 @@ begin
   Result := True;
 end;
 
+{ insertRule() of a style sheet. The checks come in the order of the standard, since each has an error of its own. }
 procedure InsertIntoSheet(C: TCall; const Text: UnicodeString; Index: Int64);
 var
   Sheet: TCSSStyleSheet;
@@ -783,6 +812,7 @@ begin
   end;
 end;
 
+{ insertRule() of a rule. Within a rule of style, selectors are relative to it, and bare declarations are allowed too. }
 procedure InsertIntoRule(C: TCall);
 var
   Rule, Around: TCSSRule;
@@ -843,6 +873,7 @@ begin
   InsertIntoSheet(C, C.Text(0), C.Int(1));
 end;
 
+{ addRule() of Internet Explorer: a selector and declarations as two texts. It always gives -1. }
 procedure SheetAddRule(C: TCall);
 var
   Text: UnicodeString;
@@ -855,6 +886,7 @@ begin
   C.ReturnInt(-1);
 end;
 
+{ A namespace cannot be deleted once there are rules that may use it. }
 procedure SheetDeleteRule(C: TCall);
 var
   Rules: TStyleRules;
@@ -891,6 +923,7 @@ begin
   else RuleOf(C).DeleteRule(C.Int(0));
 end;
 
+{ new CSSStyleSheet(...), which can only be used through adoptedStyleSheets. }
 procedure NewSheet(C: TCall);
 var
   Document: TDocument;
@@ -932,6 +965,8 @@ begin
   else SheetOfCall(C).ReplaceText(C.Text(0));
 end;
 
+{ The same as replaceSync, but it gives a promise. Since @import is ignored there is nothing to wait for, and the
+  promise is fulfilled at once. }
 procedure Replace(C: TCall);
 var
   Promise: TTagged;
@@ -1000,6 +1035,7 @@ begin
   C.ReturnInt(Length(TCSSRuleList(C.This).Items));
 end;
 
+{ IsMissing says to the caller that there is no such property, as opposed to one that is null. }
 procedure ListItem(C: TCall);
 var
   Items: TCSSRules;
@@ -1057,6 +1093,7 @@ begin
   C.IsMissing := True;
 end;
 
+{ The list is made once and then kept with the document or the shadow root. }
 procedure GetSheets(C: TCall);
 var
   List: TScriptWrappable;
@@ -1070,6 +1107,7 @@ begin
   C.Return(List);
 end;
 
+{ adoptedStyleSheets = [...]. The values are copied into a new array, after all of them have been checked. }
 procedure SetAdopted(C: TCall);
 var
   Sheets: TCSSStyleSheets;
@@ -1129,6 +1167,7 @@ begin
   TMediaList(C.This).SetQueries(TMediaQueryParser.ParseMediaQuerySet(C.Text(0)));
 end;
 
+{ An empty list if there are no queries. }
 function MediaOf(Obj: TScriptWrappable): TMediaQueries;
 begin
   if TMediaList(Obj).Queries = nil then Result := nil else Result := TMediaList(Obj).Queries.Queries;
@@ -1166,6 +1205,7 @@ begin
   if Length(Parsed.Queries) = 1 then Result := Parsed.Queries[0] else Result := nil;
 end;
 
+{ Adds a query if it is not there yet. }
 procedure AppendMedium(C: TCall);
 var
   New, Each: TMediaQuery;
@@ -1180,6 +1220,7 @@ begin
   TMediaList(C.This).SetQueries(TMediaQuerySet.Create(Queries));
 end;
 
+{ Takes out all that read the same. }
 procedure DeleteMedium(C: TCall);
 var
   Old: TMediaQuery;
@@ -1208,6 +1249,7 @@ begin
   C.ReturnText(RuleOf(C).Rule.PreludeText);
 end;
 
+{ A text that is no selector is ignored without an error. }
 procedure SetSelectorText(C: TCall);
 var
   Rule, Around: TCSSRule;
@@ -1246,6 +1288,7 @@ begin
   C.ReturnText(AfterName(RuleOf(C).Rule.PreludeText));
 end;
 
+{ Only if the rule has one query; with several there is no single answer. }
 procedure GetContainerName(C: TCall);
 var
   Queries: TContainerQueries;
@@ -1268,6 +1311,7 @@ begin
   C.ReturnText(RuleOf(C).Rule.PreludeText);
 end;
 
+{ Reads "from", "to" and percentages with commas between them. nil if it is anything else. }
 function KeysOf(const Text: UnicodeString): TKeyframeOffsets;
 var
   Stream: TCSSParserTokenStream;
@@ -1313,6 +1357,7 @@ begin
   Result := Length(TCSSRule(Obj).Rules);
 end;
 
+{ A rule @keyframes can be used like an array of its frames. }
 procedure KeyframeItem(C: TCall);
 begin
   if C.Int(0) < Length(RuleOf(C).Rules) then C.Return(RuleOf(C).Rules[C.Int(0)]) else C.IsMissing := True;
@@ -1357,6 +1402,7 @@ begin
   if I >= 0 then RuleOf(C).DeleteRule(I);
 end;
 
+{ A frame can only be parsed within @keyframes, so one is put around the text. }
 procedure AppendRule(C: TCall);
 var
   Parsed: TStyleRuleBase;
@@ -1419,6 +1465,7 @@ begin
   C.ReturnText(UnicodeString(TStyleRuleNamespace(RuleOf(C).Rule).Prefix));
 end;
 
+{ One procedure for all attributes of @property. Which one is asked for is in C.Member. }
 procedure GetPropertyRule(C: TCall);
 var
   Rule: TStyleRuleProperty;
@@ -1440,6 +1487,7 @@ begin
   end;
 end;
 
+{ The attributes of @counter-style are the texts of its descriptors. }
 procedure GetCounterStyle(C: TCall);
 var
   Rule: TStyleRuleCounterStyle;
@@ -1454,6 +1502,7 @@ begin
   end;
 end;
 
+{ start and end of @scope: selectors, or null. }
 procedure GetScopeEnd(C: TCall);
 var
   Scope: TStyleScope;

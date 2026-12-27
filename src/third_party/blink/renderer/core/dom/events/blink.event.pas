@@ -65,6 +65,8 @@ type
     procedure Initialize(const AType: UnicodeString; ABubbles, ACancelable: Boolean);
   end;
 
+  { Somebody who listens for one type of event: a function of a script, an attribute such as onclick, or the browser
+    itself. }
   TEventListener = class(TGarbageCollected)
   public
     EventType: UnicodeString;
@@ -81,6 +83,9 @@ type
 
   TEventListenerProcedure = procedure(Listener: TEventListener; Event: TEvent) of object;
 
+  { Anything that events can be sent to: nodes, windows, requests, workers and so on. The first group of methods lets
+    the units above answer what only they know, for example what the parent of a node is; the answers here are those of
+    an object that stands alone. }
   TEventTarget = class(TScriptWrappable)
   private
     FListeners: array of TEventListener;
@@ -140,6 +145,8 @@ type
 
   TAbortProcedure = procedure(Signal: TAbortSignal) of object;
 
+  { Tells others that something is to be stopped. It takes away listeners, runs what others have asked for with
+    AddAlgorithm, and fires "abort". }
   TAbortSignal = class(TEventTarget)
   private
     FListening: array of record
@@ -167,6 +174,7 @@ type
     procedure RemoveAlgorithms(Owner: TGarbageCollected);
   end;
 
+  { Whoever has this one can abort; whoever has only its signal can listen. }
   TAbortController = class(TScriptWrappable)
   public
     Signal: TAbortSignal;
@@ -202,6 +210,7 @@ uses
 
 { --- TEvent --- }
 
+{ Events that the browser makes are trusted. Those of scripts lose that when they are made or dispatched. }
 constructor TEvent.Create(const AType: UnicodeString; ABubbles, ACancelable, AComposed: Boolean);
 begin
   if FInterface = 0 then
@@ -267,12 +276,14 @@ begin
   Result := FInterface;
 end;
 
+{ preventDefault(). It does nothing in a listener that has promised to be passive. }
 procedure TEvent.SetCanceled;
 begin
   if Cancelable and not IsInPassive then
     IsCanceled := True;
 end;
 
+{ For initEvent(), with which old scripts fill in an event that document.createEvent has made. }
 procedure TEvent.Initialize(const AType: UnicodeString; ABubbles, ACancelable: Boolean);
 begin
   IsInitialized := True;
@@ -381,6 +392,7 @@ end;
 
 { --- listeners --- }
 
+{ Remembers in the signal that this listener goes with it. }
 procedure RemoveWhenAborted(Signal: TAbortSignal; Target: TEventTarget; Listener: TEventListener);
 begin
   SetLength(Signal.FListening, Length(Signal.FListening) + 1);
@@ -388,6 +400,7 @@ begin
   Signal.FListening[High(Signal.FListening)].Listener := Listener;
 end;
 
+{ The same function for the same type and phase is only added once. }
 procedure TEventTarget.AddListener(const EventType: UnicodeString; Callback: TTagged; Capture, Once, HasPassive,
   Passive: Boolean; Signal: TAbortSignal);
 var
@@ -414,6 +427,8 @@ begin
   ListenersChanged(EventType);
 end;
 
+{ The mark IsRemoved is for a dispatch that is under way: it works on a copy of the list and must not call this one any
+  more. }
 procedure RemoveAt(Target: TEventTarget; Index: LongInt);
 var
   EventType: UnicodeString;
@@ -424,6 +439,7 @@ begin
   Target.ListenersChanged(EventType);
 end;
 
+{ The same for a listener whose place is not known. }
 procedure RemoveIt(Target: TEventTarget; Listener: TEventListener);
 var
   I: LongInt;
@@ -436,6 +452,7 @@ begin
     end;
 end;
 
+{ Whoever wants to remove a listener has to name the same function, type and phase as when adding it. }
 procedure TEventTarget.RemoveListener(const EventType: UnicodeString; Callback: TTagged; Capture: Boolean);
 var
   I: LongInt;
@@ -449,6 +466,7 @@ begin
     end;
 end;
 
+{ For the browser. These are found by HasListeners like all others. }
 procedure TEventTarget.Listen(const EventType: UnicodeString; Handler: TEventListenerProcedure; Capture: Boolean);
 var
   L: TEventListener;
@@ -491,6 +509,8 @@ begin
   Result := nil;
 end;
 
+{ The listener of an attribute keeps its place in the order when its value changes. It only gets a new one after it was
+  removed. }
 function ListenerForAttribute(Target: TEventTarget; const EventType: UnicodeString): TEventListener;
 begin
   Result := FindAttribute(Target, EventType);
@@ -503,6 +523,7 @@ begin
   Target.FListeners[High(Target.FListeners)] := Result;
 end;
 
+{ For element.onclick = value. Anything but an object removes the listener. }
 procedure TEventTarget.SetAttributeListener(const EventType: UnicodeString; Value: TTagged);
 var
   L: TEventListener;
@@ -521,6 +542,7 @@ begin
   ListenersChanged(EventType);
 end;
 
+{ For onclick="..." in the document. The text is only compiled when it is needed, because most are never called. }
 procedure TEventTarget.SetLazyListener(const EventType, Source: UnicodeString);
 var
   L: TEventListener;
@@ -567,6 +589,7 @@ begin
   Result := False;
 end;
 
+{ If there is one, scrolling has to wait for it. }
 function TEventTarget.HasBlockingListenersOnPath(const EventType: UnicodeString): Boolean;
 var
   T: TEventTarget;
@@ -583,6 +606,7 @@ begin
   Result := False;
 end;
 
+{ Lets the browser spare itself the making of events that nobody hears, for example for movements. }
 function TEventTarget.HasListenersOnPath(const EventType: UnicodeString): Boolean;
 var
   T: TEventTarget;
@@ -599,7 +623,7 @@ end;
 
 { --- the way --- }
 
-{ onerror of a window, and onbeforeunload, are called in another way and say in another way what they want }
+{ Calls the function of an attribute. Besides being called it can answer: return false cancels the event. }
 procedure CallAttribute(Listener: TEventListener; Function_: TTagged; Event: TEvent; Realm: TRealm);
 var
   Value, This: TTagged;
@@ -621,6 +645,7 @@ begin
     Exit;
   This := Realm.Wrap(Event.CurrentTarget);
   IsError := (Event.EventType = 'error') and (Event.IdlInterface = iErrorEvent) and Event.CurrentTarget.IsWindow;
+  { window.onerror gets the message and the place as five arguments, and cancels with true. }
   if IsError then
   begin
     for I := 0 to 4 do
@@ -657,7 +682,7 @@ begin
     Event.SetCanceled;
 end;
 
-{ whether there was one }
+{ Calls all that listen at the current target in one phase, in the order in which they were added. }
 function CallListeners(Event: TEvent; const EventType: UnicodeString; IsCapturing, IsInShadowTree: Boolean): Boolean;
 var
   List: array of TEventListener;
@@ -668,6 +693,7 @@ var
   IsWindowEvent: Boolean;
 begin
   Result := False;
+  { A listener may add or remove others. New ones are not called for this event, so we work on a copy. }
   List := Copy(Event.CurrentTarget.FListeners);
   for L in List do
   begin
@@ -676,8 +702,10 @@ begin
     Result := True;
     if L.Capture <> IsCapturing then
       Continue;
+    { Removed before the call, so that a new event of this type within it does not call it again. }
     if L.Once then
       RemoveIt(Event.CurrentTarget, L);
+    { One of the browser. }
     if Assigned(L.Handler) then
     begin
       L.Handler(L, Event);
@@ -691,9 +719,11 @@ begin
     Function_ := CallbackOf(Event.CurrentTarget, L);
     if Function_ = 0 then
       Continue;
+    { The function can come from another page, for example from that of a frame. Errors are reported there. }
     Home := RealmOfValue(Function_);
     if Home = nil then
       Home := Realm;
+    { window.event, which shows nothing of what happens in shadow trees. }
     IsWindowEvent := not IsInShadowTree;
     Before := Home.CurrentEvent;
     if IsWindowEvent then
@@ -719,12 +749,14 @@ begin
   end;
 end;
 
+{ One stop on the way. If nobody listens there, the old name with "webkit" is tried for those events that have one. }
 procedure Invoke(Event: TEvent; Index: LongInt; IsCapturing: Boolean);
 var
   I: LongInt;
   Other, Name: UnicodeString;
 begin
   I := Index;
+  { The nearest entry before this one that says what is shown as target. }
   while (I > 0) and (Event.Path[I].Shown = nil) do
     Dec(I);
   Event.Target := Event.Path[I].Shown;
@@ -753,6 +785,7 @@ begin
   Event.EventType := Name;
 end;
 
+{ Adds a stop to the way. }
 procedure Append(Event: TEvent; Target, Shown, Related: TEventTarget; IsSlotInClosedTree: Boolean);
 var
   N: LongInt;
@@ -767,6 +800,9 @@ begin
   Event.Path[N].IsClosedRoot := Target.IsClosedRoot;
 end;
 
+{ "To dispatch" of the DOM standard. First the way is found, from the target up to the window. Then the event goes down
+  on it (capturing), and up again (bubbling). At last what it does by itself is done, for example following a link,
+  unless somebody has cancelled it. }
 function TEventTarget.DispatchEvent(Event: TEvent; Override_: TEventTarget): Boolean;
 var
   Activation, Related, Parent, Target_: TEventTarget;
@@ -786,6 +822,8 @@ begin
   Activation := nil;
   Clears := False;
   Target_ := Self;
+  { An event that comes from and goes to the same place, seen from outside of a shadow tree, is not sent: nothing has
+    happened there. }
   Related := nil;
   if Event.RelatedTarget <> nil then
     Related := Event.RelatedTarget.Retargeted(Self);
@@ -798,6 +836,8 @@ begin
     WasSlotted := IsSlotted;
     SlotInClosed := False;
     Parent := EventParent(Event);
+    { Each further stop. At the root of a shadow tree the target changes: outside, the host is shown in place of what is
+      within. }
     while Parent <> nil do
     begin
       if IsPress and StopsPresses(Parent) then
@@ -829,9 +869,12 @@ begin
     I := High(Event.Path);
     while Event.Path[I].Shown = nil do
       Dec(I);
+    { If the last target is in a shadow tree, nothing of it may be left in the event after this. }
     Clears := Event.Path[I].Shown.IsInShadow or ((Event.Path[I].Related <> nil) and Event.Path[I].Related.IsInShadow);
+    { A checkbox changes before the listeners are called, and back if the event gets cancelled. }
     if Activation <> nil then
       Activation.PreActivation(Event);
+    { Down from the window. }
     for I := High(Event.Path) downto 0 do
     begin
       if Event.Path[I].Shown <> nil then
@@ -840,6 +883,7 @@ begin
         Event.Phase := kCapturingPhase;
       Invoke(Event, I, True);
     end;
+    { And up again. Stops where the event is "at its target" are called even if it does not bubble. }
     for I := 0 to High(Event.Path) do
     begin
       if Event.Path[I].Shown <> nil then
@@ -913,6 +957,7 @@ begin
   Result := iAbortSignal;
 end;
 
+{ P is run when the signal is aborted. Owner is kept alive for that long and can take it back. }
 procedure TAbortSignal.AddAlgorithm(Owner: TGarbageCollected; P: TAbortProcedure);
 begin
   SetLength(OnAbort, Length(OnAbort) + 1);
@@ -921,6 +966,7 @@ begin
   Owners[High(Owners)] := Owner;
 end;
 
+{ For an owner that has finished and does not care any more. }
 procedure TAbortSignal.RemoveAlgorithms(Owner: TGarbageCollected);
 var
   I, Count: LongInt;
@@ -940,6 +986,7 @@ begin
   SetLength(OnAbort, Count);
 end;
 
+{ For AbortSignal.any. If one is aborted already, the new one begins like that. }
 function AnySignal(Realm: TRealm; const Sources: array of TAbortSignal): TAbortSignal;
 var
   Source: TAbortSignal;
@@ -958,6 +1005,7 @@ begin
       Result.Follow(Source);
 end;
 
+{ First all that depend on this one are marked, and only then is anybody told. So everybody sees the same state. }
 procedure TAbortSignal.Abort(Why: TTagged);
 var
   Wanted: array of TAbortSignal;
@@ -1001,6 +1049,8 @@ begin
     Run(S);
 end;
 
+{ A signal that itself follows others is replaced by those. So there is never more than one step between a source and
+  those that depend on it. }
 procedure TAbortSignal.Follow(Source: TAbortSignal);
 var
   S: TAbortSignal;
@@ -1039,6 +1089,7 @@ end;
 
 { --- what scripts call --- }
 
+{ new Event(type, dictionary), for all interfaces. The dictionary itself is kept, as the attributes are its fields. }
 procedure ConstructEvent(C: TCall);
 var
   E: TEvent;
@@ -1056,6 +1107,7 @@ begin
     if C.Interface_ <> iEvent then
       E.Fields := P^;
     { of a page: what it is in }
+    { The object of the script is not needed any more. It could keep a whole page alive. }
     E.Fields.Value := UndefinedValue;
     P := P.Field('relatedTarget');
     if (P <> nil) and (P.Obj <> nil) then
@@ -1067,7 +1119,7 @@ begin
   C.Return(E);
 end;
 
-{ an attribute that is a field of the dictionary }
+{ If the dictionary does not have the field, the answer is the empty value of its type. }
 procedure EventField(C: TCall);
 var
   P: PIdlValue;
@@ -1104,6 +1156,7 @@ procedure EventStop(C: TCall); begin TEvent(C.This).IsPropagationStopped := True
 procedure EventPreventDefault(C: TCall); begin TEvent(C.This).SetCanceled; end;
 procedure CustomEventDetail(C: TCall); begin C.ReturnValue(TEvent(C.This).Detail); end;
 
+{ event.returnValue = false is an old way to say preventDefault(). true does nothing. }
 procedure EventSetReturnValue(C: TCall);
 begin
   if not C.Flag(0) then
@@ -1122,6 +1175,7 @@ begin
   TEvent(C.This).IsImmediatelyStopped := True;
 end;
 
+{ Nothing happens while the event is on its way. }
 procedure EventInit(C: TCall);
 var
   E: TEvent;
@@ -1183,9 +1237,11 @@ begin
   InitFields(C, ['data', 'origin', 'lastEventId', 'source', 'ports']);
 end;
 
+{ x and y are other names for clientX and clientY. }
 procedure MouseEventX(C: TCall); begin C.ReturnNumber(TEvent(C.This).Fields.FieldNumber('clientX')); end;
 procedure MouseEventY(C: TCall); begin C.ReturnNumber(TEvent(C.This).Fields.FieldNumber('clientY')); end;
 
+{ Which key or button it was: for a mouse 1, 2 and 3, and not 0, 1 and 2 as in button. }
 procedure UIEventWhich(C: TCall);
 var
   E: TEvent;
@@ -1205,6 +1261,7 @@ begin
     C.ReturnInt(0);
 end;
 
+{ getModifierState('Shift') and so on. }
 procedure ModifierState(C: TCall);
 var
   E: TEvent;
@@ -1224,7 +1281,7 @@ begin
     C.ReturnFlag(E.Fields.FieldFlag(PAnsiChar('modifier' + AnsiString(C.Text(0)))));
 end;
 
-{ from First in this direction, all that the current target may know of. Up and down are the ends of the page }
+{ Level counts how deep we are in closed shadow trees, compared with the current target. What is deeper is not shown. }
 procedure WalkPath(E: TEvent; First, Step, Level: LongInt; var List: TScriptWrappables);
 var
   Hidden, Limit: LongInt;
@@ -1258,6 +1315,7 @@ begin
   end;
 end;
 
+{ composedPath(): the way of the event, without what the current target is not allowed to see. }
 procedure EventComposedPath(C: TCall);
 var
   E: TEvent;
@@ -1272,6 +1330,7 @@ begin
     Exit;
   end;
   Insert(TScriptWrappable(E.CurrentTarget), List, 0);
+  { How deep in closed trees is the current target? }
   Level := 0;
   I := High(E.Path);
   while I > 0 do
@@ -1327,6 +1386,7 @@ begin
   Result := C.Flag(2);
 end;
 
+{ A callback that is null is no error; it adds nothing. }
 procedure AddEventListener(C: TCall);
 var
   Options: PIdlValue;
@@ -1355,6 +1415,7 @@ begin
     TEventTarget(C.This).RemoveListener(C.Text(0), C.Value(1), CaptureOf(C));
 end;
 
+{ dispatchEvent(event). It gives false if somebody has cancelled it. }
 procedure DispatchFromScript(C: TCall);
 var
   E: TEvent;
@@ -1372,6 +1433,7 @@ begin
   C.ReturnFlag(TEventTarget(C.This).DispatchEvent(E));
 end;
 
+{ All attributes on... share this. The name of the event is that of the attribute without "on". }
 procedure HandlerGet(C: TCall);
 var
   Target: TEventTarget;
@@ -1385,6 +1447,7 @@ begin
     C.ReturnValue(Target.AttributeListener(UnicodeString(C.Member.Name + 2)));
 end;
 
+{ A null, or a target that is not there any more, is ignored. }
 procedure HandlerSet(C: TCall);
 var
   Target: TEventTarget;
@@ -1408,6 +1471,7 @@ begin
     C.ThrowValue(TAbortSignal(C.This).Reason);
 end;
 
+{ AbortSignal.abort(reason): one that is aborted from the beginning. }
 procedure SignalAbort(C: TCall);
 var
   S: TAbortSignal;
@@ -1428,6 +1492,7 @@ begin
   C.Return(AnySignal(C.Realm, Sources));
 end;
 
+{ new DOMException(message, name). Only the names from the old days have a number. }
 procedure ExceptionConstructor(C: TCall);
 var
   E: TDOMException;

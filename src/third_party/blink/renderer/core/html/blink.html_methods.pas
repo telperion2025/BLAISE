@@ -34,6 +34,7 @@ var
 procedure FollowLink(Element: TElement; const Address: UnicodeString; Event: TEvent);
 { can somebody write into it? }
 function IsContentEditable(Element: TElement): Boolean;
+{ Says what stands behind all the members in this unit. }
 procedure RegisterHTMLMethods;
 
 implementation
@@ -51,6 +52,7 @@ type
     Value, OfAttribute: UnicodeString;
   end;
 
+{ The element whose member is called. }
 function El(C: TCall): TElement; inline;
 begin
   Result := TElement(C.This);
@@ -68,6 +70,7 @@ end;
 
 { --- every element --- }
 
+{ The nearest element that says something decides. Without any, pages are translated. }
 procedure GetTranslate(C: TCall);
 var
   E: TElement;
@@ -98,6 +101,7 @@ const
 
 procedure SetTranslate(C: TCall); begin SetText(El(C), kTranslateAttr, kYesNo[C.Flag(0)]); end;
 
+{ Only the three known words are shown. }
 procedure GetDir(C: TCall);
 var
   S: UnicodeString;
@@ -110,6 +114,7 @@ end;
 
 procedure SetDir(C: TCall); begin SetText(El(C), kDirAttr, C.Text(0)); end;
 
+{ hidden is a flag or the text "until-found", and so the kinds of both have to be told apart. }
 procedure GetHidden(C: TCall);
 begin
   if HasAttr(El(C), kHiddenAttr) and EqualIgnoringAsciiCase(Attr(El(C), kHiddenAttr), 'until-found') then
@@ -118,6 +123,7 @@ begin
     C.ReturnFlag(HasAttr(El(C), kHiddenAttr));
 end;
 
+{ As the standard says: numbers and texts count as true unless they are 0, NaN or empty. }
 procedure SetHidden(C: TCall);
 var
   IsHidden: Boolean;
@@ -138,6 +144,7 @@ begin
   SetBooleanAttribute(El(C), kHiddenAttr, IsHidden);
 end;
 
+{ Pictures and links can be dragged unless they say otherwise. }
 procedure GetDraggable(C: TCall);
 var
   S: UnicodeString;
@@ -153,6 +160,7 @@ end;
 
 procedure SetDraggable(C: TCall); begin SetText(El(C), kDraggableAttr, kTrueFalse[C.Flag(0)]); end;
 
+{ Like translate, this comes from the nearest element that says something. }
 procedure GetSpellcheck(C: TCall);
 var
   E: TElement;
@@ -179,6 +187,7 @@ end;
 
 procedure SetSpellcheck(C: TCall); begin SetText(El(C), kSpellcheckAttr, kTrueFalse[C.Flag(0)]); end;
 
+{ Everything but "false" means yes. }
 procedure GetWritingSuggestions(C: TCall);
 var
   E: TElement;
@@ -198,6 +207,7 @@ end;
 
 procedure SetWritingSuggestions(C: TCall); begin SetText(El(C), kWritingsuggestionsAttr, C.Text(0)); end;
 
+{ A control asks its form if it says nothing itself. }
 procedure GetAutocapitalize(C: TCall);
 var
   E: TElement;
@@ -233,6 +243,7 @@ begin
     Result := '';
 end;
 
+{ The nearest element with contenteditable decides, and at last the document as a whole. }
 function IsContentEditable(Element: TElement): Boolean;
 var
   S: UnicodeString;
@@ -271,8 +282,10 @@ begin
       ''') is not one of ''true'', ''false'', ''plaintext-only'', or ''inherit''.');
 end;
 
+{ Unlike contentEditable this one also knows what the elements around it say. }
 procedure GetIsContentEditable(C: TCall); begin C.ReturnFlag(IsContentEditable(El(C))); end;
 
+{ document.designMode = "on" makes the whole page one that can be written into. }
 procedure GetDesignMode(C: TCall);
 const
   kOnOff: array[Boolean] of UnicodeString = ('off', 'on');
@@ -288,6 +301,7 @@ begin
     TDocument(C.This).IsDesignMode := False;
 end;
 
+{ The text as it is seen needs the layout, which is not known in this unit. }
 procedure GetInnerText(C: TCall);
 begin
   if Assigned(InnerTextOf) then
@@ -343,6 +357,7 @@ begin
   Next.Remove;
 end;
 
+{ Replaces the element itself by text. Texts beside it are joined with the new one. }
 procedure SetOuterText(C: TCall);
 var
   Parent: TContainerNode;
@@ -367,6 +382,7 @@ begin
     MergeWithNext(TText(Previous));
 end;
 
+{ The object is made once, and looks at the attributes when it is asked. }
 procedure GetDataset(C: TCall);
 begin
   if El(C).Parts['dataset'] = nil then
@@ -374,6 +390,8 @@ begin
   C.Return(El(C).Parts['dataset']);
 end;
 
+{ A new value of the attribute also sets what scripts see. But when the page empties the attribute to hide it, that is
+  kept elsewhere. }
 function NonceOf(E: TElement): TNonce;
 begin
   Result := TNonce(E.Parts['nonce']);
@@ -394,6 +412,7 @@ procedure SetNonce(C: TCall); begin NonceOf(El(C)).Value := C.Text(0); end;
 
 { --- links --- }
 
+{ Without an address it is not a link. }
 function THTMLAnchorElement.HasActivationBehavior: Boolean;
 begin
   Result := IsLink;
@@ -436,6 +455,7 @@ begin
   end;
 end;
 
+{ A target can name another frame or a new window. With download nothing happens here, since files are not saved yet. }
 procedure FollowLink(Element: TElement; const Address: UnicodeString; Event: TEvent);
 var
   W: TDOMWindow;
@@ -457,6 +477,7 @@ end;
 procedure GetHref(C: TCall); begin C.ReturnText(UrlAttribute(El(C), kHrefAttr)); end;
 procedure SetHref(C: TCall); begin SetText(El(C), kHrefAttr, C.Text(0)); end;
 
+{ Which part of the address the called member is about. }
 function PartOf(C: TCall): TUrlPart;
 begin
   case C.Member.Code of
@@ -474,6 +495,7 @@ begin
   end;
 end;
 
+{ False if there is no address or if it makes no sense. }
 function LinkUrl(E: TElement; out Url: TGURL): Boolean;
 begin
   Url := Default(TGURL);
@@ -483,6 +505,7 @@ begin
   Result := Result and Url.IsValid;
 end;
 
+{ Without an address protocol is ":", and all others are empty. }
 procedure GetLinkPart(C: TCall);
 var
   Url: TGURL;
@@ -495,6 +518,7 @@ begin
     C.ReturnText('');
 end;
 
+{ Changes one part and writes the whole address back into the attribute. }
 procedure SetLinkPart(C: TCall);
 var
   Url, Changed: TGURL;
@@ -507,11 +531,13 @@ procedure GetOwnTexts(C: TCall); begin C.ReturnText(El(C).TextContent); end;
 procedure SetWholeText(C: TCall); begin El(C).SetTextContent(C.Text(0)); end;
 procedure GetTitleText(C: TCall); begin C.ReturnText(El(C).OwnText); end;
 
+{ The words that relList.supports() knows, here for a and form. }
 function IsKnownRel(const Token: UnicodeString): Boolean;
 begin
   Result := (Token = 'noreferrer') or (Token = 'noopener') or (Token = 'opener');
 end;
 
+{ The same for link. }
 function IsKnownLinkRel(const Token: UnicodeString): Boolean;
 const
   kRels: array[0..14] of UnicodeString = ('stylesheet', 'preload', 'prefetch', 'preconnect', 'dns-prefetch', 'icon',
@@ -526,6 +552,7 @@ begin
   Result := False;
 end;
 
+{ And for the attribute sandbox of frames. }
 function IsKnownSandbox(const Token: UnicodeString): Boolean;
 const
   kTokens: array[0..13] of UnicodeString = ('allow-downloads', 'allow-forms', 'allow-modals', 'allow-orientation-lock',
@@ -546,6 +573,7 @@ begin
   Result := Token = 'render';
 end;
 
+{ relList, sandbox, sizes and blocking: lists of words that change the attribute when they are changed. }
 procedure GetTokens(C: TCall);
 var
   L: TDOMTokenList;
@@ -575,6 +603,7 @@ begin
   C.Return(L);
 end;
 
+{ element.relList = "a b" sets the attribute. }
 procedure SetTokens(C: TCall);
 begin
   if C.Member.Name = 'sandbox' then
@@ -635,6 +664,7 @@ begin
   Result := TElement(Node).HTMLTag = kAreaTag;
 end;
 
+{ The areas of a map. }
 procedure GetAreas(C: TCall);
 begin
   C.Return(LiveListOf(El(C), 'areas', iHTMLCollection, IsArea));
@@ -647,6 +677,7 @@ procedure SetListStart(C: TCall); begin SetInt(El(C), kStartAttr, C.Int(0)); end
 
 { --- marquee --- }
 
+{ The numbers are those that Internet Explorer had. }
 procedure GetMarquee(C: TCall);
 begin
   case C.Member.Code of
@@ -674,10 +705,12 @@ begin
   end;
 end;
 
+{ start() and stop() of a marquee, which does not move here. }
 procedure Nothing(C: TCall); begin end;
 
 { --- tables --- }
 
+{ The first child with this tag, or nil. }
 function ChildWith(Parent: TNode; Tag: THTMLTag): TElement;
 var
   N: TNode;
@@ -692,6 +725,7 @@ begin
   Result := nil;
 end;
 
+{ caption, tHead and tFoot have the same methods, so the part is taken from the name of the method. }
 function TagOfMember(C: TCall): THTMLTag;
 var
   S: AnsiString;
@@ -714,6 +748,7 @@ begin
     Result := Result.NextSibling;
 end;
 
+{ Puts a caption, head or foot in its place: the caption first, the foot last. }
 procedure PutPart(C: TCall; Table: TElement; Tag: THTMLTag; New: TElement);
 var
   Error: TInsertionError;
@@ -742,6 +777,7 @@ end;
 
 procedure GetTablePart(C: TCall); begin C.Return(ChildWith(El(C), TagOfMember(C))); end;
 
+{ The old part goes, and the new one comes. An element of another kind is an error. }
 procedure SetTablePart(C: TCall);
 var
   Tag: THTMLTag;
@@ -758,6 +794,7 @@ begin
     PutPart(C, El(C), Tag, TElement(C.Obj(0)));
 end;
 
+{ Gives the part that is there already, if there is one. }
 procedure CreateTablePart(C: TCall);
 var
   Tag: THTMLTag;
@@ -780,6 +817,7 @@ begin
   Result := TElement(N);
 end;
 
+{ A new tbody behind the last one. }
 procedure CreateBody(C: TCall);
 var
   E, Last: TElement;
@@ -794,6 +832,7 @@ begin
   C.Return(E);
 end;
 
+{ Rows that stand directly in the table count as part of the bodies. }
 procedure AddRowsIn(Parent: TNode; var Nodes: TNodes; Section: THTMLTag);
 var
   N, Row: TNode;
@@ -824,6 +863,7 @@ begin
   end;
 end;
 
+{ rows of a table: first those of the head, then those of the bodies, then those of the foot, wherever these stand. }
 procedure CollectRows(List: TLiveList; var Nodes: TNodes);
 begin
   AddRowsIn(List.Root, Nodes, kTheadTag);
@@ -846,7 +886,7 @@ begin
   Result := (Node is TElement) and (TElement(Node).HTMLTag in [kTdTag, kThTag]);
 end;
 
-{ of a table, or a part of one }
+{ A list that is always up to date. }
 function RowsOf(E: TElement): TLiveList;
 begin
   Result := LiveListOf(E, 'rows', iHTMLCollection, IsRow, True);
@@ -863,6 +903,7 @@ procedure GetRows(C: TCall); begin C.Return(RowsOf(El(C))); end;
 procedure GetBodies(C: TCall); begin C.Return(LiveListOf(El(C), 'tBodies', iHTMLCollection, IsBody, True)); end;
 procedure GetCells(C: TCall); begin C.Return(CellsOf(El(C))); end;
 
+{ Throws if the index is not in the range. }
 function FitsIn(C: TCall; Lowest, Highest: LongInt): Boolean;
 begin
   Result := (C.Int(0) >= Lowest) and (C.Int(0) <= Highest);
@@ -910,6 +951,7 @@ begin
   C.Return(Row);
 end;
 
+{ -1 means the last one. With an empty list that does nothing. }
 procedure DeleteFrom(C: TCall; L: TLiveList);
 var
   Index: LongInt;
@@ -926,6 +968,7 @@ end;
 procedure DeleteRow(C: TCall); begin DeleteFrom(C, RowsOf(El(C))); end;
 procedure DeleteCell(C: TCall); begin DeleteFrom(C, CellsOf(El(C))); end;
 
+{ -1 or the number of cells means the end. }
 procedure InsertCell(C: TCall);
 var
   L: TLiveList;
@@ -951,6 +994,7 @@ begin
   Result := -1;
 end;
 
+{ rowIndex counts within the table, sectionRowIndex within the part of it. }
 procedure GetRowIndex(C: TCall);
 var
   P: TElement;
@@ -976,6 +1020,7 @@ begin
     C.ReturnInt(-1);
 end;
 
+{ colSpan, rowSpan and span, which have a lowest and a highest value. }
 procedure GetSpan(C: TCall);
 var
   N, Lowest, Highest: LongInt;

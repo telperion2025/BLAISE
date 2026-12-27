@@ -29,6 +29,7 @@ procedure ScrollIntoView(Element: TElement; const Block, InLine_: UnicodeString)
 procedure ScrollWindowTo(Window: TDOMWindow; X, Y: Double);
 procedure ScrollElementTo(Element: TElement; X, Y: Double);
 
+{ Says what stands behind the members, and connects the checks before each frame. }
 procedure RegisterElementGeometry;
 
 implementation
@@ -46,6 +47,7 @@ uses
 type
   Kw = TCSSValueID;
 
+  { What matchMedia() gives: a query that can be asked again and again, and that tells when its answer changes. }
   TMediaQueryList = class(TEventTarget)
   public
     Window: TDOMWindow;
@@ -67,6 +69,7 @@ type
 
 { --- boxes --- }
 
+{ Every question about a place makes the layout new if something has changed. }
 function BoxOf(Element: TElement): TLayoutObject;
 begin
   if not Element.IsConnected or (LaidOut(Element) = nil) then Result := nil else Result := LayoutObjectOf(Element);
@@ -88,6 +91,7 @@ begin
   Result := Piece.Fragment;
 end;
 
+{ Without a box, or with visibility: hidden, it cannot have the focus. }
 function IsFocusableByStyle(Element: TElement): Boolean;
 var
   Box: TLayoutObject;
@@ -96,6 +100,8 @@ begin
   Result := (Box <> nil) and (Box.Style.Visibility = Kw.kVisible);
 end;
 
+{ An element with several boxes, such as text over some lines, gets the rectangle around all of them. Without a box all
+  is 0. }
 function BoundingClientRect(Element: TElement): TRectF;
 var
   Box: TLayoutObject;
@@ -114,6 +120,7 @@ begin
   C.Return(TDOMRect.Create(BoundingClientRect(El(C))));
 end;
 
+{ One rectangle for each box. }
 procedure GetClientRects(C: TCall);
 var
   Rects: TDOMRectList;
@@ -139,7 +146,8 @@ begin
   Result := Box.Style.Position <> Kw.kStatic;
 end;
 
-{ from which offsetTop and offsetLeft count }
+{ The nearest element around it that is positioned; or the body; or for elements that are not positioned a cell or a
+  table. Elements in shadow trees that Element may not know of are passed over. }
 function OffsetParentOf(Element: TElement): TElement;
 var
   Box, Around: TLayoutObject;
@@ -148,6 +156,7 @@ begin
   Result := nil;
   Box := BoxOf(Element);
   if (Box = nil) or Box.IsDocumentElement or Box.IsBody then Exit;
+  { What stands still in the window has none. }
   if (Box.Style.Position = Kw.kFixed) and (Box.Container is TLayoutView) then Exit;
   Node := nil;
   Around := Box.Parent;
@@ -175,7 +184,7 @@ begin
   C.Return(OffsetParentOf(El(C)));
 end;
 
-{ of the corner of Element from the padding box of its offset parent }
+{ False if the element has no box. }
 function OffsetOf(Element: TElement; out Place: TPhysicalRect): Boolean;
 var
   Page: TPageLayout;
@@ -223,11 +232,14 @@ begin
   Result := Value / Box.Style.EffectiveZoom;
 end;
 
+{ Half is rounded up, also below zero. }
 function Rounded(Value: Double): Int64;
 begin
   Result := Floor(Value + 0.5);
 end;
 
+{ offsetTop, offsetLeft, offsetWidth and offsetHeight are whole numbers: pixels as they are on the screen, taken back to
+  what they would be without zoom. }
 procedure GetOffset(C: TCall);
 var
   Place: TPhysicalRect;
@@ -252,6 +264,7 @@ end;
 
 { --- client sizes and scrolling --- }
 
+{ Which element stands for the page as a whole when it is scrolled: in quirks mode that is the body. }
 function ScrollingElementOf(Document: TDocument): TElement;
 var
   Body, Html: TElement;
@@ -275,7 +288,7 @@ begin
   C.Return(ScrollingElementOf(TDocument(C.This)));
 end;
 
-{ clientWidth and clientHeight of it are those of the window }
+{ The root element, or the body in quirks mode. }
 function IsViewportElement(Element: TElement): Boolean;
 var
   Document: TDocument;
@@ -284,6 +297,7 @@ begin
   if Document.InQuirksMode then Result := Element = Document.Body else Result := Element = Document.DocumentElement;
 end;
 
+{ Border and size within the border. Inline boxes have none. }
 procedure GetClient(C: TCall);
 var
   Page: TPageLayout;
@@ -310,6 +324,7 @@ begin
   end;
   IsTable := Fragment.IsTable;
   Size := Fragment.Size;
+  { The border of a table belongs to its cells. }
   if not IsTable then
   begin
     Size.Width := Size.Width - Fragment.Border.Left - Fragment.Border.Right;
@@ -325,6 +340,7 @@ begin
   C.ReturnInt(Rounded(Unzoomed(Value, Fragment.LayoutObject)));
 end;
 
+{ How large the content is, also what one has to scroll to. It is never smaller than the box. }
 procedure GetScrollSize(C: TCall);
 var
   Page: TPageLayout;
@@ -335,6 +351,7 @@ var
   Client, Value: TLayoutUnit;
 begin
   IsWidth := C.Member.Code = Element_scrollWidth;
+  { For the whole page. }
   if ScrollingElementOf(El(C).GetDocument) = El(C) then
   begin
     Page := LaidOut(El(C));
@@ -358,6 +375,7 @@ begin
   if IsWidth then
   begin
     Client := Fragment.Size.Width - Fragment.Border.Left - Fragment.Border.Right;
+    { Where lines go from right to left the content grows to the left. }
     if HasLeftOverflow(Fragment) then Value := Fragment.Size.Width - Fragment.Border.Right - Whole.Left
     else Value := Whole.Right - Fragment.Border.Left;
   end
@@ -384,17 +402,20 @@ begin
   FireBeforeFrame(Window, Target, TEvent.Create('scrollend', IsDocument));
 end;
 
+{ Events only come if it has really moved. }
 procedure ScrollWindowTo(Window: TDOMWindow; X, Y: Double);
 begin
   if Window.Document = nil then Exit;
   if ScrollNodeTo(Window.Document, X, Y) then TellScrolled(Window.Document);
 end;
 
+{ The same for an element. }
 procedure ScrollElementTo(Element: TElement; X, Y: Double);
 begin
   if ScrollNodeTo(Element, X, Y) then TellScrolled(Element);
 end;
 
+{ NaN and infinity count as 0. }
 function Finite(Value: Double): Double;
 begin
   if IsNan(Value) or IsInfinite(Value) then Result := 0 else Result := Value;
@@ -408,6 +429,7 @@ begin
   if ScrollBoxOf(Element) = nil then Result := nil else Result := Element;
 end;
 
+{ scrollTop and scrollLeft. }
 procedure GetScroll(C: TCall);
 var
   Node: TNode;
@@ -418,6 +440,7 @@ begin
   else C.ReturnNumber(ScrollPositionOf(Node).X);
 end;
 
+{ The other coordinate stays as it is. }
 procedure SetScroll(C: TCall);
 var
   Node: TNode;
@@ -430,7 +453,7 @@ begin
   if ScrollNodeTo(Node, Now.X, Now.Y) then TellScrolled(Node);
 end;
 
-{ where to, from the arguments of scrollTo and scrollBy }
+{ Two numbers, or an object with left and top. What is not said stays. }
 function TargetOf(C: TCall; const Now: TPointF; IsBy: Boolean): TPointF;
 
   procedure Take(IsThere: Boolean; Value: Double; var Coordinate: Single);
@@ -453,6 +476,7 @@ begin
   end;
 end;
 
+{ Since not long ago all these methods give a promise for the end of the scrolling, and here that is at once. }
 procedure ReturnScrolled(C: TCall);
 var
   Promise, Answer: TTagged;
@@ -464,6 +488,7 @@ begin
   C.ReturnValue(Promise);
 end;
 
+{ scroll, scrollTo and scrollBy of an element. }
 procedure ScrollElement(C: TCall);
 var
   Node: TNode;
@@ -478,6 +503,7 @@ begin
   ReturnScrolled(C);
 end;
 
+{ And those of a window. }
 procedure ScrollWindow(C: TCall);
 var
   Window: TDOMWindow;
@@ -492,9 +518,12 @@ begin
   ReturnScrolled(C);
 end;
 
+{ From the inside to the outside, every box around the element that can scroll does so. }
 procedure ScrollIntoView(Element: TElement; const Block, InLine_: UnicodeString);
 
   { how far something from First to Last must go to be from Low to High as Where says }
+  { "nearest" moves as little as possible, and not at all if everything is to be seen, or if it is larger than the box
+    and fills it. }
   function Way(const Where: UnicodeString; First, Last, Low_, High_: Double): Double;
   begin
     if Where = 'start' then Result := First - Low_
@@ -549,6 +578,7 @@ begin
     if ScrollNodeTo(Node, Now.X + X, Now.Y + Y) then
     begin
       TellScrolled(Node);
+      { The next box needs to know where the element is now. }
       Page.UpdateLayout;
     end;
   until Around is TLayoutView;
@@ -558,6 +588,7 @@ begin
   if Owner <> nil then ScrollIntoView(Owner, 'nearest', 'nearest');
 end;
 
+{ The argument can be a flag from the old days: true is the upper edge, false the lower one. }
 procedure ScrollElementIntoView(C: TCall);
 var
   Block, InLine_: UnicodeString;
@@ -580,12 +611,14 @@ begin
   ReturnScrolled(C);
 end;
 
+{ scrollIntoViewIfNeeded, which only Chromium and Safari have. }
 procedure ScrollIfNeeded(C: TCall);
 begin
   if C.Has(0) and not C.Flag(0) then ScrollIntoView(El(C), 'nearest', 'nearest')
   else ScrollIntoView(El(C), 'center', 'center');
 end;
 
+{ Is there a box? And if the script wants to know that too: is it visible, and not transparent? }
 procedure CheckVisibility(C: TCall);
 var
   Box: TLayoutObject;
@@ -622,7 +655,8 @@ end;
 
 { --- hit tests --- }
 
-{ all at that point, the uppermost first }
+{ Text belongs to its element, and what CSS adds (::before) to the one that it stands in. The root element is always the
+  last. }
 function ElementsAt(Document: TDocument; X, Y: Double): TArray<TElement>;
 var
   Page: TPageLayout;
@@ -692,6 +726,7 @@ begin
   C.Return(ElementFromPoint(TNode(C.This), C.Number(0), C.Number(1)));
 end;
 
+{ Several may be seen as the same one from outside of a shadow tree. Each comes once. }
 procedure GetElementsFromPoint(C: TCall);
 var
   Elements: TArray<TElement>;
@@ -722,6 +757,7 @@ begin
   Result := TDOMWindow(C.This);
 end;
 
+{ A window that is not shown has no size. }
 procedure GetInnerSize(C: TCall);
 var
   Size: TSize;
@@ -741,6 +777,7 @@ begin
   else C.ReturnNumber(Now.Y);
 end;
 
+{ Pages cannot move windows here. }
 procedure DoNothing(C: TCall);
 begin
 end;
@@ -750,6 +787,7 @@ begin
   C.Return(PartOf(Win(C), iVisualViewport));
 end;
 
+{ visualViewport differs from the window only when one zooms with two fingers, which cannot be done here. }
 procedure GetViewportValue(C: TCall);
 var
   Window: TDOMWindow;
@@ -775,6 +813,7 @@ begin
   end;
 end;
 
+{ The second argument can name a pseudo element. One that is not known gives an object without values. }
 procedure GetComputedStyle(C: TCall);
 var
   PseudoId: TPseudoId;
@@ -817,6 +856,7 @@ begin
   Result := Window.Realm;
 end;
 
+{ With the size and the settings of now. }
 function TMediaQueryList.Matches: Boolean;
 var
   Evaluator: TMediaQueryEvaluator;
@@ -831,6 +871,7 @@ begin
   Evaluator.Free;
 end;
 
+{ The window keeps the list alive, since somebody could wait for its event. }
 procedure MatchMedia(C: TCall);
 var
   List: TMediaQueryList;
@@ -854,6 +895,7 @@ end;
 procedure GetMedia(C: TCall); begin C.ReturnText(TMediaQueryList(C.This).Queries.MediaText); end;
 procedure GetMatches(C: TCall); begin C.ReturnFlag(TMediaQueryList(C.This).Matches); end;
 
+{ An old name for addEventListener with "change". }
 procedure AddMediaListener(C: TCall);
 begin
   if not C.IsNull(0) then TMediaQueryList(C.This).AddListener('change', C.Value(0), False);
@@ -899,6 +941,7 @@ type
     Size: TSize;
   end;
 
+{ If somebody listens for resize, the size is remembered, and compared before each frame. }
 procedure WatchSize(Window: TDOMWindow);
 var
   Seen: TSeenSize;
@@ -935,6 +978,7 @@ begin
   WatchSize(Window);
 end;
 
+{ What has to be done in each window before a frame. }
 procedure CheckWindow(Window: TDOMWindow);
 begin
   CheckSize(Window);
@@ -943,11 +987,13 @@ end;
 
 { --- CSS --- }
 
+{ CSS.escape: a text as a name in a style sheet. }
 procedure Escape(C: TCall);
 begin
   C.ReturnText(SerializeIdentifier(C.Text(0)));
 end;
 
+{ CSS.supports: a condition, or a name and a value. }
 procedure Supports(C: TCall);
 var
   Context: TCSSParserContext;

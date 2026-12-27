@@ -18,6 +18,7 @@ type
   TCustomCallback = (kConnected, kDisconnected, kConnectedMove, kAdopted, kAttributeChanged, kFormAssociated,
     kFormReset, kFormDisabled, kFormStateRestore);
 
+  { What customElements.define() was told: a name, a class, and what the class wants to hear of. }
   TCustomElementDefinition = class(TGarbageCollected)
   public
     Realm: TRealm;
@@ -34,6 +35,7 @@ type
     procedure Trace(Visitor: TVisitor); override;
   end;
 
+  { All definitions of a window, or those that a script keeps apart for some shadow trees. }
   TCustomElementRegistry = class(TScriptWrappable)
   private
     FDefinitions: array of TCustomElementDefinition;
@@ -73,6 +75,7 @@ procedure EnqueueCallback(Element: TElement; Kind: TCustomCallback; const Args: 
 { calls of a script between these have their reactions at the end }
 procedure PushQueue;
 procedure PopQueue;
+{ Connects this unit with the tree (DOMHooks), the parser and the bindings. }
 procedure RegisterCustomElements;
 
 implementation
@@ -83,6 +86,7 @@ uses
   v8.promise, v8.roots, v8.string_;
 
 type
+  { Something that has to be called for an element: its constructor, or one of its callbacks. }
   TReaction = record
     { nil: it is called back }
     Upgrade: TCustomElementDefinition;
@@ -205,6 +209,7 @@ begin
   Result := iCustomElementRegistry;
 end;
 
+{ By the name that was given to define(). There are seldom so many that a list would be slow. }
 function TCustomElementRegistry.Find(const Name: UnicodeString): TCustomElementDefinition;
 var
   D: TCustomElementDefinition;
@@ -215,6 +220,8 @@ begin
   Result := nil;
 end;
 
+{ For an element: by its own name, or by what its attribute is says. The definition must be meant for elements with this
+  name. }
 function TCustomElementRegistry.FindFor(const Name, LocalName: UnicodeString): TCustomElementDefinition;
 begin
   if FDefinitions = nil then
@@ -236,6 +243,7 @@ begin
   Result := nil;
 end;
 
+{ Made when somebody first asks for it. }
 function RegistryOfRealm(Realm: TRealm): TCustomElementRegistry;
 begin
   if Realm.CustomElements = nil then
@@ -243,6 +251,7 @@ begin
   Result := TCustomElementRegistry(Realm.CustomElements);
 end;
 
+{ A document without a window has none. }
 function RegistryOfDocument(Document: TDocument): TCustomElementRegistry;
 begin
   if Document.Registry <> nil then
@@ -253,6 +262,7 @@ begin
     Result := nil;
 end;
 
+{ First what the element itself was given, then what its shadow root has, and at last that of the document. }
 function RegistryOfNode(Node: TNode): TCustomElementRegistry;
 var
   Part: TScriptWrappable;
@@ -295,6 +305,7 @@ end;
 
 procedure RunReactions(Element: TElement); forward;
 
+{ Reactions that do not belong to a call of a script, for example of what a person types, run as a microtask. }
 function RunBackup(const A: TArguments): TTagged;
 var
   S: TStack;
@@ -312,11 +323,13 @@ begin
   Result := UndefinedValue;
 end;
 
+{ Before a method that can change the tree is called for a script. All reactions until PopQueue are gathered. }
 procedure PushQueue;
 begin
   SetLength(Reactions.Obj.Queues, Length(Reactions.Obj.Queues) + 1);
 end;
 
+{ At the end of that method, before it returns to the script: now they run. }
 procedure PopQueue;
 var
   S: TStack;
@@ -333,6 +346,7 @@ begin
   SetLength(S.Queues, High(S.Queues));
 end;
 
+{ Notes that an element has something to do: in the innermost queue, or without one in that for the microtask. }
 procedure EnqueueElement(Element: TElement; Realm: TRealm);
 var
   S: TStack;
@@ -363,6 +377,8 @@ begin
   Result := TReactionQueue(Element.CustomQueue);
 end;
 
+{ Nothing happens if the class does not have this callback. The function was looked up at define(), so that later
+  changes to the class have no effect. }
 procedure EnqueueCallback(Element: TElement; Kind: TCustomCallback; const Args: array of TTagged);
 var
   D: TCustomElementDefinition;
@@ -381,6 +397,7 @@ begin
   EnqueueElement(Element, D.Realm);
 end;
 
+{ The element is to become one of the class. }
 procedure EnqueueUpgrade(Element: TElement; D: TCustomElementDefinition);
 var
   R: TReaction;
@@ -402,7 +419,7 @@ end;
 
 { --- how an element becomes one of a class --- }
 
-{ False if it threw }
+{ Runs new Class(). The list Making lets the constructor of HTMLElement find the definition. }
 function Construct_(D: TCustomElementDefinition; out Made: TElement): Boolean;
 var
   V: TTagged;
@@ -421,6 +438,7 @@ begin
     Made := TElement(Unwrap(V, iElement));
 end;
 
+{ Only attributes in observedAttributes are told. }
 function Interested(D: TCustomElementDefinition; const Name: TAtomicString): Boolean;
 var
   Other: UnicodeString;
@@ -431,6 +449,7 @@ begin
   Result := False;
 end;
 
+{ Called before the change, but run after it. }
 procedure AttributeChanged(Element: TElement; const Name: TQualifiedName; const Old, New: TAtomicString; WasNull,
   IsNull: Boolean);
 var
@@ -448,6 +467,8 @@ begin
     ReportException(Realm);
 end;
 
+{ Makes an element that is there already one of a class. The constructor runs, and the constructor of HTMLElement in it
+  gives this element instead of a new one: that is what D.Stack is for. }
 procedure Upgrade(Element: TElement; D: TCustomElementDefinition);
 var
   I: LongInt;
@@ -469,6 +490,7 @@ var
     if D.DisablesShadow and (Element.AuthorShadowRoot <> nil) then
       Fail('The element already has a ShadowRoot though it is disabled by disabledFeatures static field.', False);
     Element.CustomState := kPrecustomized;
+    { A constructor can return anything it wants, but only this element is allowed. }
     V := Construct(D.Constructor_, []);
     Wrapper := D.Realm.Wrap(Element);
     if V <> Wrapper then
@@ -480,6 +502,7 @@ begin
     Exit;
   Element.CustomDefinition := D;
   Element.CustomState := kFailedElement;
+  { What the element has now is told as if it had just come. These run after the constructor. }
   for I := 0 to Element.Attributes.Size - 1 do
     AttributeChanged(Element, Element.Attributes[I].Name, NullAtom, Element.Attributes[I].Value, True, False);
   if Element.IsConnected then
@@ -489,6 +512,7 @@ begin
   IsGood := RunInRealm(D.Realm, Go);
   Delete(Reactions.Obj.Making, High(Reactions.Obj.Making), 1);
   Delete(D.Stack, High(D.Stack), 1);
+  { The constructor has thrown. The element stays an ordinary one for ever. }
   if not IsGood then
   begin
     Element.CustomState := kFailedElement;
@@ -502,6 +526,7 @@ begin
     FormAssociatedUpgrade(Element);
 end;
 
+{ Everything that waits for this element, in order. New reactions can come while it runs. }
 procedure RunReactions(Element: TElement);
 var
   Q: TReactionQueue;
@@ -522,6 +547,7 @@ begin
   end;
 end;
 
+{ If its class is known already. }
 procedure TryToUpgrade(Element: TElement);
 var
   Registry: TCustomElementRegistry;
@@ -537,6 +563,8 @@ begin
     EnqueueUpgrade(Element, D);
 end;
 
+{ There are three cases: a name of its own with a class (the constructor makes the element), an element of HTML that is
+  extended (made first, and then upgraded), and one without a class. }
 function CreateElementFor(Document: TDocument; const Name: TQualifiedName; const IsValue: UnicodeString;
   IsNow: Boolean; Registry: TCustomElementRegistry): TElement;
 var
@@ -548,6 +576,7 @@ begin
   D := nil;
   if (Registry <> nil) and (Name.NamespaceURI = kXHTMLNamespaceURI) then
     D := Registry.FindFor(IsValue, Name.LocalName);
+  { The constructor makes it. What it gives must look as if it had just been made. }
   if (D <> nil) and (D.Name = D.LocalName) and IsNow then
   begin
     Why := '';
@@ -577,6 +606,8 @@ begin
     end;
     if IsKnown then
       Exit(Made);
+    { It has thrown: the script that wanted the element hears nothing of that, but the page does, and the element is an
+      unknown one. }
     ReportNow(D.Realm);
     Result := Document.CreateElement(Name);
     Result.CustomState := kFailedElement;
@@ -600,7 +631,8 @@ begin
   Result := CreateElementFor(Document, Name, '', True, RegistryOfDocument(Document));
 end;
 
-{ of the parser }
+{ Constructors run while the parser waits. They must not write into the page (WriteBans), and all that waits is run
+  before. }
 function ParsedElement(Document: TDocument; Parent: TContainerNode; const Name: TQualifiedName;
   const Attributes: TAttributes; IsFragment: Boolean): TElement;
 var
@@ -623,6 +655,7 @@ begin
   Inc(Document.WriteBans);
   PushQueue;
   Result := CreateElementFor(Document, Name, IsValue, True, Registry);
+  { Its class hears of each attribute. }
   if Result.CustomState = kCustomElement then
     for A in Attributes do
       Result.SetAttribute(A.Name, A.Value)
@@ -634,6 +667,7 @@ end;
 
 { --- the constructor that all these classes come from --- }
 
+{ super() in the constructor of a class leads here. NewTarget is the class that was called with new. }
 procedure ConstructCustom(C: TCall);
 var
   D: TCustomElementDefinition;
@@ -660,11 +694,13 @@ begin
       D := Reactions.Obj.Making[I];
   if D = nil then
     D := RegistryOfRealm(C.Realm).FindConstructor(C.NewTarget);
+  { new HTMLElement() itself is not allowed. }
   if (D = nil) or (C.NewTarget = C.ThisValue) then
   begin
     C.ThrowType('Illegal constructor');
     Exit;
   end;
+  { Does the class come from the right one? A button that is extended must come from HTMLButtonElement. }
   if D.Name = D.LocalName then
   begin
     if C.Interface_ <> iHTMLElement then
@@ -683,8 +719,10 @@ begin
     C.ThrowValue(CaughtException);
     Exit;
   end;
+  { A class whose prototype is no object gets that of the interface. }
   if not IsReceiver(Prototype) then
     Prototype := RealmOfValue(C.NewTarget).PrototypeOf(C.Interface_);
+  { new Class() of a script: a new element. }
   if D.Stack = nil then
   begin
     Element := DocumentOf(C.Realm).CreateElement(TQualifiedName.Create(NullAtom, D.LocalName, kXHTMLNamespaceURI));
@@ -697,6 +735,7 @@ begin
   end
   else
   begin
+    { Otherwise the element that is being upgraded. It can only be given out once. }
     Element := D.Stack[High(D.Stack)];
     if Element = nil then
     begin
@@ -722,6 +761,8 @@ begin
   C.Return(TCustomElementRegistry.Create(C.Realm, True));
 end;
 
+{ customElements.define(name, class, options). All that the class has is asked for once, here, and everything can throw.
+  Then all elements that wait for it are upgraded, and at last the promises of whenDefined() are fulfilled. }
 procedure Define(C: TCall);
 var
   Registry: TCustomElementRegistry;
@@ -748,6 +789,7 @@ var
       Insert(ToUnicodeString(ToString(FixedArray(List).Items[I])), Result, Length(Result));
   end;
 
+  { Reads the class, in the order of the standard, since a script can watch it. }
   procedure Ask;
   var
     Prototype, V: TTagged;
@@ -782,6 +824,7 @@ var
       end;
   end;
 
+  { Finds the elements that wait. }
   procedure UpgradeAll(Document: TDocument);
   var
     Node: TNode;
@@ -799,6 +842,7 @@ var
     end;
   end;
 
+  { There is at most one promise for each name. }
   procedure ResolveWaiting;
   var
     I: LongInt;
@@ -819,6 +863,7 @@ begin
   Registry := TCustomElementRegistry(C.This);
   Name := C.Text(0);
   F := C.Value(1);
+  { From here on the checks, each with its own error. }
   if not IsConstructor(F) then
   begin
     C.ThrowType('Failed to execute ''define'' on ''CustomElementRegistry'': The referenced constructor is not a ' +
@@ -885,6 +930,7 @@ begin
     C.ThrowValue(CaughtException);
 end;
 
+{ customElements.get(name). }
 procedure GetDefined(C: TCall);
 var
   D: TCustomElementDefinition;
@@ -896,6 +942,7 @@ begin
     C.ReturnValue(D.Constructor_);
 end;
 
+{ customElements.getName(class). }
 procedure GetName(C: TCall);
 var
   D: TCustomElementDefinition;
@@ -907,6 +954,7 @@ begin
     C.ReturnText(D.Name);
 end;
 
+{ Everybody who waits for the same name gets the same promise. }
 procedure WhenDefined(C: TCall);
 var
   Registry: TCustomElementRegistry;
@@ -936,6 +984,7 @@ begin
   end;
 end;
 
+{ customElements.upgrade(node): also elements that are not in the page. }
 procedure UpgradeTree(C: TCall);
 var
   Node: TNode;
@@ -950,6 +999,7 @@ begin
   end;
 end;
 
+{ Gives a registry to everything below a node that has none yet. }
 procedure Initialize_(C: TCall);
 var
   Registry: TCustomElementRegistry;
@@ -987,6 +1037,7 @@ end;
 
 { --- what the tree tells --- }
 
+{ An element that comes into the page may find its class there. }
 procedure Connected(Element: TElement);
 begin
   if Element.CustomState = kUndefinedElement then

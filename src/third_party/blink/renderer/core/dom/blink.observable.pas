@@ -27,7 +27,7 @@ type
     Next, Error, Complete, Subscribe, Abort: TTagged;
   end;
 
-  { gets the values. This one hands them on }
+  { What listens to a subscriber. Next comes for each value, and at the end either Error or Complete. }
   TObserver = class(TGarbageCollected)
   public
     Outer: TSubscriber;
@@ -62,6 +62,8 @@ type
     procedure SignalAborts(ASignal: TAbortSignal);
   end;
 
+  { Stands between where the values come from and those who listen. All who subscribe to an observable at the same time
+    share one subscriber. }
   TSubscriber = class(TScriptWrappable)
   private
     FObservers: array of TObserver;
@@ -87,6 +89,9 @@ type
     procedure EventComes(Listener: TEventListener; Event: TEvent);
   end;
 
+  { A source of values that does nothing until somebody subscribes. Kind says where its values come from: from a
+    function of a script, from another observable that it changes in some way, from events, or from something that can
+    be iterated. }
   TObservable = class(TScriptWrappable)
   private
     FSubscriber: TSubscriber;
@@ -119,6 +124,7 @@ uses
   v8.execution, v8.isolate, v8.js_objects, v8.object_, v8.promise, v8.roots, blink.idl, blink.local_frame;
 
 type
+  { What subscribe() was given: up to three functions of a script. }
   TScriptObserver = class(TObserver)
   public
     Realm: TRealm;
@@ -129,6 +135,7 @@ type
     procedure Complete; override;
   end;
 
+  { Listens to the source of an operator such as map, and hands on to Outer what that makes of the values. }
   TOperatorObserver = class(TObserver)
   public
     Kind: TOperator;
@@ -162,6 +169,7 @@ type
     procedure Complete; override;
   end;
 
+  { Of inspect: calls functions of a script on the way, and hands on everything unchanged. }
   TInspectObserver = class(TObserver)
   public
     Callbacks: TObserverCallbacks;
@@ -172,6 +180,7 @@ type
     procedure Aborted(Signal: TAbortSignal);
   end;
 
+  { Of those methods that give a promise, such as toArray and first. The values end here. }
   TPromiseObserver = class(TObserver)
   public
     Kind: TConsumer;
@@ -196,11 +205,13 @@ var
 
 { --- help --- }
 
+{ Pages that are gone run no scripts any more. }
 function IsAlive(Realm: TRealm): Boolean; inline;
 begin
   Result := WindowOfRealm(Realm).IsShown;
 end;
 
+{ Tells the page of an error that nobody has taken. }
 procedure Report(Realm: TRealm; Value: TTagged);
 begin
   if not IsAlive(Realm) or not Assigned(ReportException) then
@@ -233,11 +244,13 @@ begin
   Visitor.TraceValue(C.Abort);
 end;
 
-{ what from() does. nil if it threw: Error is then what }
+{ Anything that can be read as a row of values. The order in which the possibilities are tried is that of the standard.
+  }
 function ObservableFrom(Realm: TRealm; Value: TTagged; out Error: TTagged): TObservable;
 var
   Made: TObservable;
 
+  { A method that is there but cannot be called is an error, and not a reason to try the next possibility. }
   function Has(Symbol: TTagged; const Message: UnicodeString): Boolean;
   var
     Method: TTagged;
@@ -318,6 +331,7 @@ begin
     Tell(Realm, Callbacks.Next, [Value]);
 end;
 
+{ Without a function for errors the page is told. }
 procedure TScriptObserver.Error(Value: TTagged);
 begin
   if Callbacks.Error <> 0 then
@@ -357,6 +371,7 @@ begin
     Visitor.TraceValue(V);
 end;
 
+{ What each operator does with a value. }
 procedure TOperatorObserver.Next(Value: TTagged);
 var
   Mapped: TTagged;
@@ -374,6 +389,7 @@ begin
         else if ToBoolean(Mapped) then
           Outer.Next(Value);
       end;
+    { After the last one that is wanted the source is told to stop. }
     TOperator.kTake:
       begin
         Outer.Next(Value);
@@ -386,6 +402,7 @@ begin
         Count := Count - 1
       else
         Outer.Next(Value);
+    { One after the other: values that come while the observable of an earlier one still runs have to wait. }
     TOperator.kFlatMap:
       if HasInner then
       begin
@@ -397,6 +414,7 @@ begin
         HasInner := True;
         MapNext(Value);
       end;
+    { The newest one counts: the observable of the last value is stopped. }
     TOperator.kSwitchMap:
       begin
         if Inner <> nil then
@@ -409,6 +427,7 @@ begin
   end;
 end;
 
+{ Turns a value into an observable and subscribes to it. Its values go to Outer. }
 procedure TOperatorObserver.MapNext(Value: TTagged);
 var
   Mapped, Why: TTagged;
@@ -438,6 +457,7 @@ begin
   Observable.Subscribe(Observer, Signal);
 end;
 
+{ The observable of one value has ended. With flatMap it is the turn of the next that waits. }
 procedure TOperatorObserver.InnerIsDone;
 var
   Value: TTagged;
@@ -461,6 +481,7 @@ begin
     Outer.Complete;
 end;
 
+{ Only catch does something here: it goes on with the observable that its function gives. }
 procedure TOperatorObserver.Error(Value: TTagged);
 var
   Mapped, Why: TTagged;
@@ -485,6 +506,7 @@ begin
     Observable.Subscribe(TObserver.Create(Outer), Outer.Signal);
 end;
 
+{ The end is only handed on when no inner observable runs any more. }
 procedure TOperatorObserver.Complete;
 begin
   IsSourceDone := True;
@@ -498,6 +520,7 @@ begin
   Visitor.Trace(Owner);
 end;
 
+{ The end of one of them is not the end of all. }
 procedure TInnerObserver.Complete;
 begin
   Owner.InnerIsDone;
@@ -509,11 +532,13 @@ begin
   TraceCallbacks(Callbacks, Visitor);
 end;
 
+{ Only if the one who listens has stopped, and not when the source has ended. }
 procedure TInspectObserver.Aborted(Signal: TAbortSignal);
 begin
   Tell(Outer.Realm, Callbacks.Abort, [Signal.Reason]);
 end;
 
+{ A function that throws ends it all. }
 procedure TInspectObserver.Next(Value: TTagged);
 var
   Answer: TTagged;
@@ -578,6 +603,7 @@ begin
   Visitor.TraceValue(Value_);
 end;
 
+{ The promise can only be settled once; later calls do nothing. }
 procedure TPromiseObserver.Settle(Value: TTagged; IsRejected: Boolean);
 
   procedure Run;
@@ -601,6 +627,7 @@ begin
   Settle(ASignal.Reason, True);
 end;
 
+{ Takes a value. As soon as the answer is clear, the source is stopped through Controller. }
 procedure TPromiseObserver.Next(Value: TTagged);
 var
   Answer: TTagged;
@@ -632,6 +659,7 @@ begin
       end;
   end;
   Index := Index + 1;
+  { Without a value to begin with, reduce takes the first one for that. }
   if (Kind = TConsumer.kReduce) and not HasValue then
   begin
     Value_ := Value;
@@ -679,6 +707,8 @@ begin
   Settle(Value, True);
 end;
 
+{ The source has ended without an answer before. What that means depends on the question: nothing was found, all have
+  passed, or there were no values, which is an error. }
 procedure TPromiseObserver.Complete;
 var
   Error_: TTagged;
@@ -735,6 +765,7 @@ begin
   RunInRealm(Realm, Run);
 end;
 
+{ What an asynchronous iterator has answered to return(). Nobody can use it, but it has to be an object. }
 procedure IteratorIsClosed(Target, Value: TTagged; IsRejected: Boolean);
 var
   Realm: TRealm;
@@ -752,6 +783,7 @@ begin
     RejectForNobody(Realm, CaughtException);
 end;
 
+{ Whoever listens has stopped early. The iterator is told with return(), so that it can clean up. }
 procedure TRunner.Stop(Signal: TAbortSignal);
 
   procedure Run;
@@ -777,6 +809,7 @@ begin
     Report(Outer.Realm, CaughtException);
 end;
 
+{ Of an ordinary iterable all values come at once, unless somebody stops in between. }
 procedure TRunner.RunAll(Iterable: TTagged);
 var
   Value: TTagged;
@@ -817,6 +850,7 @@ begin
   Outer.Complete;
 end;
 
+{ Of an asynchronous one the next value is only asked for when the last one has come. }
 procedure TRunner.Start(Iterable: TTagged);
 
   procedure Open;
@@ -841,6 +875,7 @@ begin
   GetNext;
 end;
 
+{ Asks for the next value, and waits for its promise. }
 procedure TRunner.GetNext;
 
   procedure Step;
@@ -848,6 +883,7 @@ procedure TRunner.GetNext;
     Await(Call(Iterator.Next, Iterator.Iterator), SettledReaction, Outer.Realm.Wrap(Outer));
   end;
 
+  { An error of next() itself takes the same way as a promise that is rejected, so that it comes at the same time. }
   procedure Fail;
   var
     Promise: TTagged;
@@ -864,6 +900,7 @@ begin
     RunInRealm(Outer.Realm, Fail);
 end;
 
+{ Step is what next() has promised: an object with done and value. }
 procedure TRunner.Settled(Step: TTagged; IsRejected: Boolean);
 var
   Value: TTagged;
@@ -901,6 +938,7 @@ begin
   end;
 end;
 
+{ For both kinds of waiting. A promise as source gives one value, and then the end. }
 procedure PromiseSettled(Target, Value: TTagged; IsRejected: Boolean);
 var
   S: TSubscriber;
@@ -927,6 +965,7 @@ begin
   Visitor.Trace(Signal);
 end;
 
+{ One of those who listen has had enough. If it was the last one, the source is stopped too. }
 procedure TConsumerWatch.SignalAborts(ASignal: TAbortSignal);
 var
   I: LongInt;
@@ -949,6 +988,7 @@ begin
     Subscriber.Close(ASignal.Reason);
 end;
 
+{ Signal is what the source looks at to see if anybody still listens. }
 constructor TSubscriber.Create(ARealm: TRealm; Observer: TObserver; ASignal: TAbortSignal);
 begin
   Realm := ARealm;
@@ -983,6 +1023,7 @@ begin
   Result := iSubscriber;
 end;
 
+{ Remembers which observer goes with which signal. }
 procedure TSubscriber.Watch(Observer: TObserver; Signal: TAbortSignal);
 var
   W: TConsumerWatch;
@@ -1006,6 +1047,8 @@ begin
     Watch(Observer, ASignal);
 end;
 
+{ The end, whatever the reason: the signal is aborted, and the functions given to addTeardown are called, the last one
+  first. }
 procedure TSubscriber.Close(Reason: TTagged);
 var
   Teardowns: array of TTagged;
@@ -1024,6 +1067,7 @@ begin
   FTeardowns := nil;
 end;
 
+{ Works on a copy, since those who listen can go while they are told. }
 procedure TSubscriber.Next(Value: TTagged);
 var
   List: array of TObserver;
@@ -1036,6 +1080,7 @@ begin
     O.Next(Value);
 end;
 
+{ An error after the end cannot be handed on, but must not get lost either. }
 procedure TSubscriber.Error(Value: TTagged);
 var
   List: array of TObserver;
@@ -1065,6 +1110,7 @@ begin
     O.Complete;
 end;
 
+{ After the end the function is called at once. }
 procedure TSubscriber.AddTeardown(Callback: TTagged);
 begin
   if IsActive then
@@ -1076,6 +1122,7 @@ begin
     Tell(Realm, Callback, []);
 end;
 
+{ For when(): each event is a value. }
 procedure TSubscriber.EventComes(Listener: TEventListener; Event: TEvent);
 begin
   Next(Realm.Wrap(Event));
@@ -1107,6 +1154,7 @@ begin
   Result := iObservable;
 end;
 
+{ The first one starts the source; others just join in. }
 procedure TObservable.Subscribe(Observer: TObserver; ASignal: TAbortSignal);
 begin
   if not IsAlive(Realm) then
@@ -1120,6 +1168,7 @@ begin
   Begin_(FSubscriber);
 end;
 
+{ Starts the source, according to its kind. }
 procedure TObservable.Begin_(Subscriber: TSubscriber);
 var
   Answer: TTagged;
@@ -1134,6 +1183,7 @@ var
 
 begin
   case Kind of
+    { The function of the script gets the subscriber and does with it what it wants. }
     TOperator.kNone:
       if not Invoke(Realm, Callback, [Realm.Wrap(Subscriber)], Answer) then
         Subscriber.Error(Answer);
@@ -1155,6 +1205,7 @@ begin
           R.Start(Callback);
         end;
       end;
+    { Its function subscribe is called before the source starts. }
     TOperator.kInspect:
       begin
         if Callbacks.Subscribe <> 0 then
@@ -1172,6 +1223,7 @@ begin
         Source.Subscribe(I, Subscriber.Signal);
       end;
   else
+    { All other operators subscribe to their source. }
     if (Kind = TOperator.kTake) and (Count = 0) then
     begin
       Subscriber.Complete;
@@ -1179,6 +1231,7 @@ begin
     end;
     if Kind = TOperator.kFinally then
       Subscriber.AddTeardown(Callback);
+    { First to the one that ends it. That may be over before the source has started. }
     if Kind = TOperator.kTakeUntil then
     begin
       Other.Subscribe(TNotifierObserver.Create(Subscriber), Subscriber.Signal);
@@ -1226,6 +1279,7 @@ begin
   Result.Abort := Get('abort');
 end;
 
+{ The field signal of an argument with options, or nil. }
 function SignalOf(C: TCall; Index: LongInt): TAbortSignal;
 begin
   Result := nil;
@@ -1260,6 +1314,7 @@ begin
     C.Return(O);
 end;
 
+{ All operators only make a new observable that remembers what to do. Nothing runs yet. }
 procedure DoOperator(C: TCall);
 var
   O: TObservable;
@@ -1288,6 +1343,7 @@ begin
   C.Return(O);
 end;
 
+{ target.when("click"): events as an observable. }
 procedure DoWhen(C: TCall);
 var
   O: TObservable;
@@ -1304,6 +1360,7 @@ begin
   C.Return(O);
 end;
 
+{ All methods that give a promise. They subscribe at once. }
 procedure DoConsume(C: TCall);
 var
   O: TPromiseObserver;

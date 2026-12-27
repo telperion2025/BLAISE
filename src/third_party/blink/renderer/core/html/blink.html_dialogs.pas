@@ -18,6 +18,8 @@ uses
   blink.dom, blink.html_elements, blink.local_frame, blink.v8_binding;
 
 type
+  { Something that can be closed with the key Esc, or on a phone with the button to go back: a dialog, a popover, or
+    whatever a script has made one for. They stand in a stack, and the key closes the topmost. }
   TCloseWatcher = class(TEventTarget)
   private
     FIsAsking: Boolean;
@@ -52,6 +54,8 @@ type
     procedure Trace(Visitor: TVisitor); override;
   end;
 
+  { <dialog>. It can be opened beside the rest of the page (show), or above it so that everything else waits
+    (showModal). }
   THTMLDialogElement = class(THTMLElement)
   private
     FIsClosing: Boolean;
@@ -80,6 +84,8 @@ type
     procedure RequestClose(HasValue: Boolean; const Value: UnicodeString; Source: TElement);
   end;
 
+  { <details>: a line that one can click, and what that shows and hides. Of several with the same name only one is open.
+    }
   THTMLDetailsElement = class(THTMLElement)
   private
     FPending: TTask;
@@ -92,6 +98,7 @@ type
     procedure Trace(Visitor: TVisitor); override;
   end;
 
+  { <summary>, the line of details that one clicks. }
   THTMLSummaryElement = class(THTMLElement)
   public
     function HasActivationBehavior: Boolean; override;
@@ -122,6 +129,7 @@ uses
 type
   TPopoverKind = (kNoPopover, kAuto, kHint, kManual);
 
+  { What an element needs to remember once it was used as a popover. }
   TPopover = class(TScriptWrappable)
   public
     Kind: TPopoverKind;
@@ -162,6 +170,7 @@ begin
   Visitor.Trace(Event);
 end;
 
+{ The event toggle comes later than the change, and only once if there were several changes in between. }
 procedure TToggleTask.Run;
 begin
   Element.DispatchEvent(Event);
@@ -176,6 +185,7 @@ begin
   Visitor.Trace(Watcher);
 end;
 
+{ One of the events beforetoggle and toggle. }
 function ToggleEvent(const EventType: UnicodeString; const OldState, NewState: UnicodeString; IsCancelable: Boolean;
   Source: TElement): TEvent;
 begin
@@ -186,7 +196,7 @@ begin
   Result.Fields.PutObj('source', Source);
 end;
 
-{ Pending is the last one that has been asked for }
+{ If the last event has not been sent yet, the new one takes its place and also tells the state from before that one. }
 function PostToggle(Element: TElement; Pending: TTask; IsOpen: Boolean; Source: TElement): TTask;
 var
   T: TToggleTask;
@@ -241,6 +251,7 @@ begin
   Window.Parts['top layer'] := Result;
 end;
 
+{ Takes an element out of the list of those that are painted above everything. }
 procedure TakeFromTop(Element: TElement);
 var
   L: TTopLayer;
@@ -255,6 +266,7 @@ begin
   Inc(DOMVersion);
 end;
 
+{ An element that is there already moves to the end, and so above all others. }
 procedure PutOnTop(Element: TElement);
 var
   L: TTopLayer;
@@ -293,6 +305,9 @@ begin
   Result := iCloseWatcher;
 end;
 
+{ A page that opens one thing after the other without anybody doing something could catch the user with things to close.
+  So all that is opened without an action goes into one group, which a single press closes. Each action allows one group
+  more. }
 function NewWatcher(Window: TDOMWindow; Owner: TElement): TCloseWatcher;
 var
   L: TTopLayer;
@@ -307,6 +322,7 @@ begin
   Insert(Result, L.Groups[High(L.Groups)], Length(L.Groups[High(L.Groups)]));
 end;
 
+{ Takes it out of its group, and the group away if it is empty. }
 procedure TCloseWatcher.Destroy_;
 var
   L: TTopLayer;
@@ -328,11 +344,13 @@ begin
   end;
 end;
 
+{ For the signal that a script can give when it makes one. }
 procedure TCloseWatcher.SignalAborts(Signal: TAbortSignal);
 begin
   Destroy_;
 end;
 
+{ Closes without asking. For a dialog, what was asked for in RequestClose becomes its value. }
 procedure TCloseWatcher.Close;
 begin
   if IsClosed or not IsEnabled or not Window.IsShown then
@@ -348,6 +366,8 @@ begin
   end;
 end;
 
+{ Asks with the event cancel first, and only closes if nobody objects. FIsAsking guards against a listener that asks
+  again. }
 function TCloseWatcher.RequestClose(MayCancel: Boolean): Boolean;
 var
   IsWanted: Boolean;
@@ -368,6 +388,7 @@ begin
   Result := True;
 end;
 
+{ An action allows one more group, but not more than one more than there are. }
 procedure NoteUserAction(Window: TDOMWindow);
 var
   L: TTopLayer;
@@ -380,6 +401,7 @@ end;
 
 { --- popovers --- }
 
+{ Without a value it is "auto"; a value that nobody knows counts as "manual". }
 function KindOfAttribute(E: TElement): TPopoverKind;
 var
   S: UnicodeString;
@@ -395,6 +417,7 @@ begin
     Result := kManual;
 end;
 
+{ Makes the record at the first use. }
 function PopoverOf(E: TElement): TPopover;
 begin
   Result := TPopover(E.Parts['popover']);
@@ -417,10 +440,12 @@ type
   TPopoverAction = (kShow, kHide, kToggle);
   TWaiting = (kWithEvents, kNoEvents);
 
-{ C is nil if nobody has to hear why not }
+{ May the element be shown or hidden now? If not, and if a script has asked for it, the reason is thrown. Some of the
+  cases give no error: showing what is shown already is just nothing to do. }
 function IsReady(E: TElement; Action: TPopoverAction; C: TCall; IsAfterEvent: Boolean = False;
   Expected: TDocument = nil): Boolean;
 
+  { A listener of beforetoggle may have changed things in between. Then the message says so. }
   procedure Complain(Code: TDOMExceptionCode; Text: UnicodeString);
   begin
     if C = nil then
@@ -451,6 +476,7 @@ begin
     Result := True;
 end;
 
+{ The place of a node in a stack, or -1. }
 function IndexIn(const Stack: TNodes; Node: TNode): LongInt;
 begin
   for Result := 0 to High(Stack) do
@@ -459,6 +485,7 @@ begin
   Result := -1;
 end;
 
+{ The way up as it is shown: through slots and shadow roots. }
 function FlatParent(Node: TNode): TNode;
 begin
   if (Node is TElement) and (TElement(Node).AssignedSlot <> nil) then
@@ -469,6 +496,7 @@ end;
 
 procedure HidePopover(E: TElement; Source: TElement; RestoresFocus: Boolean; Waiting: TWaiting; C: TCall); forward;
 
+{ Closes from the top until the stack is empty. }
 procedure CloseStack(L: TTopLayer; IsHints: Boolean; RestoresFocus: Boolean; Waiting: TWaiting);
 begin
   if IsHints then
@@ -479,7 +507,7 @@ begin
       HidePopover(TElement(L.Autos[High(L.Autos)]), nil, RestoresFocus, Waiting, nil);
 end;
 
-{ Last: nil for all }
+{ Closes everything above Last, so that Last is the topmost. Hints lie above all others and go first. }
 procedure HideUntil(L: TTopLayer; Last: TElement; RestoresFocus: Boolean; Waiting: TWaiting);
 
   { the one above Last }
@@ -494,6 +522,8 @@ procedure HideUntil(L: TTopLayer; Last: TElement; RestoresFocus: Boolean; Waitin
       Result := TElement(Stack[I + 1]);
   end;
 
+  { A listener can open new popovers while the old ones are closed. Then it goes round again, but without events, so
+    that this has an end. }
   procedure HideAbove(var Stack: TNodes);
   var
     E: TElement;
@@ -529,6 +559,8 @@ begin
   end;
 end;
 
+{ Hides a popover: first those above it, then the event beforetoggle, and then it goes from the top, and the focus back
+  to where it was. After everything that runs a script IsReady has to look again. }
 procedure HidePopover(E: TElement; Source: TElement; RestoresFocus: Boolean; Waiting: TWaiting; C: TCall);
 var
   P: TPopover;
@@ -589,6 +621,7 @@ begin
   P := PopoverOf(E);
   D := E.GetDocument;
   L := TopLayerOf(WindowOf(E), True);
+  { Called from a listener of itself: no more events, or it would never end. }
   WasHiding := P.IsHiding;
   if WasHiding then
     Waiting := kNoEvents;
@@ -612,7 +645,8 @@ begin
   Result := nil;
 end;
 
-{ the topmost one of the stack that New, or what opens it, is in. IsPopover: New is one itself }
+{ Popovers can be nested in two ways: in the page, or by being opened by a button in another one. Whichever of these is
+  higher in the stack may stay open when New is shown. }
 function TopmostAncestor(New: TElement; const Stack: TNodes; Source: TElement; IsPopover: Boolean): TElement;
 var
   Best: LongInt;
@@ -657,6 +691,8 @@ begin
     Result := NextElement(Result, E);
 end;
 
+{ Shows a popover. One that is "auto" closes all others except those that it belongs to; one that is a "hint" leaves the
+  others alone if it can. }
 procedure ShowPopover(E, Source: TElement; C: TCall);
 var
   P: TPopover;
@@ -668,6 +704,7 @@ var
   Kind: TPopoverKind;
   Ancestor, Before, Control: TElement;
 
+  { Closing the others has run scripts. Is everything still as it was? }
   function IsStillGood: Boolean;
   begin
     Result := False;
@@ -689,6 +726,7 @@ var
       Exit;
     RestoresFocus := False;
     Kind := KindOfAttribute(E);
+    { "manual" ones do not take part in this: they close nothing and nothing closes them. }
     if Kind in [kAuto, kHint] then
     begin
       IsInHints := False;
@@ -720,6 +758,7 @@ var
         Insert(E, L.Autos, Length(L.Autos));
       P.Watcher := NewWatcher(WindowOf(E), E);
     end;
+    { Now it gets shown. The focus goes to what has autofocus in it, if there is something. }
     P.FocusedBefore := nil;
     Before := D.FocusedElement;
     PutOnTop(E);
@@ -757,7 +796,7 @@ begin
   P.IsHiding := WasHiding;
 end;
 
-{ the attribute popover has changed }
+{ An element that changes its kind while it is shown gets hidden. }
 procedure PopoverChanged(E: TElement);
 begin
   if E.IsPopoverShown and (PopoverOf(E).Kind <> KindOfAttribute(E)) then
@@ -785,6 +824,7 @@ end;
 
 procedure DoHide(C: TCall); begin HidePopover(TElement(C.This), nil, True, kWithEvents, C); end;
 
+{ togglePopover() takes a flag, or an object with force and source. It gives whether it is shown now. }
 procedure DoToggle(C: TCall);
 var
   E, Source: TElement;
@@ -813,6 +853,7 @@ end;
 
 { --- buttons that command --- }
 
+{ The element that the attribute commandfor names, or nil. }
 function CommandTarget(Button: TElement): TElement;
 begin
   if (Button.HTMLTag <> kButtonTag) or IsActuallyDisabled(Button) then
@@ -821,7 +862,7 @@ begin
     Result := ElementAttribute(Button, kCommandforAttr);
 end;
 
-{ '' if it is none that is known }
+{ Names that begin with two dashes are for scripts and stay as they are. }
 function CommandOf(Button: TElement): UnicodeString;
 const
   kKnown: array[0..5] of UnicodeString = ('toggle-popover', 'show-popover', 'hide-popover', 'close', 'show-modal',
@@ -839,6 +880,7 @@ begin
   Result := '';
 end;
 
+{ The popover that the older attribute popovertarget names. A button that sends a form does that and nothing else. }
 function TargetPopover(Button: TElement): TElement;
 begin
   Result := nil;
@@ -851,6 +893,7 @@ end;
 
 procedure ShowModal(D: THTMLDialogElement; Source: TElement; C: TCall); forward;
 
+{ Does what a button wants from a popover or a dialog. }
 procedure Command(Target, Source: TElement; const Name: UnicodeString);
 var
   D: THTMLDialogElement;
@@ -877,6 +920,8 @@ begin
     ShowModal(D, Source, nil);
 end;
 
+{ A click on a button. True if it had something to command, so that nothing else happens. First the target gets the
+  event command, which can be cancelled. }
 function Invoke(Button: TElement; Event: TEvent): Boolean;
 var
   Target: TElement;
@@ -899,9 +944,11 @@ begin
       Command(Target, Button, Name);
     Exit(True);
   end;
+  { The older way, with popovertarget. }
   Target := TargetPopover(Button);
   if Target = nil then
     Exit(False);
+  { A click within a popover that lies in its own button is no click on the button. }
   if (Event.Target is TNode) and Button.ShadowIncludes(Target) and Target.ShadowIncludes(TNode(Event.Target)) then
     Exit(True);
   Name := ToAsciiLowerString(Attr(Button, kPopovertargetactionAttr));
@@ -930,6 +977,8 @@ begin
   Result := HasAttribute(TQualifiedName(kOpenAttr));
 end;
 
+{ What may close it. Without the attribute, one that everything waits for can be closed with the key, and any other only
+  by a script. }
 function THTMLDialogElement.ClosedBy: UnicodeString;
 begin
   Result := ToAsciiLowerString(Attr(Self, kClosedbyAttr));
@@ -941,6 +990,7 @@ begin
     Result := 'none';
 end;
 
+{ With "none" the key does nothing. }
 procedure THTMLDialogElement.SetWatcherState;
 begin
   if FWatcher <> nil then
@@ -967,6 +1017,7 @@ begin
     Insert(D, L.Dialogs, Length(L.Dialogs));
 end;
 
+{ From now on the key can close it. }
 procedure THTMLDialogElement.Watch;
 begin
   if (WindowOf(Self) <> nil) and IsConnected then
@@ -992,6 +1043,7 @@ begin
     Watch;
 end;
 
+{ A dialog that leaves the page is not on top any more, but keeps its attribute open. }
 procedure THTMLDialogElement.RemovedFrom(InsertionPoint: TContainerNode);
 begin
   inherited RemovedFrom(InsertionPoint);
@@ -1015,6 +1067,7 @@ begin
     SetWatcherState;
 end;
 
+{ Fires beforetoggle, which can stop the opening. False if the dialog must not be opened after that. }
 function THTMLDialogElement.TellToggle(IsOpening: Boolean; Source: TElement; AsModal: Boolean): Boolean;
 var
   E: TEvent;
@@ -1030,6 +1083,7 @@ begin
   Result := True;
 end;
 
+{ The focus goes into the dialog: to what has autofocus, or else to the first control, or to the dialog itself. }
 procedure THTMLDialogElement.TakeFocus;
 var
   Control: TElement;
@@ -1047,6 +1101,7 @@ begin
   FinishAutofocus(GetDocument);
 end;
 
+{ Closes it, sets returnValue, and gives the focus back to where it was before. }
 procedure THTMLDialogElement.Close(HasValue: Boolean; const Value: UnicodeString; Source: TElement);
 var
   WasModal, HasFocus: Boolean;
@@ -1057,6 +1112,7 @@ begin
     Exit;
   FIsClosing := True;
   TellToggle(False, Source);
+  { A listener of beforetoggle has closed it already. }
   if not IsOpen then
   begin
     FIsClosing := False;
@@ -1079,11 +1135,14 @@ begin
   FBefore := nil;
   if Before = nil then
     Exit;
+  { The focus only goes back if it was in the dialog, or if everything else had to wait. }
   HasFocus := (GetDocument.FocusedElement <> nil) and ShadowIncludes(GetDocument.FocusedElement);
   if WasModal or HasFocus then
     Focus(Before);
 end;
 
+{ As the key does it: with the event cancel. This also works with closedby="none", which is meant for people and not for
+  scripts. }
 procedure THTMLDialogElement.RequestClose(HasValue: Boolean; const Value: UnicodeString; Source: TElement);
 begin
   if not IsOpen or (WindowOf(Self) = nil) or not IsConnected then
@@ -1098,6 +1157,7 @@ begin
   SetWatcherState;
 end;
 
+{ A new dialog closes the popovers that it is not in. }
 procedure HideForDialog(D: THTMLDialogElement);
 var
   L: TTopLayer;
@@ -1112,6 +1172,7 @@ begin
   HideUntil(L, Last, False, kWithEvents);
 end;
 
+{ show(). It is no error if it is open already. }
 procedure ShowDialog(C: TCall);
 var
   D: THTMLDialogElement;
@@ -1131,6 +1192,7 @@ begin
   D.TakeFocus;
 end;
 
+{ showModal(), or a button with the command show-modal. C is nil for the button, which has nobody to tell of errors. }
 procedure ShowModal(D: THTMLDialogElement; Source: TElement; C: TCall);
 
   procedure Complain(const Text: UnicodeString);
@@ -1205,6 +1267,7 @@ end;
 
 { --- the key Esc, and clicks beside --- }
 
+{ Closes the last group from its end. If a script cancels, the rest of the group stays. }
 function CloseTopmost(Window: TDOMWindow): Boolean;
 var
   L: TTopLayer;
@@ -1212,6 +1275,7 @@ var
   I: LongInt;
   W: TCloseWatcher;
 
+  { Only if somebody has done something in the page since: so nobody can be kept in it for ever. }
   function MayCancel: Boolean;
   begin
     Result := Length(L.Groups) < L.Allowed;
@@ -1280,6 +1344,8 @@ begin
     Result := ByButton;
 end;
 
+{ Pointer down and pointer up must be in the same place for LightDismiss, so that marking text with the mouse does not
+  close anything. }
 procedure RememberPress(Target: TNode; X, Y: Double);
 var
   L: TTopLayer;
@@ -1291,6 +1357,7 @@ begin
   L.PressedPopover := RelatedPopover(L, Target);
 end;
 
+{ The pointer has gone up. What it is not in and wants to be closed by a click beside it is closed. }
 procedure LightDismiss(Target: TNode; X, Y: Double);
 var
   L: TTopLayer;
@@ -1314,7 +1381,7 @@ begin
     THTMLDialogElement(Topmost).RequestClose(False, '', nil);
 end;
 
-{ Node goes from the page, and with it what is on top }
+{ No events here: the node is on its way out. }
 procedure TopLayerGoes(Node: TNode);
 var
   L: TTopLayer;
@@ -1356,6 +1423,7 @@ begin
   end;
 end;
 
+{ One that comes into the page open, or gets a name, gives way to one that is there already. }
 procedure THTMLDetailsElement.CloseIfAnotherIsOpen;
 var
   N: TNode;
@@ -1376,6 +1444,7 @@ begin
   CloseIfAnotherIsOpen;
 end;
 
+{ Opening one closes the others with its name. }
 procedure THTMLDetailsElement.AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString;
   IsNull: Boolean);
 var
@@ -1394,6 +1463,7 @@ begin
   end;
 end;
 
+{ Only the first summary of details works. }
 function THTMLSummaryElement.HasActivationBehavior: Boolean;
 var
   N: TNode;
@@ -1419,6 +1489,7 @@ end;
 
 { --- CloseWatcher for scripts --- }
 
+{ new CloseWatcher(...). With a signal that is aborted already it is closed from the beginning. }
 procedure MakeWatcher(C: TCall);
 var
   W: TDOMWindow;

@@ -41,6 +41,8 @@ type
   P = TCSSPropertyID;
   TNames = array of TCSSPropertyID;
 
+  { Has a copy of the declarations, in which every property can be found at once, and writes them out. There is a
+    function for each shorthand that has rules of its own. }
   TSerializer = class
   private
     FItems: array of TCSSPropertyValue;
@@ -88,11 +90,13 @@ type
     function AsText: UnicodeString;
   end;
 
+{ Is the value this keyword? }
 function IsWord(Value: TCSSValue; ID: TCSSValueID): Boolean;
 begin
   Result := (Value is TCSSIdentifierValue) and (TCSSIdentifierValue(Value).ValueID = ID);
 end;
 
+{ Is it a keyword, but another one? }
 function IsWordOtherThan(Value: TCSSValue; ID: TCSSValueID): Boolean;
 begin
   Result := (Value is TCSSIdentifierValue) and (TCSSIdentifierValue(Value).ValueID <> ID);
@@ -143,6 +147,7 @@ begin
   Result := NameA < NameB;
 end;
 
+{ Done once at the start, for all properties. }
 procedure FindShorthands;
 var
   ID, Part: TCSSPropertyID;
@@ -160,6 +165,9 @@ end;
 
 { TSerializer }
 
+{ Takes the declarations over. all: value stands for hundreds of properties. If everything after it says the same, it
+  can stay as it is; if not, it has to be replaced by all that it stands for, so that the later ones can change some of
+  them. }
 constructor TSerializer.Create(Properties: TCSSPropertyValueSet; WithAll: Boolean);
 var
   I, All: SizeInt;
@@ -182,6 +190,7 @@ begin
         TCSSValue.Same(Item.Value, Properties[All].Value)) then
         IsExpanded := True;
     end;
+  { Every property that `all` means gets its value. }
   if IsExpanded then
   begin
     Item := Properties[All];
@@ -194,6 +203,7 @@ begin
         Put(Item);
       end;
   end;
+  { Now the others. What comes before `all` was overridden by it. }
   for I := 0 to Properties.Count - 1 do
   begin
     Item := Properties[I];
@@ -208,6 +218,7 @@ begin
   end;
 end;
 
+{ A later declaration takes the place of an earlier one. }
 procedure TSerializer.Put(const Item: TCSSPropertyValue);
 begin
   if (Item.ID <> P.kVariable) and (FPlaces[Item.ID] >= 0) then
@@ -219,6 +230,7 @@ begin
   Insert(Item, FItems, Length(FItems));
 end;
 
+{ If the property was not declared by itself, `all` may have set it. nil if neither. }
 function TSerializer.Value(ID: P): TCSSValue;
 begin
   if FPlaces[ID] >= 0 then Result := FItems[FPlaces[ID]].Value
@@ -231,11 +243,13 @@ begin
   Result := Value(ID).CssText;
 end;
 
+{ The value of one of the properties that a shorthand sets. }
 function TSerializer.Part(Shorthand: P; Index: LongInt): TCSSValue;
 begin
   Result := Value(LonghandOf(Shorthand, Index));
 end;
 
+{ Shorthands whose functions leave out what is initial. }
 function MayHaveInitial(ID: P): Boolean;
 const
   { a set cannot hold numbers above 255 }
@@ -251,6 +265,8 @@ begin
   Result := False;
 end;
 
+{ What holds for all shorthands. It can only be written if all its parts are there, and if all or none of them are
+  important. A keyword such as inherit must stand for all of them or for none. }
 function TSerializer.CommonChecks(ID: P; out Text: UnicodeString): Boolean;
 var
   I, Place, Count, Important: LongInt;
@@ -277,6 +293,7 @@ begin
     Text := First.CssText;
     Exit(False);
   end;
+  { A shorthand with var() in it cannot be taken apart. All parts hold the whole text then, which is given back. }
   if AllSame and (First is TCSSPendingSubstitutionValue) then
   begin
     if TCSSPendingSubstitutionValue(First).Shorthand = ID then
@@ -292,6 +309,7 @@ begin
   Result := True;
 end;
 
+{ All parts one after the other, in the order in which they are listed. }
 function TSerializer.InOrder(ID: P; const Separator: UnicodeString): UnicodeString;
 var
   I: LongInt;
@@ -305,6 +323,7 @@ begin
   end;
 end;
 
+{ Two parts, of which the second is left out if it is the same. }
 function TSerializer.Two(ID: P): UnicodeString;
 begin
   Result := Part(ID, 0).CssText;
@@ -330,6 +349,7 @@ begin
   Result := FourOf(Part(ID, 0), Part(ID, 1), Part(ID, 2), Part(ID, 3));
 end;
 
+{ Are all parts the same? Then Text is what they have in common. }
 function TSerializer.Common(ID: P; out Text: UnicodeString): Boolean;
 var
   I: LongInt;
@@ -350,6 +370,7 @@ var
   Omit, HasX, HasY: Boolean;
   Origin, Clip: TCSSValueID;
 
+  { Two boxes that can be one word. With one word both are the same. }
   procedure AddOriginAndClip;
   begin
     if (Origin = Kw.kBorderBox) and (Clip = Kw.kBorderBox) then Exit;
@@ -362,9 +383,11 @@ begin
   Result := '';
   Size := LonghandCount(ID);
   Count := 1;
+  { How many layers there are: as many as the longest list has. }
   for I := 0 to Size - 1 do
     if (Part(ID, I).ClassType = TCSSValueList) and (TCSSValueList(Part(ID, I)).Count > Count) then
       Count := TCSSValueList(Part(ID, I)).Count;
+  { Each layer is written on its own, with only what differs from the usual. }
   for Layer := 0 to Count - 1 do
   begin
     Line := '';
@@ -381,6 +404,7 @@ begin
       begin
         if Layer < TCSSValueList(All).Count then V := TCSSValueList(All)[Layer];
       end
+      { There is only one colour, and it belongs to the last layer. }
       else if Property_ = P.kBackgroundColor then
       begin
         if Layer = Count - 1 then V := All;
@@ -388,6 +412,7 @@ begin
       else if Layer = 0 then V := All;
       if V = nil then Continue;
       Omit := IsInitial(V);
+      { The shorthand cannot say these, so they must be as usual. }
       if Property_ = P.kAnimationTimeline then
       begin
         if not IsWord(V, Kw.kAuto) or (Layer > 0) then Exit('');
@@ -442,6 +467,7 @@ begin
         end;
       end;
       if Omit then Continue;
+      { A size can only stand behind a position, with a slash between them. }
       if (Property_ = P.kBackgroundSize) or (Property_ = P.kMaskSize) then
       begin
         if HasX or HasY then Line := Line + ' / ' else Line := Line + ' 0% 0% / ';
@@ -467,6 +493,8 @@ begin
   if Color <> 'currentcolor' then Join(Result, Color);
 end;
 
+{ border also resets the picture of the border. If there is one, the shorthand would lose it and so cannot be used. All
+  sides must be the same too. }
 function TSerializer.Border(Width, Style, Color: P): UnicodeString;
 const
   kImage: array[0..4] of TCSSPropertyID = (P.kBorderImageSource, P.kBorderImageSlice, P.kBorderImageWidth,
@@ -485,11 +513,13 @@ begin
   Result := BorderText(W, S, C);
 end;
 
+{ The border of one side. }
 function TSerializer.Side(ID: P): UnicodeString;
 begin
   Result := BorderText(Part(ID, 0).CssText, Part(ID, 1).CssText, Part(ID, 2).CssText);
 end;
 
+{ Only the picture, if all else is as usual; otherwise everything. }
 function TSerializer.BorderImage: UnicodeString;
 const
   ID = P.kBorderImage;
@@ -507,6 +537,7 @@ begin
     else Result := Result + ' ' + Part(ID, I).CssText;
 end;
 
+{ Each corner has two radii. The second ones are written behind a slash if they differ. }
 function TSerializer.BorderRadius: UnicodeString;
 const
   ID = P.kBorderRadius;
@@ -548,6 +579,7 @@ begin
   Result := False;
 end;
 
+{ font can say only some of what it sets. All the rest must be as usual, or there is no text. }
 function TSerializer.Font: UnicodeString;
 const
   ID = P.kFont;
@@ -569,6 +601,7 @@ var
 
 begin
   First := Part(ID, 0);
+  { A font of the system, as in font: caption. }
   if First is TCSSPendingSystemFontValue then
   begin
     for I := 1 to LonghandCount(ID) - 1 do
@@ -589,6 +622,7 @@ begin
   V := Value(P.kFontVariantCaps);
   if IsWordOtherThan(V, Kw.kNormal) and IsWordOtherThan(V, Kw.kSmallCaps) then Exit('');
   if not StretchWord(Value(P.kFontStretch), Stretch) then Exit('');
+  { From here on it can be said. Size and family always have to be there. }
   Result := '';
   Add(Value(P.kFontStyle));
   Add(V);
@@ -599,6 +633,7 @@ begin
   Join(Result, Text(P.kFontFamily));
 end;
 
+{ "none" is for ligatures only and cannot stand together with others. }
 function TSerializer.FontVariant: UnicodeString;
 const
   kParts: array[0..5] of TCSSPropertyID = (P.kFontVariantCaps, P.kFontVariantAlternates, P.kFontVariantNumeric,
@@ -619,6 +654,7 @@ begin
   if Result = '' then Result := 'normal';
 end;
 
+{ Lists what the browser may make up itself if the font does not have it. }
 function TSerializer.FontSynthesis: UnicodeString;
 begin
   Result := '';
@@ -628,6 +664,8 @@ begin
   if Result = '' then Result := 'none';
 end;
 
+{ The syntax allows distance and rotation only behind a path, and so some parts have to be written although they are as
+  usual. }
 function TSerializer.Offset: UnicodeString;
 var
   Position, Path, Distance, Rotate, Anchor: TCSSValue;
@@ -658,6 +696,7 @@ begin
   if not IsWord(Anchor, Kw.kAuto) then Result := Result + ' / ' + Anchor.CssText;
 end;
 
+{ What is as usual is left out; if that is everything, "none" remains. }
 function TSerializer.TextDecoration: UnicodeString;
 const
   ID = P.kTextDecoration;
@@ -679,6 +718,7 @@ begin
   if Result = '' then Result := 'none';
 end;
 
+{ The height stands behind a slash. }
 function TSerializer.Columns(ID: P): UnicodeString;
 var
   I: LongInt;
@@ -701,6 +741,7 @@ begin
     Result := Result + ' / ' + Height.CssText;
 end;
 
+{ row and nowrap are left out, but one word must remain. }
 function TSerializer.FlexFlow(ID: P): UnicodeString;
 var
   I: LongInt;
@@ -722,12 +763,14 @@ begin
     ((First is TCSSCustomIdentValue) or not IsWord(Second, Kw.kAuto)));
 end;
 
+{ From the start line to the end line, with a slash. }
 function TSerializer.GridLine(ID: P): UnicodeString;
 begin
   Result := Part(ID, 0).CssText;
   if MustSayLine(Part(ID, 0), Part(ID, 1)) then Result := Result + ' / ' + Part(ID, 1).CssText;
 end;
 
+{ Four lines. What is behind the last one that has to be said is left out. }
 function TSerializer.GridArea(ID: P): UnicodeString;
 var
   HasColumnStart, HasRowEnd, HasColumnEnd: Boolean;
@@ -760,6 +803,7 @@ begin
   end;
 end;
 
+{ repeat() cannot stand together with drawn areas. }
 function HasRepeat(Value: TCSSValue): Boolean;
 var
   I: SizeInt;
@@ -772,6 +816,7 @@ begin
   Result := False;
 end;
 
+{ Rows and columns; or, if there are named areas, the rows as pictures of the areas with their heights behind them. }
 function TSerializer.GridTemplate(ID: P): UnicodeString;
 var
   Rows, Columns_, Areas, Each: TCSSValue;
@@ -786,6 +831,7 @@ begin
   if (Areas is TCSSGridTemplateAreasValue) and IsWord(Rows, Kw.kNone) then Exit('');
   if not (Rows is TCSSValueList) or not (Areas is TCSSGridTemplateAreasValue) then
     Exit(Rows.CssText + ' / ' + Columns_.CssText);
+  { From here on with areas: one text for each row. }
   if HasRepeat(Rows) or HasRepeat(Columns_) then Exit('');
   Result := '';
   Row := 0;
@@ -805,6 +851,7 @@ begin
   if not IsWord(Columns_, Kw.kNone) then Result := Result + ' / ' + Columns_.CssText;
 end;
 
+{ Either what grid-template can say, or one direction that is laid out by itself (auto-flow) and the other one given. }
 function TSerializer.Grid(ID: P): UnicodeString;
 var
   Rows, Columns_, Flow, AutoRows, AutoColumns: TCSSValue;
@@ -871,6 +918,7 @@ begin
   end;
 end;
 
+{ Only the old words. "page" was called "always". }
 function TSerializer.PageBreak(ID: P): UnicodeString;
 begin
   Result := Part(ID, 0).CssText;
@@ -878,6 +926,7 @@ begin
   else if (Result <> 'auto') and (Result <> 'left') and (Result <> 'right') and (Result <> 'avoid') then Result := '';
 end;
 
+{ What to cut off, and where. "trim-both" goes without saying if there is an edge. }
 function TSerializer.TextBox: UnicodeString;
 var
   Trim_, Edge: TCSSValue;
@@ -893,6 +942,7 @@ begin
   Result := Trim_.CssText + ' ' + Edge.CssText;
 end;
 
+{ Two pairs have a word of their own. }
 function TSerializer.TextSpacing: UnicodeString;
 var
   Auto, Trim_: UnicodeString;
@@ -906,6 +956,7 @@ begin
   if Auto <> 'normal' then Join(Result, Auto);
 end;
 
+{ "wrap" goes without saying. }
 function TSerializer.TextWrap: UnicodeString;
 var
   Mode, Style: UnicodeString;
@@ -918,6 +969,7 @@ begin
   if Result = 'initial' then Result := 'wrap';
 end;
 
+{ The old words such as pre and nowrap each stand for two properties. What has no old word is written as those. }
 function TSerializer.WhiteSpace: UnicodeString;
 var
   Collapse, Mode: UnicodeString;
@@ -938,6 +990,7 @@ begin
   else Result := Collapse + ' ' + Mode;
 end;
 
+{ The new form and the one with -webkit- say different things. Empty if the wanted form cannot say it. }
 function TSerializer.LineClamp(IsWebkit: Boolean): UnicodeString;
 var
   Lines, Ellipsis, Continue_: TCSSValue;
@@ -969,6 +1022,7 @@ begin
   else if IsWebkit then Exit('');
 end;
 
+{ The order is left out if it is as usual. }
 function TSerializer.PositionTry: UnicodeString;
 begin
   Result := '';
@@ -976,6 +1030,7 @@ begin
   Join(Result, Part(P.kPositionTry, 1).CssText);
 end;
 
+{ The kind stands behind a slash. }
 function TSerializer.Container: UnicodeString;
 begin
   Result := Text(P.kContainerName);
@@ -1039,6 +1094,8 @@ begin
   end;
 end;
 
+{ "To serialize a CSS declaration block" of the CSSOM standard. For each property the largest shorthand is tried that it
+  belongs to; if that can say all of its parts they are done with. If none can, the property is written by itself. }
 function TSerializer.AsText: UnicodeString;
 var
   Item: TCSSPropertyValue;
@@ -1099,6 +1156,7 @@ end;
 
 { --- for others --- }
 
+{ What cssText and the attribute style give. }
 function StyleText(Properties: TCSSPropertyValueSet): UnicodeString;
 var
   Serializer: TSerializer;
@@ -1123,6 +1181,7 @@ begin
   end;
 end;
 
+{ What getPropertyValue gives. }
 function PropertyValueText(Properties: TCSSPropertyValueSet; ID: TCSSPropertyID): UnicodeString;
 var
   I, All: SizeInt;
