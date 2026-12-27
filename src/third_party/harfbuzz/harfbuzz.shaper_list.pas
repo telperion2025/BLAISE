@@ -53,6 +53,7 @@ begin
     $4D796D72: if not IsDefault and (GsubScript <> $6D796D72) then Result := THbMyanmarShaper; { Mymr }
     $51616167: Result := THbZawgyiShaper; { Qaag }
   else
+    { for all others the font must have something, or there is nothing to do }
     if not IsDefault then
       for I := 0 to High(kUniversal) do
         if HbTag(kUniversal[I]) = Script then Exit(THbUniversalShaper);

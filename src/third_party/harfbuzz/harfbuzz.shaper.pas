@@ -56,13 +56,18 @@ type
   { all that has to be done with a text of these properties in this face }
   THbShapePlan = class
   private
+    { for whom it was made }
     FFace: THbFace;
     FProperties: THbSegmentProperties;
     FFeatures: THbFeatures;
+    { the lookups in their order }
     FMap: THbMap;
+    { what the script needs }
     FShaper: THbShaper;
   public
+    { the bits of features that are used often }
     FracMask, NumrMask, DnomMask, RtlmMask, KernMask: LongWord;
+    { what is to be done by the font and what without it }
     HasFrac, HasVert, HasGposMark, ZeroMarks, FallbackGlyphClasses, FallbackMarkPositioning,
       AdjustMarkPositioningWhenZeroing, ApplyGpos, ApplyKern: Boolean;
     constructor Create(Face: THbFace; const Properties: THbSegmentProperties; const Features: THbFeatures);
@@ -104,6 +109,7 @@ type
     class function FallbackPosition: Boolean; virtual;
   end;
 
+{ for the caller: a feature for all of the text or for a part }
 function HbFeature(Tag: THbTag; Value: LongWord; From: LongWord = 0; To_: LongWord = $FFFFFFFF): THbFeature;
 function HbIsGlobal(const Feature: THbFeature): Boolean; inline;
 
@@ -119,6 +125,7 @@ begin
   Result.To_ := To_;
 end;
 
+{ for the whole text }
 function HbIsGlobal(const Feature: THbFeature): Boolean;
 begin
   Result := (Feature.From = 0) and (Feature.To_ = $FFFFFFFF);
@@ -130,6 +137,7 @@ procedure CollectFeatures(Builder: THbMapBuilder; const Properties: THbSegmentPr
   const Features: THbFeatures);
 var I: LongInt;
 begin
+  { before all others, as it goes with the settings of a variable font }
   Builder.EnableFeature(HbTag('rvrn'));
   Builder.AddGsubPause;
   case Properties.Direction of
@@ -141,9 +149,11 @@ begin
     kHbRtl:
     begin
       Builder.EnableFeature(HbTag('rtla'));
+      { only for characters that have no mirrored one, so it isn't on for all }
       Builder.AddFeature(HbTag('rtlm'));
     end;
   end;
+  { off until a fraction is found }
   Builder.AddFeature(HbTag('frac'));
   Builder.AddFeature(HbTag('numr'));
   Builder.AddFeature(HbTag('dnom'));
@@ -158,9 +168,11 @@ begin
   Builder.EnableFeature(HbTag('blwm'));
   Builder.EnableFeature(HbTag('ccmp'));
   Builder.EnableFeature(HbTag('locl'));
+  { a joiner between a letter and its mark doesn't matter to them }
   Builder.EnableFeature(HbTag('mark'), [kHbManualZwnj, kHbManualZwj]);
   Builder.EnableFeature(HbTag('mkmk'), [kHbManualZwnj, kHbManualZwj]);
   Builder.EnableFeature(HbTag('rlig'));
+  { features that only make sense in a line }
   if HbIsHorizontal(Properties.Direction) then
   begin
     Builder.EnableFeature(HbTag('calt'));
@@ -174,9 +186,11 @@ begin
   else
     { Many fonts have it only for some script, but it is needed for all }
     Builder.EnableFeature(HbTag('vert'), [kHbGlobalSearch]);
+  { what the caller wants comes later, so it wins }
   for I := 0 to High(Features) do
     if HbIsGlobal(Features[I]) then Builder.AddFeature(Features[I].Tag, [kHbGlobal], Features[I].Value)
     else Builder.AddFeature(Features[I].Tag, [], Features[I].Value);
+  { what the script can't do without comes last }
   Shaper.OverrideFeatures(Builder);
 end;
 
@@ -189,6 +203,8 @@ begin
   FMap := THbMap.Create;
   Builder := THbMapBuilder.Create(Face, Properties.Script, Properties.Language);
   try
+    { the script that the font has decides, too, as some have an old and a new
+      one }
     FShaper := HbShaperFor(Properties.Script, Properties.Direction, Builder.ChosenScript[kHbGsub]).Create(Self);
     CollectFeatures(Builder, Properties, FShaper, Features);
     Builder.Compile(FMap);
@@ -198,6 +214,7 @@ begin
   FracMask := FMap.OneMaskOf(HbTag('frac'));
   NumrMask := FMap.OneMaskOf(HbTag('numr'));
   DnomMask := FMap.OneMaskOf(HbTag('dnom'));
+  { the font can make fractions, either as one or in parts }
   HasFrac := (FracMask <> 0) or ((NumrMask <> 0) and (DnomMask <> 0));
   RtlmMask := FMap.OneMaskOf(HbTag('rtlm'));
   HasVert := FMap.OneMaskOf(HbTag('vert')) <> 0;
@@ -205,21 +222,27 @@ begin
   KernMask := FMap.MaskOf(KernTag);
   HasGposKern := FMap.HasFeature(kHbGpos, KernTag);
   FallbackGlyphClasses := not Face.Gdef.HasGlyphClasses;
+  { some scripts want none but their own rules }
   HasGpos := Face.Gpos.HasData and ((FShaper.GposTag = 0) or (FShaper.GposTag = FMap.ChosenScript[kHbGpos]));
   ApplyGpos := HasGpos;
   Kern := THbKern.Create(Face);
   try
+    { the older table is for fonts that say nothing in the newer one }
     if not HasGposKern or not ApplyGpos then ApplyKern := Kern.HasData and FShaper.FallbackPosition;
+    { a state machine needs the widths that are there }
     ZeroMarks := (FShaper.ZeroWidthMarks <> kHbNoZeroWidthMarks) and not (ApplyKern and Kern.HasStateMachine);
     HasGposMark := FMap.OneMaskOf(HbTag('mark')) <> 0;
     AdjustMarkPositioningWhenZeroing := not ApplyGpos and not (ApplyKern and Kern.HasCrossStream);
   finally
     Kern.Free;
   end;
+  { nothing in the font moves the marks, so their shapes have to say it }
   FallbackMarkPositioning := AdjustMarkPositioningWhenZeroing and FShaper.FallbackPosition;
+  { now the masks are known }
   FShaper.Prepare;
 end;
 
+{ the shaper belongs to the plan }
 destructor THbShapePlan.Destroy;
 begin
   FShaper.Free;
@@ -227,6 +250,7 @@ begin
   inherited;
 end;
 
+{ a plan can be used again for a text with the same properties }
 function THbShapePlan.IsFor(const Properties: THbSegmentProperties; const Features: THbFeatures): Boolean;
 var I: LongInt;
 begin
@@ -252,6 +276,8 @@ begin
   Result := False;
 end;
 
+{ all that follows is what most scripts do. Those with rules of their own change
+  it }
 procedure THbShaper.CollectFeatures(Builder: THbMapBuilder);
 begin
 end;
@@ -272,6 +298,7 @@ procedure THbShaper.PostprocessGlyphs(Buffer: THarfBuzzBuffer; Font: THbFont);
 begin
 end;
 
+{ as Unicode has it }
 function THbShaper.Decompose(AB: LongWord; out A, B: LongWord): Boolean;
 begin
   Result := HbDecompose(AB, A, B);
@@ -290,16 +317,19 @@ procedure THbShaper.ReorderMarks(Buffer: THarfBuzzBuffer; Start, End_: LongInt);
 begin
 end;
 
+{ 0: any script will do in GPOS }
 class function THbShaper.GposTag: THbTag;
 begin
   Result := 0;
 end;
 
+{ letters with marks in one glyph, if there is one }
 class function THbShaper.Normalization: THbNormalization;
 begin
   Result := kHbComposedDiacritics;
 end;
 
+{ marks lose their width after GPOS }
 class function THbShaper.ZeroWidthMarks: THbZeroWidthMarks;
 begin
   Result := kHbZeroWidthLate;
