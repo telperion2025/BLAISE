@@ -1,8 +1,8 @@
 { v8.prettyprinter - Writes the syntax tree of a function and its scopes as text, to look at and to compare with what V8
   writes with --print-ast and --print-scopes.
   After Chromium 150's v8/src/ast/prettyprinter.* and the printing part of scopes.cc. Copyright 2012 the V8 project
-  authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
-  What is different here: the part that writes the call that failed into an error message is not there yet. }
+  authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt. The part
+  that writes the call that failed into an error message is v8.call_printer. }
 unit v8.prettyprinter;
 
 {$mode delphi}{$H+}{$excessprecision off}{$minfpconstprec 64}{$scopedenums on}

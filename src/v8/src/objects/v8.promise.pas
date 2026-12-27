@@ -13,6 +13,13 @@ interface
 uses
   v8.objects;
 
+const
+  { kinds of tasks }
+  kCallbackTask = 0;
+  kFulfillTask = 1;
+  kRejectTask = 2;
+  kResolveThenableTask = 3;
+
 type
   TPromiseState = (kPending, kFulfilled, kRejected);
 
@@ -25,6 +32,8 @@ type
   TUncaughtHandler = procedure(Error: TTagged);
 
 var
+  { a MICROTASK, or 0 if none of them runs }
+  CurrentTask: TTagged;
   RejectionTracker: TRejectionTracker;
   UncaughtHandler: TUncaughtHandler;
 
@@ -50,6 +59,9 @@ function PromiseResolve(Constructor_, Value: TTagged): TTagged;
 { what then does. Handlers are functions or undefined. Capability is a promise or a capability or undefined }
 procedure PerformPromiseThen(Promise, OnFulfilled, OnRejected, Capability: TTagged);
 
+{ which of them a function settles that MakeResolvingFunctions made and that fulfills it. 0 if it is another function }
+function PromiseOfResolveFunction(F: TTagged): TTagged;
+
 function RegisterReaction(Code: TReactionCode): LongInt;
 { Code of that number will be called with Target when Value, which need not be a promise, is settled. It may throw }
 procedure Await(Value: TTagged; Reaction: LongInt; Target: TTagged);
@@ -74,11 +86,6 @@ const
   kStateMask = 3;
   kHasHandler = 4;
 
-  { kinds of tasks }
-  kCallbackTask = 0;
-  kFulfillTask = 1;
-  kRejectTask = 2;
-  kResolveThenableTask = 3;
 
 var
   { a FIXED_ARRAY that is used as a ring }
@@ -289,8 +296,10 @@ begin
     QueueStart := (QueueStart + 1) mod FixedArray(Queue).Length;
     Dec(QueueCount);
     Task := At(Tagged);
+    CurrentTask := Tagged;
     if not TryRun(Run) and not IsTerminating and Assigned(UncaughtHandler) then
       UncaughtHandler(CaughtException);
+    CurrentTask := 0;
     CurrentNativeContext := Context;
     CurrentContext := Context;
   end;
@@ -444,6 +453,14 @@ begin
   ClosureSlot(Reject, kSlotCell)^ := Cell;
 end;
 
+function PromiseOfResolveFunction(F: TTagged): TTagged;
+begin
+  Result := 0;
+  if (ResolveFunctionId <> 0) and IsJSFunction(F) and
+    (Shared(JSFunction(F).Shared).FunctionData = Smi(ResolveFunctionId)) then
+    Result := ClosureSlot(F, kSlotPromise)^;
+end;
+
 { given to constructors that are not ours }
 function Executor(const A: TArguments): TTagged;
 var
@@ -564,5 +581,6 @@ end;
 
 initialization
   RegisterRoots(@Queue, 1);
+  RegisterRoots(@CurrentTask, 1);
   RegisterRoots(@Kept, 1);
 end.

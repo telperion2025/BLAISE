@@ -22,6 +22,8 @@ function PlatformMicros: Int64;
 function PlatformTimeOfDay: Int64;
 { microseconds that the processor has worked for this thread }
 function PlatformThreadMicros: Int64;
+{ as in Europe/Berlin; '' if it is not known: where the clock of the machine is }
+function PlatformTimeZone: RawByteString;
 procedure PlatformSleep(Micros: Int64);
 { bytes of chance, fit for secrets }
 function PlatformRandom(Buf: Pointer; Size: SizeInt): Boolean;
@@ -163,6 +165,20 @@ end;
 function PlatformEnv(const Name: RawByteString): PAnsiChar;
 begin
   Result := fpGetEnv(PAnsiChar(Name));
+end;
+
+function PlatformTimeZone: RawByteString;
+const
+  Where = 'zoneinfo/';
+var
+  I: LongInt;
+begin
+  Result := PlatformEnv('TZ');
+  if PlatformEnv('TZ') = nil then Result := fpReadLink('/etc/localtime');
+  if (Result <> '') and (Result[1] = ':') then Delete(Result, 1, 1);
+  I := Pos(Where, Result);
+  if I > 0 then Delete(Result, 1, I + Length(Where) - 1);
+  if (Copy(Result, 1, 6) = 'posix/') or (Copy(Result, 1, 6) = 'right/') then Delete(Result, 1, 6);
 end;
 
 function PlatformFile(const Name: RawByteString; MaxSize: LongInt; out Bytes: RawByteString): Boolean;

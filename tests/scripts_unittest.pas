@@ -11,7 +11,7 @@ procedure RegisterTests;
 implementation
 
 uses
-  blaise.testing, v8.bootstrapper, v8.builtins, v8.dictionary, v8.execution, v8.heap, v8.install, v8.isolate,
+  blaise.testing, v8.bootstrapper, v8.builtins, v8.date, v8.dictionary, v8.execution, v8.heap, v8.install, v8.isolate,
   v8.messages, v8.object_, v8.objects, v8.promise, v8.roots, v8.string_;
 
 type
@@ -82,6 +82,8 @@ begin
     Exit;
   end;
   InitializeV8;
+  { as in tools/scripts.py }
+  SetLocalZone('America/New_York');
   { each has a world of its own }
   CreateNativeContext;
   InstallFunction(Global, 'print', Print, 0, kNoAttributes);
@@ -114,6 +116,11 @@ begin
   EXPECT_TRUE(False, 'it prints something else');
 end;
 
+procedure Arguments;
+begin
+  RunCase('arguments');
+end;
+
 procedure ArrayErrors;
 begin
   RunCase('array_errors');
@@ -124,14 +131,34 @@ begin
   RunCase('arrays');
 end;
 
+procedure AsyncStacks;
+begin
+  RunCase('async_stacks');
+end;
+
 procedure Basics;
 begin
   RunCase('basics');
 end;
 
+procedure CallSites;
+begin
+  RunCase('call_sites');
+end;
+
 procedure Collections;
 begin
   RunCase('collections');
+end;
+
+procedure Dates;
+begin
+  RunCase('dates');
+end;
+
+procedure ErrorCalls;
+begin
+  RunCase('error_calls');
 end;
 
 procedure Iterators;
@@ -164,6 +191,11 @@ begin
   RunCase('regexps');
 end;
 
+procedure StackTraces;
+begin
+  RunCase('stack_traces');
+end;
+
 procedure StringSymbols;
 begin
   RunCase('string_symbols');
@@ -174,20 +206,32 @@ begin
   RunCase('strings');
 end;
 
+procedure TypedArrays;
+begin
+  RunCase('typed_arrays');
+end;
+
 procedure RegisterTests;
 begin
+  TEST('ScriptsTest', 'Arguments', Arguments);
   TEST('ScriptsTest', 'ArrayErrors', ArrayErrors);
   TEST('ScriptsTest', 'Arrays', Arrays);
+  TEST('ScriptsTest', 'AsyncStacks', AsyncStacks);
   TEST('ScriptsTest', 'Basics', Basics);
+  TEST('ScriptsTest', 'CallSites', CallSites);
   TEST('ScriptsTest', 'Collections', Collections);
+  TEST('ScriptsTest', 'Dates', Dates);
+  TEST('ScriptsTest', 'ErrorCalls', ErrorCalls);
   TEST('ScriptsTest', 'Iterators', Iterators);
   TEST('ScriptsTest', 'Json', Json);
   TEST('ScriptsTest', 'NumberTexts', NumberTexts);
   TEST('ScriptsTest', 'Numbers', Numbers);
   TEST('ScriptsTest', 'Promises', Promises);
   TEST('ScriptsTest', 'Regexps', Regexps);
+  TEST('ScriptsTest', 'StackTraces', StackTraces);
   TEST('ScriptsTest', 'StringSymbols', StringSymbols);
   TEST('ScriptsTest', 'Strings', Strings);
+  TEST('ScriptsTest', 'TypedArrays', TypedArrays);
 end;
 
 end.

@@ -15,7 +15,9 @@ uses
 const
   { a FOREIGN with memory that goes when the object goes }
   kForeignBackingStore = 1;
-  kMaximumByteLength = 1 shl 30;
+  kMaximumByteLength = High(LongInt) - 15;
+  { what V8 allows if there is room }
+  kMaximumAnywhere = 34359738368.0;
 
   kElementSizes: array[TElementsKind.UINT8_ELEMENTS..TElementsKind.FLOAT16_ELEMENTS] of Byte = (1, 1, 2, 2, 4, 4, 8,
     8, 1, 4, 8, 2);
@@ -62,6 +64,12 @@ function IsImmutable(V: TTagged): Boolean;
 function LoadNumber(P: PByte; Kind: TElementsKind): TTagged;
 { Value is a number or BIGINT, whichever belongs to the kind }
 procedure StoreNumber(P: PByte; Kind: TElementsKind; Value: TTagged);
+{ the same for the kinds that are not of BIGINT }
+function LoadDouble(P: PByte; Kind: TElementsKind): Double;
+procedure StoreDouble(P: PByte; Kind: TElementsKind; Value: Double);
+{ from one memory to another, which may overlap: from the first one on. Both kinds are of BIGINT or neither is }
+procedure CopyNumbers(Source: PByte; SourceKind: TElementsKind; Target: PByte; TargetKind: TElementsKind;
+  Count: LongWord);
 { the kind of number that belongs to it }
 function ToElement(Value: TTagged; Kind: TElementsKind): TTagged; inline;
 function Float16ToDouble(Value: Word): Double;
@@ -87,6 +95,8 @@ var
   Data: Pointer;
   OldSetting: Boolean;
 begin
+  if Length > kMaximumAnywhere then
+    ThrowRangeError(TMessageTemplate.kInvalidArrayBufferLength);
   if (Length > kMaximumByteLength) or (MaximumLength > kMaximumByteLength) then
     ThrowRangeError(TMessageTemplate.kArrayBufferAllocationFailed);
   Size := Trunc(Length);
@@ -342,60 +352,96 @@ begin
   end;
 end;
 
-procedure StoreNumber(P: PByte; Kind: TElementsKind; Value: TTagged);
-var
-  Number: Double;
-  Whole: LongInt;
+function LoadDouble(P: PByte; Kind: TElementsKind): Double;
 begin
   case Kind of
-    TElementsKind.BIGUINT64_ELEMENTS, TElementsKind.BIGINT64_ELEMENTS:
-      begin
-        unaligned(PQWord(P)^) := BigIntAsUInt64(Value);
-        Exit;
-      end;
-    TElementsKind.FLOAT32_ELEMENTS:
-      begin
-        unaligned(PSingle(P)^) := NumberValue(Value);
-        Exit;
-      end;
-    TElementsKind.FLOAT64_ELEMENTS:
-      begin
-        unaligned(PDouble(P)^) := NumberValue(Value);
-        Exit;
-      end;
-    TElementsKind.FLOAT16_ELEMENTS:
-      begin
-        unaligned(PWord(P)^) := DoubleToFloat16(NumberValue(Value));
-        Exit;
-      end;
-    TElementsKind.UINT8_CLAMPED_ELEMENTS:
-      begin
-        Number := NumberValue(Value);
-        if not (Number > 0) then
-          P^ := 0
-        else if Number >= 255 then
-          P^ := 255
-        else
-        begin
-          { to the nearest, and to the even one }
-          Whole := Trunc(Number);
-          if (Number - Whole > 0.5) or ((Number - Whole = 0.5) and Odd(Whole)) then
-            Inc(Whole);
-          P^ := Whole;
-        end;
-        Exit;
-      end;
-  end;
-  if IsSmi(Value) then
-    Whole := SmiValue(Value)
+    TElementsKind.UINT8_ELEMENTS, TElementsKind.UINT8_CLAMPED_ELEMENTS: Result := P^;
+    TElementsKind.INT8_ELEMENTS: Result := PShortInt(P)^;
+    TElementsKind.UINT16_ELEMENTS: Result := unaligned(PWord(P)^);
+    TElementsKind.INT16_ELEMENTS: Result := unaligned(PSmallInt(P)^);
+    TElementsKind.UINT32_ELEMENTS: Result := unaligned(PLongWord(P)^);
+    TElementsKind.INT32_ELEMENTS: Result := unaligned(PLongInt(P)^);
+    TElementsKind.FLOAT32_ELEMENTS: Result := unaligned(PSingle(P)^);
+    TElementsKind.FLOAT64_ELEMENTS: Result := unaligned(PDouble(P)^);
   else
-    Whole := DoubleToInt32(NumberValue(Value));
+    Result := Float16ToDouble(unaligned(PWord(P)^));
+  end;
+end;
+
+procedure StoreWhole(P: PByte; Kind: TElementsKind; Whole: LongInt); inline;
+begin
   case kElementSizes[Kind] of
     1: P^ := Byte(Whole);
     2: unaligned(PWord(P)^) := Word(Whole);
   else
     unaligned(PLongInt(P)^) := Whole;
   end;
+end;
+
+procedure StoreDouble(P: PByte; Kind: TElementsKind; Value: Double);
+var
+  Whole: LongInt;
+begin
+  case Kind of
+    TElementsKind.FLOAT32_ELEMENTS: unaligned(PSingle(P)^) := Value;
+    TElementsKind.FLOAT64_ELEMENTS: unaligned(PDouble(P)^) := Value;
+    TElementsKind.FLOAT16_ELEMENTS: unaligned(PWord(P)^) := DoubleToFloat16(Value);
+    TElementsKind.UINT8_CLAMPED_ELEMENTS:
+      if not (Value > 0) then
+        P^ := 0
+      else if Value >= 255 then
+        P^ := 255
+      else
+      begin
+        { to the nearest, and to the even one }
+        Whole := Trunc(Value);
+        if (Value - Whole > 0.5) or ((Value - Whole = 0.5) and Odd(Whole)) then
+          Inc(Whole);
+        P^ := Whole;
+      end;
+  else
+    StoreWhole(P, Kind, DoubleToInt32(Value));
+  end;
+end;
+
+procedure StoreNumber(P: PByte; Kind: TElementsKind; Value: TTagged);
+begin
+  if IsBigIntKind(Kind) then
+    unaligned(PQWord(P)^) := BigIntAsUInt64(Value)
+  else if IsSmi(Value) and (Kind < TElementsKind.UINT8_CLAMPED_ELEMENTS) then
+    StoreWhole(P, Kind, SmiValue(Value))
+  else
+    StoreDouble(P, Kind, NumberValue(Value));
+end;
+
+procedure CopyNumbers(Source: PByte; SourceKind: TElementsKind; Target: PByte; TargetKind: TElementsKind;
+  Count: LongWord);
+var
+  Size, OtherSize: LongInt;
+  I: LongWord;
+begin
+  if Count = 0 then
+    Exit;
+  Size := kElementSizes[SourceKind];
+  if (SourceKind <> TargetKind) and not IsBigIntKind(SourceKind) then
+  begin
+    OtherSize := kElementSizes[TargetKind];
+    for I := 1 to Count do
+    begin
+      StoreDouble(Target, TargetKind, LoadDouble(Source, SourceKind));
+      Inc(Source, Size);
+      Inc(Target, OtherSize);
+    end;
+  end
+  else if (Target > Source) and (Target < Source + PtrUInt(Count) * Size) then
+    for I := 1 to Count do
+    begin
+      Move(Source^, Target^, Size);
+      Inc(Source, Size);
+      Inc(Target, Size);
+    end
+  else
+    Move(Source^, Target^, PtrUInt(Count) * Size);
 end;
 
 function ToElement(Value: TTagged; Kind: TElementsKind): TTagged;

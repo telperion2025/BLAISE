@@ -534,7 +534,7 @@ type
   TJSGeneratorObject = record
     Map, Properties, Elements: TTagged;
     Function_, Context, Receiver: TTagged;
-    { what it is given when it goes on }
+    { what it is given when it goes on. Until then where it waits }
     Input: TTagged;
     ResumeMode: TTagged;
     { kGeneratorExecuting, kGeneratorClosed, or where it goes on }

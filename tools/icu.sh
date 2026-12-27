@@ -21,12 +21,17 @@ c588a09b872baa13c5367cf8f1ea0d5d26fff1e3302b040e847f6b7cb3f91198 data/unidata/no
 12cc8267dc33cbd11ed32bcf6fc5dc2ad9c7a77bae1bdfba2f41b1b9b3ead8dd data/unidata/emoji-sequences.txt
 5b25441daed2322b068c5e70cda522946a4f0274df864445a1965a92e5fc5cad data/unidata/emoji-zwj-sequences.txt
 293adf40390583c1c5394d3dc1794ed1669e8356cdf292ca5eaac145a2a5d1e0 common/unicode/uscript.h
+a356402c1124117ac8035008f75ea376631bfbdfa4abfa1dfd64659cc6662dd8 data/zone/en.txt
+dc5006e80d740663584f8dd3e2a55be3dfd1019a74d3d7e9cf15cedd3a53d740 data/misc/metaZones.txt
+38b441f390473e353502a3fbd98f46a479fe3aef77d78fb4eef502623db46039 data/misc/timezoneTypes.txt
+726b7eecf58a39bc0c9b61ba1b140bbac0f1d3d08d0d89d9d0f26ca27ad0a6a8 data/misc/zoneinfo64.txt
 SUMS
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 "$D/ppcx64" -n -l- -vew -O2 "-Fu$D/units/x86_64-linux/*" "-FU$W" "-FE$W" tools/icutables.pas
 mkdir "$W/new"
 "$W/icutables" "$S" "$W/new"
+python3 -I tools/timezones.py "$S" "$W/new"
 if [ "$1" = --check ]; then
   for f in "$W"/new/*; do cmp "$f" "$T/$(basename "$f")"; done
   echo "The tables are what ICU $ICU gives."

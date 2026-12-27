@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""timezones.py - makes src/third_party/icu/icu.timezone_data.inc from the files of ICU that tools/icu.sh fetches:
+    tools/timezones.py DIRECTORY OUTPUT
+tools/icu.sh calls it."""
+import datetime
+import os
+import re
+import sys
+
+TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|([{},])|(:?[^\s{},"]+)')
+
+
+def tokens(path):
+    text = open(path, encoding='utf-8-sig').read()
+    text = re.sub(r'/\*.*?\*/', '', text, flags=re.S)
+    text = re.sub(r'//[^\n]*', '', text)
+    for m in TOKEN.finditer(text):
+        if m.group(1) is not None:
+            yield 'text', m.group(1)
+        elif m.group(2):
+            yield m.group(2), None
+        else:
+            yield 'word', m.group(3)
+
+
+def resource(path):
+    """A resource bundle: tables become dictionaries, everything else becomes lists of strings."""
+    items = list(tokens(path))
+    at = 0
+
+    def braces():
+        nonlocal at
+        at += 1  # {
+        table, items_ = {}, []
+        while items[at][0] != '}':
+            kind, value = items[at]
+            if kind == ',':
+                at += 1
+            elif kind == '{':
+                items_.append(braces())
+            elif value.startswith(':') and items[at + 1][0] == '{':
+                at += 1
+                items_.append(braces())
+            elif items[at + 1][0] == '{':
+                at += 1
+                table[value.split(':')[0] if kind == 'word' else value] = braces()
+            else:
+                items_.append(value)
+                at += 1
+        at += 1
+        return table or items_
+
+    at = 1
+    return braces()
+
+
+def numbers(value):
+    return [int(v) for v in value or []]
+
+
+def minutes(text):
+    when = datetime.datetime.strptime(text, '%Y-%m-%d %H:%M')
+    return min(int((when - datetime.datetime(1970, 1, 1)).total_seconds() // 60), 2**31 - 1)
+
+
+class Output:
+    def __init__(self):
+        self.lines = []
+
+    def array(self, name, kind, values, write=str):
+        self.lines.append('  %s: array[0..%d] of %s = (' % (name, len(values) - 1, kind))
+        line = '    '
+        for i, value in enumerate(values):
+            text = write(value) + (',' if i < len(values) - 1 else ');')
+            if len(line) + len(text) > 118:
+                self.lines.append(line.rstrip())
+                line = '    '
+            line += text + ' '
+        self.lines.append(line.rstrip())
+
+
+def quoted(text):
+    if text is None:
+        return 'nil'
+    parts, plain = [], ''
+    for byte in text.encode('utf-8'):
+        if 32 <= byte < 127:
+            plain += "''" if byte == 39 else chr(byte)
+        else:
+            if plain:
+                parts.append("'%s'" % plain)
+                plain = ''
+            parts.append('#%d' % byte)
+    if plain:
+        parts.append("'%s'" % plain)
+    return ''.join(parts)
+
+
+def main():
+    source, target = sys.argv[1:]
+    zones = resource(os.path.join(source, 'zoneinfo64.txt'))
+    types = resource(os.path.join(source, 'timezoneTypes.txt'))
+    meta = resource(os.path.join(source, 'metaZones.txt'))['metazoneInfo']
+    english = resource(os.path.join(source, 'en.txt'))['zoneStrings']
+    names, data = zones['Names'], zones['Zones']
+    assert len(names) == len(data) and names == sorted(names)
+    rules = sorted(zones['Rules'])
+
+    links = [int(d[0]) if isinstance(d, list) else i for i, d in enumerate(data)]
+    records, transitions, offsets, types_of = [], [], [], []
+    for d in data:
+        if isinstance(d, list):
+            records.append((0,) * 9)
+            continue
+        pre, middle, post = (numbers(d.get(k)) for k in ('transPre32', 'trans', 'transPost32'))
+        kinds = bytes.fromhex(d['typeMap'][0]) if 'typeMap' in d else b''
+        assert len(kinds) == len(pre) // 2 + len(middle) + len(post) // 2
+        final = 'finalRule' in d
+        records.append((len(transitions), len(pre) // 2, len(middle), len(post) // 2, len(offsets), len(types_of),
+                        rules.index(d['finalRule'][0]) if final else -1,
+                        int(d['finalRaw'][0]) if final else 0, int(d['finalYear'][0]) if final else 0))
+        transitions += pre + middle + post
+        offsets += numbers(d['typeOffsets'])
+        types_of += kinds
+
+    # what they are called: by the names that CLDR keeps
+    known, alias = types['typeMap']['timezone'], types['typeAlias']['timezone']
+    metazones = sorted(k[5:] for k in english if k.startswith('meta:'))
+
+    def cldr(i):
+        for name in (names[i], names[links[i]]):
+            key = name.replace('/', ':')
+            if key in known:
+                return key
+            if key in alias:
+                return alias[key][0].replace('/', ':')
+        return None
+
+    uses, first, own, own_index = [], [0], [], []
+    texts = []
+
+    def three(entry):
+        texts.extend((entry.get('lg', [None])[0], entry.get('ls', [None])[0], entry.get('ld', [None])[0]))
+
+    for name in metazones:
+        three(english['meta:' + name])
+    keys = [cldr(i) for i in range(len(names))]
+    index = {}
+    for key in keys:
+        if key in index or key is None:
+            continue
+        index[key] = len(first) - 1
+        for use in meta.get(key, []):
+            start, stop = (use[1], use[2]) if len(use) > 1 else ('1970-01-01 00:00', '9999-12-31 23:59')
+            if use[0] in metazones:
+                uses.append((metazones.index(use[0]), minutes(start), minutes(stop)))
+        first.append(len(uses))
+        entry = english.get(key, {})
+        if any(k in entry for k in ('lg', 'ls', 'ld')):
+            own_index.append(len(texts) // 3)
+            three(entry)
+        else:
+            own_index.append(0)
+
+    out = Output()
+    out.lines += ['{ Made by tools/timezones.py from the files of ICU: the zones of tz %s, and what they are called in' %
+                  zones['TZVersion'][0], '  English. Do not change it by hand. }',
+                  "  kTimeZoneVersion = '%s';" % zones['TZVersion'][0], '  kZoneCount = %d;' % len(names)]
+    out.array('kZoneNames', 'PAnsiChar', names, quoted)
+    out.lines.append('  { the one that has its data }')
+    out.array('kZoneLinks', 'Word', links)
+    out.array('kZones', 'TZone', records, lambda r: '(Transitions: %d; Before32: %d; Count32: %d; After32: %d; Offsets: '
+              '%d; Types: %d; Rule: %d; FinalOffset: %d; FinalYear: %d)' % r)
+    out.lines.append('  { seconds since 1970 began. Those that are too large have two }')
+    out.array('kTransitions', 'LongInt', transitions)
+    out.lines.append('  { seconds: of the zone, and how much summer time adds }')
+    out.array('kTypeOffsets', 'LongInt', offsets)
+    out.array('kTransitionTypes', 'Byte', types_of)
+    out.array('kRules', 'TZoneRule', [numbers(zones['Rules'][r]) for r in rules],
+              lambda r: '(%s)' % ', '.join(map(str, r)))
+    out.lines.append('  { 1 more than the number in the next two, or 0 }')
+    out.array('kZoneKeys', 'Word', [0 if k is None else index[k] + 1 for k in keys])
+    out.lines.append('  { where in kMetazoneUses it begins. The next one says where it ends }')
+    out.array('kFirstMetazoneUse', 'Word', first)
+    out.lines.append('  { its own names in kLongNames, or 0 }')
+    out.array('kOwnNames', 'Byte', own_index)
+    out.lines.append('  { minutes since 1970 began }')
+    out.array('kMetazoneUses', 'TMetazoneUse', uses, lambda u: '(Metazone: %d; Start: %d; Stop: %d)' % u)
+    out.lines.append('  { three for each: always, in winter and in summer }')
+    out.array('kLongNames', 'PAnsiChar', texts, quoted)
+    with open(os.path.join(target, 'icu.timezone_data.inc'), 'w') as f:
+        f.write('\n'.join(out.lines) + '\n')
+
+
+main()

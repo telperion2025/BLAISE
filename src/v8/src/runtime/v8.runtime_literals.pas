@@ -297,11 +297,21 @@ end;
 
 function SpreadLast(Args: PTagged; Count: LongInt): TTagged;
 var
-  List: TTagged;
+  List, V, Method: TTagged;
   I, Extra: LongInt;
 begin
-  { undefined and null have a message of their own here }
-  List := IterableToList(Args[Count - 1]);
+  V := Args[Count - 1];
+  if IsNullOrUndefined(V) then
+    ThrowSpreadArgError(TMessageTemplate.kNotIterableNoSymbolLoad, V);
+  if IsArrayIterationIntact(V) then
+    List := IterableToList(V)
+  else
+  begin
+    Method := GetV(V, KeyOfName(Sym[yIterator]));
+    if not IsCallable(Method) then
+      ThrowSpreadArgError(TMessageTemplate.kSpreadIteratorSymbolNonCallable, V);
+    List := IterableToList(V, Method);
+  end;
   if Count = 1 then
     Exit(List);
   Extra := FixedArray(List).Length;

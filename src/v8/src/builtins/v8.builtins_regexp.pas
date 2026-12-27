@@ -582,6 +582,57 @@ begin
     Count + 2 + Ord(Groups <> UndefinedValue)));
 end;
 
+{ all matches are found before the function is called for the first one }
+function ReplaceAllWithFunction(R, S, F: TTagged): TTagged;
+var
+  Found, Captures, Groups: TTagged;
+  B: TStringBuilder;
+  Count, Total, Position, Stop, I: LongInt;
+  IsUnicode: Boolean;
+begin
+  IsUnicode := IsUnicodeRegExp(R);
+  Count := SmiValue(RegExpData(R).CaptureCount) + 1;
+  Found := EmptyFixedArray;
+  Total := 0;
+  Position := 0;
+  while (Position <= StringLength(S)) and MatchOnce(R, S, Position) do
+  begin
+    Groups := UndefinedValue;
+    if RegExpData(R).Names <> 0 then
+      Groups := GetProperty(NewMatchResult(R, S), Str[sGroups]);
+    Captures := NewFixedArray(Count);
+    for I := 0 to Count - 1 do
+      if Registers[2 * I] >= 0 then
+        FixedArray(Captures).Items[I] := SubString(S, Registers[2 * I], Registers[2 * I + 1]);
+    if Total + 3 > FixedArray(Found).Length then
+      Found := CopyFixedArray(Found, Total, Total * 2 + 24);
+    FixedArray(Found).Items[Total] := Captures;
+    FixedArray(Found).Items[Total + 1] := Groups;
+    FixedArray(Found).Items[Total + 2] := Smi(Registers[0]);
+    Inc(Total, 3);
+    RememberMatch(R, S);
+    Position := Registers[1];
+    if Registers[0] = Position then
+      Position := Trunc(AdvanceStringIndex(S, Position, IsUnicode));
+  end;
+  if Total = 0 then
+    Exit(S);
+  B.Init(StringLength(S) + 16);
+  Stop := 0;
+  I := 0;
+  while I < Total do
+  begin
+    Captures := FixedArray(Found).Items[I];
+    Position := SmiValue(FixedArray(Found).Items[I + 2]);
+    B.AddPart(S, Stop, Position);
+    Stop := Position + StringLength(FixedArray(Captures).Items[0]);
+    B.AddString(CallReplacer(F, Captures, S, FixedArray(Found).Items[I + 1], Position));
+    Inc(I, 3);
+  end;
+  B.AddPart(S, Stop, StringLength(S));
+  Result := B.Finish;
+end;
+
 { R is untouched. Replacement is a string or a function }
 function FastReplace(R, S, Replacement: TTagged): TTagged;
 var
@@ -598,6 +649,8 @@ begin
   NeedsObject := RegExpData(R).Names <> 0;
   if IsGlobal then
     PJSRegExp(At(R)).LastIndex := Smi(0);
+  if IsGlobal and IsFunction then
+    Exit(ReplaceAllWithFunction(R, S, Replacement));
   Position := 0;
   Stop := 0;
   if not IsGlobal and (TRegExpFlag.kSticky in RegExpFlags(R)) then
@@ -646,6 +699,17 @@ begin
     PJSRegExp(At(R)).LastIndex := Smi(0);
   B.AddPart(S, Stop, StringLength(S));
   Result := B.Finish;
+end;
+
+{ for String.prototype.replace: no other function is called for it then }
+function ReplaceIfUntouched(R, S, Replacement: TTagged; out Answer: TTagged): Boolean;
+begin
+  Result := IsUntouchedRegExp(R);
+  if not Result then
+    Exit;
+  if not IsCallable(Replacement) then
+    Replacement := ToString(Replacement);
+  Answer := FastReplace(R, S, Replacement);
 end;
 
 function RegExpReplace(const A: TArguments): TTagged;
@@ -972,7 +1036,8 @@ begin
   InstallFunction(P, 'test', RegExpTest, 1);
   InstallFunction(P, Sym[yMatch], '[Symbol.match]', RegExpMatch, 1);
   InstallFunction(P, Sym[yMatchAll], '[Symbol.matchAll]', RegExpMatchAll, 1);
-  InstallFunction(P, Sym[yReplace], '[Symbol.replace]', RegExpReplace, 2);
+  SetNative(TNativeSlot.sRegExpReplace, InstallFunction(P, Sym[yReplace], '[Symbol.replace]', RegExpReplace, 2));
+  ReplaceQuickly := ReplaceIfUntouched;
   InstallFunction(P, Sym[ySearch], '[Symbol.search]', RegExpSearch, 1);
   InstallFunction(P, Sym[ySplit], '[Symbol.split]', RegExpSplit, 2);
 

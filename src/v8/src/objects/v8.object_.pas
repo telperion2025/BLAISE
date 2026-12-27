@@ -89,7 +89,6 @@ function ArithmeticOnNumbers(Op: TArithmetic; A, B: Double): Double;
 function GetV(V: TTagged; const Key: TPropertyKey): TTagged;
 { the first object in which its properties are looked for. 0 for undefined and null }
 function PrototypeForLookup(V: TTagged): TTagged;
-procedure ThrowLoadFromNullish(V: TTagged; const Key: TPropertyKey);
 function LengthOfArrayLike(V: TTagged): Double;
 { of Symbol.species, or Default_ }
 function SpeciesConstructor(V, Default_: TTagged): TTagged;
@@ -97,7 +96,7 @@ function SpeciesConstructor(V, Default_: TTagged): TTagged;
 implementation
 
 uses
-  Math, v8.roots, v8.isolate, v8.string_, v8.bigint, v8.contexts, v8.execution, v8.conversions, v8.ieee754,
+  Math, v8.messages, v8.roots, v8.isolate, v8.string_, v8.bigint, v8.contexts, v8.execution, v8.conversions, v8.ieee754,
   v8.char_predicates, v8.heap, base.strings.string_number_conversions;
 
 const
@@ -1113,11 +1112,6 @@ begin
   end;
 end;
 
-procedure ThrowLoadFromNullish(V: TTagged; const Key: TPropertyKey);
-begin
-  ThrowTypeError(TMessageTemplate.kNonObjectPropertyLoadWithProperty, V, KeyToValue(Key));
-end;
-
 function GetV(V: TTagged; const Key: TPropertyKey): TTagged;
 var
   Start: TTagged;
@@ -1133,7 +1127,7 @@ begin
   end;
   Start := PrototypeForLookup(V);
   if Start = 0 then
-    ThrowLoadFromNullish(V, Key);
+    ThrowLoadFromNullish(V, KeyToValue(Key));
   Result := GetProperty(Start, Key, V);
 end;
 

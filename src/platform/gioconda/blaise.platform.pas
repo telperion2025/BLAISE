@@ -21,6 +21,8 @@ function PlatformMicros: Int64;
 function PlatformTimeOfDay: Int64;
 { microseconds that the processor has worked for this thread }
 function PlatformThreadMicros: Int64;
+{ as in Europe/Berlin; '' if it is not known: where the clock of the machine is }
+function PlatformTimeZone: RawByteString;
 procedure PlatformSleep(Micros: Int64);
 { bytes of chance, fit for secrets }
 function PlatformRandom(Buf: Pointer; Size: SizeInt): Boolean;
@@ -138,6 +140,11 @@ begin
     Inc(p);
   end;
   Result := nil;
+end;
+
+function PlatformTimeZone: RawByteString;
+begin
+  Result := PlatformEnv('TZ');
 end;
 
 function PlatformFile(const Name: RawByteString; MaxSize: LongInt; out Bytes: RawByteString): Boolean;

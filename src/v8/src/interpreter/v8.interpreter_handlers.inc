@@ -1060,7 +1060,8 @@
       { --- generators --- }
       TBytecode.kSuspendGenerator:
         begin
-          SuspendGenerator(Regs[-RO(PC + 1)], Base, UO(PC + 1 + 2 * kZ), UO(PC + 1 + 3 * kZ));
+          SuspendGenerator(Regs[-RO(PC + 1)], Base, UO(PC + 1 + 2 * kZ), UO(PC + 1 + 3 * kZ),
+            PC - PByte(@FrameBytecode(Base).Bytes[0]));
           goto Return_;
         end;
       TBytecode.kSwitchOnGeneratorState:

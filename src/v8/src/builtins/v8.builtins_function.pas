@@ -16,7 +16,8 @@ procedure InstallGlobalEval;
 implementation
 
 uses
-  v8.builtins, v8.compiler, v8.contexts, v8.dictionary, v8.execution, v8.install, v8.isolate, v8.iterator,
+  v8.builtins, v8.compiler, v8.contexts, v8.dictionary, v8.execution, v8.frames, v8.globals, v8.install, v8.isolate,
+    v8.iterator,
   v8.js_objects, v8.map, v8.message_template, v8.messages, v8.object_, v8.roots, v8.runtime_functions, v8.string_;
 
 { all arguments but the last one are parameters, and that is what it does }
@@ -37,7 +38,7 @@ begin
     B.AddString(ToString(A[I]));
   end;
   B.AddChar(10);
-  ParametersEnd := B.Used;
+  ParametersEnd := B.Count;
   B.AddAscii(') {'#10);
   if A.Count > 0 then
     B.AddString(ToString(A[A.Count - 1]));
@@ -47,6 +48,7 @@ begin
     v8.compiler.TLanguageMode.kSloppy, 0,
     ParametersEnd);
   Result := Call(NewFunction(V, CurrentNativeContext, 0), Native(TNativeSlot.sGlobalProxy));
+  Include(Shared(JSFunction(Result).Shared).Flags, TSharedFlag.kNameShouldPrintAsAnonymous);
   NewTarget := A.NewTarget;
   if not A.IsConstructCall or (NewTarget = A.Callee) then
     Exit;
@@ -148,6 +150,77 @@ begin
   Result := InternalizeAscii('function () { [native code] }');
 end;
 
+{ --- f.arguments and f.caller --- }
+
+procedure CheckLegacy(V: TTagged);
+var
+  F: PSharedFunctionInfo;
+begin
+  if HasType(V, TInstanceType.JS_FUNCTION) then
+  begin
+    F := Shared(JSFunction(V).Shared);
+    if (TFunctionKind(F.Kind) = TFunctionKind.kNormalFunction) and (F.Flags * [TSharedFlag.kIsStrict,
+      TSharedFlag.kIsNative] = [])
+      then
+      Exit;
+  end;
+  ThrowTypeError(TMessageTemplate.kStrictPoisonPill);
+end;
+
+{ the innermost call of the function that has not ended, if there is one }
+function FindFrame(F: TTagged; out Frame: TFrameIterator): Boolean;
+begin
+  Frame.Init;
+  while not Frame.IsDone do
+  begin
+    if (Frame.Function_ = F) and (Frame.Base <> nil) then
+      Exit(True);
+    Frame.Advance;
+  end;
+  Result := False;
+end;
+
+function GetArguments(const A: TArguments): TTagged;
+var
+  Frame: TFrameIterator;
+begin
+  CheckLegacy(A.Receiver);
+  if not FindFrame(A.Receiver, Frame) then
+    Exit(NullValue);
+  Result := NewJSObjectFromMap(Native(TNativeSlot.sSloppyArgumentsMap));
+  JSObject(Result).Fields[0] := Smi(FrameArgumentCount(Frame.Base));
+  JSObject(Result).Fields[1] := A.Receiver;
+  JSObject(Result).Fields[2] := Native(TNativeSlot.sArrayProtoValues);
+  JSObject(Result).Elements := FrameArguments(Frame.Base, 0);
+end;
+
+function GetCaller(const A: TArguments): TTagged;
+var
+  Frame: TFrameIterator;
+  F: PSharedFunctionInfo;
+begin
+  CheckLegacy(A.Receiver);
+  Result := NullValue;
+  if not FindFrame(A.Receiver, Frame) then
+    Exit;
+  repeat
+    Frame.Advance;
+    if Frame.IsDone then
+      Exit;
+  until (JSFunction(Frame.Function_).Context and 1 <> 0) and
+    not (TSharedFlag.kIsToplevel in Shared(JSFunction(Frame.Function_).Shared).Flags) and
+    (NativeContextOf(JSFunction(Frame.Function_).Context) = CurrentNativeContext);
+  F := Shared(JSFunction(Frame.Function_).Shared);
+  if not (TSharedFlag.kIsStrict in F.Flags) then
+    Result := Frame.Function_;
+end;
+
+function SetLegacy(const A: TArguments): TTagged;
+begin
+  CheckLegacy(A.Receiver);
+  Result := UndefinedValue;
+end;
+
 function ProtoHasInstance(const A: TArguments): TTagged;
 begin
   Result := ToBoolean_(OrdinaryHasInstance(A.Receiver, A[0]));
@@ -164,6 +237,7 @@ begin
   SetNative(FunctionSlot, Result);
   SetConstructorParent(Result, Native(TNativeSlot.sFunctionFunction));
   InstallToStringTag(P, Name);
+  SetOwnProperty(P, KeyOfName(Str[sConstructor]), Result, kDontEnum or kReadOnly);
   if ObjectPrototype = TNativeSlot.sLast then
     Exit;
   { these two know each other }
@@ -173,18 +247,17 @@ end;
 
 procedure InstallFunctionFunction;
 var
-  F, P, Thrower: TTagged;
+  F, P: TTagged;
 begin
   P := Native(TNativeSlot.sFunctionPrototype);
   F := InstallConstructor(Global, 'Function', FunctionConstructor, 1, P);
   SetNative(TNativeSlot.sFunctionFunction, F);
-  InstallFunction(P, 'apply', ProtoApply, 2);
+  HideInStacks(InstallFunction(P, 'apply', ProtoApply, 2));
   InstallFunction(P, 'bind', ProtoBind, 1);
-  InstallFunction(P, 'call', ProtoCall, 1);
+  HideInStacks(InstallFunction(P, 'call', ProtoCall, 1));
   InstallFunction(P, 'toString', ProtoToString, 0);
-  Thrower := Native(TNativeSlot.sThrowTypeErrorFunction);
-  AddProperty(P, KeyOfName(Str[sArguments]), NewAccessorPair(Thrower, Thrower), kDontEnum, True);
-  AddProperty(P, KeyOfName(Str[sCaller]), NewAccessorPair(Thrower, Thrower), kDontEnum, True);
+  InstallAccessor(P, 'arguments', GetArguments, SetLegacy);
+  InstallAccessor(P, 'caller', GetCaller, SetLegacy);
   SetNative(TNativeSlot.sFunctionHasInstance, InstallFunction(P, Sym[yHasInstance], '[Symbol.hasInstance]',
     ProtoHasInstance, 1, kDontEnum or kDontDelete or kReadOnly));
 

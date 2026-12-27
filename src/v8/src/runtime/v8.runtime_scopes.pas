@@ -1,6 +1,7 @@
 { v8.runtime_scopes - variables whose place is only known when a script runs, the objects called arguments, and
-  contexts. After Chromium 150's v8/src/runtime/runtime-scopes.cc and v8/src/objects/contexts.cc (Context::Lookup). Copyright 2014
-  the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt. }
+  contexts. After Chromium 150's v8/src/runtime/runtime-scopes.cc and v8/src/objects/contexts.cc (Context::Lookup).
+  Copyright 2014 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  licences/v8.txt. }
 unit v8.runtime_scopes;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
@@ -277,7 +278,9 @@ function DeclarationContext(Context: TTagged): TTagged;
 begin
   Result := Context;
   while not (TypeOf(Result) in [TInstanceType.NATIVE_CONTEXT, TInstanceType.SCRIPT_CONTEXT,
-    TInstanceType.MODULE_CONTEXT, TInstanceType.FUNCTION_CONTEXT, TInstanceType.EVAL_CONTEXT]) and
+    TInstanceType.MODULE_CONTEXT, TInstanceType.FUNCTION_CONTEXT]) and
+    not ((TypeOf(Result) = TInstanceType.EVAL_CONTEXT) and
+    (ScopeInfoOf(FixedArray(Result).Items[kContextScopeInfo]).Flags and kScopeIsStrict <> 0)) and
     not ((TypeOf(Result) = TInstanceType.BLOCK_CONTEXT) and
     (ScopeInfoOf(FixedArray(Result).Items[kContextScopeInfo]).Flags and kScopeIsDeclaration <> 0)) do
     Result := FixedArray(Result).Items[kContextPrevious];
@@ -468,6 +471,7 @@ begin
   Result := NewJSObjectFromMap(Native(TNativeSlot.sSloppyArgumentsMap));
   JSObject(Result).Fields[0] := Smi(FrameArgumentCount(Base));
   JSObject(Result).Fields[1] := Base[kFrameClosure];
+  JSObject(Result).Fields[2] := Native(TNativeSlot.sArrayProtoValues);
   Count := FrameArgumentCount(Base);
   if Count = 0 then
     Exit;
@@ -490,7 +494,6 @@ begin
     Parameter := ContextLocalParameter(Info, I);
     if (Parameter < 0) or (Parameter >= Mapped) then
       Continue;
-    FixedArray(Items).Items[Parameter] := TheHoleValue;
     FixedArray(Store).Items[2 + Parameter] := Smi(ContextHeaderLength(Info) + I);
   end;
   JSObject(Result).Elements := Store;
@@ -500,6 +503,8 @@ function NewStrictArguments(Base: PTagged): TTagged;
 begin
   Result := NewJSObjectFromMap(Native(TNativeSlot.sStrictArgumentsMap));
   JSObject(Result).Fields[0] := Smi(FrameArgumentCount(Base));
+  JSObject(Result).Fields[1] := Native(TNativeSlot.sStrictArgumentsCallee);
+  JSObject(Result).Fields[2] := Native(TNativeSlot.sArrayProtoValues);
   JSObject(Result).Elements := FrameArguments(Base, 0);
 end;
 

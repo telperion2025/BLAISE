@@ -74,6 +74,7 @@ Chromium has parts of its own from others. These come from [ICU](https://icu.uni
 | File here | From ICU |
 | --- | --- |
 | `src/third_party/icu/icu.punycode.pas` | `source/common/punycode.cpp` |
+| `src/third_party/icu/icu.timezone.pas`, `icu.timezone_data.inc` | `source/i18n/olsontz.cpp`, `simpletz.cpp`, `timezone.cpp`, `tznames_impl.cpp`; the tables from `source/data/misc/zoneinfo64.txt` and `source/data/zone/en.txt` |
 | `src/third_party/icu/icu.uts46.pas` | `source/common/uts46.cpp` |
 | `src/third_party/icu/icu.uchar.pas`, `icu.normalizer2.pas`, `icu.uniset.pas` | Written for BLAISE, to answer as `uchar.h`, `normalizer2.h` and `uniset.h` do |
 | `src/third_party/icu/icu.uscript.pas` | Written for BLAISE, to answer as `uscript.h` does |
@@ -414,13 +415,18 @@ V8 is in Chromium's folder `v8`, under its own BSD licence: `licences/v8.txt`. T
 | `ast/v8.ast_function_literal_id_reindexer.pas` | `ast/ast-function-literal-id-reindexer.*` |
 | `ast/v8.ast_traversal_visitor.pas` | `ast/ast-traversal-visitor.h` |
 | `ast/v8.ast_value_factory.pas` | `ast/ast-value-factory.*` |
+| `ast/v8.call_printer.pas` | CallPrinter in `ast/prettyprinter.*` |
 | `ast/v8.modules.pas` | `ast/modules.*` and `parsing/import-attributes.*` |
 | `ast/v8.prettyprinter.pas` | `ast/prettyprinter.*` and the printing part of `scopes.cc` |
 | `builtins/v8.array_sort.pas` | `v8/third_party/v8/builtins/array-sort.tq`, which follows Python's `listobject.c`: `licences/python.txt` |
 | `builtins/v8.builtins.pas` | `builtins/builtins.*` and `builtins-utils.h` |
 | `builtins/v8.builtins_array.pas` | `builtins/builtins-array.cc`, `builtins-array-gen.cc` and `array-*.tq` |
+| `builtins/v8.builtins_array_buffer.pas` | `builtins/builtins-arraybuffer.cc`, `arraybuffer.tq`, `data-view.tq`, `builtins-dataview.cc`, `builtins-sharedarraybuffer.cc` and `builtins-sharedarraybuffer-gen.cc`, and `execution/futex-emulation.cc` |
 | `builtins/v8.builtins_async.pas` | `builtins/builtins-async-gen.cc`, `builtins-async-function-gen.cc`, `builtins-async-generator-gen.cc`, `builtins-async-iterator-gen.cc`, `array-from-async.tq` and `iterator.tq` |
+| `builtins/v8.builtins_callsite.pas` | `builtins/builtins-callsite.cc` |
 | `builtins/v8.builtins_collections.pas` | `builtins/builtins-collections-gen.cc`, `collections.tq`, `map-groupby.tq`, `set-*.tq`, `weak-ref.tq`, `finalization-registry.tq` and `builtins-weak-refs.cc` |
+| `builtins/v8.builtins_console.pas` | `builtins/builtins-console.cc` and debug/ `interface-types.h` |
+| `builtins/v8.builtins_date.pas` | `builtins/builtins-date.cc` and `builtins-date-gen.cc` |
 | `builtins/v8.builtins_error.pas` | `builtins/builtins-error.cc` and `suppressed-error.tq` |
 | `builtins/v8.builtins_function.pas` | `builtins/builtins-function.cc`, `function.tq` and `builtins-function-gen.cc` |
 | `builtins/v8.builtins_iterator.pas` | `builtins/iterator-helpers.tq`, `iterator-from.tq`, `iterator.tq` and `builtins-generator-gen.cc` |
@@ -433,11 +439,14 @@ V8 is in Chromium's folder `v8`, under its own BSD licence: `licences/v8.txt`. T
 | `builtins/v8.builtins_regexp.pas` | `builtins/builtins-regexp.cc`, `builtins-regexp-gen.cc`, `regexp.tq`, `regexp-*.tq` and `runtime/runtime-regexp.cc` |
 | `builtins/v8.builtins_string.pas` | `builtins/builtins-string.cc`, `builtins-string.tq`, `string-*.tq` and `builtins-intl.cc` |
 | `builtins/v8.builtins_symbol.pas` | `builtins/builtins-symbol.cc` and `symbol.tq` |
+| `builtins/v8.builtins_typed_array.pas` | `builtins/typed-array*.tq`, `builtins-typed-array.cc` and `builtins-typed-array-gen.cc`, and `objects/elements.cc` |
 | `builtins/v8.builtins_uri.pas` | `strings/uri.cc` and `builtins/builtins-global.cc` |
 | `builtins/v8.iterator.pas` | `builtins/iterator.tq`, `builtins-iterator-gen.cc` and `builtins-array-gen.cc` (%ArrayIteratorPrototype%.next) |
 | `codegen/v8.compiler.pas` | `codegen/compiler.*`, and parts of `objects/shared-function-info.*`, `ast/ast.cc`, `objects/literal-objects.*` and `interpreter/interpreter.cc` |
 | `common/v8.globals.pas` | `common/globals.h`, `objects/function-kind.h`, `function-syntax-kind.h`, `include/v8-callbacks.h` |
 | `common/v8.message_template.pas` | `common/message-template.h` |
+| `date/v8.date.pas` | `date/date.cc` and `date.h`, and ICUTimezoneCache of `objects/intl-objects.cc` |
+| `date/v8.dateparser.pas` | `date/dateparser.cc`, `dateparser.h` and `dateparser-inl.h` |
 | `execution/v8.execution.pas` | `execution/execution.*` |
 | `execution/v8.frames.pas` | `execution/frames.*`, `frame-constants.h` and parts of `isolate.cc` |
 | `execution/v8.isolate.pas` | `execution/isolate.*`, `stack-guard.*` and `api/api-inl.h` |
@@ -457,6 +466,7 @@ V8 is in Chromium's folder `v8`, under its own BSD licence: `licences/v8.txt`. T
 | `numbers/v8.dtoa.pas` | `numbers/conversions.cc`, `base/numbers/bignum-dtoa.cc` and `fixed-dtoa.cc` |
 | `numbers/v8.ieee754.pas` | `numbers/ieee754.*` and `base/ieee754.*` |
 | `objects/v8.bigint.pas` | `objects/bigint.*` and `bigint/*` |
+| `objects/v8.call_site_info.pas` | `objects/call-site-info.*`, and ErrorUtils in `execution/messages.cc` |
 | `objects/v8.contexts.pas` | `objects/contexts.*` |
 | `objects/v8.dictionary.pas` | `objects/dictionary.*`, `hash-table.*` and `property-details.h` |
 | `objects/v8.elements_kind.pas` | `objects/elements-kind.*` |
@@ -490,7 +500,9 @@ V8 is in Chromium's folder `v8`, under its own BSD licence: `licences/v8.txt`. T
 | `runtime/v8.runtime_literals.pas` | `runtime/runtime-literals.cc`, `runtime-classes.cc` and `objects/literal-objects.cc`, `template-objects.cc` |
 | `runtime/v8.runtime_object.pas` | `runtime/runtime-object.cc`, `runtime-operators.cc`, `runtime-forin.cc` and parts of `codegen/code-stub-assembler.cc` |
 | `runtime/v8.runtime_scopes.pas` | `runtime/runtime-scopes.cc` and `objects/contexts.cc` (Context::Lookup) |
+| `runtime/v8.runtime_test.pas` | `runtime/runtime-test.cc`, `runtime-futex.cc` and `runtime-typedarray.cc` |
 | `strings/v8.char_predicates.pas` | `strings/char-predicates.*` |
+| `utils/v8.sha_256.pas` | `utils/sha-256.*` |
 | `zone/v8.zone.pas` | `zone/zone.*`, `zone-list.*` |
 
 `tests/scanner_unittest.pas`, `tests/parsing_unittest.pas`, `tests/v8_numbers_unittest.pas`, `tests/bytecodes_unittest.pas`, `tests/bytecode_array_writer_unittest.pas`, `tests/bytecode_register_optimizer_unittest.pas`, `tests/constant_array_builder_unittest.pas` and `tests/parsing_data.inc`, which `tools/parsing_tests.py` makes, are from V8's tests in `test/unittests/` and `test/mjsunit/`, named at the top of each.

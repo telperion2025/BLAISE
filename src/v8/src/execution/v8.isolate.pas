@@ -40,6 +40,8 @@ var
   ValueStack, ValueTop, ValueLimit: PTagged;
   { what runs: PActivation of v8.frames, or nil }
   CurrentFrame: Pointer;
+  { the arrays that Array.prototype.join is busy with: PJoined of v8.builtins_array, or nil }
+  InnermostJoin: Pointer;
   ThrowErrorObject: TErrorThrower;
   { somebody wants the script to end, which it cannot catch }
   IsTerminating: Boolean;
@@ -78,7 +80,7 @@ type
     Previous: PEntry;
     Context, NativeContext: TTagged;
     Top: PTagged;
-    Frame: Pointer;
+    Frame, Joining: Pointer;
   end;
 
 var
@@ -101,6 +103,7 @@ begin
   CurrentNativeContext := Entry.NativeContext;
   ValueTop := Entry.Top;
   CurrentFrame := Entry.Frame;
+  InnermostJoin := Entry.Joining;
   longjmp(Entry.Buffer, 1);
 end;
 
@@ -133,6 +136,7 @@ begin
   Entry.NativeContext := CurrentNativeContext;
   Entry.Top := ValueTop;
   Entry.Frame := CurrentFrame;
+  Entry.Joining := InnermostJoin;
   if setjmp(Entry.Buffer) <> 0 then
     Exit(False);
   Innermost := @Entry;

@@ -13,20 +13,23 @@ uses
 
 { once, before anything else. What it needs of the heap stays }
 procedure InitializeV8;
-{ a NATIVE_CONTEXT: what a page has to itself. It becomes the current one }
-function CreateNativeContext: TTagged;
+{ a NATIVE_CONTEXT: what a page has to itself. It becomes the current one. GlobalProxy is the global object that scripts
+  see of a page that is no more, if another one takes its place }
+function CreateNativeContext(GlobalProxy: TTagged = 0): TTagged;
+{ the global object that scripts see has nothing any more }
+procedure DetachGlobal(Context: TTagged);
 { runs a script in the current page. The result is that of its last statement. It throws }
 function RunScript(Source, Name: TTagged): TTagged;
 
 implementation
 
 uses
-  v8.builtins, v8.builtins_array, v8.builtins_async, v8.builtins_collections, v8.builtins_error, v8.builtins_function,
-    v8.builtins_iterator, v8.builtins_json,
-  v8.builtins_math, v8.builtins_number,
-  v8.builtins_object, v8.builtins_promise, v8.builtins_reflect, v8.builtins_regexp, v8.builtins_string,
-    v8.builtins_symbol, v8.builtins_uri,
-  v8.compiler, v8.contexts, v8.dictionary,
+  v8.builtins, v8.builtins_array, v8.builtins_array_buffer, v8.builtins_async, v8.builtins_callsite,
+    v8.builtins_collections,
+  v8.builtins_console, v8.builtins_date, v8.builtins_error, v8.builtins_function, v8.builtins_iterator,
+  v8.builtins_json, v8.builtins_math, v8.builtins_number, v8.builtins_object, v8.builtins_promise,
+  v8.builtins_reflect, v8.builtins_regexp, v8.builtins_string, v8.builtins_symbol, v8.builtins_typed_array,
+  v8.builtins_uri, v8.compiler, v8.contexts, v8.dictionary,
   v8.globals, v8.heap, v8.install, v8.interpreter, v8.isolate, v8.js_objects, v8.map, v8.message_template,
   v8.messages, v8.object_, v8.roots, v8.runtime_scopes, v8.scope_info, v8.string_;
 
@@ -148,9 +151,9 @@ begin
     kDontDelete), Sym[yIterator], False, kDontEnum));
 end;
 
-procedure MakeGlobalObject;
+procedure MakeGlobalObject(Proxy: TTagged);
 var
-  G, Proxy, Map: TTagged;
+  G, Map: TTagged;
 begin
   Map := NewMap(TInstanceType.JS_GLOBAL_OBJECT, SizeOf(TJSGlobalObject), 0, Native(TNativeSlot.sObjectPrototype),
     [TMapFlag.kIsExtensible, TMapFlag.kIsDictionaryMap]);
@@ -159,11 +162,20 @@ begin
   PJSGlobalObject(At(G)).NativeContext := CurrentNativeContext;
   MakePrototypeMap(G);
   Map := NewMap(TInstanceType.JS_GLOBAL_PROXY, kJSObjectHeaderSize + kTaggedSize, 0, G);
-  Proxy := NewJSObjectFromMap(Map);
+  if Proxy = 0 then
+    Proxy := NewJSObjectFromMap(Map)
+  else
+    ReplaceMap(Proxy, Map);
   JSObject(Proxy).Fields[0] := CurrentNativeContext;
   PJSGlobalObject(At(G)).GlobalProxy := Proxy;
   SetNative(TNativeSlot.sGlobalObject, G);
   SetNative(TNativeSlot.sGlobalProxy, Proxy);
+end;
+
+procedure DetachGlobal(Context: TTagged);
+begin
+  ReplaceMap(NativeOf(Context, TNativeSlot.sGlobalProxy), NewMap(TInstanceType.JS_GLOBAL_PROXY, kJSObjectHeaderSize +
+    kTaggedSize, 0, NewObjectWithPrototype(NullValue)));
 end;
 
 procedure MakeThrower;
@@ -173,9 +185,10 @@ begin
   F := NewBuiltinFunction(EmptyString, ThrowRestricted, 0);
   SetIntegrityLevel(F, TIntegrityLevel.kFrozen, TShouldThrow.kThrowOnError);
   SetNative(TNativeSlot.sThrowTypeErrorFunction, F);
+  SetNative(TNativeSlot.sStrictArgumentsCallee, NewAccessorPair(F, F));
 end;
 
-function CreateNativeContext: TTagged;
+function CreateNativeContext(GlobalProxy: TTagged): TTagged;
 var
   Root, Map: TTagged;
 begin
@@ -192,7 +205,10 @@ begin
   SetNative(TNativeSlot.sObjectPrototype, Root);
   MakeFunctionMaps;
   MakeOtherMaps;
-  MakeGlobalObject;
+  MakeGlobalObject(GlobalProxy);
+  { what `this` is outside of functions: scripts load it as a variable }
+  SetNative(TNativeSlot.sScriptContexts, AddName(Native(TNativeSlot.sScriptContexts), InternalizeAscii('this'),
+    NewArrayOf([NewArrayOf([Native(TNativeSlot.sGlobalProxy)]), Smi(0), Smi(Ord(TVariableMode.kConst))]), 0));
   MakeThrower;
 
   MakeIteratorPrototypes;
@@ -205,13 +221,19 @@ begin
   InstallBoolean;
   InstallString;
   InstallSymbol;
+  InstallDate;
   InstallPromise;
   InstallAsync;
   InstallRegExp;
   InstallErrors;
+  InstallCallSite;
   InstallValue(Global, 'globalThis', Native(TNativeSlot.sGlobalProxy));
   InstallJSON;
   InstallMath;
+  InstallArrayBuffer;
+  InstallAtomics;
+  InstallTypedArrays;
+  InstallDataView;
   InstallMap;
   InstallBigInt;
   InstallSet;
@@ -224,6 +246,9 @@ begin
   InstallUriFunctions;
   InstallGlobalEval;
   InstallGlobalNumbers;
+  InstallConsole;
+  InstallFloat16Array;
+  InstallSharedArrayBuffer;
 end;
 
 function RunScript(Source, Name: TTagged): TTagged;

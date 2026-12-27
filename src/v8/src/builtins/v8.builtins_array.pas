@@ -30,7 +30,8 @@ procedure CheckCallable(V: TTagged); inline;
 implementation
 
 uses
-  v8.array_sort, v8.builtins, v8.builtins_object, v8.contexts, v8.dictionary, v8.execution, v8.install, v8.isolate,
+  v8.array_sort, v8.builtins, v8.builtins_async, v8.builtins_object, v8.contexts, v8.dictionary, v8.execution,
+    v8.install, v8.isolate,
   v8.iterator, v8.js_objects, v8.map, v8.message_template, v8.messages, v8.object_, v8.roots, v8.string_;
 
 const
@@ -46,9 +47,6 @@ type
     V: TTagged;
     Previous: PJoined;
   end;
-
-var
-  Joined: PJoined;
 
 procedure CheckCallable(V: TTagged);
 begin
@@ -397,7 +395,7 @@ var
   I: LongInt;
 begin
   V := ToObject(A.Receiver);
-  if IsPlainArray(V) and (ArrayLength(V) < kMaxPreallocated) then
+  if IsPlainArray(V) and (ArrayLength(V) < kMaxPreallocated) and IsLengthWritable(V) then
   begin
     for I := 0 to A.Count - 1 do
       ArrayPush(V, A[I]);
@@ -752,7 +750,11 @@ begin
       while K < Length do
       begin
         if FindElement(Item, K, Value) then
-          CreateElement(Result, N, Value)
+        begin
+          if N >= High(LongWord) then
+            ThrowInvalidLength;
+          CreateElement(Result, N, Value);
+        end
         { nothing comes before the next one that is there }
         else if (TypeOf(Item) = TInstanceType.JS_ARRAY) and ArePrototypesWithoutElements and
           (TypeOf(JSObject(Item).Elements) = TInstanceType.FIXED_ARRAY) and
@@ -769,10 +771,15 @@ begin
     begin
       if N >= kMaxSafeInteger then
         ThrowTypeError(TMessageTemplate.kInvalidArrayLength);
+      if N >= High(LongWord) then
+        ThrowInvalidLength;
       CreateElement(Result, N, Item);
       N := N + 1;
     end;
   end;
+  { here V8 is not the standard's either }
+  if N > High(LongWord) then
+    N := High(LongWord);
   PutLength(Result, N);
 end;
 
@@ -1250,14 +1257,11 @@ var
   Self: TJoined;
   P: PJoined;
   B: TStringBuilder;
-  Value: TTagged;
+  Value, Method: TTagged;
   K: Double;
 begin
   CheckStack;
-  { those further down were left when something was thrown }
-  while (Joined <> nil) and (PtrUInt(Joined) <= PtrUInt(@Self)) do
-    Joined := Joined.Previous;
-  P := Joined;
+  P := InnermostJoin;
   while P <> nil do
   begin
     if P.V = V then
@@ -1265,8 +1269,8 @@ begin
     P := P.Previous;
   end;
   Self.V := V;
-  Self.Previous := Joined;
-  Joined := @Self;
+  Self.Previous := InnermostJoin;
+  InnermostJoin := @Self;
   if (Length - 1) * StringLength(Separator) > kMaxStringLength then
     ThrowRangeError(TMessageTemplate.kInvalidStringLength);
   B.Init;
@@ -1279,7 +1283,15 @@ begin
     if not IsNullOrUndefined(Value) then
     begin
       if IsLocale then
-        Value := Call(GetV(Value, KeyOfName(InternalizeAscii('toLocaleString'))), Value, Locales, Options);
+      begin
+        Method := GetV(Value, KeyOfName(InternalizeAscii('toLocaleString')));
+        if Options <> UndefinedValue then
+          Value := Call(Method, Value, Locales, Options)
+        else if Locales <> UndefinedValue then
+          Value := Call(Method, Value, Locales)
+        else
+          Value := Call(Method, Value);
+      end;
       B.AddString(ToString(Value));
     end
     else if (Separator = EmptyString) and (K >= kMaxPreallocated) and IsPlainArray(V) then
@@ -1287,7 +1299,7 @@ begin
       Break;
     K := K + 1;
   end;
-  Joined := Self.Previous;
+  InnermostJoin := Self.Previous;
   Result := B.Finish;
 end;
 
@@ -1370,11 +1382,13 @@ begin
   MakePrototypeMap(P);
   SetNative(TNativeSlot.sArrayPrototype, P);
   F := InstallConstructor(Global, 'Array', ArrayConstructor, 1, P, TInstanceType.JS_ARRAY, SizeOf(TJSArray), 0);
+  HideInStacks(F);
   SetNative(TNativeSlot.sArrayFunction, F);
   JSFunction(F).PrototypeOrInitialMap := MapWithProperty(InitialMap(F), Str[sLength], True, kDontEnum or kDontDelete,
     NewNativeInfo(Str[sLength], Ord(TNativeProperty.kArrayLength)));
   InstallFunction(F, 'isArray', ArrayIsArray, 1);
   InstallFunction(F, 'from', ArrayFrom, 1);
+  InstallFunction(F, 'fromAsync', ArrayFromAsync, 1);
   InstallFunction(F, 'of', ArrayOf_, 0);
   InstallSpecies(F);
 

@@ -9,9 +9,23 @@ unit v8.compiler;
 interface
 
 uses
-  v8.objects, v8.globals, v8.token;
+  v8.objects, v8.globals, v8.token, v8.call_printer;
 
 type
+  { what an error message says of the place where it happened }
+  TCallSite = record
+    { of the call or value, or empty }
+    Text: TTagged;
+    Hint: TErrorHint;
+    { where the error is instead, or -1 }
+    ErrorPosition: LongInt;
+    { it was a value that is taken apart, as in [a, b] = c with braces. PropertyName is what was looked for,
+      or 0 }
+    IsDestructuring: Boolean;
+    PropertyName: TTagged;
+    PropertyPosition, ValuePosition: LongInt;
+  end;
+
   { for those that do not want the rest of v8.token }
   TLanguageMode = v8.token.TLanguageMode;
 
@@ -40,6 +54,8 @@ function CompileScript(Script: TTagged): TTagged;
 function CompileEval(Source, ScopeInfo, Shared_: TTagged; LanguageMode: TLanguageMode; Position,
   ParametersEndPosition: LongInt): TTagged;
 procedure CompileShared(V: TTagged);
+{ reads the function again to find what is at Position. False if that cannot be. It does not throw }
+function FindCallSite(V: TTagged; Position: LongInt; IsAboutSpread: Boolean; out Site: TCallSite): Boolean;
 
 procedure EnsureCompiled(Function_: TTagged);
 { of a function that is compiled }
@@ -55,7 +71,8 @@ implementation
 
 uses
   v8.ast, v8.ast_value_factory, v8.bigint, v8.bytecode_array_writer, v8.bytecode_generator, v8.bytecodes, v8.contexts,
-  v8.elements_kind, v8.feedback_vector, v8.heap, v8.isolate, v8.message_template, v8.messages, v8.parser, v8.roots,
+  v8.elements_kind, v8.feedback_vector, v8.frames, v8.heap, v8.isolate, v8.message_template, v8.messages, v8.parser,
+    v8.roots,
   v8.scope_info, v8.string_, v8.zone;
 
 type
@@ -641,16 +658,28 @@ var
   Failure: TFailure;
   Script: TTagged;
   Flags: LongInt;
+  Caller: TFrameIterator;
 begin
   CheckStack;
   Flags := kScriptIsEval;
   if ParametersEndPosition >= 0 then
     Flags := Flags or kScriptIsFunctionConstructor;
   Script := NewScript(Source, UndefinedValue, Flags);
-  if Shared_ <> 0 then
+  if (Shared_ <> 0) and (PSharedFunctionInfo(At(Shared_)).Script <> 0) then
   begin
     PScript(At(Script)).EvalFromShared := Shared_;
     PScript(At(Script)).EvalFromPosition := Smi(Position);
+  end
+  else if InnermostScriptFrame <> nil then
+  begin
+    Caller.Init;
+    while Caller.Base = nil do
+      Caller.Advance;
+    PScript(At(Script)).EvalFromShared := JSFunction(Caller.Function_).Shared;
+    PScript(At(Script)).EvalFromPosition := Smi(PositionOfOffset(JSFunction(Caller.Function_).Shared, Caller.Offset));
+  end;
+  if Shared_ <> 0 then
+  begin
     if PSharedFunctionInfo(At(Shared_)).Script <> 0 then
       PScript(At(Script)).HostDefinedOptions :=
         PScript(At(PSharedFunctionInfo(At(Shared_)).Script)).HostDefinedOptions;
@@ -660,6 +689,7 @@ begin
   Info.LanguageMode := LanguageMode;
   Info.EvalFromPosition := Position;
   Info.ParametersEndPosition := ParametersEndPosition;
+  Info.OnlySingleFunctionLiteral := ParametersEndPosition >= 0;
   Info.AllowNativesSyntax := AllowNativesSyntax;
   Result := Compile(Script, 0, ScopeInfo, Info, Failure);
   if Result = 0 then
@@ -667,30 +697,92 @@ begin
   Include(PSharedFunctionInfo(At(Result)).Flags, TSharedFlag.kIsEval);
 end;
 
+{ to read one function again }
+function InfoForShared(V: TTagged): TParseInfo;
+var
+  P: PSharedFunctionInfo;
+begin
+  P := At(V);
+  Result := TParseInfo.Create;
+  Result.IsReparse := True;
+  Result.AllowNativesSyntax := AllowNativesSyntax;
+  Result.FunctionKind := TFunctionKind(P.Kind);
+  Result.FunctionSyntaxKind := TFunctionSyntaxKind(P.SyntaxKind);
+  if TSharedFlag.kIsStrict in P.Flags then
+    Result.LanguageMode := TLanguageMode.kStrict;
+  Result.IsHoistedInContext := TSharedFlag.kIsHoistedInContext in P.Flags;
+  Result.RequiresInstanceMembersInitializer := TSharedFlag.kRequiresInstanceMembersInitializer in P.Flags;
+  Result.ClassScopeHasPrivateBrand := TSharedFlag.kClassScopeHasPrivateBrand in P.Flags;
+  Result.HasStaticPrivateMethodsOrAccessors := TSharedFlag.kHasStaticPrivateMethodsOrAccessors in P.Flags;
+  Result.PrivateNameLookupSkipsOuterClass := TSharedFlag.kPrivateNameLookupSkipsOuterClass in P.Flags;
+end;
+
 procedure CompileShared(V: TTagged);
 var
   P: PSharedFunctionInfo;
-  Info: TParseInfo;
   Failure: TFailure;
 begin
   P := At(V);
   if P.FunctionData <> 0 then
     Exit;
   CheckStack;
-  Info := TParseInfo.Create;
-  Info.IsReparse := True;
-  Info.AllowNativesSyntax := AllowNativesSyntax;
-  Info.FunctionKind := TFunctionKind(P.Kind);
-  Info.FunctionSyntaxKind := TFunctionSyntaxKind(P.SyntaxKind);
-  if TSharedFlag.kIsStrict in P.Flags then
-    Info.LanguageMode := TLanguageMode.kStrict;
-  Info.IsHoistedInContext := TSharedFlag.kIsHoistedInContext in P.Flags;
-  Info.RequiresInstanceMembersInitializer := TSharedFlag.kRequiresInstanceMembersInitializer in P.Flags;
-  Info.ClassScopeHasPrivateBrand := TSharedFlag.kClassScopeHasPrivateBrand in P.Flags;
-  Info.HasStaticPrivateMethodsOrAccessors := TSharedFlag.kHasStaticPrivateMethodsOrAccessors in P.Flags;
-  Info.PrivateNameLookupSkipsOuterClass := TSharedFlag.kPrivateNameLookupSkipsOuterClass in P.Flags;
-  if Compile(P.Script, V, P.OuterScopeInfo, Info, Failure) = 0 then
+  if Compile(P.Script, V, P.OuterScopeInfo, InfoForShared(V), Failure) = 0 then
     ThrowFailure(P.Script, Failure);
+end;
+
+function FindCallSite(V: TTagged; Position: LongInt; IsAboutSpread: Boolean; out Site: TCallSite): Boolean;
+var
+  P: PSharedFunctionInfo;
+  Info: TParseInfo;
+  Parser: TParser;
+  Printer: TCallPrinter;
+  Saved: TZone;
+begin
+  FillChar(Site, SizeOf(Site), 0);
+  Site.ErrorPosition := -1;
+  P := At(V);
+  if (P.Script = 0) or IsStackLow then
+    Exit(False);
+  Saved := ActiveZone;
+  Info := InfoForShared(V);
+  ActiveZone := Info.Zone;
+  Info.StackLimit := StackLimitAddress;
+  if P.OuterScopeInfo <> 0 then
+    Info.OuterScopeInfo := TTaggedScopeInfo.Create(P.OuterScopeInfo, Info.Factory);
+  Parser := TParser.Create(SourceOf(P.Script), Info);
+  if TSharedFlag.kIsToplevel in P.Flags then
+  begin
+    Info.IsReparse := False;
+    Info.IsEval := TSharedFlag.kIsEval in P.Flags;
+    Info.IsModule := SmiValue(PScript(At(P.Script)).Flags) and kScriptIsModule <> 0;
+    Parser.ParseProgram;
+  end
+  else
+    Parser.ParseFunctionAlone(P.StartPosition, P.EndPosition, P.LiteralId, ToUnicodeString(P.Name));
+  Result := Info.Literal <> nil;
+  if Result then
+  begin
+    Printer := TCallPrinter.Create(IsAboutSpread);
+    Site.Text := StringFromUnicode(Printer.PrintAt(Info.Literal, Position));
+    Site.Hint := Printer.Hint;
+    if Printer.SpreadArgument <> nil then
+      Site.ErrorPosition := Printer.SpreadArgument.Position;
+    if Printer.DestructuringAssignment <> nil then
+    begin
+      Site.IsDestructuring := True;
+      Site.ValuePosition := Printer.DestructuringAssignment.Value.Position;
+      if (Printer.DestructuringProperty <> nil) and Printer.DestructuringProperty.Key.IsLiteral and
+        TLiteral(Printer.DestructuringProperty.Key).IsPropertyName then
+      begin
+        Site.PropertyName := StringFromUnicode(TLiteral(Printer.DestructuringProperty.Key).AsRawString.Text);
+        Site.PropertyPosition := Printer.DestructuringProperty.Key.Position;
+      end;
+    end;
+    Printer.Free;
+  end;
+  Parser.Free;
+  Info.Free;
+  ActiveZone := Saved;
 end;
 
 { --- functions --- }

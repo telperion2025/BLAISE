@@ -1,6 +1,90 @@
 { Made by tools/scripts.py from tests/js and what V8 makes of it; do not edit. }
 const
-  kScripts: array[0..11] of TScriptCase = (
+  kScripts: array[0..18] of TScriptCase = (
+    (Name: 'arguments';
+      Source: 'function j(o){return JSON.stringify(o)}'#10'function f(a,b,c){ return arguments }'#10'var a=f(1,2,3); pri' +
+      'nt(Object.keys(a), Object.getOwnPropertyNames(a)); for (var i in a) print(i);'#10'print(j(Object.entries(' +
+      'a)), j(Object.values(a)), j(Object.getOwnPropertyDescriptors(a)));'#10'(function(x){ arguments[10]=0; var' +
+      ' r=[]; for (var p in arguments) r.push(p); print(r, Object.keys(arguments), j(arguments)) })(0);'#10'(fun' +
+      'ction(x,y,z){ delete arguments[1]; print(j(arguments), Object.keys(arguments)); y=5; arguments[1]=7; prin' +
+      't(y, j(arguments)); x=9; print(arguments[0]); arguments[0]=3; print(x) })(1,2,3);'#10'(function(x){ Objec' +
+      't.defineProperty(arguments,''0'',{value:10,configurable:false}); print(j(Object.getOwnPropertyDescriptor(' +
+      'arguments,''0'')), x); arguments[0]=1; print(x, j(Object.getOwnPropertyDescriptor(arguments,''0''))) })(1' +
+      ');'#10'(function(x){ Object.defineProperty(arguments,''0'',{value:10,writable:false}); x=4; print(argumen' +
+      'ts[0],x, j(Object.getOwnPropertyDescriptor(arguments,''0''))); })(1);'#10'(function(x){ Object.defineProp' +
+      'erty(arguments,''0'',{enumerable:false}); x=4; print(arguments[0],x, j(Object.getOwnPropertyDescriptor(ar' +
+      'guments,''0'')), Object.keys(arguments)); })(1);'#10'(function(x){ Object.defineProperty(arguments,''0'',' +
+      '{get(){return 7}}); x=4; print(arguments[0],x, Object.keys(arguments)); })(1);'#10'(function(x,y){ Object' +
+      '.freeze(arguments); x=4; print(arguments[0],x, Object.isFrozen(arguments), j(Object.getOwnPropertyDescrip' +
+      'tors(arguments))); })(1,2);'#10'(function(x,y){ Object.seal(arguments); x=4; print(arguments[0],x, Object' +
+      '.isSealed(arguments), j(Object.getOwnPropertyDescriptors(arguments))); })(1,2);'#10'(function(x,y){ Objec' +
+      't.preventExtensions(arguments); x=4; arguments[5]=1; print(arguments[0],x, Object.isSealed(arguments), j(' +
+      'Object.getOwnPropertyDescriptors(arguments))); })(1,2);'#10'(function(x,y){ arguments.length=1; print([].' +
+      'concat(arguments).length, Array.from(arguments), [...arguments]); arguments[Symbol.isConcatSpreadable]=tr' +
+      'ue; print(j([].concat(arguments))); arguments.length=5; print(j([0].concat(arguments,[1]))); })(1,2,3);'#10 +
+      '(function(x,y){ print([].slice.call(arguments,1), [].reverse.call(arguments), x, y, [].shift.call(argumen' +
+      'ts), arguments.length, x, y, [].push.call(arguments, 8), j(arguments), [].splice.call(arguments,0,1), j(a' +
+      'rguments),x,y,[].sort.call(arguments)[0], [].indexOf.call(arguments,8),[].includes.call(arguments,undefin' +
+      'ed)); })(1,2,3);'#10'(function(x){ x=2; print(arguments.length, j(arguments), 0 in arguments, 1 in argume' +
+      'nts, arguments.hasOwnProperty(0)) })();'#10'var arr=[]; Object.defineProperty(arr,''length'',{value:3,wri' +
+      'table:false}); function st(a,i,v){a[i]=v} st(arr,3,1); st(arr,0,1); print(arr.length, j(arr)); st("x",0,0' +
+      '); st(arr,3,1); st(arr,0,2);print(j(arr)); '#10'(function(){''use strict''; try{ arr[3]=1 }catch(e){print' +
+      '(e)} try{ arr.push(1) }catch(e){print(e)} try{ Array.prototype.push.call(arr)}catch(e){print(e)} })();'#10 +
+      'var g=Object.getPrototypeOf(function*(){}); print(j(Object.getOwnPropertyDescriptor(g,''constructor'')));' +
+      ' print(j(Object.getOwnPropertyDescriptor(Object.getPrototypeOf(async function*(){}),''constructor'')),j(O' +
+      'bject.getOwnPropertyDescriptor(Object.getPrototypeOf(async function(){}),''constructor'')),j(Object.getOw' +
+      'nPropertyDescriptor(g.prototype,''constructor'').writable));'#10'var ct=0; "ABC".replace(/(.)/g, function' +
+      '(m){ print(RegExp.lastMatch, RegExp.$1, RegExp.leftContext, ++ct) }); "xyz".replace(/y/, function(m){ /q/' +
+      '.exec(''q''); print(RegExp.lastMatch, RegExp.leftContext) }); print(RegExp.lastMatch);'#10'print([''1''].' +
+      'map((x)=>x).length, ''I''.toLocaleLowerCase(''tr''), ''i''.toLocaleUpperCase(''tr''), '''#196#176'''.toLo' +
+      'werCase().length); try{ ''x''.toLocaleUpperCase(''invalid locale'') } catch(e){print(e)} try{ ''x''.toLoc' +
+      'aleUpperCase(5) } catch(e){print(e)}'#10'try { [].concat.call(1) ; var q=[1],w=[]; q.__defineGetter__(0,f' +
+      'unction(){ w.length=0xffffffff}); print(q.concat(w).length) }catch(e){print(e)}'#10'try { new DataView(ne' +
+      'w ArrayBuffer(64),0,{valueOf(){return 3}}); let ab=new ArrayBuffer(64); new DataView(ab,0,{valueOf(){ab.t' +
+      'ransfer(); return 3}}) }catch(e){print(e)}'#10'var d=Object.getOwnPropertyDescriptor(Function.prototype,"' +
+      'arguments"),c=Object.getOwnPropertyDescriptor(Function.prototype,"caller"); print(d.get===d.set,d.get===c' +
+      '.get,d.get,d.set,d.get.name,d.set.name,d.get.length,d.enumerable,d.configurable,c.get.name);for(let o of ' +
+      '[undefined,{},Math.sin,class{},function(){},()=>1,async()=>1,function*(){},{m(){}}.m,f=>1,function(){"use' +
+      ' strict"},(function(){}).bind()]) {let r=[];for(let q of [d.get,d.set,c.get,c.set]) try{r.push(q.call(o))' +
+      '}catch(e){r.push(e.message.slice(0,20))} print(r.join())}'#10;
+      Printed: '0,1,2 0,1,2,length,callee'#10'0'#10'1'#10'2'#10'[["0",1],["1",2],["2",3]] [1,2,3] {"0":{"value":1,"writab' +
+      'le":true,"enumerable":true,"configurable":true},"1":{"value":2,"writable":true,"enumerable":true,"configu' +
+      'rable":true},"2":{"value":3,"writable":true,"enumerable":true,"configurable":true},"length":{"value":3,"w' +
+      'ritable":true,"enumerable":false,"configurable":true},"callee":{"writable":true,"enumerable":false,"confi' +
+      'gurable":true}}'#10'0,10 0,10 {"0":0,"10":0}'#10'{"0":1,"2":3} 0,2'#10'5 {"0":1,"1":7,"2":3}'#10'9'#10'3'#10 +
+      '{"value":10,"writable":true,"enumerable":true,"configurable":false} 10'#10'1 {"value":1,"writable":true,"' +
+      'enumerable":true,"configurable":false}'#10'10 4 {"value":10,"writable":false,"enumerable":true,"configura' +
+      'ble":true}'#10'4 4 {"value":4,"writable":true,"enumerable":false,"configurable":true} '#10'7 4 0'#10'1 4 ' +
+      'true {"0":{"value":1,"writable":false,"enumerable":true,"configurable":false},"1":{"value":2,"writable":f' +
+      'alse,"enumerable":true,"configurable":false},"length":{"value":2,"writable":false,"enumerable":false,"con' +
+      'figurable":false},"callee":{"writable":false,"enumerable":false,"configurable":false}}'#10'4 4 true {"0":' +
+      '{"value":4,"writable":true,"enumerable":true,"configurable":false},"1":{"value":2,"writable":true,"enumer' +
+      'able":true,"configurable":false},"length":{"value":2,"writable":true,"enumerable":false,"configurable":fa' +
+      'lse},"callee":{"writable":true,"enumerable":false,"configurable":false}}'#10'4 4 false {"0":{"value":4,"w' +
+      'ritable":true,"enumerable":true,"configurable":true},"1":{"value":2,"writable":true,"enumerable":true,"co' +
+      'nfigurable":true},"length":{"value":2,"writable":true,"enumerable":false,"configurable":true},"callee":{"' +
+      'writable":true,"enumerable":false,"configurable":true}}'#10'1 1 1'#10'[1]'#10'[0,1,2,3,null,null,1]'#10'2' +
+      ',3 [object Arguments] 3 2 3 2 2 1 3 {"0":2,"1":1,"2":8} 2 {"0":1,"1":8} 1 8 1 1 false'#10'0 {} false fals' +
+      'e false'#10'3 [1,null,null]'#10'[2,null,null]'#10'TypeError: Cannot assign to read only property ''length' +
+      ''' of object ''[object Array]'''#10'TypeError: Cannot assign to read only property ''length'' of object ''' +
+      '[object Array]'''#10'TypeError: Cannot assign to read only property ''length'' of object ''[object Array]' +
+      ''''#10'{"writable":false,"enumerable":false,"configurable":true}'#10'{"writable":false,"enumerable":false' +
+      ',"configurable":true} {"writable":false,"enumerable":false,"configurable":true} false'#10'C C AB 1'#10'C ' +
+      'C AB 2'#10'C C AB 3'#10'q '#10'q'#10'1 '#196#177' '#196#176' 2'#10'RangeError: Invalid language tag: inva' +
+      'lid locale'#10'4294967295'#10'TypeError: Cannot perform DataView constructor on a detached ArrayBuffer'#10 +
+      'false false function get arguments() { [native code] } function set arguments() { [native code] } get arg' +
+      'uments set arguments 0 false true get caller'#10'''caller'', ''callee'', ,''caller'', ''callee'', ,''call' +
+      'er'', ''callee'', ,''caller'', ''callee'', '#10'''caller'', ''callee'', ,''caller'', ''callee'', ,''calle' +
+      'r'', ''callee'', ,''caller'', ''callee'', '#10'''caller'', ''callee'', ,''caller'', ''callee'', ,''caller' +
+      ''', ''callee'', ,''caller'', ''callee'', '#10'''caller'', ''callee'', ,''caller'', ''callee'', ,''caller''' +
+      ', ''callee'', ,''caller'', ''callee'', '#10',,,'#10'''caller'', ''callee'', ,''caller'', ''callee'', ,''c' +
+      'aller'', ''callee'', ,''caller'', ''callee'', '#10'''caller'', ''callee'', ,''caller'', ''callee'', ,''ca' +
+      'ller'', ''callee'', ,''caller'', ''callee'', '#10'''caller'', ''callee'', ,''caller'', ''callee'', ,''cal' +
+      'ler'', ''callee'', ,''caller'', ''callee'', '#10'''caller'', ''callee'', ,''caller'', ''callee'', ,''call' +
+      'er'', ''callee'', ,''caller'', ''callee'', '#10'''caller'', ''callee'', ,''caller'', ''callee'', ,''calle' +
+      'r'', ''callee'', ,''caller'', ''callee'', '#10'''caller'', ''callee'', ,''caller'', ''callee'', ,''caller' +
+      ''', ''callee'', ,''caller'', ''callee'', '#10'''caller'', ''callee'', ,''caller'', ''callee'', ,''caller''' +
+      ', ''callee'', ,''caller'', ''callee'', '#10),
     (Name: 'array_errors';
       Source: 'for (let n of Object.getOwnPropertyNames(Array.prototype)) { if (n==''length''||n==''constructor'') conti' +
       'nue; try { Array.prototype[n].call(null, 1) } catch(e) { print(n, e.message) } }'#10'for (let n of [''map' +
@@ -82,6 +166,30 @@ const
       ',75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100 530'#10'2,3 1,2,3,4,5,6 3' +
       ',2,1 1,7,7 0,1,4 7,8'#10'1 3 4,5,3,4,5 2 true'#10'1,'#10'-- 3'#10'RangeError: Invalid array length'#10'10' +
       ' 3-2-1 0 3,2,1'#10'false'#10),
+    (Name: 'async_stacks';
+      Source: 'async function a1(){ await 1; return new Error(''a1'').stack } async function a2(){ return await a1() } a' +
+      'sync function a3(){ return await a2() }'#10'a3().then(print);'#10'(async function(){ await Promise.all([1' +
+      ', a3x()]) })().catch(e=>print(e.stack));'#10'async function a3x(){ await 1; throw new Error(''in all'') }' +
+      #10'(async function f(){ await Promise.any([1, 2, (async function g(){ await 1; print(new Error(''in any''' +
+      ').stack) })()]) })();'#10'(async function f(){ await Promise.allSettled([(async function g(){ await 1; pr' +
+      'int(new Error(''in settled'').stack) })()]) })();'#10'async function* ag(){ await 1; yield new Error(''ag' +
+      ''').stack; yield* ag2() } async function* ag2(){ await 2; yield new Error(''ag2'').stack }'#10'(async fun' +
+      'ction loop(){ for await (const x of ag()) print(x) })();'#10'Promise.resolve(1).then(function t(){ print(' +
+      'new Error(''then'').stack) }).then(()=>{ throw new Error(''x'') }).catch(e=>print(e.stack));'#10'class K ' +
+      '{ async m(){ await 0; print(new Error(''m'').stack) } } (async()=>{ await new K().m() })();'#10'(async fu' +
+      'nction(){ await a1().then(x=>{print(new Error(''chain'').stack)}) })();'#10'(async function(){ await new ' +
+      'Promise(r=>r(a1())) })();'#10;
+      Printed: 'Error: in any'#10'    at g (async_stacks.js:5:83)'#10'    at async Promise.any (index 2)'#10'    at async' +
+      ' f (async_stacks.js:5:22)'#10'Error: in settled'#10'    at g (async_stacks.js:6:84)'#10'    at async Prom' +
+      'ise.allSettled (index 0)'#10'    at async f (async_stacks.js:6:22)'#10'Error: then'#10'    at t (async_st' +
+      'acks.js:9:45)'#10'Error: m'#10'    at K.m (async_stacks.js:10:37)'#10'    at async async_stacks.js:10:75'#10 +
+      'Error: chain'#10'    at async_stacks.js:11:46'#10'    at async async_stacks.js:11:20'#10'Error: ag'#10'  ' +
+      '  at ag (async_stacks.js:7:38)'#10'    at async loop (async_stacks.js:8:42)'#10'Error: x'#10'    at async' +
+      '_stacks.js:9:90'#10'Error: a1'#10'    at a1 (async_stacks.js:1:38)'#10'    at async a2 (async_stacks.js:1' +
+      ':90)'#10'    at async a3 (async_stacks.js:1:131)'#10'Error: in all'#10'    at a3x (async_stacks.js:4:38)'#10 +
+      '    at async Promise.all (index 1)'#10'    at async async_stacks.js:3:20'#10'Error: ag2'#10'    at ag2 (a' +
+      'sync_stacks.js:7:114)'#10'    at async ag (async_stacks.js:7:61)'#10'    at async loop (async_stacks.js:8' +
+      ':42)'#10),
     (Name: 'basics';
       Source: 'function fib(n) { return n < 2 ? n : fib(n-1) + fib(n-2); }'#10'print(fib(20));'#10'let o = {a: 1, b: {c:' +
       ' 2}, get x() { return this.a + 1; }};'#10'print(o.x, o.b.c, o["a"]);'#10'o.d = 5; for (var k in o) print(' +
@@ -101,6 +209,164 @@ const
       'sics.js:10:12'#10'ReferenceError: undefinedVar is not defined'#10'499999500000'#10'object function object' +
       ' t2'#10'2 2'#10'1 3'#10'three'#10'd'#10'8 4'#10'42'#10'12'#10'0.3333333333333333 1e+21 0 1234567890123456' +
       '80000 0.30000000000000004 2 1024 3 -6 100000000000000000000'#10),
+    (Name: 'call_sites';
+      Source: 'Error.prepareStackTrace = function(e, sites){ return [this===Error, String(e), sites] };'#10'function d(s' +
+      '){ var r=[]; for (var n of Object.getOwnPropertyNames(Object.getPrototypeOf(s))) if (n!=''constructor'') ' +
+      '{ var v; try { v=s[n]() } catch(x){ v=''!''+x } r.push(n+''=''+(typeof v==''object''&&v?''obj'':typeof v=' +
+      '=''function''?''fn ''+v.name:v)); } return r.join('' | '') }'#10'function show(st){ print(st[0],st[1],st[' +
+      '2].length); for (var s of st[2]) print(''  ''+d(s)) }'#10'class A { constructor(){ this.e=new Error(''c''' +
+      ').stack } m(){ return new Error(''m'').stack } static s(){ return new Error(''s'').stack} get g(){ return' +
+      ' new Error(''g'').stack } i=new Error(''i'').stack }'#10'show(new A().e); show(new A().m()); show(A.s());' +
+      ' show(new A().g); show(new A().i);'#10'var o={f:function(){return new Error(''f'').stack}, k(){ ''use str' +
+      'ict''; return new Error(''k'').stack}}; show(o.f()); show(o.k()); show(o.f.call(null));'#10'show(eval(''n' +
+      'ew Error("e").stack'')); show([1].map(o.f)[0]); show(new Function(''return new Error("F").stack'')());'#10 +
+      'var P=Object.getPrototypeOf(o.f()[2][0]); print(Object.getOwnPropertyNames(P)); print(JSON.stringify(Obje' +
+      'ct.getOwnPropertyDescriptor(P,''getThis'')));'#10'try{ P.getThis.call({}) }catch(e){ print(e) } try{ P.ge' +
+      'tThis.call(1) }catch(e){ print(e) } try { new P.constructor } catch(e){print(e)} print(P.constructor.name' +
+      ', Object.keys(o.f()[2][0]).length);'#10'Error.prepareStackTrace = function(e){ throw 5 }; try { new Error' +
+      '(''z'').stack } catch(e){ print(''thrown'', e) }'#10'Error.prepareStackTrace = function(e){ return new Er' +
+      'ror(''inner'').stack }; print(new Error(''z'').stack);'#10'Error.prepareStackTrace = 5; print(new Error(''' +
+      'z'').stack); Error.prepareStackTrace=(e,s)=>s.length; var c={}; Error.captureStackTrace(c); print(c.stack' +
+      ');'#10;
+      Printed: 'true Error: c 2'#10'  getColumnNumber=33 | getEnclosingColumnNumber=11 | getEnclosingLineNumber=4 | getEv' +
+      'alOrigin=undefined | getFileName=call_sites.js | getFunction=undefined | getFunctionName=A | getLineNumbe' +
+      'r=4 | getMethodName=null | getPosition=480 | getPromiseIndex=null | getScriptNameOrSourceURL=call_sites.j' +
+      's | getScriptHash=730e555880919d636b879a8e129e8bf592e31fbfdd963aeea16cc4e4d78671fe | getThis=undefined | ' +
+      'getTypeName=null | isAsync=false | isConstructor=true | isEval=false | isNative=false | isPromiseAll=fals' +
+      'e | isToplevel=false | toString=new A (call_sites.js:4:33)'#10'  getColumnNumber=6 | getEnclosingColumnNu' +
+      'mber=1 | getEnclosingLineNumber=1 | getEvalOrigin=undefined | getFileName=call_sites.js | getFunction=und' +
+      'efined | getFunctionName=null | getLineNumber=5 | getMethodName=null | getPosition=648 | getPromiseIndex=' +
+      'null | getScriptNameOrSourceURL=call_sites.js | getScriptHash=730e555880919d636b879a8e129e8bf592e31fbfdd9' +
+      '63aeea16cc4e4d78671fe | getThis=undefined | getTypeName=null | isAsync=false | isConstructor=false | isEv' +
+      'al=false | isNative=false | isPromiseAll=false | isToplevel=true | toString=call_sites.js:5:6'#10'true Er' +
+      'ror: m 2'#10'  getColumnNumber=68 | getEnclosingColumnNumber=56 | getEnclosingLineNumber=4 | getEvalOrigi' +
+      'n=undefined | getFileName=call_sites.js | getFunction=undefined | getFunctionName=m | getLineNumber=4 | g' +
+      'etMethodName=m | getPosition=515 | getPromiseIndex=null | getScriptNameOrSourceURL=call_sites.js | getScr' +
+      'iptHash=730e555880919d636b879a8e129e8bf592e31fbfdd963aeea16cc4e4d78671fe | getThis=undefined | getTypeNam' +
+      'e=A | isAsync=false | isConstructor=false | isEval=false | isNative=false | isPromiseAll=false | isToplev' +
+      'el=false | toString=A.m (call_sites.js:4:68)'#10'  getColumnNumber=31 | getEnclosingColumnNumber=1 | getE' +
+      'nclosingLineNumber=1 | getEvalOrigin=undefined | getFileName=call_sites.js | getFunction=undefined | getF' +
+      'unctionName=null | getLineNumber=5 | getMethodName=null | getPosition=673 | getPromiseIndex=null | getScr' +
+      'iptNameOrSourceURL=call_sites.js | getScriptHash=730e555880919d636b879a8e129e8bf592e31fbfdd963aeea16cc4e4' +
+      'd78671fe | getThis=undefined | getTypeName=null | isAsync=false | isConstructor=false | isEval=false | is' +
+      'Native=false | isPromiseAll=false | isToplevel=true | toString=call_sites.js:5:31'#10'true Error: s 2'#10 +
+      '  getColumnNumber=110 | getEnclosingColumnNumber=98 | getEnclosingLineNumber=4 | getEvalOrigin=undefined ' +
+      '| getFileName=call_sites.js | getFunction=undefined | getFunctionName=s | getLineNumber=4 | getMethodName' +
+      '=s | getPosition=557 | getPromiseIndex=null | getScriptNameOrSourceURL=call_sites.js | getScriptHash=730e' +
+      '555880919d636b879a8e129e8bf592e31fbfdd963aeea16cc4e4d78671fe | getThis=undefined | getTypeName=A | isAsyn' +
+      'c=false | isConstructor=false | isEval=false | isNative=false | isPromiseAll=false | isToplevel=false | t' +
+      'oString=A.s (call_sites.js:4:110)'#10'  getColumnNumber=44 | getEnclosingColumnNumber=1 | getEnclosingLin' +
+      'eNumber=1 | getEvalOrigin=undefined | getFileName=call_sites.js | getFunction=undefined | getFunctionName' +
+      '=null | getLineNumber=5 | getMethodName=null | getPosition=686 | getPromiseIndex=null | getScriptNameOrSo' +
+      'urceURL=call_sites.js | getScriptHash=730e555880919d636b879a8e129e8bf592e31fbfdd963aeea16cc4e4d78671fe | ' +
+      'getThis=undefined | getTypeName=null | isAsync=false | isConstructor=false | isEval=false | isNative=fals' +
+      'e | isPromiseAll=false | isToplevel=true | toString=call_sites.js:5:44'#10'true Error: g 2'#10'  getColum' +
+      'nNumber=148 | getEnclosingColumnNumber=132 | getEnclosingLineNumber=4 | getEvalOrigin=undefined | getFile' +
+      'Name=call_sites.js | getFunction=undefined | getFunctionName=get g | getLineNumber=4 | getMethodName=g | ' +
+      'getPosition=595 | getPromiseIndex=null | getScriptNameOrSourceURL=call_sites.js | getScriptHash=730e55588' +
+      '0919d636b879a8e129e8bf592e31fbfdd963aeea16cc4e4d78671fe | getThis=undefined | getTypeName=A | isAsync=fal' +
+      'se | isConstructor=false | isEval=false | isNative=false | isPromiseAll=false | isToplevel=false | toStri' +
+      'ng=get g (call_sites.js:4:148)'#10'  getColumnNumber=63 | getEnclosingColumnNumber=1 | getEnclosingLineNu' +
+      'mber=1 | getEvalOrigin=undefined | getFileName=call_sites.js | getFunction=undefined | getFunctionName=nu' +
+      'll | getLineNumber=5 | getMethodName=null | getPosition=705 | getPromiseIndex=null | getScriptNameOrSourc' +
+      'eURL=call_sites.js | getScriptHash=730e555880919d636b879a8e129e8bf592e31fbfdd963aeea16cc4e4d78671fe | get' +
+      'This=undefined | getTypeName=null | isAsync=false | isConstructor=false | isEval=false | isNative=false |' +
+      ' isPromiseAll=false | isToplevel=true | toString=call_sites.js:5:63'#10'true Error: i 3'#10'  getColumnNu' +
+      'mber=173 | getEnclosingColumnNumber=171 | getEnclosingLineNumber=4 | getEvalOrigin=undefined | getFileNam' +
+      'e=call_sites.js | getFunction=undefined | getFunctionName=<instance_members_initializer> | getLineNumber=' +
+      '4 | getMethodName=null | getPosition=620 | getPromiseIndex=null | getScriptNameOrSourceURL=call_sites.js ' +
+      '| getScriptHash=730e555880919d636b879a8e129e8bf592e31fbfdd963aeea16cc4e4d78671fe | getThis=undefined | ge' +
+      'tTypeName=A | isAsync=false | isConstructor=false | isEval=false | isNative=false | isPromiseAll=false | ' +
+      'isToplevel=false | toString=<instance_members_initializer> (call_sites.js:4:173)'#10'  getColumnNumber=22' +
+      ' | getEnclosingColumnNumber=11 | getEnclosingLineNumber=4 | getEvalOrigin=undefined | getFileName=call_si' +
+      'tes.js | getFunction=undefined | getFunctionName=A | getLineNumber=4 | getMethodName=null | getPosition=4' +
+      '69 | getPromiseIndex=null | getScriptNameOrSourceURL=call_sites.js | getScriptHash=730e555880919d636b879a' +
+      '8e129e8bf592e31fbfdd963aeea16cc4e4d78671fe | getThis=undefined | getTypeName=null | isAsync=false | isCon' +
+      'structor=true | isEval=false | isNative=false | isPromiseAll=false | isToplevel=false | toString=new A (c' +
+      'all_sites.js:4:22)'#10'  getColumnNumber=72 | getEnclosingColumnNumber=1 | getEnclosingLineNumber=1 | get' +
+      'EvalOrigin=undefined | getFileName=call_sites.js | getFunction=undefined | getFunctionName=null | getLine' +
+      'Number=5 | getMethodName=null | getPosition=714 | getPromiseIndex=null | getScriptNameOrSourceURL=call_si' +
+      'tes.js | getScriptHash=730e555880919d636b879a8e129e8bf592e31fbfdd963aeea16cc4e4d78671fe | getThis=undefin' +
+      'ed | getTypeName=null | isAsync=false | isConstructor=false | isEval=false | isNative=false | isPromiseAl' +
+      'l=false | isToplevel=true | toString=call_sites.js:5:72'#10'true Error: f 2'#10'  getColumnNumber=28 | ge' +
+      'tEnclosingColumnNumber=10 | getEnclosingLineNumber=6 | getEvalOrigin=undefined | getFileName=call_sites.j' +
+      's | getFunction=fn f | getFunctionName=f | getLineNumber=6 | getMethodName=f | getPosition=753 | getPromi' +
+      'seIndex=null | getScriptNameOrSourceURL=call_sites.js | getScriptHash=730e555880919d636b879a8e129e8bf592e' +
+      '31fbfdd963aeea16cc4e4d78671fe | getThis=obj | getTypeName=Object | isAsync=false | isConstructor=false | ' +
+      'isEval=false | isNative=false | isPromiseAll=false | isToplevel=false | toString=Object.f (call_sites.js:' +
+      '6:28)'#10'  getColumnNumber=108 | getEnclosingColumnNumber=1 | getEnclosingLineNumber=1 | getEvalOrigin=u' +
+      'ndefined | getFileName=call_sites.js | getFunction=undefined | getFunctionName=null | getLineNumber=6 | g' +
+      'etMethodName=null | getPosition=833 | getPromiseIndex=null | getScriptNameOrSourceURL=call_sites.js | get' +
+      'ScriptHash=730e555880919d636b879a8e129e8bf592e31fbfdd963aeea16cc4e4d78671fe | getThis=obj | getTypeName=n' +
+      'ull | isAsync=false | isConstructor=false | isEval=false | isNative=false | isPromiseAll=false | isToplev' +
+      'el=true | toString=call_sites.js:6:108'#10'true Error: k 2'#10'  getColumnNumber=77 | getEnclosingColumnN' +
+      'umber=51 | getEnclosingLineNumber=6 | getEvalOrigin=undefined | getFileName=call_sites.js | getFunction=u' +
+      'ndefined | getFunctionName=k | getLineNumber=6 | getMethodName=k | getPosition=802 | getPromiseIndex=null' +
+      ' | getScriptNameOrSourceURL=call_sites.js | getScriptHash=730e555880919d636b879a8e129e8bf592e31fbfdd963ae' +
+      'ea16cc4e4d78671fe | getThis=undefined | getTypeName=Object | isAsync=false | isConstructor=false | isEval' +
+      '=false | isNative=false | isPromiseAll=false | isToplevel=false | toString=Object.k (call_sites.js:6:77)'#10 +
+      '  getColumnNumber=121 | getEnclosingColumnNumber=1 | getEnclosingLineNumber=1 | getEvalOrigin=undefined |' +
+      ' getFileName=call_sites.js | getFunction=undefined | getFunctionName=null | getLineNumber=6 | getMethodNa' +
+      'me=null | getPosition=846 | getPromiseIndex=null | getScriptNameOrSourceURL=call_sites.js | getScriptHash' +
+      '=730e555880919d636b879a8e129e8bf592e31fbfdd963aeea16cc4e4d78671fe | getThis=undefined | getTypeName=null ' +
+      '| isAsync=false | isConstructor=false | isEval=false | isNative=false | isPromiseAll=false | isToplevel=t' +
+      'rue | toString=call_sites.js:6:121'#10'true Error: f 2'#10'  getColumnNumber=28 | getEnclosingColumnNumbe' +
+      'r=10 | getEnclosingLineNumber=6 | getEvalOrigin=undefined | getFileName=call_sites.js | getFunction=fn f ' +
+      '| getFunctionName=f | getLineNumber=6 | getMethodName=null | getPosition=753 | getPromiseIndex=null | get' +
+      'ScriptNameOrSourceURL=call_sites.js | getScriptHash=730e555880919d636b879a8e129e8bf592e31fbfdd963aeea16cc' +
+      '4e4d78671fe | getThis=obj | getTypeName=null | isAsync=false | isConstructor=false | isEval=false | isNat' +
+      'ive=false | isPromiseAll=false | isToplevel=true | toString=f (call_sites.js:6:28)'#10'  getColumnNumber=' +
+      '136 | getEnclosingColumnNumber=1 | getEnclosingLineNumber=1 | getEvalOrigin=undefined | getFileName=call_' +
+      'sites.js | getFunction=undefined | getFunctionName=null | getLineNumber=6 | getMethodName=null | getPosit' +
+      'ion=861 | getPromiseIndex=null | getScriptNameOrSourceURL=call_sites.js | getScriptHash=730e555880919d636' +
+      'b879a8e129e8bf592e31fbfdd963aeea16cc4e4d78671fe | getThis=obj | getTypeName=null | isAsync=false | isCons' +
+      'tructor=false | isEval=false | isNative=false | isPromiseAll=false | isToplevel=true | toString=call_site' +
+      's.js:6:136'#10'true Error: e 2'#10'  getColumnNumber=1 | getEnclosingColumnNumber=1 | getEnclosingLineNum' +
+      'ber=1 | getEvalOrigin=eval at <anonymous> (call_sites.js:7:6) | getFileName=undefined | getFunction=undef' +
+      'ined | getFunctionName=eval | getLineNumber=1 | getMethodName=null | getPosition=0 | getPromiseIndex=null' +
+      ' | getScriptNameOrSourceURL=undefined | getScriptHash=34d5f9d83e721f7f74b87230b287ef68549abf2e5f1a3477d10' +
+      'c4361a39701a5 | getThis=obj | getTypeName=null | isAsync=false | isConstructor=false | isEval=true | isNa' +
+      'tive=false | isPromiseAll=false | isToplevel=true | toString=eval (eval at <anonymous> (call_sites.js:7:6' +
+      '), <anonymous>:1:1)'#10'  getColumnNumber=6 | getEnclosingColumnNumber=1 | getEnclosingLineNumber=1 | get' +
+      'EvalOrigin=undefined | getFileName=call_sites.js | getFunction=undefined | getFunctionName=null | getLine' +
+      'Number=7 | getMethodName=null | getPosition=879 | getPromiseIndex=null | getScriptNameOrSourceURL=call_si' +
+      'tes.js | getScriptHash=730e555880919d636b879a8e129e8bf592e31fbfdd963aeea16cc4e4d78671fe | getThis=obj | g' +
+      'etTypeName=null | isAsync=false | isConstructor=false | isEval=false | isNative=false | isPromiseAll=fals' +
+      'e | isToplevel=true | toString=call_sites.js:7:6'#10'true Error: f 3'#10'  getColumnNumber=28 | getEnclos' +
+      'ingColumnNumber=10 | getEnclosingLineNumber=6 | getEvalOrigin=undefined | getFileName=call_sites.js | get' +
+      'Function=fn f | getFunctionName=f | getLineNumber=6 | getMethodName=null | getPosition=753 | getPromiseIn' +
+      'dex=null | getScriptNameOrSourceURL=call_sites.js | getScriptHash=730e555880919d636b879a8e129e8bf592e31fb' +
+      'fdd963aeea16cc4e4d78671fe | getThis=obj | getTypeName=null | isAsync=false | isConstructor=false | isEval' +
+      '=false | isNative=false | isPromiseAll=false | isToplevel=true | toString=f (call_sites.js:6:28)'#10'  ge' +
+      'tColumnNumber=null | getEnclosingColumnNumber=null | getEnclosingLineNumber=null | getEvalOrigin=undefine' +
+      'd | getFileName=null | getFunction=undefined | getFunctionName=map | getLineNumber=null | getMethodName=m' +
+      'ap | getPosition=0 | getPromiseIndex=null | getScriptNameOrSourceURL=null | getScriptHash= | getThis=unde' +
+      'fined | getTypeName=Array | isAsync=false | isConstructor=false | isEval=false | isNative=false | isPromi' +
+      'seAll=false | isToplevel=false | toString=Array.map (<anonymous>)'#10'  getColumnNumber=46 | getEnclosing' +
+      'ColumnNumber=1 | getEnclosingLineNumber=1 | getEvalOrigin=undefined | getFileName=call_sites.js | getFunc' +
+      'tion=undefined | getFunctionName=null | getLineNumber=7 | getMethodName=null | getPosition=919 | getPromi' +
+      'seIndex=null | getScriptNameOrSourceURL=call_sites.js | getScriptHash=730e555880919d636b879a8e129e8bf592e' +
+      '31fbfdd963aeea16cc4e4d78671fe | getThis=undefined | getTypeName=null | isAsync=false | isConstructor=fals' +
+      'e | isEval=false | isNative=false | isPromiseAll=false | isToplevel=true | toString=call_sites.js:7:46'#10 +
+      'true Error: F 2'#10'  getColumnNumber=8 | getEnclosingColumnNumber=2 | getEnclosingLineNumber=1 | getEval' +
+      'Origin=eval at <anonymous> (call_sites.js:7:65) | getFileName=undefined | getFunction=fn anonymous | getF' +
+      'unctionName=eval | getLineNumber=3 | getMethodName=null | getPosition=32 | getPromiseIndex=null | getScri' +
+      'ptNameOrSourceURL=undefined | getScriptHash=3419145f1a26b015ab1a6e0c6b9430aedaeba7b1461388ce2651e7f3fbaf0' +
+      'ee8 | getThis=obj | getTypeName=null | isAsync=false | isConstructor=false | isEval=true | isNative=false' +
+      ' | isPromiseAll=false | isToplevel=true | toString=eval (eval at <anonymous> (call_sites.js:7:65), <anony' +
+      'mous>:3:8)'#10'  getColumnNumber=108 | getEnclosingColumnNumber=1 | getEnclosingLineNumber=1 | getEvalOri' +
+      'gin=undefined | getFileName=call_sites.js | getFunction=undefined | getFunctionName=null | getLineNumber=' +
+      '7 | getMethodName=null | getPosition=981 | getPromiseIndex=null | getScriptNameOrSourceURL=call_sites.js ' +
+      '| getScriptHash=730e555880919d636b879a8e129e8bf592e31fbfdd963aeea16cc4e4d78671fe | getThis=obj | getTypeN' +
+      'ame=null | isAsync=false | isConstructor=false | isEval=false | isNative=false | isPromiseAll=false | isT' +
+      'oplevel=true | toString=call_sites.js:7:108'#10'constructor,getColumnNumber,getEnclosingColumnNumber,getE' +
+      'nclosingLineNumber,getEvalOrigin,getFileName,getFunction,getFunctionName,getLineNumber,getMethodName,getP' +
+      'osition,getPromiseIndex,getScriptNameOrSourceURL,getScriptHash,getThis,getTypeName,isAsync,isConstructor,' +
+      'isEval,isNative,isPromiseAll,isToplevel,toString'#10'{"writable":false,"enumerable":false,"configurable":' +
+      'false}'#10'TypeError: CallSite method getThis expects CallSite as receiver'#10'TypeError: Method getThis ' +
+      'called on incompatible receiver 1'#10'Error: Not supported'#10'CallSite 0'#10'thrown 5'#10'Error: inner'#10 +
+      '    at Error.prepareStackTrace (call_sites.js:11:47)'#10'    at call_sites.js:11:96'#10'Error: z'#10'    ' +
+      'at call_sites.js:12:36'#10'1'#10),
     (Name: 'collections';
       Source: 'const S=x=>JSON.stringify(x,(k,v)=>v instanceof Map?[''M'',...v]:v instanceof Set?[''S'',...v]:typeof v==' +
       '''bigint''?v+''n'':v===undefined?''U'':v);'#10'function t(...fs){for(let f of fs)try{print(String(f).slic' +
@@ -184,6 +450,477 @@ const
       'ete,has,add,Symbol(Symbol.toStringTag)'#10'length,name,prototype'#10'constructor,deref,Symbol(Symbol.toSt' +
       'ringTag)'#10'length,name,prototype'#10'constructor,register,unregister,Symbol(Symbol.toStringTag)'#10'nex' +
       't,Symbol(Symbol.toStringTag)'#10'next,Symbol(Symbol.toStringTag)'#10),
+    (Name: 'dates';
+      Source: 'function t(f){try{print(String(f()))}catch(e){print(e)}}'#10'function safe(d){return isNaN(d)?''NaN'':d.t' +
+      'oISOString()}'#10'var S=[''1970-01-01'',''1970'',''1970-02'',''2020-02-30'',''2020-13-01'',''+002020-01-0' +
+      '1'',''-000000-01-01'',''-000001-01-01'',''2020-01-01T10'',''2020-01-01T10:20'',''2020-01-01T10:20Z'',''20' +
+      '20-01-01T10:20:30.1'',''2020-01-01T10:20:30.123456789012Z'',''2020-01-01T24:00'',''2020-01-01T24:01'',''2' +
+      '020-01-01T10:20+0130'',''2020-01-01T10:20-01:30'',''2020-01-01T10:20+1:30'',''2020-1-1'',''Jan 1 2020'',''' +
+      '1 January 2020'',''2020 Jan 1'',''jan 5'',''5'',''32'',''1/2/3'',''12/31/99'',''12/31/49'',''31/12/2020''' +
+      ',''Tue, 01 Jan 2020 10:20:30 GMT'',''Tue, 01 Jan 2020 10:20:30 EST'',''Tue 01 Jan 2020 10:20:30 GMT+0100 ' +
+      '(Foo (bar))'',''2020-01-01 10:20'',''2020-01-01 10:20 PM'',''2020-01-01 13:20 PM'',''2020-01-01 12:20 AM''' +
+      ',''Jan 1 2020 10::'',''Jan 1 2020 10::20'',''10:20 Jan 1 2020 UTC+3'',''10:20 Jan 1 2020 +12345'',''Jan 1' +
+      ' 2020 10:20:30.5'',''Jan 1 2020 10.5'',''foo 1 2020'',''1 foo 2020'',''foo1 2020'',''(comment) Jan 1 2020' +
+      ''',''Jan 1 2020)'',''Jan 1 2020 10:20 z'',''Januariiii 2 2021'',''2020-01-01T10:20:30x'','''',''x'',''Jan' +
+      ' 1 2020 10:20 -'',''-1'',''2020--1'',''2020-01-'',''0'',''00'',''0000'',''49'',''50'',''99'',''100'',''12' +
+      '345'',''123456'',''+123456-01-01'',''+275760-09-13'',''+275760-09-13T00:00:00.001Z'',''-271821-04-20'',''' +
+      '-271821-04-19T23:59:59.999Z'',''Sat Jan 1 2000 08:00 UT'',''2000-01-01T08:00:00 foo'',''1 2 3 4'',''1 2 3' +
+      ' 04:05:06 07'',''Mon, 25 Dec 1995 13:30:00 +0430'',''Mon, 25 Dec 1995 13:30:00 GMT+04:30'',''2020-06-01T0' +
+      '0:00'',''2020-06-01'',''T10:20'',''6 Mar 17 21:22 UT'',''Aug 9, 1995'',''Wed, 09 Aug 1995 00:00:00'',''\u' +
+      '00a0 2020-01-01'',''2020-01-01\u2003'',''dec 25 1995 5pm'',''25 dec 1995 5:00pm'',''1995/12/25'',''12-25-' +
+      '1995'',''12-25-1995 10:00''];'#10'for(var s of S)t(()=>s+'' => ''+safe(new Date(s))+'' ''+Date.parse(s));' +
+      #10'var D=[0,1e12,-1e12,1.5e12,-6e13,8.64e15,-8.64e15,-1,1e15,1577836800000,1590969600000,-62198755200000,' +
+      '253402300800000];'#10'for(var v of D){var d=new Date(v);t(()=>d);t(()=>d.toString());t(()=>d.toUTCString(' +
+      '));t(()=>d.toISOString());t(()=>d.toLocaleString());t(()=>d.toDateString()+d.toTimeString());'#10' t(()=>' +
+      '[d.getDate(),d.getDay(),d.getFullYear(),d.getHours(),d.getMinutes(),d.getMonth(),d.getSeconds(),d.getMill' +
+      'iseconds(),d.getTimezoneOffset(),d.getYear(),d.getUTCDate(),d.getUTCDay(),d.getUTCFullYear(),d.getUTCHour' +
+      's(),d.getUTCMonth()]);}'#10'var names=Object.getOwnPropertyNames(Date.prototype).filter(n=>/^set/.test(n)' +
+      ');'#10'for(var n of names)for(var a of [[],[1],[1,2],[1,2,3],[5,6,7,8],[NaN],[1,NaN],[-1,-2,-3,-4],[1.9,2' +
+      '.9],[Infinity],[''3''],[1e9],[99,1],[100,1,1],[{valueOf(){return 7}}]])'#10' for(var v of [1e12,NaN,-3e11' +
+      ']){var d=new Date(v);t(()=>n+'' ''+a+'' ''+d[n](...a)+'' ''+d.getTime());}'#10'for(var a of [[2020,0],[20' +
+      '20,5],[99,1],[2020,12,32,25,61,61,1001],[2020,1,29.9],[NaN,1],[275760,8,13],[275760,8,14],[-271821,3,20],' +
+      '[-271821,3,19],[0,0],[-1,0],[100,0,1],[2020,2,29,2,30],[2020,9,25,2,30],[2020,9,25,1,30],[1970,0,1,0,0,0,' +
+      '-0.5]]){t(()=>a+'' ''+new Date(...a).getTime()+'' ''+Date.UTC(...a))}'#10't(()=>Date.UTC());t(()=>Date.UT' +
+      'C(2020));t(()=>new Date(undefined));t(()=>new Date(null).getTime());t(()=>new Date(new Date(5)).getTime()' +
+      ');t(()=>new Date(true).getTime());t(()=>new Date(8.64e15+1).getTime());'#10't(()=>typeof Date());t(()=>Da' +
+      'te.prototype.getTime.call(1));t(()=>Date.prototype.setTime.call({}));t(()=>Date.prototype.toString.call({' +
+      '}));t(()=>Date.prototype.valueOf.call(Date.prototype));t(()=>new Date(NaN).toISOString());t(()=>JSON.stri' +
+      'ngify([new Date(5),new Date(NaN)]));'#10't(()=>Date.prototype.toJSON.call({toISOString:3}));t(()=>Date.pr' +
+      'ototype.toJSON.call({toISOString(){return 4}}));t(()=>new Date(5)[Symbol.toPrimitive](''foo''));t(()=>new' +
+      ' Date(5)[Symbol.toPrimitive](''number''));t(()=>new Date(5)+1);t(()=>new Date(5)-1);t(()=>Date.prototype[' +
+      'Symbol.toPrimitive].call(5));t(()=>Date.prototype[Symbol.toPrimitive].name);t(()=>Date.prototype.getYear.' +
+      'call(1));'#10't(()=>Object.getOwnPropertyNames(Date));t(()=>Object.is(new Date(-0).getTime(),0));t(()=>Ob' +
+      'ject.prototype.toString.call(new Date));class X extends Date{};t(()=>new X(5) instanceof X);'#10't(()=>Da' +
+      'te.prototype.toGMTString===Date.prototype.toUTCString);t(()=>Date.prototype.toJSON.length+Date.length);t(' +
+      '()=>new Date(2020,{valueOf(){throw 1}}));'#10'var seed=1;function r(){seed=(seed*1103515245+12345)&0x7fff' +
+      'ffff;return seed/0x7fffffff}'#10'var out=[];'#10'for(var i=0;i<6000;i++){var v=Math.floor((r()-0.45)*(i%4' +
+      '==0?17e15:i%4==1?8e12:3e12));var d=new Date(v);out.push(v,isNaN(d)?''n'':d.getTimezoneOffset()+'' ''+d.ge' +
+      'tHours()+'' ''+new Date(d.getFullYear(),d.getMonth(),d.getDate(),d.getHours(),d.getMinutes()).getTime());' +
+      '}'#10'for(var y=1900;y<2050;y+=1)for(var m=0;m<12;m++)for(var h=0;h<24*31;h+=(y%25==0?1:97))out.push(new ' +
+      'Date(y,m,1,h,30).getTime()%1e9);'#10'var text=out.join('',''),hash=0;for(i=0;i<text.length;i++){hash=(has' +
+      'h*31+text.charCodeAt(i))|0;if(i%200000==0)print(i,hash)}print(text.length,hash);'#10'print(new Date(0),ne' +
+      'w Date(1.59e12),new Date(-1e10));'#10;
+      Printed: '1970-01-01 => 1970-01-01T00:00:00.000Z 0'#10'1970 => 1970-01-01T00:00:00.000Z 0'#10'1970-02 => 1970-02-01' +
+      'T00:00:00.000Z 2678400000'#10'2020-02-30 => 2020-03-01T00:00:00.000Z 1583020800000'#10'2020-13-01 => NaN ' +
+      'NaN'#10'+002020-01-01 => 2020-01-01T00:00:00.000Z 1577836800000'#10'-000000-01-01 => 2001-01-01T05:00:00.' +
+      '000Z 978325200000'#10'-000001-01-01 => -000001-01-01T00:00:00.000Z -62198755200000'#10'2020-01-01T10 => N' +
+      'aN NaN'#10'2020-01-01T10:20 => 2020-01-01T15:20:00.000Z 1577892000000'#10'2020-01-01T10:20Z => 2020-01-01' +
+      'T10:20:00.000Z 1577874000000'#10'2020-01-01T10:20:30.1 => 2020-01-01T15:20:30.100Z 1577892030100'#10'2020' +
+      '-01-01T10:20:30.123456789012Z => 2020-01-01T10:20:30.123Z 1577874030123'#10'2020-01-01T24:00 => 2020-01-0' +
+      '2T05:00:00.000Z 1577941200000'#10'2020-01-01T24:01 => NaN NaN'#10'2020-01-01T10:20+0130 => 2020-01-01T08:' +
+      '50:00.000Z 1577868600000'#10'2020-01-01T10:20-01:30 => 2020-01-01T11:50:00.000Z 1577879400000'#10'2020-01' +
+      '-01T10:20+1:30 => NaN NaN'#10'2020-1-1 => 2020-01-01T05:00:00.000Z 1577854800000'#10'Jan 1 2020 => 2020-0' +
+      '1-01T05:00:00.000Z 1577854800000'#10'1 January 2020 => 2020-01-01T05:00:00.000Z 1577854800000'#10'2020 Ja' +
+      'n 1 => 2020-01-01T05:00:00.000Z 1577854800000'#10'jan 5 => 2001-01-05T05:00:00.000Z 978670800000'#10'5 =>' +
+      ' 2001-05-01T04:00:00.000Z 988689600000'#10'32 => 2032-01-01T05:00:00.000Z 1956546000000'#10'1/2/3 => 2003' +
+      '-01-02T05:00:00.000Z 1041483600000'#10'12/31/99 => 1999-12-31T05:00:00.000Z 946616400000'#10'12/31/49 => ' +
+      '2049-12-31T05:00:00.000Z 2524539600000'#10'31/12/2020 => NaN NaN'#10'Tue, 01 Jan 2020 10:20:30 GMT => 202' +
+      '0-01-01T10:20:30.000Z 1577874030000'#10'Tue, 01 Jan 2020 10:20:30 EST => 2020-01-01T15:20:30.000Z 1577892' +
+      '030000'#10'Tue 01 Jan 2020 10:20:30 GMT+0100 (Foo (bar)) => 2020-01-01T09:20:30.000Z 1577870430000'#10'20' +
+      '20-01-01 10:20 => 2020-01-01T15:20:00.000Z 1577892000000'#10'2020-01-01 10:20 PM => 2020-01-02T03:20:00.0' +
+      '00Z 1577935200000'#10'2020-01-01 13:20 PM => NaN NaN'#10'2020-01-01 12:20 AM => 2020-01-01T05:20:00.000Z ' +
+      '1577856000000'#10'Jan 1 2020 10:: => 2020-01-01T15:00:00.000Z 1577890800000'#10'Jan 1 2020 10::20 => 2020' +
+      '-01-01T15:00:20.000Z 1577890820000'#10'10:20 Jan 1 2020 UTC+3 => 2020-01-01T07:20:00.000Z 1577863200000'#10 +
+      '10:20 Jan 1 2020 +12345 => NaN NaN'#10'Jan 1 2020 10:20:30.5 => 2020-01-01T15:20:30.500Z 1577892030500'#10 +
+      'Jan 1 2020 10.5 => NaN NaN'#10'foo 1 2020 => NaN NaN'#10'1 foo 2020 => NaN NaN'#10'foo1 2020 => NaN NaN'#10 +
+      '(comment) Jan 1 2020 => 2020-01-01T05:00:00.000Z 1577854800000'#10'Jan 1 2020) => NaN NaN'#10'Jan 1 2020 ' +
+      '10:20 z => 2020-01-01T10:20:00.000Z 1577874000000'#10'Januariiii 2 2021 => 2021-01-02T05:00:00.000Z 16095' +
+      '63600000'#10'2020-01-01T10:20:30x => NaN NaN'#10' => NaN NaN'#10'x => NaN NaN'#10'Jan 1 2020 10:20 - => N' +
+      'aN NaN'#10'-1 => 2001-01-01T05:00:00.000Z 978325200000'#10'2020--1 => NaN NaN'#10'2020-01- => 2020-01-01T' +
+      '05:00:00.000Z 1577854800000'#10'0 => 2000-01-01T05:00:00.000Z 946702800000'#10'00 => 2000-01-01T05:00:00.' +
+      '000Z 946702800000'#10'0000 => 0000-01-01T00:00:00.000Z -62167219200000'#10'49 => 2049-01-01T05:00:00.000Z' +
+      ' 2493090000000'#10'50 => 1950-01-01T05:00:00.000Z -631134000000'#10'99 => 1999-01-01T05:00:00.000Z 915166' +
+      '800000'#10'100 => 0100-01-01T04:56:02.000Z -59011441438000'#10'12345 => +012345-01-01T05:00:00.000Z 32740' +
+      '3400400000'#10'123456 => +123456-01-01T05:00:00.000Z 3833727858000000'#10'+123456-01-01 => +123456-01-01T' +
+      '00:00:00.000Z 3833727840000000'#10'+275760-09-13 => +275760-09-13T00:00:00.000Z 8640000000000000'#10'+275' +
+      '760-09-13T00:00:00.001Z => NaN NaN'#10'-271821-04-20 => -271821-04-20T00:00:00.000Z -8640000000000000'#10 +
+      '-271821-04-19T23:59:59.999Z => NaN NaN'#10'Sat Jan 1 2000 08:00 UT => 2000-01-01T08:00:00.000Z 9467136000' +
+      '00'#10'2000-01-01T08:00:00 foo => NaN NaN'#10'1 2 3 4 => NaN NaN'#10'1 2 3 04:05:06 07 => NaN NaN'#10'Mon' +
+      ', 25 Dec 1995 13:30:00 +0430 => 1995-12-25T09:00:00.000Z 819882000000'#10'Mon, 25 Dec 1995 13:30:00 GMT+0' +
+      '4:30 => 1995-12-25T09:00:00.000Z 819882000000'#10'2020-06-01T00:00 => 2020-06-01T04:00:00.000Z 1590984000' +
+      '000'#10'2020-06-01 => 2020-06-01T00:00:00.000Z 1590969600000'#10'T10:20 => NaN NaN'#10'6 Mar 17 21:22 UT ' +
+      '=> 2017-03-06T21:22:00.000Z 1488835320000'#10'Aug 9, 1995 => 1995-08-09T04:00:00.000Z 807940800000'#10'We' +
+      'd, 09 Aug 1995 00:00:00 => 1995-08-09T04:00:00.000Z 807940800000'#10#194#160' 2020-01-01 => 2020-01-01T05' +
+      ':00:00.000Z 1577854800000'#10'2020-01-01'#226#128#131' => 2020-01-01T05:00:00.000Z 1577854800000'#10'dec ' +
+      '25 1995 5pm => NaN NaN'#10'25 dec 1995 5:00pm => NaN NaN'#10'1995/12/25 => 1995-12-25T05:00:00.000Z 81986' +
+      '7600000'#10'12-25-1995 => 1995-12-25T05:00:00.000Z 819867600000'#10'12-25-1995 10:00 => 1995-12-25T15:00:' +
+      '00.000Z 819903600000'#10'Wed Dec 31 1969 19:00:00 GMT-0500 (Eastern Standard Time)'#10'Wed Dec 31 1969 19' +
+      ':00:00 GMT-0500 (Eastern Standard Time)'#10'Thu, 01 Jan 1970 00:00:00 GMT'#10'1970-01-01T00:00:00.000Z'#10 +
+      '12/31/1969, 7:00:00 PM'#10'Wed Dec 31 196919:00:00 GMT-0500 (Eastern Standard Time)'#10'31,3,1969,19,0,11' +
+      ',0,0,300,69,1,4,1970,0,0'#10'Sat Sep 08 2001 21:46:40 GMT-0400 (Eastern Daylight Time)'#10'Sat Sep 08 200' +
+      '1 21:46:40 GMT-0400 (Eastern Daylight Time)'#10'Sun, 09 Sep 2001 01:46:40 GMT'#10'2001-09-09T01:46:40.000' +
+      'Z'#10'9/8/2001, 9:46:40 PM'#10'Sat Sep 08 200121:46:40 GMT-0400 (Eastern Daylight Time)'#10'8,6,2001,21,4' +
+      '6,8,40,0,240,101,9,0,2001,1,8'#10'Sun Apr 24 1938 18:13:20 GMT-0400 (Eastern Daylight Time)'#10'Sun Apr 2' +
+      '4 1938 18:13:20 GMT-0400 (Eastern Daylight Time)'#10'Sun, 24 Apr 1938 22:13:20 GMT'#10'1938-04-24T22:13:2' +
+      '0.000Z'#10'4/24/1938, 6:13:20 PM'#10'Sun Apr 24 193818:13:20 GMT-0400 (Eastern Daylight Time)'#10'24,0,19' +
+      '38,18,13,3,20,0,240,38,24,0,1938,22,3'#10'Thu Jul 13 2017 22:40:00 GMT-0400 (Eastern Daylight Time)'#10'T' +
+      'hu Jul 13 2017 22:40:00 GMT-0400 (Eastern Daylight Time)'#10'Fri, 14 Jul 2017 02:40:00 GMT'#10'2017-07-14' +
+      'T02:40:00.000Z'#10'7/13/2017, 10:40:00 PM'#10'Thu Jul 13 201722:40:00 GMT-0400 (Eastern Daylight Time)'#10 +
+      '13,4,2017,22,40,6,0,0,240,117,14,5,2017,2,6'#10'Mon Sep 03 0068 08:23:58 GMT-0456 (Eastern Daylight Time)' +
+      #10'Mon Sep 03 0068 08:23:58 GMT-0456 (Eastern Daylight Time)'#10'Mon, 03 Sep 0068 13:20:00 GMT'#10'0068-0' +
+      '9-03T13:20:00.000Z'#10'9/3/68, 8:23:58 AM'#10'Mon Sep 03 006808:23:58 GMT-0456 (Eastern Daylight Time)'#10 +
+      '3,1,68,8,23,8,58,0,296,-1832,3,1,68,13,8'#10'Fri Sep 12 275760 20:00:00 GMT-0400 (Eastern Daylight Time)'#10 +
+      'Fri Sep 12 275760 20:00:00 GMT-0400 (Eastern Daylight Time)'#10'Sat, 13 Sep 275760 00:00:00 GMT'#10'+2757' +
+      '60-09-13T00:00:00.000Z'#10'9/12/275760, 8:00:00 PM'#10'Fri Sep 12 27576020:00:00 GMT-0400 (Eastern Daylig' +
+      'ht Time)'#10'12,5,275760,20,0,8,0,0,240,273860,13,6,275760,0,8'#10'Mon Apr 19 -271821 19:03:58 GMT-0456 (' +
+      'Eastern Daylight Time)'#10'Mon Apr 19 -271821 19:03:58 GMT-0456 (Eastern Daylight Time)'#10'Tue, 20 Apr -' +
+      '271821 00:00:00 GMT'#10'-271821-04-20T00:00:00.000Z'#10'4/19/271822, 7:03:58 PM'#10'Mon Apr 19 -27182119:' +
+      '03:58 GMT-0456 (Eastern Daylight Time)'#10'19,1,-271821,19,3,3,58,0,296,-273721,20,2,-271821,0,3'#10'Wed ' +
+      'Dec 31 1969 18:59:59 GMT-0500 (Eastern Standard Time)'#10'Wed Dec 31 1969 18:59:59 GMT-0500 (Eastern Stan' +
+      'dard Time)'#10'Wed, 31 Dec 1969 23:59:59 GMT'#10'1969-12-31T23:59:59.999Z'#10'12/31/1969, 6:59:59 PM'#10'W' +
+      'ed Dec 31 196918:59:59 GMT-0500 (Eastern Standard Time)'#10'31,3,1969,18,59,11,59,999,300,69,31,3,1969,23' +
+      ',11'#10'Thu Sep 26 33658 21:46:40 GMT-0400 (Eastern Daylight Time)'#10'Thu Sep 26 33658 21:46:40 GMT-0400' +
+      ' (Eastern Daylight Time)'#10'Fri, 27 Sep 33658 01:46:40 GMT'#10'+033658-09-27T01:46:40.000Z'#10'9/26/3365' +
+      '8, 9:46:40 PM'#10'Thu Sep 26 3365821:46:40 GMT-0400 (Eastern Daylight Time)'#10'26,4,33658,21,46,8,40,0,2' +
+      '40,31758,27,5,33658,1,8'#10'Tue Dec 31 2019 19:00:00 GMT-0500 (Eastern Standard Time)'#10'Tue Dec 31 2019' +
+      ' 19:00:00 GMT-0500 (Eastern Standard Time)'#10'Wed, 01 Jan 2020 00:00:00 GMT'#10'2020-01-01T00:00:00.000Z' +
+      #10'12/31/2019, 7:00:00 PM'#10'Tue Dec 31 201919:00:00 GMT-0500 (Eastern Standard Time)'#10'31,2,2019,19,0' +
+      ',11,0,0,300,119,1,3,2020,0,0'#10'Sun May 31 2020 20:00:00 GMT-0400 (Eastern Daylight Time)'#10'Sun May 31' +
+      ' 2020 20:00:00 GMT-0400 (Eastern Daylight Time)'#10'Mon, 01 Jun 2020 00:00:00 GMT'#10'2020-06-01T00:00:00' +
+      '.000Z'#10'5/31/2020, 8:00:00 PM'#10'Sun May 31 202020:00:00 GMT-0400 (Eastern Daylight Time)'#10'31,0,202' +
+      '0,20,0,4,0,0,240,120,1,1,2020,0,5'#10'Thu Dec 31 -0002 19:03:58 GMT-0456 (Eastern Standard Time)'#10'Thu ' +
+      'Dec 31 -0002 19:03:58 GMT-0456 (Eastern Standard Time)'#10'Fri, 01 Jan -0001 00:00:00 GMT'#10'-000001-01-' +
+      '01T00:00:00.000Z'#10'12/31/3, 7:03:58 PM'#10'Thu Dec 31 -000219:03:58 GMT-0456 (Eastern Standard Time)'#10 +
+      '31,4,-2,19,3,11,58,0,296,-1902,1,5,-1,0,0'#10'Fri Dec 31 9999 19:00:00 GMT-0500 (Eastern Standard Time)'#10 +
+      'Fri Dec 31 9999 19:00:00 GMT-0500 (Eastern Standard Time)'#10'Sat, 01 Jan 10000 00:00:00 GMT'#10'+010000-' +
+      '01-01T00:00:00.000Z'#10'12/31/9999, 7:00:00 PM'#10'Fri Dec 31 999919:00:00 GMT-0500 (Eastern Standard Tim' +
+      'e)'#10'31,5,9999,19,0,11,0,0,300,8099,1,6,10000,0,0'#10'setDate  NaN NaN'#10'setDate  NaN NaN'#10'setDate' +
+      '  NaN NaN'#10'setDate 1 999395200000 999395200000'#10'setDate 1 NaN NaN'#10'setDate 1 -302419200000 -3024' +
+      '19200000'#10'setDate 1,2 999395200000 999395200000'#10'setDate 1,2 NaN NaN'#10'setDate 1,2 -302419200000 ' +
+      '-302419200000'#10'setDate 1,2,3 999395200000 999395200000'#10'setDate 1,2,3 NaN NaN'#10'setDate 1,2,3 -30' +
+      '2419200000 -302419200000'#10'setDate 5,6,7,8 999740800000 999740800000'#10'setDate 5,6,7,8 NaN NaN'#10'se' +
+      'tDate 5,6,7,8 -302073600000 -302073600000'#10'setDate NaN NaN NaN'#10'setDate NaN NaN NaN'#10'setDate NaN' +
+      ' NaN NaN'#10'setDate 1,NaN 999395200000 999395200000'#10'setDate 1,NaN NaN NaN'#10'setDate 1,NaN -3024192' +
+      '00000 -302419200000'#10'setDate -1,-2,-3,-4 999222400000 999222400000'#10'setDate -1,-2,-3,-4 NaN NaN'#10 +
+      'setDate -1,-2,-3,-4 -302592000000 -302592000000'#10'setDate 1.9,2.9 999395200000 999395200000'#10'setDate' +
+      ' 1.9,2.9 NaN NaN'#10'setDate 1.9,2.9 -302419200000 -302419200000'#10'setDate Infinity NaN NaN'#10'setDate' +
+      ' Infinity NaN NaN'#10'setDate Infinity NaN NaN'#10'setDate 3 999568000000 999568000000'#10'setDate 3 NaN ' +
+      'NaN'#10'setDate 3 -302246400000 -302246400000'#10'setDate 1000000000 NaN NaN'#10'setDate 1000000000 NaN N' +
+      'aN'#10'setDate 1000000000 NaN NaN'#10'setDate 99,1 1007866000000 1007866000000'#10'setDate 99,1 NaN NaN'#10 +
+      'setDate 99,1 -293952000000 -293952000000'#10'setDate 100,1,1 1007952400000 1007952400000'#10'setDate 100,' +
+      '1,1 NaN NaN'#10'setDate 100,1,1 -293865600000 -293865600000'#10'setDate [object Object] 999913600000 9999' +
+      '13600000'#10'setDate [object Object] NaN NaN'#10'setDate [object Object] -301900800000 -301900800000'#10's' +
+      'etFullYear  NaN NaN'#10'setFullYear  NaN NaN'#10'setFullYear  NaN NaN'#10'setFullYear 1 -62113900638000 -' +
+      '62113900638000'#10'setFullYear 1 -62135579038000 -62135579038000'#10'setFullYear 1 -62120060638000 -62120' +
+      '060638000'#10'setFullYear 1,2 -62129798238000 -62129798238000'#10'setFullYear 1,2 -62130481438000 -621304' +
+      '81438000'#10'setFullYear 1,2 -62128009438000 -62128009438000'#10'setFullYear 1,2,3 -62130230238000 -62130' +
+      '230238000'#10'setFullYear 1,2,3 -62130308638000 -62130308638000'#10'setFullYear 1,2,3 -62130255838000 -62' +
+      '130255838000'#10'setFullYear 5,6,7,8 -61993113438000 -61993113438000'#10'setFullYear 5,6,7,8 -61993191838' +
+      '000 -61993191838000'#10'setFullYear 5,6,7,8 -61993139038000 -61993139038000'#10'setFullYear NaN NaN NaN'#10 +
+      'setFullYear NaN NaN NaN'#10'setFullYear NaN NaN NaN'#10'setFullYear 1,NaN NaN NaN'#10'setFullYear 1,NaN N' +
+      'aN NaN'#10'setFullYear 1,NaN NaN NaN'#10'setFullYear -1,-2,-3,-4 -62204275038000 -62204275038000'#10'setF' +
+      'ullYear -1,-2,-3,-4 -62204353438000 -62204353438000'#10'setFullYear -1,-2,-3,-4 -62204300638000 -62204300' +
+      '638000'#10'setFullYear 1.9,2.9 -62129798238000 -62129798238000'#10'setFullYear 1.9,2.9 -62130481438000 -6' +
+      '2130481438000'#10'setFullYear 1.9,2.9 -62128009438000 -62128009438000'#10'setFullYear Infinity NaN NaN'#10 +
+      'setFullYear Infinity NaN NaN'#10'setFullYear Infinity NaN NaN'#10'setFullYear 3 -62050828638000 -62050828' +
+      '638000'#10'setFullYear 3 -62072507038000 -62072507038000'#10'setFullYear 3 -62056988638000 -6205698863800' +
+      '0'#10'setFullYear 1000000000 NaN NaN'#10'setFullYear 1000000000 NaN NaN'#10'setFullYear 1000000000 NaN Na' +
+      'N'#10'setFullYear 99,1 -59039615838000 -59039615838000'#10'setFullYear 99,1 -59040299038000 -590402990380' +
+      '00'#10'setFullYear 99,1 -59037827038000 -59037827038000'#10'setFullYear 100,1,1 -59008684638000 -59008684' +
+      '638000'#10'setFullYear 100,1,1 -59008763038000 -59008763038000'#10'setFullYear 100,1,1 -59008710238000 -5' +
+      '9008710238000'#10'setFullYear [object Object] -61924598238000 -61924598238000'#10'setFullYear [object Obj' +
+      'ect] -61946276638000 -61946276638000'#10'setFullYear [object Object] -61930758238000 -61930758238000'#10's' +
+      'etHours  NaN NaN'#10'setHours  NaN NaN'#10'setHours  NaN NaN'#10'setHours 1 999928000000 999928000000'#10 +
+      'setHours 1 NaN NaN'#10'setHours 1 -300046800000 -300046800000'#10'setHours 1,2 999925360000 999925360000'#10 +
+      'setHours 1,2 NaN NaN'#10'setHours 1,2 -300049080000 -300049080000'#10'setHours 1,2,3 999925323000 9999253' +
+      '23000'#10'setHours 1,2,3 NaN NaN'#10'setHours 1,2,3 -300049077000 -300049077000'#10'setHours 5,6,7,8 9999' +
+      '39967008 999939967008'#10'setHours 5,6,7,8 NaN NaN'#10'setHours 5,6,7,8 -300034432992 -300034432992'#10's' +
+      'etHours NaN NaN NaN'#10'setHours NaN NaN NaN'#10'setHours NaN NaN NaN'#10'setHours 1,NaN NaN NaN'#10'setH' +
+      'ours 1,NaN NaN NaN'#10'setHours 1,NaN NaN NaN'#10'setHours -1,-2,-3,-4 999917876996 999917876996'#10'setH' +
+      'ours -1,-2,-3,-4 NaN NaN'#10'setHours -1,-2,-3,-4 -300056523004 -300056523004'#10'setHours 1.9,2.9 999925' +
+      '360000 999925360000'#10'setHours 1.9,2.9 NaN NaN'#10'setHours 1.9,2.9 -300049080000 -300049080000'#10'set' +
+      'Hours Infinity NaN NaN'#10'setHours Infinity NaN NaN'#10'setHours Infinity NaN NaN'#10'setHours 3 9999352' +
+      '00000 999935200000'#10'setHours 3 NaN NaN'#10'setHours 3 -300039600000 -300039600000'#10'setHours 1000000' +
+      '000 3600999928000000 3600999928000000'#10'setHours 1000000000 NaN NaN'#10'setHours 1000000000 35996999532' +
+      '00000 3599699953200000'#10'setHours 99,1 1000278100000 1000278100000'#10'setHours 99,1 NaN NaN'#10'setHou' +
+      'rs 99,1 -299696340000 -299696340000'#10'setHours 100,1,1 1000281661000 1000281661000'#10'setHours 100,1,1' +
+      ' NaN NaN'#10'setHours 100,1,1 -299692739000 -299692739000'#10'setHours [object Object] 999949600000 99994' +
+      '9600000'#10'setHours [object Object] NaN NaN'#10'setHours [object Object] -300025200000 -300025200000'#10 +
+      'setMilliseconds  NaN NaN'#10'setMilliseconds  NaN NaN'#10'setMilliseconds  NaN NaN'#10'setMilliseconds 1 ' +
+      '1000000000001 1000000000001'#10'setMilliseconds 1 NaN NaN'#10'setMilliseconds 1 -299999999999 -2999999999' +
+      '99'#10'setMilliseconds 1,2 1000000000001 1000000000001'#10'setMilliseconds 1,2 NaN NaN'#10'setMillisecond' +
+      's 1,2 -299999999999 -299999999999'#10'setMilliseconds 1,2,3 1000000000001 1000000000001'#10'setMillisecon' +
+      'ds 1,2,3 NaN NaN'#10'setMilliseconds 1,2,3 -299999999999 -299999999999'#10'setMilliseconds 5,6,7,8 100000' +
+      '0000005 1000000000005'#10'setMilliseconds 5,6,7,8 NaN NaN'#10'setMilliseconds 5,6,7,8 -299999999995 -2999' +
+      '99999995'#10'setMilliseconds NaN NaN NaN'#10'setMilliseconds NaN NaN NaN'#10'setMilliseconds NaN NaN NaN'#10 +
+      'setMilliseconds 1,NaN 1000000000001 1000000000001'#10'setMilliseconds 1,NaN NaN NaN'#10'setMilliseconds 1' +
+      ',NaN -299999999999 -299999999999'#10'setMilliseconds -1,-2,-3,-4 999999999999 999999999999'#10'setMillise' +
+      'conds -1,-2,-3,-4 NaN NaN'#10'setMilliseconds -1,-2,-3,-4 -300000000001 -300000000001'#10'setMilliseconds' +
+      ' 1.9,2.9 1000000000001 1000000000001'#10'setMilliseconds 1.9,2.9 NaN NaN'#10'setMilliseconds 1.9,2.9 -299' +
+      '999999999 -299999999999'#10'setMilliseconds Infinity NaN NaN'#10'setMilliseconds Infinity NaN NaN'#10'set' +
+      'Milliseconds Infinity NaN NaN'#10'setMilliseconds 3 1000000000003 1000000000003'#10'setMilliseconds 3 NaN' +
+      ' NaN'#10'setMilliseconds 3 -299999999997 -299999999997'#10'setMilliseconds 1000000000 1001000000000 10010' +
+      '00000000'#10'setMilliseconds 1000000000 NaN NaN'#10'setMilliseconds 1000000000 -299000000000 -29900000000' +
+      '0'#10'setMilliseconds 99,1 1000000000099 1000000000099'#10'setMilliseconds 99,1 NaN NaN'#10'setMillisecon' +
+      'ds 99,1 -299999999901 -299999999901'#10'setMilliseconds 100,1,1 1000000000100 1000000000100'#10'setMillis' +
+      'econds 100,1,1 NaN NaN'#10'setMilliseconds 100,1,1 -299999999900 -299999999900'#10'setMilliseconds [objec' +
+      't Object] 1000000000007 1000000000007'#10'setMilliseconds [object Object] NaN NaN'#10'setMilliseconds [ob' +
+      'ject Object] -299999999993 -299999999993'#10'setMinutes  NaN NaN'#10'setMinutes  NaN NaN'#10'setMinutes  ' +
+      'NaN NaN'#10'setMinutes 1 999997300000 999997300000'#10'setMinutes 1 NaN NaN'#10'setMinutes 1 -30000234000' +
+      '0 -300002340000'#10'setMinutes 1,2 999997262000 999997262000'#10'setMinutes 1,2 NaN NaN'#10'setMinutes 1,' +
+      '2 -300002338000 -300002338000'#10'setMinutes 1,2,3 999997262003 999997262003'#10'setMinutes 1,2,3 NaN NaN' +
+      #10'setMinutes 1,2,3 -300002337997 -300002337997'#10'setMinutes 5,6,7,8 999997506007 999997506007'#10'setM' +
+      'inutes 5,6,7,8 NaN NaN'#10'setMinutes 5,6,7,8 -300002093993 -300002093993'#10'setMinutes NaN NaN NaN'#10's' +
+      'etMinutes NaN NaN NaN'#10'setMinutes NaN NaN NaN'#10'setMinutes 1,NaN NaN NaN'#10'setMinutes 1,NaN NaN Na' +
+      'N'#10'setMinutes 1,NaN NaN NaN'#10'setMinutes -1,-2,-3,-4 999997137997 999997137997'#10'setMinutes -1,-2,' +
+      '-3,-4 NaN NaN'#10'setMinutes -1,-2,-3,-4 -300002462003 -300002462003'#10'setMinutes 1.9,2.9 999997262000 ' +
+      '999997262000'#10'setMinutes 1.9,2.9 NaN NaN'#10'setMinutes 1.9,2.9 -300002338000 -300002338000'#10'setMin' +
+      'utes Infinity NaN NaN'#10'setMinutes Infinity NaN NaN'#10'setMinutes Infinity NaN NaN'#10'setMinutes 3 99' +
+      '9997420000 999997420000'#10'setMinutes 3 NaN NaN'#10'setMinutes 3 -300002220000 -300002220000'#10'setMinu' +
+      'tes 1000000000 61000000840000 61000000840000'#10'setMinutes 1000000000 NaN NaN'#10'setMinutes 1000000000 ' +
+      '59699997600000 59699997600000'#10'setMinutes 99,1 1000003141000 1000003141000'#10'setMinutes 99,1 NaN NaN' +
+      #10'setMinutes 99,1 -299996459000 -299996459000'#10'setMinutes 100,1,1 1000003201001 1000003201001'#10'set' +
+      'Minutes 100,1,1 NaN NaN'#10'setMinutes 100,1,1 -299996398999 -299996398999'#10'setMinutes [object Object]' +
+      ' 999997660000 999997660000'#10'setMinutes [object Object] NaN NaN'#10'setMinutes [object Object] -3000019' +
+      '80000 -300001980000'#10'setMonth  NaN NaN'#10'setMonth  NaN NaN'#10'setMonth  NaN NaN'#10'setMonth 1 9816' +
+      '86800000 981686800000'#10'setMonth 1 NaN NaN'#10'setMonth 1 -310450800000 -310450800000'#10'setMonth 1,2 ' +
+      '981168400000 981168400000'#10'setMonth 1,2 NaN NaN'#10'setMonth 1,2 -312783600000 -312783600000'#10'setMo' +
+      'nth 1,2,3 981168400000 981168400000'#10'setMonth 1,2,3 NaN NaN'#10'setMonth 1,2,3 -312783600000 -31278360' +
+      '0000'#10'setMonth 5,6,7,8 991878400000 991878400000'#10'setMonth 5,6,7,8 NaN NaN'#10'setMonth 5,6,7,8 -30' +
+      '1987200000 -301987200000'#10'setMonth NaN NaN NaN'#10'setMonth NaN NaN NaN'#10'setMonth NaN NaN NaN'#10's' +
+      'etMonth 1,NaN NaN NaN'#10'setMonth 1,NaN NaN NaN'#10'setMonth 1,NaN NaN NaN'#10'setMonth -1,-2,-3,-4 9754' +
+      '66000000 975466000000'#10'setMonth -1,-2,-3,-4 NaN NaN'#10'setMonth -1,-2,-3,-4 -318486000000 -3184860000' +
+      '00'#10'setMonth 1.9,2.9 981168400000 981168400000'#10'setMonth 1.9,2.9 NaN NaN'#10'setMonth 1.9,2.9 -3127' +
+      '83600000 -312783600000'#10'setMonth Infinity NaN NaN'#10'setMonth Infinity NaN NaN'#10'setMonth Infinity ' +
+      'NaN NaN'#10'setMonth 3 986780800000 986780800000'#10'setMonth 3 NaN NaN'#10'setMonth 3 -305270400000 -305' +
+      '270400000'#10'setMonth 1000000000 NaN NaN'#10'setMonth 1000000000 NaN NaN'#10'setMonth 1000000000 NaN NaN' +
+      #10'setMonth 99,1 1238636800000 1238636800000'#10'setMonth 99,1 NaN NaN'#10'setMonth 99,1 -55225200000 -55' +
+      '225200000'#10'setMonth 100,1,1 1241228800000 1241228800000'#10'setMonth 100,1,1 NaN NaN'#10'setMonth 100,' +
+      '1,1 -52636800000 -52636800000'#10'setMonth [object Object] 997321600000 997321600000'#10'setMonth [object' +
+      ' Object] NaN NaN'#10'setMonth [object Object] -294729600000 -294729600000'#10'setSeconds  NaN NaN'#10'set' +
+      'Seconds  NaN NaN'#10'setSeconds  NaN NaN'#10'setSeconds 1 999999961000 999999961000'#10'setSeconds 1 NaN ' +
+      'NaN'#10'setSeconds 1 -299999999000 -299999999000'#10'setSeconds 1,2 999999961002 999999961002'#10'setSeco' +
+      'nds 1,2 NaN NaN'#10'setSeconds 1,2 -299999998998 -299999998998'#10'setSeconds 1,2,3 999999961002 99999996' +
+      '1002'#10'setSeconds 1,2,3 NaN NaN'#10'setSeconds 1,2,3 -299999998998 -299999998998'#10'setSeconds 5,6,7,8' +
+      ' 999999965006 999999965006'#10'setSeconds 5,6,7,8 NaN NaN'#10'setSeconds 5,6,7,8 -299999994994 -299999994' +
+      '994'#10'setSeconds NaN NaN NaN'#10'setSeconds NaN NaN NaN'#10'setSeconds NaN NaN NaN'#10'setSeconds 1,NaN' +
+      ' NaN NaN'#10'setSeconds 1,NaN NaN NaN'#10'setSeconds 1,NaN NaN NaN'#10'setSeconds -1,-2,-3,-4 99999995899' +
+      '8 999999958998'#10'setSeconds -1,-2,-3,-4 NaN NaN'#10'setSeconds -1,-2,-3,-4 -300000001002 -300000001002'#10 +
+      'setSeconds 1.9,2.9 999999961002 999999961002'#10'setSeconds 1.9,2.9 NaN NaN'#10'setSeconds 1.9,2.9 -29999' +
+      '9998998 -299999998998'#10'setSeconds Infinity NaN NaN'#10'setSeconds Infinity NaN NaN'#10'setSeconds Infi' +
+      'nity NaN NaN'#10'setSeconds 3 999999963000 999999963000'#10'setSeconds 3 NaN NaN'#10'setSeconds 3 -299999' +
+      '997000 -299999997000'#10'setSeconds 1000000000 1999999960000 1999999960000'#10'setSeconds 1000000000 NaN ' +
+      'NaN'#10'setSeconds 1000000000 700003600000 700003600000'#10'setSeconds 99,1 1000000059001 1000000059001'#10 +
+      'setSeconds 99,1 NaN NaN'#10'setSeconds 99,1 -299999900999 -299999900999'#10'setSeconds 100,1,1 1000000060' +
+      '001 1000000060001'#10'setSeconds 100,1,1 NaN NaN'#10'setSeconds 100,1,1 -299999899999 -299999899999'#10's' +
+      'etSeconds [object Object] 999999967000 999999967000'#10'setSeconds [object Object] NaN NaN'#10'setSeconds' +
+      ' [object Object] -299999993000 -299999993000'#10'setTime  NaN NaN'#10'setTime  NaN NaN'#10'setTime  NaN N' +
+      'aN'#10'setTime 1 1 1'#10'setTime 1 1 1'#10'setTime 1 1 1'#10'setTime 1,2 1 1'#10'setTime 1,2 1 1'#10'setT' +
+      'ime 1,2 1 1'#10'setTime 1,2,3 1 1'#10'setTime 1,2,3 1 1'#10'setTime 1,2,3 1 1'#10'setTime 5,6,7,8 5 5'#10 +
+      'setTime 5,6,7,8 5 5'#10'setTime 5,6,7,8 5 5'#10'setTime NaN NaN NaN'#10'setTime NaN NaN NaN'#10'setTime N' +
+      'aN NaN NaN'#10'setTime 1,NaN 1 1'#10'setTime 1,NaN 1 1'#10'setTime 1,NaN 1 1'#10'setTime -1,-2,-3,-4 -1 -' +
+      '1'#10'setTime -1,-2,-3,-4 -1 -1'#10'setTime -1,-2,-3,-4 -1 -1'#10'setTime 1.9,2.9 1 1'#10'setTime 1.9,2.9' +
+      ' 1 1'#10'setTime 1.9,2.9 1 1'#10'setTime Infinity NaN NaN'#10'setTime Infinity NaN NaN'#10'setTime Infini' +
+      'ty NaN NaN'#10'setTime 3 3 3'#10'setTime 3 3 3'#10'setTime 3 3 3'#10'setTime 1000000000 1000000000 100000' +
+      '0000'#10'setTime 1000000000 1000000000 1000000000'#10'setTime 1000000000 1000000000 1000000000'#10'setTim' +
+      'e 99,1 99 99'#10'setTime 99,1 99 99'#10'setTime 99,1 99 99'#10'setTime 100,1,1 100 100'#10'setTime 100,1,' +
+      '1 100 100'#10'setTime 100,1,1 100 100'#10'setTime [object Object] 7 7'#10'setTime [object Object] 7 7'#10 +
+      'setTime [object Object] 7 7'#10'setUTCDate  NaN NaN'#10'setUTCDate  NaN NaN'#10'setUTCDate  NaN NaN'#10's' +
+      'etUTCDate 1 999308800000 999308800000'#10'setUTCDate 1 NaN NaN'#10'setUTCDate 1 -302419200000 -3024192000' +
+      '00'#10'setUTCDate 1,2 999308800000 999308800000'#10'setUTCDate 1,2 NaN NaN'#10'setUTCDate 1,2 -3024192000' +
+      '00 -302419200000'#10'setUTCDate 1,2,3 999308800000 999308800000'#10'setUTCDate 1,2,3 NaN NaN'#10'setUTCDa' +
+      'te 1,2,3 -302419200000 -302419200000'#10'setUTCDate 5,6,7,8 999654400000 999654400000'#10'setUTCDate 5,6,' +
+      '7,8 NaN NaN'#10'setUTCDate 5,6,7,8 -302073600000 -302073600000'#10'setUTCDate NaN NaN NaN'#10'setUTCDate ' +
+      'NaN NaN NaN'#10'setUTCDate NaN NaN NaN'#10'setUTCDate 1,NaN 999308800000 999308800000'#10'setUTCDate 1,Na' +
+      'N NaN NaN'#10'setUTCDate 1,NaN -302419200000 -302419200000'#10'setUTCDate -1,-2,-3,-4 999136000000 999136' +
+      '000000'#10'setUTCDate -1,-2,-3,-4 NaN NaN'#10'setUTCDate -1,-2,-3,-4 -302592000000 -302592000000'#10'setU' +
+      'TCDate 1.9,2.9 999308800000 999308800000'#10'setUTCDate 1.9,2.9 NaN NaN'#10'setUTCDate 1.9,2.9 -302419200' +
+      '000 -302419200000'#10'setUTCDate Infinity NaN NaN'#10'setUTCDate Infinity NaN NaN'#10'setUTCDate Infinity' +
+      ' NaN NaN'#10'setUTCDate 3 999481600000 999481600000'#10'setUTCDate 3 NaN NaN'#10'setUTCDate 3 -3022464000' +
+      '00 -302246400000'#10'setUTCDate 1000000000 NaN NaN'#10'setUTCDate 1000000000 NaN NaN'#10'setUTCDate 10000' +
+      '00000 NaN NaN'#10'setUTCDate 99,1 1007776000000 1007776000000'#10'setUTCDate 99,1 NaN NaN'#10'setUTCDate ' +
+      '99,1 -293952000000 -293952000000'#10'setUTCDate 100,1,1 1007862400000 1007862400000'#10'setUTCDate 100,1,' +
+      '1 NaN NaN'#10'setUTCDate 100,1,1 -293865600000 -293865600000'#10'setUTCDate [object Object] 999827200000 ' +
+      '999827200000'#10'setUTCDate [object Object] NaN NaN'#10'setUTCDate [object Object] -301900800000 -3019008' +
+      '00000'#10'setUTCFullYear  NaN NaN'#10'setUTCFullYear  NaN NaN'#10'setUTCFullYear  NaN NaN'#10'setUTCFullY' +
+      'ear 1 -62113904000000 -62113904000000'#10'setUTCFullYear 1 -62135596800000 -62135596800000'#10'setUTCFull' +
+      'Year 1 -62120064000000 -62120064000000'#10'setUTCFullYear 1,2 -62129801600000 -62129801600000'#10'setUTCF' +
+      'ullYear 1,2 -62130499200000 -62130499200000'#10'setUTCFullYear 1,2 -62128012800000 -62128012800000'#10'se' +
+      'tUTCFullYear 1,2,3 -62130320000000 -62130320000000'#10'setUTCFullYear 1,2,3 -62130326400000 -621303264000' +
+      '00'#10'setUTCFullYear 1,2,3 -62130259200000 -62130259200000'#10'setUTCFullYear 5,6,7,8 -61993203200000 -6' +
+      '1993203200000'#10'setUTCFullYear 5,6,7,8 -61993209600000 -61993209600000'#10'setUTCFullYear 5,6,7,8 -6199' +
+      '3142400000 -61993142400000'#10'setUTCFullYear NaN NaN NaN'#10'setUTCFullYear NaN NaN NaN'#10'setUTCFullYe' +
+      'ar NaN NaN NaN'#10'setUTCFullYear 1,NaN NaN NaN'#10'setUTCFullYear 1,NaN NaN NaN'#10'setUTCFullYear 1,NaN' +
+      ' NaN NaN'#10'setUTCFullYear -1,-2,-3,-4 -62204364800000 -62204364800000'#10'setUTCFullYear -1,-2,-3,-4 -6' +
+      '2204371200000 -62204371200000'#10'setUTCFullYear -1,-2,-3,-4 -62204304000000 -62204304000000'#10'setUTCFu' +
+      'llYear 1.9,2.9 -62129801600000 -62129801600000'#10'setUTCFullYear 1.9,2.9 -62130499200000 -62130499200000' +
+      #10'setUTCFullYear 1.9,2.9 -62128012800000 -62128012800000'#10'setUTCFullYear Infinity NaN NaN'#10'setUTCF' +
+      'ullYear Infinity NaN NaN'#10'setUTCFullYear Infinity NaN NaN'#10'setUTCFullYear 3 -62050832000000 -620508' +
+      '32000000'#10'setUTCFullYear 3 -62072524800000 -62072524800000'#10'setUTCFullYear 3 -62056992000000 -62056' +
+      '992000000'#10'setUTCFullYear 1000000000 NaN NaN'#10'setUTCFullYear 1000000000 NaN NaN'#10'setUTCFullYear ' +
+      '1000000000 NaN NaN'#10'setUTCFullYear 99,1 -59039619200000 -59039619200000'#10'setUTCFullYear 99,1 -59040' +
+      '316800000 -59040316800000'#10'setUTCFullYear 99,1 -59037830400000 -59037830400000'#10'setUTCFullYear 100,' +
+      '1,1 -59008774400000 -59008774400000'#10'setUTCFullYear 100,1,1 -59008780800000 -59008780800000'#10'setUTC' +
+      'FullYear 100,1,1 -59008713600000 -59008713600000'#10'setUTCFullYear [object Object] -61924601600000 -6192' +
+      '4601600000'#10'setUTCFullYear [object Object] -61946294400000 -61946294400000'#10'setUTCFullYear [object ' +
+      'Object] -61930761600000 -61930761600000'#10'setUTCHours  NaN NaN'#10'setUTCHours  NaN NaN'#10'setUTCHours' +
+      '  NaN NaN'#10'setUTCHours 1 1000000000000 1000000000000'#10'setUTCHours 1 NaN NaN'#10'setUTCHours 1 -3000' +
+      '61200000 -300061200000'#10'setUTCHours 1,2 999997360000 999997360000'#10'setUTCHours 1,2 NaN NaN'#10'setU' +
+      'TCHours 1,2 -300063480000 -300063480000'#10'setUTCHours 1,2,3 999997323000 999997323000'#10'setUTCHours 1' +
+      ',2,3 NaN NaN'#10'setUTCHours 1,2,3 -300063477000 -300063477000'#10'setUTCHours 5,6,7,8 1000011967008 1000' +
+      '011967008'#10'setUTCHours 5,6,7,8 NaN NaN'#10'setUTCHours 5,6,7,8 -300048832992 -300048832992'#10'setUTCH' +
+      'ours NaN NaN NaN'#10'setUTCHours NaN NaN NaN'#10'setUTCHours NaN NaN NaN'#10'setUTCHours 1,NaN NaN NaN'#10 +
+      'setUTCHours 1,NaN NaN NaN'#10'setUTCHours 1,NaN NaN NaN'#10'setUTCHours -1,-2,-3,-4 999989876996 99998987' +
+      '6996'#10'setUTCHours -1,-2,-3,-4 NaN NaN'#10'setUTCHours -1,-2,-3,-4 -300070923004 -300070923004'#10'setU' +
+      'TCHours 1.9,2.9 999997360000 999997360000'#10'setUTCHours 1.9,2.9 NaN NaN'#10'setUTCHours 1.9,2.9 -300063' +
+      '480000 -300063480000'#10'setUTCHours Infinity NaN NaN'#10'setUTCHours Infinity NaN NaN'#10'setUTCHours In' +
+      'finity NaN NaN'#10'setUTCHours 3 1000007200000 1000007200000'#10'setUTCHours 3 NaN NaN'#10'setUTCHours 3 ' +
+      '-300054000000 -300054000000'#10'setUTCHours 1000000000 3600999996400000 3600999996400000'#10'setUTCHours ' +
+      '1000000000 NaN NaN'#10'setUTCHours 1000000000 3599699935200000 3599699935200000'#10'setUTCHours 99,1 1000' +
+      '350100000 1000350100000'#10'setUTCHours 99,1 NaN NaN'#10'setUTCHours 99,1 -299710740000 -299710740000'#10 +
+      'setUTCHours 100,1,1 1000353661000 1000353661000'#10'setUTCHours 100,1,1 NaN NaN'#10'setUTCHours 100,1,1 -' +
+      '299707139000 -299707139000'#10'setUTCHours [object Object] 1000021600000 1000021600000'#10'setUTCHours [o' +
+      'bject Object] NaN NaN'#10'setUTCHours [object Object] -300039600000 -300039600000'#10'setUTCMilliseconds ' +
+      ' NaN NaN'#10'setUTCMilliseconds  NaN NaN'#10'setUTCMilliseconds  NaN NaN'#10'setUTCMilliseconds 1 1000000' +
+      '000001 1000000000001'#10'setUTCMilliseconds 1 NaN NaN'#10'setUTCMilliseconds 1 -299999999999 -29999999999' +
+      '9'#10'setUTCMilliseconds 1,2 1000000000001 1000000000001'#10'setUTCMilliseconds 1,2 NaN NaN'#10'setUTCMil' +
+      'liseconds 1,2 -299999999999 -299999999999'#10'setUTCMilliseconds 1,2,3 1000000000001 1000000000001'#10'se' +
+      'tUTCMilliseconds 1,2,3 NaN NaN'#10'setUTCMilliseconds 1,2,3 -299999999999 -299999999999'#10'setUTCMillise' +
+      'conds 5,6,7,8 1000000000005 1000000000005'#10'setUTCMilliseconds 5,6,7,8 NaN NaN'#10'setUTCMilliseconds 5' +
+      ',6,7,8 -299999999995 -299999999995'#10'setUTCMilliseconds NaN NaN NaN'#10'setUTCMilliseconds NaN NaN NaN'#10 +
+      'setUTCMilliseconds NaN NaN NaN'#10'setUTCMilliseconds 1,NaN 1000000000001 1000000000001'#10'setUTCMillise' +
+      'conds 1,NaN NaN NaN'#10'setUTCMilliseconds 1,NaN -299999999999 -299999999999'#10'setUTCMilliseconds -1,-2' +
+      ',-3,-4 999999999999 999999999999'#10'setUTCMilliseconds -1,-2,-3,-4 NaN NaN'#10'setUTCMilliseconds -1,-2,' +
+      '-3,-4 -300000000001 -300000000001'#10'setUTCMilliseconds 1.9,2.9 1000000000001 1000000000001'#10'setUTCMi' +
+      'lliseconds 1.9,2.9 NaN NaN'#10'setUTCMilliseconds 1.9,2.9 -299999999999 -299999999999'#10'setUTCMilliseco' +
+      'nds Infinity NaN NaN'#10'setUTCMilliseconds Infinity NaN NaN'#10'setUTCMilliseconds Infinity NaN NaN'#10's' +
+      'etUTCMilliseconds 3 1000000000003 1000000000003'#10'setUTCMilliseconds 3 NaN NaN'#10'setUTCMilliseconds 3' +
+      ' -299999999997 -299999999997'#10'setUTCMilliseconds 1000000000 1001000000000 1001000000000'#10'setUTCMill' +
+      'iseconds 1000000000 NaN NaN'#10'setUTCMilliseconds 1000000000 -299000000000 -299000000000'#10'setUTCMilli' +
+      'seconds 99,1 1000000000099 1000000000099'#10'setUTCMilliseconds 99,1 NaN NaN'#10'setUTCMilliseconds 99,1 ' +
+      '-299999999901 -299999999901'#10'setUTCMilliseconds 100,1,1 1000000000100 1000000000100'#10'setUTCMillisec' +
+      'onds 100,1,1 NaN NaN'#10'setUTCMilliseconds 100,1,1 -299999999900 -299999999900'#10'setUTCMilliseconds [o' +
+      'bject Object] 1000000000007 1000000000007'#10'setUTCMilliseconds [object Object] NaN NaN'#10'setUTCMillis' +
+      'econds [object Object] -299999999993 -299999999993'#10'setUTCMinutes  NaN NaN'#10'setUTCMinutes  NaN NaN'#10 +
+      'setUTCMinutes  NaN NaN'#10'setUTCMinutes 1 999997300000 999997300000'#10'setUTCMinutes 1 NaN NaN'#10'setU' +
+      'TCMinutes 1 -300002340000 -300002340000'#10'setUTCMinutes 1,2 999997262000 999997262000'#10'setUTCMinutes' +
+      ' 1,2 NaN NaN'#10'setUTCMinutes 1,2 -300002338000 -300002338000'#10'setUTCMinutes 1,2,3 999997262003 99999' +
+      '7262003'#10'setUTCMinutes 1,2,3 NaN NaN'#10'setUTCMinutes 1,2,3 -300002337997 -300002337997'#10'setUTCMin' +
+      'utes 5,6,7,8 999997506007 999997506007'#10'setUTCMinutes 5,6,7,8 NaN NaN'#10'setUTCMinutes 5,6,7,8 -30000' +
+      '2093993 -300002093993'#10'setUTCMinutes NaN NaN NaN'#10'setUTCMinutes NaN NaN NaN'#10'setUTCMinutes NaN N' +
+      'aN NaN'#10'setUTCMinutes 1,NaN NaN NaN'#10'setUTCMinutes 1,NaN NaN NaN'#10'setUTCMinutes 1,NaN NaN NaN'#10 +
+      'setUTCMinutes -1,-2,-3,-4 999997137997 999997137997'#10'setUTCMinutes -1,-2,-3,-4 NaN NaN'#10'setUTCMinut' +
+      'es -1,-2,-3,-4 -300002462003 -300002462003'#10'setUTCMinutes 1.9,2.9 999997262000 999997262000'#10'setUTC' +
+      'Minutes 1.9,2.9 NaN NaN'#10'setUTCMinutes 1.9,2.9 -300002338000 -300002338000'#10'setUTCMinutes Infinity ' +
+      'NaN NaN'#10'setUTCMinutes Infinity NaN NaN'#10'setUTCMinutes Infinity NaN NaN'#10'setUTCMinutes 3 9999974' +
+      '20000 999997420000'#10'setUTCMinutes 3 NaN NaN'#10'setUTCMinutes 3 -300002220000 -300002220000'#10'setUTC' +
+      'Minutes 1000000000 60999997240000 60999997240000'#10'setUTCMinutes 1000000000 NaN NaN'#10'setUTCMinutes 1' +
+      '000000000 59699997600000 59699997600000'#10'setUTCMinutes 99,1 1000003141000 1000003141000'#10'setUTCMinu' +
+      'tes 99,1 NaN NaN'#10'setUTCMinutes 99,1 -299996459000 -299996459000'#10'setUTCMinutes 100,1,1 10000032010' +
+      '01 1000003201001'#10'setUTCMinutes 100,1,1 NaN NaN'#10'setUTCMinutes 100,1,1 -299996398999 -299996398999'#10 +
+      'setUTCMinutes [object Object] 999997660000 999997660000'#10'setUTCMinutes [object Object] NaN NaN'#10'set' +
+      'UTCMinutes [object Object] -300001980000 -300001980000'#10'setUTCMonth  NaN NaN'#10'setUTCMonth  NaN NaN'#10 +
+      'setUTCMonth  NaN NaN'#10'setUTCMonth 1 981683200000 981683200000'#10'setUTCMonth 1 NaN NaN'#10'setUTCMont' +
+      'h 1 -310454400000 -310454400000'#10'setUTCMonth 1,2 981078400000 981078400000'#10'setUTCMonth 1,2 NaN NaN' +
+      #10'setUTCMonth 1,2 -312787200000 -312787200000'#10'setUTCMonth 1,2,3 981078400000 981078400000'#10'setUTC' +
+      'Month 1,2,3 NaN NaN'#10'setUTCMonth 1,2,3 -312787200000 -312787200000'#10'setUTCMonth 5,6,7,8 99179200000' +
+      '0 991792000000'#10'setUTCMonth 5,6,7,8 NaN NaN'#10'setUTCMonth 5,6,7,8 -301987200000 -301987200000'#10'se' +
+      'tUTCMonth NaN NaN NaN'#10'setUTCMonth NaN NaN NaN'#10'setUTCMonth NaN NaN NaN'#10'setUTCMonth 1,NaN NaN N' +
+      'aN'#10'setUTCMonth 1,NaN NaN NaN'#10'setUTCMonth 1,NaN NaN NaN'#10'setUTCMonth -1,-2,-3,-4 975376000000 9' +
+      '75376000000'#10'setUTCMonth -1,-2,-3,-4 NaN NaN'#10'setUTCMonth -1,-2,-3,-4 -318489600000 -318489600000'#10 +
+      'setUTCMonth 1.9,2.9 981078400000 981078400000'#10'setUTCMonth 1.9,2.9 NaN NaN'#10'setUTCMonth 1.9,2.9 -31' +
+      '2787200000 -312787200000'#10'setUTCMonth Infinity NaN NaN'#10'setUTCMonth Infinity NaN NaN'#10'setUTCMont' +
+      'h Infinity NaN NaN'#10'setUTCMonth 3 986780800000 986780800000'#10'setUTCMonth 3 NaN NaN'#10'setUTCMonth ' +
+      '3 -305270400000 -305270400000'#10'setUTCMonth 1000000000 NaN NaN'#10'setUTCMonth 1000000000 NaN NaN'#10's' +
+      'etUTCMonth 1000000000 NaN NaN'#10'setUTCMonth 99,1 1238550400000 1238550400000'#10'setUTCMonth 99,1 NaN N' +
+      'aN'#10'setUTCMonth 99,1 -55228800000 -55228800000'#10'setUTCMonth 100,1,1 1241142400000 1241142400000'#10 +
+      'setUTCMonth 100,1,1 NaN NaN'#10'setUTCMonth 100,1,1 -52636800000 -52636800000'#10'setUTCMonth [object Obj' +
+      'ect] 997321600000 997321600000'#10'setUTCMonth [object Object] NaN NaN'#10'setUTCMonth [object Object] -2' +
+      '94729600000 -294729600000'#10'setUTCSeconds  NaN NaN'#10'setUTCSeconds  NaN NaN'#10'setUTCSeconds  NaN Na' +
+      'N'#10'setUTCSeconds 1 999999961000 999999961000'#10'setUTCSeconds 1 NaN NaN'#10'setUTCSeconds 1 -29999999' +
+      '9000 -299999999000'#10'setUTCSeconds 1,2 999999961002 999999961002'#10'setUTCSeconds 1,2 NaN NaN'#10'setU' +
+      'TCSeconds 1,2 -299999998998 -299999998998'#10'setUTCSeconds 1,2,3 999999961002 999999961002'#10'setUTCSec' +
+      'onds 1,2,3 NaN NaN'#10'setUTCSeconds 1,2,3 -299999998998 -299999998998'#10'setUTCSeconds 5,6,7,8 99999996' +
+      '5006 999999965006'#10'setUTCSeconds 5,6,7,8 NaN NaN'#10'setUTCSeconds 5,6,7,8 -299999994994 -299999994994' +
+      #10'setUTCSeconds NaN NaN NaN'#10'setUTCSeconds NaN NaN NaN'#10'setUTCSeconds NaN NaN NaN'#10'setUTCSecond' +
+      's 1,NaN NaN NaN'#10'setUTCSeconds 1,NaN NaN NaN'#10'setUTCSeconds 1,NaN NaN NaN'#10'setUTCSeconds -1,-2,-' +
+      '3,-4 999999958998 999999958998'#10'setUTCSeconds -1,-2,-3,-4 NaN NaN'#10'setUTCSeconds -1,-2,-3,-4 -30000' +
+      '0001002 -300000001002'#10'setUTCSeconds 1.9,2.9 999999961002 999999961002'#10'setUTCSeconds 1.9,2.9 NaN N' +
+      'aN'#10'setUTCSeconds 1.9,2.9 -299999998998 -299999998998'#10'setUTCSeconds Infinity NaN NaN'#10'setUTCSec' +
+      'onds Infinity NaN NaN'#10'setUTCSeconds Infinity NaN NaN'#10'setUTCSeconds 3 999999963000 999999963000'#10 +
+      'setUTCSeconds 3 NaN NaN'#10'setUTCSeconds 3 -299999997000 -299999997000'#10'setUTCSeconds 1000000000 1999' +
+      '999960000 1999999960000'#10'setUTCSeconds 1000000000 NaN NaN'#10'setUTCSeconds 1000000000 700000000000 70' +
+      '0000000000'#10'setUTCSeconds 99,1 1000000059001 1000000059001'#10'setUTCSeconds 99,1 NaN NaN'#10'setUTCSe' +
+      'conds 99,1 -299999900999 -299999900999'#10'setUTCSeconds 100,1,1 1000000060001 1000000060001'#10'setUTCSe' +
+      'conds 100,1,1 NaN NaN'#10'setUTCSeconds 100,1,1 -299999899999 -299999899999'#10'setUTCSeconds [object Obj' +
+      'ect] 999999967000 999999967000'#10'setUTCSeconds [object Object] NaN NaN'#10'setUTCSeconds [object Object' +
+      '] -299999993000 -299999993000'#10'setYear  NaN NaN'#10'setYear  NaN NaN'#10'setYear  NaN NaN'#10'setYear ' +
+      '1 -2155756400000 -2155756400000'#10'setYear 1 -2177434800000 -2177434800000'#10'setYear 1 -2161916400000 ' +
+      '-2161916400000'#10'setYear 1,2 -2155756400000 -2155756400000'#10'setYear 1,2 -2177434800000 -217743480000' +
+      '0'#10'setYear 1,2 -2161916400000 -2161916400000'#10'setYear 1,2,3 -2155756400000 -2155756400000'#10'setYe' +
+      'ar 1,2,3 -2177434800000 -2177434800000'#10'setYear 1,2,3 -2161916400000 -2161916400000'#10'setYear 5,6,7,' +
+      '8 -2029526000000 -2029526000000'#10'setYear 5,6,7,8 -2051204400000 -2051204400000'#10'setYear 5,6,7,8 -20' +
+      '35686000000 -2035686000000'#10'setYear NaN NaN NaN'#10'setYear NaN NaN NaN'#10'setYear NaN NaN NaN'#10'se' +
+      'tYear 1,NaN -2155756400000 -2155756400000'#10'setYear 1,NaN -2177434800000 -2177434800000'#10'setYear 1,N' +
+      'aN -2161916400000 -2161916400000'#10'setYear -1,-2,-3,-4 -62177059038000 -62177059038000'#10'setYear -1,-' +
+      '2,-3,-4 -62198737438000 -62198737438000'#10'setYear -1,-2,-3,-4 -62183219038000 -62183219038000'#10'setYe' +
+      'ar 1.9,2.9 -2155756400000 -2155756400000'#10'setYear 1.9,2.9 -2177434800000 -2177434800000'#10'setYear 1.' +
+      '9,2.9 -2161916400000 -2161916400000'#10'setYear Infinity NaN NaN'#10'setYear Infinity NaN NaN'#10'setYear' +
+      ' Infinity NaN NaN'#10'setYear 3 -2092684400000 -2092684400000'#10'setYear 3 -2114362800000 -2114362800000' +
+      #10'setYear 3 -2098844400000 -2098844400000'#10'setYear 1000000000 NaN NaN'#10'setYear 1000000000 NaN NaN'#10 +
+      'setYear 1000000000 NaN NaN'#10'setYear 99,1 936841600000 936841600000'#10'setYear 99,1 915166800000 91516' +
+      '6800000'#10'setYear 99,1 930681600000 930681600000'#10'setYear 100,1,1 -58989763038000 -58989763038000'#10 +
+      'setYear 100,1,1 -59011441438000 -59011441438000'#10'setYear 100,1,1 -58995923038000 -58995923038000'#10's' +
+      'etYear [object Object] -1966454000000 -1966454000000'#10'setYear [object Object] -1988132400000 -19881324' +
+      '00000'#10'setYear [object Object] -1972614000000 -1972614000000'#10'2020,0 1577854800000 1577836800000'#10 +
+      '2020,5 1590984000000 1590969600000'#10'99,1 917845200000 917827200000'#10'2020,12,32,25,61,61,1001 161224' +
+      '9322001 1612231322001'#10'2020,1,29.9 1582952400000 1582934400000'#10'NaN,1 NaN NaN'#10'275760,8,13 NaN 8' +
+      '640000000000000'#10'275760,8,14 NaN NaN'#10'-271821,3,20 -8639999982238000 -8640000000000000'#10'-271821,' +
+      '3,19 NaN NaN'#10'0,0 -2208970800000 -2208988800000'#10'-1,0 -62198737438000 -62198755200000'#10'100,0,1 -' +
+      '59011441438000 -59011459200000'#10'2020,2,29,2,30 1585463400000 1585449000000'#10'2020,9,25,2,30 16036074' +
+      '00000 1603593000000'#10'2020,9,25,1,30 1603603800000 1603589400000'#10'1970,0,1,0,0,0,-0.5 18000000 0'#10 +
+      'NaN'#10'1577836800000'#10'Invalid Date'#10'0'#10'5'#10'1'#10'NaN'#10'string'#10'TypeError: this is not a ' +
+      'Date object.'#10'TypeError: Method Date.prototype.setTime called on incompatible receiver #<Object>'#10'T' +
+      'ypeError: Method Date.prototype.toString called on incompatible receiver #<Object>'#10'TypeError: this is' +
+      ' not a Date object.'#10'RangeError: Invalid time value'#10'["1970-01-01T00:00:00.005Z",null]'#10'TypeErro' +
+      'r: toISOString is not a function'#10'4'#10'TypeError: Invalid hint: foo'#10'5'#10'Wed Dec 31 1969 19:00:0' +
+      '0 GMT-0500 (Eastern Standard Time)1'#10'4'#10'TypeError: Method Date.prototype [ @@toPrimitive ] called o' +
+      'n incompatible receiver 5'#10'[Symbol.toPrimitive]'#10'TypeError: Method Date.prototype.getYear called on' +
+      ' incompatible receiver 1'#10'length,name,prototype,now,parse,UTC'#10'true'#10'[object Date]'#10'true'#10't' +
+      'rue'#10'8'#10'1'#10'0 49'#10'200000 1841229111'#10'400000 1323984755'#10'600000 379351071'#10'800000 1509' +
+      '211088'#10'914885 204190295'#10'Wed Dec 31 1969 19:00:00 GMT-0500 (Eastern Standard Time) Wed May 20 2020' +
+      ' 14:40:00 GMT-0400 (Eastern Daylight Time) Sun Sep 07 1969 02:13:20 GMT-0400 (Eastern Daylight Time)'#10),
+    (Name: 'error_calls';
+      Source: 'function t(f){try{print(f())}catch(e){print(String(e))}}'#10'class B{}'#10'for (let r of [1,"",null,undef' +
+      'ined,Symbol(),{},[]]) { t(()=>typeof new (class extends B{constructor(){super();return r}})); t(()=>typeo' +
+      'f new (class extends B{constructor(){return r}})); t(()=>typeof new (class {constructor(){return r}}));}'#10 +
+      't(()=>class C {[a.b = "foo"]() {}}); var a={}; t(()=>class C {[a.b = "foo"]() {}});'#10't(()=>eval(''var ' +
+      'x; let y; ()=>y'')); t(()=>eval(''let foo = 1; function lazy() { foo = 2; } lazy(); foo;''));'#10't(()=>{' +
+      'let q=1; eval(''var q=2'')}); t(()=>{let q=1; {eval(''var q=2'')}}); t(()=>{ {let q=1;} eval(''var q=2'')' +
+      '; return q});'#10'var x=3; (function(){ eval(''var x=5; let y; ()=>y''); print(x)})();'#10't(()=>{ eval("' +
+      'var z1; let z1") });'#10'print(Math.log1p(1.7976931348623157e308), Math.log1p(1e300), Math.log1p(-1), Mat' +
+      'h.log1p(1e-300), Math.log1p(Infinity),Math.log1p(2**60));'#10't(()=>new class B extends A(eval) { }); t((' +
+      ')=>undefined.prototype);'#10't(()=>[].foo()); t(()=>{let u; u()}); t(()=>{let u={a:{}}; u.a.b()}); t(()=>' +
+      '{let u={a:{}}; u.a[''b'']()}); t(()=>{let u={a:{}}; new u.a.b}); t(()=>{let [q]=1}); t(()=>{let u=[]; u[0' +
+      ']()}); t(()=>{null.x=3});'#10't(()=>Function("});(function(){")); t(()=>Function("a","b){")); t(()=>Funct' +
+      'ion("/*","*/){"));t(()=>Function("a,","return 1")(2));'#10'var u; t(()=>u.foo.bar); t(()=>u[Symbol.iterat' +
+      'or]); t(()=>{for (let k of u);}); t(()=>{let {a:{b}}={}}); t(()=>{let {a}=null});'#10't(()=>{ delete null' +
+      '.x}); t(()=>{ ''use strict''; delete Object.freeze({x:1}).x}); t(()=>1 in 1); t(()=>({}) instanceof 3); t' +
+      '(()=>({}) instanceof (()=>1));'#10;
+      Printed: 'TypeError: Derived constructors may only return object or undefined'#10'TypeError: Derived constructors m' +
+      'ay only return object or undefined'#10'object'#10'TypeError: Derived constructors may only return object ' +
+      'or undefined'#10'TypeError: Derived constructors may only return object or undefined'#10'object'#10'TypeE' +
+      'rror: Derived constructors may only return object or undefined'#10'TypeError: Derived constructors may on' +
+      'ly return object or undefined'#10'object'#10'object'#10'ReferenceError: Must call super constructor in de' +
+      'rived class before accessing ''this'' or returning from derived constructor'#10'object'#10'TypeError: Der' +
+      'ived constructors may only return object or undefined'#10'TypeError: Derived constructors may only return' +
+      ' object or undefined'#10'object'#10'object'#10'object'#10'object'#10'object'#10'object'#10'object'#10'Typ' +
+      'eError: Cannot set properties of undefined (setting ''b'')'#10'class C {[a.b = "foo"]() {}}'#10'()=>y'#10 +
+      '2'#10'SyntaxError: Identifier ''q'' has already been declared'#10'SyntaxError: Identifier ''q'' has alrea' +
+      'dy been declared'#10'2'#10'5'#10'SyntaxError: Identifier ''z1'' has already been declared'#10'709.7827128' +
+      '93384 690.7755278982137 -Infinity 1e-300 Infinity 41.58883083359672'#10'ReferenceError: A is not defined'#10 +
+      'TypeError: Cannot read properties of undefined (reading ''prototype'')'#10'TypeError: [].foo is not a fun' +
+      'ction'#10'TypeError: u is not a function'#10'TypeError: u.a.b is not a function'#10'TypeError: u.a.b is n' +
+      'ot a function'#10'TypeError: u.a.b is not a constructor'#10'TypeError: 1 is not iterable'#10'TypeError: u' +
+      '[0] is not a function'#10'TypeError: Cannot set properties of null (setting ''x'')'#10'SyntaxError: Singl' +
+      'e function literal required'#10'SyntaxError: Unexpected token '')'''#10'SyntaxError: Unexpected end of ar' +
+      'g string'#10'1'#10'TypeError: Cannot read properties of undefined (reading ''foo'')'#10'TypeError: undefi' +
+      'ned is not iterable (cannot read property Symbol(Symbol.iterator))'#10'TypeError: u is not iterable'#10'T' +
+      'ypeError: Cannot read properties of undefined (reading ''b'')'#10'TypeError: Cannot destructure property ' +
+      '''a'' of ''null'' as it is null.'#10'TypeError: Cannot convert undefined or null to object'#10'TypeError:' +
+      ' Cannot delete property ''x'' of #<Object>'#10'TypeError: Cannot use ''in'' operator to search for ''1'' ' +
+      'in 1'#10'TypeError: Right-hand side of ''instanceof'' is not an object'#10'TypeError: Function has non-ob' +
+      'ject prototype ''undefined'' in instanceof check'#10),
     (Name: 'iterators';
       Source: 'function t(...fs){for(let f of fs)try{let r=f();print(String(f).slice(0,90),typeof r==''string''?r:JSON.s' +
       'tringify(r))}catch(e){print(String(f).slice(0,90),e)}}'#10'function* g(n=3){try{for(let i=0;i<n;i++){let ' +
@@ -728,6 +1465,118 @@ const
       ' undefined undefined [Symbol.search] 1'#10'Symbol(Symbol.split) true false true undefined undefined [Symb' +
       'ol.split] 2'#10'next true false true undefined undefined next 0'#10'Symbol(Symbol.toStringTag) false fals' +
       'e true undefined undefined undefined 22'#10),
+    (Name: 'stack_traces';
+      Source: 'function show(f){ try { print(f()); } catch(e) { print(e.stack || e); } }'#10'class A { x = new Error(''f' +
+      ''').stack; static s = new Error(''s'').stack; m(){ return new Error(''m'').stack } static sm(){ return ne' +
+      'w Error(''sm'').stack } get g(){return new Error(''g'').stack} }'#10'print(new A().x); print(A.s); print(' +
+      'new A().m()); print(A.sm()); print(new A().g);'#10'var o = { a: function(){ return new Error(''a'').stack' +
+      ' }, b(){ return new Error(''b'').stack}, [''c d''](){return new Error(''cd'').stack}, 5(){return new Erro' +
+      'r(''5'').stack} };'#10'print(o.a()); print(o.b()); print(o[''c d'']()); print(o[5]()); o.z=o.b; print(o.z' +
+      '()); print(o.b.call(new A)); print(o.b.apply(o,[])); print(Reflect.apply(o.b,o,[]));'#10'print(o.b.call(5' +
+      ')); print(o.b.call(''s'')); print(o.b.call(null)); print(o.b.call(undefined)); print(o.b.call(new Proxy({' +
+      '}, {})));print(o.b.call(A));print(o.b.call(Object.create(null)));print(o.b.call(new Map));print(o.b.call(' +
+      '[]));'#10'print([1].map(()=>new Error(''map'').stack)[0]); print([1].map(o.b)[0]);'#10'show(()=>eval(''ne' +
+      'w Error("ev").stack'')); show(()=>eval(''(function q(){return new Error("ev").stack})()'')); show(()=>new' +
+      ' Function(''return new Error("fn").stack'')());'#10'show(()=>(0,eval)(''eval("new Error(1).stack")''));'#10 +
+      'show(()=>eval(''new Error("ev").stack\n//# sourceURL=foo.js''));'#10'function F(){ this.s = new Error(''F' +
+      ''').stack } print(new F().s); print(Reflect.construct(F,[]).s);'#10'class B extends Error { constructor()' +
+      '{ super(''B'') } } print(new B().stack);'#10'class C extends B {} print(new C().stack);'#10'show(()=>''x''' +
+      '.indexOf.call(null)); show(()=>''''.toLowerCase.call(null)); show(()=>DataView.prototype.getInt8.call(1))' +
+      '; show(()=>new DataView(new ArrayBuffer(1)).getInt16(0));'#10'show(()=>[].reduce((a,b)=>a)); show(()=>new' +
+      ' Array(-1)); show(()=>JSON.parse(''{'')); show(()=>JSON.stringify(1n)); show(()=>Symbol()+''''); show(()=' +
+      '>null.x); show(()=>undefinedVar); show(()=>new Promise()); show(()=>Promise());'#10'show(()=>[1].forEach(' +
+      'function named(){ throw new Error(''n'') })); show(()=>[3,1].sort(()=>{throw new Error(''s'')})); show(()' +
+      '=>''a''.replace(/a/,()=>{throw new Error(''r'')}));'#10'show(()=>{ var x={toString(){throw new Error(''ts' +
+      ''')}}; return ''''+x }); show(()=>{ var x={valueOf(){throw new Error(''vo'')}}; return Math.max(x) });'#10 +
+      'function rec(n){ return n ? rec(n-1) : new Error(''rec'').stack } print(rec(20)); Error.stackTraceLimit=3' +
+      '; print(rec(20)); Error.stackTraceLimit=0; print(rec(3)); Error.stackTraceLimit=300; print(rec(250).split' +
+      '(''\n'').length); Error.stackTraceLimit=''x''; print(new Error(''q'').stack); Error.stackTraceLimit=10;'#10 +
+      'var e = {}; Error.captureStackTrace(e); print(e.stack); function cap(){ Error.captureStackTrace(e, cap); ' +
+      'return e.stack } print(cap()); e.stack=5; print(e.stack);'#10'show(()=>Error.captureStackTrace(1)); show(' +
+      '()=>Error.captureStackTrace(Object.freeze({})));'#10'var g=function*(){ yield new Error(''gen'').stack };' +
+      ' print(g().next().value); print([...g()][0]);'#10'print(new Error(''n'',{cause:1}).stack); var en=new Err' +
+      'or(''x''); en.name=''Foo''; en.message=''changed''; print(en.stack);'#10;
+      Printed: 'Error: f'#10'    at <instance_members_initializer> (stack_traces.js:2:15)'#10'    at new A (stack_traces.' +
+      'js:2:1)'#10'    at stack_traces.js:3:7'#10'Error: s'#10'    at <static_initializer> (stack_traces.js:2:48' +
+      ')'#10'    at stack_traces.js:1:1'#10'Error: m'#10'    at A.m (stack_traces.js:2:82)'#10'    at stack_trac' +
+      'es.js:3:45'#10'Error: sm'#10'    at A.sm (stack_traces.js:2:125)'#10'    at stack_traces.js:3:59'#10'Erro' +
+      'r: g'#10'    at get g (stack_traces.js:2:164)'#10'    at stack_traces.js:3:80'#10'Error: a'#10'    at Obj' +
+      'ect.a (stack_traces.js:4:33)'#10'    at stack_traces.js:5:9'#10'Error: b'#10'    at Object.b (stack_trace' +
+      's.js:4:69)'#10'    at stack_traces.js:5:23'#10'Error: cd'#10'    at c d (stack_traces.js:4:109)'#10'    a' +
+      't stack_traces.js:5:43'#10'Error: 5'#10'    at 5 (stack_traces.js:4:144)'#10'    at stack_traces.js:5:58'#10 +
+      'Error: b'#10'    at Object.b (stack_traces.js:4:69)'#10'    at stack_traces.js:5:80'#10'Error: b'#10'    ' +
+      'at A.b (stack_traces.js:4:69)'#10'    at stack_traces.js:5:96'#10'Error: b'#10'    at Object.b (stack_tra' +
+      'ces.js:4:69)'#10'    at stack_traces.js:5:120'#10'Error: b'#10'    at Object.b (stack_traces.js:4:69)'#10 +
+      '    at stack_traces.js:5:148'#10'Error: b'#10'    at Number.b (stack_traces.js:4:69)'#10'    at stack_tra' +
+      'ces.js:6:11'#10'Error: b'#10'    at String.b (stack_traces.js:4:69)'#10'    at stack_traces.js:6:31'#10'E' +
+      'rror: b'#10'    at b (stack_traces.js:4:69)'#10'    at stack_traces.js:6:53'#10'Error: b'#10'    at b (st' +
+      'ack_traces.js:4:69)'#10'    at stack_traces.js:6:76'#10'Error: b'#10'    at Proxy.b (stack_traces.js:4:69' +
+      ')'#10'    at stack_traces.js:6:104'#10'Error: b'#10'    at A.b (stack_traces.js:4:69)'#10'    at stack_tr' +
+      'aces.js:6:139'#10'Error: b'#10'    at Object.b (stack_traces.js:4:69)'#10'    at stack_traces.js:6:158'#10 +
+      'Error: b'#10'    at Map.b (stack_traces.js:4:69)'#10'    at stack_traces.js:6:195'#10'Error: b'#10'    at' +
+      ' Array.b (stack_traces.js:4:69)'#10'    at stack_traces.js:6:220'#10'Error: map'#10'    at stack_traces.j' +
+      's:7:19'#10'    at Array.map (<anonymous>)'#10'    at stack_traces.js:7:11'#10'Error: b'#10'    at b (stac' +
+      'k_traces.js:4:69)'#10'    at Array.map (<anonymous>)'#10'    at stack_traces.js:7:58'#10'Error: ev'#10'  ' +
+      '  at eval (eval at <anonymous> (stack_traces.js:8:10), <anonymous>:1:1)'#10'    at stack_traces.js:8:10'#10 +
+      '    at show (stack_traces.js:1:31)'#10'    at stack_traces.js:8:1'#10'Error: ev'#10'    at q (eval at <an' +
+      'onymous> (stack_traces.js:8:51), <anonymous>:1:22)'#10'    at eval (eval at <anonymous> (stack_traces.js:' +
+      '8:51), <anonymous>:1:45)'#10'    at stack_traces.js:8:51'#10'    at show (stack_traces.js:1:31)'#10'    a' +
+      't stack_traces.js:8:42'#10'Error: fn'#10'    at eval (eval at <anonymous> (stack_traces.js:8:117), <anony' +
+      'mous>:3:8)'#10'    at stack_traces.js:8:161'#10'    at show (stack_traces.js:1:31)'#10'    at stack_trace' +
+      's.js:8:108'#10'Error: 1'#10'    at eval (eval at <anonymous> (eval at <anonymous> (stack_traces.js:9:18))' +
+      ', <anonymous>:1:1)'#10'    at eval (eval at <anonymous> (stack_traces.js:9:18), <anonymous>:1:1)'#10'    ' +
+      'at eval (<anonymous>)'#10'    at stack_traces.js:9:18'#10'    at show (stack_traces.js:1:31)'#10'    at s' +
+      'tack_traces.js:9:1'#10'Error: ev'#10'    at eval (foo.js:1:1)'#10'    at stack_traces.js:10:10'#10'    at' +
+      ' show (stack_traces.js:1:31)'#10'    at stack_traces.js:10:1'#10'Error: F'#10'    at new F (stack_traces.' +
+      'js:11:24)'#10'    at stack_traces.js:11:53'#10'Error: F'#10'    at new F (stack_traces.js:11:24)'#10'    ' +
+      'at stack_traces.js:11:79'#10'Error: B'#10'    at stack_traces.js:12:61'#10'Error: B'#10'    at stack_trac' +
+      'es.js:13:28'#10'TypeError: String.prototype.indexOf called on null or undefined'#10'    at String.indexOf' +
+      ' (<anonymous>)'#10'    at stack_traces.js:14:22'#10'    at show (stack_traces.js:1:31)'#10'    at stack_t' +
+      'races.js:14:1'#10'TypeError: String.prototype.toLowerCase called on null or undefined'#10'    at String.t' +
+      'oLowerCase (<anonymous>)'#10'    at stack_traces.js:14:59'#10'    at show (stack_traces.js:1:31)'#10'    ' +
+      'at stack_traces.js:14:35'#10'TypeError: Method DataView.prototype.getInt8 called on incompatible receiver' +
+      ' 1'#10'    at DataView.prototype.getInt8 (<anonymous>)'#10'    at stack_traces.js:14:108'#10'    at show ' +
+      '(stack_traces.js:1:31)'#10'    at stack_traces.js:14:72'#10'RangeError: Offset is outside the bounds of t' +
+      'he DataView'#10'    at DataView.prototype.getInt16 (<anonymous>)'#10'    at stack_traces.js:14:160'#10'  ' +
+      '  at show (stack_traces.js:1:31)'#10'    at stack_traces.js:14:118'#10'TypeError: Reduce of empty array w' +
+      'ith no initial value'#10'    at Array.reduce (<anonymous>)'#10'    at stack_traces.js:15:13'#10'    at sh' +
+      'ow (stack_traces.js:1:31)'#10'    at stack_traces.js:15:1'#10'RangeError: Invalid array length'#10'    at' +
+      ' stack_traces.js:15:41'#10'    at show (stack_traces.js:1:31)'#10'    at stack_traces.js:15:32'#10'Syntax' +
+      'Error: Expected property name or ''}'' in JSON at position 1 (line 1 column 2)'#10'    at JSON.parse (<an' +
+      'onymous>)'#10'    at stack_traces.js:15:71'#10'    at show (stack_traces.js:1:31)'#10'    at stack_traces' +
+      '.js:15:57'#10'TypeError: Do not know how to serialize a BigInt'#10'    at JSON.stringify (<anonymous>)'#10 +
+      '    at stack_traces.js:15:98'#10'    at show (stack_traces.js:1:31)'#10'    at stack_traces.js:15:84'#10'T' +
+      'ypeError: Cannot convert a Symbol value to a string'#10'    at stack_traces.js:15:131'#10'    at show (st' +
+      'ack_traces.js:1:31)'#10'    at stack_traces.js:15:114'#10'TypeError: Cannot read properties of null (read' +
+      'ing ''x'')'#10'    at stack_traces.js:15:151'#10'    at show (stack_traces.js:1:31)'#10'    at stack_trac' +
+      'es.js:15:137'#10'ReferenceError: undefinedVar is not defined'#10'    at stack_traces.js:15:164'#10'    at' +
+      ' show (stack_traces.js:1:31)'#10'    at stack_traces.js:15:155'#10'TypeError: Promise resolver undefined ' +
+      'is not a function'#10'    at new Promise (<anonymous>)'#10'    at stack_traces.js:15:188'#10'    at show ' +
+      '(stack_traces.js:1:31)'#10'    at stack_traces.js:15:179'#10'TypeError: Promise constructor cannot be inv' +
+      'oked without ''new'''#10'    at Promise (<anonymous>)'#10'    at stack_traces.js:15:213'#10'    at show (' +
+      'stack_traces.js:1:31)'#10'    at stack_traces.js:15:204'#10'Error: n'#10'    at named (stack_traces.js:16' +
+      ':46)'#10'    at Array.forEach (<anonymous>)'#10'    at stack_traces.js:16:14'#10'    at show (stack_trace' +
+      's.js:1:31)'#10'    at stack_traces.js:16:1'#10'Error: s'#10'    at stack_traces.js:16:97'#10'    at Array' +
+      '.sort (<anonymous>)'#10'    at stack_traces.js:16:81'#10'    at show (stack_traces.js:1:31)'#10'    at st' +
+      'ack_traces.js:16:66'#10'Error: r'#10'    at stack_traces.js:16:152'#10'    at String.replace (<anonymous>' +
+      ')'#10'    at stack_traces.js:16:129'#10'    at show (stack_traces.js:1:31)'#10'    at stack_traces.js:16:' +
+      '116'#10'Error: ts'#10'    at Object.toString (stack_traces.js:17:36)'#10'    at stack_traces.js:17:64'#10 +
+      '    at show (stack_traces.js:1:31)'#10'    at stack_traces.js:17:1'#10'Error: vo'#10'    at Object.valueO' +
+      'f (stack_traces.js:17:105)'#10'    at Math.max (<anonymous>)'#10'    at stack_traces.js:17:136'#10'    at' +
+      ' show (stack_traces.js:1:31)'#10'    at stack_traces.js:17:71'#10'Error: rec'#10'    at rec (stack_traces' +
+      '.js:18:40)'#10'    at rec (stack_traces.js:18:29)'#10'    at rec (stack_traces.js:18:29)'#10'    at rec (' +
+      'stack_traces.js:18:29)'#10'    at rec (stack_traces.js:18:29)'#10'    at rec (stack_traces.js:18:29)'#10' ' +
+      '   at rec (stack_traces.js:18:29)'#10'    at rec (stack_traces.js:18:29)'#10'    at rec (stack_traces.js:' +
+      '18:29)'#10'    at rec (stack_traces.js:18:29)'#10'Error: rec'#10'    at rec (stack_traces.js:18:40)'#10' ' +
+      '   at rec (stack_traces.js:18:29)'#10'    at rec (stack_traces.js:18:29)'#10'Error: rec'#10'253'#10'undef' +
+      'ined'#10'Error'#10'    at stack_traces.js:19:19'#10'Error'#10'    at stack_traces.js:19:129'#10'5'#10'Typ' +
+      'eError: invalid_argument'#10'    at Error.captureStackTrace (<anonymous>)'#10'    at stack_traces.js:20:1' +
+      '6'#10'    at show (stack_traces.js:1:31)'#10'    at stack_traces.js:20:1'#10'TypeError: Cannot define pro' +
+      'perty stack, object is not extensible'#10'    at Error.captureStackTrace (<anonymous>)'#10'    at stack_t' +
+      'races.js:20:54'#10'    at show (stack_traces.js:1:31)'#10'    at stack_traces.js:20:39'#10'Error: gen'#10 +
+      '    at g (stack_traces.js:21:26)'#10'    at g.next (<anonymous>)'#10'    at stack_traces.js:21:62'#10'Err' +
+      'or: gen'#10'    at g (stack_traces.js:21:26)'#10'    at g.next (<anonymous>)'#10'    at stack_traces.js:2' +
+      '1:87'#10'Error: n'#10'    at stack_traces.js:22:7'#10'Foo: x'#10'    at stack_traces.js:22:47'#10),
     (Name: 'string_symbols';
       Source: 'for (const [n,s] of [[''split'',''split''],[''replace'',''replace''],[''match'',''match''],[''matchAll'',' +
       '''matchAll''],[''search'',''search''],[''replaceAll'',''replace'']]) { const S=Symbol[s]; Object.definePr' +
@@ -826,4 +1675,1039 @@ const
       ' a String'#10'()=>String.prototype.valueOf.call({}) TypeError String.prototype.valueOf requires that ''th' +
       'is'' be a String'#10'()=>''''[Symbol.iterator]().next.call({}) TypeError Method String Iterator.prototype' +
       '.next called on incompatible receiver #<Object>'#10'()=>Object.prototype.toString.call(''''[Symbol.iterat' +
-      'or]()) = "[object String Iterator]"'#10));
+      'or]()) = "[object String Iterator]"'#10),
+    (Name: 'typed_arrays';
+      Source: 'let n=0;'#10'function t(f){n++;try{let r=f();print(n,typeof r==''object''&&r&&r.join?r.constructor.name+''' +
+      '[''+r.join()+'']'':String(r))}catch(e){print(n,''!!'',e,''|'',f.toString().slice(4))}}'#10'const TA=Objec' +
+      't.getPrototypeOf(Uint8Array);'#10'const kinds=[Uint8Array,Int8Array,Uint16Array,Int16Array,Uint32Array,In' +
+      't32Array,Uint8ClampedArray,Float32Array,Float64Array,Float16Array,BigInt64Array,BigUint64Array];'#10'// c' +
+      'onstructors'#10'for(const K of kinds){'#10' const big=K.name.startsWith(''Big'');'#10' const v=big?[1n,-1' +
+      'n,300n,2n**63n,2n**64n]:[1,-1,1.5,2.5,300,-300,70000,2**31,2**32+5,1e10,NaN,Infinity,-0,0.1,65519,65520,1' +
+      'e-8];'#10' t(()=>new K(v)); t(()=>new K(3)); t(()=>new K(new Set(v))); t(()=>new K({length:2,0:v[0],1:v[1' +
+      ']}));'#10' t(()=>K(1)); t(()=>new K(-1)); t(()=>new K(2**53)); t(()=>new K(Symbol())); t(()=>new K(''3'')' +
+      '); t(()=>new K(null)); t(()=>new K(big?1n:''x''));'#10' t(()=>K.from(v)); t(()=>K.from(v,(x,i)=>big?x+Big' +
+      'Int(i):x+i)); t(()=>K.of(...v)); t(()=>K.from({length:2}));'#10' t(()=>K.from(null)); t(()=>K.from([1],3)' +
+      '); t(()=>K.from.call(3,[1]));t(()=>K.from({[Symbol.iterator]:3}));t(()=>new K({[Symbol.iterator]:3}));'#10 +
+      ' t(()=>new K(new ArrayBuffer(16),1)); t(()=>new K(new ArrayBuffer(16),8)); t(()=>new K(new ArrayBuffer(16' +
+      '),8,1)); t(()=>new K(new ArrayBuffer(16),8,100));t(()=>new K(new ArrayBuffer(16),24));t(()=>new K(new Arr' +
+      'ayBuffer(16),-8));'#10' t(()=>new K(new ArrayBuffer(13)));t(()=>new K(new ArrayBuffer(13,{maxByteLength:3' +
+      '2})));t(()=>new K(new ArrayBuffer(16),0,-1));'#10' for(const L of kinds) t(()=>new K(new L(big==L.name.st' +
+      'artsWith(''Big'')?v:0).slice(0,4)));'#10' for(const L of [Uint8Array,Float32Array,BigInt64Array]) t(()=>{' +
+      'let a=new K(8);a.set(new L(L==BigInt64Array?[1n,2n]:[1,2.5]),3);return a});'#10' const a=new K(v);'#10' t' +
+      '(()=>a.sort()); t(()=>a.toSorted((x,y)=>x<y?1:x>y?-1:0)); t(()=>a.toReversed()); t(()=>a.reverse()); t(()' +
+      '=>a.at(-1)); t(()=>a.at(100)); t(()=>a.with(0,big?9n:9)); t(()=>a.with(100,big?1n:1)); t(()=>a.with(0,big' +
+      '?1:1n));'#10' t(()=>a.slice(1,3)); t(()=>a.slice(-2)); t(()=>a.subarray(1,3)); t(()=>a.subarray(1,3).byte' +
+      'Offset);'#10' t(()=>a.indexOf(v[1])); t(()=>a.lastIndexOf(v[1])); t(()=>a.includes(NaN)); t(()=>a.include' +
+      's(undefined)); t(()=>a.indexOf(NaN)); t(()=>a.includes(-0)); t(()=>a.lastIndexOf(v[0],-3));t(()=>a.lastIn' +
+      'dexOf(v[0],-300));t(()=>a.indexOf(v[0],-3));'#10' t(()=>a.fill(v[1],1,-1)); t(()=>a.copyWithin(0,3)); t((' +
+      ')=>a.copyWithin(2,0,3)); t(()=>a.join(''-'')); t(()=>a.toString()); t(()=>a.toLocaleString());'#10' t(()=' +
+      '>a.map(x=>big?x*2n:x*2)); t(()=>a.map(x=>big?1:1n)); t(()=>a.filter((x,i)=>i%2)); t(()=>a.every(x=>x!=77)' +
+      '); t(()=>a.some(x=>x==1)); t(()=>a.find(x=>x>1)); t(()=>a.findIndex(x=>x>1)); t(()=>a.findLast(x=>x>1)); ' +
+      't(()=>a.findLastIndex(x=>x>1)); t(()=>a.reduce((x,y)=>x+y)); t(()=>a.reduceRight((x,y)=>x+'',''+y)); t(()' +
+      '=>new K(0).reduce(x=>x)); t(()=>new K(0).reduceRight(x=>x));'#10' t(()=>[...a.entries()].join('';'')); t(' +
+      '()=>[...a.keys()]); t(()=>[...a]); t(()=>a[Symbol.toStringTag]); t(()=>Object.prototype.toString.call(a))' +
+      '; t(()=>JSON.stringify(a)); t(()=>[a.length,a.byteLength,a.byteOffset,a.BYTES_PER_ELEMENT]);'#10' t(()=>a' +
+      '.map(3)); t(()=>a.forEach()); t(()=>a.find({})); t(()=>a.reduce(''x'')); t(()=>a.sort(3)); t(()=>a.toSort' +
+      'ed(null)); t(()=>a.set([1n,2],1)); t(()=>a.set([],-1)); t(()=>a.set([1],100)); t(()=>a.set(null)); t(()=>' +
+      'a.set(3)); t(()=>a.set([],Infinity));'#10' t(()=>{class S extends K{};let s=new S(4);return [s.slice(1).c' +
+      'onstructor.name,s.map(x=>x).constructor.name,s.filter(x=>1).constructor.name,s.subarray(1).constructor.na' +
+      'me,s.toSorted().constructor.name,s.with(0,v[0]).constructor.name]});'#10' t(()=>{class S extends K{static' +
+      ' get [Symbol.species](){return Uint8Array}};let s=new S(4);return s.slice(1).constructor.name});'#10' t((' +
+      ')=>{class S extends K{constructor(){super(1)}};let s=new S();return s.map(x=>x).constructor.name});'#10' ' +
+      't(()=>{class S extends K{constructor(n){super(n==4?4:1)}};let s=new S(4);return s.slice(1).constructor.na' +
+      'me});'#10'}'#10'// receivers'#10'for(const k of Reflect.ownKeys(TA.prototype)){const d=Object.getOwnPrope' +
+      'rtyDescriptor(TA.prototype,k);const f=d.get||d.value;if(k==''toString''||k==''constructor'')continue;t(()' +
+      '=>f.call([],()=>1));t(()=>f.call(undefined));t(()=>f.call(new DataView(new ArrayBuffer(1))));}'#10't(()=>' +
+      'TA()); t(()=>new TA()); t(()=>TA.from([1])); t(()=>TA.of(1)); t(()=>TA.of.call(Array,1)); t(()=>TA.from.c' +
+      'all(Object,[1]));t(()=>TA.of.call(function(){return new Uint8Array(1)},1,2));'#10'// detached'#10'const d' +
+      '=new Uint8Array(8); d.buffer.transfer();'#10'for(const k of Reflect.ownKeys(TA.prototype)){const D=Object' +
+      '.getOwnPropertyDescriptor(TA.prototype,k);const f=D.get||D.value;if(k==''constructor'')continue;t(()=>f.c' +
+      'all(d,()=>1));}'#10't(()=>d[0]); t(()=>d[0]=1); t(()=>Object.keys(d)); t(()=>new Uint8Array(d)); t(()=>ne' +
+      'w Uint8Array(d.buffer)); t(()=>new Uint8Array(2).set(d)); t(()=>[...d]);t(()=>0 in d);'#10'// while runni' +
+      'ng'#10't(()=>{let a=new Uint8Array(4);return a.map((x,i)=>{if(i==1)a.buffer.transfer();return i})});'#10't' +
+      '(()=>{let a=new Uint8Array(4);let r=[];a.forEach((x,i)=>{if(i==1)a.buffer.transfer();r.push(x)});return r' +
+      '});'#10't(()=>{let a=new Uint8Array(4);return a.fill({valueOf(){a.buffer.transfer();return 1}})});'#10't(' +
+      '()=>{let a=new Uint8Array(4);return a.copyWithin(1,{valueOf(){a.buffer.transfer();return 0}})});'#10't(()' +
+      '=>{let a=new Uint8Array(4);return a.includes(undefined,{valueOf(){a.buffer.transfer();return 0}})});'#10't' +
+      '(()=>{let a=new Uint8Array(4);return a.indexOf(undefined,{valueOf(){a.buffer.transfer();return 0}})});'#10 +
+      't(()=>{let a=new Uint8Array(4);return a.lastIndexOf(0,{valueOf(){a.buffer.transfer();return 0}})});'#10't' +
+      '(()=>{let a=new Uint8Array(4);return a.join({toString(){a.buffer.transfer();return ''-''}})});'#10't(()=>' +
+      '{let a=new Uint8Array(4);return a.slice({valueOf(){a.buffer.transfer();return 0}})});'#10't(()=>{let a=ne' +
+      'w Uint8Array(4);return a.subarray({valueOf(){a.buffer.transfer();return 0}})});'#10't(()=>{let a=new Uint' +
+      '8Array(4);return a.sort((x,y)=>{if(a.length)a.buffer.transfer();return 0})});'#10't(()=>{let a=new Uint8A' +
+      'rray(4);return a.with(0,{valueOf(){a.buffer.transfer();return 0}})});'#10't(()=>{let a=new Uint8Array(4);' +
+      'return a.set({get length(){a.buffer.transfer();return 2}})});'#10't(()=>{let a=new Uint8Array(4);return a' +
+      '.at({valueOf(){a.buffer.transfer();return 0}})});'#10'// resizable'#10'{const b=new ArrayBuffer(8,{maxByt' +
+      'eLength:16});const all=new Uint8Array(b),tail=new Uint8Array(b,4),fix=new Uint8Array(b,2,4),w=new Uint16A' +
+      'rray(b);'#10' for(let i=0;i<8;i++)all[i]=i+1;'#10' const show=()=>[b.byteLength,b.maxByteLength,b.resizab' +
+      'le,''|'',...all,''|'',...(tail.length?tail:[''-'']),''|'',fix.length,fix.byteOffset,fix.byteLength,fix[0]' +
+      ',''|'',w.length,w.byteLength];'#10' t(show);b.resize(16);t(show);b.resize(5);t(show);b.resize(3);t(()=>[a' +
+      'll.length,tail.length,tail.byteOffset,fix.length,fix.byteLength,fix[0],w.length]);t(()=>[...tail]);t(()=>' +
+      'tail.fill(1));t(()=>fix.at(0));t(()=>fix.copyWithin(0,1));'#10' b.resize(9);t(show);t(()=>b.resize(17));t' +
+      '(()=>b.resize(-1));t(()=>b.resize());t(show);b.resize(8);'#10' t(()=>all.subarray(2).length);t(()=>all.ma' +
+      'p((x,i)=>{if(i==2)b.resize(4);return x}));b.resize(8);'#10' t(()=>all.fill(7,{valueOf(){b.resize(4);retur' +
+      'n 1}}));t(()=>all.copyWithin(0,{valueOf(){b.resize(2);return 1}}));b.resize(8);'#10' t(()=>fix.fill(7,{va' +
+      'lueOf(){b.resize(4);return 1}}));b.resize(8);t(()=>all.with(6,{valueOf(){b.resize(7);return 1}}));t(()=>a' +
+      'll.with(6,{valueOf(){b.resize(6);return 1}}));'#10' t(()=>{''use strict'';Object.freeze(all)});t(()=>Obje' +
+      'ct.seal(new Uint8Array(3)));t(()=>Object.isFrozen(new Uint8Array(0)));'#10'}'#10'function go(f){ try{ pri' +
+      'nt(f()) }catch(e){print(e)} }'#10'function mk(det){ const ab=new ArrayBuffer(2); const ta1=new Int8Array(' +
+      'ab,0,2); const rab=new ArrayBuffer(2,{maxByteLength:2}); const ta2=new Int8Array(rab,0,2); function ctor(' +
+      '){return ta2} ctor[Symbol.species]=ctor; ta1.constructor=ctor; return [ta1,rab,ta2] }'#10'go(()=>{ var [a' +
+      ',r,t]=mk(); return a.map(_=>{r.resize(0);return 5})===t });'#10'go(()=>{ var [a,r,t]=mk(); return a.map(_' +
+      '=>{r.transfer();return 5})===t });'#10'go(()=>{ var [a,r,t]=mk(); return a.map(_=>{r.resize(1);return 5})' +
+      '===t });'#10'go(()=>{ var [a,r,t]=mk(); return a.map((_,i)=>{if(i==1) r.resize(0);return 5})===t });'#10'g' +
+      'o(()=>{ const rab=new ArrayBuffer(1,{maxByteLength:2}); const ta=new Int8Array(rab,0,1); function ctor(){' +
+      'return ta} ctor[Symbol.species]=ctor; ta.constructor=ctor; return ta.map(_=>rab.resize(0)) });'#10'go(()=' +
+      '>{ const rab=new ArrayBuffer(1,{maxByteLength:2}); const ta=new Int8Array(rab,0,1); return ta.map(_=>rab.' +
+      'resize(0)) });'#10'go(()=>{ const rab=new ArrayBuffer(1,{maxByteLength:2}); const ta=new Int8Array(rab,0,' +
+      '1); return ta.map(_=>rab.transfer()) });'#10;
+      Printed: '1 Uint8Array[1,255,1,2,44,212,112,0,5,0,0,0,0,0,239,240,0]'#10'2 Uint8Array[0,0,0]'#10'3 Uint8Array[1,255' +
+      ',1,2,44,212,112,0,5,0,0,0,0,0,239,240,0]'#10'4 Uint8Array[1,255]'#10'5 !! TypeError: Constructor Uint8Arr' +
+      'ay requires ''new'' | K(1)'#10'6 !! RangeError: Invalid typed array length: -1 | new K(-1)'#10'7 !! Range' +
+      'Error: Invalid typed array length: 9007199254740992 | new K(2**53)'#10'8 !! TypeError: Cannot convert a S' +
+      'ymbol value to a number | new K(Symbol())'#10'9 Uint8Array[0,0,0]'#10'10 Uint8Array[]'#10'11 Uint8Array[]' +
+      #10'12 Uint8Array[1,255,1,2,44,212,112,0,5,0,0,0,0,0,239,240,0]'#10'13 Uint8Array[1,0,3,5,48,217,118,7,13,' +
+      '9,0,0,12,13,253,255,16]'#10'14 Uint8Array[1,255,1,2,44,212,112,0,5,0,0,0,0,0,239,240,0]'#10'15 Uint8Array' +
+      '[0,0]'#10'16 !! TypeError: object null is not iterable (cannot read property Symbol(Symbol.iterator)) | K' +
+      '.from(null)'#10'17 !! TypeError: number 3 is not a function | K.from([1],3)'#10'18 !! TypeError: 3 is not' +
+      ' a constructor | K.from.call(3,[1])'#10'19 !! TypeError: %TypedArray%.from requires that the property of ' +
+      'the first argument, items[Symbol.iterator], when exists, be a function | K.from({[Symbol.iterator]:3})'#10 +
+      '20 !! TypeError: TypedArray''s constructor requires that the property of the first argument, items[Symbol' +
+      '.iterator], when exists, be a function | new K({[Symbol.iterator]:3})'#10'21 Uint8Array[0,0,0,0,0,0,0,0,0' +
+      ',0,0,0,0,0,0]'#10'22 Uint8Array[0,0,0,0,0,0,0,0]'#10'23 Uint8Array[0]'#10'24 !! RangeError: Invalid typed' +
+      ' array length: 100 | new K(new ArrayBuffer(16),8,100)'#10'25 !! RangeError: Start offset 24 is outside th' +
+      'e bounds of the buffer | new K(new ArrayBuffer(16),24)'#10'26 !! RangeError: Start offset -8 is outside t' +
+      'he bounds of the buffer | new K(new ArrayBuffer(16),-8)'#10'27 Uint8Array[0,0,0,0,0,0,0,0,0,0,0,0,0]'#10'2' +
+      '8 Uint8Array[0,0,0,0,0,0,0,0,0,0,0,0,0]'#10'29 !! RangeError: Invalid typed array length: -1 | new K(new ' +
+      'ArrayBuffer(16),0,-1)'#10'30 Uint8Array[1,255,1,2]'#10'31 Uint8Array[1,255,1,2]'#10'32 Uint8Array[1,255,1' +
+      ',2]'#10'33 Uint8Array[1,255,1,2]'#10'34 Uint8Array[1,255,1,2]'#10'35 Uint8Array[1,255,1,2]'#10'36 Uint8Ar' +
+      'ray[1,0,2,2]'#10'37 Uint8Array[1,255,1,2]'#10'38 Uint8Array[1,255,1,2]'#10'39 Uint8Array[1,255,1,2]'#10'4' +
+      '0 !! TypeError: Cannot mix BigInt and other types, use explicit conversions | new K(new L(big==L.name.sta' +
+      'rtsWith(''Big'')?v:0).slice(0,4))'#10'41 !! TypeError: Cannot mix BigInt and other types, use explicit co' +
+      'nversions | new K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'42 Uint8Array[0,0,0,1,2,0,0,' +
+      '0]'#10'43 Uint8Array[0,0,0,1,2,0,0,0]'#10'44 !! TypeError: Cannot mix BigInt and other types, use explici' +
+      't conversions | {let a=new K(8);a.set(new L(L==BigInt64Array?[1n,2n]:[1,2.5]),3);return a}'#10'45 Uint8Ar' +
+      'ray[0,0,0,0,0,0,0,1,1,2,5,44,112,212,239,240,255]'#10'46 Uint8Array[255,240,239,212,112,44,5,2,1,1,0,0,0,' +
+      '0,0,0,0]'#10'47 Uint8Array[255,240,239,212,112,44,5,2,1,1,0,0,0,0,0,0,0]'#10'48 Uint8Array[255,240,239,21' +
+      '2,112,44,5,2,1,1,0,0,0,0,0,0,0]'#10'49 0'#10'50 undefined'#10'51 Uint8Array[9,240,239,212,112,44,5,2,1,1,' +
+      '0,0,0,0,0,0,0]'#10'52 !! RangeError: Invalid typed array index | a.with(100,big?1n:1)'#10'53 !! TypeError' +
+      ': Cannot convert a BigInt value to a number | a.with(0,big?1:1n)'#10'54 Uint8Array[240,239]'#10'55 Uint8A' +
+      'rray[0,0]'#10'56 Uint8Array[240,239]'#10'57 1'#10'58 -1'#10'59 -1'#10'60 false'#10'61 false'#10'62 -1'#10 +
+      '63 true'#10'64 9'#10'65 -1'#10'66 -1'#10'67 Uint8Array[255,255,255,255,255,255,255,255,255,255,255,255,25' +
+      '5,255,255,255,0]'#10'68 Uint8Array[255,255,255,255,255,255,255,255,255,255,255,255,255,0,255,255,0]'#10'6' +
+      '9 Uint8Array[255,255,255,255,255,255,255,255,255,255,255,255,255,0,255,255,0]'#10'70 255-255-255-255-255-' +
+      '255-255-255-255-255-255-255-255-0-255-255-0'#10'71 255,255,255,255,255,255,255,255,255,255,255,255,255,0,' +
+      '255,255,0'#10'72 255,255,255,255,255,255,255,255,255,255,255,255,255,0,255,255,0'#10'73 Uint8Array[254,25' +
+      '4,254,254,254,254,254,254,254,254,254,254,254,0,254,254,0]'#10'74 !! TypeError: Cannot convert a BigInt v' +
+      'alue to a number | a.map(x=>big?1:1n)'#10'75 Uint8Array[255,255,255,255,255,255,0,255]'#10'76 true'#10'77' +
+      ' false'#10'78 255'#10'79 0'#10'80 255'#10'81 15'#10'82 3825'#10'83 0,255,255,0,255,255,255,255,255,255,25' +
+      '5,255,255,255,255,255,255'#10'84 !! TypeError: Reduce of empty array with no initial value | new K(0).red' +
+      'uce(x=>x)'#10'85 !! TypeError: Reduce of empty array with no initial value | new K(0).reduceRight(x=>x)'#10 +
+      '86 0,255;1,255;2,255;3,255;4,255;5,255;6,255;7,255;8,255;9,255;10,255;11,255;12,255;13,0;14,255;15,255;16' +
+      ',0'#10'87 Array[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]'#10'88 Array[255,255,255,255,255,255,255,255,25' +
+      '5,255,255,255,255,0,255,255,0]'#10'89 Uint8Array'#10'90 [object Uint8Array]'#10'91 {"0":255,"1":255,"2":2' +
+      '55,"3":255,"4":255,"5":255,"6":255,"7":255,"8":255,"9":255,"10":255,"11":255,"12":255,"13":0,"14":255,"15' +
+      '":255,"16":0}'#10'92 Array[17,17,0,1]'#10'93 !! TypeError: 3 is not a function | a.map(3)'#10'94 !! TypeE' +
+      'rror: undefined is not a function | a.forEach()'#10'95 !! TypeError: object is not a function | a.find({}' +
+      ')'#10'96 !! TypeError: string "x" is not a function | a.reduce(''x'')'#10'97 !! TypeError: The comparison' +
+      ' function must be either a function or undefined: 3 | a.sort(3)'#10'98 !! TypeError: The comparison funct' +
+      'ion must be either a function or undefined: null | a.toSorted(null)'#10'99 !! TypeError: Cannot convert a' +
+      ' BigInt value to a number | a.set([1n,2],1)'#10'100 !! RangeError: offset is out of bounds | a.set([],-1)' +
+      #10'101 !! RangeError: offset is out of bounds | a.set([1],100)'#10'102 !! TypeError: Cannot convert undef' +
+      'ined or null to object | a.set(null)'#10'103 undefined'#10'104 !! RangeError: offset is out of bounds | a' +
+      '.set([],Infinity)'#10'105 Array[S,S,S,S,Uint8Array,Uint8Array]'#10'106 Uint8Array'#10'107 S'#10'108 !! Ty' +
+      'peError: Derived TypedArray constructor created an array which was too small | {class S extends K{constru' +
+      'ctor(n){super(n==4?4:1)}};let s=new S(4);return s.slice(1).constructor.name}'#10'109 Int8Array[1,-1,1,2,4' +
+      '4,-44,112,0,5,0,0,0,0,0,-17,-16,0]'#10'110 Int8Array[0,0,0]'#10'111 Int8Array[1,-1,1,2,44,-44,112,0,5,0,0' +
+      ',0,0,0,-17,-16,0]'#10'112 Int8Array[1,-1]'#10'113 !! TypeError: Constructor Int8Array requires ''new'' | ' +
+      'K(1)'#10'114 !! RangeError: Invalid typed array length: -1 | new K(-1)'#10'115 !! RangeError: Invalid typ' +
+      'ed array length: 9007199254740992 | new K(2**53)'#10'116 !! TypeError: Cannot convert a Symbol value to a' +
+      ' number | new K(Symbol())'#10'117 Int8Array[0,0,0]'#10'118 Int8Array[]'#10'119 Int8Array[]'#10'120 Int8Ar' +
+      'ray[1,-1,1,2,44,-44,112,0,5,0,0,0,0,0,-17,-16,0]'#10'121 Int8Array[1,0,3,5,48,-39,118,7,13,9,0,0,12,13,-3' +
+      ',-1,16]'#10'122 Int8Array[1,-1,1,2,44,-44,112,0,5,0,0,0,0,0,-17,-16,0]'#10'123 Int8Array[0,0]'#10'124 !! ' +
+      'TypeError: object null is not iterable (cannot read property Symbol(Symbol.iterator)) | K.from(null)'#10'1' +
+      '25 !! TypeError: number 3 is not a function | K.from([1],3)'#10'126 !! TypeError: 3 is not a constructor ' +
+      '| K.from.call(3,[1])'#10'127 !! TypeError: %TypedArray%.from requires that the property of the first argu' +
+      'ment, items[Symbol.iterator], when exists, be a function | K.from({[Symbol.iterator]:3})'#10'128 !! TypeE' +
+      'rror: TypedArray''s constructor requires that the property of the first argument, items[Symbol.iterator],' +
+      ' when exists, be a function | new K({[Symbol.iterator]:3})'#10'129 Int8Array[0,0,0,0,0,0,0,0,0,0,0,0,0,0,' +
+      '0]'#10'130 Int8Array[0,0,0,0,0,0,0,0]'#10'131 Int8Array[0]'#10'132 !! RangeError: Invalid typed array len' +
+      'gth: 100 | new K(new ArrayBuffer(16),8,100)'#10'133 !! RangeError: Start offset 24 is outside the bounds ' +
+      'of the buffer | new K(new ArrayBuffer(16),24)'#10'134 !! RangeError: Start offset -8 is outside the bound' +
+      's of the buffer | new K(new ArrayBuffer(16),-8)'#10'135 Int8Array[0,0,0,0,0,0,0,0,0,0,0,0,0]'#10'136 Int8' +
+      'Array[0,0,0,0,0,0,0,0,0,0,0,0,0]'#10'137 !! RangeError: Invalid typed array length: -1 | new K(new ArrayB' +
+      'uffer(16),0,-1)'#10'138 Int8Array[1,-1,1,2]'#10'139 Int8Array[1,-1,1,2]'#10'140 Int8Array[1,-1,1,2]'#10'1' +
+      '41 Int8Array[1,-1,1,2]'#10'142 Int8Array[1,-1,1,2]'#10'143 Int8Array[1,-1,1,2]'#10'144 Int8Array[1,0,2,2]' +
+      #10'145 Int8Array[1,-1,1,2]'#10'146 Int8Array[1,-1,1,2]'#10'147 Int8Array[1,-1,1,2]'#10'148 !! TypeError: ' +
+      'Cannot mix BigInt and other types, use explicit conversions | new K(new L(big==L.name.startsWith(''Big'')' +
+      '?v:0).slice(0,4))'#10'149 !! TypeError: Cannot mix BigInt and other types, use explicit conversions | new' +
+      ' K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'150 Int8Array[0,0,0,1,2,0,0,0]'#10'151 Int8' +
+      'Array[0,0,0,1,2,0,0,0]'#10'152 !! TypeError: Cannot mix BigInt and other types, use explicit conversions ' +
+      '| {let a=new K(8);a.set(new L(L==BigInt64Array?[1n,2n]:[1,2.5]),3);return a}'#10'153 Int8Array[-44,-17,-1' +
+      '6,-1,0,0,0,0,0,0,0,1,1,2,5,44,112]'#10'154 Int8Array[112,44,5,2,1,1,0,0,0,0,0,0,0,-1,-16,-17,-44]'#10'155' +
+      ' Int8Array[112,44,5,2,1,1,0,0,0,0,0,0,0,-1,-16,-17,-44]'#10'156 Int8Array[112,44,5,2,1,1,0,0,0,0,0,0,0,-1' +
+      ',-16,-17,-44]'#10'157 -44'#10'158 undefined'#10'159 Int8Array[9,44,5,2,1,1,0,0,0,0,0,0,0,-1,-16,-17,-44]'#10 +
+      '160 !! RangeError: Invalid typed array index | a.with(100,big?1n:1)'#10'161 !! TypeError: Cannot convert ' +
+      'a BigInt value to a number | a.with(0,big?1:1n)'#10'162 Int8Array[44,5]'#10'163 Int8Array[-17,-44]'#10'16' +
+      '4 Int8Array[44,5]'#10'165 1'#10'166 13'#10'167 13'#10'168 false'#10'169 false'#10'170 -1'#10'171 true'#10 +
+      '172 5'#10'173 -1'#10'174 -1'#10'175 Int8Array[112,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-44]'#10'1' +
+      '76 Int8Array[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-44,-1,-1,-44]'#10'177 Int8Array[-1,-1,-1,-1,-1,-1,-1' +
+      ',-1,-1,-1,-1,-1,-1,-44,-1,-1,-44]'#10'178 -1--1--1--1--1--1--1--1--1--1--1--1--1--44--1--1--44'#10'179 -1' +
+      ',-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-44,-1,-1,-44'#10'180 -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-44,-1,' +
+      '-1,-44'#10'181 Int8Array[-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-88,-2,-2,-88]'#10'182 !! TypeError: Cann' +
+      'ot convert a BigInt value to a number | a.map(x=>big?1:1n)'#10'183 Int8Array[-1,-1,-1,-1,-1,-1,-44,-1]'#10 +
+      '184 true'#10'185 false'#10'186 undefined'#10'187 -1'#10'188 undefined'#10'189 -1'#10'190 -103'#10'191 -44' +
+      ',-1,-1,-44,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1'#10'192 !! TypeError: Reduce of empty array with no ini' +
+      'tial value | new K(0).reduce(x=>x)'#10'193 !! TypeError: Reduce of empty array with no initial value | ne' +
+      'w K(0).reduceRight(x=>x)'#10'194 0,-1;1,-1;2,-1;3,-1;4,-1;5,-1;6,-1;7,-1;8,-1;9,-1;10,-1;11,-1;12,-1;13,-' +
+      '44;14,-1;15,-1;16,-44'#10'195 Array[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]'#10'196 Array[-1,-1,-1,-1,-' +
+      '1,-1,-1,-1,-1,-1,-1,-1,-1,-44,-1,-1,-44]'#10'197 Int8Array'#10'198 [object Int8Array]'#10'199 {"0":-1,"1"' +
+      ':-1,"2":-1,"3":-1,"4":-1,"5":-1,"6":-1,"7":-1,"8":-1,"9":-1,"10":-1,"11":-1,"12":-1,"13":-44,"14":-1,"15"' +
+      ':-1,"16":-44}'#10'200 Array[17,17,0,1]'#10'201 !! TypeError: 3 is not a function | a.map(3)'#10'202 !! Ty' +
+      'peError: undefined is not a function | a.forEach()'#10'203 !! TypeError: object is not a function | a.fin' +
+      'd({})'#10'204 !! TypeError: string "x" is not a function | a.reduce(''x'')'#10'205 !! TypeError: The comp' +
+      'arison function must be either a function or undefined: 3 | a.sort(3)'#10'206 !! TypeError: The compariso' +
+      'n function must be either a function or undefined: null | a.toSorted(null)'#10'207 !! TypeError: Cannot c' +
+      'onvert a BigInt value to a number | a.set([1n,2],1)'#10'208 !! RangeError: offset is out of bounds | a.se' +
+      't([],-1)'#10'209 !! RangeError: offset is out of bounds | a.set([1],100)'#10'210 !! TypeError: Cannot con' +
+      'vert undefined or null to object | a.set(null)'#10'211 undefined'#10'212 !! RangeError: offset is out of ' +
+      'bounds | a.set([],Infinity)'#10'213 Array[S,S,S,S,Int8Array,Int8Array]'#10'214 Uint8Array'#10'215 S'#10'2' +
+      '16 !! TypeError: Derived TypedArray constructor created an array which was too small | {class S extends K' +
+      '{constructor(n){super(n==4?4:1)}};let s=new S(4);return s.slice(1).constructor.name}'#10'217 Uint16Array[' +
+      '1,65535,1,2,300,65236,4464,0,5,58368,0,0,0,0,65519,65520,0]'#10'218 Uint16Array[0,0,0]'#10'219 Uint16Arra' +
+      'y[1,65535,1,2,300,65236,4464,0,5,58368,0,0,0,0,65519,65520,0]'#10'220 Uint16Array[1,65535]'#10'221 !! Typ' +
+      'eError: Constructor Uint16Array requires ''new'' | K(1)'#10'222 !! RangeError: Invalid typed array length' +
+      ': -1 | new K(-1)'#10'223 !! RangeError: Invalid typed array length: 9007199254740992 | new K(2**53)'#10'2' +
+      '24 !! TypeError: Cannot convert a Symbol value to a number | new K(Symbol())'#10'225 Uint16Array[0,0,0]'#10 +
+      '226 Uint16Array[]'#10'227 Uint16Array[]'#10'228 Uint16Array[1,65535,1,2,300,65236,4464,0,5,58368,0,0,0,0,' +
+      '65519,65520,0]'#10'229 Uint16Array[1,0,3,5,304,65241,4470,7,13,58377,0,0,12,13,65533,65535,16]'#10'230 Ui' +
+      'nt16Array[1,65535,1,2,300,65236,4464,0,5,58368,0,0,0,0,65519,65520,0]'#10'231 Uint16Array[0,0]'#10'232 !!' +
+      ' TypeError: object null is not iterable (cannot read property Symbol(Symbol.iterator)) | K.from(null)'#10 +
+      '233 !! TypeError: number 3 is not a function | K.from([1],3)'#10'234 !! TypeError: 3 is not a constructor' +
+      ' | K.from.call(3,[1])'#10'235 !! TypeError: %TypedArray%.from requires that the property of the first arg' +
+      'ument, items[Symbol.iterator], when exists, be a function | K.from({[Symbol.iterator]:3})'#10'236 !! Type' +
+      'Error: TypedArray''s constructor requires that the property of the first argument, items[Symbol.iterator]' +
+      ', when exists, be a function | new K({[Symbol.iterator]:3})'#10'237 !! RangeError: start offset of Uint16' +
+      'Array should be a multiple of 2 | new K(new ArrayBuffer(16),1)'#10'238 Uint16Array[0,0,0,0]'#10'239 Uint1' +
+      '6Array[0]'#10'240 !! RangeError: Invalid typed array length: 100 | new K(new ArrayBuffer(16),8,100)'#10'2' +
+      '41 !! RangeError: Start offset 24 is outside the bounds of the buffer | new K(new ArrayBuffer(16),24)'#10 +
+      '242 !! RangeError: Start offset -8 is outside the bounds of the buffer | new K(new ArrayBuffer(16),-8)'#10 +
+      '243 !! RangeError: byte length of Uint16Array should be a multiple of 2 | new K(new ArrayBuffer(13))'#10'2' +
+      '44 Uint16Array[0,0,0,0,0,0]'#10'245 !! RangeError: Invalid typed array length: -1 | new K(new ArrayBuffer' +
+      '(16),0,-1)'#10'246 Uint16Array[1,255,1,2]'#10'247 Uint16Array[1,65535,1,2]'#10'248 Uint16Array[1,65535,1,' +
+      '2]'#10'249 Uint16Array[1,65535,1,2]'#10'250 Uint16Array[1,65535,1,2]'#10'251 Uint16Array[1,65535,1,2]'#10 +
+      '252 Uint16Array[1,0,2,2]'#10'253 Uint16Array[1,65535,1,2]'#10'254 Uint16Array[1,65535,1,2]'#10'255 Uint16' +
+      'Array[1,65535,1,2]'#10'256 !! TypeError: Cannot mix BigInt and other types, use explicit conversions | ne' +
+      'w K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'257 !! TypeError: Cannot mix BigInt and ot' +
+      'her types, use explicit conversions | new K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'25' +
+      '8 Uint16Array[0,0,0,1,2,0,0,0]'#10'259 Uint16Array[0,0,0,1,2,0,0,0]'#10'260 !! TypeError: Cannot mix BigI' +
+      'nt and other types, use explicit conversions | {let a=new K(8);a.set(new L(L==BigInt64Array?[1n,2n]:[1,2.' +
+      '5]),3);return a}'#10'261 Uint16Array[0,0,0,0,0,0,1,1,2,5,300,4464,58368,65236,65519,65520,65535]'#10'262 ' +
+      'Uint16Array[65535,65520,65519,65236,58368,4464,300,5,2,1,1,0,0,0,0,0,0]'#10'263 Uint16Array[65535,65520,6' +
+      '5519,65236,58368,4464,300,5,2,1,1,0,0,0,0,0,0]'#10'264 Uint16Array[65535,65520,65519,65236,58368,4464,300' +
+      ',5,2,1,1,0,0,0,0,0,0]'#10'265 0'#10'266 undefined'#10'267 Uint16Array[9,65520,65519,65236,58368,4464,300,' +
+      '5,2,1,1,0,0,0,0,0,0]'#10'268 !! RangeError: Invalid typed array index | a.with(100,big?1n:1)'#10'269 !! T' +
+      'ypeError: Cannot convert a BigInt value to a number | a.with(0,big?1:1n)'#10'270 Uint16Array[65520,65519]' +
+      #10'271 Uint16Array[0,0]'#10'272 Uint16Array[65520,65519]'#10'273 2'#10'274 -1'#10'275 -1'#10'276 false'#10 +
+      '277 false'#10'278 -1'#10'279 true'#10'280 10'#10'281 -1'#10'282 -1'#10'283 Uint16Array[65535,65535,65535,' +
+      '65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,0]'#10'284 Uint16Array[6553' +
+      '5,65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,0,65535,65535,0]'#10'285 Uint16' +
+      'Array[65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,0,65535,65535,0]'#10'2' +
+      '86 65535-65535-65535-65535-65535-65535-65535-65535-65535-65535-65535-65535-65535-0-65535-65535-0'#10'287 ' +
+      '65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,0,65535,65535,0'#10'288 65,' +
+      '535,65,535,65,535,65,535,65,535,65,535,65,535,65,535,65,535,65,535,65,535,65,535,65,535,0,65,535,65,535,0' +
+      #10'289 Uint16Array[65534,65534,65534,65534,65534,65534,65534,65534,65534,65534,65534,65534,65534,0,65534,' +
+      '65534,0]'#10'290 !! TypeError: Cannot convert a BigInt value to a number | a.map(x=>big?1:1n)'#10'291 Uin' +
+      't16Array[65535,65535,65535,65535,65535,65535,0,65535]'#10'292 true'#10'293 false'#10'294 65535'#10'295 0'#10 +
+      '296 65535'#10'297 15'#10'298 983025'#10'299 0,65535,65535,0,65535,65535,65535,65535,65535,65535,65535,655' +
+      '35,65535,65535,65535,65535,65535'#10'300 !! TypeError: Reduce of empty array with no initial value | new ' +
+      'K(0).reduce(x=>x)'#10'301 !! TypeError: Reduce of empty array with no initial value | new K(0).reduceRigh' +
+      't(x=>x)'#10'302 0,65535;1,65535;2,65535;3,65535;4,65535;5,65535;6,65535;7,65535;8,65535;9,65535;10,65535;' +
+      '11,65535;12,65535;13,0;14,65535;15,65535;16,0'#10'303 Array[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]'#10 +
+      '304 Array[65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,0,65535,65535,0]'#10 +
+      '305 Uint16Array'#10'306 [object Uint16Array]'#10'307 {"0":65535,"1":65535,"2":65535,"3":65535,"4":65535,"' +
+      '5":65535,"6":65535,"7":65535,"8":65535,"9":65535,"10":65535,"11":65535,"12":65535,"13":0,"14":65535,"15":' +
+      '65535,"16":0}'#10'308 Array[17,34,0,2]'#10'309 !! TypeError: 3 is not a function | a.map(3)'#10'310 !! Ty' +
+      'peError: undefined is not a function | a.forEach()'#10'311 !! TypeError: object is not a function | a.fin' +
+      'd({})'#10'312 !! TypeError: string "x" is not a function | a.reduce(''x'')'#10'313 !! TypeError: The comp' +
+      'arison function must be either a function or undefined: 3 | a.sort(3)'#10'314 !! TypeError: The compariso' +
+      'n function must be either a function or undefined: null | a.toSorted(null)'#10'315 !! TypeError: Cannot c' +
+      'onvert a BigInt value to a number | a.set([1n,2],1)'#10'316 !! RangeError: offset is out of bounds | a.se' +
+      't([],-1)'#10'317 !! RangeError: offset is out of bounds | a.set([1],100)'#10'318 !! TypeError: Cannot con' +
+      'vert undefined or null to object | a.set(null)'#10'319 undefined'#10'320 !! RangeError: offset is out of ' +
+      'bounds | a.set([],Infinity)'#10'321 Array[S,S,S,S,Uint16Array,Uint16Array]'#10'322 Uint8Array'#10'323 S'#10 +
+      '324 !! TypeError: Derived TypedArray constructor created an array which was too small | {class S extends ' +
+      'K{constructor(n){super(n==4?4:1)}};let s=new S(4);return s.slice(1).constructor.name}'#10'325 Int16Array[' +
+      '1,-1,1,2,300,-300,4464,0,5,-7168,0,0,0,0,-17,-16,0]'#10'326 Int16Array[0,0,0]'#10'327 Int16Array[1,-1,1,2' +
+      ',300,-300,4464,0,5,-7168,0,0,0,0,-17,-16,0]'#10'328 Int16Array[1,-1]'#10'329 !! TypeError: Constructor In' +
+      't16Array requires ''new'' | K(1)'#10'330 !! RangeError: Invalid typed array length: -1 | new K(-1)'#10'33' +
+      '1 !! RangeError: Invalid typed array length: 9007199254740992 | new K(2**53)'#10'332 !! TypeError: Cannot' +
+      ' convert a Symbol value to a number | new K(Symbol())'#10'333 Int16Array[0,0,0]'#10'334 Int16Array[]'#10'3' +
+      '35 Int16Array[]'#10'336 Int16Array[1,-1,1,2,300,-300,4464,0,5,-7168,0,0,0,0,-17,-16,0]'#10'337 Int16Array' +
+      '[1,0,3,5,304,-295,4470,7,13,-7159,0,0,12,13,-3,-1,16]'#10'338 Int16Array[1,-1,1,2,300,-300,4464,0,5,-7168' +
+      ',0,0,0,0,-17,-16,0]'#10'339 Int16Array[0,0]'#10'340 !! TypeError: object null is not iterable (cannot rea' +
+      'd property Symbol(Symbol.iterator)) | K.from(null)'#10'341 !! TypeError: number 3 is not a function | K.f' +
+      'rom([1],3)'#10'342 !! TypeError: 3 is not a constructor | K.from.call(3,[1])'#10'343 !! TypeError: %Typed' +
+      'Array%.from requires that the property of the first argument, items[Symbol.iterator], when exists, be a f' +
+      'unction | K.from({[Symbol.iterator]:3})'#10'344 !! TypeError: TypedArray''s constructor requires that the' +
+      ' property of the first argument, items[Symbol.iterator], when exists, be a function | new K({[Symbol.iter' +
+      'ator]:3})'#10'345 !! RangeError: start offset of Int16Array should be a multiple of 2 | new K(new ArrayBu' +
+      'ffer(16),1)'#10'346 Int16Array[0,0,0,0]'#10'347 Int16Array[0]'#10'348 !! RangeError: Invalid typed array ' +
+      'length: 100 | new K(new ArrayBuffer(16),8,100)'#10'349 !! RangeError: Start offset 24 is outside the boun' +
+      'ds of the buffer | new K(new ArrayBuffer(16),24)'#10'350 !! RangeError: Start offset -8 is outside the bo' +
+      'unds of the buffer | new K(new ArrayBuffer(16),-8)'#10'351 !! RangeError: byte length of Int16Array shoul' +
+      'd be a multiple of 2 | new K(new ArrayBuffer(13))'#10'352 Int16Array[0,0,0,0,0,0]'#10'353 !! RangeError: ' +
+      'Invalid typed array length: -1 | new K(new ArrayBuffer(16),0,-1)'#10'354 Int16Array[1,255,1,2]'#10'355 In' +
+      't16Array[1,-1,1,2]'#10'356 Int16Array[1,-1,1,2]'#10'357 Int16Array[1,-1,1,2]'#10'358 Int16Array[1,-1,1,2]' +
+      #10'359 Int16Array[1,-1,1,2]'#10'360 Int16Array[1,0,2,2]'#10'361 Int16Array[1,-1,1,2]'#10'362 Int16Array[1' +
+      ',-1,1,2]'#10'363 Int16Array[1,-1,1,2]'#10'364 !! TypeError: Cannot mix BigInt and other types, use explic' +
+      'it conversions | new K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'365 !! TypeError: Canno' +
+      't mix BigInt and other types, use explicit conversions | new K(new L(big==L.name.startsWith(''Big'')?v:0)' +
+      '.slice(0,4))'#10'366 Int16Array[0,0,0,1,2,0,0,0]'#10'367 Int16Array[0,0,0,1,2,0,0,0]'#10'368 !! TypeError' +
+      ': Cannot mix BigInt and other types, use explicit conversions | {let a=new K(8);a.set(new L(L==BigInt64Ar' +
+      'ray?[1n,2n]:[1,2.5]),3);return a}'#10'369 Int16Array[-7168,-300,-17,-16,-1,0,0,0,0,0,0,1,1,2,5,300,4464]'#10 +
+      '370 Int16Array[4464,300,5,2,1,1,0,0,0,0,0,0,-1,-16,-17,-300,-7168]'#10'371 Int16Array[4464,300,5,2,1,1,0,' +
+      '0,0,0,0,0,-1,-16,-17,-300,-7168]'#10'372 Int16Array[4464,300,5,2,1,1,0,0,0,0,0,0,-1,-16,-17,-300,-7168]'#10 +
+      '373 -7168'#10'374 undefined'#10'375 Int16Array[9,300,5,2,1,1,0,0,0,0,0,0,-1,-16,-17,-300,-7168]'#10'376 !' +
+      '! RangeError: Invalid typed array index | a.with(100,big?1n:1)'#10'377 !! TypeError: Cannot convert a Big' +
+      'Int value to a number | a.with(0,big?1:1n)'#10'378 Int16Array[300,5]'#10'379 Int16Array[-300,-7168]'#10'3' +
+      '80 Int16Array[300,5]'#10'381 2'#10'382 12'#10'383 12'#10'384 false'#10'385 false'#10'386 -1'#10'387 true'#10 +
+      '388 5'#10'389 -1'#10'390 -1'#10'391 Int16Array[4464,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-7168]'#10 +
+      '392 Int16Array[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-7168,-1,-1,-7168]'#10'393 Int16Array[-1,-1,-1,-1,-' +
+      '1,-1,-1,-1,-1,-1,-1,-1,-1,-7168,-1,-1,-7168]'#10'394 -1--1--1--1--1--1--1--1--1--1--1--1--1--7168--1--1--' +
+      '7168'#10'395 -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-7168,-1,-1,-7168'#10'396 -1,-1,-1,-1,-1,-1,-1,-1,-1,' +
+      '-1,-1,-1,-1,-7,168,-1,-1,-7,168'#10'397 Int16Array[-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-14336,-2,-2,-1' +
+      '4336]'#10'398 !! TypeError: Cannot convert a BigInt value to a number | a.map(x=>big?1:1n)'#10'399 Int16A' +
+      'rray[-1,-1,-1,-1,-1,-1,-7168,-1]'#10'400 true'#10'401 false'#10'402 undefined'#10'403 -1'#10'404 undefine' +
+      'd'#10'405 -1'#10'406 -14351'#10'407 -7168,-1,-1,-7168,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1'#10'408 !! T' +
+      'ypeError: Reduce of empty array with no initial value | new K(0).reduce(x=>x)'#10'409 !! TypeError: Reduc' +
+      'e of empty array with no initial value | new K(0).reduceRight(x=>x)'#10'410 0,-1;1,-1;2,-1;3,-1;4,-1;5,-1' +
+      ';6,-1;7,-1;8,-1;9,-1;10,-1;11,-1;12,-1;13,-7168;14,-1;15,-1;16,-7168'#10'411 Array[0,1,2,3,4,5,6,7,8,9,10' +
+      ',11,12,13,14,15,16]'#10'412 Array[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-7168,-1,-1,-7168]'#10'413 Int16' +
+      'Array'#10'414 [object Int16Array]'#10'415 {"0":-1,"1":-1,"2":-1,"3":-1,"4":-1,"5":-1,"6":-1,"7":-1,"8":-1' +
+      ',"9":-1,"10":-1,"11":-1,"12":-1,"13":-7168,"14":-1,"15":-1,"16":-7168}'#10'416 Array[17,34,0,2]'#10'417 !' +
+      '! TypeError: 3 is not a function | a.map(3)'#10'418 !! TypeError: undefined is not a function | a.forEach' +
+      '()'#10'419 !! TypeError: object is not a function | a.find({})'#10'420 !! TypeError: string "x" is not a ' +
+      'function | a.reduce(''x'')'#10'421 !! TypeError: The comparison function must be either a function or und' +
+      'efined: 3 | a.sort(3)'#10'422 !! TypeError: The comparison function must be either a function or undefine' +
+      'd: null | a.toSorted(null)'#10'423 !! TypeError: Cannot convert a BigInt value to a number | a.set([1n,2]' +
+      ',1)'#10'424 !! RangeError: offset is out of bounds | a.set([],-1)'#10'425 !! RangeError: offset is out of' +
+      ' bounds | a.set([1],100)'#10'426 !! TypeError: Cannot convert undefined or null to object | a.set(null)'#10 +
+      '427 undefined'#10'428 !! RangeError: offset is out of bounds | a.set([],Infinity)'#10'429 Array[S,S,S,S,I' +
+      'nt16Array,Int16Array]'#10'430 Uint8Array'#10'431 S'#10'432 !! TypeError: Derived TypedArray constructor c' +
+      'reated an array which was too small | {class S extends K{constructor(n){super(n==4?4:1)}};let s=new S(4);' +
+      'return s.slice(1).constructor.name}'#10'433 Uint32Array[1,4294967295,1,2,300,4294966996,70000,2147483648,' +
+      '5,1410065408,0,0,0,0,65519,65520,0]'#10'434 Uint32Array[0,0,0]'#10'435 Uint32Array[1,4294967295,1,2,300,4' +
+      '294966996,70000,2147483648,5,1410065408,0,0,0,0,65519,65520,0]'#10'436 Uint32Array[1,4294967295]'#10'437 ' +
+      '!! TypeError: Constructor Uint32Array requires ''new'' | K(1)'#10'438 !! RangeError: Invalid typed array ' +
+      'length: -1 | new K(-1)'#10'439 !! RangeError: Invalid typed array length: 9007199254740992 | new K(2**53)' +
+      #10'440 !! TypeError: Cannot convert a Symbol value to a number | new K(Symbol())'#10'441 Uint32Array[0,0,' +
+      '0]'#10'442 Uint32Array[]'#10'443 Uint32Array[]'#10'444 Uint32Array[1,4294967295,1,2,300,4294966996,70000,' +
+      '2147483648,5,1410065408,0,0,0,0,65519,65520,0]'#10'445 Uint32Array[1,0,3,5,304,4294967001,70006,214748365' +
+      '5,13,1410065417,0,0,12,13,65533,65535,16]'#10'446 Uint32Array[1,4294967295,1,2,300,4294966996,70000,21474' +
+      '83648,5,1410065408,0,0,0,0,65519,65520,0]'#10'447 Uint32Array[0,0]'#10'448 !! TypeError: object null is n' +
+      'ot iterable (cannot read property Symbol(Symbol.iterator)) | K.from(null)'#10'449 !! TypeError: number 3 ' +
+      'is not a function | K.from([1],3)'#10'450 !! TypeError: 3 is not a constructor | K.from.call(3,[1])'#10'4' +
+      '51 !! TypeError: %TypedArray%.from requires that the property of the first argument, items[Symbol.iterato' +
+      'r], when exists, be a function | K.from({[Symbol.iterator]:3})'#10'452 !! TypeError: TypedArray''s constr' +
+      'uctor requires that the property of the first argument, items[Symbol.iterator], when exists, be a functio' +
+      'n | new K({[Symbol.iterator]:3})'#10'453 !! RangeError: start offset of Uint32Array should be a multiple ' +
+      'of 4 | new K(new ArrayBuffer(16),1)'#10'454 Uint32Array[0,0]'#10'455 Uint32Array[0]'#10'456 !! RangeError' +
+      ': Invalid typed array length: 100 | new K(new ArrayBuffer(16),8,100)'#10'457 !! RangeError: Start offset ' +
+      '24 is outside the bounds of the buffer | new K(new ArrayBuffer(16),24)'#10'458 !! RangeError: Start offse' +
+      't -8 is outside the bounds of the buffer | new K(new ArrayBuffer(16),-8)'#10'459 !! RangeError: byte leng' +
+      'th of Uint32Array should be a multiple of 4 | new K(new ArrayBuffer(13))'#10'460 Uint32Array[0,0,0]'#10'4' +
+      '61 !! RangeError: Invalid typed array length: -1 | new K(new ArrayBuffer(16),0,-1)'#10'462 Uint32Array[1,' +
+      '255,1,2]'#10'463 Uint32Array[1,4294967295,1,2]'#10'464 Uint32Array[1,65535,1,2]'#10'465 Uint32Array[1,429' +
+      '4967295,1,2]'#10'466 Uint32Array[1,4294967295,1,2]'#10'467 Uint32Array[1,4294967295,1,2]'#10'468 Uint32Ar' +
+      'ray[1,0,2,2]'#10'469 Uint32Array[1,4294967295,1,2]'#10'470 Uint32Array[1,4294967295,1,2]'#10'471 Uint32Ar' +
+      'ray[1,4294967295,1,2]'#10'472 !! TypeError: Cannot mix BigInt and other types, use explicit conversions |' +
+      ' new K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'473 !! TypeError: Cannot mix BigInt and' +
+      ' other types, use explicit conversions | new K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10 +
+      '474 Uint32Array[0,0,0,1,2,0,0,0]'#10'475 Uint32Array[0,0,0,1,2,0,0,0]'#10'476 !! TypeError: Cannot mix Bi' +
+      'gInt and other types, use explicit conversions | {let a=new K(8);a.set(new L(L==BigInt64Array?[1n,2n]:[1,' +
+      '2.5]),3);return a}'#10'477 Uint32Array[0,0,0,0,0,1,1,2,5,300,65519,65520,70000,1410065408,2147483648,4294' +
+      '966996,4294967295]'#10'478 Uint32Array[4294967295,4294966996,2147483648,1410065408,70000,65520,65519,300,' +
+      '5,2,1,1,0,0,0,0,0]'#10'479 Uint32Array[4294967295,4294966996,2147483648,1410065408,70000,65520,65519,300,' +
+      '5,2,1,1,0,0,0,0,0]'#10'480 Uint32Array[4294967295,4294966996,2147483648,1410065408,70000,65520,65519,300,' +
+      '5,2,1,1,0,0,0,0,0]'#10'481 0'#10'482 undefined'#10'483 Uint32Array[9,4294966996,2147483648,1410065408,700' +
+      '00,65520,65519,300,5,2,1,1,0,0,0,0,0]'#10'484 !! RangeError: Invalid typed array index | a.with(100,big?1' +
+      'n:1)'#10'485 !! TypeError: Cannot convert a BigInt value to a number | a.with(0,big?1:1n)'#10'486 Uint32A' +
+      'rray[4294966996,2147483648]'#10'487 Uint32Array[0,0]'#10'488 Uint32Array[4294966996,2147483648]'#10'489 4' +
+      #10'490 -1'#10'491 -1'#10'492 false'#10'493 false'#10'494 -1'#10'495 true'#10'496 11'#10'497 -1'#10'498 -1' +
+      #10'499 Uint32Array[4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,429496729' +
+      '5,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,0]'#10'500 Uint' +
+      '32Array[4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,429496729' +
+      '5,4294967295,4294967295,4294967295,4294967295,0,4294967295,4294967295,0]'#10'501 Uint32Array[4294967295,4' +
+      '294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967' +
+      '295,4294967295,4294967295,0,4294967295,4294967295,0]'#10'502 4294967295-4294967295-4294967295-4294967295-' +
+      '4294967295-4294967295-4294967295-4294967295-4294967295-4294967295-4294967295-4294967295-4294967295-0-4294' +
+      '967295-4294967295-0'#10'503 4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,' +
+      '4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,0,4294967295,4294967295,0'#10'504 4,294' +
+      ',967,295,4,294,967,295,4,294,967,295,4,294,967,295,4,294,967,295,4,294,967,295,4,294,967,295,4,294,967,29' +
+      '5,4,294,967,295,4,294,967,295,4,294,967,295,4,294,967,295,4,294,967,295,0,4,294,967,295,4,294,967,295,0'#10 +
+      '505 Uint32Array[4294967294,4294967294,4294967294,4294967294,4294967294,4294967294,4294967294,4294967294,4' +
+      '294967294,4294967294,4294967294,4294967294,4294967294,0,4294967294,4294967294,0]'#10'506 !! TypeError: Ca' +
+      'nnot convert a BigInt value to a number | a.map(x=>big?1:1n)'#10'507 Uint32Array[4294967295,4294967295,42' +
+      '94967295,4294967295,4294967295,4294967295,0,4294967295]'#10'508 true'#10'509 false'#10'510 4294967295'#10 +
+      '511 0'#10'512 4294967295'#10'513 15'#10'514 64424509425'#10'515 0,4294967295,4294967295,0,4294967295,4294' +
+      '967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295' +
+      ',4294967295,4294967295'#10'516 !! TypeError: Reduce of empty array with no initial value | new K(0).reduc' +
+      'e(x=>x)'#10'517 !! TypeError: Reduce of empty array with no initial value | new K(0).reduceRight(x=>x)'#10 +
+      '518 0,4294967295;1,4294967295;2,4294967295;3,4294967295;4,4294967295;5,4294967295;6,4294967295;7,42949672' +
+      '95;8,4294967295;9,4294967295;10,4294967295;11,4294967295;12,4294967295;13,0;14,4294967295;15,4294967295;1' +
+      '6,0'#10'519 Array[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]'#10'520 Array[4294967295,4294967295,429496729' +
+      '5,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294967295,4294' +
+      '967295,0,4294967295,4294967295,0]'#10'521 Uint32Array'#10'522 [object Uint32Array]'#10'523 {"0":429496729' +
+      '5,"1":4294967295,"2":4294967295,"3":4294967295,"4":4294967295,"5":4294967295,"6":4294967295,"7":429496729' +
+      '5,"8":4294967295,"9":4294967295,"10":4294967295,"11":4294967295,"12":4294967295,"13":0,"14":4294967295,"1' +
+      '5":4294967295,"16":0}'#10'524 Array[17,68,0,4]'#10'525 !! TypeError: 3 is not a function | a.map(3)'#10'5' +
+      '26 !! TypeError: undefined is not a function | a.forEach()'#10'527 !! TypeError: object is not a function' +
+      ' | a.find({})'#10'528 !! TypeError: string "x" is not a function | a.reduce(''x'')'#10'529 !! TypeError: ' +
+      'The comparison function must be either a function or undefined: 3 | a.sort(3)'#10'530 !! TypeError: The c' +
+      'omparison function must be either a function or undefined: null | a.toSorted(null)'#10'531 !! TypeError: ' +
+      'Cannot convert a BigInt value to a number | a.set([1n,2],1)'#10'532 !! RangeError: offset is out of bound' +
+      's | a.set([],-1)'#10'533 !! RangeError: offset is out of bounds | a.set([1],100)'#10'534 !! TypeError: Ca' +
+      'nnot convert undefined or null to object | a.set(null)'#10'535 undefined'#10'536 !! RangeError: offset is' +
+      ' out of bounds | a.set([],Infinity)'#10'537 Array[S,S,S,S,Uint32Array,Uint32Array]'#10'538 Uint8Array'#10 +
+      '539 S'#10'540 !! TypeError: Derived TypedArray constructor created an array which was too small | {class ' +
+      'S extends K{constructor(n){super(n==4?4:1)}};let s=new S(4);return s.slice(1).constructor.name}'#10'541 I' +
+      'nt32Array[1,-1,1,2,300,-300,70000,-2147483648,5,1410065408,0,0,0,0,65519,65520,0]'#10'542 Int32Array[0,0,' +
+      '0]'#10'543 Int32Array[1,-1,1,2,300,-300,70000,-2147483648,5,1410065408,0,0,0,0,65519,65520,0]'#10'544 Int' +
+      '32Array[1,-1]'#10'545 !! TypeError: Constructor Int32Array requires ''new'' | K(1)'#10'546 !! RangeError:' +
+      ' Invalid typed array length: -1 | new K(-1)'#10'547 !! RangeError: Invalid typed array length: 9007199254' +
+      '740992 | new K(2**53)'#10'548 !! TypeError: Cannot convert a Symbol value to a number | new K(Symbol())'#10 +
+      '549 Int32Array[0,0,0]'#10'550 Int32Array[]'#10'551 Int32Array[]'#10'552 Int32Array[1,-1,1,2,300,-300,7000' +
+      '0,-2147483648,5,1410065408,0,0,0,0,65519,65520,0]'#10'553 Int32Array[1,0,3,5,304,-295,70006,-2147483641,1' +
+      '3,1410065417,0,0,12,13,65533,65535,16]'#10'554 Int32Array[1,-1,1,2,300,-300,70000,-2147483648,5,141006540' +
+      '8,0,0,0,0,65519,65520,0]'#10'555 Int32Array[0,0]'#10'556 !! TypeError: object null is not iterable (canno' +
+      't read property Symbol(Symbol.iterator)) | K.from(null)'#10'557 !! TypeError: number 3 is not a function ' +
+      '| K.from([1],3)'#10'558 !! TypeError: 3 is not a constructor | K.from.call(3,[1])'#10'559 !! TypeError: %' +
+      'TypedArray%.from requires that the property of the first argument, items[Symbol.iterator], when exists, b' +
+      'e a function | K.from({[Symbol.iterator]:3})'#10'560 !! TypeError: TypedArray''s constructor requires tha' +
+      't the property of the first argument, items[Symbol.iterator], when exists, be a function | new K({[Symbol' +
+      '.iterator]:3})'#10'561 !! RangeError: start offset of Int32Array should be a multiple of 4 | new K(new Ar' +
+      'rayBuffer(16),1)'#10'562 Int32Array[0,0]'#10'563 Int32Array[0]'#10'564 !! RangeError: Invalid typed array' +
+      ' length: 100 | new K(new ArrayBuffer(16),8,100)'#10'565 !! RangeError: Start offset 24 is outside the bou' +
+      'nds of the buffer | new K(new ArrayBuffer(16),24)'#10'566 !! RangeError: Start offset -8 is outside the b' +
+      'ounds of the buffer | new K(new ArrayBuffer(16),-8)'#10'567 !! RangeError: byte length of Int32Array shou' +
+      'ld be a multiple of 4 | new K(new ArrayBuffer(13))'#10'568 Int32Array[0,0,0]'#10'569 !! RangeError: Inval' +
+      'id typed array length: -1 | new K(new ArrayBuffer(16),0,-1)'#10'570 Int32Array[1,255,1,2]'#10'571 Int32Ar' +
+      'ray[1,-1,1,2]'#10'572 Int32Array[1,65535,1,2]'#10'573 Int32Array[1,-1,1,2]'#10'574 Int32Array[1,-1,1,2]'#10 +
+      '575 Int32Array[1,-1,1,2]'#10'576 Int32Array[1,0,2,2]'#10'577 Int32Array[1,-1,1,2]'#10'578 Int32Array[1,-1' +
+      ',1,2]'#10'579 Int32Array[1,-1,1,2]'#10'580 !! TypeError: Cannot mix BigInt and other types, use explicit ' +
+      'conversions | new K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'581 !! TypeError: Cannot m' +
+      'ix BigInt and other types, use explicit conversions | new K(new L(big==L.name.startsWith(''Big'')?v:0).sl' +
+      'ice(0,4))'#10'582 Int32Array[0,0,0,1,2,0,0,0]'#10'583 Int32Array[0,0,0,1,2,0,0,0]'#10'584 !! TypeError: C' +
+      'annot mix BigInt and other types, use explicit conversions | {let a=new K(8);a.set(new L(L==BigInt64Array' +
+      '?[1n,2n]:[1,2.5]),3);return a}'#10'585 Int32Array[-2147483648,-300,-1,0,0,0,0,0,1,1,2,5,300,65519,65520,7' +
+      '0000,1410065408]'#10'586 Int32Array[1410065408,70000,65520,65519,300,5,2,1,1,0,0,0,0,0,-1,-300,-214748364' +
+      '8]'#10'587 Int32Array[1410065408,70000,65520,65519,300,5,2,1,1,0,0,0,0,0,-1,-300,-2147483648]'#10'588 Int' +
+      '32Array[1410065408,70000,65520,65519,300,5,2,1,1,0,0,0,0,0,-1,-300,-2147483648]'#10'589 -2147483648'#10'5' +
+      '90 undefined'#10'591 Int32Array[9,70000,65520,65519,300,5,2,1,1,0,0,0,0,0,-1,-300,-2147483648]'#10'592 !!' +
+      ' RangeError: Invalid typed array index | a.with(100,big?1n:1)'#10'593 !! TypeError: Cannot convert a BigI' +
+      'nt value to a number | a.with(0,big?1:1n)'#10'594 Int32Array[70000,65520]'#10'595 Int32Array[-300,-214748' +
+      '3648]'#10'596 Int32Array[70000,65520]'#10'597 4'#10'598 14'#10'599 14'#10'600 false'#10'601 false'#10'602' +
+      ' -1'#10'603 true'#10'604 8'#10'605 -1'#10'606 -1'#10'607 Int32Array[1410065408,-1,-1,-1,-1,-1,-1,-1,-1,-1' +
+      ',-1,-1,-1,-1,-1,-1,-2147483648]'#10'608 Int32Array[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-2147483648,-1,' +
+      '-1,-2147483648]'#10'609 Int32Array[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-2147483648,-1,-1,-2147483648]'#10 +
+      '610 -1--1--1--1--1--1--1--1--1--1--1--1--1--2147483648--1--1--2147483648'#10'611 -1,-1,-1,-1,-1,-1,-1,-1,' +
+      '-1,-1,-1,-1,-1,-2147483648,-1,-1,-2147483648'#10'612 -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-2,147,483,64' +
+      '8,-1,-1,-2,147,483,648'#10'613 Int32Array[-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,0,-2,-2,0]'#10'614 !! Ty' +
+      'peError: Cannot convert a BigInt value to a number | a.map(x=>big?1:1n)'#10'615 Int32Array[-1,-1,-1,-1,-1' +
+      ',-1,-2147483648,-1]'#10'616 true'#10'617 false'#10'618 undefined'#10'619 -1'#10'620 undefined'#10'621 -1'#10 +
+      '622 -4294967311'#10'623 -2147483648,-1,-1,-2147483648,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1'#10'624 !! T' +
+      'ypeError: Reduce of empty array with no initial value | new K(0).reduce(x=>x)'#10'625 !! TypeError: Reduc' +
+      'e of empty array with no initial value | new K(0).reduceRight(x=>x)'#10'626 0,-1;1,-1;2,-1;3,-1;4,-1;5,-1' +
+      ';6,-1;7,-1;8,-1;9,-1;10,-1;11,-1;12,-1;13,-2147483648;14,-1;15,-1;16,-2147483648'#10'627 Array[0,1,2,3,4,' +
+      '5,6,7,8,9,10,11,12,13,14,15,16]'#10'628 Array[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-2147483648,-1,-1,-2' +
+      '147483648]'#10'629 Int32Array'#10'630 [object Int32Array]'#10'631 {"0":-1,"1":-1,"2":-1,"3":-1,"4":-1,"5"' +
+      ':-1,"6":-1,"7":-1,"8":-1,"9":-1,"10":-1,"11":-1,"12":-1,"13":-2147483648,"14":-1,"15":-1,"16":-2147483648' +
+      '}'#10'632 Array[17,68,0,4]'#10'633 !! TypeError: 3 is not a function | a.map(3)'#10'634 !! TypeError: und' +
+      'efined is not a function | a.forEach()'#10'635 !! TypeError: object is not a function | a.find({})'#10'63' +
+      '6 !! TypeError: string "x" is not a function | a.reduce(''x'')'#10'637 !! TypeError: The comparison funct' +
+      'ion must be either a function or undefined: 3 | a.sort(3)'#10'638 !! TypeError: The comparison function m' +
+      'ust be either a function or undefined: null | a.toSorted(null)'#10'639 !! TypeError: Cannot convert a Big' +
+      'Int value to a number | a.set([1n,2],1)'#10'640 !! RangeError: offset is out of bounds | a.set([],-1)'#10 +
+      '641 !! RangeError: offset is out of bounds | a.set([1],100)'#10'642 !! TypeError: Cannot convert undefine' +
+      'd or null to object | a.set(null)'#10'643 undefined'#10'644 !! RangeError: offset is out of bounds | a.se' +
+      't([],Infinity)'#10'645 Array[S,S,S,S,Int32Array,Int32Array]'#10'646 Uint8Array'#10'647 S'#10'648 !! TypeE' +
+      'rror: Derived TypedArray constructor created an array which was too small | {class S extends K{constructo' +
+      'r(n){super(n==4?4:1)}};let s=new S(4);return s.slice(1).constructor.name}'#10'649 Uint8ClampedArray[1,0,2' +
+      ',2,255,0,255,255,255,255,0,255,0,0,255,255,0]'#10'650 Uint8ClampedArray[0,0,0]'#10'651 Uint8ClampedArray[' +
+      '1,0,2,2,255,0,255,255,255,255,0,255,0,0,255,255,0]'#10'652 Uint8ClampedArray[1,0]'#10'653 !! TypeError: C' +
+      'onstructor Uint8ClampedArray requires ''new'' | K(1)'#10'654 !! RangeError: Invalid typed array length: -' +
+      '1 | new K(-1)'#10'655 !! RangeError: Invalid typed array length: 9007199254740992 | new K(2**53)'#10'656 ' +
+      '!! TypeError: Cannot convert a Symbol value to a number | new K(Symbol())'#10'657 Uint8ClampedArray[0,0,0' +
+      ']'#10'658 Uint8ClampedArray[]'#10'659 Uint8ClampedArray[]'#10'660 Uint8ClampedArray[1,0,2,2,255,0,255,255' +
+      ',255,255,0,255,0,0,255,255,0]'#10'661 Uint8ClampedArray[1,0,4,6,255,0,255,255,255,255,0,255,12,13,255,255' +
+      ',16]'#10'662 Uint8ClampedArray[1,0,2,2,255,0,255,255,255,255,0,255,0,0,255,255,0]'#10'663 Uint8ClampedArr' +
+      'ay[0,0]'#10'664 !! TypeError: object null is not iterable (cannot read property Symbol(Symbol.iterator)) ' +
+      '| K.from(null)'#10'665 !! TypeError: number 3 is not a function | K.from([1],3)'#10'666 !! TypeError: 3 i' +
+      's not a constructor | K.from.call(3,[1])'#10'667 !! TypeError: %TypedArray%.from requires that the proper' +
+      'ty of the first argument, items[Symbol.iterator], when exists, be a function | K.from({[Symbol.iterator]:' +
+      '3})'#10'668 !! TypeError: TypedArray''s constructor requires that the property of the first argument, ite' +
+      'ms[Symbol.iterator], when exists, be a function | new K({[Symbol.iterator]:3})'#10'669 Uint8ClampedArray[' +
+      '0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]'#10'670 Uint8ClampedArray[0,0,0,0,0,0,0,0]'#10'671 Uint8ClampedArray[0]'#10 +
+      '672 !! RangeError: Invalid typed array length: 100 | new K(new ArrayBuffer(16),8,100)'#10'673 !! RangeErr' +
+      'or: Start offset 24 is outside the bounds of the buffer | new K(new ArrayBuffer(16),24)'#10'674 !! RangeE' +
+      'rror: Start offset -8 is outside the bounds of the buffer | new K(new ArrayBuffer(16),-8)'#10'675 Uint8Cl' +
+      'ampedArray[0,0,0,0,0,0,0,0,0,0,0,0,0]'#10'676 Uint8ClampedArray[0,0,0,0,0,0,0,0,0,0,0,0,0]'#10'677 !! Ran' +
+      'geError: Invalid typed array length: -1 | new K(new ArrayBuffer(16),0,-1)'#10'678 Uint8ClampedArray[1,255' +
+      ',1,2]'#10'679 Uint8ClampedArray[1,0,1,2]'#10'680 Uint8ClampedArray[1,255,1,2]'#10'681 Uint8ClampedArray[1' +
+      ',0,1,2]'#10'682 Uint8ClampedArray[1,255,1,2]'#10'683 Uint8ClampedArray[1,0,1,2]'#10'684 Uint8ClampedArray' +
+      '[1,0,2,2]'#10'685 Uint8ClampedArray[1,0,2,2]'#10'686 Uint8ClampedArray[1,0,2,2]'#10'687 Uint8ClampedArray' +
+      '[1,0,2,2]'#10'688 !! TypeError: Cannot mix BigInt and other types, use explicit conversions | new K(new L' +
+      '(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'689 !! TypeError: Cannot mix BigInt and other types' +
+      ', use explicit conversions | new K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'690 Uint8Cl' +
+      'ampedArray[0,0,0,1,2,0,0,0]'#10'691 Uint8ClampedArray[0,0,0,1,2,0,0,0]'#10'692 !! TypeError: Cannot mix B' +
+      'igInt and other types, use explicit conversions | {let a=new K(8);a.set(new L(L==BigInt64Array?[1n,2n]:[1' +
+      ',2.5]),3);return a}'#10'693 Uint8ClampedArray[0,0,0,0,0,0,1,2,2,255,255,255,255,255,255,255,255]'#10'694 ' +
+      'Uint8ClampedArray[255,255,255,255,255,255,255,255,2,2,1,0,0,0,0,0,0]'#10'695 Uint8ClampedArray[255,255,25' +
+      '5,255,255,255,255,255,2,2,1,0,0,0,0,0,0]'#10'696 Uint8ClampedArray[255,255,255,255,255,255,255,255,2,2,1,' +
+      '0,0,0,0,0,0]'#10'697 0'#10'698 undefined'#10'699 Uint8ClampedArray[9,255,255,255,255,255,255,255,2,2,1,0,' +
+      '0,0,0,0,0]'#10'700 !! RangeError: Invalid typed array index | a.with(100,big?1n:1)'#10'701 !! TypeError: ' +
+      'Cannot convert a BigInt value to a number | a.with(0,big?1:1n)'#10'702 Uint8ClampedArray[255,255]'#10'703' +
+      ' Uint8ClampedArray[0,0]'#10'704 Uint8ClampedArray[255,255]'#10'705 1'#10'706 -1'#10'707 -1'#10'708 false'#10 +
+      '709 false'#10'710 -1'#10'711 true'#10'712 10'#10'713 -1'#10'714 -1'#10'715 Uint8ClampedArray[255,0,0,0,0,' +
+      '0,0,0,0,0,0,0,0,0,0,0,0]'#10'716 Uint8ClampedArray[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]'#10'717 Uint8Clampe' +
+      'dArray[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]'#10'718 0-0-0-0-0-0-0-0-0-0-0-0-0-0-0-0-0'#10'719 0,0,0,0,0,0,0' +
+      ',0,0,0,0,0,0,0,0,0,0'#10'720 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0'#10'721 Uint8ClampedArray[0,0,0,0,0,0,0,0,' +
+      '0,0,0,0,0,0,0,0,0]'#10'722 !! TypeError: Cannot convert a BigInt value to a number | a.map(x=>big?1:1n)'#10 +
+      '723 Uint8ClampedArray[0,0,0,0,0,0,0,0]'#10'724 true'#10'725 false'#10'726 undefined'#10'727 -1'#10'728 un' +
+      'defined'#10'729 -1'#10'730 0'#10'731 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0'#10'732 !! TypeError: Reduce of em' +
+      'pty array with no initial value | new K(0).reduce(x=>x)'#10'733 !! TypeError: Reduce of empty array with ' +
+      'no initial value | new K(0).reduceRight(x=>x)'#10'734 0,0;1,0;2,0;3,0;4,0;5,0;6,0;7,0;8,0;9,0;10,0;11,0;1' +
+      '2,0;13,0;14,0;15,0;16,0'#10'735 Array[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]'#10'736 Array[0,0,0,0,0,0' +
+      ',0,0,0,0,0,0,0,0,0,0,0]'#10'737 Uint8ClampedArray'#10'738 [object Uint8ClampedArray]'#10'739 {"0":0,"1":0' +
+      ',"2":0,"3":0,"4":0,"5":0,"6":0,"7":0,"8":0,"9":0,"10":0,"11":0,"12":0,"13":0,"14":0,"15":0,"16":0}'#10'74' +
+      '0 Array[17,17,0,1]'#10'741 !! TypeError: 3 is not a function | a.map(3)'#10'742 !! TypeError: undefined i' +
+      's not a function | a.forEach()'#10'743 !! TypeError: object is not a function | a.find({})'#10'744 !! Typ' +
+      'eError: string "x" is not a function | a.reduce(''x'')'#10'745 !! TypeError: The comparison function must' +
+      ' be either a function or undefined: 3 | a.sort(3)'#10'746 !! TypeError: The comparison function must be e' +
+      'ither a function or undefined: null | a.toSorted(null)'#10'747 !! TypeError: Cannot convert a BigInt valu' +
+      'e to a number | a.set([1n,2],1)'#10'748 !! RangeError: offset is out of bounds | a.set([],-1)'#10'749 !! ' +
+      'RangeError: offset is out of bounds | a.set([1],100)'#10'750 !! TypeError: Cannot convert undefined or nu' +
+      'll to object | a.set(null)'#10'751 undefined'#10'752 !! RangeError: offset is out of bounds | a.set([],In' +
+      'finity)'#10'753 Array[S,S,S,S,Uint8ClampedArray,Uint8ClampedArray]'#10'754 Uint8Array'#10'755 S'#10'756 !' +
+      '! TypeError: Derived TypedArray constructor created an array which was too small | {class S extends K{con' +
+      'structor(n){super(n==4?4:1)}};let s=new S(4);return s.slice(1).constructor.name}'#10'757 Float32Array[1,-' +
+      '1,1.5,2.5,300,-300,70000,2147483648,4294967296,10000000000,NaN,Infinity,0,0.10000000149011612,65519,65520' +
+      ',9.99999993922529e-9]'#10'758 Float32Array[0,0,0]'#10'759 Float32Array[1,-1,1.5,2.5,300,-300,70000,214748' +
+      '3648,4294967296,10000000000,NaN,Infinity,0,0.10000000149011612,65519,65520,9.99999993922529e-9]'#10'760 F' +
+      'loat32Array[1,-1]'#10'761 !! TypeError: Constructor Float32Array requires ''new'' | K(1)'#10'762 !! Range' +
+      'Error: Invalid typed array length: -1 | new K(-1)'#10'763 !! RangeError: Invalid typed array length: 9007' +
+      '199254740992 | new K(2**53)'#10'764 !! TypeError: Cannot convert a Symbol value to a number | new K(Symbo' +
+      'l())'#10'765 Float32Array[0,0,0]'#10'766 Float32Array[]'#10'767 Float32Array[]'#10'768 Float32Array[1,-1,' +
+      '1.5,2.5,300,-300,70000,2147483648,4294967296,10000000000,NaN,Infinity,0,0.10000000149011612,65519,65520,9' +
+      '.99999993922529e-9]'#10'769 Float32Array[1,0,3.5,5.5,304,-295,70006,2147483648,4294967296,10000000000,NaN' +
+      ',Infinity,12,13.100000381469727,65533,65535,16]'#10'770 Float32Array[1,-1,1.5,2.5,300,-300,70000,21474836' +
+      '48,4294967296,10000000000,NaN,Infinity,0,0.10000000149011612,65519,65520,9.99999993922529e-9]'#10'771 Flo' +
+      'at32Array[NaN,NaN]'#10'772 !! TypeError: object null is not iterable (cannot read property Symbol(Symbol.' +
+      'iterator)) | K.from(null)'#10'773 !! TypeError: number 3 is not a function | K.from([1],3)'#10'774 !! Typ' +
+      'eError: 3 is not a constructor | K.from.call(3,[1])'#10'775 !! TypeError: %TypedArray%.from requires that' +
+      ' the property of the first argument, items[Symbol.iterator], when exists, be a function | K.from({[Symbol' +
+      '.iterator]:3})'#10'776 !! TypeError: TypedArray''s constructor requires that the property of the first ar' +
+      'gument, items[Symbol.iterator], when exists, be a function | new K({[Symbol.iterator]:3})'#10'777 !! Rang' +
+      'eError: start offset of Float32Array should be a multiple of 4 | new K(new ArrayBuffer(16),1)'#10'778 Flo' +
+      'at32Array[0,0]'#10'779 Float32Array[0]'#10'780 !! RangeError: Invalid typed array length: 100 | new K(new' +
+      ' ArrayBuffer(16),8,100)'#10'781 !! RangeError: Start offset 24 is outside the bounds of the buffer | new ' +
+      'K(new ArrayBuffer(16),24)'#10'782 !! RangeError: Start offset -8 is outside the bounds of the buffer | ne' +
+      'w K(new ArrayBuffer(16),-8)'#10'783 !! RangeError: byte length of Float32Array should be a multiple of 4 ' +
+      '| new K(new ArrayBuffer(13))'#10'784 Float32Array[0,0,0]'#10'785 !! RangeError: Invalid typed array lengt' +
+      'h: -1 | new K(new ArrayBuffer(16),0,-1)'#10'786 Float32Array[1,255,1,2]'#10'787 Float32Array[1,-1,1,2]'#10 +
+      '788 Float32Array[1,65535,1,2]'#10'789 Float32Array[1,-1,1,2]'#10'790 Float32Array[1,4294967296,1,2]'#10'7' +
+      '91 Float32Array[1,-1,1,2]'#10'792 Float32Array[1,0,2,2]'#10'793 Float32Array[1,-1,1.5,2.5]'#10'794 Float3' +
+      '2Array[1,-1,1.5,2.5]'#10'795 Float32Array[1,-1,1.5,2.5]'#10'796 !! TypeError: Cannot mix BigInt and other' +
+      ' types, use explicit conversions | new K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'797 !' +
+      '! TypeError: Cannot mix BigInt and other types, use explicit conversions | new K(new L(big==L.name.starts' +
+      'With(''Big'')?v:0).slice(0,4))'#10'798 Float32Array[0,0,0,1,2,0,0,0]'#10'799 Float32Array[0,0,0,1,2.5,0,0' +
+      ',0]'#10'800 !! TypeError: Cannot mix BigInt and other types, use explicit conversions | {let a=new K(8);a' +
+      '.set(new L(L==BigInt64Array?[1n,2n]:[1,2.5]),3);return a}'#10'801 Float32Array[-300,-1,0,9.99999993922529' +
+      'e-9,0.10000000149011612,1,1.5,2.5,300,65519,65520,70000,2147483648,4294967296,10000000000,Infinity,NaN]'#10 +
+      '802 Float32Array[Infinity,10000000000,4294967296,2147483648,70000,65520,65519,300,2.5,1.5,1,0.10000000149' +
+      '011612,9.99999993922529e-9,0,-1,-300,NaN]'#10'803 Float32Array[NaN,Infinity,10000000000,4294967296,214748' +
+      '3648,70000,65520,65519,300,2.5,1.5,1,0.10000000149011612,9.99999993922529e-9,0,-1,-300]'#10'804 Float32Ar' +
+      'ray[NaN,Infinity,10000000000,4294967296,2147483648,70000,65520,65519,300,2.5,1.5,1,0.10000000149011612,9.' +
+      '99999993922529e-9,0,-1,-300]'#10'805 -300'#10'806 undefined'#10'807 Float32Array[9,Infinity,10000000000,4' +
+      '294967296,2147483648,70000,65520,65519,300,2.5,1.5,1,0.10000000149011612,9.99999993922529e-9,0,-1,-300]'#10 +
+      '808 !! RangeError: Invalid typed array index | a.with(100,big?1n:1)'#10'809 !! TypeError: Cannot convert ' +
+      'a BigInt value to a number | a.with(0,big?1:1n)'#10'810 Float32Array[Infinity,10000000000]'#10'811 Float3' +
+      '2Array[-1,-300]'#10'812 Float32Array[Infinity,10000000000]'#10'813 4'#10'814 15'#10'815 15'#10'816 true'#10 +
+      '817 false'#10'818 -1'#10'819 true'#10'820 11'#10'821 -1'#10'822 -1'#10'823 Float32Array[NaN,-1,-1,-1,-1,-' +
+      '1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-300]'#10'824 Float32Array[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-300,-1' +
+      ',-1,-300]'#10'825 Float32Array[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-300,-1,-1,-300]'#10'826 -1--1--1--' +
+      '1--1--1--1--1--1--1--1--1--1--300--1--1--300'#10'827 -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-300,-1,-1,-3' +
+      '00'#10'828 -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-300,-1,-1,-300'#10'829 Float32Array[-2,-2,-2,-2,-2,-2,' +
+      '-2,-2,-2,-2,-2,-2,-2,-600,-2,-2,-600]'#10'830 !! TypeError: Cannot convert a BigInt value to a number | a' +
+      '.map(x=>big?1:1n)'#10'831 Float32Array[-1,-1,-1,-1,-1,-1,-300,-1]'#10'832 true'#10'833 false'#10'834 unde' +
+      'fined'#10'835 -1'#10'836 undefined'#10'837 -1'#10'838 -615'#10'839 -300,-1,-1,-300,-1,-1,-1,-1,-1,-1,-1,-' +
+      '1,-1,-1,-1,-1,-1'#10'840 !! TypeError: Reduce of empty array with no initial value | new K(0).reduce(x=>x' +
+      ')'#10'841 !! TypeError: Reduce of empty array with no initial value | new K(0).reduceRight(x=>x)'#10'842 ' +
+      '0,-1;1,-1;2,-1;3,-1;4,-1;5,-1;6,-1;7,-1;8,-1;9,-1;10,-1;11,-1;12,-1;13,-300;14,-1;15,-1;16,-300'#10'843 A' +
+      'rray[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]'#10'844 Array[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-300,' +
+      '-1,-1,-300]'#10'845 Float32Array'#10'846 [object Float32Array]'#10'847 {"0":-1,"1":-1,"2":-1,"3":-1,"4":-' +
+      '1,"5":-1,"6":-1,"7":-1,"8":-1,"9":-1,"10":-1,"11":-1,"12":-1,"13":-300,"14":-1,"15":-1,"16":-300}'#10'848' +
+      ' Array[17,68,0,4]'#10'849 !! TypeError: 3 is not a function | a.map(3)'#10'850 !! TypeError: undefined is' +
+      ' not a function | a.forEach()'#10'851 !! TypeError: object is not a function | a.find({})'#10'852 !! Type' +
+      'Error: string "x" is not a function | a.reduce(''x'')'#10'853 !! TypeError: The comparison function must ' +
+      'be either a function or undefined: 3 | a.sort(3)'#10'854 !! TypeError: The comparison function must be ei' +
+      'ther a function or undefined: null | a.toSorted(null)'#10'855 !! TypeError: Cannot convert a BigInt value' +
+      ' to a number | a.set([1n,2],1)'#10'856 !! RangeError: offset is out of bounds | a.set([],-1)'#10'857 !! R' +
+      'angeError: offset is out of bounds | a.set([1],100)'#10'858 !! TypeError: Cannot convert undefined or nul' +
+      'l to object | a.set(null)'#10'859 undefined'#10'860 !! RangeError: offset is out of bounds | a.set([],Inf' +
+      'inity)'#10'861 Array[S,S,S,S,Float32Array,Float32Array]'#10'862 Uint8Array'#10'863 S'#10'864 !! TypeError' +
+      ': Derived TypedArray constructor created an array which was too small | {class S extends K{constructor(n)' +
+      '{super(n==4?4:1)}};let s=new S(4);return s.slice(1).constructor.name}'#10'865 Float64Array[1,-1,1.5,2.5,3' +
+      '00,-300,70000,2147483648,4294967301,10000000000,NaN,Infinity,0,0.1,65519,65520,1e-8]'#10'866 Float64Array' +
+      '[0,0,0]'#10'867 Float64Array[1,-1,1.5,2.5,300,-300,70000,2147483648,4294967301,10000000000,NaN,Infinity,0' +
+      ',0.1,65519,65520,1e-8]'#10'868 Float64Array[1,-1]'#10'869 !! TypeError: Constructor Float64Array requires' +
+      ' ''new'' | K(1)'#10'870 !! RangeError: Invalid typed array length: -1 | new K(-1)'#10'871 !! RangeError: ' +
+      'Invalid typed array length: 9007199254740992 | new K(2**53)'#10'872 !! TypeError: Cannot convert a Symbol' +
+      ' value to a number | new K(Symbol())'#10'873 Float64Array[0,0,0]'#10'874 Float64Array[]'#10'875 Float64Ar' +
+      'ray[]'#10'876 Float64Array[1,-1,1.5,2.5,300,-300,70000,2147483648,4294967301,10000000000,NaN,Infinity,0,0' +
+      '.1,65519,65520,1e-8]'#10'877 Float64Array[1,0,3.5,5.5,304,-295,70006,2147483655,4294967309,10000000009,Na' +
+      'N,Infinity,12,13.1,65533,65535,16.00000001]'#10'878 Float64Array[1,-1,1.5,2.5,300,-300,70000,2147483648,4' +
+      '294967301,10000000000,NaN,Infinity,0,0.1,65519,65520,1e-8]'#10'879 Float64Array[NaN,NaN]'#10'880 !! TypeE' +
+      'rror: object null is not iterable (cannot read property Symbol(Symbol.iterator)) | K.from(null)'#10'881 !' +
+      '! TypeError: number 3 is not a function | K.from([1],3)'#10'882 !! TypeError: 3 is not a constructor | K.' +
+      'from.call(3,[1])'#10'883 !! TypeError: %TypedArray%.from requires that the property of the first argument' +
+      ', items[Symbol.iterator], when exists, be a function | K.from({[Symbol.iterator]:3})'#10'884 !! TypeError' +
+      ': TypedArray''s constructor requires that the property of the first argument, items[Symbol.iterator], whe' +
+      'n exists, be a function | new K({[Symbol.iterator]:3})'#10'885 !! RangeError: start offset of Float64Arra' +
+      'y should be a multiple of 8 | new K(new ArrayBuffer(16),1)'#10'886 Float64Array[0]'#10'887 Float64Array[0' +
+      ']'#10'888 !! RangeError: Invalid typed array length: 100 | new K(new ArrayBuffer(16),8,100)'#10'889 !! Ra' +
+      'ngeError: Start offset 24 is outside the bounds of the buffer | new K(new ArrayBuffer(16),24)'#10'890 !! ' +
+      'RangeError: Start offset -8 is outside the bounds of the buffer | new K(new ArrayBuffer(16),-8)'#10'891 !' +
+      '! RangeError: byte length of Float64Array should be a multiple of 8 | new K(new ArrayBuffer(13))'#10'892 ' +
+      'Float64Array[0]'#10'893 !! RangeError: Invalid typed array length: -1 | new K(new ArrayBuffer(16),0,-1)'#10 +
+      '894 Float64Array[1,255,1,2]'#10'895 Float64Array[1,-1,1,2]'#10'896 Float64Array[1,65535,1,2]'#10'897 Floa' +
+      't64Array[1,-1,1,2]'#10'898 Float64Array[1,4294967295,1,2]'#10'899 Float64Array[1,-1,1,2]'#10'900 Float64A' +
+      'rray[1,0,2,2]'#10'901 Float64Array[1,-1,1.5,2.5]'#10'902 Float64Array[1,-1,1.5,2.5]'#10'903 Float64Array[' +
+      '1,-1,1.5,2.5]'#10'904 !! TypeError: Cannot mix BigInt and other types, use explicit conversions | new K(n' +
+      'ew L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'905 !! TypeError: Cannot mix BigInt and other t' +
+      'ypes, use explicit conversions | new K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'906 Flo' +
+      'at64Array[0,0,0,1,2,0,0,0]'#10'907 Float64Array[0,0,0,1,2.5,0,0,0]'#10'908 !! TypeError: Cannot mix BigIn' +
+      't and other types, use explicit conversions | {let a=new K(8);a.set(new L(L==BigInt64Array?[1n,2n]:[1,2.5' +
+      ']),3);return a}'#10'909 Float64Array[-300,-1,0,1e-8,0.1,1,1.5,2.5,300,65519,65520,70000,2147483648,429496' +
+      '7301,10000000000,Infinity,NaN]'#10'910 Float64Array[Infinity,10000000000,4294967301,2147483648,70000,6552' +
+      '0,65519,300,2.5,1.5,1,0.1,1e-8,0,-1,-300,NaN]'#10'911 Float64Array[NaN,Infinity,10000000000,4294967301,21' +
+      '47483648,70000,65520,65519,300,2.5,1.5,1,0.1,1e-8,0,-1,-300]'#10'912 Float64Array[NaN,Infinity,1000000000' +
+      '0,4294967301,2147483648,70000,65520,65519,300,2.5,1.5,1,0.1,1e-8,0,-1,-300]'#10'913 -300'#10'914 undefine' +
+      'd'#10'915 Float64Array[9,Infinity,10000000000,4294967301,2147483648,70000,65520,65519,300,2.5,1.5,1,0.1,1' +
+      'e-8,0,-1,-300]'#10'916 !! RangeError: Invalid typed array index | a.with(100,big?1n:1)'#10'917 !! TypeErr' +
+      'or: Cannot convert a BigInt value to a number | a.with(0,big?1:1n)'#10'918 Float64Array[Infinity,10000000' +
+      '000]'#10'919 Float64Array[-1,-300]'#10'920 Float64Array[Infinity,10000000000]'#10'921 8'#10'922 15'#10'92' +
+      '3 15'#10'924 true'#10'925 false'#10'926 -1'#10'927 true'#10'928 11'#10'929 -1'#10'930 -1'#10'931 Float64A' +
+      'rray[NaN,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-300]'#10'932 Float64Array[-1,-1,-1,-1,-1,-1,-1,-1,' +
+      '-1,-1,-1,-1,-1,-300,-1,-1,-300]'#10'933 Float64Array[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-300,-1,-1,-3' +
+      '00]'#10'934 -1--1--1--1--1--1--1--1--1--1--1--1--1--300--1--1--300'#10'935 -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,' +
+      '-1,-1,-1,-300,-1,-1,-300'#10'936 -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-300,-1,-1,-300'#10'937 Float64Ar' +
+      'ray[-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-600,-2,-2,-600]'#10'938 !! TypeError: Cannot convert a BigInt' +
+      ' value to a number | a.map(x=>big?1:1n)'#10'939 Float64Array[-1,-1,-1,-1,-1,-1,-300,-1]'#10'940 true'#10'9' +
+      '41 false'#10'942 undefined'#10'943 -1'#10'944 undefined'#10'945 -1'#10'946 -615'#10'947 -300,-1,-1,-300,-' +
+      '1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1'#10'948 !! TypeError: Reduce of empty array with no initial value |' +
+      ' new K(0).reduce(x=>x)'#10'949 !! TypeError: Reduce of empty array with no initial value | new K(0).reduc' +
+      'eRight(x=>x)'#10'950 0,-1;1,-1;2,-1;3,-1;4,-1;5,-1;6,-1;7,-1;8,-1;9,-1;10,-1;11,-1;12,-1;13,-300;14,-1;15' +
+      ',-1;16,-300'#10'951 Array[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]'#10'952 Array[-1,-1,-1,-1,-1,-1,-1,-1' +
+      ',-1,-1,-1,-1,-1,-300,-1,-1,-300]'#10'953 Float64Array'#10'954 [object Float64Array]'#10'955 {"0":-1,"1":-' +
+      '1,"2":-1,"3":-1,"4":-1,"5":-1,"6":-1,"7":-1,"8":-1,"9":-1,"10":-1,"11":-1,"12":-1,"13":-300,"14":-1,"15":' +
+      '-1,"16":-300}'#10'956 Array[17,136,0,8]'#10'957 !! TypeError: 3 is not a function | a.map(3)'#10'958 !! T' +
+      'ypeError: undefined is not a function | a.forEach()'#10'959 !! TypeError: object is not a function | a.fi' +
+      'nd({})'#10'960 !! TypeError: string "x" is not a function | a.reduce(''x'')'#10'961 !! TypeError: The com' +
+      'parison function must be either a function or undefined: 3 | a.sort(3)'#10'962 !! TypeError: The comparis' +
+      'on function must be either a function or undefined: null | a.toSorted(null)'#10'963 !! TypeError: Cannot ' +
+      'convert a BigInt value to a number | a.set([1n,2],1)'#10'964 !! RangeError: offset is out of bounds | a.s' +
+      'et([],-1)'#10'965 !! RangeError: offset is out of bounds | a.set([1],100)'#10'966 !! TypeError: Cannot co' +
+      'nvert undefined or null to object | a.set(null)'#10'967 undefined'#10'968 !! RangeError: offset is out of' +
+      ' bounds | a.set([],Infinity)'#10'969 Array[S,S,S,S,Float64Array,Float64Array]'#10'970 Uint8Array'#10'971 ' +
+      'S'#10'972 !! TypeError: Derived TypedArray constructor created an array which was too small | {class S ex' +
+      'tends K{constructor(n){super(n==4?4:1)}};let s=new S(4);return s.slice(1).constructor.name}'#10'973 Float' +
+      '16Array[1,-1,1.5,2.5,300,-300,Infinity,Infinity,Infinity,Infinity,NaN,Infinity,0,0.0999755859375,65504,In' +
+      'finity,0]'#10'974 Float16Array[0,0,0]'#10'975 Float16Array[1,-1,1.5,2.5,300,-300,Infinity,Infinity,Infini' +
+      'ty,Infinity,NaN,Infinity,0,0.0999755859375,65504,Infinity,0]'#10'976 Float16Array[1,-1]'#10'977 !! TypeEr' +
+      'ror: Constructor Float16Array requires ''new'' | K(1)'#10'978 !! RangeError: Invalid typed array length: ' +
+      '-1 | new K(-1)'#10'979 !! RangeError: Invalid typed array length: 9007199254740992 | new K(2**53)'#10'980' +
+      ' !! TypeError: Cannot convert a Symbol value to a number | new K(Symbol())'#10'981 Float16Array[0,0,0]'#10 +
+      '982 Float16Array[]'#10'983 Float16Array[]'#10'984 Float16Array[1,-1,1.5,2.5,300,-300,Infinity,Infinity,In' +
+      'finity,Infinity,NaN,Infinity,0,0.0999755859375,65504,Infinity,0]'#10'985 Float16Array[1,0,3.5,5.5,304,-29' +
+      '5,Infinity,Infinity,Infinity,Infinity,NaN,Infinity,12,13.1015625,Infinity,Infinity,16]'#10'986 Float16Arr' +
+      'ay[1,-1,1.5,2.5,300,-300,Infinity,Infinity,Infinity,Infinity,NaN,Infinity,0,0.0999755859375,65504,Infinit' +
+      'y,0]'#10'987 Float16Array[NaN,NaN]'#10'988 !! TypeError: object null is not iterable (cannot read propert' +
+      'y Symbol(Symbol.iterator)) | K.from(null)'#10'989 !! TypeError: number 3 is not a function | K.from([1],3' +
+      ')'#10'990 !! TypeError: 3 is not a constructor | K.from.call(3,[1])'#10'991 !! TypeError: %TypedArray%.fr' +
+      'om requires that the property of the first argument, items[Symbol.iterator], when exists, be a function |' +
+      ' K.from({[Symbol.iterator]:3})'#10'992 !! TypeError: TypedArray''s constructor requires that the property' +
+      ' of the first argument, items[Symbol.iterator], when exists, be a function | new K({[Symbol.iterator]:3})' +
+      #10'993 !! RangeError: start offset of Float16Array should be a multiple of 2 | new K(new ArrayBuffer(16),' +
+      '1)'#10'994 Float16Array[0,0,0,0]'#10'995 Float16Array[0]'#10'996 !! RangeError: Invalid typed array lengt' +
+      'h: 100 | new K(new ArrayBuffer(16),8,100)'#10'997 !! RangeError: Start offset 24 is outside the bounds of' +
+      ' the buffer | new K(new ArrayBuffer(16),24)'#10'998 !! RangeError: Start offset -8 is outside the bounds ' +
+      'of the buffer | new K(new ArrayBuffer(16),-8)'#10'999 !! RangeError: byte length of Float16Array should b' +
+      'e a multiple of 2 | new K(new ArrayBuffer(13))'#10'1000 Float16Array[0,0,0,0,0,0]'#10'1001 !! RangeError:' +
+      ' Invalid typed array length: -1 | new K(new ArrayBuffer(16),0,-1)'#10'1002 Float16Array[1,255,1,2]'#10'10' +
+      '03 Float16Array[1,-1,1,2]'#10'1004 Float16Array[1,Infinity,1,2]'#10'1005 Float16Array[1,-1,1,2]'#10'1006 ' +
+      'Float16Array[1,Infinity,1,2]'#10'1007 Float16Array[1,-1,1,2]'#10'1008 Float16Array[1,0,2,2]'#10'1009 Floa' +
+      't16Array[1,-1,1.5,2.5]'#10'1010 Float16Array[1,-1,1.5,2.5]'#10'1011 Float16Array[1,-1,1.5,2.5]'#10'1012 !' +
+      '! TypeError: Cannot mix BigInt and other types, use explicit conversions | new K(new L(big==L.name.starts' +
+      'With(''Big'')?v:0).slice(0,4))'#10'1013 !! TypeError: Cannot mix BigInt and other types, use explicit con' +
+      'versions | new K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'1014 Float16Array[0,0,0,1,2,0' +
+      ',0,0]'#10'1015 Float16Array[0,0,0,1,2.5,0,0,0]'#10'1016 !! TypeError: Cannot mix BigInt and other types, ' +
+      'use explicit conversions | {let a=new K(8);a.set(new L(L==BigInt64Array?[1n,2n]:[1,2.5]),3);return a}'#10 +
+      '1017 Float16Array[-300,-1,0,0,0.0999755859375,1,1.5,2.5,300,65504,Infinity,Infinity,Infinity,Infinity,Inf' +
+      'inity,Infinity,NaN]'#10'1018 Float16Array[Infinity,Infinity,Infinity,Infinity,Infinity,Infinity,65504,300' +
+      ',2.5,1.5,1,0.0999755859375,0,0,-1,-300,NaN]'#10'1019 Float16Array[NaN,Infinity,Infinity,Infinity,Infinity' +
+      ',Infinity,Infinity,65504,300,2.5,1.5,1,0.0999755859375,0,0,-1,-300]'#10'1020 Float16Array[NaN,Infinity,In' +
+      'finity,Infinity,Infinity,Infinity,Infinity,65504,300,2.5,1.5,1,0.0999755859375,0,0,-1,-300]'#10'1021 -300' +
+      #10'1022 undefined'#10'1023 Float16Array[9,Infinity,Infinity,Infinity,Infinity,Infinity,Infinity,65504,300' +
+      ',2.5,1.5,1,0.0999755859375,0,0,-1,-300]'#10'1024 !! RangeError: Invalid typed array index | a.with(100,bi' +
+      'g?1n:1)'#10'1025 !! TypeError: Cannot convert a BigInt value to a number | a.with(0,big?1:1n)'#10'1026 Fl' +
+      'oat16Array[Infinity,Infinity]'#10'1027 Float16Array[-1,-300]'#10'1028 Float16Array[Infinity,Infinity]'#10 +
+      '1029 2'#10'1030 15'#10'1031 15'#10'1032 true'#10'1033 false'#10'1034 -1'#10'1035 true'#10'1036 11'#10'103' +
+      '7 -1'#10'1038 -1'#10'1039 Float16Array[NaN,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-300]'#10'1040 Fl' +
+      'oat16Array[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-300,-1,-1,-300]'#10'1041 Float16Array[-1,-1,-1,-1,-1,-' +
+      '1,-1,-1,-1,-1,-1,-1,-1,-300,-1,-1,-300]'#10'1042 -1--1--1--1--1--1--1--1--1--1--1--1--1--300--1--1--300'#10 +
+      '1043 -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-300,-1,-1,-300'#10'1044 -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,' +
+      '-1,-300,-1,-1,-300'#10'1045 Float16Array[-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-2,-600,-2,-2,-600]'#10'1046' +
+      ' !! TypeError: Cannot convert a BigInt value to a number | a.map(x=>big?1:1n)'#10'1047 Float16Array[-1,-1' +
+      ',-1,-1,-1,-1,-300,-1]'#10'1048 true'#10'1049 false'#10'1050 undefined'#10'1051 -1'#10'1052 undefined'#10'1' +
+      '053 -1'#10'1054 -615'#10'1055 -300,-1,-1,-300,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1'#10'1056 !! TypeErro' +
+      'r: Reduce of empty array with no initial value | new K(0).reduce(x=>x)'#10'1057 !! TypeError: Reduce of e' +
+      'mpty array with no initial value | new K(0).reduceRight(x=>x)'#10'1058 0,-1;1,-1;2,-1;3,-1;4,-1;5,-1;6,-1' +
+      ';7,-1;8,-1;9,-1;10,-1;11,-1;12,-1;13,-300;14,-1;15,-1;16,-300'#10'1059 Array[0,1,2,3,4,5,6,7,8,9,10,11,12' +
+      ',13,14,15,16]'#10'1060 Array[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-300,-1,-1,-300]'#10'1061 Float16Arra' +
+      'y'#10'1062 [object Float16Array]'#10'1063 {"0":-1,"1":-1,"2":-1,"3":-1,"4":-1,"5":-1,"6":-1,"7":-1,"8":-1' +
+      ',"9":-1,"10":-1,"11":-1,"12":-1,"13":-300,"14":-1,"15":-1,"16":-300}'#10'1064 Array[17,34,0,2]'#10'1065 !' +
+      '! TypeError: 3 is not a function | a.map(3)'#10'1066 !! TypeError: undefined is not a function | a.forEac' +
+      'h()'#10'1067 !! TypeError: object is not a function | a.find({})'#10'1068 !! TypeError: string "x" is not' +
+      ' a function | a.reduce(''x'')'#10'1069 !! TypeError: The comparison function must be either a function or' +
+      ' undefined: 3 | a.sort(3)'#10'1070 !! TypeError: The comparison function must be either a function or und' +
+      'efined: null | a.toSorted(null)'#10'1071 !! TypeError: Cannot convert a BigInt value to a number | a.set(' +
+      '[1n,2],1)'#10'1072 !! RangeError: offset is out of bounds | a.set([],-1)'#10'1073 !! RangeError: offset i' +
+      's out of bounds | a.set([1],100)'#10'1074 !! TypeError: Cannot convert undefined or null to object | a.se' +
+      't(null)'#10'1075 undefined'#10'1076 !! RangeError: offset is out of bounds | a.set([],Infinity)'#10'1077 ' +
+      'Array[S,S,S,S,Float16Array,Float16Array]'#10'1078 Uint8Array'#10'1079 S'#10'1080 !! TypeError: Derived Ty' +
+      'pedArray constructor created an array which was too small | {class S extends K{constructor(n){super(n==4?' +
+      '4:1)}};let s=new S(4);return s.slice(1).constructor.name}'#10'1081 BigInt64Array[1,-1,300,-92233720368547' +
+      '75808,0]'#10'1082 BigInt64Array[0,0,0]'#10'1083 BigInt64Array[1,-1,300,-9223372036854775808,0]'#10'1084 B' +
+      'igInt64Array[1,-1]'#10'1085 !! TypeError: Constructor BigInt64Array requires ''new'' | K(1)'#10'1086 !! R' +
+      'angeError: Invalid typed array length: -1 | new K(-1)'#10'1087 !! RangeError: Invalid typed array length:' +
+      ' 9007199254740992 | new K(2**53)'#10'1088 !! TypeError: Cannot convert a Symbol value to a number | new K' +
+      '(Symbol())'#10'1089 BigInt64Array[0,0,0]'#10'1090 BigInt64Array[]'#10'1091 !! TypeError: Cannot convert a' +
+      ' BigInt value to a number | new K(big?1n:''x'')'#10'1092 BigInt64Array[1,-1,300,-9223372036854775808,0]'#10 +
+      '1093 BigInt64Array[1,0,302,-9223372036854775805,4]'#10'1094 BigInt64Array[1,-1,300,-9223372036854775808,0' +
+      ']'#10'1095 !! TypeError: Cannot convert undefined to a BigInt | K.from({length:2})'#10'1096 !! TypeError:' +
+      ' object null is not iterable (cannot read property Symbol(Symbol.iterator)) | K.from(null)'#10'1097 !! Ty' +
+      'peError: number 3 is not a function | K.from([1],3)'#10'1098 !! TypeError: 3 is not a constructor | K.fro' +
+      'm.call(3,[1])'#10'1099 !! TypeError: %TypedArray%.from requires that the property of the first argument, ' +
+      'items[Symbol.iterator], when exists, be a function | K.from({[Symbol.iterator]:3})'#10'1100 !! TypeError:' +
+      ' TypedArray''s constructor requires that the property of the first argument, items[Symbol.iterator], when' +
+      ' exists, be a function | new K({[Symbol.iterator]:3})'#10'1101 !! RangeError: start offset of BigInt64Arr' +
+      'ay should be a multiple of 8 | new K(new ArrayBuffer(16),1)'#10'1102 BigInt64Array[0]'#10'1103 BigInt64Ar' +
+      'ray[0]'#10'1104 !! RangeError: Invalid typed array length: 100 | new K(new ArrayBuffer(16),8,100)'#10'110' +
+      '5 !! RangeError: Start offset 24 is outside the bounds of the buffer | new K(new ArrayBuffer(16),24)'#10'1' +
+      '106 !! RangeError: Start offset -8 is outside the bounds of the buffer | new K(new ArrayBuffer(16),-8)'#10 +
+      '1107 !! RangeError: byte length of BigInt64Array should be a multiple of 8 | new K(new ArrayBuffer(13))'#10 +
+      '1108 BigInt64Array[0]'#10'1109 !! RangeError: Invalid typed array length: -1 | new K(new ArrayBuffer(16),' +
+      '0,-1)'#10'1110 !! TypeError: Cannot mix BigInt and other types, use explicit conversions | new K(new L(bi' +
+      'g==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'1111 !! TypeError: Cannot mix BigInt and other types, ' +
+      'use explicit conversions | new K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'1112 !! TypeE' +
+      'rror: Cannot mix BigInt and other types, use explicit conversions | new K(new L(big==L.name.startsWith(''' +
+      'Big'')?v:0).slice(0,4))'#10'1113 !! TypeError: Cannot mix BigInt and other types, use explicit conversion' +
+      's | new K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'1114 !! TypeError: Cannot mix BigInt' +
+      ' and other types, use explicit conversions | new K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))' +
+      #10'1115 !! TypeError: Cannot mix BigInt and other types, use explicit conversions | new K(new L(big==L.na' +
+      'me.startsWith(''Big'')?v:0).slice(0,4))'#10'1116 !! TypeError: Cannot mix BigInt and other types, use exp' +
+      'licit conversions | new K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'1117 !! TypeError: C' +
+      'annot mix BigInt and other types, use explicit conversions | new K(new L(big==L.name.startsWith(''Big'')?' +
+      'v:0).slice(0,4))'#10'1118 !! TypeError: Cannot mix BigInt and other types, use explicit conversions | new' +
+      ' K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'1119 !! TypeError: Cannot mix BigInt and ot' +
+      'her types, use explicit conversions | new K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'11' +
+      '20 BigInt64Array[1,-1,300,-9223372036854775808]'#10'1121 BigInt64Array[1,-1,300,-9223372036854775808]'#10 +
+      '1122 !! TypeError: Cannot mix BigInt and other types, use explicit conversions | {let a=new K(8);a.set(ne' +
+      'w L(L==BigInt64Array?[1n,2n]:[1,2.5]),3);return a}'#10'1123 !! TypeError: Cannot mix BigInt and other typ' +
+      'es, use explicit conversions | {let a=new K(8);a.set(new L(L==BigInt64Array?[1n,2n]:[1,2.5]),3);return a}' +
+      #10'1124 BigInt64Array[0,0,0,1,2,0,0,0]'#10'1125 BigInt64Array[-9223372036854775808,-1,0,1,300]'#10'1126 B' +
+      'igInt64Array[300,1,0,-1,-9223372036854775808]'#10'1127 BigInt64Array[300,1,0,-1,-9223372036854775808]'#10 +
+      '1128 BigInt64Array[300,1,0,-1,-9223372036854775808]'#10'1129 -9223372036854775808'#10'1130 undefined'#10'1' +
+      '131 BigInt64Array[9,1,0,-1,-9223372036854775808]'#10'1132 !! RangeError: Invalid typed array index | a.wi' +
+      'th(100,big?1n:1)'#10'1133 !! TypeError: Cannot convert 1 to a BigInt | a.with(0,big?1:1n)'#10'1134 BigInt' +
+      '64Array[1,0]'#10'1135 BigInt64Array[-1,-9223372036854775808]'#10'1136 BigInt64Array[1,0]'#10'1137 8'#10'1' +
+      '138 3'#10'1139 3'#10'1140 false'#10'1141 false'#10'1142 -1'#10'1143 false'#10'1144 1'#10'1145 -1'#10'1146' +
+      ' -1'#10'1147 BigInt64Array[300,-1,-1,-1,-9223372036854775808]'#10'1148 BigInt64Array[-1,-9223372036854775' +
+      '808,-1,-1,-9223372036854775808]'#10'1149 BigInt64Array[-1,-9223372036854775808,-1,-9223372036854775808,-1' +
+      ']'#10'1150 -1--9223372036854775808--1--9223372036854775808--1'#10'1151 -1,-9223372036854775808,-1,-922337' +
+      '2036854775808,-1'#10'1152 -1,-9,223,372,036,854,775,808,-1,-9,223,372,036,854,775,808,-1'#10'1153 BigInt6' +
+      '4Array[-2,0,-2,0,-2]'#10'1154 !! TypeError: Cannot convert 1 to a BigInt | a.map(x=>big?1:1n)'#10'1155 Bi' +
+      'gInt64Array[-9223372036854775808,-9223372036854775808]'#10'1156 true'#10'1157 false'#10'1158 undefined'#10 +
+      '1159 -1'#10'1160 undefined'#10'1161 -1'#10'1162 -18446744073709551619'#10'1163 -1,-9223372036854775808,-1' +
+      ',-9223372036854775808,-1'#10'1164 !! TypeError: Reduce of empty array with no initial value | new K(0).re' +
+      'duce(x=>x)'#10'1165 !! TypeError: Reduce of empty array with no initial value | new K(0).reduceRight(x=>x' +
+      ')'#10'1166 0,-1;1,-9223372036854775808;2,-1;3,-9223372036854775808;4,-1'#10'1167 Array[0,1,2,3,4]'#10'116' +
+      '8 Array[-1,-9223372036854775808,-1,-9223372036854775808,-1]'#10'1169 BigInt64Array'#10'1170 [object BigIn' +
+      't64Array]'#10'1171 !! TypeError: Do not know how to serialize a BigInt | JSON.stringify(a)'#10'1172 Array' +
+      '[5,40,0,8]'#10'1173 !! TypeError: 3 is not a function | a.map(3)'#10'1174 !! TypeError: undefined is not ' +
+      'a function | a.forEach()'#10'1175 !! TypeError: object is not a function | a.find({})'#10'1176 !! TypeErr' +
+      'or: string "x" is not a function | a.reduce(''x'')'#10'1177 !! TypeError: The comparison function must be' +
+      ' either a function or undefined: 3 | a.sort(3)'#10'1178 !! TypeError: The comparison function must be eit' +
+      'her a function or undefined: null | a.toSorted(null)'#10'1179 !! TypeError: Cannot convert 2 to a BigInt ' +
+      '| a.set([1n,2],1)'#10'1180 !! RangeError: offset is out of bounds | a.set([],-1)'#10'1181 !! RangeError: ' +
+      'offset is out of bounds | a.set([1],100)'#10'1182 !! TypeError: Cannot convert undefined or null to objec' +
+      't | a.set(null)'#10'1183 undefined'#10'1184 !! RangeError: offset is out of bounds | a.set([],Infinity)'#10 +
+      '1185 Array[S,S,S,S,BigInt64Array,BigInt64Array]'#10'1186 !! TypeError: Cannot mix BigInt and other types,' +
+      ' use explicit conversions | {class S extends K{static get [Symbol.species](){return Uint8Array}};let s=ne' +
+      'w S(4);return s.slice(1).constructor.name}'#10'1187 S'#10'1188 !! TypeError: Derived TypedArray construct' +
+      'or created an array which was too small | {class S extends K{constructor(n){super(n==4?4:1)}};let s=new S' +
+      '(4);return s.slice(1).constructor.name}'#10'1189 BigUint64Array[1,18446744073709551615,300,92233720368547' +
+      '75808,0]'#10'1190 BigUint64Array[0,0,0]'#10'1191 BigUint64Array[1,18446744073709551615,300,92233720368547' +
+      '75808,0]'#10'1192 BigUint64Array[1,18446744073709551615]'#10'1193 !! TypeError: Constructor BigUint64Arra' +
+      'y requires ''new'' | K(1)'#10'1194 !! RangeError: Invalid typed array length: -1 | new K(-1)'#10'1195 !! ' +
+      'RangeError: Invalid typed array length: 9007199254740992 | new K(2**53)'#10'1196 !! TypeError: Cannot con' +
+      'vert a Symbol value to a number | new K(Symbol())'#10'1197 BigUint64Array[0,0,0]'#10'1198 BigUint64Array[' +
+      ']'#10'1199 !! TypeError: Cannot convert a BigInt value to a number | new K(big?1n:''x'')'#10'1200 BigUint' +
+      '64Array[1,18446744073709551615,300,9223372036854775808,0]'#10'1201 BigUint64Array[1,0,302,922337203685477' +
+      '5811,4]'#10'1202 BigUint64Array[1,18446744073709551615,300,9223372036854775808,0]'#10'1203 !! TypeError: ' +
+      'Cannot convert undefined to a BigInt | K.from({length:2})'#10'1204 !! TypeError: object null is not itera' +
+      'ble (cannot read property Symbol(Symbol.iterator)) | K.from(null)'#10'1205 !! TypeError: number 3 is not ' +
+      'a function | K.from([1],3)'#10'1206 !! TypeError: 3 is not a constructor | K.from.call(3,[1])'#10'1207 !!' +
+      ' TypeError: %TypedArray%.from requires that the property of the first argument, items[Symbol.iterator], w' +
+      'hen exists, be a function | K.from({[Symbol.iterator]:3})'#10'1208 !! TypeError: TypedArray''s constructo' +
+      'r requires that the property of the first argument, items[Symbol.iterator], when exists, be a function | ' +
+      'new K({[Symbol.iterator]:3})'#10'1209 !! RangeError: start offset of BigUint64Array should be a multiple ' +
+      'of 8 | new K(new ArrayBuffer(16),1)'#10'1210 BigUint64Array[0]'#10'1211 BigUint64Array[0]'#10'1212 !! Ran' +
+      'geError: Invalid typed array length: 100 | new K(new ArrayBuffer(16),8,100)'#10'1213 !! RangeError: Start' +
+      ' offset 24 is outside the bounds of the buffer | new K(new ArrayBuffer(16),24)'#10'1214 !! RangeError: St' +
+      'art offset -8 is outside the bounds of the buffer | new K(new ArrayBuffer(16),-8)'#10'1215 !! RangeError:' +
+      ' byte length of BigUint64Array should be a multiple of 8 | new K(new ArrayBuffer(13))'#10'1216 BigUint64A' +
+      'rray[0]'#10'1217 !! RangeError: Invalid typed array length: -1 | new K(new ArrayBuffer(16),0,-1)'#10'1218' +
+      ' !! TypeError: Cannot mix BigInt and other types, use explicit conversions | new K(new L(big==L.name.star' +
+      'tsWith(''Big'')?v:0).slice(0,4))'#10'1219 !! TypeError: Cannot mix BigInt and other types, use explicit c' +
+      'onversions | new K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'1220 !! TypeError: Cannot m' +
+      'ix BigInt and other types, use explicit conversions | new K(new L(big==L.name.startsWith(''Big'')?v:0).sl' +
+      'ice(0,4))'#10'1221 !! TypeError: Cannot mix BigInt and other types, use explicit conversions | new K(new ' +
+      'L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'1222 !! TypeError: Cannot mix BigInt and other typ' +
+      'es, use explicit conversions | new K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'1223 !! T' +
+      'ypeError: Cannot mix BigInt and other types, use explicit conversions | new K(new L(big==L.name.startsWit' +
+      'h(''Big'')?v:0).slice(0,4))'#10'1224 !! TypeError: Cannot mix BigInt and other types, use explicit conver' +
+      'sions | new K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'1225 !! TypeError: Cannot mix Bi' +
+      'gInt and other types, use explicit conversions | new K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0' +
+      ',4))'#10'1226 !! TypeError: Cannot mix BigInt and other types, use explicit conversions | new K(new L(big' +
+      '==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'1227 !! TypeError: Cannot mix BigInt and other types, u' +
+      'se explicit conversions | new K(new L(big==L.name.startsWith(''Big'')?v:0).slice(0,4))'#10'1228 BigUint64' +
+      'Array[1,18446744073709551615,300,9223372036854775808]'#10'1229 BigUint64Array[1,18446744073709551615,300,' +
+      '9223372036854775808]'#10'1230 !! TypeError: Cannot mix BigInt and other types, use explicit conversions |' +
+      ' {let a=new K(8);a.set(new L(L==BigInt64Array?[1n,2n]:[1,2.5]),3);return a}'#10'1231 !! TypeError: Cannot' +
+      ' mix BigInt and other types, use explicit conversions | {let a=new K(8);a.set(new L(L==BigInt64Array?[1n,' +
+      '2n]:[1,2.5]),3);return a}'#10'1232 BigUint64Array[0,0,0,1,2,0,0,0]'#10'1233 BigUint64Array[0,1,300,922337' +
+      '2036854775808,18446744073709551615]'#10'1234 BigUint64Array[18446744073709551615,9223372036854775808,300,' +
+      '1,0]'#10'1235 BigUint64Array[18446744073709551615,9223372036854775808,300,1,0]'#10'1236 BigUint64Array[18' +
+      '446744073709551615,9223372036854775808,300,1,0]'#10'1237 0'#10'1238 undefined'#10'1239 BigUint64Array[9,9' +
+      '223372036854775808,300,1,0]'#10'1240 !! RangeError: Invalid typed array index | a.with(100,big?1n:1)'#10'1' +
+      '241 !! TypeError: Cannot convert 1 to a BigInt | a.with(0,big?1:1n)'#10'1242 BigUint64Array[9223372036854' +
+      '775808,300]'#10'1243 BigUint64Array[1,0]'#10'1244 BigUint64Array[9223372036854775808,300]'#10'1245 8'#10'1' +
+      '246 -1'#10'1247 -1'#10'1248 false'#10'1249 false'#10'1250 -1'#10'1251 false'#10'1252 -1'#10'1253 -1'#10'1' +
+      '254 3'#10'1255 BigUint64Array[18446744073709551615,18446744073709551615,18446744073709551615,184467440737' +
+      '09551615,0]'#10'1256 BigUint64Array[18446744073709551615,0,18446744073709551615,18446744073709551615,0]'#10 +
+      '1257 BigUint64Array[18446744073709551615,0,18446744073709551615,0,18446744073709551615]'#10'1258 18446744' +
+      '073709551615-0-18446744073709551615-0-18446744073709551615'#10'1259 18446744073709551615,0,18446744073709' +
+      '551615,0,18446744073709551615'#10'1260 18,446,744,073,709,551,615,0,18,446,744,073,709,551,615,0,18,446,7' +
+      '44,073,709,551,615'#10'1261 BigUint64Array[18446744073709551614,0,18446744073709551614,0,1844674407370955' +
+      '1614]'#10'1262 !! TypeError: Cannot convert 1 to a BigInt | a.map(x=>big?1:1n)'#10'1263 BigUint64Array[0,' +
+      '0]'#10'1264 true'#10'1265 false'#10'1266 18446744073709551615'#10'1267 0'#10'1268 18446744073709551615'#10 +
+      '1269 4'#10'1270 55340232221128654845'#10'1271 18446744073709551615,0,18446744073709551615,0,1844674407370' +
+      '9551615'#10'1272 !! TypeError: Reduce of empty array with no initial value | new K(0).reduce(x=>x)'#10'12' +
+      '73 !! TypeError: Reduce of empty array with no initial value | new K(0).reduceRight(x=>x)'#10'1274 0,1844' +
+      '6744073709551615;1,0;2,18446744073709551615;3,0;4,18446744073709551615'#10'1275 Array[0,1,2,3,4]'#10'1276' +
+      ' Array[18446744073709551615,0,18446744073709551615,0,18446744073709551615]'#10'1277 BigUint64Array'#10'12' +
+      '78 [object BigUint64Array]'#10'1279 !! TypeError: Do not know how to serialize a BigInt | JSON.stringify(' +
+      'a)'#10'1280 Array[5,40,0,8]'#10'1281 !! TypeError: 3 is not a function | a.map(3)'#10'1282 !! TypeError: ' +
+      'undefined is not a function | a.forEach()'#10'1283 !! TypeError: object is not a function | a.find({})'#10 +
+      '1284 !! TypeError: string "x" is not a function | a.reduce(''x'')'#10'1285 !! TypeError: The comparison f' +
+      'unction must be either a function or undefined: 3 | a.sort(3)'#10'1286 !! TypeError: The comparison funct' +
+      'ion must be either a function or undefined: null | a.toSorted(null)'#10'1287 !! TypeError: Cannot convert' +
+      ' 2 to a BigInt | a.set([1n,2],1)'#10'1288 !! RangeError: offset is out of bounds | a.set([],-1)'#10'1289 ' +
+      '!! RangeError: offset is out of bounds | a.set([1],100)'#10'1290 !! TypeError: Cannot convert undefined o' +
+      'r null to object | a.set(null)'#10'1291 undefined'#10'1292 !! RangeError: offset is out of bounds | a.set' +
+      '([],Infinity)'#10'1293 Array[S,S,S,S,BigUint64Array,BigUint64Array]'#10'1294 !! TypeError: Cannot mix Big' +
+      'Int and other types, use explicit conversions | {class S extends K{static get [Symbol.species](){return U' +
+      'int8Array}};let s=new S(4);return s.slice(1).constructor.name}'#10'1295 S'#10'1296 !! TypeError: Derived ' +
+      'TypedArray constructor created an array which was too small | {class S extends K{constructor(n){super(n==' +
+      '4?4:1)}};let s=new S(4);return s.slice(1).constructor.name}'#10'1297 !! TypeError: Method get %TypedArray' +
+      '%.prototype.buffer called on incompatible receiver [object Array] | f.call([],()=>1)'#10'1298 !! TypeErro' +
+      'r: Method get %TypedArray%.prototype.buffer called on incompatible receiver undefined | f.call(undefined)' +
+      #10'1299 !! TypeError: Method get %TypedArray%.prototype.buffer called on incompatible receiver #<DataView' +
+      '> | f.call(new DataView(new ArrayBuffer(1)))'#10'1300 !! TypeError: Method get TypedArray.prototype.byteL' +
+      'ength called on incompatible receiver [object Array] | f.call([],()=>1)'#10'1301 !! TypeError: Method get' +
+      ' TypedArray.prototype.byteLength called on incompatible receiver undefined | f.call(undefined)'#10'1302 !' +
+      '! TypeError: Method get TypedArray.prototype.byteLength called on incompatible receiver #<DataView> | f.c' +
+      'all(new DataView(new ArrayBuffer(1)))'#10'1303 !! TypeError: Method get TypedArray.prototype.byteOffset c' +
+      'alled on incompatible receiver [object Array] | f.call([],()=>1)'#10'1304 !! TypeError: Method get TypedA' +
+      'rray.prototype.byteOffset called on incompatible receiver undefined | f.call(undefined)'#10'1305 !! TypeE' +
+      'rror: Method get TypedArray.prototype.byteOffset called on incompatible receiver #<DataView> | f.call(new' +
+      ' DataView(new ArrayBuffer(1)))'#10'1306 !! TypeError: Method get TypedArray.prototype.length called on in' +
+      'compatible receiver [object Array] | f.call([],()=>1)'#10'1307 !! TypeError: Method get TypedArray.protot' +
+      'ype.length called on incompatible receiver undefined | f.call(undefined)'#10'1308 !! TypeError: Method ge' +
+      't TypedArray.prototype.length called on incompatible receiver #<DataView> | f.call(new DataView(new Array' +
+      'Buffer(1)))'#10'1309 !! TypeError: this is not a typed array. | f.call([],()=>1)'#10'1310 !! TypeError: t' +
+      'his is not a typed array. | f.call(undefined)'#10'1311 !! TypeError: this is not a typed array. | f.call(' +
+      'new DataView(new ArrayBuffer(1)))'#10'1312 !! TypeError: this is not a typed array. | f.call([],()=>1)'#10 +
+      '1313 !! TypeError: this is not a typed array. | f.call(undefined)'#10'1314 !! TypeError: this is not a ty' +
+      'ped array. | f.call(new DataView(new ArrayBuffer(1)))'#10'1315 !! TypeError: this is not a typed array. |' +
+      ' f.call([],()=>1)'#10'1316 !! TypeError: this is not a typed array. | f.call(undefined)'#10'1317 !! TypeE' +
+      'rror: this is not a typed array. | f.call(new DataView(new ArrayBuffer(1)))'#10'1318 !! TypeError: Method' +
+      ' %TypedArray%.prototype.at called on incompatible receiver [object Array] | f.call([],()=>1)'#10'1319 !! ' +
+      'TypeError: Method %TypedArray%.prototype.at called on incompatible receiver undefined | f.call(undefined)' +
+      #10'1320 !! TypeError: Method %TypedArray%.prototype.at called on incompatible receiver #<DataView> | f.ca' +
+      'll(new DataView(new ArrayBuffer(1)))'#10'1321 !! TypeError: this is not a typed array. | f.call([],()=>1)' +
+      #10'1322 !! TypeError: this is not a typed array. | f.call(undefined)'#10'1323 !! TypeError: this is not a' +
+      ' typed array. | f.call(new DataView(new ArrayBuffer(1)))'#10'1324 !! TypeError: this is not a typed array' +
+      '. | f.call([],()=>1)'#10'1325 !! TypeError: this is not a typed array. | f.call(undefined)'#10'1326 !! Ty' +
+      'peError: this is not a typed array. | f.call(new DataView(new ArrayBuffer(1)))'#10'1327 !! TypeError: thi' +
+      's is not a typed array. | f.call([],()=>1)'#10'1328 !! TypeError: this is not a typed array. | f.call(und' +
+      'efined)'#10'1329 !! TypeError: this is not a typed array. | f.call(new DataView(new ArrayBuffer(1)))'#10'1' +
+      '330 !! TypeError: this is not a typed array. | f.call([],()=>1)'#10'1331 !! TypeError: this is not a type' +
+      'd array. | f.call(undefined)'#10'1332 !! TypeError: this is not a typed array. | f.call(new DataView(new ' +
+      'ArrayBuffer(1)))'#10'1333 !! TypeError: this is not a typed array. | f.call([],()=>1)'#10'1334 !! TypeErr' +
+      'or: this is not a typed array. | f.call(undefined)'#10'1335 !! TypeError: this is not a typed array. | f.' +
+      'call(new DataView(new ArrayBuffer(1)))'#10'1336 !! TypeError: this is not a typed array. | f.call([],()=>' +
+      '1)'#10'1337 !! TypeError: this is not a typed array. | f.call(undefined)'#10'1338 !! TypeError: this is n' +
+      'ot a typed array. | f.call(new DataView(new ArrayBuffer(1)))'#10'1339 !! TypeError: this is not a typed a' +
+      'rray. | f.call([],()=>1)'#10'1340 !! TypeError: this is not a typed array. | f.call(undefined)'#10'1341 !' +
+      '! TypeError: this is not a typed array. | f.call(new DataView(new ArrayBuffer(1)))'#10'1342 !! TypeError:' +
+      ' this is not a typed array. | f.call([],()=>1)'#10'1343 !! TypeError: this is not a typed array. | f.call' +
+      '(undefined)'#10'1344 !! TypeError: this is not a typed array. | f.call(new DataView(new ArrayBuffer(1)))'#10 +
+      '1345 !! TypeError: this is not a typed array. | f.call([],()=>1)'#10'1346 !! TypeError: this is not a typ' +
+      'ed array. | f.call(undefined)'#10'1347 !! TypeError: this is not a typed array. | f.call(new DataView(new' +
+      ' ArrayBuffer(1)))'#10'1348 !! TypeError: this is not a typed array. | f.call([],()=>1)'#10'1349 !! TypeEr' +
+      'ror: this is not a typed array. | f.call(undefined)'#10'1350 !! TypeError: this is not a typed array. | f' +
+      '.call(new DataView(new ArrayBuffer(1)))'#10'1351 !! TypeError: this is not a typed array. | f.call([],()=' +
+      '>1)'#10'1352 !! TypeError: this is not a typed array. | f.call(undefined)'#10'1353 !! TypeError: this is ' +
+      'not a typed array. | f.call(new DataView(new ArrayBuffer(1)))'#10'1354 !! TypeError: Method %TypedArray%.' +
+      'prototype.join called on incompatible receiver [object Array] | f.call([],()=>1)'#10'1355 !! TypeError: M' +
+      'ethod %TypedArray%.prototype.join called on incompatible receiver undefined | f.call(undefined)'#10'1356 ' +
+      '!! TypeError: Method %TypedArray%.prototype.join called on incompatible receiver #<DataView> | f.call(new' +
+      ' DataView(new ArrayBuffer(1)))'#10'1357 !! TypeError: this is not a typed array. | f.call([],()=>1)'#10'1' +
+      '358 !! TypeError: this is not a typed array. | f.call(undefined)'#10'1359 !! TypeError: this is not a typ' +
+      'ed array. | f.call(new DataView(new ArrayBuffer(1)))'#10'1360 !! TypeError: this is not a typed array. | ' +
+      'f.call([],()=>1)'#10'1361 !! TypeError: this is not a typed array. | f.call(undefined)'#10'1362 !! TypeEr' +
+      'ror: this is not a typed array. | f.call(new DataView(new ArrayBuffer(1)))'#10'1363 !! TypeError: this is' +
+      ' not a typed array. | f.call([],()=>1)'#10'1364 !! TypeError: this is not a typed array. | f.call(undefin' +
+      'ed)'#10'1365 !! TypeError: this is not a typed array. | f.call(new DataView(new ArrayBuffer(1)))'#10'1366' +
+      ' !! TypeError: this is not a typed array. | f.call([],()=>1)'#10'1367 !! TypeError: this is not a typed a' +
+      'rray. | f.call(undefined)'#10'1368 !! TypeError: this is not a typed array. | f.call(new DataView(new Arr' +
+      'ayBuffer(1)))'#10'1369 !! TypeError: this is not a typed array. | f.call([],()=>1)'#10'1370 !! TypeError:' +
+      ' this is not a typed array. | f.call(undefined)'#10'1371 !! TypeError: this is not a typed array. | f.cal' +
+      'l(new DataView(new ArrayBuffer(1)))'#10'1372 !! TypeError: this is not a typed array. | f.call([],()=>1)'#10 +
+      '1373 !! TypeError: this is not a typed array. | f.call(undefined)'#10'1374 !! TypeError: this is not a ty' +
+      'ped array. | f.call(new DataView(new ArrayBuffer(1)))'#10'1375 !! TypeError: Method %TypedArray%.prototyp' +
+      'e.slice called on incompatible receiver [object Array] | f.call([],()=>1)'#10'1376 !! TypeError: Method %' +
+      'TypedArray%.prototype.slice called on incompatible receiver undefined | f.call(undefined)'#10'1377 !! Typ' +
+      'eError: Method %TypedArray%.prototype.slice called on incompatible receiver #<DataView> | f.call(new Data' +
+      'View(new ArrayBuffer(1)))'#10'1378 !! TypeError: this is not a typed array. | f.call([],()=>1)'#10'1379 !' +
+      '! TypeError: this is not a typed array. | f.call(undefined)'#10'1380 !! TypeError: this is not a typed ar' +
+      'ray. | f.call(new DataView(new ArrayBuffer(1)))'#10'1381 !! TypeError: Method %TypedArray%.prototype.sort' +
+      ' called on incompatible receiver [object Array] | f.call([],()=>1)'#10'1382 !! TypeError: Method %TypedAr' +
+      'ray%.prototype.sort called on incompatible receiver undefined | f.call(undefined)'#10'1383 !! TypeError: ' +
+      'Method %TypedArray%.prototype.sort called on incompatible receiver #<DataView> | f.call(new DataView(new ' +
+      'ArrayBuffer(1)))'#10'1384 !! TypeError: Method %TypedArray%.prototype.subarray called on incompatible rec' +
+      'eiver [object Array] | f.call([],()=>1)'#10'1385 !! TypeError: Method %TypedArray%.prototype.subarray cal' +
+      'led on incompatible receiver undefined | f.call(undefined)'#10'1386 !! TypeError: Method %TypedArray%.pro' +
+      'totype.subarray called on incompatible receiver #<DataView> | f.call(new DataView(new ArrayBuffer(1)))'#10 +
+      '1387 !! TypeError: Method %TypedArray%.prototype.toReversed called on incompatible receiver [object Array' +
+      '] | f.call([],()=>1)'#10'1388 !! TypeError: Method %TypedArray%.prototype.toReversed called on incompatib' +
+      'le receiver undefined | f.call(undefined)'#10'1389 !! TypeError: Method %TypedArray%.prototype.toReversed' +
+      ' called on incompatible receiver #<DataView> | f.call(new DataView(new ArrayBuffer(1)))'#10'1390 !! TypeE' +
+      'rror: Method %TypedArray%.prototype.toSorted called on incompatible receiver [object Array] | f.call([],(' +
+      ')=>1)'#10'1391 !! TypeError: Method %TypedArray%.prototype.toSorted called on incompatible receiver undef' +
+      'ined | f.call(undefined)'#10'1392 !! TypeError: Method %TypedArray%.prototype.toSorted called on incompat' +
+      'ible receiver #<DataView> | f.call(new DataView(new ArrayBuffer(1)))'#10'1393 !! TypeError: this is not a' +
+      ' typed array. | f.call([],()=>1)'#10'1394 !! TypeError: this is not a typed array. | f.call(undefined)'#10 +
+      '1395 !! TypeError: this is not a typed array. | f.call(new DataView(new ArrayBuffer(1)))'#10'1396 !! Type' +
+      'Error: Method %TypedArray%.prototype.toLocaleString called on incompatible receiver [object Array] | f.ca' +
+      'll([],()=>1)'#10'1397 !! TypeError: Method %TypedArray%.prototype.toLocaleString called on incompatible r' +
+      'eceiver undefined | f.call(undefined)'#10'1398 !! TypeError: Method %TypedArray%.prototype.toLocaleString' +
+      ' called on incompatible receiver #<DataView> | f.call(new DataView(new ArrayBuffer(1)))'#10'1399 undefine' +
+      'd'#10'1400 undefined'#10'1401 undefined'#10'1402 !! TypeError: this is not a typed array. | f.call([],()=' +
+      '>1)'#10'1403 !! TypeError: this is not a typed array. | f.call(undefined)'#10'1404 !! TypeError: this is ' +
+      'not a typed array. | f.call(new DataView(new ArrayBuffer(1)))'#10'1405 !! TypeError: Abstract class Typed' +
+      'Array not directly constructable | TA()'#10'1406 !! TypeError: Abstract class TypedArray not directly con' +
+      'structable | new TA()'#10'1407 !! TypeError: Abstract class TypedArray not directly constructable | TA.fr' +
+      'om([1])'#10'1408 !! TypeError: Abstract class TypedArray not directly constructable | TA.of(1)'#10'1409 !' +
+      '! TypeError: Method %TypedArray%.of called on incompatible receiver [object Array] | TA.of.call(Array,1)'#10 +
+      '1410 !! TypeError: Method %TypedArray%.from called on incompatible receiver [object Number] | TA.from.cal' +
+      'l(Object,[1])'#10'1411 !! TypeError: Derived TypedArray constructor created an array which was too small ' +
+      '| TA.of.call(function(){return new Uint8Array(1)},1,2)'#10'1412 [object ArrayBuffer]'#10'1413 0'#10'1414 ' +
+      '0'#10'1415 0'#10'1416 !! TypeError: Cannot perform %TypedArray%.prototype.entries on a detached or out-of' +
+      '-bounds ArrayBuffer | f.call(d,()=>1)'#10'1417 !! TypeError: Cannot perform %TypedArray%.prototype.keys o' +
+      'n a detached ArrayBuffer | f.call(d,()=>1)'#10'1418 !! TypeError: Cannot perform %TypedArray%.prototype.v' +
+      'alues on a detached or out-of-bounds ArrayBuffer | f.call(d,()=>1)'#10'1419 !! TypeError: Cannot perform ' +
+      '%TypedArray%.prototype.at on a detached or out-of-bounds ArrayBuffer | f.call(d,()=>1)'#10'1420 !! TypeEr' +
+      'ror: Cannot perform %TypedArray%.prototype.copyWithin on a detached or out-of-bounds ArrayBuffer | f.call' +
+      '(d,()=>1)'#10'1421 !! TypeError: Cannot perform %TypedArray%.prototype.every on a detached or out-of-boun' +
+      'ds ArrayBuffer | f.call(d,()=>1)'#10'1422 !! TypeError: Cannot perform %TypedArray%.prototype.fill on a d' +
+      'etached or out-of-bounds ArrayBuffer | f.call(d,()=>1)'#10'1423 !! TypeError: Cannot perform %TypedArray%' +
+      '.prototype.filter on a detached or out-of-bounds ArrayBuffer | f.call(d,()=>1)'#10'1424 !! TypeError: Can' +
+      'not perform %TypedArray%.prototype.find on a detached or out-of-bounds ArrayBuffer | f.call(d,()=>1)'#10'1' +
+      '425 !! TypeError: Cannot perform %TypedArray%.prototype.findIndex on a detached or out-of-bounds ArrayBuf' +
+      'fer | f.call(d,()=>1)'#10'1426 !! TypeError: Cannot perform %TypedArray%.prototype.findLast on a detached' +
+      ' or out-of-bounds ArrayBuffer | f.call(d,()=>1)'#10'1427 !! TypeError: Cannot perform %TypedArray%.protot' +
+      'ype.findIndexLast on a detached or out-of-bounds ArrayBuffer | f.call(d,()=>1)'#10'1428 !! TypeError: Can' +
+      'not perform %TypedArray%.prototype.forEach on a detached or out-of-bounds ArrayBuffer | f.call(d,()=>1)'#10 +
+      '1429 !! TypeError: Cannot perform %TypedArray%.prototype.includes on a detached or out-of-bounds ArrayBuf' +
+      'fer | f.call(d,()=>1)'#10'1430 !! TypeError: Cannot perform %TypedArray%.prototype.indexOf on a detached ' +
+      'or out-of-bounds ArrayBuffer | f.call(d,()=>1)'#10'1431 !! TypeError: Cannot perform %TypedArray%.prototy' +
+      'pe.join on a detached or out-of-bounds ArrayBuffer | f.call(d,()=>1)'#10'1432 !! TypeError: Cannot perfor' +
+      'm %TypedArray%.prototype.lastIndexOf on a detached or out-of-bounds ArrayBuffer | f.call(d,()=>1)'#10'143' +
+      '3 !! TypeError: Cannot perform %TypedArray%.prototype.map on a detached or out-of-bounds ArrayBuffer | f.' +
+      'call(d,()=>1)'#10'1434 !! TypeError: Cannot perform %TypedArray%.prototype.reverse on a detached or out-o' +
+      'f-bounds ArrayBuffer | f.call(d,()=>1)'#10'1435 !! TypeError: Cannot perform %TypedArray%.prototype.reduc' +
+      'e on a detached ArrayBuffer | f.call(d,()=>1)'#10'1436 !! TypeError: Cannot perform %TypedArray%.prototyp' +
+      'e.reduceRight on a detached or out-of-bounds ArrayBuffer | f.call(d,()=>1)'#10'1437 !! TypeError: Cannot ' +
+      'perform %TypedArray%.prototype.set on a detached or out-of-bounds ArrayBuffer | f.call(d,()=>1)'#10'1438 ' +
+      '!! TypeError: Cannot perform %TypedArray%.prototype.slice on a detached or out-of-bounds ArrayBuffer | f.' +
+      'call(d,()=>1)'#10'1439 !! TypeError: Cannot perform %TypedArray%.prototype.some on a detached or out-of-b' +
+      'ounds ArrayBuffer | f.call(d,()=>1)'#10'1440 !! TypeError: Cannot perform %TypedArray%.prototype.sort on ' +
+      'a detached or out-of-bounds ArrayBuffer | f.call(d,()=>1)'#10'1441 !! TypeError: Cannot perform Construct' +
+      ' on a detached ArrayBuffer | f.call(d,()=>1)'#10'1442 !! TypeError: Cannot perform %TypedArray%.prototype' +
+      '.toReversed on a detached or out-of-bounds ArrayBuffer | f.call(d,()=>1)'#10'1443 !! TypeError: Cannot pe' +
+      'rform %TypedArray%.prototype.toSorted on a detached or out-of-bounds ArrayBuffer | f.call(d,()=>1)'#10'14' +
+      '44 !! TypeError: Cannot perform %TypedArray%.prototype.with on a detached or out-of-bounds ArrayBuffer | ' +
+      'f.call(d,()=>1)'#10'1445 !! TypeError: Cannot perform %TypedArray%.prototype.toLocaleString on a detached' +
+      ' or out-of-bounds ArrayBuffer | f.call(d,()=>1)'#10'1446 !! TypeError: Cannot perform %TypedArray%.protot' +
+      'ype.join on a detached or out-of-bounds ArrayBuffer | f.call(d,()=>1)'#10'1447 Uint8Array'#10'1448 !! Typ' +
+      'eError: Cannot perform %TypedArray%.prototype.values on a detached or out-of-bounds ArrayBuffer | f.call(' +
+      'd,()=>1)'#10'1449 undefined'#10'1450 1'#10'1451 Array[]'#10'1452 !! TypeError: Cannot perform Construct o' +
+      'n a detached or out-of-bounds ArrayBuffer | new Uint8Array(d)'#10'1453 !! TypeError: Cannot perform Const' +
+      'ruct on a detached ArrayBuffer | new Uint8Array(d.buffer)'#10'1454 !! TypeError: Cannot perform %TypedArr' +
+      'ay%.prototype.set on a detached or out-of-bounds ArrayBuffer | new Uint8Array(2).set(d)'#10'1455 !! TypeE' +
+      'rror: Cannot perform %TypedArray%.prototype.values on a detached or out-of-bounds ArrayBuffer | [...d]'#10 +
+      '1456 false'#10'1457 Uint8Array[0,1,2,3]'#10'1458 Array[0,0,,]'#10'1459 !! TypeError: Cannot perform %Type' +
+      'dArray%.prototype.fill on a detached ArrayBuffer | {let a=new Uint8Array(4);return a.fill({valueOf(){a.bu' +
+      'ffer.transfer();return 1}})}'#10'1460 !! TypeError: Cannot perform %TypedArray%.prototype.copyWithin on a' +
+      ' detached ArrayBuffer | {let a=new Uint8Array(4);return a.copyWithin(1,{valueOf(){a.buffer.transfer();ret' +
+      'urn 0}})}'#10'1461 true'#10'1462 -1'#10'1463 -1'#10'1464 ---'#10'1465 !! TypeError: Cannot perform %Typed' +
+      'Array%.prototype.slice on a detached or out-of-bounds ArrayBuffer | {let a=new Uint8Array(4);return a.sli' +
+      'ce({valueOf(){a.buffer.transfer();return 0}})}'#10'1466 !! TypeError: Cannot perform Construct on a detac' +
+      'hed ArrayBuffer | {let a=new Uint8Array(4);return a.subarray({valueOf(){a.buffer.transfer();return 0}})}'#10 +
+      '1467 !! TypeError: Cannot perform %TypedArray%.prototype.join on a detached or out-of-bounds ArrayBuffer ' +
+      '| {let a=new Uint8Array(4);return a.sort((x,y)=>{if(a.length)a.buffer.transfer();return 0})}'#10'1468 !! ' +
+      'RangeError: Invalid typed array index | {let a=new Uint8Array(4);return a.with(0,{valueOf(){a.buffer.tran' +
+      'sfer();return 0}})}'#10'1469 undefined'#10'1470 undefined'#10'1471 Array[8,16,true,|,1,2,3,4,5,6,7,8,|,5,' +
+      '6,7,8,|,4,2,4,3,|,4,8]'#10'1472 Array[16,16,true,|,1,2,3,4,5,6,7,8,0,0,0,0,0,0,0,0,|,5,6,7,8,0,0,0,0,0,0,' +
+      '0,0,|,4,2,4,3,|,8,16]'#10'1473 Array[5,16,true,|,1,2,3,4,5,|,5,|,0,0,0,,|,2,4]'#10'1474 Array[3,0,0,0,0,,' +
+      '1]'#10'1475 !! TypeError: Cannot perform %TypedArray%.prototype.values on a detached or out-of-bounds Arr' +
+      'ayBuffer | [...tail]'#10'1476 !! TypeError: Cannot perform %TypedArray%.prototype.fill on a detached or o' +
+      'ut-of-bounds ArrayBuffer | tail.fill(1)'#10'1477 !! TypeError: Cannot perform %TypedArray%.prototype.at o' +
+      'n a detached or out-of-bounds ArrayBuffer | fix.at(0)'#10'1478 !! TypeError: Cannot perform %TypedArray%.' +
+      'prototype.copyWithin on a detached or out-of-bounds ArrayBuffer | fix.copyWithin(0,1)'#10'1479 Array[9,16' +
+      ',true,|,1,2,3,0,0,0,0,0,0,|,0,0,0,0,0,|,4,2,4,3,|,4,8]'#10'1480 !! RangeError: ArrayBuffer.prototype.resi' +
+      'ze: Invalid length parameter | b.resize(17)'#10'1481 !! RangeError: ArrayBuffer.prototype.resize: Invalid' +
+      ' length parameter | b.resize(-1)'#10'1482 undefined'#10'1483 Array[0,16,true,|,|,-,|,0,0,0,,|,0,0]'#10'14' +
+      '84 6'#10'1485 Uint8Array[0,0,0,0,0,0,0,0]'#10'1486 Uint8Array[0,7,7,7]'#10'1487 Uint8Array[7,7]'#10'1488 ' +
+      '!! TypeError: Cannot perform %TypedArray%.prototype.fill out-of-bounds of the ArrayBuffer | fix.fill(7,{v' +
+      'alueOf(){b.resize(4);return 1}})'#10'1489 Uint8Array[7,7,0,0,0,0,1,0]'#10'1490 !! RangeError: Invalid typ' +
+      'ed array index | all.with(6,{valueOf(){b.resize(6);return 1}})'#10'1491 !! TypeError: Cannot freeze | {''' +
+      'use strict'';Object.freeze(all)}'#10'1492 !! TypeError: Cannot seal array buffer views with elements | Ob' +
+      'ject.seal(new Uint8Array(3))'#10'1493 false'#10'true'#10'TypeError: Cannot perform ArrayBuffer.prototype.' +
+      'transfer on a detached ArrayBuffer'#10'true'#10'true'#10'TypeError: Cannot perform %TypedArray%.prototype' +
+      '.map on a detached or out-of-bounds ArrayBuffer'#10'0'#10'0'#10));

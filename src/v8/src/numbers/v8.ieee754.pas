@@ -438,6 +438,9 @@ var
 begin
   if Abs(X) < 1e-20 then
     Exit(X);
+  { 1 more makes no difference }
+  if X > 1e30 then
+    Exit(Log(X));
   if IsSpecialLog(X + 1, Result) then
     Exit;
   Value := Sum(1, X);

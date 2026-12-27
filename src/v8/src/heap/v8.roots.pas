@@ -18,7 +18,7 @@ type
     yAsyncDispose, yAsyncIterator, yDispose, yHasInstance, yIsConcatSpreadable, yIterator, yMatch, yMatchAll, yReplace,
     ySearch, ySpecies, ySplit, yToPrimitive, yToStringTag, yUnscopables,
     { and those that they cannot }
-    yClassFields, yClassPositions, yHomeObject, yErrorStack, yErrorMessage, yErrorMessageObject, yDetailedStackTrace,
+    yClassFields, yClassPositions, yHomeObject, yErrorStack, yErrorMessage, yErrorMessageObject, yCallSiteInfo,
       yFrozen, ySealed,
     yNormalized, yNonextensible, yTemplateRaw, yPromiseHandledBy, yPromiseForwarding,
     yBrand, yIntlFallback);
@@ -191,6 +191,12 @@ end;
 
 { --- the beginning --- }
 
+{ the usual one, without a sign, which Intel's processors give theirs }
+function QuietNaN: Double;
+begin
+  PQWord(@Result)^ := QWord($7FF8000000000000);
+end;
+
 procedure InitializeRoots;
 
   { Size 0: not the same for all }
@@ -336,7 +342,7 @@ begin
     C := WideChar(I);
     SingleCharacters[I] := InternalizeTwoByte(@C, 1);
   end;
-  NaNValue := NewHeapNumber(NaN);
+  NaNValue := NewHeapNumber(QuietNaN);
   MinusZeroValue := NewHeapNumber(-0.0);
   InfinityValue := NewHeapNumber(Infinity);
   MinusInfinityValue := NewHeapNumber(NegInfinity);

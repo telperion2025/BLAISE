@@ -8,7 +8,7 @@ It is reached when at least 95% of the Test262 cases that V8 passes with its com
 | Compiling to V8's bytecode | done. `tools/bytecode.py` compares it with V8 |
 | Values, objects and garbage collection | done |
 | Running the bytecode | done, but for modules and `using` |
-| Built-in objects | Object, Function, Error, Array, Number, Boolean, BigInt, Symbol, String, Math, Reflect, Proxy, JSON, RegExp, Map, Set, the weak ones, Iterator, Promise and all that is asynchronous are done. To come: ArrayBuffer and typed arrays, Atomics, Date, DisposableStack, ShadowRealm, Temporal, Intl |
+| Built-in objects | Object, Function, Error, Array, Number, Boolean, BigInt, Symbol, String, Math, Reflect, Proxy, JSON, RegExp, Map, Set, the weak ones, Iterator, Promise and all that is asynchronous, ArrayBuffer and typed arrays, Atomics, Date are done. To come: DisposableStack, ShadowRealm, Temporal, Intl |
 
 ## How it is compared
 
@@ -20,6 +20,8 @@ A program of V8, `d8`, with its own checks compiled in prints what it makes of a
 
 - `tests/d8.pas` runs scripts as V8's d8 does, and has its `print`, `load`, `read`, `quit`, `setTimeout`, `gc` and `performance.now`.
 - `tools/scripts.py` runs the scripts in `tests/js/` in V8's d8 and makes `tests/scripts_data.inc` from what they print. The unit test `tests/scripts_unittest.pas` runs them here, on every system, and wants to see the same.
+
+- `tools/mjsunit.py` runs V8's own tests of scripts, `test/mjsunit`, with `tests/d8.pas`. Of the 7,263 that pass in V8 without its compilers and need no WebAssembly and no threads, 6,362 pass here. Of the rest about 220 need modules, and more than 200 ask about things inside V8 that are not here, such as its protectors.
 
 Of the 11,633 scripts all but 9 give exactly the same. What is left:
 
@@ -42,4 +44,5 @@ The bytecode of all of these scripts is the same as V8's, but for the five that 
 - **Built-in functions** are written in Pascal by hand. V8 writes them in Torque and in a kind of assembler. Quick ways for common cases are only there where they matter.
 - **Regular expressions.** The parser is V8's. What makes instructions from the tree and runs them is written for BLAISE, and much smaller: V8 makes a graph first, which serves its machine code. Two errors of V8 are not repeated, `src/v8/src/regexp/v8.regexp_parser.pas` says which.
 - **Unicode.** The properties of characters come from tables of our own, made from Unicode's data by `tools/icutables.pas`.
+- **Time zones.** `tools/timezones.py` makes a table of them from the files of ICU that `tools/icu.sh` fetches.
 - **No threads**, as GIOCONDA has none: collecting garbage happens on the main thread, and so does all else.

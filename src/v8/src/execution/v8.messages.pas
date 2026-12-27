@@ -11,20 +11,9 @@ interface
 uses
   v8.objects, v8.isolate, v8.message_template;
 
-const
-  { the values of one function in the list that CaptureStack gives }
-  kSiteFunction = 0;
-  kSiteReceiver = 1;
-  { a small number }
-  kSiteOffset = 2;
-  { bits }
-  kSiteFlags = 3;
-  kSiteSize = 4;
-  kSiteIsConstruct = 1;
-  kSiteIsAsync = 2;
-
 var
-  { of the interpreter: a FIXED_ARRAY of the functions that run, the innermost first. If SkipUntil is a function, they
+  { of the interpreter: a FIXED_ARRAY of the functions that run, the innermost first, with the values that
+    v8.call_site_info describes. If SkipUntil is a function, they
     begin behind it }
   CaptureStack: function(SkipUntil: TTagged; Limit: LongInt): TTagged;
   AllowNativesSyntax: Boolean;
@@ -43,12 +32,20 @@ function NewError(Kind: TErrorKind; Template: TMessageTemplate; A: TTagged = kNo
 function ConstructError(Constructor_, NewTarget, Message, Options: TTagged): TTagged;
 procedure CaptureErrorStack(Error, SkipUntil: TTagged);
 function GetErrorStack(Error: TTagged): TTagged;
-function ErrorToString(V: TTagged): TTagged;
+{ PrefersOriginal: the message that it had when it was made }
+function ErrorToString(V: TTagged; PrefersOriginal: Boolean = False): TTagged;
 function IsErrorObject(V: TTagged): Boolean; inline;
 procedure ThrowSyntaxErrorAt(Script: TTagged; Start, Stop: LongInt; Template: TMessageTemplate; A, B, C: TTagged);
 
 { what stands in a message for a value that is not what it should be }
 function DescribeValue(V: TTagged): TTagged;
+{ these name what was called or looked at as the script does, if a script did it }
+procedure ThrowCalledNonCallable(V: TTagged);
+procedure ThrowNotConstructor(V: TTagged);
+procedure ThrowNotIterable(V: TTagged);
+procedure ThrowSpreadArgError(Template: TMessageTemplate; V: TTagged);
+{ a property of undefined or null. Name is 0 if all of them were wanted }
+procedure ThrowLoadFromNullish(V, Name: TTagged);
 { of apply, for what is no function }
 procedure ThrowTargetNonFunction(Method: PAnsiChar; V: TTagged);
 
@@ -62,16 +59,15 @@ function PositionOfOffset(Shared_: TTagged; Offset: LongInt): LongInt;
 { where an exception came from, and where that ends }
 function ErrorLocation(Error: TTagged; out Script: TTagged; out Position, Stop: LongInt): Boolean;
 function FunctionSource(Function_: TTagged): TTagged;
-function DebugNameOf(Shared_: TTagged): TTagged;
 
 procedure InitializeMessages;
 
 implementation
 
 uses
-  v8.bytecode_array_writer, v8.compiler, v8.contexts, v8.dictionary, v8.execution, v8.globals, v8.js_objects, v8.map,
-    v8.object_,
-  v8.roots, v8.string_, v8.bigint;
+  v8.bigint, v8.bytecode_array_writer, v8.call_printer, v8.call_site_info, v8.compiler, v8.contexts, v8.dictionary,
+    v8.elements_kind,
+  v8.execution, v8.frames, v8.globals, v8.js_objects, v8.map, v8.object_, v8.roots, v8.string_;
 
 { --- texts --- }
 
@@ -190,7 +186,7 @@ begin
   begin
     F := DataProperty(V, Str[sName]);
     if F = UndefinedValue then
-      F := Str[sError]
+      F := AsciiString('Error')
     else
       F := NoSideEffectsToString(F);
     Tag := DataProperty(V, Str[sMessage]);
@@ -217,6 +213,9 @@ begin
       TInstanceType.JS_ARGUMENTS_OBJECT: Tag := AsciiString('Arguments');
       TInstanceType.JS_DATE: Tag := AsciiString('Date');
       TInstanceType.JS_REG_EXP: Tag := AsciiString('RegExp');
+      TInstanceType.JS_TYPED_ARRAY:
+        Tag := FunctionName(Native(TNativeSlot(Ord(TNativeSlot.sUint8Array) + Ord(MapOf(V).ElementsKind) -
+          Ord(TElementsKind.UINT8_ELEMENTS))));
       TInstanceType.JS_PRIMITIVE_WRAPPER:
         if IsNumber(PJSPrimitiveWrapper(At(V)).Value) then
           Tag := AsciiString('Number')
@@ -338,12 +337,15 @@ var
 begin
   Limit := DataProperty(Native(TNativeSlot.sErrorFunction), Str[sStackTraceLimit]);
   if not IsNumber(Limit) then
+  begin
+    SetOwnProperty(Error, KeyOfName(Sym[yErrorStack]), UndefinedValue, kDontEnum);
     Exit;
+  end;
   Count := NumberValue(Limit);
   if not (Count >= 0) then
     Count := 0;
-  if Count > 200 then
-    Count := 200;
+  if Count > High(LongInt) then
+    Count := High(LongInt);
   SetOwnProperty(Error, KeyOfName(Sym[yErrorStack]), CaptureStack(SkipUntil, Trunc(Count)), kDontEnum);
 end;
 
@@ -386,7 +388,121 @@ begin
   Throw(Error);
 end;
 
-function ErrorText(V: TTagged; PrefersOriginal: Boolean): TTagged;
+{ --- errors about what a script calls --- }
+
+{ where the script is that made the mistake. False if a function of Pascal did it }
+function FindSite(IsAboutSpread: Boolean; out Shared_: TTagged; out Position: LongInt; out Site: TCallSite): Boolean;
+var
+  Frame: TFrameIterator;
+begin
+  Frame.Init;
+  FillChar(Site, SizeOf(Site), 0);
+  Site.ErrorPosition := -1;
+  Position := -1;
+  if Frame.IsDone or (Frame.Base = nil) then
+    Exit(False);
+  Shared_ := JSFunction(Frame.Function_).Shared;
+  Position := PositionOfOffset(Shared_, Frame.Offset);
+  Result := (Position >= 0) and FindCallSite(Shared_, Position, IsAboutSpread, Site);
+end;
+
+function SiteText(const Site: TCallSite; V: TTagged): TTagged;
+begin
+  if (Site.Text = 0) or (Site.Text = EmptyString) then
+    Result := DescribeValue(V)
+  else
+    Result := Site.Text;
+end;
+
+procedure ThrowCalledNonCallable(V: TTagged);
+const
+  kTemplates: array[TErrorHint] of TMessageTemplate = (TMessageTemplate.kCalledNonCallable,
+    TMessageTemplate.kNotIterable, TMessageTemplate.kNotAsyncIterable, TMessageTemplate.kNotCallableOrIterable,
+    TMessageTemplate.kNotCallableOrAsyncIterable);
+var
+  Site: TCallSite;
+  Shared_: TTagged;
+  Position: LongInt;
+begin
+  FindSite(False, Shared_, Position, Site);
+  ThrowTypeError(kTemplates[Site.Hint], SiteText(Site, V));
+end;
+
+procedure ThrowNotConstructor(V: TTagged);
+var
+  Site: TCallSite;
+  Shared_: TTagged;
+  Position: LongInt;
+begin
+  FindSite(False, Shared_, Position, Site);
+  ThrowTypeError(TMessageTemplate.kNotConstructor, SiteText(Site, V));
+end;
+
+procedure ThrowNotIterable(V: TTagged);
+const
+  kTemplates: array[TErrorHint] of TMessageTemplate = (TMessageTemplate.kNotIterableNoSymbolLoad,
+    TMessageTemplate.kNotIterable, TMessageTemplate.kNotAsyncIterable, TMessageTemplate.kNotCallableOrIterable,
+    TMessageTemplate.kNotCallableOrAsyncIterable);
+var
+  Site: TCallSite;
+  Shared_: TTagged;
+  Position: LongInt;
+begin
+  FindSite(False, Shared_, Position, Site);
+  ThrowTypeError(kTemplates[Site.Hint], SiteText(Site, V), Sym[yIterator]);
+end;
+
+{ Position is where the message points, or -1 if that is where the script is }
+procedure ThrowTypeErrorAt(Shared_: TTagged; Position: LongInt; Template: TMessageTemplate; A, B, C: TTagged);
+var
+  Error: TTagged;
+begin
+  if Position < 0 then
+    ThrowTypeError(Template, A, B, C);
+  Error := NewError(TErrorKind.kTypeError, Template, A, B, C);
+  SetOwnProperty(Error, KeyOfName(Sym[yErrorMessageObject]), NewArrayOf([PSharedFunctionInfo(At(Shared_)).Script,
+    Smi(Position), Smi(Position + 1)]), kDontEnum);
+  Throw(Error);
+end;
+
+procedure ThrowSpreadArgError(Template: TMessageTemplate; V: TTagged);
+var
+  Site: TCallSite;
+  Shared_: TTagged;
+  Position: LongInt;
+begin
+  FindSite(True, Shared_, Position, Site);
+  ThrowTypeErrorAt(Shared_, Site.ErrorPosition, Template, SiteText(Site, V), V, kNoArgument);
+end;
+
+procedure ThrowLoadFromNullish(V, Name: TTagged);
+var
+  Site: TCallSite;
+  Shared_, Property_: TTagged;
+  Position: LongInt;
+begin
+  FindSite(False, Shared_, Position, Site);
+  if Site.IsDestructuring then
+  begin
+    Property_ := Name;
+    Position := -1;
+    if (Name = 0) and (Site.PropertyName <> 0) then
+    begin
+      Property_ := Site.PropertyName;
+      Position := Site.PropertyPosition;
+    end;
+    if Property_ = 0 then
+      ThrowTypeErrorAt(Shared_, Site.ValuePosition, TMessageTemplate.kNonCoercible, SiteText(Site, V), V, kNoArgument);
+    ThrowTypeErrorAt(Shared_, Position, TMessageTemplate.kNonCoercibleWithProperty, Property_, SiteText(Site, V), V);
+  end;
+  if Name = 0 then
+    ThrowTypeError(TMessageTemplate.kNonObjectPropertyLoad, V);
+  if Name = Sym[yIterator] then
+    ThrowNotIterable(V);
+  ThrowTypeError(TMessageTemplate.kNonObjectPropertyLoadWithProperty, V, Name);
+end;
+
+function ErrorToString(V: TTagged; PrefersOriginal: Boolean): TTagged;
 var
   Name, Message: TTagged;
   P: TOwnProperty;
@@ -395,7 +511,7 @@ begin
     ThrowTypeError(TMessageTemplate.kIncompatibleMethodReceiver, AsciiString('Error.prototype.toString'), V);
   Name := GetProperty(V, Str[sName]);
   if Name = UndefinedValue then
-    Name := Str[sError]
+    Name := AsciiString('Error')
   else
     Name := ToString(Name);
   if PrefersOriginal and GetOwn(V, KeyOfName(Sym[yErrorMessage]), P) then
@@ -409,238 +525,16 @@ begin
   Result := JoinErrorText(Name, Message);
 end;
 
-function ErrorToString(V: TTagged): TTagged;
-begin
-  Result := ErrorText(V, False);
-end;
-
-{ --- the stack as a text --- }
-
-procedure AddNumber(var B: TStringBuilder; Value: LongInt);
-begin
-  B.AddString(NumberToString(Smi(Value)));
-end;
-
-procedure AddLocation(var B: TStringBuilder; Shared_: TTagged; Offset: LongInt);
-var
-  Script, Name: TTagged;
-  Position, Line, Column: LongInt;
-  P: PScript;
-begin
-  Script := PSharedFunctionInfo(At(Shared_)).Script;
-  if Script = 0 then
-  begin
-    B.AddAscii('<anonymous>');
-    Exit;
-  end;
-  P := At(Script);
-  Name := P.SourceUrl;
-  if not IsString(Name) then
-    Name := P.Name;
-  if not IsString(Name) and (P.EvalFromShared <> 0) then
-  begin
-    B.AddAscii('eval at ');
-    if StringLength(DebugNameOf(P.EvalFromShared)) > 0 then
-      B.AddString(DebugNameOf(P.EvalFromShared))
-    else
-      B.AddAscii('<anonymous>');
-    B.AddAscii(' (');
-    AddLocation(B, P.EvalFromShared, -SmiValue(P.EvalFromPosition) - 1);
-    B.AddAscii('), ');
-  end;
-  if IsString(Name) and (StringLength(Name) > 0) then
-    B.AddString(Name)
-  else
-    B.AddAscii('<anonymous>');
-  { below 0 it is a position }
-  if Offset < 0 then
-    Position := -Offset - 1
-  else
-    Position := PositionOfOffset(Shared_, Offset);
-  if Position < 0 then
-    Exit;
-  PositionInScript(Script, Position, Line, Column);
-  B.AddAscii(':');
-  AddNumber(B, Line + 1);
-  B.AddAscii(':');
-  AddNumber(B, Column + 1);
-end;
-
-function ConstructorNameOf(V: TTagged): TTagged;
-begin
-  if IsJSFunction(V) then
-  begin
-    Result := FunctionName(V);
-    if StringLength(Result) > 0 then
-      Exit;
-  end;
-  Result := DataProperty(V, Str[sConstructor]);
-  if IsReceiver(Result) and IsJSFunction(Result) then
-    Result := FunctionName(Result)
-  else
-    Result := EmptyString;
-  if StringLength(Result) = 0 then
-    Result := AsciiString('Object');
-end;
-
-{ the name under which the function is found in the object, or undefined }
-function MethodNameOf(V, F, Name: TTagged): TTagged;
-var
-  Holder, Keys: TTagged;
-  P: TOwnProperty;
-  I: LongInt;
-begin
-  if (StringLength(Name) > 0) and (DataProperty(V, Internalize(Name)) = F) then
-    Exit(Name);
-  Result := UndefinedValue;
-  Holder := V;
-  while (Holder <> NullValue) and (TypeOf(Holder) <> TInstanceType.JS_PROXY) do
-  begin
-    Keys := OwnPropertyKeys(Holder, [TKeyFilter.kStrings]);
-    for I := 0 to FixedArray(Keys).Length - 1 do
-      if GetOwn(Holder, ToPropertyKey(FixedArray(Keys).Items[I]), P) and (P.Kind = TPropertyKind.kData) and
-        (P.Value = F) then
-      begin
-        { with two names it is not known which one it was }
-        if Result <> UndefinedValue then
-          Exit(UndefinedValue);
-        Result := FixedArray(Keys).Items[I];
-      end;
-    Holder := MapOf(Holder).Prototype;
-  end;
-end;
-
-function EndsWithMethodName(Name, Method: TTagged): Boolean;
-var
-  A, B: TChars;
-  Start: LongInt;
-begin
-  A := Chars(Name);
-  B := Chars(Method);
-  Start := A.Length - B.Length;
-  Result := (Start >= 0) and CharsEqual(A, Start, B, 0, B.Length) and ((Start = 0) or
-    (CharAt(A, Start - 1) = Ord('.')) or (CharAt(A, Start - 1) = Ord(' ')));
-end;
-
-procedure AddSite(var B: TStringBuilder; Items: PTagged);
-var
-  F, Shared_, Receiver, Name, Holder, Method: TTagged;
-  Flags: LongInt;
-  HasName, IsMethod: Boolean;
-begin
-  F := Items[kSiteFunction];
-  Shared_ := JSFunction(F).Shared;
-  Receiver := Items[kSiteReceiver];
-  Flags := SmiValue(Items[kSiteFlags]);
-  if TSharedFlag.kIsEval in PSharedFunctionInfo(At(Shared_)).Flags then
-    Name := Str[sEval]
-  else
-    Name := DebugNameOf(Shared_);
-  HasName := StringLength(Name) > 0;
-  if Flags and kSiteIsAsync <> 0 then
-    B.AddAscii('async ');
-  IsMethod := (Flags and (kSiteIsConstruct or kSiteIsAsync) = 0) and (Receiver <> TheHoleValue) and
-    not IsNullOrUndefined(Receiver) and not HasType(Receiver, TInstanceType.JS_GLOBAL_PROXY);
-  if Flags and kSiteIsConstruct <> 0 then
-  begin
-    B.AddAscii('new ');
-    if not HasName then
-      B.AddAscii('<anonymous>')
-    else
-      B.AddString(Name);
-  end
-  else if IsMethod then
-  begin
-    if not IsReceiver(Receiver) then
-      Receiver := ToObject(Receiver);
-    if HasType(Receiver, TInstanceType.JS_PROXY) then
-      Holder := AsciiString('Proxy')
-    else
-    begin
-      Holder := EmptyString;
-      if HasType(Receiver, TInstanceType.JS_FUNCTION) then
-        Holder := FunctionName(Receiver);
-      if StringLength(Holder) = 0 then
-        Holder := ConstructorNameOf(Receiver);
-    end;
-    Method := MethodNameOf(Receiver, F, Name);
-    if HasName then
-    begin
-      if not StringEquals(Holder, Name) and (FindString(Chars(Name), Chars(Str[sDot]), 0) < 0) and
-        (FindString(Chars(Name), Chars(SingleCharacters[32]), 0) < 0) then
-      begin
-        B.AddString(Holder);
-        B.AddAscii('.');
-      end;
-      B.AddString(Name);
-      if IsString(Method) and not EndsWithMethodName(Name, Method) then
-      begin
-        B.AddAscii(' [as ');
-        B.AddString(Method);
-        B.AddAscii(']');
-      end;
-    end
-    else
-    begin
-      B.AddString(Holder);
-      B.AddAscii('.');
-      if IsString(Method) then
-        B.AddString(Method)
-      else
-        B.AddAscii('<anonymous>');
-    end;
-  end
-  else if HasName then
-    B.AddString(Name)
-  else
-  begin
-    AddLocation(B, Shared_, SmiValue(Items[kSiteOffset]));
-    Exit;
-  end;
-  B.AddAscii(' (');
-  AddLocation(B, Shared_, SmiValue(Items[kSiteOffset]));
-  B.AddAscii(')');
-end;
-
 function GetErrorStack(Error: TTagged): TTagged;
 var
   P: TOwnProperty;
-  Sites, Header: TTagged;
-
-  procedure MakeHeader;
-  begin
-    Header := ErrorText(Error, True);
-  end;
-
-  procedure MakeOther;
-  begin
-    Header := TextBetween('<error: ', ErrorText(CaughtException, True), '>');
-  end;
-
-var
-  B: TStringBuilder;
-  I: LongInt;
 begin
   if not GetOwn(Error, KeyOfName(Sym[yErrorStack]), P) then
     Exit(UndefinedValue);
-  Sites := P.Value;
-  if not HasType(Sites, TInstanceType.FIXED_ARRAY) then
-    Exit(Sites);
-  { its functions may ask for the stack too }
-  P.Slot^ := UndefinedValue;
-  if not TryRun(MakeHeader) then
-    if not TryRun(MakeOther) then
-      Header := AsciiString('<error>');
-  B.Init(256);
-  B.AddString(Header);
-  I := 0;
-  while I < FixedArray(Sites).Length do
-  begin
-    B.AddAscii(#10'    at ');
-    AddSite(B, @FixedArray(Sites).Items[I]);
-    Inc(I, kSiteSize);
-  end;
-  Result := B.Finish;
+  Result := P.Value;
+  if not HasType(Result, TInstanceType.FIXED_ARRAY) then
+    Exit;
+  Result := FormatStackTrace(Error, Result);
   SetOwnProperty(Error, KeyOfName(Sym[yErrorStack]), Result, kDontEnum);
 end;
 
@@ -764,7 +658,7 @@ begin
     Stop := Position + 1;
     Exit((Script <> 0) and (Position >= 0));
   end;
-  if not IsErrorObject(Error) then
+  if not IsReceiver(Error) or (TypeOf(Error) = TInstanceType.JS_PROXY) then
     Exit;
   if not GetOwn(Error, KeyOfName(Sym[yErrorStack]), P) or not HasType(P.Value, TInstanceType.FIXED_ARRAY) or
     (FixedArray(P.Value).Length = 0) then
@@ -783,13 +677,6 @@ begin
     end;
     Inc(I, kSiteSize);
   end;
-end;
-
-function DebugNameOf(Shared_: TTagged): TTagged;
-begin
-  Result := PSharedFunctionInfo(At(Shared_)).Name;
-  if StringLength(Result) = 0 then
-    Result := PSharedFunctionInfo(At(Shared_)).InferredName;
 end;
 
 function FunctionSource(Function_: TTagged): TTagged;

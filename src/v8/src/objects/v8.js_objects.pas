@@ -161,6 +161,8 @@ procedure ReplaceMap(V, Map: TTagged); inline;
 { a FIXED_ARRAY, without proxies, holes that prototypes fill, or anything else in the way }
 function IsFastArray(V: TTagged): Boolean; inline;
 { True as long as no prototype of arrays has elements }
+{ of an array }
+function IsLengthWritable(V: TTagged): Boolean;
 function ArePrototypesWithoutElements: Boolean;
 function ArrayLength(V: TTagged): LongWord; inline;
 { False if some at the end cannot be deleted }
@@ -188,6 +190,8 @@ const
   { one that is so far behind the end makes a dictionary of the elements }
   kMaximumGap = 1024;
   kMaximumUncheckedLength = 500;
+  { V8 calls itself for the target of a proxy, so its stack is full after about as many }
+  kMaximumProxyDepth = 100000;
 
 function Fail(ShouldThrow: TShouldThrow; Template: TMessageTemplate; A: TTagged = kNoArgument;
   B: TTagged = kNoArgument; C: TTagged = kNoArgument): Boolean;
@@ -402,7 +406,10 @@ end;
 
 function FunctionName(Function_: TTagged): TTagged;
 begin
-  Result := Shared(JSFunction(Function_).Shared).Name;
+  if TSharedFlag.kNameShouldPrintAsAnonymous in Shared(JSFunction(Function_).Shared).Flags then
+    Result := Str[sAnonymous]
+  else
+    Result := Shared(JSFunction(Function_).Shared).Name;
 end;
 
 function FunctionPrototype(Function_: TTagged): TTagged;
@@ -988,7 +995,6 @@ var
   New: TTagged;
   D: PFixedArray;
   Slot: PTagged;
-  Found: TOwnProperty;
   Details: LongInt;
 begin
   Map := MapOf(V);
@@ -1049,8 +1055,9 @@ begin
   MigrateToMap(V, New);
   if Info = 0 then
   begin
-    GetOwn(V, Key, Found);
-    Found.Slot^ := Value;
+    { what is there still belongs to the old kind }
+    Details := DescriptorDetails(FixedArray(PMap(At(New)).Descriptors), P.Entry);
+    FieldSlot(V, At(New), Details shr kDetailsShift)^ := Value;
   end;
 end;
 
@@ -1183,6 +1190,13 @@ end;
 
 { --- arrays --- }
 
+function IsLengthWritable(V: TTagged): Boolean;
+var
+  P: TOwnProperty;
+begin
+  Result := GetOwn(V, KeyOfName(Str[sLength]), P) and (P.Attributes and kReadOnly = 0);
+end;
+
 function IsFastArray(V: TTagged): Boolean;
 begin
   Result := (V and 1 <> 0) and (MapOf(V).InstanceType = TInstanceType.JS_ARRAY) and
@@ -1290,9 +1304,15 @@ begin
 end;
 
 function IsArray(V: TTagged): Boolean;
+var
+  Depth: LongInt;
 begin
+  Depth := 0;
   while HasType(V, TInstanceType.JS_PROXY) do
   begin
+    Inc(Depth);
+    if Depth > kMaximumProxyDepth then
+      ThrowRangeError(TMessageTemplate.kStackOverflow);
     if PJSProxy(At(V)).Handler = NullValue then
       ThrowTypeError(TMessageTemplate.kProxyRevoked, Str[sIsArray]);
     V := PJSProxy(At(V)).Target;
@@ -2175,10 +2195,8 @@ begin
     Exit(Fail(ShouldThrow, TMessageTemplate.kObjectNotExtensible, KeyToValue(Key)));
   if (Key.Name = 0) and (TypeOf(Receiver) = TInstanceType.JS_ARRAY) and (Key.Index >= ArrayLength(Receiver)) then
   begin
-    GetOwn(Receiver, KeyOfName(Str[sLength]), P);
-    if P.Attributes and kReadOnly <> 0 then
-      Exit(Fail(ShouldThrow, TMessageTemplate.kStrictReadOnlyProperty, KeyToValue(Key), ObjectTypeOf(Receiver),
-        Receiver));
+    if not IsLengthWritable(Receiver) then
+      Exit(Fail(ShouldThrow, TMessageTemplate.kStrictReadOnlyProperty, Str[sLength], ObjectTypeOf(Receiver), Receiver));
   end;
   AddProperty(Receiver, Key, Value, 0);
   Result := True;
@@ -2532,14 +2550,14 @@ begin
   if (Level = TIntegrityLevel.kFrozen) and (TypeOf(V) = TInstanceType.JS_TYPED_ARRAY) then
   begin
     if not IsFixedLength(V) then
-      Exit(Fail(ShouldThrow, TMessageTemplate.kCannotFreezeArrayBufferView));
+      Exit(Fail(ShouldThrow, TMessageTemplate.kCannotFreeze));
     if (TypedArrayLength(V) > 0) and not IsImmutable(V) then
       Exit(Fail(ShouldThrow, TMessageTemplate.kCannotFreezeArrayBufferView));
   end;
   if (TypeOf(V) <> TInstanceType.JS_PROXY) and (TypeOf(V) <> TInstanceType.JS_MODULE_NAMESPACE) then
   begin
     if (TypeOf(V) = TInstanceType.JS_TYPED_ARRAY) and not IsFixedLength(V) then
-      Exit(Fail(ShouldThrow, TMessageTemplate.kCannotSealArrayBufferView));
+      Exit(Fail(ShouldThrow, TMessageTemplate.kCannotSeal));
     if (TypeOf(V) = TInstanceType.JS_TYPED_ARRAY) and (Level = TIntegrityLevel.kSealed) and
       (TypedArrayLength(V) > 0) and not IsImmutable(V) then
       Exit(Fail(ShouldThrow, TMessageTemplate.kCannotSealArrayBufferView));

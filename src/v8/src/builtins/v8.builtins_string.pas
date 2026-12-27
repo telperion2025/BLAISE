@@ -11,6 +11,14 @@ interface
 uses
   v8.objects, v8.string_;
 
+type
+  { False if somebody has changed what the regular expression does. Then nothing has happened yet }
+  TQuickReplacer = function(R, S, Replacement: TTagged; out Answer: TTagged): Boolean;
+
+var
+  { of v8.builtins_regexp }
+  ReplaceQuickly: TQuickReplacer;
+
 procedure InstallString;
 { what replace puts in the place of Text[Position .. Position + length of Matched]. Captures is a FIXED_ARRAY whose
   first one is not a group, and NamedCaptures an object or undefined }
@@ -722,7 +730,8 @@ begin
 end;
 
 { of matchAll and replaceAll: a regular expression must find all }
-procedure CheckIsGlobal(V: TTagged; Method: PAnsiChar);
+{ Template: if it has no flags at all }
+procedure CheckIsGlobal(V: TTagged; Method: PAnsiChar; Template: TMessageTemplate);
 var
   Flags: TTagged;
 begin
@@ -730,7 +739,7 @@ begin
     Exit;
   Flags := GetProperty(V, Str[sFlags]);
   if IsNullOrUndefined(Flags) then
-    ThrowTypeError(TMessageTemplate.kCalledOnNullOrUndefined, InternalizeAscii(Method));
+    ThrowTypeError(Template, InternalizeAscii(Method));
   Flags := ToString(Flags);
   if FindString(Chars(Flags), Chars(StringFromCharCode(Ord('g'))), 0) < 0 then
     ThrowTypeError(TMessageTemplate.kRegExpGlobalInvokedOnNonGlobal, InternalizeAscii(Method));
@@ -739,7 +748,7 @@ end;
 function StringMatchAll(const A: TArguments): TTagged;
 begin
   CheckReceiver(A, 'String.prototype.matchAll');
-  CheckIsGlobal(A[0], 'String.prototype.matchAll');
+  CheckIsGlobal(A[0], 'String.prototype.matchAll', TMessageTemplate.kStringMatchAllNullOrUndefinedFlags);
   Result := MatchWith(A, yMatchAll, 'String.prototype.matchAll', StringFromCharCode(Ord('g')));
 end;
 
@@ -843,10 +852,15 @@ var
 begin
   CheckReceiver(A, Method);
   if IsAll then
-    CheckIsGlobal(A[0], Method);
+    CheckIsGlobal(A[0], Method, TMessageTemplate.kCalledOnNullOrUndefined);
   F := MethodOf(A[0], yReplace);
   if F <> UndefinedValue then
+  begin
+    if not IsAll and (F = Native(TNativeSlot.sRegExpReplace)) and IsString(A.Receiver) and
+      HasType(A[0], TInstanceType.JS_REG_EXP) and ReplaceQuickly(A[0], A.Receiver, A[1], Result) then
+      Exit;
     Exit(Call(F, A[0], A.Receiver, A[1]));
+  end;
   S := ToString(A.Receiver);
   Pattern := ToString(A[0]);
   Replacement := A[1];
@@ -1135,7 +1149,7 @@ begin
   InstallFunction(P, 'fontsize', StringFontsize, 1);
   InstallFunction(P, 'fixed', StringFixed, 0);
   InstallFunction(P, 'includes', StringIncludes, 1);
-  InstallFunction(P, 'indexOf', StringIndexOf, 1);
+  SetNameInStacks(InstallFunction(P, 'indexOf', StringIndexOf, 1), 'String.indexOf');
   InstallFunction(P, 'isWellFormed', StringIsWellFormed, 0);
   InstallFunction(P, 'italics', StringItalics, 0);
   InstallFunction(P, 'lastIndexOf', StringLastIndexOf, 1);
@@ -1166,9 +1180,9 @@ begin
   InstallValue(P, 'trimLeft', F);
   F := InstallFunction(P, 'trimEnd', StringTrimEnd, 0);
   InstallValue(P, 'trimRight', F);
-  InstallFunction(P, 'toLocaleLowerCase', StringToLocaleLowerCase, 0);
+  SetNameInStacks(InstallFunction(P, 'toLocaleLowerCase', StringToLocaleLowerCase, 0), 'String.toLocaleLowerCase');
   InstallFunction(P, 'toLocaleUpperCase', StringToLocaleUpperCase, 0);
-  InstallFunction(P, 'toLowerCase', StringToLowerCase, 0);
+  SetNameInStacks(InstallFunction(P, 'toLowerCase', StringToLowerCase, 0), 'String.toLowerCase');
   InstallFunction(P, 'toUpperCase', StringToUpperCase, 0);
   InstallFunction(P, 'valueOf', StringValueOf, 0);
   InstallFunction(P, Sym[yIterator], '[Symbol.iterator]', StringIterator, 0);

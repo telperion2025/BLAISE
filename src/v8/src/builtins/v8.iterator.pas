@@ -51,18 +51,12 @@ function ArrayIteratorStep(Iterator: TTagged; out Value: TTagged): Boolean;
 { an array for which nobody changed what iterating does: its elements may be read one after the other }
 function IsArrayIterationIntact(V: TTagged): Boolean;
 
-procedure ThrowNotIterable(V: TTagged);
 
 implementation
 
 uses
   v8.contexts, v8.execution, v8.isolate, v8.js_array_buffer, v8.js_objects, v8.map, v8.messages, v8.object_,
   v8.roots, v8.string_;
-
-procedure ThrowNotIterable(V: TTagged);
-begin
-  ThrowTypeError(TMessageTemplate.kNotIterableNoSymbolLoad, DescribeValue(V), Sym[yIterator]);
-end;
 
 function GetIteratorMethod(V: TTagged): TTagged;
 begin

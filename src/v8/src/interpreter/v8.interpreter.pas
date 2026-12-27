@@ -255,7 +255,7 @@ begin
             Exit(False);
           end;
       end;
-    ThrowTypeError(TMessageTemplate.kCalledNonCallable, DescribeValue(Callee));
+    ThrowCalledNonCallable(Callee);
   until False;
   Result := False;
 end;
@@ -267,7 +267,7 @@ var
   Three: array[0..2] of TTagged;
 begin
   if not IsConstructor(Callee) then
-    ThrowTypeError(TMessageTemplate.kNotConstructor, DescribeValue(Callee));
+    ThrowNotConstructor(Callee);
   repeat
     case TypeOf(Callee) of
       TInstanceType.JS_FUNCTION:
@@ -315,7 +315,7 @@ begin
           Exit(False);
         end;
     else
-      ThrowTypeError(TMessageTemplate.kNotConstructor, DescribeValue(Callee));
+      ThrowNotConstructor(Callee);
     end;
   until False;
   Result := False;
@@ -396,7 +396,11 @@ Return_:
   Link := SmiValue(Base[kFrameLink]);
   if (Link and kLinkIsConstruct <> 0) and not IsReceiver(Acc) then
   begin
-    Acc := Base[kFrameReceiver];
+    if (Acc <> UndefinedValue) and
+      IsDerivedConstructor(TFunctionKind(Shared(JSFunction(Base[kFrameClosure]).Shared).Kind)) then
+      Acc := TheHoleValue
+    else
+      Acc := Base[kFrameReceiver];
     if Acc = TheHoleValue then
       ThrowTypeError(TMessageTemplate.kDerivedConstructorReturnedNonObject);
   end;

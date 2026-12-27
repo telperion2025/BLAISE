@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """scripts.py - make tests/scripts_data.inc: the scripts in tests/js, and what V8's d8 prints for them:
     tools/scripts.py [--check]
-With --check it only says whether they are still the same. Scripts there may use what the language has, and print.
+With --check it only says whether they are still the same. Scripts there may use what the language has, and print. The
+time zone is New York's.
 Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
 import os
 import subprocess
@@ -38,7 +39,8 @@ def main():
         path = '%s/%s' % (FOLDER, name)
         with open(path, 'rb') as f:
             source = f.read()
-        printed = subprocess.run([v8_shell.shell(), *FLAGS, name], check=True, stdout=subprocess.PIPE, cwd=FOLDER).stdout
+        printed = subprocess.run([v8_shell.shell(), *FLAGS, name], check=True, stdout=subprocess.PIPE, cwd=FOLDER,
+                                 env={**os.environ, 'TZ': 'America/New_York'}).stdout
         cases.append("    (Name: '%s';\n      Source: %s;\n      Printed: %s)" %
                      (os.path.splitext(name)[0], quoted(source), quoted(printed)))
     generate.write('scripts_data.inc', '{ Made by tools/scripts.py from tests/js and what V8 makes of it; do not edit. }\n'

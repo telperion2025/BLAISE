@@ -9,14 +9,20 @@ unit v8.builtins_async;
 
 interface
 
+uses
+  v8.builtins, v8.objects;
+
 { after Array and Promise }
 procedure InstallAsync;
+{ Array.fromAsync }
+function ArrayFromAsync(const A: TArguments): TTagged;
 
 implementation
 
 uses
-  v8.builtins, v8.builtins_array, v8.contexts, v8.dictionary, v8.execution, v8.frames, v8.install, v8.interpreter,
-  v8.isolate, v8.iterator, v8.js_objects, v8.map, v8.message_template, v8.messages, v8.object_, v8.objects, v8.promise,
+  v8.builtins_array, v8.builtins_promise, v8.call_site_info, v8.contexts, v8.dictionary, v8.execution, v8.frames,
+    v8.install, v8.interpreter,
+  v8.isolate, v8.iterator, v8.js_objects, v8.map, v8.message_template, v8.messages, v8.object_, v8.promise,
   v8.roots, v8.runtime, v8.runtime_functions, v8.string_;
 
 const
@@ -640,12 +646,104 @@ begin
   Result := F.Promise;
 end;
 
+{ --- for messages: what waits for the function that runs --- }
+
+{ what is settled when an asynchronous function, or the request that a generator works on, is done }
+function PromiseOfGenerator(G: TTagged): TTagged;
+begin
+  Result := Generator(G).PromiseOrQueue;
+  if (TypeOf(G) = TInstanceType.JS_ASYNC_GENERATOR_OBJECT) and (Result <> UndefinedValue) then
+    Result := PRequest(At(Result)).Promise;
+end;
+
+function IsWaitingGenerator(Handler: TTagged): Boolean;
+begin
+  Result := IsSmi(Handler) and ((SmiValue(Handler) = FunctionReaction) or (SmiValue(Handler) = GeneratorReaction) or
+    (SmiValue(Handler) = YieldReaction));
+end;
+
+{ undefined if there is none }
+function PromiseOfTask: TTagged;
+var
+  Task: PMicrotask;
+begin
+  Result := UndefinedValue;
+  if CurrentTask = 0 then
+    Exit;
+  Task := At(CurrentTask);
+  case SmiValue(Task.Kind) of
+    kFulfillTask, kRejectTask:
+      if IsWaitingGenerator(Task.Callable) then
+      begin
+        if Generator(Task.PromiseOrCapability).Continuation = Smi(kGeneratorExecuting) then
+          Result := PromiseOfGenerator(Task.PromiseOrCapability);
+      end
+      else if IsPromise(Task.PromiseOrCapability) then
+        Result := Task.PromiseOrCapability;
+    kResolveThenableTask:
+      Result := Task.PromiseOrCapability;
+  end;
+end;
+
+{ of a capability or a promise }
+function InnerPromise(V: TTagged): TTagged;
+begin
+  if HasType(V, TInstanceType.PROMISE_CAPABILITY) then
+    Result := PPromiseCapability(At(V)).Promise
+  else
+    Result := V;
+end;
+
+function NextSite(var Promise: TTagged; out Function_, Receiver: TTagged; out Offset, Flags: LongInt): Boolean;
+var
+  Reaction: PPromiseReaction;
+  G, Other: TTagged;
+begin
+  Function_ := 0;
+  Receiver := UndefinedValue;
+  Offset := 0;
+  Flags := 0;
+  if Promise = 0 then
+    Promise := PromiseOfTask;
+  Result := False;
+  if not IsPromise(Promise) or (PromiseState(Promise) <> TPromiseState.kPending) or
+    (PromiseResult(Promise) = UndefinedValue) then
+    Exit;
+  Reaction := At(PromiseResult(Promise));
+  if Reaction.Next <> UndefinedValue then
+    Exit;
+  Result := True;
+  if IsWaitingGenerator(Reaction.FulfillHandler) then
+  begin
+    G := Reaction.PromiseOrCapability;
+    Function_ := Generator(G).Function_;
+    Receiver := Generator(G).Receiver;
+    Offset := SmiValue(Generator(G).Input);
+    Promise := PromiseOfGenerator(G);
+  end
+  else if FindCombinator(Reaction.FulfillHandler, Function_, Other, Offset) or
+    FindCombinator(Reaction.RejectHandler, Function_, Other, Offset) then
+  begin
+    Receiver := Native(TNativeSlot.sPromiseFunction);
+    Flags := kSiteIsCombinator;
+    Promise := InnerPromise(Other);
+  end
+  else
+  begin
+    Function_ := 0;
+    Promise := PromiseOfResolveFunction(Reaction.FulfillHandler);
+    if Promise = 0 then
+      Promise := InnerPromise(Reaction.PromiseOrCapability);
+  end;
+end;
+
 procedure InstallAsync;
 var
   P, F: TTagged;
 begin
   if YieldReaction = 0 then
   begin
+    NextAsyncSite := NextSite;
     FunctionReaction := RegisterReaction(ContinueFunction);
     GeneratorReaction := RegisterReaction(ContinueGenerator);
     YieldReaction := RegisterReaction(ContinueYield);
@@ -666,9 +764,6 @@ begin
   end;
   SetNative(TNativeSlot.sAsyncFunctionObjectMap, NewMap(TInstanceType.JS_ASYNC_FUNCTION_OBJECT,
     SizeOf(TJSGeneratorObject), 0, NullValue));
-
-  F := NewBuiltinFunction(InternalizeAscii('fromAsync'), ArrayFromAsync, 1);
-  DefineProperty(Native(TNativeSlot.sArrayFunction), InternalizeAscii('fromAsync'), F);
 
   P := Native(TNativeSlot.sAsyncGeneratorPrototype);
   InstallFunction(P, 'next', AsyncGeneratorNext, 1);

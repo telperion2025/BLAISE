@@ -16,6 +16,10 @@ uses
 function NewBuiltinFunction(Name: TTagged; Code: TBuiltin; Length: LongInt): TTagged;
 { the same for functions that are made while scripts run. Id is that of RegisterBuiltin }
 function NewBuiltinClosure(Id: LongInt; Name: TTagged; Length, FieldCount: LongInt): TTagged;
+{ for functions that do nothing but call another one }
+procedure HideInStacks(Function_: TTagged);
+{ what the stack of an error calls it }
+procedure SetNameInStacks(Function_: TTagged; Name: PAnsiChar);
 { a value that belongs to one of those }
 function ClosureSlot(Function_: TTagged; Index: LongInt): PTagged; inline;
 
@@ -87,10 +91,21 @@ begin
     CurrentNativeContext, 0);
 end;
 
+procedure HideInStacks(Function_: TTagged);
+begin
+  Exclude(Shared(JSFunction(Function_).Shared).Flags, TSharedFlag.kIsNative);
+end;
+
+procedure SetNameInStacks(Function_: TTagged; Name: PAnsiChar);
+begin
+  Shared(JSFunction(Function_).Shared).InferredName := InternalizeAscii(Name);
+end;
+
 function NewBuiltinClosure(Id: LongInt; Name: TTagged; Length, FieldCount: LongInt): TTagged;
 begin
   Result := NewFunctionWithMap(Native(TNativeSlot.sBuiltinFunctionMap), NewShared(Id, Name, Length),
     CurrentNativeContext, 0);
+  HideInStacks(Result);
   { no bytecode ever looks there }
   JSFunction(Result).FeedbackCell := NewFixedArray(FieldCount);
 end;

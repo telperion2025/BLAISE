@@ -158,6 +158,8 @@ begin
   InstallFunction(V, 'deleteProperty', ReflectDeleteProperty, 2);
   SetNative(TNativeSlot.sReflectApply, InstallFunction(V, 'apply', ReflectApply, 3));
   SetNative(TNativeSlot.sReflectConstruct, InstallFunction(V, 'construct', ReflectConstruct, 2));
+  HideInStacks(Native(TNativeSlot.sReflectApply));
+  HideInStacks(Native(TNativeSlot.sReflectConstruct));
   InstallFunction(V, 'get', ReflectGet, 2);
   InstallFunction(V, 'getOwnPropertyDescriptor', ReflectGetOwnPropertyDescriptor, 2);
   InstallFunction(V, 'getPrototypeOf', ReflectGetPrototypeOf, 1);

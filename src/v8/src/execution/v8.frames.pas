@@ -6,7 +6,7 @@
   Functions of scripts that call each other share an activation. A function of Pascal has one to itself. }
 unit v8.frames;
 
-{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$modeswitch nestedprocvars}{$Q-}{$R-}
 
 interface
 
@@ -75,6 +75,12 @@ type
     procedure Load;
   end;
 
+var
+  { of promises: goes on from Promise, or begins with what runs if that is 0, to the function that waits for it. False
+    if
+    nothing is known to wait. Function_ is 0 if it is no function that is worth to be shown }
+  NextAsyncSite: function(var Promise: TTagged; out Function_, Receiver: TTagged; out Offset, Flags: LongInt): Boolean;
+
 function FrameBytecode(Base: PTagged): PBytecodeArray; inline;
 function FrameArgumentCount(Base: PTagged): LongInt; inline;
 function FrameArgument(Base: PTagged; Index: LongInt): TTagged; inline;
@@ -91,7 +97,7 @@ function CallerContext: TTagged;
 implementation
 
 uses
-  v8.isolate, v8.messages, v8.roots;
+  v8.call_site_info, v8.isolate, v8.messages, v8.roots;
 
 function FrameBytecode(Base: PTagged): PBytecodeArray;
 begin
@@ -211,35 +217,70 @@ begin
   CurrentFrame := Saved;
 end;
 
-{ for messages }
+{ --- for messages --- }
+
+{ others are not shown: they are either the engine's own, or in V8 no function runs for them }
+function IsVisible(F: TTagged): Boolean;
+var
+  S: PSharedFunctionInfo;
+begin
+  S := Shared(JSFunction(F).Shared);
+  Result := (S.Script <> 0) or (TSharedFlag.kIsNative in S.Flags);
+end;
+
 function CaptureSites(SkipUntil: TTagged; Limit: LongInt): TTagged;
 var
   F: TFrameIterator;
   Count: LongInt;
-  Items: PTagged;
-begin
-  F.Init;
-  if IsJSFunction(SkipUntil) then
+  IsStrict, IsHidden: Boolean;
+
+  procedure Add(Function_, Receiver: TTagged; Offset, Flags: LongInt);
+  var
+    Items: PTagged;
   begin
-    while not F.IsDone and (F.Function_ <> SkipUntil) do
-      F.Advance;
-    if not F.IsDone then
-      F.Advance;
+    if IsHidden then
+    begin
+      IsHidden := Function_ <> SkipUntil;
+      Exit;
+    end;
+    if not IsVisible(Function_) then
+      Exit;
+    if TSharedFlag.kIsStrict in Shared(JSFunction(Function_).Shared).Flags then
+      IsStrict := True;
+    if FixedArray(Result).Length < (Count + 1) * kSiteSize then
+      Result := CopyFixedArray(Result, Count * kSiteSize, Count * 2 * kSiteSize);
+    if Receiver = TheHoleValue then
+      Receiver := UndefinedValue;
+    Items := @FixedArray(Result).Items[Count * kSiteSize];
+    Items[kSiteFunction] := Function_;
+    Items[kSiteReceiver] := Receiver;
+    Items[kSiteOffset] := Smi(Offset);
+    Items[kSiteFlags] := Smi(Flags or (Ord(IsStrict) * kSiteIsStrict));
+    Inc(Count);
   end;
-  Result := NewFixedArray(Limit * kSiteSize);
+
+var
+  Promise, Function_, Receiver: TTagged;
+  Offset, Flags: LongInt;
+begin
+  IsStrict := False;
+  IsHidden := IsJSFunction(SkipUntil);
   Count := 0;
+  Result := NewFixedArray(16 * kSiteSize);
+  F.Init;
   while (Count < Limit) and not F.IsDone do
   begin
-    Items := @FixedArray(Result).Items[Count * kSiteSize];
-    Items[kSiteFunction] := F.Function_;
-    Items[kSiteReceiver] := F.Receiver;
-    Items[kSiteOffset] := Smi(F.Offset);
-    Items[kSiteFlags] := Smi(Ord(F.IsConstruct) * kSiteIsConstruct);
-    Inc(Count);
+    Add(F.Function_, F.Receiver, F.Offset, Ord(F.IsConstruct) * kSiteIsConstruct);
     F.Advance;
   end;
-  if Count < Limit then
-    Result := CopyFixedArray(Result, Count * kSiteSize, Count * kSiteSize);
+  if Assigned(NextAsyncSite) then
+  begin
+    Promise := 0;
+    while (Count < Limit) and NextAsyncSite(Promise, Function_, Receiver, Offset, Flags) do
+      if Function_ <> 0 then
+        Add(Function_, Receiver, Offset, Flags or kSiteIsAsync);
+  end;
+  Result := CopyFixedArray(Result, Count * kSiteSize, Count * kSiteSize);
 end;
 
 initialization

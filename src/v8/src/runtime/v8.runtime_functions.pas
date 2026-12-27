@@ -25,7 +25,7 @@ function RunRuntimeFunction(Id: TRuntimeFunctionId; Args: PTagged; Count: LongIn
 
 { --- generators. Base is the frame --- }
 
-procedure SuspendGenerator(Generator: TTagged; Base: PTagged; RegisterCount, SuspendId: LongInt);
+procedure SuspendGenerator(Generator: TTagged; Base: PTagged; RegisterCount, SuspendId, Offset: LongInt);
 procedure RestoreRegisters(Generator: TTagged; Base: PTagged; RegisterCount: LongInt);
 { of a function that runs, before its first line }
 procedure InitializeGenerator(Generator, Function_, Receiver: TTagged; Base: PTagged);
@@ -80,7 +80,25 @@ end;
 
 function ThrowPatternAssignmentNonCoercible(Args: PTagged; Count: LongInt): TTagged;
 begin
-  ThrowTypeError(TMessageTemplate.kNonCoercible, NoSideEffectsToString(Args[0]), Args[0]);
+  ThrowLoadFromNullish(Args[0], 0);
+  Result := 0;
+end;
+
+function RuntimeThrowIteratorError(Args: PTagged; Count: LongInt): TTagged;
+begin
+  ThrowNotIterable(Args[0]);
+  Result := 0;
+end;
+
+function RuntimeThrowSpreadArgError(Args: PTagged; Count: LongInt): TTagged;
+begin
+  ThrowSpreadArgError(TMessageTemplate(SmiValue(Args[0])), Args[1]);
+  Result := 0;
+end;
+
+function RuntimeThrowCalledNonCallable(Args: PTagged; Count: LongInt): TTagged;
+begin
+  ThrowCalledNonCallable(Args[0]);
   Result := 0;
 end;
 
@@ -324,7 +342,7 @@ end;
 
 { --- generators --- }
 
-procedure SuspendGenerator(Generator: TTagged; Base: PTagged; RegisterCount, SuspendId: LongInt);
+procedure SuspendGenerator(Generator: TTagged; Base: PTagged; RegisterCount, SuspendId, Offset: LongInt);
 var
   G: PJSGeneratorObject;
   List: PFixedArray;
@@ -336,6 +354,8 @@ begin
   Move(Base[0], List.Items[Skip], RegisterCount * kTaggedSize);
   G.Context := Base[kFrameContext];
   G.Continuation := Smi(SuspendId);
+  { until it goes on: for messages }
+  G.Input := Smi(Offset);
 end;
 
 procedure RestoreRegisters(Generator: TTagged; Base: PTagged; RegisterCount: LongInt);
@@ -398,6 +418,9 @@ begin
   RuntimeCode[TRuntime.kThrowPatternAssignmentNonCoercible] := ThrowPatternAssignmentNonCoercible;
   RuntimeCode[TRuntime.kThrowStaticPrototypeError] := ThrowStaticPrototypeError;
   RuntimeCode[TRuntime.kThrowSymbolAsyncIteratorInvalid] := ThrowSymbolAsyncIteratorInvalid;
+  RuntimeCode[TRuntime.kThrowIteratorError] := RuntimeThrowIteratorError;
+  RuntimeCode[TRuntime.kThrowSpreadArgError] := RuntimeThrowSpreadArgError;
+  RuntimeCode[TRuntime.kThrowCalledNonCallable] := RuntimeThrowCalledNonCallable;
   RuntimeCode[TRuntime.kThrowSymbolIteratorInvalid] := ThrowSymbolIteratorInvalid;
   RuntimeCode[TRuntime.kThrowThrowMethodMissing] := ThrowThrowMethodMissing;
   RuntimeCode[TRuntime.kThrowUnsupportedSuperError] := ThrowUnsupportedSuperError;

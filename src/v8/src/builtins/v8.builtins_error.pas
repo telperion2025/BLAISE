@@ -104,7 +104,7 @@ end;
 
 procedure InstallErrors;
 var
-  Base: TTagged;
+  Base, Getter, Setter: TTagged;
 
   function Install(Name: PAnsiChar; Slot: TNativeSlot; Code: TBuiltin; Length: LongInt): TTagged;
   var
@@ -133,8 +133,11 @@ begin
   AddProperty(Base, KeyOfName(Str[sStackTraceLimit]), Smi(10), kNoAttributes);
   SetNative(TNativeSlot.sErrorToString, InstallFunction(Native(TNativeSlot.sErrorPrototype), 'toString', ProtoToString,
     0));
-  SetNative(TNativeSlot.sErrorStackAccessors, NewAccessorPair(NewBuiltinFunction(Str[sStack], GetStack, 0),
-    NewBuiltinFunction(Str[sStack], SetStack, 1)));
+  Getter := NewBuiltinFunction(Str[sStack], GetStack, 0);
+  Setter := NewBuiltinFunction(Str[sStack], SetStack, 1);
+  HideInStacks(Getter);
+  HideInStacks(Setter);
+  SetNative(TNativeSlot.sErrorStackAccessors, NewAccessorPair(Getter, Setter));
   Install('AggregateError', TNativeSlot.sAggregateErrorFunction, AggregateErrorConstructor, 2);
   Install('EvalError', TNativeSlot.sEvalErrorFunction, ErrorConstructor, 1);
   Install('RangeError', TNativeSlot.sRangeErrorFunction, ErrorConstructor, 1);

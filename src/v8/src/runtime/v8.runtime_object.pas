@@ -45,7 +45,7 @@ implementation
 
 uses
   v8.bigint, v8.contexts, v8.dictionary, v8.execution, v8.ic, v8.isolate, v8.iterator, v8.js_objects, v8.map,
-  v8.message_template, v8.object_, v8.roots, v8.runtime_literals;
+  v8.message_template, v8.messages, v8.object_, v8.roots, v8.runtime_literals;
 
 { --- operators --- }
 

@@ -47,7 +47,8 @@ type
     { built-in functions that others look for }
     sGlobalEval, sObjectToString, sArrayProtoValues, sArrayIteratorNext, sPromiseThen, sPromiseResolve, sMapSet,
       sMapGet,
-    sSetAdd, sWeakMapSet, sWeakSetAdd, sRegExpExec, sStringIteratorNext, sThrowTypeErrorFunction, sErrorToString,
+    sSetAdd, sWeakMapSet, sWeakSetAdd, sRegExpExec, sStringIteratorNext, sThrowTypeErrorFunction,
+      sStrictArgumentsCallee, sErrorToString,
       sPromiseSpecies,
     sFunctionHasInstance, sAsyncFromSyncNext, sGeneratorNext, sPromiseAllResolve, sObjectValueOf,
     { of maps of new objects }
@@ -68,7 +69,7 @@ type
     sIntlObject, sEmbedderData, sSymbolRegistry, sTemporalObject, sPrepareStackTrace, sHostDefined, sDynamicImport,
       sExtrasBinding,
     { ACCESSOR_PAIR of the property stack of errors }
-    sErrorStackAccessors, sLast);
+    sErrorStackAccessors, sCallSiteFunction, sPromiseAll, sPromiseAllSettled, sPromiseAny, sRegExpReplace, sLast);
 
 const
   { objects literals have room for this many properties at most before the rest gets an array of its own }

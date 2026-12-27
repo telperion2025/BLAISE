@@ -1,16 +1,20 @@
 { d8 - runs scripts, as V8's shell of the same name does. After Chromium 150's v8/src/d8/d8.cc.
-    d8 FILE...
-  Beside what the language has, scripts find print, read, load, quit, setTimeout and gc. If one throws and nobody
-  catches it, that is written, and the program ends with 1. Copyright 2012 the V8 project authors. Pascal version copyright (c) 2026
-  telperion2025. BSD licence, see licences/v8.txt. }
+    d8 [OPTION...] FILE...
+  Beside what the language has, scripts find print, write, read, load, quit, setTimeout, gc, d8, performance and Realm,
+  and with --allow-natives-syntax what V8's own tests call, as %HaveSameMap. --throws, --ignore-unhandled-promises and
+  --noasync-stack-traces mean what they do there; other options are read and mean nothing. If a script throws and
+  nobody catches it, that is written, and the program ends with 1. Copyright 2012 the V8 project authors. Pascal version copyright (c)
+  2026 telperion2025. BSD licence, see licences/v8.txt. }
 program d8;
 
 {$mode delphi}{$H+}{$scopedenums on}{$modeswitch nestedprocvars}
 
 uses
-  blaise.platform, v8.bootstrapper, v8.builtins, v8.builtins_collections, v8.dictionary, v8.execution, v8.heap,
-    v8.install, v8.isolate,
-  v8.js_objects, v8.messages, v8.object_, v8.objects, v8.promise, v8.roots, v8.string_;
+  blaise.platform, v8.bootstrapper, v8.builtins, v8.builtins_array_buffer, v8.builtins_collections,
+  v8.builtins_console, v8.contexts, v8.dictionary, v8.execution, v8.frames, v8.heap, v8.install, v8.isolate,
+    v8.js_objects,
+    v8.messages, v8.object_, v8.objects, v8.promise,
+  v8.roots, v8.runtime_test, v8.string_;
 
 const
   kMaxFileSize = 256 shl 20;
@@ -20,21 +24,52 @@ begin
   Write(ToUtf8(V));
 end;
 
-function Print(const A: TArguments): TTagged;
+procedure WriteArguments(const A: TArguments);
 var
   I: LongInt;
 begin
-  Result := UndefinedValue;
   for I := 0 to A.Count - 1 do
   begin
     if I > 0 then
       Write(' ');
     if HasType(A[I], TInstanceType.SYMBOL) then
-      WriteText(NoSideEffectsToString(A[I]))
+      WriteText(ToString(PSymbol(At(A[I])).Description))
     else
       WriteText(ToString(A[I]));
   end;
+end;
+
+function WriteOnly(const A: TArguments): TTagged;
+begin
+  Result := UndefinedValue;
+  WriteArguments(A);
+end;
+
+function Print(const A: TArguments): TTagged;
+begin
+  Result := UndefinedValue;
+  WriteArguments(A);
   WriteLn;
+end;
+
+procedure ThrowText(S: PAnsiChar);
+begin
+  Throw(ConstructError(ErrorFunction(TErrorKind.kError), UndefinedValue, AsciiString(S), UndefinedValue));
+end;
+
+procedure TellConsole(Method: TConsoleMethod; const A: TArguments);
+const
+  kNames: array[TConsoleMethod] of PAnsiChar = ('debug', 'error', 'info', nil, 'warn', nil, nil, nil, 'trace', nil,
+    nil, nil, nil, nil, nil, 'assert', nil, nil, nil, nil, nil, nil);
+begin
+  if (kNames[Method] = nil) and (Method <> TConsoleMethod.kLog) then
+    Exit;
+  if kNames[Method] <> nil then
+    Write('console.', kNames[Method], ': ');
+  WriteArguments(A);
+  WriteLn;
+  if Method = TConsoleMethod.kAssert then
+    ThrowText('console.assert failed');
 end;
 
 { 0 if there is none }
@@ -97,8 +132,8 @@ var
   procedure MakeStack;
   begin
     Text := UndefinedValue;
-    if IsErrorObject(Error) then
-      Text := GetErrorStack(Error);
+    if IsReceiver(Error) then
+      Text := GetProperty(Error, Str[sStack]);
   end;
 
 begin
@@ -159,6 +194,7 @@ end;
 var
   { arrays: functions that setTimeout was given; and in turn promises and why they were rejected }
   Timers, Rejected: TTagged;
+  IgnoresRejections: Boolean;
   StartTime: Int64;
 
 function SetTimeout(const A: TArguments): TTagged;
@@ -171,6 +207,8 @@ procedure TrackRejection(Promise, Value: TTagged);
 var
   I: LongWord;
 begin
+  if IgnoresRejections then
+    Exit;
   if Value = TheHoleValue then
   begin
     { now somebody waits for it }
@@ -183,7 +221,7 @@ begin
     end;
     Exit;
   end;
-  if not IsErrorObject(Value) then
+  if not IsReceiver(Value) then
   begin
     Value := ConstructError(ErrorFunction(TErrorKind.kError), UndefinedValue, AsciiString('Unhandled Promise.'),
       UndefinedValue);
@@ -202,7 +240,7 @@ var
 
   procedure CleanUp;
   begin
-    HasCleaned := CleanUpRegistries;
+    HasCleaned := CleanUpRegistries or RunWaiters;
   end;
 
   procedure RunTimer;
@@ -260,28 +298,234 @@ begin
   Result := NewNumber((PlatformMicros - StartTime) / 1000);
 end;
 
+{ --- d8 and performance --- }
+
+function FileExists_(const A: TArguments): TTagged;
+var
+  Name: TTagged;
+begin
+  Name := ToString(A[0]);
+  if FileText(ToUtf8(Name)) <> 0 then
+    Result := TrueValue
+  else
+    Result := FalseValue;
+end;
+
+function PerformanceMark(const A: TArguments): TTagged;
+begin
+  if not IsString(A[0]) then
+    ThrowText('Invalid ''name'' argument');
+  Result := NewPlainObject;
+  InstallValue(Result, 'entryType', AsciiString('mark'), kReadOnly);
+  InstallValue(Result, 'name', A[0], kReadOnly);
+  InstallValue(Result, 'startTime', PerformanceNow(A), kReadOnly);
+  InstallValue(Result, 'duration', Smi(0), kReadOnly);
+end;
+
+{ --- Realm: pages beside the first one, each with its own objects --- }
+
+var
+  { an array: of NATIVE_CONTEXTs, or undefined for those that are no more. The current one is that in which a script
+    was started, and not the one of the function that runs }
+  Realms, SharedValue: TTagged;
+  CurrentRealm: LongInt;
+
+procedure InstallShell; forward;
+
+function EmptyConstructor(const A: TArguments): TTagged;
+begin
+  Result := A.Receiver;
+end;
+
+function RealmArgument(const A: TArguments): LongInt;
+begin
+  if not IsNumber(A[0]) then
+    ThrowText('Invalid argument');
+  Result := ToInt32(A[0]);
+  if (Result < 0) or (LongWord(Result) >= ArrayLength(Realms)) or (GetElement(Realms, Result) = UndefinedValue) then
+    ThrowText('Invalid realm index');
+end;
+
+procedure CreateRealm(Index: LongInt; GlobalProxy: TTagged);
+var
+  Old, New: TTagged;
+begin
+  Old := CurrentNativeContext;
+  New := CreateNativeContext(GlobalProxy);
+  InstallShell;
+  CurrentNativeContext := Old;
+  PutProperty(Realms, KeyOfIndex(Index), New);
+end;
+
+function RealmCreate(const A: TArguments): TTagged;
+begin
+  Result := Smi(ArrayLength(Realms));
+  CreateRealm(SmiValue(Result), 0);
+end;
+
+function RealmCurrent(const A: TArguments): TTagged;
+begin
+  Result := Smi(CurrentRealm);
+end;
+
+function RealmOwner(const A: TArguments): TTagged;
+var
+  I: LongInt;
+begin
+  if not IsReceiver(A[0]) then
+    ThrowText('Invalid argument');
+  for I := 0 to LongInt(ArrayLength(Realms)) - 1 do
+    if GetElement(Realms, I) = MapOf(A[0]).NativeContext then
+      Exit(Smi(I));
+  Result := UndefinedValue;
+end;
+
+function RealmGlobal(const A: TArguments): TTagged;
+begin
+  Result := NativeOf(GetElement(Realms, RealmArgument(A)), TNativeSlot.sGlobalProxy);
+end;
+
+{ not the first and not the current one }
+function OtherRealm(const A: TArguments): LongInt;
+begin
+  Result := RealmArgument(A);
+  if (Result = 0) or (Result = CurrentRealm) then
+    ThrowText('Invalid realm index');
+end;
+
+function RealmNavigate(const A: TArguments): TTagged;
+var
+  Index: LongInt;
+  Old: TTagged;
+begin
+  Index := OtherRealm(A);
+  Old := GetElement(Realms, Index);
+  CreateRealm(Index, NativeOf(Old, TNativeSlot.sGlobalProxy));
+  Result := Smi(Index);
+end;
+
+function RealmDetachGlobal(const A: TArguments): TTagged;
+begin
+  DetachGlobal(GetElement(Realms, OtherRealm(A)));
+  Result := UndefinedValue;
+end;
+
+function RealmDispose(const A: TArguments): TTagged;
+var
+  Index: LongInt;
+begin
+  Index := OtherRealm(A);
+  DetachGlobal(GetElement(Realms, Index));
+  PutProperty(Realms, KeyOfIndex(Index), UndefinedValue);
+  Result := UndefinedValue;
+end;
+
+function RealmEval(const A: TArguments): TTagged;
+var
+  Index, OldRealm: LongInt;
+  OldContext, Value, Source: TTagged;
+  Works: Boolean;
+
+  procedure Run;
+  begin
+    Value := RunScript(Source, AsciiString('(d8)'));
+  end;
+
+begin
+  Index := RealmArgument(A);
+  Source := A[1];
+  if not IsString(Source) then
+    ThrowText('Invalid argument');
+  Value := UndefinedValue;
+  OldRealm := CurrentRealm;
+  OldContext := CurrentNativeContext;
+  CurrentRealm := Index;
+  CurrentNativeContext := GetElement(Realms, Index);
+  Works := TryRun(Run);
+  CurrentRealm := OldRealm;
+  CurrentNativeContext := OldContext;
+  if not Works then
+    Rethrow;
+  Result := Value;
+end;
+
+function GetShared(const A: TArguments): TTagged;
+begin
+  Result := SharedValue;
+end;
+
+function SetShared(const A: TArguments): TTagged;
+begin
+  SharedValue := A[0];
+  Result := UndefinedValue;
+end;
+
+{ the global object of V8's shell comes from a template: there is an object of its own behind it }
+procedure InstallTemplate;
+var
+  P: TTagged;
+begin
+  P := NewPlainObject;
+  InstallConstructor(0, '', EmptyConstructor, 0, P);
+  SetPrototypeOf(Native(TNativeSlot.sGlobalObject), P, TShouldThrow.kDontThrow);
+  PutProperty(Global, KeyOfName(Sym[yToStringTag]), AsciiString('global'));
+end;
+
 procedure InstallShell;
 var
-  Performance: TTagged;
+  Performance, Realm, D8, Folder: TTagged;
 begin
-  StartTime := PlatformMicros;
-  Performance := NewPlainObject;
-  InstallFunction(Performance, 'now', PerformanceNow, 0, kNoAttributes);
-  InstallValue(Global, 'performance', Performance);
+  InstallTemplate;
   InstallFunction(Global, 'print', Print, 0, kNoAttributes);
+  InstallFunction(Global, 'printErr', Print, 0, kNoAttributes);
+  InstallFunction(Global, 'write', WriteOnly, 0, kNoAttributes);
   InstallFunction(Global, 'read', Read, 0, kNoAttributes);
   InstallFunction(Global, 'load', Load, 0, kNoAttributes);
-  InstallFunction(Global, 'quit', Quit, 0, kNoAttributes);
   InstallFunction(Global, 'setTimeout', SetTimeout, 0, kNoAttributes);
+  InstallFunction(Global, 'quit', Quit, 0, kNoAttributes);
   InstallFunction(Global, 'gc', Collect, 0, kNoAttributes);
+
+  Realm := NewPlainObject;
+  InstallValue(Global, 'Realm', Realm, kNoAttributes);
+  InstallFunction(Realm, 'current', RealmCurrent, 0, kNoAttributes);
+  InstallFunction(Realm, 'owner', RealmOwner, 0, kNoAttributes);
+  InstallFunction(Realm, 'global', RealmGlobal, 0, kNoAttributes);
+  InstallFunction(Realm, 'create', RealmCreate, 0, kNoAttributes);
+  InstallFunction(Realm, 'createAllowCrossRealmAccess', RealmCreate, 0, kNoAttributes);
+  InstallFunction(Realm, 'navigate', RealmNavigate, 0, kNoAttributes);
+  InstallFunction(Realm, 'navigateSameOrigin', RealmNavigate, 0, kNoAttributes);
+  InstallFunction(Realm, 'detachGlobal', RealmDetachGlobal, 0, kNoAttributes);
+  InstallFunction(Realm, 'dispose', RealmDispose, 0, kNoAttributes);
+  InstallFunction(Realm, 'eval', RealmEval, 0, kNoAttributes);
+  InstallAccessor(Realm, 'shared', GetShared, SetShared);
+
+  Performance := NewPlainObject;
+  InstallValue(Global, 'performance', Performance, kNoAttributes);
+  InstallFunction(Performance, 'now', PerformanceNow, 0, kNoAttributes);
+  InstallFunction(Performance, 'mark', PerformanceMark, 0, kNoAttributes);
+
+  D8 := NewPlainObject;
+  InstallValue(Global, 'd8', D8, kNoAttributes);
+  Folder := NewPlainObject;
+  InstallValue(D8, 'file', Folder, kNoAttributes);
+  InstallFunction(Folder, 'read', Read, 0, kNoAttributes);
+  InstallFunction(Folder, 'execute', Load, 0, kNoAttributes);
+  InstallFunction(Folder, 'exists', FileExists_, 0, kNoAttributes);
 end;
 
 var
   I: LongInt;
-  Works: Boolean;
+  Works, ExpectsToThrow: Boolean;
 begin
+  StartTime := PlatformMicros;
   InitializeV8;
   CreateNativeContext;
+  ConsoleDelegate := TellConsole;
+  RegisterRoots(@Realms, 1);
+  ExpectsToThrow := False;
+  RegisterRoots(@SharedValue, 1);
+  Realms := NewArray([CurrentNativeContext]);
+  SharedValue := UndefinedValue;
   RegisterRoots(@Timers, 1);
   RegisterRoots(@Rejected, 1);
   Timers := NewArray([]);
@@ -292,6 +536,21 @@ begin
   Works := True;
   for I := 1 to ParamCount do
   begin
+    if Copy(ParamStr(I), 1, 2) = '--' then
+    begin
+      if (ParamStr(I) = '--allow-natives-syntax') and not AllowNativesSyntax then
+      begin
+        AllowNativesSyntax := True;
+        InitializeRuntimeTestFunctions;
+      end
+      else if ParamStr(I) = '--throws' then
+        ExpectsToThrow := True
+      else if ParamStr(I) = '--ignore-unhandled-promises' then
+        IgnoresRejections := True
+      else if ParamStr(I) = '--noasync-stack-traces' then
+        NextAsyncSite := nil;
+      Continue;
+    end;
     Works := RunFile(ParamStr(I)) and Works;
     if not RunTimers or not Works then
       Break;
@@ -299,6 +558,6 @@ begin
   I := ReportRejections;
   if I > 0 then
     WriteLn(I, ' pending unhandled Promise rejection(s) detected.');
-  if not Works or (I > 0) then
+  if (Works and (I = 0)) = ExpectsToThrow then
     Halt(1);
 end.

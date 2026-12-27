@@ -41,7 +41,7 @@ implementation
 
 uses
   v8.contexts, v8.dictionary, v8.elements_kind, v8.globals, v8.isolate, v8.js_array_buffer, v8.js_objects, v8.map,
-  v8.message_template, v8.object_, v8.roots, v8.scope_info, v8.string_;
+  v8.message_template, v8.messages, v8.object_, v8.roots, v8.scope_info, v8.string_;
 
 const
   { the lowest bits of a handler }
@@ -179,7 +179,7 @@ begin
   begin
     Holder := PrototypeForLookup(V);
     if Holder = 0 then
-      ThrowLoadFromNullish(V, Key);
+      ThrowLoadFromNullish(V, KeyToValue(Key));
     if IsString(V) and (Name = Str[sLength]) then
     begin
       Remember(Slot, Map, Smi(kStringLength));
@@ -272,6 +272,11 @@ begin
   end;
 end;
 
+function IsPrivateName(Key: TTagged): Boolean; inline;
+begin
+  Result := HasType(Key, TInstanceType.SYMBOL) and (PSymbol(At(Key)).Flags and kSymbolIsPrivateName <> 0);
+end;
+
 function LoadKeyed(V, Key: TTagged; Slot: PTagged): TTagged;
 var
   Elements: PFixedArray;
@@ -309,7 +314,9 @@ begin
     if IsReceiver(Key) then
       ThrowTypeError(TMessageTemplate.kNonObjectPropertyLoad, V)
     else
-      ThrowLoadFromNullish(V, ToPropertyKey(Key));
+      ThrowLoadFromNullish(V, KeyToValue(ToPropertyKey(Key)));
+  if IsPrivateName(Key) then
+    Exit(LoadPrivate(V, Key));
   Result := GetV(V, ToPropertyKey(Key));
 end;
 
@@ -448,13 +455,18 @@ begin
           Exit;
         end;
         if (Map.InstanceType = TInstanceType.JS_ARRAY) and (PJSArray(At(V)).Length = Key) and IsFastArray(V) and
-          (TMapFlag.kIsExtensible in Map.Flags) then
+          IsLengthWritable(V) and (TMapFlag.kIsExtensible in Map.Flags) then
         begin
           ArrayPush(V, Value);
           Exit;
         end;
       end;
     end;
+  end;
+  if IsPrivateName(Key) and not IsNullOrUndefined(V) then
+  begin
+    StorePrivate(V, Key, Value);
+    Exit;
   end;
   if not IsReceiver(V) then
   begin

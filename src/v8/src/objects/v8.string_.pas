@@ -16,6 +16,8 @@ const
   { shorter ones are written out }
   kMinimumConsLength = 13;
   kMinimumSliceLength = 13;
+  { a TStringBuilder does not copy these }
+  kLongString = 1 shl 16;
 
 type
   { the characters of a string in one piece. They stay as long as it does }
@@ -29,6 +31,8 @@ type
 
   { None of it needs to be freed }
   TStringBuilder = record
+    { what is before Buffer, after long strings were added }
+    Head: TTagged;
     Buffer: TTagged;
     Used, Capacity: LongInt;
     IsOneByte: Boolean;
@@ -41,6 +45,8 @@ type
     { with nothing but ASCII }
     procedure AddAscii(Text: PAnsiChar);
     function Finish: TTagged;
+    { of characters so far }
+    function Count: LongInt;
   private
     procedure Grow(Needed: LongInt; OneByte: Boolean);
   end;
@@ -970,6 +976,7 @@ var
 begin
   if ExpectedLength < 16 then
     ExpectedLength := 16;
+  Head := EmptyString;
   Used := 0;
   Capacity := ExpectedLength;
   IsOneByte := True;
@@ -1029,8 +1036,23 @@ begin
     AddChar(C);
 end;
 
-procedure TStringBuilder.AddString(V: TTagged);
+function TStringBuilder.Count: LongInt;
 begin
+  Result := StringLength(Head) + Used;
+end;
+
+procedure TStringBuilder.AddString(V: TTagged);
+var
+  Long: TTagged;
+begin
+  if StringLength(V) >= kLongString then
+  begin
+    { it is not copied }
+    Long := Concat(Finish, V);
+    Init;
+    Head := Long;
+    Exit;
+  end;
   AddPart(V, 0, StringLength(V));
 end;
 
@@ -1077,7 +1099,7 @@ end;
 
 function TStringBuilder.Finish: TTagged;
 begin
-  if (Used > 1) and (Used >= Capacity div 2) then
+  if (Used > 1) and (Used >= Capacity div 2) and (Head = EmptyString) then
   begin
     PString(At(Buffer)).Length := Used;
     Exit(Buffer);
@@ -1086,6 +1108,8 @@ begin
     Result := NewOneByteString(@POneByteString(At(Buffer)).Chars[0], Used)
   else
     Result := NewTwoByteString(@PTwoByteString(At(Buffer)).Chars[0], Used);
+  if Head <> EmptyString then
+    Result := Concat(Head, Result);
 end;
 
 end.

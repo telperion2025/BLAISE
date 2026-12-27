@@ -9,13 +9,18 @@ unit v8.builtins_promise;
 
 interface
 
+uses
+  v8.objects;
+
 procedure InstallPromise;
+{ F is one that Promise.all, allSettled or any gave to then: which of them did, and for which value }
+function FindCombinator(F: TTagged; out Combinator, Capability: TTagged; out Index: LongInt): Boolean;
 
 implementation
 
 uses
   v8.builtins, v8.contexts, v8.dictionary, v8.execution, v8.install, v8.isolate, v8.iterator, v8.js_objects,
-  v8.message_template, v8.messages, v8.object_, v8.objects, v8.promise, v8.roots, v8.string_;
+  v8.message_template, v8.messages, v8.object_, v8.promise, v8.roots, v8.string_;
 
 function PromiseConstructor(const A: TArguments): TTagged;
 var
@@ -391,6 +396,21 @@ begin
   Result := Combine(A, 'Promise.race', TCombinator.kRace);
 end;
 
+function FindCombinator(F: TTagged; out Combinator, Capability: TTagged; out Index: LongInt): Boolean;
+begin
+  Result := (ElementId <> 0) and IsJSFunction(F) and (Shared(JSFunction(F).Shared).FunctionData = Smi(ElementId));
+  if not Result then
+    Exit;
+  case TElementMode(SmiValue(ClosureSlot(F, kElementMode)^)) of
+    TElementMode.kValue: Combinator := Native(TNativeSlot.sPromiseAll);
+    TElementMode.kError: Combinator := Native(TNativeSlot.sPromiseAny);
+  else
+    Combinator := Native(TNativeSlot.sPromiseAllSettled);
+  end;
+  Index := SmiValue(FixedArray(ClosureSlot(F, kElementIndex)^).Items[0]);
+  Capability := FixedArray(ClosureSlot(F, kElementState)^).Items[kStateCapability];
+end;
+
 procedure InstallPromise;
 var
   F, P: TTagged;
@@ -408,9 +428,9 @@ begin
   F := InstallConstructor(Global, 'Promise', PromiseConstructor, 1, P, TInstanceType.JS_PROMISE, SizeOf(TJSPromise));
   SetNative(TNativeSlot.sPromiseFunction, F);
   SetNative(TNativeSlot.sPromisePrototype, P);
-  InstallFunction(F, 'all', PromiseAll, 1);
-  InstallFunction(F, 'allSettled', PromiseAllSettled, 1);
-  InstallFunction(F, 'any', PromiseAny, 1);
+  SetNative(TNativeSlot.sPromiseAll, InstallFunction(F, 'all', PromiseAll, 1));
+  SetNative(TNativeSlot.sPromiseAllSettled, InstallFunction(F, 'allSettled', PromiseAllSettled, 1));
+  SetNative(TNativeSlot.sPromiseAny, InstallFunction(F, 'any', PromiseAny, 1));
   InstallFunction(F, 'race', PromiseRace, 1);
   SetNative(TNativeSlot.sPromiseResolve, InstallFunction(F, 'resolve', PromiseResolveFunction, 1));
   InstallFunction(F, 'reject', PromiseReject, 1);

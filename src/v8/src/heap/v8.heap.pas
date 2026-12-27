@@ -27,6 +27,8 @@ const
 var
   { bytes that objects and FOREIGNs have now, and when the next collection is }
   HeapUsed, HeapLimit: PtrUInt;
+  { the part of HeapUsed that is not in the heap: what a TForeign has }
+  ExternalUsed: PtrUInt;
   { at most }
   HeapMaximum: PtrUInt = 1024 * 1024 * 1024;
   CollectionCount: LongInt;
@@ -320,8 +322,12 @@ var
   I: LongWord;
 begin
   All := (Size + kHeaderSize + kBlockMask) and not PtrUInt(kBlockMask);
-  if HeapUsed + All > HeapMaximum then
-    OutOfMemory;
+  if HeapUsed - ExternalUsed + All > HeapMaximum then
+  begin
+    CollectGarbage;
+    if HeapUsed - ExternalUsed + All > HeapMaximum then
+      OutOfMemory;
+  end;
   Block := PBlock(MapBlocks(All));
   Block.CellSize := All;
   Block.CellCount := 0;
@@ -401,6 +407,7 @@ end;
 procedure AdjustExternalMemory(Change: PtrInt);
 begin
   Inc(HeapUsed, Change);
+  Inc(ExternalUsed, Change);
 end;
 
 { --- marking --- }
@@ -693,7 +700,6 @@ procedure CollectGarbage;
 var
   Registers: jmp_buf;
   I: LongInt;
-  External: PtrUInt;
 begin
   if IsCollecting then
     Exit;
@@ -721,15 +727,15 @@ begin
   FinalizeForeigns;
   HeapUsed := 0;
   PrepareSweeping;
-  External := 0;
-  for I := 0 to ForeignCount - 1 do
-    Inc(External, PForeign(At(TTagged(Foreigns[I]))).Size);
-  Inc(HeapUsed, External);
   if HeapUsed > HeapMaximum then
     OutOfMemory;
+  ExternalUsed := 0;
+  for I := 0 to ForeignCount - 1 do
+    Inc(ExternalUsed, PForeign(At(TTagged(Foreigns[I]))).Size);
+  Inc(HeapUsed, ExternalUsed);
   HeapLimit := HeapUsed + HeapUsed div 2 + kInitialLimit;
-  if HeapLimit > HeapMaximum then
-    HeapLimit := HeapMaximum;
+  if HeapLimit > HeapMaximum + ExternalUsed then
+    HeapLimit := HeapMaximum + ExternalUsed;
   IsCollecting := False;
 end;
 
