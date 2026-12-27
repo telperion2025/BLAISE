@@ -103,35 +103,58 @@ begin
     Root[0] := NewArrayOf([Smi(I), Root[0], NewHeapNumber(I + 0.5)]);
 end;
 
-{ the garbage collector must go through a very long list, and then free it }
-procedure LongList;
+{ is the list as it was made? Its last entry is the target of the weak cell then. On its own, so that nothing of it
+  is left on the stack of the one who asks }
+function IsListGood(Count: LongInt): Boolean;
 var
   I: LongInt;
   V: TTagged;
-  Before: PtrUInt;
-  IsGood: Boolean;
 begin
-  SetUp;
-  CollectGarbage;
-  Before := HeapUsed;
-  { so long that nothing may follow it by calling itself }
-  MakeList(200000);
-  CollectGarbage;
-  EXPECT_TRUE(HeapUsed >= Before + 200000 * (24 + 16), 'all is there');
   { from the last one back to the first }
   V := Root[0];
-  IsGood := True;
-  for I := 200000 downto 1 do
+  Result := True;
+  for I := Count downto 1 do
   begin
-    IsGood := IsGood and (FixedArray(V).Items[0] = Smi(I)) and (NumberValue(FixedArray(V).Items[2]) = I + 0.5);
+    Result := Result and (FixedArray(V).Items[0] = Smi(I)) and (NumberValue(FixedArray(V).Items[2]) = I + 0.5);
+    PWeakCell(At(Root[1])).Target := V;
     V := FixedArray(V).Items[1];
   end;
-  EXPECT_TRUE(IsGood and (V = UndefinedValue), 'the list is as before');
-  V := 0;
-  Root[0] := 0;
-  ClearStack;
-  CollectGarbage;
-  EXPECT_TRUE(HeapUsed < Before + 200000 * 4, 'all is gone');
+  Result := Result and (V = UndefinedValue);
+end;
+
+{ A list so long that nothing may follow it by calling itself: is it kept while it is used, and is it gone after
+  that? Any number on the stack that looks like an address counts as one, and where memory lies is different in each
+  run. So now and then such a number keeps a part of the list. That part is not used again, so the next list lies
+  elsewhere, and it is enough if one list goes. Every entry holds those before it, so a list is gone if its last
+  entry is }
+procedure LongList;
+const
+  kMaxRounds = 5;
+var
+  Round: LongInt;
+  Before: PtrUInt;
+  IsGone: Boolean;
+begin
+  SetUp;
+  IsGone := False;
+  Round := 0;
+  while not IsGone and (Round < kMaxRounds) do
+  begin
+    Inc(Round);
+    Root[1] := NewStruct(TInstanceType.WEAK_CELL);
+    CollectGarbage;
+    { with what is left of the lists before }
+    Before := HeapUsed;
+    MakeList(200000);
+    CollectGarbage;
+    EXPECT_TRUE(HeapUsed >= Before + 200000 * (24 + 16), 'all is there');
+    EXPECT_TRUE(IsListGood(200000), 'the list is as before');
+    Root[0] := 0;
+    ClearStack;
+    CollectGarbage;
+    IsGone := (PWeakCell(At(Root[1])).Target = 0) and (HeapUsed < Before + 200000 * 4);
+  end;
+  EXPECT_TRUE(IsGone, 'all is gone');
   TearDown;
 end;
 
