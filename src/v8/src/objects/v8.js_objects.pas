@@ -220,10 +220,13 @@ uses
 const
   { one that is so far behind the end makes a dictionary of the elements }
   kMaximumGap = 1024;
+  { Below that many elements nobody counts how many are in use: a sparse array costs little then. }
   kMaximumUncheckedLength = 500;
   { V8 calls itself for the target of a proxy, so its stack is full after about as many }
   kMaximumProxyDepth = 100000;
 
+{ Most operations exist in two forms: strict code wants an exception when something is not allowed, and all other code
+  just goes on. The answer is always False. }
 function Fail(ShouldThrow: TShouldThrow; Template: TMessageTemplate; A: TTagged = kNoArgument;
   B: TTagged = kNoArgument; C: TTagged = kNoArgument): Boolean;
 begin
@@ -246,6 +249,7 @@ begin
   Result.Index := Index;
 end;
 
+{ Numbers that are no index of an array are ordinary names, written as JavaScript writes numbers. }
 function KeyOfNumber(Index: Double): TPropertyKey;
 begin
   if (Index >= 0) and (Index < kMaxUInt32) then
@@ -254,6 +258,9 @@ begin
     Result := KeyOfName(Internalize(NumberToString(NewNumber(Index))));
 end;
 
+{ What stands in brackets behind an object becomes a key: an index if it looks like one, also as a string, and otherwise
+  a symbol or a string of which there is only one. An object is asked for a primitive value first, which may call
+  functions of the script. }
 function ToPropertyKey(V: TTagged): TPropertyKey;
 var
   Number: Double;
@@ -291,6 +298,7 @@ begin
   end;
 end;
 
+{ Scripts see all keys as strings or symbols, also the indices. }
 function KeyToValue(const Key: TPropertyKey): TTagged;
 begin
   if Key.Name <> 0 then
@@ -299,6 +307,7 @@ begin
     Result := NumberToString(NumberFromUInt32(Key.Index));
 end;
 
+{ Names with a hash in front, of classes. Proxies never hear of them. }
 function IsPrivateKey(const Key: TPropertyKey): Boolean;
 begin
   Result := (Key.Name <> 0) and (TypeOf(Key.Name) = TInstanceType.SYMBOL) and
@@ -307,6 +316,7 @@ end;
 
 { --- TPropertyDescriptor --- }
 
+{ Getter or setter is there, if only as undefined; 0 means that the script has said nothing. }
 function TPropertyDescriptor.IsAccessor: Boolean;
 begin
   Result := (Getter <> 0) or (Setter <> 0);
@@ -317,6 +327,7 @@ begin
   Result := (Value <> TheHoleValue) or (IsWritable >= 0);
 end;
 
+{ Nothing was said: the hole for the value, 0 for the functions and -1 for the flags. }
 procedure TPropertyDescriptor.Clear;
 begin
   Value := TheHoleValue;
@@ -349,6 +360,8 @@ end;
 
 { --- new objects --- }
 
+{ All new objects come from here. The map says how large the object is; its fields are undefined at first, and there are
+  no elements. }
 function NewJSObjectFromMap(Map: TTagged): TTagged;
 var
   P: PMap;
@@ -364,6 +377,8 @@ begin
     O.Properties := EmptyFixedArray;
 end;
 
+{ Maps for objects that are written with braces in a script. There is one for each number of properties, so that all
+  objects that grow in the same way share their maps from the beginning. }
 function ObjectLiteralMap(Count: LongInt): TTagged;
 var
   Cache: PFixedArray;
@@ -386,6 +401,7 @@ begin
   Result := NewJSObjectFromMap(ObjectLiteralMap(4));
 end;
 
+{ As Object.create makes them. The map is kept with the prototype, as many objects of the same kind usually follow. }
 function NewObjectWithPrototype(Prototype: TTagged): TTagged;
 var
   Info: PPrototypeInfo;
@@ -395,6 +411,7 @@ begin
     Exit(NewJSObjectFromMap(Native(TNativeSlot.sObjectNullPrototypeMap)));
   if Prototype = Native(TNativeSlot.sObjectPrototype) then
     Exit(NewPlainObject);
+  { An object that serves as a prototype has a map of its own, where notes about it can be kept. }
   MakePrototypeMap(Prototype);
   Map := MapOf(Prototype);
   if Map.PrototypeInfo = 0 then
@@ -420,6 +437,7 @@ begin
   Result := NewArrayWithElements(NewArrayOf(Values), Length(Values));
 end;
 
+{ Places that are not in use have the hole, which no script ever sees. }
 function NewHoleyElements(Length: LongInt): TTagged;
 begin
   if Length = 0 then
@@ -428,6 +446,7 @@ begin
     Result := NewFixedArrayOf(Length, TheHoleValue);
 end;
 
+{ An object with the two properties value and done. Their places are always the same. }
 function NewIteratorResult(Value: TTagged; IsDone: Boolean): TTagged;
 begin
   Result := NewJSObjectFromMap(Native(TNativeSlot.sIteratorResultMap));
@@ -443,6 +462,9 @@ begin
     Result := Shared(JSFunction(Function_).Shared).Name;
 end;
 
+{ The property prototype of a function is made when somebody asks for it, because most functions never need it. The slot
+  has the hole until then, then the prototype, and as soon as an object was made with new, the map for such objects,
+  which knows the prototype. }
 function FunctionPrototype(Function_: TTagged): TTagged;
 var
   F: PJSFunction;
@@ -454,6 +476,8 @@ begin
     Exit(PMap(At(Result)).Prototype);
   if Result <> TheHoleValue then
     Exit;
+  { What it is depends on the function: generators have a common object behind theirs, and only ordinary functions get a
+    way back to the function. }
   Kind := TFunctionKind(Shared(F.Shared).Kind);
   if IsAsyncGeneratorFunction(Kind) then
     Result := NewObjectWithPrototype(NativeOf(FunctionRealm(Function_), TNativeSlot.sAsyncGeneratorPrototype))
@@ -467,6 +491,8 @@ begin
   F.PrototypeOrInitialMap := Result;
 end;
 
+{ A map that was made for the old one is of no use any more. The epoch tells the caches of the interpreter that
+  prototypes have changed. }
 procedure SetFunctionPrototype(Function_, Value: TTagged);
 begin
   if IsReceiver(Value) then
@@ -475,6 +501,7 @@ begin
   Inc(PrototypeEpoch);
 end;
 
+{ The map for objects that new makes with this function. }
 function InitialMap(Function_: TTagged): TTagged;
 var
   F: PJSFunction;
@@ -492,6 +519,8 @@ begin
   Default_ := TNativeSlot.sObjectPrototype;
   Size := kJSObjectHeaderSize;
   Kind := TFunctionKind(Shared(F.Shared).Kind);
+  { Room for as many properties as the parser has seen in the constructor, and two more. An object can have more, but
+    those are kept apart from it. }
   Count := Shared(F.Shared).ExpectedPropertyCount + 2;
   if IsGeneratorFunction(Kind) then
   begin
@@ -518,6 +547,7 @@ begin
     F.PrototypeOrInitialMap := Result;
 end;
 
+{ In which page a function was made. Functions that stand for others are followed to the end. }
 function FunctionRealm(V: TTagged): TTagged;
 var
   Context: TTagged;
@@ -542,6 +572,8 @@ begin
     end;
 end;
 
+{ The map for an object of a built-in class when new was called with a class that comes from it, or with
+  Reflect.construct. Such an object has everything of the built-in class, but another prototype. }
 function DerivedMap(Constructor_, NewTarget: TTagged): TTagged;
 var
   Prototype, Realm, Other: TTagged;
@@ -550,6 +582,7 @@ begin
   if NewTarget = Constructor_ then
     Exit(InitialMap(Constructor_));
   Prototype := GetProperty(NewTarget, Str[sPrototype]);
+  { The prototype of that class is no object. Then it is the usual one, but of the page where the class was made. }
   if not IsReceiver(Prototype) then
   begin
     Realm := FunctionRealm(NewTarget);
@@ -586,6 +619,8 @@ end;
 procedure Reconfigure(V: TTagged; const Key: TPropertyKey; const P: TOwnProperty; Value: TTagged; Attributes: LongInt;
   IsAccessor: Boolean; Info: TTagged = 0); forward;
 
+{ Some properties, as the classes of the page on the global object, are only made when a script asks for them. The value
+  takes the place of the note that it is to be made. }
 function MakeLazyValue(Holder, Info: TTagged): TTagged;
 var
   P: TOwnProperty;
@@ -593,10 +628,12 @@ var
 begin
   Key := KeyOfName(PAccessorInfo(At(Info)).Name);
   Result := ApiHooks.MakeValue(Holder, Key.Name);
+  { Making it may have put something there already. }
   if GetOwnOrdinary(Holder, Key, P) and (P.Value = Info) then
     Reconfigure(Holder, Key, P, Result, P.Attributes, False);
 end;
 
+{ Properties that look like ordinary values to a script, but are read from somewhere within the object. }
 function GetNativeProperty(Holder, Info: TTagged): TTagged;
 var
   S: PSharedFunctionInfo;
@@ -609,6 +646,7 @@ begin
     TNativeProperty.kFunctionLength:
       begin
         S := Shared(JSFunction(Holder).Shared);
+        { How many parameters it has is known only after it was compiled, which waits until it is needed. }
         if not (TSharedFlag.kHasBeenCompiled in S.Flags) then
           EnsureCompiled(Holder);
         Result := Smi(S.Length);
@@ -633,6 +671,7 @@ end;
 
 { --- elements --- }
 
+{ Small ones fit into the value itself, larger ones need an object. }
 function NumberFromUInt32(Value: LongWord): TTagged;
 begin
   if Value <= 1073741823 then
@@ -677,6 +716,8 @@ begin
     Result := ContextSlot(E.Items[0], SmiValue(E.Items[Index + 2]));
 end;
 
+{ From an array of values, one for each index, to a dictionary that has only those in use, each with its attributes.
+  That is needed when an index is far away from the others, or when an element is no ordinary one. }
 procedure NormalizeElements(V: TTagged);
 var
   Slot: PTagged;
@@ -697,6 +738,7 @@ begin
       Slot^ := AddIndex(Slot^, I, Old.Items[I], 0);
 end;
 
+{ Everything behind the old end is a hole. }
 procedure GrowElements(Slot: PTagged; Capacity: LongInt);
 var
   Old: PFixedArray;
@@ -717,6 +759,8 @@ begin
   Capacity := 0;
   if Index - LongWord(Store.Length) >= kMaximumGap then
     Exit(True);
+  { Half as much again as is needed, so that adding one after the other does not copy each time. Beyond a certain size a
+    dictionary is taken if it needs less room, at nine words for each one in use. }
   Capacity := Index + 1 + (Index + 1) shr 1 + 16;
   if Capacity <= kMaximumUncheckedLength then
     Exit(False);
@@ -757,6 +801,7 @@ begin
   if Highest >= 50 * 1024 * 1024 then
     Exit;
   Needed := Highest + 1;
+  { Less than one of nine would be in use: the dictionary is still the smaller one. }
   if SmiValue(D.Items[0]) * 9 < Needed then
     Exit;
   New := NewFixedArrayOf(Needed, TheHoleValue);
@@ -770,6 +815,7 @@ begin
   Slot^ := New;
 end;
 
+{ Puts in an element that is not there yet, and makes room for it in the way that fits. }
 procedure AddElement(V: TTagged; Index: LongWord; Value: TTagged; Attributes: LongInt; IsAccessor: Boolean);
 var
   Slot: PTagged;
@@ -793,10 +839,13 @@ begin
     FixedArray(Slot^).Items[Index] := Value
   else
     Slot^ := AddIndex(Slot^, Index, Value, MakeDetails(IsAccessor, Attributes));
+  { An array grows with it. }
   if (TypeOf(V) = TInstanceType.JS_ARRAY) and (Index >= ArrayLength(V)) then
     PJSArray(At(V)).Length := NumberFromUInt32(Index + 1);
 end;
 
+{ Looks for an element of the object itself. The answer says what it is, and where the value stands, so that writing it
+  needs no second search. }
 function GetOwnElement(V: TTagged; Index: LongWord; out P: TOwnProperty): Boolean;
 var
   O: PJSObject;
@@ -812,6 +861,7 @@ begin
   P.Slot := nil;
   Store := O.Elements;
   case TypeOf(V) of
+    { Numbers in memory, which are no values yet. }
     TInstanceType.JS_TYPED_ARRAY:
       begin
         P.IsTypedElement := True;
@@ -821,6 +871,7 @@ begin
         P.Value := TypedArrayGet(V, Index);
         Exit(True);
       end;
+    { new String has the characters as elements. }
     TInstanceType.JS_PRIMITIVE_WRAPPER:
       if IsString(PJSPrimitiveWrapper(O).Value) and (Index < LongWord(StringLength(PJSPrimitiveWrapper(O).Value))) then
       begin
@@ -829,6 +880,7 @@ begin
         P.Value := StringFromCharCode(CharCodeAt(PJSPrimitiveWrapper(O).Value, Index));
         Exit(True);
       end;
+    { In old functions the elements of arguments are the same variables as the parameters. }
     TInstanceType.JS_ARGUMENTS_OBJECT:
       if TypeOf(Store) = TInstanceType.SLOPPY_ARGUMENTS_ELEMENTS then
       begin
@@ -847,6 +899,7 @@ begin
         end;
       end;
   end;
+  { All others have an array or a dictionary. }
   E := FixedArray(Store);
   if IsFastStore(Store) then
   begin
@@ -874,6 +927,7 @@ end;
 
 { --- what an object has itself --- }
 
+{ What the details in a map or dictionary say about a property. }
 procedure SetKind(var P: TOwnProperty; Details: LongInt); inline;
 begin
   P.Attributes := DetailsAttributes(Details);
@@ -885,6 +939,8 @@ begin
     P.Kind := TPropertyKind.kAccessor;
 end;
 
+{ Objects of the page where a property may be more than what V8 knows, as in a list of nodes or a window with its
+  frames. }
 function HasHooks(V: TTagged; const Key: TPropertyKey): Boolean; inline;
 begin
   Result := (TypeOf(V) = TInstanceType.JS_SPECIAL_API_OBJECT) or ((Key.Name = 0) and
@@ -899,6 +955,8 @@ begin
     Result := ApiHooks.Foreign(V);
 end;
 
+{ A window of another site: a script sees only what every site may see. All else does not look empty but throws, except
+  for a few names that languages look for by themselves. }
 function GetOwnForeign(V, Known: TTagged; const Key: TPropertyKey; out P: TOwnProperty): Boolean;
 begin
   if not GetOwnOrdinary(Known, Key, P) then
@@ -916,6 +974,8 @@ begin
   Result := True;
 end;
 
+{ Everything goes through here first: other sites, then what the page has as names and numbers, then the properties of
+  the object itself. }
 function GetOwn(V: TTagged; const Key: TPropertyKey; out P: TOwnProperty): Boolean;
 var
   Known: TTagged;
@@ -934,6 +994,8 @@ begin
   Result := GetOwnOrdinary(V, Key, P);
 end;
 
+{ Where the search takes place depends on the map: the global proxy hands on to its page, modules look for their
+  exports, and all others have either a dictionary or a list of names in the map. }
 function GetOwnOrdinary(V: TTagged; const Key: TPropertyKey; out P: TOwnProperty): Boolean;
 var
   Map: PMap;
@@ -945,6 +1007,7 @@ begin
   begin
     if Map.InstanceType = TInstanceType.JS_GLOBAL_PROXY then
     begin
+      { The page of this proxy is gone. }
       if Map.Prototype = NullValue then
       begin
         P.Kind := TPropertyKind.kNone;
@@ -953,6 +1016,7 @@ begin
       end;
       Exit(GetOwn(Map.Prototype, Key, P));
     end;
+    { All that a module exports, as import * gives it. The variables belong to the module, and may have no value yet. }
     if (Map.InstanceType = TInstanceType.JS_MODULE_NAMESPACE) and
       not ((Key.Name <> 0) and (TypeOf(Key.Name) = TInstanceType.SYMBOL)) then
     begin
@@ -977,6 +1041,7 @@ begin
   P.Kind := TPropertyKind.kNone;
   P.IsTypedElement := False;
   P.Slot := nil;
+  { Many properties, or some were deleted: the object has its names in a dictionary of its own. }
   if TMapFlag.kIsDictionaryMap in Map.Flags then
   begin
     P.Entry := FindName(JSObject(V).Properties, Key.Name);
@@ -985,18 +1050,21 @@ begin
     D := FixedArray(JSObject(V).Properties);
     P.Slot := @D.Items[P.Entry + kEntryValue];
     Details := SmiValue(D.Items[P.Entry + kEntryDetails]);
+    { Each global variable has a cell. Compiled code remembers the cell and does not search again. }
     if Map.InstanceType = TInstanceType.JS_GLOBAL_OBJECT then
       P.Slot := @PPropertyCell(At(P.Slot^)).Value;
     P.Value := P.Slot^;
     SetKind(P, Details);
     Exit(True);
   end;
+  { The usual case: the map knows the names and says in which field of the object the value is. }
   P.Entry := FindDescriptor(Map, Key.Name);
   if P.Entry < 0 then
     Exit(False);
   D := FixedArray(Map.Descriptors);
   Details := DescriptorDetails(D, P.Entry);
   P.Value := DescriptorValue(D, P.Entry);
+  { 0: the value is not the same for all objects with this map, but stands in the object. }
   if P.Value = 0 then
   begin
     P.Slot := FieldSlot(V, Map, Details shr kDetailsShift);
@@ -1006,6 +1074,7 @@ begin
   Result := True;
 end;
 
+{ From a map with a list of names to a dictionary of its own. The object gives up what it shares with others. }
 procedure NormalizeProperties(V: TTagged);
 var
   Map: PMap;
@@ -1026,12 +1095,15 @@ begin
       Value := FieldSlot(V, Map, Details shr kDetailsShift)^;
     Dictionary := AddName(Dictionary, DescriptorKey(D, I), Value, Details and 15);
   end;
+  { The fields in the object are not used from now on, and must not keep anything alive. }
   for I := 0 to Map.InObjectCount - 1 do
     FieldSlot(V, Map, I)^ := 0;
   JSObject(V).Map := NormalizedMap(JSObject(V).Map);
   JSObject(V).Properties := Dictionary;
 end;
 
+{ Puts in one that is not there yet. Usually another map takes the place of the old one, always the same for the same
+  name, so that objects that are made alike have the same maps. }
 procedure AddProperty(V: TTagged; const Key: TPropertyKey; Value: TTagged; Attributes: LongInt; IsAccessor: Boolean;
   Info: TTagged);
 var
@@ -1053,6 +1125,7 @@ begin
   if not (TMapFlag.kIsDictionaryMap in Map.Flags) then
   begin
     Field := Map.FieldCount;
+    { 0 comes back if there are too many properties for a map. }
     New := MapWithProperty(JSObject(V).Map, Key.Name, IsAccessor, Attributes, Info);
     if New <> 0 then
     begin
@@ -1063,6 +1136,7 @@ begin
     end;
     NormalizeProperties(V);
   end;
+  { From here on there is a dictionary. }
   if Info <> 0 then
     Value := Info;
   if Map.InstanceType = TInstanceType.JS_GLOBAL_OBJECT then
@@ -1083,7 +1157,7 @@ begin
   AddProperty(V, KeyOfName(Name), Value, Attributes);
 end;
 
-{ an own one becomes another. Info is an ACCESSOR_INFO that stays, or 0 }
+{  }
 procedure Reconfigure(V: TTagged; const Key: TPropertyKey; const P: TOwnProperty; Value: TTagged; Attributes: LongInt;
   IsAccessor: Boolean; Info: TTagged);
 var
@@ -1104,6 +1178,8 @@ begin
     if P.IsTypedElement then
       Exit;
     NotePrototypeChange(Map);
+    { An element of arguments that is a parameter at the same time: the variable gets the value, too. If it cannot be
+      written any more, the two go separate ways. }
     Slot := MappedArgument(V, Key.Index);
     if Slot <> nil then
     begin
@@ -1112,6 +1188,7 @@ begin
       if IsAccessor or (Attributes and kReadOnly <> 0) then
         FixedArray(JSObject(V).Elements).Items[Key.Index + 2] := TheHoleValue;
     end;
+    { An array of values has no place for attributes. }
     if (Attributes <> 0) or IsAccessor then
       NormalizeElements(V);
     Slot := StoreOf(V);
@@ -1129,6 +1206,7 @@ begin
   end;
   if Info <> 0 then
     IsAccessor := True;
+  { In a dictionary, the details stand beside the value. }
   if TMapFlag.kIsDictionaryMap in Map.Flags then
   begin
     NotePrototypeChange(Map);
@@ -1147,6 +1225,7 @@ begin
       MakeDetails(IsAccessor, Attributes));
     Exit;
   end;
+  { Otherwise in the map: the object needs another one. }
   New := MapWithDetails(JSObject(V).Map, P.Entry, IsAccessor, Attributes, Info);
   MigrateToMap(V, New);
   if Info = 0 then
@@ -1172,6 +1251,8 @@ begin
     Reconfigure(V, Key, P, Value, Attributes, IsAccessor);
 end;
 
+{ A getter and a setter for the same name can be given one after the other: the first one stays when the second one
+  comes. }
 procedure DefineAccessor(V: TTagged; const Key: TPropertyKey; Getter, Setter: TTagged; Attributes: LongInt);
 var
   P: TOwnProperty;
@@ -1190,6 +1271,7 @@ begin
   SetOwnProperty(V, Key, NewAccessorPair(Getter, Setter), Attributes, True);
 end;
 
+{ P is what GetOwn has found. Whether it may be deleted has been asked before. }
 procedure DeleteOwn(V: TTagged; const Key: TPropertyKey; const P: TOwnProperty);
 var
   Map: PMap;
@@ -1206,6 +1288,7 @@ begin
   NotePrototypeChange(Map);
   if Key.Name = 0 then
   begin
+    { The parameter stays, but arguments has nothing to do with it any more. }
     if MappedArgument(V, Key.Index) <> nil then
       FixedArray(JSObject(V).Elements).Items[Key.Index + 2] := TheHoleValue;
     Slot := StoreOf(V);
@@ -1258,7 +1341,7 @@ end;
 
 { --- typed arrays --- }
 
-{ a name that is a number written as such means an element, and there is none with it }
+{  }
 function IsNumericName(Name: TTagged): Boolean;
 var
   C: LongWord;
@@ -1266,6 +1349,7 @@ begin
   if (TypeOf(Name) = TInstanceType.SYMBOL) or (StringLength(Name) = 0) then
     Exit(False);
   C := CharCodeAt(Name, 0);
+  { Quickly: a number begins with a digit, a minus, the I of Infinity or the N of NaN. }
   if not ((C >= 48) and (C <= 57)) and (C <> 45) and (C <> 73) and (C <> 78) then
     Exit(False);
   if StringEquals(Name, InternalizeAscii('-0')) then
@@ -1286,6 +1370,7 @@ end;
 
 { --- arrays --- }
 
+{ Object.freeze and defineProperty can make it read only, and then nothing can be added. }
 function IsLengthWritable(V: TTagged): Boolean;
 var
   P: TOwnProperty;
@@ -1293,6 +1378,8 @@ begin
   Result := GetOwn(V, KeyOfName(Str[sLength]), P) and (P.Attributes and kReadOnly = 0);
 end;
 
+{ The question before every shortcut: an ordinary array, whose elements stand one behind the other, and whose holes are
+  filled by nobody. }
 function IsFastArray(V: TTagged): Boolean;
 begin
   Result := (V and 1 <> 0) and (MapOf(V).InstanceType = TInstanceType.JS_ARRAY) and
@@ -1300,6 +1387,7 @@ begin
     (MapOf(V).Prototype = Native(TNativeSlot.sArrayPrototype)) and ArePrototypesWithoutElements;
 end;
 
+{ Somebody could have written Array.prototype[3] = 1. Then each hole at 3 would be 1. }
 function ArePrototypesWithoutElements: Boolean;
 var
   A, O: TTagged;
@@ -1310,6 +1398,7 @@ begin
     (MapOf(A).Prototype = O) and (MapOf(O).Prototype = NullValue);
 end;
 
+{ More than asked for, so that it is not needed again for the next one. }
 procedure EnsureCapacity(V: TTagged; Capacity: LongInt);
 var
   Slot: PTagged;
@@ -1336,6 +1425,8 @@ begin
     AddElement(V, Length, Value, 0, False);
 end;
 
+{ Cuts off elements or only changes the number. What cannot be deleted stops it, and the length then ends just behind
+  that. }
 function SetArrayLength(V: TTagged; Length: LongWord): Boolean;
 var
   O: PJSArray;
@@ -1355,6 +1446,7 @@ begin
       if Length = 0 then
         O.Elements := EmptyFixedArray
       else if Length < LongWord(E.Length) then
+        { Less than half is left: a smaller array is worth copying. Otherwise only the values go, and the room stays. }
         if Length * 2 + 16 <= LongWord(E.Length) then
           O.Elements := CopyFixedArray(O.Elements, Length, Length)
         else
@@ -1362,6 +1454,7 @@ begin
     end
     else
     begin
+      { In a dictionary, from the last index to the first. }
       Entries := SortedEntries(O.Elements, Count);
       for I := Count - 1 downto 0 do
       begin
@@ -1377,6 +1470,7 @@ begin
         DeleteEntry(O.Elements, Entries[I]);
       end;
       FreeMem(Entries);
+      { Nothing is left, so it can be an ordinary array again. }
       if DictionaryCount(O.Elements) = 0 then
         if TMapFlag.kIsExtensible in MapOf(V).Flags then
           O.Elements := EmptyFixedArray;
@@ -1385,7 +1479,7 @@ begin
   O.Length := NumberFromUInt32(Length);
 end;
 
-{ throws if it is no length }
+{  }
 function ToArrayLength(V: TTagged): LongWord;
 var
   Number: Double;
@@ -1393,12 +1487,14 @@ begin
   if IsSmi(V) and (SmiValue(V) >= 0) then
     Exit(SmiValue(V));
   { it is asked twice }
+  { The standard makes a number of it twice, and scripts can see that through valueOf. }
   Result := ToUInt32(V);
   Number := ToNumberValue(V);
   if Result <> Number then
     ThrowRangeError(TMessageTemplate.kInvalidArrayLength);
 end;
 
+{ A proxy counts as an array if its target is one. }
 function IsArray(V: TTagged): Boolean;
 var
   Depth: LongInt;
@@ -1418,6 +1514,7 @@ end;
 
 { --- proxies --- }
 
+{ Whether it can be called or used with new depends on its target, and never changes. }
 function NewProxy(Target, Handler: TTagged): TTagged;
 var
   Map: TTagged;
@@ -1479,6 +1576,7 @@ begin
   Result := True;
 end;
 
+{ Fills in what was not said with the usual values. }
 procedure CompleteDescriptor(var D: TPropertyDescriptor);
 begin
   if D.IsAccessor then
@@ -1501,6 +1599,9 @@ begin
     D.IsConfigurable := 0;
 end;
 
+{ All functions for proxies are built alike. Without a function in the handler the target is asked itself. Otherwise the
+  function answers, and then its answer is held against the target: a proxy may tell anything about what can still
+  change, but never the opposite of what is fixed for ever. }
 function ProxyGetPrototypeOf(V: TTagged): TTagged;
 var
   Handler, F, Target: TTagged;
@@ -1517,6 +1618,7 @@ begin
     ThrowTypeError(TMessageTemplate.kProxyGetPrototypeOfNonExtensible);
 end;
 
+{ False from the function is no error for Reflect.setPrototypeOf, but one for Object.setPrototypeOf. }
 function ProxySetPrototypeOf(V, Prototype: TTagged; ShouldThrow: TShouldThrow): Boolean;
 var
   Handler, F, Target: TTagged;
@@ -1533,6 +1635,7 @@ begin
   Result := True;
 end;
 
+{ Here only the truth will do. }
 function ProxyIsExtensible(V: TTagged): Boolean;
 var
   Handler, F, Target: TTagged;
@@ -1559,6 +1662,7 @@ begin
   Result := True;
 end;
 
+{ What comes back is an object written by the script, so everything in it has to be looked at. }
 function ProxyGetOwnProperty(V: TTagged; const Key: TPropertyKey; out D: TPropertyDescriptor): Boolean;
 var
   Handler, F, Target, Returned: TTagged;
@@ -1573,6 +1677,7 @@ begin
   if not IsReceiver(Returned) and (Returned <> UndefinedValue) then
     ThrowTypeError(TMessageTemplate.kProxyGetOwnPropertyDescriptorInvalid, KeyToValue(Key));
   HasCurrent := GetOwnPropertyDescriptor(Target, Key, Current);
+  { It says that there is no such property. That is a lie if the target cannot lose it, or may not get new ones. }
   if Returned = UndefinedValue then
   begin
     if not HasCurrent then
@@ -1588,6 +1693,7 @@ begin
   CompleteDescriptor(D);
   if not IsCompatible(CanExtend, D, HasCurrent, Current) then
     ThrowTypeError(TMessageTemplate.kProxyGetOwnPropertyDescriptorIncompatible, KeyToValue(Key));
+  { It says that this will never change. Then it must be so in the target. }
   if D.IsConfigurable = 0 then
   begin
     if not HasCurrent or (Current.IsConfigurable = 1) then
@@ -1598,6 +1704,7 @@ begin
   Result := True;
 end;
 
+{  }
 function ProxyDefineOwnProperty(V: TTagged; const Key: TPropertyKey; const D: TPropertyDescriptor;
   ShouldThrow: TShouldThrow): Boolean;
 var
@@ -1610,6 +1717,7 @@ begin
     Exit(DefineOwnProperty(Target, Key, D, ShouldThrow));
   if not ToBoolean(Call(F, Handler, Target, KeyToValue(Key), FromPropertyDescriptor(D))) then
     Exit(Fail(ShouldThrow, TMessageTemplate.kProxyTrapReturnedFalsishFor, Str[sDefineProperty], KeyToValue(Key)));
+  { The function has said that it is done. It must be possible, at least. }
   HasCurrent := GetOwnPropertyDescriptor(Target, Key, Current);
   CanExtend := IsExtensible(Target);
   if not HasCurrent then
@@ -1631,6 +1739,7 @@ begin
   Result := True;
 end;
 
+{ Only a denial can be wrong: a property that exists must not be hidden if it cannot go away. }
 function ProxyHas(V: TTagged; const Key: TPropertyKey): Boolean;
 var
   Handler, F, Target: TTagged;
@@ -1649,6 +1758,7 @@ begin
   end;
 end;
 
+{ A value that can never change must be given as it is. All others may be anything. }
 function ProxyGet(V: TTagged; const Key: TPropertyKey; Receiver: TTagged): TTagged;
 var
   Handler, F, Target: TTagged;
@@ -1669,6 +1779,7 @@ begin
   end;
 end;
 
+{ The same for writing: the function may not claim that it has changed something that cannot be changed. }
 function ProxySet(V: TTagged; const Key: TPropertyKey; Value, Receiver: TTagged; ShouldThrow: TShouldThrow): Boolean;
 var
   Handler, F, Target: TTagged;
@@ -1731,6 +1842,8 @@ begin
   end;
 end;
 
+{ The list of the script must have no name twice, and all that the target cannot lose. If the target gets no new ones,
+  it has to be exactly its names. }
 function ProxyOwnKeys(V: TTagged): TTagged;
 var
   Handler, F, Target, Returned, Found, Own, Name: TTagged;
@@ -1762,6 +1875,7 @@ begin
   for I := 0 to FixedArray(Own).Length - 1 do
   begin
     Name := FixedArray(Own).Items[I];
+    { This one could be deleted at any time, so the list may leave it out. }
     if CanExtend and (OwnAttributes(Target, ToPropertyKey(Name)) and kDontDelete = 0) then
       Continue;
     if IsString(Name) then
@@ -1777,6 +1891,7 @@ end;
 
 { --- the internal methods --- }
 
+{ The object behind the global proxy is not to be seen, so its prototype counts. }
 function GetPrototypeOf(V: TTagged): TTagged;
 var
   Map: PMap;
@@ -1791,6 +1906,7 @@ begin
     Result := MapOf(Result).Prototype;
 end;
 
+{  }
 function SetPrototypeOf(V, Prototype: TTagged; ShouldThrow: TShouldThrow): Boolean;
 var
   Map: PMap;
@@ -1816,6 +1932,7 @@ begin
   if not (TMapFlag.kIsExtensible in Map.Flags) then
     Exit(Fail(ShouldThrow, TMessageTemplate.kNonExtensibleProto, V));
   P := Prototype;
+  { It must not come back to itself on the way up, or a search would never end. Behind a proxy nobody can know. }
   while P <> NullValue do
   begin
     if (P = V) or ((TypeOf(P) = TInstanceType.JS_GLOBAL_PROXY) and (MapOf(P).Prototype = V)) then
@@ -1845,6 +1962,8 @@ begin
   end;
 end;
 
+{ For Object.freeze, seal and preventExtensions. Attributes are those that all properties get besides what they have.
+  Setters go on working in a frozen object, so accessors do not become read only. }
 procedure AddIntegrity(V: TTagged; Attributes: LongInt);
 var
   Map: PMap;
@@ -1874,7 +1993,9 @@ begin
       end;
     Inc(PrototypeEpoch);
   end;
+  { With a list of names in the map, another map says it all at once. }
   JSObject(V).Map := MapWithIntegrity(JSObject(V).Map, Attributes);
+  { Now the elements. Attributes need a dictionary. }
   if (Attributes = 0) or (Map.InstanceType = TInstanceType.JS_TYPED_ARRAY) then
     Exit;
   if (JSObject(V).Elements = EmptyFixedArray) then
@@ -1937,6 +2058,7 @@ begin
   Result := True;
 end;
 
+{ What was found, in the form in which scripts and the standard speak of it. }
 procedure DescriptorOf(const P: TOwnProperty; Holder: TTagged; out D: TPropertyDescriptor);
 begin
   case P.Kind of
@@ -1965,6 +2087,7 @@ begin
     DescriptorOf(P, V, Descriptor);
 end;
 
+{ Default_ counts for all that D says nothing about. }
 function AttributesOf(const D: TPropertyDescriptor; Default_: LongInt): LongInt;
 begin
   Result := Default_;
@@ -1982,6 +2105,8 @@ begin
     Result := Result and not kDontDelete;
 end;
 
+{ Object.defineProperty for ordinary objects. Everything that D does not say stays as it is, and is off for a new
+  property. }
 function OrdinaryDefineOwnProperty(V: TTagged; const Key: TPropertyKey; const D: TPropertyDescriptor;
   ShouldThrow: TShouldThrow): Boolean;
 var
@@ -1990,6 +2115,7 @@ var
   Attributes: LongInt;
   Value, Getter, Setter, Info, Holder: TTagged;
 begin
+  { A new one. }
   if not GetOwn(V, Key, P) then
   begin
     if not IsExtensible(V) then
@@ -2013,14 +2139,17 @@ begin
     end;
     Exit(True);
   end;
+  { One that is there already. What is fixed may only be said again. }
   DescriptorOf(P, V, Current);
   if not IsCompatible(True, D, True, Current) then
     Exit(Fail(ShouldThrow, TMessageTemplate.kRedefineDisallowed, KeyToValue(Key)));
   Attributes := P.Attributes and (kDontEnum or kDontDelete);
+  { It gets a getter or a setter. }
   if D.IsAccessor then
   begin
     Getter := D.Getter;
     Setter := D.Setter;
+    { It was one with a getter, and becomes a value. }
     if P.Kind = TPropertyKind.kAccessor then
     begin
       if Getter = 0 then
@@ -2055,6 +2184,7 @@ begin
     Reconfigure(V, Key, P, Value, Attributes, False);
     Exit(True);
   end;
+  { A value that stays one. }
   Attributes := AttributesOf(D, P.Attributes);
   Value := D.Value;
   if Value = TheHoleValue then
@@ -2088,6 +2218,8 @@ begin
   Result := True;
 end;
 
+{ Two things are special in arrays: an element behind the end makes them longer, and a smaller length deletes elements.
+  }
 function ArrayDefineOwnProperty(V: TTagged; const Key: TPropertyKey; const D: TPropertyDescriptor;
   ShouldThrow: TShouldThrow): Boolean;
 var
@@ -2105,10 +2237,12 @@ begin
     end;
     Exit(OrdinaryDefineOwnProperty(V, Key, D, ShouldThrow));
   end;
+  { Everything but the length is as in any object. }
   if Key.Name <> Str[sLength] then
     Exit(OrdinaryDefineOwnProperty(V, Key, D, ShouldThrow));
   if D.Value = TheHoleValue then
     Exit(OrdinaryDefineOwnProperty(V, Key, D, ShouldThrow));
+  { It may call functions of the script, so the length is looked at only after it. }
   Length := ToArrayLength(D.Value);
   Other := D;
   Other.Value := NumberFromUInt32(Length);
@@ -2126,6 +2260,7 @@ begin
   if not IsCompatible(True, Other, True, Other) or (Other.IsConfigurable = 1) or (Other.IsEnumerable = 1) or
     Other.IsAccessor then
     Exit(Fail(ShouldThrow, TMessageTemplate.kRedefineDisallowed, Key.Name));
+  { Even if one of them could not be deleted, the length is made read only when that was asked for. }
   Result := SetArrayLength(V, Length);
   if D.IsWritable = 0 then
     OrdinaryDefineOwnProperty(V, Key, Other, ShouldThrow);
@@ -2133,6 +2268,7 @@ begin
     Fail(ShouldThrow, TMessageTemplate.kStrictCannotDeleteProperty, NumberFromUInt32(ArrayLength(V) - 1), V);
 end;
 
+{  }
 function DefineOwnProperty(V: TTagged; const Key: TPropertyKey; const Descriptor: TPropertyDescriptor;
   ShouldThrow: TShouldThrow): Boolean;
 var
@@ -2143,6 +2279,7 @@ begin
       Exit(ProxyDefineOwnProperty(V, Key, Descriptor, ShouldThrow));
     TInstanceType.JS_ARRAY:
       Exit(ArrayDefineOwnProperty(V, Key, Descriptor, ShouldThrow));
+    { Nothing can be changed here. Saying what is so anyway is allowed. }
     TInstanceType.JS_MODULE_NAMESPACE:
       if not ((Key.Name <> 0) and (TypeOf(Key.Name) = TInstanceType.SYMBOL)) then
       begin
@@ -2152,6 +2289,7 @@ begin
           Exit(Fail(ShouldThrow, TMessageTemplate.kRedefineDisallowed, KeyToValue(Key)));
         Exit(True);
       end;
+    { Elements are plain numbers in memory: they can always be written, seen, and never deleted. }
     TInstanceType.JS_TYPED_ARRAY:
       if IsTypedKey(V, Key) then
       begin
@@ -2183,6 +2321,7 @@ begin
   Result := OrdinaryDefineOwnProperty(V, Key, Descriptor, ShouldThrow);
 end;
 
+{ The operator in: the object itself, and then all prototypes. }
 function HasProperty(V: TTagged; const Key: TPropertyKey): Boolean;
 var
   P: TOwnProperty;
@@ -2192,6 +2331,7 @@ begin
     case TypeOf(V) of
       TInstanceType.JS_PROXY:
         Exit(ProxyHas(V, Key));
+      { A number that is no element ends the search. The prototypes are not asked. }
       TInstanceType.JS_TYPED_ARRAY:
         if IsTypedKey(V, Key) then
           Exit(IsValidTypedIndex(V, Key));
@@ -2206,6 +2346,7 @@ begin
   Result := False;
 end;
 
+{  }
 function ValueOfProperty(Holder: TTagged; const P: TOwnProperty; const Key: TPropertyKey; Receiver: TTagged): TTagged;
 var
   Getter: TTagged;
@@ -2221,6 +2362,7 @@ begin
             ApiHooks.Deny(Holder);
           Exit(UndefinedValue);
         end;
+        { The getter may stand in a prototype, but this is the object that was asked first. }
         Result := Call(Getter, Receiver);
       end;
     TPropertyKind.kNative:
@@ -2230,6 +2372,7 @@ begin
   end;
 end;
 
+{ Reading a property: from the object upwards until one has it. Undefined if none does. }
 function GetProperty(V: TTagged; const Key: TPropertyKey; Receiver: TTagged): TTagged;
 var
   P: TOwnProperty;
@@ -2264,7 +2407,7 @@ begin
   Result := GetProperty(V, KeyOfIndex(Index), V);
 end;
 
-{ the last part of Set: the receiver gets the value itself }
+{  }
 function SetOnReceiver(const Key: TPropertyKey; Value, Receiver: TTagged; IsKnownToBeMissing: Boolean;
   ShouldThrow: TShouldThrow): Boolean;
 var
@@ -2275,6 +2418,8 @@ begin
     Exit(Fail(ShouldThrow, TMessageTemplate.kStrictCannotCreateProperty, KeyToValue(Key), ObjectTypeOf(Receiver),
       Receiver));
   case TypeOf(Receiver) of
+    { They define their properties in their own way, so they are asked with descriptors, as the standard has it for all.
+      }
     TInstanceType.JS_PROXY, TInstanceType.JS_MODULE_NAMESPACE, TInstanceType.JS_TYPED_ARRAY,
     TInstanceType.JS_SPECIAL_API_OBJECT:
       begin
@@ -2310,6 +2455,7 @@ begin
     end;
     Exit(True);
   end;
+  { It is not there yet: a new one, if that is allowed. }
   if not IsExtensible(Receiver) then
     Exit(Fail(ShouldThrow, TMessageTemplate.kObjectNotExtensible, KeyToValue(Key)));
   if (Key.Name = 0) and (TypeOf(Receiver) = TInstanceType.JS_ARRAY) and (Key.Index >= ArrayLength(Receiver)) then
@@ -2321,6 +2467,8 @@ begin
   Result := True;
 end;
 
+{ Writing a property. A setter may be anywhere above, and one above that is read only forbids it as well. If nothing
+  like that is there, the object itself gets the value. }
 function SetProperty(V: TTagged; const Key: TPropertyKey; Value, Receiver: TTagged;
   ShouldThrow: TShouldThrow): Boolean;
 var
@@ -2331,6 +2479,7 @@ begin
   Holder := V;
   while Holder <> NullValue do
   begin
+    { Of a window of another site little can be written: its address, for example. }
     if ForeignOf(Holder) <> 0 then
     begin
       GetOwn(Holder, Key, P);
@@ -2358,6 +2507,7 @@ begin
               TypedArraySet(Holder, kMaxUInt32, Value);
             Exit(True);
           end;
+          { There is no such element. That is no error, but nothing happens. }
           if not IsValidTypedIndex(Holder, Key) then
             Exit(True);
           if IsImmutable(Holder) then
@@ -2382,6 +2532,8 @@ begin
       end;
       if P.Attributes and kReadOnly <> 0 then
         Exit(Fail(ShouldThrow, TMessageTemplate.kStrictReadOnlyProperty, KeyToValue(Key), ObjectTypeOf(V), V));
+      { A prototype has it, as an ordinary value: that is only what the object starts with, and it gets one of its own
+        now. }
       if Holder <> Receiver then
         Exit(SetOnReceiver(Key, Value, Receiver, V = Receiver, ShouldThrow));
       if P.Kind = TPropertyKind.kNative then
@@ -2407,8 +2559,10 @@ begin
         end;
         Exit(True);
       end;
+      { The page has it and not the object. }
       if P.Slot = nil then
         Exit(SetOnReceiver(Key, Value, Receiver, False, ShouldThrow));
+      { The usual case. }
       P.Slot^ := Value;
       Exit(True);
     end;
@@ -2427,6 +2581,7 @@ begin
   SetProperty(V, Key, Value, V, TShouldThrow.kThrowOnError);
 end;
 
+{ The operator delete. True also if there was nothing to delete. }
 function DeleteProperty(V: TTagged; const Key: TPropertyKey; ShouldThrow: TShouldThrow): Boolean;
 var
   P: TOwnProperty;
@@ -2467,6 +2622,8 @@ end;
 
 { --- keys of an object --- }
 
+{ The order is fixed by the standard: first the indices from small to large, then the names, then the symbols, both in
+  the order in which they were added. }
 function OwnPropertyKeys(V: TTagged; Filter: TKeyFilters): TTagged;
 var
   Map: PMap;
@@ -2489,6 +2646,7 @@ var
     Add(NumberToString(NumberFromUInt32(Index)));
   end;
 
+  { All indices below Length. }
   procedure AddRange(Length: LongWord);
   var
     I: LongInt;
@@ -2497,6 +2655,7 @@ var
       AddIndexKey(I);
   end;
 
+  { The indices that are in use. }
   procedure AddElements;
   var
     E: PFixedArray;
@@ -2531,6 +2690,7 @@ var
     FreeMem(Entries);
   end;
 
+  { Names or symbols of the object. Those that belong to private members of classes are never told. }
   procedure AddNames(WantsSymbols: Boolean);
   var
     D: PFixedArray;
@@ -2564,6 +2724,7 @@ var
       Consider(DescriptorKey(D, I), DetailsAttributes(DescriptorDetails(D, I)));
   end;
 
+  { A proxy gives all its keys. Which of them are wanted is found out here. }
   procedure FilterProxyKeys;
   var
     Keys, Key: TTagged;
@@ -2588,6 +2749,7 @@ var
     end;
   end;
 
+  { What a module exports, by the alphabet. }
   procedure AddNamespace;
   var
     Names: PFixedArray;
@@ -2633,6 +2795,7 @@ begin
       FixedArray(Result).Items[Count + I] := FixedArray(Added).Items[I];
     Exit;
   end;
+  { A window: first the numbers of its frames, which only the page knows, then its global variables. }
   if Map.InstanceType = TInstanceType.JS_GLOBAL_PROXY then
   begin
     if Map.Prototype = NullValue then
@@ -2670,12 +2833,14 @@ begin
     if TKeyFilter.kSymbols in Filter then
       AddNames(True);
   end;
+  { The list had room for more: it is cut to what is in use. }
   if Count = Capacity then
     Result := List
   else
     Result := CopyFixedArray(List, Count, Count);
 end;
 
+{ -1 if it has none with this key. }
 function OwnAttributes(V: TTagged; const Key: TPropertyKey): LongInt;
 var
   P: TOwnProperty;
@@ -2697,6 +2862,8 @@ begin
   Result := OwnAttributes(V, Key) >= 0;
 end;
 
+{ An ordinary property, whatever the prototypes have. For literals, class fields, and the results of many built-in
+  functions. }
 function CreateDataProperty(V: TTagged; const Key: TPropertyKey; Value: TTagged; ShouldThrow: TShouldThrow): Boolean;
 var
   D: TPropertyDescriptor;
@@ -2712,6 +2879,7 @@ begin
   Result := DefineOwnProperty(V, Key, D, ShouldThrow);
 end;
 
+{ Undefined and null both mean that there is none. Anything else that is no function is an error. }
 function GetMethod(V: TTagged; const Key: TPropertyKey): TTagged;
 begin
   Result := GetV(V, Key);
@@ -2721,6 +2889,7 @@ begin
     ThrowTypeError(TMessageTemplate.kPropertyNotFunction, Result, KeyToValue(Key), V);
 end;
 
+{ Object.seal and Object.freeze. }
 function SetIntegrityLevel(V: TTagged; Level: TIntegrityLevel; ShouldThrow: TShouldThrow): Boolean;
 var
   Keys: TTagged;
@@ -2734,6 +2903,7 @@ begin
     V := MapOf(V).Prototype;
   if TypeOf(V) = TInstanceType.JS_SPECIAL_API_OBJECT then
     Exit(PreventExtensions(V, ShouldThrow));
+  { Memory can be written through other views at any time, so its elements cannot be frozen. }
   if (Level = TIntegrityLevel.kFrozen) and (TypeOf(V) = TInstanceType.JS_TYPED_ARRAY) then
   begin
     if not IsFixedLength(V) then
@@ -2741,6 +2911,7 @@ begin
     if (TypedArrayLength(V) > 0) and not IsImmutable(V) then
       Exit(Fail(ShouldThrow, TMessageTemplate.kCannotFreezeArrayBufferView));
   end;
+  { All in one go. }
   if (TypeOf(V) <> TInstanceType.JS_PROXY) and (TypeOf(V) <> TInstanceType.JS_MODULE_NAMESPACE) then
   begin
     if (TypeOf(V) = TInstanceType.JS_TYPED_ARRAY) and not IsFixedLength(V) then
@@ -2755,6 +2926,7 @@ begin
     AddIntegrity(V, Attributes);
     Exit(True);
   end;
+  { A proxy is asked for each property by itself, as the standard says. }
   if not PreventExtensions(V, ShouldThrow) then
     Exit(False);
   Keys := OwnPropertyKeys(V, [TKeyFilter.kStrings, TKeyFilter.kSymbols]);
@@ -2776,6 +2948,7 @@ begin
   Result := True;
 end;
 
+{ Object.isSealed and isFrozen. }
 function TestIntegrityLevel(V: TTagged; Level: TIntegrityLevel): Boolean;
 var
   Keys: TTagged;
@@ -2798,6 +2971,8 @@ end;
 
 { --- for ... in --- }
 
+{ A loop with for ... in also wants what the prototypes have, but nearly always nothing in them is meant to be seen.
+  Whether that is so can be found out without making any list. Whatever is not quite ordinary counts as a no. }
 function ArePrototypesNotEnumerable(V: TTagged): Boolean;
 var
   Holder: TTagged;
@@ -2845,6 +3020,7 @@ begin
   Result := IsSimple;
 end;
 
+{  }
 function EnumerableKeys(V: TTagged): TTagged;
 var
   Holder, Keys, Seen, Key: TTagged;
@@ -2882,11 +3058,13 @@ begin
       FixedArray(Result).Items[Total] := Key;
       Inc(Total);
     end;
+    { Each name comes only once, from the object that is nearest. }
     Holder := GetPrototypeOf(Holder);
   end;
   Result := CopyFixedArray(Result, Total, Total);
 end;
 
+{ Within the loop properties can be deleted or change. The key counts only if it is still there and still enumerable. }
 function ForInFilter(V, Key: TTagged): TTagged;
 var
   K: TPropertyKey;
@@ -2913,8 +3091,10 @@ end;
 
 { --- descriptors as objects --- }
 
+{  }
 procedure ToPropertyDescriptor(V: TTagged; out Descriptor: TPropertyDescriptor);
 
+  { The hole if the object says nothing about it. That is not the same as undefined. }
   function Get(Name: TRootString): TTagged;
   begin
     if HasProperty(V, KeyOfName(Str[Name])) then
@@ -2923,6 +3103,7 @@ procedure ToPropertyDescriptor(V: TTagged; out Descriptor: TPropertyDescriptor);
       Result := TheHoleValue;
   end;
 
+  { -1: nothing was said. }
   function Flag(Name: TRootString): ShortInt;
   var
     F: TTagged;
@@ -2958,10 +3139,12 @@ begin
       ThrowTypeError(TMessageTemplate.kObjectSetterCallable, F);
     Descriptor.Setter := F;
   end;
+  { Either a value, or functions, but never both. }
   if Descriptor.IsAccessor and Descriptor.IsData then
     ThrowTypeError(TMessageTemplate.kValueAndAccessor, V);
 end;
 
+{ What Object.getOwnPropertyDescriptor gives. }
 function FromPropertyDescriptor(const Descriptor: TPropertyDescriptor): TTagged;
 
   procedure Add(Name: TRootString; Value: TTagged);

@@ -10,20 +10,10 @@ unit blink.text_encoder;
 
 interface
 
-procedure RegisterEncoding;
-
-implementation
-
 uses
-  SysUtils, base.containers.span, v8.objects, v8.object_, v8.js_objects, v8.js_array_buffer, v8.roots, blink.script_wrappable, blink.v8_binding,
-  blink.idl, blink.string_functions, blink.text_encoding;
+  blink.script_wrappable, blink.text_encoding, blink.v8_binding;
 
 type
-  TTextEncoder = class(TScriptWrappable)
-  public
-    function IdlInterface: LongInt; override;
-  end;
-
   TTextDecoder = class(TScriptWrappable)
   public
     Encoding: TTextEncoding;
@@ -37,6 +27,22 @@ type
     BOMSeen: Boolean;
     function IdlInterface: LongInt; override;
     function Decode(const Data: RawByteString; IsLast: Boolean; out Text: UnicodeString): Boolean;
+  end;
+
+{ What a script calls an encoding. False, and an error for the script, if there is none with that name. }
+function EncodingFor(C: TCall; Index: LongInt; out Encoding: TTextEncoding): Boolean;
+procedure RegisterEncoding;
+
+implementation
+
+uses
+  SysUtils, base.containers.span, v8.objects, v8.object_, v8.js_objects, v8.js_array_buffer, v8.roots, blink.idl,
+  blink.string_functions;
+
+type
+  TTextEncoder = class(TScriptWrappable)
+  public
+    function IdlInterface: LongInt; override;
   end;
 
 function TTextEncoder.IdlInterface: LongInt;
@@ -235,20 +241,25 @@ begin
   SetField(Answer, 'written', NewNumber(Length(Bytes)));
 end;
 
+function EncodingFor(C: TCall; Index: LongInt; out Encoding: TTextEncoding): Boolean;
+var
+  Name: UnicodeString;
+begin
+  Name := C.Text(Index);
+  Encoding := TTextEncoding.Create(string(StripLeadingAndTrailingHTMLSpaces(Name)));
+  Result := (Pos(#0, Name) = 0) and Encoding.IsValid and (Encoding.Name <> 'replacement');
+  if not Result then
+    C.ThrowRange('The encoding label provided (''' + Name + ''') is invalid.');
+end;
+
 { new TextDecoder(label, options). }
 procedure NewDecoder(C: TCall);
 var
   D: TTextDecoder;
   Encoding: TTextEncoding;
-  Name: UnicodeString;
 begin
-  Name := C.Text(0);
-  Encoding := TTextEncoding.Create(string(StripLeadingAndTrailingHTMLSpaces(Name)));
-  if (Pos(#0, Name) > 0) or not Encoding.IsValid or (Encoding.Name = 'replacement') then
-  begin
-    C.ThrowRange('The encoding label provided (''' + Name + ''') is invalid.');
+  if not EncodingFor(C, 0, Encoding) then
     Exit;
-  end;
   D := TTextDecoder.Create;
   D.Encoding := Encoding;
   D.IsFatal := C.Args[1].FieldFlag('fatal');

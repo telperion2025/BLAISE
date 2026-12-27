@@ -34,8 +34,9 @@ procedure RegisterResponses;
 implementation
 
 uses
-  SysUtils, v8.builtins_json, v8.object_, v8.objects, v8.promise, v8.roots, v8.string_, blink.event, blink.event_loop,
-  blink.fetch_headers, blink.fetch_request, blink.heap, blink.idl, blink.local_frame, blink.reflection,
+  SysUtils, v8.builtins_json, v8.object_, v8.objects, v8.promise, v8.roots, v8.string_, blink.body_stream_buffer,
+  blink.event, blink.event_loop, blink.fetch_headers, blink.fetch_request, blink.heap, blink.idl, blink.local_frame,
+  blink.readable_stream, blink.reflection,
   blink.v8_binding, base.strings.string_view, url.gurl;
 
 { One that a script makes. Its cookies cannot be set. }
@@ -105,6 +106,7 @@ procedure NewResponse(C: TCall);
 var
   R: TFetchResponse;
   Data, MimeType: RawByteString;
+  Stream: TReadableStream;
   V: TTagged;
 begin
   R := TFetchResponse.Create;
@@ -112,8 +114,12 @@ begin
     Exit;
   V := C.Value(0);
   if C.Has(0) and (V <> NullValue) and (V <> UndefinedValue) then
-    if not ExtractBody(C, V, Data, MimeType) or not PutBody(C, R, Data, MimeType) then
+  begin
+    if not ExtractBody(C, V, Data, MimeType, Stream) or not PutBody(C, R, Data, MimeType) then
       Exit;
+    R.Stream := Stream;
+    R.IsFromStream := Stream <> nil;
+  end;
   C.Return(R);
 end;
 
@@ -153,7 +159,7 @@ var
   R: TFetchResponse;
   Url: TGURL;
 begin
-  Url := CompleteUrl(WindowOfRealm(C.Realm).Document, C.Text(0));
+  Url := CompleteUrlUtf8(WindowOfRealm(C.Realm).Document, C.Text(0));
   if not Url.IsValid then
   begin
     C.ThrowType('Failed to parse URL from ' + C.Text(0));
@@ -185,7 +191,6 @@ procedure GetStatus(C: TCall); begin C.ReturnInt(This(C).Status); end;
 procedure GetOk(C: TCall); begin C.ReturnFlag((This(C).Status >= 200) and (This(C).Status < 300)); end;
 procedure GetStatusText(C: TCall); begin C.ReturnText(Widened(This(C).StatusText)); end;
 procedure GetHeaders(C: TCall); begin C.Return(This(C).Headers); end;
-procedure GetBody(C: TCall); begin C.ReturnNull; end;
 
 { clone(): both can be read then. The headers are copied, too, so that they can be changed independently. }
 procedure CloneResponse(C: TCall);
@@ -193,7 +198,7 @@ var
   R, Old: TFetchResponse;
 begin
   Old := This(C);
-  if Old.IsUsed then
+  if Old.IsUsed or Old.IsLocked then
   begin
     C.ThrowType('Response body is already used');
     Exit;
@@ -204,8 +209,7 @@ begin
   R.IsRedirected := Old.IsRedirected;
   R.Status := Old.Status;
   R.StatusText := Old.StatusText;
-  R.HasBody := Old.HasBody;
-  R.Data := Old.Data;
+  R.CopyFrom(Old);
   R.Headers.Guard := Old.Headers.Guard;
   R.Headers.List := Copy(Old.Headers.List);
   C.Return(R);
@@ -226,6 +230,8 @@ type
     { it was still on its way when fetch returned }
     IsComing: Boolean;
     Asked: TFetchRequest;
+    { asks the network }
+    procedure Send(Request: TFetchRequestObject);
     procedure TakeAnswer(const Answer: TFetched);
     procedure Trace(Visitor: TVisitor); override;
     procedure Run; override;
@@ -387,14 +393,61 @@ begin
   Response := R;
 end;
 
+procedure TFetchTask.Send(Request: TFetchRequestObject);
+var
+  Answer: TFetched;
+begin
+  Asked := RequestToSend(Request, Window.Realm);
+  IsComing := FetchLater(Asked, Self);
+  if IsComing then
+    Exit;
+  { The answer is here at once. Its delay says when the script may see it. }
+  if Fetch(Asked, Answer) then
+    TakeAnswer(Answer);
+  PostTask(Self, Answer.Delay);
+end;
+
+type
+  { Reads the body that a script gives as a stream, and sends the request then. }
+  TUploadCollector = class(TStreamCollector)
+  protected
+    procedure Finished(const Data: RawByteString); override;
+    procedure Failed(Reason: TTagged); override;
+  public
+    Task: TFetchTask;
+    Request: TFetchRequestObject;
+    procedure Trace(Visitor: TVisitor); override;
+  end;
+
+procedure TUploadCollector.Trace(Visitor: TVisitor);
+begin
+  inherited Trace(Visitor);
+  Visitor.Trace(Task);
+  Visitor.Trace(Request);
+end;
+
+procedure TUploadCollector.Finished(const Data: RawByteString);
+begin
+  { The script may have given up in the meantime. }
+  if Task.IsDone then
+    Exit;
+  Request.Data := Data;
+  Task.Send(Request);
+end;
+
+{ The script gets no more than a type error, as with every fetch that does not work. }
+procedure TUploadCollector.Failed(Reason: TTagged);
+begin
+  PostTask(Task, 0);
+end;
+
 { fetch(address or request, settings). }
 procedure FetchCalled(C: TCall);
 var
   Request: TFetchRequestObject;
   Task: TFetchTask;
-  Answer: TFetched;
+  Body: TUploadCollector;
   Promise: TTagged;
-  Asked: TFetchRequest;
 begin
   Request := MakeRequest(C, C.Args[0]^, C.Args[1]);
   { The settings were wrong. The bindings make a promise that is rejected of what was thrown. }
@@ -408,8 +461,6 @@ begin
     RejectPromise(Promise, Request.Signal.Reason);
     Exit;
   end;
-  { The body can only be sent once. }
-  Request.IsUsed := Request.HasBody;
   Task := TFetchTask.Create;
   Task.Window := WindowOfRealm(C.Realm);
   Task.Promise := TValueHolder.Create(Promise);
@@ -418,15 +469,18 @@ begin
   { The page knows of it, to end it when it is left. }
   if Task.Window <> nil then
     Task.Window.NoteLoad(Task);
-  Asked := RequestToSend(Request, C.Realm);
-  Task.Asked := Asked;
-  Task.IsComing := FetchLater(Asked, Task);
-  if Task.IsComing then
+  { The body can only be sent once. }
+  Request.Take;
+  if not Request.IsFromStream then
+  begin
+    Task.Send(Request);
     Exit;
-  { The answer is here at once. Its delay says when the script may see it. }
-  if Fetch(Asked, Answer) then
-    Task.TakeAnswer(Answer);
-  PostTask(Task, Answer.Delay);
+  end;
+  { All of it is read first, because the other side wants to know how much comes. }
+  Body := TUploadCollector.Create(C.Realm);
+  Body.Task := Task;
+  Body.Request := Request;
+  Body.Collect(Request.Stream);
 end;
 
 procedure RegisterResponses;
@@ -442,7 +496,6 @@ begin
   Getter(Response_ok, GetOk);
   Getter(Response_statusText, GetStatusText);
   Getter(Response_headers, GetHeaders);
-  Getter(Response_body, GetBody);
   Method(Response_clone, CloneResponse);
   Method(WindowOrWorkerGlobalScope_fetch, FetchCalled);
 end;

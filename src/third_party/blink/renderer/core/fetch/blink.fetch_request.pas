@@ -37,7 +37,8 @@ procedure RegisterRequests;
 implementation
 
 uses
-  SysUtils, base.strings.string_view, v8.roots, blink.fetch_headers, blink.idl, blink.local_frame,
+  SysUtils, base.strings.string_view, v8.roots, blink.body_stream_buffer, blink.fetch_headers, blink.idl,
+  blink.local_frame, blink.readable_stream,
   blink.reflection, blink.script_wrappable;
 
 function TFetchRequestObject.IdlInterface: LongInt;
@@ -70,6 +71,7 @@ var
   W: TDOMWindow;
   F: PIdlValue;
   Data, MimeType, Method: RawByteString;
+  Stream: TReadableStream;
   Before: THeaders;
   H: THeader;
   Follows: TAbortSignal;
@@ -128,7 +130,7 @@ begin
   else
   begin
     R.Method := 'GET';
-    R.Url := CompleteUrl(W.Document, Input.Text);
+    R.Url := CompleteUrlUtf8(W.Document, Input.Text);
     if not R.Url.IsValid then
       Exit(Fail('Failed to parse URL from ' + Input.Text));
     if R.Url.HasUsername or R.Url.HasPassword then
@@ -149,7 +151,7 @@ begin
       R.Referrer := 'no-referrer'
     else
     begin
-      Address := CompleteUrl(W.Document, R.Referrer);
+      Address := CompleteUrlUtf8(W.Document, R.Referrer);
       if not Address.IsValid then
         Exit(Fail('Referrer ''' + R.Referrer + ''' is not a valid URL.'));
       if (Address.SchemeIs('about') and (UrlText(Address) = 'about:client')) or (OriginText(Address) <> W.Origin) then
@@ -218,9 +220,20 @@ begin
   begin
     if (R.Method = 'GET') or (R.Method = 'HEAD') then
       Exit(Fail('Request with GET/HEAD method cannot have body.'));
-    if not ExtractBody(C, F.Value, Data, MimeType) then
+    if not ExtractBody(C, F.Value, Data, MimeType, Stream) then
       Exit(nil);
+    if Stream <> nil then
+    begin
+      if R.KeepAlive then
+        Exit(Fail('Keepalive request cannot have a ReadableStream body.'));
+      if not There('duplex') then
+        Exit(Fail('The `duplex` member must be specified for a request with a streaming body'));
+      if (R.Mode <> 'same-origin') and (R.Mode <> 'cors') then
+        Exit(Fail('If request is made from ReadableStream, mode should be"same-origin" or "cors"'));
+    end;
     R.Data := Data;
+    R.Stream := Stream;
+    R.IsFromStream := Stream <> nil;
     R.HasBody := True;
     if (MimeType <> '') and not R.Headers.Has('content-type') then
       R.Headers.Append(C, 'Content-Type', MimeType);
@@ -229,12 +242,17 @@ begin
   begin
     if (R.Method = 'GET') or (R.Method = 'HEAD') then
       Exit(Fail('Request with GET/HEAD method cannot have body.'));
-    if Source.IsUsed then
+    if Source.IsUsed or Source.IsLocked then
       Exit(Fail('Cannot construct a Request with a Request object that has already been used.'));
     R.Data := Source.Data;
     R.HasBody := True;
-    Source.IsUsed := True;
+    R.IsFromStream := Source.IsFromStream;
+    if R.IsFromStream then
+      R.Stream := RelayedStream(C.Realm, Source.Stream);
   end;
+  { Even if the settings have brought another body. }
+  if Source <> nil then
+    Source.Take;
   Result := R;
 end;
 
@@ -335,7 +353,7 @@ var
   R, Old: TFetchRequestObject;
 begin
   Old := This(C);
-  if Old.IsUsed then
+  if Old.IsUsed or Old.IsLocked then
   begin
     C.ThrowType('Request body is already used');
     Exit;
@@ -351,8 +369,7 @@ begin
   R.Redirect := Old.Redirect;
   R.Integrity := Old.Integrity;
   R.KeepAlive := Old.KeepAlive;
-  R.HasBody := Old.HasBody;
-  R.Data := Old.Data;
+  R.CopyFrom(Old);
   R.Headers := TFetchHeaders.Create;
   R.Headers.Guard := Old.Headers.Guard;
   R.Headers.List := Copy(Old.Headers.List);

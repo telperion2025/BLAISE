@@ -170,6 +170,8 @@ type
     Names: function(Obj: TScriptWrappable): TNameArray;
     { of those that are iterated as pairs. False behind the last }
     Pair: function(Obj: TScriptWrappable; Index: LongInt; out Key, Value: TTagged): Boolean;
+    { of those for "for await": adds what is needed for that when the prototype of the interface has all its methods }
+    Complete: procedure(Realm: TRealm; Prototype: TTagged);
   end;
   PSpecialHandlers = ^TSpecialHandlers;
 
@@ -212,6 +214,10 @@ type
     Scope: LongInt;
     { window.customElements, or nil if nobody has asked }
     CustomElements: TScriptWrappable;
+    { of the iterators of streams, or 0 while no script has used any }
+    AsyncIteratorPrototype: TTagged;
+    { size of ByteLengthQueuingStrategy and, for True, of CountQueuingStrategy; 0 while no script has asked }
+    SizeFunctions: array[Boolean] of TTagged;
     IsSecure: Boolean;
     { Proxy is the global object that scripts have of the window's last page, or 0. AInterface: -1 is that of a window }
     constructor Create(AWindow: TScriptWrappable; Proxy: TTagged; ASecure: Boolean; AInterface: LongInt = -1);
@@ -2351,6 +2357,8 @@ var
 begin
   if TypeOf(V) = TInstanceType.JS_GLOBAL_PROXY then
     Context := JSObject(V).Fields[0]
+  else if TypeOf(V) in [TInstanceType.JS_API_OBJECT, TInstanceType.JS_SPECIAL_API_OBJECT] then
+    Context := MapOf(V).NativeContext
   else
     Context := FunctionRealm(V);
   Result := RealmOfContext(Context);
@@ -2386,6 +2394,9 @@ begin
     Visitor.TraceValue(FAccessors[I].Set_);
   end;
   Visitor.TraceValue(FMaps);
+  Visitor.TraceValue(AsyncIteratorPrototype);
+  Visitor.TraceValue(SizeFunctions[False]);
+  Visitor.TraceValue(SizeFunctions[True]);
   Visitor.Trace(Window);
   Visitor.Trace(CurrentEvent);
   Visitor.Trace(CustomElements);
@@ -2556,7 +2567,13 @@ var
 
 begin
   P := @kIdlInterfaces[Index];
-  if P.Flags and (kIdlMaplike or kIdlAsyncIterable) <> 0 then
+  if P.Flags and kIdlAsyncIterable <> 0 then
+  begin
+    if (Special[Index] <> nil) and Assigned(Special[Index].Complete) then
+      Special[Index].Complete(Self, Prototype);
+    Exit;
+  end;
+  if P.Flags and kIdlMaplike <> 0 then
     Exit;
   if P.Flags and kIdlIndexedGetter <> 0 then
   begin

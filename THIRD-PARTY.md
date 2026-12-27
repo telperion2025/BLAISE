@@ -538,6 +538,17 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/html/canvas/blink.canvas_rendering_context.pas` | `core/html/canvas/canvas_rendering_context_factory.h` and parts of `html_canvas_element.cc` and `offscreen_canvas.cc`. BSD |
 | `core/xmlhttprequest/blink.xml_http_request.pas` | `core/xmlhttprequest/xml_http_request.cc`, `.h`, `.idl` and `xml_http_request_upload.h`. LGPL |
 | `core/fetch/blink.fetch_request.pas` | `core/fetch/request.cc`, `fetch_request_data.cc` and `request.idl`. BSD |
+| `core/streams/blink.miscellaneous_operations.pas` | `core/streams/miscellaneous_operations.*`, `queue_with_sizes.*`, `promise_handler.*` and the base classes of sources, sinks and transformers there. BSD |
+| `core/streams/blink.readable_stream.pas` | `core/streams/readable_stream*.cc`, `readable_byte_stream_controller.cc` and `bindings/core/v8/async_iterable.cc`. BSD |
+| `core/streams/blink.writable_stream.pas` | `core/streams/writable_stream*.cc`. BSD |
+| `core/streams/blink.transform_stream.pas` | `core/streams/transform_stream*.cc`. BSD |
+| `core/streams/blink.tee_engine.pas` | `core/streams/tee_engine.*` and `byte_stream_tee_engine.*`. BSD |
+| `core/streams/blink.pipe_to_engine.pas` | `core/streams/pipe_to_engine.*` and `pipe_options.*`. BSD |
+| `core/streams/blink.queuing_strategy_common.pas` | `core/streams/queuing_strategy_common.*`, `byte_length_queuing_strategy.*` and `count_queuing_strategy.*`. BSD |
+| `core/streams/blink.generic_transform_stream.pas` | `.idl` files of core/streams, modules/encoding and modules/compression. BSD |
+| `modules/encoding/blink.text_decoder_stream.pas` | `modules/encoding/text_decoder_stream.cc`, `text_encoder_stream.cc` and `core/streams/text_decoder_transformer.cc`. BSD |
+| `modules/compression/blink.compression_stream.pas` | modules/compression. BSD |
+| `core/fetch/blink.body_stream_buffer.pas` | `core/fetch/body_stream_buffer.*` and `readable_stream_bytes_consumer.*`. BSD |
 | `core/fetch/blink.fetch_body.pas` | `core/fetch/body.cc`, `fetch_data_loader.cc` and `multipart_parser.cc`. BSD |
 | `core/fetch/blink.fetch_headers.pas` | `core/fetch/headers.cc`, `fetch_header_list.cc` and `headers.idl`. BSD |
 | `core/fetch/blink.fetch_response.pas` | `core/fetch/response.cc`, `fetch_response_data.cc`, `fetch_manager.cc`, `global_fetch.cc` and `response.idl`. BSD |

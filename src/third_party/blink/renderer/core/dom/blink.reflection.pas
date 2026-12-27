@@ -15,6 +15,8 @@ uses
 function BaseUrl(Document: TDocument): TGURL;
 { not valid if it cannot be one }
 function CompleteUrl(Document: TDocument; const Text: UnicodeString): TGURL;
+{ The same for the newer functions of scripts: other characters count as UTF-8 there, whatever the page is written in. }
+function CompleteUrlUtf8(Document: TDocument; const Text: UnicodeString): TGURL;
 function UrlText(const Url: TGURL): UnicodeString; inline;
 { of an attribute with an address, as a script sees it }
 function UrlAttribute(Element: TElement; const Name: TQualifiedName): UnicodeString;
@@ -97,6 +99,11 @@ end;
 function CompleteUrl(Document: TDocument; const Text: UnicodeString): TGURL;
 begin
   Result := ResolveIn(BaseUrl(Document), Text, UTF8Encode(Document.CharacterSet));
+end;
+
+function CompleteUrlUtf8(Document: TDocument; const Text: UnicodeString): TGURL;
+begin
+  Result := ResolveIn(BaseUrl(Document), Text, 'UTF-8');
 end;
 
 function UrlText(const Url: TGURL): UnicodeString;

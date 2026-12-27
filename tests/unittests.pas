@@ -7,8 +7,8 @@ program unittests;
 uses
   blaise.testing, affine_transform_unittest, auto_reset_unittest, base64_unittest, bits_unittest,
   block_layout_algorithm_unittest, boringssl_unittest, boringssl_pki_unittest, boringssl_ssl_unittest, net_unittest,
-  net_dns_unittest, net_http_unittest, net_spdy_unittest, net_cookies_unittest, net_session_unittest, net_filter_unittest,
-  brotli_unittest, bytecode_array_writer_unittest, bytecode_generator_unittest,
+  net_dns_unittest, net_http_unittest, net_spdy_unittest, net_cookies_unittest, net_session_unittest,
+  net_filter_unittest, brotli_unittest, bytecode_array_writer_unittest, bytecode_generator_unittest,
   bytecode_register_optimizer_unittest, bytecodes_unittest, callback_unittest, cascade_layer_unittest,
   character_unittest, color_unittest, compositing_reason_finder_unittest, compression_utils_unittest,
   constant_array_builder_unittest, counter_style_unittest, css_if_parser_unittest, css_math_expression_node_unittest,
@@ -21,10 +21,10 @@ uses
   icu_ucnv_unittest, image_decoder_unittest, layout_geometry_unittest, layout_locale_unittest, layout_tree_unittest,
   layout_unit_unittest, length_unittest, libm_unittest, linked_list_unittest, lru_cache_unittest,
   media_controls_unittest, media_query_unittest, nine_piece_image_grid_unittest, observer_list_unittest,
-  origin_unittest, outline_painter_unittest, page_fonts_unittest, paint_artifact_compositor_unittest,
-  parsing_unittest, pending_layer_unittest, pickle_unittest, platform_unittest, pr_time_unittest, rand_util_unittest,
-  rect_unittest, run_loop_unittest, run_segmenter_unittest, safe_numerics_unittest, scanner_unittest,
-  scheme_host_port_unittest, scoped_refptr_unittest, scripts_unittest, scrolled_boxes_unittest,
+  origin_unittest, outline_painter_unittest, page_fonts_unittest, page_scripts_unittest,
+  paint_artifact_compositor_unittest, parsing_unittest, pending_layer_unittest, pickle_unittest, platform_unittest,
+  pr_time_unittest, rand_util_unittest, rect_unittest, run_loop_unittest, run_segmenter_unittest, safe_numerics_unittest,
+  scanner_unittest, scheme_host_port_unittest, scoped_refptr_unittest, scripts_unittest, scrolled_boxes_unittest,
   selector_checker_unittest, shape_result_unittest, shaping_line_breaker_unittest, skia_aaclip_unittest,
   skia_path_unittest, skia_region_unittest, skia_shapes_unittest, skrifa_bitmap_unittest, skrifa_cff_unittest,
   skrifa_unittest, span_reader_unittest, span_writer_unittest, string_number_conversions_unittest,
@@ -105,6 +105,7 @@ begin
   observer_list_unittest.RegisterTests;
   outline_painter_unittest.RegisterTests;
   page_fonts_unittest.RegisterTests;
+  page_scripts_unittest.RegisterTests;
   paint_artifact_compositor_unittest.RegisterTests;
   parsing_unittest.RegisterTests;
   pending_layer_unittest.RegisterTests;

@@ -15,7 +15,7 @@ unit v8.builtins_typed_array;
 interface
 
 uses
-  v8.objects;
+  v8.elements_kind, v8.objects;
 
 { %TypedArray%, and then those that scripts find }
 procedure InstallTypedArrays;
@@ -25,13 +25,15 @@ procedure InstallFloat16Array;
 function ValidateTypedArray(V: TTagged; Method: PAnsiChar): LongWord;
 { of the current context, with zeros }
 function NewUint8Array(Length: LongInt): TTagged;
+{ A typed array of the current context that shows Length elements of Buffer from the byte Offset on. They are there. }
+function NewTypedArrayOn(Kind: TElementsKind; Buffer: TTagged; Offset, Length: LongInt): TTagged;
 { -1 if it is not from 0 to 2 ** 53 - 1 }
 function TryIndex(V: TTagged): Double;
 
 implementation
 
 uses
-  v8.builtins, v8.builtins_array, v8.contexts, v8.elements_kind, v8.execution, v8.dictionary, v8.install, v8.isolate,
+  v8.builtins, v8.builtins_array, v8.contexts, v8.execution, v8.dictionary, v8.install, v8.isolate,
   v8.iterator, v8.js_array_buffer, v8.js_objects, v8.map, v8.message_template, v8.messages, v8.object_, v8.bigint,
   v8.roots, v8.string_;
 
@@ -1414,6 +1416,12 @@ end;
 function NewUint8Array(Length: LongInt): TTagged;
 begin
   Result := NewWithLengthOf(InitialMap(Native(TNativeSlot.sUint8Array)), Length);
+end;
+
+function NewTypedArrayOn(Kind: TElementsKind; Buffer: TTagged; Offset, Length: LongInt): TTagged;
+begin
+  Result := NewView(InitialMap(Native(TNativeSlot(Ord(TNativeSlot.sUint8Array) + Ord(Kind) -
+    Ord(TElementsKind.UINT8_ELEMENTS)))), Buffer, Offset, Double(Length) * ElementSize(Kind), Smi(Length));
 end;
 
 function FromBase64(const A: TArguments): TTagged;

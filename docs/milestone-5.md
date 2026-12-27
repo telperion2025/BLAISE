@@ -11,7 +11,7 @@ Pages, pictures and scripts come over the network: HTTP and TLS, cookies, and a 
 | HTTP/1.1 and HTTP/2, with gzip, brotli and zstd | done |
 | Cookies with public suffixes, and a cache | done; 757 of 799 web platform tests for cookies pass |
 | Loading without holding up the page | done, but for modules, imported style sheets and media, which are waited for |
-| What real sites need besides | text encoders, random numbers and hashes are there; streams and `Intl` are to come |
+| What real sites need besides | text encoders, random numbers, hashes, streams and compression are there; `Intl` is to come |
 | WebSockets | to come |
 
 ## Secrets
@@ -85,6 +85,16 @@ A host that has said over TLS that it wants nothing else (HSTS) is not asked wit
 When the text of a page comes, `blink.html_preload_scanner` looks through it and asks for all style sheets, scripts and pictures in it at once. Pictures and fonts that a style names are asked for when the page is first laid out; it is laid out again when they come.
 
 `tests/visit.pas` opens addresses over the real network, runs their scripts, and writes what the window shows and its text into files.
+
+## Streams
+
+`core/streams/` has `ReadableStream`, `WritableStream` and `TransformStream` with their controllers and readers, pipes and tees, after Blink's own. Whatever waits for a promise there is a `TStreamObject`, whose method `Settled` is called with a number that says which step comes next. So sources and transformers can be written in Pascal as well: `TextDecoderStream`, `TextEncoderStream`, `CompressionStream` and `DecompressionStream` are such ones, and so are `Blob.stream()` and the `body` of requests and answers.
+
+What passes and what does not in the web platform tests for streams, compression and encoding/streams is as in Chromium 150, but for streams that are sent with `postMessage` and tests that need WebAssembly.
+
+What is not here: the body of an answer comes in one go when all of it is there, and a body that a script sends as a stream is read to its end first.
+
+`tests/page_scripts_unittest.pas` runs scripts in pages, on all systems.
 
 ## Above 2 GB
 

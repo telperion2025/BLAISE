@@ -73,8 +73,9 @@ procedure RegisterBlobs;
 implementation
 
 uses
-  base.base64, base.strings.string_view, base.time.time, url.gurl, blink.event_loop, blink.fetcher, blink.idl,
-  blink.local_frame, blink.text_resource_decoder, blink.structured_clone, v8.promise, v8.roots;
+  base.base64, base.strings.string_view, base.time.time, url.gurl, blink.body_stream_buffer, blink.event_loop,
+  blink.fetcher, blink.idl, blink.local_frame, blink.text_resource_decoder, blink.structured_clone, v8.promise,
+  v8.roots;
 
 { In whole milliseconds. }
 function CurrentTimeMs: Double;
@@ -284,6 +285,8 @@ end;
 { blob.text(), arrayBuffer() and bytes() }
 procedure BlobText(C: TCall); begin Promised(C, NewText(UTF8Decode(TBlob(C.This).Data))); end;
 procedure BlobBuffer(C: TCall); begin Promised(C, NewBuffer(TBlob(C.This).Data)); end;
+{ stream(): each call gives a new one. }
+procedure BlobStream(C: TCall); begin C.Return(StreamOfBytes(C.Realm, TBlob(C.This).Data)); end;
 procedure BlobBytes(C: TCall); begin Promised(C, NewBytes(TBlob(C.This).Data)); end;
 
 { --- lists of files --- }
@@ -627,6 +630,7 @@ begin
   Getter(Blob_type, BlobTypeText);
   Method(Blob_slice, SliceBlob);
   Method(Blob_text, BlobText);
+  Method(Blob_stream, BlobStream);
   Method(Blob_arrayBuffer, BlobBuffer);
   Method(Blob_bytes, BlobBytes);
   Method(File_constructor, NewFile);

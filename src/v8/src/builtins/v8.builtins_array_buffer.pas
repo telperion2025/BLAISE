@@ -12,10 +12,16 @@ unit v8.builtins_array_buffer;
 
 interface
 
+uses
+  v8.objects;
+
 procedure InstallArrayBuffer;
 procedure InstallAtomics;
 procedure InstallDataView;
 procedure InstallSharedArrayBuffer;
+
+{ A new buffer with the memory of this one, which is detached then. Throws if that is not possible. }
+function TransferBuffer(V: TTagged): TTagged;
 
 var
   { False where a program must not stand still }
@@ -33,7 +39,7 @@ implementation
 uses
   v8.bigint, v8.builtins, v8.builtins_typed_array, v8.contexts, v8.conversions, v8.dictionary, v8.elements_kind,
   v8.execution, v8.heap, v8.install, v8.isolate, v8.js_array_buffer, v8.js_objects, v8.message_template, v8.object_,
-  v8.objects, v8.promise, v8.roots, v8.string_, blaise.platform;
+  v8.promise, v8.roots, v8.string_, blaise.platform;
 
 const
   { bytes. V8 refuses more at once }
@@ -257,6 +263,24 @@ begin
   Result := Resize(A, True, 'SharedArrayBuffer.prototype.grow');
 end;
 
+{ Whoever has the old one finds nothing in it any more. }
+procedure CheckDetachable(V: TTagged);
+begin
+  if (Buffer(V).DetachKey <> UndefinedValue) or (BufferFlags(V) and kBufferIsDetachable = 0) then
+    ThrowTypeError(TMessageTemplate.kDataCloneErrorNonDetachableArrayBuffer);
+end;
+
+{ The memory itself goes over; nothing is copied. }
+function TransferBuffer(V: TTagged): TTagged;
+begin
+  CheckDetachable(V);
+  Result := NewPlainArrayBuffer(0);
+  Buffer(Result).Store := Buffer(V).Store;
+  Buffer(Result).ByteLength := Buffer(V).ByteLength;
+  Buffer(Result).MaxByteLength := Buffer(V).MaxByteLength;
+  DetachBuffer(V);
+end;
+
 function Transfer(const A: TArguments; KeepsResizable: Boolean; Method: PAnsiChar): TTagged;
 var
   V: TTagged;
@@ -276,8 +300,7 @@ begin
   end;
   CheckNotDetached(V, Method);
   CheckNotImmutable(V, Method);
-  if (Buffer(V).DetachKey <> UndefinedValue) or (BufferFlags(V) and kBufferIsDetachable = 0) then
-    ThrowTypeError(TMessageTemplate.kDataCloneErrorNonDetachableArrayBuffer);
+  CheckDetachable(V);
   MaximumLength := -1;
   if KeepsResizable and IsResizable(V) then
   begin
@@ -286,21 +309,12 @@ begin
       ThrowRangeError(TMessageTemplate.kInvalidArrayBufferLength);
   end;
   if not IsResizable(V) and (Length = BufferLength(V)) then
-  begin
-    { the memory itself }
-    Result := NewPlainArrayBuffer(0);
-    Buffer(Result).Store := Buffer(V).Store;
-    Buffer(Result).ByteLength := Buffer(V).ByteLength;
-    Buffer(Result).MaxByteLength := Buffer(V).MaxByteLength;
-  end
-  else
-  begin
-    Result := NewArrayBuffer(InitialMap(Native(TNativeSlot.sArrayBufferFunction)), Length, MaximumLength);
-    Count := BufferLength(V);
-    if Count > Length then
-      Count := Trunc(Length);
-    Move(BufferData(V)^, BufferData(Result)^, Count);
-  end;
+    Exit(TransferBuffer(V));
+  Result := NewArrayBuffer(InitialMap(Native(TNativeSlot.sArrayBufferFunction)), Length, MaximumLength);
+  Count := BufferLength(V);
+  if Count > Length then
+    Count := Trunc(Length);
+  Move(BufferData(V)^, BufferData(Result)^, Count);
   DetachBuffer(V);
 end;
 

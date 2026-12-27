@@ -19,7 +19,9 @@ uses
   blink.element_geometry, blink.event_handler, blink.element_inner_text, blink.html_style_elements, blink.page_layout,
   blink.dom_methods, blink.dom_url, blink.dom_origin, blink.dom_window, blink.event, blink.event_loop,
   blink.focus_controller, blink.form_controls, blink.form_data, blink.html_canvas_element, blink.html_media_element,
-  blink.html_track_element, blink.intersection_observer, blink.observable, blink.resize_observer, blink.text_track,
+  blink.html_track_element, blink.intersection_observer, blink.miscellaneous_operations,
+  blink.observable, blink.pipe_to_engine, blink.queuing_strategy_common, blink.readable_stream, blink.tee_engine,
+  blink.transform_stream, blink.writable_stream, blink.resize_observer, blink.text_track,
   blink.vtt_cue, blink.html_dialogs, blink.html_elements, blink.html_image_element, blink.html_meta_element,
   blink.html_methods, blink.html_frame_elements, blink.html_plugin_element, blink.font_face, blink.fetch_headers,
   blink.fetch_body, blink.fetch_request, blink.fetch_response, blink.xml_http_request, blink.worker_global_scope,
@@ -29,7 +31,7 @@ uses
   blink.mutation_observer, blink.node_iterator, blink.node_list, blink.offscreen_canvas, blink.range,
   blink.reflection, blink.script_controller, blink.script_loader, blink.text_metrics, blink.unified_heap,
   blink.event_source, blink.dom_websocket, blink.html_preload_scanner,
-  blink.text_encoder, blink.crypto;
+  blink.compression_stream, blink.text_decoder_stream, blink.text_encoder, blink.crypto;
 
 procedure InitializeCore;
 begin
@@ -73,6 +75,13 @@ begin
   RegisterMediaElements;
   { sizes are told before what is in sight }
   RegisterObservables;
+  InitializeStreamObjects;
+  RegisterQueuingStrategies;
+  RegisterReadableStreams;
+  RegisterWritableStreams;
+  RegisterTransformStreams;
+  RegisterTee;
+  RegisterPipes;
   RegisterResizeObservers;
   RegisterIntersectionObservers;
   RegisterMetaElements;
@@ -95,6 +104,8 @@ begin
   RegisterWebSockets;
   RegisterWorkerScopes;
   RegisterEncoding;
+  RegisterEncodingStreams;
+  RegisterCompressionStreams;
   RegisterCrypto;
   RegisterCloneOfObjects;
   RegisterWorkers;
