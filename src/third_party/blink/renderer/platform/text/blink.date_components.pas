@@ -33,10 +33,12 @@ uses
   SysUtils, Math;
 
 const
-  { the last moment that JavaScript has }
+  { Beyond this a date in JavaScript is not a number. }
   kMaximumMs = 8.64e15;
   kMaximumYear = 275760;
 
+{ Counts with years that begin in March, so that the day that is there every four years is the last one of a year. 400
+  of them always have the same number of days, 146097. }
 function DaysFromDate(Year, Month, Day: LongInt): Int64;
 var
   Era, YearOfEra, DayOfYear, DayOfEra: LongInt;
@@ -45,11 +47,14 @@ begin
     Dec(Year);
   Era := Floor(Year / Double(400));
   YearOfEra := Year - Era * 400;
+  { From March on the lengths of the months repeat: five of them have 153 days. }
   DayOfYear := (153 * ((Month + 9) mod 12) + 2) div 5 + Day - 1;
   DayOfEra := YearOfEra * 365 + YearOfEra div 4 - YearOfEra div 100 + DayOfYear;
+  { 719468 days lie between the first of March of the year 0 and 1970. }
   Result := Int64(Era) * 146097 + DayOfEra - 719468;
 end;
 
+{ The same way back. }
 procedure DateFromDays(Days: Int64; out Year, Month, Day: LongInt);
 var
   Era: Int64;
@@ -68,6 +73,7 @@ begin
   Year := YearOfEra + Era * 400 + Ord(Month <= 2);
 end;
 
+{ The first day of the month. }
 function MonthsToMs(Months: Double): Double;
 var
   M: LongInt;
@@ -76,6 +82,7 @@ begin
   Result := DaysFromDate(1970 + Floor(M / Double(12)), M - Floor(M / Double(12)) * 12 + 1, 1) * Double(kMsPerDay);
 end;
 
+{ The month in which that moment is. }
 function MsToMonths(Ms: Double): Double;
 var
   Year, Month, Day: LongInt;
@@ -84,7 +91,7 @@ begin
   Result := (Year - 1970) * 12 + Month - 1;
 end;
 
-{ the Monday of its first week }
+{ The Monday of the first week of a year. That is the week in which the fourth of January is. }
 function FirstWeek(Year: LongInt): Int64;
 var
   Fourth: Int64;
@@ -94,6 +101,7 @@ begin
   Result := Fourth - ((Fourth + 3) mod 7 + 7) mod 7;
 end;
 
+{ Reads a text from left to right. P is where it is. }
 function ParseDateKind(Kind: TDateKind; const Text: UnicodeString; out Value: Double): Boolean;
 var
   P: LongInt;
@@ -116,6 +124,7 @@ var
     Result := Count >= Least;
   end;
 
+  { Goes on if there is this character. }
   function Take(C: WideChar): Boolean;
   begin
     Result := (P <= Length(Text)) and (Text[P] = C);
@@ -123,6 +132,7 @@ var
       Inc(P);
   end;
 
+  { Hours and minutes, and maybe seconds with up to three digits behind the point. Ms: milliseconds since midnight. }
   function Time(out Ms: Double): Boolean;
   var
     H, M, S, Fraction, Start: LongInt;
@@ -152,6 +162,7 @@ var
     Result := True;
   end;
 
+  { At least four digits. }
   function Year(out N: LongInt): Boolean;
   begin
     Result := Number(4, 6, N) and (N >= 1) and (N <= kMaximumYear);
@@ -162,6 +173,7 @@ var
     Result := Year(Y) and Take('-') and Number(2, 2, M) and (M >= 1) and (M <= 12);
   end;
 
+  { A day that the month has. Ms: milliseconds since 1970. }
   function Date(out Ms: Double): Boolean;
   var
     Y, M, D: LongInt;
@@ -190,6 +202,7 @@ begin
       if Result and (MonthsToMs(Value) > kMaximumMs) then
         Exit(False);
     end;
+    { A year has 52 weeks or 53. }
     TDateKind.kWeek:
     begin
       Result := Year(Y) and Take('-') and Take('W') and Number(2, 2, N) and (N >= 1) and
@@ -200,13 +213,16 @@ begin
     TDateKind.kTime:
       Result := Time(Value);
   else
+    { Date and time together, with a T or a space between them. }
     Result := Date(Value) and (Take('T') or Take(' ')) and Time(Hours);
     if Result then
       Value := Value + Hours;
   end;
+  { Nothing may be left over. }
   Result := Result and (P > Length(Text)) and (Value <= kMaximumMs);
 end;
 
+{ A number with zeros in front. }
 function Padded(N, Digits: LongInt): UnicodeString;
 begin
   Result := UnicodeString(IntToStr(N));
@@ -214,6 +230,7 @@ begin
     Result := '0' + Result;
 end;
 
+{ Seconds and their parts are only written if they are not zero. }
 function TimeText(Ms: LongInt): UnicodeString;
 begin
   Result := Padded(Ms div 3600000, 2) + ':' + Padded(Ms div 60000 mod 60, 2);
@@ -225,6 +242,7 @@ begin
   Result := Result + '.' + Padded(Ms mod 1000, 3);
 end;
 
+{ Writes a date or a time as the inputs want it. }
 function DateKindText(Kind: TDateKind; Value: Double): UnicodeString;
 var
   Year, Month, Day: LongInt;
@@ -244,6 +262,7 @@ begin
   DateFromDays(Days, Year, Month, Day);
   if (Year < 1) or (Year > kMaximumYear) then
     Exit;
+  { The first days of a year may belong to the last week of the one before, and the last days to the next one. }
   if Kind = TDateKind.kWeek then
   begin
     if Days < FirstWeek(Year) then

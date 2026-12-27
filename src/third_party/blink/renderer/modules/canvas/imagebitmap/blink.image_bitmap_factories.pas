@@ -19,6 +19,7 @@ uses
   blink.html_image_element, blink.idl, blink.image_bitmap, blink.image_data, blink.image_decoder, blink.image_resource,
   blink.offscreen_canvas, blink.script_wrappable, blink.v8_binding;
 
+{ Reads a file with a picture. nil if it is none. }
 function PixelsOfBlob(Blob: TBlob): ISkImage;
 var
   Data: TBytes;
@@ -36,7 +37,7 @@ begin
   Result := PixelsOfResource(Resource, Info.Width, Info.Height);
 end;
 
-{ the part Crop of Image, in the size Width by Height }
+{ The part Crop of Image, in the size Width by Height, and maybe upside down. }
 function Prepared(const Image: ISkImage; const Crop: TSkIRect; Width, Height: LongInt; Quality: TFilterQuality;
   IsFlipped: Boolean): ISkImage;
 var
@@ -45,6 +46,7 @@ var
   Paint: TSkPaint;
   Whole: TSkRect;
 begin
+  { Nothing to be done: a picture never changes, so it can be shared. }
   if (Crop = Image.Pixmap.Bounds) and (Width = Crop.Width) and (Height = Crop.Height) and not IsFlipped then
     Exit(Image);
   Bitmap.Allocate(Width, Height);
@@ -54,16 +56,20 @@ begin
     Canvas.Translate(0, Height);
     Canvas.Scale(1, -1);
   end;
+  { The picture is drawn as a whole, moved and scaled so that only the part is seen. }
   Canvas.Scale(Width / Crop.Width, Height / Crop.Height);
   Canvas.Translate(-Crop.Left, -Crop.Top);
   Whole := TSkRect.Make(Image.Pixmap.Bounds);
   Canvas.DrawImageRect(Image, Whole, Whole, SamplingFor(Quality, (Width >= Crop.Width) and (Height >= Crop.Height)),
     Paint, False);
   Canvas.Free;
+  { Beyond the edge of the picture there is nothing. }
   Bitmap.Pixmap.IsOpaque := Image.Pixmap.IsOpaque and Image.Pixmap.Bounds.Contains(Crop);
   Result := SkMakeImage(Bitmap);
 end;
 
+{ createImageBitmap(source, options), or with a rectangle between the two. The bindings make a rejected promise of what
+  is thrown here. }
 procedure CreateBitmap(C: TCall);
 
   procedure Fail(const Message: UnicodeString);
@@ -71,6 +77,7 @@ procedure CreateBitmap(C: TCall);
     C.Throw(TDOMExceptionCode.kInvalidStateError, Message);
   end;
 
+  { Is there anything in it? }
   function HasRoom(Width, Height: Int64): Boolean;
   begin
     Result := (Width <> 0) and (Height <> 0);
@@ -97,6 +104,7 @@ begin
   HasCrop := C.Overload = 1;
   Crop := TSkIRect.MakeEmpty;
   Options := C.Args[1];
+  { The rectangle may be given from any of its corners. }
   if HasCrop then
   begin
     Options := C.Args[5];
@@ -127,6 +135,7 @@ begin
     Top := Max(Low(LongInt), Top);
     Crop := TSkIRect.MakeLTRB(Left, Top, Min(High(LongInt), Left + Width), Min(High(LongInt), Top + Height));
   end;
+  { Then the pixels, depending on what the source is. }
   Source := Default(TCanvasSource);
   Source.IsClean := True;
   if Obj is TBlob then
@@ -138,6 +147,7 @@ begin
       Exit;
     end;
   end
+  { Its array may have gone to a worker. }
   else if Obj is TImageData then
   begin
     if TImageData(Obj).IsDetached then
@@ -149,6 +159,7 @@ begin
   end
   else
   begin
+    { The rest are elements and other things that can be drawn on a canvas. }
     if (Obj is THTMLCanvasElement) and not HasRoom(THTMLCanvasElement(Obj).Host.Width,
       THTMLCanvasElement(Obj).Host.Height) then
       Exit;
@@ -162,6 +173,7 @@ begin
       Fail(kNoPicture);
       Exit;
     end;
+    { A drawing that does not say how large it is can be any size, so somebody has to say it. }
     if (Obj is THTMLImageElement) and not HasCrop and (Options.Field('resizeWidth') = nil) and
       (Options.Field('resizeHeight') = nil) and not (THTMLImageElement(Obj).Resource.Sizing.HasWidth and
       THTMLImageElement(Obj).Resource.Sizing.HasHeight) then
@@ -173,6 +185,7 @@ begin
   end;
   if not HasCrop then
     Crop := Source.Image.Pixmap.Bounds;
+  { The size that it is to have. If only one side is given, the other one follows. }
   NewWidth := Crop.Width;
   NewHeight := Crop.Height;
   if Options.Field('resizeWidth') <> nil then
@@ -192,11 +205,13 @@ begin
     Fail('The resize width or height is equal to 0.');
     Exit;
   end;
+  { This would need more than a gigabyte. }
   if NewWidth * NewHeight > kLargest then
   begin
     Fail('The ImageBitmap could not be allocated.');
     Exit;
   end;
+  { How pixels are mixed when it becomes smaller or larger. }
   Quality := kFilterLow;
   if Options.FieldText('resizeQuality') = 'pixelated' then
     Quality := kFilterNone

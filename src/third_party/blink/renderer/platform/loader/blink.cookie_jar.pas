@@ -24,9 +24,12 @@ uses
   SysUtils, base.time.time;
 
 type
+  { One of them, with all that says where it goes. }
   TCookie = record
+    { It is sent to this host and those below it, and only for addresses under this path. }
     Domain, Path, Name, Value: RawByteString;
-    { only for the host itself }
+    { IsHostOnly: not to hosts below it. IsSecure: only where nobody can read along. IsHttpOnly: no script sees it.
+      Without HasExpiry it lasts as long as the session. }
     IsHostOnly, IsSecure, IsHttpOnly, HasExpiry: Boolean;
     Expiry: TTime;
   end;
@@ -34,18 +37,21 @@ type
 var
   Cookies: array of TCookie;
 
+{ Is Host the domain, or below it? www.example.com is below example.com, but badexample.com is not. }
 function IsWithin(const Host, Domain: RawByteString): Boolean;
 begin
   Result := (Host = Domain) or ((Length(Host) > Length(Domain)) and
     (Copy(Host, Length(Host) - Length(Domain), MaxInt) = '.' + Domain));
 end;
 
+{ The same for paths: /a/b is under /a, but /ab is not. }
 function PathFits(const Path, Wanted: RawByteString): Boolean;
 begin
   Result := (Path = Wanted) or ((Copy(Path, 1, Length(Wanted)) = Wanted) and
     ((Wanted[Length(Wanted)] = '/') or (Path[Length(Wanted) + 1] = '/')));
 end;
 
+{ Throws away those whose time is over. }
 procedure DropOld;
 var
   I: SizeInt;
@@ -55,6 +61,7 @@ begin
       Delete(Cookies, I, 1);
 end;
 
+{ Goes through all of them, once for each length of a path. }
 function CookiesFor(const Url: TGURL; ForScripts: Boolean): RawByteString;
 var
   I, Wanted, Longest: SizeInt;
@@ -80,6 +87,7 @@ begin
           Continue;
         if Result <> '' then
           Result := Result + '; ';
+        { One without a name is only its value. }
         if Name <> '' then
           Result := Result + Name + '=';
         Result := Result + Value;
@@ -97,6 +105,8 @@ var
   Part: RawByteString;
 begin
   E := Default(TTime.TExploded);
+  { Each part is known by what it looks like: a time has colons, one or two digits are a day and more a year, and
+    letters are a month. Anything else, such as the day of the week, is passed over. }
   HasTime := False;
   HasDay := False;
   HasMonth := False;
@@ -104,6 +114,7 @@ begin
   I := 1;
   while I <= Length(S) do
   begin
+    { The next part. }
     while (I <= Length(S)) and not (S[I] in ['0'..'9', 'a'..'z', 'A'..'Z', ':']) do
       Inc(I);
     Start := I;
@@ -112,6 +123,7 @@ begin
     Part := LowerCase(Copy(S, Start, I - Start));
     if Part = '' then
       Break;
+    { The time: three numbers with colons between them. }
     if not HasTime and (Pos(':', Part) > 0) then
     begin
       N := Pos(':', Part);
@@ -140,6 +152,7 @@ begin
       end
       else if not HasYear then
       begin
+        { A year with two digits. }
         if (N >= 70) and (N <= 99) then
           Inc(N, 1900)
         else if N < 70 then
@@ -158,6 +171,7 @@ begin
       end;
     end;
   end;
+  { All four have to be there. Before 1601 there are no dates. }
   Result := HasTime and HasDay and HasMonth and HasYear and (E.Year >= 1601);
   if not Result then
     Exit;
@@ -166,6 +180,7 @@ begin
   Result := TTime.FromUTCExploded(E, Time);
 end;
 
+{ Reads one line and keeps what it says, if whoever sent it may do so. }
 procedure TakeCookie(const Url: TGURL; const Line: RawByteString; IsFromScript: Boolean);
 var
   K: TCookie;
@@ -183,11 +198,13 @@ begin
     I := Length(Rest) + 1;
   Part := Copy(Rest, 1, I - 1);
   Delete(Rest, 1, I);
+  { Name and value come first. Without an equals sign it is all value. }
   I := Pos('=', Part);
   K.Name := Trim(Copy(Part, 1, I - 1));
   K.Value := Trim(Copy(Part, I + 1, MaxInt));
   if (K.Name = '') and (K.Value = '') then
     Exit;
+  { Without anything else it is only for this host, and for the folder of the address. }
   K.Domain := Url.Host;
   K.IsHostOnly := True;
   K.Path := Url.Path;
@@ -200,6 +217,7 @@ begin
   if (K.Path = '') or (K.Path[1] <> '/') then
     K.Path := '/';
   HasMaxAge := False;
+  { Now the attributes, one after the other. Unknown ones do not count. }
   while Rest <> '' do
   begin
     I := Pos(';', Rest);
@@ -224,6 +242,7 @@ begin
         Delete(Part, 1, 1);
       if Part = '' then
         Continue;
+      { Nobody may set cookies for a stranger. }
       if not IsWithin(Url.Host, Part) then
         Exit;
       K.Domain := Part;
@@ -233,6 +252,7 @@ begin
       K.IsSecure := True
     else if Key = 'httponly' then
       K.IsHttpOnly := True
+    { Seconds from now, at most 400 days. This counts more than expires. }
     else if (Key = 'max-age') and TryStrToInt64(Part, Lifetime) then
     begin
       if Lifetime > 400 * 86400 then
@@ -246,13 +266,17 @@ begin
     else if (Key = 'expires') and not HasMaxAge then
       K.HasExpiry := ParseCookieDate(Part, K.Expiry);
   end;
+  { A script may not make one that scripts cannot see, and one that needs a safe way has to come over it. }
   if (K.IsHttpOnly and IsFromScript) or (K.IsSecure and not Url.SchemeIs('https')) then
     Exit;
   IsGone := K.HasExpiry and (K.Expiry <= TTime.Now);
+  { Is there one of the same name for the same place? Then it is replaced, or taken away if the new one is over already.
+    }
   for I := High(Cookies) downto 0 do
     if (Cookies[I].Domain = K.Domain) and (Cookies[I].Name = K.Name) and (Cookies[I].Path = K.Path) and
       (Cookies[I].IsHostOnly = K.IsHostOnly) then
     begin
+      { A script may not touch one that it cannot see. }
       if IsFromScript and Cookies[I].IsHttpOnly then
         Exit;
       if IsGone then

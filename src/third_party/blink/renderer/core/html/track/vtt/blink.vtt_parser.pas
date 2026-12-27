@@ -20,8 +20,12 @@ uses
   blink.vtt_cue;
 
 type
+  { What the next line may be. kHeader: anything before the first cue. kStyle: a style sheet. kId: a name or the times
+    of a cue. kTimings: its times, as the name was there already. kCueText: its text. kBadCue: something that is wrong,
+    up to the next empty line. }
   TParseState = (kHeader, kStyle, kId, kTimings, kCueText, kBadCue);
 
+  { Reads one line after the other. A mistake never ends it: it goes on with the next cue. }
   TVTTParser = record
     Document: TDocument;
     Cues: TCues;
@@ -40,11 +44,13 @@ type
     procedure Take(const Line: UnicodeString);
   end;
 
+{ Between the two times of a cue there is an arrow. It cannot be anywhere else, so it shows where one begins. }
 function HasArrow(const Line: UnicodeString): Boolean; inline;
 begin
   Result := Pos(UnicodeString('-->'), Line) > 0;
 end;
 
+{ A new cue. }
 procedure TVTTParser.Reset;
 begin
   Id := '';
@@ -54,6 +60,7 @@ begin
   EndTime := 0;
 end;
 
+{ The cue is complete. }
 procedure TVTTParser.CreateCue;
 var
   Cue: TVTTCue;
@@ -65,6 +72,7 @@ begin
   Cues[High(Cues)] := Cue;
 end;
 
+{ A line such as 00:01.000 --> 00:02.500 line:0. What is behind the times are settings. }
 function TVTTParser.ReadTimings(const Line: UnicodeString): TParseState;
 var
   Input: TVTTScanner;
@@ -85,12 +93,14 @@ begin
   Result := TParseState.kCueText;
 end;
 
+{ Begins a cue here, whatever was before. }
 function TVTTParser.Recover(const Line: UnicodeString): TParseState;
 begin
   Reset;
   Result := ReadTimings(Line);
 end;
 
+{ A line that may begin a cue. If it does not, it belongs to what is in front of them all. }
 function TVTTParser.CheckAndRecover(const Line: UnicodeString): TParseState;
 begin
   if HasArrow(Line) then
@@ -102,10 +112,12 @@ begin
   Result := TParseState.kHeader;
 end;
 
+{ Before the first cue there may be a header, a style sheet or notes. }
 function TVTTParser.ReadHeader(const Line: UnicodeString): TParseState;
 var
   Input: TVTTScanner;
 begin
+  { A line with nothing but the word STYLE. }
   if not HasArrow(PreviousLine) and (Copy(Line, 1, 5) = 'STYLE') then
   begin
     Input.Start(Copy(Line, 6, Length(Line)));
@@ -114,22 +126,26 @@ begin
       Exit(TParseState.kStyle);
   end;
   Result := CheckAndRecover(Line);
+  { The first cue. The line before it was its name. }
   if Result <> TParseState.kHeader then
   begin
     if (PreviousLine <> '') and not HasArrow(PreviousLine) then
       Id := PreviousLine;
     Exit;
   end;
+  { A name is only one if it stands behind an empty line. }
   if PreviousLine = '' then
     PreviousLine := Line
   else
     PreviousLine := '';
 end;
 
+{ Takes one line and decides what may come next. }
 procedure TVTTParser.Take(const Line: UnicodeString);
 begin
   case State of
     TParseState.kHeader: State := ReadHeader(Line);
+    { Everything is passed over up to an empty line. }
     TParseState.kStyle:
       if (Line = '') or HasArrow(Line) then
         State := CheckAndRecover(Line);
@@ -150,6 +166,7 @@ begin
         State := TParseState.kId
       else
         State := ReadTimings(Line);
+    { An empty line ends the text, and so does the beginning of another cue. }
     TParseState.kCueText:
       if Line = '' then
       begin
@@ -175,6 +192,7 @@ begin
   end;
 end;
 
+{ Takes the file apart into lines. }
 function ParseVTT(Document: TDocument; const Text: UnicodeString; out Cues: TCues): Boolean;
 var
   Parser: TVTTParser;
@@ -182,6 +200,7 @@ var
   Line: UnicodeString;
   IsFirst: Boolean;
 
+  { The next line, whichever of the three ways it ends in. A zero is replaced by the character for something unknown. }
   function ReadLine: Boolean;
   var
     I: SizeInt;
@@ -208,6 +227,7 @@ begin
   At := 1;
   IsFirst := True;
   while ReadLine do
+    { The first line has to begin with this word, or it is no such file. }
     if IsFirst then
     begin
       if (Copy(Line, 1, 6) <> 'WEBVTT') or (Length(Line) > 6) and (Line[7] <> ' ') and (Line[7] <> #9) then
@@ -216,6 +236,7 @@ begin
     end
     else
       Parser.Take(Line);
+  { The last one need not have an empty line behind it. }
   if Parser.State = TParseState.kCueText then
     Parser.CreateCue;
   Cues := Parser.Cues;

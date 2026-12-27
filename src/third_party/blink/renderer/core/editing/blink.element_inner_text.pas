@@ -23,6 +23,7 @@ uses
 type
   Kw = TCSSValueID;
 
+  { Goes through the boxes of an element and writes down what somebody would see. }
   TCollector = record
     Text: UnicodeString;
     { line feeds that come only if something follows }
@@ -38,6 +39,7 @@ type
     procedure GoThroughBlock(Node: TNode; Count: LongInt);
   end;
 
+{ Something follows, so the line feeds before it count. }
 procedure TCollector.Flush;
 begin
   while Breaks > 0 do
@@ -54,6 +56,8 @@ begin
   Text := Text + S;
 end;
 
+{ Wants at least this many line feeds here. Those of two boxes that meet are not added up, and there are none at the
+  beginning. }
 procedure TCollector.Break_(Count: LongInt);
 begin
   if (Text <> '') and (Count > Breaks) then Breaks := Count;
@@ -66,7 +70,10 @@ var
   Data: TInlineNodeData;
   I: SizeInt;
 begin
+  { Something that has room but is not seen. }
   if Box.Style.Visibility <> Kw.kVisible then Exit;
+  { The text of a whole paragraph was made ready together, without the spaces that do not count. This finds the part
+    that came from this box. }
   Block := Box.Parent;
   while (Block <> nil) and Block.IsLayoutInline do Block := Block.Parent;
   if not (Block is TLayoutBlockFlow) or (TLayoutBlockFlow(Block).InlineData = nil) then Exit;
@@ -76,6 +83,7 @@ begin
       Add(Copy(Data.Text, Data.Items[I].StartOffset + 1, Data.Items[I].EndOffset - Data.Items[I].StartOffset));
 end;
 
+{ Each choice of a list is on a line of its own. }
 procedure TCollector.AddOption(Option: TElement);
 begin
   Break_(1);
@@ -83,6 +91,7 @@ begin
   Break_(1);
 end;
 
+{ A list has no boxes for its choices, so the elements are looked through. }
 procedure TCollector.AddOptions(Around: TElement);
 var
   Node: TNode;
@@ -117,6 +126,7 @@ begin
   end;
 end;
 
+{ A block begins and ends a line. }
 procedure TCollector.GoThroughBlock(Node: TNode; Count: LongInt);
 begin
   Break_(Count);
@@ -141,6 +151,7 @@ begin
   Result := False;
 end;
 
+{ Adds what a node shows. How it is separated from its neighbours depends on its box. }
 procedure TCollector.GoThrough(Node: TNode);
 var
   Box: TLayoutObject;
@@ -154,6 +165,7 @@ begin
   end;
   if not Node.IsElementNode then Exit;
   Element := TElement(Node);
+  { Not seen itself, but something in it may be. }
   if (Box = nil) or (Box.Style.Visibility <> Kw.kVisible) then
   begin
     GoThroughChildren(Node);
@@ -168,6 +180,7 @@ begin
     Flush;
     Text := Text + #10;
   end
+  { Tabs between cells, and line feeds between rows. }
   else if Box.Style.Display = TDisplay.kTableCell then
   begin
     GoThroughChildren(Node);
@@ -178,20 +191,24 @@ begin
     GoThroughChildren(Node);
     if Box.IsTableRow and HasRowBehind(Box) then Add(#10);
   end
+  { A paragraph has an empty line around it. }
   else if Element.HasTagName(kPTag) then GoThroughBlock(Node, 2)
   else if not Box.IsInline and not Box.IsTableSection then GoThroughBlock(Node, 1)
   else GoThroughChildren(Node);
 end;
 
+{ What innerText and outerText give. }
 function SeenText(Element: TElement): UnicodeString;
 var
   Collector: TCollector;
   Around: TElement;
 begin
+  { Not shown at all: all of its text, as it is written. }
   if BoxOf(Element) = nil then
     if not Element.IsConnected or (StyleOf(Element) = nil) or
       (StyleOf(Element).Display <> TDisplay.kContents) then
       Exit(Element.TextContent);
+  { Nothing in a part of the page that is hidden this way counts. }
   Around := Element;
   while Around <> nil do
   begin

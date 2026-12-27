@@ -55,11 +55,14 @@ type
   { the keys from the topmost frame inwards }
   THistoryPath = array of UnicodeString;
 
+  { All that one can go back and forward to in one page of the browser. Each entry is a tree of the frames as they were
+    then. Going back changes only those frames that show something else in the other entry. }
   TSessionHistory = class(TGarbageCollected)
   private
     procedure ReplaceIn(Node: THistoryNode; Old, New_: THistoryItem);
   public
     Entries: array of THistoryNode;
+    { Where one is now. }
     Index: LongInt;
     { the one that is on its way, or -1 }
     Pending: LongInt;
@@ -126,6 +129,8 @@ begin
     Visitor.Trace(N);
 end;
 
+{ A new entry begins as a copy of the one before. The items are shared, so what is known about a place counts for all
+  entries that have it. }
 function THistoryNode.Copy: THistoryNode;
 var
   I: LongInt;
@@ -146,6 +151,7 @@ begin
   Result := nil;
 end;
 
+{ Puts in a frame, or replaces the one of the same key. }
 procedure THistoryNode.Put(Node: THistoryNode);
 var
   I: LongInt;
@@ -161,6 +167,7 @@ end;
 
 { --- TSessionHistory --- }
 
+{ It begins with the first page. }
 constructor TSessionHistory.Create(First: THistoryItem);
 begin
   SetLength(Entries, 1);
@@ -183,6 +190,7 @@ begin
   Result := Length(Entries);
 end;
 
+{ Entries may have been thrown away in front, so a number is not good for long. }
 function TSessionHistory.IndexOf(Entry: THistoryNode): LongInt;
 begin
   Result := High(Entries);
@@ -190,6 +198,7 @@ begin
     Dec(Result);
 end;
 
+{ Goes along the keys from the topmost frame inwards. }
 function TSessionHistory.Find(const Path: THistoryPath): THistoryNode;
 var
   S: UnicodeString;
@@ -220,6 +229,7 @@ begin
   Node := Find(Path);
   if Node <> nil then
     Change(Node, Item);
+  { The oldest one goes. }
   if Length(Entries) > kMostEntries then
   begin
     Delete(Entries, 0, 1);
@@ -227,6 +237,7 @@ begin
   end;
 end;
 
+{ Looks through a frame and all within it. }
 procedure TSessionHistory.ReplaceIn(Node: THistoryNode; Old, New_: THistoryItem);
 var
   N: THistoryNode;
@@ -237,6 +248,7 @@ begin
     ReplaceIn(N, Old, New_);
 end;
 
+{ The same place may be in several entries, if another frame went on in between. }
 procedure TSessionHistory.Replace(Old, New_: THistoryItem);
 var
   N: THistoryNode;
@@ -245,10 +257,12 @@ begin
     ReplaceIn(N, Old, New_);
 end;
 
+{ Going from the present entry in both directions, the first few pages may stay. }
 procedure TSessionHistory.ForgetPages;
 var
   I, Count: LongInt;
 
+  { Counts the page of this entry, if it has one, or throws it away. }
   procedure Look(At_: LongInt);
   begin
     if (At_ < 0) or (At_ > High(Entries)) or (Entries[At_].Item.Kept = nil) then

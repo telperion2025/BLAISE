@@ -48,12 +48,13 @@ var
   { for a canvas without a page }
   LoneEngine: TPersistent<TStyleEngine>;
 
+{ A canvas follows the rules for new pages, whatever the page is. }
 function ParserContext: TCSSParserContext;
 begin
   Result := TCSSParserContext.Create(TCSSParserMode.kHTMLStandardMode);
 end;
 
-{ nil if it is wrong }
+{ Reads a text such as "italic 12px serif". nil if it is wrong. }
 function ParseFont(const Text: UnicodeString): TCSSPropertyValueSet;
 var
   I: SizeInt;
@@ -61,7 +62,7 @@ var
   Quote: WideChar;
 begin
   Result := nil;
-  { nothing may come after it }
+  { Nothing may come behind the value: outside of quotation marks there must be none of the characters that end it. }
   Quote := #0;
   for C in Text do
     if Quote <> #0 then
@@ -76,13 +77,15 @@ begin
   Result := ParseInlineStyle('font:' + Text, ParserContext);
   if (Result = nil) or (Result.Count = 0) then
     Exit(nil);
+  { Words such as inherit, and variables, are not allowed. }
   for I := 0 to Result.Count - 1 do
     if (Result[I].Value is TCSSWideKeywordValue) or (Result[I].Value is TCSSUnparsedDeclarationValue) or
       (Result[I].Value is TCSSPendingSubstitutionValue) then
       Exit(nil);
 end;
 
-{ all that a font has. The size counts from that of the parent }
+{ Puts all parts of a font into a style. The size counts from that of the parent. A canvas has only single lines, so the
+  height of a line does not matter. }
 procedure ApplyFont(State: TStyleResolverState; Properties: TCSSPropertyValueSet);
 var
   I: SizeInt;
@@ -93,7 +96,8 @@ begin
   State.UpdateFont;
 end;
 
-{ Selector and pictures are those of its page }
+{ What sizes such as 2em count from: the style of the canvas, or 10px sans-serif if it is not in a page. Fonts and
+  pictures are those of its page. }
 procedure FindStyle(Element: TElement; out R: TCanvasStyle);
 var
   Page: TPageLayout;
@@ -104,6 +108,7 @@ begin
   Page := nil;
   if (Element <> nil) and Element.IsConnected then
     Page := Styled(Element);
+  { In a page: its own style. }
   if Page <> nil then
   begin
     Engine := Page.Engine;
@@ -119,6 +124,7 @@ begin
       Page := Styled(Element.GetDocument);
     if Page <> nil then
       Engine := Page.Engine
+    { There is no page at all, as in a worker of its own. }
     else if LoneEngine.Obj = nil then
       LoneEngine.Obj := TStyleEngine.Create(TDocument.Create, GURL('about:blank'), TMediaValuesData.Create(800, 600));
     if Page = nil then
@@ -128,6 +134,7 @@ begin
   R.Images := Engine.Images;
   if R.Root = nil then
     R.Root := R.Settings.InitialStyle;
+  { Nothing to inherit from, so this is what counts. }
   if R.Parent = nil then
   begin
     R.Parent := TComputedStyle.CreateInheriting(R.Settings.InitialStyle, R.Settings.InitialStyle);
@@ -140,6 +147,8 @@ begin
   end;
 end;
 
+{ The pixels of a canvas are its own: neither the zoom of the page nor the smallest size that somebody has set count
+  here. }
 procedure TakeSizes(var Description: TFontDescription);
 begin
   { there is neither zoom nor a least size }
@@ -148,6 +157,7 @@ begin
   Description.SubpixelAscentDescent := True;
 end;
 
+{ Works out the font as if the text was the property font of an element within the canvas. }
 function ResolveCanvasFont(Element: TElement; const Text: UnicodeString; out Description: TFontDescription;
   out Selector: TFontSelector): Boolean;
 var
@@ -168,6 +178,7 @@ begin
   ApplyFont(State, Properties);
   Description := FontDescriptionOf(Style, R.Settings.InitialStyle, State.Unzoomed);
   State.Free;
+  { These are properties of the context, and do not come from the page. }
   Description.LetterSpacingLength := TLength.FromPixels(0);
   Description.WordSpacingLength := TLength.FromPixels(0);
   TakeSizes(Description);
@@ -175,6 +186,7 @@ begin
   Result := True;
 end;
 
+{ nil if it is wrong, or a word such as inherit. }
 function ParseFilter(const Text: UnicodeString): TCSSValue;
 begin
   Result := ParseValueText(P.kFilter, Text, ParserContext);
@@ -187,6 +199,7 @@ begin
   Result := ParseFilter(Text) <> nil;
 end;
 
+{ The filters of a text such as "blur(2px)", in the same way. }
 function ResolveCanvasFilter(Element: TElement; const Text: UnicodeString; Font: PFontDescription; Width,
   Height: LongInt): ICompositorFilters;
 var
@@ -198,6 +211,7 @@ var
   Page: TPageLayout;
 begin
   Asker := nil;
+  { A filter may name an element of the page, for which that has to be laid out. }
   if (Element <> nil) and Element.IsConnected then
   begin
     Page := LaidOut(Element);
@@ -208,6 +222,7 @@ begin
   Style := TComputedStyle.CreateInheriting(R.Parent, R.Settings.InitialStyle);
   State := TStyleResolverState.Create(@R.Settings, Element, kPseudoIdNone, R.Parent, R.Parent, R.Root);
   State.Style := Style;
+  { Sizes such as 2em count from the font of the context. }
   Size := Default(TFontSize);
   Size.IsAbsolute := True;
   Size.Value := 10;

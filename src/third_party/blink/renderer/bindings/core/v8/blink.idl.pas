@@ -10,7 +10,7 @@ unit blink.idl;
 interface
 
 type
-  { in the order of tools/bindings.py }
+  { The kinds of types that an interface file can name. In the order of tools/bindings.py. }
   TIdlKind = (kUndefined, kAny, kBoolean, kByte, kOctet, kShort, kUnsignedShort, kLong, kUnsignedLong, kLongLong,
     kUnsignedLongLong, kFloat, kUnrestrictedFloat, kDouble, kUnrestrictedDouble, kBigInt, kDOMString, kByteString,
     kUSVString, kObject, kSymbol, kInterface, kDictionary, kEnumeration, kCallbackFunction, kCallbackInterface,
@@ -18,7 +18,8 @@ type
     kArrayBufferView, kTypedArray);
 
 const
-  { of types }
+  { Flags of types: null is allowed; a number that is too large is brought into the range, or throws; null is an empty
+    text; memory that threads share is allowed; it is a listener such as onclick. }
   kIdlNullable = 1;
   kIdlClamp = 2;
   kIdlEnforceRange = 4;
@@ -31,7 +32,11 @@ const
   kIdlRequired = 1;
   kIdlVariadic = 2;
 
-  { of members }
+  { Flags of members. They say where a property is put and how it behaves: read only; a property of the constructor; it
+    may run code of custom elements; nobody can replace it; a with does not see it; only in safe pages; it does not
+    throw with a wrong object; a script can replace it by anything; setting it sets a property of what it gives; it is
+    an attribute of the element; a loop does not see it; pages of other origins may use it; it always gives the same
+    object, or a new one. }
   kIdlReadOnly = 1;
   kIdlStatic = 2;
   kIdlCEReactions = 4;
@@ -48,7 +53,7 @@ const
   kIdlSameObject = 8192;
   kIdlNewObject = 16384;
 
-  { of interfaces }
+  { Flags of interfaces: what is special about their objects, such as list[0] and form.name. }
   kIdlNoObject = 1;
   kIdlInterfaceSecure = 2;
   kIdlGlobal = 4;
@@ -72,16 +77,22 @@ const
   kIdlOfDedicatedWorker = 2;
   kIdlOfSharedWorker = 4;
 
-  { of reflections }
+  { Flags of properties that are attributes: it is an address; it says what a missing, a wrong or an empty value counts
+    as. }
   kIdlReflectUrl = 1;
   kIdlReflectMissing = 2;
   kIdlReflectInvalid = 4;
   kIdlReflectEmpty = 8;
 
 type
+  { What a member of an interface can be. kFactory: a second constructor with a name of its own, such as Image. kAlias:
+    another name for a function. }
   TIdlMemberKind = (kConstant, kAttribute, kOperation, kStringifier, kFactory, kAlias);
+  { What counts if an argument is not given. }
   TIdlDefaultKind = (kNone, kNull, kBoolean, kNumber, kString, kSequence, kDictionary);
 
+  { The tables below point at each other by numbers, which takes much less room than pointers, and lets the linker put
+    them where nothing can change them. }
   PIdlType = ^TIdlType;
   TIdlType = record
     { TIdlKind }
@@ -101,12 +112,14 @@ type
   end;
 
   PIdlArgument = ^TIdlArgument;
+  { An argument of a function, or a field of a dictionary. }
   TIdlArgument = record
     Name: PAnsiChar;
     IdlType, Flags, Default_: Word;
   end;
 
   PIdlFunction = ^TIdlFunction;
+  { One way to call a function: the type of what it gives, its arguments, and how many of them have to be there. }
   TIdlFunction = record
     Result, First, Count, Required: Word;
   end;
@@ -130,6 +143,7 @@ type
   end;
 
   PIdlInterface = ^TIdlInterface;
+  { An interface: its members are those from First on. }
   TIdlInterface = record
     Name: PAnsiChar;
     { always less than its own number. -1 if there is none }
@@ -148,6 +162,7 @@ type
   TIdlField = TIdlArgument;
 
   PIdlDictionary = ^TIdlDictionary;
+  { An object from which only certain properties are read. }
   TIdlDictionary = record
     Name: PAnsiChar;
     Parent: SmallInt;
@@ -156,12 +171,14 @@ type
   end;
 
   PIdlEnum = ^TIdlEnum;
+  { A text that can only be one of some words. }
   TIdlEnum = record
     Name: PAnsiChar;
     First, Count: Word;
   end;
 
   PIdlCallback = ^TIdlCallback;
+  { A function that a script gives, or an object with such a function. }
   TIdlCallback = record
     { of the function that an object has. nil if it is a function itself }
     Name: PAnsiChar;
@@ -197,6 +214,7 @@ implementation
 uses
   SysUtils;
 
+{ Goes through all of them. This is only done while a page begins. }
 function FindIdlInterface(Name: PAnsiChar): LongInt;
 begin
   Result := High(kIdlInterfaces);
@@ -204,6 +222,8 @@ begin
     Dec(Result);
 end;
 
+{ An interface always has a higher number than the one that it comes from, so it is enough to go down until the number
+  is not greater any more. }
 function InheritsIdl(Interface_, Other: LongInt): Boolean;
 begin
   while Interface_ > Other do

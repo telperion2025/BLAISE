@@ -16,8 +16,10 @@ uses
   blink.atomic_string, blink.qualified_name, blink.dom, blink.html_frame_elements;
 
 type
+  { Three things can come of it: a picture, a page in a frame, or what is written between its tags. }
   THTMLPluginElement = class(TFrameOwnerElement)
   private
+    { FIsPlanned: it will be looked at in a moment. }
     FIsPlanned, FIsFallback: Boolean;
     procedure Plan;
     procedure Update;
@@ -42,6 +44,7 @@ uses
   blink.reflection, blink.embedded_content, blink.computed_style, blink.style_engine,
   blink.page_layout, blink.image_resource;
 
+{ Looks at it again a moment later, as several attributes may change together. The page is not complete before that. }
 procedure THTMLPluginElement.Plan;
 begin
   if FIsPlanned or not IsConnected or (WindowOf(Self) = nil) or not WindowOf(Self).IsShown then
@@ -51,6 +54,7 @@ begin
   PostMethod(Self, Update);
 end;
 
+{ Its turn has come. }
 procedure THTMLPluginElement.Update;
 var
   W: TDOMWindow;
@@ -67,6 +71,7 @@ function THTMLPluginElement.IsToShow: Boolean;
 var
   Node: TNode;
 begin
+  { Whether it is drawn is a matter of the styles. }
   Styled(Self);
   Node := ParentNode;
   while Node <> nil do
@@ -82,6 +87,7 @@ begin
   Result := (StyleOf(Self) <> nil) and (StyleOf(Self).Display <> TDisplay.kNone);
 end;
 
+{ The page within ends. }
 procedure THTMLPluginElement.Leave;
 var
   F: TFrame;
@@ -92,7 +98,8 @@ begin
     F.Detach;
 end;
 
-{ HasFailed: there was something to show }
+{ It can show nothing, so what is between the tags comes. HasFailed: there was something to show. An embed has nothing
+  between its tags. }
 procedure THTMLPluginElement.FallBack(HasFailed: Boolean);
 var
   E: TElement;
@@ -105,7 +112,9 @@ begin
   if FIsFallback then
     Exit;
   FIsFallback := True;
+  { Everything that depends on the tree is worked out again. }
   Inc(DOMVersion);
+  { Those in it have not done anything while they were not seen. Now it is their turn. }
   E := NextElement(Self, Self);
   while E <> nil do
   begin
@@ -115,6 +124,7 @@ begin
   end;
 end;
 
+{ Decides what it is, by the attribute type or else by the end of the address. }
 procedure THTMLPluginElement.Show;
 var
   W: TDOMWindow;
@@ -126,6 +136,7 @@ begin
     Exit;
   W := WindowOf(Self);
   Text := EmbeddedUrl(Self);
+  { Something with classid was a plugin. }
   if (Text = '') or (HTMLTag = kObjectTag) and (GetAttribute(TQualifiedName(kClassidAttr)).Text <> '') then
   begin
     FallBack(Text <> '');
@@ -142,6 +153,7 @@ begin
   MimeType := MimeTypeOf(GetAttribute(TQualifiedName(kTypeAttr)).Text);
   if MimeType = '' then
     MimeType := MimeTypeOfUrl(UrlText(Url));
+  { A picture. A drawing in SVG is a page of its own, as it can have scripts. }
   if IsImageMimeType(MimeType) and (MimeType <> 'image/svg+xml') then
   begin
     Leave;
@@ -157,11 +169,13 @@ begin
     Fire('load');
     Exit;
   end;
+  { Nothing that this browser can show. }
   if (MimeType <> '') and (MimeType <> 'image/svg+xml') and not IsFrameMimeType(MimeType) then
   begin
     FallBack(True);
     Exit;
   end;
+  { A page. The first one in a new frame is nothing to go back to. }
   FIsFallback := False;
   Kind := TNavigationKind.kPush;
   if Frame = nil then
@@ -172,6 +186,7 @@ begin
   Frame.Navigate(RequestOf(Self, Url), Kind, W);
 end;
 
+{ It has come into a page: begins from the start. }
 procedure THTMLPluginElement.DidInsertSubtree;
 begin
   inherited DidInsertSubtree;
@@ -179,6 +194,7 @@ begin
   Plan;
 end;
 
+{ Only the attributes that say what is shown matter. }
 procedure THTMLPluginElement.AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString;
   IsNull: Boolean);
 begin
@@ -192,6 +208,8 @@ begin
     Plan;
 end;
 
+{ The answer for the frame of an object has come, and is an error. Then the object shows what is between its tags, and
+  not the page of the server that says so. }
 function Refuse(Frame: TFrame; IsGood: Boolean): Boolean;
 begin
   Result := not IsGood and (Frame.Owner is THTMLPluginElement) and (Frame.Owner.HTMLTag = kObjectTag);

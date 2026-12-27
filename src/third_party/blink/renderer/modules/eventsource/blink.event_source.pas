@@ -21,6 +21,7 @@ uses
   blink.reflection, blink.v8_binding;
 
 const
+  { What readyState says. }
   kConnecting = 0;
   kOpen = 1;
   kClosed = 2;
@@ -29,6 +30,8 @@ const
   kDefaultReconnectDelay = 3000;
 
 type
+  { One connection as a script sees it. It goes from connecting to open and back again, until somebody closes it or an
+    answer says that there is nothing to be had. }
   TEventSource = class(TEventTarget)
   private
     { reads one line without its end }
@@ -55,6 +58,7 @@ type
     procedure Connect;
   end;
 
+  { The next try, once the time for it has come. }
   TConnectTask = class(TTask)
   public
     Source: TEventSource;
@@ -63,6 +67,7 @@ type
     procedure Abort; override;
   end;
 
+  { An answer that has arrived. The time until then is over when it runs. }
   TStreamTask = class(TConnectTask)
   public
     IsThere: Boolean;
@@ -72,6 +77,7 @@ type
 
 { --- the text --- }
 
+{ A line is a name, a colon and a value. An empty line ends an event and sends it to the page. }
 procedure TEventSource.ReadLine(const Line: RawByteString);
 var
   Name, Value: RawByteString;
@@ -81,6 +87,7 @@ var
 begin
   if Line = '' then
   begin
+    { This is what the server is told with the next try, so that it can go on from there. }
     LastEventId := Id;
     if HasData then
     begin
@@ -98,6 +105,8 @@ begin
     EventType := '';
     Exit;
   end;
+  { Without a colon the whole line is the name. One space behind the colon does not count. A line that begins with a
+    colon is a comment, as it has no name. }
   I := Pos(':', Line);
   if I = 0 then
     I := Length(Line) + 1;
@@ -108,6 +117,7 @@ begin
   Value := Copy(Line, I, MaxInt);
   if Name = 'event' then
     EventType := Value
+  { Each line of this kind is one line of the text. }
   else if Name = 'data' then
   begin
     if HasData then
@@ -120,6 +130,7 @@ begin
     if Pos(#0, Value) = 0 then
       Id := Value;
   end
+  { The server says how long to wait before the next try. Only digits count. }
   else if Name = 'retry' then
   begin
     for I := 1 to Length(Value) do
@@ -132,6 +143,7 @@ begin
   end;
 end;
 
+{ Takes the text apart into lines. Any of the three ways to end a line will do. A line without an end does not count. }
 procedure TEventSource.Read(const Text: RawByteString);
 var
   Start, I: SizeInt;
@@ -149,6 +161,7 @@ begin
     if Text[I] in [#10, #13] then
     begin
       ReadLine(Copy(Text, Start, I - Start));
+      { A listener may have closed it. }
       if State = kClosed then
         Exit;
       if (Text[I] = #13) and (I < Length(Text)) and (Text[I + 1] = #10) then
@@ -178,6 +191,7 @@ begin
   Result := Window.Realm;
 end;
 
+{ Nothing more comes. }
 procedure TEventSource.Close;
 begin
   State := kClosed;
@@ -186,12 +200,14 @@ begin
   Task := nil;
 end;
 
+{ It ends for good, and the page is told. }
 procedure TEventSource.Fail;
 begin
   Close;
   Fire('error');
 end;
 
+{ The connection is over, but it is tried again after a while. The page is told that with an error, too. }
 procedure TEventSource.Reconnect;
 begin
   if State = kClosed then
@@ -203,6 +219,7 @@ begin
   Fire('error');
 end;
 
+{ Asks the server. Whatever the answer is, it is looked at once its time has come. }
 procedure TEventSource.Connect;
 var
   Request: TFetchRequest;
@@ -234,12 +251,14 @@ begin
   Visitor.Trace(Source);
 end;
 
+{ Only if this is still what the source is waiting for. A page that is about to be left holds everything back. }
 procedure TConnectTask.Run;
 begin
   if (Source.Task = Self) and not Source.Window.Holds(Self) then
     Source.Connect;
 end;
 
+{ The page is stopped. }
 procedure TConnectTask.Abort;
 begin
   Cancel;
@@ -247,10 +266,12 @@ begin
     Source.Fail;
 end;
 
+{ Is the answer a stream of events? }
 procedure TStreamTask.Run;
 begin
   if (Source.Task <> Self) or Source.Window.Holds(Self) then
     Exit;
+  { No answer. Within the own origin this is worth another try. }
   if not IsThere then
   begin
     if OriginText(Source.CurrentUrl) = Source.Window.Origin then
@@ -259,12 +280,14 @@ begin
       Source.Fail;
     Exit;
   end;
+  { Anything else than such a stream means that there is no use in asking again. }
   if (Answer.Status <> 200) or (Answer.MimeType <> 'text/event-stream') or (Answer.Charset <> '') and
     not SameText(Answer.Charset, 'UTF-8') then
   begin
     Source.Fail;
     Exit;
   end;
+  { It may have been sent on to somewhere else, and stays there. }
   Source.CurrentUrl := Answer.Url;
   Source.State := kOpen;
   Source.Fire('open');
@@ -280,6 +303,7 @@ begin
   Result := TEventSource(C.This);
 end;
 
+{ new EventSource(address, settings). It begins a moment later, so that the script can set its listeners. }
 procedure NewEventSource(C: TCall);
 var
   S: TEventSource;

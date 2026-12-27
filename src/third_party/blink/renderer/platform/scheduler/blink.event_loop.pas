@@ -15,11 +15,13 @@ uses
   blink.heap;
 
 type
+  { Something to be done later. Those that are waiting keep alive what they hold. }
   TTask = class(TGarbageCollected)
   private
     FIsCanceled, FIsPosted: Boolean;
     { microseconds }
     FTime: Int64;
+    { The how manieth it was. Of two for the same time the older one comes first. }
     FOrder: Int64;
   public
     procedure Run; virtual; abstract;
@@ -34,7 +36,7 @@ type
 
   TTaskProcedure = procedure of object;
 
-  { calls a method of an object that it holds }
+  { Calls a method of an object that it holds. }
   TMethodTask = class(TTask)
   private
     FOwner: TGarbageCollected;
@@ -55,7 +57,9 @@ var
   { the microtasks, after every task }
   AfterTask: procedure;
 
+{ Task will run once, not before the delay is over. }
 procedure PostTask(Task: TTask; DelayInMilliseconds: Double = 0);
+{ The same for a method of Owner, which stays alive until then. }
 procedure PostMethod(Owner: TGarbageCollected; Method: TTaskProcedure; DelayInMilliseconds: Double = 0);
 { microseconds from some moment }
 function LoopTime: Int64;
@@ -72,7 +76,8 @@ uses
   blaise.platform;
 
 type
-  { a heap: the one at I is not after those at 2 * I + 1 and 2 * I + 2 }
+  { All tasks, ordered so that the first one is always at the front: the one at I is not after those at 2 * I + 1 and 2
+    * I + 2. }
   TQueue = class(TGarbageCollected)
   public
     Tasks: array of TTask;
@@ -86,6 +91,7 @@ type
 var
   Queue: TPersistent<TQueue>;
 
+{ Which of the two comes first? }
 function IsBefore(A, B: TTask): Boolean; inline;
 begin
   Result := (A.FTime < B.FTime) or ((A.FTime = B.FTime) and (A.FOrder < B.FOrder));
@@ -100,6 +106,7 @@ begin
     Visitor.Trace(Tasks[I]);
 end;
 
+{ Puts it at the end and lets it rise as long as it is before the one above it. }
 procedure TQueue.Add(Task: TTask);
 var
   I, Up: SizeInt;
@@ -119,6 +126,7 @@ begin
   Tasks[I] := Task;
 end;
 
+{ The last one takes the place of the first, and sinks as long as one of the two below it is before it. }
 procedure TQueue.RemoveFirst;
 var
   I, Down: SizeInt;
@@ -145,11 +153,13 @@ begin
   Tasks[I] := Last;
 end;
 
+{ Most have nobody to tell. }
 procedure TTask.Abort;
 begin
   Cancel;
 end;
 
+{ It stays in the queue until its turn comes, and is thrown away then. }
 procedure TTask.Cancel;
 begin
   FIsCanceled := True;
@@ -172,6 +182,7 @@ begin
   FMethod();
 end;
 
+{ The clock of the computer, and what it has jumped. }
 function LoopTime: Int64;
 begin
   Result := PlatformMicros + SkippedTime;
@@ -196,6 +207,7 @@ begin
   PostTask(TMethodTask.Create(Owner, Method), DelayInMilliseconds);
 end;
 
+{ Takes those away from the front that will not run. }
 procedure DropCanceled;
 begin
   if Queue.Obj = nil then
@@ -204,6 +216,7 @@ begin
     Queue.Obj.RemoveFirst;
 end;
 
+{ Microseconds. }
 function TimeToNextTask: Int64;
 begin
   DropCanceled;
@@ -214,6 +227,7 @@ begin
     Result := 0;
 end;
 
+{ Waits if it has to, runs one task, and then all that promises have to do. }
 function RunNextTask: Boolean;
 var
   Wait: Int64;
@@ -228,6 +242,7 @@ begin
     else
       PlatformSleep(Wait);
   Task := Queue.Obj.Tasks[0];
+  { It is taken out first, as it may post itself again. }
   Queue.Obj.RemoveFirst;
   Task.FIsPosted := False;
   Inc(CountOfTasks);
@@ -237,6 +252,7 @@ begin
   Result := True;
 end;
 
+{ The next task makes a new queue. }
 procedure ClearTasks;
 begin
   Queue.Obj := nil;

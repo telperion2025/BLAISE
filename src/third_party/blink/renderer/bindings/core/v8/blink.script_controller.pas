@@ -386,7 +386,6 @@ var
     Parameters := 'event';
     if Target.IsWindow and (Listener.EventType = 'error') then
       Parameters := 'event, source, lineno, colno, error';
-    { it has to be a function by itself, or it could end this one and go on }
     { The text has to be the inside of a function by itself. A text with a brace too many could end the function made
       below and go on behind it, so it is tried alone first. That throws if there is something wrong. }
     Construct(Native(TNativeSlot.sFunctionFunction), [NewText(Parameters), NewText(Listener.Source)]);

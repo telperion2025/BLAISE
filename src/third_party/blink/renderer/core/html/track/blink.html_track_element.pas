@@ -13,6 +13,7 @@ uses
   url.gurl, blink.heap, blink.atomic_string, blink.qualified_name, blink.dom, blink.html_elements, blink.text_track;
 
 type
+  { Its TTextTrack has the texts. The element says where they come from. }
   THTMLTrackElement = class(THTMLElement)
   private
     FTrack: TTextTrack;
@@ -48,6 +49,7 @@ uses
   blink.reflection, blink.string_functions, blink.text_resource_decoder, blink.v8_binding, blink.vtt_parser;
 
 type
+  { The file has arrived, or it is clear that it does not. }
   TTrackTask = class(TTask)
   public
     Element: THTMLTrackElement;
@@ -64,6 +66,7 @@ begin
   Visitor.Trace(Element);
 end;
 
+{ Reads it and tells the page. An answer to an older question does not count. }
 procedure TTrackTask.Run;
 var
   Cues: TCues;
@@ -89,6 +92,7 @@ begin
   Visitor.Trace(FTrack);
 end;
 
+{ The film or sound around it. }
 function THTMLTrackElement.Media: TMediaHost;
 begin
   if ParentNode is TMediaHost then
@@ -97,6 +101,7 @@ begin
     Result := nil;
 end;
 
+{ Made when somebody needs it. }
 function THTMLTrackElement.Track: TTextTrack;
 begin
   if FTrack = nil then
@@ -107,6 +112,7 @@ begin
   Result := FTrack;
 end;
 
+{ The film waits for its tracks before it says that it can be played. }
 procedure THTMLTrackElement.SetState(State: TTextTrackState);
 begin
   Track.State := State;
@@ -114,6 +120,7 @@ begin
     Media.TrackStateChanged(Track);
 end;
 
+{ Only a track that is switched on is loaded, and a moment later, as a script may change more attributes. }
 procedure THTMLTrackElement.ScheduleLoad;
 begin
   if FIsScheduled or (Track.Mode = TTextTrackMode.kDisabled) or (Media = nil) then
@@ -122,6 +129,7 @@ begin
   PostMethod(Self, Load);
 end;
 
+{ Gets the file, unless it is the one that is there already. }
 procedure THTMLTrackElement.Load;
 var
   Task: TTrackTask;
@@ -140,6 +148,7 @@ begin
     Url := CompleteUrl(GetDocument, Text);
   if (Track.State <> TTextTrackState.kNotLoaded) and (Url.Spec = FUrl.Spec) then
     Exit;
+  { What was in the track before goes. }
   Track.Reset;
   FUrl := Url;
   Inc(FRun);
@@ -148,6 +157,7 @@ begin
   Task.Element := Self;
   Task.Run_ := FRun;
   Before := SumOfDelays;
+  { Without this it fails, but also not at once. }
   if (Media <> nil) and Url.IsValid then
   begin
     { it is the film that says whether another origin may be asked }
@@ -161,6 +171,7 @@ begin
   PostTask(Task, SumOfDelays - Before);
 end;
 
+{ The attributes are properties of the track as well. }
 procedure THTMLTrackElement.AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean);
 var
   Kind: TTextTrackKind;
@@ -170,6 +181,7 @@ begin
     ScheduleLoad
   else if Name = kKindAttr then
   begin
+    { A word that is not known means that the track is not to be shown. }
     Track.Kind := TTextTrackKind.kMetadata;
     if IsNull then
       Track.Kind := TTextTrackKind.kSubtitles
@@ -186,6 +198,7 @@ begin
     Track.Id := Value.Text;
 end;
 
+{ In a film its track is one of those that the film has. }
 procedure THTMLTrackElement.InsertedInto(InsertionPoint: TContainerNode);
 begin
   ScheduleLoad;
@@ -194,6 +207,7 @@ begin
     OnTrackAdded(Media, Self);
 end;
 
+{ And here it is not any more. }
 procedure THTMLTrackElement.RemovedFrom(InsertionPoint: TContainerNode);
 begin
   if (ParentNode = nil) and (InsertionPoint is TMediaHost) then

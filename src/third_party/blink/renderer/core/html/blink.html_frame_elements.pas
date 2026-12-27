@@ -28,6 +28,7 @@ type
     function IsFormAssociated: Boolean; override;
   end;
 
+  { iframe, and frame in a frameset. Both get a page as soon as they are in one. }
   THTMLFrameElement = class(TFrameOwnerElement)
   private
     { what is asked for once it is nearly seen: with the address as it was when it was said }
@@ -55,6 +56,7 @@ uses
     blink.reflection,
   blink.dom_methods;
 
+{ Only an object belongs to a form. }
 function TFrameOwnerElement.IsFormAssociated: Boolean;
 begin
   Result := HTMLTag = kObjectTag;
@@ -66,12 +68,14 @@ begin
   Visitor.Trace(Frame);
 end;
 
+{ A page that shows itself in a frame would go on forever. Twice is allowed. }
 function IsWithinItself(W: TDOMWindow; const Url: TGURL): Boolean;
 var
   F: TFrame;
   Count: LongInt;
 begin
   Count := 0;
+  { Goes outwards through all pages around. }
   F := W.Frame;
   while F <> nil do
   begin
@@ -82,6 +86,7 @@ begin
   Result := Count > 1;
 end;
 
+{ Shows what the attributes say. IsFirst: the frame is new, so it is nothing to go back to. }
 procedure THTMLFrameElement.Load(IsFirst: Boolean);
 var
   Url: TGURL;
@@ -93,6 +98,7 @@ begin
   Kind := TNavigationKind.kPush;
   if IsFirst then
     Kind := TNavigationKind.kReplace;
+  { The text of the page is in the attribute. That counts more than an address. }
   if HasAttribute(kSrcdocAttr) and (HTMLTag = kIFrameTag) then
   begin
     if IsToBeLazy then
@@ -103,6 +109,7 @@ begin
     Frame.NavigateToText(GetAttribute(kSrcdocAttr), W, Kind);
     Exit;
   end;
+  { Without an address, or with one that is of no use, it is an empty page. }
   S := StripLeadingAndTrailingHTMLSpaces(GetAttribute(kSrcAttr));
   Url := GURL(UnicodeString('about:blank'));
   if S <> '' then
@@ -111,6 +118,7 @@ begin
     if not Url.IsValid or IsWithinItself(W, Url) then
       Url := GURL(UnicodeString('about:blank'));
   end;
+  { A new frame has an empty page already, so nothing is to be loaded. The event comes at once. }
   if IsFirst and (Frame.Restores = nil) and Url.IsAboutBlank then
   begin
     Frame.Window.Document.Url := UrlText(Url);
@@ -118,6 +126,7 @@ begin
     Fire('load');
     Exit;
   end;
+  { What needs no network can as well be shown now. }
   if Url.SchemeIsHTTPOrHTTPS and IsToBeLazy then
     Wait(Url)
   else
@@ -131,6 +140,7 @@ begin
     EqualIgnoringAsciiCase(GetAttribute(kLoadingAttr).Text, 'lazy');
 end;
 
+{ Waits until somebody is about to see it. The margin is how many pixels it may still be away. }
 procedure THTMLFrameElement.Wait(const Url: TGURL);
 const
   kMargin = 2500;
@@ -142,6 +152,7 @@ begin
   WatchLazily(Self, LazyBegins, kMargin);
 end;
 
+{ It is nearly seen now, or the attribute has gone: loads what has waited. }
 procedure THTMLFrameElement.LazyBegins;
 begin
   StopWatching(Self);
@@ -154,18 +165,21 @@ begin
     Frame.Navigate(RequestOf(Self, FLazyUrl), TNavigationKind.kReplace, WindowOf(Self));
 end;
 
+{ The element is in a page now, with all that is in it: it gets a frame. }
 procedure THTMLFrameElement.DidInsertSubtree;
 var
   W: TDOMWindow;
 begin
   inherited DidInsertSubtree;
   W := WindowOf(Self);
+  { Not in a document that no window shows. }
   if (Frame <> nil) or not IsConnected or (W = nil) or not W.IsShown or (W.Document <> GetDocument) then
     Exit;
   Frame := TFrame.Create(W.Frame, Self, GetAttribute(kNameAttr), UrlText(BaseUrl(GetDocument)));
   Load(True);
 end;
 
+{ The element goes out of the page, and the page in it ends for good, even if the element is put somewhere else. }
 procedure TFrameOwnerElement.RemovedFrom(InsertionPoint: TContainerNode);
 var
   F: TFrame;
@@ -175,11 +189,13 @@ begin
     Exit;
   if Frame.IsLazy then
     StopWatching(Self);
+  { Before the page is told of its end, as its scripts may look at this element. }
   F := Frame;
   Frame := nil;
   F.Detach;
 end;
 
+{ A change of an address loads another page. }
 procedure THTMLFrameElement.AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean);
 begin
   inherited AttributeChanged(Name, Value, IsNull);
@@ -198,6 +214,7 @@ end;
 
 { --- for scripts --- }
 
+{ contentWindow: also of a page of another origin, which gives away nearly nothing. }
 procedure FrameWindow(C: TCall);
 begin
   if TFrameOwnerElement(C.This).Frame = nil then
@@ -206,6 +223,7 @@ begin
     C.ReturnValue(TFrameOwnerElement(C.This).Frame.Proxy);
 end;
 
+{ contentDocument: only of a page of the same origin. }
 procedure FrameDocument(C: TCall);
 var
   F: TFrame;
@@ -217,6 +235,7 @@ begin
     C.Return(F.Window.Document);
 end;
 
+{ The text as it is written in the attribute. }
 procedure GetSrcdoc(C: TCall); begin C.ReturnText(TElement(C.This).GetAttribute(kSrcdocAttr)); end;
 
 procedure SetSrcdoc(C: TCall);

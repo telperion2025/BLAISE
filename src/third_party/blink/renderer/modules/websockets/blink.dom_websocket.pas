@@ -30,6 +30,7 @@ const
   kMaxReasonSizeInBytes = 123;
 
 type
+  { What a script sees. It says what it has to say, as if there was a network without anybody in it. }
   TWebSocket = class(TEventTarget)
   public
     Window: TDOMWindow;
@@ -73,6 +74,7 @@ begin
   Visitor.Trace(Socket);
 end;
 
+{ It has not worked: the page is told with error and then close, with the code for a connection that broke. }
 procedure TFailTask.Run;
 var
   E: TEvent;
@@ -95,6 +97,7 @@ begin
   Result := TWebSocket(C.This);
 end;
 
+{ The name of a protocol goes into a header, so it can have only some characters. }
 function IsValidSubprotocolString(const S: UnicodeString): Boolean;
 var
   Ch: WideChar;
@@ -105,6 +108,7 @@ begin
       Exit(False);
 end;
 
+{ Such a name as it is shown in an error. }
 function EncodeSubprotocolString(const S: UnicodeString): UnicodeString;
 var
   Ch: WideChar;
@@ -119,6 +123,7 @@ begin
       Result := Result + Ch;
 end;
 
+{ new WebSocket(address, protocols): what is wrong with either throws at once. }
 procedure NewWebSocket(C: TCall);
 var
   S: TWebSocket;
@@ -137,6 +142,7 @@ begin
   W := WindowOfRealm(C.Realm);
   { always UTF-8, however the document is written }
   Url := BaseUrl(W.Document).Resolve(SV(C.Text(0)));
+  { http is as good as ws, and https as wss. }
   if Url.IsValid and Url.SchemeIsHTTPOrHTTPS then
     Url := GURL('ws' + Copy(Url.Spec, 5, MaxInt));
   if not Url.IsValid then
@@ -156,6 +162,7 @@ begin
       'allowed in WebSocket URLs.');
     Exit;
   end;
+  { One name or a list of them. Each has to be right, and none may be there twice. }
   Protocols := nil;
   if C.Has(1) then
     if C.Args[1].Kind = TIdlKind.kSequence then
@@ -179,6 +186,7 @@ begin
         Refuse('The subprotocol ''' + EncodeSubprotocolString(Protocols[I]) + ''' is duplicated.');
         Exit;
       end;
+  { A page that came over a safe way may not open one that is not. }
   if Url.SchemeIs('ws') and GURL(W.Document.Url).SchemeIs('https') then
   begin
     C.Throw(TDOMExceptionCode.kSecurityError, 'An insecure WebSocket connection may not be initiated from a page ' +
@@ -189,6 +197,7 @@ begin
   S.Window := W;
   S.Url := Url;
   S.BinaryType := 'blob';
+  { As if the other side did not answer. }
   T := TFailTask.Create;
   T.Socket := S;
   PostTask(T);
@@ -198,10 +207,12 @@ end;
 procedure GetUrl(C: TCall); begin C.ReturnText(UrlText(This(C).Url)); end;
 procedure GetState(C: TCall); begin C.ReturnInt(This(C).State); end;
 procedure GetAmount(C: TCall); begin C.ReturnNumber(This(C).BufferedAmount); end;
+{ extensions and protocol: nothing was agreed upon. }
 procedure GetNothing(C: TCall); begin C.ReturnText(''); end;
 procedure GetBinaryType(C: TCall); begin C.ReturnText(This(C).BinaryType); end;
 procedure SetBinaryType(C: TCall); begin This(C).BinaryType := C.Text(0); end;
 
+{ close(code, reason): only some codes are for scripts. }
 procedure Close(C: TCall);
 var
   Code: Int64;
@@ -226,6 +237,7 @@ begin
     This(C).State := kClosing;
 end;
 
+{ send(): what cannot be sent any more is only counted. }
 procedure Send(C: TCall);
 var
   Size: Double;

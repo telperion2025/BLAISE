@@ -19,6 +19,7 @@ uses
   blink.message_port, blink.reflection, blink.script_wrappable, blink.v8_binding, blink.worker_global_scope;
 
 type
+  { What a script in the page sees: a Worker or a SharedWorker. The worker itself is Scope. }
   TWorker = class(TEventTarget)
   public
     Window: TDOMWindow;
@@ -43,8 +44,11 @@ type
   { of one that is shared }
   TSharedScope = class(TWorkerScope)
   public
+    { Origin, address and name. Whoever asks for the same three gets the same worker. }
     Key: UnicodeString;
+    { Its script could not be had. }
     IsMissing: Boolean;
+    { The objects in all pages that use it. }
     Users: array of TWorker;
     { their other ends, until the script has run }
     Ports: array of TMessagePort;
@@ -52,6 +56,7 @@ type
     procedure Tell(Port: TMessagePort);
   end;
 
+  { All shared workers that there are. }
   TSharedScopes = class(TGarbageCollected)
   public
     Items: array of TSharedScope;
@@ -94,7 +99,7 @@ begin
     Visitor.Trace(P);
 end;
 
-{ a page is there: the event connect }
+{ A page is there: the event connect, with the port through which the two talk. }
 procedure TSharedScope.Tell(Port: TMessagePort);
 var
   E: TEvent;
@@ -123,6 +128,7 @@ begin
   Visitor.Trace(Scope);
 end;
 
+{ Comes twice if the script takes some time: first it is fetched, and once the time for that is over, it runs. }
 procedure TStartTask.Run;
 var
   Delay: Double;
@@ -141,6 +147,7 @@ begin
       Exit;
     end;
   end;
+  { It runs, and then a shared worker hears of all pages that came in the meantime. }
   if IsThere then
   begin
     Scope.Run;
@@ -152,6 +159,7 @@ begin
     end;
     Exit;
   end;
+  { No script: everybody who waits for it is told. }
   Scope.IsClosed := True;
   if Scope.Worker <> nil then
     Scope.Worker.Fire('error')
@@ -163,7 +171,7 @@ begin
   end;
 end;
 
-{ False if it threw }
+{ Where the script is. It has to be of the same origin as the page, or be within the address itself. }
 function AddressOf(C: TCall; W: TDOMWindow; out Url: TGURL): Boolean;
 begin
   Url := CompleteUrl(W.Document, C.Text(0));
@@ -177,6 +185,7 @@ begin
     Result := True;
 end;
 
+{ The script comes a moment later, so that the page can set its listeners. }
 procedure Start(Scope: TWorkerScope; const Url: TGURL);
 var
   T: TStartTask;
@@ -187,7 +196,7 @@ begin
   PostTask(T);
 end;
 
-{ of the options }
+{ Whether cookies go along when a module is fetched. }
 function CredentialsOf(Options: PIdlValue): TFetchCredentials;
 var
   S: UnicodeString;
@@ -200,6 +209,7 @@ begin
     Result := TFetchCredentials.kInclude;
 end;
 
+{ new Worker(address, options). }
 procedure NewWorker(C: TCall);
 var
   W: TWorker;
@@ -221,6 +231,7 @@ begin
   C.Return(W);
 end;
 
+{ postMessage() of a Worker: the copy belongs to the worker at once. }
 procedure PostToWorker(C: TCall);
 var
   W: TWorker;
@@ -231,8 +242,10 @@ begin
     W.Scope.Take(M);
 end;
 
+{ terminate(): nothing of it runs any more, not even what was already on its way. }
 procedure Terminate(C: TCall); begin TWorker(C.This).Scope.IsClosed := True; end;
 
+{ new SharedWorker(address, name or options). }
 procedure NewSharedWorker(C: TCall);
 var
   W: TWorker;
@@ -245,8 +258,10 @@ var
 begin
   W := TWorker.Create;
   W.Window := WindowOfRealm(C.Realm);
+  { The page keeps one end of the channel, and the worker gets the other. }
   Channel := TMessageChannel.Create(C.Realm);
   W.Port := Channel.Port1;
+  { Without an origin there is nobody to share it with. }
   if W.Window.Origin = 'null' then
   begin
     C.Throw(TDOMExceptionCode.kSecurityError, 'Access to shared workers is denied to origin ''null''.');
@@ -269,11 +284,13 @@ begin
   C.Return(W);
   if Shared.Obj = nil then
     Shared.Obj := TSharedScopes.Create;
+  { Is there one already? }
   Key := W.Window.Origin + #0 + UrlText(Url) + #0 + Name;
   Found := nil;
   for S in Shared.Obj.Items do
     if (S.Key = Key) and S.IsShown then
       Found := S;
+  { No: this page starts it. }
   if Found = nil then
   begin
     Found := TSharedScope.Create(iSharedWorkerGlobalScope, W.Window, Url);
@@ -284,6 +301,7 @@ begin
     Insert(Found, Shared.Obj.Items, 0);
     Start(Found, Url);
   end
+  { There is one of the same name, but it was started in another way. }
   else if Found.IsModule <> IsModule then
   begin
     PostEvent(W.Window, W, TEvent.Create('error'));
@@ -293,6 +311,7 @@ begin
     Insert(W.Window, Found.Owners, Length(Found.Owners));
   W.Scope := Found;
   Insert(W, Found.Users, Length(Found.Users));
+  { From here on this end is the business of the worker. }
   Channel.Port2.Realm := Found.Realm;
   if Found.HasRun then
     Found.Tell(Channel.Port2)

@@ -12,10 +12,11 @@ uses
   v8.objects, blink.fetch_headers, blink.heap, blink.script_wrappable, blink.v8_binding;
 
 type
-  { Request and Response }
+  { What Request and Response have in common. }
   TFetchBody = class(TScriptWrappable)
   public
     Headers: TFetchHeaders;
+    { IsUsed: somebody has read it. That is possible only once. }
     HasBody, IsUsed: Boolean;
     Data: RawByteString;
     procedure Trace(Visitor: TVisitor); override;
@@ -39,6 +40,7 @@ begin
   Visitor.Trace(Headers);
 end;
 
+{ What the value is says how it becomes bytes. Files and forms know themselves, and everything else is a text. }
 function ExtractBody(C: TCall; V: TTagged; out Data: RawByteString; out MimeType: RawByteString): Boolean;
 var
   Obj: TScriptWrappable;
@@ -70,6 +72,7 @@ begin
   else
   begin
     Text := ToUnicodeString(ToString(V));
+    { Halves of characters cannot be written in UTF-8. }
     MakeWellFormed(Text);
     Data := UTF8Encode(Text);
     MimeType := 'text/plain;charset=UTF-8';
@@ -93,6 +96,7 @@ begin
   Result := True;
 end;
 
+{ Everything is there already, so the promise is fulfilled at once. }
 procedure Fulfill(C: TCall; Value: TTagged);
 var
   Promise: TTagged;
@@ -102,6 +106,7 @@ begin
   C.ReturnValue(Promise);
 end;
 
+{ The bytes as UTF-8, without the mark that may be at the beginning. }
 function BodyText(C: TCall): UnicodeString;
 begin
   Result := TTextEncoding.Create('UTF-8').Decode(AsByteSpan(TFetchBody(C.This).Data));
@@ -109,6 +114,7 @@ begin
     System.Delete(Result, 1, 1);
 end;
 
+{ What the headers say that it is. }
 function TypeOfBody(C: TCall): RawByteString;
 begin
   FindHeader(TFetchBody(C.This).Headers.List, 'content-type', Result);
@@ -116,43 +122,51 @@ end;
 
 procedure GetUsed(C: TCall); begin C.ReturnFlag(TFetchBody(C.This).IsUsed); end;
 
+{ text(). }
 procedure GetText(C: TCall);
 begin
   if Take(C) then
     Fulfill(C, NewText(BodyText(C)));
 end;
 
+{ json(): it throws if the text is none, and the bindings make a rejected promise of that. }
 procedure GetJson(C: TCall);
 begin
   if Take(C) then
     Fulfill(C, ParseJSON(NewText(BodyText(C))));
 end;
 
+{ arrayBuffer(). }
 procedure GetBuffer(C: TCall);
 begin
   if Take(C) then
     Fulfill(C, NewBuffer(TFetchBody(C.This).Data));
 end;
 
+{ bytes(). }
 procedure GetBytes(C: TCall);
 begin
   if Take(C) then
     Fulfill(C, NewBytes(TFetchBody(C.This).Data));
 end;
 
+{ blob(). }
 procedure GetBlob(C: TCall);
 begin
   if Take(C) then
     Fulfill(C, C.Realm.Wrap(TBlob.Create(TFetchBody(C.This).Data, BlobType(Widened(TypeOfBody(C))))));
 end;
 
-{ False if it is not as it should be }
+{ Reads the fields of a form as a browser sends them: each has some headers, an empty line and a value, and they are
+  separated by a line with Boundary. False if it is not as it should be. }
 function ParseMultipart(const Data, Boundary: RawByteString; Form: TFormData): Boolean;
 var
   At, Stop, I: SizeInt;
   Head, Line, Disposition, Kind, Name, FileName, Value: RawByteString;
   HasFileName: Boolean;
 
+  { What stands behind a key in the header, in quotation marks. Three characters are written as %22, %0A and %0D there.
+    }
   function Part(const S, Key: RawByteString; out Found: RawByteString): Boolean;
   var
     First, Last: SizeInt;
@@ -177,6 +191,7 @@ begin
   Inc(At, Length(Boundary) + 2);
   while True do
   begin
+    { Two dashes behind the boundary: this was the last field. }
     if Copy(Data, At, 2) = '--' then
       Exit(True);
     if Copy(Data, At, 2) <> #13#10 then
@@ -185,6 +200,7 @@ begin
     Stop := Pos(#13#10#13#10, Data, At);
     if Stop = 0 then
       Exit;
+    { The headers of the field, and its value up to the next boundary. }
     Head := Copy(Data, At, Stop - At) + #13#10;
     At := Stop + 4;
     Stop := Pos(#13#10'--' + Boundary, Data, At);
@@ -194,6 +210,7 @@ begin
     At := Stop + Length(Boundary) + 4;
     Disposition := '';
     Kind := '';
+    { Two headers matter: the one with the names, and the type. }
     while Head <> '' do
     begin
       I := Pos(#13#10, Head);
@@ -208,6 +225,7 @@ begin
     if not Part(Disposition, 'name', Name) then
       Exit;
     HasFileName := Part(Disposition, 'filename', FileName);
+    { With a name of a file it is one, even if it is empty. }
     if HasFileName then
     begin
       if Kind = '' then
@@ -220,6 +238,7 @@ begin
   end;
 end;
 
+{ formData(): the type says in which of two ways the fields are written. }
 procedure GetForm(C: TCall);
 var
   Kind, MimeType: RawByteString;

@@ -16,13 +16,14 @@ uses
 type
   THTMLCanvasElement = class(THTMLElement)
   private
+    { This one has the pixels. It is made when a script needs it for the first time. }
     FHost: TCanvasHost;
     function GetHost: TCanvasHost;
+    { Width or height, from its attribute. Text that is no number counts as Default_. }
     function Side(Name: THTMLAttr; Default_: LongInt): LongInt;
   protected
     procedure AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean); override;
   public
-    { which draws for this one }
     { what an OffscreenCanvas draws for this one, or nil }
     Offscreen: TCanvasHost;
     procedure Trace(Visitor: TVisitor); override;
@@ -63,6 +64,7 @@ begin
   Visitor.Trace(Blob);
 end;
 
+{ The script gets its blob a moment later, or null if there is none. }
 procedure TBlobTask.Run;
 begin
   if Window.IsShown then
@@ -85,6 +87,7 @@ begin
     Result := Value;
 end;
 
+{ As large as the attributes say. }
 function THTMLCanvasElement.GetHost: TCanvasHost;
 begin
   if FHost = nil then
@@ -92,6 +95,7 @@ begin
   Result := FHost;
 end;
 
+{ Setting one of them, even to the same value, empties the canvas. }
 procedure THTMLCanvasElement.AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean);
 begin
   inherited AttributeChanged(Name, Value, IsNull);
@@ -99,6 +103,7 @@ begin
     FHost.SetSize(Side(kWidthAttr, kDefaultWidth), Side(kHeightAttr, kDefaultHeight));
 end;
 
+{ Nothing has been drawn as long as no script has asked for a context. }
 function THTMLCanvasElement.Picture: ISkImage;
 begin
   Result := nil;
@@ -121,6 +126,7 @@ end;
 procedure GetWidth(C: TCall); begin C.ReturnInt(This(C).Side(kWidthAttr, kDefaultWidth)); end;
 procedure GetHeight(C: TCall); begin C.ReturnInt(This(C).Side(kHeightAttr, kDefaultHeight)); end;
 
+{ Sets the attribute, which does the rest. }
 procedure SetSide(C: TCall; Name: THTMLAttr; Default_: LongInt);
 var
   Value: Int64;
@@ -140,6 +146,7 @@ end;
 procedure SetWidth(C: TCall); begin SetSide(C, kWidthAttr, kDefaultWidth); end;
 procedure SetHeight(C: TCall); begin SetSide(C, kHeightAttr, kDefaultHeight); end;
 
+{ getContext(kind, settings). }
 procedure GetContext(C: TCall);
 begin
   if This(C).Offscreen <> nil then
@@ -157,6 +164,7 @@ begin
   Result := E.Host.Snapshot;
 end;
 
+{ How good a picture is to be, from 0 to 1. -1 if the script does not say it with a number. }
 function QualityOf(C: TCall; Index: LongInt): Double;
 begin
   Result := -1;
@@ -164,6 +172,7 @@ begin
     Result := NumberValue(C.Value(Index));
 end;
 
+{ Once a picture of another site was drawn on it, nobody may read it. }
 function MayBeSaved(C: TCall): Boolean;
 begin
   Result := This(C).Host.IsOriginClean;
@@ -171,6 +180,7 @@ begin
     C.Throw(TDOMExceptionCode.kSecurityError, 'Tainted canvases may not be exported.');
 end;
 
+{ toDataURL(type, quality): the file within an address. }
 procedure ToDataUrl(C: TCall);
 var
   MimeType: UnicodeString;
@@ -180,6 +190,7 @@ begin
     Exit;
   MimeType := EncodingOf(C.Text(0));
   Data := EncodeCanvas(SavedPicture(This(C)), MimeType, QualityOf(C, 1));
+  { A canvas without pixels. }
   if Data = '' then
     C.ReturnText('data:,')
   else
@@ -187,6 +198,7 @@ begin
       Length(Data)))));
 end;
 
+{ toBlob(function, type, quality). The picture is as it is now, whatever is drawn afterwards. }
 procedure ToBlob(C: TCall);
 var
   Task: TBlobTask;
@@ -205,6 +217,7 @@ begin
   PostTask(Task);
 end;
 
+{ transferControlToOffscreen(): from now on another object draws, maybe in a worker, and the element only shows it. }
 procedure TransferControl(C: TCall);
 var
   E: THTMLCanvasElement;
