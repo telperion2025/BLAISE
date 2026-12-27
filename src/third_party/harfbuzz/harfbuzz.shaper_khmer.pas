@@ -45,6 +45,7 @@ begin
   Builder.AddGsubPause(Reorder);
   Builder.EnableFeature(HbTag('locl'), [kHbPerSyllable]);
   Builder.EnableFeature(HbTag('ccmp'), [kHbPerSyllable]);
+  { off until it is known which letters they are for }
   for I := 0 to High(kFeatures) do Builder.AddFeature(HbTag(kFeatures[I]), kHbManualJoiners + [kHbPerSyllable]);
   Builder.AddGsubPause;
   for I := 0 to High(kOtherFeatures) do Builder.AddFeature(HbTag(kOtherFeatures[I]), kHbManualJoiners + [kHbGlobal]);
@@ -88,11 +89,13 @@ end;
 function THbKhmerShaper.SetupSyllables(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
 var Start, End_: LongInt;
 begin
+  { which letters belong together }
   HbFindSyllables(Buffer, HbKhmerMachine);
   Start := 0;
   while Start < Buffer.Len do
   begin
     End_ := Buffer.SyllableEnd(Start);
+    { a line may not end within a syllable }
     Buffer.UnsafeToBreak(Start, End_);
     Start := End_;
   end;
@@ -102,8 +105,10 @@ end;
 procedure THbKhmerShaper.ReorderSyllable(Buffer: THarfBuzzBuffer; Start, End_: LongInt);
 var I, J, Coengs: LongInt; Mask: LongWord; Info: PHbGlyphInfo;
 begin
+  { only real syllables }
   if not (Buffer.Info[Start].Syllable and $F in [kKhmerBrokenCluster, kKhmerConsonantSyllable]) then Exit;
   Info := Buffer.Info;
+  { what follows the first letter goes below, above or behind }
   Mask := FMasks[kBlwf] or FMasks[kAbvf] or FMasks[kPstf];
   for I := Start + 1 to End_ - 1 do Info[I].Mask := Info[I].Mask or Mask;
   Coengs := 0;
@@ -118,6 +123,7 @@ begin
         Buffer.MergeClusters(Start, I + 2);
         HbMoveGlyph(Info, I, Start);
         HbMoveGlyph(Info, I + 1, Start + 1);
+        { what comes after ro may have another shape }
         for J := I + 2 to End_ - 1 do Info[J].Mask := Info[J].Mask or FMasks[kCfar];
         Coengs := 2;
       end;
@@ -133,6 +139,7 @@ end;
 function THbKhmerShaper.Reorder(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
 var Start, End_: LongInt;
 begin
+  { a syllable without a letter gets a circle to stand on }
   Result := HbInsertDottedCircles(Font, Buffer, kKhmerBrokenCluster, kOtDOTTEDCIRCLE);
   Start := 0;
   while Start < Buffer.Len do

@@ -57,6 +57,7 @@ begin
   { the version is 0 in two bytes, or 1.0 in four }
   if not FHasData or (Table.U16(0) > 1) then Exit;
   IsApple := Table.U16(0) = 1;
+  { Apple's and Microsoft's differ in all their headers }
   if IsApple then
   begin
     Count := Table.U32(4);
@@ -77,6 +78,7 @@ begin
       Size := Rest.U32(0);
       Coverage := Rest.U8(4);
       S.Format := Rest.U8(5);
+      { there the bit says that it is for vertical text }
       S.Horizontal := Coverage and $80 = 0;
       S.CrossStream := Coverage and $40 <> 0;
       S.Variation := Coverage and $20 <> 0;
@@ -91,6 +93,7 @@ begin
     end;
     { The last one may be longer than its size, which has only two bytes, can say }
     S.Data := Rest;
+    { all others end where the next one begins }
     if I < Count then
     begin
       if (Size < S.HeaderSize) or not Rest.Has(0, Size) then Break;
@@ -125,6 +128,7 @@ function THbKern.KerningOf(const S: TSubtable; Left, Right: LongWord): LongInt;
   begin
     Table := S.Data.From(Offset);
     First := Table.U16(0);
+    { it isn't in the list, so it has no class }
     if (Glyph < First) or (Glyph - First >= Table.U16(2)) then Exit(0);
     Result := Table.U16(4 + LongInt(Glyph - First) * 2);
   end;
@@ -137,6 +141,7 @@ begin
   case S.Format of
     0:
     begin
+      { both glyphs as one number, as the list is in that order }
       Key := QWord(Left) shl 16 or Right;
       Lo := 0;
       Hi := LongInt(S.Data.U16(Base)) - 1;
@@ -146,6 +151,7 @@ begin
         M := (Lo + Hi) shr 1;
         K := S.Data.U32(Base + M * 6);
         if K = Key then Exit(S.Data.I16(Base + M * 6 + 4));
+        { it is halved again and again }
         if K < Key then Lo := M + 1 else Hi := M - 1;
       end;
     end;
@@ -153,6 +159,7 @@ begin
     begin
       { the two classes together are where the number is, from the start of the subtable }
       M := ClassOf(S.Data.U16(Base + 2), Left) + ClassOf(S.Data.U16(Base + 4), Right);
+      { it can't be in what stands before the numbers }
       if M >= S.Data.U16(Base + 6) then Result := S.Data.I16(M);
     end;
     3:
@@ -162,10 +169,12 @@ begin
       Lefts := S.Data.U8(Base + 3);
       Rights := S.Data.U8(Base + 4);
       if (Left >= LongWord(Glyphs)) or (Right >= LongWord(Glyphs)) then Exit;
+      { past the numbers themselves }
       Inc(Base, 6 + Values * 2);
       LeftClass := S.Data.U8(Base + LongInt(Left));
       RightClass := S.Data.U8(Base + Glyphs + LongInt(Right));
       if (LeftClass >= Lefts) or (RightClass >= Rights) then Exit;
+      { the number for the two classes says which of the values it is }
       M := S.Data.U8(Base + Glyphs * 2 + LeftClass * Rights + RightClass);
       if M < Values then Result := S.Data.I16(S.HeaderSize + 6 + M * 2);
     end;
@@ -176,6 +185,7 @@ procedure THbKern.ApplySubtable(const S: TSubtable; Font: THbFont; Buffer: THarf
 var
   Context: THbApplyContext; I, J, Kern, Half: LongInt; Horizontal: Boolean; P: PHbGlyphPosition;
 begin
+  { the pair before may be another one in another text }
   Buffer.UnsafeToConcat;
   Context := THbApplyContext.Create(kHbGpos, Font, Buffer);
   try
@@ -185,6 +195,7 @@ begin
     I := 0;
     while I < Buffer.Len do
     begin
+      { the feature is off, or no letter follows }
       if (Buffer.Info[I].Mask and Mask = 0) or not Context.NextBase(I, J) then
       begin
         Inc(I);
@@ -194,8 +205,10 @@ begin
       if Kern <> 0 then
       begin
         if Horizontal then Kern := Font.EmScaleX(Kern) else Kern := Font.EmScaleY(Kern);
+        { across the line }
         if S.CrossStream then
         begin
+          { the second one is moved, and all that hang on it }
           if Horizontal then P[J].YOffset := Kern else P[J].XOffset := Kern;
           Include(Buffer.Scratch, kHbHasGposAttachment);
         end
@@ -215,6 +228,7 @@ begin
             Inc(P[J].YOffset, Kern);
           end;
         end;
+        { with a line between them there would be no kerning }
         Buffer.UnsafeToBreak(I, J + 1);
       end;
       I := J;
@@ -235,6 +249,7 @@ begin
   if IsReversed then Buffer.Reverse;
   for I := 0 to High(FSubtables) do
   begin
+    { it is for text in the other direction }
     if FSubtables[I].Variation or (FSubtables[I].Horizontal <> HbIsHorizontal(Buffer.Direction)) then Continue;
     if FSubtables[I].CrossStream and not SeenCrossStream then
     begin
@@ -248,6 +263,7 @@ begin
     end;
     ApplySubtable(FSubtables[I], Font, Buffer, Mask);
   end;
+  { as it was }
   if IsReversed then Buffer.Reverse;
 end;
 

@@ -52,6 +52,7 @@ begin
   Builder.AddGsubPause(Reorder);
   for I := 0 to High(kBasicFeatures) do
   begin
+    { a joiner has a meaning here, so it is not passed over }
     Builder.EnableFeature(HbTag(kBasicFeatures[I]), [kHbManualZwj, kHbPerSyllable]);
     Builder.AddGsubPause;
   end;
@@ -73,11 +74,13 @@ end;
 function THbMyanmarShaper.SetupSyllables(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
 var Start, End_: LongInt;
 begin
+  { which letters belong together }
   HbFindSyllables(Buffer, HbMyanmarMachine);
   Start := 0;
   while Start < Buffer.Len do
   begin
     End_ := Buffer.SyllableEnd(Start);
+    { a line may not end within a syllable }
     Buffer.UnsafeToBreak(Start, End_);
     Start := End_;
   end;
@@ -92,14 +95,17 @@ end;
 procedure THbMyanmarShaper.ReorderSyllable(Buffer: THarfBuzzBuffer; Start, End_: LongInt);
 var I, Base, First, FirstLeft, LastLeft: LongInt; Info: PHbGlyphInfo; Position: Byte; HasReph: Boolean;
 begin
+  { only real syllables }
   if not (Buffer.Info[Start].Syllable and $F in [kMyanmarBrokenCluster, kMyanmarConsonantSyllable]) then Exit;
   Info := Buffer.Info;
   { ra, asat and virama in front become kinzi, which goes above the letter }
   HasReph := (Start + 3 <= End_) and (Info[Start].ShaperCategory = kOtRa) and
     (Info[Start + 1].ShaperCategory = kOtAs) and (Info[Start + 2].ShaperCategory = kOtH);
   First := Start;
+  { the letter comes after these three }
   if HasReph then Inc(First, 3);
   Base := Start;
+  { the first letter after that }
   for I := First to End_ - 1 do
     if (Info[I].ShaperCategory in kConsonants) and not Info[I].Ligated then
     begin
@@ -117,7 +123,9 @@ begin
     case Info[I].ShaperCategory of
       kOtMR: Info[I].ShaperAuxiliary := kPosPreC;
       kOtVPre: Info[I].ShaperAuxiliary := kPosPreM;
+      { a selector stays with its letter }
       kOtVS: Info[I].ShaperAuxiliary := Info[I - 1].ShaperAuxiliary;
+      { the first vowels below, and what comes after them }
       kOtVBlw:
       begin
         if Position = kPosAfterMain then Position := kPosBelowC
@@ -131,6 +139,7 @@ begin
       if Position = kPosBelowC then Position := kPosAfterSub;
       Info[I].ShaperAuxiliary := Position;
     end;
+  { those with the same place stay in their order }
   Buffer.Sort(Start, End_, ComparePositions);
 
   { several vowels on the left are in the other order, but each keeps its selectors after it }
@@ -142,10 +151,12 @@ begin
       if FirstLeft = End_ then FirstLeft := I;
       LastLeft := I;
     end;
+  { one of them at most, so there is nothing to turn round }
   if FirstLeft >= LastLeft then Exit;
   Buffer.ReverseRange(FirstLeft, LastLeft + 1);
   First := FirstLeft;
   for I := FirstLeft to LastLeft do
+    { each vowel with its selectors is turned round once more }
     if Info[I].ShaperCategory = kOtVPre then
     begin
       Buffer.ReverseRange(First, I + 1);
@@ -156,6 +167,7 @@ end;
 function THbMyanmarShaper.Reorder(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
 var Start, End_: LongInt;
 begin
+  { a syllable without a letter gets a circle to stand on }
   Result := HbInsertDottedCircles(Font, Buffer, kMyanmarBrokenCluster, kOtDOTTEDCIRCLE);
   Start := 0;
   while Start < Buffer.Len do

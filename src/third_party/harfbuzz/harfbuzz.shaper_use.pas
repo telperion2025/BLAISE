@@ -101,11 +101,13 @@ procedure THbUniversalShaper.Prepare;
 var I: LongInt;
 begin
   FRphfMask := Plan.Map.OneMaskOf(HbTag('rphf'));
+  { for these the letters decide on the shape, not the syllables }
   if THbArabicJoining.IsFor(Plan.Properties.Script) then FJoining := THbArabicJoining.Create(Plan.Map);
   FAllForms := 0;
   for I := 0 to 3 do
   begin
     FFormMasks[I] := Plan.Map.OneMaskOf(HbTag(kFormFeatures[I]));
+    { it is on for all, so there is nothing to choose }
     if FFormMasks[I] = Plan.Map.GlobalMask then FFormMasks[I] := 0;
     FAllForms := FAllForms or FFormMasks[I];
   end;
@@ -120,6 +122,7 @@ procedure THbUniversalShaper.SetupMasks(Buffer: THarfBuzzBuffer; Font: THbFont);
 var I: LongInt;
 begin
   if FJoining <> nil then FJoining.SetupMasks(Buffer, Plan.Properties.Script);
+  { only now, as the joining needed the same memory }
   for I := 0 to Buffer.Len - 1 do Buffer.Info[I].ShaperCategory := CategoryOf(Buffer.Info[I].Codepoint);
 end;
 
@@ -151,11 +154,13 @@ begin
   Machine.LastCategory := High(kUseColumns);
   Machine.ColumnCount := Length(kUseMoves[0]);
   Machine.BrokenKind := kUseBrokenCluster;
+  { which letters belong together }
   HbFindSyllablesOf(Buffer, Machine, Indices);
   Start := 0;
   while Start < Buffer.Len do
   begin
     End_ := Buffer.SyllableEnd(Start);
+    { a line may not end within a syllable }
     Buffer.UnsafeToBreak(Start, End_);
     Start := End_;
   end;
@@ -173,6 +178,7 @@ begin
   begin
     End_ := Buffer.SyllableEnd(Start);
     Limit := Start + 3;
+    { it is a repha already, so it is only this one }
     if Buffer.Info[Start].ShaperCategory = kUseR then Limit := Start + 1;
     if Limit > End_ then Limit := End_;
     for I := Start to Limit - 1 do Buffer.Info[I].Mask := Buffer.Info[I].Mask or FRphfMask;
@@ -192,6 +198,7 @@ var Start, End_, LastStart: LongInt; LastForm: Byte; Joined: Boolean;
   end;
 
 begin
+  { the letters have their shapes already }
   if (FJoining <> nil) or (FAllForms = 0) then Exit;
   LastStart := 0;
   LastForm := kNoForm;
@@ -199,11 +206,13 @@ begin
   while Start < Buffer.Len do
   begin
     End_ := Buffer.SyllableEnd(Start);
+    { no letters of a word, so what follows begins a new one }
     if Buffer.Info[Start].Syllable and $F in [kUseHieroglyphCluster, kUseNonCluster] then LastForm := kNoForm
     else begin
       Joined := LastForm in [kFina, kIsol];
       if Joined then
       begin
+        { the one before is not the last one after all }
         if LastForm = kFina then LastForm := kMedi else LastForm := kInit;
         SetForm(LastStart, Start);
         LastForm := kFina;
@@ -233,6 +242,7 @@ begin
   begin
     End_ := Buffer.SyllableEnd(Start);
     I := Start;
+    { the first one that the font has changed }
     while (I < End_) and (Buffer.Info[I].Mask and FRphfMask <> 0) do
     begin
       if Buffer.Info[I].Substituted then
@@ -255,6 +265,7 @@ begin
   while Start < Buffer.Len do
   begin
     End_ := Buffer.SyllableEnd(Start);
+    { the first one that the font has changed }
     for I := Start to End_ - 1 do
       if Buffer.Info[I].Substituted then
       begin
@@ -280,6 +291,7 @@ begin
   if (Info[Start].ShaperCategory = kUseR) and (End_ - Start > 1) then
     for I := Start + 1 to End_ - 1 do
     begin
+      { up to the first thing that comes after the letter }
       IsPostBase := (Info[I].ShaperCategory in kPostBase) or IsHalant(Info[I]);
       if not IsPostBase and (I < End_ - 1) then Continue;
       Target := I;
@@ -292,6 +304,7 @@ begin
   Target := Start;
   for I := Start to End_ - 1 do
     if IsHalant(Info[I]) then Target := I + 1
+    { only the first part of what the font took apart }
     else if (Info[I].ShaperCategory in [kUseVPre, kUseVMPre]) and (Info[I].LigComponent = 0) and (Target < I) then
     begin
       Buffer.MergeClusters(Target, I + 1);
@@ -302,6 +315,7 @@ end;
 function THbUniversalShaper.Reorder(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
 var Start, End_: LongInt;
 begin
+  { a syllable without a letter gets a circle to stand on }
   Result := HbInsertDottedCircles(Font, Buffer, kUseBrokenCluster, kUseB, kUseR);
   Start := 0;
   while Start < Buffer.Len do

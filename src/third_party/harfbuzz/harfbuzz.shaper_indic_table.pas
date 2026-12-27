@@ -34,6 +34,7 @@ begin
     Middle := (Low_ + High_ + 1) div 2;
     if kIndicCategories[Middle] shr 10 <= C then Low_ := Middle else High_ := Middle - 1;
   end;
+  { the lowest six bits, and the four above them }
   Category := kIndicCategories[Low_] and $3F;
   Position := kIndicCategories[Low_] shr 6 and $F;
 end;

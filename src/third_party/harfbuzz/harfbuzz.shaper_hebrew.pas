@@ -43,10 +43,12 @@ function THbHebrewShaper.Compose(A, B: LongWord; out AB: LongWord): Boolean;
 var I: LongInt;
 begin
   Result := HbCompose(A, B, AB);
+  { a font that places the points needs no letters with points }
   if Result or Plan.HasGposMark then Exit;
   if (B = kDagesh) and (A >= Low(kDageshForms)) and (A <= High(kDageshForms)) then
   begin
     AB := kDageshForms[A];
+    { 0: there is none with this letter }
     Exit(AB <> 0);
   end;
   for I := 0 to High(kPointed) do
@@ -66,6 +68,7 @@ begin
       (Buffer.Info[I - 1].CombiningClass in [kSheva, kHiriq]) and
       (Buffer.Info[I].CombiningClass in [kMeteg, kHbBelow]) then
     begin
+      { their clusters become one, as they change places }
       Buffer.MergeClusters(I - 1, I + 1);
       T := Buffer.Info[I - 1];
       Buffer.Info[I - 1] := Buffer.Info[I];

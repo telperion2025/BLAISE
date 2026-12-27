@@ -160,6 +160,7 @@ procedure THbIndicShaper.CollectFeatures(Builder: THbMapBuilder);
   var Flags: THbFeatureFlags; Part: LongInt;
   begin
     Flags := kHbManualJoiners + [kHbPerSyllable, kHbGlobal];
+    { what is for a part of the syllable only is off until that is known }
     for Part := 0 to High(kPartFeatures) do
       if kPartFeatures[Part] = Name then Exclude(Flags, kHbGlobal);
     Builder.AddFeature(HbTag(Name), Flags);
@@ -174,6 +175,7 @@ begin
   for I := 0 to High(kBasicFeatures) do
   begin
     Add(kBasicFeatures[I]);
+    { each one sees what the one before it has made }
     Builder.AddGsubPause;
   end;
   Builder.AddGsubPause(FinalReordering);
@@ -182,6 +184,7 @@ end;
 
 procedure THbIndicShaper.OverrideFeatures(Builder: THbMapBuilder);
 begin
+  { it would join letters that have to stay apart }
   Builder.DisableFeature(HbTag('liga'));
   Builder.AddGsubPause;
 end;
@@ -192,6 +195,7 @@ begin
   FConfig := kConfigs[0];
   for I := 1 to High(kConfigs) do
     if kConfigs[I].Script = Plan.Properties.Script then FConfig := kConfigs[I];
+  { the new tags are the old ones with a 2 at the end }
   FIsOldSpec := FConfig.HasOldSpec and (Plan.Map.ChosenScript[kHbGsub] and $FF <> Ord('2'));
   { found out by trying what Windows does }
   ZeroContext := not FIsOldSpec and (Plan.Properties.Script <> kMalayalam);
@@ -241,11 +245,13 @@ end;
 function THbIndicShaper.SetupSyllables(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
 var Start, End_: LongInt;
 begin
+  { which letters belong together }
   HbFindSyllables(Buffer, HbIndicMachine);
   Start := 0;
   while Start < Buffer.Len do
   begin
     End_ := Buffer.SyllableEnd(Start);
+    { a line may not end within a syllable }
     Buffer.UnsafeToBreak(Start, End_);
     Start := End_;
   end;
@@ -277,9 +283,11 @@ var I: LongInt;
 begin
   if not FHasViramaGlyph then
   begin
+    { only asked for once }
     if (FConfig.Virama = 0) or not Font.NominalGlyph(FConfig.Virama, FViramaGlyph) then FViramaGlyph := 0;
     FHasViramaGlyph := True;
   end;
+  { without a halant no letter has another form }
   if FViramaGlyph = 0 then Exit;
   for I := 0 to Buffer.Len - 1 do
     if Buffer.Info[I].ShaperAuxiliary = kPosBaseC then
@@ -294,6 +302,7 @@ begin
   Result := End_;
   HasReph := False;
   Limit := Start;
+  { ra and halant at the start, and the font can make a reph of them }
   if (FMasks[kRphf] <> 0) and (Start + 3 <= End_) and (((FConfig.RephMode = kRephImplicit) and
     not IsJoiner(Info[Start + 2])) or ((FConfig.RephMode = kRephExplicit) and
     (Info[Start + 2].ShaperCategory = kOtZWJ))) then
@@ -303,6 +312,7 @@ begin
       Info[Start + 1].Codepoint, Info[Start + 2].Codepoint]));
     if HasReph then Inc(Limit, 2);
   end
+  { the reph is a character already }
   else if (FConfig.RephMode = kRephIsLetter) and (Info[Start].ShaperCategory = kOtRepha) then
   begin
     HasReph := True;
@@ -310,10 +320,12 @@ begin
   end;
   if HasReph then
   begin
+    { joiners belong to it }
     while (Limit < End_) and IsJoiner(Info[Limit]) do Inc(Limit);
     Result := Start;
   end;
 
+  { backwards from the end }
   I := End_;
   SeenBelow := False;
   repeat
@@ -321,12 +333,14 @@ begin
     if IsConsonant(Info[I]) then
     begin
       Result := I;
+      { a letter with no such form, or one behind that has another below it }
       if (Info[I].ShaperAuxiliary <> kPosBelowC) and ((Info[I].ShaperAuxiliary <> kPosPostC) or SeenBelow) then Break;
       if Info[I].ShaperAuxiliary = kPosBelowC then SeenBelow := True;
     end
     { halant and a joiner ask for a half form }
     else if (Start < I) and (Info[I].ShaperCategory = kOtZWJ) and (Info[I - 1].ShaperCategory = kOtH) then Break;
   until I <= Limit;
+  { nothing but the reph is there, so it is an ordinary letter }
   if HasReph and (Result = Start) and (Limit - Result <= 2) then HasReph := False;
 end;
 
@@ -334,6 +348,7 @@ procedure THbIndicShaper.AssignPositions(Buffer: THarfBuzzBuffer; Start, End_, B
 var I, J, Last: LongInt; Info: PHbGlyphInfo; LastPosition: Byte; NoDoubleHalants: Boolean;
 begin
   Info := Buffer.Info;
+  { all before the base goes to its left }
   for I := Start to Base - 1 do
     if Info[I].ShaperAuxiliary > kPosPreC then Info[I].ShaperAuxiliary := kPosPreC;
   if Base < End_ then Info[Base].ShaperAuxiliary := kPosBaseC;
@@ -372,6 +387,7 @@ begin
     end
     else if Info[I].ShaperAuxiliary <> kPosSmvd then
     begin
+      { a sign before such a vowel goes where the vowel goes }
       if (Info[I].ShaperCategory = kOtMPst) and (I > Start) and (Info[I - 1].ShaperCategory = kOtSM) then
         Info[I - 1].ShaperAuxiliary := Info[I].ShaperAuxiliary;
       LastPosition := Info[I].ShaperAuxiliary;
@@ -398,11 +414,13 @@ begin
   Info := Buffer.Info;
   { in the meantime Syllable is where a glyph was }
   Syllable := Info[Start].Syllable;
+  { where each one was, as they are sorted next }
   for I := Start to End_ - 1 do Info[I].Syllable := (I - Start) and $FF;
   for I := Start + 1 to End_ - 1 do
   begin
     T := Info[I];
     J := I;
+    { those with the same position stay in their order }
     while (J > Start) and (Info[J - 1].ShaperAuxiliary > T.ShaperAuxiliary) do
     begin
       Info[J] := Info[J - 1];
@@ -415,6 +433,7 @@ begin
   LastLeft := End_;
   Result := End_;
   for I := Start to End_ - 1 do
+    { the base, and the vowels that go to its left }
     if Info[I].ShaperAuxiliary = kPosBaseC then
     begin
       Result := I;
@@ -431,6 +450,7 @@ begin
     Buffer.ReverseRange(FirstLeft, LastLeft + 1);
     First := FirstLeft;
     for I := FirstLeft to LastLeft do
+      { each vowel with its dots is turned round once more }
       if Info[I].ShaperCategory in kMatras then
       begin
         Buffer.ReverseRange(First, I + 1);
@@ -442,6 +462,8 @@ begin
   if FIsOldSpec or (End_ - Start > 127) then Buffer.MergeClusters(Result, End_)
   else
     for I := Result to End_ - 1 do
+      { follow the places from one to the next, until it comes back to the
+        first }
       if Info[I].Syllable <> kDone then
       begin
         Least := I;
@@ -466,14 +488,17 @@ var I, J: LongInt; Mask: LongWord; Info: PHbGlyphInfo;
 begin
   Info := Buffer.Info;
   I := Start;
+  { only the reph itself }
   while (I < End_) and (Info[I].ShaperAuxiliary = kPosRaToBecomeReph) do
   begin
     Info[I].Mask := Info[I].Mask or FMasks[kRphf];
     Inc(I);
   end;
+  { what is before the base becomes half letters }
   Mask := FMasks[kHalf];
   if not FIsOldSpec and FConfig.BelowFormsBeforeBase then Mask := Mask or FMasks[kBlwf];
   for I := Start to Base - 1 do Info[I].Mask := Info[I].Mask or Mask;
+  { what is after it goes below, above or behind }
   Mask := FMasks[kBlwf] or FMasks[kAbvf] or FMasks[kPstf];
   for I := Base + 1 to End_ - 1 do Info[I].Mask := Info[I].Mask or Mask;
 
@@ -508,6 +533,7 @@ end;
 procedure THbIndicShaper.ReorderInitially(Buffer: THarfBuzzBuffer; Start, End_: LongInt);
 var Base: LongInt; Info: PHbGlyphInfo; HasReph: Boolean;
 begin
+  { only for real syllables }
   if not (Buffer.Info[Start].Syllable and $F in [kIndicVowelSyllable, kIndicConsonantSyllable, kIndicBrokenCluster,
     kIndicStandaloneCluster]) then Exit;
   Info := Buffer.Info;
@@ -528,6 +554,7 @@ function THbIndicShaper.InitialReordering(Font: THbFont; Buffer: THarfBuzzBuffer
 var Start, End_: LongInt;
 begin
   UpdateConsonantPositions(Font, Buffer);
+  { a syllable without a letter gets a circle to stand on }
   Result := HbInsertDottedCircles(Font, Buffer, kIndicBrokenCluster, kOtDOTTEDCIRCLE, kOtRepha, kPosEnd);
   Start := 0;
   while Start < Buffer.Len do
@@ -545,6 +572,7 @@ var I: LongInt; Info: PHbGlyphInfo;
 begin
   Info := Buffer.Info;
   Result := Start;
+  { the first one that isn't left of the base }
   while (Result < End_) and (Info[Result].ShaperAuxiliary < kPosBaseC) do Inc(Result);
   if Result < End_ then
   begin
@@ -570,6 +598,7 @@ begin
         I := Result + 1;
         while I < End_ do
         begin
+          { on over halants and their joiners }
           while (I < End_) and IsJoiner(Info[I]) do Inc(I);
           if (I = End_) or not IsHalant(Info[I]) then Break;
           Inc(I);
@@ -582,11 +611,14 @@ begin
           Inc(I);
         end;
       end;
+      { it was made into something behind the base, so the base is before it }
       if (Start < Result) and (Info[Result].ShaperAuxiliary > kPosBaseC) then Dec(Result);
     end;
   end;
+  { a joiner alone is no base }
   if (Result = End_) and (Start < Result) and IsOneOf(Info[Result - 1], [kOtZWJ]) then Dec(Result);
   if Result < End_ then
+    { a dot or a halant is no base either }
     while (Start < Result) and IsOneOf(Info[Result], [kOtN, kOtH]) do Dec(Result);
 end;
 
@@ -594,6 +626,7 @@ end;
 procedure THbIndicShaper.MoveLeftVowels(Buffer: THarfBuzzBuffer; Start, End_: LongInt; var Base: LongInt);
 var NewPos, I, ClusterEnd: LongInt; Info: PHbGlyphInfo;
 begin
+  { there is nothing before the base }
   if (Start + 1 >= End_) or (Start >= Base) then Exit;
   Info := Buffer.Info;
   NewPos := Base - 1;
@@ -602,6 +635,7 @@ begin
   if (Buffer.Script <> kMalayalam) and (Buffer.Script <> kTamil) then
     repeat
       while (NewPos > Start) and not IsOneOf(Info[NewPos], kMatras + [kOtH]) do Dec(NewPos);
+      { there is no halant, so the vowel stays at the start }
       if not IsHalant(Info[NewPos]) or (Info[NewPos].ShaperAuxiliary = kPosPreM) then
       begin
         NewPos := Start;
@@ -616,15 +650,18 @@ begin
     for I := NewPos - 1 downto Start do
       if Info[I].ShaperAuxiliary = kPosPreM then
       begin
+        { the base moves one to the left }
         if (I < Base) and (Base <= NewPos) then Dec(Base);
         HbMoveGlyph(Info, I, NewPos);
         ClusterEnd := Base + 1;
         if ClusterEnd > End_ then ClusterEnd := End_;
+        { they changed places, so they are one cluster }
         Buffer.MergeClusters(NewPos, ClusterEnd);
         Dec(NewPos);
       end;
   end
   else
+    { it stays where it is, but still belongs to the base }
     for I := Start to Base - 1 do
       if Info[I].ShaperAuxiliary = kPosPreM then
       begin
@@ -677,6 +714,7 @@ begin
     { and before a halant after a vowel, as Uniscribe does it }
     if IsHalant(Info[Position]) then
     begin
+      { the base may have vowels behind it, and the halant follows one of them }
       I := Base + 1;
       while I < Position do
       begin
@@ -685,8 +723,10 @@ begin
       end;
     end;
   end;
+  { all that it moves past is one cluster with it }
   Buffer.MergeClusters(Start, Position + 1);
   HbMoveGlyph(Info, Start, Position);
+  { the base moves one to the left }
   if (Start < Base) and (Base <= Position) then Dec(Base);
 end;
 
@@ -698,11 +738,13 @@ begin
   for I := Base + 1 to End_ - 1 do
     if Info[I].Mask and FMasks[kPref] <> 0 then
     begin
+      { the font didn't make it, so it stays where it is }
       if not Info[I].LigatedAndDidntMultiply then Exit;
       { as with vowels on the left }
       NewPos := Base;
       if (Buffer.Script <> kMalayalam) and (Buffer.Script <> kTamil) then
         while (NewPos > Start) and not IsOneOf(Info[NewPos - 1], kMatras + [kOtH]) do Dec(NewPos);
+      { after a halant the joiner stays with it }
       if (NewPos > Start) and IsHalant(Info[NewPos - 1]) and (NewPos < End_) and IsJoiner(Info[NewPos]) then
         Inc(NewPos);
       Buffer.MergeClusters(NewPos, I + 1);
@@ -730,6 +772,7 @@ begin
   if TryPref then MovePref(Buffer, Start, End_, Base);
   { a vowel on the left at the start of a word }
   if Info[Start].ShaperAuxiliary = kPosPreM then
+    { there is a form for that, but only if no letter is before it }
     if (Start = 0) or not (TCharCategory(Info[Start - 1].Category) in kWordCategories) then
       Info[Start].Mask := Info[Start].Mask or FMasks[kInit]
     else Buffer.UnsafeToBreak(Start - 1, Start + 1);

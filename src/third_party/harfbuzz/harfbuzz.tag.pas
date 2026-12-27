@@ -78,6 +78,7 @@ begin
     $4E6B6F6F: Result := $6E6B6F20; { Nkoo: 'nko ' }
     $56616969: Result := $76616920; { Vaii: 'vai ' }
   else
+    { all others are the same with a small first letter }
     Result := Script or $20000000;
   end;
 end;
@@ -127,11 +128,13 @@ var L, Hyphen: SizeInt;
 begin
   L := Length(Rule.Start);
   case Rule.Kind of
+    { the language and nothing else }
     kWhole: Result := Whole = Rule.Start;
     kStarts: Result := StartsWith(Language, Rule.Start) and ((Length(Language) = L) or (Language[L + 1] = '-'));
     kStartsAndHasSubtag: Result := StartsWith(Language, Rule.Start) and HasSubtag(Language, Rule.Subtag);
   else
     Hyphen := Pos('-', Language);
+    { the shortest that can have one }
     Result := (Hyphen > 0) and (Length(Language) >= 7) and (Length(Language) - Hyphen >= 4) and
       HasSubtag(Copy(Language, Hyphen, MaxInt), Rule.Subtag);
   end;
@@ -141,6 +144,7 @@ function TagsFromLanguage(const Whole, Language: RawByteString): TArray<THbTag>;
 var I, J, Lo, Hi, M: LongInt; Parts: TArray<RawByteString>; First: RawByteString; Tag: THbTag;
 begin
   Result := nil;
+  { the rules first, as they know more than the language }
   for I := 0 to High(kLanguageRules) do
     if Applies(kLanguageRules[I], Whole, Language) then
     begin
@@ -156,6 +160,7 @@ begin
     First := Copy(Language, I + 1, MaxInt);
     J := Pos('-', First);
     if J > 0 then SetLength(First, J - 1);
+    { it isn't one of three letters, so the first part is the language }
     if (Length(Language) < 6) or (Length(First) <> 3) or (First[1] in ['0'..'9']) then
       First := Copy(Language, 1, I - 1);
   end;
@@ -163,6 +168,7 @@ begin
   Tag := HbTag(First);
   Lo := 0;
   Hi := Length(kLanguageTags);
+  { the first entry with this language, as there may be several }
   while Lo < Hi do
   begin
     M := (Lo + Hi) div 2;
@@ -192,6 +198,7 @@ begin
   Inc(P, Length(Prefix));
   if (P <= Length(PrivateUse)) and (PrivateUse[P] = '-') then
   begin
+    { there must be eight digits }
     if Length(PrivateUse) < P + 8 then Exit;
     for I := P + 1 to P + 8 do
       case PrivateUse[I] of
@@ -202,6 +209,7 @@ begin
       end;
   end
   else begin
+    { at least one character }
     if (P > Length(PrivateUse)) or not IsAlnum(PrivateUse[P]) then Exit;
     for I := P to P + 3 do
     begin
@@ -214,6 +222,7 @@ begin
       Tag := Tag shl 8 or Ord(C);
     end;
   end;
+  { so that it is never the name for all others }
   if Tag and $DFDFDFDF = kHbDefaultScriptTag then Tag := Tag xor $20202020;
   Result := True;
 end;
@@ -234,6 +243,7 @@ begin
       for I := 2 to Length(Language) - 1 do
         if (Language[I - 1] = '-') and (Language[I + 1] = '-') then
         begin
+          { the language itself ends before the first extension }
           if Length(Used) = Length(Language) then SetLength(Used, I - 2);
           if Language[I] = 'x' then
           begin
@@ -241,10 +251,12 @@ begin
             Break;
           end;
         end;
+    { a page may name the font's script itself }
     if PrivateTag(PrivateUse, '-hbsc', False, Tag) then Add(Scripts, Tag);
     if PrivateTag(PrivateUse, '-hbot', True, Tag) then Add(Languages, Tag)
     else Languages := TagsFromLanguage(Language, Used);
   end;
+  { nothing was named, so what the text is written in decides }
   if Scripts = nil then Scripts := TagsFromScript(Script);
 end;
 

@@ -100,6 +100,7 @@ function PrivateShape(C: LongWord; Action: TAction; Font: THbFont): LongWord;
   procedure Find(const Shapes: array of TShape);
   var I: LongInt;
   begin
+    { not all of them have another shape }
     for I := 0 to High(Shapes) do
       if Shapes[I].C = C then
       begin
@@ -128,6 +129,7 @@ begin
   for I := 0 to Buffer.Len - 1 do
   begin
     Mark := MarkOf(Buffer.Info[I].Codepoint);
+    { a letter, so it begins again for the marks that follow }
     if Mark = kNoMark then
     begin
       Consonant := ConsonantOf(Buffer.Info[I].Codepoint);
@@ -136,11 +138,13 @@ begin
       Base := I;
       Continue;
     end;
+    { first by what is above the letter, and then by what is below }
     Action := kAbove[Above, Mark].Action;
     if Action = kNothing then Action := kBelow[Below, Mark].Action;
     Above := kAbove[Above, Mark].Next;
     Below := kBelow[Below, Mark].Next;
     Buffer.UnsafeToBreak(Base, I);
+    { only this one changes the letter instead of the mark }
     if Action = kRemoveDescender then Glyph := Base else Glyph := I;
     Buffer.Info[Glyph].Codepoint := PrivateShape(Buffer.Info[Glyph].Codepoint, Action, Font);
   end;
@@ -165,17 +169,21 @@ begin
   while Buffer.Idx < Buffer.Len do
   begin
     C := Buffer.Cur[0].Codepoint;
+    { not sara am, in either script }
     if C and not $80 <> $0E33 then
     begin
       if not Buffer.NextGlyph then Break;
       Continue;
     end;
+    { the circle, and then the vowel after it }
     Buffer.OutputGlyph(C - $0E33 + $0E4D);
     Buffer.SetContinuation(Buffer.OutInfo[Buffer.OutLen - 1]);
+    { sara aa is right before sara am }
     if not Buffer.ReplaceGlyph(C - 1) then Break;
     End_ := Buffer.OutLen;
     Buffer.OutInfo[End_ - 2].SetCategory(Ord(TCharCategory.NonSpacingMark));
     Start := End_ - 2;
+    { back over the tone marks and vowels above the letter }
     while (Start > 0) and IsAboveBaseMark(Buffer.OutInfo[Start - 1].Codepoint) do Dec(Start);
     if Start + 2 < End_ then
     begin
@@ -185,6 +193,7 @@ begin
     if Start > 0 then Buffer.MergeOutGraphemeClusters(Start - 1, End_);
   end;
   Buffer.Sync;
+  { only fonts without rules need the other shapes }
   if (Plan.Properties.Script = kThai) and not Plan.Map.FoundScript[kHbGsub] then ShapeWithPrivateUse(Buffer, Font);
 end;
 

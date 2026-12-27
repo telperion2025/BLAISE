@@ -74,6 +74,7 @@ procedure HbMoveGlyph(Info: PHbGlyphInfo; Index, NewIndex: LongInt);
 var T: THbGlyphInfo;
 begin
   if Index = NewIndex then Exit;
+  { out, the others make room, and in again }
   T := Info[Index];
   if Index < NewIndex then Move(Info[Index + 1], Info[Index], (NewIndex - Index) * SizeOf(THbGlyphInfo))
   else Move(Info[NewIndex], Info[NewIndex + 1], (Index - NewIndex) * SizeOf(THbGlyphInfo));
@@ -110,6 +111,7 @@ end;
 
 function THbSyllabicShaper.Compose(A, B: LongWord; out AB: LongWord): Boolean;
 begin
+  { two marks may look like one, but fonts expect them apart }
   Result := not IsMarkCategory(u_charType(A)) and HbCompose(A, B, AB);
 end;
 
@@ -134,13 +136,16 @@ begin
     End_ := Start + 1;
     Kind := kNone;
     I := Start;
+    { as far as anything can still become of it }
     while I < Count do
     begin
       Category := Buffer.Info[IndexOf(I)].ShaperCategory;
+      { the last column is for all that the machine doesn't know }
       if Category > Machine.LastCategory then Category := Machine.LastCategory;
       State := Machine.Moves[State * Machine.ColumnCount + Machine.Columns[Category]];
       if State = kNone then Break;
       Inc(I);
+      { this is a syllable already, but a longer one may follow }
       if Machine.Ends[State] <> kNone then
       begin
         Kind := Machine.Ends[State];
@@ -150,8 +155,10 @@ begin
     Assert(Kind <> kNone);
     From := IndexOf(Start);
     To_ := IndexOf(End_);
+    { the number in the upper bits, the kind in the lower ones }
     for J := From to To_ - 1 do Buffer.Info[J].Syllable := Serial shl 4 or Kind;
     if Kind = Machine.BrokenKind then Include(Buffer.Scratch, kHbHasBrokenSyllable);
+    { it has only four bits, and neighbours must differ }
     Inc(Serial);
     if Serial = 16 then Serial := 1;
     Start := End_;
@@ -166,6 +173,7 @@ end;
 procedure HbFindSyllablesOf(Buffer: THarfBuzzBuffer; const Machine: THbSyllableMachine; const Indices: TArray<LongInt>);
 var I: LongInt;
 begin
+  { those that are left out }
   for I := 0 to Buffer.Len - 1 do Buffer.Info[I].Syllable := 0;
   if Indices <> nil then FindSyllables(Buffer, Machine, @Indices[0], Length(Indices));
 end;
@@ -188,6 +196,7 @@ begin
   while (Buffer.Idx < Buffer.Len) and Buffer.Successful do
   begin
     Syllable := Buffer.Cur[0].Syllable;
+    { once for each syllable }
     if (Last <> Syllable) and (Syllable and $F = BrokenKind) then
     begin
       Last := Syllable;
@@ -195,6 +204,7 @@ begin
       Circle.Mask := Buffer.Cur[0].Mask;
       Circle.Syllable := Syllable;
       if RephaCategory >= 0 then
+        { the circle goes after the reph }
         while (Buffer.Idx < Buffer.Len) and Buffer.Successful and (Buffer.Cur[0].Syllable = Last) and
           (Buffer.Cur[0].ShaperCategory = RephaCategory) do Buffer.NextGlyph;
       Buffer.OutputInfo(Circle);
@@ -210,9 +220,11 @@ var I, First, Last: LongInt; C, Next: LongWord;
 begin
   if kHbDoNotInsertDottedCircle in Buffer.Flags then Exit;
   First := 0;
+  { only some scripts have such vowels }
   while (First <= High(kVowelConstraints)) and (kVowelConstraints[First, 0] <> Buffer.Script) do Inc(First);
   if First > High(kVowelConstraints) then Exit;
   Last := First;
+  { all rows of the script }
   while (Last < High(kVowelConstraints)) and (kVowelConstraints[Last + 1, 0] = Buffer.Script) do Inc(Last);
   Buffer.ClearOutput;
   Buffer.Idx := 0;
@@ -224,12 +236,14 @@ begin
     for I := First to Last do
       if (kVowelConstraints[I, 1] = C) and (kVowelConstraints[I, 2] = Next) then
       begin
+        { some of them are three characters }
         if kVowelConstraints[I, 3] <> 0 then
         begin
           if (Buffer.Idx + 1 >= Buffer.Len) or (Buffer.Cur[1].Codepoint <> kVowelConstraints[I, 3]) then Continue;
           Buffer.NextGlyph;
         end;
         Buffer.OutputGlyph(kDottedCircle);
+        { it begins a character of its own }
         Buffer.OutInfo[Buffer.OutLen - 1].ClearContinuation;
         Buffer.NextGlyph;
         Break;

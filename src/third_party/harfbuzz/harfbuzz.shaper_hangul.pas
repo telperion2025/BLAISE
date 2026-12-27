@@ -101,16 +101,19 @@ var
   procedure Tone(C: LongWord);
   var Chars: array[0..1] of LongWord;
   begin
+    { there is a syllable right before the mark }
     if (Start < End_) and (End_ = Buffer.OutLen) then
     begin
       Buffer.UnsafeToBreakFromOutBuffer(Start, Buffer.Idx);
       if not Buffer.NextGlyph then Exit;
+      { one without a width lies over the syllable by itself }
       if not IsZeroWidth(Font, C) then
       begin
         Buffer.MergeOutClusters(Start, End_ + 1);
         HbMoveGlyph(Buffer.OutInfo, End_, Start);
       end;
     end
+    { there is nothing that it could belong to, so a circle stands for it }
     else if not (kHbDoNotInsertDottedCircle in Buffer.Flags) and Font.HasGlyph(kDottedCircle) then
     begin
       if IsZeroWidth(Font, C) then
@@ -133,6 +136,7 @@ var
   function Letters(L: LongWord): Boolean;
   var V, T, S: LongWord; Count, TIndex: LongInt;
   begin
+    { a letter alone is no syllable }
     if not IsL(L) or (Buffer.Idx + 1 >= Buffer.Len) then Exit(False);
     V := Buffer.Cur[1].Codepoint;
     if not IsV(V) then Exit(False);
@@ -140,6 +144,7 @@ var
     T := 0;
     TIndex := 0;
     Count := 2;
+    { a third one, if it can be at the end }
     if (Buffer.Idx + 2 < Buffer.Len) and IsT(Buffer.Cur[2].Codepoint) then
     begin
       T := Buffer.Cur[2].Codepoint;
@@ -147,16 +152,19 @@ var
       Count := 3;
     end;
     Buffer.UnsafeToBreak(Buffer.Idx, Buffer.Idx + Count);
+    { all of them are among those that whole syllables are made of }
     if (L < kLBase + kLCount) and (V >= kVBase) and (V < kVBase + kVCount) and ((T = 0) or IsModernT(T)) then
     begin
       S := kSBase + (L - kLBase) * kNCount + (V - kVBase) * kTCount + LongWord(TIndex);
       if Font.HasGlyph(S) then
       begin
+        { the font has it as one character }
         Buffer.ReplaceGlyphs(Count, 1, @S);
         End_ := Start + 1;
         Exit;
       end;
     end;
+    { otherwise they stay letters, each with the shape for its place }
     Buffer.Cur[0].ShaperAuxiliary := kLeading;
     Buffer.NextGlyph;
     Buffer.Cur[0].ShaperAuxiliary := kVowel;
@@ -175,14 +183,18 @@ var
   var HasGlyph, HasT: Boolean; NIndex, TIndex: LongWord; NewS: LongWord; Parts: array[0..2] of LongWord; Count: LongInt;
   begin
     Result := False;
+    { not one of the whole syllables }
     if (S < kSBase) or (S >= kSBase + kSCount) then Exit;
     HasGlyph := Font.HasGlyph(S);
+    { which letters it is made of is in its number }
     NIndex := (S - kSBase) mod kNCount;
     TIndex := NIndex mod kTCount;
+    { it has no letter at its end, but one follows }
     HasT := (TIndex = 0) and (Buffer.Idx + 1 < Buffer.Len) and IsT(Buffer.Cur[1].Codepoint);
     if HasT and IsModernT(Buffer.Cur[1].Codepoint) then
     begin
       NewS := S + Buffer.Cur[1].Codepoint - kTBase;
+      { the font has it with that letter, too }
       if Font.HasGlyph(NewS) then
       begin
         Buffer.ReplaceGlyphs(2, 1, @NewS);
@@ -191,11 +203,13 @@ var
       end;
       Buffer.UnsafeToBreak(Buffer.Idx, Buffer.Idx + 2);
     end;
+    { the font doesn't have it, or it has to join with what follows }
     if not HasGlyph or HasT then
     begin
       Parts[0] := kLBase + (S - kSBase) div kNCount;
       Parts[1] := kVBase + NIndex div kTCount;
       Parts[2] := kTBase + TIndex;
+      { only if the font has all of the letters }
       if Font.HasGlyph(Parts[0]) and Font.HasGlyph(Parts[1]) and ((TIndex = 0) or Font.HasGlyph(Parts[2])) then
       begin
         Count := 2;
@@ -230,6 +244,7 @@ begin
   while (Buffer.Idx < Buffer.Len) and Buffer.Successful do
   begin
     C := Buffer.Cur[0].Codepoint;
+    { the two tone marks }
     if (C = $302E) or (C = $302F) then
     begin
       Tone(C);
@@ -245,6 +260,7 @@ procedure THbHangulShaper.SetupMasks(Buffer: THarfBuzzBuffer; Font: THbFont);
 var I: LongInt;
 begin
   for I := 0 to Buffer.Len - 1 do
+    { the feature for the place that the letter has }
     Buffer.Info[I].Mask := Buffer.Info[I].Mask or FMasks[Buffer.Info[I].ShaperAuxiliary];
 end;
 

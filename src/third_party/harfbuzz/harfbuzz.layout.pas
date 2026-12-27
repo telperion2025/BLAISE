@@ -217,6 +217,7 @@ function HbRound(X: Single): LongInt;
 var S: Single;
 begin
   S := X + 0.5;
+  { down, so that a half goes up below 0 as well }
   Result := Floor(S);
 end;
 
@@ -234,15 +235,18 @@ begin
   Lo := 0;
   Hi := LongInt(Data.U16(2)) - 1;
   case Data.U16(0) of
+    { a list of glyphs }
     1:
       while Lo <= Hi do
       begin
+        { it is in order, so it is halved again and again }
         M := (Lo + Hi) shr 1;
         G := Data.U16(4 + M * 2);
         if Glyph < G then Hi := M - 1
         else if Glyph > G then Lo := M + 1
         else Exit(M);
       end;
+    { a list of ranges, each with the number of its first glyph }
     2:
       while Lo <= Hi do
       begin
@@ -260,9 +264,11 @@ procedure THbCoverage.Collect(var Digest: THbDigest);
 var I, First, Last: LongInt;
 begin
   case Data.U16(0) of
+    { glyph by glyph }
     1:
       for I := 0 to LongInt(Data.U16(2)) - 1 do Digest.Add(Data.U16(4 + I * 2));
     2:
+      { range by range }
       for I := 0 to LongInt(Data.U16(2)) - 1 do
       begin
         First := Data.U16(4 + I * 6);
@@ -278,11 +284,13 @@ function THbClassDefinition.ClassOf(Glyph: LongWord): LongWord;
 var Lo, Hi, M: LongInt; G: LongWord;
 begin
   case Data.U16(0) of
+    { one number for each glyph of a single range }
     1:
     begin
       G := Data.U16(2);
       if (Glyph >= G) and (Glyph - G < Data.U16(4)) then Exit(Data.U16(6 + (Glyph - G) * 2));
     end;
+    { a list of ranges, in order }
     2:
     begin
       Lo := 0;
@@ -338,6 +346,7 @@ begin
       4: if Format = 1 then Exit(kLigatureSubst);
       8: if Format = 1 then Exit(kReverseChainSubst);
     end;
+  { the contexts are the same in both tables }
   case LookupType of
     5:
       case Format of
@@ -361,18 +370,22 @@ begin
   LookupType := Data.U16(0);
   Props := Data.U16(2);
   Count := Data.U16(4);
+  { the number of the set follows the subtables }
   if Props and kHbUseMarkFilteringSet <> 0 then Inc(Props, LongWord(Data.U16(6 + Count * 2)) shl 16);
   SetLength(Subtables, Count);
   for I := 0 to Count - 1 do
   begin
     Sub := Data.At16(6 + I * 2);
     SubType := LookupType;
+    { it only says where the real one is, as that may be further away }
     if SubType = kExtension[Table] then
     begin
       if Sub.U16(0) = 1 then SubType := Sub.U16(2) else SubType := 0;
       Sub := Sub.At32(4);
+      { one that leads to another such one is not allowed }
       if SubType = kExtension[Table] then SubType := 0;
     end;
+    { the first subtable decides for all }
     if (I = 0) and (Table = kHbGsub) then IsReverse := SubType = 8;
     Subtables[I].Kind := SubtableKind(Table, SubType, Sub.U16(0));
     Subtables[I].Data := Sub;
@@ -384,6 +397,7 @@ begin
     end;
     Subtables[I].Coverage.Data := Sub.At16(Position);
     Subtables[I].Digest.Clear;
+    { what isn't in here needn't be looked for in the subtable }
     if Subtables[I].Kind <> kNoSubtable then Subtables[I].Coverage.Collect(Subtables[I].Digest);
     Digest.AddDigest(Subtables[I].Digest);
   end;
@@ -395,11 +409,13 @@ constructor THbLayoutTable.Create(const Data: TFontData; Table: THbTableIndex);
 begin
   FTable := Table;
   FData := Data;
+  { another version isn't known }
   if Data.U16(0) = 1 then
   begin
     FScripts := Data.At16(4);
     FFeatures := Data.At16(6);
     FLookupList := Data.At16(8);
+    { newer ones have changes for variable fonts }
     if Data.U16(2) >= 1 then FVariations := Data.At32(10);
   end;
   SetLength(FLookups, FLookupList.U16(0));
@@ -425,6 +441,7 @@ end;
 function THbLayoutTable.Lookup(Index: LongInt): THbLookup;
 begin
   if (Index < 0) or (Index >= Length(FLookups)) then Exit(nil);
+  { only read once it is needed }
   if FLookups[Index] = nil then FLookups[Index] := THbLookup.Create(HbOffsetInList(FLookupList, 0, Index), FTable);
   Result := FLookups[Index];
 end;
@@ -455,12 +472,14 @@ function THbLayoutTable.SelectScript(const Tags: array of THbTag; out Script: Lo
 const kDefaults: array[0..2] of THbTag = ($44464C54 { DFLT }, $64666C74 { dflt }, $6C61746E { latn });
 var Tag: THbTag;
 begin
+  { the tags in the order in which they are wanted }
   for Tag in Tags do
   begin
     Script := FindScript(Tag);
     Chosen := Tag;
     if Script <> kHbNotFound then Exit(True);
   end;
+  { what fonts have for all other scripts }
   for Tag in kDefaults do
   begin
     Script := FindScript(Tag);
@@ -473,6 +492,7 @@ end;
 
 function ScriptData(const Scripts: TFontData; Script: LongInt): TFontData;
 begin
+  { there is none }
   if (Script < 0) or (Script >= Scripts.U16(0)) then Result := TFontData.Create(nil, 0)
   else Result := Scripts.At16(2 + Script * 6 + 4);
 end;
@@ -482,6 +502,7 @@ function THbLayoutTable.SelectLanguage(Script: LongInt; const Tags: array of THb
 var Data: TFontData; Tag: THbTag;
 begin
   Data := ScriptData(FScripts, Script);
+  { the languages in the order in which they are wanted }
   for Tag in Tags do
   begin
     Result := FindTag(Data, 2, Tag);
@@ -493,6 +514,7 @@ end;
 function THbLayoutTable.LanguageSystem(Script, Language: LongInt): TFontData;
 begin
   Result := ScriptData(FScripts, Script);
+  { what the script has for all other languages }
   if Language = kHbNotFound then Result := Result.At16(0)
   else if Language < Result.U16(2) then Result := Result.At16(4 + Language * 6 + 4)
   else Result := TFontData.Create(nil, 0);
@@ -504,6 +526,7 @@ begin
   Data := LanguageSystem(Script, Language);
   if not Data.Has(0, 6) then Exit(kHbNotFound);
   Result := Data.U16(2);
+  { the number that means none }
   if Result = $FFFF then Result := kHbNotFound;
 end;
 
@@ -540,14 +563,17 @@ var Conditions: TFontData;
   function IsMet(const Condition: TFontData): Boolean;
   var Axis, Coordinate: LongInt;
   begin
+    { another kind of condition isn't known }
     if Condition.U16(0) <> 1 then Exit(False);
     Axis := Condition.U16(2);
+    { an axis that isn't there stays at its default }
     if Axis < Length(Coordinates) then Coordinate := Coordinates[Axis] else Coordinate := 0;
     Result := (Condition.I16(4) <= Coordinate) and (Coordinate <= Condition.I16(6));
   end;
 
 var I, J: LongInt; AllMet: Boolean;
 begin
+  { the first one of which all conditions are met }
   for I := 0 to FVariations.I32(4) - 1 do
   begin
     if not FVariations.Has(8 + SizeInt(I) * 8, 8) then Break;
@@ -565,6 +591,7 @@ begin
   Result := nil;
   if (Feature < 0) or (Feature >= FeatureCount) then Exit;
   Data := FFeatures.At16(2 + Feature * 6 + 4);
+  { with these settings the feature may have other lookups }
   if Variation <> kHbNotFound then
   begin
     Changes := FVariations.At32(8 + SizeInt(Variation) * 8 + 4);
@@ -596,6 +623,7 @@ const
     (588, 5078, 14238), (894, 17162, 33960), (894, 17154, 34472), (816, 7868, 17052), (816, 7868, 17138));
 var I: LongInt;
 begin
+  { all three lengths have to be the same }
   for I := 0 to High(kLengths) do
     if (kLengths[I, 0] = Gdef) and (kLengths[I, 1] = Gsub) and (kLengths[I, 2] = Gpos) then Exit(True);
   Result := False;
@@ -605,9 +633,11 @@ constructor THbGdef.Create(const Data, Gsub, Gpos: TFontData);
 begin
   if (Data.U16(0) <> 1) or IsBlocklisted(Data.Size, Gsub.Size, Gpos.Size) then Exit;
   FData := Data;
+  { without it the kinds of glyphs have to be guessed }
   FHasGlyphClasses := Data.U16(4) <> 0;
   FGlyphClasses.Data := Data.At16(4);
   FMarkClasses.Data := Data.At16(10);
+  { newer versions have more }
   if Data.U16(2) >= 2 then FMarkSets := Data.At16(12);
   if Data.U16(2) >= 3 then FVariationStore.Data := Data.At32(14);
   if FMarkSets.U16(0) = 1 then FMarkSetCount := FMarkSets.U16(2);
@@ -618,6 +648,7 @@ begin
   case FGlyphClasses.ClassOf(Glyph) of
     1: Result := kHbBaseGlyph;
     2: Result := kHbLigature;
+    { the class of the mark is in the upper byte }
     3: Result := kHbMark or FMarkClasses.ClassOf(Glyph) shl 8;
   else
     Result := 0;
@@ -635,6 +666,7 @@ end;
 function THbGdef.CheckLookupProps(Props: LongWord): LongWord;
 begin
   Result := Props;
+  { it names a set that the font doesn't have, so it is as if it named none }
   if (Props and kHbUseMarkFilteringSet <> 0) and (LongInt(Props shr 16) >= FMarkSetCount) then
     Result := Props and not LongWord(kHbUseMarkFilteringSet);
 end;
@@ -651,6 +683,7 @@ begin
   FTables[kHbGsub] := THbLayoutTable.Create(Gsub, kHbGsub);
   FTables[kHbGpos] := THbLayoutTable.Create(Gpos, kHbGpos);
   FUnitsPerEm := Font.UnitsPerEm;
+  { a size that can't be right }
   if (FUnitsPerEm < 16) or (FUnitsPerEm > 16384) then FUnitsPerEm := 1000;
 end;
 
@@ -684,6 +717,7 @@ end;
 constructor THbFont.Create(Face: THbFace);
 begin
   FFace := Face;
+  { one to one, until something else is asked for }
   SetScale(Face.UnitsPerEm, Face.UnitsPerEm);
 end;
 
@@ -695,6 +729,7 @@ begin
   { with no more digits than a Single has }
   Scale := Int64(X) * 65536;
   Scale := Scale / FFace.UnitsPerEm;
+  { parts of 65536, so that no fraction is needed later }
   FXMult := Trunc(Scale);
   Scale := Int64(Y) * 65536;
   Scale := Scale / FFace.UnitsPerEm;
@@ -715,6 +750,7 @@ end;
 
 function RoundAway(S: Single): LongInt; inline;
 begin
+  { halves go away from 0 on both sides }
   if S < 0 then Result := Ceil(S - 0.5) else Result := Floor(S + 0.5);
 end;
 
@@ -806,9 +842,11 @@ end;
 function THbFont.GlyphVOrigin(Glyph: LongWord; out X, Y: LongInt): Boolean;
 var Ascender, Descender: LongInt; Extents: THbGlyphExtents;
 begin
+  { the middle of its width }
   X := GlyphHAdvance(Glyph) div 2;
   if not HExtents(Ascender, Descender) then
   begin
+    { usual parts of an em, as the font says nothing }
     Ascender := Trunc(FYScale * 0.8);
     Descender := Ascender - FYScale;
   end;
@@ -825,6 +863,7 @@ var Path: TGlyphPath; I: LongInt; XMin, YMin, XMax, YMax: Single;
 begin
   Extents := Default(THbGlyphExtents);
   Result := GlyphOutline(FFace.Font, Glyph, FFace.UnitsPerEm, Path);
+  { there is nothing to see }
   if not Result or (Path.PointCount = 0) then Exit;
   XMin := Path.Points[0].X;
   XMax := XMin;
@@ -838,6 +877,7 @@ begin
     YMin := Min(YMin, -Path.Points[I].Y);
     YMax := Max(YMax, -Path.Points[I].Y);
   end;
+  { whole numbers around all of it }
   Extents.XBearing := EmScaleX(Floor(XMin));
   Extents.YBearing := EmScaleY(Ceil(YMax));
   Extents.Width := EmScaleX(Ceil(XMax)) - Extents.XBearing;

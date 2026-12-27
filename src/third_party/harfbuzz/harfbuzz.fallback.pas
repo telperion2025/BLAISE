@@ -48,7 +48,9 @@ const
 { for scripts whose classes only say in which order marks come }
 function Recategorize(U: LongWord; CombiningClass: Byte): Byte;
 begin
+  { these classes say where the mark goes already }
   if CombiningClass >= 200 then Exit(CombiningClass);
+  { Thai and Lao, where the classes say too little }
   if U and not $FF = $0E00 then
   begin
     if CombiningClass = 0 then
@@ -98,6 +100,7 @@ begin
     if Buffer.Info[I].Category = kNonSpacingMark then
       with Buffer.Pos[I] do
       begin
+        { it is moved back by the width that it loses }
         if AdjustOffsets then
         begin
           Dec(XOffset, XAdvance);
@@ -114,6 +117,7 @@ procedure PositionMark(Font: THbFont; Buffer: THarfBuzzBuffer; var Base: THbGlyp
 var Mark: THbGlyphExtents; Gap, Correction: LongInt; P: PHbGlyphPosition; Kind: Byte;
 begin
   if not Font.GlyphExtents(Buffer.Info[I].Codepoint, Mark) then Exit;
+  { some room between the letter and the mark }
   Gap := Font.YScale div 16;
   P := @Buffer.Pos[I];
   P.XOffset := 0;
@@ -131,6 +135,7 @@ begin
     kAttachedAboveRight, kBelowRight, kAboveRight:
       P.XOffset := Base.XBearing + Base.Width - Mark.Width - Mark.XBearing;
   else
+    { in the middle }
     P.XOffset := Base.XBearing + (Base.Width - Mark.Width) div 2 - Mark.XBearing;
   end;
   case CombiningClass of
@@ -175,7 +180,9 @@ var
   BaseExtents, Component, Cluster: THbGlyphExtents; I, Components, This, LastComponent, XOffset, YOffset: LongInt;
   LigId: LongWord; LastClass, ThisClass: LongInt; Horizontal: THbDirection; IsForward: Boolean;
 begin
+  { the marks only fit this letter }
   Buffer.UnsafeToBreak(Base, End_);
+  { without its shape nothing can be put on it }
   if not Font.GlyphExtents(Buffer.Info[Base].Codepoint, BaseExtents) then
   begin
     ZeroMarkAdvances(Buffer, Base + 1, End_, AdjustOffsets);
@@ -190,6 +197,7 @@ begin
   XOffset := 0;
   YOffset := 0;
   IsForward := HbIsForward(Buffer.Direction);
+  { the pen has gone on by the letter, so that has to be taken back }
   if IsForward then
   begin
     Dec(XOffset, Buffer.Pos[Base].XAdvance);
@@ -204,6 +212,7 @@ begin
   for I := Base + 1 to End_ - 1 do
   begin
     ThisClass := Buffer.Info[I].CombiningClass;
+    { not a mark, but something that can't be seen }
     if ThisClass = 0 then
     begin
       if IsForward then
@@ -217,21 +226,25 @@ begin
       end;
       Continue;
     end;
+    { each part of the ligature has marks of its own }
     if Components > 1 then
     begin
       { the part of a ligature that it belongs to }
       This := LongInt(Buffer.Info[I].LigComponent) - 1;
+      { it says nothing of a part, so the last one is taken }
       if (LigId = 0) or (LigId <> Buffer.Info[I].LigId) or (This >= Components) then This := Components - 1;
       if LastComponent <> This then
       begin
         LastComponent := This;
         LastClass := 255;
         Component := BaseExtents;
+        { all parts are taken to be as wide as each other }
         if Horizontal = kHbLtr then Inc(Component.XBearing, This * Component.Width div Components)
         else Inc(Component.XBearing, (Components - 1 - This) * Component.Width div Components);
         Component.Width := Component.Width div Components;
       end;
     end;
+    { marks of another class begin at the letter again }
     if LastClass <> ThisClass then
     begin
       LastClass := ThisClass;
@@ -260,12 +273,14 @@ procedure HbFallbackMarkPosition(Plan: THbShapePlan; Font: THbFont; Buffer: THar
     I := Start;
     while I < End_ do
     begin
+      { a mark without a letter stays where it is }
       if Buffer.Info[I].IsUnicodeMark then
       begin
         Inc(I);
         Continue;
       end;
       J := I + 1;
+      { all marks that follow it }
       while (J < End_) and (IsInvisible(Buffer.Info[J]) or Buffer.Info[J].IsUnicodeMark) do Inc(J);
       PositionAroundBase(Plan, Font, Buffer, I, J, AdjustOffsetsWhenZeroing);
       I := J;
@@ -275,6 +290,7 @@ procedure HbFallbackMarkPosition(Plan: THbShapePlan; Font: THbFont; Buffer: THar
 var I, Start: LongInt;
 begin
   Start := 0;
+  { a cluster ends where the next letter begins }
   for I := 1 to Buffer.Len - 1 do
     if not Buffer.Info[I].IsUnicodeMark and not IsInvisible(Buffer.Info[I]) then
     begin
@@ -302,6 +318,7 @@ begin
   Horizontal := HbIsHorizontal(Buffer.Direction);
   for I := 0 to Buffer.Len - 1 do
   begin
+    { no space, or one that the font has made something else of }
     if not Buffer.Info[I].IsUnicodeSpace or Buffer.Info[I].Ligated then Continue;
     { the font has no space at all }
     if (Buffer.Invisible <> 0) and (Buffer.Info[I].Codepoint = Buffer.Invisible) then
@@ -310,11 +327,13 @@ begin
     case Space of
       kSpaceEm, kSpaceEm2, kSpaceEm3, kSpaceEm4, kSpaceEm5, kSpaceEm6, kSpaceEm16:
       begin
+        { the number says which part of an em it is }
         Width := Ord(Space);
         SetAdvance((Font.XScale + Width div 2) div Width, -((Font.YScale + Width div 2) div Width));
       end;
       kSpace4Em18: SetAdvance(Int64(Font.XScale) * 4 div 18, -Int64(Font.YScale) * 4 div 18);
       kSpaceFigure:
+        { as wide as a digit; the first that the font has will do }
         for Digit := Ord('0') to Ord('9') do
           if Font.NominalGlyph(Digit, Glyph) then
           begin
@@ -322,6 +341,7 @@ begin
             Break;
           end;
       kSpacePunctuation:
+        { as wide as a full stop }
         if Font.NominalGlyph(Ord('.'), Glyph) or Font.NominalGlyph(Ord(','), Glyph) then SetAdvanceOf(Glyph);
       kSpaceNarrow:
         with Buffer.Pos[I] do

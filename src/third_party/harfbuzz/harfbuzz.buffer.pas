@@ -316,6 +316,7 @@ end;
 
 procedure THbDigest.Add(G: LongWord);
 begin
+  { three sets of 64 bits, each made of other bits of the number }
   Masks[0] := Masks[0] or QWord(1) shl (G shr 4 and 63);
   Masks[1] := Masks[1] or QWord(1) shl (G and 63);
   Masks[2] := Masks[2] or QWord(1) shl (G shr 6 and 63);
@@ -325,11 +326,13 @@ procedure THbDigest.AddRange(A, B: LongWord);
 const Shifts: array[0..2] of Byte = (4, 0, 6);
 var I: LongInt; MA, MB: QWord;
 begin
+  { a range as long as that touches all bits }
   for I := 0 to 2 do
     if B shr Shifts[I] - A shr Shifts[I] >= 63 then Masks[I] := QWord(-1)
     else begin
       MA := QWord(1) shl (A shr Shifts[I] and 63);
       MB := QWord(1) shl (B shr Shifts[I] and 63);
+      { all bits from the one to the other, also when they begin again }
       Masks[I] := Masks[I] or (MB + (MB - MA) - Ord(MB < MA));
     end;
 end;
@@ -343,6 +346,7 @@ end;
 
 function THbDigest.MayHave(G: LongWord): Boolean;
 begin
+  { only if it may be in all three }
   Result := (Masks[0] shr (G shr 4 and 63)) and (Masks[1] shr (G and 63)) and (Masks[2] shr (G shr 6 and 63)) and 1 <>
     0;
 end;
@@ -371,11 +375,13 @@ end;
 
 function THbGlyphInfoHelper.CombiningClass: Byte;
 begin
+  { only marks have one }
   if IsUnicodeMark then Result := UnicodeProps shr 8 else Result := 0;
 end;
 
 procedure THbGlyphInfoHelper.SetCombiningClass(Value: Byte);
 begin
+  { the upper byte }
   if IsUnicodeMark then UnicodeProps := Value shl 8 or UnicodeProps and $FF;
 end;
 
@@ -413,6 +419,7 @@ end;
 
 function THbGlyphInfoHelper.IsDefaultIgnorable: Boolean;
 begin
+  { what a rule has put there is not left out }
   Result := (UnicodeProps and kHbIgnorable <> 0) and not Substituted;
 end;
 
@@ -458,6 +465,7 @@ end;
 
 procedure THbGlyphInfoHelper.SetLigPropsForLigature(LigId, Components: LongWord);
 begin
+  { the number, that it is the ligature itself, and of how many parts it is }
   LigProps := LigId shl 5 or kIsLigBase or Components and $F;
 end;
 
@@ -483,6 +491,7 @@ end;
 
 function THbGlyphInfoHelper.LigComponent: LongWord;
 begin
+  { the ligature itself is not a part }
   if LigatedInternally then Result := 0 else Result := LigProps and $F;
 end;
 
@@ -589,6 +598,7 @@ begin
   Idx := 0;
   Len := 0;
   OutLen := 0;
+  { written where it is read, for as long as that works }
   OutInfo := Info;
   ContextLen[0] := 0;
   ContextLen[1] := 0;
@@ -601,11 +611,13 @@ procedure THarfBuzzBuffer.Enter;
 begin
   Serial := 0;
   Scratch := [];
+  { a font may make the text longer without end, so there is a limit }
   if Len <= MaxInt div kMaxLenFactor then
   begin
     MaxLen := Len * kMaxLenFactor;
     if MaxLen < kMaxLenMin then MaxLen := kMaxLenMin;
   end;
+  { and one for the work }
   if Len <= MaxInt div kMaxOpsFactor then
   begin
     MaxOps := Len * kMaxOpsFactor;
@@ -631,8 +643,10 @@ begin
   Separate := OutInfo <> Info;
   N := FAllocated;
   while Size >= N do Inc(N, N shr 1 + 32);
+  { both are as long, so that they can change places }
   ReallocMem(FPos, N * kInfoSize);
   ReallocMem(Info, N * kInfoSize);
+  { the memory may be somewhere else now }
   if Separate then OutInfo := PHbGlyphInfo(FPos) else OutInfo := Info;
   FAllocated := N;
   Result := True;
@@ -647,6 +661,7 @@ end;
 function THarfBuzzBuffer.MakeRoomFor(CountIn, CountOut: LongInt): Boolean;
 begin
   if not Ensure(OutLen + CountOut) then Exit(False);
+  { more would be written than was read }
   if (OutInfo = Info) and (OutLen + CountOut > Idx + CountIn) then
   begin
     Assert(HaveOutput);
@@ -660,6 +675,7 @@ function THarfBuzzBuffer.ShiftForward(Count: LongInt): Boolean;
 begin
   Assert(HaveOutput);
   if not Ensure(Len + Count) then Exit(False);
+  { a lot is moved, so it counts as work }
   Dec(MaxOps, Len - Idx);
   if MaxOps < 0 then
   begin
@@ -680,6 +696,7 @@ begin
   Info[Len].Codepoint := Codepoint;
   Info[Len].Cluster := Cluster;
   Inc(Len);
+  { what comes after isn't known any more }
   ContextLen[1] := 0;
   ContentType := kHbUnicode;
 end;
@@ -689,7 +706,9 @@ function ReadUtf16(Text: PWideChar; var I: LongInt; End_: LongInt): LongWord;
 begin
   Result := Ord(Text[I]);
   Inc(I);
+  { most characters are alone }
   if (Result < $D800) or (Result > $DFFF) then Exit;
+  { the first half of a pair, with the second after it }
   if (Result < $DC00) and (I < End_) and (Ord(Text[I]) and $FC00 = $DC00) then
   begin
     Result := (Result - $D800) shl 10 + (Ord(Text[I]) - $DC00) + $10000;
@@ -704,6 +723,7 @@ begin
   Dec(I);
   Result := Ord(Text[I]);
   if (Result < $D800) or (Result > $DFFF) then Exit;
+  { the second half of a pair, with the first before it }
   if (Result >= $DC00) and (I > 0) and (Ord(Text[I - 1]) and $FC00 = $D800) then
   begin
     Dec(I);
@@ -716,7 +736,9 @@ end;
 procedure THarfBuzzBuffer.AddUtf16(Text: PWideChar; Length_, Start, Count: LongInt);
 var I, From, End_: LongInt; C: LongWord;
 begin
+  { pairs of surrogates become one character }
   if not Ensure(Len + Count div 2) then Exit;
+  { what is before the text, as letters may join with it }
   if (Len = 0) and (Start > 0) then
   begin
     ContextLen[0] := 0;
@@ -735,6 +757,7 @@ begin
     C := ReadUtf16(Text, I, End_);
     Add(C, From);
   end;
+  { what is after the text }
   ContextLen[1] := 0;
   while (I < Length_) and (ContextLen[1] < kContextLength) do
   begin
@@ -772,6 +795,7 @@ end;
 procedure THarfBuzzBuffer.GuessSegmentProperties;
 var I: LongInt; S: THbScript;
 begin
+  { the first letter that belongs to a script says which one it is }
   if Script = kHbInvalidScript then
     for I := 0 to Len - 1 do
     begin
@@ -793,6 +817,7 @@ begin
   HavePositions := False;
   Idx := 0;
   OutLen := 0;
+  { written where it is read, for as long as that works }
   OutInfo := Info;
 end;
 
@@ -802,15 +827,18 @@ begin
   HavePositions := True;
   OutLen := 0;
   OutInfo := Info;
+  { all of them at 0 }
   if Len > 0 then FillChar(FPos^, Len * kInfoSize, 0);
 end;
 
 function THarfBuzzBuffer.Sync: Boolean;
 begin
   Assert(HaveOutput);
+  { what was not read is taken as it is }
   Result := Successful and NextGlyphs(Len - Idx);
   if Result then
   begin
+    { the two pieces of memory change places }
     if OutInfo <> Info then
     begin
       FPos := PHbGlyphPosition(Info);
@@ -828,6 +856,7 @@ function THarfBuzzBuffer.SyncSoFar: LongInt;
 var HadOutput: Boolean; OutI, I, OldIdx: LongInt;
 begin
   HadOutput := HaveOutput;
+  { as far as it was written, as reading goes on from there }
   OutI := OutLen;
   I := Idx;
   OldIdx := Idx;
@@ -843,6 +872,7 @@ end;
 function THarfBuzzBuffer.MoveTo(I: LongInt): Boolean;
 var Count: LongInt;
 begin
+  { nothing is written, so it is only another place }
   if not HaveOutput then
   begin
     Assert(I <= Len);
@@ -851,6 +881,7 @@ begin
   end;
   if not Successful then Exit(False);
   Assert(I <= OutLen + (Len - Idx));
+  { on: what is in between is taken as it is }
   if OutLen < I then
   begin
     Count := I - OutLen;
@@ -863,6 +894,7 @@ begin
   begin
     { back: what was written is to be read again }
     Count := OutLen - I;
+    { there is no room before the text that is still to be read }
     if (Idx < Count) and not ShiftForward(Count - Idx) then Exit(False);
     Dec(Idx, Count);
     Dec(OutLen, Count);
@@ -881,6 +913,7 @@ begin
   Result := Len - Idx;
 end;
 
+{ from the one that is read next }
 function THarfBuzzBuffer.GetCur(I: LongInt): PHbGlyphInfo;
 begin
   Result := @Info[Idx + I];
@@ -889,6 +922,7 @@ end;
 function THarfBuzzBuffer.NextSerial: Byte;
 begin
   Inc(Serial);
+  { 0 means that there is none }
   if Serial = 0 then Inc(Serial);
   Result := Serial;
 end;
@@ -896,6 +930,7 @@ end;
 function THarfBuzzBuffer.AllocateLigId: Byte;
 begin
   repeat
+    { three bits only }
     Result := NextSerial and 7;
   until Result <> 0;
 end;
@@ -906,6 +941,7 @@ begin
   if not MakeRoomFor(CountIn, CountOut) then Exit(False);
   Assert(Idx + CountIn <= Len);
   MergeClusters(Idx, Idx + CountIn);
+  { the first of those that are replaced gives the rest }
   if Idx < Len then Orig := Info[Idx]
   else if OutLen > 0 then Orig := OutInfo[OutLen - 1]
   else Orig := OutInfo[0];
@@ -944,6 +980,7 @@ function THarfBuzzBuffer.NextGlyph: Boolean;
 begin
   if HaveOutput then
   begin
+    { it isn't there already }
     if (OutInfo <> Info) or (OutLen <> Idx) then
     begin
       if not Ensure(OutLen + 1) then Exit(False);
@@ -959,6 +996,7 @@ function THarfBuzzBuffer.NextGlyphs(N: LongInt): Boolean;
 begin
   if HaveOutput then
   begin
+    { they aren't there already }
     if (OutInfo <> Info) or (OutLen <> Idx) then
     begin
       if not Ensure(OutLen + N) then Exit(False);
@@ -977,6 +1015,7 @@ end;
 
 procedure SetCluster(var Item: THbGlyphInfo; Cluster: LongWord; Mask: LongWord = 0); inline;
 begin
+  { what was said of the old cluster is not true for the new one }
   if Item.Cluster <> Cluster then
     Item.Mask := Item.Mask and not LongWord(kHbGlyphFlagsDefined) or Mask and kHbGlyphFlagsDefined;
   Item.Cluster := Cluster;
@@ -987,6 +1026,7 @@ procedure THarfBuzzBuffer.DeleteGlyph;
 var Cluster, OldCluster, Mask: LongWord; I: LongInt;
 begin
   Cluster := Info[Idx].Cluster;
+  { others have it too }
   if ((Idx + 1 < Len) and (Cluster = Info[Idx + 1].Cluster)) or
     ((OutLen > 0) and (Cluster = OutInfo[OutLen - 1].Cluster)) then
   begin
@@ -994,6 +1034,7 @@ begin
   end
   else if OutLen > 0 then
   begin
+    { the smaller number is kept, so all of the cluster before get it }
     if Cluster < OutInfo[OutLen - 1].Cluster then
     begin
       Mask := Info[Idx].Mask;
@@ -1006,6 +1047,7 @@ begin
       end;
     end;
   end
+  { nothing is before it, so it goes to the one after it }
   else if Idx + 1 < Len then
     MergeClusters(Idx, Idx + 2);
   SkipGlyph;
@@ -1021,9 +1063,11 @@ begin
     if Filter(Info[I]) then
     begin
       Cluster := Info[I].Cluster;
+      { the next one has the same cluster, so nothing is lost }
       if (I + 1 < Count) and (Cluster = Info[I + 1].Cluster) then Continue;
       if J > 0 then
       begin
+        { the smaller number is kept, so all of the cluster before get it }
         if Cluster < Info[J - 1].Cluster then
         begin
           Mask := Info[I].Mask;
@@ -1037,9 +1081,11 @@ begin
         end;
         Continue;
       end;
+      { nothing is before it, so it goes to the one after it }
       if I + 1 < Count then MergeClusters(I, I + 2);
       Continue;
     end;
+    { those that stay close up }
     if J <> I then
     begin
       Info[J] := Info[I];
@@ -1067,6 +1113,7 @@ var I: LongInt;
 begin
   if Mask = 0 then Exit;
   Value := Value and Mask;
+  { as many as there are, so it counts as work }
   Dec(MaxOps, Len);
   if MaxOps < 0 then Successful := False;
   for I := 0 to Len - 1 do
@@ -1085,6 +1132,7 @@ begin
     T := Info[I];
     Info[I] := Info[J];
     Info[J] := T;
+    { the positions go with the glyphs }
     if HavePositions then
     begin
       P := FPos[I];
@@ -1109,6 +1157,7 @@ begin
   begin
     End_ := GroupEnd(Start, Group);
     if MergeClusters_ then MergeClusters(Start, End_);
+    { turned round twice, each group is as it was }
     ReverseRange(Start, End_);
     Start := End_;
   end;
@@ -1148,8 +1197,10 @@ begin
   for I := Start + 1 to End_ - 1 do
   begin
     J := I;
+    { those that are alike stay in their order }
     while (J > Start) and (Compare(Info[J - 1], Info[I]) > 0) do Dec(J);
     if I = J then Continue;
+    { nobody can tell any more which character is where }
     MergeClusters(J, I + 1);
     T := Info[I];
     Move(Info[J], Info[J + 1], (I - J) * kInfoSize);
@@ -1160,6 +1211,7 @@ end;
 procedure THarfBuzzBuffer.MergeClusters(Start, End_: LongInt);
 begin
   if End_ - Start < 2 then Exit;
+  { in the other levels clusters stay, and it is only noted }
   if ClusterLevel in [kHbMonotoneGraphemes, kHbMonotoneCharacters] then MergeClustersImpl(Start, End_)
   else UnsafeToBreak(Start, End_);
 end;
@@ -1188,6 +1240,7 @@ var Cluster, Old: LongWord; I: LongInt;
 begin
   Dec(MaxOps, End_ - Start);
   if MaxOps < 0 then Successful := False;
+  { the smallest number of all of them }
   Cluster := Info[Start].Cluster;
   for I := Start + 1 to End_ - 1 do
     if Info[I].Cluster < Cluster then Cluster := Info[I].Cluster;
@@ -1196,6 +1249,7 @@ begin
     while (End_ < Len) and (Info[End_ - 1].Cluster = Info[End_].Cluster) do Inc(End_);
   if Cluster <> Info[Start].Cluster then
     while (Idx < Start) and (Info[Start - 1].Cluster = Info[Start].Cluster) do Dec(Start);
+  { a part of the first cluster has been written already }
   if (Idx = Start) and (Info[Start].Cluster <> Cluster) then
   begin
     Old := Info[Start].Cluster;
@@ -1219,6 +1273,7 @@ begin
     if OutInfo[I].Cluster < Cluster then Cluster := OutInfo[I].Cluster;
   while (Start > 0) and (OutInfo[Start - 1].Cluster = OutInfo[Start].Cluster) do Dec(Start);
   while (End_ < OutLen) and (OutInfo[End_ - 1].Cluster = OutInfo[End_].Cluster) do Inc(End_);
+  { a part of the last cluster has not been read yet }
   if End_ = OutLen then
   begin
     Old := OutInfo[End_ - 1].Cluster;
@@ -1237,16 +1292,19 @@ procedure THarfBuzzBuffer.SetInfoFlags(Infos: PHbGlyphInfo; Start, End_: LongInt
 var First, Last: LongWord; I: LongInt;
 begin
   if Start = End_ then Exit;
+  { as many as there are, so it counts as work }
   Dec(MaxOps, End_ - Start);
   if MaxOps < 0 then Successful := False;
   First := Infos[Start].Cluster;
   Last := Infos[End_ - 1].Cluster;
+  { the cluster may lie anywhere in between, so each is looked at }
   if (ClusterLevel = kHbCharacters) or ((Cluster <> First) and (Cluster <> Last)) then
   begin
     for I := Start to End_ - 1 do
       if Cluster <> Infos[I].Cluster then Infos[I].Mask := Infos[I].Mask or Flags;
     Exit;
   end;
+  { the numbers only go one way, so the cluster is at one end }
   if Cluster = First then
   begin
     I := End_;
@@ -1270,6 +1328,7 @@ function THarfBuzzBuffer.FindMinCluster(Infos: PHbGlyphInfo; Start, End_: LongIn
 var I: LongInt;
 begin
   Result := Cluster;
+  { there are none }
   if Start = End_ then Exit;
   if ClusterLevel = kHbCharacters then
   begin
@@ -1286,8 +1345,10 @@ end;
 procedure THarfBuzzBuffer.SetGlyphFlags(Flags: LongWord; Start, End_: LongInt; Interior, FromOutBuffer: Boolean);
 var I: LongInt; Cluster: LongWord;
 begin
+  { so far apart that marking all of them would take too long }
   if (End_ <> MaxInt) and (LongWord(End_ - Start) > 255) then Exit;
   if End_ > Len then End_ := Len;
+  { there is no place inside of one glyph }
   if Interior and not FromOutBuffer and (End_ - Start < 2) then Exit;
   if not FromOutBuffer or not HaveOutput then
   begin
@@ -1299,6 +1360,7 @@ begin
     end;
     Exit;
   end;
+  { a part is where they are written, and the rest where they are read }
   Assert(Start <= OutLen);
   Assert(Idx <= End_);
   if not Interior then
@@ -1321,6 +1383,7 @@ end;
 
 procedure THarfBuzzBuffer.SafeToInsertTatweel(Start, End_: LongInt);
 begin
+  { if nobody asks for it, it is at least known that no line can end here }
   if kHbProduceSafeToInsertTatweel in Flags then SetGlyphFlags(kHbSafeToInsertTatweel, Start, End_, True, False)
   else UnsafeToBreak(Start, End_);
 end;
@@ -1353,6 +1416,7 @@ begin
   C := Item.Codepoint;
   Category := u_charType(C);
   Props := Ord(Category);
+  { there is nothing invisible in ASCII but controls, and no marks }
   if C >= $80 then
   begin
     if harfbuzz.unicode.IsDefaultIgnorable(C) then
@@ -1375,6 +1439,7 @@ begin
     if IsMarkCategory(Category) then
     begin
       Include(Scratch, kHbHasContinuations);
+      { the class is in the upper byte }
       Props := Props or kHbContinuation or ModifiedCombiningClass(C) shl 8;
     end;
   end;

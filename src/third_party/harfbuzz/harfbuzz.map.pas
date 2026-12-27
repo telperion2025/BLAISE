@@ -129,6 +129,7 @@ const
 function THbMap.Find(Tag: THbTag): LongInt;
 var Lo, Hi, M: LongInt;
 begin
+  { they are in order, so it is halved again and again }
   Lo := 0;
   Hi := High(FFeatures);
   while Lo <= Hi do
@@ -182,7 +183,9 @@ begin
   I := Find(Tag);
   if I < 0 then Exit;
   Stage := FFeatures[I].Stage[kHbGsub];
+  { it is in none of them }
   if Stage > Length(FStages[kHbGsub]) then Exit;
+  { a stage begins where the one before it ends }
   if Stage = 0 then First := 0 else First := FStages[kHbGsub][Stage - 1].LastLookup;
   if Stage < Length(FStages[kHbGsub]) then Last := FStages[kHbGsub][Stage].LastLookup
   else Last := Length(FLookups[kHbGsub]);
@@ -211,6 +214,7 @@ begin
         end;
         Inc(I);
       end;
+      { a pause may have put other glyphs there }
       if Assigned(FStages[Table][Stage].Pause) and FStages[Table][Stage].Pause(Font, Buffer) then
         Buffer.UpdateDigest;
     end;
@@ -225,6 +229,7 @@ constructor THbMapBuilder.Create(Face: THbFace; Script: THbScript; const Languag
 var Scripts, Languages: TArray<THbTag>; Table: THbTableIndex;
 begin
   FFace := Face;
+  { a script and a language may have several tags, old ones and new ones }
   HbTagsFromScriptAndLanguage(Script, Language, Scripts, Languages);
   for Table := kHbGsub to kHbGpos do
   begin
@@ -241,6 +246,7 @@ begin
   F.Number := Length(FFeatures);
   F.MaxValue := Value;
   F.Flags := Flags;
+  { what isn't for the whole text is off until it is asked for }
   if kHbGlobal in Flags then F.DefaultValue := Value else F.DefaultValue := 0;
   F.Stage := FCurrentStage;
   Insert(F, FFeatures, Length(FFeatures));
@@ -271,6 +277,7 @@ begin
   S.Index := FCurrentStage[Table];
   S.Pause := Pause;
   Insert(S, FStages[Table], Length(FStages[Table]));
+  { what comes now belongs to the next stage }
   Inc(FCurrentStage[Table]);
 end;
 
@@ -287,6 +294,7 @@ begin
   begin
     F := FFeatures[I];
     J := I;
+    { those with the same tag stay in the order in which they came }
     while (J > 0) and (FFeatures[J - 1].Tag > F.Tag) do
     begin
       FFeatures[J] := FFeatures[J - 1];
@@ -303,17 +311,20 @@ begin
       FFeatures[J] := FFeatures[I];
     end
     else begin
+      { on for the whole text, so it takes the place of what was there }
       if kHbGlobal in FFeatures[I].Flags then
       begin
         Include(FFeatures[J].Flags, kHbGlobal);
         FFeatures[J].MaxValue := FFeatures[I].MaxValue;
         FFeatures[J].DefaultValue := FFeatures[I].DefaultValue;
       end
+      { for a part of the text only, so the mask has to have room for both }
       else begin
         Exclude(FFeatures[J].Flags, kHbGlobal);
         if FFeatures[I].MaxValue > FFeatures[J].MaxValue then FFeatures[J].MaxValue := FFeatures[I].MaxValue;
       end;
       if kHbHasFallback in FFeatures[I].Flags then Include(FFeatures[J].Flags, kHbHasFallback);
+      { it is done at the earlier of the two places }
       for Table := kHbGsub to kHbGpos do
         if FFeatures[I].Stage[Table] < FFeatures[J].Stage[Table] then
           FFeatures[J].Stage[Table] := FFeatures[I].Stage[Table];
@@ -333,8 +344,10 @@ var
   begin
     if Feature = kHbNotFound then Exit;
     New := Values;
+    { a variable font may have others with its settings }
     for L in FFace.Table[Table].FeatureLookups(Feature, Variation[Table]) do
     begin
+      { the font names one that it doesn't have }
       if L >= FFace.Table[Table].LookupCount then Continue;
       New.Index := L;
       Insert(New, Map.FLookups[Table], Length(Map.FLookups[Table]));
@@ -368,11 +381,14 @@ var
         L := Map.FLookups[Table][I];
         with Map.FLookups[Table][J] do
         begin
+          { it is for all glyphs that one of the features is for }
           Mask := Mask or L.Mask;
+          { it only passes over joiners if both would }
           AutoZwnj := AutoZwnj and L.AutoZwnj;
           AutoZwj := AutoZwj and L.AutoZwj;
         end;
       end;
+    { each is there once now }
     SetLength(Map.FLookups[Table], J + 1);
   end;
 
@@ -385,6 +401,7 @@ begin
   begin
     Required[Table] := FFace.Table[Table].RequiredFeature(FScript[Table], FLanguage[Table]);
     RequiredStage[Table] := 0;
+    { which changes there are for the settings of a variable font }
     Variation[Table] := FFace.Table[Table].FindVariation(FFace.Font.Coords);
     RequiredTag[Table] := 0;
     if Required[Table] <> kHbNotFound then RequiredTag[Table] := FFace.Table[Table].FeatureTag(Required[Table]);
@@ -397,16 +414,21 @@ begin
   for I := 0 to High(FFeatures) do
     with FFeatures[I] do
     begin
+      { it needs no bit of its own, as all glyphs have the last one }
       if (kHbGlobal in Flags) and (MaxValue = 1) then Bits := 0
+      { it is off everywhere }
       else if MaxValue = 0 then Continue
       else begin
+        { as many bits as the largest value has }
         Bits := BsrDWord(MaxValue) + 1;
         if Bits > kMaxBits then Bits := kMaxBits;
       end;
+      { there is no bit left for it }
       if NextBit + Bits >= kGlobalShift then Continue;
       Found := False;
       for Table := kHbGsub to kHbGpos do
       begin
+        { the font wants it always, but still at the stage it is asked for }
         if RequiredTag[Table] = Tag then RequiredStage[Table] := Stage[Table];
         M.Index[Table] := kHbNotFound;
         for F in OfLanguage[Table] do
@@ -417,12 +439,14 @@ begin
             Break;
           end;
       end;
+      { the font has it for another script or language }
       if not Found and (kHbGlobalSearch in Flags) then
         for Table := kHbGsub to kHbGpos do
         begin
           M.Index[Table] := FFace.Table[Table].FindFeature(Tag);
           if M.Index[Table] <> kHbNotFound then Found := True;
         end;
+      { nobody can do anything about it }
       if not Found and not (kHbHasFallback in Flags) then Continue;
       M.Tag := Tag;
       M.Stage := Stage;
@@ -437,15 +461,18 @@ begin
       end
       else begin
         M.Shift := NextBit;
+        { the bits from NextBit on }
         M.Mask := LongWord(1) shl (NextBit + Bits) - LongWord(1) shl NextBit;
         Inc(NextBit, Bits);
         Map.GlobalMask := Map.GlobalMask or (DefaultValue shl M.Shift and M.Mask);
       end;
       M.OneMask := LongWord(1) shl M.Shift and M.Mask;
+      { the shaper has to help }
       M.NeedsFallback := not Found;
       Insert(M, Map.FFeatures, Length(Map.FFeatures));
     end;
 
+  { the last stage ends here }
   AddPause(kHbGsub, nil);
   AddPause(kHbGpos, nil);
   for Table := kHbGsub to kHbGpos do
@@ -454,6 +481,7 @@ begin
     Previous := 0;
     for Stage := 0 to FCurrentStage[Table] - 1 do
     begin
+      { what the font wants always, whatever is asked for }
       if (Required[Table] <> kHbNotFound) and (RequiredStage[Table] = Stage) then
       begin
         L := Default(THbLookupMap);
@@ -473,8 +501,10 @@ begin
           L.Mask := M.Mask;
           AddLookups(M.Index[Table], L);
         end;
+      { in the order in which the font has them, as its maker meant it }
       MergeLookups(Previous);
       Previous := Length(Map.FLookups[Table]);
+      { something is to be done after this stage }
       if (StageIndex < Length(FStages[Table])) and (FStages[Table][StageIndex].Index = Stage) then
       begin
         S.LastLookup := Previous;

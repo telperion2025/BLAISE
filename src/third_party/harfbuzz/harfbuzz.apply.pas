@@ -175,6 +175,7 @@ begin
     end;
     kMatchCoverage:
     begin
+      { no coverage at all }
       if Value = 0 then Exit(False);
       Coverage.Data := Data.From(Value);
       Result := Coverage.IndexOf(Info.Codepoint) <> kHbNotCovered;
@@ -193,10 +194,13 @@ begin
   Kind := kMatchAny;
   Values := nil;
   LookupProps := C.FLookupProps;
+  { joiners are only looked at where a rule asks for them }
   IgnoreZwnj := (C.FTableIndex = kHbGpos) or (ContextMatch and C.AutoZwnj);
   IgnoreZwj := ContextMatch or C.AutoZwj;
   IgnoreHidden := C.FTableIndex = kHbGpos;
+  { what is only around the glyphs needn't have the feature itself }
   if ContextMatch then Mask := $FFFFFFFF else Mask := C.LookupMask;
+  { only substitutions stop at the end of a syllable }
   PerSyllable := (C.FTableIndex = kHbGsub) and C.PerSyllable;
   Syllable := 0;
 end;
@@ -223,7 +227,9 @@ end;
 
 function THbSkippingIterator.MaySkip(const Info: THbGlyphInfo): TMaySkip;
 begin
+  { the lookup's flags say that it passes over glyphs of this kind }
   if not C.CheckGlyphProperty(Info, LookupProps) then Exit(kDoSkip);
+  { invisible ones are passed over, unless the rule names them }
   if Info.IsDefaultIgnorable and (IgnoreZwnj or not Info.IsZwnj) and (IgnoreZwj or not Info.IsZwj) and
     (IgnoreHidden or not Info.IsHidden) then Exit(kMaybeSkip);
   Result := kDontSkip;
@@ -236,8 +242,10 @@ begin
   if Skip = kDoSkip then Exit(kSkipped);
   Yes := False;
   Maybe := False;
+  { the feature is off for this glyph, or it belongs to another syllable }
   if (Info.Mask and Mask <> 0) and not (PerSyllable and (Syllable <> 0) and (Syllable <> Info.Syllable)) then
   begin
+    { the rule doesn't name any glyph, so what can't be seen doesn't count }
     if Kind = kMatchAny then Maybe := True
     else begin
       if Values <> nil then Value := ReadWord(Values) else Value := 0;
@@ -257,6 +265,7 @@ begin
     case Match(C.Buffer.Info[Idx]) of
       kFound:
       begin
+        { on to the next number of the rule }
         if Values <> nil then Inc(Values, 2);
         Limit := Idx + 1;
         Exit(True);
@@ -268,6 +277,7 @@ begin
       end;
     end;
   end;
+  { the text ends before anything was found }
   Limit := End_;
   Result := False;
 end;
@@ -277,6 +287,7 @@ begin
   while Idx > 0 do
   begin
     Dec(Idx);
+    { what is before has been written already }
     case Match(C.Buffer.OutInfo[Idx]) of
       kFound:
       begin
@@ -328,10 +339,13 @@ function THbApplyContext.CheckGlyphProperty(const Info: THbGlyphInfo; Props: Lon
 var GlyphProps: Word;
 begin
   GlyphProps := Info.GlyphProps;
+  { bases, ligatures or marks are left out as a whole }
   if GlyphProps and Props and kHbIgnoreFlags <> 0 then Exit(False);
   if GlyphProps and kHbMark <> 0 then
   begin
+    { only the marks of one set }
     if Props and kHbUseMarkFilteringSet <> 0 then Exit(FGdef.MarkSetCovers(Props shr 16, Info.Codepoint));
+    { only the marks of one class }
     if Props and kHbMarkAttachmentType <> 0 then
       Exit(Props and kHbMarkAttachmentType = GlyphProps and kHbMarkAttachmentType);
   end;
@@ -342,10 +356,13 @@ end;
 procedure THbApplyContext.SetGlyphClass(Glyph: LongWord; ClassGuess: Word; Ligature, Component: Boolean);
 var Props: Word;
 begin
+  { so that later lookups know that it may be there now }
   Buffer.Digest.Add(Glyph);
   Props := Buffer.Cur[0].GlyphProps or kHbSubstituted;
+  { as a ligature it is one again }
   if Ligature then Props := (Props or kHbLigated) and not kHbMultiplied;
   if Component then Props := Props or kHbMultiplied;
+  { the font's own classes go before what can be guessed }
   if FHasGlyphClasses then Props := Props and kHbPreserve or FGdef.GlyphProps(Glyph)
   else if ClassGuess <> 0 then Props := Props and kHbPreserve or ClassGuess;
   Buffer.Cur[0].GlyphProps := Props;
@@ -360,6 +377,7 @@ end;
 function THbApplyContext.Recurse(LookupIndex: LongInt): Boolean;
 var SavedProps: LongWord; Lookup: THbLookup;
 begin
+  { a font may have rules that call each other without end }
   Dec(Buffer.MaxOps);
   if (FNestingLeft = 0) or (Buffer.MaxOps < 0) then
   begin
@@ -369,6 +387,7 @@ begin
   Lookup := FTable.Lookup(LookupIndex);
   if Lookup = nil then Exit(False);
   Dec(FNestingLeft);
+  { the rules that it calls have flags of their own }
   SavedProps := FLookupProps;
   SetLookupProps(Lookup.Props);
   Result := ApplyLookup(Lookup);
@@ -380,6 +399,7 @@ function THbApplyContext.ApplyLookup(Lookup: THbLookup): Boolean;
 var I: LongInt;
 begin
   for I := 0 to High(Lookup.Subtables) do
+    { the digest says quickly that a glyph can't be there }
     if Lookup.Subtables[I].Digest.MayHave(Buffer.Cur[0].Codepoint) and ApplySubtable(Lookup.Subtables[I]) then
       Exit(True);
   Result := False;
@@ -395,6 +415,7 @@ begin
   case S.Kind of
     kSingleSubst1:
     begin
+      { the same distance for all of them }
       ReplaceGlyph((Glyph + S.Data.U16(4)) and $FFFF);
       Result := True;
     end;
@@ -411,11 +432,13 @@ begin
     kContext1:
     begin
       None := TFontData.Create(nil, 0);
+      { the rules are chosen by the first glyph }
       Result := ApplyContextSet(HbOffsetInList(S.Data, 4, Index), kMatchGlyph, None);
     end;
     kContext2:
     begin
       Classes.Data := S.Data.At16(4);
+      { the rules are chosen by the class of the first glyph }
       Result := ApplyContextSet(HbOffsetInList(S.Data, 6, Classes.ClassOf(Glyph)), kMatchClass, Classes.Data);
     end;
     kContext3: Result := ApplyContext3(S);
@@ -435,6 +458,7 @@ begin
     kChainContext3: Result := ApplyChainContext3(S);
     kSinglePos1:
     begin
+      { one value for all of them }
       ApplyValue(S.Data.U16(4), S.Data, 6, Buffer.Pos[Buffer.Idx]);
       Inc(Buffer.Idx);
       Result := True;
@@ -442,6 +466,7 @@ begin
     kSinglePos2:
       if Index < S.Data.U16(6) then
       begin
+        { a value for each; how long one is says the number of its bits }
         ApplyValue(S.Data.U16(4), S.Data, 8 + Index * 2 * PopCnt(Byte(S.Data.U16(4))), Buffer.Pos[Buffer.Idx]);
         Inc(Buffer.Idx);
         Result := True;
@@ -469,6 +494,7 @@ begin
   MatchEnd := 0;
   Components := Buffer.Cur[0].LigComponentCount;
   Positions[0] := Buffer.Idx;
+  { a rule for one glyph alone matches already }
   if Count = 1 then
   begin
     MatchEnd := Buffer.Idx + 1;
@@ -482,11 +508,13 @@ begin
   LigBase := kNotChecked;
   for I := 1 to Count - 1 do
   begin
+    { the first one that doesn't match ends it }
     if not FInput.Next(MatchEnd) then Exit(False);
     Positions[I] := FInput.Idx;
     Info := @Buffer.Info[FInput.Idx];
     ThisId := Info.LigId;
     ThisComponent := Info.LigComponent;
+    { the first one hangs on a part of a ligature }
     if (FirstId <> 0) and (FirstComponent <> 0) then
     begin
       if (FirstId <> ThisId) or (FirstComponent <> ThisComponent) then
@@ -495,6 +523,7 @@ begin
         if LigBase = kNotChecked then
         begin
           Found := False;
+          { back to the ligature that they hang on }
           J := Buffer.OutLen;
           while (J > 0) and (Buffer.OutInfo[J - 1].LigId = FirstId) do
           begin
@@ -515,6 +544,7 @@ begin
         end;
       end;
     end
+    { it hangs on a ligature that the first one doesn't belong to }
     else if (ThisId <> 0) and (ThisComponent <> 0) and (ThisId <> FirstId) then
     begin
       MatchEnd := 0;
@@ -532,6 +562,7 @@ var I: LongInt;
 begin
   Start := Buffer.BacktrackLen;
   if Count = 0 then Exit(True);
+  { backwards from the glyph }
   FContext.ResetBack(Start);
   FContext.SetMatch(Kind, MatchData, Values);
   for I := 1 to Count do
@@ -546,6 +577,7 @@ var I: LongInt;
 begin
   EndIndex := StartIndex;
   if Count = 0 then Exit(True);
+  { one before, as it always goes on first }
   FContext.Reset(StartIndex - 1);
   FContext.SetMatch(Kind, MatchData, Values);
   for I := 1 to Count do
@@ -564,11 +596,13 @@ var
 
   function NewComponent: LongInt;
   begin
+    { the parts are counted through all the glyphs that come together }
     if This < Last then Result := SoFar - Last + This else Result := SoFar;
   end;
 
 begin
   Buffer.MergeClusters(Buffer.Idx, MatchEnd);
+  { a base with marks stays a base, and marks stay a mark }
   IsBaseLigature := Buffer.Info[Positions[0]].IsBaseGlyph;
   IsMarkLigature := Buffer.Info[Positions[0]].IsMark;
   for I := 1 to Count - 1 do
@@ -581,6 +615,7 @@ begin
   IsLigature := not IsBaseLigature and not IsMarkLigature;
   if IsLigature then
   begin
+    { a real ligature gets a number, so that its marks can be found }
     ClassGuess := kHbLigature;
     LigId := Buffer.AllocateLigId;
   end
@@ -601,6 +636,7 @@ begin
   Buffer.ReplaceGlyph(Glyph);
   for I := 1 to Count - 1 do
   begin
+    { what is between stays, and hangs on a part of the new glyph }
     while (Buffer.Idx < Positions[I]) and Buffer.Successful do
     begin
       if IsLigature then
@@ -614,6 +650,7 @@ begin
     LastLigId := Buffer.Cur[0].LigId;
     Last := Buffer.Cur[0].LigComponentCount;
     Inc(SoFar, Last);
+    { the glyph itself is in the ligature now, so it is left out }
     Inc(Buffer.Idx);
   end;
   { the marks after it that belonged to its last part }
@@ -639,38 +676,49 @@ begin
   for J := 0 to Count - 1 do Inc(Positions[J], Delta);
   for I := 0 to RecordCount - 1 do
   begin
+    { no memory, or too much work }
     if not Buffer.Successful then Break;
     At_ := Records.U16(I * 4);
+    { the font names a glyph that the rule doesn't have }
     if At_ >= Count then Continue;
     OldLen := Buffer.BacktrackLen + Buffer.LookaheadLen;
     { an earlier lookup may have made the text shorter }
     if Positions[At_] >= OldLen then Continue;
     if not Buffer.MoveTo(Positions[At_]) then Break;
     if Buffer.MaxOps <= 0 then Break;
+    { the lookup did nothing here }
     if not Recurse(Records.U16(I * 4 + 2)) then Continue;
     Delta := Buffer.BacktrackLen + Buffer.LookaheadLen - OldLen;
+    { there are as many as before }
     if Delta = 0 then Continue;
     Inc(End_, Delta);
+    { more was taken away than there was after this glyph }
     if End_ < Positions[At_] then
     begin
       Inc(Delta, Positions[At_] - End_);
       End_ := Positions[At_];
     end;
     Next := At_ + 1;
+    { there are more now, so there must be room for their positions }
     if Delta > 0 then
     begin
       if Delta + Count > kHbMaxContextLength then Break;
     end
+    { there are fewer now, so some positions are gone }
     else begin
       if Delta < Next - Count then Delta := Next - Count;
       Dec(Next, Delta);
     end;
+    { those after it move }
     Move(Positions[Next], Positions[Next + Delta], (Count - Next) * SizeOf(Positions[0]));
     Inc(Next, Delta);
     Inc(Count, Delta);
+    { the new ones follow each other }
     for J := At_ + 1 to Next - 1 do Positions[J] := Positions[J - 1] + 1;
+    { and the rest is as much further on as there are more }
     for J := Next to Count - 1 do Inc(Positions[J], Delta);
   end;
+  { the lookup goes on after all that has matched }
   Buffer.MoveTo(End_);
 end;
 
@@ -685,10 +733,12 @@ begin
   Result := MatchInput(InputCount, Input, Kind, MatchData, MatchEnd, Positions, Components);
   if Result then
   begin
+    { the glyphs may not be the same if a line is broken here }
     Buffer.UnsafeToBreak(Buffer.Idx, MatchEnd);
     ApplyRecords(InputCount, Positions, RecordCount, Records, MatchEnd);
   end
   else
+    { with other text beside it the rule might match }
     Buffer.UnsafeToConcat(Buffer.Idx, MatchEnd);
 end;
 
@@ -701,7 +751,9 @@ begin
     Rule := Rules.At16(2 + I * 2);
     InputCount := Rule.U16(0);
     RecordCount := Rule.U16(2);
+    { the file ends before the rule does }
     if (InputCount = 0) or not Rule.Has(0, 4 + (InputCount - 1) * 2 + RecordCount * 4) then Continue;
+    { the first glyph is known already, so the list begins with the second }
     if ApplyContextRule(InputCount, Rule.Data + 4, RecordCount, Rule.From(4 + (InputCount - 1) * 2), Kind,
       MatchData) then Exit(True);
   end;
@@ -714,6 +766,7 @@ begin
   GlyphCount := S.Data.U16(2);
   RecordCount := S.Data.U16(4);
   if (GlyphCount = 0) or not S.Data.Has(0, 6 + GlyphCount * 2 + RecordCount * 4) then Exit(False);
+  { from the second one on, as the first was found by its coverage }
   Result := ApplyContextRule(GlyphCount, S.Data.Data + 8, RecordCount, S.Data.From(6 + GlyphCount * 2), kMatchCoverage,
     S.Data);
 end;
@@ -726,6 +779,7 @@ begin
   if (InputCount = 0) or (InputCount > kHbMaxContextLength) then Exit(False);
   End_ := Buffer.Idx;
   Result := MatchInput(InputCount, Input, Kind, InputData, MatchEnd, Positions, Components);
+  { first what is after, as that is quicker to look at }
   if Result then Result := MatchLookahead(LookaheadCount, Lookahead, Kind, LookaheadData, MatchEnd, End_);
   if not Result then
   begin
@@ -765,6 +819,7 @@ begin
   R.RecordsAt := R.LookaheadAt + R.LookaheadCount * 2;
   R.RecordCount := Data.U16(R.RecordsAt);
   Inc(R.RecordsAt, 2);
+  { the file may end before the rule does }
   Result := (R.InputCount > 0) and Data.Has(0, R.RecordsAt + R.RecordCount * 4);
 end;
 
@@ -780,6 +835,7 @@ begin
   begin
     FContext.Reset(Buffer.Idx);
     FContext.SetMatch(kMatchAlways, InputData, nil);
+    { only a glyph that no rule can pass over may be used for this }
     if FContext.Next(Limit) and (FContext.MaySkip(Buffer.Info[FContext.Idx]) = kDontSkip) then
       First := @Buffer.Info[FContext.Idx];
   end;
@@ -791,6 +847,7 @@ begin
     if First <> nil then
     begin
       Matches := True;
+      { the next glyph is in the rule itself, or in what comes after }
       if R.InputCount > 1 then Matches := MatchValue(First^, Rule.U16(R.InputAt), Kind, InputData)
       else if R.LookaheadCount > 0 then Matches := MatchValue(First^, Rule.U16(R.LookaheadAt), Kind, LookaheadData);
       if not Matches then
@@ -803,6 +860,7 @@ begin
       R.LookaheadCount, Rule.Data + R.LookaheadAt, R.RecordCount, Rule.From(R.RecordsAt), Kind, BacktrackData,
       InputData, LookaheadData) then
     begin
+      { the rules that were left out might match with other text }
       if UnsafeTo >= 0 then Buffer.UnsafeToConcat(Buffer.Idx, UnsafeTo);
       Exit(True);
     end;
@@ -827,6 +885,7 @@ function THbApplyContext.ApplyMultiple(const Sequence: TFontData): Boolean;
 var I, Count: LongInt; ClassGuess: Word; LigId: LongWord;
 begin
   Count := Sequence.U16(0);
+  { one for one is like any other replacement }
   if Count = 1 then
   begin
     ReplaceGlyph(Sequence.U16(2));
@@ -837,6 +896,7 @@ begin
     Buffer.DeleteGlyph;
     Exit(True);
   end;
+  { the parts of a ligature are bases again }
   if Buffer.Cur[0].IsLigature then ClassGuess := kHbBaseGlyph else ClassGuess := 0;
   LigId := Buffer.Cur[0].LigId;
   for I := 0 to Count - 1 do
@@ -846,6 +906,7 @@ begin
     SetGlyphClass(Sequence.U16(2 + I * 2), ClassGuess, False, True);
     Buffer.OutputGlyph(Sequence.U16(2 + I * 2));
   end;
+  { the old one has been replaced by all of these }
   Buffer.SkipGlyph;
   Result := True;
 end;
@@ -859,11 +920,13 @@ begin
   Index := (LookupMask and Buffer.Cur[0].Mask) shr BsfDWord(LookupMask);
   if (Index = kMaxFeatureValue) and Random then
   begin
+    { what comes out depends on the whole text }
     Buffer.UnsafeToBreak(0, Buffer.Len);
     { HarfBuzz multiplies in 32 bits, too }
     Buffer.RandomState := LongWord(QWord(Buffer.RandomState) * 48271) mod 2147483647;
     Index := LongInt(Buffer.RandomState mod LongWord(Count)) + 1;
   end;
+  { 0 means that the feature is off }
   if (Index > Count) or (Index = 0) then Exit(False);
   ReplaceGlyph(Alternates.U16(Index * 2));
   Result := True;
@@ -882,6 +945,7 @@ begin
   begin
     FContext.Reset(Buffer.Idx);
     FContext.SetMatch(kMatchAlways, None, nil);
+    { only a glyph that no rule can pass over may be used for this }
     if FContext.Next(Limit) and (FContext.MaySkip(Buffer.Info[FContext.Idx]) = kDontSkip) then
       First := @Buffer.Info[FContext.Idx];
   end;
@@ -892,12 +956,14 @@ begin
     Ligature := Ligatures.At16(2 + I * 2);
     Count := Ligature.U16(2);
     if (Count = 0) or not Ligature.Has(0, 4 + (Count - 1) * 2) then Continue;
+    { a ligature of one glyph is just another glyph }
     if Count = 1 then
     begin
       ReplaceGlyph(Ligature.U16(0));
       Result := True;
       Break;
     end;
+    { it can't be this one, but with other text it might }
     if (First <> nil) and (First.Codepoint <> Ligature.U16(4)) then
     begin
       ToConcat := True;
@@ -909,6 +975,7 @@ begin
       Buffer.UnsafeToConcat(Buffer.Idx, MatchEnd);
       Continue;
     end;
+    { the first one that matches is taken, so fonts have the long ones first }
     Ligate(Count, Positions, MatchEnd, Ligature.U16(0), Components);
     Result := True;
     Break;
@@ -920,6 +987,7 @@ end;
 function THbApplyContext.ApplyReverseChain(const S: THbSubtable; Index: LongInt): Boolean;
 var BacktrackCount, LookaheadCount, LookaheadAt, SubstituteAt, Start, End_: LongInt; Glyph: LongWord;
 begin
+  { it can't be called by another rule }
   if FNestingLeft <> kMaxNestingLevel then Exit(False);
   BacktrackCount := S.Data.U16(4);
   LookaheadAt := 6 + BacktrackCount * 2;
@@ -927,6 +995,8 @@ begin
   SubstituteAt := LookaheadAt + 2 + LookaheadCount * 2;
   if (Index >= S.Data.U16(SubstituteAt)) or not S.Data.Has(0, SubstituteAt + 4 + Index * 2) then Exit(False);
   End_ := 0;
+  { the glyph itself is found by the coverage, so only those around it are
+    left }
   Result := MatchBacktrack(BacktrackCount, S.Data.Data + 6, kMatchCoverage, S.Data, Start) and
     MatchLookahead(LookaheadCount, S.Data.Data + LookaheadAt + 2, kMatchCoverage, S.Data, Buffer.Idx + 1, End_);
   if not Result then
@@ -965,18 +1035,21 @@ var V: LongInt; Device: TFontData;
 begin
   Result := False;
   IsHorizontal := HbIsHorizontal(Direction);
+  { to the side }
   if Format and 1 <> 0 then
   begin
     V := Take;
     Result := Result or (V <> 0);
     Inc(P.XOffset, Font.EmScaleX(V));
   end;
+  { up and down }
   if Format and 2 <> 0 then
   begin
     V := Take;
     Result := Result or (V <> 0);
     Inc(P.YOffset, Font.EmScaleY(V));
   end;
+  { how far to go on in a line }
   if Format and 4 <> 0 then
   begin
     V := Take;
@@ -986,6 +1059,7 @@ begin
       Inc(P.XAdvance, Font.EmScaleX(V));
     end;
   end;
+  { how far to go on in a column }
   if Format and 8 <> 0 then
   begin
     V := Take;
@@ -996,6 +1070,7 @@ begin
       Dec(P.YAdvance, Font.EmScaleY(V));
     end;
   end;
+  { what follows only changes with the settings of the font }
   if not Font.IsVaried then Exit;
   if Format and 16 <> 0 then
   begin
@@ -1034,6 +1109,7 @@ var
   Other, Limit, Lo, Hi, M, RecordSize, At_: LongInt; Format1, Format2, Len1, Len2: Word; Pairs: TFontData;
   Glyph, G: LongWord; Applied: Boolean;
 begin
+  { with the next glyph that is not passed over }
   FInput.Idx := Buffer.Idx;
   if not FInput.Next(Limit) then
   begin
@@ -1045,9 +1121,11 @@ begin
   Format2 := S.Data.U16(6);
   Len1 := PopCnt(Byte(Format1));
   Len2 := PopCnt(Byte(Format2));
+  { the second glyph, and then the values of both }
   RecordSize := (1 + Len1 + Len2) * 2;
   Pairs := HbOffsetInList(S.Data, 8, Index);
   Glyph := Buffer.Info[Other].Codepoint;
+  { they are in order, so it is halved again and again }
   Lo := 0;
   Hi := LongInt(Pairs.U16(0)) - 1;
   while Lo <= Hi do
@@ -1091,6 +1169,7 @@ begin
   Second.Data := S.Data.At16(10);
   Class1 := First.ClassOf(Buffer.Cur[0].Codepoint);
   Class2 := Second.ClassOf(Buffer.Info[Other].Codepoint);
+  { classes that the table has nothing for }
   if (Class1 >= S.Data.U16(12)) or (Class2 >= S.Data.U16(14)) then
   begin
     Buffer.UnsafeToConcat(Buffer.Idx, Other + 1);
@@ -1100,12 +1179,14 @@ begin
   Format2 := S.Data.U16(6);
   Len1 := PopCnt(Byte(Format1));
   Len2 := PopCnt(Byte(Format2));
+  { a row for each class of the first glyph, a column for each of the second }
   At_ := 16 + (Len1 + Len2) * 2 * (Class1 * S.Data.U16(14) + Class2);
   Applied := (Len1 > 0) and ApplyValue(Format1, S.Data, At_, Buffer.Pos[Buffer.Idx]);
   if (Len2 > 0) and ApplyValue(Format2, S.Data, At_ + Len1 * 2, Buffer.Pos[Other]) then Applied := True;
   if Applied then Buffer.UnsafeToBreak(Buffer.Idx, Other + 1) else Buffer.UnsafeToConcat(Buffer.Idx, Other + 1);
   if Len2 > 0 then
   begin
+    { the second glyph is not to be the first one of another pair }
     Inc(Other);
     Buffer.UnsafeToBreak(Buffer.Idx, Other + 1);
   end;
@@ -1133,11 +1214,13 @@ var Chain, J: LongInt; AttachType: Byte;
 begin
   Chain := P[I].AttachChain;
   AttachType := P[I].AttachType;
+  { it hangs on nothing }
   if (Chain = 0) or (AttachType and kAttachCursive = 0) then Exit;
   P[I].AttachChain := 0;
   J := I + Chain;
   { stop at a circle }
   if (J < 0) or (J >= Len) or (J = NewParent) or (Chain = -32768) then Exit;
+  { the rest of the chain first }
   ReverseCursiveMinorOffset(P, Len, J, Direction, NewParent);
   if HbIsHorizontal(Direction) then P[J].YOffset := -P[I].YOffset else P[J].XOffset := -P[I].XOffset;
   P[J].AttachChain := -Chain;
@@ -1152,6 +1235,7 @@ var
 begin
   if Index >= S.Data.U16(4) then Exit(False);
   Entry := S.Data.At16(6 + Index * 4);
+  { it isn't joined to the one before }
   if Entry.IsEmpty then Exit(False);
   FInput.Idx := Buffer.Idx;
   if not FInput.Previous(Limit) then
@@ -1163,6 +1247,7 @@ begin
   J := Buffer.Idx;
   PreviousIndex := S.Coverage.IndexOf(Buffer.Info[I].Codepoint);
   Exit_ := TFontData.Create(nil, 0);
+  { where the glyph before is left }
   if (PreviousIndex <> kHbNotCovered) and (PreviousIndex < S.Data.U16(4)) then
     Exit_ := S.Data.At16(8 + PreviousIndex * 4);
   if Exit_.IsEmpty then
@@ -1178,6 +1263,8 @@ begin
   case Direction of
     kHbLtr:
     begin
+      { the first glyph ends where it is left, and the second begins where it is
+        entered }
       P[I].XAdvance := HbRound(ExitX) + P[I].XOffset;
       D := HbRound(EntryX) + P[J].XOffset;
       Dec(P[J].XAdvance, D);
@@ -1210,6 +1297,7 @@ begin
   Parent := J;
   XOffset := HbRound(EntryX - ExitX);
   YOffset := HbRound(EntryY - ExitY);
+  { the lookup says that the first one stays where it is }
   if FLookupProps and kHbRightToLeft = 0 then
   begin
     K := Child;
@@ -1223,6 +1311,7 @@ begin
   Inc(Buffer.Idx);
   Result := True;
   P[Child].AttachChain := Parent - Child;
+  { too far away for the number that it is kept in }
   if P[Child].AttachChain <> Parent - Child then
   begin
     P[Child].AttachChain := 0;
@@ -1249,6 +1338,7 @@ var J: LongInt; Outcome: THbSkippingIterator.TOutcome;
   var A, B: PHbGlyphInfo;
   begin
     A := @Buffer.Info[I];
+    { the first part of it, or never one of several }
     if not A.Multiplied or (A.LigComponent = 0) or (I = 0) then Exit(True);
     B := @Buffer.Info[I - 1];
     Result := B.IsMark or not B.Multiplied or (A.LigId <> B.LigId) or (A.LigComponent <> B.LigComponent + 1);
@@ -1256,6 +1346,7 @@ var J: LongInt; Outcome: THbSkippingIterator.TOutcome;
 
 begin
   FInput.LookupProps := kHbIgnoreMarks;
+  { this began again further back, so nothing is known }
   if FLastBaseUntil > Buffer.Idx then
   begin
     FLastBaseUntil := 0;
@@ -1265,6 +1356,7 @@ begin
   while J > FLastBaseUntil do
   begin
     Outcome := FInput.Match(Buffer.Info[J - 1]);
+    { a later part of a glyph that became several is passed over }
     if BasesOnly and (Outcome = kFound) and not Accept(J - 1) and
       (Coverage.IndexOf(Buffer.Info[J - 1].Codepoint) = kHbNotCovered) then Outcome := kSkipped;
     if Outcome = kFound then
@@ -1274,6 +1366,7 @@ begin
     end;
     Dec(J);
   end;
+  { up to here the text needn't be looked at again }
   FLastBaseUntil := Buffer.Idx;
   Result := FLastBase >= 0;
   if not Result then Buffer.UnsafeToConcatFromOutBuffer(0, Buffer.Idx + 1);
@@ -1291,6 +1384,7 @@ begin
   Marks := S.Data.At16(8);
   MarkClass := 0;
   MarkAnchor := TFontData.Create(nil, 0);
+  { the class of the mark, and the point in it that is to lie on the base }
   if MarkIndex < Marks.U16(0) then
   begin
     MarkClass := Marks.U16(2 + MarkIndex * 4);
@@ -1305,8 +1399,10 @@ begin
   GetAnchor(Font, Anchor, BaseX, BaseY);
   P := @Buffer.Pos[Buffer.Idx];
   P.AttachChain := GlyphPos - Buffer.Idx;
+  { too far away for the number that it is kept in }
   if P.AttachChain <> GlyphPos - Buffer.Idx then P.AttachChain := 0
   else begin
+    { the two points come to lie on each other }
     P.AttachType := kAttachMark;
     P.XOffset := HbRound(BaseX - MarkX);
     P.YOffset := HbRound(BaseY - MarkY);
@@ -1338,6 +1434,7 @@ begin
   if not FindBase(S, False, Ligatures) then Exit(False);
   LigIndex := Ligatures.IndexOf(Buffer.Info[FLastBase].Codepoint);
   Attach := TFontData.Create(nil, 0);
+  { a list of points for each part of the ligature }
   if LigIndex <> kHbNotCovered then Attach := HbOffsetInList(S.Data.At16(10), 0, LigIndex);
   Count := Attach.U16(0);
   if Count = 0 then
@@ -1387,6 +1484,7 @@ begin
     Others.Data := S.Data.At16(4);
     Index := Others.IndexOf(Buffer.Info[J].Codepoint);
   end;
+  { nothing that this mark could sit on }
   if Index = kHbNotCovered then
   begin
     Buffer.UnsafeToConcatFromOutBuffer(J, Buffer.Idx + 1);
@@ -1405,10 +1503,12 @@ begin
   begin
     Info := Buffer.Info;
     J := Buffer.Idx;
+    { on to the next glyph that the lookup may have something for }
     while (J < Buffer.Len) and not (Lookup.Digest.MayHave(Info[J].Codepoint) and (Info[J].Mask and LookupMask <> 0) and
       CheckGlyphProperty(Info[J], FLookupProps)) do Inc(J);
     if (J > Buffer.Idx) and not Buffer.NextGlyphs(J - Buffer.Idx) then Break;
     if Buffer.Idx >= Buffer.Len then Break;
+    { when it has done something, it has gone on by itself }
     if ApplyLookup(Lookup) then Result := True else Buffer.NextGlyph;
   end;
 end;
@@ -1418,6 +1518,7 @@ var Info: PHbGlyphInfo;
 begin
   Result := False;
   repeat
+    { the glyphs are replaced where they are }
     Info := Buffer.Cur[0];
     if Lookup.Digest.MayHave(Info.Codepoint) and (Info.Mask and LookupMask <> 0) and
       CheckGlyphProperty(Info^, FLookupProps) and ApplyLookup(Lookup) then Result := True;
@@ -1435,6 +1536,7 @@ end;
 function THbApplyContext.NextBase(From: LongInt; out Next: LongInt): Boolean;
 var Limit: LongInt;
 begin
+  { marks are passed over }
   if FLookupProps <> kHbIgnoreMarks then SetLookupProps(kHbIgnoreMarks);
   FInput.Idx := From;
   Result := FInput.Next(Limit);
@@ -1443,6 +1545,7 @@ end;
 
 function THbApplyContext.ApplyWhole(Lookup: THbLookup): Boolean;
 begin
+  { none of its glyphs are in the text }
   if (Buffer.Len = 0) or (LookupMask = 0) or not Lookup.Digest.MayIntersect(Buffer.Digest) then
     Exit(False);
   FLastBase := -1;
@@ -1454,6 +1557,7 @@ begin
     Buffer.Idx := Buffer.Len - 1;
     Exit(ApplyBackward(Lookup));
   end;
+  { what is replaced is written beside what is read }
   if FTableIndex = kHbGsub then Buffer.ClearOutput;
   Buffer.Idx := 0;
   Result := ApplyForward(Lookup);
@@ -1467,6 +1571,7 @@ function WouldMatch(const Glyphs: array of LongWord; Count: LongInt; Values: PBy
 var I: LongInt; Info: THbGlyphInfo;
 begin
   if Count <> Length(Glyphs) then Exit(False);
+  { the first one was found by the coverage }
   for I := 1 to Count - 1 do
   begin
     Info.Codepoint := Glyphs[I];
@@ -1497,9 +1602,11 @@ var Lookup: THbLookup;
         begin
           Rule := Set_.At16(2 + I * 2);
           Count := Rule.U16(2);
+          { it needs more or fewer }
           if Count <> Length(Glyphs) then Continue;
           Result := True;
           for J := 1 to Count - 1 do Result := Result and (Glyphs[J] = Rule.U16(4 + (J - 1) * 2));
+          { one that matches is enough }
           if Result then Exit;
         end;
       end;
@@ -1522,10 +1629,12 @@ var Lookup: THbLookup;
           if (S.Kind = kContext1) or (S.Kind = kContext2) then
           begin
             Count := Rule.U16(0);
+            { the file may end before the rule does }
             if (Count > 0) and Rule.Has(0, 4 + (Count - 1) * 2) and
               WouldMatch(Glyphs, Count, Rule.Data + 4, Kind, MatchData) then Exit(True);
           end
           else if ReadChainRule(Rule, 0, False, R) and
+            { without anything around it, or whatever that is }
             (not ZeroContext or ((R.BacktrackCount = 0) and (R.LookaheadCount = 0))) and
             WouldMatch(Glyphs, R.InputCount, Rule.Data + R.InputAt, Kind, MatchData) then Exit(True);
         end;
@@ -1546,6 +1655,7 @@ var Lookup: THbLookup;
 var I: LongInt;
 begin
   Lookup := Face.Gsub.Lookup(LookupIndex);
+  { the digest says quickly that it can't be }
   if (Lookup = nil) or (Length(Glyphs) = 0) or not Lookup.Digest.MayHave(Glyphs[0]) then Exit(False);
   for I := 0 to High(Lookup.Subtables) do
     if Would(Lookup.Subtables[I]) then Exit(True);
@@ -1584,7 +1694,9 @@ begin
   AttachType := P[I].AttachType;
   P[I].AttachChain := 0;
   if (J < 0) or (J >= Len) or (NestingLevel = 0) then Exit;
+  { the one that it hangs on may hang on another one itself }
   if P[J].AttachChain <> 0 then PropagateAttachmentOffsets(P, Len, J, Direction, NestingLevel - 1);
+  { joined letters only move across the line }
   if AttachType and kAttachCursive <> 0 then
   begin
     if HbIsHorizontal(Direction) then Inc(P[I].YOffset, P[J].YOffset) else Inc(P[I].XOffset, P[J].XOffset);
@@ -1595,6 +1707,7 @@ begin
   { back over what is between them }
   if J < I then
   begin
+    { the pen has gone on since then, so that has to be taken back }
     if HbIsForward(Direction) then
       for K := J to I - 1 do
       begin
@@ -1625,7 +1738,9 @@ end;
 procedure HbPositionFinishOffsets(Buffer: THarfBuzzBuffer);
 var I: LongInt;
 begin
+  { no glyph hangs on another }
   if not (kHbHasGposAttachment in Buffer.Scratch) then Exit;
+  { in the order in which the letters are read }
   if HbIsForward(Buffer.Direction) then
   begin
     for I := 0 to Buffer.Len - 1 do
