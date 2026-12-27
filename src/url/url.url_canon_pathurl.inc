@@ -11,6 +11,8 @@ begin
   while I < Source.Len do
   begin
     Ch := Source.Data[I];
+    { only what cannot be printed is escaped: spaces, quotes and the like stay
+      as they are, since this may be a program }
     if (Ch < ' ') or (Ch > '~') then AppendUtf8EscapedChar(Source, I, Output)
     else Output.PushBack(AnsiChar(Ord(Ch)));
     Inc(I);

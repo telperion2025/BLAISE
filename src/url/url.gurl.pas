@@ -26,14 +26,19 @@ uses base.strings.string_view, url.url_parse, url.url_canon;
 type
   TGURL = record
   private
+    { the text, canonical if FIsValid; or else as far as it got }
     FSpec: RawByteString;
     FIsValid: Boolean;
+    { where the parts are in FSpec }
     FParsed: TParsed;
     { none or one }
     FInner: array of TGURL;
+    { the text that the canonicalizer has written }
     procedure Take(var Output: TCanonOutput);
+    { makes FInner from FParsed }
     procedure InitInner;
     procedure InitFromCanonicalSpec;
+    { the view of a part; empty if it is not there }
     function PieceOf(const Comp: TComponent): TStringView;
     function IsAboutUrl(const AllowedPath: RawByteString): Boolean;
   public
@@ -187,6 +192,7 @@ end;
 
 class operator TGURL.Initialize(var A: TGURL);
 begin
+  { the texts and arrays are empty already, and FParsed sees to itself }
   A.FIsValid := False;
 end;
 
@@ -201,6 +207,7 @@ begin
   if FIsValid and SchemeIsFileSystem then
   begin
     SetLength(FInner, 1);
+    { the inner one has the whole text too, since its parts are places in that }
     FInner[0] := TGURL.Create(Copy(FSpec, 1, FParsed.Length), FParsed.InnerParsed, True);
   end;
 end;
@@ -208,6 +215,7 @@ end;
 constructor TGURL.Create(const Url: TStringView);
 var Output: TCanonOutput;
 begin
+  { no converter: an address by itself is UTF-8 }
   FIsValid := Canonicalize(Url, True, nil, Output, FParsed);
   Take(Output);
   InitInner;
@@ -292,6 +300,7 @@ var
   Output: TCanonOutput;
   R: TGURL;
 begin
+  { without a valid base nothing can be relative to it }
   if FIsValid and ResolveRelative(SV(FSpec), FParsed, Relative, nil, Output, R.FParsed) then
   begin
     R.Take(Output);
@@ -322,6 +331,7 @@ var
   Output: TCanonOutput;
   R: TGURL;
 begin
+  { what is not valid stays so: R is empty then }
   if FIsValid then
   begin
     R.FIsValid := url.url_util.ReplaceComponents(SV(FSpec), FParsed, Replacements, nil, Output, R.FParsed);
@@ -349,7 +359,9 @@ function TGURL.DeprecatedGetOriginAsURL: TGURL;
 var Replacements: TReplacements;
 begin
   if not FIsValid or not IsStandard then Exit(GURL);
+  { the page belongs to who the address inside belongs to }
   if SchemeIsFileSystem then Exit(FInner[0].DeprecatedGetOriginAsURL);
+  { everything goes but scheme, host and port }
   Replacements.ClearUsername;
   Replacements.ClearPassword;
   Replacements.ClearPath;
@@ -362,6 +374,7 @@ function TGURL.GetAsReferrer: TGURL;
 var Replacements: TReplacements;
 begin
   if not FIsValid or not IsReferrerScheme(FParsed.Scheme.MaybeAsViewOn(SV(FSpec))) then Exit(GURL);
+  { there is nothing to take away }
   if not HasRef and not HasUsername and not HasPassword then Exit(Self);
   Replacements.ClearRef;
   Replacements.ClearUsername;
@@ -374,10 +387,13 @@ var R: TGURL;
 begin
   if not FIsValid or not IsStandard then Exit(GURL);
   R := Self;
+  { cut off in the text itself, which is faster than going through it all
+    again }
   if R.FParsed.Path.Len <> 0 then
   begin
     R.FParsed.Query.Reset;
     R.FParsed.Ref.Reset;
+    { only the slash }
     R.FParsed.Path.Len := 1;
     R.FSpec := Copy(FSpec, 1, R.FParsed.Path.Start) + '/';
   end;
@@ -386,6 +402,7 @@ end;
 
 function TGURL.GetWithoutFilename: TGURL;
 begin
+  { . is the folder that this one is in }
   Result := Resolve(SV('.'));
 end;
 
@@ -421,11 +438,14 @@ end;
 class function TGURL.IsAboutPath(const ActualPath, AllowedPath: TStringView): Boolean;
 begin
   Result := (ActualPath = AllowedPath) or
+    { with a slash at the end, about:blank/ is the same }
     ((ActualPath.Len = AllowedPath.Len + 1) and (ActualPath.Back = '/') and ActualPath.StartsWith(AllowedPath));
 end;
 
 function TGURL.SchemeIs(const LowerAsciiScheme: RawByteString): Boolean;
 begin
+  { the scheme of a canonical address is in small letters, so bytes can be
+    compared }
   Result := SchemePiece = LowerAsciiScheme;
 end;
 
@@ -471,6 +491,7 @@ end;
 
 function TGURL.PieceOf(const Comp: TComponent): TStringView;
 begin
+  { an empty view, and not one without Data, for all that is not there }
   if Comp.IsEmpty then Result := SV('') else Result := Comp.AsViewOn(SV(FSpec));
 end;
 
@@ -597,6 +618,7 @@ end;
 
 function TGURL.IntPort: LongInt;
 begin
+  { only digits can be in a canonical one }
   if FParsed.Port.IsNonempty then Result := ParsePort(SV(FSpec), FParsed.Port)
   else Result := PORT_UNSPECIFIED;
 end;
@@ -646,6 +668,7 @@ var Content: TComponent;
 begin
   if not FIsValid then Exit(SV(''));
   Content := FParsed.GetContent;
+  { the ref and its #, but in javascript: a # is part of the program }
   if FParsed.Ref.IsValid and not SchemeIs(kJavaScriptScheme) then Dec(Content.Len, FParsed.Ref.Len + 1);
   Result := PieceOf(Content);
 end;
@@ -670,6 +693,7 @@ end;
 
 function TGURL.EqualsIgnoringRef(const Other: TGURL): Boolean;
 begin
+  { up to the #, or all of it }
   Result := SV(FSpec).Substr(0, FParsed.CountCharactersBefore(TComponentType.REF, True)) =
     SV(Other.FSpec).Substr(0, Other.FParsed.CountCharactersBefore(TComponentType.REF, True));
 end;
@@ -689,12 +713,15 @@ end;
 
 function TGURL.InnerUrl: TGURL;
 begin
+  { there is none: that is an error of the program, as with an index out of
+    range }
   if FInner = nil then RunError(201);
   Result := FInner[0];
 end;
 
 class operator TGURL.Equal(const A, B: TGURL): Boolean;
 begin
+  { the text of an address says everything about it }
   Result := A.FSpec = B.FSpec;
 end;
 
@@ -714,7 +741,9 @@ var N: SizeInt;
 begin
   N := Length(A.FSpec);
   if Length(B.FSpec) < N then N := Length(B.FSpec);
+  { bytes, not letters: the order need only always be the same }
   N := CompareByte(PAnsiChar(A.FSpec)^, PAnsiChar(B.FSpec)^, N);
+  { what one of them begins with is the smaller one }
   Result := (N < 0) or ((N = 0) and (Length(A.FSpec) < Length(B.FSpec)));
 end;
 

@@ -10,6 +10,7 @@ function RemoveUrlWhitespace(const Input: TView; var Buffer: TCanon; var Potenti
 var I: SizeInt;
 begin
   I := 0;
+  { most have none, and need no copy }
   while (I < Input.Len) and not IsRemovable(Input.Data[I]) do Inc(I);
   if I >= Input.Len then Exit(Input);
   { data: may have them }
@@ -18,6 +19,8 @@ begin
   for I := 0 to Input.Len - 1 do
     if not IsRemovable(Input.Data[I]) then
     begin
+      { a new line was taken out and there is a < too: as if a page had been
+        left open to swallow what comes after it }
       if Input.Data[I] = '<' then PotentiallyDanglingMarkup := True;
       Buffer.PushBack(Input.Data[I]);
     end;
@@ -40,6 +43,7 @@ begin
   begin
     Ch := Input.Data[I];
     Replacement := CanonicalSchemeChar(WideChar(Ord(Ch)));
+    { a digit, or one of + - . cannot be the first }
     if (I = 0) and not IsAsciiAlpha(Ch) then Replacement := #0;
     if Replacement <> #0 then Output.PushBack(Replacement)
     else
@@ -59,17 +63,20 @@ begin
   OutUsername.Reset;
   OutPassword.Reset;
   Result := True;
+  { an empty user is as good as none: http://@host/ is http://host/ }
   if Username.Empty and Password.Empty then Exit;
   OutUsername.Start := Output.Length;
   AppendStringOfType(Username, CHAR_USERINFO, Output);
   OutUsername.Len := Output.Length - OutUsername.Start;
   if not Password.Empty then
+  { but one with only a password keeps its colon in front }
   begin
     Output.PushBack(':');
     OutPassword.Start := Output.Length;
     AppendStringOfType(Password, CHAR_USERINFO, Output);
     OutPassword.Len := Output.Length - OutPassword.Start;
   end;
+  { the @ belongs to neither }
   Output.PushBack('@');
 end;
 
@@ -79,10 +86,13 @@ begin
   OutPort.Reset;
   if not Port.HasValue then Exit(True);
   Num := ParsePort(Port, Component(0, Port.Len));
+  { :80 behind http says nothing new }
   if (Num = PORT_UNSPECIFIED) or (Num = DefaultPortForScheme_) then Exit(True);
   Output.PushBack(':');
   OutPort.Start := Output.Length;
   Result := Num <> PORT_INVALID;
+  { as a number, so without zeros in front; what is not one stays for people to
+    see }
   if Result then Output.Append(SV(NumberToString(Num))) else AppendInvalidNarrowString(Port, Output);
   OutPort.Len := Output.Length - OutPort.Start;
 end;
@@ -91,6 +101,7 @@ procedure CanonicalizeRef(const Input: TView; var Output: TCanonOutput; out OutR
 var I: SizeInt; Ch: CHAR;
 begin
   OutRef.Reset;
+  { no # at all; an empty ref would still have it }
   if not Input.HasValue then Exit;
   Output.PushBack('#');
   OutRef.Start := Output.Length;

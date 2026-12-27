@@ -6,9 +6,11 @@ function IPv4ComponentToNumber(const Comp: TView; out Number: LongWord): TFamily
 var I: SizeInt; Base_, D: LongInt; Num: QWord; MayBeBrokenOctal: Boolean;
 begin
   Number := 0;
+  { nothing between two dots }
   if Comp.Empty then Exit(TFamily.NEUTRAL);
   Base_ := 10;
   I := 0;
+  { 0 alone is decimal; with more behind it, the 0 or 0x says which system }
   if (Comp[0] = '0') and (Comp.Len > 1) then
     if (Comp[1] = 'X') or (Comp[1] = 'x') then
     begin
@@ -24,6 +26,7 @@ begin
   Num := 0;
   while I < Comp.Len do
   begin
+    { a letter that is in no number: then this is a name }
     if not IsHexDigit(Comp[I]) then Exit(TFamily.NEUTRAL);
     D := HexDigitToInt(Comp[I]);
     if D >= Base_ then
@@ -45,6 +48,7 @@ function IPv4AddressToNumber(Host: TView; Address: PByte; out NumIpv4Components:
 var Values: array[0..3] of LongWord; Existing, I: LongInt; Cur, CurEnd: SizeInt; Last: LongWord; Family: TFamily;
 begin
   NumIpv4Components := 0;
+  { one dot at the end is allowed, as in any name of a host }
   if not Host.Empty and (Host.Back = '.') then Host := Host.Substr(0, Host.Len - 1);
   if Host.Empty then Exit(TFamily.NEUTRAL);
   { from the end, as that is what decides }
@@ -52,27 +56,35 @@ begin
   CurEnd := Host.Len;
   Cur := CurEnd;
   repeat
+    { back to the dot before this number }
     while (Cur > 0) and (Host[Cur - 1] <> '.') do Dec(Cur);
     Family := IPv4ComponentToNumber(Host.Substr(Cur, CurEnd - Cur), Values[Existing]);
+    { the last part is no number, so the whole is a name }
     if (Family = TFamily.NEUTRAL) and (Existing = 0) then Exit(TFamily.NEUTRAL);
+    { but if the last one is, the others must be, too }
     if Family <> TFamily.IPV4 then Exit(TFamily.BROKEN);
     Inc(Existing);
     if Cur = 0 then Break;
+    { there is a fifth part }
     if Existing = 4 then Exit(TFamily.BROKEN);
+    { over the dot }
     Dec(Cur);
     CurEnd := Cur;
   until False;
+  { all but the last stand for one byte each. Values has them from the end }
   for I := Existing - 1 downto 1 do
   begin
     if Values[I] > 255 then Exit(TFamily.BROKEN);
     Address[Existing - I - 1] := Values[I];
   end;
+  { the last one fills the rest: 127.1 is 127.0.0.1 }
   Last := Values[0];
   for I := 3 downto Existing - 1 do
   begin
     Address[I] := Last and 255;
     Last := Last shr 8;
   end;
+  { it was too big for the bytes that were left }
   if Last <> 0 then Exit(TFamily.BROKEN);
   NumIpv4Components := Existing;
   Result := TFamily.IPV4;
@@ -89,11 +101,14 @@ begin
   CurBegin := 0;
   I := 0;
   repeat
+    { one step for each character, and one more for the end }
     IsColon := (I < EndPos) and (Host[I] = ':');
     IsContraction := IsColon and (I < EndPos - 1) and (Host[I + 1] = ':');
+    { a number ends here }
     if IsColon or (I = EndPos) then
     begin
       Len := I - CurBegin;
+      { at most four digits each }
       if Len > 4 then Exit(False);
       if Len = 0 then
       begin
@@ -115,7 +130,9 @@ begin
       Parsed.Contraction := Parsed.NumHex;
       Inc(I);
     end;
+    { the next number begins behind the colon }
     if IsColon then CurBegin := I + 1
+    { not hexadecimal, so what began here can only be IPv4, up to the end }
     else if not IsHexDigit(Host[I]) then
     begin
       if (Ord(Host[I]) >= $80) or not (AnsiChar(Ord(Host[I])) in CHAR_IPV4) then Exit(False);
@@ -143,10 +160,13 @@ begin
     Gap := 16 - Count;
     if Gap < 2 then Gap := 2;
   end;
+  { with :: it may come to more than 16, and without it must be all of them }
   if Count + Gap <> 16 then Exit(False);
   Cur := 0;
+  { one step more than there are numbers, for a :: at the end }
   for I := 0 to Parsed.NumHex do
   begin
+    { the zeros that :: stands for }
     if I = Parsed.Contraction then
       for J := 1 to Gap do
       begin
@@ -156,7 +176,9 @@ begin
     if I < Parsed.NumHex then
     begin
       Number := 0;
+      { four bits for each digit; there are at most four }
       for K := Parsed.Hex[I].Start to Parsed.Hex[I].EndPos - 1 do Number := Number shl 4 or HexDigitToInt(Trimmed[K]);
+      { in the order of the net, the high byte first }
       Address[Cur] := Number shr 8;
       Address[Cur + 1] := Number and 255;
       Inc(Cur, 2);
@@ -176,6 +198,7 @@ function DoCanonicalizeIPv4Address(const Host: TView; var Output: TCanonOutput; 
 begin
   HostInfo.Family := IPv4AddressToNumber(Host, @HostInfo.Address, HostInfo.NumIpv4Components);
   Result := HostInfo.Family <> TFamily.NEUTRAL;
+  { a name, or broken: nothing is written }
   if HostInfo.Family <> TFamily.IPV4 then Exit;
   HostInfo.OutHost.Start := Output.Length;
   AppendIPv4Address(@HostInfo.Address, Output);
@@ -204,6 +227,7 @@ end;
 procedure CanonicalizeIPAddress(const Host: TView; var Output: TCanonOutput; var HostInfo: TCanonHostInfo);
 begin
   HostInfo.Reset;
+  { IPv4 first, as it knows a name when it sees one }
   if not DoCanonicalizeIPv4Address(Host, Output, HostInfo) then CanonicalizeIPv6Address(Host, Output, HostInfo);
 end;
 

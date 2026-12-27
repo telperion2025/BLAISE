@@ -40,7 +40,9 @@ type
     not the same as an empty one: http://host/? has an empty query }
   TComponent = record
     Start, Len: LongInt;
+    { the same part, seen from a text that has Offset more characters in front }
     procedure OffsetBy(Offset: SizeInt);
+    { the place behind the last character }
     function EndPos: LongInt; inline;
     function IsValid: Boolean; inline;
     { empty or not there }
@@ -56,6 +58,8 @@ type
     function MaybeAsViewOn(const Source: TStringView16): TStringView16; overload;
   end;
 
+  { in the order in which they stand in an address: CountCharactersBefore
+    compares them }
   TComponentType = (SCHEME, USERNAME, PASSWORD, HOST, PORT, PATH, QUERY, REF);
 
   { The parts of an address, without what is between them: neither the colon
@@ -81,22 +85,28 @@ type
     function GetContent: TComponent;
     { the address inside of a filesystem: one }
     function HasInnerParsed: Boolean; inline;
+    { only if HasInnerParsed }
     function InnerParsed: TParsed;
     procedure SetInnerParsed(const Inner: TParsed);
     procedure ClearInnerParsed;
   end;
 
 const
+  { there is no port, or it is empty }
   PORT_UNSPECIFIED = -1;
+  { there is one, but it is no number, or one that is too big }
   PORT_INVALID = -2;
 
 function Component: TComponent; overload; inline;
 function Component(Start, Len: LongInt): TComponent; overload; inline;
+{ from Start up to, but not including, EndPos }
 function MakeRange(Start, EndPos: SizeInt): TComponent;
 
 { does it end the part with the host? }
 function IsAuthorityTerminator(Ch: WideChar; ParserMode: TParserMode): Boolean;
 
+{ The same functions are declared for both kinds of character: the macros say
+  what TView and CHAR stand for while the file is read }
 {$define INTERFACE_PART}
 {$define TView := TStringView}{$define CHAR := AnsiChar}
 {$I url.url_parse.inc}
@@ -188,6 +198,8 @@ end;
 
 class operator TParsed.Initialize(var A: TParsed);
 begin
+  { the memory of the new record holds anything at all: to give nil to FInner in
+    the normal way would free what is there }
   Pointer(A.FInner) := nil;
   A.Clear;
 end;
@@ -234,11 +246,13 @@ end;
 
 function TParsed.Length: LongInt;
 begin
+  { a ref is always the last part, so its end is the end of everything }
   if Ref.IsValid then Result := Ref.EndPos else Result := CountCharactersBefore(TComponentType.REF, False);
 end;
 
 function TParsed.CountCharactersBefore(What: TComponentType; IncludeDelimiter: Boolean): LongInt;
 begin
+  { nothing is before the scheme, whatever else is there }
   if What = TComponentType.SCHEME then Exit(Scheme.Start);
   { Result is behind the last part that is there }
   Result := 0;
@@ -258,6 +272,8 @@ begin
     if What <= TComponentType.HOST then Exit(Host.Start);
     Result := Host.EndPos;
   end;
+  { from here on the delimiter is in front of the part and may be asked for with
+    it }
   if Port.IsValid then
   begin
     if (What < TComponentType.PORT) or ((What = TComponentType.PORT) and IncludeDelimiter) then Exit(Port.Start - 1);
@@ -275,6 +291,7 @@ begin
     if What = TComponentType.QUERY then Exit(Query.Start);
     Result := Query.EndPos;
   end;
+  { the ref is the last one, so What cannot be behind it }
   if Ref.IsValid then
     if (What = TComponentType.REF) and not IncludeDelimiter then Result := Ref.Start
     else Result := Ref.Start - 1;
@@ -283,6 +300,7 @@ end;
 function TParsed.GetContent: TComponent;
 var First, Len: LongInt;
 begin
+  { which is the first place behind the colon, also when there is no user }
   First := CountCharactersBefore(TComponentType.USERNAME, False);
   Len := Length - First;
   { one that is empty is as good as none }

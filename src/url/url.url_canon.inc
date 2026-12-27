@@ -28,15 +28,18 @@
     no Data stays as it is; one with a source, but without a component, is
     taken away. The texts must stay for as long as this does }
   TRepl = record
+    { the texts, each of which may be another one }
     Sources: record
       Scheme, Username, Password, Host, Port, Path, Query, Ref: TView;
     end;
+    { and where in its text each part is }
     Components: TParsed;
     class operator Initialize(var A: TRepl);
     { all parts of an address }
     constructor Create(const Spec: TView; const Parsed: TParsed);
     procedure SetScheme(const S: TView; const Comp: TComponent);
     procedure SetSchemeStr(const S: TView);
+    { as if it had never been set }
     procedure SetSchemeUnchanged;
     function MaybeScheme: TView;
     function IsSchemeOverridden: Boolean;

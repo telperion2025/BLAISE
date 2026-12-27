@@ -41,6 +41,8 @@ begin
   Result := GetStandardSchemeType(Scheme, Unused);
 end;
 
+{ schemes that are kept as one path without a look at it, though they are not
+  registered }
 function IsOpaqueNonSpecial(const Spec: TView; const Scheme: TComponent): Boolean; overload;
 var S: RawByteString;
 begin
@@ -53,6 +55,7 @@ end;
 function FindAndCompareScheme(const Str: TView; const Compare: RawByteString; out FoundScheme: TComponent): Boolean;
 var Buffer: TCanon; Spec: TView; Unused: Boolean;
 begin
+  { as an address would have it: new lines and tabs do not count }
   Unused := False;
   Spec := RemoveUrlWhitespace(Str, Buffer, Unused);
   if not ExtractScheme(Spec, FoundScheme) then
@@ -73,9 +76,11 @@ function DoCanonicalize(Spec: TView; TrimPathEnd, RemoveWhitespace: Boolean; Con
   var Output: TCanonOutput; var OutputParsed: TParsed): Boolean; overload;
 var Buffer: TCanon; First, EndPos: SizeInt; Scheme: TComponent; SchemeType: TSchemeType; Dangling: Boolean;
 begin
+  { spaces at both ends never count }
   TrimUrl(Spec, First, EndPos, TrimPathEnd);
   Spec := Spec.Substr(First, EndPos - First);
   Output.ReserveSizeIfNeeded(Spec.Len);
+  { not done again for what has been through here already }
   if RemoveWhitespace then
   begin
     Dangling := OutputParsed.PotentiallyDanglingMarkup;
@@ -87,7 +92,9 @@ begin
   if DoesBeginUncPath(Spec, 0, False) or DoesBeginWindowsDriveSpec(Spec, 0) then
     Exit(CanonicalizeFileUrl(Spec, ParseFileUrl(Spec), Converter, Output, OutputParsed));
   {$endif}
+  { without a colon there is no address: a base would be needed }
   if not ExtractScheme(Spec, Scheme) then Exit(False);
+  { each kind has its own rules, and its own way to be read }
   if CompareSchemeComponent(Spec, Scheme, kFileScheme) then
     Result := CanonicalizeFileUrl(Spec, ParseFileUrl(Spec), Converter, Output, OutputParsed)
   else if CompareSchemeComponent(Spec, Scheme, kFileSystemScheme) then
@@ -115,11 +122,13 @@ begin
   Dangling := OutputParsed.PotentiallyDanglingMarkup;
   Rel := RemoveUrlWhitespace(Relative, Buffer, Dangling);
   OutputParsed.PotentiallyDanglingMarkup := Dangling;
+  { two slashes behind the scheme of the base mean that a host is there }
   Slashes := 0;
   if (BaseSpec.Data <> nil) and BaseParsed.Scheme.IsNonempty then
     Slashes := CountConsecutiveSlashesOrBackslashes(BaseSpec, BaseParsed.Scheme.EndPos + 1);
   IsAuthorityBased := Slashes > 1;
   HasSlash := Slashes > 0;
+  { has the base a path with parts that .. could go back over? }
   IsHierarchical := BaseParsed.Scheme.IsNonempty and not BaseParsed.HasOpaquePath;
   if not IsRelativeUrl(BaseSpec, BaseParsed, Rel, HasSlash or IsHierarchical, IsRelative, RelativeComponent) then Exit(False);
   if IsRelative and IsAuthorityBased and not IsHierarchical then
@@ -128,6 +137,7 @@ begin
     Authority := ParseStandardUrl(BaseSpec);
     if Authority.Host.IsNonempty then
     begin
+      { the result need not be canonical: so it goes through that once more }
       Result := ResolveRelativeUrl(BaseSpec, Authority, False, Rel, RelativeComponent, Converter, Temporary, OutputParsed);
       DoCanonicalize(Temporary.View, True, True, Converter, Output, OutputParsed);
       Exit;
@@ -152,15 +162,18 @@ begin
     { With another scheme everything may be read in another way: so that is
       done first, and then the rest }
     CanonicalizeScheme(Replacements.MaybeScheme, SchemeReplaced, Unused);
+    { the new scheme, and behind it everything after the colon of the old one }
     if Parsed.Scheme.IsValid then AfterColon := Parsed.Scheme.EndPos + 1 else AfterColon := 1;
     if Spec.Len > AfterColon then SchemeReplaced.Append(Spec.Substr(AfterColon));
     { whether that is right shows below }
     DoCanonicalize(SchemeReplaced.View, True, True, Converter, Recanonicalized, RecanonicalizedParsed);
+    { the scheme is done, and the other parts are still to do }
     WithoutScheme := Replacements;
     WithoutScheme.SetSchemeUnchanged;
     if Parsed.PotentiallyDanglingMarkup then OutParsed.PotentiallyDanglingMarkup := True;
     Exit(ReplaceComponents(Recanonicalized.View, RecanonicalizedParsed, WithoutScheme, Converter, Output, OutParsed));
   end;
+  { the same scheme as before: the same kinds as in DoCanonicalize }
   Output.ReserveSizeIfNeeded(Spec.Len);
   if CompareSchemeComponent(Spec, Parsed.Scheme, kFileScheme) then
     Result := ReplaceFileUrl(Spec, Parsed, Replacements, Converter, Output, OutParsed)

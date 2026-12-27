@@ -11,6 +11,7 @@ begin
   NewParsed.Password.Reset;
   NewParsed.Host.Reset;
   NewParsed.Port.Reset;
+  { any of these needs the two slashes }
   if Parsed.Username.IsValid or Parsed.Password.IsValid or Parsed.Host.IsValid or Parsed.Port.IsValid then
   begin
     if Parsed.Scheme.IsValid then Output.Append(SV('//'));
@@ -19,10 +20,12 @@ begin
       Result := CanonicalizeUserInfo(Source.MaybeUsername, Source.MaybePassword, Output, NewParsed.Username, NewParsed.Password) and Result;
     if Parsed.Host.IsValid then
       Result := CanonicalizeNonSpecialHost(Source.SpecUntilHostOrEmpty, Parsed.Host, Output, NewParsed.Host) and Result
+    { a user or a port without a host is not right }
     else Result := False;
     if Parsed.Host.IsNonempty then
       Result := CanonicalizePort(Source.MaybePort, PORT_UNSPECIFIED, Output, NewParsed.Port) and Result;
   end;
+  { foo://host may do without a path, while http may not }
   if not Parsed.Path.IsValid then NewParsed.Path.Reset
   else if not Parsed.Host.IsValid and Parsed.Path.IsEmpty then
   begin
