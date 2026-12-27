@@ -22,6 +22,7 @@ interface
 uses blink.heap, blink.atomic_string, blink.layout_unit, blink.math_functions;
 
 type
+  { what a length can be }
   TLengthType = (
     kAuto, kPercent, kFixed, kMinContent, kMaxContent, kMinIntrinsic, kStretch, kFitContent, kCalculated, kFlex,
     { only for max-width, max-height and contain-intrinsic-size }
@@ -31,16 +32,22 @@ type
     { only for the insets of what is drawn in gaps }
     kOverlapJoin);
 
+  { a width cannot be below 0, but a margin can }
   TLengthValueRange = (kAll, kNonNegative);
 
+  { the parts of a color, which a calculation within a color can name }
   TColorChannelKeyword = (kA, kB, kC, kG, kH, kL, kR, kS, kW, kX, kY, kZ, kAlpha);
 
+  { most calculations come down to these two: calc(100% - 20px) }
   TPixelsAndPercent = record
     Pixels, Percent: Single;
+    { whether the text had them at all, since 0% is not the same as no
+      percentage }
     HasExplicitPixels, HasExplicitPercent: Boolean;
     class function Create(APixels: Single): TPixelsAndPercent; overload; static;
     class function Create(APixels, APercent: Single; AHasPixels, AHasPercent: Boolean): TPixelsAndPercent; overload;
       static;
+    { percent and pixels are added apart from each other }
     class operator Add(const A, B: TPixelsAndPercent): TPixelsAndPercent;
     class operator Subtract(const A, B: TPixelsAndPercent): TPixelsAndPercent;
     class operator Multiply(const A: TPixelsAndPercent; Factor: Single): TPixelsAndPercent;
@@ -50,6 +57,7 @@ type
 
   TLength = record
   private
+    { the number, of pixels or percent }
     FValue: Single;
     FType: TLengthType;
     FQuirk: Boolean;
@@ -91,6 +99,7 @@ type
     function IsPercent: Boolean; inline;
     function IsOverlapJoin: Boolean; inline;
     function IsFlex: Boolean; inline;
+    { the size of the box around may matter }
     function MayHavePercentDependence: Boolean; inline;
     function CanConvertToCalculation: Boolean; inline;
     { these look into calculations too }
@@ -109,6 +118,7 @@ type
     function Blend(const From: TLength; Progress: Double; Range: TLengthValueRange): TLength;
     function SubtractFromOneHundredPercent: TLength;
     function Add(const Other: TLength): TLength;
+    { the zoom of the page changes pixels, but no percentages }
     function Zoom(Factor: Double): TLength;
     function Multiplied(MaxValue: Single; Factor: Double): TLength;
     function ToString: UnicodeString;
@@ -122,9 +132,12 @@ type
   TCalcSizeKeywordBehavior = (kAsSpecified, kAsAuto);
   TIntrinsicLengthEvaluator = function(const Length: TLength): TLayoutUnit is nested;
 
+  { what a calculation needs to know besides the size around }
   TEvaluationInput = record
+    { the size that calc-size() begins with }
     HasSizeKeywordBasis: Boolean;
     SizeKeywordBasis: Single;
+    { finds out how large auto, min-content and others are for this box }
     IntrinsicEvaluator: TIntrinsicLengthEvaluator;
     CalcSizeKeywordBehavior: TCalcSizeKeywordBehavior;
     { without them all channels are 0 }
@@ -135,10 +148,12 @@ type
   { A part of a calculation. It never changes }
   TCalculationExpressionNode = class(TGarbageCollected)
   protected
+    { set once at the beginning, as these are asked very often }
     FHasContentOrIntrinsic, FHasAuto, FHasPercent, FHasStretch, FHasColorChannelKeyword: Boolean;
   public
     { 100% is MaxValue }
     function Evaluate(MaxValue: Single; const Input: TEvaluationInput): Single; overload; virtual; abstract;
+    { the same without anything else to be known }
     function Evaluate(MaxValue: Single): Single; overload;
     function EvaluatesToNumber: Boolean; virtual;
     { are they the same calculation? }
@@ -158,6 +173,7 @@ type
 
   TCalculationExpressionNodes = array of TCalculationExpressionNode;
 
+  { a number without a unit }
   TCalculationExpressionNumberNode = class(TCalculationExpressionNode)
   private
     FValue: Single;
@@ -169,6 +185,7 @@ type
     property Value: Single read FValue;
   end;
 
+  { a word that means something only to others }
   TCalculationExpressionIdentifierNode = class(TCalculationExpressionNode)
   private
     FIdentifier: TAtomicString;
@@ -220,6 +237,7 @@ type
     property Value: TPixelsAndPercent read FValue;
   end;
 
+  { a function or an operator, with what it works on }
   TCalculationExpressionOperationNode = class(TCalculationExpressionNode)
   private
     FChildren: TCalculationExpressionNodes;
@@ -293,6 +311,7 @@ uses Math, blink.string_functions;
 
 function NoEvaluationInput: TEvaluationInput;
 begin
+  { all False, 0 and nil }
   Result := Default(TEvaluationInput);
 end;
 
@@ -304,6 +323,7 @@ end;
 function BlendFloats(From, Target: Single; Progress: Double): Single;
 var Distance: Single;
 begin
+  { this way it is the same as C++ does it, to the last bit }
   Distance := Target - From;
   Result := From + Distance * Progress;
 end;
@@ -326,6 +346,7 @@ end;
 
 class operator TPixelsAndPercent.Add(const A, B: TPixelsAndPercent): TPixelsAndPercent;
 begin
+  { it has percent if one of them has }
   Result := Create(A.Pixels + B.Pixels, A.Percent + B.Percent, A.HasExplicitPixels or B.HasExplicitPixels,
     A.HasExplicitPercent or B.HasExplicitPercent);
 end;
@@ -345,6 +366,7 @@ end;
 
 class function TLength.Create(AType: TLengthType): TLength;
 begin
+  { those need a calculation with them }
   Assert(AType <> TLengthType.kCalculated);
   Result.FValue := 0;
   Result.FType := AType;
@@ -385,6 +407,7 @@ class operator TLength.Equal(const A, B: TLength): Boolean;
 begin
   if (A.FType <> B.FType) or (A.FQuirk <> B.FQuirk) then Result := False
   else if A.FType = TLengthType.kCalculated then
+    { two calculations may be the same though they were made twice }
     Result := (A.FCalculation = B.FCalculation) or A.FCalculation.SameAs(B.FCalculation)
   else Result := A.FValue = B.FValue;
 end;
@@ -396,11 +419,13 @@ end;
 
 procedure TLength.Trace(Visitor: TVisitor);
 begin
+  { the collector must see it }
   Visitor.Trace(FCalculation);
 end;
 
 function TLength.GetFloatValue: Single;
 begin
+  { those two have no number }
   Assert(not IsNone and not IsCalculated);
   Result := FValue;
 end;
@@ -427,6 +452,7 @@ function TLength.GetPixelsAndPercent: TPixelsAndPercent;
 begin
   case FType of
     TLengthType.kFixed: Result := TPixelsAndPercent.Create(FValue);
+    { only percent, which is why 0 pixels do not count as given }
     TLengthType.kPercent: Result := TPixelsAndPercent.Create(0, FValue, False, True);
     else Result := GetCalculationValue.GetPixelsAndPercent;
   end;
@@ -441,6 +467,7 @@ end;
 function TLength.AsCalculationValue: TCalculationValue;
 begin
   if IsCalculated then Result := FCalculation
+  { nothing is lost by it }
   else Result := TCalculationValue.Create(GetPixelsAndPercent, TLengthValueRange.kAll);
 end;
 
@@ -520,6 +547,7 @@ begin
   Result := FType in [TLengthType.kFixed, TLengthType.kPercent, TLengthType.kCalculated];
 end;
 
+{ all of these ask the calculation, if there is one }
 function TLength.HasAuto: Boolean;
 begin
   if IsCalculated then Result := FCalculation.HasAuto else Result := IsAuto;
@@ -576,12 +604,16 @@ end;
 
 function TLength.Blend(const From: TLength; Progress: Double; Range: TLengthValueRange): TLength;
 begin
+  { a word such as auto cannot be blended }
   Assert(CanConvertToCalculation and From.CanConvertToCalculation);
+  { at the ends there is nothing to calculate }
   if Progress = 0 then Result := From
   else if Progress = 1 then Result := Self
   else if From.IsCalculated or IsCalculated then Result := BlendMixedTypes(From, Progress, Range)
+  { pixels and percent become a calculation }
   else if not From.IsZero and not IsZero and (From.FType <> FType) then
     Result := BlendMixedTypes(From, Progress, Range)
+  { both 0, so nothing changes }
   else if From.IsZero and IsZero then Result := Self
   else Result := BlendSameTypes(From, Progress, Range);
 end;
@@ -596,14 +628,17 @@ var
   ResultType: TLengthType;
   Blended: Single;
 begin
+  { 0px takes the unit of the other one }
   if IsZero then ResultType := From.FType else ResultType := FType;
   Blended := BlendFloats(From.GetFloatValue, GetFloatValue, Progress);
+  { an animation can overshoot }
   if (Range = TLengthValueRange.kNonNegative) and (Blended < 0) then Blended := 0;
   Result := Create(Blended, ResultType);
 end;
 
 function TLength.SubtractFromOneHundredPercent: TLength;
 begin
+  { for positions that count from the other side }
   if IsPercent then Result := FromPercent(Single(100.0) - FValue)
   else Result := Create(AsCalculationValue.SubtractFromOneHundredPercent);
 end;
@@ -611,6 +646,7 @@ end;
 function TLength.Add(const Other: TLength): TLength;
 begin
   Assert(CanConvertToCalculation);
+  { the same unit: simply add }
   if IsFixed and Other.IsFixed or IsPercent and Other.IsPercent then Result := Create(FValue + Other.FValue, FType)
   else Result := Create(AsCalculationValue.Add(Other.AsCalculationValue));
 end;
@@ -624,6 +660,7 @@ begin
   end;
 end;
 
+{ for text-size-adjust and the like: a calculation is worked out first }
 function TLength.Multiplied(MaxValue: Single; Factor: Double): TLength;
 begin
   if IsCalculated then Result := FromPixels(FCalculation.NonNanEvaluate(MaxValue, NoEvaluationInput))
@@ -649,6 +686,7 @@ begin
   Result := Evaluate(MaxValue, NoEvaluationInput);
 end;
 
+{ what a node is made of. Most have none of it }
 function TCalculationExpressionNode.EvaluatesToNumber: Boolean;
 begin
   Result := False;
@@ -664,6 +702,7 @@ begin
   Result := FHasAuto or FHasContentOrIntrinsic;
 end;
 
+{ stretch depends on the size around as percent do }
 function TCalculationExpressionNode.HasPercentOrStretch: Boolean;
 begin
   Result := FHasPercent or FHasStretch;
@@ -692,6 +731,7 @@ begin
   FValue := AValue;
 end;
 
+{ a number does not depend on anything }
 function TCalculationExpressionNumberNode.Evaluate(MaxValue: Single; const Input: TEvaluationInput): Single;
 begin
   Result := FValue;
@@ -704,6 +744,7 @@ end;
 
 function TCalculationExpressionNumberNode.SameAs(Other: TCalculationExpressionNode): Boolean;
 begin
+  { 0 and -0 differ, since 1 / 0 does }
   Result := (Other is TCalculationExpressionNumberNode) and
     EqualsPreservingZeroSign(FValue, TCalculationExpressionNumberNode(Other).FValue);
 end;
@@ -718,6 +759,7 @@ end;
 
 function TCalculationExpressionIdentifierNode.Evaluate(MaxValue: Single; const Input: TEvaluationInput): Single;
 begin
+  { nobody asks for it }
   Result := 0;
 end;
 
@@ -734,6 +776,7 @@ begin
   inherited Create;
   FKeyword := Keyword;
   case Keyword of
+    { size and any say nothing about what the box contains }
     TSizingKeyword.kSize, TSizingKeyword.kAny: ;
     TSizingKeyword.kAuto: FHasAuto := True;
     TSizingKeyword.kStretch, TSizingKeyword.kWebkitFillAvailable: FHasStretch := True;
@@ -742,6 +785,7 @@ begin
 end;
 
 function TCalculationExpressionSizingKeywordNode.Evaluate(MaxValue: Single; const Input: TEvaluationInput): Single;
+{ the kinds of lengths that the evaluator is asked for }
 const
   Types: array[TSizingKeyword] of TLengthType = (TLengthType.kFixed, TLengthType.kFixed, TLengthType.kAuto,
     TLengthType.kContent, TLengthType.kMinContent, TLengthType.kMinContent, TLengthType.kMaxContent,
@@ -752,11 +796,13 @@ begin
   if FKeyword = TSizingKeyword.kSize then
   begin
     Assert(Input.HasSizeKeywordBasis);
+    { the first argument of calc-size, which was worked out before }
     Exit(Input.SizeKeywordBasis);
   end;
   { without an evaluator it is only asked whether percent matter }
   if (FKeyword = TSizingKeyword.kAny) or not Assigned(Input.IntrinsicEvaluator) then Exit(0);
   IntrinsicType := Types[FKeyword];
+  { for some boxes these behave as auto }
   if (Input.CalcSizeKeywordBehavior = TCalcSizeKeywordBehavior.kAsAuto) and
     (IntrinsicType in [TLengthType.kContent, TLengthType.kFitContent, TLengthType.kStretch]) then
     IntrinsicType := TLengthType.kAuto;
@@ -796,6 +842,7 @@ end;
 function TCalculationExpressionColorChannelKeywordNode.Evaluate(MaxValue: Single;
   const Input: TEvaluationInput): Single;
 begin
+  { all channels were given by the one who makes the color }
   if Input.HasColorChannels then Result := Input.ColorChannels[FChannel] else Result := 0;
 end;
 
@@ -821,6 +868,8 @@ end;
 
 function TCalculationExpressionPixelsAndPercentNode.Evaluate(MaxValue: Single; const Input: TEvaluationInput): Single;
 begin
+  { in this order, and with a Single at each step, so that it is rounded as in
+    Chromium }
   Result := FValue.Percent / Single(100.0);
   Result := Result * MaxValue;
   Result := FValue.Pixels + Result;
@@ -836,6 +885,7 @@ end;
 function TCalculationExpressionPixelsAndPercentNode.Zoom(Factor: Double): TCalculationExpressionNode;
 begin
   Result := TCalculationExpressionPixelsAndPercentNode.Create(TPixelsAndPercent.Create(FValue.Pixels * Factor,
+    { percent of a zoomed box are zoomed with it }
     FValue.Percent, FValue.HasExplicitPixels, FValue.HasExplicitPercent));
 end;
 
@@ -857,6 +907,7 @@ begin
     FHasStretch := Children[0].FHasStretch;
   end
   else
+    { what is in one of them is in all of it }
     for Child in Children do
     begin
       FHasPercent := FHasPercent or Child.FHasPercent;
@@ -871,6 +922,7 @@ begin
   for Child in FChildren do Visitor.Trace(Child);
 end;
 
+{ the values of the children }
 type TOperands = array of Single;
 
 { the pixels of all, if none has percent }
@@ -885,6 +937,7 @@ begin
   begin
     if not (Children[I] is TCalculationExpressionPixelsAndPercentNode) then Exit(False);
     Value := TCalculationExpressionPixelsAndPercentNode(Children[I]).FValue;
+    { a percentage is not known yet, so it cannot be worked out now }
     if Value.Percent <> 0 then Exit(False);
     Pixels[I] := Value.Pixels;
   end;
@@ -893,16 +946,19 @@ end;
 
 function LogOf(const A: TOperands): Single;
 begin
+  { with a base there are two }
   if Length(A) = 2 then Result := Single(StdLog2(A[0])) / Single(StdLog2(A[1])) else Result := StdLog(A[0]);
 end;
 
 function HypotOf(const A: TOperands): Single;
 var Operand: Single;
+{ step by step, for any number of them }
 begin
   Result := 0;
   for Operand in A do Result := StdHypot(Result, Operand);
 end;
 
+{ where a value lies between two others, from 0 to 1 }
 function ProgressOf(const A: TOperands): Single;
 var Above, Below: Single;
 begin
@@ -913,9 +969,12 @@ begin
   else if Result > 1 then Result := 1;
 end;
 
+{ most calculations need no tree, since all parts are known when the style is
+  read }
 class function TCalculationExpressionOperationNode.CreateSimplified(const Children: TCalculationExpressionNodes;
   Op: TCalculationOperator): TCalculationExpressionNode;
 
+  { the names of these say what they make or ask }
   function FromPixels(Value: Single): TCalculationExpressionNode;
   begin
     Result := TCalculationExpressionPixelsAndPercentNode.Create(TPixelsAndPercent.Create(Value));
@@ -951,6 +1010,8 @@ var
   Value: Single;
   I: SizeInt;
 begin
+  { only if all children are of the right kind. Otherwise it falls through to
+    the tree at the end }
   case Op of
     TCalculationOperator.kAdd:
       if IsBoth(0) and IsBoth(1) then
@@ -959,15 +1020,18 @@ begin
       if IsBoth(0) and IsBoth(1) then
         Exit(TCalculationExpressionPixelsAndPercentNode.Create(Both(0) - Both(1)));
     TCalculationOperator.kMultiply:
+      { the number may come first or second }
       if IsNumber(0) and IsBoth(1) then
         Exit(TCalculationExpressionPixelsAndPercentNode.Create(Both(1) * Number(0)))
       else if IsBoth(0) and IsNumber(1) then
         Exit(TCalculationExpressionPixelsAndPercentNode.Create(Both(0) * Number(1)));
     TCalculationOperator.kInvert:
+      { a division is a multiplication with this }
       if IsNumber(0) then Exit(FromNumber(1 / Double(Number(0))));
     TCalculationOperator.kMin, TCalculationOperator.kMax:
       if AllPixels(Children, Pixels) then
       begin
+        { of all arguments }
         Value := Pixels[0];
         for I := 1 to High(Pixels) do
           if Op = TCalculationOperator.kMin then Value := StdMin(Value, Pixels[I])
@@ -975,6 +1039,7 @@ begin
         Exit(FromPixels(Value));
       end;
     TCalculationOperator.kClamp:
+      { clamp(min, value, max): the lower limit wins }
       if AllPixels(Children, Pixels) then Exit(FromPixels(StdMax(Pixels[0], StdMin(Pixels[1], Pixels[2]))));
     TCalculationOperator.kRoundNearest..TCalculationOperator.kRem:
       if AllPixels(Children, Pixels) then
@@ -1001,6 +1066,7 @@ begin
       if AllPixels(Children, Pixels) then
         Exit(FromPixels(EvaluateTrigonometricFunction(Op, Pixels[0], Pixels[1])));
   end;
+  { not known yet: it stays an operation }
   Result := TCalculationExpressionOperationNode.Create(Children, Op);
 end;
 
@@ -1010,6 +1076,8 @@ var
   WithSize: TEvaluationInput;
   I: SizeInt;
 begin
+  { calc-size(auto, size + 10px): first the basis, and then the calculation with
+    it }
   if FOperator = TCalculationOperator.kCalcSize then
   begin
     WithSize := Input;
@@ -1020,8 +1088,10 @@ begin
     Exit(FChildren[1].Evaluate(MaxValue, WithSize));
   end;
 
+  { all others need the values of all their children first }
   Values := nil;
   SetLength(Values, Length(FChildren));
+  { a value that depends on nothing comes out the same each time }
   for I := 0 to High(FChildren) do Values[I] := FChildren[I].Evaluate(MaxValue, Input);
   Result := Values[0];
   case FOperator of
@@ -1047,6 +1117,7 @@ begin
     TCalculationOperator.kPow: Result := StdPow(Values[0], Values[1]);
     TCalculationOperator.kSin, TCalculationOperator.kCos, TCalculationOperator.kTan:
       begin
+        { a number means radians, and an angle is in degrees already }
         if FChildren[0].EvaluatesToNumber then Values[0] := Rad2deg(Values[0]);
         Result := EvaluateTrigonometricFunction(FOperator, Values[0]);
       end;
@@ -1054,11 +1125,13 @@ begin
       Result := EvaluateTrigonometricFunction(FOperator, Values[0]);
     TCalculationOperator.kAtan2: Result := EvaluateTrigonometricFunction(FOperator, Values[0], Values[1]);
     TCalculationOperator.kRandom:
+      { with a step there is one argument more }
       if Length(Values) = 4 then Result := ComputeCSSRandomValue(Values[0], Values[1], Values[2], True, Values[3])
       else Result := ComputeCSSRandomValue(Values[0], Values[1], Values[2]);
   end;
 end;
 
+{ whether the result has no unit }
 function TCalculationExpressionOperationNode.EvaluatesToNumber: Boolean;
 begin
   case FOperator of
@@ -1069,6 +1142,7 @@ begin
     TCalculationOperator.kCalcSize, TCalculationOperator.kAsin, TCalculationOperator.kAcos,
     TCalculationOperator.kAtan, TCalculationOperator.kAtan2:
       Result := False;
+    { a length times a number is a length }
     TCalculationOperator.kMultiply: Result := FChildren[0].EvaluatesToNumber and FChildren[1].EvaluatesToNumber;
     { the first says which random number it is }
     TCalculationOperator.kRandom: Result := FChildren[1].EvaluatesToNumber;
@@ -1090,6 +1164,7 @@ begin
   Result := True;
 end;
 
+{ the leaves are zoomed, and with them all of it }
 function TCalculationExpressionOperationNode.Zoom(Factor: Double): TCalculationExpressionNode;
 var
   Zoomed: TCalculationExpressionNodes;
@@ -1103,6 +1178,7 @@ end;
 
 function TCalculationExpressionOperationNode.HasMinContent: Boolean;
 begin
+  { only calc-size may have such words }
   Result := (FOperator = TCalculationOperator.kCalcSize) and FChildren[0].HasMinContent;
 end;
 
@@ -1135,6 +1211,7 @@ end;
 class function TCalculationValue.CreateSimplified(Expression: TCalculationExpressionNode;
   Range: TLengthValueRange): TCalculationValue;
 begin
+  { only pixels and percent, so no tree is needed }
   if Expression is TCalculationExpressionPixelsAndPercentNode then
     Result := TCalculationValue.Create(TCalculationExpressionPixelsAndPercentNode(Expression).Value, Range)
   else Result := TCalculationValue.CreateExpression(Expression, Range);
@@ -1151,11 +1228,14 @@ begin
   if FExpression <> nil then Result := FExpression.Evaluate(MaxValue, Input)
   else
   begin
+    { the usual case, without a tree }
     Result := FValue.Percent / Single(100.0);
     Result := Result * MaxValue;
     Result := FValue.Pixels + Result;
   end;
+  { never infinite }
   Result := ClampToFloat(Result);
+  { only the result is limited, not what comes before it }
   if FIsNonNegative and (Result < 0) then Result := 0;
 end;
 
@@ -1167,11 +1247,13 @@ end;
 function TCalculationValue.NonNanEvaluate(MaxValue: Single; const Input: TEvaluationInput): Single;
 begin
   Result := Evaluate(MaxValue, Input);
+  { 0 / 0 must not get into the layout }
   if IsNan(Result) then Result := 0;
 end;
 
 function TCalculationValue.SameAs(Other: TCalculationValue): Boolean;
 begin
+  { both have either a tree or the two numbers }
   Result := EqualsPreservingZeroSign(FValue.Pixels, Other.FValue.Pixels) and
     EqualsPreservingZeroSign(FValue.Percent, Other.FValue.Percent) and (FIsNonNegative = Other.FIsNonNegative) and
     ((FExpression = Other.FExpression) or
@@ -1235,6 +1317,7 @@ end;
 
 function TCalculationValue.HasOnlyFixedAndPercent: Boolean;
 begin
+  { no words in it }
   Result := not IsExpression or not (FExpression.HasAutoOrContentOrIntrinsicSize or FExpression.HasStretch);
 end;
 
@@ -1246,6 +1329,7 @@ end;
 
 function TCalculationValue.GetOrCreateExpression: TCalculationExpressionNode;
 begin
+  { for calculations with others, a leaf is made of the two numbers }
   if IsExpression then Result := FExpression
   else Result := TCalculationExpressionPixelsAndPercentNode.Create(FValue);
 end;
@@ -1253,6 +1337,7 @@ end;
 function TCalculationValue.Blend(From: TCalculationValue; Progress: Double; Range: TLengthValueRange):
   TCalculationValue;
 
+  { a part of the way from one to the other }
   function Part(Value: TCalculationValue; Factor: Double): TCalculationExpressionNode;
   begin
     Result := TCalculationExpressionOperationNode.CreateSimplified([Value.GetOrCreateExpression,
@@ -1261,6 +1346,7 @@ function TCalculationValue.Blend(From: TCalculationValue; Progress: Double; Rang
 
 var A, B: TPixelsAndPercent;
 begin
+  { both are simple, so the numbers are blended }
   if not IsExpression and not From.IsExpression then
   begin
     A := From.FValue;
@@ -1269,6 +1355,7 @@ begin
       BlendFloats(A.Percent, B.Percent, Progress), A.HasExplicitPixels or B.HasExplicitPixels,
       A.HasExplicitPercent or B.HasExplicitPercent), Range));
   end;
+  { from * (1 - p) + to * p }
   Result := CreateSimplified(TCalculationExpressionOperationNode.CreateSimplified(
     [Part(From, 1 - Progress), Part(Self, Progress)], TCalculationOperator.kAdd), Range);
 end;
@@ -1276,6 +1363,7 @@ end;
 function TCalculationValue.SubtractFromOneHundredPercent: TCalculationValue;
 begin
   if not IsExpression then
+    { the pixels change their sign, and the percentage is what is left }
     Exit(TCalculationValue.Create(TPixelsAndPercent.Create(-FValue.Pixels, Single(100.0) - FValue.Percent,
       FValue.HasExplicitPixels, True), TLengthValueRange.kAll));
   Result := CreateSimplified(TCalculationExpressionOperationNode.CreateSimplified(
