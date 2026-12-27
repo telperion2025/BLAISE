@@ -17,6 +17,7 @@ uses
   blink.grid_track_collection;
 
 type
+  { where an item is in its area, in one direction }
   TAxisEdge = (kStart, kCenter, kEnd, kFirstBaseline, kLastBaseline);
 
   { of sets or ranges }
@@ -29,6 +30,7 @@ type
   private
     FTracks: array [TGridTrackDirection] of TGridTrackCollection;
     FBaselines: array [TGridTrackDirection] of TGridTrackBaselines;
+    { nil where nothing is known yet }
     function GetTracks(Direction: TGridTrackDirection): TGridTrackCollection;
     function GetBaselines(Direction: TGridTrackDirection): TGridTrackBaselines;
     procedure SetBaselines(Direction: TGridTrackDirection; Value: TGridTrackBaselines);
@@ -42,10 +44,13 @@ type
     { it has tracks of its own in that direction, but not in the other }
     function IsSubgridWithStandaloneAxis(Direction: TGridTrackDirection): Boolean;
     function SizingCollection(Direction: TGridTrackDirection): TGridSizingTrackCollection;
+    { puts it where its own direction says }
     procedure SetTrackCollection(Tracks: TGridTrackCollection);
+    { for a subgrid with only one of them }
     function OnlySubgriddedCollection: TGridTrackCollection;
     function HasIndefiniteSet: Boolean;
     function HasBaselines(Direction: TGridTrackDirection): Boolean;
+    { all sets begin without a baseline }
     procedure ResetBaselines(Direction: TGridTrackDirection; SetCount: LongInt);
     { Min if there is none }
     function BaselineOf(Direction: TGridTrackDirection; Group: TBaselineGroup; SetIndex: LongInt): TLayoutUnit;
@@ -60,18 +65,24 @@ type
   TGridItemAxis = record
     { it is a subgrid without tracks of its own in this direction }
     HasSubgriddedAxis: Boolean;
+    { its size counts for the tracks }
     IsConsideredForSizing: Boolean;
     { it is a subgrid; its items are sized in place of it }
     MustConsiderGridItemsForSizing: Boolean;
+    { the item runs the other way than the grid does }
     IsOppositeDirectionInRootGrid: Boolean;
+    { with safe alignment an item never sticks out at the start }
     IsOverflowSafeSpecified, HasFallbackAlignment: Boolean;
     SpecifiedAlignment, FallbackAlignment: TAxisEdge;
+    { what a size of auto means: fill the area, or be as large as the content }
     AutoBehavior: TAutoSizeBehavior;
+    { where its baseline is measured from, and along which lines }
     BaselineGroup: TBaselineGroup;
     BaselineWritingMode: TWritingMode;
     { of all tracks that it is in }
     SpanProperties: TTrackSpanProperties;
     SetIndices, RangeIndices: TGridItemIndices;
+    { the one that is asked for, unless there is a fallback }
     function Alignment: TAxisEdge;
     function IsOverflowSafe: Boolean;
     function IsBaselineAligned: Boolean;
@@ -79,24 +90,30 @@ type
     function IsLastBaselineSpecified: Boolean;
     { lines go from left to right, as only what is up and down matters }
     function BaselineWritingDirection: TWritingDirectionMode;
+    { the places in the tracks are to be found again }
     procedure ResetIndices;
   end;
   PGridItemAxis = ^TGridItemAxis;
 
   TGridItem = class(TGarbageCollected)
   public
+    { the box, and between which lines it is }
     Box: TLayoutBox;
     Position: TGridArea;
     Axis: array [TGridTrackDirection] of TGridItemAxis;
     { of the grid that it is in, and of the one whose tracks are sized }
     IsParallelWithRootGrid, IsParentSubgrid, IsSubgriddedToParentGrid: Boolean;
+    { a column that depends on the height of a row makes the sizes be worked out twice }
     IsSizingDependentOnBlockSize: Boolean;
+    { of the grid it is in, for a baseline that nothing gives }
     ParentGridFontBaseline: TFontBaseline;
     { the last two: are the items of this one to be sized in place of it, if it is a subgrid? }
     constructor Create(ABox: TLayoutBox; ParentStyle, RootStyle: TComputedStyle; MustConsiderForColumns: Boolean =
       False; MustConsiderForRows: Boolean = False);
     procedure Trace(Visitor: TVisitor); override;
+    { without tracks of its own in at least one direction }
     function IsSubgrid: Boolean;
+    { between which lines it is in that direction }
     function Span(Direction: TGridTrackDirection): TGridSpan;
     function StartLine(Direction: TGridTrackDirection): LongInt;
     function EndLine(Direction: TGridTrackDirection): LongInt;
@@ -114,6 +131,7 @@ type
 
   TGridItems = class(TGarbageCollected)
   private
+    { more room than items, so that adding is cheap }
     FItems: TArray<TGridItem>;
     FCount, FOwnCount: LongInt;
     function GetItem(Index: LongInt): TGridItem;
@@ -134,6 +152,7 @@ type
     Item: TGridItem;
     ParentData: TGridLayoutData;
     ParentWritingMode: TWritingMode;
+    { where the grid runs another way than the one that asks, columns and rows change places }
     constructor Create(AItem: TGridItem; AParentData: TGridLayoutData; AParentWritingMode: TWritingMode);
     class function None: TSubgriddedItem; static;
     function IsSubgrid: Boolean;
@@ -160,6 +179,7 @@ type
     end;
   private
     FNodes: TArray<TNode>;
+  { a node comes before all that are in it }
   public
     procedure Trace(Visitor: TVisitor); override;
   end;
@@ -173,6 +193,7 @@ type
     constructor Create(Tree: TGridLayoutTree; Root: LongInt = 0);
     constructor CreateAt(Tree: TGridLayoutTree; const Place: TGridSubtreePlace);
     procedure Trace(Visitor: TVisitor); override;
+    { the same tree with the same numbers, though maybe another object }
     function IsSame(Other: TConstraintSpaceData): Boolean; override;
     { nil if there is none }
     function FirstChild: TGridLayoutSubtree;
@@ -183,17 +204,20 @@ type
 
   TGridSizingTree = class(TGarbageCollected)
   private type
+    { a grid with its items while sizes are worked out }
     TNode = record
       Items: TGridItems;
       Data: TGridLayoutData;
       SubtreeSize: LongInt;
       WritingMode: TWritingMode;
     end;
+    { which item of which node }
     TItemPlace = record
       ItemIndex, GridIndex: LongInt;
     end;
   private
     FNodes: TArray<TNode>;
+    { from a box to its node, and from an item to where it is }
     FIndexOfGrid: THashMap<TLayoutBox, LongInt>;
     FPlaceOfItem: THashMap<TLayoutBox, TItemPlace>;
   public
@@ -202,11 +226,14 @@ type
     procedure AddGrid(Box: TLayoutBox);
     { after that }
     procedure SetGridData(Box: TLayoutBox; Items: TGridItems; Data: TGridLayoutData);
+    { those of the grid at the top }
     function Items: TGridItems;
     function LayoutData: TGridLayoutData;
+    { makes the tree that goes into the constraint spaces }
     function FinalizeTree: TGridLayoutTree;
   end;
 
+  { a node, and with it all subgrids in it }
   TGridSizingSubtree = record
   private
     FTree: TGridSizingTree;
@@ -217,7 +244,9 @@ type
     function IsNull: Boolean;
     function FirstChild: TGridSizingSubtree;
     function NextSibling: TGridSizingSubtree;
+    { where an item from a subgrid really is }
     function LookupSubgriddedItem(Item: TGridItem): TSubgriddedItem;
+    { for one that is an item of this node }
     function IndexOfSubgrid(Subgrid: TGridItem): LongInt;
     function SubtreeOf(Subgrid: TGridItem): TGridSizingSubtree;
     function Items: TGridItems;
@@ -274,6 +303,7 @@ begin
   Result := TGridLayoutData.Create;
   for Direction := Low(Direction) to High(Direction) do
   begin
+    { tracks are shared, since they do not change any more }
     Result.FTracks[Direction] := FTracks[Direction];
     if FBaselines[Direction] <> nil then
       Result.FBaselines[Direction] := FBaselines[Direction].Copy;
@@ -286,6 +316,7 @@ var
 begin
   for Direction := Low(Direction) to High(Direction) do
   begin
+    { the same object is the usual case }
     if FTracks[Direction] <> Other.FTracks[Direction] then
       if (FTracks[Direction] = nil) or (Other.FTracks[Direction] = nil) or
         not FTracks[Direction].IsSame(Other.FTracks[Direction]) then
@@ -300,6 +331,7 @@ end;
 
 function TGridLayoutData.HasSubgriddedAxis(Direction: TGridTrackDirection): Boolean;
 begin
+  { tracks that are being sized are its own }
   Result := (FTracks[Direction] = nil) or not FTracks[Direction].IsForSizing;
 end;
 
@@ -351,6 +383,7 @@ end;
 function TGridLayoutData.BaselineOf(Direction: TGridTrackDirection; Group: TBaselineGroup; SetIndex: LongInt):
   TLayoutUnit;
 begin
+  { no list, or it is not that long }
   if (FBaselines[Direction] = nil) or (SetIndex >= Length(FBaselines[Direction].Major)) then
     Result := TLayoutUnit.Min
   else if Group = TBaselineGroup.kMajor then
@@ -362,6 +395,7 @@ end;
 procedure TGridLayoutData.AddBaseline(Direction: TGridTrackDirection; Group: TBaselineGroup; SetIndex: LongInt;
   const Value: TLayoutUnit);
 begin
+  { only one that is further from the edge counts }
   if Value <= BaselineOf(Direction, Group, SetIndex) then
     Exit;
   if Group = TBaselineGroup.kMajor then
@@ -415,6 +449,7 @@ end;
 
 function ItemAxisEdge(const ItemMode: TWritingDirectionMode; Side: TPhysicalDirection): TAxisEdge;
 begin
+  { the first side on either axis is a start }
   if (Side = ItemMode.InlineStart) or (Side = ItemMode.BlockStart) then
     Result := TAxisEdge.kStart
   else
@@ -430,6 +465,7 @@ var
   StartSide, EndSide: TLogicalDirection;
   IsStartAuto, IsEndAuto: Boolean;
 
+  { self-start and self-end go by the item, all others by the grid }
   function Edge: TAxisEdge;
   begin
     case Alignment.Position of
@@ -451,6 +487,7 @@ var
         Result := TAxisEdge.kFirstBaseline;
       TItemPosition.kLastBaseline:
         Result := TAxisEdge.kLastBaseline;
+      { left and right by the direction of the text }
       TItemPosition.kLeft:
         if RootMode.IsLtr then
           Result := TAxisEdge.kStart
@@ -462,6 +499,7 @@ var
         else
           Result := TAxisEdge.kEnd;
     else
+      { stretch and normal begin at the start }
       Result := TAxisEdge.kStart;
     end;
   end;
@@ -477,6 +515,7 @@ begin
     Exit;
   end;
   RootMode := RootStyle.GetWritingDirection;
+  { a grid that runs across the one with the tracks swaps justify-self and align-self }
   if (Direction = Dir.kForColumns) = IsParallelWritingMode(RootMode.WritingMode, ParentStyle.GetWritingMode) then
     Alignment := ResolvedJustifySelf(Style, TItemPosition.kNormal, ParentStyle)
   else
@@ -502,6 +541,7 @@ begin
     if IsStartAuto or IsEndAuto then
     begin
       Axis.IsOverflowSafeSpecified := True;
+      { what is free goes to the margins, so the side without one is where the item is }
       if IsStartAuto and IsEndAuto then
         Axis.SpecifiedAlignment := TAxisEdge.kCenter
       else if IsStartAuto then
@@ -512,6 +552,7 @@ begin
     end;
   end;
 
+  { an image keeps its size, unless it is told to stretch }
   if Alignment.Position = TItemPosition.kStretch then
     Axis.AutoBehavior := TAutoSizeBehavior.kStretchExplicit
   else if (Alignment.Position = TItemPosition.kNormal) and not Box.IsReplaced then
@@ -528,6 +569,7 @@ var
   RootMode: TWritingDirectionMode;
   Style: TComputedStyle;
 
+  { is it the word subgrid? }
   function IsSubgridded(Value: TCSSValue): Boolean;
   begin
     Result := ConvertGridTrackList(Value).IsSubgridded;
@@ -538,10 +580,12 @@ begin
   Box := ABox;
   Style := Box.Style;
   ParentGridFontBaseline := ParentStyle.GetFontBaseline;
+  { the places are found later }
   Position := TGridArea.Create(TGridSpan.Indefinite, TGridSpan.Indefinite);
   RootMode := RootStyle.GetWritingDirection;
   IsParallelWithRootGrid := IsParallelWritingMode(RootMode.WritingMode, Style.GetWritingMode);
 
+  { one that is contained cannot be a subgrid, as nothing in it may matter outside }
   Template[Dir.kForColumns] := False;
   Template[Dir.kForRows] := False;
   if Box.IsGrid and not Box.ShouldApplyLayoutContainment and not Box.ShouldApplyPaintContainment and
@@ -554,20 +598,24 @@ begin
   begin
     Item := @Axis[Direction];
     Item^.ResetIndices;
+    { its columns may be the rows of the grid with the tracks }
     if IsParallelWithRootGrid then
       Item^.HasSubgriddedAxis := Template[Direction]
     else
       Item^.HasSubgriddedAxis := Template[OtherDirection(Direction)];
     AlignItem(Item^, Direction, Box, ParentStyle, RootStyle);
+    { rows for an item whose lines run along the other axis have their baselines there }
     Item^.BaselineWritingMode := DetermineBaselineWritingMode(RootMode, Style.GetWritingMode,
       Direction = Dir.kForRows);
     Item^.BaselineGroup := DetermineBaselineGroup(RootMode, Item^.BaselineWritingMode, Direction = Dir.kForRows,
       Item^.SpecifiedAlignment = TAxisEdge.kLastBaseline);
   end;
+  { does its start lie at the end of the grid? }
   Axis[Dir.kForColumns].IsOppositeDirectionInRootGrid :=
     ItemAxisEdge(Style.GetWritingDirection, RootMode.InlineStart) = TAxisEdge.kEnd;
   Axis[Dir.kForRows].IsOppositeDirectionInRootGrid :=
     ItemAxisEdge(Style.GetWritingDirection, RootMode.BlockStart) = TAxisEdge.kEnd;
+  { of a subgrid the items count, and not itself }
   if MustConsiderForColumns then
   begin
     Axis[Dir.kForColumns].MustConsiderGridItemsForSizing := Axis[Dir.kForColumns].HasSubgriddedAxis;
@@ -612,6 +660,7 @@ end;
 
 function TGridItem.MustCachePlacementIndices(Direction: TGridTrackDirection): Boolean;
 begin
+  { one that only counts in the other direction needs no places here }
   Result := not IsSubgriddedToParentGrid or Axis[Direction].IsConsideredForSizing or
     Axis[Direction].MustConsiderGridItemsForSizing;
 end;
@@ -634,10 +683,12 @@ begin
   if not Item^.IsBaselineSpecified then
     Exit;
   Item^.HasFallbackAlignment := False;
+  { only a made up baseline is a problem, and only if the tracks go by their content }
   if not HasSynthesizedBaseline or
     (Item^.SpanProperties * [TTrackSpanProperty.kHasIntrinsicTrack, TTrackSpanProperty.kHasFlexibleTrack] = []) then
     Exit;
   Style := Box.Style;
+  { is it the height or the width of the item? }
   if IsParallelWithRootGrid = (Direction = Dir.kForRows) then
     DependsOnTracks := Style.LogicalHeight.HasPercentOrStretch or Style.LogicalMinHeight.HasPercentOrStretch or
       Style.LogicalMaxHeight.HasPercentOrStretch
@@ -647,6 +698,7 @@ begin
   if not DependsOnTracks then
     Exit;
   Item^.HasFallbackAlignment := True;
+  { it goes to the edge that its baselines are measured from }
   if Item^.BaselineGroup = TBaselineGroup.kMajor then
     Item^.FallbackAlignment := TAxisEdge.kStart
   else
@@ -664,6 +716,7 @@ var
   Item: PGridItemAxis;
 begin
   Item := @Axis[Tracks.Direction];
+  { the ranges need to be looked for only once }
   if Item^.RangeIndices.First = kNoIndex then
   begin
     Item^.RangeIndices.First := Tracks.RangeIndexFromGridLine(StartLine(Tracks.Direction));
@@ -682,6 +735,7 @@ begin
   Sets := Axis[Tracks.Direction].SetIndices;
   StartOffset := Tracks.GetSetOffset(Sets.First);
   Result := Tracks.CalculateSetSpanSize(Sets.First, Sets.Last);
+  { far too large for a layout unit }
   if Result.MightBeSaturated then
     Result := LayoutUnit(0);
 end;
@@ -704,11 +758,13 @@ end;
 
 procedure TGridItems.Add(Item: TGridItem);
 begin
+  { items of subgrids may only come after all others }
   if not Item.IsSubgriddedToParentGrid then
   begin
     Assert(FOwnCount = FCount);
     Inc(FOwnCount);
   end;
+  { grows to twice the size, so that adding stays cheap }
   if FCount = Length(FItems) then
     SetLength(FItems, FCount * 2 + 8);
   FItems[FCount] := Item;
@@ -720,6 +776,7 @@ var
   I, Place: LongInt;
   Item: TGridItem;
 begin
+  { one after the other to its place, as most are in order already. Those with the same order stay as they are }
   for I := 1 to FCount - 1 do
   begin
     Item := FItems[I];
@@ -754,6 +811,7 @@ end;
 
 function TSubgriddedItem.Tracks(Direction: TGridTrackDirection; ContainerMode: TWritingMode): TGridTrackCollection;
 begin
+  { the parent's columns are the rows of a container that runs across it }
   if IsParallelWritingMode(ContainerMode, ParentWritingMode) then
     Result := ParentData.Tracks[Direction]
   else
@@ -770,6 +828,7 @@ end;
 
 class function TGridSubtreePlace.Create(ARoot, AParentEnd: LongInt): TGridSubtreePlace;
 begin
+  { no node is there }
   if ARoot >= AParentEnd then
     Exit(TGridSubtreePlace.None);
   Result.Root := ARoot;
@@ -816,6 +875,7 @@ begin
   if not (Other is TGridLayoutSubtree) then
     Exit(False);
   Subtree := TGridLayoutSubtree(Other);
+  { the node, and how many are below it }
   Size := FTree.FNodes[FPlace.Root].SubtreeSize;
   if Size <> Subtree.FTree.FNodes[Subtree.FPlace.Root].SubtreeSize then
     Exit(False);
@@ -829,6 +889,7 @@ function TGridLayoutSubtree.FirstChild: TGridLayoutSubtree;
 var
   Place: TGridSubtreePlace;
 begin
+  { the first child is right after its parent }
   Place := TGridSubtreePlace.Create(FPlace.Root + 1, FPlace.Root + FTree.FNodes[FPlace.Root].SubtreeSize);
   if Place.IsNull then
     Result := nil
@@ -840,6 +901,7 @@ function TGridLayoutSubtree.NextSibling: TGridLayoutSubtree;
 var
   Place: TGridSubtreePlace;
 begin
+  { the next one is after all that is below this node }
   Place := TGridSubtreePlace.Create(FPlace.Root + FTree.FNodes[FPlace.Root].SubtreeSize, FPlace.ParentEnd);
   if Place.IsNull then
     Result := nil
@@ -886,6 +948,7 @@ var
 begin
   Index := FIndexOfGrid.At(Box);
   Place.GridIndex := Index;
+  { the children are in the tree already, so the size of each is known }
   for I := 0 to Items.OwnCount - 1 do
   begin
     if Items[I].IsSubgrid then
@@ -920,6 +983,7 @@ var
 begin
   Result := TGridLayoutTree.Create;
   SetLength(Result.FNodes, Length(FNodes));
+  { from the last to the first, so that children are done before their parent }
   for I := High(FNodes) downto 0 do
   begin
     Data := FNodes[I].Data;
@@ -929,6 +993,7 @@ begin
     Result.FNodes[I].Data := Data;
     Result.FNodes[I].SubtreeSize := FNodes[I].SubtreeSize;
     Result.FNodes[I].HasUnresolvedGeometry := Data.HasIndefiniteSet;
+    { a grid is unresolved if any subgrid in it is }
     SubtreeEnd := I + FNodes[I].SubtreeSize;
     J := I + 1;
     while (J < SubtreeEnd) and not Result.FNodes[I].HasUnresolvedGeometry do
@@ -974,6 +1039,7 @@ function TGridSizingSubtree.LookupSubgriddedItem(Item: TGridItem): TSubgriddedIt
 var
   Place: TGridSizingTree.TItemPlace;
 begin
+  { only items that count in another grid are in the map }
   Assert(FTree.FPlaceOfItem.Contains(Item.Box));
   Place := FTree.FPlaceOfItem.At(Item.Box);
   Result := TSubgriddedItem.Create(FTree.FNodes[Place.GridIndex].Items[Place.ItemIndex],

@@ -16,6 +16,7 @@ uses
 type
   TGridPlacementData = class(TGarbageCollected)
   public
+    { kept to see if the places still hold }
     LineResolver: TGridLineResolver;
     { of all items in the order in which they were given }
     ItemPositions: TArray<TGridArea>;
@@ -40,18 +41,23 @@ uses
   Math, blink.hash_map;
 
 type
+  { may the cursor go anywhere, or is one of the lines fixed? }
   TMovement = (kAuto, kForceMajorLine, kForceMinorLine);
 
+  { lines in the major and in the minor direction. The major one counts first }
   TPosition = record
     MajorLine, MinorLine: LongInt;
     class operator LessThan(const A, B: TPosition): Boolean;
     class operator LessThanOrEqual(const A, B: TPosition): Boolean;
   end;
 
+  { a rectangle that is taken }
   TPlacedItem = class(TGarbageCollected)
   public
     Start, End_: TPosition;
+    { in a list, from the first that begins to the last }
     Previous, Next: TPlacedItem;
+    { the last line of its last row }
     function EndOnPreviousMajorLine: TPosition;
   end;
   TPlacedItems = TArray<TPlacedItem>;
@@ -64,19 +70,26 @@ type
   end;
 
   TCursor = record
+  { goes over the items in their order, and knows which are in its way }
   private
     { those that the line of the cursor goes through; the one that ends first is the first }
     FOverlapping: TPlacedItems;
+    { may the next step go right to where an item ends? }
     FMovesToItemEnd: Boolean;
+    { the first item that begins after the cursor }
     FNext: TPlacedItem;
     FPosition: TPosition;
+    { to the next row, or further if nothing ends before }
     procedure MoveToNextMajorLine(AllowMinorMovement: Boolean);
+    { drops the ones above, and adds those that begin here }
     procedure UpdateOverlapping;
   public
     constructor Create(FirstItem: TPlacedItem);
+    { to the first place at or after this one with room for that }
     procedure MoveToFit(MajorSpan, MinorSpan, MinorEnd: LongInt; Movement: TMovement);
     procedure MoveToMajorLine(Line: LongInt);
     procedure MoveToMinorLine(Line: LongInt);
+    { the cursor goes on after an item that was put there }
     procedure ItemWasPlaced(Item: TPlacedItem);
     property MajorLine: LongInt read FPosition.MajorLine;
     property MinorLine: LongInt read FPosition.MinorLine;
@@ -86,20 +99,27 @@ type
   TPlacement = class
   private
     FData: TGridPlacementData;
+    { dense: gaps are filled with later items }
     FIsDense: Boolean;
     FMajor, FMinor: TGridTrackDirection;
+    { how wide the grid is in the minor direction }
     FMinorEnd: LongInt;
     FPlaced: TPlacedList;
     { indexes of ItemPositions }
     FLocked, FNotLocked: TArray<LongInt>;
     function SpanOf(Index: LongInt; Direction: TGridTrackDirection): TGridSpan;
+    { gives a place in one direction }
     procedure SetSpan(Index: LongInt; Direction: TGridTrackDirection; StartLine, Size: LongInt);
     function NewPlacedItem(Index: LongInt): TPlacedItem;
     procedure PlaceAtCursor(Index: LongInt; var Cursor: TCursor);
+    { where the grid ends by its template }
     function IntrinsicEndLine(Direction: TGridTrackDirection): LongInt;
+    { a subgrid does not grow }
     procedure ClampMinorEndToSubgrid;
     procedure ClampToSubgrid(Direction: TGridTrackDirection);
+    { places all that say where they go }
     procedure PlaceDefiniteItems(const Styles: TArray<TComputedStyle>);
+    { those that say their row but not their column }
     procedure PlaceLockedItems;
     procedure PlaceItem(Index: LongInt; var Cursor: TCursor);
   public
@@ -148,6 +168,7 @@ end;
 
 procedure TPlacedList.InsertBefore(Item, Before: TPlacedItem);
 begin
+  { between its neighbours, or at the end }
   Item.Next := Before;
   if Before = nil then
   begin
@@ -180,6 +201,7 @@ procedure SortByStart(var Items: TPlacedItems);
     I := Low;
     J := Middle + 1;
     for K := Low to High do
+      { of two that are equal the left one goes first }
       if (J > High) or ((I <= Middle) and (Source[I].Start <= Source[J].Start)) then
       begin
         Target[K] := Source[I];
@@ -195,6 +217,7 @@ procedure SortByStart(var Items: TPlacedItems);
 var
   Other: TPlacedItems;
 begin
+  { the two change places at each level }
   Other := Copy(Items);
   Merge(Other, Items, 0, High(Items));
 end;
@@ -215,11 +238,13 @@ var
   NextMinor, LastStart: LongInt;
   AllowMinorMovement: Boolean;
 
+  { no more room in this row, or the column is fixed and taken }
   function NeedsNextMajorLine: Boolean;
   begin
     Result := (NextMinor > LastStart) or (not AllowMinorMovement and (NextMinor <> FPosition.MinorLine));
   end;
 
+  { True if the cursor may stay. Otherwise it is moved, and all is looked at again }
   function FitsHere: Boolean;
   begin
     if NeedsNextMajorLine then
@@ -236,8 +261,10 @@ var
   I: SizeInt;
 begin
   Assert(MinorSpan <= MinorEnd);
+  { with a fixed column only the rows change }
   AllowMinorMovement := Movement <> TMovement.kForceMinorLine;
   LastStart := MinorEnd;
+  { the last column in which it could begin. A fixed row may make the grid wider }
   if Movement <> TMovement.kForceMajorLine then
     Dec(LastStart, MinorSpan);
   if FPosition.MinorLine > LastStart then
@@ -246,6 +273,7 @@ begin
   begin
     UpdateOverlapping;
     NextMinor := FPosition.MinorLine;
+    { goes past all that are in the way in this row }
     for I := 0 to High(FOverlapping) do
       if (NextMinor < FOverlapping[I].End_.MinorLine) and
         (FOverlapping[I].Start.MinorLine < NextMinor + MinorSpan) then
@@ -259,6 +287,7 @@ begin
 
     { there is room at this line; is there further on? }
     Item := FNext;
+    { the item is several rows high: is something further down in the way? }
     while Item <> nil do
     begin
       if (NextMinor < Item.End_.MinorLine) and (FPosition.MajorLine < Item.End_.MajorLine) and
@@ -284,6 +313,7 @@ var
   LastPosition: TPosition;
   Place: LongInt;
 begin
+  { those that end above the cursor are done with }
   while FOverlapping <> nil do
   begin
     LastPosition := FOverlapping[0].EndOnPreviousMajorLine;
@@ -293,6 +323,7 @@ begin
       FMovesToItemEnd := False;
     Delete(FOverlapping, 0, 1);
   end;
+  { the ones that began since the last time }
   while (FNext <> nil) and (FNext.Start <= FPosition) do
   begin
     LastPosition := FNext.EndOnPreviousMajorLine;
@@ -300,6 +331,7 @@ begin
       FMovesToItemEnd := False;
     if FPosition < LastPosition then
     begin
+      { sorted by their end, so that the first is the next to go }
       Place := Length(FOverlapping);
       while (Place > 0) and (FNext.End_ < FOverlapping[Place - 1].End_) do
         Dec(Place);
@@ -317,6 +349,7 @@ end;
 
 procedure TCursor.MoveToMinorLine(Line: LongInt);
 begin
+  { a line further back is in the next row }
   if Line < FPosition.MinorLine then
     Inc(FPosition.MajorLine);
   FPosition.MinorLine := Line;
@@ -347,6 +380,7 @@ constructor TPlacement.Create(LineResolver: TGridLineResolver);
 begin
   FData := TGridPlacementData.Create(LineResolver);
   FIsDense := IsGridAutoFlowDense(LineResolver.Template.Style);
+  { rows, unless it grows by columns }
   FMajor := TGridTrackDirection.kForRows;
   if IsGridAutoFlowColumn(LineResolver.Template.Style) then
     FMajor := TGridTrackDirection.kForColumns;
@@ -367,6 +401,7 @@ end;
 function TPlacement.NewPlacedItem(Index: LongInt): TPlacedItem;
 begin
   Result := TPlacedItem.Create;
+  { its two corners from the spans }
   Result.Start.MajorLine := SpanOf(Index, FMajor).StartLine;
   Result.Start.MinorLine := SpanOf(Index, FMinor).StartLine;
   Result.End_.MajorLine := SpanOf(Index, FMajor).EndLine;
@@ -378,6 +413,7 @@ var
   Item: TPlacedItem;
 begin
   Item := NewPlacedItem(Index);
+  { the list stays sorted, as the cursor knows where it is }
   FPlaced.InsertBefore(Item, Cursor.Next);
   Cursor.ItemWasPlaced(Item);
 end;
@@ -399,6 +435,7 @@ var
   Span: TGridSpan;
 begin
   Size := FData.LineResolver.SubgridSpanSize(Direction);
+  { no subgrid in that direction }
   if Size = kNoIndex then
     Exit;
   Offset := FData.StartOffset[Direction];
@@ -407,6 +444,7 @@ begin
     Span := SpanOf(I, Direction);
     if not Span.IsTranslatedDefinite then
       Continue;
+    { what is outside comes to the edge, and has at least one track }
     StartLine := EnsureRange(Span.StartLine - Offset, 0, Size - 1);
     EndLine := EnsureRange(Span.EndLine - Offset, 1, Size);
     SetSpan(I, Direction, StartLine, EndLine - StartLine);
@@ -422,10 +460,12 @@ var
   Items: TPlacedItems;
 begin
   SetLength(FData.ItemPositions, Length(Styles));
+  { where does each want to be? }
   for I := 0 to High(Styles) do
     for Direction := Low(Direction) to High(Direction) do
     begin
       Span := FData.LineResolver.ResolveGridPositionsFromStyle(Styles[I], Direction);
+      { a line before the first one makes the grid begin earlier }
       if Span.IsUntranslatedDefinite then
         FData.StartOffset[Direction] := Max(FData.StartOffset[Direction], -Span.StartLine);
       FData.ItemPositions[I].SetSpan(Span, Direction = TGridTrackDirection.kForColumns);
@@ -435,6 +475,7 @@ begin
   Items := nil;
   for I := 0 to High(FData.ItemPositions) do
   begin
+    { all lines are counted from the new beginning }
     for Direction := Low(Direction) to High(Direction) do
     begin
       Span := SpanOf(I, Direction);
@@ -446,6 +487,7 @@ begin
     { of one that is still to be placed, EndLine is how many it takes }
     FMinorEnd := Max(FMinorEnd, SpanOf(I, FMinor).EndLine);
     ClampMinorEndToSubgrid;
+    { no row, or a row but no column, or both }
     if SpanOf(I, FMajor).IsIndefinite then
       Insert(I, FNotLocked, Length(FNotLocked))
     else if SpanOf(I, FMinor).IsIndefinite then
@@ -453,6 +495,7 @@ begin
     else
       Insert(NewPlacedItem(I), Items, Length(Items));
   end;
+  { all have their place }
   if (FLocked = nil) and (FNotLocked = nil) then
     Exit;
   SortByStart(Items);
@@ -474,6 +517,7 @@ begin
     MajorLine := SpanOf(Index, FMajor).StartLine;
     Cursor := TCursor.Create(FPlaced.First);
     Cursor.MoveToMajorLine(MajorLine);
+    { not dense: only after the last one of that row }
     if not FIsDense and Ends.Contains(MajorLine) then
       Cursor.MoveToMinorLine(Ends.At(MajorLine));
     Cursor.MoveToFit(SpanOf(Index, FMajor).SpanSize, Size, FMinorEnd, TMovement.kForceMajorLine);
@@ -492,6 +536,7 @@ var
   MajorSize, MinorSize: LongInt;
 begin
   MajorSize := SpanOf(Index, FMajor).SpanSize;
+  { both are to be found }
   if SpanOf(Index, FMinor).IsIndefinite then
   begin
     MinorSize := Min(SpanOf(Index, FMinor).SpanSize, FMinorEnd);
@@ -500,6 +545,7 @@ begin
   end
   else
   begin
+    { the column is given, so only a row is looked for }
     Cursor.MoveToMinorLine(SpanOf(Index, FMinor).StartLine);
     Cursor.MoveToFit(MajorSize, SpanOf(Index, FMinor).SpanSize, FMinorEnd, TMovement.kForceMinorLine);
   end;
@@ -518,10 +564,12 @@ begin
     PlaceLockedItems;
     ClampToSubgrid(TGridTrackDirection.kForColumns);
     ClampToSubgrid(TGridTrackDirection.kForRows);
+    { the cursor stays where it is, so that items come in their order }
     Cursor := TCursor.Create(FPlaced.First);
     for I := 0 to High(FNotLocked) do
     begin
       PlaceItem(FNotLocked[I], Cursor);
+      { dense: begins at the top each time }
       if FIsDense then
         Cursor := TCursor.Create(FPlaced.First);
     end;
@@ -554,6 +602,7 @@ begin
   Span := LineResolver.ResolveGridPositionsFromStyle(ItemStyle, Direction);
   if Span.IsIndefinite then
     Exit;
+  { a line outside of the grid counts as auto }
   if (Span.StartLine + StartOffset >= 0) and (Span.StartLine + StartOffset <= EndLineOfGrid) and
     not GridTrackStart(ItemStyle, Direction).IsAuto then
     StartLine := Span.StartLine + StartOffset;

@@ -24,10 +24,13 @@ type
   TGridItemContributionType = (kForIntrinsicMinimums, kForContentBasedMinimums, kForMaxContentMinimums,
     kForIntrinsicMaximums, kForMaxContentMaximums, kForFreeSpace);
 
+  { for real, or to find how wide the grid wants to be }
   TSizingConstraint = (kLayout, kMaxContent, kMinContent);
 
+  { asks how much room an item needs in that step }
   TContributionSizeFunc = function(ContributionType: TGridItemContributionType; Item: TGridItem): TLayoutUnit is nested;
 
+  { how large gaps are, and where the first track begins }
   TFirstSetGeometry = record
     GutterSize, StartOffset: TLayoutUnit;
   end;
@@ -36,17 +39,24 @@ type
   private
     FAvailableSize, FMinAvailableSize: TLogicalSize;
     FConstraint: TSizingConstraint;
+    { justify-content and align-content }
     FAlignment: array [TGridTrackDirection] of TContentAlignment;
+    { grows tracks until the content fits }
     procedure ResolveIntrinsicTrackSizes(ContributionSize: TContributionSizeFunc; Tracks: TGridSizingTrackCollection;
       Items: TGridItems);
+    { shares what is left, up to the growth limits }
     procedure MaximizeTracks(Tracks: TGridSizingTrackCollection);
+    { with stretch the auto tracks take the rest }
     procedure StretchAutoTracks(Tracks: TGridSizingTrackCollection);
+    { finds how large 1fr is }
     procedure ExpandFlexibleTracks(ContributionSize: TContributionSizeFunc; Tracks: TGridSizingTrackCollection;
       Items: TGridItems);
+    { what is left of the grid }
     function DetermineFreeSpace(Tracks: TGridSizingTrackCollection): TLayoutUnit;
   public
     constructor Create(ContainerStyle: TComputedStyle; const AvailableSize, MinAvailableSize: TLogicalSize;
       Constraint: TSizingConstraint);
+    { all steps one after the other. The result is in the base sizes of the sets }
     procedure ComputeUsedTrackSizes(ContributionSize: TContributionSizeFunc; Tracks: TGridSizingTrackCollection;
       Items: TGridItems);
   end;
@@ -71,10 +81,13 @@ const
   kFloatEpsilon: Single = 1.1920928955078125e-7;
 
 type
+  { lists of items and of sets }
   TItemList = array of TGridItem;
   TSetList = array of PGridSet;
+  { is a limit that became finite in the step before still to be passed? }
   TInfinitelyGrowableBehavior = (kEnforce, kIgnore);
 
+{ a layout unit as the number that it is made of }
 function Raw(const Value: TLayoutUnit): Single; inline;
 begin
   Result := Value.RawValue;
@@ -85,6 +98,7 @@ begin
   Result := Abs(A - B) < kFloatEpsilon;
 end;
 
+{ grows ahead, so that adding is cheap }
 procedure Add(var List: TItemList; var Count: LongInt; Item: TGridItem);
 begin
   if Count = Length(List) then SetLength(List, Count * 2 + 8);
@@ -104,11 +118,13 @@ var
 begin
   Keys := nil;
   SetLength(Keys, Count);
+  { the keys are worked out once }
   for I := 0 to Count - 1 do Keys[I] := Key(List[I]);
   MergedKeys := nil;
   SetLength(MergedKeys, Count);
   Merged := nil;
   SetLength(Merged, Count);
+  { merge sort: from pairs to longer and longer parts }
   Width := 1;
   while Width < Count do
   begin
@@ -120,6 +136,7 @@ begin
       A := Left;
       B := Middle;
       for I := Left to Right - 1 do
+        { of equal ones the left goes first }
         if (B = Right) or ((A < Middle) and (Keys[A] <= Keys[B])) then
         begin
           Merged[I] := List[A];
@@ -134,6 +151,7 @@ begin
         end;
       Left := Right;
     end;
+    { back, for the next round }
     for I := 0 to Count - 1 do
     begin
       List[I] := Merged[I];
@@ -160,6 +178,7 @@ var
     Range, I: LongInt;
     Item: TGridItem;
   begin
+    { items and ranges are both sorted, so one pass is enough }
     Range := 0;
     for I := 0 to SpanningCount - 1 do
     begin
@@ -189,12 +208,14 @@ begin
     Axis := @Item.Axis[Direction];
     Item.ComputeSetIndices(Tracks);
     Axis.SpanProperties := [];
+    { within one range: just what that range is }
     if Axis.RangeIndices.First = Axis.RangeIndices.Last then
       Axis.SpanProperties := Tracks.RangeProperties(Axis.RangeIndices.First)
     else
       Add(Spanning, SpanningCount, Item);
   end;
   if SpanningCount = 0 then Exit;
+  { for more than one all ranges in between have to be looked at }
   SortByKey(Spanning, SpanningCount, StartLineOf);
   CacheProperty(TTrackSpanProperty.kHasFlexibleTrack);
   CacheProperty(TTrackSpanProperty.kHasIntrinsicTrack);
@@ -209,6 +230,7 @@ var
   Gap: TLength;
   Available: TLayoutUnit;
 begin
+  { column-gap or row-gap }
   if Direction = TGridTrackDirection.kForColumns then
   begin
     Gap := ContainerStyle.ColumnGap;
@@ -231,6 +253,7 @@ var
   TrackCount: LongInt;
   IsLtr: Boolean;
 begin
+  { without alignment: the gap as it is, and the first track at the edge }
   Result.GutterSize := Tracks.GutterSize;
   if Tracks.Direction = TGridTrackDirection.kForColumns then
   begin
@@ -251,15 +274,18 @@ begin
   if Alignment.Overflow = TOverflowAlignment.kSafe then FreeSpace := FreeSpace.ClampNegativeToZero;
   TrackCount := Tracks.NonCollapsedTrackCount;
   case Alignment.Distribution of
+    { all goes between the tracks }
     TContentDistribution.kSpaceBetween:
       begin
         if (TrackCount < 2) or (FreeSpace < 0) then Exit;
         Result.GutterSize := Result.GutterSize + FreeSpace / (TrackCount - 1);
         Exit;
       end;
+    { half as much at both ends as in between }
     TContentDistribution.kSpaceAround:
       begin
         if FreeSpace < 0 then Exit;
+        { no track: the middle }
         if TrackCount < 1 then
         begin
           Result.StartOffset := Result.StartOffset + FreeSpace / 2;
@@ -270,6 +296,7 @@ begin
         Result.GutterSize := Result.GutterSize + TrackSpace;
         Exit;
       end;
+    { the same everywhere }
     TContentDistribution.kSpaceEvenly:
       begin
         if FreeSpace < 0 then Exit;
@@ -280,6 +307,7 @@ begin
       end;
   end;
 
+  { left and right go with the direction of the text }
   IsLtr := ContainerStyle.GetDirection = TTextDirection.kLtr;
   case Alignment.Position of
     TContentPosition.kLeft:
@@ -302,6 +330,7 @@ begin
   if Result = kIndefiniteSize then Result := Item.BaseSize;
 end;
 
+{ is it the growth limit that grows, and not the base size? }
 function IsDistributionForGrowthLimits(Kind: TGridItemContributionType): Boolean; inline;
 begin
   Result := Kind in [TGridItemContributionType.kForIntrinsicMaximums,
@@ -315,6 +344,7 @@ begin
   if Item.PlannedIncrease = kIndefiniteSize then Exit;
   if not IsDistributionForGrowthLimits(Kind) then
   begin
+    { a base size that grows takes its limit along }
     Item.IncreaseBaseSize(Item.BaseSize + Item.PlannedIncrease);
     Exit;
   end;
@@ -326,6 +356,7 @@ end;
 
 function IsContributionAppliedToSet(const Item: TGridSet; Kind: TGridItemContributionType): Boolean;
 begin
+  { only tracks whose definition says so grow in a step }
   case Kind of
     TGridItemContributionType.kForIntrinsicMinimums: Result := Item.TrackSize.HasIntrinsicMin;
     TGridItemContributionType.kForContentBasedMinimums: Result := Item.TrackSize.HasMinOrMaxContentMin;
@@ -333,12 +364,14 @@ begin
     TGridItemContributionType.kForIntrinsicMaximums: Result := Item.TrackSize.HasIntrinsicMax;
     TGridItemContributionType.kForMaxContentMaximums: Result := Item.TrackSize.HasMaxContentOrAutoMax;
   else
+    { free space is for all }
     Result := True;
   end;
 end;
 
 function ShouldUsedSizeGrowBeyondLimit(const Item: TGridSet; Kind: TGridItemContributionType): Boolean;
 begin
+  { those that go by the content may pass the limit if they have to }
   case Kind of
     TGridItemContributionType.kForIntrinsicMinimums, TGridItemContributionType.kForContentBasedMinimums:
       Result := Item.TrackSize.HasIntrinsicMax;
@@ -354,13 +387,16 @@ function GrowthPotentialForSet(const Item: TGridSet; Kind: TGridItemContribution
   Behavior: TInfinitelyGrowableBehavior = TInfinitelyGrowableBehavior.kEnforce): TLayoutUnit;
 begin
   if Kind = TGridItemContributionType.kForFreeSpace then Exit(Item.GrowthLimit - Item.BaseSize);
+  { base sizes grow up to the limit }
   if not IsDistributionForGrowthLimits(Kind) then
   begin
     if Item.GrowthLimit = kIndefiniteSize then Exit(kIndefiniteSize);
     Exit(Item.GrowthLimit - (Item.BaseSize + Item.ItemIncurredIncrease));
   end;
+  { a limit that is finite does not grow any more }
   if (Behavior = TInfinitelyGrowableBehavior.kEnforce) and (Item.GrowthLimit <> kIndefiniteSize) and
     not Item.IsInfinitelyGrowable then Exit(LayoutUnit(0));
+  { fit-content() stops both }
   if Item.FitContentLimit <> kIndefiniteSize then
     Exit((Item.FitContentLimit - DefiniteGrowthLimit(Item) - Item.ItemIncurredIncrease).ClampNegativeToZero);
   Result := kIndefiniteSize;
@@ -384,10 +420,12 @@ var
     Item: PGridSet;
     Potential, Other: TLayoutUnit;
   begin
+    { a simple sort, as there are few sets in one item }
     for I := 1 to High(ToGrow) do
     begin
       Item := ToGrow[I];
       Potential := GrowthPotentialForSet(Item^, Kind, TInfinitelyGrowableBehavior.kIgnore);
+      { without end: stays behind all others }
       if Potential = kIndefiniteSize then Continue;
       J := I;
       while J > 0 do
@@ -408,6 +446,7 @@ var
   begin
     if Potential = 0 then Exit(LayoutUnit(0));
     Tracks := Item.TrackCount;
+    { by tracks: what is left, divided by the tracks that are left }
     if IsEqual then
     begin
       if Tracks = TrackSum then Result := ExtraSpace
@@ -416,6 +455,7 @@ var
     end
     else
     begin
+      { by flex factors, in floating point like Chromium }
       Ratio := Min(Item.FlexFactor, RatioSum);
       if NearlyEqual(Ratio, RatioSum) then
       begin
@@ -429,8 +469,10 @@ var
         Product := Product / RatioSum;
         Result := TLayoutUnit.FromRawValue(Trunc(Product));
       end;
+      { the next one shares the rest among the rest }
       RatioSum := RatioSum - Ratio;
     end;
+    { what it cannot take is left for the others }
     if Potential <> kIndefiniteSize then Result := MinUnit(Result, Potential);
     Dec(TrackSum, Tracks);
     ExtraSpace := ExtraSpace - Result;
@@ -453,8 +495,10 @@ begin
     Exit;
   end;
 
+  { without factors all tracks count the same }
   IsEqual := NearlyEqual(FlexFactorSum, 0);
   TrackSum := 0;
+  { those that cannot grow do not share }
   for Item in ToGrow do
   begin
     Item.ItemIncurredIncrease := LayoutUnit(0);
@@ -469,6 +513,7 @@ begin
     Item.ItemIncurredIncrease := ExtraSpaceShare(Item^, GrowthPotentialForSet(Item^, Kind));
   end;
 
+  { is something left when all are full? }
   if (BeyondLimit = nil) or (ExtraSpace = 0) then Exit;
   TrackSum := 0;
   for Item in BeyondLimit do
@@ -493,6 +538,7 @@ var
   FlexFactorSum: Single;
   Spanned, ExtraSpace: TLayoutUnit;
 begin
+  { indefinite: this set took no part yet }
   for S := 0 to Tracks.SetCount - 1 do Tracks.GetSetAt(S).PlannedIncrease := kIndefiniteSize;
   Direction := Tracks.Direction;
   for I := First to Last do
@@ -501,6 +547,7 @@ begin
     ToGrow := nil;
     BeyondLimit := nil;
     FlexFactorSum := 0;
+    { how large its tracks are already, with the gaps in between }
     Spanned := Tracks.GutterSize * (Item.SpanSize(Direction) - 1);
     for S := Item.Axis[Direction].SetIndices.First to Item.Axis[Direction].SetIndices.Last - 1 do
     begin
@@ -510,14 +557,17 @@ begin
       { an item in fr tracks makes only those grow }
       if IsSpanningFlexTrack and not Current.TrackSize.HasFlexMax then Continue;
       if not IsContributionAppliedToSet(Current^, Kind) then Continue;
+      { it takes part, though maybe with nothing }
       if Current.PlannedIncrease = kIndefiniteSize then Current.PlannedIncrease := LayoutUnit(0);
       if IsSpanningFlexTrack then FlexFactorSum := FlexFactorSum + Current.FlexFactor;
       Insert(Current, ToGrow, Length(ToGrow));
       if ShouldUsedSizeGrowBeyondLimit(Current^, Kind) then Insert(Current, BeyondLimit, Length(BeyondLimit));
     end;
     if ToGrow = nil then Continue;
+    { what the item needs more than that }
     ExtraSpace := (ContributionSize(Kind, Item) - Spanned).ClampNegativeToZero;
     if ExtraSpace = 0 then Continue;
+    { fr tracks share by their factors, others equally }
     if not IsSpanningFlexTrack or NearlyEqual(FlexFactorSum, 0) then
     begin
       { none of them may go beyond its limit: then all do }
@@ -526,9 +576,11 @@ begin
     end
     else
       DistributeExtraSpaceToSets(ExtraSpace, FlexFactorSum, Kind, ToGrow, nil);
+    { items of one group do not add up: the largest increase counts }
     for Current in ToGrow do
       Current.PlannedIncrease := MaxUnit(Current.ItemIncurredIncrease, Current.PlannedIncrease);
   end;
+  { all sets grow at once, when the whole group is done }
   for S := 0 to Tracks.SetCount - 1 do GrowAffectedSizeByPlannedIncrease(Kind, Tracks.GetSetAt(S));
 end;
 
@@ -545,8 +597,10 @@ end;
 procedure TGridTrackSizingAlgorithm.ComputeUsedTrackSizes(ContributionSize: TContributionSizeFunc;
   Tracks: TGridSizingTrackCollection; Items: TGridItems);
 begin
+  { first by the content of the items }
   if Tracks.HasIntrinsicTrack then ResolveIntrinsicTrackSizes(ContributionSize, Tracks, Items);
   Tracks.SetIndefiniteGrowthLimitsToBaseSize;
+  { then up to the limits, then fr, then auto }
   MaximizeTracks(Tracks);
   if Tracks.HasFlexibleTrack then ExpandFlexibleTracks(ContributionSize, Tracks, Items);
   StretchAutoTracks(Tracks);
@@ -572,6 +626,7 @@ begin
   Direction := Tracks.Direction;
   List := nil;
   Count := 0;
+  { only items in tracks that go by their content }
   for I := 0 to Items.Count - 1 do
   begin
     Axis := @Items[I].Axis[Direction];
@@ -585,11 +640,14 @@ begin
   while (First < Count) and (KeyOf(List[First]) <> High(LongInt)) do
   begin
     Last := First;
+    { the last one with as many tracks }
     while (Last + 1 < Count) and (KeyOf(List[Last + 1]) = KeyOf(List[First])) do Inc(Last);
+    { each step begins with what the one before found }
     for Kind := TGridItemContributionType.kForIntrinsicMinimums to TGridItemContributionType.kForMaxContentMaximums do
       IncreaseTrackSizesToAccommodateGridItems(ContributionSize, List, First, Last, Kind, False, Tracks);
     First := Last + 1;
   end;
+  { then all in fr tracks together. Those have no growth limits to be found }
   if First < Count then
     for Kind := TGridItemContributionType.kForIntrinsicMinimums to TGridItemContributionType.kForMaxContentMinimums do
       IncreaseTrackSizesToAccommodateGridItems(ContributionSize, List, First, Count - 1, Kind, True, Tracks);
@@ -602,6 +660,7 @@ var
   I: LongInt;
   Item: PGridSet;
 begin
+  { nothing left, or endless room, for which all go to their limits }
   FreeSpace := DetermineFreeSpace(Tracks);
   if FreeSpace = 0 then Exit;
   ToGrow := nil;
@@ -625,6 +684,7 @@ begin
     ((FAlignment[Direction].Distribution <> TContentDistribution.kDefault) or
     (FAlignment[Direction].Position <> TContentPosition.kNormal)) then Exit;
   ToGrow := nil;
+  { only auto tracks, whatever their minimum }
   for I := 0 to Tracks.SetCount - 1 do
   begin
     Item := Tracks.GetSetAt(I);
@@ -660,6 +720,7 @@ procedure TGridTrackSizingAlgorithm.ExpandFlexibleTracks(ContributionSize: TCont
       J := I;
       while J > 0 do
       begin
+        { compares without dividing }
         A := Raw(Item.BaseSize) * List[J - 1].FlexFactor;
         B := Raw(List[J - 1].BaseSize) * Item.FlexFactor;
         if not (A > B) then Break;
@@ -682,11 +743,13 @@ procedure TGridTrackSizingAlgorithm.ExpandFlexibleTracks(ContributionSize: TCont
     Flexible := nil;
     FlexFactorSum := 0;
     TotalTracks := 0;
+    { fixed tracks and gaps take their part first }
     for I := First to Last - 1 do
     begin
       Item := Tracks.GetSetAt(I);
       if Item.TrackSize.HasFlexMax and not NearlyEqual(Item.FlexFactor, 0) then
       begin
+        { the rest is for the fr ones }
         FlexFactorSum := FlexFactorSum + Item.FlexFactor;
         Insert(Item, Flexible, Length(Flexible));
       end
@@ -702,8 +765,10 @@ procedure TGridTrackSizingAlgorithm.ExpandFlexibleTracks(ContributionSize: TCont
     Current := 0;
     while (Leftover > 0) and (Current < Length(Flexible)) do
     begin
+      { factors that are less than 1 together leave some room free }
       if FlexFactorSum < 1 then FlexFactorSum := 1;
       Next := Current;
+      { all that are larger than their share already }
       while Next < Length(Flexible) do
       begin
         A := Flexible[Next].FlexFactor * Raw(Leftover);
@@ -711,7 +776,9 @@ procedure TGridTrackSizingAlgorithm.ExpandFlexibleTracks(ContributionSize: TCont
         if not (A < B) then Break;
         Inc(Next);
       end;
+      { the rest can share by their factors }
       if Current = Next then Exit(Raw(Leftover) / FlexFactorSum);
+      { they keep their size, and the others begin again }
       for I := Current to Next - 1 do
       begin
         FlexFactorSum := FlexFactorSum - Flexible[I].FlexFactor;
@@ -730,9 +797,11 @@ var
   Item: PGridSet;
 begin
   FreeSpace := DetermineFreeSpace(Tracks);
+  { nothing to share }
   if FreeSpace = 0 then Exit;
   Direction := Tracks.Direction;
   FrSize := 0;
+  { the grid has a size: fr fill it }
   if FreeSpace <> kIndefiniteSize then
   begin
     if Direction = TGridTrackDirection.kForColumns then
@@ -751,10 +820,12 @@ begin
       FrSize := Max(FrSize, FindFrSize(Axis.SetIndices.First, Axis.SetIndices.Last,
         ContributionSize(TGridItemContributionType.kForMaxContentMaximums, Items[I])));
     end;
+    { and at least what each has already }
     for I := 0 to Tracks.SetCount - 1 do
     begin
       Item := Tracks.GetSetAt(I);
       if not Item.TrackSize.HasFlexMax then Continue;
+      { a factor below 1 counts as 1 }
       Factor := Item.TrackCount;
       Factor := Max(Item.FlexFactor, Factor);
       FrSize := Max(Single(Raw(Item.BaseSize) / Factor), FrSize);
@@ -768,9 +839,12 @@ begin
     Item := Tracks.GetSetAt(I);
     if not Item.TrackSize.HasFlexMax then Continue;
     Share := FrSize * Item.FlexFactor;
+    { what was lost before is added }
     Share := Share + LeftoverSize;
     Factor := Share + kFloatEpsilon;
+    { to a layout unit, with a little more against rounding down }
     Expanded := TLayoutUnit.FromRawValueWithClamp(Double(Factor));
+    { a track does not get smaller }
     if not Expanded.MightBeSaturated and (Expanded >= Item.BaseSize) then
     begin
       Item.IncreaseBaseSize(Expanded);
@@ -785,6 +859,7 @@ var
   Constraint: TSizingConstraint;
 begin
   Constraint := FConstraint;
+  { heights are always worked out for real }
   if Tracks.Direction = TGridTrackDirection.kForRows then Constraint := TSizingConstraint.kLayout;
   case Constraint of
     TSizingConstraint.kLayout:
@@ -793,6 +868,7 @@ begin
         else Result := FAvailableSize.BlockSize;
         if Result <> kIndefiniteSize then Result := (Result - Tracks.TotalTrackSize).ClampNegativeToZero;
       end;
+    { max-content has room without end, min-content has none }
     TSizingConstraint.kMaxContent:
       Result := kIndefiniteSize;
   else
