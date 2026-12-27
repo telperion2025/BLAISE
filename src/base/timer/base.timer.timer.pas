@@ -22,18 +22,25 @@ interface
 uses base.functional.callback, base.task.sequenced_task_runner, base.time.time;
 
 type
+  { What all timers have in common: a task in a queue that can be taken back }
   TTimerBase = class
   private
+    { nil for the one of the task that is running }
     FTaskRunner: ISequencedTaskRunner;
+    { the task that waits, if there is one }
     FHandle: TDelayedTaskHandle;
+    { the one that was set, or CurrentTaskRunner }
     function GetTaskRunner: ISequencedTaskRunner;
+    { takes it back, if there is one }
     procedure AbandonScheduledTask;
   protected
+    { for what an heir has to do when it is stopped. Does nothing here }
     procedure OnStop; virtual;
     { the time has come }
     procedure OnScheduledTaskInvoked; virtual; abstract;
   public
     destructor Destroy; override;
+    { is it waiting? }
     function IsRunning: Boolean;
     { instead of CurrentTaskRunner. Only while it is not running }
     procedure SetTaskRunner(const TaskRunner: ISequencedTaskRunner);
@@ -41,13 +48,20 @@ type
     procedure Stop;
   end;
 
+  { Those that wait for a time to go by }
   TDelayTimerBase = class(TTimerBase)
   private
+    { how long, for the next Reset as well }
     FDelay: TTimeDelta;
+    { when it is to happen, if it is running }
     FDesiredRunTime: TTimeTicks;
+    { nil if there is none }
     FUserTask: TClosure;
+    { waits from now on }
     procedure ScheduleNewTask(Delay: TTimeDelta);
   protected
+    { what is to happen to the timer before and after the task is up to the
+      heir }
     procedure RunUserTask; virtual; abstract;
     procedure OnScheduledTaskInvoked; override;
   public
@@ -90,11 +104,13 @@ type
   { at a time, not after one }
   TDeadlineTimer = class(TTimerBase)
   private
+    { nil once it has been done }
     FUserTask: TClosure;
   protected
     procedure OnStop; override;
     procedure OnScheduledTaskInvoked; override;
   public
+    { does it at Deadline. What was to be done before is forgotten }
     procedure Start(Deadline: TTimeTicks; const UserTask: TClosure);
   end;
 
@@ -102,18 +118,23 @@ type
     that timers with the same interval go off together }
   TMetronomeTimer = class(TTimerBase)
   private
+    { how far apart, and any of the times at which it goes off }
     FInterval: TTimeDelta;
     FPhase: TTimeTicks;
     FUserTask: TClosure;
+    { waits for the next time }
     procedure ScheduleNewTask;
   protected
     procedure OnStop; override;
     procedure OnScheduledTaskInvoked; override;
   public
     constructor Create; overload;
+    { nothing happens here before Reset }
     constructor Create(Interval: TTimeDelta; const UserTask: TClosure; Phase: TTimeTicks); overload;
+    { without Phase the times are counted from the beginning of the clock }
     procedure Start(Interval: TTimeDelta; const UserTask: TClosure); overload;
     procedure Start(Interval: TTimeDelta; const UserTask: TClosure; Phase: TTimeTicks); overload;
+    { waits again, with what was given to Start }
     procedure Reset;
   end;
 
@@ -125,6 +146,7 @@ uses base.strings.string_view;
 
 destructor TTimerBase.Destroy;
 begin
+  { so nothing calls a timer that is not there any more }
   AbandonScheduledTask;
   inherited;
 end;
@@ -136,6 +158,7 @@ end;
 
 procedure TTimerBase.SetTaskRunner(const TaskRunner: ISequencedTaskRunner);
 begin
+  { the task that waits is with the runner that there was }
   CHECK(not IsRunning);
   FTaskRunner := TaskRunner;
 end;
@@ -147,6 +170,7 @@ end;
 
 procedure TTimerBase.AbandonScheduledTask;
 begin
+  { does nothing if it is not valid }
   FHandle.CancelTask;
 end;
 
@@ -184,6 +208,7 @@ end;
 procedure TDelayTimerBase.Reset;
 begin
   CHECK(Assigned(FUserTask));
+  { the one before, if it was still waiting }
   AbandonScheduledTask;
   ScheduleNewTask(FDelay);
 end;
@@ -191,6 +216,7 @@ end;
 procedure TDelayTimerBase.ScheduleNewTask(Delay: TTimeDelta);
 begin
   CHECK(not IsRunning);
+  { a time that is over is now }
   if Delay.is_negative then Delay := Default(TTimeDelta);
   FHandle := GetTaskRunner.PostCancelableDelayedTask(OnScheduledTaskInvoked, Delay);
   FDesiredRunTime := TTimeTicks.Now + Delay;
@@ -205,12 +231,15 @@ end;
 
 procedure TOneShotTimer.OnStop;
 begin
+  { so that what the closure keeps alive is freed as well }
   FUserTask := nil;
 end;
 
 procedure TOneShotTimer.RunUserTask;
 var Task: TClosure;
 begin
+  { in a variable of its own, since Stop sets the field to nil, and the task may
+    free the timer }
   Task := FUserTask;
   Stop;
   Task();
@@ -226,6 +255,8 @@ procedure TRepeatingTimer.RunUserTask;
 var Task: TClosure;
 begin
   Task := FUserTask;
+  { the next one before the task, which may stop or free the timer. How long the
+    task takes does not move it }
   ScheduleNewTask(FDelay);
   Task();
 end;
@@ -234,6 +265,7 @@ procedure TRetainingOneShotTimer.RunUserTask;
 var Task: TClosure;
 begin
   Task := FUserTask;
+  { FUserTask stays, so that Reset can begin again }
   Stop;
   Task();
 end;
@@ -243,6 +275,7 @@ end;
 procedure TDeadlineTimer.Start(Deadline: TTimeTicks; const UserTask: TClosure);
 begin
   AbandonScheduledTask;
+  { GetTaskRunner is asked each time, so each Start may be with another }
   FUserTask := UserTask;
   FHandle := GetTaskRunner.PostCancelableDelayedTaskAt(OnScheduledTaskInvoked, Deadline);
 end;
@@ -312,6 +345,7 @@ procedure TMetronomeTimer.OnScheduledTaskInvoked;
 var Task: TClosure;
 begin
   Task := FUserTask;
+  { as with TRepeatingTimer, the next one comes first }
   ScheduleNewTask;
   Task();
 end;

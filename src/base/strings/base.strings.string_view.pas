@@ -32,8 +32,10 @@ type
 {$I base.strings.string_view.inc}
 {$undef INTERFACE_PART}
 
+{ a look at all of a string }
 function SV(const S: RawByteString): TStringView; overload; inline;
 function SV(const S: UnicodeString): TStringView16; overload; inline;
+{ at so many characters from Data on }
 function SV(Data: PAnsiChar; Len: SizeInt): TStringView; overload; inline;
 function SV(Data: PWideChar; Len: SizeInt): TStringView16; overload; inline;
 
@@ -50,9 +52,12 @@ const
 
 implementation
 
+{ not in CHECK itself, which is small enough to be written in everywhere it is
+  used }
 procedure CheckFailed;
 begin
   if Assigned(CheckFailure) then CheckFailure();
+  { the exit code by which the tests know it }
   RunError(227);
 end;
 

@@ -3,25 +3,32 @@
   base.time.time. The record and its end are there. }
 {$ifdef INTERFACE_PART}
   private
+    { microseconds since this clock's beginning, which is another one for each }
     FUs: Int64;
   public
+    { for ever, and since ever }
     class function Max: TClock; static; inline;
     class function Min: TClock; static; inline;
     { only for what is stored somewhere, and for tests }
     class function FromInternalValue(Us: Int64): TClock; static; inline;
     function ToInternalValue: Int64; inline;
 
+    { 0, which stands for "no time yet" }
     function is_null: Boolean; inline;
     { the end of time, and the beginning }
     function is_max: Boolean; inline;
     function is_min: Boolean; inline;
+    { one of the two }
     function is_inf: Boolean; inline;
 
+    { how long after this clock's beginning }
     function since_origin: TTimeDelta; inline;
     { The first of the times, Interval apart, that is not before this one. Phase
       is any of them }
     function SnappedToNextTick(Phase: TClock; Interval: TTimeDelta): TClock;
 
+    { A time and how long give a time; two times give how long it is between
+      them. What does not fit stops at the end }
     class operator Add(A: TClock; B: TTimeDelta): TClock; inline;
     class operator Add(A: TTimeDelta; B: TClock): TClock; inline;
     class operator Subtract(A: TClock; B: TTimeDelta): TClock; inline;
@@ -83,13 +90,17 @@ function TClock.SnappedToNextTick(Phase: TClock; Interval: TTimeDelta): TClock;
 var
   Offset: TTimeDelta;
 begin
+  { how far it is to Phase, without whole intervals }
   Offset := (Phase - Self) mod Interval;
+  { Phase lies in the past, so the rest is one of the interval before: go on to
+    the next }
   if not Offset.is_zero and (Phase < Self) then Offset := Offset + Interval;
   Result := Self + Offset;
 end;
 
 class operator TClock.Add(A: TClock; B: TTimeDelta): TClock;
 begin
+  { added as TTimeDelta does, so that "for ever" stays what it is }
   Result.FUs := (A.since_origin + B).FDelta;
 end;
 
@@ -105,6 +116,7 @@ end;
 
 class operator TClock.Subtract(A, B: TClock): TTimeDelta;
 begin
+  { the bare numbers }
   Result.FDelta := ClampSub(A.FUs, B.FUs);
 end;
 

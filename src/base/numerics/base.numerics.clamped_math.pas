@@ -23,17 +23,25 @@ type
   { T is a whole number of any size }
   TClampedNumeric<T> = record
   private
+    { always a number that is right, or an end of the range }
     FValue: T;
+    { the value with a sign and 64 bits, in which everything is calculated }
     function Wide: TWideNumber; inline;
   public
+    { a new one is 0 }
     class operator Initialize(var X: TClampedNumeric<T>);
+    { what does not fit becomes the nearest that does }
     class operator Implicit(A: Int64): TClampedNumeric<T>;
     class operator Implicit(A: QWord): TClampedNumeric<T>;
     class operator Implicit(A: Double): TClampedNumeric<T>;
+    { the number itself }
     function RawValue: T; inline;
+    { the largest number, for the smallest one with a sign }
     function Abs: TClampedNumeric<T>;
     function Max(const B: TClampedNumeric<T>): TClampedNumeric<T>;
     function Min(const B: TClampedNumeric<T>): TClampedNumeric<T>;
+    { For each of these there are four: with two clamped numbers, or with a
+      plain one on either side. The result stops at the end of the range }
     class operator Add(const A, B: TClampedNumeric<T>): TClampedNumeric<T>;
     class operator Add(const A: TClampedNumeric<T>; B: Int64): TClampedNumeric<T>;
     class operator Add(const A: TClampedNumeric<T>; B: QWord): TClampedNumeric<T>;
@@ -61,12 +69,17 @@ type
     class operator BitwiseOr(const A: TClampedNumeric<T>; B: Int64): TClampedNumeric<T>;
     class operator BitwiseXor(const A, B: TClampedNumeric<T>): TClampedNumeric<T>;
     class operator BitwiseXor(const A: TClampedNumeric<T>; B: Int64): TClampedNumeric<T>;
+    { 0 stays 0; anything else stops at the end of the range on its side }
     class operator LeftShift(const A: TClampedNumeric<T>; Shift: LongWord): TClampedNumeric<T>;
+    { by more bits than there are it is 0, or -1 for a negative number }
     class operator RightShift(const A: TClampedNumeric<T>; Shift: LongWord): TClampedNumeric<T>;
+    { all bits the other way round }
     class operator LogicalNot(const A: TClampedNumeric<T>): TClampedNumeric<T>;
     class operator Negative(const A: TClampedNumeric<T>): TClampedNumeric<T>;
   end;
 
+{ where the result does not fit, these stop at the largest or the smallest
+  Int64 }
 function ClampAdd(A, B: Int64): Int64; inline;
 function ClampSub(A, B: Int64): Int64; inline;
 function ClampMul(A, B: Int64): Int64; overload;
@@ -144,6 +157,8 @@ end;
 class operator TClampedNumeric<T>.Add(const A, B: TClampedNumeric<T>): TClampedNumeric<T>;
 var R: TWideNumber;
 begin
+  { whether it was too large does not matter here: then R is the largest there
+    is, and saturated_cast makes the end of the range of it }
   Operate(TWideOperation.Plus, A.Wide, B.Wide, R);
   Result.FValue := saturated_cast<T>(R);
 end;
@@ -283,6 +298,7 @@ end;
 
 class operator TClampedNumeric<T>.BitwiseAnd(const A, B: TClampedNumeric<T>): TClampedNumeric<T>;
 begin
+  { with 64 bits; T keeps the lowest of them }
   Result.FValue := T(QWord(A.FValue) and QWord(B.FValue));
 end;
 
@@ -317,6 +333,7 @@ begin
   R := A.Wide;
   { 0 stays 0 }
   if R.Magnitude <> 0 then
+    { divided instead of multiplied, so that the test itself cannot lose bits }
     if (Shift >= 64) or (R.Magnitude > High(QWord) shr Shift) then R.Magnitude := High(QWord)
     else R.Magnitude := R.Magnitude shl Shift;
   Result.FValue := saturated_cast<T>(R);
@@ -324,7 +341,9 @@ end;
 
 class operator TClampedNumeric<T>.RightShift(const A: TClampedNumeric<T>; Shift: LongWord): TClampedNumeric<T>;
 begin
+  { SarInt64 looks only at the lowest 6 bits of Shift }
   if Shift > 63 then Shift := 63;
+  { the bits that come in are like the sign }
   if A.Wide.Negative then Result.FValue := T(SarInt64(Int64(A.FValue), Shift))
   else if Shift >= SizeOf(T) * 8 then Result.FValue := T(0)
   else Result.FValue := T(QWord(A.FValue) shr Shift);
@@ -355,6 +374,7 @@ end;
 function ClampSub(A, B: Int64): Int64;
 begin
   Result := A - B;
+  { the signs are different, and the result does not have the one of A }
   if (A xor B) and (A xor Result) < 0 then
     if A < 0 then Result := Low(Int64) else Result := High(Int64);
 end;
@@ -368,15 +388,19 @@ function ClampMul(A, B: Int64): Int64;
 var
   X, Y, Most: QWord;
 begin
+  { most numbers are small, and then the product always fits }
   if (Int64(LongInt(A)) = A) and (Int64(LongInt(B)) = B) then Exit(A * B);
   if (A = 0) or (B = 0) then Exit(0);
   X := Magnitude(A);
   Y := Magnitude(B);
+  { how far it may go: one further below 0 }
   Most := QWord(High(Int64));
   if (A < 0) <> (B < 0) then Inc(Most);
+  { X * Y > Most, but without overflowing }
   if X > Most div Y then
     if (A < 0) <> (B < 0) then Exit(Low(Int64)) else Exit(High(Int64));
   X := X * Y;
+  { back to a number with a sign. It is right for the smallest one too }
   if (A < 0) <> (B < 0) then X := 0 - X;
   Result := Int64(X);
 end;
@@ -390,6 +414,8 @@ function ClampDiv(A, B: Int64): Int64;
 begin
   if B = 0 then
     if A < 0 then Exit(Low(Int64)) else Exit(High(Int64));
+  { the smallest number divided by -1 does not fit; the processor of a PC even
+    stops the program at it }
   if B = -1 then Exit(ClampNeg(A));
   Result := A div B;
 end;
@@ -402,6 +428,7 @@ end;
 function ClampMod(A, B: Int64): Int64;
 begin
   if B = 0 then Exit(A);
+  { for the same reason }
   if B = -1 then Exit(0);
   Result := A mod B;
 end;
@@ -423,6 +450,7 @@ begin
   Whole := SaturatedInt64(A);
   { there is nothing behind the point from here on }
   if not (Abs(A) < 4503599627370496.0) then Exit(Whole);
+  { how much was cut off, towards 0 }
   if Abs(A - Whole) >= 0.5 then
     if A < 0 then Dec(Whole) else Inc(Whole);
   Result := Whole;
@@ -430,6 +458,8 @@ end;
 
 function SaturatedInt64(A: Double): Int64;
 begin
+  { 2^63, the first number that is too large. Trunc must not see those that do
+    not fit }
   if A >= 9223372036854775808.0 then Result := High(Int64)
   else if A <= -9223372036854775808.0 then Result := Low(Int64)
   else if A <> A then Result := 0

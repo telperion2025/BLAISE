@@ -14,28 +14,34 @@ type
   { zero as long as nobody has given it a value }
   TToken = record
   private
+    { the two halves. The text begins with FHigh }
     FHigh, FLow: QWord;
   public
     class operator Initialize(var A: TToken);
     constructor Create(AHigh, ALow: QWord);
     { never zero, and never the same twice }
     class function CreateRandom: TToken; static;
+    { for sending it, or writing it down }
     property High: QWord read FHigh;
     property Low: QWord read FLow;
+    { True for one that has no value yet }
     function IsZero: Boolean; inline;
     { only for as long as it is there }
     function AsBytes: TByteSpan;
     { 32 hexadecimal digits, with capitals }
     function ToString: RawByteString;
+    { only what ToString can have made. Otherwise False, and a Token of zero }
     class function FromString(const Text: TStringView; out Token: TToken): Boolean; static;
     { for a table }
     function Hash: SizeUInt;
+    { the two halves together are compared as one number }
     class operator Equal(const A, B: TToken): Boolean;
     class operator NotEqual(const A, B: TToken): Boolean;
     class operator LessThan(const A, B: TToken): Boolean;
   end;
   PToken = ^TToken;
 
+{ as two whole numbers of 64 bits, the high one first }
 procedure WriteTokenToPickle(Pickle: TPickle; const Token: TToken);
 function ReadTokenFromPickle(var Iter: TPickleIterator; out Token: TToken): Boolean;
 
@@ -57,6 +63,7 @@ end;
 
 class function TToken.CreateRandom: TToken;
 begin
+  { all 128 bits, straight from the system }
   RandBytes(ByteSpan(@Result, SizeOf(Result)));
   { that this comes by chance is less likely than anything }
   CHECK(not Result.IsZero);
@@ -64,6 +71,7 @@ end;
 
 function TToken.IsZero: Boolean;
 begin
+  { no bit is set in either }
   Result := (FHigh or FLow) = 0;
 end;
 
@@ -87,6 +95,7 @@ class function TToken.FromString(const Text: TStringView; out Token: TToken): Bo
   begin
     Value := 0;
     for I := Start to Start + 15 do
+    { each digit is four bits, the first of them the highest }
     begin
       C := Text[I];
       case C of
@@ -100,6 +109,7 @@ class function TToken.FromString(const Text: TStringView; out Token: TToken): Bo
 
 var H, L: QWord;
 begin
+  { the length is checked first, so that Word_ may read 32 characters }
   Result := (Text.Len = 32) and Word_(0, H) and Word_(16, L);
   if Result then Token := TToken.Create(H, L) else Token := TToken.Create(0, 0);
 end;
@@ -121,6 +131,7 @@ end;
 
 class operator TToken.LessThan(const A, B: TToken): Boolean;
 begin
+  { the low half only counts when the high ones are the same }
   Result := (A.FHigh < B.FHigh) or ((A.FHigh = B.FHigh) and (A.FLow < B.FLow));
 end;
 

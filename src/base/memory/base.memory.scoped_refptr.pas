@@ -25,35 +25,50 @@ unit base.memory.scoped_refptr;
 interface
 
 type
+  { An object that several share. It starts with nobody, and is freed when the
+    last one gives it up }
   TRefCounted = class
   private
+    { how many have it }
     FRefCount: LongWord;
   public
+    { one more has it. Usually only scoped_refptr calls these two }
     procedure AddRef; inline;
     { the last one frees the object }
     procedure Release;
+    { True if nobody but the caller has it, so that it may be changed without
+      anyone noticing }
     function HasOneRef: Boolean; inline;
     function HasAtLeastOneRef: Boolean; inline;
   end;
 
+  { One of those that have the object. It counts itself for as long as it points
+    to it }
   scoped_refptr<T: TRefCounted> = record
   private
+    { the object, or nil }
     FPtr: T;
+    { the compiler calls these four by itself: at the beginning, at the end,
+      when a copy was made as bytes, and at := }
     class operator Initialize(var a: scoped_refptr<T>);
     class operator Finalize(var a: scoped_refptr<T>);
     class operator AddRef(var a: scoped_refptr<T>);
     class operator Copy(constref Source: scoped_refptr<T>; var Dest: scoped_refptr<T>);
   public
+    { the same object? Not whether two objects are alike }
     class operator Equal(const a, b: scoped_refptr<T>): Boolean;
     class operator NotEqual(const a, b: scoped_refptr<T>): Boolean;
     { the object, which may be nil }
     function Get: T; inline;
     { is there one? }
     function IsSet: Boolean; inline;
+    { points to p from now on, and counts for it }
     procedure Assign(p: T);
+    { points to nothing }
     procedure Reset;
     { hands over the object with its count: the caller has to Release it }
     function ReleasePtr: T;
+    { neither count changes }
     procedure Swap(var Other: scoped_refptr<T>);
     { std::move: afterwards Other is nil, unless it is this one }
     procedure MoveFrom(var Other: scoped_refptr<T>);
@@ -70,8 +85,10 @@ end;
 
 procedure TRefCounted.Release;
 begin
+  { more was given up than was taken }
   if FRefCount = 0 then RunError(204);
   Dec(FRefCount);
+  { Destroy is virtual, so the object is freed as what it really is }
   if FRefCount = 0 then Destroy;
 end;
 
@@ -100,12 +117,15 @@ end;
 
 class operator scoped_refptr<T>.AddRef(var a: scoped_refptr<T>);
 begin
+  { the bytes were copied, so there is one pointer more to the same object }
   if a.FPtr <> nil then a.FPtr.AddRef;
 end;
 
 class operator scoped_refptr<T>.Copy(constref Source: scoped_refptr<T>; var Dest: scoped_refptr<T>);
 var Old: T;
 begin
+  { the new one first: if both are the same object, it must not reach 0 in
+    between }
   if Source.FPtr <> nil then Source.FPtr.AddRef;
   Old := Dest.FPtr;
   Dest.FPtr := Source.FPtr;
@@ -135,6 +155,7 @@ end;
 procedure scoped_refptr<T>.Assign(p: T);
 var Old: T;
 begin
+  { as in Copy, p may be what is there already }
   if p <> nil then p.AddRef;
   Old := FPtr;
   FPtr := p;
@@ -151,6 +172,7 @@ end;
 
 function scoped_refptr<T>.ReleasePtr: T;
 begin
+  { without counting: what this one had now belongs to the caller }
   Result := FPtr;
   FPtr := nil;
 end;
@@ -166,6 +188,8 @@ end;
 procedure scoped_refptr<T>.MoveFrom(var Other: scoped_refptr<T>);
 var Taken, Old: T;
 begin
+  { Other is nil before anything is given up, which makes it right also if Other
+    is this one }
   Taken := Other.FPtr;
   Other.FPtr := nil;
   Old := FPtr;
