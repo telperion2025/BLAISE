@@ -686,8 +686,33 @@ BoringSSL is Chromium's library for everything that is secret, in `third_party/b
 | `boringssl.bytestring.pas` | `crypto/bytestring/cbs.cc`, `cbb.cc` |
 | `boringssl.rsa.pas` | parts of `crypto/fipsmodule/rsa/` |
 | `boringssl.ec.pas` | parts of `crypto/fipsmodule/ec/`, `crypto/fipsmodule/ecdsa/ecdsa.cc.inc`, `crypto/ecdsa/ecdsa_asn1.cc` |
+| `boringssl.evp.pas` | parts of `crypto/evp/evp_asn1.cc`, `p_rsa_asn1.cc`, `p_ec_asn1.cc`, `p_rsa.cc.inc`, `pki/signature_algorithm.cc`, `verify_signed_data.cc` |
+| `boringssl.pki.errors.pas` | `pki/cert_errors.cc`, `cert_error_params.cc`, `common_cert_errors.cc` |
+| `boringssl.pki.der.pas` | `pki/parse_values.cc`, `ip_util.cc`, and parts of `parse_certificate.h`, `certificate_policies.h`, `extended_key_usage.h` |
+| `boringssl.pki.names.pas` | `pki/parse_name.cc`, `verify_name_match.cc`, `general_names.cc`, `name_constraints.cc` |
+| `boringssl.pki.certificate.pas` | `pki/parse_certificate.cc`, `certificate_policies.cc`, `extended_key_usage.cc` |
+| `boringssl.pki.verify.pas` | `pki/verify_certificate_chain.cc`, `path_builder.cc`, `simple_path_builder_delegate.cc`, `trust_store.cc`, `trust_store_in_memory.cc` |
 | `tests/file_test.pas`, `tests/boringssl_unittest.pas` | `crypto/test/file_test.*`, and the tests beside the files above |
 | `tests/crypto_data.inc` | test vectors of BoringSSL and of Wycheproof (Google, Apache License 2.0), made by `tools/crypto_tests.py` |
+
+`tests/boringssl_pki_unittest.pas` and `tests/cert_data.inc` are tests and certificates from BoringSSL's `pki/`, made by `tools/cert_tests.py`. Among them is the Public Key Interoperability Test Suite of the National Institute of Standards and Technology of the United States, which is in the public domain.
+
+## Chromium's network
+
+These come from `net/` of Chromium and are under its own licence, a BSD one: see `LICENSE`.
+
+| File here | From Chromium |
+| --- | --- |
+| `src/net/base/net.net_errors.pas`, `net.net_error_list.inc` | `net/base/net_errors.cc`, `net_error_list.h` |
+| `src/net/base/net.ip_address.pas` | `net/base/ip_address.h`, `.cc` |
+| `src/net/base/net.url_util.pas` | parts of `net/base/url_util.h`, `.cc` |
+| `src/net/base/net.registry_controlled_domain.pas` | `net/base/registry_controlled_domains/registry_controlled_domain.cc` |
+| `src/net/cert/net.x509_certificate.pas` | parts of `net/cert/x509_certificate.cc`, and BoringSSL's `pki/pem.cc` |
+| `src/net/cert/net.trust_store_chrome.pas`, `net.chrome_root_store.inc` | `net/cert/internal/trust_store_chrome.cc`, `net/data/ssl/chrome_root_store/` |
+| `src/net/cert/net.cert_verify_proc.pas` | parts of `net/cert/cert_verify_proc.cc`, `cert_verify_proc_builtin.cc`, `cert_status_flags.cc` |
+| `tests/net_unittest.pas` | the tests beside these files |
+
+`src/net/base/net.effective_tld_names.inc` is made by `tools/net.py` from the Public Suffix List, https://publicsuffix.org, which is under the Mozilla Public License 2.0: `licences/mpl-2.0.txt`. The list itself is at the address and version that Chromium 150.0.7871.323 has in `net/base/registry_controlled_domains/effective_tld_names.dat`.
 
 ## The rest
 

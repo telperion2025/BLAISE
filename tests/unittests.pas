@@ -6,7 +6,8 @@ program unittests;
 
 uses
   blaise.testing, affine_transform_unittest, auto_reset_unittest, base64_unittest, bits_unittest,
-  block_layout_algorithm_unittest, boringssl_unittest, brotli_unittest, bytecode_array_writer_unittest,
+  block_layout_algorithm_unittest, boringssl_unittest, boringssl_pki_unittest, net_unittest, brotli_unittest,
+  bytecode_array_writer_unittest,
   bytecode_generator_unittest,
   bytecode_register_optimizer_unittest, bytecodes_unittest, callback_unittest, cascade_layer_unittest,
   character_unittest, color_unittest, compositing_reason_finder_unittest, compression_utils_unittest,
@@ -41,6 +42,8 @@ begin
   bits_unittest.RegisterTests;
   block_layout_algorithm_unittest.RegisterTests;
   boringssl_unittest.RegisterTests;
+  boringssl_pki_unittest.RegisterTests;
+  net_unittest.RegisterTests;
   bytecode_array_writer_unittest.RegisterTests;
   bytecode_generator_unittest.RegisterTests;
   bytecode_register_optimizer_unittest.RegisterTests;

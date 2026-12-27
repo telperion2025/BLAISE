@@ -5,7 +5,7 @@ Pages, pictures and scripts come over the network: HTTP and TLS, cookies, and a 
 | Part | State |
 | --- | --- |
 | Hashes, ciphers, curves and signatures, after BoringSSL | done: SHA-1 and SHA-2, HMAC, HKDF, AES-GCM, ChaCha20-Poly1305, X25519, ML-KEM-768, P-256, P-384, P-521, RSA |
-| Certificates: reading them, and who may be trusted | to come |
+| Certificates: reading them, and who may be trusted | done: finding a path to one of Chrome's 104 roots, with all of BoringSSL's and NIST's cases; names of hosts; public suffixes |
 | TLS 1.3 and 1.2 | to come |
 | Connections on Linux and GIOCONDA, names of hosts, proxies | to come |
 | HTTP/1.1 and HTTP/2, with gzip, brotli and zstd | to come |
@@ -30,3 +30,13 @@ How fast it is, on one core of the computer that tests it, a server of 2.1 GHz o
 | A key pair of P-256, P-384, P-521 | 0.4, 1.2 and 2.7 ms |
 
 So ChaCha20 is offered first, as Chrome does on processors without instructions for AES.
+
+## Whom to trust
+
+A server shows a certificate, which somebody has signed, whose own certificate somebody else has signed, and so on up to one of the 104 that Chrome trusts. `boringssl.pki.verify` finds such a path and checks every step of it, and `net.cert_verify_proc` adds what Chrome wants besides: the name of the host, how long a certificate may be valid, and which hashes are too weak.
+
+What Chrome does and this does not:
+
+- It does not look at lists of certificates that have been called back. A stolen one is good until its date.
+- It does not check that a certificate is in the public logs (Certificate Transparency). Roots that Chrome trusts only for certificates logged before some day are judged by the day the certificate begins.
+- It knows neither Extended Validation nor the European QWAC certificates, which only change what is shown.
