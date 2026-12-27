@@ -14,6 +14,7 @@ function SplitStringUsingSubstr(const Input, Delimiter: TView; Whitespace: TWhit
 function SplitStringPieceUsingSubstr(const Input, Delimiter: TView; Whitespace: TWhitespaceHandling;
   ResultType: TSplitResult): TViews; overload;
 {$else}
+{ each part as a string of its own }
 function Copied(const Pieces: TViews): TTexts; overload;
 var I: SizeInt;
 begin
@@ -26,6 +27,7 @@ end;
 procedure Append(var Pieces: TViews; var Count: SizeInt; Piece: TView; Whitespace: TWhitespaceHandling;
   ResultType: TSplitResult); overload;
 begin
+  { first trimmed, and then asked whether it is empty }
   if Whitespace = TRIM_WHITESPACE then Piece := TrimString(Piece, SV(kSpaces), TRIM_ALL);
   if (ResultType = SPLIT_WANT_NONEMPTY) and Piece.Empty then Exit;
   if Count = Length(Pieces) then SetLength(Pieces, Count * 2 + 4);
@@ -37,6 +39,7 @@ function SplitStringPiece(const Input, Separators: TView; Whitespace: TWhitespac
   ResultType: TSplitResult): TViews;
 var Pieces: TViews; Count, Start, I: SizeInt;
 begin
+  { an empty text has no parts, not even with SPLIT_WANT_ALL }
   if Input.Empty then Exit(nil);
   Pieces := nil;
   Count := 0;
@@ -45,9 +48,12 @@ begin
     if Separators.Find(Input[I]) <> npos then
     begin
       Append(Pieces, Count, Input.Substr(Start, I - Start), Whitespace, ResultType);
+      { behind the separator }
       Start := I + 1;
     end;
+  { what comes after the last one; the whole text if there is none }
   Append(Pieces, Count, Input.Substr(Start), Whitespace, ResultType);
+  { without the room that was not needed }
   SetLength(Pieces, Count);
   Result := Pieces;
 end;
@@ -62,6 +68,7 @@ function SplitStringPieceUsingSubstr(const Input, Delimiter: TView; Whitespace: 
   ResultType: TSplitResult): TViews;
 var Pieces: TViews; Count, Start, I: SizeInt;
 begin
+  { nothing is found by an empty delimiter, so the text stays in one piece }
   if Delimiter.Empty then
   begin
     Result := nil;
@@ -77,6 +84,7 @@ begin
     if Input.Substr(I, Delimiter.Len) = Delimiter then
     begin
       Append(Pieces, Count, Input.Substr(Start, I - Start), Whitespace, ResultType);
+      { the search goes on behind it, so that ',,,' has ',,' in it only once }
       Inc(I, Delimiter.Len);
       Start := I;
     end

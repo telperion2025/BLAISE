@@ -20,6 +20,7 @@ var
   Tmp: LongWord;
   Rem: LongInt;
 
+  { the lower byte first, on every processor }
   function Get16Bits(P: PByte): LongWord; inline;
   begin
     Result := P[0] or (LongWord(P[1]) shl 8);
@@ -27,11 +28,16 @@ var
 
 begin
   if (Len <= 0) or (Data = nil) then Exit(0);
+  { the length counts too, so that a text and the same with zeros behind it
+    differ }
   Result := Len;
+  { what is left over after pieces of four bytes }
   Rem := Len and 3;
   Len := Len shr 2;
   while Len > 0 do
   begin
+    { the sum of one half goes together with the other half, and is moved apart
+      again }
     Result := Result + Get16Bits(Data);
     Tmp := (Get16Bits(Data + 2) shl 11) xor Result;
     Result := (Result shl 16) xor Tmp;

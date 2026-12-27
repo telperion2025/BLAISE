@@ -33,12 +33,15 @@ implementation
 uses base.strings.utf_string_conversion_utils, base.strings.string_util;
 
 const
+  { the sign that stands for what cannot be read, often drawn as a question
+    mark }
   kErrorCodePoint = $FFFD;
 
 function UTF8ToUTF16(const Src: TStringView; out Output: UnicodeString): Boolean;
 var I, N: SizeInt; C: UChar32; P: PWideChar;
 begin
   Result := True;
+  { most texts are, and that is much quicker }
   if IsStringASCII(Src) then
   begin
     Output := ASCIIToUTF16(Src);
@@ -58,6 +61,7 @@ begin
     end;
     Inc(N, Utf16Write(C, P + N));
   end;
+  { cut to what was used }
   SetLength(Output, N);
 end;
 
@@ -81,6 +85,8 @@ begin
       Result := False;
       C := kErrorCodePoint;
     end;
+    { ReadUnicodeCharacter stops at the last unit; this goes on to the next
+      character }
     Inc(I);
     Inc(N, Utf8Write(C, P + N));
   end;
@@ -115,6 +121,7 @@ begin
   if Ascii.Len <= 0 then Exit;
   SetLength(Result, Ascii.Len);
   P := PWideChar(Result);
+  { the numbers are the same in ASCII, only wider }
   for I := 0 to Ascii.Len - 1 do P[I] := WideChar(Ord(Ascii.Data[I]));
 end;
 
@@ -131,6 +138,7 @@ begin
   if Utf16.Len <= 0 then Exit;
   SetLength(Result, Utf16.Len);
   P := PAnsiChar(Result);
+  { and only narrower here }
   for I := 0 to Utf16.Len - 1 do P[I] := AnsiChar(Ord(Utf16.Data[I]));
 end;
 

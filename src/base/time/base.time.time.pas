@@ -44,26 +44,33 @@ type
 
   TTimeDelta = record
   private
+    { microseconds. The largest and the smallest number are "for ever" }
     FDelta: Int64;
+    { with infinity for the two that are for ever }
     function ToDouble: Double;
   public
+    { for ever, and for ever in the other direction }
     class function Max: TTimeDelta; static; inline;
     class function Min: TTimeDelta; static; inline;
     { the longest that is not for ever }
     class function FiniteMax: TTimeDelta; static; inline;
     class function FiniteMin: TTimeDelta; static; inline;
+    { the bare number, and back }
     class function FromInternalValue(Delta: Int64): TTimeDelta; static; inline;
+    { what is below 0 becomes 0 }
     class function FromTimeSpec(const T: TTimeSpec_): TTimeDelta; static;
     function ToInternalValue: Int64; inline;
     { 0 for what is less than that }
     function ToTimeSpec: TTimeSpec_;
 
+    { without its sign }
     function magnitude: TTimeDelta; inline;
     function is_zero: Boolean; inline;
     function is_positive: Boolean; inline;
     function is_negative: Boolean; inline;
     function is_max: Boolean; inline;
     function is_min: Boolean; inline;
+    { one of the two that are for ever }
     function is_inf: Boolean; inline;
 
     { how many times a second, if it takes this long }
@@ -84,6 +91,8 @@ type
     function InMicrosecondsF: Double;
     function InNanoseconds: Int64;
 
+    { To a multiple of Interval: the next above, the next below, or the
+      nearest }
     function CeilToMultiple(Interval: TTimeDelta): TTimeDelta;
     function FloorToMultiple(Interval: TTimeDelta): TTimeDelta;
     function RoundToMultiple(Interval: TTimeDelta): TTimeDelta;
@@ -92,6 +101,8 @@ type
     { such as 0.5 s }
     function ToString: RawByteString;
 
+    { for ever stays for ever. For ever minus for ever is nothing, and ends the
+      program }
     class operator Add(A, B: TTimeDelta): TTimeDelta;
     class operator Subtract(A, B: TTimeDelta): TTimeDelta;
     class operator Negative(A: TTimeDelta): TTimeDelta; inline;
@@ -101,7 +112,9 @@ type
     class operator Multiply(A: Double; B: TTimeDelta): TTimeDelta; inline;
     class operator Divide(A: TTimeDelta; B: Int64): TTimeDelta; inline;
     class operator Divide(A: TTimeDelta; B: Double): TTimeDelta; inline;
+    { how many times B is in A }
     class operator Divide(A, B: TTimeDelta): Double;
+    { with the sign of A }
     class operator Modulus(A, B: TTimeDelta): TTimeDelta;
     class operator Equal(A, B: TTimeDelta): Boolean; inline;
     class operator NotEqual(A, B: TTimeDelta): Boolean; inline;
@@ -150,17 +163,24 @@ type
       function HasValidValues: Boolean;
     end;
   private
+    { the parts of a time, here or in UTC }
     procedure Explode(IsLocal: Boolean; out Exploded: TExploded);
+    { when this day began, here or in UTC }
     function Midnight(IsLocal: Boolean): TTime;
     function ToRoundedDownMillisecondsSinceUnixEpoch: Int64;
+    { the other way. False if there is no such time }
     class function FromExploded(IsLocal: Boolean; const Exploded: TExploded; out Time: TTime): Boolean; static;
     class function FromStringInternal(Text: PAnsiChar; IsLocal: Boolean; var Parsed: TTime): Boolean; static;
+    { False if it does not fit into 64 bits of microseconds }
     class function FromCheckedMilliseconds(Milliseconds_: Int64; out Time: TTime): Boolean; static;
   public
+    { when 1970 began }
     class function UnixEpoch: TTime; static; inline;
+    { the time of day now, as the computer's clock has it }
     class function Now: TTime; static;
     { the same, for who wants to be sure that the system is asked }
     class function NowFromSystemTime: TTime; static;
+    { since 1601, where this clock begins }
     class function FromDeltaSinceWindowsEpoch(Delta: TTimeDelta): TTime; static; inline;
     function ToDeltaSinceWindowsEpoch: TTimeDelta; inline;
 
@@ -203,14 +223,19 @@ type
   TTimeTicks = record
     {$I base.time.time_base.inc}
   public
+    { now }
     class function Now: TTimeTicks; static;
+    { where a rough time is enough }
     class function LowResolutionNow: TTimeTicks; static;
+    { always True here }
     class function IsHighResolution: Boolean; static;
+    { True if two processes can compare theirs }
     class function IsConsistentAcrossProcesses: Boolean; static;
     { what this clock would have shown when 1970 began }
     class function UnixEpoch: TTimeTicks; static;
     { for programs that work together. Once at most, before UnixEpoch }
     class procedure SetSharedUnixEpoch(TicksAtEpoch: TTimeTicks); static;
+    { the bare number, with its unit }
     function ToString: RawByteString;
   end;
 
@@ -226,13 +251,16 @@ type
   TThreadTicks = record
     {$I base.time.time_base.inc}
   public
+    { can the system say how long a thread has worked? }
     class function IsSupported: Boolean; static;
+    { nothing to wait for; the original has to on Windows }
     class procedure WaitUntilInitialized; static;
     class function Now: TThreadTicks; static;
     function ToString: RawByteString;
   end;
 {$undef INTERFACE_PART}
 
+{ How long so many of them are }
 function Days(N: Int64): TTimeDelta; overload; inline;
 function Days(N: Double): TTimeDelta; overload; inline;
 function Hours(N: Int64): TTimeDelta; overload; inline;
@@ -267,6 +295,7 @@ function ThreadTicksNowIgnoringOverride: TThreadTicks;
 
 { namespace internal }
 var
+  { What Now calls. They are only changed by base.time.time_override }
   g_time_now_function: TTimeNowFunction = TimeNowIgnoringOverride;
   g_time_now_from_system_time_function: TTimeNowFunction = TimeNowFromSystemTimeIgnoringOverride;
   g_time_ticks_now_function: TTimeTicksNowFunction = TimeTicksNowIgnoringOverride;
@@ -290,6 +319,7 @@ uses SysUtils, Math, base.strings.string_view, base.numerics.clamped_math, base.
 
 { ---- TTimeDelta ---- }
 
+{ a TTimeDelta from its bare number }
 function Delta(Us: Int64): TTimeDelta; inline;
 begin
   Result.FDelta := Us;
@@ -297,6 +327,7 @@ end;
 
 function Days(N: Int64): TTimeDelta;
 begin
+  { ClampMul and SaturatedInt64 make "for ever" of what does not fit }
   Result.FDelta := ClampMul(N, TTime.kMicrosecondsPerDay);
 end;
 
@@ -357,6 +388,7 @@ end;
 
 function Nanoseconds(N: Int64): TTimeDelta;
 begin
+  { what is less than a microsecond gets lost }
   Result.FDelta := N div TTime.kNanosecondsPerMicrosecond;
 end;
 
@@ -367,6 +399,7 @@ end;
 
 function Hertz(N: Int64): TTimeDelta;
 begin
+  { what happens never takes for ever }
   if N = 0 then Result := TTimeDelta.Max
   else Result.FDelta := TTime.kMicrosecondsPerSecond div N;
 end;
@@ -389,6 +422,7 @@ end;
 
 class function TTimeDelta.FiniteMax: TTimeDelta;
 begin
+  { the largest number itself stands for "for ever" }
   Result.FDelta := High(Int64) - 1;
 end;
 
@@ -413,6 +447,7 @@ begin
   Result := Default(TTimeSpec_);
   if is_negative then Exit;
   Result.tv_sec := InSeconds;
+  { what is left of the seconds, as nanoseconds }
   Result.tv_nsec := FDelta mod TTime.kMicrosecondsPerSecond * TTime.kNanosecondsPerMicrosecond;
 end;
 
@@ -423,6 +458,7 @@ end;
 
 function TTimeDelta.magnitude: TTimeDelta;
 begin
+  { ClampAbs, since the smallest number has no counterpart }
   Result.FDelta := ClampAbs(FDelta);
 end;
 
@@ -458,6 +494,7 @@ end;
 
 function TTimeDelta.ToDouble: Double;
 begin
+  { a Double has something of its own for this }
   if not is_inf then Result := FDelta
   else if FDelta < 0 then Result := NegInfinity
   else Result := Infinity;
@@ -470,6 +507,7 @@ end;
 
 function TTimeDelta.InDays: LongInt;
 begin
+  { div cuts towards 0 }
   if not is_inf then Result := FDelta div TTime.kMicrosecondsPerDay
   else if FDelta < 0 then Result := Low(LongInt)
   else Result := High(LongInt);
@@ -478,11 +516,13 @@ end;
 function TTimeDelta.InDaysFloored: LongInt;
 begin
   Result := InDays;
+  { cut towards 0 it was too large for a negative number }
   if not is_inf and (Result * TTime.kMicrosecondsPerDay > FDelta) then Dec(Result);
 end;
 
 function TTimeDelta.InHours: LongInt;
 begin
+  { also right for "for ever": it becomes the largest number of 32 bits }
   Result := SaturatedInt(FDelta div TTime.kMicrosecondsPerHour);
 end;
 
@@ -498,6 +538,7 @@ end;
 
 function TTimeDelta.InSeconds: Int64;
 begin
+  { for ever stays the largest or smallest number }
   if is_inf then Result := FDelta else Result := FDelta div TTime.kMicrosecondsPerSecond;
 end;
 
@@ -520,6 +561,7 @@ end;
 function TTimeDelta.InMillisecondsRoundedUp: Int64;
 begin
   Result := InMilliseconds;
+  { cut towards 0 it was too small for a positive number }
   if not is_inf and (FDelta > Result * TTime.kMicrosecondsPerMillisecond) then Inc(Result);
 end;
 
@@ -543,7 +585,10 @@ var
   Remainder: TTimeDelta;
 begin
   if is_inf or Interval.is_zero then Exit(Self);
+  { the sign of Remainder is that of Self. Without it, the number is the
+    multiple towards 0 }
   Remainder := Self mod Interval;
+  { which for a negative number is already the one above }
   if FDelta < 0 then Result := Self - Remainder
   else if Remainder.is_zero then Result := Self
   else Result := Self - Remainder + Interval.magnitude;
@@ -555,6 +600,7 @@ var
 begin
   if is_inf or Interval.is_zero then Exit(Self);
   Remainder := Self mod Interval;
+  { and for a positive one already the one below }
   if FDelta >= 0 then Result := Self - Remainder
   else if Remainder.is_zero then Result := Self
   else Result := Self - Remainder - Interval.magnitude;
@@ -565,7 +611,10 @@ var
   Half: TTimeDelta;
 begin
   if is_inf or Interval.is_zero then Exit(Self);
+  { 0 is the only multiple of "for ever" that is not for ever itself }
   if Interval.is_inf then Exit(Delta(0));
+  { half an interval away from 0, and then to the multiple towards 0. So a half
+    goes away from 0 }
   Half := Interval.magnitude / 2;
   if FDelta < 0 then Result := (Self - Half).CeilToMultiple(Interval)
   else Result := (Self + Half).FloorToMultiple(Interval);
@@ -577,6 +626,7 @@ begin
   { 0 / 0 and infinity / infinity are nothing at all }
   CHECK(not is_zero or not A.is_zero);
   CHECK(not is_inf or not A.is_inf);
+  { what is left is a finite time divided by 0, or "for ever" by a finite one }
   if (FDelta < 0) = (A.FDelta < 0) then Result := High(Int64) else Result := Low(Int64);
 end;
 
@@ -595,6 +645,7 @@ begin
   if (Exponent < -4) or (Exponent >= 6) then SetLength(S, Pos('E', S) - 1)
   else Str(Value: 0: 5 - Exponent, S);
   if Pos('.', S) > 0 then
+  { zeros at the end say nothing, nor does a point with nothing behind it }
   begin
     while S[Length(S)] = '0' do SetLength(S, Length(S) - 1);
     if S[Length(S)] = '.' then SetLength(S, Length(S) - 1);
@@ -611,6 +662,8 @@ end;
 
 class operator TTimeDelta.Add(A, B: TTimeDelta): TTimeDelta;
 begin
+  { most of the time neither is for ever, or only A is, which ClampAdd leaves as
+    it is }
   if not B.is_inf then Exit(Delta(ClampAdd(A.FDelta, B.FDelta)));
   { for ever and minus for ever have no sum }
   CHECK(not A.is_inf or (A.FDelta = B.FDelta));
@@ -620,12 +673,15 @@ end;
 class operator TTimeDelta.Subtract(A, B: TTimeDelta): TTimeDelta;
 begin
   if not B.is_inf then Exit(Delta(ClampSub(A.FDelta, B.FDelta)));
+  { for ever minus for ever is nothing }
   CHECK(A.FDelta <> B.FDelta);
+  { taking "for ever" away leaves minus for ever, and the other way round }
   if B.FDelta < 0 then Result := Max else Result := Min;
 end;
 
 class operator TTimeDelta.Negative(A: TTimeDelta): TTimeDelta;
 begin
+  { the two that are for ever become each other }
   if A.is_max then Result := Min
   else if A.is_min then Result := Max
   else Result.FDelta := -A.FDelta;
@@ -665,11 +721,13 @@ class operator TTimeDelta.Divide(A, B: TTimeDelta): Double;
 begin
   CHECK(not A.is_zero or not B.is_zero);
   CHECK(not A.is_inf or not B.is_inf);
+  { with infinity where it applies: a finite time divided by "for ever" is 0 }
   Result := A.ToDouble / B.ToDouble;
 end;
 
 class operator TTimeDelta.Modulus(A, B: TTimeDelta): TTimeDelta;
 begin
+  { no whole B can be taken off, so all of A is left }
   if A.is_inf or B.is_zero or B.is_inf then Result := A
   else Result.FDelta := ClampMod(A.FDelta, B.FDelta);
 end;
@@ -708,6 +766,7 @@ end;
 
 function TTime.TExploded.HasValidValues: Boolean;
 begin
+  { each within its own range; whether the month has that day is not asked }
   Result := (1 <= month) and (month <= 12) and (0 <= day_of_week) and (day_of_week <= 6) and (1 <= day_of_month)
     and (day_of_month <= 31) and (0 <= hour) and (hour <= 23) and (0 <= minute) and (minute <= 59) and (0 <= second)
     and (second <= 60) and (0 <= millisecond) and (millisecond <= 999);
@@ -740,6 +799,7 @@ end;
 
 class function TTime.FromTimeT(Seconds_: Int64): TTime;
 begin
+  { 0 of the C library stands for "no time" as well }
   if Seconds_ = 0 then Result.FUs := 0
   else if Seconds_ = High(Int64) then Result := Max
   else Result := UnixEpoch + Seconds(Seconds_);
@@ -767,12 +827,14 @@ end;
 
 class function TTime.FromTimeSpec(const T: TTimeSpec_): TTime;
 begin
+  { as a Double, so a time of today is right to less than a microsecond }
   Result := FromSecondsSinceUnixEpoch(T.tv_sec + T.tv_nsec / kNanosecondsPerSecond);
 end;
 
 class function TTime.FromTimeVal(const T: TTimeVal_): TTime;
 begin
   Assert((T.tv_usec >= 0) and (T.tv_usec < kMicrosecondsPerSecond));
+  { the counterpart of what ToTimeVal makes of Max }
   if (T.tv_sec = High(Int64)) and (T.tv_usec = kMicrosecondsPerSecond - 1) then Result := Max
   else Result := UnixEpoch + Seconds(T.tv_sec) + Microseconds(T.tv_usec);
 end;
@@ -783,6 +845,7 @@ var
 begin
   Result.tv_sec := 0;
   Result.tv_usec := 0;
+  { no time is 0 there }
   if is_null then Exit;
   if is_max then
   begin
@@ -790,6 +853,7 @@ begin
     Result.tv_usec := kMicrosecondsPerSecond - 1;
     Exit;
   end;
+  { since 1970 }
   Us := FUs - kTimeTToMicrosecondsOffset;
   Result.tv_sec := Us div kMicrosecondsPerSecond;
   Result.tv_usec := Us mod kMicrosecondsPerSecond;
@@ -814,6 +878,7 @@ end;
 
 function TTime.InMillisecondsFSinceUnixEpoch: Double;
 begin
+  { no time is 0, not a date in 1601 }
   if is_null then Result := 0 else Result := InMillisecondsFSinceUnixEpochIgnoringNull;
 end;
 
@@ -827,6 +892,7 @@ end;
 { towards the past. It cannot overflow }
 function TTime.ToRoundedDownMillisecondsSinceUnixEpoch: Int64;
 begin
+  { both divided first, so that nothing can overflow }
   Result := FUs div kMicrosecondsPerMillisecond - kTimeTToMicrosecondsOffset div kMicrosecondsPerMillisecond;
   if FUs mod kMicrosecondsPerMillisecond < 0 then Dec(Result);
 end;
@@ -835,8 +901,10 @@ class function TTime.FromCheckedMilliseconds(Milliseconds_: Int64; out Time: TTi
 var
   Us: Int64;
 begin
+  { for the case that it fails }
   Time.FUs := 0;
   Us := ClampMul(Milliseconds_, kMicrosecondsPerMillisecond);
+  { ClampMul has stopped at the end }
   if Us div kMicrosecondsPerMillisecond <> Milliseconds_ then Exit(False);
   if Us > High(Int64) - kTimeTToMicrosecondsOffset then Exit(False);
   Time.FUs := Us + kTimeTToMicrosecondsOffset;
@@ -848,9 +916,12 @@ var
   Milliseconds_, Seconds_, Millisecond: Int64;
   T: Ttm;
 begin
+  { only milliseconds are needed, and those of a time before 1970 have to go
+    towards the past as well }
   Milliseconds_ := ToRoundedDownMillisecondsSinceUnixEpoch;
   Seconds_ := Milliseconds_ div kMillisecondsPerSecond;
   Millisecond := Milliseconds_ mod kMillisecondsPerSecond;
+  { mod keeps the sign, but there is no negative millisecond }
   if Millisecond < 0 then
   begin
     Dec(Seconds_);
@@ -875,16 +946,19 @@ var
   Again: TExploded;
 begin
   Time.FUs := 0;
+  { what is subtracted below would overflow }
   if (Exploded.month = Low(LongInt)) or (Exploded.year < Low(LongInt) + 1900) then Exit(False);
   T := Default(Ttm);
   T.tm_sec := Exploded.second;
   T.tm_min := Exploded.minute;
   T.tm_hour := Exploded.hour;
   T.tm_mday := Exploded.day_of_month;
+  { the C library counts months from 0, and years from 1900 }
   T.tm_mon := Exploded.month - 1;
   T.tm_year := Exploded.year - 1900;
   if IsLocal then Seconds_ := mktime(T) else Seconds_ := timegm(T);
 
+  { again a test for whether the multiplication has overflowed }
   Milliseconds_ := ClampMul(Seconds_, kMillisecondsPerSecond);
   if Milliseconds_ div kMillisecondsPerSecond <> Seconds_ then Exit(False);
   Milliseconds_ := ClampAdd(Milliseconds_, Exploded.millisecond);
@@ -924,6 +998,7 @@ var
   Exploded: TExploded;
   Good: Boolean;
 begin
+  { the parts of this time, of which only the date stays }
   Explode(IsLocal, Exploded);
   Exploded.hour := 0;
   Exploded.minute := 0;
@@ -955,6 +1030,7 @@ begin
   Assert(Text <> nil);
   if Text^ = #0 then Exit(False);
   Result := PR_ParseTimeString(Text, not IsLocal, Time);
+  { PR_ParseTimeString counts from 1970, and TTime from 1601 }
   if Result then Parsed := UnixEpoch + Microseconds(Time);
 end;
 
@@ -1005,6 +1081,7 @@ end;
 
 class procedure TTimeTicks.SetSharedUnixEpoch(TicksAtEpoch: TTimeTicks);
 begin
+  { whoever has asked for UnixEpoch has a value that must not change any more }
   Assert(g_time_ticks_at_unix_epoch.is_null);
   g_time_ticks_at_unix_epoch := TicksAtEpoch;
 end;
@@ -1058,6 +1135,7 @@ end;
 
 function TimeNowIgnoringOverride: TTime;
 begin
+  { the system counts from 1970 }
   Result.FUs := PlatformTimeOfDay + TTime.kTimeTToMicrosecondsOffset;
 end;
 
@@ -1078,6 +1156,8 @@ end;
 
 function LiveTicksNowIgnoringOverride: TLiveTicks;
 begin
+  { what TTimeTicks.Now asks for also stands still while the computer sleeps, on
+    the systems there are so far }
   Result.FUs := TTimeTicks.Now.FUs;
 end;
 

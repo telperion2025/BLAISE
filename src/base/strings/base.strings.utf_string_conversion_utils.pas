@@ -51,11 +51,14 @@ implementation
 
 function IsValidCodepoint(CodePoint: UChar32): Boolean;
 begin
+  { D800 to DFFF only occur in pairs in UTF-16, and stand for nothing by
+    themselves }
   Result := ((CodePoint >= 0) and (CodePoint < $D800)) or ((CodePoint >= $E000) and (CodePoint <= $10FFFF));
 end;
 
 function IsValidCharacter(CodePoint: UChar32): Boolean;
 begin
+  { FDD0 to FDEF, and the last two of every 65536, will never be characters }
   Result := ((CodePoint >= 0) and (CodePoint < $D800)) or ((CodePoint >= $E000) and (CodePoint < $FDD0)) or
     ((CodePoint > $FDEF) and (CodePoint <= $10FFFF) and (CodePoint and $FFFE <> $FFFE));
 end;
@@ -73,11 +76,15 @@ var C, T: LongWord;
 begin
   C := S[I];
   Inc(I);
+  { ASCII is one byte }
   if C < $80 then Exit(C);
   Result := CBU_SENTINEL;
+  { a first byte, and then the text is over }
   if I = Length then Exit;
   if C >= $E0 then
   begin
+    { E0 to EF: three bytes. The table refuses what could be written shorter,
+      and surrogates }
     if C < $F0 then
     begin
       C := C and $0F;
@@ -87,12 +94,15 @@ begin
     end
     else
     begin
+      { F0 to F4: four bytes. The table refuses what could be written shorter,
+        and what is above 10FFFF }
       Dec(C, $F0);
       T := S[I];
       if (C > 4) or (LEAD4_T1_BITS[T shr 4] and (1 shl C) = 0) then Exit;
       C := (C shl 6) or (T and $3F);
       Inc(I);
       if I = Length then Exit;
+      { xor $80 turns 80 to BF, which all other bytes have to be, into 0 to 3F }
       T := S[I] xor $80;
       if T > $3F then Exit;
     end;
@@ -102,9 +112,12 @@ begin
   end
   else
   begin
+    { 80 to BF cannot be the first, and with C0 and C1 it could have been one
+      byte }
     if C < $C2 then Exit;
     C := C and $1F;
   end;
+  { the last byte is the same for all lengths }
   T := S[I] xor $80;
   if T > $3F then Exit;
   Inc(I);
@@ -113,6 +126,8 @@ end;
 
 function Utf8Write(CodePoint: UChar32; Dest: PByte): SizeInt;
 begin
+  { the first byte says how many there are, and has the highest bits; each of
+    the others has six }
   if CodePoint <= $7F then
   begin
     Dest[0] := CodePoint;
@@ -145,7 +160,10 @@ begin
     Dest[0] := WideChar(CodePoint);
     Exit(1);
   end;
+  { the higher ten bits, and the $10000 that is not written taken off: $D800 -
+    ($10000 shr 10) is $D7C0 }
   Dest[0] := WideChar((CodePoint shr 10) + $D7C0);
+  { the lower ten bits }
   Dest[1] := WideChar((CodePoint and $3FF) or $DC00);
   Result := 2;
 end;
@@ -159,6 +177,7 @@ begin
   begin
     if not ReadUnicodeCharacter(Text, I, Unused) then Exit(npos);
     Inc(Result);
+    { ReadUnicodeCharacter stops at the last byte of the character }
     Inc(I);
   end;
 end;
@@ -168,6 +187,7 @@ begin
   CodePoint := CBU_SENTINEL;
   if (CharIndex < 0) or (CharIndex >= Src.Len) then Exit(False);
   CodePoint := Utf8Next(PByte(Src.Data), CharIndex, Src.Len);
+  { the caller wants the last byte, and Utf8Next gives the one behind it }
   Dec(CharIndex);
   Result := IsValidCodepoint(CodePoint);
 end;
@@ -178,11 +198,15 @@ begin
   CodePoint := CBU_SENTINEL;
   if (CharIndex < 0) or (CharIndex >= Src.Len) then Exit(False);
   C := Ord(Src.Data[CharIndex]);
+  { D800 to DFFF: one half of a pair }
   if C and $F800 = $D800 then
   begin
+    { the second half came first, or there is nothing behind the first }
     if (C and $400 <> 0) or (CharIndex >= Src.Len - 1) then Exit(False);
     D := Ord(Src.Data[CharIndex + 1]);
     if D and $FC00 <> $DC00 then Exit(False);
+    { the ten bits of each, with everything that is added to them in UTF-16
+      taken off at once }
     CodePoint := (C shl 10) + D - ((LongWord($D800) shl 10) + $DC00 - $10000);
     Inc(CharIndex);
   end
@@ -196,6 +220,7 @@ begin
   Result := Utf8Write(CodePoint, @B);
   N := Length(Output);
   SetLength(Output, N + Result);
+  { strings count from 1 }
   Move(B, Output[N + 1], Result);
 end;
 
@@ -205,6 +230,7 @@ begin
   Result := Utf16Write(CodePoint, @B);
   N := Length(Output);
   SetLength(Output, N + Result);
+  { two bytes for each unit }
   Move(B, Output[N + 1], Result * 2);
 end;
 

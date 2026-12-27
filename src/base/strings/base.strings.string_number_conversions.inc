@@ -14,21 +14,27 @@ function StringToNumber(const Input: TView; Base_: LongWord; MaxPositive, MaxNeg
 var I, First: SizeInt; D: LongInt; Limit: QWord; Negative: Boolean;
 begin
   Value := 0;
+  { a space in front makes the result False, but the number is read all the
+    same }
   I := 0;
   while (I < Input.Len) and IsAsciiWhitespace(Input.Data[I]) do Inc(I);
   Result := I = 0;
   Negative := False;
   Limit := MaxPositive;
+  { a sign may stand in front, but a - only where there are negative numbers }
   if I < Input.Len then
     if Input.Data[I] = '-' then
     begin
+      { for a number without a sign: nothing was read, so it is 0 }
       if MaxNegative = 0 then Exit(False);
       Negative := True;
       Limit := MaxNegative;
       Inc(I);
     end
     else if Input.Data[I] = '+' then Inc(I);
+  { no digit at all }
   if I >= Input.Len then Exit(False);
+  { 0x is skipped, but only if something comes after it }
   if (Base_ = 16) and (Input.Len - I > 2) and (Input.Data[I] = '0') and
     ((Input.Data[I + 1] = 'x') or (Input.Data[I + 1] = 'X')) then Inc(I, 2);
   First := I;
@@ -40,8 +46,12 @@ begin
       Result := False;
       Break;
     end;
+    { would Value * Base_ + D be above the limit? Asked without calculating it.
+      A single digit always fits }
     if (I > First) and ((Value > Limit div Base_) or ((Value = Limit div Base_) and (QWord(D) > Limit mod Base_))) then
     begin
+      { it stops at the end of the range, and the rest of the text is not looked
+        at }
       Value := Limit;
       Result := False;
       Break;
@@ -58,6 +68,7 @@ function StringToInt(const Input: TView; out Output: LongInt): Boolean;
 var V: QWord;
 begin
   Result := StringToNumber(Input, 10, High(LongInt), QWord(1) shl 31, V);
+  { the lowest 32 bits, with their sign }
   Output := LongInt(LongWord(V and $FFFFFFFF));
 end;
 
@@ -93,6 +104,7 @@ var
 begin
   Output := 0;
   I := 0;
+  { as in StringToNumber: skipped, but not right }
   while (I < Input.Len) and IsWhitespace(Input.Data[I]) do Inc(I);
   Result := I = 0;
   Negative := False;
@@ -101,6 +113,8 @@ begin
     Negative := Input.Data[I] = '-';
     Inc(I);
   end;
+  { the digits go into Digits as if there were no point, and Exponent counts how
+    many of them are behind it }
   Count := 0;
   Exponent := 0;
   AnyDigit := False;
@@ -112,7 +126,9 @@ begin
     else if (D >= 0) and (D <= 9) then
     begin
       AnyDigit := True;
+      { the limit is for texts of an enormous length }
       if Point and (Exponent > -MaxInt div 2) then Dec(Exponent);
+      { zeros in front do not count as digits, but they do move the point }
       if (Count > 0) or (D > 0) then
         if Count < MAX_SIGNIFICANT then
         begin
@@ -127,6 +143,7 @@ begin
             Digits[MAX_SIGNIFICANT] := 1;
             Count := MAX_SIGNIFICANT + 1;
           end;
+          { a digit that is not kept stands for a power of 10 }
           if Exponent < MaxInt div 2 then Inc(Exponent);
         end;
     end
@@ -138,6 +155,7 @@ begin
   if Count > MAX_SIGNIFICANT then Dec(Exponent);
   if (I < Input.Len) and ((Input.Data[I] = 'e') or (Input.Data[I] = 'E')) then
   begin
+    { if no digit comes after the e, the e does not belong to the number }
     Junk := I;
     Inc(I);
     NegativeExponent := False;
@@ -151,6 +169,7 @@ begin
       Shift := 0;
       while (I < Input.Len) and IsAsciiDigit(Input.Data[I]) do
       begin
+        { beyond this any exponent gives 0 or infinity }
         if Shift < 100000000 then Shift := Shift * 10 + Ord(Input.Data[I]) - Ord('0');
         Inc(I);
       end;
@@ -159,8 +178,10 @@ begin
     else I := Junk;
   end;
   Output := DigitsToDouble(Digits, Count, Exponent);
+  { too large for a double }
   if DoubleToBits(Output) = INFINITY_BITS then Result := False;
   if Negative then Output := -Output;
+  { something stands behind it }
   if I < Input.Len then Result := False;
 end;
 {$endif}

@@ -25,10 +25,13 @@ uses base.functional.callback, base.time.time;
 type
   { a task that was posted, as its queue sees it }
   IPendingTask = interface
+    { neither done nor cancelled }
     function IsPending: Boolean;
+    { frees what it has at once }
     procedure Cancel;
   end;
 
+  { for whoever has posted a task, and may want to take it back }
   TDelayedTaskHandle = record
   private
     FTask: IPendingTask;
@@ -43,13 +46,17 @@ type
   { All of them give False, or a handle that is not valid, when the queue does
     not exist any more; then the task is freed without being done }
   ISequencedTaskRunner = interface
+    { the number by which Supports finds it }
     ['{5B9E4A52-7B0A-4B57-9A9A-3C1C6E0B8F11}']
+    { as soon as all that was posted before is done }
     function PostTask(const Task: TClosure): Boolean;
     { not before that }
     function PostDelayedTask(const Task: TClosure; Delay: TTimeDelta): Boolean;
     { not in a run loop that a task has begun }
     function PostNonNestableTask(const Task: TClosure): Boolean;
+    { as PostDelayedTask, with a way back }
     function PostCancelableDelayedTask(const Task: TClosure; Delay: TTimeDelta): TDelayedTaskHandle;
+    { at a time, not after one }
     function PostCancelableDelayedTaskAt(const Task: TClosure; Time: TTimeTicks): TDelayedTaskHandle;
   end;
 
@@ -57,7 +64,9 @@ type
     before. They are to be freed in the opposite order }
   TCurrentDefaultHandle = class
   private
+    { whose turn it is as long as this one exists }
     FTaskRunner: ISequencedTaskRunner;
+    { what Current was before }
     FPrevious: TCurrentDefaultHandle;
   public
     constructor Create(const TaskRunner: ISequencedTaskRunner);
@@ -79,6 +88,7 @@ implementation
 uses base.strings.string_view;
 
 var
+  { the one that was made last, and so the innermost }
   Current: TCurrentDefaultHandle = nil;
 
 constructor TDelayedTaskHandle.Create(const Task: IPendingTask);
@@ -93,6 +103,7 @@ end;
 
 procedure TDelayedTaskHandle.CancelTask;
 begin
+  { it must not be kept alive by the handle either }
   if IsValid then FTask.Cancel;
   FTask := nil;
 end;
@@ -107,6 +118,7 @@ end;
 
 destructor TCurrentDefaultHandle.Destroy;
 begin
+  { the innermost has to be freed first }
   CHECK(Current = Self);
   Current := FPrevious;
   inherited;
@@ -126,6 +138,7 @@ end;
 function PostTaskAndReply(const Runner: ISequencedTaskRunner; const Task, Reply: TClosure): Boolean;
 var Origin: ISequencedTaskRunner; First, Second: TClosure;
 begin
+  { Reply goes to where PostTaskAndReply was called, not to where Task is done }
   Origin := CurrentTaskRunner;
   First := Task;
   Second := Reply;
@@ -134,12 +147,14 @@ begin
     begin
       RunOnce(First);
       Origin.PostTask(Second);
+      { what Reply has is not kept until the end of this closure }
       Second := nil;
     end);
 end;
 
 procedure DeleteSoon(const Runner: ISequencedTaskRunner; Obj: TObject);
 begin
+  { not in an inner loop: whoever uses the object may be waiting for that loop }
   Runner.PostNonNestableTask(
     procedure
     begin

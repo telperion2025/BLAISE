@@ -27,6 +27,8 @@ type
     tp_dst_offset: LongInt;    { and what summer time adds to it }
   end;
 
+  { A time in its parts. What is given to PR_ImplodeTime may have parts that are
+    too large or too small, such as the 32nd of a month }
   PRExplodedTime = record
     tm_usec: LongInt;
     tm_sec: LongInt;           { up to 61, for leap seconds }
@@ -42,6 +44,8 @@ type
 const
   PR_USEC_PER_SEC = 1000000;
 
+{ as microseconds since 1970. The day of the week and of the year are not looked
+  at }
 function PR_ImplodeTime(const Exploded: PRExplodedTime): PRTime;
 { brings numbers that are too large or too small into their ranges, finds the
   day of the week and of the year, and makes it UTC }
@@ -74,6 +78,7 @@ const
     (-1, 30, 58, 89, 119, 150, 180, 211, 242, 272, 303, 333, 364),
     (-1, 30, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365));
 
+  { the days in each month }
   nDays: array[Boolean, 0..11] of LongInt = (
     (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31),
     (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31));
@@ -83,6 +88,7 @@ function DaysTo(Year: LongInt): LongInt;
 
   function CountDays(Y: LongInt): LongInt;
   begin
+    { 365 for each year before Y, and one for each leap year among them }
     Result := (Y - 1) * 365 + (Y - 1) div 4 - (Y - 1) div 100 + (Y - 1) div 400;
   end;
 
@@ -92,6 +98,7 @@ end;
 
 function IsLeapYear(Year: LongInt): Boolean;
 begin
+  { every fourth, but not the hundreds, except for every fourth of those }
   Result := (Year mod 4 = 0) and (Year mod 100 <> 0) or (Year mod 400 = 0);
 end;
 
@@ -99,8 +106,10 @@ function PR_ImplodeTime(const Exploded: PRExplodedTime): PRTime;
 var
   T: PRExplodedTime;
 begin
+  { a copy, since what was given is not to be changed }
   T := Exploded;
   PR_NormalizeTime(T);
+  { the parts are in range now, and the zone is gone }
   Result := Int64(DaysTo(T.tm_year)) * 86400 + T.tm_yday * 86400 + T.tm_hour * 3600 + T.tm_min * 60 + T.tm_sec;
   Result := Result * PR_USEC_PER_SEC + T.tm_usec;
 end;
@@ -111,6 +120,8 @@ procedure PR_NormalizeTime(var Time: PRExplodedTime);
   procedure Carry(var Small, Large: LongInt; Size: LongInt);
   begin
     if (Small >= 0) and (Small < Size) then Exit;
+    { div cuts towards 0, so a negative Small may leave a negative rest, which
+      borrows one more below }
     Inc(Large, Small div Size);
     Small := Small mod Size;
     if Small < 0 then
@@ -123,6 +134,8 @@ procedure PR_NormalizeTime(var Time: PRExplodedTime);
 var
   Year: LongInt;
 begin
+  { what is ahead of UTC is subtracted. The seconds may be far out of their
+    range then; Carry sees to it }
   Dec(Time.tm_sec, Time.tm_params.tp_gmt_offset + Time.tm_params.tp_dst_offset);
   Time.tm_params.tp_gmt_offset := 0;
   Time.tm_params.tp_dst_offset := 0;
@@ -138,6 +151,8 @@ begin
   Carry(Time.tm_month, Year, 12);
   Time.tm_year := Year;
 
+  { a day before the first: the months before it have to be gone through one by
+    one, since they have different lengths }
   while Time.tm_mday < 1 do
   begin
     Dec(Time.tm_month);
@@ -148,6 +163,7 @@ begin
     end;
     Inc(Time.tm_mday, nDays[IsLeapYear(Time.tm_year), Time.tm_month]);
   end;
+  { and a day after the last }
   while Time.tm_mday > nDays[IsLeapYear(Time.tm_year), Time.tm_month] do
   begin
     Dec(Time.tm_mday, nDays[IsLeapYear(Time.tm_year), Time.tm_month]);
@@ -160,7 +176,9 @@ begin
   end;
 
   Time.tm_yday := Time.tm_mday + lastDayOfMonth[IsLeapYear(Time.tm_year), Time.tm_month];
+  { 1 January 1970 was a Thursday, which is 4; tm_yday is 0 then }
   Time.tm_wday := (DaysTo(Time.tm_year) + Time.tm_yday + 4) mod 7;
+  { mod keeps the sign, so before 1970 it may be below 0 }
   if Time.tm_wday < 0 then Inc(Time.tm_wday, 7);
 end;
 
@@ -224,6 +242,7 @@ var
   i: LongInt;
   Second, Third: AnsiChar;
 begin
+  { "or 32" makes a small letter of a capital one }
   Second := #0;
   Third := #0;
   if Rest[1] in kLetters then
@@ -237,10 +256,13 @@ begin
     if F.zone = TT_UNKNOWN then F.zone := TT_GMT;
     Exit;
   end;
+  { fewer than three letters are no name }
   if Third = #0 then Exit;
   for i := Low(kNames) to High(kNames) do
     if (kNames[i][1] = Second) and (kNames[i][2] = Third) and (Ord(kNames[i][0]) = Ord(Rest^) or 32) then
     begin
+      { by its place in the table it is a zone, a month or a day of the week.
+        Only the first of each kind counts }
       if i >= TT_PST then
       begin
         if F.zone = TT_UNKNOWN then F.zone := i;
@@ -268,13 +290,16 @@ begin
   Finish := Rest;
   SkipDigits(Finish);
   case Finish - Rest of
+    { +0130 is hours and minutes }
     4: Offset := Number(Rest, 2) * 60 + Number(Rest + 2, 2);
+    { +1 or +01 is hours only }
     1, 2: Offset := Number(Rest, Finish - Rest) * 60;
   else
     Exit;
   end;
   if Minus then Offset := -Offset;
   F.zone_offset := Offset;
+  { from UTC, whatever a zone may have been called }
   F.zone := TT_GMT;
 end;
 
@@ -285,12 +310,15 @@ var
   s: PAnsiChar;
   Digits: SizeInt;
 begin
+  { there was a time already, so this is something else }
   if (F.hour >= 0) and (F.min >= 0) then Exit;
   sec := -1;
   usec := -1;
+  { from here on it may leave early, and then F is as it was }
   if Finish - Rest > 2 then Exit;
   hour := Number(Rest, Finish - Rest);
 
+  { behind the colon the minutes, of one or two digits }
   Inc(Finish);
   Rest := Finish;
   SkipDigits(Finish);
@@ -298,6 +326,7 @@ begin
   min := Number(Rest, Finish - Rest);
 
   Rest := Finish;
+  { and the seconds, which may be missing }
   if Rest^ = ':' then Inc(Rest);
   Finish := Rest;
   SkipDigits(Finish);
@@ -322,6 +351,7 @@ begin
     Rest := Finish;
   end;
 
+  { the Z of ISO 8601 stands for UTC }
   if Rest^ = 'Z' then F.zone := TT_GMT
   else if hour <= 12 then
   begin
@@ -335,6 +365,7 @@ begin
     else if (hour = 12) and (s[0] in ['a', 'A']) and (s[1] in ['m', 'M']) then hour := 0;
   end;
 
+  { all of it was right, so now it counts }
   F.hour := hour;
   F.min := min;
   F.sec := sec;
@@ -371,6 +402,7 @@ begin
   { behind it comes no letter or digit, except for the T of ISO 8601 before a digit }
   if (s^ in kDigits + kLetters) and not ((s^ = 'T') and (s[1] in kDigits)) then Exit;
 
+  { the first number says which order it is }
   if (n1 > 31) or (n1 = 0) then
   begin
     { it can only be the year }
@@ -379,6 +411,7 @@ begin
     F.month := n2 + TT_JAN - 1;
     F.date := n3;
   end
+  { two numbers of which one can be the month; otherwise it is no date }
   else if (n1 <= 12) or (n2 <= 12) then
   begin
     F.year := FullYear(n3);
@@ -394,6 +427,7 @@ begin
       F.date := n2;
     end;
   end;
+  { all of it was read }
   Rest := s;
 end;
 
@@ -402,12 +436,14 @@ var
   Finish: PAnsiChar;
   n: LongInt;
 begin
+  { what stands behind the digits says what they are }
   Finish := Rest + 1;
   SkipDigits(Finish);
   if Finish^ = ':' then ParseClock(Rest, Finish, F)
   else if (Finish^ in ['/', '-']) and (Finish[1] in kDigits) then ParseDate(Rest, F)
   else if not (Finish^ in kLetters) then
     case Finish - Rest of
+      { three digits, and more than five, are nothing }
       4, 5: if F.year < 0 then F.year := Number(Rest, Finish - Rest);
       2:
         begin
@@ -423,8 +459,11 @@ end;
 { to the next token }
 procedure SkipToken(Text: PAnsiChar; var Rest: PAnsiChar; const F: TFound);
 begin
+  { to the end of what was looked at: a space, a sign, a bracket, or the T
+    before a time }
   while not (Rest^ in [#0, ' ', #9, ',', ';', '-', '+', '/', '(', ')', '[', ']'])
     and not ((Rest^ = 'T') and (Rest[1] in kDigits)) do Inc(Rest);
+  { and over what only separates }
   repeat
     while Rest^ in [' ', #9, ',', ';', '/', '(', ')', '[', ']'] do Inc(Rest);
     { a dash is nothing if no year was there yet, as in 30-AUG-1966, or if no
@@ -433,6 +472,7 @@ begin
       then Break;
     Inc(Rest);
   until False;
+  { the T itself is no part of the time }
   if (Rest^ = 'T') and (Rest[1] in kDigits) then Inc(Rest);
 end;
 
@@ -453,6 +493,7 @@ begin
   Time := 0;
   Result := False;
   if Text = nil then Exit;
+  { -1 in every number; the three tokens are 0 when there is nothing }
   FillChar(F, SizeOf(F), $FF);
   F.dotw := TT_UNKNOWN;
   F.month := TT_UNKNOWN;
@@ -464,21 +505,26 @@ begin
   while Rest^ <> #0 do
   begin
     Inc(Iterations);
+    { so that a very long text cannot take for ever. The original has the same
+      limit }
     if Iterations > 1001 then Exit;
     case Rest^ of
       'A'..'Z', 'a'..'z': ParseName(Rest, F);
       '+', '-': ParseOffset(Rest, F);
       '0'..'9': ParseDigits(Rest, F);
+    { anything else is skipped }
     end;
     SkipToken(Text, Rest, F);
   end;
 
+  { a zone by its name, and nothing like +0100 with it }
   if (F.zone <> TT_UNKNOWN) and (F.zone_offset = -1) then
   begin
     F.zone_offset := kZones[F.zone, 0];
     DstOffset := kZones[F.zone, 1];
   end;
 
+  { without a day, a month and a year it is no time }
   if (F.month = TT_UNKNOWN) or (F.date = -1) or (F.year = -1) or (F.year > High(SmallInt)) then Exit;
 
   T := Default(PRExplodedTime);
@@ -490,9 +536,12 @@ begin
   T.tm_month := F.month - TT_JAN;
   T.tm_year := F.year;
   if F.dotw <> TT_UNKNOWN then T.tm_wday := F.dotw - TT_SUN;
+  { so that also 31 April is some day }
   PR_NormalizeTime(T);
 
   if (F.zone = TT_UNKNOWN) and DefaultToGmt then F.zone_offset := 0;
+  { no zone in the text, and the caller did not want UTC: it is the time of the
+    clock here }
   if F.zone_offset = -1 then
   begin
     if T.tm_year >= 1970 then
@@ -504,7 +553,9 @@ begin
       Local.tm_mday := T.tm_mday;
       Local.tm_mon := T.tm_month;
       Local.tm_year := T.tm_year - 1900;
+      { mktime knows when it is summer time here }
       Time := mktime(Local);
+      { -1 is how mktime of the C library says that there is no such time }
       if Time <> -1 then
       begin
         Time := Time * PR_USEC_PER_SEC + T.tm_usec;
@@ -518,6 +569,7 @@ begin
 
   T.tm_params.tp_gmt_offset := F.zone_offset * 60;
   T.tm_params.tp_dst_offset := DstOffset * 60;
+  { PR_ImplodeTime takes the zone out }
   Time := PR_ImplodeTime(T);
   Result := True;
 end;

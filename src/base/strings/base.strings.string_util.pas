@@ -20,17 +20,23 @@ interface
 uses base.strings.string_view;
 
 type
+  { where something was, or is to be, trimmed. TrimStringT makes them from two
+    bits: 1 is the beginning and 2 the end }
   TTrimPositions = (TRIM_NONE, TRIM_LEADING, TRIM_TRAILING, TRIM_ALL);
+  { INSENSITIVE_ASCII takes A to Z and a to z for the same, and no other
+    letters }
   TCompareCase = (SENSITIVE, INSENSITIVE_ASCII);
   TSizeArray = array of SizeInt;
   TStringArray = array of RawByteString;
   TStringArray16 = array of UnicodeString;
 
 const
+  { what C's isspace has, except in other languages }
   kWhitespaceASCII: RawByteString = #9#10#11#12#13' ';
   { as Unicode has it, for text that is shown }
   kWhitespaceUTF16: UnicodeString = #$0009#$000A#$000B#$000C#$000D#$0020#$0085#$00A0#$1680 +
     #$2000#$2001#$2002#$2003#$2004#$2005#$2006#$2007#$2008#$2009#$200A#$2028#$2029#$202F#$205F#$3000;
+  { may stand at the beginning of a file to say that it is UTF-8 }
   kUtf8ByteOrderMark = #$EF#$BB#$BF;
 
 {$define INTERFACE_PART}
@@ -40,31 +46,43 @@ const
 {$I base.strings.string_util.inc}
 {$undef INTERFACE_PART}
 
+{ a space, or #9 to #13 }
 function IsAsciiWhitespace(C: AnsiChar): Boolean; overload; inline;
 function IsAsciiWhitespace(C: WideChar): Boolean; overload; inline;
+{ any of kWhitespaceUTF16 }
 function IsUnicodeWhitespace(C: WideChar): Boolean;
 { the one of the two that is right for the kind of character }
 function IsWhitespace(C: AnsiChar): Boolean; overload; inline;
 function IsWhitespace(C: WideChar): Boolean; overload; inline;
+{ the codes that stand for no sign: 0 to 1F, 7F to 9F }
 function IsUnicodeControl(C: WideChar): Boolean; inline;
 { 0 to 15 }
 function HexDigitToInt(C: AnsiChar): Byte; overload;
 function HexDigitToInt(C: WideChar): Byte; overload;
 
+{ the same without looking at capital and small letters, for texts of two
+  kinds }
 function EqualsCaseInsensitiveASCII(const A: TStringView16; const B: TStringView): Boolean; overload;
 function EqualsCaseInsensitiveASCII(const A: TStringView; const B: TStringView16): Boolean; overload;
+{ Str has 16-bit units, but only ASCII is looked for }
 function EqualsASCII(const Str: TStringView16; const Ascii: TStringView): Boolean;
 
 { at most ByteSize bytes, without half a character at the end }
 function TruncateUTF8ToByteSize(const Input: TStringView; ByteSize: SizeInt): TStringView;
 
+{ Trims white space as Unicode has it. The result says where there was any }
 function TrimWhitespace(const Input: TStringView16; Positions: TTrimPositions; var Output: UnicodeString): TTrimPositions; overload;
 function TrimWhitespace(const Input: TStringView16; Positions: TTrimPositions): TStringView16; overload;
+{ the same for the white space of ASCII }
 function TrimWhitespaceASCII(const Input: TStringView; Positions: TTrimPositions; var Output: RawByteString): TTrimPositions; overload;
 function TrimWhitespaceASCII(const Input: TStringView; Positions: TTrimPositions): TStringView; overload;
+{ see CollapseWhitespace }
 function CollapseWhitespaceASCII(const Text: TStringView; TrimSequencesWithLineBreaks: Boolean): RawByteString;
 
+{ is it right as UTF-8, and without the places that are never given to a
+  character? }
 function IsStringUTF8(const Str: TStringView): Boolean;
+{ is it right as UTF-8? }
 function IsStringUTF8AllowingNoncharacters(const Str: TStringView): Boolean;
 
 implementation
@@ -72,6 +90,8 @@ implementation
 uses base.strings.utf_string_conversion_utils;
 
 {$define TView := TStringView}{$define CHAR := AnsiChar}{$define TText := RawByteString}
+{ a bit in each unit that is set for everything beyond ASCII: units of 8 bits,
+  and below of 16 }
 {$define NonAsciiBits := QWord($8080808080808080)}
 {$I base.strings.string_util.inc}
 {$define TView := TStringView16}{$define CHAR := WideChar}{$define TText := UnicodeString}
@@ -113,6 +133,7 @@ end;
 
 function HexDigitToInt(C: AnsiChar): Byte;
 begin
+  { it must be a digit; HexDigitToInt does not say whether it was }
   case C of
     '0'..'9': Result := Ord(C) - Ord('0');
     'A'..'F': Result := Ord(C) - Ord('A') + 10;
@@ -134,6 +155,7 @@ var I: SizeInt;
 begin
   if A.Len <> B.Len then Exit(False);
   for I := 0 to A.Len - 1 do
+    { the numbers are compared, as the characters are of two kinds }
     if Ord(ToLowerASCII(A.Data[I])) <> Ord(ToLowerASCII(B.Data[I])) then Exit(False);
   Result := True;
 end;
@@ -156,11 +178,15 @@ function TruncateUTF8ToByteSize(const Input: TStringView; ByteSize: SizeInt): TS
 var I, Before: SizeInt;
 begin
   if ByteSize > Input.Len then Exit(Input);
+  { from the end, look for the last character that is complete within the
+    limit }
   I := ByteSize - 1;
   while I >= 0 do
   begin
     Before := I;
+    { Utf8Next has moved I behind the character, if it was a good one }
     if IsValidCharacter(Utf8Next(PByte(Input.Data), I, ByteSize)) then Exit(Input.Substr(0, I));
+    { this byte is in the middle of one, or belongs to a broken one }
     I := Before - 1;
   end;
   Result := SV('');
@@ -195,6 +221,7 @@ function IsStringUTF8(const Str: TStringView): Boolean;
 var I: SizeInt;
 begin
   I := 0;
+  { I moves on in Utf8Next }
   while I < Str.Len do
     if not IsValidCharacter(Utf8Next(PByte(Str.Data), I, Str.Len)) then Exit(False);
   Result := True;

@@ -8,13 +8,17 @@ unit base.bit_cast;
 
 interface
 
+{ The Double that has these 64 bits, whatever they mean: also NaN and infinity }
 function BitsToDouble(Bits: QWord): Double; inline;
+{ The 64 bits of a Double: 1 for the sign, 11 for the exponent, 52 for the
+  fraction }
 function DoubleToBits(Value: Double): QWord; inline;
 
 implementation
 
 function BitsToDouble(Bits: QWord): Double;
 begin
+  { Move copies bytes and converts nothing }
   Move(Bits, Result, 8);
 end;
 

@@ -18,10 +18,12 @@ interface
 uses base.strings.string_view, base.strings.string_util;
 
 type
+  { what happens to blanks around each part }
   TWhitespaceHandling = (KEEP_WHITESPACE, TRIM_WHITESPACE);
   { SPLIT_WANT_ALL makes three empty parts of ',,', SPLIT_WANT_NONEMPTY none }
   TSplitResult = (SPLIT_WANT_ALL, SPLIT_WANT_NONEMPTY);
 
+  { looks at the text that was split; they are good for as long as it is }
   TStringViewArray = array of TStringView;
   TStringViewArray16 = array of TStringView16;
 
@@ -61,6 +63,7 @@ function SplitStringIntoKeyValuePairs(const Input: TStringView; KeyValueDelimite
   out Pairs: TStringPairs): Boolean;
 function SplitStringIntoKeyValueViewPairs(const Input: TStringView; KeyValueDelimiter, PairDelimiter: AnsiChar;
   out Pairs: TStringViewPairs): Boolean;
+{ PairDelimiter may be a text of any length here }
 function SplitStringIntoKeyValuePairsUsingSubstr(const Input: TStringView; KeyValueDelimiter: AnsiChar;
   const PairDelimiter: TStringView; out Pairs: TStringPairs): Boolean;
 function SplitStringIntoKeyValueViewPairsUsingSubstr(const Input: TStringView; KeyValueDelimiter: AnsiChar;
@@ -78,7 +81,10 @@ implementation
 { Input may be First or Second itself }
 procedure SplitAt(Input: TStringView; Position: SizeInt; var First, Second: TStringView);
 begin
+  { First may be the same variable as the caller's Input, but Input here is a
+    copy }
   First := Input.Substr(0, Position);
+  { without the separator, which is one character }
   Second := Input.Substr(Position + 1);
 end;
 
@@ -90,6 +96,7 @@ end;
 function SplitStringOnce(const Input, Separators: TStringView; var First, Second: TStringView): Boolean;
 var I: SizeInt;
 begin
+  { the first that is any of them }
   for I := 0 to Input.Len - 1 do
     if Separators.Find(Input[I]) <> npos then
     begin
@@ -107,6 +114,7 @@ end;
 function RSplitStringOnce(const Input, Separators: TStringView; var First, Second: TStringView): Boolean;
 var I: SizeInt;
 begin
+  { the same from the end }
   for I := Input.Len - 1 downto 0 do
     if Separators.Find(Input[I]) <> npos then
     begin
@@ -120,11 +128,13 @@ end;
 function SplitKeyValue(const Input: TStringView; Delimiter: AnsiChar; out Pair: TStringViewPair): Boolean;
 var I: SizeInt;
 begin
+  { so that an empty pair is really empty, whatever Result is }
   Pair.First := SV('');
   Pair.Second := SV('');
   I := Input.Find(Delimiter);
   if I = npos then Exit(False);
   Pair.First := Input.Substr(0, I);
+  { several delimiters, as in a::1, count as one }
   while (I < Input.Len) and (Input[I] = Delimiter) do Inc(I);
   Result := I < Input.Len;
   if Result then Pair.Second := Input.Substr(I);
@@ -147,6 +157,7 @@ function SplitStringIntoKeyValuePairsUsingSubstr(const Input: TStringView; KeyVa
 var Views: TStringViewPairs; I: SizeInt;
 begin
   Result := SplitStringIntoKeyValueViewPairsUsingSubstr(Input, KeyValueDelimiter, PairDelimiter, Views);
+  { the looks become strings of their own }
   SetLength(Pairs, Length(Views));
   for I := 0 to High(Views) do
   begin
@@ -159,6 +170,7 @@ function SplitStringIntoKeyValueViewPairsUsingSubstr(const Input: TStringView; K
   const PairDelimiter: TStringView; out Pairs: TStringViewPairs): Boolean;
 var Pieces: TStringViewArray; I: SizeInt;
 begin
+  { a pair that is all blanks, or empty, is left out }
   Pieces := SplitStringPieceUsingSubstr(Input, PairDelimiter, TRIM_WHITESPACE, SPLIT_WANT_NONEMPTY);
   SetLength(Pairs, Length(Pieces));
   Result := True;

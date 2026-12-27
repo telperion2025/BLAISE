@@ -20,8 +20,11 @@ interface
 uses base.containers.span;
 
 type
+  { The position is not a number: FRest becomes shorter from the front with
+    every read }
   TSpanReader<T> = object
   private
+    { what has not been read }
     FRest: TSpan<T>;
     FOriginalSize: SizeInt;
   public
@@ -30,8 +33,11 @@ type
     function Read(N: SizeInt; var Piece: TSpan<T>): Boolean;
     { copies as many as Dest has room for, or none }
     function ReadCopy(const Dest: TSpan<T>): Boolean;
+    { goes on by N without looking at them }
     function Skip(N: SizeInt): Boolean;
+    { how many there still are }
     function Remaining: SizeInt; inline;
+    { a look at them; they are not read by it }
     function RemainingSpan: TSpan<T>; inline;
     { how many were read or skipped }
     function NumRead: SizeInt; inline;
@@ -40,8 +46,12 @@ type
   { reads numbers as well }
   TByteSpanReader = object(TSpanReader<Byte>)
   private
+    { Size bytes as a number without a sign: the first byte is the highest if
+      BigEndian, or else the lowest }
     function ReadNumber(Size: SizeInt; BigEndian: Boolean; out V: QWord): Boolean;
   public
+    { U is without a sign and I with one; the number behind it says how many
+      bits }
     function ReadU8(var V: Byte): Boolean;
     function ReadU16BigEndian(var V: Word): Boolean;
     function ReadU32BigEndian(var V: LongWord): Boolean;
@@ -56,7 +66,9 @@ type
     function ReadI16LittleEndian(var V: SmallInt): Boolean;
     function ReadI32LittleEndian(var V: LongInt): Boolean;
     function ReadI64LittleEndian(var V: Int64): Boolean;
+    { one byte, as a character }
     function ReadChar(var V: AnsiChar): Boolean;
+    { as they are in memory here }
     function ReadFloatNativeEndian(var V: Single): Boolean;
     function ReadDoubleNativeEndian(var V: Double): Boolean;
   end;
@@ -71,12 +83,14 @@ end;
 
 function TSpanReader<T>.Read(N: SizeInt; var Piece: TSpan<T>): Boolean;
 begin
+  { without a sign, so that a negative N is too much }
   Result := SizeUInt(N) <= SizeUInt(FRest.Len);
   if Result then Piece := FRest.TakeFirst(N);
 end;
 
 function TSpanReader<T>.ReadCopy(const Dest: TSpan<T>): Boolean;
 begin
+  { it is checked first: TakeFirst would end the program }
   Result := Dest.Len <= FRest.Len;
   if Result then Dest.CopyFrom(FRest.TakeFirst(Dest.Len));
 end;
@@ -110,6 +124,8 @@ begin
   Result := Read(Size, Bytes);
   if not Result then Exit;
   if BigEndian then
+    { whatever was read before moves up by eight bits. So the highest byte has
+      to come first }
     for I := 0 to Size - 1 do V := V shl 8 or Bytes[I]
   else
     for I := Size - 1 downto 0 do V := V shl 8 or Bytes[I];
@@ -117,6 +133,8 @@ end;
 
 {$push}{$R-}{ a signed number is the same bits }
 {$macro on}
+{ all of these are the same but for the size and the order, which the compiler
+  puts in for V and IS_BIG }
 {$define READ_BODY := var N: QWord; begin Result := ReadNumber(SizeOf(V), IS_BIG, N); if Result then V := N; end}
 {$define IS_BIG := True}
 function TByteSpanReader.ReadU8(var V: Byte): Boolean; READ_BODY;
