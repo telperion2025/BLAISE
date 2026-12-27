@@ -196,6 +196,11 @@ begin
   RunCase('regexps');
 end;
 
+procedure SmallThings;
+begin
+  RunCase('small_things');
+end;
+
 procedure StackTraces;
 begin
   RunCase('stack_traces');
@@ -239,6 +244,7 @@ begin
   TEST('ScriptsTest', 'Numbers', Numbers);
   TEST('ScriptsTest', 'Promises', Promises);
   TEST('ScriptsTest', 'Regexps', Regexps);
+  TEST('ScriptsTest', 'SmallThings', SmallThings);
   TEST('ScriptsTest', 'StackTraces', StackTraces);
   TEST('ScriptsTest', 'StringSymbols', StringSymbols);
   TEST('ScriptsTest', 'Strings', Strings);

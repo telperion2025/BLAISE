@@ -13,6 +13,7 @@
 unit v8.ast;
 
 {$mode delphi}{$H+}{$scopedenums on}{$pointermath on}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

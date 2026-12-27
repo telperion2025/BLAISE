@@ -4,6 +4,7 @@
 unit v8.func_name_inferrer;
 
 {$mode delphi}{$H+}{$scopedenums on}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

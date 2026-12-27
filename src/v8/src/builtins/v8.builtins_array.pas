@@ -6,6 +6,7 @@
 unit v8.builtins_array;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$modeswitch nestedprocvars}{$Q-}{$R-}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 
@@ -309,7 +310,7 @@ begin
     CheckCallable(Mapper);
   if IsNullOrUndefined(Items) then
     ThrowNotIterable(Items);
-  Method := GetProperty(ToObject(Items), Sym[yIterator]);
+  Method := GetV(Items, KeyOfName(Sym[yIterator]));
   if Method = NullValue then
     Method := UndefinedValue;
   if (Method <> UndefinedValue) and not IsCallable(Method) then

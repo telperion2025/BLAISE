@@ -4,6 +4,7 @@
 unit v8.builtins_date;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 
@@ -483,6 +484,7 @@ var
 begin
   P := NewPlainObject;
   F := InstallConstructor(Global, 'Date', DateConstructor, 7, P, TInstanceType.JS_DATE, SizeOf(TJSPrimitiveWrapper));
+  SetNative(TNativeSlot.sDateFunction, F);
   InstallFunction(F, 'now', DateNow, 0);
   InstallFunction(F, 'parse', DateParse, 1);
   InstallFunction(F, 'UTC', DateUtc, 7);

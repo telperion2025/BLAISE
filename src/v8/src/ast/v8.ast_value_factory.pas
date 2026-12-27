@@ -8,6 +8,7 @@
 unit v8.ast_value_factory;
 
 {$mode delphi}{$H+}{$scopedenums on}{$pointermath on}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

@@ -11,6 +11,7 @@
 unit v8.scanner;
 
 {$mode delphi}{$H+}{$scopedenums on}{$pointermath on}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

@@ -6,6 +6,7 @@
 unit v8.token;
 
 {$mode delphi}{$H+}{$scopedenums on}{$pointermath on}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

@@ -5,6 +5,7 @@
 unit v8.bigint;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

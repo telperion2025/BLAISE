@@ -7,6 +7,7 @@
 unit v8.regexp_interpreter;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

@@ -1,9 +1,8 @@
 { Made by tools/scripts.py from tests/js and what V8 makes of it; do not edit. }
 const
-  kScripts: array[0..20] of TScriptCase = (
+  kScripts: array[0..21] of TScriptCase = (
     (Name: 'arguments';
-      Source:
-        'function j(o){return JSON.stringify(o)}'#10'function f(a,b,c){ return arguments }'#10'var a=f(1,2,3); pri' +
+      Source: 'function j(o){return JSON.stringify(o)}'#10'function f(a,b,c){ return arguments }'#10'var a=f(1,2,3); pri' +
       'nt(Object.keys(a), Object.getOwnPropertyNames(a)); for (var i in a) print(i);'#10'print(j(Object.entries(' +
       'a)), j(Object.values(a)), j(Object.getOwnPropertyDescriptors(a)));'#10'(function(x){ arguments[10]=0; var' +
       ' r=[]; for (var p in arguments) r.push(p); print(r, Object.keys(arguments), j(arguments)) })(0);'#10'(fun' +
@@ -48,8 +47,7 @@ const
       '[undefined,{},Math.sin,class{},function(){},()=>1,async()=>1,function*(){},{m(){}}.m,f=>1,function(){"use' +
       ' strict"},(function(){}).bind()]) {let r=[];for(let q of [d.get,d.set,c.get,c.set]) try{r.push(q.call(o))' +
       '}catch(e){r.push(e.message.slice(0,20))} print(r.join())}'#10;
-      Printed:
-        '0,1,2 0,1,2,length,callee'#10'0'#10'1'#10'2'#10'[["0",1],["1",2],["2",3]] [1,2,3] {"0":{"value":1,"writab' +
+      Printed: '0,1,2 0,1,2,length,callee'#10'0'#10'1'#10'2'#10'[["0",1],["1",2],["2",3]] [1,2,3] {"0":{"value":1,"writab' +
       'le":true,"enumerable":true,"configurable":true},"1":{"value":2,"writable":true,"enumerable":true,"configu' +
       'rable":true},"2":{"value":3,"writable":true,"enumerable":true,"configurable":true},"length":{"value":3,"w' +
       'ritable":true,"enumerable":false,"configurable":true},"callee":{"writable":true,"enumerable":false,"confi' +
@@ -88,8 +86,7 @@ const
       ''', ''callee'', ,''caller'', ''callee'', '#10'''caller'', ''callee'', ,''caller'', ''callee'', ,''caller''' +
       ', ''callee'', ,''caller'', ''callee'', '#10),
     (Name: 'array_errors';
-      Source:
-        'for (let n of Object.getOwnPropertyNames(Array.prototype)) { if (n==''length''||n==''constructor'') conti' +
+      Source: 'for (let n of Object.getOwnPropertyNames(Array.prototype)) { if (n==''length''||n==''constructor'') conti' +
       'nue; try { Array.prototype[n].call(null, 1) } catch(e) { print(n, e.message) } }'#10'for (let n of [''map' +
       ''',''find'',''reduce'',''flatMap'',''findLast'',''sort'',''toSorted'',''filter'',''every'']) { try { [][n' +
       '](3) } catch(e) { print(n, e.message) } }'#10'for (let f of [()=>[].reduce((a,b)=>a), ()=>new Array(-1), ' +
@@ -103,8 +100,7 @@ const
       'eeze([1]).pop(),()=>Object.freeze([1]).push(1),()=>Object.freeze([1]).shift(),()=>Object.freeze([1]).unsh' +
       'ift(1),()=>Object.freeze([1]).splice(0),()=>Object.freeze([1]).fill(0),()=>Object.freeze([1,2]).reverse()' +
       ',()=>Object.freeze([2,1]).sort()])'#10' try { print(f()) } catch(e) { print(f, e.name, e.message) }'#10;
-      Printed:
-        'at Cannot convert undefined or null to object'#10'concat Array.prototype.concat called on null or undefin' +
+      Printed: 'at Cannot convert undefined or null to object'#10'concat Array.prototype.concat called on null or undefin' +
       'ed'#10'copyWithin Cannot convert undefined or null to object'#10'fill Cannot convert undefined or null to' +
       ' object'#10'find Array.prototype.find called on null or undefined'#10'findIndex Array.prototype.findIndex' +
       ' called on null or undefined'#10'findLast Array.prototype.findLast called on null or undefined'#10'findLa' +
@@ -154,8 +150,7 @@ const
       #10'()=>Object.freeze([2,1]).sort() TypeError Cannot assign to read only property ''0'' of object ''[objec' +
       't Array]'''#10),
     (Name: 'arrays';
-      Source:
-        'let a=[5,3,1,,2]; print(a, a.length); a.sort(); print(a, 4 in a);'#10'print([1,2,3].map(x=>x*2), [1,[2,[3' +
+      Source: 'let a=[5,3,1,,2]; print(a, a.length); a.sort(); print(a, 4 in a);'#10'print([1,2,3].map(x=>x*2), [1,[2,[3' +
       ',[4]]]].flat(Infinity), [3,1,2].toSorted((a,b)=>b-a));'#10'for (let x of [1,2,3]) print(x); print([...''a' +
       '''.constructor===undefined?[1]:[2], ...[4,5]]);'#10'let c=[]; c[5]=1; print(c); c.length=2; print(c.lengt' +
       'h, c); '#10'let q=[]; for (let i=0;i<100;i++) q.push((i*7919)%101); let n=0; q.sort((x,y)=>{n++; return x' +
@@ -165,16 +160,14 @@ const
       'nt(r); print(Array(3).join(''-''), new Array(3).length); try { new Array(-1) } catch(e) { print(e) }'#10'p' +
       'rint([1,2,3,4].reduce((a,b)=>a+b), [1,2,3].reduceRight((a,b)=>a+''-''+b), Object.keys(Array.prototype).le' +
       'ngth, [3,2,1].toString());'#10'print(Reflect===undefined)'#10;
-      Printed:
-        '5,3,1,,2 5'#10'1,2,3,5, false'#10'2,4,6 1,2,3,4 3,2,1'#10'1'#10'2'#10'3'#10'2,4,5'#10',,,,,1'#10'2 ,'#10'0' +
+      Printed: '5,3,1,,2 5'#10'1,2,3,5, false'#10'2,4,6 1,2,3,4 3,2,1'#10'1'#10'2'#10'3'#10'2,4,5'#10',,,,,1'#10'2 ,'#10'0' +
       ',1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38' +
       ',39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,61,62,63,64,65,66,67,68,69,70,71,72,73,74' +
       ',75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100 530'#10'2,3 1,2,3,4,5,6 3' +
       ',2,1 1,7,7 0,1,4 7,8'#10'1 3 4,5,3,4,5 2 true'#10'1,'#10'-- 3'#10'RangeError: Invalid array length'#10'10' +
       ' 3-2-1 0 3,2,1'#10'false'#10),
     (Name: 'async_stacks';
-      Source:
-        'async function a1(){ await 1; return new Error(''a1'').stack } async function a2(){ return await a1() } a' +
+      Source: 'async function a1(){ await 1; return new Error(''a1'').stack } async function a2(){ return await a1() } a' +
       'sync function a3(){ return await a2() }'#10'a3().then(print);'#10'(async function(){ await Promise.all([1' +
       ', a3x()]) })().catch(e=>print(e.stack));'#10'async function a3x(){ await 1; throw new Error(''in all'') }' +
       #10'(async function f(){ await Promise.any([1, 2, (async function g(){ await 1; print(new Error(''in any''' +
@@ -186,8 +179,7 @@ const
       '{ async m(){ await 0; print(new Error(''m'').stack) } } (async()=>{ await new K().m() })();'#10'(async fu' +
       'nction(){ await a1().then(x=>{print(new Error(''chain'').stack)}) })();'#10'(async function(){ await new ' +
       'Promise(r=>r(a1())) })();'#10;
-      Printed:
-        'Error: in any'#10'    at g (async_stacks.js:5:83)'#10'    at async Promise.any (index 2)'#10'    at async' +
+      Printed: 'Error: in any'#10'    at g (async_stacks.js:5:83)'#10'    at async Promise.any (index 2)'#10'    at async' +
       ' f (async_stacks.js:5:22)'#10'Error: in settled'#10'    at g (async_stacks.js:6:84)'#10'    at async Prom' +
       'ise.allSettled (index 0)'#10'    at async f (async_stacks.js:6:22)'#10'Error: then'#10'    at t (async_st' +
       'acks.js:9:45)'#10'Error: m'#10'    at K.m (async_stacks.js:10:37)'#10'    at async async_stacks.js:10:75'#10 +
@@ -199,8 +191,7 @@ const
       'sync_stacks.js:7:114)'#10'    at async ag (async_stacks.js:7:61)'#10'    at async loop (async_stacks.js:8' +
       ':42)'#10),
     (Name: 'basics';
-      Source:
-        'function fib(n) { return n < 2 ? n : fib(n-1) + fib(n-2); }'#10'print(fib(20));'#10'let o = {a: 1, b: {c:' +
+      Source: 'function fib(n) { return n < 2 ? n : fib(n-1) + fib(n-2); }'#10'print(fib(20));'#10'let o = {a: 1, b: {c:' +
       ' 2}, get x() { return this.a + 1; }};'#10'print(o.x, o.b.c, o["a"]);'#10'o.d = 5; for (var k in o) print(' +
       'k, o[k]);'#10'class A { #p = 3; constructor(x) { this.x = x; } get p() { return this.#p; } static s() { r' +
       'eturn "s"; } m() { return this.x; } }'#10'class B extends A { constructor() { super(7); } m() { return su' +
@@ -213,15 +204,13 @@ const
       'nt(1); case 3: print("three"); default: print("d"); }'#10'print(eval("var ev = 4; ev * 2"), ev);'#10'prin' +
       't(new Function("a", "b", "return a*b")(6,7));'#10'print(Object.getOwnPropertyNames(Object.prototype).leng' +
       'th);'#10'print(1/3, 1e21, -0, 123456789012345680000, 0.1+0.2, 5 % 3, 2**10, 7 >>> 1, ~5, 10n**20n);'#10;
-      Printed:
-        '6765'#10'2 2 1'#10'a 1'#10'b [object Object]'#10'x 2'#10'd 5'#10'14 3 s true'#10'TypeError: Cannot read p' +
+      Printed: '6765'#10'2 2 1'#10'a 1'#10'b [object Object]'#10'x 2'#10'd 5'#10'14 3 s true'#10'TypeError: Cannot read p' +
       'roperties of null (reading ''x'') TypeError: Cannot read properties of null (reading ''x'')'#10'    at ba' +
       'sics.js:10:12'#10'ReferenceError: undefinedVar is not defined'#10'499999500000'#10'object function object' +
       ' t2'#10'2 2'#10'1 3'#10'three'#10'd'#10'8 4'#10'42'#10'12'#10'0.3333333333333333 1e+21 0 1234567890123456' +
       '80000 0.30000000000000004 2 1024 3 -6 100000000000000000000'#10),
     (Name: 'call_sites';
-      Source:
-        'Error.prepareStackTrace = function(e, sites){ return [this===Error, String(e), sites] };'#10'function d(s' +
+      Source: 'Error.prepareStackTrace = function(e, sites){ return [this===Error, String(e), sites] };'#10'function d(s' +
       '){ var r=[]; for (var n of Object.getOwnPropertyNames(Object.getPrototypeOf(s))) if (n!=''constructor'') ' +
       '{ var v; try { v=s[n]() } catch(x){ v=''!''+x } r.push(n+''=''+(typeof v==''object''&&v?''obj'':typeof v=' +
       '=''function''?''fn ''+v.name:v)); } return r.join('' | '') }'#10'function show(st){ print(st[0],st[1],st[' +
@@ -239,8 +228,7 @@ const
       'ror(''inner'').stack }; print(new Error(''z'').stack);'#10'Error.prepareStackTrace = 5; print(new Error(''' +
       'z'').stack); Error.prepareStackTrace=(e,s)=>s.length; var c={}; Error.captureStackTrace(c); print(c.stack' +
       ');'#10;
-      Printed:
-        'true Error: c 2'#10'  getColumnNumber=33 | getEnclosingColumnNumber=11 | getEnclosingLineNumber=4 | getEv' +
+      Printed: 'true Error: c 2'#10'  getColumnNumber=33 | getEnclosingColumnNumber=11 | getEnclosingLineNumber=4 | getEv' +
       'alOrigin=undefined | getFileName=call_sites.js | getFunction=undefined | getFunctionName=A | getLineNumbe' +
       'r=4 | getMethodName=null | getPosition=480 | getPromiseIndex=null | getScriptNameOrSourceURL=call_sites.j' +
       's | getScriptHash=730e555880919d636b879a8e129e8bf592e31fbfdd963aeea16cc4e4d78671fe | getThis=undefined | ' +
@@ -380,8 +368,7 @@ const
       '    at Error.prepareStackTrace (call_sites.js:11:47)'#10'    at call_sites.js:11:96'#10'Error: z'#10'    ' +
       'at call_sites.js:12:36'#10'1'#10),
     (Name: 'collections';
-      Source:
-        'const S=x=>JSON.stringify(x,(k,v)=>v instanceof Map?[''M'',...v]:v instanceof Set?[''S'',...v]:typeof v==' +
+      Source: 'const S=x=>JSON.stringify(x,(k,v)=>v instanceof Map?[''M'',...v]:v instanceof Set?[''S'',...v]:typeof v==' +
       '''bigint''?v+''n'':v===undefined?''U'':v);'#10'function t(...fs){for(let f of fs)try{print(String(f).slic' +
       'e(0,100),S(f()))}catch(e){print(String(f).slice(0,100),String(e))}}'#10't(()=>new Map([[1,2],[''a'',''b''' +
       '],[NaN,3],[-0,4],[0,5],[1.5,6],[10n,7],[10n,8],[2**31,9]]),()=>{let m=new Map([[1,2],[2,3],[3,4]]);let r=' +
@@ -412,8 +399,7 @@ const
       'pe,Set,Set.prototype,WeakMap,WeakMap.prototype,WeakSet,WeakSet.prototype,WeakRef,WeakRef.prototype,Finali' +
       'zationRegistry,FinalizationRegistry.prototype,new Map().entries().__proto__,new Set().entries().__proto__' +
       '])print(Reflect.ownKeys(x).map(String).join());'#10;
-      Printed:
-        '()=>new Map([[1,2],[''a'',''b''],[NaN,3],[-0,4],[0,5],[1.5,6],[10n,7],[10n,8],[2**31,9]]) ["M",[1,2],["a"' +
+      Printed: '()=>new Map([[1,2],[''a'',''b''],[NaN,3],[-0,4],[0,5],[1.5,6],[10n,7],[10n,8],[2**31,9]]) ["M",[1,2],["a"' +
       ',"b"],[null,3],[0,5],[1.5,6],["10n",8],[2147483648,9]]'#10'()=>{let m=new Map([[1,2],[2,3],[3,4]]);let r=' +
       '[];for(let [k,v] of m){r.push(k);if(k==1){m.delete(1); [1,3,9,20,21,22,23,24,25,26,27,28,29,30,31,32,33,3' +
       '4,35,36,37,38,39]'#10'()=>{let m=new Map([[1,2],[2,3]]);let r=[];m.forEach((v,k,mm)=>{r.push([v,k,mm===m]' +
@@ -465,8 +451,7 @@ const
       'ringTag)'#10'length,name,prototype'#10'constructor,register,unregister,Symbol(Symbol.toStringTag)'#10'nex' +
       't,Symbol(Symbol.toStringTag)'#10'next,Symbol(Symbol.toStringTag)'#10),
     (Name: 'dates';
-      Source:
-        'function t(f){try{print(String(f()))}catch(e){print(e)}}'#10'function safe(d){return isNaN(d)?''NaN'':d.t' +
+      Source: 'function t(f){try{print(String(f()))}catch(e){print(e)}}'#10'function safe(d){return isNaN(d)?''NaN'':d.t' +
       'oISOString()}'#10'var S=[''1970-01-01'',''1970'',''1970-02'',''2020-02-30'',''2020-13-01'',''+002020-01-0' +
       '1'',''-000000-01-01'',''-000001-01-01'',''2020-01-01T10'',''2020-01-01T10:20'',''2020-01-01T10:20Z'',''20' +
       '20-01-01T10:20:30.1'',''2020-01-01T10:20:30.123456789012Z'',''2020-01-01T24:00'',''2020-01-01T24:01'',''2' +
@@ -515,8 +500,7 @@ const
       'Date(y,m,1,h,30).getTime()%1e9);'#10'var text=out.join('',''),hash=0;for(i=0;i<text.length;i++){hash=(has' +
       'h*31+text.charCodeAt(i))|0;if(i%200000==0)print(i,hash)}print(text.length,hash);'#10'print(new Date(0),ne' +
       'w Date(1.59e12),new Date(-1e10));'#10;
-      Printed:
-        '1970-01-01 => 1970-01-01T00:00:00.000Z 0'#10'1970 => 1970-01-01T00:00:00.000Z 0'#10'1970-02 => 1970-02-01' +
+      Printed: '1970-01-01 => 1970-01-01T00:00:00.000Z 0'#10'1970 => 1970-01-01T00:00:00.000Z 0'#10'1970-02 => 1970-02-01' +
       'T00:00:00.000Z 2678400000'#10'2020-02-30 => 2020-03-01T00:00:00.000Z 1583020800000'#10'2020-13-01 => NaN ' +
       'NaN'#10'+002020-01-01 => 2020-01-01T00:00:00.000Z 1577836800000'#10'-000000-01-01 => 2001-01-01T05:00:00.' +
       '000Z 978325200000'#10'-000001-01-01 => -000001-01-01T00:00:00.000Z -62198755200000'#10'2020-01-01T10 => N' +
@@ -897,8 +881,7 @@ const
       '211088'#10'914885 204190295'#10'Wed Dec 31 1969 19:00:00 GMT-0500 (Eastern Standard Time) Wed May 20 2020' +
       ' 14:40:00 GMT-0400 (Eastern Daylight Time) Sun Sep 07 1969 02:13:20 GMT-0400 (Eastern Daylight Time)'#10),
     (Name: 'disposable_stacks';
-      Source:
-        'function t(f){try{print(String(f()))}catch(e){print(e.name+'': ''+e.message, e.error, e.suppressed)}}'#10 +
+      Source: 'function t(f){try{print(String(f()))}catch(e){print(e.name+'': ''+e.message, e.error, e.suppressed)}}'#10 +
       'var log=[];'#10'function r(n,th){return {[Symbol.dispose](){log.push(n); if(th) throw new Error(n)}}}'#10 +
       'function ar(n,th){return {async [Symbol.asyncDispose](){log.push(n); if(th) throw new Error(n)}}}'#10't((' +
       ')=>{using a=r(1); using b=r(2); using c=null; log.push(''body'')}); print(log); log=[];'#10't(()=>{using ' +
@@ -927,8 +910,7 @@ const
       'h(e){print(e,e.error,e.suppressed)}'#10' print(await s.disposeAsync());'#10' print(log);'#10' try{ await ' +
       'using z={}}catch(e){print(e)}'#10' try{ await using z={[Symbol.asyncDispose]:3}}catch(e){print(e)}'#10' t' +
       'ry{ await using z=3}catch(e){print(e)}'#10'})();'#10;
-      Printed:
-        'undefined'#10'body,2,1'#10'SuppressedError: An error was suppressed during disposal Error: 1 SuppressedEr' +
+      Printed: 'undefined'#10'body,2,1'#10'SuppressedError: An error was suppressed during disposal Error: 1 SuppressedEr' +
       'ror: An error was suppressed during disposal'#10'2,1'#10'TypeError: An object is expected with `using` de' +
       'clarations undefined undefined'#10'TypeError: Symbol(Symbol.dispose) is not a function undefined undefine' +
       'd'#10'TypeError: Symbol(Symbol.dispose) is not a function undefined undefined'#10'function use() { [nativ' +
@@ -976,8 +958,7 @@ const
       '8,1,t9,t10,t11'#10'TypeError: Symbol(Symbol.dispose) is not a function'#10'TypeError: Symbol(Symbol.async' +
       'Dispose) is not a function'#10'TypeError: An object is expected with `using` declarations'#10),
     (Name: 'error_calls';
-      Source:
-        'function t(f){try{print(f())}catch(e){print(String(e))}}'#10'class B{}'#10'for (let r of [1,"",null,undef' +
+      Source: 'function t(f){try{print(f())}catch(e){print(String(e))}}'#10'class B{}'#10'for (let r of [1,"",null,undef' +
       'ined,Symbol(),{},[]]) { t(()=>typeof new (class extends B{constructor(){super();return r}})); t(()=>typeo' +
       'f new (class extends B{constructor(){return r}})); t(()=>typeof new (class {constructor(){return r}}));}'#10 +
       't(()=>class C {[a.b = "foo"]() {}}); var a={}; t(()=>class C {[a.b = "foo"]() {}});'#10't(()=>eval(''var ' +
@@ -993,8 +974,7 @@ const
       'or]); t(()=>{for (let k of u);}); t(()=>{let {a:{b}}={}}); t(()=>{let {a}=null});'#10't(()=>{ delete null' +
       '.x}); t(()=>{ ''use strict''; delete Object.freeze({x:1}).x}); t(()=>1 in 1); t(()=>({}) instanceof 3); t' +
       '(()=>({}) instanceof (()=>1));'#10;
-      Printed:
-        'TypeError: Derived constructors may only return object or undefined'#10'TypeError: Derived constructors m' +
+      Printed: 'TypeError: Derived constructors may only return object or undefined'#10'TypeError: Derived constructors m' +
       'ay only return object or undefined'#10'object'#10'TypeError: Derived constructors may only return object ' +
       'or undefined'#10'TypeError: Derived constructors may only return object or undefined'#10'object'#10'TypeE' +
       'rror: Derived constructors may only return object or undefined'#10'TypeError: Derived constructors may on' +
@@ -1019,8 +999,7 @@ const
       'in 1'#10'TypeError: Right-hand side of ''instanceof'' is not an object'#10'TypeError: Function has non-ob' +
       'ject prototype ''undefined'' in instanceof check'#10),
     (Name: 'iterators';
-      Source:
-        'function t(...fs){for(let f of fs)try{let r=f();print(String(f).slice(0,90),typeof r==''string''?r:JSON.s' +
+      Source: 'function t(...fs){for(let f of fs)try{let r=f();print(String(f).slice(0,90),typeof r==''string''?r:JSON.s' +
       'tringify(r))}catch(e){print(String(f).slice(0,90),e)}}'#10'function* g(n=3){try{for(let i=0;i<n;i++){let ' +
       'x=yield i;if(x)print(''got'',x)}return ''end''}catch(e){print(''caught'',e);yield ''c''}finally{print(''f' +
       'inally'')}}'#10't(()=>[...g()],()=>{let i=g();return [i.next(),i.next(''a''),i.return(7),i.next()]},()=>{' +
@@ -1045,8 +1024,7 @@ const
       '(Iterator.prototype,''constructor'')),'#10'()=>{let [a,,b]=g(5);return [a,b]},()=>{for(let x of g(5)){if(' +
       'x==1)break}},()=>{let i;i=g().map(()=>i.next());i.next()},()=>{let i=g().take(3);return Object.getPrototy' +
       'peOf(i).next.call(1)});'#10;
-      Printed:
-        'finally'#10'()=>[...g()] [0,1,2]'#10'got a'#10'finally'#10'()=>{let i=g();return [i.next(),i.next(''a''),' +
+      Printed: 'finally'#10'()=>[...g()] [0,1,2]'#10'got a'#10'finally'#10'()=>{let i=g();return [i.next(),i.next(''a''),' +
       'i.return(7),i.next()]} [{"value":0,"done":false},{"value":1,"done":false},{"value":7,"done":true},{"done"' +
       ':true}]'#10'caught x'#10'finally'#10'()=>{let i=g();return [i.next(),i.throw(''x''),i.next(),i.next()]} [' +
       '{"value":0,"done":false},{"value":"c","done":false},{"done":true},{"done":true}]'#10'()=>{let i=g();retur' +
@@ -1087,8 +1065,7 @@ const
       'Generator is already running'#10'()=>{let i=g().take(3);return Object.getPrototypeOf(i).next.call(1)} Typ' +
       'eError: Method Iterator Helper.prototype.next called on incompatible receiver 1'#10),
     (Name: 'json';
-      Source:
-        'function t(f){try{let r=f();print(String(f).slice(0,70),typeof r==''string''?r:JSON.stringify(r))}catch(e' +
+      Source: 'function t(f){try{let r=f();print(String(f).slice(0,70),typeof r==''string''?r:JSON.stringify(r))}catch(e' +
       '){print(String(f).slice(0,70),e)}}'#10'for(let s of ['''',''{'',''['',''[1'',''[1,'',''{"a"'',''{"a":'',''' +
       '{"a":1'',''{"a":1,'',''{a:1}'',''tru'',''trux'',''nul'',''01'',''-'',''-x'',''1.'',''1.x'',''1e'',''1e+''' +
       ',''"abc'',''"\\x"'',''"\\u12g4"'',''"\n"'',''undefined'',''NaN'',''[object Object]'',''hello world this i' +
@@ -1111,8 +1088,7 @@ const
       'r(let s of ['''',''{}'','' 1'',''1 '',''tru'',''[]'',''1x''])t(()=>JSON.rawJSON(s));'#10't(()=>Object.isF' +
       'rozen(JSON.rawJSON(''1'')));t(()=>JSON.isRawJSON(JSON.rawJSON(''1'')));'#10'print(Object.getOwnPropertyNa' +
       'mes(JSON),JSON[Symbol.toStringTag]);'#10;
-      Printed:
-        '()=>JSON.parse(s) SyntaxError: Unexpected end of JSON input'#10'()=>JSON.parse(s) SyntaxError: Expected p' +
+      Printed: '()=>JSON.parse(s) SyntaxError: Unexpected end of JSON input'#10'()=>JSON.parse(s) SyntaxError: Expected p' +
       'roperty name or ''}'' in JSON at position 1 (line 1 column 2)'#10'()=>JSON.parse(s) SyntaxError: Unexpect' +
       'ed end of JSON input'#10'()=>JSON.parse(s) SyntaxError: Expected '','' or '']'' after array element in JS' +
       'ON at position 2 (line 1 column 3)'#10'()=>JSON.parse(s) SyntaxError: Unexpected end of JSON input'#10'()' +
@@ -1188,8 +1164,7 @@ const
       'lid value for JSON.rawJSON'#10'()=>Object.isFrozen(JSON.rawJSON(''1'')) true'#10'()=>JSON.isRawJSON(JSON.' +
       'rawJSON(''1'')) true'#10'parse,stringify,rawJSON,isRawJSON JSON'#10),
     (Name: 'number_texts';
-      Source:
-        '// numbers read from strings, and what is no number'#10'for (let s of [''3.0'',''1-5'',''1.5'',''.5'',''5' +
+      Source: '// numbers read from strings, and what is no number'#10'for (let s of [''3.0'',''1-5'',''1.5'',''.5'',''5' +
       '.'',''.'',''-.5'',''+.5'',''1e3'',''1e'',''1e+'',''1e-3'',''1.e2'',''.e2'',''00012'',''1,2'',''1/2'',''1:' +
       '2'',''1;'',''0x1F'',''0X1f'',''0xg'',''0x'',''0b101'',''0b2'',''0o17'',''0o8'',''-0x1'',''Infinity'',''-I' +
       'nfinity'',''+Infinity'',''infinity'',''Infinit'',''InfinityX'','' 12 '',''\n12\t'',''\u00a012\ufeff'',''1' +
@@ -1202,8 +1177,7 @@ const
       '],[''-0x1f'',16],[''z'',10],[''777'',8],[''789'',8],[''1e3'',10],[''9007199254740993'',10],[''10000000000' +
       '0000000000000000000001'',2],[''  -42abc'',10],[''123456789012345678901234567890'',36]]) print(s, r, parse' +
       'Int(s,r));'#10;
-      Printed:
-        '"3.0" 3 3 3 false true false 3 3 undefined'#10'"1-5" NaN 1 1 false false true 0 0 undefined'#10'"1.5" 1.5' +
+      Printed: '"3.0" 3 3 3 false true false 3 3 undefined'#10'"1-5" NaN 1 1 false false true 0 0 undefined'#10'"1.5" 1.5' +
       ' 1.5 1 false true false 1 1 undefined'#10'".5" 0.5 0.5 NaN false true false 0 0 undefined'#10'"5." 5 5 5 ' +
       'false true false 5 5 undefined'#10'"." NaN NaN NaN false false true 0 0 undefined'#10'"-.5" -0.5 -0.5 NaN' +
       ' false true false 0 0 undefined'#10'"+.5" 0.5 0.5 NaN false true false 0 0 undefined'#10'"1e3" 1000 1000 ' +
@@ -1244,8 +1218,7 @@ const
       '9007199254740993 10 9007199254740992'#10'100000000000000000000000000000001 2 4294967297'#10'  -42abc 10 -' +
       '42'#10'123456789012345678901234567890 36 1.4362876794323633e+45'#10),
     (Name: 'numbers';
-      Source:
-        'function t(...fs){ for (const f of fs) try { print(f, ''='', String(f())) } catch(e) { print(f, e.name, e' +
+      Source: 'function t(...fs){ for (const f of fs) try { print(f, ''='', String(f())) } catch(e) { print(f, e.name, e' +
       '.message) } }'#10't(()=>(1).toString(1),()=>(1).toFixed(101),()=>(1).toFixed(-1),()=>(1).toExponential(10' +
       '1),()=>(1).toPrecision(0),()=>Number.prototype.toString.call(''a''),()=>Number.prototype.valueOf.call(''a' +
       '''),()=>Number.prototype.toFixed.call(''a''),()=>Number.prototype.toExponential.call(3n),()=>Number.proto' +
@@ -1272,8 +1245,7 @@ const
       '+Math.round(2.5)+Math.round(-2.5),()=>Math.sin(1)+'' ''+Math.cos(1)+'' ''+Math.tan(1)+'' ''+Math.exp(1)+''' +
       ' ''+Math.log(10)+'' ''+Math.cbrt(27)+'' ''+Math.expm1(1e-5)+'' ''+Math.sinh(1)+'' ''+Math.atan2(1,2)+'' ''' +
       '+Math.log10(1000)+'' ''+Math.log2(8));'#10;
-      Printed:
-        '()=>(1).toString(1) RangeError toString() radix argument must be between 2 and 36'#10'()=>(1).toFixed(101' +
+      Printed: '()=>(1).toString(1) RangeError toString() radix argument must be between 2 and 36'#10'()=>(1).toFixed(101' +
       ') RangeError toFixed() digits argument must be between 0 and 100'#10'()=>(1).toFixed(-1) RangeError toFix' +
       'ed() digits argument must be between 0 and 100'#10'()=>(1).toExponential(101) RangeError toExponential() ' +
       'argument must be between 0 and 100'#10'()=>(1).toPrecision(0) RangeError toPrecision() argument must be b' +
@@ -1339,8 +1311,7 @@ const
       '9848078965 0.5403023058681398 1.5574077246549023 2.718281828459045 2.302585092994046 3 0.0000100000500001' +
       '66668 1.1752011936438014 0.4636476090008061 3 3'#10),
     (Name: 'promises';
-      Source:
-        '// what setTimeout of a shell does: later than all that waits now'#10'function later(f,n=20){n?Promise.re' +
+      Source: '// what setTimeout of a shell does: later than all that waits now'#10'function later(f,n=20){n?Promise.re' +
       'solve().then(()=>later(f,n-1)):f()}'#10'let log=[];const p=(...a)=>print(...a.map(x=>typeof x==''object''' +
       '&&!(x instanceof Error)?JSON.stringify(x):String(x)));'#10'Promise.resolve(1).then(v=>p(''a'',v)).then(()' +
       '=>p(''a2'')).then(()=>p(''a3''));'#10'new Promise(r=>r(Promise.resolve(2))).then(v=>p(''b'',v));'#10'new ' +
@@ -1369,8 +1340,7 @@ const
       'tch(p)}catch(e){p(e)}'#10'})();'#10'(async()=>{let o={async *[Symbol.asyncIterator](){yield 1},async m(){' +
       'return this===o}};for await(let x of o)p(x);p(await o.m())})();'#10'class S extends Promise{};p(S.resolve' +
       '(1) instanceof S, S.resolve(1).then(()=>{}) instanceof S);'#10'p(''end'');'#10;
-      Printed:
-        'f0'#10'f0'#10'["promise","resolve","reject"]'#10'TypeError: Promise constructor cannot be invoked without' +
+      Printed: 'f0'#10'f0'#10'["promise","resolve","reject"]'#10'TypeError: Promise constructor cannot be invoked without' +
       ' ''new'''#10'TypeError: Promise resolver undefined is not a function'#10'TypeError: Promise resolver 3 is' +
       ' not a function'#10'TypeError: PromiseResolve called on non-object'#10'TypeError: Promise.all called on n' +
       'on-object'#10'TypeError: Promise resolve or reject function is not callable'#10'TypeError: Method Promise' +
@@ -1392,8 +1362,7 @@ const
       #10'TypeError: Method [AsyncGenerator].prototype.next called on incompatible receiver 3'#10'TypeError: Met' +
       'hod [AsyncGenerator].prototype.next called on incompatible receiver 3'#10),
     (Name: 'regexps';
-      Source:
-        'function t(f){try{let r=f();print(typeof r===''string''?JSON.stringify(r):r===undefined?''undefined'':JSO' +
+      Source: 'function t(f){try{let r=f();print(typeof r===''string''?JSON.stringify(r):r===undefined?''undefined'':JSO' +
       'N.stringify(r))}catch(e){print(String(e))}}'#10'let m=(r,s)=>t(()=>{let x=r.exec(s);return x&&[x.index,..' +
       '.x,x.groups&&Object.entries(x.groups),x.indices]});'#10'm(/a/,''bab'');m(/(a+)(b*)/,''caabbc'');m(/(?:a|a' +
       'b)(?:c|bcd)(d*)/,''abcd'');m(/(z)((a+)?(b+)?(c))*/,''zaacbbbcac'');'#10'm(/(?=(a+))a*b\1/,''baaabac'');m(' +
@@ -1457,8 +1426,7 @@ const
       'xp.prototype,''a''.matchAll(/a/g).__proto__])for(let k of Reflect.ownKeys(o)){let d=Reflect.getOwnPropert' +
       'yDescriptor(o,k);print(String(k),d.writable,d.enumerable,d.configurable,typeof d.get,typeof d.set,(d.valu' +
       'e||d.get||'''').name,(d.value||d.get||'''').length)}'#10;
-      Printed:
-        '[1,"a",null,null]'#10'[1,"aabb","aa","bb",null,null]'#10'[0,"abcd","",null,null]'#10'[0,"zaacbbbcac","z",' +
+      Printed: '[1,"a",null,null]'#10'[1,"aabb","aa","bb",null,null]'#10'[0,"abcd","",null,null]'#10'[0,"zaacbbbcac","z",' +
       '"ac","a",null,"c",null,null]'#10'[3,"aba","a",null,null]'#10'[0,"baaabaac","ba",null,"abaac",null,null]'#10 +
       '[3,"10.53",".53",null,null]'#10'[4,"34",null,null]'#10'[4,"","1","053",null,null]'#10'[2,"b","a",null,nul' +
       'l]'#10'[3,"2026-12","2026","12",[["y","2026"],["m","12"]],[[3,10],[3,7],[8,10]]]'#10'[0,"y",null,"y",[["a' +
@@ -1574,9 +1542,54 @@ const
       ' undefined undefined [Symbol.search] 1'#10'Symbol(Symbol.split) true false true undefined undefined [Symb' +
       'ol.split] 2'#10'next true false true undefined undefined next 0'#10'Symbol(Symbol.toStringTag) false fals' +
       'e true undefined undefined undefined 22'#10),
+    (Name: 'small_things';
+      Source: '// What test262 found: each of these was wrong once.'#10'function attempt(f) {'#10'  try { print(f()); } ' +
+      'catch (e) { print(e.name, e.message); }'#10'}'#10'// A variable used before it has its value, in function' +
+      's which are compiled when they are called.'#10'attempt(function() { { let y = f(); function f() { y; } } ' +
+      '});'#10'attempt(() => { { let y = f(); function f() { return y; } } });'#10'attempt(function named() { { ' +
+      'let y = f(); function f() { return y + 1; } } });'#10'attempt(function() { switch (1) { case 0: let x; ca' +
+      'se 1: (function() { x; })(); } });'#10'attempt(function() { switch (1) { case 0: let x; case 1: x; } });'#10 +
+      'attempt(arguments => arguments);'#10'attempt(() => (eval => eval)(3));'#10'// Sums are rounded once.'#10'l' +
+      'et x = 9007199254740994, y = 1 - 1 / 65536;'#10'print(x + y - x, y + x - x, (x + y) / 1, x * (1 + 2 ** -5' +
+      '2), 1e308 * 10 / 10, 5e-324 / 2 * 2, 2 ** -1074 * 0.5);'#10'// The parameters of a generator may change.'#10 +
+      'function* count(n) { while (n > 0) { yield n; yield* count(--n); } return ''end '' + n; }'#10'print([...c' +
+      'ount(4)].join());'#10'function* swap(a, b) { a = [b, b = a][0]; const c = yield [a, b]; a += c; yield [a,' +
+      ' b, arguments[0]]; }'#10'const swapped = swap(''p'', ''q'');'#10'print(swapped.next().value, swapped.next' +
+      '(''!'').value);'#10'// Objects without a prototype.'#10'print(Object.getPrototypeOf({__proto__: null}), O' +
+      'bject.getPrototypeOf({__proto__: null, a: 1}),'#10'      Object.getPrototypeOf({a: 1, __proto__: null}), ' +
+      'Object.getPrototypeOf({a: {__proto__: null}}.a));'#10'// Assigning in a class is always strict, around it' +
+      ' is not.'#10'const frozen = Object.freeze({a: 1});'#10'attempt(function() { frozen.a = 2; frozen[''a''] =' +
+      ' 3; return frozen.a; });'#10'attempt(function() { class A { static m() { frozen.a = 2; } } A.m(); });'#10 +
+      'attempt(function() { class A { static m(k) { frozen[k] = 2; } } A.m(''a''); });'#10'attempt(function() { ' +
+      'class A { static x = (frozen.a = 2); } });'#10'attempt(function() { class A { static m() { undeclared_one' +
+      ' = 2; } } A.m(); });'#10'attempt(function() { f() = 1; function f() { print(''called''); } });'#10'// Pro' +
+      'xies revoked while their trap is looked for.'#10'for (const use of [p => p(), p => new p(), p => p.a, p =' +
+      '> ''a'' in p, p => { p.a = 1; }, p => delete p.a, p => Object.keys(p),'#10'                   p => Object' +
+      '.getPrototypeOf(p), p => Object.isExtensible(p), p => Object.defineProperty(p, ''a'', {})]) {'#10'  const' +
+      ' r = Proxy.revocable(function() { return this === undefined ? ''none'' : ''some''; },'#10'               ' +
+      '             new Proxy({}, {get(t, k) { r.revoke(); }}));'#10'  attempt(() => { const v = use(r.proxy); r' +
+      'eturn typeof v == ''object'' ? ''object'' : String(v); });'#10'}'#10'// The iterator of a number gets the' +
+      ' number itself.'#10'Object.defineProperty(Number.prototype, Symbol.iterator, {configurable: true, get() {' +
+      #10'  ''use strict'';'#10'  print(typeof this);'#10'  return function*() { ''use strict''; yield typeof th' +
+      'is; };'#10'}});'#10'print(Array.from(5));'#10'delete Number.prototype[Symbol.iterator];'#10'// A long cha' +
+      'in in which each key is the value before it.'#10'const chain = new WeakMap(), first = {};'#10'for (let i ' +
+      '= 0, k = first; i < 50000; i++) { const next = {i}; chain.set(k, next); k = next; }'#10'let length = 0;'#10 +
+      'for (let junk = 0; junk < 200; junk++) new Array(10000).fill(junk);'#10'for (let k = first; k = chain.get' +
+      '(k);) length++;'#10'print(length);'#10;
+      Printed: 'ReferenceError Cannot access ''y'' before initialization'#10'ReferenceError Cannot access ''y'' before in' +
+      'itialization'#10'ReferenceError Cannot access ''y'' before initialization'#10'ReferenceError Cannot acces' +
+      's ''x'' before initialization'#10'ReferenceError Cannot access ''x'' before initialization'#10'undefined'#10 +
+      '3'#10'0 0 9007199254740994 9007199254740996 Infinity 0 0'#10'4,3,2,1,1,2,1,1,3,2,1,1,2,1,1'#10'q,p q!,p,q' +
+      '!'#10'null null null null'#10'1'#10'TypeError Cannot assign to read only property ''a'' of object ''#<Obj' +
+      'ect>'''#10'TypeError Cannot assign to read only property ''a'' of object ''#<Object>'''#10'TypeError Cann' +
+      'ot assign to read only property ''a'' of object ''#<Object>'''#10'ReferenceError undeclared_one is not de' +
+      'fined'#10'called'#10'ReferenceError Invalid left-hand side in assignment'#10'some'#10'TypeError Cannot pe' +
+      'rform ''get'' on a proxy that has been revoked'#10'undefined'#10'false'#10'TypeError Cannot perform ''get' +
+      'OwnPropertyDescriptor'' on a proxy that has been revoked'#10'true'#10'TypeError Cannot perform ''getOwnPr' +
+      'opertyDescriptor'' on a proxy that has been revoked'#10'function () { [native code] }'#10'true'#10'TypeEr' +
+      'ror Cannot perform ''get'' on a proxy that has been revoked'#10'number'#10'number'#10'50000'#10),
     (Name: 'stack_traces';
-      Source:
-        'function show(f){ try { print(f()); } catch(e) { print(e.stack || e); } }'#10'class A { x = new Error(''f' +
+      Source: 'function show(f){ try { print(f()); } catch(e) { print(e.stack || e); } }'#10'class A { x = new Error(''f' +
       ''').stack; static s = new Error(''s'').stack; m(){ return new Error(''m'').stack } static sm(){ return ne' +
       'w Error(''sm'').stack } get g(){return new Error(''g'').stack} }'#10'print(new A().x); print(A.s); print(' +
       'new A().m()); print(A.sm()); print(new A().g);'#10'var o = { a: function(){ return new Error(''a'').stack' +
@@ -1606,8 +1619,7 @@ const
       '()=>Error.captureStackTrace(Object.freeze({})));'#10'var g=function*(){ yield new Error(''gen'').stack };' +
       ' print(g().next().value); print([...g()][0]);'#10'print(new Error(''n'',{cause:1}).stack); var en=new Err' +
       'or(''x''); en.name=''Foo''; en.message=''changed''; print(en.stack);'#10;
-      Printed:
-        'Error: f'#10'    at <instance_members_initializer> (stack_traces.js:2:15)'#10'    at new A (stack_traces.' +
+      Printed: 'Error: f'#10'    at <instance_members_initializer> (stack_traces.js:2:15)'#10'    at new A (stack_traces.' +
       'js:2:1)'#10'    at stack_traces.js:3:7'#10'Error: s'#10'    at <static_initializer> (stack_traces.js:2:48' +
       ')'#10'    at stack_traces.js:1:1'#10'Error: m'#10'    at A.m (stack_traces.js:2:82)'#10'    at stack_trac' +
       'es.js:3:45'#10'Error: sm'#10'    at A.sm (stack_traces.js:2:125)'#10'    at stack_traces.js:3:59'#10'Erro' +
@@ -1689,8 +1701,7 @@ const
       'or: gen'#10'    at g (stack_traces.js:21:26)'#10'    at g.next (<anonymous>)'#10'    at stack_traces.js:2' +
       '1:87'#10'Error: n'#10'    at stack_traces.js:22:7'#10'Foo: x'#10'    at stack_traces.js:22:47'#10),
     (Name: 'string_symbols';
-      Source:
-        'for (const [n,s] of [[''split'',''split''],[''replace'',''replace''],[''match'',''match''],[''matchAll'',' +
+      Source: 'for (const [n,s] of [[''split'',''split''],[''replace'',''replace''],[''match'',''match''],[''matchAll'',' +
       '''matchAll''],[''search'',''search''],[''replaceAll'',''replace'']]) { const S=Symbol[s]; Object.definePr' +
       'operty(Number.prototype,S,{configurable:true,get(){print(''got'',n);return ()=>''called''}}); print(n, ''' +
       'a1b''[n](1)); }'#10'print(Object.getOwnPropertyDescriptor(String.prototype,''length'').writable, JSON.str' +
@@ -1699,14 +1710,12 @@ const
       'rint(e) } try { ''I''.toLocaleLowerCase(3) } catch(e) { print(e) }'#10'print([''b'',''a'',''B'',''A'','''#195 +
       #161''','''#195#169''',''e'',''z'',''Z'',''_'',''1'',''-'','' ''].sort((a,b)=>a.localeCompare(b)).join(''|' +
       '''));'#10;
-      Printed:
-        'split a,b'#10'replace aundefinedb'#10'match 1'#10'matchAll [object RegExp String Iterator]'#10'search 1'#10 +
+      Printed: 'split a,b'#10'replace aundefinedb'#10'match 1'#10'matchAll [object RegExp String Iterator]'#10'search 1'#10 +
       'replaceAll aundefinedb'#10'false {"value":2,"writable":false,"enumerable":false,"configurable":false} '#196 +
       #177' '#196#177#10'RangeError: Invalid language tag: xx-invalid-----'#10' |_|-|1|a|A|'#195#161'|b|B|e|'#195 +
       #169'|z|Z'#10),
     (Name: 'strings';
-      Source:
-        'function t(...fs){ for (const f of fs) try { print(f, ''='', JSON.stringify(f())) } catch(e) { print(f, e' +
+      Source: 'function t(...fs){ for (const f of fs) try { print(f, ''='', JSON.stringify(f())) } catch(e) { print(f, e' +
       '.name, e.message) } }'#10'for (let n of Object.getOwnPropertyNames(String.prototype)) { if (n==''length''' +
       '||n==''constructor'') continue; try { String.prototype[n].call(null, 1); print(n,''ok'') } catch(e) { pri' +
       'nt(n, e.message) } }'#10't(()=>String.fromCodePoint(-1),()=>String.fromCodePoint(1.5),()=>String.fromCode' +
@@ -1726,8 +1735,7 @@ const
       'dexOf(''c'',NaN),()=>''abc''.concat(1,null),()=>String.prototype.toString.call(1),()=>String.prototype.va' +
       'lueOf.call({}),()=>''''[Symbol.iterator]().next.call({}),()=>Object.prototype.toString.call(''''[Symbol.i' +
       'terator]()));'#10;
-      Printed:
-        'anchor String.prototype.anchor called on null or undefined'#10'at String.prototype.at called on null or u' +
+      Printed: 'anchor String.prototype.anchor called on null or undefined'#10'at String.prototype.at called on null or u' +
       'ndefined'#10'big String.prototype.big called on null or undefined'#10'blink String.prototype.blink called' +
       ' on null or undefined'#10'bold String.prototype.bold called on null or undefined'#10'charAt String.protot' +
       'ype.charAt called on null or undefined'#10'charCodeAt String.prototype.charCodeAt called on null or undef' +
@@ -1792,8 +1800,7 @@ const
       '.next called on incompatible receiver #<Object>'#10'()=>Object.prototype.toString.call(''''[Symbol.iterat' +
       'or]()) = "[object String Iterator]"'#10),
     (Name: 'typed_arrays';
-      Source:
-        'let n=0;'#10'function t(f){n++;try{let r=f();print(n,typeof r==''object''&&r&&r.join?r.constructor.name+''' +
+      Source: 'let n=0;'#10'function t(f){n++;try{let r=f();print(n,typeof r==''object''&&r&&r.join?r.constructor.name+''' +
       '[''+r.join()+'']'':String(r))}catch(e){print(n,''!!'',e,''|'',f.toString().slice(4))}}'#10'const TA=Objec' +
       't.getPrototypeOf(Uint8Array);'#10'const kinds=[Uint8Array,Int8Array,Uint16Array,Int16Array,Uint32Array,In' +
       't32Array,Uint8ClampedArray,Float32Array,Float64Array,Float16Array,BigInt64Array,BigUint64Array];'#10'// c' +
@@ -1877,8 +1884,7 @@ const
       '>{ const rab=new ArrayBuffer(1,{maxByteLength:2}); const ta=new Int8Array(rab,0,1); return ta.map(_=>rab.' +
       'resize(0)) });'#10'go(()=>{ const rab=new ArrayBuffer(1,{maxByteLength:2}); const ta=new Int8Array(rab,0,' +
       '1); return ta.map(_=>rab.transfer()) });'#10;
-      Printed:
-        '1 Uint8Array[1,255,1,2,44,212,112,0,5,0,0,0,0,0,239,240,0]'#10'2 Uint8Array[0,0,0]'#10'3 Uint8Array[1,255' +
+      Printed: '1 Uint8Array[1,255,1,2,44,212,112,0,5,0,0,0,0,0,239,240,0]'#10'2 Uint8Array[0,0,0]'#10'3 Uint8Array[1,255' +
       ',1,2,44,212,112,0,5,0,0,0,0,0,239,240,0]'#10'4 Uint8Array[1,255]'#10'5 !! TypeError: Constructor Uint8Arr' +
       'ay requires ''new'' | K(1)'#10'6 !! RangeError: Invalid typed array length: -1 | new K(-1)'#10'7 !! Range' +
       'Error: Invalid typed array length: 9007199254740992 | new K(2**53)'#10'8 !! TypeError: Cannot convert a S' +
@@ -2829,8 +2835,7 @@ const
       'transfer on a detached ArrayBuffer'#10'true'#10'true'#10'TypeError: Cannot perform %TypedArray%.prototype' +
       '.map on a detached or out-of-bounds ArrayBuffer'#10'0'#10'0'#10),
     (Name: 'wide_operands';
-      Source:
-        'for (let n of [100, 5000, 32700,33000]) {'#10'  let l=[]; for(let i=0;i<n;i++) l.push(''l''+i+''=0'');'#10 +
+      Source: 'for (let n of [100, 5000, 32700,33000]) {'#10'  let l=[]; for(let i=0;i<n;i++) l.push(''l''+i+''=0'');'#10 +
       '  let f=eval(`(function(p0){var x=0,${l}; x=p0|0; switch(x|0){case 0: return 1; case 1: return 2; default' +
       ': return 3} return 0})`);'#10'  print(n, f(0),f(1),f(7));'#10'}'#10'for (let n of [10, 300, 70000]) {'#10 +
       '  let l=[]; for(let i=0;i<n;i++) l.push(''l''+i+''=0'');'#10'  let f=eval(`(function(p0){var ${l},x=0, r=' +
@@ -2847,8 +2852,7 @@ const
       '})`); print([...g(3)]); let h=g(4); h.next(); print(JSON.stringify(h.next(5)));'#10'  let as=eval(`(async' +
       ' function(p0){var ${l},x=0; for await (let v of [1,2]) { x+=v; await 0 } return x+p0})`); as(3).then(v=>p' +
       'rint(n,v));'#10'}'#10;
-      Printed:
-        '100 1 2 3'#10'5000 1 2 3'#10'32700 1 2 3'#10'33000 1 2 3'#10'10 true,true,true,false,true,true,true,false' +
+      Printed: '100 1 2 3'#10'5000 1 2 3'#10'32700 1 2 3'#10'33000 1 2 3'#10'10 true,true,true,false,true,true,true,false' +
       ',true,false,1,a,1,true,a1,a,b,1,Cannot read properties of null (reading ''x''),f,1,2,2,true,,-1,-2,false,' +
       '1,2,0,{"b":2},o,3,false,2,,2'#10'false,false,false,true,false,true,true,false,false,false,1,a,3,true,a3,a' +
       ',b,1,Cannot read properties of null (reading ''x''),f,1,2,2,true,,-3,-4,false,9,6,1,{"b":2},t,3,false,4,,' +

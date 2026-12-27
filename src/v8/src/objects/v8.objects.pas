@@ -10,6 +10,7 @@
 unit v8.objects;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$packrecords c}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 
@@ -474,6 +475,13 @@ type
     Map, Properties, Elements: TTagged;
     NativeContext: TTagged;
     GlobalProxy: TTagged;
+  end;
+
+  { of the browser. If it can be called, that is a call of CallHandler }
+  PJSApiObject = ^TJSApiObject;
+  TJSApiObject = record
+    Map, Properties, Elements: TTagged;
+    CallHandler: TTagged;
   end;
 
   { also of dates, and of whatever has one value }

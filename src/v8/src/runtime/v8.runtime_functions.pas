@@ -6,6 +6,7 @@
 unit v8.runtime_functions;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 
@@ -140,6 +141,11 @@ end;
 function RuntimeNewTypeError(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := NewError(TErrorKind.kTypeError, TMessageTemplate(SmiValue(Args[0])), Args[1]);
+end;
+
+function RuntimeNewReferenceError(Args: PTagged; Count: LongInt): TTagged;
+begin
+  Result := NewError(TErrorKind.kReferenceError, TMessageTemplate(SmiValue(Args[0])), Args[1]);
 end;
 
 { --- names with # --- }
@@ -346,11 +352,13 @@ procedure SuspendGenerator(Generator: TTagged; Base: PTagged; RegisterCount, Sus
 var
   G: PJSGeneratorObject;
   List: PFixedArray;
-  Skip: LongInt;
+  I, Skip: LongInt;
 begin
   G := At(Generator);
   List := FixedArray(G.ParametersAndRegisters);
   Skip := Shared(JSFunction(G.Function_).Shared).FormalParameterCount;
+  for I := 0 to Skip - 1 do
+    List.Items[I] := FrameArgument(Base, I);
   Move(Base[0], List.Items[Skip], RegisterCount * kTaggedSize);
   G.Context := Base[kFrameContext];
   G.Continuation := Smi(SuspendId);
@@ -433,6 +441,7 @@ begin
   RuntimeCode[TRuntime.kThrowUnsupportedSuperError] := ThrowUnsupportedSuperError;
   RuntimeCode[TRuntime.kNewError] := RuntimeNewError;
   RuntimeCode[TRuntime.kNewTypeError] := RuntimeNewTypeError;
+  RuntimeCode[TRuntime.kNewReferenceError] := RuntimeNewReferenceError;
   RuntimeCode[TRuntime.kCreatePrivateNameSymbol] := CreatePrivateNameSymbol;
   RuntimeCode[TRuntime.kCreatePrivateBrandSymbol] := CreatePrivateBrandSymbol;
   RuntimeCode[TRuntime.kCreatePrivateAccessors] := CreatePrivateAccessors;

@@ -1,6 +1,6 @@
 """generate.py - what the tools share that make parts of BLAISE from the files of
 the pinned Chromium: to fetch them, and to write or check what is made."""
-import json, os, re, subprocess, sys, textwrap
+import difflib, itertools, json, os, re, subprocess, sys, textwrap
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BLINK = 'third_party/blink/renderer/'
@@ -20,9 +20,13 @@ def write(name, text, folder=BLINK):
     path = os.path.join(ROOT, 'src', folder, name)
     if check:
         with open(path, encoding='ascii') as f:
-            if f.read() != text:
-                stale = True
-                print(name, 'is not what Chromium gives')
+            ours = f.read()
+        if ours != text:
+            stale = True
+            print(name, 'is not what Chromium gives')
+            lines = difflib.unified_diff(ours.split('\n'), text.split('\n'), 'ours', 'given', lineterm='', n=0)
+            for line in itertools.islice(lines, 20):
+                print(line[:200])
         return
     with open(path, 'w', encoding='ascii') as f:
         f.write(text)

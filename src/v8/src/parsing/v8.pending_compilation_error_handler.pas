@@ -5,6 +5,7 @@
 unit v8.pending_compilation_error_handler;
 
 {$mode delphi}{$H+}{$scopedenums on}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

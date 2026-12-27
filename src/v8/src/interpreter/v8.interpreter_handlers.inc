@@ -110,7 +110,8 @@
         end;
       TBytecode.kStaGlobal:
         begin
-          StoreGlobal(Constants[UO(PC + 1)], Acc, @Feedback[UO(PC + 1 + kZ)], IsStrictFrame(Base));
+          StoreGlobal(Constants[UO(PC + 1)], Acc, @Feedback[UO(PC + 1 + kZ)],
+            IsStrictStore(Base, UO(PC + 1 + kZ)));
           Inc(PC, 1 + 2 * kZ);
         end;
       TBytecode.kLdaLookupSlot, TBytecode.kLdaLookupSlotInsideTypeof:
@@ -207,7 +208,7 @@
           if (A and 1 <> 0) and (Slot^ = PTagged(At(A))^) and (Slot[1] and 15 = 0) then
             PTagged(At(A))[Slot[1] shr 4] := Acc
           else
-            StoreNamed(A, Constants[UO(PC + 1 + kZ)], Acc, Slot, IsStrictFrame(Base));
+            StoreNamed(A, Constants[UO(PC + 1 + kZ)], Acc, Slot, IsStrictStore(Base, UO(PC + 1 + 2 * kZ)));
           Inc(PC, 1 + 3 * kZ);
         end;
       TBytecode.kDefineNamedOwnProperty:
@@ -218,7 +219,7 @@
       TBytecode.kSetKeyedProperty:
         begin
           StoreKeyed(Regs[-RO(PC + 1)], Regs[-RO(PC + 1 + kZ)], Acc, @Feedback[UO(PC + 1 + 2 * kZ)],
-            IsStrictFrame(Base));
+            IsStrictStore(Base, UO(PC + 1 + 2 * kZ)));
           Inc(PC, 1 + 3 * kZ);
         end;
       TBytecode.kDefineKeyedOwnProperty:
@@ -482,7 +483,7 @@
         end;
       TBytecode.kTestUndetectable:
         begin
-          Acc := ToBoolean_(IsNullOrUndefined(Acc));
+          Acc := ToBoolean_(IsNullish(Acc));
           Inc(PC);
         end;
       TBytecode.kTestNull:
@@ -628,7 +629,7 @@
         end;
       TBytecode.kCreateObjectLiteral:
         begin
-          Acc := CreateObjectLiteral(Constants[UO(PC + 1)], @Feedback[UO(PC + 1 + kZ)]);
+          Acc := CreateObjectLiteral(Constants[UO(PC + 1)], @Feedback[UO(PC + 1 + kZ)], PC[1 + 2 * kZ]);
           Inc(PC, 2 + 2 * kZ);
         end;
       TBytecode.kCreateEmptyObjectLiteral:

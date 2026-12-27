@@ -73,6 +73,8 @@ function SameValue(A, B: TTagged): Boolean;
 { 0 and -0 are the same }
 function SameValueZero(A, B: TTagged): Boolean;
 function StrictEquals(A, B: TTagged): Boolean;
+{ undefined, null, and an object that acts as if it were undefined }
+function IsNullish(V: TTagged): Boolean;
 function LooseEquals(A, B: TTagged): Boolean;
 { A first, or with IsReversed the other one }
 function CompareValues(A, B: TTagged; IsReversed: Boolean = False): LongInt;
@@ -857,7 +859,7 @@ begin
   Result := False;
 end;
 
-function IsNullish(V: TTagged): Boolean; inline;
+function IsNullish(V: TTagged): Boolean;
 begin
   Result := IsNullOrUndefined(V) or (IsReceiver(V) and (TMapFlag.kIsUndetectable in MapOf(V).Flags));
 end;

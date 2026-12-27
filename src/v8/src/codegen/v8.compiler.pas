@@ -5,6 +5,7 @@
 unit v8.compiler;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 
@@ -710,7 +711,6 @@ var
 begin
   P := At(V);
   Result := TParseInfo.Create;
-  Result.IsReparse := True;
   Result.IsModule := SmiValue(PScript(At(P.Script)).Flags) and kScriptIsModule <> 0;
   Result.AllowNativesSyntax := AllowNativesSyntax;
   Result.FunctionKind := TFunctionKind(P.Kind);
@@ -757,9 +757,9 @@ begin
   if P.OuterScopeInfo <> 0 then
     Info.OuterScopeInfo := TTaggedScopeInfo.Create(P.OuterScopeInfo, Info.Factory);
   Parser := TParser.Create(SourceOf(P.Script), Info);
+  Info.IsReparse := not (TSharedFlag.kIsToplevel in P.Flags);
   if TSharedFlag.kIsToplevel in P.Flags then
   begin
-    Info.IsReparse := False;
     Info.IsEval := TSharedFlag.kIsEval in P.Flags;
     Info.IsModule := SmiValue(PScript(At(P.Script)).Flags) and kScriptIsModule <> 0;
     Parser.ParseProgram;

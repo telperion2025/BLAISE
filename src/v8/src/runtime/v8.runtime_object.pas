@@ -5,6 +5,7 @@
 unit v8.runtime_object;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 
@@ -84,9 +85,9 @@ begin
     TTypeOfFlag.kSymbol: Result := HasType(V, TInstanceType.SYMBOL);
     TTypeOfFlag.kBoolean: Result := IsBoolean(V);
     TTypeOfFlag.kBigInt: Result := HasType(V, TInstanceType.BIGINT);
-    TTypeOfFlag.kUndefined: Result := (V <> NullValue) and IsNullOrUndefined(V);
-    TTypeOfFlag.kFunction: Result := IsCallable(V) and not IsNullOrUndefined(V);
-    TTypeOfFlag.kObject: Result := (V = NullValue) or IsReceiver(V) and not IsCallable(V) and not IsNullOrUndefined(V);
+    TTypeOfFlag.kUndefined: Result := (V <> NullValue) and IsNullish(V);
+    TTypeOfFlag.kFunction: Result := IsCallable(V) and not IsNullish(V);
+    TTypeOfFlag.kObject: Result := (V = NullValue) or IsReceiver(V) and not IsCallable(V) and not IsNullish(V);
   else
     Result := False;
   end;

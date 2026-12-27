@@ -4,6 +4,7 @@
 unit v8.dateparser;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$Q-}{$R-}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

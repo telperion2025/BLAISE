@@ -5,6 +5,7 @@
 unit v8.feedback_vector;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

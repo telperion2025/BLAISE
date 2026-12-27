@@ -7,6 +7,7 @@
 unit v8.call_site_info;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$modeswitch nestedprocvars}{$Q-}{$R-}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

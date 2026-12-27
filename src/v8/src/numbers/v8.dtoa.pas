@@ -5,6 +5,7 @@
 unit v8.dtoa;
 
 {$mode delphi}{$H+}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

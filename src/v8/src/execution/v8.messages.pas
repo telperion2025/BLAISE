@@ -5,6 +5,7 @@
 unit v8.messages;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$modeswitch nestedprocvars}{$Q-}{$R-}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

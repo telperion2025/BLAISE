@@ -6,6 +6,7 @@
 unit v8.builtins_async;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$modeswitch nestedprocvars}{$Q-}{$R-}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 
@@ -374,7 +375,7 @@ var
     if Closes then
       ToClose := I.Iterator;
     Closes := False;
-    Await(Value, UnwrapReaction, NewArrayOf([Promise, IsDone, ToClose]));
+    PerformPromiseThen(Value, Smi(UnwrapReaction), Smi(UnwrapReaction), NewArrayOf([Promise, IsDone, ToClose]));
   end;
 
   procedure Close;

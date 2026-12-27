@@ -5,6 +5,7 @@
 unit v8.runtime_literals;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 
@@ -20,7 +21,7 @@ var
   NewRegExpLiteral: function(Pattern: TTagged; Flags: LongInt): TTagged;
 
 { Slot is that of the feedback, which keeps the first one to copy it later }
-function CreateObjectLiteral(Description: TTagged; Slot: PTagged): TTagged;
+function CreateObjectLiteral(Description: TTagged; Slot: PTagged; Flags: LongInt): TTagged;
 function CreateArrayLiteral(Description: TTagged; Slot: PTagged): TTagged;
 { an object that begins with ...Source }
 function CloneObject(Source: TTagged; Flags: LongInt): TTagged;
@@ -58,14 +59,14 @@ function BuildArray(Description: TTagged): TTagged; forward;
 function BuildValue(V: TTagged): TTagged; forward;
 
 { Result is an object that nobody changes: it is copied }
-function BuildObject(Description: TTagged): TTagged;
+function BuildObject(Description: TTagged; HasNullPrototype: Boolean): TTagged;
 var
   D: PFixedArray;
   I, Count: LongInt;
 begin
   D := FixedArray(Description);
   Count := (D.Length - 1) div 2;
-  if SmiValue(D.Items[0]) and kLiteralHasNullPrototype <> 0 then
+  if HasNullPrototype then
     Result := NewJSObjectFromMap(Native(TNativeSlot.sObjectNullPrototypeMap))
   else
     Result := NewJSObjectFromMap(ObjectLiteralMap(Count));
@@ -89,7 +90,7 @@ end;
 function BuildValue(V: TTagged): TTagged;
 begin
   if HasType(V, TInstanceType.OBJECT_BOILERPLATE_DESCRIPTION) then
-    Result := BuildObject(V)
+    Result := BuildObject(V, SmiValue(FixedArray(V).Items[0]) and kLiteralHasNullPrototype <> 0)
   else if HasType(V, TInstanceType.ARRAY_BOILERPLATE_DESCRIPTION) then
     Result := BuildArray(V)
   else if V = UninitializedValue then
@@ -148,11 +149,11 @@ begin
     TypeOf(JSObject(V).Elements) = TInstanceType.NUMBER_DICTIONARY);
 end;
 
-function CreateObjectLiteral(Description: TTagged; Slot: PTagged): TTagged;
+function CreateObjectLiteral(Description: TTagged; Slot: PTagged; Flags: LongInt): TTagged;
 begin
   if (Slot^ = 0) or (FixedArray(Slot^).Items[1] <> CurrentNativeContext) then
   begin
-    Result := BuildObject(Description);
+    Result := BuildObject(Description, Flags and kLiteralHasNullPrototype <> 0);
     Slot^ := NewArrayOf([Result, CurrentNativeContext]);
   end;
   Result := DeepCopy(FixedArray(Slot^).Items[0]);

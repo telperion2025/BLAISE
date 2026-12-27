@@ -6,6 +6,7 @@
 unit v8.conversions;
 
 {$mode delphi}{$H+}{$pointermath on}{$Q-}{$R-}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

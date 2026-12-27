@@ -6,6 +6,7 @@
 unit v8.char_predicates;
 
 {$mode delphi}{$H+}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

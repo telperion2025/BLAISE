@@ -3,6 +3,7 @@
 unit v8.sha_256;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}{$Q-}{$R-}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

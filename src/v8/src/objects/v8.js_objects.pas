@@ -6,6 +6,7 @@
 unit v8.js_objects;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 
@@ -1340,12 +1341,15 @@ begin
 end;
 
 { the function of the handler, or undefined }
-function Trap(V: TTagged; Name: TRootString): TTagged;
+function Trap(V: TTagged; Name: TRootString; out Handler, Target: TTagged): TTagged;
 begin
   CheckStack;
-  if PJSProxy(At(V)).Handler = NullValue then
+  { looking for the function may revoke the proxy }
+  Handler := PJSProxy(At(V)).Handler;
+  Target := PJSProxy(At(V)).Target;
+  if Handler = NullValue then
     ThrowTypeError(TMessageTemplate.kProxyRevoked, Str[Name]);
-  Result := GetMethod(PJSProxy(At(V)).Handler, KeyOfName(Str[Name]));
+  Result := GetMethod(Handler, KeyOfName(Str[Name]));
 end;
 
 { it has the property as it is, or it can still change }
@@ -1404,13 +1408,12 @@ end;
 
 function ProxyGetPrototypeOf(V: TTagged): TTagged;
 var
-  F, Target: TTagged;
+  Handler, F, Target: TTagged;
 begin
-  F := Trap(V, sGetPrototypeOf);
-  Target := PJSProxy(At(V)).Target;
+  F := Trap(V, sGetPrototypeOf, Handler, Target);
   if F = UndefinedValue then
     Exit(GetPrototypeOf(Target));
-  Result := Call(F, PJSProxy(At(V)).Handler, Target);
+  Result := Call(F, Handler, Target);
   if not IsReceiver(Result) and (Result <> NullValue) then
     ThrowTypeError(TMessageTemplate.kProxyGetPrototypeOfInvalid);
   if IsExtensible(Target) then
@@ -1421,13 +1424,12 @@ end;
 
 function ProxySetPrototypeOf(V, Prototype: TTagged; ShouldThrow: TShouldThrow): Boolean;
 var
-  F, Target: TTagged;
+  Handler, F, Target: TTagged;
 begin
-  F := Trap(V, sSetPrototypeOf);
-  Target := PJSProxy(At(V)).Target;
+  F := Trap(V, sSetPrototypeOf, Handler, Target);
   if F = UndefinedValue then
     Exit(SetPrototypeOf(Target, Prototype, ShouldThrow));
-  if not ToBoolean(Call(F, PJSProxy(At(V)).Handler, Target, Prototype)) then
+  if not ToBoolean(Call(F, Handler, Target, Prototype)) then
     Exit(Fail(ShouldThrow, TMessageTemplate.kProxyTrapReturnedFalsish, Str[sSetPrototypeOf]));
   if IsExtensible(Target) then
     Exit(True);
@@ -1438,26 +1440,24 @@ end;
 
 function ProxyIsExtensible(V: TTagged): Boolean;
 var
-  F, Target: TTagged;
+  Handler, F, Target: TTagged;
 begin
-  F := Trap(V, sIsExtensible);
-  Target := PJSProxy(At(V)).Target;
+  F := Trap(V, sIsExtensible, Handler, Target);
   if F = UndefinedValue then
     Exit(IsExtensible(Target));
-  Result := ToBoolean(Call(F, PJSProxy(At(V)).Handler, Target));
+  Result := ToBoolean(Call(F, Handler, Target));
   if IsExtensible(Target) <> Result then
     ThrowTypeError(TMessageTemplate.kProxyIsExtensibleInconsistent, ToBoolean_(not Result));
 end;
 
 function ProxyPreventExtensions(V: TTagged; ShouldThrow: TShouldThrow): Boolean;
 var
-  F, Target: TTagged;
+  Handler, F, Target: TTagged;
 begin
-  F := Trap(V, sPreventExtensions);
-  Target := PJSProxy(At(V)).Target;
+  F := Trap(V, sPreventExtensions, Handler, Target);
   if F = UndefinedValue then
     Exit(PreventExtensions(Target, ShouldThrow));
-  if not ToBoolean(Call(F, PJSProxy(At(V)).Handler, Target)) then
+  if not ToBoolean(Call(F, Handler, Target)) then
     Exit(Fail(ShouldThrow, TMessageTemplate.kProxyTrapReturnedFalsish, Str[sPreventExtensions]));
   if IsExtensible(Target) then
     ThrowTypeError(TMessageTemplate.kProxyPreventExtensionsExtensible);
@@ -1466,16 +1466,15 @@ end;
 
 function ProxyGetOwnProperty(V: TTagged; const Key: TPropertyKey; out D: TPropertyDescriptor): Boolean;
 var
-  F, Target, Returned: TTagged;
+  Handler, F, Target, Returned: TTagged;
   Current: TPropertyDescriptor;
   HasCurrent, CanExtend: Boolean;
 begin
   D.Clear;
-  F := Trap(V, sGetOwnPropertyDescriptor);
-  Target := PJSProxy(At(V)).Target;
+  F := Trap(V, sGetOwnPropertyDescriptor, Handler, Target);
   if F = UndefinedValue then
     Exit(GetOwnPropertyDescriptor(Target, Key, D));
-  Returned := Call(F, PJSProxy(At(V)).Handler, Target, KeyToValue(Key));
+  Returned := Call(F, Handler, Target, KeyToValue(Key));
   if not IsReceiver(Returned) and (Returned <> UndefinedValue) then
     ThrowTypeError(TMessageTemplate.kProxyGetOwnPropertyDescriptorInvalid, KeyToValue(Key));
   HasCurrent := GetOwnPropertyDescriptor(Target, Key, Current);
@@ -1507,15 +1506,14 @@ end;
 function ProxyDefineOwnProperty(V: TTagged; const Key: TPropertyKey; const D: TPropertyDescriptor;
   ShouldThrow: TShouldThrow): Boolean;
 var
-  F, Target: TTagged;
+  Handler, F, Target: TTagged;
   Current: TPropertyDescriptor;
   HasCurrent, CanExtend: Boolean;
 begin
-  F := Trap(V, sDefineProperty);
-  Target := PJSProxy(At(V)).Target;
+  F := Trap(V, sDefineProperty, Handler, Target);
   if F = UndefinedValue then
     Exit(DefineOwnProperty(Target, Key, D, ShouldThrow));
-  if not ToBoolean(Call(F, PJSProxy(At(V)).Handler, Target, KeyToValue(Key), FromPropertyDescriptor(D))) then
+  if not ToBoolean(Call(F, Handler, Target, KeyToValue(Key), FromPropertyDescriptor(D))) then
     Exit(Fail(ShouldThrow, TMessageTemplate.kProxyTrapReturnedFalsishFor, Str[sDefineProperty], KeyToValue(Key)));
   HasCurrent := GetOwnPropertyDescriptor(Target, Key, Current);
   CanExtend := IsExtensible(Target);
@@ -1540,14 +1538,13 @@ end;
 
 function ProxyHas(V: TTagged; const Key: TPropertyKey): Boolean;
 var
-  F, Target: TTagged;
+  Handler, F, Target: TTagged;
   Current: TPropertyDescriptor;
 begin
-  F := Trap(V, sHas);
-  Target := PJSProxy(At(V)).Target;
+  F := Trap(V, sHas, Handler, Target);
   if F = UndefinedValue then
     Exit(HasProperty(Target, Key));
-  Result := ToBoolean(Call(F, PJSProxy(At(V)).Handler, Target, KeyToValue(Key)));
+  Result := ToBoolean(Call(F, Handler, Target, KeyToValue(Key)));
   if not Result and GetOwnPropertyDescriptor(Target, Key, Current) then
   begin
     if Current.IsConfigurable = 0 then
@@ -1559,16 +1556,15 @@ end;
 
 function ProxyGet(V: TTagged; const Key: TPropertyKey; Receiver: TTagged): TTagged;
 var
-  F, Target: TTagged;
+  Handler, F, Target: TTagged;
   Current: TPropertyDescriptor;
 begin
   if IsPrivateKey(Key) then
     Exit(UndefinedValue);
-  F := Trap(V, sGet);
-  Target := PJSProxy(At(V)).Target;
+  F := Trap(V, sGet, Handler, Target);
   if F = UndefinedValue then
     Exit(GetProperty(Target, Key, Receiver));
-  Result := Call(F, PJSProxy(At(V)).Handler, Target, KeyToValue(Key), Receiver);
+  Result := Call(F, Handler, Target, KeyToValue(Key), Receiver);
   if GetOwnPropertyDescriptor(Target, Key, Current) and (Current.IsConfigurable = 0) then
   begin
     if Current.IsData and (Current.IsWritable = 0) and not SameValue(Result, Current.Value) then
@@ -1580,14 +1576,13 @@ end;
 
 function ProxySet(V: TTagged; const Key: TPropertyKey; Value, Receiver: TTagged; ShouldThrow: TShouldThrow): Boolean;
 var
-  F, Target: TTagged;
+  Handler, F, Target: TTagged;
   Current: TPropertyDescriptor;
 begin
-  F := Trap(V, sSet);
-  Target := PJSProxy(At(V)).Target;
+  F := Trap(V, sSet, Handler, Target);
   if F = UndefinedValue then
     Exit(SetProperty(Target, Key, Value, Receiver, ShouldThrow));
-  if not ToBoolean(Call(F, PJSProxy(At(V)).Handler, Target, KeyToValue(Key), Value, Receiver)) then
+  if not ToBoolean(Call(F, Handler, Target, KeyToValue(Key), Value, Receiver)) then
     Exit(Fail(ShouldThrow, TMessageTemplate.kProxyTrapReturnedFalsishFor, Str[sSet], KeyToValue(Key)));
   if GetOwnPropertyDescriptor(Target, Key, Current) and (Current.IsConfigurable = 0) then
   begin
@@ -1601,14 +1596,13 @@ end;
 
 function ProxyDelete(V: TTagged; const Key: TPropertyKey; ShouldThrow: TShouldThrow): Boolean;
 var
-  F, Target: TTagged;
+  Handler, F, Target: TTagged;
   Current: TPropertyDescriptor;
 begin
-  F := Trap(V, sDeleteProperty);
-  Target := PJSProxy(At(V)).Target;
+  F := Trap(V, sDeleteProperty, Handler, Target);
   if F = UndefinedValue then
     Exit(DeleteProperty(Target, Key, ShouldThrow));
-  if not ToBoolean(Call(F, PJSProxy(At(V)).Handler, Target, KeyToValue(Key))) then
+  if not ToBoolean(Call(F, Handler, Target, KeyToValue(Key))) then
     Exit(Fail(ShouldThrow, TMessageTemplate.kProxyTrapReturnedFalsishFor, Str[sDeleteProperty], KeyToValue(Key)));
   if GetOwnPropertyDescriptor(Target, Key, Current) then
   begin
@@ -1644,16 +1638,15 @@ end;
 
 function ProxyOwnKeys(V: TTagged): TTagged;
 var
-  F, Target, Returned, Found, Own, Name: TTagged;
+  Handler, F, Target, Returned, Found, Own, Name: TTagged;
   I, E, Count: LongInt;
   Length: Double;
   CanExtend: Boolean;
 begin
-  F := Trap(V, sOwnKeys);
-  Target := PJSProxy(At(V)).Target;
+  F := Trap(V, sOwnKeys, Handler, Target);
   if F = UndefinedValue then
     Exit(OwnPropertyKeys(Target, [TKeyFilter.kStrings, TKeyFilter.kSymbols]));
-  Returned := Call(F, PJSProxy(At(V)).Handler, Target);
+  Returned := Call(F, Handler, Target);
   if not IsReceiver(Returned) then
     ThrowTypeError(TMessageTemplate.kCalledOnNonObject, AsciiString('CreateListFromArrayLike'));
   Length := LengthOfArrayLike(Returned);

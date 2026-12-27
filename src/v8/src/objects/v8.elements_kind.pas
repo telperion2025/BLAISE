@@ -4,6 +4,7 @@
 unit v8.elements_kind;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

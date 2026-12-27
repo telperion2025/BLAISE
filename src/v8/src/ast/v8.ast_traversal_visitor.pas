@@ -5,6 +5,7 @@
 unit v8.ast_traversal_visitor;
 
 {$mode delphi}{$H+}{$scopedenums on}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

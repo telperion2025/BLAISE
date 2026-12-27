@@ -5,6 +5,7 @@
 unit v8.modules;
 
 {$mode delphi}{$H+}{$scopedenums on}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

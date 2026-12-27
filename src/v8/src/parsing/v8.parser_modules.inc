@@ -593,7 +593,7 @@ function TParser.ParseSingleArrowFunction(Start, Stop, Id: LongInt): TFunctionLi
 var
   Scope: TDeclarationScope;
   SavedScope: TScope;
-  Parameters: TFormalParameters;
+  Parameters, Saved: TFormalParameters;
   Within: TExpressionScope;
 begin
   if IsAsyncFunction(FInfo.FunctionKind) and (not Check(TToken.kAsync) or
@@ -614,7 +614,10 @@ begin
   end
   else
   begin
+    Saved := FParameters;
+    FParameters := Parameters;
     ParseFormalParameter(Parameters);
+    FParameters := Saved;
     DeclareFormalParameters(Parameters);
   end;
   Parameters.DuplicateLocation := Within.DeclarationError.Location;

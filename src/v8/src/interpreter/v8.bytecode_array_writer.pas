@@ -8,6 +8,7 @@
 unit v8.bytecode_array_writer;
 
 {$mode delphi}{$H+}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

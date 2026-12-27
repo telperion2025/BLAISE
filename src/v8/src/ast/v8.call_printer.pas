@@ -4,6 +4,7 @@
 unit v8.call_printer;
 
 {$mode delphi}{$H+}{$scopedenums on}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

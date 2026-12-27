@@ -7,6 +7,7 @@
 unit v8.runtime_test;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 
@@ -16,7 +17,8 @@ procedure InitializeRuntimeTestFunctions;
 implementation
 
 uses
-  v8.builtins_array_buffer, v8.contexts, v8.dictionary, v8.elements_kind, v8.execution, v8.frames, v8.heap,
+  v8.builtins, v8.builtins_array_buffer, v8.contexts, v8.dictionary, v8.elements_kind, v8.execution, v8.frames, v8.heap,
+  v8.install, v8.map,
   v8.isolate, v8.js_array_buffer, v8.js_objects, v8.message_template, v8.messages, v8.object_, v8.objects, v8.promise,
   v8.roots, v8.runtime, v8.runtime_functions, v8.string_;
 
@@ -543,6 +545,45 @@ begin
   Result := 0;
 end;
 
+var
+  ReturnNullId, CallByNameId: LongInt;
+
+{ an object of the browser that can be called }
+function NewCallable(Code: LongInt; Data: TTagged; Flags: TMapFlags): TTagged;
+var
+  F: TTagged;
+begin
+  Result := NewJSObjectFromMap(NewMap(TInstanceType.JS_API_OBJECT, SizeOf(TJSApiObject), 0,
+    Native(TNativeSlot.sObjectPrototype), Flags + [TMapFlag.kIsExtensible, TMapFlag.kIsCallable]));
+  F := NewBuiltinClosure(Code, EmptyString, 0, 1);
+  ClosureSlot(F, 0)^ := Data;
+  PJSApiObject(At(Result)).CallHandler := F;
+end;
+
+function ReturnNull(const A: TArguments): TTagged;
+begin
+  Result := NullValue;
+end;
+
+function GetUndetectable(Args: PTagged; Count: LongInt): TTagged;
+begin
+  Result := NewCallable(ReturnNullId, UndefinedValue, [TMapFlag.kIsUndetectable]);
+end;
+
+function CallByName(const A: TArguments): TTagged;
+var
+  F: TTagged;
+begin
+  F := GetProperty(Global, KeyOfName(ClosureSlot(A.Callee, 0)^), Global);
+  Result := CallFunction(F, UndefinedValue, A.Items, A.Count);
+end;
+
+{ whose calls go to the function with this name in the global object }
+function GetCallable(Args: PTagged; Count: LongInt): TTagged;
+begin
+  Result := NewCallable(CallByNameId, Args[0], []);
+end;
+
 procedure InitializeRuntimeTestFunctions;
 
   procedure Set_(const Ids: array of TRuntime; Code: TRuntimeCode);
@@ -575,6 +616,10 @@ begin
     TRuntime.kIsInWritableSharedSpace, TRuntime.kInYoungGeneration, TRuntime.kInLargeObjectSpace,
     TRuntime.kRunningInSimulator, TRuntime.kIsEfficiencyModeEnabled, TRuntime.kPretenureAllocationSite,
     TRuntime.kRegexpHasBytecode, TRuntime.kRegexpHasNativeCode], GiveFalse);
+  ReturnNullId := RegisterBuiltin(ReturnNull);
+  CallByNameId := RegisterBuiltin(CallByName);
+  RuntimeCode[TRuntime.kGetUndetectable] := GetUndetectable;
+  RuntimeCode[TRuntime.kGetCallable] := GetCallable;
   RuntimeCode[TRuntime.kGetOptimizationStatus] := GetOptimizationStatus;
   RuntimeCode[TRuntime.kGetFunctionForCurrentFrame] := GetFunctionForCurrentFrame;
   RuntimeCode[TRuntime.kHasFastElements] := HasFastElements;

@@ -6,6 +6,7 @@
 unit v8.bytecode_array_builder;
 
 {$mode delphi}{$H+}{$scopedenums on}{$pointermath on}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

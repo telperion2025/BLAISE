@@ -8,6 +8,7 @@ unit v8.interpreter;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}
 {$modeswitch nestedprocvars}{$macro on}{$Q-}{$R-}{$goto on}
+{$excessprecision off}{$minfpconstprec 64}
 { operands of the three sizes }
 {$warn 6018 off}
 
@@ -32,7 +33,8 @@ const
 implementation
 
 uses
-  v8.bytecode_array_builder, v8.bytecodes, v8.builtins, v8.compiler, v8.contexts, v8.execution, v8.frames, v8.globals,
+  v8.bytecode_array_builder, v8.bytecodes, v8.builtins, v8.compiler, v8.contexts, v8.execution, v8.feedback_vector,
+    v8.frames, v8.globals,
   v8.ic, v8.isolate, v8.iterator, v8.js_objects, v8.message_template, v8.messages, v8.object_, v8.roots, v8.runtime,
   v8.runtime_functions, v8.runtime_literals, v8.runtime_object, v8.runtime_scopes, v8.string_;
 
@@ -69,6 +71,15 @@ begin
 end;
 
 { --- frames --- }
+
+{ whether a store may not fail in silence. A class in a sloppy function is strict }
+function IsStrictStore(Base: PTagged; Slot: LongInt): Boolean; inline;
+begin
+  Result := TFeedbackSlotKind(PByteArray(At(Shared(JSFunction(Base[kFrameClosure]).Shared).FeedbackMetadata)).
+    Bytes[4 + Slot]) in [TFeedbackSlotKind.kStoreGlobalStrict, TFeedbackSlotKind.kSetNamedStrict,
+    TFeedbackSlotKind.kSetKeyedStrict];
+end;
+
 
 procedure ThrowClassConstructorCalled(Callee: TTagged);
 begin
@@ -191,15 +202,15 @@ begin
 end;
 
 { undefined if the proxy has none }
-function ProxyTrap(Proxy: TTagged; Name: PAnsiChar): TTagged;
-var
-  P: PJSProxy;
+function ProxyTrap(Proxy: TTagged; Name: PAnsiChar; out Handler, Target: TTagged): TTagged;
 begin
   CheckStack;
-  P := At(Proxy);
-  if P.Handler = NullValue then
+  { looking for the function may revoke the proxy }
+  Handler := PJSProxy(At(Proxy)).Handler;
+  Target := PJSProxy(At(Proxy)).Target;
+  if Handler = NullValue then
     ThrowTypeError(TMessageTemplate.kProxyRevoked, InternalizeAscii(Name));
-  Result := GetMethod(P.Handler, KeyOfName(InternalizeAscii(Name)));
+  Result := GetMethod(Handler, KeyOfName(InternalizeAscii(Name)));
 end;
 
 { whoever is called in the end. True if a frame was pushed: then the interpreter goes on in it. Otherwise
@@ -207,7 +218,7 @@ end;
 function Enter(var S: TActivation; Callee, Receiver: TTagged; Args: PTagged; Count, Link: LongInt): Boolean;
 var
   F: PSharedFunctionInfo;
-  Trap: TTagged;
+  Trap, Handler: TTagged;
   Three: array[0..2] of TTagged;
 begin
   repeat
@@ -241,18 +252,23 @@ begin
         TInstanceType.JS_PROXY:
           if IsCallable(Callee) then
           begin
-            Trap := ProxyTrap(Callee, 'apply');
+            Trap := ProxyTrap(Callee, 'apply', Handler, Three[0]);
             if Trap = UndefinedValue then
             begin
-              Callee := PJSProxy(At(Callee)).Target;
+              Callee := Three[0];
               Continue;
             end;
-            Three[0] := PJSProxy(At(Callee)).Target;
             Three[1] := Receiver;
             Three[2] := ListOf(Args, Count);
             Three[2] := NewArrayWithElements(Three[2], Count);
-            S.Accumulator := CallFunction(Trap, PJSProxy(At(Callee)).Handler, @Three[0], 3);
+            S.Accumulator := CallFunction(Trap, Handler, @Three[0], 3);
             Exit(False);
+          end;
+        TInstanceType.JS_API_OBJECT:
+          if IsCallable(Callee) then
+          begin
+            Callee := PJSApiObject(At(Callee)).CallHandler;
+            Continue;
           end;
       end;
     ThrowCalledNonCallable(Callee);
@@ -263,7 +279,7 @@ end;
 function EnterConstruct(var S: TActivation; Callee, NewTarget: TTagged; Args: PTagged; Count, Link: LongInt): Boolean;
 var
   F: PSharedFunctionInfo;
-  Trap, Receiver: TTagged;
+  Trap, Handler, Receiver: TTagged;
   Three: array[0..2] of TTagged;
 begin
   if not IsConstructor(Callee) then
@@ -299,17 +315,16 @@ begin
         end;
       TInstanceType.JS_PROXY:
         begin
-          Trap := ProxyTrap(Callee, 'construct');
+          Trap := ProxyTrap(Callee, 'construct', Handler, Three[0]);
           if Trap = UndefinedValue then
           begin
-            Callee := PJSProxy(At(Callee)).Target;
+            Callee := Three[0];
             Continue;
           end;
-          Three[0] := PJSProxy(At(Callee)).Target;
           Three[1] := ListOf(Args, Count);
           Three[1] := NewArrayWithElements(Three[1], Count);
           Three[2] := NewTarget;
-          S.Accumulator := CallFunction(Trap, PJSProxy(At(Callee)).Handler, @Three[0], 3);
+          S.Accumulator := CallFunction(Trap, Handler, @Three[0], 3);
           if not IsReceiver(S.Accumulator) then
             ThrowTypeError(TMessageTemplate.kProxyConstructNonObject, S.Accumulator);
           Exit(False);
@@ -402,7 +417,12 @@ Return_:
     else
       Acc := Base[kFrameReceiver];
     if Acc = TheHoleValue then
+    begin
+      { it is thrown where new is }
+      if Link and kLinkIsEntry = 0 then
+        CurrentNativeContext := MapOf(ValueStack[Link and kLinkBaseMask + kFrameClosure]).NativeContext;
       ThrowTypeError(TMessageTemplate.kDerivedConstructorReturnedNonObject);
+    end;
   end;
   if Link and kLinkIsEntry = 0 then
   begin

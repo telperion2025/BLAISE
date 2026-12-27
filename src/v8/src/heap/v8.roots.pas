@@ -4,6 +4,7 @@
 unit v8.roots;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}{$Q-}{$R-}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

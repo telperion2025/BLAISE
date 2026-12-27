@@ -10,6 +10,7 @@
 unit v8.zone;
 
 {$mode delphi}{$H+}{$pointermath on}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

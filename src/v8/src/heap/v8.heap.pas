@@ -9,6 +9,7 @@
 unit v8.heap;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 
@@ -130,6 +131,13 @@ var
   PendingCount, PendingCapacity: PtrInt;
   EphemeronTables, WeakCells: array of TTagged;
   EphemeronTableCount, WeakCellCount: LongInt;
+  { see MarkEphemerons }
+  FollowsKeys: Boolean;
+  KeyHeads: array of LongInt;
+  KeyLinks: array of record
+    Key, Value: TTagged;
+    Next: LongInt;
+  end;
   Foreigns: TForeignList;
   ForeignCount: LongInt;
   IsCollecting: Boolean;
@@ -441,6 +449,25 @@ begin
   end;
 end;
 
+function KeyBucket(V: TTagged; Mask: LongInt): LongInt; inline;
+begin
+  Result := (V shr 3 xor V shr 19) and Mask;
+end;
+
+{ V is used now, and with it the values that it is the key of }
+procedure MarkDependents(V: TTagged);
+var
+  I: LongInt;
+begin
+  I := KeyHeads[KeyBucket(V, High(KeyHeads))];
+  while I <> 0 do
+  begin
+    if KeyLinks[I - 1].Key = V then
+      Mark(KeyLinks[I - 1].Value);
+    I := KeyLinks[I - 1].Next;
+  end;
+end;
+
 procedure MarkPending;
 var
   V: TTagged;
@@ -452,6 +479,8 @@ begin
     Dec(PendingCount);
     V := TTagged(Pending[PendingCount]);
     P := At(V);
+    if FollowsKeys then
+      MarkDependents(V);
     Mark(PTagged(P)^);
     Map := At(PTagged(P)^);
     case Map.Visitor of
@@ -525,14 +554,66 @@ begin
   end;
 end;
 
-{ the value of an entry is used if the table and the key are }
+{ The value of an entry is used if the table and the key are. Tables may be found on the way. After a few times
+  through all of them, as for a long chain, KeyHeads and KeyLinks tell what depends on an object }
 procedure MarkEphemerons;
+const
+  kMaxRounds = 8;
 var
-  I, J: LongInt;
+  I, J, Count, Table_, Bucket, Mask, Round: LongInt;
   Table: PFixedArray;
   HasNew: Boolean;
+
+  { from Table_ on }
+  procedure AddKeys;
+  begin
+    while Table_ < EphemeronTableCount do
+    begin
+      Table := FixedArray(EphemeronTables[Table_]);
+      J := 3;
+      while J < Table.Length do
+      begin
+        if Table.Items[J] and 1 <> 0 then
+          if IsMarked(Table.Items[J]) then
+            Mark(Table.Items[J + 1])
+          else
+          begin
+            if Count = Length(KeyLinks) then
+              SetLength(KeyLinks, Count * 2 + 1024);
+            Bucket := KeyBucket(Table.Items[J], Mask);
+            KeyLinks[Count].Key := Table.Items[J];
+            KeyLinks[Count].Value := Table.Items[J + 1];
+            KeyLinks[Count].Next := KeyHeads[Bucket];
+            KeyHeads[Bucket] := Count + 1;
+            Inc(Count);
+          end;
+        Inc(J, 2);
+      end;
+      Inc(Table_);
+    end;
+  end;
+
 begin
+  Round := 0;
   repeat
+    Inc(Round);
+    if Round > kMaxRounds then
+    begin
+      SetLength(KeyHeads, 1 shl 16);
+      FillChar(KeyHeads[0], Length(KeyHeads) * SizeOf(LongInt), 0);
+      Mask := High(KeyHeads);
+      Table_ := 0;
+      Count := 0;
+      FollowsKeys := True;
+      repeat
+        AddKeys;
+        MarkPending;
+      until Table_ = EphemeronTableCount;
+      FollowsKeys := False;
+      KeyHeads := nil;
+      KeyLinks := nil;
+      Exit;
+    end;
     HasNew := False;
     I := 0;
     while I < EphemeronTableCount do
