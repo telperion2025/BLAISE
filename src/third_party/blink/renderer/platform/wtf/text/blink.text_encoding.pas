@@ -11,7 +11,7 @@
     are in icu.ucnv. }
 unit blink.text_encoding;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

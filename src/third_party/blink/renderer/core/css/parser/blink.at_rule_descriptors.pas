@@ -5,7 +5,7 @@
   telperion2025. BSD licence, see LICENSE. }
 unit blink.at_rule_descriptors;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

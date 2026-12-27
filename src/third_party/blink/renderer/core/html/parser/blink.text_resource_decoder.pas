@@ -13,7 +13,7 @@
     Chromium does so for pages from the network. }
 unit blink.text_resource_decoder;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

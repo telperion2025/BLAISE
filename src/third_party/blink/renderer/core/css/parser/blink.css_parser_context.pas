@@ -9,7 +9,7 @@
   it says for fetching what a style sheet names comes with that. }
 unit blink.css_parser_context;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

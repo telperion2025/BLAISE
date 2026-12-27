@@ -5,7 +5,7 @@
   What is different here: boxes that scroll and shadow trees of the page do not take the focus. }
 unit blink.autofocus;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

@@ -10,7 +10,7 @@
   - Not here yet: offset, position-try, animation-range and timeline-trigger. }
 unit blink.css_shorthands;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

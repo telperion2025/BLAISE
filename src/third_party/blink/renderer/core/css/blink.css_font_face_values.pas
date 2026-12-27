@@ -10,7 +10,7 @@
   - Nothing is loaded here. }
 unit blink.css_font_face_values;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

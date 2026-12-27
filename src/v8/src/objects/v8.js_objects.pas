@@ -68,6 +68,13 @@ type
     Keys: function(V: TTagged; OnlyEnumerable: Boolean): TTagged;
     { of a property kLazy with this name }
     MakeValue: function(Holder, Name: TTagged): TTagged;
+    { of an object whose map has kIsAccessCheckNeeded: 0 if those who run now may use it. Otherwise an ordinary object
+      with all the properties of it that they may know of }
+    Foreign: function(V: TTagged): TTagged;
+    { a frame in a foreign window. False if there is none }
+    ForeignItem: function(V: TTagged; const Key: TPropertyKey; out Value: TTagged): Boolean;
+    { they may not: throws }
+    Deny: procedure(V: TTagged);
   end;
 
   TKeyFilter = (kStrings, kSymbols, kEnumerable);
@@ -882,8 +889,38 @@ begin
     (TypeOf(V) = TInstanceType.JS_GLOBAL_PROXY) and Assigned(ApiHooks.GetOwn));
 end;
 
-function GetOwn(V: TTagged; const Key: TPropertyKey; out P: TOwnProperty): Boolean;
+{ 0 if it is as any other object }
+function ForeignOf(V: TTagged): TTagged; inline;
 begin
+  Result := 0;
+  if (TMapFlag.kIsAccessCheckNeeded in MapOf(V).Flags) and Assigned(ApiHooks.Foreign) then
+    Result := ApiHooks.Foreign(V);
+end;
+
+function GetOwnForeign(V, Known: TTagged; const Key: TPropertyKey; out P: TOwnProperty): Boolean;
+begin
+  if not GetOwnOrdinary(Known, Key, P) then
+  begin
+    P.Kind := TPropertyKind.kData;
+    P.IsTypedElement := False;
+    P.Entry := -1;
+    P.Attributes := kReadOnly;
+    if Key.Name <> 0 then
+      P.Attributes := kReadOnly or kDontEnum;
+    if not ApiHooks.ForeignItem(V, Key, P.Value) then
+      ApiHooks.Deny(V);
+  end;
+  P.Slot := nil;
+  Result := True;
+end;
+
+function GetOwn(V: TTagged; const Key: TPropertyKey; out P: TOwnProperty): Boolean;
+var
+  Known: TTagged;
+begin
+  Known := ForeignOf(V);
+  if Known <> 0 then
+    Exit(GetOwnForeign(V, Known, Key, P));
   if HasHooks(V, Key) and ApiHooks.GetOwn(V, Key, P.Value, P.Attributes) then
   begin
     P.Kind := TPropertyKind.kData;
@@ -1745,6 +1782,8 @@ begin
   Map := MapOf(V);
   if Map.InstanceType = TInstanceType.JS_PROXY then
     Exit(ProxyGetPrototypeOf(V));
+  if ForeignOf(V) <> 0 then
+    Exit(NullValue);
   Result := Map.Prototype;
   if (Map.InstanceType = TInstanceType.JS_GLOBAL_PROXY) and (Result <> NullValue) then
     Result := MapOf(Result).Prototype;
@@ -1758,6 +1797,8 @@ begin
   Map := MapOf(V);
   if Map.InstanceType = TInstanceType.JS_PROXY then
     Exit(ProxySetPrototypeOf(V, Prototype, ShouldThrow));
+  if ForeignOf(V) <> 0 then
+    Exit((Prototype = NullValue) or Fail(ShouldThrow, TMessageTemplate.kImmutablePrototypeSet, V));
   if Map.InstanceType = TInstanceType.JS_GLOBAL_PROXY then
   begin
     V := Map.Prototype;
@@ -1788,6 +1829,8 @@ function IsExtensible(V: TTagged): Boolean;
 var
   Map: PMap;
 begin
+  if ForeignOf(V) <> 0 then
+    Exit(True);
   Map := MapOf(V);
   case Map.InstanceType of
     TInstanceType.JS_PROXY:
@@ -1865,6 +1908,8 @@ function PreventExtensions(V: TTagged; ShouldThrow: TShouldThrow): Boolean;
 var
   Map: PMap;
 begin
+  if ForeignOf(V) <> 0 then
+    Exit(Fail(ShouldThrow, TMessageTemplate.kCannotPreventExt));
   Map := MapOf(V);
   case Map.InstanceType of
     TInstanceType.JS_PROXY:
@@ -2119,6 +2164,8 @@ begin
         Exit(True);
       end;
   end;
+  if ForeignOf(V) <> 0 then
+    ApiHooks.Deny(V);
   if HasHooks(V, Key) and ApiHooks.Define(V, Key, Descriptor, Result) then
   begin
     if not Result then
@@ -2271,6 +2318,17 @@ begin
   Holder := V;
   while Holder <> NullValue do
   begin
+    if ForeignOf(Holder) <> 0 then
+    begin
+      GetOwn(Holder, Key, P);
+      if P.Kind <> TPropertyKind.kAccessor then
+        ApiHooks.Deny(Holder);
+      Setter := PAccessorPair(At(P.Value)).Setter;
+      if Setter = UndefinedValue then
+        ApiHooks.Deny(Holder);
+      Call(Setter, Receiver, Value);
+      Exit(True);
+    end;
     case TypeOf(Holder) of
       TInstanceType.JS_PROXY:
         Exit(ProxySet(Holder, Key, Value, Receiver, ShouldThrow));
@@ -2378,6 +2436,8 @@ begin
         Exit(True);
       end;
   end;
+  if ForeignOf(V) <> 0 then
+    ApiHooks.Deny(V);
   if HasHooks(V, Key) and ApiHooks.Delete(V, Key, Result) then
   begin
     if not Result then
@@ -2397,7 +2457,7 @@ end;
 function OwnPropertyKeys(V: TTagged; Filter: TKeyFilters): TTagged;
 var
   Map: PMap;
-  Count, Capacity: LongInt;
+  Count, Capacity, I: LongInt;
   List, Added: TTagged;
 
   procedure Add(Key: TTagged);
@@ -2543,6 +2603,23 @@ var
 
 begin
   Map := MapOf(V);
+  if ForeignOf(V) <> 0 then
+  begin
+    { all but the numbers of its frames are not enumerable }
+    Result := EmptyFixedArray;
+    if TKeyFilter.kStrings in Filter then
+      Result := ApiHooks.Keys(V, TKeyFilter.kEnumerable in Filter);
+    if TKeyFilter.kEnumerable in Filter then
+      Exit;
+    Added := OwnPropertyKeys(ForeignOf(V), Filter);
+    Count := FixedArray(Result).Length;
+    if Count = 0 then
+      Exit(Added);
+    Result := CopyFixedArray(Result, Count, Count + FixedArray(Added).Length);
+    for I := 0 to FixedArray(Added).Length - 1 do
+      FixedArray(Result).Items[Count + I] := FixedArray(Added).Items[I];
+    Exit;
+  end;
   if Map.InstanceType = TInstanceType.JS_GLOBAL_PROXY then
   begin
     if Map.Prototype = NullValue then
@@ -2638,6 +2715,8 @@ var
   Key: TPropertyKey;
   D, Current: TPropertyDescriptor;
 begin
+  if ForeignOf(V) <> 0 then
+    Exit(PreventExtensions(V, ShouldThrow));
   if TypeOf(V) = TInstanceType.JS_GLOBAL_PROXY then
     V := MapOf(V).Prototype;
   if TypeOf(V) = TInstanceType.JS_SPECIAL_API_OBJECT then

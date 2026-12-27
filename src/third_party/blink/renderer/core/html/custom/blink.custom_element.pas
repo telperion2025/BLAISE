@@ -6,7 +6,7 @@
     list. }
 unit blink.custom_element;
 
-{$mode delphi}{$H+}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}
 
 interface
 
@@ -620,6 +620,7 @@ begin
     Exit;
   end;
   CheckpointIfIdle;
+  Inc(Document.WriteBans);
   PushQueue;
   Result := CreateElementFor(Document, Name, IsValue, True, Registry);
   if Result.CustomState = kCustomElement then
@@ -628,6 +629,7 @@ begin
   else
     Result.ParserSetAttributes(Attributes);
   PopQueue;
+  Dec(Document.WriteBans);
 end;
 
 { --- the constructor that all these classes come from --- }

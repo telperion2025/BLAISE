@@ -165,12 +165,19 @@ type
   end;
   PSpecialHandlers = ^TSpecialHandlers;
 
+  TForeignObject = record
+    Obj: TScriptWrappable;
+    Facade: TTagged;
+  end;
+
   { what belongs to one window: V8 calls it a context, and Blink a script state }
   TRealm = class(TScriptWrappable)
   private
     FContext: TTagged;
     { FIXED_ARRAYs with a place for each interface: its constructor, and the map of its objects }
     FConstructors, FMaps: TTagged;
+    { windows and the like of other origins, and what scripts of this one see of them }
+    FForeign: array of TForeignObject;
     function MakeInterface(Index: LongInt): TTagged;
     procedure AddMembers(Index: LongInt; Target, Constructor_: TTagged; OnlyUnforgeable: Boolean);
     procedure AddIteration(Index: LongInt; Prototype: TTagged);
@@ -226,6 +233,8 @@ const
 var
   { which realm the wrapper of an object belongs to, if not to the one where it is made. May be nil }
   RealmOfObject: function(Obj: TScriptWrappable): TRealm;
+  { adds what is in no interface to the global object of a new page }
+  CompleteGlobal: procedure(Realm: TRealm; Global: TTagged);
   { attributes of interfaces that are attributes of elements }
   ReflectGet, ReflectSet: procedure(C: TCall; const R: TIdlReflection; const T: TIdlType);
   { onclick and all the others }
@@ -239,6 +248,12 @@ var
   { the numbers of a window: its frames }
   WindowLength: function(Realm: TRealm): LongWord;
   WindowItem: function(Realm: TRealm; Index: LongWord): TTagged;
+  { a frame in the window with this name. False if there is none }
+  WindowNamed: function(Realm: TRealm; const Name: UnicodeString; out Value: TTagged): Boolean;
+  { Obj is a window or a Location. Is it of another origin than the scripts of Viewer? }
+  IsForeign: function(Viewer: TRealm; Obj: TScriptWrappable): Boolean;
+  { a page of another origin asks for something that it may not know. Throws }
+  DenyAccess: procedure(Viewer: TRealm);
   { when no script runs and all microtasks are done }
   AfterMicrotasks: procedure;
 
@@ -296,6 +311,8 @@ procedure SetField(Obj: TTagged; Name: PAnsiChar; Value: TTagged);
 function NewDOMException(Code: TDOMExceptionCode; const Message: UnicodeString): TTagged;
 { of the current realm }
 function NewTypeError(const Message: UnicodeString): TTagged;
+function NewRangeError(const Message: UnicodeString): TTagged;
+function NewSyntaxError(const Message: UnicodeString): TTagged;
 
 { --- from Pascal into scripts --- }
 
@@ -306,6 +323,9 @@ function CallAndReport(Realm: TRealm; Function_, This: TTagged; const Args: arra
 { P may throw }
 function RunInRealm(Realm: TRealm; P: TNestedProcedure): Boolean;
 procedure CheckpointIfIdle;
+{ from the first one to the second one a script counts as running }
+procedure HoldMicrotasks;
+procedure ReleaseMicrotasks;
 { handleEvent of an object, or the function itself }
 function CallbackFunction(Realm: TRealm; Callback: TTagged; Name: PAnsiChar; out Function_, This: TTagged): Boolean;
 
@@ -543,6 +563,12 @@ end;
 function NewTypeError(const Message: UnicodeString): TTagged;
 begin
   Result := ConstructError(ErrorFunction(TErrorKind.kTypeError), ErrorFunction(TErrorKind.kTypeError),
+    NewText(Message), UndefinedValue);
+end;
+
+function NewSyntaxError(const Message: UnicodeString): TTagged;
+begin
+  Result := ConstructError(ErrorFunction(TErrorKind.kSyntaxError), ErrorFunction(TErrorKind.kSyntaxError),
     NewText(Message), UndefinedValue);
 end;
 
@@ -923,7 +949,8 @@ begin
     TIdlKind.kEnumeration:
       begin
         R.Int := FindWord(kIdlEnums[T.Ref], R.Text);
-        if (R.Int < 0) and ((C = nil) or not C.FIsSetter) then
+        if (R.Int < 0) and ((C = nil) or not C.FIsSetter
+          or (TIdlKind(kIdlTypes[C.Member.First].Kind) = TIdlKind.kUnion)) then
           ThrowIn(C, 'The provided value ''' + R.Text + ''' is not a valid enum value of type ' +
             UnicodeString(kIdlEnums[T.Ref].Name) + '.');
       end;
@@ -1791,6 +1818,19 @@ end;
 { --- functions of scripts that come here --- }
 
 { Interface_ is that of the function }
+{ may pages of other origins have it? }
+function ForeignUse(const M: TIdlMember; IsSetter: Boolean): Boolean;
+begin
+  case M.Code of
+    Window_window, Window_self, Window_closed, Window_frames, Window_length, Window_top, Window_opener, Window_parent:
+      Result := not IsSetter;
+    Window_location, Window_close, Window_focus, Window_blur, Window_postMessage, Location_replace: Result := True;
+    Location_href: Result := IsSetter;
+  else
+    Result := False;
+  end;
+end;
+
 function FindThis(C: TCall; Interface_: LongInt; Receiver: TTagged): Boolean;
 begin
   if (kIdlInterfaces[Interface_].Flags and kIdlGlobal <> 0) or (Interface_ = iEventTarget) or
@@ -1800,6 +1840,9 @@ begin
   C.ThisValue := Receiver;
   C.This := Unwrap(Receiver, Interface_);
   Result := C.This <> nil;
+  if Result and ((C.This.IdlInterface = iWindow) or (C.This.IdlInterface = iLocation)) and Assigned(IsForeign) and
+    not (ForeignUse(C.Member^, C.FIsSetter)) and IsForeign(C.Realm, C.This) then
+    DenyAccess(C.Realm);
 end;
 
 function RejectedPromise(Reason: TTagged): TTagged;
@@ -2146,10 +2189,17 @@ begin
 end;
 
 procedure TRealm.Trace(Visitor: TVisitor);
+var
+  I: LongInt;
 begin
   inherited Trace(Visitor);
   Visitor.TraceValue(FContext);
   Visitor.TraceValue(FConstructors);
+  for I := 0 to High(FForeign) do
+  begin
+    Visitor.Trace(FForeign[I].Obj);
+    Visitor.TraceValue(FForeign[I].Facade);
+  end;
   Visitor.TraceValue(FMaps);
   Visitor.Trace(Window);
   Visitor.Trace(CurrentEvent);
@@ -2360,6 +2410,8 @@ begin
     P.ConstructorCount), 2, Prototype, InstanceType, SizeOf(TJSApiObject), kWrapperFields);
   ClosureSlot(Result, kInterfaceSlot)^ := Smi(Index);
   Map := InitialMap(Result);
+  if Index = iLocation then
+    PMap(At(Map)).Flags := PMap(At(Map)).Flags + [TMapFlag.kIsAccessCheckNeeded];
   if Index = iHTMLAllCollection then
     PMap(At(Map)).Flags := PMap(At(Map)).Flags + [TMapFlag.kIsUndetectable, TMapFlag.kIsCallable];
   FixedArray(FConstructors).Items[Index] := Result;
@@ -2515,9 +2567,107 @@ begin
   end;
   if Scope = kIdlOfWindow then
     AddProperty(G, KeyOfName(Sym[yToStringTag]), InternalizeAscii('Window'), kDontEnum or kReadOnly);
+  if Assigned(CompleteGlobal) then
+    CompleteGlobal(Self, G);
   CurrentNativeContext := Saved;
   if Saved = 0 then
     CurrentNativeContext := FContext;
+end;
+
+{ --- objects of other origins --- }
+
+function NameOf(const Key: TPropertyKey): UnicodeString; forward;
+function IsSymbolKey(const Key: TPropertyKey): Boolean; forward;
+
+function ApiForeign(V: TTagged): TTagged;
+const
+  kOfWindow: array[0..12] of LongInt = (Window_window, Window_self, Window_location, Window_close, Window_closed,
+    Window_focus, Window_blur, Window_frames, Window_length, Window_top, Window_opener, Window_parent,
+    Window_postMessage);
+  kOfLocation: array[0..1] of LongInt = (Location_href, Location_replace);
+var
+  Viewer: TRealm;
+  Obj: TScriptWrappable;
+  I: LongInt;
+
+  procedure Add(Code, Index: LongInt);
+  var
+    I: LongInt;
+    M: PIdlMember;
+    Key: TPropertyKey;
+    Get, Set_: TTagged;
+  begin
+    for I := kIdlInterfaces[Index].First to kIdlInterfaces[Index].First + kIdlInterfaces[Index].Count - 1 do
+    begin
+      M := @kIdlMembers[I];
+      if M.Code <> Code then
+        Continue;
+      Key := KeyOfName(InternalizeAscii(M.Name));
+      if TIdlMemberKind(M.Kind) = TIdlMemberKind.kAttribute then
+      begin
+        Get := UndefinedValue;
+        Set_ := UndefinedValue;
+        if ForeignUse(M^, False) then
+          Get := NewMemberFunction(GetterId, I, Index, 0, 'get ' + RawByteString(M.Name));
+        if ForeignUse(M^, True) then
+          Set_ := NewMemberFunction(SetterId, I, Index, 1, 'set ' + RawByteString(M.Name));
+        SetOwnProperty(Result, Key, NewAccessorPair(Get, Set_), kDontEnum, True);
+      end
+      else
+        AddProperty(Result, Key, NewMemberFunction(OperationId, I, Index, MethodLength(M.First, M.Count), M.Name),
+          kDontEnum or kReadOnly);
+      Exit;
+    end;
+  end;
+
+begin
+  if not Assigned(IsForeign) or ((TypeOf(V) = TInstanceType.JS_GLOBAL_PROXY) and
+    (JSObject(V).Fields[0] = CurrentNativeContext)) then
+    Exit(0);
+  Viewer := CurrentRealm;
+  Obj := Unwrap(V);
+  if (Viewer = nil) or (Obj = nil) or not IsForeign(Viewer, Obj) then
+    Exit(0);
+  for I := 0 to High(Viewer.FForeign) do
+    if Viewer.FForeign[I].Obj = Obj then
+      Exit(Viewer.FForeign[I].Facade);
+  Result := NewObjectWithPrototype(NullValue);
+  if Obj.IdlInterface = iLocation then
+    for I := 0 to High(kOfLocation) do
+      Add(kOfLocation[I], iLocation)
+  else
+    for I := 0 to High(kOfWindow) do
+      Add(kOfWindow[I], iWindow);
+  AddProperty(Result, KeyOfName(InternalizeAscii('then')), UndefinedValue, kDontEnum or kReadOnly);
+  AddProperty(Result, KeyOfName(Sym[yToStringTag]), UndefinedValue, kDontEnum or kReadOnly);
+  AddProperty(Result, KeyOfName(Sym[yHasInstance]), UndefinedValue, kDontEnum or kReadOnly);
+  AddProperty(Result, KeyOfName(Sym[yIsConcatSpreadable]), UndefinedValue, kDontEnum or kReadOnly);
+  SetLength(Viewer.FForeign, Length(Viewer.FForeign) + 1);
+  Viewer.FForeign[High(Viewer.FForeign)].Obj := Obj;
+  Viewer.FForeign[High(Viewer.FForeign)].Facade := Result;
+end;
+
+function ApiForeignItem(V: TTagged; const Key: TPropertyKey; out Value: TTagged): Boolean;
+var
+  Realm: TRealm;
+begin
+  Value := UndefinedValue;
+  if TypeOf(V) <> TInstanceType.JS_GLOBAL_PROXY then
+    Exit(False);
+  Realm := RealmOfContext(JSObject(V).Fields[0]);
+  if Key.Name = 0 then
+  begin
+    Result := Key.Index < WindowLength(Realm);
+    if Result then
+      Value := WindowItem(Realm, Key.Index);
+  end
+  else
+    Result := not IsSymbolKey(Key) and WindowNamed(Realm, NameOf(Key), Value);
+end;
+
+procedure ApiDeny(V: TTagged);
+begin
+  DenyAccess(CurrentRealm);
 end;
 
 { --- objects with more than their properties --- }
@@ -2527,7 +2677,7 @@ begin
   Result := ToUnicodeString(KeyToValue(Key));
 end;
 
-function IsSymbolKey(const Key: TPropertyKey): Boolean; inline;
+function IsSymbolKey(const Key: TPropertyKey): Boolean;
 begin
   Result := (Key.Name <> 0) and (TypeOf(Key.Name) = TInstanceType.SYMBOL);
 end;
@@ -2874,6 +3024,9 @@ begin
   ApiHooks.Delete := ApiDelete;
   ApiHooks.Keys := ApiKeys;
   ApiHooks.MakeValue := ApiMakeValue;
+  ApiHooks.Foreign := ApiForeign;
+  ApiHooks.ForeignItem := ApiForeignItem;
+  ApiHooks.Deny := ApiDeny;
   for I := 0 to High(kIdlTypes) do
     if (TIdlKind(kIdlTypes[I].Kind) = TIdlKind.kDOMString) and (kIdlTypes[I].Flags = 0) then
       TextType := I;
@@ -2996,11 +3149,26 @@ begin
   CurrentNativeContext := Saved;
 end;
 
+var
+  { how often they are held }
+  Held: LongInt;
+
+procedure HoldMicrotasks;
+begin
+  Inc(Held);
+end;
+
+procedure ReleaseMicrotasks;
+begin
+  Dec(Held);
+  CheckpointIfIdle;
+end;
+
 procedure CheckpointIfIdle;
 var
   Saved: TTagged;
 begin
-  if (CurrentFrame <> nil) or (CurrentTask <> 0) then
+  if (CurrentFrame <> nil) or (CurrentTask <> 0) or (Held > 0) then
     Exit;
   Saved := CaughtException;
   RunMicrotasks;
@@ -3035,12 +3203,14 @@ end;
 
 function CallAndReport(Realm: TRealm; Function_, This: TTagged; const Args: array of TTagged): TTagged;
 begin
+  HoldMicrotasks;
   if not CallScript(Realm, Function_, This, Args, Result) then
   begin
     Result := UndefinedValue;
     if Assigned(ReportException) and not IsTerminating then
       ReportException(Realm);
   end;
+  ReleaseMicrotasks;
 end;
 
 function CallbackFunction(Realm: TRealm; Callback: TTagged; Name: PAnsiChar; out Function_, This: TTagged): Boolean;

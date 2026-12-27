@@ -8,7 +8,7 @@
   - There are no pages to count. }
 unit blink.counters_attachment_context;
 
-{$mode delphi}{$H+}{$scopedenums on}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$modeswitch nestedprocvars}
 
 interface
 

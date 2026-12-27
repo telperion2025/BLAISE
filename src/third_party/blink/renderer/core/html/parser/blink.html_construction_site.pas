@@ -11,7 +11,7 @@
   - It is an object of the heap, and not a part of the tree builder. }
 unit blink.html_construction_site;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 
@@ -81,7 +81,8 @@ type
     procedure InsertHTMLBodyStartTagInBody(Token: PAtomicHTMLToken);
     procedure InsertDoctype(Token: PAtomicHTMLToken);
     procedure SetCompatibilityModeFromDoctype(Tag: THTMLTag; const PublicId, SystemId: UnicodeString);
-    procedure InsertHTMLTemplateElement(Token: PAtomicHTMLToken);
+    { Mode is that of the shadow tree that it declares, or nothing }
+    procedure InsertHTMLTemplateElement(Token: PAtomicHTMLToken; const Mode: UnicodeString);
     procedure InsertScriptElement(Token: PAtomicHTMLToken);
     function CurrentInsertionLocation: TInsertionLocation;
     procedure InsertTextNode(const Text: UnicodeString);
@@ -141,7 +142,8 @@ var
 
 implementation
 
-uses blink.v8_binding, blink.string_functions, blink.html_elements, blink.html_tokenizer, base.strings.string_view,
+uses blink.v8_binding, blink.string_functions, blink.dom_methods, blink.html_elements, blink.html_tokenizer,
+  base.strings.string_view,
   icu.brkiter;
 
 function NewTask(Operation: TConstructionOperation): TConstructionTask;
@@ -162,7 +164,7 @@ end;
 procedure Insert(var Task: TConstructionTask);
 begin
   { what is in a template goes into its content }
-  if Task.Parent is THTMLTemplateElement then Task.Parent := THTMLTemplateElement(Task.Parent).Content;
+  if Task.Parent is THTMLTemplateElement then Task.Parent := THTMLTemplateElement(Task.Parent).InsertionTarget;
   if Task.NextChild <> nil then Task.Parent.ParserInsertBefore(Task.Child, Task.NextChild)
   else Task.Parent.ParserAppendChild(Task.Child);
 end;
@@ -469,10 +471,33 @@ begin
   else SetCompatibilityMode(kNoQuirksMode);
 end;
 
-{ a template gets a marker, and what is in it becomes its content }
-procedure THTMLConstructionSite.InsertHTMLTemplateElement(Token: PAtomicHTMLToken);
+{ a template gets a marker, and what is in it becomes its content; or it stays out of the page, and that becomes a
+  shadow tree of the element around it }
+procedure THTMLConstructionSite.InsertHTMLTemplateElement(Token: PAtomicHTMLToken; const Mode: UnicodeString);
+var
+  Template: TElement;
+  Root: TShadowRoot;
+  IsClosed: Boolean;
 begin
-  InsertHTMLElement(Token);
+  IsClosed := EqualIgnoringAsciiCase(Mode, 'closed');
+  if not (CurrentNode is TElement) or not IsClosed and not EqualIgnoringAsciiCase(Mode, 'open') or
+    (CurrentElement.AuthorShadowRoot <> nil) or (WhyNoShadow(CurrentElement) <> '') then
+  begin
+    InsertHTMLElement(Token);
+    Exit;
+  end;
+  Template := CreateElement(Token, kXHTMLNamespaceURI);
+  Root := CurrentElement.AttachShadow;
+  Root.Mode := TShadowRootMode.kOpenMode;
+  if IsClosed then
+    Root.Mode := TShadowRootMode.kClosedMode;
+  Root.DelegatesFocus := Template.HasAttribute(kShadowrootdelegatesfocusAttr);
+  Root.IsSerializable := Template.HasAttribute(kShadowrootserializableAttr);
+  Root.IsClonable := Template.HasAttribute(kShadowrootclonableAttr);
+  Root.KeepsRegistryNull := Template.HasAttribute(kShadowrootcustomelementregistryAttr);
+  Root.IsDeclarative := True;
+  THTMLTemplateElement(Template).ParsedInto := Root;
+  FOpenElements.Push(THTMLStackItem.Create(Template, Token));
 end;
 
 procedure THTMLConstructionSite.InsertScriptElement(Token: PAtomicHTMLToken);
@@ -492,7 +517,7 @@ begin
   Task := NewTask(kInsert);
   Task.Parent := CurrentNode;
   if ShouldFosterParent then FindFosterSite(Task);
-  if Task.Parent is THTMLTemplateElement then Task.Parent := THTMLTemplateElement(Task.Parent).Content;
+  if Task.Parent is THTMLTemplateElement then Task.Parent := THTMLTemplateElement(Task.Parent).InsertionTarget;
   { text that goes elsewhere, such as before a table, is a text of its own }
   if not FPendingText.IsEmpty and
      ((FPendingText.Parent <> Task.Parent) or (FPendingText.NextChild <> Task.NextChild)) then FlushPendingText;
@@ -503,7 +528,7 @@ end;
 
 function THTMLConstructionSite.OwnerDocumentForCurrentNode: TDocument;
 begin
-  if CurrentNode is THTMLTemplateElement then Result := THTMLTemplateElement(CurrentNode).Content.GetDocument
+  if CurrentNode is THTMLTemplateElement then Result := THTMLTemplateElement(CurrentNode).InsertionTarget.GetDocument
   else Result := CurrentNode.GetDocument;
 end;
 

@@ -22,7 +22,7 @@
   - An error that the original throws is a result False here. }
 unit blink.dom;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 
@@ -185,6 +185,8 @@ type
   protected
     { a child has come or gone, or its text has changed }
     procedure ChildrenChanged; virtual;
+    { a script has put something into it, and all of it is there }
+    procedure ChildrenInserted; virtual;
     { may this child be added here? NextChild is nil for the end }
     function CanAcceptChild(NewChild, NextChild: TNode): Boolean; virtual;
   public
@@ -466,6 +468,10 @@ type
   protected
     function CanAcceptChild(NewChild, NextChild: TNode): Boolean; override;
   public
+    { may templates that its parser reads declare shadow trees? }
+    ReadsShadowRoots: Boolean;
+    { more than 0 while the parser makes a custom element: then nobody may write into it }
+    WriteBans: LongInt;
     { the focus came with the mouse, and is not to be seen }
     HidesFocus: Boolean;
     { where its scripts run. nil if it has none }
@@ -543,6 +549,8 @@ type
     { of elements that a script has a class for, or may have }
     Connected, Disconnected: procedure(Element: TElement);
     Adopted: procedure(Element: TElement; Old: TDocument);
+    { of those that are to have the focus as soon as they are there }
+    AutofocusArrived: procedure(Element: TElement);
     CustomAttribute: procedure(Element: TElement; const Name: TQualifiedName; const Old, New: TAtomicString; WasNull,
       IsNull: Boolean);
   end;
@@ -551,6 +559,8 @@ var
   DOMHooks: TDOMHooks;
   { what the parser puts in right now. A script is not run before its end tag }
   JustParsed: TNode;
+  { nodes are put into it one after the other, and not all of them are there }
+  IsTaking: TContainerNode;
   { the focused element of a document is about to go }
   FocusGoes: procedure(Document: TDocument);
   { Node is about to go from the page, and what is shown on top may be in it }
@@ -1131,6 +1141,7 @@ begin
     Doc.Url := TDocument(Self).Url;
     Doc.ContentType := TDocument(Self).ContentType;
     Doc.CharacterSet := TDocument(Self).CharacterSet;
+    Doc.ReadsShadowRoots := TDocument(Self).ReadsShadowRoots;
   end
   else if Self is TDocumentFragment then Result := TDocumentFragment.Create(Doc)
   else if Self is TAttr then Result := TAttr.Create(Doc, TAttr(Self).FName, TAttr(Self).Value)
@@ -1216,6 +1227,10 @@ procedure TContainerNode.ChildrenChanged;
 begin
 end;
 
+procedure TContainerNode.ChildrenInserted;
+begin
+end;
+
 function TContainerNode.CanAcceptChild(NewChild, NextChild: TNode): Boolean;
 begin
   Result := not (NewChild is TDocument) and not (NewChild is TDocumentType);
@@ -1266,6 +1281,9 @@ begin
     if (Node is TElement) and (TElement(Node).CustomState > kUncustomized) and Node.IsConnected and
       Assigned(DOMHooks.Connected) then
       DOMHooks.Connected(TElement(Node));
+    if (Node is TElement) and Node.IsConnected and Assigned(DOMHooks.AutofocusArrived) and
+      TElement(Node).HasAttribute(kAutofocusAttr) then
+      DOMHooks.AutofocusArrived(TElement(Node));
     Node := NextNodeInShadow(Node, Root);
   end;
   ChildrenChanged;
@@ -1537,8 +1555,10 @@ end;
 
 { out of their parents they are already }
 procedure TContainerNode.InsertAll(const Nodes: TNodes; NextChild: TNode);
-var I: SizeInt;
+var I: SizeInt; Before: TContainerNode;
 begin
+  Before := IsTaking;
+  IsTaking := Self;
   if (NextChild <> nil) and Assigned(DOMHooks.Inserted) then
     DOMHooks.Inserted(Self, NextChild.NodeIndex, System.Length(Nodes));
   for I := 0 to High(Nodes) do
@@ -1547,7 +1567,9 @@ begin
     if NextChild <> nil then InsertBeforeCommon(NextChild, Nodes[I]) else AppendChildCommon(Nodes[I]);
     NotifyNodeInserted(Nodes[I]);
   end;
+  IsTaking := Before;
   if IsConnected then TellInserted(Nodes);
+  ChildrenInserted;
 end;
 
 procedure TContainerNode.Insert(NewChild, NextChild: TNode);

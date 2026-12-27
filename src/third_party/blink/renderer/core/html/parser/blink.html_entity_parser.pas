@@ -8,7 +8,7 @@
   after the & was read already, as there. }
 unit blink.html_entity_parser;
 
-{$mode delphi}{$H+}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}
 
 interface
 

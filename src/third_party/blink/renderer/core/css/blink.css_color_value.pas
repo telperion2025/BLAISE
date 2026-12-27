@@ -12,7 +12,7 @@
   - alpha(), which is an experiment in Chromium 150, is left out. }
 unit blink.css_color_value;
 
-{$mode delphi}{$H+}{$scopedenums on}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$excessprecision off}
 
 interface
 

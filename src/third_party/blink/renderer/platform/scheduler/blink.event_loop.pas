@@ -6,7 +6,7 @@
   were posted. For tests the clock can jump to the next task in place of waiting. }
 unit blink.event_loop;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 {$excessprecision off}{$minfpconstprec 64}
 
 interface

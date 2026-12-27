@@ -7,7 +7,7 @@
   - There are no animations, offset paths or anchors. }
 unit blink.layout_style;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

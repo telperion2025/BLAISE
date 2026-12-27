@@ -15,7 +15,7 @@ unit blink.worker_global_scope;
 interface
 
 uses
-  url.gurl, v8.objects, blink.event, blink.event_loop, blink.heap, blink.local_frame, blink.message_port;
+  url.gurl, v8.objects, blink.event, blink.event_loop, blink.fetcher, blink.heap, blink.local_frame, blink.message_port;
 
 type
   TWorkerScope = class(TDOMWindow)
@@ -26,6 +26,8 @@ type
   public
     Name: UnicodeString;
     IsModule: Boolean;
+    { with which it gets its modules }
+    Credentials: TFetchCredentials;
     IsClosed, HasRun: Boolean;
     { it lives as long as one of them is shown }
     Owners: array of TDOMWindow;
@@ -66,7 +68,7 @@ procedure RegisterWorkerScopes;
 implementation
 
 uses
-  SysUtils, v8.bootstrapper, v8.roots, blink.dom, blink.dom_window, blink.fetcher, blink.idl,
+  SysUtils, v8.bootstrapper, v8.roots, blink.dom, blink.dom_window, blink.idl,
   blink.modulator, blink.reflection, blink.script_controller, blink.text_resource_decoder, blink.v8_binding;
 
 { for the next one to tell }
@@ -226,7 +228,12 @@ begin
   Before := SumOfDelays;
   if IsModule then
   begin
-    FModule := FetchModuleGraph(Self, UrlText(Url), FIsBroken, FError);
+    Request := RequestFor(Owners[0], Url);
+    Request.Mode := TFetchMode.kSameOrigin;
+    if Url.SchemeIs('data') or Url.SchemeIs('blob') then
+      Request.Mode := TFetchMode.kAny;
+    Request.Credentials := Credentials;
+    FModule := FetchModuleGraph(Self, Request, FIsBroken, FError);
     Result := (FModule <> 0) or FIsBroken;
   end
   else

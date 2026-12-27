@@ -6,7 +6,7 @@
   - zoomAndPan is only checked. }
 unit blink.svg_view_spec;
 
-{$mode delphi}{$H+}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}{$pointermath on}
 
 interface
 

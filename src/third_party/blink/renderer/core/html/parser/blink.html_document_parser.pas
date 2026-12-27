@@ -10,7 +10,7 @@
   - It takes text; bytes have to be decoded before. }
 unit blink.html_document_parser;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 
@@ -76,7 +76,7 @@ function ParseHTMLDocument(const Text: UnicodeString; Scripting: Boolean = False
 procedure ParseHTMLInto(const Text: UnicodeString; Document: TDocument; Scripting: Boolean);
 { puts what the text is into Target, as if it stood in ContextElement }
 procedure ParseHTMLFragment(const Text: UnicodeString; Target: TDocumentFragment; ContextElement: TElement;
-  Scripting: Boolean = False);
+  Scripting: Boolean = False; ReadsShadowRoots: Boolean = False);
 
 implementation
 
@@ -214,6 +214,7 @@ procedure ParseHTMLInto(const Text: UnicodeString; Document: TDocument; Scriptin
 var Parser: THTMLDocumentParser; Options: THTMLParserOptions;
 begin
   Options.ScriptingFlag := Scripting;
+  Options.ReadsShadowRoots := Document.ReadsShadowRoots;
   Parser := THTMLDocumentParser.Create(Document, Options);
   Parser.Append(Text);
   Parser.Finish;
@@ -226,10 +227,11 @@ begin
 end;
 
 procedure ParseHTMLFragment(const Text: UnicodeString; Target: TDocumentFragment; ContextElement: TElement;
-  Scripting: Boolean);
+  Scripting, ReadsShadowRoots: Boolean);
 var Parser: THTMLDocumentParser; Options: THTMLParserOptions;
 begin
   Options.ScriptingFlag := Scripting;
+  Options.ReadsShadowRoots := ReadsShadowRoots;
   Parser := THTMLDocumentParser.CreateForFragment(Target, ContextElement, Options);
   Parser.Append(Text);
   Parser.Finish;

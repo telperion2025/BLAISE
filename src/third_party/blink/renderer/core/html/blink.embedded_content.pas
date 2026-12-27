@@ -9,7 +9,7 @@
   - There are no plugins, and so none that something is meant for. }
 unit blink.embedded_content;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

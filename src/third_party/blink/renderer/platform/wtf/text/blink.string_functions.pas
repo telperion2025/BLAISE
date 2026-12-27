@@ -8,7 +8,7 @@
   Positions in a string are counted from 1, as Pascal does. }
 unit blink.string_functions;
 
-{$mode delphi}{$H+}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}
 
 interface
 

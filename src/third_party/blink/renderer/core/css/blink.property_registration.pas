@@ -5,7 +5,7 @@
   telperion2025. BSD licence, see LICENSE. }
 unit blink.property_registration;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

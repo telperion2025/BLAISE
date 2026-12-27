@@ -1,5 +1,6 @@
 { blink.keyboard_event_manager - what the keys do in a page: they go to the element that has the focus, move the focus
-  on, write into text fields, press buttons, choose and scroll. After Chromium 150's core/input/keyboard_event_manager.*,
+  on, write into text fields, press buttons, choose and scroll. After Chromium 150's core/input/
+  keyboard_event_manager.*,
   FocusController::AdvanceFocus of core/page/, the ways of core/html/forms/ *_input_type*.cc, html_button_element.cc and
   html_form_element.cc (SubmitImplicitly), and core/events/keyboard_event.*. Copyright (C) 1999 Lars Knoll, 1999 Antti
   Koivisto, 2004-2011 Apple Inc., 2010 Google Inc., the Chromium Authors and others. Pascal version copyright (c) 2026
@@ -9,7 +10,7 @@
   - There are no input methods and no access keys. }
 unit blink.keyboard_event_manager;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 
@@ -42,6 +43,8 @@ procedure KeyGoesUp(Page: TFrame; const Input: TKeyInput);
 { writes into a field in place of what is selected there, as somebody does with InputType: insertText,
   deleteContentBackward and so on. False if a script does not want it }
 function EditField(Field: TElement; const InputType, Data: UnicodeString): Boolean;
+{ somebody may write in that field now }
+function IsWritable(Field: TElement): Boolean;
 { to the next element that the tabulator stops at, also in other frames }
 procedure AdvanceFocus(Page: TFrame; IsForward: Boolean);
 
@@ -723,6 +726,8 @@ procedure KeyGoesDown(Page: TFrame; const Input: TKeyInput);
 var
   Target: TNode;
 begin
+  if (Input.Key = 'Escape') and CancelDrag(Page) then
+    Exit;
   Target := TargetOfKeys(Page);
   if Input.Key <> 'Escape' then
     NoteUserAction(WindowOf(Target));

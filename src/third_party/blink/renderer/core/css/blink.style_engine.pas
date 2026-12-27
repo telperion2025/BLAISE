@@ -13,7 +13,7 @@
     the styles have to be made anew. }
 unit blink.style_engine;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 
@@ -30,7 +30,8 @@ type
   TStyleEngine = class(TGarbageCollected)
   private
     FDocument: TDocument;
-    FBaseUrl: TGURL;
+    FBaseUrl, FGivenUrl: TGURL;
+    FIsQuirky: Boolean;
     FMediaValues: TMediaValues;
     FMedium: TMediaQueryEvaluator;
     FSettings: TStyleSettings;
@@ -80,13 +81,16 @@ type
       one of CSS }
     function ImageOf(Element: TElement; out Density: Single): TImageResource; overload;
     function ImageOf(Element: TElement): TImageResource; overload;
-    property Images: TImageLoader read FImages;
+    property Images: TImageLoader read FImages write FImages;
     property Medium: TMediaQueryEvaluator read FMedium;
     { the page is not in another one, so that something in it may have the focus }
     property MayHaveFocus: Boolean read FMayHaveFocus write FMayHaveFocus;
     { of a live page: the style sheets are those that its elements have loaded, and that scripts have changed }
     property TakesSheetsOfNodes: Boolean read FTakesSheetsOfNodes write FTakesSheetsOfNodes;
     property BaseUrl: TGURL read FBaseUrl;
+    { as it was created }
+    property GivenUrl: TGURL read FGivenUrl;
+    property IsQuirky: Boolean read FIsQuirky;
     property OnLoadStyleSheet: TLoadStyleSheet read FOnLoadStyleSheet write FOnLoadStyleSheet;
     { its Loader loads the fonts of the page }
     property FontSelector: TCSSFontSelector read FFontSelector;
@@ -98,6 +102,13 @@ type
 
 { nil if it has none yet }
 function StyleOf(Element: TElement): TComputedStyle; inline;
+
+var
+  { where scripts run: what an element that has loaded something shows in its controls. False if it does not know }
+  InfoOfLiveMedia: function(Element: TElement; out Info: TMediaInfo): Boolean;
+  { where scripts run: the picture that an img has now, and how many of its pixels are one of CSS. nil if it knows of
+    none }
+  LiveImageOf: function(Element: TElement; out Density: Single): TImageResource;
 
 implementation
 
@@ -140,7 +151,9 @@ var
 begin
   FDocument := Document;
   FMayHaveFocus := True;
+  FGivenUrl := BaseUrl;
   FBaseUrl := BaseUrlOf(Document, BaseUrl);
+  FIsQuirky := Document.InQuirksMode;
   Data := Media;
   Data.StrictMode := not Document.InQuirksMode;
   FMediaValues := TMediaValues.Create(Data);
@@ -557,6 +570,11 @@ begin
   Density := 1;
   if Element.HTMLTag = kImgTag then
   begin
+    if Assigned(LiveImageOf) then
+    begin
+      Result := LiveImageOf(Element, Density);
+      if Result <> nil then Exit;
+    end;
     Source := SourceOfImage(Element, FSettings.ParserContext, FMedium);
     Density := Source.Candidate.Density;
     Url := Source.Candidate.Url;
@@ -599,6 +617,7 @@ var
   Duration: Double;
 begin
   Result := NoMedia;
+  if Assigned(InfoOfLiveMedia) and InfoOfLiveMedia(Element, Result) then Exit;
   Addresses := AddressesOfMedia(Element, FMedium);
   for Address in Addresses do
   begin

@@ -4,7 +4,7 @@
   (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. }
 unit blink.node_iterator;
 
-{$mode delphi}{$H+}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}
 
 interface
 
@@ -51,7 +51,9 @@ procedure RegisterTraversals;
 implementation
 
 uses
-  v8.isolate, v8.execution, v8.object_, blink.idl, blink.range;
+  v8.builtins, v8.dictionary, v8.execution, v8.install, v8.isolate, v8.js_objects, v8.object_, v8.roots, v8.string_,
+    blink.idl,
+  blink.range;
 
 var
   Iterators: TNodeIterator;
@@ -469,8 +471,33 @@ begin
   C.Return(W);
 end;
 
+function CallNodeFilter(const Args: TArguments): TTagged;
+begin
+  Result := UndefinedValue;
+  Throw(NewTypeError('Illegal constructor'));
+end;
+
+{ a callback interface is only a place for its constants }
+procedure AddNodeFilter(Realm: TRealm; Global: TTagged);
+const
+  kNames: array[0..15] of PAnsiChar = ('FILTER_ACCEPT', 'FILTER_REJECT', 'FILTER_SKIP', 'SHOW_ALL', 'SHOW_ELEMENT',
+    'SHOW_ATTRIBUTE', 'SHOW_TEXT', 'SHOW_CDATA_SECTION', 'SHOW_ENTITY_REFERENCE', 'SHOW_ENTITY',
+    'SHOW_PROCESSING_INSTRUCTION', 'SHOW_COMMENT', 'SHOW_DOCUMENT', 'SHOW_DOCUMENT_TYPE', 'SHOW_DOCUMENT_FRAGMENT',
+    'SHOW_NOTATION');
+  kNumbers: array[0..15] of Int64 = (1, 2, 3, $FFFFFFFF, 1, 2, 4, 8, $10, $20, $40, $80, $100, $200, $400, $800);
+var
+  F: TTagged;
+  I: LongInt;
+begin
+  F := NewBuiltinFunction(InternalizeAscii('NodeFilter'), CallNodeFilter, 0);
+  for I := 0 to High(kNames) do
+    AddProperty(F, KeyOfName(InternalizeAscii(kNames[I])), NewNumber(kNumbers[I]), kReadOnly or kDontDelete);
+  AddProperty(Global, KeyOfName(InternalizeAscii('NodeFilter')), F, kDontEnum);
+end;
+
 procedure RegisterTraversals;
 begin
+  CompleteGlobal := AddNodeFilter;
   IteratorsRemoving := Removing;
   Method(Document_createNodeIterator, CreateNodeIterator);
   Method(Document_createTreeWalker, CreateTreeWalker);

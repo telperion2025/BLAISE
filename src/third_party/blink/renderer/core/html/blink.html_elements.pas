@@ -6,7 +6,7 @@
   What is different here: only what reading a page needs is here yet. }
 unit blink.html_elements;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 
@@ -16,7 +16,7 @@ type
   { what is in it belongs to a document of its own, and is not shown }
   THTMLTemplateElement = class(THTMLElement)
   private
-    FContent: TDocumentFragment;
+    FContent, FParsedInto: TDocumentFragment;
     function GetContent: TDocumentFragment;
   protected
     procedure DidMoveToNewDocument(OldDocument: TDocument); override;
@@ -24,6 +24,10 @@ type
     procedure Trace(Visitor: TVisitor); override;
     procedure CopyContentTo(Copy: TNode); override;
     property Content: TDocumentFragment read GetContent;
+    { of one that declares a shadow tree: what the parser reads within it goes there, and not into Content }
+    property ParsedInto: TDocumentFragment read FParsedInto write FParsedInto;
+    { where that goes }
+    function InsertionTarget: TDocumentFragment;
   end;
 
   { an element that may belong to a form }
@@ -70,9 +74,17 @@ begin
   if FContent <> nil then GetDocument.EnsureTemplateDocument.AdoptNode(FContent);
 end;
 
+function THTMLTemplateElement.InsertionTarget: TDocumentFragment;
+begin
+  Result := FParsedInto;
+  if Result = nil then
+    Result := Content;
+end;
+
 procedure THTMLTemplateElement.Trace(Visitor: TVisitor);
 begin
   inherited Trace(Visitor);
+  Visitor.Trace(FParsedInto);
   Visitor.Trace(FContent);
 end;
 

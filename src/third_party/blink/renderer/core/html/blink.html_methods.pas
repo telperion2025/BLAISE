@@ -1,5 +1,6 @@
 { blink.html_methods - what scripts find in elements of HTML that have no unit of their own: languages and directions,
-  editing, links, tables, lists and titles. After Chromium 150's core/html/: html_element.*, html_hyperlink_element_utils.*,
+  editing, links, tables, lists and titles. After Chromium 150's core/html/: html_element.*,
+  html_hyperlink_element_utils.*,
   html_anchor_element.*, html_area_element.*, html_table_element.*, html_table_section_element.*,
   html_table_row_element.*, html_table_cell_element.*, html_table_rows_collection.*, html_olist_element.*,
   html_base_element.*, html_title_element.*, html_map_element.*, html_marquee_element.* and core/dom/
@@ -10,7 +11,7 @@
   What is different here: the address of a link is parsed when somebody asks for it. ping and download do nothing. }
 unit blink.html_methods;
 
-{$mode delphi}{$H+}{$excessprecision off}{$minfpconstprec 64}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}{$minfpconstprec 64}
 
 interface
 
@@ -407,6 +408,7 @@ end;
 procedure FollowLink(Element: TElement; const Address: UnicodeString; Event: TEvent);
 var
   W: TDOMWindow;
+  Frame: TFrame;
   Url: TGURL;
 begin
   W := WindowOf(Element);
@@ -415,8 +417,9 @@ begin
   Url := CompleteUrl(Element.GetDocument, Address);
   if not Url.IsValid or Url.SchemeIs('mailto') then
     Exit;
-  FrameFor(W, Attr(Element, kTargetAttr), Attr(Element, kRelAttr)).Navigate(RequestOf(Element, Url),
-    TNavigationKind.kPush, W);
+  Frame := FrameFor(W, Attr(Element, kTargetAttr), Attr(Element, kRelAttr));
+  if Frame <> nil then
+    Frame.Navigate(RequestOf(Element, Url), TNavigationKind.kPush, W);
 end;
 
 procedure GetHref(C: TCall); begin C.ReturnText(UrlAttribute(El(C), kHrefAttr)); end;
@@ -798,17 +801,17 @@ end;
 
 function IsRow(List: TLiveList; Node: TNode): Boolean;
 begin
-  Result := TElement(Node).HTMLTag = kTrTag;
+  Result := (Node is TElement) and (TElement(Node).HTMLTag = kTrTag);
 end;
 
 function IsBody(List: TLiveList; Node: TNode): Boolean;
 begin
-  Result := TElement(Node).HTMLTag = kTbodyTag;
+  Result := (Node is TElement) and (TElement(Node).HTMLTag = kTbodyTag);
 end;
 
 function IsCell(List: TLiveList; Node: TNode): Boolean;
 begin
-  Result := TElement(Node).HTMLTag in [kTdTag, kThTag];
+  Result := (Node is TElement) and (TElement(Node).HTMLTag in [kTdTag, kThTag]);
 end;
 
 { of a table, or a part of one }

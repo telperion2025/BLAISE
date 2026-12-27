@@ -1,6 +1,7 @@
 { blink.embedded_page - a page within another one: that of an iframe, or of an object or embed. After Chromium 150's
   third_party/blink/renderer/core/: html/html_frame_element_base.*, html/html_iframe_element.*, html/image_document.cc,
-  html/text_document.cc and paint/embedded_content_painter.cc. Copyright (C) 1999, 2000 Lars Knoll, Antti Koivisto, Simon
+  html/text_document.cc and paint/embedded_content_painter.cc. Copyright (C) 1999, 2000 Lars Knoll, Antti Koivisto,
+    Simon
   Hausmann, Dirk Mueller, 2004, 2006, 2008, 2009 Apple Inc. All rights reserved. Pascal version copyright (c) 2026
   telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
 
@@ -9,7 +10,7 @@
   - It has the size in pixels that it has in the page around it, whatever the zoom of that is. }
 unit blink.embedded_page;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

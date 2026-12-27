@@ -10,7 +10,7 @@
   - The words of experiments are left out. }
 unit blink.css_parser_fast_paths;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

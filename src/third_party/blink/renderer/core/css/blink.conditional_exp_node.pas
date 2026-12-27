@@ -9,7 +9,7 @@
     here, as nothing in this version asks them. }
 unit blink.conditional_exp_node;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

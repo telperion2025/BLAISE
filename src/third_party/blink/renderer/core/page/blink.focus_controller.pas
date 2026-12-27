@@ -5,7 +5,7 @@
     }
 unit blink.focus_controller;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 
@@ -23,6 +23,8 @@ var
   { the element lost the focus, or got it: for change events, and the selection in it }
   FocusLeaves, FocusArrives: procedure(Element: TElement; Kind: TFocusKind);
 
+{ a script lets somebody write in it }
+function IsEditingHost(Element: TElement): Boolean;
 { whether focus() does something for it }
 function IsFocusable(Element: TElement): Boolean;
 function TabIndexOf(Element: TElement): LongInt;
@@ -36,6 +38,8 @@ procedure SetFocusedElement(Document: TDocument; Element: TElement; Kind: TFocus
 function FocusedElementIn(Root: TNode): TElement;
 { the element in Host, or its shadow tree, that gets the focus for it }
 function FocusDelegate(Host: TElement): TElement;
+{ what has the attribute autofocus does not get the focus any more }
+procedure FinishAutofocus(Document: TDocument);
 { the page that has it }
 function FocusedWindow: TDOMWindow;
 procedure SetFocusedWindow(Window: TDOMWindow);
@@ -47,7 +51,7 @@ implementation
 
 uses
   blink.heap, blink.atomic_string, blink.qualified_name, blink.string_functions, blink.html_parser_idioms, blink.event,
-  blink.form_state, blink.idl, blink.reflection;
+  blink.dom_window, blink.form_state, blink.idl, blink.reflection, blink.script_wrappable;
 
 type
   TFocused = class(TGarbageCollected)
@@ -56,7 +60,16 @@ type
     procedure Trace(Visitor: TVisitor); override;
   end;
 
+  { of the topmost page: who of all pages would like to have the focus }
+  TAutofocus = class(TScriptWrappable)
+  public
+    Elements: array of TElement;
+    IsDone: Boolean;
+    procedure Trace(Visitor: TVisitor); override;
+  end;
+
 var
+  PreviousBeforeFrame: procedure(Window: TDOMWindow);
   Focused: TPersistent<TFocused>;
 
 procedure TFocused.Trace(Visitor: TVisitor);
@@ -603,8 +616,113 @@ begin
   SetFocusedElement(Document, nil);
 end;
 
+{ --- autofocus --- }
+
+procedure TAutofocus.Trace(Visitor: TVisitor);
+var
+  E: TElement;
+begin
+  inherited Trace(Visitor);
+  for E in Elements do
+    Visitor.Trace(E);
+end;
+
+function AutofocusOf(Window: TDOMWindow): TAutofocus;
+begin
+  Window := Window.Frame.Top.Window;
+  Result := TAutofocus(Window.Parts['autofocus']);
+  if Result = nil then
+  begin
+    Result := TAutofocus.Create;
+    Window.Parts['autofocus'] := Result;
+  end;
+end;
+
+procedure FinishAutofocus(Document: TDocument);
+var
+  Window: TDOMWindow;
+begin
+  Window := WindowOf(Document);
+  if (Window = nil) or not Window.IsShown or (Window.Origin <> Window.Frame.Top.Window.Origin) then
+    Exit;
+  AutofocusOf(Window).Elements := nil;
+  AutofocusOf(Window).IsDone := True;
+end;
+
+procedure AutofocusArrived(Element: TElement);
+var
+  Window: TDOMWindow;
+  F: TFrame;
+  List: TAutofocus;
+  I: LongInt;
+begin
+  Window := WindowOf(Element);
+  if (Window = nil) or not Window.IsShown or (TSandboxFlag.kScripts in Window.Sandbox) then
+    Exit;
+  F := Window.Frame;
+  while F <> nil do
+  begin
+    if F.Window.Origin <> Window.Origin then
+      Exit;
+    F := F.Parent;
+  end;
+  List := AutofocusOf(Window);
+  if List.IsDone then
+    Exit;
+  for I := High(List.Elements) downto 0 do
+    if List.Elements[I] = Element then
+      Delete(List.Elements, I, 1);
+  Insert(Element, List.Elements, Length(List.Elements));
+  RequestFrame(Window.Frame.Top.Window);
+end;
+
+procedure FlushAutofocus(Window: TDOMWindow);
+var
+  List: TAutofocus;
+  E: TElement;
+  W: TDOMWindow;
+  F: TFrame;
+  IsBlocked: Boolean;
+begin
+  if Assigned(PreviousBeforeFrame) then
+    PreviousBeforeFrame(Window);
+  if not Window.IsShown or (Window.Frame.Parent <> nil) or (Window.Parts['autofocus'] = nil) then
+    Exit;
+  List := AutofocusOf(Window);
+  if List.IsDone or (List.Elements = nil) then
+    Exit;
+  if (Window.Document.FocusedElement <> nil) or (Window.Document.CSSTarget <> nil) then
+  begin
+    FinishAutofocus(Window.Document);
+    Exit;
+  end;
+  while List.Elements <> nil do
+  begin
+    E := List.Elements[0];
+    Delete(List.Elements, 0, 1);
+    W := WindowOf(E);
+    if (W = nil) or not W.IsShown or (W.Frame.Top.Window <> Window) then
+      Continue;
+    { a page that is to show some place of it keeps the focus there }
+    IsBlocked := False;
+    F := W.Frame;
+    while (F <> nil) and (F.Parent <> nil) do
+    begin
+      IsBlocked := IsBlocked or (F.Window.Document.CSSTarget <> nil);
+      F := F.Parent;
+    end;
+    if IsBlocked or not (IsFocusable(E) or (FocusDelegate(E) <> nil)) then
+      Continue;
+    FinishAutofocus(Window.Document);
+    Focus(E);
+  end;
+end;
+
 procedure RegisterFocus;
 begin
+  PreviousBeforeFrame := BeforeFrame;
+  BeforeFrame := FlushAutofocus;
+  DOMHooks.AutofocusArrived := AutofocusArrived;
   FocusGoes := ForgetFocus;
   Method(HTMLOrSVGOrMathMLElement_focus, DoFocus);
   Method(HTMLOrSVGOrMathMLElement_blur, DoBlur);

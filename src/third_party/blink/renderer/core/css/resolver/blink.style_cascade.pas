@@ -16,7 +16,7 @@
     each origin and layer. }
 unit blink.style_cascade;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

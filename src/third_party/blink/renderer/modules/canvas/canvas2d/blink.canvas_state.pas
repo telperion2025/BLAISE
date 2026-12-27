@@ -4,7 +4,7 @@
   What is different here: the clip is kept by the canvas of Skia alone. }
 unit blink.canvas_state;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

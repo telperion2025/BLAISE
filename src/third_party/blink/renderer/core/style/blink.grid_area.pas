@@ -4,7 +4,7 @@
   (c) 2026 telperion2025. BSD licence, see licences/blink-apple.txt. }
 unit blink.grid_area;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

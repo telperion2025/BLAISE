@@ -424,6 +424,8 @@ begin
   if not Request.Url.SchemeIsHTTPOrHTTPS or (Pos('web-platform.test', Request.Url.Host) = 0) then
     Exit(False);
   Path := DecodeUrlEscapeSequences(SV(Request.Url.Path), TDecodeUrlMode.kUtf8OrIsomorphic);
+  if Path = '/resources/WebIDLParser.js' then
+    Path := '/resources/webidl2/lib/webidl2.js';
   Query := '';
   if Request.Url.HasQuery then
     Query := '?' + Request.Url.Query;

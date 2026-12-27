@@ -19,7 +19,7 @@
   - What attr() gave is not marked yet, which matters for urls only. }
 unit blink.css_tokenizer;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 {$modeswitch advancedrecords}
 
 interface

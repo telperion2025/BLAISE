@@ -6,7 +6,7 @@
   What is different here: a live list finds all its nodes at once, and again when any tree has changed since. }
 unit blink.node_list;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

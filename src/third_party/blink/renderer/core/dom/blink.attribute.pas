@@ -5,7 +5,7 @@
   telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. }
 unit blink.attribute;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

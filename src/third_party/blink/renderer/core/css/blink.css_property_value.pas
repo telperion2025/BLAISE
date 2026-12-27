@@ -10,7 +10,7 @@
     place in a list of them. }
 unit blink.css_property_value;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

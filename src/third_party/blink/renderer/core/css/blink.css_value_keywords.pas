@@ -8,7 +8,7 @@
   the table that gperf makes. }
 unit blink.css_value_keywords;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

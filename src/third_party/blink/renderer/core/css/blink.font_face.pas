@@ -8,7 +8,7 @@
     changed. }
 unit blink.font_face;
 
-{$mode delphi}{$H+}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}
 
 interface
 

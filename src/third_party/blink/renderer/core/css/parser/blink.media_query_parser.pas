@@ -10,7 +10,7 @@
   - anchored(fallback: ...) has only none yet. }
 unit blink.media_query_parser;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

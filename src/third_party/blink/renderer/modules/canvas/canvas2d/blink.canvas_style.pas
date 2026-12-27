@@ -5,7 +5,7 @@
   What is different here: nothing that matters. }
 unit blink.canvas_style;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

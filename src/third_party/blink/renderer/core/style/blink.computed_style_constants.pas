@@ -6,7 +6,7 @@
   2026 telperion2025. }
 unit blink.computed_style_constants;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

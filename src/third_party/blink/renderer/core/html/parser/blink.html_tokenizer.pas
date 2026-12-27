@@ -16,7 +16,7 @@
     source are not reported. }
 unit blink.html_tokenizer;
 
-{$mode delphi}{$H+}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}
 
 interface
 
@@ -92,6 +92,8 @@ type
   THTMLParserOptions = record
     { do scripts run? Then what is in noscript is text }
     ScriptingFlag: Boolean;
+    { may templates declare shadow trees? }
+    ReadsShadowRoots: Boolean;
   end;
 
   THTMLTokenizerState = (

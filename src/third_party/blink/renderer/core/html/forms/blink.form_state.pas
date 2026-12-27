@@ -1,6 +1,7 @@
 { blink.form_state - what the controls of forms are like: what is in them,
   which are checked, may not be used, have to be filled in, and so on.
-  Selectors such as :checked and :disabled ask it. After Chromium 150's third_party/blink/renderer/core/html/forms/: html_form_control_element.*,
+  Selectors such as :checked and :disabled ask it. After Chromium 150's third_party/blink/renderer/core/html/forms/:
+  html_form_control_element.*,
   listed_element.*, html_input_element.*, input_type.* and those that descend
   from it, html_select_element.*, html_option_element.*,
   html_opt_group_element.*, html_form_element.*, html_field_set_element.* and
@@ -17,7 +18,7 @@
   - Numbers are Double, and not decimal ones. }
 unit blink.form_state;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

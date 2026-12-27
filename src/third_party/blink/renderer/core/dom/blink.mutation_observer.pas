@@ -4,7 +4,7 @@
   licence, see LICENSE. }
 unit blink.mutation_observer;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

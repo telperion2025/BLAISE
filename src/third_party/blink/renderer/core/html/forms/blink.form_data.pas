@@ -7,7 +7,7 @@
   What is different here: all is sent as UTF-8. }
 unit blink.form_data;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 
@@ -56,7 +56,7 @@ function IsListed(Element: TElement): Boolean;
 function CollectEntries(Form, Submitter: TElement): TFormData;
 { IsAsked: by a button or requestSubmit, so that it is checked and the event submit is fired }
 procedure Submit(Form, Submitter: TElement; IsAsked: Boolean);
-{ where the answer to a form or a link goes; a new page if there is none of this name }
+{ where the answer to a form or a link goes; a new page if there is none of this name, or nil if that may not be }
 function FrameFor(W: TDOMWindow; Target: UnicodeString; const Rel: UnicodeString): TFrame;
 { one of the three ways to send it }
 function EncodingOf(const S: UnicodeString): UnicodeString;
@@ -374,12 +374,15 @@ begin
   Result := W.Frame.FindByName(Target);
   if Result <> nil then
     Exit;
+  if TSandboxFlag.kPopups in W.Sandbox then
+    Exit(nil);
   Rel_ := ' ' + LowerCase(Rel) + ' ';
   if EqualIgnoringAsciiCase(Target, '_blank') and (Pos(' opener ', Rel_) = 0) then
     Rel_ := ' noopener ';
   if (Target <> '') and (Target[1] = '_') then
     Target := '';
   Result := NewPage(Target, W.Frame);
+  Result.IsOfScript := True;
   if (Pos(' noopener ', Rel_) > 0) or (Pos(' noreferrer ', Rel_) > 0) then
     Result.Opener := nil;
 end;
@@ -413,7 +416,7 @@ var
 
 begin
   F := THTMLFormElement(Form);
-  if CannotNavigate or F.IsCollecting then
+  if CannotNavigate or F.IsCollecting or (TSandboxFlag.kForms in W.Sandbox) then
     Exit;
   if IsAsked then
   begin
@@ -459,6 +462,8 @@ begin
   Target := Setting(kFormtargetAttr, kTargetAttr);
   Rel := Form.GetAttribute(TQualifiedName(kRelAttr));
   Frame := FrameFor(W, Target, Rel);
+  if Frame = nil then
+    Exit;
   Request := RequestOf(Form, Url);
   if Url.SchemeIs('javascript') or Url.SchemeIs('mailto') then
   begin

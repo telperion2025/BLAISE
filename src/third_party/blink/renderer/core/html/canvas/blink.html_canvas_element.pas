@@ -5,7 +5,7 @@
   What is different here: captureStream is not there. Instead of WebP one gets PNG. }
 unit blink.html_canvas_element;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

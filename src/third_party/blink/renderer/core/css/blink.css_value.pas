@@ -17,7 +17,7 @@
   - A value never changes once it is in a list or a declaration. }
 unit blink.css_value;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

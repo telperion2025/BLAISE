@@ -15,7 +15,7 @@
     twice before it draws. }
 unit blink.media_controls;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

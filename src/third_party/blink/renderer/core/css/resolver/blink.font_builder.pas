@@ -13,7 +13,7 @@
   - font-palette is not used yet, and @font-feature-values does not count. }
 unit blink.font_builder;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

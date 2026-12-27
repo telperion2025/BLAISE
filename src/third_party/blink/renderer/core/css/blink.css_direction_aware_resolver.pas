@@ -9,7 +9,7 @@
     what blink.css_property_names says of each. }
 unit blink.css_direction_aware_resolver;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

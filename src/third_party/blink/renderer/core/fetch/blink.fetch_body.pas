@@ -4,7 +4,7 @@
   What is different here: all bytes are there at once, and there are no streams of them yet. }
 unit blink.fetch_body;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

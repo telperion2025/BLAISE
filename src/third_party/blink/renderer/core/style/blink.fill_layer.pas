@@ -5,7 +5,7 @@
   layers are an array, made from the style each time they are drawn. }
 unit blink.fill_layer;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

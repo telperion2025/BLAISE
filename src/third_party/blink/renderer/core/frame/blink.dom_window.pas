@@ -58,12 +58,13 @@ procedure RegisterWindows;
 implementation
 
 uses
-  blink.cookie_jar, SysUtils, url.gurl, url.url_canon, base.strings.string_view, base.time.time, v8.isolate, v8.roots,
+  blink.cookie_jar, Math, SysUtils, url.gurl, url.url_canon, base.strings.string_view, base.time.time, v8.isolate,
+  v8.roots,
     v8.js_objects,
   v8.object_, v8.string_, v8.promise, blink.atomic_string, blink.string_functions, blink.idl, blink.event_loop,
   blink.fetcher, blink.qualified_name, blink.html_document_parser, blink.node_list, blink.reflection,
   blink.dom_methods, blink.structured_clone, blink.message_port, blink.script_controller, blink.script_loader,
-  blink.dom_url;
+  blink.dom_url, blink.dom_window_storage;
 
 type
   TTimer = class(TTask)
@@ -75,6 +76,15 @@ type
     { a function, or a text }
     Callback: TTagged;
     Args: array of TTagged;
+    procedure Trace(Visitor: TVisitor); override;
+    procedure Run; override;
+  end;
+
+  { aborts a signal when its time has come }
+  TSignalTimer = class(TTask)
+  public
+    Window: TDOMWindow;
+    Signal: TAbortSignal;
     procedure Trace(Visitor: TVisitor); override;
     procedure Run; override;
   end;
@@ -104,6 +114,62 @@ type
     procedure Trace(Visitor: TVisitor); override;
     procedure Run; override;
   end;
+
+{ --- origins --- }
+
+{ the window that a window or a part of it belongs to }
+function WindowAround(Obj: TScriptWrappable): TDOMWindow;
+begin
+  if Obj is TWindowPart then
+    Result := TWindowPart(Obj).Window
+  else
+    Result := TDOMWindow(Obj);
+end;
+
+function IsOfOther(Viewer: TRealm; Obj: TScriptWrappable): Boolean;
+var
+  Mine, Its: TDOMWindow;
+begin
+  Mine := WindowOfRealm(Viewer);
+  Its := WindowAround(Obj);
+  Result := (Mine <> Its) and (Mine <> nil) and ((Mine.Origin <> Its.Origin) or (Its.Origin = 'null'));
+end;
+
+procedure Deny(Viewer: TRealm);
+
+  procedure Go;
+  begin
+    Throw(NewDOMException(TDOMExceptionCode.kSecurityError, 'Blocked a frame with origin "' +
+      WindowOfRealm(Viewer).Origin + '" from accessing a cross-origin frame.'));
+  end;
+
+begin
+  if not RunInRealm(Viewer, Go) then
+    Throw(CaughtException);
+end;
+
+function NamedFrame(Realm: TRealm; const Name: UnicodeString; out Value: TTagged): Boolean;
+var
+  W: TDOMWindow;
+  F: TFrame;
+begin
+  W := WindowOfRealm(Realm);
+  if W.Frame <> nil then
+    for F in W.Frame.Children do
+      if (F.Name = Name) and (Name <> '') then
+      begin
+        Value := F.Proxy;
+        Exit(True);
+      end;
+  Result := False;
+end;
+
+function RealmOfPart(Obj: TScriptWrappable): TRealm;
+begin
+  Result := nil;
+  if Obj is TWindowPart then
+    Result := TWindowPart(Obj).Window.Realm;
+end;
 
 { --- TWindowPart --- }
 
@@ -315,6 +381,36 @@ begin
   C.ReturnInt(T.Id);
 end;
 
+procedure TSignalTimer.Trace(Visitor: TVisitor);
+begin
+  inherited Trace(Visitor);
+  Visitor.Trace(Window);
+  Visitor.Trace(Signal);
+end;
+
+procedure TSignalTimer.Run;
+
+  procedure Go;
+  begin
+    Signal.Abort(NewDOMException(TDOMExceptionCode.kTimeoutError, 'signal timed out'));
+  end;
+
+begin
+  if Window.IsShown then
+    RunInRealm(Window.Realm, Go);
+end;
+
+procedure SignalTimeout(C: TCall);
+var
+  T: TSignalTimer;
+begin
+  T := TSignalTimer.Create;
+  T.Window := WindowOfRealm(C.Realm);
+  T.Signal := TAbortSignal.Create(C.Realm);
+  PostTask(T, C.Number(0));
+  C.Return(T.Signal);
+end;
+
 procedure SetTimeout_(C: TCall); begin SetTimer(C, False); end;
 procedure SetInterval_(C: TCall); begin SetTimer(C, True); end;
 procedure ClearTimer(C: TCall); begin Forget(TimersOf(This_(C)), C.Int(0)); end;
@@ -517,7 +613,8 @@ begin
     C.Return(This_(C).Frame.Owner);
 end;
 
-procedure GetClosed(C: TCall); begin C.ReturnFlag((This_(C).Frame = nil) or This_(C).Frame.IsClosed); end;
+procedure GetClosed(C: TCall); begin C.ReturnFlag((This_(C).Frame = nil) or This_(C).Frame.IsClosed or
+  This_(C).Frame.IsClosing); end;
 
 procedure GetLength(C: TCall);
 begin
@@ -549,6 +646,35 @@ procedure GetFalse(C: TCall); begin C.ReturnFlag(False); end;
 procedure GetZero(C: TCall); begin C.ReturnInt(0); end;
 procedure GetNothing(C: TCall); begin C.ReturnNull; end;
 procedure DoNothing(C: TCall); begin end;
+
+{ of the window of the browser, or its place }
+procedure GetOuter(C: TCall);
+var
+  F: TFrame;
+  Value: LongInt;
+begin
+  Value := 0;
+  if This_(C).Frame <> nil then
+  begin
+    F := This_(C).Frame.Top;
+    case C.Member.Code of
+      Window_outerWidth:
+        if F.Width > 0 then
+          Value := F.Width
+        else
+          Value := WindowWidth;
+      Window_outerHeight:
+        if F.Width > 0 then
+          Value := F.Height
+        else
+          Value := WindowHeight;
+      Window_screenX, Window_screenLeft: Value := F.ScreenX;
+      Window_screenY, Window_screenTop: Value := F.ScreenY;
+    end;
+  end;
+  C.ReturnInt(Value);
+end;
+
 procedure GetWidth(C: TCall); begin C.ReturnInt(WindowWidth); end;
 procedure GetHeight(C: TCall); begin C.ReturnInt(WindowHeight); end;
 procedure GetOne(C: TCall); begin C.ReturnInt(1); end;
@@ -598,7 +724,8 @@ begin
     Fallback := C.Text(1);
   Kind := UnicodeString(C.Member.Name);
   Answer := '';
-  IsYes := Assigned(Tell) and Tell(This_(C), Kind, Text, Fallback, Answer);
+  IsYes := Assigned(Tell) and not (TSandboxFlag.kModals in This_(C).Sandbox) and Tell(This_(C), Kind, Text, Fallback,
+    Answer);
   if Kind = 'confirm' then
     C.ReturnFlag(IsYes)
   else if Kind = 'prompt' then
@@ -607,15 +734,22 @@ end;
 
 procedure CloseTask(Window: TDOMWindow);
 begin
+  if (Window.Stage >= TLoadStage.kLoaded) and Window.Frame.WarnOfEnd then
+    Exit;
   Window.Frame.Detach;
 end;
 
 procedure CloseWindow(C: TCall);
+var
+  F: TFrame;
 begin
+  F := This_(C).Frame;
   { only what a script opened }
-  if (This_(C).Frame <> nil) and (This_(C).Frame.Parent = nil) and ((This_(C).Frame.Opener <> nil) or
-    (Length(This_(C).Frame.Entries) < 2)) then
-    This_(C).Post(CloseTask);
+  if (F = nil) or (F.Parent <> nil) or F.IsClosing or (F.Opener = nil) and not F.IsOfScript and
+    (Length(F.Entries) >= 2) then
+    Exit;
+  F.IsClosing := True;
+  This_(C).Post(CloseTask);
 end;
 
 procedure StopWindow(C: TCall);
@@ -633,40 +767,116 @@ begin
   end;
 end;
 
-function HasFeature(const Features, Name: UnicodeString): Boolean;
+type
+  { what the third argument of window.open says }
+  TFeatures = record
+    HasOpener, HasReferrer: Boolean;
+    { 0 if they are not said }
+    Width, Height: LongInt;
+    X, Y: LongInt;
+  end;
+
+function ParseFeatures(const Text: UnicodeString): TFeatures;
 var
-  I: SizeInt;
+  S, Key: UnicodeString;
+  I, Value: LongInt;
+
+  function IsSeparator: Boolean;
+  begin
+    Result := AnsiChar(S[I]) in [' ', #9, #10, #12, #13, '=', ','];
+  end;
+
+  function ReadWord: UnicodeString;
+  var
+    Start: LongInt;
+  begin
+    Start := I;
+    while (I <= Length(S)) and not IsSeparator do
+      Inc(I);
+    Result := Copy(S, Start, I - Start);
+  end;
+
+  function NumberOf(const Word: UnicodeString): LongInt;
+  var
+    Stop: LongInt;
+  begin
+    if (Word = '') or (Word = 'yes') or (Word = 'true') then
+      Exit(1);
+    Stop := 1;
+    if (Word[1] = '-') or (Word[1] = '+') then
+      Inc(Stop);
+    while (Stop <= Length(Word)) and (Word[Stop] >= '0') and (Word[Stop] <= '9') do
+      Inc(Stop);
+    Result := StrToIntDef(Copy(Word, 1, Stop - 1), 0);
+  end;
+
 begin
-  I := Pos(Name, LowerCase(Features));
-  Result := (I > 0) and (LowerCase(Copy(Features, I + Length(Name), 3)) <> '=no') and
-    (Copy(Features, I + Length(Name), 2) <> '=0');
+  Result := Default(TFeatures);
+  Result.HasOpener := True;
+  Result.HasReferrer := True;
+  S := ToAsciiLowerString(Text);
+  I := 1;
+  while I <= Length(S) do
+  begin
+    while (I <= Length(S)) and IsSeparator do
+      Inc(I);
+    Key := ReadWord;
+    while (I <= Length(S)) and (S[I] <> '=') and (S[I] <> ',') and IsSeparator do
+      Inc(I);
+    Value := 1;
+    if (I <= Length(S)) and IsSeparator then
+    begin
+      while (I <= Length(S)) and IsSeparator and (S[I] <> ',') do
+        Inc(I);
+      Value := NumberOf(ReadWord);
+    end;
+    if (Key = 'left') or (Key = 'screenx') then
+      Result.X := Value
+    else if (Key = 'top') or (Key = 'screeny') then
+      Result.Y := Value
+    else if (Key = 'width') or (Key = 'innerwidth') then
+      Result.Width := Value
+    else if (Key = 'height') or (Key = 'innerheight') then
+      Result.Height := Value
+    else if Key = 'noopener' then
+      Result.HasOpener := Value = 0
+    else if Key = 'noreferrer' then
+      Result.HasReferrer := Value = 0;
+  end;
+  Result.HasOpener := Result.HasOpener and Result.HasReferrer;
 end;
 
 procedure OpenWindow(C: TCall);
+const
+  { of a small window: the least that it can have }
+  kLeast = 100;
 var
-  W: TDOMWindow;
+  W, Asks: TDOMWindow;
   F: TFrame;
   Url: TGURL;
-  Address, Target, Features: UnicodeString;
+  Address, Target, Lower: UnicodeString;
+  Features: TFeatures;
+  Request: TFetchRequest;
   IsNew: Boolean;
 begin
-  W := WindowOfRealm(C.Realm);
+  W := This_(C);
+  Asks := WindowOfRealm(CallerRealm);
   Address := '';
   Target := '_blank';
-  Features := '';
+  Features := ParseFeatures('');
   if C.Has(0) then
     Address := C.Text(0);
   if C.Has(1) then
     Target := C.Text(1);
   if C.Has(2) then
-    Features := C.Text(2);
+    Features := ParseFeatures(C.Text(2));
   C.ReturnNull;
-  if W.Frame = nil then
+  if (W.Frame = nil) or (Asks = nil) or (Asks.Frame = nil) then
     Exit;
   Url := GURL(UnicodeString('about:blank'));
   if Address <> '' then
   begin
-    Url := CompleteUrl(W.Document, Address);
+    Url := CompleteUrl(Asks.Document, Address);
     if not Url.IsValid then
     begin
       C.Throw(TDOMExceptionCode.kSyntaxError, 'Unable to open a window with invalid URL ''' + Address + '''.');
@@ -675,26 +885,54 @@ begin
   end;
   if Target = '' then
     Target := '_blank';
+  Lower := ToAsciiLowerString(Target);
   F := W.Frame.FindByName(Target);
   IsNew := F = nil;
+  if IsNew and (TSandboxFlag.kPopups in W.Sandbox) then
+    Exit;
+  if not IsNew and not MayNavigate(W, F) then
+    Exit;
   if IsNew then
   begin
-    if (Target[1] = '_') then
+    ConsumeActivation(W);
+    if Target[1] = '_' then
       Target := '';
     F := NewPage(Target, W.Frame);
+    F.IsOfScript := True;
+    if Features.HasOpener then
+      CopySession(W.Frame, F);
+    if (Features.Width > 0) or (Features.Height > 0) then
+    begin
+      F.Width := WindowWidth;
+      F.Height := WindowHeight;
+      if Features.Width > 0 then
+        F.Width := Max(Features.Width, kLeast);
+      if Features.Height > 0 then
+        F.Height := Max(Features.Height, kLeast);
+    end;
+    F.ScreenX := Features.X;
+    F.ScreenY := Features.Y;
   end;
   if (Address <> '') and not (IsNew and Url.IsAboutBlank) then
-    F.Navigate(Url, TNavigationKind.kPush, W)
+  begin
+    Request := TFetchRequest.Get(Url);
+    if not Features.HasReferrer then
+      Request.ReferrerPolicy := 'no-referrer';
+    F.Navigate(Request, TNavigationKind.kPush, Asks);
+  end
   else if IsNew then
     F.Window.IsInitial := True;
-  if HasFeature(Features, 'noopener') or HasFeature(Features, 'noreferrer') then
+  if (Lower <> '_top') and (Lower <> '_parent') and (Lower <> '_self') then
   begin
-    if IsNew then
-      F.Opener := nil;
-    Exit;
+    if not Features.HasOpener then
+    begin
+      if IsNew then
+        F.Opener := nil;
+      Exit;
+    end;
+    if not IsNew then
+      F.Opener := W.Frame;
   end;
-  if not IsNew and (F.Parent = nil) and (F <> W.Frame) then
-    F.Opener := W.Frame;
   C.ReturnValue(F.Proxy);
 end;
 
@@ -1303,6 +1541,11 @@ begin
     C.Throw(TDOMExceptionCode.kSecurityError, 'A browsing context is required to set a domain.');
     Exit;
   end;
+  if TSandboxFlag.kDocumentDomain in Shown(C).Sandbox then
+  begin
+    C.Throw(TDOMExceptionCode.kSecurityError, 'Assignment is forbidden for sandboxed iframes.');
+    Exit;
+  end;
   Host := Wide(GURL(Shown(C).Origin).Host);
   S := C.Text(0);
   if (S = '') or ((S <> Host) and (Copy(Host, Length(Host) - Length(S), MaxInt) <> '.' + S)) then
@@ -1336,9 +1579,22 @@ begin
     C.ReturnText('visible');
 end;
 
+{ a page of no origin has none }
+procedure NoCookies(C: TCall);
+var
+  Why: UnicodeString;
+begin
+  Why := 'Access is denied for this document.';
+  if TSandboxFlag.kOrigin in Shown(C).Sandbox then
+    Why := 'The document is sandboxed and lacks the ''allow-same-origin'' flag.';
+  C.Throw(TDOMExceptionCode.kSecurityError, Why);
+end;
+
 procedure GetCookie(C: TCall);
 begin
-  if Shown(C) <> nil then
+  if (Shown(C) <> nil) and Shown(C).IsNobodys then
+    NoCookies(C)
+  else if Shown(C) <> nil then
     C.ReturnText(UTF8Decode(CookiesFor(GURL(TDocument(C.This).Url), True)))
   else
     C.ReturnText('');
@@ -1346,7 +1602,9 @@ end;
 
 procedure SetCookie(C: TCall);
 begin
-  if Shown(C) <> nil then
+  if (Shown(C) <> nil) and Shown(C).IsNobodys then
+    NoCookies(C)
+  else if Shown(C) <> nil then
     TakeCookie(GURL(TDocument(C.This).Url), UTF8Encode(C.Text(0)), True);
 end;
 
@@ -1364,6 +1622,13 @@ begin
   end;
 end;
 
+function IsBanned(C: TCall; Document: TDocument; const Name: UnicodeString): Boolean;
+begin
+  Result := Document.WriteBans > 0;
+  if Result then
+    C.Throw(TDOMExceptionCode.kInvalidStateError, 'Custom Element constructor should not use ' + Name + '().');
+end;
+
 { nil if it threw, or if nothing happens }
 procedure DoOpen(C: TCall; Document: TDocument);
 var
@@ -1374,6 +1639,8 @@ begin
     C.Throw(TDOMExceptionCode.kInvalidStateError, 'Only HTML documents support open().');
     Exit;
   end;
+  if IsBanned(C, Document, 'open') then
+    Exit;
   W := WindowOf(Document);
   if (W <> nil) and (W.Document <> Document) then
     W := nil;
@@ -1423,6 +1690,8 @@ begin
     C.Throw(TDOMExceptionCode.kInvalidStateError, 'Only HTML documents support write().');
     Exit;
   end;
+  if IsBanned(C, Document, 'write') then
+    Exit;
   W := WindowOf(Document);
   if (W = nil) or (W.Document <> Document) or W.IsUnloading then
     Exit;
@@ -1458,6 +1727,8 @@ begin
     C.Throw(TDOMExceptionCode.kInvalidStateError, 'Only HTML documents support close().');
     Exit;
   end;
+  if IsBanned(C, TDocument(C.This), 'close') then
+    Exit;
   W := Shown(C);
   if (W = nil) or (W.Parser = nil) or not W.Parser.IsOfScript or (W.Parser.Level > 0) then
     Exit;
@@ -1500,14 +1771,18 @@ begin
   Getter(WindowOrWorkerGlobalScope_performance, GetPerformance);
   Getter(Window_innerWidth, GetWidth);
   Getter(Window_innerHeight, GetHeight);
-  Getter(Window_outerWidth, GetWidth);
-  Getter(Window_outerHeight, GetHeight);
-  Getter(Window_screenX, GetZero);
-  Getter(Window_screenY, GetZero);
-  Getter(Window_screenLeft, GetZero);
-  Getter(Window_screenTop, GetZero);
+  Getter(Window_outerWidth, GetOuter);
+  Getter(Window_outerHeight, GetOuter);
+  Getter(Window_screenX, GetOuter);
+  Getter(Window_screenY, GetOuter);
+  Getter(Window_screenLeft, GetOuter);
+  Getter(Window_screenTop, GetOuter);
   Getter(Window_devicePixelRatio, GetOne);
   Getter(Window_offscreenBuffering, GetTrue);
+  RealmOfOther := RealmOfPart;
+  IsForeign := IsOfOther;
+  DenyAccess := Deny;
+  WindowNamed := NamedFrame;
   Method(Window_alert, DoTell);
   Method(Window_confirm, DoTell);
   Method(Window_prompt, DoTell);
@@ -1533,6 +1808,7 @@ begin
   Method(Window_cancelIdleCallback, ClearTimer);
   Method(IdleDeadline_timeRemaining, IdleTime);
   Getter(IdleDeadline_didTimeout, IdleIsLate);
+  Method(AbortSignal_timeout, SignalTimeout);
   Method(WindowOrWorkerGlobalScope_setTimeout, SetTimeout_);
   Method(WindowOrWorkerGlobalScope_setInterval, SetInterval_);
   Method(WindowOrWorkerGlobalScope_clearTimeout, ClearTimer);

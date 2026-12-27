@@ -96,6 +96,7 @@ begin
   if Entry = nil then
   begin
     WriteLn(StdErr, 'an exception that nobody catches');
+    Dump_Stack(StdErr, Get_Frame);
     Halt(133);
   end;
   CaughtException := V;

@@ -16,7 +16,7 @@
   - A group of scroll markers does not get its containment yet. }
 unit blink.style_adjuster;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

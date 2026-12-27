@@ -14,7 +14,7 @@
     can also use it in a case. }
 unit blink.qualified_name;
 
-{$mode delphi}{$H+}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}
 
 interface
 

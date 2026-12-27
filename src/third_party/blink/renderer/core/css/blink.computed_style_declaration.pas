@@ -7,7 +7,7 @@
   - The tracks of a grid are as they were written, not as they came out. }
 unit blink.computed_style_declaration;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

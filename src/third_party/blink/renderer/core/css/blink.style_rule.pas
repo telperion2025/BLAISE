@@ -16,7 +16,7 @@
     Nothing can be changed yet, as there are no scripts. }
 unit blink.style_rule;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

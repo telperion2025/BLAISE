@@ -7,7 +7,7 @@
   licence, see LICENSE. }
 unit blink.css_syntax_definition;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

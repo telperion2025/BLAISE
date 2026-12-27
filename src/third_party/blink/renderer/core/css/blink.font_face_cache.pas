@@ -9,7 +9,7 @@
   - Answers are not kept, as each TFontFallbackList asks only once. }
 unit blink.font_face_cache;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

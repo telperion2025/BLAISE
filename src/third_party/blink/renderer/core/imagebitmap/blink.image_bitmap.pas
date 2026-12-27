@@ -4,7 +4,7 @@
   What is different here: how one is made is in blink.image_bitmap_factories. }
 unit blink.image_bitmap;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

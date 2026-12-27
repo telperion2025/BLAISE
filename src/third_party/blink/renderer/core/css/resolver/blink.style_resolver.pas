@@ -16,7 +16,7 @@
     @position-try. }
 unit blink.style_resolver;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

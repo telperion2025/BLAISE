@@ -4,7 +4,7 @@
   What is different here: the canvas in the page that it draws for looks at it when it is needed. }
 unit blink.offscreen_canvas;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

@@ -10,7 +10,7 @@
   - What a link says to load before it is needed is loaded, but not kept. }
 unit blink.html_style_elements;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

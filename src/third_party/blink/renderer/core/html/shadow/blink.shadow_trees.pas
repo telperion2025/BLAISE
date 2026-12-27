@@ -17,7 +17,7 @@
   - The words are those of English as it is spoken in the United States. }
 unit blink.shadow_trees;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

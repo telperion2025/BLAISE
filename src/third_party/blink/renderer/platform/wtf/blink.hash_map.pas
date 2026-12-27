@@ -14,7 +14,7 @@
     keys with strings in them do not work, but TAtomicString does. }
 unit blink.hash_map;
 
-{$mode delphi}{$H+}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}
 
 interface
 

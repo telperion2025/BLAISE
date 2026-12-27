@@ -5,7 +5,7 @@
   licence, see LICENSE. }
 unit blink.ua_counter_style_map;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

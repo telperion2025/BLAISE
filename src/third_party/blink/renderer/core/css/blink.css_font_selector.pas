@@ -9,7 +9,7 @@
   - @font-palette-values and @font-feature-values do not count yet. }
 unit blink.css_font_selector;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

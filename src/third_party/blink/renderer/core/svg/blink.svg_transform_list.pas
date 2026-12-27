@@ -8,7 +8,7 @@
   - There is no list of objects for scripts: the text becomes the value of the property transform at once. }
 unit blink.svg_transform_list;
 
-{$mode delphi}{$H+}{$scopedenums on}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$excessprecision off}{$pointermath on}
 
 interface
 

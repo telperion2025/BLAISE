@@ -10,7 +10,7 @@
   - Only what attributes of the style and of controls need. }
 unit blink.html_parser_idioms;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

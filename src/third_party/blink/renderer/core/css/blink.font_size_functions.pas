@@ -7,7 +7,7 @@
   - The sizes of the words of font-size are in blink.style_resolver_state. }
 unit blink.font_size_functions;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

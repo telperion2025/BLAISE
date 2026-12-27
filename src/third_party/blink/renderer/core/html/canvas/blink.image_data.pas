@@ -4,7 +4,7 @@
   Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit blink.image_data;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

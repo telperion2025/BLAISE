@@ -8,7 +8,7 @@
   - navigation() is not there: it is off in Chromium 150. }
 unit blink.css_if_parser;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

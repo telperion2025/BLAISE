@@ -12,15 +12,15 @@ unit blink.modulator;
 interface
 
 uses
-  v8.objects, blink.local_frame;
+  v8.objects, blink.fetcher, blink.local_frame;
 
 { a module with all that it imports. 0 if something of that cannot be had. IsBroken: an error in the text of one of
   them, which Error is, and which is to be told in place of running it }
-function FetchModuleGraph(Window: TDOMWindow; const Url: UnicodeString; out IsBroken: Boolean;
+function FetchModuleGraph(Window: TDOMWindow; const Request: TFetchRequest; out IsBroken: Boolean;
   out Error: TTagged): TTagged;
-{ the same for the text of an element }
-function InlineModule(Window: TDOMWindow; const Text, Url: UnicodeString; out IsBroken: Boolean;
-  out Error: TTagged): TTagged;
+{ the same for the text of an element. Request: how it asks for the others }
+function InlineModule(Window: TDOMWindow; const Text, Url: UnicodeString; const Request: TFetchRequest;
+  out IsBroken: Boolean; out Error: TTagged): TTagged;
 { it tells the page what goes wrong }
 procedure RunModule(Window: TDOMWindow; Module: TTagged);
 procedure AddImportMap(Window: TDOMWindow; const Text, BaseUrl: UnicodeString);
@@ -29,13 +29,14 @@ procedure InitializeModulator;
 implementation
 
 uses
-  url.gurl, base.strings.string_view, v8.contexts, v8.dictionary, v8.isolate, v8.js_objects, v8.messages,
-  v8.builtins_json, v8.object_, v8.promise, v8.roots, v8.source_text_module, v8.string_, blink.heap,
-  blink.fetcher, blink.text_resource_decoder, blink.script_wrappable, blink.v8_binding, blink.reflection,
+  url.gurl, base.containers.span, base.strings.string_view, v8.contexts, v8.dictionary, v8.isolate, v8.js_objects,
+  v8.messages, v8.builtins, v8.builtins_json, v8.install, v8.object_, v8.promise, v8.roots, v8.source_text_module,
+  v8.string_, blink.css_style_sheet, blink.event_loop, blink.heap, blink.idl,
+  blink.script_wrappable, blink.style_rule, blink.text_encoding, blink.v8_binding, blink.reflection,
   blink.script_controller;
 
 type
-  TModuleType = (kJavaScript, kJSON, kText, kInvalid);
+  TModuleType = (kJavaScript, kJSON, kText, kCSS, kInvalid);
 
   TMapping = record
     Name: UnicodeString;
@@ -56,7 +57,7 @@ type
   end;
 
 var
-  ImportReaction, SettleReaction, RunReaction: LongInt;
+  ImportReaction, SettleReaction, RunReaction, ResolveId: LongInt;
 
 { --- names --- }
 
@@ -162,6 +163,8 @@ begin
       Result := TModuleType.kJSON
     else if StringEquals(FixedArray(Attributes).Items[I + 1], AsciiString('text')) then
       Result := TModuleType.kText
+    else if StringEquals(FixedArray(Attributes).Items[I + 1], AsciiString('css')) then
+      Result := TModuleType.kCSS
     else
       Exit(TModuleType.kInvalid);
     Inc(I, 2);
@@ -196,10 +199,17 @@ type
   TGraph = record
     Window: TDOMWindow;
     IsBroken, IsMissing: Boolean;
+    { the first one }
     Error: TTagged;
+    { how they are asked for }
+    Request: TFetchRequest;
+    { those that were there before and that it went through }
+    Seen: array of TTagged;
   end;
 
-procedure FetchOthers(var Graph: TGraph; Module: TTagged; const Url: UnicodeString); forward;
+{ Url and Policy are those of the module }
+procedure FetchOthers(var Graph: TGraph; Module: TTagged; const Url: UnicodeString; const Policy: RawByteString);
+  forward;
 
 procedure Break_(var Graph: TGraph; Error: TTagged);
 begin
@@ -209,38 +219,132 @@ begin
   Graph.Error := Error;
 end;
 
-{ makes one of a text. 0 if that is wrong }
-function MakeModule(var Graph: TGraph; const Text, Url: UnicodeString; Kind: TModuleType): TTagged;
+{ all of them have to be of a type }
+procedure CheckAttributes(Module: TTagged);
+var
+  I, J: LongInt;
+  Attributes: PFixedArray;
+begin
+  for I := 0 to ModuleRequests(Module).Length - 1 do
+  begin
+    Attributes := FixedArray(FixedArray(ModuleRequests(Module).Items[I]).Items[2]);
+    for J := 0 to Attributes.Length div 2 - 1 do
+      if not StringEquals(Attributes.Items[2 * J], Str[sType]) then
+        Throw(NewSyntaxError('Invalid attribute key "' + ToUnicodeString(Attributes.Items[2 * J]) + '".'));
+  end;
+end;
+
+{ '' if it has none: Error is then why }
+function RequestOfModule(const Graph: TGraph; Module: TTagged; Index: LongInt; const Url: UnicodeString;
+  out Kind: TModuleType; out Error: UnicodeString): UnicodeString;
+var
+  Request: PFixedArray;
+begin
+  Request := FixedArray(ModuleRequests(Module).Items[Index]);
+  Kind := TypeFromAttributes(Request.Items[2]);
+  Result := ResolveName(Graph.Window, ToUnicodeString(Request.Items[0]), Url, Error);
+  if Kind = TModuleType.kInvalid then
+  begin
+    Result := '';
+    Error := '"' + ToUnicodeString(Request.Items[0]) + '" is not a valid module type.';
+  end;
+end;
+
+{ makes one of a text. False if that is wrong, or if one of those that it names has no address or no type }
+function MakeModule(var Graph: TGraph; const Text, Url: UnicodeString; Kind: TModuleType; out Module: TTagged): Boolean;
 var
   Made: TTagged;
+
+  procedure MakeScript;
+  var
+    I: LongInt;
+    Other: TModuleType;
+    Why: UnicodeString;
+  begin
+    Made := NewSourceTextModule(NewText(Text), NewText(Url));
+    CheckAttributes(Made);
+    for I := 0 to ModuleRequests(Made).Length - 1 do
+      if RequestOfModule(Graph, Made, I, Url, Other, Why) = '' then
+        Throw(NewTypeError(Why));
+  end;
+
+  procedure MakeStyleSheet;
+  var
+    Sheet: TCSSStyleSheet;
+  begin
+    Sheet := TCSSStyleSheet.Create(TStyleSheetContents.Create(NewSheetContext(Graph.Window.Document, GURL(Url))), nil);
+    Sheet.ConstructorDocument := Graph.Window.Document;
+    Sheet.ReplaceText(Text);
+    Made := NewSyntheticModule(NewText(Url), Graph.Window.Realm.Wrap(Sheet));
+  end;
 
   procedure Run;
   begin
     case Kind of
       TModuleType.kJSON: Made := NewSyntheticModule(NewText(Url), ParseJSON(NewText(Text)));
       TModuleType.kText: Made := NewSyntheticModule(NewText(Url), NewText(Text));
+      TModuleType.kCSS: MakeStyleSheet;
     else
-      Made := NewSourceTextModule(NewText(Text), NewText(Url));
+      MakeScript;
     end;
   end;
 
 begin
   Made := 0;
-  if not TryRun(Run) then
-  begin
-    Break_(Graph, CaughtException);
-    Exit(0);
-  end;
-  Result := Made;
+  Result := TryRun(Run);
+  Module := Made;
 end;
 
-procedure FetchOne(var Graph: TGraph; const Url: UnicodeString; Kind: TModuleType);
+{ one that was got before may need others that were not there then }
+procedure FetchAgain(var Graph: TGraph; Module: TTagged);
+var
+  Other: TTagged;
+begin
+  if not (ModuleOf(Module).Status in [TModuleStatus.kUnlinked]) then
+    Exit;
+  for Other in Graph.Seen do
+    if Other = Module then
+      Exit;
+  Insert(Module, Graph.Seen, Length(Graph.Seen));
+  FetchOthers(Graph, Module, ToUnicodeString(ModuleOf(Module).Name), Graph.Request.ReferrerPolicy);
+end;
+
+{ application/json, text/json and all that ends in +json }
+function IsJSONMimeType(const S: RawByteString): Boolean;
+var
+  I, Slash: LongInt;
+begin
+  if (S = 'application/json') or (S = 'text/json') then
+    Exit(True);
+  Slash := Pos('/', S);
+  Result := (Slash > 1) and (Length(S) >= Slash + 5) and (Copy(S, Length(S) - 4, 5) = '+json');
+  for I := 1 to Length(S) do
+    Result := Result and ((I = Slash) or (S[I] in ['0'..'9', 'A'..'Z', 'a'..'z', '!', '#', '$', '%', '&', '''', '*',
+      '+', '-', '.', '^', '_', '`', '|', '~']));
+end;
+
+{ they are always in UTF-8, whatever the server says }
+function TextOfModule(const Answer: TFetched): UnicodeString;
+begin
+  Result := Utf8Encoding.Decode(AsByteSpan(Answer.Body));
+  if (Result <> '') and (Result[1] = #$FEFF) then
+    Delete(Result, 1, 1);
+end;
+
+{ Request has the address and who asks }
+procedure FetchOne(var Graph: TGraph; Request: TFetchRequest; Kind: TModuleType);
 var
   Answer: TFetched;
-  Module: TTagged;
+  Module, Error: TTagged;
+  Url: UnicodeString;
+  Policy: RawByteString;
   IsRight: Boolean;
 begin
+  Url := UrlText(Request.Url);
   Module := FindModule(Url, Kind);
+  { workers have no style sheets }
+  if (Kind = TModuleType.kCSS) and (Graph.Window.IdlInterface <> iWindow) then
+    Module := NullValue;
   if Module = NullValue then
     Graph.IsMissing := True;
   if Module <> 0 then
@@ -248,15 +352,21 @@ begin
     { an error in its text is there once more }
     if (Module <> NullValue) and not (TypeOf(Module) in [TInstanceType.SOURCE_TEXT_MODULE,
       TInstanceType.SYNTHETIC_MODULE]) then
-      Break_(Graph, FixedArray(Module).Items[0]);
+      Break_(Graph, FixedArray(Module).Items[0])
+    else if (Module <> NullValue) and (Kind = TModuleType.kJavaScript) then
+      FetchAgain(Graph, Module);
     Exit;
   end;
-  IsRight := Fetch(GURL(Url), Answer) and Answer.IsOk;
+  case Kind of
+    TModuleType.kJSON: AddHeader(Request.Headers, 'Accept', 'application/json,*/*;q=0.5');
+    TModuleType.kCSS: AddHeader(Request.Headers, 'Accept', 'text/css,*/*;q=0.1');
+  end;
+  IsRight := Fetch(Request, Answer) and Answer.IsOk;
   if IsRight then
     case Kind of
       TModuleType.kJavaScript: IsRight := IsJavaScriptMimeType(Answer.MimeType);
-      TModuleType.kJSON: IsRight := (Answer.MimeType = 'application/json') or (Answer.MimeType = 'text/json') or
-        (Copy(Answer.MimeType, Length(Answer.MimeType) - 4, 5) = '+json');
+      TModuleType.kJSON: IsRight := IsJSONMimeType(Answer.MimeType);
+      TModuleType.kCSS: IsRight := Answer.MimeType = 'text/css';
     end;
   if not IsRight then
   begin
@@ -264,48 +374,59 @@ begin
     Graph.IsMissing := True;
     Exit;
   end;
-  Module := MakeModule(Graph, Answer.Text(TResourceContentType.kPlainText), Url, Kind);
-  if Module = 0 then
+  if not MakeModule(Graph, TextOfModule(Answer), UrlText(Answer.Url), Kind, Module) then
   begin
-    KeepModule(Url, Kind, NewArrayOf([Graph.Error]));
+    Error := CaughtException;
+    Break_(Graph, Error);
+    KeepModule(Url, Kind, NewArrayOf([Error]));
     Exit;
   end;
   KeepModule(Url, Kind, Module);
-  if Kind = TModuleType.kJavaScript then
-    FetchOthers(Graph, Module, UrlText(Answer.Url));
+  if Kind <> TModuleType.kJavaScript then
+    Exit;
+  if FindHeader(Answer.Headers, 'Referrer-Policy', Policy) then
+    Policy := TakePolicy(Policy);
+  if Policy = '' then
+    Policy := Request.ReferrerPolicy;
+  FetchOthers(Graph, Module, UrlText(Answer.Url), Policy);
 end;
 
-procedure FetchOthers(var Graph: TGraph; Module: TTagged; const Url: UnicodeString);
+procedure FetchOthers(var Graph: TGraph; Module: TTagged; const Url: UnicodeString; const Policy: RawByteString);
 var
   I: LongInt;
-  Request: TTagged;
   Kind: TModuleType;
   Name, Why: UnicodeString;
+  Request: TFetchRequest;
 begin
   for I := 0 to ModuleRequests(Module).Length - 1 do
   begin
-    Request := ModuleRequests(Module).Items[I];
-    Kind := TypeFromAttributes(FixedArray(Request).Items[2]);
-    Name := ResolveName(Graph.Window, ToUnicodeString(FixedArray(Request).Items[0]), Url, Why);
-    if Kind = TModuleType.kInvalid then
-      Break_(Graph, NewTypeError('"' + ToUnicodeString(FixedArray(Request).Items[0]) +
-        '" is not a valid module type.'))
-    else if Name = '' then
-      Break_(Graph, NewTypeError(Why))
-    else
-      FetchOne(Graph, Name, Kind);
+    Name := RequestOfModule(Graph, Module, I, Url, Kind, Why);
+    if Name = '' then
+    begin
+      Break_(Graph, NewTypeError(Why));
+      Continue;
+    end;
+    Request := Graph.Request;
+    Request.Url := GURL(Name);
+    Request.Mode := TFetchMode.kCors;
+    Request.ReferrerPolicy := Policy;
+    if GURL(Url).IsStandard then
+      Request.Referrer := GURL(Url);
+    FetchOne(Graph, Request, Kind);
   end;
 end;
 
-procedure BeginGraph(out Graph: TGraph; Window: TDOMWindow);
+procedure BeginGraph(out Graph: TGraph; Window: TDOMWindow; const Request: TFetchRequest);
 begin
   Graph.Window := Window;
   Graph.IsBroken := False;
   Graph.IsMissing := False;
   Graph.Error := UndefinedValue;
+  Graph.Seen := nil;
+  Graph.Request := Request;
 end;
 
-function FetchModuleGraph(Window: TDOMWindow; const Url: UnicodeString; out IsBroken: Boolean;
+function FetchModuleGraph(Window: TDOMWindow; const Request: TFetchRequest; out IsBroken: Boolean;
   out Error: TTagged): TTagged;
 var
   Graph: TGraph;
@@ -313,30 +434,32 @@ var
 begin
   Saved := CurrentNativeContext;
   CurrentNativeContext := Window.Realm.Context;
-  BeginGraph(Graph, Window);
-  FetchOne(Graph, Url, TModuleType.kJavaScript);
-  Result := FindModule(Url, TModuleType.kJavaScript);
+  BeginGraph(Graph, Window, Request);
+  FetchOne(Graph, Request, TModuleType.kJavaScript);
+  Result := FindModule(UrlText(Request.Url), TModuleType.kJavaScript);
   CurrentNativeContext := Saved;
-  IsBroken := Graph.IsBroken;
+  { what is not there counts for more than what is wrong }
+  IsBroken := Graph.IsBroken and not Graph.IsMissing;
   Error := Graph.Error;
   if Graph.IsMissing or (Result = NullValue) then
     Result := 0;
 end;
 
-function InlineModule(Window: TDOMWindow; const Text, Url: UnicodeString; out IsBroken: Boolean;
-  out Error: TTagged): TTagged;
+function InlineModule(Window: TDOMWindow; const Text, Url: UnicodeString; const Request: TFetchRequest;
+  out IsBroken: Boolean; out Error: TTagged): TTagged;
 var
   Graph: TGraph;
   Saved: TTagged;
 begin
   Saved := CurrentNativeContext;
   CurrentNativeContext := Window.Realm.Context;
-  BeginGraph(Graph, Window);
-  Result := MakeModule(Graph, Text, Url, TModuleType.kJavaScript);
-  if Result <> 0 then
-    FetchOthers(Graph, Result, Url);
+  BeginGraph(Graph, Window, Request);
+  if MakeModule(Graph, Text, Url, TModuleType.kJavaScript, Result) then
+    FetchOthers(Graph, Result, Url, Request.ReferrerPolicy)
+  else
+    Break_(Graph, CaughtException);
   CurrentNativeContext := Saved;
-  IsBroken := Graph.IsBroken;
+  IsBroken := Graph.IsBroken and not Graph.IsMissing;
   Error := Graph.Error;
   if Graph.IsMissing then
     Result := 0;
@@ -357,9 +480,25 @@ begin
   Result := FindModule(Name, TypeFromAttributes(Attributes));
 end;
 
+{ import.meta.resolve }
+function ResolveForScript(const A: TArguments): TTagged;
+var
+  Url, Why: UnicodeString;
+begin
+  Url := ResolveName(WindowOfModule, ToUnicodeString(ToString(A[0])), ToUnicodeString(ClosureSlot(A.Callee, 0)^), Why);
+  if Url = '' then
+    Throw(NewTypeError(Why));
+  Result := NewText(Url);
+end;
+
 procedure AddMeta(Module, Meta: TTagged);
+var
+  F: TTagged;
 begin
   PutProperty(Meta, KeyOfName(InternalizeAscii('url')), ModuleOf(Module).Name);
+  F := NewBuiltinClosure(ResolveId, InternalizeAscii('resolve'), 1, 1);
+  ClosureSlot(F, 0)^ := ModuleOf(Module).Name;
+  PutProperty(Meta, KeyOfName(InternalizeAscii('resolve')), F);
 end;
 
 procedure RunModule(Window: TDOMWindow; Module: TTagged);
@@ -371,9 +510,10 @@ procedure RunModule(Window: TDOMWindow; Module: TTagged);
   end;
 
 begin
+  HoldMicrotasks;
   if not RunInRealm(Window.Realm, Run) then
     ReportCaught(Window.Realm);
-  CheckpointIfIdle;
+  ReleaseMicrotasks;
 end;
 
 procedure ModuleHasRun(Target, Value: TTagged; IsRejected: Boolean);
@@ -384,16 +524,76 @@ end;
 
 { --- import() --- }
 
-function Import(Referrer, Specifier, Attributes: TTagged): TTagged;
+type
+  { its module and all that this needs have come }
+  TImportTask = class(TTask)
+  public
+    Window: TDOMWindow;
+    { the promise and the module, or, if IsBroken, an error }
+    Promise, Module: TTagged;
+    IsBroken: Boolean;
+    procedure Trace(Visitor: TVisitor); override;
+    procedure Run; override;
+  end;
+
+procedure RunImported(Promise, Module: TTagged);
+var
+  Answer: TTagged;
+
+  procedure Run;
+  begin
+    InstantiateModule(Module);
+    Answer := EvaluateModule(Module);
+  end;
+
 begin
-  Result := NewPromise;
-  Await(UndefinedValue, ImportReaction, NewArrayOf([Result, Referrer, Specifier, Attributes, CurrentNativeContext]));
+  if TryRun(Run) then
+    Await(Answer, SettleReaction, NewArrayOf([Promise, Module]))
+  else
+    RejectPromise(Promise, CaughtException);
 end;
 
+procedure TImportTask.Trace(Visitor: TVisitor);
+begin
+  inherited Trace(Visitor);
+  Visitor.Trace(Window);
+  Visitor.TraceValue(Promise);
+  Visitor.TraceValue(Module);
+end;
+
+procedure TImportTask.Run;
+
+  procedure Go;
+  begin
+    if IsBroken then
+      RejectPromise(Promise, Module)
+    else
+      RunImported(Promise, Module);
+  end;
+
+begin
+  if not Window.IsShown then
+    Exit;
+  RunInRealm(Window.Realm, Go);
+  CheckpointIfIdle;
+end;
+
+{ all is there already }
 procedure StartImport(Target, Value: TTagged; IsRejected: Boolean);
 var
   Data: PFixedArray;
-  Module, Promise, Saved: TTagged;
+  Saved: TTagged;
+begin
+  Data := FixedArray(Target);
+  Saved := CurrentNativeContext;
+  CurrentNativeContext := Data.Items[2];
+  RunImported(Data.Items[0], Data.Items[1]);
+  CurrentNativeContext := Saved;
+end;
+
+function Import(Referrer, Specifier, Attributes: TTagged): TTagged;
+var
+  Promise: TTagged;
 
   procedure Run;
   var
@@ -401,39 +601,62 @@ var
     Window: TDOMWindow;
     Base, Name, Why: UnicodeString;
     Graph: TGraph;
+    Request: TFetchRequest;
+    IsKnown: Boolean;
+    Before: Double;
+    Task: TImportTask;
   begin
     Window := WindowOfModule;
-    Kind := TypeFromAttributes(Data.Items[3]);
-    if Kind = TModuleType.kInvalid then
+    Kind := TypeFromAttributes(Attributes);
+    if (Kind = TModuleType.kInvalid) or (Kind = TModuleType.kCSS) and (Window.IdlInterface <> iWindow) then
       Throw(NewTypeError('The type of the module is not known.'));
     Base := '';
-    if IsString(Data.Items[1]) then
-      Base := ToUnicodeString(Data.Items[1]);
+    if IsString(Referrer) then
+      Base := ToUnicodeString(Referrer);
     if not GURL(Base).IsStandard then
       Base := UrlText(BaseUrl(Window.Document));
-    Name := ResolveName(Window, ToUnicodeString(Data.Items[2]), Base, Why);
+    Name := ResolveName(Window, ToUnicodeString(Specifier), Base, Why);
     if Name = '' then
       Throw(NewTypeError(Why));
-    BeginGraph(Graph, Window);
-    FetchOne(Graph, Name, Kind);
-    if Graph.IsBroken then
-      Throw(Graph.Error);
+    Request := TFetchRequest.Get(GURL(Name));
+    Request.Origin := RawByteString(Window.Origin);
+    Request.Referrer := PageThatAsks(Window);
+    if GURL(Base).IsStandard then
+      Request.Referrer := GURL(Base);
+    Request.ReferrerPolicy := Window.ReferrerPolicy;
+    Request.Mode := TFetchMode.kCors;
+    Request.Credentials := TFetchCredentials.kSameOrigin;
+    IsKnown := FindModule(Name, Kind) <> 0;
+    Before := SumOfDelays;
+    BeginGraph(Graph, Window, Request);
+    FetchOne(Graph, Request, Kind);
     if Graph.IsMissing then
-      Throw(NewTypeError('Failed to fetch dynamically imported module: ' + Name));
-    Module := FindModule(Name, Kind);
-    InstantiateModule(Module);
-    Promise := EvaluateModule(Module);
+      Break_(Graph, 0);
+    if Graph.IsMissing then
+      Graph.Error := NewTypeError('Failed to fetch dynamically imported module: ' + Name);
+    if IsKnown and Graph.IsBroken then
+      RejectPromise(Promise, Graph.Error)
+    else if IsKnown then
+      Await(UndefinedValue, ImportReaction, NewArrayOf([Promise, FindModule(Name, Kind), CurrentNativeContext]))
+    else
+    begin
+      Task := TImportTask.Create;
+      Task.Window := Window;
+      Task.Promise := Promise;
+      Task.IsBroken := Graph.IsBroken;
+      if Graph.IsBroken then
+        Task.Module := Graph.Error
+      else
+        Task.Module := FindModule(Name, Kind);
+      PostTask(Task, SumOfDelays - Before);
+    end;
   end;
 
 begin
-  Data := FixedArray(Target);
-  Saved := CurrentNativeContext;
-  CurrentNativeContext := Data.Items[4];
-  if TryRun(Run) then
-    Await(Promise, SettleReaction, NewArrayOf([Data.Items[0], Module]))
-  else
-    RejectPromise(Data.Items[0], CaughtException);
-  CurrentNativeContext := Saved;
+  Promise := NewPromise;
+  if not TryRun(Run) then
+    RejectPromise(Promise, CaughtException);
+  Result := Promise;
 end;
 
 procedure SettleImport(Target, Value: TTagged; IsRejected: Boolean);
@@ -559,6 +782,7 @@ begin
   ImportReaction := RegisterReaction(StartImport);
   SettleReaction := RegisterReaction(SettleImport);
   RunReaction := RegisterReaction(ModuleHasRun);
+  ResolveId := RegisterBuiltin(ResolveForScript);
   ResolveModule := Resolve;
   ImportModuleDynamically := Import;
   InitializeImportMeta := AddMeta;

@@ -11,7 +11,7 @@
   - Only longhands and properties that the page made. }
 unit blink.computed_style_text;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 
@@ -350,7 +350,8 @@ begin
     P.kMaskPosition: Exit(PositionOf(Style, P.kWebkitMaskPositionX, P.kWebkitMaskPositionY));
     P.kTextDecoration: Exit(TextDecorationOf(Style));
     P.kFontVariant: Exit(FontVariantOf(Style));
-    P.kWebkitMaskBoxImage: Exit(WithColors(Style, ImageOf(Style, P.kWebkitMaskBoxImageSource, P.kWebkitMaskBoxImageSlice,
+    P.kWebkitMaskBoxImage: Exit(WithColors(Style, ImageOf(Style, P.kWebkitMaskBoxImageSource,
+      P.kWebkitMaskBoxImageSlice,
       P.kWebkitMaskBoxImageWidth, P.kWebkitMaskBoxImageOutset, P.kWebkitMaskBoxImageRepeat)));
     P.kDisplay: Exit(DisplayValue(Style.Display));
     P.kBackgroundColor, P.kBorderTopColor, P.kBorderRightColor, P.kBorderBottomColor, P.kBorderLeftColor,
@@ -381,7 +382,8 @@ begin
     P.kWebkitRubyPosition: if Style.RubyPosition = Kw.kOver then Exit(Word(Kw.kBefore)) else Exit(Word(Kw.kAfter));
     P.kWebkitTextCombine: if Style.TextCombineUpright = Kw.kAll then Exit(Word(Kw.kHorizontal))
       else Exit(Word(Style.TextCombineUpright));
-    P.kWebkitBorderImage: Exit(WithColors(Style, ImageOf(Style, P.kBorderImageSource, P.kBorderImageSlice, P.kBorderImageWidth,
+    P.kWebkitBorderImage: Exit(WithColors(Style, ImageOf(Style, P.kBorderImageSource, P.kBorderImageSlice,
+      P.kBorderImageWidth,
       P.kBorderImageOutset, P.kBorderImageRepeat)));
     P.kFloat: if Style.HasOutOfFlowPosition then Exit(Word(Kw.kNone));
     P.kOutlineStyle: if Style.OutlineStyleIsAuto then Exit(Word(Kw.kAuto));

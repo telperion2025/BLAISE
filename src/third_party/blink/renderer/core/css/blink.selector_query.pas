@@ -4,7 +4,7 @@
   What is different here: only a single class, name or id is searched in a faster way. }
 unit blink.selector_query;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

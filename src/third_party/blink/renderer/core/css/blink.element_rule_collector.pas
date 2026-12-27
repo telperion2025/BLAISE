@@ -14,7 +14,7 @@
   - What the style depends on is not noted. }
 unit blink.element_rule_collector;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

@@ -6,7 +6,7 @@
   the viewport, client hints and content security policies. }
 unit blink.html_meta_element;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

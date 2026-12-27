@@ -5,7 +5,7 @@
   - What is drawn is drawn at once, always by the processor, with eight bits for each channel and in sRGB. }
 unit blink.canvas_rendering_context_host;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

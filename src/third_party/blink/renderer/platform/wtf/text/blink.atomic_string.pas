@@ -14,7 +14,7 @@
     apart, as the value of an attribute, has another way of saying "none". }
 unit blink.atomic_string;
 
-{$mode delphi}{$H+}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}
 
 interface
 

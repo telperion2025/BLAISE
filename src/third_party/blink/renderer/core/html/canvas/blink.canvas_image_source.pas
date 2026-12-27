@@ -6,7 +6,7 @@
   What is different here: videos have no pictures. }
 unit blink.canvas_image_source;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

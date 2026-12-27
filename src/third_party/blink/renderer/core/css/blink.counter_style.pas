@@ -8,7 +8,7 @@
   and never change after that. speak-as is not there: nothing speaks yet. }
 unit blink.counter_style;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

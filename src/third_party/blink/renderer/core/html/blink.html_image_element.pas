@@ -6,7 +6,7 @@
   origin allows it to be read is not asked. }
 unit blink.html_image_element;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 
@@ -30,6 +30,8 @@ type
     FListedBy: TDOMWindow;
     { it was asked for, and is not there }
     FIsPending: Boolean;
+    { it waits until it is nearly seen; and it did so once }
+    FIsLazy, FWasLazy: Boolean;
     { counts the changes, so that a task knows that it comes too late }
     FRun: LongInt;
     { of decode, until the picture is there }
@@ -42,6 +44,8 @@ type
     procedure Settle(IsThere: Boolean);
     procedure PostLoad(const Address: TGURL; Density: Single; IsThere, IsKnown: Boolean);
     procedure Update;
+    function IsToBeLazy: Boolean;
+    procedure LazyBegins;
   protected
     procedure AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean); override;
     procedure InsertedInto(InsertionPoint: TContainerNode); override;
@@ -59,6 +63,8 @@ type
     { nil if there are none. Of a drawing, as large as it says itself }
     function Pixels: ISkImage;
     property Resource: TImageResource read FResource;
+    { where it is from }
+    property CurrentUrl: TGURL read FUrl;
   end;
 
   { says where the pictures beside it may come from }
@@ -74,6 +80,10 @@ type
 { nil if it cannot be drawn. Of a drawing without a size of its own, as large as Width and Height }
 function PixelsOfResource(Resource: TImageResource; Width, Height: Single): ISkImage;
 
+var
+  { a source has come into or gone out of an element that is no picture }
+  OnSourceMoved: procedure(Parent, Source: TElement; IsAdded: Boolean);
+
 procedure RegisterImageElements;
 
 implementation
@@ -82,6 +92,7 @@ uses
   gfx.geometry, v8.builtins, v8.install, v8.isolate, v8.js_objects, v8.objects, v8.promise, v8.roots,
   skia.blend_mode, skia.canvas, skia.pixmap, cc.paint_image, cc.paint_op_buffer, blink.embedded_content,
   blink.event_loop, blink.fetcher, blink.html_parser_idioms, blink.html_srcset_parser, blink.idl, blink.image,
+  blink.intersection_observer,
   blink.layout_object, blink.layout_result, blink.page_layout, blink.reflection,
   blink.script_wrappable, blink.string_functions, blink.style_engine;
 
@@ -101,6 +112,8 @@ type
     Density: Single;
     { there is an address; and the picture is there already }
     IsThere, IsKnown: Boolean;
+    { the window waits for it }
+    IsBlocking: Boolean;
     procedure Trace(Visitor: TVisitor); override;
     procedure Run; override;
   end;
@@ -109,6 +122,8 @@ var
   { those that the next microtask looks at }
   Listed: TPersistent<TImages>;
   UpdateId: LongInt;
+  { what is shown of those that are not there yet }
+  NotYet: TPersistent<TImageResource>;
 
 procedure TImages.Trace(Visitor: TVisitor);
 var
@@ -156,7 +171,8 @@ begin
     else
       Image.Fire('error');
   end;
-  Window.RemoveBlocker;
+  if IsBlocking then
+    Window.RemoveBlocker;
 end;
 
 function UpdateTask(const Args: TArguments): TTagged;
@@ -224,7 +240,9 @@ begin
   Task.Density := Density;
   Task.IsThere := IsThere;
   Task.IsKnown := IsKnown;
-  Task.Window.AddBlocker;
+  Task.IsBlocking := not FWasLazy;
+  if Task.IsBlocking then
+    Task.Window.AddBlocker;
   PostTask(Task);
 end;
 
@@ -241,6 +259,9 @@ begin
   if (W = nil) or not W.IsShown then
     Exit;
   Inc(FRun);
+  Inc(DOMVersion);
+  FIsLazy := False;
+  FWasLazy := False;
   Settle(False);
   IsThere := FindUrl(Address, Density, IsAsked);
   if IsThere and not HasAttribute(kSrcsetAttr) and not IsPicture(ParentNode) then
@@ -294,8 +315,38 @@ begin
   if IsThere and not FIsPending then
     { it was there already, and a task will say so }
     Exit;
+  if IsThere and IsToBeLazy then
+  begin
+    FIsLazy := True;
+    FResource := nil;
+    if IsConnected then
+      WatchLazily(Self, LazyBegins);
+    Exit;
+  end;
   if IsThere or IsAsked then
     PostLoad(Address, Density, IsThere, False);
+end;
+
+function THTMLImageElement.IsToBeLazy: Boolean;
+begin
+  Result := EqualIgnoringAsciiCase(GetAttribute(kLoadingAttr).Text, 'lazy') and WindowOf(Self).MayRunScripts;
+end;
+
+procedure THTMLImageElement.LazyBegins;
+var
+  Address: TGURL;
+  Density: Single;
+  IsThere, IsAsked: Boolean;
+begin
+  if not FIsLazy then
+    Exit;
+  FIsLazy := False;
+  FWasLazy := True;
+  StopWatching(Self);
+  if WindowOf(Self) = nil then
+    Exit;
+  IsThere := FindUrl(Address, Density, IsAsked);
+  PostLoad(Address, Density, IsThere, False);
 end;
 
 procedure THTMLImageElement.Settle(IsThere: Boolean);
@@ -303,6 +354,8 @@ var
   I: LongInt;
 begin
   FIsPending := False;
+  { it has another size }
+  Inc(DOMVersion);
   for I := 0 to High(FPromises) do
     if IsThere then
       FulfillPromise(FPromises[I].Value, UndefinedValue)
@@ -315,20 +368,27 @@ end;
 procedure THTMLImageElement.AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean);
 begin
   inherited AttributeChanged(Name, Value, IsNull);
-  if (Name = kSrcAttr) or (Name = kSrcsetAttr) or (Name = kSizesAttr) or (Name = kCrossoriginAttr) then
-    Reconsider;
+  if (Name = kSrcAttr) or (Name = kSrcsetAttr) or (Name = kSizesAttr) or (Name = kCrossoriginAttr) or
+    (Name = kReferrerpolicyAttr) and FIsLazy then
+    Reconsider
+  else if (Name = kLoadingAttr) and FIsLazy and not IsToBeLazy then
+    LazyBegins;
 end;
 
 procedure THTMLImageElement.InsertedInto(InsertionPoint: TContainerNode);
 begin
   inherited InsertedInto(InsertionPoint);
   if (InsertionPoint = ParentNode) and IsPicture(ParentNode) then
-    Reconsider;
+    Reconsider
+  else if FIsLazy and IsConnected then
+    WatchLazily(Self, LazyBegins);
 end;
 
 procedure THTMLImageElement.RemovedFrom(InsertionPoint: TContainerNode);
 begin
   inherited RemovedFrom(InsertionPoint);
+  if FIsLazy then
+    StopWatching(Self);
   if IsPicture(InsertionPoint) and (ParentNode = nil) then
     Reconsider;
 end;
@@ -454,15 +514,42 @@ end;
 procedure THTMLSourceElement.InsertedInto(InsertionPoint: TContainerNode);
 begin
   inherited InsertedInto(InsertionPoint);
-  if InsertionPoint = ParentNode then
-    Tell(ParentNode);
+  if InsertionPoint <> ParentNode then
+    Exit;
+  Tell(ParentNode);
+  if (ParentNode is TElement) and Assigned(OnSourceMoved) then
+    OnSourceMoved(TElement(ParentNode), Self, True);
 end;
 
 procedure THTMLSourceElement.RemovedFrom(InsertionPoint: TContainerNode);
 begin
   inherited RemovedFrom(InsertionPoint);
-  if ParentNode = nil then
-    Tell(InsertionPoint);
+  if ParentNode <> nil then
+    Exit;
+  Tell(InsertionPoint);
+  if (InsertionPoint is TElement) and Assigned(OnSourceMoved) then
+    OnSourceMoved(TElement(InsertionPoint), Self, False);
+end;
+
+{ what a page shows of an image }
+function ImageForLayout(Element: TElement; out Density: Single): TImageResource;
+var
+  Image: THTMLImageElement;
+begin
+  Result := nil;
+  Density := 1;
+  if not (Element is THTMLImageElement) then
+    Exit;
+  Image := THTMLImageElement(Element);
+  Result := Image.FResource;
+  if (Result <> nil) and (Image.FDensity > 0) then
+    Density := Image.FDensity;
+  if (Result = nil) and (Image.FIsPending or Image.FIsListed) then
+  begin
+    if NotYet.Obj = nil then
+      NotYet.Obj := TImageResource.CreateEmpty;
+    Result := NotYet.Obj;
+  end;
 end;
 
 { --- for scripts --- }
@@ -626,6 +713,7 @@ procedure RegisterImageElements;
 begin
   HTMLElementClasses[kImgTag] := THTMLImageElement;
   HTMLElementClasses[kSourceTag] := THTMLSourceElement;
+  LiveImageOf := ImageForLayout;
   Method(HTMLImageElement_factory, NewImage);
   Attribute(HTMLImageElement_width, GetWidth, SetWidth);
   Attribute(HTMLImageElement_height, GetHeight, SetHeight);

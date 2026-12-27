@@ -12,7 +12,7 @@
     experiments, and are left out. }
 unit blink.css_parsing_utils_text;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

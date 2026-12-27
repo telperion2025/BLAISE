@@ -9,7 +9,7 @@
   What is different here: what is on top goes from there at once, without waiting for its transitions. }
 unit blink.html_dialogs;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 
@@ -45,6 +45,10 @@ type
     Groups: array of array of TCloseWatcher;
     { how many groups there may be }
     Allowed: LongInt;
+    { all dialogs that are open, the last one last, also those that are not on top }
+    Dialogs: array of TElement;
+    { where the pointer went down: in which dialog and popover, or nil }
+    PressedDialog, PressedPopover: TElement;
     procedure Trace(Visitor: TVisitor); override;
   end;
 
@@ -103,13 +107,16 @@ function CloseTopmost(Window: TDOMWindow): Boolean;
 { after a key or a click of somebody }
 procedure NoteUserAction(Window: TDOMWindow);
 { a click there closes the popovers and dialogs that do not want one outside }
-procedure LightDismiss(Target: TNode);
+procedure LightDismiss(Target: TNode; X, Y: Double);
+{ the pointer went down there }
+procedure RememberPress(Target: TNode; X, Y: Double);
 procedure RegisterDialogs;
 
 implementation
 
 uses
-  blink.string_functions, blink.dom_window, blink.focus_controller, blink.form_controls, blink.form_data,
+  gfx.geometry, blink.string_functions, blink.dom_window, blink.element_geometry, blink.focus_controller,
+  blink.form_controls, blink.form_data,
   blink.form_state, blink.idl, blink.reflection, v8.objects;
 
 type
@@ -209,6 +216,10 @@ begin
   inherited Trace(Visitor);
   for E in Elements do
     Visitor.Trace(E);
+  for E in Dialogs do
+    Visitor.Trace(E);
+  Visitor.Trace(PressedDialog);
+  Visitor.Trace(PressedPopover);
   for N in Autos do
     Visitor.Trace(N);
   for N in Hints do
@@ -361,6 +372,7 @@ procedure NoteUserAction(Window: TDOMWindow);
 var
   L: TTopLayer;
 begin
+  Activate(Window);
   L := TopLayerOf(Window);
   if (L <> nil) and (L.Allowed = Length(L.Groups)) then
     Inc(L.Allowed);
@@ -720,7 +732,10 @@ var
     begin
       Control := AutofocusIn(E);
       if Control <> nil then
+      begin
         Focus(Control);
+        FinishAutofocus(Control.GetDocument);
+      end;
     end;
     if RestoresFocus and E.IsPopoverShown then
       P.FocusedBefore := Before;
@@ -932,8 +947,30 @@ begin
     FWatcher.IsEnabled := ClosedBy <> 'none';
 end;
 
+{ in the list of those that are open, or not }
+procedure SetListed(D: TElement; IsOpen: Boolean);
+var
+  L: TTopLayer;
+  I: LongInt;
+begin
+  L := TopLayerOf(WindowOf(D), IsOpen);
+  if L = nil then
+    Exit;
+  for I := High(L.Dialogs) downto 0 do
+    if L.Dialogs[I] = D then
+    begin
+      if IsOpen then
+        Exit;
+      Delete(L.Dialogs, I, 1);
+    end;
+  if IsOpen then
+    Insert(D, L.Dialogs, Length(L.Dialogs));
+end;
+
 procedure THTMLDialogElement.Watch;
 begin
+  if (WindowOf(Self) <> nil) and IsConnected then
+    SetListed(Self, True);
   if (FWatcher <> nil) or (WindowOf(Self) = nil) or not IsConnected then
     Exit;
   FWatcher := NewWatcher(WindowOf(Self), Self);
@@ -942,6 +979,7 @@ end;
 
 procedure THTMLDialogElement.Unwatch;
 begin
+  SetListed(Self, False);
   if FWatcher <> nil then
     FWatcher.Destroy_;
   FWatcher := nil;
@@ -1006,6 +1044,7 @@ begin
     Focus(Control)
   else if IsModal then
     SetFocusedElement(GetDocument, nil);
+  FinishAutofocus(GetDocument);
 end;
 
 procedure THTMLDialogElement.Close(HasValue: Boolean; const Value: UnicodeString; Source: TElement);
@@ -1025,6 +1064,7 @@ begin
   end;
   WasModal := IsModal;
   RemoveAttribute(TQualifiedName(kOpenAttr));
+  SetListed(Self, False);
   IsModal := False;
   TakeFromTop(Self);
   if HasValue then
@@ -1195,17 +1235,33 @@ begin
     Dec(L.Allowed);
 end;
 
-procedure LightDismiss(Target: TNode);
+{ the open dialog that Target is in, or nil. The dark place around one that others wait for is not in it }
+function NearestDialog(Target: TNode; X, Y: Double): TElement;
 var
-  L: TTopLayer;
-  Node: TNode;
-  E, Last, ByButton: TElement;
-  I: LongInt;
+  Place: TRectF;
 begin
-  L := TopLayerOf(WindowOf(Target));
-  if L = nil then
-    Exit;
-  Last := NearestOpen(Target);
+  if (Target is THTMLDialogElement) and THTMLDialogElement(Target).IsModal then
+  begin
+    Place := BoundingClientRect(TElement(Target));
+    if (X < Place.X) or (Y < Place.Y) or (X > Place.Right) or (Y > Place.Bottom) then
+      Exit(nil);
+  end;
+  while Target <> nil do
+  begin
+    if (Target is THTMLDialogElement) and THTMLDialogElement(Target).IsOpen then
+      Exit(TElement(Target));
+    Target := FlatParent(Target);
+  end;
+  Result := nil;
+end;
+
+{ the popover that Target is in, or that a button there opens }
+function RelatedPopover(L: TTopLayer; Target: TNode): TElement;
+var
+  E, ByButton: TElement;
+  Node: TNode;
+begin
+  Result := NearestOpen(Target);
   ByButton := nil;
   Node := Target;
   while (Node <> nil) and (ByButton = nil) do
@@ -1220,20 +1276,42 @@ begin
     end;
     Node := FlatParent(Node);
   end;
-  if (Last = nil) or (ByButton <> nil) and (IndexIn(L.Autos, ByButton) > IndexIn(L.Autos, Last)) then
-    Last := ByButton;
-  HideUntil(L, Last, False, kWithEvents);
-  for I := High(L.Elements) downto 0 do
-  begin
-    if I > High(L.Elements) then
-      Continue;
-    E := L.Elements[I];
-    if not (E is THTMLDialogElement) then
-      Continue;
-    if E.ShadowIncludes(Target) or (THTMLDialogElement(E).ClosedBy <> 'any') then
-      Break;
-    THTMLDialogElement(E).RequestClose(False, '', nil);
-  end;
+  if (Result = nil) or (ByButton <> nil) and (IndexIn(L.Autos, ByButton) > IndexIn(L.Autos, Result)) then
+    Result := ByButton;
+end;
+
+procedure RememberPress(Target: TNode; X, Y: Double);
+var
+  L: TTopLayer;
+begin
+  L := TopLayerOf(WindowOf(Target));
+  if L = nil then
+    Exit;
+  L.PressedDialog := NearestDialog(Target, X, Y);
+  L.PressedPopover := RelatedPopover(L, Target);
+end;
+
+procedure LightDismiss(Target: TNode; X, Y: Double);
+var
+  L: TTopLayer;
+  Popover, Dialog, Topmost, Pressed: TElement;
+begin
+  L := TopLayerOf(WindowOf(Target));
+  if L = nil then
+    Exit;
+  Popover := RelatedPopover(L, Target);
+  Pressed := L.PressedPopover;
+  L.PressedPopover := nil;
+  if Popover = Pressed then
+    HideUntil(L, Popover, False, kWithEvents);
+  if L.Dialogs = nil then
+    Exit;
+  Dialog := NearestDialog(Target, X, Y);
+  Pressed := L.PressedDialog;
+  L.PressedDialog := nil;
+  Topmost := L.Dialogs[High(L.Dialogs)];
+  if (Dialog = Pressed) and (Dialog <> Topmost) and (THTMLDialogElement(Topmost).ClosedBy = 'any') then
+    THTMLDialogElement(Topmost).RequestClose(False, '', nil);
 end;
 
 { Node goes from the page, and with it what is on top }

@@ -13,7 +13,7 @@
     the lists of rules for lines in gaps. }
 unit blink.style_property_serializer;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

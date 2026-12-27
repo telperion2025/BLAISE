@@ -17,7 +17,7 @@
     the size. }
 unit blink.media_query;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

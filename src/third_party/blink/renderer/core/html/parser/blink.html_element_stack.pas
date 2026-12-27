@@ -11,7 +11,7 @@
     marker. A bookmark is a number, not a pointer. }
 unit blink.html_element_stack;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

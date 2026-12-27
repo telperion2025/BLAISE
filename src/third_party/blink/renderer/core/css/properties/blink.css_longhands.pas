@@ -11,7 +11,7 @@
     position-try, offset-path and d. }
 unit blink.css_longhands;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

@@ -21,7 +21,7 @@
     see blink.unified_heap, which marks both in one go. }
 unit blink.heap;
 
-{$mode delphi}{$H+}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}
 
 interface
 

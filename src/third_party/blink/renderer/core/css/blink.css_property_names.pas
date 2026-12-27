@@ -12,7 +12,7 @@
   to them. }
 unit blink.css_property_names;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

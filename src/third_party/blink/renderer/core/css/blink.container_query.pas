@@ -9,7 +9,7 @@
   - What kind of container a question needs is found when it is answered. }
 unit blink.container_query;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

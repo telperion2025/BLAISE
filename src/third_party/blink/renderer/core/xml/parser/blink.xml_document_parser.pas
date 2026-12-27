@@ -11,7 +11,7 @@
   - Entities may not grow to more than kMaxExpansion characters. }
 unit blink.xml_document_parser;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

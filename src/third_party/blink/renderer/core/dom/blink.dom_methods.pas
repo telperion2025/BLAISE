@@ -6,7 +6,7 @@
   telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. }
 unit blink.dom_methods;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 
@@ -42,9 +42,11 @@ type
   end;
 
 { how text in an element becomes nodes. nil if it threw. RunsScripts: those in it may run once they are in the page }
-function ParseFragment(C: TCall; const Text: UnicodeString; Context: TElement; RunsScripts: Boolean): TDocumentFragment;
+function ParseFragment(C: TCall; const Text: UnicodeString; Context: TElement; RunsScripts: Boolean;
+  ReadsShadowRoots: Boolean = False): TDocumentFragment;
 { Text as a page of its own, that no window shows }
-function ParsePage(Realm: TRealm; const Text, ContentType: UnicodeString): TDocument;
+function ParsePage(Realm: TRealm; const Text, ContentType: UnicodeString; ReadsShadowRoots: Boolean = False):
+  TDocument;
 { without a window. It has the same realm as Like }
 function NewDocument(Like: TDocument; Interface_: LongInt; const ContentType: UnicodeString): TDocument;
 { text, or what a trusted type has }
@@ -53,6 +55,8 @@ function TextOf(const V: TIdlValue): UnicodeString;
 function NodesOf(C: TCall; Document: TDocument): TNode;
 { a list of all elements that Test finds in the document }
 function DocumentList(C: TCall; const Part: UnicodeString; Interface_: LongInt; Test: Pointer): TScriptWrappable;
+{ nothing, if it may have a shadow tree }
+function WhyNoShadow(E: TElement): UnicodeString;
 procedure RegisterDOMMethods;
 
 var
@@ -887,7 +891,8 @@ procedure GetSystemId(C: TCall); begin C.ReturnText(TDocumentType(C.This).System
 
 { --- text that becomes nodes --- }
 
-function ParseFragment(C: TCall; const Text: UnicodeString; Context: TElement; RunsScripts: Boolean): TDocumentFragment;
+function ParseFragment(C: TCall; const Text: UnicodeString; Context: TElement; RunsScripts: Boolean;
+  ReadsShadowRoots: Boolean = False): TDocumentFragment;
 var
   Document: TDocument;
 begin
@@ -905,7 +910,7 @@ begin
     end;
   end
   else
-    ParseHTMLFragment(Text, Result, Context, Document.Window <> nil);
+    ParseHTMLFragment(Text, Result, Context, Document.Window <> nil, ReadsShadowRoots);
   if Assigned(MarkScripts) then
     MarkScripts(Result, RunsScripts);
 end;
@@ -938,7 +943,8 @@ begin
     Context := TShadowRoot(C.This).Host
   else
     Context := TElement(C.This);
-  Fragment := ParseFragment(C, TextOf(C.Args[0]^), Context, False);
+  Fragment := ParseFragment(C, TextOf(C.Args[0]^), Context, False, (C.Member.Code = Element_setHTMLUnsafe) or
+    (C.Member.Code = ShadowRoot_setHTMLUnsafe));
   if Fragment <> nil then
     InnerTarget(TNode(C.This)).ReplaceAll(Fragment);
 end;
@@ -1088,35 +1094,41 @@ begin
   C.Return(Root);
 end;
 
-procedure AttachShadow(C: TCall);
+function WhyNoShadow(E: TElement): UnicodeString;
 var
-  E: TElement;
-  Root: TShadowRoot;
   D: TCustomElementDefinition;
-  Options, Registry: PIdlValue;
-  Mode: TShadowRootMode;
 begin
-  E := TElement(C.This);
-  Options := C.Args[0];
   if not E.IsHTMLElement or not (IsValidCustomElementName(E.LocalName) or (E.HTMLTag in [THTMLTag.kArticleTag,
     THTMLTag.kAsideTag, THTMLTag.kBlockquoteTag, THTMLTag.kBodyTag, THTMLTag.kDivTag, THTMLTag.kFooterTag,
     THTMLTag.kH1Tag, THTMLTag.kH2Tag, THTMLTag.kH3Tag, THTMLTag.kH4Tag, THTMLTag.kH5Tag, THTMLTag.kH6Tag,
     THTMLTag.kHeaderTag, THTMLTag.kMainTag, THTMLTag.kNavTag, THTMLTag.kPTag, THTMLTag.kSectionTag,
     THTMLTag.kSpanTag])) then
+    Exit('This element does not support attachShadow');
+  if (IsValidCustomElementName(E.LocalName) or not E.IsValue.IsEmpty) and (RegistryOfNode(E) <> nil) then
   begin
-    C.Throw(TDOMExceptionCode.kNotSupportedError, 'This element does not support attachShadow');
+    D := RegistryOfNode(E).FindFor(E.IsValue, E.LocalName);
+    if (D <> nil) and D.DisablesShadow then
+      Exit('attachShadow() is disabled by disabledFeatures static field.');
+  end;
+  Result := '';
+end;
+
+procedure AttachShadow(C: TCall);
+var
+  E: TElement;
+  Root: TShadowRoot;
+  Why: UnicodeString;
+  Options, Registry: PIdlValue;
+  Mode: TShadowRootMode;
+begin
+  E := TElement(C.This);
+  Options := C.Args[0];
+  Why := WhyNoShadow(E);
+  if Why <> '' then
+  begin
+    C.Throw(TDOMExceptionCode.kNotSupportedError, Why);
     Exit;
   end;
-  if IsValidCustomElementName(E.LocalName) or not E.IsValue.IsEmpty then
-    if RegistryOfNode(E) <> nil then
-    begin
-      D := RegistryOfNode(E).FindFor(E.IsValue, E.LocalName);
-      if (D <> nil) and D.DisablesShadow then
-      begin
-        C.Throw(TDOMExceptionCode.kNotSupportedError, 'attachShadow() is disabled by disabledFeatures static field.');
-        Exit;
-      end;
-    end;
   Mode := kOpenMode;
   if Options.FieldText('mode') = 'closed' then
     Mode := kClosedMode;
@@ -1251,12 +1263,14 @@ begin
     Result.Realm := Like.Realm;
 end;
 
-function ParsePage(Realm: TRealm; const Text, ContentType: UnicodeString): TDocument;
+function ParsePage(Realm: TRealm; const Text, ContentType: UnicodeString; ReadsShadowRoots: Boolean = False):
+  TDocument;
 begin
   if ContentType = 'text/html' then
   begin
     Result := NewDocument(DocumentOf(Realm), iHTMLDocument, ContentType);
     Result.CompatibilityMode := kQuirksMode;
+    Result.ReadsShadowRoots := ReadsShadowRoots;
     ParseHTMLInto(Text, Result, False);
   end
   else
@@ -1770,7 +1784,12 @@ end;
 procedure NewParser(C: TCall); begin C.Return(TDOMParser.Create); end;
 procedure NewSerializer(C: TCall); begin C.Return(TXMLSerializer.Create); end;
 procedure ParseFromString(C: TCall); begin C.Return(ParsePage(C.Realm, TextOf(C.Args[0]^), C.Text(1))); end;
-procedure ParseUnsafe(C: TCall); begin C.Return(ParsePage(C.Realm, TextOf(C.Args[0]^), 'text/html')); end;
+
+procedure ParseUnsafe(C: TCall);
+begin
+  C.Return(ParsePage(C.Realm, TextOf(C.Args[0]^), 'text/html', True));
+end;
+
 procedure SerializeToString(C: TCall); begin C.ReturnText(XMLOf(TNode(C.Obj(0)), False)); end;
 
 procedure RegisterDOMMethods;

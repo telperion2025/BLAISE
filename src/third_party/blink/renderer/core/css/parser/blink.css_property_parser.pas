@@ -11,7 +11,7 @@
     those of values in blink.css_value_keywords. }
 unit blink.css_property_parser;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

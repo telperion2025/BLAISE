@@ -11,7 +11,7 @@
     given, and not measured. }
 unit blink.media_values;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

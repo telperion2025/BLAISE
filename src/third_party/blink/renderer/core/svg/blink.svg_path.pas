@@ -8,7 +8,7 @@
   - The segments are kept as they are, and not packed into a string of bytes. }
 unit blink.svg_path;
 
-{$mode delphi}{$H+}{$scopedenums on}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$excessprecision off}{$pointermath on}
 
 interface
 

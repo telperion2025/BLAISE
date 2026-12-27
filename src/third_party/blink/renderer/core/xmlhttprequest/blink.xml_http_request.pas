@@ -5,7 +5,7 @@
   What is different here: all bytes come at once, so there is one event progress. }
 unit blink.xml_http_request;
 
-{$mode delphi}{$H+}{$scopedenums on}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$modeswitch nestedprocvars}
 
 interface
 

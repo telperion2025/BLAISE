@@ -19,7 +19,7 @@
     is not noted, and there is no Bloom filter. }
 unit blink.rule_set;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

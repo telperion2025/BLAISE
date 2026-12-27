@@ -5,7 +5,7 @@
   - They are read from the value of the style whenever they are drawn. }
 unit blink.shadow;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

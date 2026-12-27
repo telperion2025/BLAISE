@@ -41,6 +41,11 @@ type
   TWindowTask = procedure(Window: TDOMWindow);
 
   { the global object of a page }
+  { what a sandbox forbids }
+  TSandboxFlag = (kNavigation, kPlugins, kOrigin, kScripts, kForms, kPopups, kPopupsStay, kTopNavigation,
+    kTopNavigationIfActive, kPointerLock, kOrientationLock, kModals, kPresentation, kDownloads, kDocumentDomain);
+  TSandbox = set of TSandboxFlag;
+
   TDOMWindow = class(TEventTarget)
   private
     FNames: array of UnicodeString;
@@ -70,6 +75,12 @@ type
     { of the origin, as it is written. 'null' if it has none }
     Origin: UnicodeString;
     Referrer: UnicodeString;
+    { what it must not do }
+    Sandbox: TSandbox;
+    { LoopTime when the person did something in it that counts for what comes next, or 0; and whether there was ever
+      something }
+    ActiveAt: Int64;
+    WasActive: Boolean;
     { how much others are told of its address: a word, or '' }
     ReferrerPolicy: RawByteString;
     { another page comes by itself, this many milliseconds after the event load. Below 0: none }
@@ -84,6 +95,7 @@ type
     function IsWindow: Boolean; override;
     function EventRealm: TRealm; override;
     function CompileHandler(Listener: TEventListener): TTagged; override;
+    procedure ListenersChanged(const EventType: UnicodeString); override;
     { what a header Refresh or <meta http-equiv=refresh> says }
     procedure Refresh(const Text: UnicodeString);
     procedure StartRefresh;
@@ -101,6 +113,9 @@ type
     function PassError(Event: TEvent): Boolean; virtual;
     { milliseconds since it began }
     function Now: Double;
+    function MayRunScripts: Boolean;
+    { its origin is that of no other }
+    function IsNobodys: Boolean;
     { P is called later, if the page is still there }
     procedure Post(P: TWindowTask; Delay: Double = 0);
     property Parts[const Name: UnicodeString]: TScriptWrappable read GetPart write SetPart;
@@ -122,7 +137,7 @@ type
   private
     FNavigation: TTask;
     procedure Commit(const Url: TGURL; const Answer: TFetched; IsFetched: Boolean; Kind: TNavigationKind;
-      const BaseUrl, Referrer: UnicodeString);
+      const BaseUrl, Referrer, NewOrigin: UnicodeString; const Before: TSandbox);
     procedure NewWindow(const Url: TGURL; IsReused: Boolean);
     procedure AddEntry(const Url: TGURL; Kind: TNavigationKind);
   public
@@ -133,11 +148,21 @@ type
     { which opened it with window.open }
     Opener: TFrame;
     Name: UnicodeString;
+    { what the pages that come into it must not do, because of its element or its opener }
+    Sandbox: TSandbox;
+    { it is only read once it is nearly seen. The page around it does not wait for it then }
+    IsLazy, IsLate: Boolean;
     { never nil }
     Window: TDOMWindow;
     { the global object that all its pages have for others }
     Proxy: TTagged;
     IsClosed: Boolean;
+    { close was called, and it goes soon }
+    IsClosing: Boolean;
+    { a script or a link has opened it, so a script may close it }
+    IsOfScript: Boolean;
+    { of a page of its own that a script has opened: how large its window is, and where. No Width: as all others }
+    Width, Height, ScreenX, ScreenY: LongInt;
     { of the topmost: where one can go back to }
     Entries: array of THistoryEntry;
     EntryIndex: LongInt;
@@ -158,6 +183,8 @@ type
     procedure SetUrl(const Url: TGURL; State: TTagged; Kind: TNavigationKind);
     { what pushState does: nobody hears of it }
     procedure SetState(const Url: TGURL; State: TTagged; Kind: TNavigationKind);
+    { the page hears that it is about to go. True if it is gone already }
+    function WarnOfEnd: Boolean;
     { it is taken out }
     procedure Detach;
     { a frame that is within the page, by its name }
@@ -186,9 +213,25 @@ var
   WindowIsMade: procedure(Window: TDOMWindow);
   { the event load of a page has been }
   PageIsLoaded: procedure(Window: TDOMWindow);
+  { of navigator, location and the like; nil if Obj is nothing like that }
+  RealmOfOther: function(Obj: TScriptWrappable): TRealm;
   { its address has another part behind # }
   FragmentChanged: procedure(Window: TDOMWindow);
+  { somebody wants to hear when its size changes }
+  ListensToSize: procedure(Window: TDOMWindow);
 
+{ what an attribute or a header sandbox takes away }
+function ParseSandbox(const Text: UnicodeString): TSandbox;
+{ of the element of a frame }
+function SandboxOf(Element: TElement): TSandbox;
+{ may this one send another page into Target? }
+function MayNavigate(Source: TDOMWindow; Target: TFrame): Boolean;
+{ the person has pressed something in the window }
+procedure Activate(Window: TDOMWindow);
+{ that was not long ago }
+function IsActive(Window: TDOMWindow): Boolean;
+{ it counts only once }
+procedure ConsumeActivation(Window: TDOMWindow);
 function NewPage(const Name: UnicodeString = ''; Opener: TFrame = nil): TFrame;
 { of its document; nil if no window shows that }
 function WindowOf(Node: TNode): TDOMWindow; inline;
@@ -233,6 +276,9 @@ type
     Kind: TNavigationKind;
     HasText: Boolean;
     Text, BaseUrl, Referrer: UnicodeString;
+    { of the page that asks, for one without an address of its own }
+    Origin: UnicodeString;
+    Sandbox: TSandbox;
     { the answer that comes later }
     IsWaiting: Boolean;
     Late: TFetched;
@@ -352,6 +398,13 @@ begin
   Result := iWindow;
 end;
 
+procedure TDOMWindow.ListenersChanged(const EventType: UnicodeString);
+begin
+  inherited ListenersChanged(EventType);
+  if (EventType = 'resize') and Assigned(ListensToSize) then
+    ListensToSize(Self);
+end;
+
 function TDOMWindow.IsWindow: Boolean;
 begin
   Result := True;
@@ -367,7 +420,7 @@ end;
 function TDOMWindow.CompileHandler(Listener: TEventListener): TTagged;
 begin
   Result := NullValue;
-  if Assigned(CompileAttribute) then
+  if Assigned(CompileAttribute) and MayRunScripts then
     Result := CompileAttribute(Self, Listener);
 end;
 
@@ -400,6 +453,16 @@ end;
 function TDOMWindow.IsShown: Boolean;
 begin
   Result := (Frame <> nil) and (Frame.Window = Self);
+end;
+
+function TDOMWindow.MayRunScripts: Boolean;
+begin
+  Result := not (TSandboxFlag.kScripts in Sandbox);
+end;
+
+function TDOMWindow.IsNobodys: Boolean;
+begin
+  Result := Origin = 'null';
 end;
 
 function TDOMWindow.PassError(Event: TEvent): Boolean;
@@ -515,7 +578,7 @@ begin
   if (F.Owner <> nil) and IsShown then
   begin
     F.Owner.Fire('load');
-    if F.Parent <> nil then
+    if (F.Parent <> nil) and not F.IsLate then
       F.Parent.Window.RemoveBlocker;
   end;
 end;
@@ -673,6 +736,9 @@ begin
   Result.Opener := Opener;
   if Opener <> nil then
   begin
+    if TSandboxFlag.kPopupsStay in Opener.Window.Sandbox then
+      Result.Sandbox := Opener.Window.Sandbox;
+    Result.Window.Sandbox := Result.Sandbox;
     Result.Window.Origin := Opener.Window.Origin;
     Result.Window.ReferrerPolicy := Opener.Window.ReferrerPolicy;
   end;
@@ -693,7 +759,11 @@ begin
   Window.Document.BaseUrl := BaseUrl;
   if Parent <> nil then
   begin
+    Sandbox := SandboxOf(Owner) + Parent.Window.Sandbox;
+    Window.Sandbox := Sandbox;
     Window.Origin := Parent.Window.Origin;
+    if TSandboxFlag.kOrigin in Sandbox then
+      Window.Origin := 'null';
     Window.ReferrerPolicy := Parent.Window.ReferrerPolicy;
   end;
   ParseHTMLInto('', Window.Document, True);
@@ -731,6 +801,152 @@ begin
   Result := Self;
   while Result.Parent <> nil do
     Result := Result.Parent;
+end;
+
+{ --- what a page may do --- }
+
+function ParseSandbox(const Text: UnicodeString): TSandbox;
+var
+  Words, W: UnicodeString;
+  I: SizeInt;
+begin
+  Result := [Low(TSandboxFlag)..High(TSandboxFlag)];
+  Words := LowerCase(Text) + ' ';
+  W := '';
+  for I := 1 to Length(Words) do
+    if not (Words[I] in [' ', #9, #10, #12, #13]) then
+      W := W + Words[I]
+    else if W <> '' then
+    begin
+      if W = 'allow-same-origin' then
+        Exclude(Result, TSandboxFlag.kOrigin)
+      else if W = 'allow-forms' then
+        Exclude(Result, TSandboxFlag.kForms)
+      else if W = 'allow-scripts' then
+        Exclude(Result, TSandboxFlag.kScripts)
+      else if W = 'allow-top-navigation' then
+        Exclude(Result, TSandboxFlag.kTopNavigation)
+      else if W = 'allow-top-navigation-by-user-activation' then
+        Exclude(Result, TSandboxFlag.kTopNavigationIfActive)
+      else if W = 'allow-popups' then
+        Exclude(Result, TSandboxFlag.kPopups)
+      else if W = 'allow-popups-to-escape-sandbox' then
+        Exclude(Result, TSandboxFlag.kPopupsStay)
+      else if W = 'allow-pointer-lock' then
+        Exclude(Result, TSandboxFlag.kPointerLock)
+      else if W = 'allow-orientation-lock' then
+        Exclude(Result, TSandboxFlag.kOrientationLock)
+      else if W = 'allow-modals' then
+        Exclude(Result, TSandboxFlag.kModals)
+      else if W = 'allow-presentation' then
+        Exclude(Result, TSandboxFlag.kPresentation)
+      else if W = 'allow-downloads' then
+        Exclude(Result, TSandboxFlag.kDownloads);
+      W := '';
+    end;
+end;
+
+function SandboxOf(Element: TElement): TSandbox;
+begin
+  Result := [];
+  if (Element <> nil) and (Element.HTMLTag = kIFrameTag) and Element.HasAttribute(TQualifiedName(kSandboxAttr)) then
+    Result := ParseSandbox(Element.GetAttribute(TQualifiedName(kSandboxAttr)).Text);
+end;
+
+{ what the directive sandbox of a policy takes away }
+function SandboxOfPolicy(Text: UnicodeString): TSandbox;
+var
+  Part: UnicodeString;
+  I: SizeInt;
+begin
+  Result := [];
+  Text := Text + ';';
+  while Text <> '' do
+  begin
+    I := Pos(';', Text);
+    Part := Trim(Copy(Text, 1, I - 1));
+    Delete(Text, 1, I);
+    if LowerCase(Copy(Part + ' ', 1, 8)) = 'sandbox ' then
+      Exit(ParseSandbox(Copy(Part, 9, Length(Part))));
+  end;
+end;
+
+function IsWithin(Frame, Outer: TFrame): Boolean;
+begin
+  while (Frame <> nil) and (Frame <> Outer) do
+    Frame := Frame.Parent;
+  Result := Frame <> nil;
+end;
+
+function MayNavigate(Source: TDOMWindow; Target: TFrame): Boolean;
+var
+  Flags: TSandbox;
+begin
+  Flags := Source.Sandbox;
+  if (Source.Frame = nil) or not (TSandboxFlag.kNavigation in Flags) or IsWithin(Target, Source.Frame) then
+    Exit(True);
+  if Target = Source.Frame.Top then
+    Exit(not (TSandboxFlag.kTopNavigation in Flags) or
+      not (TSandboxFlag.kTopNavigationIfActive in Flags) and IsActive(Source));
+  Result := (Target.Parent = nil) and (Target.Opener = Source.Frame);
+end;
+
+procedure Activate(Window: TDOMWindow);
+
+  procedure Go(W: TDOMWindow);
+  begin
+    W.ActiveAt := LoopTime + 1;
+    W.WasActive := True;
+  end;
+
+  procedure GoDown(F: TFrame);
+  var
+    Child: TFrame;
+  begin
+    for Child in F.Children do
+    begin
+      if (Child.Window.Origin = Window.Origin) and (Window.Origin <> 'null') then
+        Go(Child.Window);
+      GoDown(Child);
+    end;
+  end;
+
+var
+  F: TFrame;
+begin
+  F := Window.Frame;
+  if F = nil then
+    Exit;
+  GoDown(F);
+  while F <> nil do
+  begin
+    Go(F.Window);
+    F := F.Parent;
+  end;
+end;
+
+function IsActive(Window: TDOMWindow): Boolean;
+const
+  { µs }
+  kActiveFor = 5000000;
+begin
+  Result := (Window.ActiveAt <> 0) and (LoopTime - Window.ActiveAt < kActiveFor);
+end;
+
+procedure ConsumeActivation(Window: TDOMWindow);
+
+  procedure Go(F: TFrame);
+  var
+    Child: TFrame;
+  begin
+    F.Window.ActiveAt := 0;
+    for Child in F.Children do
+      Go(Child);
+  end;
+
+begin
+  if Window.Frame <> nil then
+    Go(Window.Frame.Top);
 end;
 
 function OriginText(const Url: TGURL): UnicodeString;
@@ -872,7 +1088,7 @@ var
   IsWaitedFor: Boolean;
 begin
   Outer := Parent;
-  IsWaitedFor := (Window.Stage < TLoadStage.kLoaded) and (FNavigation = nil);
+  IsWaitedFor := not IsLate and (Window.Stage < TLoadStage.kLoaded) and (FNavigation = nil);
   if IsClosed then
     Exit;
   Unload(Self);
@@ -926,10 +1142,11 @@ begin
 end;
 
 procedure TFrame.Commit(const Url: TGURL; const Answer: TFetched; IsFetched: Boolean; Kind: TNavigationKind;
-  const BaseUrl, Referrer: UnicodeString);
+  const BaseUrl, Referrer, NewOrigin: UnicodeString; const Before: TSandbox);
 var
   Old: TDOMWindow;
   IsReused, WasLoading: Boolean;
+  Flags: TSandbox;
   Origin: UnicodeString;
   I: LongInt;
   Policy: RawByteString;
@@ -948,19 +1165,28 @@ begin
   Old.Parser := nil;
   WasLoading := (Parent <> nil) and (Old.Stage < TLoadStage.kLoaded);
   { the page that was empty has the window that this one gets, as a script may have put something into it }
-  IsReused := Old.IsInitial and (IsOfNobody(Url) or (OriginText(Url) = Origin));
-  if IsReused then
-    Old.RemoveAllListeners
-  else
+  Flags := Sandbox;
+  if FindHeader(Answer.Headers, 'Content-Security-Policy', Policy) then
+    Flags := Flags + SandboxOfPolicy(UnicodeString(Policy));
+  IsReused := Old.IsInitial and not (TSandboxFlag.kOrigin in Flags) and
+    (IsOfNobody(Url) or (OriginText(Url) = Origin));
+  if not IsReused then
     Old.Frame := nil;
   if (Kind = TNavigationKind.kPush) and Old.IsInitial then
     Kind := TNavigationKind.kReplace;
   NewWindow(Url, IsReused);
   if IsOfNobody(Url) then
   begin
+    if NewOrigin <> '' then
+      Origin := NewOrigin;
     Window.Origin := Origin;
     Window.Document.BaseUrl := BaseUrl;
+    { such a page may do no more than the one that made it }
+    Flags := Flags + Before;
   end;
+  Window.Sandbox := Flags;
+  if TSandboxFlag.kOrigin in Flags then
+    Window.Origin := 'null';
   if FindHeader(Answer.Headers, 'Referrer-Policy', Policy) then
     Window.ReferrerPolicy := TakePolicy(Policy)
   else if IsOfNobody(Url) then
@@ -973,11 +1199,17 @@ begin
       if (Top.Entries[I].Frame = Self) and (Top.Entries[I].Window = Old) then
         Top.Entries[I].Window := Window;
   { the page around it waits for this one now, and no more for the other }
-  if (Parent <> nil) and not WasLoading then
+  if (Parent <> nil) and not WasLoading and not IsLate then
     Parent.Window.AddBlocker;
   if FindHeader(Answer.Headers, 'Refresh', Policy) then
     Window.Refresh(UnicodeString(Policy));
   ReadPage(Window, Answer);
+end;
+
+function TFrame.WarnOfEnd: Boolean;
+begin
+  Window.DispatchEvent(TEvent.CreateOf(iBeforeUnloadEvent, 'beforeunload', False, True), Window.Document);
+  Result := IsClosed;
 end;
 
 procedure TNavigateTask.Run;
@@ -995,9 +1227,7 @@ begin
   WasInitial := Frame.Window.IsInitial;
   if not WasInitial and not IsWaiting then
   begin
-    E := TEvent.CreateOf(iBeforeUnloadEvent, 'beforeunload', False, True);
-    Frame.Window.DispatchEvent(E, Frame.Window.Document);
-    if Frame.IsClosed or IsCanceled then
+    if Frame.WarnOfEnd or IsCanceled then
     begin
       Done;
       Exit;
@@ -1005,7 +1235,8 @@ begin
   end;
   if Request.Url.SchemeIs('javascript') then
   begin
-    if not Assigned(RunScriptUrl) or not RunScriptUrl(Frame.Window, UTF8Decode(Request.Url.GetContent), Content) then
+    if not Assigned(RunScriptUrl) or not Frame.Window.MayRunScripts or not RunScriptUrl(Frame.Window,
+      UTF8Decode(Request.Url.GetContent), Content) then
     begin
       if WasInitial and (Frame.Owner <> nil) then
         Frame.Owner.Fire('load');
@@ -1064,7 +1295,7 @@ begin
     Answer.Url := Answer.Url.Resolve(SV('#' + UTF8Decode(Request.Url.Ref)));
   if Frame.FNavigation = Self then
     Frame.FNavigation := nil;
-  Frame.Commit(Answer.Url, Answer, IsFetched, Kind, BaseUrl, Referrer);
+  Frame.Commit(Answer.Url, Answer, IsFetched, Kind, BaseUrl, Referrer, Origin, Sandbox);
   Done;
 end;
 
@@ -1128,7 +1359,11 @@ begin
   if Source <> nil then
   begin
     if IsOfNobody(T.Request.Url) then
+    begin
       T.BaseUrl := UrlText(BaseUrl(Source.Document));
+      T.Origin := Source.Origin;
+      T.Sandbox := Source.Sandbox;
+    end;
     T.Request.Referrer := PageThatAsks(Source);
     T.Request.Origin := RawByteString(Source.Origin);
     if T.Request.ReferrerPolicy = '' then
@@ -1137,7 +1372,8 @@ begin
     if IsOfNobody(T.Request.Url) then
       T.Referrer := ReferrerOf(Source);
   end;
-  if Frame.Parent <> nil then
+  Frame.IsLazy := False;
+  if (Frame.Parent <> nil) and not Frame.IsLate then
   begin
     T.Outer := Frame.Parent.Window;
     T.Outer.AddBlocker;
@@ -1151,7 +1387,7 @@ procedure TFrame.Navigate(const Request: TFetchRequest; Kind: TNavigationKind; S
 var
   T: TNavigateTask;
 begin
-  if IsClosed or Window.IsUnloading then
+  if IsClosed or Window.IsUnloading or (Source <> nil) and not MayNavigate(Source, Self) then
     Exit;
   if (Kind in [TNavigationKind.kPush, TNavigationKind.kReplace]) and Request.Url.HasRef and
     (Request.Method = 'GET') and not Window.IsInitial and
@@ -1277,6 +1513,8 @@ var
 begin
   for F in Children do
   begin
+    if F.IsClosing then
+      Continue;
     if F.Name = AName then
       Exit(F);
     Result := F.FindBelow(AName);
@@ -1364,7 +1602,9 @@ begin
   begin
     Text := Answer.Text(TResourceContentType.kHTML, 'windows-1252', Encoding);
     D.CharacterSet := UnicodeString(Encoding);
-    Options.ScriptingFlag := True;
+    Options.ScriptingFlag := Window.MayRunScripts;
+    D.ReadsShadowRoots := True;
+    Options.ReadsShadowRoots := True;
     Window.Parser := THTMLDocumentParser.Create(D, Options);
     Window.Parser.Append(Text);
     if Window.Parser <> nil then
@@ -1405,9 +1645,12 @@ begin
     Window.Frame.WriteAnew;
   Window.IsInitial := False;
   Window.Document.CompatibilityMode := kNoQuirksMode;
-  Options.ScriptingFlag := True;
+  Options.ScriptingFlag := Window.MayRunScripts;
+  Window.Document.ReadsShadowRoots := True;
+  Options.ReadsShadowRoots := True;
   Window.Parser := THTMLDocumentParser.Create(Window.Document, Options);
-  if (Window.Stage >= TLoadStage.kLoaded) and (Window.Frame <> nil) and (Window.Frame.Parent <> nil) then
+  if (Window.Stage >= TLoadStage.kLoaded) and (Window.Frame <> nil) and (Window.Frame.Parent <> nil) and
+    not Window.Frame.IsLate then
     Window.Frame.Parent.Window.AddBlocker;
   Window.Stage := TLoadStage.kReading;
 end;
@@ -1421,6 +1664,8 @@ begin
   if Obj is TDOMWindow then
     Exit(TDOMWindow(Obj).Realm);
   Result := nil;
+  if Assigned(RealmOfOther) then
+    Result := RealmOfOther(Obj);
 end;
 
 function CountFrames(Realm: TRealm): LongWord;

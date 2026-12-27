@@ -14,7 +14,7 @@
     statistics. }
 unit blink.media_query_evaluator;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

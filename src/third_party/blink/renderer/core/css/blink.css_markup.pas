@@ -6,7 +6,7 @@
   licence, see LICENSE and licences/blink-apple.txt. }
 unit blink.css_markup;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

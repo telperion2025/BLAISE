@@ -8,7 +8,7 @@
   - Nothing is counted for statistics. }
 unit blink.css_variable_parser;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

@@ -14,7 +14,7 @@
   - TraceVector takes the place of Visitor.Trace. }
 unit blink.vector;
 
-{$mode delphi}{$H+}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}
 { code for other kinds of T }
 {$warn 6018 off}
 

@@ -4,7 +4,7 @@
   What is different here: nothing that matters. }
 unit blink.image_bitmap_rendering_context;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

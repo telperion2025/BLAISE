@@ -5,7 +5,7 @@
   - A matrix has the numbers of gfx::Transform and never a shorter form. }
 unit blink.dom_geometry;
 
-{$mode delphi}{$H+}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}
 
 interface
 

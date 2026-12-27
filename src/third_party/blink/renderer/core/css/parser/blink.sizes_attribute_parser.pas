@@ -7,7 +7,7 @@
   - auto is as if there was nothing: how wide the box is is not known yet. }
 unit blink.sizes_attribute_parser;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

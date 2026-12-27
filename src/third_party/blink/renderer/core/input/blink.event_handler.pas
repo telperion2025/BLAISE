@@ -10,7 +10,7 @@
   - No events are joined: the lists of the joined ones have the event itself. }
 unit blink.event_handler;
 
-{$mode delphi}{$H+}{$scopedenums on}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$modeswitch nestedprocvars}
 
 interface
 
@@ -39,7 +39,24 @@ type
     TiltX, TiltY, Twist: LongInt;
   end;
 
+  { the way up from the element that a pointer is over. It stays the same when elements are taken out }
+  TPlace = record
+    Chain: TNodes;
+    { of the window that shows it }
+    X, Y: Double;
+    function Target: TElement;
+    function WasRemoved: Boolean;
+  end;
+
+  { what a movement with the button down is: nothing that is dragged, not yet one, one that was refused, or one }
+  TDragStart = (kNone, kNotYet, kRefused, kStarted);
+
 var
+  { drags what the mouse went down on, at Down. From then on DragMoves and DragEnds have all that the mouse does.
+    WasDropped: somebody let it go; otherwise the drag is given up }
+  StartsDrag: function(Page: TFrame; const Down, Input: TPointerInput): TDragStart;
+  DragMoves: procedure(Page: TFrame; const Input: TPointerInput);
+  DragEnds: procedure(Page: TFrame; const Input: TPointerInput; WasDropped: Boolean);
   { where a text is marked with the mouse: Count is that of the clicks, 0 if it moves with the button down. X and Y are
     those of the window of Target }
   MarksText: procedure(Target: TElement; X, Y: Double; Count: LongInt; Modifiers: TModifiers);
@@ -55,6 +72,13 @@ procedure PointerIsCanceled(Page: TFrame; const Input: TPointerInput);
 procedure WheelTurns(Page: TFrame; X, Y, DeltaX, DeltaY: Double; Modifiers: TModifiers);
 { of a frame within others: where its corner is in the window of the browser }
 procedure ToPage(Window: TDOMWindow; var X, Y: Double);
+{ the element, or that of a frame's page, at that point }
+function PlaceAt(Page: TFrame; X, Y: Double): TPlace;
+{ of the mouse and its kin. Interface_ is that of the event }
+function MakeEvent(Interface_: LongInt; const EventType: UnicodeString; Target: TNode; const Input: TPointerInput;
+  Related: TElement): TEvent;
+{ gives up what is dragged. False if there is nothing }
+function CancelDrag(Page: TFrame): Boolean;
 { ctrlKey and the like }
 procedure PutModifiers(Event: TEvent; Modifiers: TModifiers);
 { scrolls the box around Node that still can. False if there is none }
@@ -82,15 +106,6 @@ const
   kSlop = 15;
 
 type
-  { the way up from the element that a pointer is over. It stays the same when elements are taken out }
-  TPlace = record
-    Chain: TNodes;
-    { of the window that shows it }
-    X, Y: Double;
-    function Target: TElement;
-    function WasRemoved: Boolean;
-  end;
-
   TPointer = class(TGarbageCollected)
   public
     Kind: TPointerKind;
@@ -125,6 +140,10 @@ type
     ClickX, ClickY: Double;
     ClickButton: LongInt;
     IsMarking: Boolean;
+    { what was pressed may be dragged; it is dragged now }
+    MayDrag, IsDragging: Boolean;
+    { how it went down }
+    PressInput: TPointerInput;
     procedure Trace(Visitor: TVisitor); override;
     function PointerOf(const Input: TPointerInput): TPointer;
     procedure Forget(Pointer_: TPointer);
@@ -381,7 +400,6 @@ begin
     Result := Node.ParentNode;
 end;
 
-{ the element, or that of a frame's page, at that point }
 function PlaceAt(Page: TFrame; X, Y: Double): TPlace;
 var
   E: TElement;
@@ -822,6 +840,9 @@ begin
     if State.Pointers[I].TouchTarget = Pointer_.TouchTarget then
       Same.Items := Same.Items + [T];
   end;
+  if (EventType = 'touchstart') or (EventType = 'touchmove') then
+    Cancelable := Cancelable and (Pointer_.TouchTarget.HasBlockingListenersOnPath('touchstart') or
+      Pointer_.TouchTarget.HasBlockingListenersOnPath('touchmove'));
   E := TEvent.CreateOf(iTouchEvent, EventType, True, Cancelable, True);
   E.IsTrusted := True;
   E.Fields.PutObj('view', WindowOf(Pointer_.TouchTarget));
@@ -1012,12 +1033,15 @@ begin
   State.ClickX := Input.X;
   State.ClickY := Input.Y;
   State.PressTarget := Target;
+  State.PressInput := Input;
+  State.MayDrag := False;
   if Input.Button = 0 then
     SetPressed(Target, Target.GetDocument.ActiveElement);
   Wanted := Pointer_.NoMouse or SendMouse('mousedown', Target, Input, State.Clicks);
   if Wanted and not Pointer_.NoMouse and Target.IsConnected then
   begin
     FocusByPress(Target);
+    State.MayDrag := (Input.Button = 0) and (State.Clicks = 1) and Assigned(StartsDrag);
     State.IsMarking := (Input.Button = 0) and Assigned(MarksText) and Target.IsConnected;
     if State.IsMarking then
       MarksText(Target, Pointer_.Over.X, Pointer_.Over.Y, State.Clicks, Input.Modifiers);
@@ -1054,6 +1078,7 @@ begin
   if (Input.Button = 0) and (State.PressTarget <> nil) then
     SetPressed(nil, State.PressTarget);
   State.IsMarking := False;
+  State.MayDrag := False;
   if not Pointer_.NoMouse then
     SendMouse('mouseup', Target, Input, State.Clicks);
   { where one has it all, it also has the click }
@@ -1095,6 +1120,61 @@ begin
   Pointer_.HasLast := True;
 end;
 
+{ the script had nothing against the movement: it may be the start of a drag. True if it is }
+function TryDrag(Page: TFrame; State: TInputState; Pointer_: TPointer; const Input: TPointerInput): Boolean;
+var
+  Quiet: TPointerInput;
+begin
+  Result := False;
+  if not State.MayDrag then
+    Exit;
+  case StartsDrag(Page, State.PressInput, Input) of
+    TDragStart.kNone: State.MayDrag := False;
+    TDragStart.kNotYet: Result := True;
+    TDragStart.kRefused:
+    begin
+      State.MayDrag := False;
+      Result := True;
+    end;
+    TDragStart.kStarted:
+    begin
+      Result := True;
+      State.MayDrag := False;
+      State.IsMarking := False;
+      { what is pressed is not clicked any more }
+      if State.PressTarget <> nil then
+        SetPressed(nil, State.PressTarget);
+      State.PressTarget := nil;
+      State.Clicks := 0;
+      Quiet := Input;
+      Quiet.Button := -1;
+      if Pointer_.Captured <> nil then
+        SendPointer('pointercancel', Pointer_.Captured, Pointer_, Quiet)
+      else if Pointer_.Over.Target <> nil then
+        SendPointer('pointercancel', Pointer_.Over.Target, Pointer_, Quiet);
+      Pointer_.IsDown := False;
+      Pointer_.DownTarget := nil;
+      Pointer_.WantsCapture := nil;
+      ProcessCapture(Pointer_, Quiet);
+      MovePointerTo(Pointer_, Default(TPlace), Quiet);
+      State.IsDragging := True;
+      DragMoves(Page, Input);
+    end;
+  end;
+end;
+
+function CancelDrag(Page: TFrame): Boolean;
+var
+  State: TInputState;
+begin
+  State := StateOf(Page);
+  Result := State.IsDragging;
+  if not Result then
+    Exit;
+  State.IsDragging := False;
+  DragEnds(Page, State.PressInput, False);
+end;
+
 procedure PointerMoves(Page: TFrame; const Input: TPointerInput);
 var
   State: TInputState;
@@ -1106,6 +1186,12 @@ begin
   State := StateOf(Page);
   P := State.PointerOf(Input);
   P.Last := Input;
+  if State.IsDragging and (P.Kind = TPointerKind.kMouse) then
+  begin
+    DragMoves(Page, Input);
+    Remember(P, Input);
+    Exit;
+  end;
   if (P.Kind = TPointerKind.kTouch) and P.IsScrolling then
   begin
     if P.DownTarget <> nil then
@@ -1148,8 +1234,9 @@ begin
     Target := P.MouseOver.Target;
     if (Target <> nil) and not P.NoMouse and P.IsPrimary then
     begin
-      SendMouse('mousemove', Target, Input, 0, nil, P);
-      if State.IsMarking and Assigned(MarksText) and Target.IsConnected then
+      if SendMouse('mousemove', Target, Input, 0, nil, P) and P.IsDown and TryDrag(Page, State, P, Input) then
+        { nothing is marked by that }
+      else if State.IsMarking and Assigned(MarksText) and Target.IsConnected then
         MarksText(Target, P.Over.X, P.Over.Y, 0, Input.Modifiers);
     end;
   end;
@@ -1167,6 +1254,8 @@ begin
   State := StateOf(Page);
   P := State.PointerOf(Input);
   P.Last := Input;
+  if State.IsDragging and (P.Kind = TPointerKind.kMouse) then
+    Exit;
   Target := TargetOf(P, Page, Input, Place);
   MovePointerTo(P, Place, Input);
   if P.Kind <> TPointerKind.kTouch then
@@ -1191,6 +1280,8 @@ begin
     if P.Kind = TPointerKind.kTouch then
       P.WantsCapture := Target;
     P.NoMouse := not SendPointer('pointerdown', Target, P, Input) and P.IsPrimary;
+    if Target.IsConnected and (WindowOf(Target) <> nil) then
+      RememberPress(Target, P.Over.X, P.Over.Y);
   end;
   if P.Kind = TPointerKind.kTouch then
   begin
@@ -1219,6 +1310,16 @@ begin
   State := StateOf(Page);
   P := State.PointerOf(Input);
   P.Last := Input;
+  if State.IsDragging and (P.Kind = TPointerKind.kMouse) then
+  begin
+    if Input.Button = 0 then
+    begin
+      State.IsDragging := False;
+      DragEnds(Page, Input, True);
+    end;
+    Remember(P, Input);
+    Exit;
+  end;
   if not P.IsDown then
     Exit;
   if P.IsScrolling then
@@ -1241,10 +1342,8 @@ begin
       if P.Kind = TPointerKind.kTouch then
         NoteUserAction(WindowOf(Target));
       SendPointer('pointerup', Target, P, Input);
-      { what is open closes if the press began outside, too }
-      if (Down <> nil) and Down.IsConnected and (WindowOf(Down) <> nil) and Target.IsConnected and
-        (Down.GetDocument = Target.GetDocument) then
-        LightDismiss(Down);
+      if (Down <> nil) and Target.IsConnected and (WindowOf(Target) <> nil) then
+        LightDismiss(Target, P.Over.X, P.Over.Y);
     end;
   if P.Kind = TPointerKind.kTouch then
   begin
@@ -1334,6 +1433,7 @@ begin
   Input.Button := 0;
   Input.Modifiers := Modifiers;
   E := MakeEvent(iWheelEvent, 'wheel', Target, Input, nil);
+  E.Cancelable := Target.HasBlockingListenersOnPath('wheel') or Target.HasBlockingListenersOnPath('mousewheel');
   E.Fields.PutNumber('deltaX', DeltaX);
   E.Fields.PutNumber('deltaY', DeltaY);
   E.Fields.PutNumber('wheelDeltaX', -DeltaX * 3);
@@ -1343,6 +1443,22 @@ begin
 end;
 
 { --- what scripts find in events --- }
+
+{ what would hold back scrolling, for the whole page }
+function IsQuietByDefault(Target: TEventTarget; const EventType: UnicodeString): Boolean;
+var
+  D: TDocument;
+begin
+  if (EventType <> 'wheel') and (EventType <> 'mousewheel') and (EventType <> 'touchstart') and
+    (EventType <> 'touchmove') then
+    Exit(False);
+  if Target.IsWindow or (Target is TDocument) then
+    Exit(True);
+  if not (Target is TElement) then
+    Exit(False);
+  D := TElement(Target).GetDocument;
+  Result := (D <> nil) and ((D.DocumentElement = Target) or (D.Body = Target));
+end;
 
 function IsDisabledControl(Target: TEventTarget): Boolean;
 begin
@@ -1483,6 +1599,7 @@ var
   I: LongInt;
 begin
   StopsPresses := IsDisabledControl;
+  IsPassiveByDefault := IsQuietByDefault;
   Method(Element_setPointerCapture, SetCapture);
   Method(Element_releasePointerCapture, ReleaseCapture);
   Method(Element_hasPointerCapture, HasCapture);

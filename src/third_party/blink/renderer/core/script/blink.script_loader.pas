@@ -54,6 +54,7 @@ type
   protected
     procedure DidInsertSubtree; override;
     procedure ChildrenChanged; override;
+    procedure ChildrenInserted; override;
     procedure AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean); override;
     procedure CopyStateTo(Copy: TNode); override;
   public
@@ -66,6 +67,7 @@ type
   protected
     procedure DidInsertSubtree; override;
     procedure ChildrenChanged; override;
+    procedure ChildrenInserted; override;
     procedure AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean); override;
     procedure CopyStateTo(Copy: TNode); override;
   public
@@ -243,6 +245,15 @@ begin
   end;
 end;
 
+function RequestOfModules(Element: TElement; const Url: TGURL): TFetchRequest;
+begin
+  Result := RequestOf(Element, Url);
+  Result.Mode := TFetchMode.kCors;
+  Result.Credentials := TFetchCredentials.kSameOrigin;
+  if ToAsciiLowerString(Element.GetAttribute(kCrossoriginAttr)) = 'use-credentials' then
+    Result.Credentials := TFetchCredentials.kInclude;
+end;
+
 procedure TScriptLoader.Prepare(Parser: THTMLDocumentParser);
 var
   FromParser: TDocument;
@@ -280,7 +291,7 @@ begin
   if (FromParser <> nil) and (FromParser <> Element.GetDocument) then
     Exit;
   Window := WindowOf(Element);
-  if (Window = nil) or not Window.IsShown or (Window.Document <> Element.GetDocument) then
+  if (Window = nil) or not Window.IsShown or (Window.Document <> Element.GetDocument) or not Window.MayRunScripts then
     Exit;
   if (Kind = TScriptKind.kClassic) and Element.IsHTMLElement and Element.HasAttribute(kNomoduleAttr) then
     Exit;
@@ -306,7 +317,7 @@ begin
     Url := UrlText(U);
     if Kind = TScriptKind.kModule then
     begin
-      Module := FetchModuleGraph(Window, Url, IsBroken, Error);
+      Module := FetchModuleGraph(Window, RequestOfModules(Element, U), IsBroken, Error);
       IsFailed := (Module = 0) and not IsBroken;
     end
     else
@@ -322,12 +333,15 @@ begin
         IsFailed := (Copy(S, 1, 6) = 'image/') or (Copy(S, 1, 6) = 'audio/') or (Copy(S, 1, 6) = 'video/') or
           (S = 'text/csv');
         Text := Answer.Text(TResourceContentType.kPlainText, Charset);
+        { what it imports is looked for from where it came }
+        if Answer.IsRedirected and (Answer.Kind <> TAnswerKind.kOpaque) then
+          Url := UrlText(Answer.Url);
       end;
     end;
   end
   else if Kind = TScriptKind.kModule then
   begin
-    Module := InlineModule(Window, Text, Url, IsBroken, Error);
+    Module := InlineModule(Window, Text, Url, RequestOfModules(Element, GURL(Url)), IsBroken, Error);
     IsFailed := (Module = 0) and not IsBroken;
   end
   else
@@ -552,6 +566,13 @@ end;
 procedure THTMLScriptElement.ChildrenChanged;
 begin
   inherited ChildrenChanged;
+  if IsTaking <> Self then
+    MayHaveBecomeReady(Self);
+end;
+
+procedure THTMLScriptElement.ChildrenInserted;
+begin
+  inherited ChildrenInserted;
   MayHaveBecomeReady(Self);
 end;
 
@@ -591,6 +612,13 @@ end;
 procedure TSVGScriptElement.ChildrenChanged;
 begin
   inherited ChildrenChanged;
+  if IsTaking <> Self then
+    MayHaveBecomeReady(Self);
+end;
+
+procedure TSVGScriptElement.ChildrenInserted;
+begin
+  inherited ChildrenInserted;
   MayHaveBecomeReady(Self);
 end;
 

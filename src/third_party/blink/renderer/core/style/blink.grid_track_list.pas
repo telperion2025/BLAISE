@@ -9,7 +9,7 @@
   - The names of lines are not kept in the order in which they were written; only the text of a style needs that. }
 unit blink.grid_track_list;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

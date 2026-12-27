@@ -9,7 +9,7 @@
   is no accessibility, so focus rings are not told to it. }
 unit blink.base_rendering_context_2d;
 
-{$mode delphi}{$H+}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}
 
 interface
 

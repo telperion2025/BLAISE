@@ -9,7 +9,7 @@
   - Not here yet: animations, dark mode. }
 unit blink.svg_image;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

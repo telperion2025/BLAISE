@@ -5,7 +5,7 @@
   What is different here: WebGL and WebGPU are not there. }
 unit blink.canvas_rendering_context;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

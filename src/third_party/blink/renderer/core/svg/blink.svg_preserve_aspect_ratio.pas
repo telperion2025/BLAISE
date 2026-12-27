@@ -7,7 +7,7 @@
   - It is a record, and which side of the box is meant is held for each direction by itself. }
 unit blink.svg_preserve_aspect_ratio;
 
-{$mode delphi}{$H+}{$scopedenums on}{$excessprecision off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$excessprecision off}{$pointermath on}
 
 interface
 

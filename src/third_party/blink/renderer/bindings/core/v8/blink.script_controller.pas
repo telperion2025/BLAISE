@@ -73,23 +73,41 @@ end;
 
 { --- errors --- }
 
+{ what a message says of something that was thrown }
+function TextOfError(Realm: TRealm; Error: TTagged): UnicodeString;
+var
+  Text: TTagged;
+
+  procedure Make;
+  begin
+    if IsErrorObject(Error) then
+      Text := ErrorToString(Error)
+    else
+      Text := ToString(Error);
+  end;
+
+begin
+  { an exception of the DOM has no such method to be called without a script }
+  if Unwrap(Error) is TDOMException then
+    Exit(TDOMException(Unwrap(Error)).Name + ': ' + TDOMException(Unwrap(Error)).Message);
+  if RunInRealm(Realm, Make) then
+    Result := ToUnicodeString(Text)
+  else
+    Result := 'exception';
+end;
+
 procedure ReportError(Realm: TRealm; Error: TTagged);
 var
   W: TDOMWindow;
   E: TEvent;
   Text, Name: UnicodeString;
-  Script, Message: TTagged;
+  Script: TTagged;
   Position, Stop, Line, Column: LongInt;
 begin
   if (Realm = nil) or (WindowOfRealm(Realm).Parts['error'] <> nil) then
     Exit;
   W := WindowOfRealm(Realm);
-  Message := ErrorToString(Error);
-  Text := ToUnicodeString(Message);
-  { an exception of the DOM has no such method to be called without a script }
-  if Unwrap(Error) is TDOMException then
-    Text := TDOMException(Unwrap(Error)).Name + ': ' + TDOMException(Unwrap(Error)).Message;
-  Text := 'Uncaught ' + Text;
+  Text := 'Uncaught ' + TextOfError(Realm, Error);
   Line := -1;
   Column := -1;
   Name := W.Document.Url;
@@ -148,7 +166,7 @@ begin
   E.Fields.PutValue('promise', Promise);
   E.Fields.PutValue('reason', Value);
   if W.DispatchEvent(E) and not IsHandled and Assigned(TellError) then
-    TellError(W, Value, 'Uncaught (in promise) ' + ToUnicodeString(ErrorToString(Value)));
+    TellError(W, Value, 'Uncaught (in promise) ' + TextOfError(Realm, Value));
   if IsHandled then
     Exit;
   Insert(Promise, Rejections.Obj.Told, Length(Rejections.Obj.Told));
@@ -227,11 +245,12 @@ var
 
 begin
   Outcome := UndefinedValue;
+  HoldMicrotasks;
   Result := RunInRealm(Window.Realm, Run);
   Value := Outcome;
   if not Result then
     ReportCaught(Window.Realm);
-  CheckpointIfIdle;
+  ReleaseMicrotasks;
 end;
 
 function RunAddress(Window: TDOMWindow; const Text: UnicodeString; out Answer: UnicodeString): Boolean;

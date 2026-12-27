@@ -22,7 +22,7 @@
     this version of Chromium does not know unless it is told to. }
 unit blink.css_selector;
 
-{$mode delphi}{$H+}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}
 
 interface
 

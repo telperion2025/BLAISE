@@ -396,6 +396,8 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/paint/blink.text_painter.pas` | `paint/text_fragment_painter.cc`, `text_painter.cc`, `line_relative_rect.cc`. BSD |
 | `modules/media_controls/blink.media_controls.pas` | `modules/media_controls/media_controls_impl.*`, `media_controls_shared_helper.*` and `elements/`, `core/html/media/media_controls.*`. BSD, parts of it as in `licences/blink-apple.txt`. The style sheet and pictures of `modules/media_controls/resources/` are taken over by `tools/css.py`. BSD |
 | `core/html/media/blink.media_resource.pas` | parts of `core/html/media/html_media_element.cc`. BSD: `licences/blink-apple.txt` |
+| `src/media/base/media.mime_util.pas` | in place of Chromium's `media/base/mime_util_internal.cc`. BSD |
+| `src/media/formats/media.file_info.pas` | written for BLAISE, in place of FFmpeg as asked by Chromium's `media/filters/ffmpeg_demuxer.cc`. BSD |
 | `src/media/formats/media.mpeg_audio.pas` | Chromium's `media/formats/mpeg/mpeg1_audio_stream_parser.cc`, `mpeg_audio_stream_parser_base.cc`. BSD |
 | `tests/media_controls_unittest.pas` | `modules/media_controls/media_controls_impl_test.cc`. BSD |
 | `core/loader/blink.image_resource.pas` | `loader/resource/image_resource_content.*`, `svg/graphics/svg_image.*`, `style/style_image.h`. LGPL 2 |
@@ -545,6 +547,14 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/html/track/blink.text_track.pas` | `core/html/track/text_track.*`, `text_track_cue.*`, `text_track_cue_list.*`, `text_track_list.*`, `cue_timeline.*` and `automatic_track_selection.*`. BSD, Apple |
 | `core/html/track/vtt/blink.vtt_parser.pas` | `core/html/track/vtt/vtt_parser.*` and `buffered_line_reader.*`. BSD |
 | `core/html/track/vtt/blink.vtt_cue.pas` | `core/html/track/vtt/vtt_cue.*`, `vtt_scanner.*`, `vtt_tokenizer.*`, `vtt_element.*` and the tree builder of `vtt_parser.cc`. BSD |
+| `modules/storage/blink.dom_window_storage.pas` | modules/storage. BSD, Apple |
+| `core/html/media/blink.html_media_element.pas` | `core/html/media/html_media_element.*`, `html_video_element.*`, `html_audio_element.*`, `media_error.h`, `media_fragment_uri_parser.*` and `core/html/time_ranges.*`. BSD, Apple |
+| `core/html/track/blink.html_track_element.pas` | `core/html/html_track_element.*`, `core/html/track/loadable_text_track.*` and `core/loader/text_track_loader.*`. BSD |
+| `core/intersection_observer/blink.intersection_observer.pas` | core/intersection_observer of Blink, Chromium 150.0.7871.323, and `core/html/media/lazy_load_media_observer.cc`. BSD |
+| `core/dom/blink.observable.pas` | `core/dom/observable.cc`, `subscriber.cc` and the part of `core/dom/events/event_target.cc` for when(). BSD |
+| `core/resize_observer/blink.resize_observer.pas` | core/resize_observer. BSD |
+| `core/page/blink.drag_controller.pas` | core/page/: `drag_controller.*`, `drag_state.*`, and what core/input/ has for it in `event_handler.cc` and `mouse_event_manager.cc`. BSD, Apple |
+| `core/clipboard/blink.data_transfer.pas` | core/clipboard/: `data_transfer.*`, `data_transfer_item.*`, `data_transfer_item_list.*`, `data_object.*`, `data_object_item.*` and `clipboard_utilities.*`. BSD, Apple |
 
 ## V8
 

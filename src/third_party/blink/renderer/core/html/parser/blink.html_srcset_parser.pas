@@ -6,7 +6,7 @@
   What is different here: a file is not taken only because it has been loaded already. }
 unit blink.html_srcset_parser;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

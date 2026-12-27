@@ -12,7 +12,7 @@
   they are for. }
 unit blink.shadow_elements;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

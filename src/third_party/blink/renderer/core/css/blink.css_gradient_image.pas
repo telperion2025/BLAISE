@@ -9,7 +9,7 @@
   is in blink.css_image_values. }
 unit blink.css_gradient_image;
 
-{$mode delphi}{$H+}{$excessprecision off}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}{$scopedenums on}
 
 interface
 

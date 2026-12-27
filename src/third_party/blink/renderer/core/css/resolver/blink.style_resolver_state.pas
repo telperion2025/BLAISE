@@ -13,7 +13,7 @@
   - Without any fonts an ex and a ch are half an em, and a line of normal height is 1.15 em. }
 unit blink.style_resolver_state;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

@@ -10,7 +10,7 @@
   - Whether sibling-index() is allowed is one of the flags. }
 unit blink.css_math_expression_node_parser;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

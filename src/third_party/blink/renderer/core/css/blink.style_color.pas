@@ -12,7 +12,7 @@
   - The colours of the system are those that Chromium has on Linux. }
 unit blink.style_color;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

@@ -7,7 +7,7 @@
   - The style keeps the CSS values. They are read here.
   - No anchors, so anchor-center is always center. }
 unit blink.style_alignment;
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 {$scopedenums on}
 
 interface

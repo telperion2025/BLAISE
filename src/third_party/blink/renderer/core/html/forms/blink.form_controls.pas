@@ -9,7 +9,7 @@
   telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. }
 unit blink.form_controls;
 
-{$mode delphi}{$H+}{$excessprecision off}{$minfpconstprec 64}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}{$minfpconstprec 64}{$modeswitch nestedprocvars}
 
 interface
 
@@ -28,6 +28,8 @@ type
     Flags: TValidityFlags;
     Message: UnicodeString;
     States: TScriptWrappable;
+    { has what a script says about role and aria-... }
+    Attributes: TElement;
     procedure Trace(Visitor: TVisitor); override;
     function IdlInterface: LongInt; override;
   end;
@@ -105,6 +107,7 @@ begin
   Visitor.Trace(Element);
   Visitor.Trace(Value);
   Visitor.Trace(States);
+  Visitor.Trace(Attributes);
 end;
 
 function TElementInternals.IdlInterface: LongInt;
@@ -135,6 +138,19 @@ begin
   Result := TElementInternals.Create;
   Result.Element := Element;
   Element.Parts['internals'] := Result;
+end;
+
+function AttributesOf(Obj: TScriptWrappable): TElement;
+var
+  I: TElementInternals;
+begin
+  I := TElementInternals(Obj);
+  if I.Attributes = nil then
+  begin
+    I.Attributes := TElement.Create(I.Element.TagQName, I.Element.GetDocument);
+    I.Attributes.Parts[kStandsFor] := I.Element;
+  end;
+  Result := I.Attributes;
 end;
 
 function IsFormCustom(Element: TElement): Boolean;
@@ -2247,6 +2263,7 @@ procedure RegisterFormControls;
 var
   S: PSpecialHandlers;
 begin
+  AttributesOfInternals := AttributesOf;
   HTMLElementClasses[kButtonTag] := THTMLButtonElement;
   HTMLElementClasses[kLabelTag] := THTMLLabelElement;
   HTMLElementClasses[kOutputTag] := THTMLOutputElement;

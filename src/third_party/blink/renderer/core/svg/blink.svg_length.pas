@@ -9,7 +9,7 @@
   - One with var() in it is 0. }
 unit blink.svg_length;
 
-{$mode delphi}{$H+}{$scopedenums on}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$excessprecision off}
 
 interface
 

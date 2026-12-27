@@ -5,7 +5,7 @@
   BSD licence, see LICENSE. }
 unit blink.conditional_parser;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

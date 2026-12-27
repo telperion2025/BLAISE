@@ -8,7 +8,7 @@
   - Scrolling is never smooth: it is at its end at once. }
 unit blink.element_geometry;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 
@@ -38,7 +38,8 @@ uses
   blink.script_wrappable, blink.idl, blink.v8_binding, blink.event, blink.dom_geometry, blink.dom_window,
   blink.computed_style, blink.computed_style_constants, blink.computed_style_declaration, blink.css_markup,
   blink.css_parser, blink.css_parser_context, blink.css_parser_mode, blink.css_selector, blink.css_selector_parser,
-  blink.css_property_value_set, blink.css_value_keywords, blink.layout_geometry, blink.layout_result,
+  blink.css_property_value_set, blink.css_value_keywords, blink.focus_controller, blink.layout_geometry,
+  blink.layout_result,
   blink.layout_style, blink.layout_unit, blink.media_query, blink.media_query_evaluator, blink.media_query_parser,
   blink.page_layout, blink.qualified_name, blink.scrollable_overflow, blink.style_engine;
 
@@ -644,6 +645,7 @@ begin
     if not Node.IsElementNode then Node := FlatParentElement(Node);
     if Node = nil then Continue;
     if (Result <> nil) and (Result[High(Result)] = Node) then Continue;
+    if IsInert(Node) then Continue;
     SetLength(Result, Length(Result) + 1);
     Result[High(Result)] := TElement(Node);
   end;
@@ -888,6 +890,57 @@ begin
   end;
 end;
 
+{ --- the size of a window --- }
+
+type
+  { what it was when somebody last looked }
+  TSeenSize = class(TScriptWrappable)
+  public
+    Size: TSize;
+  end;
+
+procedure WatchSize(Window: TDOMWindow);
+var
+  Seen: TSeenSize;
+begin
+  if not Window.IsShown or not Window.HasListeners('resize') then
+    Exit;
+  if Window.Parts['size'] = nil then
+  begin
+    Seen := TSeenSize.Create;
+    Seen.Size := SizeOfWindow(Window);
+    { a window that a script has just opened gets its size once more }
+    if (Window.Frame.Parent = nil) and (Window.Frame.Opener <> nil) and Window.IsInitial then
+      Seen.Size := TSize.Create(-1, -1);
+    Window.Parts['size'] := Seen;
+  end;
+  if (Window.Frame.Parent <> nil) or (TSeenSize(Window.Parts['size']).Size.Width < 0) then
+    RequestFrame(Window);
+end;
+
+procedure CheckSize(Window: TDOMWindow);
+var
+  Seen: TSeenSize;
+  Now: TSize;
+begin
+  Seen := TSeenSize(Window.Parts['size']);
+  if (Seen = nil) or not Window.IsShown then
+    Exit;
+  Now := SizeOfWindow(Window);
+  if Now <> Seen.Size then
+  begin
+    Seen.Size := Now;
+    Window.Fire('resize');
+  end;
+  WatchSize(Window);
+end;
+
+procedure CheckWindow(Window: TDOMWindow);
+begin
+  CheckSize(Window);
+  CheckMediaQueries(Window);
+end;
+
 { --- CSS --- }
 
 procedure Escape(C: TCall);
@@ -966,7 +1019,8 @@ begin
   Getter(MediaQueryList_matches, GetMatches);
   Method(MediaQueryList_addListener, AddMediaListener);
   Method(MediaQueryList_removeListener, RemoveMediaListener);
-  BeforeFrame := CheckMediaQueries;
+  BeforeFrame := CheckWindow;
+  ListensToSize := WatchSize;
   Method(CSS_escape, Escape);
   Method(CSS_supports, Supports);
 end;

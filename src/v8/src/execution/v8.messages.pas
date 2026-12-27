@@ -530,7 +530,7 @@ function GetErrorStack(Error: TTagged): TTagged;
 var
   P: TOwnProperty;
 begin
-  if not GetOwn(Error, KeyOfName(Sym[yErrorStack]), P) then
+  if not IsReceiver(Error) or not GetOwn(Error, KeyOfName(Sym[yErrorStack]), P) then
     Exit(UndefinedValue);
   Result := P.Value;
   if not HasType(Result, TInstanceType.FIXED_ARRAY) then

@@ -6,7 +6,7 @@
   - A line or a circle alone is a path like all others, and is only recognised when it is drawn. }
 unit blink.canvas_path;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

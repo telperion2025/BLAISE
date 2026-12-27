@@ -11,7 +11,7 @@
     and one for its colours. }
 unit blink.css_parsing_utils_images;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

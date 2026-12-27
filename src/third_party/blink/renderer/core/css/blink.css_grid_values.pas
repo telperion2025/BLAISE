@@ -6,7 +6,7 @@
   licence, see licences/blink-apple.txt. }
 unit blink.css_grid_values;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

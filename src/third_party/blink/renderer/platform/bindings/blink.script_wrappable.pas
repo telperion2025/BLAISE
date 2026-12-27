@@ -6,7 +6,7 @@
   What is different here: the wrapper does not have the address of the object, but its number in a table. }
 unit blink.script_wrappable;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

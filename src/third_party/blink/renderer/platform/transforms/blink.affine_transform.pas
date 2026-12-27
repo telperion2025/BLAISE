@@ -6,7 +6,7 @@
     plane, is a TTransform. }
 unit blink.affine_transform;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

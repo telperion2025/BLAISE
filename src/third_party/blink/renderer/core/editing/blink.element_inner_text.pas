@@ -3,7 +3,7 @@
   copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit blink.element_inner_text;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

@@ -11,7 +11,7 @@
     core/html/html_marquee_element.cc. }
 unit blink.css_default_style_sheets;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 
@@ -33,7 +33,8 @@ uses
 
 const
   kMarqueeText = 'marquee { display: inline-block; overflow: hidden; text-align: initial; white-space: nowrap }' +
-    'marquee[direction="up"], marquee[direction="down"] { overflow: initial; overflow-y: hidden; white-space: initial }';
+    'marquee[direction="up"], marquee[direction="down"] { overflow: initial; overflow-y: hidden; ' +
+    'white-space: initial }';
 
 type
   TUserAgentRules = class(TGarbageCollected)

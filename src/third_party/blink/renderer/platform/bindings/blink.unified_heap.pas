@@ -6,7 +6,7 @@
   else leads to: all of those count as used then. Objects of the browser go only between two tasks. }
 unit blink.unified_heap;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

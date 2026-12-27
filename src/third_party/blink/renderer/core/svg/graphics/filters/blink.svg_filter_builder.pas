@@ -11,7 +11,7 @@
     in part when one of them changes. }
 unit blink.svg_filter_builder;
 
-{$mode delphi}{$H+}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$excessprecision off}
 
 interface
 

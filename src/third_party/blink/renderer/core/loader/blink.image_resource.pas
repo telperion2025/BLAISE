@@ -6,7 +6,7 @@
   What is different here:
   - A picture is there as soon as it is asked for. }
 unit blink.image_resource;
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 
@@ -39,6 +39,8 @@ type
   public
     { Fragment is what the address has after its # }
     constructor Create(const Data: TBytes; const Fragment: RawByteString = '');
+    { nothing that is seen, as long as a picture has not come }
+    constructor CreateEmpty;
     procedure Trace(Visitor: TVisitor); override;
     destructor Destroy; override;
     { it was not found, or cannot be shown }
@@ -192,6 +194,11 @@ begin
     if FInfo.Kind = TImageKind.kUnknown then
       ReadSvg(Fragment);
   end;
+end;
+
+constructor TImageResource.CreateEmpty;
+begin
+  FSizing := TNaturalSizing.Create(0, 0);
 end;
 
 procedure TImageResource.Trace(Visitor: TVisitor);

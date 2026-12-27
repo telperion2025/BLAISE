@@ -6,7 +6,8 @@
   What is different here: all data are in memory, so that whoever asks for them has them at once. }
 unit blink.blob;
 
-{$mode delphi}{$H+}{$scopedenums on}{$modeswitch nestedprocvars}{$excessprecision off}{$minfpconstprec 64}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$modeswitch nestedprocvars}
+{$excessprecision off}{$minfpconstprec 64}
 
 interface
 

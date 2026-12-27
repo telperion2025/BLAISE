@@ -3,7 +3,7 @@
   version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit blink.core_initializer;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 
@@ -20,6 +20,9 @@ uses
     blink.html_style_elements,
   blink.page_layout, blink.dom_methods, blink.dom_url, blink.dom_window, blink.event,
   blink.event_loop, blink.focus_controller, blink.form_controls, blink.form_data, blink.html_canvas_element,
+    blink.html_media_element,
+  blink.html_track_element, blink.intersection_observer, blink.observable, blink.resize_observer, blink.text_track,
+    blink.vtt_cue,
     blink.html_dialogs,
     blink.html_elements,
   blink.html_image_element, blink.html_meta_element, blink.html_methods, blink.html_frame_elements, blink.font_face,
@@ -28,7 +31,9 @@ uses
     blink.structured_clone_objects, blink.dedicated_worker, blink.image_bitmap,
   blink.image_bitmap_factories, blink.image_bitmap_rendering_context, blink.image_data, blink.local_frame,
     blink.message_port,
-  blink.modulator, blink.mutation_observer, blink.node_iterator, blink.node_list, blink.offscreen_canvas, blink.range,
+  blink.data_transfer, blink.dom_window_storage, blink.drag_controller, blink.modulator, blink.mutation_observer,
+  blink.node_iterator, blink.node_list,
+    blink.offscreen_canvas, blink.range,
     blink.reflection,
   blink.script_controller, blink.script_loader, blink.text_metrics, blink.unified_heap;
 
@@ -48,20 +53,31 @@ begin
   RegisterFrameElements;
   RegisterBlobs;
   RegisterFormData;
-  RegisterFocus;
   RegisterFormControls;
   RegisterHTMLMethods;
   RegisterDialogs;
   RegisterMessaging;
   RegisterUrls;
   RegisterWindows;
+  RegisterStorage;
   RegisterStyleDeclarations;
   RegisterStyleSheets;
   RegisterStyleElements;
   RegisterGeometry;
   RegisterElementGeometry;
+  RegisterFocus;
   RegisterInput;
+  RegisterDataTransfer;
+  RegisterDrag;
   RegisterImageElements;
+  RegisterTextTracks;
+  RegisterVTTCues;
+  RegisterTrackElements;
+  RegisterMediaElements;
+  { sizes are told before what is in sight }
+  RegisterObservables;
+  RegisterResizeObservers;
+  RegisterIntersectionObservers;
   RegisterMetaElements;
   RegisterCanvasElements;
   RegisterOffscreenCanvases;

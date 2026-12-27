@@ -5,7 +5,7 @@
   converted. Videos have no pictures. }
 unit blink.image_bitmap_factories;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

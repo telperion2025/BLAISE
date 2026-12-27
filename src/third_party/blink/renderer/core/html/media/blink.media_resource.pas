@@ -5,7 +5,7 @@
   What is different here: only MP3 files can be read. }
 unit blink.media_resource;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

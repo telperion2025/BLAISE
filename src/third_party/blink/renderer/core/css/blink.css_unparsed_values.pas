@@ -11,7 +11,7 @@
     only when that is ported. }
 unit blink.css_unparsed_values;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

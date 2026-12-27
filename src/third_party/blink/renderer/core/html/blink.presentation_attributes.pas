@@ -23,7 +23,7 @@
   - transform and d of SVG are not here yet. }
 unit blink.presentation_attributes;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

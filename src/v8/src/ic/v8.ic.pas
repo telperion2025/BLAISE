@@ -158,10 +158,14 @@ begin
   P.Fields[kHandlerPlace] := Smi(Place);
 end;
 
-function IsOrdinary(InstanceType: TInstanceType): Boolean; inline;
+function IsOrdinary(Map: PMap): Boolean; inline;
+var
+  InstanceType: TInstanceType;
 begin
-  Result := (InstanceType > LAST_SPECIAL_RECEIVER) or (InstanceType in [TInstanceType.JS_ARRAY,
-    TInstanceType.JS_ARGUMENTS_OBJECT, TInstanceType.JS_PRIMITIVE_WRAPPER]);
+  InstanceType := Map.InstanceType;
+  Result := not (TMapFlag.kIsAccessCheckNeeded in Map.Flags) and ((InstanceType > LAST_SPECIAL_RECEIVER) or
+    (InstanceType in [TInstanceType.JS_ARRAY,
+    TInstanceType.JS_ARGUMENTS_OBJECT, TInstanceType.JS_PRIMITIVE_WRAPPER]));
 end;
 
 { --- reading --- }
@@ -195,7 +199,7 @@ begin
     Map := 0;
   repeat
     M := MapOf(Holder);
-    if not IsOrdinary(M.InstanceType) then
+    if not IsOrdinary(M) then
       Exit(GetProperty(Holder, Key, V));
     if GetOwn(Holder, Key, P) then
       Break;
@@ -364,7 +368,7 @@ begin
     Exit;
   end;
   M := MapOf(V);
-  if not IsOrdinary(M.InstanceType) then
+  if not IsOrdinary(M) then
   begin
     SetProperty(V, Key, Value, V, kThrows[IsStrict]);
     Exit;
@@ -387,7 +391,7 @@ begin
   begin
     if not (TMapFlag.kIsPrototypeMap in MapOf(Holder).Flags) then
       MakePrototypeMap(Holder);
-    if not IsOrdinary(TypeOf(Holder)) then
+    if not IsOrdinary(MapOf(Holder)) then
       Break;
     if GetOwn(Holder, Key, P) then
     begin
@@ -495,7 +499,7 @@ begin
       Exit;
     end;
   end;
-  if IsOrdinary(PMap(At(Map)).InstanceType) and (TMapFlag.kIsExtensible in PMap(At(Map)).Flags) and
+  if IsOrdinary(PMap(At(Map))) and (TMapFlag.kIsExtensible in PMap(At(Map)).Flags) and
     not GetOwn(V, KeyOfName(Name), P) then
     AddAndRemember(V, Name, Value, Slot)
   else

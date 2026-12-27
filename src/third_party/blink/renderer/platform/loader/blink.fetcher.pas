@@ -6,7 +6,7 @@
   answer happens later, in a task. }
 unit blink.fetcher;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

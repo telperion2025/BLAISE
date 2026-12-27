@@ -4,7 +4,7 @@
   What is different here: the answer comes with all its bytes, and body is null, as there are no streams yet. }
 unit blink.fetch_response;
 
-{$mode delphi}{$H+}{$scopedenums on}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$modeswitch nestedprocvars}
 
 interface
 

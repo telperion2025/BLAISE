@@ -9,7 +9,7 @@
   - Of the rules with descriptors, only @font-face lets a script see them one by one. }
 unit blink.css_style_sheet;
 
-{$mode delphi}{$H+}{$scopedenums on}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$modeswitch nestedprocvars}
 
 interface
 

@@ -8,7 +8,7 @@
   - Where the boxes are is found out once for all of them, not for each that is asked for. }
 unit blink.page_layout;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 
@@ -134,7 +134,8 @@ uses
   blink.css_value_keywords, blink.dom_window, blink.fetcher, blink.layout_style, blink.layout_tree_builder,
   blink.layout_unit, blink.media_controls, blink.media_values, blink.paint_layer, blink.paint_property_builder,
   blink.paint_property_nodes, blink.qualified_name, blink.scrollable_overflow, blink.sticky_position,
-  blink.svg_layout_data, blink.table_types, blink.text_resource_decoder, blink.writing_mode, blink.computed_style;
+  blink.reflection, blink.svg_layout_data, blink.table_types, blink.text_resource_decoder, blink.writing_mode,
+    blink.computed_style;
 
 type
   Kw = TCSSValueID;
@@ -206,6 +207,8 @@ var
   Box: TLayoutObject;
   Size: TPhysicalSize;
 begin
+  if (Window.Frame <> nil) and (Window.Frame.Parent = nil) and (Window.Frame.Width > 0) then
+    Exit(TSize.Create(Window.Frame.Width, Window.Frame.Height));
   if (Window.Frame = nil) or (Window.Frame.Owner = nil) then Exit(TSize.Create(WindowWidth, WindowHeight));
   if LaidOut(Window.Frame.Owner) = nil then Exit(TSize.Create(0, 0));
   Box := LayoutObjectOf(Window.Frame.Owner);
@@ -282,6 +285,7 @@ var
   NewSize: TSize;
   Data: TMediaValuesData;
   Before: TStyleEngine;
+  Url: TGURL;
   IsSameDocument: Boolean;
 begin
   NewSize := SizeOfWindow(FWindow);
@@ -290,17 +294,23 @@ begin
     AreFontsReady := True;
     if Assigned(PrepareFontManager) then PrepareFontManager;
   end;
-  if (FEngine = nil) or (FDocument <> FWindow.Document) or (NewSize <> FSize) then
+  Url := BaseUrl(FWindow.Document);
+  if (FEngine = nil) or (FDocument <> FWindow.Document) or (NewSize <> FSize) or (Url <> FEngine.GivenUrl) or
+    (FEngine.IsQuirky <> FWindow.Document.InQuirksMode) then
   begin
     IsSameDocument := FDocument = FWindow.Document;
     FDocument := FWindow.Document;
     FSize := NewSize;
     Data := TMediaValuesData.Create(FSize.Width, FSize.Height);
     Before := FEngine;
-    FEngine := TStyleEngine.Create(FDocument, GURL(UnicodeString(FDocument.BaseUrl)), Data);
+    FEngine := TStyleEngine.Create(FDocument, Url, Data);
+    { what has the attribute autofocus gets it with the events that belong to that }
+    if FWindow.IsShown then
+      FEngine.MayHaveFocus := False;
     if (Before <> nil) and IsSameDocument then
     begin
-      { only the size is another one }
+      { only the size is another one, or what its addresses begin with }
+      FEngine.Images := Before.Images;
       FEngine.FontSelector.Loader := Before.FontSelector.Loader;
       FEngine.FontSelector.SetAdded(Before.FontSelector.Added);
     end;

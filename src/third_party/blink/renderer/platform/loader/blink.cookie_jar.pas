@@ -6,7 +6,7 @@
   - Neither SameSite nor the prefixes __Secure- and __Host- count. }
 unit blink.cookie_jar;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

@@ -10,7 +10,7 @@
   - What the other rules may have comes with these rules. }
 unit blink.at_rule_descriptor_parser;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

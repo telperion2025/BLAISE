@@ -9,7 +9,7 @@
     else changed it. }
 unit blink.css_style_declaration;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

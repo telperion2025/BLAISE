@@ -51,7 +51,7 @@ def run(program, folder, address, timeout):
                               timeout=timeout, env=environment())
     except subprocess.TimeoutExpired:
         return {"state": "slow", "subtests": {}}
-    lines = done.stdout.decode("utf-8", "replace").splitlines()
+    lines = done.stdout.decode("utf-8", "replace").rstrip("\n").split("\n")
     try:
         found = json.loads(lines[-1])
     except (ValueError, IndexError):

@@ -8,7 +8,7 @@
     not know yet, unless one switches them on, are not known. }
 unit blink.css_at_rule_id;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

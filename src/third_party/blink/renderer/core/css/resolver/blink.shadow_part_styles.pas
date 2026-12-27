@@ -11,7 +11,7 @@
   or later and BSD licence, see licences/lgpl-2.txt and LICENSE. }
 unit blink.shadow_part_styles;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

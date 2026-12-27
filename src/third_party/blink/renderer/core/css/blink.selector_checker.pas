@@ -16,7 +16,7 @@
     found. }
 unit blink.selector_checker;
 
-{$mode delphi}{$H+}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}
 
 interface
 
@@ -102,6 +102,10 @@ type
 
 { as matches() of a script does }
 function ElementMatches(Element: TElement; Selectors: TCSSSelectorList): Boolean;
+
+var
+  { where scripts run: whether a film or sound is playing, seeking and so on }
+  MatchesMediaState: function(Element: TElement; Pseudo: TPseudoType): Boolean;
 
 implementation
 
@@ -792,8 +796,13 @@ begin
     kPseudoPopoverOpen, kPseudoPopoverInTopLayer: Result := Element.IsPopoverShown;
     kPseudoDialogInTopLayer: Result := Element.IsModal;
     kPseudoOpen: Result := (Element.HTMLTag in [kDetailsTag, kDialogTag]) and Element.HasAttribute(kOpenAttr);
-    kPseudoPaused: Result := IsMedia(Element);
-    kPseudoMuted: Result := IsMedia(Element) and Element.HasAttribute(kMutedAttr);
+    kPseudoPlaying, kPseudoSeeking, kPseudoBuffering, kPseudoStalled:
+      Result := IsMedia(Element) and Assigned(MatchesMediaState) and MatchesMediaState(Element, Selector.PseudoType);
+    kPseudoPaused: Result := IsMedia(Element) and (not Assigned(MatchesMediaState) or
+      MatchesMediaState(Element, kPseudoPaused));
+    kPseudoMuted:
+      if Assigned(MatchesMediaState) then Result := IsMedia(Element) and MatchesMediaState(Element, kPseudoMuted)
+      else Result := IsMedia(Element) and Element.HasAttribute(kMutedAttr);
   end;
 end;
 

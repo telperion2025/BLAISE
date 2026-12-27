@@ -16,7 +16,7 @@
   - There is nothing for links that were visited and for forced colours. }
 unit blink.computed_style;
 
-{$mode delphi}{$H+}{$scopedenums on}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}
 
 interface
 

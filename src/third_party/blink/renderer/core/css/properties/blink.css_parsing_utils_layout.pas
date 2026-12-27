@@ -9,7 +9,7 @@
   - Grid lanes, which are an experiment, are left out. }
 unit blink.css_parsing_utils_layout;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

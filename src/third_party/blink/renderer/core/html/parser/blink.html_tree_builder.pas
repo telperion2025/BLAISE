@@ -8,11 +8,10 @@
 
   - Where the original goes from one insertion mode into the next one within a
     case, here the token is processed again, which then is in that mode.
-  - Scripts do not run, errors in the page are not reported, and an element
-    template declares no shadow tree yet. }
+  - Scripts do not run, and errors in the page are not reported. }
 unit blink.html_tree_builder;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 
@@ -296,9 +295,16 @@ begin
 end;
 
 procedure THTMLTreeBuilder.ProcessTemplateStartTag(Token: PAtomicHTMLToken);
+var Mode: PAttribute;
 begin
   FTree.ActiveFormattingElements.AppendMarker;
-  FTree.InsertHTMLTemplateElement(Token);
+  Mode := nil;
+  if FOptions.ReadsShadowRoots then
+    Mode := Token.GetAttributeItem(kShadowrootmodeAttr);
+  if Mode <> nil then
+    FTree.InsertHTMLTemplateElement(Token, Mode.Value.Text)
+  else
+    FTree.InsertHTMLTemplateElement(Token, '');
   FFramesetOk := False;
   FTemplateInsertionModes.PushBack(kTemplateContentsMode);
   FInsertionMode := kTemplateContentsMode;

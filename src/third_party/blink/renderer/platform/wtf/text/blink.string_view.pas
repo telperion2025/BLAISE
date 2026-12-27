@@ -8,7 +8,7 @@
   wanted. }
 unit blink.string_view;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 {$modeswitch advancedrecords}
 
 interface

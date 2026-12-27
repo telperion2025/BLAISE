@@ -13,7 +13,7 @@
     blink.computed_style says of what kind a property is, and only those that need more have code of their own. }
 unit blink.style_builder;
 
-{$mode delphi}{$H+}{$scopedenums on}{$excessprecision off}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$excessprecision off}
 
 interface
 

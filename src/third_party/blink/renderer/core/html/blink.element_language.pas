@@ -10,7 +10,7 @@
   - Both are worked out each time that one asks. }
 unit blink.element_language;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

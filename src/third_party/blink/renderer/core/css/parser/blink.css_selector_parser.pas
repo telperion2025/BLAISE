@@ -12,7 +12,7 @@
     the value of an attribute, and pseudo-elements in :is(). }
 unit blink.css_selector_parser;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

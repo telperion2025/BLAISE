@@ -170,7 +170,8 @@ begin
   JSObject(G).Properties := NewDictionary(TInstanceType.GLOBAL_DICTIONARY, 128);
   PJSGlobalObject(At(G)).NativeContext := CurrentNativeContext;
   MakePrototypeMap(G);
-  Map := NewMap(TInstanceType.JS_GLOBAL_PROXY, kJSObjectHeaderSize + kTaggedSize, 0, G);
+  Map := NewMap(TInstanceType.JS_GLOBAL_PROXY, kJSObjectHeaderSize + kTaggedSize, 0, G, [TMapFlag.kIsExtensible,
+    TMapFlag.kIsAccessCheckNeeded]);
   if Proxy = 0 then
     Proxy := NewJSObjectFromMap(Map)
   else
@@ -184,7 +185,7 @@ end;
 procedure DetachGlobal(Context: TTagged);
 begin
   ReplaceMap(NativeOf(Context, TNativeSlot.sGlobalProxy), NewMap(TInstanceType.JS_GLOBAL_PROXY, kJSObjectHeaderSize +
-    kTaggedSize, 0, NewObjectWithPrototype(NullValue)));
+    kTaggedSize, 0, NewObjectWithPrototype(NullValue), [TMapFlag.kIsExtensible, TMapFlag.kIsAccessCheckNeeded]));
 end;
 
 procedure MakeThrower;

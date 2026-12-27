@@ -12,7 +12,7 @@
     takes, whose fields are their attributes. }
 unit blink.event;
 
-{$mode delphi}{$H+}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}
 
 interface
 
@@ -119,6 +119,9 @@ type
       HasPassive: Boolean = False; Passive: Boolean = False; Signal: TAbortSignal = nil);
     procedure RemoveListener(const EventType: UnicodeString; Callback: TTagged; Capture: Boolean);
     procedure Listen(const EventType: UnicodeString; Handler: TEventListenerProcedure; Capture: Boolean = False);
+    { the same until Signal is aborted }
+    procedure ListenUntil(Signal: TAbortSignal; const EventType: UnicodeString; Handler: TEventListenerProcedure;
+      Capture, HasPassive, Passive: Boolean);
     procedure RemoveAllListeners;
     { Value is 0 or null if there is none any more }
     procedure SetAttributeListener(const EventType: UnicodeString; Value: TTagged);
@@ -127,6 +130,8 @@ type
     function AttributeListener(const EventType: UnicodeString): TTagged;
     function HasListeners(const EventType: UnicodeString): Boolean;
     function HasListenersOnPath(const EventType: UnicodeString): Boolean;
+    { one that may cancel an event of such a type }
+    function HasBlockingListenersOnPath(const EventType: UnicodeString): Boolean;
     { False if somebody canceled it. Override: what the event has as target in place of this one }
     function DispatchEvent(Event: TEvent; Override_: TEventTarget = nil): Boolean;
     { a simple one of the browser }
@@ -159,6 +164,7 @@ type
     { goes when one of those goes }
     procedure Follow(Source: TAbortSignal);
     procedure AddAlgorithm(Owner: TGarbageCollected; P: TAbortProcedure);
+    procedure RemoveAlgorithms(Owner: TGarbageCollected);
   end;
 
   TAbortController = class(TScriptWrappable)
@@ -185,6 +191,9 @@ var
 procedure RegisterEvents;
 { of an interface whose constructor takes a type and a dictionary }
 procedure ConstructEvent(C: TCall);
+
+{ goes when one of those goes that are not nil }
+function AnySignal(Realm: TRealm; const Sources: array of TAbortSignal): TAbortSignal;
 
 implementation
 
@@ -372,6 +381,13 @@ end;
 
 { --- listeners --- }
 
+procedure RemoveWhenAborted(Signal: TAbortSignal; Target: TEventTarget; Listener: TEventListener);
+begin
+  SetLength(Signal.FListening, Length(Signal.FListening) + 1);
+  Signal.FListening[High(Signal.FListening)].Target := Target;
+  Signal.FListening[High(Signal.FListening)].Listener := Listener;
+end;
+
 procedure TEventTarget.AddListener(const EventType: UnicodeString; Callback: TTagged; Capture, Once, HasPassive,
   Passive: Boolean; Signal: TAbortSignal);
 var
@@ -394,11 +410,7 @@ begin
   SetLength(FListeners, Length(FListeners) + 1);
   FListeners[High(FListeners)] := L;
   if Signal <> nil then
-  begin
-    SetLength(Signal.FListening, Length(Signal.FListening) + 1);
-    Signal.FListening[High(Signal.FListening)].Target := Self;
-    Signal.FListening[High(Signal.FListening)].Listener := L;
-  end;
+    RemoveWhenAborted(Signal, Self, L);
   ListenersChanged(EventType);
 end;
 
@@ -447,6 +459,21 @@ begin
   L.Capture := Capture;
   SetLength(FListeners, Length(FListeners) + 1);
   FListeners[High(FListeners)] := L;
+end;
+
+procedure TEventTarget.ListenUntil(Signal: TAbortSignal; const EventType: UnicodeString;
+  Handler: TEventListenerProcedure; Capture, HasPassive, Passive: Boolean);
+var
+  L: TEventListener;
+begin
+  Listen(EventType, Handler, Capture);
+  L := FListeners[High(FListeners)];
+  L.HasPassive := HasPassive;
+  L.Passive := Passive;
+  if not HasPassive and Assigned(IsPassiveByDefault) then
+    L.Passive := IsPassiveByDefault(Self, EventType);
+  RemoveWhenAborted(Signal, Self, L);
+  ListenersChanged(EventType);
 end;
 
 procedure TEventTarget.RemoveAllListeners;
@@ -537,6 +564,22 @@ begin
   for L in FListeners do
     if L.EventType = EventType then
       Exit(True);
+  Result := False;
+end;
+
+function TEventTarget.HasBlockingListenersOnPath(const EventType: UnicodeString): Boolean;
+var
+  T: TEventTarget;
+  L: TEventListener;
+begin
+  T := Self;
+  while T <> nil do
+  begin
+    for L in T.FListeners do
+      if (L.EventType = EventType) and not L.Passive then
+        Exit(True);
+    T := T.EventParent(nil);
+  end;
   Result := False;
 end;
 
@@ -669,7 +712,7 @@ end;
 procedure Invoke(Event: TEvent; Index: LongInt; IsCapturing: Boolean);
 var
   I: LongInt;
-  Other: UnicodeString;
+  Other, Name: UnicodeString;
 begin
   I := Index;
   while (I > 0) and (Event.Path[I].Shown = nil) do
@@ -689,16 +732,15 @@ begin
     Other := 'webkitAnimationStart'
   else if Event.EventType = 'transitionend' then
     Other := 'webkitTransitionEnd'
+  else if Event.EventType = 'wheel' then
+    Other := 'mousewheel'
   else
     Exit;
   { scripts see the old name while it is called }
+  Name := Event.EventType;
   Event.EventType := Other;
   CallListeners(Event, Other, IsCapturing, Event.Path[Index].IsInShadowTree);
-  case Other[7] of
-    'A': Event.EventType := UnicodeString(LowerCase(AnsiString(Copy(Other, 7, MaxInt))));
-  else
-    Event.EventType := 'transitionend';
-  end;
+  Event.EventType := Name;
 end;
 
 procedure Append(Event: TEvent; Target, Shown, Related: TEventTarget; IsSlotInClosedTree: Boolean);
@@ -867,6 +909,43 @@ begin
   OnAbort[High(OnAbort)] := P;
   SetLength(Owners, Length(Owners) + 1);
   Owners[High(Owners)] := Owner;
+end;
+
+procedure TAbortSignal.RemoveAlgorithms(Owner: TGarbageCollected);
+var
+  I, Count: LongInt;
+begin
+  { while they run the list is empty }
+  if OnAbort = nil then
+    Exit;
+  Count := 0;
+  for I := 0 to High(Owners) do
+    if Owners[I] <> Owner then
+    begin
+      Owners[Count] := Owners[I];
+      OnAbort[Count] := OnAbort[I];
+      Inc(Count);
+    end;
+  SetLength(Owners, Count);
+  SetLength(OnAbort, Count);
+end;
+
+function AnySignal(Realm: TRealm; const Sources: array of TAbortSignal): TAbortSignal;
+var
+  Source: TAbortSignal;
+begin
+  Result := TAbortSignal.Create(Realm);
+  Result.IsDependent := True;
+  for Source in Sources do
+    if (Source <> nil) and Source.IsAborted then
+    begin
+      Result.IsAborted := True;
+      Result.Reason := Source.Reason;
+      Exit;
+    end;
+  for Source in Sources do
+    if Source <> nil then
+      Result.Follow(Source);
 end;
 
 procedure TAbortSignal.Abort(Why: TTagged);
@@ -1328,25 +1407,13 @@ end;
 
 procedure SignalAny(C: TCall);
 var
-  S, Source: TAbortSignal;
+  Sources: array of TAbortSignal;
   I: LongInt;
 begin
-  S := TAbortSignal.Create(C.Realm);
-  S.IsDependent := True;
-  for I := 0 to High(C.Args[0].Items) do
-  begin
-    Source := TAbortSignal(C.Args[0].Items[I].Obj);
-    if Source.IsAborted then
-    begin
-      S.IsAborted := True;
-      S.Reason := Source.Reason;
-      C.Return(S);
-      Exit;
-    end;
-  end;
-  for I := 0 to High(C.Args[0].Items) do
-    S.Follow(TAbortSignal(C.Args[0].Items[I].Obj));
-  C.Return(S);
+  SetLength(Sources, Length(C.Args[0].Items));
+  for I := 0 to High(Sources) do
+    Sources[I] := TAbortSignal(C.Args[0].Items[I].Obj);
+  C.Return(AnySignal(C.Realm, Sources));
 end;
 
 procedure ExceptionConstructor(C: TCall);

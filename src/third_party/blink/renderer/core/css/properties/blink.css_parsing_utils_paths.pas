@@ -3,7 +3,7 @@
   Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit blink.css_parsing_utils_paths;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

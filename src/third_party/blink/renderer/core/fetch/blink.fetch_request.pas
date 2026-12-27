@@ -4,7 +4,7 @@
   What is different here: cache, integrity, keepalive and priority are kept, but nobody looks at them. }
 unit blink.fetch_request;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

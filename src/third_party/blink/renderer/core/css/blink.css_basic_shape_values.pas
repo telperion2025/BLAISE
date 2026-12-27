@@ -9,7 +9,7 @@
   - What the five kinds with corners have in common is in one class. }
 unit blink.css_basic_shape_values;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

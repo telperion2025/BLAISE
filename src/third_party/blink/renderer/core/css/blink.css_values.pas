@@ -13,7 +13,7 @@
   licences/lgpl-2.txt. }
 unit blink.css_values;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

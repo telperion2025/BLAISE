@@ -10,7 +10,7 @@
     besides is in blink.style_builder. }
 unit blink.computed_value;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

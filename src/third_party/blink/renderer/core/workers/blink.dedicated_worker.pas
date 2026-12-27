@@ -5,7 +5,7 @@
   What is different here: see blink.worker_global_scope. A shared worker ends with the last of its pages. }
 unit blink.dedicated_worker;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 
@@ -14,7 +14,8 @@ procedure RegisterWorkers;
 implementation
 
 uses
-  url.gurl, v8.objects, v8.roots, blink.event, blink.event_loop, blink.heap, blink.idl, blink.local_frame,
+  url.gurl, v8.objects, v8.roots, blink.event, blink.event_loop, blink.fetcher, blink.heap, blink.idl,
+  blink.local_frame,
   blink.message_port, blink.reflection, blink.script_wrappable, blink.v8_binding, blink.worker_global_scope;
 
 type
@@ -186,6 +187,19 @@ begin
   PostTask(T);
 end;
 
+{ of the options }
+function CredentialsOf(Options: PIdlValue): TFetchCredentials;
+var
+  S: UnicodeString;
+begin
+  S := Options.FieldText('credentials');
+  Result := TFetchCredentials.kSameOrigin;
+  if S = 'omit' then
+    Result := TFetchCredentials.kOmit
+  else if S = 'include' then
+    Result := TFetchCredentials.kInclude;
+end;
+
 procedure NewWorker(C: TCall);
 var
   W: TWorker;
@@ -201,6 +215,7 @@ begin
   begin
     W.Scope.Name := C.Args[1].FieldText('name');
     W.Scope.IsModule := C.Args[1].FieldText('type') = 'module';
+    W.Scope.Credentials := CredentialsOf(C.Args[1]);
   end;
   Start(W.Scope, Url);
   C.Return(W);
@@ -226,6 +241,7 @@ var
   Url: TGURL;
   Name, Key: UnicodeString;
   IsModule: Boolean;
+  Credentials: TFetchCredentials;
 begin
   W := TWorker.Create;
   W.Window := WindowOfRealm(C.Realm);
@@ -240,11 +256,13 @@ begin
     Exit;
   Name := '';
   IsModule := False;
+  Credentials := TFetchCredentials.kSameOrigin;
   if C.Has(1) then
     if C.Args[1].Kind = TIdlKind.kDictionary then
     begin
       Name := C.Args[1].FieldText('name');
       IsModule := C.Args[1].FieldText('type') = 'module';
+      Credentials := CredentialsOf(C.Args[1]);
     end
     else
       Name := C.Text(1);
@@ -262,6 +280,7 @@ begin
     Found.Key := Key;
     Found.Name := Name;
     Found.IsModule := IsModule;
+    Found.Credentials := Credentials;
     Insert(Found, Shared.Obj.Items, 0);
     Start(Found, Url);
   end

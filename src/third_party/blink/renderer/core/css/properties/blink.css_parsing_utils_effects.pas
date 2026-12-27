@@ -12,7 +12,7 @@
     animation-timeline. }
 unit blink.css_parsing_utils_effects;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

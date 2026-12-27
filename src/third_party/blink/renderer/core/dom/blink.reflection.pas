@@ -4,12 +4,12 @@
   version copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt. }
 unit blink.reflection;
 
-{$mode delphi}{$H+}{$modeswitch nestedprocvars}
+{$mode delphi}{$H+}{$implicitexceptions off}{$modeswitch nestedprocvars}
 
 interface
 
 uses
-  url.gurl, blink.qualified_name, blink.dom;
+  url.gurl, blink.qualified_name, blink.script_wrappable, blink.dom;
 
 { what addresses in the document begin at }
 function BaseUrl(Document: TDocument): TGURL;
@@ -33,12 +33,20 @@ function ElementAttribute(Element: TElement; const Name: TQualifiedName): TEleme
 procedure SetElementAttribute(Element: TElement; const Name: TQualifiedName; Other: TElement);
 procedure RegisterReflection;
 
+const
+  { a part of an element that has the attributes of ElementInternals: the one to which those belong }
+  kStandsFor = 'stands for';
+
+var
+  { that element, of an ElementInternals }
+  AttributesOfInternals: function(Obj: TScriptWrappable): TElement;
+
 implementation
 
 uses
   base.strings.string_view, v8.objects, v8.isolate, v8.js_objects, v8.object_, v8.roots, v8.string_, blink.heap,
     blink.atomic_string,
-  blink.string_functions, blink.html_parser_idioms, blink.script_wrappable, blink.idl, blink.v8_binding;
+  blink.string_functions, blink.html_parser_idioms, blink.idl, blink.v8_binding;
 
 type
   { which elements a script gave an attribute }
@@ -149,11 +157,26 @@ end;
 
 { --- elements --- }
 
+function OwnerOf(Obj: TScriptWrappable): TElement;
+begin
+  if Obj is TElement then
+    Exit(TElement(Obj));
+  Result := AttributesOfInternals(Obj);
+end;
+
+{ the element itself, or the one for which it only keeps attributes }
+function Place(Element: TNode): TNode;
+begin
+  Result := TNode(Element.Parts[kStandsFor]);
+  if Result = nil then
+    Result := Element;
+end;
+
 function IsInScope(Element, Other: TNode): Boolean;
 var
   Root: TNode;
 begin
-  Root := Element.TreeRoot;
+  Root := Place(Element).TreeRoot;
   while Root <> Other.TreeRoot do
   begin
     if not (Root is TShadowRoot) then
@@ -172,7 +195,7 @@ function FindId(Element: TElement; const Id: UnicodeString): TElement;
 var
   Root: TNode;
 begin
-  Root := Element.TreeRoot;
+  Root := Place(Element).TreeRoot;
   if (Id = '') or not (Root is TContainerNode) then
     Exit(nil);
   if (Root is TElement) and (TElement(Root).GetIdAttribute.Text = Id) then
@@ -334,7 +357,7 @@ var
   end;
 
 begin
-  Element := TElement(C.This);
+  Element := OwnerOf(C.This);
   Name := NameOf(R);
   case TIdlKind(T.Kind) of
     TIdlKind.kBoolean:
@@ -390,7 +413,7 @@ var
   Element: TElement;
   Name: TQualifiedName;
 begin
-  Element := TElement(C.This);
+  Element := OwnerOf(C.This);
   Name := NameOf(R);
   case TIdlKind(T.Kind) of
     TIdlKind.kBoolean:

@@ -14,7 +14,7 @@
     may have no unit. }
 unit blink.css_parsing_utils;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

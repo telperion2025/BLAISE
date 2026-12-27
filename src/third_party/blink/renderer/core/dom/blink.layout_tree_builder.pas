@@ -13,7 +13,7 @@
   - The top layer, ::backdrop and scroll markers are not there. }
 unit blink.layout_tree_builder;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 
@@ -102,6 +102,10 @@ type
     { It asks this builder for the styles of first lines, so that must stay until the page is laid out }
     function Build(Document: TDocument): TLayoutView;
   end;
+
+var
+  { where scripts run: how large the pictures of a film are. False as long as that is not known }
+  SizeOfFilm: function(Element: TElement; out Width, Height: LongInt): Boolean;
 
 implementation
 
@@ -222,6 +226,7 @@ var
   Sizing: TNaturalSizing;
   Scale: Double;
   Density: Single;
+  Width, Height: LongInt;
 
   function CanvasSide(const Name: TQualifiedName; Default_: LongWord): LongWord;
   begin
@@ -243,6 +248,16 @@ begin
       Image := FEngine.Images.BrokenImage
     else
     begin
+      if (Element.HTMLTag = kVideoTag) and Assigned(SizeOfFilm) and SizeOfFilm(Element, Width, Height) then
+      begin
+        Box.HasNaturalWidth := True;
+        Box.HasNaturalHeight := True;
+        Box.NaturalWidth := Width;
+        Box.NaturalHeight := Height;
+        Box.NaturalRatioWidth := Width;
+        Box.NaturalRatioHeight := Height;
+        Exit;
+      end;
       if (Box is TLayoutMedia) and ((Element.HTMLTag = kAudioTag) or (EmbeddedUrl(Element) = '')) then Exit;
       Image := FEngine.ImageOf(Element, Density);
       Scale := Density;

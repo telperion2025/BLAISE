@@ -3,7 +3,7 @@
   licence, see licences/blink-apple.txt. Pascal version copyright (c) 2026 telperion2025. }
 unit blink.markup;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$implicitexceptions off}
 
 interface
 

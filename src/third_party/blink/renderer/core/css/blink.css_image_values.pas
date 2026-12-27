@@ -16,7 +16,7 @@
   - cross-fade() without -webkit- is an experiment too. }
 unit blink.css_image_values;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 
