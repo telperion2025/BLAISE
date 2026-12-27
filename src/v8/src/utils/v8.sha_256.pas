@@ -8,12 +8,15 @@ unit v8.sha_256;
 interface
 
 type
+  { 256 bits }
   TSha256Digest = array[0..31] of Byte;
 
   TSha256 = record
   private
+    { the sum so far, and the 64 bytes that are collected for the next step }
     FState: array[0..7] of LongWord;
     FBlock: array[0..63] of Byte;
+    { how many bytes there were in all }
     FCount: QWord;
     procedure Transform;
   public
@@ -25,9 +28,11 @@ type
 implementation
 
 const
+  { the fractions of the square roots of the first primes }
   kStart: array[0..7] of LongWord = ($6A09E667, $BB67AE85, $3C6EF372, $A54FF53A, $510E527F, $9B05688C, $1F83D9AB,
     $5BE0CD19);
 
+  { and of the cubic roots of the first 64 }
   kRounds: array[0..63] of LongWord = ($428A2F98, $71374491, $B5C0FBCF, $E9B5DBA5, $3956C25B, $59F111F1, $923F82A4,
     $AB1C5ED5, $D807AA98, $12835B01, $243185BE, $550C7DC3, $72BE5D74, $80DEB1FE, $9BDC06A7, $C19BF174, $E49B69C1,
     $EFBE4786, $0FC19DC6, $240CA1CC, $2DE92C6F, $4A7484AA, $5CB0A9DC, $76F988DA, $983E5152, $A831C66D, $B00327C8,
@@ -42,6 +47,7 @@ begin
   FCount := 0;
 end;
 
+{ mixes one block into the sum }
 procedure TSha256.Transform;
 var
   W: array[0..63] of LongWord;
@@ -49,9 +55,11 @@ var
   I, J: LongInt;
   A, B: LongWord;
 begin
+  { the numbers are written with the highest byte first }
   for I := 0 to 15 do
     W[I] := LongWord(FBlock[I * 4]) shl 24 or LongWord(FBlock[I * 4 + 1]) shl 16 or
       LongWord(FBlock[I * 4 + 2]) shl 8 or FBlock[I * 4 + 3];
+  { the block is spread out over 64 words }
   for I := 16 to 63 do
   begin
     A := RorDWord(W[I - 15], 7) xor RorDWord(W[I - 15], 18) xor (W[I - 15] shr 3);
@@ -59,6 +67,7 @@ begin
     W[I] := LongWord(W[I - 16] + A + W[I - 7] + B);
   end;
   Move(FState, S, SizeOf(S));
+  { 64 rounds. Each moves the eight words on, and two of them change }
   for I := 0 to 63 do
   begin
     A := RorDWord(S[4], 6) xor RorDWord(S[4], 11) xor RorDWord(S[4], 25);
@@ -70,6 +79,7 @@ begin
     S[4] := LongWord(S[4] + A);
     S[0] := LongWord(A + B);
   end;
+  { the old sum is added, so that nobody can go back }
   for I := 0 to 7 do
     FState[I] := LongWord(FState[I] + S[I]);
 end;
@@ -78,10 +88,12 @@ procedure TSha256.Update(Value: Byte);
 begin
   FBlock[FCount and 63] := Value;
   Inc(FCount);
+  { a block is full }
   if FCount and 63 = 0 then
     Transform;
 end;
 
+{ the end is marked by a 1, zeros, and the length in bits }
 function TSha256.Finish: TSha256Digest;
 var
   Bits: QWord;
@@ -89,6 +101,7 @@ var
 begin
   Bits := FCount * 8;
   Update($80);
+  { so that the length ends a block }
   while FCount and 63 <> 56 do
     Update(0);
   for I := 7 downto 0 do

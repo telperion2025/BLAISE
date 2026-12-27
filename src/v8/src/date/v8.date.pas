@@ -30,6 +30,7 @@ type
 
 { --- the arithmetic of the standard. NaN if it cannot be --- }
 
+{ these take what scripts give, so all values are possible. Months may be below 0 or above 11 }
 function MakeDay(Year, Month, Date: Double): Double;
 function MakeTime(Hour, Minute, Second, Millisecond: Double): Double;
 function MakeDate(Day, Time: Double): Double;
@@ -55,10 +56,12 @@ function ParseDateTime(V: TTagged): Double;
 
 implementation
 
+{ the zones come from the port of ICU }
 uses
   blaise.platform, icu.timezone, v8.dateparser, v8.object_, v8.roots, v8.string_;
 
 const
+  { the machine is only asked when a date needs the zone }
   kUnknownYet = -2;
 
 var
@@ -66,7 +69,9 @@ var
 
 function MakeDay(Year, Month, Date: Double): Double;
 begin
+  { larger numbers could not give a valid time in any case }
   if (Abs(Year) <= 1000000) and (Abs(Month) <= 10000000) and IsFinite(Date) then
+    { the first day of that month, and then so many days on }
     Result := DayOfDate(Trunc(Year), Trunc(Month), 1) - 1 + DoubleToInteger(Date)
   else
     Result := NumberValue(NaNValue);
@@ -74,6 +79,7 @@ end;
 
 function MakeTime(Hour, Minute, Second, Millisecond: Double): Double;
 begin
+  { each part loses its fraction, as in the standard }
   if IsFinite(Hour) and IsFinite(Minute) and IsFinite(Second) and IsFinite(Millisecond) then
     Result := DoubleToInteger(Hour) * Double(3600000) + DoubleToInteger(Minute) * Double(60000) +
       DoubleToInteger(Second) * Double(1000) + DoubleToInteger(Millisecond)
@@ -91,6 +97,7 @@ end;
 
 function TimeClip(Time: Double): Double;
 begin
+  { False for NaN too }
   if Abs(Time) <= kMaxTimeInMs then
     { never -0 }
     Result := Trunc(Time)
@@ -98,14 +105,17 @@ begin
     Result := NumberValue(NaNValue);
 end;
 
+{ a number of milliseconds since 1970 as a date with a clock }
 function BreakDownTime(Time: Int64): TDateFields;
 var
   Day: Int64;
   Rest: LongInt;
 begin
+  { rounded downwards, so that the rest is never below 0 }
   Day := FloorDiv(Time, kMsPerDay);
   Rest := Time - Day * kMsPerDay;
   DateOfDay(Day, Result.Year, Result.Month, Result.Day);
+  { 1970 began with a Thursday }
   Result.Weekday := Day + 4 - FloorDiv(Day + 4, 7) * 7;
   Result.Hour := Rest div 3600000;
   Result.Minute := Rest div 60000 mod 60;
@@ -115,6 +125,7 @@ end;
 
 { --- zones --- }
 
+{ the name comes from the system, and its rules from ICU's tables }
 procedure FindLocalZone;
 var
   Name: RawByteString;
@@ -137,6 +148,7 @@ begin
   Zone := FindTimeZone(Name, False);
 end;
 
+{ how far the clock is ahead depends on the time, because of summer time }
 function ToLocal(Time: Int64): Int64;
 var
   Raw, Daylight: LongInt;
@@ -147,23 +159,28 @@ begin
   Result := Time + Raw + Daylight;
 end;
 
+{ the other way is not always clear: when clocks go back, one hour comes twice, and when they go forward, one is
+  missing }
 function ToUtc(Time: Int64): Int64;
 var
   Raw, Daylight: LongInt;
 begin
   if LocalZone = kNoZone then
     Exit(Time);
+  { for both, what was valid before the change is taken, as the standard says }
   GetOffsetFromLocal(Zone, Time, TLocalOption.kFormer, TLocalOption.kFormer, Raw, Daylight);
   Result := Time - Raw - Daylight;
 end;
 
 function CurrentTime: Int64;
 begin
+  { microseconds }
   Result := PlatformTimeOfDay div 1000;
 end;
 
 { --- texts --- }
 
+{ not translated, since the standard has these texts }
 const
   kWeekdays: array[0..6] of array[0..2] of AnsiChar = ('Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat');
   kMonths: array[0..11] of array[0..2] of AnsiChar = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep',
@@ -178,15 +195,19 @@ var
 begin
   Day := FloorDiv(Time, kMsPerDay);
   DateOfDay(Day, Year, Month, DayOfMonth);
+  { the day of the week of January 1st }
   Weekday := DayOfDate(Year, 0, 1) + 4 - FloorDiv(DayOfDate(Year, 0, 1) + 4, 7) * 7;
+  { any year that begins with a Sunday, once with and once without a February 29th }
   Recent := 1967;
   if MonthLength(Year, 1) = 29 then
     Recent := 1956;
+  { the days of the week repeat every 28 years }
   Recent := Recent + Weekday * 12 mod 28;
   Recent := 2008 + (Recent + 3 * 28 - 2008) mod 28;
   Result := DayOfDate(Recent, Month, DayOfMonth) * kMsPerDay + Time - Day * kMsPerDay;
 end;
 
+{ the text while it is made. All are much shorter than this }
 type
   TText = record
     Chars: array[0..255] of Byte;
@@ -220,6 +241,7 @@ begin
   end;
 end;
 
+{ names of days and months, which have no zero at the end }
 procedure TText.AddShort(const S: array of AnsiChar);
 var
   I: LongInt;
@@ -233,6 +255,7 @@ var
   Digits: array[0..11] of AnsiChar;
   Count: LongInt;
 begin
+  { the digits come from the back }
   Count := 0;
   repeat
     Digits[Count] := AnsiChar(Ord('0') + Value mod 10);
@@ -291,6 +314,7 @@ var
     T.AddNumber(D.Second, 2);
   end;
 
+  { as in Tue Mar 01 2022 }
   procedure AddDate;
   begin
     T.AddShort(kWeekdays[D.Weekday]);
@@ -302,6 +326,7 @@ var
     AddYear;
   end;
 
+  { as in 14:30:00 GMT+0100 (Central European Standard Time) }
   procedure AddTime;
   begin
     AddClock;
@@ -311,8 +336,10 @@ var
     Raw := 0;
     Daylight := 0;
     Name := nil;
+    { without a zone the clock shows UTC }
     if Zone <> kNoZone then
     begin
+      { the names are only asked for times that all systems know }
       if (Millis < 0) or (Millis > Int64(High(LongInt)) * 1000) then
         Millis := EquivalentTime(Millis);
       GetOffset(Zone, Millis, Raw, Daylight);
@@ -326,6 +353,7 @@ var
     if Name <> nil then
       T.Add(Name)
     else
+      { a zone without a name is shown by its offset }
       AddOffset(T, (Raw + Daylight) div 60000, True);
     T.Add(')');
   end;
@@ -343,6 +371,7 @@ var
       T.AddNumber(D.Year, 1);
   end;
 
+  { 0 to 23 as 12, 1 to 11, 12, 1 to 11 }
   procedure AddAmericanTime;
   begin
     T.AddNumber((D.Hour + 11) mod 12 + 1, 1);
@@ -357,12 +386,14 @@ var
   end;
 
 begin
+  { the same in all of them. toISOString throws before }
   if IsNaN(Time) then
     Exit(AsciiString('Invalid Date'));
   T.Length := 0;
   Millis := Trunc(Time);
   Shown := Millis;
   if not (Kind in [TDateText.kUtcDateAndTime, TDateText.kIsoDateAndTime]) then
+    { these show the clock of the machine }
     Shown := ToLocal(Millis);
   D := BreakDownTime(Shown);
   case Kind of
@@ -389,6 +420,7 @@ begin
       end;
     TDateText.kIsoDateAndTime:
       begin
+        { other years have six digits and a sign, so that they can be read again }
         if (D.Year >= 0) and (D.Year <= 9999) then
           T.AddNumber(D.Year, 4)
         else
@@ -421,6 +453,7 @@ begin
   Result := NewOneByteString(@T.Chars, T.Length);
 end;
 
+{ for Date.parse and new Date(text) }
 function ParseDateTime(V: TTagged): Double;
 var
   Parts: TDateParts;
@@ -429,8 +462,10 @@ begin
     Exit(NumberValue(NaNValue));
   Result := MakeDate(MakeDay(Parts.Year, Parts.Month, Parts.Day), MakeTime(Parts.Hour, Parts.Minute, Parts.Second,
     Parts.Millisecond));
+  { the text said how far its clock is ahead }
   if Parts.HasOffset then
     Result := Result - Double(Parts.Offset) * Double(1000)
+  { it did not, so it is the clock of this machine }
   else if Abs(Result) <= kMaxTimeBeforeUtcInMs then
     Result := ToUtc(Trunc(Result))
   else

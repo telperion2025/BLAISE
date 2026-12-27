@@ -10,6 +10,7 @@ unit v8.char_predicates;
 
 interface
 
+{ only right for letters, but others never become letters by it }
 function AsciiAlphaToLower(C: LongWord): LongWord; inline;
 function IsDecimalDigit(C: LongWord): Boolean; inline;
 function IsHexDigit(C: LongWord): Boolean; inline;
@@ -35,11 +36,13 @@ implementation
 uses
   icu.uchar;
 
+{ what a character may be, as bits }
 const
   kStart = 1;
   kPart = 2;
   kSpace = 4;
 
+{ the answers for the characters that nearly all scripts consist of }
 var
   Flags: array[0..255] of Byte;
 
@@ -83,6 +86,7 @@ begin
     Result := -1;
 end;
 
+{ what Unicode says, and the three characters that JavaScript adds }
 function IsIdentifierStartSlow(C: LongWord): Boolean;
 begin
   Result := (C <= $10FFFF) and u_hasBinaryProperty(C, TBinaryProperty.IDStart) or (C = Ord('$')) or
@@ -92,11 +96,13 @@ end;
 function IsIdentifierPartSlow(C: LongWord): Boolean;
 begin
   Result := (C <= $10FFFF) and u_hasBinaryProperty(C, TBinaryProperty.IDContinue) or (C = Ord('$')) or
+    { these two join characters or keep them apart, as some scripts of the world need }
     (C = Ord('\')) or (C = Ord('_')) or (C = $200C) or (C = $200D);
 end;
 
 function IsWhiteSpaceSlow(C: LongWord): Boolean;
 begin
+  { a tab, two old control characters, and the mark that may begin a file }
   Result := (C <= $10FFFF) and (u_charType(C) = TCharCategory.SpaceSeparator) or (C = 9) or (C = 11) or
     (C = 12) or (C = $FEFF);
 end;
@@ -150,11 +156,13 @@ begin
   Result := (C >= $DC00) and (C <= $DFFF);
 end;
 
+{ characters above U+FFFF are written as two }
 function CombineSurrogatePair(Lead, Trail: LongWord): LongWord;
 begin
   Result := $10000 + (Lead - $D800) shl 10 + (Trail - $DC00);
 end;
 
+{ the slow functions are asked once for each }
 procedure MakeFlags;
 var
   C: LongInt;

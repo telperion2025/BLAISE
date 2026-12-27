@@ -23,6 +23,7 @@ uses
   v8.roots, v8.runtime, v8.runtime_functions, v8.string_;
 
 type
+  { a short name for the table at the end }
   TRuntime = TRuntimeFunctionId;
 
 function Boolean_(Value: Boolean): TTagged; inline;
@@ -35,11 +36,13 @@ end;
 
 { --- what does nothing --- }
 
+{ for all that is said to the compilers }
 function DoNothing(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := UndefinedValue;
 end;
 
+{ where V8 gives back what it got }
 function GiveArgument(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := Args[0];
@@ -66,21 +69,26 @@ const
   kStatusTopmostFrameIsInterpreted = 1 shl 15;
   kStatusIsLazy = 1 shl 17;
 
+{ what V8 did to make a function fast: here it always runs in the interpreter }
 function GetOptimizationStatus(Args: PTagged; Count: LongInt): TTagged;
 var
   Status: LongInt;
   Data: TTagged;
   It: TFrameIterator;
 begin
+  { as if --jitless had been given }
   Status := kStatusLiteMode or kStatusNeverOptimize;
   if HasType(Args[0], TInstanceType.JS_FUNCTION) then
   begin
     Status := Status or kStatusIsFunction;
     Data := PSharedFunctionInfo(At(PJSFunction(At(Args[0])).Shared)).FunctionData;
+    { it has not been compiled yet, as nobody called it }
     if Data = 0 then
       Status := Status or kStatusIsLazy
+    { a small number is the number of a builtin function, which has no bytecode }
     else if not IsSmi(Data) then
       Status := Status or kStatusInterpreted;
+    { does it run right now? }
     It.Init;
     while not It.IsDone do
     begin
@@ -95,6 +103,7 @@ begin
   Result := Smi(Status);
 end;
 
+{ the function that asks }
 function GetFunctionForCurrentFrame(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := InnermostScriptFrame[kFrameClosure];
@@ -115,22 +124,27 @@ var
   Item: TTagged;
   IsHoley, HasNumbers, HasObjects: Boolean;
 begin
+  { a value that is no object has none }
   if not IsReceiver(V) then
     Exit(TElementsKind.NO_ELEMENTS);
   Result := MapOf(V).ElementsKind;
+  { typed arrays, arguments and frozen arrays really have a kind here }
   if Result > TElementsKind.HOLEY_DOUBLE_ELEMENTS then
     Exit;
   Store := FixedArray(JSObject(V).Elements);
+  { a dictionary, or so long that V8 would use one }
   if HasType(JSObject(V).Elements, TInstanceType.NUMBER_DICTIONARY) or
     (HasType(V, TInstanceType.JS_ARRAY) and (ArrayLength(V) > kMaxFastArrayLength)) then
     Exit(TElementsKind.DICTIONARY_ELEMENTS);
   Length := Store.Length;
+  { only as much as the array says. Behind that there is room }
   if HasType(V, TInstanceType.JS_ARRAY) and (ArrayLength(V) < LongWord(Length)) then
     Length := ArrayLength(V);
   { behind the elements an object has room for more, as a holey array has }
   IsHoley := not HasType(V, TInstanceType.JS_ARRAY) or (ArrayLength(V) > LongWord(Length));
   HasNumbers := False;
   HasObjects := False;
+  { the most general value decides }
   for I := 0 to Length - 1 do
   begin
     Item := Store.Items[I];
@@ -142,16 +156,19 @@ begin
       else
         HasObjects := True;
   end;
+  { as V8 does it: any object makes all of them objects }
   if HasObjects then
     Result := TElementsKind.PACKED_ELEMENTS
   else if HasNumbers then
     Result := TElementsKind.PACKED_DOUBLE_ELEMENTS
   else
     Result := TElementsKind.PACKED_SMI_ELEMENTS;
+  { each packed kind has a holey one }
   if IsHoley then
     Result := GetHoleyElementsKind(Result);
 end;
 
+{ each of these asks one thing about the kind }
 function HasFastElements(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := Boolean_(IsFastElementsKind(ElementsKind(Args[0])));
@@ -269,15 +286,18 @@ begin
   Result := HasKind(Args, TElementsKind.FLOAT64_ELEMENTS);
 end;
 
+{ makes a dictionary of them }
 function RuntimeNormalizeElements(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := Args[0];
+  { not for typed arrays, which have none }
   if ElementsKind(Result) <= TElementsKind.HOLEY_FROZEN_ELEMENTS then
     NormalizeElements(Result);
 end;
 
 { --- objects --- }
 
+{ fields that a map describes, and no dictionary }
 function HasFastProperties(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := Boolean_(IsReceiver(Args[0]) and not HasType(Args[0], TInstanceType.JS_MODULE_NAMESPACE) and not
@@ -291,6 +311,7 @@ begin
     not HasType(Args[0], TInstanceType.JS_MODULE_NAMESPACE)));
 end;
 
+{ a number of 31 bits, which needs no memory }
 function RuntimeIsSmi(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := Boolean_(IsSmi(Args[0]));
@@ -306,6 +327,7 @@ begin
   Result := Boolean_(HasType(Args[0], TInstanceType.JS_ARRAY));
 end;
 
+{ an object or a function }
 function RuntimeIsJSReceiver(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := Boolean_(IsReceiver(Args[0]));
@@ -327,11 +349,13 @@ begin
   Result := NewHeapNumber(0);
 end;
 
+{ for tests of generators }
 function GeneratorGetFunction(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := PJSGeneratorObject(At(Args[0])).Function_;
 end;
 
+{ a symbol that no script finds by looking at the object }
 function CreatePrivateSymbol(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := UndefinedValue;
@@ -352,6 +376,7 @@ begin
   Result := Boolean_(IsInternalized(TypeOf(Args[0])));
 end;
 
+{ of all strings with the same text there is one that is internalized }
 function InternalizeString(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := Internalize(Args[0]);
@@ -365,16 +390,19 @@ begin
     Internalize(Result);
 end;
 
+{ two halves, if it is long enough }
 function ConstructConsString(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := Concat(Args[0], Args[1]);
 end;
 
+{ a part of another string }
 function ConstructSlicedString(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := SubString(Args[0], SmiValue(Args[1]), StringLength(Args[0]));
 end;
 
+{ the halves become one, though it stays the same value }
 function FlattenString(Args: PTagged; Count: LongInt): TTagged;
 begin
   Chars(Args[0]);
@@ -393,12 +421,14 @@ end;
 
 { --- buffers --- }
 
+{ the memory goes away, as if it had been sent to a worker }
 function ArrayBufferDetach(Args: PTagged; Count: LongInt): TTagged;
 begin
   if (Count < 1) or not HasType(Args[0], TInstanceType.JS_ARRAY_BUFFER) then
     ThrowTypeError(TMessageTemplate.kNotTypedArray);
   DetachBuffer(Args[0]);
   Result := UndefinedValue;
+{ how long a buffer may be }
 end;
 
 function ArrayBufferMaxByteLength(Args: PTagged; Count: LongInt): TTagged;
@@ -406,16 +436,19 @@ begin
   Result := NewNumber(kMaximumAnywhere);
 end;
 
+{ how many wait for this element with Atomics.wait }
 function AtomicsNumWaiters(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := Smi(CountWaiters(TypedArrayData(Args[0]) + SmiValue(Args[1]) * ElementSize(KindOf(Args[0])), False));
 end;
 
+{ and how many promises of Atomics.waitAsync are open }
 function AtomicsNumUnresolved(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := Smi(CountWaiters(TypedArrayData(Args[0]) + SmiValue(Args[1]) * ElementSize(KindOf(Args[0])), True));
 end;
 
+{ the main thread of a page must not wait }
 function SetAllowAtomicsWait(Args: PTagged; Count: LongInt): TTagged;
 begin
   AllowAtomicsWait := Args[0] = TrueValue;
@@ -441,6 +474,7 @@ begin
     Result := ToString(Result);
 end;
 
+{ throws for symbols, unlike String() }
 function RuntimeToString(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := ToString(Args[0]);
@@ -476,6 +510,7 @@ begin
   Result := Boolean_(not StrictEquals(Args[0], Args[1]));
 end;
 
+{ with NaN neither of the two is less, so all four are False }
 function RuntimeLessThan(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := Boolean_(CompareValues(Args[0], Args[1]) = kLess);
@@ -501,12 +536,14 @@ begin
   Result := GetV(Args[0], ToPropertyKey(Args[1]));
 end;
 
+{ with a receiver that is no object the setter still sees the value itself }
 function RuntimeSetKeyedProperty(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := Args[2];
   SetProperty(ToObject(Args[0]), ToPropertyKey(Args[1]), Result, Args[0], TShouldThrow.kThrowOnError);
 end;
 
+{ as defineProperty does with a simple value }
 function DefineObjectOwnProperty(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := Args[2];
@@ -521,12 +558,14 @@ end;
 
 { --- and others --- }
 
+{ a complete collection, at once }
 function RuntimeCollectGarbage(Args: PTagged; Count: LongInt): TTagged;
 begin
   CollectGarbage;
   Result := UndefinedValue;
 end;
 
+{ runs what promises put into the queue }
 function PerformMicrotaskCheckpoint(Args: PTagged; Count: LongInt): TTagged;
 begin
   RunMicrotasks;
@@ -539,12 +578,14 @@ begin
   Result := UndefinedValue;
 end;
 
+{ as if there had been too many calls }
 function RuntimeThrowStackOverflow(Args: PTagged; Count: LongInt): TTagged;
 begin
   ThrowRangeError(TMessageTemplate.kStackOverflow);
   Result := 0;
 end;
 
+{ the numbers of the two builtin functions below }
 var
   ReturnNullId, CallByNameId: LongInt;
 
@@ -555,7 +596,9 @@ var
 begin
   Result := NewJSObjectFromMap(NewMap(TInstanceType.JS_API_OBJECT, SizeOf(TJSApiObject), 0,
     Native(TNativeSlot.sObjectPrototype), Flags + [TMapFlag.kIsExtensible, TMapFlag.kIsCallable]));
+  { the function that is called instead of the object }
   F := NewBuiltinClosure(Code, EmptyString, 0, 1);
+  { which name it is about }
   ClosureSlot(F, 0)^ := Data;
   PJSApiObject(At(Result)).CallHandler := F;
 end;
@@ -565,11 +608,13 @@ begin
   Result := NullValue;
 end;
 
+{ like document.all: typeof says undefined, and it can be called }
 function GetUndetectable(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := NewCallable(ReturnNullId, UndefinedValue, [TMapFlag.kIsUndetectable]);
 end;
 
+{ looks for the function each time, since the test may declare it later }
 function CallByName(const A: TArguments): TTagged;
 var
   F: TTagged;
@@ -586,6 +631,7 @@ end;
 
 procedure InitializeRuntimeTestFunctions;
 
+  { the same code for many of them }
   procedure Set_(const Ids: array of TRuntime; Code: TRuntimeCode);
   var
     I: LongInt;
@@ -595,6 +641,7 @@ procedure InitializeRuntimeTestFunctions;
   end;
 
 begin
+  { what is said to the compilers, and what only prints }
   Set_([TRuntime.kPrepareFunctionForOptimization, TRuntime.kOptimizeFunctionOnNextCall,
     TRuntime.kOptimizeMaglevOnNextCall, TRuntime.kNeverOptimizeFunction, TRuntime.kDeoptimizeFunction,
     TRuntime.kOptimizeOsr, TRuntime.kBaselineOsr, TRuntime.kCompileBaseline, TRuntime.kEnsureFeedbackVectorForFunction,
@@ -605,10 +652,13 @@ begin
     TRuntime.kSetForceSlowPath, TRuntime.kSetBatterySaverMode, TRuntime.kSetPriorityBestEffort,
     TRuntime.kSetPriorityUserBlocking, TRuntime.kSetPriorityUserVisible,
     TRuntime.kCompleteInobjectSlackTracking, TRuntime.kClearMegamorphicStubCache], DoNothing);
+  { what V8 would make faster }
   Set_([TRuntime.kOptimizeObjectForAddingMultipleProperties, TRuntime.kToFastProperties, TRuntime.kVerifyType],
     GiveArgument);
+  { questions about V8 to which this engine says yes }
   Set_([TRuntime.kHeapObjectVerify, TRuntime.kIs64Bit, TRuntime.kIsBeingInterpreted, TRuntime.kICsAreEnabled,
     TRuntime.kActiveTierIsIgnition], GiveTrue);
+  { and those to which it says no }
   Set_([TRuntime.kIsAsmWasmCode, TRuntime.kIsTurbofanEnabled, TRuntime.kIsMaglevEnabled, TRuntime.kIsSparkplugEnabled,
     TRuntime.kActiveTierIsSparkplug, TRuntime.kActiveTierIsMaglev, TRuntime.kActiveTierIsTurbofan,
     TRuntime.kCurrentFrameIsTurbofan, TRuntime.kIsConcurrentRecompilationSupported,
@@ -690,6 +740,7 @@ begin
   RuntimeCode[TRuntime.kSetKeyedProperty] := RuntimeSetKeyedProperty;
   RuntimeCode[TRuntime.kDefineObjectOwnProperty] := DefineObjectOwnProperty;
   RuntimeCode[TRuntime.kCall] := RuntimeCall;
+  { there is one kind of collection }
   RuntimeCode[TRuntime.kCollectGarbage] := RuntimeCollectGarbage;
   RuntimeCode[TRuntime.kMajorGCForCompilerTesting] := RuntimeCollectGarbage;
   RuntimeCode[TRuntime.kSharedGC] := RuntimeCollectGarbage;

@@ -11,6 +11,7 @@ interface
 type
   TRuntimeFunction = record
     Name: PAnsiChar;
+    { -1 if any number of arguments may come }
     ArgumentCount, ResultSize: ShortInt;
   end;
 
@@ -34,6 +35,7 @@ begin
     I := 0;
     while (I < Length) and (P[I] <> #0) and (Ord(P[I]) = Ord(Name[I])) do
       Inc(I);
+    { both ended at the same place }
     if (I = Length) and (P[I] = #0) then
     begin
       Id := Candidate;
