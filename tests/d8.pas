@@ -635,6 +635,8 @@ begin
         AllIsStrict := True
       else if ParamStr(I) = '--expose-gc-as=v8GC' then
         InstallFunction(Global, 'v8GC', Collect, 0, kNoAttributes)
+      else if ParamStr(I) = '--no-can-block' then
+        AllowAtomicsWait := False
       else if ParamStr(I) = '--js-import-text' then
         AllowsText := True;
       Continue;

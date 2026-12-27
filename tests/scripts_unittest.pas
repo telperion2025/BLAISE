@@ -141,6 +141,11 @@ begin
   RunCase('basics');
 end;
 
+procedure Calendars;
+begin
+  RunCase('calendars');
+end;
+
 procedure CallSites;
 begin
   RunCase('call_sites');
@@ -216,6 +221,16 @@ begin
   RunCase('strings');
 end;
 
+procedure Temporal;
+begin
+  RunCase('temporal');
+end;
+
+procedure TimeZones;
+begin
+  RunCase('time_zones');
+end;
+
 procedure TypedArrays;
 begin
   RunCase('typed_arrays');
@@ -233,6 +248,7 @@ begin
   TEST('ScriptsTest', 'Arrays', Arrays);
   TEST('ScriptsTest', 'AsyncStacks', AsyncStacks);
   TEST('ScriptsTest', 'Basics', Basics);
+  TEST('ScriptsTest', 'Calendars', Calendars);
   TEST('ScriptsTest', 'CallSites', CallSites);
   TEST('ScriptsTest', 'Collections', Collections);
   TEST('ScriptsTest', 'Dates', Dates);
@@ -248,6 +264,8 @@ begin
   TEST('ScriptsTest', 'StackTraces', StackTraces);
   TEST('ScriptsTest', 'StringSymbols', StringSymbols);
   TEST('ScriptsTest', 'Strings', Strings);
+  TEST('ScriptsTest', 'Temporal', Temporal);
+  TEST('ScriptsTest', 'TimeZones', TimeZones);
   TEST('ScriptsTest', 'TypedArrays', TypedArrays);
   TEST('ScriptsTest', 'WideOperands', WideOperands);
 end;

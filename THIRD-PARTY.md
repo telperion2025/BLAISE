@@ -99,6 +99,25 @@ Letters are read from fonts by [skrifa](https://github.com/googlefonts/fontation
 | `src/third_party/skrifa/skrifa.outline.pas` | `skrifa/src/outline/glyf/`, `outline/path.rs`, `read-fonts/src/tables/glyf.rs` |
 | `src/third_party/skrifa/skrifa.variations.pas` | `skrifa/src/variation.rs`, `outline/glyf/deltas.rs`, `read-fonts/src/tables/avar.rs`, `fvar.rs`, `gvar.rs`, `hvar.rs`, `mvar.rs`, `variations.rs` |
 
+Temporal, the dates and times of JavaScript, is [temporal_rs](https://github.com/boa-dev/temporal), as in Chromium, which has 0.2.3 with two corrections that came out as 0.2.4. It and timezone_provider 0.2.3 are under the MIT or the Apache licence, of which the first is used here: `licences/temporal_rs.txt`. It stands on [ICU4X](https://github.com/unicode-org/icu4x): icu_calendar 2.2.1 and ixdtf 0.6.5, `licences/icu4x.txt`, and calendrical_calculations 0.2.4, which is under the Apache licence 2.0, `licences/apache-2.0.txt`, and was changed when it was put into Pascal.
+
+| File here | From |
+| --- | --- |
+| `src/third_party/icu_calendar/icu_calendar.pas` | icu_calendar's `src/calendar_arithmetic.rs`, `src/any_calendar.rs`, `src/cal/`; calendrical_calculations' `src/` |
+| `src/third_party/icu_calendar/icu_calendar_data.inc` | Written by `tools/calendars.py` from the tables in icu_calendar's `src/cal/east_asian_traditional/` and `src/cal/hijri/` |
+| `src/third_party/temporal_rs/ixdtf.pas` | ixdtf's `src/` |
+| `src/third_party/temporal_rs/temporal_rs.builtins.pas` | `src/builtins/core/` |
+| `src/third_party/temporal_rs/temporal_rs.calendar.pas` | `src/builtins/core/calendar.rs`, `calendar/` |
+| `src/third_party/temporal_rs/temporal_rs.duration.pas` | `src/builtins/core/duration.rs`, `duration/date.rs`, `duration/normalized.rs` |
+| `src/third_party/temporal_rs/temporal_rs.int128.pas` | Written for BLAISE: whole numbers of 128 bits, which Rust has |
+| `src/third_party/temporal_rs/temporal_rs.iso.pas` | `src/iso.rs`, timezone_provider's `src/utils.rs` |
+| `src/third_party/temporal_rs/temporal_rs.options.pas` | `src/options.rs`, `src/options/`, `src/rounding.rs`, `src/error.rs` |
+| `src/third_party/temporal_rs/temporal_rs.parsers.pas` | `src/parsers.rs` |
+| `src/third_party/temporal_rs/temporal_rs.relative.pas` | `src/builtins/core/duration/normalized.rs` |
+| `src/third_party/temporal_rs/temporal_rs.time_zone.pas` | `src/builtins/core/time_zone.rs`, `src/parsers/time_zone.rs`, timezone_provider's `src/zoneinfo64.rs` |
+| `src/third_party/temporal_rs/timezone_provider.normalizer.pas` | timezone_provider's `src/tzdb.rs` |
+| `src/third_party/temporal_rs/timezone_provider.normalizer_data.inc` | Written by `tools/zone_links.py` from timezone_provider's `src/data/iana_normalizer.rs.data` |
+
 Font files are found and measured as [Skia](https://skia.org/) does, of the commit that is in `versions.sh`, under a BSD licence: `licences/skia.txt`.
 
 | File here | From Skia |
@@ -440,6 +459,7 @@ V8 is in Chromium's folder `v8`, under its own BSD licence: `licences/v8.txt`. T
 | `builtins/v8.builtins_regexp.pas` | `builtins/builtins-regexp.cc`, `builtins-regexp-gen.cc`, `regexp.tq`, `regexp-*.tq` and `runtime/runtime-regexp.cc` |
 | `builtins/v8.builtins_string.pas` | `builtins/builtins-string.cc`, `builtins-string.tq`, `string-*.tq` and `builtins-intl.cc` |
 | `builtins/v8.builtins_symbol.pas` | `builtins/builtins-symbol.cc` and `symbol.tq` |
+| `builtins/v8.builtins_temporal.pas` | `objects/js-temporal-objects.cc`, `builtins/builtins-temporal.cc` and InitializeTemporal of `init/bootstrapper.cc` |
 | `builtins/v8.builtins_typed_array.pas` | `builtins/typed-array*.tq`, `builtins-typed-array.cc` and `builtins-typed-array-gen.cc`, and `objects/elements.cc` |
 | `builtins/v8.builtins_uri.pas` | `strings/uri.cc` and `builtins/builtins-global.cc` |
 | `builtins/v8.iterator.pas` | `builtins/iterator.tq`, `builtins-iterator-gen.cc` and `builtins-array-gen.cc` (%ArrayIteratorPrototype%.next) |
@@ -478,6 +498,7 @@ V8 is in Chromium's folder `v8`, under its own BSD licence: `licences/v8.txt`. T
 | `objects/v8.map.pas` | `objects/map.*`, `descriptor-array.*`, `transitions.*`, `lookup-cache.*` and `map-updater.*` |
 | `objects/v8.object_.pas` | `objects/objects.*`, `builtins/conversion.tq`, `numbers/conversions.*` and `strings/string-case.*` |
 | `objects/v8.objects.pas` | `objects/*.h`, `instance-type.h`, `smi.h`, `tagged.h`, `map.h`, `js-objects.h`, `contexts.h` and others |
+| `objects/v8.option_utils.pas` | `objects/option-utils.h` and `.cc` |
 | `objects/v8.ordered_hash_table.pas` | `objects/ordered-hash-table.*`, `js-collection.*` and `hash-table.*` |
 | `objects/v8.promise.pas` | `builtins/promise-abstract-operations.tq`, `promise-resolve.tq`, `promise-reaction-job.tq`, `promise-jobs.tq` and `execution/microtask-queue.cc` |
 | `objects/v8.scope_info.pas` | `objects/scope-info.*`, and module-request parts of `source-text-module.*` |
