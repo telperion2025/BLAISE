@@ -43,8 +43,10 @@ type
       Quality: TFilterQuality);
   end;
 
+  { what all kinds of pictures have in common. Those made from it say how their pixels come about }
   TImage = class(TInterfacedObject, IImage)
   protected
+    { False: it cannot be done with a shader, and has to be drawn in another way }
     function ApplyShader(var Flags: TPaintFlags; const Local: TSkMatrix): Boolean; virtual; abstract;
     procedure DrawWithFlags(Context: TPaintRecorder; const Flags: TPaintFlags; const Dest, Src: TRectF;
       IsStrict: Boolean); virtual; abstract;
@@ -118,6 +120,7 @@ implementation
 uses
   skia.color, skia.rect;
 
+{ how a picture is put down: opaque black stands for no change of its colours }
 function FlagsFor(Blend: TSkBlendMode; Quality: TFilterQuality): TPaintFlags;
 begin
   Result := TPaintFlags.Make(TSkColor4f.Create(0, 0, 0, 1), True);
@@ -125,6 +128,7 @@ begin
   Result.Quality := Quality;
 end;
 
+{ the eight ways a camera can be held. From 5 on, width and height are swapped }
 function OrientationTransform(Orientation: LongInt; const Width, Height: Single): TSkMatrix;
 begin
   case Orientation of
@@ -140,6 +144,7 @@ begin
   end;
 end;
 
+{ what brings Src onto Dst; if Src is empty, everything ends in one point }
 function RectToRect(const Src, Dst: TRectF): TSkMatrix;
 begin
   if not TSkMatrix.RectToRect(ToSkRect(Src), ToSkRect(Dst), kSkFillScaleToFit, Result) then
@@ -163,12 +168,14 @@ begin
   Result := False;
 end;
 
+{ without round corners it is just a picture in a rectangle }
 procedure TImage.Draw(Context: TPaintRecorder; const Dest, Src: TRectF; Blend: TSkBlendMode; Quality: TFilterQuality;
   IsStrict: Boolean);
 begin
   DrawWithFlags(Context, FlagsFor(Blend, Quality), Dest, Src, IsStrict);
 end;
 
+{ a shader fills the round shape directly. That is smoother and faster than to cut the picture off }
 procedure TImage.DrawRounded(Context: TPaintRecorder; const Dest: TFloatRoundedRect; const Src: TRectF;
   Blend: TSkBlendMode; Quality: TFilterQuality; IsStrict: Boolean);
 var
@@ -180,16 +187,19 @@ begin
     Draw(Context, Dest.Rect, Src, Blend, Quality, IsStrict);
     Exit;
   end;
+  { the part of Src that the picture really has }
   Visible := Src;
   Visible.Intersect(TRectF.Create(TRect.Create(TPoint.Create(0, 0), WholeSize)));
   if Dest.IsEmpty or Visible.IsEmpty then
     Exit;
   Flags := FlagsFor(Blend, Quality);
+  { only if all of Src is there, since a shader would repeat the edge for the rest }
   if (Visible = Src) and ApplyShader(Flags, RectToRect(Visible, Dest.Rect)) then
   begin
     Context.DrawRRect(Dest.ToSkRRect, Flags);
     Exit;
   end;
+  { else the corners are cut off while the picture is drawn }
   Context.Save;
   Context.ClipRRect(Dest.ToSkRRect, True);
   DrawWithFlags(Context, FlagsFor(Blend, Quality), Dest.Rect, Src, IsStrict);
@@ -214,6 +224,7 @@ begin
   Result := FSize;
 end;
 
+{ records one tile and lets Skia repeat it }
 procedure TGeneratedImage.DrawTiled(Context: TPaintRecorder; const Dest: TRectF; const Tiling: TImageTiling;
   Blend: TSkBlendMode; Quality: TFilterQuality);
 var
@@ -222,15 +233,18 @@ var
   Recorder: TPaintRecorder;
   Flags: TPaintFlags;
 begin
+  { the space between two tiles belongs to the tile }
   Tile := Tiling.ImageRect;
   Tile.Width := Tile.Width + Tiling.Spacing.Width;
   Tile.Height := Tile.Height + Tiling.Spacing.Height;
+  { first moved to its place, then made as large as it should be }
   Pattern := TSkMatrix.Translate(Tiling.Phase.X, Tiling.Phase.Y);
   Pattern.PreScale(Tiling.Scale.X, Tiling.Scale.Y);
   Pattern.PreTranslate(Tile.X, Tile.Y);
   Flags := FlagsFor(Blend, Quality);
   Recorder := TPaintRecorder.Create;
   try
+    { the tile is kept as steps and not as pixels, so it is sharp in any size }
     DrawTile(Recorder, Tiling.ImageRect);
     Flags.Shader := MakeRecordPaintShader(Recorder.Finish, ToSkRect(Tile), kSkTileRepeat, kSkTileRepeat, Pattern);
   finally
@@ -253,6 +267,7 @@ begin
   inherited Destroy;
 end;
 
+{ colours that go over into each other would show bands without dithering }
 function TGradientImage.ApplyShader(var Flags: TPaintFlags; const Local: TSkMatrix): Boolean;
 begin
   Flags.Shader := MakePaintShader(FGradient.CreateShader(Local));
@@ -260,6 +275,7 @@ begin
   Result := True;
 end;
 
+{ draws only what is within its own size, but at the place that all of Src would have }
 procedure TGradientImage.DrawWithFlags(Context: TPaintRecorder; const Flags: TPaintFlags; const Dest, Src: TRectF;
   IsStrict: Boolean);
 var
@@ -272,6 +288,7 @@ begin
   if Visible.IsEmpty then
     Exit;
   M := RectToRect(Src, Dest);
+  { the caller's flags stay as they were }
   Own := Flags;
   ApplyShader(Own, M);
   Context.DrawRect(M.MapRect(ToSkRect(Visible)), Own);
@@ -297,6 +314,7 @@ begin
   FIsOpaque := AIsOpaque;
 end;
 
+{ as it looks when it is upright, so a turned one has its sides swapped }
 function TBitmapImage.Size: TSizeF;
 begin
   if FOrientation >= 5 then
@@ -310,6 +328,7 @@ begin
   Result := FIsOpaque;
 end;
 
+{ only for pictures that lie as they should: a shader would not turn them }
 function TBitmapImage.ApplyShader(var Flags: TPaintFlags; const Local: TSkMatrix): Boolean;
 begin
   Result := FOrientation <= 1;
@@ -335,16 +354,19 @@ begin
     Context.DrawImageRect(FRaw, ToSkRect(From), ToSkRect(Dest), Flags, IsStrict);
     Exit;
   end;
+  { turns the canvas and not the pixels }
   Context.Save;
   Context.Translate(Dest.X, Dest.Y);
   Into := TRectF.Create(0, 0, Dest.Width, Dest.Height);
   Context.Concat(OrientationTransform(FOrientation, Into.Width, Into.Height));
+  { the canvas is turned by a quarter, so the sides are swapped back }
   if FOrientation >= 5 then
     Into.Size := Into.Size.Transposed;
   Context.DrawImageRect(FRaw, ToSkRect(From), ToSkRect(Into), Flags, IsStrict);
   Context.Restore;
 end;
 
+{ fills Dest with many copies side by side }
 procedure TBitmapImage.DrawTiled(Context: TPaintRecorder; const Dest: TRectF; const Tiling: TImageTiling;
   Blend: TSkBlendMode; Quality: TFilterQuality);
 var
@@ -355,6 +377,7 @@ var
   Flags, ImageFlags: TPaintFlags;
   Recorder: TPaintRecorder;
 
+  { if a single copy fills it all, nothing need be repeated, and its edges do not mix with the other side }
   function ModeFor(FromX, ToX, Least, Most: Single): TSkTileMode;
   begin
     if (FromX >= Least) and (ToX <= Most) then
@@ -366,10 +389,12 @@ var
 begin
   if Dest.IsEmpty then
     Exit;
+  { whole pixels of the picture; what is outside of it does not count }
   Subset := ToEnclosingRect(Tiling.ImageRect);
   Subset.Intersect(TRect.Create(0, 0, FUpright.Width, FUpright.Height));
   if Subset.IsEmpty then
     Exit;
+  { where the first tile is on the page, with the space after it }
   Tile := TRectF.Create(Subset);
   Tile.Scale(Tiling.Scale.X, Tiling.Scale.Y);
   Tile.Offset(Tiling.Phase);
@@ -380,15 +405,18 @@ begin
   ModeX := ModeFor(Dest.X, Dest.Right, Tile.X, Tile.Right);
   ModeY := ModeFor(Dest.Y, Dest.Bottom, Tile.Y, Tile.Bottom);
   Flags := FlagsFor(Blend, Quality);
+  { a whole picture without space between them can be used directly }
   if Tiling.Spacing.IsZero and (Subset = TRect.Create(0, 0, FUpright.Width, FUpright.Height)) then
     Flags.Shader := MakeImagePaintShader(FUpright, ModeX, ModeY, Local)
   else
   begin
+    { else one tile is recorded with its space, and that is repeated }
     Recorder := TPaintRecorder.Create;
     try
       ImageFlags := FlagsFor(kSkBlendSrcOver, Quality);
       Recorder.DrawImageRect(FUpright, ToSkRect(Subset), TSkRect.MakeWH(Subset.Width, Subset.Height), ImageFlags);
       Flags.Shader := MakeRecordPaintShader(Recorder.Finish,
+        { the space is given in the page's pixels, but here in those of the picture }
         TSkRect.MakeWH(Subset.Width + Single(Tiling.Spacing.Width / Tiling.Scale.X),
         Subset.Height + Single(Tiling.Spacing.Height / Tiling.Scale.Y)), ModeX, ModeY, Local);
     finally

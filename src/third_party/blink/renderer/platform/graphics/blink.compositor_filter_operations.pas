@@ -16,6 +16,7 @@ uses
   gfx.geometry, skia.color, skia.color_filter, skia.image_filter_types;
 
 type
+  { the filters of CSS, and one for whatever an svg filter does }
   TFilterOperationKind = (kFilterGrayscale, kFilterSepia, kFilterSaturate, kFilterHueRotate, kFilterInvert,
     kFilterOpacity, kFilterBrightness, kFilterContrast, kFilterBlur, kFilterDropShadow, kFilterReference);
 
@@ -49,6 +50,7 @@ implementation
 
 uses skia.image_filters, skia.m44, skia.rect, libm.singles;
 
+{ the list behind the interface; it lasts as long as somebody holds it }
 type
   TCompositorFilters = class(TInterfacedObject, ICompositorFilters)
   private
@@ -70,6 +72,7 @@ begin
   Result := TCompositorFilters.Create;
 end;
 
+{ makes room for one more operation and gives its index }
 function TCompositorFilters.Add(Kind: TFilterOperationKind): LongInt;
 begin
   Result := System.Length(FOperations);
@@ -85,6 +88,7 @@ begin
   FOperations[I].Amount := Amount;
 end;
 
+{ the shadow is moved by Offset and blurred by Amount }
 procedure TCompositorFilters.AppendDropShadow(const Offset: TPoint; Amount: Single; const Color: TSkColor4f);
 var
   I: LongInt;
@@ -108,6 +112,7 @@ begin
   Result := System.Length(FOperations);
 end;
 
+{ how far one of Skia's filters reaches. It is asked in plain pixels, so all three matrices do nothing }
 function MapImageFilterRect(const Filter: ISkImageFilter; const R: TRect): TRect;
 var
   Mapping: TSkFilterMapping;
@@ -125,6 +130,7 @@ begin
   Result := TRect.Bounds(Bounds.Rect.Left, Bounds.Rect.Top, Bounds.Rect.Right, Bounds.Rect.Bottom);
 end;
 
+{ each operation gets the rectangle that the one before it gave }
 function TCompositorFilters.MapRect(const R: TRect): TRect;
 var
   I: LongInt;
@@ -136,11 +142,13 @@ begin
     case FOperations[I].Kind of
       kFilterBlur, kFilterDropShadow:
         begin
+          { a blur of this size reaches three times as far }
           Spread := Abs(FOperations[I].Amount * 3);
           Moved := TRectF.Create(Result);
           Moved.Outset(TOutsetsF.TLBR(Spread, Spread, Spread, Spread));
           if FOperations[I].Kind = kFilterDropShadow then
           begin
+            { the shadow lies elsewhere, but what throws it is still there }
             Moved.Offset(FOperations[I].Offset.X, FOperations[I].Offset.Y);
             Moved.Union(TRectF.Create(Result));
           end;
@@ -150,6 +158,7 @@ begin
     end;
 end;
 
+{ True if a pixel may depend on its neighbours. The other kinds change each colour by itself }
 function TCompositorFilters.MovesPixels: Boolean;
 var
   I: LongInt;
@@ -170,6 +179,8 @@ begin
       Exit(True);
 end;
 
+{ the matrix for a filter that only changes colours: four rows of five numbers for red, green, blue and alpha,
+  the fifth is added }
 function MatrixOf(Kind: TFilterOperationKind; Amount: Single): TSkColorMatrix;
 
   { how much red and green count for how light a colour is; blue is what is missing to 1. Amount: how much stays of
@@ -184,6 +195,7 @@ function MatrixOf(Kind: TFilterOperationKind; Amount: Single): TSkColorMatrix;
     Result[6] := Green + GreenRest * Amount;
     Result[10] := Red - Red * Amount;
     Result[11] := Green - Green * Amount;
+    { each row has to give 1 in all, or white would not stay white }
     for Row := 0 to 2 do
       Result[Row * 5 + 2] := 1 - Single(Result[Row * 5] + Result[Row * 5 + 1]);
   end;
@@ -192,6 +204,7 @@ var
   C, S, Angle: Single;
   I: LongInt;
 begin
+  { begins with the matrix that changes nothing }
   Result := Default(TSkColorMatrix);
   Result[18] := 1;
   for I := 0 to 2 do
@@ -199,12 +212,14 @@ begin
   case Kind of
     kFilterGrayscale:
       begin
+        { for the web 1 is fully grey, but the formula counts how much of the colour is left }
         Amount := 1 - Amount;
         Weigh(0.2126, 0.7874, 0.7152, 0.2848);
       end;
     kFilterSaturate: Weigh(0.213, 0.787, 0.715, 0.285);
     kFilterSepia:
       begin
+        { the same here: 1 is fully brown }
         Amount := 1 - Amount;
         Result[0] := Single(0.393) + Single(0.607) * Amount;
         Result[1] := Single(0.769) - Single(0.769) * Amount;
@@ -216,6 +231,7 @@ begin
         Result[11] := Single(0.534) - Single(0.534) * Amount;
         Result[12] := Single(0.131) + Single(0.869) * Amount;
       end;
+    { turns the colours around the axis of the greys; the numbers are from the specification }
     kFilterHueRotate:
       begin
         Angle := Amount * (Single(3.14159265358979323846) / 180);
@@ -231,6 +247,7 @@ begin
         Result[11] := Single(0.715) - C * Single(0.715) + S * Single(0.715);
         Result[12] := Single(0.072) + C * Single(0.928) + S * Single(0.072);
       end;
+    { at 1 each value becomes 1 minus itself, at 0.5 all is the same grey }
     kFilterInvert:
       for I := 0 to 2 do
       begin
@@ -243,11 +260,13 @@ begin
       begin
         Result[I * 6] := Amount;
         if Kind = kFilterContrast then
+          { the middle grey stays where it is }
           Result[I * 5 + 4] := Single(-0.5) * Amount + Single(0.5);
       end;
   end;
 end;
 
+{ builds a chain: each filter takes what the one before it gave }
 function TCompositorFilters.BuildImageFilter: ISkImageFilter;
 var
   I: LongInt;
@@ -264,6 +283,7 @@ begin
       kFilterReference:
         if FOperations[I].Filter <> nil then
         begin
+          { if it only changes colours, it need not go through a filter of its own }
           Input := nil;
           Colors := FOperations[I].Filter.AsColorFilter(Input);
           if (Colors <> nil) and (Input = nil) then
@@ -273,6 +293,7 @@ begin
           else
             Result := FOperations[I].Filter;
         end;
+    { all other kinds are done with a matrix }
     else
       Result := SkMakeColorFilterFilter(SkMakeMatrixColorFilter(MatrixOf(FOperations[I].Kind, FOperations[I].Amount)),
         Result);
