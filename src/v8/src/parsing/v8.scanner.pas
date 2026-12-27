@@ -121,6 +121,8 @@ type
   public
     constructor Create(const Text: UnicodeString; IsModule: Boolean = False);
     procedure Initialize;
+    { only for the part from Start to Stop, as if a new line began there }
+    procedure InitializeRange(Start, Stop: LongInt);
     { the next token becomes the current one }
     function Next: TToken;
     function PeekAhead: TToken;
@@ -281,6 +283,13 @@ begin
   Advance;
   FNext.AfterLineTerminator := True;
   Scan;
+end;
+
+procedure TScanner.InitializeRange(Start, Stop: LongInt);
+begin
+  FCursor := FStart + Start;
+  FEnd := FStart + Stop;
+  Initialize;
 end;
 
 function TScanner.SourcePos: LongInt;

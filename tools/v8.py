@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""v8.py - make the lists that V8 has as macros, from the pinned V8: its tokens
-and its messages:  tools/v8.py [--check]
+"""v8.py - make the lists that V8 has as macros, from the pinned V8: its tokens,
+messages, functions and bytecodes:  tools/v8.py [--check]
 With --check it only says whether they are still the same.
 Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
 import re
+import textwrap
 
 import generate
 from generate import HEAD, finish, listing
@@ -103,5 +104,52 @@ out = HEAD % 'v8/src/ast/ast-value-factory.h'
 out += 'type\n  TAstString = (\n' + listing([constant(n) for n, _ in strings]) + ');\n\n'
 out += 'const\n  kAstStrings: array[TAstString] of PAnsiChar = (\n' + listing([quoted(s) for _, s in strings]) + ');\n'
 write('ast/v8.ast_strings.inc', out)
+
+# --- runtime functions
+
+text = fetch('runtime/runtime.h')
+functions = re.findall(r'^ +([FI])\((\w+),\s*(-?\d+)(?: */\*.*?\*/)?,\s*(\d)', text, flags=re.M | re.S)
+assert len({f[1] for f in functions}) == len(functions) > 500
+functions = [('k' + n, n, a, r) for _, n, a, r in functions] + \
+    [('kInline' + n, '_' + n, a, r) for k, n, a, r in functions if k == 'I']
+out = HEAD % 'v8/src/runtime/runtime.h'
+out += 'type\n  TRuntimeFunctionId = (\n' + listing([f[0] for f in functions]) + ');\n\n'
+out += 'const\n  { how it is called in a script, behind %. Then how many arguments it has, or -1; and how many results }'
+out += '\n'
+out += '  kRuntimeFunctions: array[TRuntimeFunctionId] of TRuntimeFunction = (\n'
+out += listing(['(Name: %s; ArgumentCount: %s; ResultSize: %s)' % (quoted(n), a, r) for _, n, a, r in functions])
+out += ');\n'
+write('runtime/v8.runtime.inc', out)
+
+# --- bytecodes
+
+text = fetch('interpreter/bytecodes.h')
+uses = {'None': '[]', 'ReadAccumulator': '[TRegisterUse.kRead]', 'WriteAccumulator': '[TRegisterUse.kWrite]',
+        'ClobberAccumulator': '[TRegisterUse.kClobber]',
+        'ReadWriteAccumulator': '[TRegisterUse.kRead, TRegisterUse.kWrite]',
+        'ReadAndClobberAccumulator': '[TRegisterUse.kRead, TRegisterUse.kClobber]',
+        'ReadAccumulatorWriteShortStar': '[TRegisterUse.kRead, TRegisterUse.kWriteShortStar]'}
+
+
+def bytecodes(name):
+    """V(name, use, operands...), and other lists within"""
+    result = []
+    for entry in re.finditer(r'\bV(?:_TSA)?\((\w+),\s*ImplicitRegisterUse::k(\w+)([^)]*)\)|\b(\w+_BYTECODES|'
+                             r'\w+_BYTECODE_LIST\w*)\(', macro(text, name)):
+        code, use, operands, other = entry.groups()
+        result += bytecodes(other) if other else [(code, use, re.findall(r'OperandType::k(\w+)', operands))]
+    return result
+
+
+codes = bytecodes('BYTECODE_LIST_WITH_UNIQUE_HANDLERS_IMPL') + bytecodes('SHORT_STAR_BYTECODE_LIST') + \
+    bytecodes('BYTECODE_LIST')[-1:]
+assert len({c[0] for c in codes}) == len(codes) > 200
+out = HEAD % 'v8/src/interpreter/bytecodes.h'
+out += 'type\n  TBytecode = (\n' + listing(['k' + c[0] for c in codes]) + ');\n\n'
+out += 'const\n  kBytecodes: array[TBytecode] of TBytecodeInfo = (\n'
+out += ',\n'.join('    ' + '\n      '.join(textwrap.wrap(
+    "(Name: '%s'; Use: %s; Operands: (%s))" % (n, uses[u], ', '.join('TOperandType.k' + o for o in (
+        operands + ['None'] * 5)[:5])), 112)) for n, u, operands in codes) + ');\n'
+write('interpreter/v8.bytecodes.inc', out)
 
 finish("V8's lists are those of the pinned version.")

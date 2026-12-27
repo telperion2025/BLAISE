@@ -404,6 +404,36 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `tests/css_values_data.inc` | declarations from `css/` of the web-platform-tests: `licences/web-platform-tests.txt`. Made by `tools/css_values.py` |
 | `tests/html5lib_unittest.pas`, `html5lib_data.inc` | `html/syntax/parsing/` of the web-platform-tests: `licences/web-platform-tests.txt`. The data is from html5lib, made by `tools/html5lib.py`: `licences/html5lib-tests.txt` |
 
+## V8
+
+V8 is in Chromium's folder `v8`, under its own BSD licence: `licences/v8.txt`. The `.inc` files beside these units are parts of them, or lists that `tools/v8.py` makes from V8's own.
+
+| File here, in `src/v8/src/` | From V8's `src/` |
+| --- | --- |
+| `ast/v8.ast.pas` | `ast/ast.*`, `variables.*`, `scopes.*` |
+| `ast/v8.ast_function_literal_id_reindexer.pas` | `ast/ast-function-literal-id-reindexer.*` |
+| `ast/v8.ast_traversal_visitor.pas` | `ast/ast-traversal-visitor.h` |
+| `ast/v8.ast_value_factory.pas` | `ast/ast-value-factory.*` |
+| `ast/v8.modules.pas` | `ast/modules.*` and `parsing/import-attributes.*` |
+| `ast/v8.prettyprinter.pas` | `ast/prettyprinter.*` and the printing part of `scopes.cc` |
+| `common/v8.globals.pas` | `common/globals.h`, `objects/function-kind.h`, `function-syntax-kind.h`, `include/v8-callbacks.h` |
+| `common/v8.message_template.pas` | `common/message-template.h` |
+| `numbers/v8.conversions.pas` | `numbers/conversions.*` |
+| `numbers/v8.ieee754.pas` | `numbers/ieee754.*` and `base/ieee754.*` |
+| `objects/v8.elements_kind.pas` | `objects/elements-kind.*` |
+| `parsing/v8.func_name_inferrer.pas` | `parsing/func-name-inferrer.*` |
+| `parsing/v8.parser.pas` | `parsing/parser-base.h`, `parser.*`, `expression-scope.h` and `parse-info.*` |
+| `parsing/v8.pending_compilation_error_handler.pas` | `parsing/pending-compilation-error-handler.*` |
+| `parsing/v8.rewriter.pas` | `parsing/rewriter.*` |
+| `parsing/v8.scanner.pas` | `parsing/scanner.h`, `scanner-inl.h`, `scanner.cc`, `literal-buffer.*` and `scanner-character-streams.*` |
+| `parsing/v8.token.pas` | `parsing/token.h` and `keywords-gen.h` |
+| `regexp/v8.regexp_flags.pas` | `regexp/regexp-flags.h` |
+| `runtime/v8.runtime.pas` | `runtime/runtime.h` and `runtime.cc` |
+| `strings/v8.char_predicates.pas` | `strings/char-predicates.*` |
+| `zone/v8.zone.pas` | `zone/zone.*`, `zone-list.*` |
+
+`tests/scanner_unittest.pas`, `tests/parsing_unittest.pas`, `tests/v8_numbers_unittest.pas` and `tests/parsing_data.inc`, which `tools/parsing_tests.py` makes, are from V8's tests in `test/unittests/` and `test/mjsunit/`, named at the top of each.
+
 This software is based in part on the work of the Independent JPEG Group.
 
 BoringSSL is under the Apache License 2.0. Look at the head of a file before porting it.

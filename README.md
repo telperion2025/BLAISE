@@ -4,7 +4,7 @@ A port of Chromium's browser engine to Pascal, to be compiled with Free Pascal. 
 
 There is no C or C++ in it, and it links to no library in those languages, except for the systems' own on macOS and Windows. Where the processor demands it there is a little assembly language.
 
-**There is no browser yet.** Milestone 1, the foundations, is written: the handling of text in any language, numbers and time, web addresses, compression, and the queue of tasks that everything will run in. The rest of Chromium's `base` is ported when something first needs it.
+**There is no browser yet.** What there is reads HTML, CSS and pictures, and lays out and draws a saved page: of 105 pages of open projects 101 look as in Chromium, to the pixel. Under that are the foundations: text in any language, numbers and time, web addresses, compression, and the queue of tasks that everything will run in. Now comes JavaScript. Of it the first part is written: reading a script.
 
 ## What it is pinned to
 
@@ -47,6 +47,9 @@ To look at the original, or at what it does:
     tools/names.py                                     # makes the lists of HTML's and SVG's names again
     tools/css.py                                       # makes the lists of CSS's words and properties again
     tools/html5lib.py                                  # makes the tests for reading HTML again
+    tools/v8.py                                        # makes V8's lists of words and messages again
+    tools/parsing_tests.py                             # makes V8's tests for reading scripts again
+    tools/syntax.py build/linux-x86_64/print_ast       # compares how scripts are read with V8 itself
 
 ## Where things are
 
@@ -58,7 +61,7 @@ To look at the original, or at what it does:
 | `tests/pages`, `tests/expected` | Pages, and what Chromium 150 makes of them: a picture, and the place of every box |
 | `tools/` | Fetching and building what is needed |
 | `docs/conventions.md` | How C++ becomes Pascal here |
-| `docs/milestone-2.md` | What the present milestone is made of, and how far it is |
+| `docs/milestone-2.md`, `docs/milestone-3.md` | What a milestone is made of, and how far it is |
 | `licences/` | Those of other people's work, where it is not the same as ours |
 
 ## Milestones
@@ -68,7 +71,7 @@ To look at the original, or at what it does:
 | 0. Ground | Pinned versions, builds and tests on Linux and GIOCONDA, Chromium to compare with |
 | 1. Foundations | base, url, compression, the needed part of ICU |
 | 2. First picture | A saved page, drawn as Chromium draws it. **Here it is decided whether to go on** |
-| 3. JavaScript | V8's parser, interpreter and memory management |
+| 3. JavaScript | V8's parser, interpreter and memory management. **This is where it is now** |
 | 4. Live page | Scripts change the page |
 | 5. Network | HTTP, TLS, cookies, cache |
 | 6. Browser | Scrolling, forms, tabs; macOS and Windows |

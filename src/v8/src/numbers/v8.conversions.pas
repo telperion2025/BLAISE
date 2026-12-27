@@ -5,7 +5,7 @@
   What is different here: decimal numbers are read by base's function, which is exact. }
 unit v8.conversions;
 
-{$mode delphi}{$H+}{$pointermath on}
+{$mode delphi}{$H+}{$pointermath on}{$Q-}{$R-}
 
 interface
 
@@ -13,6 +13,10 @@ interface
 function PowerOfTwoStringToDouble(Text: PWideChar; Length, BitsPerDigit: LongInt): Double;
 { only digits, with a point or an exponent }
 function DecimalStringToDouble(Text: PWideChar; Length: LongInt): Double;
+{ the lowest 32 bits of what is left without the fraction. 0 for infinity and no number }
+function DoubleToInt32(Value: Double): LongInt;
+{ a whole number in base 16, 8 or 2, beginning with 0x, 0o or 0b, in base 10. Others stay as they are }
+function BigIntLiteralToDecimal(const Literal: UnicodeString): UnicodeString;
 
 implementation
 
@@ -78,6 +82,67 @@ begin
     Digits[I + 1] := AnsiChar(Ord(Text[I]));
   { what is too large or too small gives infinity or 0, and False }
   StringToDouble(SV(Digits), Result);
+end;
+
+function DoubleToInt32(Value: Double): LongInt;
+var
+  Bits, Significand: QWord;
+  Exponent: LongInt;
+begin
+  Bits := PQWord(@Value)^;
+  Significand := Bits and QWord($FFFFFFFFFFFFF) or QWord($10000000000000);
+  Exponent := LongInt(Bits shr 52 and $7FF) - 1075;
+  if (Exponent <= -53) or (Exponent >= 32) then
+    Exit(0);
+  if Exponent < 0 then
+    Significand := Significand shr -Exponent
+  else
+    Significand := Significand shl Exponent;
+  if Bits shr 63 <> 0 then
+    Significand := not Significand + 1;
+  Result := LongInt(LongWord(Significand and $FFFFFFFF));
+end;
+
+function BigIntLiteralToDecimal(const Literal: UnicodeString): UnicodeString;
+var
+  { nine digits in each, the lowest first }
+  Parts: array of LongWord;
+  BitsPerDigit, I, J: LongInt;
+  Carry: QWord;
+  Digits: UnicodeString;
+begin
+  if (Length(Literal) < 3) or (Literal[1] <> '0') then
+    Exit(Literal);
+  case Literal[2] of
+    'x', 'X': BitsPerDigit := 4;
+    'o', 'O': BitsPerDigit := 3;
+    'b', 'B': BitsPerDigit := 1;
+  else
+    Exit(Literal);
+  end;
+  SetLength(Parts, 1);
+  Parts[0] := 0;
+  for I := 3 to Length(Literal) do
+  begin
+    Carry := HexValue(Ord(Literal[I]));
+    for J := 0 to High(Parts) do
+    begin
+      Carry := Carry + QWord(Parts[J]) shl BitsPerDigit;
+      Parts[J] := Carry mod 1000000000;
+      Carry := Carry div 1000000000;
+    end;
+    if Carry <> 0 then
+    begin
+      SetLength(Parts, Length(Parts) + 1);
+      Parts[High(Parts)] := Carry;
+    end;
+  end;
+  Result := NumberToString16(Parts[High(Parts)]);
+  for J := High(Parts) - 1 downto 0 do
+  begin
+    Digits := NumberToString16(Parts[J]);
+    Result := Result + StringOfChar(WideChar('0'), 9 - Length(Digits)) + Digits;
+  end;
 end;
 
 end.
