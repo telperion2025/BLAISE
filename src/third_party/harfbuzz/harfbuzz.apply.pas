@@ -61,16 +61,21 @@ type
 
   THbApplyContext = class
   private
+    { one iterator for the glyphs of the rule itself, one for what is around
+      them }
     FInput, FContext: THbSkippingIterator;
     FTableIndex: THbTableIndex;
     FTable: THbLayoutTable;
     FGdef: THbGdef;
     FHasGlyphClasses: Boolean;
     FLookupProps: LongWord;
+    { lookups may call lookups, but not without end }
     FNestingLeft: LongInt;
+    { the letter that was found for the last mark, and how far the search came }
     FLastBase, FLastBaseUntil: LongInt;
     procedure InitIterators;
     procedure SetLookupProps(Props: LongWord);
+    { whether the lookup looks at this glyph at all }
     function CheckGlyphProperty(const Info: THbGlyphInfo; Props: LongWord): Boolean;
     procedure SetGlyphClass(Glyph: LongWord; ClassGuess: Word; Ligature, Component: Boolean);
     procedure ReplaceGlyph(Glyph: LongWord);
@@ -80,6 +85,8 @@ type
     function ApplyForward(Lookup: THbLookup): Boolean;
     function ApplyBackward(Lookup: THbLookup): Boolean;
 
+    { these three look for the glyphs of a rule: at the place itself, before it,
+      and after it }
     function MatchInput(Count: LongInt; Values: PByte; Kind: THbMatchKind; const MatchData: TFontData;
       out MatchEnd: LongInt; out Positions: THbMatchPositions; out Components: LongInt): Boolean;
     function MatchBacktrack(Count: LongInt; Values: PByte; Kind: THbMatchKind; const MatchData: TFontData;
@@ -91,6 +98,8 @@ type
     procedure ApplyRecords(Count: LongInt; var Positions: THbMatchPositions; RecordCount: LongInt;
       const Records: TFontData; MatchEnd: LongInt);
 
+    { contexts: rules that only call other lookups. The number is the format of
+      the table }
     function ApplyContextRule(InputCount: LongInt; Input: PByte; RecordCount: LongInt; const Records: TFontData;
       Kind: THbMatchKind; const MatchData: TFontData): Boolean;
     function ApplyContextSet(const Rules: TFontData; Kind: THbMatchKind; const MatchData: TFontData): Boolean;
@@ -102,11 +111,13 @@ type
       const BacktrackData, InputData, LookaheadData: TFontData): Boolean;
     function ApplyChainContext3(const S: THbSubtable): Boolean;
 
+    { substitutions }
     function ApplyMultiple(const Sequence: TFontData): Boolean;
     function ApplyAlternate(const Alternates: TFontData): Boolean;
     function ApplyLigatures(const Ligatures: TFontData): Boolean;
     function ApplyReverseChain(const S: THbSubtable; Index: LongInt): Boolean;
 
+    { positions }
     function ApplyValue(Format: Word; const Base: TFontData; Offset: LongInt; var P: THbGlyphPosition): Boolean;
     function ApplyPair(const S: THbSubtable; Index: LongInt): Boolean;
     function ApplyPairClasses(const S: THbSubtable): Boolean;
@@ -158,11 +169,14 @@ const
   kAttachMark = 1;
   kAttachCursive = 2;
 
+{ numbers in fonts have their high byte first }
 function ReadWord(P: PByte): Word; inline;
 begin
   Result := P[0] shl 8 or P[1];
 end;
 
+{ what a rule says about a glyph can be its number, its class, or a list that it
+  is in }
 function MatchValue(const Info: THbGlyphInfo; Value: Word; Kind: THbMatchKind; const Data: TFontData): Boolean;
 var Classes: THbClassDefinition; Coverage: THbCoverage;
 begin
@@ -205,6 +219,7 @@ begin
   Syllable := 0;
 end;
 
+{ what the next glyphs have to be }
 procedure THbSkippingIterator.SetMatch(AKind: THbMatchKind; const AMatchData: TFontData; AValues: PByte);
 begin
   Kind := AKind;
@@ -212,6 +227,7 @@ begin
   Values := AValues;
 end;
 
+{ for going forwards from Start. The syllable is the one of the current glyph }
 procedure THbSkippingIterator.Reset(Start: LongInt);
 begin
   Idx := Start;
@@ -219,6 +235,7 @@ begin
   Syllable := C.Buffer.Cur[0].Syllable;
 end;
 
+{ for going backwards }
 procedure THbSkippingIterator.ResetBack(Start: LongInt);
 begin
   Idx := Start;
@@ -248,15 +265,18 @@ begin
     { the rule doesn't name any glyph, so what can't be seen doesn't count }
     if Kind = kMatchAny then Maybe := True
     else begin
+      { without values each glyph will do }
       if Values <> nil then Value := ReadWord(Values) else Value := 0;
       Yes := MatchValue(Info, Value, Kind, MatchData);
     end;
   end;
+  { a glyph that may be skipped is still taken if the rule names it }
   if Yes or (Maybe and (Skip = kDontSkip)) then Result := kFound
   else if Skip = kDontSkip then Result := kNotFound
   else Result := kSkipped;
 end;
 
+{ the next glyph that counts, if it is the right one }
 function THbSkippingIterator.Next(out Limit: LongInt): Boolean;
 begin
   while Idx < End_ - 1 do
@@ -291,12 +311,14 @@ begin
     case Match(C.Buffer.OutInfo[Idx]) of
       kFound:
       begin
+        { the next glyph has the next value }
         if Values <> nil then Inc(Values, 2);
         Limit := Idx;
         Exit(True);
       end;
       kNotFound:
       begin
+        { nothing before this place can change the answer }
         if Idx > 1 then Limit := Idx - 1 else Limit := 0;
         Exit(False);
       end;
@@ -313,16 +335,19 @@ begin
   FTableIndex := Table;
   FTable := Font.Face.Table[Table];
   FGdef := Font.Face.Gdef;
+  { fonts that don't say what is a mark get a guess instead }
   FHasGlyphClasses := FGdef.HasGlyphClasses;
   FNestingLeft := kMaxNestingLevel;
   Self.Font := Font;
   Self.Buffer := Buffer;
   Direction := Buffer.Direction;
+  { the lowest bit is for all text }
   LookupMask := 1;
   AutoZwnj := True;
   AutoZwj := True;
 end;
 
+{ again after each change of the flags }
 procedure THbApplyContext.InitIterators;
 begin
   FInput.Init(Self, False);
@@ -335,6 +360,8 @@ begin
   InitIterators;
 end;
 
+{ flags of a lookup say what it passes over: letters, ligatures, or marks of
+  some classes }
 function THbApplyContext.CheckGlyphProperty(const Info: THbGlyphInfo; Props: LongWord): Boolean;
 var GlyphProps: Word;
 begin
@@ -368,12 +395,14 @@ begin
   Buffer.Cur[0].GlyphProps := Props;
 end;
 
+{ one glyph for another }
 procedure THbApplyContext.ReplaceGlyph(Glyph: LongWord);
 begin
   SetGlyphClass(Glyph, 0, False, False);
   Buffer.ReplaceGlyph(Glyph);
 end;
 
+{ calls another lookup from within a rule }
 function THbApplyContext.Recurse(LookupIndex: LongInt): Boolean;
 var SavedProps: LongWord; Lookup: THbLookup;
 begin
@@ -405,9 +434,11 @@ begin
   Result := False;
 end;
 
+{ does the first glyph have to be there, and what then }
 function THbApplyContext.ApplySubtable(const S: THbSubtable): Boolean;
 var Index: LongInt; Glyph: LongWord; Classes, Classes1, Classes2: THbClassDefinition; None: TFontData;
 begin
+  { each kind has a list of the glyphs that it can begin with }
   Glyph := Buffer.Cur[0].Codepoint;
   Index := S.Coverage.IndexOf(Glyph);
   if Index = kHbNotCovered then Exit(False);
@@ -419,6 +450,7 @@ begin
       ReplaceGlyph((Glyph + S.Data.U16(4)) and $FFFF);
       Result := True;
     end;
+    { each has a glyph of its own }
     kSingleSubst2:
       if Index < S.Data.U16(4) then
       begin
@@ -429,6 +461,7 @@ begin
     kAlternateSubst: Result := ApplyAlternate(HbOffsetInList(S.Data, 4, Index));
     kLigatureSubst: Result := ApplyLigatures(HbOffsetInList(S.Data, 4, Index));
     kReverseChainSubst: Result := ApplyReverseChain(S, Index);
+    { here a rule is a list of glyphs }
     kContext1:
     begin
       None := TFontData.Create(nil, 0);
@@ -447,8 +480,10 @@ begin
       None := TFontData.Create(nil, 0);
       Result := ApplyChainSet(HbOffsetInList(S.Data, 4, Index), kMatchGlyph, None, None, None);
     end;
+    { the same with text around it }
     kChainContext2:
     begin
+      { three lists of classes: before, at the place, and after }
       Classes1.Data := S.Data.At16(4);
       Classes.Data := S.Data.At16(6);
       Classes2.Data := S.Data.At16(8);
@@ -456,6 +491,7 @@ begin
         Classes.Data, Classes2.Data);
     end;
     kChainContext3: Result := ApplyChainContext3(S);
+    { the same value for all of them }
     kSinglePos1:
     begin
       { one value for all of them }
@@ -471,6 +507,7 @@ begin
         Inc(Buffer.Idx);
         Result := True;
       end;
+    { the rest is only for GPOS }
     kPairPos1: Result := ApplyPair(S, Index);
     kPairPos2: Result := ApplyPairClasses(S);
     kCursivePos: Result := ApplyCursive(S, Index);
@@ -500,12 +537,15 @@ begin
     MatchEnd := Buffer.Idx + 1;
     Exit(True);
   end;
+  { longer rules are errors in the font }
   if Count > kHbMaxContextLength then Exit(False);
   FInput.Reset(Buffer.Idx);
   FInput.SetMatch(Kind, MatchData, Values);
+  { marks on a ligature must stay with it }
   FirstId := Buffer.Cur[0].LigId;
   FirstComponent := Buffer.Cur[0].LigComponent;
   LigBase := kNotChecked;
+  { the first one is there already, so it begins with the second }
   for I := 1 to Count - 1 do
   begin
     { the first one that doesn't match ends it }
@@ -537,6 +577,7 @@ begin
           if Found and (FInput.MaySkip(Buffer.OutInfo[J]) = kDoSkip) then LigBase := kMaySkip
           else LigBase := kMayNotSkip;
         end;
+        { once known, it is the same for all marks after it }
         if LigBase = kMayNotSkip then
         begin
           MatchEnd := 0;
@@ -550,12 +591,14 @@ begin
       MatchEnd := 0;
       Exit(False);
     end;
+    { a ligature counts as many as it is made of }
     Inc(Components, Info.LigComponentCount);
   end;
   MatchEnd := FInput.Idx + 1;
   Result := True;
 end;
 
+{ what must be before }
 function THbApplyContext.MatchBacktrack(Count: LongInt; Values: PByte; Kind: THbMatchKind; const MatchData: TFontData;
   out Start: LongInt): Boolean;
 var I: LongInt;
@@ -567,10 +610,12 @@ begin
   FContext.SetMatch(Kind, MatchData, Values);
   for I := 1 to Count do
     if not FContext.Previous(Start) then Exit(False);
+  { where the match began }
   Start := FContext.Idx;
   Result := True;
 end;
 
+{ what must be behind }
 function THbApplyContext.MatchLookahead(Count: LongInt; Values: PByte; Kind: THbMatchKind; const MatchData: TFontData;
   StartIndex: LongInt; out EndIndex: LongInt): Boolean;
 var I: LongInt;
@@ -612,6 +657,7 @@ begin
       IsMarkLigature := False;
       Break;
     end;
+  { with one letter it is a letter with marks and not a ligature }
   IsLigature := not IsBaseLigature and not IsMarkLigature;
   if IsLigature then
   begin
@@ -623,6 +669,7 @@ begin
     ClassGuess := 0;
     LigId := 0;
   end;
+  { marks that follow must know which part they hung on before }
   LastLigId := Buffer.Cur[0].LigId;
   Last := Buffer.Cur[0].LigComponentCount;
   SoFar := Last;
@@ -641,12 +688,14 @@ begin
     begin
       if IsLigature then
       begin
+        { the part that it had in the old ligature is counted from the new one }
         This := Buffer.Cur[0].LigComponent;
         if This = 0 then This := Last;
         Buffer.Cur[0].SetLigPropsForMark(LigId, NewComponent);
       end;
       Buffer.NextGlyph;
     end;
+    { the glyph that goes away may have been a ligature too }
     LastLigId := Buffer.Cur[0].LigId;
     Last := Buffer.Cur[0].LigComponentCount;
     Inc(SoFar, Last);
@@ -786,11 +835,13 @@ begin
     Buffer.UnsafeToConcat(Buffer.Idx, End_);
     Exit;
   end;
+  { all is there, but not the text before it }
   if not MatchBacktrack(BacktrackCount, Backtrack, Kind, BacktrackData, Start) then
   begin
     Buffer.UnsafeToConcatFromOutBuffer(Start, End_);
     Exit(False);
   end;
+  { the rule matches, so a line can't be broken in here }
   Buffer.UnsafeToBreakFromOutBuffer(Start, End_);
   ApplyRecords(InputCount, Positions, RecordCount, Records, MatchEnd);
 end;
@@ -811,12 +862,15 @@ begin
   R.BacktrackCount := Data.U16(Offset);
   R.BacktrackAt := Offset + 2;
   Input := R.BacktrackAt + R.BacktrackCount * 2;
+  { then the glyphs of the rule itself }
   R.InputCount := Data.U16(Input);
   R.InputAt := Input + 2 + Ord(FirstIsThere) * 2;
   R.LookaheadAt := Input + 2 + (R.InputCount - 1) * 2 + Ord(FirstIsThere) * 2;
+  { those after it }
   R.LookaheadCount := Data.U16(R.LookaheadAt);
   Inc(R.LookaheadAt, 2);
   R.RecordsAt := R.LookaheadAt + R.LookaheadCount * 2;
+  { and what to do }
   R.RecordCount := Data.U16(R.RecordsAt);
   Inc(R.RecordsAt, 2);
   { the file may end before the rule does }
@@ -850,6 +904,7 @@ begin
       { the next glyph is in the rule itself, or in what comes after }
       if R.InputCount > 1 then Matches := MatchValue(First^, Rule.U16(R.InputAt), Kind, InputData)
       else if R.LookaheadCount > 0 then Matches := MatchValue(First^, Rule.U16(R.LookaheadAt), Kind, LookaheadData);
+      { no need to look any further }
       if not Matches then
       begin
         UnsafeTo := Limit;
@@ -865,10 +920,12 @@ begin
       Exit(True);
     end;
   end;
+  { the same if none matched }
   if UnsafeTo >= 0 then Buffer.UnsafeToConcat(Buffer.Idx, UnsafeTo);
   Result := False;
 end;
 
+{ the format in which each place has a list of glyphs of its own }
 function THbApplyContext.ApplyChainContext3(const S: THbSubtable): Boolean;
 var R: TChainRule;
 begin
@@ -1072,6 +1129,7 @@ begin
   end;
   { what follows only changes with the settings of the font }
   if not Font.IsVaried then Exit;
+  { bits 16 to 128: small changes to each of the four values }
   if Format and 16 <> 0 then
   begin
     Device := TakeDevice;
@@ -1093,6 +1151,7 @@ begin
       Inc(P.XAdvance, Font.DeviceDeltaX(Device));
     end;
   end;
+  { up is less than 0 in vertical text }
   if Format and 128 <> 0 then
   begin
     Device := TakeDevice;
@@ -1104,6 +1163,7 @@ begin
   end;
 end;
 
+{ two glyphs next to each other, by their numbers }
 function THbApplyContext.ApplyPair(const S: THbSubtable; Index: LongInt): Boolean;
 var
   Other, Limit, Lo, Hi, M, RecordSize, At_: LongInt; Format1, Format2, Len1, Len2: Word; Pairs: TFontData;
@@ -1138,6 +1198,7 @@ begin
     else begin
       Applied := (Len1 > 0) and ApplyValue(Format1, Pairs, At_ + 2, Buffer.Pos[Buffer.Idx]);
       if (Len2 > 0) and ApplyValue(Format2, Pairs, At_ + 2 + Len1 * 2, Buffer.Pos[Other]) then Applied := True;
+      { a line that ended here would change their places }
       if Applied then Buffer.UnsafeToBreak(Buffer.Idx, Other + 1);
       if Len2 > 0 then
       begin
@@ -1149,10 +1210,12 @@ begin
       Exit(True);
     end;
   end;
+  { nothing found }
   Buffer.UnsafeToConcat(Buffer.Idx, Other + 1);
   Result := False;
 end;
 
+{ the same by classes, which makes the table much smaller }
 function THbApplyContext.ApplyPairClasses(const S: THbSubtable): Boolean;
 var
   Other, Limit, At_: LongInt; Format1, Format2, Len1, Len2: Word; First, Second: THbClassDefinition;
@@ -1164,9 +1227,11 @@ begin
     Buffer.UnsafeToConcat(Buffer.Idx, Limit);
     Exit(False);
   end;
+  { the second one of the pair }
   Other := FInput.Idx;
   First.Data := S.Data.At16(8);
   Second.Data := S.Data.At16(10);
+  { each pair of classes has a value in the table }
   Class1 := First.ClassOf(Buffer.Cur[0].Codepoint);
   Class2 := Second.ClassOf(Buffer.Info[Other].Codepoint);
   { classes that the table has nothing for }
@@ -1270,6 +1335,7 @@ begin
       Dec(P[J].XAdvance, D);
       Dec(P[J].XOffset, D);
     end;
+    { the same in the other three directions }
     kHbRtl:
     begin
       D := HbRound(ExitX) + P[I].XOffset;
@@ -1406,17 +1472,20 @@ begin
     P.AttachType := kAttachMark;
     P.XOffset := HbRound(BaseX - MarkX);
     P.YOffset := HbRound(BaseY - MarkY);
+    { it is worked out at the end, when all advances are known }
     Include(Buffer.Scratch, kHbHasGposAttachment);
   end;
   Inc(Buffer.Idx);
   Result := True;
 end;
 
+{ a mark on a letter }
 function THbApplyContext.ApplyMarkBase(const S: THbSubtable; MarkIndex: LongInt): Boolean;
 var Bases: THbCoverage; BaseIndex: LongInt;
 begin
   Bases.Data := S.Data.At16(4);
   if not FindBase(S, True, Bases) then Exit(False);
+  { is there a point for a mark on this letter }
   BaseIndex := Bases.IndexOf(Buffer.Info[FLastBase].Codepoint);
   if BaseIndex = kHbNotCovered then
   begin
@@ -1426,12 +1495,14 @@ begin
   Result := ApplyMark(S, MarkIndex, BaseIndex, S.Data.At16(10), FLastBase);
 end;
 
+{ a mark on a ligature, which has points for each part }
 function THbApplyContext.ApplyMarkLigature(const S: THbSubtable; MarkIndex: LongInt): Boolean;
 var
   Ligatures: THbCoverage; LigIndex, Count, Component: LongInt; Attach: TFontData; LigId, MarkComponent: LongWord;
 begin
   Ligatures.Data := S.Data.At16(4);
   if not FindBase(S, False, Ligatures) then Exit(False);
+  { which ligature it is }
   LigIndex := Ligatures.IndexOf(Buffer.Info[FLastBase].Codepoint);
   Attach := TFontData.Create(nil, 0);
   { a list of points for each part of the ligature }
@@ -1464,9 +1535,11 @@ begin
     Exit(False);
   end;
   J := FInput.Idx;
+  { only a mark that is right there }
   Good := Buffer.Info[J].IsMark;
   if Good then
   begin
+    { both must belong to the same part of a ligature, or to none }
     Id1 := Buffer.Cur[0].LigId;
     Id2 := Buffer.Info[J].LigId;
     Component1 := Buffer.Cur[0].LigComponent;
@@ -1520,12 +1593,14 @@ begin
   repeat
     { the glyphs are replaced where they are }
     Info := Buffer.Cur[0];
+    { the digest first, as it is quick }
     if Lookup.Digest.MayHave(Info.Codepoint) and (Info.Mask and LookupMask <> 0) and
       CheckGlyphProperty(Info^, FLookupProps) and ApplyLookup(Lookup) then Result := True;
     Dec(Buffer.Idx);
   until Buffer.Idx < 0;
 end;
 
+{ one lookup for the whole text }
 function THbApplyContext.Apply(LookupIndex: LongInt): Boolean;
 var Lookup: THbLookup;
 begin
@@ -1533,6 +1608,7 @@ begin
   Result := (Lookup <> nil) and ApplyWhole(Lookup);
 end;
 
+{ the next glyph that is no mark }
 function THbApplyContext.NextBase(From: LongInt; out Next: LongInt): Boolean;
 var Limit: LongInt;
 begin
@@ -1580,10 +1656,12 @@ begin
   Result := True;
 end;
 
+{ would this lookup change these glyphs? The shapers for India ask that }
 function HbWouldSubstitute(Face: THbFace; LookupIndex: LongInt; const Glyphs: array of LongWord;
   ZeroContext: Boolean): Boolean;
 var Lookup: THbLookup;
 
+  { one subtable is asked }
   function Would(const S: THbSubtable): Boolean;
   var
     I, J, Index, Count: LongInt; Set_, Rule, MatchData: TFontData; Classes: THbClassDefinition; R: TChainRule;
@@ -1592,6 +1670,7 @@ var Lookup: THbLookup;
     Result := False;
     if S.Kind = kNoSubtable then Exit;
     Index := S.Coverage.IndexOf(Glyphs[0]);
+    { these change one glyph alone }
     case S.Kind of
       kSingleSubst1, kSingleSubst2, kMultipleSubst, kAlternateSubst, kReverseChainSubst:
         Result := (Length(Glyphs) = 1) and (Index <> kHbNotCovered);
@@ -1601,6 +1680,7 @@ var Lookup: THbLookup;
         for I := 0 to LongInt(Set_.U16(0)) - 1 do
         begin
           Rule := Set_.At16(2 + I * 2);
+          { the rule for a ligature has the number of its glyphs in it }
           Count := Rule.U16(2);
           { it needs more or fewer }
           if Count <> Length(Glyphs) then Continue;
@@ -1615,9 +1695,11 @@ var Lookup: THbLookup;
         Kind := kMatchGlyph;
         MatchData := TFontData.Create(nil, 0);
         case S.Kind of
+          { the rules for this first glyph }
           kContext1, kChainContext1: Set_ := HbOffsetInList(S.Data, 4, Index);
         else
           Kind := kMatchClass;
+          { or for its class }
           if S.Kind = kContext2 then MatchData := S.Data.At16(4) else MatchData := S.Data.At16(6);
           Classes.Data := MatchData;
           if S.Kind = kContext2 then J := 6 else J := 10;
@@ -1626,6 +1708,7 @@ var Lookup: THbLookup;
         for I := 0 to LongInt(Set_.U16(0)) - 1 do
         begin
           Rule := Set_.At16(2 + I * 2);
+          { rules without text around them }
           if (S.Kind = kContext1) or (S.Kind = kContext2) then
           begin
             Count := Rule.U16(0);
@@ -1642,6 +1725,7 @@ var Lookup: THbLookup;
       { these don't look at the first one }
       kContext3:
       begin
+        { a list for each place }
         Count := S.Data.U16(2);
         Result := S.Data.Has(0, 6 + Count * 2) and WouldMatch(Glyphs, Count, S.Data.Data + 8, kMatchCoverage, S.Data);
       end;
@@ -1664,6 +1748,7 @@ end;
 
 { ---------------------------------------------------- before and after --- }
 
+{ all glyphs get their class before the first lookup }
 procedure HbSubstituteStart(Font: THbFont; Buffer: THarfBuzzBuffer);
 var I: LongInt; Gdef: THbGdef;
 begin
@@ -1675,6 +1760,7 @@ begin
   end;
 end;
 
+{ nothing hangs on anything yet }
 procedure HbPositionStart(Buffer: THarfBuzzBuffer);
 var I: LongInt;
 begin
@@ -1735,6 +1821,7 @@ begin
     end;
 end;
 
+{ the last step of positioning: moves marks to their letters }
 procedure HbPositionFinishOffsets(Buffer: THarfBuzzBuffer);
 var I: LongInt;
 begin
@@ -1747,6 +1834,7 @@ begin
       if Buffer.Pos[I].AttachChain <> 0 then
         PropagateAttachmentOffsets(Buffer.Pos, Buffer.Len, I, Buffer.Direction, kMaxNestingLevel);
   end
+  { for the other directions from the end }
   else
     for I := Buffer.Len - 1 downto 0 do
       if Buffer.Pos[I].AttachChain <> 0 then

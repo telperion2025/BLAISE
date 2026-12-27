@@ -18,24 +18,31 @@ type
     FMasks: array[0..3] of LongWord;
   public
     procedure CollectFeatures(Builder: THbMapBuilder); override;
+    { kerning between the letters of one syllable is off }
     procedure OverrideFeatures(Builder: THbMapBuilder); override;
+    { the masks of the three features }
     procedure Prepare; override;
+    { letters become syllables, or syllables letters, as the font wants }
     procedure PreprocessText(Buffer: THarfBuzzBuffer; Font: THbFont); override;
+    { each letter gets the feature for its place }
     procedure SetupMasks(Buffer: THarfBuzzBuffer; Font: THbFont); override;
     class function Normalization: THbNormalization; override;
     class function ZeroWidthMarks: THbZeroWidthMarks; override;
   end;
 
+{ the work is all done in PreprocessText }
 implementation
 
 uses harfbuzz.unicode, harfbuzz.shaper_syllabic;
 
+{ leading consonants, vowels, trailing consonants }
 const
   kFeatures: array[1..3] of string[4] = ('ljmo', 'vjmo', 'tjmo');
   kLeading = 1;
   kVowel = 2;
   kTrailing = 3;
 
+  { how the 11,172 syllables are numbered }
   kLBase = $1100;
   kVBase = $1161;
   kTBase = $11A7;
@@ -47,16 +54,19 @@ const
   kSCount = kLCount * kNCount;
   kDottedCircle = $25CC;
 
+{ the old letters are in other blocks }
 function IsL(C: LongWord): Boolean; inline;
 begin
   Result := ((C >= $1100) and (C <= $115F)) or ((C >= $A960) and (C <= $A97C));
 end;
 
+{ vowels }
 function IsV(C: LongWord): Boolean; inline;
 begin
   Result := ((C >= $1160) and (C <= $11A7)) or ((C >= $D7B0) and (C <= $D7C6));
 end;
 
+{ letters at the end }
 function IsT(C: LongWord): Boolean; inline;
 begin
   Result := ((C >= $11A8) and (C <= $11FF)) or ((C >= $D7CB) and (C <= $D7FB));
@@ -68,12 +78,14 @@ begin
   Result := (C > kTBase) and (C < kTBase + kTCount);
 end;
 
+{ marks for tones that are made to go over the letter before }
 function IsZeroWidth(Font: THbFont; C: LongWord): Boolean;
 var Glyph: LongWord;
 begin
   Result := Font.NominalGlyph(C, Glyph) and (Font.GlyphHAdvance(Glyph) = 0);
 end;
 
+{ the three features are off for all but the letters that need them }
 procedure THbHangulShaper.CollectFeatures(Builder: THbMapBuilder);
 var I: LongInt;
 begin
@@ -116,11 +128,13 @@ var
     { there is nothing that it could belong to, so a circle stands for it }
     else if not (kHbDoNotInsertDottedCircle in Buffer.Flags) and Font.HasGlyph(kDottedCircle) then
     begin
+      { the circle comes first if the mark goes over it }
       if IsZeroWidth(Font, C) then
       begin
         Chars[0] := kDottedCircle;
         Chars[1] := C;
       end
+      { the mark goes to the left of it }
       else begin
         Chars[0] := C;
         Chars[1] := kDottedCircle;
@@ -128,6 +142,7 @@ var
       Buffer.ReplaceGlyphs(1, 2, @Chars);
     end
     else Buffer.NextGlyph;
+    { the next letter begins something new }
     Start := Buffer.OutLen;
     End_ := Start;
   end;
@@ -166,15 +181,18 @@ var
     end;
     { otherwise they stay letters, each with the shape for its place }
     Buffer.Cur[0].ShaperAuxiliary := kLeading;
+    { the vowel }
     Buffer.NextGlyph;
     Buffer.Cur[0].ShaperAuxiliary := kVowel;
     Buffer.NextGlyph;
+    { not every syllable has a third letter }
     if T <> 0 then
     begin
       Buffer.Cur[0].ShaperAuxiliary := kTrailing;
       Buffer.NextGlyph;
     end;
     End_ := Start + Count;
+    { all letters of a syllable are one cluster }
     if Buffer.Successful then Buffer.MergeOutGraphemeClusters(Start, End_);
   end;
 
@@ -224,23 +242,28 @@ var
         Result := True;
         if not Buffer.Successful then Exit;
         End_ := Start + Count;
+        { the three places }
         Buffer.OutInfo[Start].ShaperAuxiliary := kLeading;
         Buffer.OutInfo[Start + 1].ShaperAuxiliary := kVowel;
         if Count = 3 then Buffer.OutInfo[Start + 2].ShaperAuxiliary := kTrailing;
         Buffer.MergeOutGraphemeClusters(Start, End_);
         Exit;
       end;
+      { the letter that follows could change it }
       if HasT then Buffer.UnsafeToBreak(Buffer.Idx, Buffer.Idx + 2);
     end;
+    { a syllable with a glyph stays as it is }
     if HasGlyph then End_ := Start + 1;
   end;
 
 var C: LongWord;
 begin
+  { all of it is written anew }
   Buffer.ClearOutput;
   Buffer.Idx := 0;
   Start := 0;
   End_ := 0;
+  { one syllable or letter after the other }
   while (Buffer.Idx < Buffer.Len) and Buffer.Successful do
   begin
     C := Buffer.Cur[0].Codepoint;
@@ -250,12 +273,14 @@ begin
       Tone(C);
       Continue;
     end;
+    { where a mark for the tone would go to }
     Start := Buffer.OutLen;
     if not Letters(C) and not Syllable(C) then Buffer.NextGlyph;
   end;
   Buffer.Sync;
 end;
 
+{ the masks from the numbers above }
 procedure THbHangulShaper.SetupMasks(Buffer: THarfBuzzBuffer; Font: THbFont);
 var I: LongInt;
 begin

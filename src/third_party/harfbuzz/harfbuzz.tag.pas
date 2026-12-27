@@ -41,14 +41,17 @@ type
 
 {$I harfbuzz.tag_data.inc}
 
+{ as many as a language can have }
 const
   kMaxLanguageTags = 3;
 
+{ at the end of the list }
 procedure Add(var Tags: TArray<THbTag>; Tag: THbTag); inline;
 begin
   Insert(Tag, Tags, Length(Tags));
 end;
 
+{ some scripts have a newer tag, for newer rules }
 function NewTagFromScript(Script: THbScript): THbTag;
 begin
   case Script of
@@ -107,16 +110,19 @@ end;
 function HasSubtag(const S, Subtag: RawByteString): Boolean;
 var P: SizeInt;
 begin
+  { it can be in it more than once }
   P := Pos(Subtag, S);
   while P > 0 do
   begin
     Inc(P, Length(Subtag));
+    { behind it must be the end or a hyphen }
     if (P > Length(S)) or not IsAlnum(S[P]) then Exit(True);
     P := Pos(Subtag, S, P);
   end;
   Result := False;
 end;
 
+{ the same beginning }
 function StartsWith(const S, Start: RawByteString): Boolean; inline;
 begin
   Result := (Length(S) >= Length(Start)) and (CompareByte(Pointer(S)^, Pointer(Start)^, Length(Start)) = 0);

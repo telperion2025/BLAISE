@@ -12,13 +12,17 @@ interface
 uses harfbuzz.unicode, harfbuzz.buffer, harfbuzz.layout, harfbuzz.map, harfbuzz.shaper, harfbuzz.shaper_syllabic;
 
 type
+  { for fonts that follow Unicode }
   THbMyanmarShaper = class(THbSyllabicShaper)
   private
+    { cuts the text into syllables }
     function SetupSyllables(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
+    { puts them in the order in which they are shown }
     function Reorder(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
     procedure ReorderSyllable(Buffer: THarfBuzzBuffer; Start, End_: LongInt);
   public
     procedure CollectFeatures(Builder: THbMapBuilder); override;
+    { without the exceptions that India needs }
     function Compose(A, B: LongWord; out AB: LongWord): Boolean; override;
     procedure SetupMasks(Buffer: THarfBuzzBuffer; Font: THbFont); override;
     class function ZeroWidthMarks: THbZeroWidthMarks; override;
@@ -56,14 +60,17 @@ begin
     Builder.EnableFeature(HbTag(kBasicFeatures[I]), [kHbManualZwj, kHbPerSyllable]);
     Builder.AddGsubPause;
   end;
+  { forms that are wanted for all glyphs }
   for I := 0 to High(kOtherFeatures) do Builder.EnableFeature(HbTag(kOtherFeatures[I]), [kHbManualZwj]);
 end;
 
+{ as Unicode has it }
 function THbMyanmarShaper.Compose(A, B: LongWord; out AB: LongWord): Boolean;
 begin
   Result := HbCompose(A, B, AB);
 end;
 
+{ what each character is }
 procedure THbMyanmarShaper.SetupMasks(Buffer: THarfBuzzBuffer; Font: THbFont);
 var I: LongInt; Position: Byte;
 begin
@@ -71,6 +78,7 @@ begin
     HbIndicPropertiesOf(Buffer.Info[I].Codepoint, Buffer.Info[I].ShaperCategory, Position);
 end;
 
+{ finds the syllables }
 function THbMyanmarShaper.SetupSyllables(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
 var Start, End_: LongInt;
 begin
@@ -87,11 +95,13 @@ begin
   Result := False;
 end;
 
+{ by the place in the syllable }
 function ComparePositions(const A, B: THbGlyphInfo): LongInt;
 begin
   Result := LongInt(A.ShaperAuxiliary) - LongInt(B.ShaperAuxiliary);
 end;
 
+{ one syllable }
 procedure THbMyanmarShaper.ReorderSyllable(Buffer: THarfBuzzBuffer; Start, End_: LongInt);
 var I, Base, First, FirstLeft, LastLeft: LongInt; Info: PHbGlyphInfo; Position: Byte; HasReph: Boolean;
 begin
@@ -128,13 +138,16 @@ begin
       { the first vowels below, and what comes after them }
       kOtVBlw:
       begin
+        { it goes below, but only if nothing is behind it yet }
         if Position = kPosAfterMain then Position := kPosBelowC
         else if Position <> kPosBelowC then Position := kPosAfterSub;
         Info[I].ShaperAuxiliary := Position;
       end;
+      { a mark above }
       kOtA:
         if Position = kPosBelowC then Info[I].ShaperAuxiliary := kPosBeforeSub
         else Info[I].ShaperAuxiliary := Position;
+    { everything else goes on at the last place }
     else
       if Position = kPosBelowC then Position := kPosAfterSub;
       Info[I].ShaperAuxiliary := Position;
@@ -169,6 +182,7 @@ var Start, End_: LongInt;
 begin
   { a syllable without a letter gets a circle to stand on }
   Result := HbInsertDottedCircles(Font, Buffer, kMyanmarBrokenCluster, kOtDOTTEDCIRCLE);
+  { one after the other }
   Start := 0;
   while Start < Buffer.Len do
   begin
@@ -178,6 +192,7 @@ begin
   end;
 end;
 
+{ marks lose their width before GPOS }
 class function THbMyanmarShaper.ZeroWidthMarks: THbZeroWidthMarks;
 begin
   Result := kHbZeroWidthEarly;
@@ -185,11 +200,13 @@ end;
 
 { THbZawgyiShaper }
 
+{ fonts for the old encoding of Myanmar do everything themselves }
 class function THbZawgyiShaper.Normalization: THbNormalization;
 begin
   Result := kHbNoNormalization;
 end;
 
+{ nothing at all is changed }
 class function THbZawgyiShaper.ZeroWidthMarks: THbZeroWidthMarks;
 begin
   Result := kHbNoZeroWidthMarks;

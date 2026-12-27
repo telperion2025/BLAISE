@@ -56,13 +56,18 @@ type
   { all that has to be done with a text of these properties in this face }
   THbShapePlan = class
   private
+    { for whom it was made }
     FFace: THbFace;
     FProperties: THbSegmentProperties;
     FFeatures: THbFeatures;
+    { the lookups in their order }
     FMap: THbMap;
+    { what the script needs }
     FShaper: THbShaper;
   public
+    { the bits of features that are used often }
     FracMask, NumrMask, DnomMask, RtlmMask, KernMask: LongWord;
+    { what is to be done by the font and what without it }
     HasFrac, HasVert, HasGposMark, ZeroMarks, FallbackGlyphClasses, FallbackMarkPositioning,
       AdjustMarkPositioningWhenZeroing, ApplyGpos, ApplyKern: Boolean;
     constructor Create(Face: THbFace; const Properties: THbSegmentProperties; const Features: THbFeatures);
@@ -104,6 +109,7 @@ type
     class function FallbackPosition: Boolean; virtual;
   end;
 
+{ for the caller: a feature for all of the text or for a part }
 function HbFeature(Tag: THbTag; Value: LongWord; From: LongWord = 0; To_: LongWord = $FFFFFFFF): THbFeature;
 function HbIsGlobal(const Feature: THbFeature): Boolean; inline;
 
@@ -119,6 +125,7 @@ begin
   Result.To_ := To_;
 end;
 
+{ for the whole text }
 function HbIsGlobal(const Feature: THbFeature): Boolean;
 begin
   Result := (Feature.From = 0) and (Feature.To_ = $FFFFFFFF);
@@ -231,9 +238,11 @@ begin
   end;
   { nothing in the font moves the marks, so their shapes have to say it }
   FallbackMarkPositioning := AdjustMarkPositioningWhenZeroing and FShaper.FallbackPosition;
+  { now the masks are known }
   FShaper.Prepare;
 end;
 
+{ the shaper belongs to the plan }
 destructor THbShapePlan.Destroy;
 begin
   FShaper.Free;
@@ -241,6 +250,7 @@ begin
   inherited;
 end;
 
+{ a plan can be used again for a text with the same properties }
 function THbShapePlan.IsFor(const Properties: THbSegmentProperties; const Features: THbFeatures): Boolean;
 var I: LongInt;
 begin
@@ -266,6 +276,8 @@ begin
   Result := False;
 end;
 
+{ all that follows is what most scripts do. Those with rules of their own change
+  it }
 procedure THbShaper.CollectFeatures(Builder: THbMapBuilder);
 begin
 end;
@@ -286,6 +298,7 @@ procedure THbShaper.PostprocessGlyphs(Buffer: THarfBuzzBuffer; Font: THbFont);
 begin
 end;
 
+{ as Unicode has it }
 function THbShaper.Decompose(AB: LongWord; out A, B: LongWord): Boolean;
 begin
   Result := HbDecompose(AB, A, B);
@@ -304,16 +317,19 @@ procedure THbShaper.ReorderMarks(Buffer: THarfBuzzBuffer; Start, End_: LongInt);
 begin
 end;
 
+{ 0: any script will do in GPOS }
 class function THbShaper.GposTag: THbTag;
 begin
   Result := 0;
 end;
 
+{ letters with marks in one glyph, if there is one }
 class function THbShaper.Normalization: THbNormalization;
 begin
   Result := kHbComposedDiacritics;
 end;
 
+{ marks lose their width after GPOS }
 class function THbShaper.ZeroWidthMarks: THbZeroWidthMarks;
 begin
   Result := kHbZeroWidthLate;

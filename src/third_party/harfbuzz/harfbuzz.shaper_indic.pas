@@ -46,24 +46,37 @@ type
     FIsOldSpec, FHasViramaGlyph: Boolean;
     { 0: the font has none }
     FViramaGlyph: LongWord;
+    { the lookups that say what a consonant does in this font }
     FRphf, FPref, FBlwf, FPstf, FVatu: THbFeatureLookups;
+    { the bits of the features that only a part of the syllable gets }
     FMasks: array[TFeature] of LongWord;
     function SetupSyllables(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
+    { the order that the rules of the font expect }
     function InitialReordering(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
+    { the order in which it is shown }
     function FinalReordering(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
+    { whether it goes below or behind the main letter }
     function ConsonantPosition(Consonant: LongWord): Byte;
     procedure UpdateConsonantPositions(Font: THbFont; Buffer: THarfBuzzBuffer);
+    { the main letter of a syllable }
     function FindBase(Info: PHbGlyphInfo; Start, End_: LongInt; out HasReph: Boolean): LongInt;
     procedure AssignPositions(Buffer: THarfBuzzBuffer; Start, End_, Base: LongInt; HasReph: Boolean);
+    { by the positions, and says where the base is now }
     function SortSyllable(Buffer: THarfBuzzBuffer; Start, End_: LongInt): LongInt;
+    { which part gets which features }
     procedure ApplyMasks(Buffer: THarfBuzzBuffer; Start, End_, Base: LongInt);
     procedure ReorderInitially(Buffer: THarfBuzzBuffer; Start, End_: LongInt);
+    { the base can be another one after the substitutions }
     function FindFinalBase(Buffer: THarfBuzzBuffer; Start, End_: LongInt; var TryPref: Boolean): LongInt;
+    { vowels that are shown on the left }
     procedure MoveLeftVowels(Buffer: THarfBuzzBuffer; Start, End_: LongInt; var Base: LongInt);
+    { the small r that goes above }
     procedure MoveReph(Buffer: THarfBuzzBuffer; Start, End_: LongInt; var Base: LongInt);
+    { a letter that goes to the front }
     procedure MovePref(Buffer: THarfBuzzBuffer; Start, End_: LongInt; Base: LongInt);
     procedure ReorderFinally(Buffer: THarfBuzzBuffer; Start, End_: LongInt);
   public
+    { what the thread of work is: the features in their order }
     procedure CollectFeatures(Builder: THbMapBuilder); override;
     procedure OverrideFeatures(Builder: THbMapBuilder); override;
     procedure Prepare; override;
@@ -79,11 +92,13 @@ implementation
 uses icu.uchar;
 
 const
+  { scripts that need something special }
   kDevanagari = $44657661;
   kKannada = $4B6E6461;
   kMalayalam = $4D6C796D;
   kTamil = $54616D6C;
 
+  { where the reph goes, and how it is written, for each script }
   kConfigs: array[0..9] of THbIndicConfig = (
     (Script: kHbInvalidScript; HasOldSpec: False; Virama: 0; RephPosition: kRephBeforePost; RephMode: kRephImplicit;
       BelowFormsBeforeBase: True),
@@ -137,16 +152,19 @@ begin
   Result := (Info.ShaperCategory in Categories) and not Info.Ligated;
 end;
 
+{ one that can be the main letter }
 function IsConsonant(const Info: THbGlyphInfo): Boolean; inline;
 begin
   Result := IsOneOf(Info, kConsonants);
 end;
 
+{ the two joiners }
 function IsJoiner(const Info: THbGlyphInfo): Boolean; inline;
 begin
   Result := IsOneOf(Info, kJoiners);
 end;
 
+{ the sign that takes the vowel away }
 function IsHalant(const Info: THbGlyphInfo): Boolean; inline;
 begin
   Result := IsOneOf(Info, [kOtH]);
@@ -168,10 +186,13 @@ procedure THbIndicShaper.CollectFeatures(Builder: THbMapBuilder);
 
 var I: LongInt;
 begin
+  { syllables are found first }
   Builder.AddGsubPause(SetupSyllables);
   Builder.EnableFeature(HbTag('locl'), [kHbPerSyllable]);
   Builder.EnableFeature(HbTag('ccmp'), [kHbPerSyllable]);
+  { then all is put in order for the font }
   Builder.AddGsubPause(InitialReordering);
+  { these go one after the other }
   for I := 0 to High(kBasicFeatures) do
   begin
     Add(kBasicFeatures[I]);
@@ -235,6 +256,7 @@ begin
   Result := inherited Compose(A, B, AB);
 end;
 
+{ what each character is, from the table }
 procedure THbIndicShaper.SetupMasks(Buffer: THarfBuzzBuffer; Font: THbFont);
 var I: LongInt;
 begin
@@ -242,6 +264,7 @@ begin
     HbIndicPropertiesOf(Buffer.Info[I].Codepoint, Buffer.Info[I].ShaperCategory, Buffer.Info[I].ShaperAuxiliary);
 end;
 
+{ cuts the text into syllables }
 function THbIndicShaper.SetupSyllables(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
 var Start, End_: LongInt;
 begin
@@ -272,15 +295,18 @@ var Face: THbFace;
   end;
 
 begin
+  { a form below, a form behind, or none }
   Face := Plan.Face;
   if Would(FBlwf) or Would(FVatu) then Result := kPosBelowC
   else if Would(FPstf) or Would(FPref) then Result := kPosPostC
   else Result := kPosBaseC;
 end;
 
+{ the table has only a guess for this }
 procedure THbIndicShaper.UpdateConsonantPositions(Font: THbFont; Buffer: THarfBuzzBuffer);
 var I: LongInt;
 begin
+  { the sign is looked up once }
   if not FHasViramaGlyph then
   begin
     { only asked for once }
@@ -358,10 +384,12 @@ begin
     is one already }
   if FIsOldSpec then
   begin
+    { Kannada must not get two of them }
     NoDoubleHalants := Buffer.Script = kKannada;
     for I := Base + 1 to End_ - 1 do
       if Info[I].ShaperCategory = kOtH then
       begin
+        { the last consonant }
         J := End_ - 1;
         while (J > I) and not IsConsonant(Info[J]) and not (NoDoubleHalants and (Info[J].ShaperCategory = kOtH)) do
           Dec(J);
@@ -466,9 +494,11 @@ begin
         first }
       if Info[I].Syllable <> kDone then
       begin
+        { those that have changed places }
         Least := I;
         Greatest := I;
         J := Start + Info[I].Syllable;
+        { follows it to where it came from }
         while J <> I do
         begin
           if J < Least then Least := J;
@@ -478,11 +508,14 @@ begin
           J := Next;
         end;
         if Least < Result then Least := Result;
+        { all that has moved is one cluster }
         Buffer.MergeClusters(Least, Greatest + 1);
       end;
+  { the number was used for something else in between }
   for I := Start to End_ - 1 do Info[I].Syllable := Syllable;
 end;
 
+{ the parts before the base, the base, and those after it }
 procedure THbIndicShaper.ApplyMasks(Buffer: THarfBuzzBuffer; Start, End_, Base: LongInt);
 var I, J: LongInt; Mask: LongWord; Info: PHbGlyphInfo;
 begin
@@ -520,9 +553,11 @@ begin
 
   { a non-joiner forbids half forms. That it is there is enough to forbid joined letters, as it isn't passed over }
   for I := Start + 1 to End_ - 1 do
+    { joiners say how the writer wants it }
     if IsJoiner(Info[I]) and (Info[I].ShaperCategory = kOtZWNJ) then
     begin
       J := I;
+      { all up to the consonant before it }
       repeat
         Dec(J);
         Info[J].Mask := Info[J].Mask and not FMasks[kHalf];
@@ -530,6 +565,7 @@ begin
     end;
 end;
 
+{ one syllable, before the font's rules }
 procedure THbIndicShaper.ReorderInitially(Buffer: THarfBuzzBuffer; Start, End_: LongInt);
 var Base: LongInt; Info: PHbGlyphInfo; HasReph: Boolean;
 begin
@@ -545,11 +581,14 @@ begin
     HbMoveGlyph(Info, Start + 1, Start + 2);
   end;
   Base := FindBase(Info, Start, End_, HasReph);
+  { each gets a place }
   AssignPositions(Buffer, Start, End_, Base, HasReph);
+  { and goes there }
   Base := SortSyllable(Buffer, Start, End_);
   ApplyMasks(Buffer, Start, End_, Base);
 end;
 
+{ for all syllables }
 function THbIndicShaper.InitialReordering(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
 var Start, End_: LongInt;
 begin
@@ -602,9 +641,11 @@ begin
           while (I < End_) and IsJoiner(Info[I]) do Inc(I);
           if (I = End_) or not IsHalant(Info[I]) then Break;
           Inc(I);
+          { over the joiners again }
           while (I < End_) and IsJoiner(Info[I]) do Inc(I);
           if (I < End_) and IsConsonant(Info[I]) and (Info[I].ShaperAuxiliary = kPosBelowC) then
           begin
+            { it goes on as the base }
             Result := I;
             Info[Result].ShaperAuxiliary := kPosBaseC;
           end;
@@ -682,6 +723,7 @@ var Info: PHbGlyphInfo;
     { behind the first halant between the reph and the base, and a joiner after it }
     Position := Start + 1;
     while (Position < Base) and not IsHalant(Info[Position]) do Inc(Position);
+    { there is one }
     if Position < Base then
     begin
       if (Position + 1 < Base) and IsJoiner(Info[Position + 1]) then Inc(Position);
@@ -689,17 +731,20 @@ var Info: PHbGlyphInfo;
     end;
     Position := Base;
     case FConfig.RephPosition of
+      { other scripts put it behind the base or the letters below }
       kRephAfterMain:
         while (Position + 1 < End_) and (Info[Position + 1].ShaperAuxiliary <= kPosAfterMain) do Inc(Position);
       kRephAfterSub:
         while (Position + 1 < End_) and not (Info[Position + 1].ShaperAuxiliary in [kPosPostC, kPosAfterPost,
           kPosSmvd]) do Inc(Position);
+    { it is looked for in another way }
     else
       Exit(False);
     end;
     Result := Position < End_;
   end;
 
+{ where the reph goes }
 var Position, I: LongInt;
 begin
   Info := Buffer.Info;
@@ -765,10 +810,13 @@ begin
         Info[I].ShaperCategory := kOtH;
         Info[I].ClearLigatedAndMultiplied;
       end;
+  { once more, as glyphs have changed }
   TryPref := FMasks[kPref] <> 0;
   Base := FindFinalBase(Buffer, Start, End_, TryPref);
+  { the vowels to the left }
   MoveLeftVowels(Buffer, Start, End_, Base);
   MoveReph(Buffer, Start, End_, Base);
+  { and the letter that goes to the front }
   if TryPref then MovePref(Buffer, Start, End_, Base);
   { a vowel on the left at the start of a word }
   if Info[Start].ShaperAuxiliary = kPosPreM then
@@ -778,6 +826,7 @@ begin
     else Buffer.UnsafeToBreak(Start - 1, Start + 1);
 end;
 
+{ for all syllables }
 function THbIndicShaper.FinalReordering(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
 var Start, End_: LongInt;
 begin
@@ -791,6 +840,7 @@ begin
   Result := False;
 end;
 
+{ the marks have their widths from the font }
 class function THbIndicShaper.ZeroWidthMarks: THbZeroWidthMarks;
 begin
   Result := kHbNoZeroWidthMarks;

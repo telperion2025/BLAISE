@@ -18,6 +18,7 @@ implementation
 
 uses harfbuzz.unicode;
 
+{ what all the steps need }
 type
   TNormalizer = record
     Shaper: THbShaper;
@@ -26,11 +27,17 @@ type
     procedure SetGlyph;
     procedure OutputChar(C, Glyph: LongWord);
     procedure NextChar(Glyph: LongWord);
+    { the parts that the font has, or 0 }
     function Decompose(Shortest: Boolean; AB: LongWord): LongInt;
+    { one character }
     procedure DecomposeCurrent(Shortest: Boolean);
+    { a letter with a sign that chooses a form }
     procedure VariationSelectorCluster(End_: LongInt);
+    { a letter with its marks }
     procedure DecomposeCluster(End_: LongInt; Shortest: Boolean);
+    { marks in the order of their classes }
     procedure Reorder;
+    { letters and marks together, where the font has a glyph for it }
     procedure Compose;
   end;
 
@@ -42,12 +49,14 @@ begin
   Buffer.Cur[0].NormalizerGlyph := Glyph;
 end;
 
+{ a new character, with its properties }
 procedure TNormalizer.OutputChar(C, Glyph: LongWord);
 begin
   Buffer.Cur[0].NormalizerGlyph := Glyph;
   if Buffer.OutputGlyph(C) then Buffer.SetUnicodeProps(Buffer.OutInfo[Buffer.OutLen - 1]);
 end;
 
+{ the same character goes on }
 procedure TNormalizer.NextChar(Glyph: LongWord);
 begin
   Buffer.Cur[0].NormalizerGlyph := Glyph;
@@ -69,9 +78,11 @@ begin
   begin
     { the font has neither the letter nor its parts }
     if not HasA then Exit;
+    { the first part is enough, as it has no second one }
     OutputChar(A, AGlyph);
     Result := 1;
   end;
+  { the mark }
   if B <> 0 then
   begin
     OutputChar(B, BGlyph);
@@ -79,6 +90,7 @@ begin
   end;
 end;
 
+{ one character: as it is, in parts, or something like it }
 procedure TNormalizer.DecomposeCurrent(Shortest: Boolean);
 var U, Glyph, SpaceGlyph: LongWord; Space: THbSpace;
 begin
@@ -107,6 +119,7 @@ begin
     Space := SpaceFallbackType(U);
     if Space <> kNotSpace then
     begin
+      { the usual space, or what is shown for nothing }
       if not Font.NominalGlyph(32, SpaceGlyph) then SpaceGlyph := Buffer.Invisible;
       if SpaceGlyph <> 0 then
       begin
@@ -208,20 +221,25 @@ begin
     begin
       { those of the same class stay in their order }
       Buffer.Sort(I, End_, CompareCombiningClass);
+      { the shaper for the script has the last word }
       Shaper.ReorderMarks(Buffer, I, End_);
     end;
+    { behind this group }
     I := End_ + 1;
   end;
 end;
 
+{ the third step }
 procedure TNormalizer.Compose;
 var Count, Starter: LongInt; Composed, Glyph: LongWord;
 begin
+  { it is read and written again }
   Buffer.ClearOutput;
   Buffer.Idx := 0;
   Count := Buffer.Len;
   Starter := 0;
   Buffer.NextGlyph;
+  { is there a glyph for the last letter with this mark in it }
   while Buffer.Idx < Count do
   begin
     { a mark goes into the letter before it if nothing between them stands in its way }
@@ -243,9 +261,11 @@ begin
     { a new letter, which the next marks may go into }
     if Buffer.OutInfo[Buffer.OutLen - 1].CombiningClass = 0 then Starter := Buffer.OutLen - 1;
   end;
+  { what was written is the text }
   Buffer.Sync;
 end;
 
+{ three steps: apart, in order, and together again }
 procedure HbNormalize(Shaper: THbShaper; Buffer: THarfBuzzBuffer; Font: THbFont);
 var
   N: TNormalizer; Mode: THbNormalization; Always, Might, AllSimple: Boolean; Count, End_, I: LongInt; Glyph: LongWord;
@@ -254,6 +274,7 @@ begin
   N.Shaper := Shaper;
   N.Buffer := Buffer;
   N.Font := Font;
+  { the script says which form it likes }
   Mode := Shaper.Normalization;
   { some shapers need all of it taken apart, others as little as may be }
   Always := Mode = kHbNoNormalization;

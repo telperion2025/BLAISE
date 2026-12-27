@@ -11,23 +11,29 @@ interface
 uses harfbuzz.unicode, harfbuzz.buffer, harfbuzz.layout, harfbuzz.map, harfbuzz.shaper, harfbuzz.shaper_syllabic;
 
 type
+  { like the scripts of India, but with fewer rules }
   THbKhmerShaper = class(THbSyllabicShaper)
   private type
+    { features for a part of a syllable }
     TFeature = (kPref, kBlwf, kAbvf, kPstf, kCfar);
   private
     FMasks: array[TFeature] of LongWord;
+    { cuts the text into syllables }
     function SetupSyllables(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
+    { brings the parts to the front that are shown there }
     function Reorder(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
     procedure ReorderSyllable(Buffer: THarfBuzzBuffer; Start, End_: LongInt);
   public
     procedure CollectFeatures(Builder: THbMapBuilder); override;
     procedure OverrideFeatures(Builder: THbMapBuilder); override;
     procedure Prepare; override;
+    { vowels with two parts }
     function Decompose(AB: LongWord; out A, B: LongWord): Boolean; override;
     procedure SetupMasks(Buffer: THarfBuzzBuffer; Font: THbFont); override;
     class function ZeroWidthMarks: THbZeroWidthMarks; override;
   end;
 
+{ it shares the tables with India }
 implementation
 
 uses harfbuzz.shaper_indic_table;
@@ -71,6 +77,8 @@ begin
     $17BE, $17BF, $17C0, $17C4, $17C5:
     begin
       A := $17C1;
+      { the left part is always the same, and the right one is the vowel
+        itself }
       B := AB;
       Result := True;
     end;
@@ -79,6 +87,7 @@ begin
   end;
 end;
 
+{ what each character is }
 procedure THbKhmerShaper.SetupMasks(Buffer: THarfBuzzBuffer; Font: THbFont);
 var I: LongInt; Position: Byte;
 begin
@@ -86,6 +95,7 @@ begin
     HbIndicPropertiesOf(Buffer.Info[I].Codepoint, Buffer.Info[I].ShaperCategory, Position);
 end;
 
+{ finds the syllables }
 function THbKhmerShaper.SetupSyllables(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
 var Start, End_: LongInt;
 begin
@@ -141,6 +151,7 @@ var Start, End_: LongInt;
 begin
   { a syllable without a letter gets a circle to stand on }
   Result := HbInsertDottedCircles(Font, Buffer, kKhmerBrokenCluster, kOtDOTTEDCIRCLE);
+  { one after the other }
   Start := 0;
   while Start < Buffer.Len do
   begin
@@ -150,6 +161,7 @@ begin
   end;
 end;
 
+{ widths are as the font has them }
 class function THbKhmerShaper.ZeroWidthMarks: THbZeroWidthMarks;
 begin
   Result := kHbNoZeroWidthMarks;

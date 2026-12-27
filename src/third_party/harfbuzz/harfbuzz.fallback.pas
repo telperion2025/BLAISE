@@ -37,6 +37,7 @@ const
   kBelowLeft = 218;
   kBelow = kHbBelow;
   kBelowRight = 222;
+  { above, and joined to it or not }
   kAboveLeft = 228;
   kAbove = 230;
   kAboveRight = 232;
@@ -79,12 +80,14 @@ begin
     122: Result := kAbove;
     { Tibetan }
     129, 131: Result := kBelow;
+    { all other marks stay where they are }
     132: Result := kAbove;
   else
     Result := CombiningClass;
   end;
 end;
 
+{ fonts without rules for marks get simple places for them }
 procedure HbFallbackRecategorizeMarks(Buffer: THarfBuzzBuffer);
 var I: LongInt;
 begin
@@ -93,6 +96,7 @@ begin
       if Category = kNonSpacingMark then SetCombiningClass(Recategorize(Codepoint, CombiningClass));
 end;
 
+{ marks take no place }
 procedure ZeroMarkAdvances(Buffer: THarfBuzzBuffer; Start, End_: LongInt; AdjustOffsets: Boolean);
 var I: LongInt;
 begin
@@ -150,15 +154,18 @@ begin
         Dec(Base.Height, P.YOffset);
         P.YOffset := 0;
       end;
+      { the next mark goes below this one }
       Inc(Base.Height, Mark.Height);
     end;
     kDoubleAbove, kAboveLeft, kAbove, kAboveRight, kAttachedAbove, kAttachedAboveRight:
     begin
+      { those that touch the letter have no gap }
       if not (CombiningClass in [kAttachedAbove, kAttachedAboveRight]) then
       begin
         Inc(Base.YBearing, Gap);
         Dec(Base.Height, Gap);
       end;
+      { the mark stands on what is there already }
       P.YOffset := Base.YBearing - (Mark.YBearing + Mark.Height);
       { down only half as far as it would have to }
       if (Gap > 0) <> (P.YOffset > 0) then
@@ -168,12 +175,14 @@ begin
         Dec(Base.Height, Correction);
         Inc(P.YOffset, Correction);
       end;
+      { the next mark goes on top of this one }
       Dec(Base.YBearing, Mark.Height);
       Inc(Base.Height, Mark.Height);
     end;
   end;
 end;
 
+{ one letter and all its marks }
 procedure PositionAroundBase(Plan: THbShapePlan; Font: THbFont; Buffer: THarfBuzzBuffer; Base, End_: LongInt;
   AdjustOffsets: Boolean);
 var
@@ -204,13 +213,17 @@ begin
     Dec(YOffset, Buffer.Pos[Base].YAdvance);
   end;
   Horizontal := Plan.Properties.Direction;
+  { for vertical text the marks go by the direction of the script }
   if not HbIsHorizontal(Horizontal) then Horizontal := HbHorizontalDirection(Plan.Properties.Script);
   Component := BaseExtents;
   Cluster := BaseExtents;
+  { the part of a ligature that the last mark was on }
   LastComponent := -1;
   LastClass := 255;
+  { one mark after the other }
   for I := Base + 1 to End_ - 1 do
   begin
+    { where it goes }
     ThisClass := Buffer.Info[I].CombiningClass;
     { not a mark, but something that can't be seen }
     if ThisClass = 0 then
@@ -250,25 +263,31 @@ begin
       LastClass := ThisClass;
       Cluster := Component;
     end;
+    { this one has its place, and the next goes on from there }
     PositionMark(Font, Buffer, Cluster, I, ThisClass);
     Buffer.Pos[I].XAdvance := 0;
     Buffer.Pos[I].YAdvance := 0;
+    { the mark goes back to its letter }
     Inc(Buffer.Pos[I].XOffset, XOffset);
     Inc(Buffer.Pos[I].YOffset, YOffset);
   end;
 end;
 
+{ what isn't seen gets no marks }
 function IsInvisible(const Info: THbGlyphInfo): Boolean; inline;
 begin
   Result := Info.IsHidden or Info.IsDefaultIgnorable;
 end;
 
+{ all letters of the text with their marks }
 procedure HbFallbackMarkPosition(Plan: THbShapePlan; Font: THbFont; Buffer: THarfBuzzBuffer;
   AdjustOffsetsWhenZeroing: Boolean);
 
+  { one cluster, which may have more than one letter }
   procedure Cluster(Start, End_: LongInt);
   var I, J: LongInt;
   begin
+    { a letter alone }
     if End_ - Start < 2 then Exit;
     I := Start;
     while I < End_ do
@@ -297,17 +316,21 @@ begin
       Cluster(Start, I);
       Start := I;
     end;
+  { the last one }
   Cluster(Start, Buffer.Len);
 end;
 
+{ spaces of all widths, made of the usual one }
 procedure HbFallbackSpaces(Font: THbFont; Buffer: THarfBuzzBuffer);
 var I, Width: LongInt; Horizontal: Boolean; Space: THbSpace; Glyph: LongWord; Digit: Byte;
 
+  { only one of the two counts }
   procedure SetAdvance(X, Y: LongInt);
   begin
     if Horizontal then Buffer.Pos[I].XAdvance := X else Buffer.Pos[I].YAdvance := Y;
   end;
 
+  { as wide as another glyph, such as a digit }
   procedure SetAdvanceOf(Glyph: LongWord);
   begin
     if Horizontal then Buffer.Pos[I].XAdvance := Font.GlyphHAdvance(Glyph)
@@ -315,6 +338,7 @@ var I, Width: LongInt; Horizontal: Boolean; Space: THbSpace; Glyph: LongWord; Di
   end;
 
 begin
+  { a space across, or down }
   Horizontal := HbIsHorizontal(Buffer.Direction);
   for I := 0 to Buffer.Len - 1 do
   begin

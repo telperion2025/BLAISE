@@ -28,11 +28,14 @@ type
   private
     FFace: THbFace;
     FSubtables: array of TSubtable;
+    { False if there is no table, or nothing in it that can be used }
     FHasData: Boolean;
+    { how much closer this pair is }
     function KerningOf(const S: TSubtable; Left, Right: LongWord): LongInt;
     procedure ApplySubtable(const S: TSubtable; Font: THbFont; Buffer: THarfBuzzBuffer; Mask: LongWord);
   public
     constructor Create(Face: THbFace);
+    { True for tables of Apple that do more than kerning }
     function HasStateMachine: Boolean;
     { kerning that moves letters up or down }
     function HasCrossStream: Boolean;
@@ -60,6 +63,7 @@ begin
   { Apple's and Microsoft's differ in all their headers }
   if IsApple then
   begin
+    { a list of tables, each with a header of its own }
     Count := Table.U32(4);
     At_ := 8;
     S.HeaderSize := 8;
@@ -69,12 +73,14 @@ begin
     At_ := 4;
     S.HeaderSize := 6;
   end;
+  { all tables one after the other }
   for I := 1 to Count do
   begin
     if not Table.Has(At_, S.HeaderSize) then Break;
     Rest := Table.From(At_);
     if IsApple then
     begin
+      { how large it is, and what it is for }
       Size := Rest.U32(0);
       Coverage := Rest.U8(4);
       S.Format := Rest.U8(5);
@@ -84,6 +90,7 @@ begin
       S.Variation := Coverage and $20 <> 0;
     end
     else begin
+      { Microsoft's has only two bytes for the length }
       Size := Rest.U16(2);
       S.Format := Rest.U8(4);
       Coverage := Rest.U8(5);
@@ -99,11 +106,13 @@ begin
       if (Size < S.HeaderSize) or not Rest.Has(0, Size) then Break;
       S.Data := TFontData.Create(Rest.Data, Size);
     end;
+    { only those that are whole }
     Insert(S, FSubtables, Length(FSubtables));
     Inc(At_, Size);
   end;
 end;
 
+{ such a table goes with other rules for spaces between marks }
 function THbKern.HasStateMachine: Boolean;
 var I: LongInt;
 begin
@@ -112,6 +121,7 @@ begin
   Result := False;
 end;
 
+{ moves glyphs up or down }
 function THbKern.HasCrossStream: Boolean;
 var I: LongInt;
 begin
@@ -120,6 +130,7 @@ begin
   Result := False;
 end;
 
+{ the pairs are sorted, or in a table of classes }
 function THbKern.KerningOf(const S: TSubtable; Left, Right: LongWord): LongInt;
 
   { of format 2: a number to add for the glyph, from a table at Offset }
@@ -216,6 +227,7 @@ begin
           { half of it before the second letter, and half after the first }
           Half := SarLongint(Kern, 1);
           Dec(Kern, Half);
+          { along the line, or down }
           if Horizontal then
           begin
             Inc(P[I].XAdvance, Half);
@@ -231,6 +243,7 @@ begin
         { with a line between them there would be no kerning }
         Buffer.UnsafeToBreak(I, J + 1);
       end;
+      { the second one is the first of the next pair }
       I := J;
     end;
   finally
@@ -238,11 +251,14 @@ begin
   end;
 end;
 
+{ all tables one after the other }
 procedure THbKern.Apply(Font: THbFont; Buffer: THarfBuzzBuffer; Mask: LongWord);
 var I, J: LongInt; SeenCrossStream, IsReversed: Boolean;
 begin
   Buffer.UnsafeToConcat;
   if Mask = 0 then Exit;
+  { text from right to left is turned round for this, as the pairs are in the
+    order of reading }
   SeenCrossStream := False;
   { the pairs are in the order of reading }
   IsReversed := HbIsBackward(Buffer.Direction);

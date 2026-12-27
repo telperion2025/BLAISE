@@ -25,17 +25,21 @@ implementation
 
 uses icu.uchar, harfbuzz.apply, harfbuzz.normalize, harfbuzz.fallback, harfbuzz.kern;
 
+{ what counts as letters when looking for numbers }
 const
   kLetters = [TCharCategory.LowercaseLetter, TCharCategory.ModifierLetter, TCharCategory.OtherLetter,
     TCharCategory.TitlecaseLetter, TCharCategory.UppercaseLetter];
+  { shown where a mark has nothing to stand on }
   kDottedCircle = $25CC;
   kFractionSlash = $2044;
 
+{ letters that make flags in pairs }
 function IsRegionalIndicator(C: LongWord): Boolean; inline;
 begin
   Result := (C >= $1F1E6) and (C <= $1F1FF);
 end;
 
+{ as an enumeration }
 function CategoryOf(const Info: THbGlyphInfo): TCharCategory; inline;
 begin
   Result := TCharCategory(Info.Category);
@@ -49,8 +53,10 @@ begin
   I := 0;
   while I < Buffer.Len do
   begin
+    { its category and class }
     Buffer.SetUnicodeProps(Info[I]);
     C := Info[I].Codepoint;
+    { there are no marks below this }
     if C >= $80 then
     begin
       Category := CategoryOf(Info[I]);
@@ -131,9 +137,11 @@ begin
   begin
     FoundNumber := False;
     FoundLetter := False;
+    { looks for letters and digits }
     for I := 0 to Buffer.Len - 1 do
       if CategoryOf(Buffer.Info[I]) in kLetters then
       begin
+        { one letter is enough }
         FoundLetter := True;
         Break;
       end
@@ -191,9 +199,11 @@ begin
   I := 0;
   while I < Buffer.Len do
   begin
+    { only a fraction slash makes a fraction }
     if Buffer.Info[I].Codepoint = kFractionSlash then
     begin
       Start := I;
+      { the digits on both sides of it }
       End_ := I + 1;
       { all digits on both sides }
       while (Start > 0) and (CategoryOf(Buffer.Info[Start - 1]) = TCharCategory.DecimalDigitNumber) do Dec(Start);
@@ -204,6 +214,7 @@ begin
         if Start = I then Buffer.UnsafeToConcat(Start, Start + 1);
         if End_ = I + 1 then Buffer.UnsafeToConcat(End_ - 1, End_);
       end
+      { is there a number on both sides }
       else begin
         Buffer.UnsafeToBreak(Start, End_);
         { above the line, the slash, and below the line }
@@ -217,12 +228,15 @@ begin
   end;
 end;
 
+{ which features are on for which character }
 procedure SetupMasks(Plan: THbShapePlan; Font: THbFont; Buffer: THarfBuzzBuffer; const Features: THbFeatures);
 var I: LongInt;
 begin
+  { first what the script wants }
   SetupFractionMasks(Plan, Buffer);
   Plan.Shaper.SetupMasks(Buffer, Font);
   for I := 0 to High(Features) do
+    { then what the caller asks for in a part of the text }
     with Features[I] do
       { those for all of the text are in the plan already }
       if not HbIsGlobal(Features[I]) then
@@ -281,6 +295,7 @@ end;
 procedure ZeroWidthDefaultIgnorables(Buffer: THarfBuzzBuffer);
 var I: LongInt;
 begin
+  { there are none, or the caller wants to see them or takes them out }
   if not (kHbHasDefaultIgnorables in Buffer.Scratch) or
     (Buffer.Flags * [kHbPreserveDefaultIgnorables, kHbRemoveDefaultIgnorables] <> []) then Exit;
   for I := 0 to Buffer.Len - 1 do
@@ -292,6 +307,7 @@ begin
     end;
 end;
 
+{ the last large step: where all glyphs go }
 procedure Position(Plan: THbShapePlan; Font: THbFont; Buffer: THarfBuzzBuffer);
 var I, X, Y: LongInt; AdjustOffsets: Boolean; Kern: THbKern;
 begin
@@ -340,6 +356,7 @@ begin
   { there is none, or it is to stay as it is }
   if not (kHbHasVariationSelectorFallback in Buffer.Scratch) or (Buffer.NotFoundVariationSelector = $FFFFFFFF) then
     Exit;
+  { shown as the glyph that the caller chose }
   for I := 0 to Buffer.Len - 1 do
     if Buffer.Info[I].IsVariationSelector then
     begin
@@ -353,11 +370,13 @@ begin
     end;
 end;
 
+{ for the function that takes them out }
 function IsIgnorableGlyph(const Info: THbGlyphInfo): Boolean;
 begin
   Result := Info.IsDefaultIgnorable;
 end;
 
+{ a glyph that isn't seen, or nothing at all }
 procedure HideDefaultIgnorables(Buffer: THarfBuzzBuffer; Font: THbFont);
 var I: LongInt; Invisible: LongWord;
 begin
@@ -394,15 +413,19 @@ begin
       if Mask and kHbUnsafeToBreak <> 0 then Mask := Mask and not kHbSafeToInsertTatweel;
       if Mask and kHbSafeToInsertTatweel <> 0 then Mask := Mask or kHbUnsafeToBreak or kHbUnsafeToConcat;
     end;
+    { all glyphs of a cluster have the same flags }
     for I := Start to End_ - 1 do Buffer.Info[I].Mask := Mask and Keep;
     Start := End_;
   end;
 end;
 
+{ all steps for one text }
 procedure HbShapeWithPlan(Plan: THbShapePlan; Font: THbFont; Buffer: THarfBuzzBuffer; const Features: THbFeatures);
 var Target: THbDirection;
 begin
+  { nothing to do }
   if Buffer.Len = 0 then Exit;
+  { limits for this text }
   Buffer.Enter;
   { the text may be turned round, but in the end it is as it was }
   Target := Buffer.Direction;
@@ -413,20 +436,26 @@ begin
   EnsureNativeDirection(Buffer);
   { the shaper for the script may change the characters first }
   Plan.Shaper.PreprocessText(Buffer, Font);
+  { characters become glyphs }
   Substitute(Plan, Font, Buffer, Features, Target);
+  { and get their places }
   Position(Plan, Font, Buffer);
   DealWithVariationSelectors(Buffer);
   HideDefaultIgnorables(Buffer, Font);
   Plan.Shaper.PostprocessGlyphs(Buffer, Font);
   PropagateFlags(Buffer);
+  { the direction that the caller asked for }
   Buffer.Direction := Target;
   Buffer.Leave;
 end;
 
+{ looks for a plan that was made before }
 procedure HbShape(Font: THbFont; Buffer: THarfBuzzBuffer; const Features: THbFeatures);
+{ more than these are not kept }
 const kMaxPlans = 16;
 var Face: THbFace; Plan: TObject; Properties: THbSegmentProperties; I: LongInt;
 begin
+  { a plan depends on these, on the font, and on the features }
   Properties.Direction := Buffer.Direction;
   Properties.Script := Buffer.Script;
   Properties.Language := Buffer.Language;

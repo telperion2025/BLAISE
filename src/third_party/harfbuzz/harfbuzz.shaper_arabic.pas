@@ -35,23 +35,31 @@ type
     TFallbackLookup = record
       { the bytes that Lookup reads }
       Bytes: TArray<Byte>;
+      { a lookup that was made here and not in the font }
       Lookup: THbLookup;
       Mask: LongWord;
     end;
   private
+    { how the letters join }
     FJoining: THbArabicJoining;
+    { False if nothing in the text needs it }
     FHasStretching, FNeedsFallback, FHasFallback: Boolean;
     FFallback: array of TFallbackLookup;
+    { notes which glyphs are parts of a sign that can be stretched }
     function RecordStretching(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
+    { letters in their forms, for old fonts }
     function FallbackShape(Font: THbFont; Buffer: THarfBuzzBuffer): Boolean;
     procedure CreateFallback(Font: THbFont);
+    { puts parts of the sign in again and again until it is wide enough }
     procedure Stretch(Buffer: THarfBuzzBuffer; Font: THbFont);
   public
     destructor Destroy; override;
+    { the features in the order that these scripts need }
     procedure CollectFeatures(Builder: THbMapBuilder); override;
     procedure Prepare; override;
     procedure PostprocessGlyphs(Buffer: THarfBuzzBuffer; Font: THbFont); override;
     procedure SetupMasks(Buffer: THarfBuzzBuffer; Font: THbFont); override;
+    { the marks of Arabic have an order of their own }
     procedure ReorderMarks(Buffer: THarfBuzzBuffer; Start, End_: LongInt); override;
   end;
 
@@ -61,6 +69,7 @@ uses icu.uchar, skrifa.font_data, harfbuzz.apply;
 
 {$I harfbuzz.shaper_arabic_data.inc}
 
+{ these two need more than the others }
 const
   kArabic = $41726162;
   kMongolian = $4D6F6E67;
@@ -203,23 +212,29 @@ begin
   { what is after the text tells the shape of the last letter }
   for I := 0 to Buffer.ContextLen[1] - 1 do
   begin
+    { how the first letter behind the text joins }
     JoiningType := JoiningTypeOf(Buffer.Context[1, I], u_charType(Buffer.Context[1, I]));
+    { marks don't matter }
     if JoiningType = kTransparent then Continue;
     Edge := kStates[State, JoiningType];
     if Previous >= 0 then
       if Edge.Previous <> kHbNoAction then
       begin
+        { the last letter gets another form }
         Info[Previous].ShaperAuxiliary := Ord(Edge.Previous);
         Buffer.SafeToInsertTatweel(Previous, Buffer.Len);
       end
       else if State in [2..5] then Buffer.UnsafeToConcat(Previous, Buffer.Len);
+    { only one letter counts }
     Break;
   end;
 end;
 
+{ each letter gets the mask of its form }
 procedure THbArabicJoining.SetupMasks(Buffer: THarfBuzzBuffer; Script: THbScript);
 var I: LongInt; Info: PHbGlyphInfo;
 begin
+  { finds the forms }
   Join(Buffer);
   Info := Buffer.Info;
   if Script = kMongolian then
@@ -247,12 +262,16 @@ end;
 procedure THbArabicShaper.CollectFeatures(Builder: THbMapBuilder);
 var A: THbArabicAction; IsArabic: Boolean; Flags: THbFeatureFlags;
 begin
+  { only Arabic has forms for old fonts }
   IsArabic := Plan.Properties.Script = kArabic;
+  { stretched signs come first }
   Builder.EnableFeature(HbTag('stch'));
   Builder.AddGsubPause(RecordStretching);
+  { before the forms: letters and marks that belong together }
   Builder.EnableFeature(HbTag('ccmp'), [kHbManualZwj]);
   Builder.EnableFeature(HbTag('locl'), [kHbManualZwj]);
   Builder.AddGsubPause;
+  { one feature for each form: alone, at the end, in the middle, at the start }
   for A := kHbIsol to kHbInit do
   begin
     Flags := [kHbManualZwj];
@@ -315,6 +334,7 @@ begin
   Result := Info.IsDefaultIgnorable or (TCharCategory(Info.Category) in kWordCategories);
 end;
 
+{ for the sign over a year, or the one for a name in Syriac }
 procedure THbArabicShaper.Stretch(Buffer: THarfBuzzBuffer; Font: THbFont);
 const
   kMaxGlyphs = 256;
@@ -332,9 +352,11 @@ begin
   { first it is measured how many glyphs are needed, then they are made }
   for Cutting := False to True do
   begin
+    { nothing is written in the first round }
     Info := Buffer.Info;
     Pos := Buffer.Pos;
     NewLen := Buffer.Len + ExtraGlyphs;
+    { from the end to the start, so that nothing is overwritten }
     J := NewLen;
     I := Buffer.Len;
     while I > 0 do
@@ -351,6 +373,8 @@ begin
         end;
         Continue;
       end;
+      { widths of the parts that are there once, and of those that can be
+        repeated }
       Total := 0;
       FixedWidth := 0;
       RepeatedWidth := 0;
@@ -361,12 +385,14 @@ begin
       while (I > 0) and IsTile(Info[I - 1]) do
       begin
         Dec(I);
+        { each has its own width }
         Width := Font.GlyphHAdvance(Info[I].Codepoint);
         if Info[I].ShaperAuxiliary = Ord(kHbFixedTile) then
         begin
           Inc(FixedWidth, Width);
           Inc(FixedCount);
         end
+        { it can be repeated }
         else begin
           Inc(RepeatedWidth, Width);
           Inc(RepeatedCount);
@@ -429,11 +455,13 @@ begin
         { each repeated one as often as it was counted }
         while (N = 0) or ((N <= Copies) and (Info[K].ShaperAuxiliary = Ord(kHbRepeatedTile))) do
         begin
+          { the pen goes to the left here }
           if IsRtl then
           begin
             Dec(Offset, Width);
             if N > 0 then Inc(Offset, Overlap);
           end;
+          { the copies overlap a little, so that no gap is seen }
           Pos[K].XOffset := Offset;
           Dec(J);
           Info[J] := Info[K];
@@ -447,6 +475,7 @@ begin
         end;
       end;
     end;
+    { now it is as long as that }
     if Cutting then Buffer.Len := NewLen
     { room for the new ones, before they are made }
     else if not Buffer.Ensure(Buffer.Len + ExtraGlyphs) then Break;
@@ -469,11 +498,13 @@ begin
   end;
 end;
 
+{ hamza goes in front of the other marks }
 procedure THbArabicShaper.ReorderMarks(Buffer: THarfBuzzBuffer; Start, End_: LongInt);
 var
   I, J, K, NewStart: LongInt; Below: Boolean; Wanted, NewClass: Byte; Info: PHbGlyphInfo;
   Marks: array[0..kHbMaxCombiningMarks - 1] of THbGlyphInfo;
 begin
+  { first the marks below, then those above }
   Info := Buffer.Info;
   I := Start;
   for Below := True downto False do
@@ -512,6 +543,7 @@ type
   end;
   TRules = array of TRule;
 
+{ the rules in a font are sorted }
 procedure AddRule(var Rules: TRules; const Rule: TRule);
 var I: LongInt;
 begin
@@ -526,6 +558,7 @@ begin
   Rules[I] := Rule;
 end;
 
+{ a table of a font is made here, as bytes }
 procedure AddWord(var Bytes: TArray<Byte>; Value: Word);
 begin
   SetLength(Bytes, Length(Bytes) + 2);
@@ -533,16 +566,19 @@ begin
   Bytes[High(Bytes)] := Value and $FF;
 end;
 
+{ a place that was left open }
 procedure SetWord(var Bytes: TArray<Byte>; Offset: LongInt; Value: Word);
 begin
   Bytes[Offset] := Value shr 8;
   Bytes[Offset + 1] := Value and $FF;
 end;
 
+{ the whole lookup: header, coverage, and rules }
 function LookupBytes(const Rules: TRules; IsLigature: Boolean; Flags: Word): TArray<Byte>;
 const kSubtable = 8;
 var I, J, K, SetIndex, SetCount, SetStart, RuleCount: LongInt; Bytes: TArray<Byte>;
 
+  { a number of two bytes }
   procedure Add(Value: Word);
   begin
     AddWord(Bytes, Value);
@@ -633,6 +669,7 @@ procedure THbArabicShaper.CreateFallback(Font: THbFont);
     begin
       Rule.Rest := nil;
       SetLength(Rule.Rest, Components - 1);
+      { only if the font has all of them }
       Found := GlyphOf(Table[0], Rule.First) and GlyphOf(Table[Components], Rule.Result);
       for J := 1 to Components - 1 do Found := Found and GlyphOf(Table[J], Rule.Rest[J - 1]);
       if Found then AddRule(Result, Rule);
@@ -643,10 +680,12 @@ procedure THbArabicShaper.CreateFallback(Font: THbFont);
 const kShapeFeatures: array[0..3] of string[4] = ('init', 'medi', 'fina', 'isol');
 var Shape: LongInt; C: LongWord; Rules: TRules; Rule: TRule;
 begin
+  { one lookup for each of the four forms }
   for Shape := 0 to 3 do
   begin
     Rules := nil;
     Rule.Rest := nil;
+    { all letters that have such forms in Unicode }
     for C := kFirstShaped to kLastShaped do
       { the shapes that are glyphs of their own }
       if GlyphOf(C, Rule.First) and GlyphOf(kShapes[C, Shape], Rule.Result) and (Rule.First <> Rule.Result) then
@@ -669,6 +708,7 @@ begin
   FHasFallback := True;
   Context := THbApplyContext.Create(kHbGsub, Font, Buffer);
   try
+    { one lookup after the other, as if they were in the font }
     for I := 0 to High(FFallback) do
     begin
       Context.LookupMask := FFallback[I].Mask;

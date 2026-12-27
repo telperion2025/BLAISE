@@ -89,6 +89,7 @@ begin
   ZeroContext := AZeroContext;
 end;
 
+{ one lookup that would do it is enough }
 function THbFeatureLookups.WouldSubstitute(Face: THbFace; const Glyphs: array of LongWord): Boolean;
 var L: LongInt;
 begin
@@ -115,10 +116,12 @@ begin
   Result := not IsMarkCategory(u_charType(A)) and HbCompose(A, B, AB);
 end;
 
+{ follows the machine to find the longest syllable from each place }
 procedure FindSyllables(Buffer: THarfBuzzBuffer; const Machine: THbSyllableMachine; Indices: PLongInt;
   Count: LongInt);
 var I, J, Start, End_, From, To_, State, Category: LongInt; Kind, Serial: Byte;
 
+  { the number in the buffer. Indices leaves some out }
   function IndexOf(N: LongInt): LongInt; inline;
   begin
     if N >= Count then Result := Buffer.Len
@@ -128,6 +131,7 @@ var I, J, Start, End_, From, To_, State, Category: LongInt; Kind, Serial: Byte;
 
 begin
   Serial := 1;
+  { Start is where the next syllable begins }
   Start := 0;
   while Start < Count do
   begin
@@ -160,16 +164,19 @@ begin
     if Kind = Machine.BrokenKind then Include(Buffer.Scratch, kHbHasBrokenSyllable);
     { it has only four bits, and neighbours must differ }
     Inc(Serial);
+    { 0 is for none }
     if Serial = 16 then Serial := 1;
     Start := End_;
   end;
 end;
 
+{ for all characters }
 procedure HbFindSyllables(Buffer: THarfBuzzBuffer; const Machine: THbSyllableMachine);
 begin
   FindSyllables(Buffer, Machine, nil, Buffer.Len);
 end;
 
+{ only for those in Indices }
 procedure HbFindSyllablesOf(Buffer: THarfBuzzBuffer; const Machine: THbSyllableMachine; const Indices: TArray<LongInt>);
 var I: LongInt;
 begin
@@ -209,16 +216,19 @@ begin
           (Buffer.Cur[0].ShaperCategory = RephaCategory) do Buffer.NextGlyph;
       Buffer.OutputInfo(Circle);
     end
+    { all others stay }
     else Buffer.NextGlyph;
   end;
   Buffer.Sync;
   Result := True;
 end;
 
+{ vowels that must not follow each other get a circle in between }
 procedure HbApplyVowelConstraints(Buffer: THarfBuzzBuffer);
 var I, First, Last: LongInt; C, Next: LongWord;
 begin
   if kHbDoNotInsertDottedCircle in Buffer.Flags then Exit;
+  { the scripts for which that is known }
   First := 0;
   { only some scripts have such vowels }
   while (First <= High(kVowelConstraints)) and (kVowelConstraints[First, 0] <> Buffer.Script) do Inc(First);

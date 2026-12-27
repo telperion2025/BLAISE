@@ -11,13 +11,16 @@ interface
 uses harfbuzz.unicode, harfbuzz.buffer, harfbuzz.shaper;
 
 type
+  { only two things are special: old fonts, and the order of some marks }
   THbHebrewShaper = class(THbShaper)
   public
+    { letters with points in one glyph }
     function Compose(A, B: LongWord; out AB: LongWord): Boolean; override;
     procedure ReorderMarks(Buffer: THarfBuzzBuffer; Start, End_: LongInt); override;
     class function GposTag: THbTag; override;
   end;
 
+{ the rest is as in all scripts }
 implementation
 
 uses harfbuzz.fallback;
@@ -70,6 +73,7 @@ begin
     begin
       { their clusters become one, as they change places }
       Buffer.MergeClusters(I - 1, I + 1);
+      { the two marks change places }
       T := Buffer.Info[I - 1];
       Buffer.Info[I - 1] := Buffer.Info[I];
       Buffer.Info[I] := T;
@@ -77,6 +81,7 @@ begin
     end;
 end;
 
+{ fonts that have no rules for it are not used for marks }
 class function THbHebrewShaper.GposTag: THbTag;
 begin
   Result := HbTag('hebr');

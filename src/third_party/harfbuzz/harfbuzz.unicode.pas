@@ -188,21 +188,25 @@ begin
   end;
 end;
 
+{ across the page }
 function HbIsHorizontal(Direction: THbDirection): Boolean;
 begin
   Result := (Direction = kHbLtr) or (Direction = kHbRtl);
 end;
 
+{ down or up }
 function HbIsVertical(Direction: THbDirection): Boolean;
 begin
   Result := (Direction = kHbTtb) or (Direction = kHbBtt);
 end;
 
+{ the way in which the memory goes }
 function HbIsForward(Direction: THbDirection): Boolean;
 begin
   Result := (Direction = kHbLtr) or (Direction = kHbTtb);
 end;
 
+{ the other way }
 function HbIsBackward(Direction: THbDirection): Boolean;
 begin
   Result := (Direction = kHbRtl) or (Direction = kHbBtt);
@@ -254,6 +258,7 @@ begin
   end;
 end;
 
+{ spaces by their width: parts of an em }
 function SpaceFallbackType(C: LongWord): THbSpace;
 begin
   case C of
@@ -263,7 +268,9 @@ begin
     $2004: Result := kSpaceEm3;
     $2005: Result := kSpaceEm4;
     $2006: Result := kSpaceEm6;
+    { as wide as a digit }
     $2007: Result := kSpaceFigure;
+    { as wide as a point }
     $2008: Result := kSpacePunctuation;
     $2009: Result := kSpaceEm5;
     $200A: Result := kSpaceEm16;
@@ -274,6 +281,7 @@ begin
   end;
 end;
 
+{ the form of a sign for vertical text }
 function VerticalCharFor(C: LongWord): LongWord;
 begin
   case C of
@@ -311,15 +319,18 @@ begin
     $FF5B: Result := $FE37;
     $FF5D: Result := $FE38;
   else
+    { all others are the same }
     Result := C;
   end;
 end;
 
+{ all three kinds of marks }
 function IsMarkCategory(Category: TCharCategory): Boolean;
 begin
   Result := Category in [TCharCategory.NonSpacingMark, TCharCategory.EnclosingMark, TCharCategory.CombiningSpacingMark];
 end;
 
+{ a letter and a mark as one character }
 function HbCompose(A, B: LongWord; out AB: LongWord): Boolean;
 var R: LongInt;
 begin
@@ -327,13 +338,16 @@ begin
   { nothing goes together with 0 }
   if (A = 0) or (B = 0) then Exit(False);
   R := ComposePair(A, B);
+  { less than 0: there is none }
   Result := R >= 0;
   if Result then AB := R;
 end;
 
+{ one character as a letter and a mark }
 function HbDecompose(AB: LongWord; out A, B: LongWord): Boolean;
 var X, Y: LongInt;
 begin
+  { one step only: the letter may have parts again }
   Result := GetRawDecomposition(AB, X, Y);
   if Result then
   begin
