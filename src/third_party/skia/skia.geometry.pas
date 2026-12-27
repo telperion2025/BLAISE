@@ -21,10 +21,12 @@ const
 type
   TSkPathDirection = (kSkPathCW, kSkPathCCW);
 
+  { a part of an ellipse or another conic: three points and a weight }
   PSkConic = ^TSkConic;
   TSkConic = record
     Pts: array[0..2] of TSkPoint;
     W: Single;
+    { the weight 1 is a parabola }
     procedure SetPts(P: PSkPoint; AWeight: Single); overload;
     procedure SetPts(const P0, P1, P2: TSkPoint; AWeight: Single); overload;
     function EvalAt(T: Single): TSkPoint;
@@ -79,13 +81,16 @@ procedure SkChopCubicAt(Src, Dst: PSkPoint; T: Single); overload;
 procedure SkChopCubicAt(Src, Dst: PSkPoint; T0, T1: Single); overload;
 procedure SkChopCubicAt(Src, Dst: PSkPoint; T: PSingle; Count: LongInt); overload;
 procedure SkChopCubicAtHalf(Src, Dst: PSkPoint);
+{ cut where it turns, up or down }
 function SkChopCubicAtYExtrema(Src, Dst: PSkPoint): LongInt;
 function SkChopCubicAtXExtrema(Src, Dst: PSkPoint): LongInt;
+{ where it bends the other way }
 function SkFindCubicInflections(Src: PSkPoint; T: PSingle): LongInt;
 function SkFindCubicMaxCurvature(Src: PSkPoint; T: PSingle): LongInt;
 function SkFindCubicCusp(Src: PSkPoint): Single;
 function SkFindCubicMidTangent(Src: PSkPoint): Single;
 function SkMeasureNonInflectCubicRotation(Pts: PSkPoint): Single;
+{ for curves that cross the line only once }
 function SkChopMonoCubicAtX(Src: PSkPoint; X: Single; Dst: PSkPoint): Boolean;
 function SkChopMonoCubicAtY(Src: PSkPoint; Y: Single; Dst: PSkPoint): Boolean;
 
@@ -148,6 +153,7 @@ begin
   { in rising order, and each only once }
   if Count = 2 then
   begin
+    { the smaller one first }
     if Roots[0] > Roots[1] then
     begin
       Temp := Roots[0];
@@ -169,6 +175,7 @@ type
     function Eval(T: Single): TSkPoint;
   end;
 
+{ the fewest multiplications }
 function TQuadCoeff.Eval(T: Single): TSkPoint;
 begin
   Result.X := (A.X * T + B.X) * T + C.X;
@@ -180,6 +187,7 @@ begin
   Result := P + P;
 end;
 
+{ a point between two others }
 function Interp(const A, B: TSkPoint; T: Single): TSkPoint; inline;
 begin
   Result.X := A.X + (B.X - A.X) * T;
@@ -229,11 +237,13 @@ begin
   Dst[4] := P2;
 end;
 
+{ in the middle }
 procedure SkChopQuadAtHalf(Src, Dst: PSkPoint);
 begin
   SkChopQuadAt(Src, Dst, 0.5);
 end;
 
+{ where it is highest or lowest }
 function SkFindQuadExtrema(A, B, C: Single; out T: Single): LongInt;
 begin
   T := 0;
@@ -261,12 +271,14 @@ begin
     { cannot be cut, so force it to go one way }
     if Abs(Single(A - B)) < Abs(Single(B - C)) then B := A else B := C;
   end;
+  { one part only }
   Dst[0].SetXY(Src[0].X, A);
   Dst[1].SetXY(Src[1].X, B);
   Dst[2].SetXY(Src[2].X, C);
   Result := 0;
 end;
 
+{ the number of cuts, 0 or 1 }
 function SkChopQuadAtXExtrema(Src, Dst: PSkPoint): LongInt;
 var A, B, C, T: Single;
 begin
@@ -291,6 +303,7 @@ begin
   Result := 0;
 end;
 
+{ the place with the sharpest turn }
 function SkFindQuadMaxCurvature(Src: PSkPoint): Single;
 var AX, AY, BX, BY, Numer, Denom: Single;
 begin
@@ -382,9 +395,11 @@ begin
   Result := Q.Eval(T);
 end;
 
+{ the place, the direction and the bend, for those that are asked for }
 procedure SkEvalCubicAt(Src: PSkPoint; T: Single; Loc, Tangent, Curvature: PSkPoint);
 var A, B, C, D: TSkPoint;
 begin
+  { the whole sum }
   if Loc <> nil then
   begin
     A := Src[3] + (Src[1] - Src[2]) * 3 - Src[0];
@@ -405,6 +420,7 @@ begin
     else
       Tangent^ := EvalCubicDerivative(Src, T);
   end;
+  { the second derivative without its factor }
   if Curvature <> nil then
   begin
     A := Src[3] + (Src[1] - Src[2]) * 3 - Src[0];
@@ -413,6 +429,7 @@ begin
   end;
 end;
 
+{ where the derivative of one coordinate is 0 }
 function SkFindCubicExtrema(A, B, C, D: Single; T: PSingle): LongInt;
 var QA, QB, QC: Single;
 begin
@@ -423,6 +440,7 @@ begin
   Result := SkFindUnitQuadRoots(QA, QB, QC, T);
 end;
 
+{ at one place }
 procedure SkChopCubicAt(Src, Dst: PSkPoint; T: Single);
 var P0, P1, P2, P3, AB, BC, CD, ABC, BCD: TSkPoint;
 begin
@@ -457,6 +475,7 @@ begin
   Dst[6] := P3;
 end;
 
+{ at two places at once }
 procedure SkChopCubicAt(Src, Dst: PSkPoint; T0, T1: Single);
 var P0, P1, P2, P3, AB0, BC0, CD0, ABC0, BCD0, AB1, BC1, CD1, ABC1, BCD1: TSkPoint;
 begin
@@ -502,6 +521,7 @@ end;
 procedure SkChopCubicAt(Src, Dst: PSkPoint; T: PSingle; Count: LongInt);
 var I: LongInt; T0, T1, Last: Single;
 begin
+  { no cut: the same curve }
   if Count = 0 then
   begin
     Move(Src^, Dst^, 4 * SizeOf(TSkPoint));
@@ -520,6 +540,7 @@ begin
       T1 := SkPin((T1 - Last) / (Single(1) - Last), 0, 1);
     end;
     SkChopCubicAt(Src, Dst, T0, T1);
+    { the last part is cut further }
     Dst := Dst + 6;
     Src := Dst;
     Inc(I, 2);
@@ -541,6 +562,7 @@ begin
   SkChopCubicAt(Src, Dst, 0.5);
 end;
 
+{ the number of cuts, up to 2 }
 function SkChopCubicAtYExtrema(Src, Dst: PSkPoint): LongInt;
 var T: array[0..1] of Single; I: LongInt;
 begin
@@ -555,6 +577,7 @@ begin
   end;
 end;
 
+{ the same sideways }
 function SkChopCubicAtXExtrema(Src, Dst: PSkPoint): LongInt;
 var T: array[0..1] of Single; I: LongInt;
 begin
@@ -567,6 +590,7 @@ begin
   end;
 end;
 
+{ up to two places }
 function SkFindCubicInflections(Src: PSkPoint; T: PSingle): LongInt;
 var AX, AY, BX, BY, CX, CY: Single;
 begin
@@ -634,6 +658,7 @@ begin
   Root := Abs(R) + Single(Sqrt(R2MinusQ3));
   Root := PowF(Root, 0.3333333);
   if R > 0 then Root := -Root;
+  { the way of Cardano }
   if Root <> 0 then Root := Root + Q / Root;
   T[0] := SkPin(Root - Third, 0, 1);
   Result := 1;
@@ -642,6 +667,7 @@ end;
 function SkFindCubicMaxCurvature(Src: PSkPoint; T: PSingle): LongInt;
 var CX, CY: array[0..3] of Single; I: LongInt;
 
+  { the derivative times the second one is a sum of its own }
   procedure Formulate(S0, S1, S2, S3: Single; var Coeff: array of Single);
   var A, B, C: Single;
   begin
@@ -663,12 +689,14 @@ begin
   Result := SolveCubicPoly(CX, T);
 end;
 
+{ where the curve has a point, or -1 }
 function SkFindCubicCusp(Src: PSkPoint): Single;
 var
   MaxCurvature: array[0..2] of Single;
   I, Roots: LongInt;
   Precision: Single;
 
+  { both ends of one line on the same side of another }
   function OnSameSide(Test, Line: LongInt): Boolean;
   var Direction: TSkVector; C0, C1: Single;
   begin
@@ -741,11 +769,13 @@ begin
   A := CX[0] * Tan0.X + CY[0] * Tan0.Y;
   B := CX[1] * Tan0.X + CY[1] * Tan0.Y;
   T := 0;
+  { the middle if there is no such place }
   if A <> 0 then T := -B / (Single(2) * A);
   if not ((T > 0) and (T < 1)) then T := 0.5;
   Result := T;
 end;
 
+{ for curves without a change of the bend }
 function SkMeasureNonInflectCubicRotation(Pts: PSkPoint): Single;
 var A, B, C: TSkVector;
 begin
@@ -783,11 +813,13 @@ begin
     (Abs(B - A) < Max(Max(Magnitude(A), kMinNormal), Magnitude(B)) * (kDoubleEpsilon * 17));
 end;
 
+{ a double counts as a single here, as in the original }
 function NearlyZero(X: Double): Boolean; inline;
 begin
   Result := (X = 0) or (Abs(X) < kFloatEpsilon);
 end;
 
+{ as good as the same }
 function NearlyEqual(X, Y: Double): Boolean;
 begin
   if NearlyZero(X) then Exit(NearlyZero(Y));
@@ -857,6 +889,7 @@ begin
   if NearlyZero(R0) then R0 := 0;
   if NearlyZero(R1) then R1 := 0;
   Result := 0;
+  { a root that is no number is left out }
   if SkIsFinite(R0) then
   begin
     Roots[Result] := R0;
@@ -876,6 +909,7 @@ begin
   Result := ((A * T + B) * T + C) * T + D;
 end;
 
+{ all real roots, up to three }
 function CubicRootsReal(A, B, C, D: Double; Roots: PDouble): LongInt;
 var
   InvA, NA, NB, NC, A2, Q, R, R2, Q3, Rest, Third, Theta, Neg2RootQ, Root: Double;
@@ -939,6 +973,7 @@ begin
       Roots[Result] := Root;
       Inc(Result);
     end;
+    { three roots }
     Exit;
   end;
   { only one root }
@@ -963,6 +998,7 @@ end;
 function CubicRootsValidT(A, B, C, D: Double; Roots: PDouble): LongInt;
 var All: array[0..2] of Double; Count, Found, I: LongInt; T: Double;
 
+  { 0 and 1 may be found twice }
   function HasNot(Value: Double): Boolean;
   var K: LongInt;
   begin
@@ -984,6 +1020,7 @@ begin
   Count := 0;
   for I := 0 to Found - 1 do
   begin
+    { one after the other }
     T := All[I];
     if (T <= 1.00005) and ((T >= 1.0) or NearlyEqualUlps(T, 1.0)) then
     begin
@@ -1060,6 +1097,7 @@ begin
     Regions[1] := Min(Valid[0], Valid[1]);
     Regions[2] := Max(Valid[0], Valid[1]);
   end;
+  { one search in each part }
   Found := 0;
   for I := 2 - ValidCount to 2 do
   begin
@@ -1075,6 +1113,7 @@ begin
   Result := Found;
 end;
 
+{ where one coordinate has the value Intercept }
 function FirstAxisIntersection(P0, P1, P2, P3, Intercept: Double; out Solution: Double): Boolean;
 var A, B, C, D: Double; Roots: array[0..2] of Double; Count: LongInt;
 
@@ -1133,10 +1172,12 @@ procedure SubdivideCubic(Src: PSkPoint; T: Double; Dst: PSkPoint);
   end;
 
 begin
+  { both coordinates by themselves }
   Split(Src[0].X, Src[1].X, Src[2].X, Src[3].X, @Dst[0].X);
   Split(Src[0].Y, Src[1].Y, Src[2].Y, Src[3].Y, @Dst[0].Y);
 end;
 
+{ False: no such place was found }
 function SkChopMonoCubicAtY(Src: PSkPoint; Y: Single; Dst: PSkPoint): Boolean;
 var T: Double;
 begin
@@ -1171,6 +1212,7 @@ begin
   Result := T;
 end;
 
+{ how often a line to the side meets the curve, for hit tests }
 function SkIntersectWithHorizontalLine(Src: PSkPoint; IsCubic: Boolean; Y: Single; Xs: PSingle): LongInt;
 var
   AX, BX, CX, AY, BY, CY, T: Double;
@@ -1190,6 +1232,7 @@ begin
   end
   else
   begin
+    { three points }
     AX := 0;
     BX := Double(Src[0].X) - 2 * Double(Src[1].X) + Src[2].X;
     CX := -2 * (Double(Src[0].X) - Src[1].X);
@@ -1223,11 +1266,13 @@ begin
   DA := Single(0) - DB;
 end;
 
+{ what everything is divided by }
 function TConicCoeff.Denom(T: Single): Single;
 begin
   Result := (DA * T + DB) * T + Single(1);
 end;
 
+{ the point at T }
 function TConicCoeff.Eval(T: Single): TSkPoint;
 var N: TSkPoint; D: Single;
 begin
@@ -1238,6 +1283,7 @@ begin
   Result.Y := N.Y / D;
 end;
 
+{ the same in two forms }
 procedure TSkConic.SetPts(P: PSkPoint; AWeight: Single);
 begin
   SetPts(P[0], P[1], P[2], AWeight);
@@ -1273,6 +1319,7 @@ begin
   Result := Q.Eval(T);
 end;
 
+{ cuts it into two }
 function TSkConic.ChopAt(T: Single; Dst: PSkConic): Boolean;
 var
   P0, P1, P2: TSkPoint3;
@@ -1281,6 +1328,7 @@ var
   Root: Single;
   I, K: LongInt;
 
+  { a number between two others }
   function Lerp(A, B: Single): Single;
   begin
     Result := A + (B - A) * T;
@@ -1293,6 +1341,7 @@ var
     Result.Z := Lerp(A.Z, B.Z);
   end;
 
+  { back to a point of the plane }
   function Project(const P: TSkPoint3): TSkPoint;
   begin
     Result.X := P.X / P.Z;
@@ -1319,12 +1368,14 @@ begin
   Root := Sqrt(ABC.Z);
   Dst[0].W := AB.Z / Root;
   Dst[1].W := BC.Z / Root;
+  { False if a number got too large }
   Result := SkIsFinite(Dst[0].W, Dst[1].W);
   for I := 0 to 1 do
     for K := 0 to 2 do
       Result := Result and Dst[I].Pts[K].IsFinite;
 end;
 
+{ the part between two places }
 procedure TSkConic.ChopAt(T1, T2: Single; out Dst: TSkConic);
 var
   Pair: array[0..1] of TSkConic;
@@ -1372,6 +1423,7 @@ begin
   Dst.W := BZ / Single(Sqrt(Single(AZ * CZ)));
 end;
 
+{ cut in the middle }
 procedure TSkConic.Chop(Dst: PSkConic);
 var
   Src: TSkConic;
@@ -1380,6 +1432,7 @@ var
   W2, ScaleHalf: Double;
 begin
   Src := Self;
+  { the middle is the same for all, so it needs no roots }
   Scale := Single(1) / (Single(1) + Src.W);
   { the weight of a half }
   NewW := Sqrt(Single(Single(0.5) + Src.W * Single(0.5)));
@@ -1403,11 +1456,13 @@ begin
   Dst[1].W := NewW;
 end;
 
+{ no shape has such a weight }
 function IsBadConicWeight(W: Single): Boolean;
 begin
   Result := (W < 0) or not SkIsFinite(W);
 end;
 
+{ into how many parabolas it must be cut to look the same }
 function TSkConic.ComputeQuadPOW2(Tolerance: Single): LongInt;
 var A, K, X, Y, Error: Single;
 begin
@@ -1460,13 +1515,16 @@ begin
     if not IsBetween(StartY, Parts[0].Pts[1].Y, Parts[0].Pts[2].Y) then Parts[0].Pts[1].Y := StartY;
     if not IsBetween(Parts[1].Pts[0].Y, Parts[1].Pts[1].Y, EndY) then Parts[1].Pts[1].Y := EndY;
   end;
+  { each half is cut again }
   Dst := SubdivideConic(Parts[0], Dst, Level - 1);
   Result := SubdivideConic(Parts[1], Dst, Level - 1);
 end;
 
+{ the number of parabolas }
 function TSkConic.ChopIntoQuadsPOW2(Dst: PSkPoint; Pow2: LongInt): LongInt;
 var Parts: array[0..1] of TSkConic; I, Count: LongInt; IsLine: Boolean;
 begin
+  { it is made one curve, and not many wrong ones }
   if IsBadConicWeight(W) then Pow2 := 0;
   Dst[0] := Pts[0];
   IsLine := False;
@@ -1485,6 +1543,7 @@ begin
       IsLine := True;
     end;
   end;
+  { the points one after the other }
   if not IsLine then SubdivideConic(Self, Dst + 1, Pow2);
   { two points for each curve and the one at the start }
   Count := 2 shl Pow2 + 1;
@@ -1508,6 +1567,7 @@ begin
   Result := SolveMidtangent(A, B, C, B * B - Single(4) * A * C);
 end;
 
+{ for one coordinate }
 function ConicFindExtrema(P0, P1, P2, W: Single; out T: Single): Boolean;
 var P20, P10, WP10: Single; Roots: array[0..1] of Single;
 begin
@@ -1519,16 +1579,19 @@ begin
   if Result then T := Roots[0] else T := 0;
 end;
 
+{ leftmost or rightmost }
 function TSkConic.FindXExtrema(out T: Single): Boolean;
 begin
   Result := ConicFindExtrema(Pts[0].X, Pts[1].X, Pts[2].X, W, T);
 end;
 
+{ highest or lowest }
 function TSkConic.FindYExtrema(out T: Single): Boolean;
 begin
   Result := ConicFindExtrema(Pts[0].Y, Pts[1].Y, Pts[2].Y, W, T);
 end;
 
+{ False if it only goes one way }
 function TSkConic.ChopAtYExtrema(Dst: PSkConic): Boolean;
 var T, Value: Single;
 begin
@@ -1558,9 +1621,11 @@ begin
     Points[Count] := EvalAt(T);
     Inc(Count);
   end;
+  { the box of these is the box of the curve }
   Result := TSkRect.BoundsOrEmpty(@Points[0], Count);
 end;
 
+{ the weight after a matrix with perspective }
 class function TSkConic.TransformW(P: PSkPoint; Weight: Single; const M: TSkMatrix): Single;
 var Src: array[0..2] of TSkPoint3; W0, W1, W2: Double;
 begin
@@ -1589,6 +1654,7 @@ var
   FinalP, LastQ, OffCurve: TSkPoint;
   M: TSkMatrix;
 
+  { goes round again after eight }
   function QuadrantPoint(Index: LongInt): TSkPoint;
   begin
     Result.SetXY(kX[Index and 7], kY[Index and 7]);
@@ -1646,6 +1712,7 @@ begin
   Result := Count;
 end;
 
+{ for those who only know curves without weights }
 procedure TSkAutoConicToQuads.ComputeQuads(P: PSkPoint; Weight, Tolerance: Single);
 var Conic: TSkConic;
 begin

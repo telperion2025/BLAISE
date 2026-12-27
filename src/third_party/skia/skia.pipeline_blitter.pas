@@ -15,10 +15,14 @@ uses skia.blend_mode, skia.blitter, skia.color, skia.matrix, skia.paint, skia.pi
   skia.raster_pipeline, skia.rect;
 
 type
+  { a blitter for everything that has no faster one }
   TSkPipelineBlitter = class(TSkBlitter)
   private
+    { the picture that is drawn into }
     FDst: TSkPixmap;
+    { owns what the steps point to }
     FArena: TSkPipelineArena;
+    { the colour, and then one for each kind of coverage }
     FColor, FRect, FAntiH, FMask: TSkRasterPipeline;
     FBlendMode: TSkBlendMode;
     FIsMemSet: Boolean;
@@ -32,6 +36,7 @@ type
     { with coverage that is multiplied by, or mixed in at the end }
     procedure AddCoverage(var P: TSkRasterPipeline; Scale, Lerp: TSkPipelineOp; Context: Pointer);
   public
+    { the steps come later, with SetUp }
     constructor Create(const Dst: TSkPixmap);
     destructor Destroy; override;
     procedure BlitH(X, Y, Width: LongInt); override;
@@ -58,6 +63,7 @@ function SkCreatePipelineBlitter(const Dst: TSkPixmap; const Paint: TSkPaint; co
   const DevBounds: TSkRect; HasSpace: Boolean): TSkBlitter;
 var B: TSkPipelineBlitter; Rec: TSkStageRec; IsOpaque: Boolean; Alpha: PSingle;
 begin
+  { the colour is a list of steps as well }
   B := TSkPipelineBlitter.Create(Dst);
   Result := B;
   B.FIsPlain := not HasSpace and not Paint.Dither and (Dst.Format = kSkN32);
@@ -80,6 +86,7 @@ begin
   { the alpha of the paint makes the shader weaker }
   if not IsOpaque then
   begin
+    { one number for all pixels }
     Alpha := B.FArena.AllocSingles(1);
     Alpha^ := Paint.Color.A;
     B.FColor.Append(TSkPipelineOp.Scale1Float, Alpha);
@@ -94,6 +101,7 @@ begin
   B := TSkPipelineBlitter.Create(Dst);
   Result := B;
   Memory := B.FArena.Alloc(SizeOf(TSkMemoryContext));
+  { a copy that lives as long as the blitter }
   Memory^ := Source;
   B.FColor.AppendLoad(kSkN32, Memory);
   { and here it makes the pixels weaker }
@@ -114,6 +122,7 @@ begin
   FDst := Dst;
   FArena := TSkPipelineArena.Create;
   FColor := TSkRasterPipeline.Create(FArena);
+  { made when they are used for the first time }
   FRect := TSkRasterPipeline.Create(FArena);
   FAntiH := TSkRasterPipeline.Create(FArena);
   FMask := TSkRasterPipeline.Create(FArena);
@@ -121,10 +130,12 @@ end;
 
 destructor TSkPipelineBlitter.Destroy;
 begin
+  { with it goes everything that the steps used }
   FArena.Free;
   inherited;
 end;
 
+{ what is the same for all shapes }
 procedure TSkPipelineBlitter.SetUp(const Paint: TSkPaint; IsOpaque, IsConstant: Boolean);
 var P: TSkRasterPipeline; Color: ^TSkColor4f; Memory: PSkMemoryContext; Rate: PSingle;
 begin
@@ -137,9 +148,11 @@ begin
     { find the colour once, and not again for each pixel }
     Color := FArena.Alloc(SizeOf(TSkColor4f));
     Memory := FArena.Alloc(SizeOf(TSkMemoryContext));
+    { the one pixel is stored here }
     Memory.Pixels := PByte(Color);
     FColor.Append(TSkPipelineOp.Clamp01);
     FColor.Append(TSkPipelineOp.StoreF32, Memory);
+    { a picture of one pixel }
     FColor.Run(0, 0, 1, 1);
     FColor.Reset;
     FColor.AppendConstantColor(Color^);
@@ -148,6 +161,7 @@ begin
   else if Paint.Dither and (FDst.Format <> kSkA8) then
   begin
     Rate := FArena.AllocSingles(1);
+    { one step of a byte is as much as it may change }
     Rate^ := 1 / 255;
     FColor.Append(TSkPipelineOp.Dither, Rate);
   end;
@@ -202,18 +216,21 @@ begin
       { for this mode it does not matter what was there }
       if FBlendMode <> kSkBlendSrc then
       begin
+        { what was there, mixed, and then stored }
         FRect.AppendLoadDst(FDst.Format, FDstMemory);
         FRect.AppendBlendMode(FBlendMode);
       end;
       FRect.AppendStore(FDst.Format, FDstMemory);
     end;
   end;
+  { all rows at once }
   FRect.Run(X, Y, Width, Height);
 end;
 
 procedure TSkPipelineBlitter.AddCoverage(var P: TSkRasterPipeline; Scale, Lerp: TSkPipelineOp;
   Context: Pointer);
 begin
+  { the colour first }
   P.Extend(FColor);
   P.Append(TSkPipelineOp.Clamp01);
   { with these modes half covered is the same as half as strong }
@@ -236,8 +253,10 @@ end;
 procedure TSkPipelineBlitter.BlitAntiH(X, Y: LongInt; Alpha: PByte; Runs: PSmallInt);
 var Count: LongInt;
 begin
+  { the steps are the same each time }
   if FAntiH.IsEmpty then
     AddCoverage(FAntiH, TSkPipelineOp.Scale1Float, TSkPipelineOp.Lerp1Float, FCoverage);
+  { how many pixels are alike }
   Count := Runs^;
   while Count > 0 do
   begin
@@ -246,9 +265,11 @@ begin
       0: ;
       255: BlitRect(X, Y, Count, 1);
     else
+      { a byte becomes a number from 0 to 1 }
       FCoverage^ := Single(Alpha^) * Single(1 / 255);
       FAntiH.Run(X, Y, Count, 1);
     end;
+    { to the next run }
     Inc(X, Count);
     Inc(Alpha, Count);
     Inc(Runs, Count);
@@ -256,8 +277,10 @@ begin
   end;
 end;
 
+{ the coverage lies in a picture of its own }
 procedure TSkPipelineBlitter.BlitMask(const Mask: TSkMask; const Clip: TSkIRect);
 begin
+  { the other kinds are taken apart into runs }
   if Mask.Format <> kSkMaskA8 then
   begin
     inherited BlitMask(Mask, Clip);
@@ -271,6 +294,7 @@ begin
   FMask.Run(Clip.Left, Clip.Top, Clip.Width, Clip.Height);
 end;
 
+{ a small mask from bytes that are at hand }
 function MaskOf(Image: PByte; X, Y, Width, Height, RowBytes: LongInt): TSkMask;
 begin
   Result.Image := Image;
@@ -279,6 +303,7 @@ begin
   Result.Format := kSkMaskA8;
 end;
 
+{ two pixels side by side are a mask of two bytes }
 procedure TSkPipelineBlitter.BlitAntiH2(X, Y: LongInt; A0, A1: Byte);
 var Coverage: array[0..1] of Byte; Mask: TSkMask;
 begin
@@ -288,6 +313,7 @@ begin
   BlitMask(Mask, Mask.Bounds);
 end;
 
+{ and two below each other are one as well }
 procedure TSkPipelineBlitter.BlitAntiV2(X, Y: LongInt; A0, A1: Byte);
 var Coverage: array[0..1] of Byte; Mask: TSkMask;
 begin
@@ -297,6 +323,7 @@ begin
   BlitMask(Mask, Mask.Bounds);
 end;
 
+{ the same byte is used for each row }
 procedure TSkPipelineBlitter.BlitV(X, Y, Height: LongInt; Alpha: Byte);
 var Mask: TSkMask;
 begin

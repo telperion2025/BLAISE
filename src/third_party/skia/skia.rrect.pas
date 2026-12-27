@@ -19,7 +19,9 @@ type
     is beside each other as high }
   TSkRRectType = (kSkRRectEmpty, kSkRRectRect, kSkRRectOval, kSkRRectSimple,
     kSkRRectNinePatch, kSkRRectComplex);
+  { the corners clockwise }
   TSkRRectCorner = (kSkUpperLeft, kSkUpperRight, kSkLowerRight, kSkLowerLeft);
+  { each corner has two radii, as it can be part of an oval }
   TSkRadii = array[TSkRRectCorner] of TSkVector;
 
   PSkRRect = ^TSkRRect;
@@ -27,42 +29,56 @@ type
   private
     FRect: TSkRect;
     FRadii: TSkRadii;
+    { always known, as it is asked for often }
     FType: TSkRRectType;
+    { False if nothing is left to be round }
     function InitializeRect(const R: TSkRect): Boolean;
     procedure ComputeType;
+    { makes them fit, and says whether it had to }
     function ScaleRadii: Boolean;
     function CheckCornerContainment(X, Y: Single): Boolean;
   public
+    { the different ways to make one }
     class function MakeEmpty: TSkRRect; static;
     class function MakeRect(const R: TSkRect): TSkRRect; static;
     class function MakeOval(const R: TSkRect): TSkRRect; static;
     class function MakeRectXY(const R: TSkRect; XRadius, YRadius: Single): TSkRRect; static;
+    { each corner by itself }
     class function MakeRectRadii(const R: TSkRect; const Radii: TSkRadii): TSkRRect; static;
     class operator Equal(const A, B: TSkRRect): Boolean;
     class operator NotEqual(const A, B: TSkRRect): Boolean;
+    { the same for one that is there already }
     procedure SetRect(const R: TSkRect);
     procedure SetOval(const Oval: TSkRect);
     procedure SetRectXY(const R: TSkRect; XRadius, YRadius: Single);
+    { each side has one radius }
     procedure SetNinePatch(const R: TSkRect; LeftRadius, TopRadius, RightRadius,
       BottomRadius: Single);
     { radii that are too long for a side are made shorter, all of them alike }
     procedure SetRectRadii(const R: TSkRect; const Radii: TSkRadii);
     property Kind: TSkRRectType read FType;
+    { what it consists of }
     property Rect: TSkRect read FRect;
     property Radii: TSkRadii read FRadii;
+    { which kind it is }
     function IsEmpty: Boolean; inline;
     function IsRect: Boolean; inline;
     function IsOval: Boolean; inline;
     function IsSimple: Boolean; inline;
     function IsNinePatch: Boolean; inline;
     function IsComplex: Boolean; inline;
+    { the size }
     function Width: Single;
     function Height: Single;
+    { for tests: whether all numbers fit together }
     function IsValid: Boolean;
+    { True if no corner cuts off a part of R }
     function Contains(const R: TSkRect): Boolean;
+    { the radii change with the size }
     function MakeInset(DX, DY: Single): TSkRRect;
     function MakeOutset(DX, DY: Single): TSkRRect;
     function MakeOffset(DX, DY: Single): TSkRRect;
+    { the same, but this one changes }
     procedure Inset(DX, DY: Single);
     procedure Outset(DX, DY: Single);
     procedure Offset(DX, DY: Single);
@@ -91,11 +107,13 @@ begin
   Result := PSingle(@Below)^;
 end;
 
+{ rounding could make them too long again }
 procedure SkAdjustRadii(Limit, Scale: Double; var A, B: Single);
 var
   Least, Most: PSingle;
   Sum: Single;
 begin
+  { with more digits until here }
   A := Double(A) * Scale;
   B := Double(B) * Scale;
   Sum := A + B;
@@ -115,6 +133,7 @@ begin
     { the longer one gets shorter, as it can be seen less there }
     Most^ := Limit - Least^;
     Sum := Most^ + Least^;
+    { one tiny step at a time }
     while Sum > Limit do
     begin
       Most^ := JustBelow(Most^);
@@ -123,6 +142,7 @@ begin
   end;
 end;
 
+{ True if there are no round corners left }
 function ClampToZero(var Radii: TSkRadii): Boolean;
 var
   I: TSkRRectCorner;
@@ -136,12 +156,14 @@ begin
       Result := False;
 end;
 
+{ opposite sides have the same radius }
 function AreNinePatch(const R: TSkRadii): Boolean;
 begin
   Result := (R[kSkUpperLeft].X = R[kSkLowerLeft].X) and (R[kSkUpperLeft].Y = R[kSkUpperRight].Y) and
     (R[kSkUpperRight].X = R[kSkLowerRight].X) and (R[kSkLowerLeft].Y = R[kSkLowerRight].Y);
 end;
 
+{ the sum of two could be too large }
 function HalfWidth(const R: TSkRect): Single;
 begin
   Result := SkMidpoint(-R.Left, R.Right);
@@ -154,6 +176,7 @@ end;
 
 { ---- TSkRRect ---------------------------------------------------------------------- }
 
+{ nothing at all }
 class function TSkRRect.MakeEmpty: TSkRRect;
 begin
   Result.FRect.SetEmpty;
@@ -161,26 +184,31 @@ begin
   Result.FType := kSkRRectEmpty;
 end;
 
+{ corners without a radius }
 class function TSkRRect.MakeRect(const R: TSkRect): TSkRRect;
 begin
   Result.SetRect(R);
 end;
 
+{ as round as it can be }
 class function TSkRRect.MakeOval(const R: TSkRect): TSkRRect;
 begin
   Result.SetOval(R);
 end;
 
+{ all corners alike }
 class function TSkRRect.MakeRectXY(const R: TSkRect; XRadius, YRadius: Single): TSkRRect;
 begin
   Result.SetRectXY(R, XRadius, YRadius);
 end;
 
+{ all corners different }
 class function TSkRRect.MakeRectRadii(const R: TSkRect; const Radii: TSkRadii): TSkRRect;
 begin
   Result.SetRectRadii(R, Radii);
 end;
 
+{ the rectangle and all of the radii }
 class operator TSkRRect.Equal(const A, B: TSkRRect): Boolean;
 var
   I: TSkRRectCorner;
@@ -206,10 +234,12 @@ begin
     FRect.SetEmpty;
     Exit(False);
   end;
+  { the sides in their proper order }
   FRect := R.MakeSorted;
   Result := not FRect.IsEmpty;
 end;
 
+{ InitializeRect has cleared the radii }
 procedure TSkRRect.SetRect(const R: TSkRect);
 begin
   if InitializeRect(R) then
@@ -223,6 +253,7 @@ var
 begin
   if not InitializeRect(Oval) then
     Exit;
+  { half of the size }
   XRadius := HalfWidth(FRect);
   YRadius := HalfHeight(FRect);
   { too thin to be round }
@@ -232,6 +263,7 @@ begin
   begin
     for I := Low(I) to High(I) do
       FRadii[I].SetXY(XRadius, YRadius);
+    { all corners meet }
     FType := kSkRRectOval;
   end;
 end;
@@ -241,6 +273,7 @@ var
   I: TSkRRectCorner;
   Scale: Single;
 begin
+  { empty: that is already done }
   if not InitializeRect(R) then
     Exit;
   { broken radii are none }
@@ -290,8 +323,10 @@ begin
   BottomRadius := SkMax(BottomRadius, 0);
   { all of them get shorter by the same factor, so that both directions fit }
   Scale := 1;
+  { the two next to each other must fit side by side }
   if LeftRadius + RightRadius > FRect.Width then
     Scale := FRect.Width / (LeftRadius + RightRadius);
+  { and those one above the other as well }
   if TopRadius + BottomRadius > FRect.Height then
     Scale := SkMin(Scale, FRect.Height / (TopRadius + BottomRadius));
   if Scale < 1 then
@@ -304,8 +339,10 @@ begin
   { the same on both sides }
   if (LeftRadius = RightRadius) and (TopRadius = BottomRadius) then
   begin
+    { no straight part is left }
     if (LeftRadius >= FRect.Width * 0.5) and (TopRadius >= FRect.Height * 0.5) then
       FType := kSkRRectOval
+    { one of the radii is missing, so there is no curve }
     else if (LeftRadius = 0) or (TopRadius = 0) then
     begin
       SetRect(R);
@@ -316,6 +353,7 @@ begin
   end
   else
     FType := kSkRRectNinePatch;
+  { each corner takes one from each direction }
   FRadii[kSkUpperLeft].SetXY(LeftRadius, TopRadius);
   FRadii[kSkUpperRight].SetXY(RightRadius, TopRadius);
   FRadii[kSkLowerRight].SetXY(RightRadius, BottomRadius);
@@ -327,9 +365,11 @@ begin
     Exit;
   end;
   if (FType = kSkRRectNinePatch) and not AreNinePatch(FRadii) then
+    { a corner was too small, and is square now }
     FType := kSkRRectComplex;
 end;
 
+{ the most general way }
 procedure TSkRRect.SetRectRadii(const R: TSkRect; const Radii: TSkRadii);
 begin
   if not InitializeRect(R) then
@@ -340,6 +380,7 @@ begin
     SetRect(R);
     Exit;
   end;
+  { taken as they are, and made to fit then }
   FRadii := Radii;
   if ClampToZero(FRadii) then
   begin
@@ -368,6 +409,7 @@ var
   var
     Sum: Single;
   begin
+    { the difference is lost in rounding }
     Sum := A + B;
     if Sum = A then
       B := 0
@@ -391,32 +433,39 @@ begin
   { all of them get shorter by the same factor }
   if Scale < 1 then
   begin
+    { along each of the four sides }
     SkAdjustRadii(W, Scale, FRadii[kSkUpperLeft].X, FRadii[kSkUpperRight].X);
     SkAdjustRadii(H, Scale, FRadii[kSkUpperRight].Y, FRadii[kSkLowerRight].Y);
     SkAdjustRadii(W, Scale, FRadii[kSkLowerRight].X, FRadii[kSkLowerLeft].X);
     SkAdjustRadii(H, Scale, FRadii[kSkLowerLeft].Y, FRadii[kSkUpperLeft].Y);
   end;
   ClampToZero(FRadii);
+  { now the kind is known }
   ComputeType;
   Result := Scale < 1;
 end;
 
+{ looks at all corners }
 procedure TSkRRect.ComputeType;
 var
   I: TSkRRectCorner;
   AllEqual, AllSquare: Boolean;
 begin
+  { no area }
   if FRect.IsEmpty then
   begin
     FType := kSkRRectEmpty;
     Exit;
   end;
+  { the first corner is compared with the others }
   AllEqual := True;
   AllSquare := (FRadii[kSkUpperLeft].X = 0) or (FRadii[kSkUpperLeft].Y = 0);
   for I := kSkUpperRight to kSkLowerLeft do
   begin
+    { one round corner is enough }
     if (FRadii[I].X <> 0) and (FRadii[I].Y <> 0) then
       AllSquare := False;
+    { all pairs in turn }
     if FRadii[I] <> FRadii[Pred(I)] then
       AllEqual := False;
   end;
@@ -424,6 +473,7 @@ begin
     FType := kSkRRectRect
   else if AllEqual then
   begin
+    { as round as it can be }
     if (FRadii[kSkUpperLeft].X >= FRect.Width * 0.5) and (FRadii[kSkUpperLeft].Y >= FRect.Height * 0.5) then
       FType := kSkRRectOval
     else
@@ -435,16 +485,19 @@ begin
       FType := kSkRRectNinePatch
     else
       FType := kSkRRectComplex;
+    { rounding made it wrong, so it has square corners }
     if not IsValid then
       SetRect(FRect);
   end;
 end;
 
+{ one function for each kind }
 function TSkRRect.IsEmpty: Boolean;
 begin
   Result := FType = kSkRRectEmpty;
 end;
 
+{ square corners }
 function TSkRRect.IsRect: Boolean;
 begin
   Result := FType = kSkRRectRect;
@@ -455,6 +508,7 @@ begin
   Result := FType = kSkRRectOval;
 end;
 
+{ all corners alike }
 function TSkRRect.IsSimple: Boolean;
 begin
   Result := FType = kSkRRectSimple;
@@ -465,11 +519,13 @@ begin
   Result := FType = kSkRRectNinePatch;
 end;
 
+{ anything else }
 function TSkRRect.IsComplex: Boolean;
 begin
   Result := FType = kSkRRectComplex;
 end;
 
+{ the size of the rectangle }
 function TSkRRect.Width: Single;
 begin
   Result := FRect.Width;
@@ -480,6 +536,7 @@ begin
   Result := FRect.Height;
 end;
 
+{ nothing may be lost by rounding either }
 function RadiusFits(Radius, Least, Most: Single): Boolean;
 begin
   Result := (Least <= Most) and (Radius <= Most - Least) and (Least + Radius <= Most) and
@@ -490,14 +547,17 @@ function AreRectAndRadiiValid(const R: TSkRect; const Radii: TSkRadii): Boolean;
 var
   I: TSkRRectCorner;
 begin
+  { the rectangle first }
   if not R.IsFinite or not R.IsSorted then
     Exit(False);
   for I := Low(I) to High(I) do
+    { no radius goes beyond the rectangle }
     if not RadiusFits(Radii[I].X, R.Left, R.Right) or not RadiusFits(Radii[I].Y, R.Top, R.Bottom) then
       Exit(False);
   Result := True;
 end;
 
+{ does the kind say what the numbers say? }
 function TSkRRect.IsValid: Boolean;
 var
   I: TSkRRectCorner;
@@ -505,6 +565,7 @@ var
 begin
   if not AreRectAndRadiiValid(FRect, FRadii) then
     Exit(False);
+  { what the numbers are like }
   AllZero := FRadii[kSkUpperLeft].IsZero;
   AllSquare := (FRadii[kSkUpperLeft].X = 0) or (FRadii[kSkUpperLeft].Y = 0);
   AllSame := True;
@@ -518,6 +579,7 @@ begin
       AllSquare := False;
   end;
   NinePatch := AreNinePatch(FRadii);
+  { what they have to be like }
   case FType of
     kSkRRectEmpty:
       Result := FRect.IsEmpty and AllZero;
@@ -527,6 +589,7 @@ begin
       begin
         Result := not FRect.IsEmpty and not AllZero and AllSame and not AllSquare;
         for I := Low(I) to High(I) do
+          { half as wide and half as high }
           Result := Result and SkNearlyEqual(FRadii[I].X, HalfWidth(FRect)) and
             SkNearlyEqual(FRadii[I].Y, HalfHeight(FRect));
       end;
@@ -552,9 +615,11 @@ begin
     P := TSkPoint.Make(X - FRect.CenterX, Y - FRect.CenterY);
     Corner := kSkUpperLeft;
   end
+  { only within the square of a corner it can be outside }
   else if (X < FRect.Left + FRadii[kSkUpperLeft].X) and (Y < FRect.Top + FRadii[kSkUpperLeft].Y) then
   begin
     Corner := kSkUpperLeft;
+    { as seen from the middle of the curve }
     P := TSkPoint.Make(X - (FRect.Left + FRadii[Corner].X), Y - (FRect.Top + FRadii[Corner].Y));
   end
   else if (X < FRect.Left + FRadii[kSkLowerLeft].X) and (Y > FRect.Bottom - FRadii[kSkLowerLeft].Y) then
@@ -573,6 +638,7 @@ begin
     P := TSkPoint.Make(X - (FRect.Right - FRadii[Corner].X), Y - (FRect.Bottom - FRadii[Corner].Y));
   end
   else
+    { not near any corner }
     Exit(True);
   { the formula of an oval, without a division }
   Distance := Sqr(P.X) * Sqr(FRadii[Corner].Y) + Sqr(P.Y) * Sqr(FRadii[Corner].X);
@@ -580,6 +646,7 @@ begin
   Result := Distance <= Product * Product;
 end;
 
+{ all four corners of R have to be inside }
 function TSkRRect.Contains(const R: TSkRect): Boolean;
 begin
   if not FRect.Contains(R) then
@@ -589,6 +656,7 @@ begin
     CheckCornerContainment(R.Left, R.Bottom));
 end;
 
+{ a smaller one inside, whose corners are less round }
 function TSkRRect.MakeInset(DX, DY: Single): TSkRRect;
 var
   R: TSkRect;
@@ -596,6 +664,7 @@ var
   Smaller: TSkRadii;
   Degenerate: Boolean;
 begin
+  { with a number below 0 it gets larger }
   R := FRect.MakeInset(DX, DY);
   Degenerate := False;
   { nothing is left in this direction but the middle }
@@ -605,6 +674,7 @@ begin
     R.Left := SkMidpoint(R.Left, R.Right);
     R.Right := R.Left;
   end;
+  { the same from top to bottom }
   if R.Bottom <= R.Top then
   begin
     Degenerate := True;
@@ -614,6 +684,7 @@ begin
   Result := MakeEmpty;
   if Degenerate then
   begin
+    { a line or a point, which counts as empty }
     Result.FRect := R;
     Exit;
   end;
@@ -623,19 +694,23 @@ begin
   { the radii get shorter by as much, unless there are none }
   for I := Low(I) to High(I) do
   begin
+    { a square corner stays square }
     if Smaller[I].X <> 0 then
       Smaller[I].X := Smaller[I].X - DX;
     if Smaller[I].Y <> 0 then
       Smaller[I].Y := Smaller[I].Y - DY;
   end;
+  { it finds the kind again }
   Result.SetRectRadii(R, Smaller);
 end;
 
+{ larger is smaller with the sign turned }
 function TSkRRect.MakeOutset(DX, DY: Single): TSkRRect;
 begin
   Result := MakeInset(-DX, -DY);
 end;
 
+{ only the rectangle moves }
 function TSkRRect.MakeOffset(DX, DY: Single): TSkRRect;
 begin
   Result := Self;
@@ -657,6 +732,7 @@ begin
   FRect.Offset(DX, DY);
 end;
 
+{ False if the result is not such a shape any more }
 function TSkRRect.Transform(const M: TSkMatrix; out Dst: TSkRRect): Boolean;
 const
   { the corner that comes here with a quarter turn }
@@ -670,6 +746,7 @@ var
   XScale, YScale: Single;
   Clockwise: Boolean;
 
+  { two corners change places }
   procedure Swap(A, B: TSkRRectCorner);
   var
     Keep: TSkVector;
@@ -680,6 +757,7 @@ var
   end;
 
 begin
+  { empty in case it can't be done }
   Dst := MakeEmpty;
   if M.IsIdentity then
   begin
@@ -690,19 +768,23 @@ begin
   if not M.RectStaysRect then
     Exit(False);
   NewRect := M.MapRect(FRect);
+  { it got too large, or nothing is left }
   if not NewRect.IsFinite or NewRect.IsEmpty then
     Exit(False);
   Dst.FRect := NewRect;
   Dst.FType := FType;
+  { no corners to look after }
   if FType = kSkRRectRect then
     Exit(True);
   if FType = kSkRRectOval then
   begin
     for I := Low(I) to High(I) do
+      { as round as it can be, at the new size too }
       Dst.FRadii[I].SetXY(NewRect.Width * 0.5, NewRect.Height * 0.5);
     Exit(True);
   end;
   New := FRadii;
+  { how much larger the radii get }
   XScale := M.ScaleX;
   YScale := M.ScaleY;
   if not M.IsScaleTranslate then
@@ -716,12 +798,15 @@ begin
     end
     else
     begin
+      { the other way round }
       YScale := -M.SkewY;
       XScale := M.SkewX;
     end;
     for I := Low(I) to High(I) do
     begin
+      { each corner comes from the one next to it }
       From := kFrom[Clockwise, I];
+      { what was across is now up and down }
       New[I].SetXY(FRadii[From].Y, FRadii[From].X);
     end;
   end;
@@ -740,10 +825,13 @@ begin
     Swap(kSkUpperRight, kSkLowerRight);
   end;
   Dst.FRadii := New;
+  { rounding may have made them too long }
   Dst.ScaleRadii;
+  { False if the numbers do not fit together }
   Result := AreRectAndRadiiValid(Dst.FRect, Dst.FRadii);
 end;
 
+{ the largest rectangle inside, or nearly }
 function TSkRRect.InnerBounds: TSkRect;
 const
   { how much of a round corner's square a rectangle has to leave out }
@@ -752,12 +840,15 @@ var
   L, T, R, B, DW, DH, Horizontal, Vertical, Inner: Single;
 begin
   Result := FRect;
+  { all of it is inside }
   if IsEmpty or IsRect then
     Exit;
+  { on each side the longer radius counts }
   L := SkMax(FRadii[kSkUpperLeft].X, FRadii[kSkLowerLeft].X);
   T := SkMax(FRadii[kSkUpperLeft].Y, FRadii[kSkUpperRight].Y);
   R := SkMax(FRadii[kSkUpperRight].X, FRadii[kSkLowerRight].X);
   B := SkMax(FRadii[kSkLowerLeft].Y, FRadii[kSkLowerRight].Y);
+  { what is lost if a whole side is left out }
   DW := L + R;
   DH := T + B;
   { the rectangle between the corners above and below, the one between those at the sides,
@@ -768,22 +859,26 @@ begin
   { the largest of the three }
   if (Horizontal > Vertical) and (Horizontal > Inner) then
   begin
+    { as high as before, but not so wide }
     Result.Left := Result.Left + L;
     Result.Right := Result.Right - R;
   end
   else if Vertical > Inner then
   begin
+    { as wide as before, but not so high }
     Result.Top := Result.Top + T;
     Result.Bottom := Result.Bottom - B;
   end
   else if Inner > 0 then
   begin
+    { a little off on all four sides }
     Result.Left := Result.Left + kScale * L;
     Result.Right := Result.Right - kScale * R;
     Result.Top := Result.Top + kScale * T;
     Result.Bottom := Result.Bottom - kScale * B;
   end
   else
+    { it is too round for any of them }
     Result.SetEmpty;
 end;
 

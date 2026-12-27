@@ -68,7 +68,9 @@ const
 type
   TSkImage = class(TInterfacedObject, ISkImage)
   private
+    { the picture in full size }
     FBitmap: TSkBitmap;
+    { each half as large as the one before }
     FLevels: array of TSkBitmap;
     FHasLevels: Boolean;
     procedure MakeLevels;
@@ -80,6 +82,7 @@ type
 
 { ---- TSkSampling ------------------------------------------------------------------- }
 
+{ with neighbours mixed or not, and with smaller versions or not }
 class function TSkSampling.Make(AFilter: TSkFilterMode; AMipmap: TSkMipmapMode): TSkSampling;
 begin
   Result := Default(TSkSampling);
@@ -87,6 +90,7 @@ begin
   Result.Mipmap := AMipmap;
 end;
 
+{ with a curve through four neighbours }
 class function TSkSampling.MakeCubic(AB, AC: Single): TSkSampling;
 begin
   Result := Default(TSkSampling);
@@ -209,6 +213,7 @@ begin
     Level := FLevels[Index].Pixmap;
 end;
 
+{ the bitmap is shared, not copied }
 function SkMakeImage(const Bitmap: TSkBitmap): ISkImage;
 var
   Image: TSkImage;

@@ -44,6 +44,7 @@ begin
   Result := (Index < Length(Verbs)) and (Verbs[Index] = kSkClose);
 end;
 
+{ takes a piece off both lines at each corner and puts a curve there }
 function SkRoundCorners(const Src: TSkPath; Radius: Single): TSkPath;
 var
   Dst: TSkPathBuilder;
@@ -81,6 +82,7 @@ var
   end;
 
 begin
+  { nothing to round }
   if not (Radius > 0) then
     Exit(Src);
   IsFirst := True;
@@ -92,6 +94,7 @@ begin
   FirstStep := Start;
   Step := Start;
   Index := 0;
+  { lines get corners, and curves stay }
   Iter := Src.Iter;
   while Iter.Next do
   begin
@@ -147,6 +150,7 @@ begin
     IsFirst := False;
     Inc(Index);
   end;
+  { an open one ends where it ended before }
   if HasStarted and not IsFirst then
     Dst.LineTo(LastCorner);
   Result := Dst.Detach;

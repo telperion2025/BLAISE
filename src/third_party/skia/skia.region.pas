@@ -33,14 +33,18 @@ type
     Parts: TIntervals;
   end;
 
+  { one side of a rectangle, going up or down }
   TEdge = record
     X, Y0, Y1: LongInt;
+    { whether it was joined with others }
     HasY0Link, HasY1Link, IsTaken: Boolean;
+    { the side that comes after it on the way round }
     Next: LongInt;
     function Top: LongInt;
     function ComesBefore(const E: TEdge): Boolean;
   end;
 
+{ it can go both ways }
 function TEdge.Top: LongInt;
 begin
   if Y0 < Y1 then
@@ -49,6 +53,7 @@ begin
     Result := Y1;
 end;
 
+{ from left to right, and then from top to bottom }
 function TEdge.ComesBefore(const E: TEdge): Boolean;
 begin
   if X = E.X then
@@ -80,6 +85,7 @@ var
 begin
   Result := nil;
   for I := 0 to High(Rects) do
+    { empty ones have no part in it }
     if not Rects[I].IsEmpty then
     begin
       Add(Rects[I].Y);
@@ -109,17 +115,21 @@ begin
     J := First;
     while (J < Length(Result)) and (Result[J].Left <= Part.Right) do
     begin
+      { it begins further left }
       if Result[J].Left < Part.Left then
         Part.Left := Result[J].Left;
+      { it ends further right }
       if Result[J].Right > Part.Right then
         Part.Right := Result[J].Right;
       Inc(J);
     end;
+    { one takes the place of all of them }
     Delete(Result, First, J - First);
     Insert(Part, Result, First);
   end;
 end;
 
+{ True if both have the same pieces }
 function AreEqual(const A, B: TIntervals): Boolean;
 var
   I: LongInt;
@@ -132,6 +142,7 @@ begin
   Result := True;
 end;
 
+{ cut at each height, so that a band is the same from top to bottom }
 function BandsOf(const Rects: array of TRect): TArray<TBand>;
 var
   Heights: TArray<LongInt>;
@@ -144,7 +155,9 @@ begin
   begin
     Band.Top := Heights[I - 1];
     Band.Bottom := Heights[I];
+    { what is there between the two heights }
     Band.Parts := IntervalsAt(Rects, Band.Top, Band.Bottom);
+    { nothing at all }
     if Band.Parts = nil then
       Continue;
     { the same as in the band above, so it only gets higher }
@@ -156,12 +169,14 @@ begin
   end;
 end;
 
+{ empty ones are left out }
 procedure Add(var Rects: TArray<TRect>; Left, Top, Right, Bottom: LongInt);
 begin
   if (Left < Right) and (Top < Bottom) then
     Insert(TRect.Create(Left, Top, Right - Left, Bottom - Top), Rects, Length(Rects));
 end;
 
+{ no two of the result overlap }
 function RegionOf(const Rects: array of TRect): TSkIRects;
 var
   Band: TBand;
@@ -173,6 +188,7 @@ begin
       Insert(TSkIRect.MakeLTRB(Part.Left, Band.Top, Part.Right, Band.Bottom), Result, Length(Result));
 end;
 
+{ all of Region that is not in R }
 function SkRegionWithout(const Region: TSkIRects; const R: TSkIRect): TSkIRects;
 var
   Pieces: TArray<TRect>;
@@ -181,6 +197,7 @@ begin
   Pieces := nil;
   for Rect in Region do
   begin
+    { what this one shares with R }
     Both := Rect;
     { nothing is taken from this one }
     if not Both.Intersect(R) then
@@ -197,6 +214,7 @@ begin
   Result := RegionOf(Pieces);
 end;
 
+{ all of Region that is in R }
 function SkRegionWithin(const Region: TSkIRects; const R: TSkIRect): TSkIRects;
 var
   Pieces: TArray<TRect>;
@@ -209,6 +227,7 @@ begin
     if Both.Intersect(R) then
       Add(Pieces, Both.Left, Both.Top, Both.Right, Both.Bottom);
   end;
+  { put in order again }
   Result := RegionOf(Pieces);
 end;
 
@@ -240,7 +259,9 @@ begin
   for I := 0 to High(Bands) do
     for J := 0 to High(Bands[I].Parts) do
     begin
+      { up on the left, and down on the right }
       Add(Bands[I].Parts[J].Left, Bands[I].Bottom, Bands[I].Top);
+      { so the inside is always on the same side }
       Add(Bands[I].Parts[J].Right, Bands[I].Top, Bands[I].Bottom);
     end;
 end;
@@ -265,6 +286,7 @@ begin
       if not Edges[I].HasY0Link and (Edges[I].Y0 = Edges[Index].Y1) then
       begin
         Edges[Index].Next := I;
+        { no other one may use it }
         Edges[I].HasY0Link := True;
         Break;
       end;
@@ -272,29 +294,36 @@ begin
   Edges[Index].HasY1Link := True;
 end;
 
+{ from side to side until it is back }
 procedure AddContour(var Edges: TArray<TEdge>; First: LongInt; var Path: TSkPathBuilder);
 var
   Last, This: LongInt;
 begin
   Last := First;
   This := Edges[First].Next;
+  { begins here }
   Path.MoveTo(Edges[Last].X, Edges[Last].Y0);
+  { it is not taken a second time }
   Edges[Last].IsTaken := True;
   repeat
     { across to the next side, unless it goes straight on }
     if (Edges[Last].X <> Edges[This].X) or (Edges[Last].Y1 <> Edges[This].Y0) then
     begin
+      { to the end of this side }
       Path.LineTo(Edges[Last].X, Edges[Last].Y1);
+      { and to the start of the next one }
       Path.LineTo(Edges[This].X, Edges[This].Y0);
     end;
     Last := This;
     This := Edges[This].Next;
     Edges[Last].IsTaken := True;
   until This = First;
+  { the last side }
   Path.LineTo(Edges[Last].X, Edges[Last].Y1);
   Path.Close;
 end;
 
+{ the line round all of them together }
 function SkBoundaryPath(const Rects: array of TRect): TSkPath;
 var
   Bands: TArray<TBand>;
@@ -303,6 +332,7 @@ var
   I: LongInt;
 begin
   Bands := BandsOf(Rects);
+  { there is nothing to go round }
   if Bands = nil then
     Exit(TSkPath.Empty);
   { a single rectangle }

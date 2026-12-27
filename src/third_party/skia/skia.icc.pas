@@ -30,6 +30,7 @@ type
     FCurves: array[0..2] of TCurve;
     FToXYZD50: TSkMatrix3x3;
     function Long(Offset: SizeInt): LongWord;
+    { four bytes, with 16 bits behind the point }
     function Fixed(Offset: SizeInt): Single;
     function FindTag(const Name: AnsiString; out Offset, Size: SizeInt): Boolean;
     function ReadCurve(const Name: AnsiString; out Curve: TCurve): Boolean;
@@ -51,6 +52,7 @@ implementation
 
 uses Math, skia.color;
 
+{ what a stored number stands for as light }
 function TSkIccProfile.TCurve.Evaluate(X: Single): Single;
 var
   Place, Part, Low_, High_: Single;
@@ -58,6 +60,7 @@ var
 
   function Entry(Index: LongInt): Single;
   begin
+    { the entries go from 0 to 65535 }
     Result := (Table[2 * Index] shl 8 or Table[2 * Index + 1]) * Single(1 / 65535);
   end;
 
@@ -114,6 +117,7 @@ begin
   Result := False;
 end;
 
+{ a table, or one of a few formulas }
 function TSkIccProfile.ReadCurve(const Name: AnsiString; out Curve: TCurve): Boolean;
 const
   kSizes: array[0..4] of LongInt = (4, 12, 16, 20, 28);
@@ -123,6 +127,7 @@ var
   Kind: LongInt;
 begin
   Result := False;
+  { a straight line if nothing is found }
   Curve := Default(TCurve);
   Curve.Parametric := kSkTransferLinear;
   if not FindTag(Name, Offset, Size) or (Size < 12) then
@@ -147,9 +152,11 @@ begin
   Kind := FData[Offset + 8] shl 8 or FData[Offset + 9];
   if (Long(Offset) <> SignatureOf('para')) or (Kind > 4) then
     Exit;
+  { the numbers of the formula have to be there }
   if Size < 12 + kSizes[Kind] then
     Exit;
   Offset := Offset + 12;
+  { the exponent }
   Curve.Parametric.G := Fixed(Offset);
   if Kind >= 1 then
   begin
@@ -172,6 +179,7 @@ begin
       end;
     3, 4:
       begin
+        { the straight part near 0 }
         Curve.Parametric.C := Fixed(Offset + 12);
         Curve.Parametric.D := Fixed(Offset + 16);
         if Kind = 4 then
@@ -225,6 +233,7 @@ begin
   { one curve for all three, and only the white }
   if IsGray then
   begin
+    { no colours, only brightness }
     Result := ReadCurve('kTRC', FCurves[0]);
     FCurves[1] := FCurves[0];
     FCurves[2] := FCurves[0];
@@ -232,6 +241,7 @@ begin
       FToXYZD50.Vals[I, I] := Fixed(68 + I * 4);
   end
   else
+    { three curves, and three columns of the matrix }
     Result := (Long(16) = SignatureOf('RGB ')) and ReadCurve('rTRC', FCurves[0]) and ReadCurve('gTRC', FCurves[1]) and
       ReadCurve('bTRC', FCurves[2]) and ReadColumn('rXYZ', 0) and ReadColumn('gXYZ', 1) and ReadColumn('bXYZ', 2);
 end;
@@ -246,11 +256,13 @@ begin
       Result[Channel, I] := FCurves[Channel].Evaluate(I * Single(1 / 255));
 end;
 
+{ True if nobody could see a difference to Space }
 function TSkIccProfile.IsNearly(const Space: TSkColorSpace): Boolean;
 begin
   Result := SkLookNearlyEqual(LinearBytes, FToXYZD50, Space.LinearBytes, Space.ToXYZD50);
 end;
 
+{ the space of this profile, for drawing }
 function TSkIccProfile.ColorSpace: TSkColorSpace;
 var
   Inverse: TSkTransferFunction;
@@ -269,6 +281,7 @@ begin
   { tables, too, count as those of sRGB if they are nearly the same, and other ones there is nothing better for: Convert
     is for them }
   Inverse := kSkTransferSRGB;
+  { all three have the same formula }
   if not HasTable then
     Inverse := FCurves[0].Parametric;
   if not TSkColorSpace.MakeForImage(Inverse, FToXYZD50, Result) then
@@ -305,8 +318,10 @@ begin
       { multiplied by alpha if that is wanted }
       if Dst = kSkPremul then
         Alpha := (C shr 24) * Single(1 / 255);
+      { to light, and from there to the light of the target }
       Color := ApplyMatrix(M, TSkVector3.Create(Linear[0, Byte(C shr 16)], Linear[1, Byte(C shr 8)],
         Linear[2, Byte(C)]));
+      { stored as bytes with the curve of the target }
       for I := 0 to 2 do
         Bytes[I] := Trunc(EnsureRange(EvaluateTransferApproximate(Encode, Color.Vals[I]) * Alpha, 0, 1) * 255 +
           Single(0.5));

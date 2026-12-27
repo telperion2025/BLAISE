@@ -51,6 +51,7 @@ implementation
 
 uses Math, skia.color;
 
+{ a curve, and the colours that red, green and blue are }
 class function TSkColorSpace.Create(const ATransfer: TSkTransferFunction;
   const AToXYZD50: TSkMatrix3x3): TSkColorSpace;
 begin
@@ -58,16 +59,19 @@ begin
   Result.ToXYZD50 := AToXYZD50;
 end;
 
+{ what screens and pages use }
 class function TSkColorSpace.SRGB: TSkColorSpace;
 begin
   Result := Create(kSkTransferSRGB, kSkGamutSRGB);
 end;
 
+{ the same colours with a straight curve }
 class function TSkColorSpace.SRGBLinear: TSkColorSpace;
 begin
   Result := Create(kSkTransferLinear, kSkGamutSRGB);
 end;
 
+{ compared byte for byte }
 function TSkColorSpace.HasSameTransfer(const Other: TSkColorSpace): Boolean;
 begin
   Result := CompareByte(Transfer, Other.Transfer, SizeOf(Transfer)) = 0;
@@ -78,6 +82,7 @@ begin
   Result := CompareByte(ToXYZD50, Other.ToXYZD50, SizeOf(ToXYZD50)) = 0;
 end;
 
+{ True if it changes nothing }
 function IsLinear(const T: TSkTransferFunction): Boolean;
 begin
   { bytes are compared, so only the exact numbers count }
@@ -101,6 +106,7 @@ begin
   Result := IsNear(T.A, 1) and IsNear(T.B, 0) and IsNear(T.E, 0) and IsNear(T.G, G) and (T.D <= 0);
 end;
 
+{ files have such numbers with small errors }
 function IsNearlySRGBGamut(const M: TSkMatrix3x3): Boolean;
 var
   Row, Column: LongInt;
@@ -172,6 +178,7 @@ const
     Column: LongInt;
     Sum: Single;
   begin
+    { one number of the result, in linear light }
     Sum := 0;
     { light from all three into one number of XYZ }
     for Column := 0 to 2 do
@@ -204,11 +211,13 @@ begin
   end;
 end;
 
+{ True if nobody could see the difference }
 function TSkColorSpace.IsNearly(const Other: TSkColorSpace): Boolean;
 begin
   Result := SkLookNearlyEqual(LinearBytes, ToXYZD50, Other.LinearBytes, Other.ToXYZD50);
 end;
 
+{ only the steps that are really needed are added }
 procedure SkAppendColorSpaceSteps(var P: TSkRasterPipeline; const Src: TSkColorSpace;
   SrcAlpha: TSkAlphaType; const Dst: TSkColorSpace; DstAlpha: TSkAlphaType);
 var
@@ -246,10 +255,12 @@ begin
       for Column := 0 to 2 do Numbers[Column * 3 + Row] := M.Vals[Row, Column];
     P.Append(TSkPipelineOp.Matrix3x3, Numbers);
   end;
+  { the other way round for the target }
   if Encode then P.AppendTransferFunction(InvertTransferApproximate(Dst.Transfer));
   if Premul then P.Append(TSkPipelineOp.Premul);
 end;
 
+{ the picture is changed where it is }
 procedure SkConvertToSRGB(const Pixels: TSkPixmap; const Src: TSkColorSpace);
 var
   Arena: TSkPipelineArena;

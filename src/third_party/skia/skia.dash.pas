@@ -23,11 +23,15 @@ type
   PSkDash = ^TSkDash;
   TSkDash = record
   private
+    { the lengths of dashes and gaps in turn }
     FIntervals: array of Single;
+    { where in them the line begins }
     FPhase, FInitialLength, FIntervalLength: Single;
     FInitialIndex: LongInt;
+    { a very long line is cut, as most of its dashes would not be seen }
     function CullPath(const Src: TSkPath; const Rec: TSkStrokeRec; Cull: PSkRect;
       var Dst: TSkPathBuilder): Boolean;
+    { the corner where a dashed rectangle begins and ends }
     procedure CloseCulledRect(const Src: TSkPath; ResScale: Single; var Dst: TSkPathBuilder);
   public
     { lengths of dashes and gaps in turn, and how far into them the line starts. False when there
@@ -66,10 +70,12 @@ begin
     Radius := 1;
   { pointed corners reach further }
   if Rec.Join = kSkMiterJoin then
+    { by at most this much }
     Radius := Radius * Rec.MiterLimit;
   R.Outset(Radius, Radius);
 end;
 
+{ for lines that go the other way }
 procedure SwapSingles(var A, B: Single);
 var
   Kept: Single;
@@ -79,6 +85,7 @@ begin
   B := Kept;
 end;
 
+{ a line without length still gets its caps }
 procedure AdjustZeroLength(var A, B: TSkPoint);
 begin
   { just long enough to have a direction }
@@ -96,6 +103,7 @@ begin
   Along := B - A;
   if (Along.X <> 0) and (Along.Y <> 0) then
     Exit(False);
+  { which of the two axes it goes along }
   Vertical := Along.Y <> 0;
   if Vertical then
   begin
@@ -131,6 +139,7 @@ begin
     if Swapped then
       Most := Most + PriorPhase;
   end;
+  { back in the order in which they were }
   if Swapped then
     SwapSingles(Least, Most);
   if Vertical then
@@ -188,6 +197,7 @@ begin
   { rounding may leave more than there is: then it is the first }
   FInitialIndex := 0;
   FInitialLength := Intervals[0];
+  { how much is left of the dash that the line begins in }
   for I := 0 to High(Intervals) do
   begin
     Gap := Intervals[I];
@@ -203,16 +213,19 @@ begin
   Result := True;
 end;
 
+{ the number of lengths }
 function TSkDash.IntervalCount: LongInt;
 begin
   Result := Length(FIntervals);
 end;
 
+{ a line without dashes }
 function TSkDash.IsNone: Boolean;
 begin
   Result := FIntervals = nil;
 end;
 
+{ False: the whole path is dashed }
 function TSkDash.CullPath(const Src: TSkPath; const Rec: TSkStrokeRec; Cull: PSkRect;
   var Dst: TSkPathBuilder): Boolean;
 var
@@ -221,6 +234,7 @@ var
   Iter: TSkPathIter;
   Sum: Double;
 
+  { cuts one line }
   procedure AddLine(const P0, P1: TSkPoint);
   begin
     A := P0;
@@ -288,6 +302,7 @@ begin
   { in which dash or gap the way around ends }
   EndPhase := Remainder(Measure.Length + FPhase, FIntervalLength);
   Index := 0;
+  { through the lengths until the end is reached }
   while EndPhase > FIntervals[Index] do
   begin
     EndPhase := EndPhase - FIntervals[Index];
@@ -317,6 +332,7 @@ begin
   Dst.LineTo(Corner - V);
 end;
 
+{ makes each dash a piece of the path }
 function TSkDash.FilterPath(var Dst: TSkPathBuilder; const Src: TSkPath; var Rec: TSkStrokeRec;
   Cull: PSkRect): Boolean;
 var
@@ -414,6 +430,7 @@ begin
         else
           Measure.Segment(Distance, Distance + DashLength, Dst, True);
       end;
+      { the next dash or gap, and from the last one back to the first }
       Distance := Distance + DashLength;
       SkipFirst := False;
       Inc(Index);
@@ -428,6 +445,7 @@ begin
   Result := True;
 end;
 
+{ many short dashes are faster to draw as small rectangles }
 function TSkDash.AsPoints(out Dst: TSkDashPoints; const Src: TSkPath; const Rec: TSkStrokeRec;
   const M: TSkMatrix; const Cull: TSkRect): Boolean;
 var
@@ -453,6 +471,7 @@ var
       Least := Near - Remainder(Near - Least, FIntervalLength);
     if Most > Far then
       Most := Far + Remainder(Most - Far, FIntervalLength);
+    { back in the direction of the line }
     if Till < From then
     begin
       From := Most;
@@ -465,6 +484,7 @@ var
     end;
   end;
 
+  { one that begins or ends within a dash }
   function ShortDash(const Center: TSkPoint; Size: Single): TSkPath;
   var
     HalfWidth, HalfHeight: Single;
@@ -487,6 +507,7 @@ var
 begin
   Result := False;
   Dst := Default(TSkDashPoints);
+  { a hairline goes the usual way }
   if Rec.Width <= 0 then
     Exit;
   { only for one dash and one gap of the same whole length }
@@ -514,10 +535,12 @@ begin
   Result := False;
   LineLength := SkDistance(B, A);
   Tangent := B - A;
+  { it has no direction }
   if Tangent.IsZero then
     Exit;
   Tangent := Tangent * Single(Single(1) / LineLength);
   Dash := FIntervals[0];
+  { half the width and half the height of each }
   if Horizontal then
     Dst.Size.SetXY(Dash * Single(0.5), Rec.Width * Single(0.5))
   else
@@ -582,6 +605,7 @@ begin
   begin
     { from the start of a dash to its middle and later back }
     Distance := Distance + Dash * Single(0.5);
+    { all whole dashes have the same distance }
     for I := 1 to Middle do
     begin
       Dst.Points[Index] := A + Tangent * Distance;
@@ -590,6 +614,7 @@ begin
     end;
     Distance := Distance - Dash * Single(0.5);
   end;
+  { the end of the line may cut one }
   if PartialLast then
   begin
     Rest := LineLength - Distance;

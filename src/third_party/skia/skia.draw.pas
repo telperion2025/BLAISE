@@ -22,12 +22,15 @@ type
 
   TSkDraw = record
   private
+    { a path that is in pixels already }
     procedure DrawDevPath(const Raw: TSkPathRaw; const Paint: TSkPaint; DoFill: Boolean);
+    { points and lines without width }
     function DrawHairPoints(Mode: TSkPointMode; Points: PSkPoint; Count: LongInt;
       const Paint: TSkPaint): Boolean;
     procedure DrawRectWith(const R: TSkRect; const Paint: TSkPaint; PaintMatrix: PSkMatrix;
       const Shown: TSkRect);
     procedure DrawDashedLine(const A, B: TSkPoint; const Paint: TSkPaint);
+  { one drawing step: into what, with which matrix, and with which clip }
   public
     Dst: TSkPixmap;
     CTM: TSkMatrix;
@@ -68,19 +71,23 @@ uses
   skia.pipeline_blitter, skia.shader, skia.sprite_blitter;
 
 type
+  { how a rectangle is best drawn }
   TRectKind = (kFillRect, kStrokeRect, kHairRect, kPathRect);
 
+{ other colours need the way with fractions }
 function FitsInBytes(const C: TSkColor4f): Boolean;
 begin
   Result := (C.R >= 0) and (C.R <= 1) and (C.G >= 0) and (C.G <= 1) and (C.B >= 0) and (C.B <= 1);
 end;
 
+{ the fastest blitter that can do what the paint wants }
 function ChooseBlitter(const Draw: TSkDraw; const Paint: TSkPaint; const DevBounds: TSkRect): TSkBlitter;
 var
   P: TSkPaint;
   IsSolid: Boolean;
   Context: TSkShaderContext;
 begin
+  { letters and clips are drawn as alpha only }
   if Draw.MaskMode <> kSkNoMask then
     Exit(SkCreateA8Blitter(Draw.Dst, Draw.MaskMode = kSkCoverageMask));
   { a mode that gives the same but is simpler is taken }
@@ -133,12 +140,14 @@ begin
     Result := TSkNullBlitter.Create;
 end;
 
+{ lines, dashes and widths become an area that can be filled }
 function SkFillPathWithPaint(const Src: TSkPath; const Paint: TSkPaint; out Dst: TSkPath;
   Cull: PSkRect; const CTM: TSkMatrix): Boolean;
 var
   Rec: TSkStrokeRec;
   Builder: TSkPathBuilder;
 begin
+  { a point that is no number spoils all of it }
   if not Src.IsFinite then
   begin
     Dst := TSkPath.Empty;
@@ -168,6 +177,7 @@ begin
     (R.Bottom <= kLimit));
 end;
 
+{ the faster ways count in numbers of 16 bits before the point }
 function FitsInFixed(const R: TSkRect): Boolean;
 const
   kLimit: Single = 32767;
@@ -230,17 +240,20 @@ begin
   { less opaque, where that looks the same }
   else if SkBlendSupportsCoverageAsAlpha(Paint.BlendMode) then
   begin
+    { a line thinner than a pixel is one pixel wide }
     Result.StrokeWidth := 0;
     Result.SetAlpha(LongInt(Paint.Alpha) * FloatToInt(Coverage * Single(256)) shr 8);
   end;
 end;
 
+{ how wide a line is in pixels, across and down }
 function StrokeSize(const Paint: TSkPaint; const M: TSkMatrix): TSkPoint;
 begin
   Result := M.MapVector(Paint.StrokeWidth, Paint.StrokeWidth);
   Result.SetXY(Abs(Result.X), Abs(Result.Y));
 end;
 
+{ only for matrices that keep it a rectangle }
 function RectKindOf(const R: TSkRect; const Paint: TSkPaint; const M: TSkMatrix): TRectKind;
 var
   Style: TSkPaintStyle;
@@ -263,6 +276,7 @@ begin
     Result := kPathRect;
 end;
 
+{ without a clip nothing can be drawn }
 class operator TSkDraw.Initialize(var D: TSkDraw);
 begin
   D.Clip := nil;
@@ -275,6 +289,7 @@ begin
   Result := ChooseBlitter(Self, Paint, Default(TSkRect));
 end;
 
+{ all that the clip leaves }
 procedure TSkDraw.DrawPaint(const Paint: TSkPaint);
 var
   Blitter: TSkBlitter;
@@ -286,6 +301,7 @@ begin
   Blitter.Free;
 end;
 
+{ both are the same here }
 procedure TSkDraw.DrawRect(const R: TSkRect; const Paint: TSkPaint);
 begin
   DrawRectWith(R, Paint, nil, R);
@@ -364,6 +380,7 @@ begin
   Blitter.Free;
 end;
 
+{ most have no blur and go the way of all paths }
 procedure TSkDraw.DrawRRect(const R: TSkRRect; const Paint: TSkPaint);
 var
   Coverage: Single;
@@ -390,6 +407,7 @@ procedure TSkDraw.DrawDevPath(const Raw: TSkPathRaw; const Paint: TSkPaint; DoFi
 var
   Blitter: TSkBlitter;
 begin
+  { it can't be on the picture anyway }
   if TooBigForMath(Raw.Bounds) then
     Exit;
   Blitter := ChooseBlitter(Self, Paint, Raw.Bounds);
@@ -405,6 +423,7 @@ begin
   Blitter.Free;
 end;
 
+{ turns the paint's wishes into a path in pixels }
 procedure TSkDraw.DrawPath(const Path: TSkPath; const Paint: TSkPaint);
 var
   Thin: TSkPaint;
@@ -416,6 +435,7 @@ var
 begin
   if Clip^.IsEmpty then
     Exit;
+  { a very thin line becomes a hairline that is paler }
   Thin := WithHairline(Paint, CTM);
   DoFill := True;
   Shape := Path;
@@ -452,6 +472,7 @@ var
   R, ClipBounds: TSkRect;
 begin
   Result := False;
+  { these need a real path }
   if not Paint.Dash.IsNone or not Paint.Blur.IsNone then
     Exit;
   { how large each point is, or below 0 if this way will not do }
@@ -498,6 +519,7 @@ begin
           Clip^.FillIRect(TSkIRect.MakeXYWH(SkFloorToInt(Dev[I].X), SkFloorToInt(Dev[I].Y), 1, 1), Blitter)
         else
         begin
+          { a square around the point }
           R := TSkRect.MakeLTRB(Dev[I].X - Radius, Dev[I].Y - Radius, Dev[I].X + Radius, Dev[I].Y + Radius);
           if not R.Intersect(ClipBounds) then
             Continue;
@@ -507,6 +529,7 @@ begin
             Clip^.FillRect(R, Blitter);
         end;
     if N = Count then
+      { 32 at a time }
       Break;
     { a line goes on from the last one }
     if Mode = kSkPolygon then
@@ -517,6 +540,7 @@ begin
   Blitter.Free;
 end;
 
+{ a straight dashed line, as in borders }
 procedure TSkDraw.DrawDashedLine(const A, B: TSkPoint; const Paint: TSkPaint);
 var
   Line: TSkPath;
@@ -536,6 +560,7 @@ begin
   { the dashes are done, so what is left is filled }
   Filled.Dash := Default(TSkDash);
   Filled.Style := kSkFill;
+  { the first one can be shorter, and so can the last }
   if not Dashes.First.IsEmpty then
     DrawPath(Dashes.First, Filled);
   if not Dashes.Last.IsEmpty then
@@ -545,6 +570,7 @@ begin
       Dashes.Points[I].X + Dashes.Size.X, Dashes.Points[I].Y + Dashes.Size.Y), Filled);
 end;
 
+{ the general way, for all that DrawHairPoints does not do }
 procedure TSkDraw.DrawPoints(Mode: TSkPointMode; Points: PSkPoint; Count: LongInt; const Paint: TSkPaint);
 var
   Other: TSkPaint;
@@ -675,6 +701,7 @@ begin
   Draw := Self;
   { only its place counts, whatever the matrix is }
   Draw.CTM := TSkMatrix.Translate(X, Y);
+  { a layer has no style of its own }
   Layer := Paint;
   Layer.Style := kSkFill;
   Layer.Dash := Default(TSkDash);
@@ -683,12 +710,14 @@ begin
   Draw.DrawBitmap(Image, TSkMatrix.Identity, TSkRect.Make(Image.Pixmap.Bounds), Default(TSkSampling), Layer);
 end;
 
+{ where the matrix can't be made nothing is moved }
 function RectToRectOrIdentity(const Src, Dst: TSkRect): TSkMatrix;
 begin
   if not TSkMatrix.RectToRect(Src, Dst, kSkFillScaleToFit, Result) then
     Result := TSkMatrix.Identity;
 end;
 
+{ the part of the picture becomes a shader for a rectangle }
 procedure TSkDraw.DrawImageRect(const Image: ISkImage; const Src, R: TSkRect;
   const Sampling: TSkSampling; const Paint: TSkPaint; IsStrict: Boolean);
 var
@@ -699,6 +728,7 @@ var
   Pixels: TSkIRect;
   Bitmap: TSkBitmap;
 begin
+  { lines and dashes mean nothing for a picture }
   Plain := Paint;
   Plain.Style := kSkFill;
   Plain.Dash := Default(TSkDash);
@@ -747,6 +777,7 @@ begin
   DrawRect(Shown, Plain);
 end;
 
+{ makes a picture of another size }
 procedure SkScalePixels(const Src: ISkImage; const Dst: TSkPixmap; const Sampling: TSkSampling);
 var
   P: TSkPixmap;

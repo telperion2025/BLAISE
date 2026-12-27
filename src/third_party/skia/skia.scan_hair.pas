@@ -67,6 +67,7 @@ end;
 
 { ---- thin lines of whole pixels ---------------------------------------------------- }
 
+{ lines without a width, one pixel after the other }
 procedure SkHairLine(P: PSkPoint; Count: LongInt; Clip: PSkIRect; Blitter: TSkBlitter);
 var
   Fixed, ClipBounds: TSkRect;
@@ -77,10 +78,12 @@ var
   Clipping: TSkRectClipBlitter;
   Target: TSkBlitter;
 begin
+  { all beyond it would be too large for the numbers }
   Fixed := TSkRect.MakeLTRB(-kFixedMax, -kFixedMax, kFixedMax, kFixedMax);
   Clipping := nil;
   if Clip <> nil then
   begin
+    { a little is left around it, as rounding can bring a line back }
     ClipBounds := TSkRect.Make(Clip^);
     { in parts of 64 to a pixel }
     ClipDot6 := TSkIRect.MakeLTRB(Clip^.Left * 64, Clip^.Top * 64, Clip^.Right * 64,
@@ -148,9 +151,11 @@ begin
         Continue;
       { how far it goes to the side with each pixel }
       Slope := SkFixedDiv(DX, DY);
+      { the first pixel is met in its middle }
       F := LongInt(SkFDot6ToFixed(X0) + Asr32(LongInt(Slope * ((32 - Y0) and 63)), 6));
       while A < B do
       begin
+        { one pixel in each row }
         Target.BlitH(Asr32(F, 16), A, 1);
         F := LongInt(F + Slope);
         Inc(A);
@@ -162,11 +167,13 @@ end;
 
 { ---- thin lines, smooth ------------------------------------------------------------ }
 
+{ a part of a part. 64 is all of it }
 function ScaleByCoverage(Value, Coverage: LongInt): LongInt; inline;
 begin
   Result := (Value * Coverage) shr 6;
 end;
 
+{ pixels with the same alpha }
 procedure BlitRun(Blitter: TSkBlitter; X, Y, Count, Alpha: LongInt);
 const
   kBuffer = 100;
@@ -205,32 +212,39 @@ begin
   case Kind of
     hkHLine:
       begin
+        { less, as the line begins or ends within the pixel }
         M := ScaleByCoverage(A, Coverage);
         if M <> 0 then
           BlitRun(Blitter, At, N, 1, M);
         M := ScaleByCoverage(255 - A, Coverage);
         if M <> 0 then
+          { the other one gets the rest }
           BlitRun(Blitter, At, N - 1, 1, M);
       end;
     hkVLine:
       begin
         M := ScaleByCoverage(A, Coverage);
         if M <> 0 then
+          { the same for upright lines }
           Blitter.BlitV(N, At, 1, M);
         M := ScaleByCoverage(255 - A, Coverage);
         if M <> 0 then
           Blitter.BlitV(N - 1, At, 1, M);
       end;
     hkHorish:
+      { nearly level: two pixels one below the other }
       Blitter.BlitAntiV2(At, N - 1, ScaleByCoverage(255 - A, Coverage), ScaleByCoverage(A, Coverage));
     hkVertish:
+      { nearly upright: two pixels side by side }
       Blitter.BlitAntiH2(N - 1, At, ScaleByCoverage(255 - A, Coverage), ScaleByCoverage(A, Coverage));
   end;
   if Kind in [hkHorish, hkVertish] then
+    { on to the next pixel }
     F := LongInt(F + Slope);
   Result := LongInt(F - kSkFixedHalf);
 end;
 
+{ all full pixels of a line }
 function DrawLine(Kind: THairKind; Blitter: TSkBlitter; At, Stop: LongInt; F, Slope: TSkFixed): TSkFixed;
 var
   N, A: LongInt;
@@ -239,11 +253,13 @@ begin
   { straight, so all pixels are alike }
   if Kind in [hkHLine, hkVLine] then
   begin
+    { the pixel, and how far into it }
     N := SkFixedFloorToInt(F);
     A := (F shr 8) and $FF;
     if Kind = hkHLine then
     begin
       if A <> 0 then
+        { the lower row, and the upper one }
         BlitRun(Blitter, At, N, Stop - At, A);
       if A <> 255 then
         BlitRun(Blitter, At, N - 1, Stop - At, 255 - A);
@@ -251,6 +267,7 @@ begin
     else
     begin
       if A <> 0 then
+        { the right column, and the left one }
         Blitter.BlitV(N, At, Stop - At, A);
       if A <> 255 then
         Blitter.BlitV(N - 1, At, Stop - At, 255 - A);
@@ -266,12 +283,14 @@ begin
         Blitter.BlitAntiV2(At, N - 1, 255 - A, A)
       else
         Blitter.BlitAntiH2(N - 1, At, 255 - A, A);
+      { the next column or row }
       F := LongInt(F + Slope);
       Inc(At);
     end;
   Result := LongInt(F - kSkFixedHalf);
 end;
 
+{ places have 6 bits behind the point }
 procedure DoAntiHairLine(X0, Y0, X1, Y1: TSkFDot6; Clip: PSkIRect; Blitter: TSkBlitter);
 var
   Across, IsStraight: Boolean;
@@ -303,16 +322,20 @@ begin
   { always from the lower end to the higher }
   if X0 > X1 then
   begin
+    { the ends change places }
     SwapInt(X0, X1);
     SwapInt(Y0, Y1);
   end;
+  { the first pixel, and the one after the last }
   Start := SkFDot6Floor(X0);
   Stop := SkFDot6Ceil(X1);
   IsStraight := Y0 = Y1;
   if IsStraight then
   begin
+    { no length }
     if X0 = X1 then
       Exit;
+    { it stays on its height }
     Slope := 0;
     F := SkFDot6ToFixed(Y0);
     if Across then
@@ -338,11 +361,13 @@ begin
   end
   else
   begin
+    { how much of the first and of the last pixel it has }
     StartCoverage := 64 - X0 and 63;
     StopCoverage := X1 and 63;
   end;
   if Clip <> nil then
   begin
+    { along the line, and across it }
     if Across then
     begin
       ClipLow := Clip^.Left;
@@ -357,6 +382,7 @@ begin
       SideLow := Clip^.Left;
       SideHigh := Clip^.Right;
     end;
+    { it does not come near the clip }
     if (Start >= ClipHigh) or (Stop <= ClipLow) then
       Exit;
     { it begins before the clip }
@@ -382,6 +408,7 @@ begin
     { how far it reaches to both sides }
     if Slope >= 0 then
     begin
+      { the row above and the one below }
       NearSide := SkFixedFloorToInt(LongInt(F - kSkFixedHalf));
       FarSide := SkFixedCeilToInt(LongInt(F + (Stop - Start - 1) * Slope + kSkFixedHalf));
     end
@@ -390,8 +417,10 @@ begin
       FarSide := SkFixedCeilToInt(LongInt(F + kSkFixedHalf));
       NearSide := SkFixedFloorToInt(LongInt(F + (Stop - Start - 1) * Slope - kSkFixedHalf));
     end;
+    { one more, for rounding }
     Dec(NearSide);
     Inc(FarSide);
+    { the clip is somewhere else }
     if (NearSide >= SideHigh) or (FarSide <= SideLow) then
       Exit;
     { all of it is inside, so nothing has to be cut }
@@ -410,14 +439,18 @@ begin
   FullSpans := Stop - Start;
   { and so may the last one }
   if StopCoverage > 0 then
+    { the last one is drawn by itself }
     Dec(FullSpans);
   if FullSpans > 0 then
+    { the pixels between the ends }
     F := DrawLine(Kind, Blitter, Start, Start + FullSpans, F, Slope);
   if StopCoverage > 0 then
+    { and the end }
     DrawCap(Kind, Blitter, Stop - 1, F, Slope, StopCoverage);
   Clipping.Free;
 end;
 
+{ each two points in turn }
 procedure SkAntiHairLine(P: PSkPoint; Count: LongInt; Clip: PSkIRect; Blitter: TSkBlitter;
   const Parts: TSkIRects);
 var
@@ -430,6 +463,7 @@ var
 begin
   if (Clip <> nil) and Clip^.IsEmpty then
     Exit;
+  { far away from what these numbers can hold }
   Fixed := TSkRect.MakeLTRB(-kFixedMax, -kFixedMax, kFixedMax, kFixedMax);
   if Clip <> nil then
   begin
@@ -439,10 +473,12 @@ begin
   end;
   for I := 0 to Count - 2 do
   begin
+    { nothing of it is within that range }
     if not SkIntersectLine(@P[I], Fixed, @Pts[0]) then
       Continue;
     if (Clip <> nil) and not SkIntersectLine(@Pts[0], ClipBounds, @Pts[0]) then
       Continue;
+    { with 6 bits behind the point }
     X0 := SkFloatToFDot6(Pts[0].X);
     Y0 := SkFloatToFDot6(Pts[0].Y);
     X1 := SkFloatToFDot6(Pts[1].X);
@@ -450,12 +486,14 @@ begin
     LineClip := Clip;
     if Clip <> nil then
     begin
+      { the pixels that it can touch }
       R := TSkIRect.MakeLTRB(SkFDot6Floor(SkMin(X0, X1)) - 1, SkFDot6Floor(SkMin(Y0, Y1)) - 1,
         SkFDot6Ceil(SkMax(X0, X1)) + 1, SkFDot6Ceil(SkMax(Y0, Y1)) + 1);
       if not TSkIRect.Intersects(Clip^, R) then
         Continue;
       if Parts <> nil then
       begin
+        { each rectangle of the clip gets its own part }
         for Part in Parts do
         begin
           LineRect := R;
@@ -464,6 +502,7 @@ begin
         end;
         Continue;
       end;
+      { all of it can be seen, so nothing has to be cut }
       if Clip^.Contains(R) then
         LineClip := nil
       else
@@ -494,12 +533,14 @@ type
     procedure Lines(P: PSkPoint; Count: LongInt; AClip: PSkIRect);
     { False when nothing of the curve is to be seen. LineClip is what its lines need }
     function IsVisible(P: PSkPoint; Count: LongInt; out LineClip: PSkIRect): Boolean;
+    { each kind of curve becomes lines }
     procedure Quad(P: PSkPoint);
     procedure Conic(P: PSkPoint; Weight: Single);
     procedure CubicLines(P: PSkPoint; LineClip: PSkIRect);
     procedure Cubic(P: PSkPoint);
   end;
 
+{ smooth or not }
 procedure THairTarget.Lines(P: PSkPoint; Count: LongInt; AClip: PSkIRect);
 begin
   if AntiAlias then
@@ -514,9 +555,11 @@ var
   R: TSkRect;
 begin
   LineClip := Clip;
+  { without a clip all can be seen }
   if Clip = nil then
     Exit(True);
   R := TSkRect.MakeLTRB(P[0].X, P[0].Y, P[0].X, P[0].Y);
+  { the box around all of the points }
   for I := 1 to Count - 1 do
   begin
     R.Left := SkMin(R.Left, P[I].X);
@@ -548,6 +591,7 @@ begin
     D := LongWord(DX) + LongWord(DY) shr 1
   else
     D := LongWord(DY) + LongWord(DX) shr 1;
+  { the number of bits, so a few steps for long curves }
   if D <> 0 then
     Result := (BsrDWord(D) + 2) shr 1
   else
@@ -556,6 +600,7 @@ begin
     Result := kMaxQuadLevel;
 end;
 
+{ a curve with three points }
 procedure THairTarget.Quad(P: PSkPoint);
 var
   LineClip: PSkIRect;
@@ -566,6 +611,7 @@ var
 begin
   if not IsVisible(P, 3, LineClip) then
     Exit;
+  { so many lines }
   N := 1 shl QuadLevel(P);
   { the curve as a formula of T }
   A.X := P[2].X - (P[1].X + P[1].X) + P[0].X;
@@ -574,14 +620,17 @@ begin
   B := B + B;
   T := 0;
   DT := 1 / N;
+  { it begins exactly at the first point }
   Tmp[0] := P[0];
   for I := 1 to N - 1 do
   begin
+    { evenly along T, not along the curve }
     T := T + DT;
     Tmp[I].X := (A.X * T + B.X) * T + P[0].X;
     Tmp[I].Y := (A.Y * T + B.Y) * T + P[0].Y;
   end;
   if not SkArePointsFinite(@Tmp[0], N) then
+    { one broken point spoils all }
     Exit;
   { exactly where it ends }
   Tmp[N] := P[2];
@@ -620,13 +669,16 @@ begin
   { twice as many lines are four times nearer to the curve }
   for I := 0 to kMaxCubicLevel - 1 do
   begin
+    { near enough }
     if Diff < Tolerance then
       Exit(1 shl I);
     Tolerance := Tolerance * 4;
   end;
+  { there is a limit }
   Result := 1 shl kMaxCubicLevel;
 end;
 
+{ a part that does not turn sharply }
 procedure THairTarget.CubicLines(P: PSkPoint; LineClip: PSkIRect);
 var
   I, N: LongInt;
@@ -645,6 +697,7 @@ begin
     C.X := 3 * (P[1].X - P[0].X);
     C.Y := 3 * (P[1].Y - P[0].Y);
     T := 0;
+    { evenly along T }
     DT := 1 / N;
     for I := 1 to N - 1 do
     begin
@@ -658,14 +711,17 @@ begin
   { both ends exactly }
   Tmp[0] := P[0];
   Tmp[N] := P[3];
+  { as one long line }
   Lines(@Tmp[0], N + 1, LineClip);
 end;
 
+{ True if the angle is not a sharp one }
 function AtMost90(const P0, Pivot, P2: TSkPoint): Boolean;
 begin
   Result := SkDotProduct(P0 - Pivot, P2 - Pivot) >= 0;
 end;
 
+{ a curve with four points }
 procedure THairTarget.Cubic(P: PSkPoint);
 var
   LineClip: PSkIRect;
@@ -685,16 +741,19 @@ begin
   { it turns sharply somewhere: cut there }
   Count := 0;
   for I := 0 to SkFindCubicMaxCurvature(P, @Roots[0]) - 1 do
+    { only within the curve }
     if (Roots[I] > 0) and (Roots[I] < 1) then
     begin
       T[Count] := Roots[I];
       Inc(Count);
     end;
   if Count = 0 then
+    { all of it in one piece }
     Move(P^, Tmp[0], 4 * SizeOf(TSkPoint))
   else
     SkChopCubicAt(P, @Tmp[0], @T[0], Count);
   for I := 0 to Count do
+    { each piece begins where the one before ends }
     CubicLines(@Tmp[I * 3], LineClip);
 end;
 
@@ -744,11 +803,14 @@ begin
   else
     Outset := 3.14159265 / 8;
   if AtStart then
+    { the first point moves back }
     Extend(0, 1);
   if AtEnd then
+    { the last one moves on }
     Extend(Count - 1, -1);
 end;
 
+{ all lines and curves of a path }
 procedure SkHairPath(const Raw: TSkPathRaw; Clip: PSkIRect; Blitter: TSkBlitter; Cap: TSkStrokeCap;
   AntiAlias: Boolean; const Parts: TSkIRects);
 var
@@ -765,12 +827,14 @@ var
   begin
     repeat
       Inc(Index);
+    { up to the next contour or to the close }
     until (Index >= Raw.VerbCount) or (Raw.Verbs[Index] in [kSkMove, kSkClose]);
     Result := (Index < Raw.VerbCount) and (Raw.Verbs[Index] = kSkClose);
   end;
 
 begin
   if Raw.IsEmpty then
+    { no path, no line }
     Exit;
   Target.Clip := Clip;
   Target.Parts := Parts;
@@ -778,6 +842,7 @@ begin
   Target.AntiAlias := AntiAlias;
   if Clip <> nil then
   begin
+    { the clip, one pixel smaller and one pixel larger }
     Target.Inset := TSkRect.Make(Clip^);
     Target.Outset := Target.Inset.MakeOutset(1, 1);
     Target.Inset.Inset(1, 1);
@@ -794,20 +859,25 @@ begin
   Iter := Raw.Iter;
   while Iter.Next do
   begin
+    { the number of this verb }
     Inc(VerbIndex);
     AtStart := HasPrevious and (Previous = kSkMove);
+    { is it the last one of its contour? }
     AtEnd := (VerbIndex + 1 >= Raw.VerbCount) or (Raw.Verbs[VerbIndex + 1] in [kSkMove, kSkClose]);
     case Iter.Verb of
       kSkMove:
         begin
+          { a new contour begins }
           First := Iter.Points[0];
           Last := First;
           IsClosed := (Cap <> kSkButtCap) and IsContourClosed(VerbIndex);
         end;
       kSkClose:
         begin
+          { the line back to the start }
           Pts[0] := Last;
           Pts[1] := First;
+          { if this is the only line it has two ends }
           if (Cap <> kSkButtCap) and AtStart then
             ExtendPoints(Cap, AtStart, AtEnd, @Pts[0], 2);
           Target.Lines(@Pts[0], 2, Clip);
@@ -826,12 +896,14 @@ begin
       if (Cap <> kSkButtCap) and (not IsClosed or IsDegenerate) then
         ExtendPoints(Cap, AtStart, AtEnd, @Pts[0], Count);
       case Iter.Verb of
+        { each kind in its own way }
         kSkLine: Target.Lines(@Pts[0], 2, Clip);
         kSkQuad: Target.Quad(@Pts[0]);
         kSkConic: Target.Conic(@Pts[0], Iter.Weight);
       else
         Target.Cubic(@Pts[0]);
       end;
+      { the next one begins here }
       Last := Pts[Count - 1];
     end;
     if Cap <> kSkButtCap then
@@ -839,17 +911,20 @@ begin
       { a contour that is closed ends where its longer line begins }
       if AtStart and not (Iter.Verb in [kSkMove, kSkClose]) then
         First := Pts[0];
+      { for the next verb }
       HasPrevious := True;
       Previous := Iter.Verb;
     end;
   end;
 end;
 
+{ four thin lines round a rectangle }
 procedure SkHairRect(const Rect: TSkRect; const Clip: TSkIRect; Blitter: TSkBlitter);
 var
   R: TSkIRect;
   Clipping: TSkRectClipBlitter;
 begin
+  { the pixels that they go through }
   R := TSkIRect.MakeLTRB(SkFloorToInt(Rect.Left), SkFloorToInt(Rect.Top),
     SkFloorToInt(Rect.Right + 1), SkFloorToInt(Rect.Bottom + 1));
   { far enough not to be seen }
@@ -881,21 +956,25 @@ procedure SkFillIRect(const R: TSkIRect; const Clip: TSkIRect; Blitter: TSkBlitt
 var
   T: TSkIRect;
 begin
+  { what both share }
   if T.Intersect(R, Clip) then
     Blitter.BlitRect(T.Left, T.Top, T.Width, T.Height);
 end;
 
 procedure SkFillRect(const R: TSkRect; const Clip: TSkIRect; Blitter: TSkBlitter);
 begin
+  { whole pixels }
   SkFillIRect(R.Round, Clip, Blitter);
 end;
 
+{ the frame of a rectangle }
 procedure SkFrameRect(const R: TSkRect; const Stroke: TSkPoint; const Clip: TSkIRect;
   Blitter: TSkBlitter);
 var
   RX, RY: Single;
   Outer: TSkRect;
 begin
+  { no such line }
   if (Stroke.X < 0) or (Stroke.Y < 0) then
     Exit;
   { half of the width to each side }
@@ -908,6 +987,7 @@ begin
     { a flat one does not get longer at its ends }
     if R.Width = 0 then
     begin
+      { no higher than it was }
       Outer.Top := R.Top;
       Outer.Bottom := R.Bottom;
     end;
@@ -916,6 +996,7 @@ begin
       Outer.Left := R.Left;
       Outer.Right := R.Right;
     end;
+    { the hole in the middle is gone }
     SkFillRect(Outer, Clip, Blitter);
     Exit;
   end;
@@ -934,26 +1015,31 @@ type
   { 8 bits after the point }
   TFDot8 = LongInt;
 
+{ rounded to eight bits }
 function FixedToFDot8(X: TSkFixed): TFDot8; inline;
 begin
   Result := Asr32(LongInt(X + $80), 8);
 end;
 
+{ cut off }
 function FloatToFDot8(X: Single): TFDot8; inline;
 begin
   Result := FloatToInt(X * 256);
 end;
 
+{ the whole pixel }
 function FDot8Floor(X: TFDot8): LongInt; inline;
 begin
   Result := Asr32(X, 8);
 end;
 
+{ the next one, unless it is whole }
 function FDot8Ceil(X: TFDot8): LongInt; inline;
 begin
   Result := Asr32(X + 255, 8);
 end;
 
+{ one row, all of it covered by Alpha }
 procedure DoScanline(L, Top, R, Alpha: LongInt; Blitter: TSkBlitter);
 var
   Left, Right: LongInt;
@@ -976,16 +1062,20 @@ begin
     BlitRun(Blitter, Left, Top, Right - Left, Alpha);
   { and so is the last one }
   if R and 255 <> 0 then
+    { what is left on the right side }
     Blitter.BlitV(Right, Top, 1, (Alpha * (R and 255)) shr 8);
 end;
 
+{ a rectangle with 8 bits behind the point }
 procedure AntiFillDot8(L, T, R, B: TFDot8; Blitter: TSkBlitter; FillInner: Boolean);
 var
   Top, Bottom, Height, Left, Right: LongInt;
 begin
+  { it has no area }
   if (L >= R) or (T >= B) then
     Exit;
   Top := FDot8Floor(T);
+  { it lies within one row }
   if Top = FDot8Floor(B - 1) then
   begin
     { within one row }
@@ -1011,13 +1101,16 @@ begin
       { the left side covers its pixels in part only }
       if L and 255 <> 0 then
       begin
+        { the part of the pixel to its right }
         Blitter.BlitV(Left, Top, Height, 256 - L and 255);
         Inc(Left);
       end;
       Right := FDot8Floor(R);
+      { the middle, which is left out for a frame }
       if (Right > Left) and FillInner then
         Blitter.BlitRect(Left, Top, Right - Left, Height);
       if R and 255 <> 0 then
+        { the part of the pixel to its left }
         Blitter.BlitV(Right, Top, Height, R and 255);
     end;
   end;
@@ -1026,16 +1119,19 @@ begin
     DoScanline(L, Bottom, R, B and 255, Blitter);
 end;
 
+{ with smooth edges }
 procedure SkAntiFillRect(const R: TSkRect; const Clip: TSkIRect; Blitter: TSkBlitter);
 var
   T: TSkRect;
 begin
   T := TSkRect.Make(Clip);
+  { the part that can be seen }
   if T.Intersect(R) then
     AntiFillDot8(FixedToFDot8(SkFloatToFixed(T.Left)), FixedToFDot8(SkFloatToFixed(T.Top)),
       FixedToFDot8(SkFloatToFixed(T.Right)), FixedToFDot8(SkFloatToFixed(T.Bottom)), Blitter, True);
 end;
 
+{ only if it has an area }
 procedure FillCheckRect(L, T, R, B: LongInt; Blitter: TSkBlitter); inline;
 begin
   if (L < R) and (T < B) then
@@ -1058,17 +1154,20 @@ begin
     Wide := R - L;
     { 256 becomes 255 }
     Dec(Wide, Wide shr 8);
+    { one pixel alone }
     Blitter.BlitV(FDot8Floor(L), Top, 1, InvAlphaMul(Alpha, Wide));
     Exit;
   end;
   Left := FDot8Floor(L);
   if L and 255 <> 0 then
   begin
+    { the first one }
     Blitter.BlitV(Left, Top, 1, InvAlphaMul(Alpha, L and 255));
     Inc(Left);
   end;
   Right := FDot8Floor(R);
   if Right > Left then
+    { the middle }
     BlitRun(Blitter, Left, Top, Right - Left, Alpha);
   if R and 255 <> 0 then
     { what lies to the right of the inner side is covered }
@@ -1084,12 +1183,14 @@ begin
   { within one row }
   if Top = FDot8Floor(B - 1) then
   begin
+    { what the hole leaves of this row }
     if 256 - (B - T) <> 0 then
       InnerScanline(L, Top, R, 256 - (B - T), Blitter);
     Exit;
   end;
   if T and 255 <> 0 then
   begin
+    { the row above the hole starts }
     InnerScanline(L, Top, R, T and 255, Blitter);
     Inc(Top);
   end;
@@ -1098,11 +1199,14 @@ begin
   if Height > 0 then
   begin
     if L and 255 <> 0 then
+      { the pixels at the left side of the hole }
       Blitter.BlitV(FDot8Floor(L), Top, Height, L and 255);
     if R and 255 <> 0 then
+      { and those at the right side }
       Blitter.BlitV(FDot8Floor(R), Top, Height, not R and 255);
   end;
   if B and 255 <> 0 then
+    { the last row of the hole }
     InnerScanline(L, Bottom, R, not B and 255, Blitter);
 end;
 
@@ -1111,11 +1215,13 @@ procedure AlignThinStroke(var Edge1, Edge2: TFDot8); inline;
 begin
   if FDot8Floor(Edge1) = FDot8Floor(Edge2) then
   begin
+    { both sides move by the same amount }
     Dec(Edge2, Edge1 and 255);
     Edge1 := Edge1 and not 255;
   end;
 end;
 
+{ a frame with smooth edges }
 procedure SkAntiFrameRect(const R: TSkRect; const Stroke: TSkPoint; const Clip: TSkIRect;
   Blitter: TSkBlitter);
 var
@@ -1132,12 +1238,15 @@ begin
     RY := 0;
   if R.Height = 0 then
     RX := 0;
+  { the outer side }
   OuterL := FloatToFDot8(R.Left - RX);
   OuterT := FloatToFDot8(R.Top - RY);
   OuterR := FloatToFDot8(R.Right + RX);
   OuterB := FloatToFDot8(R.Bottom + RY);
+  { all pixels that are touched }
   Outer := TSkIRect.MakeLTRB(FDot8Floor(OuterL), FDot8Floor(OuterT), FDot8Ceil(OuterR),
     FDot8Ceil(OuterB));
+  { nothing can be seen of it }
   if not TSkIRect.Intersects(Clip, Outer) then
     Exit;
   Clipping := nil;
@@ -1150,12 +1259,14 @@ begin
   { what is left of the width goes inwards }
   RX := Stroke.X - RX;
   RY := Stroke.Y - RY;
+  { the inner side }
   InnerL := FloatToFDot8(R.Left + RX);
   InnerT := FloatToFDot8(R.Top + RY);
   InnerR := FloatToFDot8(R.Right - RX);
   InnerB := FloatToFDot8(R.Bottom - RY);
   if (Stroke.X < 1) or (Stroke.Y < 1) then
   begin
+    { each of the four sides }
     AlignThinStroke(OuterL, InnerL);
     AlignThinStroke(OuterT, InnerT);
     AlignThinStroke(InnerR, OuterR);

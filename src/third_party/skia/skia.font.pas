@@ -82,6 +82,7 @@ begin
   Y0 := Path.Points[0].Y;
   X1 := X0;
   Y1 := Y0;
+  { all points, also those beside a curve }
   for I := 1 to Path.PointCount - 1 do
     with Path.Points[I] do
     begin
@@ -93,6 +94,7 @@ begin
   Result := TRectF.Create(X0, Y0, X1 - X0, Y1 - Y0);
 end;
 
+{ a picture of a letter, as in fonts for emoji }
 function SkGlyphBitmapMatrix(Font: TSkrifaFont; const Bitmap: TGlyphBitmap; Size: Single;
   const Remaining: TSkMatrix): TSkMatrix;
 var ImageToSize, UnitsToSize: Single;
@@ -108,6 +110,7 @@ begin
   if Bitmap.IsFromBottom then Result.PreTranslate(0, -Bitmap.Height);
 end;
 
+{ the plain form of a font }
 constructor TSkFont.Create(ATypeface: TSkTypeface; ASize: Single);
 begin
   Typeface.Assign(ATypeface);
@@ -117,6 +120,7 @@ begin
   IsOnWholePixels := False;
 end;
 
+{ small sizes are computed from a larger one }
 function TSkFont.Canonical(out Scale: Single): Single;
 begin
   { up to the limit it is measured in its own size }
@@ -214,6 +218,7 @@ begin
   end;
 end;
 
+{ the box around the letter }
 function TSkFont.PathBounds(Glyph: TSkGlyphID): TRectF;
 var Outline: TGlyphPath;
 begin
@@ -251,6 +256,7 @@ begin
   Result.AvgCharWidth := From.AverageWidth * Scale;
   Result.MaxCharWidth := From.MaxWidth * Scale;
   Result.XMin := From.XMin * Scale;
+  { the largest box that any letter has }
   Result.XMax := From.XMax * Scale;
   { many old fonts do not have these two }
   if From.XHeight = 0 then From.XHeight := HeightOf('x');
@@ -260,6 +266,7 @@ begin
   { a table that only fonts with variations have }
   Result.BoundsAreInvalid := not Typeface.Get.Table('fvar').IsEmpty;
   Result.HasUnderline := From.HasUnderline;
+  { not every font says where lines go }
   if From.HasUnderline then
   begin
     Result.UnderlinePosition := -From.UnderlineOffset * Scale;

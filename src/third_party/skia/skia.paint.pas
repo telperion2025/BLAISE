@@ -17,14 +17,19 @@ uses
   skia.stroke;
 
 type
+  { filled, a line around it, or both }
   TSkPaintStyle = (kSkFill, kSkStroke, kSkStrokeAndFill);
 
+  { how something is drawn, but not what }
   TSkPaint = record
     Color: TSkColor4f;
     Style: TSkPaintStyle;
+    { for lines: how wide, and how far sharp corners may stick out }
     StrokeWidth, StrokeMiter: Single;
+    { how lines end, and how they meet }
     StrokeCap: TSkStrokeCap;
     StrokeJoin: TSkStrokeJoin;
+    { smooth edges, and dots against stripes of colour }
     AntiAlias, Dither: Boolean;
     BlendMode: TSkBlendMode;
     Dash: TSkDash;
@@ -50,15 +55,18 @@ begin
   { black, and the whole shape is filled }
   P.Color := TSkColor4f.Create(0, 0, 0, 1);
   P.Style := kSkFill;
+  { 0 is the thinnest line that there is }
   P.StrokeWidth := 0;
   P.StrokeMiter := kSkDefaultMiter;
   P.StrokeCap := kSkButtCap;
   P.StrokeJoin := kSkMiterJoin;
   P.AntiAlias := False;
   P.Dither := False;
+  { over what is there }
   P.BlendMode := kSkBlendSrcOver;
 end;
 
+{ then nobody has to do the work }
 function TSkPaint.DrawsNothing: Boolean;
 begin
   { something transparent changes nothing with these modes }
@@ -66,11 +74,13 @@ begin
     kSkBlendSrcATop, kSkBlendDstOut, kSkBlendDstOver, kSkBlendPlus]);
 end;
 
+{ from 0 to 255 }
 function TSkPaint.Alpha: Byte;
 begin
   Result := Color.ToSkColor shr 24;
 end;
 
+{ the colour itself stays }
 procedure TSkPaint.SetAlpha(Value: Byte);
 begin
   Color.A := Single(Value) * Single(1 / 255);
@@ -81,6 +91,7 @@ begin
   Color := TSkColor4f.FromSkColor(Value);
 end;
 
+{ all that is needed to make a shape from a line }
 function TSkPaint.StrokeRec(ResScale: Single): TSkStrokeRec;
 begin
   Result.Width := StrokeWidth;
@@ -89,6 +100,7 @@ begin
   Result.ResScale := ResScale;
   Result.Cap := StrokeCap;
   Result.Join := StrokeJoin;
+  { a filled shape has no line }
   case Style of
     kSkFill:
       { less than 0 means that it is filled }

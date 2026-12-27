@@ -114,11 +114,13 @@ begin
     Result := X;
 end;
 
+{ as on a graphics card }
 function Dot(const A, B: TSkPoint3): Single; inline;
 begin
   Result := Mad(A.X, B.X, Mad(A.Y, B.Y, A.Z * B.Z));
 end;
 
+{ made so long that its length is 1 }
 function Normalized(const P: TSkPoint3): TSkPoint3;
 var
   Long: Single;
@@ -162,6 +164,7 @@ begin
   C[3] := FState.A;
 end;
 
+{ a neighbour of the pixel }
 procedure TSkEffectStep.EvalNear(Child: LongInt; DX, DY: Single; out C: TColors);
 var
   AX, AY: TSkLanes;
@@ -208,6 +211,7 @@ end;
 
 { ---- two over each other ----------------------------------------------------------- }
 
+{ the simple modes are steps of the pipeline }
 type
   TSkBlendShader = class(TSkShader)
   private
@@ -218,6 +222,7 @@ type
       const Matrix: TSkMatrixRec): Boolean; override;
   end;
 
+  { four numbers: k1 to k4 of feComposite }
   TSkArithmeticShader = class(TSkEffectShader)
   private
     FK: TSkFour;
@@ -226,6 +231,7 @@ type
     procedure Shade(Step: TSkEffectStep; out C: TColors); override;
   end;
 
+{ needs only the steps that there are }
 function TSkBlendShader.AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
   const Matrix: TSkMatrixRec): Boolean;
 var
@@ -260,6 +266,7 @@ begin
   Result := Made;
 end;
 
+{ result = k1 s d + k2 s + k3 d + k4 }
 function SkMakeArithmeticShader(const K: TSkFour; KeepsPremul: Boolean; const Dst, Src: ISkShader): ISkShader;
 var
   Made: TSkArithmeticShader;
@@ -276,6 +283,7 @@ begin
   Result := Made;
 end;
 
+{ for all pixels of the step }
 procedure TSkArithmeticShader.Shade(Step: TSkEffectStep; out C: TColors);
 var
   Src, Dst: TColors;
@@ -326,6 +334,7 @@ type
 const
   kRandMaximum = 2147483647;
 
+{ the noise has to be the same in every browser }
 function TSkNoiseShader.Random: LongInt;
 const
   kAmplitude = 16807;
@@ -339,6 +348,7 @@ begin
   FSeed := Result;
 end;
 
+{ mixes the numbers 0 to 255 and makes a direction for each }
 procedure TSkNoiseShader.Init(Seed: Single);
 const
   kHalfMax: Single = 32767.5;
@@ -414,10 +424,12 @@ begin
   Fit(FFrequencyX, Width);
   Fit(FFrequencyY, Height);
   FStitchX := Wrap(Width * FFrequencyX);
+  { the numbers begin anew at these places }
   FStitchY := Wrap(Height * FFrequencyY);
   FIsStitched := True;
 end;
 
+{ smooth noise: directions at the corners, mixed in between }
 procedure TSkNoiseShader.Shade(Step: TSkEffectStep; out C: TColors);
 var
   I, Octave, Channel: LongInt;
@@ -426,6 +438,7 @@ var
   LatticeX, LatticeY, B00, B10, B01, B11: LongInt;
   Sum: array[0..3] of Single;
 
+  { how much the direction at one corner says about this place }
   function Along(Index: LongInt; DX, DY: Single): Single;
   const
     kTo1: Single = 2 / 65535;
@@ -531,6 +544,7 @@ begin
     else
       Exit(SkMakeColorShader(TSkColor4f.Create(0, 0, 0, 0)));
   Made := TSkNoiseShader.Create;
+  { the same numbers that feTurbulence has }
   Made.FIsFractal := IsFractal;
   Made.FFrequencyX := FrequencyX;
   Made.FFrequencyY := FrequencyY;
@@ -544,6 +558,7 @@ end;
 { ---- one from another -------------------------------------------------------------- }
 
 type
+  { a picture that ends at its bounds, with smooth edges }
   TSkDecalShader = class(TSkEffectShader)
   private
     FBounds: TSkRect;
@@ -551,6 +566,7 @@ type
     procedure Shade(Step: TSkEffectStep; out C: TColors); override;
   end;
 
+  { the colours of one picture moved by those of another }
   TSkDisplacementShader = class(TSkEffectShader)
   private
     FScaleX, FScaleY: Single;
@@ -559,6 +575,7 @@ type
     procedure Shade(Step: TSkEffectStep; out C: TColors); override;
   end;
 
+  { a height for each pixel becomes the direction of its surface }
   TSkNormalShader = class(TSkEffectShader)
   private
     FEdges: TSkRect;
@@ -567,6 +584,7 @@ type
     procedure Shade(Step: TSkEffectStep; out C: TColors); override;
   end;
 
+  { light on such a surface }
   TSkLightingShader = class(TSkEffectShader)
   private
     FWhat: TSkLighting;
@@ -574,6 +592,7 @@ type
     procedure Shade(Step: TSkEffectStep; out C: TColors); override;
   end;
 
+  { makes shapes thicker or thinner }
   TSkMorphologyShader = class(TSkEffectShader)
   private
     FFlip, FDX, FDY: Single;
@@ -583,6 +602,7 @@ type
     procedure Shade(Step: TSkEffectStep; out C: TColors); override;
   end;
 
+  { each pixel from its neighbours, with a weight for each }
   TSkConvolutionShader = class(TSkEffectShader)
   private
     FWhat: TSkConvolution;
@@ -599,6 +619,7 @@ begin
   { how much of the pixel is within, side by side }
   for I := 0 to Step.Count - 1 do
   begin
+    { the distance to each of the four sides, at most 1 }
     Part := Clamp01(Step.X[I] - FBounds.Left + Single(0.5)) * Clamp01(Step.Y[I] - FBounds.Top + Single(0.5));
     Part := Part * Clamp01(FBounds.Right - Step.X[I] + Single(0.5));
     Part := Part * Clamp01(FBounds.Bottom - Step.Y[I] + Single(0.5));
@@ -607,6 +628,7 @@ begin
   end;
 end;
 
+{ one child, and the box }
 function SkMakeDecalShader(const Image: ISkShader; const Bounds: TSkRect): ISkShader;
 var
   Made: TSkDecalShader;
@@ -619,6 +641,7 @@ begin
   Result := Made;
 end;
 
+{ feDisplacementMap }
 procedure TSkDisplacementShader.Shade(Step: TSkEffectStep; out C: TColors);
 var
   Map: TColors;
@@ -646,6 +669,7 @@ begin
   Step.Eval(1, X, Y, C);
 end;
 
+{ nothing to move, nothing to see }
 function SkMakeDisplacementShader(const Map, Colors: ISkShader; ScaleX, ScaleY: Single;
   ChannelX, ChannelY: LongInt): ISkShader;
 var
@@ -717,6 +741,7 @@ begin
   end;
 end;
 
+{ feDiffuseLighting and feSpecularLighting use it first }
 function SkMakeNormalShader(const Alphas: ISkShader; const Edges: TSkRect; Depth: Single): ISkShader;
 var
   Made: TSkNormalShader;
@@ -729,6 +754,7 @@ begin
   Result := Made;
 end;
 
+{ how light falls on it }
 procedure TSkLightingShader.Shade(Step: TSkEffectStep; out C: TColors);
 const
   kConeThreshold: Single = 0.016;
@@ -742,6 +768,7 @@ begin
   Step.Eval(0, Step.X, Step.Y, Normals);
   for I := 0 to Step.Count - 1 do
   begin
+    { the direction of the surface here }
     N := TSkPoint3.Make(Normals[0][I], Normals[1][I], Normals[2][I]);
     { far away: the same direction everywhere }
     if FWhat.Kind = kSkDistantLight then
@@ -788,6 +815,7 @@ begin
   end;
 end;
 
+{ the normals are the first child }
 function SkMakeLightingShader(const Normals: ISkShader; const Lighting: TSkLighting): ISkShader;
 var
   Made: TSkLightingShader;
@@ -841,6 +869,7 @@ begin
       C[J][I] := FFlip * C[J][I];
 end;
 
+{ thinner is the same as thicker with the signs turned }
 function MakeMorphologyShader(const Child: ISkShader; IsDilate, IsVertical, IsSparse: Boolean;
   Radius: LongInt): ISkShader;
 var
@@ -860,18 +889,21 @@ begin
   Result := Made;
 end;
 
+{ looks at each neighbour up to Radius }
 function SkMakeLinearMorphologyShader(const Child: ISkShader; IsDilate, IsVertical: Boolean;
   Radius: LongInt): ISkShader;
 begin
   Result := MakeMorphologyShader(Child, IsDilate, IsVertical, False, Radius);
 end;
 
+{ only at two, after an earlier step has done the rest }
 function SkMakeSparseMorphologyShader(const Child: ISkShader; IsDilate, IsVertical: Boolean;
   Radius: LongInt): ISkShader;
 begin
   Result := MakeMorphologyShader(Child, IsDilate, IsVertical, True, Radius);
 end;
 
+{ feConvolveMatrix }
 procedure TSkConvolutionShader.Shade(Step: TSkEffectStep; out C: TColors);
 var
   Seen, Sum: TColors;
@@ -881,6 +913,7 @@ var
 begin
   FillChar(Sum, SizeOf(Sum), 0);
   FillChar(Alphas, SizeOf(Alphas), 0);
+  { each neighbour by its weight }
   for Row := 0 to FWhat.Height - 1 do
     for Column := 0 to FWhat.Width - 1 do
     begin
@@ -895,6 +928,7 @@ begin
           { the pixel itself keeps its alpha }
           if (Row = FWhat.OffsetY) and (Column = FWhat.OffsetX) then
             Alphas[I] := Seen[3][I];
+          { with or without alpha, as the filter wants }
           Scale := UnpremulScale(Seen[3][I]);
           for J := 0 to 2 do
             Seen[J][I] := Seen[J][I] * Scale;
@@ -924,6 +958,7 @@ begin
   end;
 end;
 
+{ the numbers are kept as they are }
 function SkMakeConvolutionShader(const Child: ISkShader; const What: TSkConvolution): ISkShader;
 var
   Made: TSkConvolutionShader;

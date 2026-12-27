@@ -22,14 +22,17 @@ uses skia.bitmap_context, skia.pixmap, skia.raster_pipeline, skia.rect;
 
 type
   TSkImageShader = class(TSkShader)
+  { a picture as a colour that differs from place to place }
   private
     FImage: ISkImage;
     FTileX, FTileY: TSkTileMode;
     FSampling: TSkSampling;
   public
     function IsOpaque: Boolean; override;
+    { the general way, with steps }
     function AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
       const Matrix: TSkMatrixRec): Boolean; override;
+    { the fast way, or nil if this case is too difficult }
     function MakeContext(const Matrix: TSkMatrix; Alpha: Byte): TSkShaderContext; override;
   end;
 
@@ -87,6 +90,7 @@ begin
   Result[15] := kSixth * B + C;
 end;
 
+{ only if no place is without a pixel }
 function TSkImageShader.IsOpaque: Boolean;
 begin
   Result := FImage.Pixmap.IsOpaque and (FTileX <> kSkTileDecal) and (FTileY <> kSkTileDecal);
@@ -114,6 +118,7 @@ begin
   if not TSkRect.MakeLTRB(-kMost, -kMost, kMost, kMost).Contains(
     Inverse.MapRect(TSkRect.MakeWH(32767, 32767))) then
     Exit;
+  { this one knows the pictures and the matrix }
   Result := SkCreateBitmapContext(FImage, Inverse, FTileX, FSampling, Alpha);
 end;
 
@@ -137,10 +142,12 @@ var
     Result.Gather.Height := Pixmap.Height;
     Result.LimitX := P.Arena.Alloc(SizeOf(TSkTileContext));
     Result.LimitY := P.Arena.Alloc(SizeOf(TSkTileContext));
+    { how often it is repeated, and its inverse for speed }
     Result.LimitX.Scale := Pixmap.Width;
     Result.LimitX.InvScale := Single(1) / Pixmap.Width;
     Result.LimitY.Scale := Pixmap.Height;
     Result.LimitY.InvScale := Single(1) / Pixmap.Height;
+    { four neighbours in each direction, with these weights }
     if FSampling.IsCubic then
       Result.Gather.Weights := CubicWeights(FSampling.B, FSampling.C)
     { a place exactly between two belongs to the one before }
@@ -150,6 +157,7 @@ var
       Result.LimitX.MirrorBiasDir := 1;
       Result.LimitY.MirrorBiasDir := 1;
     end;
+    { only for pictures that end at their edge }
     Result.Decal := nil;
     if (FTileX = kSkTileDecal) or (FTileY = kSkTileDecal) then
     begin
@@ -158,12 +166,14 @@ var
       Result.Decal.LimitY := Result.LimitY.Scale;
       if Result.Gather.RoundDownAtInteger then
       begin
+        { the last pixel itself still counts }
         Result.Decal.InclusiveEdgeX := Result.Decal.LimitX;
         Result.Decal.InclusiveEdgeY := Result.Decal.LimitY;
       end;
     end;
   end;
 
+  { the place is brought into the picture, and the pixel is read }
   procedure AppendGather(const Level: TLevel);
   begin
     { what lies outside is brought back, or marked }
@@ -184,10 +194,12 @@ var
     end;
     { reads the pixel }
     P.Append(TSkPipelineOp.GatherN32, Level.Gather);
+    { a pixel beyond the edge is transparent }
     if Level.Decal <> nil then
       P.Append(TSkPipelineOp.CheckDecalMask, Level.Decal);
   end;
 
+  { one, four or sixteen pixels for each place }
   procedure AppendSamples(const Level: TLevel);
   const
     kCubicX: array[0..3] of TSkPipelineOp = (TSkPipelineOp.BicubicN3X, TSkPipelineOp.BicubicN1X,
@@ -243,6 +255,7 @@ var
     Corners: array[0..3] of TSkPoint;
     R: TSkRect;
   begin
+    { no pixels were named, so none is too far }
     if Rec.DstBounds.IsEmpty then
       Exit(False);
     Corners[0].SetXY(Rec.DstBounds.Left, Rec.DstBounds.Top);
@@ -283,6 +296,7 @@ begin
   { two versions are mixed }
   if Access.LowerWeight > 0 then
   begin
+    { how much of the smaller one, and how the places differ }
     Mips := P.Arena.Alloc(SizeOf(TSkMipmapContext));
     Mips.LowerWeight := Access.LowerWeight;
     Mips.ScaleX := Single(Access.Lower.Width) / Access.Upper.Width;
@@ -306,11 +320,14 @@ begin
   else
   begin
     Sampler := P.Arena.Alloc(SizeOf(TSkSamplerContext));
+    { the larger version }
     AppendSamples(Upper);
     if Mips <> nil then
     begin
       P.Append(TSkPipelineOp.MipmapLinearUpdate, Mips);
+      { the smaller one }
       AppendSamples(Lower);
+      { and both together }
       P.Append(TSkPipelineOp.MipmapLinearFinish, Mips);
     end;
   end;

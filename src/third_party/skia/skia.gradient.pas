@@ -86,16 +86,19 @@ type
       const Matrix: TSkMatrixRec): Boolean; override;
   end;
 
+  { along a line }
   TSkLinearGradient = class(TSkGradientShader)
   protected
     procedure AppendGradientStages(var P, Post: TSkRasterPipeline); override;
   end;
 
+  { from the middle of a circle }
   TSkRadialGradient = class(TSkGradientShader)
   protected
     procedure AppendGradientStages(var P, Post: TSkRasterPipeline); override;
   end;
 
+  { round a point }
   TSkSweepGradient = class(TSkGradientShader)
   private
     FBias, FScale: Single;
@@ -103,6 +106,7 @@ type
     procedure AppendGradientStages(var P, Post: TSkRasterPipeline); override;
   end;
 
+  { three different ways of computing the third kind }
   TConicalKind = (kConicalRadial, kConicalStrip, kConicalFocal);
 
   { of two circles, seen from the point where the lines along both of them meet }
@@ -115,6 +119,7 @@ type
     function IsNativelyFocal: Boolean;
   end;
 
+  { between two circles }
   TSkConicalGradient = class(TSkGradientShader)
   private
     FKind: TConicalKind;
@@ -126,6 +131,7 @@ type
     function IsOpaque: Boolean; override;
   end;
 
+{ of red, green and blue }
 function LeastOf(A, B, C: Single): Single;
 begin
   Result := Min(A, Min(B, C));
@@ -179,6 +185,7 @@ begin
   Result.B := Single(Single(1) - MostOf(C.R, C.G, C.B)) * Single(100);
 end;
 
+{ Lab: brightness, and two colours against each other }
 function XYZD50ToLab(const C: TSkColor4f; var IsPowerless: Boolean): TSkColor4f;
 const
   kX: Single = 0.3457;
@@ -227,12 +234,14 @@ begin
   L := CbrtF(Single(0.4122214708) * C.R + Single(0.5363325363) * C.G + Single(0.0514459929) * C.B);
   M := CbrtF(Single(0.2119034982) * C.R + Single(0.6806995451) * C.G + Single(0.1073969566) * C.B);
   S := CbrtF(Single(0.0883024619) * C.R + Single(0.2817188376) * C.G + Single(0.6299787005) * C.B);
+  { the numbers are those of its inventor }
   Result.R := Single(0.2104542553) * L + Single(0.7936177850) * M - Single(0.0040720468) * S;
   Result.G := Single(1.9779984951) * L - Single(2.4285922050) * M + Single(0.4505937099) * S;
   Result.B := Single(0.0259040371) * L + Single(0.7827717662) * M - Single(0.8086757660) * S;
   Result.A := C.A;
 end;
 
+{ the same with a hue }
 function LinearSRGBToOKHCL(const C: TSkColor4f; var IsPowerless: Boolean): TSkColor4f;
 begin
   Result := ToHCL(LinearSRGBToOKLab(C, IsPowerless), 1e-6, IsPowerless);
@@ -263,6 +272,7 @@ end;
 
 { ---- TSkGradientShader ------------------------------------------------------------- }
 
+{ colours without places are spread evenly }
 constructor TSkGradientShader.Create(const Gradient: TSkGradient; const PointsToUnit: TSkMatrix);
 var
   Given, I, J, Start, Count, Kept: LongInt; Previous, Current, Step: Single;
@@ -274,6 +284,7 @@ begin
   FInPremul := Gradient.InPremul;
   FSpace := Gradient.Space;
   FHueMethod := Gradient.HueMethod;
+  { as it was given }
   Given := Length(Gradient.Colors);
   Count := Given;
   if Gradient.Positions <> nil then
@@ -349,6 +360,7 @@ begin
       end;
       I := J;
     end;
+  { those that are not needed are gone }
   SetLength(FPositions, Kept);
   SetLength(FColors, Kept);
 end;
@@ -375,6 +387,7 @@ begin
   Result := True;
 end;
 
+{ beyond a gradient that ends there is nothing }
 function TSkGradientShader.IsOpaque: Boolean;
 begin
   Result := FColorsAreOpaque and (FTileMode <> kSkTileDecal);
@@ -387,6 +400,7 @@ begin
   else Result := Single(Index) / Single(Length(FColors) - 1);
 end;
 
+{ the colours in the space in which they are mixed }
 procedure TSkGradientShader.Transform(Arena: TSkPipelineArena; out Colors: TColors;
   out Positions: TSingles);
 var
@@ -394,6 +408,7 @@ var
   IsPowerless: array of Boolean; AnyPowerless, IsPolar: Boolean;
   Old: TColors; I, Count: LongInt; Delta, Turn, H1, H2: Single;
 
+  { one more, with the hue from another one }
   procedure Add(const Color, HueFrom: TSkColor4f);
   var C: TSkColor4f;
   begin
@@ -431,6 +446,7 @@ begin
   AnyPowerless := False;
   IsPowerless := nil;
   SetLength(IsPowerless, Count);
+  { one after the other }
   if Assigned(Convert) then
     for I := 0 to Count - 1 do
     begin
@@ -457,6 +473,7 @@ begin
     SetLength(Positions, Count);
   end;
 
+  { a hue can go round two ways }
   if FSpace in [kSkInterpolateLCH, kSkInterpolateOKLCH, kSkInterpolateHSL, kSkInterpolateHWB] then
   begin
     { a hue is an angle, so there are two ways from one to the next }
@@ -498,6 +515,7 @@ begin
       end;
 end;
 
+{ all four numbers }
 function IsSameColor(const A, B: TSkColor4f): Boolean;
 begin
   Result := (A.R = B.R) and (A.G = B.G) and (A.B = B.B) and (A.A = B.A);
@@ -535,6 +553,7 @@ begin
   Count := Length(Colors);
   if (Count = 2) and (Positions = nil) then
   begin
+    { a colour is Bias + t * Factor }
     Two := P.Arena.Alloc(SizeOf(TSkTwoStopContext));
     Two.Factor[0] := Colors[1].R - Colors[0].R;
     Two.Factor[1] := Colors[1].G - Colors[0].G;
@@ -587,10 +606,12 @@ begin
     end;
   C.Ts[C.StopCount] := Positions[Max(FirstStop, LastStop)];
   I := Max(FirstStop, LastStop);
+  { after the last one the colour stays }
   AddStop(Colors[I], Colors[I], 0, 0);
   P.Append(TSkPipelineOp.Gradient, C);
 end;
 
+{ back from the space of mixing to that of the picture }
 procedure TSkGradientShader.AppendToDst(var P: TSkRasterPipeline);
 var IsPremul: Boolean; SrcAlpha, DstAlpha: TSkAlphaType;
 begin
@@ -623,9 +644,11 @@ begin
   DstAlpha := kSkPremul;
   if FColorsAreOpaque then DstAlpha := kSkUnpremul
   else if IsPremul then SrcAlpha := kSkPremul;
+  { now they are colours like all others }
   SkAppendColorSpaceSteps(P, IntermediateSpace(FSpace), SrcAlpha, TSkColorSpace.SRGB, DstAlpha);
 end;
 
+{ the steps: place, number, repeat, colour }
 function TSkGradientShader.AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
   const Matrix: TSkMatrixRec): Boolean;
 var
@@ -794,6 +817,7 @@ end;
 { ---- making them ------------------------------------------------------------------- }
 
 function AverageColor(const G: TSkGradient): TSkColor4f;
+{ the average of all colours, by how much room each one has }
 var I, Last: LongInt; P0, P1, W: Single;
 
   procedure Add(Amount: Single; const C: TSkColor4f);
@@ -812,6 +836,7 @@ var I, Last: LongInt; P0, P1, W: Single;
 begin
   Result := TSkColor4f.Create(0, 0, 0, 0);
   Last := High(G.Colors);
+  { between two colours it is the middle of them }
   for I := 0 to Last - 1 do
   begin
     { how much room each step takes }
@@ -921,6 +946,7 @@ begin
   { a full turn is 1 }
   T0 := StartAngle / Single(360);
   T1 := EndAngle / Single(360);
+  { the turn begins at Center }
   Made := TSkSweepGradient.Create(G, TSkMatrix.Translate(-Center.X, -Center.Y));
   Made.FBias := -T0;
   Made.FScale := Single(1) / Single(T1 - T0);
@@ -935,6 +961,7 @@ var
   Kind: TConicalKind; Focal: TFocalData;
 begin
   if (StartRadius < 0) or (EndRadius < 0) or (Gradient.Colors = nil) then Exit(nil);
+  { nothing can be drawn without a way back }
   if (Local <> nil) and not Local.Invert(Inverse) then Exit(nil);
   Distance := SkLength(Start.X - Finish.X, Start.Y - Finish.Y);
   { circles around the same middle }

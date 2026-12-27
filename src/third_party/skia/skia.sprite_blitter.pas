@@ -29,6 +29,7 @@ type
     { nil: only copy }
     FRow: TSkBlitRowProc;
   public
+    { all shapes become rectangles }
     procedure BlitH(X, Y, Width: LongInt); override;
     procedure BlitAntiH(X, Y: LongInt; Alpha: PByte; Runs: PSmallInt); override;
     procedure BlitRect(X, Y, Width, Height: LongInt); override;
@@ -36,9 +37,11 @@ type
 
 procedure TSkSpriteBlitter.BlitH(X, Y, Width: LongInt);
 begin
+  { one row }
   BlitRect(X, Y, Width, 1);
 end;
 
+{ a picture has no smooth edges of its own }
 procedure TSkSpriteBlitter.BlitAntiH(X, Y: LongInt; Alpha: PByte; Runs: PSmallInt);
 begin
   { only whole rectangles are drawn this way }
@@ -52,11 +55,13 @@ begin
   { row by row, copied or mixed with what is there }
   for Row := Y to Y + Height - 1 do
     if @FRow = nil then
+      { one pixel is four bytes }
       Move(FSource.Addr32(X - FLeft, Row - FTop)^, FDst.Addr32(X, Row)^, Width * 4)
     else
       FRow(FDst.Addr32(X, Row), FSource.Addr32(X - FLeft, Row - FTop), Width, FAlpha);
 end;
 
+{ a picture that is drawn pixel on pixel }
 function SkCreateSpriteBlitter(const Dst: TSkPixmap; const Paint: TSkPaint;
   const Source: TSkPixmap; Left, Top: LongInt): TSkBlitter;
 var
@@ -65,6 +70,7 @@ var
   IsCopy: Boolean;
   Memory: TSkMemoryContext;
 begin
+  { the paint can make it weaker }
   Alpha := Paint.Alpha;
   { opaque pixels of the same kind can just be copied }
   IsCopy := (Dst.Format = Source.Format) and (Alpha = 255) and

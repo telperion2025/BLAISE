@@ -18,13 +18,17 @@ const
 type
   TSkEdgeClipper = record
   private
+    { the most that one curve can become }
     FPoints: array[0..53] of TSkPoint;
     FVerbs: array[0..17] of TSkPathVerb;
     FPointCount, FVerbCount: LongInt;
     FNextPoint, FNextVerb: LongInt;
+    { forgets the last curve }
     procedure Start;
+    { curves that go only one way }
     procedure ClipMonoQuad(Src: PSkPoint; const Clip: TSkRect);
     procedure ClipMonoCubic(Src: PSkPoint; const Clip: TSkRect);
+    { what comes out }
     procedure AppendLine(const P0, P1: TSkPoint);
     procedure AppendVLine(X, Y0, Y1: Single; Reverse: Boolean);
     procedure AppendCurve(Verb: TSkPathVerb; P: PSkPoint; Reverse: Boolean);
@@ -87,6 +91,7 @@ begin
   Result := PinUnsorted(X0 + (Double(Y) - Y0) * (X1 - X0) / (Y1 - Y0), X0, X1);
 end;
 
+{ where the line is at this X }
 function SectWithVertical(P: PSkPoint; X: Single): Single;
 var
   X0, Y0, X1, Y1: Double;
@@ -100,11 +105,13 @@ begin
   Result := Y0 + (Double(X) - X0) * (Y1 - Y0) / (X1 - X0);
 end;
 
+{ but never beyond its ends }
 function SectClampWithVertical(P: PSkPoint; X: Single): Single;
 begin
   Result := PinUnsorted(SectWithVertical(P, X), P[0].Y, P[1].Y);
 end;
 
+{ only the part within the clip, or False if there is none }
 function SkIntersectLine(Src: PSkPoint; const Clip: TSkRect; Dst: PSkPoint): Boolean;
 
   function NestedLess(A, B, Dimension: Single): Boolean;
@@ -160,6 +167,7 @@ begin
   Result := True;
 end;
 
+{ the parts beside the clip count for filling, so they become upright lines }
 function SkClipLine(P: PSkPoint; const Clip: TSkRect; Lines: PSkPoint; CanCullToTheRight: Boolean): LongInt;
 var
   T: array[0..1] of TSkPoint;
@@ -209,6 +217,7 @@ begin
   else
     R[0] := T[I0];
   Inc(N);
+  { and may end beyond it }
   if T[I1].X > Clip.Right then
   begin
     R[N].SetXY(Clip.Right, SectClampWithVertical(@T[0], Clip.Right));
@@ -228,6 +237,7 @@ end;
 
 { ---- curves ------------------------------------------------------------------------ }
 
+{ small helpers against rounding errors }
 procedure ClampLE(var Value: Single; Most: Single); inline;
 begin
   if Value > Most then
@@ -312,6 +322,7 @@ begin
   end;
 end;
 
+{ for the next curve }
 procedure TSkEdgeClipper.Start;
 begin
   FPointCount := 0;
@@ -320,6 +331,7 @@ begin
   FNextVerb := 0;
 end;
 
+{ one line }
 procedure TSkEdgeClipper.AppendLine(const P0, P1: TSkPoint);
 begin
   FVerbs[FVerbCount] := kSkLine;
@@ -329,6 +341,7 @@ begin
   Inc(FPointCount, 2);
 end;
 
+{ an upright one along a side of the clip }
 procedure TSkEdgeClipper.AppendVLine(X, Y0, Y1: Single; Reverse: Boolean);
 begin
   if Reverse then
@@ -337,6 +350,7 @@ begin
     AppendLine(TSkPoint.Make(X, Y0), TSkPoint.Make(X, Y1));
 end;
 
+{ the direction must be the one of the original }
 procedure TSkEdgeClipper.AppendCurve(Verb: TSkPathVerb; P: PSkPoint; Reverse: Boolean);
 var
   I, Last: LongInt;
@@ -353,6 +367,7 @@ begin
   Inc(FPointCount, Last + 1);
 end;
 
+{ first above and below, then left and right }
 procedure TSkEdgeClipper.ClipMonoQuad(Src: PSkPoint; const Clip: TSkRect);
 var
   P: array[0..2] of TSkPoint;
@@ -467,6 +482,7 @@ begin
     SkChopCubicAt(Src, Dst, MonoCubicClosestT(@Src^.X, X));
 end;
 
+{ above and below the clip nothing is kept }
 procedure ChopCubicInY(P: PSkPoint; const Clip: TSkRect);
 var
   H: array[0..6] of TSkPoint;
@@ -501,6 +517,7 @@ begin
   end;
 end;
 
+{ four points }
 procedure TSkEdgeClipper.ClipMonoCubic(Src: PSkPoint; const Clip: TSkRect);
 var
   P: array[0..3] of TSkPoint;
@@ -518,17 +535,20 @@ begin
     SwapPoints(P[1], P[2]);
     Reverse := not Reverse;
   end;
+  { all of it is left of the clip }
   if P[3].X <= Clip.Left then
   begin
     AppendVLine(Clip.Left, P[0].Y, P[3].Y, Reverse);
     Exit;
   end;
+  { or right of it }
   if P[0].X >= Clip.Right then
   begin
     if not CanCullToTheRight then
       AppendVLine(Clip.Right, P[0].Y, P[3].Y, Reverse);
     Exit;
   end;
+  { the part to the left becomes an upright line }
   if P[0].X < Clip.Left then
   begin
     ChopMonoCubicAtX(@P[0], Clip.Left, @H[0]);
@@ -539,6 +559,7 @@ begin
     P[1] := H[4];
     P[2] := H[5];
   end;
+  { the part to the right too }
   if P[3].X > Clip.Right then
   begin
     ChopMonoCubicAtX(@P[0], Clip.Right, @H[0]);
@@ -553,6 +574,7 @@ end;
 
 { ---- the whole --------------------------------------------------------------------- }
 
+{ a line that may be cut into three }
 function TSkEdgeClipper.ClipLine(const P0, P1: TSkPoint; const Clip: TSkRect): Boolean;
 var
   P: array[0..1] of TSkPoint;
@@ -567,6 +589,7 @@ begin
   Result := FVerbCount > 0;
 end;
 
+{ a curve of three points }
 function TSkEdgeClipper.ClipQuad(P: PSkPoint; const Clip: TSkRect): Boolean;
 var
   Bounds: TSkRect;
@@ -583,6 +606,7 @@ begin
   Result := FVerbCount > 0;
 end;
 
+{ a curve of four points }
 function TSkEdgeClipper.ClipCubic(P: PSkPoint; const Clip: TSkRect): Boolean;
 const
   kLimit = 1 shl 22;
@@ -606,6 +630,7 @@ begin
   Result := FVerbCount > 0;
 end;
 
+{ False when there are no more }
 function TSkEdgeClipper.Next(P: PSkPoint; out Verb: TSkPathVerb): Boolean;
 var
   I: LongInt;
@@ -622,6 +647,7 @@ begin
   Inc(FNextPoint, kSkPointsOfVerb[Verb] + 1);
 end;
 
+{ each piece of a path, cut, goes to Consume }
 procedure SkClipPath(const Raw: TSkPathRaw; const Clip: TSkRect; CanCullToTheRight: Boolean;
   Consume: TSkClippedProc);
 var
@@ -632,6 +658,7 @@ var
 begin
   Clipper.CanCullToTheRight := CanCullToTheRight;
   Iter.Init(Raw);
+  { every kind of piece }
   while Iter.Next do
     case Iter.Edge of
       kSkLine:

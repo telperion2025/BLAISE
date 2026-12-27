@@ -60,9 +60,12 @@ type
     FAlphaScale: LongWord;
     { rkRepeated: how far it is moved }
     FMoveX, FMoveY: LongInt;
+    { where the first pixel of a row lies in the picture }
     procedure MapStart(X, Y: LongInt; out FX, FY: TFixed64);
+    { what is beyond the picture: repeated, turned round, or its edge }
     function TileOf(F: TSkFixed; Max: LongInt): LongInt;
     function BetweenOf(F: TSkFixed; Max: LongInt; One: TSkFixed): TBetween;
+    { one way for each kind, the simple ones faster }
     procedure FillOneColumn(X, Y: LongInt; Dst: PSkPMColor; Count: LongInt);
     procedure FillRepeated(X, Y: LongInt; Dst: PSkPMColor; Count: LongInt);
     procedure FillNearestOpaque(X, Y: LongInt; Dst: PSkPMColor; Count: LongInt);
@@ -219,6 +222,7 @@ begin
       Row := IntOf(FY * Height)
     else
       Row := IntOf(FY);
+    { the one row that all of it comes from }
     case FTile of
       kSkTileClamp: Row := Pin(Row, Height - 1);
       kSkTileRepeat: Row := Modulo(Row, Height);
@@ -290,6 +294,7 @@ begin
     Line := Mirrored(Line, FPixmap.Height);
   end;
   Row := FPixmap.Addr32(0, Line);
+  { one after the other, as nothing is stretched }
   for I := 0 to Count - 1 do
   begin
     case FTile of
@@ -303,6 +308,7 @@ begin
   end;
 end;
 
+{ the pixel that is nearest, whatever the matrix does along the row }
 procedure TSkBitmapContext.FillNearest(X, Y: LongInt; Dst: PSkPMColor; Count: LongInt);
 var
   FX, FY: TFixed64;
@@ -335,6 +341,7 @@ begin
       end;
     end;
   end;
+  { the slow way asks for each place }
   for I := 0 to Count - 1 do
   begin
     Dst[I] := SkAlphaMulQ(Row[TileOf(ToFixed(FX), MaxX)], FAlphaScale);
@@ -355,6 +362,7 @@ var
   A, B, C, D, RB, AG: LongWord;
   IsInside: Boolean;
 begin
+  { where the first one lies }
   MapStart(X, Y, FX, FY);
   { the rows are the same for all of them }
   V := BetweenOf(ToFixedWithin(FY), FPixmap.Height - 1, FOneY);
@@ -366,15 +374,18 @@ begin
     (LongWord(IntOf(FX + FStep * (Count - 1))) < LongWord(MaxX));
   for I := 0 to Count - 1 do
   begin
+    { a number with 16 bits behind the point }
     F := ToFixedWithin(FX);
     if IsInside then
     begin
       H.First := F shr 16;
       H.Second := H.First + 1;
+      { four bits are enough to say how near it is }
       H.Weight := (F shr 12) and 15;
     end
     else
       H := BetweenOf(F, MaxX, FOneX);
+    { the four around the place }
     A := Top[H.First];
     B := Top[H.Second];
     C := Bottom[H.First];
@@ -431,6 +442,7 @@ begin
     and SkNearlyEqual(M.TransY, SkRound(M.TransY), kTolerance);
 end;
 
+{ chooses how a picture is read for this matrix }
 function SkCreateBitmapContext(const Image: ISkImage; const Inverse: TSkMatrix; Tile: TSkTileMode;
   const Sampling: TSkSampling; PaintAlpha: Byte): TSkShaderContext;
 const

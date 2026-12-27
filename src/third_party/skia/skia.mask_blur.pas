@@ -20,7 +20,9 @@ uses skia.blitter, skia.matrix, skia.path, skia.raster_clip, skia.rect, skia.rre
 type
   { a mask with bytes of its own }
   TSkOwnMask = record
+    { where it lies on the picture }
     Bounds: TSkIRect;
+    { row after row }
     Bytes: array of Byte;
     function Width: LongInt; inline;
     function Height: LongInt; inline;
@@ -30,6 +32,7 @@ type
 
   TSkMaskBlur = record
   private
+    { how wide the blur is in pixels }
     function DeviceSigma(const CTM: TSkMatrix): Single;
   public
     { 0: not blurred }
@@ -83,6 +86,7 @@ begin
   Result := Bounds.Bottom - Bounds.Top;
 end;
 
+{ room for all of its bytes }
 procedure TSkOwnMask.Allocate;
 begin
   { all bytes start with 0 }
@@ -199,6 +203,7 @@ begin
       Inc(Sums[I + Radius + K], Part);
     end;
   end;
+  { the sums have 16 bits, and the mask has 8 }
   for I := 0 to Count + 2 * Radius - 1 do
   begin
     Dst^ := Sums[I] shr 8;
@@ -267,6 +272,7 @@ begin
     end
     else
       Sum2 := 0;
+    { the first two }
     if Size0 > 0 then
     begin
       Dec(Sum1, Buffer[Size0 + C0]);
@@ -307,6 +313,7 @@ begin
   Result := True;
 end;
 
+{ along the rows, and then along the columns }
 function BlurBySigma(const Src: TSkOwnMask; Sigma: Single; out Dst: TSkOwnMask): Boolean;
 var
   Margin, W, H, NewW, NewH, I: LongInt;
@@ -412,6 +419,7 @@ begin
     Single(Single(Single(3) * X2) * Single(0.25))) - Single(Single(1.125) * X));
 end;
 
+{ one row across a rectangle, as all of its rows look alike }
 procedure BlurredScanline(Pixels: PByte; Width: LongInt; Sigma: Single);
 var
   Profile: array of Byte;
@@ -463,6 +471,7 @@ begin
   Result := Size > 0;
 end;
 
+{ a rectangle needs only one row and one column }
 function BlurRect(const R: TSkRect; Sigma: Single; out Dst: TSkOwnMask): Boolean;
 var
   Row, Column: array of Byte;
@@ -516,6 +525,7 @@ procedure DrawNineClipped(const Mask: TSkMask; const Outer: TSkIRect; CX, CY: Lo
     Runs: array of SmallInt;
     Alpha: array of Byte;
   begin
+    { only what can be seen }
     R := Piece;
     if not R.Intersect(Clip) then
       Exit;
@@ -524,6 +534,7 @@ procedure DrawNineClipped(const Mask: TSkMask; const Outer: TSkIRect; CX, CY: Lo
     Alpha := nil;
     SetLength(Runs, Width + 1);
     SetLength(Alpha, Width + 1);
+    { each line of the piece }
     for Y := R.Top to R.Bottom - 1 do
     begin
       { the blitter may change them }
@@ -590,6 +601,7 @@ begin
   W.Done;
 end;
 
+{ True if any number is larger than Limit }
 function Exceeds(const R: TSkRect; Limit: Single): Boolean;
 begin
   Result := (R.Left < -Limit) or (R.Top < -Limit) or (R.Right > Limit) or (R.Bottom > Limit) or
@@ -610,14 +622,17 @@ begin
   { too far away for the whole numbers of the scan }
   if Exceeds(Outer, 32767) then
     Exit(kNotForRects);
+  { whole pixels around it }
   Src.Bounds := Outer.RoundOut;
   if Count = 1 then
   begin
+    { one rectangle }
     if not BlurredRectBounds(Outer, Sigma, Dst) then
       Exit(kFailed);
   end
   else
   begin
+    { one with a hole, as borders have it }
     if not MarginOf(Sigma, Margin) then
       Exit(kFailed);
     Dst := Src.Bounds.MakeOutset(Margin, Margin);
@@ -663,6 +678,7 @@ begin
   end
   else if not BlurRect(Small, Sigma, Blurred) then
     Exit(kFailed);
+  { corners from the small mask, and the rest stretched }
   DrawNine(Blurred.AsMask, Dst, CX, CY, Count = 1, Clip, Blitter);
   Result := kDrawn;
 end;
@@ -689,6 +705,7 @@ begin
   Result := Sigma = 0;
 end;
 
+{ larger if the picture is larger }
 function TSkMaskBlur.DeviceSigma(const CTM: TSkMatrix): Single;
 begin
   Result := Sigma;
@@ -699,6 +716,7 @@ begin
     Result := 128;
 end;
 
+{ for any shape }
 function TSkMaskBlur.DrawPath(const Raw: TSkPathRaw; const CTM: TSkMatrix; var Clip: TSkRasterClip;
   Blitter: TSkBlitter; IsFill: Boolean): Boolean;
 var
@@ -710,6 +728,7 @@ var
   Shape: TSkPathBuilder;
 begin
   S := DeviceSigma(CTM);
+  { lines are never rectangles here }
   if IsFill then
   begin
     { for rectangles a small mask is stretched }
@@ -724,6 +743,7 @@ begin
         kFailed: Exit(False);
       end;
   end;
+  { all others are drawn into a mask and blurred }
   if Raw.IsEmpty or not MarginOf(S, Margin) then
     Exit(False);
   { all but the shape is drawn, so it is seen in all of the clip }
@@ -736,14 +756,17 @@ begin
     if not Src.Bounds.Intersect(Clip.Bounds.MakeOutset(Min(Margin, 128), Min(Margin, 128))) then
       Exit(False);
   end;
+  { a mask has only alpha }
   Shape.AddRaw(Raw);
   Shape.FillType := Raw.FillType;
   DrawIntoMask(Src, Shape.Detach, IsFill);
   Result := BlurBySigma(Src, S, Blurred);
+  { the blurred shape is drawn as a mask }
   if Result then
     Clip.BlitMask(Blurred.AsMask, Blitter);
 end;
 
+{ round corners, as buttons and cards have }
 function TSkMaskBlur.DrawRRect(const R: TSkRRect; const CTM: TSkMatrix; var Clip: TSkRasterClip;
   Blitter: TSkBlitter): Boolean;
 var
@@ -773,6 +796,7 @@ begin
   { one pixel between the corners, which is stretched }
   Small := TSkRRect.MakeRectRadii(TSkRect.MakeWH(Left + Right + 1, Top + Bottom + 1), Radii);
   Src.Bounds := Small.Rect.RoundOut;
+  { blurred while it is small }
   DrawIntoMask(Src, TSkPath.MakeRRect(Small), True);
   if not BlurBySigma(Src, S, Blurred) then
     Exit(False);
@@ -781,6 +805,7 @@ begin
   Result := True;
 end;
 
+{ for masks that were made already }
 function TSkMaskBlur.BlurMask(const Src: TSkOwnMask; const CTM: TSkMatrix; out Dst: TSkOwnMask): Boolean;
 begin
   Result := BlurBySigma(Src, DeviceSigma(CTM), Dst);

@@ -48,11 +48,15 @@ type
     FAliases: array of TAlias;
     FDefaultFamily: UnicodeString;
     FIsSorted: Boolean;
+    { what is used when nothing else fits }
     procedure SetDefaultFamily(const Value: UnicodeString);
+    { done when the first question comes }
     procedure Sort;
+    { files are read as late as possible }
     function Load(Entry: TEntry): TSkTypeface;
     function IsForLanguage(Entry: TEntry; const Language: RawByteString): Boolean;
     function FamilyIs(Entry: TEntry; const Family: UnicodeString): Boolean;
+    { the entry that is nearest }
     function Match(const Family: UnicodeString; const Style: TSkFontStyle): TEntry;
     function GetFamilyNames: TArray<UnicodeString>;
   public
@@ -95,12 +99,14 @@ begin
   Result := kTo[High(kTo)];
 end;
 
+{ percent of the normal width }
 function FcWidth(Width: LongInt): LongInt;
 const kWidths: array[1..9] of LongInt = (50, 63, 75, 87, 100, 113, 125, 150, 200);
 begin
   Result := kWidths[Width];
 end;
 
+{ upright, italic, oblique }
 function FcSlant(Slant: TSkFontSlant): LongInt;
 const kSlants: array[TSkFontSlant] of LongInt = (0, 100, 110);
 begin
@@ -143,6 +149,7 @@ begin
   inherited;
 end;
 
+{ a file may have several faces and named settings }
 function TSkFontManager.AddFile(const FileName: RawByteString): Boolean;
 var
   Bytes: TBytes;
@@ -150,6 +157,7 @@ var
   First: TEntry;
   Face, Varied: scoped_refptr<TSkTypeface>;
 
+  { one entry for each of them }
   procedure Add(From: TSkTypeface; const Settings: TVariationSettings);
   var Entry: TEntry;
   begin
@@ -250,12 +258,14 @@ begin
       FSorted[J] := FSorted[J - 1];
       Dec(J);
     end;
+    { now it has its place }
     Ranks[J] := Rank;
     FSorted[J] := Entry;
   end;
   FIsSorted := True;
 end;
 
+{ the face of an entry, which stays loaded }
 function TSkFontManager.Load(Entry: TEntry): TSkTypeface;
 var Face: TSkTypeface; Bytes: TBytes;
 begin
@@ -278,16 +288,19 @@ begin
   Result := nil;
   Best := MaxInt;
   Key := KeyOf(Family);
+  { every font of that family }
   for Entry in FEntries do
   begin
     if not FamilyIs(Entry, Key) then Continue;
     D := Distance(Entry.Style, Style);
+    { not better than what was found }
     if D >= Best then Continue;
     Best := D;
     Result := Entry;
   end;
 end;
 
+{ for local() in styles, which names one font exactly }
 function TSkFontManager.MatchUniqueName(const Name: UnicodeString): TSkTypeface;
 var Entry: TEntry; Known, Key: UnicodeString;
 begin
@@ -322,6 +335,7 @@ type
   end;
 
 const
+  { a letter that a font for this language must have }
   kSamples: array[0..22] of TLanguageSample = (
     (Languages: ' ja '; Letter: $3042; CodePageBit: 17),
     (Languages: ' zh zh-cn zh-sg zh-hans '; Letter: $6C49; CodePageBit: 18),

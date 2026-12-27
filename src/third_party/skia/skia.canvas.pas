@@ -132,6 +132,7 @@ uses
 constructor TSkCanvas.Create(const Device: TSkPixmap);
 begin
   inherited Create;
+  { room for a few states at first }
   SetLength(FStates, 8);
   FCount := 1;
   FStates[0].CTM := TSkM44.Identity;
@@ -152,6 +153,7 @@ end;
 { all is copied, so that Restore only has to go back }
 procedure TSkCanvas.Save;
 begin
+  { twice as much room when it is full }
   if FCount = Length(FStates) then
     SetLength(FStates, FCount * 2);
   FStates[FCount].CTM := FStates[FCount - 1].CTM;
@@ -321,6 +323,7 @@ begin
   Context.Cache.Free;
 end;
 
+{ a layer that is only made less opaque }
 procedure TSkCanvas.SaveLayer(BoundsHint: PSkRect; Alpha: Single);
 var
   Paint: TSkPaint;
@@ -365,6 +368,7 @@ var
   OnPixels: TSkDraw;
   Y: LongInt;
 
+  { a rectangle in the other space, in whole pixels }
   function MapOut(const M: TSkMatrix; const R: TSkIRect): TSkIRect;
   begin
     Result := SkFilterRoundOut(M.MapRect(TSkRect.Make(R)));
@@ -452,6 +456,7 @@ begin
   OnPixels.DrawRect(TSkRect.Make(Device), Paint);
 end;
 
+{ only puts the parts together for the work above }
 procedure TSkCanvas.DrawFilteredBackdrop(const Path: TSkPath; const Filter: ISkImageFilter; Alpha: Single;
   Mask: PSkBitmap; MaskX, MaskY: LongInt);
 var
@@ -468,6 +473,7 @@ begin
   DrawBackdrop(Backdrop);
 end;
 
+{ back to the state before, and a layer is drawn into what is below it }
 procedure TSkCanvas.Restore;
 var
   S, Below: PState;
@@ -514,12 +520,14 @@ begin
     Draw.DrawLayer(SkMakeImage(Layer), SkRoundToInt(Move.M[12]), SkRoundToInt(Move.M[13]), S^.Paint);
     Exit;
   end;
+  { a layer with a filter needs all three spaces }
   Mapping.LayerToDevice := Move;
   Mapping.DeviceToLayer := TSkM44.Concat(S^.Device.FromCanvas, Below^.Device.ToCanvas);
   Mapping.ParamToLayer := TSkM44.Concat(S^.Device.FromCanvas, Below^.CTM);
   DrawFiltered(Mapping, TSkFilterResult.Make(Layer, 0, 0).InsetForSaveLayer, Filter, S^.Paint);
 end;
 
+{ several at once }
 procedure TSkCanvas.RestoreToCount(Count: LongInt);
 begin
   while FCount > Count do
@@ -549,10 +557,12 @@ begin
   Result := FStates[FCount - 1].Local.AsM33;
 end;
 
+{ each of these changes the matrix for all that is drawn later }
 procedure TSkCanvas.Translate(DX, DY: Single);
 var
   M: TSkM44;
 begin
+  { nothing would change }
   if (DX = 0) and (DY = 0) then
     Exit;
   M := CTM;
@@ -591,6 +601,7 @@ begin
   SetCTM(M);
 end;
 
+{ the clip only ever gets smaller }
 procedure TSkCanvas.ClipRect(const R: TSkRect; AntiAlias: Boolean; Op: TSkClipOp);
 begin
   if R.IsFinite then
@@ -599,12 +610,14 @@ end;
 
 procedure TSkCanvas.ClipRRect(const R: TSkRRect; AntiAlias: Boolean; Op: TSkClipOp);
 begin
+  { without round corners it is a rectangle }
   if R.IsRect then
     ClipRect(R.Rect, AntiAlias, Op)
   else
     FStates[FCount - 1].Clip.Op(R, DeviceMatrix, Op, AntiAlias);
 end;
 
+{ any shape }
 procedure TSkCanvas.ClipPath(const Path: TSkPath; AntiAlias: Boolean; Op: TSkClipOp);
 var
   R: TSkRect;
@@ -632,6 +645,7 @@ begin
   FStates[FCount - 1].Clip.Op(Path, DeviceMatrix, Op, AntiAlias);
 end;
 
+{ True: whatever is drawn, nothing will be seen }
 function TSkCanvas.IsClipEmpty: Boolean;
 begin
   Result := FStates[FCount - 1].Clip.IsEmpty;
@@ -641,6 +655,7 @@ function TSkCanvas.DeviceClipBounds: TSkIRect;
 begin
   Result := FStates[FCount - 1].Clip.Bounds;
   if not Result.IsEmpty then
+    { in the numbers of the canvas and not of the layer }
     Result := FStates[FCount - 1].Device.ToCanvas.AsM33.MapRect(TSkRect.Make(Result)).RoundOut;
 end;
 
@@ -658,6 +673,7 @@ begin
   Result.MaskMode := kSkNoMask;
 end;
 
+{ fills all that is not cut off }
 procedure TSkCanvas.DrawPaint(const Paint: TSkPaint);
 begin
   Draw.DrawPaint(Paint);
@@ -668,6 +684,7 @@ begin
   Draw.DrawRect(R.MakeSorted, Paint);
 end;
 
+{ the simplest shape that it is }
 procedure TSkCanvas.DrawRRect(const R: TSkRRect; const Paint: TSkPaint);
 begin
   if R.IsRect or R.IsEmpty then
@@ -678,6 +695,7 @@ begin
     Draw.DrawRRect(R, Paint);
 end;
 
+{ a ring between two round rectangles }
 procedure TSkCanvas.DrawDRRect(const Outer, Inner: TSkRRect; const Paint: TSkPaint);
 var
   Path: TSkPathBuilder;
@@ -716,6 +734,7 @@ begin
     Draw.DrawPath(Path, Paint);
 end;
 
+{ a line is two points }
 procedure TSkCanvas.DrawLine(const A, B: TSkPoint; const Paint: TSkPaint);
 var
   P: array[0..1] of TSkPoint;
@@ -725,12 +744,14 @@ begin
   DrawPoints(kSkLines, @P[0], 2, Paint);
 end;
 
+{ points, lines, or one line through all of them }
 procedure TSkCanvas.DrawPoints(Mode: TSkPointMode; Points: PSkPoint; Count: LongInt;
   const Paint: TSkPaint);
 begin
   Draw.DrawPoints(Mode, Points, Count, Paint);
 end;
 
+{ a part of a picture, made as large as wanted }
 procedure TSkCanvas.DrawImageRect(const Image: ISkImage; const Src, Dst: TSkRect;
   const Sampling: TSkSampling; const Paint: TSkPaint; IsStrict: Boolean);
 begin
@@ -738,6 +759,7 @@ begin
     Draw.DrawImageRect(Image, Src, Dst, Sampling, Paint, IsStrict);
 end;
 
+{ letters, each at its place }
 procedure TSkCanvas.DrawGlyphs(const Font: TSkFont; Glyphs: PWord; Positions: PSkPoint;
   Count: LongInt; const Origin: TSkPoint; const Paint: TSkPaint);
 begin

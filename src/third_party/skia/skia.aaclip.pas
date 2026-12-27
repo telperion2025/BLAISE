@@ -112,11 +112,13 @@ begin
   end
   else
   begin
+    { a run is two bytes: how many pixels, and how much of them is covered }
     Right := Left + ARow[0];
     Alpha := ARow[1];
   end;
 end;
 
+{ the next run of the row }
 procedure TRunIter.Next;
 begin
   if Done then
@@ -149,6 +151,7 @@ type
     procedure Next;
   end;
 
+{ begins at the first row }
 procedure TRowIter.Init(const AClip: TSkAAClip);
 begin
   Clip := @AClip;
@@ -175,6 +178,7 @@ begin
   Result := @Clip^.FData[Clip^.FRows[Index].Offset];
 end;
 
+{ a row can stand for several lines, so it knows its last one }
 procedure TRowIter.Next;
 begin
   if Done then
@@ -221,6 +225,7 @@ type
     constructor Create(const Bounds: TSkIRect);
     procedure Operate(const A, B: TSkAAClip; AOp: TSkClipOp);
     function Finish(var Target: TSkAAClip): Boolean;
+    { as a blitter it gets what is drawn, and keeps it as a clip }
     procedure BlitH(X, Y, Width: LongInt); override;
     procedure BlitAntiH(X, Y: LongInt; Alpha: PByte; Runs: PSmallInt); override;
     procedure BlitV(X, Y, Height: LongInt; Alpha: Byte); override;
@@ -229,6 +234,7 @@ type
     procedure BlitMask(const Mask: TSkMask; const Clip: TSkIRect); override;
   end;
 
+{ nothing is in it yet }
 constructor TClipBuilder.Create(const Bounds: TSkIRect);
 begin
   inherited Create;
@@ -250,6 +256,7 @@ begin
     { twice the space each time, so that it is seldom copied }
     if FSize + 2 > Length(FData) then
       SetLength(FData, Length(FData) * 2 + 256);
+    { a run is at most 255 long }
     FData[FSize] := N;
     FData[FSize + 1] := Alpha;
     Inc(FSize, 2);
@@ -257,6 +264,7 @@ begin
   until Count <= 0;
 end;
 
+{ what is missing at the right side is empty }
 procedure TClipBuilder.FillRow;
 begin
   if FRows[FRowCount - 1].Width < FWidth then
@@ -266,11 +274,13 @@ begin
   end;
 end;
 
+{ a row like the one before it is not kept twice }
 procedure TClipBuilder.FlushRow;
 var
   Prev, Last: ^TBuiltRow;
   Size: LongInt;
 begin
+  { there is none yet }
   if FRowCount = 0 then
     Exit;
   { each row reaches from the left to the right side }
@@ -346,6 +356,7 @@ begin
   FLastY := Y;
 end;
 
+{ all of these pixels are covered }
 procedure TClipBuilder.BlitH(X, Y, Width: LongInt);
 begin
   RecordMinY(Y);
@@ -353,6 +364,7 @@ begin
   AddRun(X, Y, 255, Width);
 end;
 
+{ pixels with smooth sides }
 procedure TClipBuilder.BlitAntiH(X, Y: LongInt; Alpha: PByte; Runs: PSmallInt);
 var
   Count, Left, Right: LongInt;
@@ -375,11 +387,13 @@ begin
   until False;
 end;
 
+{ one column }
 procedure TClipBuilder.BlitV(X, Y, Height: LongInt; Alpha: Byte);
 begin
   RecordMinY(Y);
   if Height = 1 then
   begin
+    { lines that were left out become empty rows }
     CheckForYGap(Y);
     AddRun(X, Y, Alpha, 1);
   end
@@ -412,6 +426,7 @@ begin
     Inc(Width)
   else
   begin
+    { only a part of the left column is covered }
     if LeftAlpha > 0 then
       AddRun(X, Y, LeftAlpha, 1);
     Inc(X);
@@ -420,6 +435,7 @@ begin
     Inc(Width);
   if Width > 0 then
     AddRun(X, Y, 255, Width);
+  { and of the right one }
   if (RightAlpha > 0) and (RightAlpha < 255) then
     AddRun(X + Width, Y, RightAlpha, 1);
   if FRowCount > 0 then
@@ -523,6 +539,7 @@ var
   RowA, RowB: PByte;
   RunsA, RunsB: TRunIter;
 begin
+  { both go down together }
   IterA.Init(A);
   IterB.Init(B);
   TopA := IterA.Top;
@@ -557,6 +574,7 @@ begin
         Bottom := TopA;
       end;
     end
+    { both begin here }
     else
     begin
       Top := TopA;
@@ -566,6 +584,7 @@ begin
       RowA := IterA.Data;
       RowB := IterB.Data;
     end;
+    { below the bounds nothing counts }
     if Top >= FBounds.Bottom then
       Break;
     if Bottom > FBounds.Bottom then
@@ -586,6 +605,7 @@ begin
         RunsB.Init(nil, FBounds);
       OperateX(Bottom - 1, RunsA, RunsB, AOp);
     end;
+    { the ones that ended here go on }
     if Bottom = BottomA then
     begin
       IterA.Next;
@@ -605,6 +625,7 @@ function TClipBuilder.Finish(var Target: TSkAAClip): Boolean;
 var
   I, AdjustY: LongInt;
 begin
+  { the last row is still open }
   FlushRow;
   { nothing was drawn }
   if FSize = 0 then
@@ -644,6 +665,7 @@ begin
   Result := FRows = nil;
 end;
 
+{ False, as nothing is left }
 function TSkAAClip.SetEmpty: Boolean;
 begin
   FRows := nil;
@@ -652,6 +674,7 @@ begin
   Result := False;
 end;
 
+{ a clip that is a single rectangle }
 function TSkAAClip.SetRect(const R: TSkIRect): Boolean;
 var
   I, N, Width: LongInt;
@@ -670,6 +693,7 @@ begin
   SetLength(FData, (Width + 254) div 255 * 2);
   for I := 0 to High(FData) div 2 do
   begin
+    { a run can't be longer than a byte says }
     N := SkMin(Width, 255);
     FData[I * 2] := N;
     FData[I * 2 + 1] := 255;
@@ -678,6 +702,7 @@ begin
   Result := True;
 end;
 
+{ True if it could be kept as four numbers }
 function TSkAAClip.IsRect: Boolean;
 var
   I: LongInt;
@@ -719,6 +744,7 @@ begin
   Builder.Free;
 end;
 
+{ this clip and another one become one }
 function TSkAAClip.Op(const Other: TSkAAClip; AOp: TSkClipOp): Boolean;
 var
   R: TSkIRect;
@@ -776,6 +802,7 @@ begin
   end;
 end;
 
+{ a rectangle with fractions, which has smooth edges }
 function TSkAAClip.Op(const R: TSkRect; AOp: TSkClipOp; AntiAlias: Boolean): Boolean;
 var
   Pixels: TSkIRect;
@@ -833,6 +860,7 @@ begin
     Dec(Width, Row[0]);
     Inc(Row, 2);
   end;
+  { all of the row is empty }
   if Width = 0 then
   begin
     Right := Left;
@@ -902,6 +930,7 @@ begin
   Width := Bounds.Width;
   Left := Width;
   Right := Width;
+  { every row is looked at }
   for I := 0 to High(FRows) do
   begin
     CountZeros(@FData[FRows[I].Offset], Width, L, R);
@@ -911,11 +940,13 @@ begin
     if (Left = 0) and (Right = 0) then
       Exit;
   end;
+  { there is nothing in it at all }
   if Left = Width then
   begin
     SetEmpty;
     Exit;
   end;
+  { all rows lose the same at both ends }
   Inc(Bounds.Left, Left);
   Dec(Bounds.Right, Right);
   for I := 0 to High(FRows) do
@@ -937,6 +968,7 @@ var
   end;
 
 begin
+  { empty rows at the top }
   First := 0;
   while (First < Length(FRows)) and IsBlank(First) do
     Inc(First);
@@ -945,6 +977,7 @@ begin
     SetEmpty;
     Exit;
   end;
+  { and at the bottom }
   Last := High(FRows);
   while IsBlank(Last) do
     Dec(Last);
@@ -959,6 +992,7 @@ begin
     end;
     Inc(Bounds.Top, DY);
   end;
+  { those that are left }
   SetLength(FRows, Last - First + 1);
   Bounds.Bottom := Bounds.Top + FRows[High(FRows)].Y + 1;
 end;
@@ -968,6 +1002,7 @@ function TSkAAClip.FindRow(Y: LongInt; out LastY: LongInt): PByte;
 var
   Low, High, Mid: LongInt;
 begin
+  { rows count from the top of the clip }
   Dec(Y, Bounds.Top);
   Low := 0;
   High := Length(FRows) - 1;
@@ -983,6 +1018,7 @@ begin
   Result := @FData[FRows[Low].Offset];
 end;
 
+{ the run that X is in, and how much of it is left }
 function TSkAAClip.FindX(Row: PByte; X: LongInt; out Count: LongInt): PByte;
 begin
   { along the runs until the one with X in it }
@@ -1114,10 +1150,12 @@ begin
     end;
   end;
   FRuns[At] := 0;
+  { only if something of the row is left }
   if At > 0 then
     FBlitter.BlitAntiH(X, Y, @FAlphas[0], @FRuns[0]);
 end;
 
+{ both alphas count, so they are multiplied }
 procedure TSkAAClipBlitter.BlitV(X, Y, Height: LongInt; Alpha: Byte);
 var
   Row: PByte;
@@ -1135,6 +1173,7 @@ begin
     { down the rows of the clip, one after the other }
     Row := FClip^.FindX(FClip^.FindRow(Y, LastY), X, Count);
     N := SkMin(LastY - Y + 1, Height);
+    { less than nothing need not be drawn }
     NewAlpha := MulDiv255Round(Alpha, Row[1]);
     if NewAlpha <> 0 then
       FBlitter.BlitV(X, Y, N, NewAlpha);
@@ -1155,6 +1194,7 @@ begin
       BlitH(X, I, Width);
 end;
 
+{ a mask is cut by the clip line by line }
 procedure TSkAAClipBlitter.BlitMask(const Mask: TSkMask; const Clip: TSkIRect);
 var
   RowMask: TSkMask;
@@ -1180,6 +1220,7 @@ begin
       Src := Mask.Addr8(Clip.Left, Y)
     else
       Src := nil;
+    { each pixel of the mask with the run that it is in }
     for X := Clip.Left to Clip.Right - 1 do
     begin
       { bytes are multiplied with the clip }
@@ -1190,6 +1231,7 @@ begin
         FGray[X - Clip.Left] := Row[1]
       else
         FGray[X - Clip.Left] := 0;
+      { this run may end here }
       Dec(Count);
       if (Count = 0) and (X < Clip.Right - 1) then
       begin
@@ -1197,6 +1239,7 @@ begin
         Count := Row[0];
       end;
     end;
+    { a mask of one line }
     RowMask.Bounds := TSkIRect.MakeLTRB(Clip.Left, Y, Clip.Right, Y + 1);
     FBlitter.BlitMask(RowMask, RowMask.Bounds);
   end;

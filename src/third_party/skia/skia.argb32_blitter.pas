@@ -28,6 +28,7 @@ type
     function MaskPixel(Dst: TSkPMColor; AA: LongWord): TSkPMColor; virtual;
   public
     constructor Create(const Device: TSkPixmap; Color: TSkColor);
+    { rows, columns, rectangles and masks of one colour }
     procedure BlitH(X, Y, Width: LongInt); override;
     procedure BlitAntiH(X, Y: LongInt; Alpha: PByte; Runs: PSmallInt); override;
     procedure BlitV(X, Y, Height: LongInt; Alpha: Byte); override;
@@ -37,6 +38,7 @@ type
     procedure BlitAntiV2(X, Y: LongInt; A0, A1: Byte); override;
   end;
 
+  { for a colour that hides what is there }
   TSkARGB32OpaqueBlitter = class(TSkARGB32Blitter)
   protected
     function MaskPixel(Dst: TSkPMColor; AA: LongWord): TSkPMColor; override;
@@ -46,6 +48,7 @@ type
     procedure BlitAntiV2(X, Y: LongInt; A0, A1: Byte); override;
   end;
 
+  { black needs no multiplications for the colour }
   TSkARGB32BlackBlitter = class(TSkARGB32OpaqueBlitter)
   protected
     function MaskPixel(Dst: TSkPMColor; AA: LongWord): TSkPMColor; override;
@@ -55,6 +58,7 @@ type
     procedure BlitAntiV2(X, Y: LongInt; A0, A1: Byte); override;
   end;
 
+  { the colours come from a shader, such as a picture }
   TSkARGB32ShaderBlitter = class(TSkBlitter)
   private
     FDevice: TSkPixmap;
@@ -90,6 +94,7 @@ begin
     Result := TSkARGB32Blitter.Create(Device, Color);
 end;
 
+{ rows may be longer than what is seen of them }
 function NextRow(P: PSkPMColor; RowBytes: LongInt): PSkPMColor; inline;
 begin
   Result := PSkPMColor(PByte(P) + RowBytes);
@@ -104,6 +109,7 @@ end;
 
 { ---- one colour that shines through ------------------------------------------------ }
 
+{ multiplied by alpha once, and not for each pixel }
 constructor TSkARGB32Blitter.Create(const Device: TSkPixmap; Color: TSkColor);
 begin
   inherited Create;
@@ -117,6 +123,7 @@ begin
   SkBlitRowColor32(FDevice.Addr32(X, Y), Width, FPMColor);
 end;
 
+{ each run has its own coverage }
 procedure TSkARGB32Blitter.BlitAntiH(X, Y: LongInt; Alpha: PByte; Runs: PSmallInt);
 var
   Device: PSkPMColor;
@@ -160,6 +167,7 @@ begin
   Device^ := SkBlendARGB32(FPMColor, Device^, A1);
 end;
 
+{ one column with the same coverage everywhere }
 procedure TSkARGB32Blitter.BlitV(X, Y, Height: LongInt; Alpha: Byte);
 var
   Device: PSkPMColor;
@@ -183,6 +191,7 @@ begin
   end;
 end;
 
+{ a rectangle }
 procedure TSkARGB32Blitter.BlitRect(X, Y, Width, Height: LongInt);
 var
   I: LongInt;
@@ -191,6 +200,7 @@ begin
     SkBlitRowColor32(FDevice.Addr32(X, I), Width, FPMColor);
 end;
 
+{ for bits and bytes of masks }
 function TSkARGB32Blitter.MaskPixel(Dst: TSkPMColor; AA: LongWord): TSkPMColor;
 var
   Src: TSkPMColor;
@@ -200,6 +210,7 @@ begin
   Result := AddBytes(Src, SkApproxScale(Dst, 255 - Src shr 24));
 end;
 
+{ the shape of a letter, for example }
 procedure TSkARGB32Blitter.BlitMask(const Mask: TSkMask; const Clip: TSkIRect);
 var
   X, Y, Bit: LongInt;
@@ -208,6 +219,7 @@ var
 begin
   if FColor shr 24 = 0 then
     Exit;
+  { line by line }
   for Y := Clip.Top to Clip.Bottom - 1 do
   begin
     Device := FDevice.Addr32(Clip.Left, Y);
@@ -263,6 +275,7 @@ begin
   end;
 end;
 
+{ two pixels side by side }
 procedure TSkARGB32OpaqueBlitter.BlitAntiH2(X, Y: LongInt; A0, A1: Byte);
 var
   Device: PSkPMColor;
@@ -272,6 +285,7 @@ begin
   Device[1] := SkFastFourByteInterp(FPMColor, Device[1], A1);
 end;
 
+{ two pixels below each other }
 procedure TSkARGB32OpaqueBlitter.BlitAntiV2(X, Y: LongInt; A0, A1: Byte);
 var
   Device: PSkPMColor;
@@ -290,6 +304,7 @@ end;
 
 { ---- black ------------------------------------------------------------------------- }
 
+{ only alpha has to be worked out }
 procedure TSkARGB32BlackBlitter.BlitAntiH(X, Y: LongInt; Alpha: PByte; Runs: PSmallInt);
 var
   Device: PSkPMColor;
@@ -303,6 +318,7 @@ begin
     AA := Alpha^;
     if AA = 255 then
       SkMemSet32(Device, $FF000000, Count)
+    { what was there gets darker by AA }
     else if AA > 0 then
       for I := 0 to Count - 1 do
         Device[I] := AA shl 24 + SkAlphaMulQ(Device[I], 256 - AA);
@@ -313,6 +329,7 @@ begin
   end;
 end;
 
+{ the edges of a smooth line, side by side }
 procedure TSkARGB32BlackBlitter.BlitAntiH2(X, Y: LongInt; A0, A1: Byte);
 var
   Device: PSkPMColor;
@@ -322,6 +339,7 @@ begin
   Device[1] := LongWord(A1) shl 24 + SkAlphaMulQ(Device[1], 256 - A1);
 end;
 
+{ and one below the other }
 procedure TSkARGB32BlackBlitter.BlitAntiV2(X, Y: LongInt; A0, A1: Byte);
 var
   Device: PSkPMColor;
@@ -332,6 +350,7 @@ begin
   Device^ := LongWord(A1) shl 24 + SkAlphaMulQ(Device^, 256 - A1);
 end;
 
+{ the mask itself is the alpha }
 function TSkARGB32BlackBlitter.MaskPixel(Dst: TSkPMColor; AA: LongWord): TSkPMColor;
 begin
   Result := AA shl 24 + SkApproxScale(Dst, 255 - AA);
@@ -368,6 +387,7 @@ begin
   end;
 end;
 
+{ each row by itself, as the shader wants it }
 procedure TSkARGB32ShaderBlitter.BlitRect(X, Y, Width, Height: LongInt);
 var
   I: LongInt;
@@ -376,6 +396,7 @@ begin
     BlitH(X, I, Width);
 end;
 
+{ runs that are covered in part go through the mixing row }
 procedure TSkARGB32ShaderBlitter.BlitAntiH(X, Y: LongInt; Alpha: PByte; Runs: PSmallInt);
 var
   Count: LongInt;
@@ -414,6 +435,7 @@ begin
   until Shift = 32;
 end;
 
+{ one column }
 procedure TSkARGB32ShaderBlitter.BlitV(X, Y, Height: LongInt; Alpha: Byte);
 var
   I: LongInt;
@@ -438,6 +460,7 @@ begin
   end;
 end;
 
+{ the colours first, and then as much of them as the mask says }
 procedure TSkARGB32ShaderBlitter.BlitMask(const Mask: TSkMask; const Clip: TSkIRect);
 var
   X, Y, Shift: LongInt;

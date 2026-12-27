@@ -47,6 +47,7 @@ const
     ($6FA2 / 65536, $6299 / 65536, $24A0 / 65536),
     ($38F5 / 65536, $B785 / 65536, $0F84 / 65536),
     ($0390 / 65536, $18DA / 65536, $B6CF / 65536)));
+  { the same for each of the other spaces }
   kSkGamutAdobeRGB: TSkMatrix3x3 = (Vals: (
     ($9C18 / 65536, $348D / 65536, $2631 / 65536),
     ($4FA5 / 65536, $A02C / 65536, $102F / 65536),
@@ -59,6 +60,7 @@ const
     (0.673459, 0.165661, 0.125100),
     (0.279033, 0.675338, 0.0456288),
     (-0.00193139, 0.0299794, 0.797162)));
+  { nothing changes }
   kSkGamutXYZ: TSkMatrix3x3 = (Vals: ((1, 0, 0), (0, 1, 0), (0, 0, 1)));
 
 { False if there is no inverse }
@@ -96,6 +98,7 @@ var
   Row, Column: LongInt;
 begin
   Inverse := kSkGamutXYZ;
+  { with doubles, as much gets lost here }
   A00 := M.Vals[0, 0];
   A01 := M.Vals[1, 0];
   A02 := M.Vals[2, 0];
@@ -114,12 +117,14 @@ begin
   Factor := 1 / Determinant;
   { so near to 0 that the numbers do not fit }
   if IsNan(Factor) or (Abs(Factor) > kMaxFloat) then Exit(False);
+  { divided once, and not nine times }
   B0 := B0 * Factor;
   B1 := B1 * Factor;
   B2 := B2 * Factor;
   B3 := B3 * Factor;
   B4 := B4 * Factor;
   B5 := B5 * Factor;
+  { the rest is written out }
   Inverse.Vals[0, 0] := A11 * B5 - A12 * B4;
   Inverse.Vals[1, 0] := A02 * B4 - A01 * B5;
   Inverse.Vals[2, 0] := B2;
@@ -136,23 +141,28 @@ begin
   Result := True;
 end;
 
+{ A after B }
 function ConcatMatrices(const A, B: TSkMatrix3x3): TSkMatrix3x3;
 var Row, Column: LongInt;
 begin
   for Row := 0 to 2 do
     for Column := 0 to 2 do
+      { a row of A times a column of B }
       Result.Vals[Row, Column] := A.Vals[Row, 0] * B.Vals[0, Column] + A.Vals[Row, 1] * B.Vals[1, Column] +
         A.Vals[Row, 2] * B.Vals[2, Column];
 end;
 
+{ a colour through a matrix }
 function ApplyMatrix(const M: TSkMatrix3x3; const V: TSkVector3): TSkVector3;
 var Row: LongInt; Sum: TSkVector3;
 begin
   for Row := 0 to 2 do
     Sum.Vals[Row] := M.Vals[Row, 0] * V.Vals[0] + M.Vals[Row, 1] * V.Vals[1] + M.Vals[Row, 2] * V.Vals[2];
+  { kept apart, as V may be the same }
   Result := Sum;
 end;
 
+{ and the way back }
 function ApplyInverseMatrix(const M: TSkMatrix3x3; const V: TSkVector3): TSkVector3;
 var Inverse: TSkMatrix3x3; Found: Boolean;
 begin
@@ -220,12 +230,14 @@ begin
   Result := True;
 end;
 
+{ the curve for each channel }
 function ApplyTransfer(const T: TSkTransferFunction; const V: TSkVector3): TSkVector3;
 begin
   Result := TSkVector3.Create(EvaluateTransfer(T, V.Vals[0]), EvaluateTransfer(T, V.Vals[1]),
     EvaluateTransfer(T, V.Vals[2]));
 end;
 
+{ back through the curve }
 function ApplyInverseTransfer(const T: TSkTransferFunction; const V: TSkVector3): TSkVector3;
 var Inverse: TSkTransferFunction; Found: Boolean;
 begin
@@ -293,6 +305,7 @@ const
   kMantissa: Single = 8388608;
   kOne: Single = 1;
 
+{ from the bits of a number, without a call to the library }
 function Log2Approximate(X: Single): Single;
 var Bits: LongInt absolute X; M: Single; MantissaBits: LongInt absolute M; E: Single;
 begin
@@ -326,15 +339,19 @@ begin
   Result := Exp2Approximate(Log2Approximate(X) * Y);
 end;
 
+{ good enough for bytes, and much faster }
 function EvaluateTransferApproximate(const T: TSkTransferFunction; X: Single): Single;
 var Sign: Single;
 begin
+  { below 0 it is the same curve turned round }
   if X < 0 then Sign := -1 else Sign := 1;
   X := X * Sign;
+  { the straight part, or the curved one }
   if X < T.D then Result := Sign * (T.C * X + T.F)
   else Result := Sign * (PowApproximate(T.A * X + T.B, T.G) + T.E);
 end;
 
+{ the curve that undoes this one }
 function InvertTransferApproximate(const T: TSkTransferFunction): TSkTransferFunction;
 var AtOne, Sign: Single; Found: Boolean;
 begin

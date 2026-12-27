@@ -102,11 +102,13 @@ begin
   Result := Image + PtrInt(Y - Bounds.Top) * RowBytes;
 end;
 
+{ one byte for each pixel }
 function TSkMask.Addr8(X, Y: LongInt): PByte;
 begin
   Result := Row(Y) + (X - Bounds.Left);
 end;
 
+{ four bytes for each pixel }
 function TSkMask.Addr32(X, Y: LongInt): PLongWord;
 begin
   Result := PLongWord(Row(Y)) + (X - Bounds.Left);
@@ -150,6 +152,7 @@ begin
       R[X] := N - X;
       Exit;
     end;
+    { goes on to the run that X is in }
     Inc(R, N);
     Inc(A, N);
     Dec(X, N);
@@ -257,6 +260,7 @@ procedure TSkBlitter.BlitAntiRect(X, Y, Width, Height: LongInt; LeftAlpha, Right
 begin
   if LeftAlpha > 0 then
     BlitV(X, Y, Height, LeftAlpha);
+  { the middle is one further }
   Inc(X);
   if Width > 0 then
   begin
@@ -273,6 +277,7 @@ var
   Value: LongInt;
 begin
   Value := FloatToInt(A * Single(255)) and $FF;
+  { 247 and 8 are the original's limits }
   if Value > 247 then
     Result := 255
   else if Value < 8 then
@@ -306,6 +311,7 @@ var
 begin
   B := R.RoundOut;
   Width := B.Width;
+  { nothing of it is there }
   if B.Height = 0 then
     Exit;
   SetLength(Runs, Width + 1);
@@ -336,6 +342,7 @@ var
 begin
   if Mask.Format = kSkMaskBW then
   begin
+    { line by line }
     for Y := Clip.Top to Clip.Bottom - 1 do
     begin
       Row := Mask.Row(Y);
@@ -343,6 +350,7 @@ begin
       for X := Clip.Left to Clip.Right - 1 do
       begin
         Bit := X - Mask.Bounds.Left;
+        { this bit is set }
         if Row[Bit shr 3] and ($80 shr (Bit and 7)) <> 0 then
         begin
           { the first one of a run }
@@ -382,6 +390,7 @@ var
   Runs: array[0..2] of SmallInt;
   Alpha: array[0..1] of Byte;
 begin
+  { two runs of one pixel each, and the end }
   Runs[0] := 1;
   Runs[1] := 1;
   Runs[2] := 0;
@@ -405,6 +414,7 @@ end;
 
 { ---- TSkNullBlitter ---------------------------------------------------------------- }
 
+{ for shapes that are not to be seen }
 procedure TSkNullBlitter.BlitH(X, Y, Width: LongInt);
 begin
 end;
@@ -446,6 +456,7 @@ begin
     FBlitter.BlitH(X, Y, Right - X);
 end;
 
+{ a row of runs is cut at both sides }
 procedure TSkRectClipBlitter.BlitAntiH(X, Y: LongInt; Alpha: PByte; Runs: PSmallInt);
 var
   Right, D: LongInt;
@@ -475,6 +486,7 @@ begin
   FBlitter.BlitAntiH(X, Y, Alpha, Runs);
 end;
 
+{ one column }
 procedure TSkRectClipBlitter.BlitV(X, Y, Height: LongInt; Alpha: Byte);
 var
   Bottom: LongInt;
@@ -487,6 +499,7 @@ begin
     FBlitter.BlitV(X, Y, Bottom - Y, Alpha);
 end;
 
+{ a rectangle becomes a smaller one }
 procedure TSkRectClipBlitter.BlitRect(X, Y, Width, Height: LongInt);
 var
   R: TSkIRect;
@@ -524,6 +537,7 @@ begin
     FBlitter.BlitAntiRect(R.Left, R.Top, R.Width - 2, R.Height, LeftAlpha, RightAlpha);
 end;
 
+{ the mask stays, and the part that is drawn gets smaller }
 procedure TSkRectClipBlitter.BlitMask(const Mask: TSkMask; const Clip: TSkIRect);
 var
   R: TSkIRect;

@@ -60,6 +60,7 @@ begin
   Result.M[15] := From[8];
 end;
 
+{ A after B }
 class function TSkM44.Concat(const A, B: TSkM44): TSkM44;
 var
   Row, Column: LongInt;
@@ -69,12 +70,14 @@ begin
   for Column := 0 to 3 do
     for Row := 0 to 3 do
     begin
+      { four products for each number }
       S := Single(A.M[8 + Row] * B.M[Column * 4 + 2]) + Single(A.M[12 + Row] * B.M[Column * 4 + 3]);
       S := Single(A.M[4 + Row] * B.M[Column * 4 + 1]) + S;
       Result.M[Column * 4 + Row] := Single(A.M[Row] * B.M[Column * 4]) + S;
     end;
 end;
 
+{ all sixteen have to be the same }
 class operator TSkM44.Equal(const A, B: TSkM44): Boolean;
 var
   I: LongInt;
@@ -85,11 +88,13 @@ begin
   Result := True;
 end;
 
+{ Other is done first }
 procedure TSkM44.PreConcat(const Other: TSkM44);
 begin
   Self := Concat(Self, Other);
 end;
 
+{ no change of the depth }
 class function TSkM44.Scale(X, Y: Single): TSkM44;
 begin
   Result := Identity;
@@ -97,6 +102,7 @@ begin
   Result.M[5] := Y;
 end;
 
+{ moves and scales Src into Dst }
 class function TSkM44.RectToRect(const Src, Dst: TSkRect): TSkM44;
 begin
   Result := Identity;
@@ -117,6 +123,7 @@ begin
   Result.M[13] := Dst.Top - Single(Result.M[5] * Src.Top);
 end;
 
+{ Other is done last }
 procedure TSkM44.PostConcat(const Other: TSkM44);
 begin
   Self := Concat(Other, Self);
@@ -132,6 +139,7 @@ begin
   Result := True;
 end;
 
+{ a point with the depth 0 }
 function TSkM44.MapPoint(const P: TSkPoint): TSkPoint;
 var
   W: Single;
@@ -210,6 +218,7 @@ begin
   end;
 end;
 
+{ only the first two columns change }
 procedure TSkM44.PreScale(X, Y: Single);
 var
   Row: LongInt;
@@ -221,6 +230,7 @@ begin
   end;
 end;
 
+{ the move is done last }
 procedure TSkM44.PostTranslate(X, Y: Single);
 var
   Column: LongInt;

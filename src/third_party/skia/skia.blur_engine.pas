@@ -150,6 +150,7 @@ begin
       if FPlaces[I] >= FEnds[I] then
         FPlaces[I] := FStarts[I];
     end;
+    { nothing is written while the sum fills up }
     if Dst <> nil then
     begin
       Dst^ := Out_[0] and 255 or Out_[1] and 255 shl 8 or Out_[2] and 255 shl 16 or Out_[3] and 255 shl 24;
@@ -158,6 +159,7 @@ begin
   end;
 end;
 
+{ goes along one row or one column of the picture }
 procedure TPass.Blur(SrcLeft, SrcRight, DstRight: LongInt; Src: PSkPMColor; SrcStride: LongInt;
   Dst: PSkPMColor; DstStride: LongInt);
 var

@@ -40,6 +40,7 @@ type
     procedure Cover(Dst: PByte; Count: LongInt; A: Byte); override;
   end;
 
+{ one shape alone can simply be written, and needs no sums }
 function SkCreateA8Blitter(const Device: TSkPixmap; IsOnlyShape: Boolean): TSkBlitter;
 begin
   if IsOnlyShape then
@@ -48,12 +49,14 @@ begin
     Result := TSkA8Blitter.Create(Device);
 end;
 
+{ the picture has only alpha, one byte for each pixel }
 constructor TSkA8CoverageBlitter.Create(const Device: TSkPixmap);
 begin
   inherited Create;
   FDevice := Device;
 end;
 
+{ what was there is replaced }
 procedure TSkA8CoverageBlitter.Cover(Dst: PByte; Count: LongInt; A: Byte);
 begin
   FillChar(Dst^, Count, A);
@@ -95,6 +98,7 @@ begin
       Cover(FDevice.Addr8(X, I), 1, Alpha);
 end;
 
+{ row by row }
 procedure TSkA8CoverageBlitter.BlitRect(X, Y, Width, Height: LongInt);
 var
   I: LongInt;
@@ -115,6 +119,7 @@ begin
     inherited BlitMask(Mask, Clip);
     Exit;
   end;
+  { one byte for each pixel }
   for Y := Clip.Top to Clip.Bottom - 1 do
   begin
     Src := Mask.Addr8(Clip.Left, Y);

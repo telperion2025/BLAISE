@@ -88,12 +88,14 @@ implementation
 
 uses skia.blur_engine;
 
+{ one input }
 procedure TSkImageFilter.SetInputs(const A: ISkImageFilter);
 begin
   SetLength(FInputs, 1);
   FInputs[0] := A;
 end;
 
+{ two inputs }
 procedure TSkImageFilter.SetInputs(const A, B: ISkImageFilter);
 begin
   SetLength(FInputs, 2);
@@ -101,6 +103,7 @@ begin
   FInputs[1] := B;
 end;
 
+{ the work of the filter, with a look into the cache first }
 function TSkImageFilter.FilterImage(const Context: TSkFilterContext): TSkFilterResult;
 begin
   { nothing is wanted, or the matrix is broken }
@@ -134,6 +137,7 @@ begin
     Result := TSkIRect.MakeEmpty;
 end;
 
+{ without an input it is the source itself }
 function TSkImageFilter.ChildOutputBounds(Index: LongInt; const Mapping: TSkFilterMapping;
   const Content: TSkMaybeBounds): TSkMaybeBounds;
 begin
@@ -143,17 +147,20 @@ begin
     Result := FInputs[Index].OutputLayerBounds(Mapping, Content);
 end;
 
+{ most filters need what is asked for and no more }
 function TSkImageFilter.InputLayerBounds(const Mapping: TSkFilterMapping; const Desired: TSkIRect;
   const Content: TSkMaybeBounds): TSkIRect;
 begin
   Result := ChildInputBounds(0, Mapping, Desired, Content);
 end;
 
+{ most filters work with every matrix }
 function TSkImageFilter.OwnCapability: TSkMatrixCapability;
 begin
   Result := kSkCanAll;
 end;
 
+{ what the filter and all of its inputs can do }
 function TSkImageFilter.Capability: TSkMatrixCapability;
 var
   I: LongInt;
@@ -170,6 +177,7 @@ begin
     end;
 end;
 
+{ most filters are more than a change of colours }
 function TSkImageFilter.AsColorFilter(out Input: ISkImageFilter): ISkColorFilter;
 begin
   Input := nil;
@@ -179,6 +187,7 @@ end;
 { ---- cut off ----------------------------------------------------------------------- }
 
 type
+  { cuts, and says what is beyond the cut }
   TSkCropFilter = class(TSkImageFilter)
   private
     FCrop: TSkRect;
@@ -208,11 +217,13 @@ begin
   Result := Made;
 end;
 
+{ cut to nothing }
 function SkMakeEmptyFilter: ISkImageFilter;
 begin
   Result := SkMakeCropFilter(TSkRect.MakeEmpty, kSkTileDecal, nil);
 end;
 
+{ many filters have such a rectangle as an option }
 function Cropped(const Filter: ISkImageFilter; Crop: PSkRect): ISkImageFilter;
 begin
   if Crop = nil then
@@ -221,6 +232,7 @@ begin
     Result := SkMakeCropFilter(Crop^, kSkTileDecal, Filter);
 end;
 
+{ Src is repeated all over Dst }
 function SkMakeTileFilter(const Src, Dst: TSkRect; const Input: ISkImageFilter): ISkImageFilter;
 begin
   { the inner one repeats, and the outer one ends it }
@@ -254,12 +266,14 @@ begin
   Result := ChildInputBounds(0, Mapping, RequiredInput(Mapping, Desired), Content);
 end;
 
+{ nothing goes beyond the crop, unless its edge is repeated }
 function TSkCropFilter.OutputLayerBounds(const Mapping: TSkFilterMapping;
   const Content: TSkMaybeBounds): TSkMaybeBounds;
 var
   Child: TSkMaybeBounds;
   Crop: TSkIRect;
 begin
+  { what the input fills }
   Child := ChildOutputBounds(0, Mapping, Content);
   Crop := CropRect(Mapping);
   { nothing of the input lies in it }
@@ -291,6 +305,7 @@ type
       override;
   end;
 
+{ how wide the blur is in both directions }
 function SkMakeBlurFilter(SigmaX, SigmaY: Single; const Input: ISkImageFilter; Crop: PSkRect): ISkImageFilter;
 var
   Made: TSkBlurFilter;
@@ -305,6 +320,7 @@ begin
   Result := Cropped(Result, Crop);
 end;
 
+{ it can't blur along lines that are turned }
 function TSkBlurFilter.OwnCapability: TSkMatrixCapability;
 begin
   { a blur is the same along both axes, so it can't be turned }
@@ -325,10 +341,12 @@ function TSkBlurFilter.LayerSigma(const Mapping: TSkFilterMapping): TSkPoint;
   end;
 
 begin
+  { as wide as it is in the layer }
   Result := Mapping.SizeToLayer(FSigmaX, FSigmaY);
   Result.SetXY(Fit(Result.X), Fit(Result.Y));
 end;
 
+{ three times sigma is as far as it can be seen }
 function TSkBlurFilter.Outset(const Mapping: TSkFilterMapping; const Bounds: TSkIRect): TSkIRect;
 var
   Sigma: TSkPoint;
@@ -344,6 +362,7 @@ begin
   { pixels further away have a part in it too }
   Result := ChildOutput(0, Context.WithDesired(Outset(Context.Mapping, Context.Desired)));
   Sigma := LayerSigma(Context.Mapping);
+  { without a blur the input is the result }
   if (Sigma.X <> 0) or (Sigma.Y <> 0) then
     Result := Result.Blur(Context.Desired, Sigma.X, Sigma.Y);
 end;
@@ -358,6 +377,7 @@ function TSkBlurFilter.OutputLayerBounds(const Mapping: TSkFilterMapping;
   const Content: TSkMaybeBounds): TSkMaybeBounds;
 begin
   Result := ChildOutputBounds(0, Mapping, Content);
+  { a soft edge goes further than the shape }
   if Result.IsKnown then
     Result.Rect := Outset(Mapping, Result.Rect);
 end;
@@ -376,6 +396,7 @@ type
     function AsColorFilter(out Input: ISkImageFilter): ISkColorFilter; override;
   end;
 
+{ changes the colour of each pixel by itself }
 function SkMakeColorFilterFilter(const Filter: ISkColorFilter; const Input: ISkImageFilter;
   Crop: PSkRect): ISkImageFilter;
 var
@@ -393,6 +414,7 @@ begin
   { two after each other become one }
   if Input <> nil then
   begin
+    { the input is such a filter too }
     Inner := Input.AsColorFilter(InnerInput);
     if Inner <> nil then
     begin
@@ -403,11 +425,13 @@ begin
   Result := Cropped(Result, Crop);
 end;
 
+{ done while drawing, without a pass of its own }
 function TSkColorFilterFilter.Run(const Context: TSkFilterContext): TSkFilterResult;
 begin
   Result := ChildOutput(0, Context).ApplyColorFilter(Context.Desired, FFilter);
 end;
 
+{ it may colour what was transparent }
 function TSkColorFilterFilter.OutputLayerBounds(const Mapping: TSkFilterMapping;
   const Content: TSkMaybeBounds): TSkMaybeBounds;
 begin
@@ -452,6 +476,7 @@ begin
   Result := Made;
 end;
 
+{ the inner one is done first }
 function TSkComposeFilter.Run(const Context: TSkFilterContext): TSkFilterResult;
 var
   InnerBounds: TSkMaybeBounds;
@@ -464,6 +489,7 @@ begin
   Result := ChildOutput(0, Context.WithSource(ChildOutput(1, Context.WithDesired(Needed))));
 end;
 
+{ asks the outer one what it needs, and then the inner one }
 function TSkComposeFilter.InputLayerBounds(const Mapping: TSkFilterMapping; const Desired: TSkIRect;
   const Content: TSkMaybeBounds): TSkIRect;
 var
@@ -475,6 +501,7 @@ begin
   Result := ChildInputBounds(1, Mapping, ChildInputBounds(0, Mapping, Desired, OfInner), Content);
 end;
 
+{ the bounds go through both }
 function TSkComposeFilter.OutputLayerBounds(const Mapping: TSkFilterMapping;
   const Content: TSkMaybeBounds): TSkMaybeBounds;
 begin
@@ -492,6 +519,7 @@ type
       override;
   end;
 
+{ any number of inputs, the first one at the bottom }
 function SkMakeMergeFilter(const Inputs: TSkImageFilters; Crop: PSkRect): ISkImageFilter;
 var
   Made: TSkMergeFilter;
@@ -523,6 +551,7 @@ var
   I: LongInt;
 begin
   Result := TSkIRect.MakeEmpty;
+  { what any of them needs }
   for I := 0 to High(FInputs) do
     Result.Join(ChildInputBounds(I, Mapping, Desired, Content));
 end;
@@ -534,6 +563,7 @@ var
   OfOne: TSkMaybeBounds;
 begin
   Result := TSkMaybeBounds.Of_(TSkIRect.MakeEmpty);
+  { as large as all of them together }
   for I := 0 to High(FInputs) do
   begin
     OfOne := ChildOutputBounds(I, Mapping, Content);
@@ -561,6 +591,7 @@ type
       override;
   end;
 
+{ moves, turns or scales }
 function SkMakeMatrixFilter(const M: TSkMatrix; const Sampling: TSkSampling;
   const Input: ISkImageFilter): ISkImageFilter;
 var
@@ -577,11 +608,13 @@ begin
   Result := Made;
 end;
 
+{ a move by whole pixels needs no mixing }
 function SkMakeOffsetFilter(DX, DY: Single; const Input: ISkImageFilter; Crop: PSkRect): ISkImageFilter;
 begin
   Result := Cropped(SkMakeMatrixFilter(TSkMatrix.Translate(DX, DY), TSkSampling.Make(kSkFilterNearest), Input), Crop);
 end;
 
+{ a copy that is moved, blurred and has one colour }
 function SkMakeDropShadowFilter(DX, DY, SigmaX, SigmaY: Single; const Color: TSkColor4f; OnlyShadow: Boolean;
   const Input: ISkImageFilter; Crop: PSkRect): ISkImageFilter;
 var
@@ -611,6 +644,7 @@ end;
 
 function TSkMatrixFilter.Run(const Context: TSkFilterContext): TSkFilterResult;
 begin
+  { joined with other matrices, and done while drawing }
   Result := ChildOutput(0, Context.WithDesired(RequiredInput(Context.Mapping, Context.Desired)))
     .ApplyTransform(Context.Desired, Context.Mapping.MatrixToLayer(FMatrix), FSampling);
 end;
@@ -625,6 +659,7 @@ function TSkMatrixFilter.OutputLayerBounds(const Mapping: TSkFilterMapping;
   const Content: TSkMaybeBounds): TSkMaybeBounds;
 begin
   Result := ChildOutputBounds(0, Mapping, Content);
+  { the matrix moves the bounds as well }
   if Result.IsKnown then
     Result.Rect := SkMapFilterRect(Result.Rect, Mapping.MatrixToLayer(FMatrix));
 end;
@@ -638,6 +673,7 @@ type
     FMode: TSkBlendMode;
     FIsArithmetic, FKeepsPremul: Boolean;
     FK: TSkFour;
+    { a colour from two colours }
     function BlendShader(Background, Foreground: ISkShader): ISkShader;
   protected
     function Run(const Context: TSkFilterContext): TSkFilterResult; override;
@@ -664,8 +700,11 @@ begin
   { these need only one of both, or none }
   if not IsArithmetic then
     case Mode of
+      { only the upper one }
       kSkBlendSrc: Exit(Cropped(Foreground, Crop));
+      { only the lower one }
       kSkBlendDst: Exit(Cropped(Background, Crop));
+      { neither of them }
       kSkBlendClear: Exit(SkMakeEmptyFilter);
     end;
   Made := TSkBlendFilter.Create;
@@ -678,12 +717,14 @@ begin
   Result := Cropped(Result, Crop);
 end;
 
+{ with one of the usual modes }
 function SkMakeBlendFilter(Mode: TSkBlendMode; const Background, Foreground: ISkImageFilter;
   Crop: PSkRect): ISkImageFilter;
 begin
   Result := MakeBlend(Mode, False, Default(TSkFour), False, Background, Foreground, Crop);
 end;
 
+{ k1 to k4 of feComposite }
 function SkMakeArithmeticFilter(const K: TSkFour; KeepsPremul: Boolean; const Background, Foreground: ISkImageFilter;
   Crop: PSkRect): ISkImageFilter;
 var
@@ -691,6 +732,7 @@ var
 
   function IsNearly(A, B: Single): Boolean;
   begin
+    { whether it is as good as one of the simple modes }
     Result := SkNearlyZero(K[0]) and SkNearlyEqual(K[1], A) and SkNearlyEqual(K[2], B) and SkNearlyZero(K[3]);
   end;
 
@@ -733,6 +775,7 @@ begin
     Result := SkMakeBlendShader(FMode, Background, Foreground);
 end;
 
+{ both inputs are drawn as shaders into a new picture }
 function TSkBlendFilter.Run(const Context: TSkFilterContext): TSkFilterResult;
 var
   Most: TSkMaybeBounds;
@@ -752,6 +795,7 @@ begin
   { both for the same place, and then mixed }
   Background := ChildOutput(0, Context.WithDesired(Needed));
   Foreground := ChildOutput(1, Context.WithDesired(Needed));
+  { as colours for each place }
   Under := Background.AsShader(SkDefaultFilterSampling, False, False, Needed);
   Over := Foreground.AsShader(SkDefaultFilterSampling, False, False, Needed);
   Result := SkDrawFilterShader(BlendShader(Under, Over), Needed);
@@ -763,6 +807,7 @@ var
   Needed: TSkIRect;
   Most: TSkMaybeBounds;
 begin
+  { how much of the inputs is needed }
   Needed := Desired;
   { no more than where something can be seen }
   if Content.IsKnown then
@@ -775,10 +820,12 @@ begin
         Exit(TSkIRect.MakeEmpty);
     end;
   end;
+  { the same for both }
   Result := ChildInputBounds(0, Mapping, Needed, Content);
   Result.Join(ChildInputBounds(1, Mapping, Needed, Content));
 end;
 
+{ how far the result can go }
 function TSkBlendFilter.OutputLayerBounds(const Mapping: TSkFilterMapping;
   const Content: TSkMaybeBounds): TSkMaybeBounds;
 var
@@ -791,13 +838,17 @@ begin
     { a number that is added is seen everywhere }
     if FK[3] <> 0 then
       Exit(TSkMaybeBounds.Unbounded);
+    { without the upper one there is nothing }
     OnlyWithinForeground := FK[2] = 0;
+    { without the lower one there is nothing }
     OnlyWithinBackground := FK[1] = 0;
   end
   else
   begin
+    { modes that need something above }
     OnlyWithinForeground := FMode in [kSkBlendClear, kSkBlendSrc, kSkBlendSrcIn, kSkBlendDstIn, kSkBlendSrcOut,
       kSkBlendDstATop, kSkBlendModulate];
+    { modes that need something below }
     OnlyWithinBackground := FMode in [kSkBlendClear, kSkBlendDst, kSkBlendSrcIn, kSkBlendDstIn, kSkBlendDstOut,
       kSkBlendSrcATop, kSkBlendModulate];
   end;
@@ -825,6 +876,7 @@ end;
 { ---- from nothing ------------------------------------------------------------------ }
 
 type
+  { a filter without an input }
   TSkShaderFilter = class(TSkImageFilter)
   private
     FShader: ISkShader;
@@ -838,6 +890,7 @@ type
       override;
   end;
 
+{ for feFlood, feTurbulence and feImage }
 function SkMakeShaderFilter(const Shader: ISkShader; Dither: Boolean; Crop: PSkRect): ISkImageFilter;
 var
   Made: TSkShaderFilter;
@@ -852,11 +905,13 @@ begin
   Result := Cropped(Result, Crop);
 end;
 
+{ the shader fills all that is asked for }
 function TSkShaderFilter.Run(const Context: TSkFilterContext): TSkFilterResult;
 begin
   Result := SkFilterResultOfShader(Context, FShader, FDither);
 end;
 
+{ it needs nothing from the source }
 function TSkShaderFilter.InputLayerBounds(const Mapping: TSkFilterMapping; const Desired: TSkIRect;
   const Content: TSkMaybeBounds): TSkIRect;
 begin
@@ -877,6 +932,7 @@ type
   private
     FIsDilate: Boolean;
     FRadiusX, FRadiusY: Single;
+    { the radius in pixels of the layer }
     procedure FindRadii(const Mapping: TSkFilterMapping; out X, Y: LongInt);
     function RequiredInput(const Mapping: TSkFilterMapping; const Desired: TSkIRect): TSkIRect;
     function OutputBounds(const Mapping: TSkFilterMapping; const Bounds: TSkIRect): TSkIRect;
@@ -892,6 +948,7 @@ type
       override;
   end;
 
+{ for shapes that get thicker or thinner }
 function SkMakeMorphologyFilter(IsDilate: Boolean; RadiusX, RadiusY: Single; const Input: ISkImageFilter;
   Crop: PSkRect): ISkImageFilter;
 var
@@ -900,6 +957,7 @@ begin
   { a radius can't be less than nothing }
   if (RadiusX < 0) or (RadiusY < 0) then
     Exit(nil);
+  { with a radius of 0 only the crop is left }
   Result := Input;
   if (RadiusX > 0) or (RadiusY > 0) then
   begin
@@ -913,6 +971,7 @@ begin
   Result := Cropped(Result, Crop);
 end;
 
+{ it works along rows and columns only }
 function TSkMorphologyFilter.OwnCapability: TSkMatrixCapability;
 begin
   Result := kSkCanScaleTranslate;
@@ -925,11 +984,13 @@ const
 var
   Size: TSkPoint;
 begin
+  { the matrix may make it larger }
   Size := Mapping.SizeToLayer(FRadiusX, FRadiusY);
   X := SkMin(SkRoundToInt(Size.X), kMost);
   Y := SkMin(SkRoundToInt(Size.Y), kMost);
 end;
 
+{ all pixels that can reach the result }
 function TSkMorphologyFilter.RequiredInput(const Mapping: TSkFilterMapping; const Desired: TSkIRect): TSkIRect;
 var
   X, Y: LongInt;
@@ -950,6 +1011,7 @@ begin
     Result := Bounds.MakeOutset(-X, -Y);
 end;
 
+{ one direction, in several steps if the radius is large }
 function TSkMorphologyFilter.Pass(const Input: TSkFilterResult; const Desired: TSkIRect; IsVertical: Boolean;
   Radius: LongInt): TSkFilterResult;
 const
@@ -972,6 +1034,7 @@ begin
   Result := Input;
   Sampled := Outset(Desired, Radius);
   Applied := 0;
+  { each step doubles what was reached }
   while Applied < Radius do
   begin
     if Result.IsEmpty then
@@ -987,8 +1050,10 @@ begin
       Output := Outset(Sampled, -Step);
     Shader := Result.AsShader(SkDefaultFilterSampling, False, True, Sampled);
     if Applied = 0 then
+      { looks at every pixel within the first few }
       Shader := SkMakeLinearMorphologyShader(Shader, FIsDilate, IsVertical, Step)
     else
+      { later ones need only two pixels, as the rest is known }
       Shader := SkMakeSparseMorphologyShader(Shader, FIsDilate, IsVertical, Step);
     Result := SkDrawFilterShader(Shader, Output);
     Sampled := Output;
@@ -1009,6 +1074,7 @@ begin
   FindRadii(Context.Mapping, X, Y);
   { sideways first, with the rows that the second pass needs }
   Result := Pass(Result, Most.MakeOutset(0, Y), False, X);
+  { then up and down }
   Result := Pass(Result, Most, True, Y);
 end;
 
@@ -1045,6 +1111,7 @@ type
       override;
   end;
 
+{ each pixel comes from a place that another picture names }
 function SkMakeDisplacementFilter(ChannelX, ChannelY: LongInt; Scale: Single; const Displacement,
   Color: ISkImageFilter; Crop: PSkRect): ISkImageFilter;
 var
@@ -1066,6 +1133,7 @@ begin
   Result := kSkCanScaleTranslate;
 end;
 
+{ how far away a pixel can come from }
 function TSkDisplacementFilter.Outset(const Mapping: TSkFilterMapping; const Bounds: TSkIRect): TSkIRect;
 var
   Size: TSkPoint;
@@ -1083,6 +1151,7 @@ var
   Nearest: TSkSampling;
   Map, Colors: ISkShader;
 begin
+  { the map decides, and the colours move }
   Result := Default(TSkFilterResult);
   Needed := Outset(Context.Mapping, Context.Desired);
   Color := ChildOutput(1, Context.WithDesired(Needed));
@@ -1186,6 +1255,7 @@ begin
   Made := TSkConvolutionFilter.Create;
   Made.SetInputs(Result);
   Made.FWhat := What;
+  { a copy, as the caller may change its own }
   Made.FWhat.Kernel := Copy(What.Kernel, 0, What.Width * What.Height);
   RoundKernel(Made.FWhat.Kernel);
   Made.FWhat.Bias := What.Bias / 255;
@@ -1193,11 +1263,13 @@ begin
   Result := Cropped(Result, Crop);
 end;
 
+{ its numbers are pixels, so the picture must not be turned }
 function TSkConvolutionFilter.OwnCapability: TSkMatrixCapability;
 begin
   Result := kSkCanScaleTranslate;
 end;
 
+{ the pixels that are read for Bounds }
 function TSkConvolutionFilter.Sampled(const Bounds: TSkIRect): TSkIRect;
 begin
   { as far as the numbers reach around each pixel }
@@ -1205,6 +1277,7 @@ begin
     Bounds.Right + FWhat.Width - FWhat.OffsetX - 1, Bounds.Bottom + FWhat.Height - FWhat.OffsetY - 1);
 end;
 
+{ the pixels that change if Bounds has something in it }
 function TSkConvolutionFilter.Affected(const Bounds: TSkIRect): TSkIRect;
 begin
   Result := TSkIRect.MakeLTRB(Bounds.Left + FWhat.OffsetX - FWhat.Width + 1,
@@ -1216,6 +1289,7 @@ var
   Output: TSkIRect;
   Shader: ISkShader;
 begin
+  { more than asked for, as neighbours are read }
   Result := ChildOutput(0, Context.WithDesired(Sampled(Context.Desired)));
   Output := Context.Desired;
   { empty places stay empty, so it ends where the picture does }
@@ -1225,6 +1299,7 @@ begin
     if not Output.Intersect(Context.Desired) then
       Exit(Default(TSkFilterResult));
   end;
+  { what is not there counts as empty }
   Shader := Result.AsShader(SkDefaultFilterSampling, False, True, Sampled(Output));
   Result := SkDrawFilterShader(SkMakeConvolutionShader(Shader, FWhat), Output);
 end;
@@ -1238,6 +1313,7 @@ end;
 function TSkConvolutionFilter.OutputLayerBounds(const Mapping: TSkFilterMapping;
   const Content: TSkMaybeBounds): TSkMaybeBounds;
 begin
+  { Bias alone fills everything }
   if FWhat.WithAlpha and (FWhat.Bias <> 0) then
     Exit(TSkMaybeBounds.Unbounded);
   Result := ChildOutputBounds(0, Mapping, Content);
@@ -1261,6 +1337,7 @@ type
       override;
   end;
 
+{ light from one side, as if alpha were a height }
 function SkMakeLightingFilter(const What: TSkLighting; const Input: ISkImageFilter; Crop: PSkRect): ISkImageFilter;
 var
   Made: TSkLightingFilter;
@@ -1275,12 +1352,14 @@ begin
     not SkIsFinite(What.Direction.Z, What.CosCutoff) or (What.CosCutoff < -1) or (What.CosCutoff > 1) then
     Exit(nil);
   Made := TSkLightingFilter.Create;
+  { the edge must not look like a step }
   Made.SetInputs(Cropped(Input, Crop));
   Made.FWhat := What;
   Result := Made;
   Result := Cropped(Result, Crop);
 end;
 
+{ lamps have places, which can't be turned here }
 function TSkLightingFilter.OwnCapability: TSkMatrixCapability;
 begin
   Result := kSkCanScaleTranslate;
@@ -1294,6 +1373,7 @@ var
   Long: Single;
   Shader: ISkShader;
 
+  { depth has only one scale for both directions }
   function Height(Z: Single): Single;
   var
     V: TSkPoint;

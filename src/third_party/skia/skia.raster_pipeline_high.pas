@@ -65,41 +65,49 @@ begin
   if A > B then Result := A else Result := B;
 end;
 
+{ what is missing to 1 }
 function Inv(X: Single): Single; inline;
 begin
   Result := Single(1) - X;
 end;
 
+{ the double }
 function Two(X: Single): Single; inline;
 begin
   Result := X + X;
 end;
 
+{ what is behind the point }
 function Fract(X: Single): Single; inline;
 begin
   Result := X - SkFloor(X);
 end;
 
+{ no less than 0 and no more than 1 }
 function Clamp01(X: Single): Single; inline;
 begin
   Result := Min(Max(0, X), 1);
 end;
 
+{ T = 0 gives From, and T = 1 gives Till }
 function Lerp(From, Till, T: Single): Single; inline;
 begin
   Result := Mad(Till - From, T, From);
 end;
 
+{ the bits of a number, not its value }
 function BitsOf(X: Single): LongWord; inline;
 begin
   Result := PLongWord(@X)^;
 end;
 
+{ and back again }
 function SingleOf(X: LongWord): Single; inline;
 begin
   Result := PSingle(@X)^;
 end;
 
+{ good enough for colours, and the same on all machines }
 function ApproximateLog2(X: Single): Single;
 var E, M: Single;
 begin
@@ -163,6 +171,7 @@ end;
 
 { ---- moving colours ---------------------------------------------------------------- }
 
+{ the source is the new colour, and the destination what was there }
 procedure MoveSrcDst(var S: TSkHighState; Context: Pointer);
 begin
   S.DR := S.R;
@@ -171,6 +180,7 @@ begin
   S.DA := S.A;
 end;
 
+{ back again }
 procedure MoveDstSrc(var S: TSkHighState; Context: Pointer);
 begin
   S.R := S.DR;
@@ -182,12 +192,14 @@ end;
 procedure SwapSrcDst(var S: TSkHighState; Context: Pointer);
 var T: TSkLanes;
 begin
+  { through a third one, channel by channel }
   T := S.R; S.R := S.DR; S.DR := T;
   T := S.G; S.G := S.DG; S.DG := T;
   T := S.B; S.B := S.DB; S.DB := T;
   T := S.A; S.A := S.DA; S.DA := T;
 end;
 
+{ numbers beyond the range would spoil bytes }
 procedure StageClamp01(var S: TSkHighState; Context: Pointer);
 var I: LongInt;
 begin
@@ -200,6 +212,7 @@ begin
   end;
 end;
 
+{ only alpha }
 procedure StageClampA01(var S: TSkHighState; Context: Pointer);
 var I: LongInt;
 begin
@@ -219,6 +232,7 @@ begin
   end;
 end;
 
+{ multiplied by alpha from here on }
 procedure Premul(var S: TSkHighState; Context: Pointer);
 var I: LongInt;
 begin
@@ -242,6 +256,7 @@ var I: LongInt; Scale: Single;
 begin
   for I := 0 to S.Count - 1 do
   begin
+    { where nothing is seen there is no colour either }
     Scale := UnpremulScale(S.A[I]);
     S.R[I] := S.R[I] * Scale;
     S.G[I] := S.G[I] * Scale;
@@ -249,6 +264,7 @@ begin
   end;
 end;
 
+{ the first channel is an angle, and stays }
 procedure UnpremulPolar(var S: TSkHighState; Context: Pointer);
 var I: LongInt; Scale: Single;
 begin
@@ -263,9 +279,11 @@ end;
 procedure ForceOpaque(var S: TSkHighState; Context: Pointer);
 var I: LongInt;
 begin
+  { alpha is 1, whatever it was }
   for I := 0 to S.Count - 1 do S.A[I] := 1;
 end;
 
+{ a colour for all of them, but alpha stays }
 procedure SetRGB(var S: TSkHighState; Context: Pointer);
 var I: LongInt; P: PSingle;
 begin
@@ -278,6 +296,7 @@ begin
   end;
 end;
 
+{ without a look at any memory }
 procedure BlackColor(var S: TSkHighState; Context: Pointer);
 var I: LongInt;
 begin
@@ -290,6 +309,7 @@ begin
   end;
 end;
 
+{ the same with white }
 procedure WhiteColor(var S: TSkHighState; Context: Pointer);
 var I: LongInt;
 begin
@@ -302,10 +322,12 @@ begin
   end;
 end;
 
+{ one colour for all pixels }
 procedure UniformColor(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: PSkUniformColorContext;
 begin
   C := Context;
+  { the same for each of them }
   for I := 0 to S.Count - 1 do
   begin
     S.R[I] := C.R;
@@ -351,11 +373,13 @@ end;
 
 { ---- memory ------------------------------------------------------------------------ }
 
+{ where the first of these pixels is }
 function PlaceOf(const S: TSkHighState; Context: PSkMemoryContext): PByte; inline;
 begin
   Result := Context.Pixels + PtrInt(S.Y) * Context.Stride + S.X;
 end;
 
+{ four bytes for each }
 function PlaceOf32(const S: TSkHighState; Context: PSkMemoryContext): PLongWord; inline;
 begin
   Result := PLongWord(Context.Pixels) + PtrInt(S.Y) * Context.Stride + S.X;
@@ -363,12 +387,14 @@ end;
 
 procedure FromN32(C: LongWord; out R, G, B, A: Single); inline;
 begin
+  { blue lies at the lowest place }
   B := FromByte(C and 255);
   G := FromByte(C shr 8 and 255);
   R := FromByte(C shr 16 and 255);
   A := FromByte(C shr 24);
 end;
 
+{ only alpha, so there is no colour }
 procedure LoadA8(var S: TSkHighState; Context: Pointer);
 var I: LongInt; P: PByte;
 begin
@@ -382,6 +408,7 @@ begin
   end;
 end;
 
+{ the same into the destination }
 procedure LoadA8Dst(var S: TSkHighState; Context: Pointer);
 var I: LongInt; P: PByte;
 begin
@@ -395,6 +422,7 @@ begin
   end;
 end;
 
+{ only alpha is written }
 procedure StoreA8(var S: TSkHighState; Context: Pointer);
 var I: LongInt; P: PByte;
 begin
@@ -402,6 +430,7 @@ begin
   for I := 0 to S.Count - 1 do P[I] := ToByte(S.A[I]);
 end;
 
+{ four bytes become four numbers }
 procedure LoadN32(var S: TSkHighState; Context: Pointer);
 var I: LongInt; P: PLongWord;
 begin
@@ -409,6 +438,7 @@ begin
   for I := 0 to S.Count - 1 do FromN32(P[I], S.R[I], S.G[I], S.B[I], S.A[I]);
 end;
 
+{ what was there before }
 procedure LoadN32Dst(var S: TSkHighState; Context: Pointer);
 var I: LongInt; P: PLongWord;
 begin
@@ -421,6 +451,7 @@ var I: LongInt; P: PLongWord;
 begin
   P := PlaceOf32(S, Context);
   for I := 0 to S.Count - 1 do
+    { rounded, and put together again }
     P[I] := ToByte(S.B[I]) or ToByte(S.G[I]) shl 8 or ToByte(S.R[I]) shl 16 or ToByte(S.A[I]) shl 24;
 end;
 
@@ -438,6 +469,7 @@ begin
   end;
 end;
 
+{ without rounding }
 procedure StoreF32(var S: TSkHighState; Context: Pointer);
 var I: LongInt; P: PSingle;
 begin
@@ -455,6 +487,7 @@ type
   PFourLanes = ^TFourLanes;
   TFourLanes = array[0..3] of TSkLanes;
 
+{ from memory of the caller, for all pixels of this step }
 procedure LoadSrc(var S: TSkHighState; Context: Pointer);
 begin
   S.R := PFourLanes(Context)[0];
@@ -463,6 +496,7 @@ begin
   S.A := PFourLanes(Context)[3];
 end;
 
+{ and into it }
 procedure StoreSrc(var S: TSkHighState; Context: Pointer);
 begin
   PFourLanes(Context)[0] := S.R;
@@ -477,6 +511,7 @@ begin
   PLanes(Context)^ := S.A;
 end;
 
+{ the same for the destination }
 procedure LoadDst(var S: TSkHighState; Context: Pointer);
 begin
   S.DR := PFourLanes(Context)[0];
@@ -505,15 +540,18 @@ begin
     X := SingleOf(BitsOf(X) - 1);
     Y := SingleOf(BitsOf(Y) - 1);
   end;
+  { the number of the pixel in memory }
   Result := PtrInt(Trunc(Y)) * C.Stride + Trunc(X);
 end;
 
+{ reads pixels that lie anywhere }
 procedure GatherA8(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: PSkGatherContext;
 begin
   C := Context;
   for I := 0 to S.Count - 1 do
   begin
+    { the place is in red and green, so alpha comes first }
     S.A[I] := FromByte(C.Pixels[IndexOf(C, S.R[I], S.G[I])]);
     S.R[I] := 0;
     S.G[I] := 0;
@@ -531,6 +569,7 @@ end;
 
 { ---- coverage ---------------------------------------------------------------------- }
 
+{ less of it, as only a part of the pixel is covered }
 procedure ScalePixel(var S: TSkHighState; I: LongInt; C: Single); inline;
 begin
   S.R[I] := S.R[I] * C;
@@ -539,6 +578,7 @@ begin
   S.A[I] := S.A[I] * C;
 end;
 
+{ between what was there and the new colour }
 procedure LerpPixel(var S: TSkHighState; I: LongInt; C: Single); inline;
 begin
   S.R[I] := Lerp(S.DR[I], S.R[I], C);
@@ -550,6 +590,7 @@ end;
 procedure Scale1Float(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: Single;
 begin
+  { the same for all pixels }
   C := PSingle(Context)^;
   for I := 0 to S.Count - 1 do ScalePixel(S, I, C);
 end;
@@ -561,6 +602,7 @@ begin
   for I := 0 to S.Count - 1 do LerpPixel(S, I, C);
 end;
 
+{ a byte for each pixel }
 procedure ScaleU8(var S: TSkHighState; Context: Pointer);
 var I: LongInt; P: PByte;
 begin
@@ -585,6 +627,7 @@ begin
   begin
     SA := S.A[I];
     DA := S.DA[I];
+    { the three colours, each by itself }
     S.R[I] := Channel(S.R[I], S.DR[I], SA, DA);
     S.G[I] := Channel(S.G[I], S.DG[I], SA, DA);
     S.B[I] := Channel(S.B[I], S.DB[I], SA, DA);
@@ -607,6 +650,7 @@ begin
   end;
 end;
 
+{ nothing is left, not even alpha }
 procedure Clear(var S: TSkHighState; Context: Pointer);
 var I: LongInt;
 begin
@@ -626,6 +670,7 @@ begin
   begin
     { how much of what was there can still be seen }
     Rest := Inv(S.A[I]);
+    { the new colour, and the rest of the old one }
     S.R[I] := Mad(S.DR[I], Rest, S.R[I]);
     S.G[I] := Mad(S.DG[I], Rest, S.G[I]);
     S.B[I] := Mad(S.DB[I], Rest, S.B[I]);
@@ -633,81 +678,97 @@ begin
   end;
 end;
 
+{ the formulas of the modes: S and D are colours, SA and DA their alphas }
 function SrcATopOf(S, D, SA, DA: Single): Single;
 begin
   Result := Mad(S, DA, D * Inv(SA));
 end;
 
+{ the same with changed roles }
 function DstATopOf(S, D, SA, DA: Single): Single;
 begin
   Result := Mad(D, SA, S * Inv(DA));
 end;
 
+{ only where something was }
 function SrcInOf(S, D, SA, DA: Single): Single;
 begin
   Result := S * DA;
 end;
 
+{ only where something is drawn }
 function DstInOf(S, D, SA, DA: Single): Single;
 begin
   Result := D * SA;
 end;
 
+{ only where nothing was }
 function SrcOutOf(S, D, SA, DA: Single): Single;
 begin
   Result := S * Inv(DA);
 end;
 
+{ what was there, without what is drawn }
 function DstOutOf(S, D, SA, DA: Single): Single;
 begin
   Result := D * Inv(SA);
 end;
 
+{ below what was there }
 function DstOverOf(S, D, SA, DA: Single): Single;
 begin
   Result := Mad(S, Inv(DA), D);
 end;
 
+{ colours times each other, and nothing more }
 function ModulateOf(S, D, SA, DA: Single): Single;
 begin
   Result := S * D;
 end;
 
+{ the same, but where one is missing the other stays }
 function MultiplyOf(S, D, SA, DA: Single): Single;
 begin
   Result := Mad(S, D, Mad(S, Inv(DA), D * Inv(SA)));
 end;
 
+{ added, up to white }
 function PlusOf(S, D, SA, DA: Single): Single;
 begin
   Result := Min(S + D, 1);
 end;
 
+{ always brighter }
 function ScreenOf(S, D, SA, DA: Single): Single;
 begin
   Result := NMad(S, D, S + D);
 end;
 
+{ where only one of both is }
 function XOrOf(S, D, SA, DA: Single): Single;
 begin
   Result := Mad(S, Inv(DA), D * Inv(SA));
 end;
 
+{ the darker one of both }
 function DarkenOf(S, D, SA, DA: Single): Single;
 begin
   Result := S + D - Max(S * DA, D * SA);
 end;
 
+{ the brighter one of both }
 function LightenOf(S, D, SA, DA: Single): Single;
 begin
   Result := S + D - Min(S * DA, D * SA);
 end;
 
+{ how far they are from each other }
 function DifferenceOf(S, D, SA, DA: Single): Single;
 begin
   Result := S + D - Two(Min(S * DA, D * SA));
 end;
 
+{ like the one before, but softer }
 function ExclusionOf(S, D, SA, DA: Single): Single;
 begin
   Result := S + D - Two(S * D);
@@ -758,9 +819,11 @@ begin
     else Light := Single(Sqrt(M)) - M;
     Result := D * SA + DA * (S2 - SA) * Light;
   end;
+  { where only one of both is, that one is seen }
   Result := S * Inv(DA) + D * Inv(SA) + Result;
 end;
 
+{ alpha is mixed in the same way }
 procedure SrcATop(var S: TSkHighState; Context: Pointer); begin BlendAll(S, @SrcATopOf); end;
 procedure DstATop(var S: TSkHighState; Context: Pointer); begin BlendAll(S, @DstATopOf); end;
 procedure SrcIn(var S: TSkHighState; Context: Pointer); begin BlendAll(S, @SrcInOf); end;
@@ -773,6 +836,7 @@ procedure Multiply(var S: TSkHighState; Context: Pointer); begin BlendAll(S, @Mu
 procedure Plus(var S: TSkHighState; Context: Pointer); begin BlendAll(S, @PlusOf); end;
 procedure Screen(var S: TSkHighState; Context: Pointer); begin BlendAll(S, @ScreenOf); end;
 procedure XOrStage(var S: TSkHighState; Context: Pointer); begin BlendAll(S, @XOrOf); end;
+{ these leave alpha to the usual formula }
 procedure Darken(var S: TSkHighState; Context: Pointer); begin BlendColors(S, @DarkenOf); end;
 procedure Lighten(var S: TSkHighState; Context: Pointer); begin BlendColors(S, @LightenOf); end;
 procedure Difference(var S: TSkHighState; Context: Pointer); begin BlendColors(S, @DifferenceOf); end;
@@ -783,11 +847,13 @@ procedure HardLight(var S: TSkHighState; Context: Pointer); begin BlendColors(S,
 procedure Overlay(var S: TSkHighState; Context: Pointer); begin BlendColors(S, @OverlayOf); end;
 procedure SoftLight(var S: TSkHighState; Context: Pointer); begin BlendColors(S, @SoftLightOf); end;
 
+{ how far a colour is from grey }
 function SaturationOf(R, G, B: Single): Single;
 begin
   Result := Max(R, Max(G, B)) - Min(R, Min(G, B));
 end;
 
+{ the eye sees green best, and blue least }
 function LuminanceOf(R, G, B: Single): Single;
 begin
   Result := Mad(R, 0.30, Mad(G, 0.59, B * Single(0.11)));
@@ -858,13 +924,16 @@ begin
   for I := 0 to S.Count - 1 do
   begin
     A := S.A[I];
+    { both on the same scale }
     R := S.R[I] * A;
     G := S.G[I] * A;
     B := S.B[I] * A;
     { the hue is of the source, and the rest of what was there }
     SetSaturation(R, G, B, SaturationOf(S.DR[I], S.DG[I], S.DB[I]) * A);
     SetLuminance(R, G, B, LuminanceOf(S.DR[I], S.DG[I], S.DB[I]) * A);
+    { the result may lie beyond what can be shown }
     ClipColor(R, G, B, A * S.DA[I]);
+    { mixed with the parts where only one is }
     FinishColor(S, I, R, G, B);
   end;
 end;
@@ -875,6 +944,7 @@ begin
   for I := 0 to S.Count - 1 do
   begin
     A := S.A[I];
+    { it starts with the colour that was there }
     R := S.DR[I] * A;
     G := S.DG[I] * A;
     B := S.DB[I] * A;
@@ -891,6 +961,7 @@ var I: LongInt; R, G, B: Single;
 begin
   for I := 0 to S.Count - 1 do
   begin
+    { here the colour of the source is the start }
     R := S.R[I] * S.DA[I];
     G := S.G[I] * S.DA[I];
     B := S.B[I] * S.DA[I];
@@ -906,6 +977,7 @@ var I: LongInt; R, G, B: Single;
 begin
   for I := 0 to S.Count - 1 do
   begin
+    { only the brightness changes }
     R := S.DR[I] * S.A[I];
     G := S.DG[I] * S.A[I];
     B := S.DB[I] * S.A[I];
@@ -925,6 +997,7 @@ end;
 
 { ---- places ------------------------------------------------------------------------ }
 
+{ a place is kept in red and green }
 procedure MatrixTranslate(var S: TSkHighState; Context: Pointer);
 var I: LongInt; M: PSingle;
 begin
@@ -936,6 +1009,7 @@ begin
   end;
 end;
 
+{ the two factors, and then the move }
 procedure MatrixScaleTranslate(var S: TSkHighState; Context: Pointer);
 var I: LongInt; M: PSingle;
 begin
@@ -947,6 +1021,7 @@ begin
   end;
 end;
 
+{ the full matrix of the plane }
 procedure Matrix2x3(var S: TSkHighState; Context: Pointer);
 var I: LongInt; M: PSingle; R, G: Single;
 begin
@@ -961,6 +1036,7 @@ begin
   end;
 end;
 
+{ things that are further away get smaller }
 procedure MatrixPerspective(var S: TSkHighState; Context: Pointer);
 var I: LongInt; M: PSingle; R, G, Z: Single;
 begin
@@ -980,6 +1056,7 @@ procedure RepeatX(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: PSkTileContext;
 begin
   C := Context;
+  { as if the picture began anew }
   for I := 0 to S.Count - 1 do S.R[I] := S.R[I] - SkFloor(S.R[I] * C.InvScale) * C.Scale;
 end;
 
@@ -990,6 +1067,7 @@ begin
   for I := 0 to S.Count - 1 do S.G[I] := S.G[I] - SkFloor(S.G[I] * C.InvScale) * C.Scale;
 end;
 
+{ every second picture is turned round }
 function Mirror(V: Single; C: PSkTileContext): Single;
 var U, S, M: Single;
 begin
@@ -1005,6 +1083,7 @@ end;
 procedure MirrorX(var S: TSkHighState; Context: Pointer);
 var I: LongInt;
 begin
+  { the same in both directions }
   for I := 0 to S.Count - 1 do S.R[I] := Mirror(S.R[I], Context);
 end;
 
@@ -1014,12 +1093,14 @@ begin
   for I := 0 to S.Count - 1 do S.G[I] := Mirror(S.G[I], Context);
 end;
 
+{ for gradients, which go from 0 to 1 }
 procedure ClampX1(var S: TSkHighState; Context: Pointer);
 var I: LongInt;
 begin
   for I := 0 to S.Count - 1 do S.R[I] := Clamp01(S.R[I]);
 end;
 
+{ only what is behind the point }
 procedure RepeatX1(var S: TSkHighState; Context: Pointer);
 var I: LongInt;
 begin
@@ -1038,6 +1119,7 @@ begin
   end;
 end;
 
+{ the nearest place that may be read }
 procedure ClampXAndY(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: PSkCoordClampContext;
 begin
@@ -1049,16 +1131,19 @@ begin
   end;
 end;
 
+{ 0 and the end are not within, but Edge can be }
 function IsWithin(V, Limit, Edge: Single): Boolean; inline;
 begin
   Result := ((0 < V) and (V < Limit)) or (V = Edge);
 end;
 
+{ all bits, or none }
 function MaskOf(Condition: Boolean): LongWord; inline;
 begin
   if Condition then Result := $FFFFFFFF else Result := 0;
 end;
 
+{ which pixels are beyond the edge }
 procedure DecalX(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: PSkDecalTileContext;
 begin
@@ -1073,6 +1158,7 @@ begin
   for I := 0 to S.Count - 1 do C.Mask[I] := MaskOf(IsWithin(S.G[I], C.LimitY, C.InclusiveEdgeY));
 end;
 
+{ both at once }
 procedure DecalXAndY(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: PSkDecalTileContext;
 begin
@@ -1088,6 +1174,7 @@ type PMaskLanes = ^TSkMaskLanes;
 var I: LongInt;
 begin
   for I := 0 to S.Count - 1 do
+    { beyond the edge }
     if PMaskLanes(Context)[I] = 0 then
     begin
       S.R[I] := 0;
@@ -1099,10 +1186,12 @@ end;
 
 { ---- gradients --------------------------------------------------------------------- }
 
+{ the colour of a gradient at the place T }
 procedure LookUp(var S: TSkHighState; I: LongInt; C: PSkGradientContext; Stop: LongInt); inline;
 var T: Single;
 begin
   T := S.R[I];
+  { a line for each channel }
   S.R[I] := Mad(T, C.Factors[0][Stop], C.Biases[0][Stop]);
   S.G[I] := Mad(T, C.Factors[1][Stop], C.Biases[1][Stop]);
   S.B[I] := Mad(T, C.Factors[2][Stop], C.Biases[2][Stop]);
@@ -1133,10 +1222,12 @@ begin
   end;
 end;
 
+{ one line for all of it }
 procedure EvenlySpaced2StopGradient(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: PSkTwoStopContext; T: Single;
 begin
   C := Context;
+  { as in LookUp }
   for I := 0 to S.Count - 1 do
   begin
     T := S.R[I];
@@ -1173,18 +1264,21 @@ begin
   end;
 end;
 
+{ how far it is from the middle }
 procedure XYToRadius(var S: TSkHighState; Context: Pointer);
 var I: LongInt;
 begin
   for I := 0 to S.Count - 1 do S.R[I] := Sqrt(Single(S.R[I] * S.R[I] + S.G[I] * S.G[I]));
 end;
 
+{ mirrored }
 procedure NegateX(var S: TSkHighState; Context: Pointer);
 var I: LongInt;
 begin
   for I := 0 to S.Count - 1 do S.R[I] := -S.R[I];
 end;
 
+{ circles of the same size }
 procedure XYTo2ptConicalStrip(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: PSkConicalContext;
 begin
@@ -1193,12 +1287,14 @@ begin
   for I := 0 to S.Count - 1 do S.R[I] := S.R[I] + Single(Sqrt(Single(C.P0 - S.G[I] * S.G[I])));
 end;
 
+{ the place where the lines meet lies on one circle }
 procedure XYTo2ptConicalFocalOnCircle(var S: TSkHighState; Context: Pointer);
 var I: LongInt;
 begin
   for I := 0 to S.Count - 1 do S.R[I] := S.R[I] + S.G[I] * S.G[I] / S.R[I];
 end;
 
+{ one circle is inside of the other }
 procedure XYTo2ptConicalWellBehaved(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: PSkConicalContext;
 begin
@@ -1207,6 +1303,7 @@ begin
     S.R[I] := Single(Sqrt(Single(S.R[I] * S.R[I] + S.G[I] * S.G[I]))) - S.R[I] * C.P0;
 end;
 
+{ of two results the larger one }
 procedure XYTo2ptConicalGreater(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: PSkConicalContext;
 begin
@@ -1215,6 +1312,7 @@ begin
     S.R[I] := Single(Sqrt(Single(S.R[I] * S.R[I] - S.G[I] * S.G[I]))) - S.R[I] * C.P0;
 end;
 
+{ of two results the smaller one }
 procedure XYTo2ptConicalSmaller(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: PSkConicalContext;
 begin
@@ -1223,6 +1321,7 @@ begin
     S.R[I] := -Single(Sqrt(Single(S.R[I] * S.R[I] - S.G[I] * S.G[I]))) - S.R[I] * C.P0;
 end;
 
+{ the place where the lines meet was moved to 0, so it is added again }
 procedure Alter2ptConicalCompensateFocal(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: PSkConicalContext;
 begin
@@ -1230,12 +1329,14 @@ begin
   for I := 0 to S.Count - 1 do S.R[I] := S.R[I] + C.P1;
 end;
 
+{ the circles were exchanged }
 procedure Alter2ptConicalUnswap(var S: TSkHighState; Context: Pointer);
 var I: LongInt;
 begin
   for I := 0 to S.Count - 1 do S.R[I] := Single(1) - S.R[I];
 end;
 
+{ no circle goes through this place }
 procedure Mask2ptConicalNaN(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: PSkConicalContext;
 begin
@@ -1273,12 +1374,14 @@ begin
     R := S.R[I];
     G := S.G[I];
     B := S.B[I];
+    { the numbers lie along the columns }
     S.R[I] := Mad(R, M[0], Mad(G, M[3], B * M[6]));
     S.G[I] := Mad(R, M[1], Mad(G, M[4], B * M[7]));
     S.B[I] := Mad(R, M[2], Mad(G, M[5], B * M[8]));
   end;
 end;
 
+{ with something added at the end }
 procedure Matrix3x4(var S: TSkHighState; Context: Pointer);
 var I: LongInt; M: PSingle; R, G, B: Single;
 begin
@@ -1298,6 +1401,7 @@ end;
 procedure Matrix4x5(var S: TSkHighState; Context: Pointer);
 var I: LongInt; M: PSingle; R, G, B, A: Single;
 
+  { one number for each result }
   function Row(M: PSingle): Single; inline;
   begin
     Result := Mad(R, M[0], Mad(G, M[1], Mad(B, M[2], Mad(A, M[3], M[4]))));
@@ -1318,6 +1422,7 @@ begin
   end;
 end;
 
+{ the curve of a colour space }
 procedure Parametric(var S: TSkHighState; Context: Pointer);
 type PTransfer = ^TSkTransferFunction;
 var I: LongInt; C: PTransfer;
@@ -1338,6 +1443,7 @@ begin
   C := Context;
   for I := 0 to S.Count - 1 do
   begin
+    { alpha has no curve }
     S.R[I] := Transfer(S.R[I]);
     S.G[I] := Transfer(S.G[I]);
     S.B[I] := Transfer(S.B[I]);
@@ -1357,6 +1463,7 @@ var I: LongInt; G: Single;
   end;
 
 begin
+  { only a power }
   G := PSingle(Context)^;
   for I := 0 to S.Count - 1 do
   begin
@@ -1366,6 +1473,7 @@ begin
   end;
 end;
 
+{ from Lab, with the formulas of the standard }
 procedure CssLabToXYZ(var S: TSkHighState; Context: Pointer);
 const
   kK: Single = 24389 / 27;
@@ -1374,6 +1482,7 @@ const
   kY: Single = 0.3585;
 var I: LongInt; FX, FY, FZ, D50X, D50Z, Limit: Single;
 
+  { the cube, but a line near 0 }
   function Undo(F: Single): Single;
   begin
     { a cube, or a line for the dark ones }
@@ -1388,6 +1497,7 @@ begin
   Limit := kK * kE;
   for I := 0 to S.Count - 1 do
   begin
+    { brightness, and the two directions of colour }
     FY := (S.R[I] + Single(16)) * Single(1 / 116);
     FX := S.G[I] * Single(1 / 500) + FY;
     FZ := FY - S.B[I] * Single(1 / 200);
@@ -1404,11 +1514,13 @@ begin
   L := L * L * L;
   M := M * M * M;
   N := N * N * N;
+  { to red, green and blue as light }
   S.R[I] := Single(4.0767416621) * L - Single(3.3077115913) * M + Single(0.2309699292) * N;
   S.G[I] := Single(-1.2684380046) * L + Single(2.6097574011) * M - Single(0.3413193965) * N;
   S.B[I] := Single(-0.0041960863) * L - Single(0.7034186147) * M + Single(1.7076147010) * N;
 end;
 
+{ the newer space, made for screens }
 procedure CssOklabToLinearSRGB(var S: TSkHighState; Context: Pointer);
 var I: LongInt; R, G, B: Single;
 begin
@@ -1417,12 +1529,14 @@ begin
     R := S.R[I];
     G := S.G[I];
     B := S.B[I];
+    { to the three kinds of cells in the eye }
     SetFromLMS(S, I, R + Single(0.3963377774) * G + Single(0.2158037573) * B,
       R - Single(0.1055613458) * G - Single(0.0638541728) * B,
       R - Single(0.0894841775) * G - Single(1.2914855480) * B);
   end;
 end;
 
+{ a hue is an angle }
 procedure CssHCLToLab(var S: TSkHighState; Context: Pointer);
 var I: LongInt; Angle, C: Single;
 begin
@@ -1438,11 +1552,13 @@ begin
   end;
 end;
 
+{ the rest, which is never below 0 }
 function ModOf(X, Y: Single): Single;
 begin
   Result := NMad(Y, SkFloor(X * Single(Single(1) / Y)), X);
 end;
 
+{ hue, saturation and lightness }
 procedure SetFromHSL(var S: TSkHighState; I: LongInt; H, Sat, L: Single);
 var A: Single;
 
@@ -1459,7 +1575,9 @@ begin
   { from percent }
   Sat := Sat * Single(0.01);
   L := L * Single(0.01);
+  { how strong the colour can be at this lightness }
   A := Sat * Min(L, Single(1) - L);
+  { the three are a third of the circle apart }
   S.R[I] := Channel(0);
   S.G[I] := Channel(8);
   S.B[I] := Channel(4);
@@ -1468,9 +1586,11 @@ end;
 procedure CssHSLToSRGB(var S: TSkHighState; Context: Pointer);
 var I: LongInt;
 begin
+  { pixel by pixel }
   for I := 0 to S.Count - 1 do SetFromHSL(S, I, S.R[I], S.G[I], S.B[I]);
 end;
 
+{ a hue with white and black in it }
 procedure CssHWBToSRGB(var S: TSkHighState; Context: Pointer);
 var I: LongInt; W, K, Gray, Rest: Single;
 begin
@@ -1498,6 +1618,7 @@ begin
   end;
 end;
 
+{ how bright a colour is becomes its alpha }
 procedure LuminanceToAlpha(var S: TSkHighState; Context: Pointer);
 var I: LongInt;
 begin
@@ -1516,7 +1637,9 @@ var I: LongInt;
 begin
   for I := 0 to S.Count - 1 do
   begin
+    { the share of each colour }
     S.A[I] := S.R[I] * Single(0.2126) + S.G[I] * Single(0.7152) + S.B[I] * Single(0.0722);
+    { between 0 and 1 }
     if S.A[I] < 0 then S.A[I] := 0
     else if S.A[I] > 1 then S.A[I] := 1;
     S.R[I] := 0;
@@ -1525,6 +1648,7 @@ begin
   end;
 end;
 
+{ each byte is looked up }
 procedure ByteTables(var S: TSkHighState; Context: Pointer);
 var I: LongInt; T: PSkTablesContext;
 begin
@@ -1559,6 +1683,7 @@ begin
   end;
 end;
 
+{ adds one neighbour to the sum }
 procedure Accumulate(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: PSkSamplerContext; Scale: Single;
 begin
@@ -1574,11 +1699,13 @@ begin
   end;
 end;
 
+{ keeps the place for all four neighbours }
 procedure BilinearSetup(var S: TSkHighState; Context: Pointer);
 begin
   SavePlace(S, Context);
 end;
 
+{ the neighbour to the left }
 procedure BilinearNX(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: PSkSamplerContext;
 begin
@@ -1599,10 +1726,12 @@ begin
   begin
     { the neighbour to the right }
     S.R[I] := C.X[I] + Single(0.5);
+    { the nearer, the more }
     C.ScaleX[I] := C.FX[I];
   end;
 end;
 
+{ the one above }
 procedure BilinearNY(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: PSkSamplerContext;
 begin
@@ -1614,6 +1743,7 @@ begin
   end;
 end;
 
+{ the one below }
 procedure BilinearPY(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: PSkSamplerContext;
 begin
@@ -1625,6 +1755,7 @@ begin
   end;
 end;
 
+{ the weight is a curve with four numbers }
 function BicubicWeight(W: PSingle; Index: LongInt; T: Single): Single;
 begin
   { a curve of the third degree }
@@ -1645,6 +1776,7 @@ begin
     end;
 end;
 
+{ one of the four columns }
 procedure BicubicX(var S: TSkHighState; C: PSkSamplerContext; Which: LongInt; Offset: Single);
 var I: LongInt;
 begin
@@ -1652,6 +1784,7 @@ begin
   C.ScaleX := C.WX[Which];
 end;
 
+{ one of the four rows }
 procedure BicubicY(var S: TSkHighState; C: PSkSamplerContext; Which: LongInt; Offset: Single);
 var I: LongInt;
 begin
@@ -1659,15 +1792,18 @@ begin
   C.ScaleY := C.WY[Which];
 end;
 
+{ one and a half pixels to the left, and so on to the right }
 procedure BicubicN3X(var S: TSkHighState; Context: Pointer); begin BicubicX(S, Context, 0, -1.5); end;
 procedure BicubicN1X(var S: TSkHighState; Context: Pointer); begin BicubicX(S, Context, 1, -0.5); end;
 procedure BicubicP1X(var S: TSkHighState; Context: Pointer); begin BicubicX(S, Context, 2, 0.5); end;
 procedure BicubicP3X(var S: TSkHighState; Context: Pointer); begin BicubicX(S, Context, 3, 1.5); end;
+{ the same from the top to the bottom }
 procedure BicubicN3Y(var S: TSkHighState; Context: Pointer); begin BicubicY(S, Context, 0, -1.5); end;
 procedure BicubicN1Y(var S: TSkHighState; Context: Pointer); begin BicubicY(S, Context, 1, -0.5); end;
 procedure BicubicP1Y(var S: TSkHighState; Context: Pointer); begin BicubicY(S, Context, 2, 0.5); end;
 procedure BicubicP3Y(var S: TSkHighState; Context: Pointer); begin BicubicY(S, Context, 3, 1.5); end;
 
+{ four neighbours in one step, without a repeat }
 procedure BilerpClampN32(var S: TSkHighState; Context: Pointer);
 var
   I, PX, PY: LongInt; C: PSkGatherContext;
@@ -1699,12 +1835,14 @@ begin
         A := A + SA * Area;
       end;
     S.R[I] := R;
+    { the sum of the four }
     S.G[I] := G;
     S.B[I] := B;
     S.A[I] := A;
   end;
 end;
 
+{ sixteen neighbours in one step }
 procedure BicubicClampN32(var S: TSkHighState; Context: Pointer);
 var
   I, J, PX, PY: LongInt; C: PSkGatherContext;
@@ -1716,6 +1854,7 @@ begin
   begin
     X := S.R[I];
     Y := S.G[I];
+    { how far it is between two pixels }
     FX := Fract(X + Single(0.5));
     FY := Fract(Y + Single(0.5));
     { how much each of the four neighbours counts, in both directions }
@@ -1732,17 +1871,21 @@ begin
     SampleY := Y - Single(1.5);
     for PY := 0 to 3 do
     begin
+      { from left to right }
       SampleX := X - Single(1.5);
       for PX := 0 to 3 do
       begin
         Scale := ScaleX[PX] * ScaleY[PY];
+        { beyond the edge the last pixel is read }
         FromN32(PLongWord(C.Pixels)[IndexOf(C, SampleX, SampleY)], SR, SG, SB, SA);
         R := Mad(Scale, SR, R);
         G := Mad(Scale, SG, G);
         B := Mad(Scale, SB, B);
         A := Mad(Scale, SA, A);
+        { one further }
         SampleX := SampleX + Single(1);
       end;
+      { one row further }
       SampleY := SampleY + Single(1);
     end;
     S.R[I] := R;
@@ -1752,6 +1895,7 @@ begin
   end;
 end;
 
+{ both sizes are read at the same place }
 procedure MipmapLinearInit(var S: TSkHighState; Context: Pointer);
 begin
   PSkMipmapContext(Context).X := S.R;
@@ -1769,11 +1913,13 @@ begin
   C.A := S.A;
   for I := 0 to S.Count - 1 do
   begin
+    { the same place in the smaller picture }
     S.R[I] := C.X[I] * C.ScaleX;
     S.G[I] := C.Y[I] * C.ScaleY;
   end;
 end;
 
+{ between the two of them }
 procedure MipmapLinearFinish(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: PSkMipmapContext;
 begin
@@ -1820,6 +1966,7 @@ const
     @Alter2ptConicalCompensateFocal, @Alter2ptConicalUnswap, @RunCustom
   );
 
+{ there is one for each step }
 function SkHighStage(Op: TSkPipelineOp): TSkHighStage;
 begin
   Result := kStages[Op];

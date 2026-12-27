@@ -28,26 +28,39 @@ type
     FIter: TSkPathIter;
     { the move to the next contour was read already }
     FHasMove: Boolean;
+    { no contours are left }
     FDone: Boolean;
+    { how far a line may be from the curve }
     FTolerance: Single;
+    { True: an open contour counts as closed }
     FForceClosed: Boolean;
+    { short lines that a curve is measured with }
     FSegments: array of TSkMeasureSegment;
     FSegmentCount: LongInt;
+    { the points of this contour }
     FPoints: TSkPointArray;
     FPointCount: LongInt;
+    { how long all of it is }
     FLength: Single;
     FIsClosed, FHasContour: Boolean;
+    { Distance is where the piece ends }
     procedure AddSegment(Distance: Single; PtIndex, TValue: LongInt; Kind: TSkPathVerb);
     procedure AddPoint(const P: TSkPoint);
+    { each gives the distance at its end }
     function LineSegment(const P0, P1: TSkPoint; Distance: Single; PtIndex: LongInt): Single;
     function QuadSegments(P: PSkPoint; Distance: Single; MinT, MaxT, PtIndex, Depth: LongInt): Single;
     function ConicSegments(const C: TSkConic; Distance: Single; MinT: LongInt; const MinPt: TSkPoint;
       MaxT: LongInt; const MaxPt: TSkPoint; PtIndex, Depth: LongInt): Single;
     function CubicSegments(P: PSkPoint; Distance: Single; MinT, MaxT, PtIndex, Depth: LongInt): Single;
+    { False if a contour has no length }
     function BuildSegments: Boolean;
+    { finds the piece, and the place on it }
     function DistanceToSegment(Distance: Single; out T: Single): LongInt;
+    { the point there }
     function PosAt(Segment: LongInt; T: Single): TSkPoint;
+    { the direction there }
     function TangentAt(Segment: LongInt; T: Single): TSkVector;
+    { a part of one piece }
     procedure SegmentTo(Segment: LongInt; StartT, StopT: Single; var Dst: TSkPathBuilder);
   public
     { on the first contour that is longer than nothing }
@@ -66,31 +79,39 @@ type
 implementation
 
 const
+  { parts of a curve are counted in whole numbers }
   kMaxTValue = $3FFFFFFF;
+  { a curve becomes at most 256 lines }
   kMaxRecursionDepth = 8;
 
+{ back to a number from 0 to 1 }
 function TOf(TValue: LongInt): Single;
 begin
   Result := Single(TValue) * Single(Single(1) / Single(kMaxTValue));
 end;
 
+{ between A and B }
 function Interp(A, B, T: Single): Single; inline;
 begin
   Result := A + (B - A) * T;
 end;
 
+{ the larger of the two distances counts }
 function TooFar(DX, DY, Tolerance: Single): Boolean; inline;
 begin
   Result := SkMax(Abs(DX), Abs(DY)) > Tolerance;
 end;
 
+{ False if the part is so short that it can't be cut }
 function SpanBigEnough(Span: LongInt): Boolean; inline;
 begin
   Result := Span shr 10 <> 0;
 end;
 
+{ one more piece with its end }
 procedure TSkPathMeasure.AddSegment(Distance: Single; PtIndex, TValue: LongInt; Kind: TSkPathVerb);
 begin
+  { room for more }
   if FSegmentCount = System.Length(FSegments) then
     SetLength(FSegments, FSegmentCount * 2 + 16);
   FSegments[FSegmentCount].Distance := Distance;
@@ -100,6 +121,7 @@ begin
   Inc(FSegmentCount);
 end;
 
+{ points are kept, as the path may be gone later }
 procedure TSkPathMeasure.AddPoint(const P: TSkPoint);
 begin
   if FPointCount = System.Length(FPoints) then
@@ -108,13 +130,16 @@ begin
   Inc(FPointCount);
 end;
 
+{ a line is one piece }
 function TSkPathMeasure.LineSegment(const P0, P1: TSkPoint; Distance: Single; PtIndex: LongInt): Single;
 begin
   Result := Distance + SkDistance(P0, P1);
+  { lines without length are left out }
   if Result > Distance then
     AddSegment(Result, PtIndex, kMaxTValue, kSkLine);
 end;
 
+{ cut in halves until each is nearly straight }
 function TSkPathMeasure.QuadSegments(P: PSkPoint; Distance: Single;
   MinT, MaxT, PtIndex, Depth: LongInt): Single;
 var
@@ -150,16 +175,19 @@ begin
     Exit(Distance);
   { how far it is from the middle of the line }
   Off := HalfPt - (MinPt + MaxPt) * Single(0.5);
+  { not straight enough yet }
   if (Depth < kMaxRecursionDepth) and SpanBigEnough(MaxT - MinT) and TooFar(Off.X, Off.Y, FTolerance) then
   begin
     Distance := ConicSegments(C, Distance, MinT, MinPt, HalfT, HalfPt, PtIndex, Depth + 1);
     Exit(ConicSegments(C, Distance, HalfT, HalfPt, MaxT, MaxPt, PtIndex, Depth + 1));
   end;
+  { the length of the line in place of the curve }
   Result := Distance + SkDistance(MinPt, MaxPt);
   if Result > Distance then
     AddSegment(Result, PtIndex, MaxT, kSkConic);
 end;
 
+{ the same with four points }
 function TSkPathMeasure.CubicSegments(P: PSkPoint; Distance: Single;
   MinT, MaxT, PtIndex, Depth: LongInt): Single;
 const
@@ -176,11 +204,13 @@ begin
     TooFar(Interp(P[0].X, P[3].X, kTwoThirds) - P[2].X, Interp(P[0].Y, P[3].Y, kTwoThirds) - P[2].Y,
       FTolerance)) then
   begin
+    { the first half, and then the second }
     HalfT := (MinT + MaxT) shr 1;
     SkChopCubicAtHalf(P, @Halves[0]);
     Distance := CubicSegments(@Halves[0], Distance, MinT, HalfT, PtIndex, Depth + 1);
     Exit(CubicSegments(@Halves[3], Distance, HalfT, MaxT, PtIndex, Depth + 1));
   end;
+  { straight enough }
   Result := Distance + SkDistance(P[0], P[3]);
   if Result > Distance then
     AddSegment(Result, PtIndex, MaxT, kSkCubic);
@@ -194,14 +224,17 @@ var
   Close: Boolean;
   C: TSkConic;
 begin
+  { the number of the first point of the piece }
   PtIndex := -1;
   Distance := 0;
   Close := FForceClosed;
   FSegmentCount := 0;
+  { what the last contour left }
   FPointCount := 0;
   FHasContour := False;
   FLength := 0;
   FIsClosed := False;
+  { verb by verb }
   while True do
   begin
     { it was read with the contour before }
@@ -218,14 +251,17 @@ begin
       FHasMove := True;
       Break;
     end;
+    { to see whether the piece has any length }
     Before := Distance;
     case FIter.Verb of
+      { where the contour begins }
       kSkMove:
         begin
           Inc(PtIndex);
           AddPoint(FIter.Points[0]);
           Continue;
         end;
+      { each kind in its own way }
       kSkLine:
         Distance := LineSegment(FIter.Points[0], FIter.Points[1], Distance, PtIndex);
       kSkQuad:
@@ -237,6 +273,7 @@ begin
         end;
       kSkCubic:
         Distance := CubicSegments(FIter.Points, Distance, 0, kMaxTValue, PtIndex, 0);
+      { the line back comes later }
       kSkClose:
         begin
           Close := True;
@@ -276,6 +313,7 @@ begin
   Result := True;
 end;
 
+{ Path is copied, so the caller may change its own }
 procedure TSkPathMeasure.Init(const Path: TSkPath; ForceClosed: Boolean; ResScale: Single);
 begin
   FPath := Path;
@@ -285,20 +323,24 @@ begin
   { half a pixel, as large as it will be drawn }
   FTolerance := Single(0.5) * Single(Single(1) / ResScale);
   FForceClosed := ForceClosed;
+  { the first contour is ready at once }
   NextContour;
 end;
 
+{ False when there are no more }
 function TSkPathMeasure.NextContour: Boolean;
 begin
   FLength := 0;
   FIsClosed := False;
   FHasContour := False;
+  { contours without length are left out }
   while not FDone do
     if BuildSegments then
       Exit(True);
   Result := False;
 end;
 
+{ the piece in which Distance lies, and where on it }
 function TSkPathMeasure.DistanceToSegment(Distance: Single; out T: Single): LongInt;
 var
   Lo, Hi, Mid: LongInt;
@@ -317,6 +359,7 @@ begin
   end;
   if (FSegments[Hi].Distance < Distance) and (Hi < FSegmentCount - 1) then
     Inc(Hi);
+  { where the piece begins }
   StartT := 0;
   StartD := 0;
   if Hi > 0 then
@@ -332,14 +375,17 @@ begin
   Result := Hi;
 end;
 
+{ the point at T on this piece }
 function TSkPathMeasure.PosAt(Segment: LongInt; T: Single): TSkPoint;
 var
   P: PSkPoint;
   C: TSkConic;
 begin
   P := @FPoints[FSegments[Segment].PtIndex];
+  { each kind has its own formula }
   case FSegments[Segment].Kind of
     kSkLine:
+      { along the line }
       Result.SetXY(Interp(P[0].X, P[1].X, T), Interp(P[0].Y, P[1].Y, T));
     kSkQuad:
       Result := SkEvalQuadAt(P, T);
@@ -354,6 +400,7 @@ begin
   end;
 end;
 
+{ the direction at T }
 function TSkPathMeasure.TangentAt(Segment: LongInt; T: Single): TSkVector;
 var
   P: PSkPoint;
@@ -362,6 +409,7 @@ begin
   P := @FPoints[FSegments[Segment].PtIndex];
   case FSegments[Segment].Kind of
     kSkLine:
+      { a line has the same direction everywhere }
       Result := P[1] - P[0];
     kSkQuad:
       Result := SkEvalQuadTangentAt(P, T);
@@ -373,14 +421,17 @@ begin
   else
     SkEvalCubicAt(P, T, nil, @Result, nil);
   end;
+  { with the length 1 }
   Result.Normalize;
 end;
 
+{ point and direction at Distance }
 function TSkPathMeasure.PosTan(Distance: Single; out Position, Tangent: TSkPoint): Boolean;
 var
   T: Single;
   Segment: LongInt;
 begin
+  { what is said if there is no answer }
   Position.SetXY(0, 0);
   Tangent.SetXY(0, 0);
   if not FHasContour or SkIsNaN(Distance) then
@@ -394,6 +445,7 @@ begin
   Result := True;
 end;
 
+{ moves and turns something so that it lies on the path }
 function TSkPathMeasure.MatrixAt(Distance: Single; out M: TSkMatrix): Boolean;
 var
   Position, Tangent: TSkPoint;
@@ -406,6 +458,7 @@ begin
   M.PostTranslate(Position.X, Position.Y);
 end;
 
+{ a part of one piece is added to Dst }
 procedure TSkPathMeasure.SegmentTo(Segment: LongInt; StartT, StopT: Single; var Dst: TSkPathBuilder);
 var
   P, Part: PSkPoint;
@@ -421,15 +474,19 @@ begin
       Dst.LineTo(Last);
     Exit;
   end;
+  { the points of the whole piece }
   P := @FPoints[FSegments[Segment].PtIndex];
   case FSegments[Segment].Kind of
     kSkLine:
+      { to its end }
       if StopT = 1 then
         Dst.LineTo(P[1])
       else
+        { or only to this point }
         Dst.LineTo(PosAt(Segment, StopT));
     kSkQuad:
       begin
+        { two cuts at most }
         Part := P;
         { what is before StartT is cut off }
         if StartT <> 0 then
@@ -465,6 +522,7 @@ begin
         end
         else
         begin
+          { cut at both ends }
           C.ChopAt(StartT, StopT, Middle);
           Dst.ConicTo(Middle.Pts[1], Middle.Pts[2], Middle.W);
         end;
@@ -477,13 +535,16 @@ begin
       SkChopCubicAt(P, @First[0], StartT);
       Part := @First[3];
     end;
+    { without the end }
     if StopT <> 1 then
     begin
+      { how far that is on what is left }
       if StartT <> 0 then
         StopT := (StopT - StartT) / (Single(1) - StartT);
       SkChopCubicAt(Part, @Second[0], StopT);
       Part := @Second[0];
     end;
+    { what is left is a curve again }
     Dst.CubicTo(Part[1], Part[2], Part[3]);
   end;
 end;
@@ -494,6 +555,7 @@ var
   First, Last, Index: LongInt;
   StartT, StopT: Single;
 begin
+  { there is no contour }
   if not FHasContour then
     Exit(False);
   { no more than there is }
@@ -503,12 +565,15 @@ begin
     Stop := FLength;
   if not (Start <= Stop) then
     Exit(False);
+  { the first piece }
   First := DistanceToSegment(Start, StartT);
   if not SkIsFinite(StartT) then
     Exit(False);
+  { the last piece }
   Last := DistanceToSegment(Stop, StopT);
   if not SkIsFinite(StopT) then
     Exit(False);
+  { or it goes on from the last point }
   if StartWithMoveTo then
     Dst.MoveTo(PosAt(First, StartT));
   { all that is left of the curves before the last one }
