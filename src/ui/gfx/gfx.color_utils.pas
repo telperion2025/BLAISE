@@ -22,6 +22,7 @@ implementation
 
 uses Math, libm.singles;
 
+{ from the number in a file to the light it stands for: a line near black, else nearly a square }
 function Linearize(Component: Single): Single;
 begin
   if Component <= Single(0.04045) then
@@ -30,6 +31,7 @@ begin
     Result := PowF((Component + Single(0.055)) / Single(1.055), Single(2.4));
 end;
 
+{ how bright it is to the eye, for which green counts most and blue least }
 function RelativeLuminance(Color: TSkColor): Single;
 var
   C: TSkColor4f;
@@ -42,14 +44,17 @@ function GetContrastRatio(A, B: TSkColor): Single;
 var
   LuminanceA, LuminanceB: Single;
 begin
+  { a little light that every screen has of its own; black would divide by 0 without it }
   LuminanceA := RelativeLuminance(A) + Single(0.05);
   LuminanceB := RelativeLuminance(B) + Single(0.05);
+  { the brighter one by the darker one, whichever that is }
   if LuminanceA > LuminanceB then
     Result := LuminanceA / LuminanceB
   else
     Result := LuminanceB / LuminanceA;
 end;
 
+{ mixes the two: Alpha is how much there is of Foreground }
 function AlphaBlend(Foreground, Background: TSkColor; Alpha: Single): TSkColor;
 var
   FrontAlpha, BackAlpha, Whole, FrontWeight, BackWeight: Single;
@@ -66,6 +71,7 @@ begin
     Exit(Background);
   if Alpha = 1 then
     Exit(Foreground);
+  { their own opacities count too, so that nothing is mixed from what cannot be seen }
   FrontAlpha := Foreground shr 24;
   BackAlpha := Background shr 24;
   Whole := FrontAlpha * Alpha + BackAlpha * (Single(1) - Alpha);
@@ -73,11 +79,13 @@ begin
     Exit(0);
   FrontWeight := FrontAlpha * Alpha / Whole;
   BackWeight := BackAlpha * (Single(1) - Alpha) / Whole;
+  { the opacity goes on top, behind it red, green and blue }
   Result := LongWord(Floor(Whole + Single(0.5))) shl 24 or Channel(16) or Channel(8) or Channel(0);
 end;
 
 function GetResultingPaintColor(Foreground, Background: TSkColor): TSkColor;
 begin
+  { Foreground solid, with its opacity as the share }
   Result := AlphaBlend(Foreground or $FF000000, Background, Single(Foreground shr 24) / 255);
 end;
 
