@@ -62,16 +62,20 @@ type
     function MakeContext(const Matrix: TSkMatrix; Alpha: Byte): TSkShaderContext;
   end;
 
+  { what most shaders do }
   TSkShader = class(TInterfacedObject, ISkShader)
   public
+    { no unless a shader says something else }
     function IsOpaque: Boolean; virtual;
     function IsConstant: Boolean; virtual;
     function AsLuminanceColor(out C: TSkColor4f): Boolean; virtual;
+    { the one thing that each shader has to do }
     function AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
       const Matrix: TSkMatrixRec): Boolean; virtual; abstract;
     function MakeContext(const Matrix: TSkMatrix; Alpha: Byte): TSkShaderContext; virtual;
   end;
 
+{ one colour everywhere }
 function SkMakeColorShader(const Color: TSkColor4f): ISkShader;
 { draws nothing }
 function SkMakeEmptyShader: ISkShader;
@@ -83,6 +87,7 @@ function SkMakeFilterShader(const Shader: ISkShader; Alpha: Single; const Filter
 implementation
 
 type
+  { a shader for each of the simple cases }
   TSkColorShader = class(TSkShader)
   private
     FColor: TSkColor4f;
@@ -93,14 +98,17 @@ type
       const Matrix: TSkMatrixRec): Boolean; override;
   end;
 
+  { draws nothing at all }
   TSkEmptyShader = class(TSkShader)
   public
     function AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
       const Matrix: TSkMatrixRec): Boolean; override;
   end;
 
+  { another shader that is moved or turned }
   TSkLocalMatrixShader = class(TSkShader)
   private
+    { what is done before the other shader }
     FMatrix: TSkMatrix;
     FShader: ISkShader;
   public
@@ -114,6 +122,7 @@ type
 
 { ---- TSkMatrixRec ------------------------------------------------------------------ }
 
+{ only the matrix of the canvas so far }
 constructor TSkMatrixRec.Create(const CTM: TSkMatrix);
 begin
   FCTM := CTM;
@@ -123,22 +132,27 @@ begin
   IsTotalValid := True;
 end;
 
+{ both together }
 function TSkMatrixRec.TotalMatrix: TSkMatrix;
 begin
   Result := TSkMatrix.Concat(FCTM, FTotalLocal);
 end;
 
+{ puts the steps for the matrix into the pipeline }
 function TSkMatrixRec.Apply(var P: TSkRasterPipeline; const PostInverse: TSkMatrix;
   out Rest: TSkMatrixRec): Boolean;
 var Total, Inverse: TSkMatrix;
 begin
+  { what was applied before is not to be undone again }
   Total := FPendingLocal;
   if not FIsApplied then Total := TSkMatrix.Concat(FCTM, Total);
   Result := Total.Invert(Inverse);
   if not Result then Exit;
+  { the first step begins with the middle of each pixel }
   if not FIsApplied then P.Append(TSkPipelineOp.SeedShader);
   P.AppendMatrix(TSkMatrix.Concat(PostInverse, Inverse));
   Rest := Self;
+  { nothing is left to be done with the matrix }
   Rest.FPendingLocal := TSkMatrix.Identity;
   Rest.FIsApplied := True;
 end;
@@ -157,6 +171,7 @@ begin
   Result := False;
 end;
 
+{ there is no single colour that stands for it }
 function TSkShader.AsLuminanceColor(out C: TSkColor4f): Boolean;
 begin
   C := Default(TSkColor4f);
@@ -168,6 +183,7 @@ begin
   Result := False;
 end;
 
+{ it has no fast way }
 function TSkShader.MakeContext(const Matrix: TSkMatrix; Alpha: Byte): TSkShaderContext;
 begin
   Result := nil;
@@ -186,6 +202,7 @@ end;
 function TSkColorShader.AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
   const Matrix: TSkMatrixRec): Boolean;
 begin
+  { the same everywhere, so no place is needed }
   P.AppendConstantColor(FColor.Premul);
   Result := True;
 end;
@@ -193,9 +210,11 @@ end;
 function TSkEmptyShader.AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
   const Matrix: TSkMatrixRec): Boolean;
 begin
+  { False, so the caller draws nothing }
   Result := False;
 end;
 
+{ all of these ask the other shader }
 function TSkLocalMatrixShader.IsOpaque: Boolean;
 begin
   Result := FShader.IsOpaque;
@@ -214,11 +233,13 @@ end;
 function TSkLocalMatrixShader.AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
   const Matrix: TSkMatrixRec): Boolean;
 begin
+  { the other one gets one matrix more }
   Result := FShader.AppendStages(P, Rec, Matrix.Concat(FMatrix));
 end;
 
 function TSkLocalMatrixShader.MakeContext(const Matrix: TSkMatrix; Alpha: Byte): TSkShaderContext;
 begin
+  { the same for the fast way }
   Result := FShader.MakeContext(TSkMatrix.Concat(Matrix, FMatrix), Alpha);
 end;
 
@@ -241,6 +262,7 @@ end;
 function SkShaderWithLocalMatrix(const Shader: ISkShader; const M: TSkMatrix): ISkShader;
 var Made: TSkLocalMatrixShader;
 begin
+  { nothing would change }
   if (Shader = nil) or M.IsIdentity then Exit(Shader);
   Made := TSkLocalMatrixShader.Create;
   Made.FMatrix := M;
@@ -249,6 +271,7 @@ begin
 end;
 
 type
+  { a shader and a filter behind it }
   TSkFilterShader = class(TSkShader)
   private
     FShader: ISkShader;
@@ -260,6 +283,7 @@ type
       const Matrix: TSkMatrixRec): Boolean; override;
   end;
 
+{ all three have to agree }
 function TSkFilterShader.IsOpaque: Boolean;
 begin
   Result := FShader.IsOpaque and (FAlpha = 1) and FFilter.IsAlphaUnchanged;
@@ -269,20 +293,24 @@ function TSkFilterShader.AppendStages(var P: TSkRasterPipeline; const Rec: TSkSt
   const Matrix: TSkMatrixRec): Boolean;
 var Alpha: PSingle;
 begin
+  { the colours first }
   Result := FShader.AppendStages(P, Rec, Matrix);
   if not Result then Exit;
+  { the shader's own colours are made weaker first }
   if FAlpha <> 1 then
   begin
     Alpha := P.Arena.AllocSingles(1);
     Alpha^ := FAlpha;
     P.Append(TSkPipelineOp.Scale1Float, Alpha);
   end;
+  { the filter may do less when all that comes in is opaque }
   FFilter.AppendStages(P, (FAlpha = 1) and FShader.IsOpaque);
 end;
 
 function SkMakeFilterShader(const Shader: ISkShader; Alpha: Single; const Filter: ISkColorFilter): ISkShader;
 var Made: TSkFilterShader;
 begin
+  { without one of them there is nothing to put together }
   if (Shader = nil) or (Filter = nil) then Exit(Shader);
   Made := TSkFilterShader.Create;
   Made.FShader := Shader;

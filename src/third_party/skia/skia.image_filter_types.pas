@@ -130,6 +130,7 @@ type
   TSkFilterCache = class
   private type
     TEntry = record
+      { what was asked for, and of which source }
       Filter: Pointer;
       Desired: TSkIRect;
       Source: LongInt;
@@ -201,6 +202,7 @@ type
 
 { ---- rectangles -------------------------------------------------------------------- }
 
+{ nothing is known about how far it goes }
 class function TSkMaybeBounds.Unbounded: TSkMaybeBounds;
 begin
   Result.IsKnown := False;
@@ -220,11 +222,13 @@ end;
 
 function SkFilterRoundOut(const R: TSkRect): TSkIRect;
 begin
+  { a tiny part over a border does not need another pixel }
   Result := R.MakeInset(kRoundEpsilon, kRoundEpsilon).RoundOut;
 end;
 
 function SkFilterRoundIn(const R: TSkRect): TSkIRect;
 begin
+  { a side that is almost at a border counts as there }
   Result := R.MakeOutset(kRoundEpsilon, kRoundEpsilon).RoundIn;
 end;
 
@@ -238,6 +242,7 @@ function RoundOutward(L, T, R, B: Double): TSkIRect;
 var
   Kept: Double;
 begin
+  { a mirrored rectangle has its sides the wrong way round }
   if L > R then
   begin
     Kept := L;
@@ -250,6 +255,7 @@ begin
     T := B;
     B := Kept;
   end;
+  { a tiny bit beyond a whole number is not another pixel }
   Result := TSkIRect.MakeLTRB(DoubleSaturateToInt(SkFloor(Double(L + kRoundEpsilon))),
     DoubleSaturateToInt(SkFloor(Double(T + kRoundEpsilon))), DoubleSaturateToInt(SkCeil(Double(R - kRoundEpsilon))),
     DoubleSaturateToInt(SkCeil(Double(B - kRoundEpsilon))));
@@ -257,9 +263,11 @@ end;
 
 function SkMapFilterRect(const R: TSkIRect; const M: TSkMatrix): TSkIRect;
 begin
+  { nothing stays nothing }
   if R.IsEmpty then
     Result := TSkIRect.MakeEmpty
   else if M.IsScaleTranslate then
+    { with doubles, so that whole numbers stay whole }
     Result := RoundOutward(Double(M.ScaleX) * R.Left + M.TransX, Double(M.ScaleY) * R.Top + M.TransY,
       Double(M.ScaleX) * R.Right + M.TransX, Double(M.ScaleY) * R.Bottom + M.TransY)
   else
@@ -274,24 +282,29 @@ begin
     Result := M.MapRect(R);
 end;
 
+{ False if the matrix can't be undone }
 function InverseMapRect(const M: TSkMatrix; const R: TSkRect; out Mapped: TSkRect): Boolean;
 var
   Inverse: TSkMatrix;
   SX, SY: Single;
 begin
   Mapped := TSkRect.MakeEmpty;
+  { nothing stays nothing }
   if R.IsEmpty then
     Exit(True);
   if M.IsScaleTranslate then
   begin
+    { made flat, so there is no way back }
     if (M.ScaleX = 0) or (M.ScaleY = 0) then
       Exit(False);
+    { undone step by step, which is more exact than with a matrix }
     Mapped := TSkRect.MakeLTRB(R.Left - M.TransX, R.Top - M.TransY, R.Right - M.TransX, R.Bottom - M.TransY);
     if not M.IsTranslate then
     begin
       SX := Single(1) / M.ScaleX;
       SY := Single(1) / M.ScaleY;
       Mapped.SetLTRB(Mapped.Left * SX, Mapped.Top * SY, Mapped.Right * SX, Mapped.Bottom * SY);
+      { mirrored }
       Mapped.Sort;
     end;
     Exit(True);
@@ -301,6 +314,7 @@ begin
     Mapped := Inverse.MapRect(R);
 end;
 
+{ the same with whole pixels }
 function SkInverseMapFilterRect(const M: TSkMatrix; const R: TSkIRect; out Mapped: TSkIRect): Boolean;
 var
   F: TSkRect;
@@ -312,6 +326,7 @@ begin
   begin
     if (M.ScaleX = 0) or (M.ScaleY = 0) then
       Exit(False);
+    { with doubles, for the same reason as above }
     Mapped := RoundOutward((R.Left - Double(M.TransX)) / M.ScaleX, (R.Top - Double(M.TransY)) / M.ScaleY,
       (R.Right - Double(M.TransX)) / M.ScaleX, (R.Bottom - Double(M.TransY)) / M.ScaleY);
     Exit(True);
@@ -326,6 +341,7 @@ function ClosestDisjointEdge(const Src, Dst: TSkIRect): TSkIRect;
 
   procedure Fit(var First, Last: LongInt; DstFirst, DstLast: LongInt);
   begin
+    { before, after or partly within }
     if Last <= DstFirst then
       First := Last - 1
     else if First >= DstLast then
@@ -338,8 +354,10 @@ function ClosestDisjointEdge(const Src, Dst: TSkIRect): TSkIRect;
   end;
 
 begin
+  { the part of Src that Dst can show }
   if Src.IsEmpty or Dst.IsEmpty then
     Exit(TSkIRect.MakeEmpty);
+  { for both directions }
   Result := Src;
   Fit(Result.Left, Result.Right, Dst.Left, Dst.Right);
   Fit(Result.Top, Result.Bottom, Dst.Top, Dst.Bottom);
@@ -348,6 +366,7 @@ end;
 function SkRelevantSubset(const Src, Dst: TSkIRect; Mode: TSkTileMode): TSkIRect;
 begin
   Result := Src;
+  { what is not seen is left out, but the edge goes on if the mode says so }
   if (Mode in [kSkTileDecal, kSkTileClamp]) and not Result.Intersect(Dst) then
     if Mode = kSkTileDecal then
       Result := TSkIRect.MakeEmpty
@@ -366,6 +385,7 @@ var
 
   function IsInside(PX, PY: Single): Boolean;
   begin
+    { which side of the line the point is on }
     Result := Single(Sign * Single(Single(Single(LA[I] * PX) + Single(LB[I] * PY)) + LC[I])) >= 0;
   end;
 
@@ -374,11 +394,13 @@ begin
     Result[I] := False;
   if A.IsEmpty then
     Exit;
+  { the four corners, around the rectangle }
   X[0] := A.Left; X[1] := A.Right; X[2] := A.Right; X[3] := A.Left;
   Y[0] := A.Top; Y[1] := A.Top; Y[2] := A.Bottom; Y[3] := A.Bottom;
   J := 0;
   for I := 0 to 3 do
   begin
+    { where they are, before the division by W }
     W[I] := Single(M[6] * X[I]) + Single(M[7] * Y[I]) + M[8];
     LA[I] := Single(M[0] * X[I]) + Single(M[1] * Y[I]) + M[2];
     Y[I] := Single(M[3] * X[I]) + Single(M[4] * Y[I]) + M[5];
@@ -392,20 +414,25 @@ begin
   for I := 0 to 3 do
   begin
     J := (I + 1) and 3;
+    { the lines between each two corners }
     LA[I] := Single(Y[I] * W[J]) - Single(W[I] * Y[J]);
     LB[I] := Single(W[I] * X[J]) - Single(X[I] * W[J]);
     LC[I] := Single(X[I] * Y[J]) - Single(Y[I] * X[J]);
   end;
+  { mirrored, so the inner side is the other one }
   if Single(LA[0] * LB[1]) - Single(LB[0] * LA[1]) < 0 then
     Sign := -1
   else
     Sign := 1;
+  { a tiny part over the edge does not count }
   Inner := B.MakeInset(Tolerance, Tolerance);
+  { each side is asked for by itself }
   for I := 0 to 3 do
     Result[I] := IsInside(Inner.Left, Inner.Top) and IsInside(Inner.Right, Inner.Top) and
       IsInside(Inner.Right, Inner.Bottom) and IsInside(Inner.Left, Inner.Bottom);
 end;
 
+{ whether all of B is within A }
 function QuadContainsRect(const M: TSkMatrix; const A, B: TSkRect): Boolean;
 var
   Sides: TFourFlags;
@@ -431,13 +458,17 @@ begin
   AlongY := False;
   X := 0;
   Y := 0;
+  { the last number divides all others }
   Inverse := Single(1) / M[8];
   TX := SkRound(M[2] * Inverse);
   TY := SkRound(M[5] * Inverse);
+  { with perspective it moves by a different amount everywhere }
   if not IsNear(M[6] * Inverse, 0) or not IsNear(M[7] * Inverse, 0) then
     Exit;
+  { no scale, and a whole number of pixels }
   AlongX := IsNear(1, M[0] * Inverse) and IsNear(0, M[1] * Inverse) and IsNear(TX, M[2] * Inverse);
   AlongY := IsNear(0, M[3] * Inverse) and IsNear(1, M[4] * Inverse) and IsNear(TY, M[5] * Inverse);
+  { only if both hold }
   if AlongX and AlongY then
   begin
     X := FloatSaturateToInt(TX);
@@ -468,7 +499,9 @@ var
   Denominator, Determinant: Double;
 begin
   Q := TSkPoint3.Make(P.X, P.Y, 1);
+  { how the place changes when P does, as a determinant }
   M.MapHomogeneousPoints(@Q, @Q, 1);
+  { behind the eye }
   if Q.Z < kSkScalarNearlyZero then
     Exit(-1);
   J[0] := Q.X; J[1] := Q.Y; J[2] := Q.Z;
@@ -487,13 +520,16 @@ procedure DecomposeTransform(const M: TSkMatrix; const Center: TSkPoint; out Pos
 var
   Scale: Single;
 begin
+  { a scale and the rest, if that is possible }
   if M.DecomposeScale(SX, SY, PostScaling) then
     Exit;
+  { or the same scale both ways, as large as it looks at that place }
   Scale := DifferentialAreaScale(M, Center);
   if (Scale >= 0) and SkIsFinite(Scale) and not SkNearlyZero(Scale) then
     Scale := Sqrt(Scale)
   else
     Scale := 1;
+  { the scale is taken out of the matrix again }
   PostScaling := M;
   PostScaling.PreScale(Single(1) / Scale, Single(1) / Scale);
   SX := Scale;
@@ -509,20 +545,25 @@ var
   SX, SY: Single;
   Flat: TSkMatrix;
 begin
+  { filters work on flat pictures }
   Flat := CTM.AsM33;
   LayerToDevice := TSkM44.Identity;
   ParamToLayer := TSkM44.Identity;
+  { the filter can't do more than move, so all the rest is done afterwards }
   if Capability = kSkCanTranslate then
     LayerToDevice := CTM
+  { it can do all of it }
   else if (Capability = kSkCanAll) or Flat.IsScaleTranslate then
     ParamToLayer := CTM
   else
   begin
+    { only the scale is for the filter }
     DecomposeTransform(Flat, Center, Rest, SX, SY);
     ParamToLayer := TSkM44.Scale(SX, SY);
     LayerToDevice := CTM;
     LayerToDevice.PreScale(Single(1) / SX, Single(1) / SY);
   end;
+  { false if it can't be undone }
   Result := LayerToDevice.Invert(DeviceToLayer);
 end;
 
@@ -533,11 +574,13 @@ begin
   Result := M.Invert(Inverse);
   if not Result then
     Exit;
+  { the layer changes, but both ends stay where they are }
   ParamToLayer.PostConcat(M);
   DeviceToLayer.PostConcat(M);
   LayerToDevice.PreConcat(Inverse);
 end;
 
+{ from the numbers of the page to the pixels of the layer }
 function TSkFilterMapping.RectToLayer(const R: TSkRect): TSkRect;
 begin
   Result := MapRect(R, ParamToLayer.AsM33);
@@ -548,11 +591,13 @@ begin
   Result := ParamToLayer.AsM33.MapPoint(P);
 end;
 
+{ a direction has no place }
 function TSkFilterMapping.VectorToLayer(X, Y: Single): TSkPoint;
 begin
   Result := ParamToLayer.AsM33.MapVector(X, Y);
 end;
 
+{ how wide and high it gets }
 function TSkFilterMapping.SizeToLayer(X, Y: Single): TSkPoint;
 var
   M: TSkMatrix;
@@ -560,10 +605,12 @@ begin
   M := ParamToLayer.AsM33;
   if M.IsScaleTranslate then
   begin
+    { as long as the sides are straight, each is just larger }
     Result := M.MapVector(X, Y);
     Result.SetXY(Abs(Result.X), Abs(Result.Y));
   end
   else
+    { or else how long each has become }
     Result.SetXY(M.MapVector(X, 0).Length, M.MapVector(0, Y).Length);
 end;
 
@@ -571,6 +618,7 @@ function TSkFilterMapping.MatrixToLayer(const M: TSkMatrix): TSkMatrix;
 var
   Layer: TSkMatrix;
 begin
+  { back to the filter, then what is wanted, and to the layer again }
   Layer := ParamToLayer.AsM33;
   if not Layer.Invert(Result) then
     Result := TSkMatrix.Identity;
@@ -592,10 +640,12 @@ var
 begin
   if Bounds.IsEmpty then
     Exit(nil);
+  { one more pixel around it if something is known of the edge }
   Padded := Bounds;
   if Boundary <> kSkBoundaryUnknown then
   begin
     Padded.Outset(1, 1);
+    { numbers too large to add one }
     if (Padded.Left >= Bounds.Left) or (Padded.Right <= Bounds.Right) or (Padded.Top >= Bounds.Top) or
       (Padded.Bottom <= Bounds.Bottom) then
       Exit(nil);
@@ -604,12 +654,14 @@ begin
   Result.FBounds := Padded;
   Result.FBoundary := Boundary;
   Result.FBitmap.Allocate(Padded.Width, Padded.Height);
+  { the edge is not drawn on, so it stays empty }
   if Boundary = kSkBoundaryTransparent then
     Result.FClip := TSkRasterClip.Make(Bounds.MakeOffset(-Padded.Left, -Padded.Top))
   else
     Result.FClip := TSkRasterClip.Make(Result.FBitmap.Pixmap.Bounds);
   Result.Draw.Dst := Result.FBitmap.Pixmap;
   Result.Draw.Clip := @Result.FClip;
+  { places are those of the layer }
   Result.Draw.CTM := TSkMatrix.Translate(-Padded.Left, -Padded.Top);
   if Layer <> nil then
     Result.Draw.CTM.PreConcat(Layer^);
@@ -620,9 +672,11 @@ begin
   Result := Default(TSkFilterResult);
   if Self = nil then
     Exit;
+  { the picture and where it is }
   Result := TSkFilterResult.Make(FBitmap, FBounds.Left, FBounds.Top);
   if FBoundary <> kSkBoundaryUnknown then
   begin
+    { the edge does not belong to the picture, but it is known what it is }
     Result := Result.InsetByPixel;
     Result.FBoundary := FBoundary;
   end;
@@ -640,6 +694,7 @@ end;
 
 class function TSkFilterResult.Make(const Bitmap: TSkBitmap; Left, Top: LongInt): TSkFilterResult;
 begin
+  { nothing is made of an empty picture }
   Result := Default(TSkFilterResult);
   if Bitmap.IsEmpty then
     Exit;
@@ -647,8 +702,10 @@ begin
   Result.FSubset := Bitmap.Pixmap.Bounds;
   Result.FBoundary := kSkBoundaryUnknown;
   Result.FSampling := SkDefaultFilterSampling;
+  { nothing around it }
   Result.FTileMode := kSkTileDecal;
   Result.FTransform := TSkMatrix.Translate(Left, Top);
+  { so far it is the whole picture }
   Result.FLayerBounds := Result.FSubset.MakeOffset(Left, Top);
 end;
 
@@ -667,10 +724,12 @@ begin
   Result := FSubset.Bottom - FSubset.Top;
 end;
 
+{ without the row of pixels around it }
 function TSkFilterResult.InsetByPixel: TSkFilterResult;
 var
   X, Y: LongInt;
 begin
+  { the first pixel is moved by one as well }
   IsWholeTranslation(FTransform, X, Y);
   Result := Subset(X, Y, FLayerBounds.MakeOutset(-1, -1), False);
 end;
@@ -679,16 +738,19 @@ function TSkFilterResult.InsetForSaveLayer: TSkFilterResult;
 begin
   if IsEmpty then
     Exit(Self);
+  { the edge was only there to be smooth }
   Result := InsetByPixel;
   Result.FBoundary := kSkBoundaryTransparent;
 end;
 
 function TSkFilterResult.IsClampedToTransparent(Analysis: TSkBoundsAnalysis): Boolean;
 begin
+  { the edge is there and transparent, so reading it is as good as nothing }
   Result := (FTileMode = kSkTileDecal) and (FBoundary = kSkBoundaryTransparent) and
     not (kSkNeedsDecalInLayer in Analysis);
 end;
 
+{ what has to be watched for when this is drawn into Dst }
 function TSkFilterResult.Analyze(const Extra: TSkMatrix; const Dst: TSkIRect; Scope: TSkBoundsScope): TSkBoundsAnalysis;
 var
   Fills, AlongX, AlongY, IsAligned, Leaks, IsPadded, NeedsCrop, IsLinear, HasScales, IsAsked: Boolean;
@@ -700,6 +762,7 @@ var
 
   function FindScales: Boolean;
   begin
+    { only worked out if it is needed }
     if not IsAsked then
       HasScales := Net.MinMaxScales(Least, Most);
     IsAsked := True;
@@ -710,8 +773,10 @@ begin
   Result := [];
   IsAsked := False;
   HasScales := False;
+  { is there something outside of the picture as well? }
   Fills := (FTileMode <> kSkTileDecal) or SkFilterAffectsTransparentBlack(FColorFilter);
   Centers := TSkRect.Make(Dst);
+  { the bounds don't cover all that will be drawn }
   if not QuadContainsRect(Extra, TSkRect.Make(FLayerBounds), TSkRect.Make(Dst)) then
   begin
     NeedsCrop := Fills;
@@ -725,16 +790,20 @@ begin
     end;
   end;
   Image := TSkRect.MakeWH(Width, Height);
+  { the picture on the device }
   Net := TSkMatrix.Concat(Extra, FTransform);
   FindAlignedAxes(Net, AlongX, AlongY, X, Y);
   IsAligned := AlongX and AlongY;
+  { mixing at the edge would take pixels that do not belong to it }
   Leaks := (Scope <> kSkScopeRescale) and (FTileMode = kSkTileDecal) and not FSampling.IsNearest and not IsAligned;
+  { how far around a place pixels are read }
   if FSampling.IsCubic then
     Radius := 1.5
   else
     Radius := 0.5;
   Safe := Image.MakeInset(Radius, Radius);
   IsLinear := FSampling = SkDefaultFilterSampling;
+  { rounding may read a little more }
   if IsLinear and not IsAligned then
   begin
     Epsilon := kRoundEpsilon;
@@ -746,12 +815,14 @@ begin
       Safe.Inset(Epsilon, Epsilon);
   end;
   IsPadded := FBoundary <> kSkBoundaryUnknown;
+  { does the picture cover all of it? }
   if Leaks then
     HasScales := QuadContainsRect(Net, Safe, Centers)
   else
     HasScales := QuadContainsRect(Net, Image, Centers);
   if not HasScales then
   begin
+    { no, so what is beside it matters }
     Include(Result, kSkDstNotCovered);
     if Fills then
       Include(Result, kSkFillsLayer);
@@ -766,6 +837,7 @@ begin
   end;
   if Scope = kSkScopeDeferred then
     Exit;
+  { often the picture can be drawn as it is }
   if (Scope = kSkScopeCanDrawDirectly) and not (kSkFillsLayer in Result) then
   begin
     if (IsLinear or FSampling.IsNearest) and IsAligned or IsPadded and IsClampedToTransparent(Result) and IsLinear then
@@ -774,8 +846,10 @@ begin
       (Single(Width * Least) >= 1) and (Single(Height * Least) >= 1) then
       Exit;
   end;
+  { the edge may be read too }
   if IsPadded then
     Safe.Outset(1, 1);
+  { places are in the middle of pixels }
   Centers.Inset(0.5, 0.5);
   Sides := QuadContainsRectMask(Net, Safe, Centers, kRoundEpsilon);
   { beyond the end of the bitmap nothing else can be read }
@@ -783,12 +857,14 @@ begin
   AtEdge[1] := FSubset.Right = FBacking.Pixmap.Width;
   AtEdge[2] := FSubset.Bottom = FBacking.Pixmap.Height;
   AtEdge[3] := FSubset.Left = 0;
+  { a repeated picture goes on at the other side, so both have to be ends }
   if FTileMode in [kSkTileRepeat, kSkTileMirror] then
     for I := 0 to 1 do
     begin
       AtEdge[I] := AtEdge[I] and AtEdge[I + 2];
       AtEdge[I + 2] := AtEdge[I];
     end;
+  { where something else could be read, the shader has to watch the edges }
   for I := 0 to 3 do
     if not Sides[I] and not AtEdge[I] then
       Include(Result, kSkNeedsShaderTiling);
@@ -799,6 +875,7 @@ var
   Part: TSkBitmap;
 begin
   Part := FBacking;
+  { the same pixels, only another part of them }
   Part.Pixmap := Part.Pixmap.Subset(FSubset.MakeOutset(Outset, Outset));
   Result := SkMakeImage(Part);
 end;
@@ -808,6 +885,7 @@ begin
   if IsEmpty then
     Exit;
   FTileMode := Mode;
+  { what is repeated fills all that is wanted }
   if Mode <> kSkTileDecal then
     FLayerBounds := Desired;
 end;
@@ -823,16 +901,19 @@ begin
     Exit;
   Width := Double(Crop.Right) - Crop.Left;
   Height := Double(Crop.Bottom) - Crop.Top;
+  { which of the repetitions the output lies in }
   L := SkFloor(Double((Output.Left - Double(Crop.Left)) / Width));
   T := SkFloor(Double((Output.Top - Double(Crop.Top)) / Height));
   R := SkCeil(Double((Output.Right - Double(Crop.Left)) / Width));
   B := SkCeil(Double((Output.Bottom - Double(Crop.Top)) / Height));
+  { more than one is seen }
   if (R - L > 1) or (B - T > 1) then
     Exit;
   SX := 1;
   SY := 1;
   TX := -Double(Crop.Left);
   TY := -Double(Crop.Top);
+  { every other one is mirrored }
   if Mode = kSkTileMirror then
   begin
     { below 0 nothing is turned round: Skia looks for what is left over, and that is negative }
@@ -847,8 +928,10 @@ begin
       TY := Height - TY;
     end;
   end;
+  { moved by so many whole pictures }
   TX := TX + L * Width + Crop.Left;
   TY := TY + T * Height + Crop.Top;
+  { too large for a whole number }
   if (DoubleSaturateToInt(TX) <> TX) or (DoubleSaturateToInt(TY) <> TY) then
     Exit;
   M := TSkMatrix.ScaleTranslate(SX, SY, TX, TY);
@@ -868,14 +951,18 @@ begin
   if Crop.IsEmpty64 or Desired.IsEmpty64 or IsEmpty then
     Exit(Made);
   Content := Crop;
+  { of the picture only what is in the crop is left }
   if not Content.Intersect(FLayerBounds) then
     Exit(Made);
+  { of the crop only what matters for the output }
   Fitted := SkRelevantSubset(Crop, Desired, Mode);
   if not Content.Intersect(Fitted) then
     Exit(Made);
+  { a single copy is seen, so moving it will do }
   if FindPeriod(Mode, Fitted, Desired, M) then
     Exit(ApplyTransform(Desired, M, SkDefaultFilterSampling));
   HasTransparent := False;
+  { nothing around it, so the crop may be smaller }
   if Mode = kSkTileDecal then
     Fitted := Content
   else if Fitted.Contains(Desired) then
@@ -888,6 +975,7 @@ begin
   begin
     { transparent pixels are among those that are repeated }
     HasTransparent := True;
+    { one transparent pixel around is enough, as that one goes on }
     if (FTileMode = kSkTileDecal) and (Mode = kSkTileClamp) then
     begin
       Content.Outset(1, 1);
@@ -895,6 +983,7 @@ begin
     end;
   end;
   IsDoubleClamp := (FTileMode = kSkTileClamp) and (Mode = kSkTileClamp);
+  { only another part of the same pixels }
   if not HasTransparent and IsWholeTranslation(FTransform, X, Y) and (IsDoubleClamp or
     not (kSkFillsLayer in Analyze(TSkMatrix.Identity, Fitted, kSkScopeDeferred))) then
   begin
@@ -903,11 +992,13 @@ begin
     if (Made.FBoundary = kSkBoundaryInitialized) or (Mode <> kSkTileDecal) then
       Made.FBoundary := kSkBoundaryUnknown;
   end
+  { the picture stays, and only less of it is shown }
   else if Mode = kSkTileDecal then
   begin
     Made := Self;
     Made.FLayerBounds := Fitted;
   end
+  { pixels are needed to be repeated }
   else
   begin
     Made := Resolve(Fitted, True);
@@ -924,12 +1015,14 @@ var
   Surface: TSkFilterSurface;
   Paint: TSkPaint;
 begin
+  { none changes nothing }
   if Filter = nil then
     Exit(Self);
   Made := Default(TSkFilterResult);
   if Desired.IsEmpty64 then
     Exit(Made);
   Bounds := FLayerBounds;
+  { colours come even where nothing was }
   if SkFilterAffectsTransparentBlack(Filter) then
   begin
     if IsEmpty or not Bounds.Intersect(Desired) then
@@ -944,6 +1037,7 @@ begin
         Surface.Draw.DrawPaint(Paint);
       end;
       Made := Surface.Snap;
+      { the edge is repeated as far as needed }
       Made.UpdateTileMode(kSkTileClamp, Desired);
       Exit(Made);
     end;
@@ -957,10 +1051,13 @@ begin
       Made.UpdateTileMode(kSkTileClamp, Desired);
       Exit(Made);
     end;
+    { the bounds end nowhere now }
     Bounds := Desired;
   end
+  { nothing of it is wanted }
   else if IsEmpty or not TSkIRect.Intersects(Bounds, Desired) then
     Exit(Made);
+  { only remembered, and done when the picture is drawn }
   Made := Self;
   Made.FLayerBounds := Bounds;
   Made.FColorFilter := SkComposeColorFilters(Filter, FColorFilter);
@@ -977,17 +1074,21 @@ function MergeSampling(const Current: TSkSampling; CurrentIsWhole: Boolean; var 
   end;
 
 begin
+  { the same curve, or one that is as smooth }
   if Current.IsCubic and (IsLinear(Next) or Next.IsCubic and (Current.B = Next.B) and (Current.C = Next.C)) then
   begin
+    { the earlier curve does for both }
     Next := Current;
     Exit(True);
   end;
   if Next.IsCubic then
     Exit(IsLinear(Current));
   if Current.IsCubic then
+    { a curve and then only a move by whole pixels }
     Exit(CurrentIsWhole);
   if IsLinear(Current) and IsLinear(Next) then
     Exit(True);
+  { the second one does not mix, and the first one moved nothing by parts }
   if (Next.Filter = kSkFilterNearest) and CurrentIsWhole then
     Exit(True);
   Result := (Current.Filter = kSkFilterNearest) and NextIsWhole;
@@ -1006,19 +1107,24 @@ var
   Needed: TSkIRect;
 begin
   Made := Default(TSkFilterResult);
+  { nothing there, or made flat }
   if IsEmpty or Desired.IsEmpty64 or not M.Invert(Unused) then
     Exit(Made);
   CurrentIsWhole := IsWholeTranslation(FTransform);
   NextIsWhole := IsWholeTranslation(M);
+  { moved by whole pixels nothing is mixed }
   if NextIsWhole then
     Next := SkDefaultFilterSampling
   else
     Next := Sampling;
+  { cut before it is turned, the edge would not be straight }
   IsCropped := not NextIsWhole and (kSkNeedsLayerCrop in Analyze(M, Desired, kSkScopeDeferred));
+  { both can be done at once later }
   if not IsCropped and MergeSampling(FSampling, CurrentIsWhole, Next, NextIsWhole) then
     Made := Self
   else
   begin
+    { pixels are made now, and only those that will be needed }
     if SkInverseMapFilterRect(M, Desired, Needed) then
       Made := Resolve(Needed);
     if Made.IsEmpty then
@@ -1027,6 +1133,7 @@ begin
   Made.FSampling := Next;
   Made.FTransform.PostConcat(M);
   Made.FLayerBounds := SkMapFilterRect(Made.FLayerBounds, M);
+  { all of it has gone out of what is wanted }
   if not TSkIRect.Intersects(Made.FLayerBounds, Desired) then
     Made := Default(TSkFilterResult);
   Result := Made;
@@ -1039,9 +1146,11 @@ var
 begin
   if IsEmpty or not KeepsBounds and not Bounds.Intersect(FLayerBounds) then
     Exit(Default(TSkFilterResult));
+  { a part of the same pixels will do }
   if (FColorFilter = nil) and (FTileMode = kSkTileDecal) and not KeepsBounds and
     IsWholeTranslation(FTransform, X, Y) then
     Exit(Subset(X, Y, Bounds, False));
+  { the bounds have to stay exactly, so no edge is put around }
   if KeepsBounds then
     Surface := TSkFilterSurface.Make(Bounds, kSkBoundaryUnknown)
   else
@@ -1058,6 +1167,7 @@ var
   Made: TSkFilterResult;
   Image, Safe: TSkIRect;
 begin
+  { where the picture is, moved by whole pixels }
   Image := TSkIRect.MakeXYWH(OriginX, OriginY, Width, Height);
   if ClampIfDisjoint then
     Image := SkRelevantSubset(Image, Bounds, kSkTileClamp)
@@ -1067,6 +1177,7 @@ begin
   if Image.IsEmpty64 then
     Exit(Made);
   Made.FBacking := FBacking;
+  { the same place in the bitmap }
   Made.FSubset := Image.MakeOffset(FSubset.Left - OriginX, FSubset.Top - OriginY);
   Made.FSampling := SkDefaultFilterSampling;
   Made.FTileMode := kSkTileDecal;
@@ -1074,10 +1185,12 @@ begin
   Made.FLayerBounds := Image;
   Made.FColorFilter := FColorFilter;
   Made.FBoundary := kSkBoundaryUnknown;
+  { what was known of the edge is still true if the edge is the same }
   if Made.FSubset = FSubset then
     Made.FBoundary := FBoundary
   else
   begin
+    { there are pixels of the picture all around the smaller part }
     Safe := FSubset;
     if FBoundary = kSkBoundaryUnknown then
       Safe.Outset(-1, -1);
@@ -1091,11 +1204,14 @@ procedure TSkFilterResult.Draw(const Mapping: TSkFilterMapping; const Target: TS
 var
   D: TSkDraw;
 begin
+  { a copy, so that the caller keeps its own }
   D := Target;
+  { the canvas has its own matrix, which plays no part here }
   D.CTM := Mapping.LayerToDevice.AsM33;
   DrawOn(D, True, Mode, Mode <> kSkBlendSrcOver);
 end;
 
+{ draws with the matrix and the clip of Target }
 procedure TSkFilterResult.DrawOn(const Target: TSkDraw; KeepsState: Boolean; Mode: TSkBlendMode; HasMode: Boolean);
 var
   Paint: TSkPaint;
@@ -1108,9 +1224,11 @@ var
   Sampling: TSkSampling;
   M: TSkMatrix;
 begin
+  { does drawing nothing change what is there? }
   Affects := HasMode and SkBlendAffectsTransparentBlack(Mode);
   if IsEmpty then
   begin
+    { nothing, but that changes what is there }
     if Affects then
     begin
       Paint.Color := TSkColor4f.Create(0, 0, 0, 0);
@@ -1123,33 +1241,40 @@ begin
     Scope := kSkScopeShaderOnly
   else
     Scope := kSkScopeCanDrawDirectly;
+  { decides how careful the drawing has to be }
   Analysis := Analyze(Target.CTM, Target.Clip^.Bounds, Scope);
   D := Target;
   if kSkNeedsLayerCrop in Analysis then
   begin
     if Affects then
     begin
+      { the edge can't be cut by a clip, so pixels are made first }
       if SkInverseMapFilterRect(Target.CTM, Target.Clip^.Bounds, Bounds) then
         Resolve(Bounds).DrawOn(Target, KeepsState, Mode, HasMode);
       Exit;
     end;
+    { the clip does the cutting }
     Clip := Target.Clip^;
     Clip.Op(TSkRect.Make(FLayerBounds), Target.CTM, kSkClipIntersect, True);
     D.Clip := @Clip;
   end;
   IsAligned := IsWholeTranslation(FTransform) and IsWholeTranslation(Target.CTM);
   Sampling := FSampling;
+  { on whole pixels nothing has to be mixed }
   if (Sampling = SkDefaultFilterSampling) and IsAligned then
     Sampling := TSkSampling.Make(kSkFilterNearest);
   Paint.BlendMode := Mode;
+  { all of the target changes, so the picture is drawn as a colour for everything }
   if (kSkFillsLayer in Analysis) or Affects and (kSkDstNotCovered in Analysis) then
   begin
+    { the target was empty, so nothing needs to be mixed }
     if not KeepsState and not HasMode then
       Paint.BlendMode := kSkBlendSrc;
     Paint.Shader := ShaderView(Sampling, Analysis);
     D.DrawPaint(Paint);
     Exit;
   end;
+  { the filter of colours is done while drawing }
   Paint.ColorFilter := FColorFilter;
   M := TSkMatrix.Concat(D.CTM, FTransform);
   if IsClampedToTransparent(Analysis) and (FSampling = SkDefaultFilterSampling) then
@@ -1163,12 +1288,14 @@ begin
   end
   else
   begin
+    { no edge of its own, so the drawing makes it smooth }
     Paint.AntiAlias := True;
     D.CTM := M;
     D.DrawBitmap(ImageOf(0), TSkMatrix.Identity, TSkRect.MakeWH(Width, Height), Sampling, Paint);
   end;
 end;
 
+{ the picture as something that others can draw with }
 function TSkFilterResult.AsShader(const Extra: TSkSampling; IsNonTrivial, IsRepeated: Boolean;
   const Bounds: TSkIRect): ISkShader;
 var
@@ -1181,17 +1308,21 @@ begin
   Result := nil;
   if IsEmpty then
     Exit;
+  { the matrix only moves it }
   CurrentIsWhole := IsWholeTranslation(FTransform);
   Analysis := Analyze(TSkMatrix.Identity, Bounds, kSkScopeShaderOnly);
   Sampling := Extra;
+  { the filter would be asked again for each time the shader is }
   NeedsResolve := IsRepeated and (FColorFilter <> nil) and (not FColorFilter.IsBlend(Mode) or (Mode > kSkBlendScreen));
   if not NeedsResolve then
     NeedsResolve := not MergeSampling(FSampling, CurrentIsWhole, Sampling, not IsNonTrivial) or
       (kSkNeedsLayerCrop in Analysis);
+  { places in the middle of pixels need no mixing }
   if (Sampling = SkDefaultFilterSampling) and not IsNonTrivial and (NeedsResolve or CurrentIsWhole) then
     Sampling := TSkSampling.Make(kSkFilterNearest);
   if not NeedsResolve then
     Exit(ShaderView(Sampling, Analysis));
+  { with pixels of its own there is less to watch for }
   Resolved := Resolve(Bounds);
   if not Resolved.IsEmpty then
   begin
@@ -1200,6 +1331,7 @@ begin
   end;
 end;
 
+{ the picture, its place, and its edges }
 function TSkFilterResult.ShaderView(const Sampling: TSkSampling; Analysis: TSkBoundsAnalysis): ISkShader;
 var
   PostDecal, PreDecal: TSkMatrix;
@@ -1210,6 +1342,7 @@ begin
   Image := TSkRect.MakeWH(Width, Height);
   PostDecal := TSkMatrix.Identity;
   PreDecal := FTransform;
+  { the soft edge has to be as wide as a pixel of the layer }
   if not FTransform.RectStaysRect and (kSkNeedsDecalInLayer in Analysis) then
   begin
     DecomposeTransform(FTransform, TSkPoint.Make(Image.CenterX, Image.CenterY), PostDecal, SX, SY);
@@ -1218,16 +1351,19 @@ begin
   Mode := FTileMode;
   if (kSkNeedsShaderTiling in Analysis) and IsClampedToTransparent(Analysis) then
   begin
+    { the transparent edge goes on for ever }
     PreDecal.PreTranslate(-1, -1);
     Result := SkMakeImageShader(ImageOf(1), kSkTileClamp, kSkTileClamp, Sampling, PreDecal);
   end
   else
   begin
+    { nothing outside is seen, or it is cut below }
     if not (kSkDstNotCovered in Analysis) or (kSkNeedsDecalInLayer in Analysis) then
       Mode := kSkTileClamp;
     if kSkNeedsShaderTiling in Analysis then
       Result := SkMakeImageShader(ImageOf(0), Mode, Mode, Sampling, PreDecal)
     else
+      { the whole bitmap will do, as nothing beside the part is read }
       Result := SkMakeImageShader(SkMakeImage(FBacking), Mode, Mode, Sampling,
         TSkMatrix.Concat(PreDecal, TSkMatrix.Translate(-FSubset.Left, -FSubset.Top)));
   end;
@@ -1247,16 +1383,19 @@ var
   Limit: Single;
   Steps: LongInt;
 begin
+  { how many times smaller, and how many halves make that }
   Steps := FloatSaturateToInt(SkCeil(Single(Single(1) / Scale)));
   Result := 0;
   while (Result < 31) and (Int64(1) shl Result < Steps) do
     Inc(Result);
   if Result = 0 then
     Exit;
+  { a last step that is hardly smaller at all is left out }
   if Result = 1 then
     Limit := Single(1) - kRoundEpsilon
   else
     Limit := kMultiPassLimit;
+  { so small that nobody sees it }
   if Single(Scale * (Int64(1) shl (Result - 1))) >= Limit then
     Dec(Result);
 end;
@@ -1266,6 +1405,7 @@ begin
   Result := TSkM44.RectToRect(Src, Dst).AsM33;
 end;
 
+{ makes the picture smaller, for a wide blur }
 function TSkFilterResult.Rescale(const Desired: TSkIRect; ScaleX, ScaleY: Single): TSkFilterResult;
 var
   Visible, Src, DstPixels: TSkIRect;
@@ -1283,6 +1423,7 @@ var
   var
     P: TSkPoint;
   begin
+    { how large it will be in both directions }
     if M.IsScaleTranslate then
     begin
       P := M.MapVector(ScaleX, ScaleY);
@@ -1291,12 +1432,14 @@ var
     Result := TSkPoint.Make(M.MapVector(ScaleX, 0).Length, M.MapVector(0, ScaleY).Length);
   end;
 
+  { around 0, so that all steps stay in the middle }
   function AboutCenter(const R: TSkRect): TSkRect;
   var
     CX, CY: Single;
   begin
     CX := 0;
     CY := 0;
+    { only the direction that gets smaller is taken from its middle }
     if SX <> 1 then
       CX := Single(Single(0.5) * R.Left) + Single(Single(0.5) * R.Right);
     if SY <> 1 then
@@ -1307,14 +1450,17 @@ var
 
 begin
   Result := Default(TSkFilterResult);
+  { only what will be seen }
   Visible := FLayerBounds;
   if IsEmpty or not Visible.Intersect(Desired) or (ScaleX <= 0) or (ScaleY <= 0) then
     Exit;
   IsAligned := IsWholeTranslation(FTransform, X, Y);
   Analysis := Analyze(TSkMatrix.Identity, Desired, kSkScopeRescale);
   CanDefer := IsAligned and (Analysis * [kSkNeedsLayerCrop, kSkFillsLayer] = []);
+  { how often it is made half as large }
   StepsX := DownscaleSteps(ScaleX);
   StepsY := DownscaleSteps(ScaleY);
+  { the same size, so nothing has to be drawn }
   if (StepsX = 0) and (StepsY = 0) and CanDefer and (FColorFilter = nil) then
     Exit(Subset(X, Y, Visible, False));
   Src := SkRelevantSubset(Visible, Desired, kSkTileDecal);
@@ -1334,6 +1480,7 @@ begin
       NextY := DownscaleSteps(Net.Y);
     if (StepsX > 0) and (NextX > StepsX) or (StepsY > 0) and (NextY > StepsY) then
     begin
+      { pixels are made first, or too many would be skipped at once }
       Result := Resolve(Src);
       if Result.IsEmpty then
         Exit;
@@ -1345,7 +1492,9 @@ begin
     FinalX := ScaleX;
   if StepsY > 0 then
     FinalY := ScaleY;
+  { half as large each time, and the last step by what is left }
   repeat
+    { this direction is done }
     SX := 1;
     if StepsX > 1 then
       SX := 0.5
@@ -1360,13 +1509,16 @@ begin
       Dec(StepsX);
     if StepsY > 0 then
       Dec(StepsY);
+    { the smaller picture }
     DstStep := AboutCenter(Step);
     DstPixels := SkFilterRoundOut(DstStep);
+    { a row of empty pixels around it }
     Surface := TSkFilterSurface.Make(DstPixels, kSkBoundaryTransparent);
     if Surface = nil then
       Exit(Default(TSkFilterResult));
     M := RectToRect(Step, DstStep);
     Analysis := Result.Analyze(M, DstPixels, kSkScopeRescale);
+    { the picture before, drawn smaller }
     Paint.Shader := Result.ShaderView(Result.FSampling, Analysis);
     Paint.BlendMode := kSkBlendSrc;
     InverseMapRect(M, TSkRect.Make(DstPixels), Sampled);
@@ -1375,6 +1527,7 @@ begin
     Result := Surface.Snap;
     Step := DstStep;
   until (StepsX = 0) and (StepsY = 0);
+  { it is drawn larger again later, to fill the same place }
   Result.FTransform.PostConcat(RectToRect(Step, TSkRect.Make(Src)));
   Result.FLayerBounds := Visible;
 end;
@@ -1387,6 +1540,7 @@ var
   Low_: TSkFilterResult;
 begin
   Result := Default(TSkFilterResult);
+  { a blur reaches three times sigma }
   RadiusX := SkFilterCeil(3 * SigmaX);
   RadiusY := SkFilterCeil(3 * SigmaY);
   Output := Desired;
@@ -1394,6 +1548,7 @@ begin
     Exit;
   ScaleX := 1;
   ScaleY := 1;
+  { too wide to be done exactly, so on a smaller picture }
   if SigmaX > kSkMaxBlurSigma then
     ScaleX := kSkMaxBlurSigma / SigmaX;
   if SigmaY > kSkMaxBlurSigma then
@@ -1401,11 +1556,13 @@ begin
   Low_ := Rescale(Output.MakeOutset(RadiusX, RadiusY), ScaleX, ScaleY);
   if Low_.IsEmpty then
     Exit;
+  { how wide the blur is on the smaller picture }
   LowX := SkMin(SigmaX * Single(Single(1) / Low_.FTransform[0]), kSkMaxBlurSigma);
   LowY := SkMin(SigmaY * Single(Single(1) / Low_.FTransform[4]), kSkMaxBlurSigma);
   Most := TSkIRect.MakeWH(Low_.Width, Low_.Height);
   if not SkInverseMapFilterRect(Low_.FTransform, Output, Wanted) then
     Exit;
+  { as far as something can be seen of it }
   Most.Outset(SkFilterCeil(3 * LowX), SkFilterCeil(3 * LowY));
   Wanted := SkRelevantSubset(Most, Wanted, kSkTileDecal);
   if Wanted.IsEmpty then
@@ -1416,6 +1573,7 @@ begin
   if Result.IsEmpty then
     Exit;
   Result := Result.InsetByPixel;
+  { and back to its size }
   Result.FTransform.PostConcat(Low_.FTransform);
   Output := Desired;
   if not Output.Intersect(SkMapFilterRect(TSkIRect.MakeWH(Result.Width, Result.Height), Result.FTransform)) then
@@ -1431,6 +1589,7 @@ function TSkFilterCache.Find(Filter: Pointer; const Desired: TSkIRect; Source: L
 var
   I: LongInt;
 begin
+  { the same filter, the same source and the same place }
   for I := 0 to FCount - 1 do
     if (FEntries[I].Filter = Filter) and (FEntries[I].Source = Source) and (FEntries[I].Desired = Desired) then
     begin
@@ -1442,6 +1601,7 @@ end;
 
 procedure TSkFilterCache.Add(Filter: Pointer; const Desired: TSkIRect; Source: LongInt; const R: TSkFilterResult);
 begin
+  { room for a few more }
   if FCount = Length(FEntries) then
     SetLength(FEntries, FCount * 2 + 8);
   FEntries[FCount].Filter := Filter;
@@ -1451,18 +1611,21 @@ begin
   Inc(FCount);
 end;
 
+{ the same, but for another part of the layer }
 function TSkFilterContext.WithDesired(const R: TSkIRect): TSkFilterContext;
 begin
   Result := Self;
   Result.Desired := R;
 end;
 
+{ the same, but with another picture }
 function TSkFilterContext.WithSource(const R: TSkFilterResult): TSkFilterContext;
 begin
   Result := Self;
   Result.Source := R;
   if Cache <> nil then
   begin
+    { another source, so earlier results don't fit any more }
     Inc(Cache.FSources);
     Result.SourceNumber := Cache.FSources;
   end;
@@ -1476,6 +1639,7 @@ var
   Layer: TSkMatrix;
 begin
   Layer := Context.Mapping.ParamToLayer.AsM33;
+  { dots would show at an edge that is put around }
   if Dither then
     Surface := TSkFilterSurface.Make(Context.Desired, kSkBoundaryUnknown, @Layer)
   else
@@ -1495,8 +1659,10 @@ var
   Surface: TSkFilterSurface;
   Paint: TSkPaint;
 begin
+  { no shader draws nothing }
   if Shader = nil then
     Exit(Default(TSkFilterResult));
+  { pixel by pixel, without a matrix }
   Surface := TSkFilterSurface.Make(Bounds, kSkBoundaryTransparent);
   if Surface <> nil then
   begin
@@ -1507,15 +1673,18 @@ begin
   Result := Surface.Snap;
 end;
 
+{ one picture over the other }
 function SkMergeFilterResults(const Inputs: TSkFilterResults; const Desired: TSkIRect): TSkFilterResult;
 var
   Bounds: TSkIRect;
   Surface: TSkFilterSurface;
   I: LongInt;
 begin
+  { a single one stays as it is }
   if Length(Inputs) = 1 then
     Exit(Inputs[0]);
   Bounds := TSkIRect.MakeEmpty;
+  { large enough for all of them }
   for I := 0 to High(Inputs) do
     Bounds.Join(Inputs[I].FLayerBounds);
   if not Bounds.Intersect(Desired) then

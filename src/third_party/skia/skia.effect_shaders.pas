@@ -105,6 +105,7 @@ type
 
 function Clamp01(X: Single): Single; inline;
 begin
+  { no number becomes 0 }
   if not (X > 0) then
     Result := 0
   else if X > 1 then
@@ -113,11 +114,13 @@ begin
     Result := X;
 end;
 
+{ as on a graphics card }
 function Dot(const A, B: TSkPoint3): Single; inline;
 begin
   Result := Mad(A.X, B.X, Mad(A.Y, B.Y, A.Z * B.Z));
 end;
 
+{ made so long that its length is 1 }
 function Normalized(const P: TSkPoint3): TSkPoint3;
 var
   Long: Single;
@@ -134,12 +137,14 @@ procedure TSkEffectStep.Run(var S: TSkHighState);
 var
   C: TColors;
 begin
+  { the places come in where red and green are kept }
   X := S.R;
   Y := S.G;
   Count := S.Count;
   FState.Count := S.Count;
   FState.X := S.X;
   FState.Y := S.Y;
+  { the shader works out the colours, and asks its children on the way }
   FShader.Shade(Self, C);
   S.R := C[0];
   S.G := C[1];
@@ -149,6 +154,7 @@ end;
 
 procedure TSkEffectStep.Eval(Child: LongInt; const AX, AY: TSkLanes; out C: TColors);
 begin
+  { the other shader has steps of its own, which run on the same few pixels }
   FState.R := AX;
   FState.G := AY;
   FChildren[Child].RunOn(FState);
@@ -158,11 +164,13 @@ begin
   C[3] := FState.A;
 end;
 
+{ a neighbour of the pixel }
 procedure TSkEffectStep.EvalNear(Child: LongInt; DX, DY: Single; out C: TColors);
 var
   AX, AY: TSkLanes;
   I: LongInt;
 begin
+  { the same places, moved a little }
   for I := 0 to Count - 1 do
   begin
     AX[I] := X[I] + DX;
@@ -178,14 +186,17 @@ var
   Step: TSkEffectStep;
   I: LongInt;
 begin
+  { from pixels to the space of the shader }
   if not Matrix.Apply(P, TSkMatrix.Identity, Rest) then
     Exit(False);
+  { all of the shader is one step here }
   Step := TSkEffectStep.Create;
   P.Arena.Own(Step);
   Step.FShader := Self;
   for I := 0 to FChildCount - 1 do
   begin
     Step.FChildren[I] := TSkRasterPipeline.Create(P.Arena);
+    { a child that is asked for other places can't rely on the matrix }
     ForChild := Rest;
     if not FPassesThrough[I] then
       ForChild.IsTotalValid := False;
@@ -200,6 +211,7 @@ end;
 
 { ---- two over each other ----------------------------------------------------------- }
 
+{ the simple modes are steps of the pipeline }
 type
   TSkBlendShader = class(TSkShader)
   private
@@ -210,6 +222,7 @@ type
       const Matrix: TSkMatrixRec): Boolean; override;
   end;
 
+  { four numbers: k1 to k4 of feComposite }
   TSkArithmeticShader = class(TSkEffectShader)
   private
     FK: TSkFour;
@@ -218,11 +231,13 @@ type
     procedure Shade(Step: TSkEffectStep; out C: TColors); override;
   end;
 
+{ needs only the steps that there are }
 function TSkBlendShader.AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
   const Matrix: TSkMatrixRec): Boolean;
 var
   Kept: Pointer;
 begin
+  { the lower colour is kept while the upper one is worked out }
   Kept := P.Arena.Alloc(SizeOf(TColors));
   if not FDst.AppendStages(P, Rec, Matrix) then
     Exit(False);
@@ -238,6 +253,7 @@ function SkMakeBlendShader(Mode: TSkBlendMode; const Dst, Src: ISkShader): ISkSh
 var
   Made: TSkBlendShader;
 begin
+  { these do not need both }
   case Mode of
     kSkBlendClear: Exit(SkMakeColorShader(TSkColor4f.Create(0, 0, 0, 0)));
     kSkBlendDst: Exit(Dst);
@@ -250,6 +266,7 @@ begin
   Result := Made;
 end;
 
+{ result = k1 s d + k2 s + k3 d + k4 }
 function SkMakeArithmeticShader(const K: TSkFour; KeepsPremul: Boolean; const Dst, Src: ISkShader): ISkShader;
 var
   Made: TSkArithmeticShader;
@@ -258,6 +275,7 @@ begin
   Made.FK := K;
   Made.FKeepsPremul := KeepsPremul;
   Made.FChildCount := 2;
+  { the first child is what is drawn }
   Made.FChildren[0] := Src;
   Made.FChildren[1] := Dst;
   Made.FPassesThrough[0] := True;
@@ -265,14 +283,17 @@ begin
   Result := Made;
 end;
 
+{ for all pixels of the step }
 procedure TSkArithmeticShader.Shade(Step: TSkEffectStep; out C: TColors);
 var
   Src, Dst: TColors;
   I, J: LongInt;
   Sum, Most: Single;
 begin
+  { both colours at the same places }
   Step.Eval(0, Step.X, Step.Y, Src);
   Step.Eval(1, Step.X, Step.Y, Dst);
+  { alpha comes first, as the others may not be more }
   for J := 3 downto 0 do
     for I := 0 to Step.Count - 1 do
     begin
@@ -313,18 +334,21 @@ type
 const
   kRandMaximum = 2147483647;
 
+{ the noise has to be the same in every browser }
 function TSkNoiseShader.Random: LongInt;
 const
   kAmplitude = 16807;
   kQ = 127773;
   kR = 2836;
 begin
+  { the way that the svg standard gives, which never needs large numbers }
   Result := LongInt(kAmplitude * (FSeed mod kQ) - kR * (FSeed div kQ));
   if Result <= 0 then
     Inc(Result, kRandMaximum);
   FSeed := Result;
 end;
 
+{ mixes the numbers 0 to 255 and makes a direction for each }
 procedure TSkNoiseShader.Init(Seed: Single);
 const
   kHalfMax: Single = 32767.5;
@@ -335,10 +359,12 @@ var
   Gradient: TSkPoint;
 begin
   FSeed := FloatSaturateToInt(Seed);
+  { the seed has to be from 1 up to the maximum }
   if FSeed <= 0 then
     FSeed := -(FSeed mod (kRandMaximum - 1)) + 1;
   if FSeed > kRandMaximum - 1 then
     FSeed := kRandMaximum - 1;
+  { two numbers for each direction, in the order of the standard }
   for Channel := 0 to 3 do
     for I := 0 to kBlockSize - 1 do
     begin
@@ -346,6 +372,7 @@ begin
       Raw[Channel][I][0] := Random mod (2 * kBlockSize);
       Raw[Channel][I][1] := Random mod (2 * kBlockSize);
     end;
+  { the order of the 256 is mixed up }
   for I := kBlockSize - 1 downto 1 do
   begin
     Kept := FSelector[I];
@@ -356,9 +383,11 @@ begin
   for Channel := 0 to 3 do
     for I := 0 to kBlockSize - 1 do
     begin
+      { in the mixed order from here on }
       K := FSelector[I];
       Gradient.X := Single(Raw[Channel][K][0] - kBlockSize) * Single(1 / kBlockSize);
       Gradient.Y := Single(Raw[Channel][K][1] - kBlockSize) * Single(1 / kBlockSize);
+      { only the direction counts, so the length is made 1 }
       Gradient.Normalize;
       FNoise[Channel][I][0] := SkRoundToInt(Single(Gradient.X + 1) * kHalfMax);
       FNoise[Channel][I][1] := SkRoundToInt(Single(Gradient.Y + 1) * kHalfMax);
@@ -372,10 +401,13 @@ procedure TSkNoiseShader.Stitch(Width, Height: Single);
   var
     Low_, High_: Single;
   begin
+    { none, so nothing has to fit }
     if Frequency = 0 then
       Exit;
+    { the next one below and the next one above }
     Low_ := SkFloor(Single(Size * Frequency)) / Size;
     High_ := SkCeil(Single(Size * Frequency)) / Size;
+    { the one that changes less }
     if (Low_ <> 0) and (Single(Frequency / Low_) < Single(High_ / Frequency)) then
       Frequency := Low_
     else
@@ -388,13 +420,16 @@ procedure TSkNoiseShader.Stitch(Width, Height: Single);
   end;
 
 begin
+  { waves fit into the tile, and so it can be put side by side }
   Fit(FFrequencyX, Width);
   Fit(FFrequencyY, Height);
   FStitchX := Wrap(Width * FFrequencyX);
+  { the numbers begin anew at these places }
   FStitchY := Wrap(Height * FFrequencyY);
   FIsStitched := True;
 end;
 
+{ smooth noise: directions at the corners, mixed in between }
 procedure TSkNoiseShader.Shade(Step: TSkEffectStep; out C: TColors);
 var
   I, Octave, Channel: LongInt;
@@ -403,14 +438,17 @@ var
   LatticeX, LatticeY, B00, B10, B01, B11: LongInt;
   Sum: array[0..3] of Single;
 
+  { how much the direction at one corner says about this place }
   function Along(Index: LongInt; DX, DY: Single): Single;
   const
     kTo1: Single = 2 / 65535;
   var
     VX, VY: Single;
   begin
+    { back from 0 to 65535 to a direction }
     VX := Mad(FNoise[Channel][Index][0], kTo1, -1);
     VY := Mad(FNoise[Channel][Index][1], kTo1, -1);
+    { how far the place lies in that direction }
     Result := Mad(VX, DX, VY * DY);
   end;
 
@@ -422,21 +460,25 @@ var
 begin
   for I := 0 to Step.Count - 1 do
   begin
+    { the middle of the pixel, counted in waves }
     X := Single(Step.X[I] + Single(0.5)) * FFrequencyX;
     Y := Single(Step.Y[I] + Single(0.5)) * FFrequencyY;
     for Channel := 0 to 3 do
       Sum[Channel] := 0;
+    { each octave is twice as fine and half as strong }
     StitchX := FStitchX;
     StitchY := FStitchY;
     Ratio := 1;
     for Octave := 1 to FOctaves do
     begin
+      { the four corners around the place }
       FloorX := SkFloor(X);
       FloorY := SkFloor(Y);
       CeilX := FloorX + 1;
       CeilY := FloorY + 1;
       FractX := X - FloorX;
       FractY := Y - FloorY;
+      { after the end of the tile it begins again }
       if FIsStitched then
       begin
         if FloorX >= StitchX then
@@ -448,19 +490,23 @@ begin
         if CeilY >= StitchY then
           CeilY := CeilY - StitchY;
       end;
+      { the corner's place in the list of directions, by way of the mixed numbers }
       LatticeX := FSelector[FloatSaturateToInt(FloorX) and 255];
       LatticeY := FSelector[FloatSaturateToInt(CeilX) and 255];
       B00 := FloatSaturateToInt(LatticeX + FloorY) and 255;
       B10 := FloatSaturateToInt(LatticeY + FloorY) and 255;
       B01 := FloatSaturateToInt(LatticeX + CeilY) and 255;
       B11 := FloatSaturateToInt(LatticeY + CeilY) and 255;
+      { slow at both ends, so that no lines are seen where squares meet }
       SmoothX := Single(FractX * FractX) * Single(Single(3) - Single(Single(2) * FractX));
       SmoothY := Single(FractY * FractY) * Single(Single(3) - Single(Single(2) * FractY));
       for Channel := 0 to 3 do
       begin
+        { along the top, along the bottom, and then between the two }
         Upper := Lerp(Along(B00, FractX, FractY), Along(B10, FractX - 1, FractY), SmoothX);
         Lower := Lerp(Along(B01, FractX, FractY - 1), Along(B11, FractX - 1, FractY - 1), SmoothX);
         Noise := Lerp(Upper, Lower, SmoothY);
+        { turbulence has sharp folds instead }
         if not FIsFractal then
           Noise := Abs(Noise);
         Sum[Channel] := Mad(Noise, Ratio, Sum[Channel]);
@@ -471,9 +517,11 @@ begin
       StitchY := StitchY * 2;
       Ratio := Ratio * Single(0.5);
     end;
+    { from -1 and 1 to 0 and 1 }
     if FIsFractal then
       for Channel := 0 to 3 do
         Sum[Channel] := Mad(Sum[Channel], 0.5, 0.5);
+    { multiplied by alpha }
     for Channel := 0 to 2 do
       C[Channel][I] := Clamp01(Sum[Channel]) * Sum[3];
     C[3][I] := Clamp01(Sum[3]);
@@ -485,15 +533,18 @@ function SkMakeNoiseShader(IsFractal: Boolean; FrequencyX, FrequencyY: Single; O
 var
   Made: TSkNoiseShader;
 begin
+  { numbers that mean nothing }
   if not (FrequencyX >= 0) or not (FrequencyY >= 0) or not SkIsFinite(FrequencyX, FrequencyY) or
     not SkIsFinite(Seed) or (Octaves < 0) or (Octaves > 255) or (TileWidth < 0) or (TileHeight < 0) then
     Exit(nil);
+  { without octaves there is one colour }
   if Octaves = 0 then
     if IsFractal then
       Exit(SkMakeColorShader(TSkColor4f.Create(0.5, 0.5, 0.5, 0.5)))
     else
       Exit(SkMakeColorShader(TSkColor4f.Create(0, 0, 0, 0)));
   Made := TSkNoiseShader.Create;
+  { the same numbers that feTurbulence has }
   Made.FIsFractal := IsFractal;
   Made.FFrequencyX := FrequencyX;
   Made.FFrequencyY := FrequencyY;
@@ -507,6 +558,7 @@ end;
 { ---- one from another -------------------------------------------------------------- }
 
 type
+  { a picture that ends at its bounds, with smooth edges }
   TSkDecalShader = class(TSkEffectShader)
   private
     FBounds: TSkRect;
@@ -514,6 +566,7 @@ type
     procedure Shade(Step: TSkEffectStep; out C: TColors); override;
   end;
 
+  { the colours of one picture moved by those of another }
   TSkDisplacementShader = class(TSkEffectShader)
   private
     FScaleX, FScaleY: Single;
@@ -522,6 +575,7 @@ type
     procedure Shade(Step: TSkEffectStep; out C: TColors); override;
   end;
 
+  { a height for each pixel becomes the direction of its surface }
   TSkNormalShader = class(TSkEffectShader)
   private
     FEdges: TSkRect;
@@ -530,6 +584,7 @@ type
     procedure Shade(Step: TSkEffectStep; out C: TColors); override;
   end;
 
+  { light on such a surface }
   TSkLightingShader = class(TSkEffectShader)
   private
     FWhat: TSkLighting;
@@ -537,6 +592,7 @@ type
     procedure Shade(Step: TSkEffectStep; out C: TColors); override;
   end;
 
+  { makes shapes thicker or thinner }
   TSkMorphologyShader = class(TSkEffectShader)
   private
     FFlip, FDX, FDY: Single;
@@ -546,6 +602,7 @@ type
     procedure Shade(Step: TSkEffectStep; out C: TColors); override;
   end;
 
+  { each pixel from its neighbours, with a weight for each }
   TSkConvolutionShader = class(TSkEffectShader)
   private
     FWhat: TSkConvolution;
@@ -559,8 +616,10 @@ var
   Part: Single;
 begin
   Step.Eval(0, Step.X, Step.Y, C);
+  { how much of the pixel is within, side by side }
   for I := 0 to Step.Count - 1 do
   begin
+    { the distance to each of the four sides, at most 1 }
     Part := Clamp01(Step.X[I] - FBounds.Left + Single(0.5)) * Clamp01(Step.Y[I] - FBounds.Top + Single(0.5));
     Part := Part * Clamp01(FBounds.Right - Step.X[I] + Single(0.5));
     Part := Part * Clamp01(FBounds.Bottom - Step.Y[I] + Single(0.5));
@@ -569,6 +628,7 @@ begin
   end;
 end;
 
+{ one child, and the box }
 function SkMakeDecalShader(const Image: ISkShader; const Bounds: TSkRect): ISkShader;
 var
   Made: TSkDecalShader;
@@ -581,6 +641,7 @@ begin
   Result := Made;
 end;
 
+{ feDisplacementMap }
 procedure TSkDisplacementShader.Shade(Step: TSkEffectStep; out C: TColors);
 var
   Map: TColors;
@@ -590,12 +651,15 @@ var
   function Displaced(Channel: LongInt; Scale: Single): Single;
   begin
     Result := Map[Channel][I];
+    { colours are multiplied by alpha, and the map is meant without that }
     if Channel < 3 then
       Result := Result * UnpremulScale(Map[3][I]);
+    { half stands for not moved }
     Result := Scale * Single(Clamp01(Result) - Single(0.5));
   end;
 
 begin
+  { the map first, then the colours at the places it says }
   Step.Eval(0, Step.X, Step.Y, Map);
   for I := 0 to Step.Count - 1 do
   begin
@@ -605,6 +669,7 @@ begin
   Step.Eval(1, X, Y, C);
 end;
 
+{ nothing to move, nothing to see }
 function SkMakeDisplacementShader(const Map, Colors: ISkShader; ScaleX, ScaleY: Single;
   ChannelX, ChannelY: LongInt): ISkShader;
 var
@@ -645,11 +710,13 @@ var
   end;
 
 begin
+  { the alpha of the pixel and of the eight around it }
   for Column := -1 to 1 do
     for Row := -1 to 1 do
     begin
       for I := 0 to Step.Count - 1 do
       begin
+        { beyond the edge it is as at the edge }
         X[I] := Pin(Step.X[I] + Column, FEdges.Left, FEdges.Right);
         Y[I] := Pin(Step.Y[I] + Row, FEdges.Top, FEdges.Bottom);
       end;
@@ -658,19 +725,23 @@ begin
     end;
   for I := 0 to Step.Count - 1 do
   begin
+    { how much it rises to the right, and how much down }
     N.X := Sobel(Alphas[1][-1], Alphas[1][0], Alphas[1][1]) - Sobel(Alphas[-1][-1], Alphas[-1][0], Alphas[-1][1]);
     N.Y := Sobel(Alphas[-1][1], Alphas[0][1], Alphas[1][1]) - Sobel(Alphas[-1][-1], Alphas[0][-1], Alphas[1][-1]);
     N.X := FNegDepth * N.X;
     N.Y := FNegDepth * N.Y;
     N.Z := 1;
+    { a direction of length 1 }
     N := Normalized(N);
     C[0][I] := N.X;
     C[1][I] := N.Y;
     C[2][I] := N.Z;
+    { alpha is kept as the height }
     C[3][I] := Alphas[0][0][I];
   end;
 end;
 
+{ feDiffuseLighting and feSpecularLighting use it first }
 function SkMakeNormalShader(const Alphas: ISkShader; const Edges: TSkRect; Depth: Single): ISkShader;
 var
   Made: TSkNormalShader;
@@ -683,6 +754,7 @@ begin
   Result := Made;
 end;
 
+{ how light falls on it }
 procedure TSkLightingShader.Shade(Step: TSkEffectStep; out C: TColors);
 const
   kConeThreshold: Single = 0.016;
@@ -696,10 +768,13 @@ begin
   Step.Eval(0, Step.X, Step.Y, Normals);
   for I := 0 to Step.Count - 1 do
   begin
+    { the direction of the surface here }
     N := TSkPoint3.Make(Normals[0][I], Normals[1][I], Normals[2][I]);
+    { far away: the same direction everywhere }
     if FWhat.Kind = kSkDistantLight then
       ToLight := FWhat.Direction
     else
+      { from the point on the surface to the light }
       ToLight := Normalized(TSkPoint3.Make(FWhat.Location.X - Step.X[I], FWhat.Location.Y - Step.Y[I],
         FWhat.Location.Z - Single(FWhat.Depth * Normals[3][I])));
     for J := 0 to 2 do
@@ -708,33 +783,39 @@ begin
     begin
       { weaker away from where it is directed }
       Angle := -Dot(ToLight, FWhat.Direction);
+      { outside of its cone }
       if Angle < FWhat.CosCutoff then
         Scale := 0
       else
       begin
         Scale := ApproximatePow(Angle, FWhat.Falloff);
+        { the edge of the cone is a little soft }
         if Angle < Single(FWhat.CosCutoff + kConeThreshold) then
           Scale := Single(Scale * Single(Angle - FWhat.CosCutoff)) * Single(1 / 0.016);
       end;
       for J := 0 to 2 do
         Color[J] := Color[J] * Scale;
     end;
+    { shiny: between the light and the eye, which is straight above }
     if FWhat.IsSpecular then
     begin
       Half := Normalized(TSkPoint3.Make(ToLight.X, ToLight.Y, ToLight.Z + 1));
       Coeff := ApproximatePow(Dot(N, Half), FWhat.Shininess);
     end
     else
+      { dull: only the angle to the light counts }
       Coeff := Dot(N, ToLight);
     for J := 0 to 2 do
       C[J][I] := Clamp01(Coeff * Color[J]);
     if FWhat.IsSpecular then
+      { a light spot that is added on what is there }
       C[3][I] := SkMax(SkMax(C[0][I], C[1][I]), C[2][I])
     else
       C[3][I] := 1;
   end;
 end;
 
+{ the normals are the first child }
 function SkMakeLightingShader(const Normals: ISkShader; const Lighting: TSkLighting): ISkShader;
 var
   Made: TSkLightingShader;
@@ -755,6 +836,7 @@ procedure TSkMorphologyShader.Shade(Step: TSkEffectStep; out C: TColors);
     Seen: TColors;
     I, J: LongInt;
   begin
+    { the pixels so far away are compared with the best ones up to now }
     Step.EvalNear(0, DX, DY, Seen);
     for J := 0 to 3 do
       for I := 0 to Step.Count - 1 do
@@ -767,11 +849,13 @@ var
 begin
   if FIsSparse then
   begin
+    { only the two outer ones, as the rest was done before }
     Join(FDX * FRadius, FDY * FRadius, True);
     Join(-FDX * FRadius, -FDY * FRadius, False);
   end
   else
   begin
+    { the pixel itself, then those on both sides }
     Join(0, 0, True);
     for J := 1 to FRadius do
     begin
@@ -779,11 +863,13 @@ begin
       Join(-FDX * J, -FDY * J, False);
     end;
   end;
+  { turned back again }
   for J := 0 to 3 do
     for I := 0 to Step.Count - 1 do
       C[J][I] := FFlip * C[J][I];
 end;
 
+{ thinner is the same as thicker with the signs turned }
 function MakeMorphologyShader(const Child: ISkShader; IsDilate, IsVertical, IsSparse: Boolean;
   Radius: LongInt): ISkShader;
 var
@@ -803,18 +889,21 @@ begin
   Result := Made;
 end;
 
+{ looks at each neighbour up to Radius }
 function SkMakeLinearMorphologyShader(const Child: ISkShader; IsDilate, IsVertical: Boolean;
   Radius: LongInt): ISkShader;
 begin
   Result := MakeMorphologyShader(Child, IsDilate, IsVertical, False, Radius);
 end;
 
+{ only at two, after an earlier step has done the rest }
 function SkMakeSparseMorphologyShader(const Child: ISkShader; IsDilate, IsVertical: Boolean;
   Radius: LongInt): ISkShader;
 begin
   Result := MakeMorphologyShader(Child, IsDilate, IsVertical, True, Radius);
 end;
 
+{ feConvolveMatrix }
 procedure TSkConvolutionShader.Shade(Step: TSkEffectStep; out C: TColors);
 var
   Seen, Sum: TColors;
@@ -824,17 +913,22 @@ var
 begin
   FillChar(Sum, SizeOf(Sum), 0);
   FillChar(Alphas, SizeOf(Alphas), 0);
+  { each neighbour by its weight }
   for Row := 0 to FWhat.Height - 1 do
     for Column := 0 to FWhat.Width - 1 do
     begin
+      { what this neighbour counts }
       Weight := FWhat.Kernel[Row * FWhat.Width + Column];
       Step.EvalNear(0, Column - FWhat.OffsetX, Row - FWhat.OffsetY, Seen);
       for I := 0 to Step.Count - 1 do
       begin
+        { colours are used without their alpha }
         if not FWhat.WithAlpha then
         begin
+          { the pixel itself keeps its alpha }
           if (Row = FWhat.OffsetY) and (Column = FWhat.OffsetX) then
             Alphas[I] := Seen[3][I];
+          { with or without alpha, as the filter wants }
           Scale := UnpremulScale(Seen[3][I]);
           for J := 0 to 2 do
             Seen[J][I] := Seen[J][I] * Scale;
@@ -846,7 +940,9 @@ begin
   for I := 0 to Step.Count - 1 do
   begin
     for J := 0 to 3 do
+      { the sum, made to fit }
       C[J][I] := Single(Sum[J][I] * FWhat.Gain) + FWhat.Bias;
+    { alpha worked out too, or as it was }
     if FWhat.WithAlpha then
       C[3][I] := Clamp01(C[3][I])
     else
@@ -855,12 +951,14 @@ begin
         C[J][I] := C[J][I] * Alphas[I];
       C[3][I] := Alphas[I];
     end;
+    { a colour may never be more than its alpha }
     Most := C[3][I];
     for J := 0 to 2 do
       C[J][I] := SkMin(SkMax(C[J][I], 0), Most);
   end;
 end;
 
+{ the numbers are kept as they are }
 function SkMakeConvolutionShader(const Child: ISkShader; const What: TSkConvolution): ISkShader;
 var
   Made: TSkConvolutionShader;

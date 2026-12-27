@@ -23,12 +23,14 @@ function SkBlendAffectsTransparentBlack(Mode: TSkBlendMode): Boolean;
 
 implementation
 
+{ in these the colour can simply be made weaker by what is covered }
 function SkBlendSupportsCoverageAsAlpha(Mode: TSkBlendMode): Boolean;
 begin
   Result := Mode in [kSkBlendDst, kSkBlendDstOver, kSkBlendPlus, kSkBlendDstOut, kSkBlendSrcATop,
     kSkBlendSrcOver, kSkBlendXor];
 end;
 
+{ in these the area around the shape changes too }
 function SkBlendAffectsTransparentBlack(Mode: TSkBlendMode): Boolean;
 begin
   Result := Mode in [kSkBlendClear, kSkBlendSrc, kSkBlendSrcIn, kSkBlendDstIn, kSkBlendSrcOut,

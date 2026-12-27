@@ -25,6 +25,7 @@ type
 
 implementation
 
+{ red, green and blue may be beyond 0 to 1 in other colour spaces }
 constructor TSkColor4f.Create(ARed, AGreen, ABlue, AnAlpha: Single);
 begin
   R := ARed;
@@ -33,6 +34,7 @@ begin
   A := AnAlpha;
 end;
 
+{ a byte is divided by 255 }
 class function TSkColor4f.FromSkColor(Color: TSkColor): TSkColor4f;
 const
   kFactor: Single = 1 / 255;
@@ -43,6 +45,7 @@ begin
   Result.A := Single(Color shr 24) * kFactor;
 end;
 
+{ rounded to the nearest one }
 function ToByte(Value: Single): LongWord;
 begin
   Value := Value * Single(255) + Single(0.5);
@@ -53,6 +56,7 @@ end;
 
 function TSkColor4f.ToSkColor: TSkColor;
 begin
+  { in the order of the numbers in the type above }
   Result := ToByte(A) shl 24 or ToByte(R) shl 16 or ToByte(G) shl 8 or ToByte(B);
 end;
 
@@ -64,6 +68,7 @@ end;
 function TSkColor4f.Unpremul: TSkColor4f;
 var Factor: Single;
 begin
+  { nothing can be found out about a colour that is not seen }
   if A = 0 then Exit(TSkColor4f.Create(0, 0, 0, 0));
   Factor := Single(1) / A;
   Result := TSkColor4f.Create(R * Factor, G * Factor, B * Factor, A);

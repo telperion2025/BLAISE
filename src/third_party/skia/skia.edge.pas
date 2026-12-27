@@ -50,12 +50,15 @@ type
     property Kind: TSkEdgeKind read FKind;
   end;
 
+  { for smooth edges: how much of each pixel is covered }
   PSkAnalyticEdge = ^TSkAnalyticEdge;
   TSkAnalyticEdge = record
   private
     FCurveShift, FCubicShift: Byte;
     FAtX, FAtY, FD1X, FD1Y, FD2X, FD2Y, FD3X, FD3Y: TSkFixed;
+    { the last point of the curve }
     FLastX, FLastY: TSkFixed;
+    { where the piece before it ended, on a quarter of a row }
     FSnappedX, FSnappedY: TSkFixed;
     function UpdateLine(X0, Y0, X1, Y1, Slope: TSkFixed): Boolean;
     function UpdateQuad: Boolean;
@@ -89,6 +92,7 @@ type
     kBlock = 64;
   private type
     PBlock = ^TBlock;
+    { edges lie in blocks, so that they never move in memory }
     TBlock = record
       Next: PBlock;
       Edges: array[0..kBlock - 1] of TSkEdge;
@@ -106,10 +110,12 @@ type
     procedure Push(Edge: Pointer);
     function NewEdge: PSkEdge;
     function NewAnalyticEdge: PSkAnalyticEdge;
+    { one for each kind of piece }
     procedure AddLine(const P0, P1: TSkPoint);
     procedure AddQuad(P: PSkPoint);
     procedure AddCubic(P: PSkPoint);
     procedure Build(const Raw: TSkPathRaw; Clip: PSkIRect);
+  { all of them, to be sorted by their first row }
   public
     List: array of Pointer;
     Count: LongInt;
@@ -146,10 +152,13 @@ var
 begin
   for I := 1 to Count - 1 do
   begin
+    { it is in order already }
     if not Less(List[I], List[I - 1]) then
       Continue;
     Moved := List[I];
+    { the ones before it move up until its place is found }
     Hole := I;
+    { all larger ones go one place up }
     repeat
       List[Hole] := List[Hole - 1];
       Dec(Hole);
@@ -167,6 +176,7 @@ begin
   B := Keep;
 end;
 
+{ takes at most so many steps, even for lists in a bad order }
 procedure HeapSort(List: PPointer; Count: LongInt; Less: TSkPointerLess);
 var
   I, Root, Child, Bottom: LongInt;
@@ -180,6 +190,7 @@ begin
     Child := Root * 2;
     while Child <= Count do
     begin
+      { the larger one of the two below }
       if (Child < Count) and Less(List[Child - 1], List[Child]) then
         Inc(Child);
       if not Less(X, List[Child - 1]) then
@@ -190,6 +201,7 @@ begin
     end;
     List[Root - 1] := X;
   end;
+  { then the largest goes to the end, one after the other }
   for Bottom := Count - 1 downto 1 do
   begin
     SwapPointers(List[0], List[Bottom]);
@@ -216,11 +228,13 @@ begin
   end;
 end;
 
+{ the smaller ones to the front, and the others behind }
 function Partition(List: PPointer; Count, Middle: LongInt; Less: TSkPointerLess): LongInt;
 var
   I: LongInt;
   Pivot: Pointer;
 begin
+  { all that are less come before Pivot }
   Pivot := List[Middle];
   SwapPointers(List[Middle], List[Count - 1]);
   Result := 0;
@@ -230,6 +244,7 @@ begin
       SwapPointers(List[I], List[Result]);
       Inc(Result);
     end;
+  { Pivot goes between the two parts }
   SwapPointers(List[Result], List[Count - 1]);
 end;
 
@@ -239,6 +254,7 @@ var
 begin
   while Count > 32 do
   begin
+    { a bad order would take very long, so another way is used }
     if Depth = 0 then
     begin
       HeapSort(List, Count, Less);
@@ -246,10 +262,12 @@ begin
     end;
     Dec(Depth);
     Before := Partition(List, Count, (Count - 1) shr 1, Less);
+    { the first part by a call, the second by going on here }
     IntroSort(Depth, List, Before, Less);
     Inc(List, Before + 1);
     Dec(Count, Before + 1);
   end;
+  { the last few are sorted the simple way }
   InsertionSort(List, Count, Less);
 end;
 
@@ -261,6 +279,7 @@ begin
     Exit;
   Depth := 0;
   if Count > 2 then
+    { twice as deep as halves would need }
     Depth := 2 * (BsrDWord(Count - 2) + 1);
   IntroSort(Depth, List, Count, Less);
 end;
@@ -275,6 +294,7 @@ end;
 
 function SkSnapY(Y: TSkFixed): TSkFixed;
 begin
+  { half a step more for rounding, then the bits below are cleared }
   Result := LongInt((LongWord(Y) + (kSkFixed1 shr (kAccuracy + 1))) and not LongWord($3FFF));
 end;
 
@@ -287,8 +307,10 @@ begin
   B := Keep;
 end;
 
+{ without a root, as it need not be exact }
 function CheapDistance(DX, DY: TSkFDot6): TSkFDot6;
 begin
+  { the longer side and half of the shorter one }
   DX := SkAbs32(DX);
   DY := SkAbs32(DY);
   if DX > DY then
@@ -339,6 +361,7 @@ begin
   Y1 := SkFixedToFDot6(BY);
   Top := SkFDot6Round(Y0);
   Bottom := SkFDot6Round(Y1);
+  { no middle of a row lies between the two }
   if Top = Bottom then
     Exit(False);
   X0 := SkFixedToFDot6(AX);
@@ -351,15 +374,18 @@ begin
   Result := True;
 end;
 
+{ a line, which is counted from the top down }
 function TSkEdge.SetLine(const P0, P1: TSkPoint; Clip: PSkIRect): Boolean;
 var
   X0, Y0, X1, Y1: TSkFDot6;
   Top, Bottom: LongInt;
 begin
+  { with 6 bits behind the point }
   X0 := SkFloatToFDot6(P0.X);
   Y0 := SkFloatToFDot6(P0.Y);
   X1 := SkFloatToFDot6(P1.X);
   Y1 := SkFloatToFDot6(P1.Y);
+  { all sides go down, and Winding remembers how it was }
   Winding := 1;
   if Y0 > Y1 then
   begin
@@ -371,6 +397,7 @@ begin
   Bottom := SkFDot6Round(Y1);
   if Top = Bottom then
     Exit(False);
+  { all of it is above or below the clip }
   if (Clip <> nil) and ((Top >= Clip^.Bottom) or (Bottom <= Clip^.Top)) then
     Exit(False);
   DxDy := SkFDot6Div(LongInt(X1 - X0), LongInt(Y1 - Y0));
@@ -380,6 +407,7 @@ begin
   FKind := kSkLineEdge;
   FSegmentCount := 0;
   FCurveShift := 0;
+  { the rows above the clip are skipped at once }
   if (Clip <> nil) and (Top < Clip^.Top) then
   begin
     X := LongInt(X + LongInt(DxDy * (Clip^.Top - Top)));
@@ -388,6 +416,7 @@ begin
   Result := True;
 end;
 
+{ a curve becomes a few lines, one after the other }
 function TSkEdge.SetQuad(P: PSkPoint): Boolean;
 var
   X0, Y0, X1, Y1, X2, Y2: TSkFDot6;
@@ -401,6 +430,7 @@ begin
   X2 := SkFloatToFDot6(P[2].X);
   Y2 := SkFloatToFDot6(P[2].Y);
   Winding := 1;
+  { the same for a curve: the middle point stays }
   if Y0 > Y2 then
   begin
     Swap32(X0, X2);
@@ -409,12 +439,14 @@ begin
   end;
   if SkFDot6Round(Y0) = SkFDot6Round(Y2) then
     Exit(False);
+  { how far the middle is from a straight line says how many pieces are needed }
   Shift := DiffToShift(Asr32(LongInt(2 * X1 - X0 - X2), 2), Asr32(LongInt(2 * Y1 - Y0 - Y2), 2), 0);
   Shift := SkPin(Shift, 1, kMaxCoeffShift);
   FKind := kSkQuadEdge;
   FSegmentCount := 1 shl Shift;
   { the numbers of the curve are halved, so that they fit; this makes up for it }
   FCurveShift := Shift - 1;
+  { the curve as a sum: each step adds D1, and D1 changes by D2 }
   A := ToFixedDiv2(LongInt(X0 - X1 - X1 + X2));
   B := SkFDot6ToFixed(LongInt(X1 - X0));
   FD1X := LongInt(B + Asr32(A, Shift));
@@ -423,6 +455,7 @@ begin
   B := SkFDot6ToFixed(LongInt(Y1 - Y0));
   FD1Y := LongInt(B + Asr32(A, Shift));
   FD2Y := Asr32(A, Shift - 1);
+  { the last point is kept, so that rounding does not add up }
   FAtX := SkFDot6ToFixed(X0);
   FAtY := SkFDot6ToFixed(Y0);
   FLastX := SkFDot6ToFixed(X2);
@@ -430,6 +463,7 @@ begin
   Result := NextQuad;
 end;
 
+{ the next of these lines that is as high as a row }
 function TSkEdge.NextQuad: Boolean;
 var
   Count: LongInt;
@@ -437,6 +471,7 @@ var
 begin
   Count := FSegmentCount;
   NewX := FAtX;
+  { pieces that are within a row are skipped }
   NewY := FAtY;
   repeat
     OldX := NewX;
@@ -444,6 +479,7 @@ begin
     Dec(Count);
     if Count > 0 then
     begin
+      { one step along the curve }
       NewX := LongInt(OldX + Asr32(FD1X, FCurveShift));
       FD1X := LongInt(FD1X + FD2X);
       NewY := LongInt(OldY + Asr32(FD1Y, FCurveShift));
@@ -451,6 +487,7 @@ begin
     end
     else
     begin
+      { the last piece ends exactly at the last point }
       NewX := FLastX;
       NewY := FLastY;
     end;
@@ -461,15 +498,18 @@ begin
   FSegmentCount := Count;
 end;
 
+{ the same for curves with four points }
 function TSkEdge.SetCubic(P: PSkPoint): Boolean;
 var
   X0, Y0, X1, Y1, X2, Y2, X3, Y3: TSkFDot6;
   Shift, UpShift, DownShift: LongInt;
 
+  { how the curve changes from piece to piece }
   procedure SetForwards(V0, V1, V2, V3: TSkFDot6; out D1, D2, D3: TSkFixed);
   var
     A, B, C: TSkFixed;
   begin
+    { the parts of the curve with t three times, twice and once }
     A := Shl32(LongInt(V3 + 3 * (V1 - V2) - V0), UpShift);
     B := Shl32(LongInt(3 * (V0 - 2 * V1 + V2)), UpShift);
     C := Shl32(LongInt(3 * (V1 - V0)), UpShift);
@@ -488,6 +528,7 @@ begin
   X3 := SkFloatToFDot6(P[3].X);
   Y3 := SkFloatToFDot6(P[3].Y);
   Winding := 1;
+  { always from the top to the bottom }
   if Y0 > Y3 then
   begin
     Swap32(X0, X3);
@@ -496,6 +537,7 @@ begin
     Swap32(Y1, Y2);
     Winding := -1;
   end;
+  { all of it is within a row }
   if SkFDot6Round(Y0) = SkFDot6Round(Y3) then
     Exit(False);
   { one more, since the distance is only measured in two places }
@@ -522,6 +564,7 @@ begin
   Result := NextCubic;
 end;
 
+{ the next line of it }
 function TSkEdge.NextCubic: Boolean;
 var
   Count: LongInt;
@@ -530,6 +573,7 @@ begin
   Count := FSegmentCount;
   NewX := FAtX;
   NewY := FAtY;
+  { as with the other curve, but D2 changes as well }
   repeat
     OldX := NewX;
     OldY := NewY;
@@ -558,11 +602,13 @@ begin
   FSegmentCount := Count;
 end;
 
+{ True as long as the curve has pieces left }
 function TSkEdge.HasNextSegment: Boolean;
 begin
   Result := FSegmentCount <> 0;
 end;
 
+{ a line has no next one }
 function TSkEdge.NextSegment: Boolean;
 begin
   case FKind of
@@ -592,6 +638,7 @@ function QuickDiv(A, B: TSkFDot6): TSkFixed;
 var
   AbsB: TSkFDot6;
 begin
+  { only where the numbers are small enough for it }
   AbsB := SkAbs32(B);
   if (AbsB >= 8) and (AbsB < kInverseLimit) and (SkAbs32(A) < 1 shl 12) then
     Result := Asr32(LongInt(A * QuickInverse(B)), 6)
@@ -612,6 +659,7 @@ end;
 
 procedure TSkAnalyticEdge.GoY(AY: TSkFixed);
 begin
+  { the next row is the most common step }
   if AY = LongInt(Y + kSkFixed1) then
   begin
     X := SatAdd32(X, DX);
@@ -619,11 +667,13 @@ begin
   end
   else if AY <> Y then
   begin
+    { any other place is worked out from the top, so that errors do not add up }
     X := PinToS32(UpperX + SarInt64(Int64(DX) * LongInt(AY - UpperY), 16));
     Y := AY;
   end;
 end;
 
+{ one step of a whole, a half or a quarter of a row }
 procedure TSkAnalyticEdge.GoY(AY: TSkFixed; YShift: LongInt);
 begin
   Y := AY;
@@ -635,12 +685,14 @@ begin
   Result := Asr32(SkFDot6ToFixed(SkFloatToFDot6(V * (1 shl kAccuracy))), kAccuracy);
 end;
 
+{ like SetLine above, but parts of a row count too }
 function TSkAnalyticEdge.SetLine(const P0, P1: TSkPoint): Boolean;
 var
   X0, Y0, X1, Y1: TSkFixed;
   FDotX, FDotY: TSkFDot6;
 begin
   X0 := ToFixedAccurately(P0.X);
+  { places downwards are rounded to a quarter of a pixel }
   Y0 := SkSnapY(ToFixedAccurately(P0.Y));
   X1 := ToFixedAccurately(P1.X);
   Y1 := SkSnapY(ToFixedAccurately(P1.Y));
@@ -651,10 +703,12 @@ begin
     Swap32(Y0, Y1);
     Winding := -1;
   end;
+  { too flat to cover anything }
   FDotY := SkFixedToFDot6(LongInt(Y1 - Y0));
   if FDotY = 0 then
     Exit(False);
   FDotX := SkFixedToFDot6(LongInt(X1 - X0));
+  { how far to the side for one row }
   DX := QuickDiv(FDotX, FDotY);
   X := X0;
   UpperX := X0;
@@ -680,6 +734,7 @@ begin
     Swap32(Y0, Y1);
     Winding := -Winding;
   end;
+  { the slope from what is left after the rounding }
   FDotX := SkFixedToFDot6(LongInt(X1 - X0));
   FDotY := SkFixedToFDot6(LongInt(Y1 - Y0));
   if FDotY = 0 then
@@ -694,8 +749,10 @@ begin
   Result := True;
 end;
 
+{ the next piece of the curve }
 function TSkAnalyticEdge.Update: Boolean;
 begin
+  { the sign says which curve it is }
   if CurveCount < 0 then
     Result := UpdateCubic
   else if CurveCount > 0 then
@@ -706,6 +763,7 @@ end;
 
 procedure TSkAnalyticEdge.KeepContinuous;
 begin
+  { the next piece starts where this one has been drawn to }
   if Kind = kSkQuadEdge then
   begin
     FSnappedX := X;
@@ -718,8 +776,10 @@ begin
   end;
 end;
 
+{ then steps can be larger }
 function TSkAnalyticEdge.IsCurveSmooth: Boolean;
 begin
+  { its direction changes by less than half with each step }
   if CurveCount < 0 then
     Result := (SkAbs32(FD1X) shr 1 >= Asr32(SkAbs32(FD2X), FCurveShift))
       and (SkAbs32(FD1Y) shr 1 >= Asr32(SkAbs32(FD2Y), FCurveShift))
@@ -729,6 +789,7 @@ begin
       and (Asr32(LongInt(FD1Y - FD2Y), FCurveShift) >= kSkFixed1);
 end;
 
+{ a curve of three points }
 function TSkAnalyticEdge.SetQuad(P: PSkPoint): Boolean;
 const
   kScale: Single = 1 shl (kAccuracy + 6);
@@ -737,6 +798,7 @@ var
   Shift: LongInt;
   A, B: TSkFixed;
 begin
+  { with more bits than usual, as part of a pixel counts }
   X0 := FloatToInt(P[0].X * kScale);
   Y0 := FloatToInt(P[0].Y * kScale);
   X1 := FloatToInt(P[1].X * kScale);
@@ -744,6 +806,7 @@ begin
   X2 := FloatToInt(P[2].X * kScale);
   Y2 := FloatToInt(P[2].Y * kScale);
   Winding := 1;
+  { from the top to the bottom }
   if Y0 > Y2 then
   begin
     Swap32(X0, X2);
@@ -752,12 +815,14 @@ begin
   end;
   if SkFDot6Round(Y0) = SkFDot6Round(Y2) then
     Exit(False);
+  { again the number of pieces from how much it turns }
   Shift := DiffToShift(Asr32(LongInt(Shl32(X1, 1) - X0 - X2), 2),
     Asr32(LongInt(Shl32(Y1, 1) - Y0 - Y2), 2), kAccuracy);
   Shift := SkPin(Shift, 1, kMaxCoeffShift);
   Kind := kSkQuadEdge;
   CurveCount := 1 shl Shift;
   FCurveShift := Shift - 1;
+  { the numbers for the steps, as above, but taken back by those bits }
   A := ToFixedDiv2(LongInt(X0 - X1 - X1 + X2));
   B := SkFDot6ToFixed(LongInt(X1 - X0));
   FD1X := Asr32(LongInt(B + Asr32(A, Shift)), kAccuracy);
@@ -775,16 +840,19 @@ begin
   Result := UpdateQuad;
 end;
 
+{ the next piece that has a height }
 function TSkAnalyticEdge.UpdateQuad: Boolean;
 var
   Count: LongInt;
   OldX, OldY, NewX, NewY, NewSnappedX, NewSnappedY, StepY, Slope: TSkFixed;
 
+  { from where the last piece ended }
   procedure FindSlope(ToY: TSkFixed);
   var
     DiffY: TSkFDot6;
   begin
     DiffY := SkFixedToFDot6(LongInt(ToY - FSnappedY));
+    { no height, so no slope }
     if DiffY = 0 then
       Slope := kSkMaxS32
     else
@@ -802,6 +870,7 @@ begin
     Dec(Count);
     if Count > 0 then
     begin
+      { how far down this step goes }
       StepY := Asr32(FD1Y, FCurveShift);
       NewX := LongInt(OldX + Asr32(FD1X, FCurveShift));
       NewY := LongInt(OldY + StepY);
@@ -821,6 +890,7 @@ begin
       FD1X := LongInt(FD1X + FD2X);
       FD1Y := LongInt(FD1Y + FD2Y);
     end
+    { the last piece }
     else
     begin
       NewX := FLastX;
@@ -829,6 +899,7 @@ begin
       NewSnappedX := NewX;
       FindSlope(NewY);
     end;
+    { pieces without height are skipped }
     if Slope < kSkMaxS32 then
       Result := UpdateLine(FSnappedX, FSnappedY, NewSnappedX, NewSnappedY, Slope);
   until (Count <= 0) or Result;
@@ -839,6 +910,7 @@ begin
   CurveCount := Count;
 end;
 
+{ a curve of four points }
 function TSkAnalyticEdge.SetCubic(P: PSkPoint): Boolean;
 const
   kScale: Single = 1 shl (kAccuracy + 6);
@@ -850,6 +922,7 @@ var
   var
     B, C, D: TSkFixed;
   begin
+    { the parts of the curve with t once, twice and three times }
     B := Shl32(LongInt(3 * (V1 - V0)), UpShift);
     C := Shl32(LongInt(3 * (V0 - V1 - V1 + V2)), UpShift);
     D := Shl32(LongInt(V3 + 3 * (V1 - V2) - V0), UpShift);
@@ -869,6 +942,7 @@ begin
   X3 := FloatToInt(P[3].X * kScale);
   Y3 := FloatToInt(P[3].Y * kScale);
   Winding := 1;
+  { turned so that it goes down }
   if Y0 > Y3 then
   begin
     Swap32(X0, X3);
@@ -879,6 +953,7 @@ begin
   end;
   if SkFDot6Round(Y0) = SkFDot6Round(Y3) then
     Exit(False);
+  { the same as for whole pixels }
   Shift := DiffToShift(CubicDeltaFromLine(X0, X1, X2, X3), CubicDeltaFromLine(Y0, Y1, Y2, Y3), 2) + 1;
   Shift := SkMin(Shift, kMaxCoeffShift);
   UpShift := 6;
@@ -889,6 +964,7 @@ begin
     UpShift := 10 - Shift;
   end;
   Kind := kSkCubicEdge;
+  { below 0, so that it is known as one of four points }
   CurveCount := -(1 shl Shift);
   FCurveShift := Shift;
   FCubicShift := DownShift;
@@ -902,6 +978,7 @@ begin
   Result := UpdateCubic;
 end;
 
+{ the next piece of it }
 function TSkAnalyticEdge.UpdateCubic: Boolean;
 var
   Count: LongInt;
@@ -914,6 +991,7 @@ begin
   repeat
     OldX := NewX;
     OldY := NewY;
+    { counts up to 0 }
     Inc(Count);
     if Count < 0 then
     begin
@@ -924,19 +1002,23 @@ begin
       FD1Y := LongInt(FD1Y + Asr32(FD2Y, FCurveShift));
       FD2Y := LongInt(FD2Y + FD3Y);
     end
+    { this is the last one }
     else
     begin
       NewX := FLastX;
       NewY := FLastY;
     end;
+    { rounding may make it go up a little }
     if NewY < OldY then
       NewY := OldY;
     NewSnappedY := SkSnapY(NewY);
+    { beyond the end, so this is the last piece }
     if FLastY < NewSnappedY then
     begin
       NewSnappedY := FLastY;
       Count := 0;
     end;
+    { with places that are rounded, or the pieces would not meet }
     DiffY := SkFixedToFDot6(LongInt(NewSnappedY - FSnappedY));
     if DiffY = 0 then
       Slope := kSkMaxS32
@@ -958,8 +1040,10 @@ type
 function CombineVertical(Edge, Last: PSkEdge; CanCullToTheRight: Boolean): TCombine;
 begin
   Result := kNoCombine;
+  { only two upright lines at the same place }
   if (Last^.Kind <> kSkLineEdge) or (Last^.DxDy <> 0) or (Edge^.X <> Last^.X) then
     Exit;
+  { in the same direction they become one line }
   if Edge^.Winding = Last^.Winding then
   begin
     if Edge^.LastY + 1 = Last^.FirstY then
@@ -977,8 +1061,10 @@ begin
 {$endif}
   if Edge^.FirstY = Last^.FirstY then
   begin
+    { they cancel each other }
     if Edge^.LastY = Last^.LastY then
       Exit(kTotalCombine);
+    { what is left of the longer one }
     if Edge^.LastY < Last^.LastY then
       Last^.FirstY := Edge^.LastY + 1
     else
@@ -989,6 +1075,7 @@ begin
     end;
     Exit(kPartialCombine);
   end;
+  { the same at the bottom }
   if Edge^.LastY = Last^.LastY then
   begin
     if Edge^.FirstY > Last^.FirstY then
@@ -1003,10 +1090,13 @@ begin
   end;
 end;
 
+{ two upright lines at the same place can be one, or none }
 function CombineAnalyticVertical(Edge, Last: PSkAnalyticEdge; CanCullToTheRight: Boolean): TCombine;
 
+  { a hundredth of a pixel is no difference }
   function Alike(A, B: TSkFixed): Boolean;
   begin
+    { less than one step of the rounded places }
     Result := SkAbs32(LongInt(A - B)) < $100;
   end;
 
@@ -1014,6 +1104,7 @@ begin
   Result := kNoCombine;
   if (Last^.Kind <> kSkLineEdge) or (Last^.DX <> 0) or (Edge^.X <> Last^.X) then
     Exit;
+  { the same direction, one below the other }
   if Edge^.Winding = Last^.Winding then
   begin
     if Edge^.LowerY = Last^.UpperY then
@@ -1033,8 +1124,10 @@ begin
 {$endif}
   if Alike(Edge^.UpperY, Last^.UpperY) then
   begin
+    { opposite directions, and as long as each other }
     if Alike(Edge^.LowerY, Last^.LowerY) then
       Exit(kTotalCombine);
+    { the part that only one of them has stays }
     if Edge^.LowerY < Last^.LowerY then
     begin
       Last^.UpperY := Edge^.LowerY;
@@ -1049,6 +1142,7 @@ begin
     end;
     Exit(kPartialCombine);
   end;
+  { the same bottom }
   if Alike(Edge^.LowerY, Last^.LowerY) then
   begin
     if Edge^.UpperY > Last^.UpperY then
@@ -1070,6 +1164,7 @@ class operator TSkEdgeBuilder.Initialize(var B: TSkEdgeBuilder);
 begin
   B.FBlocks := nil;
   B.FAnalyticBlocks := nil;
+  { as if full, so that the first one makes a block }
   B.FUsed := kBlock;
   B.Count := 0;
 end;
@@ -1079,6 +1174,7 @@ var
   Next: PBlock;
   NextAnalytic: PAnalyticBlock;
 begin
+  { blocks are freed one after the other }
   while B.FBlocks <> nil do
   begin
     Next := B.FBlocks^.Next;
@@ -1093,8 +1189,10 @@ begin
   end;
 end;
 
+{ at the end of the list }
 procedure TSkEdgeBuilder.Push(Edge: Pointer);
 begin
+  { more room each time, so that it is seldom made larger }
   if Count = Length(List) then
     SetLength(List, Count * 2 + 16);
   List[Count] := Edge;
@@ -1106,6 +1204,7 @@ function TSkEdgeBuilder.NewEdge: PSkEdge;
 var
   Block: PBlock;
 begin
+  { the block is full }
   if FUsed = kBlock then
   begin
     GetMem(Block, SizeOf(TBlock));
@@ -1116,6 +1215,7 @@ begin
   Result := @FBlocks^.Edges[FUsed];
 end;
 
+{ the same for the other kind }
 function TSkEdgeBuilder.NewAnalyticEdge: PSkAnalyticEdge;
 var
   Block: PAnalyticBlock;
@@ -1130,12 +1230,14 @@ begin
   Result := @FAnalyticBlocks^.Edges[FUsed];
 end;
 
+{ upright lines may go together with the one before }
 procedure TSkEdgeBuilder.AddLine(const P0, P1: TSkPoint);
 var
   Edge: PSkEdge;
   Analytic: PSkAnalyticEdge;
   Combine: TCombine;
 begin
+  { an upright line may be put together with the one before }
   Combine := kNoCombine;
   if FAnalytic then
   begin
@@ -1144,11 +1246,13 @@ begin
       Exit;
     if (Analytic^.DX = 0) and (Count > 0) then
       Combine := CombineAnalyticVertical(Analytic, List[Count - 1], FCanCullToTheRight);
+    { it was not needed, so its place is used for the next one }
     if Combine = kNoCombine then
       Push(Analytic);
   end
   else
   begin
+    { the other way of counting }
     Edge := NewEdge;
     if not Edge^.SetLine(P0, P1) then
       Exit;
@@ -1159,10 +1263,12 @@ begin
   end;
   if Combine = kNoCombine then
     Inc(FUsed)
+  { both are gone }
   else if Combine = kTotalCombine then
     Dec(Count);
 end;
 
+{ a curve that only goes down }
 procedure TSkEdgeBuilder.AddQuad(P: PSkPoint);
 var
   Edge: PSkEdge;
@@ -1171,6 +1277,7 @@ begin
   if FAnalytic then
   begin
     Analytic := NewAnalyticEdge;
+    { it lies within one row }
     if not Analytic^.SetQuad(P) then
       Exit;
     Push(Analytic);
@@ -1185,6 +1292,7 @@ begin
   Inc(FUsed);
 end;
 
+{ the same with four points }
 procedure TSkEdgeBuilder.AddCubic(P: PSkPoint);
 var
   Edge: PSkEdge;
@@ -1207,10 +1315,12 @@ begin
   Inc(FUsed);
 end;
 
+{ all pieces of the path become edges }
 procedure TSkEdgeBuilder.Build(const Raw: TSkPathRaw; Clip: PSkIRect);
 var
   Finite: Boolean;
 
+  { what the clipper has made of one piece }
   procedure Consume(var Clipper: TSkEdgeClipper; NewContour: Boolean);
   var
     P: array[0..3] of TSkPoint;
@@ -1218,11 +1328,13 @@ var
   begin
     while Clipper.Next(@P[0], Verb) do
     begin
+      { cutting may give numbers that are none }
       if not SkArePointsFinite(@P[0], kSkPointsOfVerb[Verb] + 1) then
       begin
         Finite := False;
         Exit;
       end;
+      { a clipped curve can become lines }
       case Verb of
         kSkLine: AddLine(P[0], P[1]);
         kSkQuad: AddQuad(@P[0]);
@@ -1232,11 +1344,13 @@ var
     end;
   end;
 
+  { a curve that is not cut }
   procedure HandleQuad(P: PSkPoint);
   var
     Mono: array[0..4] of TSkPoint;
     I: LongInt;
   begin
+    { cut where it turns, so that each part only goes down }
     for I := 0 to SkChopQuadAtYExtrema(P, @Mono[0]) do
       AddQuad(@Mono[I * 2]);
   end;
@@ -1253,9 +1367,11 @@ begin
   { a convex shape is filled between two sides, so the right one has to be there }
   FCanCullToTheRight := not Raw.IsConvex;
   Iter.Init(Raw);
+  { only what is within the clip is needed }
   if Clip <> nil then
   begin
     ClipRect := TSkRect.Make(Clip^);
+    { only lines: simpler and faster }
     if Raw.SegmentMask = kSkLineMask then
     begin
       while Iter.Next do
@@ -1265,6 +1381,7 @@ begin
     end;
     Finite := True;
     SkClipPath(Raw, ClipRect, FCanCullToTheRight, Consume);
+    { a shape with bad numbers is not drawn }
     if not Finite then
       Count := 0;
     Exit;
@@ -1275,22 +1392,26 @@ begin
       kSkQuad: HandleQuad(Iter.Points);
       kSkConic:
         begin
+          { parts of circles are turned into simpler curves }
           Quads.ComputeQuads(Iter.Points, Iter.Weight, 0.25);
           for I := 0 to Quads.Count - 1 do
             HandleQuad(@Quads.Pts[I * 2]);
         end;
     else
+      { up to three parts of such a curve }
       for I := 0 to SkChopCubicAtYExtrema(Iter.Points, @Mono[0]) do
         AddCubic(@Mono[I * 3]);
     end;
 end;
 
+{ for whole pixels }
 procedure TSkEdgeBuilder.BuildEdges(const Raw: TSkPathRaw; Clip: PSkIRect);
 begin
   FAnalytic := False;
   Build(Raw, Clip);
 end;
 
+{ for smooth edges }
 procedure TSkEdgeBuilder.BuildAnalyticEdges(const Raw: TSkPathRaw; Clip: PSkIRect);
 begin
   FAnalytic := True;
