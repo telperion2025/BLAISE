@@ -27,6 +27,7 @@ const
   { between a picture or a disc and the text }
   kMarkerPadding = 7;
 
+{ the small triangle of <details> }
 function IsDisclosure(const SymbolName: UnicodeString): Boolean;
 begin
   Result := (SymbolName = 'disclosure-open') or (SymbolName = 'disclosure-closed');
@@ -34,6 +35,7 @@ end;
 
 function DisclosureSymbolSize(Style: TComputedStyle): TLayoutUnit;
 begin
+  { two thirds of the font size }
   Result := LayoutUnit(Style.Font.Description.SpecifiedSize * Style.EffectiveZoom * 0.66);
 end;
 
@@ -42,10 +44,12 @@ var
   FontData: TSimpleFontData;
 begin
   FontData := Style.Font.PrimaryFont;
+  { text that is not seen }
   if (FontData = nil) or (Style.Font.Description.SpecifiedSize = 0) then
     Exit(LayoutUnit(0));
   if IsDisclosure(SymbolName) then
     Exit(DisclosureSymbolSize(Style));
+  { a third of the ascent, and room at both sides }
   Result := LayoutUnit((FontData.FontMetrics.Ascent * 2 div 3 + 1) div 2 + 2);
 end;
 
@@ -61,6 +65,7 @@ begin
   if FontData = nil then
     Exit(Default(TPhysicalRect));
   Ascent := FontData.FontMetrics.Ascent;
+  { a triangle stands on the baseline }
   if IsDisclosure(SymbolName) then
   begin
     Size := DisclosureSymbolSize(Style);
@@ -68,17 +73,22 @@ begin
   end
   else
   begin
+    { discs, circles and squares are at half the height of small letters }
     Size := LayoutUnit((Ascent * 2 div 3 + 1) div 2);
     Rect.Offset := TLogicalOffset.Create(LayoutUnit(1), LayoutUnit(3 * (Ascent - Ascent * 2 div 3) div 2));
   end;
+  { all of them are as wide as high }
   Rect.Size := TLogicalSize.Create(Size, Size);
+  { in vertical text it is turned }
   Result := TWritingModeConverter.Create(TWritingDirectionMode.Create(ToLineWritingMode(Style.GetWritingMode),
     TTextDirection.kLtr), TPhysicalSize.Create(Width, Size)).ToPhysical(Rect);
 end;
 
 function SymbolNameOf(Text: TLayoutObject): UnicodeString;
 begin
+  { '' for all other texts }
   Result := '';
+  { a marker may be made of parts }
   if Text is TLayoutTextFragment then Result := TLayoutTextFragment(Text).SymbolName;
   if (Result = '') and (Text.Parent <> nil) and (Text.Parent.Marker <> nil) and
     (Text.Parent.Marker.TextType = TMarkerTextType.kSymbolValue) then
@@ -89,15 +99,20 @@ function OutsideListMarkerOffset(Marker: TLayoutBox; const MarkerInlineSize: TLa
 var
   Size: TLayoutUnit;
 begin
+  { right before the content }
   Result := -MarkerInlineSize;
+  { with content: it is as wide as that is, and has no gap }
   if not IsWordValue(Marker.Style.Content, TCSSValueID.kNormal) then
     Exit;
+  { list-style-image }
   if Marker.Marker.ListItem.Style.GeneratesMarkerImage then
     Exit(Result - LayoutUnit(kMarkerPadding));
+  { text such as "1." has its gap in itself }
   if Marker.Marker.TextType <> TMarkerTextType.kSymbolValue then
     Exit;
   if IsDisclosure(Marker.Marker.SymbolName) then
     Size := DisclosureSymbolSize(Marker.Style)
+  { the same distance, whatever font the marker has }
   else
     Size := LayoutUnit(Marker.Style.Font.PrimaryFont.FontMetrics.Ascent * 2 div 3);
   Result := -Size - LayoutUnit(kMarkerPadding + 1);
