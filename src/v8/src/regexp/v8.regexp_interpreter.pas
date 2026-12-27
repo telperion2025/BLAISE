@@ -29,9 +29,11 @@ const
   kMaxStackWords = 16 * 1024 * 1024;
 
 var
+  { kept between matches, because making it each time would be slow }
   Stack: array of LongInt;
 
 type
+  { made twice: for text with bytes and for text with two bytes }
   TMatcher<T> = record
   private type
     P = ^T;
@@ -39,20 +41,29 @@ type
     Code, Data: PLongInt;
     Text: P;
     Length: LongInt;
+    { whether C is in the class at that place in the data }
     function InClass(Where, C: LongInt): Boolean; inline;
+    { the character at Position, without reading it }
     function InFilter(Where, Position: LongInt): Boolean; inline;
+    { a whole character from left to right }
     function ReadPoint(var Position: LongInt): LongInt;
+    { a whole character from right to left }
     function ReadPointBack(var Position: LongInt): LongInt;
     { at an instruction for one character }
     function One(PC: LongInt; var Position: LongInt): Boolean;
+    { undoes the last step of a loop }
     function Previous(PC, Position: LongInt): LongInt;
+    { a back reference }
     function Refer(PC: LongInt; Registers: PLongInt; var Position: LongInt): Boolean;
+    { tries it at one position only }
     function Run(Position: LongInt; Registers: PLongInt): TRegExpResult;
+    { tries it at one position after the other }
     function Search(Start: LongInt; IsSticky: Boolean; Registers: PLongInt): TRegExpResult;
   end;
 
 function HasBit(F: PLongInt; C: LongInt): Boolean; inline;
 begin
+  { all of these share one bit }
   if C > 255 then
     C := 256;
   Result := LongWord(F[C shr 5]) shr (C and 31) and 1 <> 0;
@@ -64,6 +75,7 @@ var
   L, H, M: LongInt;
 begin
   L := 0;
+  { how many ranges there are, and then their first and last characters }
   H := R[0] - 1;
   Inc(R);
   while L <= H do
@@ -81,6 +93,7 @@ end;
 
 function TMatcher<T>.InClass(Where, C: LongInt): Boolean;
 begin
+  { this check needs one look }
   if C < 256 then
     Result := LongWord(Data[Where + C shr 5]) shr (C and 31) and 1 <> 0
   else
@@ -89,6 +102,7 @@ end;
 
 function TMatcher<T>.InFilter(Where, Position: LongInt): Boolean;
 begin
+  { at the end there is no next character }
   Result := (Position < Length) and HasBit(Data + Where, Text[Position]);
 end;
 
@@ -96,9 +110,11 @@ function TMatcher<T>.ReadPoint(var Position: LongInt): LongInt;
 begin
   Result := Text[Position];
   Inc(Position);
+  { text with bytes has no pairs. The compiler leaves this out there }
   if (SizeOf(T) = 2) and (Result and $FC00 = $D800) and (Position < Length) and
     (LongInt(Text[Position]) and $FC00 = $DC00) then
   begin
+    { put the two halves together }
     Result := (Result and $3FF) shl 10 + (LongInt(Text[Position]) and $3FF) + $10000;
     Inc(Position);
   end;
@@ -123,10 +139,12 @@ var
 begin
   Kind := TRegExpBytecode(Code[PC] and 255);
   Number := Code[PC] shr 8;
+  { the ones that go backwards are all behind these }
   if Kind >= TRegExpBytecode.kCharBack then
   begin
     if (Position = 0) or (Kind = TRegExpBytecode.kFail) then
       Exit(False);
+    { now it is the same kind as the one that goes forwards }
     Kind := TRegExpBytecode(Ord(Kind) - Ord(TRegExpBytecode.kCharBack));
     if Kind >= TRegExpBytecode.kAnyU then
       C := ReadPointBack(Position)
@@ -136,6 +154,7 @@ begin
       C := Text[Position];
     end;
   end
+  { nothing left to read }
   else if Position >= Length then
     Exit(False)
   else if Kind >= TRegExpBytecode.kAnyU then
@@ -146,6 +165,7 @@ begin
     Inc(Position);
   end;
   case Kind of
+    { the length of the instruction does not matter here }
     TRegExpBytecode.kChar:
       Result := C = Number;
     TRegExpBytecode.kChar2:
@@ -161,6 +181,7 @@ end;
 function TMatcher<T>.Previous(PC, Position: LongInt): LongInt;
 begin
   Result := Position;
+  { a pair is two units, so that has to be read again }
   case TRegExpBytecode(Code[PC] and 255) of
     TRegExpBytecode.kAnyU, TRegExpBytecode.kClassU:
       ReadPointBack(Result);
@@ -181,6 +202,7 @@ begin
   Result := True;
   First := -1;
   Last := -1;
+  { of several groups with one name at most one has matched }
   for I := 0 to Code[PC + 1] - 1 do
   begin
     First := Registers[Code[PC + 2 + I]];
@@ -188,9 +210,11 @@ begin
     if (First >= 0) and (Last >= 0) then
       Break;
   end;
+  { a group without a match always fits }
   if (First < 0) or (Last < 0) then
     Exit;
   Count := Last - First;
+  { behind the position, or before it }
   if Flags and kReferenceBack <> 0 then
     Where := Position - Count
   else
@@ -202,6 +226,7 @@ begin
   begin
     A := Text[First + I];
     B := Text[Where + I];
+    { equal units need no more, unless they may be halves of pairs }
     if (A <> B) or (Flags and kReferenceUnicode <> 0) and (A and $F800 = $D800) then
     begin
       if Flags and kReferenceIgnoreCase = 0 then
@@ -248,6 +273,7 @@ var
   Kind: TRegExpBytecode;
   S: PLongInt;
 
+  { a script that needs much stack is seldom, so it begins small }
   procedure Grow;
   begin
     SetLength(Stack, 2 * System.Length(Stack));
@@ -255,6 +281,7 @@ var
   end;
 
   procedure Push(A, B: LongInt); inline;
+  { there is always room for two entries, as a retry writes two at once }
   begin
     if Top + 4 > System.Length(Stack) then
       Grow;
@@ -266,11 +293,13 @@ var
 begin
   Top := 0;
   S := @Stack[0];
+  { the instructions begin behind the header }
   PC := kRegExpHeaderWords;
   repeat
     Instruction := Code[PC];
     Number := Instruction shr 8;
     case TRegExpBytecode(Instruction and 255) of
+      { this and the next few are most of the work, so they do not call anything }
       TRegExpBytecode.kChar:
         begin
           if (Position >= Length) or (Text[Position] <> Number) then
@@ -307,8 +336,10 @@ begin
         end;
 
       TRegExpBytecode.kFail:
+        { go back to the last choice }
         goto Fail;
       TRegExpBytecode.kAccept:
+        { the registers have the result }
         Exit(TRegExpResult.kSuccess);
 
       TRegExpBytecode.kStartOfInput:
@@ -338,6 +369,7 @@ begin
       TRegExpBytecode.kBoundary, TRegExpBytecode.kNonBoundary:
         begin
           B := (Position > 0) and InClass(Number, Text[Position - 1]);
+          { it is a boundary if only one side belongs to a word }
           if (Position < Length) and InClass(Number, Text[Position]) then
             B := not B;
           if B <> (TRegExpBytecode(Instruction and 255) = TRegExpBytecode.kBoundary) then
@@ -345,6 +377,7 @@ begin
           Inc(PC);
         end;
 
+      { the old value goes on the stack, so that going back restores it }
       TRegExpBytecode.kSave:
         begin
           Push(Registers[Number], -1 - Number);
@@ -365,6 +398,7 @@ begin
         end;
       TRegExpBytecode.kClear:
         begin
+          { only what is set needs an entry }
           for I := Number to Number + Code[PC + 1] - 1 do
             if Registers[I] <> -1 then
             begin
@@ -376,6 +410,7 @@ begin
 
       TRegExpBytecode.kJump:
         PC := Number;
+      { the other way is tried if this one fails }
       TRegExpBytecode.kSplit:
         begin
           Push(Position, Number);
@@ -391,6 +426,7 @@ begin
           PC := Number;
         end;
       TRegExpBytecode.kPeek:
+        { a choice that cannot work is not even put on the stack }
         if InFilter(Code[PC + 1], Position) then
           Inc(PC, 2)
         else
@@ -402,6 +438,7 @@ begin
           Inc(PC, 3);
       TRegExpBytecode.kEmptyCheck:
         begin
+          { a round that read nothing would go on for ever }
           if (Registers[Number] = Position) and ((Code[PC + 1] < 0) or (Registers[Code[PC + 1]] >= Code[PC + 2])) then
             goto Fail;
           Inc(PC, 3);
@@ -409,14 +446,17 @@ begin
 
       TRegExpBytecode.kGreedy, TRegExpBytecode.kPossessive:
         begin
+          { the instruction for one character is behind the five words }
           Kind := TRegExpBytecode(Code[PC + 5] and 255);
           C := Code[PC + 5] shr 8;
           First := Position;
           N := 0;
+          { the common ones have loops of their own }
           if Kind in [TRegExpBytecode.kChar, TRegExpBytecode.kClass, TRegExpBytecode.kAny] then
           begin
             { one unit each }
             I := Length;
+            { not more than the largest number }
             if Code[PC + 2] < I - Position then
               I := Position + Code[PC + 2];
             case Kind of
@@ -429,11 +469,14 @@ begin
             else
               Position := I;
             end;
+            { too few }
             if Position - First < Code[PC + 1] then
               goto Fail;
+            { the characters up to First cannot be given back }
             Inc(First, Code[PC + 1]);
           end
           else
+          { the others go through One }
           begin
             while N < Code[PC + 2] do
             begin
@@ -442,6 +485,7 @@ begin
                 Break;
               Position := I;
               Inc(N);
+              { the least number is reached here }
               if N = Code[PC + 1] then
                 First := Position;
             end;
@@ -450,6 +494,7 @@ begin
           end;
           Next := Code[PC + 3];
           N := Code[PC + 4];
+          { the next character is known not to fit in most places, so skip those }
           if N >= 0 then
           begin
             { back to where it can go on }
@@ -458,6 +503,7 @@ begin
             if (Position = First) and not InFilter(N, Position) then
               goto Fail;
           end;
+          { one entry stands for all places that are left }
           if (Position <> First) and (TRegExpBytecode(Instruction and 255) = TRegExpBytecode.kGreedy) then
           begin
             Push(First, PC);
@@ -466,9 +512,11 @@ begin
           PC := Next;
         end;
 
+      { as few as possible }
       TRegExpBytecode.kLazy:
         begin
           N := 0;
+          { these have to be there }
           while N < Code[PC + 1] do
           begin
             if not One(PC + 5, Position) then
@@ -477,12 +525,14 @@ begin
           end;
           Next := Code[PC + 4];
           if Next >= 0 then
+            { take more until what follows can begin }
             while not InFilter(Next, Position) do
             begin
               if (N >= Code[PC + 2]) or not One(PC + 5, Position) then
                 goto Fail;
               Inc(N);
             end;
+          { more could be taken later }
           if N < Code[PC + 2] then
           begin
             Push(N, PC);
@@ -493,7 +543,9 @@ begin
 
       TRegExpBytecode.kLookaroundStart:
         begin
+          { what is on the stack from here on belongs to the lookaround }
           Registers[Number] := Top;
+          { it goes on from here afterwards }
           Registers[Number + 1] := Position;
           Inc(PC);
         end;
@@ -502,12 +554,14 @@ begin
           { nothing in it is tried again }
           Top := Registers[Number];
           Position := Registers[Number + 1];
+          { if this fails later, its groups have no match again }
           for I := Code[PC + 1] to Code[PC + 1] + Code[PC + 2] - 1 do
             Push(-1, -1 - I);
           Inc(PC, 3);
         end;
       TRegExpBytecode.kLookaroundFail:
         begin
+          { the body matched, so the whole thing fails }
           Top := Registers[Number];
           for I := Code[PC + 1] to Code[PC + 1] + Code[PC + 2] - 1 do
             Registers[I] := -1;
@@ -520,18 +574,23 @@ begin
             goto Fail;
           Inc(PC, 2 + Code[PC + 1]);
         end;
+    { the next instruction }
     end;
     Continue;
 
+  { take back what was done until there is another way }
   Fail:
     repeat
+      { nothing is left to try }
       if Top = 0 then
         Exit(TRegExpResult.kFailure);
       Dec(Top, 2);
       PC := S[Top + 1];
       Position := S[Top];
+      { 0 or more: a place to go on from }
       if PC >= 0 then
         Break;
+      { these two values are no register, but mean a loop }
       if PC = -1 - MaxInt div 2 then
       begin
         { kGreedy: one character less }
@@ -540,6 +599,7 @@ begin
         Dec(Top, 2);
         Position := Previous(PC + 5, Position);
         N := Code[PC + 4];
+        { again only where what follows can begin }
         if N >= 0 then
         begin
           while (Position <> First) and not InFilter(N, Position) do
@@ -549,6 +609,7 @@ begin
         end;
         if Position <> First then
         begin
+          { the entry stays, with the new position }
           S[Top + 2] := Position;
           Inc(Top, 4);
         end;
@@ -572,6 +633,7 @@ begin
         until (Code[PC + 4] < 0) or InFilter(Code[PC + 4], Position);
         if not B then
           Continue;
+        { the entry stays, with one more character }
         if N < Code[PC + 2] then
         begin
           S[Top] := N;
@@ -581,6 +643,7 @@ begin
         PC := Code[PC + 3];
         Break;
       end;
+      { a register gets back what it had }
       Registers[-1 - PC] := Position;
     until False;
   until False;
@@ -593,24 +656,30 @@ var
   Filter: PLongInt;
 begin
   H := PRegExpHeader(Code);
+  { in the middle of a pair: begin at its first half }
   if (SizeOf(T) = 2) and (H.IsUnicode <> 0) and (Start > 0) and (Start < Length) and
     (LongInt(Text[Start]) and $FC00 = $DC00) and (LongInt(Text[Start - 1]) and $FC00 = $D800) then
     Dec(Start);
+  { nothing has matched yet }
   for I := 0 to H.RegisterCount - 1 do
     Registers[I] := -1;
   Filter := nil;
   if H.FirstFilter >= 0 then
     Filter := Data + H.FirstFilter;
+  { with ^ only the very start will do }
   if (H.IsAnchored <> 0) and (Start > 0) then
     Exit(TRegExpResult.kFailure);
   Last := Length;
+  { behind this there are not enough characters left }
   if H.MinLength <= Length then
     Last := Length - H.MinLength;
+  { only one try }
   if IsSticky or (H.IsAnchored <> 0) then
     Last := Start;
   Result := TRegExpResult.kFailure;
   while Start <= Last do
   begin
+    { pass over all characters that cannot be the first }
     if Filter <> nil then
     begin
       while (Start < Length) and (Start <= Last) and not HasBit(Filter, Text[Start]) do
@@ -625,9 +694,11 @@ begin
         Continue;
       end;
     end;
+    { a failed try leaves all registers as they were }
     Result := Run(Start, Registers);
     if Result <> TRegExpResult.kFailure then
       Exit;
+    { go on behind a whole character }
     if (H.IsUnicode <> 0) and (Start < Length) then
       ReadPoint(Start)
     else
@@ -641,6 +712,7 @@ var
   One: TMatcher<Byte>;
   Two: TMatcher<Word>;
 begin
+  { it grows if it has to }
   if Stack = nil then
     SetLength(Stack, 1024);
   if IsOneByte then

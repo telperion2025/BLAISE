@@ -25,6 +25,7 @@ implementation
 
 function RegExpFlagsToInt(Flags: TRegExpFlags): LongInt;
 const
+  { the places of the bits, in the order of the flags above }
   kBits: array[TRegExpFlag] of Byte = (7, 0, 1, 6, 2, 5, 4, 8, 3);
 var
   Flag: TRegExpFlag;

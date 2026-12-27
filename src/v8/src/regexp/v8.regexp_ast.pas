@@ -18,9 +18,11 @@ uses
 
 const
   kMaxCodePoint = $10FFFF;
+  { as often as it likes }
   kRegExpInfinity = MaxInt;
 
 type
+  { characters that follow each other. Both ends belong to it }
   TCharacterRange = record
     First, Last: LongInt;
   end;
@@ -37,6 +39,7 @@ type
 
   TRegExpTree = class(TZoneObject)
   protected
+    { counts the captures of Child as captures of this one too }
     procedure AddCaptures(Child: TRegExpTree);
   public
     Kind: TRegExpNodeKind;
@@ -55,6 +58,7 @@ type
     constructor Create(AKind: TRegExpNodeKind; const ANodes: TRegExpTrees);
   end;
 
+  { ^ and $ mean lines with the flag m, and the whole text without it }
   TAssertionType = (kStartOfLine, kStartOfInput, kEndOfLine, kEndOfInput, kBoundary, kNonBoundary);
 
   TRegExpAssertion = class(TRegExpTree)
@@ -63,6 +67,7 @@ type
     constructor Create(AType: TAssertionType);
   end;
 
+  { characters that have to be there one after the other }
   TRegExpAtom = class(TRegExpTree)
   public
     Characters: TCharacters;
@@ -89,13 +94,17 @@ type
     constructor Create(const ARanges: TCharacterRanges; ANegated: Boolean = False);
     { with v }
     constructor CreateSet(const ARanges: TCharacterRanges; const AStrings: TClassStrings);
+    { all that is in either }
     procedure Unite(Other: TRegExpClass);
+    { only what is in both }
     procedure Intersect(Other: TRegExpClass);
+    { without what is in the other one }
     procedure Subtract(Other: TRegExpClass);
     { after Ranges or Strings were changed }
     procedure Measure;
   end;
 
+  { whether it takes as much as it can, or as little }
   TQuantifierType = (kGreedy, kNonGreedy);
 
   TRegExpQuantifier = class(TRegExpTree)
@@ -106,6 +115,7 @@ type
     constructor Create(AMin, AMax: LongInt; AType: TQuantifierType; ABody: TRegExpTree);
   end;
 
+  { a part in round brackets, whose text is kept }
   TRegExpCapture = class(TRegExpTree)
   private
     FBody: TRegExpTree;
@@ -128,6 +138,7 @@ type
     constructor Create(ABody: TRegExpTree; AFlags: TRegExpFlags);
   end;
 
+  { looks ahead or behind without moving on }
   TRegExpLookaround = class(TRegExpTree)
   public
     Body: TRegExpTree;
@@ -137,6 +148,7 @@ type
     constructor Create(ABody: TRegExpTree; APositive, ABehind: Boolean; AFrom, ACount: LongInt);
   end;
 
+  { \1 or \k with a name: the same text once more }
   TRegExpBackReference = class(TRegExpTree)
   public
     { several if they have the same name }
@@ -161,7 +173,9 @@ procedure AddClassEscape(Kind: TStandardCharacterSet; var R: TCharacterRanges; W
 function CanonicalizeCharacter(C: LongInt; IsUnicode: Boolean): LongInt;
 { all that differ from one of them only in case; the result is in order }
 procedure AddCaseEquivalents(var R: TCharacterRanges; IsUnicode: Boolean);
+{ longer ones come first, and then by their characters }
 function CompareClassStrings(const A, B: TCharacters): LongInt;
+{ it stays sorted, and nothing is in it twice }
 procedure AddClassString(var Strings: TClassStrings; const Folded: TCharacters);
 
 implementation
@@ -211,6 +225,7 @@ procedure CanonicalizeRanges(var R: TCharacterRanges);
       I := L;
       J := H;
       Middle := R[L + (H - L) div 2].First;
+      { divide them into smaller ones and larger ones }
       repeat
         while R[I].First < Middle do
           Inc(I);
@@ -241,16 +256,19 @@ procedure CanonicalizeRanges(var R: TCharacterRanges);
 var
   I, N: LongInt;
 begin
+  { often they are in order already }
   I := 1;
   while (I < R.Count) and (R[I].First > R[I - 1].Last + 1) do
     Inc(I);
   if I >= R.Count then
     Exit;
   Sort(0, R.Count - 1);
+  { join those that touch or overlap. N is the last one that is finished }
   N := 0;
   for I := 1 to R.Count - 1 do
     if R[I].First <= R[N].Last + 1 then
     begin
+      { the new one may lie inside the old one }
       if R[I].Last > R[N].Last then
         R.At(N).Last := R[I].Last;
     end
@@ -267,13 +285,16 @@ var
   I, First: LongInt;
 begin
   Result.Clear;
+  { the first character that is not decided yet }
   First := 0;
   for I := 0 to R.Count - 1 do
   begin
+    { there is a gap before this range }
     if R[I].First > First then
       Result.Add(CharacterRange(First, R[I].First - 1));
     First := R[I].Last + 1;
   end;
+  { what is behind the last one }
   if First <= kMaxCodePoint then
     Result.Add(CharacterRange(First, kMaxCodePoint));
 end;
@@ -285,9 +306,11 @@ begin
   Result.Clear;
   I := 0;
   J := 0;
+  { go through both at once }
   while (I < A.Count) and (J < B.Count) do
   begin
     First := A[I].First;
+    { the part that both share }
     if B[J].First > First then
       First := B[J].First;
     Last := A[I].Last;
@@ -295,6 +318,7 @@ begin
       Last := B[J].Last;
     if First <= Last then
       Result.Add(CharacterRange(First, Last));
+    { the one that ends first has nothing more to share }
     if A[I].Last < B[J].Last then
       Inc(I)
     else
@@ -306,6 +330,7 @@ function RangesContain(const R: TCharacterRanges; C: LongInt): Boolean;
 var
   L, H, M: LongInt;
 begin
+  { look in the middle, and go on in one half }
   L := 0;
   H := R.Count - 1;
   while L <= H do
@@ -329,6 +354,7 @@ var
   var
     I: LongInt;
   begin
+    { the lists have the first character behind each range }
     for I := 0 to High(Bounds) div 2 do
       New.Add(CharacterRange(Bounds[2 * I], Bounds[2 * I + 1] - 1));
   end;
@@ -341,6 +367,7 @@ begin
     TStandardCharacterSet.kWord, TStandardCharacterSet.kNotWord:
       begin
         Add(kWordRanges);
+        { with u and i two more characters count as letters: the long s and the Kelvin sign }
         if WithCases then
           AddCaseEquivalents(New, True);
       end;
@@ -351,6 +378,7 @@ begin
     TStandardCharacterSet.kEverything:
       New.Add(CharacterRange(0, kMaxCodePoint));
   end;
+  { a capital letter means all others }
   if Kind in [TStandardCharacterSet.kNotWhitespace, TStandardCharacterSet.kNotWord, TStandardCharacterSet.kNotDigit,
     TStandardCharacterSet.kNotLineTerminator] then
     New := NegateRanges(New);
@@ -363,14 +391,17 @@ function CanonicalizeCharacter(C: LongInt; IsUnicode: Boolean): LongInt;
 var
   S: PWideChar;
 begin
+  { with u the simple case folding of Unicode is used }
   if IsUnicode then
     Exit(u_foldCase(C));
+  { ASCII is by far the most common }
   if C < 128 then
   begin
     if (C >= Ord('a')) and (C <= Ord('z')) then
       Dec(C, 32);
     Exit(C);
   end;
+  { without u it is the upper case }
   Result := ucase_toFullUpper(C, nil, S, TCaseLocale.Root);
   { it stays as it is, it becomes several characters, or one of ASCII }
   if (Result < 128) or ((Result > $FFFF) <> (C > $FFFF)) then
@@ -382,6 +413,7 @@ var
   C, D, N: LongInt;
 begin
   N := 0;
+  { there are about 1400 of them }
   SetLength(CasePairs[IsUnicode], 2048);
   C := 0;
   while C <= kLastCased do
@@ -393,6 +425,7 @@ begin
       C := $FB00;
     D := CanonicalizeCharacter(C, IsUnicode);
     if D <> C then
+    { the array doubles when it is full }
     begin
       if N = Length(CasePairs[IsUnicode]) then
         SetLength(CasePairs[IsUnicode], 2 * N);
@@ -411,7 +444,9 @@ var
   New, Canonical: TCharacterRanges;
   Pair: TCasePair;
 begin
+  { the ranges have to be in order for the search }
   CanonicalizeRanges(R);
+  { nothing, or everything: there is nothing to add }
   if (R.Count = 0) or ((R.Count = 1) and (R[0].First = 0) and (R[0].Last = kMaxCodePoint)) then
     Exit;
   if not IsUnicode and (R[R.Count - 1].Last < 128) then
@@ -419,9 +454,11 @@ begin
     { the letters of ASCII are only like others of ASCII }
     Count := R.Count;
     for I := 0 to Count - 1 do
+      { first the capital letters, and then the small ones }
       for J := 0 to 1 do
       begin
         C := Ord('A') + 32 * J;
+        { the part of the range that has letters }
         Pair.Character := R[I].First;
         if Pair.Character < C then
           Pair.Character := C;
@@ -429,11 +466,13 @@ begin
         if Pair.Canonical > C + 25 then
           Pair.Canonical := C + 25;
         if Pair.Character <= Pair.Canonical then
+          { 32 is the only difference between a capital and a small letter in ASCII }
           R.Add(CharacterRange(Pair.Character xor 32, Pair.Canonical xor 32));
       end;
     CanonicalizeRanges(R);
     Exit;
   end;
+  { the list is made when it is needed first }
   if CasePairs[IsUnicode] = nil then
     MakeCasePairs(IsUnicode);
   { what they become, and then all that becomes that }
@@ -450,6 +489,7 @@ begin
   { a character in R that changes is not what others become, so Canonical has none too many }
   New.Clear;
   for Pair in CasePairs[IsUnicode] do
+    { the character becomes one of those that are there }
     if RangesContain(Canonical, Pair.Canonical) then
       New.Add(CharacterRange(Pair.Character, Pair.Character));
   Canonical.AddAll(New);
@@ -463,6 +503,7 @@ function CompareClassStrings(const A, B: TCharacters): LongInt;
 var
   I: LongInt;
 begin
+  { the longer one comes first }
   Result := B.Count - A.Count;
   I := 0;
   while (Result = 0) and (I < A.Count) do
@@ -493,6 +534,7 @@ begin
     else
       H := M - 1;
   end;
+  { it is not there, and would go here }
   Index := L;
   Result := False;
 end;
@@ -502,6 +544,7 @@ var
   I: LongInt;
   S: TClassString;
 begin
+  { it is there already }
   if FindClassString(Strings, Folded, I) then
     Exit;
   S.Folded := Folded;
@@ -510,6 +553,7 @@ end;
 
 { --- the tree --- }
 
+{ stops at infinity }
 function Sum(A, B: LongInt): LongInt;
 begin
   if A > kRegExpInfinity - B then
@@ -519,6 +563,7 @@ end;
 
 function Product(A, B: LongInt): LongInt;
 begin
+  { checked before multiplying, so that nothing overflows }
   if (A <> 0) and (B > kRegExpInfinity div A) then
     Exit(kRegExpInfinity);
   Result := A * B;
@@ -534,8 +579,10 @@ end;
 
 procedure TRegExpTree.AddCaptures(Child: TRegExpTree);
 begin
+  { it has none }
   if Child.FirstCapture = 0 then
     Exit;
+  { the numbers of the captures in a part always follow each other }
   if (FirstCapture = 0) or (Child.FirstCapture < FirstCapture) then
     FirstCapture := Child.FirstCapture;
   if Child.LastCapture > LastCapture then
@@ -551,6 +598,7 @@ begin
   for I := 0 to Nodes.Count - 1 do
     AddCaptures(Nodes[I]);
   for I := 0 to Nodes.Count - 1 do
+    { one after the other: the lengths are added }
     if AKind = TRegExpNodeKind.kAlternative then
     begin
       MinMatch := Sum(MinMatch, Nodes[I].MinMatch);
@@ -558,6 +606,7 @@ begin
     end
     else
     begin
+      { one of several: the shortest and the longest count }
       if (I = 0) or (Nodes[I].MinMatch < MinMatch) then
         MinMatch := Nodes[I].MinMatch;
       if Nodes[I].MaxMatch > MaxMatch then
@@ -589,6 +638,7 @@ begin
   Create(ARanges);
   CanonicalizeRanges(Ranges);
   Strings := AStrings;
+  { with v this is already done while reading }
   IsCaseFolded := True;
   Measure;
 end;
@@ -600,8 +650,10 @@ begin
   MayContainStrings := Strings.Count > 0;
   if Strings.Count = 0 then
     Exit;
+  { the longest is first, so an empty one is at the end }
   if Strings.Last.Folded.Count = 0 then
     MinMatch := 0;
+  { one of them is longer than a single character }
   if Strings[0].Folded.Count > 1 then
     MaxMatch := Strings[0].Folded.Count;
 end;
@@ -636,6 +688,7 @@ var
   I, J: LongInt;
   Kept: TClassStrings;
 begin
+  { to take something away, keep what the other one does not have }
   Ranges := IntersectRanges(Ranges, NegateRanges(Other.Ranges));
   Kept.Clear;
   for I := 0 to Strings.Count - 1 do
@@ -647,6 +700,7 @@ end;
 
 constructor TRegExpQuantifier.Create(AMin, AMax: LongInt; AType: TQuantifierType; ABody: TRegExpTree);
 begin
+  { so many times what the body matches }
   inherited Create(TRegExpNodeKind.kQuantifier, Product(AMin, ABody.MinMatch), Product(AMax, ABody.MaxMatch));
   Min := AMin;
   Max := AMax;

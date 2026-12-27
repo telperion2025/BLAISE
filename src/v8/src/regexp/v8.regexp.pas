@@ -33,10 +33,12 @@ var
     writes over them }
   Registers: PLongInt;
 
+{ what is behind an object }
 function RegExpData(R: TTagged): PRegExpData; inline;
 function RegExpFlags(R: TTagged): TRegExpFlags; inline;
 { of what RegExpFlagsToInt gives }
 function RegExpFlagsFromInt(Value: LongInt): TRegExpFlags;
+{ the letters, in the order of the alphabet }
 function RegExpFlagsToString(Flags: TRegExpFlags): TTagged;
 
 { R is a new object or one that becomes something else. It throws if they are not right }
@@ -76,8 +78,10 @@ uses
   v8.regexp_interpreter, v8.regexp_parser, v8.roots, v8.string_, v8.zone;
 
 const
+  { a page uses few expressions, but often makes the same ones again }
   kCacheSize = 256;
 
+  { the properties of RegExp.prototype that matching would look up }
   kStringNames: array[0..11] of TRootString = (sConstructor, sExec, sFlags, sDotAll, sGlobal, sHasIndices, sIgnoreCase,
     sMultiline, sSource, sSticky, sUnicode, sUnicodeSets);
   kSymbolNames: array[0..4] of TRootSymbol = (yMatch, yMatchAll, yReplace, ySearch, ySplit);
@@ -104,6 +108,7 @@ var
   Flag: TRegExpFlag;
 begin
   Result := [];
+  { V8 has another order of the flags in its bytecode }
   for Flag := Low(TRegExpFlag) to High(TRegExpFlag) do
     if Value and RegExpFlagsToInt([Flag]) <> 0 then
       Include(Result, Flag);
@@ -115,6 +120,7 @@ var
   Value: LongInt;
 begin
   Value := SmiValue(PJSRegExp(At(R)).Flags);
+  { a set of so few flags is one or two bytes }
   Move(Value, Result, SizeOf(Result));
 end;
 
@@ -132,6 +138,7 @@ var
   B: TStringBuilder;
   Flag: TRegExpFlag;
 begin
+  { most expressions have no flags }
   if Flags = [] then
     Exit(EmptyString);
   B.Init(8);
@@ -144,6 +151,7 @@ end;
 
 procedure ThrowMalformed(Source: TTagged; Flags: TRegExpFlags; Error: TRegExpError);
 begin
+  { this one is no fault of the expression }
   if Error = TRegExpError.kStackOverflow then
     ThrowRangeError(TMessageTemplate.kStackOverflow);
   ThrowError(TErrorKind.kSyntaxError, TMessageTemplate.kMalformedRegExp, Source, RegExpFlagsToString(Flags),
@@ -166,8 +174,10 @@ var
 
 begin
   C := Chars(Source);
+  { an empty one would look like the start of a comment }
   if C.Length = 0 then
     Exit(AsciiString('(?:)'));
+  { most sources have nothing that needs it, and stay the same string }
   HasSpecial := False;
   for I := 0 to C.Length - 1 do
   begin
@@ -181,6 +191,7 @@ begin
   if not HasSpecial then
     Exit(Source);
   B.Init(C.Length + 8);
+  { a / between [ and ] does not end the literal }
   IsInClass := False;
   I := 0;
   while I < C.Length do
@@ -188,6 +199,7 @@ begin
     U := CharAt(C, I);
     Inc(I);
     case U of
+      { this and the next character belong together, whatever that one is }
       Ord('\'):
         begin
           { before the end of a line it is left out }
@@ -206,6 +218,7 @@ begin
         IsInClass := True;
       Ord(']'):
         IsInClass := False;
+      { the end of a line cannot be in a literal, so it is written as an escape }
       10:
         begin
           B.AddAscii('\n');
@@ -253,6 +266,7 @@ begin
       A.Items[2 * J + 1] := A.Items[2 * J - 1];
       Dec(J);
     end;
+    { write the characters into a string first }
     Name := AllocateTwoByte(Data.NamedCaptures[I].Name.Count, P);
     for K := 0 to Data.NamedCaptures[I].Name.Count - 1 do
       P[K] := WideChar(Data.NamedCaptures[I].Name[K]);
@@ -273,6 +287,7 @@ var
   Bytes: TTagged;
 begin
   C := Chars(Source);
+  { everything made here is freed at once with its zone }
   Before := ActiveZone;
   Zone := TZone.Create;
   ActiveZone := Zone;
@@ -281,12 +296,14 @@ begin
   else
   begin
     Result := TRegExpError.kNone;
+    { the address is only taken now, as nothing on the heap is made before }
     P := At(V);
     if CompileToo then
     begin
       Result := CompileRegExp(Data, Flags, Code);
       if Result = TRegExpError.kNone then
       begin
+        { the code is kept on the heap, so that it goes together with its expression }
         Bytes := NewByteArray(Length(Code) * 4);
         Move(Code[0], PByteArray(At(Bytes)).Bytes, Length(Code) * 4);
         P.Code := Bytes;
@@ -294,12 +311,14 @@ begin
     end
     else
     begin
+      { simple text is found much faster without the interpreter. With these two flags that would be wrong }
       P.IsAtom := Smi(Ord(Data.IsSimple and not (TRegExpFlag.kIgnoreCase in Flags) and
         not (TRegExpFlag.kSticky in Flags)));
       P.CaptureCount := Smi(Data.CaptureCount);
       P.Names := NamesOf(Data);
     end;
   end;
+  { whoever called this may be using a zone as well }
   ActiveZone := Before;
   Zone.Free;
 end;
@@ -310,16 +329,19 @@ var
   P: PRegExpData;
   Error: TRegExpError;
 begin
+  { the collector must not take what is in the cache }
   if not IsCacheRegistered then
   begin
     IsCacheRegistered := True;
     RegisterRoots(@Cache[0], kCacheSize);
   end;
+  { another expression with the same place simply takes it over }
   Slot := @Cache[(HashOf(Source) shr 4 xor LongWord(SmiValue(FlagsToSmi(Flags))) * 31) mod kCacheSize];
   Result := Slot^;
   if Result <> 0 then
   begin
     P := At(Result);
+    { the same hash is not enough }
     if (P.Flags = FlagsToSmi(Flags)) and StringEquals(P.Source, Source) then
       Exit;
   end;
@@ -327,9 +349,11 @@ begin
   P := At(Result);
   P.Source := Source;
   P.Flags := FlagsToSmi(Flags);
+  { an error stops it before anything gets into the cache }
   Error := ParseData(Result, Source, Flags, False);
   if Error <> TRegExpError.kNone then
     ThrowMalformed(Source, Flags, Error);
+  { this is needed for the property source }
   P.EscapedSource := EscapeSource(Source);
   Slot^ := Result;
 end;
@@ -341,6 +365,7 @@ var
 begin
   P := At(R);
   D := At(Data);
+  { the object has the source and flags itself as well, so that they are found quickly }
   P.Data := Data;
   P.Source := D.EscapedSource;
   P.Flags := D.Flags;
@@ -357,13 +382,16 @@ begin
   All := [];
   for I := 0 to C.Length - 1 do
   begin
+    { an unknown letter, or the same one twice }
     if not RegExpFlagFromChar(CharAt(C, I), Flag) or (Flag in All) then
       ThrowError(TErrorKind.kSyntaxError, TMessageTemplate.kInvalidRegExpFlags, Flags);
     Include(All, Flag);
   end;
+  { u and v cannot both be there }
   if (TRegExpFlag.kUnicode in All) and (TRegExpFlag.kUnicodeSets in All) then
     ThrowError(TErrorKind.kSyntaxError, TMessageTemplate.kInvalidRegExpFlags, Flags);
   SetUp(R, DataFor(Source, All));
+  { it can be written by scripts, and may be read-only, so it is not set directly }
   PutProperty(R, Str[sLastIndex], Smi(0));
 end;
 
@@ -380,6 +408,7 @@ procedure NeedRegisters(Count: LongInt);
 begin
   if Count <= RegisterCapacity then
     Exit;
+  { twice as many, so that this seldom happens }
   RegisterCapacity := 2 * Count;
   ReallocMem(Registers, RegisterCapacity * SizeOf(LongInt));
 end;
@@ -395,17 +424,21 @@ var
 begin
   D := RegExpData(R);
   C := Chars(S);
+  { there is nothing to look at behind the end }
   if Start > C.Length then
     Exit(False);
+  { nothing but text }
   if D.IsAtom <> Smi(0) then
   begin
     Pattern := Chars(D.Source);
     NeedRegisters(2);
     Registers[0] := FindString(C, Pattern, Start);
+    { also when it was not found, but then nobody looks at it }
     Registers[1] := Registers[0] + Pattern.Length;
     Exit(Registers[0] >= 0);
   end;
   Flags := RegExpFlags(R);
+  { it is used for the first time }
   if D.Code = 0 then
   begin
     Error := ParseData(PJSRegExp(At(R)).Data, D.Source, Flags, True);
@@ -427,8 +460,10 @@ var
   Count, I: LongInt;
   A: PFixedArray;
 begin
+  { a start and an end for each group, and for the whole match }
   Count := 2 * (SmiValue(RegExpData(R).CaptureCount) + 1);
   V := Native(TNativeSlot.sRegExpLastMatchInfo);
+  { the list is used again as long as it is large enough }
   if (V = UndefinedValue) or (FixedArray(V).Length < 3 + Count) then
   begin
     V := NewFixedArrayOf(3 + Count, Smi(0));
@@ -436,6 +471,7 @@ begin
   end;
   A := FixedArray(V);
   A.Items[0] := S;
+  { a script can change RegExp.input but not the string of the match }
   A.Items[1] := S;
   A.Items[2] := Smi(Count);
   for I := 0 to Count - 1 do
@@ -473,18 +509,22 @@ var
 
 begin
   D := RegExpData(R);
+  { the match itself counts as one more }
   Count := SmiValue(D.CaptureCount) + 1;
   Names := nil;
   if D.Names <> 0 then
     Names := FixedArray(D.Names);
+  { the registers may be overwritten below, so keep where the match begins }
   First := Registers[0];
   HasIndices := TRegExpFlag.kHasIndices in RegExpFlags(R);
   Indices := 0;
   Groups := UndefinedValue;
+  { the flag d asks for the places of all groups }
   if HasIndices then
   begin
     Indices := NewFixedArray(Count);
     for I := 0 to Count - 1 do
+      { a group that took no part stays undefined }
       if Registers[2 * I] >= 0 then
         FixedArray(Indices).Items[I] := NewArray([Smi(Registers[2 * I]), Smi(Registers[2 * I + 1])]);
     if Names <> nil then
@@ -497,9 +537,11 @@ begin
   Items := NewFixedArray(Count);
   for I := 0 to Count - 1 do
     if Registers[2 * I] >= 0 then
+      { a long part only points into the string }
       FixedArray(Items).Items[I] := SubString(S, Registers[2 * I], Registers[2 * I + 1]);
   if Names <> nil then
     Groups := NamedValues(Items);
+  { the map says which properties the result has, and in which places }
   if HasIndices then
     Map := Native(TNativeSlot.sRegExpResultIndicesMap)
   else
@@ -507,6 +549,7 @@ begin
   Result := NewJSObjectFromMap(Map);
   JSObject(Result).Elements := Items;
   PJSArray(At(Result)).Length := Smi(Count);
+  { index, input, groups, and maybe indices }
   FieldSlot(Result, At(Map), 0)^ := Smi(First);
   FieldSlot(Result, At(Map), 1)^ := S;
   FieldSlot(Result, At(Map), 2)^ := Groups;
@@ -520,6 +563,7 @@ var
   Flags: TRegExpFlags;
   IsUsed: Boolean;
 begin
+  { usually it is a small number. Everything else is converted, which may call a script }
   if IsSmi(PJSRegExp(At(R)).LastIndex) then
   begin
     LastIndex := SmiValue(PJSRegExp(At(R)).LastIndex);
@@ -529,16 +573,19 @@ begin
   else
     LastIndex := ToLength(PJSRegExp(At(R)).LastIndex);
   Flags := RegExpFlags(R);
+  { without g or y the property is read but not used }
   IsUsed := (TRegExpFlag.kGlobal in Flags) or (TRegExpFlag.kSticky in Flags);
   if not IsUsed then
     LastIndex := 0;
   if (LastIndex > StringLength(S)) or not MatchOnce(R, S, Trunc(LastIndex)) then
   begin
     if IsUsed then
+      { the next search begins at the start again }
       PutProperty(R, Str[sLastIndex], Smi(0));
     Exit(NullValue);
   end;
   RememberMatch(R, S);
+  { the next search begins behind this match }
   if IsUsed then
     PutProperty(R, Str[sLastIndex], Smi(Registers[1]));
   Result := NewMatchResult(R, S);
@@ -548,6 +595,7 @@ function CallExec(R, S: TTagged): TTagged;
 var
   F: TTagged;
 begin
+  { a script may have replaced exec }
   F := GetProperty(R, Str[sExec]);
   if IsCallable(F) then
   begin
@@ -556,6 +604,7 @@ begin
       ThrowTypeError(TMessageTemplate.kInvalidRegExpExecResult, EmptyString);
     Exit;
   end;
+  { without exec it has to be a real one }
   if TypeOf(R) <> TInstanceType.JS_REG_EXP then
     ThrowTypeError(TMessageTemplate.kIncompatibleMethodReceiver, AsciiString('RegExp.prototype.exec'), R);
   Result := ExecuteRegExp(R, S);
@@ -563,6 +612,7 @@ end;
 
 function AdvanceStringIndex(S: TTagged; Index: Double; IsUnicode: Boolean): Double;
 begin
+  { a pair is one character here, so it needs one step more }
   if IsUnicode and (Index < StringLength(S)) and (CodePointAt(Chars(S), Trunc(Index)) > $FFFF) then
     Index := Index + 1;
   Result := Index + 1;
@@ -578,6 +628,7 @@ begin
     Result := KeyOfName(Sym[kSymbolNames[I - Length(kStringNames)]]);
 end;
 
+{ the values as they are before any script runs }
 procedure RememberPrototype;
 var
   V, Prototype: TTagged;
@@ -591,6 +642,7 @@ begin
     GetOwn(Prototype, KeyOf(I), P);
     FixedArray(V).Items[I] := P.Value;
   end;
+  { keep them for this page }
   SetNative(TNativeSlot.sRegExpUntouched, V);
   GetOwn(Native(TNativeSlot.sRegExpFunction), KeyOfName(Sym[ySpecies]), P);
   SetNative(TNativeSlot.sRegExpSpecies, P.Value);
@@ -603,6 +655,7 @@ var
   P: TOwnProperty;
 begin
   Known := FixedArray(Native(TNativeSlot.sRegExpUntouched));
+  { no prototype changed its shape since the last time, so only the values are compared }
   if (KnownEpoch = PrototypeEpoch) and (KnownContext = CurrentNativeContext) then
   begin
     for I := 0 to kNameCount - 1 do
@@ -612,11 +665,13 @@ begin
   end;
   for I := 0 to kNameCount - 1 do
   begin
+    { a property is gone, is another one, or has no place of its own }
     if not GetOwn(Native(TNativeSlot.sRegExpPrototype), KeyOf(I), P) or (P.Value <> Known.Items[I]) or
       (P.Slot = nil) then
       Exit(False);
     KnownSlots[I] := P.Slot;
   end;
+  { from now on the short way can be used }
   KnownEpoch := PrototypeEpoch;
   KnownContext := CurrentNativeContext;
   Result := True;
@@ -632,6 +687,7 @@ end;
 
 function IsUntouchedRegExp(R: TTagged): Boolean;
 begin
+  { the map tells that the object has no properties of its own but lastIndex }
   Result := (JSObject(R).Map = JSFunction(Native(TNativeSlot.sRegExpFunction)).PrototypeOrInitialMap) and
     IsSmi(PJSRegExp(At(R)).LastIndex) and (SmiValue(PJSRegExp(At(R)).LastIndex) >= 0) and IsPrototypeUntouched;
 end;
