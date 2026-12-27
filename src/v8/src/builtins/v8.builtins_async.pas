@@ -41,6 +41,7 @@ type
     Next, Mode, Value, Promise: TTagged;
   end;
 
+  { what stands between an iterator and somebody who wants to await its results }
   PAsyncFromSyncIterator = ^TAsyncFromSyncIterator;
   TAsyncFromSyncIterator = record
     Map, Properties, Elements: TTagged;
@@ -52,6 +53,7 @@ var
   FunctionReaction, GeneratorReaction, YieldReaction, ReturnReaction, ReturnClosedReaction, UnwrapReaction,
     DisposeReaction, FromAsyncReaction: LongInt;
 
+{ async functions and generators have the same fields }
 function Generator(V: TTagged): PJSGeneratorObject; inline;
 begin
   Result := At(V);
@@ -59,6 +61,7 @@ end;
 
 { --- asynchronous functions --- }
 
+{ the object by which the function goes on later, and the promise that it returns }
 function AsyncFunctionEnter(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := NewJSObjectFromMap(Native(TNativeSlot.sAsyncFunctionObjectMap));
@@ -66,12 +69,14 @@ begin
   Generator(Result).PromiseOrQueue := NewPromise;
 end;
 
+{ the function goes on when the value is there. Its caller gets the promise now }
 function AsyncFunctionAwait(Args: PTagged; Count: LongInt): TTagged;
 begin
   Await(Args[1], FunctionReaction, Args[0]);
   Result := Generator(Args[0]).PromiseOrQueue;
 end;
 
+{ this is what happens then }
 procedure ContinueFunction(Target, Value: TTagged; IsRejected: Boolean);
 begin
   if IsRejected then
@@ -80,12 +85,14 @@ begin
     ResumeGenerator(Target, Value, kResumeNext);
 end;
 
+{ the function has thrown something }
 function AsyncFunctionReject(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := Generator(Args[0]).PromiseOrQueue;
   RejectPromise(Result, Args[1]);
 end;
 
+{ the function has returned }
 function AsyncFunctionResolve(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := Generator(Args[0]).PromiseOrQueue;
@@ -116,11 +123,13 @@ end;
 
 procedure ResumeNext(G: TTagged); forward;
 
+{ while it waits, further requests must not start it again }
 procedure SetAwaiting(G: TTagged; Value: Boolean);
 begin
   Generator(G).IsAwaiting := Smi(Ord(Value));
 end;
 
+{ after it ran it may be ready for the next request }
 procedure ResumeAfterAwait(G, Value: TTagged; Mode: LongInt);
 begin
   SetAwaiting(G, False);
@@ -128,6 +137,7 @@ begin
   ResumeNext(G);
 end;
 
+{ at an await }
 procedure ContinueGenerator(Target, Value: TTagged; IsRejected: Boolean);
 begin
   if IsRejected then
@@ -136,6 +146,7 @@ begin
     ResumeAfterAwait(Target, Value, kResumeNext);
 end;
 
+{ at a yield, where the value itself was waited for first }
 procedure ContinueYield(Target, Value: TTagged; IsRejected: Boolean);
 begin
   if IsRejected then
@@ -148,6 +159,7 @@ begin
   ResumeNext(Target);
 end;
 
+{ at return(value), which waits for the value too }
 procedure ContinueReturn(Target, Value: TTagged; IsRejected: Boolean);
 begin
   if IsRejected then
@@ -156,6 +168,7 @@ begin
     ResumeAfterAwait(Target, Value, kResumeReturn);
 end;
 
+{ the same with a generator that is over }
 procedure ContinueReturnClosed(Target, Value: TTagged; IsRejected: Boolean);
 begin
   SetAwaiting(Target, False);
@@ -166,6 +179,7 @@ begin
   ResumeNext(Target);
 end;
 
+{ return(value) was asked for }
 procedure ReturnFromGenerator(G, Value: TTagged);
 var
   IsClosed: Boolean;
@@ -181,6 +195,7 @@ var
 begin
   IsClosed := Generator(G).Continuation = Smi(kGeneratorClosed);
   SetAwaiting(G, True);
+  { even the waiting can fail, if a getter throws }
   if TryRun(Run) then
     Exit;
   if IsTerminating then
@@ -191,17 +206,20 @@ begin
     ResumeAfterAwait(G, CaughtException, kResumeThrow);
 end;
 
+{ goes on until it waits or nobody wants anything }
 procedure ResumeNext(G: TTagged);
 var
   R: PRequest;
   Mode: LongInt;
 begin
+  { many requests can be answered one within the other }
   CheckStack;
   repeat
     if (Generator(G).IsAwaiting <> 0) or (Generator(G).PromiseOrQueue = UndefinedValue) then
       Exit;
     R := At(Generator(G).PromiseOrQueue);
     Mode := SmiValue(R.Mode);
+    { one that has not begun yet need not run for return and throw }
     if (Mode <> kResumeNext) and (Generator(G).Continuation = 0) then
       Generator(G).Continuation := Smi(kGeneratorClosed);
     if Mode = kResumeReturn then
@@ -211,6 +229,7 @@ begin
     end;
     if Generator(G).Continuation <> Smi(kGeneratorClosed) then
       ResumeGenerator(G, R.Value, Mode)
+    { it is over, so an error only comes back }
     else if Mode = kResumeThrow then
       RejectRequest(G, R.Value)
     else
@@ -218,6 +237,7 @@ begin
   until False;
 end;
 
+{ next, return and throw differ only in what they ask for }
 function AddRequest(const A: TArguments; Method: PAnsiChar; Mode: LongInt): TTagged;
 var
   Request, Last: TTagged;
@@ -225,6 +245,7 @@ var
 begin
   Result := NewPromise;
   if not HasType(A.Receiver, TInstanceType.JS_ASYNC_GENERATOR_OBJECT) then
+  { unlike in other methods this gives a promise that fails }
   begin
     RejectPromise(Result, NewError(TErrorKind.kTypeError, TMessageTemplate.kIncompatibleMethodReceiver,
       AsciiString(Method), A.Receiver));
@@ -236,6 +257,7 @@ begin
   R.Mode := Smi(Mode);
   R.Value := A[0];
   R.Promise := Result;
+  { behind the last one }
   Last := Generator(A.Receiver).PromiseOrQueue;
   if Last = UndefinedValue then
     Generator(A.Receiver).PromiseOrQueue := Request
@@ -245,6 +267,7 @@ begin
       Last := PRequest(At(Last)).Next;
     PRequest(At(Last)).Next := Request;
   end;
+  { if it runs now it will find the request itself }
   if Generator(A.Receiver).Continuation <> Smi(kGeneratorExecuting) then
     ResumeNext(A.Receiver);
 end;
@@ -264,6 +287,7 @@ begin
   Result := AddRequest(A, '[AsyncGenerator].prototype.throw', kResumeThrow);
 end;
 
+{ these are called by the bytecode }
 function AsyncGeneratorAwait(Args: PTagged; Count: LongInt): TTagged;
 begin
   Await(Args[1], GeneratorReaction, Args[0]);
@@ -292,6 +316,7 @@ end;
 
 { --- iterators that are not asynchronous where one that is was wanted --- }
 
+{ its next gives promises }
 function NewAsyncFromSyncIterator(const R: TIteratorRecord): TTagged;
 begin
   Result := NewJSObjectFromMap(Native(TNativeSlot.sAsyncFromSyncIteratorMap));
@@ -299,6 +324,7 @@ begin
   PAsyncFromSyncIterator(At(Result)).Next := R.Next;
 end;
 
+{ for await over an array, for example }
 function CreateAsyncFromSyncIterator(Args: PTagged; Count: LongInt): TTagged;
 begin
   if not IsReceiver(Args[0]) then
@@ -322,6 +348,7 @@ begin
   if not IsRejected then
     ResolvePromise(List.Items[0], NewIteratorResult(Value, List.Items[1] = TrueValue))
   else
+  { the iterator would not learn of it otherwise }
   begin
     if List.Items[2] <> UndefinedValue then
       TryRun(Close);
@@ -332,6 +359,7 @@ end;
 type
   TSyncMethod = (kNext, kReturn, kThrow);
 
+{ next, return or throw of the iterator behind it }
 function CallSyncMethod(const A: TArguments; Method: TSyncMethod): TTagged;
 var
   I: PAsyncFromSyncIterator;
@@ -350,6 +378,7 @@ var
     end;
     if F = UndefinedValue then
       case Method of
+        { an iterator may lack these two }
         TSyncMethod.kReturn:
           begin
             ResolvePromise(Promise, NewIteratorResult(A[0], True));
@@ -369,11 +398,13 @@ var
       ThrowTypeError(TMessageTemplate.kIteratorResultNotAnObject, Answer);
     IsDone := ToBoolean_(ToBoolean(GetProperty(Answer, Str[sDone])));
     Value := GetProperty(Answer, Str[sValue]);
+    { only then is there something left to close }
     Closes := (IsDone = FalseValue) and (Method <> TSyncMethod.kReturn);
     Value := PromiseResolve(Native(TNativeSlot.sPromiseFunction), Value);
     ToClose := UndefinedValue;
     if Closes then
       ToClose := I.Iterator;
+    { from here on it is done above }
     Closes := False;
     PerformPromiseThen(Value, Smi(UnwrapReaction), Smi(UnwrapReaction), NewArrayOf([Promise, IsDone, ToClose]));
   end;
@@ -397,6 +428,7 @@ begin
     RejectPromise(Promise, CaughtException);
   end;
   Result := Promise;
+{ whatever went wrong is in the promise }
 end;
 
 function AsyncFromSyncNext(const A: TArguments): TTagged;
@@ -416,6 +448,7 @@ end;
 
 { --- [Symbol.asyncDispose] of iterators --- }
 
+{ calls return and waits for it, but its answer does not matter }
 procedure ContinueDispose(Target, Value: TTagged; IsRejected: Boolean);
 begin
   if IsRejected then
@@ -452,6 +485,7 @@ end;
 
 { --- Array.fromAsync --- }
 
+{ the work has to stop at each await, so all that is needed is kept in an object }
 type
   { what it waits for }
   TFromAsyncStep = (kNextResult, kElement, kMapped, kClosed);
@@ -471,8 +505,10 @@ type
   end;
 
 const
+  { all fields but the map and the count }
   kFromAsyncSize = 11;
 
+{ comes back to ContinueFromAsync with the value }
 procedure WaitFor(S: TTagged; Value: TTagged; Step: TFromAsyncStep);
 begin
   PFromAsync(At(S)).Step := Smi(Ord(Step));
@@ -484,6 +520,7 @@ procedure RunFromAsync(S: TTagged; Run: TNestedProcedure; var Closes: Boolean);
 var
   F: PFromAsync;
 
+  { the error waits until the iterator is closed }
   procedure Close;
   var
     Method: TTagged;
@@ -518,17 +555,20 @@ begin
   else if NumberValue(F.Index) < NumberValue(F.Length) then
     WaitFor(S, GetProperty(F.Source, KeyOfNumber(NumberValue(F.Index)), F.Source), TFromAsyncStep.kElement)
   else
+  { this was the last one }
   begin
     PutProperty(F.Target, KeyOfName(Str[sLength]), F.Length);
     ResolvePromise(F.Promise, F.Target);
   end;
 end;
 
+{ a value is there, and Step says which }
 procedure ContinueFromAsync(S, Value: TTagged; IsRejected: Boolean);
 var
   F: PFromAsync;
   Closes: Boolean;
 
+  { the element is ready }
   procedure Store(V: TTagged);
   begin
     CreateDataProperty(F.Target, KeyOfNumber(NumberValue(F.Index)), V, TShouldThrow.kThrowOnError);
@@ -537,8 +577,10 @@ var
     GoOn(S);
   end;
 
+  { the element is there, but the function may have to change it }
   procedure Take(V: TTagged);
   begin
+    { from here on an error is not the fault of the iterator }
     Closes := True;
     if F.Mapper = UndefinedValue then
       Store(V)
@@ -582,6 +624,7 @@ begin
   RunFromAsync(S, Run, Closes);
 end;
 
+{ the method by which it can be gone through, or undefined }
 function MethodOfItems(V, Symbol: TTagged; Template: TMessageTemplate): TTagged;
 begin
   Result := GetV(V, KeyOfName(Symbol));
@@ -597,6 +640,7 @@ var
   F: PFromAsync;
   Closes: Boolean;
 
+  { all errors go into the promise, also those at the start }
   procedure Run;
   var
     Method: TTagged;
@@ -605,6 +649,7 @@ var
   begin
     if (A[1] <> UndefinedValue) and not IsCallable(A[1]) then
       ThrowTypeError(TMessageTemplate.kCalledNonCallable, A[1]);
+    { one that is made to be waited for is preferred }
     Method := MethodOfItems(A[0], Sym[yAsyncIterator],
       TMessageTemplate.kFirstArgumentAsyncIteratorSymbolNonCallable);
     IsAsync := Method <> UndefinedValue;
@@ -623,6 +668,7 @@ var
       F.Iterator := R.Iterator;
       F.Next := R.Next;
     end
+    { it only has a length and elements }
     else
     begin
       F.Source := ToObject(A[0]);
@@ -657,6 +703,7 @@ begin
     Result := PRequest(At(Result)).Promise;
 end;
 
+{ these are the reactions of functions, not of other promises }
 function IsWaitingGenerator(Handler: TTagged): Boolean;
 begin
   Result := IsSmi(Handler) and ((SmiValue(Handler) = FunctionReaction) or (SmiValue(Handler) = GeneratorReaction) or
@@ -695,6 +742,7 @@ begin
     Result := V;
 end;
 
+{ the next one further out: who waits for this promise? }
 function NextSite(var Promise: TTagged; out Function_, Receiver: TTagged; out Offset, Flags: LongInt): Boolean;
 var
   Reaction: PPromiseReaction;
@@ -707,10 +755,12 @@ begin
   if Promise = 0 then
     Promise := PromiseOfTask;
   Result := False;
+  { only if exactly one waits, it is clear who }
   if not IsPromise(Promise) or (PromiseState(Promise) <> TPromiseState.kPending) or
     (PromiseResult(Promise) = UndefinedValue) then
     Exit;
   Reaction := At(PromiseResult(Promise));
+  { there are several }
   if Reaction.Next <> UndefinedValue then
     Exit;
   Result := True;
@@ -722,6 +772,7 @@ begin
     Offset := SmiValue(Generator(G).Input);
     Promise := PromiseOfGenerator(G);
   end
+  { Promise.all and the like }
   else if FindCombinator(Reaction.FulfillHandler, Function_, Other, Offset) or
     FindCombinator(Reaction.RejectHandler, Function_, Other, Offset) then
   begin
@@ -729,6 +780,7 @@ begin
     Flags := kSiteIsCombinator;
     Promise := InnerPromise(Other);
   end
+  { it is handed on to another promise without a function that could be shown }
   else
   begin
     Function_ := 0;
@@ -742,6 +794,7 @@ procedure InstallAsync;
 var
   P, F: TTagged;
 begin
+  { the numbers are the same for all pages, so this is done once }
   if YieldReaction = 0 then
   begin
     NextAsyncSite := NextSite;

@@ -65,6 +65,7 @@ begin
   HasNodes := False;
 end;
 
+{ the first character says what comes }
 function TokenOf(C: LongWord): TJsonToken;
 begin
   case C of
@@ -85,6 +86,7 @@ begin
   end;
 end;
 
+{ only looks, and moves nothing }
 function TJsonParser.TokenAt(Index: LongInt): TJsonToken;
 begin
   if Index >= Text.Length then
@@ -93,6 +95,7 @@ begin
     Result := TokenOf(CharAt(Text, Index));
 end;
 
+{ passes over spaces }
 procedure TJsonParser.NextToken;
 begin
   repeat
@@ -103,6 +106,7 @@ begin
   until False;
 end;
 
+{ takes it if it is there }
 function TJsonParser.Accept(Token: TJsonToken): Boolean;
 begin
   NextToken;
@@ -119,6 +123,7 @@ begin
   Inc(Position);
 end;
 
+{ the error points at the place in the text }
 procedure ThrowAt(const P: TJsonParser; Template: TMessageTemplate; A, B, C: TTagged);
 begin
   ThrowSyntaxErrorAt(NewScript(P.Source, UndefinedValue, 0), P.Position, P.Position + 1, Template, A, B, C);
@@ -129,12 +134,14 @@ var
   I, Line, LineStart: LongInt;
   C: LongWord;
 begin
+  { the message has the line and the column too }
   Line := 1;
   LineStart := 0;
   I := 0;
   while I < Position do
   begin
     C := CharAt(Text, I);
+    { these two together end one line }
     if (C = 13) and (I < Position - 1) and (CharAt(Text, I + 1) = 10) then
       Inc(I);
     if (C = 13) or (C = 10) then
@@ -160,11 +167,13 @@ begin
     TJsonToken.kNumber: FailWith(TMessageTemplate.kJsonParseUnexpectedTokenNumber);
     TJsonToken.kString: FailWith(TMessageTemplate.kJsonParseUnexpectedTokenString);
   end;
+  { somebody has forgotten to make text of an object, which has a message of its own }
   if StringEquals(Source, Str[sObjectObject]) or StringEquals(Source, Str[sUndefined]) or
     StringEquals(Source, Str[sInfinity]) or StringEquals(Source, Str[sNaN]) then
     ThrowAt(Self, TMessageTemplate.kJsonParseShortString, Source, 0, 0);
   C := StringFromCharCode(CharAt(Text, Position));
   Count := Text.Length;
+  { a short text is shown whole }
   if Count < 2 * kContext + 1 then
     ThrowAt(Self, TMessageTemplate.kJsonParseUnexpectedTokenShortString, C, Source, 0)
   else if Position < kContext then
@@ -221,11 +230,13 @@ begin
     if C = Ord('"') then
     begin
       Inc(Position);
+      { the usual case: a piece of the source as it is }
       if not HasEscapes then
         Exit(SubString(Source, Start, Position - 1));
       B.AddChars(Text, Start, Position - 1);
       Exit(B.Finish);
     end;
+    { line breaks and the like need a backslash }
     if C < 32 then
       FailWith(TMessageTemplate.kJsonParseBadControlCharacter);
     if C <> Ord('\') then
@@ -233,6 +244,7 @@ begin
       Inc(Position);
       Continue;
     end;
+    { from here on the text has to be put together }
     if not HasEscapes then
       B.Init;
     HasEscapes := True;
@@ -266,6 +278,7 @@ begin
       FailWith(TMessageTemplate.kJsonParseBadEscapedCharacter);
       Value := 0;
     end;
+    { half a character is allowed here }
     B.AddChar(Value);
     Inc(Position);
     Start := Position;
@@ -296,6 +309,7 @@ begin
   if IsAt('0') then
   begin
     Inc(Position);
+    { 01 is not JSON }
     if IsDigit then
       FailAtToken(TJsonToken.kNumber);
   end
@@ -305,11 +319,13 @@ begin
       FailWith(TMessageTemplate.kJsonParseNoNumberAfterMinusSign);
     while IsDigit do
     begin
+      { more is not needed, as large numbers do not take the short way }
       if Value < 100000000 then
         Value := Value * 10 + LongInt(CharAt(Text, Position)) - Ord('0');
       Inc(Position);
     end;
   end;
+  { a whole number that is small. This is by far the most frequent case }
   if not IsAt('.') and not IsAt('e') and not IsAt('E') and (Position - Start <= 9) and
     ((Value <> 0) or not IsNegative) then
   begin
@@ -335,6 +351,7 @@ begin
     while IsDigit do
       Inc(Position);
   end;
+  { all others are made out of their text }
   Result := NewNumber(StringToNumber(SubString(Source, Start, Position)));
 end;
 
@@ -355,6 +372,7 @@ begin
   Result := NewArray([]);
   if HasNodes then
     Node := NewArray([]);
+  { behind the bracket }
   Inc(Position);
   if Accept(TJsonToken.kRightBracket) then
     Exit;
@@ -380,6 +398,7 @@ begin
   Inc(Position);
   if Accept(TJsonToken.kRightBrace) then
     Exit;
+  { a brace may only come right behind the first one. After a comma there has to be a name }
   Template := TMessageTemplate.kJsonParseExpectedPropNameOrRBrace;
   repeat
     Expect(TJsonToken.kString, Template);
@@ -387,6 +406,7 @@ begin
     Key := ToPropertyKey(ScanString);
     Expect(TJsonToken.kColon, TMessageTemplate.kJsonParseExpectedColonAfterPropertyName);
     Value := ParseValue(ValueNode);
+    { a name that comes twice has the last value }
     CreateDataProperty(Result, Key, Value, TShouldThrow.kDontThrow);
     if HasNodes then
       CreateDataProperty(Node, Key, NewPair(ValueNode, Value), TShouldThrow.kDontThrow);
@@ -398,6 +418,7 @@ function TJsonParser.ParseValue(out Node: TTagged): TTagged;
 var
   Start: LongInt;
 begin
+  { arrays within arrays could go on without end }
   CheckStack;
   NextToken;
   Start := Position;
@@ -443,6 +464,7 @@ begin
   Expect(TJsonToken.kEnd, TMessageTemplate.kJsonParseUnexpectedNonWhiteSpaceCharacter);
 end;
 
+{ a text that is given out as it is may only be one simple value }
 procedure TJsonParser.CheckRaw;
 var
   Node: TTagged;
@@ -500,11 +522,13 @@ begin
   CheckStack;
   Value := GetProperty(Holder, Key, Holder);
   Node := 0;
+  { only if it is still what was read. The function may have changed it before its turn came }
   if (Pair <> 0) and SameValue(FixedArray(Pair).Items[1], Value) then
     Node := FixedArray(Pair).Items[0];
   if IsReceiver(Value) then
     if IsArray(Value) then
     begin
+      { those within come first }
       Length := LengthOfArrayLike(Value);
       I := 0;
       while I < Length do
@@ -519,6 +543,7 @@ begin
       for J := 0 to FixedArray(Keys).Length - 1 do
         Visit(ToPropertyKey(FixedArray(Keys).Items[J]));
     end;
+  { the function also gets the text from which a simple value was made }
   Context := NewPlainObject;
   if (Node <> 0) and IsString(Node) then
     CreateDataProperty(Context, KeyOfName(Str[sSource]), Node, TShouldThrow.kDontThrow);
@@ -536,6 +561,7 @@ begin
   Result := P.ParseWhole(Node);
   if not P.HasNodes then
     Exit;
+  { the outermost value is in an object too, under an empty name }
   Holder := NewPlainObject;
   CreateDataProperty(Holder, KeyOfName(EmptyString), Result, TShouldThrow.kDontThrow);
   Result := Internalize(Holder, KeyOfName(EmptyString), A[1], NewPair(Node, Result));
@@ -585,6 +611,7 @@ begin
   SetGap(Space);
 end;
 
+{ the names that are wanted, each of them once }
 procedure TJsonWriter.SetKeys(List: TTagged);
 var
   Seen, V: TTagged;
@@ -599,6 +626,7 @@ begin
   begin
     V := GetProperty(List, KeyOfNumber(I), List);
     I := I + 1;
+    { objects around numbers and texts count like these }
     if IsNumber(V) or HasType(V, TInstanceType.JS_PRIMITIVE_WRAPPER) and
       (IsString(PJSPrimitiveWrapper(At(V)).Value) or IsNumber(PJSPrimitiveWrapper(At(V)).Value)) then
       V := ToString(V)
@@ -612,6 +640,7 @@ begin
   end;
 end;
 
+{ what each level is moved in by. A number means so many spaces }
 procedure TJsonWriter.SetGap(Space: TTagged);
 const
   kMaximum = 10;
@@ -648,6 +677,7 @@ begin
   end;
 end;
 
+{ without a gap all is on one line }
 procedure TJsonWriter.NewLine;
 var
   I: LongInt;
@@ -675,16 +705,19 @@ begin
   while I < T.Length do
   begin
     C := CharAt(T, I);
+    { written as it is }
     if (C >= 32) and (C <> Ord('"')) and (C <> Ord('\')) and ((C < $D800) or (C > $DFFF)) then
     begin
       Inc(I);
       Continue;
     end;
+    { two halves that belong together }
     if (C >= $D800) and (C <= $DBFF) and (I + 1 < T.Length) and (CharAt(T, I + 1) shr 10 = $DC00 shr 10) then
     begin
       Inc(I, 2);
       Continue;
     end;
+    { all up to here at once }
     Text.AddChars(T, Start, I);
     Inc(I);
     Start := I;
@@ -701,6 +734,7 @@ begin
       Escape := 'u';
     end;
     Text.AddChar(Ord(Escape));
+    { half a character alone gets written as a number, so that the text is always right }
     if Escape = 'u' then
     begin
       Text.AddChar(Ord(kHex[C shr 12]));
@@ -713,6 +747,7 @@ begin
   Text.AddChar(Ord('"'));
 end;
 
+{ a name for the message, found without running anything of the script }
 function ConstructorName(V: TTagged): TTagged;
 var
   F: TTagged;
@@ -733,6 +768,7 @@ begin
   Result := AsciiString('Object');
 end;
 
+{ an object within itself would never come to an end }
 procedure TJsonWriter.CheckCircle(Key, Value: TTagged);
 var
   First: PLevel;
@@ -762,6 +798,7 @@ var
     J: LongInt;
   begin
     L := Innermost;
+    { the levels are linked from the inside to the outside }
     for J := 1 to Count - 1 - Index do
       L := L.Previous;
     B.AddAscii(#10'    |     ');
@@ -820,6 +857,7 @@ begin
   Level.Value := V;
   Innermost := @Level;
   Count := LengthOfArrayLike(V);
+  { it could not be written into one text }
   if Count > High(LongInt) then
     ThrowRangeError(TMessageTemplate.kInvalidStringLength);
   Length := Trunc(Count);
@@ -831,6 +869,7 @@ begin
     if I > 0 then
       Text.AddChar(Ord(','));
     NewLine;
+    { what has no JSON leaves a gap, but its place is kept }
     if not Write(GetElement(V, I), NumberFromUInt32(I), False, False) then
       Text.AddAscii('null');
     Inc(I);
@@ -858,6 +897,7 @@ begin
   Text.AddChar(Ord('{'));
   Inc(Depth);
   IsFirst := True;
+  { only those that were asked for, in that order }
   if Keys <> 0 then
   begin
     Count := ArrayLength(Keys);
@@ -872,6 +912,7 @@ begin
   for I := 0 to Count - 1 do
   begin
     Name := Items[I];
+    { numbers are kept as such in the list }
     if IsNumber(Name) then
       Name := NumberToString(Name);
     if Write(GetProperty(V, ToPropertyKey(Name), V), Name, True, IsFirst) then
@@ -888,6 +929,7 @@ function TJsonWriter.Write(Value, Key: TTagged; IsProperty, IsFirst: Boolean): B
 var
   F, Holder, Initial: TTagged;
 
+  { only when it is certain that there is a value }
   procedure WriteKey;
   begin
     if not IsProperty then
@@ -910,12 +952,14 @@ var
 begin
   CheckStack;
   Initial := Value;
+  { the object can say itself what is to be written }
   if IsReceiver(Value) or IsBigInt(Value) then
   begin
     F := GetV(Value, KeyOfName(Str[sToJSON]));
     if IsCallable(F) then
       Value := Call(F, Value, ToString(Key));
   end;
+  { then the function has its turn }
   if Replacer <> 0 then
   begin
     if Innermost <> nil then
@@ -928,6 +972,7 @@ begin
     Value := Call(Replacer, Holder, ToString(Key), Value);
   end;
 
+  { out of the object around it }
   if HasType(Value, TInstanceType.JS_PRIMITIVE_WRAPPER) then
   begin
     F := PJSPrimitiveWrapper(At(Value)).Value;
@@ -944,6 +989,7 @@ begin
     if IsFinite(NumberValue(Value)) then
       WriteText(NumberToString(Value))
     else
+      { JSON does not know NaN and Infinity }
       WriteText(Str[sNull]);
   end
   else if IsString(Value) then
@@ -955,6 +1001,7 @@ begin
     WriteText(POddball(At(Value)).ToString)
   else if IsBigInt(Value) then
     ThrowTypeError(TMessageTemplate.kBigIntSerializeJSON)
+  { undefined, functions and symbols }
   else if not IsReceiver(Value) or IsCallable(Value) then
     Result := False
   else if TypeOf(Value) = TInstanceType.JS_RAW_JSON then
@@ -997,6 +1044,7 @@ begin
   P.CheckRaw;
   Result := NewJSObjectFromMap(Native(TNativeSlot.sRawJSONMap));
   CreateDataProperty(Result, KeyOfName(Str[sRawJSON]), Text, TShouldThrow.kDontThrow);
+  { frozen, so that nobody can put anything there that is not JSON }
   SetIntegrityLevel(Result, TIntegrityLevel.kFrozen, TShouldThrow.kThrowOnError);
 end;
 

@@ -16,17 +16,21 @@ uses
   v8.objects, v8.builtins, v8.call_site_info, v8.contexts, v8.dictionary, v8.install, v8.isolate, v8.js_objects,
   v8.message_template, v8.messages, v8.roots, v8.sha_256, v8.string_;
 
+{ the place in the stack that the object is about }
 procedure GetSite(const A: TArguments; Method: PAnsiChar; out Site: TCallSiteInfo);
 var
   P: TOwnProperty;
 begin
+  { a proxy could have done something when it is asked }
   if not IsReceiver(A.Receiver) or (TypeOf(A.Receiver) = TInstanceType.JS_PROXY) then
     ThrowTypeError(TMessageTemplate.kIncompatibleMethodReceiver, AsciiString(Method), A.Receiver);
+  { the key is a symbol that no script has }
   if not GetOwn(A.Receiver, KeyOfName(Sym[yCallSiteInfo]), P) then
     ThrowTypeError(TMessageTemplate.kCallSiteMethod, AsciiString(Method));
   Site.Init(@FixedArray(P.Value).Items[0]);
 end;
 
+{ lines and columns begin with 1 }
 function PositiveNumberOrNull(Value: LongInt): TTagged;
 begin
   if Value > 0 then
@@ -55,6 +59,7 @@ begin
   Result := PositiveNumberOrNull(Line);
 end;
 
+{ where the function around that place begins }
 function GetEnclosingColumnNumber(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
@@ -94,6 +99,7 @@ end;
 function GetFunction(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
+{ code in strict mode does not give its function away }
 begin
   GetSite(A, 'getFunction', Site);
   if Site.IsStrict or (TSharedFlag.kIsToplevel in Shared(JSFunction(Site.Function_).Shared).Flags) then
@@ -131,6 +137,7 @@ var
   Site: TCallSiteInfo;
 begin
   GetSite(A, 'getPromiseIndex', Site);
+  { which one of Promise.all it is, for example }
   if Site.IsCombinator then
     Result := Smi(Site.Offset)
   else
@@ -153,6 +160,7 @@ begin
   GetSite(A, 'getScriptHash', Site);
   if Site.Script = NullValue then
     Exit(EmptyString);
+  { a page may allow scripts by this number, so it has to be the same one that the page counts out }
   C := Chars(PScript(At(Site.Script)).Source);
   Sum.Init;
   I := 0;
@@ -160,6 +168,7 @@ begin
   begin
     Code := CharAt(C, I);
     Inc(I);
+    { two halves that make one character }
     if (Code and $FC00 = $D800) and (I < C.Length) then
     begin
       Next := CharAt(C, I);
@@ -173,6 +182,7 @@ begin
       Sum.Update(Code)
     else
     begin
+      { half a character cannot be written as UTF-8 }
       if Code and $FFFFF800 = $D800 then
         Code := $FFFD;
       if Code < $800 then
@@ -214,6 +224,7 @@ var
   Site: TCallSiteInfo;
 begin
   GetSite(A, 'getThis', Site);
+  { like the function, it is kept from others in strict mode }
   if Site.IsStrict then
     Result := UndefinedValue
   else
@@ -285,6 +296,7 @@ begin
   Result := Site.AsText;
 end;
 
+{ a script cannot make such objects by itself }
 function UnsupportedThrower(const A: TArguments): TTagged;
 begin
   ThrowError(TErrorKind.kError, TMessageTemplate.kUnsupported);

@@ -47,12 +47,14 @@ var
 begin
   Value := EmptyString;
   if A.Count > 0 then
+    { a symbol is only made text if somebody asks for it like this }
     if not A.IsConstructCall and IsSymbol(A[0]) then
       Exit(NoSideEffectsToString(A[0]))
     else
       Value := ToString(A[0]);
   if not A.IsConstructCall then
     Exit(Value);
+  { with new it is an object around the text }
   Result := NewObjectFromConstructor(A.Callee, A.NewTarget);
   PJSPrimitiveWrapper(At(Result)).Value := Value;
 end;
@@ -63,6 +65,7 @@ var
   I: LongInt;
 begin
   if A.Count = 1 then
+    { the usual case. Only 16 bits count }
     Exit(StringFromCharCode(ToInt32(A[0]) and $FFFF));
   B.Init(A.Count);
   for I := 0 to A.Count - 1 do
@@ -87,6 +90,7 @@ begin
   Result := B.Finish;
 end;
 
+{ the text as it is in the source, with values between the parts }
 function StringRaw(const A: TArguments): TTagged;
 var
   Raw: TTagged;
@@ -119,6 +123,7 @@ begin
   Index := ToInteger(A[0]);
   if Index < 0 then
     Index := Index + StringLength(S);
+  { undefined and not an empty text }
   if (Index < 0) or (Index >= StringLength(S)) then
     Exit(UndefinedValue);
   Result := StringFromCharCode(CharCodeAt(S, Trunc(Index)));
@@ -144,6 +149,7 @@ begin
   S := ThisToString(A.Receiver, 'String.prototype.charCodeAt');
   Index := ToInteger(A[0]);
   if (Index < 0) or (Index >= StringLength(S)) then
+    { here it is NaN }
     Exit(NaNValue);
   Result := Smi(CharCodeAt(S, Trunc(Index)));
 end;
@@ -161,6 +167,7 @@ begin
 end;
 
 function StringSlice(const A: TArguments): TTagged;
+{ numbers below 0 count from the end }
 var
   S: TTagged;
   First, Last: Double;
@@ -173,6 +180,7 @@ begin
   Result := SubString(S, Trunc(First), Trunc(Last));
 end;
 
+{ the second one is a length here, and not an end }
 function StringSubstr(const A: TArguments): TTagged;
 var
   S: TTagged;
@@ -216,6 +224,7 @@ begin
   if First <= Last then
     Result := SubString(S, First, Last)
   else
+    { turned round if they are the wrong way }
     Result := SubString(S, Last, First);
 end;
 
@@ -259,6 +268,7 @@ var
 begin
   if not IsReceiver(V) then
     Exit(False);
+  { an object may say that it is one, or that it is not }
   M := GetProperty(V, Sym[yMatch]);
   if M <> UndefinedValue then
     Exit(ToBoolean(M));
@@ -268,6 +278,7 @@ end;
 { of includes, startsWith and endsWith }
 function SearchArgument(V: TTagged; Method: PAnsiChar): TTagged;
 begin
+  { it was most probably meant for another method }
   if IsRegExp(V) then
     ThrowTypeError(TMessageTemplate.kFirstArgumentNotRegExp, InternalizeAscii(Method));
   Result := ToString(V);
@@ -301,6 +312,7 @@ var
 begin
   S := ThisToString(A.Receiver, 'String.prototype.endsWith');
   Pattern := SearchArgument(A[0], 'String.prototype.endsWith');
+  { where it would have to begin }
   First := Clamp(A[1], StringLength(S), StringLength(S)) - StringLength(Pattern);
   Result := ToBoolean_((First >= 0) and CharsEqual(Chars(S), First, Chars(Pattern), 0, StringLength(Pattern)));
 end;
@@ -325,6 +337,7 @@ begin
   S := ThisToString(A.Receiver, 'String.prototype.lastIndexOf');
   Pattern := ToString(A[0]);
   Position := ToNumberValue(A[1]);
+  { it cannot begin behind this }
   First := StringLength(S) - StringLength(Pattern);
   if not IsNaN(Position) then
   begin
@@ -355,6 +368,7 @@ begin
   Result := EmptyString;
   while Count > 0 do
   begin
+    { by doubling, so that a long one takes few steps }
     if Odd(Count) then
       Result := Concat(Result, S);
     Count := Count shr 1;
@@ -374,11 +388,13 @@ begin
     ThrowRangeError(TMessageTemplate.kInvalidCountValue, A[0]);
   if (StringLength(S) = 0) or (Count = 0) then
     Exit(EmptyString);
+  { it is not begun if it cannot be finished }
   if Count * StringLength(S) > kMaxStringLength then
     ThrowRangeError(TMessageTemplate.kInvalidStringLength);
   Result := RepeatText(S, Trunc(Count));
 end;
 
+{ fills it up to a length }
 function Pad(const A: TArguments; AtStart: Boolean; Method: PAnsiChar): TTagged;
 var
   S, Fill: TTagged;
@@ -387,16 +403,19 @@ var
 begin
   S := ThisToString(A.Receiver, Method);
   Length := ToLength(A[0]);
+  { it is long enough already }
   if Length <= StringLength(S) then
     Exit(S);
   Fill := StringFromCharCode(32);
   if A[1] <> UndefinedValue then
     Fill := ToString(A[1]);
+  { there is nothing to fill it with }
   if StringLength(Fill) = 0 then
     Exit(S);
   if Length > kMaxStringLength then
     ThrowRangeError(TMessageTemplate.kInvalidStringLength);
   Count := Trunc(Length) - StringLength(S);
+  { as often as it fits, and then a part of it }
   Fill := Concat(RepeatText(Fill, Count div StringLength(Fill)), SubString(Fill, 0, Count mod StringLength(Fill)));
   if AtStart then
     Result := Concat(Fill, S)
@@ -419,6 +438,7 @@ var
   C: TChars;
 begin
   C := Chars(S);
+  { such a text has no halves }
   if C.IsOneByte then
     Exit(-1);
   Result := 0;
@@ -426,6 +446,7 @@ begin
   begin
     if Word(C.Two[Result]) and $F800 = $D800 then
     begin
+      { no second half behind it }
       if CodePointAt(C, Result) <= $FFFF then
         Exit;
       Inc(Result);
@@ -456,6 +477,7 @@ begin
   while I < C.Length do
   begin
     Code := CodePointAt(C, I);
+    { the sign for what cannot be shown }
     if Code and $FFFFF800 = $D800 then
       Code := $FFFD;
     B.AddCodePoint(Code);
@@ -485,6 +507,7 @@ var
   C: TChars;
   I: LongInt;
   P: PByte;
+  { the letters that change }
   First, Last: Byte;
 begin
   C := Chars(S);
@@ -496,18 +519,22 @@ begin
   if not C.IsOneByte then
     Exit(MapCase(S, '', IsUpper));
   I := 0;
+  { up to the first letter that changes }
   while (I < C.Length) and (C.One[I] < 128) and ((C.One[I] < First) or (C.One[I] > Last)) do
     Inc(I);
+  { none, so it stays the same text }
   if I = C.Length then
     Exit(S);
   while (I < C.Length) and (C.One[I] < 128) do
     Inc(I);
+  { it has others than ASCII, for which there are tables }
   if I < C.Length then
     Exit(MapCase(S, '', IsUpper));
   Result := AllocateOneByte(C.Length, P);
   C := Chars(S);
   for I := 0 to C.Length - 1 do
     if (C.One[I] >= First) and (C.One[I] <= Last) then
+      { upper and lower case differ in one bit }
       P[I] := C.One[I] xor 32
     else
       P[I] := C.One[I];
@@ -553,6 +580,7 @@ begin
   if not IsRight then
     ThrowRangeError(TMessageTemplate.kInvalidLanguageTag, Locales);
   Language := MapCaseAscii(Language, False);
+  { the languages with rules of their own }
   if (StringLength(Language) = 2) and (FindString(Chars(AsciiString('tr az lt el hy')), Chars(Language), 0) >= 0) then
     Result := MapCaseOfLanguage(S, Language, IsUpper)
   else
@@ -585,6 +613,7 @@ var
   Form: TNormalizer2;
 begin
   S := ThisToString(A.Receiver, 'String.prototype.normalize');
+  { the usual one, with letters and marks put together }
   Form := TNormalizer2.NFC;
   if A[0] <> UndefinedValue then
   begin
@@ -605,12 +634,14 @@ end;
 
 function CompareForPeople(A, B: TTagged): LongInt;
 var
+  { 0 letters, 1 marks, 2 upper or lower case }
   Level: LongInt;
 
   { 0 if it does not matter at this level }
   function Weight(C: WideChar): LongInt;
   begin
     Result := Ord(C);
+    { a mark only counts at its own level }
     if GetCombiningClass(Result) <> 0 then
     begin
       if Level <> 1 then
@@ -637,6 +668,7 @@ var
           if Ord(C) < 128 then
             Result := $10 + Ord(C)
           else
+            { behind all of ASCII }
             Result := $400 + Ord(CaseMapFold(SV(UnicodeString(C)))[1]);
         end;
       1: Result := 1;
@@ -649,12 +681,15 @@ var
   P, Q: UnicodeString;
   I, J, V, W: LongInt;
 begin
+  { marks stand on their own in this form }
   P := Normalize(TNormalizer2.NFD, SV(ToUnicodeString(A)));
   Q := Normalize(TNormalizer2.NFD, SV(ToUnicodeString(B)));
+  { a later level only decides if all before it are the same }
   for Level := 0 to 2 do
   begin
     I := 1;
     J := 1;
+    { from one that counts to the next on each side }
     repeat
       V := 0;
       while (V = 0) and (I <= Length(P)) do
@@ -672,6 +707,7 @@ begin
         Exit(-1);
       if V > W then
         Exit(1);
+    { both are at the end, without a difference }
     until V = 0;
   end;
   Result := 0;
@@ -709,6 +745,7 @@ var
 begin
   CheckReceiver(A, Method);
   F := MethodOf(A[0], Symbol);
+  { an expression does it itself }
   if F <> UndefinedValue then
     Exit(Call(F, A[0], A.Receiver));
   S := ToString(A.Receiver);
@@ -717,6 +754,7 @@ begin
     R := Construct(Native(TNativeSlot.sRegExpFunction), [Pattern])
   else
     R := Construct(Native(TNativeSlot.sRegExpFunction), [Pattern, Flags]);
+  { whatever exec was put there gets called }
   Result := Call(GetV(R, KeyOfName(Sym[Symbol])), R, S);
 end;
 
@@ -761,6 +799,7 @@ var
   Next, Value: TTagged;
   Code: LongWord;
 begin
+  { the groups that there are }
   Count := 0;
   if Captures <> 0 then
     Count := FixedArray(Captures).Length - 1;
@@ -774,12 +813,14 @@ begin
       Inc(I);
       Continue;
     end;
+    { all up to the $ is copied }
     B.AddPart(Template, Start, I);
     Start := I;
     Code := CharAt(C, I + 1);
     Inc(I, 2);
     case Code of
       Ord('$'):
+        { two of them give one }
         begin
           B.AddChar(Ord('$'));
           Start := I;
@@ -789,11 +830,13 @@ begin
           B.AddString(Matched);
           Start := I;
         end;
+      { all before the match }
       Ord('`'):
         begin
           B.AddPart(Text, 0, Position);
           Start := I;
         end;
+      { all behind it }
       Ord(''''):
         begin
           Stop := Position + StringLength(Matched);
@@ -804,6 +847,7 @@ begin
       Ord('0')..Ord('9'):
         begin
           Index := Code - Ord('0');
+          { two digits, if there are so many groups }
           if (I < C.Length) and (CharAt(C, I) >= Ord('0')) and (CharAt(C, I) <= Ord('9')) and
             (Index * 10 + LongInt(CharAt(C, I)) - Ord('0') <= Count) and
             (Index * 10 + LongInt(CharAt(C, I)) - Ord('0') > 0) then
@@ -819,6 +863,7 @@ begin
             Start := I;
           end
           else
+            { there is no such group, so it stays as it is written }
             Dec(I);
         end;
       Ord('<'):
@@ -828,6 +873,7 @@ begin
           Stop := FindString(C, Chars(Next), I);
           if Stop >= 0 then
           begin
+            { a name. A getter may be called for it }
             Value := GetProperty(NamedCaptures, ToPropertyKey(SubString(Template, I, Stop)), NamedCaptures);
             if Value <> UndefinedValue then
               B.AddString(ToString(Value));
@@ -838,6 +884,7 @@ begin
           end;
         end;
     else
+      { it means nothing, so it is copied with the rest }
       Dec(I);
     end;
   end;
@@ -857,6 +904,7 @@ begin
   F := MethodOf(A[0], yReplace);
   if F <> UndefinedValue then
   begin
+    { the short way for a common expression }
     if not IsAll and (F = Native(TNativeSlot.sRegExpReplace)) and IsString(A.Receiver) and
       HasType(A[0], TInstanceType.JS_REG_EXP) and ReplaceQuickly(A[0], A.Receiver, A[1], Result) then
       Exit;
@@ -869,6 +917,7 @@ begin
   if not IsFunction then
     Replacement := ToString(Replacement);
   Step := StringLength(Pattern);
+  { an empty one is found at each place, also at the end }
   if Step = 0 then
     Step := 1;
   B.Init;
@@ -890,6 +939,7 @@ begin
     Stop := Position + StringLength(Pattern);
     if not IsAll or (Position + Step > StringLength(S)) then
       Break;
+    { behind the last one }
     Position := FindString(Chars(S), Chars(Pattern), Position + Step);
   end;
   if not WasFound then
@@ -916,6 +966,7 @@ var
   Position, Start, I: LongInt;
 begin
   CheckReceiver(A, 'String.prototype.split');
+  { an expression does it itself }
   F := MethodOf(A[0], ySplit);
   if F <> UndefinedValue then
     Exit(Call(F, A[0], A.Receiver, A[1]));
@@ -927,11 +978,13 @@ begin
   Result := NewArray([]);
   if Limit = 0 then
     Exit;
+  { without a separator all is one part }
   if A[0] = UndefinedValue then
   begin
     ArrayPush(Result, S);
     Exit;
   end;
+  { between all characters, and also between two halves of one }
   if StringLength(Separator) = 0 then
   begin
     for I := 0 to StringLength(S) - 1 do
@@ -986,6 +1039,7 @@ begin
     B.AddAscii('="');
     C := Chars(Value);
     for I := 0 to C.Length - 1 do
+      { it would end the attribute }
       if CharAt(C, I) = Ord('"') then
         B.AddAscii('&quot;')
       else
@@ -1108,6 +1162,7 @@ begin
   Index := SmiValue(O.Fields[1]);
   if Index >= StringLength(O.Fields[0]) then
     Exit(NewIteratorResult(UndefinedValue, True));
+  { both halves of a character come together }
   Code := CodePointAt(Chars(O.Fields[0]), Index);
   O.Fields[1] := Smi(Index + 1 + Ord(Code > $FFFF));
   Result := NewIteratorResult(StringFromCodePoint(Code), False);
@@ -1117,6 +1172,7 @@ procedure InstallString;
 var
   F, P: TTagged;
 
+  { length is no field but is asked for each time }
   function WithLength(Map: TTagged): TTagged;
   begin
     Result := MapWithProperty(Map, Str[sLength], True, kDontEnum or kDontDelete or kReadOnly,
@@ -1178,6 +1234,7 @@ begin
   InstallFunction(P, 'toWellFormed', StringToWellFormed, 0);
   InstallFunction(P, 'trim', StringTrim, 0);
   F := InstallFunction(P, 'trimStart', StringTrimStart, 0);
+  { the same function under its old name }
   InstallValue(P, 'trimLeft', F);
   F := InstallFunction(P, 'trimEnd', StringTrimEnd, 0);
   InstallValue(P, 'trimRight', F);

@@ -25,6 +25,7 @@ uses
 
 function ObjectConstructor(const A: TArguments): TTagged;
 begin
+  { a class that extends Object }
   if A.IsConstructCall and (A.NewTarget <> A.Callee) then
     Exit(NewObjectFromConstructor(A.Callee, A.NewTarget));
   if IsNullOrUndefined(A[0]) then
@@ -32,6 +33,7 @@ begin
   Result := ToObject(A[0]);
 end;
 
+{ later ones win over earlier ones }
 function ObjectAssign(const A: TArguments): TTagged;
 var
   I: LongInt;
@@ -79,6 +81,7 @@ function KeysAsArray(V: TTagged; Filter: TKeyFilters): TTagged;
 var
   Keys: TTagged;
 begin
+  { the elements of the result are the list itself }
   Keys := OwnPropertyKeys(ToObject(V), Filter);
   Result := NewArrayWithElements(Keys, FixedArray(Keys).Length);
 end;
@@ -98,6 +101,7 @@ begin
   Result := KeysAsArray(A[0], [TKeyFilter.kStrings, TKeyFilter.kEnumerable]);
 end;
 
+{ values, or pairs of a key and a value }
 function ValuesOrEntries(V: TTagged; IsEntries: Boolean): TTagged;
 var
   Keys, Key, Value: TTagged;
@@ -145,6 +149,7 @@ begin
   Result := ToBoolean_(SameValue(A[0], A[1]));
 end;
 
+{ what is no object cannot be extended anyway, so there is nothing to do }
 function ObjectPreventExtensions(const A: TArguments): TTagged;
 begin
   Result := A[0];
@@ -181,6 +186,7 @@ begin
   Result := ToBoolean_(not IsReceiver(A[0]) or TestIntegrityLevel(A[0], TIntegrityLevel.kFrozen));
 end;
 
+{ many properties at once }
 procedure DefineProperties(V, Properties: TTagged);
 var
   Keys, List: TTagged;
@@ -205,6 +211,7 @@ begin
     Items[1] := D.Value;
     Items[2] := D.Getter;
     Items[3] := D.Setter;
+    { yes, no or not said, in two bits each }
     Items[4] := Smi((D.IsWritable + 1) or (D.IsEnumerable + 1) shl 2 or (D.IsConfigurable + 1) shl 4);
     Inc(Count, 5);
   end;
@@ -259,6 +266,7 @@ begin
   Result := GetPrototypeOf(ToObject(A[0]));
 end;
 
+{ the prototype may be an object or null }
 function ObjectSetPrototypeOf(const A: TArguments): TTagged;
 begin
   Result := A[0];
@@ -270,6 +278,7 @@ begin
     SetPrototypeOf(Result, A[1], TShouldThrow.kThrowOnError);
 end;
 
+{ the other way round from entries }
 function ObjectFromEntries(const A: TArguments): TTagged;
 var
   V: TTagged;
@@ -307,12 +316,15 @@ var
     Key := Call(Callback, UndefinedValue, Value, NewNumber(Index));
     if not IsForMap then
       Key := KeyToValue(ToPropertyKey(Key))
+    { for a map 0 and -0 are one key, and so they are here }
     else if IsHeapNumber(Key) and IsMinusZero(NumberValue(Key)) then
       Key := Smi(0);
     Index := Index + 1;
     I := 0;
+    { one after the other, as there are seldom many }
     while (I < Count) and not SameValue(FixedArray(List).Items[I], Key) do
       Inc(I, 2);
+    { the first of its group }
     if I = Count then
     begin
       if Count = FixedArray(List).Length then
@@ -342,6 +354,7 @@ var
   I: LongInt;
 begin
   List := GroupBy(A[0], A[1], False);
+  { without a prototype, so that no key can be in the way }
   Result := NewObjectWithPrototype(NullValue);
   I := 0;
   while I < FixedArray(List).Length do
@@ -363,6 +376,7 @@ begin
   Result := ToBoolean_(HasOwnProperty(ToObject(A.Receiver), K));
 end;
 
+{ looks along the chain }
 function ProtoIsPrototypeOf(const A: TArguments): TTagged;
 var
   V, P: TTagged;
@@ -399,6 +413,7 @@ begin
     Exit(Str[sObjectUndefined]);
   if V = NullValue then
     Exit(Str[sObjectNull]);
+  { what is known by itself, unless the object has a tag }
   V := ToObject(V);
   if IsArray(V) then
     Known := sObjectArray
@@ -408,6 +423,7 @@ begin
       TInstanceType.JS_ERROR: Known := sObjectError;
       TInstanceType.JS_DATE: Known := sObjectDate;
       TInstanceType.JS_REG_EXP: Known := sObjectRegExp;
+      { an object around a simple value }
       TInstanceType.JS_PRIMITIVE_WRAPPER:
         begin
           Holder := PJSPrimitiveWrapper(At(V)).Value;
@@ -446,6 +462,7 @@ begin
   if IsNullOrUndefined(A.Receiver) then
     ThrowTypeError(TMessageTemplate.kCalledOnNullOrUndefined,
       InternalizeAscii('Object.prototype.toLocaleString'));
+  { the same as toString, unless the object has its own }
   Result := Call(GetV(A.Receiver, KeyOfName(Str[sToString])), A.Receiver);
 end;
 
@@ -454,6 +471,7 @@ begin
   Result := ToObject(A.Receiver);
 end;
 
+{ these are from old times, before defineProperty was there }
 function ProtoDefine(const A: TArguments; IsGetter: Boolean): TTagged;
 var
   V: TTagged;
@@ -497,6 +515,7 @@ begin
   V := ToObject(A.Receiver);
   K := ToPropertyKey(A[0]);
   Result := UndefinedValue;
+  { up the chain, until there is one }
   while V <> NullValue do
   begin
     if GetOwnPropertyDescriptor(V, K, D) then
@@ -535,6 +554,7 @@ begin
   if IsNullOrUndefined(A.Receiver) then
     ThrowTypeError(TMessageTemplate.kCalledOnNullOrUndefined,
       InternalizeAscii('set Object.prototype.__proto__'));
+  { anything else is ignored without a word }
   if not IsReceiver(A[0]) and (A[0] <> NullValue) or not IsReceiver(A.Receiver) then
     Exit;
   SetPrototypeOf(A.Receiver, A[0], TShouldThrow.kThrowOnError);

@@ -28,6 +28,7 @@ var
   I, ParametersEnd: LongInt;
   Source, NewTarget, Prototype, V: TTagged;
 begin
+  { puts the source together, and compiles it like any other }
   B.Init(64);
   B.AddChar(Ord('('));
   B.AddAscii(Token);
@@ -38,6 +39,7 @@ begin
       B.AddChar(Ord(','));
     B.AddString(ToString(A[I]));
   end;
+  { the line breaks end a comment that may stand in the parameters }
   B.AddChar(10);
   ParametersEnd := B.Count;
   B.AddAscii(') {'#10);
@@ -48,9 +50,11 @@ begin
   V := CompileEval(Source, 0, JSFunction(Native(TNativeSlot.sFunctionPrototype)).Shared,
     v8.compiler.TLanguageMode.kSloppy, 0,
     ParametersEnd);
+  { what was compiled gives back the function }
   Result := Call(NewFunction(V, CurrentNativeContext, 0), Native(TNativeSlot.sGlobalProxy));
   Include(Shared(JSFunction(Result).Shared).Flags, TSharedFlag.kNameShouldPrintAsAnonymous);
   NewTarget := A.NewTarget;
+  { usually that is all }
   if not A.IsConstructCall or (NewTarget = A.Callee) then
     Exit;
   { a class that extends Function }
@@ -78,6 +82,7 @@ begin
   Result := CreateDynamicFunction(A, 'async function*');
 end;
 
+{ what is before the dot is the function to call }
 function ProtoCall(const A: TArguments): TTagged;
 begin
   if A.Count > 1 then
@@ -86,6 +91,7 @@ begin
     Result := CallFunction(A.Receiver, A[0], nil, 0);
 end;
 
+{ like call, but with a list }
 function ProtoApply(const A: TArguments): TTagged;
 var
   List: TTagged;
@@ -94,10 +100,12 @@ begin
     ThrowTargetNonFunction('Function.prototype.apply', A.Receiver);
   if IsNullOrUndefined(A[1]) then
     Exit(CallFunction(A.Receiver, A[0], nil, 0));
+  { anything with a length will do }
   List := ListFromArrayLike(A[1]);
   Result := CallFunction(A.Receiver, A[0], @FixedArray(List).Items[0], FixedArray(List).Length);
 end;
 
+{ makes a function that already has what is before the dot, and maybe some arguments }
 function ProtoBind(const A: TArguments): TTagged;
 var
   Target, Name, Bound, Map: TTagged;
@@ -109,6 +117,7 @@ begin
   if not IsCallable(Target) then
     ThrowTypeError(TMessageTemplate.kFunctionBind);
   Map := Native(TNativeSlot.sBoundFunctionMap);
+  { with new it can only be used if the other one can }
   if IsConstructor(Target) then
     Map := Native(TNativeSlot.sBoundConstructorMap);
   Map := MapWithPrototype(Map, GetPrototypeOf(Target));
@@ -124,9 +133,11 @@ begin
   P.Target := Target;
   P.BoundThis := A[0];
   P.BoundArguments := Bound;
+  { length is how many arguments are still missing }
   Length := 0;
   if HasOwnProperty(Target, KeyOfName(Str[sLength])) then
   begin
+    { a script can have put anything there }
     Name := GetProperty(Target, Str[sLength]);
     if IsNumber(Name) then
     begin
@@ -136,6 +147,7 @@ begin
     end;
   end;
   AddProperty(Result, KeyOfName(Str[sLength]), NewNumber(Length), kDontEnum or kReadOnly);
+  { its name gets bound in front }
   Name := GetProperty(Target, Str[sName]);
   if not IsString(Name) then
     Name := EmptyString;
@@ -144,15 +156,18 @@ end;
 
 function ProtoToString(const A: TArguments): TTagged;
 begin
+  { the text just as it was written }
   if IsJSFunction(A.Receiver) then
     Exit(FunctionSource(A.Receiver));
   if not IsCallable(A.Receiver) then
     ThrowTypeError(TMessageTemplate.kNotGeneric, InternalizeAscii('Function.prototype.toString'), Str[sFunction]);
+  { the standard wants something that cannot be compiled }
   Result := InternalizeAscii('function () { [native code] }');
 end;
 
 { --- f.arguments and f.caller --- }
 
+{ these two are from old times, and new kinds of functions do not have them }
 procedure CheckLegacy(V: TTagged);
 var
   F: PSharedFunctionInfo;
@@ -188,6 +203,7 @@ begin
   CheckLegacy(A.Receiver);
   if not FindFrame(A.Receiver, Frame) then
     Exit(NullValue);
+  { the object is made anew each time, as nobody kept it }
   Result := NewJSObjectFromMap(Native(TNativeSlot.sSloppyArgumentsMap));
   JSObject(Result).Fields[0] := Smi(FrameArgumentCount(Frame.Base));
   JSObject(Result).Fields[1] := A.Receiver;
@@ -204,6 +220,7 @@ begin
   Result := NullValue;
   if not FindFrame(A.Receiver, Frame) then
     Exit;
+  { goes out until there is a function of the same page that has a name in the source }
   repeat
     Frame.Advance;
     if Frame.IsDone then
@@ -212,10 +229,12 @@ begin
     not (TSharedFlag.kIsToplevel in Shared(JSFunction(Frame.Function_).Shared).Flags) and
     (NativeContextOf(JSFunction(Frame.Function_).Context) = CurrentNativeContext);
   F := Shared(JSFunction(Frame.Function_).Shared);
+  { it is not told who called if that is in strict mode }
   if not (TSharedFlag.kIsStrict in F.Flags) then
     Result := Frame.Function_;
 end;
 
+{ writing to it does nothing }
 function SetLegacy(const A: TArguments): TTagged;
 begin
   CheckLegacy(A.Receiver);
@@ -227,6 +246,7 @@ begin
   Result := ToBoolean_(OrdinaryHasInstance(A.Receiver, A[0]));
 end;
 
+{ these three are only found by the constructor of such a function }
 function InstallRelative(Name: PAnsiChar; Code: TBuiltin; Prototype, FunctionSlot: TNativeSlot;
   ObjectPrototype: TNativeSlot): TTagged;
 var
@@ -253,6 +273,7 @@ begin
   P := Native(TNativeSlot.sFunctionPrototype);
   F := InstallConstructor(Global, 'Function', FunctionConstructor, 1, P);
   SetNative(TNativeSlot.sFunctionFunction, F);
+  { calls through these two do not show in a stack }
   HideInStacks(InstallFunction(P, 'apply', ProtoApply, 2));
   InstallFunction(P, 'bind', ProtoBind, 1);
   HideInStacks(InstallFunction(P, 'call', ProtoCall, 1));
@@ -274,6 +295,7 @@ end;
 { when it is not called by its name: it sees nothing but global variables }
 function GlobalEval(const A: TArguments): TTagged;
 begin
+  { what is no text comes back as it is }
   Result := A[0];
   if IsString(Result) then
     Result := Call(NewEvalFunction(Result, CurrentNativeContext, 0, False, 0), NativeOf(CurrentNativeContext,

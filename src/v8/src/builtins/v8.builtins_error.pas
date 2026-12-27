@@ -31,6 +31,7 @@ begin
   Result := Finish(A, ConstructError(A.Callee, A.NewTarget, A[0], A[1]));
 end;
 
+{ many errors in one, as Promise.any has them }
 function AggregateErrorConstructor(const A: TArguments): TTagged;
 var
   List: TTagged;
@@ -41,6 +42,7 @@ begin
   Finish(A, Result);
 end;
 
+{ one error that came while another one was on its way }
 function SuppressedErrorConstructor(const A: TArguments): TTagged;
 begin
   Result := ConstructError(A.Callee, A.NewTarget, A[2], UndefinedValue);
@@ -54,6 +56,7 @@ begin
   Result := ToBoolean_(HasType(A[0], TInstanceType.JS_ERROR));
 end;
 
+{ any object can get a stack this way }
 function ErrorCaptureStackTrace(const A: TArguments): TTagged;
 var
   P: TOwnProperty;
@@ -61,11 +64,14 @@ begin
   if not IsReceiver(A[0]) then
     ThrowTypeError(TMessageTemplate.kInvalidArgument, A[0]);
   Result := UndefinedValue;
+  { the property cannot be added }
   if not IsExtensible(A[0]) and not (HasType(A[0], TInstanceType.JS_ERROR) and
     GetOwn(A[0], KeyOfName(Str[sStack]), P)) then
     ThrowTypeError(TMessageTemplate.kDefineDisallowed, Str[sStack]);
+  { a proxy has no place for it }
   if TypeOf(A[0]) = TInstanceType.JS_PROXY then
     Exit;
+  { calls above this function are left out }
   if IsJSFunction(A[1]) then
     CaptureErrorStack(A[0], A[1])
   else
@@ -81,6 +87,7 @@ begin
   Result := ErrorToString(A.Receiver);
 end;
 
+{ stack is an accessor, as the text is only made when somebody wants it }
 function GetStack(const A: TArguments): TTagged;
 var
   P: TOwnProperty;
@@ -88,6 +95,7 @@ var
 begin
   Result := UndefinedValue;
   V := A.Receiver;
+  { objects that inherit from an error have it as well }
   while IsReceiver(V) and (TypeOf(V) <> TInstanceType.JS_PROXY) do
   begin
     if GetOwn(V, KeyOfName(Sym[yErrorStack]), P) then
@@ -111,6 +119,7 @@ var
   var
     P: TTagged;
   begin
+    { only the first one is Error. All others inherit from it }
     if Base = 0 then
     begin
       P := NewPlainObject;
@@ -120,6 +129,7 @@ var
       P := NewObjectWithPrototype(Native(TNativeSlot.sErrorPrototype));
     Result := InstallConstructor(Global, Name, Code, Length, P, TInstanceType.JS_ERROR);
     if Base <> 0 then
+      { so that RangeError.isError works too }
       SetConstructorParent(Result, Base);
     InstallValue(P, 'name', InternalizeAscii(Name));
     InstallValue(P, 'message', EmptyString);
@@ -131,11 +141,13 @@ begin
   Base := Install('Error', TNativeSlot.sErrorFunction, ErrorConstructor, 1);
   InstallFunction(Base, 'captureStackTrace', ErrorCaptureStackTrace, 2);
   InstallFunction(Base, 'isError', ErrorIsError, 1);
+  { how many calls are kept. A script can change this }
   AddProperty(Base, KeyOfName(Str[sStackTraceLimit]), Smi(10), kNoAttributes);
   SetNative(TNativeSlot.sErrorToString, InstallFunction(Native(TNativeSlot.sErrorPrototype), 'toString', ProtoToString,
     0));
   Getter := NewBuiltinFunction(Str[sStack], GetStack, 0);
   Setter := NewBuiltinFunction(Str[sStack], SetStack, 1);
+  { they are not part of what a script has written }
   HideInStacks(Getter);
   HideInStacks(Setter);
   SetNative(TNativeSlot.sErrorStackAccessors, NewAccessorPair(Getter, Setter));

@@ -39,6 +39,7 @@ begin
     ThrowTypeError(TMessageTemplate.kIncompatibleMethodReceiver, AsciiString(Method), V);
 end;
 
+{ is this flag among the letters? }
 function HasLetter(Flags: TTagged; C: AnsiChar): Boolean;
 begin
   Result := FindString(Chars(Flags), Chars(StringFromCharCode(Ord(C))), 0) >= 0;
@@ -58,6 +59,7 @@ begin
   if not A.IsConstructCall then
   begin
     NewTarget := A.Callee;
+    { called without new it may give back what it got }
     if IsRegExp_ and (Flags = UndefinedValue) and (GetProperty(Pattern, Str[sConstructor]) = NewTarget) then
       Exit(Pattern);
   end;
@@ -65,8 +67,10 @@ begin
   begin
     if Flags = UndefinedValue then
       Flags := RegExpFlagsToString(RegExpFlags(Pattern));
+    { the source without the slashes, and not what a getter says }
     Pattern := RegExpData(Pattern).Source;
   end
+  { something that only says that it is one }
   else if IsRegExp_ then
   begin
     if Flags = UndefinedValue then
@@ -79,6 +83,7 @@ begin
       Pattern := GetProperty(Pattern, Str[sSource]);
   end;
   Result := NewObjectFromConstructor(A.Callee, NewTarget);
+  { the place where the next search begins. It is set below }
   PJSRegExp(At(Result)).LastIndex := UndefinedValue;
   if Pattern = UndefinedValue then
     Pattern := EmptyString
@@ -91,6 +96,7 @@ begin
   InitializeRegExp(Result, Pattern, Flags);
 end;
 
+{ an old way to give an expression another pattern }
 function RegExpCompile(const A: TArguments): TTagged;
 var
   Pattern, Flags: TTagged;
@@ -100,6 +106,7 @@ begin
   Flags := A[1];
   if IsJSRegExp(Pattern) then
   begin
+    { it has some of its own already }
     if Flags <> UndefinedValue then
       ThrowTypeError(TMessageTemplate.kRegExpFlags);
     Flags := RegExpFlagsToString(RegExpFlags(Pattern));
@@ -129,6 +136,7 @@ var
   U, P: LongWord;
   B: TStringBuilder;
 
+  { two digits, or four }
   procedure AddHex(Value: LongWord);
   const
     kDigits: array[0..15] of AnsiChar = '0123456789abcdef';
@@ -165,6 +173,7 @@ begin
     U := CharAt(C, I);
     P := CodePointAt(C, I);
     Inc(I);
+    { two halves that make one character need nothing }
     if P > $FFFF then
     begin
       Inc(I);
@@ -188,10 +197,12 @@ begin
         B.AddAscii('\f');
       13:
         B.AddAscii('\r');
+      { these mean nothing by themselves, but they might in new versions of the flag v }
       Ord(','), Ord('-'), Ord('='), Ord('<'), Ord('>'), Ord('#'), Ord('&'), Ord('!'), Ord('%'), Ord(':'), Ord(';'),
         Ord('@'), Ord('~'), Ord(''''), Ord('`'), Ord('"'), Ord(' '):
         AddHex(U);
     else
+      { half a character, or a space }
       if (U and $F800 = $D800) or IsWhiteSpaceOrLineTerminator(U) then
         AddHex(U)
       else
@@ -207,6 +218,7 @@ function FlagGetter(const A: TArguments; Flag: TRegExpFlag; Method: PAnsiChar): 
 begin
   if IsJSRegExp(A.Receiver) then
     Exit(ToBoolean_(Flag in RegExpFlags(A.Receiver)));
+  { the prototype is asked too when somebody looks at it, and that is no error }
   if A.Receiver <> Native(TNativeSlot.sRegExpPrototype) then
     ThrowTypeError(TMessageTemplate.kRegExpNonRegExp, AsciiString(Method));
   Result := UndefinedValue;
@@ -258,6 +270,7 @@ begin
     Exit(PJSRegExp(At(A.Receiver)).Source);
   if A.Receiver <> Native(TNativeSlot.sRegExpPrototype) then
     ThrowTypeError(TMessageTemplate.kRegExpNonRegExp, AsciiString('RegExp.prototype.source'));
+  { an empty pattern, written so that it is not a comment }
   Result := AsciiString('(?:)');
 end;
 
@@ -276,6 +289,7 @@ begin
   if not IsReceiver(A.Receiver) then
     ThrowTypeError(TMessageTemplate.kRegExpNonObject, AsciiString('RegExp.prototype.flags'),
       A.Receiver);
+  { nobody can see how it was found out }
   if IsJSRegExp(A.Receiver) and IsUntouchedRegExp(A.Receiver) then
     Exit(RegExpFlagsToString(RegExpFlags(A.Receiver)));
   for I in kOrder do
@@ -328,6 +342,7 @@ begin
       RememberMatch(R, S);
     Exit;
   end;
+  { with g or y it goes on where the last match ended }
   Start := SmiValue(PJSRegExp(At(R)).LastIndex);
   Result := MatchOnce(R, S, Start);
   if Result then
@@ -347,6 +362,7 @@ begin
   S := ToString(A[0]);
   if IsJSRegExp(A.Receiver) and IsUntouchedRegExp(A.Receiver) then
     Exit(ToBoolean_(FastMatch(A.Receiver, S)));
+  { the script has its own exec }
   Result := ToBoolean_(CallExec(A.Receiver, S) <> NullValue);
 end;
 
@@ -373,6 +389,7 @@ begin
   R := A.Receiver;
   CheckObject(R, 'RegExp.prototype.@@match');
   S := ToString(A[0]);
+  { the short way, where no step can be seen from outside }
   if IsJSRegExp(R) and IsUntouchedRegExp(R) then
   begin
     if not (TRegExpFlag.kGlobal in RegExpFlags(R)) then
@@ -390,6 +407,7 @@ begin
       HasAny := True;
       RememberMatch(R, S);
       Position := Registers[1];
+      { a match of nothing would be found here again and again }
       if Registers[1] = Registers[0] then
         Position := Trunc(AdvanceStringIndex(S, Position, IsUnicode));
       ArrayPush(Result, SubString(S, Registers[0], Registers[1]));
@@ -399,6 +417,7 @@ begin
   Flags := ToString(GetProperty(R, Str[sFlags]));
   if not HasLetter(Flags, 'g') then
     Exit(CallExec(R, S));
+  { with these a step goes over both halves of a character }
   IsUnicode := HasLetter(Flags, 'u') or HasLetter(Flags, 'v');
   PutProperty(R, Str[sLastIndex], Smi(0));
   Result := NewArray([]);
@@ -411,6 +430,7 @@ begin
     if StringLength(Match) = 0 then
       AdvanceLastIndex(R, S, IsUnicode);
   until False;
+  { null and not an empty list }
   if ArrayLength(Result) = 0 then
     Result := NullValue;
 end;
@@ -429,6 +449,7 @@ begin
     RememberMatch(R, S);
     Exit(Smi(Registers[0]));
   end;
+  { search always begins at 0 and puts back what was there }
   Before := GetProperty(R, Str[sLastIndex]);
   if not SameValue(Before, Smi(0)) then
     PutProperty(R, Str[sLastIndex], Smi(0));
@@ -461,6 +482,7 @@ begin
   S := ToString(A[0]);
   Size := StringLength(S);
   Limit := kMaxUInt32;
+  { split on a common regular expression }
   if IsJSRegExp(R) and IsUntouchedRegExp(R) and IsSpeciesUntouched and not (TRegExpFlag.kSticky in RegExpFlags(R))
     and ((A[1] = UndefinedValue) or IsSmi(A[1]) and (SmiValue(A[1]) >= 0)) then
   begin
@@ -486,10 +508,12 @@ begin
     begin
       if not MatchOnce(R, S, Position) then
         Break;
+      { nothing at the end counts }
       if Registers[0] >= Size then
         Break;
       RememberMatch(R, S);
       Stop := Registers[1];
+      { nothing between two characters. Only then is it cut there }
       if (Stop = Registers[0]) and (Stop = Start) then
       begin
         Position := Trunc(AdvanceStringIndex(S, Position, IsUnicode));
@@ -497,6 +521,7 @@ begin
       end;
       if Add(SubString(S, Start, Registers[0])) then
         Exit;
+      { the groups come into the list as well }
       for I := 1 to SmiValue(RegExpData(R).CaptureCount) do
       begin
         Found := UndefinedValue;
@@ -512,9 +537,11 @@ begin
     Exit;
   end;
 
+  { the long way: a copy that only matches exactly where it is asked to }
   Constructor_ := SpeciesConstructor(R, Native(TNativeSlot.sRegExpFunction));
   Flags := ToString(GetProperty(R, Str[sFlags]));
   IsUnicode := HasLetter(Flags, 'u') or HasLetter(Flags, 'v');
+  { y is the flag for that }
   if not HasLetter(Flags, 'y') then
     Flags := Concat(Flags, StringFromCharCode(Ord('y')));
   Splitter := Construct(Constructor_, [R, Flags]);
@@ -524,6 +551,7 @@ begin
   Result := List;
   if Limit = 0 then
     Exit;
+  { an empty text gives one part or none }
   if Size = 0 then
   begin
     if CallExec(Splitter, S) = NullValue then
@@ -542,6 +570,7 @@ begin
       Stop := Size;
       if Last < Size then
         Stop := Trunc(Last);
+      { a match of nothing right behind the last part does not count }
       if Stop <> Start then
       begin
         if Add(SubString(S, Start, Position)) then
@@ -596,9 +625,11 @@ begin
   Found := EmptyFixedArray;
   Total := 0;
   Position := 0;
+  { so the function cannot change what is found }
   while (Position <= StringLength(S)) and MatchOnce(R, S, Position) do
   begin
     Groups := UndefinedValue;
+    { the names are the properties of an object, which has to be made for that }
     if RegExpData(R).Names <> 0 then
       Groups := GetProperty(NewMatchResult(R, S), Str[sGroups]);
     Captures := NewFixedArray(Count);
@@ -612,10 +643,12 @@ begin
     FixedArray(Found).Items[Total + 2] := Smi(Registers[0]);
     Inc(Total, 3);
     RememberMatch(R, S);
+    { the next search goes on behind this one }
     Position := Registers[1];
     if Registers[0] = Position then
       Position := Trunc(AdvanceStringIndex(S, Position, IsUnicode));
   end;
+  { nothing found, so the text stays the same }
   if Total = 0 then
     Exit(S);
   B.Init(StringLength(S) + 16);
@@ -625,6 +658,7 @@ begin
   begin
     Captures := FixedArray(Found).Items[I];
     Position := SmiValue(FixedArray(Found).Items[I + 2]);
+    { what is between the last match and this one }
     B.AddPart(S, Stop, Position);
     Stop := Position + StringLength(FixedArray(Captures).Items[0]);
     B.AddString(CallReplacer(F, Captures, S, FixedArray(Found).Items[I + 1], Position));
@@ -645,6 +679,7 @@ begin
   IsFunction := IsCallable(Replacement);
   IsGlobal := TRegExpFlag.kGlobal in RegExpFlags(R);
   IsUnicode := IsUnicodeRegExp(R);
+  { without a $ in it the text goes in as it is }
   HasSpecial := not IsFunction and HasLetter(Replacement, '$');
   Count := SmiValue(RegExpData(R).CaptureCount) + 1;
   NeedsObject := RegExpData(R).Names <> 0;
@@ -664,6 +699,7 @@ begin
   end;
   if not IsGlobal and (TRegExpFlag.kSticky in RegExpFlags(R)) then
     PJSRegExp(At(R)).LastIndex := Smi(Registers[1]);
+  { the result is put together from left to right }
   B.Init(StringLength(S) + 16);
   repeat
     First := Registers[0];
@@ -736,6 +772,7 @@ begin
   if IsGlobal then
     PutProperty(R, Str[sLastIndex], Smi(0));
   Results := NewArray([]);
+  { the long way. All are found first, and then replaced one by one }
   repeat
     Found := CallExec(R, S);
     if Found = NullValue then
@@ -753,6 +790,7 @@ begin
   begin
     Found := FixedArray(JSObject(Results).Elements).Items[I];
     Number := LengthOfArrayLike(Found);
+    { so many cannot be given to a function }
     if Number > kMaxArguments then
       ThrowRangeError(TMessageTemplate.kTooManyArguments);
     Count := Trunc(Number);
@@ -762,6 +800,7 @@ begin
     Match := ToString(GetElement(Found, 0));
     FixedArray(Captures).Items[0] := Match;
     Number := ToInteger(GetProperty(Found, Str[sIndex]));
+    { what a script gives may lie anywhere }
     Position := StringLength(S);
     if Number < 0 then
       Position := 0
@@ -778,6 +817,7 @@ begin
     if IsFunction then
     begin
       Value := CallReplacer(Replacement, Captures, S, Groups, Position);
+      { what lies before the last one is left out }
       if Position >= Stop then
       begin
         B.AddPart(S, Stop, Position);
@@ -832,7 +872,9 @@ begin
   S := ToString(A[0]);
   Matcher := SpeciesConstructor(R, Native(TNativeSlot.sRegExpFunction));
   Flags := ToString(GetProperty(R, Str[sFlags]));
+  { a copy, so that the first one does not move }
   Matcher := Construct(Matcher, [R, Flags]);
+  { but it begins where the first one would }
   PutProperty(Matcher, Str[sLastIndex], NewNumber(ToLength(GetProperty(R, Str[sLastIndex]))));
   Result := NewJSObjectFromMap(Native(TNativeSlot.sRegExpStringIteratorMap));
   I := At(Result);
@@ -853,6 +895,7 @@ begin
       AsciiString('%RegExpStringIterator%.prototype.next'), A.Receiver);
   I := At(A.Receiver);
   Flags := SmiValue(I.Flags);
+  { it does not begin again after the end }
   if Flags and kIteratorIsDone <> 0 then
     Exit(NewIteratorResult(UndefinedValue, True));
   Found := CallExec(I.RegExp, I.Text);
@@ -861,6 +904,7 @@ begin
     I.Flags := Smi(Flags or kIteratorIsDone);
     Exit(NewIteratorResult(UndefinedValue, True));
   end;
+  { without g there is one result }
   if Flags and kIteratorIsGlobal = 0 then
     I.Flags := Smi(Flags or kIteratorIsDone)
   else if StringLength(ToString(GetElement(Found, 0))) = 0 then
@@ -870,6 +914,7 @@ end;
 
 { --- the last match --- }
 
+{ the numbers of the last match, two for each group }
 function LastRegister(I: LongInt): LongInt;
 begin
   Result := SmiValue(FixedArray(Native(TNativeSlot.sRegExpLastMatchInfo)).Items[3 + I]);
@@ -882,11 +927,13 @@ begin
     Result := SmiValue(FixedArray(Native(TNativeSlot.sRegExpLastMatchInfo)).Items[2]);
 end;
 
+{ a part of the text in which it was found }
 function LastPart(First, Last: LongInt): TTagged;
 begin
   Result := SubString(FixedArray(Native(TNativeSlot.sRegExpLastMatchInfo)).Items[0], First, Last);
 end;
 
+{ what was in one pair of brackets }
 function LastGroup(I: LongInt): TTagged;
 begin
   if (2 * I >= LastRegisterCount) or (LastRegister(2 * I) < 0) then
@@ -944,6 +991,7 @@ begin
   Result := LastGroup(0);
 end;
 
+{ the last pair of brackets that there was }
 function GetLastParen(const A: TArguments): TTagged;
 begin
   if LastRegisterCount <= 2 then
@@ -951,6 +999,7 @@ begin
   Result := LastGroup(LastRegisterCount div 2 - 1);
 end;
 
+{ all that is before the match }
 function GetLeftContext(const A: TArguments): TTagged;
 begin
   if LastRegisterCount = 0 then
@@ -958,6 +1007,7 @@ begin
   Result := LastPart(0, LastRegister(0));
 end;
 
+{ all that is behind it }
 function GetRightContext(const A: TArguments): TTagged;
 begin
   if LastRegisterCount = 0 then
@@ -972,6 +1022,7 @@ begin
     Result := FixedArray(Native(TNativeSlot.sRegExpLastMatchInfo)).Items[1];
 end;
 
+{ this one can be written, the others not }
 function SetInput(const A: TArguments): TTagged;
 var
   S, V: TTagged;
@@ -996,6 +1047,7 @@ end;
 
 { --- installing --- }
 
+{ what exec gives is a list with some more properties, whose form is made once }
 procedure MakeResultMaps;
 var
   Map: TTagged;
@@ -1017,6 +1069,7 @@ begin
   P := NewPlainObject;
   F := InstallConstructor(Global, 'RegExp', RegExpConstructor, 2, P, TInstanceType.JS_REG_EXP,
     SizeOf(TJSRegExp) - kTaggedSize, 1);
+  { lastIndex is a field of each expression, and always the first }
   JSFunction(F).PrototypeOrInitialMap := MapWithProperty(InitialMap(F), Str[sLastIndex], False,
     kDontEnum or kDontDelete);
   SetNative(TNativeSlot.sRegExpFunction, F);
@@ -1038,10 +1091,12 @@ begin
   InstallFunction(P, Sym[yMatch], '[Symbol.match]', RegExpMatch, 1);
   InstallFunction(P, Sym[yMatchAll], '[Symbol.matchAll]', RegExpMatchAll, 1);
   SetNative(TNativeSlot.sRegExpReplace, InstallFunction(P, Sym[yReplace], '[Symbol.replace]', RegExpReplace, 2));
+  { v8.builtins_string asks here first }
   ReplaceQuickly := ReplaceIfUntouched;
   InstallFunction(P, Sym[ySearch], '[Symbol.search]', RegExpSearch, 1);
   InstallFunction(P, Sym[ySplit], '[Symbol.split]', RegExpSplit, 2);
 
+  { properties of RegExp for the last match, from old times. Most have two names }
   InstallSpecies(F);
   InstallAccessor(F, 'input', GetInput, SetInput);
   InstallAccessor(F, '$_', GetInput, SetInput);
@@ -1064,7 +1119,9 @@ begin
   InstallAccessor(F, '$9', GetGroup9, SetNothing);
   InstallFunction(F, 'escape', RegExpEscape, 1);
   MakeResultMaps;
+  { the bytecode for a literal calls this }
   NewRegExpLiteral := MakeLiteral;
+  { so that it can be seen later if somebody changes it }
   RememberPrototype;
 
   P := NewObjectWithPrototype(Native(TNativeSlot.sIteratorPrototype));

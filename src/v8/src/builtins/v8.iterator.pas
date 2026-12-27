@@ -70,9 +70,11 @@ end;
 
 function GetIteratorRecord(V, Method: TTagged): TIteratorRecord;
 begin
+  { a new one for each time }
   Result.Iterator := Call(Method, V);
   if not IsReceiver(Result.Iterator) then
     ThrowTypeError(TMessageTemplate.kSymbolIteratorInvalid);
+  { next is looked up only once }
   Result.Next := GetProperty(Result.Iterator, Str[sNext]);
 end;
 
@@ -92,6 +94,7 @@ var
   Step: TTagged;
 begin
   Value := UndefinedValue;
+  { the short way without an object for each step }
   if (R.Next = Native(TNativeSlot.sArrayIteratorNext)) and HasType(R.Iterator, TInstanceType.JS_ARRAY_ITERATOR) then
     Exit(ArrayIteratorStep(R.Iterator, Value));
   Step := Call(R.Next, R.Iterator);
@@ -110,6 +113,7 @@ begin
   Method := GetMethod(Iterator, KeyOfName(Str[sReturn]));
   if Method = UndefinedValue then
     Exit;
+  { it is told that no more is asked for }
   Answer := Call(Method, Iterator);
   if not IsReceiver(Answer) then
     ThrowTypeError(TMessageTemplate.kIteratorResultNotAnObject, Answer);
@@ -130,6 +134,7 @@ var
 
 begin
   Saved := CaughtException;
+  { when the script is stopped nothing of it may run any more }
   if not IsTerminating then
     TryRun(Try_);
   Throw(Saved);
@@ -144,6 +149,7 @@ var
   var
     Value: TTagged;
   begin
+    { only what P throws closes it. If next throws the iterator is done anyway }
     while IteratorStep(R, Value) do
     begin
       IsInside := True;
@@ -166,9 +172,11 @@ function IterableToList(V: TTagged): TTagged;
 var
   I: LongInt;
 begin
+  { the elements can be copied at once }
   if IsArrayIterationIntact(V) and IsFastArray(V) then
   begin
     Result := CopyFixedArray(JSObject(V).Elements, ArrayLength(V), ArrayLength(V));
+    { holes are undefined to an iterator }
     for I := 0 to FixedArray(Result).Length - 1 do
       if FixedArray(Result).Items[I] = TheHoleValue then
         FixedArray(Result).Items[I] := UndefinedValue;
@@ -189,6 +197,7 @@ begin
   while IteratorStep(R, Value) do
   begin
     if Count = FixedArray(Result).Length then
+      { it is not known how many there are }
       Result := CopyFixedArray(Result, Count, Count * 2 + 8);
     FixedArray(Result).Items[Count] := Value;
     Inc(Count);
@@ -203,6 +212,7 @@ var
 begin
   if not IsReceiver(V) then
     ThrowTypeError(TMessageTemplate.kCalledOnNonObject, InternalizeAscii('CreateListFromArrayLike'));
+  { the elements can be copied at once }
   if IsFastArray(V) then
   begin
     Result := CopyFixedArray(JSObject(V).Elements, ArrayLength(V), ArrayLength(V));
@@ -212,6 +222,7 @@ begin
     Exit;
   end;
   Count := LengthOfArrayLike(V);
+  { so many cannot be given to a function }
   if Count > kValueStackSize then
     ThrowRangeError(TMessageTemplate.kTooManyArguments);
   Length := Trunc(Count);
@@ -244,6 +255,7 @@ begin
   P := At(Iterator);
   V := P.Iterated;
   Value := UndefinedValue;
+  { it has come to the end before }
   if V = UndefinedValue then
     Exit(False);
   { mostly it is one of these }
@@ -259,6 +271,7 @@ begin
       Exit(True);
     end;
   end;
+  { its buffer could be gone meanwhile }
   if TypeOf(V) = TInstanceType.JS_TYPED_ARRAY then
   begin
     if IsOutOfBounds(V) then
@@ -270,6 +283,7 @@ begin
   Index := NumberValue(P.NextIndex);
   if Index >= Length then
   begin
+    { it stays at its end, even if the array grows }
     P.Iterated := UndefinedValue;
     Exit(False);
   end;
@@ -298,6 +312,7 @@ var
   P: TOwnProperty;
 begin
   Result := HasType(V, TInstanceType.JS_ARRAY) and (MapOf(V).Prototype = Native(TNativeSlot.sArrayPrototype)) and
+    { each of these could be replaced by a script }
     HasValue(Native(TNativeSlot.sArrayPrototype), Sym[yIterator], Native(TNativeSlot.sArrayProtoValues)) and
     HasValue(Native(TNativeSlot.sArrayIteratorPrototype), Str[sNext], Native(TNativeSlot.sArrayIteratorNext)) and
     ((MapOf(V).OwnDescriptorCount = 1) or not GetOwn(V, KeyOfName(Sym[yIterator]), P)) and ArePrototypesWithoutElements;

@@ -55,6 +55,7 @@ begin
     S.Flags := Smi(SmiValue(S.Flags) and not Flag);
 end;
 
+{ empty, and not disposed }
 procedure Initialize(S: PJSDisposableStack);
 begin
   S.Resources := EmptyFixedArray;
@@ -69,6 +70,7 @@ begin
   Initialize(Stack(Result));
 end;
 
+{ three places for each one }
 procedure Add(V, Value, Method: TTagged; Kind: LongInt);
 var
   S: PJSDisposableStack;
@@ -76,6 +78,7 @@ var
 begin
   S := Stack(V);
   Count := SmiValue(S.Count);
+  { it grows to more than it needs, so that this is rare }
   if Count + kResourceSize > FixedArray(S.Resources).Length then
     S.Resources := CopyFixedArray(S.Resources, Count, Count * 2 + 4 * kResourceSize);
   FixedArray(S.Resources).Items[Count] := Value;
@@ -87,10 +90,12 @@ end;
 { of a value that is to be used. Kind may get kIsFromSync }
 function DisposeMethodOf(Value: TTagged; var Kind: LongInt): TTagged;
 begin
+  { null may be used too, but there is nothing to do for it }
   if IsNullOrUndefined(Value) then
     Exit(UndefinedValue);
   if not IsReceiver(Value) then
     ThrowTypeError(TMessageTemplate.kExpectAnObjectWithUsing);
+  { the asynchronous one is preferred }
   if Kind and kIsAsync <> 0 then
   begin
     Result := GetProperty(Value, Sym[yAsyncDispose]);
@@ -100,6 +105,7 @@ begin
         ThrowTypeError(TMessageTemplate.kNotCallable, Sym[yAsyncDispose]);
       Exit;
     end;
+    { the other one will do, but nobody waits for its answer }
     Kind := Kind or kIsFromSync;
   end;
   Result := GetProperty(Value, Sym[yDispose]);
@@ -112,6 +118,7 @@ var
   Method: TTagged;
 begin
   Method := DisposeMethodOf(Value, Kind);
+  { with await using it still counts, as it has to be waited once }
   if Method = UndefinedValue then
     Value := UndefinedValue;
   Add(V, Value, Method, Kind);
@@ -122,6 +129,7 @@ procedure HandleErrorInDisposal(V, Error: TTagged);
 var
   Suppressed: TTagged;
 begin
+  { the older error is kept inside the new one, so that none is lost }
   if Stack(V).Error <> TheHoleValue then
   begin
     Suppressed := NewError(TErrorKind.kSuppressedError, TMessageTemplate.kSuppressedErrorDuringDisposal);
@@ -147,6 +155,7 @@ var
       Promise := Call(Method, UndefinedValue, Value)
     else
       Promise := Call(Method, Value);
+    { what it gives back is ignored }
     if Kind and kIsFromSync <> 0 then
       Promise := UndefinedValue;
     if Kind and kIsAsync <> 0 then
@@ -155,6 +164,7 @@ var
 
 begin
   S := Stack(V);
+  { from the end to the beginning }
   while SmiValue(S.Count) > 0 do
   begin
     Count := SmiValue(S.Count) - kResourceSize;
@@ -162,12 +172,15 @@ begin
     Value := Items[0];
     Method := Items[1];
     Kind := SmiValue(Items[2]);
+    { there was null in await using before it, which still has to be waited for }
     if (Kind and kIsAsync = 0) and HasFlag(S, kNeedsAwait) and not HasFlag(S, kHasAwaited) then
     begin
       SetFlag(S, kNeedsAwait, False);
       Exit(PromiseResolve(Native(TNativeSlot.sPromiseFunction), UndefinedValue));
     end;
+    { it is taken out first, so that it is done only once }
     S.Count := Smi(Count);
+    { only the waiting is left of it }
     if Method = UndefinedValue then
     begin
       SetFlag(S, kNeedsAwait);
@@ -180,6 +193,7 @@ begin
       SetFlag(S, kHasAwaited);
       Exit(Promise);
     end;
+    { the script is being stopped, and nothing may catch that }
     if IsTerminating then
       Rethrow;
     if Kind and kIsFromSync <> 0 then
@@ -191,6 +205,7 @@ begin
       RejectPromise(Result, Error);
       Exit;
     end;
+    { the others still have their turn }
     HandleErrorInDisposal(V, CaughtException);
   end;
   if HasFlag(S, kNeedsAwait) and not HasFlag(S, kHasAwaited) then
@@ -198,6 +213,7 @@ begin
     SetFlag(S, kHasAwaited);
     Exit(PromiseResolve(Native(TNativeSlot.sPromiseFunction), UndefinedValue));
   end;
+  { all are done, so it can be forgotten }
   S.Resources := EmptyFixedArray;
   Error := S.Error;
   S.Error := TheHoleValue;
@@ -232,6 +248,7 @@ var
   S: PJSDisposableStack;
 begin
   S := Stack(Args[0]);
+  { the block has thrown something, which is the first error }
   if not HasFlag(S, kIsDisposed) and (Args[1] = Smi(kRethrowToken)) then
     S.Error := Args[2];
   SetFlag(S, kIsDisposed);
@@ -267,6 +284,7 @@ begin
   Result := NewStack(DerivedMap(A.Callee, A.NewTarget));
 end;
 
+{ all goes to a new stack, and the old one counts as disposed }
 function Move(const A: TArguments; Slot: TNativeSlot): TTagged;
 var
   S: PJSDisposableStack;
@@ -279,6 +297,7 @@ begin
   SetFlag(S, kIsDisposed);
 end;
 
+{ a value that has no method of its own, with a function that gets it }
 function Adopt(const A: TArguments; Kind: LongInt): TTagged;
 begin
   if not IsCallable(A[1]) then
@@ -287,6 +306,7 @@ begin
   Result := A[0];
 end;
 
+{ only a function, without a value }
 function Defer(const A: TArguments; Kind: LongInt): TTagged;
 begin
   if not IsCallable(A[0]) then
@@ -316,6 +336,7 @@ function StackDispose(const A: TArguments): TTagged;
 begin
   CheckThis(A, kSync, 'DisposableStack.prototype.dispose');
   Result := UndefinedValue;
+  { a second time does nothing }
   if HasFlag(Stack(A.Receiver), kIsDisposed) then
     Exit;
   SetFlag(Stack(A.Receiver), kIsDisposed);
@@ -366,9 +387,11 @@ begin
   else if Value = TrueValue then
     ResolvePromise(Promise, UndefinedValue)
   else
+    { the same function comes back both if it went well and if not }
     PerformPromiseThen(Value, Smi(NextReaction), Smi(NextReaction), NewArrayOf([V, Promise]));
 end;
 
+{ called when what was waited for is over }
 procedure ContinueStack(Target, Value: TTagged; IsRejected: Boolean);
 begin
   if IsRejected then
@@ -388,6 +411,7 @@ begin
   AddValue(A.Receiver, Result, kIsAsync);
 end;
 
+{ errors never come out of it directly, but only in the promise }
 function AsyncStackDispose(const A: TArguments): TTagged;
 begin
   Result := NewPromise;
@@ -430,6 +454,7 @@ procedure InstallDisposableStacks;
 var
   P, F: TTagged;
 begin
+  { the numbers are the same for all pages, so this is done once }
   if NextReaction = 0 then
   begin
     NextReaction := RegisterReaction(ContinueStack);
@@ -445,6 +470,7 @@ begin
     kSync, SizeOf(TJSDisposableStack)));
   InstallFunction(P, 'use', StackUse, 1);
   F := InstallFunction(P, 'dispose', StackDispose, 0);
+  { the method has two names }
   DefineProperty(P, Sym[yDispose], F);
   InstallFunction(P, 'adopt', StackAdopt, 2);
   InstallFunction(P, 'defer', StackDefer, 1);

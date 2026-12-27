@@ -86,6 +86,7 @@ const
     'daysInMonth', 'daysInYear', 'monthsInYear', 'inLeapYear', 'offsetNanoseconds', 'offset', 'years', 'months',
     'weeks', 'days', 'hours', 'minutes', 'seconds', 'milliseconds', 'microseconds', 'nanoseconds', 'sign', 'blank');
 
+  { the others know nothing of calendars }
   kWithCalendars = [TKind.kPlainDate, TKind.kPlainDateTime, TKind.kPlainMonthDay, TKind.kPlainYearMonth,
     TKind.kZonedDateTime];
 
@@ -110,6 +111,7 @@ end;
 { of temporal_rs }
 procedure ThrowTemporalError(Kind: temporal_rs.options.TErrorKind; Message: PAnsiChar);
 begin
+  { there is always something to say }
   if Message = nil then
     Message := 'Unspecified error.';
   case Kind of
@@ -142,6 +144,7 @@ begin
     Append(Buffer, 'PlainYearMonth')
   else
     Append(Buffer, kNames[C.Kind]);
+  { the first ones belong to the constructor, and have no prototype in their name }
   if C.Method >= TMethod.kToPlainYearMonth then
     Append(Buffer, '.prototype');
   if (C.Kind = TKind.kZonedDateTime) and (C.Method = TMethod.kUntil) then
@@ -153,6 +156,7 @@ end;
 
 { --- objects: each has a BYTE_ARRAY with a record of temporal_rs --- }
 
+{ both lists are in the same order }
 function TypeOfKind(Kind: TKind): TInstanceType; inline;
 begin
   Result := TInstanceType(Ord(TInstanceType.JS_TEMPORAL_DURATION) + Ord(Kind));
@@ -182,6 +186,7 @@ begin
   Result := @PByteArray(At(PJSPrimitiveWrapper(At(V)).Value)).Bytes;
 end;
 
+{ the record is copied into a list of bytes, which the collector does not look into }
 function Wrap(Map: TTagged; const Value; Size: LongInt): TTagged;
 var
   Bytes: TTagged;
@@ -244,6 +249,7 @@ begin
   Result.Length := C.Length;
   if C.IsOneByte then
   begin
+    { the bytes of the text itself, without a copy }
     Result.P := PAnsiChar(C.One);
     Exit;
   end;
@@ -264,6 +270,7 @@ begin
   T := TextOf(V);
   Result := '';
   if T.Length < 256 then
+    { no name that is known is so long }
     SetString(Result, T.P, T.Length);
 end;
 
@@ -277,6 +284,7 @@ begin
     FailRange(kFiniteInteger);
 end;
 
+{ High(Int64) cannot be written as a Double, so it has to be below the next one }
 function FitsInt64(X: Double): Boolean; inline;
 begin
   Result := (X >= -9223372036854775808.0) and (X < 9223372036854775808.0);
@@ -292,6 +300,7 @@ begin
   Result := Trunc(X);
 end;
 
+{ what is behind the point is cut off }
 function ToIntegerWithTruncation(V: TTagged): Double;
 begin
   Result := ToNumberValue(V);
@@ -324,11 +333,13 @@ var
   Halves: array[0..1] of QWord;
 begin
   B := At(V);
+  { more than 127 bits }
   if (B.Length > 4) or (B.Length = 4) and (B.Digits[3] shr 31 <> 0) then
     FailRange(kOutOfRange);
   Halves[0] := 0;
   Halves[1] := 0;
   for I := 0 to B.Length - 1 do
+    { two halves of 32 bits each make one part }
     Halves[I div 2] := Halves[I div 2] or QWord(B.Digits[I]) shl (32 * (I and 1));
   Result.Lo := Halves[0];
   Result.Hi := Int64(Halves[1]);
@@ -340,6 +351,7 @@ end;
 
 function BigIntFromNanoseconds(const Ns: TInt128): TTagged;
 var
+  { in two steps, as there is no way for all 128 bits at once }
   Second: TInt128;
 begin
   Second := 1000000000;
@@ -347,6 +359,7 @@ begin
     BigIntFromInt64((Ns mod Second).ToInt64));
 end;
 
+{ a second 60 is not known here }
 function IsValidTime(const Parts: array of Double): Boolean;
 const
   kLimits: array[0..5] of LongInt = (23, 59, 59, 999, 999, 999);
@@ -424,6 +437,7 @@ begin
     0));
 end;
 
+{ what stands behind the time, as in +02:00, may not fit the zone. This says which one counts }
 function GetOffsetOption(const C: TCall; Options: TTagged; Fallback: TOffsetDisambiguation): TOffsetDisambiguation;
 begin
   if Options = UndefinedValue then
@@ -449,6 +463,7 @@ begin
     Exit(kPrecisionAuto);
   if not IsNumber(V) then
   begin
+    { the only text that is allowed. All others are numbers }
     if not StringIs(ToString(V), 'auto') then
       Fail;
     Exit(kPrecisionAuto);
@@ -468,6 +483,7 @@ var
 begin
   if IsRequired then
     I := StringOption(C, Options, Name, kUnitNames, kRequired)
+  { an error if it is missing }
   else
     I := StringOption(C, Options, Name, kUnitNames, kUnset);
   if I = kUnset then
@@ -475,9 +491,11 @@ begin
   else if I = 20 then
     Result := TUnit.kAuto
   else
+    { each unit has a name for one and for many }
     Result := TUnit(Ord(TUnit.kNanosecond) + I mod 10);
 end;
 
+{ the hours are no use for a date, nor the years for a time }
 procedure CheckUnit(Unit_: TUnit; Group: TUnitGroup; Extra: TUnit = TUnit.kNone);
 begin
   if (Unit_ = TUnit.kNone) or (Unit_ = Extra) then
@@ -504,6 +522,7 @@ end;
 
 function GetRoundingMode(const C: TCall; Options: TTagged; Fallback: TRoundingMode): TRoundingMode;
 begin
+  { the first of the modes says that there is none }
   Result := TRoundingMode(1 + StringOption(C, Options, 'roundingMode', ['ceil', 'floor', 'expand', 'trunc', 'halfCeil',
     'halfFloor', 'halfExpand', 'halfTrunc', 'halfEven'], Ord(Fallback) - 1));
 end;
@@ -516,6 +535,7 @@ end;
 function GetDifferenceSettings(const C: TCall; Options: TTagged): TRoundingOptions;
 begin
   Options := GetOptionsObject(Options);
+  { the order of these can be seen by getters }
   Result.LargestUnit := GetUnit(C, Options, 'largestUnit');
   Result.Increment := GetRoundingIncrement(Options);
   Result.RoundingMode := GetRoundingMode(C, Options, TRoundingMode.kTrunc);
@@ -531,6 +551,7 @@ var
 begin
   Calendar := TCalendarKind.kIso;
   Result := KindOf(V, Kind) and (Kind in kWithCalendars);
+  { three of them keep a date and a calendar in the same way }
   if Result then
     case Kind of
       TKind.kPlainDateTime: Calendar := PPlainDateTime(Data(V)).Calendar;
@@ -542,6 +563,7 @@ end;
 
 function ToCalendar(V: TTagged): TCalendarKind;
 const
+  { a text with a date in it may name a calendar too }
   kVariants: array[0..3] of TParseVariant = (TParseVariant.kDateTime, TParseVariant.kTime, TParseVariant.kYearMonth,
     TParseVariant.kMonthDay);
 var
@@ -560,6 +582,7 @@ begin
   for I := 0 to High(kVariants) do
     if ReadIxdtf(T.P, T.Length, kVariants[I], R, Error) then
     begin
+      { it can be read as a date, but names no calendar }
       if not R.HasCalendar then
         Exit(TCalendarKind.kIso);
       Name := '';
@@ -577,6 +600,7 @@ var
 begin
   if ExtractCalendar(V, Result) then
     Exit;
+  { it is asked for before all other fields }
   C := GetOption(V, 'calendar');
   if C = UndefinedValue then
     Result := TCalendarKind.kIso
@@ -609,6 +633,7 @@ begin
 end;
 
 function SystemTimeZone: TTimeZone;
+{ without a known zone it is UTC }
 begin
   Result := TTimeZone.Utc;
   if (LocalZone <> kNoZone) and (PrimaryName(LocalZone) <> PrimaryName(Result.Zone)) then
@@ -617,6 +642,7 @@ end;
 
 function SystemNanoseconds: TInt128;
 begin
+  { microseconds }
   Result := TInt128(PlatformTimeOfDay) * TInt128(1000);
 end;
 
@@ -635,6 +661,7 @@ type
   TFieldGroups = set of TFieldGroup;
   TRequiredFields = (kNone, kPartial, kTimeZone);
 
+  { all that can be given of a date and a time }
   TFields = record
     Calendar: TCalendarKind;
     HasDay, HasMonth, HasMonthCode, HasYear, HasEra, HasEraYear: Boolean;
@@ -672,6 +699,7 @@ const
 var
   I: LongInt;
 begin
+  { an error, or the nearest one that there is }
   if (Overflow = TOverflow.kReject) and not IsValidTime(Parts) then
     FailRange('Invalid time provided');
   for I := 0 to 5 do
@@ -719,6 +747,7 @@ begin
     if Length(Era) > 19 then
       FailRange('Invalid era code.');
     for I := 1 to Length(Era) do
+      { no text of another language }
       if (Era[I] = #0) or (Era[I] > #127) then
         FailRange('Invalid era code.');
     Result.HasEra := True;
@@ -730,6 +759,7 @@ begin
   end;
 end;
 
+{ M and two digits, and an L for a leap month }
 function ToMonthCode(V: TTagged): TMonthCode;
 const
   kOutOfRange = 'Month code out of range.';
@@ -773,6 +803,7 @@ var
   IsAny: Boolean;
   Value: TTagged;
 
+  { reads one, and says if it was there }
   function Has(Group: TFieldGroup; Name: PAnsiChar): Boolean;
   begin
     Result := False;
@@ -794,6 +825,7 @@ begin
   IsAny := False;
   F.Calendar := Calendar;
   F.Time.Clear;
+  { day, era, eraYear, hour, microsecond, and so on }
   F.HasEra := False;
   F.HasEraYear := False;
   F.HasDay := Has(TFieldGroup.kDay, 'day');
@@ -806,6 +838,7 @@ begin
     begin
       Value := ToString(Value);
       F.Era := ShortTextOf(Value);
+      { there is no era with this name, which gives the right error later }
       if Chars(Value).Length > 255 then
         F.Era := #0;
     end;
@@ -831,6 +864,7 @@ begin
   F.HasZone := Has(TFieldGroup.kTimeZone, 'timeZone');
   if F.HasZone then
     F.Zone := ToTimeZone(Value)
+  { without a zone the others are no use }
   else if Required = TRequiredFields.kTimeZone then
     FailType('Must specify time zone.');
   F.HasYear := Has(TFieldGroup.kYear, 'year');
@@ -849,6 +883,7 @@ var
 begin
   F.Clear;
   IsAny := False;
+  { hour, microsecond, millisecond, and so on }
   for I in kSortedTime do
   begin
     Value := GetOption(V, kTimeNames[I]);
@@ -871,6 +906,7 @@ procedure CheckIsPartial(V: TTagged);
 var
   Kind: TKind;
 begin
+  { a whole date would not say what is to be changed, and neither may the calendar be }
   if not IsReceiver(V) or KindOf(V, Kind) and not (Kind in [TKind.kDuration, TKind.kInstant]) or
     (GetOption(V, 'calendar') <> UndefinedValue) or (GetOption(V, 'timeZone') <> UndefinedValue) then
     FailType('Argument to with() must contain some date/time fields.');
@@ -882,6 +918,7 @@ const
   { the fields of durations in the order of their names, as numbers from years to nanoseconds }
   kSortedDuration: array[0..9] of LongInt = (3, 4, 8, 7, 5, 1, 9, 6, 2, 0);
 
+{ the two smallest may be larger than 64 bits }
 type
   TDurationParts = record
     Large: array[0..7] of Int64;
@@ -907,11 +944,13 @@ begin
   IsAny := False;
   for I in kSortedDuration do
   begin
+    { the names stand in the table, one behind the other }
     Value := GetOption(V, @kFieldNames[TField(Ord(TField.kYears) + I)][1]);
     if Value = UndefinedValue then
       Continue;
     IsAny := True;
     X := ToIntegerIfIntegral(Value);
+    { not cut off: a duration of 1.5 hours is an error }
     if I >= 8 then
       P.Small[I] := X
     else if FitsInt64(X) then
@@ -938,6 +977,7 @@ begin
     T := TextOf(V);
     Exit(ParseDuration(T.P, T.Length));
   end;
+  { what is not given is 0 }
   FillChar(P, SizeOf(P), 0);
   Result := ReadDuration(V, P);
 end;
@@ -950,6 +990,7 @@ begin
     Exit(PInt128(Data(V))^);
   if Is_(V, TKind.kZonedDateTime) then
     Exit(PZonedDateTime(Data(V)).Ns);
+  { an object is made text first }
   if IsReceiver(V) then
     V := ToPrimitive(V, TPrimitiveHint.kString);
   if not IsString(V) then
@@ -960,6 +1001,7 @@ end;
 
 function ReadOverflow(const C: TCall; Options: TTagged): TOverflow;
 begin
+  { compare and the like have no options }
   if Options = kNoArgument then
     Result := TOverflow.kConstrain
   else
@@ -992,9 +1034,11 @@ begin
   begin
     T := TextOf(V);
     Result := TimeOf(ParseTime(T.P, T.Length));
+    { read also where it is of no use, as an error in it has to be told }
     ReadOverflow(C, Options);
     Exit;
   end;
+  { the others have a time in them }
   if Is_(V, TKind.kPlainTime) or Is_(V, TKind.kPlainDateTime) or Is_(V, TKind.kZonedDateTime) then
   begin
     if Is_(V, TKind.kPlainTime) then
@@ -1026,6 +1070,7 @@ begin
     ReadOverflow(C, Options);
     Exit(PlainDateFromText(R));
   end;
+  { the others have a date in them }
   if Is_(V, TKind.kPlainDate) or Is_(V, TKind.kPlainDateTime) or Is_(V, TKind.kZonedDateTime) then
   begin
     if Is_(V, TKind.kPlainDate) then
@@ -1064,6 +1109,7 @@ begin
     if Is_(V, TKind.kPlainDateTime) then
       Result := PPlainDateTime(Data(V))^
     else if Is_(V, TKind.kPlainDate) then
+      { a date alone begins at midnight }
       Result := PlainDateTime(TIsoDateTime.Create(PPlainDate(Data(V)).Iso, kMidnight), PPlainDate(Data(V)).Calendar)
     else
       Result := PlainDateTime(PZonedDateTime(Data(V)).DateTime, PZonedDateTime(Data(V)).Calendar);
@@ -1093,6 +1139,7 @@ begin
     else
       R := ParseYearMonth(T.P, T.Length);
     ReadOverflow(C, Options);
+    { these two keep a whole date too, where one part does not count }
     if Kind = TKind.kPlainMonthDay then
       Result := PlainMonthDayFromText(R)
     else
@@ -1105,6 +1152,7 @@ begin
     Exit(PPlainDate(Data(V))^);
   end;
   Groups := kDateGroups;
+  { a day is not even read }
   if Kind = TKind.kPlainYearMonth then
     Groups := [TFieldGroup.kYear, TFieldGroup.kMonth];
   PrepareFields(F, CalendarOfObject(V), V, Groups, TRequiredFields.kNone);
@@ -1125,6 +1173,7 @@ var
   Offset: TOffsetDisambiguation;
   D: TCalendarFields;
 
+  { the order can be seen by getters }
   procedure ReadOptions;
   begin
     Overflow := TOverflow.kConstrain;
@@ -1178,6 +1227,7 @@ begin
     Exit;
   CheckOptions(Options, 'relativeTo');
   V := GetOption(Options, 'relativeTo');
+  { without it only units of fixed length can be used }
   if V = UndefinedValue then
     Exit;
   if IsString(V) then
@@ -1203,6 +1253,7 @@ begin
       TFieldGroup.kTimeZone], TRequiredFields.kNone);
     D := F.RegulateDate(TOverflow.kConstrain);
     Time := F.Time.Regulate(TOverflow.kConstrain);
+    { the zone decides which of the two it is }
     if not F.HasZone then
       Result.Date := PlainDateFromPartial(F.Calendar, D, TOverflow.kConstrain)
     else
@@ -1223,11 +1274,13 @@ var
   Week, Year: LongInt;
 begin
   case Field of
+    { these are the same for all calendars }
     TField.kCalendarId: Exit(TextToString(kCalendarNames[Calendar]));
     TField.kDaysInWeek: Exit(Smi(7));
     TField.kDayOfWeek: Exit(Smi(DayOfWeek(Iso)));
     TField.kWeekOfYear, TField.kYearOfWeek:
     begin
+      { other calendars have no such weeks }
       if Calendar <> TCalendarKind.kIso then
         Exit(UndefinedValue);
       WeekOfYear(Iso, Week, Year);
@@ -1236,6 +1289,7 @@ begin
       Exit(Smi(Week));
     end;
   end;
+  { for all others it has to be computed }
   D := DateInCalendar(Calendar, Iso);
   Result := UndefinedValue;
   case Field of
@@ -1291,6 +1345,7 @@ end;
 
 function EpochMilliseconds(const Ns: TInt128): TTagged;
 begin
+  { always down, also before 1970 }
   Result := NewNumberFromInt(Ns.DivEuclid(1000000).ToInt64);
 end;
 
@@ -1325,6 +1380,7 @@ begin
   ThrowTypeError(TMessageTemplate.kIncompatibleMethodReceiver, AsciiString(@Buffer[1]), A.Receiver);
 end;
 
+{ all getters }
 function GetField(const A: TArguments): TTagged;
 var
   Kind: TKind;
@@ -1347,6 +1403,7 @@ begin
       Name := kFieldNames[Field];
     CheckReceiver(A, Kind, Name);
   end;
+  { the record behind the object }
   P := Data(A.Receiver);
   case Kind of
     TKind.kDuration: Result := DurationField(PDuration(P)^, Field);
@@ -1396,6 +1453,7 @@ var
   RoundTo: TTagged;
   Options: TRoundingOptions;
 begin
+  { V8 has another message here }
   if (C.Kind = TKind.kInstant) and not IsReceiver(A[0]) and not IsString(A[0]) and (A[0] <> UndefinedValue) then
     ThrowTypeError(TMessageTemplate.kInvalidArgument);
   RoundTo := OptionOrObject(A[0], 'smallestUnit', kRoundToMissing, kRoundToMustBeObject);
@@ -1403,9 +1461,11 @@ begin
   Options.Increment := GetRoundingIncrement(RoundTo);
   Options.RoundingMode := GetRoundingMode(C, RoundTo, TRoundingMode.kHalfExpand);
   Options.SmallestUnit := GetUnit(C, RoundTo, 'smallestUnit', True);
+  { these two have no day to go to }
   if C.Kind in [TKind.kInstant, TKind.kPlainTime] then
     CheckUnit(Options.SmallestUnit, TUnitGroup.kTime)
   else
+    { to whole days is allowed for the others }
     CheckUnit(Options.SmallestUnit, TUnitGroup.kTime, TUnit.kDay);
   case C.Kind of
     TKind.kInstant: Result := NewInstant(InstantRound(PInt128(Data(A.Receiver))^, Options));
@@ -1416,6 +1476,7 @@ begin
   end;
 end;
 
+{ it needs more options than the others, and is relative to something }
 function RoundDuration(const C: TCall; const A: TArguments): TTagged;
 var
   RoundTo: TTagged;
@@ -1445,6 +1506,7 @@ begin
   Result := NewNumber(DurationTotal(PDuration(Data(A.Receiver))^, Unit_, RelativeTo));
 end;
 
+{ what is not given stays as it is }
 function WithDuration(const A: TArguments): TTagged;
 var
   P: TDurationParts;
@@ -1485,6 +1547,7 @@ begin
     Overflow := GetOverflow(C, A[1]);
     Exit(NewTime(PlainTimeWith(PIsoTime(P)^, F.Time.Regulate(Overflow), Overflow)));
   end;
+  { only fields that it has itself are read }
   Groups := kDateGroups;
   case C.Kind of
     TKind.kPlainYearMonth: Groups := [TFieldGroup.kYear, TFieldGroup.kMonth];
@@ -1495,6 +1558,7 @@ begin
   PrepareFields(F, Calendar, A[0], Groups, TRequiredFields.kPartial);
   if C.Kind = TKind.kZonedDateTime then
   begin
+    { the order of these can be seen by getters }
     Disambiguation := GetDisambiguation(C, A[1]);
     Offset := GetOffsetOption(C, A[1], TOffsetDisambiguation.kPrefer);
   end;
@@ -1526,10 +1590,12 @@ begin
       Exit(NewDuration(PDuration(P).Subtract(D)))
     else
       Exit(NewDuration(PDuration(P).Add(D)));
+  { adds the opposite }
   if C.Method = TMethod.kSubtract then
     D := D.Negated;
   if C.Kind = TKind.kInstant then
     Exit(NewInstant(InstantAdd(PInt128(P)^, D)));
+  { a time goes round at midnight, so nothing can overflow }
   if C.Kind = TKind.kPlainTime then
     Exit(NewTime(PlainTimeAdd(PIsoTime(P)^, D)));
   Overflow := GetOverflow(C, A[1]);
@@ -1553,6 +1619,7 @@ var
   DateTime: TPlainDateTime;
   Zoned: TZonedDateTime;
 
+  { it would not be clear in which one to count }
   procedure Check(One, Two: TCalendarKind);
   begin
     if One <> Two then
@@ -1603,6 +1670,7 @@ begin
   end;
 end;
 
+{ with calendars both the date and the calendar have to be the same }
 function Equals(const C: TCall; const A: TArguments): TTagged;
 var
   P: Pointer;
@@ -1613,6 +1681,7 @@ begin
   P := Data(A.Receiver);
   case C.Kind of
     TKind.kInstant: IsSame := ToInstant(A[0]) = PInt128(P)^;
+    { as numbers, which is the shortest way }
     TKind.kPlainTime: IsSame := ToTime(C, A[0], kNoArgument).ToNanoseconds = PIsoTime(P).ToNanoseconds;
     TKind.kPlainDateTime:
     begin
@@ -1640,6 +1709,7 @@ begin
   Calendar := ToCalendar(A[0]);
   P := Data(A.Receiver);
   case C.Kind of
+    { the day itself does not change, only how it is told }
     TKind.kPlainDate: Result := NewDate(C.Kind, PlainDate(PPlainDate(P).Iso, Calendar));
     TKind.kPlainDateTime: Result := NewDateTime(PlainDateTime(PPlainDateTime(P).Iso, Calendar));
   else
@@ -1669,6 +1739,7 @@ begin
     Result := NewDateTime(PlainDateTime(TIsoDateTime.Create(PPlainDateTime(P).Iso.Date, Time),
       PPlainDateTime(P).Calendar))
   else
+    { without a time it is the beginning of the day, which is not midnight everywhere }
     Result := NewZoned(ZonedDateTimeWithTime(PZonedDateTime(P)^, A[0] <> UndefinedValue, Time));
 end;
 
@@ -1679,6 +1750,7 @@ var
   Time: TIsoTime;
 begin
   TimeLike := UndefinedValue;
+  { a zone, or an object with a zone and a time }
   if IsReceiver(A[0]) then
   begin
     ZoneLike := GetOption(A[0], 'timeZone');
@@ -1704,6 +1776,7 @@ var
   P: PPlainDate;
   D: TCalendarFields;
 begin
+  { what is missing has to be given: the year here, and the day for a month of a year }
   if not IsReceiver(A[0]) then
     FailType('year argument must be an object.');
   P := Data(A.Receiver);
@@ -1735,8 +1808,10 @@ begin
   ShowCalendar := TDisplayCalendar.kAuto;
   ShowOffset := TDisplayOffset.kAuto;
   ShowZone := TDisplayTimeZone.kAuto;
+  { used only if one was asked for }
   Zone := TTimeZone.Utc;
   ZoneLike := UndefinedValue;
+  { toJSON and toLocaleString read no options }
   if C.Method = TMethod.kToString then
   begin
     { in the order of their names }
@@ -1753,6 +1828,7 @@ begin
       if C.Kind = TKind.kZonedDateTime then
         ShowZone := TDisplayTimeZone(StringOption(C, Options, 'timeZoneName', ['auto', 'never', 'critical'], 0))
       else if C.Kind = TKind.kInstant then
+        { only an instant has no zone of its own }
         ZoneLike := GetOption(Options, 'timeZone');
       CheckUnit(T.SmallestUnit, TUnitGroup.kTime);
       if T.SmallestUnit = TUnit.kHour then
@@ -1764,6 +1840,7 @@ begin
         Zone := ToTimeZone(ZoneLike);
     end;
   end;
+  { all text comes from temporal_rs }
   case C.Kind of
     TKind.kDuration: S := DurationToText(PDuration(P)^, T);
     TKind.kInstant: S := InstantToText(PInt128(P)^, ZoneLike <> UndefinedValue, Zone, T);
@@ -1778,6 +1855,7 @@ begin
   Result := TextToString(S);
 end;
 
+{ with < and > dates would be compared as text, so it is better to throw }
 procedure DoNotUse(Kind: TKind);
 var
   Method, Instead: ShortString;
@@ -1789,6 +1867,7 @@ begin
   ThrowTypeError(TMessageTemplate.kDoNotUse, AsciiString(@Method[1]), AsciiString(@Instead[1]));
 end;
 
+{ when the clocks change next, or did last }
 function Transition(const C: TCall; const A: TArguments): TTagged;
 var
   Options: TTagged;
@@ -1801,9 +1880,11 @@ begin
   if ZonedDateTimeTransition(PZonedDateTime(Data(A.Receiver))^, IsNext, Found) then
     Result := NewZoned(Found)
   else
+    { many zones have no change any more }
     Result := NullValue;
 end;
 
+{ all methods }
 function CallMethod(const A: TArguments): TTagged;
 var
   C: TCall;
@@ -1819,6 +1900,7 @@ begin
   CheckReceiver(A, C.Kind, kMethodNames[C.Method]);
   P := Data(A.Receiver);
   case C.Method of
+    { those that need more have functions of their own }
     TMethod.kWith:
       if C.Kind = TKind.kDuration then
         Exit(WithDuration(A))
@@ -1839,6 +1921,7 @@ begin
     TMethod.kEquals: Exit(Equals(C, A));
     TMethod.kToLocaleString, TMethod.kToString, TMethod.kToJSON: Exit(ToText(C, A));
     TMethod.kGetTimeZoneTransition: Exit(Transition(C, A));
+    { the first moment, which is not midnight everywhere }
     TMethod.kStartOfDay: Exit(NewZoned(ZonedDateTimeWithTime(PZonedDateTime(P)^, False, kMidnight)));
     TMethod.kToInstant: Exit(NewInstant(PZonedDateTime(P).Ns));
     TMethod.kToZonedDateTimeISO:
@@ -1909,6 +1992,7 @@ begin
     Durations[1] := ToDuration(A[1]);
     Exit(Smi(DurationCompare(Durations[0], Durations[1], GetRelativeTo(A[2]))));
   end;
+  { the first one completely before the second one, as this can be seen }
   for I := 0 to 1 do
     case C.Kind of
       TKind.kInstant: Values[I] := ToInstant(A[I]);
@@ -1917,6 +2001,7 @@ begin
       TKind.kPlainTime: Values[I] := ToTime(C, A[I], kNoArgument).ToNanoseconds;
       TKind.kZonedDateTime: Values[I] := ToZoned(C, A[I], kNoArgument).Ns;
     else
+      { by the date that they keep }
       Values[I] := ToYearMonth(C, C.Kind, A[I], kNoArgument).Iso.ToNanoseconds;
     end;
   One := Values[0];
@@ -1952,6 +2037,7 @@ begin
   Result := NewInstant(Ns);
 end;
 
+{ all functions that are not methods }
 function CallStatic(const A: TArguments): TTagged;
 var
   C: TCall;
@@ -1963,6 +2049,7 @@ begin
     TMethod.kFrom: Result := From(C, A);
     TMethod.kFromEpochMilliseconds:
     begin
+      { a fraction of a millisecond is an error }
       X := ToIntegerIfIntegral(A[0]);
       if not FitsInt64(X) then
         FailRange(kFiniteInteger);
@@ -1985,7 +2072,9 @@ begin
   if not HasType(A.Receiver, TInstanceType.JS_DATE) then
     ThrowTypeError(TMessageTemplate.kIncompatibleMethodReceiver, AsciiString('Date.prototype.toTemporalInstant'),
       A.Receiver);
+  { milliseconds }
   Time := NumberValue(PJSPrimitiveWrapper(At(A.Receiver)).Value);
+  { a date that is none }
   if IsNan(Time) then
     ThrowRangeError(TMessageTemplate.kBigIntFromNumber, NaNValue);
   Result := NewInstant(TInt128(Trunc(Time)) * TInt128(1000000));
@@ -2007,6 +2096,7 @@ var
 begin
   CheckNew(A, 'Temporal.Duration');
   FillChar(P, SizeOf(P), 0);
+  { all may be left out }
   for I := 0 to 9 do
     if A[I] <> UndefinedValue then
       if I < 8 then
@@ -2046,6 +2136,7 @@ procedure ReadTimeArguments(const A: TArguments; First: LongInt; out Parts: arra
 var
   I: LongInt;
 begin
+  { those that are missing are 0 }
   for I := 0 to 5 do
     Parts[I] := ToIntegerOr(A[First + I], 0);
 end;
@@ -2086,6 +2177,7 @@ begin
   Month := ToIntegerWithTruncation(A[0]);
   Day := ToIntegerWithTruncation(A[1]);
   D.Calendar := CalendarArgument(A[2]);
+  { 1972 has a 29 February, and is what the standard takes }
   Year := ToIntegerOr(A[3], 1972);
   D.Iso := MakeIsoDate(Year, Month, Day);
   D := PlainMonthDay(D.Iso.Month, D.Iso.Day, D.Calendar, D.Iso.Year);
@@ -2094,6 +2186,7 @@ end;
 
 function TimeConstructor(const A: TArguments): TTagged;
 var
+  { the order of what is read can be seen by functions of the script }
   Parts: array[0..5] of Double;
   T: TIsoTime;
 begin
@@ -2112,6 +2205,7 @@ begin
   Year := ToIntegerWithTruncation(A[0]);
   Month := ToIntegerWithTruncation(A[1]);
   D.Calendar := CalendarArgument(A[2]);
+  { counts only for other calendars, where a month may begin on another day }
   Day := ToIntegerOr(A[3], 1);
   D.Iso := MakeIsoDate(Year, Month, Day);
   D := PlainYearMonth(D.Iso.Year, D.Iso.Month, D.Iso.Day, D.Calendar);
@@ -2144,6 +2238,7 @@ var
 function NewClosure(Code: LongInt; Name: TTagged; Length: LongInt; Kind: TKind; Number: LongInt): TTagged;
 begin
   Result := NewBuiltinClosure(Code, Name, Length, 2);
+  { the source text of these says that they are not of the script }
   Include(PSharedFunctionInfo(At(JSFunction(Result).Shared)).Flags, TSharedFlag.kIsNative);
   ClosureSlot(Result, kKindSlot)^ := Smi(Ord(Kind));
   ClosureSlot(Result, kNumberSlot)^ := Smi(Number);
@@ -2157,6 +2252,7 @@ begin
   AddProperty(V, KeyOfName(N), NewClosure(Code, N, Length, Kind, Ord(Method)), kDontEnum);
 end;
 
+{ getters without setters }
 procedure InstallFields(V: TTagged; Kind: TKind; const Fields: array of TField);
 var
   Field: TField;
@@ -2174,6 +2270,7 @@ var
 begin
   for Method in Methods do
   begin
+    { length, as the standard has it }
     Length := 0;
     if (Method in [TMethod.kWith, TMethod.kWithCalendar, TMethod.kWithTimeZone, TMethod.kAdd, TMethod.kSubtract,
       TMethod.kUntil, TMethod.kSince, TMethod.kRound, TMethod.kTotal, TMethod.kEquals, TMethod.kToZonedDateTime,
@@ -2200,6 +2297,7 @@ begin
     InstallMethod(F, StaticCode, 'fromEpochMilliseconds', 1, Kind, TMethod.kFromEpochMilliseconds);
     InstallMethod(F, StaticCode, 'fromEpochNanoseconds', 1, Kind, TMethod.kFromEpochNanoseconds);
   end;
+  { without a year there is no earlier or later }
   if Kind <> TKind.kPlainMonthDay then
     InstallMethod(F, StaticCode, 'compare', 2, Kind, TMethod.kCompare);
 end;
@@ -2208,6 +2306,7 @@ procedure InstallTemporal;
 var
   Temporal, Now_, P: TTagged;
 begin
+  { the numbers are the same for all pages, so this is done once }
   if FieldCode = 0 then
   begin
     FieldCode := RegisterBuiltin(GetField);

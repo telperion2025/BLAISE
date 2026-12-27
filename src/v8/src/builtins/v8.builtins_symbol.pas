@@ -23,23 +23,28 @@ function SymbolConstructor(const A: TArguments): TTagged;
 var
   Description: TTagged;
 begin
+  { new Symbol would be an object, and nobody wants that }
   if A.IsConstructCall then
     ThrowTypeError(TMessageTemplate.kNotConstructor, InternalizeAscii('Symbol'));
   Description := A[0];
   if Description <> UndefinedValue then
     Description := ToString(Description);
+  { each one is new, even with the same text }
   Result := NewSymbol(Description, 0);
 end;
 
+{ the same text always gives the same symbol }
 function SymbolFor(const A: TArguments): TTagged;
 var
   Key: TTagged;
   Entry: LongInt;
 begin
   Key := Internalize(ToString(A[0]));
+  { made when it is needed first }
   if Registry = 0 then
   begin
     Registry := NewDictionary(TInstanceType.NAME_DICTIONARY, 16);
+    { the collector has to know it }
     RegisterRoots(@Registry, 1);
   end;
   Entry := FindName(Registry, Key);
@@ -54,10 +59,12 @@ begin
   if not IsSymbol(A[0]) then
     ThrowTypeError(TMessageTemplate.kSymbolKeyFor, A[0]);
   Result := UndefinedValue;
+  { only for those that were made by the function above }
   if PSymbol(At(A[0])).Flags and kSymbolIsInRegistry <> 0 then
     Result := PSymbol(At(A[0])).Description;
 end;
 
+{ the symbol itself, or out of its object }
 function ThisSymbol(const A: TArguments; Method: PAnsiChar): TTagged;
 begin
   Result := Unwrap(A.Receiver);
@@ -82,6 +89,7 @@ end;
 
 function SymbolDescription(const A: TArguments): TTagged;
 begin
+  { undefined if it has none }
   Result := PSymbol(At(ThisSymbol(A, 'Symbol.prototype.description'))).Description;
 end;
 
@@ -96,6 +104,7 @@ begin
   SetNative(TNativeSlot.sSymbolFunction, F);
   InstallFunction(F, 'for', SymbolFor, 1);
   InstallFunction(F, 'keyFor', SymbolKeyFor, 1);
+  { these are the ones that the engine itself asks for }
   InstallConstant(F, 'asyncIterator', Sym[yAsyncIterator]);
   InstallConstant(F, 'hasInstance', Sym[yHasInstance]);
   InstallConstant(F, 'isConcatSpreadable', Sym[yIsConcatSpreadable]);

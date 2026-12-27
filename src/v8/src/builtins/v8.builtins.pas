@@ -12,7 +12,9 @@ uses
   v8.objects;
 
 type
+  { what a function is called with }
   TArguments = record
+    { the function itself, and what is before the dot }
     Callee, Receiver: TTagged;
     { undefined if it is not called with new }
     NewTarget: TTagged;
@@ -31,6 +33,7 @@ type
   TBuiltin = function(const Args: TArguments): TTagged;
 
 var
+  { functions of the engine are known by their number here }
   Builtins: array of TBuiltin;
 
 function RegisterBuiltin(Code: TBuiltin): LongInt;
@@ -56,6 +59,7 @@ begin
   Result := NewTarget <> UndefinedValue;
 end;
 
+{ gives the number that the function object keeps }
 function RegisterBuiltin(Code: TBuiltin): LongInt;
 begin
   Result := BuiltinCount;

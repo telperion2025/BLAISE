@@ -50,6 +50,7 @@ begin
   ThrowTypeError(TMessageTemplate.kNotGeneric, InternalizeAscii(Method), InternalizeAscii(Kind));
 end;
 
+{ the number itself, or out of its object }
 function ThisNumber(const A: TArguments; Method: PAnsiChar): TTagged;
 begin
   Result := Unwrap(A.Receiver);
@@ -61,12 +62,14 @@ end;
 
 function NumberConstructor(const A: TArguments): TTagged;
 var
+  { without an argument it is 0 }
   Value: TTagged;
 begin
   Value := Smi(0);
   if A.Count > 0 then
   begin
     Value := ToNumeric(A[0]);
+    { here a BigInt may become a number, though otherwise the two do not mix }
     if IsBigInt(Value) then
       Value := NewNumber(BigIntToDouble(Value));
   end;
@@ -81,6 +84,7 @@ begin
   Result := ToBoolean_(IsNumber(A[0]) and IsFinite(NumberValue(A[0])));
 end;
 
+{ without a fraction }
 function IsWhole(V: TTagged): Boolean;
 begin
   if IsSmi(V) then
@@ -98,6 +102,7 @@ begin
   Result := ToBoolean_(IsHeapNumber(A[0]) and IsNaN(NumberValue(A[0])));
 end;
 
+{ up to here each whole number is different from the next one }
 function NumberIsSafeInteger(const A: TArguments): TTagged;
 begin
   Result := ToBoolean_(IsWhole(A[0]) and (Abs(NumberValue(A[0])) <= kMaxSafeInteger));
@@ -114,6 +119,7 @@ function NumberParseInt(const A: TArguments): TTagged;
 var
   Text: TTagged;
 begin
+  { it would only be made text and read again }
   if IsSmi(A[0]) and ((A[1] = UndefinedValue) or (A[1] = Smi(10)) or (A[1] = Smi(0))) then
     Exit(A[0]);
   Text := ToString(A[0]);
@@ -133,6 +139,7 @@ begin
     Result := Str[sInfinity];
 end;
 
+{ at most 100 digits }
 function FormatRange(V: TTagged; Low_: Double; out Digits: Double): Boolean;
 begin
   Digits := ToInteger(V);
@@ -146,12 +153,14 @@ var
   IsRight: Boolean;
 begin
   Value := NumberValue(ThisNumber(A, 'Number.prototype.toExponential'));
+  { the error waits, as NaN is written in any case }
   IsRight := FormatRange(A[0], 0, Digits);
   Result := SpecialText(Value);
   if Result <> 0 then
     Exit;
   if not IsRight then
     ThrowRangeError(TMessageTemplate.kNumberFormatRange, InternalizeAscii('toExponential()'));
+  { as many digits as it needs }
   if A[0] = UndefinedValue then
     Digits := -1;
   Result := DoubleToExponential(Value, Trunc(Digits));
@@ -165,6 +174,7 @@ begin
   Value := ThisNumber(A, 'Number.prototype.toFixed');
   if not FormatRange(A[0], 0, Digits) then
     ThrowRangeError(TMessageTemplate.kNumberFormatRange, InternalizeAscii('toFixed() digits'));
+  { too large to be written without an exponent }
   if not (Abs(NumberValue(Value)) < 1e21) then
     Exit(NumberToString(Value));
   Result := DoubleToFixed(NumberValue(Value), Trunc(Digits));
@@ -195,6 +205,7 @@ begin
   if V = UndefinedValue then
     Exit(10);
   Radix := ToInteger(V);
+  { digits and letters give 36 signs }
   if (Radix < 2) or (Radix > 36) then
     ThrowRangeError(TMessageTemplate.kToRadixFormatRange);
   Result := Trunc(Radix);
@@ -249,13 +260,16 @@ begin
   begin
     if Value < 0 then
       B.AddChar(Ord('-'));
+    { the sign for infinity }
     B.AddCodePoint($221E);
     Exit(B.Finish);
   end;
   Text := DoubleToFixed(Abs(Value), 3);
   C := Chars(Text);
   Last := C.Length;
+  { the point and three digits }
   Point := Last - 4;
+  { zeros at the end are not written, and the point goes too if there is nothing behind it }
   while (Last > Point) and ((CharAt(C, Last - 1) = Ord('0')) or (Last - 1 = Point)) do
     Dec(Last);
   First := 0;
@@ -279,6 +293,7 @@ begin
   InstallFunction(F, 'isInteger', NumberIsInteger, 1);
   InstallFunction(F, 'isNaN', NumberIsNaN, 1);
   InstallFunction(F, 'isSafeInteger', NumberIsSafeInteger, 1);
+  { both are the same function }
   InstallValue(Global, 'parseFloat', InstallFunction(F, 'parseFloat', NumberParseFloat, 1));
   InstallValue(Global, 'parseInt', InstallFunction(F, 'parseInt', NumberParseInt, 2));
   InstallConstant(F, 'MAX_VALUE', NewNumber(1.7976931348623157e308));
@@ -303,6 +318,7 @@ end;
 
 { --- the global object --- }
 
+{ unlike those of Number these two convert what they get }
 function GlobalIsFinite(const A: TArguments): TTagged;
 begin
   Result := ToBoolean_(IsFinite(ToNumberValue(A[0])));
@@ -324,6 +340,7 @@ end;
 function BooleanConstructor(const A: TArguments): TTagged;
 begin
   Result := ToBoolean_(ToBoolean(A[0]));
+  { only a new Boolean is an object }
   if not A.IsConstructCall then
     Exit;
   Result := NewObjectFromConstructor(A.Callee, A.NewTarget);
@@ -362,6 +379,7 @@ end;
 
 { --- BigInt --- }
 
+{ it is called without new }
 function BigIntConstructor(const A: TArguments): TTagged;
 var
   Value: Double;
@@ -372,11 +390,13 @@ begin
   if not IsNumber(Result) then
     Exit(ToBigInt(Result));
   Value := NumberValue(Result);
+  { something would be lost }
   if not IsWhole(Result) then
     ThrowRangeError(TMessageTemplate.kBigIntFromNumber, Result);
   Result := BigIntFromDouble(Value);
 end;
 
+{ only the lower bits, read without a sign or with it }
 function BigIntAsUintN_(const A: TArguments): TTagged;
 var
   Bits: Double;

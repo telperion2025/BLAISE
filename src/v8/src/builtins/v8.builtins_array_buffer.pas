@@ -54,6 +54,7 @@ begin
   ThrowTypeError(TMessageTemplate.kIncompatibleMethodReceiver, AsciiString(Method), V);
 end;
 
+{ the two kinds are not to be mixed up }
 procedure CheckBuffer(V: TTagged; IsShared: Boolean; Method: PAnsiChar);
 begin
   if IsShared then
@@ -65,12 +66,14 @@ begin
     ThrowIncompatible(Method, V);
 end;
 
+{ its memory went to somebody else }
 procedure CheckNotDetached(V: TTagged; Method: PAnsiChar);
 begin
   if IsDetached(V) then
     ThrowTypeError(TMessageTemplate.kTypedArrayDetachedErrorOperation, AsciiString(Method));
 end;
 
+{ it is there to be read only }
 procedure CheckNotImmutable(V: TTagged; Method: PAnsiChar);
 begin
   if BufferFlags(V) and kBufferIsImmutable <> 0 then
@@ -90,6 +93,7 @@ begin
   Length := ToInteger(A[0]);
   if Length < 0 then
     ThrowRangeError(TMessageTemplate.kInvalidArrayBufferLength);
+  { it has one size for ever }
   MaximumLength := -1;
   if IsReceiver(A[1]) then
   begin
@@ -101,6 +105,7 @@ begin
         ThrowRangeError(TMessageTemplate.kInvalidArrayBufferMaxLength);
     end;
   end;
+  { finds the prototype, which can run a script. The order of these steps can be seen }
   Map := DerivedMap(A.Callee, A.NewTarget);
   if Length > kMaximumLength then
     ThrowRangeError(TMessageTemplate.kInvalidArrayBufferLength);
@@ -171,6 +176,7 @@ begin
   Result := Trunc(Value);
 end;
 
+{ a part of the buffer as a new one }
 function Slice(const A: TArguments; IsShared: Boolean; Method: PAnsiChar): TTagged;
 var
   V, F: TTagged;
@@ -188,6 +194,7 @@ begin
   Count := Last - First;
   if Count < 0 then
     Count := 0;
+  { a class of the script may make the new one, so everything has to be checked }
   F := Native(TNativeSlot.sArrayBufferFunction);
   TooShort := TMessageTemplate.kArrayBufferTooShort;
   if IsShared then
@@ -195,6 +202,7 @@ begin
     F := Native(TNativeSlot.sSharedArrayBufferFunction);
     TooShort := TMessageTemplate.kSharedArrayBufferTooShort;
   end;
+  { the script could give back anything }
   Result := Construct(SpeciesConstructor(V, F), [Smi(Count)]);
   CheckBuffer(Result, IsShared, Method);
   CheckNotDetached(Result, Method);
@@ -206,6 +214,7 @@ begin
   if BufferLength(Result) < Count then
     ThrowTypeError(TooShort);
   CheckNotDetached(V, Method);
+  { it may even have made this one smaller }
   if Last > BufferLength(V) then
     Count := BufferLength(V) - First;
   if Count > 0 then
@@ -222,6 +231,7 @@ begin
   Result := Slice(A, True, 'SharedArrayBuffer.prototype.slice');
 end;
 
+{ larger is only allowed up to the maximum, and shared ones never get smaller }
 function Resize(const A: TArguments; IsShared: Boolean; Method: PAnsiChar): TTagged;
 var
   V: TTagged;
@@ -243,6 +253,7 @@ begin
   { what comes back later is 0 }
   if NewLength < OldLength then
     FillChar(BufferData(V)[NewLength], OldLength - NewLength, 0);
+  { the memory was set aside for the maximum from the beginning }
   Buffer(V).ByteLength := NewNumber(NewLength);
   Result := UndefinedValue;
 end;
@@ -257,6 +268,7 @@ begin
   Result := Resize(A, True, 'SharedArrayBuffer.prototype.grow');
 end;
 
+{ the bytes go to a new buffer, and this one cannot be used any more }
 function Transfer(const A: TArguments; KeepsResizable: Boolean; Method: PAnsiChar): TTagged;
 var
   V: TTagged;
@@ -276,6 +288,7 @@ begin
   end;
   CheckNotDetached(V, Method);
   CheckNotImmutable(V, Method);
+  { some belong to somebody who needs them }
   if (Buffer(V).DetachKey <> UndefinedValue) or (BufferFlags(V) and kBufferIsDetachable = 0) then
     ThrowTypeError(TMessageTemplate.kDataCloneErrorNonDetachableArrayBuffer);
   MaximumLength := -1;
@@ -285,6 +298,7 @@ begin
     if Length > MaximumLength then
       ThrowRangeError(TMessageTemplate.kInvalidArrayBufferLength);
   end;
+  { nothing has to be copied if the size stays }
   if not IsResizable(V) and (Length = BufferLength(V)) then
   begin
     { the memory itself }
@@ -336,6 +350,7 @@ begin
   InstallToStringTag(P, 'ArrayBuffer');
 end;
 
+{ much the same as above, but it cannot be detached }
 procedure InstallSharedArrayBuffer;
 var
   F, P: TTagged;
@@ -369,12 +384,14 @@ begin
   B := A[0];
   if not HasType(B, TInstanceType.JS_ARRAY_BUFFER) and not HasType(B, TInstanceType.JS_SHARED_ARRAY_BUFFER) then
     ThrowTypeError(TMessageTemplate.kDataViewNotArrayBuffer);
+  { it must not be below 0 or too large }
   Offset := TryIndex(A[1]);
   if Offset < 0 then
     ThrowRangeError(TMessageTemplate.kInvalidOffset, A[1]);
   CheckNotDetached(B, kMethod);
   if Offset > BufferLength(B) then
     ThrowRangeError(TMessageTemplate.kInvalidOffset, NewNumber(Offset));
+  { without a length it reaches to the end, wherever that is }
   FollowsBuffer := False;
   if A[2] = UndefinedValue then
   begin
@@ -386,6 +403,7 @@ begin
     Length := ToInteger(A[2]);
     if TryIndex(NewNumber(Length)) < 0 then
       ThrowRangeError(TMessageTemplate.kInvalidDataViewLength, NewNumber(Length));
+    { the length was asked for with a function, which may have taken the memory away }
     CheckNotDetached(B, kMethod);
     if Offset + Length > BufferLength(B) then
       ThrowRangeError(TMessageTemplate.kInvalidDataViewLength, NewNumber(Length));
@@ -400,6 +418,7 @@ begin
   Result := NewJSObjectFromMap(Map);
   View(Result).Buffer := B;
   View(Result).ByteOffset := NewNumber(Offset);
+  { 0 and undefined say that it follows the buffer }
   View(Result).ByteLength := Smi(0);
   View(Result).Length := UndefinedValue;
   if not FollowsBuffer then
@@ -409,12 +428,14 @@ begin
   end;
 end;
 
+{ it is certain from here on that the fields are there }
 procedure CheckView(V: TTagged; Method: PAnsiChar);
 begin
   if not HasType(V, TInstanceType.JS_DATA_VIEW) then
     ThrowIncompatible(Method, V);
 end;
 
+{ a buffer that got smaller can leave the view without ground }
 procedure CheckInBounds(V: TTagged; Method: PAnsiChar);
 begin
   if IsOutOfBounds(V) then
@@ -457,6 +478,7 @@ begin
   Result := TypedArrayData(V) + Trunc(Index);
 end;
 
+{ an index is checked before anything else is }
 function CheckedIndex(V: TTagged): Double;
 begin
   Result := TryIndex(V);
@@ -464,6 +486,7 @@ begin
     ThrowRangeError(TMessageTemplate.kInvalidDataViewAccessorOffset);
 end;
 
+{ this machine has the lowest byte first, so for the other order they are turned round }
 procedure CopyBytes(Source, Target: PByte; Size: LongInt; IsLittleEndian: Boolean); inline;
 var
   I: LongInt;
@@ -482,6 +505,7 @@ var
 begin
   CheckView(A.Receiver, Method);
   Index := CheckedIndex(A[0]);
+  { without the second argument the highest byte comes first }
   CopyBytes(Locate(A.Receiver, Index, Kind, Method), @Bytes, ElementSize(Kind), ToBoolean(A[1]));
   Result := LoadNumber(@Bytes, Kind);
 end;
@@ -495,6 +519,7 @@ begin
   CheckView(A.Receiver, Method);
   CheckNotImmutable(View(A.Receiver).Buffer, Method);
   Index := CheckedIndex(A[0]);
+  { the value is converted first, and may change the buffer }
   Value := ToElement(A[1], Kind);
   StoreNumber(@Bytes, Kind, Value);
   CopyBytes(@Bytes, Locate(A.Receiver, Index, Kind, Method), ElementSize(Kind), ToBoolean(A[2]));
@@ -611,10 +636,12 @@ begin
   Result := SetNumber(A, TElementsKind.FLOAT16_ELEMENTS, 'DataView.prototype.setFloat16');
 end;
 
+{ all functions, which come in pairs }
 procedure InstallDataView;
 var
   P: TTagged;
 
+  { the name without what comes before the last dot }
   procedure Install(Name: PAnsiChar; Code: TBuiltin; Length: LongInt);
   begin
     SetNameInStacks(InstallFunction(P, Name + 19, Code, Length), Name);
@@ -670,12 +697,14 @@ begin
   begin
     if IsOutOfBounds(V) then
       ThrowInvalidAccess(Method);
+    { those with a sign or without, but no fractions }
     if KindOf(V) < TElementsKind.UINT8_CLAMPED_ELEMENTS then
       Exit;
   end;
   ThrowTypeError(TMessageTemplate.kNotIntegerTypedArray, V);
 end;
 
+{ an index outside is an error, unlike in a[i] }
 function CheckAccess(V, Index: TTagged): LongWord;
 var
   Length: LongWord;
@@ -741,6 +770,7 @@ begin
   StoreNumber(Address(A[0], Index, kMethod), KindOf(A[0]), Result);
 end;
 
+{ changes a number and gives back the old one }
 function Change(const A: TArguments; Operation: TOperation; Method: PAnsiChar): TTagged;
 var
   Index: LongWord;
@@ -757,6 +787,7 @@ begin
   Result := LoadNumber(P, Kind);
   Old := LoadBits(P, Kind);
   Bits := BitsOf(Value, Kind);
+  { on the bits alone, as it makes no difference if they have a sign }
   case Operation of
     TOperation.kExchange: ;
     TOperation.kAdd: Bits := Old + Bits;
@@ -765,6 +796,7 @@ begin
     TOperation.kOr: Bits := Old or Bits;
     TOperation.kXor: Bits := Old xor Bits;
   end;
+  { only as many bytes as the number has }
   Move(Bits, P^, ElementSize(Kind));
 end;
 
@@ -798,6 +830,7 @@ begin
   Result := Change(A, TOperation.kExchange, 'Atomics.exchange');
 end;
 
+{ writes only if there is what was expected }
 function AtomicsCompareExchange(const A: TArguments): TTagged;
 const
   { V8's message says this }
@@ -819,6 +852,7 @@ begin
     StoreNumber(P, Kind, Replacement);
 end;
 
+{ for these sizes no lock would be needed on any processor }
 function AtomicsIsLockFree(const A: TArguments): TTagged;
 var
   Size: Double;
@@ -827,6 +861,7 @@ begin
   Result := ToBoolean_((Size = 1) or (Size = 2) or (Size = 4) or (Size = 8));
 end;
 
+{ tells the processor that a loop is waiting. There is nothing to do here }
 function AtomicsPause(const A: TArguments): TTagged;
 var
   Value: Double;
@@ -847,6 +882,7 @@ end;
 
 type
   PWaiter = ^TWaiter;
+  { somebody who waits with waitAsync }
   TWaiter = record
     Next: PWaiter;
     { of the memory }
@@ -875,6 +911,7 @@ begin
   ThrowTypeError(TMessageTemplate.kNotInt32OrBigInt64TypedArray, V);
 end;
 
+{ out of the list, whose link is changed }
 procedure RemoveWaiter(var P: PWaiter);
 var
   W: PWaiter;
@@ -885,6 +922,7 @@ begin
   FreeMem(W);
 end;
 
+{ wakes up to Count of those that wait at this place }
 function AtomicsNotify(const A: TArguments): TTagged;
 var
   Index: LongWord;
@@ -899,12 +937,14 @@ begin
   if A[2] <> UndefinedValue then
     Count := ToInteger(A[2]);
   Woken := 0;
+  { for others nobody can wait }
   if IsSharedBuffer(View(A[0]).Buffer) then
   begin
     Address := TypedArrayData(A[0]) + PtrUInt(Index) * ElementSize(KindOf(A[0]));
     W := Waiters;
     while (W <> nil) and (Woken < Count) do
     begin
+      { it is only marked. Its promise is settled between tasks }
       if (W.Address = Address) and not W.IsWoken then
       begin
         W.IsWoken := True;
@@ -916,6 +956,7 @@ begin
   Result := Smi(Woken);
 end;
 
+{ what waitAsync gives back }
 function NewWaitResult(IsAsync: Boolean; Value: TTagged): TTagged;
 begin
   Result := NewPlainObject;
@@ -957,6 +998,7 @@ begin
     Timeout := kForever
   else if Timeout < 0 then
     Timeout := 0;
+  { the thread of a page must not stop }
   if not IsAsync and not AllowAtomicsWait then
     ThrowTypeError(TMessageTemplate.kAtomicsOperationNotAllowed, AsciiString(kMethod));
   Address := TypedArrayData(A[0]) + PtrUInt(Index) * ElementSize(Kind);
@@ -964,8 +1006,10 @@ begin
   if Timeout < kForever then
     Deadline := PlatformMicros + Trunc(Timeout * 1000);
   Text := nil;
+  { the number has changed already, so there is nothing to wait for }
   if LoadBits(Address, Kind) <> BitsOf(Value, Kind) then
     Text := 'not-equal'
+  { nobody can wake it, so only the time can end this }
   else if not IsAsync then
   begin
     while (Deadline < 0) or (PlatformMicros < Deadline) do
@@ -984,10 +1028,12 @@ begin
       Result := NewWaitResult(False, Result);
     Exit;
   end;
+  { it goes to the end of the list, as those who came first are woken first }
   W := AllocMem(SizeOf(TWaiter));
   W.Address := Address;
   W.Buffer := View(A[0]).Buffer;
   W.Deadline := Deadline;
+  { the collector has to know both values }
   RegisterRoots(@W.Buffer, 2);
   Last := @Waiters;
   while Last^ <> nil do
@@ -1007,6 +1053,7 @@ begin
   Result := Wait(A, True);
 end;
 
+{ is called by whoever runs the tasks }
 function RunWaiters: Boolean;
 var
   P: ^PWaiter;
@@ -1031,6 +1078,7 @@ begin
       P := @P^.Next;
       Continue;
     end;
+    { it is taken out before a script can run }
     Promise := P^.Promise;
     RemoveWaiter(P^);
     ResolvePromise(Promise, InternalizeAscii(Text));
@@ -1038,6 +1086,7 @@ begin
   end;
 end;
 
+{ for tests }
 function CountWaiters(Address: PByte; OfWoken: Boolean): LongInt;
 var
   W: PWaiter;
@@ -1051,6 +1100,7 @@ begin
   end;
 end;
 
+{ Atomics is no class but an object with functions }
 procedure InstallAtomics;
 var
   V: TTagged;

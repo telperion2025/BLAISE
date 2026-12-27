@@ -32,6 +32,7 @@ begin
   Result := At(V);
 end;
 
+{ the methods only work on the right kind of object }
 procedure CheckThis(const A: TArguments; InstanceType: TInstanceType; Method: PAnsiChar);
 begin
   if not HasType(A.Receiver, InstanceType) then
@@ -49,6 +50,7 @@ function MakeCollection(const A: TArguments; Name: PAnsiChar; Adder: TRootString
 var
   V, F: TTagged;
 
+  { one value of what the new collection is filled with }
   procedure Take(Value: TTagged);
   var
     Key, Entry: TTagged;
@@ -61,6 +63,7 @@ var
         Call(F, V, Value);
       Exit;
     end;
+    { for a map it has to be a pair }
     if not IsReceiver(Value) then
       ThrowTypeError(TMessageTemplate.kIteratorValueNotAnObject, Value);
     Key := GetElement(Value, 0);
@@ -82,14 +85,17 @@ begin
   Result := V;
   if IsNullOrUndefined(A[0]) then
     Exit;
+  { it is looked for even if nobody has changed it, as a getter could be there }
   F := GetProperty(V, Str[Adder]);
   if not IsCallable(F) then
     ThrowTypeError(TMessageTemplate.kPropertyNotFunction, F, Str[Adder], V);
   if F = Native(Native_) then
     F := 0;
+  { nothing to call: it can be put in directly }
   ForEachIn(A[0], Take);
 end;
 
+{ numbers and texts are never gone, so they are no use as keys here }
 procedure CheckWeakKey(V: TTagged);
 begin
   if not CanBeHeldWeakly(V) then
@@ -126,6 +132,7 @@ var
   I: PJSCollectionIterator;
 begin
   Result := NewJSObjectFromMap(Native(Map));
+  { it keeps the table and a place in it. The table knows if entries were moved }
   I := At(Result);
   I.Table := Collection(V).Table;
   I.Index := 0;
@@ -139,12 +146,14 @@ var
   Index: LongInt;
 begin
   I := At(A.Receiver);
+  { it has come to the end before }
   if I.Table = UndefinedValue then
     Exit(NewIteratorResult(UndefinedValue, True));
   Table := I.Table;
   Index := SmiValue(I.Index);
   if not NextEntry(Table, Index, Key, Value) then
   begin
+    { and stays there, even if something is added later }
     I.Table := UndefinedValue;
     Exit(NewIteratorResult(UndefinedValue, True));
   end;
@@ -154,6 +163,7 @@ begin
     kIterateKeys: Result := Key;
     kIterateValues: Result := Value;
   else
+    { a set gives each value twice, so that it looks like a map }
     if TypeOf(A.Receiver) = TInstanceType.JS_SET_ITERATOR then
       Value := Key;
     Result := NewArray([Key, Value]);
@@ -185,6 +195,7 @@ begin
   SetNative(MapSlot, NewMap(InstanceType, SizeOf(TJSCollectionIterator), 0, P));
 end;
 
+{ forEach. The function may add and remove while it runs }
 procedure VisitEntries(const A: TArguments; IsSet: Boolean);
 var
   Table, Key, Value: TTagged;
@@ -299,6 +310,7 @@ begin
   P := FindEntry(Collection(A.Receiver).Table, A[0]);
   if P <> nil then
     Exit(P^);
+  { the function may put something there itself, but its answer wins }
   Result := Call(A[1], UndefinedValue, NormalizeKey(A[0]));
   PutEntry(A.Receiver, A[0], Result);
 end;
@@ -308,6 +320,7 @@ var
   List: TTagged;
   I: LongInt;
 begin
+  { keys and lists of values in turn }
   List := GroupBy(A[0], A[1], True);
   Result := NewJSObjectFromMap(InitialMap(Native(TNativeSlot.sMapFunction)));
   Collection(Result).Table := NewOrderedTable;
@@ -342,6 +355,7 @@ begin
   InstallFunction(P, 'getOrInsert', MapGetOrInsert, 2);
   InstallFunction(P, 'getOrInsertComputed', MapGetOrInsertComputed, 2);
   InstallToStringTag(P, 'Map');
+  { this is what for of uses. It has to be the very same function }
   AddProperty(P, KeyOfName(Sym[yIterator]), Entries, kDontEnum);
   InstallIterators('Map Iterator', MapIteratorNext, TInstanceType.JS_MAP_ITERATOR, TNativeSlot.sMapIteratorPrototype,
     TNativeSlot.sMapIteratorMap);
@@ -351,6 +365,7 @@ end;
 
 function SetConstructor(const A: TArguments): TTagged;
 begin
+  { both kinds keep the values as keys in the same table }
   Result := MakeCollection(A, 'Set', sAdd, TNativeSlot.sSetAdd, False, False, AddToMap);
 end;
 
@@ -421,6 +436,7 @@ begin
   if not IsReceiver(V) then
     ThrowTypeError(TMessageTemplate.kArgumentIsNonObject, AsciiString(Method));
   Result.Value := V;
+  { the order of these is laid down by the standard, as getters can see it }
   Result.Size := ToNumberValue(GetProperty(V, Str[sSize]));
   if IsNaN(Result.Size) then
     ThrowTypeError(TMessageTemplate.kSizeIsNaN);
@@ -449,6 +465,7 @@ procedure VisitKeysOf(const R: TIteratorRecord; Visit: TKeyVisitor);
 var
   Key: TTagged;
 begin
+  { -0 is the same as 0 here }
   while IteratorStep(R, Key) do
     if not Visit(NormalizeKey(Key)) then
     begin
@@ -486,6 +503,7 @@ var
     Result := True;
   end;
 
+{ the smaller one is gone through, as that is less work }
 begin
   CheckThis(A, TInstanceType.JS_SET, 'Set.prototype.difference');
   R := GetSetRecord(A[0], 'Set.prototype.difference');
@@ -562,12 +580,14 @@ var
   function Missing(Key: TTagged): Boolean;
   begin
     IsSubset := False;
+    { one is enough to know }
     Result := False;
   end;
 
 begin
   CheckThis(A, TInstanceType.JS_SET, 'Set.prototype.isSubsetOf');
   R := GetSetRecord(A[0], 'Set.prototype.isSubsetOf');
+  { the larger one cannot be part of the smaller one }
   IsSubset := EntryCount(Collection(A.Receiver).Table) <= R.Size;
   if IsSubset then
     VisitThoseWith(Collection(A.Receiver).Table, R, False, Missing);
@@ -659,6 +679,7 @@ begin
   InstallFunction(P, 'symmetricDifference', SetSymmetricDifference, 1);
   InstallFunction(P, 'union', SetUnion, 1);
   Values := InstallFunction(P, 'values', SetValues, 0);
+  { keys, values and the iterator are one function }
   InstallValue(P, 'keys', Values);
   InstallToStringTag(P, 'Set');
   AddProperty(P, KeyOfName(Sym[yIterator]), Values, kDontEnum);
@@ -698,6 +719,7 @@ end;
 
 function WeakMapGet(const A: TArguments): TTagged;
 var
+  { what cannot be a key is simply not there. Only set complains }
   P: PTagged;
 begin
   CheckThis(A, TInstanceType.JS_WEAK_MAP, 'WeakMap.prototype.get');
@@ -739,6 +761,7 @@ var
   P: PTagged;
 begin
   CheckThis(A, TInstanceType.JS_WEAK_MAP, 'WeakMap.prototype.getOrInsertComputed');
+  { what is wrong with the function is told before what is wrong with the key }
   if not IsCallable(A[1]) then
     ThrowTypeError(TMessageTemplate.kCalledNonCallable, AsciiString('WeakMap.prototype.getOrInsertComputed'));
   CheckWeakKey(A[0]);
@@ -809,6 +832,7 @@ begin
   C.Registry := Registry;
   C.UnregisterToken := Token;
   C.Next := UndefinedValue;
+  { the collector takes the target out when nobody else has it }
   C.Previous := UndefinedValue;
 end;
 
@@ -820,6 +844,7 @@ begin
   if not CanBeHeldWeakly(A[0]) then
     ThrowTypeError(TMessageTemplate.kInvalidWeakRefsWeakRefConstructorTarget);
   Result := NewObjectFromConstructor(A.Callee, A.NewTarget);
+  { within one task the object does not vanish, or the script could see it come and go }
   KeepDuringJob(A[0]);
   Collection(Result).Table := NewWeakCell(A[0], UndefinedValue, UndefinedValue, UndefinedValue);
 end;
@@ -830,6 +855,7 @@ begin
   Result := PWeakCell(At(Collection(A.Receiver).Table)).Target;
   if Result = 0 then
     Exit(UndefinedValue);
+  { the same for whoever has got it }
   KeepDuringJob(Result);
 end;
 
@@ -870,6 +896,7 @@ begin
   R.ClearedCells := UndefinedValue;
   R.IsScheduled := FalseValue;
   Cell := NewWeakCell(Result, UndefinedValue, UndefinedValue, UndefinedValue);
+  { so that all of them can be found when something was collected }
   if Registries <> 0 then
     PWeakCell(At(Cell)).Next := Registries;
   Registries := Cell;
@@ -882,11 +909,13 @@ begin
   CheckThis(A, TInstanceType.JS_FINALIZATION_REGISTRY, 'FinalizationRegistry.prototype.register');
   if not CanBeHeldWeakly(A[0]) then
     ThrowTypeError(TMessageTemplate.kInvalidWeakRefsRegisterTarget);
+  { the target could never vanish if the registry held it itself }
   if A[0] = A[1] then
     ThrowTypeError(TMessageTemplate.kWeakRefsRegisterTargetAndHoldingsMustNotBeSame);
   if (A[2] <> UndefinedValue) and not CanBeHeldWeakly(A[2]) then
     ThrowTypeError(TMessageTemplate.kInvalidWeakRefsUnregisterToken, A[2]);
   Cell := NewWeakCell(A[0], A[1], A.Receiver, A[2]);
+  { at the front of its list }
   PWeakCell(At(Cell)).Next := Registry(A.Receiver).ActiveCells;
   Registry(A.Receiver).ActiveCells := Cell;
   Result := UndefinedValue;
@@ -900,6 +929,7 @@ begin
   if not CanBeHeldWeakly(A[0]) then
     ThrowTypeError(TMessageTemplate.kInvalidWeakRefsUnregisterToken, A[0]);
   Result := FalseValue;
+  { all with this token are taken out }
   P := @Registry(A.Receiver).ActiveCells;
   while P^ <> UndefinedValue do
     if PWeakCell(At(P^)).UnregisterToken = A[0] then
@@ -916,6 +946,7 @@ var
   P: PTagged;
   Cell: PWeakCell;
 begin
+  { the function can change the list, so each time it is searched from the beginning }
   repeat
     P := @Registry(V).ActiveCells;
     while (P^ <> UndefinedValue) and (PWeakCell(At(P^)).Target <> 0) do
@@ -923,6 +954,7 @@ begin
     if P^ = UndefinedValue then
       Exit;
     Cell := At(P^);
+    { it is out of the list before the call, so it is told only once }
     P^ := Cell.Next;
     HasAny := True;
     Call(Registry(V).Cleanup, UndefinedValue, Cell.Holdings);
@@ -957,5 +989,6 @@ begin
 end;
 
 initialization
+  { the collector has to know them }
   RegisterRoots(@Registries, 1);
 end.

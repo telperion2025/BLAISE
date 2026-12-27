@@ -20,6 +20,7 @@ uses
 
 { --- Reflect --- }
 
+{ all of them want an object as the first argument }
 function Target(const A: TArguments; Method: PAnsiChar): TTagged;
 begin
   Result := A[0];
@@ -36,6 +37,7 @@ begin
   V := Target(A, 'Reflect.defineProperty');
   K := ToPropertyKey(A[1]);
   ToPropertyDescriptor(A[2], D);
+  { unlike with Object, a failure is an answer and no error }
   Result := ToBoolean_(DefineOwnProperty(V, K, D, TShouldThrow.kDontThrow));
 end;
 
@@ -63,6 +65,7 @@ var
 begin
   if not IsConstructor(A[0]) then
     ThrowTypeError(TMessageTemplate.kNotConstructor, A[0]);
+  { what new.target is. It can be another one than the function that is called }
   NewTarget := A[0];
   if A.Count > 2 then
     NewTarget := A[2];
@@ -77,6 +80,7 @@ var
   V, Receiver: TTagged;
 begin
   V := Target(A, 'Reflect.get');
+  { what is before the dot for a getter. It can be another one than the object }
   Receiver := V;
   if A.Count > 2 then
     Receiver := A[2];
@@ -113,6 +117,7 @@ begin
   Result := ToBoolean_(IsExtensible(Target(A, 'Reflect.isExtensible')));
 end;
 
+{ with symbols, and also those that for in does not show }
 function ReflectOwnKeys(const A: TArguments): TTagged;
 var
   Keys: TTagged;
@@ -132,6 +137,7 @@ var
   K: TPropertyKey;
 begin
   V := Target(A, 'Reflect.set');
+  { a setter sees this one }
   Receiver := V;
   if A.Count > 3 then
     Receiver := A[3];
@@ -159,6 +165,7 @@ begin
   InstallFunction(V, 'deleteProperty', ReflectDeleteProperty, 2);
   SetNative(TNativeSlot.sReflectApply, InstallFunction(V, 'apply', ReflectApply, 3));
   SetNative(TNativeSlot.sReflectConstruct, InstallFunction(V, 'construct', ReflectConstruct, 2));
+  { calls through these two do not show in a stack }
   HideInStacks(Native(TNativeSlot.sReflectApply));
   HideInStacks(Native(TNativeSlot.sReflectConstruct));
   InstallFunction(V, 'get', ReflectGet, 2);
@@ -180,6 +187,7 @@ var
 
 function MakeProxy(const A: TArguments): TTagged;
 begin
+  { a proxy needs an object behind it, and one that knows what to do instead }
   if not IsReceiver(A[0]) or not IsReceiver(A[1]) then
     ThrowTypeError(TMessageTemplate.kProxyNonObject);
   Result := NewProxy(A[0], A[1]);
@@ -192,6 +200,7 @@ begin
   Result := MakeProxy(A);
 end;
 
+{ whatever is done with the proxy from now on is an error }
 function ProxyRevoke(const A: TArguments): TTagged;
 var
   Slot: PTagged;
@@ -201,6 +210,7 @@ begin
   begin
     PJSProxy(At(Slot^)).Handler := NullValue;
     PJSProxy(At(Slot^)).Target := NullValue;
+    { the function can be called again, but there is nothing left to do }
     Slot^ := NullValue;
   end;
   Result := UndefinedValue;

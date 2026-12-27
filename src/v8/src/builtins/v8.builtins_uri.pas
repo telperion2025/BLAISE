@@ -31,6 +31,7 @@ begin
   ThrowError(TErrorKind.kURIError, TMessageTemplate.kURIMalformed);
 end;
 
+{ as % and two digits }
 procedure AddByte(var B: TStringBuilder; Value: LongWord); inline;
 begin
   B.AddChar(Ord('%'));
@@ -38,6 +39,7 @@ begin
   B.AddChar(Ord(kHex[Value and 15]));
 end;
 
+{ all that is not in Unescaped is written as the bytes of UTF-8 }
 function Encode(V: TTagged; const Unescaped: TAsciiSet): TTagged;
 var
   C: TChars;
@@ -52,6 +54,7 @@ begin
   while I < C.Length do
   begin
     Code := CodePointAt(C, I);
+    { two halves count as one character }
     Inc(I, 1 + Ord(Code > $FFFF));
     if Code < 128 then
       if AnsiChar(Code) in Unescaped then
@@ -65,6 +68,7 @@ begin
     end
     else if Code <= $FFFF then
     begin
+      { half a character has no bytes }
       if Code and $F800 = $D800 then
         ThrowMalformed;
       AddByte(B, $E0 or Code shr 12);
@@ -120,15 +124,18 @@ begin
     end;
     Start := I;
     Code := ReadByte;
+    { one byte alone }
     if Code < 128 then
     begin
       if AnsiChar(Code) in Reserved then
+        { decoded it would mean something else in an address }
         B.AddPart(V, Start, I)
       else
         B.AddChar(Code);
       Continue;
     end;
     case Code of
+      { the first byte says how many follow }
       $C2..$DF:
         begin
           Count := 1;
@@ -153,11 +160,13 @@ begin
     while Count > 0 do
     begin
       Next := ReadByte;
+      { all further ones begin with 10 in bits }
       if Next and $C0 <> $80 then
         ThrowMalformed;
       Code := Code shl 6 or Next and $3F;
       Dec(Count);
     end;
+    { written longer than needed, too large, or half a character }
     if (Code < Least) or (Code > $10FFFF) or (Code and $FFFFF800 = $D800) then
       ThrowMalformed;
     B.AddCodePoint(Code);
@@ -185,6 +194,7 @@ begin
   Result := Encode(A[0], kLetters + kMarks);
 end;
 
+{ the way of old times, which knows no UTF-8 }
 function Escape(const A: TArguments): TTagged;
 var
   Shift: LongInt;
@@ -206,6 +216,7 @@ begin
       AddByte(B, Code)
     else
     begin
+      { four digits }
       B.AddAscii('%u');
       for Shift := 3 downto 0 do
         B.AddChar(Ord(kHex[Code shr (Shift * 4) and 15]));
@@ -214,6 +225,7 @@ begin
   Result := B.Finish;
 end;
 
+{ what makes no sense stays as it is, without an error }
 function Unescape(const A: TArguments): TTagged;
 var
   V: TTagged;
@@ -227,6 +239,7 @@ var
   var
     J, Digit: LongInt;
   begin
+    { the text ends before that }
     if At + Count > C.Length then
       Exit(False);
     Code := 0;

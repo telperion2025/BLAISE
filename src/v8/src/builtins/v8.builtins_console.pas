@@ -42,6 +42,7 @@ var
 begin
   if (A.Count < Index + 2) or not IsString(A[Index]) then
     Exit;
+  { the texts stand on each other, the innermost one on top }
   Texts[0] := A[Index];
   Offsets[0] := 0;
   Depth := 1;
@@ -54,16 +55,19 @@ begin
       Inc(Offset);
     if Offset >= C.Length - 1 then
     begin
+      { this one is at its end. The one below goes on }
       Dec(Depth);
       Continue;
     end;
     Kind := CharAt(C, Offset + 1);
     Offsets[Depth - 1] := Offset + 2;
+    { no letter that means something }
     if Kind > 127 then
       Kind := 0;
     Value := A[Index];
     case AnsiChar(Kind) of
       'd', 'f', 'i':
+        { a symbol cannot be made a number }
         if HasType(Value, TInstanceType.SYMBOL) then
           Value := NaNValue
         else if AnsiChar(Kind) = 'f' then
@@ -75,6 +79,7 @@ begin
           Value := Call(Native(TNativeSlot.sStringFunction), UndefinedValue, Value);
           if Depth < kMaxDepth then
           begin
+            { what came in is searched as well }
             Texts[Depth] := Value;
             Offsets[Depth] := 0;
             Inc(Depth);
@@ -87,10 +92,12 @@ begin
           Continue;
         end;
       '%': Continue;
+    { nothing special, so the % is only a % }
     else
       Offsets[Depth - 1] := Offset + 1;
       Continue;
     end;
+    { it takes the place of the argument }
     A.Items[Index] := Value;
     Inc(Index);
   end;
@@ -99,10 +106,12 @@ end;
 function Tell(Method: TConsoleMethod; const A: TArguments): TTagged;
 begin
   Result := UndefinedValue;
+  { only these take a text with % }
   if Method in [TConsoleMethod.kDebug..TConsoleMethod.kWarn, TConsoleMethod.kTrace..TConsoleMethod.kGroupCollapsed] then
     Format(A, 0)
   else if Method = TConsoleMethod.kAssert then
   begin
+    { nothing is said if it is true }
     if ToBoolean(A[0]) then
       Exit;
     Format(A, 1);
@@ -247,9 +256,11 @@ begin
   InstallFunction(V, 'timeStamp', ConsoleTimeStamp, 0, kNoAttributes);
 end;
 
+{ one more console, with the same methods }
 function ConsoleContext(const A: TArguments): TTagged;
 begin
   if A.Count > 0 then
+    { this can throw, and nothing else is done with the name }
     ToString(A[0]);
   Result := NewObjectWithPrototype(NewPlainObject);
   InstallMethods(Result);
