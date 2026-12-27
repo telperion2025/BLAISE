@@ -88,6 +88,9 @@ Chromium has parts of its own from others. These come from [ICU](https://icu.uni
 | `src/third_party/icu/icu.smpdtfmt.pas` | `source/i18n/smpdtfmt.cpp`, `datefmt.cpp` |
 | `src/third_party/icu/icu.dtitvfmt.pas` | `source/i18n/dtitvfmt.cpp`, `dtitvinf.cpp`, `formattedval_iterimpl.cpp` |
 | `src/third_party/icu/icu.tzfmt.pas` | `source/i18n/tzfmt.cpp`, `tzgnames.cpp`, `tznames.cpp`, `tznames_impl.cpp`, `zonemeta.cpp` |
+| `src/third_party/icu/icu.listformatter.pas` | `source/i18n/listformatter.cpp`, `formattedval_sbimpl.cpp` |
+| `src/third_party/icu/icu.reldatefmt.pas` | `source/i18n/reldatefmt.cpp` |
+| `src/third_party/icu/icu.locdspnm.pas` | `source/common/locdspnm.cpp`, `locresdata.cpp` |
 | `src/third_party/icu/icu.calendar_fields.pas` | `source/i18n/calendar.cpp`, `gregocal.cpp`, `chnsecal.cpp`, `erarules.cpp` and the other calendars |
 | `src/third_party/icu/icu.uts46.pas` | `source/common/uts46.cpp` |
 | `src/third_party/icu/icu.uchar.pas`, `icu.normalizer2.pas`, `icu.uniset.pas` | Written for BLAISE, to answer as `uchar.h`, `normalizer2.h` and `uniset.h` do |
@@ -664,8 +667,13 @@ V8 is in Chromium's folder `v8`, under its own BSD licence: `licences/v8.txt`. T
 | `objects/v8.js_locale.pas` | `objects/js-locale.*` |
 | `objects/v8.js_modules.pas` | `objects/module.*` |
 | `objects/v8.js_date_time_format.pas` | `objects/js-date-time-format.*` |
+| `objects/v8.js_display_names.pas` | `objects/js-display-names.*` |
+| `objects/v8.js_duration_format.pas` | `objects/js-duration-format.*` |
+| `objects/v8.js_list_format.pas` | `objects/js-list-format.*`, and StringListFromIterable of `builtins/iterator.tq` |
 | `objects/v8.js_number_format.pas` | `objects/js-number-format.*` and `js-plural-rules.*` |
 | `objects/v8.js_objects.pas` | `objects/js-objects.*`, `objects.*`, `lookup.*`, `elements.*`, `keys.*`, `js-proxy.h`, `js-array.*`, `js-function.*`, `property-descriptor.*`, `arguments.*` and `accessors.*` |
+| `objects/v8.js_relative_time_format.pas` | `objects/js-relative-time-format.*` |
+| `objects/v8.js_segmenter.pas` | `objects/js-segmenter.*`, `js-segments.*`, `js-segment-iterator.*` and `js-break-iterator.*` |
 | `objects/v8.map.pas` | `objects/map.*`, `descriptor-array.*`, `transitions.*`, `lookup-cache.*` and `map-updater.*` |
 | `objects/v8.object_.pas` | `objects/objects.*`, `builtins/conversion.tq`, `numbers/conversions.*` and `strings/string-case.*` |
 | `objects/v8.objects.pas` | `objects/*.h`, `instance-type.h`, `smi.h`, `tagged.h`, `map.h`, `js-objects.h`, `contexts.h` and others |

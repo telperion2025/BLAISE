@@ -17,7 +17,8 @@ function DateValue(V: TTagged): Double; inline;
 implementation
 
 uses
-  v8.builtins, v8.contexts, v8.date, v8.dictionary, v8.execution, v8.install, v8.isolate, v8.js_date_time_format, v8.js_objects,
+  v8.builtins, v8.contexts, v8.date, v8.dictionary, v8.execution, v8.install, v8.isolate, v8.js_date_time_format,
+    v8.js_objects,
   v8.message_template,
   v8.messages, v8.object_, v8.roots, v8.string_;
 

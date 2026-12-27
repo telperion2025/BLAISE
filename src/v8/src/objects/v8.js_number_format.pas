@@ -331,7 +331,7 @@ var
 begin
   FillChar(D, SizeOf(D), 0);
   Requested := CanonicalizeLocaleList(Locales);
-  Options := CoerceOptionsToObject(Options);
+  Options := CoerceOptionsToObject(Options, Service);
   ReadLocaleMatcher(Options, Service);
   GetWordOption(Options, 'numberingSystem', Numbers);
   ResolveNumbers(Requested, Numbers, TIntlKind.kNumberFormat, R, D);
@@ -609,7 +609,7 @@ begin
   Map := MapForNew(A, kName, True);
   FillChar(D, SizeOf(D), 0);
   Requested := CanonicalizeLocaleList(A[0]);
-  Options := CoerceOptionsToObject(A[1]);
+  Options := CoerceOptionsToObject(A[1], 'Intl.PluralRules');
   ReadLocaleMatcher(Options, kName);
   D.IsOrdinal := GetStringOption(Options, 'type', kName, ['cardinal', 'ordinal'], 0) = 1;
   D.Number.Notation := TNotation(GetStringOption(Options, 'notation', kName, kNotations, 0));

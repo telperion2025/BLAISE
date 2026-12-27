@@ -169,7 +169,7 @@ begin
     Tag := IntlExtra(Tag)^
   else
     Tag := v8.object_.ToString(Tag);
-  Options := CoerceOptionsToObject(A[1]);
+  Options := CoerceOptionsToObject(A[1], 'Intl.Locale');
   if Chars(Tag).Length = 0 then
     ThrowRangeError(TMessageTemplate.kLocaleNotEmpty);
   if not Canonical(Tag, Tag) then

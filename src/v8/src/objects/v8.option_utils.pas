@@ -18,8 +18,8 @@ const
 
 { an empty one for undefined }
 function GetOptionsObject(Options: TTagged): TTagged;
-{ undefined becomes an empty object, and other values become objects }
-function CoerceOptionsToObject(Options: TTagged): TTagged;
+{ undefined becomes an empty object, and other values become objects. Method is for the message if it is null }
+function CoerceOptionsToObject(Options: TTagged; Method: PAnsiChar): TTagged;
 { the property as it is }
 function GetOption(Options: TTagged; Name: PAnsiChar): TTagged;
 { a string, or undefined }
@@ -77,10 +77,12 @@ begin
   Result := Options;
 end;
 
-function CoerceOptionsToObject(Options: TTagged): TTagged;
+function CoerceOptionsToObject(Options: TTagged; Method: PAnsiChar): TTagged;
 begin
   if Options = UndefinedValue then
     Exit(NewObjectWithPrototype(NullValue));
+  if Options = NullValue then
+    ThrowTypeError(TMessageTemplate.kCalledOnNullOrUndefined, AsciiString(Method));
   Result := ToObject(Options);
 end;
 

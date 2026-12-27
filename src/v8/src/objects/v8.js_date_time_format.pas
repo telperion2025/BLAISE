@@ -786,7 +786,7 @@ var
 begin
   FillChar(D, SizeOf(D), 0);
   Requested := CanonicalizeLocaleList(Locales);
-  Options := CoerceOptionsToObject(Options);
+  Options := CoerceOptionsToObject(Options, Service);
   ReadLocaleMatcher(Options, Service);
   GetWordOption(Options, 'calendar', Calendar);
   GetWordOption(Options, 'numberingSystem', Numbers);

@@ -14,12 +14,14 @@ procedure InstallIntl;
 implementation
 
 uses
-  icu.uloc, v8.builtins, v8.contexts, v8.dictionary, v8.install, v8.intl_objects, v8.js_date_time_format, v8.js_locale,
-  v8.js_number_format, v8.js_objects, v8.objects, v8.roots, v8.string_;
+  icu.uloc, v8.builtins, v8.contexts, v8.dictionary, v8.install, v8.intl_objects, v8.js_date_time_format,
+  v8.js_display_names, v8.js_duration_format, v8.js_list_format, v8.js_locale, v8.js_number_format, v8.js_objects,
+    v8.js_relative_time_format,
+  v8.js_segmenter, v8.map, v8.objects, v8.roots, v8.string_;
 
 var
   { the numbers of these functions, or 0 if they have none yet }
-  BoundFormatCode, BoundDateFormatCode, LocaleCode: LongInt;
+  BoundFormatCode, BoundDateFormatCode, BoundBreakCode, BreakGetterCode, LocaleCode: LongInt;
 
 { --- Intl itself --- }
 
@@ -76,6 +78,30 @@ begin
     'get Intl.DateTimeFormat.prototype.format'), BoundDateFormatCode, 1);
 end;
 
+{ a function that belongs to one v8BreakIterator }
+function BoundBreak(const A: TArguments): TTagged;
+begin
+  Result := AskBreakIterator(ClosureSlot(A.Callee, 0)^, TBreakQuestion(SmiValue(ClosureSlot(A.Callee, 1)^)), A[0]);
+end;
+
+{ the getters of Intl.v8BreakIterator.prototype, which give such functions. The getter knows which one it is }
+function BreakGetter(const A: TArguments): TTagged;
+var
+  Question: TTagged;
+  Place: PTagged;
+begin
+  Question := ClosureSlot(A.Callee, 0)^;
+  Place := BreakIteratorFunction(A.Receiver, TBreakQuestion(SmiValue(Question)));
+  Result := Place^;
+  if Result <> UndefinedValue then
+    Exit;
+  { only the first one, adoptText, takes something }
+  Result := NewBuiltinClosure(BoundBreakCode, EmptyString, Ord(Question = Smi(Ord(TBreakQuestion.kAdoptText))), 2);
+  ClosureSlot(Result, 0)^ := A.Receiver;
+  ClosureSlot(Result, 1)^ := Question;
+  Place^ := Result;
+end;
+
 { --- supportedLocalesOf --- }
 
 function DateTimeFormatSupportedLocalesOf(const A: TArguments): TTagged;
@@ -91,6 +117,36 @@ end;
 function PluralRulesSupportedLocalesOf(const A: TArguments): TTagged;
 begin
   Result := SupportedLocalesOf(A, TLocaleData.kAny, 'Intl.PluralRules.supportedLocalesOf');
+end;
+
+function BreakIteratorSupportedLocalesOf(const A: TArguments): TTagged;
+begin
+  Result := SupportedLocalesOf(A, TLocaleData.kAny, 'Intl.v8BreakIterator.supportedLocalesOf');
+end;
+
+function RelativeTimeFormatSupportedLocalesOf(const A: TArguments): TTagged;
+begin
+  Result := SupportedLocalesOf(A, TLocaleData.kCalendar, 'Intl.RelativeTimeFormat.supportedLocalesOf');
+end;
+
+function ListFormatSupportedLocalesOf(const A: TArguments): TTagged;
+begin
+  Result := SupportedLocalesOf(A, TLocaleData.kLists, 'Intl.ListFormat.supportedLocalesOf');
+end;
+
+function DisplayNamesSupportedLocalesOf(const A: TArguments): TTagged;
+begin
+  Result := SupportedLocalesOf(A, TLocaleData.kCalendar, 'Intl.DisplayNames.supportedLocalesOf');
+end;
+
+function DurationFormatSupportedLocalesOf(const A: TArguments): TTagged;
+begin
+  Result := SupportedLocalesOf(A, TLocaleData.kNumbers, 'Intl.DurationFormat.supportedLocalesOf');
+end;
+
+function SegmenterSupportedLocalesOf(const A: TArguments): TTagged;
+begin
+  Result := SupportedLocalesOf(A, TLocaleData.kAny, 'Intl.Segmenter.supportedLocalesOf');
 end;
 
 { --- Intl.Locale --- }
@@ -125,6 +181,53 @@ begin
   InstallToStringTag(Result, FullName);
 end;
 
+{ Intl.v8BreakIterator }
+procedure InstallBreakIterator(Intl: TTagged);
+var
+  P, Getter: TTagged;
+  Question: TBreakQuestion;
+begin
+  P := InstallService(Intl, TIntlKind.kBreakIterator, 'v8BreakIterator', 'Object', BreakIteratorConstructor,
+    BreakIteratorSupportedLocalesOf, 0);
+  InstallFunction(P, 'resolvedOptions', BreakIteratorResolvedOptions, 0);
+  for Question := Low(TBreakQuestion) to High(TBreakQuestion) do
+  begin
+    Getter := NewBuiltinClosure(BreakGetterCode, Concat(AsciiString('get '), InternalizeAscii(
+      kBreakQuestionNames[Question])), 0, 1);
+    ClosureSlot(Getter, 0)^ := Smi(Ord(Question));
+    AddProperty(P, KeyOfName(InternalizeAscii(kBreakQuestionNames[Question])), NewAccessorPair(Getter, UndefinedValue),
+      kDontEnum, True);
+  end;
+end;
+
+{ Intl.Segmenter, and what its segments and their iterators inherit }
+procedure InstallSegmenter(Intl: TTagged);
+var
+  P: TTagged;
+
+  function MapWith(Prototype: TTagged): TTagged;
+  begin
+    MakePrototypeMap(Prototype);
+    Result := NewMap(TInstanceType.JS_INTL_OBJECT, SizeOf(TJSPrimitiveWrapper), 0, Prototype);
+  end;
+
+begin
+  P := InstallService(Intl, TIntlKind.kSegmenter, 'Segmenter', 'Intl.Segmenter', SegmenterConstructor,
+    SegmenterSupportedLocalesOf, 0);
+  InstallFunction(P, 'resolvedOptions', SegmenterResolvedOptions, 0);
+  InstallFunction(P, 'segment', SegmenterSegment, 1);
+
+  P := NewPlainObject;
+  SetNative(TNativeSlot.sIntlSegmentsMap, MapWith(P));
+  InstallFunction(P, 'containing', SegmentsContaining, 1);
+  InstallFunction(P, Sym[yIterator], '[Symbol.iterator]', SegmentsIterator, 0);
+
+  P := NewObjectWithPrototype(Native(TNativeSlot.sIteratorPrototype));
+  SetNative(TNativeSlot.sIntlSegmentIteratorMap, MapWith(P));
+  InstallToStringTag(P, 'Segmenter String Iterator');
+  InstallFunction(P, 'next', SegmentIteratorNext, 0);
+end;
+
 procedure InstallIntl;
 var
   Intl, P: TTagged;
@@ -132,6 +235,8 @@ var
 begin
   if BoundFormatCode = 0 then
   begin
+    BoundBreakCode := RegisterBuiltin(BoundBreak);
+    BreakGetterCode := RegisterBuiltin(BreakGetter);
     BoundFormatCode := RegisterBuiltin(BoundFormat);
     BoundDateFormatCode := RegisterBuiltin(BoundDateFormat);
     LocaleCode := RegisterBuiltin(LocaleMethod);
@@ -161,12 +266,28 @@ begin
   InstallFunction(P, 'formatRange', NumberFormatFormatRange, 2);
   InstallFunction(P, 'formatRangeToParts', NumberFormatFormatRangeToParts, 2);
 
+  InstallBreakIterator(Intl);
+
   { the forms of words }
   P := InstallService(Intl, TIntlKind.kPluralRules, 'PluralRules', 'Intl.PluralRules', PluralRulesConstructor,
     PluralRulesSupportedLocalesOf, 0);
   InstallFunction(P, 'resolvedOptions', PluralRulesResolvedOptions, 0);
   InstallFunction(P, 'select', PluralRulesSelect, 1);
   InstallFunction(P, 'selectRange', PluralRulesSelectRange, 2);
+
+  { how long ago }
+  P := InstallService(Intl, TIntlKind.kRelativeTimeFormat, 'RelativeTimeFormat', 'Intl.RelativeTimeFormat',
+    RelativeTimeFormatConstructor, RelativeTimeFormatSupportedLocalesOf, 0);
+  InstallFunction(P, 'resolvedOptions', RelativeTimeFormatResolvedOptions, 0);
+  InstallFunction(P, 'format', RelativeTimeFormatFormat, 2);
+  InstallFunction(P, 'formatToParts', RelativeTimeFormatFormatToParts, 2);
+
+  { several things in a row }
+  P := InstallService(Intl, TIntlKind.kListFormat, 'ListFormat', 'Intl.ListFormat', ListFormatConstructor,
+    ListFormatSupportedLocalesOf, 0);
+  InstallFunction(P, 'resolvedOptions', ListFormatResolvedOptions, 0);
+  InstallFunction(P, 'format', ListFormatFormat, 1);
+  InstallFunction(P, 'formatToParts', ListFormatFormatToParts, 1);
 
   { a language }
   P := InstallService(Intl, TIntlKind.kLocale, 'Locale', 'Intl.Locale', LocaleConstructor, nil, 1);
@@ -176,6 +297,21 @@ begin
     else
       AddProperty(P, KeyOfName(InternalizeAscii(kLocaleNames[Question])), NewAccessorPair(NewLocaleMethod(Question,
         'get '), UndefinedValue), kDontEnum, True);
+
+  { names of languages and countries }
+  P := InstallService(Intl, TIntlKind.kDisplayNames, 'DisplayNames', 'Intl.DisplayNames', DisplayNamesConstructor,
+    DisplayNamesSupportedLocalesOf, 2);
+  InstallFunction(P, 'resolvedOptions', DisplayNamesResolvedOptions, 0);
+  InstallFunction(P, 'of', DisplayNamesOf, 1);
+
+  InstallSegmenter(Intl);
+
+  { how long something takes }
+  P := InstallService(Intl, TIntlKind.kDurationFormat, 'DurationFormat', 'Intl.DurationFormat',
+    DurationFormatConstructor, DurationFormatSupportedLocalesOf, 0);
+  InstallFunction(P, 'resolvedOptions', DurationFormatResolvedOptions, 0);
+  InstallFunction(P, 'format', DurationFormatFormat, 1);
+  InstallFunction(P, 'formatToParts', DurationFormatFormatToParts, 1);
 end;
 
 end.

@@ -18,7 +18,8 @@ uses
 type
   { in the order of the slots in the native context }
   TIntlKind = (kCollator, kDateTimeFormat, kDisplayNames, kDurationFormat, kListFormat, kLocale, kNumberFormat,
-    kPluralRules, kRelativeTimeFormat, kSegmenter, kSegments, kSegmentIterator);
+    kPluralRules, kRelativeTimeFormat, kSegmenter, kSegments, kSegmentIterator,
+    kBreakIterator);
 
   TIntlTag = string[127];
   { a value of a keyword of a language, such as gregory }
@@ -430,7 +431,7 @@ var
   Requested: TTagged;
 begin
   Requested := CanonicalizeLocaleList(A[0]);
-  ReadLocaleMatcher(CoerceOptionsToObject(A[1]), Method);
+  ReadLocaleMatcher(CoerceOptionsToObject(A[1], Method), Method);
   Result := KeepSupported(Requested, Data);
 end;
 

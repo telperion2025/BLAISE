@@ -67,10 +67,10 @@ type
     sObjectLiteralMaps,
     { and whatever else there is one of }
     sTemplateObjects, sMathRandomState, sRegExpLastMatchInfo, sRegExpUntouched, sRegExpSpecies,
-    { the constructors of Intl, in the order of TIntlKind, and two maps }
+    { the constructors of Intl, in the order of TIntlKind. Two of them are maps }
     sIntlCollator, sIntlDateTimeFormat, sIntlDisplayNames, sIntlDurationFormat, sIntlListFormat, sIntlLocale,
     sIntlNumberFormat, sIntlPluralRules, sIntlRelativeTimeFormat, sIntlSegmenter, sIntlSegmentsMap,
-    sIntlSegmentIteratorMap,
+    sIntlSegmentIteratorMap, sIntlBreakIterator,
     sIntlObject, sEmbedderData, sSymbolRegistry, sTemporalObject, sPrepareStackTrace, sHostDefined, sDynamicImport,
       sExtrasBinding,
     { ACCESSOR_PAIR of the property stack of errors }

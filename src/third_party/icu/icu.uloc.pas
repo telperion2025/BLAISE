@@ -94,7 +94,7 @@ function FindTables(const Folder, Name, Path: RawByteString): TResources;
 
 type
   { what a service needs to know about a language }
-  TLocaleData = (kAny, kCalendar, kNumbers, kOrder);
+  TLocaleData = (kAny, kCalendar, kNumbers, kLists, kOrder);
 
 { whether there are data for the language with this tag, which has no extensions }
 function IsAvailableLocale(const Tag: RawByteString; Kind: TLocaleData): Boolean;
@@ -1667,8 +1667,8 @@ end;
 
 function IsAvailableLocale(const Tag: RawByteString; Kind: TLocaleData): Boolean;
 const
-  kFolders: array[TLocaleData] of RawByteString = ('', '', '', 'coll');
-  kKeys: array[TLocaleData] of RawByteString = ('', 'calendar', 'NumberElements', '');
+  kFolders: array[TLocaleData] of RawByteString = ('', '', '', '', 'coll');
+  kKeys: array[TLocaleData] of RawByteString = ('', 'calendar', 'NumberElements', 'listPattern', '');
 var
   L, Installed: TLocale;
   List: TResource;

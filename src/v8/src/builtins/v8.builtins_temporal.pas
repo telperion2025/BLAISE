@@ -21,7 +21,8 @@ uses
   blaise.platform, icu.timezone, icu_calendar, ixdtf, temporal_rs.builtins, temporal_rs.calendar, temporal_rs.duration,
     timezone_provider.normalizer,
   temporal_rs.int128, temporal_rs.iso, temporal_rs.options, temporal_rs.parsers, temporal_rs.time_zone, v8.bigint,
-  v8.builtins, v8.contexts, v8.date, v8.dictionary, v8.install, v8.isolate, v8.js_date_time_format, v8.js_objects, v8.map, v8.message_template,
+  v8.builtins, v8.contexts, v8.date, v8.dictionary, v8.install, v8.isolate, v8.js_date_time_format,
+  v8.js_duration_format, v8.js_objects, v8.map, v8.message_template,
   v8.object_, v8.objects, v8.option_utils, v8.roots, v8.string_;
 
 type
@@ -2049,6 +2050,24 @@ begin
   end;
 end;
 
+{ the hook of v8.js_duration_format }
+procedure ReadDurationRecord(V: TTagged; out R: TDurationRecord);
+var
+  D: TDuration;
+begin
+  D := ToDuration(V);
+  R[TDurationUnit.kYears] := D.Years;
+  R[TDurationUnit.kMonths] := D.Months;
+  R[TDurationUnit.kWeeks] := D.Weeks;
+  R[TDurationUnit.kDays] := D.Days;
+  R[TDurationUnit.kHours] := D.Hours;
+  R[TDurationUnit.kMinutes] := D.Minutes;
+  R[TDurationUnit.kSeconds] := D.Seconds;
+  R[TDurationUnit.kMilliseconds] := D.Milliseconds;
+  R[TDurationUnit.kMicroseconds] := D.Microseconds.ToDouble;
+  R[TDurationUnit.kNanoseconds] := D.Nanoseconds.ToDouble;
+end;
+
 { toLocaleString(locales, options) }
 function ToLocaleText(const C: TCall; const A: TArguments): TTagged;
 const
@@ -2059,6 +2078,8 @@ var
   Z: PZonedDateTime;
   Service: ShortString;
 begin
+  if C.Kind = TKind.kDuration then
+    Exit(DurationToLocaleText(A.Receiver, A[0], A[1]));
   Service := 'Temporal.' + kNames[C.Kind] + '.prototype.toLocaleString'#0;
   if C.Kind <> TKind.kZonedDateTime then
     Exit(TemporalToLocaleText(A.Receiver, A[0], A[1], kPartsOf[C.Kind], kPartsOf[C.Kind], @Service[1]));
@@ -2137,11 +2158,7 @@ begin
         Exit(Round(C, A));
     TMethod.kTotal: Exit(Total(C, A));
     TMethod.kEquals: Exit(Equals(C, A));
-    TMethod.kToLocaleString:
-      if C.Kind = TKind.kDuration then
-        Exit(ToText(C, A))
-      else
-        Exit(ToLocaleText(C, A));
+    TMethod.kToLocaleString: Exit(ToLocaleText(C, A));
     TMethod.kToString, TMethod.kToJSON: Exit(ToText(C, A));
     TMethod.kGetTimeZoneTransition: Exit(Transition(C, A));
     { the first moment, which is not midnight everywhere }
@@ -2565,6 +2582,7 @@ var
   Temporal, Now_, P: TTagged;
 begin
   TemporalReader := ReadTemporal;
+  DurationReader := ReadDurationRecord;
   { the numbers are the same for all pages, so this is done once }
   if FieldCode = 0 then
   begin

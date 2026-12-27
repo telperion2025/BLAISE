@@ -26,7 +26,8 @@ function RadixOf(V: TTagged): LongInt;
 implementation
 
 uses
-  v8.bigint, v8.builtins, v8.contexts, v8.dictionary, v8.dtoa, v8.install, v8.isolate, v8.js_number_format, v8.js_objects, v8.map,
+  v8.bigint, v8.builtins, v8.contexts, v8.dictionary, v8.dtoa, v8.install, v8.isolate, v8.js_number_format,
+    v8.js_objects, v8.map,
   v8.message_template, v8.messages, v8.object_, v8.roots, v8.string_;
 
 { the prototype of Number is itself a Number with 0 in it, that of Boolean one with false }
