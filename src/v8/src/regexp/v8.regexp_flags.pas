@@ -15,10 +15,23 @@ type
 const
   kRegExpFlagLetters: array[TRegExpFlag] of WideChar = ('d', 'g', 'i', 'l', 'm', 's', 'u', 'v', 'y');
 
+{ the number that V8 has for them in its bytecode }
+function RegExpFlagsToInt(Flags: TRegExpFlags): LongInt;
 { False if there is no such one. l is one only with a switch that is off }
 function RegExpFlagFromChar(C: LongWord; out Flag: TRegExpFlag): Boolean;
 
 implementation
+
+function RegExpFlagsToInt(Flags: TRegExpFlags): LongInt;
+const
+  kBits: array[TRegExpFlag] of Byte = (7, 0, 1, 6, 2, 5, 4, 8, 3);
+var
+  Flag: TRegExpFlag;
+begin
+  Result := 0;
+  for Flag in Flags do
+    Result := Result or (1 shl kBits[Flag]);
+end;
 
 function RegExpFlagFromChar(C: LongWord; out Flag: TRegExpFlag): Boolean;
 var

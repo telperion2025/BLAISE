@@ -573,7 +573,7 @@ type
     const
       kFastElements = 8;
       kHasNullPrototype = 16;
-      kMaximumClonedShallowObjectProperties = 1020 div 3 * 2;
+      kMaximumClonedShallowObjectProperties = 4096 div 3 * 2;
     var
       Properties: TZoneList<TObjectLiteralProperty>;
     constructor Create(const AProperties: TZoneList<TObjectLiteralProperty>; ABoilerplatePropertyCount,
@@ -601,7 +601,7 @@ type
     FBoilerplateDescriptorKind: TElementsKind;
   public
     const
-      kMaximumClonedShallowArrayElements = 128 * 1024 div 8 - 16;
+      kMaximumClonedShallowArrayElements = (128 * 1024 - 32) div 8;
     var
       Values: TExpressionList;
     constructor Create(const AValues: TExpressionList; AFirstSpreadIndex, APosition: LongInt);

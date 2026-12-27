@@ -418,9 +418,15 @@ V8 is in Chromium's folder `v8`, under its own BSD licence: `licences/v8.txt`. T
 | `ast/v8.prettyprinter.pas` | `ast/prettyprinter.*` and the printing part of `scopes.cc` |
 | `common/v8.globals.pas` | `common/globals.h`, `objects/function-kind.h`, `function-syntax-kind.h`, `include/v8-callbacks.h` |
 | `common/v8.message_template.pas` | `common/message-template.h` |
+| `interpreter/v8.bytecode_array_builder.pas` | `interpreter/bytecode-array-builder.*` and `bytecode-jump-table.h` |
+| `interpreter/v8.bytecode_array_writer.pas` | `interpreter/bytecode-array-writer.*`, `constant-array-builder.*`, `handler-table-builder.*`, `bytecode-source-info.*`, `bytecode-node.*`, `bytecode-label.*` and `codegen/source-position-table.*` |
+| `interpreter/v8.bytecode_generator.pas` | `interpreter/bytecode-generator.*` and `control-flow-builders.*` |
+| `interpreter/v8.bytecode_register_optimizer.pas` | `interpreter/bytecode-register-optimizer.*` and `bytecode-register-allocator.h` |
+| `interpreter/v8.bytecodes.pas` | `interpreter/bytecodes.*`, `bytecode-operands.*`, `bytecode-register.*` and `bytecode-flags-and-tokens.*` |
 | `numbers/v8.conversions.pas` | `numbers/conversions.*` |
 | `numbers/v8.ieee754.pas` | `numbers/ieee754.*` and `base/ieee754.*` |
 | `objects/v8.elements_kind.pas` | `objects/elements-kind.*` |
+| `objects/v8.feedback_vector.pas` | the kinds of slots of `objects/feedback-vector.*` |
 | `parsing/v8.func_name_inferrer.pas` | `parsing/func-name-inferrer.*` |
 | `parsing/v8.parser.pas` | `parsing/parser-base.h`, `parser.*`, `expression-scope.h` and `parse-info.*` |
 | `parsing/v8.pending_compilation_error_handler.pas` | `parsing/pending-compilation-error-handler.*` |
@@ -432,7 +438,7 @@ V8 is in Chromium's folder `v8`, under its own BSD licence: `licences/v8.txt`. T
 | `strings/v8.char_predicates.pas` | `strings/char-predicates.*` |
 | `zone/v8.zone.pas` | `zone/zone.*`, `zone-list.*` |
 
-`tests/scanner_unittest.pas`, `tests/parsing_unittest.pas`, `tests/v8_numbers_unittest.pas` and `tests/parsing_data.inc`, which `tools/parsing_tests.py` makes, are from V8's tests in `test/unittests/` and `test/mjsunit/`, named at the top of each.
+`tests/scanner_unittest.pas`, `tests/parsing_unittest.pas`, `tests/v8_numbers_unittest.pas`, `tests/bytecodes_unittest.pas`, `tests/bytecode_array_writer_unittest.pas`, `tests/bytecode_register_optimizer_unittest.pas`, `tests/constant_array_builder_unittest.pas` and `tests/parsing_data.inc`, which `tools/parsing_tests.py` makes, are from V8's tests in `test/unittests/` and `test/mjsunit/`, named at the top of each.
 
 This software is based in part on the work of the Independent JPEG Group.
 

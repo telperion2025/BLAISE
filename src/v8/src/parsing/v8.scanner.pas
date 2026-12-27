@@ -19,8 +19,6 @@ uses
 
 const
   kEndOfInput = High(LongWord);
-  { a number with a sign that has 31 bits }
-  kSmiMaxValue = (1 shl 30) - 1;
   kBigIntMaxBits = 1 shl 30;
 
 type
@@ -173,7 +171,7 @@ type
 implementation
 
 uses
-  v8.char_predicates, v8.conversions;
+  v8.char_predicates, v8.conversions, v8.globals;
 
 const
   kInvalidSequence = High(LongWord);

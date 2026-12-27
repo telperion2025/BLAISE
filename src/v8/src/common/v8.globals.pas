@@ -13,6 +13,9 @@ const
   kFunctionLiteralIdTopLevel = 0;
   { of a call, the receiver among them }
   kMaxArguments = (1 shl 16) - 10;
+  { numbers with a sign that have 31 bits }
+  kSmiMaxValue = (1 shl 30) - 1;
+  kSmiMinValue = -1 shl 30;
 
 type
   TREPLMode = (kYes, kNo);

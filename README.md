@@ -50,6 +50,7 @@ To look at the original, or at what it does:
     tools/v8.py                                        # makes V8's lists of words and messages again
     tools/parsing_tests.py                             # makes V8's tests for reading scripts again
     tools/syntax.py build/linux-x86_64/print_ast       # compares how scripts are read with V8 itself
+    tools/bytecode.py build/linux-x86_64/print_bytecode   # and what they are compiled to
 
 ## Where things are
 

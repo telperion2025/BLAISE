@@ -48,3 +48,5 @@ jobs:
           ./build.sh linux x86_64 tests/page_picture.pas && tools/pictures.py build/linux-x86_64/page_picture
       - name: Are scripts read as V8 reads them?
         run: ./build.sh linux x86_64 tests/print_ast.pas && tools/syntax.py build/linux-x86_64/print_ast -v
+      - name: Are scripts compiled to the bytecode of V8?
+        run: ./build.sh linux x86_64 tests/print_bytecode.pas && tools/bytecode.py build/linux-x86_64/print_bytecode -v
