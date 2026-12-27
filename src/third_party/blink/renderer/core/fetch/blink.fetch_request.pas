@@ -250,6 +250,7 @@ begin
   Result.Body := R.Data;
   Result.HasBody := R.HasBody;
   Result.Origin := RawByteString(W.Origin);
+  Result.Asker := CookieAskerOf(W);
   { The usual: the page that asks. The rules for how much of it is told come later. }
   if R.Referrer = 'client' then
     Result.Referrer := PageThatAsks(W)

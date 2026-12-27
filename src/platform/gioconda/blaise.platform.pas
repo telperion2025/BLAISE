@@ -29,7 +29,7 @@ function PlatformRandom(Buf: Pointer; Size: SizeInt): Boolean;
 
 { whole pages of zeros that may be read and written; nil when there are none }
 function PlatformMap(Size: PtrUInt): Pointer;
-{ the same, but at an address below 4 GB, as all are here }
+{ the same, but at an address below 4 GB }
 function PlatformMapLow(Size: PtrUInt): Pointer;
 { code that has been written there can be run once it is paReadExecute }
 function PlatformProtect(At: Pointer; Size: PtrUInt; Access: TPlatformAccess): Boolean;
@@ -40,13 +40,56 @@ function PlatformEnv(const Name: RawByteString): PAnsiChar;
 { all of a small file; False when it cannot be read or has more than MaxSize }
 function PlatformFile(const Name: RawByteString; MaxSize: LongInt; out Bytes: RawByteString): Boolean;
 
+{ ---- connections to other computers ----
+
+  Nothing here waits, except PlatformPoll: a call that would have to says so with
+  pseWouldBlock, and PlatformPoll tells when it is worth trying again. An address is
+  its bytes: 4 of IP version 4, or 16 of version 6. }
+type
+  { Not a number of the system, so that -1 means none everywhere. }
+  TPlatformSocket = type LongInt;
+
+  TPlatformSocketError = (pseOk, pseWouldBlock, pseRefused, pseReset, pseTimedOut, pseUnreachable, pseAddressInvalid,
+    pseDenied, pseMessageTooBig, pseFailed);
+  { what is wanted of a socket, and what can be done with it }
+  TPlatformPoll = record
+    Socket: TPlatformSocket;
+    WantRead, WantWrite: Boolean;
+    { An error, and the end of the connection, count as both: the next call tells. }
+    CanRead, CanWrite: Boolean;
+  end;
+
+const
+  NoSocket = TPlatformSocket(-1);
+
+{ Begins a connection. With pseWouldBlock it is on its way: once PlatformPoll says that
+  it can be written to, PlatformConnected says how it went. A Datagram socket is for
+  single packets to and from this one address (UDP), and ready at once. }
+function PlatformConnect(const Address: RawByteString; Port: Word; Datagram: Boolean;
+  out Socket: TPlatformSocket): TPlatformSocketError;
+function PlatformConnected(Socket: TPlatformSocket): TPlatformSocketError;
+{ Done is how much of it was sent or has come. If nothing has come and it is pseOk, the
+  other side sends no more. }
+function PlatformSend(Socket: TPlatformSocket; P: Pointer; Len: SizeInt; out Done: SizeInt): TPlatformSocketError;
+function PlatformReceive(Socket: TPlatformSocket; P: Pointer; MaxLen: SizeInt; out Done: SizeInt): TPlatformSocketError;
+{ says that no more will be sent, but reads on }
+procedure PlatformShutdown(Socket: TPlatformSocket);
+procedure PlatformCloseSocket(var Socket: TPlatformSocket);
+{ Waits until something can be done with at least one of them, but no longer than Micros;
+  a negative number is for ever. False if the time is up. }
+function PlatformPoll(var Sockets: array of TPlatformPoll; Micros: Int64): Boolean;
+{ A port of this computer that others on it can connect to: for tests. Port 0 takes any
+  that is free, and says which. Accept gives NoSocket if nobody has come. }
+function PlatformListen(var Port: Word; out Socket: TPlatformSocket): Boolean;
+function PlatformAccept(Listener: TPlatformSocket): TPlatformSocket;
+
 implementation
 
-uses Math, Strings, cunix;
+uses Math, Strings, cunix, ipaddr, inet;
 
 const
   PROT_NONE = 0; PROT_READ = 1; PROT_WRITE = 2; PROT_EXEC = 4;
-  MAP_PRIVATE = 2; MAP_ANON = $1000;
+  MAP_PRIVATE = 2; MAP_FIXED = $10; MAP_ANON = $1000;
 
 var
   LastMicros: Int64;
@@ -55,7 +98,7 @@ var
 function PlatformTimeOfDay: Int64;
 var t: TTimeval;
 begin
-  syscall(SYS_gettimeofday, LongInt(@t));
+  syscall(SYS_gettimeofday, PtrInt(@t), 0);
   Result := Int64(LongWord(t.tv_sec)) * 1000000 + t.tv_usec;
 end;
 
@@ -111,9 +154,69 @@ begin
   Result := mmap(nil, Size, PROT_READ or PROT_WRITE, MAP_PRIVATE or MAP_ANON, -1, 0);
 end;
 
+{ The kernel gives addresses above 4 GB, and takes a lower one only as an order: whatever
+  is there already is then gone. So we must know ourselves what is still free between
+  these two. Below them is the program with its data, which may grow. }
+const
+  kLowStart = PtrUInt($B0000000);
+  kLowEnd = PtrUInt($FFFF0000);
+
+var
+  { what we have there, in the order of the addresses }
+  LowMaps: array of record
+    Start, Stop: PtrUInt;
+  end;
+
 function PlatformMapLow(Size: PtrUInt): Pointer;
+var
+  I: SizeInt;
+  Start: PtrUInt;
 begin
-  Result := PlatformMap(Size);
+  Size := (Size + $FFFF) and not PtrUInt($FFFF);
+  { the first gap that is large enough }
+  Start := kLowStart;
+  I := 0;
+  while (I < Length(LowMaps)) and (LowMaps[I].Start < Start + Size) do
+  begin
+    Start := (LowMaps[I].Stop + $FFFF) and not PtrUInt($FFFF);
+    Inc(I);
+  end;
+  if Start + Size > kLowEnd then Exit(nil);
+  Result := mmap(Pointer(Start), Size, PROT_READ or PROT_WRITE, MAP_PRIVATE or MAP_ANON or MAP_FIXED, -1, 0);
+  if Result = nil then Exit;
+  if (I > 0) and (LowMaps[I - 1].Stop = Start) then LowMaps[I - 1].Stop := Start + Size
+  else
+  begin
+    SetLength(LowMaps, Length(LowMaps) + 1);
+    Move(LowMaps[I], LowMaps[I + 1], (High(LowMaps) - I) * SizeOf(LowMaps[0]));
+    LowMaps[I].Start := Start;
+    LowMaps[I].Stop := Start + Size;
+  end;
+end;
+
+{ this is free again }
+procedure ForgetLow(Start, Stop: PtrUInt);
+var
+  I: SizeInt;
+  Last: PtrUInt;
+begin
+  for I := High(LowMaps) downto 0 do
+  begin
+    if (LowMaps[I].Stop <= Start) or (LowMaps[I].Start >= Stop) then Continue;
+    Last := LowMaps[I].Stop;
+    if LowMaps[I].Start < Start then
+    begin
+      LowMaps[I].Stop := Start;
+      if Last <= Stop then Continue;
+      { something of it is left on both sides }
+      SetLength(LowMaps, Length(LowMaps) + 1);
+      Move(LowMaps[I + 1], LowMaps[I + 2], (High(LowMaps) - I - 1) * SizeOf(LowMaps[0]));
+      LowMaps[I + 1].Start := Stop;
+      LowMaps[I + 1].Stop := Last;
+    end
+    else if Last > Stop then LowMaps[I].Start := Stop
+    else System.Delete(LowMaps, I, 1);
+  end;
 end;
 
 { the kernel sees to the caches when memory becomes code }
@@ -127,6 +230,8 @@ end;
 function PlatformUnmap(At: Pointer; Size: PtrUInt): Boolean;
 begin
   Result := munmap(At, Size) = 0;
+  if Result and (PtrUInt(At) >= kLowStart) and (PtrUInt(At) < kLowEnd) then
+    ForgetLow(PtrUInt(At), PtrUInt(At) + (Size + 4095) and not PtrUInt(4095));
 end;
 
 function PlatformEnv(const Name: RawByteString): PAnsiChar;
@@ -165,6 +270,176 @@ begin
   Result := (Got = 0) and (Size <= MaxSize);
   if not Result then Size := 0;
   SetLength(Bytes, Size);
+end;
+
+{ ---- connections ---- }
+
+function SocketError(Error: LongInt): TPlatformSocketError;
+begin
+  case Error of
+    0: Result := pseOk;
+    EAGAIN, EINPROGRESS, EALREADY: Result := pseWouldBlock;
+    ECONNREFUSED: Result := pseRefused;
+    ECONNRESET, ECONNABORTED, EPIPE: Result := pseReset;
+    ETIMEDOUT: Result := pseTimedOut;
+    ENETUNREACH, EHOSTUNREACH, ENETDOWN, EHOSTDOWN: Result := pseUnreachable;
+    EADDRNOTAVAIL, EINVAL, EAFNOSUPPORT: Result := pseAddressInvalid;
+    EACCES, EPERM: Result := pseDenied;
+    EMSGSIZE: Result := pseMessageTooBig;
+  else
+    Result := pseFailed;
+  end;
+end;
+
+{ Sockets of version 6 are good for both here, and an address of version 4 is the last
+  quarter of one of version 6, behind ::ffff. }
+function PlatformConnect(const Address: RawByteString; Port: Word; Datagram: Boolean;
+  out Socket: TPlatformSocket): TPlatformSocketError;
+var
+  Ip: TIp;
+  Kind: LongInt;
+begin
+  Socket := NoSocket;
+  case Length(Address) of
+    4:
+    begin
+      Ip := NOIP4;
+      Move(Address[1], Ip.d[3], 4);
+    end;
+    16: Move(Address[1], Ip, 16);
+  else
+    Exit(pseAddressInvalid);
+  end;
+  if Datagram then Kind := SOCK_DGRAM else Kind := SOCK_STREAM;
+  Socket := inet.socket(AF_INET6, Kind, 0);
+  if Socket < 0 then
+  begin
+    Socket := NoSocket;
+    Exit(SocketError(errno));
+  end;
+  fcntl(Socket, F_SETFL, O_NONBLOCK);
+  fcntl(Socket, F_SETFD, FD_CLOEXEC);
+  { what is written goes at once: whoever writes here has collected it already }
+  if not Datagram then setsockopt(Socket, IPPROTO_TCP, TCP_NODELAY, 1);
+  if connect(Socket, sockaddr(Ip, Port)) = 0 then Exit(pseOk);
+  Result := SocketError(errno);
+  if Result <> pseWouldBlock then PlatformCloseSocket(Socket);
+end;
+
+function PlatformConnected(Socket: TPlatformSocket): TPlatformSocketError;
+var Error: LongInt;
+begin
+  if getsockopt(Socket, SOL_SOCKET, SO_ERROR, Error) <> 0 then Exit(pseFailed);
+  Result := SocketError(Error);
+end;
+
+{ the system counts with 32 bits }
+function PieceOf(Len: SizeInt): LongInt;
+begin
+  if Len > 1 shl 20 then Result := 1 shl 20 else Result := Len;
+end;
+
+function PlatformSend(Socket: TPlatformSocket; P: Pointer; Len: SizeInt; out Done: SizeInt): TPlatformSocketError;
+begin
+  repeat
+    { without MSG_NOSIGNAL the program would be ended if the other side has gone }
+    Done := send(Socket, P^, PieceOf(Len), MSG_NOSIGNAL);
+  until (Done >= 0) or (errno <> EINTR);
+  if Done >= 0 then Exit(pseOk);
+  Done := 0;
+  Result := SocketError(errno);
+end;
+
+function PlatformReceive(Socket: TPlatformSocket; P: Pointer; MaxLen: SizeInt; out Done: SizeInt): TPlatformSocketError;
+begin
+  repeat
+    Done := recv(Socket, P^, PieceOf(MaxLen), 0);
+  until (Done >= 0) or (errno <> EINTR);
+  if Done >= 0 then Exit(pseOk);
+  Done := 0;
+  Result := SocketError(errno);
+end;
+
+procedure PlatformShutdown(Socket: TPlatformSocket);
+begin
+  shutdown(Socket, 1);
+end;
+
+procedure PlatformCloseSocket(var Socket: TPlatformSocket);
+begin
+  if Socket <> NoSocket then fdclose(Socket);
+  Socket := NoSocket;
+end;
+
+function PlatformPoll(var Sockets: array of TPlatformPoll; Micros: Int64): Boolean;
+var
+  Fds: array of TPollFd;
+  I: SizeInt;
+  Until_, Left: Int64;
+  Got: LongInt;
+begin
+  SetLength(Fds, Length(Sockets) + 1);
+  for I := 0 to High(Sockets) do
+  begin
+    Fds[I].fd := Sockets[I].Socket;
+    Fds[I].events := 0;
+    Fds[I].revents := 0;
+    if Sockets[I].WantRead then Fds[I].events := POLLIN;
+    if Sockets[I].WantWrite then Fds[I].events := Fds[I].events or POLLOUT;
+  end;
+  Until_ := PlatformMicros + Micros;
+  Left := Micros;
+  repeat
+    { in thousandths of a second, and no less than asked for }
+    if Micros < 0 then Got := poll(@Fds[0], Length(Sockets), -1)
+    else
+    begin
+      if Left > 1000000000 then Left := 1000000000;
+      Got := poll(@Fds[0], Length(Sockets), (Left + 999) div 1000);
+      Left := Until_ - PlatformMicros;
+    end;
+    if (Got < 0) and (errno <> EINTR) then Break;
+  until (Got > 0) or ((Micros >= 0) and (Left <= 0));
+  Result := Got > 0;
+  for I := 0 to High(Sockets) do
+  begin
+    if Got <= 0 then Fds[I].revents := 0;
+    Sockets[I].CanRead := Sockets[I].WantRead and (Fds[I].revents and not POLLOUT <> 0);
+    Sockets[I].CanWrite := Sockets[I].WantWrite and (Fds[I].revents and not POLLIN <> 0);
+  end;
+end;
+
+function PlatformListen(var Port: Word; out Socket: TPlatformSocket): Boolean;
+var A: TSockAddrs;
+begin
+  Result := False;
+  Socket := inet.socket(AF_INET6, SOCK_STREAM, 0);
+  if Socket < 0 then
+  begin
+    Socket := NoSocket;
+    Exit;
+  end;
+  setsockopt(Socket, SOL_SOCKET, SO_REUSEADDR, 1);
+  fcntl(Socket, F_SETFL, O_NONBLOCK);
+  fcntl(Socket, F_SETFD, FD_CLOEXEC);
+  { 127.0.0.1: nobody from outside }
+  if (bind(Socket, sockaddr(LOOPIP4, Port)) <> 0) or (listen(Socket, 16) <> 0) or (getsockname(Socket, A) <> 0) then
+  begin
+    PlatformCloseSocket(Socket);
+    Exit;
+  end;
+  Port := portof(A);
+  Result := True;
+end;
+
+function PlatformAccept(Listener: TPlatformSocket): TPlatformSocket;
+var From: TSockAddrs;
+begin
+  Result := accept(Listener, From);
+  if Result < 0 then Exit(NoSocket);
+  fcntl(Result, F_SETFL, O_NONBLOCK);
+  fcntl(Result, F_SETFD, FD_CLOEXEC);
+  setsockopt(Result, IPPROTO_TCP, TCP_NODELAY, 1);
 end;
 
 initialization

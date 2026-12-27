@@ -524,7 +524,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `platform/image-encoders/blink.image_encoder.pas` | `platform/image-encoders/image_encoder.*`. BSD |
 | `platform/fonts/blink.plain_text_painter.pas` | `platform/fonts/plain_text_painter.*` and `plain_text_node.*`. BSD |
 | `platform/graphics/blink.path_hit_test.pas` | written for BLAISE. BSD |
-| `platform/loader/blink.cookie_jar.pas` | net/cookies. BSD |
+| `platform/loader/blink.cookie_jar.pas` | new, over `src/net/cookies/`. BSD |
 | `bindings/core/v8/serialization/blink.structured_clone_objects.pas` | `bindings/core/v8/serialization/v8_script_value_serializer.cc` and `v8_script_value_deserializer.cc`. BSD |
 | `core/html/blink.html_meta_element.pas` | `core/html/html_meta_element.cc`. LGPL |
 | `core/html/blink.html_image_element.pas` | `core/html/html_image_element.*`, `html_image_element.idl`, `html_source_element.*` and `core/loader/image_loader.*`. LGPL |
@@ -687,11 +687,13 @@ BoringSSL is Chromium's library for everything that is secret, in `third_party/b
 | `boringssl.rsa.pas` | parts of `crypto/fipsmodule/rsa/` |
 | `boringssl.ec.pas` | parts of `crypto/fipsmodule/ec/`, `crypto/fipsmodule/ecdsa/ecdsa.cc.inc`, `crypto/ecdsa/ecdsa_asn1.cc` |
 | `boringssl.evp.pas` | parts of `crypto/evp/evp_asn1.cc`, `p_rsa_asn1.cc`, `p_ec_asn1.cc`, `p_rsa.cc.inc`, `pki/signature_algorithm.cc`, `verify_signed_data.cc` |
+| `boringssl.ssl.pas` | the client's part of `ssl/`: `handshake_client.cc`, `tls13_client.cc`, `tls13_both.cc`, `tls13_enc.cc`, `t1_enc.cc`, `extensions.cc`, `tls_record.cc`, `s3_both.cc`, `s3_pkt.cc`, `ssl_aead_ctx.cc`, `ssl_key_share.cc`, `ssl_transcript.cc`, `ssl_privkey.cc`, `ssl_cert.cc` |
 | `boringssl.pki.errors.pas` | `pki/cert_errors.cc`, `cert_error_params.cc`, `common_cert_errors.cc` |
 | `boringssl.pki.der.pas` | `pki/parse_values.cc`, `ip_util.cc`, and parts of `parse_certificate.h`, `certificate_policies.h`, `extended_key_usage.h` |
 | `boringssl.pki.names.pas` | `pki/parse_name.cc`, `verify_name_match.cc`, `general_names.cc`, `name_constraints.cc` |
 | `boringssl.pki.certificate.pas` | `pki/parse_certificate.cc`, `certificate_policies.cc`, `extended_key_usage.cc` |
 | `boringssl.pki.verify.pas` | `pki/verify_certificate_chain.cc`, `path_builder.cc`, `simple_path_builder_delegate.cc`, `trust_store.cc`, `trust_store_in_memory.cc` |
+| `tests/bogo_shim.pas` | the client's part of `ssl/test/bssl_shim.cc`, `test_config.cc` |
 | `tests/file_test.pas`, `tests/boringssl_unittest.pas` | `crypto/test/file_test.*`, and the tests beside the files above |
 | `tests/crypto_data.inc` | test vectors of BoringSSL and of Wycheproof (Google, Apache License 2.0), made by `tools/crypto_tests.py` |
 
@@ -710,7 +712,21 @@ These come from `net/` of Chromium and are under its own licence, a BSD one: see
 | `src/net/cert/net.x509_certificate.pas` | parts of `net/cert/x509_certificate.cc`, and BoringSSL's `pki/pem.cc` |
 | `src/net/cert/net.trust_store_chrome.pas`, `net.chrome_root_store.inc` | `net/cert/internal/trust_store_chrome.cc`, `net/data/ssl/chrome_root_store/` |
 | `src/net/cert/net.cert_verify_proc.pas` | parts of `net/cert/cert_verify_proc.cc`, `cert_verify_proc_builtin.cc`, `cert_status_flags.cc` |
-| `tests/net_unittest.pas` | the tests beside these files |
+| `src/net/http/net.http_util.pas` | `net/http/http_util.*`, and a part of `net/base/mime_util.cc` |
+| `src/net/http/net.http_response_headers.pas` | `net/http/http_response_headers.*` |
+| `src/net/http/net.http_chunked_decoder.pas` | `net/http/http_chunked_decoder.*`, partly Netscape's: see below |
+| `src/net/http/net.http_stream.pas` | `net/http/http_stream.h`, `http_stream_parser.cc` |
+| `src/net/http/net.http_network_session.pas` | `net/http/http_network_session.cc`, `http_network_transaction.cc`, `http_stream_factory.cc`, `http_proxy_connect_job.cc`, `net/socket/client_socket_pool.cc`, `transport_client_socket_pool.cc`, `transport_connect_job.cc`, `ssl_connect_job.cc`, `net/spdy/spdy_session_pool.cc` |
+| `src/net/socket/net.stream_socket.pas` | `net/socket/stream_socket.h`, `tcp_client_socket.cc`, `ssl_client_socket_impl.cc`, `net/http/http_proxy_client_socket.cc`, `net/ssl/openssl_ssl_util.cc` |
+| `src/net/dns/net.host_resolver.pas` | `net/dns/`: `host_resolver.cc`, `host_resolver_manager.cc`, `dns_transaction.cc`, `dns_query.cc`, `dns_response.cc`, `dns_hosts.cc`, `dns_config_service_posix.cc` |
+| `src/net/proxy_resolution/net.proxy_config.pas` | `net/proxy_resolution/proxy_host_matching_rules.cc`, a part of `proxy_config_service_linux.cc`, `net/base/scheme_host_port_matcher_rule.cc` |
+| `src/net/spdy/net.spdy_session.pas` | `net/spdy/spdy_session.cc`, `spdy_stream.cc`, `spdy_http_stream.cc`, `spdy_http_utils.cc` |
+| `src/net/spdy/net.hpack.pas`, `net.hpack_tables.inc` | `http2/hpack/` of QUICHE, https://github.com/google/quiche, at the commit that `versions.sh` names, under the same licence |
+| `src/net/cookies/net.cookie_monster.pas` | `net/cookies/cookie_monster.cc`, `canonical_cookie.cc`, `cookie_base.cc`, `cookie_util.cc`, partly Netscape's: see below |
+| `src/net/cookies/net.parsed_cookie.pas` | `net/cookies/parsed_cookie.cc`, `cookie_constants.cc`, partly Netscape's: see below |
+| `tests/net_unittest.pas`, `net_http_unittest.pas`, `net_dns_unittest.pas`, `net_spdy_unittest.pas`, `net_cookies_unittest.pas`, `net_session_unittest.pas`, `net_data.inc`, `hpack_data.inc` | the tests beside these files; `tools/net_tests.py` makes the last two |
+
+Parts of the cookies and of the chunked decoder come from Mozilla: copyright 2001 to 2003 Netscape Communications Corporation, by Darin Fisher and others, under the MPL 1.1, the GPL 2 or the LGPL 2.1. Chromium takes the last, and so does BLAISE: `licences/lgpl-2.1.txt`.
 
 `src/net/base/net.effective_tld_names.inc` is made by `tools/net.py` from the Public Suffix List, https://publicsuffix.org, which is under the Mozilla Public License 2.0: `licences/mpl-2.0.txt`. The list itself is at the address and version that Chromium 150.0.7871.323 has in `net/base/registry_controlled_domains/effective_tld_names.dat`.
 

@@ -17,6 +17,8 @@ HARFBUZZ=d639197ed529b05c27f38ebaab365a621d5edad5
 LIBWEBP=c00d83f6642e7838a12bb03bca94237f03cc2e00
 # the BoringSSL that this Chromium has
 BORINGSSL=3a9254f16eda7a4c5d2260039ff23456a0a34de4
+# the QUICHE that this Chromium has, with HTTP/2 in it
+QUICHE=997d654308b6a1a17435e472ef5190aecb12e3eb
 # the V8 that this Chromium has: 15.0.245.98, and the build of it that Google publishes, to compare with
 V8=d9b4f81cb6f4941a85d31b20f9646eb64a45e604
 D8=15.0.245

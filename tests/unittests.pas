@@ -6,9 +6,9 @@ program unittests;
 
 uses
   blaise.testing, affine_transform_unittest, auto_reset_unittest, base64_unittest, bits_unittest,
-  block_layout_algorithm_unittest, boringssl_unittest, boringssl_pki_unittest, net_unittest, brotli_unittest,
-  bytecode_array_writer_unittest,
-  bytecode_generator_unittest,
+  block_layout_algorithm_unittest, boringssl_unittest, boringssl_pki_unittest, boringssl_ssl_unittest, net_unittest,
+  net_dns_unittest, net_http_unittest, net_spdy_unittest, net_cookies_unittest, net_session_unittest,
+  brotli_unittest, bytecode_array_writer_unittest, bytecode_generator_unittest,
   bytecode_register_optimizer_unittest, bytecodes_unittest, callback_unittest, cascade_layer_unittest,
   character_unittest, color_unittest, compositing_reason_finder_unittest, compression_utils_unittest,
   constant_array_builder_unittest, counter_style_unittest, css_if_parser_unittest, css_math_expression_node_unittest,
@@ -43,7 +43,13 @@ begin
   block_layout_algorithm_unittest.RegisterTests;
   boringssl_unittest.RegisterTests;
   boringssl_pki_unittest.RegisterTests;
+  boringssl_ssl_unittest.RegisterTests;
   net_unittest.RegisterTests;
+  net_dns_unittest.RegisterTests;
+  net_http_unittest.RegisterTests;
+  net_spdy_unittest.RegisterTests;
+  net_cookies_unittest.RegisterTests;
+  net_session_unittest.RegisterTests;
   bytecode_array_writer_unittest.RegisterTests;
   bytecode_generator_unittest.RegisterTests;
   bytecode_register_optimizer_unittest.RegisterTests;

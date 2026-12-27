@@ -1,0 +1,28 @@
+{
+  "DisabledTests": {
+    "*-TLS1": "TLS 1.0 is not there",
+    "*-TLS1-*": "TLS 1.0",
+    "*-TLS11": "TLS 1.1 is not there",
+    "*-TLS11-*": "TLS 1.1",
+    "TLS-TLS12-*_CBC_*": "no CBC",
+    "TLS-TLS12-RSA_WITH_*": "no key exchange with RSA",
+    "NoFalseStart-NoAEAD": "no CBC",
+    "NoFalseStart-RSA": "no key exchange with RSA",
+    "RSAEphemeralKey": "no key exchange with RSA",
+    "CertificateCipherMismatch-PSS": "no key exchange with RSA",
+    "RSAKeyUsage-Client-WantEncipherment-GotSignature-TLS12": "no key exchange with RSA",
+    "Resume-Client-CipherMismatch": "no key exchange with RSA",
+    "Client-*ML-DSA*": "no ML-DSA",
+    "Client-*Ed25519*": "no Ed25519",
+    "CertificateCipherMismatch-Ed25519": "no Ed25519",
+    "Ed25519DefaultDisable-*": "no Ed25519",
+    "VerifyPreferences-Ed25519": "no Ed25519",
+    "RejectPSSKeyType-Client-*": "RSA-PSS keys are refused earlier, with another error",
+    "SkipNewSessionTicket": "sessions are not resumed",
+    "*-NewSessionTicket-TLS": "sessions are not resumed",
+    "*CBCPadding*": "no CBC",
+    "RSAKeyUsage-Client-WantEncipherment-GotEncipherment*": "no key exchange with RSA",
+    "NoSSL3-Client-Unsolicited": "no key exchange with RSA"
+  },
+  "ErrorMap": {}
+}

@@ -227,6 +227,7 @@ begin
   Result := TFetchRequest.Get(Url);
   Result.Origin := RawByteString(W.Origin);
   Result.Referrer := PageThatAsks(W);
+  Result.Asker := CookieAskerOf(W);
   Result.ReferrerPolicy := W.ReferrerPolicy;
 end;
 

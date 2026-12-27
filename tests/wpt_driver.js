@@ -213,11 +213,22 @@
 
   driver.delete_all_cookies = async function (context = null) {
     await begin();
-    const page = (context || window).document;
-    for (const cookie of page.cookie.split(";")) {
-      const name = cookie.split("=")[0].trim();
-      if (name) page.cookie = name + "=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
-    }
+    __wpt_cookies("delete");
+  };
+
+  // as WebDriver has them: https://w3c.github.io/webdriver/#cookies
+  driver.get_all_cookies = async function (context = null) {
+    await begin();
+    return __wpt_cookies("all", (context || window).location.hostname).map(
+      ([name, value, domain, path, secure, httpOnly, expiry, sameSite]) => {
+        const cookie = { name, value, domain, path, secure, httpOnly, sameSite };
+        if (expiry !== null) cookie.expiry = expiry;
+        return cookie;
+      });
+  };
+
+  driver.get_named_cookie = async function (name, context = null) {
+    return (await driver.get_all_cookies(context)).find(cookie => cookie.name === name);
   };
 
   driver.get_window_rect = async function (context = null) {

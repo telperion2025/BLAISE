@@ -46,8 +46,10 @@ def environment():
 
 
 def run(program, folder, address, timeout):
+    # what has .https in its name wants a safe address
+    origin = "https://web-platform.test:8443" if ".https." in address else "http://web-platform.test:8000"
     try:
-        done = subprocess.run([program, folder, "http://web-platform.test:8000" + address], capture_output=True,
+        done = subprocess.run([program, folder, origin + address], capture_output=True,
                               timeout=timeout, env=environment())
     except subprocess.TimeoutExpired:
         return {"state": "slow", "subtests": {}}

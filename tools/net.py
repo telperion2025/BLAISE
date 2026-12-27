@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """net.py - make the tables of the network from the pinned Chromium: the endings
-of names under which anybody may have one, the errors, and the roots of trust.
+of names under which anybody may have one, the errors, the roots of trust, and what
+HTTP/2 makes headers shorter with.
 tools/net.py [--check]
 With --check it only says whether they are still the same."""
 import base64, hashlib, re
 
-from generate import HEAD, fetch, finish, write
+from generate import HEAD, fetch, finish, listing, write
 
 
 def pascal(data):
@@ -87,5 +88,29 @@ const
   kChromeRoots: array[0..{len(rows) - 1}] of TChromeRoot = (
 {(',' + chr(10)).join(rows)});
 """, 'net/cert/')
+
+# ---- HPACK ----
+
+HPACK = 'net/third_party/quiche/src/quiche/http2/hpack/'
+static = re.findall(r'^ +STATIC_ENTRY\("(.*?)", "(.*?)"\),', fetch(HPACK + 'hpack_constants.cc', ''), re.M)
+assert len(static) == 61
+huffman = fetch(HPACK + 'huffman/huffman_spec_tables.cc', '')
+lengths = re.sub('//.*', '', re.search(r'kCodeLengths\[\] = \{(.*?)\};', huffman, re.S)[1])
+lengths = [int(n) for n in lengths.replace(',', ' ').split()]
+codes = [int(n, 2) for n in re.findall(r'^ +0b([01]{32}),', huffman[huffman.index('kRightCodes'):], re.M)]
+assert len(lengths) == len(codes) == 257
+rows = ["    ('%s', '%s')" % entry for entry in static]
+write('net.hpack_tables.inc', HEAD % 'QUICHE' + f"""
+const
+  {{ names and values that are common }}
+  kStaticTable: array[1..61, 0..1] of RawByteString = (
+{(',' + chr(10)).join(rows)});
+
+  {{ how many bits each byte takes, and which; the last is for the end }}
+  kHuffmanLengths: array[0..256] of Byte = (
+{listing(str(n) for n in lengths)});
+  kHuffmanCodes: array[0..256] of LongWord = (
+{listing('$%x' % n for n in codes)});
+""", 'net/spdy/')
 
 finish('the tables of the network are those of Chromium')

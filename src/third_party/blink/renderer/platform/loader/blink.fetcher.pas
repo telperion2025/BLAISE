@@ -11,7 +11,7 @@ unit blink.fetcher;
 interface
 
 uses
-  SysUtils, url.gurl, blink.text_resource_decoder;
+  SysUtils, url.gurl, blink.cookie_jar, blink.text_resource_decoder;
 
 type
   THeader = record
@@ -43,6 +43,8 @@ type
     Redirect: TFetchRedirect;
     { a word, or '' }
     ReferrerPolicy: RawByteString;
+    { for the cookies: which page asks, and within which }
+    Asker: TCookieAsker;
     class function Get(const AUrl: TGURL): TFetchRequest; static;
   end;
 
@@ -109,8 +111,8 @@ var
 implementation
 
 uses
-  url.origin, blink.cookie_jar, base.containers.span, base.strings.string_view, blink.network_utils,
-    blink.text_encoding;
+  url.origin, base.containers.span, base.strings.string_view, net.http_util, blink.network_utils,
+  blink.text_encoding;
 
 { Also if there is one of this name already. }
 procedure AddHeader(var Headers: THeaders; const Name, Value: RawByteString);
@@ -212,14 +214,33 @@ begin
   Result := '';
 end;
 
-function TFetched.MimeType: RawByteString;
+{ Some servers send several headers Content-Type. Then the last one that says something counts, as in Chromium }
+procedure TakeContentType(const Headers: THeaders; out MimeType, Charset: RawByteString);
+var
+  H: THeader;
+  HadCharset: Boolean;
+  Boundary: RawByteString;
 begin
-  Result := MimeTypeOf(Header('Content-Type'));
+  MimeType := '';
+  Charset := '';
+  HadCharset := False;
+  for H in Headers do
+    if SameText(H.Name, 'Content-Type') then
+      ParseContentType(H.Value, MimeType, Charset, HadCharset, Boundary);
+end;
+
+function TFetched.MimeType: RawByteString;
+var
+  Charset: RawByteString;
+begin
+  TakeContentType(Headers, Result, Charset);
 end;
 
 function TFetched.Charset: RawByteString;
+var
+  MimeType: RawByteString;
 begin
-  Result := MimeParameter(Header('Content-Type'), 'charset');
+  TakeContentType(Headers, MimeType, Result);
 end;
 
 function TFetched.IsOk: Boolean;
@@ -310,6 +331,7 @@ begin
   Result.Credentials := TFetchCredentials.kInclude;
   Result.Redirect := TFetchRedirect.kFollow;
   Result.ReferrerPolicy := '';
+  Result.Asker := Default(TCookieAsker);
 end;
 
 { All of one name, with a comma between them, as the standard joins them. }
@@ -536,7 +558,7 @@ begin
     AddHeader(Sent.Headers, 'Origin', Request.Origin);
   if SendsCookies then
   begin
-    Value := CookiesFor(Request.Url);
+    Value := CookiesFor(Request.Url, Request.Method, Request.Asker);
     if Value <> '' then
       AddHeader(Sent.Headers, 'Cookie', Value);
   end;
@@ -544,7 +566,7 @@ begin
   if Result and SendsCookies then
     for H in Answer.Headers do
       if SameText(H.Name, 'Set-Cookie') then
-        TakeCookie(Request.Url, H.Value);
+        TakeCookie(Request.Url, H.Value, Answer.Header('Date'), Request.Asker);
 end;
 
 { Follows redirects and looks at each step whether whoever asks may do and see that. }

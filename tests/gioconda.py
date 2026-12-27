@@ -40,7 +40,7 @@ try:
         time.sleep(1)
     else:
         sys.exit('gioconda.py: no network there')
-    vm.sh(f'fetch http://10.0.2.2:{web.server_address[1]}/{name}', 120)
+    vm.sh(f'fetch http://10.0.2.2:{web.server_address[1]}/{name}', 400)
     vm.sh(f'chmod 755 {name}')
     out = vm.sh(f'./{name} {shlex.join(sys.argv[3:])}; echo result $?', 600)
     text, _, code = out.rpartition('result ')

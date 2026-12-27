@@ -27,6 +27,8 @@ function IsLocalhost(const Url: TGURL): Boolean;
 function GetHostAndPort(const Url: TGURL): RawByteString;
 { the same without the port, if it is the scheme's own }
 function GetHostAndOptionalPort(const Url: TGURL): RawByteString;
+{ without the name and password, and without the part behind #: what a server may see }
+function SimplifyUrlForRequest(const Url: TGURL): TGURL;
 
 implementation
 
@@ -112,6 +114,16 @@ function GetHostAndOptionalPort(const Url: TGURL): RawByteString;
 begin
   Result := Url.Host;
   if Url.HasPort then Result := Result + ':' + Url.Port;
+end;
+
+function SimplifyUrlForRequest(const Url: TGURL): TGURL;
+var Replacements: TReplacements;
+begin
+  if not Url.HasUsername and not Url.HasPassword and not Url.HasRef then Exit(Url);
+  Replacements.ClearUsername;
+  Replacements.ClearPassword;
+  Replacements.ClearRef;
+  Result := Url.ReplaceComponents(Replacements);
 end;
 
 end.

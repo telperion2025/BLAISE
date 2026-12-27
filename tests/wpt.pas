@@ -9,10 +9,9 @@ program wpt;
 
 uses
   SysUtils, blaise.platform, url.gurl, v8.objects, v8.builtins, v8.builtins_console, v8.install, v8.isolate,
-    v8.js_objects,
-  v8.messages, v8.object_, v8.roots, v8.string_, blink.core_initializer, blink.event_loop, blink.fetcher,
+  v8.js_objects, v8.messages, v8.object_, v8.roots, v8.string_, blink.core_initializer, blink.event_loop, blink.fetcher,
   blink.dom, blink.event_handler, blink.keyboard_event_manager, blink.local_frame, blink.script_controller,
-  blink.page_layout, blink.v8_binding,
+  blink.page_layout, blink.v8_binding, blink.cookie_jar, net.cookie_monster, net.parsed_cookie, base.time.time,
   loaded_page, wpt_server;
 
 var
@@ -121,6 +120,44 @@ begin
   end;
 end;
 
+{ __wpt_cookies(what): 'delete' forgets all cookies, also those that a script cannot see. 'all' gives those of the
+  page's host, each as an array: name, value, domain, path, secure, httpOnly, the second in which it ends or null, sameSite }
+function DoCookies(const A: TArguments): TTagged;
+const
+  kSameSiteNames: array[TCookieSameSite] of RawByteString = ('Lax', 'None', 'Lax', 'Strict');
+var
+  C: TCanonicalCookie;
+  Found: TTagged;
+  Count: LongInt;
+
+  function EndOf(const C: TCanonicalCookie): TTagged;
+  begin
+    if C.Expires.is_null then
+      Result := NullValue
+    else
+      Result := NewNumber(Int(C.Expires.InSecondsFSinceUnixEpoch));
+  end;
+
+begin
+  Result := UndefinedValue;
+  if ToUnicodeString(ToString(A[0])) = 'delete' then
+  begin
+    CookieMonster.DeleteAll;
+    Exit;
+  end;
+  Found := NewFixedArray(Length(CookieMonster.Cookies));
+  Count := 0;
+  for C in CookieMonster.Cookies do
+    if C.IsDomainMatch(ToUtf8(ToString(A[1]))) then
+    begin
+      FixedArray(Found).Items[Count] := NewArray([StringFromUtf8(C.Name), StringFromUtf8(C.Value),
+        StringFromUtf8(C.Domain), StringFromUtf8(C.Path), ToBoolean_(C.Secure), ToBoolean_(C.HttpOnly), EndOf(C),
+        StringFromUtf8(kSameSiteNames[C.SameSite])]);
+      Inc(Count);
+    end;
+  Result := NewArrayWithElements(Found, Count);
+end;
+
 procedure WindowMade(Window: TDOMWindow);
 var
   Saved: TTagged;
@@ -128,6 +165,7 @@ begin
   Saved := CurrentNativeContext;
   CurrentNativeContext := Window.Realm.Context;
   InstallFunction(Global, '__wpt_input', DoInput, 2);
+  InstallFunction(Global, '__wpt_cookies', DoCookies, 2);
   if (Window.Frame.Parent = nil) and (Window.Frame.Opener = nil) then
     InstallFunction(Global, '__wpt_done', Done, 1);
   CurrentNativeContext := Saved;

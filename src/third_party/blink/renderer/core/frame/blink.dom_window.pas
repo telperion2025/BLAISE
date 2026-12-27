@@ -1868,7 +1868,7 @@ begin
   if (Shown(C) <> nil) and Shown(C).IsNobodys then
     NoCookies(C)
   else if Shown(C) <> nil then
-    C.ReturnText(UTF8Decode(CookiesFor(GURL(TDocument(C.This).Url), True)))
+    C.ReturnText(UTF8Decode(CookiesForScript(GURL(TDocument(C.This).Url), CookieAskerOf(Shown(C)))))
   else
     C.ReturnText('');
 end;
@@ -1879,7 +1879,7 @@ begin
   if (Shown(C) <> nil) and Shown(C).IsNobodys then
     NoCookies(C)
   else if Shown(C) <> nil then
-    TakeCookie(GURL(TDocument(C.This).Url), UTF8Encode(C.Text(0)), True);
+    TakeCookieOfScript(GURL(TDocument(C.This).Url), UTF8Encode(C.Text(0)), CookieAskerOf(Shown(C)));
 end;
 
 { --- writing --- }
@@ -2170,6 +2170,7 @@ begin
   Getter(NavigatorLanguage_language, NavigatorText);
   Getter(NavigatorLanguage_languages, NavigatorLanguages);
   Getter(NavigatorOnLine_onLine, GetTrue);
+  Getter(NavigatorCookies_cookieEnabled, GetTrue);
   Getter(NavigatorAutomationInformation_webdriver, GetTrue);
   Getter(Navigator_maxTouchPoints, GetZero);
   Getter(Screen_width, GetWidth);

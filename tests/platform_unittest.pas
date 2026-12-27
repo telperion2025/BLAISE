@@ -264,6 +264,114 @@ begin
   EXPECT_EQ(12, Describe(5, 5));
 end;
 
+{ a server and a client on this computer, both in this program }
+procedure Sockets;
+var
+  Port: Word;
+  Listener, Server, Client: TPlatformSocket;
+  Poll: array[0..1] of TPlatformPoll;
+  Error: TPlatformSocketError;
+  Big, Come: RawByteString;
+  Buf: array[0..9999] of Byte;
+  Done, Sent: SizeInt;
+  Rounds: LongInt;
+
+  procedure Want(Index: LongInt; Socket: TPlatformSocket; ToRead, ToWrite: Boolean);
+  begin
+    Poll[Index].Socket := Socket;
+    Poll[Index].WantRead := ToRead;
+    Poll[Index].WantWrite := ToWrite;
+  end;
+
+begin
+  Port := 0;
+  EXPECT_TRUE(PlatformListen(Port, Listener));
+  EXPECT_TRUE(Port <> 0);
+  if Listener = NoSocket then Exit;
+  EXPECT_TRUE(PlatformAccept(Listener) = NoSocket, 'nobody has come yet');
+
+  Error := PlatformConnect(#127#0#0#1, Port, False, Client);
+  EXPECT_TRUE(Error in [pseOk, pseWouldBlock]);
+  Want(0, Client, False, True);
+  Want(1, Listener, True, False);
+  EXPECT_TRUE(PlatformPoll(Poll, 5000000));
+  if not Poll[0].CanWrite then
+  begin
+    Want(1, NoSocket, False, False);
+    EXPECT_TRUE(PlatformPoll(Poll, 5000000));
+  end;
+  EXPECT_TRUE(PlatformConnected(Client) = pseOk);
+  Want(0, Listener, True, False);
+  Want(1, NoSocket, False, False);
+  EXPECT_TRUE(PlatformPoll(Poll, 5000000));
+  Server := PlatformAccept(Listener);
+  EXPECT_TRUE(Server <> NoSocket);
+
+  { nothing to read, and it says so at once and after a while }
+  EXPECT_TRUE(PlatformReceive(Client, @Buf, SizeOf(Buf), Done) = pseWouldBlock);
+  Want(0, Client, True, False);
+  EXPECT_FALSE(PlatformPoll(Poll, 20000));
+  EXPECT_FALSE(Poll[0].CanRead);
+
+  { more than fits in between, so that both sides have to wait }
+  SetLength(Big, 3000000);
+  for Done := 1 to Length(Big) do Big[Done] := AnsiChar(Done * 7 shr 3 and 255);
+  Come := '';
+  Sent := 0;
+  Rounds := 0;
+  while (Length(Come) < Length(Big)) and (Rounds < 100000) do
+  begin
+    Inc(Rounds);
+    Want(0, Server, False, Sent < Length(Big));
+    Want(1, Client, True, False);
+    if not PlatformPoll(Poll, 5000000) then Break;
+    if Poll[0].CanWrite then
+    begin
+      Error := PlatformSend(Server, @Big[Sent + 1], Length(Big) - Sent, Done);
+      if not (Error in [pseOk, pseWouldBlock]) then Break;
+      Inc(Sent, Done);
+      if Sent = Length(Big) then PlatformShutdown(Server);
+    end;
+    if Poll[1].CanRead then
+    begin
+      Error := PlatformReceive(Client, @Buf, SizeOf(Buf), Done);
+      if not (Error in [pseOk, pseWouldBlock]) then Break;
+      SetLength(Come, Length(Come) + Done);
+      if Done > 0 then Move(Buf, Come[Length(Come) - Done + 1], Done);
+    end;
+  end;
+  EXPECT_TRUE(Come = Big, 'what was sent has come');
+
+  { the end; the other direction still works }
+  Want(0, Client, True, False);
+  Want(1, NoSocket, False, False);
+  EXPECT_TRUE(PlatformPoll(Poll, 5000000));
+  EXPECT_TRUE(PlatformReceive(Client, @Buf, SizeOf(Buf), Done) = pseOk);
+  EXPECT_EQ(0, Done);
+  EXPECT_TRUE(PlatformSend(Client, PAnsiChar('back'), 4, Done) = pseOk);
+  EXPECT_EQ(4, Done);
+  Want(0, Server, True, False);
+  EXPECT_TRUE(PlatformPoll(Poll, 5000000));
+  EXPECT_TRUE(PlatformReceive(Server, @Buf, SizeOf(Buf), Done) = pseOk);
+  EXPECT_EQ(4, Done);
+  PlatformCloseSocket(Server);
+  EXPECT_TRUE(Server = NoSocket);
+  PlatformCloseSocket(Client);
+  PlatformCloseSocket(Listener);
+
+  { nobody listens there any more }
+  Error := PlatformConnect(#127#0#0#1, Port, False, Client);
+  if Error = pseWouldBlock then
+  begin
+    Want(0, Client, False, True);
+    EXPECT_TRUE(PlatformPoll(Poll, 5000000));
+    Error := PlatformConnected(Client);
+  end;
+  EXPECT_TRUE(Error = pseRefused);
+  PlatformCloseSocket(Client);
+  EXPECT_TRUE(PlatformConnect('abc', 80, False, Client) = pseAddressInvalid);
+end;
+
 procedure RegisterTests;
 begin
   TEST('CompilerTest', 'OwnField', OwnField);
@@ -275,6 +383,7 @@ begin
   TEST('Platform', 'Chance', @Chance);
   TEST('Platform', 'Memory', @Memory);
   TEST('Platform', 'LowMemory', @LowMemory);
+  TEST('Platform', 'Sockets', @Sockets);
   TEST('Platform', 'CodeMadeAtRunTime', @CodeMadeAtRunTime);
 end;
 

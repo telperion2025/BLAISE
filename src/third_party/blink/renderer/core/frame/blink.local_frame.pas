@@ -16,7 +16,8 @@ unit blink.local_frame;
 interface
 
 uses
-  v8.objects, url.gurl, blink.heap, blink.event_loop, blink.fetcher, blink.script_wrappable, blink.v8_binding,
+  v8.objects, url.gurl, blink.heap, blink.event_loop, blink.cookie_jar, blink.fetcher, blink.script_wrappable,
+  blink.v8_binding,
   blink.event, blink.dom, blink.dom_origin, blink.html_document_parser, blink.session_history;
 
 type
@@ -297,6 +298,8 @@ function WindowOfRealm(Realm: TRealm): TDOMWindow; inline;
 function OriginText(const Url: TGURL): UnicodeString;
 { the address that is told to others, or none }
 function PageThatAsks(Window: TDOMWindow): TGURL;
+{ the same for its cookies: with the pages that it is in }
+function CookieAskerOf(Window: TDOMWindow): TCookieAsker;
 { a request for what an element needs, with what its attributes say about it: crossorigin, referrerpolicy and others }
 function RequestOf(Element: TElement; const Url: TGURL): TFetchRequest;
 { the last word of a header Referrer-Policy that means something, or '' }
@@ -317,7 +320,8 @@ var
 implementation
 
 uses
-  v8.bootstrapper, v8.isolate, v8.roots, v8.js_objects, url.origin, base.strings.string_view, blink.idl,
+  v8.bootstrapper, v8.isolate, v8.roots, v8.js_objects, url.origin, net.cookie_monster, base.strings.string_view,
+  blink.idl,
   blink.atomic_string,
   blink.qualified_name, blink.html_tokenizer, blink.text_resource_decoder, blink.xml_document_parser, blink.reflection,
     SysUtils;
@@ -1939,6 +1943,44 @@ begin
   Result := GURL(ReferrerOf(Window));
 end;
 
+{ Goes from the page to the one in the address line. If there is a page of another site on the way, nothing here counts
+  as being of the same site: that one could have put it there to do something in its name. }
+function CookieAskerOf(Window: TDOMWindow): TCookieAsker;
+
+  { A page that is shut in a sandbox belongs to no site, wherever it has come from. Its address is not hidden from
+    the fetcher, but for the cookies it is as good as any other that is foreign to all }
+  function PageOf(W: TDOMWindow): TGURL;
+  begin
+    if W.Origin = 'null' then
+      Result := GURL('data:,')
+    else
+      Result := PageThatAsks(W);
+  end;
+
+var
+  Frame: TFrame;
+  Site: RawByteString;
+  IsMixed: Boolean;
+begin
+  Result.IsPage := True;
+  Result.IsMainFrame := False;
+  Result.Initiator := PageOf(Window);
+  Result.TopPage := Result.Initiator;
+  Site := SiteOf(Result.Initiator);
+  IsMixed := False;
+  Frame := Window.Frame;
+  while (Frame <> nil) and (Frame.Parent <> nil) do
+  begin
+    Frame := Frame.Parent;
+    Result.TopPage := PageOf(Frame.Window);
+    if SiteOf(Result.TopPage) <> Site then
+      IsMixed := True;
+  end;
+  Result.TopSite := SiteOf(Result.TopPage);
+  if IsMixed then
+    Result.TopPage := GURL;
+end;
+
 { What the attributes referrerpolicy, rel and crossorigin say, or else the page. Without crossorigin the answer of
   another origin can be used but not read; with it the server must allow it. }
 function RequestOf(Element: TElement; const Url: TGURL): TFetchRequest;
@@ -1952,6 +1994,7 @@ begin
     Exit;
   Result.Origin := RawByteString(W.Origin);
   Result.Referrer := PageThatAsks(W);
+  Result.Asker := CookieAskerOf(W);
   Result.ReferrerPolicy := TakePolicy(UTF8Encode(UnicodeString(Element.GetAttribute(
     TQualifiedName(kReferrerpolicyAttr)))));
   if (Result.ReferrerPolicy = '') and (Pos(' noreferrer ', ' ' + LowerCase(UnicodeString(Element.GetAttribute(
@@ -1987,6 +2030,12 @@ begin
       T.Sandbox := Source.Sandbox;
     end;
     T.Request.Referrer := PageThatAsks(Source);
+    { The answer will be within the pages around the frame, and not within those around the one that asks. }
+    if Frame.Parent <> nil then
+      T.Request.Asker := CookieAskerOf(Frame.Parent.Window);
+    T.Request.Asker.IsPage := True;
+    T.Request.Asker.IsMainFrame := Frame.Parent = nil;
+    T.Request.Asker.Initiator := T.Request.Referrer;
     T.Request.Origin := RawByteString(Source.Origin);
     if T.Request.ReferrerPolicy = '' then
       T.Request.ReferrerPolicy := Source.ReferrerPolicy;

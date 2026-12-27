@@ -535,6 +535,7 @@ begin
   { Who asks. Cookies go along to the same origin, or with withCredentials to all. }
   Request.Origin := RawByteString(R.Window.Origin);
   Request.Referrer := PageThatAsks(R.Window);
+  Request.Asker := CookieAskerOf(R.Window);
   Request.ReferrerPolicy := R.Window.ReferrerPolicy;
   Request.Mode := TFetchMode.kCors;
   Request.Credentials := TFetchCredentials.kSameOrigin;

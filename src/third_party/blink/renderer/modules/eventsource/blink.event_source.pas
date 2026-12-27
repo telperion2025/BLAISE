@@ -232,6 +232,7 @@ begin
     AddHeader(Request.Headers, 'Last-Event-ID', LastEventId);
   Request.Origin := RawByteString(Window.Origin);
   Request.Referrer := PageThatAsks(Window);
+  Request.Asker := CookieAskerOf(Window);
   Request.ReferrerPolicy := Window.ReferrerPolicy;
   Request.Mode := TFetchMode.kCors;
   Request.Credentials := TFetchCredentials.kSameOrigin;

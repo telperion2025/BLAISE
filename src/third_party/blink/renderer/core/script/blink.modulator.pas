@@ -667,6 +667,7 @@ var
     Request := TFetchRequest.Get(GURL(Name));
     Request.Origin := RawByteString(Window.Origin);
     Request.Referrer := PageThatAsks(Window);
+    Request.Asker := CookieAskerOf(Window);
     if GURL(Base).IsStandard then
       Request.Referrer := GURL(Base);
     Request.ReferrerPolicy := Window.ReferrerPolicy;

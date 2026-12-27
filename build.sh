@@ -36,8 +36,8 @@ case $OS in
     $PC -n -l- -vew -vm6060 -Tlinux -uLINUX -uUNIX -uHASUNIX -dGIOCONDA -O2 $EXTRA -Xd "-XP$X" -Cn "-Fu$R" $UNITS "-Fu$G/lib" "-Fi$G/sys" "-FU$U" "-FE$U" "$PROG"
     # Gioconda has a linker of its own, and one way for programs to start
     OBJS=$(sed -n '/^INPUT *(/,/^)/p' "$U"/link*.res | grep '\.o$' | grep -v 'prt0\|crti\|crtbegin\|crtend\|crtn' | awk '!seen[$0]++')
-    fpc -v0 -O2 "-Fi$G/lib" "-FU$O" "-FE$O" "$G/cmd/ld.pas" >/dev/null
-    "$O/ld" -o "$O/$N" "$R/crt0.o" $OBJS
+    fpc -v0 -O2 "-Fu$G/lib" "-Fi$G/lib" "-FU$O" "-FE$O" "$G/cmd/ld.pas" >/dev/null
+    "$O/ld" -Map "$O/$N.map" -o "$O/$N" "$R/crt0.o" $OBJS
     ;;
   *) echo "build.sh: linux or gioconda?" >&2; exit 1 ;;
 esac

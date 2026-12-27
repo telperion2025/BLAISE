@@ -235,16 +235,46 @@ begin
   Check(Died, What, 'it goes on');
 end;
 
+{ The arguments of the program are parts of the names of the tests to run. And
+  --shard=2/3 runs only the second third of them, so that several processes or
+  machines can share the work: each test has one that it belongs to. }
 function Chosen(const Name: string): Boolean;
 var i: LongInt;
 begin
-  Result := ParamCount = 0;
-  for i := 1 to ParamCount do if Pos(ParamStr(i), Name) > 0 then Result := True;
+  Result := True;
+  for i := 1 to ParamCount do
+    if Copy(ParamStr(i), 1, 8) <> '--shard=' then
+    begin
+      if Pos(ParamStr(i), Name) > 0 then Exit(True);
+      Result := False;
+    end;
+end;
+
+procedure ReadShard(out Shard, Shards: LongInt);
+var i: LongInt; Value: string;
+begin
+  Shard := 1;
+  Shards := 1;
+  for i := 1 to ParamCount do
+    if Copy(ParamStr(i), 1, 8) = '--shard=' then
+    begin
+      Value := Copy(ParamStr(i), 9, 20);
+      Shard := StrToInt(Copy(Value, 1, Pos('/', Value) - 1));
+      Shards := StrToInt(Copy(Value, Pos('/', Value) + 1, 20));
+    end;
 end;
 
 procedure RUN_ALL_TESTS;
-var i, Ran, Failed, Known: LongInt; Start: Int64;
+const
+  { how many milliseconds of a test are worth telling }
+  kSlow = 1000;
+var
+  i, Ran, Failed, Known, Shard, Shards, Turn: LongInt;
+  Start, Began, Took: Int64;
+  Time: string;
 begin
+  ReadShard(Shard, Shards);
+  Turn := 0;
   Ran := 0;
   Failed := 0;
   Known := 0;
@@ -252,14 +282,21 @@ begin
   for i := 0 to High(Tests) do
   begin
     if not Chosen(Tests[i].Name) then Continue;
+    Inc(Turn);
+    if Turn mod Shards <> Shard mod Shards then Continue;
+    Began := PlatformMicros;
     Checks := 0;
     Failures := 0;
     Inc(Ran);
     try
       Tests[i].Proc;
     except
-      on E: Exception do ADD_FAILURE(E.ClassName + ': ' + E.Message);
+      on E: Exception do
+        ADD_FAILURE(E.ClassName + ': ' + E.Message + ' at $' + IntToHex(PtrUInt(ExceptAddr), 8));
     end;
+    Took := (PlatformMicros - Began) div 1000;
+    Time := '';
+    if Took >= kSlow then Time := ' (' + IntToStr(Took) + ' ms)';
     { a test that looks at nothing has not shown anything }
     if Checks = 0 then ADD_FAILURE('there was no check');
     if Tests[i].Known <> '' then
@@ -270,14 +307,15 @@ begin
         Continue;
       end
       else ADD_FAILURE('passes now, so it is not a known failure any more');
-    if Failures = 0 then WriteLn('ok   ', Tests[i].Name)
+    if Failures = 0 then WriteLn('ok   ', Tests[i].Name, Time)
     else
     begin
-      WriteLn('FAIL ', Tests[i].Name);
+      WriteLn('FAIL ', Tests[i].Name, Time);
       Inc(Failed);
     end;
   end;
-  WriteLn(PlatformName, ': ', Ran, ' tests, ', Failed, ' failed, ', Known, ' known to fail, ', (PlatformMicros - Start) div 1000, ' ms');
+  WriteLn(PlatformName, ': ', Ran, ' tests, ', Failed, ' failed, ', Known, ' known to fail, ',
+    (PlatformMicros - Start) div 1000, ' ms');
   if (Failed > 0) or (Ran = 0) then Halt(1);
   Halt(0);
 end;

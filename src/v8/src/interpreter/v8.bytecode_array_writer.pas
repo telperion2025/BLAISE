@@ -41,6 +41,8 @@ type
   end;
 
   { from numbers to places }
+  { Any number but -1 can be a place. Those below that are possible too: the compiler keeps scope infos here, and
+    what lies above 2 GB is a negative number as a LongInt }
   TPlaceMap = record
   private type
     TEntry = record
@@ -248,7 +250,7 @@ begin
     Hash := Hash and LongWord(FMask);
     Result := @FEntries[Hash];
     Inc(Hash);
-  until (Result.Place < 0) or (Result.Key = Key);
+  until (Result.Place = -1) or (Result.Key = Key);
 end;
 
 procedure TPlaceMap.Grow;
@@ -267,7 +269,7 @@ begin
   for I := 0 to FMask do
     FEntries[I].Place := -1;
   for I := 0 to OldSize - 1 do
-    if Old[I].Place >= 0 then
+    if Old[I].Place <> -1 then
       Slot(Old[I].Key)^ := Old[I];
 end;
 
@@ -285,7 +287,7 @@ begin
   if (FEntries = nil) or (FCount * 2 > FMask) then
     Grow;
   Entry := Slot(Key);
-  if Entry.Place < 0 then
+  if Entry.Place = -1 then
     Inc(FCount);
   Entry.Key := Key;
   Entry.Place := Place;
@@ -293,7 +295,7 @@ end;
 
 procedure TPlaceMap.Add(Key: QWord; Place: LongInt);
 begin
-  if Find(Key) < 0 then
+  if Find(Key) = -1 then
     Replace(Key, Place);
 end;
 
