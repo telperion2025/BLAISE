@@ -34,6 +34,7 @@ type
     function IdlInterface: LongInt; override;
   end;
 
+  { The states that a custom element says it is in. Style sheets see them as :state(name). }
   TCustomStateSet = class(TScriptWrappable)
   public
     Names: TNameArray;
@@ -41,12 +42,14 @@ type
     function Has(const Name: UnicodeString): Boolean;
   end;
 
+  { A click on a button sends its form, resets it, or opens and closes something that it commands. }
   THTMLButtonElement = class(THTMLFormAssociatedElement)
   public
     function HasActivationBehavior: Boolean; override;
     procedure Activate(Event: TEvent); override;
   end;
 
+  { A click on a label counts as one on its control. FIsPassingClick keeps the second click from coming back here. }
   THTMLLabelElement = class(THTMLElement)
   private
     FIsPassingClick: Boolean;
@@ -68,8 +71,11 @@ function IsFormCustom(Element: TElement): Boolean;
 procedure Click(Element: TElement; IsTrusted: Boolean);
 { the control that a label is for, or nil }
 function ControlOfLabel(Label_: TElement): TElement;
+{ The internals of a custom element. If it has none yet they are made, or, without IsMade, nil comes back. }
 function InternalsOf(Element: TElement; IsMade: Boolean): TElementInternals;
+{ What the browser tells somebody who has filled in this control wrongly; '' if all is well. }
 function ValidationMessage(Element: TElement): UnicodeString;
+{ What is wrong with the value of the control. }
 function ValidityFlagsOf(Element: TElement): TValidityFlags;
 { fires input and change, as if somebody had done it }
 procedure FireInputAndChange(Element: TElement);
@@ -84,6 +90,7 @@ uses
     v8.contexts,
   v8.execution, v8.js_objects, v8.map, v8.object_, v8.roots, v8.string_;
 
+{ The element whose member is called. }
 function El(C: TCall): TElement; inline;
 begin
   Result := TElement(C.This);
@@ -110,6 +117,7 @@ begin
   Visitor.Trace(Attributes);
 end;
 
+{ Which interface of the tables this is. }
 function TElementInternals.IdlInterface: LongInt;
 begin
   Result := iElementInternals;
@@ -130,6 +138,7 @@ begin
   Result := False;
 end;
 
+{ They are kept with the element, so attachInternals and the browser itself use the same object. }
 function InternalsOf(Element: TElement; IsMade: Boolean): TElementInternals;
 begin
   Result := TElementInternals(Element.Parts['internals']);
@@ -140,6 +149,8 @@ begin
   Element.Parts['internals'] := Result;
 end;
 
+{ What internals.role = 'button' says must not appear as an attribute of the element. So it is written to a second
+  element, which is in no page and only holds these attributes. }
 function AttributesOf(Obj: TScriptWrappable): TElement;
 var
   I: TElementInternals;
@@ -153,12 +164,14 @@ begin
   Result := I.Attributes;
 end;
 
+{ True if the class of the element has the static property formAssociated. }
 function IsFormCustom(Element: TElement): Boolean;
 begin
   Result := (Element.CustomDefinition <> nil) and (Element.CustomState in [kPrecustomized, kCustomElement]) and
     TCustomElementDefinition(Element.CustomDefinition).IsFormAssociated;
 end;
 
+{ What setValidity has said. Blink's own controls find this out by themselves. }
 function CustomValidity(Element: TElement): TValidityFlags;
 var
   I: TElementInternals;
@@ -170,6 +183,8 @@ begin
     Result := I.Flags;
 end;
 
+{ Adds what a custom element has given with setFormValue to the data of a form that is being sent. A text or a file goes
+  under the name of the element; a FormData brings names of its own. }
 function AddCustom(Element: TElement; Data: TFormData): Boolean;
 var
   I: TElementInternals;
@@ -217,7 +232,8 @@ begin
   Result := iValidityState;
 end;
 
-{ scripts can ask an ElementInternals the same as a control }
+{ Members such as validity exist for controls and for ElementInternals. This gives the element in both cases, or nil
+  after it has thrown. }
 function ElementOf(C: TCall): TElement;
 begin
   if C.This is TElementInternals then
@@ -242,6 +258,7 @@ const
   kFlagNames: array[TValidityFlag] of UnicodeString = ('valueMissing', 'typeMismatch', 'patternMismatch', 'tooLong',
     'tooShort', 'rangeUnderflow', 'rangeOverflow', 'stepMismatch', 'badInput', 'customError');
 
+{ The texts of Chromium in English. If more than one thing is wrong, the order here decides which one is told. }
 function ValidationMessage(Element: TElement): UnicodeString;
 var
   F: TValidityFlags;
@@ -308,6 +325,7 @@ begin
     C.ReturnFlag(CanBeValidated(E));
 end;
 
+{ control.validity is the same object each time and shows the state at the moment when it is asked. }
 procedure GetValidity(C: TCall);
 var
   E: TElement;
@@ -326,6 +344,7 @@ begin
   C.Return(V);
 end;
 
+{ One procedure for all ten flags: the name of the member that was called says which one is meant. }
 procedure GetFlag(C: TCall);
 var
   F: TValidityFlags;
@@ -354,7 +373,8 @@ begin
   THTMLFormAssociatedElement(C.This).CustomError := C.Text(0);
 end;
 
-{ fires invalid at those that are not filled in right. HasUnheard: one where nobody has canceled that }
+{ Fires the event invalid at each control that is not filled in right. First becomes the first one whose event nobody
+  has cancelled: that one gets the focus and a message. }
 function CheckAll(const Controls: TNodes; out First: TElement): Boolean;
 var
   Node: TNode;
@@ -369,6 +389,7 @@ begin
       SetLength(Bad, Length(Bad) + 1);
       Bad[High(Bad)] := Node;
     end;
+  { The list is made before any event is fired, because listeners can change the form. }
   for Node in Bad do
   begin
     Result := False;
@@ -377,6 +398,7 @@ begin
   end;
 end;
 
+{ All controls of a form, or the control itself. }
 function ControlsFor(E: TElement): TNodes;
 begin
   if E.HTMLTag = kFormTag then
@@ -388,6 +410,7 @@ begin
   end;
 end;
 
+{ checkValidity() only answers and fires the events. }
 procedure CheckValidity(C: TCall);
 var
   E, First: TElement;
@@ -397,6 +420,7 @@ begin
     C.ReturnFlag(CheckAll(ControlsFor(E), First));
 end;
 
+{ Also shows the person where the trouble is, by moving the focus there. }
 function CheckAndShow(E: TElement): Boolean;
 var
   First: TElement;
@@ -417,6 +441,7 @@ end;
 
 { --- labels and forms --- }
 
+{ The elements that a label can be for. }
 function IsLabelable(E: TElement): Boolean;
 begin
   case E.HTMLTag of
@@ -427,6 +452,7 @@ begin
   end;
 end;
 
+{ With an attribute for it is the element of that id, or none. Otherwise it is the first control within the label. }
 function ControlOfLabel(Label_: TElement): TElement;
 var
   Root: TNode;
@@ -449,6 +475,7 @@ end;
 procedure GetControl(C: TCall); begin C.Return(ControlOfLabel(El(C))); end;
 
 type
+  { The list control.labels, which follows all changes of the page. }
   TLabelsList = class(TLiveList)
   public
     Control: TElement;
@@ -461,6 +488,7 @@ begin
   Visitor.Trace(Control);
 end;
 
+{ Looks at every label of the tree, since any of them can name the control by its id. }
 procedure CollectLabels(List: TLiveList; var Nodes: TNodes);
 var
   Root: TNode;
@@ -478,6 +506,7 @@ begin
   end;
 end;
 
+{ A hidden field has no labels, but also remembers its list in case that its type changes. }
 procedure GetLabels(C: TCall);
 var
   E: TElement;
@@ -502,6 +531,8 @@ begin
   C.Return(L);
 end;
 
+{ The form that an element belongs to. A label has that of its control, a legend that of its fieldset, and an option
+  that of its select. }
 procedure GetForm(C: TCall);
 var
   E: TElement;
@@ -527,6 +558,7 @@ end;
 
 { --- lists of controls --- }
 
+{ Fills form.elements and fieldset.elements. Buttons of type image are left out, as they always have been. }
 procedure CollectControls(List: TLiveList; var Nodes: TNodes);
 var
   Node: TNode;
@@ -548,6 +580,7 @@ begin
   end;
 end;
 
+{ The list of the controls of a form or a fieldset, made when it is asked for. }
 function ElementsOf(Owner: TElement): TLiveList;
 begin
   Result := TLiveList(Owner.Parts['elements']);
@@ -565,6 +598,7 @@ procedure GetElements(C: TCall); begin C.Return(ElementsOf(El(C))); end;
 
 { more than one control with this name }
 type
+  { What form.elements.name gives when there is more than one control with this name, mostly radio buttons. }
   TRadioNodeList = class(TLiveList)
   public
     Form: TElement;
@@ -577,11 +611,13 @@ begin
   Visitor.Trace(Form);
 end;
 
+{ By its id or by its name. }
 function IsCalled(E: TElement; const Name: UnicodeString): Boolean;
 begin
   Result := (UnicodeString(E.GetIdAttribute) = Name) or (Attr(E, kNameAttr) = Name);
 end;
 
+{ All controls with that name. For form.name pictures count too, but only if there is no control. }
 procedure CollectCalled(List: TLiveList; var Nodes: TNodes);
 var
   Node: TNode;
@@ -605,7 +641,7 @@ begin
   end;
 end;
 
-{ nil, the only one, or a list of them }
+{ What stands for a name in a form: nil, the only control, or a list of them. The lists are kept by their name. }
 function ControlsCalled(Form: TElement; const Name: UnicodeString; WithImages: Boolean): TScriptWrappable;
 var
   L: TRadioNodeList;
@@ -636,6 +672,7 @@ begin
   C.Return(ControlsCalled(TElement(TLiveList(C.This).Root), C.Text(0), False));
 end;
 
+{ form.elements.city. If there is none, the script sees undefined. }
 procedure ControlNamed(C: TCall);
 var
   Found: TScriptWrappable;
@@ -645,6 +682,7 @@ begin
   C.Return(Found);
 end;
 
+{ The radio button of the list that is chosen, or nil. }
 function CheckedRadio(L: TLiveList): TElement;
 var
   I: LongInt;
@@ -667,6 +705,7 @@ begin
     C.ReturnText(ControlValue(E));
 end;
 
+{ Chooses the button with this value, as if the person had done it. }
 procedure SetRadioValue(C: TCall);
 var
   I: LongInt;
@@ -704,6 +743,8 @@ begin
     Visitor.Trace(E);
 end;
 
+{ form.city. The form remembers each name under which it has given an element. After the name of that element has
+  changed, the old one still leads to it, as long as no other control has it. }
 procedure FormNamed(C: TCall);
 var
   Found: TScriptWrappable;
@@ -739,6 +780,7 @@ begin
   C.Return(Found);
 end;
 
+{ The names that Object.getOwnPropertyNames finds in a form, each once. }
 function FormNames(Obj: TScriptWrappable): TNameArray;
 var
   Node: TNode;
@@ -771,6 +813,7 @@ begin
   Result := FormNames(TLiveList(Obj).Root);
 end;
 
+{ form.length: how many controls there are. }
 function FormLength(Obj: TScriptWrappable): LongWord;
 begin
   Result := ElementsOf(TElement(Obj)).Count;
@@ -786,7 +829,7 @@ begin
     C.ReturnNull;
 end;
 
-{ of a form or a button: the address, or that of the page }
+{ The address that a form or a button sends to. An empty one means the page itself. }
 procedure GetAction(C: TCall);
 var
   Name: THTMLAttr;
@@ -810,6 +853,8 @@ begin
     SetText(El(C), kFormactionAttr, C.Text(0));
 end;
 
+{ Only the three ways of sending that exist are given back; anything else is the first of them. A button without the
+  attribute says '', which means that the form decides. }
 procedure GetEnctype(C: TCall);
 begin
   if El(C).HTMLTag = kFormTag then
@@ -828,6 +873,7 @@ begin
     SetText(El(C), kFormenctypeAttr, C.Text(0));
 end;
 
+{ get, post or dialog, by the same rule. }
 procedure GetMethod(C: TCall);
 begin
   if El(C).HTMLTag = kFormTag then
@@ -846,8 +892,10 @@ begin
     SetText(El(C), kFormmethodAttr, C.Text(0));
 end;
 
+{ form.submit() sends the form without checking it and without the event submit. }
 procedure DoSubmit(C: TCall); begin Submit(El(C), nil, False); end;
 
+{ form.requestSubmit(button) does what a click on the button would do. }
 procedure RequestSubmit(C: TCall);
 var
   Button: TElement;
@@ -870,6 +918,8 @@ begin
   Submit(El(C), Button, True);
 end;
 
+{ Fires the event reset, and if nobody cancels it puts all controls back to what the page said at first. IsResetting
+  keeps a listener that calls reset() from starting it all again. }
 procedure ResetControls(Form, Button: TElement);
 var
   Node: TNode;
@@ -906,6 +956,8 @@ procedure GetRelList(C: TCall); begin C.Return(TokenListOf(El(C), TQualifiedName
 
 { --- a click --- }
 
+{ Makes the event click as if a mouse had been there. Controls that are disabled do not get it. The part "clicking"
+  keeps an element whose listener calls click() from going round in circles. }
 procedure Click(Element: TElement; IsTrusted: Boolean);
 var
   E: TEvent;
@@ -926,6 +978,7 @@ end;
 
 procedure DoClick(C: TCall); begin Click(El(C), False); end;
 
+{ What controls such as check boxes tell after the person has changed them. }
 procedure FireInputAndChange(Element: TElement);
 var
   E: TEvent;
@@ -941,6 +994,8 @@ begin
   Result := True;
 end;
 
+{ Runs when nobody has cancelled the click. A button in a form sends it, unless its type says something else or it has a
+  command. Only then, or outside of a form, it opens a popover or does what its command says. }
 procedure THTMLButtonElement.Activate(Event: TEvent);
 var
   Form_: TElement;
@@ -975,7 +1030,8 @@ begin
   Result := True;
 end;
 
-{ is there something between the label and the place of the click that does something itself? }
+{ Is there something between the label and the place of the click that does something itself, such as a link? Then the
+  click is not for the control. }
 function IsInteractive(Node: TNode; Label_: TElement): Boolean;
 var
   E: TElement;
@@ -1008,6 +1064,7 @@ begin
   Result := False;
 end;
 
+{ Passes the click on to the control, and the focus too if it was a real click. }
 procedure THTMLLabelElement.Activate(Event: TEvent);
 var
   Control: TElement;
@@ -1017,6 +1074,7 @@ begin
   Control := ControlOfLabel(Self);
   if Control = nil then
     Exit;
+  { A click on the control itself has done its work already and comes past the label on its way up. }
   if Control.ShadowIncludes(TNode(Event.Target)) or IsInteractive(TNode(Event.Target), Self) then
     Exit;
   FIsPassingClick := True;
@@ -1038,6 +1096,8 @@ const
     'date', 'month', 'week', 'time', 'datetime-local', 'number', 'range', 'color', 'checkbox', 'radio', 'file',
     'submit', 'image', 'reset', 'button');
 
+{ What kind of control this is. For an input it is the type that is known, whatever the attribute says. A button is one
+  to submit unless it says something else or has a command. }
 procedure GetType(C: TCall);
 var
   S: UnicodeString;
@@ -1067,6 +1127,8 @@ procedure SetType(C: TCall); begin SetText(El(C), kTypeAttr, C.Text(0)); end;
 
 procedure GetValue(C: TCall); begin C.ReturnText(ControlValue(El(C))); end;
 
+{ control.value = text. For a field for files only '' is allowed, which takes the files away; otherwise a page could
+  send any file it likes. }
 procedure SetValue_(C: TCall);
 begin
   if (El(C) is THTMLInputElement) and (In_(C).Kind = kFile) and (C.Text(0) <> '') then
@@ -1081,6 +1143,7 @@ end;
 
 procedure GetChecked(C: TCall); begin C.ReturnFlag(In_(C).IsChecked); end;
 
+{ After this the attribute checked has no effect any more. }
 procedure SetChecked_(C: TCall);
 begin
   In_(C).CheckedIsDirty := True;
@@ -1090,6 +1153,7 @@ end;
 procedure GetIndeterminate(C: TCall); begin C.ReturnFlag(In_(C).IsIndeterminate); end;
 procedure SetIndeterminate(C: TCall); begin In_(C).IsIndeterminate := C.Flag(0); end;
 
+{ The files that somebody has chosen; null for other types. }
 procedure GetFiles(C: TCall);
 begin
   if In_(C).Kind <> kFile then
@@ -1102,6 +1166,7 @@ begin
   C.Return(In_(C).Files);
 end;
 
+{ Scripts may hand over a list that they have got from a drop or from another field. }
 procedure SetFiles(C: TCall);
 var
   I: LongInt;
@@ -1116,6 +1181,7 @@ begin
     In_(C).FileNames[I] := L.Files[I].Name;
 end;
 
+{ The datalist that proposes values, for types that can have one. }
 procedure GetList(C: TCall);
 begin
   if In_(C).Kind in [kHidden, kPassword, kCheckbox, kRadio, kFile, kSubmit, kImage, kReset, kButton] then
@@ -1124,6 +1190,7 @@ begin
     C.Return(DatalistOf(El(C)));
 end;
 
+{ maxLength and minLength, -1 if there is none. }
 procedure GetLimit(C: TCall);
 var
   Name: THTMLAttr;
@@ -1134,6 +1201,7 @@ begin
   C.ReturnInt(ParseCount(Attr(El(C), Name), -1));
 end;
 
+{ Neither may cross the other: maxLength cannot be set below minLength. }
 procedure SetLimit(C: TCall);
 var
   Name, Other: THTMLAttr;
@@ -1159,7 +1227,7 @@ begin
     SetInt(El(C), TQualifiedName(Name), C.Int(0));
 end;
 
-{ a number that must not be 0, with what it is without one }
+{ size, rows and cols: numbers that must not be 0. Fallback is what the control has without the attribute. }
 procedure GetCount(C: TCall);
 var
   Name: THTMLAttr;
@@ -1180,6 +1248,7 @@ begin
   C.ReturnInt(N);
 end;
 
+{ For size 0 is an error; for rows and cols it means the ordinary number. }
 procedure SetCount(C: TCall);
 begin
   case C.Member.Code of
@@ -1203,11 +1272,13 @@ end;
 
 { --- numbers and dates --- }
 
+{ The types whose value can be counted with. }
 function IsNumeric(Kind: TInputType): Boolean; inline;
 begin
   Result := Kind in [kDate, kMonth, kWeek, kTime, kDateTimeLocal, kNumber, kRange];
 end;
 
+{ valueAsNumber: dates are milliseconds since 1970, months are counted from January 1970, and an empty field is NaN. }
 procedure GetNumber(C: TCall);
 var
   D: Double;
@@ -1218,6 +1289,7 @@ begin
     C.ReturnNumber(NaN);
 end;
 
+{ Writes the number the way the type wants it, for example as 2026-12-27. }
 procedure SetNumber(C: TCall);
 begin
   if IsInfinite(C.Number(0)) then
@@ -1228,6 +1300,8 @@ begin
     In_(C).SetValue(TextOfNumber(In_(C).Kind, C.Number(0)));
 end;
 
+{ valueAsDate gives a new Date of JavaScript. Months are counted differently inside, so they are turned into
+  milliseconds first. }
 procedure GetDate(C: TCall);
 var
   D: Double;
@@ -1248,6 +1322,7 @@ begin
     C.ReturnValue(Made);
 end;
 
+{ The other way round. null empties the field. }
 procedure SetDate(C: TCall);
 var
   D: Double;
@@ -1273,6 +1348,8 @@ begin
   In_(C).SetValue(TextOfNumber(In_(C).Kind, D));
 end;
 
+{ stepUp(n) and stepDown(n), by the steps that the HTML standard gives. A value that lies between two steps first goes
+  to the next one in the wanted direction, which already counts as one step. }
 procedure StepBy(C: TCall);
 var
   Range: TStepRange;
@@ -1300,6 +1377,7 @@ begin
   if C.Member.Code = HTMLInputElement_stepDown then
     Count := -Count;
   WasInvalid := not NumberOfValue(Kind, In_(C).Value, Current);
+  { An empty field counts as 0. }
   if WasInvalid then
     Current := 0;
   Top := Range.SnappedMaximum;
@@ -1319,13 +1397,16 @@ begin
       Count := Count - 1;
     end;
   Value := Value + Range.Step * Count;
+  { Adding 0.1 ten times gives 0.9999999999999999. Rounding to 15 digits takes such dust away. }
   if Range.IsReal then
     { with as many places as the numbers that it is made of have }
     Value := StrToFloat(FloatToStrF(Value, ffGeneral, 15, 0, DefaultFormatSettings), DefaultFormatSettings);
+  { Outside of the allowed range it is the nearest allowed value. }
   if Value < Range.Minimum then
     Value := Range.Base + Ceil64((Range.Minimum - Range.Base) / Range.Step) * Range.Step;
   if Value > Range.Maximum then
     Value := Top;
+  { If that led in the wrong direction, nothing happens: stepUp must never make a value smaller. }
   if not WasInvalid and ((Count < 0) and (Current < Value) or (Count > 0) and (Current > Value)) then
     Exit;
   In_(C).SetValue(TextOfNumber(Kind, Value));
@@ -1334,6 +1415,7 @@ end;
 { --- marked text --- }
 
 type
+  { Tells the page later that the marked part of a text has changed. Several changes within one task are told once. }
   TSelectTask = class(TTask)
   public
     Control: TTextControl;
@@ -1354,11 +1436,13 @@ begin
   Control.Fire(EventType, True);
 end;
 
+{ Marks a part of the text in a control, and tells it if that is another one than before. }
 procedure SelectAndTell(T: TTextControl; Start, Stop: LongInt; Direction: TSelectionDirection);
 var
   A, B: LongInt;
   D: TSelectionDirection;
 
+  { The part "waits for ..." says that the event is on its way already. }
   procedure Tell(const EventType: UnicodeString);
   var
     Task: TSelectTask;
@@ -1394,6 +1478,7 @@ begin
     Result := kNoDirection;
 end;
 
+{ Throws for types that have no text one could mark, such as number. }
 function Selectable(C: TCall): Boolean;
 begin
   Result := TTextControl(C.This).HasSelection;
@@ -1402,6 +1487,7 @@ begin
       ''') does not support selection.');
 end;
 
+{ null for such types, where setting it is an error. }
 procedure GetStart(C: TCall);
 begin
   if TTextControl(C.This).HasSelection then
@@ -1418,6 +1504,7 @@ begin
     C.ReturnNull;
 end;
 
+{ Numbers that a script gives may be as large as 2 to the 32nd. }
 function Clamped(C: TCall; Index: LongInt): LongInt;
 begin
   if C.IsNull(Index) or not C.Has(Index) then
@@ -1426,6 +1513,7 @@ begin
     Result := Min(C.Int(Index), MaxInt);
 end;
 
+{ A start behind the end moves the end along. }
 procedure SetStart(C: TCall);
 var
   T: TTextControl;
@@ -1466,6 +1554,7 @@ begin
     SelectAndTell(T, T.SelectionStart, T.SelectionEnd, DirectionOf(C.Text(0)));
 end;
 
+{ setSelectionRange(start, end, direction). }
 procedure SetRange(C: TCall);
 begin
   if Selectable(C) then
@@ -1475,6 +1564,7 @@ begin
       SelectAndTell(TTextControl(C.This), Clamped(C, 0), Clamped(C, 1), kNoDirection);
 end;
 
+{ select() marks everything. In fields without text it does nothing, and without an error. }
 procedure SelectAll(C: TCall);
 begin
   if (El(C) is THTMLInputElement) and not (In_(C).Kind in [kText, kSearch, kTel, kUrl, kEmail, kPassword, kNumber]) then
@@ -1482,6 +1572,9 @@ begin
   SelectAndTell(TTextControl(C.This), 0, MaxInt, kNoDirection);
 end;
 
+{ Replaces a part of the text, by default the marked one. The last argument says what is marked afterwards: the new text
+  ('select'), the place before or behind it, or what was marked before ('preserve'), moved along with the text around
+  it. }
 procedure SetRangeText(C: TCall);
 var
   T: TTextControl;
@@ -1534,6 +1627,8 @@ begin
   end
   else
   begin
+    { What was behind the replaced part moves by the change of the length. What was within it goes to its beginning or
+      its end. }
     if OldStart > Stop then
       Inc(OldStart, Change)
     else if OldStart > Start then
@@ -1546,6 +1641,8 @@ begin
   SelectAndTell(T, OldStart, OldStop, kNoDirection);
 end;
 
+{ The windows for choosing a date or a colour do not exist here. So this says what Chromium says to a page that calls it
+  without a click. }
 procedure ShowPicker(C: TCall);
 begin
   if (El(C).HTMLTag = kInputTag) and (IsActuallyDisabled(El(C)) or HasAttr(El(C), kReadonlyAttr)) or
@@ -1557,12 +1654,15 @@ end;
 
 { --- textarea and output --- }
 
+{ textarea.defaultValue is the text within the element. }
 procedure GetDefaultText(C: TCall); begin C.ReturnText(El(C).OwnText); end;
 procedure SetDefaultText(C: TCall); begin El(C).SetTextContent(C.Text(0)); end;
+{ In units of UTF-16, as everywhere in scripts. }
 procedure GetTextLength(C: TCall); begin C.ReturnInt(Length(ControlValue(El(C)))); end;
 
 procedure GetWrap(C: TCall); begin C.ReturnText(Attr(El(C), kWrapAttr)); end;
 
+{ An output has a text and a default. As long as no script has set the value, both are the same thing. }
 procedure GetOutputDefault(C: TCall);
 begin
   if THTMLOutputElement(C.This).HasDefault then
@@ -1581,6 +1681,7 @@ end;
 
 procedure GetOutput(C: TCall); begin C.ReturnText(El(C).TextContent); end;
 
+{ The first time that a value is set, the text of before becomes the default that reset() brings back. }
 procedure SetOutput(C: TCall);
 var
   O: THTMLOutputElement;
@@ -1597,6 +1698,7 @@ procedure SetHtmlFor(C: TCall); begin SetText(El(C), kForAttr, C.Text(0)); end;
 
 { --- select --- }
 
+{ The select element, called on itself or on its list options. }
 function Sel(C: TCall): THTMLSelectElement;
 begin
   if C.This is TLiveList then
@@ -1605,6 +1707,7 @@ begin
     Result := THTMLSelectElement(C.This);
 end;
 
+{ All options of a select or a datalist, or only the chosen ones: then the list has a name. }
 procedure CollectOptions(List: TLiveList; var Nodes: TNodes);
 var
   O: TElement;
@@ -1626,6 +1729,7 @@ begin
   SetLength(Nodes, Count);
 end;
 
+{ The two lists that a select has. They are made when they are asked for. }
 function OptionsOf(Select: TElement; OnlySelected: Boolean = False): TLiveList;
 var
   Part: UnicodeString;
@@ -1650,6 +1754,7 @@ procedure GetOptions(C: TCall); begin C.Return(OptionsOf(El(C))); end;
 procedure GetSelectedOptions(C: TCall); begin C.Return(OptionsOf(El(C), True)); end;
 procedure GetOptionCount(C: TCall); begin C.ReturnInt(OptionsOf(Sel(C)).Count); end;
 
+{ select.length = n adds empty options or removes the last ones. More than 100,000 are refused, as in Chromium. }
 procedure SetOptionCount(C: TCall);
 var
   S: THTMLSelectElement;
@@ -1672,6 +1777,7 @@ begin
   Result := OptionsOf(TElement(Obj)).Count;
 end;
 
+{ null if there is none at that place. }
 procedure GetOption(C: TCall);
 begin
   if C.Int(0) < OptionsOf(Sel(C)).Count then
@@ -1688,6 +1794,7 @@ begin
     OptionsOf(S)[Index].ParentNode.RemoveTold(OptionsOf(S)[Index]);
 end;
 
+{ Inserts an option or an optgroup with the checks that insertBefore makes. }
 procedure InsertOption(C: TCall; S: THTMLSelectElement; Item, Before: TNode);
 var
   Parent: TContainerNode;
@@ -1702,6 +1809,7 @@ begin
     Parent.Insert(Item, Before);
 end;
 
+{ select.add(option, before), where before is an element or an index. }
 procedure AddOption(C: TCall);
 var
   S: THTMLSelectElement;
@@ -1737,6 +1845,8 @@ begin
   InsertOption(C, S, TNode(C.Obj(0)), Before);
 end;
 
+{ select.remove(index) takes out an option. Without an argument it is the method that all elements have, which takes out
+  the select itself. }
 procedure DoRemoveOption(C: TCall);
 begin
   if (C.This is TLiveList) or C.Has(0) then
@@ -1745,6 +1855,7 @@ begin
     Sel(C).ParentNode.RemoveTold(Sel(C));
 end;
 
+{ select[i] = option. Empty options fill the gap if i lies behind the end; null removes the option. }
 procedure SetOption(C: TCall);
 var
   S: THTMLSelectElement;
@@ -1771,6 +1882,7 @@ begin
     L[I].ParentNode.Replace(L[I], Item);
 end;
 
+{ The number of the first chosen option, -1 if there is none. }
 function IndexOfSelected(S: TElement): LongInt;
 var
   O: TElement;
@@ -1789,6 +1901,7 @@ end;
 
 procedure GetSelectedIndex(C: TCall); begin C.ReturnInt(IndexOfSelected(Sel(C))); end;
 
+{ Chooses an option as if by a script: the attribute selected does not count for it any more. }
 procedure Choose(S: THTMLSelectElement; O: TElement);
 begin
   S.SelectOption(THTMLOptionElement(O), True);
@@ -1818,6 +1931,7 @@ begin
     C.ReturnText(OptionValue(O));
 end;
 
+{ Chooses the first option with this value. If there is none, nothing is chosen. }
 procedure SetSelectValue(C: TCall);
 var
   O: TElement;
@@ -1830,7 +1944,7 @@ end;
 
 { --- option --- }
 
-{ of what is in it but scripts }
+{ The text of an option: that of everything in it except scripts, with single spaces. }
 function OptionText(O: TElement): UnicodeString;
 var
   N: TNode;
@@ -1853,6 +1967,7 @@ begin
 end;
 
 procedure GetOptionText(C: TCall); begin C.ReturnText(OptionText(El(C))); end;
+{ The attribute value, or the text if there is none. }
 procedure GetOptionValue(C: TCall);
 begin
   if HasAttr(El(C), kValueAttr) then
@@ -1874,6 +1989,7 @@ end;
 procedure SetOptionLabel(C: TCall); begin SetText(El(C), kLabelAttr, C.Text(0)); end;
 procedure GetSelected(C: TCall); begin C.ReturnFlag(IsSelected(El(C))); end;
 
+{ An option becomes "dirty" if this changed something: then its attribute no longer counts. }
 procedure SetSelected_(C: TCall);
 var
   O: THTMLOptionElement;
@@ -1886,6 +2002,7 @@ begin
     O.IsDirty := True;
 end;
 
+{ Its number in the select; 0 if it is in none. }
 procedure GetOptionIndex(C: TCall);
 var
   S, O: TElement;
@@ -1909,6 +2026,7 @@ begin
   end;
 end;
 
+{ new Option(text, value, defaultSelected, selected). }
 procedure NewOption(C: TCall);
 var
   O: THTMLOptionElement;
@@ -1934,6 +2052,7 @@ begin
   Result := ParseHTMLFloatingPointNumber(Attr(E, Name), Fallback);
 end;
 
+{ The six numbers of a meter, each brought into the bounds that the others leave: min <= low <= high <= max. }
 function MeterNumber(E: TElement; Name: THTMLAttr): Double;
 var
   Lowest, Highest: Double;
@@ -1951,6 +2070,7 @@ begin
   end;
 end;
 
+{ The members of a meter have the names of their attributes. }
 function AttrOfMember(C: TCall): THTMLAttr;
 const
   kNames: array[0..5] of THTMLAttr = (kMinAttr, kMaxAttr, kLowAttr, kHighAttr, kOptimumAttr, kValueAttr);
@@ -1965,6 +2085,7 @@ end;
 
 procedure GetMeter(C: TCall); begin C.ReturnNumber(MeterNumber(El(C), AttrOfMember(C))); end;
 
+{ A progress bar whose maximum is not above 0 makes no sense, so that is ignored. }
 procedure SetNumberAttr(C: TCall);
 begin
   if (C.Member.Code = HTMLProgressElement_max) and (C.Number(0) <= 0) then
@@ -1972,6 +2093,7 @@ begin
   SetText(El(C), TQualifiedName(AttrOfMember(C)), NumberText(C.Number(0)));
 end;
 
+{ position is -1 for a bar that only says that something is going on. }
 procedure GetProgress(C: TCall);
 var
   Highest: Double;
@@ -1989,6 +2111,9 @@ end;
 
 { --- autocomplete --- }
 
+{ What kind of data a field is for, as the browser understands it, or '' if the words make no sense together. They are
+  read from the end: webauthn, the name of the field, home or work and the like for things to do with contact, shipping
+  or billing, and a section. The standard calls this the autofill detail tokens. }
 procedure GetAutocomplete(C: TCall);
 const
   kNames: array[0..42] of UnicodeString = ('name', 'honorific-prefix', 'given-name', 'additional-name', 'family-name',
@@ -2045,6 +2170,7 @@ begin
     Dec(N);
   if (N >= 0) and (Copy(T[N], 1, 8) = 'section-') then
     Dec(N);
+  { Something is left over in front, so nothing of it counts. }
   if N >= 0 then
     Exit;
   Field := T[0];
@@ -2057,6 +2183,8 @@ procedure SetAutocomplete(C: TCall); begin SetText(El(C), kAutocompleteAttr, C.T
 
 { --- ElementInternals --- }
 
+{ Only a custom element with a tag name of its own can have internals, and only once, so that nobody outside of its
+  class gets hold of them. Even the constructor of the class may call it. }
 procedure AttachInternals(C: TCall);
 var
   E: TElement;
@@ -2090,11 +2218,14 @@ begin
   end;
 end;
 
+{ Also a closed shadow tree, as this is for the element itself. }
 procedure GetInternalsRoot(C: TCall);
 begin
   C.Return(TElementInternals(C.This).Element.AuthorShadowRoot);
 end;
 
+{ What this element sends with its form: a text, a file, or a FormData with several values, which is copied. null sends
+  nothing. }
 procedure SetFormValue(C: TCall);
 var
   I: TElementInternals;
@@ -2126,6 +2257,8 @@ begin
     I.Value.AppendFile('', TFile.Create(TBlob(C.Obj(0)).Data, 'blob', TBlob(C.Obj(0)).MimeType, CurrentTimeMs));
 end;
 
+{ Says what is wrong with the value, and in which words. The third argument is the part of the element that the message
+  points to; it only needs to be within the element here. }
 procedure SetValidity(C: TCall);
 var
   I: TElementInternals;
@@ -2161,6 +2294,7 @@ begin
     I.Message := '';
 end;
 
+{ Made when it is asked for. }
 procedure GetStates(C: TCall);
 begin
   if TElementInternals(C.This).States = nil then
@@ -2168,6 +2302,7 @@ begin
   C.Return(TElementInternals(C.This).States);
 end;
 
+{ Counting up DOMVersion makes the page look at its styles again. }
 procedure StateAdd(C: TCall);
 var
   S: TCustomStateSet;
@@ -2204,6 +2339,7 @@ end;
 
 procedure StateHas(C: TCall); begin C.ReturnFlag(TCustomStateSet(C.This).Has(C.Text(0))); end;
 
+{ The set gives each name as key and as value, as Set does. }
 function StatePair(Obj: TScriptWrappable; Index: LongInt; out Key, Value: TTagged): Boolean;
 begin
   Result := Index < Length(TCustomStateSet(Obj).Names);
@@ -2217,6 +2353,9 @@ procedure StateSize(C: TCall); begin C.ReturnInt(Length(TCustomStateSet(C.This).
 
 { --- attributes that say how it is seen as a whole --- }
 
+{ Does a text fit the attribute pattern? It is a regular expression with the flag v, which has to match all of the text.
+  A pattern that is no valid one is ignored. The first line of Try_ checks the pattern alone, or else 'a)(b' would
+  become valid by the brackets around it. }
 function PatternFits(const Pattern, Text: UnicodeString): Boolean;
 var
   Fits: Boolean;
@@ -2238,7 +2377,7 @@ begin
   Result := Fits;
 end;
 
-{ change is told when it is left }
+{ The focus leaves a control. If somebody has typed there, the page is now told with the event change. }
 procedure Leave(Element: TElement; Kind: TFocusKind);
 begin
   if (Element is TTextControl) and TTextControl(Element).IsTyped and
@@ -2249,6 +2388,7 @@ begin
   end;
 end;
 
+{ The focus comes. Remembers the text to compare with, and marks all of it when somebody came with the tab key. }
 procedure Arrive(Element: TElement; Kind: TFocusKind);
 begin
   if Element is TTextControl then
@@ -2259,6 +2399,7 @@ begin
   end;
 end;
 
+{ The classes of the elements, the hooks of units that stand below this one, and then all members. }
 procedure RegisterFormControls;
 var
   S: PSpecialHandlers;

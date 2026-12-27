@@ -6,7 +6,7 @@
   licences/chromium.txt and licences/lgpl-2.txt.
   What is different here:
   - One object for a window of the browser and all frames in it holds what the managers hold there.
-  - Nothing is dragged, a finger scrolls at once and by as much as it moves, and there are no other gestures than a tap.
+  - A finger scrolls at once and by as much as it moves, and there are no other gestures than a tap.
   - No events are joined: the lists of the joined ones have the event itself. }
 unit blink.event_handler;
 
@@ -18,6 +18,7 @@ uses
   blink.heap, blink.script_wrappable, blink.event, blink.dom, blink.local_frame;
 
 type
+  { What points at the page. Scripts see all three as "pointers". }
   TPointerKind = (kMouse, kPen, kTouch);
   TModifier = (kShift, kControl, kAlt, kMeta);
   TModifiers = set of TModifier;
@@ -61,8 +62,9 @@ var
     those of the window of Target }
   MarksText: procedure(Target: TElement; X, Y: Double; Count: LongInt; Modifiers: TModifiers);
 
+{ An input with nothing pressed, to be filled in further. }
 function PointerInput(Kind: TPointerKind; X, Y: Double): TPointerInput;
-{ Page is the topmost frame }
+{ A mouse, a pen or a finger has moved; it goes down, or up. These three are what the program with the window calls. }
 procedure PointerMoves(Page: TFrame; const Input: TPointerInput);
 procedure PointerGoesDown(Page: TFrame; const Input: TPointerInput);
 procedure PointerGoesUp(Page: TFrame; const Input: TPointerInput);
@@ -85,6 +87,8 @@ procedure PutModifiers(Event: TEvent; Modifiers: TModifiers);
 function ScrollFrom(Node: TNode; DeltaX, DeltaY: Double): Boolean;
 { from which place on the tabulator looks: that of the last click if nothing has the focus. Or nil }
 function StartOfTab(Document: TDocument): TNode;
+{ Tells the units below this one how to ask it, and says what stands behind Touch, TouchList and the members of events
+  that depend on the layout. }
 procedure RegisterInput;
 
 implementation
@@ -106,6 +110,7 @@ const
   kSlop = 15;
 
 type
+  { One pointer that is known: the mouse all the time, a finger as long as it touches the screen. }
   TPointer = class(TGarbageCollected)
   public
     Kind: TPointerKind;
@@ -129,6 +134,7 @@ type
     procedure Trace(Visitor: TVisitor); override;
   end;
 
+  { All that has to be remembered between two inputs, for one window of the browser. }
   TInputState = class(TScriptWrappable)
   public
     Pointers: array of TPointer;
@@ -172,6 +178,7 @@ type
 
 { --- what is remembered --- }
 
+{ The innermost element that is still in the page. }
 function TPlace.Target: TElement;
 var
   I: LongInt;
@@ -182,6 +189,7 @@ begin
   Result := nil;
 end;
 
+{ Has the element that the pointer was over been taken out? }
 function TPlace.WasRemoved: Boolean;
 begin
   Result := (Chain <> nil) and not Chain[0].IsConnected;
@@ -247,6 +255,7 @@ begin
   Result := iTouchList;
 end;
 
+{ It is kept with the topmost window, and so goes away with the page. }
 function StateOf(Page: TFrame): TInputState;
 begin
   Result := TInputState(Page.Window.Parts['input']);
@@ -257,6 +266,7 @@ begin
   Page.Window.Parts['input'] := Result;
 end;
 
+{ The pointer that this input is of. A new finger gets a new number, and is the primary one if it is the only one. }
 function TInputState.PointerOf(const Input: TPointerInput): TPointer;
 var
   I: LongInt;
@@ -283,6 +293,7 @@ begin
   Pointers[High(Pointers)] := Result;
 end;
 
+{ A finger that has gone up is forgotten; if it comes back it is another one. }
 procedure TInputState.Forget(Pointer_: TPointer);
 var
   I, N: LongInt;
@@ -297,6 +308,7 @@ begin
   SetLength(Pointers, N);
 end;
 
+{ Where the tab key begins to look: at the place of the last click, if nothing has the focus. }
 function StartOfTab(Document: TDocument): TNode;
 var
   P: TTabStart;
@@ -329,7 +341,8 @@ end;
 
 { --- where it is --- }
 
-{ from the corner of the window that the frame is in to the corner of its page }
+{ From the corner of the window that the frame is in to the corner of its page: past border and padding of the element.
+  }
 procedure CornerOfFrame(Frame: TFrame; out X, Y: Double);
 var
   R: TRectF;
@@ -355,6 +368,7 @@ begin
   Y := Y + Page.Piece(Index).Fragment.Border.Top.ToFloat + Page.Piece(Index).Fragment.Padding.Top.ToFloat;
 end;
 
+{ From coordinates of a window to those of the browser's window, through all frames around it. }
 procedure ToPage(Window: TDOMWindow; var X, Y: Double);
 var
   Frame: TFrame;
@@ -370,6 +384,7 @@ begin
   end;
 end;
 
+{ The other way round. }
 procedure FromPage(Window: TDOMWindow; var X, Y: Double);
 var
   DX, DY: Double;
@@ -381,6 +396,7 @@ begin
   Y := Y - DY;
 end;
 
+{ The frame whose element is Owner. }
 function FrameIn(Outer: TFrame; Owner: TElement): TFrame;
 var
   I: LongInt;
@@ -391,6 +407,7 @@ begin
   Result := nil;
 end;
 
+{ The way up as events take it: from a slotted node to its slot, and from a shadow tree to its host. }
 function FlatParent(Node: TNode): TNode;
 begin
   if Node is TShadowRoot then
@@ -400,6 +417,7 @@ begin
     Result := Node.ParentNode;
 end;
 
+{ Finds what is at a point. If that is a frame, it goes on within its page. }
 function PlaceAt(Page: TFrame; X, Y: Double): TPlace;
 var
   E: TElement;
@@ -438,6 +456,7 @@ begin
   end;
 end;
 
+{ The same record for an element that has captured the pointer: it gets everything, wherever the pointer is. }
 function PlaceOfTarget(Target: TElement; X, Y: Double): TPlace;
 var
   N: TNode;
@@ -468,6 +487,7 @@ begin
   P.Int := Ord(Value);
 end;
 
+{ Which of the keys Control, Shift, Alt and Meta are held. }
 procedure PutModifiers(Event: TEvent; Modifiers: TModifiers);
 begin
   PutFlag(Event, 'ctrlKey', TModifier.kControl in Modifiers);
@@ -486,6 +506,8 @@ begin
   end;
 end;
 
+{ An event of the mouse and its kin with the fields that all of them have. For the mouse the coordinates are whole
+  numbers. }
 function MakeEvent(Interface_: LongInt; const EventType: UnicodeString; Target: TNode; const Input: TPointerInput;
   Related: TElement): TEvent;
 var
@@ -523,7 +545,7 @@ begin
   PutModifiers(Result, Input.Modifiers);
 end;
 
-{ False if a script canceled it }
+{ Fires a pointer event. False if a script cancelled it. }
 function SendPointer(const EventType: UnicodeString; Target: TNode; Pointer_: TPointer; const Input: TPointerInput;
   Related: TElement = nil): Boolean;
 var
@@ -534,6 +556,7 @@ begin
   E.Fields.PutNumber('pointerId', Pointer_.Id);
   E.Fields.PutText('pointerType', KindName(Input.Kind));
   PutFlag(E, 'isPrimary', Pointer_.IsPrimary);
+  { A mouse always presses with one half, and with nothing if no button is down. }
   if EventType <> 'pointercancel' then
   begin
     E.Fields.PutNumber('width', Input.Width);
@@ -557,6 +580,7 @@ begin
   Result := Target.DispatchEvent(E);
 end;
 
+{ Fires an event of the mouse. Count: how many clicks it is, for detail. }
 function SendMouse(const EventType: UnicodeString; Target: TNode; const Input: TPointerInput; Count: LongInt = 0;
   Related: TElement = nil; Pointer_: TPointer = nil): Boolean;
 var
@@ -577,7 +601,7 @@ begin
   Result := Target.DispatchEvent(E);
 end;
 
-{ a click and the like, which are pointer events since not long ago }
+{ click, auxclick and contextmenu, which are pointer events since not long ago, but with whole numbers as coordinates. }
 function SendClick(const EventType: UnicodeString; Target: TNode; Pointer_: TPointer; const Input: TPointerInput;
   Count: LongInt): Boolean;
 var
@@ -600,6 +624,9 @@ end;
 type
   TSender = procedure(const EventType: UnicodeString; Target: TNode; Related: TElement) is nested;
 
+{ The pointer goes from one element to another. First out at the old one, then leave from the inside to the outside at
+  all that it is no longer in, then over at the new one, and enter from the outside to the inside. Send is the procedure
+  that fires one of them. }
 procedure CrossBoundary(const Before, After: TPlace; const Prefix: UnicodeString; Send: TSender);
 var
   Old, New_: TElement;
@@ -615,6 +642,7 @@ begin
     Inc(First);
   OldChain := Copy(Before.Chain, First, MaxInt);
   NewChain := After.Chain;
+  { Both chains end at the document. What they have in common at that end is not left or entered. }
   I := Length(OldChain);
   J := Length(NewChain);
   while (I > 0) and (J > 0) and (OldChain[I - 1] = NewChain[J - 1]) do
@@ -634,6 +662,7 @@ begin
       Send(Prefix + 'enter', NewChain[First], Old);
 end;
 
+{ Fires those events for pointer... These have no button. }
 procedure MovePointerTo(Pointer_: TPointer; const Place: TPlace; const Input: TPointerInput);
 var
   Before: TPlace;
@@ -653,6 +682,7 @@ begin
   CrossBoundary(Before, Place, 'pointer', Send);
 end;
 
+{ What :hover fits. Styles are looked at again after a change. }
 procedure SetHover(Document: TDocument; Element: TElement);
 begin
   if (Document = nil) or (Document.HoverElement = Element) then
@@ -661,6 +691,7 @@ begin
   Inc(DOMVersion);
 end;
 
+{ What :active fits. }
 procedure SetPressed(Element, Before: TElement);
 begin
   if Before <> nil then
@@ -671,6 +702,7 @@ begin
     Inc(DOMVersion);
 end;
 
+{ Fires the same for mouse..., and sets :hover on the way, also for the frames around the page. }
 procedure MoveMouseTo(Pointer_: TPointer; const Place: TPlace; const Input: TPointerInput; IsHeard: Boolean);
 var
   Before: TPlace;
@@ -708,7 +740,8 @@ end;
 
 { --- capture --- }
 
-{ tells who has it now, and who has it no more }
+{ setPointerCapture only notes a wish. Before the next event this carries it out, and tells who has the pointer now and
+  who has it no longer. }
 procedure ProcessCapture(Pointer_: TPointer; const Input: TPointerInput);
 var
   Old: TElement;
@@ -732,7 +765,7 @@ begin
     SendPointer('gotpointercapture', Pointer_.Captured, Pointer_, Quiet);
 end;
 
-{ of the call: which pointer, or nil after an exception }
+{ The pointer that a script names by its number. }
 function PointerOfCall(C: TCall): TPointer;
 var
   Window: TDOMWindow;
@@ -752,6 +785,7 @@ begin
     C.Throw(TDOMExceptionCode.kNotFoundError, 'No active pointer with the given id is found.');
 end;
 
+{ Only a pointer that is down can be captured. }
 procedure SetCapture(C: TCall);
 var
   P: TPointer;
@@ -784,6 +818,7 @@ end;
 
 { --- touch events --- }
 
+{ One finger as scripts see it. }
 function TouchOf(Pointer_: TPointer; Target: TElement): TTouch;
 var
   X, Y: Double;
@@ -813,6 +848,8 @@ begin
   Result.Fields.PutNumber('force', Max(Pointer_.Last.Pressure, 0));
 end;
 
+{ Fires an event touch... It always goes to the element where the finger went down, and has three lists: all fingers,
+  those that began at the same element, and the one that this is about. }
 function SendTouch(const EventType: UnicodeString; State: TInputState; Pointer_: TPointer; Cancelable: Boolean):
   Boolean;
 var
@@ -840,6 +877,7 @@ begin
     if State.Pointers[I].TouchTarget = Pointer_.TouchTarget then
       Same.Items := Same.Items + [T];
   end;
+  { If no listener says that it may cancel it, the event cannot be cancelled, and the page can scroll at once. }
   if (EventType = 'touchstart') or (EventType = 'touchmove') then
     Cancelable := Cancelable and (Pointer_.TouchTarget.HasBlockingListenersOnPath('touchstart') or
       Pointer_.TouchTarget.HasBlockingListenersOnPath('touchmove'));
@@ -853,6 +891,7 @@ begin
   Result := Pointer_.TouchTarget.DispatchEvent(E);
 end;
 
+{ new Touch(...). }
 procedure NewTouch(C: TCall);
 var
   T: TTouch;
@@ -893,7 +932,8 @@ end;
 
 { --- scrolling --- }
 
-{ by how much a box can still go that way: overflow: hidden is not for somebody who scrolls }
+{ Where a box would be after this scrolling, and whether that is another place. A box with overflow: hidden can be
+  scrolled by scripts but not by a person. }
 function ScrollsBy(Node: TNode; DeltaX, DeltaY: Double; out X, Y: Double): Boolean;
 var
   Page: TPageLayout;
@@ -947,6 +987,7 @@ begin
   Result := (X <> Now_.X) or (Y <> Now_.Y);
 end;
 
+{ Scrolls the nearest box around a node that can still go that way; then the page, and then what is around its frame. }
 function ScrollFrom(Node: TNode; DeltaX, DeltaY: Double): Boolean;
 var
   X, Y: Double;
@@ -979,7 +1020,8 @@ end;
 
 { --- press and release --- }
 
-{ what gets the focus for a click there }
+{ Gives the focus to what was pressed: the nearest element that can have it, or none. The place is noted for the tab
+  key. }
 procedure FocusByPress(Target: TElement);
 var
   E, Other: TElement;
@@ -1016,6 +1058,8 @@ begin
     SetFocusedElement(Window.Document, nil, TFocusKind.kMouse);
 end;
 
+{ A button of the mouse goes down, or a tap is taken as that. Counts the clicks, fires mousedown, moves the focus, and
+  begins to mark text or gets ready for dragging. }
 procedure Press(State: TInputState; Pointer_: TPointer; const Input: TPointerInput; Target: TElement);
 var
   Now_: Int64;
@@ -1037,6 +1081,7 @@ begin
   State.MayDrag := False;
   if Input.Button = 0 then
     SetPressed(Target, Target.GetDocument.ActiveElement);
+  { False if a script has cancelled mousedown: then there is no focus and nothing is marked. }
   Wanted := Pointer_.NoMouse or SendMouse('mousedown', Target, Input, State.Clicks);
   if Wanted and not Pointer_.NoMouse and Target.IsConnected then
   begin
@@ -1050,7 +1095,8 @@ begin
     SendClick('contextmenu', Target, Pointer_, Input, 0);
 end;
 
-{ the nearest one that has both in it }
+{ A click belongs to the nearest element that has in it both the place where the button went down and the one where it
+  went up. }
 function CommonElement(A, B: TElement): TElement;
 var
   E: TElement;
@@ -1071,6 +1117,7 @@ begin
   Result := nil;
 end;
 
+{ The button goes up: mouseup, and then click, dblclick or auxclick. }
 procedure Release(State: TInputState; Pointer_: TPointer; const Input: TPointerInput; Target, CaptureTarget: TElement);
 var
   Clicked: TElement;
@@ -1101,6 +1148,7 @@ end;
 
 { --- the pointer --- }
 
+{ The element that an input is for: the one that has captured the pointer, or what is under it. }
 function TargetOf(Pointer_: TPointer; Page: TFrame; const Input: TPointerInput; out Place: TPlace): TElement;
 begin
   if (Pointer_.WantsCapture <> nil) and not Pointer_.WantsCapture.IsConnected then
@@ -1113,6 +1161,7 @@ begin
   Result := Place.Target;
 end;
 
+{ For the next movement. }
 procedure Remember(Pointer_: TPointer; const Input: TPointerInput);
 begin
   Pointer_.LastX := Input.X;
@@ -1120,7 +1169,8 @@ begin
   Pointer_.HasLast := True;
 end;
 
-{ the script had nothing against the movement: it may be the start of a drag. True if it is }
+{ A script had nothing against the movement, so it may be the beginning of a drag. True if it is, or could still become
+  one. }
 function TryDrag(Page: TFrame; State: TInputState; Pointer_: TPointer; const Input: TPointerInput): Boolean;
 var
   Quiet: TPointerInput;
@@ -1163,6 +1213,7 @@ begin
   end;
 end;
 
+{ For the escape key. }
 function CancelDrag(Page: TFrame): Boolean;
 var
   State: TInputState;
@@ -1175,6 +1226,7 @@ begin
   DragEnds(Page, State.PressInput, False);
 end;
 
+{ The order is: pointer events, then touch events for a finger, or mouse events for the others. }
 procedure PointerMoves(Page: TFrame; const Input: TPointerInput);
 var
   State: TInputState;
@@ -1186,12 +1238,14 @@ begin
   State := StateOf(Page);
   P := State.PointerOf(Input);
   P.Last := Input;
+  { Something is dragged: then nobody else hears of the movement. }
   if State.IsDragging and (P.Kind = TPointerKind.kMouse) then
   begin
     DragMoves(Page, Input);
     Remember(P, Input);
     Exit;
   end;
+  { The finger scrolls. Scripts see nothing of that but the event scroll. }
   if (P.Kind = TPointerKind.kTouch) and P.IsScrolling then
   begin
     if P.DownTarget <> nil then
@@ -1243,6 +1297,7 @@ begin
   Remember(P, Input);
 end;
 
+{ The first button of a mouse is pointerdown, each further one only a pointermove; mousedown comes for each of them. }
 procedure PointerGoesDown(Page: TFrame; const Input: TPointerInput);
 var
   State: TInputState;
@@ -1279,6 +1334,7 @@ begin
     P.IsHeld := False;
     if P.Kind = TPointerKind.kTouch then
       P.WantsCapture := Target;
+    { Whoever cancels pointerdown does not want events of the mouse until the button is up again. }
     P.NoMouse := not SendPointer('pointerdown', Target, P, Input) and P.IsPrimary;
     if Target.IsConnected and (WindowOf(Target) <> nil) then
       RememberPress(Target, P.Over.X, P.Over.Y);
@@ -1298,6 +1354,7 @@ begin
   Remember(P, Input);
 end;
 
+{ Ends what PointerGoesDown has begun. }
 procedure PointerGoesUp(Page: TFrame; const Input: TPointerInput);
 var
   State: TInputState;
@@ -1322,6 +1379,7 @@ begin
   end;
   if not P.IsDown then
     Exit;
+  { The end of a scrolling is told to nobody. }
   if P.IsScrolling then
   begin
     State.Forget(P);
@@ -1353,6 +1411,7 @@ begin
     ProcessCapture(P, Input);
     MovePointerTo(P, Default(TPlace), Input);
     Remember(P, Input);
+    { A tap is a mouse that comes, moves, and clicks once. }
     if IsTap then
     begin
       Place := PlaceAt(Page, Input.X, Input.Y);
@@ -1378,6 +1437,8 @@ begin
   end;
   if (Target <> nil) and Target.IsConnected and P.IsPrimary then
     Release(State, P, Input, Target, Captured);
+  { The last button is up: whoever had captured the pointer loses it, and the element that is really under it hears
+    that. }
   if Input.Buttons = 0 then
   begin
     P.IsDown := False;
@@ -1395,6 +1456,7 @@ begin
   Remember(P, Input);
 end;
 
+{ The system has taken the finger away, for example for a gesture of its own. }
 procedure PointerIsCanceled(Page: TFrame; const Input: TPointerInput);
 var
   State: TInputState;
@@ -1420,6 +1482,8 @@ begin
   State.Forget(P);
 end;
 
+{ Fires the event wheel, and scrolls if no script has cancelled it. With Control held it would change the size of the
+  page, which is not done here. }
 procedure WheelTurns(Page: TFrame; X, Y, DeltaX, DeltaY: Double; Modifiers: TModifiers);
 var
   Input: TPointerInput;
@@ -1444,7 +1508,8 @@ end;
 
 { --- what scripts find in events --- }
 
-{ what would hold back scrolling, for the whole page }
+{ Listeners of the whole page for these events do not hold up scrolling unless they say so (with passive: false):
+  Chromium's way to keep scrolling smooth. }
 function IsQuietByDefault(Target: TEventTarget; const EventType: UnicodeString): Boolean;
 var
   D: TDocument;
@@ -1460,12 +1525,14 @@ begin
   Result := (D <> nil) and ((D.DocumentElement = Target) or (D.Body = Target));
 end;
 
+{ A control that is disabled does not get clicks. }
 function IsDisabledControl(Target: TEventTarget): Boolean;
 begin
   Result := (Target is TElement) and (IsFormControl(TElement(Target)) or IsFormCustom(TElement(Target))) and
     not (TElement(Target).HTMLTag in [kOutputTag, kFieldsetTag]) and IsActuallyDisabled(TElement(Target));
 end;
 
+{ How far the page of the event is scrolled. }
 function ScrollOfView(E: TEvent): TPointF;
 var
   View: TScriptWrappable;
@@ -1476,6 +1543,7 @@ begin
     Result := ScrollPositionOf(TDOMWindow(View).Document);
 end;
 
+{ pageX and pageY count from the beginning of the page. }
 procedure MousePage(C: TCall);
 var
   E: TEvent;
@@ -1487,7 +1555,8 @@ begin
     C.ReturnNumber(E.Fields.FieldNumber('clientY') + ScrollOfView(E).Y);
 end;
 
-{ from the corner within the border of the target }
+{ offsetX and offsetY count from the corner within the border of the target. They are worked out when somebody asks, not
+  when the event happens. }
 procedure MouseOffset(C: TCall);
 var
   E: TEvent;
@@ -1527,6 +1596,7 @@ begin
     C.ReturnNumber(Y);
 end;
 
+{ fromElement and toElement, after the names in Internet Explorer: "out" goes to the related element. }
 procedure MouseFromTo(C: TCall);
 var
   E: TEvent;
@@ -1546,6 +1616,7 @@ begin
     C.ReturnNull;
 end;
 
+{ Browsers join movements that come quickly. Here each comes alone, so the list has the event itself. }
 procedure GetPointerEvents(C: TCall);
 var
   P: PIdlValue;
@@ -1567,6 +1638,7 @@ begin
   C.ReturnValue(List);
 end;
 
+{ A script that makes such an event gives an array, which becomes a list here. }
 procedure GetTouches(C: TCall);
 var
   P: PIdlValue;

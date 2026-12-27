@@ -21,6 +21,8 @@ type
   { draws what it is about, with those flags }
   TDrawProc = procedure(R: TPaintRecorder; const Flags: TPaintFlags) is nested;
 
+  { What getContext('2d') gives. The path that a script builds with moveTo, lineTo and so on is that of TCanvasPath; it
+    is kept in the coordinates of the present matrix, and so has to be turned around whenever the matrix changes. }
   TRenderingContext2D = class(TCanvasPath)
   private
     { the last one counts }
@@ -49,11 +51,13 @@ type
     procedure Transform(const M: TAffineTransform);
     procedure ResetTransform;
     procedure DrawPath(const Shape: TSkPath; Kind: TPaintKind);
-    { there is one after it }
+    { The font of the state. It is only looked up when somebody draws or measures a text. }
     function UsedFont: TFont;
+    { Reads a font as in "italic 12px serif". False if it is none; then the old one stays. }
     function TakeFont(const Text: UnicodeString): Boolean;
   end;
 
+{ Tells the canvas that there is a kind of context named '2d', and says what stands behind its members. }
 procedure RegisterContext2D;
 
 implementation
@@ -77,6 +81,7 @@ type
 
 { --- what is kept --- }
 
+{ A canvas that gets a new size begins anew, and calls OnReset for that. }
 constructor TRenderingContext2D.Create(AHost: TCanvasHost);
 begin
   inherited Create;
@@ -103,11 +108,13 @@ begin
     Result := iOffscreenCanvasRenderingContext2D;
 end;
 
+{ The topmost one of the stack that save() and restore() work on. }
 function TRenderingContext2D.State: TCanvasState;
 begin
   Result := FStates[High(FStates)];
 end;
 
+{ The element canvas; nil for an OffscreenCanvas, which is in no page and has no style. }
 function TRenderingContext2D.ElementOrNil: TElement;
 begin
   Result := nil;
@@ -115,6 +122,7 @@ begin
     Result := TElement(Host.Owner);
 end;
 
+{ One state with its defaults, and an empty path. }
 procedure TRenderingContext2D.ForgetAll;
 begin
   FStates := nil;
@@ -133,6 +141,7 @@ begin
   Result := State.Matrix;
 end;
 
+{ The canvas of Skia has a stack of its own for matrix and clip, which goes along with ours. }
 procedure TRenderingContext2D.Save;
 begin
   SetLength(FStates, Length(FStates) + 1);
@@ -141,6 +150,8 @@ begin
     Host.Canvas.Save;
 end;
 
+{ The path is not part of the state. So it goes from the old coordinates to those of the canvas and from there into
+  those of the state that comes back. }
 procedure TRenderingContext2D.Restore;
 begin
   if Length(FStates) = 1 then
@@ -155,6 +166,7 @@ begin
     Path.Transform(Matrix.Inverse.ToSkMatrix);
 end;
 
+{ Puts M before the matrix. What has been added to the path stays where it is on the canvas. }
 procedure TRenderingContext2D.Transform(const M: TAffineTransform);
 var
   New: TAffineTransform;
@@ -169,6 +181,7 @@ begin
     Path.Transform(M.Inverse.ToSkMatrix);
 end;
 
+{ Back to one unit for one pixel. }
 procedure TRenderingContext2D.ResetTransform;
 var
   Old: TAffineTransform;
@@ -185,11 +198,14 @@ end;
 
 { --- drawing --- }
 
+{ Chromium keeps the list of what is drawn and plays it later. Here it is played at once. }
 procedure TRenderingContext2D.Play(R: TPaintRecorder);
 begin
   R.Finish.Playback(Host.Canvas);
 end;
 
+{ Makes the filter out of its text, when something is drawn for the first time after a change. It depends on the font
+  (for em) and on the size of the canvas. }
 procedure TRenderingContext2D.ResolveFilter;
 var
   Filters: ICompositorFilters;
@@ -209,7 +225,8 @@ begin
     State.Filter := Filters.BuildImageFilter;
 end;
 
-{ behind what is there now, so that nothing shines through }
+{ A canvas with alpha: false must stay opaque. After those ways of drawing that can make holes, black is put behind
+  everything. }
 procedure TRenderingContext2D.FillAlpha(Bounds: PSkRect);
 var
   Paint: TSkPaint;
@@ -225,7 +242,8 @@ begin
     Host.Canvas.DrawRect(Bounds^, Paint);
 end;
 
-{ what is drawn changes also what is beside it }
+{ For what also changes pixels beside the shape, as "source-in" does, and for filters: the shape is drawn on a layer as
+  large as the canvas, and that is laid over the canvas in the wanted way. The shadow has a layer of its own below. }
 procedure TRenderingContext2D.DrawOnLayer(Proc: TDrawProc; Kind: TPaintKind; IsNonOpaque: Boolean);
 var
   R: TPaintRecorder;
@@ -234,6 +252,7 @@ var
 begin
   R := TPaintRecorder.Create;
   CTM := Host.Canvas.CTM;
+  { Shadows and filters count in pixels, whatever the matrix is. The matrix comes back within the layer. }
   Host.Canvas.SetMatrix(TSkM44.Identity);
   Front := State.Flags(Kind, kForegroundOnly, IsNonOpaque);
   Front.Paint.BlendMode := kSkBlendSrcOver;
@@ -271,6 +290,8 @@ begin
   Host.Canvas.SetMatrix(CTM);
 end;
 
+{ Everything that a script draws comes through here. Proc draws the shape itself, with the flags that it is given. Kind
+  says whether the style for filling, for lines or none is meant. }
 procedure TRenderingContext2D.Draw(Proc: TDrawProc; const Bounds: TSkRect; Kind: TPaintKind; IsNonOpaque: Boolean);
 var
   R: TPaintRecorder;
@@ -281,6 +302,7 @@ begin
     Exit;
   Host.DidDraw;
   ResolveFilter;
+  { Here is decided whether the simple way will do. The conditions are those of BaseRenderingContext2D::Draw. }
   if (State.Composite in [kSkBlendSrcIn, kSkBlendSrcOut, kSkBlendDstIn, kSkBlendDstATop]) or (State.Filter <> nil) or
     State.DrawsShadows and (IsNonOpaque and (Kind <> kImagePaint) or
     not (State.Composite in [kSkBlendSrcOver, kSkBlendSrcATop, kSkBlendDstOut, kSkBlendSrc])) then
@@ -290,6 +312,7 @@ begin
     Exit;
   end;
   Mode := kShadowAndForeground;
+  { "copy" first removes everything that is there. }
   if State.Composite = kSkBlendSrc then
   begin
     Mode := kForegroundOnly;
@@ -306,6 +329,7 @@ begin
   FillAlpha(@Bounds);
 end;
 
+{ The bounds of a shape with its line around it. Corners and ends can reach further out than half of the width. }
 function Inflated(const R: TSkRect; State: TCanvasState): TSkRect;
 var
   By: Single;
@@ -318,11 +342,14 @@ begin
   Result := TSkRect.MakeLTRB(R.Left - By, R.Top - By, R.Right + By, R.Bottom + By);
 end;
 
+{ Patterns may have holes, which makes a difference for shadows. }
 function HasPattern(State: TCanvasState; Kind: TPaintKind): Boolean;
 begin
   Result := (State.Styles[Kind].Pattern <> nil) and (State.Styles[Kind].Gradient = nil);
 end;
 
+{ Fills a path or draws its line. A path that is just one line has a way of its own in Skia, and its pixels differ from
+  those of the general one. }
 procedure TRenderingContext2D.DrawPath(const Shape: TSkPath; Kind: TPaintKind);
 var
   A, B: TSkPoint;
@@ -358,6 +385,7 @@ end;
 
 { --- text --- }
 
+{ The text can say "larger" or "1.5em", which needs the style of the element. }
 function TRenderingContext2D.TakeFont(const Text: UnicodeString): Boolean;
 var
   Description: TFontDescription;
@@ -379,12 +407,13 @@ begin
   Result := State.Font;
 end;
 
+{ The context whose member is called. }
 function This(C: TCall): TRenderingContext2D; inline;
 begin
   Result := TRenderingContext2D(C.This);
 end;
 
-{ of the element, if the canvas is one that has a style }
+{ The style of the element, brought up to date; nil if the canvas is one that has none. }
 function ElementStyle(T: TRenderingContext2D): TComputedStyle;
 var
   E: TElement;
@@ -395,6 +424,7 @@ begin
     Result := StyleOf(E);
 end;
 
+{ From left to right, or from right to left. "inherit" asks the element. }
 function DirectionOfText(T: TRenderingContext2D): TTextDirection;
 var
   Style: TComputedStyle;
@@ -411,7 +441,7 @@ begin
   end;
 end;
 
-{ all of these are spaces }
+{ Tabs and ends of lines are drawn as spaces. }
 function CleanText(const Text: UnicodeString): UnicodeString;
 var
   I: LongInt;
@@ -422,6 +452,7 @@ begin
       Result[I] := ' ';
 end;
 
+{ fillText and strokeText: text, x, y, and the room that it may take. }
 procedure DrawTextOf(C: TCall; Kind: TPaintKind);
 var
   T: TRenderingContext2D;
@@ -445,6 +476,7 @@ begin
   T := This(C);
   if IsNan(C.Number(1)) or IsInfinite(C.Number(1)) or IsNan(C.Number(2)) or IsInfinite(C.Number(2)) then
     Exit;
+  { A text that is wider than its room is squeezed. }
   Room := Infinity;
   if C.Has(3) then
   begin
@@ -469,6 +501,7 @@ begin
   IsNarrow := Room < Width;
   if IsNarrow then
     Width := Room;
+  { Where x is within the text, and y within the height of the font. }
   case ResolvedAlign(T.State.Align, Direction) of
     kAlignCenter: X := X - Width / 2;
     kAlignRight: X := X - Width;
@@ -510,6 +543,7 @@ begin
   Result := NumberText(D);
 end;
 
+{ The font as a style sheet would write it, not as the script has written it. }
 procedure GetFont(C: TCall);
 var
   D: PFontDescription;
@@ -544,6 +578,7 @@ begin
   C.ReturnText(S);
 end;
 
+{ Nothing to do for the same text again, unless it is relative to the element, whose font may have changed. }
 procedure SetFont(C: TCall);
 begin
   if (This(C).State.Font <> nil) and (C.Text(0) = This(C).State.FontText) and
@@ -585,6 +620,7 @@ procedure GetStretch(C: TCall); begin C.ReturnText(kStretchNames[This(C).State.S
 procedure GetCaps(C: TCall); begin C.ReturnText(kCapsNames[This(C).State.Caps]); end;
 procedure GetRendering(C: TCall); begin C.ReturnText(kRenderings[This(C).State.Rendering]); end;
 
+{ These attributes are kept beside the font and put into it by UpdateFont. }
 procedure SetKerning(C: TCall);
 begin
   This(C).UsedFont;
@@ -643,6 +679,7 @@ end;
 procedure SaveState(C: TCall); begin This(C).Save; end;
 procedure RestoreState(C: TCall); begin This(C).Restore; end;
 
+{ reset() makes the canvas as it was at the beginning. }
 procedure ResetAll(C: TCall);
 begin
   This(C).ForgetAll;
@@ -674,6 +711,7 @@ begin
     This(C).Transform(TAffineTransform.Scaling(D[0], D[1]));
 end;
 
+{ The matrix is made of the full numbers, not of those cut to single precision. }
 procedure RotateBy(C: TCall);
 var
   D: array[0..0] of Double;
@@ -699,6 +737,7 @@ begin
     This(C).Transform(TAffineTransform.Create(D[0], D[1], D[2], D[3], D[4], D[5]));
 end;
 
+{ Six numbers, or a matrix. Of a matrix only what matters in a plane is taken. }
 procedure SetTransformTo(C: TCall);
 var
   D: array[0..5] of Double;
@@ -732,6 +771,7 @@ end;
 
 procedure ResetMatrix(C: TCall); begin This(C).ResetTransform; end;
 
+{ The script gets a copy. }
 procedure GetTransform(C: TCall);
 var
   M: TAffineTransform;
@@ -744,6 +784,7 @@ end;
 
 procedure GetAlpha(C: TCall); begin C.ReturnNumber(This(C).State.Alpha); end;
 
+{ Values that make no sense are ignored without an error, here as in all setters of a context. }
 procedure SetAlpha(C: TCall);
 begin
   if (C.Number(0) >= 0) and (C.Number(0) <= 1) then
@@ -757,6 +798,8 @@ type
   end;
 
 const
+  { The names of the ways of drawing, and what Skia calls them. Two names can stand for one way: then the first of them
+    is what a script reads. }
   kBlendNames: array[0..27] of TBlendName = (
     (Name: 'source-over'; Mode: kSkBlendSrcOver), (Name: 'copy'; Mode: kSkBlendSrc),
     (Name: 'source-in'; Mode: kSkBlendSrcIn), (Name: 'source-out'; Mode: kSkBlendSrcOut),
@@ -793,6 +836,7 @@ end;
 
 procedure GetFilter(C: TCall); begin C.ReturnText(This(C).State.FilterText); end;
 
+{ A text that is no filter changes nothing. }
 procedure SetFilter(C: TCall);
 begin
   if C.IsNull(0) or (C.Text(0) = This(C).State.FilterText) or not IsCanvasFilter(C.Text(0)) then
@@ -816,7 +860,7 @@ begin
   This(C).State.Smoothing := TFilterQuality(Ord(kFilterLow) + C.Args[0].Int);
 end;
 
-{ what currentcolor means }
+{ What currentcolor means: the attribute style of the element, or black. }
 function CurrentColorOf(T: TRenderingContext2D): TColor;
 var
   E: TElement;
@@ -831,6 +875,7 @@ begin
     ParseColorText(Properties.GetPropertyCSSValue(TCSSPropertyID.kColor).CssText, Result, Result);
 end;
 
+{ Reads a colour as style sheets have it. False for what is none. }
 function ParseCanvasColor(T: TRenderingContext2D; const Text: UnicodeString; out Color: TColor): Boolean;
 var
   S: UnicodeString;
@@ -846,6 +891,7 @@ begin
   Result := ParseColorText(S, CurrentColorOf(T), Color);
 end;
 
+{ fillStyle and strokeStyle: a text, a gradient or a pattern. }
 procedure GetStyle(C: TCall; Kind: TPaintKind);
 begin
   with This(C).State.Styles[Kind] do
@@ -857,6 +903,8 @@ begin
       C.ReturnText(Color.SerializeAsCanvasColor);
 end;
 
+{ Anything that is neither a gradient nor a pattern is turned into a text, which may run a script (toString) and may
+  throw. A pattern with pixels of another origin taints the canvas: nobody can read from it any more. }
 procedure SetStyle(C: TCall; Kind: TPaintKind);
 var
   Style: TCanvasStyle;
@@ -979,6 +1027,7 @@ begin
       This(C).State.Join := I;
 end;
 
+{ An odd number of lengths is taken twice, so that lines and gaps alternate. One bad number, and nothing changes. }
 procedure SetLineDash(C: TCall);
 var
   Dash: array of Double;
@@ -1026,6 +1075,7 @@ begin
     C.Number(3)))));
 end;
 
+{ Between two circles. }
 procedure NewRadialGradient(C: TCall);
 begin
   if C.Number(2) < 0 then
@@ -1044,6 +1094,7 @@ begin
     ClampToSingle(RadToDeg(C.Number(0)) + 90), 0, 360)));
 end;
 
+{ A picture that repeats itself. null if the picture is not loaded yet, an exception if it is broken. }
 procedure NewPattern(C: TCall);
 var
   T: TRenderingContext2D;
@@ -1070,7 +1121,7 @@ end;
 
 { --- shapes --- }
 
-{ False if there is nothing to draw. Negative sizes go to the other side }
+{ The four numbers of a rectangle. False if there is nothing to draw. Negative sizes go to the other side. }
 function TakeRect(C: TCall; out R: TSkRect): Boolean;
 var
   D: array[0..3] of Double;
@@ -1097,6 +1148,7 @@ begin
   R := TSkRect.MakeXYWH(ClampToSingle(D[0]), ClampToSingle(D[1]), ClampToSingle(D[2]), ClampToSingle(D[3]));
 end;
 
+{ Clears to nothing, or to black if the canvas is opaque. }
 procedure ClearRect(C: TCall);
 var
   T: TRenderingContext2D;
@@ -1156,7 +1208,8 @@ end;
 
 procedure BeginPath(C: TCall); begin This(C).Path.Reset; end;
 
-{ the path that a call is about, and the number of the argument after it }
+{ fill(), stroke() and the like can take a Path2D as their first argument. Next is the number of the argument after it.
+  }
 function TakePath(C: TCall; out Next: LongInt): TSkPath;
 begin
   Next := 0;
@@ -1174,6 +1227,7 @@ begin
   Result := C.Has(Index) and (C.Text(Index) = 'evenodd');
 end;
 
+{ "nonzero" or "evenodd" says what counts as inside where a path crosses itself. }
 procedure FillPath(C: TCall);
 var
   P: TSkPath;
@@ -1193,6 +1247,8 @@ begin
   This(C).DrawPath(TakePath(C, Next), kStrokePaint);
 end;
 
+{ From now on only what lies in the path is drawn. The edges are smooth on an element, and hard on an OffscreenCanvas,
+  as in Chromium. }
 procedure ClipPath(C: TCall);
 var
   T: TRenderingContext2D;
@@ -1209,7 +1265,8 @@ begin
   T.Host.Canvas.ClipPath(P, T.ElementOrNil <> nil);
 end;
 
-{ where a point of the canvas is in the path. False if it is nowhere }
+{ A point of the canvas in the coordinates of the path. False if the matrix cannot be turned around or if it is no
+  point. }
 function TakePoint(C: TCall; Index: LongInt; out P: TSkPoint): Boolean;
 var
   Q: TPointF;
@@ -1246,6 +1303,7 @@ end;
 
 { --- pictures --- }
 
+{ Pictures have hard edges, except when they are turned or when they would be thinner than a pixel and vanish. }
 function ShouldSmoothEdges(const M: TSkM44; const Dst: TSkRect): Boolean;
 var
   Flat: TSkMatrix;
@@ -1267,6 +1325,7 @@ begin
   Result := (Dst.Width * Abs(Width) < 1) or (Dst.Height * Abs(Height) < 1);
 end;
 
+{ drawImage(image, x, y), with a size as well, or with a part of the picture and a place for that. }
 procedure DrawImage(C: TCall);
 var
   T: TRenderingContext2D;
@@ -1275,6 +1334,7 @@ var
   Src, Dst: TSkRect;
   CTM: TSkM44;
 
+  { A shadow or a filter for a picture works in pixels, so the matrix is taken back around it. }
   procedure DrawPixels(R: TPaintRecorder; const Flags: TPaintFlags);
   var
     Layer, Plain: TPaintFlags;
@@ -1325,6 +1385,8 @@ begin
   T := This(C);
   if not TakeCanvasSource(C, C.Obj(0), T.Host.Width, T.Host.Height, Source) then
     Exit;
+  { D has the part of the picture in 0 to 3, and in 4 to 7 the place where it goes. What the script does not say is
+    filled in from the size of the picture. }
   Count := C.Count - 1;
   if Count >= 8 then
     Count := 8
@@ -1383,6 +1445,7 @@ begin
     Dst := TSkRect.MakeXYWH(Src.Left * ScaleX + LeftX, Src.Top * ScaleY + TopY, Src.Width * ScaleX,
       Src.Height * ScaleY);
   end;
+  { A picture of another origin: from now on nobody can read the canvas. }
   if not Source.IsClean then
     T.Host.IsOriginClean := False;
   CTM := T.Host.Canvas.CTM;
@@ -1393,6 +1456,7 @@ end;
 
 { --- pixels --- }
 
+{ createImageData: empty pixels of a size, or of the size of other ones. }
 procedure NewPixels(C: TCall);
 var
   Other: TImageData;
@@ -1423,6 +1487,8 @@ begin
   Result := (Value >= Low(LongInt)) and (Value <= High(LongInt));
 end;
 
+{ getImageData(x, y, width, height). Pixels outside of the canvas are transparent. A canvas with something of another
+  origin on it cannot be read. }
 procedure ReadPixels(C: TCall);
 var
   T: TRenderingContext2D;
@@ -1473,6 +1539,8 @@ begin
     Data.ReadFrom(T.Host.Pixels^, R, R.Left - X, R.Top - Y);
 end;
 
+{ putImageData(data, x, y), or only a part of data. It writes the pixels as they are, without matrix, clip or alpha. All
+  numbers are taken as wide ones, so that sums cannot overflow. }
 procedure WritePixels(C: TCall);
 var
   T: TRenderingContext2D;
@@ -1548,9 +1616,11 @@ end;
 
 { --- the rest --- }
 
+{ A context on a graphics card can be lost; this one never is. }
 procedure IsLost(C: TCall); begin C.ReturnFlag(False); end;
 procedure GetCanvas(C: TCall); begin C.Return(This(C).Host.Owner); end;
 
+{ drawFocusIfNeeded: a ring around a path, if an element within the canvas has the focus. }
 procedure DrawFocus(C: TCall);
 const
   kWidth = 5;
@@ -1576,6 +1646,7 @@ begin
   T.Host.Canvas.DrawPath(P, Paint);
 end;
 
+{ What getContext was told, as an object. }
 procedure GetAttributes(C: TCall);
 var
   Obj, Tone: TTagged;
@@ -1595,6 +1666,7 @@ begin
   SetField(Obj, 'willReadFrequently', ToBoolean_(This(C).ReadsOften));
 end;
 
+{ Settings is the second argument of getContext. }
 function NewContext(Host: TCanvasHost; Settings: PIdlValue): TScriptWrappable;
 var
   T: TRenderingContext2D;

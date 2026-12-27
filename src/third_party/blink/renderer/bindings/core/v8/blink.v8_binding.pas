@@ -26,7 +26,8 @@ uses
 type
   TRealm = class;
 
-  { what one argument has become }
+  { What one argument of a call has become. Which fields mean something depends on Kind: a handler that has an argument
+    of type DOMString reads Text, one with long reads Int, and so on. }
   PIdlValue = ^TIdlValue;
   TIdlValue = record
     { a TIdlKind: of a union the one that it is }
@@ -74,6 +75,8 @@ type
     kDataCloneError, kEncodingError, kNotReadableError, kUnknownError, kConstraintError, kDataError,
     kTransactionInactiveError, kReadOnlyError, kVersionError, kOperationError, kNotAllowedError, kOptOutError);
 
+  { The exceptions of the page, as opposed to those of JavaScript itself: they have a name that says which kind of
+    trouble it was. Code is a number from old times, 0 for the newer names. }
   TDOMException = class(TScriptWrappable)
   public
     Name, Message: UnicodeString;
@@ -83,6 +86,9 @@ type
     function IdlInterface: LongInt; override;
   end;
 
+  { One call from a script into Pascal, whether it is a method, the reading or setting of an attribute, or new. The
+    handler finds its arguments here, already converted, and leaves its answer here. The objects are used again and
+    again (see NewCall), so nobody may keep one. }
   TCall = class
   private
     FStack: PtrUInt;
@@ -144,6 +150,7 @@ type
     property Member: PIdlMember read FMember;
   end;
 
+  { What stands behind one member of an interface. }
   THandler = procedure(C: TCall);
   TNameArray = array of UnicodeString;
 
@@ -166,11 +173,15 @@ type
   end;
   PSpecialHandlers = ^TSpecialHandlers;
 
+  { A window or a Location of another origin, and the object that scripts of this one get to see in its place. The HTML
+    standard describes that object under CrossOriginProperties. }
   TForeignObject = record
     Obj: TScriptWrappable;
     Facade: TTagged;
   end;
 
+  { The two functions behind an attribute that sits on each object itself and not on the prototype. All objects of a
+    realm have the same two. }
   TAccessor = record
     Member: LongInt;
     Get, Set_: TTagged;
@@ -268,20 +279,27 @@ var
 
 { --- who does what --- }
 
+{ A method, or a constructor. Code is one of the constants of blink.idl_names.inc, such as Node_appendChild. }
 procedure Method(Code: LongInt; Handler: THandler);
+{ An attribute that is only read, or whose setting the tables describe. }
 procedure Getter(Code: LongInt; Handler: THandler);
+{ An attribute that can be read and set. }
 procedure Attribute(Code: LongInt; Get, Set_: THandler);
+{ Has somebody registered this one? }
 function HasHandler(Code: LongInt): Boolean;
 { scripts find it, whether there is something of it or not }
 procedure ShowInterface(Index: LongInt);
-{ and as those that it comes from have it }
+{ The handlers of an interface for list[0], form.name and the like. A new record begins with those of the interface that
+  it comes from, so register the parents first. }
 function SpecialHandlers(Index: LongInt): PSpecialHandlers;
 
 { --- realms --- }
 
+{ The realm of the function that runs now. For a handler that is the one where the method was made. }
 function CurrentRealm: TRealm;
 { of the script that called what runs now, or the current one }
 function CallerRealm: TRealm;
+{ nil for a context of V8 that no window stands behind. }
 function RealmOfContext(Context: TTagged): TRealm;
 { the realm where a function was made, or a wrapper }
 function RealmOfValue(V: TTagged): TRealm;
@@ -290,9 +308,11 @@ function RealmOfValue(V: TTagged): TRealm;
 
 { nil if it is none, or none of that interface }
 function Unwrap(V: TTagged; Interface_: LongInt = -1): TScriptWrappable;
+{ Wrap of the current realm. }
 function WrapObject(Obj: TScriptWrappable): TTagged;
 { for new, whose target may be a class that comes from Constructor_ }
 function WrapNew(C: TCall; Obj: TScriptWrappable; Constructor_: TTagged): TTagged;
+{ An array of JavaScript whose prototype is that of Realm. }
 function ArrayOfObjects(Realm: TRealm; const Objects: array of TScriptWrappable): TTagged;
 function ArrayOfValues(Realm: TRealm; const Values: array of TTagged): TTagged;
 { what a script sees of an argument when it gets it back. Not for dictionaries }
@@ -301,6 +321,7 @@ function ValueOf(const V: TIdlValue; Realm: TRealm): TTagged;
 procedure TraceIdlValue(const V: TIdlValue; Visitor: TVisitor);
 { of a dictionary of kIdlDictionaries, with all that has a default }
 function DefaultDictionary(Dictionary: LongInt): TIdlValue;
+{ A text for scripts. }
 function NewText(const S: UnicodeString): TTagged;
 { a half of a pair that stands alone becomes U+FFFD }
 procedure MakeWellFormed(var S: UnicodeString);
@@ -309,14 +330,17 @@ function FrozenArray(Realm: TRealm; const Values: array of TTagged): TTagged;
 function FrozenTexts(Realm: TRealm; const Texts: array of UnicodeString): TTagged;
 { of a type of the tables. False if it threw: see CaughtException }
 function TryConvert(IdlType: LongInt; V: TTagged; out R: TIdlValue): Boolean;
-{ of kIdlTypes, for one of kIdlDictionaries }
 { what is in an ArrayBuffer or a view of one }
 function BytesOf(V: TTagged): RawByteString;
+{ A new ArrayBuffer with these bytes. }
 function NewBuffer(const Bytes: RawByteString): TTagged;
 { a Uint8Array }
 function NewBytes(const Bytes: RawByteString): TTagged;
+{ An empty object, as from two curly brackets in a script. }
 function NewObject: TTagged;
+{ Gives it an ordinary property. }
 procedure SetField(Obj: TTagged; Name: PAnsiChar; Value: TTagged);
+{ As a value to be thrown, with the stack of calls in it. }
 function NewDOMException(Code: TDOMExceptionCode; const Message: UnicodeString): TTagged;
 { of the current realm }
 function NewTypeError(const Message: UnicodeString): TTagged;
@@ -377,7 +401,8 @@ var
 
 procedure SetApiHooks; forward;
 
-{ windows, locations and what they come from. V is the object itself, never the proxy of a window }
+{ Objects whose prototype no script may change: windows, locations and what they come from. V is the object itself,
+  never the proxy of a window. }
 function HasFixedPrototype(V: TTagged): Boolean;
 var
   Obj: TScriptWrappable;
@@ -394,6 +419,7 @@ end;
 
 { --- who does what --- }
 
+{ The tables are plain arrays with one place for each member, filled once when the program starts. }
 procedure Method(Code: LongInt; Handler: THandler);
 begin
   Handlers[Code] := Handler;
@@ -420,6 +446,7 @@ begin
   Shown[Index] := True;
 end;
 
+{ Makes the record when it is asked for the first time, as a copy of the one of the nearest parent. }
 function SpecialHandlers(Index: LongInt): PSpecialHandlers;
 var
   Parent: LongInt;
@@ -445,6 +472,7 @@ begin
   Result := Special[Index];
 end;
 
+{ The handlers for an object: those of its own interface or of the nearest one above. }
 function SpecialOf(Obj: TScriptWrappable): PSpecialHandlers;
 var
   I: LongInt;
@@ -460,7 +488,8 @@ begin
   Result := Special[I];
 end;
 
-{ whether somebody has written it, or the table alone is enough }
+{ Can this member do something? Either somebody has registered a handler, or the table alone says enough: an attribute
+  that only mirrors an attribute of the element, or one like onclick. }
 function IsWritten(const M: TIdlMember): Boolean;
 begin
   case TIdlMemberKind(M.Kind) of
@@ -474,6 +503,9 @@ begin
   end;
 end;
 
+{ Finds out once, from the handlers, which interfaces scripts find. An interface is there if it can be constructed, if
+  any of its members is written, or if one that comes from it is there. The loop runs downwards because the tables list
+  parents before their children. }
 procedure FindShown;
 var
   I, J: LongInt;
@@ -498,6 +530,7 @@ end;
 
 { --- values --- }
 
+{ The empty text is one object in V8, and by far the most frequent answer. }
 function NewText(const S: UnicodeString): TTagged;
 begin
   if S = '' then
@@ -505,6 +538,8 @@ begin
   Result := StringFromUnicode(S);
 end;
 
+{ The bytes of an ArrayBuffer or of the part of it that a view shows. Nothing, if the buffer has been transferred away
+  or the view reaches beyond its end. }
 function BytesOf(V: TTagged): RawByteString;
 var
   P: PByte;
@@ -532,6 +567,7 @@ begin
   SetString(Result, PAnsiChar(P + Offset), Count);
 end;
 
+{ The bytes are copied, so that the script owns them. }
 function NewBuffer(const Bytes: RawByteString): TTagged;
 begin
   Result := NewPlainArrayBuffer(Length(Bytes));
@@ -551,16 +587,21 @@ begin
   Result := NewPlainObject;
 end;
 
+{ Defines the property on the object itself; a setter on some prototype is not asked. }
 procedure SetField(Obj: TTagged; Name: PAnsiChar; Value: TTagged);
 begin
   CreateDataProperty(Obj, ToPropertyKey(InternalizeAscii(Name)), Value, TShouldThrow.kDontThrow);
 end;
 
+{ From a value of JavaScript to the object of the page behind it. The wrapper holds only the number of that object in
+  the table of all wrappables. For a window there are two kinds of values: the proxy that scripts hold, and the global
+  object behind it; both lead to the window. }
 function Unwrap(V: TTagged; Interface_: LongInt): TScriptWrappable;
 var
   Realm: TRealm;
 begin
   Result := nil;
+  { The lowest bit is 0 for small whole numbers, which are kept in the value itself. }
   if V and 1 = 0 then
     Exit;
   case TypeOf(V) of
@@ -589,6 +630,8 @@ begin
   Result := CurrentRealm.Wrap(Obj);
 end;
 
+{ Errors of JavaScript are made in the current realm, so that instanceof TypeError holds in the page that made the call.
+  }
 function NewTypeError(const Message: UnicodeString): TTagged;
 begin
   Result := ConstructError(ErrorFunction(TErrorKind.kTypeError), ErrorFunction(TErrorKind.kTypeError),
@@ -634,13 +677,16 @@ end;
 
 { --- TIdlValue --- }
 
-{ nil if there is no such place }
+{ Where the value for a name is in a dictionary; nil if there is no such place. A dictionary can come from another one,
+  and Items has the fields of the outermost parent first, in the order in which Web IDL wants them read. So the chain of
+  parents is walked up once and then down again, counting fields. }
 function FindPlace(var Value: TIdlValue; Name: PAnsiChar): PIdlValue;
 var
   Chain: array[0..15] of LongInt;
   Depth, D, I, Count: LongInt;
 begin
   Result := nil;
+  { First the names that the browser itself has put in. }
   for I := 0 to High(Value.ExtraNames) do
     if StrComp(Value.ExtraNames[I], Name) = 0 then
       Exit(@Value.Extras[I]);
@@ -676,6 +722,8 @@ begin
   end;
 end;
 
+{ Like Field, but makes room for a name that is not there. Events are made in this way: their fields come from the
+  browser as well as from new MouseEvent(type, fields). }
 function TIdlValue.Place(Name: PAnsiChar): PIdlValue;
 begin
   Result := FindPlace(Self, Name);
@@ -687,6 +735,7 @@ begin
   Result := @Extras[High(Extras)];
 end;
 
+{ Only what the script has given, or what has a default. }
 function TIdlValue.Field(Name: PAnsiChar): PIdlValue;
 begin
   Result := FindPlace(Self, Name);
@@ -694,6 +743,7 @@ begin
     Result := nil;
 end;
 
+{ Fields without a type of their own get one that fits the value. }
 procedure TIdlValue.PutText(Name: PAnsiChar; const S: UnicodeString);
 var
   P: PIdlValue;
@@ -748,6 +798,8 @@ begin
   P.Value := V;
 end;
 
+{ These give what a handler nearly always wants for a field that is missing: False, an empty text, 0, nil or undefined.
+  }
 function TIdlValue.FieldFlag(Name: PAnsiChar): Boolean;
 var
   P: PIdlValue;
@@ -813,6 +865,7 @@ procedure ConvertDefault(Default_, IdlType: LongInt; R: PIdlValue); forward;
 function Floor_(D: Double): Double; forward;
 function IsTypedArrayOf(V: TTagged; Which: LongInt): Boolean; forward;
 
+{ Throws a TypeError that begins with what was being done ("Failed to execute 'x' on 'Y': ...") if the call is known. }
 procedure ThrowIn(C: TCall; const Text: UnicodeString);
 var
   Error: TTagged;
@@ -828,6 +881,8 @@ begin
   Throw(Error);
 end;
 
+{ How an argument is named in the messages of Chromium. Tests and people read these, so they are the same word for word.
+  }
 function ParameterText(C: TCall; Index: LongInt): UnicodeString;
 begin
   if (C <> nil) and C.FIsSetter then
@@ -838,6 +893,8 @@ begin
     Result := UnicodeString(Format('parameter %d', [Index + 1]));
 end;
 
+{ Web IDL knows eight types of whole numbers and three ways to treat what does not fit: [EnforceRange] throws, [Clamp]
+  takes the nearest one, and otherwise the number wraps around as in C. }
 procedure ConvertInteger(const T: TIdlType; V: TTagged; R: PIdlValue; C: TCall);
 const
   { bits, and whether it has a sign }
@@ -849,10 +906,12 @@ var
   Kind: TIdlKind;
 begin
   Kind := TIdlKind(T.Kind);
+  { Small whole numbers need no conversion that could run a script, and most arguments are such. }
   if IsSmi(V) then
     D := SmiValue(V)
   else
     D := ToNumberValue(V);
+  { Of 64 bits only those numbers count that a double holds exactly. }
   if kBits[Kind] = 64 then
   begin
     High_ := 9007199254740991.0;
@@ -895,6 +954,8 @@ begin
       D := Range;
     end;
   end
+  { Without either of them: infinite and NaN are 0, fractions are cut off, and the rest is taken modulo 2 to the number
+    of bits. }
   else if not IsFinite(D) then
     D := 0
   else
@@ -902,6 +963,7 @@ begin
     D := Int(D);
     if (D < Low_) or (D > High_) then
     begin
+      { This is 2 to the 64th, which no whole number of Pascal can hold. }
       Range := 18446744073709551616.0;
       if kBits[Kind] < 64 then
         Range := Int64(1) shl kBits[Kind];
@@ -910,13 +972,16 @@ begin
         D := D - Range;
     end;
   end;
+  { Adding zero makes a plain 0 of -0. }
   R.Number := D + 0.0;
+  { The upper half of unsigned long long: the bits are put together by hand, as Trunc only reaches to 2 to the 63rd. }
   if D >= 9223372036854775808.0 then
     R.Int := Int64(Trunc(D - 9223372036854775808.0)) or Low(Int64)
   else
     R.Int := Trunc(D);
 end;
 
+{ JavaScript allows halves of surrogate pairs that stand alone. Nearly no text has them, so it is worth looking first. }
 function IsWellFormed(const S: UnicodeString): Boolean;
 var
   I: LongInt;
@@ -967,6 +1032,8 @@ begin
   Result := -1;
 end;
 
+{ The three types of texts and the words of an enumeration. A setter with an unknown word does nothing instead of
+  throwing, which SetterCalled sees by the -1. }
 procedure ConvertString(const T: TIdlType; V: TTagged; R: PIdlValue; C: TCall; Index: LongInt);
 var
   I: LongInt;
@@ -993,6 +1060,9 @@ begin
   end;
 end;
 
+{ Reads all fields that the dictionary knows from an object. The order can be seen by a script that has getters there:
+  parents first, and within one dictionary by the alphabet, which is how the tables have them. null and undefined are an
+  empty dictionary. }
 procedure ConvertDictionary(const T: TIdlType; V: TTagged; R: PIdlValue; C: TCall; Index: LongInt);
 var
   Chain: array[0..15] of LongInt;
@@ -1040,6 +1110,8 @@ begin
   end;
 end;
 
+{ Runs the iterator of the object. Method_ has been fetched before by the one who calls, because Web IDL wants it to be
+  fetched only once. }
 procedure ConvertList(const T: TIdlType; V, Method_: TTagged; R: PIdlValue; C: TCall);
 var
   It: TIteratorRecord;
@@ -1059,6 +1131,8 @@ begin
   SetLength(R.Items, Count);
 end;
 
+{ An object with any names, as new Headers takes. All its own enumerable properties count. Items has a name and its
+  value by turns. }
 procedure ConvertRecord(const T: TIdlType; V: TTagged; R: PIdlValue; C: TCall);
 var
   Keys, Key: TTagged;
@@ -1097,7 +1171,7 @@ const
   kListKinds = [TIdlKind.kSequence, TIdlKind.kFrozenArray, TIdlKind.kObservableArray];
   kDictionaryKinds = [TIdlKind.kDictionary, TIdlKind.kRecord, TIdlKind.kCallbackInterface];
 
-{ the type itself, or the part of the union that is one of those. -1 if there is none }
+{ The type itself, or the first member of the union that is of one of those kinds; -1 if there is none. }
 function PartOf(IdlType: LongInt; const Kinds: TTypeTest): LongInt;
 var
   T: PIdlType;
@@ -1113,6 +1187,7 @@ begin
   Result := -1;
 end;
 
+{ Is null a value of this type? Also if only one member of a union allows it. }
 function IsNullableType(IdlType: LongInt): Boolean;
 var
   T: PIdlType;
@@ -1128,7 +1203,8 @@ begin
   Result := False;
 end;
 
-{ the part that is an interface of this object, or a kind of buffer that it is }
+{ The member of a type that fits this very object: an interface that it implements, the kind of buffer that it is, or a
+  promise; -1 if there is none. }
 function PartForObject(IdlType: LongInt; V: TTagged): LongInt;
 var
   T: PIdlType;
@@ -1169,6 +1245,9 @@ begin
   Result := -1;
 end;
 
+{ Finds out which member of a union the script means, and converts to that one. The order of the questions is that of
+  the Web IDL standard, chapter "Union types": objects of the page, functions, lists, dictionaries, and at last the
+  simple values, where a text takes anything. }
 procedure ConvertUnion(IdlType: LongInt; V: TTagged; R: PIdlValue; C: TCall; Index: LongInt);
 var
   Part: LongInt;
@@ -1189,6 +1268,7 @@ begin
       Exit;
     end;
   end;
+  { An object. Lists come before dictionaries, but only for something that can be iterated. }
   if IsReceiver(V) then
   begin
     Part := PartForObject(IdlType, V);
@@ -1227,6 +1307,9 @@ begin
     ThrowIn(C, ParameterText(C, Index) + ' is not of the right type.');
 end;
 
+{ From a value of JavaScript to one of any type of the tables. This is the heart of the unit: arguments, fields, items
+  of lists and values of setters all come through here. It may run scripts (valueOf, getters, iterators) and may throw.
+  }
 procedure ConvertTo(IdlType: LongInt; V: TTagged; R: PIdlValue; C: TCall; Index: LongInt);
 var
   T: PIdlType;
@@ -1243,6 +1326,7 @@ begin
   R.Number := 0;
   R.Text := '';
   R.Items := nil;
+  { null for a type that has it. undefined counts as null too, unless the union has a member for undefined. }
   if IsNullOrUndefined(V) and (R.Kind <> TIdlKind.kAny) and IsNullableType(IdlType) and not ((R.Kind = TIdlKind.kUnion)
     and (V = UndefinedValue) and (PartOf(IdlType, [TIdlKind.kUndefined]) >= 0)) then
   begin
@@ -1267,6 +1351,7 @@ begin
             ' value is non-finite.');
         if R.Kind in [TIdlKind.kFloat, TIdlKind.kUnrestrictedFloat] then
         begin
+          { float has only 32 bits. This number is the first one that would round to infinity. }
           if IsFinite(R.Number) and (Abs(R.Number) < 3.4028235677973366e38) then
             R.Number := Single(R.Number)
           else if IsFinite(R.Number) then
@@ -1301,6 +1386,7 @@ begin
       end;
     TIdlKind.kDictionary:
       ConvertDictionary(T^, V, R, C, Index);
+    { Handlers of events are a special case: anything that is not an object is null there, without an error. }
     TIdlKind.kCallbackFunction:
       if kIdlCallbacks[T.Ref].Flags and 1 <> 0 then
       begin
@@ -1326,6 +1412,7 @@ begin
       end;
     TIdlKind.kRecord:
       ConvertRecord(T^, V, R, C);
+    { Any value will do. One that is no promise becomes one that is fulfilled already. }
     TIdlKind.kPromise:
       R.Value := PromiseResolve(Native(TNativeSlot.sPromiseFunction), V);
     TIdlKind.kUnion:
@@ -1343,16 +1430,19 @@ begin
   Result := @Values[Index];
 end;
 
+{ Was there such an argument, or is there a default for it? }
 function TCall.Has(Index: LongInt): Boolean;
 begin
   Result := (Index < Count) and Values[Index].IsThere;
 end;
 
+{ Also True if it is missing, since most handlers treat both in the same way. }
 function TCall.IsNull(Index: LongInt): Boolean;
 begin
   Result := (Index >= Count) or not Values[Index].IsThere or Values[Index].IsNull;
 end;
 
+{ For all of these an argument that is missing is empty: '', 0, False or nil. }
 function TCall.Text(Index: LongInt): UnicodeString;
 begin
   if Index >= Count then
@@ -1386,6 +1476,7 @@ begin
   Result := Values[Index].Obj;
 end;
 
+{ The value as the script gave it. }
 function TCall.Value(Index: LongInt): TTagged;
 begin
   if (Index >= Count) or not Values[Index].IsThere then
@@ -1393,6 +1484,7 @@ begin
   Result := Values[Index].Value;
 end;
 
+{ The wrapper of the object, the same one each time. nil becomes null. }
 procedure TCall.Return(Obj: TScriptWrappable);
 begin
   Result := Realm.Wrap(Obj);
@@ -1436,6 +1528,7 @@ begin
   Result := V;
 end;
 
+{ A new array for each call, which the script may change as it likes. }
 procedure TCall.ReturnTexts(const Texts: array of UnicodeString);
 var
   I: LongInt;
@@ -1459,6 +1552,7 @@ begin
   Result := FError <> 0;
 end;
 
+{ The beginning of each message, as V8ExceptionState has it. }
 function Prefix(C: TCall): UnicodeString;
 var
   Name, Owner: UnicodeString;
@@ -1477,6 +1571,8 @@ begin
     Result := 'Failed to read the ''' + Name + ''' property from ''' + Owner + ''': ';
 end;
 
+{ Only the first error counts: a handler may go on after it without doing harm. The exception is thrown by Finish, once
+  no Pascal code of the handler is on the stack any more. }
 procedure TCall.Throw(Code: TDOMExceptionCode; const Message: UnicodeString);
 begin
   if FError = 0 then
@@ -1495,12 +1591,13 @@ begin
     FError := NewRangeError(Prefix(Self) + Message);
 end;
 
+{ Mostly CaughtException: what a script threw that the handler has called. }
 procedure TCall.ThrowValue(V: TTagged);
 begin
   FError := V;
 end;
 
-{ values of calls that are at work are nowhere else }
+{ For the garbage collector. While a handler runs, its arguments and its answer may be held by nothing but the TCall. }
 procedure MarkCalls;
 
   procedure MarkIn(const V: TIdlValue);
@@ -1530,6 +1627,8 @@ begin
   end;
 end;
 
+{ Takes a TCall for a new call. They are kept in an array and used again, as calls into the page are frequent and always
+  end in the opposite order of their beginning. }
 function NewCall(Realm: TRealm; ThisValue: TTagged; Member: PIdlMember; Interface_, Room: LongInt): TCall;
 var
   Place: PtrUInt;
@@ -1562,7 +1661,7 @@ begin
   Inc(CallCount);
 end;
 
-{ throws what the handler has told, or gives its result }
+{ The end of each call: gives the TCall back, and throws what the handler has told, or gives its result. }
 function Finish(C: TCall): TTagged;
 var
   Error: TTagged;
@@ -1575,10 +1674,13 @@ begin
   Dec(CallCount);
   if Error <> 0 then
     Throw(Error);
+  { A script that is being stopped must not go on after the handler either. }
   if IsTerminating then
     Rethrow;
 end;
 
+{ Calls the handler. Members marked [CEReactions] may change elements of classes that a script has made; their methods
+  connectedCallback and so on run right after the handler, before the script goes on. }
 procedure RunHandler(C: TCall; Handler: THandler; Flags: LongInt);
 begin
   if (Flags and kIdlCEReactions <> 0) and Assigned(PushReactions) then
@@ -1593,6 +1695,7 @@ end;
 
 { --- arguments --- }
 
+{ Rounds down, for numbers that no whole number of Pascal can hold. }
 function Floor_(D: Double): Double;
 begin
   Result := Int(D);
@@ -1600,6 +1703,7 @@ begin
     Result := Result - 1;
 end;
 
+{ Is it a view of just this kind, for example a Uint8Array? }
 function IsTypedArrayOf(V: TTagged; Which: LongInt): Boolean;
 const
   { in the order of TYPED in tools/bindings.py, from the second on }
@@ -1614,6 +1718,8 @@ begin
   Result := (TypeOf(V) = TInstanceType.JS_TYPED_ARRAY) and (KindOf(V) = kKinds[Which]);
 end;
 
+{ The value that an interface file gives for an argument or a field that is missing. In a union it belongs to the member
+  of the matching kind. }
 procedure ConvertDefault(Default_, IdlType: LongInt; R: PIdlValue);
 var
   D: PIdlDefault;
@@ -1671,6 +1777,7 @@ begin
   end;
 end;
 
+{ Converts one argument of a function into its place in the call. The last one can stand for any number of them. }
 procedure ConvertArgument(C: TCall; const F: TIdlFunction; Index: LongInt; const A: TArguments);
 var
   P: PIdlArgument;
@@ -1686,6 +1793,7 @@ begin
     end;
     Exit;
   end;
+  { It is missing. undefined counts as missing for an optional one. }
   if (Index >= A.Count) or ((A[Index] = UndefinedValue) and (P.Flags and kIdlOptional <> 0)) then
   begin
     if P.Default_ <> 0 then
@@ -1709,7 +1817,8 @@ begin
   C.Count := Index + 1;
 end;
 
-{ the type of the argument at that place, or -1 }
+{ The type of the argument at that place; the last one goes on forever if the function takes any number. -1 behind the
+  end. }
 function TypeAt(const F: TIdlFunction; Index: LongInt): LongInt;
 begin
   if Index >= F.Count then
@@ -1721,7 +1830,8 @@ begin
   Result := kIdlArguments[F.First + Index].IdlType;
 end;
 
-{ which one of several functions is meant, as Web IDL finds it out }
+{ Which one of several functions of the same name is meant: the "overload resolution algorithm" of Web IDL. -1: there
+  are too few arguments for any of them. -2: no function takes a value of this kind. }
 function PickOverload(First, Total: LongInt; const A: TArguments; C: TCall): LongInt;
 var
   Fits: array[0..31] of LongInt;
@@ -1730,6 +1840,7 @@ var
   V, Method_: TTagged;
   IsSame: Boolean;
 
+  { Is there a function that takes such a value at the place where they differ? }
   function Find(const Kinds: TTypeTest): Boolean;
   var
     K: LongInt;
@@ -1756,6 +1867,7 @@ begin
   end;
   if A.Count < Arguments then
     Arguments := A.Count;
+  { Fits: the functions that take this number of arguments. }
   Count := 0;
   for I := 0 to Total - 1 do
   begin
@@ -1771,6 +1883,7 @@ begin
   Result := Fits[0];
   if Count = 1 then
     Exit;
+  { D becomes the first place where they want different types. Only the argument there decides. }
   D := 0;
   repeat
     IsSame := True;
@@ -1821,6 +1934,7 @@ begin
   Result := -2;
 end;
 
+{ Finds the function that is meant, and converts all arguments from left to right. }
 procedure ConvertArguments(C: TCall; First, Total: LongInt; const A: TArguments);
 var
   I, Least: LongInt;
@@ -1853,8 +1967,8 @@ end;
 
 { --- functions of scripts that come here --- }
 
-{ Interface_ is that of the function }
-{ may pages of other origins have it? }
+{ The few members that pages of another origin may use, as the HTML standard lists them. They can call postMessage and
+  send the page elsewhere, but never read where it is. }
 function ForeignUse(const M: TIdlMember; IsSetter: Boolean): Boolean;
 begin
   case M.Code of
@@ -1867,6 +1981,8 @@ begin
   end;
 end;
 
+{ The object that a member is called on. Members of the global object also work without one, as in
+  addEventListener(...). This is also where pages of another origin are stopped. }
 function FindThis(C: TCall; Interface_: LongInt; Receiver: TTagged): Boolean;
 begin
   if (kIdlInterfaces[Interface_].Flags and kIdlGlobal <> 0) or (Interface_ = iEventTarget) or
@@ -1881,17 +1997,21 @@ begin
     DenyAccess(C.Realm);
 end;
 
+{ What a method that promises something gives instead of throwing. }
 function RejectedPromise(Reason: TTagged): TTagged;
 begin
   Result := NewPromise;
   RejectPromise(Result, Reason);
 end;
 
+{ A member was called on an object that is not of its interface. }
 procedure IllegalInvocation;
 begin
   Throw(NewTypeError('Illegal invocation'));
 end;
 
+{ V8 calls this for each reading of an attribute. The function that was called has two slots, which say which member of
+  which interface it is. }
 function GetterCalled(const A: TArguments): TTagged;
 var
   C: TCall;
@@ -1901,6 +2021,8 @@ begin
   M := @kIdlMembers[SmiValue(ClosureSlot(A.Callee, kMemberSlot)^)];
   I := SmiValue(ClosureSlot(A.Callee, kInterfaceSlot)^);
   C := NewCall(CurrentRealm, A.Receiver, M, I, 1);
+  { On a wrong object: old attributes marked [LegacyLenientThis] say undefined, those that promise something give a
+    rejected promise, and all others throw. }
   if (M.Flags and kIdlStatic = 0) and not FindThis(C, I, A.Receiver) then
   begin
     if M.Flags and kIdlLenientThis <> 0 then
@@ -1918,6 +2040,7 @@ begin
   Result := Finish(C);
 end;
 
+{ The same for setting an attribute. }
 function SetterCalled(const A: TArguments): TTagged;
 var
   C: TCall;
@@ -1939,6 +2062,9 @@ begin
     end;
   if A.Count < 1 then
     ThrowIn(C, '1 argument required, but only 0 present.');
+  { An attribute that is read only but still has a setter, for one of two reasons. [Replaceable]: the script gets an
+    ordinary property of that name, as after window.parent = 1. [PutForwards]: the value goes to an
+    attribute of the object that is there, as in element.style = "color: red". }
   if M.Flags and kIdlReadOnly <> 0 then
   begin
     Name := InternalizeAscii(M.Name);
@@ -1953,6 +2079,7 @@ begin
     end;
     Exit;
   end;
+  { onclick and the like take any object, and everything else is null. }
   if kIdlTypes[M.First].Flags and kIdlEventHandler <> 0 then
   begin
     C.Values[0] := Default(TIdlValue);
@@ -1981,6 +2108,8 @@ begin
   Finish(C);
 end;
 
+{ V8 calls this for each method. A method that promises something never throws: all errors become a rejected promise,
+  even those of the conversion of its arguments. }
 function OperationCalled(const A: TArguments): TTagged;
 var
   Outcome: TTagged;
@@ -2021,7 +2150,8 @@ begin
   Result := Outcome;
 end;
 
-{ gives the new object its wrapper: one of the class that was named with new }
+{ Gives a new object its wrapper: one of the class that was named with new. For class MyEvent extends Event, new MyEvent
+  has to have the prototype of MyEvent. }
 function WrapNew(C: TCall; Obj: TScriptWrappable; Constructor_: TTagged): TTagged;
 var
   Own: TTagged;
@@ -2035,6 +2165,7 @@ begin
   end;
 end;
 
+{ V8 calls this for new Event(...) and all other interfaces. }
 function InterfaceCalled(const A: TArguments): TTagged;
 var
   C: TCall;
@@ -2051,6 +2182,7 @@ begin
     ThrowIn(C, 'Please use the ''new'' operator, this DOM object constructor cannot be called as a function.');
   C.NewTarget := A.NewTarget;
   C.ThisValue := A.Callee;
+  { Elements can only be constructed as the parent of a class that customElements knows. }
   if P.Flags and kIdlHtmlConstructor <> 0 then
   begin
     if not Assigned(ConstructElement) then
@@ -2068,7 +2200,7 @@ begin
     Result := WrapNew(C, Obj, A.Callee);
 end;
 
-{ new Image() and the like }
+{ new Image(), new Option() and new Audio(): constructors with a name of their own. }
 function FactoryCalled(const A: TArguments): TTagged;
 var
   C: TCall;
@@ -2087,6 +2219,8 @@ end;
 { --- pairs --- }
 
 type
+  { What entries(), keys() and values() of Headers, FormData and the like give. It keeps its place by an index, so that
+    changes meanwhile are seen as the standard wants it. }
   TPairIterator = class(TScriptWrappable)
     Interface_: LongInt;
     Target: TScriptWrappable;
@@ -2094,6 +2228,8 @@ type
     procedure Trace(Visitor: TVisitor); override;
   end;
 
+  { The object between Window.prototype and EventTarget.prototype, in which elements are found by their id: the standard
+    calls it the named properties object. }
   TWindowProperties = class(TScriptWrappable)
     Realm: TRealm;
     procedure Trace(Visitor: TVisitor); override;
@@ -2116,6 +2252,8 @@ const
   kForEach = 3;
   kNext = 4;
 
+{ One function for all that has to do with pairs. Its first slot says what to do: give an iterator of some kind, run
+  forEach, or go on with an iterator (next). }
 function IteratorCalled(const A: TArguments): TTagged;
 var
   What, I, N: LongInt;
@@ -2149,6 +2287,7 @@ begin
   Obj := Unwrap(A.Receiver, I);
   if Obj = nil then
     IllegalInvocation;
+  { The index is counted here, so pairs that the function adds are visited as well. }
   if What = kForEach then
   begin
     if not IsCallable(A[0]) then
@@ -2175,6 +2314,7 @@ end;
 
 { --- TRealm --- }
 
+{ The context of V8 has a slot for the one who uses V8. In it is an object with the number of our realm. }
 function RealmOfContext(Context: TTagged): TRealm;
 var
   V: TTagged;
@@ -2185,6 +2325,8 @@ begin
   Result := TRealm(WrappableAt(SmiValue(PJSApiObject(At(V)).Embedded)));
 end;
 
+{ Looks for the script function that is innermost on the stack. A handler runs in the realm of its method, which can be
+  another one: frame.contentWindow.postMessage(...) is called by this page. }
 function CallerRealm: TRealm;
 var
   Base: PTagged;
@@ -2202,6 +2344,7 @@ begin
   Result := RealmOfContext(CurrentNativeContext);
 end;
 
+{ Of the proxy of a window it is the page that is in it now; of a function the page where it was made. }
 function RealmOfValue(V: TTagged): TRealm;
 var
   Context: TTagged;
@@ -2224,6 +2367,7 @@ begin
   Visitor.TraceValue(Value);
 end;
 
+{ Constructors and maps are held by the realm. A page that nobody holds goes together with all of them. }
 procedure TRealm.Trace(Visitor: TVisitor);
 var
   I: LongInt;
@@ -2247,6 +2391,7 @@ begin
   Visitor.Trace(CustomElements);
 end;
 
+{ For attributes that give the same list again and again; so no script can spoil it for the others. }
 function FrozenArray(Realm: TRealm; const Values: array of TTagged): TTagged;
 begin
   Result := ArrayOfValues(Realm, Values);
@@ -2263,11 +2408,13 @@ begin
   SetIntegrityLevel(Result, TIntegrityLevel.kFrozen, TShouldThrow.kDontThrow);
 end;
 
+{ Scripts only get to see this one. The global object behind it changes with each new page in the frame. }
 function TRealm.GlobalProxy: TTagged;
 begin
   Result := NativeOf(FContext, TNativeSlot.sGlobalProxy);
 end;
 
+{ The property length of a method: the number of arguments that it needs at least. }
 function MethodLength(First, Count: LongInt): LongInt;
 var
   I: LongInt;
@@ -2281,6 +2428,7 @@ begin
       Result := kIdlFunctions[I].Required;
 end;
 
+{ A function of V8 that leads to one of the four routines above, with its member and interface in the slots. }
 function NewMemberFunction(Id, Member, Interface_, Length: LongInt; const Name: RawByteString): TTagged;
 begin
   Result := NewBuiltinClosure(Id, InternalizeAscii(PAnsiChar(Name)), Length, 2);
@@ -2288,7 +2436,7 @@ begin
   ClosureSlot(Result, kInterfaceSlot)^ := Smi(Interface_);
 end;
 
-{ Target gets those that belong to it, and Constructor_ those that are static. It may be 0 }
+{ The accessor of an attribute that each object has for itself. It is made for the first object and kept. }
 function TRealm.AccessorOf(M, Index: LongInt; HasSetter: Boolean): TAccessor;
 var
   I: LongInt;
@@ -2306,6 +2454,9 @@ begin
   Result := FAccessors[I];
 end;
 
+{ Puts all members of an interface that are written and visible here into an object. Target gets those of the objects,
+  mostly the prototype, and Constructor_ those that are static; either may be 0. OnlyUnforgeable: those marked
+  [LegacyUnforgeable], which belong to each object itself and which no script can replace, such as window.document. }
 procedure TRealm.AddMembers(Index: LongInt; Target, Constructor_: TTagged; OnlyUnforgeable: Boolean);
 var
   I, Attributes: LongInt;
@@ -2335,6 +2486,7 @@ begin
       Attributes := kDontEnum;
     if OnlyUnforgeable then
       Attributes := Attributes or kDontDelete;
+    { Attributes become pairs of functions, just as in a browser: scripts can read them with getOwnPropertyDescriptor. }
     if TIdlMemberKind(M.Kind) = TIdlMemberKind.kAttribute then
     begin
       HasSetter := M.Flags and (kIdlReadOnly or kIdlReplaceable or kIdlPutForwards or kIdlLenientSetter) <>
@@ -2361,6 +2513,8 @@ begin
       SetOwnProperty(Holder, Key, NewMemberFunction(OperationId, I, Index, MethodLength(M.First, M.Count), M.Name),
         Attributes);
     end;
+    { Names that must not be found within the statement with, or old pages that have a variable of this name would
+      break. }
     if M.Flags and kIdlUnscopable <> 0 then
     begin
       if Unscopable = 0 then
@@ -2372,6 +2526,8 @@ begin
     AddProperty(Target, KeyOfName(Sym[yUnscopables]), Unscopable, kDontEnum or kReadOnly);
 end;
 
+{ What makes an object work with for..of. Interfaces with an index borrow the methods of Array, as the standard says.
+  Those with pairs get their own. }
 procedure TRealm.AddIteration(Index: LongInt; Prototype: TTagged);
 var
   P: PIdlInterface;
@@ -2433,6 +2589,8 @@ begin
   end;
 end;
 
+{ Makes the constructor of an interface, its prototype with all members, and the map for its objects. It is done when
+  somebody needs the interface for the first time: there are a thousand of them, and a page uses a few dozen. }
 function TRealm.MakeInterface(Index: LongInt): TTagged;
 var
   P: PIdlInterface;
@@ -2443,6 +2601,7 @@ var
   Properties: TWindowProperties;
 begin
   P := @kIdlInterfaces[Index];
+  { A namespace, such as CSS, is just an object with functions. }
   if P.Flags and kIdlNamespace <> 0 then
   begin
     Result := NewPlainObject;
@@ -2451,6 +2610,7 @@ begin
     AddProperty(Result, KeyOfName(Sym[yToStringTag]), InternalizeAscii(P.Name), kDontEnum or kReadOnly);
     Exit;
   end;
+  { The next steps find the prototype of the prototype. }
   if Index = iWindow then
     { the interface between them stands for the object with the names, made below }
     Parent := PrototypeOf(iEventTarget)
@@ -2472,6 +2632,7 @@ begin
     Parent := Names;
   end;
   Prototype := NewObjectWithPrototype(Parent);
+  { Objects with an index or names of their own get a type for which V8 asks our hooks first. }
   InstanceType := TInstanceType.JS_API_OBJECT;
   I := Index;
   while I >= 0 do
@@ -2484,14 +2645,17 @@ begin
     P.ConstructorCount), 2, Prototype, InstanceType, SizeOf(TJSApiObject), kWrapperFields);
   ClosureSlot(Result, kInterfaceSlot)^ := Smi(Index);
   Map := InitialMap(Result);
+  { V8 asks IsForeign before each access. }
   if Index = iLocation then
     PMap(At(Map)).Flags := PMap(At(Map)).Flags + [TMapFlag.kIsAccessCheckNeeded];
+  { document.all: typeof says that it is undefined, and it can be called like a function. }
   if Index = iHTMLAllCollection then
     PMap(At(Map)).Flags := PMap(At(Map)).Flags + [TMapFlag.kIsUndetectable, TMapFlag.kIsCallable];
   FixedArray(FConstructors).Items[Index] := Result;
   FixedArray(FMaps).Items[Index] := Map;
   if (P.Parent >= 0) and (kIdlInterfaces[P.Parent].Flags and kIdlNoObject = 0) then
     SetConstructorParent(Result, ConstructorOf(P.Parent));
+  { Constants, such as Node.TEXT_NODE, are on the constructor and on the prototype. }
   for I := P.First to P.First + P.Count - 1 do
   begin
     M := @kIdlMembers[I];
@@ -2501,6 +2665,7 @@ begin
       AddProperty(Prototype, KeyOfName(InternalizeAscii(M.Name)), NewNumber(M.Value), kDontDelete or kReadOnly);
     end;
   end;
+  { The members of Window are on the window itself, see Create. }
   if P.Flags and kIdlGlobal <> 0 then
     AddMembers(Index, 0, Result, False)
   else
@@ -2511,6 +2676,8 @@ begin
   AddProperty(Prototype, KeyOfName(Sym[yToStringTag]), InternalizeAscii(P.Name), kDontEnum or kReadOnly);
 end;
 
+{ Makes the interface if it is not there yet. That has to happen with the context of this realm as the current one,
+  since all prototypes are taken from there. }
 function TRealm.ConstructorOf(Index: LongInt): TTagged;
 var
   Saved: TTagged;
@@ -2530,6 +2697,7 @@ begin
   Result := PMap(At(FixedArray(FMaps).Items[Index])).Prototype;
 end;
 
+{ Few interfaces have members that sit on each object, so most wrappers need nothing but their map. }
 function HasUnforgeable(Index: LongInt): Boolean;
 var
   I: LongInt;
@@ -2540,6 +2708,9 @@ begin
   Result := False;
 end;
 
+{ The one wrapper of an object. It is made when a script gets hold of the object for the first time, and remains as long
+  as either of them is alive. Objects that belong to another page, for example the nodes of its document, are wrapped
+  there. }
 function TRealm.Wrap(Obj: TScriptWrappable): TTagged;
 var
   Index: LongInt;
@@ -2575,6 +2746,8 @@ begin
   CurrentNativeContext := Saved;
 end;
 
+{ Makes the global object of a page with everything that scripts find in it. The constructors of all interfaces are
+  added as properties without a value; V8 asks ApiMakeValue when one is used. }
 constructor TRealm.Create(AWindow: TScriptWrappable; Proxy: TTagged; ASecure: Boolean; AInterface: LongInt);
 var
   Saved, G, Data: TTagged;
@@ -2601,6 +2774,7 @@ begin
     Scope := kIdlOfDedicatedWorker
   else
     Scope := kIdlOfSharedWorker;
+  { What has to be done once in the program, before the first realm. }
   if not IsReady then
   begin
     IsReady := True;
@@ -2617,6 +2791,7 @@ begin
   FContext := CreateNativeContext(Proxy);
   FConstructors := NewFixedArray(Length(kIdlInterfaces));
   FMaps := NewFixedArray(Length(kIdlInterfaces));
+  { The object by which RealmOfContext finds this realm again. }
   Data := NewJSObjectFromMap(NewMap(TInstanceType.JS_API_OBJECT, SizeOf(TJSApiObject), 0, NullValue));
   Wrapper := Data;
   PJSApiObject(At(Data)).Embedded := Smi(Number);
@@ -2624,8 +2799,10 @@ begin
   Window.Wrapper := GlobalProxy;
   G := Global;
   JSObject(G).Map := MapWithPrototype(JSObject(G).Map, PrototypeOf(GlobalInterface));
+  { Methods and attributes of the global object are properties of its own. }
   AddMembers(GlobalInterface, G, 0, True);
   AddMembers(GlobalInterface, G, 0, False);
+  { Each interface under its name; besides it other names for it, such as webkitURL, and constructors such as Image. }
   for I := 0 to High(kIdlInterfaces) do
   begin
     P := @kIdlInterfaces[I];
@@ -2653,6 +2830,9 @@ end;
 function NameOf(const Key: TPropertyKey): UnicodeString; forward;
 function IsSymbolKey(const Key: TPropertyKey): Boolean; forward;
 
+{ V8 asks what stands in the place of V for the scripts that run now. 0: V itself. For a window of another origin it is
+  a small object with the few allowed members, whose functions belong to the realm of the viewer. It is made once for
+  each viewer and window. }
 function ApiForeign(V: TTagged): TTagged;
 const
   kOfWindow: array[0..12] of LongInt = (Window_window, Window_self, Window_location, Window_close, Window_closed,
@@ -2712,6 +2892,8 @@ begin
   else
     for I := 0 to High(kOfWindow) do
       Add(kOfWindow[I], iWindow);
+  { These four are undefined instead of throwing, so that promises, String() and instanceof can cope with such an
+    object. }
   AddProperty(Result, KeyOfName(InternalizeAscii('then')), UndefinedValue, kDontEnum or kReadOnly);
   AddProperty(Result, KeyOfName(Sym[yToStringTag]), UndefinedValue, kDontEnum or kReadOnly);
   AddProperty(Result, KeyOfName(Sym[yHasInstance]), UndefinedValue, kDontEnum or kReadOnly);
@@ -2721,6 +2903,7 @@ begin
   Viewer.FForeign[High(Viewer.FForeign)].Facade := Result;
 end;
 
+{ What is not in that small object: the frames of the window, by number or by name. }
 function ApiForeignItem(V: TTagged; const Key: TPropertyKey; out Value: TTagged): Boolean;
 var
   Realm: TRealm;
@@ -2739,6 +2922,7 @@ begin
     Result := not IsSymbolKey(Key) and WindowNamed(Realm, NameOf(Key), Value);
 end;
 
+{ Everything else is refused. }
 procedure ApiDeny(V: TTagged);
 begin
   DenyAccess(CurrentRealm);
@@ -2756,6 +2940,7 @@ begin
   Result := (Key.Name <> 0) and (TypeOf(Key.Name) = TInstanceType.SYMBOL);
 end;
 
+{ What an object and all that it comes from can do beyond ordinary properties. }
 function FlagsOf(Obj: TScriptWrappable): LongInt;
 var
   I: LongInt;
@@ -2772,6 +2957,7 @@ begin
   end;
 end;
 
+{ The object with the names of a window is of no interface, so it has a place of its own in the table. }
 function HandlersOf(Obj: TScriptWrappable): PSpecialHandlers;
 begin
   if Obj is TWindowProperties then
@@ -2780,7 +2966,9 @@ begin
     Result := SpecialOf(Obj);
 end;
 
-{ a call of a getter or setter that has no name. 0 is the index or name }
+{ Calls a getter or setter that has no name. Argument 0 is the index or the name. Value: 0 if there is none. WantsText:
+  the setter takes a text, as that of dataset does. Found becomes False if the handler says that there is nothing under
+  this name. }
 function CallSpecial(Obj: TScriptWrappable; V: TTagged; Handler: THandler; const Key: TPropertyKey; IsIndex: Boolean;
   Value: TTagged; WantsText: Boolean; out Found: Boolean): TTagged;
 var
@@ -2824,7 +3012,8 @@ begin
   Result := Finish(C);
 end;
 
-{ whether the object, or a prototype other than the one with the names of a window, has a property of its own there }
+{ Does an ordinary property go before the names of the object? So form.submit stays the method, even if a field is named
+  submit. With [LegacyOverrideBuiltIns] the names win. The names of a window are the exception in the other direction. }
 function IsHidden(V: TTagged; const Key: TPropertyKey; Obj: TScriptWrappable; Flags: LongInt): Boolean;
 var
   P: TOwnProperty;
@@ -2836,6 +3025,8 @@ begin
   Result := (MapOf(V).Prototype <> NullValue) and HasProperty(MapOf(V).Prototype, Key);
 end;
 
+{ V8 asks for a property that such an object has of its own: list[3], or form.city. False if there is none; then the
+  ordinary way goes on. }
 function ApiGetOwn(V: TTagged; const Key: TPropertyKey; out Value: TTagged; out Attributes: LongInt): Boolean;
 var
   Obj: TScriptWrappable;
@@ -2843,6 +3034,7 @@ var
   Flags: LongInt;
   Realm: TRealm;
 begin
+  { window[0] is the first frame. }
   if TypeOf(V) = TInstanceType.JS_GLOBAL_PROXY then
   begin
     Realm := RealmOfContext(JSObject(V).Fields[0]);
@@ -2883,6 +3075,7 @@ begin
     Attributes := Attributes or kDontEnum;
 end;
 
+{ list[3] = value, or dataset.city = value. False: it is an ordinary property. }
 function ApiSet(V: TTagged; const Key: TPropertyKey; Value: TTagged): Boolean;
 var
   Obj: TScriptWrappable;
@@ -2914,6 +3107,7 @@ begin
   Result := True;
 end;
 
+{ The same by Object.defineProperty. Result: we have dealt with it. Result_: and it worked. }
 function ApiDefine(V: TTagged; const Key: TPropertyKey; const D: TPropertyDescriptor; out Result_: Boolean): Boolean;
 var
   Obj: TScriptWrappable;
@@ -2959,6 +3153,7 @@ begin
   Result := Found;
 end;
 
+{ delete dataset.city and the like. Numbers within the list cannot be deleted. }
 function ApiDelete(V: TTagged; const Key: TPropertyKey; out Result_: Boolean): Boolean;
 var
   Obj: TScriptWrappable;
@@ -3001,6 +3196,8 @@ begin
   Result_ := True;
 end;
 
+{ What Object.keys and for..in find: first the numbers, then the names, without those that are hidden by something else.
+  }
 function ApiKeys(V: TTagged; OnlyEnumerable: Boolean): TTagged;
 var
   Obj: TScriptWrappable;
@@ -3051,7 +3248,8 @@ begin
     Result := CopyFixedArray(Result, Kept, Kept);
 end;
 
-{ an interface, or another name for one }
+{ Somebody uses a name of the global object that was added without a value: an interface, another name for one, or a
+  constructor such as Image. }
 function ApiMakeValue(Holder, Name: TTagged): TTagged;
 var
   Realm: TRealm;
@@ -3088,6 +3286,8 @@ begin
     end;
 end;
 
+{ Tells V8 to ask us. It also joins the two heaps, so that a cycle through scripts and the page is found to be garbage.
+  }
 procedure SetApiHooks;
 var
   I: LongInt;
@@ -3109,6 +3309,7 @@ begin
   JoinHeaps;
 end;
 
+{ The array is one of Realm, whatever realm is the current one. }
 function ArrayOfObjects(Realm: TRealm; const Objects: array of TScriptWrappable): TTagged;
 var
   I: LongInt;
@@ -3134,6 +3335,7 @@ end;
 
 { --- what stays of a call --- }
 
+{ Whoever keeps an argument for later, such as the fields of an event, calls this in its Trace. }
 procedure TraceIdlValue(const V: TIdlValue; Visitor: TVisitor);
 var
   I: LongInt;
@@ -3146,6 +3348,7 @@ begin
     TraceIdlValue(V.Extras[I], Visitor);
 end;
 
+{ Back from Pascal to JavaScript. }
 function ValueOf(const V: TIdlValue; Realm: TRealm): TTagged;
 var
   I: LongInt;
@@ -3178,6 +3381,8 @@ begin
   end;
 end;
 
+{ A dictionary in which nobody has said anything, with its defaults. Fields that a script must give may be missing in
+  it. }
 function DefaultDictionary(Dictionary: LongInt): TIdlValue;
 var
   I: LongInt;
@@ -3200,6 +3405,7 @@ end;
 
 { --- from Pascal into scripts --- }
 
+{ ConvertTo for those who are not in a call. }
 function TryConvert(IdlType: LongInt; V: TTagged; out R: TIdlValue): Boolean;
 var
   P: PIdlValue;
@@ -3214,6 +3420,8 @@ begin
   Result := TryRun(Run);
 end;
 
+{ Runs P with the scripts' world of this page as the current one. False if it threw; what was thrown is in
+  CaughtException. }
 function RunInRealm(Realm: TRealm; P: TNestedProcedure): Boolean;
 var
   Saved: TTagged;
@@ -3232,6 +3440,8 @@ var
   { nil when no script runs }
   Entered: TRealm;
 
+{ The realm whose script was called by the browser, however many functions of other pages have been called since. Some
+  addresses are relative to its page. }
 function EnteredRealm: TRealm;
 begin
   Result := Entered;
@@ -3250,6 +3460,8 @@ begin
   Entered := Before;
 end;
 
+{ As long as this holds, no microtask runs, even if no script is on the stack. For steps of the browser that call
+  several scripts one after the other as if from one. }
 procedure HoldMicrotasks;
 begin
   Inc(Held);
@@ -3261,12 +3473,15 @@ begin
   CheckpointIfIdle;
 end;
 
+{ The "microtask checkpoint" of the HTML standard: once no script is on the stack, everything that promises have put off
+  is done, before the browser does anything else. }
 procedure CheckpointIfIdle;
 var
   Saved: TTagged;
 begin
   if (CurrentFrame <> nil) or (CurrentTask <> 0) or (Held > 0) then
     Exit;
+  { Microtasks can throw and catch as well; the one who called still wants to see its own exception. }
   Saved := CaughtException;
   RunMicrotasks;
   if Assigned(AfterMicrotasks) then
@@ -3275,6 +3490,7 @@ begin
     CaughtException := Saved;
 end;
 
+{ Each call from the browser into a script comes through here. }
 function CallScript(Realm: TRealm; Function_, This: TTagged; const Args: array of TTagged;
   out Value: TTagged): Boolean;
 var
@@ -3306,6 +3522,8 @@ begin
   Value := Outcome;
 end;
 
+{ For listeners and timers: nobody is there who could catch the exception, so the page gets the event error. That
+  happens before the microtasks run. }
 function CallAndReport(Realm: TRealm; Function_, This: TTagged; const Args: array of TTagged): TTagged;
 begin
   HoldMicrotasks;
@@ -3318,6 +3536,8 @@ begin
   ReleaseMicrotasks;
 end;
 
+{ A callback interface, such as EventListener: either a function, or an object with a method of this name, which is
+  looked up anew each time. }
 function CallbackFunction(Realm: TRealm; Callback: TTagged; Name: PAnsiChar; out Function_, This: TTagged): Boolean;
 var
   F: TTagged;

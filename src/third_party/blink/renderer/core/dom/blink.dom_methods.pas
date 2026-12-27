@@ -14,6 +14,7 @@ uses
   blink.heap, blink.qualified_name, blink.script_wrappable, blink.v8_binding, blink.dom;
 
 type
+  { document.implementation, which makes other documents. }
   TDOMImplementation = class(TScriptWrappable)
   public
     Document: TDocument;
@@ -21,6 +22,7 @@ type
     function IdlInterface: LongInt; override;
   end;
 
+  { Turns texts into documents. It has nothing of its own; the class only gives scripts something to call. }
   TDOMParser = class(TScriptWrappable)
   public
     function IdlInterface: LongInt; override;
@@ -36,6 +38,7 @@ type
     function IdlInterface: LongInt; override;
   end;
 
+  { Turns nodes into texts, by the rules of XML. }
   TXMLSerializer = class(TScriptWrappable)
   public
     function IdlInterface: LongInt; override;
@@ -53,9 +56,10 @@ function NewDocument(Like: TDocument; Interface_: LongInt; const ContentType: Un
 function TextOf(const V: TIdlValue): UnicodeString;
 { several nodes and strings as one node }
 function NodesOf(C: TCall; Document: TDocument): TNode;
-{ a list of all elements that Test finds in the document }
+{ A live list of all elements that Test finds in the document, such as document.links. Part is the name under which the
+  document keeps it. }
 function DocumentList(C: TCall; const Part: UnicodeString; Interface_: LongInt; Test: Pointer): TScriptWrappable;
-{ nothing, if it may have a shadow tree }
+{ Why this element cannot have a shadow tree; '' if it can. }
 function WhyNoShadow(E: TElement): UnicodeString;
 procedure RegisterDOMMethods;
 
@@ -104,6 +108,7 @@ begin
   Result := iXMLSerializer;
 end;
 
+{ Members such as innerHTML take a text or an object of a trusted type. }
 function TextOf(const V: TIdlValue): UnicodeString;
 begin
   if V.IsNull then
@@ -123,6 +128,7 @@ end;
 
 procedure GetNodeType(C: TCall); begin C.ReturnInt(Ord(TNode(C.This).GetNodeType)); end;
 procedure GetNodeName(C: TCall); begin C.ReturnText(TNode(C.This).NodeName); end;
+{ The address that others in this document are relative to. }
 procedure GetBaseURI(C: TCall); begin C.ReturnText(UrlText(BaseUrl(TNode(C.This).GetDocument))); end;
 procedure GetIsConnected(C: TCall); begin C.ReturnFlag(TNode(C.This).IsConnected); end;
 procedure GetParentNode(C: TCall); begin C.Return(TNode(C.This).ParentNode); end;
@@ -133,11 +139,14 @@ procedure GetLastChild(C: TCall); begin C.Return(TNode(C.This).LastChild); end;
 procedure GetPreviousSibling(C: TCall); begin C.Return(TNode(C.This).PreviousSibling); end;
 procedure GetNextSibling(C: TCall); begin C.Return(TNode(C.This).NextSibling); end;
 procedure HasChildNodes(C: TCall); begin C.ReturnFlag(TNode(C.This).FirstChild <> nil); end;
+{ Do two nodes have the same content? isSameNode instead asks whether they are the same node. }
 procedure IsEqual(C: TCall); begin C.ReturnFlag(not C.IsNull(0) and TNode(C.This).IsEqualNode(TNode(C.Obj(0)))); end;
 procedure IsSame(C: TCall); begin C.ReturnFlag(C.This = C.Obj(0)); end;
 procedure ContainsNode(C: TCall); begin C.ReturnFlag(not C.IsNull(0) and TNode(C.This).Contains(TNode(C.Obj(0)))); end;
+{ compareDocumentPosition gives a sum of flags: before, behind, around, within, or in another tree. }
 procedure Compare(C: TCall); begin C.ReturnInt(TNode(C.This).ComparePosition(TNode(C.Obj(0)))); end;
 
+{ null for a document itself. }
 procedure GetOwnerDocument(C: TCall);
 begin
   if C.This is TDocument then
@@ -146,6 +155,7 @@ begin
     C.Return(TNode(C.This).GetDocument);
 end;
 
+{ The topmost node of the tree. With composed it goes through shadow trees up to the page. }
 procedure GetRootNode(C: TCall);
 begin
   if C.Args[0].FieldFlag('composed') then
@@ -154,7 +164,8 @@ begin
     C.Return(TNode(C.This).TreeRoot);
 end;
 
-{ whether it has a value at all }
+{ Only texts, comments, instructions and attributes have a value; for all others nodeValue is null, and setting it does
+  nothing. }
 function HasValue(Node: TNode): Boolean; inline;
 begin
   Result := (Node is TCharacterData) or (Node is TAttr);
@@ -178,6 +189,7 @@ begin
   SetValue(TNode(C.This), C.Text(0));
 end;
 
+{ null for a document and a doctype, and otherwise all text below the node. }
 procedure GetTextContent(C: TCall);
 var
   Node: TNode;
@@ -191,6 +203,7 @@ begin
     C.ReturnText(Node.TextContent);
 end;
 
+{ Replaces all children by one text. }
 procedure SetTextContent(C: TCall);
 var
   Node: TNode;
@@ -202,6 +215,7 @@ begin
     TContainerNode(Node).SetTextContent(TextOf(C.Args[0]^));
 end;
 
+{ Can this node have children at all? A text cannot. }
 function CheckContainer(C: TCall): Boolean;
 begin
   Result := C.This is TContainerNode;
@@ -209,6 +223,7 @@ begin
     C.Throw(TDOMExceptionCode.kHierarchyRequestError, 'This node type does not support this method.');
 end;
 
+{ Is Child really a child of this node? nil is fine, too. }
 function CheckChild(C: TCall; Child: TNode; const What: UnicodeString): Boolean;
 begin
   Result := (Child = nil) or (Child.ParentNode = C.This);
@@ -216,6 +231,7 @@ begin
     C.Throw(TDOMExceptionCode.kNotFoundError, 'The node ' + What + ' is not a child of this node.');
 end;
 
+{ The four old methods give back the node that was put in or taken out. }
 procedure AppendChild(C: TCall);
 begin
   if CheckContainer(C) and InsertChecked(C, TContainerNode(C.This), TNode(C.Obj(0)), nil) then
@@ -228,6 +244,7 @@ begin
     C.Return(C.Obj(0));
 end;
 
+{ RemoveTold also tells mutation observers and custom elements, which RemoveChild within the parser does not need. }
 procedure RemoveChild(C: TCall);
 begin
   if (C.This is TContainerNode) and CheckChild(C, TNode(C.Obj(0)), 'to be removed') then
@@ -239,6 +256,7 @@ begin
     C.Throw(TDOMExceptionCode.kNotFoundError, 'This node type does not support this method.');
 end;
 
+{ Checks what the standard wants to be checked, and puts New in the place of Old. }
 procedure ReplaceIn(C: TCall; Parent: TContainerNode; New, Old: TNode);
 var
   Error: TInsertionError;
@@ -249,6 +267,7 @@ begin
     Parent.Replace(Old, New);
 end;
 
+{ Gives back the old node, not the new one. }
 procedure ReplaceChild(C: TCall);
 begin
   if CheckContainer(C) then
@@ -259,13 +278,15 @@ begin
   end;
 end;
 
+{ Joins texts that stand next to each other, and removes empty ones. }
 procedure Normalize(C: TCall);
 begin
   if C.This is TContainerNode then
     TContainerNode(C.This).Normalize;
 end;
 
-{ elements that a script has a class for will become of that, too }
+{ Copies of custom elements are plain at first. Here they become what the class of the script makes of them, now that
+  the whole copy is there. }
 procedure UpgradeCopy(Copy_: TNode);
 var
   Node: TNode;
@@ -279,6 +300,7 @@ begin
   end;
 end;
 
+{ Copies the node, with everything in it if the argument says so. Listeners are not copied. }
 procedure CloneNode(C: TCall);
 var
   Made: TNode;
@@ -295,6 +317,7 @@ end;
 
 { --- namespaces of a node --- }
 
+{ The element where the search for a namespace begins. }
 function NamespaceElement(Node: TNode): TElement;
 begin
   if Node is TElement then
@@ -309,6 +332,8 @@ begin
     Result := Node.ParentElement;
 end;
 
+{ What a prefix stands for at this element: the element and all those around it are asked, first for their own prefix
+  and then for attributes xmlns. '' if nobody knows it. }
 function FindNamespace(Element: TElement; const Prefix: UnicodeString): UnicodeString;
 var
   I: LongInt;
@@ -335,6 +360,7 @@ begin
   end;
 end;
 
+{ Argument 0 as a text, '' if it is null. }
 function NullableText(C: TCall): UnicodeString;
 begin
   if C.IsNull(0) then
@@ -366,6 +392,7 @@ begin
     C.ReturnFlag(FindNamespace(NamespaceElement(TNode(C.This)), '') = NullableText(C));
 end;
 
+{ The other way round: a prefix for a namespace. }
 procedure LookupPrefix(C: TCall);
 var
   Element: TElement;
@@ -398,12 +425,14 @@ end;
 
 { --- ParentNode, ChildNode and the like --- }
 
+{ The live list of the children that are elements. }
 procedure GetChildren(C: TCall); begin C.Return(ChildrenOf(TContainerNode(C.This))); end;
 procedure GetFirstElementChild(C: TCall); begin C.Return(TContainerNode(C.This).FirstElementChild); end;
 procedure GetPreviousElement(C: TCall); begin C.Return(PreviousElementSibling(TNode(C.This))); end;
 procedure GetNextElement(C: TCall); begin C.Return(NextElementSibling(TNode(C.This))); end;
 procedure GetChildCount(C: TCall); begin C.ReturnInt(ChildrenOf(TContainerNode(C.This)).Count); end;
 
+{ From the end back to the first element. }
 procedure GetLastElementChild(C: TCall);
 var
   Node: TNode;
@@ -415,11 +444,14 @@ begin
     C.Return(PreviousElementSibling(Node));
 end;
 
+{ append, before and the others take any number of nodes and texts. More than one of them become a fragment, so that
+  they can be put in in one step. }
 function NodesOf(C: TCall; Document: TDocument): TNode;
 var
   I: LongInt;
   Fragment: TDocumentFragment;
 
+  { Texts become nodes here. }
   function One(const V: TIdlValue): TNode;
   begin
     if (V.Kind = TIdlKind.kInterface) and (V.Obj is TNode) then
@@ -438,6 +470,7 @@ begin
       Exit(nil);
 end;
 
+{ element.append(...): behind the last child. }
 procedure Append(C: TCall);
 var
   Node: TNode;
@@ -447,6 +480,7 @@ begin
     InsertChecked(C, TContainerNode(C.This), Node, nil);
 end;
 
+{ element.prepend(...): before the first child. }
 procedure Prepend(C: TCall);
 var
   Node: TNode;
@@ -456,6 +490,7 @@ begin
     InsertChecked(C, TContainerNode(C.This), Node, TNode(C.This).FirstChild);
 end;
 
+{ All children go, and the new ones come, which observers hear as one change. }
 procedure ReplaceChildren(C: TCall);
 var
   Node: TNode;
@@ -470,7 +505,7 @@ begin
     TContainerNode(C.This).ReplaceAll(Node);
 end;
 
-{ is it one of the arguments? }
+{ Is this node one of the arguments? Such a node will move, so it is no good as a place to put the others. }
 function IsGiven(C: TCall; Node: TNode): Boolean;
 var
   I: LongInt;
@@ -481,6 +516,8 @@ begin
   Result := False;
 end;
 
+{ Puts the arguments before this node. The place is found by the nearest sibling that stays where it is, as the standard
+  says, since NodesOf may already take siblings out of the tree. }
 procedure Before(C: TCall);
 var
   Node, Previous: TNode;
@@ -501,6 +538,7 @@ begin
     InsertChecked(C, Parent, Node, Previous.NextSibling);
 end;
 
+{ The same behind this node. }
 procedure After(C: TCall);
 var
   Node, Next: TNode;
@@ -517,6 +555,8 @@ begin
     InsertChecked(C, Parent, Node, Next);
 end;
 
+{ Puts the arguments in the place of this node. If the node was among them, it has gone from its parent by now, and the
+  arguments go to where it stood. }
 procedure ReplaceWith(C: TCall);
 var
   Node, Next: TNode;
@@ -537,12 +577,15 @@ begin
     InsertChecked(C, Parent, Node, Next);
 end;
 
+{ Nothing happens to a node that is nowhere. }
 procedure Remove(C: TCall);
 begin
   if TNode(C.This).ParentNode <> nil then
     TNode(C.This).ParentNode.RemoveTold(TNode(C.This));
 end;
 
+{ Moves a node without taking it out in between: a frame keeps its page, an animation goes on, and the focus stays. That
+  only works within one tree. }
 procedure MoveBefore(C: TCall);
 var
   Node, Child: TNode;
@@ -570,6 +613,7 @@ begin
   end;
   if Child = Node then
     Child := Node.NextSibling;
+  { MoveNode tells the elements that what looks like a removal and an insertion is a move. }
   if Assigned(MoveNode) then
     MoveNode(True);
   Parent.Insert(Node, Child);
@@ -579,7 +623,7 @@ end;
 
 { --- selectors --- }
 
-{ nil if it threw }
+{ Reads the argument as a list of selectors. Lists that have been read before are kept by the document. }
 function Selectors(C: TCall): TCSSSelectorList;
 begin
   Result := SelectorListOf(C.Text(0), TNode(C.This).GetDocument);
@@ -590,6 +634,7 @@ begin
       C.Throw(TDOMExceptionCode.kSyntaxError, '''' + C.Text(0) + ''' is not a valid selector.');
 end;
 
+{ The first element that fits, in the order of the page. }
 procedure QuerySelector(C: TCall);
 var
   List: TCSSSelectorList;
@@ -605,6 +650,7 @@ begin
     C.Return(Found[0]);
 end;
 
+{ A list that does not change any more. }
 procedure QuerySelectorAll(C: TCall);
 var
   List: TCSSSelectorList;
@@ -623,6 +669,7 @@ begin
     C.ReturnFlag(MatchesSelectors(TElement(C.This), List, TElement(C.This)));
 end;
 
+{ The nearest element that fits, beginning with this one and going up. }
 procedure Closest(C: TCall);
 var
   List: TCSSSelectorList;
@@ -637,6 +684,7 @@ begin
   C.Return(TContainerNode(C.This).GetElementById(Atom(C.Text(0))));
 end;
 
+{ These lists are live: they change together with the page. }
 procedure ByTagName(C: TCall); begin C.Return(ElementsByTagName(TContainerNode(C.This), C.Text(0))); end;
 procedure ByClassName(C: TCall); begin C.Return(ElementsByClassName(TContainerNode(C.This), C.Text(0))); end;
 
@@ -655,10 +703,12 @@ end;
 procedure GetPrefix(C: TCall); begin C.ReturnTextOrNull(TElement(C.This).Prefix, TElement(C.This).Prefix.IsEmpty); end;
 procedure GetLocalName(C: TCall); begin C.ReturnText(TElement(C.This).LocalName); end;
 procedure GetTagName(C: TCall); begin C.ReturnText(TElement(C.This).TagName); end;
+{ Made once for each element and attribute, see TokenListOf. }
 procedure GetClassList(C: TCall); begin C.Return(TokenListOf(TElement(C.This), THTMLAttr.kClassAttr)); end;
 procedure GetPartList(C: TCall); begin C.Return(TokenListOf(TElement(C.This), THTMLAttr.kPartAttr)); end;
 procedure HasAttributes(C: TCall); begin C.ReturnFlag(TElement(C.This).Attributes.Size > 0); end;
 
+{ Made for the first who asks. }
 procedure GetAttributes(C: TCall);
 begin
   if TElement(C.This).Parts['attributes'] = nil then
@@ -677,7 +727,7 @@ begin
   C.ReturnValue(ArrayOfValues(C.Realm, Names));
 end;
 
-{ of getAttribute() and the like, for a new attribute }
+{ In a page of HTML the names of attributes are in small letters. }
 function NameFor(Element: TElement; const Name: UnicodeString): UnicodeString;
 begin
   if Element.IsHTMLElement and not Element.GetDocument.IsXML then
@@ -686,11 +736,13 @@ begin
     Result := Name;
 end;
 
+{ For getAttributeNS and the like: argument 0 is the namespace, and argument 1 the local name. }
 function NameNS(C: TCall): TQualifiedName;
 begin
   Result := TQualifiedName.Create(NullAtom, Atom(C.Text(1)), Atom(NullableText(C)));
 end;
 
+{ null for an attribute that is not there, as opposed to an empty one. }
 procedure ReturnAttributeValue(C: TCall; Index: LongInt);
 begin
   if Index < 0 then
@@ -709,6 +761,7 @@ begin
   ReturnAttributeValue(C, FindAttributeIndex(TElement(C.This).Attributes, NameNS(C)));
 end;
 
+{ An attribute that is there keeps the name under which it was found, with its prefix. }
 procedure SetAttribute(C: TCall);
 var
   E: TElement;
@@ -727,6 +780,7 @@ begin
     E.SetAttribute(TQualifiedName.Create(Atom(NameFor(E, C.Text(0)))), Atom(TextOf(C.Args[1]^)));
 end;
 
+{ Name may have a prefix here. ParseQualifiedName throws if prefix and namespace do not go together. }
 procedure SetAttributeNS(C: TCall);
 var
   Name: TQualifiedName;
@@ -735,6 +789,7 @@ begin
     TElement(C.This).SetAttribute(Name, Atom(TextOf(C.Args[2]^)));
 end;
 
+{ Nothing happens if there is none. }
 procedure RemoveAttribute(C: TCall);
 var
   E: TElement;
@@ -748,6 +803,8 @@ end;
 
 procedure RemoveAttributeNS(C: TCall); begin TElement(C.This).RemoveAttribute(NameNS(C)); end;
 
+{ Takes the attribute away or adds an empty one; the second argument can say which of these. Gives whether it is there
+  now. }
 procedure ToggleAttribute(C: TCall);
 var
   E: TElement;
@@ -778,6 +835,7 @@ end;
 procedure HasAttribute_(C: TCall); begin C.ReturnFlag(TElement(C.This).AttributeIndex(C.Text(0)) >= 0); end;
 procedure HasAttributeNS(C: TCall); begin C.ReturnFlag(TElement(C.This).HasAttribute(NameNS(C))); end;
 
+{ The attribute as a node of its own. It is made when it is asked for, and stays the same afterwards. }
 procedure GetAttributeNode(C: TCall);
 var
   I: LongInt;
@@ -792,6 +850,7 @@ end;
 procedure GetAttributeNodeNS(C: TCall); begin C.Return(TElement(C.This).AttrNode(NameNS(C))); end;
 procedure SetAttributeNode(C: TCall); begin PutAttributeNode(C, TElement(C.This), TAttr(C.Obj(0))); end;
 
+{ The node lives on without an element. }
 procedure RemoveAttributeNode(C: TCall);
 var
   A: TAttr;
@@ -829,6 +888,7 @@ procedure GetData(C: TCall); begin C.ReturnText(TCharacterData(C.This).Data); en
 procedure GetDataLength(C: TCall); begin C.ReturnInt(TCharacterData(C.This).Length); end;
 procedure SetData(C: TCall); begin SetValue(TNode(C.This), C.Text(0)); end;
 
+{ Is argument 0 a place within the text? }
 function CheckOffset(C: TCall): Boolean;
 begin
   Result := C.Int(0) <= TCharacterData(C.This).Length;
@@ -844,6 +904,7 @@ begin
     Result := C.Int(1);
 end;
 
+{ Offsets count from 0 here, and in Pascal's texts from 1. }
 procedure SubstringData(C: TCall);
 begin
   if CheckOffset(C) then
@@ -873,14 +934,17 @@ begin
     TCharacterData(C.This).ReplaceData(C.Int(0), CountFrom(C), C.Text(2));
 end;
 
+{ This text together with those directly next to it. }
 procedure GetWholeText(C: TCall); begin C.ReturnText(TText(C.This).WholeText); end;
 
+{ Cuts the text at this place. The second half becomes the next sibling and is given back. }
 procedure SplitText(C: TCall);
 begin
   if CheckOffset(C) then
     C.Return(TText(C.This).SplitText(C.Int(0)));
 end;
 
+{ new Text(...) belongs to the document of the page whose constructor was called. }
 procedure NewText_(C: TCall); begin C.Return(TText.Create(DocumentOf(C.Realm), C.Text(0))); end;
 procedure NewComment(C: TCall); begin C.Return(TComment.Create(DocumentOf(C.Realm), C.Text(0))); end;
 procedure NewFragment(C: TCall); begin C.Return(TDocumentFragment.Create(DocumentOf(C.Realm))); end;
@@ -891,6 +955,8 @@ procedure GetSystemId(C: TCall); begin C.ReturnText(TDocumentType(C.This).System
 
 { --- text that becomes nodes --- }
 
+{ Reads a text as if it stood in the element Context, whose name decides what is allowed there: a row of a table is
+  dropped in a div but not in a tbody. In an XML document the text has to be correct XML. }
 function ParseFragment(C: TCall; const Text: UnicodeString; Context: TElement; RunsScripts: Boolean;
   ReadsShadowRoots: Boolean = False): TDocumentFragment;
 var
@@ -898,6 +964,7 @@ var
 begin
   Document := Context.GetDocument;
   if Context is THTMLTemplateElement then
+    { What is in a template belongs to a document without a window, so nothing of it is loaded or run. }
     Document := Document.EnsureTemplateDocument;
   Result := TDocumentFragment.Create(Document);
   if Document.IsXML and not ReadsShadowRoots then
@@ -916,6 +983,7 @@ begin
     MarkScripts(Result, RunsScripts);
 end;
 
+{ Where the children of a node go. Those of a template are in a fragment of its own. }
 function InnerTarget(Node: TNode): TContainerNode;
 begin
   if Node is THTMLTemplateElement then
@@ -924,6 +992,7 @@ begin
     Result := TContainerNode(Node);
 end;
 
+{ The text of a node: in an XML document as XML, else as HTML. }
 function Written(Node: TNode; ChildrenOnly: Boolean): UnicodeString;
 begin
   if Node.GetDocument.IsXML then
@@ -935,6 +1004,8 @@ end;
 procedure GetInnerHTML(C: TCall); begin C.ReturnText(Written(TNode(C.This), True)); end;
 procedure GetOuterHTML(C: TCall); begin C.ReturnText(Written(TNode(C.This), False)); end;
 
+{ innerHTML = text, for elements and shadow trees, and setHTMLUnsafe(text), which also makes shadow trees out of
+  templates. }
 procedure SetInnerHTML(C: TCall);
 var
   Fragment: TDocumentFragment;
@@ -950,7 +1021,7 @@ begin
     InnerTarget(TNode(C.This)).ReplaceAll(Fragment);
 end;
 
-{ what a fragment is read as if it were in, where that is not an element }
+{ The element that a fragment is read in, where the node is something else, or is html: then body is taken. }
 function ContextFor(Node: TNode): TElement;
 begin
   if (Node is TElement) and not ((Node.GetDocument.IsXML = False) and (TElement(Node).HTMLTag = THTMLTag.kHtmlTag)) then
@@ -959,6 +1030,7 @@ begin
     Result := Node.GetDocument.CreateElement(THTMLTag.kBodyTag);
 end;
 
+{ Replaces the element itself. Without a parent there is no place for the new one. }
 procedure SetOuterHTML(C: TCall);
 var
   Fragment: TDocumentFragment;
@@ -985,7 +1057,8 @@ begin
     ReplaceIn(C, Parent, Fragment, Element);
 end;
 
-{ beforebegin and so on. False if it threw }
+{ Turns 'beforebegin', 'afterbegin', 'beforeend' or 'afterend' into a parent and the child before which something goes.
+  False after it has thrown. }
 function FindPlace(C: TCall; out Parent: TContainerNode; out Next: TNode): Boolean;
 var
   E: TElement;
@@ -1016,6 +1089,7 @@ begin
   end;
 end;
 
+{ null, if the place lies outside and the element has no parent. }
 procedure InsertAdjacentElement(C: TCall);
 var
   Parent: TContainerNode;
@@ -1056,6 +1130,8 @@ begin
     InsertChecked(C, Parent, Fragment, Next);
 end;
 
+{ Reads a text as if it stood where a range begins. Its scripts run once they are in the page, unlike those of
+  innerHTML. }
 procedure CreateContextualFragment(C: TCall);
 var
   Node: TNode;
@@ -1068,6 +1144,7 @@ begin
   C.Return(ParseFragment(C, TextOf(C.Args[0]^), ContextFor(Node), True));
 end;
 
+{ Like innerHTML, but can write shadow trees as well, as templates. }
 procedure GetHTML(C: TCall);
 var
   Inclusion: TShadowRootInclusion;
@@ -1085,6 +1162,7 @@ end;
 
 { --- shadow trees --- }
 
+{ null for a closed one: only the script that made it has it. }
 procedure GetShadowRoot(C: TCall);
 var
   Root: TShadowRoot;
@@ -1095,6 +1173,7 @@ begin
   C.Return(Root);
 end;
 
+{ The elements that the standard names, and custom ones unless their class forbids it. }
 function WhyNoShadow(E: TElement): UnicodeString;
 var
   D: TCustomElementDefinition;
@@ -1114,6 +1193,8 @@ begin
   Result := '';
 end;
 
+{ Makes a shadow tree with the wishes of the script. One that was in the text of the page is emptied and taken over, so
+  that a script can go on with what the server has sent. }
 procedure AttachShadow(C: TCall);
 var
   E: TElement;
@@ -1186,6 +1267,7 @@ end;
 
 procedure GetRegistry(C: TCall); begin C.Return(RegistryOfNode(TNode(C.This))); end;
 
+{ The slot that shows this node; null if that is in a closed shadow tree. }
 procedure GetAssignedSlot(C: TCall);
 var
   Slot: TSlotElement;
@@ -1196,6 +1278,7 @@ begin
   C.Return(Slot);
 end;
 
+{ What a slot shows. With flatten, slots within slots are resolved. }
 procedure ReturnAssigned(C: TCall; OnlyElements: Boolean);
 var
   Nodes: TNodes;
@@ -1213,6 +1296,8 @@ end;
 procedure AssignedNodes_(C: TCall); begin ReturnAssigned(C, False); end;
 procedure AssignedElements(C: TCall); begin ReturnAssigned(C, True); end;
 
+{ slot.assign(...): in a shadow tree with slotAssignment "manual", scripts say which node goes where. Each node is in
+  one slot at most, and the slots are filled anew afterwards. }
 procedure AssignSlot(C: TCall);
 var
   Slot, Other: TSlotElement;
@@ -1251,6 +1336,7 @@ end;
 
 { --- Document --- }
 
+{ An empty document that no window shows. Its scripts never run. }
 function NewDocument(Like: TDocument; Interface_: LongInt; const ContentType: UnicodeString): TDocument;
 begin
   Result := TDocument.Create;
@@ -1264,12 +1350,14 @@ begin
     Result.Realm := Like.Realm;
 end;
 
+{ What DOMParser does. Such a page has the address of the page that calls, but no window. }
 function ParsePage(Realm: TRealm; const Text, ContentType: UnicodeString; ReadsShadowRoots: Boolean = False):
   TDocument;
 begin
   if ContentType = 'text/html' then
   begin
     Result := NewDocument(DocumentOf(Realm), iHTMLDocument, ContentType);
+    { Until a doctype says something else. }
     Result.CompatibilityMode := kQuirksMode;
     Result.ReadsShadowRoots := ReadsShadowRoots;
     ParseHTMLInto(Text, Result, False);
@@ -1288,6 +1376,7 @@ begin
     MarkScripts(Result, False);
 end;
 
+{ Made when it is asked for, and then always the same. }
 procedure GetImplementation(C: TCall);
 var
   I: TDOMImplementation;
@@ -1310,6 +1399,7 @@ procedure GetDocumentElement(C: TCall); begin C.Return(TDocument(C.This).Documen
 procedure GetHead(C: TCall); begin C.Return(TDocument(C.This).Head); end;
 procedure GetBody(C: TCall); begin C.Return(TDocument(C.This).Body); end;
 
+{ Pages without a modern doctype are shown as in old browsers. }
 procedure GetCompatMode(C: TCall);
 begin
   if TDocument(C.This).InQuirksMode then
@@ -1318,6 +1408,7 @@ begin
     C.ReturnText('CSS1Compat');
 end;
 
+{ document.body = element, which must be a body or a frameset. }
 procedure SetBody(C: TCall);
 var
   D: TDocument;
@@ -1349,6 +1440,8 @@ end;
 
 procedure GetTitle(C: TCall); begin C.ReturnText(TDocument(C.This).Title); end;
 
+{ Writes the title into the element for it, which is made if there is none. An SVG document has another element of this
+  name. }
 procedure SetTitle(C: TCall);
 var
   D: TDocument;
@@ -1385,6 +1478,7 @@ begin
   Title.SetTextContent(C.Text(0));
 end;
 
+{ document.dir is that of the element html, and only one of the three known words. }
 procedure GetDir(C: TCall);
 var
   Root: TElement;
@@ -1408,7 +1502,7 @@ begin
     SetText(Root, THTMLAttr.kDirAttr, C.Text(0));
 end;
 
-{ is and the registry that a script says }
+{ The last argument of createElement: a text in old scripts, or an object with is and customElementRegistry. }
 procedure ReadCreationOptions(C: TCall; out IsValue: UnicodeString; out Registry: TCustomElementRegistry);
 var
   O, F: PIdlValue;
@@ -1427,6 +1521,8 @@ begin
   end;
 end;
 
+{ In a page of HTML the name is written in small letters and the element is one of HTML. If scripts have defined an
+  element of that name, its class runs now. }
 procedure CreateElement(C: TCall);
 var
   D: TDocument;
@@ -1454,6 +1550,7 @@ begin
   end;
 end;
 
+{ The name comes with a prefix, and the namespace is told. }
 procedure CreateElementNS(C: TCall);
 var
   Name: TQualifiedName;
@@ -1476,6 +1573,7 @@ procedure CreateText(C: TCall); begin C.Return(TText.Create(TDocument(C.This), C
 procedure CreateComment(C: TCall); begin C.Return(TComment.Create(TDocument(C.This), C.Text(0))); end;
 procedure CreateRange(C: TCall); begin C.Return(TRange.Create(TDocument(C.This))); end;
 
+{ Such sections exist only in XML. }
 procedure CreateCDATA(C: TCall);
 begin
   if not TDocument(C.This).IsXML then
@@ -1522,6 +1620,8 @@ begin
     C.Return(TAttr.Create(TDocument(C.This), Name, ''));
 end;
 
+{ The old way to make an event, before new Event(...). Only these names are known. The event has to be initialized with
+  initEvent before it can be sent. }
 procedure CreateEvent(C: TCall);
 const
   kNames: array[0..19] of record
@@ -1553,6 +1653,7 @@ begin
   C.Throw(TDOMExceptionCode.kNotSupportedError, 'The provided event type (''' + C.Text(0) + ''') is invalid.');
 end;
 
+{ Copies a node of another document into this one. }
 procedure ImportNode(C: TCall);
 var
   Node, Made: TNode;
@@ -1575,6 +1676,7 @@ begin
   C.Return(Made);
 end;
 
+{ Takes a node from another document and gives it to this one, without a copy. }
 procedure AdoptNode(C: TCall);
 var
   Node: TNode;
@@ -1589,6 +1691,7 @@ begin
   begin
     if (Node is TAttr) and (TAttr(Node).Element <> nil) then
       TAttr(Node).Element.RemoveAttribute(TAttr(Node).Name);
+    { The content of a template must stay with its template. }
     if not ((Node is TDocumentFragment) and (TDocumentFragment(Node).TemplateHost <> nil)) then
       TDocument(C.This).AdoptNode(Node);
     C.Return(Node);
@@ -1600,6 +1703,7 @@ begin
   C.Return(NewDocument(DocumentOf(C.Realm), iDocument, 'application/xml'));
 end;
 
+{ These tests belong to the live lists: document.links has all elements a and area with an address. }
 function IsLinkElement(List: TLiveList; Node: TNode): Boolean;
 begin
   Result := Node.IsHTMLElement and (TElement(Node).HTMLTag in [THTMLTag.kATag, THTMLTag.kAreaTag]) and
@@ -1623,6 +1727,7 @@ begin
     TElement(Node).HasAttribute(THTMLAttr.kNameAttr);
 end;
 
+{ There are no applets any more, but document.applets is still there and empty. }
 function HasNothing(List: TLiveList; Node: TNode): Boolean;
 begin
   Result := False;
@@ -1633,6 +1738,7 @@ begin
   Result := LiveListOf(TDocument(C.This), Part, Interface_, TNodeTest(Test));
 end;
 
+{ document.images, forms, scripts and embeds: all elements of one name. }
 procedure ReturnTags(C: TCall; const Tag: UnicodeString);
 var
   List: TLiveList;
@@ -1650,6 +1756,7 @@ procedure GetLinks(C: TCall); begin C.Return(DocumentList(C, 'links', iHTMLColle
 procedure GetAnchors(C: TCall); begin C.Return(DocumentList(C, 'anchors', iHTMLCollection, @IsAnchor)); end;
 procedure GetApplets(C: TCall); begin C.Return(DocumentList(C, 'applets', iHTMLCollection, @HasNothing)); end;
 
+{ getElementsByName. }
 procedure ByName(C: TCall);
 var
   List: TLiveList;
@@ -1664,6 +1771,7 @@ begin
   C.ReturnTextOrNull(TDocument(C.This).XMLEncoding, TDocument(C.This).XMLEncoding = '');
 end;
 
+{ null for a page of HTML. }
 procedure GetXMLVersion(C: TCall);
 begin
   if not TDocument(C.This).IsXML then
@@ -1695,7 +1803,7 @@ begin
     TDocument(C.This).XMLStandalone := 1 + Ord(C.Flag(0));
 end;
 
-{ of the body, as in <body bgcolor=...> }
+{ document.bgColor and the like stand for attributes of the body. }
 procedure ReturnBodyAttribute(C: TCall; Name: THTMLAttr);
 var
   Body: TElement;
@@ -1739,6 +1847,7 @@ begin
     C.Return(TDocumentType.Create(TDOMImplementation(C.This).Document, C.Text(0), C.Text(1), C.Text(2)));
 end;
 
+{ Makes an XML document with a root element. The namespace decides which type it says it has. }
 procedure CreateDocument(C: TCall);
 var
   D: TDocument;
@@ -1766,6 +1875,7 @@ begin
   C.Return(D);
 end;
 
+{ A small complete page. }
 procedure CreateHTMLDocument(C: TCall);
 var
   D: TDocument;
@@ -1786,6 +1896,7 @@ procedure NewParser(C: TCall); begin C.Return(TDOMParser.Create); end;
 procedure NewSerializer(C: TCall); begin C.Return(TXMLSerializer.Create); end;
 procedure ParseFromString(C: TCall); begin C.Return(ParsePage(C.Realm, TextOf(C.Args[0]^), C.Text(1))); end;
 
+{ Document.parseHTMLUnsafe(text): also makes shadow trees out of templates. The page has no address. }
 procedure ParseUnsafe(C: TCall);
 var
   Document: TDocument;
@@ -1798,6 +1909,7 @@ end;
 
 procedure SerializeToString(C: TCall); begin C.ReturnText(XMLOf(TNode(C.Obj(0)), False)); end;
 
+{ Says which procedure stands behind which member. }
 procedure RegisterDOMMethods;
 begin
   Getter(Node_nodeType, GetNodeType);

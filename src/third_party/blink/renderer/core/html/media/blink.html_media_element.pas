@@ -17,7 +17,8 @@ uses
   blink.text_track;
 
 type
-  { as scripts see them }
+  { How far the loading is, and how much of the file can be played. Scripts see the numbers of both, so the order is
+    fixed. }
   TNetworkState = (kEmpty, kIdle, kLoading, kNoSource);
   TReadyState = (kHaveNothing, kHaveMetadata, kHaveCurrentData, kHaveFutureData, kHaveEnoughData);
 
@@ -25,6 +26,7 @@ type
     Start, Stop: Double;
   end;
 
+  { A set of stretches of time: what has been played, what is loaded, where one can go. }
   TTimeRanges = class(TScriptWrappable)
   public
     { in their order. They do not touch }
@@ -33,6 +35,7 @@ type
     procedure Add(Start, Stop: Double);
   end;
 
+  { Why a file cannot be played. Code 4 is the only one that comes up here: the source is not supported. }
   TMediaError = class(TScriptWrappable)
   public
     Code: LongInt;
@@ -43,6 +46,9 @@ type
 
   TValueHolders = array of TValueHolder;
 
+  { The elements audio and video. Three things go on in it side by side: looking for a file (InvokeLoad and what
+    follows), the state of what is there (SetReadyState), and the clock (Position, UpdateClock). Nearly all that a
+    script gets to hear of it comes in tasks of its own. }
   THTMLMediaElement = class(TMediaHost)
   private
     FNetworkState: TNetworkState;
@@ -89,9 +95,13 @@ type
     FWaitedTracks: array of TTextTrack;
     FTracksAreReady: Boolean;
 
+    { Fires an event at this element in a task. }
     procedure Schedule(const EventType: UnicodeString);
+    { Does the event load of the page wait for this element? }
     procedure SetBlocks(Value: Boolean);
+    { The "media element load algorithm": drops everything and begins anew. }
     procedure InvokeLoad;
+    { Begins to look for a file, by the attribute src or the elements source. }
     procedure SelectResource;
     procedure PostLoadTimer;
     procedure LoadTimer;
@@ -110,11 +120,11 @@ type
     procedure SetReadyState(State: TReadyState);
     procedure LoadingEnds;
     function TextTracksAreReady: Boolean;
-    { of the player }
+    { Where the player is by the clock, to the microsecond. }
     function Position: Double;
     function IsAtEnd: Boolean;
     procedure UpdateClock;
-    { of the element }
+    { What currentTime says: it stands still as long as one script runs. }
     function OfficialPosition: Double;
     procedure SetOfficialPosition(Value: Double);
     procedure Seek(Time: Double);
@@ -170,6 +180,7 @@ type
     property IsSeeking: Boolean read FIsSeeking;
   end;
 
+{ Tells the parser which class these elements are of, sets the hooks and says what stands behind the members. }
 procedure RegisterMediaElements;
 
 implementation
@@ -209,6 +220,8 @@ type
     { a quarter of a second is over }
     kQuarter);
 
+  { Something that happens to the element later. Run_ is the value of a counter at the time when it was posted. If the
+    counter has moved on since, the step belongs to a file or a clock that is no longer there. }
   TStepTask = class(TTask)
   public
     Element: THTMLMediaElement;
@@ -230,6 +243,7 @@ begin
   Result := iTimeRanges;
 end;
 
+{ Adds a stretch and joins it with all those that it touches or overlaps. }
 procedure TTimeRanges.Add(Start, Stop: Double);
 var
   First, Last: LongInt;
@@ -271,6 +285,7 @@ begin
   Visitor.Trace(Target);
 end;
 
+{ Is the page of the element still shown? }
 function IsLive(Element: THTMLMediaElement): Boolean;
 var
   W: TDOMWindow;
@@ -279,6 +294,7 @@ begin
   Result := (W <> nil) and W.IsShown;
 end;
 
+{ Events of an element are dropped once another file is loaded. Cues only hear something as long as their track is on. }
 procedure TMediaTask.Run;
 begin
   if (Element.FEventRun <> Run_) or not IsLive(Element) then
@@ -295,6 +311,7 @@ begin
   Visitor.Trace(Element);
 end;
 
+{ Does what is due. }
 procedure TStepTask.Run;
 begin
   if not IsLive(Element) then
@@ -316,6 +333,7 @@ begin
     TMediaStep.kQuarter:
       if (Run_ = Element.FTimerRun) and Element.FIsPlaying then
       begin
+        { The address said #t=10,20: at 20 seconds it stops, but only the first time. }
         if not IsNan(Element.FFragmentEnd) and (Element.CurrentTime >= Element.FFragmentEnd)
           and (Element.FRate >= 0) then
         begin
@@ -325,6 +343,7 @@ begin
         end;
         if not Element.FIsSeeking then
           Element.ScheduleTimeUpdate(True);
+        { As long as it plays there is an event timeupdate four times in a second. }
         if Element.FIsPlaying and (Run_ = Element.FTimerRun) then
           PostTask(Self, kQuarterOfASecond);
       end;
@@ -347,6 +366,7 @@ begin
   end;
 end;
 
+{ Run is the present value of the counter that this kind of step goes by. }
 procedure PostStep(Element: THTMLMediaElement; Step: TMediaStep; Run: LongInt; Delay: Double = 0);
 var
   Task: TStepTask;
@@ -360,6 +380,7 @@ end;
 
 { --- the element --- }
 
+{ NaN stands for "not known" throughout. }
 constructor THTMLMediaElement.Create(const Name: TQualifiedName; ADocument: TDocument);
 begin
   inherited Create(Name, ADocument);
@@ -402,6 +423,7 @@ begin
   Result := HTMLTag = kVideoTag;
 end;
 
+{ A copy of an element that the page has made silent is silent, too. }
 procedure THTMLMediaElement.CopyStateTo(Copy: TNode);
 begin
   inherited CopyStateTo(Copy);
@@ -409,6 +431,7 @@ begin
     THTMLMediaElement(Copy).FIsMuted := True;
 end;
 
+{ Target: another one than the element itself, for example a source or a cue. }
 procedure THTMLMediaElement.ScheduleEvent(const EventType: UnicodeString; Target: TEventTarget);
 var
   Task: TMediaTask;
@@ -428,6 +451,7 @@ begin
   ScheduleEvent(EventType);
 end;
 
+{ Remembers the window, since the element can move to another page before it lets go. }
 procedure THTMLMediaElement.SetBlocks(Value: Boolean);
 begin
   if Value = (FBlocked <> nil) then
@@ -447,6 +471,7 @@ end;
 
 { --- finding a file --- }
 
+{ A new src loads anew at once. Taking src away changes nothing, as the standard wants it. }
 procedure THTMLMediaElement.AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean);
 begin
   inherited AttributeChanged(Name, Value, IsNull);
@@ -474,6 +499,7 @@ begin
       LazyBegins;
 end;
 
+{ The parser has read everything in the element, so all its text tracks are known now. }
 procedure THTMLMediaElement.FinishParsingChildren;
 begin
   inherited FinishParsingChildren;
@@ -483,6 +509,7 @@ begin
     SetReadyState(FReadyState);
 end;
 
+{ An element also loads and plays outside of a page. In a page it does so at the latest. }
 procedure THTMLMediaElement.InsertedInto(InsertionPoint: TContainerNode);
 begin
   inherited InsertedInto(InsertionPoint);
@@ -497,6 +524,7 @@ begin
   end;
 end;
 
+{ Taken out of the page it stops, but only if it is not back when the next task runs. }
 procedure THTMLMediaElement.RemovedFrom(InsertionPoint: TContainerNode);
 begin
   inherited RemovedFrom(InsertionPoint);
@@ -513,6 +541,7 @@ begin
     PauseBecause(' because the media was removed from the document');
 end;
 
+{ The load event that waits for it is now that of the other page. }
 procedure THTMLMediaElement.DidMoveToNewDocument(OldDocument: TDocument);
 begin
   inherited DidMoveToNewDocument(OldDocument);
@@ -523,6 +552,7 @@ begin
   end;
 end;
 
+{ The steps are in the order of the standard, because the events that they fire can be told apart by it. }
 procedure THTMLMediaElement.InvokeLoad;
 var
   OldPosition: Double;
@@ -537,6 +567,7 @@ begin
   FIsWaitingForSource := True;
   FIsFromSource := False;
   FCurrentSource := nil;
+  { Promises of play() that are due are settled now and not in a task. }
   ResolvePromises;
   RejectPromises;
   { events that were to come do not come any more }
@@ -546,6 +577,7 @@ begin
   ClearPlayer;
   if FNetworkState <> TNetworkState.kEmpty then
   begin
+    { There was a file, or the search for one: all state goes back to the beginning. }
     Schedule('emptied');
     FNetworkState := TNetworkState.kEmpty;
     FReadyState := TReadyState.kHaveNothing;
@@ -571,6 +603,7 @@ begin
   SelectResource;
 end;
 
+{ The search itself goes on in a task, so that a script can still add sources after it has made the element. }
 procedure THTMLMediaElement.SelectResource;
 begin
   FNetworkState := TNetworkState.kNoSource;
@@ -584,6 +617,7 @@ begin
   PostLoadTimer;
 end;
 
+{ One task for both things that may be due: a new file and the text tracks. }
 procedure THTMLMediaElement.PostLoadTimer;
 begin
   if FIsLoadPosted then
@@ -615,6 +649,8 @@ begin
       LoadInternal;
 end;
 
+{ Notes those text tracks that are on and not loaded yet. The film does not count as ready before they are, or its first
+  subtitles would be missing. }
 procedure THTMLMediaElement.NoteTracks;
 var
   Track, Other: TTextTrack;
@@ -644,6 +680,8 @@ begin
   Result := (Node is TElement) and (TElement(Node).HTMLTag = kSourceTag);
 end;
 
+{ Decides where the file comes from: from src, or from the first element source. With neither the element waits for one.
+  }
 procedure THTMLMediaElement.LoadInternal;
 var
   Node: TNode;
@@ -668,6 +706,7 @@ begin
     FNextNode := Node;
     FCurrentSource := nil;
   end;
+  { With loading=lazy nothing happens until the element comes near to what is seen. }
   if not FWasLazy and EqualIgnoringAsciiCase(GetAttribute(kLoadingAttr).Text, 'lazy') and (WindowOf(Self) <> nil) then
   begin
     FIsLazy := True;
@@ -698,6 +737,7 @@ begin
     LoadResource(Url, False);
 end;
 
+{ Now it is near, or the attribute has gone. }
 procedure THTMLMediaElement.LazyBegins;
 begin
   if not FIsLazy then
@@ -708,6 +748,7 @@ begin
   PostLoadTimer;
 end;
 
+{ Can a file of this type be played? Asked for the attribute type of a source and by canPlayType. }
 function SupportOfType(const Text: UnicodeString): TMediaSupport;
 var
   Raw, Codecs: RawByteString;
@@ -717,7 +758,8 @@ begin
   Result := MediaSupportOf(MimeTypeOf(Raw), Codecs <> '', Codecs);
 end;
 
-{ the next <source> that could be played. Each before it gets an error }
+{ The next element source that could be played, by its address, its type and its media query. Each one that cannot gets
+  an event error. }
 function THTMLMediaElement.FindNextSource(out Url: TGURL): Boolean;
 var
   Node: TNode;
@@ -736,6 +778,7 @@ begin
       Kind := TElement(Node).GetAttribute(kTypeAttr).Text;
       if Text <> '' then
         Url := CompleteUrl(GetDocument, Text);
+      { An address data: says its type itself. }
       if (Text <> '') and Url.IsValid and (Kind = '') and Url.SchemeIs('data') then
       begin
         Kind := UnicodeString(Url.Spec);
@@ -759,6 +802,7 @@ begin
   Result := False;
 end;
 
+{ After a source that did not work, or as the first one. }
 procedure THTMLMediaElement.LoadNextSource;
 var
   Url: TGURL;
@@ -774,6 +818,7 @@ begin
   LoadResource(Url, True);
 end;
 
+{ All sources are used up. The page may still add another one, which SourceAdded takes up. }
 procedure THTMLMediaElement.WaitForSource;
 begin
   FIsFromSource := False;
@@ -783,6 +828,7 @@ begin
   SetBlocks(False);
 end;
 
+{ An element source has come into this one. }
 procedure THTMLMediaElement.SourceAdded(Source: TElement);
 begin
   if HasAttribute(kSrcAttr) then
@@ -809,6 +855,7 @@ begin
   PostLoadTimer;
 end;
 
+{ Taking away the source that plays does not stop it. }
 procedure THTMLMediaElement.SourceRemoved(Source: TElement);
 begin
   if HasAttribute(kSrcAttr) then
@@ -823,7 +870,7 @@ begin
     FCurrentSource := nil;
 end;
 
-{ HasType: its <source> says what it is }
+{ Loads a file, unless preload=none says to wait until somebody plays it. HasType: its source says what it is. }
 procedure THTMLMediaElement.LoadResource(const Url: TGURL; HasType: Boolean);
 begin
   if WindowOf(Self) = nil then
@@ -843,12 +890,15 @@ begin
     StartPlayer;
 end;
 
+{ An element that waits for the person must not hold up the page. }
 procedure THTMLMediaElement.DeferredTimer;
 begin
   if FIsDeferred then
     SetBlocks(False);
 end;
 
+{ Fetches the whole file and reads its size and its length. The answer is there at once, but the element is told after
+  as much time as the server would have taken. }
 procedure THTMLMediaElement.StartPlayer;
 var
   Answer: TFetched;
@@ -863,6 +913,7 @@ begin
   end;
   Before := SumOfDelays;
   Step := TMediaStep.kFailed;
+  { A file of another origin may be played, but the page must not find out from an error what is in it. }
   FIsOpaque := False;
   if Fetch(RequestOf(Self, FCurrentSrc), Answer) then
   begin
@@ -876,6 +927,7 @@ begin
   PostStep(Self, Step, FLoadRun, SumOfDelays - Before);
 end;
 
+{ Forgets the file. Counting up makes the steps that are on their way count no more. }
 procedure THTMLMediaElement.ClearPlayer;
 begin
   FHasPlayer := False;
@@ -888,6 +940,7 @@ begin
   FIsPlaying := False;
 end;
 
+{ A source did not work: go on with the next one. An attribute src has no second chance. }
 procedure THTMLMediaElement.LoadingFailed(const Message: UnicodeString);
 begin
   if (FReadyState < TReadyState.kHaveMetadata) and FIsFromSource then
@@ -906,6 +959,7 @@ begin
   NoneSupported(Message);
 end;
 
+{ Nothing can be played: the event error, and all promises of play() are rejected. }
 procedure THTMLMediaElement.NoneSupported(const Message: UnicodeString);
 begin
   FIsWaitingForSource := True;
@@ -921,6 +975,7 @@ begin
   SetBlocks(False);
 end;
 
+{ The file is there and has been read, or it could not be. }
 procedure THTMLMediaElement.Arrived(HasFailed: Boolean);
 begin
   if HasFailed then
@@ -933,6 +988,7 @@ begin
   PostStep(Self, TMediaStep.kReady, FLoadRun);
 end;
 
+{ All of the file is there. The event suspend says that no more is fetched for now. }
 procedure THTMLMediaElement.LoadingEnds;
 begin
   if FNetworkState <> TNetworkState.kLoading then
@@ -943,6 +999,7 @@ begin
   FNetworkState := TNetworkState.kIdle;
 end;
 
+{ Those that failed to load count as ready. }
 function THTMLMediaElement.TextTracksAreReady: Boolean;
 var
   Track: TTextTrack;
@@ -953,8 +1010,7 @@ begin
   Result := GetFlag(kIsFinishedParsingChildrenFlag);
 end;
 
-{ the times that an address has behind #t= }
-{ with the characters that %.. stands for }
+{ The text with the characters that %.. stands for. }
 function Decoded(const Text: UnicodeString): UnicodeString;
 var
   Plain: RawByteString;
@@ -965,6 +1021,8 @@ begin
   Result := Output.ToString;
 end;
 
+{ The part of a file that an address means, as in film.webm#t=10,20. NaN where nothing is said. Times are seconds or
+  have the form hours:minutes:seconds. If t is there more than once, the last one counts. }
 procedure TimesOfFragment(const Url: TGURL; out Start, Stop: Double);
 var
   Text, Part: UnicodeString;
@@ -1038,6 +1096,8 @@ begin
   end;
 end;
 
+{ The state of the file has changed. This fires all the events that go with it, and it is the longest part of the
+  standard about media: "ready states". }
 procedure THTMLMediaElement.SetReadyState(State: TReadyState);
 var
   WasPlaying, AreReady, HasJumped: Boolean;
@@ -1050,6 +1110,7 @@ begin
   if (State = Old) and (FTracksAreReady = AreReady) then
     Exit;
   FTracksAreReady := AreReady;
+  { Without its text tracks a film gets no further than its first picture. }
   if not AreReady and (State > TReadyState.kHaveMetadata) then
     FReadyState := TReadyState.kHaveCurrentData
   else
@@ -1069,6 +1130,8 @@ begin
     ScheduleTimeUpdate(False);
     Schedule('waiting');
   end;
+  { Length and size are known for the first time. If a script has set currentTime before, or the address has a time, it
+    goes there now. }
   if (FReadyState >= TReadyState.kHaveMetadata) and (Old < TReadyState.kHaveMetadata) then
   begin
     TimesOfFragment(FCurrentSrc, First, FFragmentEnd);
@@ -1094,6 +1157,7 @@ begin
     if IsVideo then
       Inc(DOMVersion);
   end;
+  { The first picture is there. The page need not wait any longer. }
   if (FReadyState >= TReadyState.kHaveCurrentData) and (Old < TReadyState.kHaveCurrentData)
     and not FHasFiredLoadedData then
   begin
@@ -1103,6 +1167,7 @@ begin
     SetBlocks(False);
     PostStep(Self, TMediaStep.kAllLoaded, FLoadRun);
   end;
+  { It can play to the end. With the attribute autoplay it begins, if no script has stopped it before. }
   if (FReadyState = TReadyState.kHaveEnoughData) and (Old < TReadyState.kHaveEnoughData) and AreReady then
   begin
     if Old <= TReadyState.kHaveCurrentData then
@@ -1127,6 +1192,7 @@ end;
 
 { --- the clock --- }
 
+{ Nothing runs in the background: the place is worked out from the time since the clock was started. }
 function THTMLMediaElement.Position: Double;
 begin
   Result := FPosition;
@@ -1139,7 +1205,7 @@ begin
   Result := FHasPlayer and not FIsSeeking and (Position >= FInfo.Duration);
 end;
 
-{ after anything that lets it run, stand or run faster }
+{ Called after anything that lets the clock run, stand or go at another speed. }
 procedure THTMLMediaElement.UpdateClock;
 var
   WasRunning: Boolean;
@@ -1181,6 +1247,7 @@ begin
   FOfficialTask := CountOfTasks;
 end;
 
+{ While it is going to another place, that place is told already. }
 function THTMLMediaElement.CurrentTime: Double;
 begin
   if FDefaultStart <> 0 then
@@ -1202,6 +1269,8 @@ begin
   Result := FHasPlayer and (FReadyState >= TReadyState.kHaveMetadata);
 end;
 
+{ Goes to another time, which is held within the length of the file. The player is there at once, but the end of it is
+  told in a later task, as in a real one. }
 procedure THTMLMediaElement.Seek(Time: Double);
 var
   Now_: Double;
@@ -1215,6 +1284,7 @@ begin
     Time := FDuration;
   if Time < 0 then
     Time := 0;
+  { What has been played until now is noted before the place changes. }
   if FIsPlaying and (FLastSeekTime < Now_) then
     FPlayed.Add(FLastSeekTime, Now_);
   FIsSeeking := True;
@@ -1228,6 +1298,7 @@ begin
   PostStep(Self, TMediaStep.kSought, FLoadRun);
 end;
 
+{ It has arrived. Cues that begin or end here are told first. }
 procedure THTMLMediaElement.FinishSeek;
 begin
   FIsSeeking := False;
@@ -1237,6 +1308,7 @@ begin
   Schedule('seeked');
 end;
 
+{ Is it at the end? With loop there is no end, unless IgnoresLoop asks for the bare fact. }
 function THTMLMediaElement.EndedPlayback(IgnoresLoop: Boolean): Boolean;
 begin
   if IsNan(FDuration) or IsInfinite(FDuration) or (FReadyState < TReadyState.kHaveMetadata) then
@@ -1249,11 +1321,13 @@ begin
   Result := EndedPlayback(False) and (FRate >= 0);
 end;
 
+{ Would it play if it had enough of the file? }
 function THTMLMediaElement.IsPotentiallyPlaying: Boolean;
 begin
   Result := (FReadyState >= TReadyState.kHaveMetadata) and not FIsPaused and not EndedPlayback(False);
 end;
 
+{ Starts or stops the player, whatever the state of the element asks for. }
 procedure THTMLMediaElement.UpdatePlayState;
 var
   Shall: Boolean;
@@ -1287,12 +1361,14 @@ begin
   end;
 end;
 
+{ Begins the round of four events timeupdate in a second anew. }
 procedure THTMLMediaElement.PostTimeUpdates;
 begin
   Inc(FTimerRun);
   PostStep(Self, TMediaStep.kQuarter, FTimerRun, kQuarterOfASecond);
 end;
 
+{ IsPeriodic: it is one of those rounds, which say nothing if the time has not moved. }
 procedure THTMLMediaElement.ScheduleTimeUpdate(IsPeriodic: Boolean);
 var
   Time: Double;
@@ -1309,6 +1385,7 @@ begin
     PostTimeUpdates;
 end;
 
+{ It has got to its end: begin again with loop, or stop. }
 procedure THTMLMediaElement.TimeChanged;
 begin
   if EndedPlayback(True) then
@@ -1331,6 +1408,7 @@ end;
 
 { --- to play and to stop --- }
 
+{ False if it cannot be played at all; its error says why. }
 function THTMLMediaElement.Play: Boolean;
 begin
   if (FError <> nil) and (FError.Code = 4) then
@@ -1339,6 +1417,7 @@ begin
   Result := True;
 end;
 
+{ Playing at the end begins from the start. If the file is not there yet, this also makes the element load it. }
 procedure THTMLMediaElement.PlayInternal;
 begin
   if FNetworkState = TNetworkState.kEmpty then
@@ -1372,6 +1451,7 @@ begin
   PauseBecause(' by a call to pause()');
 end;
 
+{ Reason ends up in the message with which the promises of play() are rejected. }
 procedure THTMLMediaElement.PauseBecause(const Reason: UnicodeString);
 begin
   if FNetworkState = TNetworkState.kEmpty then
@@ -1391,12 +1471,14 @@ begin
   UpdatePlayState;
 end;
 
+{ It plays now, so all that play() has promised is fulfilled. }
 procedure THTMLMediaElement.NotifyPlaying;
 begin
   Schedule('playing');
   ScheduleResolve;
 end;
 
+{ Promises are settled in a task, together with the event that goes with them. }
 procedure THTMLMediaElement.ScheduleResolve;
 var
   I: LongInt;
@@ -1441,6 +1523,7 @@ begin
   RejectAll(FRejecting, FIsNotSupported, FRejectReason);
 end;
 
+{ The link in the message is the one that Chromium has. }
 procedure THTMLMediaElement.RejectAll(var Promises: TValueHolders; IsNotSupported: Boolean;
   const Reason: UnicodeString);
 var
@@ -1468,6 +1551,7 @@ end;
 
 { --- text tracks --- }
 
+{ Somebody has turned a text track on or off; now it may have to be loaded. }
 procedure THTMLMediaElement.TrackModeChanged(Track: TTextTrack);
 begin
   if Track.TrackElement <> nil then
@@ -1478,6 +1562,7 @@ begin
   TextTracks.PostChange;
 end;
 
+{ A track that the film was waiting for has been loaded, or has failed. }
 procedure THTMLMediaElement.TrackStateChanged(Track: TTextTrack);
 var
   Other: TTextTrack;
@@ -1492,6 +1577,7 @@ begin
     end;
 end;
 
+{ An element track has come into a film. This and the next two are hooks of the units of those elements. }
 procedure TrackAdded(Media: TMediaHost; Element: THTMLTrackElement);
 begin
   Media.TextTracks.Append(Element.Track);
@@ -1526,6 +1612,7 @@ end;
 
 { --- for styles and layout --- }
 
+{ For :paused, :playing, :muted and the like in style sheets. }
 function MatchesState(Element: TElement; Pseudo: TPseudoType): Boolean;
 var
   M: THTMLMediaElement;
@@ -1545,6 +1632,7 @@ begin
   end;
 end;
 
+{ What the layout of the controls wants to know. }
 function InfoForControls(Element: TElement; out Info: TMediaInfo): Boolean;
 var
   M: THTMLMediaElement;
@@ -1565,6 +1653,7 @@ begin
     Info.State := TMediaState.kNotLoaded;
 end;
 
+{ A film has the size of its pictures if the page says nothing. }
 function SizeForLayout(Element: TElement; out Width, Height: LongInt): Boolean;
 begin
   Result := (Element is THTMLMediaElement) and THTMLMediaElement(Element).HasMetadata
@@ -1584,6 +1673,7 @@ end;
 
 procedure GetError(C: TCall); begin C.Return(This(C).FError); end;
 
+{ The address of what is loaded, even if src has changed since. }
 procedure GetCurrentSrc(C: TCall);
 begin
   if This(C).FCurrentSrc.IsEmpty then
@@ -1595,6 +1685,7 @@ end;
 procedure GetNetworkState(C: TCall); begin C.ReturnInt(Ord(This(C).FNetworkState)); end;
 procedure GetReadyState(C: TCall); begin C.ReturnInt(Ord(This(C).FReadyState)); end;
 
+{ Without the attribute it is metadata, with an empty one auto. }
 procedure GetPreload(C: TCall);
 var
   Text: UnicodeString;
@@ -1610,12 +1701,14 @@ end;
 
 procedure PutPreload(C: TCall); begin SetText(This(C), kPreloadAttr, C.Text(0)); end;
 
+{ load() throws away what is there and begins anew, also with preload=none. }
 procedure Load(C: TCall);
 begin
   This(C).FIgnoresPreloadNone := True;
   This(C).InvokeLoad;
 end;
 
+{ Browsers never say more than probably. }
 procedure CanPlay(C: TCall);
 begin
   case SupportOfType(C.Text(0)) of
@@ -1625,6 +1718,7 @@ begin
   end;
 end;
 
+{ buffered and seekable: all of the file, since it is there as a whole. }
 procedure GetRanges(C: TCall);
 var
   R: TTimeRanges;
@@ -1635,6 +1729,7 @@ begin
   C.Return(R);
 end;
 
+{ Includes what is playing at this moment. The script gets a copy. }
 procedure GetPlayed(C: TCall);
 var
   R: TTimeRanges;
@@ -1653,6 +1748,7 @@ end;
 procedure GetSeeking(C: TCall); begin C.ReturnFlag(This(C).FIsSeeking); end;
 procedure GetCurrentTime(C: TCall); begin C.ReturnNumber(This(C).CurrentTime); end;
 
+{ Without a file the time is kept until there is one. }
 procedure PutCurrentTime(C: TCall);
 begin
   if This(C).FReadyState = TReadyState.kHaveNothing then
@@ -1667,6 +1763,7 @@ procedure GetEnded(C: TCall); begin C.ReturnFlag(This(C).HasEnded); end;
 procedure GetDefaultRate(C: TCall); begin C.ReturnNumber(This(C).FDefaultRate); end;
 procedure GetRate(C: TCall); begin C.ReturnNumber(This(C).FRate); end;
 
+{ Chromium plays from a sixteenth of the speed to sixteen times of it. }
 function IsPossibleRate(Rate: Double): Boolean;
 begin
   Result := (Rate = 0) or (Rate >= kLeastRate) and (Rate <= kMostRate);
@@ -1680,6 +1777,7 @@ begin
   This(C).Schedule('ratechange');
 end;
 
+{ The place is taken over at the old speed before the new one begins. }
 procedure PutRate(C: TCall);
 var
   M: THTMLMediaElement;
@@ -1703,6 +1801,7 @@ begin
     M.Timeline.RateChanged;
 end;
 
+{ play() gives a promise, which is fulfilled when it really plays. }
 procedure PlayMedia(C: TCall);
 var
   M: THTMLMediaElement;
@@ -1725,6 +1824,7 @@ procedure PauseMedia(C: TCall); begin This(C).Pause; end;
 procedure GetPitch(C: TCall); begin C.ReturnFlag(This(C).FKeepsPitch); end;
 procedure PutPitch(C: TCall); begin This(C).FKeepsPitch := C.Flag(0); end;
 
+{ The words that controlsList.supports says yes to. }
 function IsKnownControl(const Token: UnicodeString): Boolean;
 begin
   Result := (Token = 'nodownload') or (Token = 'nofullscreen') or (Token = 'noplaybackrate')
@@ -1770,6 +1870,7 @@ end;
 
 procedure GetTextTracks(C: TCall); begin C.Return(This(C).TextTracks); end;
 
+{ A track that a script fills with cues. It has nothing to load. }
 procedure AddTextTrack(C: TCall);
 var
   Track: TTextTrack;
@@ -1781,11 +1882,13 @@ begin
   C.Return(Track);
 end;
 
+{ For members that are always null here, as nothing is encrypted. }
 procedure GetNothing(C: TCall); begin C.ReturnNull; end;
 procedure GetZero(C: TCall); begin C.ReturnInt(0); end;
 procedure GetEmptyText(C: TCall); begin C.ReturnText(''); end;
 procedure PutObject(C: TCall); begin This(C).InvokeLoad; end;
 
+{ 0 as long as nothing is known. }
 procedure GetVideoSize(C: TCall);
 begin
   if This(C).FReadyState = TReadyState.kHaveNothing then
@@ -1796,6 +1899,7 @@ begin
     C.ReturnInt(This(C).FInfo.Height);
 end;
 
+{ new Audio(address), which loads at once. }
 procedure NewAudio(C: TCall);
 var
   E: TElement;
@@ -1811,6 +1915,7 @@ procedure GetCode(C: TCall); begin C.ReturnInt(TMediaError(C.This).Code); end;
 procedure GetMessage(C: TCall); begin C.ReturnText(TMediaError(C.This).Message); end;
 procedure GetRangeCount(C: TCall); begin C.ReturnInt(Length(TTimeRanges(C.This).Items)); end;
 
+{ start(i) and end(i). }
 procedure GetRangeTime(C: TCall);
 begin
   if C.Int(0) >= Length(TTimeRanges(C.This).Items) then
