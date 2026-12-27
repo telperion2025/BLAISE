@@ -94,7 +94,7 @@ function FindTables(const Folder, Name, Path: RawByteString): TResources;
 
 type
   { what a service needs to know about a language }
-  TLocaleData = (kAny, kCalendar, kNumbers, kLists, kOrder);
+  TLocaleData = (kAny, kCalendar, kNumbers, kLists, kOrder, kPlurals);
 
 { whether there are data for the language with this tag, which has no extensions }
 function IsAvailableLocale(const Tag: RawByteString; Kind: TLocaleData): Boolean;
@@ -1667,8 +1667,8 @@ end;
 
 function IsAvailableLocale(const Tag: RawByteString; Kind: TLocaleData): Boolean;
 const
-  kFolders: array[TLocaleData] of RawByteString = ('', '', '', '', 'coll');
-  kKeys: array[TLocaleData] of RawByteString = ('', 'calendar', 'NumberElements', 'listPattern', '');
+  kFolders: array[TLocaleData] of RawByteString = ('', '', '', '', 'coll', '');
+  kKeys: array[TLocaleData] of RawByteString = ('', 'calendar', 'NumberElements', 'listPattern', '', '');
 var
   L, Installed: TLocale;
   List: TResource;
@@ -1677,7 +1677,7 @@ var
 
   function IsGood(const M: TLocale): Boolean;
   begin
-    Result := (Kind = TLocaleData.kAny) or HasData(M, kFolders[Kind], kKeys[Kind]);
+    Result := (Kind in [TLocaleData.kAny, TLocaleData.kPlurals]) or HasData(M, kFolders[Kind], kKeys[Kind]);
     { Norwegian Bokmal is written down as Norwegian }
     if not Result and (M.Language = 'nb') and (M.Script + M.Region = '') then
     begin
@@ -1691,8 +1691,12 @@ begin
   Result := False;
   if not ParseLocale(Tag, L) or L.HasExtensions or (L.Variants <> nil) then
     Exit;
-  List := RootOf(OpenBundle('', 'res_index')).Get('InstalledLocales');
   Name := L.DataName;
+  { the languages whose plurals have rules, which hardly ever name a country }
+  if Kind = TLocaleData.kPlurals then
+    Exit(RootOf(OpenBundle('', 'plurals')).Get('locales').Get(Name).Exists);
+  { there is a list for each folder }
+  List := RootOf(OpenBundle(kFolders[Kind], 'res_index')).Get('InstalledLocales');
   if List.Get(Name).Exists then
     if IsGood(L) then
       Exit(True);

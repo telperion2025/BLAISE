@@ -91,6 +91,7 @@ Chromium has parts of its own from others. These come from [ICU](https://icu.uni
 | `src/third_party/icu/icu.listformatter.pas` | `source/i18n/listformatter.cpp`, `formattedval_sbimpl.cpp` |
 | `src/third_party/icu/icu.reldatefmt.pas` | `source/i18n/reldatefmt.cpp` |
 | `src/third_party/icu/icu.locdspnm.pas` | `source/common/locdspnm.cpp`, `locresdata.cpp` |
+| `src/third_party/icu/icu.collation.pas` | `source/i18n/collation.h`, `collationdata.*`, `collationdatareader.*`, `collationiterator.*`, `collationcompare.*`, `collationsettings.*`, `collationfcd.*`, `rulebasedcollator.cpp`, `ucol_res.cpp`; `source/common/ucharstrie.*`, `utrie2.*` |
 | `src/third_party/icu/icu.calendar_fields.pas` | `source/i18n/calendar.cpp`, `gregocal.cpp`, `chnsecal.cpp`, `erarules.cpp` and the other calendars |
 | `src/third_party/icu/icu.uts46.pas` | `source/common/uts46.cpp` |
 | `src/third_party/icu/icu.uchar.pas`, `icu.normalizer2.pas`, `icu.uniset.pas` | Written for BLAISE, to answer as `uchar.h`, `normalizer2.h` and `uniset.h` do |
@@ -663,6 +664,7 @@ V8 is in Chromium's folder `v8`, under its own BSD licence: `licences/v8.txt`. T
 | `objects/v8.elements_kind.pas` | `objects/elements-kind.*` |
 | `objects/v8.feedback_vector.pas` | the kinds of slots of `objects/feedback-vector.*` |
 | `objects/v8.js_array_buffer.pas` | `objects/js-array-buffer.*`, `backing-store.*` and the typed parts of `elements.cc` |
+| `objects/v8.js_collator.pas` | `objects/js-collator.*` and StringLocaleCompare of `objects/intl-objects.cc` |
 | `objects/v8.intl_objects.pas` | `objects/intl-objects.*` |
 | `objects/v8.js_locale.pas` | `objects/js-locale.*` |
 | `objects/v8.js_modules.pas` | `objects/module.*` |

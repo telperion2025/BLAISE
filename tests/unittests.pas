@@ -24,7 +24,8 @@ uses
   origin_unittest, outline_painter_unittest, page_fonts_unittest, page_scripts_unittest,
   paint_artifact_compositor_unittest, parsing_unittest, pending_layer_unittest, pickle_unittest, platform_unittest,
   pr_time_unittest, rand_util_unittest, rect_unittest, run_loop_unittest, run_segmenter_unittest,
-  safe_numerics_unittest, scanner_unittest, scheme_host_port_unittest, scoped_refptr_unittest, scripts_unittest, scrolled_boxes_unittest,
+  safe_numerics_unittest, scanner_unittest, scheme_host_port_unittest, scoped_refptr_unittest, scripts_unittest,
+  scrolled_boxes_unittest,
   selector_checker_unittest, shape_result_unittest, shaping_line_breaker_unittest, skia_aaclip_unittest,
   skia_path_unittest, skia_region_unittest, skia_shapes_unittest, skrifa_bitmap_unittest, skrifa_cff_unittest,
   skrifa_unittest, span_reader_unittest, span_writer_unittest, string_number_conversions_unittest,
@@ -33,7 +34,8 @@ uses
   table_layout_utils_unittest, text_break_iterator_unittest, text_resource_decoder_unittest, time_unittest,
   time_zone_unittest, timer_unittest, token_unittest, unguessable_token_unittest, url_canon_icu_unittest,
   url_canon_unittest, url_parse_unittest, url_util_unittest, utf_string_conversions_unittest, utils_unittest,
-  v8.source_text_module_unittest, v8_numbers_unittest, weak_ptr_unittest, wtf_unittest, xml_document_parser_unittest;
+  v8.intl_unittest, v8.source_text_module_unittest, v8_numbers_unittest, weak_ptr_unittest, wtf_unittest,
+  xml_document_parser_unittest;
 
 begin
   platform_unittest.RegisterTests;
@@ -163,6 +165,7 @@ begin
   scheme_host_port_unittest.RegisterTests;
   origin_unittest.RegisterTests;
   gurl_unittest.RegisterTests;
+  v8.intl_unittest.RegisterTests;
   v8.source_text_module_unittest.RegisterTests;
   v8_numbers_unittest.RegisterTests;
   weak_ptr_unittest.RegisterTests;

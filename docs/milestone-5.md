@@ -11,7 +11,7 @@ Pages, pictures and scripts come over the network: HTTP and TLS, cookies, and a 
 | HTTP/1.1 and HTTP/2, with gzip, brotli and zstd | done |
 | Cookies with public suffixes, and a cache | done; 757 of 799 web platform tests for cookies pass |
 | Loading without holding up the page | done, but for modules, imported style sheets and media, which are waited for |
-| What real sites need besides | text encoders, random numbers, hashes, streams and compression are there; `Intl` is to come |
+| What real sites need besides | text encoders, random numbers, hashes, streams, compression and `Intl` are there |
 | WebSockets | to come |
 
 ## Secrets
@@ -107,6 +107,8 @@ Numbers were compared with Chromium in 62,500 cases with many languages and opti
 Dates are written in the 18 calendars and with the 60 or so numbering systems of ICU, alone, in parts and as ranges. `toLocaleString` of dates, numbers, arrays and `Temporal` goes the same way. 21,900 cases were compared with Chromium, chosen at random from languages, calendars, options and points in time, and all are the same. One thing was left out of the comparison: the letters that Hebrew uses as numbers are written without a mistake that Chromium makes there.
 
 Lists, relative times ("3 days ago"), lengths of time, the names of languages, countries and currencies, and the cutting of texts into words and sentences give what Chromium gives in all of 7,150 compared lines. Chinese and Japanese are written without spaces, and the dictionary for them is not in BLAISE yet, so there the words are not the same.
+
+Every language sorts words in its own way, and `Intl.Collator` and `localeCompare` do it with ICU's own tables: German puts ä behind a and Swedish behind z, Czech takes ch for one letter, and Chinese goes by sound or by strokes. 53,000 pairs of words in 130 languages were compared as Chromium compares them, with all options, and none came out in another way. Only the comparing is there. There are no sort keys, and no rules are read, as a page cannot ask for either.
 
 ## Above 2 GB
 

@@ -1,7 +1,6 @@
 { v8.builtins_string - String, its prototype, and iterators of strings. After Chromium 150's
   v8/src/builtins/builtins-string.cc, builtins-string.tq, string-*.tq and builtins-intl.cc. Copyright 2016 the V8
-  project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
-  What is different here: localeCompare does without the tables of ICU. It knows letters, their marks and their case. }
+  project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt. }
 unit v8.builtins_string;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$modeswitch nestedprocvars}{$Q-}{$R-}
@@ -29,14 +28,12 @@ procedure AddSubstitution(var B: TStringBuilder; Matched, Text: TTagged; Positio
 function IsRegExp(V: TTagged): Boolean;
 { the position behind the character, of which there may be two halves }
 function AdvanceStringIndex(Text: TTagged; Index: Double; IsUnicode: Boolean): Double;
-{ -1, 0 or 1, as people sort }
-function CompareForPeople(A, B: TTagged): LongInt;
 
 implementation
 
 uses
   v8.builtins, v8.builtins_array, v8.builtins_number, v8.char_predicates, v8.contexts, v8.dictionary, v8.execution,
-  v8.install, v8.isolate, v8.js_objects, v8.map, v8.message_template, v8.messages, v8.object_, v8.roots,
+  v8.install, v8.isolate, v8.js_collator, v8.js_objects, v8.map, v8.message_template, v8.messages, v8.object_, v8.roots,
   icu.casemap, icu.normalizer2, base.strings.string_view;
 
 { --- String --- }
@@ -681,99 +678,13 @@ begin
   Result := NormalizeText(S, Form);
 end;
 
-function CompareForPeople(A, B: TTagged): LongInt;
-var
-  { 0 letters, 1 marks, 2 upper or lower case }
-  Level: LongInt;
-
-  { 0 if it does not matter at this level }
-  function Weight(C: WideChar): LongInt;
-  begin
-    Result := Ord(C);
-    { a mark only counts at its own level }
-    if GetCombiningClass(Result) <> 0 then
-    begin
-      if Level <> 1 then
-        Result := 0;
-      Exit;
-    end;
-    { level 0 is the letter, and later ones the marks and the case }
-    case Level of
-      0:
-        { digits stand before letters, and signs before both }
-        case C of
-          '0'..'9': Result := $100 + Ord(C);
-          'a'..'z': Result := $200 + Ord(C);
-          'A'..'Z': Result := $220 + Ord(C);
-          '_': Result := 2;
-          '-': Result := 3;
-          ',': Result := 4;
-          ';': Result := 5;
-          { other signs in the order that people expect }
-          ':': Result := 6;
-          '!': Result := 7;
-          '?': Result := 8;
-          '.': Result := 9;
-          #0..#8: Result := 0;
-          #9..#13, ' ': Result := 1;
-        { the rest of ASCII, and then everything else }
-        else
-          if Ord(C) < 128 then
-            Result := $10 + Ord(C)
-          else
-            { behind all of ASCII }
-            Result := $400 + Ord(CaseMapFold(SV(UnicodeString(C)))[1]);
-        end;
-      1: Result := 1;
-      2: Result := 1 + Ord((C >= 'A') and (C <= 'Z') or (Ord(C) >= 128) and
-        (CaseMapToLower('', SV(UnicodeString(C))) <> C));
-    end;
-  end;
-
-var
-  P, Q: UnicodeString;
-  I, J, V, W: LongInt;
-begin
-  { marks stand on their own in this form }
-  P := Normalize(TNormalizer2.NFD, SV(ToUnicodeString(A)));
-  Q := Normalize(TNormalizer2.NFD, SV(ToUnicodeString(B)));
-  { a later level only decides if all before it are the same }
-  for Level := 0 to 2 do
-  begin
-    I := 1;
-    J := 1;
-    { from one that counts to the next on each side }
-    repeat
-      V := 0;
-      while (V = 0) and (I <= Length(P)) do
-      begin
-        V := Weight(P[I]);
-        Inc(I);
-      end;
-      { the same in the other text }
-      W := 0;
-      while (W = 0) and (J <= Length(Q)) do
-      begin
-        W := Weight(Q[J]);
-        Inc(J);
-      end;
-      { smaller, so it stands in front }
-      if V < W then
-        Exit(-1);
-      if V > W then
-        Exit(1);
-    { both are at the end, without a difference }
-    until V = 0;
-  end;
-  Result := 0;
-end;
-
 function StringLocaleCompare(const A: TArguments): TTagged;
 var
-  S: TTagged;
+  S, Other: TTagged;
 begin
   S := ThisToString(A.Receiver, 'String.prototype.localeCompare');
-  Result := Smi(CompareForPeople(S, ToString(A[0])));
+  Other := ToString(A[0]);
+  Result := Smi(CompareInLocale(S, Other, A[1], A[2]));
 end;
 
 { --- with regular expressions --- }

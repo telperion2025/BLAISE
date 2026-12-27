@@ -97,11 +97,15 @@ procedure ReadLocaleMatcher(Options: TTagged; Method: PAnsiChar);
 procedure ResolveLocale(Requested: TTagged; Data: TLocaleData; Keys: TIntlKeys; out R: TResolvedLocale);
 { takes a keyword away again, because an option says something else }
 procedure DropKeyword(var R: TResolvedLocale; Key: TIntlKey);
+{ adds one, because an option asks for it }
+procedure SetKeyword(var R: TResolvedLocale; Key: TIntlKey; const Value: TIntlWord);
 { the function supportedLocalesOf of a service }
 function SupportedLocalesOf(const A: TArguments; Data: TLocaleData; Method: PAnsiChar): TTagged;
 { whether there are data for them. '' is no }
 function IsKnownCalendar(const Name: TIntlWord): Boolean;
 function IsKnownNumbers(const Name: TIntlWord): Boolean;
+{ whether a language has this order for words. DataName is that of the language }
+function IsKnownCollation(const DataName, Name: RawByteString): Boolean;
 { the present name for the value of a keyword }
 function CanonicalWord(const Key: ShortString; const Name: TIntlWord): TIntlWord;
 procedure SetHeader(var H: TIntlHeader; Kind: TIntlKind; const R: TResolvedLocale);
@@ -351,6 +355,11 @@ begin
   Result := IsNumberingSystem(Name);
 end;
 
+function IsKnownCollation(const DataName, Name: RawByteString): Boolean;
+begin
+  Result := (Name <> '') and IsCollation(DataName, Name);
+end;
+
 function CanonicalWord(const Key: ShortString; const Name: TIntlWord): TIntlWord;
 begin
   Result := CanonicalType(Key, Name);
@@ -395,6 +404,13 @@ begin
       Value := '';
     Found.SetKeyword(kKeyNames[Key], Value);
   end;
+  { this one always stays, as it is another language for ICU }
+  if L.Keyword('va', Value) and (Value = 'posix') then
+  begin
+    Found.SetKeyword('va', Value);
+    if R.DataName = 'en_US' then
+      R.DataName := 'en_US_POSIX';
+  end;
   R.Locale := Found.Tag;
 end;
 
@@ -406,6 +422,16 @@ begin
   L.RemoveKeyword(kKeyNames[Key]);
   R.Locale := L.Tag;
   R.Values[Key] := '';
+end;
+
+procedure SetKeyword(var R: TResolvedLocale; Key: TIntlKey; const Value: TIntlWord);
+var
+  L: TLocale;
+begin
+  ParseLocale(R.Locale, L);
+  L.SetKeyword(kKeyNames[Key], Value);
+  R.Locale := L.Tag;
+  R.Values[Key] := Value;
 end;
 
 { those of the list for which there are data }

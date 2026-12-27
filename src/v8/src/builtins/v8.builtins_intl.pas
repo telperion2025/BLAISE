@@ -15,13 +15,14 @@ implementation
 
 uses
   icu.uloc, v8.builtins, v8.contexts, v8.dictionary, v8.install, v8.intl_objects, v8.js_date_time_format,
-  v8.js_display_names, v8.js_duration_format, v8.js_list_format, v8.js_locale, v8.js_number_format, v8.js_objects,
+  v8.js_collator, v8.js_display_names, v8.js_duration_format, v8.js_list_format, v8.js_locale, v8.js_number_format,
+  v8.js_objects,
     v8.js_relative_time_format,
   v8.js_segmenter, v8.map, v8.objects, v8.roots, v8.string_;
 
 var
   { the numbers of these functions, or 0 if they have none yet }
-  BoundFormatCode, BoundDateFormatCode, BoundBreakCode, BreakGetterCode, LocaleCode: LongInt;
+  BoundFormatCode, BoundCompareCode, BoundDateFormatCode, BoundBreakCode, BreakGetterCode, LocaleCode: LongInt;
 
 { --- Intl itself --- }
 
@@ -71,6 +72,19 @@ begin
     BoundFormatCode, 1);
 end;
 
+{ the function of the property compare }
+function BoundCompare(const A: TArguments): TTagged;
+begin
+  Result := CollatorCompare(ClosureSlot(A.Callee, 0)^, A);
+end;
+
+{ get Intl.Collator.prototype.compare }
+function CollatorGetCompare(const A: TArguments): TTagged;
+begin
+  CheckIntl(A.Receiver, TIntlKind.kCollator, 'get Intl.Collator.prototype.compare');
+  Result := BoundFunctionOf(A.Receiver, BoundCompareCode, 2);
+end;
+
 { get Intl.DateTimeFormat.prototype.format }
 function DateTimeFormatGetFormat(const A: TArguments): TTagged;
 begin
@@ -116,7 +130,12 @@ end;
 
 function PluralRulesSupportedLocalesOf(const A: TArguments): TTagged;
 begin
-  Result := SupportedLocalesOf(A, TLocaleData.kAny, 'Intl.PluralRules.supportedLocalesOf');
+  Result := SupportedLocalesOf(A, TLocaleData.kPlurals, 'Intl.PluralRules.supportedLocalesOf');
+end;
+
+function CollatorSupportedLocalesOf(const A: TArguments): TTagged;
+begin
+  Result := SupportedLocalesOf(A, TLocaleData.kOrder, 'Intl.Collator.supportedLocalesOf');
 end;
 
 function BreakIteratorSupportedLocalesOf(const A: TArguments): TTagged;
@@ -237,6 +256,7 @@ begin
   begin
     BoundBreakCode := RegisterBuiltin(BoundBreak);
     BreakGetterCode := RegisterBuiltin(BreakGetter);
+    BoundCompareCode := RegisterBuiltin(BoundCompare);
     BoundFormatCode := RegisterBuiltin(BoundFormat);
     BoundDateFormatCode := RegisterBuiltin(BoundDateFormat);
     LocaleCode := RegisterBuiltin(LocaleMethod);
@@ -265,6 +285,12 @@ begin
   InstallAccessor(P, 'format', NumberFormatGetFormat);
   InstallFunction(P, 'formatRange', NumberFormatFormatRange, 2);
   InstallFunction(P, 'formatRangeToParts', NumberFormatFormatRangeToParts, 2);
+
+  { the order of words }
+  P := InstallService(Intl, TIntlKind.kCollator, 'Collator', 'Intl.Collator', CollatorConstructor,
+    CollatorSupportedLocalesOf, 0);
+  InstallFunction(P, 'resolvedOptions', CollatorResolvedOptions, 0);
+  InstallAccessor(P, 'compare', CollatorGetCompare);
 
   InstallBreakIterator(Intl);
 

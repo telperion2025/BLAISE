@@ -615,7 +615,7 @@ begin
   D.Number.Notation := TNotation(GetStringOption(Options, 'notation', kName, kNotations, 0));
   D.Number.IsCompactLong := (GetStringOption(Options, 'compactDisplay', kName, kShortAndLong, 0) = 1) and
     (D.Number.Notation = TNotation.kCompact);
-  ResolveLocale(Requested, TLocaleData.kAny, [], R);
+  ResolveLocale(Requested, TLocaleData.kPlurals, [], R);
   SetHeader(D.Number.Header, TIntlKind.kPluralRules, R);
   D.Number.NumberingSystem := 'latn';
   D.Number.Grouping := TGrouping.kAuto;
