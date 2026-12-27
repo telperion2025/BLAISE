@@ -13,8 +13,12 @@ uses
   skia.canvas, skia.image, skia.pixmap, blink.heap, blink.script_wrappable;
 
 type
+  { Somebody who wants to be told that something has happened to the canvas. }
   TCanvasNotice = procedure of object;
 
+  { The bitmap behind a canvas element or an OffscreenCanvas, with everything that both have in common. A context, such
+    as the one for 2D, draws on it through Canvas, and whoever shows it takes a Snapshot. It gets its memory only when
+    somebody draws or reads. }
   TCanvasHost = class(TScriptWrappable)
   private
     FWidth, FHeight: LongInt;
@@ -23,6 +27,7 @@ type
     FSnapshot: ISkImage;
     { what is shown instead of what was drawn, which may have another size }
     FShown: ISkImage;
+    { Gives the memory back, and with it all that was drawn. }
     procedure Forget;
   public
     { an element, or an OffscreenCanvas }
@@ -61,6 +66,7 @@ type
     function Snapshot: ISkImage;
     { Image is shown instead of what is drawn, until that is empty again }
     procedure Show(const Image: ISkImage);
+    { The pixels themselves, for getImageData and putImageData. nil if there are none. }
     function Pixels: PSkPixmap;
     property Width: LongInt read FWidth;
     property Height: LongInt read FHeight;
@@ -74,6 +80,7 @@ const
   kMaxSide = 65535;
   kOpaqueBlack = $FF000000;
 
+{ There is no bitmap yet: many canvases are made and get their size only afterwards. }
 constructor TCanvasHost.Create(AOwner: TScriptWrappable; AWidth, AHeight: LongInt);
 begin
   inherited Create;
@@ -96,12 +103,15 @@ begin
   Visitor.Trace(Context);
 end;
 
+{ A canvas without an area is allowed, but there is nothing to draw on. The product is taken with 64 bits, as two sides
+  that are allowed can have more pixels than fit into 32. }
 function TCanvasHost.IsValidSize: Boolean;
 begin
   Result := (FWidth > 0) and (FHeight > 0) and (FWidth <= kMaxSide) and (FHeight <= kMaxSide)
     and (Int64(FWidth) * FHeight <= kMaxArea);
 end;
 
+{ The bitmap frees itself when its record is emptied, but the canvas on it is an object and must go first. }
 procedure TCanvasHost.Forget;
 begin
   FCanvas.Free;
@@ -111,24 +121,30 @@ begin
   FBitmap := Default(TSkBitmap);
 end;
 
+{ A script that sets width or height empties the canvas even if the number stays the same. That is an old and well-known
+  way to clear one, so only the bitmap is kept in that case. }
 procedure TCanvasHost.SetSize(AWidth, AHeight: LongInt);
 begin
   if (AWidth <> FWidth) or (AHeight <> FHeight) then
     Forget;
   FWidth := AWidth;
   FHeight := AHeight;
+  { an empty canvas has no secrets of other origins any more }
   IsOriginClean := True;
   if FCanvas <> nil then
     Clear;
+  { the context forgets its colours, its lines and what was saved }
   if Assigned(OnReset) then
     OnReset;
   DidDraw;
 end;
 
+{ Nothing is not the same for all canvases: one that was made without alpha is black. }
 procedure TCanvasHost.Erase;
 var
   Color: TSkPMColor;
 begin
+  { a picture that was put in front would hide what is drawn from now on }
   FShown := nil;
   if Canvas = nil then
     Exit;
@@ -139,6 +155,7 @@ begin
   FBitmap.Pixmap.Erase(Color);
 end;
 
+{ A new canvas on the same bitmap has no clip, no transform and nothing saved. }
 procedure TCanvasHost.Clear;
 begin
   if Canvas = nil then
@@ -148,6 +165,7 @@ begin
   FCanvas := TSkCanvas.Create(FBitmap.Pixmap);
 end;
 
+{ Makes the bitmap at the first call. Afterwards it stays until the size changes. }
 function TCanvasHost.Canvas: TSkCanvas;
 begin
   if (FCanvas = nil) and IsValidSize then
@@ -161,6 +179,7 @@ begin
   Result := FCanvas;
 end;
 
+{ The last snapshot is out of date. Those who still hold it keep it, as it has pixels of its own. }
 procedure TCanvasHost.DidDraw;
 begin
   Inc(Version);
@@ -169,6 +188,8 @@ begin
     OnChange;
 end;
 
+{ Copies the pixels, but only if something was drawn since the last time. So a page that shows a canvas again and again
+  without a change pays nothing. }
 function TCanvasHost.Snapshot: ISkImage;
 var
   Copy: TSkBitmap;
@@ -185,12 +206,15 @@ begin
   Result := FSnapshot;
 end;
 
+{ For transferFromImageBitmap and for an element whose drawing is done by an OffscreenCanvas. }
 procedure TCanvasHost.Show(const Image: ISkImage);
 begin
+  { first this, as it tells those who watch, and they look at Version }
   DidDraw;
   FShown := Image;
 end;
 
+{ A pointer into this object: it is only good until the size changes. }
 function TCanvasHost.Pixels: PSkPixmap;
 begin
   Result := nil;
