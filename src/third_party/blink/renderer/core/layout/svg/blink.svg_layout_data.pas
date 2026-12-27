@@ -16,6 +16,7 @@ uses
   blink.svg_marker_data, blink.svg_view_spec, blink.font;
 
 type
+  { what an object in an svg is }
   TSVGKind = (
     { a g, a, switch or use }
     kContainer,
@@ -32,8 +33,10 @@ type
     kRoot);
   TSVGKinds = set of TSVGKind;
 
+  { not looked at yet, just being looked at, there is none, or there is one }
   TSVGCycleState = (kUnknown, kChecking, kNone, kFound);
 
+  { kinds of shapes, as some can be drawn quicker }
   TSVGGeometry = (kEmpty, kPath, kLine, kRectangle, kRoundedRectangle, kEllipse, kCircle);
 
   TSVGLayoutData = class(TGarbageCollected)
@@ -63,8 +66,10 @@ type
 
     { --- shapes }
     Geometry: TSVGGeometry;
+    { the outline without its line }
     Path: TSkPath;
     Markers: TSVGMarkerPositions;
+    { of the shape, or of the text }
     StrokeWidth: Single;
     { what lengths of dashes are multiplied by }
     DashScale: Single;
@@ -97,6 +102,7 @@ type
   end;
 
 const
+  { what others name with url() }
   kSVGResourceKinds = [TSVGKind.kClipper, TSVGKind.kMasker, TSVGKind.kMarker, TSVGKind.kPattern, TSVGKind.kGradient,
     TSVGKind.kFilter];
 
@@ -104,6 +110,7 @@ implementation
 
 constructor TSVGLayoutData.Create(AKind: TSVGKind);
 begin
+  { until a layout has said something else }
   Kind := AKind;
   DashScale := 1;
   ScalingFactor := 1;
@@ -123,6 +130,7 @@ end;
 
 function TSVGLayoutData.IsContainer: Boolean;
 begin
+  { the order of the kinds matters here }
   Result := (Kind <= TSVGKind.kFilter) or (Kind = TSVGKind.kRoot);
 end;
 

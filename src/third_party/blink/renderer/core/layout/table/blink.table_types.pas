@@ -27,6 +27,7 @@ type
     PercentBorderPadding: TLayoutUnit;
     { it has a width of its own }
     IsConstrained: Boolean;
+    { both together, for cells in the same column }
     procedure Encompass(const Other: TCellInlineConstraint);
   end;
   TOptionalCellConstraint = TOptional<TCellInlineConstraint>;
@@ -37,15 +38,21 @@ type
     StartColumn, Span: LongInt;
   end;
 
+  { a column, with all that its cells and col elements say }
   TTableColumn = record
+    { no value if nobody has said anything }
     MinInlineSize, MaxInlineSize: TOptionalUnit;
     Percent: TOptionalPercent;
     PercentBorderPadding: TLayoutUnit;
+    { it has a width, visibility: collapse, table-layout: fixed }
     IsConstrained, IsCollapsed, IsTableFixed: Boolean;
     { no cell begins in it: it is as if it were not there }
     IsMergeable: Boolean;
+    { makes it wide enough for the cell }
     procedure Encompass(const Cell: TOptionalCellConstraint);
+    { what its percentage comes to in a table of that width }
     function ResolvePercentInlineSize(const TableSize: TLayoutUnit): TLayoutUnit;
+    { it has a width, and no percentage }
     function IsFixed: Boolean;
   end;
   TTableColumns = TArray<TTableColumn>;
@@ -53,11 +60,14 @@ type
   { how high a cell wants to be }
   TCellBlockConstraint = record
     MinBlockSize: TLayoutUnit;
+    { half of the lines if they are shared }
     Borders: TBoxStrut;
     ColumnIndex, EffectiveRowspan: LongInt;
+    { it has a height, and its content may change with that }
     IsConstrained, HasDescendantThatDependsOnPercentageBlockSize: Boolean;
   end;
 
+  { one that is more than one row high }
   TRowspanCell = record
     StartRow, EffectiveRowspan: LongInt;
     MinBlockSize: TLayoutUnit;
@@ -67,7 +77,9 @@ type
 
   TTableRow = record
     BlockSize: TLayoutUnit;
+    { which of all cells are in it }
     StartCellIndex, CellCount: LongInt;
+    { none if it is known only when cells have their final height }
     Baseline: TOptionalUnit;
     Percent: TOptionalPercent;
     IsConstrained: Boolean;
@@ -77,12 +89,15 @@ type
   end;
 
   TTableSection = record
+    { which of all rows are in it }
     StartRow, RowCount: LongInt;
     BlockSize: TLayoutUnit;
     Percent: TOptionalPercent;
+    { it has a height, it is a body, and its rows must grow again }
     IsConstrained, IsTBody, NeedsRedistribution: Boolean;
   end;
 
+  { where a column is in the table }
   TTableColumnLocation = record
     Offset, Size: TLayoutUnit;
     IsCollapsed: Boolean;
@@ -90,6 +105,7 @@ type
   TTableColumnLocations = TArray<TTableColumnLocation>;
 
   TTableChildren = record
+    { in that order they are drawn }
     Captions, Columns, Sections: TArray<TLayoutBox>;
     { is it a body, or one that counts as one? }
     IsTBody: TArray<Boolean>;
@@ -103,9 +119,11 @@ type
     { kIndefiniteSize if it is in one row only }
     RowspanBlockSize: TLayoutUnit;
     StartColumn: LongInt;
+    { how percentages in it work }
     IsInitialBlockSizeIndefinite, HasDescendantThatDependsOnPercentageBlockSize: Boolean;
   end;
 
+  { found by the table, and used by its sections and rows }
   TTableSpaceData = class(TGarbageCollected)
   public
     ColumnLocations: TTableColumnLocations;
@@ -114,6 +132,7 @@ type
     Cells: TArray<TTableCellData>;
     Mode: TWritingDirectionMode;
     BorderSpacing: TLogicalSize;
+    { height is not auto, and border-collapse: collapse }
     IsTableBlockSizeSpecified, HasCollapsedBorders: Boolean;
   end;
 
@@ -142,22 +161,29 @@ type
   TSectionFragmentData = class(TGarbageCollected)
   public
     StartRowIndex: LongInt;
+    { the upper side of each row, and the lower one of the last }
     RowOffsets: TArray<TLayoutUnit>;
   end;
 
   { goes through the cells of a section and says in which column each one is }
   TColspanCellTabulator = record
   private type
+    { a cell that goes on in rows below }
     TCell = record
       ColumnStart, Span, RemainingRows: LongInt;
     end;
   private
     FCells: TArray<TCell>;
   public
+    { the next cell goes here, or behind it }
     CurrentColumn: LongInt;
+    { before the first cell }
     procedure StartRow;
+    { jumps over cells from above }
     procedure FindNextFreeColumn;
+    { after each cell }
     procedure ProcessCell(Cell: TLayoutBox);
+    { after the last one }
     procedure EndRow;
   end;
 
@@ -202,6 +228,7 @@ const
 { no value is less than any other }
 function IsMore(const A, B: TOptionalPercent): Boolean;
 begin
+  { no value at all is the least }
   Result := A.HasValue and (not B.HasValue or (A.Value > B.Value));
 end;
 
@@ -209,7 +236,9 @@ end;
 
 procedure TCellInlineConstraint.Encompass(const Other: TCellInlineConstraint);
 begin
+  { the smallest width is that of the longest word in any cell }
   MinInlineSize := MaxUnit(MinInlineSize, Other.MinInlineSize);
+  { a width counts more than what content would like }
   if IsConstrained = Other.IsConstrained then
     MaxInlineSize := MaxUnit(MaxInlineSize, Other.MaxInlineSize)
   else if IsConstrained then
@@ -217,6 +246,7 @@ begin
   else
     MaxInlineSize := MaxUnit(MinInlineSize, Other.MaxInlineSize);
   IsConstrained := IsConstrained or Other.IsConstrained;
+  { the larger percentage wins }
   if IsMore(Other.Percent, Percent) then
   begin
     Percent := Other.Percent;
@@ -228,14 +258,18 @@ end;
 
 procedure TTableColumn.Encompass(const Cell: TOptionalCellConstraint);
 begin
+  { with fixed the first word stands }
   if not Cell.HasValue or (IsConstrained and IsTableFixed) then
     Exit;
+  { now a cell begins in it }
   if not IsTableFixed then
     IsMergeable := False;
+  { it knows something already }
   if MinInlineSize.HasValue then
   begin
     if MinInlineSize.Value < Cell.Value.MinInlineSize then
       MinInlineSize := Cell.Value.MinInlineSize;
+    { what the cell says is only a wish, as the column has a width }
     if IsConstrained and not Cell.Value.IsConstrained then
       MaxInlineSize := MaxUnit(MaxInlineSize.Value, Cell.Value.MinInlineSize)
     else
@@ -246,6 +280,7 @@ begin
     MinInlineSize := Cell.Value.MinInlineSize;
     MaxInlineSize := Cell.Value.MaxInlineSize;
   end;
+  { the largest is never less than the smallest }
   MaxInlineSize := MaxUnit(MinInlineSize.Value, MaxInlineSize.Value);
   if IsMore(Cell.Value.Percent, Percent) then
   begin
@@ -257,6 +292,7 @@ end;
 
 function TTableColumn.ResolvePercentInlineSize(const TableSize: TLayoutUnit): TLayoutUnit;
 begin
+  { at least its smallest width }
   Result := MaxUnit(MinInlineSize.ValueOr(LayoutUnit(0)),
     LayoutUnit(Percent.Value * TableSize / 100.0) + PercentBorderPadding);
 end;
@@ -270,13 +306,16 @@ function TRowspanCell.IsBefore(const Other: TRowspanCell): Boolean;
 
   function IsEnclosed(const A, B: TRowspanCell): Boolean;
   begin
+    { is A in the rows of B? }
     Result := (A.StartRow >= B.StartRow) and
       (A.StartRow + A.EffectiveRowspan <= B.StartRow + B.EffectiveRowspan);
   end;
 
 begin
+  { for the same rows the higher one comes first }
   if (StartRow = Other.StartRow) and (EffectiveRowspan = Other.EffectiveRowspan) then
     Result := MinBlockSize > Other.MinBlockSize
+  { then those within others, and else from top to bottom }
   else if IsEnclosed(Self, Other) then
     Result := True
   else if IsEnclosed(Other, Self) then
@@ -307,6 +346,7 @@ begin
   Header := nil;
   Footer := nil;
   Bodies := nil;
+  { sorted by what they are }
   Child := Table.FirstChild;
   while Child <> nil do
   begin
@@ -314,6 +354,7 @@ begin
       Insert(TLayoutBox(Child), Result.Captions, Length(Result.Captions))
     else if Child.IsTableColumn then
       Insert(TLayoutBox(Child), Result.Columns, Length(Result.Columns))
+    { only the first header is one: further ones count as bodies }
     else if (Child.Style.Display = TDisplay.kTableHeaderGroup) and (Header = nil) then
       Header := TLayoutBox(Child)
     else if (Child.Style.Display = TDisplay.kTableFooterGroup) and (Footer = nil) then
@@ -322,6 +363,7 @@ begin
       Insert(TLayoutBox(Child), Bodies, Length(Bodies));
     Child := Child.NextSibling;
   end;
+  { the header is before all bodies, wherever it stands }
   Add(Header, False);
   for I := 0 to High(Bodies) do
     Add(Bodies[I], True);
@@ -339,12 +381,14 @@ end;
 
 function CellColspan(Cell: TLayoutBox): LongInt;
 begin
+  { what the attribute says, as the object has it }
   Result := TLayoutTableCell(Cell).ColSpan;
 end;
 
 function CellRowspan(Cell: TLayoutBox): LongInt;
 begin
   Result := TLayoutTableCell(Cell).RowSpan;
+  { rowspan="0" goes to the end of the section }
   if Result = 0 then
     Result := kMaxRowSpan;
 end;
@@ -358,6 +402,7 @@ procedure TColspanCellTabulator.FindNextFreeColumn;
 var
   I: SizeInt;
 begin
+  { they are sorted, so one way is enough }
   for I := 0 to High(FCells) do
     if (FCells[I].ColumnStart <= CurrentColumn) and (FCells[I].ColumnStart + FCells[I].Span > CurrentColumn) then
       CurrentColumn := FCells[I].ColumnStart + FCells[I].Span;
@@ -373,9 +418,11 @@ begin
   Entry.Span := CellColspan(Cell);
   Entry.RemainingRows := CellRowspan(Cell);
   CurrentColumn := CurrentColumn + Entry.Span;
+  { it does not matter for the rows below }
   if Entry.RemainingRows <= 1 then
     Exit;
   I := Length(FCells);
+  { at its place in the order }
   while (I > 0) and (FCells[I - 1].ColumnStart > Entry.ColumnStart) do
     Dec(I);
   Insert(Entry, FCells, I);
@@ -386,6 +433,7 @@ var
   I, Count: SizeInt;
 begin
   Count := 0;
+  { those that end here go away }
   for I := 0 to High(FCells) do
   begin
     Dec(FCells[I].RemainingRows);
@@ -405,11 +453,13 @@ var
   Current, GroupStart, I: LongInt;
   Column, Child: TLayoutTableColumn;
 
+  { a col, which may stand for several columns }
   procedure VisitOne(Column: TLayoutTableColumn);
   var
     Span: LongInt;
   begin
     Span := Column.Span;
+    { it ends with the last column of the table }
     if Span > ColumnCount - Current then
       Span := ColumnCount - Current;
     Visit(Column, False, False, Current, Span);
@@ -420,9 +470,11 @@ begin
   Current := 0;
   for I := 0 to High(Columns) do
   begin
+    { col elements for which there are no columns }
     if Current >= ColumnCount then
       Break;
     Column := TLayoutTableColumn(Columns[I]);
+    { a col that is in no group }
     if not Column.IsColumnGroup then
     begin
       VisitOne(Column);
@@ -431,6 +483,7 @@ begin
     GroupStart := Current;
     Child := TLayoutTableColumn(Column.FirstChild);
     Enter(Column, True, Child <> nil, Current, 0);
+    { without children the group itself stands for columns }
     if Child = nil then
     begin
       if Column.Span > ColumnCount - Current then
@@ -453,6 +506,7 @@ var
   OfGroup: TTableColumn;
   IsInGroup: Boolean;
 
+  { the same thing several times }
   procedure Add(const Constraint: TTableColumn; Count: LongInt);
   var
     I: LongInt;
@@ -463,6 +517,7 @@ var
 
   procedure Enter(Column: TLayoutTableColumn; IsGroup, HasColumns: Boolean; Start, Span: LongInt);
   begin
+    { what the group says holds for its columns if they say nothing }
     OfGroup := CreateColumn(Column.Style, TOptionalUnit.None, IsFixedLayout);
     IsInGroup := True;
   end;
@@ -477,12 +532,14 @@ var
 
   procedure Leave(Column: TLayoutTableColumn; IsGroup, HasColumns: Boolean; Start, Span: LongInt);
   begin
+    { it has no col of its own }
     if not HasColumns then
       Add(OfGroup, Span);
     IsInGroup := False;
   end;
 
 begin
+  { there is no limit, as they can make columns }
   IsInGroup := False;
   VisitTableColumns(Columns, High(LongInt), Enter, Visit, Leave);
 end;
@@ -494,6 +551,7 @@ begin
   Constraints := nil;
   AddColumnElementConstraints(Columns, IsFixedLayout, Constraints);
   Result := Length(Constraints);
+  { those at the end that say nothing are not real }
   while (Result > 0) and Constraints[Result - 1].IsMergeable do
     Dec(Result);
 end;
@@ -501,6 +559,7 @@ end;
 function ComputeMaxColumn(CurrentColumn, Colspan: LongInt; IsFixedLayout: Boolean): LongInt;
 begin
   if IsFixedLayout then
+    { with fixed all that a cell lies over are real }
     Result := CurrentColumn + Colspan
   else
     Result := CurrentColumn + 1;
@@ -514,9 +573,11 @@ var
   Length, MinLength, MaxLength: TLength;
   Both: TPixelsAndPercent;
 
+  { width with borders and paddings }
   function BorderBox(const Fixed: TLength): TLayoutUnit;
   begin
     Result := LayoutUnit(Fixed.Pixels);
+    { box-sizing: border-box }
     if Style.BoxSizingIsBorderBox then
       Result := MaxUnit(Result, BorderPadding)
     else
@@ -528,6 +589,7 @@ begin
   MinSize.Reset;
   MaxSize.Reset;
   Percent.Reset;
+  { the side that is along the rows of the table }
   if IsParallel then
   begin
     Length := Style.LogicalWidth;
@@ -540,6 +602,7 @@ begin
     MinLength := Style.LogicalMinHeight;
     MaxLength := Style.LogicalMaxHeight;
   end;
+  { only lengths that are known now }
   if Length.IsFixed then
     Size := BorderBox(Length);
   if MinLength.IsFixed then
@@ -547,6 +610,7 @@ begin
   if MaxLength.IsFixed then
   begin
     MaxSize := BorderBox(MaxLength);
+    { min-width wins over max-width }
     if MinSize.HasValue then
       MaxSize := MaxUnit(MinSize.Value, MaxSize.Value);
   end;
@@ -554,10 +618,12 @@ begin
     Percent := Length.Percent
   else if Length.IsCalculated and not Length.GetCalculationValue.IsExpression then
   begin
+    { calc() with nothing but a percentage counts as one }
     Both := Length.GetPixelsAndPercent;
     if Both.Pixels = 0 then
       Percent := Both.Percent;
   end;
+  { max-width can be a percentage too }
   if Percent.HasValue and MaxLength.IsPercent and (MaxLength.Percent < Percent.Value) then
     Percent := MaxLength.Percent;
 end;
@@ -570,9 +636,11 @@ var
 begin
   InlineSizesFromStyle(Style, LayoutUnit(0), True, Size, MinSize, MaxSize, Percent);
   if not Size.HasValue then
+    { a col without a width takes that of its group }
     Size := DefaultInlineSize;
   if MinSize.HasValue and Size.HasValue then
     Size := MaxUnit(Size.Value, MinSize.Value);
+  { 0% is as if nothing were said }
   if Percent.HasValue and (Percent.Value = 0) then
     Percent.Reset;
   Result.MinInlineSize := MinSize.ValueOr(LayoutUnit(0));
@@ -582,6 +650,7 @@ begin
   Result.IsConstrained := Size.HasValue;
   Result.IsCollapsed := Style.Visibility = TCSSValueID.kCollapse;
   Result.IsTableFixed := IsTableFixed;
+  { it says nothing, so it is only there if a cell begins in it }
   Result.IsMergeable := not IsTableFixed and Size.ValueOr(LayoutUnit(0)).IsZero and not Percent.HasValue;
 end;
 
@@ -595,14 +664,17 @@ var
   Content: TMinMaxSizes;
   ContentMin, ContentMax: TLayoutUnit;
 
+  { how wide its content wants to be }
   function ContentSizes: TMinMaxSizes;
   var
     Space: TConstraintSpace;
     Window: TPhysicalSize;
   begin
     Space := TConstraintSpace.Create(TableMode.WritingMode, Style.GetWritingDirection, True);
+    { its borders may be half of shared ones }
     Space.SetTableCellBorders(Border, Style.GetWritingDirection, TableMode);
     Space.IsTableCell := True;
+    { text runs the other way in it }
     if not IsParallel then
     begin
       Window := InitialContainingBlockSize(Cell);
@@ -618,10 +690,12 @@ var
 begin
   Style := Cell.Style;
   IsParallel := IsParallelWritingMode(TableMode.WritingMode, Style.GetWritingMode);
+  { what its style says }
   InlineSizesFromStyle(Style, (Border + Padding).InlineSum, IsParallel, Size, MinSize, MaxSize, Percent);
   Content := ContentSizes;
 
   ContentMin := LayoutUnit(0);
+  { with fixed no content makes a column wider }
   if not IsFixedLayout then
   begin
     ContentMin := MaxUnit(Content.MinSize, MinSize.ValueOr(LayoutUnit(0)));
@@ -630,9 +704,11 @@ begin
       Cell.Element.HasAttribute(TQualifiedName(kNowrapAttr)) then
       ContentMin := MaxUnit(ContentMin, Size.Value);
   end;
+  { a width wins over what content would like }
   ContentMax := Size.ValueOr(Content.MaxSize);
   if MaxSize.HasValue then
   begin
+    { and max-width over both }
     ContentMax := MinUnit(ContentMax, MaxSize.Value);
     ContentMin := MinUnit(ContentMin, MaxSize.Value);
   end;
@@ -641,6 +717,7 @@ begin
   Result.MaxInlineSize := MaxUnit(ContentMin, ContentMax);
   Result.Percent := Percent;
   Result.PercentBorderPadding := LayoutUnit(0);
+  { the percentage is without borders then }
   if IsFixedLayout and Percent.HasValue and not Style.BoxSizingIsBorderBox then
     Result.PercentBorderPadding := (Border + Padding).InlineSum;
   Result.IsConstrained := Size.HasValue;
@@ -651,11 +728,13 @@ function CreateSection(Section: TLayoutBox; StartRow, RowCount: LongInt; const B
 var
   Height: TLength;
 begin
+  { the height comes from the section itself }
   Height := Section.Style.LogicalHeight;
   Result.StartRow := StartRow;
   Result.RowCount := RowCount;
   Result.BlockSize := BlockSize;
   Result.Percent.Reset;
+  { a percentage of the table }
   if Height.IsPercent then
     Result.Percent := Height.Percent;
   Result.IsConstrained := Height.IsFixed or Height.IsPercent;

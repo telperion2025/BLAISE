@@ -12,6 +12,7 @@ uses
   blink.layout_geometry, blink.layout_object;
 
 type
+  { kDoNotFill: it is within a cell, so nothing is ever drawn there }
   TTableEdgeSide = (kTop, kRight, kBottom, kLeft, kDoNotFill);
 
   { one piece of a line between two cells. It is that side of a box with that style. nil: there is nothing }
@@ -29,27 +30,37 @@ type
     on: |-|-|-| }
   TTableBorders = class(TGarbageCollected)
   private type
+    { where the rows of a section begin, as no cell goes on into the next one }
     TSection = record
       StartRow, RowCount: LongInt;
     end;
   private
     FEdges: TArray<TTableEdge>;
     FSections: TArray<TSection>;
+    { how many edges a row has, and how many columns there are }
     FEdgesPerRow, FLastColumnIndex: LongInt;
     FTableBorder: TBoxStrut;
+    { border-collapse: collapse }
     FIsCollapsed: Boolean;
     FMode: TWritingDirectionMode;
+    { cells end with the last column }
     function ClampColspan(Column, Colspan: LongInt): LongInt;
+    { and with the last row of their section }
     function ClampRowspan(SectionIndex, Row, Rowspan: LongInt): LongInt;
+    { of a cell, or of all of the table }
     function GetCellBorders(Row, Column, Rowspan, Colspan: LongInt): TBoxStrut;
+    { makes room for more columns }
     procedure EnsureCellColumnFits(Column: LongInt);
+    { and for more rows }
     procedure EnsureCellRowFits(Row: LongInt);
     { Edge: the first one. Step: how far the next one is }
     procedure MergeEdges(Edge, Count, Step: LongInt; Source: TComputedStyle; BoxOrder: LongInt; Side: TTableEdgeSide);
+    { no other line may go through a cell that has several rows or columns }
     procedure MarkInnerBordersAsDoNotFill(StartRow, StartColumn, Rowspan, Colspan: LongInt);
     { SectionIndex: -1 unless it is a cell }
     procedure MergeBorders(StartRow, StartColumn, Rowspan, Colspan: LongInt; Source: TComputedStyle;
       BoxOrder: LongInt; SectionIndex: LongInt = -1);
+    { finds out all edges }
     procedure Collapse(Table: TLayoutBox);
   public
     constructor Create(Table: TLayoutBox);
@@ -57,8 +68,10 @@ type
     { its own part of them, which is one half if they are shared }
     function CellBorder(Cell: TLayoutBox; Row, Column, SectionIndex: LongInt): TBoxStrut;
     function CellPaddingForMeasure(CellStyle: TComputedStyle): TBoxStrut;
+    { is there anything to be drawn? }
     function CanPaint(Edge: LongInt): Boolean;
     property IsCollapsed: Boolean read FIsCollapsed;
+    { of the whole table }
     property TableBorder: TBoxStrut read FTableBorder;
     property Edges: TArray<TTableEdge> read FEdges;
     property EdgesPerRow: LongInt read FEdgesPerRow;
@@ -103,8 +116,10 @@ function TTableEdge.BorderWidth: TLayoutUnit;
 var
   Widths: TPhysicalBoxStrut;
 begin
+  { an edge without a style is empty }
   if Style = nil then
     Exit(LayoutUnit(0));
+  { as wide as it is drawn, so 0 without a line }
   Widths := Style.UsedBorderWidths;
   case Side of
     TTableEdgeSide.kTop: Result := Widths.Top;
@@ -126,22 +141,27 @@ begin
       TTableEdgeSide.kBottom: Result := Style.BorderBottomStyle;
       TTableEdgeSide.kLeft: Result := Style.BorderLeftStyle;
     end;
+  { the specification says so for shared borders }
   if Result = Kw.kOutset then
     Result := Kw.kGroove
   else if Result = Kw.kInset then
     Result := Kw.kRidge;
 end;
 
+{ does this line win over the one that is there? }
 function IsMoreSpecific(const Source, Edge: TTableEdge): Boolean;
 var
   SourceWidth, EdgeWidth: TLayoutUnit;
 begin
+  { nothing is drawn within a cell }
   if Edge.Side = TTableEdgeSide.kDoNotFill then
     Exit(False);
+  { hidden wins over all others }
   if (Edge.Style = nil) or (Source.BorderStyle = Kw.kHidden) then
     Exit(True);
   if Edge.BorderStyle = Kw.kHidden then
     Exit(False);
+  { the wider one, and then the one that ranks higher }
   SourceWidth := Source.BorderWidth;
   EdgeWidth := Edge.BorderWidth;
   if SourceWidth = EdgeWidth then
@@ -155,12 +175,14 @@ end;
 constructor TTableBorders.Create(Table: TLayoutBox);
 begin
   inherited Create;
+  { not known yet, so nothing is cut }
   FLastColumnIndex := High(LongInt);
   FMode := Table.Style.GetWritingDirection;
   FIsCollapsed := Table.Style.BorderCollapse = Kw.kCollapse;
   if FIsCollapsed then
     Collapse(Table)
   else
+    { each cell has borders of its own }
     FTableBorder := ComputeBordersForInline(Table.Style);
 end;
 
@@ -168,6 +190,7 @@ procedure TTableBorders.Trace(Visitor: TVisitor);
 var
   I: SizeInt;
 begin
+  { their styles }
   for I := 0 to High(FEdges) do
     Visitor.Trace(FEdges[I].Style);
 end;
@@ -189,12 +212,14 @@ var
   var
     I: LongInt;
   begin
+    { each column by itself, even if one element stands for several }
     for I := Start to Start + Span - 1 do
       MergeBorders(0, I, RowCount, 1, Column.Style, BoxOrder);
   end;
 
   procedure MergeGroup(Column: TLayoutTableColumn; IsGroup, HasColumns: Boolean; Start, Span: LongInt);
   begin
+    { only the border around the group }
     MergeBorders(0, Start, RowCount, Span, Column.Style, BoxOrder);
   end;
 
@@ -210,8 +235,10 @@ var
     RowIndex := 0;
     for I := 0 to High(Children.Sections) do
     begin
+      { cells of different sections do not reach into each other }
       Section.StartRow := RowIndex;
       Tabulator := Default(TColspanCellTabulator);
+      { row by row }
       Row := Children.Sections[I].FirstChild;
       while Row <> nil do
       begin
@@ -220,14 +247,17 @@ var
         while Cell <> nil do
         begin
           Box := TLayoutBox(Cell);
+          { cells from rows above may reach into this one }
           Tabulator.FindNextFreeColumn;
           if Counts then
           begin
+            { how many columns there are is only known at the end }
             Colspan := CellColspan(Box);
             FoundSpans := FoundSpans or (Colspan > 1) or (CellRowspan(Box) > 1);
             if ComputeMaxColumn(Tabulator.CurrentColumn, Colspan, IsFixed) > ColumnCount then
               ColumnCount := ComputeMaxColumn(Tabulator.CurrentColumn, Colspan, IsFixed);
           end;
+          { as long as all cells are simple, one go is enough }
           if not Counts or not FoundSpans then
           begin
             Inc(BoxOrder);
@@ -244,6 +274,7 @@ var
         Inc(RowIndex);
         Row := Row.NextSibling;
       end;
+      { needed for cutting cells in the second go }
       if Counts then
       begin
         Section.RowCount := RowIndex - Section.StartRow;
@@ -257,13 +288,16 @@ begin
   IsFixed := Table.Style.IsFixedTableLayout;
   BoxOrder := 0;
   FoundSpans := False;
+  { col elements can make columns without any cell }
   ColumnCount := ComputeMaximumNonMergeableColumnCount(Children.Columns, IsFixed);
   MergeCells(True);
   FLastColumnIndex := ColumnCount;
   RowCount := RowIndex;
   if FoundSpans then
+    { now all counts are known }
     MergeCells(False);
 
+  { rows come after cells, so they win only with a stronger line }
   RowIndex := 0;
   for I := 0 to High(Children.Sections) do
   begin
@@ -276,17 +310,21 @@ begin
       Row := Row.NextSibling;
     end;
   end;
+  { then sections }
   for I := 0 to High(Children.Sections) do
   begin
     Inc(BoxOrder);
     MergeBorders(FSections[I].StartRow, 0, FSections[I].RowCount, ColumnCount, Children.Sections[I].Style, BoxOrder);
   end;
   Inc(BoxOrder);
+  { then columns, and groups of them }
   VisitTableColumns(Children.Columns, ColumnCount, Nothing, MergeColumn, Nothing);
   Inc(BoxOrder);
   VisitTableColumns(Children.Columns, ColumnCount, Nothing, Nothing, MergeGroup);
   Inc(BoxOrder);
+  { the table is the last }
   MergeBorders(0, 0, RowCount, ColumnCount, Table.Style, BoxOrder);
+  { half of its widest lines }
   FTableBorder := GetCellBorders(0, 0, RowCount, ColumnCount);
 end;
 
@@ -304,6 +342,7 @@ function TTableBorders.ClampColspan(Column, Colspan: LongInt): LongInt;
 begin
   Result := Colspan;
   if Result > FLastColumnIndex - Column then
+    { it would go over the edge of the table }
     Result := FLastColumnIndex - Column;
 end;
 
@@ -311,6 +350,7 @@ function TTableBorders.ClampRowspan(SectionIndex, Row, Rowspan: LongInt): LongIn
 var
   Rest: LongInt;
 begin
+  { it is in one row, as most are }
   if Rowspan <= 1 then
     Exit(Rowspan);
   Rest := FSections[SectionIndex].RowCount - (Row - FSections[SectionIndex].StartRow);
@@ -325,6 +365,7 @@ function TTableBorders.GetCellBorders(Row, Column, Rowspan, Colspan: LongInt): T
 var
   First, I: LongInt;
 
+  { the widest line along that side }
   procedure Take(var Width: TLayoutUnit; Edge: LongInt);
   begin
     if CanPaint(Edge) then
@@ -333,11 +374,14 @@ var
 
 begin
   Result := Default(TBoxStrut);
+  { no edge was ever set there }
   if (FEdgesPerRow = 0) or (Column * 2 >= FEdgesPerRow) or (Row >= Length(FEdges) div FEdgesPerRow) then
     Exit;
+  { the edge on the left of its first row }
   First := Row * FEdgesPerRow + Column * 2;
   for I := 0 to Rowspan - 1 do
   begin
+    { the left and the right side, row by row }
     Take(Result.InlineStart, First + I * FEdgesPerRow);
     if First + I * FEdgesPerRow >= Length(FEdges) then
       Break;
@@ -347,9 +391,11 @@ begin
   begin
     if (Column + I) * 2 + 1 >= FEdgesPerRow then
       Break;
+    { the upper and the lower side, column by column }
     Take(Result.BlockStart, First + I * 2 + 1);
     Take(Result.BlockEnd, First + I * 2 + 1 + Rowspan * FEdgesPerRow);
   end;
+  { the other half belongs to the neighbour }
   Result.InlineStart := Result.InlineStart / 2;
   Result.InlineEnd := Result.InlineEnd / 2;
   Result.BlockStart := Result.BlockStart / 2;
@@ -369,6 +415,7 @@ end;
 function TTableBorders.CellPaddingForMeasure(CellStyle: TComputedStyle): TBoxStrut;
 begin
   if CellStyle.MayHavePadding then
+    { padding with a percentage is nothing when widths are measured }
     Result := ComputePadding(TConstraintSpace.Create(FMode.WritingMode, FMode, False), CellStyle)
   else
     Result := Default(TBoxStrut);
@@ -379,6 +426,7 @@ var
   Grown: TArray<TTableEdge>;
   PerRow, I: LongInt;
 begin
+  { two for each column, and two more for the right side }
   PerRow := (Column + 2) * 2;
   if PerRow <= FEdgesPerRow then
     Exit;
@@ -388,6 +436,7 @@ begin
   else
     SetLength(Grown, Length(FEdges) div FEdgesPerRow * PerRow);
   for I := 0 to High(FEdges) do
+    { each edge keeps its row and column }
     Grown[I div FEdgesPerRow * PerRow + I mod FEdgesPerRow] := FEdges[I];
   FEdges := Grown;
   FEdgesPerRow := PerRow;
@@ -395,6 +444,7 @@ end;
 
 procedure TTableBorders.EnsureCellRowFits(Row: LongInt);
 begin
+  { one row more, for the lower side of the last one }
   if (Row + 2) * FEdgesPerRow > Length(FEdges) then
     SetLength(FEdges, (Row + 2) * FEdgesPerRow);
 end;
@@ -407,9 +457,11 @@ var
 begin
   New_ := EdgeOf(Source, Side);
   New_.BoxOrder := BoxOrder;
+  { no line never wins }
   if New_.BorderStyle = Kw.kNone then
     Exit;
   for I := 0 to Count - 1 do
+    { the one that is there may be stronger }
     if IsMoreSpecific(New_, FEdges[Edge + I * Step]) then
       FEdges[Edge + I * Step] := New_;
 end;
@@ -419,6 +471,7 @@ procedure TTableBorders.MergeBorders(StartRow, StartColumn, Rowspan, Colspan: Lo
 var
   HasInlineStart, HasInlineEnd, HasBlockStart, HasBlockEnd, MarksInner: Boolean;
 
+  { the side of the box in its own writing mode }
   function SideOf(Direction: TPhysicalDirection): TTableEdgeSide;
   begin
     case Direction of
@@ -437,11 +490,14 @@ var
 
 begin
   if (Rowspan = 0) or (Colspan = 0) then
+    { nothing to do for a cell that has gone }
     Exit;
   Colspan := ClampColspan(StartColumn, Colspan);
   if SectionIndex >= 0 then
+    { rowspan ends with the section }
     Rowspan := ClampRowspan(SectionIndex, StartRow, Rowspan);
   MarksInner := (SectionIndex >= 0) and ((Rowspan > 1) or (Colspan > 1));
+  { its inner edges are needed too, to mark them }
   if MarksInner then
   begin
     EnsureCellColumnFits(StartColumn + Colspan - 1);
@@ -453,8 +509,10 @@ begin
     HasInlineEnd := HasLine(FMode.InlineEnd);
     HasBlockStart := HasLine(FMode.BlockStart);
     HasBlockEnd := HasLine(FMode.BlockEnd);
+    { it has no borders at all }
     if not HasInlineStart and not HasInlineEnd and not HasBlockStart and not HasBlockEnd then
       Exit;
+    { only as many edges as are needed }
     if HasInlineEnd or HasBlockStart or HasBlockEnd then
       EnsureCellColumnFits(StartColumn + Colspan - 1)
     else
@@ -464,6 +522,7 @@ begin
     else
       EnsureCellRowFits(StartRow);
   end;
+  { above, below, before and behind it }
   MergeEdges(FEdgesPerRow * StartRow + StartColumn * 2 + 1, Colspan, 2, Source, BoxOrder, SideOf(FMode.BlockStart));
   MergeEdges(FEdgesPerRow * (StartRow + Rowspan) + StartColumn * 2 + 1, Colspan, 2, Source, BoxOrder,
     SideOf(FMode.BlockEnd));
@@ -481,6 +540,7 @@ var
 
   procedure Mark(Edge: LongInt);
   begin
+    { a line that is there already is from a cell that lies over it }
     if FEdges[Edge].Style = nil then
       FEdges[Edge].Side := TTableEdgeSide.kDoNotFill;
   end;
@@ -489,6 +549,7 @@ begin
   for Row := StartRow to StartRow + Rowspan - 1 do
     for Column := StartColumn to StartColumn + Colspan - 1 do
     begin
+      { all but the first column and row are inside }
       if Column > StartColumn then
         Mark(Row * FEdgesPerRow + Column * 2);
       if Row > StartRow then

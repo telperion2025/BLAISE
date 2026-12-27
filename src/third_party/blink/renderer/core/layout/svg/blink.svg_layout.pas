@@ -36,7 +36,9 @@ procedure LayoutSVGRoot(Root: TLayoutObject; const Content: TPhysicalRect);
 
 { what percentages are of, for something in an svg }
 function ViewportOf(AnObject: TLayoutObject): TSizeF;
+{ how long 100% is in that direction }
 function LengthIn(const Viewport: TSizeF; Mode: TSVGLengthMode): Single;
+{ the text of an attribute, or '' without it }
 function SVGAttribute(Element: TElement; Attr: TSVGAttr): UnicodeString;
 { of a property. 0 for auto }
 function SVGLengthOf(Value: TCSSValue; Style: TComputedStyle; Whole: Single): Single; overload;
@@ -71,6 +73,7 @@ function TemplatesOf(Server: TLayoutObject): TLayoutObjects;
 function PatternContentOf(Pattern: TLayoutObject): TLayoutObject;
 function HasFill(Style: TComputedStyle): Boolean;
 function HasStroke(Style: TComputedStyle): Boolean;
+{ only lines, paths and polygons can have them }
 function HasMarkers(AnObject: TLayoutObject): Boolean;
 { width, joints, ends and dashes of its line }
 procedure SetStrokeOf(AnObject: TLayoutObject; var Paint: TSkPaint; WithDashes: Boolean);
@@ -80,11 +83,14 @@ procedure SetTextStrokeOf(AnObject: TLayoutObject; var Paint: TSkPaint; Factor: 
 function ScreenScalingFactor(AnObject: TLayoutObject): Single;
 { what objectBoundingBox is for fills and masks: that of the whole text, for a part of one }
 function ReferenceBoxOf(AnObject: TLayoutObject): TRectF;
+{ the same with the line around it }
 function StrokeBoxOf(AnObject: TLayoutObject): TRectF;
 { where Marker is drawn, seen from the shape }
 function MarkerTransformation(Marker: TLayoutObject; const Position: TSVGMarkerPosition; StrokeWidth: Single):
   TAffineTransform;
+{ the marker that is at that place, or nil }
 function MarkerFor(Shape: TLayoutObject; const Position: TSVGMarkerPosition): TLayoutObject;
+{ what the unit of a marker is }
 function StrokeWidthForMarkers(Shape: TLayoutObject): Single;
 { overflow says that what is outside is not to be seen }
 function CutsOffOverflow(Style: TComputedStyle): Boolean;
@@ -116,11 +122,13 @@ var
   Value: TCSSValue;
 begin
   Result := nil;
+  { something that has no style is not in the page, but others may still name it }
   if Path.Style = nil then
   begin
     ParseSVGPath(SVGAttribute(Path, kSVGDAttr), Result);
     Exit;
   end;
+  { d as the style has it, which CSS may have set }
   Value := TComputedStyle(Path.Style).D;
   if Value is TCSSPathValue then
     Result := TCSSPathValue(Value).Segments;
@@ -130,13 +138,16 @@ end;
 
 function ViewportOf(AnObject: TLayoutObject): TSizeF;
 begin
+  { what is in the outermost svg asks for its content box }
   if (AnObject.SVG <> nil) and (AnObject.SVG.Kind = TSVGKind.kRoot) then
     Exit(AnObject.SVG.Viewport.Size);
   AnObject := AnObject.Parent;
   while AnObject <> nil do
   begin
+    { goes outwards to the svg that it is in }
     if (AnObject.SVG <> nil) and (AnObject.SVG.Kind in [TSVGKind.kRoot, TSVGKind.kViewportContainer]) then
       if AnObject.SVG.ViewBox.IsEmpty then
+        { lengths in it are in the units of the view box, if there is one }
         Exit(AnObject.SVG.Viewport.Size)
       else
         Exit(AnObject.SVG.ViewBox.Size);
@@ -163,12 +174,14 @@ var
 begin
   if not Length.HasOnlyFixedAndPercent then
     Exit(0);
+  { all of this is without zoom, as the root puts it on at last }
   Zoom := Style.EffectiveZoom;
   Result := FloatValueForLength(Length, Whole * Zoom) / Zoom;
 end;
 
 function SVGLengthOf(Value: TCSSValue; Style: TComputedStyle; Whole: Single): Single;
 begin
+  { auto and the like }
   if Value is TCSSIdentifierValue then
     Exit(0);
   Result := SVGLengthOf(ComputedLength(Value, Style.EffectiveZoom), Style, Whole);
@@ -182,6 +195,7 @@ end;
 function SVGLengthInView(View: TLayoutView; Style: TComputedStyle; Value: TCSSPrimitiveValue; Mode: TSVGLengthMode;
   const Viewport: TSizeF): Single;
 var
+  { for rem and vw the page is needed too }
   Context: TSVGLengthContext;
   Root: TElement;
   RootStyle: TComputedStyle;
@@ -202,6 +216,7 @@ begin
   Result := SVGLengthInView(AnObject.View, AnObject.Style, ParseSVGLength(Text, Default), Mode, Viewport);
 end;
 
+{ a value for attributes that are not there }
 function Pixels(Value: Double): TCSSPrimitiveValue;
 begin
   Result := TCSSNumericLiteralValue.Create(Value, TUnitType.kUserUnits);
@@ -216,6 +231,7 @@ end;
 
 function Decoded(const Name: UnicodeString): UnicodeString;
 begin
+  { in an address letters may be written as %41 }
   Result := UTF8ToUTF16(DecodeUrlEscapeSequences(SV(UTF16ToUTF8(Name)), TDecodeUrlMode.kUtf8OrIsomorphic));
 end;
 
@@ -226,6 +242,7 @@ begin
   if (Length(Url) < 2) or (Url[1] <> '#') then
     Exit(nil);
   Name := Copy(Url, 2, MaxInt);
+  { it can only be so if there is a % }
   if Pos('%', Name) > 0 then
     Name := Decoded(Name);
   Result := Document.GetElementById(TAtomicString.Create(Name));
@@ -236,17 +253,21 @@ var
   Own: TLayoutView;
 begin
   Result := nil;
+  { the page that asks }
   Own := View;
   if not Address.EqualsIgnoringRef(View.BaseUrl) then
   begin
+    { another file: perhaps it is there already }
     if not Assigned(View.OnViewOfFile) then
       Exit;
     View := View.OnViewOfFile(Address);
     if (View <> nil) and Assigned(Own.OnFileNeeded) then
+      { it is not known yet, so it has to be fetched }
       Own.OnFileNeeded(View);
   end;
   if View = nil then
     Exit;
+  { a name in the file, or all of it }
   if Address.Ref <> '' then
     Result := ElementOfReference(View.Document, '#' + UnicodeString(Address.Ref))
   else if View <> Own then
@@ -256,6 +277,7 @@ end;
 function ElementOfHref(View: TLayoutView; const Href: UnicodeString; out Found: TLayoutView): TElement;
 begin
   Found := View;
+  { most references are to something in the same page }
   if (Href <> '') and (Href[1] = '#') then
     Result := ElementOfReference(View.Document, Href)
   else
@@ -269,9 +291,11 @@ var
   Element: TElement;
 begin
   Element := ElementOfHref(Server.View, HrefOfSVG(Server.Element), View);
+  { the name leads nowhere }
   if Element = nil then
     Exit(nil);
   Result := LayoutObjectOf(Element);
+  { a pattern cannot take from a gradient }
   if (Result <> nil) and ((Result.SVG = nil) or (Result.SVG.Kind <> Server.SVG.Kind)) then
     Result := nil;
 end;
@@ -283,6 +307,7 @@ begin
   Result := nil;
   while Server <> nil do
   begin
+    { they may name each other in a circle }
     for I := 0 to High(Result) do
       if Result[I] = Server then
         Exit;
@@ -295,6 +320,7 @@ function PatternContentOf(Pattern: TLayoutObject): TLayoutObject;
 var
   One: TLayoutObject;
 begin
+  { only the first with children counts, even if others say more about the rest }
   for One in TemplatesOf(Pattern) do
     if One.Element.FirstElementChild <> nil then
       Exit(One);
@@ -309,9 +335,11 @@ var
   Url: TCSSUrlData;
 begin
   View := Asker.View;
+  { none, or something else than url() }
   if not (Value is TCSSURIValue) then
     Exit(nil);
   Url := TCSSURIValue(Value).UrlData;
+  { url(#name) is always in this document, whatever its base is }
   if Url.IsLocal then
     Exit(ElementOfReference(View.Document, StripLeadingAndTrailingHTMLSpaces(UnicodeString(Url.UnresolvedUrl))));
   Result := ElementOfAddress(TGURL.Create(SV(Url.ResolvedUrl.Text)), View);
@@ -323,6 +351,7 @@ var
   Element: TElement;
 begin
   Result := Value is TCSSURIValue;
+  { in the same document it is known by its kind }
   if not Result or TCSSURIValue(Value).UrlData.IsLocal then
     Exit;
   Element := ElementOfUrlValue(Value, Asker, View);
@@ -334,10 +363,12 @@ var
   I: SizeInt;
   Value: TCSSValue;
 begin
+  { the layers as in any box, and then those that are not pictures but a <mask> }
   Result := MaskLayersOf(AnObject.Style, Images);
   for I := 0 to High(Result) do
   begin
     Value := AnObject.Style.MaskImage;
+    { a list has one for each layer }
     if (Value is TCSSValueList) and not (Value is TCSSFunctionValue) then
       Value := TCSSValueList(Value)[I];
     if IsUrlOf(Value, AnObject, kSVGMaskTag) then
@@ -355,12 +386,14 @@ begin
   if Element = nil then
     Exit;
   Result := LayoutObjectOf(Element);
+  { of the wrong kind, or it leads back to itself: then it is as if it were not there }
   if (Result <> nil) and ((Result.SVG = nil) or (Result.SVG.Kind <> Kind) or HasCycle(Result)) then
     Result := nil;
 end;
 
 function ResourceOf(Value: TCSSValue; Asker: TLayoutObject; Kind: TSVGKind): TLayoutObject;
 begin
+  { only the first of a list is used }
   if (Value is TCSSValueList) and (TCSSValueList(Value).Count > 0) then
     Value := TCSSValueList(Value)[0];
   Result := ResourceOfUrl(Value, Asker, Kind);
@@ -378,6 +411,7 @@ var
     Resource: TLayoutObject;
     I: LongInt;
   begin
+    { a list leads back if any of its values does }
     Result := False;
     if Value is TCSSValueList then
     begin
@@ -390,11 +424,13 @@ var
     if Element = nil then
       Exit;
     Resource := LayoutObjectOf(Element);
+    { only what is of that kind would be used }
     Result := (Resource <> nil) and (Resource.SVG <> nil) and (Resource.SVG.Kind in Kinds) and HasCycle(Resource);
   end;
 
 begin
   Style := AnObject.Style;
+  { all properties that may name a resource }
   Result := Leads(Style.ClipPath, [TSVGKind.kClipper])
     or Leads(Style.MarkerStart, [TSVGKind.kMarker]) or Leads(Style.MarkerMid, [TSVGKind.kMarker])
     or Leads(Style.MarkerEnd, [TSVGKind.kMarker]) or Leads(Style.Fill, [TSVGKind.kPattern])
@@ -410,6 +446,7 @@ begin
   Child := AnObject.FirstChild;
   while Child <> nil do
   begin
+    { other resources in it are drawn only if something names them }
     if (Child.SVG <> nil) and not (Child.SVG.Kind in kSVGResourceKinds) then
       if FindCycleIn(Child) or FindCycleBelow(Child) then
         Exit(True);
@@ -421,15 +458,18 @@ function HasCycle(Resource: TLayoutObject): Boolean;
 var
   Content: TLayoutObject;
 begin
+  { already known, or it is just being looked at, so this is the way back }
   case Resource.SVG.Cycle of
     TSVGCycleState.kChecking, TSVGCycleState.kFound: Exit(True);
     TSVGCycleState.kNone: Exit(False);
   end;
+  { marked first, so that the way back is found }
   Resource.SVG.Cycle := TSVGCycleState.kChecking;
   case Resource.SVG.Kind of
     TSVGKind.kMarker, TSVGKind.kClipper: Result := FindCycleIn(Resource) or FindCycleBelow(Resource);
     TSVGKind.kPattern:
       begin
+        { what is drawn in a pattern may belong to another one }
         Content := PatternContentOf(Resource);
         Result := (Content <> nil) and FindCycleBelow(Content);
       end;
@@ -444,6 +484,7 @@ end;
 
 function IsNoneValue(Value: TCSSValue): Boolean;
 begin
+  { no line or color at all }
   Result := (Value = nil) or IsWordValue(Value, Kw.kNone);
 end;
 
@@ -467,6 +508,7 @@ var
   Style: TComputedStyle;
 begin
   Style := AnObject.Style;
+  { circles and rectangles have no places for them }
   Result := (AnObject.Element.TagQName.Impl.SVGTag in [kSVGLineTag, kSVGPathTag, kSVGPolygonTag, kSVGPolylineTag])
     and not (IsNoneValue(Style.MarkerStart) and IsNoneValue(Style.MarkerMid) and IsNoneValue(Style.MarkerEnd));
 end;
@@ -484,15 +526,18 @@ begin
   Style := AnObject.Style;
   if not Style.HasTransform then
     Exit(TAffineTransform.Identity);
+  { what percentages and the origin are relative to }
   case Style.TransformBox of
     Kw.kFillBox, Kw.kContentBox: Box := AnObject.SVG.ObjectBox;
     Kw.kStrokeBox, Kw.kBorderBox: Box := StrokeBoxOf(AnObject);
   else
     Box := TRectF.Create(TPointF.Create(0, 0), ViewportOf(AnObject));
   end;
+  { lengths in transform have the zoom in them, and the svg has not }
   Zoom := Style.EffectiveZoom;
   if Zoom <> 1 then
     Box.Scale(Zoom);
+  { in the order that css-transforms-2 says }
   M := TTransform.Translation(0, 0);
   Origin := TransformOriginOf(Style, Box, Z);
   M.Translate3d(Origin.X, Origin.Y, Z);
@@ -502,6 +547,7 @@ begin
   ApplyTransformList(Style, Box.Size, M);
   M.Translate3d(-Origin.X, -Origin.Y, -Z);
   Result := TAffineTransform.From(M);
+  { and the zoom goes out again }
   if Zoom <> 1 then
     Result.Zoom(Single(1 / Zoom));
 end;
@@ -509,6 +555,7 @@ end;
 { to the border box of the svg }
 function TransformToRoot(AnObject: TLayoutObject): TAffineTransform;
 begin
+  { one step after the other up to the root }
   Result := AnObject.SVG.ToParent;
   while AnObject.SVG.Kind <> TSVGKind.kRoot do
   begin
@@ -532,6 +579,7 @@ var
   List: TCSSValueList;
 begin
   Style := AnObject.Style;
+  { Skia draws the line around it }
   Paint.Style := kSkStroke;
   Paint.StrokeWidth := Width;
   case Style.StrokeLinecap of
@@ -547,8 +595,10 @@ begin
     Paint.StrokeJoin := kSkMiterJoin;
   end;
   Paint.StrokeMiter := Style.StrokeMiterlimit;
+  { for the size of the line dashes do not matter }
   if not WithDashes or not (Style.StrokeDasharray is TCSSValueList) then
     Exit;
+  { percentages are of the diagonal }
   Whole := LengthIn(ViewportOf(AnObject), TSVGLengthMode.kOther);
   List := TCSSValueList(Style.StrokeDasharray);
   if List.Count = 0 then
@@ -561,6 +611,7 @@ begin
     Intervals[I] := SVGLengthOf(List[I mod List.Count], Style, Whole) * DashScale;
     Sum := Sum + Intervals[I];
   end;
+  { nothing but gaps of no length is a full line }
   if Sum = 0 then
     Exit;
   Offset := SVGLengthOf(Style.StrokeDashoffset, Style, Whole) * DashScale;
@@ -574,12 +625,14 @@ end;
 
 procedure SetTextStrokeOf(AnObject: TLayoutObject; var Paint: TSkPaint; Factor: Single);
 begin
+  { the text is drawn larger and then made smaller }
   SetStroke(AnObject, Paint, True, FloatValueForLength(ComputedLength(AnObject.Style.StrokeWidth),
     LengthIn(ViewportOf(AnObject), TSVGLengthMode.kOther)) * Factor, Factor);
 end;
 
 function ReferenceBoxOf(AnObject: TLayoutObject): TRectF;
 begin
+  { letters and inlines have a fill that goes over all of the text }
   while (AnObject.SVG.Kind in [TSVGKind.kInline, TSVGKind.kInlineText]) and (AnObject.Parent.SVG <> nil) do
     AnObject := AnObject.Parent;
   Result := AnObject.SVG.ObjectBox;
@@ -595,11 +648,14 @@ var
   IsSquare: Boolean;
 begin
   Result := Box;
+  { without a line it is as large as the shape }
   Delta := AnObject.SVG.StrokeWidth;
   if Delta <= 0 then
     Exit;
   Style := AnObject.Style;
+  { half of it is outside }
   Delta := Delta / 2;
+  { square ends and sharp corners stand out further than half of the line }
   IsSquare := Style.StrokeLinecap = Kw.kSquare;
   if (AnObject.SVG.Geometry = TSVGGeometry.kPath) and (Style.StrokeLinejoin = Kw.kMiter) then
     if (Style.StrokeMiterlimit < kRoot2) and IsSquare then
@@ -620,15 +676,18 @@ var
   Stroke: TSkStrokeRec;
   Builder: TSkPathBuilder;
 begin
+  { for a tspan the box of the whole text counts }
   if AnObject.SVG.Kind = TSVGKind.kInline then
     Exit(StrokeBoxOf(TLayoutObject(SVGTextRootOf(AnObject))));
   Result := AnObject.SVG.ObjectBox;
+  { a container has no line of its own, but its children do }
   if AnObject.SVG.IsContainer then
   begin
     Result := TRectF.Create(0, 0, 0, 0);
     Child := AnObject.FirstChild;
     while Child <> nil do
     begin
+      { only children that can be seen }
       if (Child.SVG <> nil) and Child.SVG.HasBox then
         Result.Union(Child.SVG.ToParent.MapRect(StrokeBoxOf(Child)));
       Child := Child.NextSibling;
@@ -637,16 +696,20 @@ begin
   end;
   if AnObject.SVG.Kind = TSVGKind.kText then
   begin
+    { letters: a simple way, that may be too large }
     if Result.IsEmpty then
       Result := TRectF.Create(0, 0, 0, 0)
     else if HasStroke(AnObject.Style) then
       Result.Outset(AnObject.SVG.StrokeWidth);
     Exit;
   end;
+  { there is no line to be seen }
   if (AnObject.SVG.Kind <> TSVGKind.kShape) or not HasStroke(AnObject.Style) or not AnObject.SVG.HasBox then
     Exit;
+  { for these the quick way is exact }
   if AnObject.SVG.Geometry in [TSVGGeometry.kRectangle, TSVGGeometry.kEllipse, TSVGGeometry.kCircle] then
     Exit(RoughStrokeBox(AnObject, Result));
+  { the line itself as a path, so its box is right }
   SetStrokeOf(AnObject, Paint, False);
   Stroke := Paint.StrokeRec(kPrecision);
   if Stroke.ApplyToPath(AnObject.SVG.Path, Builder) then
@@ -668,6 +731,7 @@ begin
   Result := ResourceOf(Value, Shape, TSVGKind.kMarker);
 end;
 
+{ the line as wide as it is said, in the units of the shape }
 function StrokeWidthForMarkers(Shape: TLayoutObject): Single;
 var
   M: TAffineTransform;
@@ -676,8 +740,10 @@ begin
   if not Shape.SVG.HasNonScalingStroke then
     Exit;
   M := Shape.SVG.NonScalingTransform;
+  { a shape without any size }
   if not M.IsInvertible then
     Exit(0);
+  { the transform is turned back, as the line did not take part in it }
   Result := Result / ClampToFloat(Sqrt((M.XScaleSquared + M.YScaleSquared) / 2));
 end;
 
@@ -688,15 +754,18 @@ var
   Angle: Single;
 begin
   Result := 0;
+  { a number and a unit }
   Cursor.Init(Text);
   if not Cursor.ParseNumber(Angle, TSVGWhitespaceMode.kAllowLeading) then
     Exit;
+  { 400 of them are a full circle }
   if Cursor.SkipToken('grad') then
     Angle := Angle * Single(360 / 400)
   else if Cursor.SkipToken('rad') then
     Angle := Double(Angle) * (180 / Pi)
   else if Cursor.SkipToken('turn') then
     Angle := Angle * 360
+  { without a unit they are degrees }
   else
     Cursor.SkipToken('deg');
   Cursor.SkipSpaces;
@@ -715,19 +784,24 @@ var
 begin
   Element := Marker.Element;
   Orient := SVGAttribute(Element, kSVGOrientAttr);
+  { the angle that the path has there }
   Angle := Position.Angle;
   if Orient = 'auto-start-reverse' then
   begin
+    { at the beginning it points away from the path }
     if Position.MarkerType = TSVGMarkerType.kStart then
       Angle := Angle + 180;
   end
+  { or always the same one }
   else if Orient <> 'auto' then
     Angle := ParseAngle(Orient);
   Result := TAffineTransform.Translation(Position.Origin.X, Position.Origin.Y);
   Result.Rotate(Angle);
+  { usually a marker is as many times as large as the line is wide }
   if SVGAttribute(Element, kSVGMarkerUnitsAttr) <> 'userSpaceOnUse' then
     Result.Scale(StrokeWidth);
   Viewport := ViewportOf(Marker);
+  { refX and refY are the point of the marker that goes on the path }
   P := Marker.SVG.ToParent.MapPoint(TPointF.Create(
     SVGAttributeLength(Marker, Element, SVGAttribute(Element, kSVGRefXAttr), Pixels(0),
       TSVGLengthMode.kWidth, Viewport),
@@ -747,9 +821,11 @@ var
   Data: TSVGLayoutData;
 begin
   Data := AnObject.SVG;
+  { without a view box all lengths are pixels }
   Data.ViewBox := TRectF.Create(0, 0, 0, 0);
   Data.HasEmptyViewBox := False;
   Text := SVGAttribute(AnObject.Element, kSVGViewBoxAttr);
+  { an address such as file.svg#svgView(...) may say it }
   if (Data.View <> nil) and Data.View.HasViewBox then
   begin
     Data.ViewBox := Data.View.ViewBox;
@@ -769,6 +845,7 @@ begin
         TSVGLengthMode.kHeight, Data.Viewport.Size));
 end;
 
+{ how what is in the view box goes to the room for it }
 function FittedViewBox(AnObject: TLayoutObject; const Viewport: TSizeF): TAffineTransform;
 var
   Ratio: TSVGPreserveAspectRatio;
@@ -780,12 +857,14 @@ begin
   View := AnObject.SVG.View;
   if (View <> nil) and View.HasRatio then
     Ratio := View.Ratio
+  { without a view box a picture is stretched on both sides }
   else if AnObject.SVG.IsInImage and not ((View <> nil) and View.HasViewBox) and
     not ParseViewBox(SVGAttribute(AnObject.Element, kSVGViewBoxAttr), Box) then
     Ratio.IsNone := True
   else
     Ratio := TSVGPreserveAspectRatio.Parse(SVGAttribute(AnObject.Element, kSVGPreserveAspectRatioAttr));
   Result := ViewBoxToViewTransform(AnObject.SVG.ViewBox, Ratio, Viewport);
+  { the address may also have a transform }
   if (View <> nil) and (View.Transform <> nil) then
   begin
     Style := TComputedStyle.Copy(AnObject.Style);
@@ -796,6 +875,7 @@ begin
   end;
 end;
 
+{ all children, and then the box around all of them }
 procedure LayoutChildren(AnObject: TLayoutObject);
 var
   Child: TLayoutObject;
@@ -811,6 +891,7 @@ begin
     LayoutObjectInSVG(Child);
     if (Child.SVG <> nil) and Child.SVG.HasBox then
     begin
+      { a box without a size counts too, as a line is one }
       if Data.HasBox then
         Data.ObjectBox.UnionEvenIfEmpty(Child.SVG.ToParent.MapRect(Child.SVG.ObjectBox))
       else
@@ -828,6 +909,7 @@ var
   Element: TElement;
   Viewport: TSizeF;
 
+  { a side as an attribute says it }
   function Side(Attr: TSVGAttr; Default: TCSSPrimitiveValue; Mode: TSVGLengthMode): Single;
   var
     Owner: TElement;
@@ -845,12 +927,14 @@ var
     Offset: TPointF;
   begin
     Data.LocalTransform := TransformOfStyle(AnObject);
+    { x and y of a use move what it stands for }
     if Element.TagQName.Impl.SVGTag = kSVGUseTag then
     begin
       Offset := PairOf(AnObject.Style.X, AnObject.Style.Y, AnObject.Style, Viewport);
       Data.LocalTransform.Translate(Offset.X, Offset.Y);
     end;
     Data.ToParent := Data.LocalTransform;
+    { then comes the place of the svg in it and its view box }
     if Data.Kind = TSVGKind.kViewportContainer then
       Data.ToParent := Data.LocalTransform * (TAffineTransform.Translation(Data.Viewport.X, Data.Viewport.Y)
         * FittedViewBox(AnObject, Data.Viewport.Size));
@@ -860,6 +944,7 @@ begin
   Data := AnObject.SVG;
   Element := AnObject.Element;
   Viewport := ViewportOf(AnObject);
+  { an svg in an svg }
   if Data.Kind = TSVGKind.kViewportContainer then
   begin
     ReadViewBox(AnObject);
@@ -867,6 +952,7 @@ begin
       Side(kSVGYAttr, Pixels(0), TSVGLengthMode.kHeight), Side(kSVGWidthAttr, PerCent(100), TSVGLengthMode.kWidth),
       Side(kSVGHeightAttr, PerCent(100), TSVGLengthMode.kHeight));
   end
+  { a marker has a room of its own, usually of 3 by 3 }
   else if Data.Kind = TSVGKind.kMarker then
   begin
     ReadViewBox(AnObject);
@@ -879,6 +965,7 @@ begin
     TakeTransform
   else if Data.Kind = TSVGKind.kMarker then
     Data.ToParent := FittedViewBox(AnObject, Data.Viewport.Size);
+  { now children can ask for the size of this one }
   LayoutChildren(AnObject);
   if Data.IsHidden then
   begin
@@ -892,10 +979,12 @@ begin
   TakeTransform;
 end;
 
+{ a polygon as a path }
 function SegmentsOfPoints(const Points: TPointFs; IsClosed: Boolean): TSVGPathSegments;
 var
   I: LongInt;
 begin
+  { one more to go back to the beginning }
   SetLength(Result, Length(Points) + Ord(IsClosed and (Points <> nil)));
   for I := 0 to High(Result) do
   begin
@@ -920,11 +1009,13 @@ var
   Origin, Size, Radii: TPointF;
   Builder: TSkPathBuilder;
 begin
+  { for x, y, width and height as CSS has them }
   Data := AnObject.SVG;
   Style := AnObject.Style;
   Origin := PairOf(Style.X, Style.Y, Style, Viewport);
   Size := PairOf(Style.Width, Style.Height, Style, Viewport);
   Data.ObjectBox := TRectF.Create(Origin.X, Origin.Y, Size.X, Size.Y);
+  { without a size it is not drawn, but it has a box }
   if Data.ObjectBox.IsEmpty then
   begin
     Data.ObjectBox := TRectF.Create(Origin.X, Origin.Y, Max(Size.X, Single(0)), Max(Size.Y, Single(0)));
@@ -939,6 +1030,7 @@ begin
     Radii.X := Max(Single(0), Radii.Y);
   if Style.Ry.IsAuto or (Radii.Y < 0) then
     Radii.Y := Radii.X;
+  { a corner is never rounder than half of the side }
   if (Radii.X > 0) or (Radii.Y > 0) then
     Builder.AddRRect(TSkRRect.MakeRectXY(ToSkRect(Data.ObjectBox), Min(Radii.X, Size.X / 2), Min(Radii.Y, Size.Y / 2)),
       kSkPathCW, 0)
@@ -958,12 +1050,14 @@ begin
   Center := PairOf(Style.Cx, Style.Cy, Style, Viewport);
   if IsCircle then
   begin
+    { a percentage for r is of the diagonal }
     Radii.X := SVGLengthOf(Style.R, Style, LengthIn(Viewport, TSVGLengthMode.kOther));
     Radii.Y := Radii.X;
   end
   else
   begin
     Radii := PairOf(Style.Rx, Style.Ry, Style, Viewport);
+    { auto: as the other radius }
     if Style.Rx.IsAuto or (Radii.X < 0) then
       Radii.X := Radii.Y
     else if Style.Ry.IsAuto or (Radii.Y < 0) then
@@ -972,6 +1066,7 @@ begin
   Radii.X := Max(Radii.X, Single(0));
   Radii.Y := Max(Radii.Y, Single(0));
   Data.ObjectBox := TRectF.Create(Center.X - Radii.X, Center.Y - Radii.Y, Radii.X * 2, Radii.Y * 2);
+  { nothing to be seen }
   if (Radii.X = 0) or (Radii.Y = 0) then
     Exit;
   if Radii.X = Radii.Y then
@@ -987,6 +1082,7 @@ var
   Measure: TSkPathMeasure;
 begin
   Result := 0;
+  { all lines of the path one after the other }
   Measure.Init(Path, False);
   repeat
     Result := Result + Measure.Length;
@@ -1005,6 +1101,7 @@ var
   Wanted, Whole: Single;
   A, B: TSkPoint;
 
+  { an attribute without which it is 0 }
   function Side(Attr: TSVGAttr; Mode: TSVGLengthMode): Single;
   begin
     Result := SVGAttributeLength(AnObject, Element, SVGAttribute(Element, Attr), Pixels(0), Mode, Viewport);
@@ -1013,11 +1110,13 @@ var
 begin
   Data := AnObject.SVG;
   Element := AnObject.Element;
+  { as if there were nothing, until it is known better }
   Data.Geometry := TSVGGeometry.kEmpty;
   Data.Path := Default(TSkPath);
   Data.Markers := nil;
   Viewport := ViewportOf(AnObject);
   Segments := nil;
+  { each kind has attributes of its own }
   case Element.TagQName.Impl.SVGTag of
     kSVGRectTag:
       MakeRectangle(AnObject, Viewport);
@@ -1034,6 +1133,7 @@ begin
       end;
     kSVGPolygonTag, kSVGPolylineTag:
       begin
+        { something wrong in the list means that there is nothing }
         if not ParseSVGPoints(SVGAttribute(Element, kSVGPointsAttr), Points) then
           Points := nil;
         Segments := SegmentsOfPoints(Points, Element.TagQName.Impl.SVGTag = kSVGPolygonTag);
@@ -1041,11 +1141,13 @@ begin
   else
     Segments := SegmentsOf(Element);
   end;
+  { lines, polygons and paths }
   if Segments <> nil then
   begin
     Data.Path := BuildPath(Segments);
     if Data.Path.IsEmpty then
       Data.Geometry := TSVGGeometry.kEmpty
+    { a line is drawn in a quicker way }
     else if Data.Path.IsLine(A, B) then
       Data.Geometry := TSVGGeometry.kLine
     else
@@ -1056,18 +1158,22 @@ begin
   end
   else if not (Element.TagQName.Impl.SVGTag in [kSVGRectTag, kSVGCircleTag, kSVGEllipseTag]) then
     Data.ObjectBox := TRectF.Create(0, 0, 0, 0);
+  { percentages are possible here too }
   Data.StrokeWidth := FloatValueForLength(ComputedLength(AnObject.Style.StrokeWidth),
     LengthIn(Viewport, TSVGLengthMode.kOther));
   { so many units is all of the line said to be long }
   Data.DashScale := 1;
   Text := SVGAttribute(Element, kSVGPathLengthAttr);
+  { only dashes need to know it }
   if (Text = '') or not (AnObject.Style.StrokeDasharray is TCSSValueList) then
     Exit;
   Cursor.Init(Text);
+  { what cannot be read counts as 0 }
   if not Cursor.ParseNumber(Wanted) or not Cursor.AtEnd then
     Wanted := 0;
   if Wanted < 0 then
     Exit;
+  { dashes are stretched so that they fit }
   Whole := PathLength(Data.Path);
   if Whole = 0 then
     Data.DashScale := 0
@@ -1077,6 +1183,7 @@ begin
     Data.DashScale := ClampToFloat(Whole / Wanted);
 end;
 
+{ where the drawn marker is, seen from the shape }
 function MarkerBox(Marker: TLayoutObject; const M: TAffineTransform): TRectF;
 begin
   Result := M.MapRect(Marker.SVG.ToParent.MapRect(Marker.SVG.DecoratedBox));
@@ -1092,6 +1199,7 @@ var
 begin
   Data := AnObject.SVG;
   MakeShape(AnObject);
+  { an empty path has no box }
   Data.HasBox := Data.Geometry <> TSVGGeometry.kEmpty;
   Data.LocalTransform := TransformOfStyle(AnObject);
   Data.ToParent := Data.LocalTransform;
@@ -1099,26 +1207,31 @@ begin
   Data.DecoratedBox := Data.ObjectBox;
   if not Data.HasBox then
     Exit;
+  { the line keeps its width, however large the shape becomes }
   if Data.HasNonScalingStroke then
   begin
     Zoom := AnObject.Style.EffectiveZoom;
     Data.NonScalingTransform := TAffineTransform.Scaling(Single(1 / Zoom), Single(1 / Zoom))
       * TransformToRoot(AnObject);
+    { so the line is made on the page, and not in the shape }
     Data.NonScalingPath := Data.Path.Transform(Data.NonScalingTransform.ToSkMatrix);
     if Data.NonScalingTransform.IsInvertible then
     begin
       Outer := RoughStrokeBox(AnObject, ToRectF(Data.NonScalingPath.Bounds));
+      { back to the shape, for its box }
       Data.DecoratedBox.Union(Data.NonScalingTransform.Inverse.MapRect(Outer));
     end;
   end
   else if HasStroke(AnObject.Style) then
     Data.DecoratedBox := RoughStrokeBox(AnObject, Data.ObjectBox);
+  { at each place of a marker its own box comes on top }
   Width := StrokeWidthForMarkers(AnObject);
   for I := 0 to High(Data.Markers) do
   begin
     Marker := MarkerFor(AnObject, Data.Markers[I]);
     if Marker = nil then
       Continue;
+    { it may stand after the shape in the page }
     LayoutObjectInSVG(Marker);
     Data.DecoratedBox.Union(MarkerBox(Marker, MarkerTransformation(Marker, Data.Markers[I], Width)));
   end;
@@ -1145,13 +1258,17 @@ begin
   Result := TSizeF.Create(Size.X, Size.Y);
   AutoWidth := (Size.X < 0) or Style.Width.IsAuto;
   AutoHeight := (Size.Y < 0) or Style.Height.IsAuto;
+  { both are known, so the picture does not matter }
   if not AutoWidth and not AutoHeight then
     Exit;
   Image := AnObject.SVG.Image;
+  { it is not there yet }
   if (Image = nil) or Image.IsBroken then
     Exit;
+  { what the picture itself says about its size }
   Natural := Image.Sizing;
   HasRatio := (Natural.RatioWidth > 0) and (Natural.RatioHeight > 0);
+  { the size that all things without one have in CSS }
   Whole := TSizeF.Create(kDefaultWidth, kDefaultHeight);
   if Natural.HasWidth and Natural.HasHeight then
     Whole := TSizeF.Create(Natural.Width, Natural.Height)
@@ -1174,8 +1291,10 @@ begin
     if Whole.Height > kDefaultHeight then
       Whole := TSizeF.Create(SideForRatio(kDefaultHeight, Natural.RatioHeight, Natural.RatioWidth), kDefaultHeight);
   end;
+  { both sides from the picture }
   if AutoWidth and AutoHeight then
     Exit(Whole);
+  { or one of them after the other }
   if AutoHeight then
     if HasRatio then
       Result.Height := SideForRatio(Size.X, Natural.RatioWidth, Natural.RatioHeight)
@@ -1196,6 +1315,7 @@ begin
   Data := AnObject.SVG;
   Style := AnObject.Style;
   Viewport := ViewportOf(AnObject);
+  { the picture fills this box, by preserveAspectRatio }
   Data.ObjectBox := TRectF.Create(PairOf(Style.X, Style.Y, Style, Viewport),
     ImageSizeOf(AnObject, PairOf(Style.Width, Style.Height, Style, Viewport)));
   Data.DecoratedBox := Data.ObjectBox;
@@ -1219,19 +1339,23 @@ var
   Available: TLogicalSize;
   Fragment: TPhysicalBoxFragment;
 begin
+  { HTML in an svg: it is laid out like a page of that size }
   Data := AnObject.SVG;
   Style := AnObject.Style;
   Viewport := ViewportOf(AnObject);
   Size := PairOf(Style.Width, Style.Height, Style, Viewport);
   Data.Viewport := TRectF.Create(PairOf(Style.X, Style.Y, Style, Viewport), TSizeF.Create(Size.X, Size.Y));
+  { layout of boxes has the zoom in it }
   Zoom := Style.EffectiveZoom;
   Available := ToLogicalSize(TPhysicalSize.Create(LayoutUnit(Data.Viewport.Width * Zoom),
     LayoutUnit(Data.Viewport.Height * Zoom)), Style.GetWritingMode);
+  { it is a new formatting context with a fixed size }
   Space := TConstraintSpace.Create(Style.GetWritingMode, Style.GetWritingDirection, True);
   Space.SetAvailableSize(Available);
   Space.SetPercentageSize(Available);
   Space.SetIsFixedInlineSize(True);
   Space.SetIsFixedBlockSize(True);
+  { all that is in it }
   Fragment := LayoutBlockNode(TLayoutBox(AnObject), Space).Box;
   Data.Content := Fragment;
   Data.Location := TPhysicalOffset.Create(TLayoutUnit.FromFloatFloor(Data.Viewport.X * Zoom),
@@ -1240,11 +1364,13 @@ begin
   Data.HasBox := not Data.Viewport.IsEmpty;
   Data.LocalTransform := TransformOfStyle(AnObject);
   Data.ToParent := Data.LocalTransform;
+  { back to the units of the svg }
   Data.ToParent.Scale(Single(1 / Zoom));
   Data.DecoratedBox := TRectF.Create(Data.Location.Left.ToFloat, Data.Location.Top.ToFloat,
     Fragment.Size.Width.ToFloat, Fragment.Size.Height.ToFloat);
   { its parent takes it for one with zoom }
   Data.ObjectBox.Scale(Zoom);
+  { there may be another svg in it }
   FindSVGIn(Fragment);
 end;
 
@@ -1256,9 +1382,11 @@ var
   Style: TComputedStyle;
   Above: TTransform;
 begin
+  { first to the outermost svg }
   M := TransformToRoot(AnObject);
   while (AnObject <> nil) and ((AnObject.SVG = nil) or (AnObject.SVG.Kind <> TSVGKind.kRoot)) do
     AnObject := AnObject.Parent;
+  { then through all boxes that it is in }
   while AnObject <> nil do
   begin
     Style := AnObject.Style;
@@ -1274,6 +1402,7 @@ begin
     AnObject := AnObject.Parent;
   end;
   Result := ClampToFloat(Sqrt((M.XScaleSquared + M.YScaleSquared) / 2));
+  { a scale of nothing would make letters without any size }
   if Result = 0 then
     Result := 1;
 end;
@@ -1288,22 +1417,27 @@ var
   Size, Adjusted, Zoom: Single;
 begin
   Style := AnObject.Style;
+  { the page wants the exact shape of letters }
   if Style.Font.Description.TextRendering = kGeometricPrecision then
     Factor := 1;
   AnObject.SVG.ScalingFactor := Factor;
   Description := Style.Font.Description^;
   Size := 0;
+  { a font without size stays so }
   if Description.SpecifiedSize >= Single(1.1920929e-7) then
     Size := Min(Single(kMaximumAllowedFontSize), Single(Description.SpecifiedSize * Factor));
+  { nothing changes: the same font can be used }
   if Size = Description.ComputedSize then
   begin
     AnObject.SVG.ScaledFont := Style.Font;
     Exit;
   end;
   Zoom := Style.EffectiveZoom;
+  { what is between letters grows with them }
   Description.LetterSpacingLength := TLength.FromPixels(Single(Description.LetterSpacing * Factor) / Zoom);
   Description.WordSpacingLength := TLength.FromPixels(Single(Description.WordSpacing * Factor) / Zoom);
   Description.ComputedSize := Size;
+  { font-size-adjust has to be counted again }
   if Description.HasSizeAdjust and
     MetricsMultiplierAdjustedFontSize(Style.Font.PrimaryFont, Description, Adjusted) then
     Description.AdjustedSize := Adjusted;
@@ -1317,6 +1451,7 @@ var
   I: LongInt;
 begin
   Result := Box;
+  { letters without a size have no line either }
   if Box.IsEmpty then
     Exit(TRectF.Create(0, 0, 0, 0));
   if HasStroke(AnObject.Style) then
@@ -1325,6 +1460,7 @@ begin
   Shadows := ShadowsOf(AnObject.Style.TextShadow, AnObject.Style);
   if Shadows = nil then
     Exit;
+  { the furthest that any shadow goes on each side }
   Around := TOutsetsF.Create(0);
   for I := 0 to High(Shadows) do
     Around.SetToMax(Shadows[I].Outsets);
@@ -1346,6 +1482,7 @@ var
   procedure UniteWithParents(Text: TLayoutObject; const Box: TRectF);
   begin
     Text := Text.Parent;
+    { up to the text itself }
     while (Text <> nil) and (Text <> AnObject) do
     begin
       if Text.SVG <> nil then
@@ -1360,9 +1497,11 @@ var
 begin
   Data := AnObject.SVG;
   Style := AnObject.Style;
+  { once without its box, since the size of letters needs it }
   Data.LocalTransform := TransformOfStyle(AnObject);
   Data.ToParent := Data.LocalTransform;
   Factor := ScreenScalingFactor(AnObject);
+  { all inlines and texts get larger fonts }
   ScaleFont(AnObject, Factor);
   Child := AnObject.FirstChild;
   while Child <> nil do
@@ -1375,6 +1514,7 @@ begin
   { what was found out for letters of another size }
   TLayoutBlockFlow(AnObject).InlineData := nil;
   TLayoutBox(AnObject).LayoutData := nil;
+  { the line can be as long as it wants }
   Space := TConstraintSpace.Create(Style.GetWritingMode, Style.GetWritingDirection, True);
   Space.SetAvailableSize(Default(TLogicalSize));
   Fragment := LayoutBlockNode(TLayoutBox(AnObject), Space).Box;
@@ -1382,6 +1522,7 @@ begin
   Data.ObjectBox := TRectF.Create(0, 0, 0, 0);
   Data.HasBox := Fragment.Items <> nil;
   if Data.HasBox then
+    { now the letters have places, so the box can be put together }
     for Item in Fragment.Items.Items do
       if Item.SVG <> nil then
       begin
@@ -1389,9 +1530,11 @@ begin
         Data.ObjectBox.Union(Box);
         UniteWithParents(Item.LayoutObject, Box);
       end;
+  { the width of the line, for its own box }
   Data.StrokeWidth := FloatValueForLength(ComputedLength(Style.StrokeWidth),
     LengthIn(ViewportOf(AnObject), TSVGLengthMode.kOther));
   Data.DecoratedBox := VisualBoxOfText(AnObject, Data.ObjectBox);
+  { the inlines have a box too }
   Child := AnObject.FirstChild;
   while Child <> nil do
   begin
@@ -1406,9 +1549,11 @@ end;
 
 procedure LayoutObjectInSVG(AnObject: TLayoutObject);
 begin
+  { done already, or it asks for itself }
   if (AnObject.SVG = nil) or AnObject.SVG.IsLaidOut or AnObject.SVG.IsInLayout then
     Exit;
   AnObject.SVG.IsInLayout := True;
+  { each kind has a way of its own }
   case AnObject.SVG.Kind of
     TSVGKind.kShape: LayoutShape(AnObject);
     TSVGKind.kImage: LayoutImage(AnObject);
@@ -1425,12 +1570,14 @@ procedure MarkForLayout(AnObject: TLayoutObject);
 var
   Child: TLayoutObject;
 begin
+  { all in it must be laid out again }
   Child := AnObject.FirstChild;
   while Child <> nil do
   begin
     if Child.SVG <> nil then
     begin
       Child.SVG.IsLaidOut := False;
+      { these mark their own content, when they are laid out }
       if not (Child.SVG.Kind in [TSVGKind.kForeignObject, TSVGKind.kText]) then
         MarkForLayout(Child);
     end;
@@ -1445,9 +1592,11 @@ var
 begin
   Data := Root.SVG;
   Zoom := Root.Style.EffectiveZoom;
+  { the svg counts without zoom }
   Data.Viewport := TRectF.Create(0, 0, Content.Width.ToFloat / Zoom, Content.Height.ToFloat / Zoom);
   ReadViewBox(Root);
   Data.ToParent := FittedViewBox(Root, Data.Viewport.Size);
+  { to the content box, with the zoom }
   Data.ToParent.PostConcat(TAffineTransform.Create(Zoom, 0, 0, Zoom, Content.Left.ToFloat, Content.Top.ToFloat));
   Data.LocalTransform := Data.ToParent;
   MarkForLayout(Root);
@@ -1462,13 +1611,16 @@ begin
   if (Fragment = nil) or not Fragment.IsBox then
     Exit;
   Box := TPhysicalBoxFragment(Fragment);
+  { only the outermost svg is a box of the page }
   if (Box.LayoutObject is TLayoutSVGRoot) and (Box.LayoutObject.SVG <> nil) then
   begin
+    { borders and paddings do not belong to the picture }
     Content := TPhysicalRect.Create(Default(TPhysicalOffset), Box.Size);
     Content.Contract(Box.Border + Box.Padding);
     LayoutSVGRoot(Box.LayoutObject, Content);
   end
   else
+    { any other box may have one in it }
     FindSVGIn(Box);
 end;
 
@@ -1476,8 +1628,10 @@ procedure FindSVGIn(Fragment: TPhysicalBoxFragment);
 var
   I: LongInt;
 begin
+  { boxes that are beside each other }
   for I := 0 to High(Fragment.Children) do
     LayoutIfSVG(Fragment.Children[I].Fragment);
+  { and those that are in lines }
   if Fragment.Items <> nil then
     for I := 0 to High(Fragment.Items.Items) do
       LayoutIfSVG(Fragment.Items.Items[I].Box);

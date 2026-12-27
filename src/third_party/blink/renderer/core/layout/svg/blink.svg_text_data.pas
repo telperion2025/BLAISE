@@ -14,6 +14,7 @@ interface
 uses gfx.geometry, blink.heap;
 
 type
+  { what can be said for a single character }
   TSVGCharacterValue = (kX, kY, kDX, kDY, kRotate);
 
   { of one character }
@@ -32,6 +33,7 @@ type
 
   { the characters of an element }
   TSVGTextContentRange = record
+    { first and last character, with both }
     LayoutObject: TGarbageCollected;
     First, Last: LongInt;
   end;
@@ -60,6 +62,7 @@ type
     FData: TSVGInlineNodeData;
     FIndex: LongInt;
   public
+    { from the first character on }
     procedure Init(Data: TSVGInlineNodeData);
     { Index is never less than the last time }
     function AdvanceTo(Index: LongInt): TSVGCharacterData;
@@ -68,7 +71,9 @@ type
   { of a piece of text that has its place. All but Angle is in the size that the text is shaped in }
   TSVGTextFragment = class(TGarbageCollected)
   public
+    { where it is, without being turned }
     Rect: TRectF;
+    { how much wider the letters are, how they are turned, and how far they are beside the path }
     LengthAdjustScale, Angle, BaselineShift: Single;
     IsInTextPath: Boolean;
   end;
@@ -80,6 +85,7 @@ var
   I: SizeInt;
 begin
   for I := 0 to High(Ranges) do
+    { the objects must stay alive }
     Visitor.Trace(Ranges[I].LayoutObject);
 end;
 
@@ -101,11 +107,13 @@ end;
 
 function TSVGCharacterDataIterator.AdvanceTo(Index: LongInt): TSVGCharacterData;
 begin
+  { the list is sorted by the character, so one way through is enough }
   while (FIndex < Length(FData.Characters)) and (FData.Characters[FIndex].Index < Index) do
     Inc(FIndex);
   if (FIndex < Length(FData.Characters)) and (FData.Characters[FIndex].Index = Index) then
     Result := FData.Characters[FIndex].Data
   else
+    { nothing is said of it }
     Result := Default(TSVGCharacterData);
 end;
 
