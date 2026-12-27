@@ -15,11 +15,16 @@ uses
 type
   TFieldsetLayoutAlgorithm = class(TLayoutAlgorithm)
   private
+    { the box itself, which knows its legend and its content }
     FFieldset: TLayoutFieldset;
+    { how far down the content goes so far }
     FIntrinsicBlockSize: TLayoutUnit;
     FBorders, FPadding: TBoxStrut;
+    { on the upper border }
     procedure LayoutLegend(Legend: TLayoutBox);
+    { below the legend. It has the padding and does all that the style says of children }
     procedure LayoutContent(PaddingBoxSize: TLogicalSize);
+    { the room for the content box }
     function ContentSpace(const PaddingBoxSize: TLogicalSize): TConstraintSpace;
   public
     constructor Create(ABox: TLayoutBox; ASpace: TConstraintSpace; const AGeometry: TFragmentGeometry); override;
@@ -37,6 +42,7 @@ type
   Kw = TCSSValueID;
   TLegendAlignment = (kStart, kCenter, kEnd);
 
+{ auto margins come before text-align }
 function LegendAlignmentOf(LegendStyle, FieldsetStyle: TComputedStyle): TLegendAlignment;
 var StartIsAuto, EndIsAuto: Boolean;
 begin
@@ -67,6 +73,7 @@ var
   PaddingBoxSize: TLogicalSize;
   OfLegend, Least: TLayoutUnit;
 begin
+  { begins below the upper border, or below the legend if that is lower }
   FIntrinsicBlockSize := FBorders.BlockStart;
   PaddingBoxSize := ShrinkLogicalSize(Builder.Size, FBorders);
   Least := LayoutUnit(0);
@@ -75,18 +82,24 @@ begin
     LayoutLegend(FFieldset.Legend);
     { below the border }
     OfLegend := FIntrinsicBlockSize - FBorders.BlockStart;
+    { the legend takes some of a given height }
     if PaddingBoxSize.BlockSize <> kIndefiniteSize then
       PaddingBoxSize.BlockSize := MaxUnit(PaddingBoxSize.BlockSize - OfLegend, FPadding.BlockSum);
+    { it is never lower than its legend }
     if not Box.ShouldApplyBlockSizeContainment then Least := BorderPadding.BlockSum + OfLegend;
   end;
+  { the content comes last, as it is below the legend }
   LayoutContent(PaddingBoxSize);
 
   FIntrinsicBlockSize := ClampIntrinsicBlockSize(Space, Box, BorderPadding, FIntrinsicBlockSize + FBorders.BlockEnd,
     kIndefiniteSize);
+  { the given height, but not less than the legend needs }
   Builder.Size.BlockSize := MaxUnit(Least, ComputeBlockSizeForFragment(Space, Box, BorderPadding,
     FIntrinsicBlockSize, Builder.Size.InlineSize));
   Builder.IntrinsicBlockSize := FIntrinsicBlockSize;
+  { the border has a gap at the legend, which painting has to know }
   Builder.IsFieldsetContainer := True;
+  { a percentage of the height goes to the content, which is a box in between }
   if Style.LogicalHeight.HasPercentOrStretch or Style.LogicalMinHeight.HasPercentOrStretch or
     Style.LogicalMaxHeight.HasPercentOrStretch then Builder.HasDescendantThatDependsOnPercentageBlockSize := True;
   Result := Builder.Finish;
@@ -102,6 +115,7 @@ var
   Offset: TLogicalOffset;
   Free: TLayoutUnit;
 begin
+  { laid out like a block in the fieldset }
   PercentageSize := CalculateChildPercentageSize(Space, Box, ChildAvailableSize);
   Margins := ComputeMarginsFor(Legend.Style, PercentageSize.InlineSize, Space.Mode);
   LegendSpace := TConstraintSpace.Create(Space.Mode.WritingMode, Legend.Style.GetWritingDirection, True);
@@ -111,9 +125,11 @@ begin
   LegendResult := LayoutBlockNode(Legend, LegendSpace);
   Size := LegendResult.Fragment.LogicalSize(Space.Mode);
 
+  { half of the border is above and half below }
   Offset.BlockOffset := (FBorders.BlockStart - Size.BlockSize).ClampNegativeToZero / 2;
   FIntrinsicBlockSize := MaxUnit(FBorders.BlockStart, Offset.BlockOffset + Size.BlockSize + Margins.BlockEnd);
   Offset.InlineOffset := BorderPadding.InlineStart + Margins.InlineStart;
+  { to the side that align or text-align say }
   Free := ChildAvailableSize.InlineSize - Size.InlineSize;
   if Free > 0 then
     case LegendAlignmentOf(Legend.Style, Style) of
@@ -123,6 +139,7 @@ begin
   Builder.AddResult(LegendResult, Offset);
 end;
 
+{ as wide as the fieldset, and as high if that is known }
 function TFieldsetLayoutAlgorithm.ContentSpace(const PaddingBoxSize: TLogicalSize): TConstraintSpace;
 begin
   Result := TConstraintSpace.Create(Space.Mode.WritingMode, FFieldset.Content.Style.GetWritingDirection, True);
@@ -147,6 +164,7 @@ begin
     begin
       if Most > FPadding.BlockSum then
         Most := MaxUnit(Most - (FIntrinsicBlockSize + FBorders.BlockEnd), FPadding.BlockSum);
+      { it would get higher than allowed, so it is laid out again with that height }
       if ContentResult.Fragment.LogicalSize(Space.Mode).BlockSize >= Most then
       begin
         PaddingBoxSize.BlockSize := Most;
@@ -155,14 +173,17 @@ begin
     end;
   end;
   Builder.AddResult(ContentResult, TLogicalOffset.Create(FBorders.InlineStart, FIntrinsicBlockSize));
+  { the baseline of a fieldset is that of its content }
   if ContentResult.Box.FirstBaseline.HasValue then
     Builder.FirstBaseline := FIntrinsicBlockSize + ContentResult.Box.FirstBaseline.Value;
   if ContentResult.Box.LastBaseline.HasValue then
     Builder.LastBaseline := FIntrinsicBlockSize + ContentResult.Box.LastBaseline.Value;
   if ContentResult.Box.UseLastBaselineForInlineBaseline then Builder.UseLastBaselineForInlineBaseline := True;
+  { the content ends here }
   FIntrinsicBlockSize := FIntrinsicBlockSize + ContentResult.Fragment.LogicalSize(Space.Mode).BlockSize;
 end;
 
+{ the wider of legend and content }
 function TFieldsetLayoutAlgorithm.ComputeMinMaxSizes(const FloatInput: TMinMaxSizesFloatInput): TMinMaxSizesResult;
 
   function ContributionOf(Child: TLayoutBox): TMinMaxSizesResult;
@@ -178,6 +199,7 @@ function TFieldsetLayoutAlgorithm.ComputeMinMaxSizes(const FloatInput: TMinMaxSi
 
 var OfContent: TMinMaxSizesResult;
 begin
+  { as if it were empty }
   if Box.ShouldApplyInlineSizeContainment then
   begin
     CalculateMinMaxSizesIgnoringChildren(Box, BorderPadding, Result);
@@ -185,6 +207,7 @@ begin
   end;
   Result := Default(TMinMaxSizesResult);
   if FFieldset.Legend <> nil then Result := ContributionOf(FFieldset.Legend);
+  { the legend is within the padding, and the content has the padding in it }
   Result.Sizes := Result.Sizes + FPadding.InlineSum;
   OfContent := ContributionOf(FFieldset.Content);
   Result.Sizes.MinSize := MaxUnit(Result.Sizes.MinSize, OfContent.Sizes.MinSize);

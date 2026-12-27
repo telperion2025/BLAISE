@@ -30,10 +30,13 @@ implementation
 
 class function TLayoutUnitDiffuser.Create(const Size: TLayoutUnit; Buckets: LongInt): TLayoutUnitDiffuser;
 begin
+  { the whole part, which all get }
   Result.BaseSize := Size / Buckets;
+  { what is left, twice, so that halves need no fractions }
   Result.FDx := Int64(Size.RawValue mod Buckets) * 2;
   Result.FDy := Int64(Buckets) * 2;
   Result.FX := 0;
+  { begins in the middle of a step }
   Result.FY := Buckets;
   Result.FCount := Buckets;
 end;
@@ -44,7 +47,9 @@ begin
     Exit(LayoutUnit(0));
   Dec(FCount);
   Result := BaseSize;
+  { each time the line rises by its slope }
   FX := FX + FDx;
+  { it has passed the next step, so this place gets one 64th more }
   if FX >= FY then
   begin
     FY := FY + FDy;

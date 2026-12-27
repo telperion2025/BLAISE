@@ -21,6 +21,8 @@ uses
 type
   TFlexLayoutAlgorithm = class(TLayoutAlgorithm)
   private type
+    { the items are asked for in three ways: to place them, for the width of a row, and for that of columns side by
+      side }
     TPhase = (kLayout, kRowIntrinsicSize, kColumnWrapIntrinsicSize);
 
     { a value for each side as the container sees them }
@@ -31,46 +33,66 @@ type
     TFlexLine = record
       { in the order in which they are placed }
       Items: TArray<LongInt>;
+      { what is left along the line, and how thick the line is }
       MainFreeSpace, CrossSize: TLayoutUnit;
       { from the edge that the group is aligned to. Min if there is none }
       MajorBaseline, MinorBaseline: TLayoutUnit;
+      { margins that are auto come before justify-content }
       AutoMarginCount: LongInt;
+      { from the edge of the container }
       CrossOffset: TLayoutUnit;
     end;
     TFlexLines = TArray<TFlexLine>;
   private
+    { the style, read once }
     FIsWebkitBox, FIsColumn, FIsWrapReverse, FIsReverse, FIsMultiLine, FIsHorizontalFlow: Boolean;
+    { the thickness of the line is known before the items are, or some item has a percentage of a height }
     FIsCrossSizeDefinite, FHasColumnPercentFlexBasis: Boolean;
+    { text-wrap: balance for flex boxes. 0 without it }
     FBalanceMinLineCount: LongInt;
     FChildPercentageSize: TLogicalSize;
+    { between two items, and between two lines }
     FItemGap, FLineGap: TLayoutUnit;
     FItems: TFlexItems;
+    { those with position: absolute, which are no items }
     FOofChildren: TArray<TLayoutBox>;
+    { the height with borders, and for columns the widest word in any item }
     FTotalBlockSize, FLargestMinContribution: TLayoutUnit;
 
+    { with -webkit-box-pack }
     function ResolvedJustifyContent: TContentAlignment;
+    { with -webkit-box-align. What is start and end is turned to the lines here }
     function ResolvedAlignSelf(ChildStyle: TComputedStyle; IsOutOfFlow: Boolean = False): TItemPosition;
+    { from top, right, bottom and left }
     function ToFlexSides(const Strut: TPhysicalBoxStrut): TFlexSides;
     function MainContentExtent(const SumHypotheticalSize: TLayoutUnit): TLayoutUnit;
+    { from the edge that its group is aligned to, with the margin }
     function AscentFrom(const Item: TFlexItem; const Baseline, BlockSize: TLayoutUnit): TLayoutUnit;
     function BaselineAscent(const Item: TFlexItem; Fragment: TPhysicalBoxFragment): TLayoutUnit;
     function SynthesizedAscent(const Item: TFlexItem; const BlockSize: TLayoutUnit): TLayoutUnit;
+    { is the item kept from getting smaller than its content? }
     function ShouldApplyAutoMinSize(Child: TLayoutBox): Boolean;
 
+    { three kinds of room for an item: to ask how wide it wants to be, to find flex-basis, and to lay it out }
     function SpaceForIntrinsicInlineSize(Child: TLayoutBox; Alignment: TItemPosition): TConstraintSpace;
     function SpaceForFlexBasis(Child: TLayoutBox): TConstraintSpace;
     function SpaceForLayout(Child: TLayoutBox; Alignment: TItemPosition; IsInitialBlockSizeIndefinite: Boolean;
       const OverrideInlineSize, MainSize, LineCrossSize: TOptionalUnit): TConstraintSpace;
 
+    { finds flex-basis, the limits, and how the item is aligned }
     function CreateItem(Child: TLayoutBox; IsOnlyChild: Boolean; Phase: TPhase): TFlexItem;
     procedure CreateItems(Phase: TPhase);
+    { only for a container with a single line }
     function DefiniteLineCrossSize: TOptionalUnit;
     { TotalIntrinsicBlockSize: with borders and paddings }
     function PlaceItems(Phase: TPhase; out TotalIntrinsicBlockSize: TLayoutUnit): TFlexLines;
+    { for row-reverse, column-reverse and wrap-reverse }
     procedure ApplyReversals(var Lines: TFlexLines);
+    { now the size of the container is known }
     procedure GiveItemsFinalPositionAndSize(var Lines: TFlexLines);
     procedure HandleOutOfFlowItems;
 
+    { how wide the container wants to be }
     function MinMaxSizesOfRow: TMinMaxSizesResult;
     function MinMaxSizesOfMultilineColumn: TMinMaxSizesResult;
   public
@@ -98,6 +120,7 @@ type
   { finds the baselines of the container }
   TBaselineAccumulator = record
     FontBaseline: TFontBaseline;
+    { those of the first and the last line. Fallback: if nothing in the line is aligned to a baseline }
     FirstMajor, FirstMinor, FirstFallback, LastMajor, LastMinor, LastFallback: TOptionalUnit;
     procedure AddItem(Fragment: TPhysicalBoxFragment; const Mode: TWritingDirectionMode;
       const BlockOffset: TLayoutUnit; IsFirstLine, IsLastLine: Boolean);
@@ -112,8 +135,10 @@ type
 procedure TBaselineAccumulator.AddItem(Fragment: TPhysicalBoxFragment; const Mode: TWritingDirectionMode;
   const BlockOffset: TLayoutUnit; IsFirstLine, IsLastLine: Boolean);
 begin
+  { the first item that is there }
   if IsFirstLine and not FirstFallback.HasValue then
     FirstFallback := BlockOffset + FirstBaselineOrSynthesize(Fragment, Mode, FontBaseline);
+  { the last one stays }
   if IsLastLine then
     LastFallback := BlockOffset + LastBaselineOrSynthesize(Fragment, Mode, FontBaseline);
 end;
@@ -121,6 +146,7 @@ end;
 procedure TBaselineAccumulator.AddLine(const CrossOffset, CrossSize, MajorBaseline, MinorBaseline: TLayoutUnit;
   IsFirst, IsLast: Boolean);
 begin
+  { those of the major group are measured from the start, the others from the end }
   if MajorBaseline <> TLayoutUnit.Min then
   begin
     if IsFirst then
@@ -139,6 +165,7 @@ end;
 
 function TBaselineAccumulator.FirstBaseline: TOptionalUnit;
 begin
+  { aligned ones are before all others }
   if FirstMajor.HasValue then
     Result := FirstMajor
   else if FirstMinor.HasValue then
@@ -164,16 +191,20 @@ function InitialContentPositionOffset(const Data: TContentAlignment; const FreeS
 begin
   Result := LayoutUnit(0);
   case Data.Distribution of
+    { the first item begins at the edge }
     TContentDistribution.kSpaceBetween:
       begin
+        { a reversed line begins at the other edge }
         if IsReverse and not ((FreeSpace > 0) and (Count > 1)) then
           Result := FreeSpace;
         Exit;
       end;
     TContentDistribution.kSpaceAround:
+      { half of what is between two items }
       if (FreeSpace > 0) and (Count > 0) then
         Exit(FreeSpace / (2 * Count))
       else
+        { nothing to share: they are in the middle, and do not stick out at the start }
         Exit((FreeSpace / 2).ClampNegativeToZero);
     TContentDistribution.kSpaceEvenly:
       if (FreeSpace > 0) and (Count > 0) then
@@ -187,12 +218,14 @@ begin
         Exit;
       end;
   end;
+  { safe: does not stick out at the start }
   if (FreeSpace <= 0) and (Data.Overflow = TOverflowAlignment.kSafe) then
     Exit;
   case Data.Position of
     TContentPosition.kCenter: Result := FreeSpace / 2;
     TContentPosition.kStart: ;
     TContentPosition.kEnd: Result := FreeSpace;
+    { flex-end goes round with the direction, end does not }
     TContentPosition.kFlexEnd:
       if not IsReverse then
         Result := FreeSpace;
@@ -207,9 +240,11 @@ function ContentDistributionSpace(const Data: TContentAlignment; const FreeSpace
   TLayoutUnitDiffuser;
 begin
   Result := Default(TLayoutUnitDiffuser);
+  { one item alone has nothing beside it }
   if (FreeSpace <= 0) or (Count <= 1) then
     Exit;
   case Data.Distribution of
+    { between: none at the edges. Evenly: also before the first and after the last. Around: half as much there }
     TContentDistribution.kSpaceBetween: Result := TLayoutUnitDiffuser.Create(FreeSpace, Count - 1);
     TContentDistribution.kSpaceEvenly: Result := TLayoutUnitDiffuser.Create(FreeSpace, Count + 1);
     TContentDistribution.kSpaceAround: Result := TLayoutUnitDiffuser.Create(FreeSpace, Count);
@@ -227,12 +262,16 @@ begin
   FIsWrapReverse := Style.IsWrapReverseFlexbox;
   FIsReverse := Style.IsReverseFlexbox;
   FIsMultiLine := Style.IsMultiLineFlexbox;
+  { is the main axis from left to right on the page? }
   FIsHorizontalFlow := IsHorizontalWritingMode(Style.GetWritingMode) <> FIsColumn;
+  { the width of a container is always known in layout }
   FIsCrossSizeDefinite := FIsColumn or (ChildAvailableSize.BlockSize <> kIndefiniteSize);
   FBalanceMinLineCount := Style.BalancedFlexLineCount;
   FChildPercentageSize := CalculateChildPercentageSize(Space, Box, ChildAvailableSize);
+  { for a row, column-gap is between the items }
   FItemGap := Style.UsedColumnGap(FChildPercentageSize.InlineSize);
   FLineGap := Style.UsedRowGap(FChildPercentageSize.BlockSize);
+  { for a column the two change places }
   if FIsColumn then
   begin
     FItemGap := FLineGap;
@@ -256,6 +295,7 @@ function TFlexLayoutAlgorithm.ResolvedJustifyContent: TContentAlignment;
 var
   IsLeft, IsStart: Boolean;
 begin
+  { the old names of the property }
   if FIsWebkitBox then
   begin
     Result := Default(TContentAlignment);
@@ -271,11 +311,14 @@ begin
   end;
 
   Result := ToContentAlignment(Style.JustifyContent);
+  { left and right are what is left to be done }
   if not (Result.Position in [TContentPosition.kLeft, TContentPosition.kRight]) then
     Exit;
   IsLeft := Result.Position = TContentPosition.kLeft;
+  { along a row they depend on the direction of the text }
   if not FIsColumn then
     IsStart := IsLeft = Space.Mode.IsLtr
+  { in a column left and right mean nothing, so it is start }
   else if Space.Mode.IsHorizontal then
     IsStart := True
   else
@@ -291,6 +334,7 @@ var
   ChildSide, StartSide: TPhysicalDirection;
   ChildMode: TWritingDirectionMode;
 begin
+  { auto margins across the line take what is free, so the item does not stretch }
   if not IsOutOfFlow then
     if FIsHorizontalFlow then
     begin
@@ -315,10 +359,12 @@ begin
     Exit;
   end;
 
+  { without a word items stretch }
   Result := blink.style_alignment.ResolvedAlignSelf(ChildStyle, TItemPosition.kStretch, Style).Position;
   case Result of
     TItemPosition.kStart: Exit(TItemPosition.kFlexStart);
     TItemPosition.kEnd: Exit(TItemPosition.kFlexEnd);
+    { the start of the item itself, which may run another way }
     TItemPosition.kSelfStart, TItemPosition.kSelfEnd:
       begin
         ChildMode := ChildStyle.GetWritingDirection;
@@ -336,6 +382,7 @@ begin
         Exit(TItemPosition.kFlexEnd);
       end;
   end;
+  { the lines go up, so the two edges change places }
   if FIsWrapReverse then
     if Result = TItemPosition.kFlexStart then
       Result := TItemPosition.kFlexEnd
@@ -343,6 +390,7 @@ begin
       Result := TItemPosition.kFlexStart;
 end;
 
+{ for a column, main is down }
 function TFlexLayoutAlgorithm.ToFlexSides(const Strut: TPhysicalBoxStrut): TFlexSides;
 var
   Sides: TBoxStrut;
@@ -369,14 +417,17 @@ function TFlexLayoutAlgorithm.MainContentExtent(const SumHypotheticalSize: TLayo
 var
   Intrinsic: TLayoutUnit;
 begin
+  { the length of a row is the width, which is known }
   if not FIsColumn then
     Exit(ChildAvailableSize.InlineSize);
+  { a column without a height is as long as its longest line }
   Intrinsic := kIndefiniteSize;
   if SumHypotheticalSize <> kIndefiniteSize then
     Intrinsic := SumHypotheticalSize + BorderPadding.BlockSum;
   Result := ComputeBlockSizeForFragment(Space, Box, BorderPadding, Intrinsic, Builder.Size.InlineSize);
   if Result = kIndefiniteSize then
   begin
+    { it may still end at max-height }
     Result := ComputeInitialMinMaxBlockSizes(Space, Box, BorderPadding).MaxSize;
     if Result = TLayoutUnit.Max then
       Exit;
@@ -389,6 +440,7 @@ var
   Margins: TFlexSides;
 begin
   Result := Baseline;
+  { seen from the other edge }
   if FIsWrapReverse <> (Item.Alignment = TItemPosition.kLastBaseline) then
     Result := BlockSize - Result;
   Margins := ToFlexSides(Item.InitialMargins);
@@ -402,6 +454,7 @@ function TFlexLayoutAlgorithm.BaselineAscent(const Item: TFlexItem; Fragment: TP
 var
   Baseline: TLayoutUnit;
 begin
+  { where the first or the last line of text stands }
   if Item.Alignment = TItemPosition.kLastBaseline then
     Baseline := LastBaselineOrSynthesize(Fragment, Item.BaselineMode, Style.GetFontBaseline)
   else
@@ -411,12 +464,14 @@ end;
 
 function TFlexLayoutAlgorithm.SynthesizedAscent(const Item: TFlexItem; const BlockSize: TLayoutUnit): TLayoutUnit;
 begin
+  { there was no layout, so the lower edge or the middle is taken }
   Result := AscentFrom(Item, SynthesizedBaseline(Style.GetFontBaseline, Item.BaselineMode.IsFlippedLines, BlockSize),
     BlockSize);
 end;
 
 function TFlexLayoutAlgorithm.ShouldApplyAutoMinSize(Child: TLayoutBox): Boolean;
 begin
+  { min-width: auto means 0 for those }
   if FIsWebkitBox or Child.Style.ContainsSize or Child.Style.IsScrollContainer then
     Exit(False);
   if FIsHorizontalFlow then
@@ -430,16 +485,19 @@ end;
 function TFlexLayoutAlgorithm.SpaceForIntrinsicInlineSize(Child: TLayoutBox; Alignment: TItemPosition):
   TConstraintSpace;
 begin
+  { without a width, as that is what is asked for }
   Result := TConstraintSpace.Create(Space.Mode.WritingMode, Child.Style.GetWritingDirection, True);
   SetOrthogonalFallbackInlineSizeIfNeeded(Style, Child, Result);
   Result.SetAvailableSize(TLogicalSize.Create(kIndefiniteSize, ChildAvailableSize.BlockSize));
   Result.SetPercentageSize(TLogicalSize.Create(kIndefiniteSize, FChildPercentageSize.BlockSize));
+  { in a single row the item is as high as the container, which may give it a width by its ratio }
   if not FIsColumn and not FIsMultiLine and (Alignment = TItemPosition.kStretch) then
     Result.SetBlockAutoBehavior(TAutoSizeBehavior.kStretchExplicit);
 end;
 
 function TFlexLayoutAlgorithm.SpaceForFlexBasis(Child: TLayoutBox): TConstraintSpace;
 begin
+  { the room of the container, as percentages are of that }
   Result := TConstraintSpace.Create(Space.Mode.WritingMode, Child.Style.GetWritingDirection, True);
   SetOrthogonalFallbackInlineSizeIfNeeded(Style, Child, Result);
   Result.SetAvailableSize(ChildAvailableSize);
@@ -454,10 +512,12 @@ var
   Gaps: TLayoutUnit;
 begin
   Result := TConstraintSpace.Create(Space.Mode.WritingMode, Child.Style.GetWritingDirection, True);
+  { its own formatting context, and painted in one go }
   SetOrthogonalFallbackInlineSizeIfNeeded(Style, Child, Result);
   Result.IsPaintedAtomically := True;
   Available := ChildAvailableSize;
   Percentage := FChildPercentageSize;
+  { balanced lines share the container in equal parts from the start }
   if FBalanceMinLineCount > 0 then
   begin
     Gaps := FLineGap * (FBalanceMinLineCount - 1);
@@ -470,8 +530,10 @@ begin
       Available.BlockSize := (Available.BlockSize - Gaps) / FBalanceMinLineCount;
   end;
 
+  { down is the main axis }
   if FIsColumn then
   begin
+    { columns side by side: the width that was found before }
     if OverrideInlineSize.HasValue then
     begin
       Available.InlineSize := OverrideInlineSize.Value;
@@ -479,6 +541,7 @@ begin
     end
     else if LineCrossSize.HasValue then
       Available.InlineSize := LineCrossSize.Value;
+    { the size along the line is final }
     if MainSize.HasValue then
     begin
       Available.BlockSize := MainSize.Value;
@@ -496,12 +559,14 @@ begin
     end;
   end;
 
+  { fills the line across, if that is known by now }
   if (not FIsMultiLine and FIsCrossSizeDefinite or LineCrossSize.HasValue) and
     (Alignment = TItemPosition.kStretch) then
     if FIsColumn then
       Result.SetInlineAutoBehavior(TAutoSizeBehavior.kStretchExplicit)
     else
       Result.SetBlockAutoBehavior(TAutoSizeBehavior.kStretchExplicit);
+  { the item has the height of its content, so percentages in it cannot be worked out }
   if IsInitialBlockSizeIndefinite then
   begin
     Result.SetIsInitialBlockSizeIndefinite(True);
@@ -533,6 +598,7 @@ var
   AutoMinLength: TAutoLength;
   BaseBorderSize, AutoMinSize: TLayoutUnit;
 
+  { the content's widths, worked out when needed }
   function SizesFunc(SizeType: TSizeType): TMinMaxSizesResult;
   begin
     Result := blink.block_node.ComputeMinMaxSizes(Child, ChildStyle.GetWritingMode, SizeType, ChildSpace);
@@ -543,13 +609,16 @@ var
     Result := CalculateInitialFragmentGeometry(ChildSpace, Child).BorderBoxSize.InlineSize;
   end;
 
+  { the content's height. It may need a layout, which is done once }
   function BlockSizeFunc(SizeType: TSizeType): TLayoutUnit;
   var
     Size: TLayoutUnit;
   begin
+    { an image knows without one }
     if Child.IsReplaced then
       Exit(ComputeReplacedSize(Child, ChildSpace, ChildBorderPadding, TReplacedSizeMode.kIgnoreBlockLengths)
         .BlockSize);
+    { the width gives the height }
     if HasAspectRatio and (SizeType = TSizeType.kContent) then
     begin
       Size := InlineSize;
@@ -564,6 +633,7 @@ var
         LayoutResult := LayoutBlockNode(Child, ChildSpace);
       Result := LayoutResult.IntrinsicBlockSize;
     end;
+    { the limits of the width count for the height too }
     if HasAspectRatio then
       Result := ComputeTransferredMinMaxBlockSizes(ChildStyle.LogicalAspectRatio,
         ComputeMinMaxInlineSizes(BasisSpace, Child, ChildBorderPadding, TAutoLength.kAuto, SizesFunc, True,
@@ -571,6 +641,7 @@ var
         .ClampSizeToMinAndMax(Result);
   end;
 
+  { the same two, but remember that the size came from the content }
   function BasisSizesFunc(SizeType: TSizeType): TMinMaxSizesResult;
   begin
     Item.IsUsedFlexBasisIndefinite := True;
@@ -583,6 +654,7 @@ var
     Result := BlockSizeFunc(SizeType);
   end;
 
+  { one length along the main axis, whichever way the item runs }
   function ResolveMainLength(const Length: TLength; const AutoLength: TAutoLength): TLayoutUnit;
   begin
     if not IsMainInline then
@@ -599,8 +671,10 @@ var
     Size: TLayoutUnit;
   begin
     AutoSize := TAutoLength.kAuto;
+    { flex-basis: auto takes width or height }
     if FlexBasis.HasAuto then
     begin
+      { these are not wider than the room in a -webkit-box }
       if FIsWebkitBox and ((Style.WebkitBoxOrient = Kw.kHorizontal) or
         (Style.WebkitBoxAlign <> Kw.kStretch)) then
         Size := ResolveMainLength(MainLength, TAutoLength.kFitContent)
@@ -611,6 +685,7 @@ var
       AutoSize := TAutoLength.Create(Size);
     end;
     Result := ResolveMainLength(FlexBasis, AutoSize);
+    { the caption is not in the height of a table }
     if not IsMainInline and not Item.IsUsedFlexBasisIndefinite and Child.IsTable then
       Result := Result + CaptionBlockSizeOfTable(Child, ChildSpace);
   end;
@@ -618,6 +693,7 @@ var
   { Max if it says nothing }
   function SpecifiedSizeSuggestion: TLayoutUnit;
   begin
+    { no size is given }
     if MainLength.HasAuto then
       Exit(TLayoutUnit.Max);
     if IsMainInline then
@@ -640,6 +716,7 @@ var
       MinLength := ChildStyle.MinWidth
     else
       MinLength := ChildStyle.MinHeight;
+    { the content takes a layout for columns, so it is left out where the answer cannot matter }
     if MinLength.IsAuto and (Specified <= BaseBorderSize) then
     begin
       if Item.FlexShrink = 0 then
@@ -650,6 +727,7 @@ var
         (FIsMultiLine or IsOnlyChild) then
         Exit(TLayoutUnit.Max);
     end;
+    { the longest word, or the whole height }
     if IsMainInline then
       Result := SizesFunc(TSizeType.kContent).Sizes.MinSize
     else
@@ -665,6 +743,7 @@ begin
   Item := Default(TFlexItem);
   ChildStyle := Child.Style;
   Item.Box := Child;
+  { how the item shares what is free or missing }
   Item.FlexGrow := ChildStyle.FlexGrowIn(Style);
   Item.FlexShrink := ChildStyle.FlexShrinkIn(Style);
   Item.Alignment := ResolvedAlignSelf(ChildStyle);
@@ -672,6 +751,7 @@ begin
   LayoutResult := nil;
   HasAspectRatio := ChildStyle.AspectRatioType <> TAspectRatioType.kAuto;
 
+  { how wide columns side by side are depends on the widest item in each }
   if Phase = TPhase.kColumnWrapIntrinsicSize then
   begin
     ChildSpace := SpaceForIntrinsicInlineSize(Child, Item.Alignment);
@@ -681,12 +761,14 @@ begin
       ComputeMarginsFor(ChildSpace, ChildStyle, Space.Mode).InlineSum);
   end;
 
+  { do lines of text in the item run along the main axis? }
   IsMainInline := IsHorizontalWritingMode(ChildStyle.GetWritingMode) = FIsHorizontalFlow;
   BasisSpace := SpaceForFlexBasis(Child);
   Item.InitialMargins := ComputePhysicalMargins(ChildStyle,
     BasisSpace.MarginPaddingPercentageSize.ClampIndefiniteToZero.ToPhysical(BasisSpace.Mode.WritingMode));
   ChildBorderPadding := ComputeBorders(BasisSpace, Child) + ComputePadding(BasisSpace, ChildStyle);
   PhysicalBorderPadding := ChildBorderPadding.ToPhysical(ChildStyle.GetWritingDirection);
+  { what counts is along the main axis }
   if FIsHorizontalFlow then
   begin
     Item.AutoMarginCount := Ord(ChildStyle.MarginLeft.IsAuto) + Ord(ChildStyle.MarginRight.IsAuto);
@@ -702,12 +784,14 @@ begin
   ChildSpace := SpaceForLayout(Child, Item.Alignment, FIsColumn and not IsMainInline, Item.MaxContentContribution,
     TOptionalUnit.None, TOptionalUnit.None);
 
+  { the size before it grows or shrinks }
   FlexBasis := ChildStyle.FlexBasis;
   if FIsColumn and FlexBasis.MayHavePercentDependence then
     FHasColumnPercentFlexBasis := True;
   BaseBorderSize := ComputeBaseBorderSize;
   Item.BaseContentSize := BaseBorderSize - Item.BorderPadding;
 
+  { min-width: auto is the lesser of the given size and that of the content }
   AutoMinLength := TAutoLength.kAuto;
   if ShouldApplyAutoMinSize(Child) then
   begin
@@ -723,7 +807,9 @@ begin
   else
     Item.MinMaxSizes := ComputeMinMaxBlockSizes(BasisSpace, Child, ChildBorderPadding, AutoMinLength, BlockSizeFunc,
       kIndefiniteSize);
+  { from here on without borders and paddings }
   Item.MinMaxSizes := Item.MinMaxSizes - Item.BorderPadding;
+  { the size within the limits decides in which line it goes }
   Item.HypotheticalContentSize := Item.MinMaxSizes.ClampSizeToMinAndMax(Item.BaseContentSize);
   Item.FlexedContentSize := Item.HypotheticalContentSize;
 
@@ -731,6 +817,7 @@ begin
   Item.IsInitialBlockSizeIndefinite := FIsColumn and not IsMainInline and
     (ChildAvailableSize.BlockSize = kIndefiniteSize) and Item.IsUsedFlexBasisIndefinite and
     (Child.IsReplaced or not HasAspectRatio or (InlineSize = kIndefiniteSize));
+  { with which others it shares a baseline }
   Item.BaselineMode := TWritingDirectionMode.Create(DetermineBaselineWritingMode(Space.Mode,
     ChildStyle.GetWritingMode, not FIsColumn), TTextDirection.kLtr);
   Item.BaselineGroup := DetermineBaselineGroup(Space.Mode, Item.BaselineMode.WritingMode, not FIsColumn,
@@ -748,6 +835,7 @@ begin
   SetLength(FItems, Length(Children));
   Count := 0;
   for I := 0 to High(Children) do
+    { those with position: absolute are handled at the end }
     if Children[I].IsOutOfFlow then
     begin
       if Phase = TPhase.kLayout then
@@ -769,6 +857,7 @@ var
   Size: TLayoutUnit;
 begin
   Result := TOptionalUnit.None;
+  { several lines are as thick as their items }
   if FIsMultiLine then
     Exit;
   if FIsColumn then
@@ -777,6 +866,7 @@ begin
     Size := ChildAvailableSize.BlockSize;
   if Size = kIndefiniteSize then
     Exit;
+  { a height that may still grow with the content is not definite }
   if not FIsColumn then
   begin
     if (Style.AspectRatioType <> TAspectRatioType.kAuto) and not Style.IsScrollContainer and
@@ -797,6 +887,7 @@ var
   LineIndex, Start, Count, I: LongInt;
   LayoutResult: TLayoutResult;
 
+  { how large the item is across the line }
   function CrossSizeOf(const Item: TFlexItem): TLayoutUnit;
   var
     ItemSpace: TConstraintSpace;
@@ -804,10 +895,12 @@ var
     IsMainInline: Boolean;
     Size: TLogicalSize;
   begin
+    { now with its final size along the line }
     ItemSpace := SpaceForLayout(Item.Box, Item.Alignment, Item.IsInitialBlockSizeIndefinite,
       Item.MaxContentContribution, Item.FlexedBorderBoxSize, TOptionalUnit.None);
     ItemBorderPadding := ComputeBorders(ItemSpace, Item.Box) + ComputePadding(ItemSpace, Item.Box.Style);
     IsMainInline := IsHorizontalWritingMode(Item.Box.Style.GetWritingMode) = FIsHorizontalFlow;
+    { no layout is needed for an image }
     if Item.Box.IsReplaced then
     begin
       Size := ComputeReplacedSize(Item.Box, ItemSpace, ItemBorderPadding);
@@ -815,10 +908,12 @@ var
         Exit(Size.BlockSize);
       Exit(Size.InlineSize);
     end;
+    { its lines run across, so its width is asked for }
     if not IsMainInline then
       Exit(ComputeInlineSizeForFragment(ItemSpace, Item.Box, ItemBorderPadding));
     if Phase = TPhase.kColumnWrapIntrinsicSize then
       Exit(Item.MaxContentContribution.Value);
+    { the height is only known after a layout }
     LayoutResult := LayoutBlockNode(Item.Box, ItemSpace);
     if FIsHorizontalFlow then
       Result := LayoutResult.Fragment.Size.Height
@@ -830,6 +925,7 @@ begin
   CreateItems(Phase);
   Broken := BreakFlexItemsIntoLines(FItems, MainContentExtent(kIndefiniteSize), FItemGap, FIsMultiLine,
     FBalanceMinLineCount);
+  { now that the longest line is known, a column has its length too }
   InnerSize := MainContentExtent(Broken.MaxSumHypotheticalSize);
   Definite := DefiniteLineCrossSize;
 
@@ -839,6 +935,7 @@ begin
   for LineIndex := 0 to High(Result) do
   begin
     Count := Broken.Lines[LineIndex].Count;
+    { grows and shrinks the items of the line }
     FlexLine(FItems, Start, Count, InnerSize, Broken.Lines[LineIndex].SumHypotheticalSize, FItemGap);
     Line := Default(TFlexLine);
     SetLength(Line.Items, Count);
@@ -852,14 +949,17 @@ begin
       Line.Items[I] := Start + I;
       Line.MainFreeSpace := Line.MainFreeSpace - FItems[Start + I].FlexedMarginBoxSize;
       Inc(Line.AutoMarginCount, FItems[Start + I].AutoMarginCount);
+      { without a baseline only the size matters }
       if not (FItems[Start + I].Alignment in [TItemPosition.kBaseline, TItemPosition.kLastBaseline]) then
       begin
         if not Definite.HasValue then
+          { not needed if the line has its thickness already }
           Line.CrossSize := MaxUnit(Line.CrossSize, CrossSizeOf(FItems[Start + I]) +
             FItems[Start + I].CrossAxisMargins);
         Continue;
       end;
 
+      { with a baseline: how far does it reach to both sides? }
       LayoutResult := nil;
       CrossSize := CrossSizeOf(FItems[Start + I]);
       if LayoutResult <> nil then
@@ -867,6 +967,7 @@ begin
       else
         Ascent := SynthesizedAscent(FItems[Start + I], CrossSize);
       Descent := CrossSize + FItems[Start + I].CrossAxisMargins - Ascent;
+      { the two groups are measured from different edges }
       if FItems[Start + I].BaselineGroup = TBaselineGroup.kMajor then
       begin
         Line.MajorBaseline := MaxUnit(Line.MajorBaseline, Ascent);
@@ -881,12 +982,14 @@ begin
       end;
       Line.CrossSize := MaxUnit(Line.CrossSize, MarginBoxSize);
     end;
+    { a single line in a container with a height is as thick as that }
     Line.CrossSize := Definite.ValueOr(Line.CrossSize);
     SumCrossSize := SumCrossSize + Line.CrossSize;
     Result[LineIndex] := Line;
     Start := Start + Count;
   end;
 
+  { the height that the content alone needs }
   TotalIntrinsicBlockSize := BorderPadding.BlockSum;
   if Result <> nil then
     if FIsColumn then
@@ -902,6 +1005,7 @@ var
   Line: TFlexLine;
   I, K, Item, Last: LongInt;
 begin
+  { swaps the lines, and then the items in each line }
   if FIsWrapReverse then
     for I := 0 to Length(Lines) div 2 - 1 do
     begin
@@ -944,6 +1048,7 @@ var
     MainStart, MainEnd, CrossStart, CrossEnd: Boolean;
     MarginSpace: TLayoutUnit;
   begin
+    { which of the four are auto? }
     for Side := Low(Side) to High(Side) do
       IsAuto[Side] := ItemStyle.MarginsFor(Space.Mode, Side).IsAuto;
     if FIsColumn then
@@ -960,6 +1065,7 @@ var
       CrossStart := IsAuto[TLogicalDirection.kBlockStart];
       CrossEnd := IsAuto[TLogicalDirection.kBlockEnd];
     end;
+    { across the line: they never get negative }
     MarginSpace := CrossSpace.ClampNegativeToZero;
     if CrossStart and CrossEnd then
       MarginSpace := MarginSpace / 2;
@@ -967,17 +1073,20 @@ var
       Margins.CrossStart := MarginSpace;
     if CrossEnd then
       Margins.CrossEnd := MarginSpace;
+    { along the line: what is left was shared out before }
     if MainStart then
       Margins.MainStart := AutoMargins.Next;
     if MainEnd then
       Margins.MainEnd := AutoMargins.Next;
   end;
 
+  { where the item is across its line }
   function OffsetInLine(const Line: TFlexLine; const FlexItem: TFlexItem): TLayoutUnit;
   var
     Free: TLayoutUnit;
   begin
     Free := CrossSpace;
+    { safe alignment keeps the start in sight }
     if not FIsWebkitBox and (blink.style_alignment.ResolvedAlignSelf(ItemStyle, TItemPosition.kStretch, Style)
       .Overflow = TOverflowAlignment.kSafe) then
       Free := Free.ClampNegativeToZero;
@@ -985,10 +1094,12 @@ var
     case FlexItem.Alignment of
       TItemPosition.kCenter: Result := Free / 2;
       TItemPosition.kFlexEnd: Result := Free;
+      { one that stretches and has a size of its own is at the start, which may be the other edge }
       TItemPosition.kStretch:
         if FIsWrapReverse then
           Result := Free;
       TItemPosition.kBaseline, TItemPosition.kLastBaseline:
+        { the baselines of a group are put in one place }
         if FlexItem.BaselineGroup = TBaselineGroup.kMajor then
           Result := Line.MajorBaseline - BaselineAscent(FlexItem, ItemResult.Box)
         else
@@ -1001,6 +1112,7 @@ begin
     Exit;
   JustifyContent := ResolvedJustifyContent;
   AlignContent := ToContentAlignment(Style.AlignContent);
+  { what the lines may share across }
   if FIsColumn then
     CrossContentSize := (Builder.Size.InlineSize - BorderPadding.InlineSum).ClampNegativeToZero
   else
@@ -1016,6 +1128,7 @@ begin
     Lines[High(Lines)].CrossSize := CrossContentSize;
     CrossFreeSpace := LayoutUnit(0);
   end
+  { align-content: stretch makes all lines thicker by the same }
   else if (CrossFreeSpace >= 0) and (AlignContent.IsNormal or
     (AlignContent.Distribution = TContentDistribution.kStretch)) then
   begin
@@ -1024,6 +1137,7 @@ begin
       Lines[I].CrossSize := Lines[I].CrossSize + Extra.Next;
     CrossFreeSpace := LayoutUnit(0);
   end;
+  { otherwise what is free goes around the lines }
   BetweenLines := ContentDistributionSpace(AlignContent, CrossFreeSpace, Length(Lines));
   LineOffset := InitialContentPositionOffset(AlignContent, CrossFreeSpace, Length(Lines), FIsWrapReverse);
   if FIsColumn then
@@ -1036,12 +1150,14 @@ begin
   for LineIndex := 0 to High(Lines) do
   begin
     Lines[LineIndex].CrossOffset := LineOffset;
+    { only in a row do baselines run along the line }
     if not FIsColumn then
       Accumulator.AddLine(LineOffset, Lines[LineIndex].CrossSize, Lines[LineIndex].MajorBaseline,
         Lines[LineIndex].MinorBaseline, LineIndex = 0, LineIndex = High(Lines));
 
     MainFreeSpace := Lines[LineIndex].MainFreeSpace;
     AutoMargins := Default(TLayoutUnitDiffuser);
+    { margins that are auto take all that is free, and justify-content gets nothing }
     if (Lines[LineIndex].AutoMarginCount > 0) and (MainFreeSpace > 0) then
     begin
       AutoMargins := TLayoutUnitDiffuser.Create(MainFreeSpace, Lines[LineIndex].AutoMarginCount);
@@ -1050,6 +1166,7 @@ begin
     BetweenItems := ContentDistributionSpace(JustifyContent, MainFreeSpace, Length(Lines[LineIndex].Items));
     MainOffset := InitialContentPositionOffset(JustifyContent, MainFreeSpace, Length(Lines[LineIndex].Items),
       FIsReverse);
+    { begins within the border and padding }
     if FIsColumn then
       MainOffset := MainOffset + BorderPadding.BlockStart
     else
@@ -1059,6 +1176,7 @@ begin
     begin
       Item := Lines[LineIndex].Items[I];
       ItemStyle := FItems[Item].Box.Style;
+      { the final layout. Often it is the same as before, and taken from what was kept }
       ItemResult := LayoutBlockNode(FItems[Item].Box, SpaceForLayout(FItems[Item].Box, FItems[Item].Alignment,
         FItems[Item].IsInitialBlockSizeIndefinite, TOptionalUnit.None, FItems[Item].FlexedBorderBoxSize,
         Lines[LineIndex].CrossSize));
@@ -1070,8 +1188,10 @@ begin
       else
         CrossSpace := CrossSpace - Size.BlockSize;
       ResolveAutoMargins;
+      { across, and then along the line }
       CrossOffset := LineOffset + OffsetInLine(Lines[LineIndex], FItems[Item]) + Margins.CrossStart;
       MainOffset := MainOffset + Margins.MainStart;
+      { turned to the way the container runs }
       if FIsColumn then
       begin
         Offset := TLogicalOffset.Create(CrossOffset, MainOffset);
@@ -1082,6 +1202,7 @@ begin
         Offset := TLogicalOffset.Create(MainOffset, CrossOffset);
         LogicalMargins := TBoxStrut.Create(Margins.MainStart, Margins.MainEnd, Margins.CrossStart, Margins.CrossEnd);
       end;
+      { the next item comes after this one, its margin and what goes between }
       MainOffset := MainOffset + FItems[Item].FlexedBorderBoxSize + Margins.MainEnd + BetweenItems.Next + FItemGap;
       Builder.AddResult(ItemResult, Offset, LogicalMargins);
       Accumulator.AddItem(ItemResult.Box, Space.Mode, Offset.BlockOffset, LineIndex = 0, LineIndex = High(Lines));
@@ -1097,6 +1218,7 @@ end;
 
 { --- boxes with position: absolute --- }
 
+{ where along an axis the box is }
 type
   TAxisEdge = (kStart, kCenter, kEnd);
 
@@ -1118,15 +1240,18 @@ var
   end;
 
 begin
+  { the content box counts, now that the height is known }
   if FOofChildren = nil then
     Exit;
   Size := ShrinkLogicalSize(TLogicalSize.Create(Builder.Size.InlineSize, FTotalBlockSize), BorderPadding);
+  { as if it were the only item }
   JustifyContent := ResolvedJustifyContent;
   if JustifyContent.Position = TContentPosition.kFlexEnd then
     MainEdge := EdgeOf(not FIsReverse)
   else if (JustifyContent.Position = TContentPosition.kCenter) or (JustifyContent.Distribution in
     [TContentDistribution.kSpaceAround, TContentDistribution.kSpaceEvenly]) then
     MainEdge := TAxisEdge.kCenter
+  { start and end do not go round with the direction, others do }
   else if JustifyContent.Position in [TContentPosition.kStart, TContentPosition.kEnd] then
     MainEdge := EdgeOf(JustifyContent.Position = TContentPosition.kEnd)
   else
@@ -1138,6 +1263,7 @@ begin
     if Alignment = TItemPosition.kCenter then
       CrossEdge := TAxisEdge.kCenter
     else
+      { stretch is at the start, which wrap-reverse turns round }
       CrossEdge := EdgeOf((Alignment in [TItemPosition.kFlexEnd, TItemPosition.kLastBaseline]) or
         FIsWrapReverse and (Alignment = TItemPosition.kStretch));
     if FIsColumn then
@@ -1151,6 +1277,7 @@ begin
       BlockEdge := CrossEdge;
     end;
 
+    { the point is at that edge, or in the middle, of the content box }
     Position := TLogicalStaticPosition.Create(TLogicalOffset.Create(BorderPadding.InlineStart,
       BorderPadding.BlockStart));
     case BlockEdge of
@@ -1175,6 +1302,7 @@ begin
       Position.InlineEdge := TInlineEdge.kInlineEnd;
       Position.Offset.InlineOffset := Position.Offset.InlineOffset + Size.InlineSize;
     end;
+    { align-self is across the main axis }
     if FIsColumn then
       Position.AlignSelfDirection := TLogicalAlignmentDirection.kInline
     else
@@ -1188,12 +1316,14 @@ var
   Lines: TFlexLines;
   Intrinsic: TLayoutUnit;
 begin
+  { lines first, then the height, then all the places }
   Lines := PlaceItems(TPhase.kLayout, Intrinsic);
   FTotalBlockSize := ComputeBlockSizeForFragment(Space, Box, BorderPadding, Intrinsic, Builder.Size.InlineSize);
   ApplyReversals(Lines);
   GiveItemsFinalPositionAndSize(Lines);
   Builder.IntrinsicBlockSize := Intrinsic;
   Builder.Size.BlockSize := FTotalBlockSize;
+  { the item changes when the height does }
   if FHasColumnPercentFlexBasis then
     Builder.HasDescendantThatDependsOnPercentageBlockSize := True;
   HandleOutOfFlowItems;
@@ -1209,12 +1339,14 @@ var
   Unused: TLayoutUnit;
   I: SizeInt;
 begin
+  { each column is as wide as its widest item }
   FLargestMinContribution := LayoutUnit(0);
   Lines := PlaceItems(TPhase.kColumnWrapIntrinsicSize, Unused);
   Sizes := TMinMaxSizes.Create(FLargestMinContribution, LayoutUnit(0));
   for I := 0 to High(Lines) do
     Sizes.MaxSize := Sizes.MaxSize + Lines[I].CrossSize;
   if Lines <> nil then
+    { the gaps between the columns }
     Sizes.MaxSize := Sizes.MaxSize + FLineGap * High(Lines);
   Result := TMinMaxSizesResult.Create(Sizes + BorderPadding.InlineSum, True);
 end;
@@ -1241,6 +1373,7 @@ var
   end;
 
 begin
+  { how the lines are broken only matters if they are balanced }
   CreateItems(TPhase.kRowIntrinsicSize);
   if FBalanceMinLineCount > 0 then
     Broken := BreakFlexItemsIntoLines(FItems, TLayoutUnit.Max, FItemGap, FIsMultiLine, FBalanceMinLineCount)
@@ -1259,9 +1392,11 @@ begin
     LineSizes := Default(TMinMaxSizes);
     for I := 0 to Broken.Lines[LineIndex].Count - 1 do
     begin
+      { what an item asks for, by its content }
       Contributions := ComputeMinAndMaxContentContribution(Style, FItems[Item].Box,
         SpaceForIntrinsicInlineSize(FItems[Item].Box, FItems[Item].Alignment), Default(TMinMaxSizesFloatInput));
       DependsOnBlock := DependsOnBlock or Contributions.DependsOnBlockConstraints;
+      { with several lines the narrowest way is one item in each }
       if FIsMultiLine then
         LargestMin := MaxUnit(LargestMin, Contributions.Sizes.MinSize + FItems[Item].MainAxisMargins)
       else
@@ -1270,6 +1405,7 @@ begin
       LineSizes := LineSizes + FItems[Item].MainAxisMargins;
       Inc(Item);
     end;
+    { gaps between the items }
     if Broken.Lines[LineIndex].Count > 0 then
       LineSizes := LineSizes + FItemGap * (Broken.Lines[LineIndex].Count - 1);
     Sizes.Encompass(LineSizes);
@@ -1292,6 +1428,7 @@ var
   Margins: TLayoutUnit;
   I: SizeInt;
 begin
+  { a size that does not depend on the items }
   if CalculateMinMaxSizesIgnoringChildren(Box, BorderPadding, Result) then
     Exit;
   if not FIsColumn then
@@ -1299,6 +1436,7 @@ begin
   if FIsMultiLine then
     Exit(MinMaxSizesOfMultilineColumn);
 
+  { one column: the widest item decides }
   Sizes := Default(TMinMaxSizes);
   DependsOnBlock := False;
   Children := FlexChildren(Box);
