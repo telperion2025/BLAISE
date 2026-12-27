@@ -32,6 +32,7 @@ type
   { For tests: as long as it is there, schemes may be added; then all is as
     it was }
   TScopedSchemeRegistryForTests = class
+  { what the registry was before }
   private
     FSaved: Pointer;
   public
@@ -130,11 +131,16 @@ type
   end;
 
 var
+  { all there is. The thread that starts the program fills it, before any other
+    can look }
   Registry: TSchemeRegistry;
+  { Used: somebody has looked at the schemes. Locked: the program has said that
+    no more will come }
   Used, Locked: Boolean;
 
 procedure InitRegistry(out R: TSchemeRegistry);
 
+  { all of these have user, host and port, until something else is said }
   function WithUser(const Schemes: array of RawByteString): TSchemesWithType;
   var I: SizeInt;
   begin
@@ -156,8 +162,12 @@ procedure InitRegistry(out R: TSchemeRegistry);
   end;
 
 begin
+  { first the ones that most addresses have, as they are looked for in this
+    order }
   R.StandardSchemes := WithUser([kHttpsScheme, kHttpScheme, kFileScheme, kFtpScheme, kWssScheme, kWsScheme, kFileSystemScheme]);
+  { file: has a host, but no port or user }
   R.StandardSchemes[2].SchemeType := TSchemeType.SCHEME_WITH_HOST;
+  { filesystem: has another address inside instead }
   R.StandardSchemes[6].SchemeType := TSchemeType.SCHEME_WITHOUT_AUTHORITY;
   R.ReferrerSchemes := WithUser([kHttpsScheme, kHttpScheme]);
   R.SecureSchemes := List([kHttpsScheme, kWssScheme, kDataScheme, kAboutScheme]);
@@ -172,8 +182,11 @@ begin
   R.AllowNonStandardSchemes := False;
 end;
 
+{ every look at the schemes goes through here, so that adding one later is
+  noticed }
 function GetSchemeRegistry: PSchemeRegistry; inline;
 begin
+  { only written once, so that threads do not take the memory from each other }
   if not Used then Used := True;
   Result := @Registry;
 end;
@@ -182,6 +195,7 @@ function IsInSchemes(const Input: TStringView; out SchemeType: TSchemeType; cons
 var I: SizeInt;
 begin
   SchemeType := TSchemeType.SCHEME_WITH_HOST_PORT_AND_USER_INFORMATION;
+  { there are few of them, so one after the other is fast enough }
   if Input.Len > 0 then
     for I := 0 to High(Schemes) do
       if EqualsCaseInsensitiveASCII(Input, SV(Schemes[I].Scheme)) then
@@ -197,6 +211,7 @@ var Narrow: RawByteString;
 begin
   SchemeType := TSchemeType.SCHEME_WITH_HOST_PORT_AND_USER_INFORMATION;
   if Input.Len <= 0 then Exit(False);
+  { all schemes are ASCII, so a wrong character simply is not in the list }
   Narrow := UTF16ToUTF8(Input);
   Result := IsInSchemes(SV(Narrow), SchemeType, Schemes);
 end;
@@ -213,6 +228,7 @@ end;
 procedure CheckScheme(const NewScheme: RawByteString);
 begin
   CheckMayAdd;
+  { in small letters, as all are compared }
   CHECK((NewScheme <> '') and (ToLowerASCII(SV(NewScheme)) = NewScheme));
 end;
 
@@ -220,7 +236,9 @@ procedure Add(const NewScheme: RawByteString; var Schemes: TStringArray);
 var S: RawByteString; N: TStringArray;
 begin
   CheckScheme(NewScheme);
+  { not twice }
   for S in Schemes do CHECK(S <> NewScheme);
+  { a new array each time: others may still hold the old one }
   N := Copy(Schemes);
   SetLength(N, Length(N) + 1);
   N[High(N)] := NewScheme;
@@ -250,6 +268,8 @@ var P: PSchemeRegistry;
 begin
   inherited Create;
   New(P);
+  { a copy of the record keeps the arrays too, and none of them is ever
+    changed }
   P^ := Registry;
   FSaved := P;
   Used := False;
@@ -419,6 +439,7 @@ begin
   { the dot that a host may end with only counts if the domain has one, too }
   HostLen := CanonicalHost.Len;
   if (CanonicalHost.Back = '.') and (CanonicalDomain.Back <> '.') then Dec(HostLen);
+  { the domain must be the end of the host }
   First := HostLen - CanonicalDomain.Len;
   if First < 0 then Exit(False);
   if CanonicalHost.Substr(First, CanonicalDomain.Len) <> CanonicalDomain then Exit(False);
@@ -429,6 +450,7 @@ end;
 function HostIsIPAddress(const Host: TStringView): Boolean;
 var Ignored: TCanonOutput; HostInfo: TCanonHostInfo;
 begin
+  { the text goes nowhere: only whether it is a number is wanted }
   CanonicalizeIPAddress(Host, Ignored, HostInfo);
   Result := HostInfo.IsIPAddress;
 end;
@@ -440,9 +462,11 @@ var
   Unescaped: TCanonOutput; I, Next, InitialLength: SizeInt; B: Byte; V: TStringView; C: AnsiChar; CodePoint: UChar32;
 begin
   if Input.Empty then Exit;
+  { first each %XX becomes one byte, and all that then becomes characters }
   I := 0;
   while I < Input.Len do
   begin
+    { the ones that are not right stay as they are }
     if (Input[I] = '%') and DecodeEscaped(Input, I, B) then Unescaped.PushBack(AnsiChar(B))
     else Unescaped.PushBack(Input[I]);
     Inc(I);
@@ -452,6 +476,7 @@ begin
   I := 0;
   while I < V.Len do
   begin
+    { ASCII needs no more than its own unit }
     if V[I] < #$80 then Output.PushBack(WideChar(Ord(V[I])))
     else
     begin
@@ -462,6 +487,7 @@ begin
         I := Next;
       end
       else
+      { not UTF-8 after all: from the beginning again, each byte for itself }
       begin
         Output.SetLength(InitialLength);
         for Next := 0 to V.Len - 1 do
@@ -486,6 +512,7 @@ end;
 procedure EncodeUriComponent(const Input: TStringView; var Output: TCanonOutput);
 var I: SizeInt; C: AnsiChar;
 begin
+  { at least that much is needed; more if something is escaped }
   Output.ReserveSizeIfNeeded(Output.Length + Input.Len);
   for I := 0 to Input.Len - 1 do
   begin
@@ -512,12 +539,14 @@ begin
   I := 0;
   while I < Input.Len do
   begin
+    { one that is right is stepped over }
     if (Input[I] = '%') and not DecodeEscaped(Input, I, B) then Exit(True);
     Inc(I);
   end;
   Result := False;
 end;
 
+{ before the program itself begins, so that it can add its own }
 initialization
   InitRegistry(Registry);
 end.

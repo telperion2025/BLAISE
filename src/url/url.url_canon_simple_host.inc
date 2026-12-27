@@ -11,8 +11,10 @@ begin
   begin
     Source := Ord(Host.Data[I]);
     if Source = Ord('%') then
+      { what is escaped counts as what it stands for, so %41 is a }
       if DecodeEscaped(Host, I, B) then Source := B
       else
+      { a % without two digits behind it }
       begin
         AppendEscapedChar(Ord('%'), Output);
         Result := False;
@@ -30,12 +32,15 @@ begin
       else if C in HOST_ESCAPE then
       begin
         AppendEscapedChar(Source, Output);
+        { a space is escaped, and by a newer rule it would be an error }
         if (C = ' ') and kDisallowSpaceCharacterInURLHostParsing and (CanonMode <> TCanonMode.kFileURL) then
           Result := False;
       end
+      { there are no large letters in the names of computers }
       else Output.PushBack(OUTCHAR(Ord(ToLowerASCII(C))));
     end
     else
+    { left for the international rules, which are the caller's business }
     begin
       Output.PushBack(OUTCHAR(Source));
       HasNonAscii := True;

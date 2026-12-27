@@ -29,6 +29,7 @@ type
   private
     FScheme, FHost: RawByteString;
     FPort: Word;
+    { the text, and where its parts are in it }
     function SerializeInternal(var Parsed: TParsed): RawByteString;
   public
     { one that is not valid }
@@ -67,6 +68,7 @@ begin
   Result := False;
 end;
 
+{ does the canonicalizer leave it as it is? }
 function IsCanonicalHost(const Host: RawByteString; IsFileScheme: Boolean): Boolean;
 var
   Output: TCanonOutput;
@@ -79,6 +81,7 @@ begin
     Assert(HostInfo.OutHost.Len = Output.Length);
     Result := Output.View = Host;
   end
+  { an empty host has nothing that could be wrong }
   else Result := Host = '';
 end;
 
@@ -105,10 +108,12 @@ begin
     Exit(Contains(GetLocalSchemes, Scheme) or AllowNonStandardSchemesForAndroidWebView);
   case SchemeType of
     TSchemeType.SCHEME_WITH_HOST_AND_PORT, TSchemeType.SCHEME_WITH_HOST_PORT_AND_USER_INFORMATION:
+      { these need a host, since they are on the net }
       Result := (Host <> '') and HostIsCanonical;
     TSchemeType.SCHEME_WITH_HOST:
       { only file: may do without a host }
       Result := (Port = 0) and ((Host <> '') or (Scheme = kFileScheme)) and HostIsCanonical;
+    { filesystem: is made of the address inside, never of itself }
     TSchemeType.SCHEME_WITHOUT_AUTHORITY: ;
   end;
 end;
@@ -123,6 +128,7 @@ var
   H: RawByteString;
   P: Word;
 begin
+  { the parts of such an address mean nothing, so none are kept }
   if ShouldDiscardHostAndPort(AScheme) then
   begin
     H := '';
@@ -139,6 +145,7 @@ begin
     FHost := H;
     FPort := P;
   end
+  { one that is not right becomes one that is not valid; nothing of it stays }
   else
   begin
     FScheme := '';
@@ -156,6 +163,7 @@ begin
     Exit;
   end;
   P := Url.EffectiveIntPort;
+  { 0 stands for a scheme without ports }
   if P = PORT_UNSPECIFIED then P := 0;
   Assert((P >= 0) and (P <= 65535));
   Self := TSchemeHostPort.Create(Url.Scheme, Url.Host, P, TConstructPolicy.ALREADY_CANONICALIZED);
@@ -182,6 +190,7 @@ begin
   end;
   { without one, the scheme has no ports, or none that is known }
   DefaultPort := DefaultPortForScheme(SV(FScheme));
+  { the default one is not written, so that the text is canonical }
   if (DefaultPort = PORT_UNSPECIFIED) or (FPort = DefaultPort) then Exit;
   P := NumberToString(FPort);
   Result := Result + ':';
@@ -234,6 +243,7 @@ end;
 
 class operator TSchemeHostPort.LessThan(const A, B: TSchemeHostPort): Boolean;
 begin
+  { numbers first, as they are faster to compare than texts }
   if A.FPort <> B.FPort then Result := A.FPort < B.FPort
   else if A.FScheme <> B.FScheme then Result := A.FScheme < B.FScheme
   else Result := A.FHost < B.FHost;

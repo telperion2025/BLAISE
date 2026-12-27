@@ -8,6 +8,7 @@ var
   {$endif}
 begin
   OutQuery.Reset;
+  { no ? at all, which is not the same as an empty query }
   if not Input.HasValue then Exit;
   Output.PushBack('?');
   OutQuery.Start := Output.Length;
@@ -22,6 +23,7 @@ begin
     Converter.ConvertFromUtf16(Input, EightBit);
     {$endif}
     V := EightBit.View;
+    { bytes in the page's set: whatever may not stand in a query is escaped }
     for I := 0 to V.Len - 1 do
       if V.Data[I] in CHAR_QUERY then Output.PushBack(V.Data[I]) else AppendEscapedChar(Ord(V.Data[I]), Output);
   end;

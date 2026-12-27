@@ -19,17 +19,20 @@ begin
   end;
   if not ConvertUtf8ToUtf16(Source, Utf16) then
   begin
+    { a copy, since Output, where Source points to, is cut off next }
     Utf8 := Source.ToString;
     Output.SetLength(BeginLength);
     AppendInvalidNarrowString(SV(Utf8), Output);
     Exit(False);
   end;
+  { what was unescaped there was only a step on the way }
   Output.SetLength(BeginLength);
   Result := DoIdnHost(Utf16.View, CanonMode, Output) and AllEscapedValid;
 end;
 {$else}
 var Utf8: TCanonOutput;
 begin
+  { only letters of other languages: at once to the international rules }
   if not HasEscaped then Exit(DoIdnHost(Host, CanonMode, Output));
   { what is escaped is UTF-8, so the rest must be, too }
   if ConvertUtf16ToUtf8(Host, Utf8) then
@@ -47,6 +50,7 @@ var I: SizeInt; HasNonAscii, HasEscaped: Boolean;
 begin
   HasNonAscii := False;
   HasEscaped := False;
+  { one look at all characters decides which way to take }
   for I := 0 to Host.Len - 1 do
     if Ord(Host.Data[I]) >= $80 then HasNonAscii := True
     else if Host.Data[I] = '%' then HasEscaped := True;
@@ -83,6 +87,7 @@ begin
     Exit;
   end;
   HostView := Host.AsViewOn(Spec);
+  { first as a name: what is escaped in it may turn out to be a number }
   if CanonMode = TCanonMode.kNonSpecialURL then Success := DoOpaqueHost(HostView, Output)
   else Success := DoHostSubstring(HostView, CanonMode, Output);
   if Success then
@@ -93,11 +98,13 @@ begin
     else CanonicalizeIPAddress(Output.View.Substr(OutputBegin), CanonIp, HostInfo);
     if HostInfo.IsIPAddress then
     begin
+      { a number is written over what is there, in its own canonical form }
       Output.SetLength(OutputBegin);
       Output.Append(CanonIp.View);
     end;
   end
   else HostInfo.Family := TFamily.BROKEN;
+  { also when it is broken, so that the caller knows where it is }
   HostInfo.OutHost := MakeRange(OutputBegin, Output.Length);
 end;
 

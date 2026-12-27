@@ -4,10 +4,12 @@ function DoCanonicalizeFileSystemUrl(const Spec: TView; const Source: TRepl; Cha
   var Output: TCanonOutput; var NewParsed: TParsed): Boolean; overload;
 var Inner, NewInner: TParsed; InnerType: TSchemeType;
 begin
+  { the outer one has none of these: they are in the address inside }
   NewParsed.Username.Reset;
   NewParsed.Password.Reset;
   NewParsed.Host.Reset;
   NewParsed.Port.Reset;
+  { the length of the word filesystem }
   NewParsed.Scheme := Component(Output.Length, 10);
   Output.Append(SV('filesystem:'));
   if not Source.Components.HasInnerParsed then Exit(False);
@@ -15,6 +17,7 @@ begin
   if not Inner.Scheme.IsValid then Exit(False);
   if CompareSchemeComponent(Spec, Inner.Scheme, kFileScheme) then
   begin
+    { a file has no host here, only a path }
     NewInner.Scheme := Component(Output.Length, 4);
     Output.Append(SV('file://'));
     Result := CanonicalizePath(Inner.Path.MaybeAsViewOn(Spec), Output, NewInner.Path);
@@ -28,6 +31,7 @@ begin
   else Exit(False);
   { the inner path must be more than a slash }
   Result := Result and (NewInner.Path.Len > 1);
+  { the path in the file system itself }
   Result := CanonicalizePath(Source.MaybePath, Output, NewParsed.Path) and Result;
   CanonicalizeQuery(Source.MaybeQuery, CharsetConverter, Output, NewParsed.Query);
   CanonicalizeRef(Source.MaybeRef, Output, NewParsed.Ref);

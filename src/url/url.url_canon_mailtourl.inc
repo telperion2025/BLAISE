@@ -9,6 +9,7 @@ begin
   NewParsed.Port.Reset;
   NewParsed.Ref.Reset;
   NewParsed.Path.Reset;
+  { the length of the word mailto }
   NewParsed.Scheme := Component(Output.Length, 6);
   Output.Append(SV('mailto:'));
   Result := True;
@@ -20,6 +21,7 @@ begin
     while I < Path.Len do
     begin
       Ch := Path.Data[I];
+      { only what must be escaped is, which is less than in other paths }
       if (Ord(Ch) >= $80) or (AnsiChar(Ord(Ch)) in [#0..' ', '"', '<', '>', '`', '{'..'}', #127]) then
         Result := AppendUtf8EscapedChar(Path, I, Output) and Result
       else Output.PushBack(AnsiChar(Ord(Ch)));
@@ -27,6 +29,7 @@ begin
     end;
     NewParsed.Path.Len := Output.Length - NewParsed.Path.Start;
   end;
+  { always as UTF-8: there is no page whose set would count }
   CanonicalizeQuery(Source.MaybeQuery, nil, Output, NewParsed.Query);
 end;
 

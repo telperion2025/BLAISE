@@ -21,6 +21,8 @@ uses icu.uts46;
 function IDNToASCII(const Src: TStringView16; var Output: TCanonOutputW): Boolean;
 var Errors: TIdnaErrors; Name: UnicodeString;
 begin
+  { the letters of each part are mapped, checked for mixed directions and
+    joiners, and written as xn--... }
   Name := NameToASCII(Src, [TIdnaOption.CHECK_BIDI, TIdnaOption.CHECK_CONTEXTJ], Errors);
   { these are allowed in addresses: r3---sn-p5qlsnle.example is one }
   Errors := Errors - [TIdnaError.HYPHEN_3_4, TIdnaError.LEADING_HYPHEN, TIdnaError.TRAILING_HYPHEN, TIdnaError.EMPTY_LABEL,

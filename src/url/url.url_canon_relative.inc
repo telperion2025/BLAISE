@@ -21,12 +21,14 @@ begin
   { a file of this computer }
   if DoesBeginWindowsDriveSpec(Url, 0) or DoesBeginUncPath(Url, 0, True) then Exit(True);
   {$endif}
+  { a colon with nothing before it is no scheme }
   Valid := ExtractScheme(Url, Scheme) and (Scheme.Len > 0);
   if Valid then
   begin
     { is that a scheme, or a file with a colon in its name? }
     UrlScheme := Scheme.AsViewOn(Url);
     Valid := IsAsciiAlpha(UrlScheme[0]);
+    { the same characters that a canonical scheme may have }
     for I := 1 to UrlScheme.Len - 1 do
       if CanonicalSchemeChar(WideChar(Ord(UrlScheme[I]))) = #0 then Valid := False;
   end;
@@ -38,11 +40,13 @@ begin
     IsRelative := True;
     Exit(True);
   end;
+  { it has a scheme; so it is absolute, but for one case }
   Result := True;
   { With another scheme it is absolute. With the same one it is, too, if
     nobody has registered it }
   BaseScheme := BaseParsed.Scheme.MaybeAsViewOn(Base);
   if not IsStandard(BaseScheme) or (BaseScheme.Len <> UrlScheme.Len) then Exit;
+  { is it the base's scheme? The base is canonical, so its letters are small }
   for I := 0 to UrlScheme.Len - 1 do
     if CanonicalSchemeChar(WideChar(Ord(UrlScheme[I]))) <> BaseScheme[I] then Exit;
   if not IsBaseHierarchical or CompareSchemeComponent(Url, Scheme, kFileSystemScheme) then Exit;
@@ -63,6 +67,7 @@ function DoResolveRelativePath(const BaseUrl: TStringView; const BaseParsed: TPa
   procedure CopyToLastSlash(First, EndPos: LongInt);
   var I: LongInt;
   begin
+    { if there is none, nothing is copied }
     for I := EndPos - 1 downto First do
       if (BaseUrl[I] = '/') or (BaseUrl[I] = '\') then
       begin
@@ -73,6 +78,7 @@ function DoResolveRelativePath(const BaseUrl: TStringView; const BaseParsed: TPa
 
   procedure CopyOneComponent(const Source: TComponent; out Dest: TComponent);
   begin
+    { copies one part of the base as it is, for it is canonical already }
     Dest.Reset;
     if not Source.IsValid then Exit;
     Dest := Component(Output.Length, Source.Len);
@@ -86,6 +92,7 @@ begin
   { relative means that it can only be one of these }
   ParsePathInternal(RelativeUrl, Component(0, RelativeUrl.Len), Path, Query, Ref);
   Output.ReserveSizeIfNeeded(BaseParsed.Path.Start + RelativeUrl.Len);
+  { first everything of the base that stays, up to its path }
   if BaseParsed.Path.IsEmpty then Output.Append(BaseUrl.Substr(0, BaseParsed.Length))
   else if not BaseParsed.Host.IsValid and not BaseIsFile and not BaseParsed.HasInnerParsed then
   begin
@@ -111,6 +118,7 @@ begin
       Inc(BasePathBegin, 3);
     end;
     {$endif}
+    { /foo takes the place of the whole path }
     if IsSlashOrBackslash(RelativeUrl[Path.Start]) then
       Result := CanonicalizePath(Path.AsViewOn(RelativeUrl), Output, OutParsed.Path)
     else
@@ -119,6 +127,7 @@ begin
       PathBegin := Output.Length;
       if BaseParsed.Path.IsEmpty then Output.PushBack('/');
       CopyToLastSlash(BasePathBegin, BaseParsed.Path.EndPos);
+      { PathBegin is a wall: .. cannot go back over it }
       Result := CanonicalizePartialPathInternal(Path.AsViewOn(RelativeUrl), PathBegin, CanonMode, Output);
       OutParsed.Path := MakeRange(PathBegin, Output.Length);
     end;
@@ -156,8 +165,10 @@ function DoResolveRelativeHost(const BaseUrl: TStringView; const BaseParsed: TPa
 var SchemeType: TSchemeType; IsStandardScheme_: Boolean; Relative: TParsed; Replacements: TRepl;
 begin
   IsStandardScheme_ := GetStandardSchemeType(BaseParsed.Scheme.MaybeAsViewOn(BaseUrl), SchemeType);
+  { the text begins with the slashes, so there is no scheme to be found }
   if IsStandardScheme_ then ParseAfterSpecialScheme(RelativeUrl, 0, Relative)
   else ParseAfterNonSpecialScheme(RelativeUrl, 0, Relative);
+  { everything but the scheme is replaced, also by parts that are not there }
   Replacements.SetUsername(RelativeUrl, Relative.Username);
   Replacements.SetPassword(RelativeUrl, Relative.Password);
   Replacements.SetHost(RelativeUrl, Relative.Host);
@@ -197,6 +208,7 @@ begin
     Exit(True);
   end;
   Relative := RelativeComponent.AsViewOn(RelativeUrl);
+  { how many slashes there are in front says what kind it is }
   Slashes := CountConsecutiveSlashesOrBackslashes(Relative, 0);
   {$ifdef WINDOWS}
   { \\server\share is absolute from anywhere, //server/share only from a file,
@@ -204,6 +216,7 @@ begin
   AbsoluteFile := DoesBeginUncPath(Relative, 0, not BaseIsFile) or
     (((Slashes = 0) or BaseIsFile) and DoesBeginWindowsDriveSpec(Relative, Slashes));
   {$else}
+  { //host behind a file is another file, on that host }
   AbsoluteFile := BaseIsFile and (Slashes >= 2);
   {$endif}
   if AbsoluteFile then

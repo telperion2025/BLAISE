@@ -27,6 +27,7 @@ uses SysUtils;
 
 function AppendURLEscapedChar(CodePoint: LongWord): RawByteString;
 begin
+  { %26%23 is &# and %3B is ; }
   Result := '%26%23' + IntToStr(CodePoint) + '%3B';
 end;
 
@@ -41,6 +42,7 @@ var
   Converted: RawByteString;
 begin
   Converted := '';
+  { the function is called for each character that the set does not have }
   FConverter.FromUnicode(Input, @AppendURLEscapedChar, Converted);
   Output.Append(SV(Converted));
 end;
