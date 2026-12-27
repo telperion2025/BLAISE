@@ -32,6 +32,7 @@ type
     function EventRealm: TRealm; override;
   end;
 
+  { A list of texts that scripts can read but not change: what location.ancestorOrigins gives, for one. }
   TDOMStringList = class(TScriptWrappable)
   public
     Items: TNameArray;
@@ -48,12 +49,15 @@ var
   WindowWidth: LongInt = 800;
   WindowHeight: LongInt = 600;
 
+{ The one object of that interface that a window has. It is made when somebody asks for it for the first time. }
 function PartOf(Window: TDOMWindow; Interface_: LongInt): TWindowPart;
 { Target gets the event before the next functions of requestAnimationFrame }
 procedure FireBeforeFrame(Window: TDOMWindow; Target: TEventTarget; Event: TEvent);
 { so that BeforeFrame and AfterFrame are called soon }
 procedure RequestFrame(Window: TDOMWindow);
+{ What document.write does with a text. Also used by the units that write into a page on behalf of a script. }
 procedure WriteText(C: TCall; Document: TDocument; const Text: UnicodeString);
+{ Tells the bindings which procedure stands behind each member of Window, Location, History and so on. }
 procedure RegisterWindows;
 
 implementation
@@ -67,6 +71,7 @@ uses
   blink.dom_url, blink.dom_window_storage;
 
 type
+  { What setTimeout or setInterval has asked for. It is a task of the event loop that is posted with a delay. }
   TTimer = class(TTask)
   public
     Window: TDOMWindow;
@@ -104,6 +109,7 @@ type
     procedure Trace(Visitor: TVisitor); override;
   end;
 
+  { A message of window.postMessage that is on its way. It keeps the origin of the sender as it was when it was sent. }
   TPostTask = class(TTask)
   public
     Target: TDOMWindow;
@@ -118,7 +124,8 @@ type
 
 { --- origins --- }
 
-{ the window that a window or a part of it belongs to }
+{ Scripts can hold Location, History and the like of another page, so the checks of origins have to work for those too.
+  }
 function WindowAround(Obj: TScriptWrappable): TDOMWindow;
 begin
   if Obj is TWindowPart then
@@ -127,6 +134,8 @@ begin
     Result := TDOMWindow(Obj);
 end;
 
+{ Is Obj a window, or a part of one, that the scripts of Viewer may not look into? The bindings ask this before each
+  access to a window. Chromium calls this BindingSecurity::ShouldAllowAccessTo. }
 function IsOfOther(Viewer: TRealm; Obj: TScriptWrappable): Boolean;
 var
   Mine, Its: TDOMWindow;
@@ -138,6 +147,8 @@ begin
   Result := not Mine.Security.MayAccess(Its.Security);
 end;
 
+{ Throws the SecurityError for such an access. The exception has to be an object of the page that asked, not of the page
+  that was asked, so it is made in the realm of the viewer. }
 procedure Deny(Viewer: TRealm);
 
   procedure Go;
@@ -151,6 +162,7 @@ begin
     Throw(CaughtException);
 end;
 
+{ A window of another origin still shows its frames by their names, and nothing else that has a name. }
 function NamedFrame(Realm: TRealm; const Name: UnicodeString; out Value: TTagged): Boolean;
 var
   W: TDOMWindow;
@@ -167,6 +179,7 @@ begin
   Result := False;
 end;
 
+{ Which page an object like history belongs to. nil lets the bindings decide by themselves. }
 function RealmOfPart(Obj: TScriptWrappable): TRealm;
 begin
   Result := nil;
@@ -188,6 +201,7 @@ begin
   Visitor.Trace(Window);
 end;
 
+{ One class serves for all these interfaces, so the number of the interface is kept in each object. }
 function TWindowPart.IdlInterface: LongInt;
 begin
   Result := FInterface;
@@ -198,6 +212,7 @@ begin
   Result := Window.EventRealm;
 end;
 
+{ Parts are kept in the window by the name of their interface. So window.history is the same object each time. }
 function PartOf(Window: TDOMWindow; Interface_: LongInt): TWindowPart;
 var
   Name: UnicodeString;
@@ -226,6 +241,7 @@ begin
   Result := Length(TDOMStringList(Obj).Items);
 end;
 
+{ item(i) gives null outside of the list, where list[i] gives undefined; the bindings do the latter by themselves. }
 procedure StringListItem(C: TCall);
 var
   L: TDOMStringList;
@@ -252,6 +268,8 @@ begin
   C.ReturnFlag(False);
 end;
 
+{ The window that a call is about. Members of the window can be called without anything in front of them, as in
+  setTimeout(f): then it is the window that the running function belongs to. }
 function This_(C: TCall): TDOMWindow; inline;
 begin
   if C.This is TDOMWindow then
@@ -272,6 +290,7 @@ end;
 
 { --- timers --- }
 
+{ What the timers hold is alive as long as the window is, even if no script holds it any more. }
 procedure TTimers.Trace(Visitor: TVisitor);
 var
   T: TTimer;
@@ -290,6 +309,7 @@ begin
   end;
 end;
 
+{ Most windows of tests and frames never use a timer, so the object is only made when it is needed. }
 function TimersOf(Window: TDOMWindow): TTimers;
 begin
   Result := TTimers(Window.Parts['timers']);
@@ -311,6 +331,7 @@ begin
     Visitor.TraceValue(V);
 end;
 
+{ Takes a timer out of the list, which is all that clearTimeout has to do. An id that is not known is no error. }
 procedure Forget(Timers: TTimers; Id: LongInt);
 var
   I: LongInt;
@@ -324,16 +345,22 @@ begin
     end;
 end;
 
+{ Runs what the script has given: a function, or the text of a script, as old pages do it. An interval posts itself
+  again, but only if the function has not called clearInterval meanwhile, which is why the list is searched afterwards.
+  }
 procedure TTimer.Run;
 var
   Timers: TTimers;
   Value: TTagged;
   T: TTimer;
 begin
+  { The page has gone, or is kept for going back. In the latter case the timer goes on when it returns. }
   if Window.Holds(Self) then
     Exit;
   Timers := TimersOf(Window);
+  { A timer that is set while this one runs is one level deeper; see SetTimer. }
   Timers.Level := Level;
+  { An id counts as free before the function runs, so that clearTimeout of itself within the function does no harm. }
   if not IsRepeated then
     Forget(Timers, Id);
   if IsString(Callback) then
@@ -347,6 +374,7 @@ begin
     if T = Self then
     begin
       Inc(Level);
+      { Intervals get deeper with each round and so fall under the same rule as timers that set timers. }
       if (Level > 5) and (Interval < 4) then
         Interval := 4;
       PostTask(Self, Interval);
@@ -354,6 +382,8 @@ begin
     end;
 end;
 
+{ The work of setTimeout and setInterval. HTML demands that timers which set each other more than five levels deep wait
+  at least 4 milliseconds, so that a page cannot keep the processor busy with timers of no delay. }
 procedure SetTimer(C: TCall; IsRepeated: Boolean);
 var
   T: TTimer;
@@ -365,6 +395,7 @@ begin
   T.Window := This_(C);
   T.IsRepeated := IsRepeated;
   T.Callback := C.Value(0);
+  { Anything that is not a function is taken as the text of a script. }
   if (C.Args[0].Kind <> TIdlKind.kCallbackFunction) and (C.Args[0].Kind <> TIdlKind.kAny) then
     T.Callback := NewText(TextOf(C.Args[0]^));
   T.Interval := 0;
@@ -375,8 +406,10 @@ begin
   T.Level := Timers.Level + 1;
   if (T.Level > 5) and (T.Interval < 4) then
     T.Interval := 4;
+  { All further arguments are handed to the function each time. }
   for I := 2 to C.Count - 1 do
     Insert(C.Value(I), T.Args, Length(T.Args));
+  { Ids of timeouts, intervals, frames and idle calls come from one counter. So clearTimeout ends an interval, too. }
   Inc(Timers.LastId);
   T.Id := Timers.LastId;
   Insert(T, Timers.List, Length(Timers.List));
@@ -391,6 +424,7 @@ begin
   Visitor.Trace(Signal);
 end;
 
+{ The reason of the abort is made in the realm of the page, so that instanceof DOMException holds for the script. }
 procedure TSignalTimer.Run;
 
   procedure Go;
@@ -403,6 +437,7 @@ begin
     RunInRealm(Window.Realm, Go);
 end;
 
+{ AbortSignal.timeout(ms): a signal that aborts by itself after a while. }
 procedure SignalTimeout(C: TCall);
 var
   T: TSignalTimer;
@@ -416,8 +451,11 @@ end;
 
 procedure SetTimeout_(C: TCall); begin SetTimer(C, False); end;
 procedure SetInterval_(C: TCall); begin SetTimer(C, True); end;
+{ clearTimeout, clearInterval and cancelIdleCallback are the same, since all three share one list. }
 procedure ClearTimer(C: TCall); begin Forget(TimersOf(This_(C)), C.Int(0)); end;
 
+{ One frame: what Chromium does each time that the screen is about to be drawn. The order is that of HTML: first what
+  the page hears about scrolling, sizes and the like, then the functions of requestAnimationFrame, then the observers. }
 procedure FrameTask(Window: TDOMWindow);
 var
   Timers: TTimers;
@@ -430,6 +468,7 @@ var
 begin
   Timers := TimersOf(Window);
   Timers.IsFrameAsked := False;
+  { The first frame of a page is told with the event pagereveal. A listener may send the page away again. }
   if not Window.IsRevealed then
   begin
     Window.IsRevealed := True;
@@ -439,6 +478,7 @@ begin
   end;
   if Assigned(BeforeFrame) then
     BeforeFrame(Window);
+  { Only those events that are there now. A listener can lead to new ones, which wait for the next frame. }
   Count := Length(Timers.FrameEvents);
   while (Count > 0) and Window.IsShown do
   begin
@@ -449,6 +489,7 @@ begin
     Target.DispatchEvent(Event);
     Dec(Count);
   end;
+  { All functions of one frame get the same time, however long the ones before them took. }
   Now := Window.Now;
   { new ones are for the next time; they stay in the list so that they can be canceled }
   Ids := Copy(Timers.FrameIds);
@@ -467,6 +508,8 @@ begin
     AfterFrame(Window);
 end;
 
+{ Sees to it that a frame comes in 16 milliseconds, which is 60 of them in a second. If one is on its way already, that
+  will do. }
 procedure RequestFrame(Window: TDOMWindow);
 var
   Timers: TTimers;
@@ -478,6 +521,7 @@ begin
   Window.Post(FrameTask, 16);
 end;
 
+{ Such events are scroll, resize and those of media queries: they come at most once for each frame. }
 procedure FireBeforeFrame(Window: TDOMWindow; Target: TEventTarget; Event: TEvent);
 var
   Timers: TTimers;
@@ -488,6 +532,7 @@ begin
   RequestFrame(Window);
 end;
 
+{ requestAnimationFrame(f): f is called once, before the next frame. }
 procedure AskFrame(C: TCall);
 var
   Timers: TTimers;
@@ -500,6 +545,8 @@ begin
   C.ReturnInt(Timers.LastId);
 end;
 
+{ cancelAnimationFrame(id). It also works from within another function of the same frame, because FrameTask takes the
+  functions out of the list one by one. }
 procedure CancelFrame(C: TCall);
 var
   Timers: TTimers;
@@ -516,11 +563,14 @@ begin
 end;
 
 type
+  { A function of requestIdleCallback. There is always time here, so it is called as soon as the tasks before it are
+    done. }
   TIdleTask = class(TTimer)
   public
     procedure Run; override;
   end;
 
+{ The function gets an IdleDeadline, which says how much time it has. }
 procedure TIdleTask.Run;
 begin
   if Window.Holds(Self) then
@@ -530,6 +580,7 @@ begin
     iIdleDeadline))]);
 end;
 
+{ Idle calls share the list of the timers, so that they can be cancelled in the same way. }
 procedure AskIdle(C: TCall);
 var
   T: TIdleTask;
@@ -546,11 +597,14 @@ begin
   C.ReturnInt(T.Id);
 end;
 
+{ Always 10 milliseconds. Chromium would say how long it is until the next frame, and 50 at most. }
 procedure IdleTime(C: TCall); begin C.ReturnNumber(10); end;
 procedure IdleIsLate(C: TCall); begin C.ReturnFlag(False); end;
 
 { --- the window itself --- }
 
+{ Scripts never see a window itself but its proxy, which stays the same while pages come and go in the frame. A frame
+  that is closed is null. }
 procedure ReturnFrame(C: TCall; F: TFrame);
 begin
   if (F = nil) or F.IsClosed then
@@ -559,9 +613,12 @@ begin
     C.ReturnValue(F.Proxy);
 end;
 
+{ window, self and frames are all the same thing. }
 procedure GetSelf(C: TCall); begin C.ReturnValue(This_(C).Realm.GlobalProxy); end;
+{ The page's own document, even when the window is no longer shown. }
 procedure GetDocument(C: TCall); begin C.Return(This_(C).Document); end;
 
+{ The name belongs to the frame. So it lives on when another page comes into it. }
 procedure GetName(C: TCall);
 begin
   if This_(C).Frame <> nil then
@@ -576,6 +633,7 @@ begin
     This_(C).Frame.Name := C.Text(0);
 end;
 
+{ The outermost page around this one. null once the page is out of its frame. }
 procedure GetTop(C: TCall);
 begin
   if This_(C).Frame = nil then
@@ -584,6 +642,7 @@ begin
     ReturnFrame(C, This_(C).Frame.Top);
 end;
 
+{ A page that is in no other is its own parent, as HTML has it. }
 procedure GetParent(C: TCall);
 begin
   if This_(C).Frame = nil then
@@ -594,6 +653,7 @@ begin
     ReturnFrame(C, This_(C).Frame.Parent);
 end;
 
+{ The page that opened this one with window.open or a link with a target, unless that was cut off with noopener. }
 procedure GetOpener(C: TCall);
 begin
   if This_(C).Frame = nil then
@@ -615,6 +675,8 @@ begin
       TShouldThrow.kThrowOnError);
 end;
 
+{ The iframe that the page is in, seen from inside. It gives null rather than an error if the page around it is of
+  another origin. }
 procedure GetFrameElement(C: TCall);
 begin
   if (This_(C).Frame = nil) or (This_(C).Frame.Parent = nil) or
@@ -624,9 +686,11 @@ begin
     C.Return(This_(C).Frame.Owner);
 end;
 
+{ True already while the closing is only on its way, so that a script which has called close() sees its effect. }
 procedure GetClosed(C: TCall); begin C.ReturnFlag((This_(C).Frame = nil) or This_(C).Frame.IsClosed or
   This_(C).Frame.IsClosing); end;
 
+{ How many frames are in the page. The windows of them are window[0], window[1] and so on. }
 procedure GetLength(C: TCall);
 begin
   if This_(C).Frame = nil then
@@ -635,6 +699,7 @@ begin
     C.ReturnInt(Length(This_(C).Frame.Children));
 end;
 
+{ The text of a status line that browsers no longer have. It is kept only because scripts read back what they wrote. }
 procedure GetStatus(C: TCall);
 var
   L: TDOMStringList;
@@ -651,12 +716,17 @@ begin
   This_(C).Parts['status'] := TDOMStringList.Create([C.Text(0)]);
 end;
 
+{ The origin as a text, 'null' for a sandboxed page. }
 procedure GetOrigin(C: TCall); begin C.ReturnText(This_(C).Origin); end;
+{ For members that always say the same in this program: onLine, webdriver and others. }
 procedure GetTrue(C: TCall); begin C.ReturnFlag(True); end;
+{ originAgentCluster: has the page asked, by a header, to have its origin alone to itself? }
 procedure GetIsKeyed(C: TCall); begin C.ReturnFlag(This_(C).Security.IsKeyed); end;
 procedure GetFalse(C: TCall); begin C.ReturnFlag(False); end;
 procedure GetZero(C: TCall); begin C.ReturnInt(0); end;
 procedure GetNothing(C: TCall); begin C.ReturnNull; end;
+{ For methods that Chromium has too but that have no effect on a window which is not a pop-up, such as moveTo, and for
+  what only a printer would show. }
 procedure DoNothing(C: TCall); begin end;
 
 { of the window of the browser, or its place }
@@ -687,11 +757,15 @@ begin
   C.ReturnInt(Value);
 end;
 
+{ innerWidth. All pages are laid out in one size here; the program sets it in WindowWidth. }
 procedure GetWidth(C: TCall); begin C.ReturnInt(WindowWidth); end;
 procedure GetHeight(C: TCall); begin C.ReturnInt(WindowHeight); end;
+{ devicePixelRatio: one point of CSS is one point of the picture. }
 procedure GetOne(C: TCall); begin C.ReturnInt(1); end;
+{ Is the page from https or from this computer? Some interfaces exist only then. }
 procedure GetSecure(C: TCall); begin C.ReturnFlag(C.Realm.IsSecure); end;
 
+{ window.event, from the days of Internet Explorer: the event whose listener is running. }
 procedure GetEvent(C: TCall);
 begin
   if C.Realm.CurrentEvent = nil then
@@ -711,6 +785,7 @@ begin
   C.Return(This_(C).Parts[Name]);
 end;
 
+{ A pop-up window has no bars; every other window has them all. }
 procedure GetBarVisible(C: TCall);
 begin
   C.ReturnFlag((This_(C).Frame <> nil) and not This_(C).Frame.Top.IsPopup);
@@ -734,6 +809,7 @@ begin
   C.Return(PartOf(Window, iLocation));
 end;
 
+{ Also what document.location gives. Both must be the same object. }
 procedure GetLocation(C: TCall); begin ReturnLocation(C, This_(C)); end;
 procedure GetHistory(C: TCall); begin C.Return(PartOf(This_(C), iHistory)); end;
 procedure GetNavigator(C: TCall); begin C.Return(PartOf(This_(C), iNavigator)); end;
@@ -741,6 +817,8 @@ procedure GetScreen(C: TCall); begin C.Return(PartOf(This_(C), iScreen)); end;
 procedure GetPerformance(C: TCall); begin C.Return(PartOf(This_(C), iPerformance)); end;
 procedure GetExternal(C: TCall); begin C.Return(PartOf(This_(C), iExternal)); end;
 
+{ alert, confirm and prompt. The program that holds the page shows them by way of Tell. If it does not want to, or if a
+  sandbox forbids it, the page is answered as if the person had cancelled. }
 procedure DoTell(C: TCall);
 var
   Text, Fallback, Answer, Kind: UnicodeString;
@@ -762,6 +840,8 @@ begin
     C.ReturnTextOrNull(Answer, not IsYes);
 end;
 
+{ The second half of close(). It runs in a task, so that the script which called it can end first. The page is asked
+  with beforeunload whether it wants to stay, once it is loaded. }
 procedure CloseTask(Window: TDOMWindow);
 begin
   if (Window.Stage >= TLoadStage.kLoaded) and Window.Frame.WarnOfEnd then
@@ -769,6 +849,8 @@ begin
   Window.Frame.Detach;
 end;
 
+{ window.close(). A page may only close a window that a script has opened, or one in which there has never been another
+  page. }
 procedure CloseWindow(C: TCall);
 var
   F: TFrame;
@@ -782,6 +864,7 @@ begin
   This_(C).Post(CloseTask);
 end;
 
+{ window.stop(): what a person does with the button that stops the loading. What has been read of the page remains. }
 procedure StopWindow(C: TCall);
 var
   W: TDOMWindow;
@@ -808,6 +891,9 @@ type
     X, Y: LongInt;
   end;
 
+{ Reads the third argument of window.open, such as 'width=300,noopener'. The rules follow core/page/create_window.cc:
+  names end at spaces, '=' or ','; a word without a value means yes. As soon as any word but noopener and noreferrer is
+  said, all bars that are not named are off, and a window that lacks one of them is a pop-up. }
 function ParseFeatures(const Text: UnicodeString): TFeatures;
 type
   { what a window has around its page, and whether its size can change }
@@ -835,6 +921,7 @@ var
     Result := Copy(S, Start, I - Start);
   end;
 
+  { A value: nothing, yes and true are 1; otherwise the digits at its start, as the function atoi of C reads them. }
   function NumberOf(const Word: UnicodeString): LongInt;
   var
     Stop: LongInt;
@@ -849,6 +936,7 @@ var
     Result := StrToIntDef(Copy(Word, 1, Stop - 1), 0);
   end;
 
+  { Notes whether this bar is wanted. }
   procedure Take(Bar: TBar);
   begin
     if Value <> 0 then
@@ -863,6 +951,7 @@ begin
   Result.HasReferrer := True;
   Result.X := Low(LongInt);
   Result.Y := Low(LongInt);
+  { Until a word is said the window is an ordinary one with everything around it. }
   HasBars := [Low(TBar)..High(TBar)];
   IsSaid := False;
   Popup := -1;
@@ -875,6 +964,7 @@ begin
     Key := ReadWord;
     while (I <= Length(S)) and (S[I] <> '=') and (S[I] <> ',') and IsSeparator do
       Inc(I);
+    { What stands behind the name. Without a '=' this passes over spaces only, and so ends at the comma. }
     Value := 1;
     if (I <= Length(S)) and IsSeparator then
     begin
@@ -915,12 +1005,16 @@ begin
     else if Key = 'noreferrer' then
       Result.HasReferrer := Value = 0;
   end;
+  { noreferrer means noopener too. }
   Result.HasOpener := Result.HasOpener and Result.HasReferrer;
   Result.IsPopup := Popup = 1;
+  { popup=... decides alone if it is there; else the bars do. }
   if Popup < 0 then
     Result.IsPopup := HasBars <> [Low(TBar)..High(TBar)];
 end;
 
+{ window.open(address, target, features). It opens a new window, or sends a page into one that has this name already,
+  and gives its proxy; null if nothing was opened or if the features said noopener. }
 procedure OpenWindow(C: TCall);
 const
   { of a small window: the least that it can have }
@@ -935,6 +1029,7 @@ var
   IsNew: Boolean;
 begin
   W := This_(C);
+  { Addresses are taken relative to the page whose script began, which need not be the one whose open() is called. }
   Asks := WindowOfRealm(EnteredRealm);
   Address := '';
   Target := '_blank';
@@ -963,17 +1058,21 @@ begin
   Lower := ToAsciiLowerString(Target);
   F := W.Frame.FindByName(Target);
   IsNew := F = nil;
+  { No new windows from a sandbox without allow-popups, nor while pages are being told that they go. }
   if IsNew and ((TSandboxFlag.kPopups in W.Sandbox) or (Farewells > 0)) then
     Exit;
   if not IsNew and not MayNavigate(W, F) then
     Exit;
   if IsNew then
   begin
+    { One click of the person is good for one window only. }
     ConsumeActivation(W);
+    { Names with an underscore mean something ('_blank'), and are not the name of the new window. }
     if Target[1] = '_' then
       Target := '';
     F := NewPage(Target, W.Frame);
     F.IsOfScript := True;
+    { The new page starts with a copy of sessionStorage. }
     if Features.HasOpener then
       CopySession(W.Frame, F);
     F.IsPopup := Features.IsPopup;
@@ -989,6 +1088,7 @@ begin
     F.ScreenX := Max(Features.X, 0);
     F.ScreenY := Max(Features.Y, 0);
   end;
+  { about:blank is there already in a new window, so nothing needs to be loaded for it. }
   if (Address <> '') and not (IsNew and Url.IsAboutBlank) then
   begin
     Request := TFetchRequest.Get(Url);
@@ -998,6 +1098,7 @@ begin
   end
   else if IsNew then
     F.Window.IsInitial := True;
+  { A frame that was there before gets this page as its opener. For the page's own frames that would make no sense. }
   if (Lower <> '_top') and (Lower <> '_parent') and (Lower <> '_self') then
   begin
     if not Features.HasOpener then
@@ -1023,6 +1124,7 @@ begin
   TraceMessage(Message, Visitor);
 end;
 
+{ Delivers the message, provided that the window still has the origin that the sender wanted. }
 procedure TPostTask.Run;
 var
   E: TEvent;
@@ -1034,6 +1136,8 @@ begin
   Target.DispatchEvent(E);
 end;
 
+{ window.postMessage(message, targetOrigin, transfer), or with the last two in one object. The message is copied now, by
+  the rules of structured cloning, and arrives in a task. }
 procedure PostMessage_(C: TCall);
 var
   T: TPostTask;
@@ -1047,6 +1151,7 @@ begin
   T.Source := WindowOfRealm(CallerRealm);
   T.Origin := T.Source.Origin;
   T.Sender := T.Source.Security;
+  { '/' stands for the origin of the sender, and is what counts if nothing is said. }
   T.Wanted := '/';
   List := nil;
   if C.Has(1) then
@@ -1072,9 +1177,11 @@ begin
         ''' in a call to ''postMessage''.');
       Exit;
     end;
+    { Any address will do; only its origin counts. }
     T.Wanted := OriginText(Url);
   end;
   Transfer := UndefinedValue;
+  { The bindings have turned the list into items already. The serializer wants an array of JavaScript again. }
   if List <> nil then
   begin
     Transfer := NewArray([]);
@@ -1087,6 +1194,8 @@ end;
 
 { --- what every global object has --- }
 
+{ Text to base64. Each character is one byte, so only those up to 255 are allowed. Three bytes make four digits, and '='
+  fills up the last group. }
 procedure BtoA(C: TCall);
 const
   kDigits: array[0..63] of WideChar = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -1125,6 +1234,8 @@ begin
   C.ReturnText(Answer);
 end;
 
+{ Base64 to text, by the "forgiving" rules of the Infra standard: white space is passed over, and '=' at the end may be
+  missing. }
 procedure AtoB(C: TCall);
 var
   S, Answer: UnicodeString;
@@ -1146,6 +1257,7 @@ begin
       SetLength(S, Length(S) - 2)
     else if Copy(S, Length(S), 1) = '=' then
       SetLength(S, Length(S) - 1);
+  { One digit alone holds only six bits, which is not a byte. }
   if Length(S) mod 4 = 1 then
   begin
     Fail;
@@ -1166,6 +1278,7 @@ begin
       Fail;
       Exit;
     end;
+    { Six bits more; as soon as there are eight, a byte is taken from the top of them. }
     Bits := (Bits shl 6 or Digit) and $FFFFFF;
     Inc(Count, 6);
     if Count >= 8 then
@@ -1177,16 +1290,19 @@ begin
   C.ReturnText(Answer);
 end;
 
+{ The function runs as soon as the running script has ended, before any other task. }
 procedure QueueMicrotask_(C: TCall);
 begin
   EnqueueMicrotask(C.Value(0));
 end;
 
+{ Makes an exception known as if nobody had caught it: the event error at the window, and a line in the console. }
 procedure ReportError_(C: TCall);
 begin
   ReportError(C.Realm, C.Value(0));
 end;
 
+{ A deep copy of a value, with the machinery of postMessage but without sending anything. }
 procedure StructuredClone_(C: TCall);
 var
   Transfer: TTagged;
@@ -1211,6 +1327,7 @@ end;
 
 { --- the names of what is in the page --- }
 
+{ Which elements window.name finds: any by its id, but only embed, form, img and object by their attribute name. }
 function IsNamed(List: TLiveList; Node: TNode): Boolean;
 var
   E: TElement;
@@ -1222,6 +1339,9 @@ begin
     (E.GetAttribute(kNameAttr).Text = List.Name));
 end;
 
+{ A property of the window that is not there as such: perhaps it is the name of a frame, or of an element. One element
+  is given itself, several come as a collection. This is asked for every unknown name, thus also for each typeof of a
+  global variable that does not exist. }
 procedure NamedInWindow(C: TCall);
 var
   W: TDOMWindow;
@@ -1244,6 +1364,8 @@ begin
     end;
   { nearly always there is nothing }
   N := NextElement(W.Document, W.Document);
+  { So the page is first searched quickly for anything of that name, before a live list is made, which would have to be
+    kept up to date from then on. }
   while N <> nil do
   begin
     if TElement(N).Attributes.Size > 0 then
@@ -1266,16 +1388,20 @@ end;
 
 { --- Location --- }
 
+{ The address of the page of a call. }
 function UrlOf(C: TCall): TGURL; inline;
 begin
   Result := GURL(This_(C).Document.Url);
 end;
 
+{ The parts of an address are kept in UTF-8; scripts want UTF-16. }
 function Wide(const S: RawByteString): UnicodeString; inline;
 begin
   Result := UTF8Decode(S);
 end;
 
+{ Sends the frame of this Location somewhere else. Who may do that is decided by the page that calls, and the new page
+  gets its origin and its referrer from there. }
 procedure Go(C: TCall; const Url: TGURL; Kind: TNavigationKind = TNavigationKind.kPush);
 var
   W: TDOMWindow;
@@ -1301,6 +1427,7 @@ begin
     C.Throw(TDOMExceptionCode.kSyntaxError, '''' + C.Text(0) + ''' is not a valid URL.');
 end;
 
+{ href, and what a Location is as a text. }
 procedure LocationHref(C: TCall); begin C.ReturnText(This_(C).Document.Url); end;
 procedure LocationOrigin(C: TCall); begin C.ReturnText(UrlPartText(UrlOf(C), TUrlPart.kOrigin)); end;
 procedure LocationProtocol(C: TCall); begin C.ReturnText(UrlPartText(UrlOf(C), TUrlPart.kProtocol)); end;
@@ -1311,6 +1438,7 @@ procedure LocationPathname(C: TCall); begin C.ReturnText(UrlPartText(UrlOf(C), T
 procedure LocationSearch(C: TCall); begin C.ReturnText(UrlPartText(UrlOf(C), TUrlPart.kSearch)); end;
 procedure LocationHash(C: TCall); begin C.ReturnText(UrlPartText(UrlOf(C), TUrlPart.kHash)); end;
 
+{ location.href = address, and location.assign(address). }
 procedure SetHref(C: TCall);
 var
   Url: TGURL;
@@ -1338,6 +1466,8 @@ begin
   Result := Text <> '';
 end;
 
+{ Changes one part of the address, for example the host, and goes there. A part that makes no valid address is ignored
+  without an error, except for something that cannot be a protocol at all. }
 procedure SetPart(C: TCall; Part: TUrlPart);
 var
   Url: TGURL;
@@ -1361,6 +1491,8 @@ procedure SetPort(C: TCall); begin SetPart(C, TUrlPart.kPort); end;
 procedure SetPathname(C: TCall); begin SetPart(C, TUrlPart.kPathname); end;
 procedure SetSearch(C: TCall); begin SetPart(C, TUrlPart.kSearch); end;
 
+{ location.hash = text only scrolls and never loads the page again. Setting what is there already does nothing, or else
+  each script that does so would add a step to the history. }
 procedure SetHash(C: TCall);
 var
   Url: TGURL;
@@ -1375,6 +1507,7 @@ begin
   Go(C, Url);
 end;
 
+{ Like assign, but the page before it does not remain in the history. }
 procedure LocationReplace(C: TCall);
 var
   Url: TGURL;
@@ -1383,8 +1516,10 @@ begin
     Go(C, Url, TNavigationKind.kReplace);
 end;
 
+{ Loads the same page again. }
 procedure LocationReload(C: TCall); begin if This_(C).Frame <> nil then This_(C).Frame.Reload; end;
 
+{ The origins of all pages around this one, from the inside to the outside. }
 procedure LocationAncestors(C: TCall);
 var
   Name: UnicodeString;
@@ -1411,6 +1546,8 @@ end;
 
 { --- History --- }
 
+{ The frame whose history a call is about. If the page is no longer shown it throws the SecurityError, and all handlers
+  below then return without a value. }
 function FrameOf(C: TCall): TFrame;
 begin
   Result := This_(C).Frame;
@@ -1422,18 +1559,21 @@ begin
   end;
 end;
 
+{ How many entries there are for the whole window, those of its frames included. }
 procedure HistoryLength(C: TCall);
 begin
   if FrameOf(C) <> nil then
     C.ReturnInt(FrameOf(C).Top.History.Count);
 end;
 
+{ What pushState or replaceState have left with this entry. }
 procedure HistoryState(C: TCall);
 begin
   if FrameOf(C) <> nil then
     C.ReturnValue(FrameOf(C).Item.State);
 end;
 
+{ Does the browser scroll to the old place when somebody comes back, or does the page do that by itself? }
 procedure HistoryScroll(C: TCall);
 begin
   if FrameOf(C) = nil then
@@ -1451,9 +1591,11 @@ begin
   FrameOf(C).Item.IsManual := C.Text(0) = 'manual';
 end;
 
+{ back, forward and go only ask for it. The page changes in a later task. }
 procedure HistoryBack(C: TCall); begin if FrameOf(C) <> nil then FrameOf(C).Traverse(-1); end;
 procedure HistoryForward(C: TCall); begin if FrameOf(C) <> nil then FrameOf(C).Traverse(1); end;
 
+{ go(0), and go() too, load the page again. }
 procedure HistoryGo(C: TCall);
 begin
   if FrameOf(C) = nil then
@@ -1464,7 +1606,9 @@ begin
     FrameOf(C).Traverse(0);
 end;
 
-{ may a page of this address say that it has the other one? }
+{ pushState may only invent addresses that the server of this page answers for: the same scheme, name, password, host
+  and port. For files the path has to be the same, and for data: and the like all but the fragment. After the function
+  CanChangeToUrlForHistoryApi of document.cc. }
 function CanRewrite(const Old, New_: TGURL): Boolean;
 begin
   if (Old.Scheme <> New_.Scheme) or (Old.Username <> New_.Username) or (Old.Password <> New_.Password) or
@@ -1477,6 +1621,7 @@ begin
   Result := (Old.Path = New_.Path) and (Old.Query = New_.Query);
 end;
 
+{ pushState and replaceState. The state is copied first, since that can fail or run scripts. }
 procedure ChangeState(C: TCall; Kind: TNavigationKind);
 var
   F: TFrame;
@@ -1502,6 +1647,7 @@ begin
       Exit;
     end;
   end;
+  { The empty page that a frame has at first never counts as a place to go back to. }
   if W.IsInitial then
     Kind := TNavigationKind.kReplace;
   F.SetState(Url, M.Data, Kind);
@@ -1512,9 +1658,12 @@ procedure ReplaceState(C: TCall); begin ChangeState(C, TNavigationKind.kReplace)
 
 { --- Navigator, Screen --- }
 
+{ What the program says that it is: Chromium 150 on Linux, so that pages and tests behave as they do there. It says the
+  same on every system. }
 const
   kAgent = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36';
 
+{ All members of Navigator that are plain texts. Most of them have been frozen for decades. }
 procedure NavigatorText(C: TCall);
 var
   Name: AnsiString;
@@ -1542,6 +1691,7 @@ begin
     C.ReturnText('');
 end;
 
+{ A frozen array that is the same object each time. It is made for the first who asks. }
 procedure NavigatorLanguages(C: TCall);
 begin
   if This_(C).Parts['languages'] = nil then
@@ -1549,12 +1699,15 @@ begin
   C.ReturnValue(TValueHolder(This_(C).Parts['languages']).Value);
 end;
 
+{ How many bits a pixel has. All browsers say 24, whatever the screen can do. }
 procedure ScreenDepth(C: TCall); begin C.ReturnInt(24); end;
 
 { --- Performance --- }
 
+{ Milliseconds since the page began, on a clock that never goes back. }
 procedure PerformanceNow(C: TCall); begin C.ReturnNumber(This_(C).Now); end;
 
+{ When the page began, in milliseconds since 1970: the clock on the wall now, less the time that has passed since. }
 function TimeOrigin(W: TDOMWindow): Double;
 begin
   Result := ((TTime.Now - TTime.UnixEpoch).InMicroseconds - (LoopTime - W.StartTime)) / Double(1000);
@@ -1562,6 +1715,7 @@ end;
 
 procedure PerformanceOrigin(C: TCall); begin C.ReturnNumber(TimeOrigin(This_(C))); end;
 
+{ Chromium also has the times of the loading in here. They are not measured in this program. }
 procedure PerformanceJSON(C: TCall);
 var
   V: TTagged;
@@ -1571,8 +1725,10 @@ begin
   C.ReturnValue(V);
 end;
 
+{ Nothing is recorded yet of what was loaded or measured. }
 procedure NoEntries(C: TCall); begin C.ReturnValue(ArrayOfObjects(C.Realm, [])); end;
 
+{ What event.timeStamp says: the time on the clock of the page whose script made the event. }
 function TimeOfEvent: Double;
 begin
   Result := 0;
@@ -1582,6 +1738,7 @@ end;
 
 { --- the document in a window --- }
 
+{ null for documents that no window shows, such as those of DOMParser. }
 procedure DocumentLocation(C: TCall);
 begin
   if Shown(C) = nil then
@@ -1590,6 +1747,7 @@ begin
     ReturnLocation(C, Shown(C));
 end;
 
+{ loading, interactive or complete. Documents without a window are always complete. }
 procedure DocumentReady(C: TCall);
 const
   kNames: array[TReadyState] of UnicodeString = ('loading', 'interactive', 'complete');
@@ -1603,6 +1761,7 @@ begin
     C.ReturnText(kNames[W.ReadyState]);
 end;
 
+{ document.defaultView: the window that shows it. }
 procedure DocumentView(C: TCall);
 begin
   if Shown(C) = nil then
@@ -1611,8 +1770,10 @@ begin
     C.ReturnValue(Shown(C).Realm.GlobalProxy);
 end;
 
+{ The script element whose text is running. }
 procedure DocumentScript(C: TCall); begin C.Return(CurrentScript(TDocument(C.This))); end;
 
+{ The address of the page that led here, as far as its referrer policy allows. }
 procedure DocumentReferrer(C: TCall);
 begin
   if Shown(C) = nil then
@@ -1621,6 +1782,7 @@ begin
     C.ReturnText(Shown(C).Referrer);
 end;
 
+{ The host, or what the page has made of it with SetDomain. }
 procedure DocumentDomain(C: TCall);
 begin
   if Shown(C) = nil then
@@ -1631,6 +1793,9 @@ begin
     C.ReturnText(Wide(GURL(Shown(C).Origin).Host));
 end;
 
+{ document.domain = 'example.org' lets pages of a.example.org and b.example.org into each other. It must be the own host
+  or an end of it that starts after a dot. There is no list of public suffixes here, so instead at least one dot is
+  demanded. }
 procedure SetDomain(C: TCall);
 var
   Host, S: UnicodeString;
@@ -1650,14 +1815,18 @@ begin
   if (S = '') or (Pos('.', S) = 0) and (S <> Host) or
     ((S <> Host) and (Copy(Host, Length(Host) - Length(S), MaxInt) <> '.' + S)) then
     C.Throw(TDOMExceptionCode.kSecurityError, '''' + S + ''' is not a suffix of ''' + Host + '''.')
+  { A page that has its origin to itself keeps it, without an error. }
   else if not Shown(C).Security.IsKeyed then
     Shown(C).Security.Domain := S;
 end;
 
+{ lastModified. The answer of the server is not looked at yet, so it is always now, which is right for pages that say
+  nothing. }
 procedure DocumentModified(C: TCall);
 var
   T: TTime.TExploded;
 
+  { Always two digits, as in 01/02/2026. }
   function Two(N: LongInt): UnicodeString;
   begin
     Result := UnicodeString(IntToStr(N));
@@ -1671,6 +1840,7 @@ begin
     ':' + Two(T.Second));
 end;
 
+{ A page that is shown in a window counts as visible. }
 procedure DocumentHidden(C: TCall); begin C.ReturnFlag(Shown(C) = nil); end;
 
 procedure DocumentVisibility(C: TCall);
@@ -1692,6 +1862,7 @@ begin
   C.Throw(TDOMExceptionCode.kSecurityError, Why);
 end;
 
+{ document.cookie: all cookies that belong to the address, but not those marked HttpOnly. }
 procedure GetCookie(C: TCall);
 begin
   if (Shown(C) <> nil) and Shown(C).IsNobodys then
@@ -1702,6 +1873,7 @@ begin
     C.ReturnText('');
 end;
 
+{ Takes a single cookie, with its attributes behind it. The others remain. }
 procedure SetCookie(C: TCall);
 begin
   if (Shown(C) <> nil) and Shown(C).IsNobodys then
@@ -1712,6 +1884,7 @@ end;
 
 { --- writing --- }
 
+{ document.open() removes all listeners in the document, those within shadow trees included. }
 procedure ForgetListeners(Document: TDocument);
 var
   N: TNode;
@@ -1724,6 +1897,7 @@ begin
   end;
 end;
 
+{ While the parser runs the constructor of a custom element, that one must not write into the document. }
 function IsBanned(C: TCall; Document: TDocument; const Name: UnicodeString): Boolean;
 begin
   Result := Document.WriteBans > 0;
@@ -1731,7 +1905,8 @@ begin
     C.Throw(TDOMExceptionCode.kInvalidStateError, 'Custom Element constructor should not use ' + Name + '().');
 end;
 
-{ nil if it threw, or if nothing happens }
+{ document.open(): empties the document and waits for texts of write(). The steps are those of "document open steps" in
+  HTML, in the same order, since scripts can see most of them. }
 procedure DoOpen(C: TCall; Document: TDocument);
 var
   W, From: TDOMWindow;
@@ -1754,8 +1929,11 @@ begin
       C.Throw(TDOMExceptionCode.kSecurityError, 'Can only call open() on same-origin documents.');
       Exit;
     end;
+    { Nothing happens while a script of the parser runs: a write() from there goes to where the parser is. Nor when the
+      page has been stopped or is about to go. }
     if (W.Parser <> nil) and (W.Parser.Level > 0) or W.IsStopped or W.IsLeaving or W.IsWarned then
       Exit;
+    { A page that was on its way into the frame does not come any more. }
     if (W.Frame <> nil) and (W.Frame.Navigation <> nil) then
     begin
       W.Frame.StopLoading;
@@ -1767,6 +1945,7 @@ begin
   Document.ReplaceAll(nil);
   if W = nil then
     Exit;
+  { The document takes the address of the page whose script has opened it. }
   if (From.Document <> Document) and W.IsShown then
     Document.Url := UrlText(GURL(From.Document.Url).GetWithoutRef);
   OpenDocument(W);
@@ -1774,6 +1953,7 @@ begin
   W.SetReadyState(TReadyState.kLoading);
 end;
 
+{ document.open has two meanings: with three arguments it is the same as window.open. }
 procedure DocumentOpen(C: TCall);
 begin
   if C.Overload = 1 then
@@ -1791,6 +1971,8 @@ begin
     C.Return(C.This);
 end;
 
+{ Puts a text before what the parser reads next. If the page has been read already, it is opened anew, which removes
+  everything in it. }
 procedure WriteText(C: TCall; Document: TDocument; const Text: UnicodeString);
 var
   W: TDOMWindow;
@@ -1805,6 +1987,8 @@ begin
   W := WindowOf(Document);
   if (W = nil) or (W.Document <> Document) or W.IsLeaving or W.IsStopped then
     Exit;
+  { No parser that waits for texts, and none that runs a script: only then does it need opening. Scripts that were
+    loaded with async or defer may not do that (IgnoredWrites). }
   if (W.Parser = nil) or ((W.Parser.Level = 0) and not W.Parser.IsOfScript) then
   begin
     if W.IgnoredWrites > 0 then
@@ -1816,6 +2000,7 @@ begin
   W.Parser.Write(Text);
 end;
 
+{ write takes any number of texts and joins them. }
 function AllTexts(C: TCall): UnicodeString;
 var
   I: LongInt;
@@ -1826,8 +2011,11 @@ begin
 end;
 
 procedure DocumentWrite(C: TCall); begin WriteText(C, TDocument(C.This), AllTexts(C)); end;
+{ The same with an end of line. }
 procedure DocumentWriteln(C: TCall); begin WriteText(C, TDocument(C.This), AllTexts(C) + #10); end;
 
+{ Ends a document that a script has opened. The rest of the page is read now, and the event load follows. For a page
+  that the network is still reading it does nothing. }
 procedure DocumentClose(C: TCall);
 var
   W: TDOMWindow;
@@ -1845,6 +2033,9 @@ begin
   W.Parser.Finish;
 end;
 
+{ The hooks first, by which units that stand below this one reach it; then each member with its handlers. Members of
+  Chromium that are missing in this list do not exist for scripts at all, so that a page which looks for them finds them
+  missing. }
 procedure RegisterWindows;
 var
   S: PSpecialHandlers;

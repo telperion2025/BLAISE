@@ -2,6 +2,12 @@
 
 Scripts change the page; there are events and timers. It is reached when at least 80% of the web platform tests for DOM and HTML that Chromium passes pass here.
 
+| Tests | Files | Passed |
+| --- | --- | --- |
+| DOM | 1,080 | 85% |
+| HTML, all but canvas | 4,107 | 84% |
+| Canvas elements | 1,116 | 92% |
+
 | Part | State |
 | --- | --- |
 | Tables of all interfaces, from Blink's own interface files | done: `tools/bindings.py` |
@@ -18,9 +24,21 @@ Scripts change the page; there are events and timers. It is reached when at leas
 | Fonts that scripts load | done |
 | fetch, XMLHttpRequest, cookies, referrers | done, without streams |
 | Workers | done, between the tasks of the page and not at the same time. No service workers |
-| Films and sounds | to come: they say how long they are and move on, but nothing is decoded |
-| Sandboxes and lazy loading of frames | to come |
-| Selections, drag and drop | to come |
+| Films and sounds | say how long they are, play by the clock and tell the page about it. Nothing is decoded, so nothing is seen or heard |
+| Frames: `iframe`, `embed`, `object`, sandboxes, loading when nearly seen, pop-up windows | done |
+| Pages of other origins kept apart | done, within one program. There is no list of public suffixes |
+| Pages kept for when somebody goes back | done |
+| Drag and drop, dialogs of files | done |
+| EventSource | done |
+| WebSocket | the objects are there, but no connection succeeds yet |
+| Selections (`getSelection`) | to come |
+
+## What is known to be missing
+
+- The parts that a page can restyle within `select`, `focusgroup`, `interestfor`, the Navigation API, `Element.animate`, trusted types and streams.
+- Loading ahead of what the parser has reached (speculative parsing). Pages come out the same, but later.
+- WebAssembly, service workers and `Intl`.
+- Layout in several columns.
 
 ## How it is made
 

@@ -4,7 +4,7 @@ A port of Chromium's browser engine to Pascal, to be compiled with Free Pascal. 
 
 There is no C or C++ in it, and it links to no library in those languages, except for the systems' own on macOS and Windows. Where the processor demands it there is a little assembly language.
 
-**There is no browser yet.** What there is reads HTML, CSS and pictures, and lays out and draws a saved page: of 105 pages of open projects 101 look as in Chromium, to the pixel. Under that are the foundations: text in any language, numbers and time, web addresses, compression, and the queue of tasks that everything will run in. It runs JavaScript in V8's bytecode: 97% of the Test262 cases that V8 passes with its compilers switched off pass here. Now comes the page that scripts can change.
+**There is no browser yet.** What there is reads HTML, CSS and pictures, and lays out and draws a saved page: of 105 pages of open projects 101 look as in Chromium, to the pixel. Under that are the foundations: text in any language, numbers and time, web addresses, compression, and the queue of tasks that everything will run in. It runs JavaScript in V8's bytecode: 97% of the Test262 cases that V8 passes with its compilers switched off pass here. Scripts change the page: 84% of the web platform tests for HTML and 85% of those for DOM that Chromium passes pass here.
 
 ## What it is pinned to
 

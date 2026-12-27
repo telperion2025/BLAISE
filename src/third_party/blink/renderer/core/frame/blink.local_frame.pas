@@ -5,7 +5,8 @@
   2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
-  - All frames are in one program and on one thread. A page of another origin is as open to scripts as one of the same.
+  - All frames are in one program and on one thread. Chromium puts pages of other sites into processes of their own;
+    here only the checks of origins (blink.dom_origin) keep them apart.
   - An address is asked for at once, and what it leads to is read in a task. }
 unit blink.local_frame;
 
@@ -40,12 +41,13 @@ type
 
   TWindowTask = procedure(Window: TDOMWindow);
 
-  { the global object of a page }
-  { what a sandbox forbids }
+  { What a sandbox forbids. A flag that is there takes something away, as in the text of the HTML standard; the words of
+    the attribute sandbox, such as allow-forms, remove flags. }
   TSandboxFlag = (kNavigation, kPlugins, kOrigin, kScripts, kForms, kPopups, kPopupsStay, kTopNavigation,
     kTopNavigationIfActive, kPointerLock, kOrientationLock, kModals, kPresentation, kDownloads, kDocumentDomain);
   TSandbox = set of TSandboxFlag;
 
+  { The global object of a page. Each page has one of its own; the frame that shows them stays the same }
   TDOMWindow = class(TEventTarget)
   private
     FNames: array of UnicodeString;
@@ -111,7 +113,6 @@ type
     RefreshUrl: TGURL;
     { LoopTime when it began }
     StartTime: Int64;
-    { what is there once for a window: navigator, history and the like. nil if nobody has asked }
     constructor Create;
     procedure Trace(Visitor: TVisitor); override;
     function IdlInterface: LongInt; override;
@@ -122,12 +123,12 @@ type
     { what a header Refresh or <meta http-equiv=refresh> says }
     procedure Refresh(const Text: UnicodeString);
     procedure StartRefresh;
-    { one more or one less for the event load to wait for }
     { whose it is, for more than one window with the same page of nobody }
     property Security: TDOMOrigin read GetSecurity write FSecurity;
-    { it can be aborted while it is posted }
+    { remembers a load of this page, so that AbortLoads can end it while it is still on its way }
     procedure NoteLoad(Task: TTask);
     procedure AbortLoads;
+    { one more or one less for the event load to wait for }
     procedure AddBlocker;
     procedure RemoveBlocker;
     procedure SetReadyState(Value: TReadyState);
@@ -148,6 +149,7 @@ type
     function IsNobodys: Boolean;
     { P is called later, if the page is still there }
     procedure Post(P: TWindowTask; Delay: Double = 0);
+    { what is there once for a window: navigator, history and the like. nil if nobody has asked }
     property Parts[const Name: UnicodeString]: TScriptWrappable read GetPart write SetPart;
   end;
 
@@ -237,9 +239,9 @@ type
     procedure Detach;
     { a frame that is within the page, by its name }
     function FindBelow(const AName: UnicodeString): TFrame;
-    { what target="..." means. nil: a new one }
     { it forgets who has opened it }
     procedure LeaveGroup;
+    { what target="..." means. nil: a new one }
     function FindByName(const AName: UnicodeString): TFrame;
     { it, with one like this in place of its own }
     procedure WriteAnew;
@@ -259,7 +261,7 @@ var
   RunDeferred: function(Window: TDOMWindow): Boolean;
   { of javascript: addresses. False if it has no text }
   RunScriptUrl: function(Window: TDOMWindow; const Text: UnicodeString; out Answer: UnicodeString): Boolean;
-  { the text of a page that no parser reads: pictures and the like. nil for the ordinary }
+  { a frame has a new window: the units that keep something for each window prepare it }
   WindowIsMade: procedure(Window: TDOMWindow);
   { the event load of a page has been }
   PageIsLoaded: procedure(Window: TDOMWindow);
@@ -290,11 +292,12 @@ function NewPage(const Name: UnicodeString = ''; Opener: TFrame = nil): TFrame;
 { of its document; nil if no window shows that }
 function WindowOf(Node: TNode): TDOMWindow; inline;
 function WindowOfRealm(Realm: TRealm): TDOMWindow; inline;
-{ about: and the like are of the origin of the one that asked for them }
+{ the origin of an address as it is written, or 'null' for about: and the like. Those get the origin of the page that
+  asked for them, which the one who calls has to see to }
 function OriginText(const Url: TGURL): UnicodeString;
 { the address that is told to others, or none }
 function PageThatAsks(Window: TDOMWindow): TGURL;
-{ asks for what an element needs, with what its attributes say about that }
+{ a request for what an element needs, with what its attributes say about it: crossorigin, referrerpolicy and others }
 function RequestOf(Element: TElement; const Url: TGURL): TFetchRequest;
 { the last word of a header Referrer-Policy that means something, or '' }
 function TakePolicy(const Text: RawByteString): RawByteString;
@@ -385,11 +388,14 @@ type
     procedure Run; override;
   end;
 
+{ The document knows its window only as a plain object, because the unit blink.dom stands below this one and does not
+  know the class TDOMWindow. This is the one place where the way back is taken. }
 function WindowOf(Node: TNode): TDOMWindow;
 begin
   Result := TDOMWindow(Node.GetDocument.Window);
 end;
 
+{ A realm is all that belongs to one global object of JavaScript. Each window has one of its own. }
 function WindowOfRealm(Realm: TRealm): TDOMWindow;
 begin
   Result := TDOMWindow(Realm.Window);
@@ -403,6 +409,8 @@ begin
   Visitor.Trace(Window);
 end;
 
+{ A plain routine that a window has posted. If the page is no longer shown the task is dropped, or put aside when the
+  page is only kept. }
 procedure TWindowMethodTask.Run;
 begin
   if not Window.Holds(Self) then
@@ -437,14 +445,19 @@ begin
   Visitor.Trace(Security);
 end;
 
+{ The end of a navigation, whether it brought a page, failed or was called off. It must run exactly once for each
+  navigation that was started, because the page around the frame counts it among the things that its event load waits
+  for. }
 procedure TNavigateTask.Done;
 var
   W: TDOMWindow;
 begin
   if Frame.FNavigation = Self then
     Frame.FNavigation := nil;
+  { Whoever has gone back or forward has arrived now, so the history has nothing pending any more. }
   if (Kind = TNavigationKind.kTraverse) and (Frame.Top.History <> nil) then
     Frame.Top.History.Pending := -1;
+  { Outer is cleared first: RemoveBlocker may run the event load of the outer page, and that could end up here again. }
   W := Outer;
   Outer := nil;
   if W <> nil then
@@ -457,6 +470,7 @@ begin
   Visitor.Trace(Window);
 end;
 
+{ The event hashchange. HTML wants it in a task of its own, after popstate, with both addresses as they were then. }
 procedure THashTask.Run;
 var
   E: TEvent;
@@ -478,6 +492,8 @@ end;
 
 { --- TDOMWindow --- }
 
+{ An origin of 'null' is the safe thing to begin with: it is equal to no other. RefreshDelay below zero means that
+  nothing has asked for a refresh. }
 constructor TDOMWindow.Create;
 begin
   Origin := 'null';
@@ -509,6 +525,8 @@ begin
   Result := iWindow;
 end;
 
+{ Some events are only looked for once somebody listens, since finding out costs time: the size of the window for
+  resize, and the first frame for pagereveal. }
 procedure TDOMWindow.ListenersChanged(const EventType: UnicodeString);
 begin
   inherited ListenersChanged(EventType);
@@ -523,6 +541,7 @@ begin
   Result := True;
 end;
 
+{ The realm in which listeners run. nil means that none run at all, which is right for a page that is not shown. }
 function TDOMWindow.EventRealm: TRealm;
 begin
   Result := Realm;
@@ -530,6 +549,8 @@ begin
     Result := nil;
 end;
 
+{ Handlers that are written as an attribute, such as onload="...", are only compiled when they are needed for the first
+  time. In a sandbox without scripts they never are. }
 function TDOMWindow.CompileHandler(Listener: TEventListener): TTagged;
 begin
   Result := NullValue;
@@ -537,6 +558,7 @@ begin
     Result := CompileAttribute(Self, Listener);
 end;
 
+{ Parts are few, so a list that is searched from the front does as well as a table. }
 function TDOMWindow.GetPart(const Name: UnicodeString): TScriptWrappable;
 var
   I: LongInt;
@@ -563,11 +585,15 @@ begin
   FObjects[High(FNames)] := Value;
 end;
 
+{ A window can outlive its frame's interest in it: scripts of other pages may still hold it. Nearly every task asks this
+  first. }
 function TDOMWindow.IsShown: Boolean;
 begin
   Result := (Frame <> nil) and (Frame.Window = Self) and not IsKept;
 end;
 
+{ Every task that belongs to a page asks this first. For a page that is kept for going back, the task is put into Held
+  and is posted again by SetKept when the page comes back; for a page that is gone it is simply lost. }
 function TDOMWindow.Holds(Task: TTask): Boolean;
 begin
   Result := not IsShown;
@@ -590,6 +616,8 @@ begin
   Result := False;
 end;
 
+{ Microseconds of the event loop as milliseconds, which is what performance.now and the time stamps of events are
+  measured in. }
 function TDOMWindow.Now: Double;
 begin
   Result := (LoopTime - StartTime) / Double(1000);
@@ -605,6 +633,8 @@ begin
   PostTask(T, Delay);
 end;
 
+{ The object is made when somebody asks for the first time, and made anew when the origin has changed since. An origin
+  of nobody gets IsKeyed, so that setting document.domain cannot open it for others. }
 function TDOMWindow.GetSecurity: TDOMOrigin;
 begin
   if (FSecurity = nil) or (FSecurity.Text <> Origin) then
@@ -615,6 +645,8 @@ begin
   Result := FSecurity;
 end;
 
+{ Remembers a load that window.stop() or document.open() must be able to end. Those that are over are thrown out on this
+  occasion, so that the list stays short without anybody tidying it up. }
 procedure TDOMWindow.NoteLoad(Task: TTask);
 var
   I, N: LongInt;
@@ -630,6 +662,8 @@ begin
   FLoads[N] := Task;
 end;
 
+{ The list is taken away before anything is aborted: aborting fires events, and their listeners may begin new loads
+  which must survive. }
 procedure TDOMWindow.AbortLoads;
 var
   List: array of TTask;
@@ -647,6 +681,7 @@ begin
   Inc(Blockers);
 end;
 
+{ The last one lets the event load come, if the page has got as far as that. }
 procedure TDOMWindow.RemoveBlocker;
 begin
   Dec(Blockers);
@@ -663,6 +698,8 @@ begin
     Document.Fire('readystatechange');
 end;
 
+{ The parser has reached the end of the text. What comes now are the scripts with defer and the modules, one after
+  another; RunDeferred starts them and DeferredDone tells about each. }
 procedure TDOMWindow.ReadingDone;
 begin
   Parser := nil;
@@ -678,8 +715,13 @@ begin
   GoOn;
 end;
 
+{ Takes the page one step further if it can go. It is called after everything that might have been the last thing to
+  wait for, and does nothing if there is still something. The two events that follow are fired in tasks of their own, as
+  HTML has it. }
 procedure TDOMWindow.GoOn;
 begin
+  { The stage is looked at twice, because RunDeferred runs scripts, and they may call document.open and with it begin
+    all over again. }
   if (Stage = TLoadStage.kDeferred) and not (Assigned(RunDeferred) and RunDeferred(Self)) and
     (Stage = TLoadStage.kDeferred) then
   begin
@@ -699,6 +741,8 @@ begin
   Result := IsRestored and (Frame <> nil) and (Frame.Item.HasScroll or Frame.Item.IsManual);
 end;
 
+{ The event DOMContentLoaded. The place that the address names is shown before it, since everything that could have this
+  id is there now. }
 procedure TDOMWindow.ContentLoadedTask;
 begin
   if not IsShown or (Stage <> TLoadStage.kContentLoading) then
@@ -706,12 +750,16 @@ begin
   if Assigned(FragmentChanged) and not KeepsItsPlace then
     FragmentChanged(Self, False);
   Document.Fire('DOMContentLoaded', True);
+  { A listener has written the document anew, and that one goes its own way. }
   if Stage <> TLoadStage.kContentLoading then
     Exit;
   Stage := TLoadStage.kWaiting;
   GoOn;
 end;
 
+{ The event load and all that belongs to it: readyState becomes complete, the page is scrolled to where it is to be,
+  then come load and pageshow, and at last the element of the frame in the outer page hears of it. Each event may take
+  the page away, so IsShown is asked again and again. }
 procedure TDOMWindow.LoadTask;
 var
   E: TEvent;
@@ -730,6 +778,8 @@ begin
   if not IsShown then
     Exit;
   Stage := TLoadStage.kLoaded;
+  { Somebody who has come back finds the page where it was left. Otherwise the place after the # in the address counts,
+    but only if nobody has scrolled in between. }
   if IsRestored and Frame.Item.HasScroll and not Frame.Item.IsManual and Assigned(RestoreScroll) then
     RestoreScroll(Self, Frame.Item)
   else if Assigned(FragmentChanged) and not KeepsItsPlace then
@@ -745,6 +795,8 @@ begin
     PageIsLoaded(Self);
   if RefreshDelay >= 0 then
     StartRefresh;
+  { The element iframe hears load only after the page in it has heard its own. Its page has waited for that. A lazy one
+    is not waited for, so there is no blocker to remove. }
   if (F.Owner <> nil) and IsShown then
   begin
     F.Owner.Fire('load');
@@ -753,7 +805,9 @@ begin
   end;
 end;
 
-{ the steps "shared declarative refresh" of HTML }
+{ Text is a number of seconds, and maybe a separator and an address with or without "url=" before it and quotes around
+  it. The rules are those of HTML to the letter: digits after a point are read and forgotten, and nearly everything that
+  looks wrong means that nothing happens. }
 procedure TDOMWindow.Refresh(const Text: UnicodeString);
 const
   kSpaces = [' ', #9, #10, #12, #13];
@@ -780,6 +834,7 @@ begin
   SkipSpaces;
   First := I;
   Delay := 0;
+  { The time. It has to begin with a digit, or with a point, which is as good as 0. }
   while (I <= Length(Text)) and CharInSet(Text[I], ['0'..'9']) do
   begin
     Delay := Delay * 10 + Ord(Text[I]) - Ord('0');
@@ -799,6 +854,8 @@ begin
       Inc(I);
     SkipSpaces;
     Rest := Copy(Text, I, MaxInt);
+    { If "url" is there but no "=" after it, all of it is an address that happens to begin like that. So Rest is only
+      replaced at the very end. }
     if IsLetter('u') then
     begin
       Inc(I);
@@ -818,6 +875,7 @@ begin
         end;
       end;
     end;
+    { What follows the second quote is not part of the address. Without a second one all of it is. }
     if (Rest <> '') and CharInSet(Rest[1], ['"', '''']) then
     begin
       Quote := Rest[1];
@@ -856,6 +914,7 @@ begin
   Visitor.Trace(Window);
 end;
 
+{ The time is over, so the other page is asked for. }
 procedure TRefreshTask.Run;
 var
   Kind: TNavigationKind;
@@ -865,8 +924,11 @@ begin
     Exit;
   Window.RefreshDelay := -1;
   Kind := TNavigationKind.kPush;
+  { Who goes back would only be sent forward again by a page that sends one on at once. So it leaves no place in the
+    history. }
   if Delay <= 1000 then
     Kind := TNavigationKind.kReplace;
+  { The same address once more is a reload. }
   if Window.RefreshUrl = GURL(Window.Document.Url) then
     Kind := TNavigationKind.kReload;
   Window.Frame.Navigate(Window.RefreshUrl, Kind, Window);
@@ -896,6 +958,7 @@ end;
 var
   Groups: LongInt;
 
+{ A page at the top: a window of its own, as the user or window.open makes one. }
 function NewPage(const Name: UnicodeString; Opener: TFrame): TFrame;
 var
   Base: UnicodeString;
@@ -911,6 +974,8 @@ begin
   else
   begin
     Result.Opener := Opener;
+    { Pages that know each other are in one group, and only there can a page be found by its name. What the opener must
+      not do its popup must not do either, unless the sandbox lets popups escape. }
     Result.Group := Opener.Top.Group;
     if TSandboxFlag.kPopupsStay in Opener.Window.Sandbox then
       Result.Sandbox := Opener.Window.Sandbox;
@@ -927,9 +992,14 @@ end;
 
 function ReferrerOf(Window: TDOMWindow): UnicodeString; forward;
 
+{ A frame has a page from its first moment on: about:blank, which is there at once and not in a task. Scripts can reach
+  into it, and what they put into its window stays there when the first real page of the same origin comes. }
 constructor TFrame.Create(AParent: TFrame; AOwner: TElement; const AName, BaseUrl: UnicodeString);
 
   { it may have been here before }
+  { Gives the frame the key under which the history knows it: its name, if that is not taken, or else its number within
+    the page. If the page was come back to, the history also knows what this frame showed, and that is loaded in place
+    of what its element says. }
   procedure FindInHistory;
   var
     F: TFrame;
@@ -961,6 +1031,7 @@ begin
   Parent := AParent;
   Owner := AOwner;
   Name := AName;
+  { What the sandbox of the element and that of the page around it forbid adds up. }
   if Parent <> nil then
     Insert(Self, Parent.Children, Length(Parent.Children));
   NewWindow(GURL(UnicodeString('about:blank')), False);
@@ -972,17 +1043,21 @@ begin
     Window.Sandbox := Sandbox;
     Window.Origin := Parent.Window.Origin;
     Window.Referrer := ReferrerOf(Parent.Window);
+    { The empty page belongs to whoever has made it, unless the sandbox takes its origin away. }
     if TSandboxFlag.kOrigin in Sandbox then
       Window.Origin := 'null'
     else
       Window.Security := Parent.Window.Security;
     Window.ReferrerPolicy := Parent.Window.ReferrerPolicy;
   end;
+  { An empty text still makes the elements html, head and body. This page has nothing to load, so its events are taken
+    as past. }
   ParseHTMLInto('', Window.Document, True);
   Window.Parser := nil;
   Window.Stage := TLoadStage.kLoaded;
   Window.ReadyState := TReadyState.kComplete;
   Window.IsLoadDone := True;
+  { From here on it is as if it had been navigated to: the history needs to know how to get it again. }
   Source := TPageSource.Create;
   Source.Request := TFetchRequest.Get(GURL(UnicodeString('about:blank')));
   Source.Origin := Window.Origin;
@@ -1022,6 +1097,7 @@ end;
 
 { --- what a page may do --- }
 
+{ Everything is forbidden at first, and each word that is known takes one thing back. Unknown words are passed over. }
 function ParseSandbox(const Text: UnicodeString): TSandbox;
 var
   Words, W: UnicodeString;
@@ -1063,6 +1139,7 @@ begin
     end;
 end;
 
+{ Only iframe has the attribute. Without it there is no sandbox at all, which is something else than an empty one. }
 function SandboxOf(Element: TElement): TSandbox;
 begin
   Result := [];
@@ -1088,6 +1165,7 @@ begin
   end;
 end;
 
+{ Also True if both are the same. }
 function IsWithin(Frame, Outer: TFrame): Boolean;
 begin
   while (Frame <> nil) and (Frame <> Outer) do
@@ -1095,7 +1173,8 @@ begin
   Result := Frame <> nil;
 end;
 
-{ everything that is not to be shown inline }
+{ A header Content-Disposition that is there, that is not "inline" and that does begin with a word means that the answer
+  is a file to be saved. "filename=x" without such a word before it does not count, as in Chromium. }
 function IsDownload(const Disposition: RawByteString): Boolean;
 var
   Kind: RawByteString;
@@ -1104,6 +1183,8 @@ begin
   Result := (Kind <> '') and (Kind <> 'inline') and (Pos('=', Kind) = 0);
 end;
 
+{ Whoever is in no sandbox may, and everybody may within his own page. For the topmost page there are two permissions of
+  their own: one that always counts, and one that counts only shortly after the person has pressed something. }
 function MayNavigate(Source: TDOMWindow; Target: TFrame): Boolean;
 var
   Flags: TSandbox;
@@ -1118,6 +1199,8 @@ begin
   Result := (Target.Parent = nil) and (Target.Opener <> nil) and IsWithin(Target.Opener, Source.Frame);
 end;
 
+{ The person has pressed something. That counts for the page where it happened and for all pages around it, and also for
+  those within it that are of the same origin. LoopTime can be 0, which would read as never, hence the + 1. }
 procedure Activate(Window: TDOMWindow);
 
   procedure Go(W: TDOMWindow);
@@ -1152,6 +1235,7 @@ begin
   end;
 end;
 
+{ Popups, fullscreen and the like are only allowed for five seconds after the person has done something. }
 function IsActive(Window: TDOMWindow): Boolean;
 const
   { µs }
@@ -1160,6 +1244,7 @@ begin
   Result := (Window.ActiveAt <> 0) and (LoopTime - Window.ActiveAt < kActiveFor);
 end;
 
+{ Opening a popup uses the permission up, in all frames of the page: one press does not open two windows. }
 procedure ConsumeActivation(Window: TDOMWindow);
 
   procedure Go(F: TFrame);
@@ -1181,13 +1266,13 @@ begin
   Result := UnicodeString(TOrigin.Create_(Url).Serialize);
 end;
 
-{ what an address that says nothing of an origin has }
+{ Such pages get their origin and their base address from whoever has asked for them. }
 function IsOfNobody(const Url: TGURL): Boolean;
 begin
   Result := Url.IsAboutBlank or Url.IsAboutSrcdoc or Url.SchemeIs('javascript');
 end;
 
-{ also where nothing is encrypted, if it is this computer }
+{ Some interfaces are only there on such pages. This follows the rule for "potentially trustworthy" addresses. }
 function IsSecureUrl(const Url: TGURL): Boolean;
 var
   Host: RawByteString;
@@ -1197,6 +1282,8 @@ begin
     (Copy(Host, 1, 4) = '127.') or (Copy(Host, Length(Host) - 9, 10) = '.localhost');
 end;
 
+{ Gives the frame a new document, and mostly also a new window for it. IsReused: the document takes the place of the
+  empty first one, and scripts that already hold the window of the frame find the new page in it. }
 procedure TFrame.NewWindow(const Url: TGURL; IsReused: Boolean);
 var
   D: TDocument;
@@ -1210,9 +1297,12 @@ begin
       IsSecure := Parent.Window.Realm.IsSecure
     else
       IsSecure := IsSecureUrl(Url) and ((Parent = nil) or Parent.Window.Realm.IsSecure);
+    { Scripts elsewhere hold the proxy of the frame and never the global object itself. The proxy stays and is made to
+      point to the new realm, which is why contentWindow is the same object after each navigation. }
     Window.Realm := TRealm.Create(Window, Proxy, IsSecure);
     Proxy := Window.Realm.GlobalProxy;
   end;
+  { A document for HTML until something else is known. ReadPage changes it when the type of the answer says so. }
   D := TDocument.Create;
   D.DocumentInterface := iHTMLDocument;
   D.ContentType := 'text/html';
@@ -1236,6 +1326,7 @@ begin
     WindowIsMade(Window);
 end;
 
+{ How the history finds this frame: the keys of all frames from the outside to it, without the topmost. }
 function TFrame.Path: THistoryPath;
 begin
   if Parent = nil then
@@ -1244,6 +1335,8 @@ begin
   Insert(Key, Result, Length(Result));
 end;
 
+{ Notes in the history that the frame shows something else now. With kPush there is a new entry, and those after the
+  present one are gone; else the new item takes the place of the old one in all entries that have it. }
 procedure TFrame.AddItem(const Url: TGURL; State: TTagged; Kind: TNavigationKind; Source: TGarbageCollected);
 var
   Old: THistoryItem;
@@ -1260,7 +1353,8 @@ begin
     Top.History.Replace(Old, Item);
 end;
 
-{ tells all pages in F that they go }
+{ The page hears pagehide, visibilitychange and unload, and then those within it do. While this goes on Farewells is
+  above zero, and no script can open a window. A page that was not even loaded hears nothing. }
 procedure Unload(F: TFrame; IsKept: Boolean = False);
 var
   Child: TFrame;
@@ -1272,6 +1366,8 @@ begin
     Exit;
   W.IsUnloading := True;
   Inc(Farewells);
+  { IsUnloading stays set, so that nobody can navigate the page on its way out. IsLeaving only tells that the listeners
+    are running just now. }
   W.IsLeaving := True;
   if W.Stage >= TLoadStage.kLoaded then
   begin
@@ -1288,7 +1384,7 @@ begin
   Dec(Farewells);
 end;
 
-{ takes all frames out of F }
+{ The frames in a page go with it. From the inside to the outside, without events: those have been. }
 procedure DropChildren(F: TFrame);
 var
   Child: TFrame;
@@ -1305,6 +1401,7 @@ begin
   F.Children := nil;
 end;
 
+{ Done runs also here, so that the page around it does not wait for ever for something that was called off. }
 procedure TFrame.StopLoading;
 var
   T: TNavigateTask;
@@ -1316,6 +1413,8 @@ begin
   T.Done;
 end;
 
+{ The element of the frame was taken out of its page, or the window was closed. Listeners run in here, and they may do
+  the same once more; so everything is looked at again after them. }
 procedure TFrame.Detach;
 var
   I: LongInt;
@@ -1323,6 +1422,8 @@ var
   IsWaitedFor: Boolean;
 begin
   Outer := Parent;
+  { Whether the outer page counts this frame among those that it waits for. If a navigation is on its way, that one
+    holds the blocker, and StopLoading below gives it back. }
   IsWaitedFor := not IsLate and (Window.Stage < TLoadStage.kLoaded) and (FNavigation = nil);
   if IsClosed then
     Exit;
@@ -1357,6 +1458,9 @@ end;
 
 { --- pages that are kept --- }
 
+{ Whether the page can be put away whole and be shown again when somebody goes back. That is only safe if nothing
+  outside can reach it and nothing in it is unfinished. A page that listens to unload has probably thrown things away
+  there, and one with "no-store" does not want to be kept. }
 function TFrame.MayBeKept: Boolean;
 
   { another page may speak with one of these }
@@ -1389,6 +1493,8 @@ begin
   Result := Result and (Pos('no-store', LowerCase(Text)) = 0);
 end;
 
+{ Value True freezes a page: from then on its tasks end up in Held. False thaws it: they are posted again in their
+  order, and the page hears pageshow with persisted, from which it can see that it was not loaded anew. }
 procedure SetKept(W: TDOMWindow; Value: Boolean);
 var
   T: TTask;
@@ -1421,7 +1527,8 @@ begin
   end;
 end;
 
-{ it has been told that it goes }
+{ The page moves from the frame into the item of the history that it belongs to. ForgetPages then throws away others
+  that are too far off, as each one takes a lot of memory. }
 procedure TFrame.Keep;
 var
   Page: TKeptPage;
@@ -1440,7 +1547,8 @@ begin
     History.ForgetPages;
 end;
 
-{ in place of a navigation to it }
+{ The other way round: the page of the frame goes, or is kept itself, and the one that was kept takes its place just as
+  it was. Nothing is loaded or run anew. }
 procedure TFrame.Revive(AItem: THistoryItem);
 var
   Page: TKeptPage;
@@ -1471,6 +1579,7 @@ begin
   SetLength(Children, Length(Page.Children));
   for I := 0 to High(Children) do
     Children[I] := Page.Children[I];
+  { The proxy that others hold must lead to the old global object again. }
   AttachGlobal(Window.Realm.Context);
   if Item.HasName then
     Name := Item.Name;
@@ -1478,6 +1587,7 @@ begin
   SetAllKept(Self, False);
 end;
 
+{ A header may have several words, so that old browsers find one that they know. The last one that is known counts. }
 function TakePolicy(const Text: RawByteString): RawByteString;
 const
   kWords: array[0..7] of RawByteString = ('no-referrer', 'no-referrer-when-downgrade', 'same-origin', 'origin',
@@ -1499,8 +1609,9 @@ begin
   end;
 end;
 
-{ whether pages of this origin share nothing with others of their site. What the first one has said counts for all that
-  the same windows can reach }
+{ See the header Origin-Agent-Cluster. A page that asks for it cannot open itself to its site with document.domain. All
+  pages of one origin in windows that can reach each other must be of one mind about it. So the first answer is written
+  down at the first window of them all, and later ones only read it. }
 function TFrame.IsKeyed(const Origin: UnicodeString; IsAsked: Boolean): Boolean;
 var
   Root: TFrame;
@@ -1519,6 +1630,9 @@ begin
   Result := IsAsked;
 end;
 
+{ An answer is there, and it becomes the page of the frame. This is the heart of a navigation: the old page is told that
+  it goes and is put away or thrown away, the new window gets its origin, its sandbox and its policies from the answer
+  and from whoever has asked, the history is brought up to date, and then the reading begins. }
 procedure TFrame.Commit(const Url: TGURL; const Answer: TFetched; NavigateTask: TTask);
 var
   Task: TNavigateTask;
@@ -1534,9 +1648,11 @@ begin
   Kind := Task.Kind;
   Old := Window;
   Origin := Old.Origin;
+  { The place in the old page is noted while there still is one. }
   if not Old.IsInitial and Assigned(SaveScroll) then
     SaveScroll(Old, Item);
   StaysHere := False;
+  { The empty first page goes without a word. }
   if not Old.IsInitial then
   begin
     StaysHere := (Kind in [TNavigationKind.kPush, TNavigationKind.kTraverse]) and MayBeKept;
@@ -1544,6 +1660,7 @@ begin
     if IsClosed then
       Exit;
   end;
+  { Either all of it is kept, with the frames in it, or the frames go now. }
   if StaysHere then
     Keep
   else
@@ -1558,11 +1675,15 @@ begin
     Flags := Flags + SandboxOfPolicy(UnicodeString(Policy));
   IsReused := Old.IsInitial and not (TSandboxFlag.kOrigin in Flags) and
     (IsOfNobody(Url) or (OriginText(Url) = Origin));
+  { From here on the old window is no longer shown, and none of its tasks run. }
   if not IsReused then
     Old.Frame := nil;
+  { Nobody goes back to the empty page that was only there for a moment. }
   if (Kind = TNavigationKind.kPush) and Old.IsInitial then
     Kind := TNavigationKind.kReplace;
   NewWindow(Url, IsReused);
+  { An address such as about:blank says nothing of an origin. The page gets that of whoever has asked for it, and with
+    it the base address for what is relative in it. }
   if IsOfNobody(Url) then
   begin
     if Task.Origin <> '' then
@@ -1577,21 +1698,25 @@ begin
     Flags := Flags + Task.Sandbox;
   end;
   Window.Sandbox := Flags;
+  { MayBeKept looks at this when the page goes one day. }
   if not FindHeader(Answer.Headers, 'Cache-Control', Window.CacheControl) then
     Window.CacheControl := '';
   if TSandboxFlag.kOrigin in Flags then
     Window.Origin := 'null';
+  { Only for pages that came over a safe way: the header '?1' is the word for yes in structured headers. }
   if not IsOfNobody(Url) and (Window.Origin <> 'null') and Window.Realm.IsSecure then
   begin
     if not FindHeader(Answer.Headers, 'Origin-Agent-Cluster', Policy) then
       Policy := '';
     Window.Security.IsKeyed := IsKeyed(Window.Origin, Copy(Trim(Policy), 1, 2) = '?1');
   end;
+  { Run has put the policy of the one that has asked into StatusText, for pages that have no headers of their own. }
   if FindHeader(Answer.Headers, 'Referrer-Policy', Policy) then
     Window.ReferrerPolicy := TakePolicy(Policy)
   else if IsOfNobody(Url) then
     Window.ReferrerPolicy := Answer.StatusText;
   Window.Referrer := Task.Referrer;
+  { A new place in the history, with all that is needed to get this page again. }
   if Kind in [TNavigationKind.kPush, TNavigationKind.kReplace] then
   begin
     { it has a name for itself that another site is not told }
@@ -1603,6 +1728,7 @@ begin
     end;
     Source := TPageSource.Create;
     Source.Request := Task.Request;
+    { What a javascript: address gave is not kept: going back to it loads the page that was there before it. }
     if not Task.IsOfScript then
     begin
       Source.HasText := Task.HasText;
@@ -1614,6 +1740,8 @@ begin
     Source.Sandbox := Task.Sandbox;
     AddItem(Url, NullValue, Kind, Source);
   end
+  { Somebody has gone back or forward. The entry is there already, and only the index moves, and that only now, when the
+    page has really come. }
   else if (Kind = TNavigationKind.kTraverse) and (Task.Item <> nil) then
   begin
     if (Top.History <> nil) and (Top.History.Pending >= 0) then
@@ -1639,6 +1767,8 @@ begin
   ReadPage(Window, Answer);
 end;
 
+{ Fires beforeunload in the page and in all within it. There is nobody who could be asked "Do you really want to
+  leave?", so the answer is always yes; but the listeners must run, and one of them may take the frame away. }
 function TFrame.WarnOfEnd: Boolean;
 
   procedure Go(F: TFrame);
@@ -1663,6 +1793,10 @@ begin
   Result := IsClosed;
 end;
 
+{ A navigation in its own task. In this order: the old page is warned; a page that was kept comes back as it is; a
+  javascript: address runs its script; about:blank and srcdoc need no asking; everything else is fetched. If the answer
+  would take a while the task posts itself again for the time when it would be there. Last, the answer becomes a page,
+  or is found to be none. }
 procedure TNavigateTask.Run;
 var
   Answer: TFetched;
@@ -1676,6 +1810,7 @@ begin
     Exit;
   end;
   WasInitial := Frame.Window.IsInitial;
+  { Navigate has mostly done that already, except for a javascript: address and for going back. }
   if not HasWarned and not IsWaiting then
   begin
     if Frame.WarnOfEnd or IsCanceled then
@@ -1692,6 +1827,8 @@ begin
     Done;
     Exit;
   end;
+  { The text that the script gives, if it gives any, becomes the page, with the address of the page in which it ran.
+    Otherwise nothing happens; only a frame that has never had a page fires load, as its element waits for one. }
   if Request.Url.SchemeIs('javascript') then
   begin
     if HasNoScripts or not Assigned(RunScriptUrl) or not Frame.Window.MayRunScripts or not RunScriptUrl(Frame.Window,
@@ -1708,6 +1845,7 @@ begin
     IsOfScript := True;
     Text := Content;
   end;
+  { Only an iframe can have a srcdoc. At the top this address leads nowhere. }
   if not HasText and Request.Url.IsAboutSrcdoc and (Frame.Parent = nil) then
     IsFetched := False
   else if HasText or Request.Url.IsAboutBlank or Request.Url.IsAboutSrcdoc then
@@ -1746,11 +1884,14 @@ begin
     Done;
     Exit;
   end;
+  { An element object shows what is between its tags when the answer is no good. }
   if Assigned(RefuseAnswer) and RefuseAnswer(Frame, IsFetched and (Answer.Status < 400)) then
   begin
     Done;
     Exit;
   end;
+  { There is no answer at all: no network, or a server that does not speak. Scripts see an empty page that they cannot
+    reach into. }
   if not IsFetched then
   begin
     { what the browser says then belongs to nobody }
@@ -1760,6 +1901,8 @@ begin
     AddHeader(Answer.Headers, 'Content-Type', 'text/html;charset=utf-8');
     Answer.Body := '<!DOCTYPE html><title></title>';
   end;
+  { A server never hears what comes after the #. After a redirect it is put back on, if the new address has none of its
+    own. }
   if Request.Url.HasRef and not Answer.Url.HasRef then
     Answer.Url := Answer.Url.Resolve(SV('#' + UTF8Decode(Request.Url.Ref)));
   if Frame.FNavigation = Self then
@@ -1790,11 +1933,14 @@ begin
   Result := UrlText(Url.GetAsReferrer);
 end;
 
+{ The address of the page as it is given to the fetcher, which shortens it according to the policy. }
 function PageThatAsks(Window: TDOMWindow): TGURL;
 begin
   Result := GURL(ReferrerOf(Window));
 end;
 
+{ What the attributes referrerpolicy, rel and crossorigin say, or else the page. Without crossorigin the answer of
+  another origin can be used but not read; with it the server must allow it. }
 function RequestOf(Element: TElement; const Url: TGURL): TFetchRequest;
 var
   W: TDOMWindow;
@@ -1822,6 +1968,8 @@ begin
   end;
 end;
 
+{ Begins a navigation whatever it is for. Notes from the one that asks all that the page may need later, as that one can
+  be gone by the time that the answer comes. }
 procedure Start(Frame: TFrame; T: TNavigateTask; Source: TDOMWindow);
 begin
   T.Frame := Frame;
@@ -1834,6 +1982,8 @@ begin
       T.BaseUrl := UrlText(BaseUrl(Source.Document));
       T.Origin := Source.Origin;
       T.Security := Source.Security;
+      { Only pages without an origin of their own inherit this, so that a sandbox cannot be left by way of about:blank.
+        }
       T.Sandbox := Source.Sandbox;
     end;
     T.Request.Referrer := PageThatAsks(Source);
@@ -1841,20 +1991,27 @@ begin
     if T.Request.ReferrerPolicy = '' then
       T.Request.ReferrerPolicy := Source.ReferrerPolicy;
     T.Referrer := UnicodeString(ReferrerFor(T.Request.Url, T.Request.Referrer, T.Request.ReferrerPolicy));
+    { Such a page sees the full address, as no server hears of it. }
     if IsOfNobody(T.Request.Url) then
       T.Referrer := ReferrerOf(Source);
   end;
+  { Whatever was put off until the frame is nearly seen is no longer wanted. The page around it waits for the new one,
+    unless the frame was a lazy one at some time. }
   Frame.IsLazy := False;
   if (Frame.Parent <> nil) and not Frame.IsLate then
   begin
     T.Outer := Frame.Parent.Window;
     T.Outer.AddBlocker;
   end;
+  { There is only one navigation at a time, and the last one wins. The blocker of the new one was added before that of
+    the old one goes: the count must not touch zero in between, or the event load would come too early. }
   Frame.StopLoading;
   Frame.FNavigation := T;
   PostTask(T);
 end;
 
+{ Whether the page gets no place of its own in the history. That is so for the address that is there already, for the
+  empty first page, and for what a script does before the page is loaded, as nobody has decided to go there. }
 function TFrame.IsReplacing(const Url: TGURL; Kind: TNavigationKind; Source: TDOMWindow): Boolean;
 begin
   if not (Kind in [TNavigationKind.kPush, TNavigationKind.kLink, TNavigationKind.kForm]) then
@@ -1869,12 +2026,17 @@ begin
   Result := Kind <> TNavigationKind.kLink;
 end;
 
+{ All but going back and forward and srcdoc comes through here: links, forms, location, src of an iframe and
+  window.open. }
 procedure TFrame.Navigate(const Request: TFetchRequest; Kind: TNavigationKind; Source: TDOMWindow);
 var
   T: TNavigateTask;
 begin
+  { A page on its way out cannot be sent elsewhere, and neither can one that is just being asked in beforeunload. }
   if IsClosed or Window.IsUnloading or Window.IsWarned or (Source <> nil) and not MayNavigate(Source, Self) then
     Exit;
+  { The outer page was come back to, and this is the first thing that its frame loads. What it showed then comes, and
+    not what its element says. }
   if Restores <> nil then
   begin
     GoTo_(Restores, TNavigationKind.kTraverse);
@@ -1884,6 +2046,7 @@ begin
     Kind := TNavigationKind.kReplace
   else if Kind <> TNavigationKind.kReload then
     Kind := TNavigationKind.kPush;
+  { Only what is after the # differs: the page stays, and nothing is fetched. This happens at once and not in a task. }
   if (Kind <> TNavigationKind.kReload) and Request.Url.HasRef and (Request.Method = 'GET') and not Window.IsInitial and
     Request.Url.EqualsIgnoringRef(GURL(Window.Document.Url)) then
   begin
@@ -1902,6 +2065,7 @@ begin
   Start(Self, T, Source);
 end;
 
+{ The attribute srcdoc. It is like a navigation, but the text is there already. }
 procedure TFrame.NavigateToText(const Text: UnicodeString; Source: TDOMWindow; Kind: TNavigationKind);
 var
   T: TNavigateTask;
@@ -1927,7 +2091,8 @@ begin
   Start(Self, T, Source);
 end;
 
-{ gets the page of an item once more }
+{ All that was noted when the page came for the first time is put into a new task. Also a form that was sent with POST
+  is sent once more in this way. }
 procedure TFrame.GoTo_(AItem: THistoryItem; Kind: TNavigationKind);
 var
   T: TNavigateTask;
@@ -1955,6 +2120,8 @@ begin
     GoTo_(Item, TNavigationKind.kReload);
 end;
 
+{ The page stays and only its address changes: another place in it, or an entry that history.pushState has made. The
+  page hears popstate, and hashchange if what is after the # is another one. }
 procedure TFrame.SetUrl(const Url: TGURL; State: TTagged; Kind: TNavigationKind);
 var
   T: THashTask;
@@ -1966,6 +2133,7 @@ begin
   Old := GURL(W.Document.Url);
   W.Document.Url := UrlText(Url);
   New_ := Url;
+  { Whoever goes back or forward has set the item already. }
   if Kind <> TNavigationKind.kTraverse then
   begin
     if Assigned(SaveScroll) then
@@ -1975,8 +2143,10 @@ begin
   E := TEvent.CreateOf(iPopStateEvent, 'popstate');
   E.Fields.PutValue('state', State);
   W.DispatchEvent(E);
+  { A listener of popstate has gone elsewhere. }
   if not W.IsShown then
     Exit;
+  { With history.scrollRestoration = "manual" the page wants to scroll by itself. }
   if (Kind = TNavigationKind.kTraverse) and Item.HasScroll then
   begin
     if not Item.IsManual and Assigned(RestoreScroll) then
@@ -2013,12 +2183,17 @@ begin
     StopTraversing(Child);
 end;
 
+{ Goes to an entry of the history. An entry is a tree with what each frame showed. The tree is walked together with that
+  of the frames there are, and each frame that shows something else than the entry says is brought there: with a
+  navigation if it is another document, or at once if it is only another place in the same one. }
 procedure TTraverseTask.Run;
 var
   History: TSessionHistory;
   Index: LongInt;
   IsWaiting: Boolean;
 
+  { What is within a frame that gets another document is not looked at: those frames do not exist yet, and find what
+    they are to show when they are made. }
   procedure Go(F: TFrame; Node: THistoryNode);
   var
     Child: TFrame;
@@ -2059,6 +2234,7 @@ begin
   History := Frame.History;
   if History = nil then
     Exit;
+  { Several steps may have been asked for in a row. Each has its own task and its own target. }
   Dec(History.CountOfAsked);
   Index := History.IndexOf(Target);
   if Frame.IsClosed or (Index < 0) then
@@ -2067,11 +2243,14 @@ begin
   if History.Pending >= 0 then
     StopTraversing(Frame);
   IsWaiting := HasOthers(Frame, History.Entries[Index]);
+  { If a document must be loaded first, the index only moves when it is there. See Commit. }
   if not IsWaiting then
     History.Index := Index;
   Go(Frame, History.Entries[Index]);
 end;
 
+{ Asks to go so many entries back, or forward. It is counted from where the last request will lead, so that two calls of
+  history.back() in a row go back by two. }
 procedure TFrame.Traverse(Delta: LongInt);
 
   { has a frame that is not within this one another item there? }
@@ -2121,6 +2300,7 @@ begin
   PostTask(T);
 end;
 
+{ With a new number no other window finds this one by its name, and this one finds no other. }
 procedure TFrame.LeaveGroup;
 begin
   Opener := nil;
@@ -2128,6 +2308,8 @@ begin
   Group := Groups;
 end;
 
+{ From the outside to the inside, the first child with all that is in it before the second one. The one that is found
+  first counts. }
 function TFrame.FindBelow(const AName: UnicodeString): TFrame;
 var
   F: TFrame;
@@ -2145,6 +2327,9 @@ begin
   Result := nil;
 end;
 
+{ What the attribute target or the second argument of window.open mean: one of four words, or a name. It is looked for
+  in this frame, then in the pages around it from the inside to the outside, and at last in the other windows of the
+  group. }
 function TFrame.FindByName(const AName: UnicodeString): TFrame;
 var
   S: UnicodeString;
