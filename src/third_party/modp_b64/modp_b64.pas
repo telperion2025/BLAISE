@@ -43,10 +43,12 @@ const
   kBad = $FF;
 
 var
+  { what each character stands for }
   Values: array[Byte] of Byte;
 
 function ModpB64EncodeDataLen(Len: SizeInt): SizeInt;
 begin
+  { four characters for three bytes, also if some are missing }
   Result := (Len + 2) div 3 * 4;
 end;
 
@@ -61,6 +63,7 @@ var
   X: LongWord;
 begin
   P := Dest;
+  { three bytes make four numbers of 6 bits }
   while Len > 2 do
   begin
     X := (LongWord(Src[0]) shl 16) or (LongWord(Src[1]) shl 8) or Src[2];
@@ -72,6 +75,7 @@ begin
     Inc(Src, 3);
     Dec(Len, 3);
   end;
+  { one or two bytes are left, and = fills up the rest }
   if Len > 0 then
   begin
     X := LongWord(Src[0]) shl 16;
@@ -92,13 +96,16 @@ begin
     while (Len > 0) and (Src[Len - 1] = kPad) do Dec(Len)
   else
   begin
+    { strict: always groups of four }
     if (Policy = TModpDecodePolicy.kStrict) and ((Len and 3 <> 0) or (Len < 4)) then Exit(MODP_B64_ERROR);
+    { one or two = at the end }
     if (Len and 3 = 0) and (Src[Len - 1] = kPad) then
     begin
       Dec(Len);
       if Src[Len - 1] = kPad then Dec(Len);
     end;
   end;
+  { one character alone has too few bits for a byte }
   if Len and 3 = 1 then Result := MODP_B64_ERROR else Result := Len;
 end;
 
@@ -113,11 +120,14 @@ begin
   P := Dest;
   while Len >= 4 do
   begin
+    { four numbers of 6 bits }
     A := Values[Src[0]];
     B := Values[Src[1]];
     C := Values[Src[2]];
     D := Values[Src[3]];
+    { a character that is none of the 64 has more than 6 bits }
     if (A or B or C or D) > 63 then Exit(MODP_B64_ERROR);
+    { together they are three bytes }
     A := (A shl 18) or (B shl 12) or (C shl 6) or D;
     P[0] := A shr 16;
     P[1] := Byte(A shr 8);
@@ -149,6 +159,7 @@ var
   I: LongInt;
 
 initialization
+  { all others are wrong }
   FillChar(Values, SizeOf(Values), kBad);
   for I := 0 to 63 do Values[Ord(kChars[I])] := I;
 end.

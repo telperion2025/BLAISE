@@ -44,12 +44,14 @@ var
   Compressed: RawByteString;
   Size: SizeInt;
 begin
+  { as much as it could take, and then only what it took }
   Size := GzipExpectedCompressedSize(Input.Len);
   Compressed := '';
   SetLength(Compressed, Size);
   Result := GzipCompressHelper(PByte(Compressed), Size, Input.Data, Input.Len, nil, nil) = Z_OK;
   if not Result then Exit;
   SetLength(Compressed, Size);
+  { the end of what came must say how long the text was }
   Assert(GetUncompressedSize(Compressed) = LongWord(Input.Len));
   Output := Compressed;
 end;
@@ -64,6 +66,7 @@ var
   Uncompressed: RawByteString;
   Size: SizeInt;
 begin
+  { on a small computer some lengths are impossible }
   {$ifdef CPU32}
   if GetUncompressedSize(Input) > High(SizeInt) div 2 then Exit(False);
   {$endif}
@@ -82,6 +85,7 @@ end;
 function GzipUncompress(const Input, Output: TByteSpan): Boolean;
 var Size: SizeInt;
 begin
+  { it says itself how much room it needs }
   if GetUncompressedSize(Input) > Output.Len then Exit(False);
   Size := GetUncompressedSize(Input);
   Result := GzipUncompressHelper(Output.Data, Size, Input.Data, Input.Len) = Z_OK;
