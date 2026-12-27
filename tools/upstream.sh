@@ -1,7 +1,8 @@
 #!/bin/bash
 # upstream.sh - fetch files of the pinned Chromium, to port from or to look
 # something up:  tools/upstream.sh base/memory/scoped_refptr.h ...
-# Those of V8 begin with v8/.
+# Those of V8 begin with v8/, and those of BoringSSL with
+# third_party/boringssl/src/.
 # They go in upstream/, which is not part of this repository.
 set -eo pipefail
 cd "$(dirname "$0")/.."
@@ -10,6 +11,8 @@ cd "$(dirname "$0")/.."
 for f; do
   o=upstream/$CHROMIUM/$f
   case $f in
+    third_party/boringssl/src/*)
+      url=https://raw.githubusercontent.com/google/boringssl/$BORINGSSL/${f#third_party/boringssl/src/};;
     v8/*) url=https://raw.githubusercontent.com/v8/v8/$V8/${f#v8/};;
     *) url=https://raw.githubusercontent.com/chromium/chromium/$CHROMIUM/$f;;
   esac

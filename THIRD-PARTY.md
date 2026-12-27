@@ -668,9 +668,30 @@ V8 is in Chromium's folder `v8`, under its own BSD licence: `licences/v8.txt`. T
 
 `tests/scanner_unittest.pas`, `tests/parsing_unittest.pas`, `tests/v8_numbers_unittest.pas`, `tests/bytecodes_unittest.pas`, `tests/bytecode_array_writer_unittest.pas`, `tests/bytecode_register_optimizer_unittest.pas`, `tests/constant_array_builder_unittest.pas` and `tests/parsing_data.inc`, which `tools/parsing_tests.py` makes, are from V8's tests in `test/unittests/` and `test/mjsunit/`, named at the top of each.
 
-This software is based in part on the work of the Independent JPEG Group.
+## BoringSSL
 
-BoringSSL is under the Apache License 2.0. Look at the head of a file before porting it.
+BoringSSL is Chromium's library for everything that is secret, in `third_party/boringssl`, at the commit that `versions.sh` names. All of it that is here is under the Apache License 2.0: `licences/apache-2.0.txt`. It contains work of the OpenSSL Project, of Oracle and of others, whom the head of each file names. The files are in `src/third_party/boringssl/`.
+
+| File here | From BoringSSL |
+| --- | --- |
+| `boringssl.internal.pas` | parts of `crypto/internal.h`, `crypto/mem.cc` |
+| `boringssl.digest.pas` | `crypto/fipsmodule/sha/sha1.cc.inc`, `sha256.cc.inc`, `sha512.cc.inc`, `crypto/fipsmodule/digest/` |
+| `boringssl.hmac.pas` | `crypto/fipsmodule/hmac/hmac.cc.inc`, `hkdf/hkdf.cc.inc`, `tls/kdf.cc.inc` |
+| `boringssl.aes.pas` | `crypto/fipsmodule/aes/aes_nohw.cc.inc`, `gcm_nohw.cc.inc`, `gcm.cc.inc` |
+| `boringssl.chacha.pas` | `crypto/chacha/chacha.cc`, `crypto/poly1305/poly1305.cc` |
+| `boringssl.aead.pas` | parts of `crypto/fipsmodule/cipher/aead.cc.inc`, `e_aes.cc.inc`, `crypto/cipher/e_chacha20poly1305.cc` |
+| `boringssl.curve25519.pas` | X25519 of `crypto/curve25519/curve25519.cc` |
+| `boringssl.mlkem.pas` | `crypto/fipsmodule/mlkem/mlkem.cc.inc`, `crypto/fipsmodule/keccak/keccak.cc.inc` |
+| `boringssl.bn.pas` | parts of `crypto/fipsmodule/bn/` |
+| `boringssl.bytestring.pas` | `crypto/bytestring/cbs.cc`, `cbb.cc` |
+| `boringssl.rsa.pas` | parts of `crypto/fipsmodule/rsa/` |
+| `boringssl.ec.pas` | parts of `crypto/fipsmodule/ec/`, `crypto/fipsmodule/ecdsa/ecdsa.cc.inc`, `crypto/ecdsa/ecdsa_asn1.cc` |
+| `tests/file_test.pas`, `tests/boringssl_unittest.pas` | `crypto/test/file_test.*`, and the tests beside the files above |
+| `tests/crypto_data.inc` | test vectors of BoringSSL and of Wycheproof (Google, Apache License 2.0), made by `tools/crypto_tests.py` |
+
+## The rest
+
+This software is based in part on the work of the Independent JPEG Group.
 
 `tests/expected/` holds what Chromium makes of our own test pages. The pictures in `tests/pages/pictures.html` are from Willem van Schaik's PngSuite: "Permission to use, copy, modify and distribute these images for any purpose and without fee is hereby granted. (c) Willem van Schaik, 1996, 2011". Chromium itself and the font Ahem are fetched for the comparison and are not part of BLAISE.
 

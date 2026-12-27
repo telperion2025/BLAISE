@@ -64,7 +64,7 @@ To look at the original, or at what it does:
 | `tests/pages`, `tests/expected` | Pages, and what Chromium 150 makes of them: a picture, and the place of every box |
 | `tools/` | Fetching and building what is needed |
 | `docs/conventions.md` | How C++ becomes Pascal here |
-| `docs/milestone-2.md`, `docs/milestone-3.md`, `docs/milestone-4.md` | What a milestone is made of, and how far it is |
+| `docs/milestone-2.md`, `docs/milestone-3.md`, `docs/milestone-4.md`, `docs/milestone-5.md` | What a milestone is made of, and how far it is |
 | `licences/` | Those of other people's work, where it is not the same as ours |
 
 ## Milestones
