@@ -13,6 +13,7 @@ uses
   v8.ast, v8.zone;
 
 type
+  { to be used by those who look for something in all of a tree }
   TAstTraversalVisitor = class
   private
     FHasStackOverflow: Boolean;
@@ -41,12 +42,14 @@ begin
   FStackLimit := AStackLimit;
 end;
 
+{ stops for good once the stack is nearly full }
 procedure TAstTraversalVisitor.Visit(Node: TAstNode);
 var
   Here: Byte;
 begin
   if (Node = nil) or FHasStackOverflow then
     Exit;
+  { the address of a variable here says how deep it went }
   if PtrUInt(@Here) < FStackLimit then
   begin
     FHasStackOverflow := True;
@@ -79,6 +82,7 @@ begin
     Visit(List[I]);
 end;
 
+{ a name that is written down is no part of the program }
 procedure TAstTraversalVisitor.VisitClassProperty(ClassProperty: TClassLiteralProperty);
 begin
   if not ClassProperty.Key.IsLiteral then
@@ -86,11 +90,13 @@ begin
   Visit(ClassProperty.Value);
 end;
 
+{ the order is the one of the script }
 procedure TAstTraversalVisitor.VisitChildren(Node: TAstNode);
 var
   I: LongInt;
 begin
   case Node.NodeType of
+    { the variable of a declaration is no child }
     TNodeType.kFunctionDeclaration:
       Visit(TFunctionDeclaration(Node).FunctionLiteral);
     TNodeType.kBlock:
@@ -102,6 +108,7 @@ begin
     TNodeType.kExpressionStatement:
       Visit(TExpressionStatement(Node).Expression);
     TNodeType.kSloppyBlockFunctionStatement:
+      { the function itself is visited with the declarations }
       Visit(TSloppyBlockFunctionStatement(Node).Statement);
     TNodeType.kIfStatement:
       begin
@@ -127,6 +134,7 @@ begin
       end;
     TNodeType.kDoWhileStatement:
       begin
+        { the body comes first here }
         Visit(TDoWhileStatement(Node).Body);
         Visit(TDoWhileStatement(Node).Condition);
       end;
@@ -163,6 +171,7 @@ begin
         VisitClassProperty(TInitializeClassMembersStatement(Node).Fields[I]);
     TNodeType.kInitializeClassStaticElementsStatement:
       for I := 0 to TInitializeClassStaticElementsStatement(Node).Elements.Count - 1 do
+        { each element is either a field or a block }
         with TInitializeClassStaticElementsStatement(Node).Elements[I] do
           if ClassProperty <> nil then
             VisitClassProperty(ClassProperty)
@@ -252,6 +261,7 @@ begin
       end;
     TNodeType.kSpread:
       Visit(TSpread(Node).Expression);
+    { there are only strings in it }
     TNodeType.kGetTemplateObject, TNodeType.kEmptyParentheses:
       ;
     TNodeType.kTemplateLiteral:

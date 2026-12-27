@@ -18,8 +18,10 @@ uses
 {$I v8.ast_strings.inc}
 
 type
+  { a string of the script: a name or a text in quotation marks }
   TAstRawString = class(TZoneObject)
   private
+    { a copy, as the script need not stay }
     FChars: PWideChar;
     FLength: LongInt;
     FHash: LongWord;
@@ -61,12 +63,16 @@ type
     property Value: PtrUInt read FValue write FValue;
   end;
 
+  { finds a string by its characters, or makes it }
   TAstValueFactory = class
   private
+    { lists of strings, by their hashes }
     FTable: array of TAstRawString;
     FCount: LongInt;
     FFirst, FLast: TAstRawString;
+    { names that the parser asks for, such as eval and constructor }
     FConstants: array[TAstString] of TAstRawString;
+    { names of one letter are very common }
     FCharacters: array[0..127] of TAstRawString;
     FEmptyConsString: TAstConsString;
     procedure Grow;
@@ -99,6 +105,7 @@ var
   I: LongInt;
   Number: QWord;
 begin
+  { 01 and 1 are not the same name }
   if (FLength = 0) or (FLength > 16) or (FChars[0] = '0') and (FLength > 1) then
     Exit(False);
   Number := 0;
@@ -112,6 +119,7 @@ begin
   Result := Number <= QWord(9007199254740991);
 end;
 
+{ up to 4294967294 }
 function TAstRawString.AsArrayIndex(out Index: LongWord): Boolean;
 var
   I: LongInt;
@@ -141,11 +149,13 @@ begin
   end;
 end;
 
+{ there has to be one }
 function TAstRawString.FirstCharacter: WideChar;
 begin
   Result := FChars[0];
 end;
 
+{ only names can begin with # }
 function TAstRawString.IsPrivateName: Boolean;
 begin
   Result := (FLength > 0) and (FChars[0] = '#');
@@ -177,6 +187,7 @@ end;
 
 function TAstConsString.AddString(S: TAstRawString): TAstConsString;
 begin
+  { empty parts would only take room }
   if not S.IsEmpty then
     FParts.Add(S);
   Result := Self;
@@ -204,6 +215,7 @@ var
   C: LongInt;
 begin
   inherited Create;
+  { enough for the names that are always there }
   SetLength(FTable, 512);
   for C := 0 to 127 do
     FCharacters[C] := GetString(UnicodeString(WideChar(C)));
@@ -217,11 +229,13 @@ begin
   Result := FConstants[Which];
 end;
 
+{ twice as many lists, so that they stay short }
 procedure TAstValueFactory.Grow;
 var
   Entry: TAstRawString;
   Mask: LongWord;
 begin
+  { a power of two minus one, to take the lowest bits }
   Mask := System.Length(FTable) * 2 - 1;
   FTable := nil;
   SetLength(FTable, Mask + 1);
@@ -235,6 +249,7 @@ begin
 end;
 
 {$push}{$Q-}{$R-}
+{ the same function as for strings in the heap, but without its seed }
 function HashOf(Chars: PWideChar; Length: LongInt): LongWord;
 var
   I: LongInt;
@@ -252,6 +267,7 @@ begin
 end;
 {$pop}
 
+{ one that is the same is always found again }
 function TAstValueFactory.GetString(Chars: PWideChar; Length: LongInt): TAstRawString;
 var
   Hash, Bits: LongWord;
@@ -261,6 +277,7 @@ begin
   Result := FTable[Hash and LongWord(High(FTable))];
   while Result <> nil do
   begin
+    { nearly all others have another hash }
     if (Result.FHash = Hash) and (Result.FLength = Length) and
       ((Length = 0) or (CompareWord(Chars^, Result.FChars^, Length) = 0)) then
       Exit;
@@ -272,6 +289,7 @@ begin
   Result.FChars := ActiveZone.Allocate(Length * SizeOf(WideChar));
   Result.FLength := Length;
   Result.FHash := Hash;
+  { all bits together tell if one character needs more than 8 }
   Bits := 0;
   for I := 0 to Length - 1 do
   begin
@@ -281,6 +299,7 @@ begin
   Result.FIsOneByte := Bits <= 255;
   Result.FNextInTable := FTable[Hash and LongWord(High(FTable))];
   FTable[Hash and LongWord(High(FTable))] := Result;
+  { the list of all, in their order }
   if FLast = nil then
     FFirst := Result
   else

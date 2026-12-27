@@ -13,13 +13,16 @@ uses
   v8.ast, v8.ast_value_factory;
 
 type
+  { for each node its name, and what is in it with a dot more in front of it }
   TAstPrinter = class
   private
+    { longer than what is there, so that it need not grow each time }
     FText: UnicodeString;
     FLength, FIndent: LongInt;
     procedure Print(const S: UnicodeString); overload;
     procedure Print(const S: UnicodeString; Number: LongInt); overload;
     procedure PrintIndented(const S: UnicodeString);
+    { a node: what is up to Leave belongs to it }
     procedure Enter(const S: UnicodeString; Position: LongInt); overload;
     procedure Enter(const S: UnicodeString); overload;
     procedure Leave;
@@ -62,6 +65,7 @@ uses
   TypInfo, v8.globals, v8.regexp_flags, v8.runtime, v8.token;
 
 const
+  { all names are those that V8 writes, so that the two outputs can be compared }
   kModes: array[TVariableMode] of UnicodeString = ('LET', 'CONST', 'USING', 'AWAIT_USING', 'VAR', 'TEMPORARY',
     'DYNAMIC', 'DYNAMIC_GLOBAL', 'DYNAMIC_LOCAL', 'PRIVATE_METHOD', 'PRIVATE_SETTER_ONLY', 'PRIVATE_GETTER_ONLY',
     'PRIVATE_GETTER_AND_SETTER');
@@ -80,6 +84,7 @@ begin
   Str(Value, Result);
 end;
 
+{ the address, as in V8 }
 function PointerText(P: Pointer): UnicodeString;
 begin
   Result := '(0x' + UnicodeString(HexStr(P)) + ')';
@@ -94,6 +99,7 @@ begin
   if Exponent > 5 then
     Exit(0);
   Power := 1;
+  { the value as if it had six digits before the point }
   while Exponent < 5 do
   begin
     Power := Power * 10;
@@ -120,12 +126,15 @@ var
   I, Exponent, Code: LongInt;
   Side: Double;
 begin
+  { only NaN is another number than itself }
   if Value <> Value then
     Exit('nan');
   Sign := '';
+  { -0 looks like 0 otherwise }
   if (Value < 0) or (Value = 0) and (1 / Value < 0) then
     Sign := '-';
   Value := Abs(Value);
+  { only infinity minus itself is not 0 }
   if Value - Value <> 0 then
     Exit(Sign + 'inf');
   if Value = 0 then
@@ -136,8 +145,11 @@ begin
     Delete(S, 1, 1);
   I := Pos('E', S);
   Val(Copy(S, I + 1, 9), Exponent, Code);
+  { the first six digits }
   Digits := UnicodeString(S[1]) + UnicodeString(Copy(S, 3, 5));
+  { the seventh decides, if it is not a 5 }
   Side := Ord(S[8]) - Ord('5');
+  { a 5 with nothing behind it could be rounded either way }
   if Side = 0 then
     if Copy(S, 9, I - 9) <> StringOfChar('0', I - 9) then
       Side := 1
@@ -146,6 +158,7 @@ begin
   if (Side > 0) or (Side = 0) and Odd(Ord(S[7])) then
   begin
     I := 6;
+    { 999999 becomes 100000, and one more in front }
     while (I > 0) and (Digits[I] = '9') do
     begin
       Digits[I] := '0';
@@ -161,6 +174,7 @@ begin
   end;
   while (Length(Digits) > 1) and (Digits[Length(Digits)] = '0') do
     SetLength(Digits, Length(Digits) - 1);
+  { too large or small to be written without an exponent }
   if (Exponent >= 6) or (Exponent < -4) then
   begin
     Result := Digits[1];
@@ -175,6 +189,7 @@ begin
       Result := Result + '0';
     Exit(Sign + Result + NumberText(Exponent));
   end;
+  { the zeros in front of the point }
   while Length(Digits) <= Exponent do
     Digits := Digits + '0';
   if Exponent < 0 then
@@ -203,6 +218,7 @@ end;
 procedure TAstPrinter.PrintIndented(const S: UnicodeString);
 var
   I: LongInt;
+{ a dot for each node that this one is in }
 begin
   for I := 1 to FIndent do
     Print('. ');
@@ -275,6 +291,7 @@ begin
     Print(' ' + Value + #10);
 end;
 
+{ as there can be several with a name, its address is written too }
 procedure TAstPrinter.PrintVariable(const Info: UnicodeString; Variable: TVariable; Name: TAstRawString);
 var
   S: UnicodeString;
@@ -302,6 +319,7 @@ begin
     Result := S.Text;
 end;
 
+{ begins with what is known of the function itself }
 function TAstPrinter.PrintProgram(Literal: TFunctionLiteral): UnicodeString;
 var
   I: LongInt;
@@ -309,6 +327,7 @@ var
 begin
   FLength := 0;
   FIndent := 0;
+  { parameters and declarations stand in the scope }
   Scope := Literal.Scope;
   Enter('FUNC', Literal.Position);
   PrintIndented('KIND');
@@ -350,6 +369,7 @@ end;
 
 procedure TAstPrinter.Visit(Node: TAstNode);
 begin
+  { these are no statements, and written on one line }
   if Node.NodeType = TNodeType.kVariableDeclaration then
     PrintVariable('VARIABLE', TDeclaration(Node).Variable, TDeclaration(Node).Variable.Name)
   else if Node.NodeType = TNodeType.kFunctionDeclaration then
@@ -364,6 +384,7 @@ begin
     VisitExpression(TExpression(Node));
 end;
 
+{ a part with its own heading, if it is there }
 procedure TAstPrinter.PrintNamed(const Name: UnicodeString; Node: TAstNode);
 begin
   if Node = nil then
@@ -389,6 +410,7 @@ begin
     VisitExpression(Expressions[I]);
 end;
 
+{ all have a line of their own, and what is within them further to the right }
 procedure TAstPrinter.VisitStatement(Node: TStatement);
 var
   I: LongInt;
@@ -722,6 +744,7 @@ begin
   Leave;
 end;
 
+{ also what the parser has added to a class }
 procedure TAstPrinter.VisitClassLiteral(Node: TClassLiteral);
 var
   Scope: TScope;
@@ -773,6 +796,7 @@ var
   S: UnicodeString;
 begin
   S := 'PROPERTY - ' + kKinds[Each.Kind];
+  { there is another one behind it with this name }
   if not Each.EmitStore then
     if Each.IsFirstInstanceOfKey then
       S := S + ' (no emit store, first instance, last at ' + NumberText(Each.LastInstanceIndex) + ')'
@@ -784,6 +808,7 @@ begin
   Leave;
 end;
 
+{ the first condition is not an else }
 procedure TAstPrinter.VisitConditionalChain(Node: TConditionalChain);
 var
   I: LongInt;
@@ -801,6 +826,7 @@ begin
   PrintNamed('ELSE', Node.ElseExpression);
 end;
 
+{ a name in the tree, with the place of its variable }
 procedure TAstPrinter.VisitVariableProxy(Node: TVariableProxy);
 var
   S: UnicodeString;
@@ -810,6 +836,7 @@ begin
     PrintVariable('VAR PROXY unresolved', nil, Node.Name);
     Exit;
   end;
+  { those in a place of their own have a number }
   S := 'VAR PROXY ' + kLocations[Node.Variable.Location];
   if Node.Variable.Location in [TVariableLocation.PARAMETER, TVariableLocation.LOCAL, TVariableLocation.CONTEXT,
     TVariableLocation.REPL_GLOBAL] then
@@ -821,6 +848,7 @@ procedure TAstPrinter.VisitProperty(Node: TProperty);
 begin
   Enter('PROPERTY', Node.Position);
   VisitExpression(Node.Obj);
+  { the name in a.b is no value of its own }
   case TProperty.GetAssignType(Node) of
     TAssignType.NAMED_PROPERTY, TAssignType.NAMED_SUPER_PROPERTY:
       PrintLiteralIndented('NAME', TLiteral(Node.Key), False);
@@ -859,6 +887,7 @@ begin
   Print(S);
 end;
 
+{ hidden ones without a name are told apart by their addresses }
 procedure TAstPrinter.PrintName(Variable: TVariable);
 begin
   if Variable.Name.IsEmpty then
@@ -867,6 +896,7 @@ begin
     Print(Variable.Name.Text);
 end;
 
+{ with all that is known about it as a comment behind it }
 procedure TAstPrinter.PrintVar(Indent: LongInt; Variable: TVariable);
 var
   HasComma: Boolean;
@@ -879,6 +909,7 @@ var
     HasComma := True;
   end;
 
+{ the first one needs no comma }
 begin
   Spaces(Indent, kModes[Variable.Mode] + ' ');
   PrintName(Variable);
@@ -902,6 +933,7 @@ begin
   Print(#10);
 end;
 
+{ those that belong together, with a line above them if there are any }
 procedure TAstPrinter.PrintMap(Indent: LongInt; const Caption: UnicodeString; const Map: TVariableMap;
   Dynamic: Boolean; FunctionVariable: TVariable);
 var
@@ -911,6 +943,7 @@ begin
   HasCaption := False;
   for I := 0 to Map.Count - 1 do
   begin
+    { neither those of the other sort, nor those that nobody uses }
     if (Map[I] = FunctionVariable) or (IsDynamicVariableMode(Map[I].Mode) <> Dynamic) or
       not Map[I].IsUsed and Map[I].IsUnallocated then
       Continue;
@@ -921,6 +954,7 @@ begin
   end;
 end;
 
+{ the word for the kind of scope }
 function ScopeHeader(Scope: TScope): UnicodeString;
 var
   Kind: TFunctionKind;
@@ -953,6 +987,7 @@ end;
 
 procedure TAstPrinter.PrintDeclarationScope(Indent: LongInt; Scope: TDeclarationScope);
 begin
+  { only what is not as usual is written }
   if Scope.ShouldEagerCompile then
     Spaces(Indent, '// will be compiled'#10);
   if Scope.NeedsPrivateNameContextChainRecalc then
@@ -966,6 +1001,7 @@ begin
     Spaces(Indent, '// class scope has private brand'#10);
 end;
 
+{ the names with #, and the two hidden variables }
 procedure TAstPrinter.PrintClassScope(Indent: LongInt; Scope: TClassScope);
 var
   S: UnicodeString;
@@ -979,6 +1015,7 @@ begin
   if Scope.ClassVariable = nil then
     Exit;
   S := '// class var, ';
+  { used or unused }
   if not Scope.ClassVariable.IsUsed then
     S := S + 'un';
   S := S + 'used, ';
@@ -988,6 +1025,7 @@ begin
   PrintVar(Indent, Scope.ClassVariable);
 end;
 
+{ looks like a script, with a scope as a block }
 procedure TAstPrinter.PrintOneScope(Scope: TScope; Indent: LongInt);
 var
   FunctionVariable: TVariable;
@@ -1035,6 +1073,7 @@ begin
   if Scope.HeapSlotCount > 0 then
     Spaces(Inner, '// ' + NumberText(Scope.HeapSlotCount) + ' heap slots'#10);
   if FunctionVariable <> nil then
+  { it is in no other list }
   begin
     Spaces(Inner, '// function var:'#10);
     PrintVar(Inner, FunctionVariable);
@@ -1052,6 +1091,7 @@ begin
   PrintMap(Inner, '// dynamic vars:'#10, Scope.Variables, True, FunctionVariable);
   if Scope.IsClassScope then
     PrintClassScope(Inner, Scope.AsClassScope);
+  { the last one that was made comes first, as in V8 }
   Each := Scope.InnerScope;
   while Each <> nil do
   begin
