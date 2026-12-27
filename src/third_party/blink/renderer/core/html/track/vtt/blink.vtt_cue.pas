@@ -14,7 +14,7 @@ uses
   blink.heap, blink.v8_binding, blink.dom, blink.text_track;
 
 type
-  { reads a line }
+  { Reads a line of a file from left to right. A function that does not find what it looks for stays where it was. }
   TVTTScanner = record
     Text: UnicodeString;
     { of the next character, from 1 }
@@ -37,6 +37,8 @@ type
   TWritingDirection = (kHorizontal, kVerticalGrowingLeft, kVerticalGrowingRight);
   TCueAlignment = (kStart, kCenter, kEnd, kLeft, kRight);
 
+  { A text with the time in which it is shown, and with settings about its place. The names of the settings are those of
+    the file format. }
   TVTTCue = class(TTextTrackCue)
   private
     FDocument: TDocument;
@@ -104,6 +106,7 @@ begin
     Inc(At, Length(S));
 end;
 
+{ A number that is too large becomes the largest one. }
 function TVTTScanner.ScanDigits(out Number: LongWord): LongInt;
 var
   Value: QWord;
@@ -121,6 +124,7 @@ begin
   Number := Value;
 end;
 
+{ Digits, maybe with a point between them. There is no sign and no exponent. }
 function TVTTScanner.ScanDouble(out Number: Double): Boolean;
 var
   Start_: SizeInt;
@@ -137,6 +141,7 @@ begin
     At := Start_;
     Exit(False);
   end;
+  { .5 and 5. are fine here, but not for Val, so zeros are put around them. }
   Val('0' + string(Copy(Text, Start_, At - Start_)) + '0', Number, Code);
   if Pos('.', string(Copy(Text, Start_, At - Start_))) = 0 then
     Val(string(Copy(Text, Start_, At - Start_)), Number, Code);
@@ -153,6 +158,7 @@ begin
     At := Start_;
 end;
 
+{ All that is left. }
 function TVTTScanner.Rest: UnicodeString;
 begin
   Result := Copy(Text, At, Length(Text));
@@ -169,6 +175,8 @@ begin
   Result := Copy(Text, Start_, At - Start_);
 end;
 
+{ Hours may be missing, and may have any number of digits; minutes and seconds have two, and the parts of a second
+  three. }
 function CollectTimeStamp(var Input: TVTTScanner; out Time: Double): Boolean;
 var
   Hours, Minutes, Seconds, Parts: LongWord;
@@ -179,6 +187,7 @@ begin
   Digits := Input.ScanDigits(Hours);
   if Digits = 0 then
     Exit(False);
+  { The first number cannot be minutes. }
   HasHours := (Digits <> 2) or (Hours > 59);
   if not Input.Scan(':') or (Input.ScanDigits(Minutes) <> 2) then
     Exit(False);
@@ -189,6 +198,7 @@ begin
   end
   else
   begin
+    { There were only two numbers, so they were minutes and seconds. }
     Seconds := Minutes;
     Minutes := Hours;
     Hours := 0;
@@ -203,6 +213,7 @@ end;
 
 type
   TVTTTokenKind = (kText, kStartTag, kEndTag, kTimestamp);
+  { A piece of the text of a cue: letters, a tag, or a time. }
   TVTTToken = record
     Kind: TVTTTokenKind;
     { the name of a tag, or the text }
@@ -212,7 +223,7 @@ type
 
   TVTTNodeKind = (kNone, kClass, kItalic, kLanguage, kBold, kUnderline, kRuby, kRubyText, kVoice);
 
-{ with what comes after &. AllowedCharacter: before that one & means nothing }
+{ What comes after the character &. AllowedCharacter: before that one & means nothing. }
 procedure ProcessEntity(var Source: TSegmentedString; var Output: UnicodeString; AllowedCharacter: WideChar = #0);
 var
   Decoded: TDecodedHTMLEntity;
@@ -226,7 +237,7 @@ begin
     Output := Output + '&';
 end;
 
-{ False at the end }
+{ The tokenizer of the standard. False at the end. }
 function NextToken(var Source: TSegmentedString; out Token: TVTTToken): Boolean;
 type
   TState = (kStartTag, kClass, kAnnotation, kEndTag, kTimestamp);
@@ -235,6 +246,7 @@ var
   C: WideChar;
   Name: UnicodeString;
 
+  { b.loud.red has two classes. }
   procedure AddClass;
   begin
     if (Token.Classes <> '') and (Name <> '') then
@@ -248,6 +260,7 @@ begin
   if Source.IsEmpty then
     Exit(False);
   Result := True;
+  { Letters up to the next tag. }
   if Source.CurrentChar <> '<' then
   begin
     Token.Kind := TVTTTokenKind.kText;
@@ -267,6 +280,7 @@ begin
   Token.Kind := TVTTTokenKind.kStartTag;
   State := TState.kStartTag;
   if not Source.IsEmpty then
+    { What comes after the < tells what kind it is. }
     if C = '/' then
     begin
       Source.Advance;
@@ -286,6 +300,7 @@ begin
     if C = '>' then
       Break;
     case State of
+      { The name ends with a space, before the annotation, or with a point, before the classes. }
       TState.kStartTag:
         if IsSpace(C) then
           State := TState.kAnnotation
@@ -312,10 +327,12 @@ begin
       Token.Text := Token.Text + C;
     end;
   end;
+  { The last class ended with the tag. }
   if State = TState.kClass then
     AddClass;
 end;
 
+{ kNone if there is no such tag, which is then passed over. }
 function KindOfName(const Name: UnicodeString): TVTTNodeKind;
 const
   kNames: array[TVTTNodeKind] of UnicodeString = ('', 'c', 'i', 'lang', 'b', 'u', 'ruby', 'rt', 'v');
@@ -326,6 +343,7 @@ begin
   Result := TVTTNodeKind.kNone;
 end;
 
+{ A time in the way that the file would have it. }
 function TimeText(Time: Double): UnicodeString;
 var
   Value: Int64;
@@ -336,6 +354,8 @@ begin
     Value mod 1000]));
 end;
 
+{ cue.getCueAsHTML(): the text as elements. Tags that were left open are closed at the end, and those that make no sense
+  are passed over. }
 function TVTTCue.AsHTML: TDocumentFragment;
 const
   kTags: array[TVTTNodeKind] of THTMLTag = (kSpanTag, kSpanTag, kITag, kSpanTag, kBTag, kUTag, kRubyTag, kRtTag,
@@ -358,11 +378,13 @@ begin
     Result.AppendChild(TText.Create(FDocument, ''));
     Exit;
   end;
+  { The stack of open elements. At its bottom is the fragment itself. }
   SetLength(Nodes, 1);
   SetLength(Kinds, 1);
   Nodes[0] := Result;
   Kinds[0] := TVTTNodeKind.kNone;
   Depth := 0;
+  { One kind of line ends, and no character 0. }
   Source := TSegmentedString.Create(UnicodeStringReplace(UnicodeStringReplace(UnicodeStringReplace(FText, #13#10, #10,
     [rfReplaceAll]), #13, #10, [rfReplaceAll]), #0, #$FFFD, [rfReplaceAll]));
   Source.Close;
@@ -372,10 +394,12 @@ begin
       TVTTTokenKind.kStartTag:
       begin
         Kind := KindOfName(Token.Text);
+        { rt is only allowed directly in ruby. }
         if (Kind = TVTTNodeKind.kNone)
           or (Kind = TVTTNodeKind.kRubyText) and (Kinds[Depth] <> TVTTNodeKind.kRuby) then
           Continue;
         Element := FDocument.CreateElement(TQualifiedName(kTags[Kind]));
+        { The annotation is the speaker, or the language. }
         if Kind = TVTTNodeKind.kVoice then
           Element.SetAttribute(kTitleAttr, TAtomicString.Create(Token.Annotation))
         else if Kind = TVTTNodeKind.kLanguage then
@@ -394,6 +418,7 @@ begin
         Kind := KindOfName(Token.Text);
         if (Kind = TVTTNodeKind.kNone) or (Depth = 0) then
           Continue;
+        { An end tag has to fit the element that is open. Only /ruby also closes an rt. }
         if Kind <> Kinds[Depth] then
         begin
           if (Kind <> TVTTNodeKind.kRuby) or (Kinds[Depth] <> TVTTNodeKind.kRubyText) then
@@ -403,6 +428,7 @@ begin
         if Depth > 0 then
           Dec(Depth);
       end;
+      { A time in the text, from which on the rest is sung or said. }
       TVTTTokenKind.kTimestamp:
       begin
         Input.Start(Token.Text);
@@ -414,6 +440,7 @@ end;
 
 { --- TVTTCue --- }
 
+{ Not a number stands for auto. Without settings it is in the middle, as wide as the video. }
 constructor TVTTCue.Create(ADocument: TDocument; AStart, AEnd: Double; const AText: UnicodeString);
 begin
   inherited Create(AStart, AEnd);
@@ -442,6 +469,8 @@ begin
   Result := FDocument.EventRealm;
 end;
 
+{ What follows the times in the file, such as line:0 align:start. A setting that is wrong is passed over, and the others
+  still count. }
 procedure TVTTCue.ParseSettings(const Settings: UnicodeString);
 var
   Input, Value: TVTTScanner;
@@ -468,6 +497,7 @@ begin
       else if Value.Text = 'lr' then
         FDirection := TWritingDirection.kVerticalGrowingRight;
     end
+    { A percentage of the height, or the number of a line, which counts from the bottom if it is negative. }
     else if Name = 'line' then
     begin
       IsPercentage := Value.ScanPercentage(Number);
@@ -506,11 +536,13 @@ end;
 
 { --- for scripts --- }
 
+{ The cue that the script has called. }
 function Cue(C: TCall): TVTTCue; inline;
 begin
   Result := TVTTCue(C.This);
 end;
 
+{ new VTTCue(start, end, text) }
 procedure NewCue(C: TCall);
 begin
   C.Return(TVTTCue.Create(WindowOfRealm(C.Realm).Document, C.Number(0), C.Number(1), C.Text(2)));
@@ -518,6 +550,7 @@ end;
 
 procedure GetVertical(C: TCall); begin C.ReturnText(kDirections[Cue(C).FDirection]); end;
 
+{ Each change is told to the track before and after, as it may have to show the text anew. }
 procedure PutVertical(C: TCall);
 begin
   Cue(C).WillChange;
@@ -534,6 +567,7 @@ begin
   Cue(C).DidChange;
 end;
 
+{ A number, or the word auto. }
 procedure ReturnPlace(C: TCall; Place: Double);
 begin
   if IsNan(Place) then
@@ -542,7 +576,7 @@ begin
     C.ReturnNumber(Place);
 end;
 
-{ not a number if it is the word auto }
+{ Not a number if it is the word auto. }
 function PlaceOf(C: TCall): Double;
 begin
   if C.Args[0].Kind = TIdlKind.kEnumeration then
@@ -560,7 +594,7 @@ begin
   Cue(C).DidChange;
 end;
 
-{ throws if it is not one }
+{ Throws if it is not one. }
 function IsPercentage(C: TCall; Value: Double): Boolean;
 begin
   Result := IsNan(Value) or (Value >= 0) and (Value <= 100);

@@ -14,6 +14,8 @@ uses
   skia.path, skia.rect, blink.affine_transform, blink.script_wrappable;
 
 type
+  { What Path2D and the contexts of a canvas have in common: a path and the methods that add to it. A context overrides
+    the two functions about its transform. }
   TCanvasPath = class(TScriptWrappable)
   public
     Path: TSkPathBuilder;
@@ -50,6 +52,7 @@ const
 
 {$Q-}{$R-}
 
+{ Scripts have Double, Skia has Single. }
 function AsSingle(Value: Double; out S: Single): Boolean;
 begin
   S := 0;
@@ -58,6 +61,7 @@ begin
     S := Value;
 end;
 
+{ Not a number is 0. }
 function ClampToSingle(Value: Double): Single;
 begin
   if IsNan(Value) then
@@ -82,7 +86,8 @@ begin
   Result := TAffineTransform.Identity;
 end;
 
-{ where a point goes in the path }
+{ Where a point goes in the path. The path of a context is in its own coordinates, but if these cannot be undone, all
+  points are put where they would be seen. }
 function Placed(P: TCanvasPath; X, Y: Single): TSkPoint;
 var
   Q: TPointF;
@@ -97,6 +102,7 @@ begin
   Result.Y := Y;
 end;
 
+{ A number that is none makes the call do nothing, as in all of these methods. }
 procedure TCanvasPath.MoveTo(X, Y: Double);
 var
   FX, FY: Single;
@@ -105,6 +111,7 @@ begin
     Path.MoveTo(Placed(Self, FX, FY));
 end;
 
+{ The first line of a path only sets its start. }
 procedure TCanvasPath.LineTo(X, Y: Double);
 var
   FX, FY: Single;
@@ -116,6 +123,7 @@ begin
   Path.LineTo(Placed(Self, FX, FY));
 end;
 
+{ One start and one line, so nothing else can be in it. }
 function TCanvasPath.IsLine(out A, B: TSkPoint): Boolean;
 var
   Verb: TSkPathVerb;
@@ -137,12 +145,13 @@ end;
 
 { --- what scripts do with them --- }
 
+{ The path that the script has called. }
 function PathOf(C: TCall): TCanvasPath; inline;
 begin
   Result := TCanvasPath(C.This);
 end;
 
-{ the arguments. False if one of them is no number }
+{ The arguments. False if one of them is no number. }
 function TakeSingles(C: TCall; Count: LongInt; out S: array of Single): Boolean;
 var
   I: LongInt;
@@ -153,6 +162,7 @@ begin
       Result := False;
 end;
 
+{ A line that ends where it began becomes a point. }
 procedure ClosePath(C: TCall);
 var
   P: TCanvasPath;
@@ -180,6 +190,7 @@ begin
   PathOf(C).LineTo(C.Number(0), C.Number(1));
 end;
 
+{ Without a start, the curve starts at its first control point. }
 procedure QuadraticCurveTo(C: TCall);
 var
   P: TCanvasPath;
@@ -206,11 +217,13 @@ begin
   P.Path.CubicTo(Placed(P, S[0], S[1]), Placed(P, S[2], S[3]), Placed(P, S[4], S[5]));
 end;
 
+{ The error for a radius less than 0. }
 procedure ThrowNegative(C: TCall; const What: UnicodeString; Radius: Single);
 begin
   C.Throw(TDOMExceptionCode.kIndexSizeError, What + ' (' + NumberText(Radius) + ') is negative.');
 end;
 
+{ A round corner between the line to A and the one from there to B. If there is no corner, or no radius, it is a line. }
 procedure CallArcTo(C: TCall);
 var
   P: TCanvasPath;
@@ -235,12 +248,13 @@ begin
     P.Path.ArcTo(A, B, S[4]);
 end;
 
+{ As fmod does it: with the sign of A. }
 function Remainder(A, B: Single): Single;
 begin
   Result := A - B * Int(Double(A) / B);
 end;
 
-{ from 0 to 2 pi for the first, and the second moves with it }
+{ The first angle from 0 to 2 pi, and the second moves with it. }
 procedure CanonicalizeAngle(var StartAngle, EndAngle: Single);
 var
   New, Delta: Single;
@@ -257,7 +271,7 @@ begin
   EndAngle := EndAngle + Delta;
 end;
 
-{ once round at most, and in the right direction }
+{ Once round at most, and in the right direction. }
 function AdjustEndAngle(StartAngle, EndAngle: Single; Anticlockwise: Boolean): Single;
 begin
   Result := EndAngle;
@@ -271,6 +285,7 @@ begin
     Result := StartAngle - (kTwoPi - Remainder(EndAngle - StartAngle, kTwoPi));
 end;
 
+{ Angles in radians, both already put right. Skia wants degrees and how far it goes. }
 procedure AddEllipse(var Path: TSkPathBuilder; X, Y, RadiusX, RadiusY, StartAngle, EndAngle: Single);
 var
   Oval: TSkRect;
@@ -292,6 +307,7 @@ begin
     Path.ArcTo(Oval, From, Sweep, False);
 end;
 
+{ context.arc(): part of a circle, with a line to its start. }
 procedure Arc(C: TCall);
 var
   P: TCanvasPath;
@@ -307,6 +323,7 @@ begin
   end;
   if not P.IsTransformInvertible then
     Exit;
+  { Only a point is left of it. }
   if (S[2] = 0) or (S[3] = S[4]) then
   begin
     P.LineTo(S[0] + S[2] * Cos(S[3]), S[1] + S[2] * Sin(S[3]));
@@ -316,7 +333,8 @@ begin
   AddEllipse(P.Path, S[0], S[1], S[2], S[2], S[3], AdjustEndAngle(S[3], S[4], C.Flag(5)));
 end;
 
-{ one that is so thin that lines are all there is of it }
+{ One that is so thin that lines are all there is of it. It goes to each quarter on the way, as there it is farthest
+  out. }
 procedure DegenerateEllipse(P: TCanvasPath; X, Y, RadiusX, RadiusY, Rotation, StartAngle, EndAngle: Single;
   Anticlockwise: Boolean);
 
@@ -354,6 +372,7 @@ begin
   LineToAngle(EndAngle);
 end;
 
+{ context.ellipse(): as an arc, but with two radii and turned. }
 procedure Ellipse(C: TCall);
 var
   P: TCanvasPath;
@@ -382,6 +401,7 @@ begin
     AddEllipse(P.Path, S[0], S[1], S[2], S[3], S[5], Last);
     Exit;
   end;
+  { A turned one is added while the path is turned the other way, and then all is turned back. }
   M := TAffineTransform.Translation(S[0], S[1]);
   M.Rotate(S[4] * 180 / Pi);
   P.Path.Transform(M.Inverse.ToSkMatrix);
@@ -389,6 +409,7 @@ begin
   P.Path.Transform(M.ToSkMatrix);
 end;
 
+{ One without any size is only a point. }
 procedure Rect(C: TCall);
 var
   P: TCanvasPath;
@@ -403,6 +424,7 @@ begin
     P.Path.AddRect(TSkRect.MakeLTRB(S[0], S[1], S[0] + S[2], S[1] + S[3]));
 end;
 
+{ context.roundRect(): with one to four radii, in the order that CSS has for border-radius. }
 procedure RoundRect(C: TCall);
 type
   TCorner = (kTopLeft, kTopRight, kBottomLeft, kBottomRight);
@@ -421,6 +443,7 @@ var
   Skia: TSkRadii;
 
   { False if there is nothing to draw }
+  { A number, or an object with x and y. False if there is nothing to draw, or after an error. }
   function TakeRadius(const V: TIdlValue; out Radius: TSkPoint): Boolean;
   begin
     Radius := Default(TSkPoint);
@@ -444,6 +467,7 @@ var
     Result := Result and not C.HasThrown;
   end;
 
+  { For a rectangle that is drawn from the right or from below. }
   procedure Swap(A, B: TCorner);
   var
     Q: TSkPoint;
@@ -455,6 +479,7 @@ var
 
 begin
   P := PathOf(C);
+  { One radius or a list. }
   Radii := C.Args[4];
   Count := 1;
   if Radii.Kind = TIdlKind.kSequence then
@@ -474,6 +499,7 @@ begin
   end
   else if not TakeRadius(Radii^, R[0]) then
     Exit;
+  { Without an area there are no corners. }
   if (S[2] = 0) or (S[3] = 0) then
   begin
     P.Path.AddRect(TSkRect.MakeLTRB(S[0], S[1], S[0] + S[2], S[1] + S[3]));
@@ -481,6 +507,8 @@ begin
   end;
   for Corner := Low(TCorner) to High(TCorner) do
     Corners[Corner] := R[kWhich[Count, Corner]];
+  { Negative sizes: the corners change places, and the path goes round the other way, which matters for the winding
+    rule. }
   Clockwise := True;
   if S[2] < 0 then
   begin
@@ -506,9 +534,11 @@ begin
     P.Path.AddRRect(TSkRRect.MakeRectRadii(TSkRect.MakeXYWH(S[0], S[1], S[2], S[3]), Skia), kSkPathCW, 0)
   else
     P.Path.AddRRect(TSkRRect.MakeRectRadii(TSkRect.MakeXYWH(S[0], S[1], S[2], S[3]), Skia), kSkPathCCW, 1);
+  { What is drawn next begins at this corner. }
   P.Path.MoveTo(S[0], S[1]);
 end;
 
+{ new Path2D(): empty, a copy of another path, or a path as SVG writes it. }
 procedure NewPath2D(C: TCall);
 var
   P: TPath2D;
@@ -526,6 +556,7 @@ begin
   C.Return(P);
 end;
 
+{ path.addPath(other, matrix) }
 procedure AddPath(C: TCall);
 var
   M: TDOMMatrix;

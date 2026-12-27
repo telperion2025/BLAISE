@@ -19,7 +19,7 @@ uses
   blink.css_style_sheet;
 
 type
-  { tells an element whether it has got its style sheet }
+  { Loading a style sheet always ends in an event, load or error, that comes in a task. }
   TSheetTask = class(TTask)
   public
     Element: TElement;
@@ -31,6 +31,7 @@ type
     procedure Run; override;
   end;
 
+  { Its text is the style sheet. Each change of the text makes a new one. }
   THTMLStyleElement = class(THTMLElement)
   protected
     procedure DidInsertSubtree; override;
@@ -39,6 +40,7 @@ type
     procedure AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean); override;
   end;
 
+  { Does the same, but has another ancestor. }
   TSVGStyleElement = class(TSVGElement)
   protected
     procedure DidInsertSubtree; override;
@@ -47,6 +49,7 @@ type
     procedure AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean); override;
   end;
 
+  { link, which brings a style sheet from elsewhere or says what will be needed soon. }
   THTMLLinkElement = class(THTMLElement)
   private
     { one that a script puts in or changes loads a little later }
@@ -74,7 +77,8 @@ uses
 
 { --- reading --- }
 
-{ loads what the style sheet imports. False if one of them cannot be had }
+{ Loads what the style sheet imports. False if one of them cannot be had. Above are the addresses of those that it is in
+  itself, so that a circle comes to an end. }
 function LoadImports(Sheet: TStyleSheetContents; Document: TDocument; const Above: TNameArray): Boolean;
 var
   I: SizeInt;
@@ -104,17 +108,19 @@ begin
       Result := False;
       Continue;
     end;
+    { Its encoding is that of the one that imports it, if nothing else says so. }
     Import.StyleSheet := TStyleSheetContents.Create(NewSheetContext(Document, Answer.Url));
     Text := Answer.Text(TResourceContentType.kCSS, Sheet.Context.Charset, Charset);
     Import.StyleSheet.Context.Charset := Charset;
     ParseStyleSheet(Text, Import.StyleSheet);
+    { This one may import others. }
     Below := Copy(Above);
     Insert(UrlText(Url), Below, 0);
     if not LoadImports(Import.StyleSheet, Document, Below) then Result := False;
   end;
 end;
 
-{ nil for all }
+{ Only for windows that fit these media queries. nil is for all. }
 procedure SetMedia(Sheet: TCSSStyleSheet; const Text: UnicodeString);
 begin
   if Text = '' then Sheet.MediaQueries := nil
@@ -132,15 +138,18 @@ end;
 
 procedure MakeSheet(Element: TElement); forward;
 
+{ Tells the element how it went, after the first step if there is one. }
 procedure TSheetTask.Run;
 var
   Before: Double;
 begin
+  { Only now does the element look at what it has, by which time a script may have set all its attributes. }
   if IsFirst and Element.IsConnected then
     if Element is THTMLLinkElement then
     begin
       Before := SumOfDelays;
       THTMLLinkElement(Element).Load(Self);
+      { It takes a while to come: the event waits until then. }
       if SumOfDelays > Before then
       begin
         IsFirst := False;
@@ -155,11 +164,12 @@ begin
       if Window <> nil then Window.RemoveBlocker;
       Exit;
     end;
+  { The window may say now that it has loaded. }
   if IsFailed then Element.Fire('error') else Element.Fire('load');
   if Window <> nil then Window.RemoveBlocker;
 end;
 
-{ Delay: until it has arrived }
+{ Delay: until it has arrived. The window waits for it. }
 procedure PostSheetTask(Task: TSheetTask; Delay: Double = 0);
 begin
   Task.Window := WindowOf(Task.Element);
@@ -187,6 +197,8 @@ const
   { of a window: it is to be laid out in its next frame, so that what it shows is fetched }
   kPicturesWanted = 'pictures wanted';
 
+{ Pictures that a style names are only fetched when the page is laid out. If nobody asks for a layout, they would never
+  come, so one is made in the next frame. }
 procedure WantPictures(Node: TNode);
 var
   W: TDOMWindow;
@@ -198,6 +210,7 @@ begin
   RequestFrame(W);
 end;
 
+{ After a frame of the window. Nothing to do unless somebody has asked for it. }
 procedure LoadPictures(Window: TDOMWindow);
 begin
   if Assigned(PreviousAfterFrame) then
@@ -216,6 +229,7 @@ begin
     PostMethod(Self, LoadPicture);
 end;
 
+{ An address that begins with # is an element of the same page. }
 procedure TSVGPictureElement.LoadPicture;
 var
   Address: UnicodeString;
@@ -234,6 +248,7 @@ begin
   Ask;
 end;
 
+{ href with or without the namespace of xlink. }
 procedure TSVGPictureElement.AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString;
   IsNull: Boolean);
 begin
@@ -244,7 +259,7 @@ end;
 
 { --- style --- }
 
-{ out of the text in the element }
+{ Makes the style sheet out of the text in the element. }
 procedure MakeSheet(Element: TElement);
 var
   Before: Double;
@@ -254,28 +269,34 @@ var
   Kind: UnicodeString;
   Task: TSheetTask;
 begin
+  { The old one goes in any case. }
   SetSheetOf(Element, nil);
   if not Element.IsConnected then Exit;
   Kind := ToAsciiLowerString(UnicodeString(Element.GetAttribute(TQualifiedName(kTypeAttr))));
+  { Other languages are not known. }
   if (Kind <> '') and (Kind <> 'text/css') then Exit;
   if WindowOf(Element) = nil then Exit;
   Url := BaseUrl(Element.GetDocument);
   Contents := TStyleSheetContents.Create(NewSheetContext(Element.GetDocument, Url));
   ParseStyleSheet(Element.OwnText, Contents);
+  { It may name pictures. }
   if Pos(UnicodeString('url('), Element.OwnText) > 0 then
     WantPictures(Element);
   Sheet := TCSSStyleSheet.Create(Contents, Element);
   SetMedia(Sheet, UnicodeString(Element.GetAttribute(TQualifiedName(kMediaAttr))));
+  { Titles let one choose among style sheets, but only those of the page itself. }
   if not Element.IsInShadowTree then
     Sheet.Title := UnicodeString(Element.GetAttribute(TQualifiedName(kTitleAttr)));
   Task := TSheetTask.Create;
   Task.Element := Element;
+  { What it imports is loaded before it counts. }
   Before := SumOfDelays;
   Task.IsFailed := not LoadImports(Contents, Element.GetDocument, [UrlText(Url)]);
   SetSheetOf(Element, Sheet);
   PostSheetTask(Task, SumOfDelays - Before);
 end;
 
+{ One made by a script has its text already. The parser puts the element in first and the text into it after that. }
 procedure StyleInserted(Element: TElement);
 var
   Task: TSheetTask;
@@ -294,6 +315,7 @@ begin
   PostSheetTask(Task);
 end;
 
+{ media and title change the style sheet that there is; another type needs a new one. }
 procedure StyleAttributeChanged(Element: TElement; const Name: TQualifiedName; const Value: UnicodeString);
 begin
   if Name = kMediaAttr then
@@ -315,12 +337,14 @@ begin
   else if (Name = kTypeAttr) and Element.IsConnected and (JustParsed <> Element) then MakeSheet(Element);
 end;
 
+{ Four events in the life of the element, all of which come down to MakeSheet. }
 procedure THTMLStyleElement.DidInsertSubtree;
 begin
   inherited DidInsertSubtree;
   StyleInserted(Self);
 end;
 
+{ Out of the page, its rules do not count any more. }
 procedure THTMLStyleElement.RemovedFrom(InsertionPoint: TContainerNode);
 begin
   inherited RemovedFrom(InsertionPoint);
@@ -339,6 +363,7 @@ begin
   StyleAttributeChanged(Self, Name, UnicodeString(Value));
 end;
 
+{ The same four for the element of SVG. }
 procedure TSVGStyleElement.DidInsertSubtree;
 begin
   inherited DidInsertSubtree;
@@ -366,8 +391,10 @@ end;
 { --- link --- }
 
 type
+  { What there is to be done for a link. Most of them, such as rel=icon, are kNone. }
   TLinkKind = (kNone, kStyleSheet, kPreload, kModulePreload, kPrefetch);
 
+{ Is this one of the words in rel? }
 function HasWord(Element: TElement; const Wanted: UnicodeString): Boolean;
 var
   Text: UnicodeString;
@@ -376,6 +403,7 @@ begin
   Result := Pos(' ' + Wanted + ' ', ' ' + ToAsciiLowerString(SimplifyWhiteSpace(Text)) + ' ') > 0;
 end;
 
+{ Looks at all the attributes that matter. rel may have several words, of which the first one here counts. }
 function KindOfLink(Element: TElement): TLinkKind;
 const
   { what `as` may be }
@@ -391,11 +419,13 @@ begin
   if HasWord(Element, 'stylesheet') then
   begin
     if Element.HasAttribute(TQualifiedName(kDisabledAttr)) then Exit;
+    { The type may have more behind it, such as the encoding. }
     if Pos(';', Text) > 0 then Text := Copy(Text, 1, Pos(';', Text) - 1);
     Text := StripLeadingAndTrailingHTMLSpaces(Text);
     if (Text = '') or (Text = 'text/css') then Exit(TLinkKind.kStyleSheet);
     Exit;
   end;
+  { What is needed later: these are only loaded. }
   if HasWord(Element, 'modulepreload') then Exit(TLinkKind.kModulePreload);
   if HasWord(Element, 'prefetch') then Exit(TLinkKind.kPrefetch);
   if HasWord(Element, 'preload') then
@@ -412,7 +442,8 @@ begin
   Visitor.Trace(FTask);
 end;
 
-{ something about it has changed }
+{ Something about it has changed, or it went in or out of the page. If it has something to load, a task is posted that
+  does so. }
 procedure THTMLLinkElement.Process;
 var
   Before: Double;
@@ -433,6 +464,7 @@ begin
   Task := TSheetTask.Create;
   Task.Element := Self;
   Before := SumOfDelays;
+  { One that the parser has made has all its attributes, and the page waits for its style. }
   if JustParsed = Self then Load(Task)
   else
   begin
@@ -442,6 +474,7 @@ begin
   PostSheetTask(Task, SumOfDelays - Before);
 end;
 
+{ Gets what the address leads to, and makes a style sheet of it if it is one. }
 procedure THTMLLinkElement.Load(Task: TSheetTask);
 var
   Url: TGURL;
@@ -456,14 +489,17 @@ begin
   FTask := nil;
   Kind := KindOfLink(Self);
   Url := CompleteUrl(GetDocument, StripLeadingAndTrailingHTMLSpaces(GetAttribute(TQualifiedName(kHrefAttr)).Text));
+  { An answer such as 404 counts as an error, but not for prefetch, where nobody looks at it. }
   Task.IsFailed := not Url.IsValid or not Fetch(RequestOf(Self, Url), Answer) or (Answer.Status >= 400) and not
     (Kind = TLinkKind.kPrefetch);
   if Kind <> TLinkKind.kStyleSheet then Exit;
   SetSheetOf(Self, nil);
+  { The server has to say that it is CSS. Only old pages may be careless about that, with their own files. }
   if not Task.IsFailed and (Answer.MimeType <> 'text/css') and not (GetDocument.InQuirksMode and
     (OriginText(Answer.Url) = WindowOf(Self).Origin)) then
     Task.IsFailed := True;
   if Task.IsFailed then Exit;
+  { From another origin its rules work, but scripts cannot read them, unless both sides have agreed on that. }
   IsElsewhere := (OriginText(Answer.Url) <> WindowOf(Self).Origin) and not Url.SchemeIs('data') and
     not Url.SchemeIs('blob');
   if IsElsewhere and HasAttribute(TQualifiedName(kCrossoriginAttr)) then
@@ -476,6 +512,7 @@ begin
     end;
     IsElsewhere := False;
   end;
+  { Now it is read. }
   Contents := TStyleSheetContents.Create(NewSheetContext(GetDocument, Answer.Url));
   Charset := UTF8Encode(UnicodeString(GetAttribute(TQualifiedName(kCharsetAttr))));
   if Charset = '' then Charset := UTF8Encode(GetDocument.CharacterSet);
@@ -487,6 +524,7 @@ begin
   Sheet := TCSSStyleSheet.Create(Contents, Self);
   Sheet.Href := UrlText(Url);
   Sheet.IsClosed := IsElsewhere;
+  { One of several to choose from, which is not used unless somebody asks for it. }
   Sheet.IsAlternate := HasWord(Self, 'alternate') and not IsEnabledByScript;
   SetMedia(Sheet, UnicodeString(GetAttribute(TQualifiedName(kMediaAttr))));
   if not IsInShadowTree then Sheet.Title := UnicodeString(GetAttribute(TQualifiedName(kTitleAttr)));
@@ -506,6 +544,7 @@ begin
   if not IsConnected then Process;
 end;
 
+{ Most of them load it anew; media and title only change what there is. }
 procedure THTMLLinkElement.AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean);
 begin
   inherited AttributeChanged(Name, Value, IsNull);
@@ -524,7 +563,7 @@ end;
 
 { --- instructions in XML --- }
 
-{ those of XML: numbers and the five names }
+{ Of the references in XML only numbers and these five names are known in an instruction. }
 function WithoutReferences(const S: UnicodeString): UnicodeString;
 const
   kNames: array[0..4] of UnicodeString = ('amp', 'lt', 'gt', 'quot', 'apos');
@@ -539,6 +578,7 @@ begin
   while At <= Length(S) do
   begin
     Finish := Pos(UnicodeString(';'), S, At);
+    { All other characters stay. }
     if (S[At] <> '&') or (Finish = 0) then
     begin
       Result := Result + S[At];
@@ -559,6 +599,7 @@ begin
           Code := Ord(kMeant[I]);
     end;
     if (Code < 0) or (Code > $10FFFF) then
+      { What is no reference stays as it was written. }
       Result := Result + '&' + Name + ';'
     else if Code < $10000 then
       Result := Result + WideChar(Code)
@@ -567,7 +608,7 @@ begin
   end;
 end;
 
-{ of what is written in it as in a tag }
+{ Of what is written in it as in a tag: the value for a name, or '' if there is none. }
 function PartOfInstruction(const Data, Name: UnicodeString): UnicodeString;
 var
   At, Finish: SizeInt;
@@ -590,6 +631,8 @@ begin
   until False;
 end;
 
+{ In XML, an instruction xml-stylesheet at the start does what link does. It is called when one comes into a page or
+  goes. }
 procedure InstructionMoves(Node: TProcessingInstruction; IsThere: Boolean);
 var
   Data, Kind: UnicodeString;
@@ -624,6 +667,7 @@ end;
 
 { --- for scripts --- }
 
+{ element.sheet }
 procedure GetSheet(C: TCall);
 begin
   C.Return(SheetOf(TNode(C.This)));
@@ -634,6 +678,7 @@ begin
   C.ReturnFlag((SheetOf(TNode(C.This)) <> nil) and SheetOf(TNode(C.This)).IsDisabled);
 end;
 
+{ style.disabled is a property of the style sheet and has no attribute. }
 procedure SetStyleDisabled(C: TCall);
 begin
   if SheetOf(TNode(C.This)) = nil then Exit;
@@ -646,6 +691,7 @@ begin
   C.ReturnFlag(TElement(C.This).HasAttribute(TQualifiedName(kDisabledAttr)));
 end;
 
+{ link.disabled does have one. Saying false also turns on one of several that is not used by itself. }
 procedure SetLinkDisabled(C: TCall);
 begin
   THTMLLinkElement(C.This).IsEnabledByScript := not C.Flag(0);

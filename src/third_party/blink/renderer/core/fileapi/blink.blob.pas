@@ -15,6 +15,7 @@ uses
   blink.heap, blink.script_wrappable, blink.v8_binding, blink.event, v8.objects;
 
 type
+  { Data with a type, which never change. }
   TBlob = class(TScriptWrappable)
   public
     Data: RawByteString;
@@ -24,6 +25,7 @@ type
     function IsFile: Boolean; virtual;
   end;
 
+  { A blob with a name. }
   TFile = class(TBlob)
   public
     Name, RelativePath: UnicodeString;
@@ -34,6 +36,7 @@ type
     function IsFile: Boolean; override;
   end;
 
+  { What an input of the type file has. }
   TFileList = class(TScriptWrappable)
   public
     Files: array of TFile;
@@ -42,6 +45,7 @@ type
     function IdlInterface: LongInt; override;
   end;
 
+  { Reads a blob and tells how far it is with events. This is the old way; the new one are the methods of Blob itself. }
   TFileReader = class(TEventTarget)
   private
     FRealm: TRealm;
@@ -72,11 +76,13 @@ uses
   base.base64, base.strings.string_view, base.time.time, url.gurl, blink.event_loop, blink.fetcher, blink.idl,
   blink.local_frame, blink.text_resource_decoder, blink.structured_clone, v8.promise, v8.roots;
 
+{ In whole milliseconds. }
 function CurrentTimeMs: Double;
 begin
   Result := (TTime.Now - TTime.UnixEpoch).InMilliseconds;
 end;
 
+{ What a script gives as a type. One with characters that cannot be in it is as good as none. }
 function BlobType(const S: UnicodeString): UnicodeString;
 var
   I: LongInt;
@@ -109,6 +115,7 @@ end;
 
 { --- TFile --- }
 
+{ RelativePath is only set if somebody has chosen a whole directory. }
 constructor TFile.Create(const AData: RawByteString; const AName, AMimeType: UnicodeString; ALastModified: Double);
 begin
   inherited Create(AData, AMimeType);
@@ -150,7 +157,7 @@ end;
 
 { --- handlers --- }
 
-{ of the parts that a script gives }
+{ Of the parts that a script gives: blobs, buffers and texts, one behind the other. Texts are in UTF-8. }
 function JoinParts(A: PIdlValue; IsNative: Boolean): RawByteString;
 var
   I, J, N: LongInt;
@@ -186,11 +193,13 @@ begin
         SetLength(T, N);
       end;
       S := UTF8Encode(T);
+      { They are only bytes from here on: no conversion may happen when they are put together. }
       SetCodePage(S, CP_NONE, False);
       Result := Result + S;
     end;
 end;
 
+{ new Blob(parts, options) }
 procedure NewBlob(C: TCall);
 var
   Data: RawByteString;
@@ -201,6 +210,7 @@ begin
   C.Return(TBlob.Create(Data, BlobType(C.Args[1].FieldText('type'))));
 end;
 
+{ new File(parts, name, options) }
 procedure NewFile(C: TCall);
 var
   Time: Double;
@@ -219,11 +229,13 @@ procedure FileName(C: TCall); begin C.ReturnText(TFile(C.This).Name); end;
 procedure FilePath(C: TCall); begin C.ReturnText(TFile(C.This).RelativePath); end;
 procedure FileTime(C: TCall); begin C.ReturnNumber(TFile(C.This).LastModified); end;
 
+{ blob.slice(): a part of it as a new blob. Negative numbers count from the end. }
 procedure SliceBlob(C: TCall);
 var
   Size, Start, Stop: Int64;
   S: UnicodeString;
 
+  { An argument as a place within the data. }
   function Place(Index: LongInt; Fallback: Int64): Int64;
   begin
     if not C.Has(Index) then
@@ -249,6 +261,7 @@ begin
   C.Return(TBlob.Create(Copy(TBlob(C.This).Data, Start + 1, Stop - Start), S));
 end;
 
+{ A mark at the start of the data counts for more than Encoding. }
 function DecodedText(const Data: RawByteString; const Encoding: RawByteString = 'UTF-8'): UnicodeString;
 var
   A: TFetched;
@@ -258,6 +271,7 @@ begin
   Result := A.Text(TResourceContentType.kPlainText, Encoding);
 end;
 
+{ All is there already, so the promise is fulfilled from the start. }
 procedure Promised(C: TCall; Value: TTagged);
 var
   P: TTagged;
@@ -267,12 +281,14 @@ begin
   C.ReturnValue(P);
 end;
 
+{ blob.text(), arrayBuffer() and bytes() }
 procedure BlobText(C: TCall); begin Promised(C, NewText(UTF8Decode(TBlob(C.This).Data))); end;
 procedure BlobBuffer(C: TCall); begin Promised(C, NewBuffer(TBlob(C.This).Data)); end;
 procedure BlobBytes(C: TCall); begin Promised(C, NewBytes(TBlob(C.This).Data)); end;
 
 { --- lists of files --- }
 
+{ fileList.length }
 function ListLength(Obj: TScriptWrappable): LongWord;
 begin
   Result := Length(TFileList(Obj).Files);
@@ -308,6 +324,7 @@ begin
   Result := FRealm;
 end;
 
+{ The event has how many bytes have come, and how many there will be if that is known. }
 procedure FireProgress(Target: TEventTarget; const EventType: UnicodeString; Loaded, Total: Int64; IsKnown: Boolean);
 var
   E: TEvent;
@@ -321,6 +338,7 @@ begin
 end;
 
 type
+  { Reading goes in three steps, each in a task of its own: the start, the progress, and the end with the result. }
   TReadTask = class(TTask)
   public
     Reader: TFileReader;
@@ -340,6 +358,7 @@ begin
   Visitor.Trace(Blob);
 end;
 
+{ If the reader has been stopped or started anew since, this one does not count any more. }
 procedure TReadTask.Run;
 var
   Next: TReadTask;
@@ -359,6 +378,7 @@ begin
   Size := Length(Blob.Data);
   if Step < 2 then
   begin
+    { Posted before the event is sent, as the event may lead to anything. }
     Next := TReadTask.Create;
     Next.Reader := Reader;
     Next.Blob := Blob;
@@ -373,6 +393,7 @@ begin
       FireProgress(Reader, 'progress', Size, Size);
     Exit;
   end;
+  { The last step: the result is made as the method that was called wants it. }
   Data := Blob.Data;
   if Code = FileReader_readAsArrayBuffer then
     RunInRealm(Reader.FRealm, MakeBuffer)
@@ -389,12 +410,14 @@ begin
     end
     else
     begin
+      { readAsBinaryString: a character for each byte. }
       SetLength(S, Length(Data));
       for I := 1 to Length(Data) do
         S[I] := WideChar(Ord(Data[I]));
     end;
     Reader.Answer := NewText(S);
   end;
+  { Done. What hears load may start to read something else, and then there is no loadend for this one. }
   Reader.State := 2;
   Reader.FIsLoading := False;
   FireProgress(Reader, 'load', Size, Size);
@@ -412,6 +435,7 @@ begin
   C.Return(R);
 end;
 
+{ The four methods readAs... are all this one. The code of the member says which. }
 procedure StartReading(C: TCall);
 var
   R: TFileReader;
@@ -438,6 +462,7 @@ begin
   PostTask(T);
 end;
 
+{ reader.abort() }
 procedure AbortReading(C: TCall);
 var
   R: TFileReader;
@@ -462,6 +487,7 @@ procedure ReaderError(C: TCall); begin C.Return(TFileReader(C.This).Error); end;
 { --- addresses of blobs --- }
 
 type
+  { All addresses that URL.createObjectURL has made. They keep the blobs alive until they are taken back. }
   TBlobUrls = class(TGarbageCollected)
   public
     Urls: array of RawByteString;
@@ -486,6 +512,7 @@ begin
   end;
 end;
 
+{ The number of an address in the list, or -1. }
 function FindUrl(const Url: RawByteString): LongInt;
 var
   I: LongInt;
@@ -497,6 +524,7 @@ begin
   Result := -1;
 end;
 
+{ URL.createObjectURL(): an address that nobody else has. It says which origin made it. }
 procedure MakeUrl(C: TCall);
 const
   kDigits: RawByteString = '0123456789abcdef';
@@ -518,6 +546,7 @@ begin
   S := '';
   for I := 0 to 7 do
     S := kDigits[(LongWord(UrlCount) shr (4 * I)) and 15 + 1] + S;
+  { It looks like the UUID that other browsers use, but only counts up. }
   S := 'blob:' + RawByteString(W.Origin) + '/' + S + '-0000-4000-8000-0b1a15e00000';
   N := Length(BlobUrls.Obj.Urls);
   SetLength(BlobUrls.Obj.Urls, N + 1);
@@ -529,6 +558,7 @@ begin
   C.ReturnText(UnicodeString(S));
 end;
 
+{ URL.revokeObjectURL(): an address that is not known is no error. }
 procedure RevokeUrl(C: TCall);
 var
   I: LongInt;
@@ -541,6 +571,7 @@ begin
   Delete(BlobUrls.Obj.Windows, I, 1);
 end;
 
+{ What the fetcher asks for a blob: address. The part behind the # does not matter. }
 function FetchBlob(const Url: TGURL; out Answer: TFetched): Boolean;
 var
   I: LongInt;
@@ -561,7 +592,7 @@ begin
   Result := True;
 end;
 
-{ of structured clones }
+{ Of structured clones: a new object with the same data. Data are never changed, so they are shared. }
 function CloneFile(Obj: TScriptWrappable): TScriptWrappable;
 var
   I: LongInt;

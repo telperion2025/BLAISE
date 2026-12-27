@@ -12,15 +12,19 @@ uses
   url.gurl, blink.heap, blink.script_wrappable;
 
 type
+  { The parts that URL, links and location have as properties. The names are those of the properties. }
   TUrlPart = (kProtocol, kUsername, kPassword, kHost, kHostname, kPort, kPathname, kSearch, kHash, kOrigin);
 
   TNameValue = record
     Name, Value: UnicodeString;
   end;
+  { A list in its order: the same name may be there many times. }
   TNameValues = array of TNameValue;
 
+  { The object URL. The address itself is always kept whole and right. }
   TDOMURL = class;
 
+  { Can be made alone or belong to a URL. If it belongs to one, each change is written into that. }
   TURLSearchParams = class(TScriptWrappable)
   private
     procedure Changed;
@@ -40,12 +44,14 @@ type
     function IdlInterface: LongInt; override;
   end;
 
+{ What the property of this part says. }
 function UrlPartText(const Url: TGURL; Part: TUrlPart): UnicodeString;
 { False if it is not changed }
 function SetUrlPart(const Url: TGURL; Part: TUrlPart; const Text: UnicodeString; out Changed: TGURL): Boolean;
 { application/x-www-form-urlencoded }
 function ParseForm(const Text: UnicodeString): TNameValues;
 function FormText(const Items: TNameValues; const Charset: string = 'UTF-8'): RawByteString;
+{ Bytes with percent signs, as forms write them. }
 function EncodeFormPart(const S: RawByteString): RawByteString;
 procedure RegisterUrls;
 
@@ -54,11 +60,13 @@ implementation
 uses
   url.url_canon, url.origin, blink.text_encoding, base.strings.string_view, v8.objects, blink.idl, blink.v8_binding;
 
+{ The library for addresses works with bytes in UTF-8, scripts with UTF-16. }
 function Wide(const S: RawByteString): UnicodeString; inline;
 begin
   Result := UTF8Decode(S);
 end;
 
+{ An address that is wrong, as a link may have it, has only a protocol, and that is a colon. }
 function UrlPartText(const Url: TGURL; Part: TUrlPart): UnicodeString;
 begin
   Result := '';
@@ -73,6 +81,7 @@ begin
     TUrlPart.kUsername: Result := Wide(Url.Username);
     TUrlPart.kPassword: Result := Wide(Url.Password);
     TUrlPart.kHost:
+      { The usual port of a scheme is never written. }
       if Url.HasPort then
         Result := Wide(Url.Host + ':' + Url.Port)
       else
@@ -80,6 +89,7 @@ begin
     TUrlPart.kHostname: Result := Wide(Url.Host);
     TUrlPart.kPort: Result := Wide(Url.Port);
     TUrlPart.kPathname: Result := Wide(Url.Path);
+    { A question mark with nothing behind it is not shown. }
     TUrlPart.kSearch:
       if Url.Query <> '' then
         Result := '?' + Wide(Url.Query);
@@ -90,12 +100,15 @@ begin
   end;
 end;
 
+{ The schemes that the standard calls special: they always have a host, and a backslash counts as a slash. }
 function IsSpecial(const Scheme: UnicodeString): Boolean;
 begin
   Result := (Scheme = 'http') or (Scheme = 'https') or (Scheme = 'ws') or (Scheme = 'wss') or (Scheme = 'ftp') or
     (Scheme = 'file');
 end;
 
+{ What a script writes into one of the properties. False if it is not changed: the setters never throw. Each part has
+  its own rules about where the text ends and when it is not taken. }
 function SetUrlPart(const Url: TGURL; Part: TUrlPart; const Text: UnicodeString; out Changed: TGURL): Boolean;
 var
   S, Port: UnicodeString;
@@ -109,6 +122,7 @@ begin
   if not Url.IsValid then
     Exit;
   S := '';
+  { Tabs and line ends are taken out of any address. }
   for Ch in Text do
     if not (Ch in [#9, #10, #13]) then
       S := S + Ch;
@@ -116,6 +130,7 @@ begin
   case Part of
     TUrlPart.kProtocol:
       begin
+        { Whatever follows a colon does not matter. }
         I := Pos(':', S);
         if I > 0 then
           SetLength(S, I - 1);
@@ -125,6 +140,7 @@ begin
         for Ch in S do
           if not (Ch in ['a'..'z', '0'..'9', '+', '-', '.']) then
             Exit;
+        { From a special scheme to another kind and back is not possible, as the rest would have no sense then. }
         if (IsSpecial(S) <> IsStandard) or ((S = 'file') and (Url.HasUsername or Url.HasPassword or Url.HasPort)) or
           (Url.SchemeIsFile and not Url.HasHost) then
         begin
@@ -136,6 +152,7 @@ begin
       end;
     TUrlPart.kUsername, TUrlPart.kPassword:
       begin
+        { An address without a host has nobody who could sign in. }
         if not Url.HasHost or Url.SchemeIsFile then
           Exit;
         if Part = TUrlPart.kUsername then
@@ -145,6 +162,7 @@ begin
       end;
     TUrlPart.kHost, TUrlPart.kHostname:
       begin
+        { One such as mailto: or data: has only a text and no host. }
         if not Url.IsStandard and not Url.HasHost and (Copy(Url.Path, 1, 1) <> '/') then
           Exit;
         { up to where the host ends }
@@ -164,6 +182,7 @@ begin
           end
           else if (S[I] = ':') and (Depth = 0) then
           begin
+            { hostname cannot have a port, and no host can be empty before one. }
             if (Part = TUrlPart.kHostname) or (I = 1) then
               Exit;
             Port := Copy(S, I + 1, MaxInt);
@@ -172,17 +191,20 @@ begin
             Break;
           end;
         end;
+        { An empty host is only for files and for schemes that nobody knows, and only if nothing else depends on it. }
         if S = '' then
           if IsStandard and not Url.SchemeIsFile or HasPort or Url.HasPort or Url.HasUsername or Url.HasPassword then
             Exit;
         Repl.SetHostStr(SV(S));
         I := 1;
+        { Of the port only the digits at the start count. }
         while (I <= Length(Port)) and (Port[I] in ['0'..'9']) do
           Inc(I);
         SetLength(Port, I - 1);
         if (Port <> '') and (Length(Port) < 6) and not Url.SchemeIsFile then
           Repl.SetPortStr(SV(Port));
       end;
+    { Empty means the usual one. }
     TUrlPart.kPort:
       begin
         if not Url.HasHost or Url.SchemeIsFile then
@@ -200,6 +222,7 @@ begin
           Repl.SetPortStr(SV(S));
         end;
       end;
+    { Not of an address that has only a text. A slash is put before it if there is none. }
     TUrlPart.kPathname:
       begin
         if not Url.IsStandard and (Copy(Url.Path, 1, 1) <> '/') and not (Url.HasHost and (Url.Path = '')) then
@@ -209,6 +232,7 @@ begin
             S := '/' + S;
         Repl.SetPathStr(SV(S));
       end;
+    { With or without the question mark. Nothing at all takes this part away. }
     TUrlPart.kSearch:
       begin
         if Copy(S, 1, 1) = '?' then
@@ -218,6 +242,7 @@ begin
         else
           Repl.SetQueryStr(SV(S));
       end;
+    { The same with its own sign. }
     TUrlPart.kHash:
       begin
         if Copy(S, 1, 1) = '#' then
@@ -230,6 +255,7 @@ begin
   else
     Exit;
   end;
+  { The whole address is read again with the new part. If it is wrong then, the old one stays. }
   Changed := Url.ReplaceComponents(Repl);
   Result := Changed.IsValid;
   if not Result then
@@ -238,6 +264,7 @@ end;
 
 { --- lists of names and values --- }
 
+{ A plus is a space, and %41 is a byte. A percent sign without two digits is only that. }
 function DecodeFormPart(const S: RawByteString): UnicodeString;
 var
   T: RawByteString;
@@ -263,6 +290,7 @@ begin
   Result := UTF8Decode(T);
 end;
 
+{ Splits at & and at the first = of each part. Parts that are empty are left out. }
 function ParseForm(const Text: UnicodeString): TNameValues;
 var
   S, Part: RawByteString;
@@ -299,6 +327,7 @@ begin
   SetLength(Result, N);
 end;
 
+{ Only these characters stay as they are; it is not the same set as in other parts of an address. }
 function EncodeFormPart(const S: RawByteString): RawByteString;
 const
   kHex: array[0..15] of AnsiChar = '0123456789ABCDEF';
@@ -315,6 +344,7 @@ begin
       Result := Result + '%' + kHex[Ord(Ch) shr 4] + kHex[Ord(Ch) and 15];
 end;
 
+{ Charset is what a form is sent in. Characters that this does not have are written as numbers by the encoding. }
 function FormText(const Items: TNameValues; const Charset: string): RawByteString;
 var
   P: TNameValue;
@@ -341,6 +371,7 @@ begin
   Result := iURLSearchParams;
 end;
 
+{ Writes the list into the address that it belongs to. }
 procedure TURLSearchParams.Changed;
 var
   Url: TGURL;
@@ -362,12 +393,14 @@ begin
   Result := iURL;
 end;
 
+{ The other way round: the address has changed. The object with the list stays the same. }
 procedure ReadParams(U: TDOMURL);
 begin
   if U.Params <> nil then
     U.Params.Items := ParseForm(Wide(U.Url.Query));
 end;
 
+{ Of the arguments url and base. False if one of them is wrong. }
 function MakeUrl(C: TCall; out Url: TGURL): Boolean;
 var
   Base: TGURL;
@@ -387,6 +420,7 @@ begin
   Result := Url.IsValid;
 end;
 
+{ Address and list belong to each other from the start. }
 function NewUrlObject(const Url: TGURL): TDOMURL;
 begin
   Result := TDOMURL.Create;
@@ -396,6 +430,7 @@ begin
   ReadParams(Result);
 end;
 
+{ new URL(url, base) }
 procedure NewUrl(C: TCall);
 var
   Url: TGURL;
@@ -408,6 +443,7 @@ begin
     C.ThrowType('Failed to construct ''URL'': Invalid URL');
 end;
 
+{ URL.canParse() }
 procedure CanParse(C: TCall);
 var
   Url: TGURL;
@@ -415,6 +451,7 @@ begin
   C.ReturnFlag(MakeUrl(C, Url));
 end;
 
+{ URL.parse(): null in place of an error. }
 procedure ParseUrl_(C: TCall);
 var
   Url: TGURL;
@@ -427,6 +464,7 @@ end;
 
 procedure GetHref(C: TCall); begin C.ReturnText(Wide(TDOMURL(C.This).Url.Spec)); end;
 
+{ The only setter that throws. }
 procedure SetHref(C: TCall);
 var
   Url: TGURL;
@@ -441,6 +479,7 @@ begin
   ReadParams(TDOMURL(C.This));
 end;
 
+{ Which part is meant follows from the name of the property. }
 function PartOfMember(C: TCall): TUrlPart;
 const
   kNames: array[TUrlPart] of AnsiString = ('protocol', 'username', 'password', 'host', 'hostname', 'port', 'pathname',
@@ -453,6 +492,7 @@ end;
 
 procedure GetPart(C: TCall); begin C.ReturnText(UrlPartText(TDOMURL(C.This).Url, PartOfMember(C))); end;
 
+{ All setters of parts are this one. }
 procedure SetPart(C: TCall);
 var
   Url: TGURL;
@@ -468,11 +508,13 @@ procedure GetParams(C: TCall); begin C.Return(TDOMURL(C.This).Params); end;
 
 { --- URLSearchParams --- }
 
+{ The list that the script has called. }
 function ParamsOf(C: TCall): TURLSearchParams; inline;
 begin
   Result := TURLSearchParams(C.This);
 end;
 
+{ At the end. }
 procedure AddPair(P: TURLSearchParams; const Name, Value: UnicodeString);
 begin
   SetLength(P.Items, Length(P.Items) + 1);
@@ -480,6 +522,7 @@ begin
   P.Items[High(P.Items)].Value := Value;
 end;
 
+{ new URLSearchParams(): of a list of pairs, of an object, or of a text with or without a question mark. }
 procedure NewParams(C: TCall);
 var
   P: TURLSearchParams;
@@ -503,6 +546,7 @@ begin
           end;
           AddPair(P, A.Items[I].Items[0].Text, A.Items[I].Items[1].Text);
         end;
+      { The bindings give an object as name, value, name, value. }
       TIdlKind.kRecord:
         for I := 0 to High(A.Items) div 2 do
           AddPair(P, A.Items[2 * I].Text, A.Items[2 * I + 1].Text);
@@ -524,6 +568,7 @@ begin
   ParamsOf(C).Changed;
 end;
 
+{ All of this name, or only those that have the value, too. }
 procedure ParamsDelete(C: TCall);
 var
   P: TURLSearchParams;
@@ -536,6 +581,7 @@ begin
   P.Changed;
 end;
 
+{ The first one, or null. }
 procedure ParamsGet(C: TCall);
 var
   P: TNameValue;
@@ -574,6 +620,8 @@ begin
   C.ReturnFlag(False);
 end;
 
+{ The first one of the name gets the value, and the others go. The loop goes backwards, so First is the earliest found.
+  }
 procedure ParamsSet(C: TCall);
 var
   P: TURLSearchParams;
@@ -595,6 +643,7 @@ begin
   P.Changed;
 end;
 
+{ Pairs with the same name stay in their order. }
 procedure ParamsSort(C: TCall);
 var
   P: TURLSearchParams;
@@ -634,6 +683,7 @@ end;
 
 procedure ParamsText(C: TCall); begin C.ReturnText(Wide(FormText(ParamsOf(C).Items))); end;
 
+{ For loops over the list. }
 function ParamsPair(Obj: TScriptWrappable; Index: LongInt; out Key, Value: TTagged): Boolean;
 var
   P: TURLSearchParams;
