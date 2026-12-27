@@ -40,6 +40,7 @@ uses
   blink.character, blink.font_description, blink.font_metrics, blink.simple_font_data, skia.matrix, skia.rect,
   skia.strike;
 
+{ one character may be two units; the place can be that of the second }
 function CodePointAt(const Text: UnicodeString; Index: LongInt): LongInt;
 begin
   { Index counts from 0 }
@@ -51,6 +52,7 @@ begin
     Result := (Ord(Text[Index]) - $D800) shl 10 + Result - $DC00 + $10000;
 end;
 
+{ collects neighbouring glyphs of one font into runs, and runs that are turned alike into blobs }
 function TextBlobsOf(Shape: TShapeResultBase; SkipsCJK: Boolean; const Text: UnicodeString): TTextBlobs;
 var
   Font: TSimpleFontData;
@@ -61,12 +63,14 @@ var
   BaselineOffset: Single;
   Blobs: TTextBlobs;
 
+  { the run is complete and goes into the last blob, or into a new one }
   procedure EndRun;
   var
     Last: LongInt;
   begin
     if Count = 0 then
       Exit;
+    { the lists were made longer than needed }
     SetLength(Run.Glyphs, Count);
     SetLength(Run.Positions, Count);
     Last := High(Blobs);
@@ -81,19 +85,23 @@ var
     Count := 0;
   end;
 
+  { called for each glyph with its place }
   procedure Add(CharacterIndex: LongInt; Glyph: TGlyph; const Offset: TGlyphOffset; TotalAdvance: Single;
     IsHorizontal: Boolean; ARotation: TCanvasRotationInVertical; FontData: TSimpleFontData);
   var
     X, Y: Single;
   begin
+    { the line below the text goes through these, so nobody asks where they are }
     if SkipsCJK and not CanTextDecorationSkipInk(CodePointAt(Text, CharacterIndex)) then
       Exit;
+    { another font or another turn needs a run of its own }
     if (FontData <> Font) or (ARotation <> Rotation) then
     begin
       EndRun;
       Font := FontData;
       Rotation := ARotation;
       BaselineOffset := 0;
+      { upright letters hang from their middle, not from the baseline }
       if IsCanvasRotationInVerticalUpright(Rotation) then
         BaselineOffset := FontData.FontMetrics.FloatAscent - FontData.FontMetrics.FloatAscentTo(kCentralBaseline);
     end;
@@ -101,11 +109,13 @@ var
       Run.Font := FontData.PlatformData.CreateSkFont;
     if Count = System.Length(Run.Glyphs) then
     begin
+      { room for twice as many }
       SetLength(Run.Glyphs, 2 * Count + 16);
       SetLength(Run.Positions, 2 * Count + 16);
     end;
     X := Offset.X;
     Y := Offset.Y;
+    { the widths before it go along the line }
     if IsHorizontal then
       X := TotalAdvance + X
     else
@@ -122,6 +132,7 @@ begin
   Run := Default(TGlyphRun);
   Count := 0;
   BaselineOffset := 0;
+  { from 0, as the place of the text itself is only known when it is drawn }
   Shape.ForEachGlyph(0, Add);
   EndRun;
   Result := Blobs;
@@ -142,6 +153,7 @@ begin
   Result := TSkMatrix.MakeAll(1, 0, 0, kSlant, 1, -kSlant * X, 0, 0, 1);
 end;
 
+{ each blob is drawn with the canvas turned as its letters need it }
 procedure DrawTextBlobs(Context: TPaintRecorder; const Blobs: TTextBlobs; X, Y: Single; const Flags: TPaintFlags);
 var
   I: LongInt;
@@ -155,8 +167,10 @@ begin
       if Blobs[I].Rotation = kObliqueRotation then
         M := SlantAcross(X, Y)
       else
+        { a quarter turn back, around the beginning of the text }
         M := TSkMatrix.SinCos(-1, 0, TSkPoint.Make(X, Y));
       if Blobs[I].Rotation = kRotateCanvasUprightOblique then
+        { the slant is done before the turn }
         M.PreConcat(SlantDown(X, Y));
       Context.Concat(M);
     end;
@@ -175,13 +189,16 @@ begin
   Count := 0;
   for I := 0 to High(Blobs) do
   begin
+    { the line is beside them, not through them }
     if IsCanvasRotationInVerticalUpright(Blobs[I].Rotation) then
       Continue;
     for J := 0 to High(Blobs[I].Runs) do
     begin
       Run := @Blobs[I].Runs[J];
+      { at most one for each glyph }
       SetLength(Result, Count + System.Length(Run.Glyphs));
       for K := 0 to High(Run.Glyphs) do
+        { only letters that reach into the band give one }
         if SkGlyphIntercept(Run.Font, Run.Glyphs[K], Run.Positions[K], Top, Bottom, Result[Count].Start,
           Result[Count].End_) then
           Inc(Count);

@@ -232,6 +232,7 @@ const
   { of sizes that are told apart }
   kPrecisionMultiplier = 100;
 
+{ whether some letters stand upright in it, though the line goes down }
 function IsVerticalAnyUpright(Orientation: TFontOrientation): Boolean;
 begin
   Result := Orientation in [kFontVerticalMixed, kFontVerticalUpright];
@@ -242,6 +243,7 @@ begin
   Result := Orientation <> kFontHorizontal;
 end;
 
+{ brackets next to each other lose the room between them }
 function ShouldTrimAdjacent(Trim: TTextSpacingTrim): Boolean;
 begin
   Result := Trim <> kSpaceAll;
@@ -252,16 +254,19 @@ begin
   Result := Trim = kTrimStart;
 end;
 
+{ whether a bracket at the very beginning loses its room }
 function ShouldTrimStartOfWrappedLine(Trim: TTextSpacingTrim): Boolean;
 begin
   Result := Trim in [kSpaceFirst, kTrimStart];
 end;
 
+{ the end of a line is trimmed only where it doesn't fit otherwise }
 function ShouldTrimEnd(Trim: TTextSpacingTrim): Boolean;
 begin
   Result := Trim <> kSpaceAll;
 end;
 
+{ the names that CSS knows without quotes }
 function IsGenericFamilyName(const Name: TAtomicString): Boolean;
 var S: UnicodeString;
 begin
@@ -364,6 +369,8 @@ begin
   Result.Value := AValue;
 end;
 
+{ the order counts too, as the same features in another order may do something
+  else }
 function SameFeatures(const A, B: TArray<TFontFeatureValue>): Boolean;
 var I: LongInt;
 begin
@@ -373,6 +380,7 @@ begin
   Result := True;
 end;
 
+{ only the name counts, not the value }
 function HasFeature(const Features: TArray<TFontFeatureValue>; Tag: TFontTag): Boolean;
 var Feature: TFontFeatureValue;
 begin
@@ -381,6 +389,7 @@ begin
   Result := False;
 end;
 
+{ what the page says for an element is stronger than what it says for the font }
 function ResolveFontFeatureSettingsDescriptor(const Existing, New: TFontFeatureSettings): TResolvedFontFeatures;
 var Feature: TFontFeatureValue;
 begin
@@ -389,9 +398,11 @@ begin
     if not HasFeature(Existing, Feature.Tag) then Insert(Feature, Result, Length(Result));
 end;
 
+{ the many properties of CSS become the four letters that a font knows }
 function FontFeaturesFromDescription(const Description: TFontDescription): THbFeatures;
 var List: THbFeatures;
 
+  { the later ones win if a name is there twice }
   procedure Add(const Name: AnsiString; Value: LongWord);
   begin
     Insert(HbFeature(HbTag(Name), Value), List, Length(List));
@@ -404,12 +415,16 @@ var
   Setting: TFontFeatureValue;
 begin
   List := nil;
+  { vertical text has its own names for the same things }
   IsHorizontal := not Description.IsVerticalAnyUpright;
+  { kerning is on in HarfBuzz, so it only has to be turned off }
   if Description.Kerning = kNoneKerning then
     if IsHorizontal then Add('kern', 0) else Add('vkrn', 0);
 
+  { speed is more important there than ligatures }
   DefaultIsOff := Description.TextRendering = kOptimizeSpeed;
   HasLetterSpacing := Description.LetterSpacing <> 0;
+  { a ligature can't be spread, so letter-spacing turns them all off }
   with Description.Ligatures do
   begin
     if HasLetterSpacing or (Common = kDisabledLigaturesState)
@@ -424,12 +439,14 @@ begin
       or (Contextual = kNormalLigaturesState) and DefaultIsOff then Add('calt', 0);
   end;
 
+  { narrow forms, to put two or three letters into one square }
   case Description.WidthVariant of
     kHalfWidth: Add('hwid', 1);
     kThirdWidth: Add('twid', 1);
     kQuarterWidth: Add('qwid', 1);
   end;
 
+  { the forms of old standards, for names that must be written so }
   with Description.VariantEastAsian do
   begin
     if Form <> kNormalForm then Add(kForms[Form], 1);
@@ -440,6 +457,7 @@ begin
     if Ruby then Add('ruby', 1);
   end;
 
+  { how digits look and whether they stand in columns }
   with Description.VariantNumeric do
   begin
     case Figure of
@@ -470,7 +488,9 @@ begin
     Halt := 'vhal';
     Palt := 'vpal';
   end;
+  { the space between brackets that follow each other }
   EnableChws := ShouldTrimAdjacent(Description.TextSpacingTrim);
+  { what the page gives by name comes after all that CSS found out }
   for Setting in Description.FeatureSettings do
   begin
     Insert(HbFeature(Setting.Tag, Setting.Value), List, Length(List));
@@ -479,6 +499,7 @@ begin
   end;
   if EnableChws then Add(Chws, 1);
 
+  { small letters below or above the line }
   case Description.VariantPosition of
     kSubVariantPosition: Add('subs', 1);
     kSuperVariantPosition: Add('sups', 1);
@@ -486,6 +507,8 @@ begin
   Result := List;
 end;
 
+{ lets short words be kept from one text to another without looking at the
+  features }
 function FontFeaturesAreInitial(const Features: THbFeatures): Boolean;
 begin
   Result := (Length(Features) = 1) and (Features[0].Tag = HbTag('chws')) and (Features[0].Value = 1);
@@ -493,6 +516,7 @@ end;
 
 { TFontDescription }
 
+{ the values that an element has if no style says anything }
 class function TFontDescription.Create: TFontDescription;
 begin
   Result := Default(TFontDescription);
@@ -505,6 +529,7 @@ begin
   Result.SyntheticSmallCapsAllowed := True;
 end;
 
+{ the steps of the word lighter in CSS }
 class function TFontDescription.LighterWeight(const W: TFontSelectionValue): TFontSelectionValue;
 var V: Single;
 begin
@@ -515,6 +540,7 @@ begin
   Result := TFontSelectionValue.Create(700);
 end;
 
+{ and of bolder }
 class function TFontDescription.BolderWeight(const W: TFontSelectionValue): TFontSelectionValue;
 var V: Single;
 begin
@@ -535,6 +561,8 @@ begin
   FSelection.Width := Value;
 end;
 
+{ the slant as it was asked for is kept, as the direction of the text may change
+  later }
 procedure TFontDescription.SetStyle(const Value: TFontSelectionValue);
 begin
   FSelection.Slope := Value;
@@ -542,6 +570,7 @@ begin
   UpdateSyntheticOblique;
 end;
 
+{ which slant is possible depends on it }
 procedure TFontDescription.SetOrientation(Value: TFontOrientation);
 begin
   FOrientation := Value;
@@ -555,6 +584,7 @@ begin
   if FSyntheticOblique then FSelection.Slope := kNormalSlopeValue else FSelection.Slope := FOriginalSlope;
 end;
 
+{ what a font manager is asked for }
 function TFontDescription.SkiaFontStyle: TSkFontStyle;
 var Width: LongInt; Slant: TSkFontSlant;
 begin
@@ -572,7 +602,9 @@ begin
   Result := TSkFontStyle.Create(Trunc(Weight.ToFloat), Width, Slant);
 end;
 
+{ the other way: from a font that was chosen to what a style would say }
 procedure TFontDescription.UpdateFromSkiaFontStyle(const Style_: TSkFontStyle);
+{ the widths of CSS in percent, by the numbers that font files use }
 const kWidths: array[1..9] of Single = (50, 62.5, 75, 87.5, 100, 112.5, 125, 150, 200);
 begin
   Weight := TFontSelectionValue.Create(Style_.Weight);
@@ -585,25 +617,31 @@ begin
   Result := SizeAdjust.IsSet;
 end;
 
+{ rounded to hundredths, so that tiny differences don't make new fonts }
 function TFontDescription.EffectiveFontSize: Single;
 var Size: Single;
 begin
+  { with font-size-adjust the size was worked out from the height of the
+    letters }
   if HasSizeAdjust or FHasSizeAdjustDescriptor then Size := AdjustedSize else Size := ComputedSize;
   Size := Size * kPrecisionMultiplier;
   Result := Single(Floor(Size)) / kPrecisionMultiplier;
 end;
 
+{ the same proportion for the size without zoom }
 function TFontDescription.AdjustedSpecifiedSize: Single;
 begin
   Result := SpecifiedSize;
   if HasSizeAdjust or FHasSizeAdjustDescriptor then Result := Result * (AdjustedSize / ComputedSize);
 end;
 
+{ to the nearest whole pixel }
 function TFontDescription.ComputedPixelSize: LongInt;
 begin
   Result := Trunc(ComputedSize + Single(0.5));
 end;
 
+{ a value of the style itself is stronger than that of the font }
 function TFontDescription.SizeAdjustedFontDescription(Factor: Single): TFontDescription;
 begin
   Result := Self;
@@ -612,6 +650,7 @@ begin
   Result.FHasSizeAdjustDescriptor := True;
 end;
 
+{ a part in percent is one of the size of the font }
 function SpacingOf(const Spacing: TLength; Size: Single): Single;
 begin
   if Spacing.IsFixed then Result := Spacing.Pixels
@@ -659,6 +698,7 @@ begin
   Result := FOrientation <> kFontHorizontal;
 end;
 
+{ what a shaper has to look at; some text needs none of it }
 function TFontDescription.TypesettingFeatures: TTypesettingFeatures;
 begin
   Result := [];
@@ -681,6 +721,8 @@ begin
   if VariantCaps <> kCapsNormal then Include(Result, kTypesettingCaps);
 end;
 
+{ a feature that the style itself chooses is not taken from the font a second
+  time }
 function TFontDescription.ResolveFontFeatures: TResolvedFontFeatures;
 var Feature: TFontFeatureValue;
 begin
@@ -694,6 +736,7 @@ begin
   DescriptorFeatures := ResolveFontFeatureSettingsDescriptor(FeatureSettings, Descriptor);
 end;
 
+{ the same for axes: only those that the style does not name }
 procedure TFontDescription.MergeFontVariationSettingsWithDescriptor(const Descriptor: TFontVariationSettings);
 var Merged: TFontVariationSettings; Axis, Known: TFontVariationAxis; IsNew: Boolean; I, J: LongInt;
 begin
@@ -725,17 +768,20 @@ begin
   WordSpacingLength.Trace(Visitor);
 end;
 
+{ the usual way to mix one more number into a hash }
 procedure AddToHash(var Hash: LongWord; Key: LongWord); overload; inline;
 begin
   Hash := ((Hash shl 5) + Hash) xor Key;
 end;
 
+{ a number with a fraction goes in by its bits }
 procedure AddToHash(var Hash: LongWord; Value: Single); overload; inline;
 begin
   { 0 and -0 are the same }
   if Value = 0 then AddToHash(Hash, LongWord(0)) else AddToHash(Hash, PLongWord(@Value)^);
 end;
 
+{ it need not tell all lengths apart, only most }
 function HashOfLength(const L: TLength): LongWord;
 begin
   if L.IsFixed then Exit(Trunc(L.Pixels * 64));
@@ -743,6 +789,7 @@ begin
   Result := 1;
 end;
 
+{ equal styles must have equal hashes; other styles may }
 function TFontDescription.StyleHash: LongWord;
 var Feature: TFontFeatureValue; Axis: TFontVariationAxis;
 
@@ -765,12 +812,14 @@ begin
     AddToHash(Result, Axis.Value);
   end;
   AddToHash(Result, LongWord(LanguageOverride.Hash));
+  { an address; the lowest bits are always the same }
   AddToHash(Result, LongWord(PtrUInt(Locale) shr 4));
   AddToHash(Result, SpecifiedSize);
   AddToHash(Result, ComputedSize);
   AddToHash(Result, AdjustedSize);
   AddToHash(Result, HashOfLength(LetterSpacingLength));
   AddToHash(Result, HashOfLength(WordSpacingLength));
+  { what has only a few values is packed, to have less to mix }
   AddToHash(Result, LongWord(Ord(FOrientation) or Ord(GenericFamily) shl 2 or Ord(IsAbsoluteSize) shl 5
     or Ord(Kerning) shl 6 or Ord(Ligatures.Common) shl 8 or Ord(Ligatures.Discretionary) shl 10
     or Ord(Ligatures.Historical) shl 12 or Ord(Ligatures.Contextual) shl 14 or Ord(KeywordSize) shl 16
@@ -789,6 +838,7 @@ begin
   AddToHash(Result, LongWord(Ord(SizeAdjust.Metric) or Ord(SizeAdjust.IsFromFont) shl 4));
 end;
 
+{ the names count too, in their order }
 function TFontDescription.GetHash: LongWord;
 var Item: TFontFamily;
 begin
@@ -800,6 +850,7 @@ begin
   end;
 end;
 
+{ the lengths first, as they are quick and decide most cases }
 class operator TFontDescription.Equal(const A, B: TFontDescription): Boolean;
 var I: LongInt;
 begin
