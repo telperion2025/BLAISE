@@ -18,15 +18,23 @@ uses blink.heap, blink.dom, blink.segmented_string, blink.html_tokenizer, blink.
   blink.html_tree_builder;
 
 type
+  THTMLDocumentParser = class;
+  TParserScriptProcedure = procedure(Parser: THTMLDocumentParser; Script: TElement);
+
   THTMLDocumentParser = class(TGarbageCollected)
   private
     FDocument: TDocument;
     FTokenizer: THTMLTokenizer;
     FTreeBuilder: THTMLTreeBuilder;
     FInput: TSegmentedString;
-    FFinished: Boolean;
+    FFinished, FIsEnded, FIsStopped: Boolean;
+    FLevel: LongInt;
+    FBlockedBy: TElement;
     procedure PumpTokenizer;
+    procedure Close;
   public
+    { a script opened it, and writes all that it reads }
+    IsOfScript: Boolean;
     { for a whole document }
     constructor Create(Document: TDocument; const Options: THTMLParserOptions);
     { for a piece, such as innerHTML has, that is to go into ContextElement }
@@ -37,11 +45,35 @@ type
     procedure Append(const Text: UnicodeString);
     { there is no more }
     procedure Finish;
+    { --- scripts --- }
+    { of document.write: comes before what is still to be read }
+    procedure Write(const Text: UnicodeString);
+    { calls P, during which Write may be called, and goes on }
+    procedure RunScript(Script: TElement; P: TParserScriptProcedure);
+    { the same with the one that blocks it, and then reads the rest }
+    procedure Resume(P: TParserScriptProcedure);
+    { reads nothing more }
+    procedure Stop;
+    { it waits until Resume is called }
+    property BlockedBy: TElement read FBlockedBy write FBlockedBy;
+    { how many scripts run now because they were read }
+    property Level: LongInt read FLevel;
+    property IsStopped: Boolean read FIsStopped;
+    property IsFinished: Boolean read FFinished;
     property Tokenizer: THTMLTokenizer read FTokenizer;
+    property Document: TDocument read FDocument;
   end;
+
+var
+  { a script has just been read. It may block the parser. nil if there are no scripts }
+  ScriptIsRead: TParserScriptProcedure;
+  { a whole document has been read }
+  ParserIsDone: procedure(Parser: THTMLDocumentParser);
 
 { reads a document; Scripting says whether scripts are to run in it }
 function ParseHTMLDocument(const Text: UnicodeString; Scripting: Boolean = False): TDocument;
+{ the same into a document that is there and empty }
+procedure ParseHTMLInto(const Text: UnicodeString; Document: TDocument; Scripting: Boolean);
 { puts what the text is into Target, as if it stood in ContextElement }
 procedure ParseHTMLFragment(const Text: UnicodeString; Target: TDocumentFragment; ContextElement: TElement;
   Scripting: Boolean = False);
@@ -93,12 +125,13 @@ begin
   inherited Trace(Visitor);
   Visitor.Trace(FDocument);
   Visitor.Trace(FTreeBuilder);
+  Visitor.Trace(FBlockedBy);
 end;
 
 procedure THTMLDocumentParser.PumpTokenizer;
-var Token: THTMLToken; Atomic: TAtomicHTMLToken;
+var Token: THTMLToken; Atomic: TAtomicHTMLToken; Script: TElement;
 begin
-  while not FFinished do
+  while not FFinished and not FIsStopped and (FBlockedBy = nil) do
   begin
     Token := FTokenizer.NextToken(FInput);
     if Token = nil then Break;
@@ -107,8 +140,58 @@ begin
     FTokenizer.ClearToken;
     FTreeBuilder.ConstructTree(@Atomic);
     FFinished := Atomic.TokenType = kEndOfFile;
+    Script := FTreeBuilder.TakeScript;
+    if (Script <> nil) and Assigned(ScriptIsRead) and not FTreeBuilder.IsParsingFragment then
+      RunScript(Script, ScriptIsRead);
   end;
+  if not FIsStopped then FTreeBuilder.Flush;
+end;
+
+procedure THTMLDocumentParser.RunScript(Script: TElement; P: TParserScriptProcedure);
+var Rest: TSegmentedString;
+begin
   FTreeBuilder.Flush;
+  Rest := FInput;
+  FInput := TSegmentedString.Create('');
+  Inc(FLevel);
+  P(Self, Script);
+  Dec(FLevel);
+  if FIsStopped then Exit;
+  FInput.Append(Rest);
+  if Rest.IsClosed then FInput.Close;
+end;
+
+procedure THTMLDocumentParser.Write(const Text: UnicodeString);
+begin
+  if (Text = '') or FIsStopped then Exit;
+  FInput.Append(TSegmentedString.Create(Text));
+  PumpTokenizer;
+end;
+
+procedure THTMLDocumentParser.Stop;
+begin
+  if FIsStopped or FFinished then Exit;
+  FIsStopped := True;
+  FTreeBuilder.Flush;
+  FBlockedBy := nil;
+end;
+
+procedure THTMLDocumentParser.Close;
+begin
+  if FIsEnded or not FFinished or FIsStopped then Exit;
+  FIsEnded := True;
+  FTreeBuilder.Finished;
+  if Assigned(ParserIsDone) and not FTreeBuilder.IsParsingFragment then ParserIsDone(Self);
+end;
+
+procedure THTMLDocumentParser.Resume(P: TParserScriptProcedure);
+var Script: TElement;
+begin
+  Script := FBlockedBy;
+  FBlockedBy := nil;
+  RunScript(Script, P);
+  PumpTokenizer;
+  if FLevel = 0 then Close;
 end;
 
 procedure THTMLDocumentParser.Append(const Text: UnicodeString);
@@ -124,17 +207,22 @@ begin
   FInput.Append(TSegmentedString.Create(#0));
   FInput.Close;
   PumpTokenizer;
-  FTreeBuilder.Finished;
+  Close;
 end;
 
-function ParseHTMLDocument(const Text: UnicodeString; Scripting: Boolean): TDocument;
+procedure ParseHTMLInto(const Text: UnicodeString; Document: TDocument; Scripting: Boolean);
 var Parser: THTMLDocumentParser; Options: THTMLParserOptions;
 begin
   Options.ScriptingFlag := Scripting;
-  Result := TDocument.Create;
-  Parser := THTMLDocumentParser.Create(Result, Options);
+  Parser := THTMLDocumentParser.Create(Document, Options);
   Parser.Append(Text);
   Parser.Finish;
+end;
+
+function ParseHTMLDocument(const Text: UnicodeString; Scripting: Boolean): TDocument;
+begin
+  Result := TDocument.Create;
+  ParseHTMLInto(Text, Result, Scripting);
 end;
 
 procedure ParseHTMLFragment(const Text: UnicodeString; Target: TDocumentFragment; ContextElement: TElement;

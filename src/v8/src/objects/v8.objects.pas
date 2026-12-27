@@ -53,6 +53,8 @@ type
     { objects of scripts. The first two have ways of their own for everything }
     JS_PROXY, JS_MODULE_NAMESPACE, JS_GLOBAL_PROXY, JS_GLOBAL_OBJECT, JS_PRIMITIVE_WRAPPER, JS_ARRAY,
     JS_ARGUMENTS_OBJECT, JS_TYPED_ARRAY,
+    { of the browser too, but one that has more than its properties: a list, or Window by the names in it }
+    JS_SPECIAL_API_OBJECT,
     { from here on nothing is special about properties }
     JS_OBJECT, JS_ERROR, JS_DATE, JS_REG_EXP, JS_PROMISE, JS_MAP, JS_SET, JS_WEAK_MAP, JS_WEAK_SET, JS_WEAK_REF,
     JS_FINALIZATION_REGISTRY, JS_ARRAY_BUFFER, JS_SHARED_ARRAY_BUFFER, JS_DATA_VIEW, JS_GENERATOR_OBJECT,
@@ -72,7 +74,7 @@ const
   FIRST_CONTEXT = TInstanceType.NATIVE_CONTEXT;
   LAST_CONTEXT = TInstanceType.WITH_CONTEXT;
   FIRST_JS_RECEIVER = TInstanceType.JS_PROXY;
-  LAST_SPECIAL_RECEIVER = TInstanceType.JS_TYPED_ARRAY;
+  LAST_SPECIAL_RECEIVER = TInstanceType.JS_SPECIAL_API_OBJECT;
 
 type
   { what of an object the garbage collector looks at }
@@ -82,7 +84,9 @@ type
     { Length values behind the header }
     kArray,
     { TaggedEnd as in kFixed, and what it says is not enough to keep }
-    kWeakCell, kEphemeronTable);
+    kWeakCell, kEphemeronTable,
+    { as in kFixed, and it belongs to an object of the other heap: see EmbedderHooks in v8.heap }
+    kApiObject);
 
   TMapFlag = (kIsCallable, kIsConstructor, kIsExtensible, kIsDictionaryMap, kIsUndetectable, kIsPrototypeMap,
     { an object with this map is the prototype of another one that a cache knows of }
@@ -482,6 +486,8 @@ type
   TJSApiObject = record
     Map, Properties, Elements: TTagged;
     CallHandler: TTagged;
+    { a small number: which object of the browser it stands for }
+    Embedded: TTagged;
   end;
 
   { also of dates, and of whatever has one value }

@@ -37,6 +37,8 @@ jobs:
         run: tools/names.py --check && tools/css.py --check && tools/html5lib.py --check &&
           tools/icons.py --check && tools/v8.py --check && tools/parsing_tests.py --check &&
           tools/scripts.py --check
+      - name: Are the tables of what scripts find in a page those of Blink's interface files?
+        run: tools/bindings.py --check
       - name: Are the tables for shaping HarfBuzz's, and those for WebP libwebp's?
         run: tools/harfbuzz.py --check && tools/webp.py --check
       - name: HarfBuzz's own tests for shaping

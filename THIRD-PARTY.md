@@ -423,6 +423,77 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `tests/styles/declarations.txt` | declarations from `css/` of the web-platform-tests: `licences/web-platform-tests.txt`. `tests/computed_styles_data.inc` is made from it and from pages written for BLAISE by `tools/computed_styles.py` |
 | `tests/css_values_data.inc` | declarations from `css/` of the web-platform-tests: `licences/web-platform-tests.txt`. Made by `tools/css_values.py` |
 | `tests/html5lib_unittest.pas`, `html5lib_data.inc` | `html/syntax/parsing/` of the web-platform-tests: `licences/web-platform-tests.txt`. The data is from html5lib, made by `tools/html5lib.py`: `licences/html5lib-tests.txt` |
+| `platform/scheduler/blink.event_loop.pas` | platform/scheduler. BSD |
+| `platform/bindings/blink.script_wrappable.pas` | `platform/bindings/script_wrappable.h` and `dom_data_store.h`. BSD |
+| `platform/bindings/blink.unified_heap.pas` | written for BLAISE. BSD |
+| `platform/loader/blink.fetcher.pas` | platform/loader/fetch. BSD |
+| `bindings/core/v8/blink.idl.pas` | written for BLAISE. BSD |
+| `bindings/core/v8/blink.v8_binding.pas` | bindings/core/v8/ of Blink, Chromium 150.0.7871.323: `v8_binding_for_core.*`, `idl_types.h`, `native_value_traits_impl.h`, v8_interface_*, `script_state.*` and what bind_gen writes. BSD |
+| `bindings/core/v8/blink.script_controller.pas` | `bindings/core/v8/script_controller.*`, `v8_script_runner.*`, `v8_initializer.*`, `js_event_handler_for_content_attribute.*`, `rejected_promises.*` and `core/execution_context/execution_context.*`. BSD |
+| `bindings/core/v8/serialization/blink.structured_clone.pas` | bindings/core/v8/serialization, `v8/src/objects/value-serializer.*` and the HTML standard. BSD |
+| `core/blink.core_initializer.pas` | `core/core_initializer.*`. BSD |
+| `core/html/blink.html_frame_elements.pas` | `core/html/html_frame_element_base.*`, `html_iframe_element.*`, `html_frame_owner_element.*` and `html_frame_element.*`. LGPL |
+| `core/html/custom/blink.custom_element.pas` | `core/html/custom/custom_element.*`, `custom_element_registry.*`, `custom_element_definition.*`, `script_custom_element_definition*.*` and `custom_element_reaction*.*` and `bindings/core/v8/v8_html_constructor.*`. BSD |
+| `core/html/shadow/blink.shadow_trees.pas` | core/html/: `html_details_element.*`, `html_meter_element.*`, `html_progress_element.*`, `html_image_fallback_helper.*` and, below forms/, `text_field_input_type.*`, `search_input_type.*`, `range_input_type.*`, `file_input_type.*`, `color_input_type.*`, `multiple_fields_temporal_input_type_view.*`, `date_time_edit_element.*`, `date_time_field_elements.*`, `html_text_area_element.*`, `select_type.*`, `html_option_element.*` and html_opt_group_element.*. (C) 1999-2001 Lars Knoll, Antti Koivisto, Dirk Mueller,. LGPL |
+| `core/html/shadow/blink.shadow_elements.pas` | core/html/shadow/: `shadow_element_names.*`, `shadow_element_utils.*`, and those classes of core/html/forms/ that are made for such a part, as `slider_thumb_element.h` and `text_control_inner_elements.h`. LGPL |
+| `core/editing/serializers/blink.markup.pas` | `core/editing/serializers/markup_accumulator.*` and `markup_formatter.*`. BSD, Apple |
+| `core/dom/blink.mutation_observer.pas` | core/dom/ `mutation_observer.*`, `mutation_observer_registration.*`, `mutation_record.*` and `mutation_observer_interest_group.*`. BSD |
+| `core/dom/blink.node_iterator.pas` | `core/dom/node_iterator.*`, `node_iterator_base.*` and `tree_walker.*`. LGPL |
+| `core/dom/blink.range.pas` | `core/dom/range.*`, `static_range.*`, `abstract_range.*` and `range_boundary_point.h`. LGPL |
+| `core/dom/blink.node_list.pas` | `core/dom/live_node_list.*`, `static_node_list.h`, `child_node_list.*`, `dom_token_list.*`, `named_node_map.*`, `dataset_dom_string_map.*` and `core/html/html_collection.*`. LGPL |
+| `core/dom/blink.reflection.pas` | bindings/scripts/bind_gen/interface.py and what `core/dom/element.*` has for it,. LGPL |
+| `core/dom/blink.names.pas` | `core/dom/document.cc` and `core/html/custom/custom_element.*`. LGPL |
+| `core/dom/blink.dom_methods.pas` | `core/dom/node.*`, `element.*`, `document.*`, `dom_implementation.*`, `parent_node.*`, `child_node.*`, `character_data.*` and `shadow_root.*` and `core/xml/dom_parser.*`. LGPL |
+| `core/dom/events/blink.event.pas` | `core/dom/events/event.*`, `event_target.*`, `event_dispatcher.*`, `event_path.*`, `event_listener_map.*`, `registered_event_listener.*`, `core/dom/abort_signal.*` and `abort_controller.*`. LGPL |
+| `core/frame/blink.dom_window.pas` | `core/frame/local_dom_window.*`, `dom_window.*`, `location.*`, `history.*`, `navigator.*`, `screen.*`, `dom_timer.*`, `core/dom/document.*`, `core/timing/performance.*` and `scripted_animation_controller.*`. LGPL |
+| `core/frame/blink.local_frame.pas` | `core/frame/local_frame.*`, `local_dom_window.*`, `core/loader/document_loader.*`, `frame_loader.*`, `core/dom/document.*` and the HTML standard. LGPL |
+| `core/url/blink.dom_url.pas` | `core/url/dom_url.*`, `dom_url_utils.*`, `url_search_params.*` and `platform/network/form_data_encoder.*`. BSD |
+| `core/svg/blink.svg_view_spec.pas` | core/svg/: `svg_view_spec.cc`, and part of `svg_svg_element.cc`. LGPL |
+| `core/svg/blink.svg_parser_utilities.pas` | `core/svg/svg_parser_utilities.*`. LGPL |
+| `core/svg/blink.svg_preserve_aspect_ratio.pas` | core/svg/: `svg_preserve_aspect_ratio.*` and `svg_fit_to_view_box.*`. LGPL |
+| `core/svg/blink.svg_length.pas` | core/svg/: `svg_length.*`, `svg_length_context.*`, `svg_rect.*` and `svg_fit_to_view_box.*`. LGPL |
+| `core/svg/blink.svg_path.pas` | core/svg/: `svg_path_data.h`, `svg_path_string_source.*`, `svg_path_parser.*`, `svg_path_builder.*` and `svg_point_list.*`. LGPL |
+| `core/svg/blink.svg_transform_list.pas` | core/svg/: `svg_transform_list.*` and `svg_transform.*`. LGPL |
+| `core/layout/svg/blink.svg_paint_servers.pas` | written for BLAISE. BSD |
+| `core/layout/svg/blink.svg_layout_data.pas` | fields of the classes in Chromium 150's core/layout/svg/. LGPL |
+| `core/layout/svg/blink.svg_marker_data.pas` | `core/layout/svg/svg_marker_data.*`. LGPL |
+| `core/layout/svg/blink.svg_text_layout_attributes_builder.pas` | core/layout/svg/ `svg_text_layout_attributes_builder.*`, and FindSvgTextChunks in `core/layout/inline/inline_node.cc`. BSD |
+| `core/layout/svg/blink.svg_text_layout_algorithm.pas` | `core/layout/svg/svg_text_layout_algorithm.*` and `layout_svg_text_path.*`, and those parts of `core/layout/inline/fragment_item.cc` that turn and stretch letters. LGPL |
+| `core/layout/svg/blink.svg_text_data.pas` | `core/layout/svg/svg_character_data.h`, `svg_inline_node_data.h`, `resolved_text_layout_attributes_iterator.h`, and the text fragment data in `core/layout/inline/fragment_item.h`. BSD |
+| `core/layout/svg/blink.svg_layout.pas` | core/: layout/svg/ (`layout_svg_*.cc`, `svg_content_container.cc`, `svg_layout_support.cc`, `transform_helper.cc`) and svg/ (`svg_length_functions.cc`, `svg_*_element.cc`). LGPL |
+| `core/layout/inline/blink.initial_letter_utils.pas` | `core/layout/inline/initial_letter_utils.*`. BSD |
+| `core/layout/inline/blink.justification_utils.pas` | `core/layout/inline/justification_utils.*`. BSD |
+| `core/layout/inline/blink.logical_line_builder.pas` | `core/layout/inline/logical_line_builder.*`. BSD |
+| `core/layout/inline/blink.inline_item.pas` | `core/layout/inline/inline_item.*`, `inline_items_data.*`, `inline_node_data.h` and `inline_item_text_index.h`. BSD |
+| `core/layout/inline/blink.line_truncator.pas` | `core/layout/inline/line_truncator.*`. BSD |
+| `core/layout/inline/blink.inline_layout_algorithm.pas` | `core/layout/inline/inline_layout_algorithm.*` and `line_box_fragment_builder.*`. BSD |
+| `core/layout/inline/blink.line_breaker.pas` | `core/layout/inline/line_breaker.*`, `leading_floats.h` and `line_break_point.h`. BSD |
+| `core/layout/inline/blink.inline_box_state.pas` | `core/layout/inline/inline_box_state.*`, `logical_line_item.*` and `line_utils.*`. BSD |
+| `core/layout/inline/blink.inline_items_builder.pas` | `core/layout/inline/inline_items_builder.*`, `inline_item_segment.*`, `text_auto_space.*`, and that part of `inline_node.cc`. BSD |
+| `core/layout/inline/blink.line_info.pas` | `core/layout/inline/line_info.*`, `inline_item_result.*` and `hyphen_result.*`. BSD |
+| `core/layout/inline/blink.fragment_items_builder.pas` | `core/layout/inline/fragment_items_builder.*` and `fragment_item.*`. BSD |
+| `core/layout/inline/blink.inline_node.pas` | `core/layout/inline/inline_node.*` and `inline_child_layout_context.*`. BSD |
+| `core/layout/flex/blink.flex_line_breaker.pas` | `core/layout/flex/flex_item.h`, `flex_line_breaker.*`, `line_flexer.*` and `flex_child_iterator.*`. BSD |
+| `core/layout/flex/blink.flex_layout_algorithm.pas` | `core/layout/flex/flex_layout_algorithm.*` and `flex_line.h`. BSD |
+| `core/layout/grid/blink.grid_data.pas` | `core/layout/grid/grid_data.h`, `grid_item.*`, `grid_sizing_tree.*` and `grid_subtree.h`. BSD |
+| `core/layout/grid/blink.grid_placement.pas` | `core/layout/grid/grid_placement.*`, and GridPlacementData of `grid_data.h`. BSD |
+| `core/layout/grid/blink.grid_layout_algorithm.pas` | `core/layout/grid/grid_layout_algorithm.*` and parts of `grid_layout_utils.*` and `grid_node.cc`. BSD |
+| `core/layout/grid/blink.grid_line_resolver.pas` | `core/layout/grid/grid_line_resolver.*` and `grid_named_line_collection.*`. BSD |
+| `core/layout/grid/blink.grid_node.pas` | `core/layout/grid/grid_node.*`, `layout_grid.*`, `subgrid_min_max_sizes_cache.h` and part of `grid_layout_utils.h`. BSD |
+| `core/layout/grid/blink.grid_layout_utils.pas` | `core/layout/grid/grid_layout_utils.*` and `grid_baseline_accumulator.h`, and AlignmentOffset of `core/layout/layout_utils.cc`. BSD |
+| `core/layout/grid/blink.grid_track_collection.pas` | `core/layout/grid/grid_track_collection.*`. BSD |
+| `core/layout/grid/blink.grid_track_sizing_algorithm.pas` | `core/layout/grid/grid_track_sizing_algorithm.*`. BSD |
+| `core/layout/table/blink.table_layout_algorithm.pas` | `core/layout/table/table_layout_algorithm.*`, `table_section_layout_algorithm.*` and `table_row_layout_algorithm.*`. BSD |
+| `core/layout/table/blink.table_borders.pas` | `core/layout/table/table_borders.*`. BSD |
+| `core/layout/table/blink.table_layout_utils.pas` | `core/layout/table/table_layout_utils.*` and `table_node.*`. BSD |
+| `core/layout/table/blink.table_types.pas` | `core/layout/table/table_layout_algorithm_types.*`, `table_constraint_space_data.h`, `table_fragment_data.h`, `table_column_location.h`, `layout_table_column_visitor.h`, `table_child_iterator.*` and the tabulator of `table_layout_utils.*`. BSD |
+| `core/layout/forms/blink.control_sizes.pas` | `core/layout/layout_box.cc` (the DefaultIntrinsicContent... functions), `layout/forms/layout_text_control.*`, `layout/layout_theme*.cc` and `html/forms/number_input_type.cc`. LGPL |
+| `core/layout/forms/blink.fieldset_layout_algorithm.pas` | `core/layout/forms/fieldset_layout_algorithm.*`. BSD |
+| `core/messaging/blink.message_port.pas` | core/messaging, `core/events/message_event.*` and LocalDOMWindow::postMessage. BSD |
+| `core/css/blink.selector_query.pas` | `core/css/selector_query.*` and `core/dom/container_node.*`. BSD, Apple |
+| `core/css/blink.css_property_names.pas` | build/scripts/core/css/templates/ css_property_names.h.tmpl, `core/css/properties/css_property.h` and `css_unresolved_property.h`, and a part of core/css/parser/ `css_property_parser.cc`. BSD, Apple |
+| `core/script/blink.modulator.pas` | `core/script/modulator_impl_base.*`, `import_map.*` and core/loader/modulescript. BSD |
+| `core/script/blink.script_loader.pas` | `core/script/script_loader.*`, `script_runner.*`, `html_parser_script_runner.*`, `core/html/html_script_element.*` and `core/svg/svg_script_element.*`. LGPL |
 
 ## V8
 

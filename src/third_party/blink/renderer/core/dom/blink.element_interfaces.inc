@@ -1,0 +1,43 @@
+{ Made by tools/bindings.py from Chromium 150.0.7871.323, html_tag_names.json5 and svg_tag_names.json5.
+  Do not change it by hand. }
+const
+  kHTMLInterfaces: array[THTMLTag] of Word = (
+    iHTMLUnknownElement, iHTMLAnchorElement, iHTMLElement, iHTMLElement, iHTMLElement, iHTMLUnknownElement,
+    iHTMLAreaElement, iHTMLElement, iHTMLElement, iHTMLAudioElement, iHTMLElement, iHTMLBaseElement, iHTMLElement,
+    iHTMLElement, iHTMLElement, iHTMLUnknownElement, iHTMLElement, iHTMLQuoteElement, iHTMLBodyElement, iHTMLBRElement,
+    iHTMLButtonElement, iHTMLCanvasElement, iHTMLTableCaptionElement, iHTMLElement, iHTMLElement, iHTMLElement,
+    iHTMLTableColElement, iHTMLTableColElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLDataElement,
+    iHTMLDataListElement, iHTMLElement, iHTMLModElement, iHTMLDetailsElement, iHTMLElement, iHTMLDialogElement,
+    iHTMLDirectoryElement, iHTMLDivElement, iHTMLDListElement, iHTMLElement, iHTMLElement, iHTMLEmbedElement,
+    iHTMLFencedFrameElement, iHTMLFieldSetElement, iHTMLElement, iHTMLElement, iHTMLFontElement, iHTMLElement,
+    iHTMLFormElement, iHTMLFrameElement, iHTMLFrameSetElement, iHTMLGeolocationElement, iHTMLHeadingElement,
+    iHTMLHeadingElement, iHTMLHeadingElement, iHTMLHeadingElement, iHTMLHeadingElement, iHTMLHeadingElement,
+    iHTMLHeadElement, iHTMLElement, iHTMLElement, iHTMLHRElement, iHTMLHtmlElement, iHTMLElement, iHTMLIFrameElement,
+    iHTMLUnknownElement, iHTMLImageElement, iHTMLInputElement, iHTMLModElement, iHTMLInstallElement, iHTMLElement,
+    iHTMLUnknownElement, iHTMLLabelElement, iHTMLElement, iHTMLLegendElement, iHTMLLIElement, iHTMLLinkElement,
+    iHTMLPreElement, iHTMLUnknownElement, iHTMLElement, iHTMLMapElement, iHTMLElement, iHTMLMarqueeElement,
+    iHTMLMenuElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLMetaElement,
+    iHTMLMeterElement, iHTMLElement, iHTMLElement, iHTMLElement, iHTMLElement, iHTMLElement, iHTMLElement,
+    iHTMLObjectElement, iHTMLOListElement, iHTMLOptGroupElement, iHTMLOptionElement, iHTMLOutputElement,
+    iHTMLParagraphElement, iHTMLParamElement, iHTMLPictureElement, iHTMLElement, iHTMLPreElement, iHTMLProgressElement,
+    iHTMLQuoteElement, iHTMLElement, iHTMLElement, iHTMLElement, iHTMLElement, iHTMLElement, iHTMLElement, iHTMLElement,
+    iHTMLScriptElement, iHTMLElement, iHTMLElement, iHTMLSelectElement, iHTMLSelectedContentElement, iHTMLSlotElement,
+    iHTMLElement, iHTMLSourceElement, iHTMLSpanElement, iHTMLElement, iHTMLElement, iHTMLStyleElement, iHTMLElement,
+    iHTMLElement, iHTMLElement, iHTMLTableElement, iHTMLTableSectionElement, iHTMLTableCellElement,
+    iHTMLTemplateElement, iHTMLTextAreaElement, iHTMLTableSectionElement, iHTMLTableCellElement,
+    iHTMLTableSectionElement, iHTMLTimeElement, iHTMLTitleElement, iHTMLTableRowElement, iHTMLTrackElement,
+    iHTMLElement, iHTMLElement, iHTMLUListElement, iHTMLUserMediaElement, iHTMLElement, iHTMLVideoElement, iHTMLElement,
+    iHTMLPreElement);
+  kSVGInterfaces: array[TSVGTag] of Word = (
+    iSVGElement, iSVGAElement, iSVGAnimateElement, iSVGElement, iSVGAnimateMotionElement, iSVGAnimateTransformElement,
+    iSVGCircleElement, iSVGClipPathElement, iSVGDefsElement, iSVGDescElement, iSVGEllipseElement, iHTMLUnknownElement,
+    iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement,
+    iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement,
+    iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement,
+    iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement,
+    iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iSVGFilterElement,
+    iSVGForeignObjectElement, iSVGGElement, iSVGImageElement, iSVGLineElement, iSVGLinearGradientElement,
+    iSVGMarkerElement, iSVGMaskElement, iSVGMetadataElement, iSVGMPathElement, iSVGPathElement, iSVGPatternElement,
+    iSVGPolygonElement, iSVGPolylineElement, iSVGRadialGradientElement, iSVGRectElement, iSVGScriptElement,
+    iSVGSetElement, iSVGStopElement, iSVGStyleElement, iSVGSVGElement, iSVGSwitchElement, iSVGSymbolElement,
+    iSVGTextElement, iSVGTextPathElement, iSVGTitleElement, iSVGTSpanElement, iSVGUseElement, iSVGViewElement);

@@ -16,7 +16,9 @@
   - Member<T> is a plain field. A field that must not hold its object is
     given to TraceWeak, and becomes nil when the object goes.
   - In Destroy other collected objects may be gone already, so it must not
-    use them. Strings and arrays go by themselves. }
+    use them. Strings and arrays go by themselves.
+  - Scripts have a heap of their own, and objects here may hold values of it:
+    see blink.unified_heap, which marks both in one go. }
 unit blink.heap;
 
 {$mode delphi}{$H+}{$pointermath on}
@@ -42,12 +44,14 @@ type
     FCount: SizeInt;
     FWeak: array of ^TGarbageCollected;
     FWeakCount: SizeInt;
-    procedure Run;
+    FOnlyValues: Boolean;
   public
     { Obj may be nil }
     procedure Trace(Obj: TGarbageCollected);
     { Field is a field of a class that descends from TGarbageCollected }
     procedure TraceWeak(var Field);
+    { of a script: a TTagged of v8.objects, or 0 }
+    procedure TraceValue(Value: LongWord); inline;
   end;
 
   { holds its object from outside of the heap }
@@ -77,11 +81,29 @@ procedure CollectAllGarbage;
 procedure CollectGarbageIfNeeded;
 function NumberOfHeapObjects: SizeInt;
 
+{ --- for a collector of both heaps --- }
+
+var
+  { does the work of CollectAllGarbage. nil if there are no scripts }
+  CollectBothHeaps: procedure;
+  MarkScriptValue: procedure(Value: LongWord);
+
+{ between these two all is marked that Obj and the like lead to; then the rest goes. MarkMore is False if there is
+  nothing left to look at }
+procedure BeginMarking;
+procedure MarkObject(Obj: TGarbageCollected);
+function MarkMore: Boolean;
+procedure FinishMarking;
+{ calls MarkScriptValue for all values that any object holds, whether it is still used or not }
+procedure MarkAllScriptValues;
+
 { only for TPersistent }
 procedure LinkRoot(Persistent: Pointer);
 procedure UnlinkRoot(Persistent: Pointer);
 
 implementation
+
+uses SysUtils;
 
 type
   { the beginning of every TPersistent }
@@ -150,7 +172,7 @@ end;
 
 procedure TVisitor.Trace(Obj: TGarbageCollected);
 begin
-  if (Obj = nil) or Obj.FMarked then Exit;
+  if (Obj = nil) or Obj.FMarked or FOnlyValues then Exit;
   Obj.FMarked := True;
   if FCount = Length(FWaiting) then SetLength(FWaiting, FCount * 2 + 256);
   FWaiting[FCount] := Obj;
@@ -159,28 +181,15 @@ end;
 
 procedure TVisitor.TraceWeak(var Field);
 begin
-  if TGarbageCollected(Field) = nil then Exit;
+  if (TGarbageCollected(Field) = nil) or FOnlyValues then Exit;
   if FWeakCount = Length(FWeak) then SetLength(FWeak, FWeakCount * 2 + 64);
   FWeak[FWeakCount] := @Field;
   Inc(FWeakCount);
 end;
 
-procedure TVisitor.Run;
-var Root: PRoot; I: SizeInt;
+procedure TVisitor.TraceValue(Value: LongWord);
 begin
-  Root := Roots;
-  while Root <> nil do
-  begin
-    Trace(Root^.Obj);
-    Root := Root^.Next;
-  end;
-  while FCount > 0 do
-  begin
-    Dec(FCount);
-    FWaiting[FCount].Trace(Self);
-  end;
-  for I := 0 to FWeakCount - 1 do
-    if not FWeak[I]^.FMarked then FWeak[I]^ := nil;
+  if Value <> 0 then MarkScriptValue(Value);
 end;
 
 { --- TPersistent --- }
@@ -226,12 +235,57 @@ end;
 
 { --- the collector --- }
 
-procedure CollectAllGarbage;
-var Visitor: TVisitor; Obj, Next, Last, Dead: TGarbageCollected; Bytes: SizeInt;
+var
+  Marker: TVisitor;
+
+procedure BeginMarking;
+var Root: PRoot;
+begin
+  Marker := TVisitor.Create;
+  Root := Roots;
+  while Root <> nil do
+  begin
+    Marker.Trace(Root^.Obj);
+    Root := Root^.Next;
+  end;
+end;
+
+procedure MarkObject(Obj: TGarbageCollected);
+begin
+  if Marker <> nil then Marker.Trace(Obj);
+end;
+
+function MarkMore: Boolean;
+begin
+  Result := (Marker <> nil) and (Marker.FCount > 0);
+  if not Result then Exit;
+  while Marker.FCount > 0 do
+  begin
+    Dec(Marker.FCount);
+    Marker.FWaiting[Marker.FCount].Trace(Marker);
+  end;
+end;
+
+procedure MarkAllScriptValues;
+var Visitor: TVisitor; Obj: TGarbageCollected;
 begin
   Visitor := TVisitor.Create;
-  Visitor.Run;
+  Visitor.FOnlyValues := True;
+  Obj := Heap;
+  while Obj <> nil do
+  begin
+    Obj.Trace(Visitor);
+    Obj := Obj.FNextInHeap;
+  end;
   Visitor.Free;
+end;
+
+procedure FinishMarking;
+var I: SizeInt; Obj, Next, Last, Dead: TGarbageCollected; Bytes: SizeInt;
+begin
+  for I := 0 to Marker.FWeakCount - 1 do
+    if not Marker.FWeak[I]^.FMarked then Marker.FWeak[I]^ := nil;
+  FreeAndNil(Marker);
   { first take them all out, as Destroy may make new ones }
   Obj := Heap;
   Heap := nil;
@@ -265,6 +319,18 @@ begin
   end;
   Allocated := 0;
   if Bytes > kSmallestLimit then Limit := Bytes else Limit := kSmallestLimit;
+end;
+
+procedure CollectAllGarbage;
+begin
+  if Assigned(CollectBothHeaps) then
+  begin
+    CollectBothHeaps();
+    Exit;
+  end;
+  BeginMarking;
+  while MarkMore do ;
+  FinishMarking;
 end;
 
 procedure CollectGarbageIfNeeded;

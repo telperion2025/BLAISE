@@ -1,0 +1,50 @@
+{ blink.core_initializer - makes scripts and pages ready, once. After Chromium 150's
+  third_party/blink/renderer/core/core_initializer.*. Copyright 2008, 2012 Google Inc., The Chromium Authors. Pascal
+  version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+unit blink.core_initializer;
+
+{$mode delphi}{$H+}
+
+interface
+
+procedure InitializeCore;
+{ one task, and what belongs behind it. False if there is none }
+function RunTask: Boolean;
+
+implementation
+
+uses
+  v8.bootstrapper, blink.event, blink.custom_element, blink.dom_methods, blink.dom_url, blink.dom_window,
+  blink.event_loop, blink.html_elements, blink.html_frame_elements, blink.local_frame, blink.message_port,
+  blink.modulator, blink.mutation_observer, blink.node_iterator, blink.node_list, blink.range, blink.reflection,
+  blink.script_controller, blink.script_loader, blink.unified_heap;
+
+procedure InitializeCore;
+begin
+  InitializeV8;
+  JoinHeaps;
+  RegisterEvents;
+  RegisterReflection;
+  RegisterNodeLists;
+  RegisterDOMMethods;
+  RegisterRanges;
+  RegisterTraversals;
+  RegisterMutationObservers;
+  RegisterCustomElements;
+  RegisterScriptElements;
+  RegisterFrameElements;
+  RegisterMessaging;
+  RegisterUrls;
+  RegisterWindows;
+  InitializeFrames;
+  InitializeScripts;
+  InitializeModulator;
+end;
+
+function RunTask: Boolean;
+begin
+  Result := RunNextTask;
+  CollectBothIfNeeded;
+end;
+
+end.

@@ -22,7 +22,9 @@ type
 
   { of properties whose value is somewhere else }
   TNativeProperty = (kArrayLength, kStringLength, kFunctionLength, kFunctionName, kFunctionPrototype,
-    kFunctionArguments, kFunctionCaller, kBoundFunctionLength, kBoundFunctionName, kErrorStack);
+    kFunctionArguments, kFunctionCaller, kBoundFunctionLength, kBoundFunctionName, kErrorStack,
+    { becomes an ordinary one as soon as somebody wants it, with what ApiHooks.MakeValue says }
+    kLazy);
 
   TPropertyKind = (kNone, kData, kAccessor, kNative);
 
@@ -54,6 +56,20 @@ type
     procedure SetAccessor(AGetter, ASetter: TTagged; Attributes: LongInt);
   end;
 
+  { what the browser knows about objects of the type JS_SPECIAL_API_OBJECT, and Window about its numbers }
+  TApiHooks = record
+    { something that is no property of the object itself }
+    GetOwn: function(V: TTagged; const Key: TPropertyKey; out Value: TTagged; out Attributes: LongInt): Boolean;
+    { These do it, and say in Result_ whether it worked. False if nothing is special about this key }
+    SetValue: function(V: TTagged; const Key: TPropertyKey; Value: TTagged): Boolean;
+    Define: function(V: TTagged; const Key: TPropertyKey; const D: TPropertyDescriptor; out Result_: Boolean): Boolean;
+    Delete: function(V: TTagged; const Key: TPropertyKey; out Result_: Boolean): Boolean;
+    { a FIXED_ARRAY of strings, those that are enumerable or all }
+    Keys: function(V: TTagged; OnlyEnumerable: Boolean): TTagged;
+    { of a property kLazy with this name }
+    MakeValue: function(Holder, Name: TTagged): TTagged;
+  end;
+
   TKeyFilter = (kStrings, kSymbols, kEnumerable);
   TKeyFilters = set of TKeyFilter;
 
@@ -61,6 +77,9 @@ type
   TShouldThrow = (kDontThrow, kThrowOnError);
 
   TIntegrityLevel = (kNonextensible, kSealed, kFrozen);
+
+var
+  ApiHooks: TApiHooks;
 
 { --- keys --- }
 
@@ -142,6 +161,8 @@ function ValueOfProperty(Holder: TTagged; const P: TOwnProperty; const Key: TPro
 
 { These know that V is no proxy and has nothing special, or do what is right for what they are }
 function GetOwn(V: TTagged; const Key: TPropertyKey; out P: TOwnProperty): Boolean;
+{ without what ApiHooks know }
+function GetOwnOrdinary(V: TTagged; const Key: TPropertyKey; out P: TOwnProperty): Boolean;
 { it is not there yet. Nobody is asked }
 procedure AddProperty(V: TTagged; const Key: TPropertyKey; Value: TTagged; Attributes: LongInt;
   IsAccessor: Boolean = False; Info: TTagged = 0);
@@ -553,6 +574,20 @@ end;
 
 { --- native properties --- }
 
+procedure Reconfigure(V: TTagged; const Key: TPropertyKey; const P: TOwnProperty; Value: TTagged; Attributes: LongInt;
+  IsAccessor: Boolean; Info: TTagged = 0); forward;
+
+function MakeLazyValue(Holder, Info: TTagged): TTagged;
+var
+  P: TOwnProperty;
+  Key: TPropertyKey;
+begin
+  Key := KeyOfName(PAccessorInfo(At(Info)).Name);
+  Result := ApiHooks.MakeValue(Holder, Key.Name);
+  if GetOwnOrdinary(Holder, Key, P) and (P.Value = Info) then
+    Reconfigure(Holder, Key, P, Result, P.Attributes, False);
+end;
+
 function GetNativeProperty(Holder, Info: TTagged): TTagged;
 var
   S: PSharedFunctionInfo;
@@ -575,6 +610,8 @@ begin
       Result := FunctionPrototype(Holder);
     TNativeProperty.kErrorStack:
       Result := GetErrorStack(Holder);
+    TNativeProperty.kLazy:
+      Result := MakeLazyValue(Holder, Info);
   else
     Result := NullValue;
   end;
@@ -839,7 +876,26 @@ begin
     P.Kind := TPropertyKind.kAccessor;
 end;
 
+function HasHooks(V: TTagged; const Key: TPropertyKey): Boolean; inline;
+begin
+  Result := (TypeOf(V) = TInstanceType.JS_SPECIAL_API_OBJECT) or ((Key.Name = 0) and
+    (TypeOf(V) = TInstanceType.JS_GLOBAL_PROXY) and Assigned(ApiHooks.GetOwn));
+end;
+
 function GetOwn(V: TTagged; const Key: TPropertyKey; out P: TOwnProperty): Boolean;
+begin
+  if HasHooks(V, Key) and ApiHooks.GetOwn(V, Key, P.Value, P.Attributes) then
+  begin
+    P.Kind := TPropertyKind.kData;
+    P.IsTypedElement := False;
+    P.Slot := nil;
+    P.Entry := -1;
+    Exit(True);
+  end;
+  Result := GetOwnOrdinary(V, Key, P);
+end;
+
+function GetOwnOrdinary(V: TTagged; const Key: TPropertyKey; out P: TOwnProperty): Boolean;
 var
   Map: PMap;
   Details: LongInt;
@@ -990,7 +1046,7 @@ end;
 
 { an own one becomes another. Info is an ACCESSOR_INFO that stays, or 0 }
 procedure Reconfigure(V: TTagged; const Key: TPropertyKey; const P: TOwnProperty; Value: TTagged; Attributes: LongInt;
-  IsAccessor: Boolean; Info: TTagged = 0);
+  IsAccessor: Boolean; Info: TTagged);
 var
   Map: PMap;
   New: TTagged;
@@ -1819,6 +1875,9 @@ begin
       { its elements may come and go }
       if not IsFixedLength(V) then
         Exit(Fail(ShouldThrow, TMessageTemplate.kCannotPreventExt));
+    TInstanceType.JS_SPECIAL_API_OBJECT:
+      { they too }
+      Exit(Fail(ShouldThrow, TMessageTemplate.kCannotPreventExt));
   end;
   if TMapFlag.kIsExtensible in Map.Flags then
     AddIntegrity(V, 0);
@@ -2060,6 +2119,12 @@ begin
         Exit(True);
       end;
   end;
+  if HasHooks(V, Key) and ApiHooks.Define(V, Key, Descriptor, Result) then
+  begin
+    if not Result then
+      Fail(ShouldThrow, TMessageTemplate.kRedefineDisallowed, KeyToValue(Key));
+    Exit;
+  end;
   Result := OrdinaryDefineOwnProperty(V, Key, Descriptor, ShouldThrow);
 end;
 
@@ -2150,7 +2215,8 @@ begin
     Exit(Fail(ShouldThrow, TMessageTemplate.kStrictCannotCreateProperty, KeyToValue(Key), ObjectTypeOf(Receiver),
       Receiver));
   case TypeOf(Receiver) of
-    TInstanceType.JS_PROXY, TInstanceType.JS_MODULE_NAMESPACE, TInstanceType.JS_TYPED_ARRAY:
+    TInstanceType.JS_PROXY, TInstanceType.JS_MODULE_NAMESPACE, TInstanceType.JS_TYPED_ARRAY,
+    TInstanceType.JS_SPECIAL_API_OBJECT:
       begin
         if GetOwnPropertyDescriptor(Receiver, Key, D) then
         begin
@@ -2229,6 +2295,9 @@ begin
         end;
       TInstanceType.JS_MODULE_NAMESPACE:
         Exit(Fail(ShouldThrow, TMessageTemplate.kStrictReadOnlyProperty, KeyToValue(Key), ObjectTypeOf(V), V));
+      TInstanceType.JS_SPECIAL_API_OBJECT:
+        if (Holder = Receiver) and ApiHooks.SetValue(Holder, Key, Value) then
+          Exit(True);
     end;
     if GetOwn(Holder, Key, P) then
     begin
@@ -2267,6 +2336,8 @@ begin
         end;
         Exit(True);
       end;
+      if P.Slot = nil then
+        Exit(SetOnReceiver(Key, Value, Receiver, False, ShouldThrow));
       P.Slot^ := Value;
       Exit(True);
     end;
@@ -2307,7 +2378,13 @@ begin
         Exit(True);
       end;
   end;
-  if not GetOwn(V, Key, P) then
+  if HasHooks(V, Key) and ApiHooks.Delete(V, Key, Result) then
+  begin
+    if not Result then
+      Fail(ShouldThrow, TMessageTemplate.kStrictCannotDeleteProperty, KeyToValue(Key), V);
+    Exit;
+  end;
+  if not GetOwnOrdinary(V, Key, P) then
     Exit(True);
   if P.Attributes and kDontDelete <> 0 then
     Exit(Fail(ShouldThrow, TMessageTemplate.kStrictCannotDeleteProperty, KeyToValue(Key), V));
@@ -2321,7 +2398,7 @@ function OwnPropertyKeys(V: TTagged; Filter: TKeyFilters): TTagged;
 var
   Map: PMap;
   Count, Capacity: LongInt;
-  List: TTagged;
+  List, Added: TTagged;
 
   procedure Add(Key: TTagged);
   begin
@@ -2454,13 +2531,32 @@ var
     end;
   end;
 
+  { what only the browser knows of }
+  procedure AddAdded;
+  var
+    I: LongInt;
+  begin
+    Added := ApiHooks.Keys(V, TKeyFilter.kEnumerable in Filter);
+    for I := 0 to FixedArray(Added).Length - 1 do
+      Add(FixedArray(Added).Items[I]);
+  end;
+
 begin
   Map := MapOf(V);
   if Map.InstanceType = TInstanceType.JS_GLOBAL_PROXY then
   begin
     if Map.Prototype = NullValue then
       Exit(EmptyFixedArray);
-    Exit(OwnPropertyKeys(Map.Prototype, Filter));
+    Result := OwnPropertyKeys(Map.Prototype, Filter);
+    if not Assigned(ApiHooks.Keys) or not (TKeyFilter.kStrings in Filter) then
+      Exit;
+    Added := ApiHooks.Keys(V, TKeyFilter.kEnumerable in Filter);
+    Count := FixedArray(Added).Length;
+    if Count = 0 then
+      Exit;
+    Added := CopyFixedArray(Added, Count, Count + FixedArray(Result).Length);
+    Move(FixedArray(Result).Items[0], FixedArray(Added).Items[Count], FixedArray(Result).Length * kTaggedSize);
+    Exit(Added);
   end;
   Capacity := 0;
   Count := 0;
@@ -2474,7 +2570,11 @@ begin
       if Map.InstanceType = TInstanceType.JS_MODULE_NAMESPACE then
         AddNamespace
       else
+      begin
+        if Map.InstanceType = TInstanceType.JS_SPECIAL_API_OBJECT then
+          AddAdded;
         AddElements;
+      end;
       AddNames(False);
     end;
     if TKeyFilter.kSymbols in Filter then
@@ -2540,6 +2640,8 @@ var
 begin
   if TypeOf(V) = TInstanceType.JS_GLOBAL_PROXY then
     V := MapOf(V).Prototype;
+  if TypeOf(V) = TInstanceType.JS_SPECIAL_API_OBJECT then
+    Exit(PreventExtensions(V, ShouldThrow));
   if (Level = TIntegrityLevel.kFrozen) and (TypeOf(V) = TInstanceType.JS_TYPED_ARRAY) then
   begin
     if not IsFixedLength(V) then
@@ -2620,6 +2722,7 @@ begin
   begin
     Map := MapOf(Holder);
     if (Map.InstanceType <= TInstanceType.JS_GLOBAL_OBJECT) or (Map.InstanceType = TInstanceType.JS_TYPED_ARRAY) or
+      (Map.InstanceType = TInstanceType.JS_SPECIAL_API_OBJECT) or
       (Map.InstanceType = TInstanceType.JS_PRIMITIVE_WRAPPER) or (JSObject(Holder).Elements <> EmptyFixedArray) then
       IsSimple := (Map.InstanceType = TInstanceType.JS_PRIMITIVE_WRAPPER) and
         (JSObject(Holder).Elements = EmptyFixedArray) and (PJSPrimitiveWrapper(At(Holder)).Value = EmptyString);

@@ -1,7 +1,7 @@
 { blink.counters_attachment_context - the counters of CSS, as they stand while the boxes of a page are made one after
   the other; and the numbers of list items. After core/css/counters_attachment_context.*, core/style/
   counter_directives.* and core/html/list_item_ordinal.* of Blink, Chromium 150.0.7871.323. Copyright 2022, 2024 The
-  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence: licences/chromium.txt.
+  Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
 
   What is different here:
   - A list item gets its number when it is made, from the one before it, and not when somebody asks for it.

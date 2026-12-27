@@ -264,7 +264,7 @@ begin
             S.Accumulator := CallFunction(Trap, Handler, @Three[0], 3);
             Exit(False);
           end;
-        TInstanceType.JS_API_OBJECT:
+        TInstanceType.JS_API_OBJECT, TInstanceType.JS_SPECIAL_API_OBJECT:
           if IsCallable(Callee) then
           begin
             Callee := PJSApiObject(At(Callee)).CallHandler;

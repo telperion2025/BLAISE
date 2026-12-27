@@ -30,6 +30,8 @@ type
 
   THTMLTreeBuilder = class(TGarbageCollected)
   private
+    { a script that has just ended }
+    FScriptToProcess: TElement;
     { whose state depends on what the last tag was. It belongs to the parser }
     FTokenizer: THTMLTokenizer;
     FOptions: THTMLParserOptions;
@@ -50,6 +52,8 @@ type
     constructor Create(Tokenizer: THTMLTokenizer; Document: TDocument; const Options: THTMLParserOptions;
       FragmentTarget: TDocumentFragment; ContextElement: TElement);
     procedure Trace(Visitor: TVisitor); override;
+    { a script that has just ended, once; or nil }
+    function TakeScript: TElement;
     function OpenElements: PHTMLElementStack;
     function IsParsingFragment: Boolean;
     procedure ConstructTree(Token: PAtomicHTMLToken);
@@ -227,7 +231,14 @@ begin
   inherited Trace(Visitor);
   Visitor.Trace(FTree);
   Visitor.Trace(FFragmentTarget);
+  Visitor.Trace(FScriptToProcess);
   Visitor.Trace(FContextElementStackItem);
+end;
+
+function THTMLTreeBuilder.TakeScript: TElement;
+begin
+  Result := FScriptToProcess;
+  FScriptToProcess := nil;
 end;
 
 function THTMLTreeBuilder.OpenElements: PHTMLElementStack;
@@ -1604,7 +1615,10 @@ begin
     kTextMode:
       begin
         if (Tag = kScriptTag) and FTree.CurrentStackItem.MatchesHTMLTag(kScriptTag) then
+        begin
           FTokenizer.State := kDataState;
+          FScriptToProcess := FTree.CurrentElement;
+        end;
         OpenElements.Pop;
         FInsertionMode := FOriginalInsertionMode;
       end;
@@ -2025,6 +2039,7 @@ begin
         if (Token.Name = TQualifiedName(kSVGScriptTag).LocalName) and
           FTree.CurrentStackItem.HasTagName(kSVGScriptTag) then
         begin
+          FScriptToProcess := FTree.CurrentElement;
           OpenElements.Pop;
           Exit;
         end;

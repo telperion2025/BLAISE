@@ -134,9 +134,15 @@ type
       write FRedirectAttachToFosterParent;
   end;
 
+var
+  { of a name that a script may have a class for, with its attributes. nil if that is not so }
+  CreateParsedElement: function(Document: TDocument; Parent: TContainerNode; const Name: TQualifiedName;
+    const Attributes: TAttributes; IsFragment: Boolean): TElement;
+
 implementation
 
-uses blink.string_functions, blink.html_elements, blink.html_tokenizer, base.strings.string_view, icu.brkiter;
+uses blink.v8_binding, blink.string_functions, blink.html_elements, blink.html_tokenizer, base.strings.string_view,
+  icu.brkiter;
 
 function NewTask(Operation: TConstructionOperation): TConstructionTask;
 begin
@@ -172,8 +178,13 @@ begin
 end;
 
 procedure ExecuteInsertTask(var Task: TConstructionTask);
+var IsCustom: Boolean;
 begin
+  IsCustom := (Task.Child is TElement) and (TElement(Task.Child).CustomState <> kUncustomized) and
+    Assigned(PushReactions);
+  if IsCustom then PushReactions();
   Insert(Task);
+  if IsCustom then PopReactions();
   if Task.Child is TElement then
   begin
     TElement(Task.Child).BeginParsingChildren;
@@ -496,11 +507,32 @@ begin
   else Result := CurrentNode.GetDocument;
 end;
 
+function MayBeCustom(const Name: TQualifiedName; Token: PAtomicHTMLToken): Boolean;
+var A: TAttribute;
+begin
+  if Pos('-', Name.LocalName.Text) > 0 then Exit(True);
+  for A in Token.Attributes do
+    if A.Name.LocalName.Text = 'is' then Exit(True);
+  Result := False;
+end;
+
 function THTMLConstructionSite.CreateElement(Token: PAtomicHTMLToken; const NamespaceUri: TAtomicString): TElement;
 var TagName: TQualifiedName;
 begin
   if Token.IsValidHTMLTag and (NamespaceUri = kXHTMLNamespaceURI) then TagName := Token.HTMLTag
   else TagName := TQualifiedName.Create(NullAtom, Token.Name, NamespaceUri);
+  if Assigned(CreateParsedElement) and (NamespaceUri = kXHTMLNamespaceURI) and MayBeCustom(TagName, Token) then
+  begin
+    { its constructor may look at the tree }
+    if not FIsParsingFragment then Flush;
+    Result := CreateParsedElement(OwnerDocumentForCurrentNode, CurrentNode, TagName, Token.Attributes,
+      FIsParsingFragment);
+    if Result <> nil then
+    begin
+      Result.SetFlag(kCreatedByParserFlag);
+      Exit;
+    end;
+  end;
   Result := OwnerDocumentForCurrentNode.CreateElement(TagName);
   Result.SetFlag(kCreatedByParserFlag);
   if Result.IsFormAssociated and (FForm <> nil) then Result.AssociateWithForm(FForm);

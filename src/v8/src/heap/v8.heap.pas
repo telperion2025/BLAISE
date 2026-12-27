@@ -21,6 +21,15 @@ type
   TForeignFinalizer = procedure(Address: Pointer; Size: PtrUInt);
   { is called when all is marked that is still used. It may ask IsMarked, and forget objects that are not }
   TWeakCallback = procedure;
+  { the browser has objects of its own, some of which stand for one here and keep it, as it does them }
+  TEmbedderHooks = record
+    { MarkValue is to be called for all that they keep without being asked }
+    MarkRoots: procedure;
+    { there is a use for the object with this number }
+    MarkObject: procedure(Embedded: TTagged);
+    { goes on with what follows from that. False if there was nothing to do }
+    MarkMore: function: Boolean;
+  end;
 
 const
   kForeignFinalizerCount = 8;
@@ -35,6 +44,7 @@ var
   CollectionCount: LongInt;
   { for tests: a collection every so many allocations, or 0 }
   StressInterval: LongInt;
+  EmbedderHooks: TEmbedderHooks;
   { of the FOREIGNs with that Kind }
   ForeignFinalizers: array[0..kForeignFinalizerCount - 1] of TForeignFinalizer;
 
@@ -54,6 +64,8 @@ procedure AddWeakCallback(Callback: TWeakCallback);
 function IsMarked(V: TTagged): Boolean; inline;
 { what it keeps too }
 procedure MarkAll(V: TTagged);
+{ only for TEmbedderHooks }
+procedure MarkValue(V: TTagged);
 
 implementation
 
@@ -468,14 +480,21 @@ begin
   end;
 end;
 
+procedure MarkValue(V: TTagged);
+begin
+  Mark(V);
+end;
+
 procedure MarkPending;
 var
   V: TTagged;
   P: PByte;
   Map: PMap;
 begin
-  while PendingCount > 0 do
+  while (PendingCount > 0) or (Assigned(EmbedderHooks.MarkMore) and EmbedderHooks.MarkMore()) do
   begin
+    if PendingCount = 0 then
+      Continue;
     Dec(PendingCount);
     V := TTagged(Pending[PendingCount]);
     P := At(V);
@@ -486,6 +505,12 @@ begin
     case Map.Visitor of
       TVisitorKind.kFixed:
         MarkRange(PTagged(P + Map.TaggedStart), (Map.TaggedEnd - Map.TaggedStart) shr 2);
+      TVisitorKind.kApiObject:
+        begin
+          MarkRange(PTagged(P + Map.TaggedStart), (Map.TaggedEnd - Map.TaggedStart) shr 2);
+          if (PJSApiObject(P).Embedded <> 0) and Assigned(EmbedderHooks.MarkObject) then
+            EmbedderHooks.MarkObject(PJSApiObject(P).Embedded);
+        end;
       TVisitorKind.kArray:
         MarkRange(PTagged(P + kFixedArrayHeaderSize), PFixedArray(P).Length);
       TVisitorKind.kWeakCell:
@@ -796,6 +821,8 @@ begin
     MarkRange(RootRanges[I].First, RootRanges[I].Count);
   if StackFirst <> nil then
     MarkRange(StackFirst, PTagged(StackTopAt^) - StackFirst);
+  if Assigned(EmbedderHooks.MarkRoots) then
+    EmbedderHooks.MarkRoots();
   { what registers have is on the stack then }
   setjmp(Registers);
   MarkStack(@Registers);

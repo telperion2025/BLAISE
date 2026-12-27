@@ -11,10 +11,12 @@
   What is different here:
 
   - All these classes know each other, which in Pascal takes one unit.
-  - It holds what reading and showing a page needs: no events, scripts,
-    mutation observers or live collections yet.
-  - The only shadow trees are those of the browser itself, such as what is
-    inside a text field. Who builds one gives each slot its nodes.
+  - What scripts call is in blink.dom_bindings. What only follows a change,
+    as ranges and observers do, has a hook in DOMHooks.
+  - The shadow trees of the browser itself, such as what is inside a text
+    field, are built just before the page is shown. Who builds one gives each
+    slot its nodes. Those of scripts find out by themselves which slot shows
+    which node, as soon as something changes.
   - Attributes are always kept in the element. The original also has them as
     properties of the style and of animated SVG, and shares them.
   - An error that the original throws is a result False here. }
@@ -24,7 +26,9 @@ unit blink.dom;
 
 interface
 
-uses blink.heap, blink.vector, blink.atomic_string, blink.qualified_name, blink.attribute;
+uses v8.objects, blink.heap, blink.vector, blink.atomic_string, blink.qualified_name, blink.attribute,
+  blink.script_wrappable,
+  blink.event, blink.idl, blink.v8_binding;
 
 type
   TNodeType = (kNoNode, kElementNode, kAttributeNode, kTextNode, kCdataSectionNode, kEntityReferenceNode,
@@ -34,7 +38,7 @@ type
   TCompatibilityMode = (kQuirksMode, kLimitedQuirksMode, kNoQuirksMode);
 
   TNodeFlag = (kIsContainerFlag, kIsConnectedFlag, kIsFinishedParsingChildrenFlag, kIsLinkFlag,
-    kCreatedByParserFlag, kHasDuplicateAttributesFlag, kIsInShadowTreeFlag);
+    kCreatedByParserFlag, kHasDuplicateAttributesFlag, kIsInShadowTreeFlag, kNeedsSlotEventFlag);
   TNodeFlags = set of TNodeFlag;
 
   TContainerNode = class;
@@ -44,8 +48,25 @@ type
   TDocumentFragment = class;
   TShadowRoot = class;
   TSlotElement = class;
+  TAttr = class;
+  TNode = class;
+  TNodes = array of TNode;
 
-  TNode = class(TGarbageCollected)
+  TShadowRootMode = (kUserAgentMode, kOpenMode, kClosedMode);
+  TCustomElementState = (kUncustomized, kUndefinedElement, kPrecustomized, kCustomElement, kFailedElement);
+
+  { what few nodes have }
+  TNodeExtras = class(TGarbageCollected)
+  private
+    FNames: array of UnicodeString;
+    FObjects: array of TScriptWrappable;
+  public
+    { see blink.mutation_observer }
+    Observers: array of TGarbageCollected;
+    procedure Trace(Visitor: TVisitor); override;
+  end;
+
+  TNode = class(TEventTarget)
   private
     FFlags: TNodeFlags;
     FDocument: TDocument;
@@ -53,14 +74,30 @@ type
     FPrevious, FNext: TNode;
     FAssignedSlot: TSlotElement;
     FLayoutObject: TGarbageCollected;
+    FExtras: TNodeExtras;
+    function GetPart(const Name: UnicodeString): TScriptWrappable;
+    procedure SetPart(const Name: UnicodeString; Value: TScriptWrappable);
   protected
     { this node, or one above it, is now below InsertionPoint; and no longer }
     procedure InsertedInto(InsertionPoint: TContainerNode); virtual;
     procedure RemovedFrom(InsertionPoint: TContainerNode); virtual;
     procedure DidMoveToNewDocument(OldDocument: TDocument); virtual;
+    { all that was inserted with it is in its place, and a script may run }
+    procedure DidInsertSubtree; virtual;
+    { the copy has its attributes, but no children yet }
+    procedure CopyStateTo(Copy: TNode); virtual;
   public
     constructor Create(ADocument: TDocument);
     procedure Trace(Visitor: TVisitor); override;
+    { --- of an event target --- }
+    function EventParent(Event: TEvent): TEventTarget; override;
+    function Retargeted(Other: TEventTarget): TEventTarget; override;
+    function IsSlotted: Boolean; override;
+    function IsInShadow: Boolean; override;
+    function IsInClosedShadow: Boolean; override;
+    function RootIncludes(Other: TEventTarget): Boolean; override;
+    function EventRealm: TRealm; override;
+    { --- as a node --- }
     function GetNodeType: TNodeType; virtual; abstract;
     function NodeName: UnicodeString; virtual; abstract;
     function NodeValue: UnicodeString; virtual;
@@ -93,9 +130,27 @@ type
     function TreeRoot: TNode;
     { takes it out of its parent }
     procedure Remove;
-    { a new node like this one, without a parent; Deep: with all that is below it.
-      Not for documents, fragments and the kinds of nodes that only stand beside a document }
-    function CloneNode(Deep: Boolean): TNode;
+    { a new node like this one, without a parent; Deep: with all that is below it. Not for shadow roots. It belongs to
+      Document_, or if that is nil to the same one }
+    function CloneNode(Deep: Boolean; Document_: TDocument = nil): TNode;
+    { the number of children before it }
+    function NodeIndex: LongInt;
+    { of a document the element, and of others what stands for them; or nil }
+    function ParentOrShadowHost: TNode;
+    { the root above the shadow trees }
+    function ShadowIncludingRoot: TNode;
+    { nil if it is in none }
+    function ContainingShadowRoot: TShadowRoot;
+    function ShadowIncludes(Other: TNode): Boolean;
+    function IsEqualNode(Other: TNode): Boolean;
+    { the bits of compareDocumentPosition }
+    function ComparePosition(Other: TNode): LongInt;
+    { nodes that can have a slot: elements and text }
+    function IsSlottable: Boolean;
+    { a list of its children, or whatever else there is once for a node. nil if nobody has asked yet }
+    property Parts[const Name: UnicodeString]: TScriptWrappable read GetPart write SetPart;
+    function EnsureExtras: TNodeExtras;
+    property Extras: TNodeExtras read FExtras;
     function GetFlag(Flag: TNodeFlag): Boolean; inline;
     procedure SetFlag(Flag: TNodeFlag; Value: Boolean = True); inline;
     property GetDocument: TDocument read FDocument;
@@ -108,9 +163,16 @@ type
     property AssignedSlot: TSlotElement read FAssignedSlot;
   end;
 
+  { why a node may not be where somebody wants it }
+  TInsertionError = record
+    Code: TDOMExceptionCode;
+    Message: UnicodeString;
+  end;
+
   TContainerNode = class(TNode)
   private
     FFirstChild, FLastChild: TNode;
+    procedure InsertAll(const Nodes: TNodes; NextChild: TNode);
     procedure RemoveBetween(Previous, Next, OldChild: TNode);
     procedure InsertBeforeCommon(NextChild, NewChild: TNode);
     procedure AppendChildCommon(Child: TNode);
@@ -136,6 +198,16 @@ type
     function InsertBefore(NewChild, NextChild: TNode): Boolean;
     function RemoveChild(OldChild: TNode): Boolean;
     procedure RemoveChildren;
+    { whether the DOM standard allows it. Replaced: the child that goes for it }
+    function CheckInsertion(NewChild, NextChild, Replaced: TNode; out Error: TInsertionError): Boolean;
+    { these trust that it was checked, and tell observers }
+    procedure Insert(NewChild, NextChild: TNode);
+    procedure Replace(OldChild, NewChild: TNode);
+    { NewChild, or nothing if it is nil, in place of all children }
+    procedure ReplaceAll(NewChild: TNode);
+    procedure RemoveTold(OldChild: TNode);
+    procedure SetTextContent(const Text: UnicodeString);
+    procedure Normalize;
     function CountChildren: LongInt;
     function GetElementById(const Id: TAtomicString): TElement;
     function FirstElementChild: TElement;
@@ -150,12 +222,16 @@ type
     constructor Create(ADocument: TDocument; const Text: UnicodeString);
     function NodeValue: UnicodeString; override;
     procedure SetData(const Text: UnicodeString);
+    { tells ranges and observers }
+    procedure ReplaceData(Offset, Count: LongInt; const Text: UnicodeString);
     procedure ParserAppendData(const Text: UnicodeString);
     function Length: SizeInt; inline;
     property Data: UnicodeString read FData write SetData;
   end;
 
   TText = class(TCharacterData)
+  public
+    function IdlInterface: LongInt; override;
   public const
     { the parser makes no longer ones }
     kDefaultLengthLimit = 1 shl 16;
@@ -163,16 +239,21 @@ type
     function GetNodeType: TNodeType; override;
     function NodeName: UnicodeString; override;
     function ContainsOnlyWhitespace: Boolean;
+    { this one keeps what is before Offset }
+    function SplitText(Offset: LongInt): TText;
+    function WholeText: UnicodeString;
   end;
 
   TCDATASection = class(TText)
   public
+    function IdlInterface: LongInt; override;
     function GetNodeType: TNodeType; override;
     function NodeName: UnicodeString; override;
   end;
 
   TComment = class(TCharacterData)
   public
+    function IdlInterface: LongInt; override;
     function GetNodeType: TNodeType; override;
     function NodeName: UnicodeString; override;
   end;
@@ -182,6 +263,7 @@ type
     FTarget: UnicodeString;
   public
     constructor Create(ADocument: TDocument; const ATarget, Text: UnicodeString);
+    function IdlInterface: LongInt; override;
     function GetNodeType: TNodeType; override;
     function NodeName: UnicodeString; override;
     property Target: UnicodeString read FTarget;
@@ -192,6 +274,7 @@ type
     FName, FPublicId, FSystemId: UnicodeString;
   public
     constructor Create(ADocument: TDocument; const AName, APublicId, ASystemId: UnicodeString);
+    function IdlInterface: LongInt; override;
     function GetNodeType: TNodeType; override;
     function NodeName: UnicodeString; override;
     property Name: UnicodeString read FName;
@@ -199,8 +282,34 @@ type
     property SystemId: UnicodeString read FSystemId;
   end;
 
-  TDocumentFragment = class(TContainerNode)
+  { an attribute that a script has as a node. Without an element it has the value itself }
+  TAttr = class(TNode)
+  private
+    FElement: TElement;
+    FName: TQualifiedName;
+    FValue: UnicodeString;
+    function GetValue: UnicodeString;
+    procedure SetValue(const Text: UnicodeString);
   public
+    constructor Create(ADocument: TDocument; const AName: TQualifiedName; const AValue: UnicodeString);
+    procedure Trace(Visitor: TVisitor); override;
+    function IdlInterface: LongInt; override;
+    function GetNodeType: TNodeType; override;
+    function NodeName: UnicodeString; override;
+    function NodeValue: UnicodeString; override;
+    property Element: TElement read FElement;
+    property Name: TQualifiedName read FName;
+    property Value: UnicodeString read GetValue write SetValue;
+  end;
+
+  TDocumentFragment = class(TContainerNode)
+  private
+    FTemplateHost: TElement;
+  public
+    procedure Trace(Visitor: TVisitor); override;
+    function IdlInterface: LongInt; override;
+    { of what is in a template }
+    property TemplateHost: TElement read FTemplateHost write FTemplateHost;
     function GetNodeType: TNodeType; override;
     function NodeName: UnicodeString; override;
   end;
@@ -209,9 +318,20 @@ type
   TShadowRoot = class(TDocumentFragment)
   private
     FHost: TElement;
+    FSlotCount: LongInt;
+    function SlotFor(Child: TNode): TSlotElement;
   public
+    Mode: TShadowRootMode;
+    DelegatesFocus, HasManualSlots, IsClonable, IsSerializable, IsDeclarative, KeepsRegistryNull: Boolean;
+    { a TCustomElementRegistry, if it is not that of the document }
+    Registry: TGarbageCollected;
     constructor Create(AHost: TElement);
     procedure Trace(Visitor: TVisitor); override;
+    function IdlInterface: LongInt; override;
+    function EventParent(Event: TEvent): TEventTarget; override;
+    function IsClosedRoot: Boolean; override;
+    { finds the slot of each child of the host }
+    procedure AssignSlots;
     property Host: TElement read FHost;
   end;
 
@@ -224,12 +344,34 @@ type
     FStyle: TGarbageCollected;
     FShadowRoot: TShadowRoot;
     FShadowPseudoId: TAtomicString;
+    FAttrs: array of TAttr;
+    function FindAttr(const Name: TQualifiedName): TAttr;
+    procedure WillChangeAttribute(const Name: TQualifiedName; const Old, New: TAtomicString; WasNull, IsNull: Boolean);
+    procedure DetachAttr(const Name: TQualifiedName; const Value: TAtomicString);
   protected
     { an attribute is new, has another value, or (Null) is gone }
     procedure AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean); virtual;
   public
+    { of a class that a script made, or nil: see blink.custom_element }
+    CustomDefinition: TGarbageCollected;
+    CustomState: TCustomElementState;
+    CustomQueue: TGarbageCollected;
+    { of <button is="x-button">, whether there is such an attribute or not. Empty if there was none }
+    IsValue: TAtomicString;
     constructor Create(const Name: TQualifiedName; ADocument: TDocument); virtual;
     procedure Trace(Visitor: TVisitor); override;
+    function IdlInterface: LongInt; override;
+    function CompileHandler(Listener: TEventListener): TTagged; override;
+    { the attribute as a node. nil if there is none }
+    function AttrNode(const Name: TQualifiedName): TAttr;
+    { takes the place of one with the same name, which comes back }
+    function SetAttrNode(Attr: TAttr): TAttr;
+    { the place in Attributes of the one that getAttribute() finds, or -1 }
+    function AttributeIndex(const Name: UnicodeString): LongInt;
+    { the text of its own children that are text }
+    function OwnText: UnicodeString;
+    { the root that scripts gave it, or nil }
+    function AuthorShadowRoot: TShadowRoot;
     function GetNodeType: TNodeType; override;
     function NodeName: UnicodeString; override;
     { as a script sees it: in HTML with capital letters }
@@ -284,8 +426,16 @@ type
   TSlotElement = class(THTMLElement)
   private
     FAssigned: TVector<TNode>;
+  protected
+    procedure InsertedInto(InsertionPoint: TContainerNode); override;
+    procedure RemovedFrom(InsertionPoint: TContainerNode); override;
+    procedure AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean); override;
   public
+    { what assign() was given }
+    ManuallyAssigned: TNodes;
     procedure Trace(Visitor: TVisitor); override;
+    { with Flatten what is in slots that are shown here, too, and if nothing is its own children }
+    function AssignedNodes(Flatten: Boolean): TNodes;
     procedure Assign(Node: TNode);
   end;
 
@@ -301,11 +451,32 @@ type
     FTemplateDocument, FTemplateDocumentHost: TDocument;
     FParsing, FIsXML: Boolean;
     FCSSTarget, FFocusedElement: TElement;
+    FInterface: LongInt;
+    FBaseVersion: QWord;
+    FBase: TElement;
   protected
     function CanAcceptChild(NewChild, NextChild: TNode): Boolean; override;
   public
+    { where its scripts run. nil if it has none }
+    Realm: TRealm;
+    { that shows it, or nil }
+    Window: TEventTarget;
+    { a TCustomElementRegistry, if it is not that of the window }
+    Registry: TGarbageCollected;
+    { its address, and the encoding that it was read in }
+    Url, ContentType, CharacterSet: UnicodeString;
+    { of about:blank and about:srcdoc: where it comes from }
+    BaseUrl: UnicodeString;
+    { of <?xml ... ?>, if it has that. XMLStandalone is 0 if that does not say, 1 for no and 2 for yes }
+    HasXMLDeclaration: Boolean;
+    XMLVersion, XMLEncoding: UnicodeString;
+    XMLStandalone: Byte;
+    { of documents that come after it: for createHTMLDocument and the like }
     constructor Create;
     procedure Trace(Visitor: TVisitor); override;
+    function EventParent(Event: TEvent): TEventTarget; override;
+    function IdlInterface: LongInt; override;
+    property DocumentInterface: LongInt read FInterface write FInterface;
     function GetNodeType: TNodeType; override;
     function NodeName: UnicodeString; override;
     { an element of the class for its name }
@@ -317,6 +488,8 @@ type
     { the body or the frameset, or nil }
     function Body: TElement;
     function Head: TElement;
+    { the first base with an address, or nil }
+    function FirstBase: TElement;
     { from the element title, without the spaces around it }
     function Title: UnicodeString;
     function InQuirksMode: Boolean; inline;
@@ -336,11 +509,46 @@ type
     property FocusedElement: TElement read FFocusedElement write FFocusedElement;
   end;
 
+  { whoever wants to know that something changes in a tree, or did }
+  TDOMHooks = record
+    { ranges and iterators. Index is the place before which something comes }
+    Inserted: procedure(Parent: TContainerNode; Index, Count: LongInt);
+    Removing: procedure(Node: TNode; Parent: TContainerNode);
+    DataReplaced: procedure(Node: TCharacterData; Offset, Count, NewCount: LongInt);
+    TextSplit: procedure(Old, New: TText; Offset: LongInt);
+    { Child, which is text, becomes the end of Target and goes }
+    TextMerged: procedure(Target, Child: TText; Length: LongInt);
+    { observers. nil if there are none }
+    ChildListChanged: procedure(Target: TNode; const Added, Removed: TNodes; Previous, Next: TNode);
+    AttributeWillChange: procedure(Target: TElement; const Name: TQualifiedName; const Old: UnicodeString;
+      WasNull: Boolean);
+    DataWillChange: procedure(Target: TNode; const Old: UnicodeString);
+    SlotChanged: procedure(Slot: TSlotElement);
+    { of elements that a script has a class for, or may have }
+    Connected, Disconnected: procedure(Element: TElement);
+    Adopted: procedure(Element: TElement; Old: TDocument);
+    CustomAttribute: procedure(Element: TElement; const Name: TQualifiedName; const Old, New: TAtomicString; WasNull,
+      IsNull: Boolean);
+  end;
+
 var
+  DOMHooks: TDOMHooks;
+  { a node is about to go from its parent: who looks at the tree goes on looking at it for a while }
+  KeepObserving: procedure(Node: TNode; Parent: TContainerNode);
+  { how the text of an attribute such as onclick becomes a function; and there is a new text, or none }
+  CompileAttribute: function(Element: TEventTarget; Listener: TEventListener): TTagged;
+  HandlerAttributeChanged: procedure(Element: TElement; const EventType, Value: UnicodeString; IsNull: Boolean);
+  { what a window shows }
+  DocumentOf: function(Realm: TRealm): TDocument;
+  { goes up with every change of any tree }
+  DOMVersion: QWord;
   { the classes of elements that have one of their own }
   HTMLElementClasses: array[THTMLTag] of TElementClass;
   SVGElementClasses: array[TSVGTag] of TElementClass;
   MathMLElementClasses: array[TMathMLTag] of TElementClass;
+
+{ what scripts see of elements }
+{$I blink.element_interfaces.inc}
 
 { --- walking, in the order of the document. nil after the last --- }
 
@@ -351,6 +559,11 @@ function NextElement(Node: TNode; StayWithin: TNode = nil): TElement;
 function NextElementSibling(Node: TNode): TElement;
 function PreviousElementSibling(Node: TNode): TElement;
 
+{ the last one below }
+function PreviousNode(Node: TNode; StayWithin: TNode = nil): TNode;
+{ also into shadow trees }
+function NextNodeInShadow(Node: TNode; StayWithin: TNode): TNode;
+
 { --- the tree as it is shown: with the shadow trees, and without the children of a host that no slot shows --- }
 
 function FlatFirstChild(Node: TNode): TNode;
@@ -360,7 +573,7 @@ function FlatParentElement(Node: TNode): TElement;
 
 implementation
 
-uses blink.string_functions;
+uses v8.roots, blink.string_functions, blink.names;
 
 { --- walking --- }
 
@@ -437,7 +650,117 @@ begin
   end;
 end;
 
+function PreviousNode(Node, StayWithin: TNode): TNode;
+begin
+  if Node = StayWithin then Exit(nil);
+  if Node.FPrevious = nil then Exit(Node.FParent);
+  Result := Node.FPrevious;
+  while Result.LastChild <> nil do Result := Result.LastChild;
+end;
+
+function NextNodeInShadow(Node, StayWithin: TNode): TNode;
+begin
+  if (Node is TElement) and (TElement(Node).FShadowRoot <> nil) then Exit(TElement(Node).FShadowRoot);
+  Result := Node.FirstChild;
+  while (Result = nil) and (Node <> StayWithin) do
+  begin
+    { behind a shadow tree come the children of its host }
+    if Node is TShadowRoot then
+    begin
+      Node := TShadowRoot(Node).FHost;
+      Result := Node.FirstChild;
+      if Result <> nil then Exit;
+      if Node = StayWithin then Exit;
+    end;
+    Result := Node.FNext;
+    if Result = nil then Node := Node.FParent;
+    if Node = nil then Exit;
+  end;
+end;
+
 { --- TNode --- }
+
+procedure TNodeExtras.Trace(Visitor: TVisitor);
+var I: SizeInt;
+begin
+  inherited Trace(Visitor);
+  for I := 0 to High(FObjects) do Visitor.Trace(FObjects[I]);
+  for I := 0 to High(Observers) do Visitor.Trace(Observers[I]);
+end;
+
+function TNode.EnsureExtras: TNodeExtras;
+begin
+  if FExtras = nil then FExtras := TNodeExtras.Create;
+  Result := FExtras;
+end;
+
+function TNode.GetPart(const Name: UnicodeString): TScriptWrappable;
+var I: SizeInt;
+begin
+  if FExtras <> nil then
+    for I := 0 to High(FExtras.FNames) do
+      if FExtras.FNames[I] = Name then Exit(FExtras.FObjects[I]);
+  Result := nil;
+end;
+
+procedure TNode.SetPart(const Name: UnicodeString; Value: TScriptWrappable);
+var I: SizeInt;
+begin
+  EnsureExtras;
+  for I := 0 to High(FExtras.FNames) do
+    if FExtras.FNames[I] = Name then
+    begin
+      FExtras.FObjects[I] := Value;
+      Exit;
+    end;
+  Insert(Name, FExtras.FNames, 0);
+  Insert(Value, FExtras.FObjects, 0);
+end;
+
+{ --- a node that gets events --- }
+
+function TNode.EventParent(Event: TEvent): TEventTarget;
+begin
+  if FAssignedSlot <> nil then Result := FAssignedSlot else Result := FParent;
+end;
+
+function TNode.IsSlotted: Boolean;
+begin
+  Result := FAssignedSlot <> nil;
+end;
+
+function TNode.IsInShadow: Boolean;
+begin
+  Result := IsInShadowTree;
+end;
+
+function TNode.IsInClosedShadow: Boolean;
+var Root: TShadowRoot;
+begin
+  Root := ContainingShadowRoot;
+  Result := (Root <> nil) and (Root.Mode <> kOpenMode);
+end;
+
+function TNode.RootIncludes(Other: TEventTarget): Boolean;
+begin
+  Result := (Other is TNode) and TreeRoot.ShadowIncludes(TNode(Other));
+end;
+
+function TNode.Retargeted(Other: TEventTarget): TEventTarget;
+var Root: TShadowRoot; Node: TNode;
+begin
+  Node := Self;
+  repeat
+    Root := Node.ContainingShadowRoot;
+    if (Root = nil) or ((Other is TNode) and Root.ShadowIncludes(TNode(Other))) then Exit(Node);
+    Node := Root.FHost;
+  until False;
+end;
+
+function TNode.EventRealm: TRealm;
+begin
+  Result := FDocument.Realm;
+end;
 
 constructor TNode.Create(ADocument: TDocument);
 begin
@@ -453,6 +776,7 @@ begin
   Visitor.Trace(FNext);
   Visitor.Trace(FAssignedSlot);
   Visitor.Trace(FLayoutObject);
+  Visitor.Trace(FExtras);
 end;
 
 function TNode.NodeValue: UnicodeString;
@@ -583,34 +907,249 @@ begin
   while Result.FParent <> nil do Result := Result.FParent;
 end;
 
-function TNode.CloneNode(Deep: Boolean): TNode;
-var
-  Child: TNode;
-  Attribute: TAttribute;
+function TNode.NodeIndex: LongInt;
+var Node: TNode;
 begin
+  Result := 0;
+  Node := FPrevious;
+  while Node <> nil do
+  begin
+    Inc(Result);
+    Node := Node.FPrevious;
+  end;
+end;
+
+function TNode.ParentOrShadowHost: TNode;
+begin
+  if Self is TShadowRoot then Result := TShadowRoot(Self).FHost else Result := FParent;
+end;
+
+function TNode.ContainingShadowRoot: TShadowRoot;
+var Root: TNode;
+begin
+  if not IsInShadowTree then Exit(nil);
+  Root := TreeRoot;
+  if Root is TShadowRoot then Result := TShadowRoot(Root) else Result := nil;
+end;
+
+function TNode.ShadowIncludingRoot: TNode;
+begin
+  Result := TreeRoot;
+  while Result is TShadowRoot do Result := TShadowRoot(Result).FHost.TreeRoot;
+end;
+
+function TNode.ShadowIncludes(Other: TNode): Boolean;
+begin
+  while (Other <> nil) and (Other <> Self) do Other := Other.ParentOrShadowHost;
+  Result := Other <> nil;
+end;
+
+function TNode.IsSlottable: Boolean;
+begin
+  Result := (Self is TElement) or (Self is TText);
+end;
+
+function TNode.IsEqualNode(Other: TNode): Boolean;
+var A, B: TNode; Attribute: TAttribute; I: SizeInt;
+begin
+  if Other = nil then Exit(False);
+  if Other = Self then Exit(True);
+  if GetNodeType <> Other.GetNodeType then Exit(False);
+  case GetNodeType of
+    kDocumentTypeNode:
+      if (TDocumentType(Self).Name <> TDocumentType(Other).Name) or
+         (TDocumentType(Self).PublicId <> TDocumentType(Other).PublicId) or
+         (TDocumentType(Self).SystemId <> TDocumentType(Other).SystemId) then Exit(False);
+    kElementNode:
+      begin
+        if (TElement(Self).TagQName <> TElement(Other).TagQName) or
+           (TElement(Self).Attributes.Size <> TElement(Other).Attributes.Size) then Exit(False);
+        for Attribute in TElement(Self).Attributes do
+        begin
+          I := FindAttributeIndex(TElement(Other).FAttributes, Attribute.Name);
+          if (I = kNotFound) or (TElement(Other).FAttributes[I].Value <> Attribute.Value) then Exit(False);
+        end;
+      end;
+    kAttributeNode:
+      if not TAttr(Self).FName.Matches(TAttr(Other).FName) or (TAttr(Self).Value <> TAttr(Other).Value) then
+        Exit(False);
+  else
+    if (NodeName <> Other.NodeName) or (NodeValue <> Other.NodeValue) then Exit(False);
+  end;
+  A := FirstChild;
+  B := Other.FirstChild;
+  while (A <> nil) and (B <> nil) do
+  begin
+    if not A.IsEqualNode(B) then Exit(False);
+    A := A.FNext;
+    B := B.FNext;
+  end;
+  Result := A = B;
+end;
+
+function TNode.ComparePosition(Other: TNode): LongInt;
+const
+  kDisconnected = 1;
+  kPreceding = 2;
+  kFollowing = 4;
+  kContains = 8;
+  kContainedBy = 16;
+  kSpecific = 32;
+var
+  Mine, Its, Node: TNode;
+  MyAttr, ItsAttr: TAttr;
+  MyDepth, ItsDepth, I: LongInt;
+  Attribute: TAttribute;
+
+  function Apart: LongInt;
+  begin
+    if PtrUInt(Pointer(Self)) > PtrUInt(Pointer(Other)) then Result := kPreceding else Result := kFollowing;
+    Result := Result or kDisconnected or kSpecific;
+  end;
+
+begin
+  if Other = Self then Exit(0);
+  MyAttr := nil;
+  ItsAttr := nil;
+  Mine := Self;
+  Its := Other;
+  if Self is TAttr then
+  begin
+    MyAttr := TAttr(Self);
+    Mine := MyAttr.FElement;
+  end;
+  if Other is TAttr then
+  begin
+    ItsAttr := TAttr(Other);
+    Its := ItsAttr.FElement;
+  end;
+  if (Mine = nil) or (Its = nil) then Exit(Apart);
+  if (MyAttr <> nil) and (ItsAttr <> nil) and (Mine = Its) then
+    for Attribute in TElement(Mine).Attributes do
+    begin
+      if Attribute.Name = ItsAttr.FName then Exit(kSpecific or kPreceding);
+      if Attribute.Name = MyAttr.FName then Exit(kSpecific or kFollowing);
+    end;
+  if Mine.TreeRoot <> Its.TreeRoot then Exit(Apart);
+  if ((ItsAttr = nil) and (Its <> Mine) and Its.Contains(Mine)) or ((MyAttr <> nil) and (Mine = Its)) then
+    Exit(kContains or kPreceding);
+  if ((MyAttr = nil) and (Its <> Mine) and Mine.Contains(Its)) or ((ItsAttr <> nil) and (Mine = Its)) then
+    Exit(kContainedBy or kFollowing);
+  MyDepth := 0;
+  Node := Mine;
+  while Node.FParent <> nil do
+  begin
+    Inc(MyDepth);
+    Node := Node.FParent;
+  end;
+  ItsDepth := 0;
+  Node := Its;
+  while Node.FParent <> nil do
+  begin
+    Inc(ItsDepth);
+    Node := Node.FParent;
+  end;
+  { with an attribute, one may be above the other }
+  if Its.Contains(Mine) then Exit(kPreceding);
+  if Mine.Contains(Its) then Exit(kFollowing);
+  for I := ItsDepth to MyDepth - 1 do Mine := Mine.FParent;
+  for I := MyDepth to ItsDepth - 1 do Its := Its.FParent;
+  while Mine.FParent <> Its.FParent do
+  begin
+    Mine := Mine.FParent;
+    Its := Its.FParent;
+  end;
+  Node := Mine;
+  while (Node <> nil) and (Node <> Its) do Node := Node.FNext;
+  if Node <> nil then Result := kFollowing else Result := kPreceding;
+end;
+
+procedure TNode.DidInsertSubtree;
+begin
+end;
+
+procedure TNode.CopyStateTo(Copy: TNode);
+begin
+end;
+
+function TNode.CloneNode(Deep: Boolean; Document_: TDocument): TNode;
+var
+  Child, Copy_: TNode;
+  Attribute: TAttribute;
+  Doc: TDocument;
+  Root, Old: TShadowRoot;
+begin
+  Doc := Document_;
+  if Doc = nil then Doc := FDocument;
   if Self is TElement then
   begin
-    Result := FDocument.CreateElement(TElement(Self).TagQName);
-    for Attribute in TElement(Self).Attributes do TElement(Result).SetAttribute(Attribute.Name, Attribute.Value);
+    Result := Doc.CreateElement(TElement(Self).TagQName);
+    TElement(Result).IsValue := TElement(Self).IsValue;
+    if not TElement(Self).IsValue.IsEmpty then TElement(Result).CustomState := kUndefinedElement;
+    for Attribute in TElement(Self).Attributes do
+    begin
+      TElement(Result).FAttributes.PushBack(Attribute);
+      TElement(Result).AttributeChanged(Attribute.Name, Attribute.Value, False);
+    end;
   end
-  else if Self is TCDATASection then Exit(TCDATASection.Create(FDocument, TText(Self).Data))
-  else if Self is TText then Exit(TText.Create(FDocument, TText(Self).Data))
-  else if Self is TComment then Exit(TComment.Create(FDocument, TComment(Self).Data))
+  else if Self is TDocument then
+  begin
+    Result := TDocument.Create;
+    Doc := TDocument(Result);
+    Doc.Realm := TDocument(Self).Realm;
+    Doc.FInterface := TDocument(Self).FInterface;
+    Doc.FIsXML := TDocument(Self).FIsXML;
+    Doc.FCompatibilityMode := TDocument(Self).FCompatibilityMode;
+    Doc.Url := TDocument(Self).Url;
+    Doc.ContentType := TDocument(Self).ContentType;
+    Doc.CharacterSet := TDocument(Self).CharacterSet;
+  end
+  else if Self is TDocumentFragment then Result := TDocumentFragment.Create(Doc)
+  else if Self is TAttr then Result := TAttr.Create(Doc, TAttr(Self).FName, TAttr(Self).Value)
+  else if Self is TDocumentType then
+    Result := TDocumentType.Create(Doc, TDocumentType(Self).Name, TDocumentType(Self).PublicId,
+      TDocumentType(Self).SystemId)
+  else if Self is TCDATASection then Result := TCDATASection.Create(Doc, TText(Self).Data)
+  else if Self is TText then Result := TText.Create(Doc, TText(Self).Data)
+  else if Self is TComment then Result := TComment.Create(Doc, TComment(Self).Data)
   else if Self is TProcessingInstruction then
-    Exit(TProcessingInstruction.Create(FDocument, TProcessingInstruction(Self).Target, TCharacterData(Self).Data))
+    Result := TProcessingInstruction.Create(Doc, TProcessingInstruction(Self).Target, TCharacterData(Self).Data)
   else Exit(nil);
-  if not Deep then Exit;
+  CopyStateTo(Result);
+  if Self is TElement then
+  begin
+    Old := TElement(Self).AuthorShadowRoot;
+    if (Old <> nil) and Old.IsClonable then
+    begin
+      Root := TElement(Result).AttachShadow;
+      Root.Mode := Old.Mode;
+      Root.DelegatesFocus := Old.DelegatesFocus;
+      Root.HasManualSlots := Old.HasManualSlots;
+      Root.IsClonable := True;
+      Root.IsSerializable := Old.IsSerializable;
+      Root.IsDeclarative := Old.IsDeclarative;
+      Child := Old.FirstChild;
+      while Child <> nil do
+      begin
+        Root.ParserAppendChild(Child.CloneNode(True, Doc));
+        Child := Child.NextSibling;
+      end;
+      Root.AssignSlots;
+    end;
+  end;
+  if not Deep or not IsContainerNode then Exit;
   Child := FirstChild;
   while Child <> nil do
   begin
-    TElement(Result).AppendChild(Child.CloneNode(True));
+    Copy_ := Child.CloneNode(True, Doc);
+    TContainerNode(Result).ParserAppendChild(Copy_);
     Child := Child.NextSibling;
   end;
 end;
 
 procedure TNode.Remove;
 begin
-  if FParent <> nil then FParent.RemoveChild(Self);
+  if FParent <> nil then FParent.RemoveTold(Self);
 end;
 
 procedure TNode.InsertedInto(InsertionPoint: TContainerNode);
@@ -622,7 +1161,7 @@ end;
 procedure TNode.RemovedFrom(InsertionPoint: TContainerNode);
 begin
   SetFlag(kIsConnectedFlag, False);
-  SetFlag(kIsInShadowTreeFlag, False);
+  if IsInShadowTree and not (TreeRoot is TShadowRoot) then SetFlag(kIsInShadowTreeFlag, False);
 end;
 
 procedure TNode.DidMoveToNewDocument(OldDocument: TDocument);
@@ -690,25 +1229,39 @@ end;
 procedure TContainerNode.NotifyNodeInserted(Root: TNode);
 var Node: TNode;
 begin
+  Inc(DOMVersion);
   Node := Root;
   while Node <> nil do
   begin
     Node.InsertedInto(Self);
-    Node := NextNode(Node, Root);
+    if (Node is TElement) and (TElement(Node).CustomState > kUncustomized) and Node.IsConnected and
+      Assigned(DOMHooks.Connected) then
+      DOMHooks.Connected(TElement(Node));
+    Node := NextNodeInShadow(Node, Root);
   end;
   ChildrenChanged;
+  if (Self is TElement) and (TElement(Self).FShadowRoot <> nil) then TElement(Self).FShadowRoot.AssignSlots;
 end;
 
 procedure TContainerNode.NotifyNodeRemoved(Root: TNode);
-var Node: TNode;
+var Node: TNode; WasConnected: Boolean;
 begin
+  Inc(DOMVersion);
+  WasConnected := Root.IsConnected;
+  Root.FAssignedSlot := nil;
   Node := Root;
   while Node <> nil do
   begin
     Node.RemovedFrom(Self);
-    Node := NextNode(Node, Root);
+    if WasConnected then
+    begin
+      if Node = FDocument.FFocusedElement then FDocument.FFocusedElement := nil;
+      if (Node is TElement) and (TElement(Node).CustomDefinition <> nil) then DOMHooks.Disconnected(TElement(Node));
+    end;
+    Node := NextNodeInShadow(Node, Root);
   end;
   ChildrenChanged;
+  if (Self is TElement) and (TElement(Self).FShadowRoot <> nil) then TElement(Self).FShadowRoot.AssignSlots;
 end;
 
 { makes the node one that belongs nowhere, but to this document }
@@ -718,12 +1271,37 @@ begin
   if NewChild.FDocument <> FDocument then FDocument.AdoptNode(NewChild);
 end;
 
+{ all elements of these trees, which are in the page now, may do what they do there: load or run something }
+procedure TellInserted(const Nodes: array of TNode);
+var All: TNodes; I, Count: LongInt; Node: TNode;
+begin
+  { what these do may change the tree }
+  All := nil;
+  Count := 0;
+  for I := 0 to High(Nodes) do
+  begin
+    Node := Nodes[I];
+    while Node <> nil do
+    begin
+      if Node is TElement then
+      begin
+        if Count = System.Length(All) then SetLength(All, Count * 2 + 4);
+        All[Count] := Node;
+        Inc(Count);
+      end;
+      Node := NextNodeInShadow(Node, Nodes[I]);
+    end;
+  end;
+  for I := 0 to Count - 1 do All[I].DidInsertSubtree;
+end;
+
 procedure TContainerNode.ParserAppendChild(NewChild: TNode);
 begin
   if (Self is TDocument) and not CanAcceptChild(NewChild, nil) then Exit;
   Take(NewChild);
   AppendChildCommon(NewChild);
   NotifyNodeInserted(NewChild);
+  if IsConnected and (NewChild is TElement) then TellInserted([NewChild]);
 end;
 
 procedure TContainerNode.ParserInsertBefore(NewChild, NextChild: TNode);
@@ -737,11 +1315,14 @@ begin
   Take(NewChild);
   InsertBeforeCommon(NextChild, NewChild);
   NotifyNodeInserted(NewChild);
+  if IsConnected and (NewChild is TElement) then TellInserted([NewChild]);
 end;
 
 procedure TContainerNode.ParserRemoveChild(OldChild: TNode);
 begin
   if OldChild.FParent <> Self then Exit;
+  if Assigned(DOMHooks.Removing) then DOMHooks.Removing(OldChild, Self);
+  if Assigned(KeepObserving) then KeepObserving(OldChild, Self);
   RemoveBetween(OldChild.FPrevious, OldChild.FNext, OldChild);
   NotifyNodeRemoved(OldChild);
 end;
@@ -804,6 +1385,258 @@ begin
   while FFirstChild <> nil do ParserRemoveChild(FFirstChild);
 end;
 
+{ --- the same as scripts have it --- }
+
+function TContainerNode.CheckInsertion(NewChild, NextChild, Replaced: TNode; out Error: TInsertionError): Boolean;
+
+  function Fail(Code: TDOMExceptionCode; const Message: UnicodeString): Boolean;
+  begin
+    Error.Code := Code;
+    Error.Message := Message;
+    Result := False;
+  end;
+
+  function HostIncludes: Boolean;
+  var Node, Root: TNode;
+  begin
+    Node := Self;
+    repeat
+      if NewChild.Contains(Node) then Exit(True);
+      Root := Node.TreeRoot;
+      if Root is TShadowRoot then Node := TShadowRoot(Root).FHost
+      else if Root is TDocumentFragment then Node := TDocumentFragment(Root).FTemplateHost
+      else Node := nil;
+    until Node = nil;
+    Result := False;
+  end;
+
+  function HasOther(NodeType: TNodeType; First, Last: TNode): Boolean;
+  begin
+    while (First <> nil) and (First <> Last) do
+    begin
+      if (First.GetNodeType = NodeType) and (First <> Replaced) then Exit(True);
+      First := First.FNext;
+    end;
+    Result := False;
+  end;
+
+const
+  kOrder = TDOMExceptionCode.kHierarchyRequestError;
+var
+  Node: TNode;
+  Count: LongInt;
+begin
+  { mostly it is this }
+  if (Self is TElement) and (NewChild is TElement) and (NewChild.FirstChild = nil) and (NewChild <> Self) and
+     (TElement(NewChild).FShadowRoot = nil) and ((NextChild = nil) or (NextChild.FParent = Self)) and
+     ((Replaced = nil) or (Replaced.FParent = Self)) and not HostIncludes then Exit(True);
+  if HostIncludes then Exit(Fail(kOrder, 'The new child element contains the parent.'));
+  if (NextChild <> nil) and (NextChild.FParent <> Self) then
+    Exit(Fail(TDOMExceptionCode.kNotFoundError,
+      'The node before which the new node is to be inserted is not a child of this node.'));
+  if (Replaced <> nil) and (Replaced.FParent <> Self) then
+    Exit(Fail(TDOMExceptionCode.kNotFoundError, 'The node to be replaced is not a child of this node.'));
+  if (NewChild is TDocument) or (NewChild is TShadowRoot) or (NewChild is TAttr) then
+    Exit(Fail(kOrder, 'Nodes of type ''' + NewChild.NodeName + ''' may not be inserted inside nodes of type ''' +
+      NodeName + '''.'));
+  if not (Self is TDocument) then
+  begin
+    if NewChild is TDocumentType then
+      Exit(Fail(kOrder, 'Nodes of type ''' + NewChild.NodeName + ''' may not be inserted inside nodes of type ''' +
+        NodeName + '''.'));
+    Exit(True);
+  end;
+  if Replaced <> nil then NextChild := Replaced;
+  if NewChild is TText then
+    Exit(Fail(kOrder, 'Nodes of type ''#text'' may not be inserted inside nodes of type ''#document''.'));
+  if NewChild is TDocumentFragment then
+  begin
+    Count := 0;
+    Node := NewChild.FirstChild;
+    while Node <> nil do
+    begin
+      if Node is TText then
+        Exit(Fail(kOrder, 'Nodes of type ''#text'' may not be inserted inside nodes of type ''#document''.'));
+      if Node is TElement then Inc(Count);
+      Node := Node.FNext;
+    end;
+    if Count = 0 then Exit(True);
+    if Count > 1 then Exit(Fail(kOrder, 'Only one element on document allowed.'));
+  end;
+  if (NewChild is TElement) or (NewChild is TDocumentFragment) then
+  begin
+    if HasOther(kElementNode, FFirstChild, nil) then Exit(Fail(kOrder, 'Only one element on document allowed.'));
+    if (NextChild <> nil) and HasOther(kDocumentTypeNode, NextChild, nil) then
+      Exit(Fail(kOrder, 'Cannot insert an element before a doctype.'));
+  end
+  else if NewChild is TDocumentType then
+  begin
+    if HasOther(kDocumentTypeNode, FFirstChild, nil) then Exit(Fail(kOrder, 'Only one doctype on document allowed.'));
+    if HasOther(kElementNode, FFirstChild, NextChild) then
+      Exit(Fail(kOrder, 'Cannot insert a doctype after the root element.'));
+  end;
+  Result := True;
+end;
+
+function ChildrenOf(Node: TNode): TNodes;
+var Child: TNode; Count: SizeInt;
+begin
+  Result := nil;
+  Count := 0;
+  Child := Node.FirstChild;
+  while Child <> nil do
+  begin
+    if Count = System.Length(Result) then SetLength(Result, Count * 2 + 4);
+    Result[Count] := Child;
+    Inc(Count);
+    Child := Child.NextSibling;
+  end;
+  SetLength(Result, Count);
+end;
+
+{ out of their parents they are already }
+procedure TContainerNode.InsertAll(const Nodes: TNodes; NextChild: TNode);
+var I: SizeInt;
+begin
+  if (NextChild <> nil) and Assigned(DOMHooks.Inserted) then
+    DOMHooks.Inserted(Self, NextChild.NodeIndex, System.Length(Nodes));
+  for I := 0 to High(Nodes) do
+  begin
+    if Nodes[I].FDocument <> FDocument then FDocument.AdoptNode(Nodes[I]);
+    if NextChild <> nil then InsertBeforeCommon(NextChild, Nodes[I]) else AppendChildCommon(Nodes[I]);
+    NotifyNodeInserted(Nodes[I]);
+  end;
+  if IsConnected then TellInserted(Nodes);
+end;
+
+procedure TContainerNode.Insert(NewChild, NextChild: TNode);
+var Nodes: TNodes; Previous, Child: TNode;
+begin
+  if NextChild = NewChild then NextChild := NewChild.FNext;
+  if NewChild is TDocumentFragment then
+  begin
+    Nodes := ChildrenOf(NewChild);
+    if Nodes = nil then Exit;
+    for Child in Nodes do TContainerNode(NewChild).ParserRemoveChild(Child);
+    if Assigned(DOMHooks.ChildListChanged) then DOMHooks.ChildListChanged(NewChild, nil, Nodes, nil, nil);
+  end
+  else
+  begin
+    if NewChild.FParent <> nil then NewChild.FParent.RemoveTold(NewChild);
+    SetLength(Nodes, 1);
+    Nodes[0] := NewChild;
+  end;
+  if NextChild <> nil then Previous := NextChild.FPrevious else Previous := FLastChild;
+  if Assigned(DOMHooks.ChildListChanged) then DOMHooks.ChildListChanged(Self, Nodes, nil, Previous, NextChild);
+  InsertAll(Nodes, NextChild);
+end;
+
+procedure TContainerNode.Replace(OldChild, NewChild: TNode);
+var Nodes, Gone: TNodes; Previous, Next, Child: TNode;
+begin
+  Next := OldChild.FNext;
+  if Next = NewChild then Next := NewChild.FNext;
+  Previous := OldChild.FPrevious;
+  Gone := nil;
+  if NewChild is TDocumentFragment then
+  begin
+    Nodes := ChildrenOf(NewChild);
+    for Child in Nodes do TContainerNode(NewChild).ParserRemoveChild(Child);
+    if (Nodes <> nil) and Assigned(DOMHooks.ChildListChanged) then
+      DOMHooks.ChildListChanged(NewChild, nil, Nodes, nil, nil);
+  end
+  else
+  begin
+    if NewChild = Previous then Previous := NewChild.FPrevious;
+    if (NewChild.FParent <> nil) and (NewChild <> OldChild) then NewChild.FParent.RemoveTold(NewChild);
+    SetLength(Nodes, 1);
+    Nodes[0] := NewChild;
+  end;
+  if OldChild.FParent = Self then
+  begin
+    SetLength(Gone, 1);
+    Gone[0] := OldChild;
+    ParserRemoveChild(OldChild);
+  end;
+  if Assigned(DOMHooks.ChildListChanged) then DOMHooks.ChildListChanged(Self, Nodes, Gone, Previous, Next);
+  if Nodes <> nil then InsertAll(Nodes, Next);
+end;
+
+procedure TContainerNode.ReplaceAll(NewChild: TNode);
+var Nodes, Gone: TNodes; Child: TNode;
+begin
+  Gone := ChildrenOf(Self);
+  Nodes := nil;
+  if NewChild is TDocumentFragment then
+  begin
+    Nodes := ChildrenOf(NewChild);
+    for Child in Nodes do TContainerNode(NewChild).ParserRemoveChild(Child);
+    if (Nodes <> nil) and Assigned(DOMHooks.ChildListChanged) then
+      DOMHooks.ChildListChanged(NewChild, nil, Nodes, nil, nil);
+  end
+  else if NewChild <> nil then
+  begin
+    SetLength(Nodes, 1);
+    Nodes[0] := NewChild;
+  end;
+  for Child in Gone do ParserRemoveChild(Child);
+  if ((Gone <> nil) or (Nodes <> nil)) and Assigned(DOMHooks.ChildListChanged) then
+    DOMHooks.ChildListChanged(Self, Nodes, Gone, nil, nil);
+  if Nodes <> nil then InsertAll(Nodes, nil);
+end;
+
+procedure TContainerNode.RemoveTold(OldChild: TNode);
+var Gone: TNodes; Previous, Next: TNode;
+begin
+  if Assigned(DOMHooks.ChildListChanged) then
+  begin
+    SetLength(Gone, 1);
+    Gone[0] := OldChild;
+    Previous := OldChild.FPrevious;
+    Next := OldChild.FNext;
+    DOMHooks.ChildListChanged(Self, nil, Gone, Previous, Next);
+  end;
+  ParserRemoveChild(OldChild);
+end;
+
+procedure TContainerNode.SetTextContent(const Text: UnicodeString);
+begin
+  if Text = '' then ReplaceAll(nil) else ReplaceAll(TText.Create(FDocument, Text));
+end;
+
+procedure TContainerNode.Normalize;
+var Node, Next: TNode; Text: TText; Size: LongInt;
+begin
+  Node := NextNode(Self, Self);
+  while Node <> nil do
+  begin
+    if (Node is TText) and not (Node is TCDATASection) then
+    begin
+      Text := TText(Node);
+      if Text.FData = '' then
+      begin
+        Node := NextNode(Text, Self);
+        Text.Remove;
+        Continue;
+      end;
+      Next := Text.FNext;
+      Size := System.Length(Text.FData);
+      while (Next is TText) and not (Next is TCDATASection) do
+      begin
+        Text.ReplaceData(System.Length(Text.FData), 0, TText(Next).FData);
+        Next := Next.FNext;
+      end;
+      while (Text.FNext is TText) and not (Text.FNext is TCDATASection) do
+      begin
+        if Assigned(DOMHooks.TextMerged) then DOMHooks.TextMerged(Text, TText(Text.FNext), Size);
+        Inc(Size, System.Length(TText(Text.FNext).FData));
+        Text.FNext.Remove;
+      end;
+    end;
+    Node := NextNode(Node, Self);
+  end;
+end;
+
 function TContainerNode.CountChildren: LongInt;
 var Node: TNode;
 begin
@@ -851,7 +1684,18 @@ end;
 procedure TCharacterData.SetData(const Text: UnicodeString);
 begin
   FData := Text;
+  Inc(DOMVersion);
   if ParentNode <> nil then ParentNode.ChildrenChanged;
+end;
+
+procedure TCharacterData.ReplaceData(Offset, Count: LongInt; const Text: UnicodeString);
+var New: UnicodeString;
+begin
+  if Count > System.Length(FData) - Offset then Count := System.Length(FData) - Offset;
+  if Assigned(DOMHooks.DataWillChange) then DOMHooks.DataWillChange(Self, FData);
+  New := Copy(FData, 1, Offset) + Text + Copy(FData, Offset + Count + 1, MaxInt);
+  if Assigned(DOMHooks.DataReplaced) then DOMHooks.DataReplaced(Self, Offset, Count, System.Length(Text));
+  SetData(New);
 end;
 
 procedure TCharacterData.ParserAppendData(const Text: UnicodeString);
@@ -880,6 +1724,114 @@ begin
   for C in FData do
     if not IsHTMLSpace(C) then Exit(False);
   Result := True;
+end;
+
+function TText.SplitText(Offset: LongInt): TText;
+var Text: UnicodeString;
+begin
+  Text := Copy(FData, Offset + 1, MaxInt);
+  if Self is TCDATASection then Result := TCDATASection.Create(FDocument, Text)
+  else Result := TText.Create(FDocument, Text);
+  if FParent <> nil then
+  begin
+    FParent.Insert(Result, FNext);
+    if Assigned(DOMHooks.TextSplit) then DOMHooks.TextSplit(Self, Result, Offset);
+  end;
+  ReplaceData(Offset, System.Length(Text), '');
+end;
+
+function TText.WholeText: UnicodeString;
+var Node: TNode;
+begin
+  Node := Self;
+  while Node.FPrevious is TText do Node := Node.FPrevious;
+  Result := '';
+  while Node is TText do
+  begin
+    Result := Result + TText(Node).FData;
+    Node := Node.FNext;
+  end;
+end;
+
+function TText.IdlInterface: LongInt;
+begin
+  Result := iText;
+end;
+
+function TCDATASection.IdlInterface: LongInt;
+begin
+  Result := iCDATASection;
+end;
+
+function TComment.IdlInterface: LongInt;
+begin
+  Result := iComment;
+end;
+
+function TProcessingInstruction.IdlInterface: LongInt;
+begin
+  Result := iProcessingInstruction;
+end;
+
+function TDocumentType.IdlInterface: LongInt;
+begin
+  Result := iDocumentType;
+end;
+
+function TDocumentFragment.IdlInterface: LongInt;
+begin
+  Result := iDocumentFragment;
+end;
+
+procedure TDocumentFragment.Trace(Visitor: TVisitor);
+begin
+  inherited Trace(Visitor);
+  Visitor.Trace(FTemplateHost);
+end;
+
+{ --- TAttr --- }
+
+constructor TAttr.Create(ADocument: TDocument; const AName: TQualifiedName; const AValue: UnicodeString);
+begin
+  inherited Create(ADocument);
+  FName := AName;
+  FValue := AValue;
+end;
+
+procedure TAttr.Trace(Visitor: TVisitor);
+begin
+  inherited Trace(Visitor);
+  Visitor.Trace(FElement);
+end;
+
+function TAttr.IdlInterface: LongInt;
+begin
+  Result := iAttr;
+end;
+
+function TAttr.GetNodeType: TNodeType;
+begin
+  Result := kAttributeNode;
+end;
+
+function TAttr.NodeName: UnicodeString;
+begin
+  Result := FName.ToString;
+end;
+
+function TAttr.NodeValue: UnicodeString;
+begin
+  Result := GetValue;
+end;
+
+function TAttr.GetValue: UnicodeString;
+begin
+  if FElement <> nil then Result := FElement.GetAttribute(FName) else Result := FValue;
+end;
+
+procedure TAttr.SetValue(const Text: UnicodeString);
+begin
+  if FElement <> nil then FElement.SetAttribute(FName, TAtomicString.Create(Text)) else FValue := Text;
 end;
 
 function TCDATASection.GetNodeType: TNodeType;
@@ -997,10 +1949,126 @@ begin
 end;
 
 procedure TElement.Trace(Visitor: TVisitor);
+var I: SizeInt;
 begin
   inherited;
   Visitor.Trace(FStyle);
   Visitor.Trace(FShadowRoot);
+  Visitor.Trace(CustomDefinition);
+  Visitor.Trace(CustomQueue);
+  for I := 0 to High(FAttrs) do Visitor.Trace(FAttrs[I]);
+end;
+
+function TElement.IdlInterface: LongInt;
+begin
+  if Self is THTMLElement then
+    if (HTMLTag = kUnknownTag) and (CustomState in [kUndefinedElement, kPrecustomized, kCustomElement]) then
+      Result := iHTMLElement
+    else
+      Result := kHTMLInterfaces[HTMLTag]
+  else if Self is TSVGElement then
+    Result := kSVGInterfaces[FTagName.Impl^.SVGTag]
+  else if Self is TMathMLElement then
+    Result := iMathMLElement
+  else
+    Result := iElement;
+end;
+
+function TElement.OwnText: UnicodeString;
+var Child: TNode;
+begin
+  Result := '';
+  Child := FirstChild;
+  while Child <> nil do
+  begin
+    if Child is TText then Result := Result + TText(Child).Data;
+    Child := Child.NextSibling;
+  end;
+end;
+
+function TElement.AuthorShadowRoot: TShadowRoot;
+begin
+  Result := FShadowRoot;
+  if (Result <> nil) and (Result.Mode = kUserAgentMode) then Result := nil;
+end;
+
+function TElement.AttributeIndex(const Name: UnicodeString): LongInt;
+var Wanted: UnicodeString;
+begin
+  if (Self is THTMLElement) and not GetDocument.IsXML then Wanted := ToAsciiLowerString(Name) else Wanted := Name;
+  for Result := 0 to FAttributes.Size - 1 do
+    if FAttributes[Result].Name.ToString = Wanted then Exit;
+  Result := -1;
+end;
+
+function TElement.FindAttr(const Name: TQualifiedName): TAttr;
+begin
+  for Result in FAttrs do
+    if Result.FName.Matches(Name) then Exit;
+  Result := nil;
+end;
+
+function TElement.AttrNode(const Name: TQualifiedName): TAttr;
+var I: SizeInt;
+begin
+  I := FindAttributeIndex(FAttributes, Name);
+  if I = kNotFound then Exit(nil);
+  Result := FindAttr(Name);
+  if Result <> nil then Exit;
+  Result := TAttr.Create(GetDocument, FAttributes[I].Name, '');
+  Result.FElement := Self;
+  System.Insert(Result, FAttrs, 0);
+end;
+
+{ the node of an attribute that goes keeps its value }
+procedure TElement.DetachAttr(const Name: TQualifiedName; const Value: TAtomicString);
+var I: SizeInt;
+begin
+  for I := 0 to High(FAttrs) do
+    if FAttrs[I].FName.Matches(Name) then
+    begin
+      FAttrs[I].FElement := nil;
+      FAttrs[I].FValue := Value;
+      Delete(FAttrs, I, 1);
+      Exit;
+    end;
+end;
+
+function TElement.SetAttrNode(Attr: TAttr): TAttr;
+var I: SizeInt; Old: TAtomicString; New: TAtomicString;
+begin
+  if Attr.FElement = Self then Exit(Attr);
+  New := TAtomicString.Create(Attr.FValue);
+  I := FindAttributeIndex(FAttributes, Attr.FName);
+  Result := nil;
+  if I <> kNotFound then
+  begin
+    Result := AttrNode(Attr.FName);
+    Old := FAttributes[I].Value;
+    WillChangeAttribute(Attr.FName, Old, New, False, False);
+    DetachAttr(Attr.FName, Old);
+    FAttributes.At(I)^.Value := New;
+    FAttributes.At(I)^.Name := Attr.FName;
+  end
+  else
+  begin
+    WillChangeAttribute(Attr.FName, NullAtom, New, True, False);
+    FAttributes.PushBack(TAttribute.Create(Attr.FName, New));
+  end;
+  Attr.FElement := Self;
+  System.Insert(Attr, FAttrs, 0);
+  if Attr.FDocument <> FDocument then FDocument.AdoptNode(Attr);
+  AttributeChanged(Attr.FName, New, False);
+end;
+
+procedure TElement.WillChangeAttribute(const Name: TQualifiedName; const Old, New: TAtomicString; WasNull,
+  IsNull: Boolean);
+begin
+  Inc(DOMVersion);
+  if (FExtras <> nil) and (FExtras.FNames <> nil) then Parts['elements ' + Name.LocalName.Text] := nil;
+  if Assigned(DOMHooks.AttributeWillChange) then DOMHooks.AttributeWillChange(Self, Name, Old, WasNull);
+  if (CustomDefinition <> nil) and Assigned(DOMHooks.CustomAttribute) then
+    DOMHooks.CustomAttribute(Self, Name, Old, New, WasNull, IsNull);
 end;
 
 function TElement.AttachShadow: TShadowRoot;
@@ -1036,12 +2104,178 @@ procedure TShadowRoot.Trace(Visitor: TVisitor);
 begin
   inherited Trace(Visitor);
   Visitor.Trace(FHost);
+  Visitor.Trace(Registry);
+end;
+
+function TShadowRoot.IdlInterface: LongInt;
+begin
+  Result := iShadowRoot;
+end;
+
+function TShadowRoot.EventParent(Event: TEvent): TEventTarget;
+begin
+  Result := FHost;
+  { an event that is not composed stays in the tree where it began }
+  if (Event <> nil) and not Event.Composed and (Event.Path <> nil) and
+     (TNode(Event.Path[0].Target).TreeRoot = Self) then Result := nil;
+end;
+
+function TShadowRoot.IsClosedRoot: Boolean;
+begin
+  Result := Mode <> kOpenMode;
+end;
+
+function TShadowRoot.SlotFor(Child: TNode): TSlotElement;
+var Name: UnicodeString; Element: TElement; Node: TNode;
+begin
+  if not Child.IsSlottable then Exit(nil);
+  Name := '';
+  if Child is TElement then Name := TElement(Child).GetAttribute(TQualifiedName(kSlotAttr));
+  Element := NextElement(Self, Self);
+  while Element <> nil do
+  begin
+    if Element is TSlotElement then
+      if HasManualSlots then
+      begin
+        for Node in TSlotElement(Element).ManuallyAssigned do
+          if Node = Child then Exit(TSlotElement(Element));
+      end
+      else if Element.GetAttribute(TQualifiedName(kNameAttr)).Text = Name then Exit(TSlotElement(Element));
+    Element := NextElement(Element, Self);
+  end;
+  Result := nil;
+end;
+
+procedure TShadowRoot.AssignSlots;
+var
+  Child: TNode;
+  Element: TElement;
+  Slot: TSlotElement;
+  Slots: array of TSlotElement;
+  News: array of TNodes;
+  I, J: SizeInt;
+  IsSame: Boolean;
+begin
+  if Mode = kUserAgentMode then Exit;
+  Slots := nil;
+  Element := NextElement(Self, Self);
+  while Element <> nil do
+  begin
+    if Element is TSlotElement then System.Insert(TSlotElement(Element), Slots, System.Length(Slots));
+    Element := NextElement(Element, Self);
+  end;
+  News := nil;
+  SetLength(News, System.Length(Slots));
+  if HasManualSlots then
+  begin
+    Child := FHost.FirstChild;
+    while Child <> nil do
+    begin
+      Child.FAssignedSlot := SlotFor(Child);
+      Child := Child.FNext;
+    end;
+    for I := 0 to High(Slots) do
+      for Child in Slots[I].ManuallyAssigned do
+        if (Child.FParent = FHost) and (Child.FAssignedSlot = Slots[I]) then
+          System.Insert(Child, News[I], System.Length(News[I]));
+  end
+  else
+  begin
+    Child := FHost.FirstChild;
+    while Child <> nil do
+    begin
+      Child.FAssignedSlot := SlotFor(Child);
+      if Child.FAssignedSlot <> nil then
+        for I := 0 to High(Slots) do
+          if Slots[I] = Child.FAssignedSlot then System.Insert(Child, News[I], System.Length(News[I]));
+      Child := Child.FNext;
+    end;
+  end;
+  for I := 0 to High(Slots) do
+  begin
+    Slot := Slots[I];
+    IsSame := Slot.FAssigned.Size = System.Length(News[I]);
+    if IsSame then
+      for J := 0 to High(News[I]) do
+        if Slot.FAssigned[J] <> News[I][J] then IsSame := False;
+    if IsSame then Continue;
+    Slot.FAssigned.Clear;
+    for Child in News[I] do Slot.FAssigned.PushBack(Child);
+    Inc(DOMVersion);
+    if Assigned(DOMHooks.SlotChanged) then DOMHooks.SlotChanged(Slot);
+  end;
+end;
+
+procedure TSlotElement.InsertedInto(InsertionPoint: TContainerNode);
+var Root: TShadowRoot;
+begin
+  inherited InsertedInto(InsertionPoint);
+  Root := ContainingShadowRoot;
+  if (Root = nil) or (Root.Mode = kUserAgentMode) then Exit;
+  Inc(Root.FSlotCount);
+  Root.AssignSlots;
+end;
+
+procedure TSlotElement.RemovedFrom(InsertionPoint: TContainerNode);
+var Root: TShadowRoot; HadNodes: Boolean; I: SizeInt;
+begin
+  inherited RemovedFrom(InsertionPoint);
+  if ContainingShadowRoot <> nil then Exit;
+  HadNodes := FAssigned.Size > 0;
+  for I := 0 to FAssigned.Size - 1 do
+    if FAssigned[I].FAssignedSlot = Self then FAssigned[I].FAssignedSlot := nil;
+  FAssigned.Clear;
+  Root := InsertionPoint.ContainingShadowRoot;
+  if (Root = nil) or (Root.Mode = kUserAgentMode) then Exit;
+  if HadNodes and Assigned(DOMHooks.SlotChanged) then DOMHooks.SlotChanged(Self);
+  Root.AssignSlots;
+end;
+
+procedure TSlotElement.AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean);
+var Root: TShadowRoot;
+begin
+  inherited AttributeChanged(Name, Value, IsNull);
+  if Name <> kNameAttr then Exit;
+  Root := ContainingShadowRoot;
+  if Root <> nil then Root.AssignSlots;
+end;
+
+function TSlotElement.AssignedNodes(Flatten: Boolean): TNodes;
+
+  procedure Add(Node: TNode);
+  var Inner: TNode; Root: TShadowRoot;
+  begin
+    if Flatten and (Node is TSlotElement) then
+    begin
+      Root := Node.ContainingShadowRoot;
+      if (Root <> nil) and (Root.Mode <> kUserAgentMode) then
+      begin
+        for Inner in TSlotElement(Node).AssignedNodes(True) do System.Insert(Inner, Result, System.Length(Result));
+        Exit;
+      end;
+    end;
+    System.Insert(Node, Result, System.Length(Result));
+  end;
+
+var I: SizeInt; Child: TNode;
+begin
+  Result := nil;
+  if Flatten and (ContainingShadowRoot = nil) then Exit;
+  for I := 0 to FAssigned.Size - 1 do Add(FAssigned[I]);
+  if not Flatten or (FAssigned.Size > 0) then Exit;
+  Child := FirstChild;
+  while Child <> nil do
+  begin
+    if Child.IsSlottable then Add(Child);
+    Child := Child.FNext;
+  end;
 end;
 
 procedure TSlotElement.Trace(Visitor: TVisitor);
 var I: SizeInt;
 begin
   inherited Trace(Visitor);
+  for I := 0 to High(ManuallyAssigned) do Visitor.Trace(ManuallyAssigned[I]);
   for I := 0 to FAssigned.Size - 1 do Visitor.Trace(FAssigned[I]);
 end;
 
@@ -1062,6 +2296,7 @@ begin
 end;
 
 procedure TElement.AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean);
+var Text: UnicodeString;
 
   procedure SplitClassNames;
   var
@@ -1092,7 +2327,19 @@ begin
   begin
     if (HTMLTag in [kATag, kAreaTag]) or (TagQName = kSVGATag) then SetFlag(kIsLinkFlag, not IsNull);
   end
-  else if (Name = kXLinkHrefAttr) and (TagQName = kSVGATag) then SetFlag(kIsLinkFlag, not IsNull);
+  else if (Name = kXLinkHrefAttr) and (TagQName = kSVGATag) then SetFlag(kIsLinkFlag, not IsNull)
+  else if Assigned(HandlerAttributeChanged) and Name.NamespaceURI.IsEmpty then
+  begin
+    Text := Name.LocalName;
+    if (System.Length(Text) > 2) and (Text[1] = 'o') and (Text[2] = 'n') then
+      HandlerAttributeChanged(Self, System.Copy(Text, 3, MaxInt), Value, IsNull);
+  end;
+end;
+
+function TElement.CompileHandler(Listener: TEventListener): TTagged;
+begin
+  if not Assigned(CompileAttribute) then Exit(NullValue);
+  Result := CompileAttribute(Self, Listener);
 end;
 
 function TElement.IsLink: Boolean;
@@ -1135,20 +2382,37 @@ begin
 end;
 
 procedure TElement.SetAttribute(const Name: TQualifiedName; const Value: TAtomicString);
-var I: SizeInt;
+var I: SizeInt; Host: TElement;
 begin
   I := FindAttributeIndex(FAttributes, Name);
-  if I <> kNotFound then FAttributes.At(I)^.Value := Value else FAttributes.PushBack(TAttribute.Create(Name, Value));
+  if I <> kNotFound then
+  begin
+    WillChangeAttribute(Name, FAttributes[I].Value, Value, False, False);
+    FAttributes.At(I)^.Value := Value;
+  end
+  else
+  begin
+    WillChangeAttribute(Name, NullAtom, Value, True, False);
+    FAttributes.PushBack(TAttribute.Create(Name, Value));
+  end;
   AttributeChanged(Name, Value, False);
+  Host := ParentElement;
+  if (Host <> nil) and (Host.FShadowRoot <> nil) and (Name = kSlotAttr) then Host.FShadowRoot.AssignSlots;
 end;
 
 procedure TElement.RemoveAttribute(const Name: TQualifiedName);
-var I: SizeInt;
+var I: SizeInt; Old: TAtomicString; Host: TElement;
 begin
   I := FindAttributeIndex(FAttributes, Name);
   if I = kNotFound then Exit;
+  Old := FAttributes[I].Value;
+  WillChangeAttribute(Name, Old, NullAtom, False, True);
+  DetachAttr(Name, Old);
+  I := FindAttributeIndex(FAttributes, Name);
   FAttributes.EraseAt(I);
   AttributeChanged(Name, NullAtom, True);
+  Host := ParentElement;
+  if (Host <> nil) and (Host.FShadowRoot <> nil) and (Name = kSlotAttr) then Host.FShadowRoot.AssignSlots;
 end;
 
 function TElement.GetIdAttribute: TAtomicString;
@@ -1170,6 +2434,10 @@ end;
 constructor TDocument.Create;
 begin
   inherited Create(Self);
+  FInterface := iHTMLDocument;
+  ContentType := 'text/html';
+  CharacterSet := 'UTF-8';
+  Url := 'about:blank';
   FCompatibilityMode := kNoQuirksMode;
   SetFlag(kIsConnectedFlag);
 end;
@@ -1181,6 +2449,21 @@ begin
   Visitor.Trace(FTemplateDocumentHost);
   Visitor.Trace(FCSSTarget);
   Visitor.Trace(FFocusedElement);
+  Visitor.Trace(Realm);
+  Visitor.Trace(Window);
+  Visitor.Trace(Registry);
+  Visitor.Trace(FBase);
+end;
+
+function TDocument.EventParent(Event: TEvent): TEventTarget;
+begin
+  Result := Window;
+  if (Event <> nil) and (Event.EventType = 'load') then Result := nil;
+end;
+
+function TDocument.IdlInterface: LongInt;
+begin
+  Result := FInterface;
 end;
 
 function TDocument.GetNodeType: TNodeType;
@@ -1250,12 +2533,14 @@ begin
     Found := TElement;
   end;
   Result := Found.Create(Name, Self);
+  if (Found = THTMLElement) and (Pos('-', Name.LocalName.Text) > 1) and IsValidCustomElementName(Name.LocalName) then
+    Result.CustomState := kUndefinedElement;
 end;
 
 procedure TDocument.AdoptNode(Node: TNode);
-var Next: TNode; OldDocument: TDocument;
+var Next: TNode; OldDocument: TDocument; Attr: TAttr;
 begin
-  if Node.FParent <> nil then Node.FParent.RemoveChild(Node);
+  if Node.FParent <> nil then Node.FParent.RemoveTold(Node);
   Next := Node;
   while Next <> nil do
   begin
@@ -1264,8 +2549,13 @@ begin
     begin
       Next.FDocument := Self;
       Next.DidMoveToNewDocument(OldDocument);
+      if (Next is TElement) then
+      begin
+        for Attr in TElement(Next).FAttrs do Attr.FDocument := Self;
+        if TElement(Next).CustomDefinition <> nil then DOMHooks.Adopted(TElement(Next), OldDocument);
+      end;
     end;
-    Next := NextNode(Next, Node);
+    Next := NextNodeInShadow(Next, Node);
   end;
 end;
 
@@ -1297,6 +2587,18 @@ begin
   if (Result = nil) or not Result.HasTagName(kHTMLTag) then Exit(nil);
   Result := Result.FirstElementChild;
   while (Result <> nil) and not Result.HasTagName(kHeadTag) do Result := NextElementSibling(Result);
+end;
+
+function TDocument.FirstBase: TElement;
+begin
+  if FBaseVersion <> DOMVersion then
+  begin
+    FBaseVersion := DOMVersion;
+    FBase := NextElement(Self, Self);
+    while (FBase <> nil) and not ((FBase.HTMLTag = kBaseTag) and FBase.HasAttribute(kHrefAttr)) do
+      FBase := NextElement(FBase, Self);
+  end;
+  Result := FBase;
 end;
 
 function TDocument.Title: UnicodeString;
@@ -1346,6 +2648,10 @@ begin
   begin
     FTemplateDocument := TDocument.Create;
     FTemplateDocument.FTemplateDocumentHost := Self;
+    FTemplateDocument.FInterface := FInterface;
+    FTemplateDocument.FIsXML := FIsXML;
+    FTemplateDocument.ContentType := ContentType;
+    FTemplateDocument.Realm := Realm;
   end;
   Result := FTemplateDocument;
 end;

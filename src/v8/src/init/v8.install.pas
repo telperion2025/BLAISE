@@ -17,6 +17,9 @@ uses
 function NewBuiltinFunction(Name: TTagged; Code: TBuiltin; Length: LongInt): TTagged;
 { the same for functions that are made while scripts run. Id is that of RegisterBuiltin }
 function NewBuiltinClosure(Id: LongInt; Name: TTagged; Length, FieldCount: LongInt): TTagged;
+{ and for constructors. Objects that it makes have a header of Size bytes }
+function NewConstructorClosure(Id: LongInt; Name: TTagged; Length, FieldCount: LongInt; Prototype: TTagged;
+  InstanceType: TInstanceType; Size, InObjectCount: LongInt): TTagged;
 { for functions that do nothing but call another one }
 procedure HideInStacks(Function_: TTagged);
 { what the stack of an error calls it }
@@ -179,18 +182,32 @@ end;
 
 { --- constructors --- }
 
-function InstallConstructor(V: TTagged; Name: PAnsiChar; Code: TBuiltin; Length: LongInt; Prototype: TTagged;
-  InstanceType: TInstanceType; Size, InObjectCount: LongInt): TTagged;
+function NewConstructor(Shared_, Prototype: TTagged; InstanceType: TInstanceType; Size,
+  InObjectCount: LongInt): TTagged;
 var
   Map: TTagged;
 begin
-  Result := NewFunctionWithMap(Native(TNativeSlot.sBuiltinConstructorMap), NewShared(RegisterBuiltin(Code),
-    InternalizeAscii(Name), Length), CurrentNativeContext, 0);
+  Result := NewFunctionWithMap(Native(TNativeSlot.sBuiltinConstructorMap), Shared_, CurrentNativeContext, 0);
   MakePrototypeMap(Prototype);
   Map := NewMap(InstanceType, Size, InObjectCount, Prototype);
   PMap(At(Map)).ConstructorOrBackPointer := Result;
   JSFunction(Result).PrototypeOrInitialMap := Map;
   AddProperty(Prototype, KeyOfName(Str[sConstructor]), Result, kDontEnum);
+end;
+
+function NewConstructorClosure(Id: LongInt; Name: TTagged; Length, FieldCount: LongInt; Prototype: TTagged;
+  InstanceType: TInstanceType; Size, InObjectCount: LongInt): TTagged;
+begin
+  Result := NewConstructor(NewShared(Id, Name, Length), Prototype, InstanceType, Size, InObjectCount);
+  HideInStacks(Result);
+  JSFunction(Result).FeedbackCell := NewFixedArray(FieldCount);
+end;
+
+function InstallConstructor(V: TTagged; Name: PAnsiChar; Code: TBuiltin; Length: LongInt; Prototype: TTagged;
+  InstanceType: TInstanceType; Size, InObjectCount: LongInt): TTagged;
+begin
+  Result := NewConstructor(NewShared(RegisterBuiltin(Code), InternalizeAscii(Name), Length), Prototype, InstanceType,
+    Size, InObjectCount);
   if V <> 0 then
     AddProperty(V, KeyOfName(InternalizeAscii(Name)), Result, kDontEnum);
 end;

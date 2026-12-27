@@ -20,6 +20,14 @@ uses
 
 { What is wrong with the text is told at the top of the document }
 function ParseXMLDocument(const Text: UnicodeString): TDocument;
+{ the same into a document that is there and empty }
+procedure ParseXMLInto(const Text: UnicodeString; Document: TDocument);
+{ what is in Text as if it stood in ContextElement. False if it is not well-formed }
+function ParseXMLFragment(const Text: UnicodeString; Target: TDocumentFragment; ContextElement: TElement): Boolean;
+
+var
+  { a script has just been read, and is to run now. nil if there are no scripts }
+  XMLScriptIsRead: procedure(Script: TElement);
 
 implementation
 
@@ -1067,6 +1075,7 @@ var
 begin
   Inc(FPos, 5);
   SkipBlanks;
+  FDocument.HasXMLDeclaration := True;
   if not Field('version', Value) then
   begin
     if not FDisabled then
@@ -1074,12 +1083,16 @@ begin
   end
   else if Copy(Value, 1, 2) <> '1.' then
     Fatal('Unsupported version ''' + Value + ''''#10);
+  FDocument.XMLVersion := Value;
   if not SkipBlanks and (Peek <> '?') then
     Fatal('Blank needed here'#10);
   { in which way it was written: that is known already }
-  Field('encoding', Value);
+  if Field('encoding', Value) then
+    FDocument.XMLEncoding := Value;
   SkipBlanks;
   if Field('standalone', Value) then
+    FDocument.XMLStandalone := 1 + Ord(Value = 'yes');
+  if FDocument.XMLStandalone > 0 then
     if Value = 'yes' then
       FIsStandalone := True
     else if Value <> 'no' then
@@ -1761,6 +1774,9 @@ begin
   while FNamespaces.Size > Open.Namespaces do
     FNamespaces.PopBack;
   FOpen.PopBack;
+  if Assigned(XMLScriptIsRead) and (Open.Element.HasTagName(kScriptTag) or
+    Open.Element.HasTagName(kSVGScriptTag)) then
+    XMLScriptIsRead(Open.Element);
 end;
 
 procedure TXMLParser.Parse;
@@ -1806,20 +1822,86 @@ begin
     UpdateLeafTextNode;
 end;
 
-function ParseXMLDocument(const Text: UnicodeString): TDocument;
+{ False if there was an error }
+function ParseInto(const Text: UnicodeString; Document: TDocument): Boolean;
 var
   Parser: TXMLParser;
 begin
-  Result := TDocument.Create;
-  Result.IsXML := True;
-  Result.CompatibilityMode := kNoQuirksMode;
-  Parser := TXMLParser.Create(Result, Text);
+  Document.IsXML := True;
+  Document.CompatibilityMode := kNoQuirksMode;
+  Parser := TXMLParser.Create(Document, Text);
   try
     Parser.Parse;
+    Result := not Parser.FSawError and not Parser.FStopped;
   finally
     Parser.Free;
   end;
-  Result.FinishedParsing;
+end;
+
+procedure ParseXMLInto(const Text: UnicodeString; Document: TDocument);
+begin
+  ParseInto(Text, Document);
+  Document.FinishedParsing;
+end;
+
+function ParseXMLDocument(const Text: UnicodeString): TDocument;
+begin
+  Result := TDocument.Create;
+  ParseXMLInto(Text, Result);
+end;
+
+function ParseXMLFragment(const Text: UnicodeString; Target: TDocumentFragment; ContextElement: TElement): Boolean;
+var
+  Around: UnicodeString;
+  Seen: array of UnicodeString;
+  Element: TElement;
+  Document: TDocument;
+  Child: TNode;
+  I: LongInt;
+
+  function Quoted(const S: UnicodeString): UnicodeString;
+  begin
+    Result := UnicodeStringReplace(UnicodeStringReplace(UnicodeStringReplace(S, '&', '&amp;', [rfReplaceAll]), '"',
+      '&quot;',
+      [rfReplaceAll]), '<', '&lt;', [rfReplaceAll]);
+  end;
+
+  { the nearest one counts }
+  procedure Declare(const Name, Uri: UnicodeString);
+  var
+    Other: UnicodeString;
+  begin
+    for Other in Seen do
+      if Other = Name then
+        Exit;
+    Insert(Name, Seen, 0);
+    Around := Around + ' ' + Name + '="' + Quoted(Uri) + '"';
+  end;
+
+begin
+  Around := '<x';
+  Seen := nil;
+  Element := ContextElement;
+  while Element <> nil do
+  begin
+    if Element.Prefix.IsEmpty then
+      Declare('xmlns', Element.NamespaceURI)
+    else if Element.Prefix.Text <> 'xml' then
+      Declare('xmlns:' + Element.Prefix.Text, Element.NamespaceURI);
+    for I := 0 to Element.Attributes.Size - 1 do
+      if (Element.Attributes[I].Prefix = XMLNSAtom) and not Element.Attributes[I].Value.IsEmpty then
+        Declare('xmlns:' + Element.Attributes[I].LocalName.Text, Element.Attributes[I].Value);
+    Element := Element.ParentElement;
+  end;
+  Document := TDocument.Create;
+  Result := ParseInto(Around + '>' + Text + '</x>', Document);
+  if not Result then
+    Exit;
+  while Document.DocumentElement.FirstChild <> nil do
+  begin
+    Child := Document.DocumentElement.FirstChild;
+    Target.ParserAppendChild(Child);
+  end;
 end;
 
 end.

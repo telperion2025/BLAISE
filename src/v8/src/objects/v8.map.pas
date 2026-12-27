@@ -102,6 +102,8 @@ begin
   P.InObjectOffset := InstanceSize;
   P.InObjectCount := InObjectCount;
   P.Visitor := TVisitorKind.kFixed;
+  if InstanceType in [TInstanceType.JS_API_OBJECT, TInstanceType.JS_SPECIAL_API_OBJECT] then
+    P.Visitor := TVisitorKind.kApiObject;
   P.Prototype := Prototype;
   P.ConstructorOrBackPointer := NullValue;
   P.Descriptors := EmptyDescriptorArray;
