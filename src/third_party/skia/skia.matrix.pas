@@ -150,6 +150,7 @@ function IsDegenerate2x2(ScaleX, SkewX, SkewY, ScaleY: Single): Boolean;
 var Dot: Single;
 begin
   Dot := ScaleX * ScaleY - SkewX * SkewY;
+  { is a square made flat by it? }
   Result := SkNearlyZero(Dot, kSkScalarNearlyZero * kSkScalarNearlyZero);
 end;
 
@@ -158,6 +159,7 @@ end;
 procedure TSkMatrix.FindKind;
 var Mask: Byte;
 begin
+  { the last row is only something else in perspective }
   if (FMat[kMPersp0] <> 0) or (FMat[kMPersp1] <> 0) or (FMat[kMPersp2] <> 1) then
   begin
     FKind := kSkTranslateMask or kSkScaleMask or kSkAffineMask or kSkPerspectiveMask;
@@ -170,6 +172,7 @@ begin
   begin
     { something that skews counts as scaling as well }
     Mask := Mask or kSkAffineMask or kSkScaleMask;
+    { a quarter turn keeps rectangles as well }
     FRectStaysRect := (FMat[kMScaleX] = 0) and (FMat[kMScaleY] = 0) and (FMat[kMSkewX] <> 0) and
       (FMat[kMSkewY] <> 0);
   end
@@ -224,6 +227,7 @@ end;
 procedure SinCosDeg(Degrees: Single; out S, C: Single);
 var Radians: Single;
 begin
+  { from degrees to radians }
   Radians := Degrees * Single(Single(3.14159265) / Single(180));
   S := SinF(Radians);
   C := CosF(Radians);
@@ -241,6 +245,7 @@ end;
 
 class function TSkMatrix.Scale(SX, SY: Single; const Center: TSkPoint): TSkMatrix;
 begin
+  { moved back so that the center stays }
   Result := ScaleTranslate(SX, SY, Center.X - SX * Center.X, Center.Y - SY * Center.Y);
 end;
 
@@ -269,16 +274,20 @@ class function TSkMatrix.Concat(const A, B: TSkMatrix): TSkMatrix;
 
 var Both: Byte;
 begin
+  { nothing to multiply }
   if A.IsIdentity then Exit(B);
   if B.IsIdentity then Exit(A);
+  { the simple kinds need fewer numbers }
   Both := A.FKind or B.FKind;
   if Both and (kSkAffineMask or kSkPerspectiveMask) = 0 then
     Exit(ScaleTranslate(A.FMat[kMScaleX] * B.FMat[kMScaleX], A.FMat[kMScaleY] * B.FMat[kMScaleY],
       A.FMat[kMScaleX] * B.FMat[kMTransX] + A.FMat[kMTransX],
       A.FMat[kMScaleY] * B.FMat[kMTransY] + A.FMat[kMTransY]));
+  { all nine numbers are needed }
   if Both and kSkPerspectiveMask <> 0 then
     Exit(MakeAll(RowCol(0, 0), RowCol(0, 1), RowCol(0, 2), RowCol(3, 0), RowCol(3, 1),
       RowCol(3, 2), RowCol(6, 0), RowCol(6, 1), RowCol(6, 2)));
+  { the last row stays 0, 0, 1 }
   Result := MakeAll(
     MulAddMul(A.FMat[kMScaleX], B.FMat[kMScaleX], A.FMat[kMSkewX], B.FMat[kMSkewY]),
     MulAddMul(A.FMat[kMScaleX], B.FMat[kMSkewX], A.FMat[kMSkewX], B.FMat[kMScaleY]),
@@ -296,10 +305,12 @@ class function TSkMatrix.RectToRect(const Src, Dst: TSkRect; Fit: TSkScaleToFit;
 var SX, SY, TX, TY, Diff: Single; XLarger: Boolean;
 begin
   M := Identity;
+  { nothing makes an empty one larger }
   if Src.IsEmpty then Exit(False);
   SX := Dst.Width / Src.Width;
   SY := Dst.Height / Src.Height;
   XLarger := False;
+  { both directions by the same factor, so that all of it fits }
   if Fit <> kSkFillScaleToFit then
   begin
     if SX > SY then
@@ -310,8 +321,10 @@ begin
     else
       SY := SX;
   end;
+  { the left upper corners meet }
   TX := Dst.Left - Src.Left * SX;
   TY := Dst.Top - Src.Top * SY;
+  { what is left over goes before it }
   if Fit in [kSkCenterScaleToFit, kSkEndScaleToFit] then
   begin
     if XLarger then
@@ -330,6 +343,7 @@ function UnitToPoly(P: PSkPoint; Count: LongInt; out M: TSkMatrix): Boolean;
 var
   A1, A2, X0, Y0, X1, Y1, X2, Y2, Denom: Single;
 
+  { whether X is further from 0 than Y }
   function Steeper(X, Y: Single): Boolean;
   begin
     if X > 0 then
@@ -344,24 +358,28 @@ var
 
   function IsZero(X: Single): Boolean;
   begin
+    { so small that its square is 0 counts as well }
     X := X * X;
     Result := X = 0;
   end;
 
 begin
   Result := True;
+  { two points: moved, turned and made larger }
   if Count = 2 then
   begin
     M := TSkMatrix.MakeAll(P[1].Y - P[0].Y, P[1].X - P[0].X, P[0].X, P[0].X - P[1].X,
       P[1].Y - P[0].Y, P[0].Y, 0, 0, 1);
     Exit;
   end;
+  { three points can still do without perspective }
   if Count = 3 then
   begin
     M := TSkMatrix.MakeAll(P[2].X - P[0].X, P[1].X - P[0].X, P[0].X, P[2].Y - P[0].Y,
       P[1].Y - P[0].Y, P[0].Y, 0, 0, 1);
     Exit;
   end;
+  { four of them need it }
   M := TSkMatrix.Identity;
   X0 := P[2].X - P[0].X;
   Y0 := P[2].Y - P[0].Y;
@@ -369,6 +387,7 @@ begin
   Y1 := P[2].Y - P[1].Y;
   X2 := P[2].X - P[3].X;
   Y2 := P[2].Y - P[3].Y;
+  { divided by the larger one, as less is lost }
   if Steeper(X2, Y2) then
   begin
     Denom := X1 * Y2 / X2 - Y1;
@@ -412,6 +431,7 @@ begin
   else
     Exit(False);
   end;
+  { from the first points to the unit square, and from there to the others }
   if not UnitToPoly(Src, Count, Temp) or not Temp.Invert(Inverse) then Exit(False);
   if not UnitToPoly(Dst, Count, Temp) then Exit(False);
   M := Concat(Temp, Inverse);
@@ -499,15 +519,18 @@ end;
 function TSkMatrix.IsSimilarity(Tolerance: Single): Boolean;
 var MX, MY, SX, SY: Single;
 begin
+  { moving does not change a shape }
   if IsTranslate then Exit(True);
   if HasPerspective then Exit(False);
   MX := FMat[kMScaleX];
   MY := FMat[kMScaleY];
+  { not turned, so both directions need the same factor }
   if FKind and kSkAffineMask = 0 then
     Exit(not SkNearlyZero(MX) and SkNearlyEqual(Abs(MX), Abs(MY)));
   SX := FMat[kMSkewX];
   SY := FMat[kMSkewY];
   if IsDegenerate2x2(MX, SX, SY, MY) then Exit(False);
+  { turned, or turned and mirrored }
   Result := (SkNearlyEqual(MX, MY, Tolerance) and SkNearlyEqual(SX, -SY, Tolerance)) or
     (SkNearlyEqual(MX, -MY, Tolerance) and SkNearlyEqual(SX, SY, Tolerance));
 end;
@@ -527,6 +550,7 @@ begin
   SX := FMat[kMSkewX];
   SY := FMat[kMSkewY];
   if IsDegenerate2x2(MX, SX, SY, MY) then Exit(False);
+  { the two axes are still at a right angle }
   Result := SkNearlyZero(SDot(MX, SX, SY, MY), kSkScalarNearlyZero * kSkScalarNearlyZero);
 end;
 
@@ -544,6 +568,7 @@ end;
 
 procedure TSkMatrix.PreTranslate(DX, DY: Single);
 begin
+  { in perspective all numbers change }
   if HasPerspective then
   begin
     PreConcat(Translate(DX, DY));
@@ -556,6 +581,7 @@ begin
   end
   else
   begin
+    { the move goes through the matrix first }
     FMat[kMTransX] := FMat[kMTransX] + SDot(FMat[kMScaleX], DX, FMat[kMSkewX], DY);
     FMat[kMTransY] := FMat[kMTransY] + SDot(FMat[kMSkewY], DX, FMat[kMScaleY], DY);
   end;
@@ -577,6 +603,7 @@ end;
 procedure TSkMatrix.PreScale(SX, SY: Single);
 begin
   if (SX = 1) and (SY = 1) then Exit;
+  { the first column by SX, and the second by SY }
   FMat[kMScaleX] := FMat[kMScaleX] * SX;
   FMat[kMSkewY] := FMat[kMSkewY] * SX;
   FMat[kMPersp0] := FMat[kMPersp0] * SX;
@@ -599,6 +626,7 @@ begin
   InvY := Single(1) / DivY;
   for I := 0 to 2 do
   begin
+    { the first row, and the second one }
     FMat[I] := FMat[I] * InvX;
     FMat[I + 3] := FMat[I + 3] * InvY;
   end;
@@ -622,6 +650,7 @@ var
   Det, InvDet: Double;
   InvSX, InvSY, InvTX, InvTY: Single;
 
+  { a number of the inverse, from four of the matrix }
   function SCross(A, B, C, D: LongInt): Single;
   var Cross: Single;
   begin
@@ -632,12 +661,14 @@ var
 begin
   Inverse := Identity;
   if IsIdentity then Exit(True);
+  { each direction by itself }
   if IsScaleTranslate then
   begin
     if FKind and kSkScaleMask <> 0 then
     begin
       InvSX := Single(1) / FMat[kMScaleX];
       InvSY := Single(1) / FMat[kMScaleY];
+      { nothing undoes a scaling by nothing }
       if not SkIsFinite(InvSX, InvSY) then Exit(False);
       InvTX := -FMat[kMTransX] * InvSX;
       InvTY := -FMat[kMTransY] * InvSY;
@@ -655,9 +686,11 @@ begin
       FMat[kMTransX] * DCross(FMat[kMSkewY], FMat[kMPersp1], FMat[kMScaleY], FMat[kMPersp0])
   else
     Det := DCross(FMat[kMScaleX], FMat[kMScaleY], FMat[kMSkewX], FMat[kMSkewY]);
+  { flat, so nothing leads back }
   if SkNearlyZero(Single(Det), kSkScalarNearlyZero * kSkScalarNearlyZero * kSkScalarNearlyZero) then
     Exit(False);
   InvDet := 1.0 / Det;
+  { from the determinants of the smaller parts }
   if HasPerspective then
     Inverse := MakeAll(
       SCross(kMScaleY, kMPersp2, kMTransY, kMPersp1), SCross(kMTransX, kMPersp1, kMSkewX, kMPersp2),
@@ -670,6 +703,7 @@ begin
       DCross(FMat[kMSkewX], FMat[kMTransY], FMat[kMScaleY], FMat[kMTransX]) * InvDet,
       -FMat[kMSkewY] * InvDet, FMat[kMScaleX] * InvDet,
       DCross(FMat[kMSkewY], FMat[kMTransX], FMat[kMScaleX], FMat[kMTransY]) * InvDet, 0, 0, 1);
+  { numbers may have got too large }
   Result := Inverse.IsFinite;
 end;
 
@@ -681,6 +715,7 @@ begin
   X := SDot(P.X, FMat[kMScaleX], P.Y, FMat[kMSkewX]) + FMat[kMTransX];
   Y := SDot(P.X, FMat[kMSkewY], P.Y, FMat[kMScaleY]) + FMat[kMTransY];
   Z := SDot(P.X, FMat[kMPersp0], P.Y, FMat[kMPersp1]) + FMat[kMPersp2];
+  { divided by how far away it is }
   if Z <> 0 then Z := Single(1) / Z;
   Result.X := X * Z;
   Result.Y := Y * Z;
@@ -690,6 +725,7 @@ procedure TSkMatrix.MapPoints(Dst, Src: PSkPoint; Count: LongInt);
 var I: LongInt; X, Y, SX, SY, KX, KY, TX, TY: Single;
 begin
   if Count <= 0 then Exit;
+  { nothing changes, so a copy will do }
   if FKind = 0 then
   begin
     if Dst <> Src then Move(Src^, Dst^, Count * SizeOf(TSkPoint));
@@ -702,6 +738,7 @@ begin
   end;
   TX := FMat[kMTransX];
   TY := FMat[kMTransY];
+  { the simple kinds have faster loops of their own }
   if FKind = kSkTranslateMask then
   begin
     for I := 0 to Count - 1 do
@@ -726,6 +763,7 @@ begin
   KY := FMat[kMSkewY];
   for I := 0 to Count - 1 do
   begin
+    { kept first, as Dst may be the same as Src }
     X := Src[I].X;
     Y := Src[I].Y;
     Dst[I].X := X * SX + Y * KX + TX;
@@ -750,10 +788,12 @@ var Origin: TSkPoint; M: TSkMatrix; I: LongInt;
 begin
   if HasPerspective then
   begin
+    { a direction is what lies between two points }
     Origin := MapPerspective(TSkPoint.Make(0, 0));
     for I := Count - 1 downto 0 do Dst[I] := MapPerspective(Src[I]) - Origin;
     Exit;
   end;
+  { the same matrix without the move }
   M := Self;
   M.FMat[kMTransX] := 0;
   M.FMat[kMTransY] := 0;
@@ -823,6 +863,7 @@ begin
     Result.Sort;
     Exit;
   end;
+  { the four corners }
   Quad[0].SetXY(Src.Left, Src.Top);
   Quad[1].SetXY(Src.Right, Src.Top);
   Quad[2].SetXY(Src.Right, Src.Bottom);
@@ -833,9 +874,11 @@ begin
     if not TSkRect.Bounds(@Quad[0], 4, Result) then Result.SetLTRB(NaN, NaN, NaN, NaN);
     Exit;
   end;
+  { with a third number, which tells how far away they are }
   for I := 0 to 3 do Corners[I] := TSkPoint3.Make(Quad[I].X, Quad[I].Y, 1);
   MapHomogeneousPoints(@Seen[0], @Corners[0], 4);
   Count := 0;
+  { around the four sides, but only what is in front of the eye }
   for I := 0 to 3 do
   begin
     if Seen[I].Z >= kW0PlaneDistance then Show(Seen[I]);
@@ -851,6 +894,7 @@ begin
   V[0].SetXY(Radius, 0);
   V[1].SetXY(0, Radius);
   MapVectors(@V[0], @V[0], 2);
+  { the mean of both directions }
   Result := Sqrt(Single(V[0].Length * V[1].Length));
 end;
 
@@ -859,8 +903,10 @@ var A, B, C, BSqd, Half, X, Diff, Temp: Single;
 begin
   Least := 1;
   Most := 1;
+  { in perspective it is different at each place }
   if HasPerspective then Exit(False);
   if FKind = 0 then Exit(True);
+  { not turned, so two of the numbers say it }
   if FKind and kSkAffineMask = 0 then
   begin
     Least := Abs(FMat[kMScaleX]);
@@ -878,6 +924,7 @@ begin
   B := SDot(FMat[kMScaleX], FMat[kMSkewX], FMat[kMScaleY], FMat[kMSkewY]);
   C := SDot(FMat[kMSkewX], FMat[kMSkewX], FMat[kMScaleY], FMat[kMScaleY]);
   BSqd := B * B;
+  { the axes are still at a right angle }
   if BSqd <= kSkScalarNearlyZero * kSkScalarNearlyZero then
   begin
     Least := SkMin(A, C);
@@ -892,6 +939,7 @@ begin
     Most := Half + X;
   end;
   if not SkIsFinite(Least, Most) then Exit(False);
+  { rounding may have brought it below 0 }
   Least := Sqrt(SkMax(Least, 0));
   Most := Sqrt(SkMax(Most, 0));
   Result := True;
@@ -915,9 +963,11 @@ begin
   SY := 1;
   Remaining := Self;
   if HasPerspective then Exit(False);
+  { how long the two axes become }
   SX := SkLength(FMat[kMScaleX], FMat[kMSkewY]);
   SY := SkLength(FMat[kMSkewX], FMat[kMScaleY]);
   if not SkIsFinite(SX, SY) or SkNearlyZero(SX) or SkNearlyZero(SY) then Exit(False);
+  { what was found is taken out again }
   Remaining.PreScale(Single(1) / SX, Single(1) / SY);
   Result := True;
 end;

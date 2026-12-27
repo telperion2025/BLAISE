@@ -86,6 +86,7 @@ var
   Bits: LongWord absolute X;
   Below: LongWord;
 begin
+  { the bits of numbers above 0 are in the same order as the numbers }
   Below := Bits - 1;
   Result := PSingle(@Below)^;
 end;
@@ -111,6 +112,7 @@ begin
       Least := @A;
       Most := @B;
     end;
+    { the longer one gets shorter, as it can be seen less there }
     Most^ := Limit - Least^;
     Sum := Most^ + Least^;
     while Sum > Limit do
@@ -127,6 +129,7 @@ var
 begin
   Result := True;
   for I := Low(I) to High(I) do
+    { a corner needs both radii to be round }
     if (Radii[I].X <= 0) or (Radii[I].Y <= 0) then
       Radii[I].SetXY(0, 0)
     else
@@ -197,6 +200,7 @@ function TSkRRect.InitializeRect(const R: TSkRect): Boolean;
 begin
   FRadii := kNoRadii;
   FType := kSkRRectEmpty;
+  { broken numbers make it empty }
   if not R.IsFinite then
   begin
     FRect.SetEmpty;
@@ -221,6 +225,7 @@ begin
     Exit;
   XRadius := HalfWidth(FRect);
   YRadius := HalfHeight(FRect);
+  { too thin to be round }
   if (XRadius = 0) or (YRadius = 0) then
     FType := kSkRRectRect
   else
@@ -238,11 +243,13 @@ var
 begin
   if not InitializeRect(R) then
     Exit;
+  { broken radii are none }
   if not SkIsFinite(XRadius, YRadius) then
   begin
     XRadius := 0;
     YRadius := 0;
   end;
+  { two corners do not fit on one side }
   if (FRect.Width < XRadius + XRadius) or (FRect.Height < YRadius + YRadius) then
   begin
     { at most one of the two is without end }
@@ -250,6 +257,7 @@ begin
     XRadius := XRadius * Scale;
     YRadius := YRadius * Scale;
   end;
+  { without round corners it is a rectangle }
   if (XRadius <= 0) or (YRadius <= 0) then
   begin
     SetRect(R);
@@ -258,6 +266,7 @@ begin
   for I := Low(I) to High(I) do
     FRadii[I].SetXY(XRadius, YRadius);
   FType := kSkRRectSimple;
+  { only the corners are left, so it is an oval }
   if (XRadius >= FRect.Width * 0.5) and (YRadius >= FRect.Height * 0.5) then
     FType := kSkRRectOval;
 end;
@@ -269,6 +278,7 @@ var
 begin
   if not InitializeRect(R) then
     Exit;
+  { broken radii are none }
   if not (SkIsFinite(LeftRadius, TopRadius) and SkIsFinite(RightRadius, BottomRadius)) then
   begin
     SetRect(R);
@@ -278,6 +288,7 @@ begin
   TopRadius := SkMax(TopRadius, 0);
   RightRadius := SkMax(RightRadius, 0);
   BottomRadius := SkMax(BottomRadius, 0);
+  { all of them get shorter by the same factor, so that both directions fit }
   Scale := 1;
   if LeftRadius + RightRadius > FRect.Width then
     Scale := FRect.Width / (LeftRadius + RightRadius);
@@ -290,6 +301,7 @@ begin
     RightRadius := RightRadius * Scale;
     BottomRadius := BottomRadius * Scale;
   end;
+  { the same on both sides }
   if (LeftRadius = RightRadius) and (TopRadius = BottomRadius) then
   begin
     if (LeftRadius >= FRect.Width * 0.5) and (TopRadius >= FRect.Height * 0.5) then
@@ -308,6 +320,7 @@ begin
   FRadii[kSkUpperRight].SetXY(RightRadius, TopRadius);
   FRadii[kSkLowerRight].SetXY(RightRadius, BottomRadius);
   FRadii[kSkLowerLeft].SetXY(LeftRadius, BottomRadius);
+  { nothing round is left }
   if ClampToZero(FRadii) then
   begin
     SetRect(R);
@@ -321,6 +334,7 @@ procedure TSkRRect.SetRectRadii(const R: TSkRect; const Radii: TSkRadii);
 begin
   if not InitializeRect(R) then
     Exit;
+  { broken radii are none }
   if not SkArePointsFinite(@Radii, 4) then
   begin
     SetRect(R);
@@ -333,6 +347,7 @@ begin
     Exit;
   end;
   ScaleRadii;
+  { the numbers still do not fit together }
   if not IsValid then
     SetRect(R);
 end;
@@ -362,6 +377,7 @@ var
 
 begin
   Scale := 1;
+  { with doubles, as much is lost otherwise }
   W := Double(FRect.Right) - Double(FRect.Left);
   H := Double(FRect.Bottom) - Double(FRect.Top);
   FindScale(FRadii[kSkUpperLeft].X, FRadii[kSkUpperRight].X, W);
@@ -372,6 +388,7 @@ begin
   FlushToZero(FRadii[kSkUpperRight].Y, FRadii[kSkLowerRight].Y);
   FlushToZero(FRadii[kSkLowerRight].X, FRadii[kSkLowerLeft].X);
   FlushToZero(FRadii[kSkLowerLeft].Y, FRadii[kSkUpperLeft].Y);
+  { all of them get shorter by the same factor }
   if Scale < 1 then
   begin
     SkAdjustRadii(W, Scale, FRadii[kSkUpperLeft].X, FRadii[kSkUpperRight].X);
@@ -531,6 +548,7 @@ var
 begin
   if FType = kSkRRectOval then
   begin
+    { an oval is like one large corner }
     P := TSkPoint.Make(X - FRect.CenterX, Y - FRect.CenterY);
     Corner := kSkUpperLeft;
   end
@@ -556,6 +574,7 @@ begin
   end
   else
     Exit(True);
+  { the formula of an oval, without a division }
   Distance := Sqr(P.X) * Sqr(FRadii[Corner].Y) + Sqr(P.Y) * Sqr(FRadii[Corner].X);
   Product := FRadii[Corner].X * FRadii[Corner].Y;
   Result := Distance <= Product * Product;
@@ -579,6 +598,7 @@ var
 begin
   R := FRect.MakeInset(DX, DY);
   Degenerate := False;
+  { nothing is left in this direction but the middle }
   if R.Right <= R.Left then
   begin
     Degenerate := True;
@@ -600,6 +620,7 @@ begin
   if not R.IsFinite then
     Exit;
   Smaller := FRadii;
+  { the radii get shorter by as much, unless there are none }
   for I := Low(I) to High(I) do
   begin
     if Smaller[I].X <> 0 then
@@ -665,6 +686,7 @@ begin
     Dst := Self;
     Exit(True);
   end;
+  { turned in some other way it can't be described like this }
   if not M.RectStaysRect then
     Exit(False);
   NewRect := M.MapRect(FRect);
@@ -703,8 +725,10 @@ begin
       New[I].SetXY(FRadii[From].Y, FRadii[From].X);
     end;
   end;
+  { the radii grow with the rectangle }
   for I := Low(I) to High(I) do
     New[I].SetXY(New[I].X * Abs(XScale), New[I].Y * Abs(YScale));
+  { mirrored, so the corners change sides }
   if XScale < 0 then
   begin
     Swap(kSkUpperRight, kSkUpperLeft);
@@ -741,6 +765,7 @@ begin
   Horizontal := (Result.Width - DW) * Result.Height;
   Vertical := (Result.Height - DH) * Result.Width;
   Inner := (Result.Width - kScale * DW) * (Result.Height - kScale * DH);
+  { the largest of the three }
   if (Horizontal > Vertical) and (Horizontal > Inner) then
   begin
     Result.Left := Result.Left + L;

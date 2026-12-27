@@ -30,11 +30,13 @@ const
 
 function Div255(V: LongWord): LongWord; inline;
 begin
+  { not quite exact, but quick }
   Result := (V + 255) and $FFFF shr 8;
 end;
 
 function Div255Accurate(V: LongWord): LongWord; inline;
 begin
+  { rounded as it should be }
   V := (V + 128) and $FFFF;
   Result := (V + V shr 8) and $FFFF shr 8;
 end;
@@ -303,6 +305,7 @@ var I: LongInt; P: PLongWord;
 begin
   P := PlaceOf32(S, Context);
   for I := 0 to S.Count - 1 do
+    { no colour is more than 255 }
     P[I] := LeastOf(S.B[I], 255) or LeastOf(S.G[I], 255) shl 8 or LeastOf(S.R[I], 255) shl 16
       or LeastOf(S.A[I], 255) shl 24;
 end;
@@ -351,6 +354,7 @@ end;
 
 function IndexOf(C: PSkGatherContext; X, Y: Single): PtrInt;
 begin
+  { a little less than the width, so that it is still inside }
   X := Min(Max(kSmallest, X), SingleOf(BitsOf(C.Width) - 1));
   Y := Min(Max(kSmallest, Y), SingleOf(BitsOf(C.Height) - 1));
   if C.RoundDownAtInteger then
@@ -475,6 +479,7 @@ var I: LongInt; Rest: LongWord;
 begin
   for I := 0 to S.Count - 1 do
   begin
+    { how much of what was there can still be seen }
     Rest := Inv(S.A[I]);
     S.R[I] := S.R[I] + Div255Accurate(S.DR[I] * Rest);
     S.G[I] := S.G[I] + Div255Accurate(S.DG[I] * Rest);
@@ -582,6 +587,7 @@ end;
 function HardLightOf(S, D, SA, DA: LongWord): Word;
 var Mixed: LongWord;
 begin
+  { dark ones make it darker, and light ones lighter }
   if 2 * S <= SA then Mixed := 2 * S * D else Mixed := SA * DA - 2 * (SA - S) * (DA - D);
   Result := Div255(S * Inv(DA) + D * Inv(SA) + Mixed);
 end;
@@ -589,6 +595,7 @@ end;
 function OverlayOf(S, D, SA, DA: LongWord): Word;
 var Mixed: LongWord;
 begin
+  { as hard light, but here it depends on what was there }
   if 2 * D <= DA then Mixed := 2 * S * D else Mixed := SA * DA - 2 * (SA - S) * (DA - D);
   Result := Div255(S * Inv(DA) + D * Inv(SA) + Mixed);
 end;
@@ -642,6 +649,7 @@ begin
   M := Context;
   for I := 0 to S.Count - 1 do
   begin
+    { both are needed for both results }
     X := S.PX[I];
     Y := S.PY[I];
     S.PX[I] := Mad(X, M[0], Mad(Y, M[1], M[2]));
@@ -657,6 +665,7 @@ begin
   begin
     X := S.PX[I];
     Y := S.PY[I];
+    { divided by how far away it is }
     Z := Single(1) / Mad(X, M[6], Mad(Y, M[7], M[8]));
     S.PX[I] := Mad(X, M[0], Mad(Y, M[1], M[2])) * Z;
     S.PY[I] := Mad(X, M[3], Mad(Y, M[4], M[5])) * Z;
@@ -682,6 +691,7 @@ begin
   begin
     T := S.PX[I] - Single(1);
     Pairs := SkFloor(T * Single(0.5));
+    { up and down between 0 and 1 }
     S.PX[I] := Clamp01(Abs(Single(T - (Pairs + Pairs) - Single(1))));
   end;
 end;
@@ -701,6 +711,7 @@ procedure DecalX(var S: TSkLowState; Context: Pointer);
 var I: LongInt; C: PSkDecalTileContext;
 begin
   C := Context;
+  { the right edge does not belong to the picture }
   for I := 0 to S.Count - 1 do C.Mask[I] := Ord((0 <= S.PX[I]) and (S.PX[I] < C.LimitX));
 end;
 
@@ -736,6 +747,7 @@ end;
 
 procedure SetRounded(var S: TSkLowState; I: LongInt; R, G, B, A: Single); inline;
 begin
+  { only what is from 0 to 1 fits into a byte }
   S.R[I] := FromSingle(Clamp01(R));
   S.G[I] := FromSingle(Clamp01(G));
   S.B[I] := FromSingle(Clamp01(B));
@@ -755,6 +767,7 @@ var I: LongInt; C: PSkGradientContext; Last: Single;
 begin
   C := Context;
   Last := C.StopCount - 1;
+  { all stops are equally far apart, so the place says which one it is }
   for I := 0 to S.Count - 1 do LookUp(S, I, C, Trunc(S.PX[I] * Last));
 end;
 
@@ -765,6 +778,7 @@ begin
   for I := 0 to S.Count - 1 do
   begin
     Stop := 0;
+    { as many as there are stops before the place }
     for J := 1 to C.StopCount - 1 do
       if S.PX[I] >= C.Ts[J] then Inc(Stop);
     LookUp(S, I, C, Stop);
@@ -790,12 +804,15 @@ begin
   begin
     XAbs := Abs(S.PX[I]);
     YAbs := Abs(S.PY[I]);
+    { only an eighth of a turn, so this is from 0 to 1 }
     Slope := Min(XAbs, YAbs) / Max(XAbs, YAbs);
     Square := Slope * Slope;
+    { a good guess at the arc tangent }
     Phi := Slope * (Single(0.15912117063999176025390625) + Square
       * (Single(-5.185396969318389892578125e-2) + Square
       * (Single(2.476101927459239959716796875e-2) + Square
       * Single(-7.0547382347285747528076171875e-3))));
+    { all other eighths follow from this one }
     if XAbs < YAbs then Phi := Single(0.25) - Phi;
     if S.PX[I] < 0 then Phi := Single(0.5) - Phi;
     if S.PY[I] < 0 then Phi := Single(1) - Phi;
@@ -855,6 +872,7 @@ var
 
   function Channel(Shift: LongInt): Word;
   begin
+    { first along both rows, and then between them }
     Result := LerpY(TY, LerpX(TX, P00 shr Shift and 255, P01 shr Shift and 255),
       LerpX(TX, P10 shr Shift and 255, P11 shr Shift and 255));
   end;
@@ -869,6 +887,7 @@ begin
     { how far it is between two pixels, from -32768 to 32767 }
     TX := SmallInt(QX xor $8000);
     TY := SmallInt(QY xor $8000);
+    { the four pixels around it; beyond an edge the last one is taken }
     X0 := Clamp(SarLongint(QX, 16), Trunc(C.Width));
     X1 := Clamp(SarLongint(QX, 16) + 1, Trunc(C.Width));
     Y0 := Clamp(SarLongint(QY, 16), Trunc(C.Height));
@@ -877,6 +896,7 @@ begin
     P01 := PLongWord(C.Pixels)[PtrInt(Y0) * C.Stride + X1];
     P10 := PLongWord(C.Pixels)[PtrInt(Y1) * C.Stride + X0];
     P11 := PLongWord(C.Pixels)[PtrInt(Y1) * C.Stride + X1];
+    { each colour by itself }
     S.B[I] := Channel(0);
     S.G[I] := Channel(8);
     S.R[I] := Channel(16);
@@ -904,6 +924,7 @@ const
 
 function SkLowStage(Op: TSkPipelineOp): TSkLowStage;
 begin
+  { all later steps have no quick version }
   if Op <= kLastLow then Result := kStages[Op] else Result := nil;
 end;
 

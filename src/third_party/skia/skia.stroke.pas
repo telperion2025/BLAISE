@@ -149,6 +149,7 @@ begin
   Result := True;
   if ClosePending then
   begin
+    { the line was given out the last time, so now it really closes }
     ClosePending := False;
     Verb := kSkClose;
     Points[0] := MoveTo;
@@ -166,6 +167,7 @@ begin
         Last := MoveTo;
       end;
     kSkClose:
+      { it doesn't end where it began, so a line goes there first }
       if Last <> MoveTo then
       begin
         Points[0] := Last;
@@ -189,6 +191,7 @@ var
   Copy: TClosingIter;
   I: LongInt;
 begin
+  { a copy, so that the real one stays where it is }
   Copy := Iter;
   while Copy.Next do
   begin
@@ -206,10 +209,12 @@ end;
 function TQuadConstruct.Init(AStart, AEnd: Single): Boolean;
 begin
   StartT := AStart;
+  { where it will be split if it has to be }
   MidT := (AStart + AEnd) * Single(0.5);
   EndT := AEnd;
   StartSet := False;
   EndSet := False;
+  { too close together to be split again }
   Result := (StartT < MidT) and (MidT < EndT);
 end;
 
@@ -217,6 +222,7 @@ function TQuadConstruct.InitWithStart(const Parent: TQuadConstruct): Boolean;
 begin
   if not Init(Parent.StartT, Parent.MidT) then
     Exit(False);
+  { it begins where the whole did }
   Quad[0] := Parent.Quad[0];
   TangentStart := Parent.TangentStart;
   StartSet := True;
@@ -227,6 +233,7 @@ function TQuadConstruct.InitWithEnd(const Parent: TQuadConstruct): Boolean;
 begin
   if not Init(Parent.MidT, Parent.EndT) then
     Exit(False);
+  { it ends where the whole did }
   Quad[2] := Parent.Quad[2];
   TangentEnd := Parent.TangentEnd;
   EndSet := True;
@@ -254,6 +261,7 @@ begin
   Along := LineEnd - LineStart;
   Ab0 := P - LineStart;
   T := Along.Dot(Ab0) / Along.Dot(Along);
+  { the nearest point is within the line, or it is one of its ends }
   if (T >= 0) and (T <= 1) then
     Result := SkDistanceToSqd(LineStart * (Single(1) - T) + LineEnd * T, P)
   else
@@ -303,6 +311,7 @@ var
   Outer1, Outer2, Mid1, Mid2: LongInt;
 begin
   Most := FurthestPair(P, 4, Outer1, Outer2);
+  { the two points that are not at the ends of the line }
   Mid1 := (1 + (2 shr Outer2)) shr Outer1;
   Mid2 := Outer1 xor Outer2 xor Mid1;
   Slop := Most * Most * Single(0.00001);
@@ -316,6 +325,7 @@ var
   Outer1, Outer2, Mid: LongInt;
 begin
   Most := FurthestPair(P, 3, Outer1, Outer2);
+  { the one that is left over }
   Mid := Outer1 xor Outer2 xor 3;
   Slop := Most * Most * Single(0.000005);
   Result := PointToLine(P[Mid], P[Outer1], P[Outer2]) <= Slop;
@@ -334,15 +344,18 @@ begin
   CD := IsDegenerate(P[3] - P[2]);
   if AB and BC and CD then
     Exit(kPointReduction);
+  { only one of the three parts goes anywhere }
   if Ord(AB) + Ord(BC) + Ord(CD) = 2 then
     Exit(kLineReduction);
   if not CubicInLine(P) then
   begin
+    { the first control point is where it begins }
     if AB then
       Tangent := P[2];
     Exit(kQuadReduction);
   end;
   Found := 0;
+  { where it turns back, somewhere along the line }
   for I := 0 to SkFindCubicMaxCurvature(P, @T[0]) - 1 do
   begin
     if (T[I] <= 0) or (T[I] >= 1) then
@@ -368,8 +381,10 @@ begin
     Exit(kPointReduction);
   if AB or BC then
     Exit(kLineReduction);
+  { not in a line, so it is a real curve }
   if not QuadInLine(@C.Pts[0]) then
     Exit(kQuadReduction);
+  { where it turns back }
   T := SkFindQuadMaxCurvature(@C.Pts[0]);
   if (T = 0) or SkIsNaN(T) then
     Exit(kLineReduction);
@@ -412,6 +427,7 @@ begin
   Larger := P[1] - P[2];
   SmallerLen := Smaller.LengthSqd;
   LargerLen := Larger.LengthSqd;
+  { the shorter one first }
   if SmallerLen > LargerLen then
   begin
     Swapped := Smaller;
@@ -419,6 +435,7 @@ begin
     Larger := Swapped;
     LargerLen := SmallerLen;
   end;
+  { as long as the other, so that only the direction counts }
   if not Smaller.SetLength(LargerLen) then
     Exit(False);
   Result := Smaller.Dot(Larger) > 0;
@@ -429,6 +446,7 @@ var
   Along: TSkVector;
   A, B, C: Single;
 begin
+  { how far each point is from the line, so that a root is where they meet }
   Along := Line1 - Line0;
   C := Along.Cross(Quad[0] - Line0);
   B := Along.Cross(Quad[1] - Line0);
@@ -462,6 +480,7 @@ end;
 
 procedure InnerJoin(Inner: PSkPathBuilder; const Pivot, After: TSkPoint);
 begin
+  { through the middle, so that nothing is left out when the line is thick }
   Inner^.LineTo(Pivot);
   Inner^.LineTo(Pivot - After);
 end;
@@ -481,9 +500,11 @@ begin
   Inner := @FInner;
   Before := BeforeUnit;
   After := AfterUnit;
+  { the outer side of the corner is on the left or on the right }
   Clockwise := IsClockwise(Before, After);
   DotProd := Before.Dot(After);
   Kind := AngleKindOf(DotProd);
+  { nearly straight on, so there is no gap to fill }
   if (FJoin <> kSkBevelJoin) and (Kind = kNearlyLine) then
     Exit;
   if (FJoin = kSkMiterJoin) and (Kind = kNearly180) then
@@ -494,6 +515,7 @@ begin
     InnerJoin(Inner, Pivot, After);
     Exit;
   end;
+  { it turns the other way, so the sides change places }
   if not Clockwise then
   begin
     Swapped := Outer;
@@ -532,7 +554,9 @@ begin
           Mid := (Before + After) * FRadius
         else
         begin
+          { how far out the point would be, from the angle }
           SinHalfAngle := Sqrt(Single((Single(1) + DotProd) * Single(0.5)));
+          { too long, so the corner is cut off }
           if SinHalfAngle < FInvMiterLimit then
           begin
             HasMiter := False;
@@ -548,10 +572,12 @@ begin
             end
             else
               Mid := Before + After;
+            { as far out as the two sides meet }
             Mid.SetLength(FRadius / SinHalfAngle);
           end;
         end;
         if HasMiter then
+          { the last line gets longer, instead of adding one }
           if FPrevIsLine then
             Outer^.Points[Outer^.PointCount - 1] := Pivot + Mid
           else
@@ -573,6 +599,7 @@ begin
       FOuter.LineTo(Stop);
     kSkRoundCap:
       begin
+        { two quarters of a circle }
         Center := Pivot + Normal.RotatedCW;
         FOuter.ConicTo(Center + Normal, Center, kRoot2Over2);
         FOuter.ConicTo(Center - Normal, Stop, kRoot2Over2);
@@ -580,6 +607,7 @@ begin
     kSkSquareCap:
       begin
         Parallel := Normal.RotatedCW;
+        { the last line gets longer, instead of adding one }
         if ExtendLast then
         begin
           FOuter.Points[FOuter.PointCount - 1] := Pivot + Normal + Parallel;
@@ -605,11 +633,13 @@ begin
   FCap := Rec.Cap;
   FJoin := Rec.Join;
   if FJoin = kSkMiterJoin then
+    { no corner is as short as this, so all are cut off }
     if Rec.MiterLimit <= 1 then
       FJoin := kSkBevelJoin
     else
       FInvMiterLimit := Single(1) / Rec.MiterLimit;
   FSegmentCount := -1;
+  { how far off is still right, at the size it will be drawn in }
   FInvResScale := Single(1) / Single(Rec.ResScale * 4);
   FInvResScaleSquared := FInvResScale * FInvResScale;
 end;
@@ -645,6 +675,7 @@ begin
     Normal.SetXY(FRadius, 0);
     UnitNormal.SetXY(1, 0);
   end;
+  { the first part: there is no corner before it }
   if FSegmentCount = 0 then
   begin
     FFirstNormal := Normal;
@@ -677,6 +708,7 @@ begin
   begin
     if AClose then
     begin
+      { the corner where it ends and begins }
       AddJoin(FPrevUnitNormal, FPrevPt, FFirstUnitNormal, CurrIsLine);
       FOuter.Close;
       if FCanIgnoreCenter then
@@ -689,6 +721,7 @@ begin
           FOuter.AddPath(Inside);
         end;
       end
+      { the inner side goes round the other way, so that it leaves a hole }
       else if FInner.LastPoint(Last) then
       begin
         FOuter.MoveTo(Last);
@@ -696,6 +729,7 @@ begin
         FOuter.Close;
       end;
     end
+    { one outline: out, round the end, back, and round the start }
     else if FInner.LastPoint(Last) then
     begin
       AddCap(FPrevPt, FPrevNormal, Last, CurrIsLine);
@@ -703,6 +737,7 @@ begin
       AddCap(FFirstPt, -FFirstNormal, FFirstOuterPt, FPrevIsLine);
       FOuter.Close;
     end;
+    { the circles where the curves turn back sharply }
     if not FCusper.IsEmpty then
       FOuter.AddPath(FCusper.Detach);
   end;
@@ -725,6 +760,7 @@ procedure TPathStroker.PlainLineTo(const P: TSkPoint);
 var
   Normal, UnitNormal: TSkVector;
 begin
+  { too short to be seen }
   if SkPointsNearlyEqual(FPrevPt, P, kSkScalarNearlyZero * FInvResScale) and
     ((FCap = kSkButtCap) or FJoinCompleted) then
     Exit;
@@ -737,6 +773,7 @@ end;
 
 procedure TPathStroker.LineTo(const P: TSkPoint; const Iter: TClosingIter);
 begin
+  { something longer will follow, so this one doesn't need an end }
   if (FCap <> kSkButtCap) and
     SkPointsNearlyEqual(FPrevPt, P, kSkScalarNearlyZero * FInvResScale) and HasValidTangent(Iter) then
     Exit;
@@ -750,6 +787,7 @@ var
 begin
   PlainLineTo(Turns[0]);
   Saved := FJoin;
+  { round where it turns, whatever was asked for }
   FJoin := kSkRoundJoin;
   for I := 1 to Count - 1 do
     PlainLineTo(Turns[I]);
@@ -766,6 +804,7 @@ begin
     N := UnitToNormal(U, FRadius)
   else
   begin
+    { no direction of its own, so it is the one before }
     N := NormalAB;
     U := UnitAB;
   end;
@@ -787,6 +826,7 @@ begin
   FlatCD := IsDegenerate(CD);
   if FlatAB and FlatCD then
     Exit;
+  { a control point on an end says nothing, so the other one is taken }
   if FlatAB then
     FlatAB := IsDegenerate(P[2] - P[0]);
   if FlatCD then
@@ -818,6 +858,7 @@ begin
     Flip := 1
   else
     Flip := -1;
+  { to one side of the line, or to the other }
   OnPt.X := TPt.X + Flip * Along.Y;
   OnPt.Y := TPt.Y - Flip * Along.X;
   Tangent := Along;
@@ -829,6 +870,7 @@ var
 begin
   TPt := C.EvalAt(T);
   Along := C.EvalTangentAt(T);
+  { the curve stands still here, so its ends say where it goes }
   if Along.IsZero then
     Along := C.Pts[2] - C.Pts[0];
   SetRayPts(TPt, Along, OnPt, Tangent);
@@ -901,6 +943,7 @@ begin
   ALen := Q.TangentStart;
   BLen := Q.TangentEnd;
   Denom := ALen.Cross(BLen);
+  { they run side by side, so they never meet }
   if (Denom = 0) or not SkIsFinite(Denom) then
   begin
     Q.OppositeTangents := ALen.Dot(BLen) < 0;
@@ -921,6 +964,7 @@ begin
     Exit;
   end;
   NumerA := NumerA / Denom;
+  { not so large that taking 1 away changes nothing }
   if NumerA > Single(NumerA - 1) then
   begin
     if SetControl then
@@ -950,15 +994,18 @@ begin
   Result := kSplitResult;
   if not PointsWithinDist(Ray0, SkEvalQuadAt(@Q.Quad[0], 0.5), FInvResScale) then
   begin
+    { not even near the curve }
     if not PtInQuadBounds(@Q.Quad[0], Ray0) then
       Exit;
     if IntersectQuadRay(Ray0, Ray1, @Q.Quad[0], @Roots[0]) <> 1 then
       Exit;
+    { not in the middle, but the curve goes through it at some other place }
     OnQuad := SkEvalQuadAt(@Q.Quad[0], Roots[0]);
     Error := FInvResScale * (Single(1) - Abs(Single(Roots[0] - Single(0.5))) * Single(2));
     if not PointsWithinDist(Ray0, OnQuad, Error) then
       Exit;
   end;
+  { a curve that turns so sharply would not look right }
   if not SharpAngle(@Q.Quad[0]) then
     Result := kQuadResult;
 end;
@@ -1032,6 +1079,7 @@ var
   R: TCurveResult;
 begin
   Result := True;
+  { the direction at both ends has to be found only once }
   if not FFoundTangents then
   begin
     CubicQuadEnds(P, Q);
@@ -1051,11 +1099,13 @@ begin
   if FFoundTangents then
   begin
     R := CompareQuadCubic(P, Q);
+    { near enough }
     if R = kQuadResult then
     begin
       Sink^.QuadTo(Q.Quad[1], Q.Quad[2]);
       Exit;
     end;
+    { so flat that a line will do }
     if (R = kDegenerateResult) and not Q.OppositeTangents then
     begin
       Sink^.LineTo(Q.Quad[2]);
@@ -1064,7 +1114,9 @@ begin
   end;
   if not Q.Quad[2].IsFinite then
     Exit(False);
+  { not near enough, so both halves are done by themselves }
   Inc(FRecursionDepth);
+  { this deep a line has to do }
   if FRecursionDepth > kCubicLimits[FFoundTangents] then
   begin
     Sink^.LineTo(Q.Quad[2]);
@@ -1101,6 +1153,7 @@ begin
       Sink^.LineTo(Q.Quad[2]);
     kSplitResult:
       begin
+        { not near enough, so both halves are done by themselves }
         Inc(FRecursionDepth);
         if FRecursionDepth > kQuadLimit then
         begin
@@ -1128,6 +1181,7 @@ begin
       Sink^.LineTo(Q.Quad[2]);
     kSplitResult:
       begin
+        { not near enough, so both halves are done by themselves }
         Inc(FRecursionDepth);
         if FRecursionDepth > kQuadLimit then
         begin
@@ -1162,6 +1216,7 @@ begin
       PlainLineTo(P2);
       Exit;
     end;
+    { first the one side, and then the other }
     StartSide(kOuterSide, Q, 0, 1);
     ConicStroke(C, Q);
     StartSide(kInnerSide, Q, 0, 1);
@@ -1191,6 +1246,7 @@ begin
       PlainLineTo(P2);
       Exit;
     end;
+    { first the one side, and then the other }
     StartSide(kOuterSide, Q, 0, 1);
     QuadStroke(@P[0], Q);
     StartSide(kInnerSide, Q, 0, 1);
@@ -1227,6 +1283,7 @@ begin
       PlainLineTo(P3);
       Exit;
     end;
+    { cut where it changes from left to right, as each part is simpler }
     Count := SkFindCubicInflections(@P[0], @T[0]);
     LastT := 0;
     for I := 0 to Count do
@@ -1242,6 +1299,7 @@ begin
       LastT := NextT;
     end;
     CuspT := SkFindCubicCusp(@P[0]);
+    { where it turns back sharply, a circle covers the gap }
     if CuspT > 0 then
     begin
       SkEvalCubicAt(@P[0], CuspT, @Cusp, nil, nil);
@@ -1268,6 +1326,7 @@ var
   Swapped: TSkPoint;
   I: LongInt;
 begin
+  { eight points, as each corner is cut off }
   P[0].SetXY(R.Left, Outer.Top);
   P[1].SetXY(R.Right, Outer.Top);
   P[2].SetXY(Outer.Right, R.Top);
@@ -1276,6 +1335,7 @@ begin
   P[5].SetXY(R.Left, Outer.Bottom);
   P[6].SetXY(Outer.Left, R.Bottom);
   P[7].SetXY(Outer.Left, R.Top);
+  { the other way round }
   if Dir = kSkPathCCW then
     for I := 0 to 3 do
     begin
@@ -1295,11 +1355,13 @@ var
 begin
   Dst.Reset;
   Radius := Rec.Width * Single(0.5);
+  { mirrored once, so it goes the other way round }
   if (Src.Width < 0) xor (Src.Height < 0) then
     Dir := Opposite(Dir);
   Sorted := Src.MakeSorted;
   Outer := Sorted.MakeOutset(Radius, Radius);
   Join := Rec.Join;
+  { a right angle needs more than this for a point }
   if (Join = kSkMiterJoin) and (Rec.MiterLimit < kSkSqrt2) then
     Join := kSkBevelJoin;
   case Join of
@@ -1310,6 +1372,7 @@ begin
     kSkRoundJoin:
       Dst.AddRRect(TSkRRect.MakeRectXY(Outer, Radius, Radius), Dir);
   end;
+  { the hole, which goes the other way round }
   if (Rec.Width < SkMin(Sorted.Width, Sorted.Height)) and not Rec.StrokeAndFill then
     Dst.AddRect(Sorted.MakeInset(Radius, Radius), Opposite(Dir));
 end;
@@ -1350,6 +1413,7 @@ var
   Closed, IgnoreCenter, LastIsLine: Boolean;
   Dir: TSkPathDirection;
 begin
+  { too thin to have an outline, or only filled }
   if Width <= 0 then
     Exit(False);
   Result := True;
@@ -1357,6 +1421,7 @@ begin
     StrokeRect(Self, R, Dir, Dst)
   else
   begin
+    { with something convex the outer side is all that is needed }
     IgnoreCenter := StrokeAndFill and (Src.SegmentMask = kSkLineMask) and Src.IsLastContourClosed and
       Src.IsConvex;
     Stroker := TPathStroker.Create(Self, Width * Single(0.5), IgnoreCenter);
@@ -1401,12 +1466,14 @@ begin
     Stroker.FinishContour(False, LastIsLine);
     Dst := Stroker.FOuter;
     Stroker.Free;
+    { the inside is added, in the same direction as the line }
     if StrokeAndFill and not IgnoreCenter then
       if Src.FirstDirection = kSkFirstCCW then
         Dst.ReverseAddPath(Src)
       else
         Dst.AddPath(Src);
   end;
+  { the inside and the outside change places again }
   if Src.IsInverse then
     Dst.FillType := SkToggleInverse(Dst.FillType);
 end;
@@ -1421,8 +1488,10 @@ begin
     Exit(1);
   Multiplier := 1;
   if Join = kSkMiterJoin then
+    { a point reaches out further than half of the width }
     Multiplier := SkMax(Multiplier, MiterLimit);
   if Cap = kSkSquareCap then
+    { the corner of a square end }
     Multiplier := SkMax(Multiplier, kSkSqrt2);
   Result := Width / Single(2) * Multiplier;
 end;

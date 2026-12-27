@@ -62,8 +62,10 @@ var
   end;
 
 begin
+  { a formula, or numbers to look up }
   if Count = 0 then
     Exit(EvaluateTransferApproximate(Parametric, X));
+  { between two entries, in proportion }
   Place := EnsureRange(X, 0, 1) * Single(Count - 1);
   At := Trunc(Place);
   Part := Place - At;
@@ -76,17 +78,20 @@ end;
 
 function TSkIccProfile.Long(Offset: SizeInt): LongWord;
 begin
+  { numbers in the file have their highest byte first }
   Result := LongWord(FData[Offset]) shl 24 or LongWord(FData[Offset + 1]) shl 16 or
     LongWord(FData[Offset + 2]) shl 8 or FData[Offset + 3];
 end;
 
 function TSkIccProfile.Fixed(Offset: SizeInt): Single;
 begin
+  { with 16 bits for the fraction }
   Result := LongInt(Long(Offset)) * Single(1 / 65536);
 end;
 
 function SignatureOf(const Name: AnsiString): LongWord;
 begin
+  { names in it are four letters, compared as a number }
   Result := LongWord(Ord(Name[1])) shl 24 or LongWord(Ord(Name[2])) shl 16 or LongWord(Ord(Name[3])) shl 8 or
     Ord(Name[4]);
 end;
@@ -98,6 +103,7 @@ function TSkIccProfile.FindTag(const Name: AnsiString; out Offset, Size: SizeInt
 var
   I: SizeInt;
 begin
+  { a list of what is in it, with where and how long }
   for I := 0 to SizeInt(Long(128)) - 1 do
     if Long(kHeaderSize + I * 12) = SignatureOf(Name) then
     begin
@@ -121,9 +127,11 @@ begin
   Curve.Parametric := kSkTransferLinear;
   if not FindTag(Name, Offset, Size) or (Size < 12) then
     Exit;
+  { a table, a single power, or nothing for a straight line }
   if Long(Offset) = SignatureOf('curv') then
   begin
     Entries := Long(Offset + 8);
+    { more than there is in it }
     if (Entries > 1 shl 24) or (Size < 12 + SizeInt(Entries) * 2) then
       Exit;
     if Entries = 1 then
@@ -135,6 +143,7 @@ begin
     end;
     Exit(True);
   end;
+  { one of five formulas, each with more numbers than the one before }
   Kind := FData[Offset + 8] shl 8 or FData[Offset + 9];
   if (Long(Offset) <> SignatureOf('para')) or (Kind > 4) then
     Exit;
@@ -147,9 +156,11 @@ begin
     Curve.Parametric.A := Fixed(Offset + 4);
     Curve.Parametric.B := Fixed(Offset + 8);
   end;
+  { where the formula changes over to the straight part }
   case Kind of
     1, 2:
       begin
+        { a division by it would fail }
         if Curve.Parametric.A = 0 then
           Exit;
         Curve.Parametric.D := -Curve.Parametric.B / Curve.Parametric.A;
@@ -170,6 +181,7 @@ begin
         end;
       end;
   end;
+  { one that can't be turned round is no use }
   Result := SkIsUsableTransfer(Curve.Parametric);
 end;
 
@@ -180,6 +192,7 @@ var
 begin
   Result := FindTag(Name, Offset, Size) and (Size >= 20) and (Long(Offset) = SignatureOf('XYZ '));
   if Result then
+    { a column of the matrix: how much X, Y and Z this colour has }
     for Row := 0 to 2 do
       FToXYZD50.Vals[Row, Column] := Fixed(Offset + 8 + Row * 4);
 end;
@@ -190,21 +203,26 @@ var
 begin
   Result := False;
   FData := Data;
+  { too short to have even a list }
   if Length(FData) < kHeaderSize then
     Exit;
   Tags := Long(128);
+  { its mark, its length, the version, and the white that all have to have }
   if (Long(36) <> SignatureOf('acsp')) or (Long(0) > Length(FData)) or (Long(0) < kHeaderSize + Tags * 12) or
     (FData[8] > 4) or (Abs(Fixed(68) - Single(0.9642)) > Single(0.01)) or (Abs(Fixed(72) - 1) > Single(0.01)) or
     (Abs(Fixed(76) - Single(0.8249)) > Single(0.01)) then
     Exit;
+  { no entry may go beyond the end }
   for I := 0 to Tags - 1 do
     if (Long(kHeaderSize + I * 12 + 8) < 4) or
       (Int64(Long(kHeaderSize + I * 12 + 4)) + Long(kHeaderSize + I * 12 + 8) > Long(0)) then
       Exit;
+  { colours are measured in XYZ }
   if Long(20) <> SignatureOf('XYZ ') then
     Exit;
   FToXYZD50 := Default(TSkMatrix3x3);
   IsGray := Long(16) = SignatureOf('GRAY');
+  { one curve for all three, and only the white }
   if IsGray then
   begin
     Result := ReadCurve('kTRC', FCurves[0]);
@@ -222,6 +240,7 @@ function TSkIccProfile.LinearBytes: TSkLinearBytes;
 var
   Channel, I: LongInt;
 begin
+  { how much light each byte stands for }
   for Channel := 0 to 2 do
     for I := 0 to 255 do
       Result[Channel, I] := FCurves[Channel].Evaluate(I * Single(1 / 255));
@@ -239,9 +258,11 @@ var
   X: Single;
   HasTable: Boolean;
 begin
+  { most are sRGB, or nearly }
   if IsNearly(TSkColorSpace.SRGB) then
     Exit(TSkColorSpace.SRGB);
   HasTable := False;
+  { is there one formula for all three? }
   for Channel := 0 to 2 do
     HasTable := HasTable or (FCurves[Channel].Count > 0) or
       (CompareByte(FCurves[Channel].Parametric, FCurves[0].Parametric, SizeOf(TSkTransferFunction)) <> 0);
@@ -266,18 +287,22 @@ var
   C: LongWord;
   Bytes: array[0..2] of LongWord;
 begin
+  { the other space has to have a way back }
   if not InvertMatrix(Space.ToXYZD50, FromXYZD50) then
     Exit;
   Linear := LinearBytes;
+  { from the light of the one to that of the other, and then to bytes }
   M := ConcatMatrices(FromXYZD50, FToXYZD50);
   Encode := InvertTransferApproximate(Space.Transfer);
   for Y := 0 to Pixels.Height - 1 do
   begin
     Pixel := Pixels.Addr32(0, Y);
+    { every pixel by itself }
     for X := 0 to Pixels.Width - 1 do
     begin
       C := Pixel^;
       Alpha := 1;
+      { multiplied by alpha if that is wanted }
       if Dst = kSkPremul then
         Alpha := (C shr 24) * Single(1 / 255);
       Color := ApplyMatrix(M, TSkVector3.Create(Linear[0, Byte(C shr 16)], Linear[1, Byte(C shr 8)],

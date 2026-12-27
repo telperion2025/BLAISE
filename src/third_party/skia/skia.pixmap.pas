@@ -79,6 +79,7 @@ const
 
 function SkMulDiv255Round(A, B: LongWord): LongWord;
 begin
+  { the same as dividing by 255, but without a division }
   Result := A * B + 128;
   Result := (Result + Result shr 8) shr 8;
 end;
@@ -96,6 +97,7 @@ end;
 
 function SkAlphaMulQ(Color: TSkPMColor; Scale: LongWord): TSkPMColor;
 begin
+  { red and blue at once, and then alpha and green }
   Result := (LongWord((Color and kMask) * Scale) shr 8) and kMask
     or LongWord((Color shr 8 and kMask) * Scale) and not kMask;
 end;
@@ -104,12 +106,14 @@ function SkPMSrcOver(Src, Dst: TSkPMColor): TSkPMColor;
 var
   Scale, RB, AG, Sum: LongWord;
 begin
+  { how much of what was there can still be seen }
   Scale := 256 - Src shr 24;
   RB := (LongWord((Dst and kMask) * Scale) shr 8) and kMask + Src and kMask;
   AG := LongWord((Dst shr 8 and kMask) * Scale) and not kMask;
   { each at most 255 }
   Sum := AG shr 8 + Src shr 8 and kMask;
   Result := RB or Sum shl 8;
+  { one of them went over 255, so it is set to 255 }
   if (RB or Sum) and $01000100 <> 0 then
   begin
     if RB and $100 <> 0 then
@@ -132,6 +136,7 @@ end;
 
 function SkFastFourByteInterp(Src, Dst: TSkPMColor; Weight: LongWord): TSkPMColor;
 begin
+  { from 0 to 255 to 0 to 256 }
   Result := SkPMLerp(Src, Dst, Weight + Weight shr 7);
 end;
 
@@ -140,6 +145,7 @@ var
   SrcScale, DstScale: LongWord;
 begin
   SrcScale := AA + 1;
+  { how much of what was there is left }
   DstScale := $FFFF - (Src shr 24) * SrcScale;
   DstScale := (DstScale + DstScale shr 8) shr 8;
   Result := (LongWord((Src and kMask) * SrcScale + (Dst and kMask) * DstScale) shr 8) and kMask
@@ -170,6 +176,7 @@ begin
     SkMemSet32(Dst, Color, Count);
     Exit;
   end;
+  { the same number for all pixels }
   Scale := 256 - Color shr 24;
   for I := 0 to Count - 1 do
   begin
@@ -267,11 +274,13 @@ procedure TSkBitmap.Allocate(Width, Height: LongInt; Format: TSkPixelFormat);
 begin
   FStorage := nil;
   Pixmap := Default(TSkPixmap);
+  { no pixels at all }
   if (Width <= 0) or (Height <= 0) then
     Exit;
   Pixmap.Width := Width;
   Pixmap.Height := Height;
   Pixmap.Format := Format;
+  { each row begins at a multiple of four bytes }
   if Format = kSkA8 then
     Pixmap.RowBytes := (Width + 3) and not 3
   else

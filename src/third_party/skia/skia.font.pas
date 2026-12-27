@@ -77,6 +77,7 @@ function BoundsOfPath(const Path: TGlyphPath): TRectF;
 var I: LongInt; X0, Y0, X1, Y1: Single;
 begin
   if Path.PointCount = 0 then Exit(TRectF.Create(0, 0, 0, 0));
+  { a box that grows with each point }
   X0 := Path.Points[0].X;
   Y0 := Path.Points[0].Y;
   X1 := X0;
@@ -96,11 +97,13 @@ function SkGlyphBitmapMatrix(Font: TSkrifaFont; const Bitmap: TGlyphBitmap; Size
   const Remaining: TSkMatrix): TSkMatrix;
 var ImageToSize, UnitsToSize: Single;
 begin
+  { step by step from pixels of the picture to letters of the size asked for }
   Result := Remaining;
   ImageToSize := Size / Bitmap.Ppem;
   UnitsToSize := Size / Font.UnitsPerEm;
   Result.PreTranslate(Single(Bitmap.BearingX * UnitsToSize), -Single(Bitmap.BearingY * UnitsToSize));
   Result.PreScale(ImageToSize, ImageToSize);
+  { pictures may have an edge of their own }
   Result.PreTranslate(Bitmap.InnerBearingX, -Bitmap.InnerBearingY);
   if Bitmap.IsFromBottom then Result.PreTranslate(0, -Bitmap.Height);
 end;
@@ -116,17 +119,21 @@ end;
 
 function TSkFont.Canonical(out Scale: Single): Single;
 begin
+  { up to the limit it is measured in its own size }
   Scale := 1;
   if Size <= kStrikeSizeLimit then Exit(Size);
   Scale := Size / kPathSize;
+  { larger ones are all measured in one size, so that less has to be kept }
   Result := kPathSize;
 end;
 
 procedure TSkFont.SkewPath(var Path: TGlyphPath);
 var I: LongInt;
 begin
+  { upright }
   if SkewX = 0 then Exit;
   for I := 0 to Path.PointCount - 1 do
+    { the higher a point is, the further it goes to the side }
     Path.Points[I].X := Path.Points[I].X + SkewX * Path.Points[I].Y;
 end;
 
@@ -138,6 +145,7 @@ end;
 function TSkFont.Width(Glyph: TSkGlyphID): Single;
 var Scale, InSize: Single; Bitmap: TGlyphBitmap;
 begin
+  { a picture may say itself how wide it is }
   InSize := Canonical(Scale);
   if FindGlyphBitmap(Typeface.Get.Font, Glyph, InSize, Bitmap) and Bitmap.HasAdvance then
     Exit(Single(Bitmap.Advance * Single(InSize / Bitmap.Ppem)) * Scale);
@@ -150,10 +158,12 @@ var Ratio, Part: Single;
 begin
   { step by step: the last bit of the width can decide how a tight bend is drawn }
   if not Embolden then Exit(0);
+  { small letters get relatively more than large ones }
   if Size <= kSmall then Ratio := kSmallRatio
   else if Size >= kBig then Ratio := kBigRatio
   else
   begin
+    { between the two sizes in proportion }
     Part := Single(Size - kSmall) / Single(kBig - kSmall);
     Ratio := kSmallRatio + Single(Single(kBigRatio - kSmallRatio) * Part);
   end;
@@ -163,6 +173,7 @@ end;
 function TSkFont.Bounds(Glyph: TSkGlyphID): TRectF;
 var Outline: TGlyphPath; Scale, InSize, X0, Y0, X1, Y1, Extra: Single; Rect: TRectF; Bitmap: TGlyphBitmap; R: TSkRect;
 begin
+  { a picture first, such as an emoji }
   InSize := Canonical(Scale);
   if FindGlyphBitmap(Typeface.Get.Font, Glyph, InSize, Bitmap) then
   begin
@@ -171,12 +182,16 @@ begin
     R := TSkRect.Make(R.RoundOut);
     Exit(TRectF.Create(R.Left * Scale, R.Top * Scale, R.Width * Scale, R.Height * Scale));
   end;
+  { a glyph without an outline covers nothing }
   if not GlyphOutline(Typeface.Get.Font, Glyph, InSize, Outline) then Exit(TRectF.Create(0, 0, 0, 0));
   SkewPath(Outline);
   Rect := BoundsOfPath(Outline);
+  { a line without a height is only seen if it is made bold }
   if (Outline.PointCount = 0) or (Embolden = False) and ((Rect.Width = 0) or (Rect.Height = 0)) then
     Exit(TRectF.Create(0, 0, 0, 0));
+  { half of it on each side }
   Extra := ExtraWidth / Scale / 2;
+  { whole pixels around it }
   X0 := Floor(Rect.X - Extra);
   Y0 := Floor(Rect.Y - Extra);
   X1 := Ceil(Rect.Right + Extra);
@@ -187,6 +202,7 @@ end;
 function TSkFont.Path(Glyph: TSkGlyphID; out Outline: TGlyphPath): Boolean;
 var I: LongInt; Scale: Single;
 begin
+  { always from the same size, then made as large as needed }
   Result := GlyphOutline(Typeface.Get.Font, Glyph, kPathSize, Outline);
   if not Result then Exit;
   SkewPath(Outline);
@@ -203,6 +219,7 @@ var Outline: TGlyphPath;
 begin
   if not Path(Glyph, Outline) then Exit(TRectF.Create(0, 0, 0, 0));
   Result := BoundsOfPath(Outline);
+  { half of it on each side }
   if ExtraWidth > 0 then Result.Outset(ExtraWidth / 2);
 end;
 
@@ -213,13 +230,16 @@ var From: TSkrifaMetrics; Scale, InSize: Single;
   function HeightOf(Letter: WideChar): Single;
   var Outline: TGlyphPath; Glyph: TSkGlyphID;
   begin
+    { measured from the letter itself }
     Glyph := UnicharToGlyph(Ord(Letter));
     if (Glyph = 0) or not GlyphOutline(Typeface.Get.Font, Glyph, InSize, Outline) then Exit(From.Ascent);
     Result := BoundsOfPath(Outline).Height;
+    { an empty letter tells nothing }
     if Result = 0 then Result := From.Ascent;
   end;
 
 begin
+  { heights in fonts go up, here they go down }
   InSize := Canonical(Scale);
   From := Typeface.Get.Font.Metrics(InSize);
   Result := Default(TSkFontMetrics);
@@ -232,10 +252,12 @@ begin
   Result.MaxCharWidth := From.MaxWidth * Scale;
   Result.XMin := From.XMin * Scale;
   Result.XMax := From.XMax * Scale;
+  { many old fonts do not have these two }
   if From.XHeight = 0 then From.XHeight := HeightOf('x');
   if From.CapHeight = 0 then From.CapHeight := HeightOf('H');
   Result.XHeight := From.XHeight * Scale;
   Result.CapHeight := From.CapHeight * Scale;
+  { a table that only fonts with variations have }
   Result.BoundsAreInvalid := not Typeface.Get.Table('fvar').IsEmpty;
   Result.HasUnderline := From.HasUnderline;
   if From.HasUnderline then

@@ -23,6 +23,7 @@ function ComputeStep(const A, B: TSkPoint; Radius: Single; out Step: TSkPoint): 
 var
   Distance, Part: Single;
 begin
+  { two corners share a side, so each takes no more than half of it }
   Step := TSkPoint.Make(B.X - A.X, B.Y - A.Y);
   Distance := SkDistance(A, B);
   Result := Distance > Radius * 2;
@@ -36,6 +37,7 @@ end;
 { is the contour that begins with this verb closed? }
 function IsClosedContour(const Verbs: TSkPathVerbArray; Index: LongInt): Boolean;
 begin
+  { to the next one, or to the end }
   Inc(Index);
   while (Index < Length(Verbs)) and not (Verbs[Index] in [kSkMove, kSkClose]) do
     Inc(Index);
@@ -53,6 +55,7 @@ var
   { a curve stays as it is }
   procedure BeginCurve(const P: TSkPoint);
   begin
+    { where a contour starts with a curve, nothing is cut off its start }
     if not HasStarted then
       Dst.MoveTo(P);
     HasStarted := True;
@@ -63,14 +66,17 @@ var
   var
     HasSpace: Boolean;
   begin
+    { the line gets shorter on both ends, and the gap becomes a curve }
     HasSpace := ComputeStep(A, B, Radius, Step);
     if HasStarted then
       Dst.QuadTo(A.X, A.Y, A.X + Step.X, A.Y + Step.Y)
     else
+      { where the first line starts depends on whether there is a corner }
       Dst.MoveTo(Start.X + Step.X, Start.Y + Step.Y);
     HasStarted := True;
     if HasSpace then
       Dst.LineTo(B.X - Step.X, B.Y - Step.Y);
+    { kept, as the curve around it needs the next line too }
     LastCorner := B;
   end;
 
@@ -92,9 +98,11 @@ begin
     case Iter.Verb of
       kSkMove:
         begin
+          { the contour before was open, so it goes to its very end }
           if FollowsLine then
             Dst.LineTo(LastCorner);
           Start := Iter.Points[0];
+          { in a closed one the first point is a corner as well }
           HasStarted := not IsClosedContour(Src.Verbs, Index);
           if HasStarted then
             Dst.MoveTo(Start);
@@ -121,14 +129,17 @@ begin
         end;
       kSkClose:
         begin
+          { the line that closes it, unless it has no length }
           if not (Iter.Points[0] = Iter.Points[1]) then
             AddLine(Iter.Points[0], Iter.Points[1]);
+          { the last corner is the first point }
           if (FirstStep.X <> 0) or (FirstStep.Y <> 0) then
             Dst.QuadTo(LastCorner.X, LastCorner.Y, LastCorner.X + FirstStep.X, LastCorner.Y + FirstStep.Y);
           Dst.Close;
           HasStarted := False;
         end;
     end;
+    { the step of the first line is needed again at the end }
     if FollowsMove then
       FirstStep := Step;
     FollowsMove := Iter.Verb = kSkMove;

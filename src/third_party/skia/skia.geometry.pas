@@ -106,6 +106,7 @@ const
 function IsNotMonotonic(A, B, C: Single): Boolean;
 var AB, BC: Single;
 begin
+  { B lies between the others if both steps go the same way }
   AB := A - B;
   BC := B - C;
   if AB < 0 then BC := -BC;
@@ -115,6 +116,7 @@ end;
 function ValidUnitDivide(Numer, Denom: Single; out Ratio: Single): LongInt;
 var R: Single;
 begin
+  { only between 0 and 1, and both not included }
   if Numer < 0 then
   begin
     Numer := -Numer;
@@ -122,6 +124,7 @@ begin
   end;
   if (Denom = 0) or (Numer = 0) or (Numer >= Denom) then Exit(0);
   R := Numer / Denom;
+  { so small that it became 0 }
   if SkIsNaN(R) or (R = 0) then Exit(0);
   Ratio := R;
   Result := 1;
@@ -130,14 +133,19 @@ end;
 function SkFindUnitQuadRoots(A, B, C: Single; Roots: PSingle): LongInt;
 var Discr: Double; R, Q, Temp: Single; Count: LongInt;
 begin
+  { no curve but a line }
   if A = 0 then Exit(ValidUnitDivide(-C, B, Roots[0]));
+  { with doubles, as the difference can be very small }
   Discr := Double(B) * Double(B) - 4 * Double(A) * Double(C);
+  { it never gets there }
   if Discr < 0 then Exit(0);
   R := Sqrt(Discr);
   if not SkIsFinite(R) then Exit(0);
+  { in this way no two numbers that are nearly the same are taken from each other }
   if B < 0 then Q := -(B - R) / Single(2) else Q := -(B + R) / Single(2);
   Count := ValidUnitDivide(Q, A, Roots[0]);
   Count := Count + ValidUnitDivide(C, Q, Roots[Count]);
+  { in rising order, and each only once }
   if Count = 2 then
   begin
     if Roots[0] > Roots[1] then
@@ -188,6 +196,7 @@ end;
 function SkEvalQuadAt(Src: PSkPoint; T: Single): TSkPoint;
 var Q: TQuadCoeff;
 begin
+  { the curve as a sum, which is quick to work out }
   Q.C := Src[0];
   Q.B := Twice(Src[1] - Q.C);
   Q.A := Src[2] - Twice(Src[1]) + Q.C;
@@ -210,6 +219,7 @@ begin
   P0 := Src[0];
   P1 := Src[1];
   P2 := Src[2];
+  { the points between the points, and the one between those is on the curve }
   P01 := Interp(P0, P1, T);
   P12 := Interp(P1, P2, T);
   Dst[0] := P0;
@@ -227,6 +237,7 @@ end;
 function SkFindQuadExtrema(A, B, C: Single; out T: Single): LongInt;
 begin
   T := 0;
+  { where the direction downwards is 0 }
   Result := ValidUnitDivide(A - B, A - B - B + C, T);
 end;
 
@@ -236,11 +247,13 @@ begin
   A := Src[0].Y;
   B := Src[1].Y;
   C := Src[2].Y;
+  { if B is not between the others, it turns somewhere }
   if IsNotMonotonic(A, B, C) then
   begin
     if ValidUnitDivide(A - B, A - B - B + C, T) <> 0 then
     begin
       SkChopQuadAt(Src, Dst, T);
+      { exactly flat there, whatever rounding did }
       Dst[1].Y := Dst[2].Y;
       Dst[3].Y := Dst[2].Y;
       Exit(1);
@@ -260,6 +273,7 @@ begin
   A := Src[0].X;
   B := Src[1].X;
   C := Src[2].X;
+  { the same sideways }
   if IsNotMonotonic(A, B, C) then
   begin
     if ValidUnitDivide(A - B, A - B - B + C, T) <> 0 then
@@ -284,8 +298,10 @@ begin
   AY := Src[1].Y - Src[0].Y;
   BX := Src[0].X - Src[1].X - Src[1].X + Src[2].X;
   BY := Src[0].Y - Src[1].Y - Src[1].Y + Src[2].Y;
+  { where the first and second derivative are at right angles }
   Numer := -(AX * BX + AY * BY);
   Denom := BX * BX + BY * BY;
+  { it bends most at one of the ends }
   if Numer <= 0 then Exit(0);
   if Numer >= Denom then Exit(1);
   Result := Numer / Denom;
@@ -295,6 +311,7 @@ function SkMeasureAngleBetweenVectors(const A, B: TSkVector): Single;
 var Cosine: Single;
 begin
   Cosine := A.Dot(B) / Single(Sqrt(Single(A.Dot(A) * B.Dot(B))));
+  { rounding could make it a little more than 1 }
   Cosine := SkMax(SkMin(1, Cosine), -1);
   Result := AcosF(Cosine);
 end;
@@ -302,6 +319,7 @@ end;
 function SkFindBisector(const A, B: TSkVector): TSkVector;
 var V0, V1: TSkVector; Inv0, Inv1: Single;
 begin
+  { less than a quarter turn between the two }
   if A.Dot(B) >= 0 then
   begin
     V0 := A;
@@ -318,6 +336,7 @@ begin
     V0.SetXY(A.Y, -A.X);
     V1.SetXY(-B.Y, B.X);
   end;
+  { both as long as 1, so the sum lies in the middle }
   Inv0 := Single(1) / Single(Sqrt(Single(V0.X * V0.X + V0.Y * V0.Y)));
   Inv1 := Single(1) / Single(Sqrt(Single(V1.X * V1.X + V1.Y * V1.Y)));
   Result.X := V0.X * Inv0 + V1.X * Inv1;
@@ -329,8 +348,10 @@ var Tan0, Tan1, Bisector: TSkVector; T: Single;
 begin
   Tan0 := Src[1] - Src[0];
   Tan1 := Src[2] - Src[1];
+  { half of the turn: the direction in the middle }
   Bisector := SkFindBisector(Tan0, -Tan1);
   T := Tan0.Dot(Bisector) / (Tan0 - Tan1).Dot(Bisector);
+  { a flat curve has none, so the middle will do }
   if not ((T > 0) and (T < 1)) then T := 0.5;
   Result := T;
 end;
@@ -338,6 +359,7 @@ end;
 procedure SkConvertQuadToCubic(Src, Dst: PSkPoint);
 var S0, S1, S2: TSkPoint; Scale: Single;
 begin
+  { the points of the same curve, written with four }
   Scale := 2.0 / 3.0;
   S0 := Src[0];
   S1 := Src[1];
@@ -353,6 +375,7 @@ end;
 function EvalCubicDerivative(Src: PSkPoint; T: Single): TSkVector;
 var Q: TQuadCoeff;
 begin
+  { the curve as a sum, from the highest power }
   Q.A := Src[3] + (Src[1] - Src[2]) * 3 - Src[0];
   Q.B := Twice(Src[2] - Twice(Src[1]) + Src[0]);
   Q.C := Src[1] - Src[0];
@@ -373,6 +396,7 @@ begin
   end;
   if Tangent <> nil then
   begin
+    { where two points are the same there is no direction, so the next point is used }
     if ((T = 0) and (Src[0] = Src[1])) or ((T = 1) and (Src[2] = Src[3])) then
     begin
       if T = 0 then Tangent^ := Src[2] - Src[0] else Tangent^ := Src[3] - Src[1];
@@ -392,6 +416,7 @@ end;
 function SkFindCubicExtrema(A, B, C, D: Single; T: PSingle): LongInt;
 var QA, QB, QC: Single;
 begin
+  { the derivative, divided by three }
   QA := D - A + Single(3) * (B - C);
   QB := Single(2) * (A - B - B + C);
   QC := B - A;
@@ -405,6 +430,7 @@ begin
   P1 := Src[1];
   P2 := Src[2];
   P3 := Src[3];
+  { all of it is before the cut }
   if T = 1 then
   begin
     Dst[0] := P0;
@@ -416,6 +442,7 @@ begin
     Dst[6] := P3;
     Exit;
   end;
+  { points between points, three times }
   AB := Mix(P0, P1, T);
   BC := Mix(P1, P2, T);
   CD := Mix(P2, P3, T);
@@ -433,7 +460,9 @@ end;
 procedure SkChopCubicAt(Src, Dst: PSkPoint; T0, T1: Single);
 var P0, P1, P2, P3, AB0, BC0, CD0, ABC0, BCD0, AB1, BC1, CD1, ABC1, BCD1: TSkPoint;
 begin
+  { kept, as Src and Dst can be the same }
   P3 := Src[3];
+  { the last part is only a point }
   if T1 = 1 then
   begin
     SkChopCubicAt(Src, Dst, T0);
@@ -445,6 +474,7 @@ begin
   P0 := Src[0];
   P1 := Src[1];
   P2 := Src[2];
+  { once for each T }
   AB0 := Mix(P0, P1, T0);
   BC0 := Mix(P1, P2, T0);
   CD0 := Mix(P2, P3, T0);
@@ -468,6 +498,7 @@ begin
   Dst[9] := P3;
 end;
 
+{ two cuts at a time, and one more if the number is odd }
 procedure SkChopCubicAt(Src, Dst: PSkPoint; T: PSingle; Count: LongInt);
 var I: LongInt; T0, T1, Last: Single;
 begin
@@ -481,6 +512,7 @@ begin
   begin
     T0 := T[I];
     T1 := T[I + 1];
+    { the T of the whole curve is taken to what is left of it }
     if I <> 0 then
     begin
       Last := T[I - 1];
@@ -512,6 +544,7 @@ end;
 function SkChopCubicAtYExtrema(Src, Dst: PSkPoint): LongInt;
 var T: array[0..1] of Single; I: LongInt;
 begin
+  { up to two places where it turns }
   Result := SkFindCubicExtrema(Src[0].Y, Src[1].Y, Src[2].Y, Src[3].Y, @T[0]);
   SkChopCubicAt(Src, Dst, @T[0], Result);
   for I := 1 to Result do
@@ -537,12 +570,14 @@ end;
 function SkFindCubicInflections(Src: PSkPoint; T: PSingle): LongInt;
 var AX, AY, BX, BY, CX, CY: Single;
 begin
+  { the curve as a sum, without its factors }
   AX := Src[1].X - Src[0].X;
   AY := Src[1].Y - Src[0].Y;
   BX := Src[2].X - Single(2) * Src[1].X + Src[0].X;
   BY := Src[2].Y - Single(2) * Src[1].Y + Src[0].Y;
   CX := Src[3].X + Single(3) * (Src[1].X - Src[2].X) - Src[0].X;
   CY := Src[3].Y + Single(3) * (Src[1].Y - Src[2].Y) - Src[0].Y;
+  { where the bend is 0 and goes to the other side }
   Result := SkFindUnitQuadRoots(BX * CY - BY * CX, AX * CY - AY * CX, AX * BY - AY * BX, T);
 end;
 
@@ -551,8 +586,10 @@ var
   Inva, A, B, C, Q, R, Q3, R2MinusQ3, Third, Theta, Neg2RootQ, Root, Temp: Single;
   I, J: LongInt;
 begin
+  { the highest part is 0, so it is a simpler one }
   if SkNearlyZero(Coeff[0]) then Exit(SkFindUnitQuadRoots(Coeff[1], Coeff[2], Coeff[3], T));
   Inva := Single(1) / Coeff[0];
+  { divided by the first number }
   A := Coeff[1] * Inva;
   B := Coeff[2] * Inva;
   C := Coeff[3] * Inva;
@@ -561,6 +598,7 @@ begin
   Q3 := Q * Q * Q;
   R2MinusQ3 := R * R - Q3;
   Third := A / Single(3);
+  { one or three of them, which this tells }
   if R2MinusQ3 < 0 then
   begin
     { three of them }
@@ -573,6 +611,7 @@ begin
     T[1] := SkPin(Neg2RootQ * CosF(Temp) - Third, 0, 1);
     Temp := (Theta - Single(2) * kPi) / Single(3);
     T[2] := SkPin(Neg2RootQ * CosF(Temp) - Third, 0, 1);
+    { in rising order }
     for I := 2 downto 1 do
       for J := 1 to I do
         if T[J] < T[J - 1] then
@@ -582,6 +621,7 @@ begin
           T[J - 1] := Temp;
         end;
     Result := 1;
+    { each only once }
     for I := 1 to 2 do
       if T[I] <> T[Result - 1] then
       begin
@@ -590,6 +630,7 @@ begin
       end;
     Exit;
   end;
+  { a single one }
   Root := Abs(R) + Single(Sqrt(R2MinusQ3));
   Root := PowF(Root, 0.3333333);
   if R > 0 then Root := -Root;
@@ -604,6 +645,7 @@ var CX, CY: array[0..3] of Single; I: LongInt;
   procedure Formulate(S0, S1, S2, S3: Single; var Coeff: array of Single);
   var A, B, C: Single;
   begin
+    { the first derivative times the second one, for one coordinate }
     A := S1 - S0;
     B := S2 - Single(2) * S1 + S0;
     C := S3 + Single(3) * (S1 - S2) - S0;
@@ -616,6 +658,7 @@ var CX, CY: array[0..3] of Single; I: LongInt;
 begin
   Formulate(Src[0].X, Src[1].X, Src[2].X, Src[3].X, CX);
   Formulate(Src[0].Y, Src[1].Y, Src[2].Y, Src[3].Y, CY);
+  { both coordinates together }
   for I := 0 to 3 do CX[I] := CX[I] + CY[I];
   Result := SolveCubicPoly(CX, T);
 end;
@@ -636,15 +679,18 @@ var
   end;
 
 begin
+  { lines on both ends are needed for a point that sticks out }
   if (Src[0] = Src[1]) or (Src[2] = Src[3]) then Exit(-1);
   { only when both lines cross each other }
   if OnSameSide(0, 2) or OnSameSide(2, 0) then Exit(-1);
   Roots := SkFindCubicMaxCurvature(Src, @MaxCurvature[0]);
   for I := 0 to Roots - 1 do
   begin
+    { only within the curve }
     if (MaxCurvature[I] <= 0) or (MaxCurvature[I] >= 1) then Continue;
     Precision := (SkDistanceToSqd(Src[1], Src[0]) + SkDistanceToSqd(Src[2], Src[1]) +
       SkDistanceToSqd(Src[3], Src[2])) * Single(1e-8);
+    { it stands still there, compared with its size }
     if EvalCubicDerivative(Src, MaxCurvature[I]).LengthSqd < Precision then Exit(MaxCurvature[I]);
   end;
   Result := -1;
@@ -654,10 +700,12 @@ function SolveMidtangent(A, B, C, Discr: Single): Single;
 var Q, Q5, T, Root: Single;
 begin
   Root := Sqrt(Discr);
+  { the way that takes no two nearly equal numbers from each other }
   if B < 0 then Root := -Root;
   Q := Single(-0.5) * (B + Root);
   Q5 := Single(-0.5) * Q * A;
   if Abs(Single(Q * Q + Q5)) < Abs(Single(A * C + Q5)) then T := Q / A else T := C / Q;
+  { rounding gave something outside }
   if not ((T > 0) and (T < 1)) then T := 0.5;
   Result := T;
 end;
@@ -677,9 +725,11 @@ var
   end;
 
 begin
+  { the direction at both ends, from the next point that is not the same }
   if Src[0] = Src[1] then Tan0 := Src[2] - Src[0] else Tan0 := Src[1] - Src[0];
   if Src[2] = Src[3] then Tan1 := Src[3] - Src[1] else Tan1 := Src[3] - Src[2];
   Bisector := SkFindBisector(Tan0, -Tan1);
+  { the derivative of the curve }
   Coefficients(Src[0].X, Src[1].X, Src[2].X, Src[3].X, CX);
   Coefficients(Src[0].Y, Src[1].Y, Src[2].Y, Src[3].Y, CY);
   A := CX[0] * Bisector.X + CY[0] * Bisector.Y;
@@ -702,9 +752,11 @@ begin
   A := Pts[1] - Pts[0];
   B := Pts[2] - Pts[1];
   C := Pts[3] - Pts[2];
+  { with two points in one place there are only two lines }
   if A.IsZero then Exit(SkMeasureAngleBetweenVectors(B, C));
   if B.IsZero then Exit(SkMeasureAngleBetweenVectors(A, C));
   if C.IsZero then Exit(SkMeasureAngleBetweenVectors(A, B));
+  { what is missing to a full turn at both corners }
   Result := Single(2) * kPi - SkMeasureAngleBetweenVectors(A, -B) - SkMeasureAngleBetweenVectors(B, -C);
 end;
 
@@ -747,6 +799,7 @@ function ProductError(A, B: Double): Double;
 const kSplit = 134217729.0;
 var AHigh, ALow, BHigh, BLow, T, P: Double;
 begin
+  { each number is split in two halves, whose products are exact }
   P := A * B;
   T := kSplit * A;
   AHigh := T - (T - A);
@@ -761,16 +814,20 @@ end;
 function QuadDiscriminant(A, B, C: Double): Double;
 var B2, AC: Double;
 begin
+  { the difference of two numbers that may be nearly the same }
   B2 := B * B;
   AC := A * C;
   Result := B2 - AC;
+  { they are not that near }
   if 3 * Abs(Result) >= B2 + AC then Exit;
+  { or else what was lost by rounding is added }
   Result := (B2 - AC) + (ProductError(B, B) - ProductError(A, C));
 end;
 
 function QuadRootsReal(A, B, C: Double; Roots: PDouble): LongInt;
 var Discr, D, R, R0, R1: Double;
 begin
+  { the curve is so flat that it counts as a line }
   if (A = 0) or (Abs(B / A) >= 1.0e16) then
   begin
     { a line }
@@ -782,6 +839,7 @@ begin
   B := -0.5 * B;
   Discr := QuadDiscriminant(A, B, C);
   if not SkIsFinite(Discr) or (Discr < 0) then Exit(0);
+  { both at the same place }
   if Discr = 0 then
   begin
     R0 := B / A;
@@ -790,10 +848,12 @@ begin
   else
   begin
     D := Sqrt(Discr);
+    { no numbers that are nearly the same are taken from each other }
     if B > 0 then R := B + D else R := B - D;
     R0 := R / A;
     R1 := C / R;
   end;
+  { so near to 0 that it is 0 }
   if NearlyZero(R0) then R0 := 0;
   if NearlyZero(R1) then R1 := 0;
   Result := 0;
@@ -807,6 +867,7 @@ begin
     Roots[Result] := R1;
     Inc(Result);
   end;
+  { the same one twice }
   if (Result = 2) and NearlyEqualUlps(Roots[0], Roots[1]) then Result := 1;
 end;
 
@@ -821,6 +882,7 @@ var
   I: LongInt;
   IsQuadratic: Boolean;
 begin
+  { the first number is far too small to matter }
   if NearlyZero(B) then IsQuadratic := NearlyZero(A) else IsQuadratic := Abs(A / B) < 1.0e-7;
   if IsQuadratic then Exit(QuadRootsReal(B, C, D, Roots));
   if NearlyZero(D) then
@@ -843,6 +905,7 @@ begin
     Inc(Result);
     Exit;
   end;
+  { divided by the first number }
   InvA := 1 / A;
   NA := B * InvA;
   NB := C * InvA;
@@ -853,8 +916,10 @@ begin
   R2 := R * R;
   Q3 := Q * Q * Q;
   Rest := R2 - Q3;
+  { too large to be worked out }
   if not SkIsFinite(Rest) then Exit(0);
   Third := NA / 3;
+  { three roots, which an angle gives }
   if Rest < 0 then
   begin
     Theta := ArcCos(Max(-1.0, Min(R / Sqrt(Q3), 1.0)));
@@ -862,6 +927,7 @@ begin
     Roots[0] := Neg2RootQ * Cos(Theta / 3) - Third;
     Result := 1;
     Root := Neg2RootQ * Cos((Theta + 2 * Pi) / 3) - Third;
+    { each only once }
     if not NearlyEqual(Roots[0], Root) then
     begin
       Roots[Result] := Root;
@@ -875,11 +941,13 @@ begin
     end;
     Exit;
   end;
+  { only one root }
   NA := Power(Abs(R) + Sqrt(Rest), 1 / 3);
   if R > 0 then NA := -NA;
   if not NearlyZero(NA) then NA := NA + Q / NA;
   Roots[0] := NA - Third;
   Result := 1;
+  { or one that counts double }
   if not NearlyZero(R2) and NearlyEqualUlps(R2, Q3) then
   begin
     Root := -NA / 2 - Third;
@@ -911,6 +979,7 @@ var All: array[0..2] of Double; Count, Found, I: LongInt; T: Double;
   end;
 
 begin
+  { all of them first, and then those that fit }
   Found := CubicRootsReal(A, B, C, D, @All[0]);
   Count := 0;
   for I := 0 to Found - 1 do
@@ -941,10 +1010,12 @@ function CubicSearchRootsValidT(A, B, C, D: Double; Roots: PDouble): LongInt;
   function Search(Start, Stop: Double): Double;
   var LeftValue, RightValue, Step, Value: Double; I: LongInt;
   begin
+    { it is at one end already }
     LeftValue := CubicAt(A, B, C, D, Start);
     if ApproximatelyZero(LeftValue) then Exit(Start);
     RightValue := CubicAt(A, B, C, D, Stop);
     if not SkIsFinite(LeftValue) or not SkIsFinite(RightValue) then Exit(-1);
+    { both ends on the same side: no root in between }
     if ((LeftValue > 0) and (RightValue > 0)) or ((LeftValue < 0) and (RightValue < 0)) then Exit(-1);
     for I := 1 to 1000 do
     begin
@@ -952,6 +1023,7 @@ function CubicSearchRootsValidT(A, B, C, D: Double; Roots: PDouble): LongInt;
       Value := CubicAt(A, B, C, D, Step);
       if ApproximatelyZero(Value) then Exit(Step);
       if ((Value < 0) and (LeftValue < 0)) or ((Value > 0) and (LeftValue > 0)) then
+        { the half in which it changes its sign }
         Start := Step
       else
         Stop := Step;
@@ -965,6 +1037,7 @@ var
   I, Count, ValidCount, Found: LongInt;
   Root: Double;
 begin
+  { it has to be cut where it turns, so that each part has one root at most }
   if not (SkIsFinite(A) and SkIsFinite(B) and SkIsFinite(C) and SkIsFinite(D)) then Exit(0);
   Count := QuadRootsReal(3 * A, 2 * B, C, @Extrema[0]);
   ValidCount := 0;
@@ -976,6 +1049,7 @@ begin
       Valid[ValidCount] := Extrema[I];
       Inc(ValidCount);
     end;
+  { the places that split it, and both ends }
   Regions[0] := 0;
   Regions[1] := 0;
   Regions[2] := 0;
@@ -990,6 +1064,7 @@ begin
   for I := 2 - ValidCount to 2 do
   begin
     Root := Search(Regions[I], Regions[I + 1]);
+    { only if it was not found before }
     if (Root >= 0) and ((Found < 1) or not ApproximatelyZero(Roots[0] - Root)) and
       ((Found < 2) or not ApproximatelyZero(Roots[1] - Root)) then
     begin
@@ -1007,6 +1082,7 @@ var A, B, C, D: Double; Roots: array[0..2] of Double; Count: LongInt;
   var I: LongInt;
   begin
     for I := 0 to Count - 1 do
+      { checked, as rounding could have led somewhere else }
       if Abs(CubicAt(A, B, C, D, Roots[I])) < 0.00001 then
       begin
         Solution := Roots[I];
@@ -1017,6 +1093,7 @@ var A, B, C, D: Double; Roots: array[0..2] of Double; Count: LongInt;
 
 begin
   Solution := 0;
+  { the curve as a sum, moved so that 0 is what is looked for }
   A := -P0 + 3 * P1 - 3 * P2 + P3;
   B := 3 * P0 - 6 * P1 + 3 * P2;
   C := -3 * P0 + 3 * P1;
@@ -1024,6 +1101,7 @@ begin
   Count := CubicRootsValidT(A, B, C, D, @Roots[0]);
   { no root that way: none the other way either }
   if Count = 0 then Exit(False);
+  { quick first, and the slow way only if that is not good }
   Result := TakeFirst(Count) or TakeFirst(CubicSearchRootsValidT(A, B, C, D, @Roots[0]));
 end;
 
@@ -1038,6 +1116,7 @@ procedure SubdivideCubic(Src: PSkPoint; T: Double; Dst: PSkPoint);
     end;
 
   begin
+    { points between points, three times }
     P01 := Between(P0, P1);
     P12 := Between(P1, P2);
     P23 := Between(P2, P3);
@@ -1062,6 +1141,7 @@ function SkChopMonoCubicAtY(Src: PSkPoint; Y: Single; Dst: PSkPoint): Boolean;
 var T: Double;
 begin
   Result := FirstAxisIntersection(Src[0].Y, Src[1].Y, Src[2].Y, Src[3].Y, Y, T);
+  { with a double for T, as this has to be exact }
   if Result then SubdivideCubic(Src, T, Dst);
 end;
 
@@ -1099,6 +1179,7 @@ var
 begin
   if IsCubic then
   begin
+    { the curve as a sum, sideways and down }
     AX := -Double(Src[0].X) + 3 * Double(Src[1].X) - 3 * Double(Src[2].X) + Src[3].X;
     BX := 3 * Double(Src[0].X) - 6 * Double(Src[1].X) + 3 * Double(Src[2].X);
     CX := -3 * Double(Src[0].X) + 3 * Double(Src[1].X);
@@ -1119,9 +1200,11 @@ begin
   Result := 0;
   for I := 0 to Count - 1 do
   begin
+    { only what is within the curve counts }
     T := PinTRange(Roots[I]);
     if (T >= 0) and (T <= 1) then
     begin
+      { where it is sideways at that height }
       Xs[Result] := CubicAt(AX, BX, CX, Src[0].X, T);
       Inc(Result);
     end;
@@ -1131,6 +1214,7 @@ end;
 procedure TConicCoeff.Init(const Conic: TSkConic);
 var P1W: TSkPoint;
 begin
+  { a conic is one curve divided by another }
   P1W := Conic.Pts[1] * Conic.W;
   Numer.C := Conic.Pts[0];
   Numer.A := Conic.Pts[2] - Twice(P1W) + Conic.Pts[0];
@@ -1149,6 +1233,7 @@ var N: TSkPoint; D: Single;
 begin
   N := Numer.Eval(T);
   D := Denom(T);
+  { the weight takes its part here }
   Result.X := N.X / D;
   Result.Y := N.Y / D;
 end;
@@ -1163,6 +1248,7 @@ begin
   Pts[0] := P0;
   Pts[1] := P1;
   Pts[2] := P2;
+  { with 1 it is a curve of three points }
   if (AWeight > 0) and SkIsFinite(AWeight) then W := AWeight else W := 1;
 end;
 
@@ -1176,10 +1262,12 @@ end;
 function TSkConic.EvalTangentAt(T: Single): TSkVector;
 var P20, P10: TSkPoint; Q: TQuadCoeff;
 begin
+  { at an end with two points in one place there is no direction }
   if ((T = 0) and (Pts[0] = Pts[1])) or ((T = 1) and (Pts[1] = Pts[2])) then Exit(Pts[2] - Pts[0]);
   P20 := Pts[2] - Pts[0];
   P10 := Pts[1] - Pts[0];
   Q.C := P10 * W;
+  { the derivative without its denominator, which changes only the length }
   Q.A := P20 * W - P20;
   Q.B := P20 - Q.C - Q.C;
   Result := Q.Eval(T);
@@ -1212,7 +1300,9 @@ var
   end;
 
 begin
+  { a copy, as Dst may be this one }
   Src := Self;
+  { with the weight as a third number, so that it can be cut like a curve of three points }
   P0 := TSkPoint3.Make(Src.Pts[0].X, Src.Pts[0].Y, 1);
   P1 := TSkPoint3.Make(Src.Pts[1].X * W, Src.Pts[1].Y * W, W);
   P2 := TSkPoint3.Make(Src.Pts[2].X, Src.Pts[2].Y, 1);
@@ -1242,6 +1332,7 @@ var
   A, B, C, D: TSkPoint;
   AZ, BZ, CZ, DZ, MidT: Single;
 begin
+  { only one cut is needed if a part begins or ends the curve }
   if (T1 = 0) or (T2 = 1) then
   begin
     if (T1 = 0) and (T2 = 1) then
@@ -1263,6 +1354,7 @@ begin
       Exit;
     end;
   end;
+  { both ends and the middle, each before the division }
   Coeff.Init(Self);
   A := Coeff.Numer.Eval(T1);
   AZ := Coeff.Denom(T1);
@@ -1271,6 +1363,7 @@ begin
   DZ := Coeff.Denom(MidT);
   C := Coeff.Numer.Eval(T2);
   CZ := Coeff.Denom(T2);
+  { the point between the ends, from the middle that has to come out }
   B := Twice(D) - (A + C) * 0.5;
   BZ := (DZ + DZ) - (AZ + CZ) * Single(0.5);
   Dst.Pts[0] := TSkPoint.Make(A.X / AZ, A.Y / AZ);
@@ -1288,9 +1381,11 @@ var
 begin
   Src := Self;
   Scale := Single(1) / (Single(1) + Src.W);
+  { the weight of a half }
   NewW := Sqrt(Single(Single(0.5) + Src.W * Single(0.5)));
   WP1 := Src.Pts[1] * Src.W;
   M := (Src.Pts[0] + Twice(WP1) + Src.Pts[2]) * Scale * 0.5;
+  { too large for short numbers, so once more with doubles }
   if not M.IsFinite then
   begin
     W2 := Double(Src.W) * 2;
@@ -1327,6 +1422,7 @@ begin
   Result := 0;
   while (Result < kMaxConicToQuadPOW2) and not (Error <= Tolerance) do
   begin
+    { each halving makes the error a quarter }
     Error := Error * Single(0.25);
     Inc(Result);
   end;
@@ -1347,6 +1443,7 @@ begin
     Dst[1] := Src.Pts[2];
     Exit(Dst + 2);
   end;
+  { in two, each of which is cut again }
   Src.Chop(@Parts[0]);
   StartY := Src.Pts[0].Y;
   EndY := Src.Pts[2].Y;
@@ -1389,7 +1486,9 @@ begin
     end;
   end;
   if not IsLine then SubdivideConic(Self, Dst + 1, Pow2);
+  { two points for each curve and the one at the start }
   Count := 2 shl Pow2 + 1;
+  { numbers that went wrong become the point in the middle }
   if not SkArePointsFinite(Dst, Count) then
     for I := 1 to Count - 2 do Dst[I] := Pts[1];
   Result := 1 shl Pow2;
@@ -1399,6 +1498,7 @@ function TSkConic.FindMidTangent: Single;
 var Bisector, VA, VB, VC: TSkVector; A, B, C: Single;
 begin
   Bisector := SkFindBisector(Pts[1] - Pts[0], -(Pts[2] - Pts[1]));
+  { as for three points, but with the weight }
   VA := (Pts[2] - Pts[0]) * (W - 1);
   VB := (Pts[2] - Pts[0]) - (Pts[1] - Pts[0]) * (W * 2);
   VC := (Pts[1] - Pts[0]) * W;
@@ -1414,6 +1514,7 @@ begin
   P20 := P2 - P0;
   P10 := P1 - P0;
   WP10 := W * P10;
+  { where the derivative of this one coordinate is 0 }
   Result := SkFindUnitQuadRoots(W * P20 - P20, P20 - Single(2) * WP10, WP10, @Roots[0]) = 1;
   if Result then T := Roots[0] else T := 0;
 end;
@@ -1432,6 +1533,7 @@ function TSkConic.ChopAtYExtrema(Dst: PSkConic): Boolean;
 var T, Value: Single;
 begin
   if not FindYExtrema(T) or not ChopAt(T, Dst) then Exit(False);
+  { exactly flat where it turns }
   Value := Dst[0].Pts[2].Y;
   Dst[0].Pts[1].Y := Value;
   Dst[1].Pts[0].Y := Value;
@@ -1442,6 +1544,7 @@ end;
 function TSkConic.ComputeTightBounds: TSkRect;
 var Points: array[0..3] of TSkPoint; Count: LongInt; T: Single;
 begin
+  { the ends, and where it turns }
   Points[0] := Pts[0];
   Points[1] := Pts[2];
   Count := 2;
@@ -1465,10 +1568,12 @@ begin
   Src[0] := TSkPoint3.Make(P[0].X, P[0].Y, 1);
   Src[1] := TSkPoint3.Make(P[1].X * Weight, P[1].Y * Weight, Weight);
   Src[2] := TSkPoint3.Make(P[2].X, P[2].Y, 1);
+  { with perspective the weights change as well }
   M.MapHomogeneousPoints(@Src[0], @Src[0], 3);
   W0 := Src[0].Z;
   W1 := Src[1].Z;
   W2 := Src[2].Z;
+  { the ends have to have the weight 1 again }
   Result := Sqrt((W1 * W1) / (W0 * W2));
 end;
 
@@ -1494,9 +1599,12 @@ begin
   X := SkDotProduct(UStart, UStop);
   Y := SkCrossProduct(UStart, UStop);
   AbsY := Abs(Y);
+  { both directions are the same, so there is nothing to draw }
   if (AbsY <= kSkScalarNearlyZero) and (X > 0) and (((Y >= 0) and (Dir = kSkPathCW)) or
     ((Y <= 0) and (Dir = kSkPathCCW))) then Exit(0);
+  { the other way round is mirrored first, and mirrored back below }
   if Dir = kSkPathCCW then Y := -Y;
+  { how many whole quarters come before the end }
   Quadrant := 0;
   if Y = 0 then
     Quadrant := 2
@@ -1509,6 +1617,7 @@ begin
     if Y < 0 then Inc(Quadrant, 2);
     if (X < 0) <> (Y < 0) then Inc(Quadrant);
   end;
+  { each quarter is one conic }
   Count := Quadrant;
   for I := 0 to Count - 1 do
     Dst[I].SetPts(QuadrantPoint(I * 2), QuadrantPoint(I * 2 + 1), QuadrantPoint(I * 2 + 2), kRoot2Over2);
@@ -1519,6 +1628,7 @@ begin
   if SkIsNaN(DotLast) then Exit(0);
   if DotLast < 1 then
   begin
+    { half way between both, but outside of the circle }
     OffCurve.SetXY(LastQ.X + X, LastQ.Y + Y);
     HalfCos := Sqrt(Single((Single(1) + DotLast) / Single(2)));
     OffCurve.SetLength(Single(1) / HalfCos);
@@ -1528,6 +1638,7 @@ begin
       Inc(Count);
     end;
   end;
+  { turned back to where it starts }
   M := TSkMatrix.SinCos(UStart.Y, UStart.X);
   if Dir = kSkPathCCW then M.PreScale(1, -1);
   M.PostConcat(UserMatrix);

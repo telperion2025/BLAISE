@@ -121,6 +121,7 @@ var
   Halves: array[0..4] of TSkPoint;
   HalfT: LongInt;
 begin
+  { cut in two for as long as it can be seen to bend }
   if (Depth < kMaxRecursionDepth) and SpanBigEnough(MaxT - MinT) and
     TooFar(P[1].X * Single(0.5) - Single((P[0].X + P[2].X) * Single(0.5)) * Single(0.5),
       P[1].Y * Single(0.5) - Single((P[0].Y + P[2].Y) * Single(0.5)) * Single(0.5), FTolerance) then
@@ -130,6 +131,7 @@ begin
     Distance := QuadSegments(@Halves[0], Distance, MinT, HalfT, PtIndex, Depth + 1);
     Exit(QuadSegments(@Halves[2], Distance, HalfT, MaxT, PtIndex, Depth + 1));
   end;
+  { straight enough to be measured as a line }
   Result := Distance + SkDistance(P[0], P[2]);
   if Result > Distance then
     AddSegment(Result, PtIndex, MaxT, kSkQuad);
@@ -141,10 +143,12 @@ var
   HalfT: LongInt;
   HalfPt, Off: TSkPoint;
 begin
+  { the point in the middle of the curve }
   HalfT := (MinT + MaxT) shr 1;
   HalfPt := C.EvalAt(TOf(HalfT));
   if not HalfPt.IsFinite then
     Exit(Distance);
+  { how far it is from the middle of the line }
   Off := HalfPt - (MinPt + MaxPt) * Single(0.5);
   if (Depth < kMaxRecursionDepth) and SpanBigEnough(MaxT - MinT) and TooFar(Off.X, Off.Y, FTolerance) then
   begin
@@ -165,6 +169,7 @@ var
   Halves: array[0..6] of TSkPoint;
   HalfT: LongInt;
 begin
+  { the points of a straight one would be at a third and at two thirds }
   if (Depth < kMaxRecursionDepth) and SpanBigEnough(MaxT - MinT) and
     (TooFar(Interp(P[0].X, P[3].X, kThird) - P[1].X, Interp(P[0].Y, P[3].Y, kThird) - P[1].Y,
       FTolerance) or
@@ -199,6 +204,7 @@ begin
   FIsClosed := False;
   while True do
   begin
+    { it was read with the contour before }
     if FHasMove then
       FHasMove := False
     else if not FIter.Next then
@@ -208,6 +214,7 @@ begin
     end
     else if (FIter.Verb = kSkMove) and (PtIndex >= 0) then
     begin
+      { the next contour begins here }
       FHasMove := True;
       Break;
     end;
@@ -236,6 +243,7 @@ begin
           Continue;
         end;
     end;
+    { what has no length is not kept }
     if Distance > Before then
     begin
       if FIter.Verb = kSkConic then
@@ -251,10 +259,12 @@ begin
       end;
     end;
   end;
+  { there is nothing to measure }
   if not SkIsFinite(Distance) or (FSegmentCount = 0) then
     Exit(False);
   if Close then
   begin
+    { the line that closes it counts as well }
     Before := Distance;
     Distance := LineSegment(FPoints[PtIndex], FPoints[0], Distance, PtIndex);
     if Distance > Before then
@@ -272,6 +282,7 @@ begin
   FIter := FPath.Iter;
   FHasMove := False;
   FDone := not Path.IsFinite;
+  { half a pixel, as large as it will be drawn }
   FTolerance := Single(0.5) * Single(Single(1) / ResScale);
   FForceClosed := ForceClosed;
   NextContour;
@@ -295,6 +306,7 @@ var
 begin
   Lo := 0;
   Hi := FSegmentCount - 1;
+  { the first piece that does not end before Distance }
   while Lo < Hi do
   begin
     Mid := (Hi + Lo) shr 1;
@@ -310,9 +322,11 @@ begin
   if Hi > 0 then
   begin
     StartD := FSegments[Hi - 1].Distance;
+    { pieces of the same curve go on from each other }
     if FSegments[Hi - 1].PtIndex = FSegments[Hi].PtIndex then
       StartT := TOf(FSegments[Hi - 1].TValue);
   end;
+  { as far between the two T as Distance is between the two ends }
   T := StartT + (TOf(FSegments[Hi].TValue) - StartT) * (Distance - StartD) /
     (FSegments[Hi].Distance - StartD);
   Result := Hi;
@@ -331,6 +345,7 @@ begin
       Result := SkEvalQuadAt(P, T);
     kSkConic:
       begin
+        { the weight is the second of its points }
         C.SetPts(P[0], P[2], P[3], P[1].X);
         Result := C.EvalAt(T);
       end;
@@ -370,6 +385,7 @@ begin
   Tangent.SetXY(0, 0);
   if not FHasContour or SkIsNaN(Distance) then
     Exit(False);
+  { what lies beyond an end is taken as that end }
   Segment := DistanceToSegment(SkPin(Distance, 0, FLength), T);
   if SkIsNaN(T) then
     Exit(False);
@@ -385,6 +401,7 @@ begin
   Result := PosTan(Distance, Position, Tangent);
   if not Result then
     Exit;
+  { the tangent has the length 1, so it is the cosine and the sine }
   M := TSkMatrix.SinCos(Tangent.Y, Tangent.X);
   M.PostTranslate(Position.X, Position.Y);
 end;
@@ -414,6 +431,7 @@ begin
     kSkQuad:
       begin
         Part := P;
+        { what is before StartT is cut off }
         if StartT <> 0 then
         begin
           SkChopQuadAt(P, @First[0], StartT);
@@ -421,6 +439,7 @@ begin
         end;
         if StopT <> 1 then
         begin
+          { StopT has to count from the new start }
           if StartT <> 0 then
             StopT := (StopT - StartT) / (Single(1) - StartT);
           SkChopQuadAt(Part, @Second[0], StopT);
@@ -431,6 +450,7 @@ begin
     kSkConic:
       begin
         C.SetPts(P[0], P[2], P[3], P[1].X);
+        { all of it, its beginning, its end, or a part from the middle }
         if (StartT = 0) and (StopT = 1) then
           Dst.ConicTo(C.Pts[1], C.Pts[2], C.W)
         else if StartT = 0 then
@@ -451,6 +471,7 @@ begin
       end;
   else
     Part := P;
+    { the same as for the curve with three points }
     if StartT <> 0 then
     begin
       SkChopCubicAt(P, @First[0], StartT);
@@ -475,6 +496,7 @@ var
 begin
   if not FHasContour then
     Exit(False);
+  { no more than there is }
   if Start < 0 then
     Start := 0;
   if Stop > FLength then
@@ -489,6 +511,7 @@ begin
     Exit(False);
   if StartWithMoveTo then
     Dst.MoveTo(PosAt(First, StartT));
+  { all that is left of the curves before the last one }
   while FSegments[First].PtIndex < FSegments[Last].PtIndex do
   begin
     SegmentTo(First, StartT, 1, Dst);

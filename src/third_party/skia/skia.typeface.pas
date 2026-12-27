@@ -110,10 +110,13 @@ constructor TSkTypeface.Create(const Bytes: TBytes; Index: LongInt; const Settin
 begin
   FIndex := Index;
   FFont := TSkrifaFont.Create(Bytes, Index, Settings);
+  { so that letters that are kept are never those of another font }
   Inc(LastUniqueID);
   FUniqueID := LastUniqueID;
   FFontStyle := TSkFontStyle.Create(kSkNormalWeight, kSkNormalWidth, kUprightSlant);
+  { without a font there is nothing to read }
   if not IsValid then Exit;
+  { what the file says of itself, and then what the settings change }
   ReadStyle;
   VaryStyle;
   ReadNames;
@@ -127,6 +130,7 @@ begin
   for Setting in Settings do
     for I := 0 to High(Wanted) do
       if Wanted[I].Tag = Setting.Tag then Wanted[I].Value := Setting.Value;
+  { the same place on all axes means that it looks the same }
   Coords := FFont.Axes.Location(Wanted);
   IsSame := Length(Coords) = Length(FFont.Coords);
   if IsSame then
@@ -150,15 +154,18 @@ const kItalic = 1; kOblique = $200;
 var Table: TFontData; Selection, Width: Word;
 begin
   Table := FFont.OS2;
+  { newer fonts say it in this table }
   if not Table.IsEmpty then
   begin
     Selection := Table.U16(62);
     FFontStyle.Weight := Table.U16(4);
     Width := Table.U16(6);
+    { a width beyond these numbers is no width }
     if (Width >= 1) and (Width <= 9) then FFontStyle.Width := Width;
     if Selection and kItalic <> 0 then FFontStyle.Slant := kItalicSlant
     else if Selection and kOblique <> 0 then FFontStyle.Slant := kObliqueSlant;
   end
+  { older ones have only two bits for it }
   else if not FFont.Head.IsEmpty then
   begin
     Selection := FFont.Head.U16(44);
@@ -188,6 +195,7 @@ begin
     else if Setting.Tag = FontTag('wdth') then
     begin
       Width := 1;
+      { the first one that is wide enough }
       while (Width < 9) and (Setting.Value > kWidths[Width]) do Inc(Width);
       FFontStyle.Width := Width;
     end
@@ -203,6 +211,7 @@ begin
     end;
   if IsItalic then FFontStyle.Slant := kItalicSlant
   else if IsSlanted then FFontStyle.Slant := kObliqueSlant
+  { the font was slanted, but the settings have put it upright }
   else if HasItalic and (HasSlant or (FFontStyle.Slant = kItalicSlant)) then FFontStyle.Slant := kUprightSlant
   else if HasSlant and (FFontStyle.Slant = kObliqueSlant) then FFontStyle.Slant := kUprightSlant;
 end;
@@ -221,6 +230,7 @@ var
   function Text(Entry: SizeInt): UnicodeString;
   var Data: TFontData; J: SizeInt;
   begin
+    { the name lies apart, and the entry says where }
     Data := Strings.Slice(Table.U16(Entry + 10), Table.U16(Entry + 8));
     if Table.U16(Entry) = 1 then
     begin
@@ -230,6 +240,7 @@ var
     end
     else begin
       SetLength(Result, Data.Size div 2);
+      { two bytes for each letter }
       for J := 0 to Data.Size div 2 - 1 do Result[J + 1] := WideChar(Data.U16(J * 2));
     end;
   end;
@@ -240,8 +251,11 @@ var
   begin
     Platform_ := Table.U16(Entry);
     Language := Table.U16(Entry + 4);
+    { Windows, in American English }
     if (Platform_ = 3) and (Language = $409) then Result := 3
+    { Macintosh, in English }
     else if (Platform_ = 1) and (Language = 0) then Result := 2
+    { Unicode, with no language given }
     else if Platform_ = 0 then Result := 1
     else if IsFirst then Result := 0
     else Result := -1;
@@ -250,6 +264,7 @@ var
   procedure AddName(var Names: TArray<UnicodeString>; const Name: UnicodeString);
   var Known: UnicodeString;
   begin
+    { empty names, and those that are there already, are left out }
     if Name = '' then Exit;
     for Known in Names do
       if Known = Name then Exit;
@@ -267,6 +282,7 @@ var
       begin
         Rank := RankOf(6 + I * 12, IsFirst);
         IsFirst := False;
+        { the first one of the best kind is taken }
         if Rank <= BestRank then Continue;
         BestRank := Rank;
         Best := Text(6 + I * 12);
@@ -278,7 +294,9 @@ var
 begin
   Table := FFont.Table('name');
   if Table.IsEmpty then Exit;
+  { the letters of all names come after the entries }
   Strings := Table.From(Table.U16(4));
+  { the names that fit best come first, and the oldest kind last }
   if (FFont.OS2.U16(62) and kOnlyWws <> 0) or not Choose(kWwsFamilyName) then
     if not Choose(kTypographicFamilyName) then Choose(kFamilyName);
   AddName(FFamilyNames, FFamilyName);
@@ -311,6 +329,7 @@ end;
 
 function TSkTypeface.IsBold: Boolean;
 begin
+  { from here on a font counts as bold, as in Skia }
   Result := FFontStyle.Weight >= 600;
 end;
 

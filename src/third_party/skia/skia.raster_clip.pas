@@ -107,6 +107,7 @@ procedure TRegionBlitter.BlitH(X, Y, Width: LongInt);
 var
   Part: TSkIRect;
 begin
+  { each rectangle gets what it has of the row }
   for Part in FParts do
     if (Y >= Part.Top) and (Y < Part.Bottom) and (X < Part.Right) and (X + Width > Part.Left) then
       FBlitter.BlitH(SkMax(X, Part.Left), Y, SkMin(X + Width, Part.Right) - SkMax(X, Part.Left));
@@ -125,6 +126,7 @@ begin
       Continue;
     Left := SkMax(X, Part.Left);
     Right := SkMin(X + Width, Part.Right);
+    { cut, so that runs begin and end where the part does }
     TSkAlphaRuns.Break(Runs, Alpha, Left - X, Right - Left);
     { nothing between this part and the one before }
     if Left > PreviousRight then
@@ -134,6 +136,7 @@ begin
     end;
     PreviousRight := Right;
   end;
+  { something was left, and the row ends after the last part }
   if PreviousRight > X then
   begin
     Runs[PreviousRight - X] := 0;
@@ -176,6 +179,7 @@ begin
     R := TSkIRect.MakeXYWH(X, Y, Width + 2, Height);
     if not R.Intersect(Part) then
       Continue;
+    { a side that was cut away is somewhere inside, where all is covered }
     A := 255;
     if R.Left = X then
       A := LeftAlpha;
@@ -184,6 +188,7 @@ begin
       B := RightAlpha;
     if (A = 255) and (B = 255) then
       FBlitter.BlitRect(R.Left, R.Top, R.Width, R.Height)
+    { of a single column only one side is left }
     else if R.Width <> 1 then
       FBlitter.BlitAntiRect(R.Left, R.Top, R.Width - 2, R.Height, A, B)
     else if R.Left = X then
@@ -273,6 +278,7 @@ procedure TSkRasterClip.SetParts(const Parts: TSkIRects);
 var
   Part: TSkIRect;
 begin
+  { the simpler kinds, if it is one of them }
   if Parts = nil then
     SetEmpty
   else if Length(Parts) = 1 then
@@ -280,6 +286,7 @@ begin
   else
   begin
     FRect := Parts[0];
+    { around all of them }
     for Part in Parts do
       FRect := TSkIRect.MakeLTRB(SkMin(FRect.Left, Part.Left), SkMin(FRect.Top, Part.Top),
         SkMax(FRect.Right, Part.Right), SkMax(FRect.Bottom, Part.Bottom));
@@ -295,6 +302,7 @@ begin
   FAA.SetRect(FRect);
   if FParts <> nil then
   begin
+    { what is within the bounds but in none of the parts }
     Holes := [FRect];
     for R in FParts do
       Holes := SkRegionWithout(Holes, R);
@@ -307,6 +315,7 @@ end;
 
 function TSkRasterClip.Update: Boolean;
 begin
+  { it may have become something simpler }
   if FIsAA then
   begin
     if FAA.IsEmpty then
@@ -330,10 +339,12 @@ begin
     end
     else if AOp = kSkClipIntersect then
     begin
+      { what two rectangles have in common is one as well }
       if not FRect.Intersect(R) then
         SetEmpty;
     end
     else if TSkIRect.Intersects(FRect, R) then
+      { without touching nothing is taken away }
       SetParts(SkRegionWithout([FRect], R));
     Exit(not FRect.IsEmpty);
   end;
@@ -352,11 +363,13 @@ function TSkRasterClip.Op(const R: TSkRect; const M: TSkMatrix; AOp: TSkClipOp; 
 var
   Device: TSkRect;
 begin
+  { turned, so it is not a rectangle any more }
   if not M.IsScaleTranslate then
     Exit(Op(TSkPath.MakeRect(R), M, AOp, AntiAlias));
   Device := M.MapRect(R);
   if not FIsAA then
   begin
+    { a smooth side could not be seen }
     if AntiAlias and NearlyIntegral(Device.Left) and NearlyIntegral(Device.Top)
       and NearlyIntegral(Device.Right) and NearlyIntegral(Device.Bottom) then
       AntiAlias := False;
@@ -383,6 +396,7 @@ begin
   if IsEmpty then
     Exit(False);
   Device := Path.Transform(M);
+  { all that is left comes from the path }
   if IsRect and (AOp = kSkClipIntersect) then
   begin
     FIsAA := True;
@@ -450,6 +464,7 @@ end;
 
 function TSkRasterClip.WrapUnlessWithin(const R: TSkIRect; Blitter: TSkBlitter; out ClipRect: PSkIRect): TWrapper;
 begin
+  { all of it is inside, so nothing has to be cut }
   if QuickContains(R) then
   begin
     ClipRect := nil;
@@ -554,6 +569,7 @@ var
   W: TWrapper;
   R: PSkIRect;
 begin
+  { half a pixel more for the width of the line }
   W := WrapUnlessWithin(TSkRect.BoundsOrEmpty(P, Count).MakeOutset(0.5, 0.5).RoundOut, Blitter, R);
   SkHairLine(P, Count, R, W.Blitter);
   W.Done;
@@ -564,6 +580,7 @@ var
   W: TWrapper;
   R: PSkIRect;
 begin
+  { the lines are cut by the parts themselves }
   if FParts <> nil then
   begin
     SkAntiHairLine(P, Count, @FRect, Blitter, FParts);

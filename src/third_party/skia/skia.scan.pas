@@ -148,9 +148,11 @@ procedure InsertNewEdges(NewEdge: PSkEdge; Y: LongInt); overload;
 var
   Prev, Start, Next, After: PSkEdge;
 begin
+  { none begins in this row }
   if NewEdge^.FirstY <> Y then
     Exit;
   Prev := NewEdge^.Prev;
+  { already in the right order }
   if Prev^.X <= NewEdge^.X then
     Exit;
   Start := BackwardStart(Prev, NewEdge^.X);
@@ -182,6 +184,7 @@ var
 begin
   Y := StartY;
   Left := 0;
+  { whether every second side ends the inside, or all of them are counted }
   if SkIsEvenOdd(FillType) then
     WindingMask := 1
   else
@@ -194,6 +197,7 @@ begin
       Inverse.StartRow;
     while Edge^.FirstY <= Y do
     begin
+      { rounded, so a pixel counts when its middle is inside }
       X := SkFixedRoundToInt(Edge^.X);
       if W and WindingMask = 0 then
         Left := X;
@@ -205,6 +209,7 @@ begin
           Blitter.BlitH(Left, Y, Width);
       end;
       Next := Edge^.Next;
+      { the side ends in this row, but a curve may go on with its next piece }
       if Edge^.LastY = Y then
       begin
         GoesOn := Edge^.HasNextSegment and Edge^.NextSegment;
@@ -219,6 +224,7 @@ begin
       if GoesOn then
       begin
         NewX := Edge^.X;
+        { it went past the one before, so the order changes }
         if NewX < PrevX then
           MoveBackward(Edge)
         else
@@ -226,6 +232,7 @@ begin
       end;
       Edge := Next;
     end;
+    { inside up to the clip }
     if W and WindingMask <> 0 then
     begin
       Width := RightClip - Left;
@@ -264,6 +271,7 @@ begin
     Exit;
   while Top < StopY do
   begin
+    { until one of the two sides ends }
     Bottom := SkMin(SkMin(LeftE^.LastY, RightE^.LastY), StopY - 1);
     if Top > Bottom then
       Exit;
@@ -272,6 +280,7 @@ begin
     Right := RightE^.X;
     DRight := RightE^.DxDy;
     Count := Bottom - Top + 1;
+    { both go straight down, so it is a rectangle }
     if (DLeft = 0) and (DRight = 0) then
     begin
       L := SkFixedRoundToInt(Left);
@@ -288,6 +297,7 @@ begin
       repeat
         L := SkFixedRoundToInt(Left);
         R := SkFixedRoundToInt(Right);
+        { the sides have crossed }
         if L > R then
         begin
           T := L; L := R; R := T;
@@ -301,6 +311,7 @@ begin
       until Count = 0;
     LeftE^.X := Left;
     RightE^.X := Right;
+    { the next side takes the place of one that has ended }
     if not UpdateEdge(LeftE, Bottom) then
     begin
       if Edge^.FirstY >= StopY then
@@ -327,6 +338,7 @@ var
   EdgeA: PSkEdge absolute A;
   EdgeB: PSkEdge absolute B;
 begin
+  { from top to bottom, and then from left to right }
   if EdgeA^.FirstY <> EdgeB^.FirstY then
     Result := EdgeA^.FirstY < EdgeB^.FirstY
   else
@@ -344,6 +356,7 @@ begin
     PSkEdge(List[I - 1])^.Next := List[I];
     PSkEdge(List[I])^.Prev := List[I - 1];
   end;
+  { stand for the ends of the list, so that nothing has to be asked for there }
   Head := Default(TSkEdge);
   Head.Next := List[0];
   Head.FirstY := kSkMinS32;
@@ -379,6 +392,7 @@ begin
     Builder.BuildEdges(Raw, @Clip);
   if Builder.Count = 0 then
   begin
+    { turned inside out, nothing is everything }
     if Raw.IsInverse then
       BlitClippedRows(Clip, StartY, StopY, Blitter);
     Exit;
@@ -395,6 +409,7 @@ begin
     WalkEdges(@Head, Raw.FillType, Inverse, Inverse, StartY, StopY, Clip.Right);
     Inverse.Free;
   end
+  { something convex has only two sides in each row }
   else if Raw.IsConvex and (Builder.Count >= 2) then
     WalkSimpleEdges(@Head, Blitter, StartY, StopY)
   else
@@ -486,10 +501,12 @@ var
   Clipper: TClipper;
 begin
   C := Clip;
+  { what is further away does not fit into the numbers used here }
   if C.IsEmpty or not C.Intersect(TSkIRect.MakeLTRB(-kLimit, -kLimit, kLimit, kLimit)) then
     Exit;
   Bounds := Raw.Bounds;
   Large := TSkRect.MakeLTRB(-kLarge, -kLarge, kLarge, kLarge);
+  { too large to be cut by itself }
   PreClipped := not Large.Contains(Bounds);
   if PreClipped and not Bounds.Intersect(Large) then
     Bounds.SetEmpty;
@@ -528,6 +545,7 @@ var
 begin
   if Clip.IsEmpty or not TSkRect.Bounds(P, 3, Bounds) then
     Exit;
+  { too large for the simple way }
   if not TSkRect.MakeLTRB(-kLimit, -kLimit, kLimit, kLimit).Contains(Bounds) then
   begin
     Path := TSkPath.MakePolygon(P, 3, True);
@@ -544,6 +562,7 @@ begin
     ClipRect := @Clip;
   Count := 0;
   for I := 0 to 2 do
+    { a side that begins and ends in the same row is left out }
     if Edges[Count].SetLine(P[I], P[(I + 1) mod 3], ClipRect) then
     begin
       List[Count] := @Edges[Count];
@@ -774,6 +793,7 @@ begin
   FLeft := R.Left;
   FWidth := R.Width;
   FTop := R.Top;
+  { no row has begun }
   FY := FTop - 1;
   SetLength(FRunStorage, FWidth + 1);
   SetLength(FAlphaStorage, FWidth + 2);
@@ -796,6 +816,7 @@ begin
   X := 0;
   while FRuns.Runs[X] <> 0 do
   begin
+    { nearly all is all, and nearly nothing is nothing }
     if FRuns.Alpha[X] > 247 then
       FRuns.Alpha[X] := 255
     else if FRuns.Alpha[X] < 8 then
@@ -851,6 +872,7 @@ end;
 
 function TRunAdditiveBlitter.CutOff(var X, Len: LongInt): Boolean;
 begin
+  { it begins to the left of the row }
   if X < 0 then
   begin
     Inc(Len, X);
@@ -858,6 +880,7 @@ begin
   end;
   Len := SkMin(Len, FWidth - X);
   Result := Len > 0;
+  { further to the left than the last one, so it is looked for from the start }
   if Result and (X < FOffsetX) then
     FOffsetX := 0;
 end;
@@ -868,10 +891,12 @@ var
 begin
   CheckY(Y);
   Dec(X, FLeft);
+  { those to the left of the row are passed over }
   if X < 0 then
     Dec(Alphas, X);
   if not CutOff(X, Len) then
     Exit;
+  { cut, so that runs begin and end where these do }
   FOffsetX := FRuns.Add(X, 0, Len, 0, 0, FOffsetX);
   Split(X, Len);
   for I := 0 to Len - 1 do
@@ -995,24 +1020,30 @@ var
   N, I: LongInt;
   First, Last, FirstH, Alpha16: TSkFixed;
 begin
+  { how many pixels the line goes through }
   N := SkFixedCeilToInt(R);
   if N = 0 then
     Exit;
+  { all within one pixel }
   if N = 1 then
   begin
     Alphas[0] := ScaleAlpha(Byte(LongInt((N shl 17) - L - R) shr 9), FullAlpha);
     Exit;
   end;
+  { how much of the first and of the last pixel it crosses }
   First := kSkFixed1 - L;
   Last := R - (N - 1) shl 16;
   FirstH := SkFixedMul(First, DY);
+  { a triangle in the first one }
   Alphas[0] := Byte(Asr32(SkFixedMul(First, FirstH), 9));
+  { from there it grows by the same amount for each pixel }
   Alpha16 := SatAdd32(FirstH, Asr32(DY, 1));
   for I := 1 to N - 2 do
   begin
     Alphas[I] := Byte(Asr32(Alpha16, 8));
     Alpha16 := SatAdd32(Alpha16, DY);
   end;
+  { all of the last one but a triangle }
   Alphas[N - 1] := Byte(FullAlpha - PartialTriangleToAlpha(Last, DY));
 end;
 
@@ -1021,6 +1052,7 @@ var
   N, I: LongInt;
   First, Last, LastH, Alpha16: TSkFixed;
 begin
+  { how many pixels the line goes through }
   N := SkFixedCeilToInt(R);
   if N = 0 then
     Exit;
@@ -1032,13 +1064,16 @@ begin
   First := kSkFixed1 - L;
   Last := R - (N - 1) shl 16;
   LastH := SkFixedMul(Last, DY);
+  { a triangle in the last one }
   Alphas[N - 1] := Byte(Asr32(SkFixedMul(Last, LastH), 9));
+  { to the left it grows by the same amount for each pixel }
   Alpha16 := SatAdd32(LastH, Asr32(DY, 1));
   for I := N - 2 downto 1 do
   begin
     Alphas[I] := Byte(Asr32(Alpha16, 8));
     Alpha16 := SatAdd32(Alpha16, DY);
   end;
+  { all of the first one but a triangle }
   Alphas[0] := Byte(FullAlpha - PartialTriangleToAlpha(First, DY));
 end;
 
@@ -1064,6 +1099,7 @@ procedure TRowTarget.One(X, Y: LongInt; Alpha: Byte);
 begin
   if MaskRow <> nil then
   begin
+    { nothing else reaches this pixel, so nothing has to be added }
     if (FullAlpha = 255) and not NoRealBlitter then
       MaskRow[X] := Alpha
     else
@@ -1132,12 +1168,14 @@ begin
     One(L, Y, TrapezoidToAlpha(LongInt(UR - UL), LongInt(LR - LL)));
     Exit;
   end;
+  { a short row needs no memory of its own }
   if Len <= kQuickLen then
     Alphas := @Quick[0]
   else
     GetMem(Alphas, (Len + 1) * 4);
   Temp := Alphas + Len + 1;
   Runs := PSmallInt(Alphas + (Len + 1) * 2);
+  { at first all is covered, and then the outside is taken away }
   for I := 0 to Len - 1 do
   begin
     Runs[I] := 1;
@@ -1148,6 +1186,7 @@ begin
   { what is to the left of the left side goes }
   IUL := L;
   ILL := SkFixedCeilToInt(LL);
+  { the side goes through two pixels only }
   if IUL + 2 = ILL then
   begin
     First := SkIntToFixed(IUL) + kSkFixed1 - UL;
@@ -1201,6 +1240,7 @@ var
 begin
   if UL > UR then
     Exit;
+  { the sides cross within the row }
   if LL > LR then
   begin
     LL := ApproximateIntersection(UL, LL, UR, LR);
@@ -1212,6 +1252,7 @@ begin
     SwapFixed(UL, LL);
   if UR > LR then
     SwapFixed(UR, LR);
+  { between these two all pixels are covered }
   JoinLeft := SkFixedCeilToFixed(LL);
   JoinRight := SkFixedFloorToFixed(UR);
   if JoinLeft > JoinRight then
@@ -1237,6 +1278,7 @@ begin
   end;
   if JoinLeft < JoinRight then
     Full(SkFixedFloorToInt(JoinLeft), Y, SkFixedFloorToInt(LongInt(JoinRight - JoinLeft)));
+  { the pixels that the right side goes through }
   if LR > JoinRight then
   begin
     Len := SkFixedCeilToInt(LongInt(LR - JoinRight));
@@ -1261,6 +1303,7 @@ var
   EdgeA: PSkAnalyticEdge absolute A;
   EdgeB: PSkAnalyticEdge absolute B;
 begin
+  { from top to bottom, and then from left to right }
   if EdgeA^.UpperY <> EdgeB^.UpperY then
     Result := EdgeA^.UpperY < EdgeB^.UpperY
   else if EdgeA^.X <> EdgeB^.X then
@@ -1274,6 +1317,7 @@ begin
   if Edge^.CurveCount <> 0 then
     Result := Edge^.IsCurveSmooth
   else
+    { nearly the same direction, and long enough }
     Result := (SkAbs32(SatSub32(Next^.DX, Edge^.DX)) <= kSkFixed1)
       and (LongInt(Next^.LowerY - Next^.UpperY) >= kSkFixed1);
 end;
@@ -1285,10 +1329,12 @@ var
 begin
   if Edge^.UpperY >= SkIntToFixed(StopY) then
     Exit(False);
+  { only the left side ends here }
   if LongInt(Left^.LowerY + kSkFixed1) < Right^.LowerY then
     Exit(IsSmoothEnough(Left, Edge));
   if Left^.LowerY > LongInt(Right^.LowerY + kSkFixed1) then
     Exit(IsSmoothEnough(Right, Edge));
+  { both of them end, so two others have to follow }
   Next := Edge^.Next;
   if Next^.UpperY >= SkIntToFixed(StopY) then
     Exit(False);
@@ -1307,6 +1353,7 @@ var
   FullLeft, FullRight, FullTop, FullBottom: LongInt;
   PartLeft, PartRight, PartTop, PartBottom, Width: TSkFixed;
 begin
+  { the whole pixels in between, and what is left on both sides }
   FullLeft := SkFixedCeilToInt(Left);
   FullRight := SkFixedFloorToInt(Right);
   PartLeft := SkIntToFixed(FullLeft) - Left;
@@ -1315,6 +1362,7 @@ begin
   FullBottom := SkFixedFloorToInt(Bottom);
   PartTop := SkIntToFixed(FullTop) - Y;
   PartBottom := Bottom - SkIntToFixed(FullBottom);
+  { it begins and ends in the same row }
   if FullTop > FullBottom then
   begin
     Dec(PartTop, kSkFixed1 - PartBottom);
@@ -1322,6 +1370,7 @@ begin
   end;
   if FullRight >= FullLeft then
   begin
+    { only the lower part of the first row }
     if PartTop > 0 then
     begin
       if PartLeft > 0 then
@@ -1331,10 +1380,12 @@ begin
         Blitter.AddOne(FullRight, FullTop - 1, FixedToAlpha(SkFixedMul(PartTop, PartRight)));
       Blitter.FlushIfYChanged(Y, Y + PartTop);
     end;
+    { all whole rows at once }
     if (FullBottom > FullTop) and ((FullRight > FullLeft) or (FixedToAlpha(PartLeft) > 0)
       or (FixedToAlpha(PartRight) > 0)) then
       Blitter.RealBlitter.BlitAntiRect(FullLeft - 1, FullTop, FullRight - FullLeft,
         FullBottom - FullTop, FixedToAlpha(PartLeft), FixedToAlpha(PartRight));
+    { only the upper part of the last row }
     if PartBottom > 0 then
     begin
       if PartLeft > 0 then
@@ -1392,6 +1443,7 @@ var
   var
     NextLeft, NextRight: TSkFixed;
   begin
+    { rounding must not lead beyond the bounds }
     NextLeft := SkPin(SatAdd32(Left, DL), LeftBound + kSnapHalf, RightBound + kSnapHalf);
     NextRight := SkPin(SatAdd32(Right, DR), LeftBound + kSnapHalf, RightBound + kSnapHalf);
     Target.MaskRow := Blitter.MaskRow(Asr32(Y, 16));
@@ -1431,12 +1483,14 @@ begin
       Exit;
     LeftE^.GoY(Y);
     RightE^.GoY(Y);
+    { which one is to the left is only known here }
     if (LeftE^.X > RightE^.X) or ((LeftE^.X = RightE^.X) and (LeftE^.DX > RightE^.DX)) then
     begin
       T := LeftE;
       LeftE := RightE;
       RightE := T;
     end;
+    { as far as both of them go }
     Bottom := SkMin(LeftE^.LowerY, RightE^.LowerY);
     if IsSmoothEnough(LeftE, RightE, Edge, StopY) then
       Bottom := SkFixedCeilToFixed(Bottom);
@@ -1458,6 +1512,7 @@ begin
       Count := SkFixedCeilToInt(Bottom) - SkFixedFloorToInt(Y);
       if Count > 1 then
       begin
+        { the rest of a row that has begun }
         if Y and $FFFF <> 0 then
         begin
           Dec(Count);
@@ -1465,17 +1520,20 @@ begin
           DoRow(NextY, SkFixedMul(DLeft, NextY - Y), SkFixedMul(DRight, NextY - Y),
             PartialAlpha(255, NextY - Y));
         end;
+        { whole rows }
         while Count > 1 do
         begin
           Dec(Count);
           DoRow(LongInt(Y + kSkFixed1), DLeft, DRight, 255);
         end;
       end;
+      { the last row, or the part of it that is reached }
       DoRow(Bottom, SkFixedMul(DLeft, Bottom - Y), SkFixedMul(DRight, Bottom - Y),
         PartialAlpha(255, Bottom - Y));
       Dec(Left, kSnapHalf);
       Dec(Right, kSnapHalf);
     end;
+    { the next piece goes on from here }
     LeftE^.X := Left;
     RightE^.X := Right;
     LeftE^.Y := Y;
@@ -1513,11 +1571,13 @@ procedure InsertNewEdges(NewEdge: PSkAnalyticEdge; Y: TSkFixed; var NextNextY: T
 var
   Start, Next, After: PSkAnalyticEdge;
 begin
+  { it begins later }
   if NewEdge^.UpperY > Y then
   begin
     UpdateNextNextY(NewEdge^.UpperY, Y, NextNextY);
     Exit;
   end;
+  { already in the right order }
   if NewEdge^.Prev^.X <= NewEdge^.X then
   begin
     while NewEdge^.UpperY <= Y do
@@ -1529,6 +1589,7 @@ begin
     UpdateNextNextY(NewEdge^.UpperY, Y, NextNextY);
     Exit;
   end;
+  { to its place in the order }
   Start := BackwardStart(NewEdge^.Prev, NewEdge^.X);
   repeat
     Next := NewEdge^.Next;
@@ -1574,6 +1635,7 @@ var
   Target: TRowTarget;
 begin
   Target.Blitter := Blitter;
+  { the ends of the list stand for the sides of the clip }
   PrevHead^.X := LeftClip;
   PrevHead^.UpperX := LeftClip;
   NextTail^.X := RightClip;
@@ -1581,6 +1643,7 @@ begin
   Y := SkMax(PrevHead^.Next^.UpperY, SkIntToFixed(StartY));
   NextNextY := kSkMaxS32;
   Edge := PrevHead^.Next;
+  { all sides that have begun by now }
   while Edge^.UpperY <= Y do
   begin
     Edge^.GoY(Y);
@@ -1594,6 +1657,7 @@ begin
   else
     WindingMask := -1;
   IsInverse := SkIsInverse(FillType);
+  { turned inside out, all above the shape is filled }
   if IsInverse and (SkIntToFixed(StartY) <> Y) then
   begin
     Width := SkFixedFloorToInt(LongInt(RightClip - LeftClip));
@@ -1613,6 +1677,7 @@ begin
     W := 0;
     InInterval := IsInverse;
     PrevX := PrevHead^.X;
+    { to the next row, or to where something changes before it }
     NextY := SkMin(NextNextY, SkFixedCeilToFixed(LongInt(Y + 1)));
     Edge := PrevHead^.Next;
     LeftE := PrevHead;
@@ -1636,6 +1701,7 @@ begin
       Inc(W, Edge^.Winding);
       WasInInterval := InInterval;
       InInterval := (W and WindingMask = 0) = IsInverse;
+      { the right side of what is covered }
       if WasInInterval and not InInterval then
       begin
         Right := Edge^.X;
@@ -1643,6 +1709,7 @@ begin
         NextLeft := SkMax(LeftClip, LeftE^.X);
         Right := SkMin(RightClip, Right);
         NextRight := SkMin(RightClip, Edge^.X);
+        { when two parts may touch the same pixel they have to be added }
         Target.NoRealBlitter := ForceRuns or ((Target.FullAlpha = 255)
           and (EdgesTooClose(PrevRight, Left, LeftE^.X) or EdgesTooClose(Edge, Edge^.Next, NextY)));
         Target.Trapezoid(Asr32(Y, 16), Left, Right, NextLeft, NextRight, LeftDY, Edge^.DY);
@@ -1650,6 +1717,7 @@ begin
       end
       else
       begin
+        { the left side of what is covered }
         if InInterval and not WasInInterval then
         begin
           Left := SkMax(Edge^.X, LeftClip);
@@ -1659,6 +1727,7 @@ begin
         Edge^.GoY(NextY, YShift);
       end;
       Next := Edge^.Next;
+      { a curve goes on with its next piece }
       while (Edge^.LowerY <= NextY) and (Edge^.CurveCount <> 0) do
       begin
         Edge^.KeepContinuous;
@@ -1671,6 +1740,7 @@ begin
       begin
         UpdateNextNextY(Edge^.LowerY, NextY, NextNextY);
         NewX := Edge^.X;
+        { it went past the one before, so the order changes }
         if NewX < PrevX then
           MoveBackward(Edge)
         else
@@ -1680,6 +1750,7 @@ begin
       end;
       Edge := Next;
     end;
+    { inside up to the clip }
     if InInterval then
     begin
       Target.NoRealBlitter := ForceRuns or ((Target.FullAlpha = 255)
@@ -1712,17 +1783,20 @@ begin
     Builder.BuildAnalyticEdges(Raw, @Clip);
   if Builder.Count = 0 then
   begin
+    { turned inside out, nothing is everything }
     if Raw.IsInverse then
       BlitClippedRows(Clip, StartY, StopY, Blitter.RealBlitter);
     Exit;
   end;
   List := @Builder.List[0];
   SkQSort(PPointer(List), Builder.Count, AnalyticEdgeLess);
+  { each one knows the ones before and after it }
   for I := 1 to Builder.Count - 1 do
   begin
     List[I - 1]^.Next := List[I];
     List[I]^.Prev := List[I - 1];
   end;
+  { stand for the ends of the list }
   Head := Default(TSkAnalyticEdge);
   Head.Next := List[0];
   Head.UpperY := kSkMinS32;
@@ -1770,6 +1844,7 @@ begin
     Exit(False);
   if not R.Intersect(TSkRect.Make(Clip)) then
     Exit(True);
+  { too narrow to have whole pixels between its sides }
   if R.RoundOut.Width < 3 then
     Exit(False);
   Blitter.BlitFatAntiRect(R);
@@ -1808,6 +1883,7 @@ begin
     Clipped := Clip
   else if not Clipped.Intersect(R, Clip) then
     Exit;
+  { too far away to be exact, so whole pixels have to do }
   if (Clipped.Left < -8192) or (Clipped.Top < -8192) or (Clipped.Right > 8191)
     or (Clipped.Bottom > 8191) then
   begin
@@ -1829,11 +1905,13 @@ begin
     BlitAbove(Clipper.Blitter, R, C);
   Contained := C.Contains(R);
   Target := nil;
+  { a small shape is collected as a mask }
   if TMaskAdditiveBlitter.CanHandle(R) and not Raw.IsInverse and not ForceRuns then
   begin
     if not TryBlitFatAntiRect(Clipper.Blitter, Raw, C) then
       Target := TMaskAdditiveBlitter.Create(Clipper.Blitter, R, C);
   end
+  { the parts of something convex never lie over each other }
   else if not Raw.IsInverse and Raw.IsConvex then
     Target := TRunAdditiveBlitter.Create(Clipper.Blitter, R, C, False)
   else

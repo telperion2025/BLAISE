@@ -225,6 +225,7 @@ end;
 
 function PinToS32(X: Int64): LongInt;
 begin
+  { what does not fit becomes the nearest that does }
   if X > High(LongInt) then Result := High(LongInt)
   else if X < Low(LongInt) then Result := Low(LongInt)
   else Result := LongInt(X);
@@ -262,6 +263,7 @@ end;
 
 function SkFixedRoundToInt(X: TSkFixed): LongInt;
 begin
+  { a half more, and then cut off }
   Result := SarLongint(LongInt(X + kSkFixedHalf), 16);
 end;
 
@@ -327,6 +329,7 @@ end;
 
 function SkFDot6Div(A, B: TSkFDot6): TSkFixed;
 begin
+  { small ones can do without a long division }
   if (A >= -32768) and (A <= 32767) then
     Result := LongInt(LongWord(A) shl 16) div B
   else
@@ -369,6 +372,7 @@ begin
   { from here on there is nothing after the point; and no number stays that }
   if not (Abs(X) < 8388608) then Exit(X);
   Whole := Trunc(X);
+  { cutting goes towards 0, which is too high below 0 }
   if Whole > X then Whole := Whole - 1;
   Result := Whole;
 end;
@@ -414,6 +418,7 @@ end;
 
 function SkIsFinite(X: Single): Boolean;
 begin
+  { these bits are all set for what has no end or is no number }
   Result := (LongWord(PLongWord(@X)^) and $7F800000) <> $7F800000;
 end;
 
@@ -462,6 +467,7 @@ end;
 
 function SkMidpoint(A, B: Single): Single;
 begin
+  { the sum of two large ones would not fit into a Single }
   Result := 0.5 * (Double(A) + Double(B));
 end;
 
@@ -584,9 +590,11 @@ var XX, YY, Scale: Double;
 begin
   XX := AX;
   YY := AY;
+  { how many times longer it has to be }
   Scale := Double(ALength) / Sqrt(XX * XX + YY * YY);
   AX := XX * Scale;
   AY := YY * Scale;
+  { it had no direction }
   if not SkIsFinite(AX, AY) or ((AX = 0) and (AY = 0)) then
   begin
     SetXY(0, 0);
@@ -644,7 +652,9 @@ function SkLength(DX, DY: Single): Single;
 var Sqd: Single; XX, YY: Double;
 begin
   Sqd := DX * DX + DY * DY;
+  { the usual case }
   if SkIsFinite(Sqd) then Exit(Sqrt(Sqd));
+  { the squares did not fit, but they do into these }
   XX := DX;
   YY := DY;
   Result := Sqrt(XX * XX + YY * YY);
@@ -681,6 +691,7 @@ begin
   Det := U.Cross(V);
   Temp := Det / U.LengthSqd;
   Temp := Temp * Det;
+  { A and B are at the same place }
   if not SkIsFinite(Temp) then Exit(V.LengthSqd);
   Result := Temp;
 end;
@@ -691,7 +702,9 @@ begin
   U := B - A;
   V := P - A;
   UV := U.Dot(V);
+  { it lies before A }
   if UV <= 0 then Exit(V.LengthSqd);
+  { it lies beyond B }
   if UV > U.LengthSqd then Exit(SkDistanceToSqd(B, P));
   Result := SkDistanceToLineBetweenSqd(P, A, B);
 end;
@@ -820,6 +833,7 @@ end;
 
 procedure TSkIRect.Join(const R: TSkIRect);
 begin
+  { an empty one adds nothing }
   if (R.Left >= R.Right) or (R.Top >= R.Bottom) then Exit;
   if (Left >= Right) or (Top >= Bottom) then
     Self := R
@@ -859,6 +873,7 @@ var I: LongInt;
 begin
   R.SetEmpty;
   if Count <= 0 then Exit(True);
+  { one broken number breaks all }
   if not SkArePointsFinite(Points, Count) then Exit(False);
   R.SetLTRB(Points[0].X, Points[0].Y, Points[0].X, Points[0].Y);
   for I := 1 to Count - 1 do
@@ -921,6 +936,7 @@ end;
 
 function TSkRect.IsEmpty: Boolean;
 begin
+  { put this way it is empty as well with a broken number }
   Result := not ((Left < Right) and (Top < Bottom));
 end;
 

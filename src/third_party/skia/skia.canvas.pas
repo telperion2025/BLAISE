@@ -128,6 +128,7 @@ uses
 
 { ---- what is put aside ------------------------------------------------------------- }
 
+{ the lowest state is the picture itself }
 constructor TSkCanvas.Create(const Device: TSkPixmap);
 begin
   inherited Create;
@@ -142,11 +143,13 @@ begin
   FStates[0].Backdrop := -1;
 end;
 
+{ the one that is drawn with now }
 function TSkCanvas.Top: PState;
 begin
   Result := @FStates[FCount - 1];
 end;
 
+{ all is copied, so that Restore only has to go back }
 procedure TSkCanvas.Save;
 begin
   if FCount = Length(FStates) then
@@ -160,6 +163,7 @@ begin
   Inc(FCount);
 end;
 
+{ a filter can need more than is seen, and works best without turns }
 function TSkCanvas.FindLayer(const Filter: ISkImageFilter; Content: PSkRect; out Mapping: TSkFilterMapping;
   out Bounds: TSkIRect): Boolean;
 const
@@ -174,6 +178,7 @@ var
   Most: LongInt;
   Capability: TSkMatrixCapability;
 
+  { what the filter wants to have, to fill the clip }
   function InputBounds(const M: TSkFilterMapping): TSkIRect;
   begin
     Known := TSkMaybeBounds.Unbounded;
@@ -183,19 +188,24 @@ var
   end;
 
 begin
+  { a matrix that makes everything flat has no way back }
   S := Top;
   if not S^.Local.IsFinite or not S^.Local.Invert(Back) then
     Exit(False);
+  { only what the clip leaves can be seen }
   Clip := S^.Clip.Bounds;
+  { around this point the scale is measured }
   if Content <> nil then
     Center := TSkPoint.Make(Content^.CenterX, Content^.CenterY)
   else
     Center := Back.MapPoint(TSkPoint.Make(TSkRect.Make(Clip).CenterX, TSkRect.Make(Clip).CenterY));
   Capability := kSkCanAll;
+  { some filters can only work with a scale, or with no matrix at all }
   if Filter <> nil then
     Capability := Filter.Capability;
   if not Mapping.DecomposeCTM(S^.Local, Capability, Center) then
     Exit(False);
+  { a layer much larger than the screen would take too much memory }
   Most := SkMax(LongInt(2 * SkMax(Clip.Width, Clip.Height)), LongInt(kMinThreshold));
   if Filter <> nil then
   begin
@@ -205,18 +215,21 @@ begin
       Ideal.LayerToDevice := TSkM44.Identity;
       Ideal.DeviceToLayer := TSkM44.Identity;
       Ideal.ParamToLayer := Mapping.ParamToLayer;
+      { how large it would be at the scale of the screen }
       Smaller := InputBounds(Ideal);
       Most := SkMax(SkMax(Smaller.Width, Smaller.Height), Most);
     end;
   end
   else
   begin
+    { the clip and the content, whichever is smaller }
     Bounds := Mapping.DeviceRectToLayer(Clip);
     if (Content <> nil) and not Bounds.Intersect(SkFilterRoundOut(Mapping.RectToLayer(Content^))) then
       Exit(False);
     if Bounds.IsEmpty then
       Exit(False);
   end;
+  { still too large: smaller and drawn larger later }
   if (Bounds.Width > Most) or (Bounds.Height > Most) then
   begin
     Smaller := TSkIRect.MakeWH(SkMin(Bounds.Width, Most), SkMin(Bounds.Height, Most));
@@ -227,6 +240,7 @@ begin
   Result := True;
 end;
 
+{ all until the next Restore goes into a picture of its own }
 procedure TSkCanvas.SaveLayer(BoundsHint: PSkRect; const Paint: TSkPaint; const Filter: ISkImageFilter);
 var
   Bounds, Unused: TSkIRect;
@@ -236,6 +250,7 @@ var
 begin
   Save;
   S := Top;
+  { nothing would be seen of it, so none is made }
   if S^.Clip.IsEmpty then
     Exit;
   if (Filter = nil) and Paint.DrawsNothing then
@@ -262,22 +277,27 @@ begin
     S^.Clip.SetEmpty;
     Exit;
   end;
+  { one empty pixel around it, so that the edges are smooth when it is drawn turned }
   if Filter <> nil then
     Bounds.Outset(1, 1);
+  { this state draws on a new picture from now on }
   S^.IsLayer := True;
   S^.Paint := Paint;
   S^.Filter := Filter;
   S^.Layer.Allocate(Bounds.Width, Bounds.Height);
   S^.Clip := TSkRasterClip.Make(S^.Layer.Pixmap.Bounds.MakeOutset(-Ord(Filter <> nil), -Ord(Filter <> nil)));
+  { how the pixels of the layer lie on the canvas, in both directions }
   S^.Device.ToCanvas.PreConcat(Mapping.LayerToDevice);
   S^.Device.ToCanvas.PreTranslate(Bounds.Left, Bounds.Top);
   S^.Device.FromCanvas.PostConcat(Mapping.DeviceToLayer);
   S^.Device.FromCanvas.PostTranslate(-Bounds.Left, -Bounds.Top);
   S^.Device.Pixels := S^.Layer.Pixmap;
+  { drawing goes to the pixels of the layer }
   S^.Local := Mapping.ParamToLayer;
   S^.Local.PostTranslate(-Bounds.Left, -Bounds.Top);
 end;
 
+{ the filter gets the layer and makes a picture, which is then drawn }
 procedure TSkCanvas.DrawFiltered(const Mapping: TSkFilterMapping; const Source: TSkFilterResult;
   const Filter: ISkImageFilter; const Paint: TSkPaint);
 var
@@ -285,11 +305,14 @@ var
   Made: TSkFilterResult;
 begin
   Context.Mapping := Mapping;
+  { nothing outside of the clip has to be made }
   Context.Desired := Mapping.DeviceRectToLayer(Top^.Clip.Bounds);
   Context.Source := Source;
   Context.SourceNumber := 0;
+  { parts that several filters share are only made once }
   Context.Cache := TSkFilterCache.Create;
   Made := Filter.FilterImage(Context);
+  { the opacity and the colour filter come after the filter }
   if Paint.Color.A < 1 then
     Made := Made.ApplyColorFilter(Context.Desired, SkMakeBlendColorFilter(Paint.Color, kSkBlendDstIn));
   if Paint.ColorFilter <> nil then
@@ -306,18 +329,21 @@ begin
   SaveLayer(BoundsHint, Paint);
 end;
 
+{ first as any layer }
 procedure TSkCanvas.SaveBackdropLayer(BoundsHint: PSkRect; const Paint: TSkPaint; const Path: TSkPath;
   const Filter: ISkImageFilter);
 var
   Backdrop: TBackdrop;
 begin
   SaveLayer(BoundsHint, Paint);
+  { nothing of it can be seen }
   if not Top^.IsLayer then
     Exit;
   Backdrop := Default(TBackdrop);
   Backdrop.Filter := Filter;
   Backdrop.Path := Path;
   Backdrop.Alpha := Paint.Color.A;
+  { in whole steps, as the compositor counts }
   Top^.Paint.Color.A := Trunc(Paint.Color.A * 255) / 255;
   Top^.Backdrop := Length(FBackdrops);
   Insert(Backdrop, FBackdrops, Length(FBackdrops));
@@ -345,6 +371,7 @@ var
   end;
 
 begin
+  { filters work at a scale but without turns, so the rest is put on afterwards }
   M := DeviceMatrix;
   if M.HasPerspective then
   begin
@@ -356,11 +383,14 @@ begin
     Exit;
   if not ToDevice.Invert(FromDevice) then
     Exit;
+  { only what lies in the shape and can be seen }
   Path := Backdrop.Path.Transform(TSkMatrix.Scale(SX, SY));
   Device := MapOut(ToDevice, Path.Bounds.RoundOut);
   if not Device.Intersect(Top^.Device.Pixels.Bounds) then
     Exit;
+  { the same place, but in the space of the filter }
   Content := MapOut(FromDevice, Device);
+  { a copy, as this is drawn over later }
   Copy.Allocate(Device.Width, Device.Height);
   for Y := 0 to Device.Height - 1 do
     Move(Top^.Device.Pixels.Addr32(Device.Left, Device.Top + Y)^, Copy.Pixmap.Addr32(0, Y)^, Device.Width * 4);
@@ -369,9 +399,11 @@ begin
   Mapping.LayerToDevice := TSkM44.Identity;
   Mapping.DeviceToLayer := TSkM44.Identity;
   Mapping.ParamToLayer := TSkM44.Make(TSkMatrix.Scale(SX, SY));
+  { what the filter would need from beyond the edge is made up by mirroring }
   if not Content.Contains(Filter.InputLayerBounds(Mapping, Content, TSkMaybeBounds.Unbounded)) then
     Filter := SkMakeComposeFilter(Filter, SkMakeCropFilter(TSkRect.Make(Content), kSkTileMirror, nil));
   Filtered.Allocate(Content.Width, Content.Height);
+  { what is there now, turned back and filtered }
   Canvas := TSkCanvas.Create(Filtered.Pixmap);
   Canvas.Translate(-Content.Left, -Content.Top);
   Canvas.Scale(SX, SY);
@@ -382,6 +414,7 @@ begin
   Canvas.Restore;
   Canvas.Free;
 
+  { and then to where it belongs, cut to the shape }
   Result_.Allocate(Content.Width, Content.Height);
   Canvas := TSkCanvas.Create(Result_.Pixmap);
   Canvas.Save;
@@ -396,6 +429,7 @@ begin
   Canvas.DrawImageRect(SkMakeImage(Filtered), TSkRect.MakeWH(Content.Width, Content.Height),
     TSkRect.MakeWH(Content.Width, Content.Height), SkDefaultFilterSampling, Paint, True);
   Canvas.Restore;
+  { the mask takes away more of it }
   if Backdrop.HasMask then
   begin
     Paint.ColorFilter := nil;
@@ -407,6 +441,7 @@ begin
     Canvas.Restore;
   end;
   Canvas.Free;
+  { the result covers what was there }
   Paint.ColorFilter := nil;
   Paint.BlendMode := kSkBlendSrcOver;
   Paint.Shader := SkMakeImageShader(SkMakeImage(Result_), kSkTileDecal, kSkTileDecal, SkDefaultFilterSampling,
@@ -441,8 +476,10 @@ var
   Move: TSkM44;
   Mapping: TSkFilterMapping;
 begin
+  { the lowest state always stays }
   if FCount = 1 then
     Exit;
+  { the array keeps the state, so S can still be read }
   S := Top;
   Dec(FCount);
   Below := Top;
@@ -451,9 +488,11 @@ begin
     Exit;
   Layer := S^.Layer;
   Filter := S^.Filter;
+  { it is freed when this procedure ends }
   S^.Layer := Default(TSkBitmap);
   S^.Filter := nil;
   S^.IsLayer := False;
+  { from the pixels of the layer to those below }
   Move := TSkM44.Concat(Below^.Device.FromCanvas, S^.Device.ToCanvas);
   if S^.Backdrop >= 0 then
   begin
@@ -461,6 +500,7 @@ begin
     SetLength(FBackdrops, S^.Backdrop);
     S^.Backdrop := -1;
   end;
+  { a layer that only cuts is the mask of what is still to be drawn }
   if (Below^.Backdrop >= 0) and (S^.Paint.BlendMode = kSkBlendDstIn) then
   begin
     FBackdrops[Below^.Backdrop].HasMask := True;
@@ -497,6 +537,7 @@ procedure TSkCanvas.SetCTM(const M: TSkM44);
 var
   S: PState;
 begin
+  { what is drawn needs the way to the pixels, so it is kept too }
   S := Top;
   S^.CTM := M;
   S^.Local := M;
@@ -569,6 +610,7 @@ var
   R: TSkRect;
   RR: TSkRRect;
 begin
+  { simple shapes are faster to cut with }
   if not Path.IsInverse and FStates[FCount - 1].CTM.AsM33.RectStaysRect then
   begin
     if Path.IsRect(R) then
@@ -609,6 +651,7 @@ var
   S: PState;
 begin
   S := Top;
+  { all that is needed for drawing into the topmost picture }
   Result.Dst := S^.Device.Pixels;
   Result.CTM := DeviceMatrix;
   Result.Clip := @S^.Clip;
@@ -639,10 +682,12 @@ procedure TSkCanvas.DrawDRRect(const Outer, Inner: TSkRRect; const Paint: TSkPai
 var
   Path: TSkPathBuilder;
 begin
+  { the area between two shapes, such as a border }
   if Outer.IsEmpty then
     Exit;
   if Inner.IsEmpty then
   begin
+    { without a hole }
     DrawRRect(Outer, Paint);
     Exit;
   end;
@@ -650,6 +695,7 @@ begin
     Exit;
   Path.AddRRect(Outer);
   Path.AddRRect(Inner);
+  { what lies in both is counted twice, and so not filled }
   Path.FillType := kSkEvenOdd;
   Draw.DrawPath(Path.Detach, Paint);
 end;
@@ -663,6 +709,7 @@ procedure TSkCanvas.DrawPath(const Path: TSkPath; const Paint: TSkPaint);
 begin
   if not Path.IsFinite then
     Exit;
+  { all but nothing is all }
   if Path.IsInverse and (Path.Bounds.Width <= 0) and (Path.Bounds.Height <= 0) then
     DrawPaint(Paint)
   else

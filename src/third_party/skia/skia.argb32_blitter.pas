@@ -15,6 +15,7 @@ interface
 
 uses skia.rect, skia.color, skia.pixmap, skia.blitter, skia.shader;
 
+{ colours are kept multiplied with their alpha }
 type
   { draws one colour. This is for one that shines through; the others know shorter ways, and
     round in their own way }
@@ -23,6 +24,7 @@ type
     FDevice: TSkPixmap;
     FColor: TSkColor;
     FPMColor: TSkPMColor;
+    { one pixel that is covered by AA of 255 }
     function MaskPixel(Dst: TSkPMColor; AA: LongWord): TSkPMColor; virtual;
   public
     constructor Create(const Device: TSkPixmap; Color: TSkColor);
@@ -58,6 +60,8 @@ type
     FDevice: TSkPixmap;
     FContext: TSkShaderContext;
     FSpan: array of TSkPMColor;
+    { how a row of colours is put on another, and the same for one that is covered in
+      part }
     FRow, FRowBlend: TSkBlitRowProc;
   public
     { Context is freed with it }
@@ -75,6 +79,7 @@ function SkCreateColorBlitter(const Device: TSkPixmap; Color: TSkColor): TSkBlit
 
 implementation
 
+{ the simpler the colour is, the faster it can be drawn }
 function SkCreateColorBlitter(const Device: TSkPixmap; Color: TSkColor): TSkBlitter;
 begin
   if Color = $FF000000 then
@@ -117,6 +122,7 @@ var
   Device: PSkPMColor;
   Count: LongInt;
 begin
+  { a colour that cannot be seen }
   if FColor shr 24 = 0 then
     Exit;
   Device := FDevice.Addr32(X, Y);
@@ -124,6 +130,7 @@ begin
   while Count > 0 do
   begin
     if Alpha^ <> 0 then
+      { what is covered in part is drawn with a colour that much weaker }
       SkBlitRowColor32(Device, Count, SkAlphaMulQ(FPMColor, Alpha^ + 1));
     Inc(Runs, Count);
     Inc(Alpha, Count);
@@ -132,6 +139,7 @@ begin
   end;
 end;
 
+{ two pixels beside each other, as thin lines need them }
 procedure TSkARGB32Blitter.BlitAntiH2(X, Y: LongInt; A0, A1: Byte);
 var
   Device: PSkPMColor;
@@ -141,6 +149,7 @@ begin
   Device[1] := SkBlendARGB32(FPMColor, Device[1], A1);
 end;
 
+{ two pixels below each other }
 procedure TSkARGB32Blitter.BlitAntiV2(X, Y: LongInt; A0, A1: Byte);
 var
   Device: PSkPMColor;
@@ -158,11 +167,13 @@ var
   Scale: LongWord;
   I: LongInt;
 begin
+  { nothing to be seen }
   if (Alpha = 0) or (FColor shr 24 = 0) then
     Exit;
   Color := FPMColor;
   if Alpha <> 255 then
     Color := SkAlphaMulQ(Color, Alpha + 1);
+  { what is left of the colour that was there }
   Scale := 256 - Color shr 24;
   Device := FDevice.Addr32(X, Y);
   for I := 1 to Height do
@@ -200,11 +211,13 @@ begin
   for Y := Clip.Top to Clip.Bottom - 1 do
   begin
     Device := FDevice.Addr32(Clip.Left, Y);
+    { bytes, bits or colours of its own }
     case Mask.Format of
       kSkMaskA8:
         begin
           Src := Mask.Addr8(Clip.Left, Y);
           for X := 0 to Clip.Width - 1 do
+            { most of a letter's picture is empty }
             if Src[X] <> 0 then
               Device[X] := MaskPixel(Device[X], Src[X]);
         end;
@@ -214,10 +227,12 @@ begin
           for X := 0 to Clip.Width - 1 do
           begin
             Bit := Clip.Left + X - Mask.Bounds.Left;
+            { the first pixel of a byte is its highest bit }
             if Src[Bit shr 3] and ($80 shr (Bit and 7)) <> 0 then
               Device[X] := FPMColor + SkAlphaMulQ(Device[X], 256 - FColor shr 24);
           end;
         end;
+      { a picture that has its colours, such as an emoji }
       kSkMaskARGB32:
         SkBlitRowFor(True, FColor shr 24 <> 255)(Device, Mask.Addr32(Clip.Left, Y), Clip.Width,
           FColor shr 24);
@@ -236,6 +251,7 @@ begin
   Count := Runs^;
   while Count > 0 do
   begin
+    { covered completely: only the colour is left }
     if Alpha^ = 255 then
       SkMemSet32(Device, FPMColor, Count)
     else if Alpha^ > 0 then
@@ -266,6 +282,7 @@ begin
   Device^ := SkFastFourByteInterp(FPMColor, Device^, A1);
 end;
 
+{ one colour and the rest of the other always give 255 together }
 function TSkARGB32OpaqueBlitter.MaskPixel(Dst: TSkPMColor; AA: LongWord): TSkPMColor;
 begin
   Result := AddBytes(SkApproxScale(FPMColor, AA), SkApproxScale(Dst, 255 - AA));
@@ -322,6 +339,7 @@ end;
 
 { ---- many colours ------------------------------------------------------------------ }
 
+{ what comes from the shader is put here first, unless it hides all that is there }
 constructor TSkARGB32ShaderBlitter.Create(const Device: TSkPixmap; Context: TSkShaderContext);
 begin
   inherited Create;
@@ -338,6 +356,7 @@ begin
   inherited Destroy;
 end;
 
+{ an opaque row can be made right in the picture }
 procedure TSkARGB32ShaderBlitter.BlitH(X, Y, Width: LongInt);
 begin
   if FContext.IsOpaque then
@@ -368,6 +387,7 @@ begin
       BlitH(X, Y, Count)
     else if Alpha^ > 0 then
     begin
+      { as many colours as are needed, and then mixed }
       FContext.ShadeSpan(X, Y, @FSpan[0], Count);
       FRowBlend(FDevice.Addr32(X, Y), @FSpan[0], Count, Alpha^);
     end;
@@ -384,6 +404,7 @@ var
   Shift, S, D: LongInt;
 begin
   Result := 0;
+  { one channel after the other }
   Shift := 0;
   repeat
     S := Src shr Shift and 255;
@@ -399,6 +420,7 @@ var
   Device: PSkPMColor;
   Color: TSkPMColor;
 begin
+  { one pixel wide, but covered completely }
   if Alpha = 255 then
   begin
     BlitRect(X, Y, 1, Height);
@@ -407,6 +429,7 @@ begin
   for I := Y to Y + Height - 1 do
   begin
     Device := FDevice.Addr32(X, I);
+    { the shader is asked for each pixel by itself }
     FContext.ShadeSpan(X, I, @Color, 1);
     if FContext.IsOpaque then
       Device^ := FourByteInterp(Color, Device^, Alpha)
@@ -422,6 +445,7 @@ var
   Src: PByte;
   C, AA, S: LongWord;
 begin
+  { bits are drawn as rows }
   if Mask.Format <> kSkMaskA8 then
   begin
     inherited BlitMask(Mask, Clip);
@@ -431,6 +455,7 @@ begin
   begin
     Device := FDevice.Addr32(Clip.Left, Y);
     Src := Mask.Addr8(Clip.Left, Y);
+    { the colours of the whole row at once }
     FContext.ShadeSpan(Clip.Left, Y, @FSpan[0], Clip.Width);
     for X := 0 to Clip.Width - 1 do
     begin
@@ -449,6 +474,7 @@ begin
       end
       else
       begin
+        { colours that shine through: the mask first, then over what is there }
         S := SkApproxScale(FSpan[X], AA);
         Device[X] := AddBytes(S, SkApproxScale(Device[X], 255 - S shr 24));
       end;

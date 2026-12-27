@@ -110,6 +110,7 @@ end;
 { how far A is from Wanted: the slant counts most and the width least }
 function Distance(const A, Wanted: TSkFontStyle): LongInt;
 begin
+  { so far apart that a lesser one can never make up for the one before }
   Result := Abs(FcSlant(A.Slant) - FcSlant(Wanted.Slant)) * 1000000
     + Abs(FcWeight(A.Weight) - FcWeight(Wanted.Weight)) * 1000
     + Abs(FcWidth(A.Width) - FcWidth(Wanted.Width));
@@ -137,6 +138,7 @@ end;
 destructor TSkFontManager.Destroy;
 var Entry: TEntry;
 begin
+  { the entries belong to this }
   for Entry in FEntries do Entry.Free;
   inherited;
 end;
@@ -151,15 +153,18 @@ var
   procedure Add(From: TSkTypeface; const Settings: TVariationSettings);
   var Entry: TEntry;
   begin
+    { one entry for each font, whether it was loaded or not }
     Entry := TEntry.Create;
     Entry.FileName := FileName;
     Entry.Index := I;
     Entry.Settings := Settings;
     Entry.First := First;
     Entry.Names := From.FamilyNames;
+    { variants have the names of the whole font }
     if Settings = nil then Entry.UniqueNames := From.UniqueNames;
     Entry.Style := From.FontStyle;
     Insert(Entry, FEntries, Length(FEntries));
+    { the others get the bytes of the file from it }
     if First = nil then First := Entry;
   end;
 
@@ -168,6 +173,7 @@ begin
   Bytes := FReadFile(FileName);
   Result := False;
   if Bytes = nil then Exit;
+  { a file can hold several fonts }
   for I := 0 to FontCount(Bytes) - 1 do
   begin
     Face.Assign(TSkTypeface.Create(Bytes, I));
@@ -177,10 +183,12 @@ begin
     for Instance := 0 to Face.Get.Font.Axes.InstanceCount - 1 do
     begin
       Varied := Face.Get.Clone(Face.Get.Font.Axes.Instance(Instance));
+      { the one that is as the font itself is there already }
       if Varied.Get <> Face.Get then Add(Varied.Get, Face.Get.Font.Axes.Instance(Instance));
     end;
     Result := True;
   end;
+  { the order has to be found again }
   FIsSorted := False;
 end;
 
@@ -202,6 +210,7 @@ end;
 function TSkFontManager.Resolve(const Name: UnicodeString): UnicodeString;
 var Alias: TAlias; Key: UnicodeString;
 begin
+  { names are compared without regard to capitals }
   Key := KeyOf(Name);
   for Alias in FAliases do
     if Alias.Key = Key then Exit(Alias.Family);
@@ -211,6 +220,7 @@ end;
 function TSkFontManager.FamilyIs(Entry: TEntry; const Family: UnicodeString): Boolean;
 var Name: UnicodeString;
 begin
+  { a font can have its name in several languages }
   for Name in Entry.Names do
     if KeyOf(Name) = Family then Exit(True);
   Result := False;
@@ -220,6 +230,7 @@ procedure TSkFontManager.Sort;
 var Ranks: array of LongInt; Rank, I, J: LongInt; Entry: TEntry; Default_: UnicodeString; Normal: TSkFontStyle;
 begin
   if FIsSorted then Exit;
+  { normal fonts first, and those of the default family before all others }
   Default_ := KeyOf(FDefaultFamily);
   Normal := TSkFontStyle.Create(kSkNormalWeight, kSkNormalWidth, kUprightSlant);
   Ranks := nil;
@@ -229,6 +240,7 @@ begin
   begin
     Entry := FEntries[I];
     Rank := Distance(Entry.Style, Normal);
+    { one high bit puts all others behind }
     if not FamilyIs(Entry, Default_) then Rank := Rank or 1 shl 30;
     { of those that are as good, the first stays before }
     J := I;
@@ -247,6 +259,7 @@ end;
 function TSkFontManager.Load(Entry: TEntry): TSkTypeface;
 var Face: TSkTypeface; Bytes: TBytes;
 begin
+  { loaded only once it is needed }
   if not Entry.Typeface.IsSet then
   begin
     { the file is there only once }
@@ -261,6 +274,7 @@ end;
 function TSkFontManager.Match(const Family: UnicodeString; const Style: TSkFontStyle): TEntry;
 var Entry: TEntry; Best, D: LongInt; Key: UnicodeString;
 begin
+  { the one that is nearest in style }
   Result := nil;
   Best := MaxInt;
   Key := KeyOf(Family);
@@ -287,10 +301,12 @@ end;
 function TSkFontManager.MatchFamilyStyle(const Family: UnicodeString; const Style: TSkFontStyle): TSkTypeface;
 var Entry: TEntry; Key: UnicodeString;
 begin
+  { the name itself, or what it stands for }
   Entry := Match(Resolve(Family), Style);
   if Entry = nil then
   begin
     Key := KeyOf(Family);
+    { a general name without an alias of its own }
     if (Key = '') or (Key = 'sans') or (Key = 'serif') or (Key = 'monospace') then
       Entry := Match(FDefaultFamily, Style);
   end;
@@ -338,6 +354,7 @@ begin
   Name := LowerCase(Language);
   while Name <> '' do
   begin
+    { the whole name, and then without its last part, such as zh for zh-tw }
     for Result := 0 to High(kSamples) do
       if Pos(' ' + Name + ' ', kSamples[Result].Languages) > 0 then Exit;
     SetLength(Name, LastDelimiter('-', Name) - 1);
@@ -348,14 +365,17 @@ end;
 function TSkFontManager.IsForLanguage(Entry: TEntry; const Language: RawByteString): Boolean;
 var Sample: LongInt; Face: TSkTypeface;
 begin
+  { one letter tells whether it is made for the language }
   Sample := SampleOf(Language);
   Face := Load(Entry);
   if Sample < 0 then Exit(Face.UnicharToGlyph(Ord('a')) <> 0);
   Result := Face.UnicharToGlyph(kSamples[Sample].Letter) <> 0;
+  { Chinese and Japanese share letters, so the font has to say it too }
   if Result and (kSamples[Sample].CodePageBit >= 0) then
     Result := Face.Table('OS/2').U32(78) shr kSamples[Sample].CodePageBit and 1 <> 0;
 end;
 
+{ any font is better than none }
 function TSkFontManager.MatchAny(const Style: TSkFontStyle): TSkTypeface;
 begin
   Result := MatchFamilyStyle(FDefaultFamily, Style);
@@ -371,9 +391,11 @@ begin
     for Entry in FSorted do
       if IsForLanguage(Entry, Language) then
       begin
+        { only if it has the character as well }
         if Load(Entry).UnicharToGlyph(C) <> 0 then Exit(Load(Entry));
         Break;
       end;
+  { any other one that has it }
   for Entry in FSorted do
     if Load(Entry).UnicharToGlyph(C) <> 0 then Exit(Load(Entry));
   Result := nil;
@@ -386,6 +408,7 @@ begin
   for Entry in FEntries do
   begin
     if Entry.Names = nil then Continue;
+    { the first name of each, but only once }
     Name := Entry.Names[0];
     IsNew := True;
     for Known in Result do IsNew := IsNew and (Known <> Name);

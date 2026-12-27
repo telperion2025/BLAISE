@@ -66,9 +66,11 @@ function HeightsOf(const Rects: array of TRect): TArray<LongInt>;
   var
     I: LongInt;
   begin
+    { to its place in the order }
     I := Length(Result);
     while (I > 0) and (Result[I - 1] > Y) do
       Dec(I);
+    { each height only once }
     if (I = 0) or (Result[I - 1] <> Y) then
       Insert(Y, Result, I);
   end;
@@ -94,13 +96,16 @@ begin
   Result := nil;
   for I := 0 to High(Rects) do
   begin
+    { not at this height }
     if Rects[I].IsEmpty or (Rects[I].Y > Top) or (Rects[I].Bottom < Bottom) then
       Continue;
     Part.Left := Rects[I].X;
     Part.Right := Rects[I].Right;
+    { all that end before this one }
     First := 0;
     while (First < Length(Result)) and (Result[First].Right < Part.Left) do
       Inc(First);
+    { it grows over all that it touches }
     J := First;
     while (J < Length(Result)) and (Result[J].Left <= Part.Right) do
     begin
@@ -142,6 +147,7 @@ begin
     Band.Parts := IntervalsAt(Rects, Band.Top, Band.Bottom);
     if Band.Parts = nil then
       Continue;
+    { the same as in the band above, so it only gets higher }
     if (Result <> nil) and (Result[High(Result)].Bottom = Band.Top)
       and AreEqual(Result[High(Result)].Parts, Band.Parts) then
       Result[High(Result)].Bottom := Band.Bottom
@@ -176,11 +182,13 @@ begin
   for Rect in Region do
   begin
     Both := Rect;
+    { nothing is taken from this one }
     if not Both.Intersect(R) then
     begin
       Add(Pieces, Rect.Left, Rect.Top, Rect.Right, Rect.Bottom);
       Continue;
     end;
+    { what is left above, to the left, to the right and below }
     Add(Pieces, Rect.Left, Rect.Top, Rect.Right, Both.Top);
     Add(Pieces, Rect.Left, Both.Top, Both.Left, Both.Bottom);
     Add(Pieces, Both.Right, Both.Top, Rect.Right, Both.Bottom);
@@ -218,6 +226,7 @@ function EdgesOf(const Bands: TArray<TBand>): TArray<TEdge>;
     Edge.X := X;
     Edge.Y0 := Y0;
     Edge.Y1 := Y1;
+    { to its place in the order }
     I := Length(Result);
     while (I > 0) and Edge.ComesBefore(Result[I - 1]) do
       Dec(I);
@@ -241,6 +250,7 @@ procedure FindLinks(var Edges: TArray<TEdge>; Index: LongInt);
 var
   I: LongInt;
 begin
+  { the side that ends where this one starts }
   if not Edges[Index].HasY0Link then
     for I := Index + 1 to High(Edges) do
       if not Edges[I].HasY1Link and (Edges[I].Y1 = Edges[Index].Y0) then
@@ -249,6 +259,7 @@ begin
         Edges[I].HasY1Link := True;
         Break;
       end;
+  { the side that starts where this one ends }
   if not Edges[Index].HasY1Link then
     for I := Index + 1 to High(Edges) do
       if not Edges[I].HasY0Link and (Edges[I].Y0 = Edges[Index].Y1) then
@@ -270,6 +281,7 @@ begin
   Path.MoveTo(Edges[Last].X, Edges[Last].Y0);
   Edges[Last].IsTaken := True;
   repeat
+    { across to the next side, unless it goes straight on }
     if (Edges[Last].X <> Edges[This].X) or (Edges[Last].Y1 <> Edges[This].Y0) then
     begin
       Path.LineTo(Edges[Last].X, Edges[Last].Y1);
@@ -293,12 +305,14 @@ begin
   Bands := BandsOf(Rects);
   if Bands = nil then
     Exit(TSkPath.Empty);
+  { a single rectangle }
   if (Length(Bands) = 1) and (Length(Bands[0].Parts) = 1) then
     Exit(TSkPath.MakeRect(TSkRect.MakeLTRB(Bands[0].Parts[0].Left, Bands[0].Top, Bands[0].Parts[0].Right,
       Bands[0].Bottom)));
   Edges := EdgesOf(Bands);
   for I := 0 to High(Edges) do
     FindLinks(Edges, I);
+  { each side belongs to one contour only }
   for I := 0 to High(Edges) do
     if not Edges[I].IsTaken then
       AddContour(Edges, I, Path);

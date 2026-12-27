@@ -47,19 +47,24 @@ type
 
   TSkBlitter = class
   public
+    { a row that is covered completely }
     procedure BlitH(X, Y, Width: LongInt); virtual; abstract;
     { both arrays may be changed }
     procedure BlitAntiH(X, Y: LongInt; Alpha: PByte; Runs: PSmallInt); virtual; abstract;
+    { one column, covered by Alpha of 255 }
     procedure BlitV(X, Y, Height: LongInt; Alpha: Byte); virtual;
     procedure BlitRect(X, Y, Width, Height: LongInt); virtual;
     { Width does not count the columns at both sides }
     procedure BlitAntiRect(X, Y, Width, Height: LongInt; LeftAlpha, RightAlpha: Byte); virtual;
+    { the same from a rectangle with fractions }
     procedure BlitFatAntiRect(const R: TSkRect);
     procedure BlitMask(const Mask: TSkMask; const Clip: TSkIRect); virtual;
+    { two pixels beside each other, and two below each other }
     procedure BlitAntiH2(X, Y: LongInt; A0, A1: Byte); virtual;
     procedure BlitAntiV2(X, Y: LongInt; A0, A1: Byte); virtual;
   end;
 
+  { draws nothing, for a clip that is empty }
   TSkNullBlitter = class(TSkBlitter)
   public
     procedure BlitH(X, Y, Width: LongInt); override;
@@ -91,6 +96,7 @@ implementation
 
 { ---- TSkMask ----------------------------------------------------------------------- }
 
+{ bounds need not start at 0 }
 function TSkMask.Row(Y: LongInt): PByte;
 begin
   Result := Image + PtrInt(Y - Bounds.Top) * RowBytes;
@@ -110,14 +116,17 @@ end;
 
 class function TSkAlphaRuns.CatchOverflow(Value: LongInt): Byte;
 begin
+  { sums of several parts can be one too large }
   Result := Byte(Value - Value shr 8);
 end;
 
+{ one empty run up to the end }
 function TSkAlphaRuns.IsEmpty: Boolean;
 begin
   Result := (Alpha[0] = 0) and (Runs[Runs[0]] = 0);
 end;
 
+{ one empty run for all of the row }
 procedure TSkAlphaRuns.Reset(Width: LongInt);
 begin
   Runs[0] := Width;
@@ -129,9 +138,11 @@ class procedure TSkAlphaRuns.BreakAt(R: PSmallInt; A: PByte; X: LongInt);
 var
   N: LongInt;
 begin
+  { along the runs until the one with X in it }
   while X > 0 do
   begin
     N := R[0];
+    { in the middle of it: cut into two with the same value }
     if X < N then
     begin
       A[X] := A[0];
@@ -145,12 +156,14 @@ begin
   end;
 end;
 
+{ so that Count pixels from X on can be changed without their neighbours }
 class procedure TSkAlphaRuns.Break(R: PSmallInt; A: PByte; X, Count: LongInt);
 begin
   BreakAt(R, A, X);
   BreakAt(R + X, A + X, Count);
 end;
 
+{ a line through a pixel is made of several thinner ones, and each adds its part }
 function TSkAlphaRuns.Add(X, StartAlpha, MiddleCount, StopAlpha, MaxValue, OffsetX: LongInt): LongInt;
 var
   R: PSmallInt;
@@ -161,6 +174,7 @@ begin
   A := Alpha + OffsetX;
   Last := A;
   Dec(X, OffsetX);
+  { the pixel in which it starts is covered in part }
   if StartAlpha <> 0 then
   begin
     Break(R, A, X, 1);
@@ -169,12 +183,14 @@ begin
     Inc(A, X + 1);
     X := 0;
   end;
+  { those in between are covered completely by this thinner line }
   if MiddleCount <> 0 then
   begin
     Break(R, A, X, MiddleCount);
     Inc(A, X);
     Inc(R, X);
     X := 0;
+    { they can be several runs already }
     repeat
       A[0] := CatchOverflow(A[0] + MaxValue);
       N := R[0];
@@ -184,6 +200,7 @@ begin
     until MiddleCount <= 0;
     Last := A;
   end;
+  { the pixel in which it ends }
   if StopAlpha <> 0 then
   begin
     Break(R, A, X, 1);
@@ -194,6 +211,7 @@ begin
   Result := Last - Alpha;
 end;
 
+{ adds the lengths up to the 0 }
 function SkRunsWidth(Runs: PSmallInt): LongInt;
 begin
   Result := 0;
@@ -209,11 +227,13 @@ var
   A: Byte;
   I: LongInt;
 begin
+  { a full column is a rectangle }
   if Alpha = 255 then
   begin
     BlitRect(X, Y, 1, Height);
     Exit;
   end;
+  { a run of one pixel in each line }
   for I := 0 to Height - 1 do
   begin
     Runs[0] := 1;
@@ -223,6 +243,7 @@ begin
   end;
 end;
 
+{ without a faster way it is one line after the other }
 procedure TSkBlitter.BlitRect(X, Y, Width, Height: LongInt);
 var
   I: LongInt;
@@ -231,6 +252,7 @@ begin
     BlitH(X, Y + I, Width);
 end;
 
+{ the left column, the middle and the right column }
 procedure TSkBlitter.BlitAntiRect(X, Y, Width, Height: LongInt; LeftAlpha, RightAlpha: Byte);
 begin
   if LeftAlpha > 0 then
@@ -259,6 +281,7 @@ begin
     Result := Value;
 end;
 
+{ an edge can lie anywhere in a pixel, which is covered by that much }
 procedure TSkBlitter.BlitFatAntiRect(const R: TSkRect);
 var
   B: TSkIRect;
@@ -267,6 +290,7 @@ var
   Width: LongInt;
   PartialL, PartialR, PartialT, PartialB: Single;
 
+  { the first and last line are covered in part, and their corners by both parts }
   procedure Line(Y: LongInt; Partial: Single);
   begin
     Runs[0] := 1;
@@ -286,19 +310,23 @@ begin
     Exit;
   SetLength(Runs, Width + 1);
   SetLength(Alphas, Width + 1);
+  { how much of the outer pixels is within }
   PartialL := B.Left + 1 - R.Left;
   PartialR := R.Right - (B.Right - 1);
   PartialT := B.Top + 1 - R.Top;
   PartialB := R.Bottom - (B.Bottom - 1);
+  { top and bottom in the same line }
   if B.Height = 1 then
     PartialT := R.Bottom - R.Top;
   Line(B.Top, PartialT);
+  { all lines in between are the same }
   if B.Height > 2 then
     BlitAntiRect(B.Left, B.Top + 1, Width - 2, B.Height - 2, FloatToAlpha(PartialL), FloatToAlpha(PartialR));
   if B.Height > 1 then
     Line(B.Bottom - 1, PartialB);
 end;
 
+{ bits: runs of those that are set, as full rows }
 procedure TSkBlitter.BlitMask(const Mask: TSkMask; const Clip: TSkIRect);
 var
   X, Y, Start, Bit, I: LongInt;
@@ -317,20 +345,24 @@ begin
         Bit := X - Mask.Bounds.Left;
         if Row[Bit shr 3] and ($80 shr (Bit and 7)) <> 0 then
         begin
+          { the first one of a run }
           if Start = Clip.Right then
             Start := X;
         end
+        { the run ends here }
         else if Start < Clip.Right then
         begin
           BlitH(Start, Y, X - Start);
           Start := Clip.Right;
         end;
       end;
+      { one that goes up to the edge }
       if Start < Clip.Right then
         BlitH(Start, Y, Clip.Right - Start);
     end;
     Exit;
   end;
+  { bytes: each pixel is a run of its own }
   SetLength(Runs, Clip.Width + 1);
   SetLength(Alphas, Clip.Width);
   for Y := Clip.Top to Clip.Bottom - 1 do
@@ -338,11 +370,13 @@ begin
     for I := 0 to Clip.Width - 1 do
       Runs[I] := 1;
     Runs[Clip.Width] := 0;
+    { a copy, as the values may be changed }
     Move(Mask.Addr8(Clip.Left, Y)^, Alphas[0], Clip.Width);
     BlitAntiH(Clip.Left, Y, @Alphas[0], @Runs[0]);
   end;
 end;
 
+{ for blitters without a faster way }
 procedure TSkBlitter.BlitAntiH2(X, Y: LongInt; A0, A1: Byte);
 var
   Runs: array[0..2] of SmallInt;
@@ -356,6 +390,7 @@ begin
   BlitAntiH(X, Y, @Alpha[0], @Runs[0]);
 end;
 
+{ each as a row with one pixel }
 procedure TSkBlitter.BlitAntiV2(X, Y: LongInt; A0, A1: Byte);
 var
   Runs: array[0..1] of SmallInt;
@@ -398,6 +433,7 @@ begin
   FClip := Clip;
 end;
 
+{ only the part within the rectangle goes on }
 procedure TSkRectClipBlitter.BlitH(X, Y, Width: LongInt);
 var
   Right: LongInt;
@@ -416,9 +452,11 @@ var
 begin
   if (Y < FClip.Top) or (Y >= FClip.Bottom) or (X >= FClip.Right) then
     Exit;
+  { how far the runs go }
   Right := X + SkRunsWidth(Runs);
   if Right <= FClip.Left then
     Exit;
+  { what is left of the clip is cut off at a border between runs }
   if X < FClip.Left then
   begin
     D := FClip.Left - X;
@@ -427,6 +465,7 @@ begin
     Inc(Alpha, D);
     X := FClip.Left;
   end;
+  { a 0 ends the row at the right side }
   if Right > FClip.Right then
   begin
     Right := FClip.Right;
@@ -452,11 +491,13 @@ procedure TSkRectClipBlitter.BlitRect(X, Y, Width, Height: LongInt);
 var
   R: TSkIRect;
 begin
+  { what is left is a rectangle again }
   R := TSkIRect.MakeLTRB(X, Y, X + Width, Y + Height);
   if R.Intersect(FClip) then
     FBlitter.BlitRect(R.Left, R.Top, R.Width, R.Height);
 end;
 
+{ two more, for the columns at the sides }
 procedure TSkRectClipBlitter.BlitAntiRect(X, Y, Width, Height: LongInt; LeftAlpha, RightAlpha: Byte);
 var
   R: TSkIRect;
@@ -464,12 +505,14 @@ begin
   R := TSkIRect.MakeLTRB(X, Y, X + Width + 2, Y + Height);
   if not R.Intersect(FClip) then
     Exit;
+  { a side that is cut off leaves a full column there }
   if R.Left <> X then
     LeftAlpha := 255;
   if R.Right <> X + Width + 2 then
     RightAlpha := 255;
   if (LeftAlpha = 255) and (RightAlpha = 255) then
     FBlitter.BlitRect(R.Left, R.Top, R.Width, R.Height)
+  { only one of the two columns is left }
   else if R.Width = 1 then
   begin
     if R.Left = X then
@@ -485,6 +528,7 @@ procedure TSkRectClipBlitter.BlitMask(const Mask: TSkMask; const Clip: TSkIRect)
 var
   R: TSkIRect;
 begin
+  { the mask stays as it is, only its clip gets smaller }
   R := Clip;
   if R.Intersect(FClip) then
     FBlitter.BlitMask(Mask, R);

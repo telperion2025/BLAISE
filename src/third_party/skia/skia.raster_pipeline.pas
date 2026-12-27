@@ -243,6 +243,7 @@ end;
 function TSkPipelineArena.Alloc(Size: SizeInt): Pointer;
 begin
   Result := AllocMem(Size);
+  { more room each time, so that this is seldom needed }
   if FCount = Length(FBlocks) then SetLength(FBlocks, FCount * 2 + 8);
   FBlocks[FCount] := Result;
   Inc(FCount);
@@ -299,6 +300,7 @@ end;
 procedure TSkRasterPipeline.AppendMatrix(const M: TSkMatrix);
 var P: PSingle; I: LongInt;
 begin
+  { simple matrices have quicker steps }
   if M.IsIdentity then Exit;
   if M.IsTranslate then
   begin
@@ -333,6 +335,7 @@ end;
 procedure TSkRasterPipeline.AppendConstantColor(const Color: TSkColor4f);
 var C: PSkUniformColorContext;
 begin
+  { the two most common colours have a step of their own }
   if (Color.R = 0) and (Color.G = 0) and (Color.B = 0) and (Color.A = 1) then
     Append(TSkPipelineOp.BlackColor)
   else if (Color.R = 1) and (Color.G = 1) and (Color.B = 1) and (Color.A = 1) then
@@ -344,6 +347,7 @@ begin
     C.G := Color.G;
     C.B := Color.B;
     C.A := Color.A;
+    { the quick steps can only do colours from 0 to alpha }
     if (0 <= C.R) and (C.R <= C.A) and (0 <= C.G) and (C.G <= C.A) and (0 <= C.B) and (C.B <= C.A) then
     begin
       C.RGBA[0] := ToWord(C.R);
@@ -363,6 +367,7 @@ begin
   P[0] := R;
   P[1] := G;
   P[2] := B;
+  { only these fit into the quick steps }
   if (0 <= R) and (R <= 1) and (0 <= G) and (G <= 1) and (0 <= B) and (B <= 1) then
     Append(TSkPipelineOp.SetRGB, P)
   else Append(TSkPipelineOp.UnboundedSetRGB, P);
@@ -373,6 +378,7 @@ var C: ^TSkTransferFunction;
 begin
   C := Arena.Alloc(SizeOf(TSkTransferFunction));
   C^ := T;
+  { nothing but a power }
   if (T.A = 1) and (T.B = 0) and (T.C = 0) and (T.D = 0) and (T.E = 0) and (T.F = 0) then
     Append(TSkPipelineOp.Gamma, C)
   else Append(TSkPipelineOp.Parametric, C);
@@ -416,6 +422,7 @@ procedure TSkRasterPipeline.Compile(IsExact: Boolean);
 var I: LongInt;
 begin
   FCompiled := True;
+  { one step without a quick version makes all of them exact }
   FLow := not IsExact;
   for I := 0 to FCount - 1 do
     if not Assigned(SkLowStage(FStages[I].Op)) then FLow := False;
@@ -432,6 +439,7 @@ end;
 procedure TSkRasterPipeline.RunOn(var S: TSkHighState);
 var I: LongInt;
 begin
+  { the quick ones can't be used here }
   if not FCompiled or FLow then Compile(True);
   for I := 0 to FCount - 1 do FProgram[I].High(S, FProgram[I].Context);
 end;
@@ -447,6 +455,7 @@ procedure TSkRasterPipeline.Run(X, Y, Width, Height: LongInt);
   procedure RunHigh;
   var S: TSkHighState; Done, I: LongInt; Step: ^TProgramStep;
   begin
+    { one row after the other }
     S.Y := Y;
     while S.Y < Y + Height do
     begin
@@ -455,7 +464,9 @@ procedure TSkRasterPipeline.Run(X, Y, Width, Height: LongInt);
       begin
         S.X := X + Done;
         S.Count := Width - Done;
+        { the last ones of a row may be fewer }
         if S.Count > kSkPipelineWidth then S.Count := kSkPipelineWidth;
+        { every step works on these pixels before the next ones come }
         Step := @FProgram[0];
         for I := 1 to FCount do
         begin
@@ -471,6 +482,7 @@ procedure TSkRasterPipeline.Run(X, Y, Width, Height: LongInt);
   procedure RunLow;
   var S: TSkLowState; Done, I: LongInt; Step: ^TProgramStep;
   begin
+    { the same with the quick steps }
     S.Y := Y;
     while S.Y < Y + Height do
     begin
@@ -493,6 +505,7 @@ procedure TSkRasterPipeline.Run(X, Y, Width, Height: LongInt);
   end;
 
 begin
+  { no steps, nothing to do }
   if FCount = 0 then Exit;
   if not FCompiled then Compile;
   if FLow then RunLow else RunHigh;

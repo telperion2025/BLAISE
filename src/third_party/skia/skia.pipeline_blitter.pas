@@ -64,17 +64,20 @@ begin
   IsOpaque := Paint.Color.A = 1;
   if Paint.Shader = nil then
   begin
+    { one colour for all pixels }
     B.FColor.AppendConstantColor(Paint.Color.Premul);
     B.SetUp(Paint, IsOpaque, True);
     Exit;
   end;
   Rec.PaintColor := Paint.Color;
   Rec.DstBounds := DevBounds;
+  { a shader that can't be drawn }
   if not Paint.Shader.AppendStages(B.FColor, Rec, TSkMatrixRec.Create(CTM)) then
   begin
     B.Free;
     Exit(nil);
   end;
+  { the alpha of the paint makes the shader weaker }
   if not IsOpaque then
   begin
     Alpha := B.FArena.AllocSingles(1);
@@ -93,6 +96,7 @@ begin
   Memory := B.FArena.Alloc(SizeOf(TSkMemoryContext));
   Memory^ := Source;
   B.FColor.AppendLoad(kSkN32, Memory);
+  { and here it makes the pixels weaker }
   if Paint.Color.A <> 1 then
   begin
     Alpha := B.FArena.AllocSingles(1);
@@ -124,6 +128,7 @@ end;
 procedure TSkPipelineBlitter.SetUp(const Paint: TSkPaint; IsOpaque, IsConstant: Boolean);
 var P: TSkRasterPipeline; Color: ^TSkColor4f; Memory: PSkMemoryContext; Rate: PSingle;
 begin
+  { the steps keep the address, and what is there may change later }
   FDstMemory := FArena.Alloc(SizeOf(TSkMemoryContext));
   FMaskMemory := FArena.Alloc(SizeOf(TSkMemoryContext));
   FCoverage := FArena.AllocSingles(1);
@@ -147,16 +152,20 @@ begin
     FColor.Append(TSkPipelineOp.Dither, Rate);
   end;
   FBlendMode := Paint.BlendMode;
+  { with nothing shining through the colour is simply written }
   if IsOpaque and (FBlendMode = kSkBlendSrcOver) then FBlendMode := kSkBlendSrc;
+  { it is always the same number, so it is found once }
   if IsConstant and (FBlendMode = kSkBlendSrc) then
   begin
     FIsMemSet := True;
     P := TSkRasterPipeline.Create(FArena);
     P.Extend(FColor);
+    { one pixel is drawn into the number }
     FDstMemory.Pixels := @FMemSetColor;
     P.AppendStore(FDst.Format, FDstMemory);
     P.Run(0, 0, 1, 1);
   end;
+  { from here on the steps look at the picture itself }
   FDstMemory.Pixels := FDst.Pixels;
   FDstMemory.Stride := FDst.RowBytes;
   if FDst.Format <> kSkA8 then FDstMemory.Stride := FDst.RowBytes div 4;
@@ -169,6 +178,7 @@ end;
 
 procedure TSkPipelineBlitter.BlitRect(X, Y, Width, Height: LongInt);
 begin
+  { no steps are needed }
   if FIsMemSet then
   begin
     while Height > 0 do
@@ -180,6 +190,7 @@ begin
     end;
     Exit;
   end;
+  { put together when they are needed for the first time }
   if FRect.IsEmpty then
   begin
     FRect.Extend(FColor);
@@ -188,6 +199,7 @@ begin
       FRect.Append(TSkPipelineOp.SrcOverN32, FDstMemory)
     else
     begin
+      { for this mode it does not matter what was there }
       if FBlendMode <> kSkBlendSrc then
       begin
         FRect.AppendLoadDst(FDst.Format, FDstMemory);
@@ -204,6 +216,7 @@ procedure TSkPipelineBlitter.AddCoverage(var P: TSkRasterPipeline; Scale, Lerp: 
 begin
   P.Extend(FColor);
   P.Append(TSkPipelineOp.Clamp01);
+  { with these modes half covered is the same as half as strong }
   if SkBlendSupportsCoverageAsAlpha(FBlendMode) then
   begin
     P.Append(Scale, Context);
@@ -212,6 +225,7 @@ begin
   end
   else
   begin
+    { with others the result is mixed with what was there }
     P.AppendLoadDst(FDst.Format, FDstMemory);
     P.AppendBlendMode(FBlendMode);
     P.Append(Lerp, Context);
@@ -227,6 +241,7 @@ begin
   Count := Runs^;
   while Count > 0 do
   begin
+    { not covered, all of it, or in part }
     case Alpha^ of
       0: ;
       255: BlitRect(X, Y, Count, 1);
@@ -251,6 +266,7 @@ begin
   if FMask.IsEmpty then
     AddCoverage(FMask, TSkPipelineOp.ScaleU8, TSkPipelineOp.LerpU8, FMaskMemory);
   FMaskMemory.Stride := Mask.RowBytes;
+  { so that the pixel at X, Y finds its own byte }
   FMaskMemory.Pixels := Mask.Image - Mask.Bounds.Left - PtrInt(Mask.Bounds.Top) * Mask.RowBytes;
   FMask.Run(Clip.Left, Clip.Top, Clip.Width, Clip.Height);
 end;

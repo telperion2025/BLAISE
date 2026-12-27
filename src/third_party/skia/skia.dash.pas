@@ -48,6 +48,7 @@ implementation
 uses blink.math_functions;
 
 const
+  { more would take very long and look no different }
   kMaxDashCount: Single = 1000000;
 
 function Remainder(A, B: Single): Single; inline;
@@ -59,9 +60,11 @@ procedure OutsetForStroke(var R: TSkRect; const Rec: TSkStrokeRec);
 var
   Radius: Single;
 begin
+  { how far a line reaches beyond its points }
   Radius := Rec.Width * Single(0.5);
   if Radius = 0 then
     Radius := 1;
+  { pointed corners reach further }
   if Rec.Join = kSkMiterJoin then
     Radius := Radius * Rec.MiterLimit;
   R.Outset(Radius, Radius);
@@ -78,6 +81,7 @@ end;
 
 procedure AdjustZeroLength(var A, B: TSkPoint);
 begin
+  { just long enough to have a direction }
   B.X := B.X + SkMax(1.001, B.X) * kSkScalarNearlyZero;
 end;
 
@@ -88,6 +92,7 @@ var
   Vertical, Swapped: Boolean;
   Least, Most, Near, Far: Single;
 begin
+  { anything that is not along an axis stays whole }
   Along := B - A;
   if (Along.X <> 0) and (Along.Y <> 0) then
     Exit(False);
@@ -106,11 +111,14 @@ begin
     Near := Bounds.Left;
     Far := Bounds.Right;
   end;
+  { in rising order, and turned back at the end }
   Swapped := Most < Least;
   if Swapped then
     SwapSingles(Least, Most);
+  { nothing of it can be seen }
   if (Most < Near) or (Least > Far) then
     Exit(False);
+  { cutting whole rounds leaves the dashes in the same places }
   if Least < Near then
   begin
     Least := Near - Remainder(Near - Least, IntervalLength);
@@ -135,6 +143,7 @@ begin
     A.X := Least;
     B.X := Most;
   end;
+  { a line without length would not be drawn at all }
   if Least = Most then
     AdjustZeroLength(A, B);
   Result := True;
@@ -146,6 +155,7 @@ var
   Sum, Gap: Single;
 begin
   FIntervals := nil;
+  { always a dash and a gap }
   if (Length(Intervals) < 2) or Odd(Length(Intervals)) then
     Exit(False);
   Sum := 0;
@@ -155,11 +165,13 @@ begin
       Exit(False);
     Sum := Sum + Intervals[I];
   end;
+  { all lengths 0 make no dashes }
   if not (Sum > 0) or not SkIsFinite(Phase, Sum) then
     Exit(False);
   SetLength(FIntervals, Length(Intervals));
   Move(Intervals[0], FIntervals[0], Length(Intervals) * SizeOf(Single));
   FIntervalLength := Sum;
+  { a start before the first dash is one from the end of a round }
   if Phase < 0 then
   begin
     Phase := -Phase;
@@ -171,6 +183,7 @@ begin
   end
   else if Phase >= Sum then
     Phase := Remainder(Phase, Sum);
+  { how much of which dash or gap comes first }
   FPhase := Phase;
   { rounding may leave more than there is: then it is the first }
   FInitialIndex := 0;
@@ -213,8 +226,10 @@ var
     A := P0;
     B := P1;
     Along := P1 - P0;
+    { how far the dashes are at this side, from all sides before }
     if ClipLine(A, B, Bounds, FIntervalLength, Fmod(Sum, FIntervalLength)) then
     begin
+      { only a new contour if there is a gap }
       if not Dst.LastPoint(Last) or (Last <> A) then
         Dst.MoveTo(A);
       Dst.LineTo(B);
@@ -224,6 +239,7 @@ var
 
 begin
   Result := False;
+  { without a clip only a line that has no length needs something }
   if Cull = nil then
   begin
     if not Src.IsLine(A, B) or (A <> B) then
@@ -233,6 +249,7 @@ begin
     Dst.LineTo(B);
     Exit(True);
   end;
+  { thick lines are seen even if their middle is not }
   Bounds := Cull^;
   OutsetForStroke(Bounds, Rec);
   if Src.IsLine(A, B) then
@@ -243,9 +260,11 @@ begin
     Dst.LineTo(B);
     Exit(True);
   end;
+  { of all other shapes only rectangles are cut }
   if not Src.IsRect(Unused) then
     Exit;
   Iter := Src.Iter;
+  { the first verb only moves to the corner }
   Iter.Next;
   Sum := 0;
   while Iter.Next and (Iter.Verb = kSkLine) do
@@ -266,6 +285,7 @@ var
   Corner, V: TSkPoint;
 begin
   Measure.Init(Src, False, ResScale);
+  { in which dash or gap the way around ends }
   EndPhase := Remainder(Measure.Length + FPhase, FIntervalLength);
   Index := 0;
   while EndPhase > FIntervals[Index] do
@@ -278,15 +298,18 @@ begin
       Break;
     end;
   end;
+  { it ends in a gap }
   if Odd(Index) = (EndPhase > 0) then
     Exit;
   Corner := Src.Points[0];
   Last := High(Src.Points);
+  { the nearest points that are not the corner itself }
   while Corner = Src.Points[Last] do
     Dec(Last);
   Next := 1;
   while Corner = Src.Points[Next] do
     Inc(Next);
+  { a tiny piece on either side is enough to draw the corner }
   V := (Corner - Src.Points[Last]) * kSkScalarNearlyZero;
   Dst.MoveTo(Corner - V);
   Dst.LineTo(Corner);
@@ -313,10 +336,12 @@ var
     P: array[0..3] of TSkPoint;
     P0, P1: TSkPoint;
   begin
+    { the last one ends with the line }
     if D1 > LineLength then
       D1 := LineLength;
     P0 := A + Tangent * D0;
     P1 := A + Tangent * D1;
+    { a rectangle with four corners, two on each side }
     P[0] := P0 + Normal;
     P[1] := P1 + Normal;
     P[2] := P1 - Normal;
@@ -328,11 +353,13 @@ begin
   Dst.Reset;
   if Src.Points = nil then
     Exit(True);
+  { what is filled has no line to cut }
   if Rec.IsFill or Rec.StrokeAndFill then
     Exit(False);
   Count := Length(FIntervals);
   DashCount := 0;
   Path := Src;
+  { a long line is cut to what is seen before it gets dashes }
   if CullPath(Src, Rec, Cull, Culled) then
   begin
     if Src.IsRect(Unused) and Src.IsLastContourClosed and not Odd(FInitialIndex) then
@@ -341,6 +368,7 @@ begin
   end;
   Special := False;
   Measure.Init(Path, False, Rec.ResScale);
+  { dashes of a straight line are simple rectangles }
   if not Rec.IsHairline and (Rec.Cap = kSkButtCap) and Path.IsLine(A, B) then
   begin
     LineLength := SkDistance(A, B);
@@ -351,17 +379,21 @@ begin
       if Tangent.IsFinite and
         not SkIsNaN(LineLength * Single(Count shr 1) / FIntervalLength) then
       begin
+        { half as wide as the line, across it }
         Normal := Tangent.RotatedCCW * Single(Rec.Width * Single(0.5));
         Rec.SetFill;
         Special := True;
       end;
     end;
   end;
+  { each contour begins with the dashes from the start }
   repeat
+    { in a closed one the first dash is put on at the end }
     SkipFirst := Measure.IsClosed;
     Added := False;
     Index := FInitialIndex;
     DashCount := DashCount + Measure.Length * Single(Count shr 1) / FIntervalLength;
+    { so many that it would take too long }
     if DashCount > kMaxDashCount then
     begin
       Dst.Reset;
@@ -372,9 +404,11 @@ begin
     while Distance < Measure.Length do
     begin
       Added := False;
+      { only the even ones are dashes, the odd ones are gaps }
       if not Odd(Index) and not SkipFirst then
       begin
         Added := True;
+        { a rectangle or a piece of the path }
         if Special then
           AddOutline(Distance, Distance + DashLength)
         else
@@ -409,6 +443,7 @@ var
   var
     Least, Most: Single;
   begin
+    { the same as ClipLine, but one that is missed counts as not done }
     Least := SkMin(From, Till);
     Most := SkMax(From, Till);
     Done := not ((Most <= Near) or (Least >= Far));
@@ -434,6 +469,7 @@ var
   var
     HalfWidth, HalfHeight: Single;
   begin
+    { as long as Size and as thick as the line }
     if Horizontal then
     begin
       HalfWidth := Size * Single(0.5);
@@ -453,16 +489,19 @@ begin
   Dst := Default(TSkDashPoints);
   if Rec.Width <= 0 then
     Exit;
+  { only for one dash and one gap of the same whole length }
   if (Length(FIntervals) <> 2) or not SkNearlyEqual(FIntervals[0], FIntervals[1]) or
     (FIntervals[0] <> SkFloor(FIntervals[0])) or (FIntervals[1] <> SkFloor(FIntervals[1])) then
     Exit;
   if not Src.IsLine(A, B) or (Rec.Cap <> kSkButtCap) or not M.RectStaysRect then
     Exit;
+  { along one axis, and not both or none }
   Horizontal := A.X <> B.X;
   if Horizontal = (A.Y <> B.Y) then
     Exit;
   Bounds := Cull;
   OutsetForStroke(Bounds, Rec);
+  { the clip is known in pixels, and the line is not }
   if not M.Invert(Inverse) then
     Exit;
   Bounds := Inverse.MapRect(Bounds);
@@ -483,14 +522,17 @@ begin
     Dst.Size.SetXY(Dash * Single(0.5), Rec.Width * Single(0.5))
   else
     Dst.Size.SetXY(Rec.Width * Single(0.5), Dash * Single(0.5));
+  { first how many there are, to know the size of the array }
   FirstLength := SkMin(LineLength, FInitialLength);
   Count := 0;
   Left := LineLength;
   if (FirstLength > 0) or (FInitialIndex = 0) then
+    { it starts within a dash }
     if FInitialIndex = 0 then
     begin
       if FirstLength > 0 then
       begin
+        { a whole one counts like all others }
         if FirstLength >= Dash then
           Inc(Count);
         Left := Left - FirstLength;
@@ -498,6 +540,7 @@ begin
       Left := SkMax(Left - FIntervals[1], 0);
     end
     else
+      { or within a gap }
       Left := Left - FirstLength;
   Rounds := Left / FIntervalLength;
   if not SkIsFinite(Rounds) or (Rounds > kMaxDashCount) then
@@ -505,12 +548,14 @@ begin
   Middle := SkFloorToInt(Rounds);
   Left := Left - Single(Middle) * FIntervalLength;
   PartialLast := False;
+  { a rest shorter than a dash is drawn by itself }
   if Left > 0 then
     if Left < Dash then
       PartialLast := True
     else
       Inc(Middle);
   SetLength(Dst.Points, Count + Middle);
+  { the same again, but now the places are written down }
   Distance := 0;
   Index := 0;
   if (FirstLength > 0) or (FInitialIndex = 0) then
@@ -518,6 +563,7 @@ begin
     begin
       if FirstLength > 0 then
       begin
+        { a dash is given by its middle }
         P := A + Tangent * Single(FirstLength * Single(0.5));
         if FirstLength < Dash then
           Dst.First := ShortDash(P, FirstLength)
@@ -534,6 +580,7 @@ begin
       Distance := Distance + FirstLength;
   if Middle <> 0 then
   begin
+    { from the start of a dash to its middle and later back }
     Distance := Distance + Dash * Single(0.5);
     for I := 1 to Middle do
     begin

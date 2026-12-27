@@ -98,6 +98,7 @@ end;
 class operator TSkSampling.Equal(const X, Y: TSkSampling): Boolean;
 begin
   Result := (X.Filter = Y.Filter) and (X.Mipmap = Y.Mipmap) and (X.IsCubic = Y.IsCubic) and
+    { B and C only count where they are used }
     (not X.IsCubic or (X.B = Y.B) and (X.C = Y.C));
 end;
 
@@ -122,6 +123,7 @@ var
 
   function TakenOf(Size: LongInt): LongInt;
   begin
+    { one pixel, two, or three where it is odd }
     if Size = 1 then
       Result := 1
     else
@@ -136,12 +138,14 @@ begin
   for Y := 0 to Dst.Height - 1 do
   begin
     for J := 0 to Rows - 1 do
+      { two rows of the large one for each row of the small one }
       Lines[J] := Src.Addr32(0, Y * 2 + J);
     Row := Dst.Addr32(0, Y);
     for X := 0 to Dst.Width - 1 do
     begin
       RB := 0;
       AG := 0;
+      { the pixels that make up this one }
       for J := 0 to Rows - 1 do
         for I := 0 to Columns - 1 do
         begin
@@ -150,6 +154,7 @@ begin
           Inc(AG, (Lines[J][I] shr 8 and kMask) * Weight);
         end;
       Row[X] := (RB shr Shift) and kMask or ((AG shr Shift) and kMask) shl 8;
+      { two further for the next one }
       for J := 0 to Rows - 1 do
         Inc(Lines[J], 2);
     end;
@@ -161,14 +166,18 @@ var
   Width, Height, Count, I: LongInt;
   Src: TSkPixmap;
 begin
+  { only made once, even if there are none }
   FHasLevels := True;
   Width := FBitmap.Pixmap.Width;
   Height := FBitmap.Pixmap.Height;
+  { a picture that can't get smaller }
   if (Width < 1) or (Height < 1) or ((Width = 1) and (Height = 1)) then
     Exit;
+  { down to one pixel }
   Count := BsrDWord(SkMax(Width, Height));
   SetLength(FLevels, Count);
   Src := FBitmap.Pixmap;
+  { each from the one before, which is quicker than from the first }
   for I := 0 to Count - 1 do
   begin
     Width := SkMax(1, Width shr 1);
@@ -192,6 +201,7 @@ end;
 
 function TSkImage.GetLevel(Index: LongInt; out Level: TSkPixmap): Boolean;
 begin
+  { made when somebody asks for the first time }
   if not FHasLevels then
     MakeLevels;
   Result := (Index >= 0) and (Index < Length(FLevels));
@@ -212,9 +222,12 @@ function SkMipmapLevel(ScaleX, ScaleY: Single): Single;
 var
   Scale: Single;
 begin
+  { the mean of both directions }
   Scale := Sqrt(Single(ScaleX * ScaleY));
+  { not smaller, so the picture itself is best }
   if (Scale >= 1) or (Scale <= 0) or not SkIsFinite(Scale) then
     Exit(-1);
+  { each version is half as large, and half a step sharper looks better }
   Result := -Log2F(Scale) - Single(0.5);
   if Result < 0 then
     Result := 0;
@@ -230,6 +243,7 @@ var
 
   function ScaleTo(const P: TSkPixmap): TSkMatrix;
   begin
+    { how much smaller the version is }
     Result := TSkMatrix.Scale(Single(P.Width) / Base.Width, Single(P.Height) / Base.Height);
   end;
 
@@ -239,17 +253,20 @@ begin
   LowerWeight := 0;
   Level := 0;
   if Mode <> kSkMipmapNone then
+    { without a scale none can be chosen }
     if not Inverse.DecomposeScale(ScaleX, ScaleY, Rest) then
       Mode := kSkMipmapNone
     else
     begin
       Level := SkMipmapLevel(1 / ScaleX, 1 / ScaleY);
+      { the picture is not drawn smaller }
       if Level <= 0 then
       begin
         Mode := kSkMipmapNone;
         Level := 0;
       end;
     end;
+  { the nearest one, or the larger of two }
   if Mode = kSkMipmapNearest then
     Number := SkRoundToInt(Level)
   else
@@ -260,6 +277,7 @@ begin
     Upper := Base;
     Mode := kSkMipmapNone;
   end;
+  { the smaller one as well, to mix them }
   if (Mode = kSkMipmapLinear) and (Level > Number) and Image.GetLevel(Number, Lower) then
   begin
     LowerWeight := Level - Number;

@@ -56,6 +56,7 @@ function PinUnsorted(Value, Limit0, Limit1: Double): Double;
 var
   Keep: Double;
 begin
+  { the limits in rising order }
   if Limit1 < Limit0 then
   begin
     Keep := Limit0;
@@ -75,12 +76,14 @@ function SectWithHorizontal(P: PSkPoint; Y: Single): Single;
 var
   X0, Y0, X1, Y1: Double;
 begin
+  { too flat for a division }
   if SkNearlyZero(P[1].Y - P[0].Y) then
     Exit(SkMidpoint(P[0].X, P[1].X));
   X0 := P[0].X;
   Y0 := P[0].Y;
   X1 := P[1].X;
   Y1 := P[1].Y;
+  { the double could be a tiny bit beyond the line }
   Result := PinUnsorted(X0 + (Double(Y) - Y0) * (X1 - X0) / (Y1 - Y0), X0, X1);
 end;
 
@@ -106,6 +109,7 @@ function SkIntersectLine(Src: PSkPoint; const Clip: TSkRect; Dst: PSkPoint): Boo
 
   function NestedLess(A, B, Dimension: Single): Boolean;
   begin
+    { one without size may lie on the side }
     Result := (A <= B) and ((A < B) or (Dimension > 0));
   end;
 
@@ -116,7 +120,9 @@ var
 begin
   S[0] := Src[0];
   S[1] := Src[1];
+  { the box around the line }
   B.SetLTRB(SkMin(S[0].X, S[1].X), SkMin(S[0].Y, S[1].Y), SkMax(S[0].X, S[1].X), SkMax(S[0].Y, S[1].Y));
+  { all of it is within }
   if (Clip.Left <= B.Left) and (Clip.Top <= B.Top) and (Clip.Right >= B.Right) and
     (Clip.Bottom >= B.Bottom) then
   begin
@@ -128,18 +134,23 @@ begin
   if NestedLess(B.Right, Clip.Left, B.Width) or NestedLess(Clip.Right, B.Left, B.Width) or
     NestedLess(B.Bottom, Clip.Top, B.Height) or NestedLess(Clip.Bottom, B.Top, B.Height) then
     Exit(False);
+  { which of the two is the upper one }
   I0 := Ord(not (S[0].Y < S[1].Y));
   I1 := 1 - I0;
   T := S;
+  { cut at top and bottom }
   if T[I0].Y < Clip.Top then
     T[I0].SetXY(SectWithHorizontal(@S[0], Clip.Top), Clip.Top);
   if T[I1].Y > Clip.Bottom then
     T[I1].SetXY(SectWithHorizontal(@S[0], Clip.Bottom), Clip.Bottom);
+  { which of the two is the left one }
   I0 := Ord(not (T[0].X < T[1].X));
   I1 := 1 - I0;
+  { what is left may be beside the rectangle }
   if ((T[I1].X <= Clip.Left) or (T[I0].X >= Clip.Right)) and
     ((T[0].X <> T[1].X) or (T[0].X < Clip.Left) or (T[0].X > Clip.Right)) then
     Exit(False);
+  { cut at the sides }
   if T[I0].X < Clip.Left then
     T[I0].SetXY(Clip.Left, SectWithVertical(@T[0], Clip.Left));
   if T[I1].X > Clip.Right then
@@ -158,10 +169,12 @@ var
 begin
   I0 := Ord(not (P[0].Y < P[1].Y));
   I1 := 1 - I0;
+  { all of it is above or below }
   if (P[I1].Y <= Clip.Top) or (P[I0].Y >= Clip.Bottom) then
     Exit(0);
   T[0] := P[0];
   T[1] := P[1];
+  { cut at top and bottom first }
   if P[I0].Y < Clip.Top then
     T[I0].SetXY(SectWithHorizontal(P, Clip.Top), Clip.Top);
   if T[I1].Y > Clip.Bottom then
@@ -169,12 +182,14 @@ begin
   Reverse := not (P[0].X < P[1].X);
   I0 := Ord(Reverse);
   I1 := 1 - I0;
+  { all of it is to the left: upright along the side }
   if T[I1].X <= Clip.Left then
   begin
     Lines[0].SetXY(Clip.Left, T[0].Y);
     Lines[1].SetXY(Clip.Left, T[1].Y);
     Exit(1);
   end;
+  { all of it is to the right }
   if T[I0].X >= Clip.Right then
   begin
     if CanCullToTheRight then
@@ -183,6 +198,7 @@ begin
     Lines[1].SetXY(Clip.Right, T[1].Y);
     Exit(1);
   end;
+  { up to three lines: at the left side, within, and at the right side }
   N := 0;
   if T[I0].X < Clip.Left then
   begin
@@ -201,6 +217,7 @@ begin
   end
   else
     R[N] := T[I1];
+  { in the direction that the line had }
   for I := 0 to N do
     if Reverse then
       Lines[N - I] := R[I]
@@ -239,6 +256,7 @@ var
 begin
   Result := Src[0].Y > Src[Count - 1].Y;
   for I := 0 to Count - 1 do
+    { from the bottom to the top, so that it goes down }
     if Result then
       Dst[I] := Src[Count - I - 1]
     else
@@ -249,6 +267,7 @@ function ChopMonoQuadAt(C0, C1, C2, Target: Single; out T: Single): Boolean;
 var
   Roots: array[0..1] of Single;
 begin
+  { where on the curve this one coordinate is Target }
   Result := SkFindUnitQuadRoots(C0 - C1 - C1 + C2, 2 * (C1 - C0), C0 - Target, @Roots[0]) > 0;
   T := Roots[0];
 end;
@@ -261,18 +280,22 @@ var
 begin
   if P[0].Y < Clip.Top then
   begin
+    { only the part below the top is kept }
     if ChopMonoQuadAt(P[0].Y, P[1].Y, P[2].Y, Clip.Top, T) then
     begin
       SkChopQuadAt(P, @H[0], T);
+      { exactly on the edge, whatever rounding made of it }
       H[2].Y := Clip.Top;
       ClampGE(H[3].Y, Clip.Top);
       P[0] := H[2];
       P[1] := H[3];
     end
     else
+      { it could not be cut, so its points are moved to the edge }
       for I := 0 to 2 do
         ClampGE(P[I].Y, Clip.Top);
   end;
+  { only the part above the bottom is kept }
   if P[2].Y > Clip.Bottom then
   begin
     if ChopMonoQuadAt(P[0].Y, P[1].Y, P[2].Y, Clip.Bottom, T) then
@@ -318,6 +341,7 @@ procedure TSkEdgeClipper.AppendCurve(Verb: TSkPathVerb; P: PSkPoint; Reverse: Bo
 var
   I, Last: LongInt;
 begin
+  { the points of a curve one after the other, or from the end }
   FVerbs[FVerbCount] := Verb;
   Inc(FVerbCount);
   Last := kSkPointsOfVerb[Verb];
@@ -336,30 +360,36 @@ var
   Reverse: Boolean;
   T: Single;
 begin
+  { always downwards here, and turned back when it is written }
   Reverse := SortIncreasingY(@P[0], Src, 3);
   if (P[2].Y <= Clip.Top) or (P[0].Y >= Clip.Bottom) then
     Exit;
   ChopQuadInY(@P[0], Clip);
+  { and from the left to the right }
   if P[0].X > P[2].X then
   begin
     SwapPoints(P[0], P[2]);
     Reverse := not Reverse;
   end;
+  { all of it is to the left: upright along the side }
   if P[2].X <= Clip.Left then
   begin
     AppendVLine(Clip.Left, P[0].Y, P[2].Y, Reverse);
     Exit;
   end;
+  { all of it is to the right }
   if P[0].X >= Clip.Right then
   begin
     if not CanCullToTheRight then
       AppendVLine(Clip.Right, P[0].Y, P[2].Y, Reverse);
     Exit;
   end;
+  { the part to the left becomes upright, the rest goes on }
   if P[0].X < Clip.Left then
   begin
     if not ChopMonoQuadAt(P[0].X, P[1].X, P[2].X, Clip.Left, T) then
     begin
+      { it could not be cut there }
       AppendVLine(Clip.Left, P[0].Y, P[2].Y, Reverse);
       Exit;
     end;
@@ -370,6 +400,7 @@ begin
     P[0] := H[2];
     P[1] := H[3];
   end;
+  { the part to the right becomes upright, and the one before it stays a curve }
   if P[2].X > Clip.Right then
   begin
     if ChopMonoQuadAt(P[0].X, P[1].X, P[2].X, Clip.Right, T) then
@@ -381,6 +412,7 @@ begin
       AppendVLine(Clip.Right, H[2].Y, H[4].Y, Reverse);
       Exit;
     end;
+    { it could not be cut there }
     ClampLE(P[1].X, Clip.Right);
     ClampLE(P[2].X, Clip.Right);
   end;
@@ -393,14 +425,17 @@ var
   T, LastT, Step, A, B, D, E, Closest, Loc, Distance: Single;
 begin
   T := 0.5;
+  { half of the way, then a quarter and so on }
   Step := 0.25;
   Result := T;
   D := C[0];
   A := C[6] + 3 * (C[2] - C[4]) - D;
   B := 3 * (C[4] - C[2] - C[2] + D);
   E := 3 * (C[2] - D);
+  { looked for where the curve is 0 now }
   Value := Value - D;
   Closest := kSkScalarMax;
+  { until it is near enough or the steps are too small to matter }
   repeat
     Loc := ((A * T + B) * T + E) * T;
     Distance := Abs(Loc - Value);
@@ -410,6 +445,7 @@ begin
       Result := T;
     end;
     LastT := T;
+    { the curve only goes up, so this says on which side to look }
     if Loc < Value then
       T := T + Step
     else
@@ -420,6 +456,7 @@ end;
 
 procedure ChopMonoCubicAtY(Src: PSkPoint; Y: Single; Dst: PSkPoint);
 begin
+  { the exact way first }
   if not SkChopMonoCubicAtY(Src, Y, Dst) then
     SkChopCubicAt(Src, Dst, MonoCubicClosestT(@Src^.Y, Y));
 end;
@@ -454,6 +491,7 @@ begin
   end;
   if P[3].Y > Clip.Bottom then
   begin
+    { the part above the bottom is kept }
     ChopMonoCubicAtY(P, Clip.Bottom, @H[0]);
     H[3].Y := Clip.Bottom;
     ClampLE(H[2].Y, Clip.Bottom);
@@ -472,6 +510,7 @@ begin
   Reverse := SortIncreasingY(@P[0], Src, 4);
   if (P[3].Y <= Clip.Top) or (P[0].Y >= Clip.Bottom) then
     Exit;
+  { the same as for the other curve, but with four points }
   ChopCubicInY(@P[0], Clip);
   if P[0].X > P[3].X then
   begin
@@ -535,6 +574,7 @@ var
   X, Y: LongInt;
 begin
   Start;
+  { cut where it turns, in both directions, so that each piece only goes one way }
   Bounds := TSkRect.BoundsOrEmpty(P, 3);
   if not ((Bounds.Top >= Clip.Bottom) or (Bounds.Bottom <= Clip.Top)) then
     for Y := 0 to SkChopQuadAtYExtrema(P, @MonoY[0]) do
@@ -574,6 +614,7 @@ begin
   Result := FNextVerb < FVerbCount;
   if not Result then
     Exit;
+  { pieces are handed out in the order in which they were made }
   Verb := FVerbs[FNextVerb];
   Inc(FNextVerb);
   for I := 0 to kSkPointsOfVerb[Verb] do
@@ -599,6 +640,7 @@ begin
       kSkQuad:
         if Clipper.ClipQuad(Iter.Points, Clip) then
           Consume(Clipper, Iter.IsNewContour);
+      { parts of circles become simpler curves first }
       kSkConic:
         begin
           Quads.ComputeQuads(Iter.Points, Iter.Weight, 0.25);

@@ -49,6 +49,7 @@ procedure TSkSpriteBlitter.BlitRect(X, Y, Width, Height: LongInt);
 var
   Row: LongInt;
 begin
+  { row by row, copied or mixed with what is there }
   for Row := Y to Y + Height - 1 do
     if @FRow = nil then
       Move(FSource.Addr32(X - FLeft, Row - FTop)^, FDst.Addr32(X, Row)^, Width * 4)
@@ -65,8 +66,10 @@ var
   Memory: TSkMemoryContext;
 begin
   Alpha := Paint.Alpha;
+  { opaque pixels of the same kind can just be copied }
   IsCopy := (Dst.Format = Source.Format) and (Alpha = 255) and
     ((Paint.BlendMode = kSkBlendSrc) or ((Paint.BlendMode = kSkBlendSrcOver) and Source.IsOpaque));
+  { for the most common kind of pixel there is a quick way to mix them }
   if IsCopy or ((Dst.Format = kSkN32) and (Source.Format = kSkN32) and
     (Paint.BlendMode = kSkBlendSrcOver)) then
   begin
@@ -76,10 +79,12 @@ begin
     B.FLeft := Left;
     B.FTop := Top;
     B.FAlpha := Alpha;
+    { without it, rows are copied }
     if not IsCopy then
       B.FRow := SkBlitRowFor(not Source.IsOpaque, Alpha <> 255);
     Exit(B);
   end;
+  { where the pixel at 0, 0 of the surface would be in the source }
   Memory.Pixels := PByte(Source.Pixels - PtrInt(Top) * Source.RowBytes - PtrInt(Left) * 4);
   Memory.Stride := Source.RowBytes div 4;
   Result := SkCreatePipelineBlitter(Dst, Paint, Memory, Source.IsOpaque);

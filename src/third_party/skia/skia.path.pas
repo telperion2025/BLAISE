@@ -278,6 +278,7 @@ begin
   FVerb := AVerbs;
   FVerbsEnd := AVerbs + VerbCount;
   FConic := AConics;
+  { a move at the end draws nothing }
   if (VerbCount > 0) and (FVerbsEnd[-1] = kSkMove) then
     Dec(FVerbsEnd);
 end;
@@ -292,6 +293,7 @@ begin
   case Verb of
     kSkMove:
       begin
+        { kept for the close that may follow }
         FClosing[1] := FPoints^;
         Points := FPoints;
         Inc(FPoints);
@@ -299,6 +301,7 @@ begin
       end;
     kSkClose:
       begin
+        { from the last point back to the first }
         FClosing[0] := FPoints[-1];
         Points := @FClosing[0];
         Exit(True);
@@ -309,6 +312,7 @@ begin
         Inc(FConic);
       end;
   end;
+  { the last point before it is the first one here }
   Points := FPoints - 1;
   Inc(FPoints, kSkPointsOfVerb[Verb]);
   Result := True;
@@ -348,6 +352,7 @@ begin
     case V of
       kSkMove:
         begin
+          { the contour before was left open }
           Result := FNeedsClose;
           if Result then
             CloseLine;
@@ -362,6 +367,7 @@ begin
           Exit(CloseLine);
     else
       FNeedsClose := True;
+      { begins with the last point before it }
       Points := FPoint - 1;
       Inc(FPoint, kSkPointsOfVerb[V]);
       if V = kSkConic then
@@ -375,6 +381,7 @@ begin
       Exit(True);
     end;
   end;
+  { the last contour may be open as well }
   Result := FNeedsClose and CloseLine;
 end;
 
@@ -396,6 +403,7 @@ end;
 { which way a line along an axis goes, 0 to 3; the opposite one differs by 2 }
 function MakeDirection(const D: TSkVector): LongInt;
 begin
+  { along x or along y }
   Result := Ord(D.X <> 0);
   if (D.X > 0) or (D.Y > 0) then
     Result := Result or 2;
@@ -420,11 +428,13 @@ begin
   V1 := P[2] - P[1];
   V2 := P[3] - P[2];
   V3 := P[0] - P[3];
+  { each side along an axis, and at a right angle to the next }
   if ((V0.X = 0) = (V0.Y = 0)) or not (Orthogonal(V0, V1) and Orthogonal(V1, V2) and
     Orthogonal(V2, V3)) then
     Exit(False);
   C.Rect := TSkRect.MakeLTRB(P[0].X, P[0].Y, P[2].X, P[2].Y).MakeSorted;
   C.Closed := True;
+  { which way the first corner turns }
   if SkCrossProduct(V0, V1) > 0 then
     C.Direction := kSkPathCW
   else
@@ -447,8 +457,10 @@ var
   Verb: TSkPathVerb;
 begin
   Result := False;
+  { a rectangle has only lines }
   if (SegmentMask <> kSkLineMask) or (PointCount < 4) or (VerbCount < 4) then
     Exit;
+  { the most common case }
   if IsTrivialRect(PointsStart, PointCount, Verbs, VerbCount, C) then
     Exit(True);
   CurrVerb := 0;
@@ -460,12 +472,14 @@ begin
   LineStart.SetXY(0, 0);
   FirstCorner.SetXY(0, 0);
   ThirdCorner.SetXY(0, 0);
+  { no direction yet }
   FillChar(Directions, SizeOf(Directions), $FF);
   ClosedOrMoved := False;
   AutoClose := False;
   InsertClose := False;
   while (CurrVerb < VerbCount) and not (AllowPartial and AutoClose) do
   begin
+    { a contour that was left open is closed first }
     if InsertClose then
       Verb := kSkClose
     else
@@ -475,6 +489,7 @@ begin
         begin
           if Verb = kSkClose then
           begin
+            { the next contour would start here }
             SavePoints := P;
             AutoClose := True;
             InsertClose := False;
@@ -487,12 +502,15 @@ begin
             Inc(P);
           end;
           D := LineEnd - LineStart;
+          { the line has to go along an axis }
           if (D.X <> 0) and (D.Y <> 0) or not D.IsFinite then
             Exit;
           Inc(CurrVerb);
+          { a line without a length changes nothing }
           if LineStart = LineEnd then
             Continue;
           NextDirection := MakeDirection(D);
+          { the first side }
           if Corners = 0 then
           begin
             Directions[0] := NextDirection;
@@ -501,8 +519,10 @@ begin
             LineStart := LineEnd;
             Continue;
           end;
+          { there is more after the end }
           if ClosedOrMoved then
             Exit;
+          { the contour began in the middle of a side }
           if AutoClose and (NextDirection = Directions[0]) then
             Continue;
           ClosedOrMoved := AutoClose;
@@ -520,6 +540,7 @@ begin
             2: FirstCorner := LineStart;
             3:
               begin
+                { opposite sides have to go opposite ways }
                 if (Directions[0] xor Directions[2]) <> 2 then
                   Exit;
                 ThirdCorner := LineEnd;
@@ -545,6 +566,7 @@ begin
             FirstPoint := P
           else
           begin
+            { the side that would close it }
             D := FirstPoint^ - LastPoint^;
             if (D.X <> 0) and (D.Y <> 0) then
               Exit;
@@ -558,8 +580,10 @@ begin
       Exit;
     end;
   end;
+  { only three when the last side is missing }
   if (Corners < 3) or (Corners > 4) then
     Exit;
+  { the last side has to go along an axis too }
   D := FirstPoint^ - LastPoint^;
   if (D.X <> 0) and (D.Y <> 0) then
     Exit;
@@ -587,6 +611,7 @@ begin
       Raw.Verbs + A.VerbsConsumed, Raw.VerbCount - A.VerbsConsumed, Raw.SegmentMask, False, B);
   if not Result then
     Exit;
+  { either of them may be the outer one }
   if A.Rect.Contains(B.Rect) then
   begin
     Outer := A.Rect;
@@ -617,10 +642,13 @@ begin
   Index := 0;
   for I := 0 to High(Verbs) do
   begin
+    { each curve is a corner }
     if Verbs[I] = kSkConic then
     begin
+      { the two arms of the corner }
       D1 := P[Index] - P[Index - 1];
       D2 := P[Index + 1] - P[Index];
+      { which of the four it is }
       if P[Index].X = Bounds.Left then
       begin
         if P[Index].Y = Bounds.Top then
@@ -632,6 +660,7 @@ begin
         Corner := kSkUpperRight
       else
         Corner := kSkLowerRight;
+      { the first arm goes along x or along y }
       if D1.X <> 0 then
         Radii[Corner].SetXY(Abs(D1.X), Abs(D2.Y))
       else if D1.Y = 0 then
@@ -679,8 +708,10 @@ end;
 
 function TConvexicator.AddPoint(const P: TSkPoint): Boolean;
 begin
+  { nothing new }
   if LastPoint = P then
     Exit(True);
+  { the first direction of all }
   if (FirstPoint = LastPoint) and (Expected = kInvalidChange) and LastVector.IsZero then
   begin
     LastVector := P - LastPoint;
@@ -697,9 +728,11 @@ var
   Change: TDirectionChange;
   Cross: Single;
 begin
+  { which way it turns }
   Cross := SkCrossProduct(LastVector, V);
   if not SkIsFinite(Cross) then
     Exit(False);
+  { straight on, or straight back }
   if Cross = 0 then
   begin
     if LastVector.Dot(V) < 0 then
@@ -714,6 +747,7 @@ begin
     Change := kRightChange
   else
     Change := kLeftChange;
+  { the first turn says which way all others have to go }
   if Expected = kInvalidChange then
   begin
     Expected := Change;
@@ -724,6 +758,7 @@ begin
   end
   else if Change <> Expected then
   begin
+    { it turns the other way, so there is a dent }
     FirstDirection := kSkFirstUnknown;
     Exit(False);
   end;
@@ -774,11 +809,13 @@ begin
   First := Curr;
   DXes := 0;
   DYes := 0;
+  { no sign yet }
   LastSX := 2;
   LastSY := 2;
   for I := 1 to Count - 1 do
     if not Step(P[I]) then
       Exit(True);
+  { and back to the start }
   Result := not Step(First);
 end;
 
@@ -790,6 +827,7 @@ var
   Contours, I: LongInt;
   NeedsClose: Boolean;
 begin
+  { moves at the end draw nothing }
   while (VerbCount > 0) and (V[VerbCount - 1] = kSkMove) do
   begin
     Dec(VerbCount);
@@ -798,6 +836,7 @@ begin
   if VerbCount = 0 then
     Exit(kSkConvexDegenerate);
   Result := kSkConcave;
+  { a quick look first }
   if IsConcaveBySign(P, PointCount) then
     Exit;
   Contours := 0;
@@ -818,6 +857,7 @@ begin
     end;
     if Contours = 1 then
     begin
+      { the contour ends here }
       if Iter.Verb in [kSkClose, kSkMove] then
       begin
         if not State.Close then
@@ -826,6 +866,7 @@ begin
         Inc(Contours);
       end
       else
+        { all points of a curve, as it lies within them }
         for I := 1 to kSkPointsOfVerb[Iter.Verb] do
           if not State.AddPoint(Iter.Points[I]) then
             Exit;
@@ -834,6 +875,7 @@ begin
       { a second contour }
       Exit;
   end;
+  { left open, but filled as if it was closed }
   if NeedsClose and not State.Close then
     Exit;
   case State.FirstDirection of
@@ -881,6 +923,7 @@ begin
   N := 0;
   while Verb < VerbsEnd do
   begin
+    { one contour after the other }
     Inc(P, N);
     N := 1;
     Inc(Verb);
@@ -889,12 +932,15 @@ begin
       Inc(N, kSkPointsOfVerb[Verb^]);
       Inc(Verb);
     end;
+    { less than a triangle }
     if N < 3 then
       Continue;
     Index := 0;
+    { the lowest point of this contour }
     for I := 1 to N - 1 do
       if P[I].Y > P[Index].Y then
         Index := I;
+    { another contour goes lower }
     if P[Index].Y < YMax then
       Continue;
     MinIndex := Index;
@@ -912,10 +958,12 @@ begin
         Inc(I);
       end;
     end;
+    { along the bottom its direction is enough }
     if MinIndex <> MaxIndex then
       Cross := MinIndex - MaxIndex
     else
     begin
+      { the points before and after it that are somewhere else }
       Prev := FindOtherPoint(P, Index, N, N - 1);
       if Prev = Index then
         Continue;
@@ -960,6 +1008,7 @@ function AreAxisAligned(P: PSkPoint; Count: LongInt): Boolean;
 var
   I: LongInt;
 begin
+  { each line has to go along an axis }
   for I := 1 to Count - 1 do
     if (P[I - 1].X <> P[I].X) and (P[I - 1].Y <> P[I].Y) then
       Exit(False);
@@ -978,6 +1027,7 @@ begin
   if not M.IsScaleTranslate or not AreAxisAligned(P, Count) then
     Exit(kSkConvexityUnknown);
   Determinant := M.ScaleX * M.ScaleY - M.SkewX * M.SkewY;
+  { mirrored, so it goes the other way round }
   if Determinant < 0 then
   begin
     if Convexity = kSkConvexCW then
@@ -985,6 +1035,7 @@ begin
     else if Convexity = kSkConvexCCW then
       Result := kSkConvexCW;
   end
+  { made flat }
   else if not (Determinant > 0) then
     Result := kSkConvexDegenerate;
 end;
@@ -1012,11 +1063,13 @@ var
 begin
   InStart := Start;
   Rm := 0;
+  { there are two starts for each corner }
   if IsRRect then
   begin
     Rm := InStart and 1;
     InStart := InStart div 2;
   end;
+  { not a quarter turn }
   if M.ScaleX <> 0 then
   begin
     AntiDiagonal := 0;
@@ -1027,6 +1080,7 @@ begin
     AntiDiagonal := 1;
     Look(M.SkewX, M.SkewY);
   end;
+  { turned, but not mirrored }
   if SameSign <> AntiDiagonal then
   begin
     New := (InStart + 4 - (TopNegative or AntiDiagonal)) mod 4;
@@ -1035,6 +1089,7 @@ begin
   end
   else
   begin
+    { mirrored, so it goes the other way round }
     if Direction = kSkPathCW then
       Direction := kSkPathCCW
     else
@@ -1086,6 +1141,7 @@ procedure TRing.Init(ACount: LongInt; Direction: TSkPathDirection; Start: LongIn
 begin
   Count := ACount;
   Current := Start mod ACount;
+  { a step of all but one is the same as one back }
   if Direction = kSkPathCW then
     Step := 1
   else
@@ -1104,6 +1160,7 @@ end;
 procedure TRing.SetOval(const R: TSkRect; Direction: TSkPathDirection; Start: LongInt);
 begin
   Init(4, Direction, Start);
+  { the middle of each side }
   Points[0].SetXY(R.CenterX, R.Top);
   Points[1].SetXY(R.Right, R.CenterY);
   Points[2].SetXY(R.CenterX, R.Bottom);
@@ -1118,6 +1175,7 @@ begin
   Init(8, Direction, Start);
   B := R.Rect;
   Radii := R.Radii;
+  { two on each side: where one corner ends and the next one begins }
   Points[0].SetXY(B.Left + Radii[kSkUpperLeft].X, B.Top);
   Points[1].SetXY(B.Right - Radii[kSkUpperRight].X, B.Top);
   Points[2].SetXY(B.Right, B.Top + Radii[kSkUpperRight].Y);
@@ -1141,6 +1199,7 @@ begin
   Raw.PointCount := PointCount;
   Raw.Verbs := Verbs;
   Raw.VerbCount := VerbCount;
+  { round corners are quarters of an oval }
   Raw.Conics := @kQuarterWeights[0];
   Raw.ConicCount := ConicCount;
   Raw.Bounds := Bounds;
@@ -1167,10 +1226,12 @@ var
   I: LongInt;
 begin
   Middles.SetOval(R, Direction, Start);
+  { the other way round it starts one corner further }
   Corners.SetRect(R, Direction, Start + Ord(Direction = kSkPathCCW));
   Points[0] := Middles.Points[Middles.Current];
   for I := 0 to 3 do
   begin
+    { what the curve bends towards, and where it ends }
     Points[I * 2 + 1] := Corners.Next;
     Points[I * 2 + 2] := Middles.Next;
   end;
@@ -1185,6 +1246,7 @@ begin
   Ends.SetRRect(R, Direction, Start);
   Corners.SetRect(R.Rect, Direction, Start div 2 + Ord(Direction = kSkPathCCW));
   Points[0] := Ends.Points[Ends.Current];
+  { begins with a curve, or with a line }
   if Odd(Start) = (Direction = kSkPathCW) then
   begin
     for I := 0 to 2 do
@@ -1193,6 +1255,7 @@ begin
       Points[I * 3 + 2] := Ends.Next;
       Points[I * 3 + 3] := Ends.Next;
     end;
+    { the last curve, as the close is the last line }
     Points[10] := Corners.Next;
     Points[11] := Ends.Next;
     Fill(12, @kRRectConicVerbs[0], Length(kRRectConicVerbs), 4, R.Rect, Direction, kSkLineMask or kSkConicMask);
@@ -1281,6 +1344,7 @@ var
 begin
   if Raw.IsEmpty then
     Exit(MakePath(Raw));
+  { in perspective curves need other weights, so it is built again }
   if M.HasPerspective then
   begin
     Builder.AddRaw(Raw);
@@ -1290,6 +1354,7 @@ begin
   end;
   Result := MakePath(Raw);
   M.MapPoints(@Result.FPoints[0], Raw.Points, Raw.PointCount);
+  { the bounds can be mapped as well }
   if M.RectStaysRect then
   begin
     Result.FBounds := M.MapRect(Raw.Bounds);
@@ -1319,6 +1384,7 @@ class function TSkPath.Empty: TSkPath;
 var
   P: TSkPath;
 begin
+  { a new one is empty already }
   Result := P;
 end;
 
@@ -1338,6 +1404,7 @@ begin
     Exit(FailedPath(kSkWinding));
   Shape.SetRect(R, Direction, Start and 3);
   Result := MakePath(Shape.Raw);
+  { it may have been upside down }
   Result.FBounds.Sort;
 end;
 
@@ -1368,6 +1435,7 @@ var
   Shape: TRawShape;
 begin
   Start := RRectStart(Direction, Start);
+  { the simpler shapes }
   if R.IsRect or R.IsEmpty then
     Exit(MakeRect(R.Rect, Direction, (Start + 1) div 2));
   if R.IsOval then
@@ -1394,6 +1462,7 @@ var
   I: LongInt;
 begin
   Result := Empty;
+  { one point is no line }
   if (Count = 0) or (Count = 1) and not Closed then
     Exit;
   SetLength(Result.FPoints, Count);
@@ -1419,6 +1488,7 @@ var
   I, N: LongInt;
   Conic: TSkConic;
 begin
+  { no curves, so the points say it }
   if FSegmentMask = kSkLineMask then
     Exit(FBounds);
   if IsEmpty then
@@ -1436,6 +1506,7 @@ begin
       kSkLine: Extrema[0] := Iter.Points[1];
       kSkQuad:
         begin
+          { where the curve turns back, along x and along y }
           N := SkFindQuadExtrema(Iter.Points[0].X, Iter.Points[1].X, Iter.Points[2].X, Ts[0]);
           Inc(N, SkFindQuadExtrema(Iter.Points[0].Y, Iter.Points[1].Y, Iter.Points[2].Y, Ts[N]));
           for I := 0 to N - 1 do
@@ -1462,6 +1533,7 @@ begin
     else
       N := -1;
     end;
+    { around all of them }
     for I := 0 to N do
     begin
       L := SkMin(Extrema[I].X, L);
@@ -1495,6 +1567,7 @@ end;
 
 function TSkPath.Convexity: TSkPathConvexity;
 begin
+  { only found when someone asks }
   if FConvexity = kSkConvexityUnknown then
     FConvexity := ComputeConvexity(Pointer(FPoints), Length(FPoints), Pointer(FVerbs), Length(FVerbs),
       Pointer(FConics));
@@ -1508,6 +1581,7 @@ end;
 
 function TSkPath.FirstDirection: TSkPathFirstDirection;
 begin
+  { known already of convex ones }
   case FConvexity of
     kSkConvexCW: Result := kSkFirstCW;
     kSkConvexCCW: Result := kSkFirstCCW;
@@ -1595,6 +1669,7 @@ begin
     Exit(Self);
   Result := MakeTransformed(Raw, M);
   Result.IsVolatile := IsVolatile;
+  { still an oval, or a rectangle with round corners }
   if (FShape <> kSkGeneralPath) and Result.IsFinite and M.RectStaysRect and
     AreAxisAligned(Pointer(FPoints), Length(FPoints)) then
   begin
@@ -1637,6 +1712,7 @@ begin
     DA := DA * Scale;
     DB := DB * Scale;
     DC := DC * Scale;
+    { broken numbers make no plane }
     if SkIsFinite(DA) and SkIsFinite(DB) and SkIsFinite(DC) and ((DA <> 0) or (DB <> 0)) then
     begin
       A := DA;
@@ -1645,6 +1721,7 @@ begin
       Exit(True);
     end;
   end;
+  { all points are inside then }
   A := 0;
   B := 0;
   C := 1;
@@ -1660,6 +1737,7 @@ var
   Least, Most: TSkPoint;
   AtLeast, Sign: Single;
 begin
+  { the corners with the smallest and the largest result }
   if A >= 0 then
   begin
     Least.X := R.Left;
@@ -1682,6 +1760,7 @@ begin
   end;
   AtLeast := Eval(Least.X, Least.Y);
   Sign := AtLeast * Eval(Most.X, Most.Y);
+  { the corners lie on different sides }
   if not (Sign > 0) then
     Result := 0
   else if AtLeast < 0 then
@@ -1712,6 +1791,7 @@ var
         Previous := P[0];
         NewContour := False;
       end;
+      { where something was cut away, a line closes the gap }
       if AddLine or (P[0] <> Previous) then
         Builder.LineTo(P[0]);
       case Verb of
@@ -1735,8 +1815,10 @@ begin
   if not Rotated.IsFinite then
     Exit(False);
   Previous.SetXY(0, 0);
+  { what is above is cut away }
   SkClipPath(Rotated.Raw, TSkRect.MakeLTRB(-kSkScalarMax, 0, kSkScalarMax, kSkScalarMax), False, Consume);
   Builder.FillType := Path.FillType;
+  { turned back again }
   Clipped := Builder.Detach(M);
   Result := Clipped.IsFinite;
 end;
@@ -1749,6 +1831,7 @@ begin
     Exit(False);
   Plane.A := M[kMPersp0];
   Plane.B := M[kMPersp1];
+  { a little in front of the eye }
   Plane.C := M[kMPersp2] - Single(1 / (1 shl 14));
   if Plane.Normalize then
     case Plane.Test(Path.Bounds) of
@@ -1760,6 +1843,7 @@ begin
           Exit(True);
         end;
     end;
+  { all of it is behind the eye }
   Clipped := TSkPath.Empty;
   Result := True;
 end;
@@ -1801,6 +1885,7 @@ begin
   AddRaw(Src.Raw);
   FLastMove := FPointCount - 1;
   I := FVerbCount - 1;
+  { back to where the last contour began }
   while (I >= 0) and (FVerbs[I] <> kSkMove) do
   begin
     Dec(FLastMove, kSkPointsOfVerb[FVerbs[I]]);
@@ -1813,6 +1898,7 @@ end;
 
 function Grown(Wanted: LongInt): LongInt; inline;
 begin
+  { half as much again, so that it is seldom made larger }
   Result := Wanted + Wanted div 2 + 8;
 end;
 
@@ -1861,6 +1947,7 @@ begin
   if Index >= FPointCount then
     Exit;
   FPoints[Index] := P;
+  { it may not be the shape any more that it was }
   FShape := kSkGeneralPath;
 end;
 
@@ -1901,8 +1988,10 @@ end;
 procedure TSkPathBuilder.EnsureMove;
 begin
   FShape := kSkGeneralPath;
+  { each contour starts with a move }
   if FVerbCount = 0 then
     MoveTo(0, 0)
+  { goes on where the closed one started }
   else if FVerbs[FVerbCount - 1] = kSkClose then
     MoveTo(FPoints[FLastMove].X, FPoints[FLastMove].Y);
 end;
@@ -1914,6 +2003,7 @@ end;
 
 procedure TSkPathBuilder.MoveTo(X, Y: Single);
 begin
+  { of two moves in a row only the last one counts }
   if (FVerbCount > 0) and (FVerbs[FVerbCount - 1] = kSkMove) then
   begin
     FPoints[FPointCount - 1].SetXY(X, Y);
@@ -1956,6 +2046,7 @@ begin
   EnsureMove;
   PushPoint(P1);
   PushPoint(P2);
+  { with a weight of 1 it is the simpler curve }
   if W = 1 then
     PushVerb(kSkQuad)
   else if SkIsFinite(W) then
@@ -1965,6 +2056,7 @@ begin
   end
   else
   begin
+    { a broken weight leaves only lines }
     PushVerb(kSkLine);
     PushVerb(kSkLine);
   end;
@@ -2039,6 +2131,7 @@ var
       Exit;
     end;
     Last := FPoints[FPointCount - 1];
+    { no line to where it already is }
     if not (SkNearlyEqual(Last.X, P.X) and SkNearlyEqual(Last.Y, P.Y)) then
       LineTo(P);
   end;
@@ -2047,8 +2140,10 @@ begin
   if (Oval.Width < 0) or (Oval.Height < 0) then
     Exit;
   StartAngle := FMod(Double(StartAngle), 360);
+  { without a contour one has to be started }
   if FVerbCount = 0 then
     ForceMoveTo := True;
+  { nothing to go along }
   if (SweepAngle = 0) and ((StartAngle = 0) or (StartAngle = 360)) or
     (Oval.Width = 0) and (Oval.Height = 0) then
   begin
@@ -2063,6 +2158,7 @@ begin
       LineTo(Single_);
     Exit;
   end;
+  { both ends on a circle of radius 1 }
   StartV.SetXY(CosSnapToZero(ToRadians(StartAngle)), SinSnapToZero(ToRadians(StartAngle)));
   StopRad := ToRadians(StartAngle + SweepAngle);
   StopV.SetXY(CosSnapToZero(StopRad), SinSnapToZero(StopRad));
@@ -2081,6 +2177,7 @@ begin
     Direction := kSkPathCW
   else
     Direction := kSkPathCCW;
+  { so short that only its end is left }
   if StartV = StopV then
   begin
     EndAngle := ToRadians(StartAngle + SweepAngle);
@@ -2089,6 +2186,7 @@ begin
     AddFirst(Single_);
     Exit;
   end;
+  { the circle becomes the oval }
   M := TSkMatrix.Scale(Oval.Width * 0.5, Oval.Height * 0.5);
   M.PostTranslate(Oval.CenterX, Oval.CenterY);
   Count := TSkConic.BuildUnitArc(StartV, StopV, Direction, M, @Conics[0]);
@@ -2118,6 +2216,7 @@ begin
   { the differences are of short numbers }
   BX := Single(P1.X - Start.X);
   BY := Single(P1.Y - Start.Y);
+  { both directions are made as long as 1 }
   L := Sqrt(BX * BX + BY * BY);
   BX := BX / L;
   BY := BY / L;
@@ -2126,18 +2225,22 @@ begin
   L := Sqrt(AX * AX + AY * AY);
   AX := AX / L;
   AY := AY / L;
+  { the angle between the two lines }
   CosH := BX * AX + BY * AY;
   SinH := BX * AY - BY * AX;
+  { there is no corner on a straight line }
   if not (SkIsFinite(BX) and SkIsFinite(BY) and SkIsFinite(AX) and SkIsFinite(AY)) or
     SkNearlyZero(Single(SinH)) then
   begin
     LineTo(P1);
     Exit;
   end;
+  { how far from the corner the curve begins }
   Distance := Abs(Single(Radius * (1 - CosH) / SinH));
   After.SetXY(AX, AY);
   After.SetLength(Distance);
   LineTo(P1.X - Distance * BX, P1.Y - Distance * BY);
+  { the weight comes from half of the angle }
   Weight := 0.5 + CosH * 0.5;
   Weight := Sqrt(Weight);
   ConicTo(P1, P1 + After, Weight);
@@ -2163,6 +2266,7 @@ begin
   EnsureMove;
   Src[0] := FPoints[FPointCount - 1];
   Src[1] := EndPoint;
+  { nothing to bend }
   if (Radii.X = 0) or (Radii.Y = 0) or (Src[0] = Src[1]) then
   begin
     LineTo(EndPoint);
@@ -2181,12 +2285,15 @@ begin
     RX := RX * RadiiScale;
     RY := RY * RadiiScale;
   end;
+  { with this the oval is a circle of radius 1 }
   M := TSkMatrix.Scale(1 / RX, 1 / RY);
   M.PreConcat(TSkMatrix.RotateDeg(-Angle));
   M.MapPoints(@U[0], @Src[0], 2);
   Delta := U[1] - U[0];
   D := Delta.X * Delta.X + Delta.Y * Delta.Y;
+  { how far the center is from the middle between both points }
   Factor := Sqrt(SkMax(1 / D - Single(0.25), 0));
+  { there are two such centers }
   if (Sweep = kSkPathCCW) <> (Size = kSkLargeArc) then
     Factor := -Factor;
   Delta := Delta * Factor;
@@ -2194,9 +2301,11 @@ begin
   Center.Offset(-Delta.Y, Delta.X);
   U[0] := U[0] - Center;
   U[1] := U[1] - Center;
+  { the angles of both ends }
   Theta1 := Atan2F(U[0].Y, U[0].X);
   Theta2 := Atan2F(U[1].Y, U[1].X);
   ThetaArc := Theta2 - Theta1;
+  { the way round that was asked for }
   if (ThetaArc < 0) and (Sweep = kSkPathCW) then
     ThetaArc := ThetaArc + kPi * 2
   else if (ThetaArc > 0) and (Sweep <> kSkPathCW) then
@@ -2226,6 +2335,7 @@ begin
     SinEnd := SinSnapToZero(EndTheta);
     CosEnd := CosSnapToZero(EndTheta);
     U[1].SetXY(CosEnd, SinEnd);
+    { where it ends, and then what it bends towards }
     U[1] := U[1] + Center;
     U[0] := U[1];
     U[0].Offset(T * SinEnd, -T * CosEnd);
@@ -2317,6 +2427,7 @@ begin
   WasEmpty := FSegmentMask = 0;
   Shape.SetOval(R, Direction, Start);
   AddRaw(Shape.Raw);
+  { next to something else it is no longer just an oval }
   if not WasEmpty then
     Exit;
   FShape := kSkOvalPath;
@@ -2344,6 +2455,7 @@ begin
   WasEmpty := FSegmentMask = 0;
   Shape.SetRRect(R, Direction, Start);
   AddRaw(Shape.Raw);
+  { next to something else it is no longer just this shape }
   if not WasEmpty then
     Exit;
   FShape := kSkRRectPath;
@@ -2388,6 +2500,7 @@ var
 begin
   if Src.IsEmpty then
     Exit;
+  { nothing is there yet, so Src is taken as it is }
   if ((Mode = kSkAppendPath) and (FVerbCount <= 1) or (FVerbCount = 0)) and M.IsIdentity then
   begin
     Kept := FillType;
@@ -2398,12 +2511,14 @@ begin
   FConvexity := kSkConvexityUnknown;
   if (Mode = kSkAppendPath) and not M.HasPerspective then
   begin
+    { a move that nothing follows }
     if (FVerbCount > 0) and (FVerbs[FVerbCount - 1] = kSkMove) then
     begin
       Dec(FVerbCount);
       Dec(FPointCount);
     end;
     Reserve(Length(Src.FPoints), Length(Src.FVerbs), Length(Src.FConics));
+    { all of the points at once }
     M.MapPoints(@FPoints[FPointCount], @Src.FPoints[0], Length(Src.FPoints));
     for I := 0 to High(Src.FVerbs) do
     begin
@@ -2454,6 +2569,7 @@ var
 begin
   if Src.IsEmpty then
     Exit;
+  { from the last point to the first }
   P := @Src.FPoints[High(Src.FPoints)];
   Conic := Length(Src.FConics);
   for I := High(Src.FVerbs) downto 0 do
@@ -2487,6 +2603,7 @@ begin
   NeedClose := False;
   for I := High(Src.FVerbs) downto 0 do
   begin
+    { each contour starts where it ended }
     if NeedMove then
     begin
       Dec(P);
@@ -2532,6 +2649,7 @@ procedure SubdivideCubicTo(var Builder: TSkPathBuilder; P: PSkPoint; Level: Long
 var
   Halves: array[0..6] of TSkPoint;
 begin
+  { cut often enough }
   if Level = 0 then
   begin
     Builder.CubicTo(P[1], P[2], P[3]);
@@ -2552,6 +2670,7 @@ begin
     Exit;
   if M.HasPerspective then
   begin
+    { it is built again }
     Src := Detach;
     FillType := Src.FillType;
     if SkPerspectiveClip(Src, M, Clipped) then
@@ -2572,6 +2691,7 @@ begin
   end
   else
   begin
+    { the shape may be another one now }
     if not M.RectStaysRect or not AreAxisAligned(Pointer(FPoints), FPointCount) then
     begin
       FShape := kSkGeneralPath;
@@ -2607,6 +2727,7 @@ var
   R: TSkPathRaw;
 begin
   R := Raw;
+  { a broken number breaks the whole path }
   if TrimmedBounds(R.Points, R.PointCount, R.Verbs, R.VerbCount, R.Bounds) then
   begin
     Result := MakeTransformed(R, M);

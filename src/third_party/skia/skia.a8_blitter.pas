@@ -34,6 +34,7 @@ type
     procedure BlitMask(const Mask: TSkMask; const Clip: TSkIRect); override;
   end;
 
+  { for shapes that overlap: what is covered twice gets more, but never over 255 }
   TSkA8Blitter = class(TSkA8CoverageBlitter)
   protected
     procedure Cover(Dst: PByte; Count: LongInt; A: Byte); override;
@@ -58,11 +59,13 @@ begin
   FillChar(Dst^, Count, A);
 end;
 
+{ covered completely }
 procedure TSkA8CoverageBlitter.BlitH(X, Y, Width: LongInt);
 begin
   FillChar(FDevice.Addr8(X, Y)^, Width, 255);
 end;
 
+{ runs: Count pixels with the same value, then the next ones that far on }
 procedure TSkA8CoverageBlitter.BlitAntiH(X, Y: LongInt; Alpha: PByte; Runs: PSmallInt);
 var
   Dst: PByte;
@@ -71,6 +74,7 @@ begin
   Dst := FDevice.Addr8(X, Y);
   repeat
     Count := Runs[0];
+    { a run of 0 ends the row }
     if Count = 0 then
       Exit;
     if Alpha[0] <> 0 then
@@ -81,6 +85,7 @@ begin
   until False;
 end;
 
+{ one column }
 procedure TSkA8CoverageBlitter.BlitV(X, Y, Height: LongInt; Alpha: Byte);
 var
   I: LongInt;
@@ -98,11 +103,13 @@ begin
     BlitH(X, I, Width);
 end;
 
+{ a small picture of bytes, such as a letter }
 procedure TSkA8CoverageBlitter.BlitMask(const Mask: TSkMask; const Clip: TSkIRect);
 var
   X, Y: LongInt;
   Src, Dst: PByte;
 begin
+  { one bit for each pixel is turned into rows by the class above }
   if Mask.Format <> kSkMaskA8 then
   begin
     inherited BlitMask(Mask, Clip);
@@ -117,6 +124,7 @@ begin
   end;
 end;
 
+{ the same as dividing by 255 and rounding, but without a division }
 function Div255(Value: LongWord): Byte; inline;
 begin
   Result := Byte(LongWord((Value + 128) * 257) shr 16);
@@ -127,6 +135,7 @@ var
   I: LongInt;
 begin
   for I := 0 to Count - 1 do
+    { what A leaves uncovered is covered by what was there before }
     Dst[I] := A + Div255((255 - A) * Dst[I]);
 end;
 

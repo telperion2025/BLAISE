@@ -103,7 +103,9 @@ end;
 function ApproximateLog2(X: Single): Single;
 var E, M: Single;
 begin
+  { the upper bits are nearly the logarithm already }
   E := Single(BitsOf(X)) * Single(1 / 8388608);
+  { the lower bits as a number from 0.5 to 1 }
   M := SingleOf(BitsOf(X) and $007FFFFF or $3F000000);
   Result := NMad(M, 1.498030302, E - Single(124.225514990)) - Single(1.725879990) / (Single(0.3520887068) + M);
 end;
@@ -112,15 +114,18 @@ function ApproximatePow2(X: Single): Single;
 var F, Value: Single;
 begin
   F := Fract(X);
+  { back to the bits of a number }
   Value := NMad(F, 1.490129070, X + Single(121.274057500));
   Value := Value + Single(27.728023300) / (Single(4.84252568) - F);
   Value := Value * Single(8388608);
+  { no more than the bits can say }
   Value := Min(Max(Value, 0), Single($7F800000));
   Result := SingleOf(LongWord(Round(Value)));
 end;
 
 function ApproximatePow(X, Y: Single): Single;
 begin
+  { these have to be exact }
   if (X = 0) or (X = 1) then Exit(X);
   Result := ApproximatePow2(ApproximateLog2(X) * Y);
 end;
@@ -134,6 +139,7 @@ end;
 
 function SineOf(X: Single): Single;
 begin
+  { a quarter turn makes a cosine of the sine }
   X := Mad(X, -(1 / (2 * kPi)), 0.25);
   Result := Sin5q(Single(0.25) - Abs(Single(X - SkFloor(X + Single(0.5)))));
 end;
@@ -205,6 +211,7 @@ var I: LongInt;
 begin
   for I := 0 to S.Count - 1 do
   begin
+    { no colour is more than alpha }
     S.A[I] := Min(Max(S.A[I], 0), 1);
     S.R[I] := Min(Max(S.R[I], 0), S.A[I]);
     S.G[I] := Min(Max(S.G[I], 0), S.A[I]);
@@ -330,9 +337,12 @@ begin
   begin
     X := S.X + I;
     Y := LongWord(S.Y) xor X;
+    { the bits of X and Y in turn, the lowest ones first }
     M := (Y and 1) shl 5 or (X and 1) shl 4 or (Y and 2) shl 2 or (X and 2) shl 1
       or (Y and 4) shr 1 or (X and 4) shr 2;
+    { from there to a number around 0 }
     Amount := Mad(Single(LongInt(M)), 2 / 128, -63 / 128);
+    { a colour has to stay between 0 and alpha }
     S.R[I] := Max(0, Min(Mad(Amount, Rate, S.R[I]), S.A[I]));
     S.G[I] := Max(0, Min(Mad(Amount, Rate, S.G[I]), S.A[I]));
     S.B[I] := Max(0, Min(Mad(Amount, Rate, S.B[I]), S.A[I]));
@@ -417,6 +427,7 @@ end;
 procedure LoadF32(var S: TSkHighState; Context: Pointer);
 var I: LongInt; P: PSingle;
 begin
+  { four numbers for each pixel }
   P := PSingle(PSkMemoryContext(Context).Pixels) + 4 * (PtrInt(S.Y) * PSkMemoryContext(Context).Stride + S.X);
   for I := 0 to S.Count - 1 do
   begin
@@ -485,8 +496,10 @@ end;
 { which pixel is at a place; the nearest if it is outside }
 function IndexOf(C: PSkGatherContext; X, Y: Single): PtrInt;
 begin
+  { a little less than the width, so that it is still inside }
   X := Min(Max(kSmallest, X), SingleOf(BitsOf(C.Width) - 1));
   Y := Min(Max(kSmallest, Y), SingleOf(BitsOf(C.Height) - 1));
+  { on the border between two pixels the one before is meant }
   if C.RoundDownAtInteger then
   begin
     X := SingleOf(BitsOf(X) - 1);
@@ -611,6 +624,7 @@ var I: LongInt; Rest: Single;
 begin
   for I := 0 to S.Count - 1 do
   begin
+    { how much of what was there can still be seen }
     Rest := Inv(S.A[I]);
     S.R[I] := Mad(S.DR[I], Rest, S.R[I]);
     S.G[I] := Mad(S.DG[I], Rest, S.G[I]);
@@ -701,6 +715,7 @@ end;
 
 function ColorBurnOf(S, D, SA, DA: Single): Single;
 begin
+  { the two cases in which nothing may be divided }
   if D = DA then Result := D + S * Inv(DA)
   else if S = 0 then Result := D * Inv(SA)
   else Result := SA * (DA - Min(DA, (DA - D) * SA * (Single(1) / S))) + S * Inv(DA) + D * Inv(SA);
@@ -708,6 +723,7 @@ end;
 
 function ColorDodgeOf(S, D, SA, DA: Single): Single;
 begin
+  { the two cases in which nothing may be divided }
   if D = 0 then Result := S * Inv(DA)
   else if S = SA then Result := S + D * Inv(SA)
   else Result := SA * Min(DA, (D * SA) * (Single(1) / (SA - S))) + S * Inv(DA) + D * Inv(SA);
@@ -715,12 +731,14 @@ end;
 
 function HardLightOf(S, D, SA, DA: Single): Single;
 begin
+  { dark ones make it darker, and light ones lighter }
   if Two(S) <= SA then Result := Two(S * D) else Result := SA * DA - Two((DA - D) * (SA - S));
   Result := S * Inv(DA) + D * Inv(SA) + Result;
 end;
 
 function OverlayOf(S, D, SA, DA: Single): Single;
 begin
+  { as hard light, but here it depends on what was there }
   if Two(D) <= DA then Result := Two(S * D) else Result := SA * DA - Two((DA - D) * (SA - S));
   Result := S * Inv(DA) + D * Inv(SA) + Result;
 end;
@@ -728,12 +746,14 @@ end;
 function SoftLightOf(S, D, SA, DA: Single): Single;
 var M, S2, M4, Light: Single;
 begin
+  { the colour as it was before it was multiplied by alpha }
   if DA > 0 then M := D / DA else M := 0;
   S2 := Two(S);
   M4 := Two(Two(M));
   if S2 <= SA then Result := D * (SA + (S2 - SA) * (Single(1) - M))
   else
   begin
+    { one formula for dark ones, and one for light ones }
     if Two(Two(D)) <= DA then Light := (M4 * M4 + M4) * (M - Single(1)) + Single(7) * M
     else Light := Single(Sqrt(M)) - M;
     Result := D * SA + DA * (S2 - SA) * Light;
@@ -776,6 +796,7 @@ end;
 procedure SetSaturation(var R, G, B: Single; S: Single);
 var Low, Range: Single;
 begin
+  { the smallest becomes 0, and the largest S }
   Low := Min(R, Min(G, B));
   Range := Max(R, Max(G, B)) - Low;
   if Range = 0 then S := 0 else S := S * (Single(1) / Range);
@@ -787,6 +808,7 @@ end;
 procedure SetLuminance(var R, G, B: Single; L: Single);
 var Diff: Single;
 begin
+  { all by the same amount }
   Diff := L - LuminanceOf(R, G, B);
   R := R + Diff;
   G := G + Diff;
@@ -808,6 +830,7 @@ begin
   Low := Min(R, Min(G, B));
   High := Max(R, Max(G, B));
   L := LuminanceOf(R, G, B);
+  { how near to grey it has to be so that it fits }
   LowScale := L * (Single(1) / (L - Low));
   HighScale := (A - L) * (Single(1) / (High - L));
   IsLow := (Low < 0) and (L <> Low);
@@ -838,6 +861,7 @@ begin
     R := S.R[I] * A;
     G := S.G[I] * A;
     B := S.B[I] * A;
+    { the hue is of the source, and the rest of what was there }
     SetSaturation(R, G, B, SaturationOf(S.DR[I], S.DG[I], S.DB[I]) * A);
     SetLuminance(R, G, B, LuminanceOf(S.DR[I], S.DG[I], S.DB[I]) * A);
     ClipColor(R, G, B, A * S.DA[I]);
@@ -854,6 +878,7 @@ begin
     R := S.DR[I] * A;
     G := S.DG[I] * A;
     B := S.DB[I] * A;
+    { only the saturation is of the source }
     SetSaturation(R, G, B, SaturationOf(S.R[I], S.G[I], S.B[I]) * S.DA[I]);
     SetLuminance(R, G, B, LuminanceOf(S.DR[I], S.DG[I], S.DB[I]) * A);
     ClipColor(R, G, B, A * S.DA[I]);
@@ -869,6 +894,7 @@ begin
     R := S.R[I] * S.DA[I];
     G := S.G[I] * S.DA[I];
     B := S.B[I] * S.DA[I];
+    { hue and saturation are of the source }
     SetLuminance(R, G, B, LuminanceOf(S.DR[I], S.DG[I], S.DB[I]) * S.A[I]);
     ClipColor(R, G, B, S.A[I] * S.DA[I]);
     FinishColor(S, I, R, G, B);
@@ -883,6 +909,7 @@ begin
     R := S.DR[I] * S.A[I];
     G := S.DG[I] * S.A[I];
     B := S.DB[I] * S.A[I];
+    { only the luminance is of the source }
     SetLuminance(R, G, B, LuminanceOf(S.R[I], S.G[I], S.B[I]) * S.DA[I]);
     ClipColor(R, G, B, S.A[I] * S.DA[I]);
     FinishColor(S, I, R, G, B);
@@ -926,6 +953,7 @@ begin
   M := Context;
   for I := 0 to S.Count - 1 do
   begin
+    { both are needed for both results }
     R := S.R[I];
     G := S.G[I];
     S.R[I] := Mad(R, M[0], Mad(G, M[1], M[2]));
@@ -941,6 +969,7 @@ begin
   begin
     R := S.R[I];
     G := S.G[I];
+    { divided by how far away it is }
     Z := Single(1) / Mad(R, M[6], Mad(G, M[7], M[8]));
     S.R[I] := Mad(R, M[0], Mad(G, M[1], M[2])) * Z;
     S.G[I] := Mad(R, M[3], Mad(G, M[4], M[5])) * Z;
@@ -964,9 +993,12 @@ end;
 function Mirror(V: Single; C: PSkTileContext): Single;
 var U, S, M: Single;
 begin
+  { it is the same again after two widths }
   U := V - SkFloor(V * C.InvScale * Single(0.5)) * Single(2) * C.Scale;
   S := SkFloor(U * C.InvScale);
+  { the second half runs backwards }
   M := U - Single(2) * S * (U - C.Scale);
+  { a tiny step, so that no pixel beyond the edge is read }
   Result := SingleOf(BitsOf(M) + LongWord(C.MirrorBiasDir * LongInt(Trunc(S))));
 end;
 
@@ -991,6 +1023,7 @@ end;
 procedure RepeatX1(var S: TSkHighState; Context: Pointer);
 var I: LongInt;
 begin
+  { rounding may have left 0 to 1 by a little }
   for I := 0 to S.Count - 1 do S.R[I] := Clamp01(Fract(S.R[I]));
 end;
 
@@ -1000,6 +1033,7 @@ begin
   for I := 0 to S.Count - 1 do
   begin
     T := S.R[I] - Single(1);
+    { up and down between 0 and 1 }
     S.R[I] := Clamp01(Abs(Single(T - Two(SkFloor(T * Single(0.5))) - Single(1))));
   end;
 end;
@@ -1080,6 +1114,7 @@ var I: LongInt; C: PSkGradientContext; Last: Single;
 begin
   C := Context;
   Last := C.StopCount - 1;
+  { all stops are equally far apart, so the place says which one it is }
   for I := 0 to S.Count - 1 do LookUp(S, I, C, Trunc(S.R[I] * Last));
 end;
 
@@ -1091,6 +1126,7 @@ begin
   begin
     T := S.R[I];
     Stop := 0;
+    { as many as there are stops before the place }
     for J := 1 to C.StopCount - 1 do
       if T >= C.Ts[J] then Inc(Stop);
     LookUp(S, I, C, Stop);
@@ -1119,12 +1155,15 @@ begin
   begin
     XAbs := Abs(S.R[I]);
     YAbs := Abs(S.G[I]);
+    { only an eighth of a turn, so this is from 0 to 1 }
     Slope := Min(XAbs, YAbs) / Max(XAbs, YAbs);
     Square := Slope * Slope;
+    { a good guess at the arc tangent }
     Phi := Slope * (Single(0.15912117063999176025390625) + Square
       * (Single(-5.185396969318389892578125e-2) + Square
       * (Single(2.476101927459239959716796875e-2) + Square
       * Single(-7.0547382347285747528076171875e-3))));
+    { all other eighths follow from this one }
     if XAbs < YAbs then Phi := Single(0.25) - Phi;
     if S.R[I] < 0 then Phi := Single(0.5) - Phi;
     if S.G[I] < 0 then Phi := Single(1) - Phi;
@@ -1150,6 +1189,7 @@ procedure XYTo2ptConicalStrip(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: PSkConicalContext;
 begin
   C := Context;
+  { of the two circles through this place the later one }
   for I := 0 to S.Count - 1 do S.R[I] := S.R[I] + Single(Sqrt(Single(C.P0 - S.G[I] * S.G[I])));
 end;
 
@@ -1202,6 +1242,7 @@ begin
   C := Context;
   for I := 0 to S.Count - 1 do
   begin
+    { what is not a number is not equal to itself }
     C.Mask[I] := MaskOf(S.R[I] = S.R[I]);
     if C.Mask[I] = 0 then S.R[I] := 0;
   end;
@@ -1213,6 +1254,7 @@ begin
   C := Context;
   for I := 0 to S.Count - 1 do
   begin
+    { nothing is drawn for numbers that are not above 0 }
     C.Mask[I] := MaskOf(S.R[I] > 0);
     if C.Mask[I] = 0 then S.R[I] := 0;
   end;
@@ -1227,6 +1269,7 @@ begin
   M := Context;
   for I := 0 to S.Count - 1 do
   begin
+    { kept, as each result needs all of them }
     R := S.R[I];
     G := S.G[I];
     B := S.B[I];
@@ -1282,8 +1325,10 @@ var I: LongInt; C: PTransfer;
   function Transfer(V: Single): Single;
   var Sign: LongWord;
   begin
+    { the curve is the same below 0, only with the other sign }
     Sign := BitsOf(V) and $80000000;
     V := SingleOf(BitsOf(V) xor Sign);
+    { a line for dark ones, and a power for the rest }
     if V <= C.D then Result := Mad(C.C, V, C.F)
     else Result := ApproximatePow(Mad(C.A, V, C.B), C.G) + C.E;
     Result := SingleOf(BitsOf(Result) or Sign);
@@ -1305,6 +1350,7 @@ var I: LongInt; G: Single;
   function Transfer(V: Single): Single;
   var Sign: LongWord;
   begin
+    { the curve is the same below 0, only with the other sign }
     Sign := BitsOf(V) and $80000000;
     V := SingleOf(BitsOf(V) xor Sign);
     Result := SingleOf(BitsOf(ApproximatePow(V, G)) or Sign);
@@ -1330,11 +1376,13 @@ var I: LongInt; FX, FY, FZ, D50X, D50Z, Limit: Single;
 
   function Undo(F: Single): Single;
   begin
+    { a cube, or a line for the dark ones }
     Result := F * F * F;
     if not (Result > kE) then Result := (Single(116) * F - Single(16)) * Single(Single(1) / kK);
   end;
 
 begin
+  { the white of D50 }
   D50X := kX / kY;
   D50Z := Single(Single(Single(1) - kX) - kY) / kY;
   Limit := kK * kE;
@@ -1352,6 +1400,7 @@ end;
 { from the cube roots of the three kinds of light an eye sees }
 procedure SetFromLMS(var S: TSkHighState; I: LongInt; L, M, N: Single); inline;
 begin
+  { back from the cube roots }
   L := L * L * L;
   M := M * M * M;
   N := N * N * N;
@@ -1379,9 +1428,11 @@ var I: LongInt; Angle, C: Single;
 begin
   for I := 0 to S.Count - 1 do
   begin
+    { from degrees to radians }
     Angle := S.R[I] * Single(kPi / Single(180));
     C := S.G[I];
     S.R[I] := S.B[I];
+    { the angle and the length become two directions }
     S.G[I] := C * CosineOf(Angle);
     S.B[I] := C * SineOf(Angle);
   end;
@@ -1398,12 +1449,14 @@ var A: Single;
   function Channel(N: Single): Single;
   var K: Single;
   begin
+    { which twelfth of the circle, counted from N }
     K := ModOf(N + H * Single(1 / 30), 12);
     Result := L - A * Max(-1, Min(Min(K - Single(3), Single(9) - K), 1));
   end;
 
 begin
   H := ModOf(H, 360);
+  { from percent }
   Sat := Sat * Single(0.01);
   L := L * Single(0.01);
   A := Sat * Min(L, Single(1) - L);
@@ -1425,6 +1478,7 @@ begin
   begin
     W := S.G[I] * Single(0.01);
     K := S.B[I] * Single(0.01);
+    { more white and black than there is room for, so only grey is left }
     if W + K >= 1 then
     begin
       Gray := W / (W + K);
@@ -1434,6 +1488,7 @@ begin
     end
     else
     begin
+      { the pure colour, and then white and black with it }
       SetFromHSL(S, I, S.R[I], 100, 50);
       Rest := Single(1) - W - K;
       S.R[I] := S.R[I] * Rest + W;
@@ -1476,6 +1531,7 @@ begin
   T := Context;
   for I := 0 to S.Count - 1 do
   begin
+    { each colour through a table of its own }
     S.R[I] := FromByte(T.R[ToByte(S.R[I])]);
     S.G[I] := FromByte(T.G[ToByte(S.G[I])]);
     S.B[I] := FromByte(T.B[ToByte(S.B[I])]);
@@ -1492,8 +1548,10 @@ begin
   begin
     C.X[I] := S.R[I];
     C.Y[I] := S.G[I];
+    { how far it is beyond the middle of the pixel before it }
     C.FX[I] := Fract(S.R[I] + Single(0.5));
     C.FY[I] := Fract(S.G[I] + Single(0.5));
+    { nothing was added up yet }
     S.DR[I] := 0;
     S.DG[I] := 0;
     S.DB[I] := 0;
@@ -1507,6 +1565,7 @@ begin
   C := Context;
   for I := 0 to S.Count - 1 do
   begin
+    { how much this neighbour counts }
     Scale := C.ScaleX[I] * C.ScaleY[I];
     S.DR[I] := Mad(Scale, S.R[I], S.DR[I]);
     S.DG[I] := Mad(Scale, S.G[I], S.DG[I]);
@@ -1526,6 +1585,7 @@ begin
   C := Context;
   for I := 0 to S.Count - 1 do
   begin
+    { the neighbour to the left, which counts more the nearer it is }
     S.R[I] := C.X[I] - Single(0.5);
     C.ScaleX[I] := Single(1) - C.FX[I];
   end;
@@ -1537,6 +1597,7 @@ begin
   C := Context;
   for I := 0 to S.Count - 1 do
   begin
+    { the neighbour to the right }
     S.R[I] := C.X[I] + Single(0.5);
     C.ScaleX[I] := C.FX[I];
   end;
@@ -1566,6 +1627,7 @@ end;
 
 function BicubicWeight(W: PSingle; Index: LongInt; T: Single): Single;
 begin
+  { a curve of the third degree }
   Result := Mad(T, Mad(T, Mad(T, W[Index + 12], W[Index + 8]), W[Index + 4]), W[Index]);
 end;
 
@@ -1574,6 +1636,7 @@ var I, J: LongInt; C: PSkSamplerContext;
 begin
   C := Context;
   SavePlace(S, C);
+  { how much each of the four neighbours counts, in both directions }
   for J := 0 to 3 do
     for I := 0 to S.Count - 1 do
     begin
@@ -1615,6 +1678,7 @@ begin
   begin
     X := S.R[I];
     Y := S.G[I];
+    { how far it is beyond the middle of the pixel before it }
     FX := Fract(X + Single(0.5));
     FY := Fract(Y + Single(0.5));
     R := 0;
@@ -1625,6 +1689,7 @@ begin
       for PX := 0 to 1 do
       begin
         FromN32(PLongWord(C.Pixels)[IndexOf(C, X + Single(PX - 0.5), Y + Single(PY - 0.5))], SR, SG, SB, SA);
+        { the nearer it is the more it counts }
         if PX = 1 then SX := FX else SX := Single(1) - FX;
         if PY = 1 then SY := FY else SY := Single(1) - FY;
         Area := SX * SY;
@@ -1653,6 +1718,7 @@ begin
     Y := S.G[I];
     FX := Fract(X + Single(0.5));
     FY := Fract(Y + Single(0.5));
+    { how much each of the four neighbours counts, in both directions }
     for J := 0 to 3 do
     begin
       ScaleX[J] := BicubicWeight(@C.Weights[0], J, FX);
@@ -1662,6 +1728,7 @@ begin
     G := 0;
     B := 0;
     A := 0;
+    { the first one is one and a half pixels before }
     SampleY := Y - Single(1.5);
     for PY := 0 to 3 do
     begin
@@ -1694,6 +1761,7 @@ end;
 procedure MipmapLinearUpdate(var S: TSkHighState; Context: Pointer);
 var I: LongInt; C: PSkMipmapContext;
 begin
+  { the colours of the larger picture are kept while the smaller one is read }
   C := Context;
   C.R := S.R;
   C.G := S.G;
@@ -1712,6 +1780,7 @@ begin
   C := Context;
   for I := 0 to S.Count - 1 do
   begin
+    { both pictures are mixed }
     S.R[I] := Lerp(C.R[I], S.R[I], C.LowerWeight);
     S.G[I] := Lerp(C.G[I], S.G[I], C.LowerWeight);
     S.B[I] := Lerp(C.B[I], S.B[I], C.LowerWeight);

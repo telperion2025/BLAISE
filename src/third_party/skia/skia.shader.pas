@@ -132,13 +132,16 @@ function TSkMatrixRec.Apply(var P: TSkRasterPipeline; const PostInverse: TSkMatr
   out Rest: TSkMatrixRec): Boolean;
 var Total, Inverse: TSkMatrix;
 begin
+  { what was applied before is not to be undone again }
   Total := FPendingLocal;
   if not FIsApplied then Total := TSkMatrix.Concat(FCTM, Total);
   Result := Total.Invert(Inverse);
   if not Result then Exit;
+  { the first step begins with the middle of each pixel }
   if not FIsApplied then P.Append(TSkPipelineOp.SeedShader);
   P.AppendMatrix(TSkMatrix.Concat(PostInverse, Inverse));
   Rest := Self;
+  { nothing is left to be done with the matrix }
   Rest.FPendingLocal := TSkMatrix.Identity;
   Rest.FIsApplied := True;
 end;
@@ -186,6 +189,7 @@ end;
 function TSkColorShader.AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
   const Matrix: TSkMatrixRec): Boolean;
 begin
+  { the same everywhere, so no place is needed }
   P.AppendConstantColor(FColor.Premul);
   Result := True;
 end;
@@ -241,6 +245,7 @@ end;
 function SkShaderWithLocalMatrix(const Shader: ISkShader; const M: TSkMatrix): ISkShader;
 var Made: TSkLocalMatrixShader;
 begin
+  { nothing would change }
   if (Shader = nil) or M.IsIdentity then Exit(Shader);
   Made := TSkLocalMatrixShader.Create;
   Made.FMatrix := M;
@@ -271,12 +276,14 @@ var Alpha: PSingle;
 begin
   Result := FShader.AppendStages(P, Rec, Matrix);
   if not Result then Exit;
+  { the shader's own colours are made weaker first }
   if FAlpha <> 1 then
   begin
     Alpha := P.Arena.AllocSingles(1);
     Alpha^ := FAlpha;
     P.Append(TSkPipelineOp.Scale1Float, Alpha);
   end;
+  { the filter may do less when all that comes in is opaque }
   FFilter.AppendStages(P, (FAlpha = 1) and FShader.IsOpaque);
 end;
 

@@ -47,6 +47,7 @@ implementation
 
 class operator TSkPaint.Initialize(var P: TSkPaint);
 begin
+  { black, and the whole shape is filled }
   P.Color := TSkColor4f.Create(0, 0, 0, 1);
   P.Style := kSkFill;
   P.StrokeWidth := 0;
@@ -60,6 +61,7 @@ end;
 
 function TSkPaint.DrawsNothing: Boolean;
 begin
+  { something transparent changes nothing with these modes }
   Result := (BlendMode = kSkBlendDst) or (Alpha = 0) and (ColorFilter = nil) and (BlendMode in [kSkBlendSrcOver,
     kSkBlendSrcATop, kSkBlendDstOut, kSkBlendDstOver, kSkBlendPlus]);
 end;
@@ -89,8 +91,10 @@ begin
   Result.Join := StrokeJoin;
   case Style of
     kSkFill:
+      { less than 0 means that it is filled }
       Result.Width := -1;
     kSkStrokeAndFill:
+      { a line without a width adds nothing to the shape }
       if StrokeWidth = 0 then
         Result.Width := -1
       else

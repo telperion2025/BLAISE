@@ -102,6 +102,7 @@ begin
   A10 := M.Vals[0, 1];
   A11 := M.Vals[1, 1];
   A12 := M.Vals[2, 1];
+  { the parts of which the determinant and the inverse are made }
   B0 := A00 * A11 - A01 * A10;
   B1 := A00 * A12 - A02 * A10;
   B2 := A01 * A12 - A02 * A11;
@@ -111,6 +112,7 @@ begin
   Determinant := B0 * B5 - B1 * B4 + B2 * B3;
   if Determinant = 0 then Exit(False);
   Factor := 1 / Determinant;
+  { so near to 0 that the numbers do not fit }
   if IsNan(Factor) or (Abs(Factor) > kMaxFloat) then Exit(False);
   B0 := B0 * Factor;
   B1 := B1 * Factor;
@@ -127,6 +129,7 @@ begin
   Inverse.Vals[0, 2] := A10 * B4 - A11 * B3;
   Inverse.Vals[1, 2] := A01 * B3 - A00 * B4;
   Inverse.Vals[2, 2] := B0;
+  { none of the results may have got too large }
   for Row := 0 to 2 do
     for Column := 0 to 2 do
       if IsNan(Inverse.Vals[Row, Column]) or IsInfinite(Inverse.Vals[Row, Column]) then Exit(False);
@@ -153,6 +156,7 @@ end;
 function ApplyInverseMatrix(const M: TSkMatrix3x3; const V: TSkVector3): TSkVector3;
 var Inverse: TSkMatrix3x3; Found: Boolean;
 begin
+  { nothing would change }
   if CompareByte(M, kSkGamutXYZ, SizeOf(M)) = 0 then Exit(V);
   Found := InvertMatrix(M, Inverse);
   Assert(Found);
@@ -164,9 +168,12 @@ end;
 function EvaluateTransfer(const T: TSkTransferFunction; X: Single): Single;
 var Sign, AbsX, Base: Single;
 begin
+  { below 0 the curve is the same, but turned round }
   if X < 0 then Sign := -1 else Sign := 1;
   AbsX := Abs(X);
+  { the straight part, near black }
   if AbsX <= T.D then Exit(Sign * (T.C * AbsX + T.F));
+  { rounding may lead to a little less than 0 }
   Base := StdMax(Single(T.A * AbsX + T.B), Single(0));
   if T.G = 1 then Exit(Sign * (Base + T.E));
   Result := Sign * (PowF(Base, T.G) + T.E);
@@ -179,8 +186,10 @@ var Lower: Single;
 begin
   Inverse := Default(TSkTransferFunction);
   Lower := T.C * T.D + T.F;
+  { the two parts do not meet, so there is no single inverse }
   if Abs(Lower - AtD) > 1 / 512 then Exit(False);
   Inverse.D := Lower;
+  { the straight part has a length }
   if Inverse.D > 0 then
   begin
     Inverse.C := Single(1) / T.C;
@@ -191,6 +200,7 @@ begin
   Inverse.B := -Factor * T.E;
   Inverse.E := -T.B / T.A;
   if Inverse.A < 0 then Exit(False);
+  { the power must not get anything below 0 }
   if Inverse.A * Inverse.D + Inverse.B < 0 then Inverse.B := -Inverse.A * Inverse.D;
   Result := True;
 end;
@@ -204,6 +214,7 @@ begin
   if IsNan(AtOne) or IsInfinite(AtOne) then Exit(False);
   if AtOne < 0 then Sign := -1 else Sign := 1;
   AtOne := AtOne * Sign;
+  { 1 is in the straight part, or in the curved one }
   if AtOne < Inverse.D then Inverse.F := Single(1) - Sign * Inverse.C * AtOne
   else Inverse.E := Single(1) - Sign * PowF(Inverse.A * AtOne + Inverse.B, Inverse.G);
   Result := True;
@@ -218,6 +229,7 @@ end;
 function ApplyInverseTransfer(const T: TSkTransferFunction; const V: TSkVector3): TSkVector3;
 var Inverse: TSkTransferFunction; Found: Boolean;
 begin
+  { nothing would change }
   if CompareByte(T, kSkTransferLinear, SizeOf(T)) = 0 then Exit(V);
   Found := InvertTransfer(T, Inverse);
   Assert(Found);
@@ -235,9 +247,11 @@ const
 var Source, Target: TSkVector3; I: LongInt;
 begin
   Assert((WX >= 0) and (WX <= 1) and (WY >= 0) and (WY <= 1));
+  { the two whites as the eye's three receptors see them }
   Source := ApplyMatrix(ToCones, TSkVector3.Create(WX / WY, 1, (Single(1) - WX - WY) / WY));
   Target := ApplyMatrix(ToCones, D50);
   Result := Default(TSkMatrix3x3);
+  { each of the three is made stronger or weaker by itself }
   for I := 0 to 2 do Result.Vals[I, I] := Target.Vals[I] / Source.Vals[I];
   Result := ConcatMatrices(FromCones, ConcatMatrices(Result, ToCones));
 end;
@@ -245,6 +259,7 @@ end;
 function PrimariesToXYZD50(RX, RY, GX, GY, BX, BY, WX, WY: Single): TSkMatrix3x3;
 var Primaries, Inverse, Scale: TSkMatrix3x3; XYZ: TSkVector3; I: LongInt; Found: Boolean;
 begin
+  { the three numbers of each primary add up to 1 }
   Primaries.Vals[0, 0] := RX;
   Primaries.Vals[0, 1] := GX;
   Primaries.Vals[0, 2] := BX;
@@ -256,6 +271,7 @@ begin
   Primaries.Vals[2, 2] := Single(1) - BX - BY;
   Found := InvertMatrix(Primaries, Inverse);
   Assert(Found);
+  { how much of each primary makes this white }
   XYZ := ApplyMatrix(Inverse, TSkVector3.Create(WX / WY, 1, (Single(1) - WX - WY) / WY));
   Scale := Default(TSkMatrix3x3);
   for I := 0 to 2 do Scale.Vals[I, I] := XYZ.Vals[I];
@@ -280,7 +296,9 @@ const
 function Log2Approximate(X: Single): Single;
 var Bits: LongInt absolute X; M: Single; MantissaBits: LongInt absolute M; E: Single;
 begin
+  { the bits of a number are nearly its logarithm already }
   E := Single(Bits) * (kOne / kMantissa);
+  { the same digits, but between 0.5 and 1 }
   MantissaBits := (Bits and $007FFFFF) or $3F000000;
   Result := E - kLogOffset - kLogFactor * M - kLogDividend / (kLogDivisor + M);
 end;
@@ -288,12 +306,14 @@ end;
 function Exp2Approximate(X: Single): Single;
 var Fraction, Value: Single; Bits: LongInt; BitsAsSingle: Single absolute Bits;
 begin
+  { too large or too small for a number of this kind }
   if X > 128 then Exit(Infinity);
   if X < -127 then Exit(0);
   Fraction := X - Single(Floor(X));
   Value := kMantissa * (X + kExpOffset - kExpFactor * Fraction + kExpDividend / (kExpDivisor - Fraction));
   if Value >= 2147483648 then Exit(Infinity);
   if Value < 0 then Exit(0);
+  { the bits of the number that is looked for }
   Bits := Trunc(Value);
   Result := BitsAsSingle;
 end;
@@ -302,6 +322,7 @@ function PowApproximate(X, Y: Single): Single;
 begin
   if X <= 0 then Exit(0);
   if X = 1 then Exit(1);
+  { a power is a product of logarithms }
   Result := Exp2Approximate(Log2Approximate(X) * Y);
 end;
 
@@ -319,6 +340,7 @@ var AtOne, Sign: Single; Found: Boolean;
 begin
   Found := StartInverse(T, PowApproximate(T.A * T.D + T.B, T.G) + T.E, PowApproximate(T.A, -T.G), Result);
   Assert(Found);
+  { so that 1 stays 1 there and back }
   AtOne := EvaluateTransferApproximate(T, 1);
   if AtOne < 0 then Sign := -1 else Sign := 1;
   AtOne := AtOne * Sign;

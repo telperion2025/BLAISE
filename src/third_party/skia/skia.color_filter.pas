@@ -130,6 +130,7 @@ var
   Made: TSkBlendColorFilter;
   Pinned: TSkColor4f;
 begin
+  { no number becomes 0 here }
   Pinned := Color;
   if not (Pinned.A > 0) then
     Pinned.A := 0
@@ -137,6 +138,7 @@ begin
     Pinned.A := 1;
   if Mode = kSkBlendClear then
   begin
+    { all of these come down to a simpler one }
     Pinned := TSkColor4f.Create(0, 0, 0, 0);
     Mode := kSkBlendSrc;
   end
@@ -157,6 +159,7 @@ end;
 
 procedure TSkBlendColorFilter.AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean);
 begin
+  { the colour of the filter is what is drawn, and the one that comes in is below it }
   P.Append(TSkPipelineOp.MoveSrcDst);
   P.AppendConstantColor(FColor.Premul);
   P.AppendBlendMode(FMode);
@@ -187,8 +190,10 @@ procedure TSkMatrixColorFilter.AppendStages(var P: TSkRasterPipeline; IsOpaque: 
 var
   Numbers: PSingle;
 begin
+  { a matrix is meant for colours that are not multiplied }
   if not IsOpaque then
     P.Append(TSkPipelineOp.Unpremul);
+  { the numbers have to live as long as the steps do }
   Numbers := P.Arena.AllocSingles(Length(FMatrix));
   Move(FMatrix, Numbers^, SizeOf(FMatrix));
   P.Append(TSkPipelineOp.Matrix4x5, Numbers);
@@ -199,6 +204,7 @@ end;
 
 function TSkMatrixColorFilter.IsAlphaUnchanged: Boolean;
 begin
+  { the row for alpha takes alpha and nothing else }
   Result := SkNearlyZero(FMatrix[15]) and SkNearlyZero(FMatrix[16]) and SkNearlyZero(FMatrix[17])
     and SkNearlyZero(FMatrix[18] - 1) and SkNearlyZero(FMatrix[19]);
 end;
@@ -227,11 +233,13 @@ begin
   Tables := P.Arena.Alloc(SizeOf(FTables));
   Move(FTables, Tables^, SizeOf(FTables));
   Context := P.Arena.Alloc(SizeOf(TSkTablesContext));
+  { the four tables lie one after the other }
   Context.A := Tables;
   Context.R := Tables + 256;
   Context.G := Tables + 512;
   Context.B := Tables + 768;
   P.Append(TSkPipelineOp.ByteTables, Context);
+  { even an opaque colour may be no longer opaque }
   if not IsOpaque or (FTables[0][255] <> 255) then
     P.Append(TSkPipelineOp.Premul);
 end;
@@ -285,6 +293,7 @@ begin
 end;
 
 function SkComposeColorFilters(const Outer, Inner: ISkColorFilter): ISkColorFilter;
+{ with only one of them there is nothing to put together }
 var
   Made: TSkComposeColorFilter;
 begin
@@ -301,6 +310,7 @@ end;
 procedure TSkComposeColorFilter.AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean);
 begin
   FInner.AppendStages(P, IsOpaque);
+  { after the first one the colour may be opaque no longer }
   FOuter.AppendStages(P, IsOpaque and FInner.IsAlphaUnchanged);
 end;
 
@@ -317,6 +327,7 @@ var
   P: TSkRasterPipeline;
   Memory: TSkMemoryContext;
 begin
+  { the steps run for a single pixel, which is the result }
   Arena := TSkPipelineArena.Create;
   P := TSkRasterPipeline.Create(Arena);
   P.AppendConstantColor(Color.Premul);
@@ -331,6 +342,7 @@ end;
 
 function SkFilterAffectsTransparentBlack(const Filter: ISkColorFilter): Boolean;
 begin
+  { tried out on the empty pixel }
   Result := (Filter <> nil) and (SkFilterColor(TSkColor4f.Create(0, 0, 0, 0), Filter).ToSkColor <> 0);
 end;
 
