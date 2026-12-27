@@ -543,9 +543,17 @@ begin
   if not Request.Url.IsValid then
     Exit(False);
   if Request.Url.SchemeIs('data') then
-    Exit(FetchData(Request.Url, Answer));
+  begin
+    Result := FetchData(Request.Url, Answer);
+    Answer.Url := Request.Url;
+    Exit;
+  end;
   if Request.Url.SchemeIs('blob') then
-    Exit(Assigned(OnFetchBlob) and OnFetchBlob(Request.Url, Answer));
+  begin
+    Result := Assigned(OnFetchBlob) and OnFetchBlob(Request.Url, Answer);
+    Answer.Url := Request.Url;
+    Exit;
+  end;
   J.Request := Request;
   J.IsCross := False;
   for I := 0 to kMaxRedirects do

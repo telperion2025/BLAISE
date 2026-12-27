@@ -30,14 +30,15 @@ const
     iHTMLPreElement);
   kSVGInterfaces: array[TSVGTag] of Word = (
     iSVGElement, iSVGAElement, iSVGAnimateElement, iSVGElement, iSVGAnimateMotionElement, iSVGAnimateTransformElement,
-    iSVGCircleElement, iSVGClipPathElement, iSVGDefsElement, iSVGDescElement, iSVGEllipseElement, iHTMLUnknownElement,
-    iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement,
-    iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement,
-    iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement,
-    iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement,
-    iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iHTMLUnknownElement, iSVGFilterElement,
-    iSVGForeignObjectElement, iSVGGElement, iSVGImageElement, iSVGLineElement, iSVGLinearGradientElement,
-    iSVGMarkerElement, iSVGMaskElement, iSVGMetadataElement, iSVGMPathElement, iSVGPathElement, iSVGPatternElement,
-    iSVGPolygonElement, iSVGPolylineElement, iSVGRadialGradientElement, iSVGRectElement, iSVGScriptElement,
-    iSVGSetElement, iSVGStopElement, iSVGStyleElement, iSVGSVGElement, iSVGSwitchElement, iSVGSymbolElement,
-    iSVGTextElement, iSVGTextPathElement, iSVGTitleElement, iSVGTSpanElement, iSVGUseElement, iSVGViewElement);
+    iSVGCircleElement, iSVGClipPathElement, iSVGDefsElement, iSVGDescElement, iSVGEllipseElement, iSVGFEBlendElement,
+    iSVGFEColorMatrixElement, iSVGFEComponentTransferElement, iSVGFECompositeElement, iSVGFEConvolveMatrixElement,
+    iSVGFEDiffuseLightingElement, iSVGFEDisplacementMapElement, iSVGFEDistantLightElement, iSVGFEDropShadowElement,
+    iSVGFEFloodElement, iSVGFEFuncAElement, iSVGFEFuncBElement, iSVGFEFuncGElement, iSVGFEFuncRElement,
+    iSVGFEGaussianBlurElement, iSVGFEImageElement, iSVGFEMergeElement, iSVGFEMergeNodeElement, iSVGFEMorphologyElement,
+    iSVGFEOffsetElement, iSVGFEPointLightElement, iSVGFESpecularLightingElement, iSVGFESpotLightElement,
+    iSVGFETileElement, iSVGFETurbulenceElement, iSVGFilterElement, iSVGForeignObjectElement, iSVGGElement,
+    iSVGImageElement, iSVGLineElement, iSVGLinearGradientElement, iSVGMarkerElement, iSVGMaskElement,
+    iSVGMetadataElement, iSVGMPathElement, iSVGPathElement, iSVGPatternElement, iSVGPolygonElement, iSVGPolylineElement,
+    iSVGRadialGradientElement, iSVGRectElement, iSVGScriptElement, iSVGSetElement, iSVGStopElement, iSVGStyleElement,
+    iSVGSVGElement, iSVGSwitchElement, iSVGSymbolElement, iSVGTextElement, iSVGTextPathElement, iSVGTitleElement,
+    iSVGTSpanElement, iSVGUseElement, iSVGViewElement);

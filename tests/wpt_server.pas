@@ -259,6 +259,13 @@ begin
     else if Name = 'GET' then
       Value := StringReplace(StringReplace(QueryValue(Request.Url.Query, First), '&', '&amp;', [rfReplaceAll]), '<',
         '&lt;', [rfReplaceAll])
+    else if Copy(Name, 1, 18) = 'header_or_default(' then
+    begin
+      First := Trim(Copy(Name, 19, Pos(',', Name) - 19));
+      Second := Copy(Name, Pos(',', Name) + 1, MaxInt);
+      if not FindHeader(Request.Headers, First, Value) then
+        Value := Trim(Copy(Second, 1, Length(Second) - 1));
+    end
     else if Name = 'location' then
     begin
       if First = 'server' then

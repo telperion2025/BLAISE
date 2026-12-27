@@ -71,6 +71,8 @@ type
     { of an object whose map has kIsAccessCheckNeeded: 0 if those who run now may use it. Otherwise an ordinary object
       with all the properties of it that they may know of }
     Foreign: function(V: TTagged): TTagged;
+    { nobody can give it another one }
+    HasFixedPrototype: function(V: TTagged): Boolean;
     { a frame in a foreign window. False if there is none }
     ForeignItem: function(V: TTagged; const Key: TPropertyKey; out Value: TTagged): Boolean;
     { they may not: throws }
@@ -1808,6 +1810,7 @@ begin
     Exit(True);
   { Object.prototype never gets another one }
   if (V = NativeOf(CurrentNativeContext, TNativeSlot.sObjectPrototype)) or
+    Assigned(ApiHooks.HasFixedPrototype) and ApiHooks.HasFixedPrototype(V) or
     (Map.InstanceType = TInstanceType.JS_MODULE_NAMESPACE) then
     Exit(Fail(ShouldThrow, TMessageTemplate.kImmutablePrototypeSet, V));
   if not (TMapFlag.kIsExtensible in Map.Flags) then
@@ -1915,7 +1918,12 @@ begin
     TInstanceType.JS_PROXY:
       Exit(ProxyPreventExtensions(V, ShouldThrow));
     TInstanceType.JS_GLOBAL_PROXY:
+    begin
+      { a window may always get more }
+      if Assigned(ApiHooks.HasFixedPrototype) then
+        Exit(Fail(ShouldThrow, TMessageTemplate.kCannotPreventExt));
       Exit(PreventExtensions(Map.Prototype, ShouldThrow));
+    end;
     TInstanceType.JS_TYPED_ARRAY:
       { its elements may come and go }
       if not IsFixedLength(V) then
@@ -2207,7 +2215,12 @@ begin
       begin
         Getter := PAccessorPair(At(P.Value)).Getter;
         if Getter = UndefinedValue then
+        begin
+          { what others may set, but not see }
+          if ForeignOf(Holder) <> 0 then
+            ApiHooks.Deny(Holder);
           Exit(UndefinedValue);
+        end;
         Result := Call(Getter, Receiver);
       end;
     TPropertyKind.kNative:

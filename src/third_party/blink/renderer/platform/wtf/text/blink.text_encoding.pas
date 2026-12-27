@@ -15,7 +15,7 @@ unit blink.text_encoding;
 
 interface
 
-uses base.containers.span;
+uses base.containers.span, url.gurl;
 
 type
   TTextEncoding = record
@@ -32,6 +32,8 @@ type
     { with U+FFFD for what is not right }
     function Decode(const Data: TByteSpan; out SawError: Boolean): UnicodeString; overload;
     function Decode(const Data: TByteSpan): UnicodeString; overload;
+    { characters that it has not become &#1234; }
+    function Encode(const Text: UnicodeString): RawByteString;
     class operator Equal(const A, B: TTextEncoding): Boolean; inline;
   end;
 
@@ -40,10 +42,12 @@ function Utf16LittleEndianEncoding: TTextEncoding;
 function Utf16BigEndianEncoding: TTextEncoding;
 { which is windows-1252 }
 function Latin1Encoding: TTextEncoding;
+{ an address from a page in this character set, which its query is then in }
+function ResolveIn(const Base: TGURL; const Text: UnicodeString; const Charset: string): TGURL;
 
 implementation
 
-uses icu.ucnv;
+uses SysUtils, icu.ucnv, base.strings.string_view, url.url_canon, url.url_canon_icu;
 
 const
   kReplacementCharacter = #$FFFD;
@@ -139,6 +143,48 @@ function TTextEncoding.Decode(const Data: TByteSpan): UnicodeString;
 var SawError: Boolean;
 begin
   Result := Decode(Data, SawError);
+end;
+
+function Entity(CodePoint: LongWord): RawByteString;
+begin
+  Result := '&#' + IntToStr(CodePoint) + ';';
+end;
+
+function TTextEncoding.Encode(const Text: UnicodeString): RawByteString;
+var Converter: UConverter;
+begin
+  if (FName = '') or (FName = 'UTF-8') or (FName = 'UTF-16LE') or (FName = 'UTF-16BE') or (FName = 'replacement') then
+  begin
+    Result := UTF8Encode(Text);
+    SetCodePage(Result, CP_NONE, False);
+    Exit;
+  end;
+  Result := '';
+  Converter := ucnv_open(FName);
+  Converter.FromUnicode(SV(Text), @Entity, Result);
+  Converter.Free;
+end;
+
+var
+  { of the last page that was not in UTF-8 }
+  LastCharset: string;
+  LastConverter: TCharsetConverter;
+
+function ResolveIn(const Base: TGURL; const Text: UnicodeString; const Charset: string): TGURL;
+var
+  Encoding: TTextEncoding;
+begin
+  if (Charset = '') or (Charset = 'UTF-8') or (Pos('?', Text) = 0) then Exit(Base.Resolve(SV(Text)));
+  if Charset <> LastCharset then
+  begin
+    LastCharset := Charset;
+    LastConverter := nil;
+    Encoding := TTextEncoding.Create(Charset).ClosestByteBasedEquivalent;
+    if Encoding.IsValid and not (Encoding = Utf8Encoding) and (Encoding.Name <> 'replacement') then
+      { it stays, as there are few character sets }
+      LastConverter := TIcuCharsetConverter.Create(ucnv_open(Encoding.Name));
+  end;
+  Result := Base.Resolve(SV(Text), LastConverter);
 end;
 
 function Utf8Encoding: TTextEncoding;

@@ -57,6 +57,7 @@ type
     function Text: UnicodeString;
     function MimeType: RawByteString;
     procedure Forget;
+    procedure Abort;
   end;
 
   TUpload = class(TEventTarget)
@@ -76,6 +77,7 @@ type
     Sent: Int64;
     procedure Trace(Visitor: TVisitor); override;
     procedure Run; override;
+    procedure Abort; override;
   end;
 
 procedure TUpload.Trace(Visitor: TVisitor);
@@ -183,9 +185,16 @@ begin
   Visitor.Trace(Request);
 end;
 
+procedure TAnswerTask.Abort;
+begin
+  Cancel;
+  if Request.Round = Round then
+    Request.Abort;
+end;
+
 procedure TAnswerTask.Run;
 begin
-  if (Request.Round <> Round) or not Request.Window.IsShown then
+  if (Request.Round <> Round) or Request.Window.Holds(Self) then
     Exit;
   if IsLate then
     Request.FailWith('timeout')
@@ -508,6 +517,7 @@ begin
     Task.Round := R.Round;
     Task.Sent := Length(Request.Body);
     Task.IsThere := Fetch(Request, Task.Answer);
+    R.Window.NoteLoad(Task);
     if (R.Timeout > 0) and (Task.Answer.Delay > R.Timeout) then
     begin
       Task.IsLate := True;
@@ -530,18 +540,20 @@ begin
   end;
 end;
 
-procedure Abort(C: TCall);
-var
-  R: TXMLHttpRequest;
+procedure TXMLHttpRequest.Abort;
 begin
-  R := This(C);
-  Inc(R.Round);
-  if ((R.State = kOpened) and R.IsSent) or (R.State = kHeadersReceived) or (R.State = kLoading) then
-    R.FailWith('abort');
-  if R.State = kDone then
-    R.State := kUnsent;
-  R.Forget;
-  R.IsSent := False;
+  Inc(Round);
+  if ((State = kOpened) and IsSent) or (State = kHeadersReceived) or (State = kLoading) then
+    FailWith('abort');
+  if State = kDone then
+    State := kUnsent;
+  Forget;
+  IsSent := False;
+end;
+
+procedure Abort(C: TCall);
+begin
+  This(C).Abort;
 end;
 
 procedure GetUrl(C: TCall);

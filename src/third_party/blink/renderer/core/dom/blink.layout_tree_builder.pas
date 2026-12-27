@@ -69,6 +69,9 @@ type
     procedure SetNaturalSize(Box: TLayoutReplaced; Element: TElement);
     function InsertBox(Element: TElement; PseudoId: TPseudoId; Style: TComputedStyle; const Context: TContext;
       Item: TLayoutObject = nil): TLayoutObject;
+    { those that a style names, whether they are painted or not }
+    procedure LoadImages(Value: TCSSValue);
+    procedure LoadImagesOf(Style: TComputedStyle);
     procedure AttachElement(Element: TElement; var Context: TContext);
     procedure AttachSVGChildren(Element: TElement; Style: TComputedStyle; Parent: TLayoutObject);
     function StyleOfSVG(Element: TElement; ParentStyle: TComputedStyle): TComputedStyle;
@@ -110,7 +113,8 @@ var
 implementation
 
 uses
-  SysUtils, gfx.geometry, base.strings.string_view, icu.uchar, blink.atomic_string, blink.qualified_name,
+  SysUtils, gfx.geometry, base.strings.string_view, blink.text_encoding, icu.uchar, blink.atomic_string,
+  blink.qualified_name,
   blink.string_functions,
   blink.css_property_names, blink.css_values, blink.css_image_values, blink.layout_style, blink.counter_style,
   blink.character_break_iterator, blink.html_parser_idioms, blink.image_resource, blink.form_state,
@@ -439,6 +443,29 @@ begin
     (Element.HTMLTag = kEmbedTag) and (KindOfEmbedded(Element, True) = TEmbeddedKind.kNothing);
 end;
 
+procedure TLayoutTreeBuilder.LoadImages(Value: TCSSValue);
+var
+  I: LongInt;
+  Scale: Double;
+begin
+  if Value is TCSSValueList then
+    for I := 0 to TCSSValueList(Value).Count - 1 do
+      LoadImages(TCSSValueList(Value)[I])
+  else if Value is TCSSCursorImageValue then
+    LoadImages(TCSSCursorImageValue(Value).Image)
+  else if (Value is TCSSImageValue) or (Value is TCSSImageSetValue) then
+    FEngine.Images.ImageOf(Value, Scale);
+end;
+
+procedure TLayoutTreeBuilder.LoadImagesOf(Style: TComputedStyle);
+begin
+  LoadImages(Style.BackgroundImage);
+  LoadImages(Style.BorderImageSource);
+  LoadImages(Style.MaskImage);
+  LoadImages(Style.WebkitMaskBoxImageSource);
+  LoadImages(Style.Cursor);
+end;
+
 procedure TLayoutTreeBuilder.AttachElement(Element: TElement; var Context: TContext);
 var
   Style: TComputedStyle;
@@ -450,6 +477,7 @@ begin
   Element.LayoutObject := nil;
   Style := StyleOf(Element);
   if (Style = nil) or (Style.Display = TDisplay.kNone) or IsNeverRendered(Element, Scripting) then Exit;
+  LoadImagesOf(Style);
   Inner := Context;
   Box := InsertBox(Element, kPseudoIdNone, Style, Context);
   if Box <> nil then
@@ -597,7 +625,8 @@ begin
   if IsUsed then Result.SVG.UseElement := Parent.Element;
   if Kind <> TSVGKind.kImage then Exit;
   if FEngineOfUse = nil then Result.SVG.Image := FEngine.ImageOf(Element)
-  else Result.SVG.Image := FEngine.Images.Load(FEngineOfUse.BaseUrl.Resolve(SV(EmbeddedUrl(Element))));
+  else Result.SVG.Image := FEngine.Images.Load(ResolveIn(FEngineOfUse.BaseUrl, EmbeddedUrl(Element),
+    string(Element.GetDocument.CharacterSet)));
 end;
 
 { by a use, or within something that is used }
@@ -836,7 +865,7 @@ begin
     Target := ElementOfHref(Where, Address, Where)
   else
   begin
-    Url := Where.BaseUrl.Resolve(SV(Address));
+    Url := ResolveIn(Where.BaseUrl, Address, string(Original.GetDocument.CharacterSet));
     Where := FView;
     Target := ElementOfAddress(Url, Where);
   end;
@@ -959,6 +988,7 @@ begin
   if (Style = nil) or (Style.Display = TDisplay.kNone) or ContentIsNone(Style) then Exit;
   if ContentIsNormal(Style) and ((PseudoId <> kPseudoIdMarker) or
     IsWordValue(Parent.ListStyleType, Kw.kNone) and not Parent.GeneratesMarkerImage) then Exit;
+  LoadImagesOf(Style);
   Box := InsertBox(Element, PseudoId, Style, Context, Item);
   if Box = nil then
   begin

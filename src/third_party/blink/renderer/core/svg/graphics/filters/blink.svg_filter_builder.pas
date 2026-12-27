@@ -43,7 +43,7 @@ implementation
 uses
   Math, skia.blend_mode, skia.canvas, skia.effect_shaders, skia.image, skia.image_filter_types, skia.image_filters,
   skia.matrix, skia.paint, skia.pixmap, skia.rect, skia.shader, cc.paint_filter, cc.paint_image, cc.paint_op_buffer,
-  url.gurl, base.strings.string_view, blink.affine_transform, blink.color, blink.computed_style,
+  url.gurl, base.strings.string_view, blink.text_encoding, blink.affine_transform, blink.color, blink.computed_style,
   blink.css_primitive_value, blink.css_unit_type, blink.css_value, blink.css_value_keywords, blink.embedded_content,
   blink.float_rounded_rect, blink.html_parser_idioms, blink.image, blink.layout_style, blink.length,
     blink.paint_artifact,
@@ -756,7 +756,7 @@ var
   Spec: RawByteString;
 begin
   Href := HrefOfSVG(FElement);
-  Url := FContext.View.BaseUrl.Resolve(SV(Href));
+  Url := ResolveIn(FContext.View.BaseUrl, Href, string(FElement.GetDocument.CharacterSet));
   if ((Href <> '') and (Href[1] = '#')) or Url.EqualsIgnoringRef(FContext.View.BaseUrl) then
   begin
     Drawn := TFEElementImage.Create(FFilter);

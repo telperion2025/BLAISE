@@ -25,6 +25,8 @@ type
     procedure Run; virtual; abstract;
     { it will not run any more }
     procedure Cancel;
+    { the page does not want any more what this brings }
+    procedure Abort; virtual;
     property IsCanceled: Boolean read FIsCanceled;
     property IsPosted: Boolean read FIsPosted;
     property Time: Int64 read FTime;
@@ -141,6 +143,11 @@ begin
     I := Down;
   end;
   Tasks[I] := Last;
+end;
+
+procedure TTask.Abort;
+begin
+  Cancel;
 end;
 
 procedure TTask.Cancel;

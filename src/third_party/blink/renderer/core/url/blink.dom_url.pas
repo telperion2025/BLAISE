@@ -45,14 +45,14 @@ function UrlPartText(const Url: TGURL; Part: TUrlPart): UnicodeString;
 function SetUrlPart(const Url: TGURL; Part: TUrlPart; const Text: UnicodeString; out Changed: TGURL): Boolean;
 { application/x-www-form-urlencoded }
 function ParseForm(const Text: UnicodeString): TNameValues;
-function FormText(const Items: TNameValues): RawByteString;
+function FormText(const Items: TNameValues; const Charset: string = 'UTF-8'): RawByteString;
 function EncodeFormPart(const S: RawByteString): RawByteString;
 procedure RegisterUrls;
 
 implementation
 
 uses
-  url.url_canon, url.origin, base.strings.string_view, v8.objects, blink.idl, blink.v8_binding;
+  url.url_canon, url.origin, blink.text_encoding, base.strings.string_view, v8.objects, blink.idl, blink.v8_binding;
 
 function Wide(const S: RawByteString): UnicodeString; inline;
 begin
@@ -315,16 +315,18 @@ begin
       Result := Result + '%' + kHex[Ord(Ch) shr 4] + kHex[Ord(Ch) and 15];
 end;
 
-function FormText(const Items: TNameValues): RawByteString;
+function FormText(const Items: TNameValues; const Charset: string): RawByteString;
 var
   P: TNameValue;
+  Encoding: TTextEncoding;
 begin
+  Encoding := TTextEncoding.Create(Charset);
   Result := '';
   for P in Items do
   begin
     if Result <> '' then
       Result := Result + '&';
-    Result := Result + EncodeFormPart(UTF8Encode(P.Name)) + '=' + EncodeFormPart(UTF8Encode(P.Value));
+    Result := Result + EncodeFormPart(Encoding.Encode(P.Name)) + '=' + EncodeFormPart(Encoding.Encode(P.Value));
   end;
 end;
 

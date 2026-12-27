@@ -42,6 +42,9 @@ function HrefOfSVG(Element: TElement): UnicodeString;
 function EmbeddedUrl(Element: TElement): UnicodeString;
 { what a file seems to be, going by the end of its name. Empty if that says nothing }
 function MimeTypeOfUrl(const Url: UnicodeString): UnicodeString;
+function IsImageMimeType(const MimeType: UnicodeString): Boolean;
+{ a page or a text }
+function IsFrameMimeType(const MimeType: UnicodeString): Boolean;
 { of an attribute type, without what may follow a semicolon }
 function MimeTypeOf(const Text: UnicodeString): UnicodeString;
 
@@ -86,7 +89,6 @@ begin
   Result := False;
 end;
 
-{ a page or a text }
 function IsFrameMimeType(const MimeType: UnicodeString): Boolean;
 begin
   Result := (Copy(MimeType, 1, 5) = 'text/') or (MimeType = 'application/xhtml+xml') or

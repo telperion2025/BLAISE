@@ -58,7 +58,8 @@ type
 
     { what a link on this page leads to; not valid if that is impossible }
     function Resolve(const Relative: TStringView): TGURL; overload;
-    function Resolve(const Relative: TStringView16): TGURL; overload;
+    { Converter: what the character set of a page makes of a query, or nil for UTF-8 }
+    function Resolve(const Relative: TStringView16; Converter: TCharsetConverter = nil): TGURL; overload;
     function ReplaceComponents(const Replacements: TReplacements): TGURL; overload;
     function ReplaceComponents(const Replacements: TReplacementsW): TGURL; overload;
     { http://host/ ; not valid for what is not standard }
@@ -302,12 +303,12 @@ begin
   else Result := GURL;
 end;
 
-function TGURL.Resolve(const Relative: TStringView16): TGURL;
+function TGURL.Resolve(const Relative: TStringView16; Converter: TCharsetConverter): TGURL;
 var
   Output: TCanonOutput;
   R: TGURL;
 begin
-  if FIsValid and ResolveRelative(SV(FSpec), FParsed, Relative, nil, Output, R.FParsed) then
+  if FIsValid and ResolveRelative(SV(FSpec), FParsed, Relative, Converter, Output, R.FParsed) then
   begin
     R.Take(Output);
     R.FIsValid := True;

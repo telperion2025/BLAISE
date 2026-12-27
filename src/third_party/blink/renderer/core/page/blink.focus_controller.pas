@@ -691,7 +691,9 @@ begin
   List := AutofocusOf(Window);
   if List.IsDone or (List.Elements = nil) then
     Exit;
-  if (Window.Document.FocusedElement <> nil) or (Window.Document.CSSTarget <> nil) then
+  { somebody has the focus already, be it in a page within this one; or the address says which place is to be shown }
+  if (Window.Document.FocusedElement <> nil) or (Window.Document.CSSTarget <> nil) or (FocusedWindow <> Window) and
+    (FocusedWindow <> nil) and (FocusedWindow.Frame <> nil) and (FocusedWindow.Frame.Top.Window = Window) then
   begin
     FinishAutofocus(Window.Document);
     Exit;

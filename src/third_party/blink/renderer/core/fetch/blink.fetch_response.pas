@@ -211,6 +211,7 @@ type
     IsDone: Boolean;
     procedure Trace(Visitor: TVisitor); override;
     procedure Run; override;
+    procedure Abort; override;
     procedure Aborted(S: TAbortSignal);
   end;
 
@@ -235,6 +236,20 @@ procedure TFetchTask.Run;
 
 begin
   if IsDone or not Window.IsShown then
+    Exit;
+  IsDone := True;
+  RunInRealm(Window.Realm, Settle);
+end;
+
+procedure TFetchTask.Abort;
+
+  procedure Settle;
+  begin
+    RejectPromise(Promise.Value, NewDOMException(TDOMExceptionCode.kAbortError, 'The user aborted a request.'));
+  end;
+
+begin
+  if IsDone then
     Exit;
   IsDone := True;
   RunInRealm(Window.Realm, Settle);
@@ -323,6 +338,8 @@ begin
   Task.Promise := TValueHolder.Create(Promise);
   Task.Signal := Request.Signal;
   Request.Signal.AddAlgorithm(Task, Task.Aborted);
+  if Task.Window <> nil then
+    Task.Window.NoteLoad(Task);
   Asked := RequestToSend(Request, C.Realm);
   if Fetch(Asked, Answer) then
   begin

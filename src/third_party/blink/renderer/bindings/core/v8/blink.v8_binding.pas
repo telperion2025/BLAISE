@@ -62,6 +62,7 @@ type
     { these fill one }
     procedure PutText(Name: PAnsiChar; const S: UnicodeString);
     procedure PutNumber(Name: PAnsiChar; D: Double);
+    procedure PutFlag(Name: PAnsiChar; Value_: Boolean);
     procedure PutObj(Name: PAnsiChar; Obj_: TScriptWrappable);
     procedure PutValue(Name: PAnsiChar; V: TTagged);
   end;
@@ -170,6 +171,11 @@ type
     Facade: TTagged;
   end;
 
+  TAccessor = record
+    Member: LongInt;
+    Get, Set_: TTagged;
+  end;
+
   { what belongs to one window: V8 calls it a context, and Blink a script state }
   TRealm = class(TScriptWrappable)
   private
@@ -178,6 +184,9 @@ type
     FConstructors, FMaps: TTagged;
     { windows and the like of other origins, and what scripts of this one see of them }
     FForeign: array of TForeignObject;
+    { of those that each object has for itself: they are made once }
+    FAccessors: array of TAccessor;
+    function AccessorOf(M, Index: LongInt; HasSetter: Boolean): TAccessor;
     function MakeInterface(Index: LongInt): TTagged;
     procedure AddMembers(Index: LongInt; Target, Constructor_: TTagged; OnlyUnforgeable: Boolean);
     procedure AddIteration(Index: LongInt; Prototype: TTagged);
@@ -323,6 +332,11 @@ function CallAndReport(Realm: TRealm; Function_, This: TTagged; const Args: arra
 { P may throw }
 function RunInRealm(Realm: TRealm; P: TNestedProcedure): Boolean;
 procedure CheckpointIfIdle;
+{ of the script that was called first. Addresses count from its page }
+function EnteredRealm: TRealm;
+{ says that this is the one. The answer is what LeaveRealm needs }
+function EnterRealm(Realm: TRealm): TRealm;
+procedure LeaveRealm(Before: TRealm);
 { from the first one to the second one a script counts as running }
 procedure HoldMicrotasks;
 procedure ReleaseMicrotasks;
@@ -362,6 +376,21 @@ var
   IgnoresRequired: Boolean;
 
 procedure SetApiHooks; forward;
+
+{ windows, locations and what they come from. V is the object itself, never the proxy of a window }
+function HasFixedPrototype(V: TTagged): Boolean;
+var
+  Obj: TScriptWrappable;
+  Realm: TRealm;
+begin
+  if TypeOf(V) = TInstanceType.JS_GLOBAL_OBJECT then
+    Exit(True);
+  Obj := Unwrap(V);
+  if Obj <> nil then
+    Exit(Obj.IdlInterface = iLocation);
+  Realm := CurrentRealm;
+  Result := (Realm <> nil) and (Realm.GlobalInterface = iWindow) and (V = Realm.PrototypeOf(iWindow));
+end;
 
 { --- who does what --- }
 
@@ -675,6 +704,13 @@ begin
   P.IsThere := True;
   P.IsNull := False;
   P.Text := S;
+end;
+
+procedure TIdlValue.PutFlag(Name: PAnsiChar; Value_: Boolean);
+begin
+  if Place(Name).Kind = TIdlKind.kUndefined then
+    Place(Name).Kind := TIdlKind.kBoolean;
+  PutNumber(Name, Ord(Value_));
 end;
 
 procedure TIdlValue.PutNumber(Name: PAnsiChar; D: Double);
@@ -2200,6 +2236,11 @@ begin
     Visitor.Trace(FForeign[I].Obj);
     Visitor.TraceValue(FForeign[I].Facade);
   end;
+  for I := 0 to High(FAccessors) do
+  begin
+    Visitor.TraceValue(FAccessors[I].Get);
+    Visitor.TraceValue(FAccessors[I].Set_);
+  end;
   Visitor.TraceValue(FMaps);
   Visitor.Trace(Window);
   Visitor.Trace(CurrentEvent);
@@ -2248,12 +2289,31 @@ begin
 end;
 
 { Target gets those that belong to it, and Constructor_ those that are static. It may be 0 }
+function TRealm.AccessorOf(M, Index: LongInt; HasSetter: Boolean): TAccessor;
+var
+  I: LongInt;
+begin
+  for I := 0 to High(FAccessors) do
+    if FAccessors[I].Member = M then
+      Exit(FAccessors[I]);
+  I := Length(FAccessors);
+  SetLength(FAccessors, I + 1);
+  FAccessors[I].Member := M;
+  FAccessors[I].Set_ := UndefinedValue;
+  FAccessors[I].Get := NewMemberFunction(GetterId, M, Index, 0, 'get ' + RawByteString(kIdlMembers[M].Name));
+  if HasSetter then
+    FAccessors[I].Set_ := NewMemberFunction(SetterId, M, Index, 1, 'set ' + RawByteString(kIdlMembers[M].Name));
+  Result := FAccessors[I];
+end;
+
 procedure TRealm.AddMembers(Index: LongInt; Target, Constructor_: TTagged; OnlyUnforgeable: Boolean);
 var
   I, Attributes: LongInt;
   M: PIdlMember;
   Key: TPropertyKey;
   Holder, Get, Set_, Unscopable: TTagged;
+  Known: TAccessor;
+  HasSetter: Boolean;
 begin
   Unscopable := 0;
   for I := kIdlInterfaces[Index].First to kIdlInterfaces[Index].First + kIdlInterfaces[Index].Count - 1 do
@@ -2277,10 +2337,21 @@ begin
       Attributes := Attributes or kDontDelete;
     if TIdlMemberKind(M.Kind) = TIdlMemberKind.kAttribute then
     begin
-      Get := NewMemberFunction(GetterId, I, Index, 0, 'get ' + RawByteString(M.Name));
+      HasSetter := M.Flags and (kIdlReadOnly or kIdlReplaceable or kIdlPutForwards or kIdlLenientSetter) <>
+        kIdlReadOnly;
       Set_ := UndefinedValue;
-      if M.Flags and (kIdlReadOnly or kIdlReplaceable or kIdlPutForwards or kIdlLenientSetter) <> kIdlReadOnly then
-        Set_ := NewMemberFunction(SetterId, I, Index, 1, 'set ' + RawByteString(M.Name));
+      if OnlyUnforgeable then
+      begin
+        Known := AccessorOf(I, Index, HasSetter);
+        Get := Known.Get;
+        Set_ := Known.Set_;
+      end
+      else
+      begin
+        Get := NewMemberFunction(GetterId, I, Index, 0, 'get ' + RawByteString(M.Name));
+        if HasSetter then
+          Set_ := NewMemberFunction(SetterId, I, Index, 1, 'set ' + RawByteString(M.Name));
+      end;
       SetOwnProperty(Holder, Key, NewAccessorPair(Get, Set_), Attributes, True);
     end
     else
@@ -2380,7 +2451,10 @@ begin
     AddProperty(Result, KeyOfName(Sym[yToStringTag]), InternalizeAscii(P.Name), kDontEnum or kReadOnly);
     Exit;
   end;
-  if P.Parent >= 0 then
+  if Index = iWindow then
+    { the interface between them stands for the object with the names, made below }
+    Parent := PrototypeOf(iEventTarget)
+  else if P.Parent >= 0 then
     Parent := PrototypeOf(P.Parent)
   else if Index = iDOMException then
     Parent := Native(TNativeSlot.sErrorPrototype)
@@ -3025,6 +3099,7 @@ begin
   ApiHooks.Keys := ApiKeys;
   ApiHooks.MakeValue := ApiMakeValue;
   ApiHooks.Foreign := ApiForeign;
+  ApiHooks.HasFixedPrototype := HasFixedPrototype;
   ApiHooks.ForeignItem := ApiForeignItem;
   ApiHooks.Deny := ApiDeny;
   for I := 0 to High(kIdlTypes) do
@@ -3153,6 +3228,28 @@ var
   { how often they are held }
   Held: LongInt;
 
+var
+  { nil when no script runs }
+  Entered: TRealm;
+
+function EnteredRealm: TRealm;
+begin
+  Result := Entered;
+  if Result = nil then
+    Result := CallerRealm;
+end;
+
+function EnterRealm(Realm: TRealm): TRealm;
+begin
+  Result := Entered;
+  Entered := Realm;
+end;
+
+procedure LeaveRealm(Before: TRealm);
+begin
+  Entered := Before;
+end;
+
 procedure HoldMicrotasks;
 begin
   Inc(Held);
@@ -3184,6 +3281,7 @@ var
   Outcome: TTagged;
   First: PTagged;
   Count: LongInt;
+  Before: TRealm;
 
   procedure Run;
   begin
@@ -3196,7 +3294,14 @@ begin
   if Count > 0 then
     First := @Args[0];
   Outcome := UndefinedValue;
+  { while it runs, addresses are relative to the page that the function belongs to, which may be another one than that
+    whose timer or event has called it }
+  Before := RealmOfValue(Function_);
+  if Before = nil then
+    Before := Realm;
+  Before := EnterRealm(Before);
   Result := RunInRealm(Realm, Run);
+  LeaveRealm(Before);
   CheckpointIfIdle;
   Value := Outcome;
 end;

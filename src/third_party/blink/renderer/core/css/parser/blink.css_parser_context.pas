@@ -16,12 +16,13 @@ interface
 uses base.strings.string_view, url.gurl, blink.heap, blink.atomic_string, blink.hash_map, blink.css_parser_mode;
 
 type
-  { does not change once it is made }
+  { does not change once a style sheet is read with it }
   TCSSParserContext = class(TGarbageCollected)
   private
     FMode: TCSSParserMode;
     FIsHTMLDocument: Boolean;
     FBaseUrl: TGURL;
+    FCharset: RawByteString;
   public
     constructor Create(AMode: TCSSParserMode; AIsHTMLDocument: Boolean = False); overload;
     { ABaseUrl: that of the style sheet }
@@ -33,6 +34,8 @@ type
     { an empty address stays empty }
     function CompleteNonEmptyUrl(const Url: UnicodeString): UnicodeString;
     property BaseUrl: TGURL read FBaseUrl;
+    { of the style sheet: the queries of its addresses are in it }
+    property Charset: RawByteString read FCharset write FCharset;
     property Mode: TCSSParserMode read FMode;
     { then names of elements and attributes are the same in capitals }
     property IsHTMLDocument: Boolean read FIsHTMLDocument;
@@ -55,7 +58,7 @@ type
 
 implementation
 
-uses blink.qualified_name;
+uses blink.qualified_name, blink.text_encoding;
 
 constructor TCSSParserContext.Create(AMode: TCSSParserMode; AIsHTMLDocument: Boolean);
 begin
@@ -78,13 +81,15 @@ end;
 function TCSSParserContext.CompleteNonEmptyUrl(const Url: UnicodeString): UnicodeString;
 begin
   if Url = '' then Result := ''
-  else if FBaseUrl.IsValid then Result := FBaseUrl.Resolve(SV(Url)).PossiblyInvalidSpec
+  else if FBaseUrl.IsValid then Result := ResolveIn(FBaseUrl, Url, FCharset).PossiblyInvalidSpec
   else Result := TGURL.Create(SV(Url)).PossiblyInvalidSpec;
 end;
 
 function TCSSParserContext.WithMode(AMode: TCSSParserMode): TCSSParserContext;
 begin
-  if AMode = FMode then Result := Self else Result := TCSSParserContext.Create(AMode, FIsHTMLDocument, FBaseUrl);
+  if AMode = FMode then Exit(Self);
+  Result := TCSSParserContext.Create(AMode, FIsHTMLDocument, FBaseUrl);
+  Result.Charset := FCharset;
 end;
 
 constructor TCSSNamespaces.Create;

@@ -46,7 +46,7 @@ implementation
 uses
   base.strings.string_view, v8.objects, v8.isolate, v8.js_objects, v8.object_, v8.roots, v8.string_, blink.heap,
     blink.atomic_string,
-  blink.string_functions, blink.html_parser_idioms, blink.idl, blink.v8_binding;
+  blink.string_functions, blink.text_encoding, blink.html_parser_idioms, blink.idl, blink.v8_binding;
 
 type
   { which elements a script gave an attribute }
@@ -90,7 +90,7 @@ end;
 
 function CompleteUrl(Document: TDocument; const Text: UnicodeString): TGURL;
 begin
-  Result := BaseUrl(Document).Resolve(SV(Text));
+  Result := ResolveIn(BaseUrl(Document), Text, UTF8Encode(Document.CharacterSet));
 end;
 
 function UrlText(const Url: TGURL): UnicodeString;
@@ -350,7 +350,7 @@ var
 
   procedure ReturnWord(P: PAnsiChar);
   begin
-    if (P = nil) or ((P^ = #0) and (T.Flags and kIdlNullable <> 0)) then
+    if P = nil then
       C.ReturnTextOrNull('', T.Flags and kIdlNullable <> 0)
     else
       C.ReturnText(UnicodeString(AnsiString(P)));

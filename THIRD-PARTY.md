@@ -555,6 +555,12 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/resize_observer/blink.resize_observer.pas` | core/resize_observer. BSD |
 | `core/page/blink.drag_controller.pas` | core/page/: `drag_controller.*`, `drag_state.*`, and what core/input/ has for it in `event_handler.cc` and `mouse_event_manager.cc`. BSD, Apple |
 | `core/clipboard/blink.data_transfer.pas` | core/clipboard/: `data_transfer.*`, `data_transfer_item.*`, `data_transfer_item_list.*`, `data_object.*`, `data_object_item.*` and `clipboard_utilities.*`. BSD, Apple |
+| `core/page/scrolling/blink.element_fragment_anchor.pas` | core/: `page/scrolling/element_fragment_anchor.*`, `dom/tree_scope.cc`, `loader/frame_loader.cc` and `display_lock/display_lock_utilities.cc`. LGPL |
+| `core/url/blink.dom_origin.pas` | `core/url/dom_origin.*`, `platform/weborigin/security_origin.*` and `net/base/schemeful_site.cc`. BSD, Apple |
+| `core/loader/blink.session_history.pas` | `content/browser/renderer_host/navigation_controller_impl.*`, `navigation_entry_impl.*`, `frame_navigation_entry.*` and `core/loader/history_item.*`. BSD, Apple |
+| `modules/websockets/blink.dom_websocket.pas` | `modules/websockets/dom_websocket.*`, `websocket_common.*` and `websocket.idl`. BSD |
+| `modules/eventsource/blink.event_source.pas` | `modules/eventsource/event_source.*`, `event_source.idl` and `event_source_parser.*`. BSD, Ericsson (`licences/ericsson.txt`) |
+| `core/html/blink.html_plugin_element.pas` | `core/html/html_plugin_element.*`, `html_object_element.*` and `html_embed_element.*`. LGPL |
 
 ## V8
 

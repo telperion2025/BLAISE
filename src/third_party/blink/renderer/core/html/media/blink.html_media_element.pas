@@ -306,6 +306,10 @@ begin
     TMediaStep.kAtEnd:
       if Run_ = Element.FEndRun then
       begin
+        { this was planned for the very end. Counted in microseconds it can still seem to be a tiny bit before it, and
+          then the end would never come }
+        Element.FPosition := Element.FInfo.Duration;
+        Element.FMovedAt := 0;
         Element.UpdateClock;
         Element.TimeChanged;
       end;
@@ -1137,17 +1141,28 @@ end;
 
 { after anything that lets it run, stand or run faster }
 procedure THTMLMediaElement.UpdateClock;
+var
+  WasRunning: Boolean;
 begin
+  { take over how far it has come until now, and make plans for its end anew: those from before count no more }
+  WasRunning := FMovedAt <> 0;
   FPosition := Position;
   FMovedAt := 0;
   Inc(FEndRun);
-  if FHasPlayer and FIsPlaying and not FIsSeeking and (FReadyState >= TReadyState.kHaveFutureData) and (FRate > 0) then
+  if FPosition < FInfo.Duration then
   begin
-    FMovedAt := LoopTime;
-    if FPosition < FInfo.Duration then
+    if FHasPlayer and FIsPlaying and not FIsSeeking and (FReadyState >= TReadyState.kHaveFutureData) and
+      (FRate > 0) then
+    begin
+      FMovedAt := LoopTime;
       { one microsecond more, so that it is over then }
       PostStep(Self, TMediaStep.kAtEnd, FEndRun, (FInfo.Duration - FPosition) / FRate * 1000 + 0.001);
-  end;
+    end;
+  end
+  else if WasRunning or FHasPlayer and FIsPlaying and not FIsSeeking and (FRate > 0) then
+    { it has got to the end just now: a moment before the step that was planned for that, or because somebody has sought
+      the end while it was playing. That must still be told, so that it stops or begins again }
+    PostStep(Self, TMediaStep.kAtEnd, FEndRun);
 end;
 
 function THTMLMediaElement.OfficialPosition: Double;

@@ -24,6 +24,10 @@ type
   TFormData = class(TScriptWrappable)
   public
     Entries: array of TFormEntry;
+    { what a server gets it in; '' is UTF-8 }
+    Charset: RawByteString;
+    function Bytes(const S: UnicodeString): RawByteString;
+    function Quoted(const S: UnicodeString): RawByteString;
     procedure Trace(Visitor: TVisitor); override;
     function IdlInterface: LongInt; override;
     procedure Append(const Name, Value: UnicodeString);
@@ -67,7 +71,8 @@ procedure RegisterFormData;
 implementation
 
 uses
-  SysUtils, url.gurl, blink.atomic_string, blink.qualified_name, blink.html_elements, blink.string_functions,
+  SysUtils, url.gurl, blink.text_encoding, blink.html_parser_idioms, blink.atomic_string, blink.qualified_name,
+  blink.html_elements, blink.string_functions,
   blink.event, blink.fetcher, blink.form_state, blink.idl, blink.dom_url, blink.reflection,
   blink.element_language, blink.text_direction, v8.js_objects, v8.roots;
 
@@ -141,16 +146,15 @@ begin
     Items[I].Name := WithLineEnds(Entries[I].Name);
     Items[I].Value := WithLineEnds(TextOfEntry(Entries[I]));
   end;
-  Result := FormText(Items);
+  Result := FormText(Items, Charset);
 end;
 
-function Bytes(const S: UnicodeString): RawByteString;
+function TFormData.Bytes(const S: UnicodeString): RawByteString;
 begin
-  Result := UTF8Encode(S);
-  SetCodePage(Result, CP_NONE, False);
+  Result := TTextEncoding.Create(Charset).Encode(S);
 end;
 
-function Quoted(const S: UnicodeString): RawByteString;
+function TFormData.Quoted(const S: UnicodeString): RawByteString;
 begin
   Result := StringReplace(StringReplace(StringReplace(Bytes(S), #10, '%0A', [rfReplaceAll]), #13, '%0D',
     [rfReplaceAll]), '"', '%22', [rfReplaceAll]);
@@ -228,6 +232,27 @@ begin
   SetLength(Result, Count);
 end;
 
+{ the first in accept-charset that there is, or that of the page }
+function CharsetOf(Form: TElement): RawByteString;
+var
+  Rest: UnicodeString;
+  I: LongInt;
+  Encoding: TTextEncoding;
+begin
+  Rest := Form.GetAttribute(TQualifiedName(kAcceptCharsetAttr)).Text + ' ';
+  while Rest <> '' do
+  begin
+    I := 1;
+    while not IsHTMLSpace(Rest[I]) do
+      Inc(I);
+    Encoding := TTextEncoding.Create(UTF8Encode(Copy(Rest, 1, I - 1)));
+    if (I > 1) and Encoding.IsValid then
+      Exit(Encoding.ClosestByteBasedEquivalent.Name);
+    Delete(Rest, 1, I);
+  end;
+  Result := TTextEncoding.Create(UTF8Encode(Form.GetDocument.CharacterSet)).ClosestByteBasedEquivalent.Name;
+end;
+
 function CollectEntries(Form, Submitter: TElement): TFormData;
 var
   Node: TNode;
@@ -251,6 +276,7 @@ begin
     Exit(nil);
   THTMLFormElement(Form).IsCollecting := True;
   Result := TFormData.Create;
+  Result.Charset := CharsetOf(Form);
   for Node in ControlsOf(Form) do
   begin
     E := TElement(Node);
@@ -300,7 +326,7 @@ begin
         Continue;
       end;
       if (Input.Kind = kHidden) and EqualIgnoringAsciiCase(Name, '_charset_') then
-        Result.Append(Name, 'UTF-8')
+        Result.Append(Name, UnicodeString(Result.Charset))
       else
         Result.Append(Name, Input.Value);
     end
@@ -384,7 +410,7 @@ begin
   Result := NewPage(Target, W.Frame);
   Result.IsOfScript := True;
   if (Pos(' noopener ', Rel_) > 0) or (Pos(' noreferrer ', Rel_) > 0) then
-    Result.Opener := nil;
+    Result.LeaveGroup;
 end;
 
 procedure Submit(Form, Submitter: TElement; IsAsked: Boolean);
@@ -496,7 +522,7 @@ begin
       AddHeader(Request.Headers, 'Content-Type', 'application/x-www-form-urlencoded');
     end;
   end;
-  Frame.Navigate(Request, TNavigationKind.kPush, W);
+  Frame.Navigate(Request, TNavigationKind.kForm, W);
 end;
 
 { --- FormData for scripts --- }

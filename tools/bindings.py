@@ -491,6 +491,8 @@ class Maker:
                 x = {'name': x} if isinstance(x, str) else x
                 name = x['name'].replace('-', ' ')
                 camel = ''.join(w[0].upper() + w[1:] for w in name.split())
+                if space == 'SVG' and re.match('fe[A-Z]', name):
+                    camel = 'FE' + camel[2:]
                 interface = x.get('JSInterfaceName') or x.get('interfaceName') or space + camel + 'Element'
                 if interface == 'SVGUnknownElement':
                     interface = 'SVGElement'

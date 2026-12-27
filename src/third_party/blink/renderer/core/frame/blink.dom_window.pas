@@ -16,7 +16,8 @@ unit blink.dom_window;
 interface
 
 uses
-  v8.objects, blink.heap, blink.script_wrappable, blink.v8_binding, blink.event, blink.dom, blink.local_frame;
+  v8.objects, blink.heap, blink.script_wrappable, blink.v8_binding, blink.event, blink.dom, blink.dom_origin,
+  blink.local_frame;
 
 type
   { of an interface that has nothing but what its window has: Location, History, Navigator, Screen and others }
@@ -58,10 +59,9 @@ procedure RegisterWindows;
 implementation
 
 uses
-  blink.cookie_jar, Math, SysUtils, url.gurl, url.url_canon, base.strings.string_view, base.time.time, v8.isolate,
-  v8.roots,
-    v8.js_objects,
-  v8.object_, v8.string_, v8.promise, blink.atomic_string, blink.string_functions, blink.idl, blink.event_loop,
+  Math, SysUtils, url.gurl, url.url_canon, base.strings.string_view, base.time.time, v8.contexts, v8.dictionary,
+  v8.isolate, v8.roots, v8.js_objects, v8.object_, v8.string_, v8.promise, blink.atomic_string, blink.cookie_jar,
+  blink.string_functions, blink.idl, blink.event_loop,
   blink.fetcher, blink.qualified_name, blink.html_document_parser, blink.node_list, blink.reflection,
   blink.dom_methods, blink.structured_clone, blink.message_port, blink.script_controller, blink.script_loader,
   blink.dom_url, blink.dom_window_storage;
@@ -111,6 +111,7 @@ type
     { '*' if it does not matter }
     Wanted, Origin: UnicodeString;
     Message: TMessage;
+    Sender: TDOMOrigin;
     procedure Trace(Visitor: TVisitor); override;
     procedure Run; override;
   end;
@@ -132,7 +133,9 @@ var
 begin
   Mine := WindowOfRealm(Viewer);
   Its := WindowAround(Obj);
-  Result := (Mine <> Its) and (Mine <> nil) and ((Mine.Origin <> Its.Origin) or (Its.Origin = 'null'));
+  if (Mine = Its) or (Mine = nil) then
+    Exit(False);
+  Result := not Mine.Security.MayAccess(Its.Security);
 end;
 
 procedure Deny(Viewer: TRealm);
@@ -327,7 +330,7 @@ var
   Value: TTagged;
   T: TTimer;
 begin
-  if not Window.IsShown then
+  if Window.Holds(Self) then
     Exit;
   Timers := TimersOf(Window);
   Timers.Level := Level;
@@ -427,6 +430,13 @@ var
 begin
   Timers := TimersOf(Window);
   Timers.IsFrameAsked := False;
+  if not Window.IsRevealed then
+  begin
+    Window.IsRevealed := True;
+    Window.DispatchEvent(TEvent.CreateOf(iPageRevealEvent, 'pagereveal'));
+    if not Window.IsShown then
+      Exit;
+  end;
   if Assigned(BeforeFrame) then
     BeforeFrame(Window);
   Count := Length(Timers.FrameEvents);
@@ -513,7 +523,7 @@ type
 
 procedure TIdleTask.Run;
 begin
-  if not Window.IsShown then
+  if Window.Holds(Self) then
     Exit;
   Forget(TimersOf(Window), Id);
   CallAndReport(Window.Realm, Callback, UndefinedValue, [Window.Realm.Wrap(TWindowPart.Create(Window,
@@ -602,12 +612,13 @@ begin
   end
   else
     CreateDataProperty(C.ThisValue, KeyOfName(InternalizeAscii('opener')), C.Value(0),
-      TShouldThrow.kDontThrow);
+      TShouldThrow.kThrowOnError);
 end;
 
 procedure GetFrameElement(C: TCall);
 begin
-  if This_(C).Frame = nil then
+  if (This_(C).Frame = nil) or (This_(C).Frame.Parent = nil) or
+    IsForeign(CallerRealm, This_(C).Frame.Parent.Window) then
     C.ReturnNull
   else
     C.Return(This_(C).Frame.Owner);
@@ -642,6 +653,7 @@ end;
 
 procedure GetOrigin(C: TCall); begin C.ReturnText(This_(C).Origin); end;
 procedure GetTrue(C: TCall); begin C.ReturnFlag(True); end;
+procedure GetIsKeyed(C: TCall); begin C.ReturnFlag(This_(C).Security.IsKeyed); end;
 procedure GetFalse(C: TCall); begin C.ReturnFlag(False); end;
 procedure GetZero(C: TCall); begin C.ReturnInt(0); end;
 procedure GetNothing(C: TCall); begin C.ReturnNull; end;
@@ -701,10 +713,28 @@ end;
 
 procedure GetBarVisible(C: TCall);
 begin
-  C.ReturnFlag((This_(C).Frame <> nil) and (This_(C).Frame.Top.Opener = nil));
+  C.ReturnFlag((This_(C).Frame <> nil) and not This_(C).Frame.Top.IsPopup);
 end;
 
-procedure GetLocation(C: TCall); begin C.Return(PartOf(This_(C), iLocation)); end;
+
+{ with the two properties that keep others from saying what it is as a text or a number }
+procedure ReturnLocation(C: TCall; Window: TDOMWindow);
+var
+  Location, Method: TTagged;
+  Name: TTagged;
+begin
+  if Window.Parts['Location'] = nil then
+  begin
+    Location := Window.Realm.Wrap(PartOf(Window, iLocation));
+    Name := InternalizeAscii('valueOf');
+    Method := GetProperty(NativeOf(Window.Realm.Context, TNativeSlot.sObjectPrototype), Name);
+    AddProperty(Location, KeyOfName(Name), Method, kDontEnum or kReadOnly or kDontDelete);
+    AddProperty(Location, KeyOfName(Sym[yToPrimitive]), UndefinedValue, kDontEnum or kReadOnly or kDontDelete);
+  end;
+  C.Return(PartOf(Window, iLocation));
+end;
+
+procedure GetLocation(C: TCall); begin ReturnLocation(C, This_(C)); end;
 procedure GetHistory(C: TCall); begin C.Return(PartOf(This_(C), iHistory)); end;
 procedure GetNavigator(C: TCall); begin C.Return(PartOf(This_(C), iNavigator)); end;
 procedure GetScreen(C: TCall); begin C.Return(PartOf(This_(C), iScreen)); end;
@@ -746,7 +776,7 @@ begin
   F := This_(C).Frame;
   { only what a script opened }
   if (F = nil) or (F.Parent <> nil) or F.IsClosing or (F.Opener = nil) and not F.IsOfScript and
-    (Length(F.Entries) >= 2) then
+    (F.History.Count >= 2) then
     Exit;
   F.IsClosing := True;
   This_(C).Post(CloseTask);
@@ -760,8 +790,10 @@ begin
   if W.Frame = nil then
     Exit;
   W.Frame.StopLoading;
+  W.AbortLoads;
   if W.Parser <> nil then
   begin
+    W.IsStopped := True;
     W.Parser.Stop;
     W.ReadingDone;
   end;
@@ -770,14 +802,21 @@ end;
 type
   { what the third argument of window.open says }
   TFeatures = record
-    HasOpener, HasReferrer: Boolean;
+    HasOpener, HasReferrer, IsPopup: Boolean;
     { 0 if they are not said }
     Width, Height: LongInt;
     X, Y: LongInt;
   end;
 
 function ParseFeatures(const Text: UnicodeString): TFeatures;
+type
+  { what a window has around its page, and whether its size can change }
+  TBar = (kMenu, kTools, kStatus, kScrollbars, kSize);
 var
+  HasBars: set of TBar;
+  { -1 if the word is not there }
+  Popup: LongInt;
+  IsSaid: Boolean;
   S, Key: UnicodeString;
   I, Value: LongInt;
 
@@ -810,10 +849,23 @@ var
     Result := StrToIntDef(Copy(Word, 1, Stop - 1), 0);
   end;
 
+  procedure Take(Bar: TBar);
+  begin
+    if Value <> 0 then
+      HasBars := HasBars + [Bar]
+    else
+      HasBars := HasBars - [Bar];
+  end;
+
 begin
   Result := Default(TFeatures);
   Result.HasOpener := True;
   Result.HasReferrer := True;
+  Result.X := Low(LongInt);
+  Result.Y := Low(LongInt);
+  HasBars := [Low(TBar)..High(TBar)];
+  IsSaid := False;
+  Popup := -1;
   S := ToAsciiLowerString(Text);
   I := 1;
   while I <= Length(S) do
@@ -830,7 +882,27 @@ begin
         Inc(I);
       Value := NumberOf(ReadWord);
     end;
-    if (Key = 'left') or (Key = 'screenx') then
+    if not IsSaid and (Key <> 'noopener') and (Key <> 'noreferrer') and (Key <> '') then
+    begin
+      IsSaid := True;
+      HasBars := [TBar.kSize];
+    end;
+    if Key = 'popup' then
+      Popup := Ord(Value <> 0)
+    else if Key = 'menubar' then
+      Take(TBar.kMenu)
+    else if (Key = 'toolbar') or (Key = 'location') then
+    begin
+      if Value <> 0 then
+        Take(TBar.kTools);
+    end
+    else if Key = 'status' then
+      Take(TBar.kStatus)
+    else if Key = 'scrollbars' then
+      Take(TBar.kScrollbars)
+    else if Key = 'resizable' then
+      Take(TBar.kSize)
+    else if (Key = 'left') or (Key = 'screenx') then
       Result.X := Value
     else if (Key = 'top') or (Key = 'screeny') then
       Result.Y := Value
@@ -844,6 +916,9 @@ begin
       Result.HasReferrer := Value = 0;
   end;
   Result.HasOpener := Result.HasOpener and Result.HasReferrer;
+  Result.IsPopup := Popup = 1;
+  if Popup < 0 then
+    Result.IsPopup := HasBars <> [Low(TBar)..High(TBar)];
 end;
 
 procedure OpenWindow(C: TCall);
@@ -860,7 +935,7 @@ var
   IsNew: Boolean;
 begin
   W := This_(C);
-  Asks := WindowOfRealm(CallerRealm);
+  Asks := WindowOfRealm(EnteredRealm);
   Address := '';
   Target := '_blank';
   Features := ParseFeatures('');
@@ -888,7 +963,7 @@ begin
   Lower := ToAsciiLowerString(Target);
   F := W.Frame.FindByName(Target);
   IsNew := F = nil;
-  if IsNew and (TSandboxFlag.kPopups in W.Sandbox) then
+  if IsNew and ((TSandboxFlag.kPopups in W.Sandbox) or (Farewells > 0)) then
     Exit;
   if not IsNew and not MayNavigate(W, F) then
     Exit;
@@ -901,24 +976,25 @@ begin
     F.IsOfScript := True;
     if Features.HasOpener then
       CopySession(W.Frame, F);
-    if (Features.Width > 0) or (Features.Height > 0) then
+    F.IsPopup := Features.IsPopup;
+    if (Features.Width <> 0) or (Features.Height <> 0) then
     begin
       F.Width := WindowWidth;
       F.Height := WindowHeight;
-      if Features.Width > 0 then
+      if Features.Width <> 0 then
         F.Width := Max(Features.Width, kLeast);
-      if Features.Height > 0 then
+      if Features.Height <> 0 then
         F.Height := Max(Features.Height, kLeast);
     end;
-    F.ScreenX := Features.X;
-    F.ScreenY := Features.Y;
+    F.ScreenX := Max(Features.X, 0);
+    F.ScreenY := Max(Features.Y, 0);
   end;
   if (Address <> '') and not (IsNew and Url.IsAboutBlank) then
   begin
     Request := TFetchRequest.Get(Url);
     if not Features.HasReferrer then
       Request.ReferrerPolicy := 'no-referrer';
-    F.Navigate(Request, TNavigationKind.kPush, Asks);
+    F.Navigate(Request, TNavigationKind.kLink, Asks);
   end
   else if IsNew then
     F.Window.IsInitial := True;
@@ -927,7 +1003,7 @@ begin
     if not Features.HasOpener then
     begin
       if IsNew then
-        F.Opener := nil;
+        F.LeaveGroup;
       Exit;
     end;
     if not IsNew then
@@ -942,15 +1018,20 @@ procedure TPostTask.Trace(Visitor: TVisitor);
 begin
   inherited Trace(Visitor);
   Visitor.Trace(Target);
+  Visitor.Trace(Sender);
   Visitor.Trace(Source);
   TraceMessage(Message, Visitor);
 end;
 
 procedure TPostTask.Run;
+var
+  E: TEvent;
 begin
-  if not Target.IsShown or ((Wanted <> '*') and (Wanted <> Target.Origin)) then
+  if Target.Holds(Self) or ((Wanted <> '*') and (Wanted <> Target.Origin)) then
     Exit;
-  Target.DispatchEvent(MessageEvent(Target.Realm, Message, Origin, Source));
+  E := MessageEvent(Target.Realm, Message, Origin, Source);
+  E.Fields.PutObj(kSenderField, Sender);
+  Target.DispatchEvent(E);
 end;
 
 procedure PostMessage_(C: TCall);
@@ -965,6 +1046,7 @@ begin
   T.Target := This_(C);
   T.Source := WindowOfRealm(CallerRealm);
   T.Origin := T.Source.Origin;
+  T.Sender := T.Source.Security;
   T.Wanted := '/';
   List := nil;
   if C.Has(1) then
@@ -1199,14 +1281,21 @@ var
   W: TDOMWindow;
 begin
   W := This_(C);
-  if W.Frame <> nil then
+  if W.Frame = nil then
+    Exit;
+  if not MayNavigate(WindowOfRealm(CallerRealm), W.Frame) then
+    C.Throw(TDOMExceptionCode.kSecurityError, 'The current window does not have permission to navigate the target ' +
+      'frame to ''' + Wide(Url.Spec) + '''.')
+  else
     W.Frame.Navigate(Url, Kind, WindowOfRealm(CallerRealm));
 end;
 
 { False if it threw }
 function AddressOf(C: TCall; out Url: TGURL): Boolean;
 begin
-  Url := CompleteUrl(WindowOfRealm(CallerRealm).Document, C.Text(0));
+  if This_(C).Frame = nil then
+    Exit(False);
+  Url := CompleteUrl(WindowOfRealm(EnteredRealm).Document, C.Text(0));
   Result := Url.IsValid;
   if not Result then
     C.Throw(TDOMExceptionCode.kSyntaxError, '''' + C.Text(0) + ''' is not a valid URL.');
@@ -1230,6 +1319,25 @@ begin
     Go(C, Url);
 end;
 
+{ a letter, then letters, digits and three signs, up to a colon or the end }
+function IsScheme(const Text: UnicodeString): Boolean;
+var
+  I: LongInt;
+begin
+  for I := 1 to Length(Text) do
+    case Text[I] of
+      'a'..'z', 'A'..'Z': ;
+      '0'..'9', '+', '-', '.':
+        if I = 1 then
+          Exit(False);
+      ':':
+        Exit(I > 1);
+    else
+      Exit(False);
+    end;
+  Result := Text <> '';
+end;
+
 procedure SetPart(C: TCall; Part: TUrlPart);
 var
   Url: TGURL;
@@ -1237,8 +1345,12 @@ var
 begin
   Text := C.Text(0);
   if SetUrlPart(UrlOf(C), Part, Text, Url) then
-    Go(C, Url)
-  else if Part = TUrlPart.kProtocol then
+  begin
+    { no page can be sent to a scheme that means something to other programs only }
+    if (Part <> TUrlPart.kProtocol) or Url.SchemeIsHTTPOrHTTPS then
+      Go(C, Url);
+  end
+  else if (Part = TUrlPart.kProtocol) and not IsScheme(Text) then
     C.Throw(TDOMExceptionCode.kSyntaxError, '''' + Text + ''' is an invalid protocol.');
 end;
 
@@ -1271,10 +1383,11 @@ begin
     Go(C, Url, TNavigationKind.kReplace);
 end;
 
-procedure LocationReload(C: TCall); begin Go(C, UrlOf(C), TNavigationKind.kReload); end;
+procedure LocationReload(C: TCall); begin if This_(C).Frame <> nil then This_(C).Frame.Reload; end;
 
 procedure LocationAncestors(C: TCall);
 var
+  Name: UnicodeString;
   List: TNameArray;
   F: TFrame;
   W: TDOMWindow;
@@ -1287,9 +1400,13 @@ begin
     F := F.Parent;
     Insert(F.Window.Origin, List, Length(List));
   end;
-  if (W.Parts['ancestors'] = nil) or (W.Frame = nil) then
-    W.Parts['ancestors'] := TDOMStringList.Create(List);
-  C.Return(W.Parts['ancestors']);
+  { once the page has gone it is another one, with nothing in it }
+  Name := 'ancestors';
+  if W.Frame = nil then
+    Name := 'no ancestors';
+  if W.Parts[Name] = nil then
+    W.Parts[Name] := TDOMStringList.Create(List);
+  C.Return(W.Parts[Name]);
 end;
 
 { --- History --- }
@@ -1308,37 +1425,20 @@ end;
 procedure HistoryLength(C: TCall);
 begin
   if FrameOf(C) <> nil then
-    C.ReturnInt(Length(FrameOf(C).Top.Entries));
-end;
-
-{ the entry that the page of this window has now }
-function EntryOf(W: TDOMWindow): LongInt;
-begin
-  Result := W.Frame.Top.EntryIndex;
-  while (Result > 0) and (W.Frame.Top.Entries[Result].Frame <> W.Frame) do
-    Dec(Result);
-  if W.Frame.Top.Entries[Result].Frame <> W.Frame then
-    Result := -1;
+    C.ReturnInt(FrameOf(C).Top.History.Count);
 end;
 
 procedure HistoryState(C: TCall);
-var
-  I: LongInt;
 begin
-  if FrameOf(C) = nil then
-    Exit;
-  I := EntryOf(This_(C));
-  if I < 0 then
-    C.ReturnNull
-  else
-    C.ReturnValue(FrameOf(C).Top.Entries[I].State);
+  if FrameOf(C) <> nil then
+    C.ReturnValue(FrameOf(C).Item.State);
 end;
 
 procedure HistoryScroll(C: TCall);
 begin
   if FrameOf(C) = nil then
     Exit;
-  if This_(C).Parts['manual scroll'] <> nil then
+  if FrameOf(C).Item.IsManual then
     C.ReturnText('manual')
   else
     C.ReturnText('auto');
@@ -1348,10 +1448,7 @@ procedure SetHistoryScroll(C: TCall);
 begin
   if FrameOf(C) = nil then
     Exit;
-  if C.Text(0) = 'manual' then
-    This_(C).Parts['manual scroll'] := This_(C)
-  else
-    This_(C).Parts['manual scroll'] := nil;
+  FrameOf(C).Item.IsManual := C.Text(0) = 'manual';
 end;
 
 procedure HistoryBack(C: TCall); begin if FrameOf(C) <> nil then FrameOf(C).Traverse(-1); end;
@@ -1396,7 +1493,8 @@ begin
   Url := UrlOf(C);
   if C.Has(2) and not C.IsNull(2) then
   begin
-    Url := CompleteUrl(W.Document, C.Text(2));
+    if C.Text(2) <> '' then
+      Url := CompleteUrl(W.Document, C.Text(2));
     if not Url.IsValid or not CanRewrite(UrlOf(C), Url) then
     begin
       C.Throw(TDOMExceptionCode.kSecurityError, 'A history state object with URL ''' + UrlText(Url) +
@@ -1404,9 +1502,8 @@ begin
       Exit;
     end;
   end;
-  if W.Stage < TLoadStage.kWaiting then
-    if W.IsInitial then
-      Kind := TNavigationKind.kReplace;
+  if W.IsInitial then
+    Kind := TNavigationKind.kReplace;
   F.SetState(Url, M.Data, Kind);
 end;
 
@@ -1490,7 +1587,7 @@ begin
   if Shown(C) = nil then
     C.ReturnNull
   else
-    C.Return(PartOf(Shown(C), iLocation));
+    ReturnLocation(C, Shown(C));
 end;
 
 procedure DocumentReady(C: TCall);
@@ -1528,6 +1625,8 @@ procedure DocumentDomain(C: TCall);
 begin
   if Shown(C) = nil then
     C.ReturnText('')
+  else if Shown(C).Security.Domain <> '' then
+    C.ReturnText(Shown(C).Security.Domain)
   else
     C.ReturnText(Wide(GURL(Shown(C).Origin).Host));
 end;
@@ -1548,8 +1647,11 @@ begin
   end;
   Host := Wide(GURL(Shown(C).Origin).Host);
   S := C.Text(0);
-  if (S = '') or ((S <> Host) and (Copy(Host, Length(Host) - Length(S), MaxInt) <> '.' + S)) then
-    C.Throw(TDOMExceptionCode.kSecurityError, '''' + S + ''' is not a suffix of ''' + Host + '''.');
+  if (S = '') or (Pos('.', S) = 0) and (S <> Host) or
+    ((S <> Host) and (Copy(Host, Length(Host) - Length(S), MaxInt) <> '.' + S)) then
+    C.Throw(TDOMExceptionCode.kSecurityError, '''' + S + ''' is not a suffix of ''' + Host + '''.')
+  else if not Shown(C).Security.IsKeyed then
+    Shown(C).Security.Domain := S;
 end;
 
 procedure DocumentModified(C: TCall);
@@ -1646,17 +1748,25 @@ begin
     W := nil;
   if W <> nil then
   begin
-    if (W.Parser <> nil) and (W.Parser.Level > 0) then
+    From := WindowOfRealm(EnteredRealm);
+    if (From <> W) and not From.Security.IsSame(W.Security) then
+    begin
+      C.Throw(TDOMExceptionCode.kSecurityError, 'Can only call open() on same-origin documents.');
       Exit;
-    if W.IsUnloading then
+    end;
+    if (W.Parser <> nil) and (W.Parser.Level > 0) or W.IsStopped or W.IsLeaving or W.IsWarned then
       Exit;
+    if (W.Frame <> nil) and (W.Frame.Navigation <> nil) then
+    begin
+      W.Frame.StopLoading;
+      W.AbortLoads;
+    end;
     ForgetListeners(Document);
     W.RemoveAllListeners;
   end;
   Document.ReplaceAll(nil);
   if W = nil then
     Exit;
-  From := WindowOfRealm(CallerRealm);
   if (From.Document <> Document) and W.IsShown then
     Document.Url := UrlText(GURL(From.Document.Url).GetWithoutRef);
   OpenDocument(W);
@@ -1693,7 +1803,7 @@ begin
   if IsBanned(C, Document, 'write') then
     Exit;
   W := WindowOf(Document);
-  if (W = nil) or (W.Document <> Document) or W.IsUnloading then
+  if (W = nil) or (W.Document <> Document) or W.IsLeaving or W.IsStopped then
     Exit;
   if (W.Parser = nil) or ((W.Parser.Level = 0) and not W.Parser.IsOfScript) then
   begin
@@ -1739,6 +1849,7 @@ procedure RegisterWindows;
 var
   S: PSpecialHandlers;
 begin
+  WantsFrame := RequestFrame;
   EventTime := TimeOfEvent;
   Getter(Window_window, GetSelf);
   Getter(Window_self, GetSelf);
@@ -1753,7 +1864,7 @@ begin
   Getter(Window_length, GetLength);
   Attribute(Window_status, GetStatus, SetStatus);
   Getter(Window_origin, GetOrigin);
-  Getter(Window_originAgentCluster, GetFalse);
+  Getter(Window_originAgentCluster, GetIsKeyed);
   Getter(Window_event, GetEvent);
   Getter(Window_locationbar, GetBar);
   Getter(Window_menubar, GetBar);

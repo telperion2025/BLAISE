@@ -116,6 +116,7 @@ type
     IsBlocking: Boolean;
     procedure Trace(Visitor: TVisitor); override;
     procedure Run; override;
+    procedure Abort; override;
   end;
 
 var
@@ -139,6 +140,13 @@ begin
   inherited Trace(Visitor);
   Visitor.Trace(Image);
   Visitor.Trace(Window);
+end;
+
+procedure TLoadTask.Abort;
+begin
+  Cancel;
+  if IsBlocking then
+    Window.RemoveBlocker;
 end;
 
 procedure TLoadTask.Run;
@@ -243,6 +251,7 @@ begin
   Task.IsBlocking := not FWasLazy;
   if Task.IsBlocking then
     Task.Window.AddBlocker;
+  Task.Window.NoteLoad(Task);
   PostTask(Task);
 end;
 

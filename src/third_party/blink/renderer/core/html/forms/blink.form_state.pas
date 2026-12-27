@@ -65,7 +65,11 @@ type
     FCheckedBefore: THTMLInputElement;
     procedure UncheckOthers;
     procedure ChangeKind;
+    { of the kind image }
+    procedure AskForPicture;
+    procedure LoadPicture;
   protected
+    procedure DidInsertSubtree; override;
     procedure InsertedInto(InsertionPoint: TContainerNode); override;
     procedure CopyStateTo(Copy: TNode); override;
     procedure AttributeChanged(const Name: TQualifiedName; const NewValue: TAtomicString; IsNull: Boolean); override;
@@ -232,7 +236,8 @@ implementation
 
 uses
   Math, SysUtils, base.strings.string_view, blink.string_functions, blink.v8_binding, blink.html_parser_idioms,
-  blink.css_value_text, blink.color, base.strings.string_number_conversions, url.gurl;
+  blink.css_value_text, blink.color, base.strings.string_number_conversions, url.gurl,
+  blink.event_loop, blink.local_frame, blink.page_layout;
 
 const
   kInputTypeNames: array[TInputType] of UnicodeString = ('text', 'hidden', 'search', 'tel', 'url', 'email', 'password',
@@ -1034,11 +1039,46 @@ begin
   C.FileNames := FileNames;
 end;
 
+procedure THTMLInputElement.AskForPicture;
+begin
+  if (FKind <> TInputType.kImage) or not IsConnected or (GetAttribute(kSrcAttr).Text = '') or
+    (WindowOf(Self) = nil) or not WindowOf(Self).IsShown then
+    Exit;
+  WindowOf(Self).AddBlocker;
+  PostMethod(Self, LoadPicture);
+end;
+
+procedure THTMLInputElement.LoadPicture;
+var
+  W: TDOMWindow;
+begin
+  W := WindowOf(Self);
+  if W.IsShown and (FKind = TInputType.kImage) then
+  begin
+    if LayoutOfWindow(W).Engine.ImageOf(Self).IsBroken then
+      Fire('error')
+    else
+      Fire('load');
+  end;
+  W.RemoveBlocker;
+end;
+
+procedure THTMLInputElement.DidInsertSubtree;
+begin
+  inherited DidInsertSubtree;
+  AskForPicture;
+end;
+
 procedure THTMLInputElement.AttributeChanged(const Name: TQualifiedName; const NewValue: TAtomicString;
   IsNull: Boolean);
 begin
   inherited AttributeChanged(Name, NewValue, IsNull);
-  if Name = kTypeAttr then ChangeKind
+  if Name = kTypeAttr then
+  begin
+    ChangeKind;
+    AskForPicture;
+  end
+  else if Name = kSrcAttr then AskForPicture
   else if Name = kCheckedAttr then
   begin
     if not CheckedIsDirty then SetChecked(not IsNull);

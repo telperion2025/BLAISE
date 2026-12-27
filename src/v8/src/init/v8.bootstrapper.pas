@@ -19,6 +19,8 @@ procedure InitializeV8;
 function CreateNativeContext(GlobalProxy: TTagged = 0): TTagged;
 { the global object that scripts see has nothing any more }
 procedure DetachGlobal(Context: TTagged);
+{ and gives it back to one that had it before }
+procedure AttachGlobal(Context: TTagged);
 { runs a script in the current page. The result is that of its last statement. It throws }
 function RunScript(Source, Name: TTagged): TTagged;
 
@@ -180,6 +182,16 @@ begin
   PJSGlobalObject(At(G)).GlobalProxy := Proxy;
   SetNative(TNativeSlot.sGlobalObject, G);
   SetNative(TNativeSlot.sGlobalProxy, Proxy);
+end;
+
+procedure AttachGlobal(Context: TTagged);
+var
+  Proxy: TTagged;
+begin
+  Proxy := NativeOf(Context, TNativeSlot.sGlobalProxy);
+  ReplaceMap(Proxy, NewMap(TInstanceType.JS_GLOBAL_PROXY, kJSObjectHeaderSize + kTaggedSize, 0,
+    NativeOf(Context, TNativeSlot.sGlobalObject), [TMapFlag.kIsExtensible, TMapFlag.kIsAccessCheckNeeded]));
+  JSObject(Proxy).Fields[0] := Context;
 end;
 
 procedure DetachGlobal(Context: TTagged);

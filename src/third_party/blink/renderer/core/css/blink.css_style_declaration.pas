@@ -215,6 +215,7 @@ begin
   if Element.GetDocument.InQuirksMode and Element.IsHTMLElement then Mode := kHTMLQuirksMode
   else Mode := kHTMLStandardMode;
   Result := TCSSParserContext.Create(Mode, not Element.GetDocument.IsXML, BaseUrl(Element.GetDocument));
+  Result.Charset := UTF8Encode(Element.GetDocument.CharacterSet);
 end;
 
 function TInlineStyle.Properties: TCSSPropertyValueSet;

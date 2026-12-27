@@ -12,10 +12,23 @@ unit blink.html_frame_elements;
 interface
 
 uses
-  url.gurl, blink.heap, blink.atomic_string, blink.qualified_name, blink.dom, blink.local_frame;
+  url.gurl, blink.heap, blink.atomic_string, blink.qualified_name, blink.dom, blink.html_elements, blink.v8_binding,
+  blink.local_frame;
 
 type
-  THTMLFrameElement = class(THTMLElement)
+  { that may have a page within }
+  TFrameOwnerElement = class(THTMLFormAssociatedElement)
+  protected
+    procedure RemovedFrom(InsertionPoint: TContainerNode); override;
+  public
+    { nil if it has none now }
+    Frame: TFrame;
+    procedure Trace(Visitor: TVisitor); override;
+    { only an object is }
+    function IsFormAssociated: Boolean; override;
+  end;
+
+  THTMLFrameElement = class(TFrameOwnerElement)
   private
     { what is asked for once it is nearly seen: with the address as it was when it was said }
     FLazyUrl: TGURL;
@@ -25,37 +38,41 @@ type
     procedure LazyBegins;
   protected
     procedure DidInsertSubtree; override;
-    procedure RemovedFrom(InsertionPoint: TContainerNode); override;
     procedure AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean); override;
-  public
-    { nil if it is not in a page that is shown }
-    Frame: TFrame;
-    procedure Trace(Visitor: TVisitor); override;
   end;
 
+{ is a page of this address twice around what W shows already? }
+function IsWithinItself(W: TDOMWindow; const Url: TGURL): Boolean;
+{ for scripts: contentWindow and contentDocument }
+procedure FrameWindow(C: TCall);
+procedure FrameDocument(C: TCall);
 procedure RegisterFrameElements;
 
 implementation
 
 uses
-  v8.roots, blink.intersection_observer, blink.string_functions, blink.v8_binding, blink.script_wrappable, blink.idl,
+  v8.roots, blink.intersection_observer, blink.string_functions, blink.script_wrappable, blink.idl,
     blink.reflection,
   blink.dom_methods;
 
-procedure THTMLFrameElement.Trace(Visitor: TVisitor);
+function TFrameOwnerElement.IsFormAssociated: Boolean;
+begin
+  Result := HTMLTag = kObjectTag;
+end;
+
+procedure TFrameOwnerElement.Trace(Visitor: TVisitor);
 begin
   inherited Trace(Visitor);
   Visitor.Trace(Frame);
 end;
 
-{ is a page of this address around this one already? }
-function IsWithinItself(Frame: TFrame; const Url: TGURL): Boolean;
+function IsWithinItself(W: TDOMWindow; const Url: TGURL): Boolean;
 var
   F: TFrame;
   Count: LongInt;
 begin
   Count := 0;
-  F := Frame.Parent;
+  F := W.Frame;
   while F <> nil do
   begin
     if Url.EqualsIgnoringRef(GURL(F.Window.Document.Url)) then
@@ -70,8 +87,12 @@ var
   Url: TGURL;
   S: UnicodeString;
   W: TDOMWindow;
+  Kind: TNavigationKind;
 begin
   W := WindowOf(Self);
+  Kind := TNavigationKind.kPush;
+  if IsFirst then
+    Kind := TNavigationKind.kReplace;
   if HasAttribute(kSrcdocAttr) and (HTMLTag = kIFrameTag) then
   begin
     if IsToBeLazy then
@@ -79,7 +100,7 @@ begin
       Wait(GURL(UnicodeString('about:srcdoc')));
       Exit;
     end;
-    Frame.NavigateToText(GetAttribute(kSrcdocAttr), W);
+    Frame.NavigateToText(GetAttribute(kSrcdocAttr), W, Kind);
     Exit;
   end;
   S := StripLeadingAndTrailingHTMLSpaces(GetAttribute(kSrcAttr));
@@ -87,11 +108,12 @@ begin
   if S <> '' then
   begin
     Url := CompleteUrl(GetDocument, S);
-    if not Url.IsValid or IsWithinItself(Frame, Url) then
+    if not Url.IsValid or IsWithinItself(W, Url) then
       Url := GURL(UnicodeString('about:blank'));
   end;
-  if IsFirst and Url.IsAboutBlank and not Url.HasRef and not Url.HasQuery then
+  if IsFirst and (Frame.Restores = nil) and Url.IsAboutBlank then
   begin
+    Frame.Window.Document.Url := UrlText(Url);
     { that is there already }
     Fire('load');
     Exit;
@@ -99,7 +121,7 @@ begin
   if Url.SchemeIsHTTPOrHTTPS and IsToBeLazy then
     Wait(Url)
   else
-    Frame.Navigate(RequestOf(Self, Url), TNavigationKind.kReplace, W);
+    Frame.Navigate(RequestOf(Self, Url), Kind, W);
 end;
 
 { once is enough }
@@ -127,7 +149,7 @@ begin
     Exit;
   Frame.IsLate := True;
   if FLazyUrl.IsAboutSrcdoc then
-    Frame.NavigateToText(GetAttribute(kSrcdocAttr), WindowOf(Self))
+    Frame.NavigateToText(GetAttribute(kSrcdocAttr), WindowOf(Self), TNavigationKind.kReplace)
   else
     Frame.Navigate(RequestOf(Self, FLazyUrl), TNavigationKind.kReplace, WindowOf(Self));
 end;
@@ -144,7 +166,7 @@ begin
   Load(True);
 end;
 
-procedure THTMLFrameElement.RemovedFrom(InsertionPoint: TContainerNode);
+procedure TFrameOwnerElement.RemovedFrom(InsertionPoint: TContainerNode);
 var
   F: TFrame;
 begin
@@ -163,16 +185,14 @@ begin
   inherited AttributeChanged(Name, Value, IsNull);
   if Frame = nil then
     Exit;
-  if Name = kNameAttr then
-    Frame.Name := Value
-  else if (Name = kSandboxAttr) and (HTMLTag = kIFrameTag) then
+  if (Name = kSandboxAttr) and (HTMLTag = kIFrameTag) then
     { it counts from the next page on }
     Frame.Sandbox := SandboxOf(Self) + WindowOf(Self).Sandbox
   else if (Name = kLoadingAttr) and Frame.IsLazy and not EqualIgnoringAsciiCase(Value.Text, 'lazy') then
     LazyBegins
   else if (Name = kSrcdocAttr) and (HTMLTag = kIFrameTag) then
     Load(False)
-  else if (Name = kSrcAttr) and not IsNull and not (HasAttribute(kSrcdocAttr) and (HTMLTag = kIFrameTag)) then
+  else if (Name = kSrcAttr) and not (HasAttribute(kSrcdocAttr) and (HTMLTag = kIFrameTag)) then
     Load(False);
 end;
 
@@ -180,18 +200,18 @@ end;
 
 procedure FrameWindow(C: TCall);
 begin
-  if THTMLFrameElement(C.This).Frame = nil then
+  if TFrameOwnerElement(C.This).Frame = nil then
     C.ReturnNull
   else
-    C.ReturnValue(THTMLFrameElement(C.This).Frame.Proxy);
+    C.ReturnValue(TFrameOwnerElement(C.This).Frame.Proxy);
 end;
 
 procedure FrameDocument(C: TCall);
 var
   F: TFrame;
 begin
-  F := THTMLFrameElement(C.This).Frame;
-  if (F = nil) or (F.Window.Origin <> WindowOfRealm(CallerRealm).Origin) or (F.Window.Origin = 'null') then
+  F := TFrameOwnerElement(C.This).Frame;
+  if (F = nil) or IsForeign(C.Realm, F.Window) then
     C.ReturnNull
   else
     C.Return(F.Window.Document);

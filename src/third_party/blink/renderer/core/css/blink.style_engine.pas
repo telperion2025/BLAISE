@@ -113,7 +113,8 @@ var
 implementation
 
 uses
-  SysUtils, blink.autofocus, base.strings.string_view, blink.atomic_string, blink.string_functions, blink.string_view,
+  SysUtils, blink.text_encoding, blink.autofocus, base.strings.string_view, blink.atomic_string,
+  blink.string_functions, blink.string_view,
   blink.color, blink.qualified_name, blink.css_parser_mode, blink.css_parser_context, blink.css_parser,
   blink.media_query, blink.media_query_parser, blink.css_unparsed_values, blink.property_registration, blink.css_value,
   blink.html_parser_idioms, blink.presentation_attributes, blink.style_color, blink.style_builder, blink.shadow_trees,
@@ -165,6 +166,7 @@ begin
   FSettings.FontSelector := FFontSelector;
   if Document.InQuirksMode then Mode := kHTMLQuirksMode else Mode := kHTMLStandardMode;
   FSettings.ParserContext := TCSSParserContext.Create(Mode, not Document.IsXML, FBaseUrl);
+  FSettings.ParserContext.Charset := UTF8Encode(Document.CharacterSet);
   FSettings.InitialStyle := CreateInitialStyle(FSettings);
 end;
 
@@ -177,7 +179,7 @@ end;
 
 function TStyleEngine.CompleteUrl(const Text: UnicodeString): TGURL;
 begin
-  Result := FBaseUrl.Resolve(SV(StripLeadingAndTrailingHTMLSpaces(Text)));
+  Result := ResolveIn(FBaseUrl, StripLeadingAndTrailingHTMLSpaces(Text), UTF8Encode(FDocument.CharacterSet));
 end;
 
 procedure TStyleEngine.Trace(Visitor: TVisitor);

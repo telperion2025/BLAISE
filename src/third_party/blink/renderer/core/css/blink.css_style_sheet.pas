@@ -176,6 +176,7 @@ var
 begin
   if Document.InQuirksMode then Mode := kHTMLQuirksMode else Mode := kHTMLStandardMode;
   Result := TCSSParserContext.Create(Mode, not Document.IsXML, Url);
+  Result.Charset := UTF8Encode(Document.CharacterSet);
 end;
 
 { TMediaList }

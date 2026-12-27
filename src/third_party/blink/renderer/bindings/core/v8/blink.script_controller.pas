@@ -237,6 +237,7 @@ end;
 function RunClassicScript(Window: TDOMWindow; const Source, Name: UnicodeString; out Value: TTagged): Boolean;
 var
   Outcome: TTagged;
+  Before: TRealm;
 
   procedure Run;
   begin
@@ -246,7 +247,9 @@ var
 begin
   Outcome := UndefinedValue;
   HoldMicrotasks;
+  Before := EnterRealm(Window.Realm);
   Result := RunInRealm(Window.Realm, Run);
+  LeaveRealm(Before);
   Value := Outcome;
   if not Result then
     ReportCaught(Window.Realm);

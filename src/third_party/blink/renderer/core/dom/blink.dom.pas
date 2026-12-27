@@ -266,6 +266,9 @@ type
   TProcessingInstruction = class(TCharacterData)
   private
     FTarget: UnicodeString;
+  protected
+    procedure InsertedInto(InsertionPoint: TContainerNode); override;
+    procedure RemovedFrom(InsertionPoint: TContainerNode); override;
   public
     constructor Create(ADocument: TDocument; const ATarget, Text: UnicodeString);
     function IdlInterface: LongInt; override;
@@ -556,6 +559,8 @@ type
   end;
 
 var
+  { a processing instruction came to a document, or went }
+  InstructionMoved: procedure(Node: TProcessingInstruction; IsThere: Boolean);
   DOMHooks: TDOMHooks;
   { what the parser puts in right now. A script is not run before its end tag }
   JustParsed: TNode;
@@ -1926,6 +1931,20 @@ end;
 function TComment.NodeName: UnicodeString;
 begin
   Result := '#comment';
+end;
+
+procedure TProcessingInstruction.InsertedInto(InsertionPoint: TContainerNode);
+begin
+  inherited InsertedInto(InsertionPoint);
+  if (ParentNode is TDocument) and Assigned(InstructionMoved) then
+    InstructionMoved(Self, True);
+end;
+
+procedure TProcessingInstruction.RemovedFrom(InsertionPoint: TContainerNode);
+begin
+  inherited RemovedFrom(InsertionPoint);
+  if Assigned(InstructionMoved) then
+    InstructionMoved(Self, False);
 end;
 
 constructor TProcessingInstruction.Create(ADocument: TDocument; const ATarget, Text: UnicodeString);

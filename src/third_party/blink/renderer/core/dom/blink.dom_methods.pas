@@ -70,7 +70,7 @@ implementation
 uses
   v8.objects, blink.atomic_string, blink.string_functions, blink.idl, blink.names, blink.attribute,
   blink.event, blink.node_list, blink.range, blink.markup, blink.reflection, blink.custom_element, blink.html_elements,
-  blink.html_document_parser, blink.xml_document_parser, blink.css_selector, blink.selector_query;
+  blink.html_document_parser, blink.xml_document_parser, blink.css_selector, blink.selector_query, blink.local_frame;
 
 procedure TDOMImplementation.Trace(Visitor: TVisitor);
 begin
@@ -900,7 +900,7 @@ begin
   if Context is THTMLTemplateElement then
     Document := Document.EnsureTemplateDocument;
   Result := TDocumentFragment.Create(Document);
-  if Document.IsXML then
+  if Document.IsXML and not ReadsShadowRoots then
   begin
     if not ParseXMLFragment(Text, Result, Context) then
     begin
@@ -910,7 +910,8 @@ begin
     end;
   end
   else
-    ParseHTMLFragment(Text, Result, Context, Document.Window <> nil, ReadsShadowRoots);
+    ParseHTMLFragment(Text, Result, Context, (Document.Window <> nil) and WindowOf(Document).MayRunScripts,
+      ReadsShadowRoots);
   if Assigned(MarkScripts) then
     MarkScripts(Result, RunsScripts);
 end;
@@ -1786,8 +1787,13 @@ procedure NewSerializer(C: TCall); begin C.Return(TXMLSerializer.Create); end;
 procedure ParseFromString(C: TCall); begin C.Return(ParsePage(C.Realm, TextOf(C.Args[0]^), C.Text(1))); end;
 
 procedure ParseUnsafe(C: TCall);
+var
+  Document: TDocument;
 begin
-  C.Return(ParsePage(C.Realm, TextOf(C.Args[0]^), 'text/html', True));
+  Document := ParsePage(C.Realm, TextOf(C.Args[0]^), 'text/html', True);
+  Document.Url := 'about:blank';
+  Document.BaseUrl := '';
+  C.Return(Document);
 end;
 
 procedure SerializeToString(C: TCall); begin C.ReturnText(XMLOf(TNode(C.Obj(0)), False)); end;

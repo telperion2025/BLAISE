@@ -41,7 +41,7 @@ implementation
 uses
   SysUtils, Math, url.gurl, base.strings.string_view, blink.heap, blink.atomic_string,
   blink.qualified_name, blink.string_functions, blink.html_elements, blink.html_parser_idioms, blink.node_list,
-  blink.idl, blink.dom_url, blink.form_data, blink.form_state, blink.local_frame, blink.reflection,
+  blink.idl, blink.dom_url, blink.form_data, blink.form_state, blink.local_frame, blink.reflection, blink.fetcher,
   blink.script_wrappable;
 
 type
@@ -405,6 +405,37 @@ begin
     FollowLink(Self, StripLeadingAndTrailingHTMLSpaces(Attr(Self, kHrefAttr)), Event);
 end;
 
+{ tells those who want to know that somebody follows a link }
+procedure SendPings(Element: TElement; const Destination: TGURL);
+var
+  Request: TFetchRequest;
+  Answer: TFetched;
+  Word_: UnicodeString;
+  Url, Page: TGURL;
+begin
+  if not HasAttr(Element, kPingAttr) or not Destination.SchemeIsHTTPOrHTTPS then
+    Exit;
+  Page := GURL(Element.GetDocument.Url);
+  for Word_ in SplitTokens(Attr(Element, kPingAttr)) do
+  begin
+    Url := CompleteUrl(Element.GetDocument, Word_);
+    if not Url.SchemeIsHTTPOrHTTPS then
+      Continue;
+    Request := RequestOf(Element, Url);
+    Request.Method := 'POST';
+    Request.Body := 'PING';
+    Request.HasBody := True;
+    Request.ReferrerPolicy := 'no-referrer';
+    AddHeader(Request.Headers, 'Content-Type', 'text/ping');
+    AddHeader(Request.Headers, 'Cache-Control', 'max-age=0');
+    AddHeader(Request.Headers, 'Ping-To', Destination.Spec);
+    if Page.SchemeIs('http') or (OriginText(Page) = OriginText(Url)) then
+      AddHeader(Request.Headers, 'Ping-From', Page.Spec);
+    { nobody wants to know what it says }
+    Fetch(Request, Answer);
+  end;
+end;
+
 procedure FollowLink(Element: TElement; const Address: UnicodeString; Event: TEvent);
 var
   W: TDOMWindow;
@@ -417,9 +448,10 @@ begin
   Url := CompleteUrl(Element.GetDocument, Address);
   if not Url.IsValid or Url.SchemeIs('mailto') then
     Exit;
+  SendPings(Element, Url);
   Frame := FrameFor(W, Attr(Element, kTargetAttr), Attr(Element, kRelAttr));
   if Frame <> nil then
-    Frame.Navigate(RequestOf(Element, Url), TNavigationKind.kPush, W);
+    Frame.Navigate(RequestOf(Element, Url), TNavigationKind.kLink, W);
 end;
 
 procedure GetHref(C: TCall); begin C.ReturnText(UrlAttribute(El(C), kHrefAttr)); end;
@@ -1002,6 +1034,8 @@ begin
   HTMLElementClasses[kATag] := THTMLAnchorElement;
   HTMLElementClasses[kAreaTag] := THTMLAnchorElement;
   for I in kShown do
+    ShowInterface(I);
+  for I in kSVGInterfaces do
     ShowInterface(I);
 
   Attribute(HTMLElement_translate, GetTranslate, SetTranslate);

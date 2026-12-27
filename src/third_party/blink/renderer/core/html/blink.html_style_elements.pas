@@ -63,16 +63,14 @@ type
     procedure Trace(Visitor: TVisitor); override;
   end;
 
-{ xml-stylesheet, once the page is read }
-procedure LoadInstructions(Document: TDocument);
 procedure RegisterStyleElements;
 
 implementation
 
 uses
   SysUtils, base.strings.string_view, url.gurl, blink.idl, blink.v8_binding, blink.string_functions, blink.reflection,
-  blink.fetcher,
-  blink.text_resource_decoder, blink.style_rule, blink.css_parser, blink.media_query_parser;
+  blink.fetcher, blink.dom_window, blink.page_layout,
+  blink.text_encoding, blink.text_resource_decoder, blink.style_rule, blink.css_parser, blink.media_query_parser;
 
 { --- reading --- }
 
@@ -82,7 +80,8 @@ var
   I: SizeInt;
   Import: TStyleRuleImport;
   Url: TGURL;
-  Each: UnicodeString;
+  Each, Text: UnicodeString;
+  Charset: RawByteString;
   Below: TNameArray;
   Answer: TFetched;
   IsWithin: Boolean;
@@ -93,6 +92,7 @@ begin
     if not (Sheet[I] is TStyleRuleImport) then Continue;
     Import := TStyleRuleImport(Sheet[I]);
     if not Import.IsSupported then Continue;
+    { this address is always UTF-8 }
     Url := Sheet.Context.BaseUrl.Resolve(SV(Import.Href));
     if not Url.IsValid then Continue;
     IsWithin := False;
@@ -105,7 +105,9 @@ begin
       Continue;
     end;
     Import.StyleSheet := TStyleSheetContents.Create(NewSheetContext(Document, Answer.Url));
-    ParseStyleSheet(Answer.Text(TResourceContentType.kCSS, UTF8Encode(Document.CharacterSet)), Import.StyleSheet);
+    Text := Answer.Text(TResourceContentType.kCSS, Sheet.Context.Charset, Charset);
+    Import.StyleSheet.Context.Charset := Charset;
+    ParseStyleSheet(Text, Import.StyleSheet);
     Below := Copy(Above);
     Insert(UrlText(Url), Below, 0);
     if not LoadImports(Import.StyleSheet, Document, Below) then Result := False;
@@ -165,6 +167,81 @@ begin
   PostTask(Task, Delay);
 end;
 
+{ --- pictures that a style names, or an element of an svg --- }
+
+type
+  { image, feImage and use }
+  TSVGPictureElement = class(TSVGElement)
+  private
+    procedure Ask;
+    procedure LoadPicture;
+  protected
+    procedure DidInsertSubtree; override;
+    procedure AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean); override;
+  end;
+
+var
+  PreviousAfterFrame: procedure(Window: TDOMWindow);
+
+const
+  { of a window: it is to be laid out in its next frame, so that what it shows is fetched }
+  kPicturesWanted = 'pictures wanted';
+
+procedure WantPictures(Node: TNode);
+var
+  W: TDOMWindow;
+begin
+  W := WindowOf(Node);
+  if (W = nil) or not W.IsShown or not Node.IsConnected then
+    Exit;
+  W.Parts[kPicturesWanted] := W.Document;
+  RequestFrame(W);
+end;
+
+procedure LoadPictures(Window: TDOMWindow);
+begin
+  if Assigned(PreviousAfterFrame) then
+    PreviousAfterFrame(Window);
+  if Window.Parts[kPicturesWanted] = nil then
+    Exit;
+  Window.Parts[kPicturesWanted] := nil;
+  LaidOut(Window.Document);
+end;
+
+procedure TSVGPictureElement.Ask;
+begin
+  WantPictures(Self);
+  { a filter is only made when something is painted with it }
+  if (TagQName.Impl^.SVGTag = kSVGFeImageTag) and IsConnected and (WindowOf(Self) <> nil) then
+    PostMethod(Self, LoadPicture);
+end;
+
+procedure TSVGPictureElement.LoadPicture;
+var
+  Address: UnicodeString;
+begin
+  Address := GetAttribute(TQualifiedName(kHrefAttr)).Text;
+  if Address = '' then
+    Address := GetAttribute(TQualifiedName(kXLinkHrefAttr)).Text;
+  Address := StripLeadingAndTrailingHTMLSpaces(Address);
+  if (Address <> '') and (Address[1] <> '#') and WindowOf(Self).IsShown then
+    LayoutOfWindow(WindowOf(Self)).Engine.Images.Load(CompleteUrl(GetDocument, Address));
+end;
+
+procedure TSVGPictureElement.DidInsertSubtree;
+begin
+  inherited DidInsertSubtree;
+  Ask;
+end;
+
+procedure TSVGPictureElement.AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString;
+  IsNull: Boolean);
+begin
+  inherited AttributeChanged(Name, Value, IsNull);
+  if UnicodeString(Name.LocalName) = 'href' then
+    Ask;
+end;
+
 { --- style --- }
 
 { out of the text in the element }
@@ -185,6 +262,8 @@ begin
   Url := BaseUrl(Element.GetDocument);
   Contents := TStyleSheetContents.Create(NewSheetContext(Element.GetDocument, Url));
   ParseStyleSheet(Element.OwnText, Contents);
+  if Pos(UnicodeString('url('), Element.OwnText) > 0 then
+    WantPictures(Element);
   Sheet := TCSSStyleSheet.Create(Contents, Element);
   SetMedia(Sheet, UnicodeString(Element.GetAttribute(TQualifiedName(kMediaAttr))));
   if not Element.IsInShadowTree then
@@ -370,7 +449,8 @@ var
   Contents: TStyleSheetContents;
   Sheet: TCSSStyleSheet;
   Kind: TLinkKind;
-  Charset, Allowed: RawByteString;
+  Charset, Encoding, Allowed: RawByteString;
+  Text: UnicodeString;
   IsElsewhere: Boolean;
 begin
   FTask := nil;
@@ -399,7 +479,11 @@ begin
   Contents := TStyleSheetContents.Create(NewSheetContext(GetDocument, Answer.Url));
   Charset := UTF8Encode(UnicodeString(GetAttribute(TQualifiedName(kCharsetAttr))));
   if Charset = '' then Charset := UTF8Encode(GetDocument.CharacterSet);
-  ParseStyleSheet(Answer.Text(TResourceContentType.kCSS, Charset), Contents);
+  Text := Answer.Text(TResourceContentType.kCSS, Charset, Encoding);
+  Contents.Context.Charset := Encoding;
+  ParseStyleSheet(Text, Contents);
+  if Pos(UnicodeString('url('), Text) > 0 then
+    WantPictures(Self);
   Sheet := TCSSStyleSheet.Create(Contents, Self);
   Sheet.Href := UrlText(Url);
   Sheet.IsClosed := IsElsewhere;
@@ -440,6 +524,49 @@ end;
 
 { --- instructions in XML --- }
 
+{ those of XML: numbers and the five names }
+function WithoutReferences(const S: UnicodeString): UnicodeString;
+const
+  kNames: array[0..4] of UnicodeString = ('amp', 'lt', 'gt', 'quot', 'apos');
+  kMeant: array[0..4] of WideChar = ('&', '<', '>', '"', '''');
+var
+  At, Finish: SizeInt;
+  Name: UnicodeString;
+  Code, I: LongInt;
+begin
+  Result := '';
+  At := 1;
+  while At <= Length(S) do
+  begin
+    Finish := Pos(UnicodeString(';'), S, At);
+    if (S[At] <> '&') or (Finish = 0) then
+    begin
+      Result := Result + S[At];
+      Inc(At);
+      Continue;
+    end;
+    Name := Copy(S, At + 1, Finish - At - 1);
+    At := Finish + 1;
+    if Copy(Name, 1, 2) = '#x' then
+      Code := StrToIntDef('$' + string(Copy(Name, 3, MaxInt)), -1)
+    else if Copy(Name, 1, 1) = '#' then
+      Code := StrToIntDef(string(Copy(Name, 2, MaxInt)), -1)
+    else
+    begin
+      Code := -1;
+      for I := 0 to High(kNames) do
+        if Name = kNames[I] then
+          Code := Ord(kMeant[I]);
+    end;
+    if (Code < 0) or (Code > $10FFFF) then
+      Result := Result + '&' + Name + ';'
+    else if Code < $10000 then
+      Result := Result + WideChar(Code)
+    else
+      Result := Result + WideChar($D800 + (Code - $10000) shr 10) + WideChar($DC00 + (Code - $10000) and $3FF);
+  end;
+end;
+
 { of what is written in it as in a tag }
 function PartOfInstruction(const Data, Name: UnicodeString): UnicodeString;
 var
@@ -458,44 +585,41 @@ begin
     Finish := At + 1;
     while (Finish <= Length(Data)) and (Data[Finish] <> Data[At]) do Inc(Finish);
     if Found = Name then
-      Exit(UnicodeStringReplace(Copy(Data, At + 1, Finish - At - 1), '&amp;', '&', [rfReplaceAll]));
+      Exit(WithoutReferences(Copy(Data, At + 1, Finish - At - 1)));
     At := Finish + 1;
   until False;
 end;
 
-procedure LoadInstructions(Document: TDocument);
+procedure InstructionMoves(Node: TProcessingInstruction; IsThere: Boolean);
 var
-  Node: TNode;
   Data, Kind: UnicodeString;
   Url: TGURL;
   Answer: TFetched;
   Contents: TStyleSheetContents;
   Sheet: TCSSStyleSheet;
+  Document: TDocument;
 begin
-  Node := Document.FirstChild;
-  while Node <> nil do
-  begin
-    if (Node is TProcessingInstruction) and (TProcessingInstruction(Node).Target = 'xml-stylesheet') and
-      (SheetOf(Node) = nil) then
-    begin
-      Data := TProcessingInstruction(Node).Data;
-      Kind := PartOfInstruction(Data, 'type');
-      Url := CompleteUrl(Document, PartOfInstruction(Data, 'href'));
-      if ((Kind = '') or (Kind = 'text/css')) and Url.IsValid and Fetch(Url, Answer) and Answer.IsOk then
-      begin
-        Contents := TStyleSheetContents.Create(NewSheetContext(Document, Answer.Url));
-        ParseStyleSheet(Answer.Text(TResourceContentType.kCSS), Contents);
-        Sheet := TCSSStyleSheet.Create(Contents, Node);
-        Sheet.Href := UrlText(Url);
-        Sheet.Title := PartOfInstruction(Data, 'title');
-        Sheet.IsAlternate := PartOfInstruction(Data, 'alternate') = 'yes';
-        SetMedia(Sheet, PartOfInstruction(Data, 'media'));
-        LoadImports(Contents, Document, [UrlText(Url)]);
-        SetSheetOf(Node, Sheet);
-      end;
-    end;
-    Node := Node.NextSibling;
-  end;
+  Document := Node.GetDocument;
+  if (Document.Window = nil) or (Node.Target <> 'xml-stylesheet') then
+    Exit;
+  SetSheetOf(Node, nil);
+  if not IsThere then
+    Exit;
+  Data := Node.Data;
+  Kind := PartOfInstruction(Data, 'type');
+  { this address is always UTF-8 }
+  Url := BaseUrl(Document).Resolve(SV(PartOfInstruction(Data, 'href')));
+  if ((Kind <> '') and (Kind <> 'text/css')) or not Url.IsValid or not Fetch(Url, Answer) or not Answer.IsOk then
+    Exit;
+  Contents := TStyleSheetContents.Create(NewSheetContext(Document, Answer.Url));
+  ParseStyleSheet(Answer.Text(TResourceContentType.kCSS), Contents);
+  Sheet := TCSSStyleSheet.Create(Contents, Node);
+  Sheet.Href := UrlText(Url);
+  Sheet.Title := PartOfInstruction(Data, 'title');
+  Sheet.IsAlternate := PartOfInstruction(Data, 'alternate') = 'yes';
+  SetMedia(Sheet, PartOfInstruction(Data, 'media'));
+  LoadImports(Contents, Document, [UrlText(Url)]);
+  SetSheetOf(Node, Sheet);
 end;
 
 { --- for scripts --- }
@@ -538,6 +662,12 @@ begin
   HTMLElementClasses[kStyleTag] := THTMLStyleElement;
   HTMLElementClasses[kLinkTag] := THTMLLinkElement;
   SVGElementClasses[kSVGStyleTag] := TSVGStyleElement;
+  SVGElementClasses[kSVGImageTag] := TSVGPictureElement;
+  SVGElementClasses[kSVGFeImageTag] := TSVGPictureElement;
+  SVGElementClasses[kSVGUseTag] := TSVGPictureElement;
+  InstructionMoved := InstructionMoves;
+  PreviousAfterFrame := AfterFrame;
+  AfterFrame := LoadPictures;
   Getter(HTMLStyleElement_sheet, GetSheet);
   Getter(HTMLLinkElement_sheet, GetSheet);
   Getter(SVGStyleElement_sheet, GetSheet);

@@ -12,7 +12,7 @@
     takes, whose fields are their attributes. }
 unit blink.event;
 
-{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$pointermath on}{$modeswitch nestedprocvars}
 
 interface
 
@@ -608,6 +608,12 @@ var
   P: PIdlValue;
 const
   kFields: array[0..4] of PAnsiChar = ('message', 'filename', 'lineno', 'colno', 'error');
+
+  procedure MakeText;
+  begin
+    Value := ToString(Value);
+  end;
+
 var
   I: LongInt;
 begin
@@ -638,10 +644,14 @@ begin
     ReportException(Realm);
     Exit;
   end;
-  if Event.IdlInterface = iBeforeUnloadEvent then
+  if (Listener.EventType = 'beforeunload') and Event.CurrentTarget.IsWindow then
   begin
-    if not IsNullOrUndefined(Value) then
-      Event.SetCanceled;
+    { a text, which is not the same as False }
+    if (Event.IdlInterface <> iBeforeUnloadEvent) or IsNullOrUndefined(Value) then
+      Exit;
+    Event.SetCanceled;
+    if (Event.Fields.FieldText('returnValue') = '') and RunInRealm(Realm, MakeText) then
+      Event.Fields.PutText('returnValue', ToUnicodeString(Value));
   end
   else if Value = FalseValue then
     Event.SetCanceled;
@@ -1086,6 +1096,8 @@ procedure EventComposed(C: TCall); begin C.ReturnFlag(TEvent(C.This).Composed); 
 procedure EventIsTrusted(C: TCall); begin C.ReturnFlag(TEvent(C.This).IsTrusted); end;
 procedure EventDefaultPrevented(C: TCall); begin C.ReturnFlag(TEvent(C.This).IsCanceled); end;
 procedure EventTimeStamp(C: TCall); begin C.ReturnNumber(TEvent(C.This).TimeStamp); end;
+procedure WarningText(C: TCall); begin C.ReturnText(TEvent(C.This).Fields.FieldText('returnValue')); end;
+procedure SetWarningText(C: TCall); begin TEvent(C.This).Fields.PutText('returnValue', C.Text(0)); end;
 procedure EventReturnValue(C: TCall); begin C.ReturnFlag(not TEvent(C.This).IsCanceled); end;
 procedure EventCancelBubble(C: TCall); begin C.ReturnFlag(TEvent(C.This).IsPropagationStopped); end;
 procedure EventStop(C: TCall); begin TEvent(C.This).IsPropagationStopped := True; end;
@@ -1457,6 +1469,7 @@ begin
   Getter(Event_defaultPrevented, EventDefaultPrevented);
   Getter(Event_timeStamp, EventTimeStamp);
   Attribute(Event_returnValue, EventReturnValue, EventSetReturnValue);
+  Attribute(BeforeUnloadEvent_returnValue, WarningText, SetWarningText);
   Attribute(Event_cancelBubble, EventCancelBubble, EventSetCancelBubble);
   Method(Event_stopPropagation, EventStop);
   Method(Event_stopImmediatePropagation, EventStopImmediate);
