@@ -418,7 +418,7 @@ begin
     TOperator.kSwitchMap:
       begin
         if Inner <> nil then
-          Inner.Signal.Abort(0);
+          Inner.Signal.Abort(UndefinedValue);
         Inner := TAbortController.Create(Outer.Realm);
         MapNext(Value);
       end;
@@ -654,7 +654,7 @@ begin
     TConsumer.kFirst:
       begin
         Settle(Value, False);
-        Controller.Signal.Abort(0);
+        Controller.Signal.Abort(UndefinedValue);
         Exit;
       end;
   end;
@@ -699,7 +699,7 @@ begin
     else
       Settle(Value, False);
   end;
-  Controller.Signal.Abort(0);
+  Controller.Signal.Abort(UndefinedValue);
 end;
 
 procedure TPromiseObserver.Error(Value: TTagged);

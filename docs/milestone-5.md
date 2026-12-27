@@ -84,6 +84,14 @@ A host that has said over TLS that it wants nothing else (HSTS) is not asked wit
 
 When the text of a page comes, `blink.html_preload_scanner` looks through it and asks for all style sheets, scripts and pictures in it at once. Pictures and fonts that a style names are asked for when the page is first laid out; it is laid out again when they come.
 
+Modules come the same way. For a script of the type `module`, and for `import()`, `blink.modulator` walks through all that is imported, asks for what is missing, and walks again when some of it has come. Only when nothing is missing does the module run. Workers still wait for theirs. What a page names with `<link rel=modulepreload>` is asked for ahead of time.
+
+The page in an `<iframe>` is drawn as its own scripts have left it.
+
+`performance` has marks, measures and the times of the loading of a page, and `PerformanceObserver` tells of them. What a page loads besides itself is not recorded there.
+
+Large sites have thousands of rules in their styles, nearly all of which want something around an element that isn't there. `blink.selector_filter` finds that out without looking at the document: it keeps the names of all elements around the current one in a Bloom filter, as Chromium does. The compiler for JavaScript keeps the texts of the last eight scripts. Together these brought the time until discourse.ubuntu.com was loaded from 16 seconds down to 9.
+
 `tests/visit.pas` opens addresses over the real network, runs their scripts, and writes what the window shows and its text into files.
 
 ## Streams

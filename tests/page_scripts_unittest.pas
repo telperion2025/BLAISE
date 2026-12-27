@@ -14,13 +14,16 @@ procedure RegisterTests;
 implementation
 
 uses
-  blaise.testing, blink.core_initializer, blink.event_loop, blink.fetcher, blink.local_frame, base.strings.string_view,
-  url.gurl;
+  blaise.testing, base.strings.string_view, url.gurl, skia.pixmap, blink.core_initializer, blink.event_loop,
+  blink.fetcher, blink.local_frame, blink.page_layout, blink.fragment_painter, blink.layer_drawing,
+    blink.paint_artifact;
 
 var
   IsInitialized: Boolean;
   Page, Answered: RawByteString;
   HasAnswered: Boolean;
+  { the color in the corner of the page when it has answered. 0 if there is nothing to see }
+  Corner: LongWord;
 
 { The server: the page itself, the place where the script sends its text, and one that sends back what it gets. }
 function Serve(const Request: TFetchRequest; out Answer: TFetched): Boolean;
@@ -43,13 +46,78 @@ begin
   end
   else if Path = '/echo' then
     Answer.Body := Request.Body
+  else if Path = '/frame' then
+  begin
+    AddHeader(Answer.Headers, 'Content-Type', 'text/html');
+    Answer.Body := '<!DOCTYPE html><body style="margin:0"><script>document.body.style.background="lime"</script>';
+  end
+  else if (Path = '/outer.js') or (Path = '/inner.js') or (Path = '/broken.js') then
+  begin
+    AddHeader(Answer.Headers, 'Content-Type', 'text/javascript');
+    if Path = '/outer.js' then
+      Answer.Body := 'import { inner } from "./inner.js"; export const outer = inner + 1;'
+    else if Path = '/inner.js' then
+      Answer.Body := 'export const inner = 41;'
+    else
+      Answer.Body := 'import "./missing.js";';
+  end
   else
     Answer.Status := 404;
   Result := True;
 end;
 
-{ Script is the body of an async function, which gives a text. }
-procedure ExpectScript(const Expected, Script: RawByteString);
+type
+  { An answer that takes a while, as over a network. }
+  TSlowStep = class(TFetchStep)
+  private
+    FLeft: LongInt;
+  public
+    function IsDone: Boolean; override;
+  end;
+
+function TSlowStep.IsDone: Boolean;
+begin
+  if FLeft > 0 then
+    Dec(FLeft);
+  Result := FLeft = 0;
+end;
+
+function StartSlowly(const Request: TFetchRequest): TFetchStep;
+begin
+  Result := TSlowStep.Create;
+  Result.IsThere := Serve(Request, Result.Answer);
+  TSlowStep(Result).FLeft := 5;
+end;
+
+{ Nothing to wait for: each time it is asked, the answers come a step nearer. }
+procedure DoNotWait(Micros: Int64);
+begin
+  AdvanceFetches;
+end;
+
+{ Draws the window as it is now. }
+function ColorInTheCorner(Window: TDOMWindow): LongWord;
+var
+  Layout: TPageLayout;
+  Artifact: TPaintArtifact;
+  Bitmap: TSkBitmap;
+begin
+  Layout := LaidOut(Window.Document);
+  if Layout = nil then
+    Exit(0);
+  Artifact := TPaintArtifact.Create;
+  try
+    PaintPage(Layout.View, Layout.Result_.Box, Layout.Engine.Images, Artifact, True);
+    Bitmap.Allocate(Layout.Size.Width, Layout.Size.Height);
+    DrawArtifact(Artifact, Bitmap.Pixmap);
+    Result := PLongWord(Bitmap.Pixmap.Pixels)^;
+  finally
+    Artifact.Free;
+  end;
+end;
+
+{ Script is the body of an async function, which gives a text. IsSlow: no answer is there at once. }
+procedure ExpectScript(const Expected, Script: RawByteString; IsSlow: Boolean = False);
 var
   Frame: TFrame;
   Before: function(const Request: TFetchRequest; out Answer: TFetched): Boolean;
@@ -65,12 +133,26 @@ begin
   Answered := '';
   Before := OnFetch;
   OnFetch := Serve;
+  if IsSlow then
+  begin
+    OnStartFetch := StartSlowly;
+    OnIsNetworkBusy := HasRunningFetches;
+    OnWaitForNetwork := DoNotWait;
+  end;
   Frame := NewPage;
   Frame.Navigate(TGURL.Create(SV('http://blaise.test/page')));
   { Without anything left to do no answer will come any more. }
   while not HasAnswered and RunTask do
     ;
+  Corner := ColorInTheCorner(Frame.Window);
   OnFetch := Before;
+  if IsSlow then
+  begin
+    OnStartFetch := nil;
+    OnIsNetworkBusy := nil;
+    OnWaitForNetwork := nil;
+    DropFetches;
+  end;
   EXPECT_TRUE(HasAnswered, 'the script comes to its end');
   EXPECT_EQ(Expected, Answered);
 end;
@@ -201,8 +283,109 @@ begin
     'return [f.get("a"), file.name, file.type, await file.text()].join(" ");');
 end;
 
+{ --- modules --- }
+
+procedure PageScriptTest_Import;
+const
+  { the module, one that is there already, and one that wants another that is missing }
+  kScript =
+    'const { outer } = await import("/outer.js"), { inner } = await import("/inner.js");'#10 +
+    'let name = "none"; try { await import("/broken.js"); } catch (e) { name = e.name; }'#10 +
+    'return outer + " " + inner + " " + name;';
+begin
+  ExpectScript('42 41 TypeError', kScript);
+  { While the network is asked, the page goes on. }
+  ExpectScript('42 41 TypeError', kScript, True);
+  ExpectScript('timer,42',
+    'const said = [];'#10 +
+    'await Promise.all([import("/outer.js").then(m => said.push(m.outer)),'#10 +
+    '  new Promise(done => setTimeout(done)).then(() => said.push("timer"))]);'#10 +
+    'return said;', True);
+end;
+
+{ Scripts of the type module run in their order, after the page has been read. }
+procedure PageScriptTest_ModuleScripts;
+begin
+  ExpectScript('late 42 41',
+    'window.said = [];'#10 +
+    'document.write("<script type=module>import { outer } from ''/outer.js''; said.push(outer)<\/script>" +'#10 +
+    '  "<script type=module>import { inner } from ''/inner.js''; said.push(inner)<\/script>" +'#10 +
+    '  "<script>said.push(''late'')<\/script>");'#10 +
+    'await new Promise(done => addEventListener("load", done));'#10 +
+    'return said.join(" ");', True);
+end;
+
+{ --- what scripts hand over --- }
+
+{ The number 0 is a value like any other, also where nothing could be handed over. }
+procedure PageScriptTest_Zero;
+begin
+  ExpectScript('0px 0 0 0 0',
+    'const e = document.createElement("p"), said = [];'#10 +
+    'e.style.margin = 0; e.dataset.x = 0;'#10 +
+    'try { AbortSignal.abort(0).throwIfAborted(); } catch (error) { said.push(error); }'#10 +
+    'const n = document.createNodeIterator(e, NodeFilter.SHOW_ALL, () => { throw 0; });'#10 +
+    'try { n.nextNode(); } catch (error) { said.push(error); }'#10 +
+    'const o = document.createElement("select"); o.length = 1;'#10 +
+    'return [e.style.marginTop, e.dataset.x, ...said, o.selectedIndex].join(" ");');
+end;
+
+{ --- frames --- }
+
+{ A frame is shown as its script has made it, and as other scripts have. }
+procedure PageScriptTest_Frame;
+const
+  kScript =
+    'await new Promise(done => addEventListener("load", done));'#10 +
+    'document.body.style.margin = 0;'#10 +
+    'const f = document.createElement("iframe"); f.src = "/frame"; f.style.border = 0;'#10 +
+    'document.body.append(f);'#10 +
+    'await new Promise(done => f.onload = done);'#10;
+begin
+  ExpectScript('lime', kScript + 'return f.contentDocument.body.style.background;');
+  EXPECT_EQ($FF00FF00, Corner);
+  ExpectScript('done', kScript + 'f.contentDocument.body.style.background = "white"; return "done";', True);
+  EXPECT_EQ($FFFFFFFF, Corner);
+end;
+
+{ --- the clock of a page --- }
+
+procedure PageScriptTest_Performance;
+begin
+  ExpectScript('a,m,b 5 7 {"x":1} 1 SyntaxError',
+    'performance.mark("a", { startTime: 2 }); performance.mark("b", { startTime: 9, detail: { x: 1 } });'#10 +
+    'const m = performance.measure("m", { start: 4, duration: 5 }), n = performance.measure("n", "a", "b");'#10 +
+    'performance.clearMeasures("n");'#10 +
+    'const names = performance.getEntries().filter(e => e.entryType != "navigation").map(e => e.name);'#10 +
+    'let error = "none"; try { performance.measure("x", "no such mark"); } catch (e) { error = e.name; }'#10 +
+    'return [names, m.duration, n.duration, JSON.stringify(performance.getEntriesByName("b")[0].detail),'#10 +
+    '  performance.getEntriesByType("measure").length, error].join(" ");');
+  ExpectScript('mark,measure,navigation 1 navigate true',
+    'await new Promise(done => addEventListener("load", () => setTimeout(done)));'#10 +
+    'const n = performance.getEntriesByType("navigation"), t = n[0];'#10 +
+    'return [PerformanceObserver.supportedEntryTypes, n.length, t.type, t.responseEnd <= t.domInteractive &&'#10 +
+    '  t.domInteractive <= t.domContentLoadedEventStart && t.domContentLoadedEventEnd <= t.loadEventStart &&'#10 +
+    '  t.loadEventStart <= t.loadEventEnd && t.duration == t.loadEventEnd].join(" ");');
+  { What was there before counts only for those that say so. }
+  ExpectScript('early late | late',
+    'performance.mark("early");'#10 +
+    'const all = [], some = [];'#10 +
+    'new PerformanceObserver(l => all.push(...l.getEntries().map(e => e.name)))'#10 +
+    '  .observe({ type: "mark", buffered: true });'#10 +
+    'new PerformanceObserver(l => some.push(...l.getEntries().map(e => e.name)))'#10 +
+    '  .observe({ entryTypes: ["mark"] });'#10 +
+    'performance.mark("late");'#10 +
+    'await new Promise(done => setTimeout(done, 5));'#10 +
+    'return all.join(" ") + " | " + some.join(" ");');
+end;
+
 procedure RegisterTests;
 begin
+  TEST('PageScriptTest', 'Import', PageScriptTest_Import);
+  TEST('PageScriptTest', 'ModuleScripts', PageScriptTest_ModuleScripts);
+  TEST('PageScriptTest', 'Zero', PageScriptTest_Zero);
+  TEST('PageScriptTest', 'Frame', PageScriptTest_Frame);
+  TEST('PageScriptTest', 'Performance', PageScriptTest_Performance);
   TEST('PageScriptTest', 'ReadableStream', PageScriptTest_ReadableStream);
   TEST('PageScriptTest', 'ByteStream', PageScriptTest_ByteStream);
   TEST('PageScriptTest', 'TeeAndPipe', PageScriptTest_TeeAndPipe);

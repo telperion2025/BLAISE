@@ -95,6 +95,7 @@ type
     FMember: PIdlMember;
     FInterface: LongInt;
     FIsSetter: Boolean;
+    { what is to be thrown, or TheHoleValue. Any other value can be thrown, also the number 0 }
     FError: TTagged;
     function GetArg(Index: LongInt): PIdlValue; inline;
   public
@@ -880,7 +881,7 @@ begin
   begin
     C.ThrowType(Text);
     Error := C.FError;
-    C.FError := 0;
+    C.FError := TheHoleValue;
   end
   else
     Error := NewTypeError(Text);
@@ -1555,7 +1556,7 @@ end;
 
 function TCall.HasThrown: Boolean;
 begin
-  Result := FError <> 0;
+  Result := FError <> TheHoleValue;
 end;
 
 { The beginning of each message, as V8ExceptionState has it. }
@@ -1581,19 +1582,19 @@ end;
   no Pascal code of the handler is on the stack any more. }
 procedure TCall.Throw(Code: TDOMExceptionCode; const Message: UnicodeString);
 begin
-  if FError = 0 then
+  if FError = TheHoleValue then
     FError := NewDOMException(Code, Prefix(Self) + Message);
 end;
 
 procedure TCall.ThrowType(const Message: UnicodeString);
 begin
-  if FError = 0 then
+  if FError = TheHoleValue then
     FError := NewTypeError(Prefix(Self) + Message);
 end;
 
 procedure TCall.ThrowRange(const Message: UnicodeString);
 begin
-  if FError = 0 then
+  if FError = TheHoleValue then
     FError := NewRangeError(Prefix(Self) + Message);
 end;
 
@@ -1626,8 +1627,7 @@ begin
     MarkValue(C.ThisValue);
     MarkValue(C.NewTarget);
     MarkValue(C.Result);
-    if C.FError <> 0 then
-      MarkValue(C.FError);
+    MarkValue(C.FError);
     for J := 0 to C.Count - 1 do
       MarkIn(C.Values[J]);
   end;
@@ -1653,7 +1653,7 @@ begin
   Result.FMember := Member;
   Result.FInterface := Interface_;
   Result.FIsSetter := False;
-  Result.FError := 0;
+  Result.FError := TheHoleValue;
   Result.This := nil;
   Result.ThisValue := ThisValue;
   Result.Realm := Realm;
@@ -1674,11 +1674,11 @@ var
 begin
   Error := C.FError;
   Result := C.Result;
-  C.FError := 0;
+  C.FError := TheHoleValue;
   while (CallCount > 0) and (Calls[CallCount - 1] <> C) do
     Dec(CallCount);
   Dec(CallCount);
-  if Error <> 0 then
+  if Error <> TheHoleValue then
     Throw(Error);
   { A script that is being stopped must not go on after the handler either. }
   if IsTerminating then
@@ -2983,9 +2983,9 @@ begin
     Result := SpecialOf(Obj);
 end;
 
-{ Calls a getter or setter that has no name. Argument 0 is the index or the name. Value: 0 if there is none. WantsText:
-  the setter takes a text, as that of dataset does. Found becomes False if the handler says that there is nothing under
-  this name. }
+{ Calls a getter or setter that has no name. Argument 0 is the index or the name. Value: TheHoleValue if there is none;
+  0 is a number like any other. WantsText: the setter takes a text, as that of dataset does. Found becomes False if the
+  handler says that there is nothing under this name. }
 function CallSpecial(Obj: TScriptWrappable; V: TTagged; Handler: THandler; const Key: TPropertyKey; IsIndex: Boolean;
   Value: TTagged; WantsText: Boolean; out Found: Boolean): TTagged;
 var
@@ -3007,7 +3007,7 @@ begin
   else
     C.Values[0].Text := NameOf(Key);
   C.Count := 1;
-  if Value <> 0 then
+  if Value <> TheHoleValue then
   begin
     C.Values[1].Items := nil;
     C.Values[1].Value := UndefinedValue;
@@ -3076,12 +3076,12 @@ begin
       Exit(False);
     if Flags and kIdlIndexedSetter = 0 then
       Attributes := kReadOnly;
-    Value := CallSpecial(Obj, V, H.Item, Key, True, 0, False, Result);
+    Value := CallSpecial(Obj, V, H.Item, Key, True, TheHoleValue, False, Result);
     Exit(True);
   end;
   if (Flags and kIdlNamedGetter = 0) or not Assigned(H.Named) then
     Exit;
-  Value := CallSpecial(Obj, V, H.Named, Key, False, 0, False, Result);
+  Value := CallSpecial(Obj, V, H.Named, Key, False, TheHoleValue, False, Result);
   if not Result then
     Exit;
   if IsHidden(V, Key, Obj, Flags) then
@@ -3166,7 +3166,7 @@ begin
     Result_ := True;
     Exit(True);
   end;
-  CallSpecial(Obj, V, H.Named, Key, False, 0, False, Found);
+  CallSpecial(Obj, V, H.Named, Key, False, TheHoleValue, False, Found);
   Result := Found;
 end;
 
@@ -3202,7 +3202,7 @@ begin
   end;
   if (Flags and kIdlNamedGetter = 0) or not Assigned(H.Named) then
     Exit;
-  CallSpecial(Obj, V, H.Named, Key, False, 0, False, Found);
+  CallSpecial(Obj, V, H.Named, Key, False, TheHoleValue, False, Found);
   if not Found or IsHidden(V, Key, Obj, Flags) then
     Exit;
   Result := True;

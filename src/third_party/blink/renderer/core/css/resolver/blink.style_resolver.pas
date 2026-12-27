@@ -22,6 +22,7 @@ interface
 
 uses
   blink.vector, blink.computed_style_constants, blink.dom, blink.css_property_value_set, blink.selector_checker,
+    blink.selector_filter,
   blink.cascade_layer, blink.rule_set, blink.element_rule_collector, blink.computed_style,
   blink.style_resolver_state, blink.style_cascade;
 
@@ -45,6 +46,7 @@ type
     FLayerMap: TCascadeLayerMap;
     FCascade: TStyleCascade;
     FChecker: TSelectorChecker;
+    FFilter: TSelectorFilter;
     FEvaluateContainerQuery: TEvaluateContainerQuery;
     procedure MatchUARules(Element: TElement; PseudoId: TPseudoId; Collector: TElementRuleCollector);
     procedure MatchPresentationalHints(Element: TElement; Collector: TElementRuleCollector);
@@ -90,10 +92,12 @@ begin
   FLayerMap := LayerMap;
   FCascade := TStyleCascade.Create;
   FChecker := TSelectorChecker.Create;
+  FFilter := TSelectorFilter.Create;
 end;
 
 destructor TStyleResolver.Destroy;
 begin
+  FFilter.Free;
   FChecker.Free;
   FCascade.Free;
   inherited;
@@ -223,7 +227,7 @@ begin
     if not Element.IsHTMLElement then Context := Context.WithMode(kHTMLStandardMode);
     Inline_ := ParseInlineStyle(Text, Context);
   end;
-  Collector := TElementRuleCollector.Create(Element, PseudoId, FChecker, FCascade.MatchResult);
+  Collector := TElementRuleCollector.Create(Element, PseudoId, FChecker, FFilter, FCascade.MatchResult);
   try
     Collector.EvaluateContainerQuery := FEvaluateContainerQuery;
     if (PseudoId = kPseudoIdNone) and (Element = Element.GetDocument.DocumentElement) then

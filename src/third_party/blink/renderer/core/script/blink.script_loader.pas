@@ -43,6 +43,7 @@ type
     procedure Prepare(Parser: THTMLDocumentParser);
     { looks at the answer, if there is one }
     procedure TakeAnswer(IsThere: Boolean; const Answer: TFetched);
+    procedure FinishModule(const Asked: TFetchRequest);
     procedure Execute;
   end;
 
@@ -294,6 +295,16 @@ begin
     Url := UrlText(Answer.Url);
 end;
 
+{ The module and all that it imports are there. Inline modules have been made before. }
+procedure TScriptLoader.FinishModule(const Asked: TFetchRequest);
+begin
+  if Module <> 0 then
+    Module := FinishInlineModule(Window, Module, Asked, IsBroken, Error)
+  else
+    Module := FetchModuleGraph(Window, Asked, IsBroken, Error);
+  IsFailed := (Module = 0) and not IsBroken;
+end;
+
 { Prepare the script element, as the standard calls it: finds out whether it runs, gets its text, and puts it into the
   line in which it belongs. Many conditions end this; before AlreadyStarted is set, another try may follow later. }
 procedure TScriptLoader.Prepare(Parser: THTMLDocumentParser);
@@ -369,8 +380,10 @@ begin
     { Module 0 without IsBroken: something could not be got. }
     if Kind = TScriptKind.kModule then
     begin
-      Module := FetchModuleGraph(Window, RequestOfModules(Element, U), IsBroken, Error);
-      IsFailed := (Module = 0) and not IsBroken;
+      Task.Asked := RequestOfModules(Element, U);
+      Task.IsComing := GraphComesLater(Window, 0, Task.Asked, TModuleType.kJavaScript, Task);
+      if not Task.IsComing then
+        FinishModule(Task.Asked);
     end
     else
     begin
@@ -386,8 +399,12 @@ begin
   { A module in the page. What it imports has to be got, so it does not run here. }
   else if Kind = TScriptKind.kModule then
   begin
-    Module := InlineModule(Window, Text, Url, RequestOfModules(Element, GURL(Url)), IsBroken, Error);
-    IsFailed := (Module = 0) and not IsBroken;
+    Task.Asked := RequestOfModules(Element, GURL(Url));
+    Module := MakeInlineModule(Window, Text, Url, Task.Asked, IsBroken, Error);
+    if not IsBroken then
+      Task.IsComing := GraphComesLater(Window, Module, Task.Asked, TModuleType.kJavaScript, Task);
+    if not IsBroken and not Task.IsComing then
+      FinishModule(Task.Asked);
   end
   else
   begin
@@ -510,7 +527,13 @@ var
   IsThere: Boolean;
 begin
   W := Loader.Window;
-  if IsComing and W.IsShown then
+  if IsComing and W.IsShown and (Loader.Kind = TScriptKind.kModule) then
+  begin
+    if GraphComesLater(W, Loader.Module, Asked, TModuleType.kJavaScript, Self) then
+      Exit;
+    Loader.FinishModule(Asked);
+  end
+  else if IsComing and W.IsShown then
   begin
     { somebody else may have taken the answer }
     if FetchLater(Asked, Self) then

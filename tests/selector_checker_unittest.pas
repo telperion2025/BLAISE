@@ -17,7 +17,7 @@ implementation
 uses
   SysUtils, blaise.testing, blink.atomic_string, blink.dom, blink.html_document_parser, blink.css_parser_mode,
   blink.css_parser_context, blink.css_tokenizer, blink.computed_style_constants, blink.css_selector,
-  blink.css_selector_parser, blink.style_rule, blink.css_parser, blink.selector_checker;
+  blink.css_selector_parser, blink.style_rule, blink.css_parser, blink.selector_checker, blink.selector_filter;
 
 { a selector, and which elements Chromium finds with it }
 type
@@ -41,8 +41,10 @@ begin
   Result := TCSSSelectorList.Create(ParseSelector(Stream, Options));
 end;
 
-{ the numbers of the elements that match, with spaces between them }
-function MatchingElements(Document: TDocument; const Selector: UnicodeString; Checker: TSelectorChecker): UnicodeString;
+{ the numbers of the elements that match, with spaces between them. The filter may not say of any of them that it cannot
+  match }
+function MatchingElements(Document: TDocument; const Selector: UnicodeString; Checker: TSelectorChecker; Filter:
+  TSelectorFilter): UnicodeString;
 var
   List: TCSSSelectorList;
   Context: TSelectorCheckingContext;
@@ -66,6 +68,8 @@ begin
       { selectors for parts like ::before match no element }
       if not Context.Selector.MatchesPseudoElement and Checker.Match(Context) then
       begin
+        Filter.SetParent(ParentForFilter(Context.Element));
+        EXPECT_FALSE(Filter.FastRejects(CollectIdentifierHashes(Context.Selector)), Selector);
         if Result <> '' then Result := Result + ' ';
         Result := Result + UnicodeString(IntToStr(Number));
         { one of the selectors is enough }
@@ -84,19 +88,85 @@ var
   Page: LongInt;
   Document: TDocument;
   Checker: TSelectorChecker;
+  Filter: TSelectorFilter;
   Test: TSelectorTest;
 begin
   for Page := 0 to High(kPages) do
   begin
     Document := ParseHTMLDocument(UTF8Decode(kPages[Page]));
     Checker := TSelectorChecker.Create;
+    Filter := TSelectorFilter.Create;
     try
       for Test in kSelectorTests do
-        EXPECT_EQ(UTF8Decode(Test.Answers[Page]), MatchingElements(Document, UTF8Decode(Test.Selector), Checker),
+        EXPECT_EQ(UTF8Decode(Test.Answers[Page]), MatchingElements(Document, UTF8Decode(Test.Selector), Checker,
+          Filter),
           IntToStr(Page) + ' ' + Test.Selector);
     finally
+      Filter.Free;
       Checker.Free;
     end;
+  end;
+end;
+
+{ --- the filter, after Blink's selector_filter_test.cc --- }
+
+{ How many names must be around an element that the selector matches. }
+function Around(const Selector: UnicodeString): LongInt;
+begin
+  Result := CollectIdentifierHashes(ParseList(Selector, kHTMLStandardMode).First).Count;
+end;
+
+procedure SelectorFilterTest_Around;
+begin
+  { what the element itself has is not around it }
+  EXPECT_EQ(0, Around('.a#b[c]'));
+  EXPECT_EQ(0, Around('* .a'));
+  EXPECT_EQ(2, Around('div.b .a'));
+  EXPECT_EQ(3, Around('#x > [y] .z > .a'));
+  { brothers are not either, but what is around them is }
+  EXPECT_EQ(0, Around('.b + .c ~ .a'));
+  EXPECT_EQ(1, Around('.x .b + .c ~ .a'));
+  { of several it can be any }
+  EXPECT_EQ(2, Around(':is(.b.c) .a'));
+  EXPECT_EQ(1, Around(':where(.b) .a'));
+  EXPECT_EQ(0, Around(':is(.b, .c) .a'));
+  EXPECT_EQ(0, Around(':not(.b) :has(.c) .a'));
+  { these are looked at by themselves }
+  EXPECT_EQ(0, Around('[class] [id] [style] .a'));
+  { no more than four }
+  EXPECT_EQ(4, Around('.b .c .d .e .f .a'));
+end;
+
+{ One filter for several places of a document, as when the styles of all elements are made. }
+procedure SelectorFilterTest_Moves;
+var
+  Document: TDocument;
+  Filter: TSelectorFilter;
+
+  { Does it let the selector through for the element with this id? }
+  function MayMatch(const Id, Selector: UnicodeString): Boolean;
+  begin
+    Filter.SetParent(ParentForFilter(Document.GetElementById(TAtomicString.Create(Id))));
+    Result := not Filter.FastRejects(CollectIdentifierHashes(ParseList(Selector, kHTMLStandardMode).First));
+  end;
+
+begin
+  Document := ParseHTMLDocument('<!DOCTYPE html><div class="One"><p id=a><b id=b></b></p></div>' +
+    '<ul title=x><li id=c><i id=d></i></li></ul>');
+  Filter := TSelectorFilter.Create;
+  try
+    EXPECT_TRUE(MayMatch('b', '.One > p b'));
+    { an old page takes small letters for the same, so the filter does it always }
+    EXPECT_TRUE(MayMatch('b', '.one #a b'));
+    EXPECT_FALSE(MayMatch('b', 'ul b'));
+    EXPECT_FALSE(MayMatch('a', 'p p'));
+    EXPECT_TRUE(MayMatch('d', '[title] li i'));
+    EXPECT_FALSE(MayMatch('d', '.one i'));
+    { an id is no class }
+    EXPECT_FALSE(MayMatch('d', '.c i'));
+    EXPECT_TRUE(MayMatch('b', 'body .one b'));
+  finally
+    Filter.Free;
   end;
 end;
 
@@ -203,6 +273,8 @@ end;
 procedure RegisterTests;
 begin
   TEST('SelectorCheckerTest', 'AsChromium', SelectorCheckerTest_AsChromium);
+  TEST('SelectorFilterTest', 'Around', SelectorFilterTest_Around);
+  TEST('SelectorFilterTest', 'Moves', SelectorFilterTest_Moves);
   TEST('SelectorCheckerTest', 'Scope', SelectorCheckerTest_Scope);
   TEST('SelectorCheckerTest', 'PseudoElements', SelectorCheckerTest_PseudoElements);
 end;

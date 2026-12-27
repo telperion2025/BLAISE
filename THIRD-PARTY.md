@@ -349,6 +349,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/css/blink.element_rule_collector.pas` | `css/element_rule_collector.*`, `css/resolver/match_result.*` and `css/resolver/cascade_origin.h`. LGPL 2 |
 | `core/css/blink.property_registration.pas` | `css/property_registration.*`, `css/property_registry.*` and `css/style_initial_data.*`. BSD |
 | `core/css/blink.rule_set.pas` | `css/rule_set.*`. LGPL 2 |
+| `core/css/blink.selector_filter.pas` | `css/selector_filter.*`. LGPL 2 |
 | `core/css/blink.style_color.pas` | `css/style_color.*`, `dom/text_link_colors.*` and parts of `layout/layout_theme.cc` and `css/resolver/style_builder_converter.cc`. LGPL 2, BSD |
 | `core/css/blink.style_engine.pas` | `css/style_engine.*`, `dom/style_element.*` and `html/link_style.*`. LGPL 2 |
 | `core/css/parser/blink.css_if_parser.pas` | `css/parser/css_if_parser.*` and `css/if_condition.*`. BSD |
@@ -435,7 +436,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `tests/css_variable_parser_unittest.pas` | `core/css/parser/css_variable_parser_test.cc`, `core/css/css_syntax_definition_test.cc`, `core/css/css_attr_type_test.cc`. BSD |
 | `core/css/parser/blink.sizes_attribute_parser.pas` | `sizes_attribute_parser.*`. BSD |
 | `tests/css_parser_unittest.pas`, `tests/media_query_unittest.pas` | the tests of the same parts in `core/css/`, named at the top of each. BSD |
-| `tests/selector_checker_unittest.pas` | written for BLAISE, after `core/css/selector_checker_test.cc`. BSD. Its data is made by `tools/selector_matching.py` |
+| `tests/selector_checker_unittest.pas` | written for BLAISE, after `core/css/selector_checker_test.cc` and `core/css/selector_filter_test.cc`. BSD. Its data is made by `tools/selector_matching.py` |
 | `tests/counter_style_unittest.pas`, `layout_geometry_unittest.pas`, `layout_tree_unittest.pas`, `layout_test_page.pas` | the tests of the same parts in `core/css/`, `core/dom/` and `core/layout/`, named at the top of each. BSD |
 | `tests/outline_painter_unittest.pas` | written for BLAISE, after `core/paint/outline_painter_test.cc`, `core/html/forms/` and Skia's `tests/`. BSD |
 | `tests/scrolled_boxes_unittest.pas` | the tests of the same parts in `core/layout/`: `layout_box_test.cc` and `layout_box_model_object_test.cc`. BSD |
@@ -582,6 +583,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/intersection_observer/blink.intersection_observer.pas` | core/intersection_observer of Blink, Chromium 150.0.7871.323, and `core/html/media/lazy_load_media_observer.cc`. BSD |
 | `core/dom/blink.observable.pas` | `core/dom/observable.cc`, `subscriber.cc` and the part of `core/dom/events/event_target.cc` for when(). BSD |
 | `core/resize_observer/blink.resize_observer.pas` | core/resize_observer. BSD |
+| `core/timing/blink.performance.pas` | core/timing: `performance.*`, `performance_user_timing.*`, `performance_entry.*`, `performance_mark.*`, `performance_measure.*`, `performance_observer.*`, `performance_timing.*` and `performance_navigation_timing.*`. BSD |
 | `core/page/blink.drag_controller.pas` | core/page/: `drag_controller.*`, `drag_state.*`, and what core/input/ has for it in `event_handler.cc` and `mouse_event_manager.cc`. BSD, Apple |
 | `core/clipboard/blink.data_transfer.pas` | core/clipboard/: `data_transfer.*`, `data_transfer_item.*`, `data_transfer_item_list.*`, `data_object.*`, `data_object_item.*` and `clipboard_utilities.*`. BSD, Apple |
 | `core/page/scrolling/blink.element_fragment_anchor.pas` | core/: `page/scrolling/element_fragment_anchor.*`, `dom/tree_scope.cc`, `loader/frame_loader.cc` and `display_lock/display_lock_utilities.cc`. LGPL |

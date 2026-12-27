@@ -166,7 +166,7 @@ type
     procedure Trace(Visitor: TVisitor); override;
     function IdlInterface: LongInt; override;
     function EventRealm: TRealm; override;
-    { Why is 0 for an AbortError }
+    { Why is undefined for an AbortError }
     procedure Abort(Why: TTagged);
     { goes when one of those goes }
     procedure Follow(Source: TAbortSignal);
@@ -1032,7 +1032,7 @@ begin
   if IsAborted then
     Exit;
   IsAborted := True;
-  if (Why = 0) or (Why = UndefinedValue) then
+  if Why = UndefinedValue then
     Why := NewDOMException(TDOMExceptionCode.kAbortError, 'signal is aborted without reason');
   Reason := Why;
   Wanted := nil;

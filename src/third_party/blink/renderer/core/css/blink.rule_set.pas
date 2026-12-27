@@ -16,7 +16,7 @@
   - No rule is only for visited links, as none is. Rules in @starting-style
     are left out, as there is nothing yet that moves from one to the other.
   - Which selectors ask about what, to know what to do when something changes,
-    is not noted, and there is no Bloom filter. }
+    is not noted. }
 unit blink.rule_set;
 
 {$mode delphi}{$H+}{$implicitexceptions off}
@@ -26,7 +26,8 @@ interface
 uses
   blink.heap, blink.script_wrappable, blink.vector, blink.hash_map, blink.atomic_string, blink.dom,
     blink.css_property_names,
-  blink.css_selector, blink.container_query, blink.style_rule, blink.cascade_layer, blink.media_query_evaluator;
+  blink.css_selector, blink.selector_filter, blink.container_query, blink.style_rule, blink.cascade_layer,
+    blink.media_query_evaluator;
 
 type
   { which properties count for a pseudo-element: those with this flag }
@@ -57,6 +58,8 @@ type
     Container: TContainerCondition;
     Scope: TStyleScope;
     ValidPropertyFilter: TValidPropertyFilter;
+    { names that must be around the element }
+    Around: TIdentifierHashes;
     { it matches all that is found under its key }
     IsCoveredByBucketing: Boolean;
   end;
@@ -341,6 +344,7 @@ begin
     Values := Default(TBucketingValues);
     Values.PseudoType := kPseudoUnknown;
     ExtractBestBucketingValues(Data.Selector, Scope, Values);
+    Data.Around := CollectIdentifierHashes(Data.Selector);
     IsAlone := Data.Selector.IsLastInComplexSelector and (Scope = nil);
     Data.IsCoveredByBucketing := IsAlone and (Data.Selector.Match in [kId, kClass]);
     if Values.IsPart then FPartRules.Rules.PushBack(Data)

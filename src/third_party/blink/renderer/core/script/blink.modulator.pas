@@ -3,7 +3,8 @@
   core/loader/modulescript. Copyright 2017 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD
   licence, see LICENSE.
 
-  What is different here: a module and all that it imports are read at once. There is one import map, that of the
+  What is different here: each time that a module comes, all that is there of its graph is walked through once more, to
+  see what else is needed. A worker waits for its modules. There is one import map, that of the
   first script that has one before any module; more of them add what the first one does not have. }
 unit blink.modulator;
 
@@ -12,15 +13,27 @@ unit blink.modulator;
 interface
 
 uses
-  v8.objects, blink.fetcher, blink.local_frame;
+  v8.objects, blink.event_loop, blink.fetcher, blink.local_frame;
+
+type
+  { What the attribute type of an import says: import x from "y" with type "json". }
+  TModuleType = (kJavaScript, kJSON, kText, kCSS, kInvalid);
 
 { A module with all that it imports. 0 if something of that cannot be had. IsBroken: there is an error in the text of
   one of them, which Error is, and which is to be told in place of running it. }
 function FetchModuleGraph(Window: TDOMWindow; const Request: TFetchRequest; out IsBroken: Boolean;
   out Error: TTagged): TTagged;
-{ the same for the text of an element. Request: how it asks for the others }
-function InlineModule(Window: TDOMWindow; const Text, Url: UnicodeString; const Request: TFetchRequest;
+{ Makes a module of the text of an element. Nothing that it imports is there yet. Request: how it asks for that }
+function MakeInlineModule(Window: TDOMWindow; const Text, Url: UnicodeString; const Request: TFetchRequest;
   out IsBroken: Boolean; out Error: TTagged): TTagged;
+{ Gets all that this module imports, with an answer like that of FetchModuleGraph. }
+function FinishInlineModule(Window: TDOMWindow; Module: TTagged; const Request: TFetchRequest; out IsBroken: Boolean;
+  out Error: TTagged): TTagged;
+{ For a task that needs a module with all that it imports: that of Request, or Module if it is not 0. False if the
+  functions above can give it at once. True if something is still on its way: then the task has to end. It runs again
+  each time that something has come, and asks this once more. }
+function GraphComesLater(Window: TDOMWindow; Module: TTagged; const Request: TFetchRequest; Kind: TModuleType;
+  Task: TTask): Boolean;
 { it tells the page what goes wrong }
 procedure RunModule(Window: TDOMWindow; Module: TTagged);
 procedure AddImportMap(Window: TDOMWindow; const Text, BaseUrl: UnicodeString);
@@ -31,14 +44,11 @@ implementation
 uses
   url.gurl, base.containers.span, base.strings.string_view, v8.contexts, v8.dictionary, v8.isolate, v8.js_objects,
   v8.messages, v8.builtins, v8.builtins_json, v8.install, v8.object_, v8.promise, v8.roots, v8.source_text_module,
-  v8.string_, blink.css_style_sheet, blink.event_loop, blink.heap, blink.idl,
+  v8.string_, blink.css_style_sheet, blink.heap, blink.idl,
   blink.script_wrappable, blink.style_rule, blink.text_encoding, blink.v8_binding, blink.reflection,
   blink.script_controller;
 
 type
-  { What the attribute type of an import says: import x from "y" with type "json". }
-  TModuleType = (kJavaScript, kJSON, kText, kCSS, kInvalid);
-
   TMapping = record
     Name: UnicodeString;
     { '' if it is to lead nowhere }
@@ -220,7 +230,80 @@ type
     Request: TFetchRequest;
     { those that were there before and that it went through }
     Seen: array of TTagged;
+    { who wants to run again when something comes, or nil if everything is to be waited for }
+    Task: TTask;
+    { something is still on its way }
+    IsComing: Boolean;
   end;
+
+  { One module that is on its way for a graph. }
+  TArrival = class(TTask)
+  public
+    Target: TTask;
+    Key: UnicodeString;
+    procedure Trace(Visitor: TVisitor); override;
+    procedure Run; override;
+  end;
+
+  { All of them, for all graphs. }
+  TArrivals = class(TGarbageCollected)
+  public
+    List: array of TArrival;
+    procedure Trace(Visitor: TVisitor); override;
+  end;
+
+var
+  Arrivals: TPersistent<TArrivals>;
+
+procedure TArrival.Trace(Visitor: TVisitor);
+begin
+  inherited Trace(Visitor);
+  Visitor.Trace(Target);
+end;
+
+{ Several that come at the same time make the task run once. }
+procedure TArrival.Run;
+var
+  I: LongInt;
+begin
+  for I := High(Arrivals.Obj.List) downto 0 do
+    if Arrivals.Obj.List[I] = Self then
+      Delete(Arrivals.Obj.List, I, 1);
+  if not Target.IsCanceled and not Target.IsPosted then
+    PostTask(Target);
+end;
+
+procedure TArrivals.Trace(Visitor: TVisitor);
+var
+  I: LongInt;
+begin
+  inherited Trace(Visitor);
+  for I := 0 to High(List) do
+    Visitor.Trace(List[I]);
+end;
+
+{ Asks for a module, or finds that the graph has asked for it before. False if the answer is there. }
+function IsOnItsWay(Task: TTask; const Request: TFetchRequest; Kind: TModuleType): Boolean;
+var
+  A: TArrival;
+  Key: UnicodeString;
+  I: LongInt;
+begin
+  if not Assigned(OnStartFetch) then
+    Exit(False);
+  if Arrivals.Obj = nil then
+    Arrivals.Obj := TArrivals.Create;
+  Key := UnicodeString(Chr(48 + Ord(Kind))) + UrlText(Request.Url);
+  for I := 0 to High(Arrivals.Obj.List) do
+    if (Arrivals.Obj.List[I].Target = Task) and (Arrivals.Obj.List[I].Key = Key) then
+      Exit(True);
+  A := TArrival.Create;
+  A.Target := Task;
+  A.Key := Key;
+  Result := FetchLater(Request, A);
+  if Result then
+    Insert(A, Arrivals.Obj.List, Length(Arrivals.Obj.List));
+end;
 
 { Url and Policy are those of the module }
 procedure FetchOthers(var Graph: TGraph; Module: TTagged; const Url: UnicodeString; const Policy: RawByteString);
@@ -385,6 +468,11 @@ begin
     TModuleType.kJSON: AddHeader(Request.Headers, 'Accept', 'application/json,*/*;q=0.5');
     TModuleType.kCSS: AddHeader(Request.Headers, 'Accept', 'text/css,*/*;q=0.1');
   end;
+  if (Graph.Task <> nil) and IsOnItsWay(Graph.Task, Request, Kind) then
+  begin
+    Graph.IsComing := True;
+    Exit;
+  end;
   { It has to come, and as the type that was asked for: a server that sends HTML with status 200 must not run as a
     script. }
   IsRight := Fetch(Request, Answer) and Answer.IsOk;
@@ -469,6 +557,30 @@ begin
   Graph.Error := UndefinedValue;
   Graph.Seen := nil;
   Graph.Request := Request;
+  Graph.Task := nil;
+  Graph.IsComing := False;
+end;
+
+{ One walk through all that is there. What has come since the last one goes into the map of modules, and what that
+  imports is asked for. }
+function GraphComesLater(Window: TDOMWindow; Module: TTagged; const Request: TFetchRequest; Kind: TModuleType;
+  Task: TTask): Boolean;
+var
+  Graph: TGraph;
+  Saved: TTagged;
+begin
+  if not Assigned(OnStartFetch) then
+    Exit(False);
+  Saved := CurrentNativeContext;
+  CurrentNativeContext := Window.Realm.Context;
+  BeginGraph(Graph, Window, Request);
+  Graph.Task := Task;
+  if Module = 0 then
+    FetchOne(Graph, Request, Kind)
+  else
+    FetchAgain(Graph, Module);
+  CurrentNativeContext := Saved;
+  Result := Graph.IsComing;
 end;
 
 { Of a script with src. It runs in the page of Window, which need not be the one that is running now. }
@@ -492,7 +604,7 @@ begin
 end;
 
 { Of a script with its text in the page. This module is in no map, so none can import it. }
-function InlineModule(Window: TDOMWindow; const Text, Url: UnicodeString; const Request: TFetchRequest;
+function MakeInlineModule(Window: TDOMWindow; const Text, Url: UnicodeString; const Request: TFetchRequest;
   out IsBroken: Boolean; out Error: TTagged): TTagged;
 var
   Graph: TGraph;
@@ -501,13 +613,27 @@ begin
   Saved := CurrentNativeContext;
   CurrentNativeContext := Window.Realm.Context;
   BeginGraph(Graph, Window, Request);
-  if MakeModule(Graph, Text, Url, TModuleType.kJavaScript, Result) then
-    FetchOthers(Graph, Result, Url, Request.ReferrerPolicy)
-  else
+  if not MakeModule(Graph, Text, Url, TModuleType.kJavaScript, Result) then
     Break_(Graph, CaughtException);
+  CurrentNativeContext := Saved;
+  IsBroken := Graph.IsBroken;
+  Error := Graph.Error;
+end;
+
+function FinishInlineModule(Window: TDOMWindow; Module: TTagged; const Request: TFetchRequest; out IsBroken: Boolean;
+  out Error: TTagged): TTagged;
+var
+  Graph: TGraph;
+  Saved: TTagged;
+begin
+  Saved := CurrentNativeContext;
+  CurrentNativeContext := Window.Realm.Context;
+  BeginGraph(Graph, Window, Request);
+  FetchAgain(Graph, Module);
   CurrentNativeContext := Saved;
   IsBroken := Graph.IsBroken and not Graph.IsMissing;
   Error := Graph.Error;
+  Result := Module;
   if Graph.IsMissing then
     Result := 0;
 end;
@@ -578,16 +704,21 @@ end;
 { --- import() --- }
 
 type
-  { Its module and all that this needs have come. The script goes on in a task, by the time that all would have arrived.
-    }
+  { What import() has asked for. It gets the module and all that this needs, and then the script goes on. }
   TImportTask = class(TTask)
   public
     Window: TDOMWindow;
     { the promise and the module, or, if IsBroken, an error }
     Promise, Module: TTagged;
     IsBroken: Boolean;
+    { it is not all there yet. What is asked for, and as what }
+    IsLoading: Boolean;
+    Request: TFetchRequest;
+    Kind: TModuleType;
     procedure Trace(Visitor: TVisitor); override;
     procedure Run; override;
+    { Takes what has come. If something is missing, it waits for that. }
+    procedure Load;
   end;
 
 { Links and runs the module of an import(), and then settles the promise. }
@@ -617,6 +748,25 @@ begin
   Visitor.TraceValue(Module);
 end;
 
+procedure TImportTask.Load;
+var
+  Graph: TGraph;
+  Saved: TTagged;
+begin
+  Saved := CurrentNativeContext;
+  CurrentNativeContext := Window.Realm.Context;
+  BeginGraph(Graph, Window, Request);
+  FetchOne(Graph, Request, Kind);
+  IsBroken := Graph.IsBroken or Graph.IsMissing;
+  if Graph.IsMissing then
+    Module := NewTypeError('Failed to fetch dynamically imported module: ' + UrlText(Request.Url))
+  else if Graph.IsBroken then
+    Module := Graph.Error
+  else
+    Module := FindModule(UrlText(Request.Url), Kind);
+  CurrentNativeContext := Saved;
+end;
+
 { The page may have gone meanwhile. }
 procedure TImportTask.Run;
 
@@ -631,6 +781,13 @@ procedure TImportTask.Run;
 begin
   if not Window.IsShown then
     Exit;
+  if IsLoading then
+  begin
+    if GraphComesLater(Window, 0, Request, Kind, Self) then
+      Exit;
+    IsLoading := False;
+    Load;
+  end;
   RunInRealm(Window.Realm, Go);
   CheckpointIfIdle;
 end;
@@ -658,7 +815,6 @@ var
     Kind: TModuleType;
     Window: TDOMWindow;
     Base, Name, Why: UnicodeString;
-    Graph: TGraph;
     Request: TFetchRequest;
     IsKnown: Boolean;
     Before: Double;
@@ -688,32 +844,25 @@ var
     Request.Mode := TFetchMode.kCors;
     Request.Credentials := TFetchCredentials.kSameOrigin;
     Request.Destination := 'script';
+    Task := TImportTask.Create;
+    Task.Window := Window;
+    Task.Promise := Promise;
+    Task.Request := Request;
+    Task.Kind := Kind;
     { If it was there before, the answer must not come later than that of anything else that is there already. }
     IsKnown := FindModule(Name, Kind) <> 0;
+    Task.IsLoading := GraphComesLater(Window, 0, Request, Kind, Task);
+    if Task.IsLoading then
+      Exit;
     { All is read here and now, but the promise is settled only after as long as this would have taken. }
     Before := SumOfDelays;
-    BeginGraph(Graph, Window, Request);
-    FetchOne(Graph, Request, Kind);
-    if Graph.IsMissing then
-      Break_(Graph, 0);
-    if Graph.IsMissing then
-      Graph.Error := NewTypeError('Failed to fetch dynamically imported module: ' + Name);
-    if IsKnown and Graph.IsBroken then
-      RejectPromise(Promise, Graph.Error)
-    else if IsKnown then
-      Await(UndefinedValue, ImportReaction, NewArrayOf([Promise, FindModule(Name, Kind), CurrentNativeContext]))
+    Task.Load;
+    if not IsKnown then
+      PostTask(Task, SumOfDelays - Before)
+    else if Task.IsBroken then
+      RejectPromise(Promise, Task.Module)
     else
-    begin
-      Task := TImportTask.Create;
-      Task.Window := Window;
-      Task.Promise := Promise;
-      Task.IsBroken := Graph.IsBroken;
-      if Graph.IsBroken then
-        Task.Module := Graph.Error
-      else
-        Task.Module := FindModule(Name, Kind);
-      PostTask(Task, SumOfDelays - Before);
-    end;
+      Await(UndefinedValue, ImportReaction, NewArrayOf([Promise, Task.Module, CurrentNativeContext]));
   end;
 
 begin

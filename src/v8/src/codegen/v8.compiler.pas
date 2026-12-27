@@ -119,9 +119,13 @@ type
 { each script gets the next number }
 var
   ScriptCount: LongInt;
-  { the text of the last script, as the parser needs it }
-  LastScript: TTagged;
-  LastSource: UnicodeString;
+  { The texts of the last scripts, as the parser needs them. The one that was wanted last is the first. A page with
+    several large modules goes to and fro between them while their functions are compiled. }
+  Sources: array[0..7] of record
+    { the number of the script; 0 is none }
+    Script: TTagged;
+    Text: UnicodeString;
+  end;
 
 { what an interpreter runs for this function }
 function BytecodeOf(Shared_: TTagged): PBytecodeArray;
@@ -131,13 +135,23 @@ end;
 
 { the parser wants UTF-16. Converting it once for all functions of a script saves much }
 function SourceOf(Script: TTagged): UnicodeString;
+var
+  Id: TTagged;
+  Place, I: LongInt;
 begin
-  if (LastScript = 0) or (LastScript <> PScript(At(Script)).Id) then
-  begin
-    LastSource := ToUnicodeString(PScript(At(Script)).Source);
-    LastScript := PScript(At(Script)).Id;
-  end;
-  Result := LastSource;
+  Id := PScript(At(Script)).Id;
+  Place := 0;
+  while (Place < High(Sources)) and (Sources[Place].Script <> Id) do
+    Inc(Place);
+  if (Id <> 0) and (Sources[Place].Script = Id) then
+    Result := Sources[Place].Text
+  else
+    Result := ToUnicodeString(PScript(At(Script)).Source);
+  { it becomes the first, and the others before its place go back by one }
+  for I := Place downto 1 do
+    Sources[I] := Sources[I - 1];
+  Sources[0].Script := Id;
+  Sources[0].Text := Result;
 end;
 
 { --- TCompilation --- }

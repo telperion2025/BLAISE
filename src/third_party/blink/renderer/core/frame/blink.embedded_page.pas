@@ -6,7 +6,8 @@
   telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
-  - It is read and laid out once it has to be drawn.
+  - Without a window around it, it is read and laid out once it has to be drawn. The page of a frame that lives, with
+    scripts of its own, is drawn as it is at that moment.
   - It has the size in pixels that it has in the page around it, whatever the zoom of that is. }
 unit blink.embedded_page;
 
@@ -44,6 +45,10 @@ type
 
 { lays out what Engine has styles for, and draws it }
 function RecordPage(Document: TDocument; Engine: TStyleEngine; Prepare: TPrepareView): IPaintRecord;
+
+var
+  { False if no frame belongs to that element. If there is one, Rec is what it shows now, or nil if that is nothing }
+  RecordFrame: function(Owner: TElement; out Rec: IPaintRecord): Boolean;
 
 implementation
 
@@ -270,6 +275,8 @@ end;
 
 function TEmbeddedPage.GetRecord(const Size: TSize): IPaintRecord;
 begin
+  if Assigned(RecordFrame) and RecordFrame(FOwner, Result) then
+    Exit;
   if (FRecord <> nil) and (FSize = Size) then
     Exit(FRecord);
   Result := nil;

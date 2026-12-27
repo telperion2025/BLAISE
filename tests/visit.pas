@@ -1,7 +1,10 @@
 { visit - opens pages over the network, runs their scripts, and draws what the window shows:
     visit FOLDER ADDRESS...
   BLAISE_FONTS and BLAISE_FONT_LIST say where the fonts are, BLAISE_ROOTS names a file with more certificates to trust,
-  VISIT_SIZE=1200x3000 is another size for the window, and VISIT_SECONDS says how long a page has time. FOLDER gets the
+  VISIT_SIZE=1200x3000 is another size for the window, and VISIT_SECONDS says how long a page has time.
+  With VISIT_LOG=1 there is also a line for all that is fetched, all errors, and all that scripts say in the console.
+  VISIT_QUIET says how many seconds scripts may go on after the page has loaded. VISIT_FIRST and VISIT_SCRIPT are
+  scripts that run in the page when it has loaded, and at the end; their values are told. FOLDER gets the
   picture of page N as N.raw (4 bytes for each pixel: blue, green, red and alpha), and its text as N.txt. One line for
   each page says how it went. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 program visit;
@@ -9,7 +12,10 @@ program visit;
 {$mode delphi}{$H+}
 
 uses
-  SysUtils, blaise.platform, url.gurl, base.strings.string_view, skia.pixmap, v8.objects, v8.roots, v8.builtins,
+  SysUtils, blaise.platform, url.gurl, base.strings.string_view, skia.pixmap, v8.objects, v8.object_, v8.messages,
+    v8.string_,
+    v8.roots, v8.builtins,
+  v8.builtins_console,
   blink.heap, blink.core_initializer, blink.event_loop, blink.fetcher, blink.dom, blink.local_frame, blink.dom_window,
   blink.page_layout, blink.element_inner_text, blink.fragment_painter, blink.layer_drawing, blink.paint_artifact,
   blink.script_controller, network.url_loader, loaded_page;
@@ -21,14 +27,69 @@ type
     procedure Run; override;
   end;
 
+  { With VISIT_LOG: something that is on its way, and tells how it went. }
+  TLoggedStep = class(TFetchStep)
+  public
+    Step: TFetchStep;
+    Url, Purpose: RawByteString;
+    Start: Int64;
+    destructor Destroy; override;
+    function IsDone: Boolean; override;
+  end;
+
 var
   Folder: string;
+  IsLogging: Boolean;
+  { who starts what is fetched, if a TLoggedStep stands before it }
+  RealStartFetch: function(const Request: TFetchRequest): TFetchStep;
   Errors: LongInt;
   FirstError: UnicodeString;
 
 procedure TTickTask.Run;
 begin
   PostTask(Self, 100);
+end;
+
+destructor TLoggedStep.Destroy;
+begin
+  Step.Free;
+  inherited Destroy;
+end;
+
+function TLoggedStep.IsDone: Boolean;
+begin
+  Result := Step.IsDone;
+  if not Result then
+    Exit;
+  IsThere := Step.IsThere;
+  Answer := Step.Answer;
+  WriteLn('  ', Answer.Status, ' ', (PlatformMicros - Start) div 1000, ' ms ', Length(Answer.Body), ' ',
+    Answer.Header('content-type'), ' ', Purpose, ' ', Copy(Url, 1, 200));
+end;
+
+function StartLogged(const Request: TFetchRequest): TFetchStep;
+var
+  S: TLoggedStep;
+begin
+  S := TLoggedStep.Create;
+  S.Step := RealStartFetch(Request);
+  S.Url := Request.Url.Spec;
+  S.Purpose := Request.Destination;
+  S.Start := PlatformMicros;
+  Result := S;
+end;
+
+{ What a script says in the console, as one line. Objects are only named. }
+procedure LogConsole(Method: TConsoleMethod; const A: TArguments);
+var
+  I: LongInt;
+begin
+  if not (Method in [TConsoleMethod.kDebug..TConsoleMethod.kWarn, TConsoleMethod.kTrace, TConsoleMethod.kAssert]) then
+    Exit;
+  Write('  console:');
+  for I := 0 to A.Count - 1 do
+    Write(' ', UTF8Encode(Copy(ToUnicodeString(NoSideEffectsToString(A[I])), 1, 1000)));
+  WriteLn;
 end;
 
 procedure SaveText(const Name: string; const Text: RawByteString);
@@ -72,6 +133,17 @@ begin
   if Errors = 0 then
     FirstError := Text;
   Inc(Errors);
+  if IsLogging then
+    WriteLn('  error: ', UTF8Encode(Text));
+end;
+
+{ Runs a script in the page, and tells its value. }
+procedure Ask(Window: TDOMWindow; const Script: RawByteString);
+var
+  Answer: TTagged;
+begin
+  if (Script <> '') and RunClassicScript(Window, UTF8Decode(Script), 'visit', Answer) then
+    WriteLn('  script: ', UTF8Encode(ToUnicodeString(NoSideEffectsToString(Answer))));
 end;
 
 procedure FindFonts;
@@ -100,13 +172,15 @@ begin
       (Page.Window.Stage >= TLoadStage.kLoaded) then
     begin
       Loaded := PlatformMicros;
-      Quiet := Loaded + 2 * 1000000;
+      Ask(Page.Window, GetEnvironmentVariable('VISIT_FIRST'));
+      Quiet := Loaded + StrToIntDef(GetEnvironmentVariable('VISIT_QUIET'), 2) * Int64(1000000);
       if Quiet < Stop then
         Stop := Quiet;
     end;
     if not RunTask then
       Break;
   end;
+  Ask(Page.Window, GetEnvironmentVariable('VISIT_SCRIPT'));
   Text := '';
   if Page.Window.Document.DocumentElement <> nil then
     Text := SeenText(Page.Window.Document.DocumentElement);
@@ -145,6 +219,13 @@ begin
   if PlatformFile(GetEnvironmentVariable('BLAISE_ROOTS'), 100 * 1024 * 1024, Roots) then
     NetworkContext.Session.TrustStore.AddTrustedRootsFromPEM(Roots);
   PostTask(TTickTask.Create);
+  IsLogging := GetEnvironmentVariable('VISIT_LOG') = '1';
+  if IsLogging then
+  begin
+    RealStartFetch := OnStartFetch;
+    OnStartFetch := StartLogged;
+    ConsoleDelegate := LogConsole;
+  end;
   for I := 2 to ParamCount do
     Visit_(I - 1, ParamStr(I));
 end.

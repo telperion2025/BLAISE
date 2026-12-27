@@ -20,7 +20,7 @@ interface
 
 uses
   blink.vector, blink.computed_style_constants, blink.dom, blink.css_property_value_set, blink.container_query,
-  blink.selector_checker, blink.cascade_layer, blink.rule_set;
+  blink.selector_checker, blink.selector_filter, blink.cascade_layer, blink.rule_set;
 
 type
   { who wrote it. The later wins, but for what is !important }
@@ -63,6 +63,9 @@ type
     FElement: TElement;
     FPseudoId: TPseudoId;
     FChecker: TSelectorChecker;
+    { what is around the element. It is told of the element only when a rule wants to know }
+    FFilter: TSelectorFilter;
+    FIsFilterSet: Boolean;
     FResult: PMatchResult;
     FMatchedRules: TVector<TMatchedRule>;
     FEvaluateContainerQuery: TEvaluateContainerQuery;
@@ -72,8 +75,9 @@ type
     procedure CollectFromList(List: TRuleDataList; SheetIndex: LongInt);
     function ContainerMatches(Condition: TContainerCondition): Boolean;
   public
-    { Checker and Target must stay longer than this object. PseudoId is kPseudoIdNone for the element itself }
-    constructor Create(Element: TElement; PseudoId: TPseudoId; Checker: TSelectorChecker; Target: PMatchResult);
+    { Checker, Filter and Target must stay longer than this object. PseudoId is kPseudoIdNone for the element itself }
+    constructor Create(Element: TElement; PseudoId: TPseudoId; Checker: TSelectorChecker; Filter: TSelectorFilter;
+      Target: PMatchResult);
     { Scope is nil for the style sheets of the browser, else the document. LayerMap may be nil }
     procedure CollectMatchingRules(const RuleSets: TVector<TRuleSet>; LayerMap: TCascadeLayerMap; Scope:
       TContainerNode);
@@ -94,12 +98,13 @@ implementation
 
 uses blink.atomic_string, blink.string_functions, blink.attribute, blink.css_property_names;
 
-constructor TElementRuleCollector.Create(Element: TElement; PseudoId: TPseudoId; Checker: TSelectorChecker; Target:
-  PMatchResult);
+constructor TElementRuleCollector.Create(Element: TElement; PseudoId: TPseudoId; Checker: TSelectorChecker; Filter:
+  TSelectorFilter; Target: PMatchResult);
 begin
   FElement := Element;
   FPseudoId := PseudoId;
   FChecker := Checker;
+  FFilter := Filter;
   FResult := Target;
 end;
 
@@ -138,6 +143,13 @@ begin
   begin
     Data := List.Rules.Peek(I);
     if (FPseudoId <> kPseudoIdNone) and not Data.Selector.MatchesPseudoElement then Continue;
+    { most rules want something around the element that is not there }
+    if Data.Around.Count > 0 then
+    begin
+      if not FIsFilterSet then FFilter.SetParent(ParentForFilter(FElement));
+      FIsFilterSet := True;
+      if FFilter.FastRejects(Data.Around) then Continue;
+    end;
     if Data.IsCoveredByBucketing then
     begin
       Match.DynamicPseudo := kPseudoIdNone;

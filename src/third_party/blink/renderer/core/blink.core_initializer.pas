@@ -21,7 +21,7 @@ uses
   blink.focus_controller, blink.form_controls, blink.form_data, blink.html_canvas_element, blink.html_media_element,
   blink.html_track_element, blink.intersection_observer, blink.miscellaneous_operations,
   blink.observable, blink.pipe_to_engine, blink.queuing_strategy_common, blink.readable_stream, blink.tee_engine,
-  blink.transform_stream, blink.writable_stream, blink.resize_observer, blink.text_track,
+  blink.transform_stream, blink.writable_stream, blink.resize_observer, blink.performance, blink.text_track,
   blink.vtt_cue, blink.html_dialogs, blink.html_elements, blink.html_image_element, blink.html_meta_element,
   blink.html_methods, blink.html_frame_elements, blink.html_plugin_element, blink.font_face, blink.fetch_headers,
   blink.fetch_body, blink.fetch_request, blink.fetch_response, blink.xml_http_request, blink.worker_global_scope,
@@ -83,6 +83,7 @@ begin
   RegisterTee;
   RegisterPipes;
   RegisterResizeObservers;
+  RegisterPerformance;
   RegisterIntersectionObservers;
   RegisterMetaElements;
   RegisterCanvasElements;

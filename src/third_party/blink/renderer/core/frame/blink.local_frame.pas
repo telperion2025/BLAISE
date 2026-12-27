@@ -40,6 +40,9 @@ type
     kLoadEvent,
     kLoaded);
 
+  { What performance tells of the loading of a page: when each of these was. }
+  TLoadMoment = (kInteractive, kContentLoadedStart, kContentLoadedEnd, kComplete, kLoadStart, kLoadEnd);
+
   TWindowTask = procedure(Window: TDOMWindow);
 
   { What a sandbox forbids. A flag that is there takes something away, as in the text of the HTML standard; the words of
@@ -114,6 +117,8 @@ type
     RefreshUrl: TGURL;
     { LoopTime when it began }
     StartTime: Int64;
+    { on the clock of Now. Below 0 if it has not come yet }
+    Moments: array[TLoadMoment] of Double;
     constructor Create;
     procedure Trace(Visitor: TVisitor); override;
     function IdlInterface: LongInt; override;
@@ -133,6 +138,8 @@ type
     procedure AddBlocker;
     procedure RemoveBlocker;
     procedure SetReadyState(Value: TReadyState);
+    { remembers in Moments that this is happening now }
+    procedure Note(M: TLoadMoment);
     { the parser is done, or document.close was called }
     procedure ReadingDone;
     { a script that waits for the end of the page has run }
@@ -266,6 +273,8 @@ var
   WindowIsMade: procedure(Window: TDOMWindow);
   { the event load of a page has been }
   PageIsLoaded: procedure(Window: TDOMWindow);
+  { the event load is over, and Moments has all its times }
+  LoadIsTimed: procedure(Window: TDOMWindow);
   { of navigator, location and the like; nil if Obj is nothing like that }
   RealmOfOther: function(Obj: TScriptWrappable): TRealm;
   { goes to the part of the page that its address has behind #. IsAgain: only if it is still where it went before }
@@ -502,9 +511,13 @@ end;
 { An origin of 'null' is the safe thing to begin with: it is equal to no other. RefreshDelay below zero means that
   nothing has asked for a refresh. }
 constructor TDOMWindow.Create;
+var
+  M: TLoadMoment;
 begin
   Origin := 'null';
   StartTime := LoopTime;
+  for M := Low(TLoadMoment) to High(TLoadMoment) do
+    Moments[M] := -1;
   ReadyState := TReadyState.kLoading;
   RefreshDelay := -1;
 end;
@@ -696,11 +709,22 @@ begin
     GoOn;
 end;
 
+{ Only the first time counts: document.open makes a page load once more, but its times stay. }
+procedure TDOMWindow.Note(M: TLoadMoment);
+begin
+  if Moments[M] < 0 then
+    Moments[M] := Now;
+end;
+
 procedure TDOMWindow.SetReadyState(Value: TReadyState);
 begin
   if ReadyState = Value then
     Exit;
   ReadyState := Value;
+  case Value of
+    TReadyState.kInteractive: Note(TLoadMoment.kInteractive);
+    TReadyState.kComplete: Note(TLoadMoment.kComplete);
+  end;
   if Document <> nil then
     Document.Fire('readystatechange');
 end;
@@ -756,7 +780,9 @@ begin
     Exit;
   if Assigned(FragmentChanged) and not KeepsItsPlace then
     FragmentChanged(Self, False);
+  Note(TLoadMoment.kContentLoadedStart);
   Document.Fire('DOMContentLoaded', True);
+  Note(TLoadMoment.kContentLoadedEnd);
   { A listener has written the document anew, and that one goes its own way. }
   if Stage <> TLoadStage.kContentLoading then
     Exit;
@@ -791,7 +817,11 @@ begin
     RestoreScroll(Self, Frame.Item)
   else if Assigned(FragmentChanged) and not KeepsItsPlace then
     FragmentChanged(Self, True);
+  Note(TLoadMoment.kLoadStart);
   DispatchEvent(TEvent.Create('load'), Document);
+  Note(TLoadMoment.kLoadEnd);
+  if Assigned(LoadIsTimed) and IsShown then
+    LoadIsTimed(Self);
   if IsShown then
   begin
     E := TEvent.CreateOf(iPageTransitionEvent, 'pageshow', True, True);
@@ -2052,6 +2082,15 @@ begin
     Mode := LowerCase(UnicodeString(Element.GetAttribute(TQualifiedName(kCrossoriginAttr))));
     if Mode <> 'use-credentials' then
       Result.Credentials := TFetchCredentials.kSameOrigin;
+  end
+  { Modules are always asked for in this way. The cache gives the answer to the import that comes later,
+    and some servers
+    only say that others may read something if they are told who asks. }
+  else if (Result.Destination = 'script') and (Element.TagQName.LocalName.Text = 'link') and (Pos('modulepreload',
+    LowerCase(UnicodeString(Element.GetAttribute(TQualifiedName(kRelAttr))))) > 0) then
+  begin
+    Result.Mode := TFetchMode.kCors;
+    Result.Credentials := TFetchCredentials.kSameOrigin;
   end;
 end;
 

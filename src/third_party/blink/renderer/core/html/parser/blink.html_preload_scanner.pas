@@ -18,7 +18,8 @@ implementation
 
 uses
   base.strings.string_view, url.gurl, blink.atomic_string, blink.qualified_name, blink.segmented_string,
-  blink.html_tokenizer, blink.html_parser_idioms, blink.string_functions, blink.fetcher, blink.local_frame, blink.reflection;
+  blink.html_tokenizer, blink.html_parser_idioms, blink.string_functions, blink.fetcher, blink.local_frame,
+    blink.reflection;
 
 type
   { one start tag }
@@ -126,7 +127,9 @@ var
       if ((Word_ = '') or (Copy(Word_, 1, 8) = 'text/css')) and not Tag.HasRel('alternate') and
         not Tag.Has('disabled') then
         Ask(Tag.Value('href'), 'style');
-    end;
+    end
+    else if Tag.HasRel('modulepreload') then
+      Ask(Tag.Value('href'), 'script', True);
   end;
 
   procedure ScanStartTag;

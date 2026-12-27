@@ -1702,32 +1702,6 @@ end;
 { How many bits a pixel has. All browsers say 24, whatever the screen can do. }
 procedure ScreenDepth(C: TCall); begin C.ReturnInt(24); end;
 
-{ --- Performance --- }
-
-{ Milliseconds since the page began, on a clock that never goes back. }
-procedure PerformanceNow(C: TCall); begin C.ReturnNumber(This_(C).Now); end;
-
-{ When the page began, in milliseconds since 1970: the clock on the wall now, less the time that has passed since. }
-function TimeOrigin(W: TDOMWindow): Double;
-begin
-  Result := ((TTime.Now - TTime.UnixEpoch).InMicroseconds - (LoopTime - W.StartTime)) / Double(1000);
-end;
-
-procedure PerformanceOrigin(C: TCall); begin C.ReturnNumber(TimeOrigin(This_(C))); end;
-
-{ Chromium also has the times of the loading in here. They are not measured in this program. }
-procedure PerformanceJSON(C: TCall);
-var
-  V: TTagged;
-begin
-  V := NewObject;
-  SetField(V, 'timeOrigin', NewNumber(TimeOrigin(This_(C))));
-  C.ReturnValue(V);
-end;
-
-{ Nothing is recorded yet of what was loaded or measured. }
-procedure NoEntries(C: TCall); begin C.ReturnValue(ArrayOfObjects(C.Realm, [])); end;
-
 { What event.timeStamp says: the time on the clock of the page whose script made the event. }
 function TimeOfEvent: Double;
 begin
@@ -2181,13 +2155,6 @@ begin
   Getter(Screen_availTop, GetZero);
   Getter(Screen_colorDepth, ScreenDepth);
   Getter(Screen_pixelDepth, ScreenDepth);
-
-  Method(Performance_now, PerformanceNow);
-  Getter(Performance_timeOrigin, PerformanceOrigin);
-  Method(Performance_toJSON, PerformanceJSON);
-  Method(Performance_getEntries, NoEntries);
-  Method(Performance_getEntriesByName, NoEntries);
-  Method(Performance_getEntriesByType, NoEntries);
 
   Getter(DOMStringList_length, StringListCount);
   Method(DOMStringList_item, StringListItem);

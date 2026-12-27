@@ -52,9 +52,9 @@ procedure RegisterFrameElements;
 implementation
 
 uses
-  v8.roots, blink.intersection_observer, blink.string_functions, blink.script_wrappable, blink.idl,
-    blink.reflection,
-  blink.dom_methods;
+  v8.roots, blink.intersection_observer, blink.string_functions, blink.script_wrappable, blink.idl, blink.reflection,
+  blink.dom_methods, blink.embedded_page, blink.fragment_painter, blink.page_layout, blink.paint_artifact,
+  cc.paint_op_buffer;
 
 { Only an object belongs to a form. }
 function TFrameOwnerElement.IsFormAssociated: Boolean;
@@ -212,6 +212,37 @@ begin
     Load(False);
 end;
 
+{ --- drawing --- }
+
+{ Draws the page in a frame as it is now: what its scripts have made of it, and scrolled to where it is. A page that is
+  not laid out, as the frame has no size, shows nothing. }
+function RecordLiveFrame(Owner: TElement; out Rec: IPaintRecord): Boolean;
+var
+  Page: TPageLayout;
+  Artifact: TPaintArtifact;
+  List: TDisplayItemList;
+begin
+  Rec := nil;
+  Result := (Owner is TFrameOwnerElement) and (TFrameOwnerElement(Owner).Frame <> nil);
+  if not Result then
+    Exit;
+  Page := LaidOut(TFrameOwnerElement(Owner).Frame.Window.Document);
+  if (Page = nil) or (Page.Result_ = nil) or Page.Size.IsEmpty then
+    Exit;
+  { Where it has no background, the page around it shows through. }
+  Page.View.IsTransparent := True;
+  List := nil;
+  Artifact := TPaintArtifact.Create;
+  try
+    PaintPage(Page.View, Page.Result_.Box, Page.Engine.Images, Artifact, True);
+    List := Artifact.ToDisplayList(Artifact.Trees.Root);
+    Rec := List.AsRecord;
+  finally
+    List.Free;
+    Artifact.Free;
+  end;
+end;
+
 { --- for scripts --- }
 
 { contentWindow: also of a page of another origin, which gives away nearly nothing. }
@@ -245,6 +276,7 @@ end;
 
 procedure RegisterFrameElements;
 begin
+  RecordFrame := RecordLiveFrame;
   HTMLElementClasses[kIFrameTag] := THTMLFrameElement;
   HTMLElementClasses[kFrameTag] := THTMLFrameElement;
   Getter(HTMLIFrameElement_contentWindow, FrameWindow);
