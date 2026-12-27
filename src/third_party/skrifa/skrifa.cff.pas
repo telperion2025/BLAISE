@@ -105,8 +105,12 @@ type
 implementation
 
 const
+  { how many numbers a program may put down at once }
   kStackSize = 513;
+  { how deep subroutines may call each other }
   kNestingLimit = 10;
+  { 1, with 16 bits after the point, and the largest whole number such a number
+    can have }
   kFixedOne = $10000;
   kIntegerLimit = $7FFF;
   kPowersOfTen: array[0..9] of LongInt = (1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000);
@@ -129,6 +133,7 @@ const
     0, 138, 0, 139, 0, 0, 0, 0, 140, 141, 142, 143, 0, 0, 0, 0,
     0, 144, 0, 0, 0, 145, 0, 0, 146, 147, 148, 149, 0, 0, 0, 0);
 
+{ how the programs are read }
 type
   { numbers, whole ones and those with 16 bits after the point }
   TCffStack = record
@@ -213,9 +218,12 @@ type
 function ReadInteger(const Data: TFontData; B0: Byte; var Position: SizeInt; out Value: LongInt): Boolean;
 var Size: LongInt;
 begin
+  { how many bytes follow the first is seen from it }
   Size := 0;
   case B0 of
+    { the numbers from -107 to 107 have one byte }
     32..246: Value := B0 - 139;
+    { up to 1131, and down to -1131, two bytes }
     247..250:
       begin
         Value := (B0 - 247) * 256 + Data.U8(Position) + 108;
@@ -226,6 +234,7 @@ begin
         Value := -(B0 - 251) * 256 - Data.U8(Position) - 108;
         Size := 1;
       end;
+    { two bytes that are the number, or four }
     28:
       begin
         Value := Data.I16(Position);
@@ -246,6 +255,8 @@ end;
 
 { TCffIndex }
 
+{ the number of pieces, the size of an offset, the offsets, and then the
+  pieces }
 function TCffIndex.Read(const Data: TFontData; IsCff2: Boolean): Boolean;
 var Start: SizeInt;
 begin
@@ -256,6 +267,7 @@ begin
   if IsCff2 then Start := 4 else Start := 2;
   if not Data.Has(0, Start) then Exit(False);
   if IsCff2 then Count := Data.U32(0) else Count := Data.U16(0);
+  { an empty list ends after its number }
   if Count = 0 then Exit(True);
   FOffsetSize := Data.U8(Start);
   FOffsets := Data.Slice(Start + 1, (SizeInt(Count) + 1) * FOffsetSize);
@@ -263,6 +275,7 @@ begin
   FData := Data.From(Start + 1 + FOffsets.Size);
 end;
 
+{ the offsets count from 1, and there is one more than there are pieces }
 function TCffIndex.OffsetOf(Item: LongWord; out Offset: SizeInt): Boolean;
 begin
   Offset := 0;
@@ -281,6 +294,7 @@ function TCffIndex.Get(Item: LongWord; out Data: TFontData): Boolean;
 var First, Last: SizeInt;
 begin
   Data := TFontData.Create(nil, 0);
+  { a piece ends where the next begins }
   if (Item >= Count) or not OffsetOf(Item, First) or not OffsetOf(Item + 1, Last) then Exit(False);
   Result := FData.Has(First, Last - First);
   if Result then Data := FData.Slice(First, Last - First);
@@ -290,12 +304,14 @@ function TCffIndex.SizeInBytes: SizeInt;
 var Last: SizeInt;
 begin
   if Count = 0 then Exit(2);
+  { the last offset is where all ends }
   OffsetOf(Count, Last);
   Result := 3 + FOffsets.Size + Last;
 end;
 
 function TCffIndex.Bias: LongInt;
 begin
+  { so that the most used subroutines have the shortest numbers }
   if Count < 1240 then Result := 107 else if Count < 33900 then Result := 1131 else Result := 32768;
 end;
 
@@ -304,13 +320,16 @@ end;
 function TCffBlend.SetIndex(Value: LongInt): Boolean;
 var Items: TFontData; I: LongInt;
 begin
+  { it was asked for already }
   if Value = Index then Exit(True);
   Scalars := nil;
   if Value >= Store.Data.U16(6) then Exit(False);
+  { the regions of the design space that this part of the table is about }
   Items := Store.Data.At32(8 + SizeInt(Value) * 4);
   if not Items.Has(6, Items.U16(4) * 2) then Exit(False);
   Index := Value;
   SetLength(Scalars, Items.U16(4));
+  { how much of each region applies at the place where the font is }
   for I := 0 to High(Scalars) do Scalars[I] := Store.RegionScalar(Items.U16(6 + I * 2), Coords);
   Result := True;
 end;
@@ -319,6 +338,7 @@ end;
 
 procedure TCffStack.Push(Value: LongInt; IsFixed: Boolean);
 begin
+  { too many numbers: the glyph is broken }
   if Count = kStackSize then
   begin
     HasFailed := True;
@@ -333,6 +353,7 @@ function TCffStack.FixedAt(Index: LongInt): TFixed;
 begin
   if Index >= kStackSize then Exit(0);
   Result := Values[Index];
+  { a whole number gets its 16 bits after the point }
   if not AreFixed[Index] then Result := LongInt(LongWord(Result) shl 16);
 end;
 
@@ -345,6 +366,7 @@ function TCffStack.IntegerAt(Index: LongInt): LongInt;
 begin
   if Index >= kStackSize then Exit(0);
   Result := Values[Index];
+  { a number with a fraction, where only a whole one may be }
   if AreFixed[Index] then HasFailed := True;
 end;
 
@@ -374,32 +396,38 @@ var Targets, Regions, Start, I, Region: LongInt;
 begin
   Targets := PopInteger;
   Regions := Length(Blend.Scalars);
+  { so many numbers cannot be there }
   if HasFailed or (Targets < 0) or (Targets > Count) or (Int64(Targets) * (Regions + 1) > Count) then
   begin
     HasFailed := True;
     Exit;
   end;
   Start := Count - Targets * (Regions + 1);
+  { all are brought to the same form }
   for I := Start to Count - 1 do
   begin
     Values[I] := FixedAt(I);
     AreFixed[I] := True;
   end;
+  { the changes of each region, as far as it applies, are added to the numbers }
   for Region := 0 to Regions - 1 do
     if Blend.Scalars[Region] <> 0 then
       for I := 0 to Targets - 1 do
         Inc(Values[Start + I], MulFixed(Values[Start + Targets + Regions * I + Region], Blend.Scalars[Region]));
+  { only the numbers themselves are left }
   Count := Start + Targets;
 end;
 
 { TDecimal }
 
 function TDecimal.Read(const Data: TFontData; var Position: SizeInt): Boolean;
+{ beyond it one digit more would not fit }
 const kLimit = $CCCCCCC;
 var
   Phase: (kInteger, kFraction, kExponent);
   Nibble, Half, ExponentSign: LongInt;
 begin
+  { begin with 0 before the point }
   IsFinished := False;
   Value := 0;
   Number := 0;
@@ -410,6 +438,8 @@ begin
   FractionLength := 0;
   Phase := kInteger;
   ExponentSign := 1;
+  { each byte has two digits of 4 bits. The special ones are point, exponent,
+    minus and end }
   while True do
   begin
     if not Data.Has(Position, 1) then Exit(False);
@@ -420,6 +450,7 @@ begin
         kInteger:
           case Nibble of
             0..9:
+              { a digit that does not fit counts as a power of ten }
               if Number >= kLimit then Inc(ExponentAdd)
               else if (Nibble <> 0) or (Number <> 0) then
               begin
@@ -434,6 +465,7 @@ begin
                 Phase := kExponent;
                 ExponentSign := -1;
               end;
+          { the end of the number }
           else
             Inc(Position);
             Exit(True);
@@ -441,6 +473,8 @@ begin
         kFraction:
           case Nibble of
             0..9:
+              { zeros behind the point before the first digit only move the
+                point }
               if (Nibble = 0) and (Number = 0) then Dec(ExponentAdd)
               else if (Number < kLimit) and (FractionLength < 9) then
               begin
@@ -457,6 +491,7 @@ begin
             Inc(Position);
             Exit(True);
           end;
+        { the exponent ends with anything that is no digit }
         kExponent:
           if Nibble > 9 then
           begin
@@ -479,16 +514,20 @@ begin
   end;
 end;
 
+{ the number as it can be used, with 16 bits after the point }
 function TDecimal.ToFixed: TFixed;
 var N, Integers, Fractions, Power: LongInt;
 begin
   if IsFinished then Exit(Value);
   if Number = 0 then Exit(0);
   N := Number;
+  { how many digits are before the point, and how many behind it }
   Integers := IntegerLength + Exponent + ExponentAdd;
   Fractions := FractionLength - Exponent - ExponentAdd;
+  { too large, or nearly 0 }
   if Integers > 5 then Exit(High(LongInt));
   if Integers < -5 then Exit(0);
+  { digits that would be lost anyway are taken away first }
   if Integers < 0 then
   begin
     N := N div kPowersOfTen[-Integers];
@@ -499,11 +538,13 @@ begin
     N := N div 10;
     Dec(Fractions);
   end;
+  { with a fraction it is divided by a power of ten }
   if Fractions > 0 then
   begin
     Power := kPowersOfTen[Fractions];
     if N div Power > kIntegerLimit then Result := 0 else Result := DivFixed(N, Power);
   end
+  { without one it is multiplied }
   else begin
     N := N * kPowersOfTen[-Fractions];
     if N > kIntegerLimit then Exit(High(LongInt));
@@ -512,6 +553,8 @@ begin
   Result := Result * Sign;
 end;
 
+{ the numbers of a matrix are often as small as 0.001: this keeps as many digits
+  as possible }
 function TDecimal.ToScaled(out Scaling: LongInt): TFixed;
 var N, Power, Digits, NewDigits: LongInt;
 begin
@@ -521,6 +564,7 @@ begin
   N := Number;
   Digits := FractionLength + IntegerLength;
   Power := Exponent + ExponentAdd + IntegerLength;
+  { all digits fit }
   if Digits <= 5 then
   begin
     if N > kIntegerLimit then
@@ -528,6 +572,7 @@ begin
       Result := DivFixed(N, 10);
       Scaling := Power - Digits + 1;
     end
+    { as many zeros are added as there is room for }
     else begin
       NewDigits := Power;
       if NewDigits > 5 then NewDigits := 5;
@@ -546,6 +591,7 @@ begin
       Scaling := Power;
     end;
   end
+  { only the first four digits fit, or the first five }
   else if N div kPowersOfTen[Digits - 5] > kIntegerLimit then
   begin
     Result := DivFixed(N, kPowersOfTen[Digits - 4]);
@@ -569,6 +615,7 @@ begin
   if not Data.Has(Position, 1) then Exit(False);
   B0 := Data.U8(Position);
   Inc(Position);
+  { a number written with digits }
   if B0 = 30 then
   begin
     Result := Decimal.Read(Data, Position);
@@ -577,11 +624,14 @@ begin
   end;
   Result := ReadInteger(Data, B0, Position, Number);
   if not Result then Exit;
+  { a whole number that fits needs no power of ten }
   if Number <= kIntegerLimit then
   begin
     Value := Number shl 16;
     Exit;
   end;
+  { of a larger one the digits are counted, so that it can be divided by
+    enough }
   Digits := 10;
   for I := 5 to 9 do
     if Number < kPowersOfTen[I] then
@@ -601,8 +651,10 @@ begin
   YX := M.YX;
   XY := M.XY;
   YY := M.YY;
+  { the largest of the four, roughly }
   All := Abs(XX) or Abs(YX) or Abs(XY) or Abs(YY);
   if (All = 0) or (All > $7FFFFFFF) then Exit(True);
+  { they are made small enough so that their squares fit }
   Shift := LongInt(BsrDWord(LongWord(All))) - 12;
   if Shift > 0 then
   begin
@@ -611,6 +663,7 @@ begin
     XY := SarInt64(XY, Shift);
     YY := SarInt64(YY, Shift);
   end;
+  { the area is small, compared to the squares of the lengths }
   Result := 32 * Abs(XX * YY - XY * YX) <= XX * XX + XY * XY + YX * YX + YY * YY;
 end;
 
@@ -622,18 +675,23 @@ begin
   Made := Default(TCffScaledMatrix);
   Most := Low(LongInt);
   Least := High(LongInt);
+  { six numbers, each with a power of ten of its own }
   for I := 0 to 5 do
   begin
     if not ReadScaled(Data, Position, TFixed(Values[I]), Scalings[I]) then Exit(False);
     if Values[I] = 0 then Continue;
+    { the largest and the smallest power }
     if Scalings[I] > Most then Most := Scalings[I];
     if Scalings[I] < Least then Least := Scalings[I];
   end;
+  { those that are too far apart have no common power }
   if (Most < -9) or (Most > 0) or (Int64(Most) - Least > 9) then Exit(False);
+  { all get the largest one, rounded }
   for I := 0 to 5 do
   begin
     if Values[I] = 0 then Continue;
     Divisor := kPowersOfTen[Most - Scalings[I]];
+    { half is added first, but not so that it is too large }
     Half := Divisor shr 1;
     if Values[I] < 0 then
     begin
@@ -649,6 +707,7 @@ begin
   Made.Matrix.YY := Values[3];
   Made.Matrix.DX := Values[4];
   Made.Matrix.DY := Values[5];
+  { the em is the inverse of that power }
   Made.Scale := kPowersOfTen[-Most];
   Made.IsThere := not IsDegenerate(Made.Matrix);
   Result := Made.IsThere;
@@ -659,8 +718,10 @@ procedure TCffScaledMatrix.Normalize;
 var Factor: TFixed;
 begin
   Factor := Matrix.YY;
+  { it is the number that heights are multiplied by }
   if Factor = 0 then Factor := Matrix.YX;
   Factor := Abs(Factor);
+  { the em takes over that factor }
   if Factor <> kFixedOne then
   begin
     Scale := DivFixed(Scale, Factor);
@@ -671,10 +732,12 @@ begin
     Matrix.DX := DivFixed(Matrix.DX, Factor);
     Matrix.DY := DivFixed(Matrix.DY, Factor);
   end;
+  { the shift is in whole units }
   Matrix.DX := SarLongInt(Matrix.DX, 16);
   Matrix.DY := SarLongInt(Matrix.DY, 16);
 end;
 
+{ the matrix of a part of the font, and then that of all of it }
 function Combine(const A, B: TCffMatrix; Scale: LongInt): TCffMatrix;
 var By: TFixed;
 begin
@@ -687,6 +750,7 @@ begin
   Result.DY := MulDiv(B.DX, A.YX, By) + MulDiv(B.DY, A.YY, By);
 end;
 
+{ a matrix that changes nothing need not be applied }
 function IsIdentity(const M: TCffMatrix): Boolean;
 begin
   Result := (M.XX = kFixedOne) and (M.YY = kFixedOne) and (M.XY = 0) and (M.YX = 0) and (M.DX = 0) and (M.DY = 0);
@@ -719,6 +783,7 @@ begin
   FillChar(Stack, SizeOf(Stack), 0);
   Position := 0;
   LastEntry := 0;
+  { each byte is a number or begins one, or it is an operator }
   while Data.Has(Position, 1) do
   begin
     Op := Data.U8(Position);
@@ -730,6 +795,7 @@ begin
       if Stack.HasFailed then Exit(False);
       Continue;
     end;
+    { a number written with digits }
     if Op = 30 then
     begin
       if not Decimal.Read(Data, Position) then Exit(False);
@@ -737,24 +803,29 @@ begin
       if Stack.HasFailed then Exit(False);
       Continue;
     end;
+    { these operators have two bytes }
     if Op = 12 then
     begin
       if not Data.Has(Position, 1) then Exit(False);
       Op := 256 + Data.U8(Position);
       Inc(Position);
     end;
+    { only the settings of CFF2 may depend on the axes }
     if (Op = kBlend) or (Op = kStoreIndex) then
     begin
       if not Blend.IsThere then Exit(False);
+      { the numbers before it are changed for the settings of the font }
       if Op = kBlend then
       begin
         Stack.ApplyBlend(Blend);
         if Stack.HasFailed then Exit(False);
         Continue;
       end;
+      { it chooses the part of the table of changes }
       Number := Word(Stack.IntegerAt(0));
       if Stack.HasFailed or not Blend.SetIndex(Number) then Exit(False);
     end;
+    { what is needed is kept: mostly offsets }
     case Op of
       kFontMatrix:
         begin
@@ -769,6 +840,7 @@ begin
           Dict.Charstrings := Stack.PopInteger;
           Dict.HasCharstrings := True;
         end;
+      { the size and the offset of the private settings }
       kPrivate:
         begin
           Dict.PrivateStart := LongWord(Stack.IntegerAt(1));
@@ -799,6 +871,7 @@ begin
     end;
     if Stack.HasFailed then Exit(False);
     Stack.Count := 0;
+    { where the numbers of the next operator begin, for the matrix }
     if (Op <= kLastOperator) or (Op >= 256) and (Op - 256 in [0..14, 17..23, 30..38]) then LastEntry := Position;
   end;
   Result := True;
@@ -806,6 +879,7 @@ end;
 
 { TCffOutlines }
 
+{ the newer format goes first }
 constructor TCffOutlines.Create(Font: TSkrifaFont);
 begin
   FFont := Font;
@@ -822,13 +896,16 @@ begin
   FIsCff2 := IsCff2;
   if IsCff2 then FTable := FFont.Table('CFF2') else FTable := FFont.Table('CFF ');
   if FTable.IsEmpty then Exit(False);
+  { the length of the header }
   Position := FTable.U8(2);
+  { CFF2 has its settings right after the header, and their length in it }
   if IsCff2 then
   begin
     if not FTable.Has(Position, FTable.U16(3)) then Exit(False);
     Top := FTable.Slice(Position, FTable.U16(3));
     Inc(Position, Top.Size);
   end
+  { CFF has three lists before: names, settings and texts }
   else begin
     if not Names.Read(FTable.From(Position), False) then Exit(False);
     Inc(Position, Names.SizeInBytes);
@@ -837,15 +914,20 @@ begin
     if not Strings.Read(FTable.From(Position), False) then Exit(False);
     Inc(Position, Strings.SizeInBytes);
   end;
+  { the subroutines for all glyphs }
   if not FGlobal.Read(FTable.From(Position), IsCff2) then Exit(False);
   None := Default(TCffBlend);
+  { the settings of the whole font }
   if not ReadDict(Top, None, FTop) then Exit(False);
   FCharstrings.Count := 0;
   FFontDicts.Count := 0;
+  { the programs, one for each glyph }
   if FTop.HasCharstrings and not FCharstrings.Read(FTable.From(FTop.Charstrings), IsCff2) then Exit(False);
+  { the settings of the parts, in fonts with very many glyphs }
   if FTop.HasFontDicts and not FFontDicts.Read(FTable.From(FTop.FontDicts), IsCff2) then Exit(False);
   if FTop.Matrix.IsThere then FTop.Matrix.Normalize;
   FBlend := None;
+  { the table of changes, for fonts with axes }
   if IsCff2 and FTop.HasVariationStore then
   begin
     { its length stands before it }
@@ -856,6 +938,7 @@ begin
     FBlend.Coords := FFont.Coords;
     FBlend.Index := -1;
   end;
+  { without parts there is one }
   if FFontDicts.Count = 0 then SetLength(FSubfonts, 1) else SetLength(FSubfonts, FFontDicts.Count and $FFFF);
   Result := True;
 end;
@@ -864,8 +947,10 @@ function TCffOutlines.SubfontOf(Glyph: TGlyphID): LongInt;
 var Data: TFontData; Low, High, Middle, First, Size: LongInt;
 begin
   Result := 0;
+  { all glyphs belong to the only part }
   if not FTop.HasFdSelect then Exit;
   Data := FTable.From(FTop.FdSelect);
+  { a table with a byte for each glyph, or one with ranges in two sizes }
   case Data.U8(0) of
     0: Exit(Data.U8(1 + SizeInt(Glyph)));
     3:
@@ -885,6 +970,7 @@ begin
   end;
   { the last part that does not begin after the glyph }
   Low := 0;
+  { it is found by halving }
   while Low < High do
   begin
     Middle := Low + (High - Low + 1) div 2;
@@ -895,6 +981,7 @@ begin
     else if Data.U32(First + SizeInt(Middle) * 6) <= Glyph then Low := Middle
     else High := Middle - 1;
   end;
+  { the part stands behind the first glyph of the range }
   if Size = 3 then Result := Data.U8(First + SizeInt(Low) * 3 + 2) else Result := Data.U16(First + SizeInt(Low) * 6 + 4);
 end;
 
@@ -907,31 +994,40 @@ var
   Scaling: LongInt;
 begin
   Subfont := Default(TCffSubfont);
+  { it is done only once, even if it fails }
   Subfont.IsRead := True;
   None := Default(TCffBlend);
+  { the part has settings of its own }
   if FFontDicts.Count > 0 then
   begin
     if not FFontDicts.Get(Index, Data) or not ReadDict(Data, None, Dict) or not Dict.HasPrivate then Exit;
   end
+  { or those of the whole font are used }
   else begin
     Dict := FTop;
     Dict.Matrix.IsThere := False;
   end;
   Blend := FBlend;
+  { the changes that apply if the program does not choose others }
   if Blend.IsThere and not Blend.SetIndex(0) then Exit;
+  { the private settings must lie within the table }
   if (Dict.PrivateEnd < Dict.PrivateStart) or not FTable.Has(Dict.PrivateStart, Dict.PrivateEnd - Dict.PrivateStart) then
     Exit;
   if not ReadDict(FTable.Slice(Dict.PrivateStart, Dict.PrivateEnd - Dict.PrivateStart), Blend, PrivateDict) then Exit;
   Subfont.StoreIndex := PrivateDict.StoreIndex;
+  { the subroutines for the glyphs of this part. Their place counts from the
+    private settings }
   if PrivateDict.HasSubroutines and
     not Subfont.Subroutines.Read(FTable.From(Dict.PrivateStart + PrivateDict.Subroutines), FIsCff2) then Exit;
   Subfont.IsValid := True;
+  { the matrix of the font and that of the part, or one of them }
   Matrix := FTop.Matrix;
   if not Matrix.IsThere then
   begin
     Matrix := Dict.Matrix;
     if Matrix.IsThere then Matrix.Normalize;
   end
+  { both: they are multiplied }
   else if Dict.Matrix.IsThere then
   begin
     Scaling := 1;
@@ -941,7 +1037,9 @@ begin
     Matrix.Scale := MulDiv(Dict.Matrix.Scale, FTop.Matrix.Scale, Scaling);
     Matrix.Normalize;
   end;
+  { no matrix: the units are those of the font }
   if not Matrix.IsThere then Exit;
+  { a matrix whose em is another than that of the font }
   if Matrix.Scale <> FFont.UnitsPerEm then Subfont.Scale := Matrix.Scale;
   Subfont.Matrix := Matrix.Matrix;
   Subfont.HasMatrix := not IsIdentity(Matrix.Matrix);
@@ -952,19 +1050,24 @@ var Data: TFontData; Position: SizeInt; Name, First, More, Format: LongInt;
 begin
   Glyph := 0;
   if (Code < 0) or (Code > 255) then Exit(False);
+  { the number of the name }
   Name := kStandardEncoding[Code];
   if Name = 0 then Exit(True);
+  { the first character set is in the order of the names }
   if FTop.Charset = 0 then
   begin
     Glyph := Name;
     Exit(True);
   end;
+  { Expert and ExpertSubset have no such letters }
   if FTop.Charset < 3 then Exit(False);
+  { a set of its own: names one by one, or ranges of them }
   Data := FTable.From(FTop.Charset);
   Format := Data.U8(0);
   if Format > 2 then Exit(False);
   Position := 1;
   Glyph := 1;
+  { glyph 0 has no name, so it begins with 1 }
   while (Glyph < FCharstrings.Count) and Data.Has(Position, 2 + Format) do
   begin
     First := Data.U16(Position);
@@ -972,6 +1075,7 @@ begin
     More := 0;
     if Format = 1 then More := Data.U8(Position) else if Format = 2 then More := Data.U16(Position);
     Inc(Position, Format);
+    { the name is in this range }
     if (Name >= First) and (Name <= First + More) then
     begin
       Inc(Glyph, Name - First);
@@ -982,6 +1086,7 @@ begin
   Result := False;
 end;
 
+{ it runs the program of the glyph }
 function TCffOutlines.Draw(Glyph: TGlyphID; Size: Single; var Path: TGlyphPath): Boolean;
 var
   Index: LongInt;
@@ -992,10 +1097,12 @@ begin
   if not FIsValid or not FCharstrings.Get(Glyph, Code) then Exit(False);
   Index := SubfontOf(Glyph);
   if Index > High(FSubfonts) then Exit(False);
+  { a part is read when its first glyph is drawn }
   if not FSubfonts[Index].IsRead then ReadSubfont(Index, FSubfonts[Index]);
   if not FSubfonts[Index].IsValid then Exit(False);
   New(Run);
   Run^ := Default(TCharstringRun);
+  { all that the program needs is set }
   Run^.Owner := Self;
   Run^.Path := @Path;
   Run^.Blend := FBlend;
@@ -1004,18 +1111,23 @@ begin
   Run^.HasMatrix := FSubfonts[Index].HasMatrix;
   Run^.HasScale := FFont.UnitsPerEm > 0;
   if Run^.HasScale then Run^.Scale := FFont.FixedScale(Size);
+  { the matrix has another em, so the scale is another too }
   if FSubfonts[Index].Scale <> 0 then
   begin
     if not Run^.HasScale then Run^.Scale := 64 shl 16;
     Run^.HasScale := True;
     Run^.Scale := MulDiv(Run^.Scale, FFont.UnitsPerEm, FSubfonts[Index].Scale);
   end;
+  { the changes for the settings of the font }
   Result := not Run^.Blend.IsThere or Run^.Blend.SetIndex(FSubfonts[Index].StoreIndex);
   if Result then
   begin
+    { a program without an operator for its end }
     if not Run^.Run(Code, 0) and not Run^.Stack.HasFailed then Run^.EndGlyph(0);
+    { the last contour is closed }
     if Run^.IsOpen then Run^.SinkClose;
     Run^.SinkClose;
+    { a glyph that is broken is not drawn at all }
     Result := not Run^.Stack.HasFailed;
   end;
   Dispose(Run);
@@ -1023,9 +1135,11 @@ end;
 
 { TCharstringRun: where the lines go }
 
+{ from units of the font to pixels }
 procedure TCharstringRun.ToPixels(var AX, AY: TFixed);
 var BX, BY: TFixed;
 begin
+  { whole units, as FreeType does it: the fraction is cut off }
   BX := SarLongInt(MulFixed(AX, $400), 10);
   BY := SarLongInt(MulFixed(AY, $400), 10);
   AX := BX;
@@ -1035,6 +1149,7 @@ begin
     AX := MulFixed(Matrix.XX, BX) + MulFixed(Matrix.XY, BY) + Matrix.DX;
     AY := MulFixed(Matrix.YX, BX) + MulFixed(Matrix.YY, BY) + Matrix.DY;
   end;
+  { the size, in pixels with 6 bits after the point }
   if HasScale then
   begin
     AX := MulFixed(AX, Scale) shl 10;
@@ -1046,10 +1161,12 @@ begin
   end;
 end;
 
+{ writes the piece that waits }
 procedure TCharstringRun.Flush(IsClosing: Boolean);
 begin
   case Pending of
     kPendingMove:
+      { a contour begins only when something follows }
       if not IsClosing then
       begin
         IsPathOpen := True;
@@ -1059,6 +1176,8 @@ begin
         StartY := Waiting[1];
       end;
     kPendingLine:
+      { the last line back to the beginning is left out, since closing draws
+        it }
       if not IsClosing or not HasStart or (StartX <> Waiting[0]) or (StartY <> Waiting[1]) then
         Path^.LineTo(FixedToSingle(Waiting[0]), FixedToSingle(Waiting[1]));
     kPendingCurve:
@@ -1068,6 +1187,7 @@ begin
   Pending := kNothing;
 end;
 
+{ a new contour }
 procedure TCharstringRun.SinkMove(AX, AY: TFixed);
 begin
   ToPixels(AX, AY);
@@ -1079,6 +1199,7 @@ end;
 procedure TCharstringRun.SinkLine(AX, AY: TFixed);
 begin
   ToPixels(AX, AY);
+  { a line of no length is left out }
   if Pending = kPendingCurve then
   begin
     if (Waiting[4] = AX) and (Waiting[5] = AY) then Exit;
@@ -1092,6 +1213,7 @@ end;
 
 procedure TCharstringRun.SinkCurve(X1, Y1, X2, Y2, AX, AY: TFixed);
 begin
+  { the piece before is certain now }
   Flush(False);
   ToPixels(X1, Y1);
   ToPixels(X2, Y2);
@@ -1105,6 +1227,7 @@ begin
   Waiting[5] := AY;
 end;
 
+{ the end of a contour }
 procedure TCharstringRun.SinkClose;
 begin
   Flush(True);
@@ -1126,6 +1249,7 @@ begin
   HasSeenWidth := True;
 end;
 
+{ some fonts draw before they have moved }
 procedure TCharstringRun.EnsureOpen;
 begin
   if IsOpen then Exit;
@@ -1133,6 +1257,7 @@ begin
   IsOpen := True;
 end;
 
+{ the end of the contour, and the begin of the next }
 procedure TCharstringRun.MoveBy(DX, DY: TFixed);
 begin
   Inc(X, DX);
@@ -1143,6 +1268,7 @@ begin
   ClearStack;
 end;
 
+{ a line from where the pen is }
 procedure TCharstringRun.LineBy(DX, DY: TFixed);
 begin
   Inc(X, DX);
@@ -1151,6 +1277,8 @@ begin
   SinkLine(X, Y);
 end;
 
+{ six modes make two curves, three make one. The arguments are the distances
+  from point to point }
 procedure TCharstringRun.Curves(const Modes: array of TPointMode);
 var
   Mode: TPointMode;
@@ -1165,6 +1293,7 @@ begin
   for Mode in Modes do
   begin
     Delta := Stack.FixedAt(Next);
+    { one or two arguments are taken }
     Inc(Next);
     case Mode of
       kDxDy:
@@ -1181,11 +1310,14 @@ begin
         end;
       kDx: Inc(X, Delta);
       kDy: Inc(Y, Delta);
+      { back to the height of the beginning }
       kDxFirstY:
         begin
           Inc(X, Delta);
           Y := FirstY;
         end;
+      { the larger distance is given, and the other one goes back to the
+        beginning }
       kDLarger:
         if Abs(X - FirstX) > Abs(Y - FirstY) then
         begin
@@ -1197,6 +1329,7 @@ begin
           X := FirstX;
         end;
     end;
+    { with the third point the curve is complete }
     if Count = 4 then
     begin
       SinkCurve(Points[0], Points[1], Points[2], Points[3], X, Y);
@@ -1210,6 +1343,7 @@ begin
   end;
 end;
 
+{ the operators of the programs }
 const
   kHStem = 1;
   kVStem = 3;
@@ -1256,13 +1390,17 @@ const
 procedure TCharstringRun.CurveSeries(Op: LongInt);
 var Count: LongInt; IsLevel, IsLast: Boolean;
 begin
+  { pairs that are too many are left out }
   Count := Stack.Count and not 2;
   Next := Stack.Count - Count;
   IsLevel := Op = kHVCurveTo;
+  { each round draws one curve }
   while Next < Count do
     case Op of
       kHHCurveTo:
         begin
+          { the first curve may have one argument more, for the other
+            direction }
           if Odd(Count - Next) then
           begin
             Inc(Y, Stack.FixedAt(Next));
@@ -1279,6 +1417,8 @@ begin
           end;
           Curves([kDy, kDxDy, kDy]);
         end;
+    { the curves change between level and upright, and the last may have a fifth
+      argument }
     else
       IsLast := Count - Next = 5;
       if IsLevel then
@@ -1293,6 +1433,7 @@ end;
 { only their number matters here: so many bits has a mask }
 procedure TCharstringRun.ReadStems;
 begin
+  { one number more than pairs: it is the width }
   if Odd(Stack.Count) and not HasSeenWidth then ReadWidth;
   HasSeenWidth := True;
   Inc(StemCount, Stack.Count div 2);
@@ -1307,12 +1448,14 @@ var
   LetterCode, MarkCode: LongInt;
   HadWidth: Boolean;
 begin
+  { an accented letter cannot be put together of others of its kind }
   if IsInAccent then
   begin
     Stack.HasFailed := True;
     Exit;
   end;
   IsInAccent := True;
+  { the letters in the standard encoding }
   MarkCode := Stack.PopInteger;
   LetterCode := Stack.PopInteger;
   if Stack.HasFailed or not Owner.GlyphOfCode(MarkCode, Glyph) or not Owner.FCharstrings.Get(Glyph, Mark) or
@@ -1321,6 +1464,7 @@ begin
     Stack.HasFailed := True;
     Exit;
   end;
+  { where the accent stands }
   DY := Stack.PopFixed;
   DX := Stack.PopFixed;
   HadWidth := HasSeenWidth;
@@ -1328,11 +1472,13 @@ begin
   BaseY := Y;
   ClearStack;
   HasSeenWidth := False;
+  { the accent is drawn first, as if it were a glyph }
   StemCount := 0;
   X := DX;
   Y := DY;
   Run(Mark, Depth + 1);
   if Stack.HasFailed then Exit;
+  { and then the letter, where it would be without an accent }
   ClearStack;
   HasSeenWidth := False;
   StemCount := 0;
@@ -1346,12 +1492,14 @@ end;
 procedure TCharstringRun.EndGlyph(Depth: LongInt);
 var HasAccent: Boolean;
 begin
+  { four numbers before the end are an old way to write an accented letter }
   HasAccent := Stack.Count > 1;
   if ((Stack.Count = 1) or (Stack.Count = 5)) and not HasSeenWidth then ReadWidth;
   HasSeenWidth := True;
   if HasAccent then Accent(Depth);
 end;
 
+{ runs a subroutine }
 procedure TCharstringRun.Call(const Index: TCffIndex; Depth: LongInt);
 var Code: TFontData;
 begin
@@ -1363,6 +1511,7 @@ function TCharstringRun.Execute(Op: LongInt; const Code: TFontData; var Position
 var I, Size: LongInt; DX, DY: TFixed; IsLevel: Boolean;
 begin
   Result := True;
+  { what each operator does }
   case Op of
     { two curves, or one line if that is nearly the same. FreeType always draws the curves }
     kFlex:
@@ -1370,6 +1519,7 @@ begin
         Curves([kDxDy, kDxDy, kDxDy, kDxDy, kDxDy, kDxDy]);
         ClearStack;
       end;
+    { level at both ends, with six numbers left out }
     kHFlex:
       begin
         Curves([kDx, kDxDy, kDx, kDx, kDxFirstY, kDx]);
@@ -1380,6 +1530,7 @@ begin
         Curves([kDxDy, kDxDy, kDx, kDx, kDxDy, kDxFirstY]);
         ClearStack;
       end;
+    { the last argument is for the larger distance }
     kFlex1:
       begin
         Curves([kDxDy, kDxDy, kDxDy, kDxDy, kDxDy, kDLarger]);
@@ -1389,17 +1540,20 @@ begin
       if not Blend.IsThere or not Blend.SetIndex(Word(Stack.PopInteger)) then Stack.HasFailed := True;
     kBlendOp:
       if Blend.IsThere then Stack.ApplyBlend(Blend) else Stack.HasFailed := True;
+    { back to the program that called }
     kReturn: Result := False;
     kEndChar:
       begin
         EndGlyph(Depth);
         Result := False;
       end;
+    { hints: they are only counted }
     kHStem, kVStem, kHStemHm, kVStemHm:
       begin
         ReadStems;
         ClearStack;
       end;
+    { a mask that chooses hints: its bytes are skipped }
     kHintMask, kCntrMask:
       begin
         ReadStems;
@@ -1408,6 +1562,7 @@ begin
         Inc(Position, Size);
         ClearStack;
       end;
+    { the pen moves. A number too many is the width }
     kRMoveTo:
       begin
         if (Stack.Count > 2) and not HasSeenWidth then ReadWidth;
@@ -1422,6 +1577,7 @@ begin
         HasSeenWidth := True;
         if Op = kHMoveTo then MoveBy(Stack.PopFixed, 0) else MoveBy(0, Stack.PopFixed);
       end;
+    { lines, two arguments each }
     kRLineTo:
       begin
         I := 0;
@@ -1432,6 +1588,7 @@ begin
         end;
         ClearStack;
       end;
+    { lines that are level and upright in turn }
     kHLineTo, kVLineTo:
       begin
         IsLevel := Op = kHLineTo;
@@ -1443,12 +1600,14 @@ begin
         ClearStack;
       end;
     kHHCurveTo, kVVCurveTo, kHVCurveTo, kVHCurveTo: CurveSeries(Op);
+    { curves, and perhaps a line at the end }
     kRRCurveTo, kRCurveLine:
       begin
         while Stack.Count - Next >= 6 do Curves([kDxDy, kDxDy, kDxDy]);
         if Op = kRCurveLine then LineBy(Stack.ArgumentAt(Next), Stack.ArgumentAt(Next + 1));
         ClearStack;
       end;
+    { lines, and a curve at the end }
     kRLineCurve:
       begin
         while Stack.Count - Next > 6 do
@@ -1465,6 +1624,7 @@ begin
     { those of older fonts, that do nothing here }
     kHsbw, kSbw, kDotSection, kPop, kSetCurrentPoint: ;
     kSeac: Accent(Depth);
+    { an old operator whose arguments are only taken away }
     kCallOtherSubr:
       begin
         Stack.PopInteger;
@@ -1480,20 +1640,24 @@ function TCharstringRun.Run(const Code: TFontData; Depth: LongInt): Boolean;
 var Position: SizeInt; Op, Number: LongInt;
 begin
   Result := False;
+  { a subroutine that calls itself does not end }
   if Depth > kNestingLimit then Stack.HasFailed := True;
   Position := 0;
+  { each byte begins a number, or is an operator }
   while not Stack.HasFailed and Code.Has(Position, 1) do
   begin
     Op := Code.U8(Position);
     Inc(Position);
     if (Op = 28) or (Op >= 32) then
     begin
+      { a whole number }
       if Op < 255 then
       begin
         if not ReadInteger(Code, Op, Position, Number) then Stack.HasFailed := True;
         Stack.Push(Number, False);
         Continue;
       end;
+      { a number with 16 bits after the point }
       if not Code.Has(Position, 4) then Stack.HasFailed := True;
       Stack.Push(Code.I32(Position), True);
       Inc(Position, 4);
@@ -1506,6 +1670,7 @@ begin
       Inc(Position);
     end;
     if Op = kEndChar then Result := True;
+    { the program ends, or returns }
     if not Execute(Op, Code, Position, Depth) then Break;
   end;
 end;

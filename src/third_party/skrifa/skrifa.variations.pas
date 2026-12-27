@@ -123,11 +123,13 @@ const
   kWords = $40;
   kRunMask = $3F;
 
+{ to the nearest whole number }
 function FixedToInt(A: TFixed): LongInt;
 begin
   Result := SarLongInt(A + $8000, 16);
 end;
 
+{ 16 bits after the point, and within what fits }
 function ToFixed(Value: Double): TFixed;
 begin
   Value := Value * kOne;
@@ -167,9 +169,11 @@ end;
 function TVariationAxis.Normalize(Value: TFixed): TFixed;
 var Most: TFixed;
 begin
+  { broken fonts can have the ends in the wrong order }
   Most := Maximum;
   if Most < Minimum then Most := Minimum;
   Value := Clamp(Value, Minimum, Most);
+  { below the default it is between -1 and 0, above it between 0 and 1 }
   if Value < Default_ then Result := -DivFixed(Difference(Default_, Value), Difference(Default_, Minimum))
   else if Value > Default_ then Result := DivFixed(Difference(Value, Default_), Difference(Most, Default_))
   else Result := 0;
@@ -183,9 +187,11 @@ var Start: SizeInt; I, Count, Size: LongInt;
 begin
   FFvar := Fvar;
   FAvar := Avar;
+  { where the axes begin, how many there are, and how many bytes each has }
   Start := Fvar.U16(4);
   Count := Fvar.U16(8);
   Size := Fvar.U16(10);
+  { without them the font has no axes }
   if (Size < 20) or not Fvar.Has(Start, SizeInt(Count) * Size) then Exit;
   SetLength(FAxes, Count);
   for I := 0 to Count - 1 do
@@ -200,6 +206,7 @@ end;
 
 function TVariationAxes.Find(Tag: LongWord; out Axis: TVariationAxis): Boolean;
 begin
+  { looks through the few there are }
   for Axis in FAxes do
     if Axis.Tag = Tag then Exit(True);
   Axis := Default(TVariationAxis);
@@ -222,34 +229,45 @@ function MapSegment(const Map: TFontData; Coord: TFixed): TFixed;
 
 var Count, First, Last, I, J: LongInt;
 begin
+  { a list of points, each with where it is and where it goes }
   Count := Map.U16(0);
+  { with no point nothing changes, and with one all moves by the same }
   if Count = 0 then Exit(Coord);
   if Count = 1 then Exit(Coord - From(0) + To_(0));
   First := 0;
   Last := Count;
+  { a second point at one of the ends does not count }
   if (From(0) = -kOne) and (To_(0) = -kOne) and (From(1) = -kOne) then Inc(First);
   if (From(Last - 1) = kOne) and (To_(Last - 1) = kOne) and (From(Last - 2) = kOne) then Dec(Last);
+  { is there a point just here? }
   I := First;
   while (I < Last) and (Coord <> From(I)) do Inc(I);
   if I < Last then
   begin
     J := I;
+    { the last one with the same place }
     while (J + 1 < Last) and (Coord = From(J + 1)) do Inc(J);
+    { one, or the middle one of three }
     if I = J then Exit(To_(I));
     if I + 2 = J then Exit(To_(I + 1));
+    { of two, the one farther from 0 on the same side }
     if Coord < 0 then Exit(To_(J));
     if Coord > 0 then Exit(To_(I));
     if Abs(To_(I)) < Abs(To_(J)) then Exit(To_(I)) else Exit(To_(J));
   end;
+  { the first point after it }
   I := First;
   while (I < Last) and (Coord >= From(I)) do Inc(I);
+  { before the first and after the last the distance stays }
   if I = 0 then Exit(Coord - From(0) + To_(0));
   if I = Last then Exit(Coord - From(Last - 1) + To_(Last - 1));
+  { on the line between its neighbours }
   Result := To_(I - 1) + MulDiv(To_(I) - To_(I - 1), Coord - From(I - 1), From(I) - From(I - 1));
 end;
 
 function ToCoord(A: TFixed): SmallInt; inline;
 begin
+  { from 16 bits after the point to 14 }
   Result := SmallInt(SarLongInt(A + 2, 2));
 end;
 
@@ -261,6 +279,7 @@ begin
   if FAvar.IsEmpty then Exit;
   Position := 8;
   MapCount := FAvar.U16(6);
+  { one list of points for each axis }
   for I := 0 to MapCount - 1 do
   begin
     if not FAvar.Has(Position, 2) then Exit;
@@ -269,6 +288,7 @@ begin
     if I < Length(Coords) then Coords[I] := MapSegment(FAvar.Slice(Position, Size), Coords[I]);
     Inc(Position, Size);
   end;
+  { only version 2 goes on }
   if FAvar.U16(0) < 2 then Exit;
   { version 2: where one axis stands moves others }
   Map.Data := FAvar.At32(Position);
@@ -276,14 +296,17 @@ begin
   if Store.Data.IsEmpty then Exit;
   Before := nil;
   SetLength(Before, Length(Coords));
+  { all of them move by where the axes were before }
   for I := 0 to High(Coords) do Before[I] := ToCoord(Coords[I]);
   for I := 0 to High(Coords) do
   begin
     Outer := 0;
     Inner := I;
+    { the item that belongs to this axis }
     if not Map.Data.IsEmpty and not Map.Get(I, Outer, Inner) then Continue;
     Move := Store.DoubleDelta(Outer, Inner, Before) * 4;
     if Move >= 0 then Move := Move + 0.5 else Move := Move - 0.5;
+    { no axis can leave its range }
     Coords[I] := Clamp(LongInt(Coords[I] + Trunc(Move)), -kOne, kOne);
   end;
 end;
@@ -295,11 +318,13 @@ begin
   if FAxes = nil then Exit;
   Coords := nil;
   SetLength(Coords, Length(FAxes));
+  { each setting goes to its axis. The others stay at 0 }
   for Setting in Settings do
     for I := 0 to High(FAxes) do
       if FAxes[I].Tag = Setting.Tag then Coords[I] := FAxes[I].Normalize(ToFixed(Setting.Value));
   ApplyAvar(Coords);
   SetLength(Result, Length(Coords));
+  { 0 on all axes is the font as it is }
   IsDefault := True;
   for I := 0 to High(Coords) do
   begin
@@ -320,6 +345,7 @@ begin
     Value := FixedToSingle(FAxes[I].Default_);
     Least := FixedToSingle(FAxes[I].Minimum);
     Most := FixedToSingle(FAxes[I].Maximum);
+    { the last setting for the axis, within its range }
     for Setting in Settings do
       if Setting.Tag = FAxes[I].Tag then
       begin
@@ -331,6 +357,7 @@ begin
   end;
 end;
 
+{ how many of the settings have a name }
 function TVariationAxes.InstanceCount: LongInt;
 begin
   if FAxes = nil then Result := 0 else Result := FFvar.U16(12);
@@ -341,6 +368,7 @@ var Position: SizeInt; I: LongInt;
 begin
   Result := nil;
   if (Index < 0) or (Index >= InstanceCount) then Exit;
+  { they stand behind the axes, each with the number of its name before it }
   Position := FFvar.U16(4) + SizeInt(Length(FAxes)) * FFvar.U16(10) + SizeInt(Index) * FFvar.U16(14) + 4;
   if not FFvar.Has(Position, Length(FAxes) * 4) then Exit;
   SetLength(Result, Length(FAxes));
@@ -353,20 +381,26 @@ end;
 function TItemVariationStore.RegionScalar(Region: LongInt; const Coords: TVariationCoords): TFixed;
 var Regions: TFontData; Position: SizeInt; I, Count, Start, Peak, Stop, Coord: LongInt;
 begin
+  { the list of regions: for each axis where it begins, where it is full, and
+    where it ends }
   Regions := Data.At32(2);
   Count := Regions.U16(0);
   Position := 4 + SizeInt(Region) * Count * 6;
   if (Region >= Regions.U16(2)) or not Regions.Has(Position, Count * 6) then Exit(0);
   Result := kOne;
+  { all axes are multiplied }
   for I := 0 to Count - 1 do
   begin
     Start := Regions.I16(Position) * 4;
     Peak := Regions.I16(Position + 2) * 4;
     Stop := Regions.I16(Position + 4) * 4;
     Inc(Position, 6);
+    { an axis that plays no part, or is broken }
     if (Peak = 0) or (Start > Peak) or (Peak > Stop) or (Start < 0) and (Stop > 0) then Continue;
     if I < Length(Coords) then Coord := Coords[I] * 4 else Coord := 0;
+    { outside of the region }
     if (Coord < Start) or (Coord > Stop) then Exit(0);
+    { on the way up, or down }
     if Coord < Peak then Result := MulDiv(Result, Coord - Start, Peak - Start)
     else if Coord > Peak then Result := MulDiv(Result, Stop - Coord, Stop - Peak);
   end;
@@ -376,6 +410,7 @@ function TItemVariationStore.RegionScalarF(Region: LongInt; const Coords: TVaria
   IsHarfBuzz: Boolean): Single;
 var Regions: TFontData; Position: SizeInt; I, Count, Start, Peak, Stop, Coord, Up, Down: LongInt;
 begin
+  { the same with floating point numbers }
   Regions := Data.At32(2);
   Count := Regions.U16(0);
   Position := 4 + SizeInt(Region) * Count * 6;
@@ -400,6 +435,7 @@ begin
       Up := Stop - Coord;
       Down := Stop - Peak;
     end;
+    { HarfBuzz divides first, and so rounds in another way }
     if IsHarfBuzz then Result := Result * Single(Single(Up) / Single(Down))
     else Result := Single(Result * Single(Single(Up) / 16384)) / Single(Single(Down) / 16384);
   end;
@@ -411,13 +447,16 @@ var WordCount, RegionCount, RowSize: LongInt;
 begin
   Position := 0;
   Items := TFontData.Create(nil, 0);
+  { there is no such part }
   if Outer >= Data.U16(6) then Exit(False);
   Items := Data.At32(8 + SizeInt(Outer) * 4);
   RegionCount := Items.U16(4);
+  { how many of the numbers in a row are long ones }
   WordCount := Items.U16(2) and $7FFF;
   if (RegionCount = 0) or (WordCount > RegionCount) or (Inner >= Items.U16(0)) then Exit(False);
   RowSize := RegionCount + WordCount;
   if Items.U16(2) and $8000 <> 0 then RowSize := RowSize * 2;
+  { the rows stand behind the list of regions }
   Position := 6 + RegionCount * 2 + SizeInt(Inner) * RowSize;
   Result := Items.Has(Position, RowSize);
 end;
@@ -426,7 +465,9 @@ end;
 function NextDelta(const Items: TFontData; I: LongInt; var Position: SizeInt): LongInt;
 var IsLong: Boolean;
 begin
+  { with this bit the numbers have 4 and 2 bytes, else 2 and 1 }
   IsLong := Items.U16(2) and $8000 <> 0;
+  { the long ones stand first }
   if (I < Items.U16(2) and $7FFF) then
   begin
     if IsLong then
@@ -442,6 +483,7 @@ begin
     Inc(Position);
     Exit;
   end;
+  { 2 bytes in both cases }
   Result := Items.I16(Position);
   Inc(Position, 2);
 end;
@@ -449,14 +491,17 @@ end;
 function TItemVariationStore.Delta(Outer, Inner: LongWord; const Coords: TVariationCoords): LongInt;
 var Items: TFontData; Position: SizeInt; I, D: LongInt; Sum: Int64;
 begin
+  { FFFF twice means that nothing changes }
   if (Coords = nil) or (Outer = $FFFF) and (Inner = $FFFF) or not RegionData(Outer, Inner, Items, Position) then
     Exit(0);
   Sum := 0;
+  { each region adds its number, as far as it applies }
   for I := 0 to LongInt(Items.U16(4)) - 1 do
   begin
     D := NextDelta(Items, I, Position);
     if D <> 0 then Sum := Sum + Int64(D) * RegionScalar(Items.U16(6 + I * 2), Coords);
   end;
+  { rounded once, at the end }
   Result := LongInt(SarInt64(Sum + $8000, 16));
 end;
 
@@ -465,6 +510,7 @@ var Items: TFontData; Position: SizeInt; I, D: LongInt;
 begin
   Result := 0;
   if (Coords = nil) or not RegionData(Outer, Inner, Items, Position) then Exit;
+  { the same, but without rounding }
   for I := 0 to LongInt(Items.U16(4)) - 1 do
   begin
     D := NextDelta(Items, I, Position);
@@ -489,6 +535,7 @@ end;
 function TDeltaSetIndexMap.Get(Index: LongWord; out Outer, Inner: LongWord): Boolean;
 var Count, Entry: LongWord; Start, Position: SizeInt; Size, Bits: LongInt;
 begin
+  { without a table the number itself says which part and which row }
   Outer := Index shr 16;
   Inner := Index and $FFFF;
   if Data.U8(0) = 0 then
@@ -500,8 +547,11 @@ begin
     Count := Data.U32(2);
     Start := 6;
   end;
+  { an empty table changes nothing }
   if Count = 0 then Exit(True);
+  { the last entry is for all that follow }
   if Index >= Count then Index := Count - 1;
+  { how many bytes an entry has, and how many bits of it are the row }
   Size := (Data.U8(1) and $30) shr 4 + 1;
   Bits := Data.U8(1) and $0F + 1;
   Position := Start + SizeInt(Index) * Size;
@@ -513,6 +563,7 @@ begin
   else
     Entry := Data.U32(Position);
   end;
+  { the part, and the row }
   Outer := (Entry shr Bits) and $FFFF;
   Inner := Entry and (LongWord(1) shl Bits - 1);
   Result := True;
@@ -521,9 +572,11 @@ end;
 function HvarDelta(const Hvar: TFontData; IndexMap: SizeInt; Glyph: LongWord; const Coords: TVariationCoords): LongInt;
 var Store: TItemVariationStore; Map: TDeltaSetIndexMap; Outer, Inner: LongWord;
 begin
+  { without settings nothing moves }
   if Coords = nil then Exit(0);
   Store.Data := Hvar.At32(4);
   Map.Data := Hvar.At32(IndexMap);
+  { without a list each glyph has the row of its number }
   Outer := 0;
   Inner := Glyph and $FFFF;
   if Map.Data.IsEmpty then
@@ -543,6 +596,7 @@ begin
   Size := Mvar.U16(6);
   Lo := 0;
   Hi := Mvar.U16(8);
+  { the entries are sorted by name: it is found by halving }
   while Lo < Hi do
   begin
     I := (Lo + Hi) div 2;
@@ -572,6 +626,7 @@ function TPointNumbers.Read(const Data: TFontData; var Position: SizeInt): Boole
 var Count, I, Run, Control, Last: LongInt;
 begin
   Items := nil;
+  { how many there are, in one byte or two }
   Count := Data.U8(Position);
   Inc(Position);
   if Count and $80 <> 0 then
@@ -579,15 +634,18 @@ begin
     Count := (Count and $7F) shl 8 or Data.U8(Position);
     Inc(Position);
   end;
+  { 0 stands for all points }
   IsAll := Count = 0;
   SetLength(Items, Count);
   Last := 0;
   I := 0;
+  { runs of numbers, each as the distance from the one before }
   while I < Count do
   begin
     if not Data.Has(Position, 1) then Exit(False);
     Control := Data.U8(Position);
     Inc(Position);
+    { the length of the run, and whether it has one byte or two for each }
     for Run := 0 to Control and $7F do
     begin
       if I = Count then Break;
@@ -600,6 +658,7 @@ begin
         Inc(Last, Data.U8(Position));
         Inc(Position);
       end;
+      { there are no points beyond it }
       if Last > $FFFF then Exit(False);
       Items[I] := Last;
       Inc(I);
@@ -618,6 +677,7 @@ begin
     if not Data.Has(Position, 1) then Exit(False);
     Control := Data.U8(Position);
     Inc(Position);
+    { the first byte of a run tells its kind and its length }
     case Control and (kZeroes or kWords) of
       0: Size := 1;
       kWords: Size := 2;
@@ -626,9 +686,11 @@ begin
       Size := 4;
     end;
     Run := Control and kRunMask + 1;
+    { a run may not go on beyond the last number }
     if (Run > Length(Values) - I) or not Data.Has(Position, Run * Size) then Exit(False);
     for I := I to I + Run - 1 do
     begin
+      { a run of zeros needs no bytes at all }
       case Size of
         0: Values[I] := 0;
         1: Values[I] := Data.I8(Position);
@@ -656,7 +718,9 @@ function TGlyphVariations.DataOf(Glyph: LongWord): TFontData;
 var First, Last: SizeInt;
 begin
   Result := TFontData.Create(nil, 0);
+  { a glyph the table does not know does not move }
   if Glyph >= LongWord(FGlyphCount) then Exit;
+  { offsets with 4 bytes, or with 2 and counted in pairs }
   if FData.U16(14) and 1 <> 0 then
   begin
     First := FData.U32(20 + SizeInt(Glyph) * 4);
@@ -674,13 +738,17 @@ function TupleScalar(const Peaks, Starts, Ends: TFontData; const Coords: TVariat
 var I, Peak, Coord, Start, Stop: LongInt;
 begin
   Result := kOne;
+  { all axes are multiplied }
   for I := 0 to Peaks.Size div 2 - 1 do
   begin
     Peak := Peaks.I16(I * 2) * 4;
+    { an axis that plays no part here }
     if Peak = 0 then Continue;
     if I < Length(Coords) then Coord := Coords[I] * 4 else Coord := 0;
+    { the axis is at its default, so this set does not apply }
     if Coord = 0 then Exit(0);
     if Peak = Coord then Continue;
+    { with a region of its own: where it begins and where it ends }
     if not Starts.IsEmpty then
     begin
       Start := Starts.I16(I * 2) * 4;
@@ -689,6 +757,7 @@ begin
       if Coord < Peak then Result := MulDiv(Result, Coord - Start, Peak - Start)
       else Result := MulDiv(Result, Stop - Coord, Stop - Peak);
     end
+    { without one it goes from 0 up to the peak }
     else begin
       if (Coord < 0) and (Coord < Peak) or (Coord > 0) and (Coord > Peak) or ((Coord < 0) <> (Peak < 0)) then Exit(0);
       Result := MulDiv(Result, Coord, Peak);
@@ -703,27 +772,33 @@ begin
   if First > Last then Exit;
   A := Ref1;
   B := Ref2;
+  { A is the one that is further left }
   if Points[A].X > Points[B].X then
   begin
     A := Ref2;
     B := Ref1;
   end;
+  { where they were, and where they are now }
   In1 := Points[A].X;
   In2 := Points[B].X;
   Out1 := Moved[A].X;
   Out2 := Moved[B].X;
+  { two at the same place that move apart say nothing about those between }
   if (In1 <> In2) or (Out1 = Out2) then
   begin
     if In1 <> In2 then Scale := DivFixed(Out2 - Out1, In2 - In1) else Scale := 0;
     for I := First to Last do
     begin
       V := Points[I].X;
+      { beside them a point moves like the nearer one, and between them in
+        proportion }
       if V <= In1 then V := V + (Out1 - In1)
       else if V >= In2 then V := V + (Out2 - In2)
       else V := Out1 + MulFixed(V - In1, Scale);
       Moved[I].X := V;
     end;
   end;
+  { the same for Y }
   A := Ref1;
   B := Ref2;
   if Points[A].Y > Points[B].Y then
@@ -753,15 +828,18 @@ procedure InterpolateDeltas(const Points: array of TDeltaPoint; const HasDelta: 
 var Contour, First, Last, I, FirstDelta, Current, J: LongInt; Move: TDeltaPoint;
 begin
   I := 0;
+  { each contour by itself }
   for Contour := 0 to High(Ends) do
   begin
     First := I;
     Last := Ends[Contour];
+    { a contour for which nothing is said stays where it is }
     while (I <= Last) and not HasDelta[I] do Inc(I);
     if I > Last then Continue;
     FirstDelta := I;
     Current := I;
     Inc(I);
+    { between two points that have moved lie some that have not }
     while I <= Last do
     begin
       if HasDelta[I] then
@@ -771,6 +849,7 @@ begin
       end;
       Inc(I);
     end;
+    { only one has moved: all others move by the same }
     if Current = FirstDelta then
     begin
       Move.X := Moved[Current].X - Points[Current].X;
@@ -782,6 +861,7 @@ begin
           Inc(Moved[J].Y, Move.Y);
         end;
     end
+    { those after the last and before the first lie between these two }
     else begin
       Interpolate(Points, Moved, Current + 1, Last, Current, FirstDelta);
       Interpolate(Points, Moved, First, FirstDelta - 1, Current, FirstDelta);
@@ -791,6 +871,7 @@ end;
 
 function Scaled(Value: LongInt; Scalar: TFixed): TFixed; inline;
 begin
+  { 16 bits after the point }
   Result := Value * kOne;
   if Scalar <> kOne then Result := MulFixed(Result, Scalar);
 end;
@@ -818,6 +899,7 @@ function TTupleReader.Start(const AData: TFontData; AnAxisCount: LongInt): Boole
 begin
   Header := AData;
   AxisCount := AnAxisCount;
+  { the first number holds the count, and whether some points are for all sets }
   Count := AData.U16(0) and kIndexMask;
   Body := AData.At16(2);
   HeaderPosition := 4;
@@ -833,10 +915,12 @@ begin
   while Count > 0 do
   begin
     Dec(Count);
+    { each header has the length of the set and what is in it }
     if not Header.Has(HeaderPosition, 4) then Exit(False);
     Size := Header.U16(HeaderPosition);
     Index := Header.U16(HeaderPosition + 2);
     Inc(HeaderPosition, 4);
+    { where it applies in full stands here, or in the list for the whole font }
     if Index and kEmbeddedPeak <> 0 then
     begin
       Peaks := Header.Slice(HeaderPosition, TupleSize);
@@ -846,6 +930,7 @@ begin
     else Peaks := TFontData.Create(nil, 0);
     Starts := TFontData.Create(nil, 0);
     Ends := Starts;
+    { where it begins and where it ends }
     if Index and kIntermediate <> 0 then
     begin
       Starts := Header.Slice(HeaderPosition, TupleSize);
@@ -853,14 +938,17 @@ begin
       Inc(HeaderPosition, 2 * TupleSize);
       if Ends.IsEmpty then Exit(False);
     end;
+    { the data lie one behind the other, also those that are skipped }
     At_ := BodyPosition;
     Inc(BodyPosition, Size);
     if Peaks.IsEmpty then Continue;
+    { does it apply at all? }
     Scalar := TupleScalar(Peaks, Starts, Ends, Coords);
     if Scalar = 0 then Continue;
     Data := Body.Slice(At_, Size);
     if Data.IsEmpty then Exit(False);
     Position := 0;
+    { its own points, those for all sets, or every point }
     if Index and kPrivatePoints <> 0 then
     begin
       if not Points.Read(Data, Position) then Exit(False);
@@ -885,18 +973,22 @@ begin
   Count := Length(Points);
   SetLength(Moves, Count);
   Data := DataOf(Glyph);
+  { a glyph without changes }
   if Data.IsEmpty then Exit(True);
   Reader := Default(TTupleReader);
   if not Reader.Start(Data, FAxisCount) then Exit(True);
   X := nil;
   Y := nil;
+  { each set that applies adds its moves }
   while Reader.Next(FTuples, FTupleCount, Coords) do
   begin
+    { one number for each point in the list, for X and then for Y }
     if Reader.Points.IsAll then I := Count else I := Length(Reader.Points.Items);
     SetLength(X, I);
     SetLength(Y, I);
     if not ReadDeltas(Reader.Data, Reader.Position, X) or not ReadDeltas(Reader.Data, Reader.Position, Y) then
       Exit(False);
+    { every point has a number of its own }
     if Reader.Points.IsAll then
     begin
       for I := 0 to Count - 1 do
@@ -906,6 +998,7 @@ begin
       end;
       Continue;
     end;
+    { components move one by one }
     if Length(Ends) = 0 then
     begin
       for I := 0 to High(X) do
@@ -931,7 +1024,9 @@ begin
       Inc(Moved[Point].Y, Scaled(Y[I], Reader.Scalar));
       HasDelta[Point] := True;
     end;
+    { the rest follow their neighbours }
     InterpolateDeltas(Points, HasDelta, Ends, Moved);
+    { what this set has moved }
     for I := 0 to Count - 1 do
     begin
       Inc(Moves[I].X, Moved[I].X - Points[I].X);

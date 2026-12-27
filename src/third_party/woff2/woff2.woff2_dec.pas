@@ -18,6 +18,7 @@ interface
 uses SysUtils;
 
 const
+  { wOF2, as a number }
   kWoff2Signature = $774F4632;
 
 { False if it is damaged }
@@ -27,6 +28,7 @@ implementation
 
 uses brotli.decode;
 
+{ the names of tables that need only a number in the file }
 const
   kKnownTags: array[0..62] of array[0..3] of AnsiChar = ('cmap', 'head', 'hhea', 'hmtx', 'maxp', 'name', 'OS/2',
     'post', 'cvt ', 'fpgm', 'glyf', 'loca', 'prep', 'CFF ', 'VORG', 'EBDT', 'EBLC', 'gasp', 'hdmx', 'kern', 'LTSH',
@@ -34,6 +36,7 @@ const
     'CPAL', 'SVG ', 'sbix', 'acnt', 'avar', 'bdat', 'bloc', 'bsln', 'cvar', 'fdsc', 'feat', 'fmtx', 'fvar', 'gvar',
     'hsty', 'just', 'lcar', 'mort', 'morx', 'opbd', 'prop', 'trak', 'Zapf', 'Silf', 'Glat', 'Gloc', 'Feat', 'Sill');
 
+  { the tables that are treated in a special way }
   kGlyf = $676C7966;
   kLoca = $6C6F6361;
   kHead = $68656164;
@@ -45,6 +48,7 @@ const
   kMaxPlausibleCompressionRatio = 100;
   kMaxSize = 128 * 1024 * 1024;
 
+  { the flags of a point in the finished font }
   kGlyfOnCurve = 1;
   kGlyfXShort = 2;
   kGlyfYShort = 4;
@@ -53,6 +57,7 @@ const
   kGlyfThisYIsSame = 32;
   kOverlapSimple = 64;
 
+  { and those of a component }
   kArgumentsAreWords = 1;
   kHasScale = 1 shl 3;
   kMoreComponents = 1 shl 5;
@@ -60,6 +65,7 @@ const
   kHasTwoByTwo = 1 shl 7;
   kHasInstructions = 1 shl 8;
 
+{ reads numbers with the highest byte first }
 type
   TReader = record
     Data: PByte;
@@ -76,6 +82,7 @@ type
     function Base128: LongWord;
   end;
 
+  { the finished font grows here }
   TWriter = record
     Bytes: TBytes;
     Size: SizeInt;
@@ -91,6 +98,7 @@ type
     function Sum(From, Count: SizeInt): LongWord;
   end;
 
+  { where a table is in the packed file, and where in the finished one }
   TTable = record
     Tag, SourceOffset, SourceLength, Offset, Length, Checksum: LongWord;
     IsTransformed, IsDone: Boolean;
@@ -111,6 +119,7 @@ type
     IsOnCurve: Boolean;
   end;
 
+  { all that is known while the font is being made }
   TConverter = record
     Source: TReader;
     Unpacked: TBytes;
@@ -145,6 +154,7 @@ end;
 
 function TReader.Take(Count: SizeInt): PByte;
 begin
+  { beyond the end: from now on it has failed }
   if (Count < 0) or (Count > Length - Offset) then
   begin
     Failed := True;
@@ -180,6 +190,7 @@ var Code: Byte;
 begin
   Code := U8;
   case Code of
+    { three of the numbers of a byte mean that more follows }
     253: Result := U16;
     254: Result := U8 + 2 * 253;
     255: Result := U8 + 253;
@@ -191,6 +202,7 @@ function TReader.Base128: LongWord;
 var I: LongInt; Code: Byte;
 begin
   Result := 0;
+  { 7 bits in each byte, and the highest one says that more follow }
   for I := 0 to 4 do
   begin
     Code := U8;
@@ -206,6 +218,7 @@ end;
 
 procedure TWriter.Room(Count: SizeInt);
 begin
+  { half as much again, so that it grows seldom }
   if Size + Count > Length(Bytes) then SetLength(Bytes, (Size + Count) * 3 div 2 + 1024);
 end;
 
@@ -217,6 +230,7 @@ begin
   Inc(Size, Count);
 end;
 
+{ room first, and then the number }
 procedure TWriter.PutU16(Value: LongWord);
 begin
   Room(2);
@@ -246,6 +260,7 @@ end;
 procedure TWriter.Pad;
 const kZeros: LongWord = 0;
 begin
+  { the zeros up to the next multiple of 4 }
   Put(kZeros, (4 - Size and 3) and 3);
 end;
 
@@ -253,6 +268,7 @@ function TWriter.Sum(From, Count: SizeInt): LongWord;
 var I: SizeInt;
 begin
   Result := 0;
+  { each byte goes to its place in a number of four }
   for I := 0 to Count - 1 do Inc(Result, LongWord(Bytes[From + I]) shl ((3 - I and 3) * 8));
 end;
 
@@ -261,6 +277,7 @@ end;
 procedure TOneFont.Add(const All: TArray<TTable>; Index: LongInt);
 var Place: LongInt;
 begin
+  { its place, from the end on }
   Place := Length(Tables);
   while (Place > 0) and (All[Tables[Place - 1]].Tag > All[Index].Tag) do Dec(Place);
   Insert(Index, Tables, Place);
@@ -284,6 +301,7 @@ var
   Packed_: PByte;
 begin
   Result := False;
+  { the header: what it is, how long, and how many tables }
   if Source.U32 <> kWoff2Signature then Exit;
   Flavor := Source.U32;
   if Source.U32 <> LongWord(Source.Length) then Exit;
@@ -291,6 +309,7 @@ begin
   if Count = 0 then Exit;
   { reserved, and the size that is only a hint }
   Source.Take(6);
+  { the length of the packed data, and where the two texts behind it are }
   CompressedLength := Source.U32;
   Source.Take(4);
   MetaOffset := Source.U32;
@@ -300,22 +319,27 @@ begin
   PrivateLength := Source.U32;
   if Source.Failed then Exit;
   SetLength(Tables, Count);
+  { the packed tables stand one behind the other }
   Total := 0;
   for I := 0 to Count - 1 do
   begin
     Table := Default(TTable);
     Flags := Source.U8;
+    { a well known table has a number, any other its name }
     if Flags and $3F = $3F then Table.Tag := Source.U32
     else Table.Tag := BEtoN(PLongWord(@kKnownTags[Flags and $3F])^);
     Version := Flags shr 6;
     { for these two, 0 is the one that changes them }
     if (Table.Tag = kGlyf) or (Table.Tag = kLoca) then Table.IsTransformed := Version = 0
     else Table.IsTransformed := Version <> 0;
+    { the length of the finished table, and that of the packed one if it is
+      another }
     Table.Length := Source.Base128;
     Table.SourceLength := Table.Length;
     if Table.IsTransformed then
     begin
       Table.SourceLength := Source.Base128;
+      { loca is made from glyf, so there is nothing of it here }
       if (Table.Tag = kLoca) and (Table.SourceLength <> 0) then Exit;
     end;
     Table.SourceOffset := LongWord(Total);
@@ -323,10 +347,12 @@ begin
     if Source.Failed or (Total > kMaxSize) then Exit;
     Tables[I] := Table;
   end;
+  { which table belongs to which font }
   if Flavor = kCollection then
   begin
     if not ReadCollection then Exit;
   end
+  { or all belong to the only one }
   else
   begin
     SetLength(Fonts, 1);
@@ -338,21 +364,25 @@ begin
   if Packed_ = nil then Exit;
   Total := Round4(Source.Offset);
   if Total > QWord(Source.Length) then Exit;
+  { the text about the font }
   if MetaOffset <> 0 then
   begin
     if (Total <> MetaOffset) or (QWord(MetaOffset) + MetaLength > QWord(Source.Length)) then Exit;
     Total := Round4(QWord(MetaOffset) + MetaLength);
   end;
+  { and the data only its maker knows }
   if PrivateOffset <> 0 then
   begin
     if (Total <> PrivateOffset) or (QWord(PrivateOffset) + PrivateLength > QWord(Source.Length)) then Exit;
     Total := Round4(QWord(PrivateOffset) + PrivateLength);
   end;
   if Total <> Round4(Source.Length) then Exit;
+  { how large the tables are together }
   Size := Tables[Count - 1].SourceOffset + Tables[Count - 1].SourceLength;
   if (Size = 0) or (Size / Source.Length > kMaxPlausibleCompressionRatio) then Exit;
   SetLength(Unpacked, Size);
   Unpacked_ := Size;
+  { one packed stream holds them all }
   Result := (BrotliDecoderDecompress(CompressedLength, Packed_, Unpacked_, @Unpacked[0]) =
     BROTLI_DECODER_RESULT_SUCCESS) and (Unpacked_ = Size);
 end;
@@ -362,10 +392,12 @@ var Version, Count, Index: LongWord; I, J, Glyf, Loca: LongInt;
 begin
   Result := False;
   Version := Source.U32;
+  { the two versions a collection can have }
   if (Version <> $10000) and (Version <> $20000) then Exit;
   Count := Source.Short255;
   if Source.Failed or (Count = 0) then Exit;
   SetLength(Fonts, Count);
+  { each font has a list of the tables it uses }
   for I := 0 to High(Fonts) do
   begin
     Count := Source.Short255;
@@ -375,12 +407,14 @@ begin
     Loca := 0;
     for J := 1 to Count do
     begin
+      { the number of a table in the common list }
       Index := Source.Short255;
       if Source.Failed or (Index >= LongWord(Length(Tables))) then Exit;
       Fonts[I].Add(Tables, Index);
       if Tables[Index].Tag = kGlyf then Glyf := Index;
       if Tables[Index].Tag = kLoca then Loca := Index;
     end;
+    { glyf and loca belong together, and must stand side by side }
     if ((Glyf > 0) or (Loca > 0)) and (Loca - Glyf <> 1) then Exit;
   end;
   Result := True;
@@ -390,6 +424,7 @@ procedure TConverter.WriteHeaders;
 var I, J, Count, Log: LongInt; Starts: SizeInt;
 begin
   Starts := 0;
+  { a collection has a list of places before its fonts }
   if Length(Fonts) > 1 then
   begin
     Target.PutU32(kCollection);
@@ -402,6 +437,7 @@ begin
   begin
     if Starts > 0 then Target.SetU32(Starts + I * 4, Target.Size);
     Count := Length(Fonts[I].Tables);
+    { numbers for a binary search }
     Log := 0;
     while 2 shl Log <= Count do Inc(Log);
     Target.PutU32(Fonts[I].Flavor);
@@ -409,6 +445,7 @@ begin
     Target.PutU16(16 shl Log);
     Target.PutU16(Log);
     Target.PutU16(Count * 16 - 16 shl Log);
+    { the entries are filled in when the tables are written }
     Fonts[I].Directory := Target.Size;
     for J := 0 to Count - 1 do
     begin
@@ -425,6 +462,7 @@ var
   Signs, Data: PByte;
   I, X, Y, DX, DY, Flag, Size, Rest: LongInt;
 
+  { the lowest bit is the sign: 1 is plus }
   function Signed(Bit, Value: LongInt): LongInt; inline;
   begin
     if Bit and 1 <> 0 then Result := Value else Result := -Value;
@@ -432,6 +470,7 @@ var
 
 begin
   Result := False;
+  { one byte for each point, that says how its distance is packed }
   Signs := Flags.Take(Count);
   if Signs = nil then Exit;
   if Length(Points) < Count then SetLength(Points, Count);
@@ -439,6 +478,7 @@ begin
   Y := 0;
   for I := 0 to Count - 1 do
   begin
+    { the kind of the packing: 1 to 4 bytes follow }
     Flag := Signs[I] and $7F;
     if Flag < 84 then Size := 1
     else if Flag < 120 then Size := 2
@@ -446,33 +486,39 @@ begin
     else Size := 4;
     Data := Triplets.Take(Size);
     if Data = nil then Exit;
+    { straight up or down }
     if Flag < 10 then
     begin
       DX := 0;
       DY := Signed(Flag, (Flag and 14) shl 7 + Data[0]);
     end
+    { level }
     else if Flag < 20 then
     begin
       DX := Signed(Flag, ((Flag - 10) and 14) shl 7 + Data[0]);
       DY := 0;
     end
+    { both are small, with 4 bits in the byte }
     else if Flag < 84 then
     begin
       Rest := Flag - 20;
       DX := Signed(Flag, 1 + Rest and $30 + Data[0] shr 4);
       DY := Signed(Flag shr 1, 1 + (Rest and $0C) shl 2 + Data[0] and $0F);
     end
+    { both have a byte, and a bit or two more }
     else if Flag < 120 then
     begin
       Rest := Flag - 84;
       DX := Signed(Flag, 1 + (Rest div 12) shl 8 + Data[0]);
       DY := Signed(Flag shr 1, 1 + ((Rest mod 12) shr 2) shl 8 + Data[1]);
     end
+    { 12 bits for each }
     else if Flag < 124 then
     begin
       DX := Signed(Flag, Data[0] shl 4 + Data[1] shr 4);
       DY := Signed(Flag shr 1, (Data[1] and $0F) shl 8 + Data[2]);
     end
+    { 16 bits for each }
     else
     begin
       DX := Signed(Flag, Data[0] shl 8 + Data[1]);
@@ -494,6 +540,7 @@ var
   I, Flag, LastFlag, Repeats, DX, DY, LastX, LastY: LongInt;
   B: Byte;
 
+  { nothing, one byte or two }
   procedure PutPart(Delta: LongInt);
   begin
     if Delta = 0 then Exit;
@@ -510,25 +557,30 @@ begin
   Repeats := 0;
   LastX := 0;
   LastY := 0;
+  { all flags first }
   for I := 0 to Count - 1 do
   begin
     Flag := 0;
     if Points[I].IsOnCurve then Flag := kGlyfOnCurve;
+    { the font draws contours over each other: the first point says so }
     if HasOverlap and (I = 0) then Flag := Flag or kOverlapSimple;
     DX := Points[I].X - LastX;
     DY := Points[I].Y - LastY;
+    { the same as before; or short, with the sign in the flag }
     if DX = 0 then Flag := Flag or kGlyfThisXIsSame
     else if Abs(DX) < 256 then
     begin
       Flag := Flag or kGlyfXShort;
       if DX > 0 then Flag := Flag or kGlyfThisXIsSame;
     end;
+    { and for Y in the same way }
     if DY = 0 then Flag := Flag or kGlyfThisYIsSame
     else if Abs(DY) < 256 then
     begin
       Flag := Flag or kGlyfYShort;
       if DY > 0 then Flag := Flag or kGlyfThisYIsSame;
     end;
+    { a flag that repeats is written once, with a count behind it }
     if (Flag = LastFlag) and (Repeats <> 255) then
     begin
       if Repeats = 0 then
@@ -537,9 +589,11 @@ begin
         B := 0;
         Target.Put(B, 1);
       end;
+      { one more of the same }
       Inc(Repeats);
       Target.Bytes[Target.Size - 1] := Repeats;
     end
+    { another flag }
     else
     begin
       Repeats := 0;
@@ -550,6 +604,7 @@ begin
     LastY := Points[I].Y;
     LastFlag := Flag;
   end;
+  { then the distances, X and Y each by themselves }
   LastX := 0;
   for I := 0 to Count - 1 do
   begin
@@ -566,6 +621,7 @@ end;
 
 function TConverter.WriteGlyphs(var Glyf, Loca: TTable): Boolean;
 type
+  { the packed table has seven streams, each with one kind of data }
   TPart = (kContours, kPointCounts, kFlags, kGlyphs, kComposites, kBoxes, kInstructions);
 var
   All: TReader;
@@ -582,6 +638,7 @@ var
   Ends: TArray<LongInt>;
   Low_, High_: TPoint;
 
+  { the instructions, with their length before them }
   procedure CopyInstructions;
   begin
     Target.PutU16(InstructionSize);
@@ -589,6 +646,7 @@ var
     if Data <> nil then Target.Put(Data^, InstructionSize);
   end;
 
+  { the box around a glyph }
   function PutBox: Boolean;
   begin
     Data := Parts[kBoxes].Take(8);
@@ -598,18 +656,23 @@ var
 
 begin
   Result := False;
+  { the header of the packed table }
   Start := Target.Size;
   All := TReader.Create(@Unpacked[Glyf.SourceOffset], Glyf.SourceLength);
   All.U16;
   Options := All.U16;
   GlyphCount := All.U16;
   LongLoca := All.U16;
+  { the length of loca must fit the number of glyphs }
   if LongLoca <> 0 then Size := 4 else Size := 2;
   if All.Failed or (Loca.Length <> LongWord(Size * (GlyphCount + 1))) then Exit;
+  { first the lengths of all streams, and then the streams }
   for Part := Low(Part) to High(Part) do Sizes[Part] := All.U32;
   for Part := Low(Part) to High(Part) do Parts[Part] := TReader.Create(All.Take(Sizes[Part]), Sizes[Part]);
+  { bits for the glyphs that draw contours over each other }
   Overlaps := nil;
   if Options and 1 <> 0 then Overlaps := All.Take((GlyphCount + 7) shr 3);
+  { bits for those whose box is in the file }
   BoxBits := nil;
   if not All.Failed then BoxBits := Parts[kBoxes].Take(((GlyphCount + 31) shr 5) shl 2);
   if BoxBits = nil then Exit;
@@ -620,8 +683,10 @@ begin
   for I := 0 to GlyphCount - 1 do
   begin
     Before := Target.Size;
+    { loca will say where it begins }
     Places[I] := Before - Start;
     HasBox := BoxBits[I shr 3] and ($80 shr (I and 7)) <> 0;
+    { how many contours it has }
     Contours := Parts[kContours].U16;
     if Contours = $FFFF then
     begin
@@ -630,6 +695,8 @@ begin
       if not HasBox or not PutBox then Exit;
       HasCode := False;
       CompositeStart := Parts[kComposites].Offset;
+      { the components are copied as they are, but their lengths must be found
+        out }
       repeat
         Flags := Parts[kComposites].U16;
         HasCode := HasCode or (Flags and kHasInstructions <> 0);
@@ -641,6 +708,7 @@ begin
         Parts[kComposites].Take(Size);
       until Flags and kMoreComponents = 0;
       if Parts[kComposites].Failed then Exit;
+      { all of them at once }
       Target.Put(Parts[kComposites].Data[CompositeStart], Parts[kComposites].Offset - CompositeStart);
       if HasCode then
       begin
@@ -648,9 +716,11 @@ begin
         CopyInstructions;
       end;
     end
+    { a glyph with contours of its own }
     else if Contours > 0 then
     begin
       if Length(Ends) < Contours then SetLength(Ends, Contours);
+      { the number of points in each contour }
       Total := 0;
       for J := 0 to Contours - 1 do
       begin
@@ -658,6 +728,7 @@ begin
         if Total > 65536 then Exit;
         Ends[J] := Total - 1;
       end;
+      { the points themselves }
       if not ReadPoints(Parts[kFlags], Parts[kGlyphs], Total) then Exit;
       InstructionSize := Parts[kGlyphs].Short255;
       Target.PutU16(Contours);
@@ -665,6 +736,7 @@ begin
       begin
         if not PutBox then Exit;
       end
+      { the box is found from the points }
       else
       begin
         Low_ := Default(TPoint);
@@ -682,22 +754,28 @@ begin
         Target.PutU16(Word(High_.X));
         Target.PutU16(Word(High_.Y));
       end;
+      { the last point of each contour }
       for J := 0 to Contours - 1 do Target.PutU16(Word(Ends[J]));
       CopyInstructions;
       WritePoints(Total, (Overlaps <> nil) and (Overlaps[I shr 3] and ($80 shr (I and 7)) <> 0));
     end
+    { an empty glyph has no box }
     else if HasBox then Exit;
+    { a stream that ended too early }
     for Part := Low(Part) to High(Part) do
       if Parts[Part].Failed then Exit;
+    { the smallest X is needed for the table hmtx }
     if Contours > 0 then XMins[I] := SmallInt(Target.Bytes[Before + 2] shl 8 or Target.Bytes[Before + 3]);
     Target.Pad;
     if Target.Size > kMaxSize then Exit;
   end;
+  { now glyf is complete }
   Glyf.Offset := Start;
   Glyf.Length := Target.Size - Start;
   Glyf.Checksum := Target.Sum(Start, Glyf.Length);
   Places[GlyphCount] := Glyf.Length;
   Loca.Offset := Target.Size;
+  { and loca can be written: a place for each glyph, and the end }
   for I := 0 to GlyphCount do
     if LongLoca <> 0 then Target.PutU32(Places[I]) else Target.PutU16((Places[I] shr 1) and $FFFF);
   Loca.Length := Target.Size - SizeInt(Loca.Offset);
@@ -712,18 +790,24 @@ var Reader: TReader; Flags: Byte; I: LongInt; Widths: TArray<Word>; Sides: TArra
 begin
   Result := False;
   Reader := TReader.Create(@Unpacked[Table.SourceOffset], Table.SourceLength);
+  { which of the left sides are missing }
   Flags := Reader.U8;
   if (Flags and $FC <> 0) or (Flags and 3 = 0) then Exit;
+  { the numbers of glyphs must fit those in the other tables }
   if (HMetricCount > GlyphCount) or (HMetricCount < 1) or (Length(XMins) <> GlyphCount) then Exit;
   SetLength(Widths, HMetricCount);
   SetLength(Sides, GlyphCount);
+  { all widths first }
   for I := 0 to HMetricCount - 1 do Widths[I] := Reader.U16;
+  { the left sides for the glyphs with a width, and those for the others. What
+    is missing is the smallest X }
   for I := 0 to HMetricCount - 1 do
     if Flags and 1 = 0 then Sides[I] := Reader.U16 else Sides[I] := Word(XMins[I]);
   for I := HMetricCount to GlyphCount - 1 do
     if Flags and 2 = 0 then Sides[I] := Reader.U16 else Sides[I] := Word(XMins[I]);
   if Reader.Failed then Exit;
   Table.Offset := Target.Size;
+  { pairs of width and left side, and then only left sides }
   for I := 0 to GlyphCount - 1 do
   begin
     if I < HMetricCount then Target.PutU16(Widths[I]);
@@ -737,6 +821,7 @@ function TConverter.WriteFont(const One: TOneFont): Boolean;
 var I, Glyf, Loca, Head: LongInt; Sum: LongWord; Table: ^TTable; Entry: SizeInt; Reader: TReader;
 begin
   Result := False;
+  { the tables that depend on each other }
   Glyf := -1;
   Loca := -1;
   Head := -1;
@@ -746,12 +831,14 @@ begin
       kLoca: Loca := I;
       kHead: Head := I;
     end;
+  { there must be both of them or none, and both packed in the same way }
   if (Glyf < 0) <> (Loca < 0) then Exit;
   if (Glyf >= 0) and (Tables[Glyf].IsTransformed <> Tables[Loca].IsTransformed) then Exit;
   Sum := 0;
   for I := 0 to High(One.Tables) do
   begin
     Table := @Tables[One.Tables[I]];
+    { the number of widths, for hmtx }
     if Table.Tag = kHhea then
     begin
       Reader := TReader.Create(@Unpacked[Table.SourceOffset], Table.SourceLength);
@@ -762,8 +849,10 @@ begin
     { others of the collection may have it, too }
     if not Table.IsDone then
     begin
+      { a table that is copied }
       if not Table.IsTransformed then
       begin
+        { the checksum of the whole font is put in at the end }
         if Table.Tag = kHead then
         begin
           if Table.SourceLength < 12 then Exit;
@@ -773,6 +862,7 @@ begin
         if Table.SourceLength > 0 then Target.Put(Unpacked[Table.SourceOffset], Table.SourceLength);
         Table.Checksum := Target.Sum(Table.Offset, Table.SourceLength);
       end
+      { one that has to be made }
       else if Table.Tag = kGlyf then
       begin
         if not WriteGlyphs(Table^, Tables[Loca]) then Exit;
@@ -786,14 +876,19 @@ begin
       Table.IsDone := True;
       Target.Pad;
     end;
+    { a table that is longer than what was written }
     if QWord(Table.Offset) + Table.Length > QWord(Target.Size) then Exit;
+    { its entry in the table of tables }
     Entry := One.Directory + I * 16;
     Target.SetU32(Entry + 4, Table.Checksum);
     Target.SetU32(Entry + 8, Table.Offset);
     Target.SetU32(Entry + 12, Table.Length);
     Inc(Sum, Table.Checksum);
   end;
+  { the sum of all, with the table of tables }
   Inc(Sum, Target.Sum(One.Directory - 12, Length(One.Tables) * 16 + 12));
+  { the sum of a whole font must be this number, so the head gets what is
+    missing }
   if Head >= 0 then Target.SetU32(Tables[Head].Offset + 8, $B1B0AFBA - Sum);
   Result := True;
 end;
@@ -803,9 +898,12 @@ var I: LongInt;
 begin
   Result := False;
   if not ReadHeader then Exit;
+  { room for all headers, before the tables }
   WriteHeaders;
+  { one font after the other }
   for I := 0 to High(Fonts) do
     if not WriteFont(Fonts[I]) then Exit;
+  { what was too much is cut off }
   SetLength(Target.Bytes, Target.Size);
   Result := True;
 end;
