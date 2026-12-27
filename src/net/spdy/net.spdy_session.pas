@@ -71,6 +71,7 @@ type
     { what has come and is no whole frame yet; and what is to be sent }
     FIn: RawByteString;
     FInLength: SizeInt;
+    FHasUnread: Boolean;
     FOut: RawByteString;
     FOutAt: SizeInt;
     FNextId: LongWord;
@@ -113,6 +114,8 @@ type
     function IsIdle: Boolean;
     function CreateStream(const Request: THttpRequestInfo; Priority: TRequestPriority): TSpdyStream;
     procedure AddPoll(var List: TPollList);
+    { True if it has not read until nothing more was there: then no poll would tell of it }
+    property HasUnread: Boolean read FHasUnread;
     property Error: LongInt read FError;
     property Socket: TStreamSocket read FSocket;
     { how many questions have been sent over it }
@@ -438,6 +441,7 @@ constructor TSpdySession.Create(Socket: TStreamSocket);
 
 begin
   inherited Create;
+  FHasUnread := True;
   FSocket := Socket;
   FEncoder.Init;
   FDecoder.Init;
@@ -502,6 +506,7 @@ end;
 procedure TSpdySession.Drain(Error: LongInt);
 var I: LongInt;
 begin
+  FHasUnread := False;
   if FError <> OK then Exit;
   if Error <> ERR_CONNECTION_CLOSED then
   begin
@@ -777,10 +782,15 @@ var
   Error: LongInt;
 begin
   Total := 0;
+  FHasUnread := True;
   while (FError = OK) and (Total < kYieldAfterBytesRead) do
   begin
     N := FSocket.Read(@Buffer, SizeOf(Buffer));
-    if N = ERR_IO_PENDING then Exit;
+    if N = ERR_IO_PENDING then
+    begin
+      FHasUnread := False;
+      Exit;
+    end;
     if N <= 0 then
     begin
       { what the reason was is of interest only if somebody is waiting }

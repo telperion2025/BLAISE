@@ -8,9 +8,10 @@ Pages, pictures and scripts come over the network: HTTP and TLS, cookies, and a 
 | Certificates: reading them, and who may be trusted | done: finding a path to one of Chrome's 104 roots, with all of BoringSSL's and NIST's cases; names of hosts; public suffixes |
 | TLS 1.3 and 1.2 | done, as the client: all 500 cases of BoringSSL's test server that are about what is here |
 | Connections on Linux and GIOCONDA, names of hosts, proxies | done |
-| HTTP/1.1 and HTTP/2, with gzip, brotli and zstd | HTTP/1.1 and HTTP/2 are done; packed content is to come |
-| Cookies with public suffixes, and a cache | cookies are done, and 757 of 799 web platform tests for them pass; the cache is to come |
-| Loading without holding up the page | to come |
+| HTTP/1.1 and HTTP/2, with gzip, brotli and zstd | done |
+| Cookies with public suffixes, and a cache | done; 757 of 799 web platform tests for cookies pass |
+| Loading without holding up the page | done, but for modules, imported style sheets and media, which are waited for |
+| What real sites need besides | text encoders, random numbers and hashes are there; streams and `Intl` are to come |
 | WebSockets | to come |
 
 ## Secrets
@@ -66,6 +67,24 @@ What is not here: HTTP/3, proxies that speak SOCKS or TLS, scripts that choose a
 ## Cookies
 
 `net.cookie_monster` keeps them, with Chromium's rules: which hosts may set them for whom (public suffixes), `SameSite` with `Lax` as the rule for those that say nothing, `Secure`, `HttpOnly`, the prefixes `__Secure-` and `__Host-`, partitions, 180 for a host and 3,300 in all, and 400 days at most. They are in memory only, and gone when the program ends.
+
+## Packed content
+
+`net.filter_source_stream` unpacks what a server has packed: gzip and deflate, brotli, and zstd, also several of them one within the other. It takes the bytes as they come. Each unpacks about 200 MB a second on the computer that tests it. zstd is written after RFC 8878 and Zstandard's own decoders, and was given 60,000 damaged files, none of which did more than give an error.
+
+## What is kept
+
+`net.http_cache` keeps answers in memory, 64 MB at most, and lets those go first that nobody has used for longest. How long one is good, and when the server has to be asked whether it still is, follows Chromium. What the page of one site has loaded is not used for another, as the time that it takes would tell where somebody has been.
+
+A host that has said over TLS that it wants nothing else (HSTS) is not asked without it again until the program ends. Chromium also has a long list of such hosts from the start, which is not here.
+
+## Pages
+
+`network.url_loader` brings pages and network together. There is one thread, so everything takes turns: when the loop of tasks has nothing to do it waits for the network, and what has come makes new tasks. A task that needs an answer says so with `FetchLater`, and runs again when it is there. In the tests there is no network, and every answer is there at once, as before.
+
+When the text of a page comes, `blink.html_preload_scanner` looks through it and asks for all style sheets, scripts and pictures in it at once. Pictures and fonts that a style names are asked for when the page is first laid out; it is laid out again when they come.
+
+`tests/visit.pas` opens addresses over the real network, runs their scripts, and writes what the window shows and its text into files.
 
 ## Above 2 GB
 

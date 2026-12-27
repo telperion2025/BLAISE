@@ -60,6 +60,11 @@ procedure WriteText(C: TCall; Document: TDocument; const Text: UnicodeString);
 { Tells the bindings which procedure stands behind each member of Window, Location, History and so on. }
 procedure RegisterWindows;
 
+{ What the program says that it is: Chromium 150 on Linux, so that pages and tests behave as they do there. It says the
+  same on every system. }
+const
+  kUserAgent = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36';
+
 implementation
 
 uses
@@ -1658,11 +1663,6 @@ procedure ReplaceState(C: TCall); begin ChangeState(C, TNavigationKind.kReplace)
 
 { --- Navigator, Screen --- }
 
-{ What the program says that it is: Chromium 150 on Linux, so that pages and tests behave as they do there. It says the
-  same on every system. }
-const
-  kAgent = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36';
-
 { All members of Navigator that are plain texts. Most of them have been frozen for decades. }
 procedure NavigatorText(C: TCall);
 var
@@ -1674,7 +1674,7 @@ begin
   else if Name = 'appName' then
     C.ReturnText('Netscape')
   else if Name = 'appVersion' then
-    C.ReturnText(Copy(UnicodeString(kAgent), 9, MaxInt))
+    C.ReturnText(Copy(UnicodeString(kUserAgent), 9, MaxInt))
   else if Name = 'platform' then
     C.ReturnText('Linux x86_64')
   else if Name = 'product' then
@@ -1684,7 +1684,7 @@ begin
   else if Name = 'vendor' then
     C.ReturnText('Google Inc.')
   else if Name = 'userAgent' then
-    C.ReturnText(kAgent)
+    C.ReturnText(kUserAgent)
   else if Name = 'language' then
     C.ReturnText('en-US')
   else

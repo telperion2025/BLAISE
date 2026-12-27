@@ -18,6 +18,7 @@ procedure RegisterTests;
 implementation
 
 uses
+  net.transport_security_state,
   SysUtils, url.gurl, base.time.time, net.http_util, net.http_response_headers, net.http_chunked_decoder,
   net.net_errors, blaise.testing;
 
@@ -934,6 +935,93 @@ begin
     if Data[I + 1] <> AnsiChar(I and $FF) then EXPECT_TRUE(False, 'changed');
 end;
 
+{ --- hosts that want TLS --- }
+
+{ BogusHeaders of http_security_headers_unittest.cc }
+procedure BogusHeaders;
+const
+  kBad: array[0..40] of RawByteString = (
+    '    ', 'abc', '  abc', '  abc   ', 'max-age', '  max-age', '  max-age  ', 'max-age=', '   max-age=',
+    '   max-age  =', '   max-age=   ', '   max-age  =     ', '   max-age  =     xy', '   max-age  =     3488a923',
+    'max-age=3488a923  ', 'max-ag=3488923', 'max-aged=3488923', 'max-age==3488923', 'amax-age=3488923',
+    'max-age=-3488923', 'max-age=+3488923', 'max-age=13####', 'max-age=9223372036854775807#####',
+    'max-age=18446744073709551615####', 'max-age=999999999999999999999999$.&#!', 'max-age=3488923     e',
+    'max-age=3488923     includesubdomain', 'max-age=3488923includesubdomains', 'max-age=3488923=includesubdomains',
+    'max-age=3488923 includesubdomainx', 'max-age=3488923 includesubdomain=',
+    'max-age=3488923 includesubdomain=true', 'max-age=3488923 includesubdomainsx',
+    'max-age=3488923 includesubdomains x', 'max-age=34889.23 includesubdomains', 'max-age=34889 includesubdomains',
+    ';;;; ;;;', ';;;; includeSubDomains;;;', '   includeSubDomains;  ', ';', 'max-age; ;');
+var
+  Text: RawByteString;
+  MaxAge: TTimeDelta;
+  IncludeSubdomains: Boolean;
+begin
+  EXPECT_FALSE(ParseHSTSHeader('', MaxAge, IncludeSubdomains));
+  for Text in kBad do
+    if ParseHSTSHeader(Text, MaxAge, IncludeSubdomains) then
+      EXPECT_EQ('', Text);
+end;
+
+{ ValidSTSHeaders }
+procedure ValidSTSHeaders;
+const
+  kGood: array[0..10] of record
+    Text: RawByteString;
+    MaxAge: Int64;
+    IncludeSubdomains: Boolean;
+  end = (
+    (Text: 'max-age=243'; MaxAge: 243; IncludeSubdomains: False),
+    (Text: '  Max-agE    = 567'; MaxAge: 567; IncludeSubdomains: False),
+    (Text: 'incLudesUbdOmains; max-age=123'; MaxAge: 123; IncludeSubdomains: True),
+    (Text: '   incLudesUbdOmains; max-age=123; pumpkin=kitten'; MaxAge: 123; IncludeSubdomains: True),
+    (Text: '   pumpkin; incLudesUbdOmains; max-age=123  '; MaxAge: 123; IncludeSubdomains: True),
+    (Text: 'animal="squirrel; distinguished"; incLudesUbdOmains; max-age=123'; MaxAge: 123; IncludeSubdomains: True),
+    (Text: 'max-age=39408299  ;incLudesUbdOmains'; MaxAge: 39408299; IncludeSubdomains: True),
+    (Text: 'max-age=394082038  ; incLudesUbdOmains;'; MaxAge: 315360000; IncludeSubdomains: True),
+    (Text: ';; max-age=394082038  ;'; MaxAge: 315360000; IncludeSubdomains: False),
+    (Text: 'incLudesUbdOmains   ; max-age=394082038 ;;'; MaxAge: 315360000; IncludeSubdomains: True),
+    (Text: '  max-age=999999999999999999999999999999999999999999999  ;  incLudesUbdOmains   '; MaxAge: 315360000; IncludeSubdomains: True));
+var
+  I: LongInt;
+  MaxAge: TTimeDelta;
+  IncludeSubdomains: Boolean;
+begin
+  for I := 0 to High(kGood) do
+  begin
+    EXPECT_TRUE(ParseHSTSHeader(kGood[I].Text, MaxAge, IncludeSubdomains));
+    EXPECT_EQ(kGood[I].MaxAge, MaxAge.InSeconds);
+    EXPECT_TRUE(kGood[I].IncludeSubdomains = IncludeSubdomains);
+  end;
+end;
+
+{ DomainNameOddities, SubdomainMatches, AddHSTSHeader_... of transport_security_state_unittest.cc }
+procedure Upgrades;
+var
+  State: TTransportSecurityState;
+begin
+  State := TTransportSecurityState.Create;
+  EXPECT_FALSE(State.ShouldUpgradeToSSL('example.com'));
+  EXPECT_TRUE(State.AddHSTSHeader('example.com', 'max-age=1000; includeSubDomains'));
+  EXPECT_TRUE(State.ShouldUpgradeToSSL('example.com'));
+  EXPECT_TRUE(State.ShouldUpgradeToSSL('example.com.'));
+  EXPECT_TRUE(State.ShouldUpgradeToSSL('foo.bar.example.com'));
+  EXPECT_FALSE(State.ShouldUpgradeToSSL('notexample.com'));
+  EXPECT_FALSE(State.ShouldUpgradeToSSL('com'));
+  { a name below it says something else, and only for itself }
+  EXPECT_TRUE(State.AddHSTSHeader('www.other.com', 'max-age=1000'));
+  EXPECT_TRUE(State.ShouldUpgradeToSSL('www.other.com'));
+  EXPECT_FALSE(State.ShouldUpgradeToSSL('a.www.other.com'));
+  EXPECT_FALSE(State.ShouldUpgradeToSSL('other.com'));
+  { it wants it no longer }
+  EXPECT_TRUE(State.AddHSTSHeader('example.com', 'max-age=0'));
+  EXPECT_FALSE(State.ShouldUpgradeToSSL('example.com'));
+  EXPECT_FALSE(State.ShouldUpgradeToSSL('foo.example.com'));
+  { an address of numbers has no names below it, and cannot ask for this }
+  State.AddHSTSHeader('192.0.2.1', 'max-age=1000');
+  EXPECT_FALSE(State.ShouldUpgradeToSSL('192.0.2.1'));
+  State.Free;
+end;
+
 procedure RegisterTests;
 begin
   TEST('HttpUtilTest', 'IsSafeHeader', @IsSafeHeader_);
@@ -984,6 +1072,9 @@ begin
   TEST('HttpChunkedDecoderTest', 'ChunkedDecoder', @ChunkedDecoder);
   TEST('HttpChunkedDecoderTest', 'ChunkedDecoderInvalid', @ChunkedDecoderInvalid);
   TEST('HttpChunkedDecoderTest', 'ReallyBigChunks', @ReallyBigChunks);
+  TEST('HttpSecurityHeadersTest', 'BogusHeaders', @BogusHeaders);
+  TEST('HttpSecurityHeadersTest', 'ValidSTSHeaders', @ValidSTSHeaders);
+  TEST('TransportSecurityStateTest', 'Upgrades', @Upgrades);
 end;
 
 end.

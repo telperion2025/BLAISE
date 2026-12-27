@@ -32,6 +32,7 @@ BLAISE is a port of [Chromium](https://www.chromium.org/) 150.0.7871.323, and so
 | `src/cc/paint/cc.paint_filter.pas` | `cc/paint/paint_filter.cc`; and Skia's `src/effects/imagefilters/SkPictureImageFilter.cpp`, `SkImageImageFilter.cpp`, `src/core/SkImageFilterTypes.cpp`: `licences/skia.txt` | BSD |
 | `src/third_party/modp_b64/modp_b64.pas` | `third_party/modp_b64/modp_b64.h`, `.cc` | Nick Galbreath's, a BSD one: `licences/modp_b64.txt` |
 | `src/third_party/brotli/brotli.common.pas`, `brotli.dictionary.inc`, `brotli.decode.pas` | `third_party/brotli/common/*`; `include/brotli/decode.h`, `dec/*` | the Brotli Authors', MIT: `licences/brotli.txt` |
+| `src/third_party/zstd/zstd.decompress.pas` | `lib/decompress/zstd_decompress*.c`, `huf_decompress.c`, `lib/common/entropy_common.c`, `xxhash.h`, `doc/educational_decoder/zstd_decompress.c` of zstd | Meta's, BSD: `licences/zstd.txt` |
 | `src/third_party/zlib/zlib.zutil.pas`, `zlib.inflate.pas`, `zlib.deflate.pas` | `third_party/zlib/zlib.h`, `zutil.*`, `adler32.c`, `crc32.c`; `inflate.*`, `inftrees.*`, `inffast.*`, `uncompr.c`; `deflate.*`, `trees.c`, `compress.c`, `contrib/optimizations/insert_string.h` | zlib's: `licences/zlib.txt` |
 | `src/third_party/skia/skia.skcms.pas`, `skia.color.pas` | Skia 530bf5f: `modules/skcms/skcms.cc`, `include/core/SkColorSpace.h`, `SkColor.h`, `src/core/SkColor.cpp`; and Chromium's `skia/ext/skcms_ext.cc` | BSD: `licences/skia.txt` |
 | `src/third_party/libjpeg_turbo/jpeg.decoder.pas` | libjpeg-turbo 3: `src/jd*.c`, `jidctint.c`, `jidctred.c`, `jstdhuff.c`, `jutils.c`; and Blink's `platform/image-decoders/jpeg/jpeg_image_decoder.cc` | the Independent JPEG Group's and a BSD one: `licences/libjpeg-turbo.txt` |
@@ -557,6 +558,9 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/clipboard/blink.data_transfer.pas` | core/clipboard/: `data_transfer.*`, `data_transfer_item.*`, `data_transfer_item_list.*`, `data_object.*`, `data_object_item.*` and `clipboard_utilities.*`. BSD, Apple |
 | `core/page/scrolling/blink.element_fragment_anchor.pas` | core/: `page/scrolling/element_fragment_anchor.*`, `dom/tree_scope.cc`, `loader/frame_loader.cc` and `display_lock/display_lock_utilities.cc`. LGPL |
 | `core/url/blink.dom_origin.pas` | `core/url/dom_origin.*`, `platform/weborigin/security_origin.*` and `net/base/schemeful_site.cc`. BSD, Apple |
+| `core/html/parser/blink.html_preload_scanner.pas` | `core/html/parser/html_preload_scanner.cc`. BSD, Apple, Google and others |
+| `modules/encoding/blink.text_encoder.pas` | `modules/encoding/text_encoder.cc`, `text_decoder.cc`. BSD |
+| `modules/crypto/blink.crypto.pas` | `modules/crypto/crypto.cc`, a part of `subtle_crypto.cc`. BSD |
 | `core/loader/blink.session_history.pas` | `content/browser/renderer_host/navigation_controller_impl.*`, `navigation_entry_impl.*`, `frame_navigation_entry.*` and `core/loader/history_item.*`. BSD, Apple |
 | `modules/websockets/blink.dom_websocket.pas` | `modules/websockets/dom_websocket.*`, `websocket_common.*` and `websocket.idl`. BSD |
 | `modules/eventsource/blink.event_source.pas` | `modules/eventsource/event_source.*`, `event_source.idl` and `event_source_parser.*`. BSD, Ericsson (`licences/ericsson.txt`) |
@@ -717,6 +721,11 @@ These come from `net/` of Chromium and are under its own licence, a BSD one: see
 | `src/net/http/net.http_chunked_decoder.pas` | `net/http/http_chunked_decoder.*`, partly Netscape's: see below |
 | `src/net/http/net.http_stream.pas` | `net/http/http_stream.h`, `http_stream_parser.cc` |
 | `src/net/http/net.http_network_session.pas` | `net/http/http_network_session.cc`, `http_network_transaction.cc`, `http_stream_factory.cc`, `http_proxy_connect_job.cc`, `net/socket/client_socket_pool.cc`, `transport_client_socket_pool.cc`, `transport_connect_job.cc`, `ssl_connect_job.cc`, `net/spdy/spdy_session_pool.cc` |
+| `src/net/http/net.http_cache.pas` | `net/http/http_cache.cc`, `http_cache_transaction.cc`, a part of `http_vary_data.cc` |
+| `src/net/http/net.transport_security_state.pas` | a part of `net/http/transport_security_state.cc`, `http_security_headers.cc` |
+| `src/net/filter/net.filter_source_stream.pas` | `net/filter/filter_source_stream.cc`, `gzip_source_stream.cc`, `brotli_source_stream.cc`, `zstd_source_stream.cc` |
+| `src/net/url_request/net.url_request_http_job.pas` | parts of `net/url_request/url_request_http_job.cc`, `url_request_context.h` |
+| `src/services/network/network.url_loader.pas` | in place of `services/network/url_loader.cc` |
 | `src/net/socket/net.stream_socket.pas` | `net/socket/stream_socket.h`, `tcp_client_socket.cc`, `ssl_client_socket_impl.cc`, `net/http/http_proxy_client_socket.cc`, `net/ssl/openssl_ssl_util.cc` |
 | `src/net/dns/net.host_resolver.pas` | `net/dns/`: `host_resolver.cc`, `host_resolver_manager.cc`, `dns_transaction.cc`, `dns_query.cc`, `dns_response.cc`, `dns_hosts.cc`, `dns_config_service_posix.cc` |
 | `src/net/proxy_resolution/net.proxy_config.pas` | `net/proxy_resolution/proxy_host_matching_rules.cc`, a part of `proxy_config_service_linux.cc`, `net/base/scheme_host_port_matcher_rule.cc` |

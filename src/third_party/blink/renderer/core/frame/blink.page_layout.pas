@@ -14,7 +14,7 @@ interface
 
 uses
   SysUtils, gfx.geometry, gfx.transform, url.gurl, blink.heap, blink.script_wrappable, blink.hash_map, blink.dom,
-  blink.local_frame, blink.layout_geometry, blink.layout_object, blink.layout_result, blink.style_engine;
+  blink.event_loop, blink.fetcher, blink.local_frame, blink.layout_geometry, blink.layout_object, blink.layout_result, blink.style_engine;
 
 type
   { One entry of the big list of all that there is to be seen. Scripts ask where an element is; here is the answer for
@@ -58,6 +58,8 @@ type
     FDocument: TDocument;
     FEngine: TStyleEngine;
     FView: TLayoutView;
+    { of FView, which asks it for elements of other files, also while it is painted }
+    FBuilder: TObject;
     FResult: TLayoutResult;
     FSize: TSize;
     { What DOMVersion was when the styles and the boxes were made. If it is another one by now, they are out of date.
@@ -79,6 +81,12 @@ type
       name. }
     function LoadFont(const Url: TGURL; out Data: TBytes): Boolean;
     function LoadImage(const Url: TGURL; out Data: TBytes): Boolean;
+    { Of the page itself, for what a style names. }
+    function RequestOfStyle(const Url: TGURL; const Destination: RawByteString): TFetchRequest;
+    { With a real network the page does not wait for these, but is laid out again when they come. }
+    function ComesLater(const Url: TGURL; IsFont: Boolean): Boolean;
+    function FontComesLater(const Url: TGURL): Boolean;
+    function ImageComesLater(const Url: TGURL): Boolean;
     function LoadStyleSheet(const Url: TGURL; out Text: UnicodeString): Boolean;
     { Makes a new engine if the document, its address or the size of the window is another one. }
     procedure EnsureEngine;
@@ -87,9 +95,12 @@ type
     procedure FindPieces;
     procedure ClampScrolling;
   public
+    { pictures and fonts of styles that are on their way: tasks }
+    Coming: array of TTask;
     { the element that a picture is loaded for now, or nil }
     ImageAsker: TElement;
     constructor Create(AWindow: TDOMWindow);
+    destructor Destroy; override;
     procedure Trace(Visitor: TVisitor); override;
     { each element has the style that it should have }
     procedure UpdateStyle;
@@ -141,7 +152,7 @@ implementation
 
 uses
   Math, base.containers.span, base.strings.string_view, blink.atomic_string, blink.block_node, blink.css_style_sheet,
-  blink.css_value_keywords, blink.dom_window, blink.fetcher, blink.layout_style, blink.layout_tree_builder,
+  blink.css_value_keywords, blink.dom_window, blink.layout_style, blink.layout_tree_builder,
   blink.layout_unit, blink.media_controls, blink.media_values, blink.paint_layer, blink.paint_property_builder,
   blink.paint_property_nodes, blink.qualified_name, blink.scrollable_overflow, blink.sticky_position,
   blink.reflection, blink.svg_layout_data, blink.table_types, blink.text_resource_decoder, blink.writing_mode,
@@ -243,7 +254,15 @@ begin
   FWindow := AWindow;
 end;
 
+destructor TPageLayout.Destroy;
+begin
+  FBuilder.Free;
+  inherited;
+end;
+
 procedure TPageLayout.Trace(Visitor: TVisitor);
+var
+  Each: TTask;
 begin
   inherited Trace(Visitor);
   Visitor.Trace(FWindow);
@@ -251,27 +270,127 @@ begin
   Visitor.Trace(FEngine);
   Visitor.Trace(FView);
   Visitor.Trace(FResult);
+  for Each in Coming do Visitor.Trace(Each);
 end;
 
-{ Fonts come in the same way as pictures. }
-function TPageLayout.LoadFont(const Url: TGURL; out Data: TBytes): Boolean;
+type
+  { a picture or font that a style names has come }
+  TArrivalTask = class(TTask)
+  public
+    Layout: TPageLayout;
+    Window: TDOMWindow;
+    Engine: TStyleEngine;
+    Url: TGURL;
+    IsFont, IsBlocking: Boolean;
+    procedure Trace(Visitor: TVisitor); override;
+    procedure Run; override;
+    procedure Abort; override;
+  end;
+
+procedure TArrivalTask.Trace(Visitor: TVisitor);
 begin
-  Result := LoadImage(Url, Data);
+  inherited Trace(Visitor);
+  Visitor.Trace(Layout);
+  Visitor.Trace(Window);
+  Visitor.Trace(Engine);
 end;
 
-{ Waits until it is there. ImageAsker says for which element, as that may have attributes about how it is asked for. }
-function TPageLayout.LoadImage(const Url: TGURL; out Data: TBytes): Boolean;
+{ Takes it out of the list, and lets the window go on. }
+procedure TArrivalTask.Abort;
 var
-  Request: TFetchRequest;
+  I: SizeInt;
+begin
+  Cancel;
+  for I := High(Layout.Coming) downto 0 do
+    if Layout.Coming[I] = Self then Delete(Layout.Coming, I, 1);
+  if IsBlocking then Window.RemoveBlocker;
+  IsBlocking := False;
+end;
+
+{ All is laid out again, now with it. }
+procedure TArrivalTask.Run;
+var
+  I: SizeInt;
+begin
+  for I := High(Layout.Coming) downto 0 do
+    if Layout.Coming[I] = Self then Delete(Layout.Coming, I, 1);
+  if Window.IsShown then
+  begin
+    if IsFont then Engine.FontSelector.Loader.Arrived
+    else Engine.Images.Load(Url);
+    Inc(DOMVersion);
+    RequestFrame(Window);
+  end;
+  if IsBlocking then Window.RemoveBlocker;
+end;
+
+function TPageLayout.RequestOfStyle(const Url: TGURL; const Destination: RawByteString): TFetchRequest;
+begin
+  Result := RequestFor(FWindow, Url, Destination);
+  { Fonts of another origin have to be allowed. }
+  if Destination = 'font' then
+  begin
+    Result.Mode := TFetchMode.kCors;
+    Result.Credentials := TFetchCredentials.kSameOrigin;
+  end;
+end;
+
+function TPageLayout.ComesLater(const Url: TGURL; IsFont: Boolean): Boolean;
+var
+  Each: TTask;
+  Task: TArrivalTask;
+begin
+  if not Assigned(OnStartFetch) or (ImageAsker <> nil) then Exit(False);
+  for Each in Coming do
+    if (TArrivalTask(Each).IsFont = IsFont) and (TArrivalTask(Each).Url.Spec = Url.Spec) then Exit(True);
+  Task := TArrivalTask.Create;
+  Task.Layout := Self;
+  Task.Window := FWindow;
+  Task.Engine := FEngine;
+  Task.Url := Url;
+  Task.IsFont := IsFont;
+  if IsFont then Result := FetchLater(RequestOfStyle(Url, 'font'), Task)
+  else Result := FetchLater(RequestOfStyle(Url, 'image'), Task);
+  if not Result then Exit;
+  Insert(TTask(Task), Coming, Length(Coming));
+  { The page is only loaded when it has all of these. }
+  Task.IsBlocking := FWindow.Stage < TLoadStage.kLoaded;
+  if Task.IsBlocking then FWindow.AddBlocker;
+  FWindow.NoteLoad(Task);
+end;
+
+function TPageLayout.FontComesLater(const Url: TGURL): Boolean;
+begin
+  Result := ComesLater(Url, True);
+end;
+
+function TPageLayout.ImageComesLater(const Url: TGURL): Boolean;
+begin
+  Result := ComesLater(Url, False);
+end;
+
+{ The bytes of an answer. }
+function FetchBytes(const Request: TFetchRequest; out Data: TBytes): Boolean;
+var
   Answer: TFetched;
 begin
   Data := nil;
-  if ImageAsker <> nil then Request := RequestOf(ImageAsker, Url)
-  else Request := TFetchRequest.Get(Url);
   Result := Fetch(Request, Answer) and Answer.IsOk;
   if not Result then Exit;
   SetLength(Data, Length(Answer.Body));
   if Answer.Body <> '' then Move(Answer.Body[1], Data[0], Length(Answer.Body));
+end;
+
+function TPageLayout.LoadFont(const Url: TGURL; out Data: TBytes): Boolean;
+begin
+  Result := FetchBytes(RequestOfStyle(Url, 'font'), Data);
+end;
+
+{ Waits until it is there. ImageAsker says for which element, as that may have attributes about how it is asked for. }
+function TPageLayout.LoadImage(const Url: TGURL; out Data: TBytes): Boolean;
+begin
+  if ImageAsker <> nil then Result := FetchBytes(RequestOf(ImageAsker, Url), Data)
+  else Result := FetchBytes(RequestOfStyle(Url, 'image'), Data);
 end;
 
 { Of a link or an import. The type tells how the text is encoded if nothing else does. }
@@ -279,7 +398,7 @@ function TPageLayout.LoadStyleSheet(const Url: TGURL; out Text: UnicodeString): 
 var
   Answer: TFetched;
 begin
-  Result := Fetch(Url, Answer) and Answer.IsOk;
+  Result := Fetch(RequestOfStyle(Url, 'style'), Answer) and Answer.IsOk;
   if Result then Text := Answer.Text(TResourceContentType.kCSS, '');
 end;
 
@@ -344,6 +463,8 @@ begin
     FEngine.OnLoadStyleSheet := LoadStyleSheet;
     FEngine.FontSelector.Loader.OnLoadFont := LoadFont;
     FEngine.Images.OnLoadImage := LoadImage;
+    FEngine.FontSelector.Loader.OnComesLater := FontComesLater;
+    FEngine.Images.OnComesLater := ImageComesLater;
     { So the style sheets are looked at in any case. }
     FSheetsVersion := -1;
   end;
@@ -402,15 +523,13 @@ begin
     Version := DOMVersion;
     repeat
       Builder := TLayoutTreeBuilder.Create(FEngine);
-      try
-        { Scripts may ask for what is not drawn, too. }
-        Builder.IncludingHiddenContent := True;
-        Builder.Scripting := True;
-        FView := Builder.Build(FDocument);
-        FResult := LayoutPage(FView);
-      finally
-        Builder.Free;
-      end;
+      { Scripts may ask for what is not drawn, too. }
+      Builder.IncludingHiddenContent := True;
+      Builder.Scripting := True;
+      FView := Builder.Build(FDocument);
+      FBuilder.Free;
+      FBuilder := Builder;
+      FResult := LayoutPage(FView);
       IsDone := not UpdateMediaControls(FDocument);
       { which fonts it takes is known only once there are letters to be drawn }
       if FEngine.FontSelector.Loader.HasWaiting then

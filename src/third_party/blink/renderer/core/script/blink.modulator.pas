@@ -427,21 +427,35 @@ var
   Kind: TModuleType;
   Name, Why: UnicodeString;
   Request: TFetchRequest;
-begin
-  for I := 0 to ModuleRequests(Module).Length - 1 do
+
+  { False if number I has no address. }
+  function Next: Boolean;
   begin
     Name := RequestOfModule(Graph, Module, I, Url, Kind, Why);
     if Name = '' then
-    begin
-      Break_(Graph, NewTypeError(Why));
-      Continue;
-    end;
+      Exit(False);
     Request := Graph.Request;
     Request.Url := GURL(Name);
     Request.Mode := TFetchMode.kCors;
     Request.ReferrerPolicy := Policy;
     if GURL(Url).IsStandard then
       Request.Referrer := GURL(Url);
+    Result := True;
+  end;
+
+begin
+  { first all of them are asked for, so that they come at the same time }
+  if Assigned(OnStartFetch) then
+    for I := 0 to ModuleRequests(Module).Length - 1 do
+      if Next and (Kind = TModuleType.kJavaScript) and (FindModule(Name, Kind) = 0) then
+        StartFetch(Request);
+  for I := 0 to ModuleRequests(Module).Length - 1 do
+  begin
+    if not Next then
+    begin
+      Break_(Graph, NewTypeError(Why));
+      Continue;
+    end;
     FetchOne(Graph, Request, Kind);
   end;
 end;
@@ -673,6 +687,7 @@ var
     Request.ReferrerPolicy := Window.ReferrerPolicy;
     Request.Mode := TFetchMode.kCors;
     Request.Credentials := TFetchCredentials.kSameOrigin;
+    Request.Destination := 'script';
     { If it was there before, the answer must not come later than that of anything else that is there already. }
     IsKnown := FindModule(Name, Kind) <> 0;
     { All is read here and now, but the promise is settled only after as long as this would have taken. }

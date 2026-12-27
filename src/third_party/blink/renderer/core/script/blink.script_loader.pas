@@ -14,7 +14,7 @@ interface
 
 uses
   v8.objects, blink.heap, blink.atomic_string, blink.qualified_name, blink.script_wrappable, blink.dom,
-  blink.local_frame, blink.html_document_parser;
+  blink.local_frame, blink.html_document_parser, blink.fetcher;
 
 type
   { By the attribute type. kNone is data that only looks like a script: it never runs. }
@@ -41,6 +41,8 @@ type
     procedure Trace(Visitor: TVisitor); override;
     { Parser is nil if it did not come from there }
     procedure Prepare(Parser: THTMLDocumentParser);
+    { looks at the answer, if there is one }
+    procedure TakeAnswer(IsThere: Boolean; const Answer: TFetched);
     procedure Execute;
   end;
 
@@ -90,7 +92,7 @@ procedure RegisterScriptElements;
 implementation
 
 uses
-  url.gurl, v8.roots, blink.string_functions, blink.event_loop, blink.fetcher, blink.text_resource_decoder, blink.idl,
+  url.gurl, v8.roots, blink.string_functions, blink.event_loop, blink.text_resource_decoder, blink.idl,
   blink.v8_binding, blink.event, blink.reflection, blink.dom_methods, blink.xml_document_parser,
   blink.script_controller, blink.modulator;
 
@@ -103,6 +105,9 @@ type
     Parser: THTMLDocumentParser;
     { it runs as soon as it is there }
     RunsNow: Boolean;
+    { of one that is still on its way when this is posted }
+    Asked: TFetchRequest;
+    IsComing: Boolean;
     procedure Trace(Visitor: TVisitor); override;
     procedure Run; override;
   end;
@@ -267,6 +272,28 @@ begin
     Result.Credentials := TFetchCredentials.kInclude;
 end;
 
+procedure TScriptLoader.TakeAnswer(IsThere: Boolean; const Answer: TFetched);
+var
+  Charset: RawByteString;
+  S: UnicodeString;
+begin
+  IsFailed := not IsThere or not Answer.IsOk;
+  if IsFailed then
+    Exit;
+  { The attribute charset, or else the encoding of the page, if the server says nothing. }
+  Charset := UTF8Encode(UnicodeString(Element.GetAttribute(kCharsetAttr)));
+  if Charset = '' then
+    Charset := UTF8Encode(Element.GetDocument.CharacterSet);
+  S := UnicodeString(Answer.MimeType);
+  { what is surely something else does not run }
+  IsFailed := (Copy(S, 1, 6) = 'image/') or (Copy(S, 1, 6) = 'audio/') or (Copy(S, 1, 6) = 'video/') or
+    (S = 'text/csv');
+  Text := Answer.Text(TResourceContentType.kPlainText, Charset);
+  { what it imports is looked for from where it came }
+  if Answer.IsRedirected and (Answer.Kind <> TAnswerKind.kOpaque) then
+    Url := UrlText(Answer.Url);
+end;
+
 { Prepare the script element, as the standard calls it: finds out whether it runs, gets its text, and puts it into the
   line in which it belongs. Many conditions end this; before AlreadyStarted is set, another try may follow later. }
 procedure TScriptLoader.Prepare(Parser: THTMLDocumentParser);
@@ -279,7 +306,7 @@ var
   Answer: TFetched;
   Runner: TScriptRunner;
   Task: TScriptTask;
-  Charset: RawByteString;
+  IsThere: Boolean;
   Before: Double;
 begin
   if AlreadyStarted then
@@ -321,6 +348,8 @@ begin
   Text := S;
   IsFailed := False;
   Before := SumOfDelays;
+  Task := TScriptTask.Create;
+  Task.Loader := Self;
   { First the way of a script with an address. Import maps cannot have one. }
   if IsExternal then
   begin
@@ -345,21 +374,12 @@ begin
     end
     else
     begin
-      { The attribute charset, or else the encoding of the page, if the server says nothing. }
-      Charset := UTF8Encode(UnicodeString(Element.GetAttribute(kCharsetAttr)));
-      if Charset = '' then
-        Charset := UTF8Encode(Element.GetDocument.CharacterSet);
-      IsFailed := not Fetch(RequestOf(Element, U), Answer) or not Answer.IsOk;
-      if not IsFailed then
+      Task.Asked := RequestOf(Element, U);
+      Task.IsComing := FetchLater(Task.Asked, Task);
+      if not Task.IsComing then
       begin
-        S := UnicodeString(Answer.MimeType);
-        { what is surely something else does not run }
-        IsFailed := (Copy(S, 1, 6) = 'image/') or (Copy(S, 1, 6) = 'audio/') or (Copy(S, 1, 6) = 'video/') or
-          (S = 'text/csv');
-        Text := Answer.Text(TResourceContentType.kPlainText, Charset);
-        { what it imports is looked for from where it came }
-        if Answer.IsRedirected and (Answer.Kind <> TAnswerKind.kOpaque) then
-          Url := UrlText(Answer.Url);
+        IsThere := Fetch(Task.Asked, Answer);
+        TakeAnswer(IsThere, Answer);
       end;
     end;
   end
@@ -386,8 +406,6 @@ begin
   { Now into which line it goes. Modules wait for the whole page by themselves. }
   IsDefer := Element.HasAttribute(kDeferAttr) or (Kind = TScriptKind.kModule);
   Runner := RunnerOf(Window);
-  Task := TScriptTask.Create;
-  Task.Loader := Self;
   { As soon as it is there. The window waits for it before it says that it has loaded. }
   if IsAsync or ForceAsync then
   begin
@@ -412,10 +430,18 @@ begin
   else
   begin
     { a page of XML waits here }
+    if Task.IsComing then
+    begin
+      Task.Cancel;
+      IsThere := Fetch(Task.Asked, Answer);
+      TakeAnswer(IsThere, Answer);
+    end;
     Execute;
     Exit;
   end;
-  PostTask(Task, SumOfDelays - Before);
+  { otherwise it is posted when the script is there }
+  if not Task.IsComing then
+    PostTask(Task, SumOfDelays - Before);
 end;
 
 { Runs what Prepare has got ready. }
@@ -480,8 +506,18 @@ var
   W: TDOMWindow;
   Runner: TScriptRunner;
   L: TScriptLoader;
+  Answer: TFetched;
+  IsThere: Boolean;
 begin
   W := Loader.Window;
+  if IsComing and W.IsShown then
+  begin
+    { somebody else may have taken the answer }
+    if FetchLater(Asked, Self) then
+      Exit;
+    IsThere := Fetch(Asked, Answer);
+    Loader.TakeAnswer(IsThere, Answer);
+  end;
   Loader.IsReady := True;
   { The page is another one by now: nothing runs, but the window must not wait for it. }
   if not W.IsShown or (W.Document <> Loader.Element.GetDocument) and (Parser = nil) then

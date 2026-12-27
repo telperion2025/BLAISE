@@ -269,6 +269,16 @@ begin
     Result.Credentials := TFetchCredentials.kOmit
   else if R.Credentials = 'include' then
     Result.Credentials := TFetchCredentials.kInclude;
+  if R.Cache = 'no-store' then
+    Result.Cache := TFetchCache.kNoStore
+  else if R.Cache = 'reload' then
+    Result.Cache := TFetchCache.kReload
+  else if R.Cache = 'no-cache' then
+    Result.Cache := TFetchCache.kNoCache
+  else if R.Cache = 'force-cache' then
+    Result.Cache := TFetchCache.kForceCache
+  else if R.Cache = 'only-if-cached' then
+    Result.Cache := TFetchCache.kOnlyIfCached;
   Result.Redirect := TFetchRedirect.kFollow;
   if R.Redirect = 'error' then
     Result.Redirect := TFetchRedirect.kError

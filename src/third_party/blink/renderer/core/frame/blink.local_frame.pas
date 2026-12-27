@@ -301,6 +301,7 @@ function PageThatAsks(Window: TDOMWindow): TGURL;
 { the same for its cookies: with the pages that it is in }
 function CookieAskerOf(Window: TDOMWindow): TCookieAsker;
 { a request for what an element needs, with what its attributes say about it: crossorigin, referrerpolicy and others }
+function RequestFor(W: TDOMWindow; const Url: TGURL; const Destination: RawByteString): TFetchRequest;
 function RequestOf(Element: TElement; const Url: TGURL): TFetchRequest;
 { the last word of a header Referrer-Policy that means something, or '' }
 function TakePolicy(const Text: RawByteString): RawByteString;
@@ -314,6 +315,8 @@ procedure InitializeFrames;
 var
   { of an object, which shows something else then }
   RefuseAnswer: function(Frame: TFrame; IsGood: Boolean): Boolean;
+  { the text of a page is there, and the parser is about to begin }
+  PageArrived: procedure(Window: TDOMWindow; const Text: UnicodeString);
   { how many pages are just being told that they go. No window opens meanwhile }
   Farewells: LongInt;
 
@@ -1871,6 +1874,10 @@ begin
   end
   else
   begin
+    HasWarned := True;
+    { it comes back here when the answer is there }
+    if FetchLater(Request, Self) then
+      Exit;
     IsFetched := Fetch(Request, Answer);
     if Answer.Delay > 0 then
     begin
@@ -1981,6 +1988,42 @@ begin
     Result.TopPage := GURL;
 end;
 
+{ Of a page for something that it needs, whatever says so. }
+function RequestFor(W: TDOMWindow; const Url: TGURL; const Destination: RawByteString): TFetchRequest;
+begin
+  Result := TFetchRequest.Get(Url);
+  Result.Origin := RawByteString(W.Origin);
+  Result.Referrer := PageThatAsks(W);
+  Result.Asker := CookieAskerOf(W);
+  Result.ReferrerPolicy := W.ReferrerPolicy;
+  Result.Destination := Destination;
+end;
+
+{ What it is for, by the element that wants it. }
+function DestinationOf(Element: TElement): RawByteString;
+var
+  Name: UnicodeString;
+begin
+  Name := UnicodeString(Element.TagQName.LocalName);
+  if (Name = 'img') or (Name = 'input') or (Name = 'image') or (Name = 'picture') then
+    Exit('image');
+  if (Name = 'script') or (Name = 'audio') or (Name = 'video') or (Name = 'track') or (Name = 'object') or
+    (Name = 'embed') then
+    Exit(RawByteString(Name));
+  Result := '';
+  if Name = 'link' then
+  begin
+    Result := 'style';
+    Name := LowerCase(UnicodeString(Element.GetAttribute(TQualifiedName(kRelAttr))));
+    if Pos('preload', Name) > 0 then
+      Result := LowerCase(UTF8Encode(UnicodeString(Element.GetAttribute(TQualifiedName(kAsAttr)))));
+    if Pos('modulepreload', Name) > 0 then
+      Result := 'script';
+    if Pos('prefetch', Name) > 0 then
+      Result := '';
+  end;
+end;
+
 { What the attributes referrerpolicy, rel and crossorigin say, or else the page. Without crossorigin the answer of
   another origin can be used but not read; with it the server must allow it. }
 function RequestOf(Element: TElement; const Url: TGURL): TFetchRequest;
@@ -1995,6 +2038,7 @@ begin
   Result.Origin := RawByteString(W.Origin);
   Result.Referrer := PageThatAsks(W);
   Result.Asker := CookieAskerOf(W);
+  Result.Destination := DestinationOf(Element);
   Result.ReferrerPolicy := TakePolicy(UTF8Encode(UnicodeString(Element.GetAttribute(
     TQualifiedName(kReferrerpolicyAttr)))));
   if (Result.ReferrerPolicy = '') and (Pos(' noreferrer ', ' ' + LowerCase(UnicodeString(Element.GetAttribute(
@@ -2015,6 +2059,14 @@ end;
   be gone by the time that the answer comes. }
 procedure Start(Frame: TFrame; T: TNavigateTask; Source: TDOMWindow);
 begin
+  T.Request.Destination := 'document';
+  if Frame.Parent <> nil then
+    T.Request.Destination := 'iframe';
+  { Loaded again: what was kept is not taken without asking. }
+  if T.Kind = TNavigationKind.kReload then
+    T.Request.Cache := TFetchCache.kNoCache
+  else if T.Kind = TNavigationKind.kTraverse then
+    T.Request.Cache := TFetchCache.kForceCache;
   T.Frame := Frame;
   T.FrameSandbox := Frame.Sandbox;
   if Source <> nil then
@@ -2463,6 +2515,8 @@ begin
     D.ReadsShadowRoots := True;
     Options.ReadsShadowRoots := True;
     Window.Parser := THTMLDocumentParser.Create(D, Options);
+    if Assigned(PageArrived) then
+      PageArrived(Window, Text);
     Window.Parser.Append(Text);
     if Window.Parser <> nil then
       Window.Parser.Finish;

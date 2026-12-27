@@ -173,6 +173,9 @@ begin
     if IsThere and not IsKnown then
     begin
       { ImageAsker says for whom it is, as the element may have attributes about how to ask. }
+      if (LayoutOfWindow(Window).Engine.Images.Find(Address) = nil) and
+        FetchLater(RequestOf(Image, Address), Self) then
+        Exit;
       Before := SumOfDelays;
       LayoutOfWindow(Window).ImageAsker := Image;
       Image.FResource := LayoutOfWindow(Window).Engine.Images.Load(Address);

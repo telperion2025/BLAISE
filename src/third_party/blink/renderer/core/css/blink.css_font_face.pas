@@ -33,6 +33,7 @@ type
 
   { False if it cannot be had }
   TLoadFont = function(const Url: TGURL; out Data: TBytes): Boolean of object;
+  TFontComesLater = function(const Url: TGURL): Boolean of object;
 
   TFontFace = class;
   TCSSSegmentedFontFace = class;
@@ -101,6 +102,9 @@ type
   TFontLoader = class(TGarbageCollected)
   private
     FWaiting: TArray<TRemoteFontFaceSource>;
+    { those that are on their way }
+    FComing: TArray<TRemoteFontFaceSource>;
+    FOnComesLater: TFontComesLater;
     { by address. nil: it cannot be had }
     FKnown: THashMap<RawByteString, TFontCustomPlatformData>;
     FSelector: TFontSelector;
@@ -112,6 +116,10 @@ type
     procedure Trace(Visitor: TVisitor); override;
     { Afterwards text must be shaped again. Not while text is being shaped }
     procedure LoadWaiting;
+    { one of those on their way has come }
+    procedure Arrived;
+    { True if it is on its way and must not be waited for }
+    property OnComesLater: TFontComesLater read FOnComesLater write FOnComesLater;
     property HasWaiting: Boolean read GetHasWaiting;
     { is told of the new fonts }
     property Selector: TFontSelector read FSelector write FSelector;
@@ -437,6 +445,7 @@ procedure TFontLoader.Trace(Visitor: TVisitor);
 var Source: TRemoteFontFaceSource; Entry: THashMap<RawByteString, TFontCustomPlatformData>.PEntry;
 begin
   for Source in FWaiting do Visitor.Trace(Source);
+  for Source in FComing do Visitor.Trace(Source);
   for Entry in FKnown do Visitor.Trace(Entry.Value);
   Visitor.Trace(FSelector);
   Visitor.Trace(Owner);
@@ -466,6 +475,12 @@ begin
     begin
       Key := Source.FUrl.PossiblyInvalidSpec;
       if FKnown.Contains(Key) then Font := FKnown.At(Key)
+      else if Source.FUrl.SchemeIsHTTPOrHTTPS and Assigned(FOnComesLater) and FOnComesLater(Source.FUrl) then
+      begin
+        { until then another font stands in for it }
+        Insert(Source, FComing, Length(FComing));
+        Continue;
+      end
       else
       begin
         Data := nil;
@@ -478,6 +493,14 @@ begin
     end;
   end;
   if FSelector <> nil then FSelector.FallbackMap.FontsNeedUpdate(kFontFaceLoaded);
+end;
+
+{ The others that are not there yet go back to where they were. }
+procedure TFontLoader.Arrived;
+begin
+  FWaiting := Concat(FWaiting, FComing);
+  FComing := nil;
+  LoadWaiting;
 end;
 
 { --- TFontFace --- }

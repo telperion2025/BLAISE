@@ -1,0 +1,151 @@
+{ network.url_loader - brings what pages ask for and the network together. In place of services/network/url_loader.cc and
+  what is around it in Chromium 150. Copyright 2016 The Chromium Authors. Pascal version copyright (c) 2026
+  telperion2025. BSD licence, see LICENSE.
+
+  What is different here: there is one process and one thread, so nothing is sent from one to the other. The loop of
+  tasks waits for the network when it has nothing else to do, and the fetcher looks after each time whether something
+  that it waits for has come. }
+unit network.url_loader;
+
+{$mode delphi}{$H+}{$implicitexceptions off}
+
+interface
+
+uses
+  net.url_request_http_job;
+
+var
+  { nil until StartNetwork }
+  NetworkContext: TURLRequestContext;
+
+{ From now on pages get what they ask for over the network. UserAgent is what the browser says that it is. }
+procedure StartNetwork(const UserAgent: RawByteString);
+{ closes all connections and forgets what is on its way }
+procedure StopNetwork;
+
+implementation
+
+uses
+  url.gurl, net.net_errors, net.http_stream, net.http_util, net.http_cache, net.http_response_headers,
+  net.registry_controlled_domain, blink.event_loop, blink.fetcher;
+
+type
+  TNetworkStep = class(TFetchStep)
+  private
+    FJob: TURLRequestHttpJob;
+    FUrl: TGURL;
+    FIsHead: Boolean;
+  public
+    constructor Create(const Request: TFetchRequest);
+    destructor Destroy; override;
+    function IsDone: Boolean; override;
+  end;
+
+{ What a site has kept of another one belongs to it alone, so that the other cannot find out by the time that it takes
+  where somebody has been. So the site at the top is a part of the name under which it is kept. }
+function PartitionOf(const Request: TFetchRequest): RawByteString;
+var
+  Top: TGURL;
+begin
+  Top := Request.Asker.TopPage;
+  if (Request.Destination = 'document') or not Top.IsValid then
+    Top := Request.Url;
+  Result := GetDomainAndRegistry(Top, INCLUDE_PRIVATE_REGISTRIES);
+  if Result = '' then
+    Result := Top.Host;
+end;
+
+constructor TNetworkStep.Create(const Request: TFetchRequest);
+const
+  kModes: array[TFetchCache] of TCacheMode = (cmDefault, cmDisable, cmBypass, cmValidate, cmPreferCache,
+    cmPreferCache);
+var
+  Info: THttpRequestInfo;
+  H: THeader;
+begin
+  inherited Create;
+  FUrl := Request.Url;
+  FIsHead := Request.Method = 'HEAD';
+  Info := Default(THttpRequestInfo);
+  Info.Method := Request.Method;
+  Info.Url := Request.Url;
+  Info.Body := Request.Body;
+  for H in Request.Headers do
+    Info.SetHeader(H.Name, H.Value);
+  { a body that is empty is one, too }
+  if Request.HasBody and (Request.Body = '') then
+    Info.SetHeader('Content-Length', '0');
+  FJob := TURLRequestHttpJob.Create(NetworkContext, Info, kModes[Request.Cache], PartitionOf(Request));
+end;
+
+destructor TNetworkStep.Destroy;
+begin
+  FJob.Free;
+  inherited;
+end;
+
+function TNetworkStep.IsDone: Boolean;
+var
+  Error: LongInt;
+  Line: TNameValue;
+begin
+  Error := FJob.Step;
+  if Error = ERR_IO_PENDING then
+    Exit(False);
+  Result := True;
+  { A body that broke off is shown as far as it came, as Chromium does with pages. }
+  IsThere := FJob.HasHeaders;
+  if not IsThere then
+    Exit;
+  Answer.Status := FJob.Headers.ResponseCode;
+  Answer.StatusText := FJob.Headers.GetStatusText;
+  Answer.Url := FUrl;
+  Answer.Headers := nil;
+  for Line in FJob.Headers.Lines do
+    AddHeader(Answer.Headers, Line.Name, Line.Value);
+  if not FIsHead then
+    Answer.Body := FJob.Body;
+  Answer.Delay := 0;
+end;
+
+{ --- what the others call --- }
+
+{ Only these two go over the network; there are no files and nothing else. }
+function StartStep(const Request: TFetchRequest): TFetchStep;
+begin
+  if Request.Url.SchemeIsHTTPOrHTTPS then
+    Exit(TNetworkStep.Create(Request));
+  Result := TReadyStep.Create;
+end;
+
+procedure WaitForSession(Micros: Int64);
+begin
+  NetworkContext.Session.Poll(Micros);
+  AdvanceFetches;
+end;
+
+procedure StartNetwork(const UserAgent: RawByteString);
+begin
+  if NetworkContext <> nil then
+    Exit;
+  NetworkContext := TURLRequestContext.Create;
+  NetworkContext.UserAgent := UserAgent;
+  NetworkContext.AcceptLanguage := 'en-US,en;q=0.9';
+  OnStartFetch := StartStep;
+  OnIsNetworkBusy := HasRunningFetches;
+  OnWaitForNetwork := WaitForSession;
+end;
+
+procedure StopNetwork;
+begin
+  if NetworkContext = nil then
+    Exit;
+  OnStartFetch := nil;
+  OnIsNetworkBusy := nil;
+  OnWaitForNetwork := nil;
+  DropFetches;
+  NetworkContext.Free;
+  NetworkContext := nil;
+end;
+
+end.

@@ -28,7 +28,8 @@ uses
   blink.dom_window_storage, blink.drag_controller, blink.element_fragment_anchor, blink.modulator,
   blink.mutation_observer, blink.node_iterator, blink.node_list, blink.offscreen_canvas, blink.range,
   blink.reflection, blink.script_controller, blink.script_loader, blink.text_metrics, blink.unified_heap,
-  blink.event_source, blink.dom_websocket;
+  blink.event_source, blink.dom_websocket, blink.html_preload_scanner,
+  blink.text_encoder, blink.crypto;
 
 procedure InitializeCore;
 begin
@@ -93,12 +94,15 @@ begin
   RegisterEventSources;
   RegisterWebSockets;
   RegisterWorkerScopes;
+  RegisterEncoding;
+  RegisterCrypto;
   RegisterCloneOfObjects;
   RegisterWorkers;
   RegisterContext2D;
   InnerTextOf := SeenText;
   IsRendered := IsFocusableByStyle;
   InitializeFrames;
+  RegisterPreloadScanner;
   InitializeScripts;
   InitializeModulator;
 end;

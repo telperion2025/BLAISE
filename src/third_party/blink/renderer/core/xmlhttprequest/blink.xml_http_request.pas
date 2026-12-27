@@ -78,6 +78,9 @@ type
     Request: TXMLHttpRequest;
     Round: LongInt;
     IsThere, IsLate: Boolean;
+    { it was still on its way when send returned }
+    IsComing: Boolean;
+    Asked: TFetchRequest;
     Answer: TFetched;
     Sent: Int64;
     procedure Trace(Visitor: TVisitor); override;
@@ -211,6 +214,13 @@ procedure TAnswerTask.Run;
 begin
   if (Request.Round <> Round) or Request.Window.Holds(Self) then
     Exit;
+  if IsComing then
+  begin
+    { somebody else may have taken the answer }
+    if FetchLater(Asked, Self) then
+      Exit;
+    IsThere := Fetch(Asked, Answer);
+  end;
   { The answer would have come after the timeout. }
   if IsLate then
     Request.FailWith('timeout')
@@ -556,6 +566,22 @@ begin
     Task.Request := R;
     Task.Round := R.Round;
     Task.Sent := Length(Request.Body);
+    Task.Asked := Request;
+    Task.IsComing := FetchLater(Request, Task);
+    if Task.IsComing then
+    begin
+      R.Window.NoteLoad(Task);
+      if R.Timeout > 0 then
+      begin
+        { if this one runs first, the answer comes too late }
+        Task := TAnswerTask.Create;
+        Task.Request := R;
+        Task.Round := R.Round;
+        Task.IsLate := True;
+        PostTask(Task, R.Timeout);
+      end;
+      Exit;
+    end;
     { It is got at once, and told only after as long as it would have taken. }
     Task.IsThere := Fetch(Request, Task.Answer);
     R.Window.NoteLoad(Task);

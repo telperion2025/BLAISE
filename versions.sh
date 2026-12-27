@@ -26,3 +26,5 @@ D8=15.0.245
 TEST262=7e115f46ac64340827d505fa928ad436cb7ba5a6
 # the fonts that Chromium's own tests use, as its DEPS names them, and their SHA-256
 TEST_FONTS=9c07d19d9c5ee1ff94f717e6fb17e0c8c354e6f9:f0e9628f9e43e3f3476cde06a1849058de460e0e037b7449ce0d42b9a73c37d5
+# the zstd that this Chromium has
+ZSTD=5233c58e6ca0b1c4c6b353ad79649191ed195bdc

@@ -56,6 +56,7 @@ type
     FTask: TSheetTask;
     procedure Process;
     procedure Load(Task: TSheetTask);
+    function ComesLater(Task: TSheetTask): Boolean;
   protected
     procedure DidInsertSubtree; override;
     procedure RemovedFrom(InsertionPoint: TContainerNode); override;
@@ -80,6 +81,16 @@ uses
 { Loads what the style sheet imports. False if one of them cannot be had. Above are the addresses of those that it is in
   itself, so that a circle comes to an end. }
 function LoadImports(Sheet: TStyleSheetContents; Document: TDocument; const Above: TNameArray): Boolean;
+
+  { With the page that has the style sheet, if it has a window. }
+  function RequestOfImport(const Url: TGURL): TFetchRequest;
+  begin
+    if Document.Window = nil then
+      Result := TFetchRequest.Get(Url)
+    else
+      Result := RequestFor(TDOMWindow(Document.Window), Url, 'style');
+  end;
+
 var
   I: SizeInt;
   Import: TStyleRuleImport;
@@ -91,6 +102,13 @@ var
   IsWithin: Boolean;
 begin
   Result := True;
+  { first all of them are asked for, so that they come at the same time }
+  for I := 0 to Sheet.RuleCount - 1 do
+    if (Sheet[I] is TStyleRuleImport) and TStyleRuleImport(Sheet[I]).IsSupported then
+    begin
+      Url := Sheet.Context.BaseUrl.Resolve(SV(TStyleRuleImport(Sheet[I]).Href));
+      if Url.IsValid then StartFetch(RequestOfImport(Url));
+    end;
   for I := 0 to Sheet.RuleCount - 1 do
   begin
     if not (Sheet[I] is TStyleRuleImport) then Continue;
@@ -103,7 +121,7 @@ begin
     for Each in Above do
       if Each = UrlText(Url) then IsWithin := True;
     if IsWithin then Continue;
-    if not Fetch(Url, Answer) or not Answer.IsOk then
+    if not Fetch(RequestOfImport(Url), Answer) or not Answer.IsOk then
     begin
       Result := False;
       Continue;
@@ -148,6 +166,7 @@ begin
     if Element is THTMLLinkElement then
     begin
       Before := SumOfDelays;
+      if THTMLLinkElement(Element).ComesLater(Self) then Exit;
       THTMLLinkElement(Element).Load(Self);
       { It takes a while to come: the event waits until then. }
       if SumOfDelays > Before then
@@ -474,6 +493,17 @@ begin
   PostSheetTask(Task, SumOfDelays - Before);
 end;
 
+{ True if it is still on its way: then the task runs again. Only a link that the parser has made is waited for, as no
+  script may run before the page has its style. }
+function THTMLLinkElement.ComesLater(Task: TSheetTask): Boolean;
+var
+  Url: TGURL;
+begin
+  if KindOfLink(Self) = TLinkKind.kNone then Exit(False);
+  Url := CompleteUrl(GetDocument, StripLeadingAndTrailingHTMLSpaces(GetAttribute(TQualifiedName(kHrefAttr)).Text));
+  Result := Url.IsValid and FetchLater(RequestOf(Self, Url), Task);
+end;
+
 { Gets what the address leads to, and makes a style sheet of it if it is one. }
 procedure THTMLLinkElement.Load(Task: TSheetTask);
 var
@@ -652,7 +682,8 @@ begin
   Kind := PartOfInstruction(Data, 'type');
   { this address is always UTF-8 }
   Url := BaseUrl(Document).Resolve(SV(PartOfInstruction(Data, 'href')));
-  if ((Kind <> '') and (Kind <> 'text/css')) or not Url.IsValid or not Fetch(Url, Answer) or not Answer.IsOk then
+  if ((Kind <> '') and (Kind <> 'text/css')) or not Url.IsValid or
+    not Fetch(RequestFor(TDOMWindow(Document.Window), Url, 'style'), Answer) or not Answer.IsOk then
     Exit;
   Contents := TStyleSheetContents.Create(NewSheetContext(Document, Answer.Url));
   ParseStyleSheet(Answer.Text(TResourceContentType.kCSS), Contents);

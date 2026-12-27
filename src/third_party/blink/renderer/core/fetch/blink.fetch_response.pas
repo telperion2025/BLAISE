@@ -223,6 +223,10 @@ type
     Response: TFetchResponse;
     Signal: TAbortSignal;
     IsDone: Boolean;
+    { it was still on its way when fetch returned }
+    IsComing: Boolean;
+    Asked: TFetchRequest;
+    procedure TakeAnswer(const Answer: TFetched);
     procedure Trace(Visitor: TVisitor); override;
     procedure Run; override;
     procedure Abort; override;
@@ -249,9 +253,19 @@ procedure TFetchTask.Run;
       ResolvePromise(Promise.Value, Window.Realm.Wrap(Response));
   end;
 
+var
+  Answer: TFetched;
 begin
   if IsDone or not Window.IsShown then
     Exit;
+  if IsComing then
+  begin
+    { somebody else may have taken the answer }
+    if FetchLater(Asked, Self) then
+      Exit;
+    if Fetch(Asked, Answer) then
+      TakeAnswer(Answer);
+  end;
   IsDone := True;
   RunInRealm(Window.Realm, Settle);
 end;
@@ -333,13 +347,52 @@ begin
   end;
 end;
 
+{ Makes the object that the script gets. }
+procedure TFetchTask.TakeAnswer(const Answer: TFetched);
+var
+  R: TFetchResponse;
+begin
+  R := TFetchResponse.Create;
+  R.Headers.Guard := THeadersGuard.kImmutable;
+  case Answer.Kind of
+    { Of these a script may see nothing, not even whether it worked. }
+    TAnswerKind.kOpaque, TAnswerKind.kOpaqueRedirect:
+    begin
+      R.Status := 0;
+      R.Kind := 'opaque';
+      if Answer.Kind = TAnswerKind.kOpaqueRedirect then
+      begin
+        R.Kind := 'opaqueredirect';
+        R.Url := UrlText(Answer.Url);
+      end;
+    end;
+  else
+    R.Kind := 'basic';
+    if Answer.Kind = TAnswerKind.kCors then
+      R.Kind := 'cors';
+    R.Url := UrlText(Answer.Url);
+    { What follows # is not sent, and not told. }
+    if Pos('#', R.Url) > 0 then
+      SetLength(R.Url, Pos('#', R.Url) - 1);
+    R.IsRedirected := Answer.IsRedirected;
+    R.Status := Answer.Status;
+    R.StatusText := Answer.StatusText;
+    R.Headers.List := ExposedHeaders(Answer);
+    if not HasNoBody(R.Status) and (Asked.Method <> 'HEAD') then
+    begin
+      R.HasBody := True;
+      R.Data := Answer.Body;
+    end;
+  end;
+  Response := R;
+end;
+
 { fetch(address or request, settings). }
 procedure FetchCalled(C: TCall);
 var
   Request: TFetchRequestObject;
   Task: TFetchTask;
   Answer: TFetched;
-  R: TFetchResponse;
   Promise: TTagged;
   Asked: TFetchRequest;
 begin
@@ -366,43 +419,13 @@ begin
   if Task.Window <> nil then
     Task.Window.NoteLoad(Task);
   Asked := RequestToSend(Request, C.Realm);
+  Task.Asked := Asked;
+  Task.IsComing := FetchLater(Asked, Task);
+  if Task.IsComing then
+    Exit;
   { The answer is here at once. Its delay says when the script may see it. }
   if Fetch(Asked, Answer) then
-  begin
-    R := TFetchResponse.Create;
-    R.Headers.Guard := THeadersGuard.kImmutable;
-    case Answer.Kind of
-      { Of these a script may see nothing, not even whether it worked. }
-      TAnswerKind.kOpaque, TAnswerKind.kOpaqueRedirect:
-      begin
-        R.Status := 0;
-        R.Kind := 'opaque';
-        if Answer.Kind = TAnswerKind.kOpaqueRedirect then
-        begin
-          R.Kind := 'opaqueredirect';
-          R.Url := UrlText(Answer.Url);
-        end;
-      end;
-    else
-      R.Kind := 'basic';
-      if Answer.Kind = TAnswerKind.kCors then
-        R.Kind := 'cors';
-      R.Url := UrlText(Answer.Url);
-      { What follows # is not sent, and not told. }
-      if Pos('#', R.Url) > 0 then
-        SetLength(R.Url, Pos('#', R.Url) - 1);
-      R.IsRedirected := Answer.IsRedirected;
-      R.Status := Answer.Status;
-      R.StatusText := Answer.StatusText;
-      R.Headers.List := ExposedHeaders(Answer);
-      if not HasNoBody(R.Status) and (Request.Method <> 'HEAD') then
-      begin
-        R.HasBody := True;
-        R.Data := Answer.Body;
-      end;
-    end;
-    Task.Response := R;
-  end;
+    Task.TakeAnswer(Answer);
   PostTask(Task, Answer.Delay);
 end;
 

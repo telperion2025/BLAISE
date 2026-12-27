@@ -19,7 +19,7 @@ implementation
 uses
   SysUtils, url.gurl, blaise.platform, base.strings.string_view, net.net_errors, net.ip_address, net.http_util,
   net.http_response_headers, net.http_stream, net.proxy_config, net.spdy_session, net.http_network_session,
-  blaise.testing;
+  net.http_cache, net.url_request_http_job, blaise.testing;
 
 type
   { what the server has with one browser }
@@ -39,6 +39,11 @@ type
       /never       nothing at all
       /nothing     closes without an answer
       /short       fewer bytes than it says
+      /fresh       may be kept for a while; each answer has another number
+      /asks        may be kept, but has to be asked for each time: 304 if it is the same
+      /vary        depends on the language
+      /no-store    may not be kept
+      /packed      with gzip
     and anything else with the first line of the question. }
   TServer = class
     Port: Word;
@@ -115,6 +120,20 @@ begin
     C.ToSend := C.ToSend + 'HTTP/1.1 200 OK'#13#10'Content-Length: 100'#13#10#13#10'short';
     C.Hangup := True;
   end
+  else if Path = '/fresh' then
+    Say('fresh ' + IntToStr(Length(Questions)), 'Cache-Control: max-age=1000'#13#10)
+  else if Path = '/no-store' then
+    Say('not kept ' + IntToStr(Length(Questions)), 'Cache-Control: max-age=1000, no-store'#13#10)
+  else if Path = '/vary' then
+    Say('vary ' + IntToStr(Length(Questions)), 'Cache-Control: max-age=1000'#13#10'Vary: Accept-Language'#13#10)
+  else if Path = '/asks' then
+    if Pos('if-none-match: "one"', LowerCase(Head)) > 0 then
+      C.ToSend := C.ToSend + 'HTTP/1.1 304 Not Modified'#13#10'ETag: "one"'#13#10'X-Times: 2'#13#10#13#10
+    else
+      Say('asked ' + IntToStr(Length(Questions)), 'Cache-Control: no-cache'#13#10'ETag: "one"'#13#10)
+  else if Path = '/packed' then
+    Say(#$1F#$8B#$08#$00#$00#$00#$00#$00#$02#$FF#$CB#$48#$CD#$C9#$C9#$07#$00#$86#$A6#$10#$36#$05#$00#$00#$00,
+      'Content-Encoding: gzip'#13#10)
   else if Copy(Line, 1, 8) = 'CONNECT ' then
     C.ToSend := C.ToSend + 'HTTP/1.1 403 No'#13#10'Content-Length: 0'#13#10#13#10
   else if Path <> '/never' then
@@ -503,6 +522,156 @@ begin
   Check('', 'http://192.168.0.1/', False);
 end;
 
+{ --- what is kept, and all that belongs to a question --- }
+
+{ The content of the answer, or '!' and the error. WasCached: whether it was here. }
+function Load(Context: TURLRequestContext; const Path: RawByteString; out WasCached: Boolean;
+  Mode: TCacheMode = cmDefault; const Language: RawByteString = ''; const Partition: RawByteString = '';
+  const Method: RawByteString = 'GET'): RawByteString;
+var
+  Request: THttpRequestInfo;
+  Job: TURLRequestHttpJob;
+  Error: LongInt;
+  Until_: Int64;
+begin
+  Request := Default(THttpRequestInfo);
+  Request.Method := Method;
+  Request.Url := Server.Url(Path);
+  if Language <> '' then
+    Request.SetHeader('Accept-Language', Language);
+  Job := TURLRequestHttpJob.Create(Context, Request, Mode, Partition);
+  Until_ := PlatformMicros + 10000000;
+  repeat
+    Error := Job.Step;
+    if Error = ERR_IO_PENDING then
+    begin
+      Server.Pump;
+      Context.Session.Poll(1000);
+    end;
+  until (Error <> ERR_IO_PENDING) or (PlatformMicros > Until_);
+  WasCached := Job.Transaction.WasCached;
+  if Error = OK then
+    Result := Job.Body
+  else
+    Result := '!' + ErrorToShortString(Error);
+  Job.Free;
+end;
+
+procedure KeepsAnswers;
+var
+  Context: TURLRequestContext;
+  IsKept: Boolean;
+begin
+  SetUp;
+  Context := TURLRequestContext.Create;
+  Context.Session.Proxies := Default(TProxyConfig);
+  EXPECT_EQ('fresh 1', Load(Context, '/fresh', IsKept));
+  EXPECT_FALSE(IsKept);
+  EXPECT_EQ('fresh 1', Load(Context, '/fresh', IsKept));
+  EXPECT_TRUE(IsKept);
+  { another page's site does not see that it is here }
+  EXPECT_EQ('fresh 2', Load(Context, '/fresh', IsKept, cmDefault, '', 'other.com'));
+  { asked for anew, and the new one is kept }
+  EXPECT_EQ('fresh 3', Load(Context, '/fresh', IsKept, cmBypass));
+  EXPECT_EQ('fresh 3', Load(Context, '/fresh', IsKept));
+  { neither looks nor keeps }
+  EXPECT_EQ('fresh 4', Load(Context, '/fresh', IsKept, cmDisable));
+  EXPECT_EQ('fresh 3', Load(Context, '/fresh', IsKept));
+  { something was sent there, so what was kept is no longer true }
+  Load(Context, '/fresh', IsKept, cmDefault, '', '', 'POST');
+  EXPECT_EQ('fresh 6', Load(Context, '/fresh', IsKept));
+  { this one may never be kept }
+  EXPECT_EQ('not kept 7', Load(Context, '/no-store', IsKept));
+  EXPECT_EQ('not kept 8', Load(Context, '/no-store', IsKept));
+  Context.Free;
+  TearDown;
+end;
+
+procedure AsksWhetherStillGood;
+var
+  Context: TURLRequestContext;
+  IsKept: Boolean;
+begin
+  SetUp;
+  Context := TURLRequestContext.Create;
+  Context.Session.Proxies := Default(TProxyConfig);
+  EXPECT_EQ('asked 1', Load(Context, '/asks', IsKept));
+  EXPECT_EQ('asked 1', Load(Context, '/asks', IsKept));
+  EXPECT_TRUE(IsKept);
+  EXPECT_EQ(2, Length(Server.Questions));
+  { for going back nobody is asked }
+  EXPECT_EQ('asked 1', Load(Context, '/asks', IsKept, cmPreferCache));
+  EXPECT_EQ(2, Length(Server.Questions));
+  Context.Free;
+  TearDown;
+end;
+
+procedure DependsOnHeaders;
+var
+  Context: TURLRequestContext;
+  IsKept: Boolean;
+begin
+  SetUp;
+  Context := TURLRequestContext.Create;
+  Context.Session.Proxies := Default(TProxyConfig);
+  EXPECT_EQ('vary 1', Load(Context, '/vary', IsKept, cmDefault, 'de'));
+  EXPECT_EQ('vary 1', Load(Context, '/vary', IsKept, cmDefault, 'de'));
+  EXPECT_EQ('vary 2', Load(Context, '/vary', IsKept, cmDefault, 'fr'));
+  EXPECT_FALSE(IsKept);
+  Context.Free;
+  TearDown;
+end;
+
+{ The oldest go when there is no more room, and what is too large for it does not come in. }
+procedure MakesRoom;
+var
+  Context: TURLRequestContext;
+  IsKept: Boolean;
+begin
+  SetUp;
+  Context := TURLRequestContext.Create;
+  Context.Session.Proxies := Default(TProxyConfig);
+  Context.Cache.MaxSize := 40;
+  EXPECT_EQ('fresh 1', Load(Context, '/fresh', IsKept));
+  EXPECT_EQ('fresh 2', Load(Context, '/fresh', IsKept));
+  Context.Free;
+  TearDown;
+end;
+
+procedure Unpacks;
+var
+  Context: TURLRequestContext;
+  IsKept: Boolean;
+begin
+  SetUp;
+  Context := TURLRequestContext.Create;
+  Context.Session.Proxies := Default(TProxyConfig);
+  EXPECT_EQ('hello', Load(Context, '/packed', IsKept));
+  EXPECT_TRUE(Pos('accept-encoding: gzip, deflate, br, zstd', LowerCase(Server.Questions[0])) > 0);
+  Context.Free;
+  TearDown;
+end;
+
+{ A host that wants TLS is not asked without it. }
+procedure GoesToTLS;
+var
+  Context: TURLRequestContext;
+  Request: THttpRequestInfo;
+  Job: TURLRequestHttpJob;
+begin
+  Context := TURLRequestContext.Create;
+  Context.Security.AddHSTSHeader('example.com', 'max-age=1000; includeSubDomains');
+  Request := Default(THttpRequestInfo);
+  Request.Method := 'GET';
+  Request.Url := TGURL.Create(SV('http://www.example.com/a?b'));
+  Job := TURLRequestHttpJob.Create(Context, Request);
+  EXPECT_EQ(OK, Job.Step);
+  EXPECT_EQ(307, Job.Headers.ResponseCode);
+  EXPECT_EQ('https://www.example.com/a?b', string(Job.Headers.FirstValue('Location')));
+  Job.Free;
+  Context.Free;
+end;
+
 procedure RegisterTests;
 begin
   TEST('NetworkSessionTest', 'KeepsConnection', @KeepsConnection);
@@ -513,6 +682,12 @@ begin
   TEST('NetworkSessionTest', 'GivenUp', @GivenUp);
   TEST('NetworkSessionTest', 'NobodyThere', @NobodyThere);
   TEST('NetworkSessionTest', 'ThroughProxy', @ThroughProxy);
+  TEST('HttpCacheTest', 'KeepsAnswers', @KeepsAnswers);
+  TEST('HttpCacheTest', 'AsksWhetherStillGood', @AsksWhetherStillGood);
+  TEST('HttpCacheTest', 'DependsOnHeaders', @DependsOnHeaders);
+  TEST('HttpCacheTest', 'MakesRoom', @MakesRoom);
+  TEST('URLRequestHttpJobTest', 'Unpacks', @Unpacks);
+  TEST('URLRequestHttpJobTest', 'GoesToTLS', @GoesToTLS);
   TEST('ProxyConfigTest', 'ServerFromText', @ServerFromText);
   TEST('ProxyConfigTest', 'Bypass', @Bypass);
 end;

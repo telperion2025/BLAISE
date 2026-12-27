@@ -56,6 +56,10 @@ var
   CountOfTasks: Int64;
   { the microtasks, after every task }
   AfterTask: procedure;
+  { of the network: whether something is on its way there }
+  OnIsNetworkBusy: function: Boolean;
+  { Lets it go on. If nothing has come it waits, but no longer than so many microseconds; with -1 for ever }
+  OnWaitForNetwork: procedure(Micros: Int64);
 
 { Task will run once, not before the delay is over. }
 procedure PostTask(Task: TTask; DelayInMilliseconds: Double = 0);
@@ -67,6 +71,8 @@ function LoopTime: Int64;
 function TimeToNextTask: Int64;
 { runs one, waiting for it if it has to. False if there is none }
 function RunNextTask: Boolean;
+{ what OnWaitForNetwork does, if there is a network }
+procedure WaitForNetwork(Micros: Int64);
 { forgets all }
 procedure ClearTasks;
 
@@ -227,13 +233,27 @@ begin
     Result := 0;
 end;
 
-{ Waits if it has to, runs one task, and then all that promises have to do. }
+procedure WaitForNetwork(Micros: Int64);
+begin
+  if Assigned(OnWaitForNetwork) then
+    OnWaitForNetwork(Micros);
+end;
+
+{ Waits if it has to, runs one task, and then all that promises have to do. While something is on its way over the
+  network, that may bring a new task at any time, also when there is none yet. }
 function RunNextTask: Boolean;
 var
   Wait: Int64;
   Task: TTask;
 begin
   Wait := TimeToNextTask;
+  while Assigned(OnIsNetworkBusy) and OnIsNetworkBusy() do
+  begin
+    WaitForNetwork(Wait);
+    Wait := TimeToNextTask;
+    if Wait = 0 then
+      Break;
+  end;
   if Wait < 0 then
     Exit(False);
   if Wait > 0 then

@@ -756,7 +756,7 @@ begin
   for I := 0 to High(FSpdy) do
   begin
     FSpdy[I].Session.AddPoll(List);
-    if FSpdy[I].Session.Socket.HasBuffered then Until_ := 0;
+    if FSpdy[I].Session.HasUnread or FSpdy[I].Session.Socket.HasBuffered then Until_ := 0;
   end;
   for I := 0 to High(FTransactions) do
     if FTransactions[I].FStream <> nil then

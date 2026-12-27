@@ -57,11 +57,16 @@ type
     property Sizing: TNaturalSizing read FSizing;
   end;
 
+  TComesLater = function(const Url: TGURL): Boolean of object;
+
   TImageLoader = class(TGarbageCollected)
   private
     { by address }
     FKnown: THashMap<RawByteString, TImageResource>;
     FOnLoadImage: TLoadImage;
+    FOnComesLater: TComesLater;
+    { stands in for all that are on their way }
+    FNotYet: TImageResource;
     FBrokenImage: TImageResource;
   public
     procedure Trace(Visitor: TVisitor); override;
@@ -72,6 +77,8 @@ type
     function BrokenImage: TImageResource;
     { one of CSS. nil if it is made, such as a gradient. Scale is how many of its pixels are one of CSS }
     function ImageOf(Value: TCSSValue; out Scale: Double): TImageResource;
+    { True if it is on its way and must not be waited for. Then something without a size is shown until it is there }
+    property OnComesLater: TComesLater read FOnComesLater write FOnComesLater;
     property OnLoadImage: TLoadImage read FOnLoadImage write FOnLoadImage;
   end;
 
@@ -264,6 +271,7 @@ begin
   for Entry in FKnown do
     Visitor.Trace(Entry.Value);
   Visitor.Trace(FBrokenImage);
+  Visitor.Trace(FNotYet);
   inherited;
 end;
 
@@ -287,6 +295,12 @@ begin
   if FKnown.Contains(Key) then
     Exit(FKnown.At(Key));
   Data := nil;
+  if Url.IsValid and Assigned(FOnComesLater) and FOnComesLater(Url) then
+  begin
+    if FNotYet = nil then
+      FNotYet := TImageResource.CreateEmpty;
+    Exit(FNotYet);
+  end;
   if Url.SchemeIs('data') then
     IsThere := ReadDataUrl(Url, Data)
   else

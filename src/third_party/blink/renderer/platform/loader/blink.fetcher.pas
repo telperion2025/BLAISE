@@ -11,7 +11,7 @@ unit blink.fetcher;
 interface
 
 uses
-  SysUtils, url.gurl, blink.cookie_jar, blink.text_resource_decoder;
+  SysUtils, url.gurl, blink.event_loop, blink.cookie_jar, blink.text_resource_decoder;
 
 type
   THeader = record
@@ -27,6 +27,9 @@ type
   TFetchCredentials = (kSameOrigin, kOmit, kInclude);
   { What happens if the server answers that it is somewhere else. }
   TFetchRedirect = (kFollow, kError, kManual);
+  { What becomes of an answer that has been kept. kNoStore: neither looks nor keeps. kReload: does not look. kNoCache:
+    asks whether it is still good. The last two take it however old it is. }
+  TFetchCache = (kDefault, kNoStore, kReload, kNoCache, kForceCache, kOnlyIfCached);
 
   { All that there is to know about what is asked for, and by whom. }
   TFetchRequest = record
@@ -43,6 +46,10 @@ type
     Redirect: TFetchRedirect;
     { a word, or '' }
     ReferrerPolicy: RawByteString;
+    Cache: TFetchCache;
+    { What it is for, as Sec-Fetch-Dest says it: document, iframe, image, script, style, font and so on. '' if only a
+      script knows that. }
+    Destination: RawByteString;
     { for the cookies: which page asks, and within which }
     Asker: TCookieAsker;
     class function Get(const AUrl: TGURL): TFetchRequest; static;
@@ -81,15 +88,46 @@ type
     function Text(Kind: TResourceContentType; const Fallback: RawByteString = 'UTF-8'): UnicodeString; overload;
   end;
 
+type
+  { one question to a server that is on its way, without redirects }
+  TFetchStep = class
+  public
+    Answer: TFetched;
+    { there is an answer }
+    IsThere: Boolean;
+    destructor Destroy; override;
+    { goes on, and says whether it is over }
+    function IsDone: Boolean; virtual; abstract;
+  end;
+
+  { A step whose answer was there at once. }
+  TReadyStep = class(TFetchStep)
+  public
+    function IsDone: Boolean; override;
+  end;
+
 var
   { asks for what is not in the address itself: one step, without redirects. False if there is no answer }
   OnFetch: function(const Request: TFetchRequest; out Answer: TFetched): Boolean;
+  { The same without waiting, for the real network. If it is there, OnFetch is not asked }
+  OnStartFetch: function(const Request: TFetchRequest): TFetchStep;
   { of a blob: address }
   OnFetchBlob: function(const Url: TGURL; out Answer: TFetched): Boolean;
 
-{ The way that everything goes: pages, pictures, scripts, and what scripts ask for themselves. }
+{ The way that everything goes: pages, pictures, scripts, and what scripts ask for themselves. It waits for the answer,
+  but not if that has been asked for with StartFetch or FetchLater and is there. }
 function Fetch(const Request: TFetchRequest; out Answer: TFetched): Boolean; overload;
 function Fetch(const Url: TGURL; out Answer: TFetched): Boolean; overload;
+{ Asks for something that will be wanted soon. }
+procedure StartFetch(const Request: TFetchRequest);
+{ For a task that needs the answer. False if Fetch can give it at once. True if it is still on its way: then the task
+  has to end, and runs again when the answer is there. }
+function FetchLater(const Request: TFetchRequest; Task: TTask): Boolean;
+{ lets all go on that are on their way, as far as they can }
+procedure AdvanceFetches;
+function HasRunningFetches: Boolean;
+{ forgets them }
+procedure DropFetches;
 function IsXMLMimeType(const S: RawByteString): Boolean;
 function IsJavaScriptMimeType(const S: RawByteString): Boolean;
 { of a Content-Type }
@@ -111,8 +149,9 @@ var
 implementation
 
 uses
-  url.origin, base.containers.span, base.strings.string_view, net.http_util, blink.network_utils,
-  blink.text_encoding;
+  blaise.platform, url.origin, base.containers.span, base.strings.string_view, net.http_util, net.url_util,
+  net.registry_controlled_domain, blink.heap,
+  blink.network_utils, blink.text_encoding;
 
 { Also if there is one of this name already. }
 procedure AddHeader(var Headers: THeaders; const Name, Value: RawByteString);
@@ -331,6 +370,8 @@ begin
   Result.Credentials := TFetchCredentials.kInclude;
   Result.Redirect := TFetchRedirect.kFollow;
   Result.ReferrerPolicy := '';
+  Result.Cache := TFetchCache.kDefault;
+  Result.Destination := '';
   Result.Asker := Default(TCookieAsker);
 end;
 
@@ -427,55 +468,210 @@ begin
   Result := (Key = 'accept') or (Key = 'accept-language') or (Key = 'content-language');
 end;
 
-{ --- }
+{ --- one request on its way --- }
 
 type
-  { One request on its way: one step after the other, until there is an answer that leads nowhere else. }
-  TJourney = record
-    Request: TFetchRequest;
+  { of whoever asks to the address: the same origin, only the same site, or another one }
+  TSiteRelation = (kNone, kSameOrigin, kSameSite, kCrossSite);
+
+  { One step after the other, until there is an answer that leads nowhere else. }
+  TFetchJob = class
+  private type
+    TState = (kBegin, kNextStep, kPreflight, kAnswer, kDone);
+  private
+    { FAsked: what was asked for. FRequest changes with each step }
+    FAsked, FRequest: TFetchRequest;
+    FState: TState;
+    FStep: TFetchStep;
+    { how many redirects there have been }
+    FRedirects: LongInt;
+    FDelay: Double;
     { the other side has to agree }
-    IsCross: Boolean;
+    FIsCross: Boolean;
+    { how far from home it has been }
+    FSite: TSiteRelation;
+    procedure NoteSite;
+    procedure AddFetchMetadata(var Sent: TFetchRequest);
     function SendsCookies: Boolean;
     { of the origin that asks }
     function IsAllowed(const Answer: TFetched): Boolean;
-    { asks first whether it may ask at all }
-    function Preflight: Boolean;
-    function Step(out Answer: TFetched): Boolean;
+    { the headers that need permission, sorted and each once }
+    function WantedHeaders: TStringArray;
+    { asks whether it may ask at all. False if there is no need to }
+    function BeginPreflight: Boolean;
+    function PreflightSaysYes(const Answer: TFetched): Boolean;
+    procedure Ask(const Request: TFetchRequest);
+    procedure Send;
+    procedure NextStep;
+    procedure TakeAnswer;
+    procedure Finish(HasAnswer: Boolean);
+  public
+    Answer: TFetched;
+    IsThere: Boolean;
+    constructor Create(const Request: TFetchRequest);
+    destructor Destroy; override;
+    { goes on as far as it can without waiting. True when it is over }
+    function Advance: Boolean;
   end;
 
-{ With kSameOrigin only as long as it has never left the origin that asks. }
-function TJourney.SendsCookies: Boolean;
+destructor TFetchStep.Destroy;
 begin
-  Result := (Request.Credentials = TFetchCredentials.kInclude) or
-    ((Request.Credentials = TFetchCredentials.kSameOrigin) and not IsCross and
-    ((Request.Origin = '') or (TOrigin.Create_(Request.Url).Serialize = Request.Origin)));
+  inherited;
+end;
+
+function TReadyStep.IsDone: Boolean;
+begin
+  Result := True;
+end;
+
+constructor TFetchJob.Create(const Request: TFetchRequest);
+begin
+  inherited Create;
+  FAsked := Request;
+  FRequest := Request;
+  Answer.Url := Request.Url;
+  Answer.Kind := TAnswerKind.kBasic;
+end;
+
+destructor TFetchJob.Destroy;
+begin
+  FStep.Free;
+  inherited;
+end;
+
+{ The furthest of all addresses on the way is what counts. }
+procedure TFetchJob.NoteSite;
+var
+  From, To_: TOrigin;
+  Site: TSiteRelation;
+begin
+  if FAsked.Origin = '' then
+    Exit;
+  Site := TSiteRelation.kCrossSite;
+  if FAsked.Origin <> 'null' then
+  begin
+    From := TOrigin.Create_(TGURL.Create(SV(FAsked.Origin)));
+    To_ := TOrigin.Create_(FRequest.Url);
+    if From.Serialize = To_.Serialize then
+      Site := TSiteRelation.kSameOrigin
+    else if (From.Scheme = To_.Scheme) and SameDomainOrHost(From, To_, INCLUDE_PRIVATE_REGISTRIES) then
+      Site := TSiteRelation.kSameSite;
+  end;
+  if Site > FSite then
+    FSite := Site;
+end;
+
+{ The headers Accept and Sec-Fetch-..., by which a server sees what the answer is for, and may refuse it. After
+  services/network/sec_header_helpers.cc. }
+procedure TFetchJob.AddFetchMetadata(var Sent: TFetchRequest);
+const
+  kSites: array[TSiteRelation] of RawByteString = ('none', 'same-origin', 'same-site', 'cross-site');
+  kModes: array[TFetchMode] of RawByteString = ('no-cors', 'same-origin', 'no-cors', 'cors');
+var
+  Value: RawByteString;
+  IsPage: Boolean;
+begin
+  IsPage := (Sent.Destination = 'document') or (Sent.Destination = 'iframe') or (Sent.Destination = 'frame');
+  if not FindHeader(Sent.Headers, 'Accept', Value) then
+  begin
+    Value := '*/*';
+    if IsPage then
+      Value := 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8'
+    else if Sent.Destination = 'image' then
+      Value := 'image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8'
+    else if Sent.Destination = 'style' then
+      Value := 'text/css,*/*;q=0.1';
+    AddHeader(Sent.Headers, 'Accept', Value);
+  end;
+  if IsPage then
+    AddHeader(Sent.Headers, 'Upgrade-Insecure-Requests', '1');
+  { nobody on the way may see these }
+  if not Sent.Url.SchemeIsCryptographic and not IsLocalhost(Sent.Url) then
+    Exit;
+  AddHeader(Sent.Headers, 'Sec-Fetch-Site', kSites[FSite]);
+  if IsPage then
+    AddHeader(Sent.Headers, 'Sec-Fetch-Mode', 'navigate')
+  else
+    AddHeader(Sent.Headers, 'Sec-Fetch-Mode', kModes[Sent.Mode]);
+  if Sent.Destination = '' then
+    AddHeader(Sent.Headers, 'Sec-Fetch-Dest', 'empty')
+  else
+    AddHeader(Sent.Headers, 'Sec-Fetch-Dest', Sent.Destination);
+end;
+
+{ With kSameOrigin only as long as it has never left the origin that asks. }
+function TFetchJob.SendsCookies: Boolean;
+begin
+  Result := (FRequest.Credentials = TFetchCredentials.kInclude) or
+    ((FRequest.Credentials = TFetchCredentials.kSameOrigin) and not FIsCross and
+    ((FRequest.Origin = '') or (TOrigin.Create_(FRequest.Url).Serialize = FRequest.Origin)));
 end;
 
 { Has the other side said that this origin may see the answer? With cookies an asterisk is not enough. }
-function TJourney.IsAllowed(const Answer: TFetched): Boolean;
+function TFetchJob.IsAllowed(const Answer: TFetched): Boolean;
 var
   Value: RawByteString;
 begin
   if not FindHeader(Answer.Headers, 'Access-Control-Allow-Origin', Value) then
     Exit(False);
-  if (Value = '*') and (Request.Credentials <> TFetchCredentials.kInclude) then
+  if (Value = '*') and (FRequest.Credentials <> TFetchCredentials.kInclude) then
     Exit(True);
-  if Value <> Request.Origin then
+  if Value <> FRequest.Origin then
     Exit(False);
-  Result := (Request.Credentials <> TFetchCredentials.kInclude) or
+  Result := (FRequest.Credentials <> TFetchCredentials.kInclude) or
     (Answer.Header('Access-Control-Allow-Credentials') = 'true');
 end;
 
-{ Asks first whether it may ask at all, if the request is one that a plain page could not have made. True if there is no
-  need to ask, or if the answer is yes. }
-function TJourney.Preflight: Boolean;
+function TFetchJob.WantedHeaders: TStringArray;
+var
+  H: THeader;
+  J: SizeInt;
+begin
+  Result := nil;
+  for H in FRequest.Headers do
+    if not IsSafelistedHeader(H.Name, H.Value) then
+    begin
+      J := 0;
+      while (J < Length(Result)) and (Result[J] < LowerCase(H.Name)) do
+        Inc(J);
+      if (J = Length(Result)) or (Result[J] <> LowerCase(H.Name)) then
+        Insert(LowerCase(H.Name), Result, J);
+    end;
+end;
+
+{ The question goes to the same address with the method OPTIONS, if the request is one that a plain page could not have
+  made. }
+function TFetchJob.BeginPreflight: Boolean;
 var
   Asks: TFetchRequest;
-  Answer: TFetched;
-  H: THeader;
-  Names, Allowed: RawByteString;
-  Wanted: array of RawByteString;
-  I, J: LongInt;
+  Names, Name: RawByteString;
+begin
+  { Nothing special about it. }
+  if (WantedHeaders = nil) and ((FRequest.Method = 'GET') or (FRequest.Method = 'HEAD') or
+    (FRequest.Method = 'POST')) then
+    Exit(False);
+  Asks := TFetchRequest.Get(FRequest.Url);
+  Asks.Method := 'OPTIONS';
+  AddHeader(Asks.Headers, 'Accept', '*/*');
+  AddHeader(Asks.Headers, 'Access-Control-Request-Method', FRequest.Method);
+  Names := '';
+  for Name in WantedHeaders do
+  begin
+    if Names <> '' then
+      Names := Names + ',';
+    Names := Names + Name;
+  end;
+  if Names <> '' then
+    AddHeader(Asks.Headers, 'Access-Control-Request-Headers', Names);
+  AddHeader(Asks.Headers, 'Origin', FRequest.Origin);
+  Ask(Asks);
+  Result := True;
+end;
+
+{ The answer has to allow the method and each of the headers. }
+function TFetchJob.PreflightSaysYes(const Answer: TFetched): Boolean;
+var
+  Allowed, Name: RawByteString;
 
   { Is Name in a list with commas? An asterisk stands for all, but not if cookies go along. }
   function IsIn(const List, Name: RawByteString): Boolean;
@@ -489,215 +685,431 @@ var
       I := Pos(',', Rest);
       Part := Trim(Copy(Rest, 1, I - 1));
       Delete(Rest, 1, I);
-      if SameText(Part, Name) or ((Part = '*') and (Request.Credentials <> TFetchCredentials.kInclude)) then
+      if SameText(Part, Name) or ((Part = '*') and (FRequest.Credentials <> TFetchCredentials.kInclude)) then
         Exit(True);
     until Rest = '';
   end;
 
 begin
-  Wanted := nil;
-  { The headers that need permission, sorted and each once. }
-  for H in Request.Headers do
-    if not IsSafelistedHeader(H.Name, H.Value) then
-    begin
-      J := 0;
-      while (J < Length(Wanted)) and (Wanted[J] < LowerCase(H.Name)) do
-        Inc(J);
-      if (J = Length(Wanted)) or (Wanted[J] <> LowerCase(H.Name)) then
-        Insert(LowerCase(H.Name), Wanted, J);
-    end;
-  { Nothing special about it. }
-  if (Wanted = nil) and ((Request.Method = 'GET') or (Request.Method = 'HEAD') or (Request.Method = 'POST')) then
-    Exit(True);
-  { The question goes to the same address with the method OPTIONS. }
-  Asks := TFetchRequest.Get(Request.Url);
-  Asks.Method := 'OPTIONS';
-  AddHeader(Asks.Headers, 'Accept', '*/*');
-  AddHeader(Asks.Headers, 'Access-Control-Request-Method', Request.Method);
-  Names := '';
-  for I := 0 to High(Wanted) do
-  begin
-    if I > 0 then
-      Names := Names + ',';
-    Names := Names + Wanted[I];
-  end;
-  if Names <> '' then
-    AddHeader(Asks.Headers, 'Access-Control-Request-Headers', Names);
-  AddHeader(Asks.Headers, 'Origin', Request.Origin);
-  if not Assigned(OnFetch) or not OnFetch(Asks, Answer) or not Answer.IsOk or not IsAllowed(Answer) then
+  if not Answer.IsOk or not IsAllowed(Answer) then
     Exit(False);
-  { The answer has to allow the method and each of the headers. }
   FindHeader(Answer.Headers, 'Access-Control-Allow-Methods', Allowed);
-  if (Request.Method <> 'GET') and (Request.Method <> 'HEAD') and (Request.Method <> 'POST') and
-    not IsIn(Allowed, Request.Method) then
+  if (FRequest.Method <> 'GET') and (FRequest.Method <> 'HEAD') and (FRequest.Method <> 'POST') and
+    not IsIn(Allowed, FRequest.Method) then
     Exit(False);
   FindHeader(Answer.Headers, 'Access-Control-Allow-Headers', Allowed);
-  for I := 0 to High(Wanted) do
-    if not IsIn(Allowed, Wanted[I]) then
+  for Name in WantedHeaders do
+    if not IsIn(Allowed, Name) then
       Exit(False);
   Result := True;
 end;
 
-{ Sends the request once, with all headers that the browser adds, and keeps the cookies of the answer. }
-function TJourney.Step(out Answer: TFetched): Boolean;
+{ Over the network, or of whoever plays its part in a test. }
+procedure TFetchJob.Ask(const Request: TFetchRequest);
+begin
+  FreeAndNil(FStep);
+  if Assigned(OnStartFetch) then
+    FStep := OnStartFetch(Request)
+  else
+  begin
+    FStep := TReadyStep.Create;
+    FStep.IsThere := Assigned(OnFetch) and OnFetch(Request, FStep.Answer);
+  end;
+end;
+
+{ Sends the request once, with all headers that the browser adds. }
+procedure TFetchJob.Send;
 var
   Sent: TFetchRequest;
   Value: RawByteString;
-  H: THeader;
 begin
-  Sent := Request;
-  Sent.Headers := Copy(Request.Headers);
-  if not FindHeader(Sent.Headers, 'Accept', Value) then
-    AddHeader(Sent.Headers, 'Accept', '*/*');
-  Value := ReferrerFor(Request.Url, Request.Referrer, Request.ReferrerPolicy);
+  Sent := FRequest;
+  Sent.Headers := Copy(FRequest.Headers);
+  AddFetchMetadata(Sent);
+  Value := ReferrerFor(FRequest.Url, FRequest.Referrer, FRequest.ReferrerPolicy);
   if Value <> '' then
     AddHeader(Sent.Headers, 'Referer', Value);
   { Who asks is said to other origins, and whenever something may be changed by the request. }
-  if (Request.Origin <> '') and (IsCross and (Request.Mode = TFetchMode.kCors) or ((Request.Method <> 'GET') and
-    (Request.Method <> 'HEAD'))) then
-    AddHeader(Sent.Headers, 'Origin', Request.Origin);
+  if (FRequest.Origin <> '') and (FIsCross and (FRequest.Mode = TFetchMode.kCors) or ((FRequest.Method <> 'GET') and
+    (FRequest.Method <> 'HEAD'))) then
+    AddHeader(Sent.Headers, 'Origin', FRequest.Origin);
   if SendsCookies then
   begin
-    Value := CookiesFor(Request.Url, Request.Method, Request.Asker);
+    Value := CookiesFor(FRequest.Url, FRequest.Method, FRequest.Asker);
     if Value <> '' then
       AddHeader(Sent.Headers, 'Cookie', Value);
   end;
-  Result := Assigned(OnFetch) and OnFetch(Sent, Answer);
-  if Result and SendsCookies then
-    for H in Answer.Headers do
-      if SameText(H.Name, 'Set-Cookie') then
-        TakeCookie(Request.Url, H.Value, Answer.Header('Date'), Request.Asker);
+  Ask(Sent);
+  FState := TState.kAnswer;
 end;
 
-{ Follows redirects and looks at each step whether whoever asks may do and see that. }
-function Fetch(const Request: TFetchRequest; out Answer: TFetched): Boolean;
+{ A page may not be told why there is no answer: it gets one without anything in it. }
+procedure TFetchJob.Finish(HasAnswer: Boolean);
+begin
+  IsThere := HasAnswer;
+  FState := TState.kDone;
+  FreeAndNil(FStep);
+  Answer.Delay := FDelay;
+  if HasAnswer then
+    Exit;
+  Answer.Status := 0;
+  Answer.StatusText := '';
+  Answer.Headers := nil;
+  Answer.Body := '';
+end;
+
+{ Looks whether whoever asks may do that. }
+procedure TFetchJob.NextStep;
+begin
+  if (FRequest.Mode <> TFetchMode.kAny) and (TOrigin.Create_(FRequest.Url).Serialize <> FRequest.Origin) then
+    FIsCross := True;
+  NoteSite;
+  { Once it has been elsewhere, it counts as such to the end, even if it comes back. }
+  if FIsCross then
+  begin
+    if (FRequest.Mode = TFetchMode.kSameOrigin) or not FRequest.Url.SchemeIsHTTPOrHTTPS or
+      (FRequest.Mode = TFetchMode.kNoCors) and (FRequest.Redirect <> TFetchRedirect.kFollow) then
+    begin
+      Finish(False);
+      Exit;
+    end;
+    if (FRequest.Mode = TFetchMode.kCors) and BeginPreflight then
+    begin
+      FState := TState.kPreflight;
+      Exit;
+    end;
+  end;
+  Send;
+end;
+
+{ Keeps the cookies, and looks whether whoever asks may see the answer, and whether it leads somewhere else. }
+procedure TFetchJob.TakeAnswer;
 const
   kMaxRedirects = 20;
 var
-  J: TJourney;
-  I, K: LongInt;
+  H: THeader;
   Place: RawByteString;
   Next: TGURL;
-  Delay: Double;
-
-  { A page may not be told why: an answer without anything in it. }
-  function Fail: Boolean;
-  begin
-    Answer.Status := 0;
-    Answer.StatusText := '';
-    Answer.Headers := nil;
-    Answer.Body := '';
-    Answer.Delay := Delay;
-    Result := False;
-  end;
-
+  K: SizeInt;
 begin
-  Answer.Status := 0;
-  Answer.StatusText := '';
-  Answer.Url := Request.Url;
-  Answer.Headers := nil;
-  Answer.Body := '';
+  if not FStep.IsThere then
+  begin
+    Finish(False);
+    Exit;
+  end;
+  Answer := FStep.Answer;
+  if SendsCookies then
+    for H in Answer.Headers do
+      if SameText(H.Name, 'Set-Cookie') then
+        TakeCookie(FRequest.Url, H.Value, Answer.Header('Date'), FRequest.Asker);
+  FDelay := FDelay + Answer.Delay;
+  { The time that a real network would have taken, which is only counted here. }
+  SumOfDelays := SumOfDelays + Answer.Delay;
+  Answer.Url := FRequest.Url;
+  Answer.IsRedirected := FRedirects > 0;
+  Answer.HasCredentials := FRequest.Credentials = TFetchCredentials.kInclude;
   Answer.Kind := TAnswerKind.kBasic;
-  Answer.IsRedirected := False;
-  Answer.HasCredentials := False;
-  Answer.Delay := 0;
-  Delay := 0;
-  if not Request.Url.IsValid then
-    Exit(False);
-  { These two need no server. }
-  if Request.Url.SchemeIs('data') then
-  begin
-    Result := FetchData(Request.Url, Answer);
-    Answer.Url := Request.Url;
-    Exit;
-  end;
-  if Request.Url.SchemeIs('blob') then
-  begin
-    Result := Assigned(OnFetchBlob) and OnFetchBlob(Request.Url, Answer);
-    Answer.Url := Request.Url;
-    Exit;
-  end;
-  { From here on J.Request changes with each step, while Request stays what was asked for. }
-  J.Request := Request;
-  J.IsCross := False;
-  for I := 0 to kMaxRedirects do
-  begin
-    if (Request.Mode <> TFetchMode.kAny) and (TOrigin.Create_(J.Request.Url).Serialize <> J.Request.Origin) then
-      J.IsCross := True;
-    { Once it has been elsewhere, it counts as such to the end, even if it comes back. }
-    if J.IsCross then
+  if FIsCross then
+    { What was not allowed is hidden, or the whole of it is an error. }
+    if FRequest.Mode = TFetchMode.kNoCors then
+      Answer.Kind := TAnswerKind.kOpaque
+    else if FRequest.Mode = TFetchMode.kCors then
     begin
-      if (Request.Mode = TFetchMode.kSameOrigin) or not J.Request.Url.SchemeIsHTTPOrHTTPS then
-        Exit(Fail);
-      if (Request.Mode = TFetchMode.kNoCors) and (Request.Redirect <> TFetchRedirect.kFollow) then
-        Exit(Fail);
-      if (Request.Mode = TFetchMode.kCors) and not J.Preflight then
-        Exit(Fail);
-    end;
-    if not J.Step(Answer) then
-      Exit(Fail);
-    Delay := Delay + Answer.Delay;
-    { The time that a real network would have taken, which is only counted here. }
-    SumOfDelays := SumOfDelays + Answer.Delay;
-    Answer.Url := J.Request.Url;
-    Answer.IsRedirected := I > 0;
-    Answer.HasCredentials := Request.Credentials = TFetchCredentials.kInclude;
-    Answer.Kind := TAnswerKind.kBasic;
-    if J.IsCross then
-      { What was not allowed is hidden, or the whole of it is an error. }
-      if Request.Mode = TFetchMode.kNoCors then
-        Answer.Kind := TAnswerKind.kOpaque
-      else if Request.Mode = TFetchMode.kCors then
+      Answer.Kind := TAnswerKind.kCors;
+      if not IsAllowed(Answer) then
       begin
-        Answer.Kind := TAnswerKind.kCors;
-        if not J.IsAllowed(Answer) then
-          Exit(Fail);
+        Finish(False);
+        Exit;
       end;
-    Answer.Delay := Delay;
-    { Does it lead somewhere else? }
-    Place := Answer.Header('Location');
-    case Answer.Status of
-      301..303, 307, 308: ;
-    else
-      Exit(True);
     end;
-    if Request.Redirect = TFetchRedirect.kError then
-      Exit(Fail);
-    if Request.Redirect = TFetchRedirect.kManual then
-    begin
-      Answer.Kind := TAnswerKind.kOpaqueRedirect;
-      Exit(True);
-    end;
-    if Place = '' then
-      Exit(True);
-    Next := J.Request.Url.Resolve(SV(UTF8Decode(Place)));
-    if not Next.IsValid or not Next.SchemeIsHTTPOrHTTPS then
-      Exit(Fail);
-    { The part behind the # goes along, unless the new address has its own. }
-    if J.Request.Url.HasRef and not Next.HasRef then
-      Next := Next.Resolve(SV('#' + UTF8Decode(J.Request.Url.Ref)));
-    { a second change of the other side: then nobody knows who asks }
-    if J.IsCross and (Request.Mode = TFetchMode.kCors) and
-      (TOrigin.Create_(Next).Serialize <> TOrigin.Create_(J.Request.Url).Serialize) then
-      J.Request.Origin := 'null';
-    { A form that was sent is not sent again to the next address, but that is simply asked for. }
-    if (Answer.Status = 303) and (J.Request.Method <> 'GET') and (J.Request.Method <> 'HEAD') or
-      ((Answer.Status = 301) or (Answer.Status = 302)) and (J.Request.Method = 'POST') then
-    begin
-      J.Request.Method := 'GET';
-      J.Request.Body := '';
-      J.Request.HasBody := False;
-      for K := High(J.Request.Headers) downto 0 do
-        if SameText(Copy(J.Request.Headers[K].Name, 1, 8), 'Content-') then
-          Delete(J.Request.Headers, K, 1);
-    end;
-    { The policy may change on the way. }
-    if FindHeader(Answer.Headers, 'Referrer-Policy', Place) then
-      J.Request.ReferrerPolicy := LowerCase(Place);
-    J.Request.Url := Next;
+  { Does it lead somewhere else? }
+  Place := Answer.Header('Location');
+  case Answer.Status of
+    301..303, 307, 308: ;
+  else
+    Finish(True);
+    Exit;
   end;
-  { Too many redirects: they go round in a circle. }
-  Result := Fail;
+  if FRequest.Redirect = TFetchRedirect.kError then
+  begin
+    Finish(False);
+    Exit;
+  end;
+  if FRequest.Redirect = TFetchRedirect.kManual then
+  begin
+    Answer.Kind := TAnswerKind.kOpaqueRedirect;
+    Finish(True);
+    Exit;
+  end;
+  if Place = '' then
+  begin
+    Finish(True);
+    Exit;
+  end;
+  Next := FRequest.Url.Resolve(SV(UTF8Decode(Place)));
+  { Too many of them go round in a circle. }
+  if not Next.IsValid or not Next.SchemeIsHTTPOrHTTPS or (FRedirects = kMaxRedirects) then
+  begin
+    Finish(False);
+    Exit;
+  end;
+  Inc(FRedirects);
+  { The part behind the # goes along, unless the new address has its own. }
+  if FRequest.Url.HasRef and not Next.HasRef then
+    Next := Next.Resolve(SV('#' + UTF8Decode(FRequest.Url.Ref)));
+  { a second change of the other side: then nobody knows who asks }
+  if FIsCross and (FRequest.Mode = TFetchMode.kCors) and
+    (TOrigin.Create_(Next).Serialize <> TOrigin.Create_(FRequest.Url).Serialize) then
+    FRequest.Origin := 'null';
+  { A form that was sent is not sent again to the next address, but that is simply asked for. }
+  if (Answer.Status = 303) and (FRequest.Method <> 'GET') and (FRequest.Method <> 'HEAD') or
+    ((Answer.Status = 301) or (Answer.Status = 302)) and (FRequest.Method = 'POST') then
+  begin
+    FRequest.Method := 'GET';
+    FRequest.Body := '';
+    FRequest.HasBody := False;
+    { these are of what was asked for as well }
+    FRequest.Headers := Copy(FRequest.Headers);
+    for K := High(FRequest.Headers) downto 0 do
+      if SameText(Copy(FRequest.Headers[K].Name, 1, 8), 'Content-') then
+        Delete(FRequest.Headers, K, 1);
+  end;
+  { The policy may change on the way. }
+  if FindHeader(Answer.Headers, 'Referrer-Policy', Place) then
+    FRequest.ReferrerPolicy := LowerCase(Place);
+  FRequest.Url := Next;
+  FState := TState.kNextStep;
+end;
+
+function TFetchJob.Advance: Boolean;
+begin
+  repeat
+    case FState of
+      TState.kBegin:
+        { These two need no server. }
+        if not FRequest.Url.IsValid then
+          Finish(False)
+        else if FRequest.Url.SchemeIs('data') then
+        begin
+          IsThere := FetchData(FRequest.Url, Answer);
+          Answer.Url := FRequest.Url;
+          Finish(IsThere);
+        end
+        else if FRequest.Url.SchemeIs('blob') then
+        begin
+          IsThere := Assigned(OnFetchBlob) and OnFetchBlob(FRequest.Url, Answer);
+          Answer.Url := FRequest.Url;
+          FState := TState.kDone;
+        end
+        else
+          FState := TState.kNextStep;
+      TState.kNextStep:
+        NextStep;
+      TState.kPreflight:
+        begin
+          if not FStep.IsDone then
+            Exit(False);
+          if FStep.IsThere and PreflightSaysYes(FStep.Answer) then
+            Send
+          else
+            Finish(False);
+        end;
+      TState.kAnswer:
+        begin
+          if not FStep.IsDone then
+            Exit(False);
+          TakeAnswer;
+        end;
+    end;
+  until FState = TState.kDone;
+  Result := True;
+end;
+
+{ --- those that nobody waits for --- }
+
+type
+  { They go on while other things happen. }
+  TRunningFetches = class(TGarbageCollected)
+  public
+    Items: array of record
+      Job: TFetchJob;
+      { runs when the answer is there; nil if nobody has asked for it yet }
+      Task: TTask;
+      IsDone: Boolean;
+      Since: Int64;
+    end;
+    procedure Trace(Visitor: TVisitor); override;
+    procedure Remove(Index: SizeInt);
+    { -1 if there is none }
+    function Find(const Request: TFetchRequest): SizeInt;
+  end;
+
+const
+  { so long an answer is kept that was asked for in advance, in microseconds }
+  kUnusedPreloadTimeout = 60 * 1000000;
+
+var
+  Running: TPersistent<TRunningFetches>;
+
+procedure TRunningFetches.Trace(Visitor: TVisitor);
+var
+  I: SizeInt;
+begin
+  inherited Trace(Visitor);
+  for I := 0 to High(Items) do
+    Visitor.Trace(Items[I].Task);
+end;
+
+procedure TRunningFetches.Remove(Index: SizeInt);
+begin
+  Items[Index].Job.Free;
+  Delete(Items, Index, 1);
+end;
+
+{ Would the two get the same answer? }
+function IsSameRequest(const A, B: TFetchRequest): Boolean;
+var
+  I: SizeInt;
+begin
+  Result := (A.Method = B.Method) and (A.Destination = B.Destination) and (A.Cache = B.Cache) and (A.Url.Spec = B.Url.Spec) and (A.Mode = B.Mode) and
+    (A.Credentials = B.Credentials) and (A.Redirect = B.Redirect) and (A.Origin = B.Origin) and
+    (A.ReferrerPolicy = B.ReferrerPolicy) and (A.Referrer.Spec = B.Referrer.Spec) and (A.Body = B.Body) and
+    (Length(A.Headers) = Length(B.Headers));
+  if Result then
+    for I := 0 to High(A.Headers) do
+      if (A.Headers[I].Name <> B.Headers[I].Name) or (A.Headers[I].Value <> B.Headers[I].Value) then
+        Exit(False);
+end;
+
+function TRunningFetches.Find(const Request: TFetchRequest): SizeInt;
+begin
+  for Result := 0 to High(Items) do
+    if IsSameRequest(Items[Result].Job.FAsked, Request) then
+      Exit;
+  Result := -1;
+end;
+
+procedure AdvanceFetches;
+var
+  I: SizeInt;
+  R: TRunningFetches;
+begin
+  R := Running.Obj;
+  if R = nil then
+    Exit;
+  I := 0;
+  while I < Length(R.Items) do
+  begin
+    { nobody wants it any more }
+    if (R.Items[I].Task <> nil) and R.Items[I].Task.IsCanceled or
+      R.Items[I].IsDone and (PlatformMicros - R.Items[I].Since > kUnusedPreloadTimeout) then
+    begin
+      R.Remove(I);
+      Continue;
+    end;
+    if not R.Items[I].IsDone and R.Items[I].Job.Advance then
+    begin
+      R.Items[I].IsDone := True;
+      R.Items[I].Since := PlatformMicros;
+      if R.Items[I].Task <> nil then
+        PostTask(R.Items[I].Task, R.Items[I].Job.Answer.Delay);
+      { it is told only once, and may be canceled later without harm }
+      R.Items[I].Task := nil;
+    end;
+    Inc(I);
+  end;
+end;
+
+function HasRunningFetches: Boolean;
+var
+  I: SizeInt;
+begin
+  Result := False;
+  if Running.Obj <> nil then
+    for I := 0 to High(Running.Obj.Items) do
+      if not Running.Obj.Items[I].IsDone then
+        Exit(True);
+end;
+
+procedure StartFetch(const Request: TFetchRequest);
+var
+  I: SizeInt;
+begin
+  { in a test everything is there at once }
+  if not Assigned(OnStartFetch) or not Request.Url.SchemeIsHTTPOrHTTPS then
+    Exit;
+  if Running.Obj = nil then
+    Running.Obj := TRunningFetches.Create;
+  if Running.Obj.Find(Request) >= 0 then
+    Exit;
+  I := Length(Running.Obj.Items);
+  SetLength(Running.Obj.Items, I + 1);
+  Running.Obj.Items[I].Job := TFetchJob.Create(Request);
+  { the first question goes out now }
+  if Running.Obj.Items[I].Job.Advance then
+  begin
+    Running.Obj.Items[I].IsDone := True;
+    Running.Obj.Items[I].Since := PlatformMicros;
+  end;
+end;
+
+function FetchLater(const Request: TFetchRequest; Task: TTask): Boolean;
+var
+  I: SizeInt;
+begin
+  StartFetch(Request);
+  if Running.Obj = nil then
+    Exit(False);
+  I := Running.Obj.Find(Request);
+  if (I < 0) or Running.Obj.Items[I].IsDone then
+    Exit(False);
+  if Running.Obj.Items[I].Task <> nil then
+  begin
+    { somebody else waits for the same: so it is asked for twice, but then the second comes from the cache }
+    I := Length(Running.Obj.Items);
+    SetLength(Running.Obj.Items, I + 1);
+    Running.Obj.Items[I].Job := TFetchJob.Create(Request);
+  end;
+  Running.Obj.Items[I].Task := Task;
+  Result := True;
+end;
+
+procedure DropFetches;
+begin
+  if Running.Obj <> nil then
+    while Running.Obj.Items <> nil do
+      Running.Obj.Remove(High(Running.Obj.Items));
+end;
+
+{ --- for those that wait --- }
+
+function Fetch(const Request: TFetchRequest; out Answer: TFetched): Boolean;
+var
+  Job: TFetchJob;
+  I: SizeInt;
+begin
+  Job := nil;
+  if Running.Obj <> nil then
+  begin
+    I := Running.Obj.Find(Request);
+    { one whose task has not run yet is left to that }
+    if (I >= 0) and (Running.Obj.Items[I].Task = nil) then
+    begin
+      Job := Running.Obj.Items[I].Job;
+      Delete(Running.Obj.Items, I, 1);
+    end;
+  end;
+  if Job = nil then
+    Job := TFetchJob.Create(Request);
+  while not Job.Advance do
+  begin
+    { the others go on meanwhile }
+    WaitForNetwork(-1);
+    AdvanceFetches;
+  end;
+  Answer := Job.Answer;
+  Result := Job.IsThere;
+  Job.Free;
 end;
 
 function Fetch(const Url: TGURL; out Answer: TFetched): Boolean;
