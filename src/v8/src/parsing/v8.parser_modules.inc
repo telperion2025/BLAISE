@@ -5,6 +5,7 @@ begin
   Result := FScope.AsModuleScope.Module;
 end;
 
+{ like a list of statements, but with import and export }
 procedure TParser.ParseModuleItemList(var Body: TStatementList);
 var
   Statement: TStatement;
@@ -19,6 +20,7 @@ begin
   end;
 end;
 
+{ one statement of a module }
 function TParser.ParseModuleItem: TStatement;
 begin
   if Peek = TToken.kExport then
@@ -32,6 +34,7 @@ begin
   Result := ParseStatementListItem;
 end;
 
+{ the string that says which module it is }
 function TParser.ParseModuleSpecifier: TAstRawString;
 begin
   Expect(TToken.kString);
@@ -40,6 +43,7 @@ end;
 
 { --- import --- }
 
+{ what comes behind with, such as the type of the module }
 function TParser.ParseImportAttributes: TImportAttributes;
 var
   Key: TAstRawString;
@@ -59,6 +63,7 @@ begin
     Expect(TToken.kColon);
     Expect(TToken.kString);
     Location.Stop := EndPosition;
+    { no key may be there twice }
     if not Result.Add(Key, GetSymbol, Location) then
     begin
       ReportMessageAt(Location, TMessageTemplate.kImportAttributesDuplicateKey, Key.Text);
@@ -75,6 +80,7 @@ begin
   Expect(TToken.kRightBrace);
 end;
 
+{ a list of names in braces }
 function TParser.ParseNamedImports(out List: TZoneList<TNamedImport>): Boolean;
 var
   Import: TNamedImport;
@@ -84,10 +90,12 @@ begin
   while Peek <> TToken.kRightBrace do
   begin
     Import.ImportName := ParseExportSpecifierName;
+    { without as both names are the same }
     Import.LocalName := Import.ImportName;
     Import.Location := FScanner.Current.Location;
     if CheckContextualKeyword(FStrings[TAstString.kAsString]) then
       Import.LocalName := ParsePropertyName;
+    { the local name has to be allowed as one of a variable }
     if not IsValidIdentifier(FScanner.Current.Token, TLanguageMode.kStrict, False, FInfo.IsModule) then
     begin
       ReportMessage(TMessageTemplate.kUnexpectedReserved);
@@ -98,6 +106,7 @@ begin
       ReportMessage(TMessageTemplate.kStrictEvalArguments);
       Exit(False);
     end;
+    { it is a variable that cannot be changed from here }
     DeclareUnboundVariable(Import.LocalName, TVariableMode.kConst, TInitializationFlag.kNeedsInitialization,
       Position);
     List.Add(Import);
@@ -109,6 +118,7 @@ begin
   Result := True;
 end;
 
+{ import in all its forms }
 procedure TParser.ParseImportDeclaration;
 var
   Start, I: LongInt;
@@ -120,6 +130,7 @@ var
 begin
   Start := PeekPosition;
   Expect(TToken.kImport);
+  { import "x" only runs the module }
   if Peek = TToken.kString then
   begin
     SpecifierLocation := FScanner.Following.Location;
@@ -133,6 +144,7 @@ begin
   DefaultName := nil;
   NamespaceName := nil;
   HasNames := False;
+  { import a from "x" }
   if not (Peek in [TToken.kMul, TToken.kLeftBrace]) then
   begin
     DefaultName := ParseNonRestrictedIdentifier;
@@ -141,6 +153,7 @@ begin
   end;
   if (DefaultName = nil) or Check(TToken.kComma) then
     case Peek of
+      { import * as a from "x" }
       TToken.kMul:
         begin
           Consume(TToken.kMul);
@@ -150,6 +163,7 @@ begin
           DeclareUnboundVariable(NamespaceName, TVariableMode.kConst, TInitializationFlag.kCreatedInitialized,
             Start);
         end;
+      { a list of names }
       TToken.kLeftBrace:
         HasNames := ParseNamedImports(Names);
     else
@@ -162,6 +176,7 @@ begin
   Attributes := ParseImportAttributes;
   ExpectSemicolon;
 
+  { now that the module is known, all names are noted }
   if NamespaceName <> nil then
     Module.AddStarImport(NamespaceName, Specifier, TModuleImportPhase.kEvaluation, Attributes, NamespaceLocation,
       SpecifierLocation);
@@ -170,6 +185,7 @@ begin
       Attributes, DefaultLocation, SpecifierLocation);
   if not HasNames then
     Exit;
+  { an empty list only runs the module }
   if Names.Count = 0 then
     Module.AddEmptyImport(Specifier, Attributes, SpecifierLocation);
   for I := 0 to Names.Count - 1 do
@@ -179,6 +195,7 @@ end;
 
 { --- export --- }
 
+{ names must be valid text: no half of a character }
 function HasUnpairedSurrogate(const Text: UnicodeString): Boolean;
 var
   I: LongInt;
@@ -187,12 +204,14 @@ begin
   while I <= Length(Text) do
   begin
     case Ord(Text[I]) of
+      { the first half needs a second }
       $D800..$DBFF:
         begin
           if (I = Length(Text)) or (Ord(Text[I + 1]) and $FC00 <> $DC00) then
             Exit(True);
           Inc(I);
         end;
+      { a second half alone }
       $DC00..$DFFF:
         Exit(True);
     end;
@@ -201,6 +220,7 @@ begin
   Result := False;
 end;
 
+{ a name or a string }
 function TParser.ParseExportSpecifierName: TAstRawString;
 var
   Token: TToken;
@@ -220,6 +240,7 @@ begin
   Result := FStrings[TAstString.kEmptyString];
 end;
 
+{ a list of names in braces }
 procedure TParser.ParseExportClause(out List: TZoneList<TExportClauseData>; out ReservedLocation,
   StringLocation: TScriptLocation);
 var
@@ -236,6 +257,8 @@ begin
     Token := Peek;
     Data.LocalName := ParseExportSpecifierName;
     Data.Location := FScanner.Current.Location;
+    { the first one is remembered, as only what comes later decides if it is an
+      error }
     if not StringLocation.IsValid and (Token = TToken.kString) then
       StringLocation := Data.Location
     else if not ReservedLocation.IsValid and
@@ -259,6 +282,7 @@ begin
   Expect(TToken.kRightBrace);
 end;
 
+{ names in braces, with or without from }
 function TParser.ParseExportList: TStatement;
 var
   List: TZoneList<TExportClauseData>;
@@ -269,6 +293,7 @@ var
 begin
   Result := FNodes.EmptyStatement;
   ParseExportClause(List, ReservedLocation, StringLocation);
+  { with from, nothing of it is seen in this module }
   if CheckContextualKeyword(FStrings[TAstString.kFromString]) then
   begin
     SpecifierLocation := FScanner.Following.Location;
@@ -282,6 +307,7 @@ begin
         SpecifierLocation);
     Exit;
   end;
+  { without from, these must be variables of this module }
   if ReservedLocation.IsValid then
   begin
     ReportMessageAt(ReservedLocation, TMessageTemplate.kUnexpectedReserved);
@@ -311,6 +337,7 @@ begin
   Location := FScanner.Current.Location;
   ExportName := nil;
   LocalName := nil;
+  { without a name, all names of the other module go out }
   if CheckContextualKeyword(FStrings[TAstString.kAsString]) then
   begin
     ExportName := ParseExportSpecifierName;
@@ -335,11 +362,13 @@ begin
   Module.AddExport(LocalName, ExportName, Location);
 end;
 
+{ export default }
 function TParser.ParseExportDefault: TStatement;
 var
   DefaultLocation: TScriptLocation;
   Names: TAstStringList;
 
+  { a value. It gets a variable with a name that no script can use }
   function ParseValue: TStatement;
   var
     Start: LongInt;
@@ -361,6 +390,7 @@ begin
   Expect(TToken.kDefault);
   DefaultLocation := FScanner.Current.Location;
   Names.Clear;
+  { functions and classes may have a name }
   if Peek = TToken.kFunction then
     Result := ParseHoistableDeclaration(@Names, True)
   else if Peek = TToken.kClass then
@@ -368,6 +398,7 @@ begin
     Consume(TToken.kClass);
     Result := ParseClassDeclaration(@Names, True);
   end
+  { async function, on one line }
   else if (Peek = TToken.kAsync) and (PeekAhead = TToken.kFunction) and
     not FScanner.HasLineTerminatorAfterNext then
   begin
@@ -380,6 +411,7 @@ begin
     Module.AddExport(Names[0], FStrings[TAstString.kDefaultString], DefaultLocation);
 end;
 
+{ export in all its forms }
 function TParser.ParseExportDeclaration: TStatement;
 var
   Location: TScriptLocation;
@@ -389,6 +421,7 @@ begin
   Expect(TToken.kExport);
   Location := FScanner.Following.Location;
   Names.Clear;
+  { what comes behind it is declared as usual, and its names are collected }
   case Peek of
     TToken.kDefault:
       Exit(ParseExportDefault);
@@ -408,6 +441,7 @@ begin
       end;
     TToken.kVar, TToken.kLet, TToken.kConst:
       Result := ParseVariableStatement(TVariableDeclarationContext.kStatementListItem, @Names);
+  { async function }
   else
     if not Check(TToken.kAsync) or (Peek <> TToken.kFunction) or FScanner.HasLineTerminatorBeforeNext then
     begin
@@ -423,6 +457,8 @@ end;
 
 { --- the whole script --- }
 
+{ the scopes around: the one of the script, and for functions and eval those
+  from before }
 procedure TParser.InitializeScopeChain;
 var
   Mode: TREPLMode;
@@ -435,9 +471,12 @@ begin
   FOriginalScope := FInfo.ScriptScope;
   if FInfo.OuterScopeInfo = nil then
     Exit;
+  { they are made again from what is known since the script around was
+    compiled }
   FOriginalScope := TScope.DeserializeScopeChain(FInfo.OuterScopeInfo, FInfo.ScriptScope, FStrings);
   FOriginalScope.GetReceiverScope.DeserializeReceiver(FStrings);
   Scope := FOriginalScope;
+  { what is around decides if some words are allowed }
   while Scope <> nil do
   begin
     if Scope.IsModuleScope then
@@ -448,6 +487,7 @@ begin
   end;
 end;
 
+{ a script, a module, the text of an eval or what is typed into the console }
 function TParser.DoParseProgram: TFunctionLiteral;
 var
   Outer: TScope;
@@ -456,8 +496,10 @@ var
   Body: TStatementList;
   Start: LongInt;
 begin
+  { the script itself is function 0 }
   FInfoId := kFunctionLiteralIdTopLevel;
   Outer := FOriginalScope;
+  { eval has a scope of its own }
   if FInfo.IsEval then
   begin
     Scope := TDeclarationScope.Create(Outer, TScopeType.EVAL_SCOPE);
@@ -474,6 +516,7 @@ begin
   Body.Clear;
   Start := FScanner.Current.Location.Start;
   if FInfo.IsModule then
+  { a module is an async function at heart: it can wait }
   begin
     PrepareGeneratorVariables;
     Body.Add(TExpressionStatement.Create(BuildInitialYield, kNoSourcePosition));
@@ -484,6 +527,7 @@ begin
     if not HasError and not Module.Validate(Scope.AsModuleScope.UseVariable, FErrors) then
       FScanner.SetParserError;
   end
+  { the body of a function whose parameters the program knows }
   else if FInfo.IsWrappedAsFunction then
     ParseWrapped(Body, Scope)
   else if FInfo.IsReplMode then
@@ -494,13 +538,16 @@ begin
     ParseStatementList(Body, TToken.kEos);
   end;
   Scope.EndPosition := PeekPosition;
+  { numbers such as 010 }
   if IsStrict then
     CheckStrictOctalLiteral(Start, EndPosition)
   else
     InsertSloppyBlockFunctionVarBindings(Scope);
   CheckConflictingVarDeclarations(Scope);
+  { what the names of an eval mean is found out again each time }
   if FInfo.IsEval then
     Scope.Variables.RemoveDynamic;
+  { for V8's own use }
   if FInfo.OnlySingleFunctionLiteral and ((Body.Count <> 1) or
     (Body[0].NodeType <> TNodeType.kExpressionStatement) or
     (TExpressionStatement(Body[0]).Expression.NodeType <> TNodeType.kFunctionLiteral)) then
@@ -514,6 +561,7 @@ begin
     Result := nil;
 end;
 
+{ the text becomes a function, and the script returns it }
 procedure TParser.ParseWrapped(var Body: TStatementList; OuterScope: TDeclarationScope);
 var
   State: TFunctionState;
@@ -539,6 +587,7 @@ begin
   ParseStatementList(Block.Statements, TToken.kEos);
   if HasError then
     Exit;
+  { the value of the last statement }
   if not RewriteBody(FInfo, Scope, Block.Statements, Value) then
   begin
     SetStackOverflow;
@@ -550,6 +599,7 @@ begin
   Body.Add(Block);
 end;
 
+{ an object with the value and without a prototype }
 function TParser.WrapReplResult(Value: TExpression): TExpression;
 var
   Properties: TZoneList<TObjectLiteralProperty>;
@@ -565,11 +615,13 @@ end;
 
 { --- one function of it --- }
 
+{ a function that was already looked at, but is only compiled now }
 function TParser.DoParseFunction(Start, Stop, Id: LongInt; Name: TAstRawString): TFunctionLiteral;
 var
   State: TFunctionState;
 begin
   FNames.PushEnclosingName(Name);
+  { all numbers must come out as they did the first time }
   FInfoId := Id - 1;
   EnterFunction(State, FOriginalScope.GetClosureScope);
   FScope := FOriginalScope;
@@ -584,11 +636,13 @@ begin
   FInfo.MaxInfoId := FInfoId;
   if HasError or (Result = nil) then
     Exit(nil);
+  { what the class around has found out about its constructor }
   Result.RequiresInstanceMembersInitializer := FInfo.RequiresInstanceMembersInitializer;
   Result.Scope.ClassScopeHasPrivateBrand := FInfo.ClassScopeHasPrivateBrand;
   Result.HasStaticPrivateMethodsOrAccessors := FInfo.HasStaticPrivateMethodsOrAccessors;
 end;
 
+{ it has to be told from all else by its kind, as no word begins it }
 function TParser.ParseSingleArrowFunction(Start, Stop, Id: LongInt): TFunctionLiteral;
 var
   Scope: TDeclarationScope;
@@ -596,6 +650,7 @@ var
   Parameters, Saved: TFormalParameters;
   Within: TExpressionScope;
 begin
+  { async }
   if IsAsyncFunction(FInfo.FunctionKind) and (not Check(TToken.kAsync) or
     not (PeekAnyIdentifier or (Peek = TToken.kLeftParen))) then
     Exit(nil);
@@ -607,11 +662,13 @@ begin
   SavedScope := FScope;
   Within.EnterParameters(Self);
   FScope := Scope;
+  { (a, b) => }
   if Check(TToken.kLeftParen) then
   begin
     ParseFormalParameterList(Parameters);
     Expect(TToken.kRightParen);
   end
+  { a => }
   else
   begin
     Saved := FParameters;
@@ -645,6 +702,7 @@ begin
   FObjectLiteralScope := nil;
   StartClassInfo(Info);
   Info.IsAnonymous := ClassName.IsEmpty;
+  { this is only about its members, so what it extends does not matter }
   Info.Extends := TLiteral.CreateOddball(TLiteralType.kNull, kNoSourcePosition);
   { the other one, if it came first }
   if FInfo.FunctionKind = TFunctionKind.kClassMembersInitializerFunctionPrecededByStatic then
@@ -652,14 +710,17 @@ begin
   else if FInfo.FunctionKind = TFunctionKind.kClassStaticInitializerFunctionPrecededByMember then
     EnsureInstanceMembersScope(Info, kNoSourcePosition, -1);
   FInfoId := Id - 1;
+  { the text begins behind the opening brace }
   ParseClassLiteralBody(Info, ClassName, kNoSourcePosition, TToken.kEos);
   Result := nil;
   if not HasError then
   begin
+    { one of the two functions is wanted }
     if IsClassStaticInitializerFunction(FInfo.FunctionKind) then
       Result := CreateStaticElementsInitializer(ClassName, Info)
     else
       Result := CreateInstanceMembersInitializer(ClassName, Info);
+    { names within the members were noted in the class }
     Result.Scope.TakeUnresolvedReferencesFromParent;
   end;
   FObjectLiteralScope := SavedObjectLiteralScope;
@@ -673,6 +734,7 @@ end;
 
 { --- the end --- }
 
+{ what is done once all is parsed }
 procedure TParser.PostProcess(Literal: TFunctionLiteral);
 var
   Scope: TDeclarationScope;
@@ -689,16 +751,19 @@ begin
       Scope.Locals[I].SetIsUsed;
       Scope.Locals[I].SetMaybeAssigned;
     end;
+  { what a script or eval gives is the value of its last statement }
   if (Scope.IsScriptScope or Scope.IsEvalScope) and not Scope.IsReplModeScope and
     not RewriteBody(FInfo, Scope, Literal.Body, Value) then
   begin
     SetStackOverflow;
     Exit;
   end;
+  { now each name finds its variable }
   if Scope.Analyze(FErrors) then
     FInfo.Literal := Literal;
 end;
 
+{ a script as a whole }
 procedure TParser.ParseProgram;
 var
   Literal: TFunctionLiteral;
@@ -710,10 +775,12 @@ begin
   Literal := DoParseProgram;
   FInfo.SourceUrl := FScanner.SourceUrl.Text;
   FInfo.SourceMappingUrl := FScanner.SourceMappingUrl.Text;
+  { without it there is an error }
   if Literal <> nil then
     PostProcess(Literal);
 end;
 
+{ one function, which was left for later }
 procedure TParser.ParseFunctionAlone(Start, Stop, Id: LongInt; const Name: UnicodeString);
 var
   RawName: TAstRawString;
@@ -729,6 +796,8 @@ begin
     Literal := ParseClassForMemberInitialization(Id, RawName)
   else
   begin
+    { it stands behind extends, where the private names of that class cannot be
+      seen }
     SkipsClass := FInfo.PrivateNameLookupSkipsOuterClass and FOriginalScope.IsClassScope;
     if SkipsClass then
       FOriginalScope.AsClassScope.IsParsingHeritage := True;

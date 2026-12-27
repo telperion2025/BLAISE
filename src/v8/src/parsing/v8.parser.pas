@@ -76,6 +76,7 @@ type
     kParameterDeclaration, kVarDeclaration, kLexicalDeclaration);
   TExpressionErrorKind = (kExpression, kPattern);
 
+  { a name in an expression that may become a parameter, and where its value ends }
   TTrackedVariable = record
     Proxy: TVariableProxy;
     InitializerPosition: LongInt;
@@ -118,6 +119,7 @@ type
     procedure EnterParameters(AParser: TParser);
     procedure EnterVariables(AParser: TParser; AMode: TVariableMode; ANames: PAstStringList);
 
+    { what can still come of it }
     function CanBeExpression: Boolean; inline;
     function CanBeDeclaration: Boolean; inline;
     function CanBeParameterDeclaration: Boolean; inline;
@@ -166,6 +168,7 @@ type
   { --- parts of the parser's state --- }
 
   TFormalParameter = class(TZoneObject)
+  { one of a function: name, pattern, default value }
   public
     Pattern, Initializer: TExpression;
     Position, InitializerEndPosition: LongInt;
@@ -173,11 +176,13 @@ type
     function Name: TAstRawString; inline;
   end;
 
+  { all of a function }
   TFormalParameters = class(TZoneObject)
   public
     Scope: TDeclarationScope;
     Params: TZoneList<TFormalParameter>;
     HasRest, IsSimple: Boolean;
+    { length counts up to the first one with a default value }
     FunctionLength, Arity: LongInt;
     DuplicateLocation: TScriptLocation;
     { not allowed if the function turns out to be strict }
@@ -211,11 +216,13 @@ type
     function Kind: TFunctionKind; inline;
   end;
 
+  { one of let a = 1, b = 2 }
   TDeclarationPair = record
     Pattern, Initializer: TExpression;
     ValuePosition: LongInt;
   end;
 
+  { let a = 1, b = 2 }
   TDeclarationParsingResult = record
     Mode: TVariableMode;
     DeclarationPosition: LongInt;
@@ -223,12 +230,14 @@ type
     FirstInitializerLocation, BindingsLocation: TScriptLocation;
   end;
 
+  { what is in the brackets of catch (e) }
   TCatchInfo = record
     Pattern: TExpression;
     Variable: TVariable;
     Scope: TScope;
   end;
 
+  { what is in the brackets of for (...) }
   TForInfo = record
     BoundNames: TAstStringList;
     Mode: TVisitMode;
@@ -236,23 +245,28 @@ type
     ParsingResult: TDeclarationParsingResult;
   end;
 
+  { what is found out about a class while its members are read }
   TClassInfo = record
     Extends: TExpression;
     PublicMembers, PrivateMembers, InstanceFields: TClassPropertyList;
+    { fields and blocks, in their order }
     StaticElements: TClassStaticElementList;
     ConstructorFunction: TFunctionLiteral;
     StaticElementsScope, InstanceMembersScope: TDeclarationScope;
     HomeObjectVariable, StaticHomeObjectVariable: TVariable;
     StaticElementsFunctionId, InstanceMembersFunctionId, ComputedFieldCount: LongInt;
+    { the brand is the mark that objects get for private methods }
     HasSeenConstructor, HasStaticComputedNames, HasStaticPrivateMethodsOrAccessors, RequiresBrand: Boolean;
     IsAnonymous: Boolean;
   end;
 
+  { what a property is only turns out after its name }
   TParsePropertyKind = (kAccessorGetter, kAccessorSetter, kValue, kShorthand, kAssign, kMethod, kClassField,
     kShorthandOrClassField, kSpread, kNotSet);
   TParseFunctionFlag = (kIsGenerator, kIsAsync);
   TParseFunctionFlags = set of TParseFunctionFlag;
 
+  { one member of a class or an object, while it is read }
   TParsePropertyInfo = record
     AccumulationScope: PAccumulationScope;
     { nil if it has to be computed }
@@ -265,6 +279,7 @@ type
     function ParseKindFromToken(Token: TToken): Boolean;
   end;
 
+  { what is known about the name of a function, so that it can be checked once the function is known to be strict }
   TFunctionNameValidity = (kFunctionNameIsStrictReserved, kSkipFunctionNameCheck, kFunctionNameValidityUnknown);
   TVariableDeclarationContext = (kStatementListItem, kStatement, kForStatement);
 

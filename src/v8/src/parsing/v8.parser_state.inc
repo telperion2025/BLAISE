@@ -2,6 +2,7 @@
 
 { --- TParseInfo --- }
 
+{ one zone for all that parsing makes, so that it can go at once }
 constructor TParseInfo.Create;
 begin
   inherited Create;
@@ -24,6 +25,7 @@ end;
 
 { --- the records --- }
 
+{ only if it is no pattern }
 function TFormalParameter.Name: TAstRawString;
 begin
   Result := TVariableProxy(Pattern).Name;
@@ -37,6 +39,7 @@ begin
   StrictError.Clear;
 end;
 
+{ what the function is made for, without the one that takes the rest }
 function TFormalParameters.Count: LongInt;
 begin
   Result := Arity;
@@ -44,6 +47,7 @@ begin
     Dec(Result);
 end;
 
+{ length stops counting at the first optional one }
 procedure TFormalParameters.UpdateArityAndFunctionLength(IsOptional, IsRest: Boolean);
 begin
   if not IsOptional and not IsRest and (FunctionLength = Arity) then
@@ -56,6 +60,7 @@ begin
   Result := DuplicateLocation.IsValid;
 end;
 
+{ what kind of function is being parsed }
 function TFunctionState.Kind: TFunctionKind;
 begin
   Result := Scope.FunctionKind;
@@ -74,6 +79,7 @@ begin
   IsRest := False;
 end;
 
+{ what comes behind the name of a property tells what kind it is }
 function TParsePropertyInfo.ParseKindFromToken(Token: TToken): Boolean;
 begin
   Result := True;
@@ -89,6 +95,7 @@ begin
   end;
 end;
 
+{ none is on the way }
 procedure TNextArrowFunctionInfo.Reset;
 begin
   Scope := nil;
@@ -99,6 +106,7 @@ end;
 
 { --- the parser --- }
 
+{ everything that is not asked for is as in a new script }
 constructor TParser.Create(const Source: UnicodeString; Info: TParseInfo);
 begin
   inherited Create;
@@ -114,6 +122,7 @@ begin
   FPositionAfterOpenParenthesis := -1;
   FAcceptIn := True;
   Info.AllowEvalCache := True;
+  { a module can wait everywhere }
   FHasModuleInScopeChain := Info.IsModule;
   FNextArrowFunction.Reset;
 end;
@@ -127,6 +136,7 @@ end;
 
 { --- tokens --- }
 
+{ the parser always sees one token ahead, and in some places two or three }
 function TParser.Peek: TToken;
 begin
   Result := FScanner.Following.Token;
@@ -142,11 +152,13 @@ begin
   Result := FScanner.Next;
 end;
 
+{ it is known to be there }
 procedure TParser.Consume(Token: TToken);
 begin
   FScanner.Next;
 end;
 
+{ takes it if it is there }
 function TParser.Check(Token: TToken): Boolean;
 begin
   Result := Peek = Token;
@@ -154,6 +166,7 @@ begin
     FScanner.Next;
 end;
 
+{ it is an error if something else is there }
 procedure TParser.Expect(Token: TToken);
 var
   Found: TToken;
@@ -163,6 +176,7 @@ begin
     ReportUnexpectedToken(Found);
 end;
 
+{ it can be missing at the end of a line, before a brace, and at the end }
 procedure TParser.ExpectSemicolon;
 var
   Token: TToken;
@@ -175,6 +189,7 @@ begin
   end;
   if FScanner.HasLineTerminatorBeforeNext or IsAutoSemicolon(Token) then
     Exit;
+  { await in the wrong place gives a message of its own }
   if (FScanner.Current.Token = TToken.kAwait) and not IsAsync then
   begin
     ReportMessage(TMessageTemplate.kAwaitNotInAsyncContext);
@@ -183,11 +198,14 @@ begin
   ReportUnexpectedToken(Next);
 end;
 
+{ also words that are only reserved in some places }
 function TParser.PeekAnyIdentifier: Boolean;
 begin
   Result := IsAnyIdentifier(Peek);
 end;
 
+{ words such as from and as are names like any other, unless written where they
+  mean something }
 function TParser.PeekContextualKeyword(Name: TAstRawString): Boolean;
 begin
   Result := (Peek = TToken.kIdentifier) and not FScanner.Following.ContainsEscapes and
@@ -213,6 +231,7 @@ begin
     Next;
 end;
 
+{ the word may not be written with \u }
 procedure TParser.ExpectContextualKeyword(Name: TAstRawString; const FullName: UnicodeString; Position: LongInt);
 var
   Start: LongInt;
@@ -270,6 +289,7 @@ begin
   Result := FScanner.CurrentSymbol(FStrings);
 end;
 
+{ functions are counted in the order in which they begin }
 function TParser.PeekNextInfoId: LongInt;
 begin
   Result := FInfoId + 1;
@@ -283,11 +303,14 @@ end;
 
 { --- errors --- }
 
+{ the scanner gives only the end of the text after an error, so that the parser
+  stops soon }
 function TParser.HasError: Boolean;
 begin
   Result := FScanner.HasParserError;
 end;
 
+{ each depth of a script needs some of the stack of the program }
 procedure TParser.CheckStackOverflow;
 var
   Here: Byte;
@@ -296,6 +319,7 @@ begin
     SetStackOverflow;
 end;
 
+{ too deep: it is no fault of the script, and the message is another }
 procedure TParser.SetStackOverflow;
 begin
   FScanner.SetParserError;
@@ -314,6 +338,7 @@ begin
   FScanner.SetParserError;
 end;
 
+{ the message that fits this kind of token }
 procedure TParser.ReportUnexpectedToken(Token: TToken);
 begin
   ReportUnexpectedTokenAt(FScanner.Current.Location, Token);
@@ -338,8 +363,10 @@ begin
         Message := TMessageTemplate.kUnexpectedTokenIdentifier;
         Argument := GetSymbol.Text;
       end;
+    { words that are always reserved here }
     TToken.kAwait, TToken.kEnum:
       Message := TMessageTemplate.kUnexpectedReserved;
+    { words that are only reserved in strict code }
     TToken.kLet, TToken.kStatic, TToken.kYield, TToken.kFutureStrictReservedWord:
       begin
         if IsStrict then
@@ -352,6 +379,7 @@ begin
       Message := TMessageTemplate.kUnexpectedTemplateString;
     TToken.kEscapedStrictReservedWord, TToken.kEscapedKeyword:
       Message := TMessageTemplate.kInvalidEscapedReservedWord;
+    { the scanner knows better what is wrong }
     TToken.kIllegal:
       if FScanner.Error <> TMessageTemplate.kNone then
       begin
@@ -368,6 +396,7 @@ begin
   ReportMessageAt(Location, Message, Argument);
 end;
 
+{ 010 and '\01' are forbidden in strict code, which is only known later }
 procedure TParser.CheckStrictOctalLiteral(Start, Stop: LongInt);
 var
   Octal: TScriptLocation;
@@ -380,6 +409,7 @@ begin
   end;
 end;
 
+{ `\u` is an error, unless a function gets the text }
 function TParser.CheckTemplateEscapes(ShouldThrow: Boolean): Boolean;
 begin
   if FScanner.Current.InvalidTemplateEscapeMessage = TMessageTemplate.kNone then
@@ -387,11 +417,13 @@ begin
   if ShouldThrow then
     ReportMessageAt(FScanner.Current.InvalidTemplateEscapeLocation, FScanner.Current.InvalidTemplateEscapeMessage);
   FScanner.ClearInvalidTemplateEscapeMessage;
+  { False: there is no text, only how it is written }
   Result := ShouldThrow;
 end;
 
 { --- labels --- }
 
+{ the last ones are the most likely }
 function TParser.ContainsLabel(Labels: PAstStringList; Name: TAstRawString): Boolean;
 var
   I: LongInt;
@@ -403,12 +435,14 @@ begin
   Result := False;
 end;
 
+{ a list in the zone }
 function NewStringList: PAstStringList;
 begin
   Result := ActiveZone.Allocate(SizeOf(TAstStringList));
   Result.Clear;
 end;
 
+{ the same label may not be there twice, one within the other }
 procedure TParser.DeclareLabel(var Labels, OwnLabels: PAstStringList; Name: TAstRawString);
 var
   Target: PJumpTarget;
@@ -426,6 +460,8 @@ begin
     ReportMessage(TMessageTemplate.kLabelRedeclaration, Name.Text);
     Exit;
   end;
+  { OwnLabels are those directly before this statement, to which continue can
+    go }
   if Labels = nil then
   begin
     Labels := NewStringList;
@@ -437,6 +473,7 @@ begin
   OwnLabels.Add(Name);
 end;
 
+{ from here on break and continue may mean this statement }
 procedure TParser.EnterTarget(out Target: TJumpTarget; Statement: TBreakableStatement; Labels,
   OwnLabels: PAstStringList; IsForAnonymous: Boolean);
 begin
@@ -453,6 +490,7 @@ begin
   FFunctionState.Targets := Target.Previous;
 end;
 
+{ without a name it is the innermost loop or switch }
 function TParser.LookupBreakTarget(Name: TAstRawString): TBreakableStatement;
 var
   Target: PJumpTarget;
@@ -467,6 +505,7 @@ begin
   Result := nil;
 end;
 
+{ only loops count }
 function TParser.LookupContinueTarget(Name: TAstRawString): TIterationStatement;
 var
   Target: PJumpTarget;
@@ -483,6 +522,7 @@ end;
 
 { --- functions around what is parsed --- }
 
+{ from here on all belongs to this function }
 procedure TParser.EnterFunction(out State: TFunctionState; Scope: TDeclarationScope);
 begin
   State.Outer := FFunctionState;
@@ -496,6 +536,7 @@ begin
   State.PreviousFunctionWasLikelyCalled := False;
   State.ContainsFunctionOrEval := False;
   State.OuterHasGeneratorInChain := FHasGeneratorInScopeChain;
+  { only the next function is likely to be called, not the one behind it }
   if State.Outer <> nil then
   begin
     State.Outer.PreviousFunctionWasLikelyCalled := State.Outer.NextFunctionIsLikelyCalled;
@@ -507,6 +548,7 @@ begin
     FHasGeneratorInScopeChain := True;
 end;
 
+{ back in the function around }
 procedure TParser.LeaveFunction(const State: TFunctionState);
 begin
   FFunctionState := State.Outer;
@@ -516,16 +558,19 @@ end;
 
 { --- scopes --- }
 
+{ a scope within the current one }
 function TParser.NewScope(ScopeType: TScopeType): TScope;
 begin
   Result := TScope.Create(FScope, ScopeType);
 end;
 
+{ var stays in it, unlike in other blocks }
 function TParser.NewVarBlockScope: TDeclarationScope;
 begin
   Result := TDeclarationScope.Create(FScope, TScopeType.BLOCK_SCOPE);
 end;
 
+{ all but arrow functions have a this of their own }
 function TParser.NewFunctionScope(Kind: TFunctionKind): TDeclarationScope;
 begin
   Result := TDeclarationScope.Create(FScope, TScopeType.FUNCTION_SCOPE, Kind);
@@ -534,6 +579,7 @@ begin
     Result.DeclareDefaultFunctionVariables(FStrings);
 end;
 
+{ how the text is read depends on "use strict" }
 function TParser.LanguageMode: TLanguageMode;
 begin
   Result := FScope.LanguageMode;
@@ -544,6 +590,7 @@ begin
   Result := FScope.LanguageMode = TLanguageMode.kStrict;
 end;
 
+{ strict stays strict }
 procedure TParser.RaiseLanguageMode(Mode: TLanguageMode);
 begin
   if Mode > FScope.LanguageMode then
@@ -560,6 +607,7 @@ begin
   Result := IsAsyncFunction(FFunctionState.Kind);
 end;
 
+{ also at the top of a module }
 function TParser.IsAwaitAllowed: Boolean;
 begin
   Result := IsAsync or IsModule(FFunctionState.Kind);
@@ -570,6 +618,7 @@ begin
   Result := IsAwaitAsIdentifierDisallowed(FFunctionState.Kind);
 end;
 
+{ where await cannot be the name of a variable }
 function TParser.IsAwaitAsIdentifierDisallowed(Kind: TFunctionKind): Boolean;
 begin
   Result := FInfo.IsModule or IsAsyncFunction(Kind) or IsClassStaticInitializerFunction(Kind);
@@ -581,6 +630,7 @@ begin
   Result := not (FScope.ScopeType in [TScopeType.SCRIPT_SCOPE, TScopeType.EVAL_SCOPE]) and not FScope.IsNonlinear;
 end;
 
+{ using is a name too: what follows decides }
 function TParser.IsNextUsingKeyword(IsAwaitUsing: Boolean): Boolean;
 var
   Token: TToken;
@@ -590,6 +640,7 @@ begin
   else
     Token := PeekAhead;
   case Token of
+    { all of these can be names of variables }
     TToken.kIdentifier, TToken.kStatic, TToken.kLet, TToken.kYield, TToken.kAwait, TToken.kGet, TToken.kSet,
       TToken.kUsing, TToken.kAccessor, TToken.kAsync:
       Result := True;
@@ -605,11 +656,13 @@ end;
 
 function TParser.StartsWithUsingOrAwaitUsing: Boolean;
 begin
+  { using x or await using x, all on one line }
   Result := (Peek = TToken.kUsing) and not FScanner.HasLineTerminatorAfterNext and IsNextUsingKeyword(False) or
     IsAwaitAllowed and (Peek = TToken.kAwait) and not FScanner.HasLineTerminatorAfterNext and
     (PeekAhead = TToken.kUsing) and not FScanner.HasLineTerminatorAfterNextNext and IsNextUsingKeyword(True);
 end;
 
+{ let is a name in old code: what follows decides }
 function TParser.IsNextLetKeyword: Boolean;
 begin
   case PeekAhead of
@@ -623,6 +676,7 @@ begin
   end;
 end;
 
+{ this is used here, so the function that has it must keep it }
 procedure TParser.UseThis;
 var
   ClosureScope, ReceiverScope: TDeclarationScope;
@@ -636,6 +690,8 @@ begin
   if ClosureScope = ReceiverScope then
     { it may still turn out to be in the parameters of an arrow function }
     FExpressionScope.RecordThisUse
+  { an arrow function takes it from a function around, so it cannot stay on the
+    stack }
   else
   begin
     ClosureScope.HasOwnThisReference := True;
@@ -645,21 +701,25 @@ end;
 
 { --- variables --- }
 
+{ a name whose variable is found later }
 function TParser.NewUnresolved(Name: TAstRawString; Position: LongInt): TVariableProxy;
 begin
   Result := FScope.NewUnresolved(Name, Position);
 end;
 
+{ a variable that no script can see }
 function TParser.NewTemporary(Name: TAstString): TVariable;
 begin
   Result := FScope.NewTemporary(FStrings[Name]);
 end;
 
+{ a new variable, or the one that is there already with this name }
 function TParser.DeclareVariable(Name: TAstRawString; Kind: TVariableKind; Mode: TVariableMode;
   Init: TInitializationFlag; Scope: TScope; out WasAdded: Boolean; Start, Stop: LongInt): TVariable;
 var
   Declaration: TVariableDeclaration;
 begin
+  { a var in a block goes to the function, but the block is remembered }
   if (Mode = TVariableMode.kVar) and not Scope.IsDeclarationScope then
     Declaration := TVariableDeclaration.Create(Start, Scope)
   else
@@ -668,6 +728,7 @@ begin
   Result := Declaration.Variable;
 end;
 
+{ complains if the name is taken }
 procedure TParser.Declare(Declaration: TDeclaration; Name: TAstRawString; Kind: TVariableKind; Mode: TVariableMode;
   Init: TInitializationFlag; Scope: TScope; out WasAdded: Boolean; Start, Stop: LongInt);
 var
@@ -685,6 +746,7 @@ begin
     ReportMessageAt(TScriptLocation.Create(Start, Stop), TMessageTemplate.kVarRedeclaration, Name.Text);
 end;
 
+{ the variable alone, without a use of it }
 procedure TParser.DeclareUnboundVariable(Name: TAstRawString; Mode: TVariableMode; Init: TInitializationFlag;
   APosition: LongInt);
 var
@@ -693,6 +755,7 @@ begin
   DeclareVariable(Name, TVariableKind.NORMAL_VARIABLE, Mode, Init, FScope, WasAdded, APosition, EndPosition);
 end;
 
+{ a variable, and a use of it }
 function TParser.DeclareBoundVariable(Name: TAstRawString; Mode: TVariableMode; APosition: LongInt): TVariableProxy;
 var
   WasAdded: Boolean;
@@ -702,6 +765,7 @@ begin
     WasAdded, APosition, EndPosition));
 end;
 
+{ the use is there already }
 procedure TParser.DeclareAndBindVariable(Proxy: TVariableProxy; Kind: TVariableKind; Mode: TVariableMode;
   Scope: TScope; out WasAdded: Boolean; InitializerPosition: LongInt; MarkUsed: Boolean);
 var
@@ -713,6 +777,7 @@ begin
   Proxy.BindTo(Variable, MarkUsed);
 end;
 
+{ let a and var a in the same scope, or with one block within the other }
 procedure TParser.CheckConflictingVarDeclarations(Scope: TDeclarationScope);
 var
   Declaration: TDeclaration;
@@ -728,6 +793,7 @@ begin
   ReportMessageAt(Location, TMessageTemplate.kVarRedeclaration, Declaration.Variable.Name.Text);
 end;
 
+{ finds the place where the name was declared }
 procedure TParser.ReportVarRedeclarationIn(Name: TAstRawString; Scope: TScope);
 var
   Location: TScriptLocation;
@@ -745,6 +811,7 @@ begin
     end;
 end;
 
+{ in old code a function in a block is also a var of the function around }
 procedure TParser.InsertSloppyBlockFunctionVarBindings(Scope: TDeclarationScope);
 begin
   { an eval at the top declares its functions when it runs }
@@ -753,11 +820,13 @@ begin
   Scope.HoistSloppyBlockFunctions;
 end;
 
+{ where the object of a generator is kept }
 procedure TParser.PrepareGeneratorVariables;
 begin
   FFunctionState.Scope.DeclareGeneratorObjectVar(FStrings[TAstString.kDotGeneratorObjectString]);
 end;
 
+{ the variables cannot be used before this position }
 procedure TParser.SetInitializerPositions(Scope: TScope; First, APosition: LongInt);
 var
   I: LongInt;
@@ -773,6 +842,7 @@ begin
   Result := Name = FStrings[TAstString.kArgumentsString];
 end;
 
+{ names that strict code may not assign to }
 function TParser.IsEvalOrArguments(Name: TAstRawString): Boolean;
 begin
   Result := (Name = FStrings[TAstString.kEvalString]) or IsArguments(Name);
@@ -788,11 +858,13 @@ begin
   Result := TVariableProxy(Expression).Name;
 end;
 
+{ the name of a variable that can be assigned to }
 function TParser.IsAssignableIdentifier(Expression: TExpression): Boolean;
 begin
   Result := IsIdentifier(Expression) and not (IsStrict and IsEvalOrArguments(AsIdentifier(Expression)));
 end;
 
+{ something that can be assigned to }
 function TParser.IsValidReferenceExpression(Expression: TExpression): Boolean;
 begin
   Result := IsAssignableIdentifier(Expression) or Expression.IsProperty;
@@ -804,11 +876,13 @@ begin
     TExpressionStatement(Statement).Expression.IsStringLiteral;
 end;
 
+{ a name in an object without a value, which is a variable as well as a name }
 function TParser.ClassifyPropertyIdentifier(Token: TToken; const Info: TParsePropertyInfo): Boolean;
 begin
   Result := False;
   if (Token >= TToken.kIdentifier) and (Token <= TToken.kAsync) then
   begin
+    { arguments is forbidden in the values of fields }
     if IsArguments(Info.Name) and FScope.ShouldBanArguments then
       ReportMessage(TMessageTemplate.kArgumentsDisallowedInInitializerAndStaticBlock)
     else
@@ -826,6 +900,7 @@ begin
   Result := True;
 end;
 
+{ a word that is used as a name of a variable }
 function TParser.ParseAndClassifyIdentifier(Token: TToken): TAstRawString;
 begin
   if (Token >= TToken.kIdentifier) and (Token <= TToken.kAsync) then
@@ -843,6 +918,8 @@ begin
     ReportUnexpectedToken(Token);
     Exit(FStrings[TAstString.kEmptyString]);
   end;
+  { some are only allowed as long as it is no parameter of a certain kind of
+    function }
   if Token = TToken.kAwait then
     FExpressionScope.RecordAsyncArrowParametersError(FScanner.Current.Location,
       TMessageTemplate.kAwaitBindingIdentifier)
@@ -870,6 +947,7 @@ begin
   Result := ParseIdentifier(FFunctionState.Kind);
 end;
 
+{ not eval and arguments either, in strict code }
 function TParser.ParseNonRestrictedIdentifier: TAstRawString;
 begin
   Result := ParseIdentifier;
@@ -877,6 +955,7 @@ begin
     ReportMessage(TMessageTemplate.kStrictEvalArguments);
 end;
 
+{ behind a dot every word is allowed }
 function TParser.ParsePropertyName: TAstRawString;
 var
   Token: TToken;
@@ -898,6 +977,7 @@ begin
   Scope := FScope;
   while Scope.ScopeType = TScopeType.EVAL_SCOPE do
     Scope := Scope.OuterScope;
+  { in the console the scopes around do not count }
   case Scope.ScopeType of
     TScopeType.REPL_MODE_SCOPE, TScopeType.SCRIPT_SCOPE, TScopeType.MODULE_SCOPE: Result := True;
     TScopeType.FUNCTION_SCOPE: Result := FInfoId = kFunctionLiteralIdTopLevel;
@@ -906,6 +986,7 @@ begin
   end;
 end;
 
+{ a.b or a.#b }
 function TParser.ParsePropertyOrPrivatePropertyName: TExpression;
 var
   Start: LongInt;
@@ -931,6 +1012,8 @@ begin
         Name.Text);
       Exit(FNodes.FailureExpression);
     end;
+    { the class with this private name may still be read, so it is looked up
+      later }
     Result := TVariableProxy.Create(Name, Start);
     Iterator.AddUnresolvedPrivateName(TVariableProxy(Result));
   end
@@ -942,6 +1025,7 @@ begin
   FNames.PushLiteralName(Name);
 end;
 
+{ found out before it is known if the function is strict }
 procedure TParser.ClassifyParameter(Name: TAstRawString; Start, Stop: LongInt);
 begin
   if IsEvalOrArguments(Name) then
@@ -949,6 +1033,7 @@ begin
       TMessageTemplate.kStrictEvalArguments);
 end;
 
+{ one of the parameters in front of => }
 procedure TParser.ClassifyArrowParameter(var Accumulation: TAccumulationScope; Start: LongInt;
   Parameter: TExpression);
 begin
