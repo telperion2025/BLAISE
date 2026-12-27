@@ -24,17 +24,20 @@ uses
 
 { --- FilterOperationsTest }
 
+{ as text, so that a failure shows all four numbers }
 procedure ExpectRect(X, Y, Width, Height: LongInt; const R: TRect);
 begin
   EXPECT_EQ(Format('%d,%d %dx%d', [X, Y, Width, Height]), Format('%d,%d %dx%d', [R.X, R.Y, R.Width, R.Height]));
 end;
 
+{ a list with one filter that was made elsewhere }
 function ReferenceTo(const Filter: ISkImageFilter): ICompositorFilters;
 begin
   Result := MakeCompositorFilters;
   Result.AppendReference(Filter);
 end;
 
+{ a blur reaches three times its size to each side }
 procedure MapRectBlur;
 var
   Filters: ICompositorFilters;
@@ -44,6 +47,7 @@ begin
   ExpectRect(-60, -60, 130, 130, Filters.MapRect(TRect.Create(0, 0, 10, 10)));
 end;
 
+{ so large that whole numbers would overflow }
 procedure MapRectBlurOverflow;
 var
   Filters: ICompositorFilters;
@@ -53,6 +57,7 @@ begin
   EXPECT_TRUE(Filters.MapRect(TRect.Create(0, 0, 10, 10)).Width > 0, 'as wide as can be');
 end;
 
+{ the shadow is moved and blurred, and the thing itself is there too }
 procedure MapRectDropShadowReferenceFilter;
 begin
   ExpectRect(-9, -19, 34, 64, ReferenceTo(SkMakeDropShadowFilter(3, 8, 4, 9, TSkColor4f.Create(0, 0, 0, 1), False,
@@ -64,6 +69,7 @@ begin
   ExpectRect(30, 40, 10, 10, ReferenceTo(SkMakeOffsetFilter(30, 40, nil)).MapRect(TRect.Create(0, 0, 10, 10)));
 end;
 
+{ the order of the filters matters }
 procedure MapRectCombineNonCommutative;
 var
   Filters: ICompositorFilters;
@@ -74,11 +80,13 @@ begin
   ExpectRect(200, 200, 20, 20, Filters.MapRect(TRect.Create(0, 0, 10, 10)));
 end;
 
+{ no filter leaves all as it is }
 procedure MapRectNullReferenceFilter;
 begin
   ExpectRect(0, 0, 10, 10, ReferenceTo(nil).MapRect(TRect.Create(0, 0, 10, 10)));
 end;
 
+{ what a shadow at 3, 8 needs, with this much blur }
 function MapRectOfShadow(Amount: Single): TRect;
 var
   Filters: ICompositorFilters;
@@ -99,6 +107,7 @@ begin
   ExpectRect(0, 0, 13, 18, MapRectOfShadow(0));
 end;
 
+{ two copies, far apart to both sides: the width must not turn negative }
 procedure MapRectTypeConversionDoesNotOverflow;
 const
   kFar = 1431655765.0;
@@ -119,6 +128,7 @@ type
     function MapInputs(const R: TRectF): TRectF; override;
   end;
 
+  { what is left of the two inputs of a step }
   TExpected = (kIntersection, kInput1, kInput2, kUnion, kEmpty);
 
 function TFixedEffect.MapInputs(const R: TRectF): TRectF;
@@ -126,6 +136,7 @@ begin
   Result := TRectF.Create(50, -50, 100, 100);
 end;
 
+{ empty ones count as equal, wherever they are }
 procedure ExpectRectF(const Expected, R: TRectF);
 begin
   if Expected.IsEmpty then
@@ -135,6 +146,7 @@ begin
       Format('%g,%g %gx%g', [R.X, R.Y, R.Width, R.Height]));
 end;
 
+{ a step that puts two pictures together: the first always at one place, the second is what comes in }
 function MakeComposite(Filter: TFilter; Kind: TCompositeOperator; K1, K2, K3, K4: Single): TFEComposite;
 var
   K: TSkFour;
@@ -144,6 +156,7 @@ begin
   K[1] := K2;
   K[2] := K3;
   K[3] := K4;
+  { without a limit, so that only the way they are put together counts }
   Result := TFEComposite.Create(Filter, Kind, K);
   Result.ClipsToBounds := False;
   Input := TFixedEffect.Create(Filter);
@@ -154,6 +167,7 @@ begin
   Result.AddInput(Input);
 end;
 
+{ for three sizes of the second picture }
 procedure CheckComposite(Expected: TExpected; Kind: TCompositeOperator; K1: Single = 0; K2: Single = 0;
   K3: Single = 0; K4: Single = 0);
 const
@@ -179,16 +193,19 @@ begin
   Filter.Free;
 end;
 
+{ only where both are }
 procedure MapRectIn;
 begin
   CheckComposite(kIntersection, kCompositeIn);
 end;
 
+{ only where the second one is }
 procedure MapRectATop;
 begin
   CheckComposite(kInput2, kCompositeAtop);
 end;
 
+{ wherever one of them is }
 procedure MapRectOtherOperators;
 begin
   CheckComposite(kUnion, kCompositeOver);
@@ -197,9 +214,12 @@ begin
   CheckComposite(kUnion, kCompositeLighter);
 end;
 
+{ the four numbers are for both together, the first, the second, and for everywhere }
 procedure MapRectArithmetic;
 begin
+  { nothing at all }
   CheckComposite(kEmpty, kCompositeArithmetic, 0, 0, 0, 0);
+  { the last number colours even what is empty }
   CheckComposite(kUnion, kCompositeArithmetic, 0, 0, 0, 1);
   CheckComposite(kInput2, kCompositeArithmetic, 0, 0, 1, 0);
   CheckComposite(kUnion, kCompositeArithmetic, 0, 0, 1, 1);
@@ -251,6 +271,7 @@ begin
   Result.DrawRect(TSkRect.MakeWH(8, 4), Opaque(0, 1, 0));
 end;
 
+{ as eight hexadecimal digits: how dense, red, green, blue }
 function Pixel(const Bitmap: TSkBitmap; X, Y: LongInt): string;
 begin
   Result := IntToHex(Bitmap.Pixmap.Addr32(X, Y)^, 8);
@@ -265,18 +286,23 @@ var
   Offset: TFEOffset;
   Paint: TSkPaint;
 begin
+  { the filter covers all 8 by 8 pixels }
   Filter := TFilter.Create(TRectF.Create(0, 0, 8, 8), TRectF.Create(0, 0, 8, 8), 1, False);
+  { two pixels to the right }
   Offset := TFEOffset.Create(Filter, 2, 0);
   Offset.Subregion := TRectF.Create(0, 0, 8, 8);
+  { the first step takes only the shape }
   Offset.AddInput(TSourceAlpha.Create(Filter.SourceGraphic));
   PopulateSourceGraphicImageFilters(Filter.SourceGraphic, kInterpolationSpaceSRGB);
   Bitmap.Allocate(8, 8);
   Canvas := TSkCanvas.Create(Bitmap.Pixmap);
   Canvas.SaveLayer(nil, Paint, BuildImageFilter(Offset, kInterpolationSpaceSRGB));
+  { red, but the result is black }
   Canvas.DrawRect(TSkRect.MakeWH(3, 8), Opaque(1, 0, 0));
   Canvas.Restore;
   Canvas.Free;
   Filter.Free;
+  { the shape begins at 2 and ends before 5 }
   EXPECT_EQ('00000000', Pixel(Bitmap, 1, 3));
   EXPECT_EQ('FF000000', Pixel(Bitmap, 2, 3));
   EXPECT_EQ('FF000000', Pixel(Bitmap, 4, 3));
@@ -291,6 +317,7 @@ begin
   Result := Builder.Detach;
 end;
 
+{ what lies behind a layer is turned into its opposite colours, and only within the shape }
 procedure BackdropGoesThroughFilter;
 var
   Bitmap: TSkBitmap;
@@ -303,9 +330,11 @@ begin
   Filters.Append(kFilterInvert, 1);
   Canvas.Translate(1, 1);
   Canvas.SaveBackdropLayer(nil, Paint, PathOfRect(TSkRect.MakeWH(4, 2)), Filters.BuildImageFilter);
+  { the content of the layer itself, in blue }
   Canvas.DrawRect(TSkRect.MakeWH(1, 1), Opaque(0, 0, 1));
   Canvas.Restore;
   Canvas.Free;
+  { outside of the shape nothing changes }
   EXPECT_EQ('FF00FF00', Pixel(Bitmap, 0, 0));
   { the content is not changed }
   EXPECT_EQ('FF0000FF', Pixel(Bitmap, 1, 1));
@@ -322,6 +351,7 @@ var
   Paint: TSkPaint;
 begin
   Canvas := MakeHalfGreen(Bitmap);
+  { a red line beside the box }
   Canvas.DrawRect(TSkRect.MakeWH(1, 8), Opaque(1, 0, 0));
   Canvas.SaveBackdropLayer(nil, Paint, PathOfRect(TSkRect.MakeXYWH(1, 0, 4, 4)), SkMakeOffsetFilter(1, 0, nil));
   Canvas.Restore;
@@ -338,10 +368,12 @@ var
   Filters: ICompositorFilters;
   Paint: TSkPaint;
 begin
+  { the same, with a mask over the left half }
   Canvas := MakeHalfGreen(Bitmap);
   Filters := MakeCompositorFilters;
   Filters.Append(kFilterInvert, 1);
   Canvas.SaveBackdropLayer(nil, Paint, PathOfRect(TSkRect.MakeWH(4, 4)), Filters.BuildImageFilter);
+  { leaves only what the mask covers }
   Paint.BlendMode := kSkBlendDstIn;
   Canvas.SaveLayer(nil, Paint);
   Canvas.DrawRect(TSkRect.MakeWH(2, 4), Opaque(0, 0, 0));
@@ -349,6 +381,7 @@ begin
   Canvas.Restore;
   Canvas.Free;
   EXPECT_EQ('FFFF00FF', Pixel(Bitmap, 1, 0));
+  { the mask is not here, so the old picture is seen }
   EXPECT_EQ('FF00FF00', Pixel(Bitmap, 2, 0));
 end;
 

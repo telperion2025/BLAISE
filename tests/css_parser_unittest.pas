@@ -30,6 +30,7 @@ uses
   blink.style_rule, blink.css_parser, blink.css_unparsed_values, media_query_unittest;
 
 const
+  { conditions of @supports: true, not true, and not readable }
   kSupportsSupported: array[0..19] of UnicodeString = (
     'not (asdf:red)', '(color:red) and (color:green)', '(color:red) and (color:green) and (not (asdf:color))',
     '(color:red) or (color:asdf)', '(color:asdf) or (color:green)', '(color:red) or (color:green) or (asdf:color)',
@@ -49,6 +50,7 @@ const
     'asdf', '(display: none) and (display: block) or (display: inline)',
     'not (display: deadbeef) and (display: block)', '(margin: 0) and (display: inline) or (width:1em)',
     '(left:0) and(top:0)', '(left:0) or(top:0)');
+  { selectors that are known, and those that are not }
   kSelectorGood: array[0..21] of UnicodeString = (
     'selector(*)', 'selector(*:hover)', 'selector(:hover)', 'selector(::before)', 'selector(div)', 'selector(div',
     'selector(.a)', 'selector(#a)', 'selector(div.a)', 'selector(div a)', 'selector(a > div)', 'selector(a ~ div)',
@@ -67,15 +69,19 @@ const
     'selector(:has(:has(.a)))', 'selector(:has(:is(:has(.a))))', 'selector(:has(:is(:has(.a), .b)))',
     'selector(:has(.a, :has(.b)))', 'selector(:has(.a, .b, :has(.c)))', 'selector(:host(:is(:foo)))',
     'selector(:host(:has(.a)))', 'selector(::part(foo):has(.a)))');
+  { declarations that a browser knows, and those that it does not }
   kDeclarationGood: array[0..9] of UnicodeString = (
     '(color:red)', '(color:    red)', '(color   : red)', '(color   :red)', '( color:red )', '(--x:red)',
     '(--x:'#9'red) ', '(--x:'#9'red) '#9' ', '(color:green !important)', '(color:red');
   kDeclarationBad: array[0..5] of UnicodeString = (
     '(color:asdf)', '(asdf)', '(color)', '(color:)', '(', '()');
+  { could mean something one day, or could never be right }
   kEnclosedGood: array[0..9] of UnicodeString = (
     '(asdf)', '( asdf )', '(3)', 'max(1, 2)', 'asdf(1, 2)', 'asdf(1, 2)'#9, '()', '( )', '(as;df)', '(as ! df)');
   kEnclosedBad: array[0..3] of UnicodeString = (
     '(asdf})', '(asd]f)', '("as'#10'df")', '(url(as''df))');
+  { rules for a box of a certain size, and those that are wrong or ask for
+    something else }
   kContainerGood: array[0..10] of UnicodeString = (
     '@container (width) {}', '@container (min-width: 0px) {}', '@container (max-width: 0px) {}',
     '@container (height) {}', '@container (min-height: 0px) {}', '@container (max-height: 0px) {}',
@@ -87,22 +93,26 @@ const
     '@container (color-index) {}', '@container (color-index >= 1) {}', '@container (grid) {}',
     '@container (resolution: 150dpi) {}', '@container (resolution: calc(6x / 3)) {}', '@container size(width) {}',
     '@container test_name size(width) {}');
+  { these are written back just as they were }
   kContainerSame: array[0..11] of UnicodeString = (
     '(min-width: 300px)', '(max-width: 500px)', '(not (max-width: 500px))',
     '((max-width: 500px) and (max-height: 500px))', '((max-width: 500px) or (max-height: 500px))', '(width < 300px)',
     'somename not (width)', '(width) and (height)', '(width) or (height)', 'test_name (width) or (height)',
     'test_name ((max-width: 500px) or (max-height: 500px))', 'test_name');
+  { kinds of values for @property that are written wrongly }
   kSyntaxBad: array[0..35] of UnicodeString = (
     '< length>', '<length >', '<'#9'length >', '<', '>', '<>', '< >', '<length', '<\61>', ' <\61> ', '<unsupported>',
     '<lengths>', '-foo', '007', 'initial', 'inherit', 'unset', 'default', 'revert', '|<color>', #12'|  <color>',
     'a||b', 'a|  |b', 'a|'#9'|b', '|', 'foo|', 'foo||', '<length>*', '<length>?', '<length> +', '<color>'#9'#',
     'foo #', 'foo{4}', '<length>+#', '<transform-list>#', '<transform-list>+');
 
+{ the rules of a modern page }
 function StandardContext: TCSSParserContext;
 begin
   Result := TCSSParserContext.Create(TCSSParserMode.kHTMLStandardMode);
 end;
 
+{ each declaration as name:value, with a ! if it is important }
 function PropertiesText(Properties: TCSSPropertyValueSet): UnicodeString;
 var
   I: SizeInt;
@@ -144,6 +154,7 @@ begin
   Result := Result + ']';
 end;
 
+{ all rules of a sheet, one after the other }
 function DumpSheet(const Text: UnicodeString): UnicodeString;
 var
   Sheet: TStyleSheetContents;
@@ -160,6 +171,7 @@ begin
   Result := Dump(ParseRule(Text, StandardContext));
 end;
 
+{ rules within a rule, with & for the element of the outer one }
 procedure CSSParserImplTest_Nesting;
 begin
   EXPECT_EQ('.element[color:green;&.other[color:red;margin-left:10px;]]',
@@ -176,17 +188,20 @@ begin
   EXPECT_EQ('div[color:red;& p[][color:blue;]]', DumpSheet('div { color: red; p { } color: blue }'));
 end;
 
+{ the first declaration is broken, but the next ones must not be lost }
 procedure CSSParserImplTest_ErrorRecoveryEatsOnlyFirstDeclaration;
 begin
   EXPECT_EQ('.element[background-color:plum;accent-color:hotpink;]',
     DumpSheet('.element {: color: orchid; background-color: plum; accent-color: hotpink; }'));
 end;
 
+{ an empty selector once made the browser crash }
 procedure CSSParserImplTest_NestedEmptySelectorCrash;
 begin
   EXPECT_EQ('y[& :is()[]]', DumpSheet('y{ :is() {} }'));
 end;
 
+{ declarations that stand directly in the @media belong to the outer rule }
 procedure CSSParserImplTest_NestedRulesInsideMediaQueries;
 begin
   EXPECT_EQ('.element[color:green;@media (width < 1000px)[[color:navy;font-size:12px;]& + #foo[color:red;]]]',
@@ -194,6 +209,7 @@ begin
     '& + #foo { color: red; } } }'));
 end;
 
+{ a value that is kept as text, with or without !important at its end }
 procedure CSSParserImplTest_ConsumeUnparsedDeclaration;
 type
   TCase = record
@@ -218,6 +234,7 @@ var
   Data: TCSSVariableData;
   IsImportant: Boolean;
 begin
+  { with nil the text could not be read }
   for Test in kCases do
   begin
     Stream.Init(Test.Input);
@@ -232,6 +249,7 @@ begin
   end;
 end;
 
+{ names of layers that are wrong, which makes the whole rule wrong }
 procedure CSSParserImplTest_InvalidLayerRules;
 const
   kCases: array[0..12] of UnicodeString = (
@@ -243,6 +261,7 @@ begin
   for Text in kCases do EXPECT_EQ('nil', DumpRule(Text), Text);
 end;
 
+{ layers with a block, and those that only fix the order }
 procedure CSSParserImplTest_LayerRules;
 var
   Block: TStyleRuleLayerBlock;
@@ -250,6 +269,7 @@ var
 begin
   EXPECT_EQ('@layer foo[]', DumpRule('@layer foo { }'));
   Block := ParseRule('@layer { }', StandardContext) as TStyleRuleLayerBlock;
+  { no name is one empty name }
   EXPECT_EQ(1, Length(Block.Name));
   EXPECT_TRUE(Block.Name[0].IsEmpty);
   Block := ParseRule('@layer foo.bar { }', StandardContext) as TStyleRuleLayerBlock;
@@ -259,6 +279,7 @@ begin
   EXPECT_EQ('@layer foo[]', DumpRule('@layer foo;'));
   EXPECT_EQ('@layer foo, bar[]', DumpRule('@layer foo, bar;'));
   Statement := ParseRule('@layer foo, bar.baz;', StandardContext) as TStyleRuleLayerStatement;
+  { two layers, of which the second has a name in two parts }
   EXPECT_EQ(2, Length(Statement.Names));
   EXPECT_EQ(1, Length(Statement.Names[0]));
   EXPECT_EQ(2, Length(Statement.Names[1]));
@@ -280,17 +301,20 @@ procedure CSSParserImplTest_LayeredImportRules;
   end;
 
 begin
+  { an empty name between the brackets is a layer without a name }
   EXPECT_EQ('[]', Layer('layer'));
   EXPECT_EQ('[bar]', Layer('layer(bar)'));
   EXPECT_EQ('[bar.baz]', Layer('layer(bar.baz)'));
   EXPECT_EQ('none', Layer('layer()'));
   EXPECT_EQ('none', Layer('layer(bar, baz)'));
   EXPECT_EQ('none', Layer('layer(bar.baz.)'));
+  { what cannot be read as a layer is read as a media query }
   EXPECT_EQ('[]not all', Layer('layer layer'));
   EXPECT_EQ('[]layer(bar)', Layer('layer layer(bar)'));
   EXPECT_EQ('[bar]not all', Layer('layer(bar) layer'));
 end;
 
+{ a sheet that is only loaded if the browser can do something }
 procedure CSSParserImplTest_ImportRulesWithSupports;
 
   function Import(const Text: UnicodeString): TStyleRuleImport;
@@ -303,11 +327,14 @@ begin
   EXPECT_TRUE(Import('supports(display: block)').IsSupported);
   EXPECT_TRUE(Import('  supports((display: block) and (color: green))').IsSupported);
   EXPECT_FALSE(Import('supports((foo: bar) and (color: green))').IsSupported);
+  { an empty condition makes the whole rule wrong }
   EXPECT_TRUE(Import('supports())') = nil);
   EXPECT_TRUE(Import('supports(color: green) (width >= 0px)').IsSupported);
   EXPECT_EQ('(width >= 0px)', Import('supports(color: green) (width >= 0px)').MediaQueries.MediaText);
 end;
 
+{ @import and @namespace count only near the top, and only layers may come
+  before them }
 procedure CSSParserImplTest_OrderOfRules;
 begin
   EXPECT_EQ('@layer foo[]@import url("bar.css") layer(bar)[]@namespace url("http://www.w3.org/1999/xhtml")[]' +
@@ -321,6 +348,7 @@ begin
   EXPECT_EQ('.element[color:green;]@layer foo, bar[]', DumpSheet('.element { color: green; } @layer foo, bar;'));
 end;
 
+{ --x:hover could be the name of a variable or of an element }
 procedure CSSParserImplTest_CustomPropertyAmbiguity;
 begin
   { not a rule, though it has a block }
@@ -328,6 +356,7 @@ begin
   EXPECT_EQ('div[--x:hover { };color:red;]', DumpSheet('div { --x:hover { }; color: red }'));
 end;
 
+{ the rule outside is needed to know what & means }
 procedure CSSParserImplTest_ParseNestedRule;
 var Outer: TStyleRule;
 begin
@@ -338,15 +367,20 @@ begin
     FirstSelector.ParentRule = Outer);
 end;
 
+{ the other rules that start with an @ }
 procedure CSSParserImplTest_OtherRules;
 begin
   EXPECT_EQ('@keyframes a[0%[left:0px;]50%, 100%[left:1px;]]',
+    { more than 100% is left out }
     DumpRule('@keyframes a { from { left: 0 } 50%, to { left: 1px } 101% { left: 2px } }'));
   { !important is not for a key frame }
   EXPECT_EQ('@keyframes a[0%[left:0px;]]', DumpRule('@keyframes a { 0% { left: 0; top: 0 !important } }'));
+  { this name has another meaning }
   EXPECT_EQ('nil', DumpRule('@keyframes none { }'));
   EXPECT_EQ('@counter-style a[symbols:"x" "y";]', DumpRule('@counter-style a { symbols: "x" "y" }'));
+  { the browser's own style cannot be changed }
   EXPECT_EQ('nil', DumpRule('@counter-style decimal { symbols: "x" }'));
+  { what is no part of a font is left out }
   EXPECT_EQ('@font-face[font-family:a;src:url("b.woff") format("woff");unicode-range:U+30-3F;]',
     DumpRule('@font-face { font-family: a; src: url(b.woff) format(woff); unicode-range: U+3?; color: red }'));
   EXPECT_EQ('@scope (.a) to (.b)[p[color:red;]]', DumpRule('@scope (.a) to (.b) { p { color: red } }'));
@@ -356,6 +390,7 @@ begin
   EXPECT_EQ('@namespace a url("b")[]a|p[]', DumpSheet('@namespace a "b"; a|p {} c|p {}'));
 end;
 
+{ the three lists from above, as rules in a sheet }
 procedure CSSSupportsParserTest_AtSupportsCondition;
 
   procedure Check(const Cases: array of UnicodeString; const Expected: UnicodeString);
@@ -382,6 +417,7 @@ begin
   Check(kEnclosedBad, 'wrong');
 end;
 
+{ the same as a script asks for it }
 procedure CSSSupportsParserTest_WindowCSSSupportsCondition;
 
   procedure Check(const Cases: array of UnicodeString; Expected: Boolean);
@@ -401,6 +437,7 @@ begin
   EXPECT_FALSE(ParseSupportsCondition('color:red', StandardContext));
 end;
 
+{ * stands for any value at all }
 procedure CSSSyntaxStringParserTest_UniversalDescriptor;
 const kCases: array[0..4] of UnicodeString = ('*', ' * ', #13'*'#13#10, #12'*'#12, ' '#10#9#13#12'*');
 var
@@ -415,6 +452,7 @@ begin
   end;
 end;
 
+{ which kinds of values there are, and how they are written }
 procedure CSSSyntaxStringParserTest_Components;
 
   { each with a letter for how often it may come }
@@ -440,6 +478,7 @@ procedure CSSSyntaxStringParserTest_Components;
 
 var Text: UnicodeString;
 begin
+  { one kind each }
   Check('<length>', 'kLength');
   Check('<number>', 'kNumber');
   Check('<percentage>', 'kPercentage');
@@ -454,6 +493,7 @@ begin
   Check('<transform-function>', 'kTransformFunction');
   Check('<transform-list>', 'kTransformList');
   Check('<custom-ident>', 'kCustomIdent');
+  { spaces around it do not matter }
   Check(' <number>', 'kNumber');
   Check(#13#10'<number>', 'kNumber');
   Check('  '#9' <number>', 'kNumber');
@@ -461,20 +501,24 @@ begin
   Check('<number>'#10, 'kNumber');
   Check('<number>'#13#10, 'kNumber');
   Check(#12'<number>'#12, 'kNumber');
+  { a word that stands for itself }
   Check('foo', '"foo"');
   Check(' foo', '"foo"');
   Check('foo ', '"foo"');
   Check(#9#13'foo ', '"foo"');
   Check('_foo ', '"_foo"');
   Check('foo-bar', '"foo-bar"');
+  { letters that are written as numbers }
   Check('\61 b\63', '"abc"');
   Check('\61z\63', '"azc"');
+  { one of several }
   Check('<length> | <color>', 'kLength kColor');
   Check('<integer> | foo | <color>', 'kInteger "foo" kColor');
   Check('a|\62|c', '"a" "b" "c"');
   Check('<length>|<color>', 'kLength kColor');
   Check('a|<color>|b', '"a" kColor "b"');
   Check('a'#9#10'|  <color>'#13#10'  |  b ', '"a" kColor "b"');
+  { + is a list with spaces, and # one with commas }
   Check('<length>+', 'kLength+');
   Check('<color>#', 'kColor#');
   Check('foo#', '"foo"#');
@@ -483,6 +527,7 @@ begin
   for Text in kSyntaxBad do Check(Text, 'wrong');
 end;
 
+{ conditions about the size of the box around an element }
 procedure ContainerQueryTest_PreludeParsing;
 
   { nil if it is wrong, or if part of it is not known }
@@ -506,12 +551,14 @@ begin
   EXPECT_EQ('@container a, b (width > 1px)[]', DumpRule('@container a, b (width > 1px) {}'));
 end;
 
+{ the rules within it are read as usual }
 procedure ContainerQueryTest_RuleParsing;
 begin
   EXPECT_EQ('@container test_name (min-width: 100px)[div[width:100px;]span[height:100px;]]',
     DumpRule('@container test_name (min-width: 100px) { div { width: 100px; } span { height: 100px; } }'));
 end;
 
+{ a later declaration replaces an earlier one, and goes to the end }
 procedure CSSPropertyValueSetTest_Properties;
 var
   Style: TCSSPropertyValueSet;
@@ -529,6 +576,7 @@ begin
   EXPECT_EQ(2, Style.Count);
 end;
 
+{ src belongs to a font, not to an element }
 procedure CSSPropertyParserTest_DropFontfaceDescriptor;
 begin
   EXPECT_EQ('', PropertiesText(ParseInlineStyle('src: url(blah)', StandardContext)));
@@ -536,6 +584,7 @@ begin
   EXPECT_EQ('', PropertiesText(ParseInlineStyle('src: var(--dummy)', StandardContext)));
 end;
 
+{ the first value must be known without looking at anything else }
 procedure PropertyRegistrationTest_VarInInitialValue;
 
   function Declare(const Syntax, Initial: UnicodeString): Boolean;

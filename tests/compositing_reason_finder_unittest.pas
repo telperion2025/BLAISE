@@ -20,6 +20,7 @@ uses
 var
   Layers: TPaintLayerTree;
 
+{ the page, laid out, with its paint layers }
 procedure Load(const Html: UnicodeString);
 begin
   LoadPage(Html);
@@ -27,6 +28,7 @@ begin
   Layers := TPaintLayerTree.Create(LayoutView, LayoutPage(LayoutView).Box);
 end;
 
+{ why this element should get a layer of its own on the graphics card }
 procedure Check(Expected: TCompositingReasons; AnObject: TLayoutObject);
 begin
   EXPECT_TRUE(DirectCompositingReasons(AnObject) = Expected);
@@ -38,6 +40,7 @@ begin
   Layers := nil;
 end;
 
+{ it does nothing, but authors use it to ask for a layer }
 procedure PromoteTrivial3D;
 begin
   Load('<div id=target style="width: 100px; height: 100px; transform: translateZ(0)"></div>');
@@ -45,6 +48,7 @@ begin
   Done;
 end;
 
+{ here it is really moved towards the viewer }
 procedure PromoteNonTrivial3D;
 begin
   Load('<div id=target style="width: 100px; height: 100px; transform: translateZ(1px)"></div>');
@@ -52,6 +56,7 @@ begin
   Done;
 end;
 
+{ a sticky box needs an edge at which it stays }
 procedure OnlyAnchoredStickyPositionPromoted;
 begin
   Load('<style>.scroller {contain: paint; width: 400px; height: 400px; overflow: auto; will-change: transform;}' +
@@ -65,6 +70,7 @@ begin
   Done;
 end;
 
+{ and something that scrolls below it }
 procedure OnlyScrollingStickyPositionPromoted;
 begin
   Load('<style>.scroller { width: 400px; height: 400px; overflow: auto; will-change: transform; }' +
@@ -84,6 +90,7 @@ begin
   Done;
 end;
 
+{ the text element gets the layer, and not the text in it }
 procedure CompositedSVGText;
 var
   Text: TLayoutObject;
@@ -96,6 +103,7 @@ begin
   Done;
 end;
 
+{ a promise that it will scroll is no reason }
 procedure WillChangeScrollPosition;
 begin
   Load('<div id=target style="width: 100px; height: 100px; overflow: scroll; will-change: scroll-position">' +

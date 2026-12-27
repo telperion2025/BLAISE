@@ -20,6 +20,7 @@ implementation
 uses SysUtils, base.strings.string_view, icu.brkiter, blink.atomic_string, blink.layout_locale,
   blink.character_break_iterator, blink.text_break_iterator, blink.hyphenation, blaise.testing;
 
+{ the places as text, so that they can be compared }
 function Joined(const Numbers: array of LongInt): string;
 var N: LongInt;
 begin
@@ -57,6 +58,7 @@ begin
   EXPECT_EQ(Joined(Expected), Joined(Found));
 end;
 
+{ both ways must find the same }
 procedure MatchLineBreaks(const Text: UnicodeString; const Expected: array of LongInt;
   BreakType: TLineBreakType = kBreakNormal; BreakSpace: TBreakSpaceType = kAfterSpaceRun);
 var Iterator: TLazyLineBreakIterator;
@@ -68,6 +70,7 @@ begin
   Iterator.Free;
 end;
 
+{ a line may end where there is no text }
 procedure BreakTypeTest_EmptyString;
 var BreakType: TLineBreakType; Iterator: TLazyLineBreakIterator;
 begin
@@ -79,9 +82,11 @@ begin
   end;
 end;
 
+{ before the long sound a line may not begin, if one is strict }
 procedure TextBreakIteratorTest_Strictness;
 var Iterator: TLazyLineBreakIterator;
 begin
+  { in Japanese }
   Iterator := TLazyLineBreakIterator.Create('あーあ', TLayoutLocale.Get(TAtomicString.Create('ja')));
   EXPECT_EQ(1, Iterator.NextBreakOpportunity(0));
   Iterator.Strictness := TLineBreakStrictness.Strict;
@@ -92,11 +97,13 @@ begin
   Iterator.Free;
 end;
 
+{ after the blanks }
 procedure TextBreakIteratorTest_Basic;
 begin
   MatchLineBreaks('a b  c', [2, 5, 6]);
 end;
 
+{ the program itself divides at the ends of lines; here they are like blanks }
 procedure TextBreakIteratorTest_Newline;
 begin
   MatchLineBreaks('a'#10'b'#10#10'c'#10' d', [2, 5, 8, 9]);
@@ -107,15 +114,20 @@ begin
   MatchLineBreaks('a'#9'b'#9#9'c', [2, 5, 6]);
 end;
 
+{ brackets stay with their word }
 procedure TextBreakIteratorTest_LatinPunctuation;
 const S: UnicodeString = '(ab) cd.';
 begin
   MatchLineBreaks(S, [5, 8]);
+  { between any letters, but not before a closing bracket }
   MatchLineBreaks(S, [2, 5, 6, 8], kBreakAll);
+  { anywhere at all }
   MatchLineBreaks(S, [1, 2, 3, 4, 5, 6, 7, 8], kBreakCharacter);
+  { words stay together }
   MatchLineBreaks(S, [5, 8], kKeepAll);
 end;
 
+{ between any two, as Chinese has no blanks }
 procedure TextBreakIteratorTest_Chinese;
 const S: UnicodeString = '標準萬國碼';
 begin
@@ -125,6 +137,7 @@ begin
   MatchLineBreaks(S, [5], kKeepAll);
 end;
 
+{ with brackets of its own and with letters from the west }
 procedure TextBreakIteratorTest_ChineseMixed;
 const S: UnicodeString = '標（準）萬ab國.碼';
 begin
@@ -134,6 +147,7 @@ begin
   MatchLineBreaks(S, [1, 4, 9, 10], kKeepAll);
 end;
 
+{ a blank is always a place, in whatever way words are kept }
 procedure TextBreakIteratorTest_ChineseSpaces;
 const S: UnicodeString = '標  萬  a  國';
 begin
@@ -143,6 +157,7 @@ begin
   MatchLineBreaks(S, [3, 6, 9, 10], kKeepAll);
 end;
 
+{ a family made of four people is one sign }
 procedure TextBreakIteratorTest_KeepEmojiZwjFamilyIsolate;
 var S: UnicodeString; BreakType: TLineBreakType;
 begin
@@ -150,6 +165,7 @@ begin
   for BreakType in [kBreakNormal, kBreakAll, kBreakCharacter, kKeepAll] do MatchLineBreaks(S, [11], BreakType);
 end;
 
+{ a hand with the color of its skin }
 procedure TextBreakIteratorTest_KeepEmojiModifierSequenceIsolate;
 var BreakType: TLineBreakType;
 begin
@@ -157,6 +173,7 @@ begin
     MatchLineBreaks(#$261D#$D83C#$DFFB, [3], BreakType);
 end;
 
+{ the same with words around it }
 procedure TextBreakIteratorTest_KeepEmojiZwjSequence;
 var S: UnicodeString;
 begin
@@ -177,6 +194,7 @@ begin
   MatchLineBreaks(S, [4, 8, 11], kKeepAll);
 end;
 
+{ at the end of the text there is always a place }
 procedure BreakTypeTest_NextBreakOpportunityAtEnd;
 var BreakType: TLineBreakType; Iterator: TLazyLineBreakIterator;
 begin
@@ -188,6 +206,7 @@ begin
   end;
 end;
 
+{ how many characters belong to the first letter }
 procedure TextBreakIteratorTest_LengthOfGraphemeCluster;
 
   procedure Check(Expected: LongInt; const Text: UnicodeString);
@@ -204,7 +223,9 @@ begin
   Check(2, #13#10);
   Check(1, #10#13);
   Check(2, #13#10#13);
+  { a letter with a mark above it }
   Check(2, 'g'#$0308);
+  { a syllable of Korean made of three parts }
   Check(3, #$1100#$1161#$11A8);
   Check(2, #$0BA8#$0BBF);
   Check(1, #$0308'g');
@@ -212,6 +233,7 @@ begin
   Check(2, 'g'#$0308'bc');
 end;
 
+{ which letter each character belongs to }
 procedure TextBreakIteratorTest_GraphemesClusterListTest;
 
   procedure Check(const Expected: array of LongInt; const Text: UnicodeString);
@@ -226,6 +248,7 @@ begin
   EXPECT_EQ(' 0 1', Joined(GraphemesClusterList(SV(PWideChar(S) + 2, 2))));
   Check([0, 1, 2, 3, 4, 4, 5], 'voila'#$0300'!');
   Check([0, 1, 1, 1, 1, 2], 'di'#$0303#$031C#$0337'!');
+  { a flag, made of two letters }
   Check([0, 0, 0, 0], #$D83C#$DDE8#$D83C#$DDE6);
   Check([0, 0, 0, 0, 0, 0], #$D83C#$DFF3#$FE0F#$200D#$D83C#$DF08);
   { without the joiner }
@@ -239,6 +262,7 @@ begin
   MatchLineBreaks(#$1260#$1361#$1260#$1361#$1260, [2, 4, 5], kBreakAll);
 end;
 
+{ if one is not strict, a line may end before a hyphen }
 procedure TextBreakIteratorTest_BreakAllLooseHyphen;
 var Iterator: TLazyLineBreakIterator;
 begin
@@ -249,6 +273,7 @@ begin
   Iterator.Free;
 end;
 
+{ places within words, which can be switched off }
 procedure TextBreakIteratorTest_SoftHyphen;
 var Iterator: TLazyLineBreakIterator;
 begin
@@ -259,6 +284,7 @@ begin
   Iterator.Free;
 end;
 
+{ also before letters with accents }
 procedure TextBreakIteratorTest_HyphenMinusBeforeHighLatin;
 begin
   MatchLineBreaks('Lorem-úpsum', [6, 11]);
@@ -267,11 +293,13 @@ end;
 
 { --- not in the original --- }
 
+{ each blank is a place of its own }
 procedure TextBreakIteratorTest_BreakSpaces;
 begin
   MatchLineBreaks('a  b', [2, 3, 4], kBreakNormal, kAfterEverySpace);
 end;
 
+{ what comes before the offset does not count }
 procedure TextBreakIteratorTest_StartOffset;
 var Iterator: TLazyLineBreakIterator;
 begin
@@ -300,6 +328,7 @@ begin
   Result := 0;
 end;
 
+{ 0 means the usual: 2 letters at least on each side, and 5 for the word }
 procedure HyphenationTest_SetLimits;
 var H: THyphenation;
 
@@ -320,6 +349,7 @@ begin
   Check(0, 12, 0, 2, 12, 14);
 end;
 
+{ the places from the last to the first, and the first one behind each place }
 procedure HyphenationTest_Limits;
 var H: THyphenation; Example: UnicodeString;
 

@@ -24,6 +24,7 @@ uses SysUtils, Math, base.strings.string_view, base.strings.utf_string_conversio
   blink.unicode_range_set, blink.font_description, blink.simple_font_data, blink.font, blink.han_kerning,
   harfbuzz.unicode, harfbuzz.shaper, blaise.testing, shaping_fonts;
 
+{ all others are written from top to bottom with upright letters }
 function IsHorizontal(Orientation: TFontOrientation): Boolean;
 begin
   Result := not IsVerticalAnyUpright(Orientation);
@@ -46,6 +47,8 @@ begin
   Result := -1;
 end;
 
+{ signs of East Asian writing move closer together by themselves, with one feature
+  for rows and another for columns }
 procedure FontFeaturesByOrientationTest_EastAsianContextualSpacingOnByDefault;
 var Orientation: TFontOrientation;
 begin
@@ -56,6 +59,7 @@ begin
   end;
 end;
 
+{ the page can turn it off, or on by hand }
 procedure FontFeaturesByOrientationTest_EastAsianContextualSpacingHonorsFontFeatureSettings;
 var Orientation: TFontOrientation; Value: LongInt;
 begin
@@ -73,6 +77,7 @@ begin
       end;
 end;
 
+{ other features that change the widths would not go together with it }
 procedure FontFeaturesByOrientationTest_EastAsianContextualSpacingOffByFeatureSettings;
 const kTags: array[Boolean, 0..1] of string = (('vhal', 'vpal'), ('halt', 'palt'));
 var Orientation: TFontOrientation; I: LongInt;
@@ -85,6 +90,7 @@ begin
     end;
 end;
 
+{ the page asks for all, so it gets all }
 procedure FontFeaturesByOrientationTest_MultipleGlyphWidthGPOS;
 const kTags: array[0..5] of string = ('chws', 'vchw', 'halt', 'vhal', 'palt', 'vpal');
 var Orientation: TFontOrientation; Tag: string;
@@ -94,8 +100,10 @@ begin
     for Tag in kTags do EXPECT_EQ(1, FindValue(Tag, Orientation, kTags));
 end;
 
+{ does the size of small letters follow another font? }
 procedure FontSizeAdjustTest_HashingAndComparison;
 
+  { what is the same must have the same hash, and what is not another one }
   procedure Check(Same: Boolean; const A, B: TFontSizeAdjust);
   var First, Second: TFontDescription;
   begin
@@ -123,6 +131,7 @@ begin
   Check(False, Adjust(0.5, kCapHeight), Adjust(0.5, kCapHeight, True));
 end;
 
+{ hashes for all these weights, slopes and widths must be different }
 procedure FontSelectionTypesTest_HashCollisions;
 const
   kSlopes: array[0..10] of Single = (-90, -67.5, -30, -20, -10, 0, 10, 20, 30, 67.5, 90);
@@ -152,6 +161,7 @@ begin
   EXPECT_EQ(0, Count);
 end;
 
+{ numbers for weight and width are kept in 16 bits }
 procedure FontSelectionTypesTest_ValueToString;
 begin
   { in quarters, and cut off }
@@ -160,11 +170,13 @@ begin
   EXPECT_DOUBLE_EQ(42.75, TFontSelectionValue.Create(42.923456789).ToFloat);
 end;
 
+{ the largest number there is times 800 }
 procedure LengthFunctionsTest_OutOfRangePercentage;
 begin
   EXPECT_FALSE(IsInfinite(FloatValueForLength(TLength.FromPercent(MaxSingle), 800)));
 end;
 
+{ pairs of first and last }
 function RangeSet(const Bounds: array of LongInt): TUnicodeRangeSet;
 var Ranges: TArray<TUnicodeRange>; I: LongInt;
 begin
@@ -173,6 +185,7 @@ begin
   Result := TUnicodeRangeSet.Create(Ranges);
 end;
 
+{ no range stands for all characters }
 procedure UnicodeRangeSet_Empty;
 begin
   EXPECT_TRUE(RangeSet([]).IsEntireRange);
@@ -197,6 +210,7 @@ begin
   for C in Outside do EXPECT_FALSE(RangeSet_.IntersectsWith(C));
 end;
 
+{ a range with one character in it }
 procedure UnicodeRangeSet_SingleCharacter;
 begin
   CheckRanges([$62, $62], [$62, $62], 'b', 'acあ');
@@ -209,12 +223,14 @@ begin
   CheckRanges([$36, $37, $32, $34], [$32, $34, $36, $37], '23467', '158');
 end;
 
+{ ranges that overlap become one }
 procedure UnicodeRangeSet_Overlap;
 begin
   { those without a gap are one too }
   CheckRanges([$30, $32, $31, $31, $33, $35, $34, $36], [$30, $36], '0123456', '7');
 end;
 
+{ beyond the first 256 characters }
 procedure UnicodeRangeSet_Non8Bit;
 begin
   CheckRanges([$3042, $3042], [$3042, $3042], 'あ', 'a');
@@ -227,6 +243,7 @@ begin
   FontData := CreateTestFont('M+ 1p', 16).PrimaryFont.HanKerningData(
     TLayoutLocale.Get(TAtomicString.Create('ja')), True);
   Wrong := -1;
+  { every character there is }
   for C := 0 to $10FFFE do
   begin
     Text := '';

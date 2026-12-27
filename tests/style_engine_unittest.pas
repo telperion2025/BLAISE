@@ -33,6 +33,7 @@ type
 const
   {$i computed_styles_data.inc}
 
+{ the list has an end, but no empty line behind it }
 function TLines.AtEnd: Boolean;
 begin
   Result := Position > Length(Text);
@@ -47,6 +48,7 @@ begin
   Inc(Position);
 end;
 
+{ all properties of all elements of one page }
 procedure ComparePage(const Page: TStyledPage);
 var
   Names, First, Wanted: array of UnicodeString;
@@ -70,12 +72,15 @@ var
       if Line = '' then Exit;
       Colon := Pos(': ', Line);
       Name := UTF8Decode(Copy(Line, 1, Colon - 1));
+      { the first element has all of them, and the others only what is
+        different }
       if IsFirst then
       begin
         SetLength(Names, I + 1);
         SetLength(First, I + 1);
         Names[I] := Name;
       end
+      { the names come in the same order }
       else while Names[I] <> Name do Inc(I);
       if IsFirst then First[I] := UTF8Decode(Copy(Line, Colon + 2, Length(Line)))
       else Wanted[I] := UTF8Decode(Copy(Line, Colon + 2, Length(Line)));
@@ -88,6 +93,7 @@ var
   I: SizeInt;
   Got: UnicodeString;
 begin
+  { nothing is shown, so nothing is laid out }
   Document := ParseHTMLDocument(UTF8Decode(Page.Html));
   Document.DocumentElement.SetAttribute(TQualifiedName(kStyleAttr), TAtomicString.Create('display: none'));
   { as Chromium without a window }
@@ -99,6 +105,7 @@ begin
   Data.Scripting := TCSSValueID.kEnabled;
   { what Chromium said was with fonts that are not here }
   FontCache.FontManager := nil;
+  { a page without an address }
   Engine.Obj := TStyleEngine.Create(Document, TGURL.Create(SV('about:blank')), Data);
   Engine.Obj.UpdateActiveStyle;
   Engine.Obj.RecalcStyle(True);
@@ -108,12 +115,14 @@ begin
   Element := NextElement(Document);
   while Element <> nil do
   begin
+    { what is not named is as with the first element }
     Wanted := Copy(First);
     ReadValues(Index = 0);
     if Index = 0 then Wanted := Copy(First);
     for I := 0 to High(Names) do
     begin
       Got := ComputedStyleText(StyleOf(Element), CssPropertyID(Names[I]));
+      { only told when it is wrong, as there are far too many }
       if Got <> Wanted[I] then
         EXPECT_EQ(Wanted[I], Got, UTF8Encode(Element.TagName + ' ' +
           UnicodeString(Element.GetAttribute(TQualifiedName(kStyleAttr))) + ' ' + Names[I]));
@@ -121,7 +130,9 @@ begin
     Inc(Index);
     Element := NextElement(Element);
   end;
+  { as many elements as Chromium has }
   EXPECT_TRUE(Lines.AtEnd);
+  { and it was not an empty list }
   EXPECT_TRUE(Length(Names) > 300);
 end;
 

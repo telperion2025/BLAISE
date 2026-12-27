@@ -15,8 +15,10 @@ implementation
 uses SysUtils, skrifa.bitmap, skrifa.font, blaise.testing;
 
 const
+  { how many letters the fonts have }
   kGlyphCount = 40;
 
+{ numbers as fonts write them, with the highest byte first }
 function U8(N: LongInt): RawByteString;
 begin
   Result := AnsiChar(N and 255);
@@ -32,11 +34,13 @@ begin
   Result := U16(N shr 16) + U16(N);
 end;
 
+{ only the beginning of a PNG, which says how large it is }
 function PictureOf(Width, Height: LongInt): RawByteString;
 begin
   Result := U32(LongInt($89504E47)) + U32($0D0A1A0A) + U32(13) + 'IHDR' + U32(Width) + U32(Height);
 end;
 
+{ puts the tables together to a font, with the two that each font needs }
 function FontWith(const Names: array of RawByteString; const Tables: array of RawByteString): TSkrifaFont;
 var
   Text, Directory: RawByteString;
@@ -52,7 +56,9 @@ var
 begin
   Text := '';
   Directory := '';
+  { the tables lie behind the directory }
   Offset := 12 + 16 * (Length(Names) + 2);
+  { how many units a letter is high }
   Add('head', StringOfChar(AnsiChar(#0), 18) + U16(1000) + StringOfChar(AnsiChar(#0), 34));
   Add('maxp', U32($10000) + U16(kGlyphCount));
   for I := 0 to High(Names) do
@@ -81,6 +87,7 @@ const
   kSmall = #7#5#1#254#9;
   kBig = #7#5#1#254#9#0#0#0;
 
+{ a font with pictures for several sizes }
 function CbdtFont(const Lists: array of RawByteString; const Firsts, Lasts, Ppems: array of LongInt;
   const Data: RawByteString): TSkrifaFont;
 var
@@ -103,12 +110,14 @@ var
   Font: TSkrifaFont;
   Bitmap: TGlyphBitmap;
 begin
+  { with pictures that are 20 pixels high }
   Font := CbdtFont([List], [First], [Last], [20], Data);
   EXPECT_TRUE(HasGlyphBitmap(Font, Glyph));
   EXPECT_FALSE(HasGlyphBitmap(Font, Missing));
   EXPECT_FALSE(FindGlyphBitmap(Font, Missing, 20, Bitmap));
   EXPECT_FALSE(FindGlyphBitmap(Font, Last + 1, 20, Bitmap));
   EXPECT_TRUE(FindGlyphBitmap(Font, Glyph, 20, Bitmap));
+  { all of these come from the numbers in front of the picture }
   EXPECT_EQ(5, Bitmap.Width);
   EXPECT_EQ(7, Bitmap.Height);
   EXPECT_DOUBLE_EQ(1, Bitmap.InnerBearingX);
@@ -146,6 +155,7 @@ begin
   CheckIndex(ListOf(3, 3, 1, 18, 4, U32(0) + U32(Length(Data))), Data, 3, 3, 3, 2);
 end;
 
+{ the next larger size is taken, or else the largest }
 procedure GlyphSelection;
 var
   Font: TSkrifaFont;
@@ -172,6 +182,7 @@ begin
   Font.Free;
 end;
 
+{ pictures as Apple's fonts have them }
 procedure SbixGlyphMetrics;
 var
   Font: TSkrifaFont;
@@ -181,6 +192,7 @@ var
 begin
   Data := U16(4) + U16(-27) + 'png ' + PictureOf(30, 40);
   Strike := U16(109) + U16(72);
+  { only letter 7 has a picture; the others begin where they end }
   for I := 0 to kGlyphCount do
     if I <= 7 then
       Strike := Strike + U32(4 + 4 * (kGlyphCount + 1))
@@ -190,6 +202,7 @@ begin
   EXPECT_FALSE(HasGlyphBitmap(Font, 6));
   EXPECT_FALSE(HasGlyphBitmap(Font, 8));
   EXPECT_FALSE(HasGlyphBitmap(Font, 500));
+  { there is only one size, so it is taken for all }
   EXPECT_TRUE(FindGlyphBitmap(Font, 7, 16, Bitmap));
   EXPECT_DOUBLE_EQ(109, Bitmap.Ppem);
   EXPECT_DOUBLE_EQ(0, Bitmap.BearingX);
@@ -199,6 +212,7 @@ begin
   EXPECT_EQ(30, Bitmap.Width);
   EXPECT_EQ(40, Bitmap.Height);
   EXPECT_FALSE(Bitmap.HasAdvance);
+  { their place is counted from below }
   EXPECT_TRUE(Bitmap.IsFromBottom);
   Font.Free;
 end;
@@ -215,6 +229,7 @@ begin
   Cblc := U32($30000) + U32(1) + OneSize(56, 24, 2, 2, 20) + ListOf(2, 2, 1, 17, 4, U32(0) + U32(Length(Data)));
   Data := U32($30000) + Data;
   Found := 0;
+  { cuts the index off at each length }
   for Size := 1 to Length(Cblc) do
   begin
     Font := FontWith(['CBLC', 'CBDT'], [Copy(Cblc, 1, Size), Data]);
@@ -222,6 +237,7 @@ begin
     Font.Free;
   end;
   EXPECT_TRUE(Found >= 1);
+  { and then the pictures }
   for Size := 1 to Length(Data) - 1 do
   begin
     Font := FontWith(['CBLC', 'CBDT'], [Cblc, Copy(Data, 1, Size)]);

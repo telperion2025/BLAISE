@@ -14,6 +14,7 @@ implementation
 
 uses base.strings.string_view, base.containers.span, base.pickle, blaise.testing;
 
+{ a header with more in it than the usual one }
 type
   TCustomHeader = record
     Base: TPickleHeader;
@@ -21,6 +22,7 @@ type
   end;
   PCustomHeader = ^TCustomHeader;
 
+{ one value of each kind, none of which looks like another by mistake }
 const
   testint = 2093847192;
   testlong = 1093847192;
@@ -39,6 +41,7 @@ const
   kUnaligned: array[0..3] of LongWord = (10, 25, 40, 50);
   kWriteData: array[0..5] of Byte = ($01, $02, $03, $61, $62, $63);
 
+{ reads all of it in the same order }
 procedure VerifyResult(Pickle: TPickle);
 var
   Iter: TPickleIterator;
@@ -91,6 +94,7 @@ begin
   EXPECT_FALSE(Iter.ReadInt(I));
 end;
 
+{ one that uses the memory of somebody else, and one that has a copy }
 procedure TestUnownedVsOwned;
 var
   Buffer: Byte;
@@ -105,6 +109,7 @@ begin
   Owned.Free;
 end;
 
+{ written, read again, and copied in two ways }
 procedure TestEncodeDecode;
 var Pickle, Pickle2, Pickle3: TPickle;
 begin
@@ -149,6 +154,7 @@ begin
   {$ifdef WINDOWS}
   EXPECT_FALSE(Iter.ReadLong(L));
   {$else}
+  { as many bits as a long has here }
   EXPECT_TRUE(Iter.ReadLong(L));
   EXPECT_EQ(testint64, L);
   {$endif}
@@ -165,6 +171,7 @@ begin
   EXPECT_FALSE(Iter.ReadInt(Data));
 end;
 
+{ one byte is not even a header }
 procedure TestSmallBuffer;
 var
   Buffer: Byte;
@@ -176,6 +183,7 @@ begin
   Pickle.Free;
 end;
 
+{ nothing is read, instead of reading what lies behind }
 procedure TestBigSize;
 var Pickle: TPickle;
 begin
@@ -185,6 +193,7 @@ begin
   Pickle.Free;
 end;
 
+{ a copy of something wrong must be empty too }
 procedure TestCopyWithInvalidHeader;
 
   procedure Check(const Data: TByteSpan);
@@ -217,6 +226,7 @@ begin
   Check(ByteSpan(@Data, SizeOf(Data)));
 end;
 
+{ the length must be a multiple of 4 }
 procedure TestUnalignedSize;
 var Pickle: TPickle;
 begin
@@ -225,6 +235,7 @@ begin
   Pickle.Free;
 end;
 
+{ an empty text is something, and not an error }
 procedure TestZeroLenStr;
 var
   Pickle: TPickle;
@@ -240,6 +251,7 @@ begin
   Pickle.Free;
 end;
 
+{ the same with 16 bits, of which only the length counts here }
 procedure TestZeroLenStr16;
 var
   Pickle: TPickle;
@@ -255,6 +267,7 @@ begin
   Pickle.Free;
 end;
 
+{ a length below 0 }
 procedure TestBadLenStr;
 var
   Pickle: TPickle;
@@ -281,6 +294,7 @@ begin
   Pickle.Free;
 end;
 
+{ how much must be there until it can be read, as when it comes over a network }
 procedure TestPeekNext;
 var
   Pickle: TPickle;
@@ -330,6 +344,7 @@ var
   I: LongInt;
   Data: TByteSpan;
 begin
+  { the place is behind the end }
   EXPECT_EQ(0, Iter.RemainingBytes);
   EXPECT_FALSE(Iter.ReadInt(I));
   Data := ByteSpan(nil, 0);
@@ -338,6 +353,7 @@ begin
   EXPECT_TRUE(Iter.SkipBytes(0));
 end;
 
+{ more than there is, once read and once left out }
 procedure TestReadingTooMuchPreventsFutureReads;
 var
   Pickle: TPickle;
@@ -357,6 +373,7 @@ begin
   Pickle.Free;
 end;
 
+{ a length below 0 is wrong, and what follows cannot be trusted }
 procedure TestNegativeLengthPreventsFutureReads;
 var
   Pickle: TPickle;
@@ -372,6 +389,7 @@ begin
   Pickle.Free;
 end;
 
+{ too large for a long, if that has only 32 bits }
 procedure TestLongOverflowPreventsFutureReads;
 var
   Pickle: TPickle;
@@ -396,6 +414,7 @@ begin
   Pickle.Free;
 end;
 
+{ the memory grows in steps, so that it is not asked for each time }
 procedure TestResize;
 const
   kUnit = TPickle.kPayloadUnit;
@@ -442,6 +461,7 @@ begin
   Pickle.Free;
 end;
 
+{ a copy of one that uses the memory of another }
 procedure TestEqualsOperator;
 var Source, CopyRefsSourceBuffer, Copy_: TPickle;
 begin
@@ -456,6 +476,7 @@ begin
   Copy_.Free;
 end;
 
+{ lengths that would only fit if a calculation went wrong }
 procedure TestEvilLengths;
 var
   Source, Str16Pickle, BadLen: TPickle;
@@ -485,6 +506,7 @@ begin
   BadLen.Free;
 end;
 
+{ no bytes at all, which can be read too }
 procedure TestZeroLength;
 var
   Pickle: TPickle;
@@ -499,6 +521,7 @@ begin
   Pickle.Free;
 end;
 
+{ bytes without a length before them }
 procedure TestReadBytes;
 var
   Pickle: TPickle;
@@ -521,6 +544,7 @@ procedure TestDeepCopyResize;
 var Pickle, Pickle2: TPickle;
 begin
   Pickle := TPickle.Create;
+  { filled up to the last byte }
   while Pickle.CapacityAfterHeader <> Pickle.PayloadSize do Pickle.WriteBool(True);
   Pickle2 := TPickle.CreateCopy(Pickle);
   EXPECT_EQ(Pickle.CapacityAfterHeader, Pickle2.CapacityAfterHeader);
@@ -528,6 +552,7 @@ begin
   Pickle2.Free;
 end;
 
+{ opens what only the class itself may call }
 type
   TTestingPickle = class(TPickle)
     function Claim(Count: SizeInt): PByte;
@@ -538,6 +563,7 @@ begin
   Result := ClaimBytes(Count);
 end;
 
+{ the bytes must not show what was in the memory before }
 procedure TestClaimBytesInitialization;
 var
   Pickle: TTestingPickle;
@@ -550,6 +576,7 @@ begin
   Pickle.Free;
 end;
 
+{ room is taken first, and filled later }
 procedure TestClaimBytes;
 var
   Data: RawByteString;
@@ -562,8 +589,10 @@ var
 begin
   Data := 'Hello, world!';
   Pickle := TTestingPickle.Create;
+  { the length goes in front, as the reader needs it }
   Pickle.WriteUInt32(Length(Data));
   Bytes := Pickle.Claim(Length(Data));
+  { something behind it, to see that the room was not too small }
   Pickle.WriteInt(42);
   Move(Pointer(Data)^, Bytes^, Length(Data));
 
@@ -571,12 +600,14 @@ begin
   EXPECT_TRUE(Iter.ReadUInt32(Len));
   EXPECT_EQ(Length(Data), Len);
   EXPECT_TRUE(Iter.ReadBytes(Len, OutData));
+  { what was filled in after the number behind it was written }
   EXPECT_EQ(Data, AsStringView(OutData));
   EXPECT_TRUE(Iter.ReadInt(I));
   EXPECT_EQ(42, I);
   Pickle.Free;
 end;
 
+{ the end is reached only when all three are read }
 procedure TestReachedEnd;
 var
   Pickle: TPickle;
@@ -608,12 +639,14 @@ begin
   Pickle := TPickle.Create;
   Pickle.WriteInt($FF);
   Iter := TPickleIterator.Create(Pickle);
+  { any other number than 0 counts as true, but becomes a proper one }
   EXPECT_TRUE(Iter.ReadBool(B));
   EXPECT_TRUE(B);
   EXPECT_EQ(1, Ord(B));
   Pickle.Free;
 end;
 
+{ what is read points into the pickle, and is no copy }
 procedure TestReadDataAsSpan;
 var
   Pickle: TPickle;
@@ -632,6 +665,7 @@ begin
   Pickle.Free;
 end;
 
+{ the same without a length in front, so the reader must know it }
 procedure TestReadBytesAsSpan;
 var
   Pickle: TPickle;
@@ -649,6 +683,7 @@ end;
 
 { ---- PickleIteratorTest ---- }
 
+{ from bytes alone, without an object around them }
 procedure TestWithData;
 var
   Pickle: TPickle;
@@ -664,6 +699,7 @@ begin
   Pickle.Free;
 end;
 
+{ bytes that are no pickle have nothing to read in them }
 procedure ExpectNothingInData(Data: Pointer; Len: SizeInt);
 var Iter: TPickleIterator;
 begin
@@ -671,6 +707,7 @@ begin
   EXPECT_TRUE(Iter.ReachedEnd);
 end;
 
+{ the header says more than there is }
 procedure TestWithDataBigSize;
 begin
   ExpectNothingInData(@kTooBig, SizeOf(kTooBig));
@@ -684,6 +721,8 @@ begin
 end;
 
 procedure TestWithDataInvalidHeader;
+{ the first is only a header that promises 100 bytes, the second not even a
+  whole header }
 const
   kHeader: LongWord = 100;
   kData: Word = 0;
@@ -692,6 +731,7 @@ begin
   ExpectNothingInData(@kData, 2);
 end;
 
+{ the length in the header is not a multiple of 4 }
 procedure TestWithDataUnalignedSize;
 begin
   ExpectNothingInData(@kUnaligned, SizeOf(kUnaligned));

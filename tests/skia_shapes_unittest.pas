@@ -23,6 +23,7 @@ uses
 {$I skia_shapes_data.inc}
 
 const
+  { a page of 20 by 15 cells, with one shape in each }
   kWidth = 800;
   kHeight = 600;
   kCell = 40;
@@ -33,6 +34,7 @@ const
   kTileStep = 254;
 
 type
+  { reads the shapes, which are written as text }
   TReader = record
     Text: AnsiString;
     At: LongInt;
@@ -67,6 +69,7 @@ begin
   Inc(At);
 end;
 
+{ a number that stands alone }
 function TReader.Number: Single;
 var
   Error: LongInt;
@@ -108,6 +111,7 @@ begin
     Result := -Result;
 end;
 
+{ left, top, width and height }
 function TReader.Rect: TSkRect;
 var
   X, Y, W: Single;
@@ -118,6 +122,7 @@ begin
   Result := TSkRect.MakeXYWH(X, Y, W, Number);
 end;
 
+{ a path as SVG writes it, up to a semicolon }
 function TReader.Path: TSkPath;
 var
   B: TSkPathBuilder;
@@ -127,6 +132,7 @@ var
 begin
   repeat
     Command := Word;
+    { how many numbers belong to the letter }
     Count := 2;
     case Command[1] of
       'Q': Count := 4;
@@ -148,6 +154,7 @@ begin
   Result := B.Snapshot;
 end;
 
+{ reads what the shape is and how it is to be painted, and then draws it }
 procedure DrawShape(D: TSkDraw; Clip: TSkRasterClip; const Shape: AnsiString);
 var
   R: TReader;
@@ -165,6 +172,7 @@ begin
   Paint.AntiAlias := True;
   IsRect := False;
   R.Init(Shape);
+  { the first word is what Chromium has drawn }
   R.Word;
   while not R.AtEnd do
   begin
@@ -249,6 +257,7 @@ end;
 var
   Shaders: array[0..High(kGradients)] of ISkShader;
 
+{ one page of them }
 procedure DrawShapes(const D: TSkDraw; const Clip: TSkRasterClip; First: LongInt);
 var I: LongInt;
 begin
@@ -256,6 +265,7 @@ begin
     DrawShape(D, Clip, kShapes[I]);
 end;
 
+{ all gradients fit on one page }
 procedure DrawGradients(const D: TSkDraw; const Clip: TSkRasterClip; First: LongInt);
 var
   I: LongInt;
@@ -263,6 +273,7 @@ var
 begin
   Paint := Default(TSkPaint);
   Paint.AntiAlias := True;
+  { so that the steps between the colors cannot be seen }
   Paint.Dither := True;
   Paint.Color.A := 1;
   for I := 0 to High(kGradients) do
@@ -284,6 +295,7 @@ begin
   for Y := 0 to Height - 1 do
     for X := 0 to Width - 1 do
     begin
+      { always the same numbers, for Chromium has the same pictures }
       State := LongWord(QWord(State) * 1103515245 + 12345);
       Pixel := $FF000000;
       for C := 0 to 2 do
@@ -302,6 +314,7 @@ end;
 var
   Pictures: array[0..High(kPictures)] of TPaintImage;
 
+{ a part of each picture, made larger or smaller }
 procedure DrawPictures(const D: TSkDraw; const Clip: TSkRasterClip; First: LongInt);
 const
   kQualities: array[Boolean] of TFilterQuality = (kFilterMedium, kFilterNone);
@@ -321,6 +334,7 @@ begin
     R.Init(Copy(kPictures[I], 10, MaxInt));
     for J := 0 to High(N) do
       N[J] := R.Number;
+    { each is made only once, although it is drawn in several tiles }
     if Pictures[I] = nil then
       Pictures[I] := MakePicture(Trunc(N[0]), N[1] = 1, N[2] = 1, Trunc(N[3]), Trunc(N[4]));
     DrawPaintImageRect(Draw, Pictures[I], TSkRect.MakeWH(N[3], N[4]), TSkRect.MakeXYWH(N[5], N[6], N[7], N[8]),
@@ -331,6 +345,7 @@ end;
 type
   TDrawCells = procedure(const D: TSkDraw; const Clip: TSkRasterClip; First: LongInt);
 
+{ draws the page in tiles, as Chromium does }
 procedure DrawPage(const Page: TSkPixmap; Draw: TDrawCells; First: LongInt);
 var
   Bitmap: TSkBitmap;
@@ -352,6 +367,7 @@ begin
       Clip := TSkRasterClip.Make(D.Dst.Bounds);
       D.Clip := @Clip;
       Draw(D, Clip, First);
+      { the first line belongs to the tile above, and the first column to the one on the left }
       for Y := Ord(Top > 0) to D.Dst.Height - 1 do
       begin
         X := Ord(Left > 0);
@@ -363,6 +379,7 @@ begin
   end;
 end;
 
+{ a number for all the pixels of the cell; one other pixel makes another number }
 function CellCrc(const Page: TSkPixmap; Cell: LongInt): LongWord;
 var
   X, Y, Left, Top: LongInt;
@@ -383,6 +400,7 @@ begin
     end;
 end;
 
+{ the line begins with the number from Chromium }
 procedure CheckCell(const Page: TSkPixmap; Cell: LongInt; const Line: AnsiString);
 begin
   EXPECT_TRUE(LowerCase(IntToHex(CellCrc(Page, Cell), 8)) = Copy(Line, 1, 8), Line);
@@ -404,6 +422,7 @@ begin
   end;
 end;
 
+{ the style sheet reads the gradients, as in a real page }
 procedure GradientsSameAsChromium;
 var
   Page: TSkBitmap;
@@ -424,6 +443,7 @@ begin
     Y := I div kColumns * kCell + 1;
     Style := TComputedStyle(GetElementById('g' + UnicodeString(IntToStr(I))).Style);
     Value := Style.BackgroundImage;
+    { there may be several pictures behind each other }
     if Value is TCSSValueList then
       Value := TCSSValueList(Value)[0];
     Shaders[I] := nil;
@@ -443,6 +463,7 @@ begin
   end;
 end;
 
+{ the pictures of the page, each compared by its number }
 procedure PicturesSameAsChromium;
 var
   Page: TSkBitmap;

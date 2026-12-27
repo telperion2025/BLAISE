@@ -4,8 +4,10 @@
 # They are those of ICU 78.3. Needs tools/setup.sh to have been run.
 set -eo pipefail
 cd "$(dirname "$0")/.."
+# the folder upstream is not part of the repository
 S=upstream/unicode-tests; ARCH=${1:-x86_64}
 mkdir -p "$S"
+# only what is not there yet is loaded, but the sums of all files are looked at
 while read -r sum f; do
   [ -f "$S/$f" ] || curl -fsSL --retry 5 --retry-all-errors -o "$S/$f" "https://raw.githubusercontent.com/unicode-org/icu/release-78.3/icu4c/source/test/testdata/$f"
   echo "$sum  $S/$f" | sha256sum -c --quiet
@@ -17,6 +19,7 @@ e69884e0dde6a8724873f885d68c52dc14518abf9ae4ca9e2283b8773db3b752 LineBreakTest.t
 12cb47d028ded0c1cb8a28558f95479cbcd24559c46977015c82f3b50a1cc6e4 SentenceBreakTest.txt
 1de23a75f37904abc7d206239ee8d34f8fdf0fb4ab32a7174dfbabbde25419b2 WordBreakTest.txt
 SUMS
+# the program is given the folder with the files; one for another processor runs in QEMU
 ./build.sh linux "$ARCH" tests/unicode_conformance.pas
 RUN=
 [ "$ARCH" = "$(uname -m)" ] || RUN=qemu-$ARCH-static

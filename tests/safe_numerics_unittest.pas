@@ -55,11 +55,13 @@ begin
   Result := Format('%d bits, check %d', [Size * 8, Checks]);
 end;
 
+{ a number that knows when it has become too large }
 class function TArithmetic<T>.X(A: T): TCheckedNumeric<T>;
 begin
   if IsSignedType<T> then Result := Int64(A) else Result := QWord(A);
 end;
 
+{ a number that stops at the largest one }
 class function TArithmetic<T>.Y(A: T): TClampedNumeric<T>;
 begin
   if IsSignedType<T> then Result := Int64(A) else Result := QWord(A);
@@ -68,6 +70,7 @@ end;
 class procedure TArithmetic<T>.Same(Wanted: T; const Got: TCheckedNumeric<T>);
 begin
   EXPECT_TRUE(Got.IsValid, Where(SizeOf(T)));
+  { 99 shows that there was no valid result }
   EXPECT_EQ(Int64(Wanted), Int64(Got.ValueOrDefault(T(99))), Where(SizeOf(T)));
 end;
 
@@ -76,11 +79,13 @@ begin
   EXPECT_EQ(Int64(Wanted), Int64(Got.RawValue), Where(SizeOf(T)));
 end;
 
+{ fits }
 class procedure TArithmetic<T>.Good(const Got: TCheckedNumeric<T>);
 begin
   EXPECT_TRUE(Got.IsValid, Where(SizeOf(T)));
 end;
 
+{ does not fit }
 class procedure TArithmetic<T>.Bad(const Got: TCheckedNumeric<T>);
 begin
   EXPECT_FALSE(Got.IsValid, Where(SizeOf(T)));
@@ -89,6 +94,7 @@ end;
 class procedure TArithmetic<T>.TestAll;
 var Lowest, Highest: T; New: array of TCheckedNumeric<T>;
 begin
+  { as this kind of number has them }
   Lowest := LowestOf<T>;
   Highest := HighestOf<T>;
   { nobody has set it }
@@ -97,7 +103,10 @@ begin
   Same(0, New[0]);
   EXPECT_EQ(0, Int64(New[0].ValueOrDie));
   EXPECT_EQ(0, Int64(New[0].ValueOrDefault(1)));
+  { too large, so it is the other value }
   EXPECT_EQ(1, Int64((X(Highest) * Highest).ValueOrDefault(1)));
+  { with both numbers of the new kind, and then with one of them on either
+    side }
   Same(2, X(1) + X(1));
   Same(0, X(1) - X(1));
   Same(1, X(1) * X(1));
@@ -110,6 +119,7 @@ begin
   Same(0, X(1) - 1);
   Same(1, X(1) * 1);
   Same(1, X(1) div 1);
+  { the same with numbers that stop at the end }
   Same(2, Y(1) + Y(1));
   Same(0, Y(1) - Y(1));
   Same(1, Y(1) * Y(1));
@@ -122,12 +132,14 @@ begin
   Same(0, Y(1) - 1);
   Same(1, Y(1) * 1);
   Same(1, Y(1) div 1);
+  { without the sign }
   Same(0, X(0).Abs());
   Same(1, X(1).Abs());
   Same(Highest, X(Highest).Abs());
   Same(0, Y(0).Abs());
   Same(1, Y(1).Abs());
   Same(Highest, Y(Highest).Abs());
+  { near the ends of the range }
   Same(1, (X(0) + 1));
   Same(2, (X(1) + 1));
   Good(X(Lowest) + 1);
@@ -151,20 +163,25 @@ begin
   Same(0, X(0) div 1);
   Same(Lowest div 2, X(Lowest) div 2);
   Same(Highest div 2, X(Highest) div 2);
+  { there is no result, so it is not valid }
   Bad(X(1) div 0);
   Same(0, Y(0) div 1);
   Same(Lowest div 2, Y(Lowest) div 2);
   Same(Highest div 2, Y(Highest) div 2);
+  { but here it is the largest number }
   Same(Highest, Y(1) div 0);
+  { and 0 for this one }
   Same(0, Y(0) div 0);
 end;
 
 class procedure TSignedArithmetic<T>.TestSigned;
+{ for numbers with a sign }
 var Lowest, Highest: T; Bits: LongInt;
 begin
   Lowest := LowestOf<T>;
   Highest := HighestOf<T>;
   Bits := IntegerBitsPlusSign<T>;
+  { with the sign turned }
   Same(0, -X(0));
   Same(-1, -X(1));
   Same(1, -X(-1));
@@ -179,6 +196,7 @@ begin
   Same(1, -Y(T(-1)));
   Same(2, -Y(T(-2)));
   Same(Highest, -Y(T(-1 * Highest)));
+  { the lowest number has no counterpart, as there is one less above 0 }
   Same(Highest, -Y(Lowest));
   Same(0, (X(-1) + 1));
   Same(0, (Y(-1) + 1));
@@ -193,6 +211,7 @@ begin
   Same(0, (Y(0) * (-1)));
   Same(-2, (Y(-1) * 2));
   Same(Lowest, Y(-1) div 0);
+  { the same, but here it is an error }
   Bad(-X(Lowest));
   Bad(X(Lowest).Abs());
   Same(1, X(-1).Abs());
@@ -200,6 +219,7 @@ begin
   Same(Highest, Y(Lowest).Abs());
   Same(1, Y(-1).Abs());
   Same(Highest, Y(-Highest).Abs());
+  { at both ends, into the range and out of it }
   Good(X(Highest) + (-1));
   Bad(X(Lowest) + (-1));
   Bad(X(Lowest) + Lowest);
@@ -216,6 +236,7 @@ begin
   Same( Lowest, Y(Lowest) - Highest);
   Bad(X(Lowest) * 2);
   Same(Lowest, Y(Lowest) * 2);
+  { this too would be one more than the highest }
   Bad(X(Lowest) div (-1));
   Same(0, X(-1) div 2);
   Bad(X(Lowest) * (-1));
@@ -230,6 +251,7 @@ begin
   Same(Highest, Y(-1) * T(Lowest + 1));
   Same(Lowest, Y(Lowest) * T(1));
   Same(Lowest, Y(1) * T(Lowest));
+  { the rest has the sign of the first number }
   Same(0, X(0) mod 2);
   Same(0, X(0) mod 1);
   Same(0, X(0) mod (-1));
@@ -253,10 +275,12 @@ begin
   Same(0, X(1) mod X(1));
   Same(0, 1 mod X(1));
   Bad(X(1) mod 0);
+  { shifting by less than nothing, or by all bits }
   Bad(X(1) shl (-1));
   Bad(X(1) shl (Bits - 1));
   Bad(X(0) shl Bits);
   Bad(X(Highest) shl 1);
+  { as far as it goes without touching the sign }
   Same(T(1) shl (Bits - 2), X(1) shl (Bits - 2));
   Same(0, X(0) shl (Bits - 1));
   Same(1, X(1) shl 0);
@@ -264,6 +288,7 @@ begin
   Bad(X(1) shr Bits);
   Same( 0, X(1) shr (Bits - 1));
   Bad(X(1) shr (-1));
+  { the same again with numbers that stop at the end }
   Same(0, Y(0) mod 2);
   Same(0, Y(0) mod 1);
   Same(0, Y(0) mod (-1));
@@ -296,16 +321,19 @@ begin
   Same(2, Y(1) shl 1);
   Same( 0, Y(1) shr Bits);
   Same( 0, Y(1) shr (Bits - 1));
+  { the sign comes in from the left }
   Same( -1, Y(-1) shr (Bits - 1));
   Same(-1, Y(Lowest) shr Bits);
 end;
 
 class procedure TUnsignedArithmetic<T>.TestUnsigned;
+{ for numbers without a sign }
 var Lowest, Highest: T; Bits: LongInt;
 begin
   Lowest := LowestOf<T>;
   Highest := HighestOf<T>;
   Bits := IntegerBitsPlusSign<T>;
+  { numbers below 0 on the other side }
   Bad(X(Highest) - (-1));
   Same(Highest, Y(Highest) - (-1));
   Bad(X(Highest) * (-2));
@@ -342,6 +370,7 @@ begin
   Bad(X(1) shr Bits);
   Same( 0, X(1) shr (Bits - 1));
   Bad(X(1) shr (-1));
+  { the single bits }
   Same(1, X(1) and 1);
   Same(0, X(1) and 0);
   Same(0, X(0) and 1);
@@ -390,6 +419,7 @@ begin
   Same(Highest, not Y(0));
 end;
 
+{ for each size of numbers with a sign }
 procedure SignedIntegerMath;
 begin
   Checks := 0;
@@ -404,6 +434,7 @@ begin
   TSignedArithmetic<Int64>.TestSigned;
 end;
 
+{ and without one }
 procedure UnsignedIntegerMath;
 begin
   Checks := 0;
@@ -431,6 +462,7 @@ type
 class procedure TConversion<D, S>.Test;
 var
   Name: string; HighS, LowS: S; HighFits, LowFits,
+    { the result without any limit, to compare with }
     Fits: Boolean; Sum: TWideNumber; Checked: TCheckedNumeric<D>; Clamped: TClampedNumeric<D>;
 
   function W(A: S): TWideNumber;
@@ -484,6 +516,7 @@ end;
 
 { from Single or Double }
 class procedure TFloatConversion<D, S>.Test;
+{ numbers with a point have more to them: endless ones, and what is no number }
 var Name: string; High_, Low_: S;
 begin
   Name := Format('to %d bits', [SizeOf(D) * 8]);
@@ -495,6 +528,7 @@ begin
   EXPECT_TRUE(IsValueInRangeForNumericType<D>(Double(Low_)), Name);
   EXPECT_TRUE(IsValueInRangeForNumericType<D>(1.0), Name);
   EXPECT_EQ(IsSignedType<D>, IsValueInRangeForNumericType<D>(-1.0), Name);
+  { none of these fits }
   EXPECT_FALSE(IsValueInRangeForNumericType<D>(kInfinity), Name);
   EXPECT_FALSE(IsValueInRangeForNumericType<D>(-kInfinity), Name);
   EXPECT_FALSE(IsValueInRangeForNumericType<D>(kNaN), Name);
@@ -502,9 +536,11 @@ begin
   EXPECT_EQ(Int64(HighestOf<D>), Int64(saturated_cast<D>(1e30)), Name);
   EXPECT_EQ(Int64(LowestOf<D>), Int64(saturated_cast<D>(-kInfinity)), Name);
   EXPECT_EQ(Int64(LowestOf<D>), Int64(saturated_cast<D>(-1e30)), Name);
+  { what is no number becomes 0 }
   EXPECT_EQ(0, Int64(saturated_cast<D>(kNaN)), Name);
 end;
 
+{ kinds with 8 bits }
 procedure IntMinOperations;
 begin
   TConversion<ShortInt, ShortInt>.Test;
@@ -524,6 +560,7 @@ begin
   TConversion<ShortInt, QWord>.Test;
 end;
 
+{ with 16 bits }
 procedure Int16Operations;
 begin
   TConversion<SmallInt, SmallInt>.Test;
@@ -539,6 +576,7 @@ begin
   TConversion<SmallInt, QWord>.Test;
 end;
 
+{ with 32 bits }
 procedure IntOperations;
 begin
   TConversion<LongInt, LongInt>.Test;
@@ -559,6 +597,7 @@ begin
   TConversion<LongInt, QWord>.Test;
 end;
 
+{ with 64 bits }
 procedure IntMaxOperations;
 begin
   TConversion<Int64, Int64>.Test;
@@ -576,6 +615,7 @@ begin
   TConversion<Int64, QWord>.Test;
 end;
 
+{ the kind for sizes, which has 32 or 64 bits }
 procedure SizeTOperations;
 begin
   TConversion<SizeUInt, LongInt>.Test;
@@ -587,6 +627,7 @@ end;
 procedure AddendOutOfRange;
 var n1, n2: TCheckedNumeric<Int64>;
 begin
+  { far above the range, but the sum is within it again }
   n1 := Low(Int64) + 2;
   n1 := n1 + (High(QWord) - 5);
   EXPECT_EQ(High(Int64) - 3, n1.ValueOrDefault(0));
@@ -600,6 +641,7 @@ procedure CastTests;
 var
   double_large: Double; Value: LongInt; Small: Byte; Checked: TCheckedNumeric<Byte>;
 
+  { stops the program, as the number does not fit }
   procedure CastNegative;
   begin
     checked_cast<LongWord>(-1);
@@ -610,6 +652,7 @@ var
     checked_cast<LongInt>(double_large);
   end;
 
+  { asks for a value that is not there }
   procedure DieForInvalid;
   begin
     Checked.ValueOrDie;
@@ -617,9 +660,11 @@ var
 
 begin
   double_large := 1.7e308;
+  { what fits stays as it is }
   EXPECT_EQ(0, checked_cast<LongInt>(QWord(0)));
   EXPECT_EQ(-1, saturated_cast<LongInt>(-1));
   EXPECT_EQ(1, saturated_cast<LongInt>(1));
+  { below 0 becomes 0 }
   EXPECT_EQ(0, saturated_cast<LongWord>(-1));
   EXPECT_EQ(1, saturated_cast<LongInt>(1.0));
   EXPECT_EQ(High(LongInt), saturated_cast<LongInt>(double_large));
@@ -628,6 +673,7 @@ begin
   EXPECT_EQ(Low(LongInt), saturated_cast<LongInt>(Double(Low(LongInt))));
   EXPECT_EQ(High(LongInt), saturated_cast<LongInt>(Double(High(LongInt))));
   EXPECT_EQ(0, saturated_cast<LongInt>(kNaN));
+  { this one fits only without a sign }
   EXPECT_TRUE(checked_cast<QWord>(Double(9223372036854775808.0)) = QWord($8000000000000000));
   EXPECT_CHECK_DEATH(CastNegative);
   EXPECT_CHECK_DEATH(CastLarge);
@@ -639,6 +685,7 @@ begin
   EXPECT_EQ(255, Small);
   Checked := Checked + 1;
   Small := 7;
+  { the variable keeps what it had }
   EXPECT_FALSE(Checked.AssignIfValid(Small));
   EXPECT_EQ(7, Small);
   EXPECT_CHECK_DEATH(DieForInvalid);
@@ -646,10 +693,12 @@ begin
   EXPECT_FALSE(Checked.IsValid);
 
   Value := Low(LongInt);
+  { the lowest number has no counterpart with a sign }
   EXPECT_TRUE(SafeUnsignedAbs(Value) = 2147483648);
   EXPECT_TRUE(SafeUnsignedAbs(Low(Int64)) = QWord($8000000000000000));
 end;
 
+{ at the ends of each range, one within and one outside }
 procedure TestIsValueInRangeForNumericType;
 begin
   EXPECT_TRUE(IsValueInRangeForNumericType<LongWord>(0));
@@ -662,6 +711,7 @@ begin
   EXPECT_FALSE(IsValueInRangeForNumericType<LongWord>(QWord($100000001)));
   EXPECT_FALSE(IsValueInRangeForNumericType<LongWord>(Low(LongInt)));
   EXPECT_FALSE(IsValueInRangeForNumericType<LongWord>(Low(Int64)));
+  { the part behind the point is cut off, which leaves 0 }
   EXPECT_TRUE(IsValueInRangeForNumericType<LongWord>(-0.9));
   EXPECT_FALSE(IsValueInRangeForNumericType<LongWord>(-1.0));
   EXPECT_TRUE(IsValueInRangeForNumericType<LongInt>(0));
@@ -710,6 +760,7 @@ begin
   EXPECT_TRUE(IsValueInRangeForNumericType<Int64>(Low(Int64)));
 end;
 
+{ calculating on with the result }
 procedure CompoundNumericOperations;
 var a, b, c, d, too_large: TCheckedNumeric<LongInt>;
 begin
@@ -730,18 +781,21 @@ begin
   EXPECT_TRUE(too_large.IsValid);
   too_large := too_large + d;
   EXPECT_FALSE(too_large.IsValid);
+  { once wrong, it stays wrong, even if it would fit again }
   too_large := too_large - d;
   EXPECT_FALSE(too_large.IsValid);
   too_large := too_large div d;
   EXPECT_FALSE(too_large.IsValid);
 end;
 
+{ the ends of the range, as near as such a number comes to them }
 const
   kMax: Single = 2147483647.0;
   kMin: Single = -2147483648.0;
   { the ones next to a half on the side of 0 }
   kBelowHalf: Single = 0.49999997;
 
+{ up to the next whole number }
 procedure CeilInt;
 begin
   EXPECT_EQ(High(LongInt), ClampCeil(kInfinity));
@@ -757,6 +811,7 @@ begin
   EXPECT_EQ(0, ClampCeil(-kNaN));
 end;
 
+{ down to the next whole number }
 procedure FloorInt;
 begin
   EXPECT_EQ(High(LongInt), ClampFloor(kInfinity));
@@ -772,6 +827,7 @@ begin
   EXPECT_EQ(0, ClampFloor(-kNaN));
 end;
 
+{ to the nearest one, and from the middle away from 0 }
 procedure RoundInt;
 begin
   EXPECT_EQ(High(LongInt), ClampRound(kInfinity));
@@ -793,6 +849,7 @@ begin
   EXPECT_EQ(0, ClampRound(-kNaN));
 end;
 
+{ the same with 64 bits }
 procedure TestInt64;
 const
   kMax: Double = 9223372036854775807.0;
@@ -829,6 +886,7 @@ type
     class procedure Test; static;
   end;
 
+{ here numbers go round: after the highest comes the lowest }
 class procedure TWrapping<T>.Test;
 var Highest, Lowest: T;
 
@@ -841,12 +899,14 @@ begin
   Highest := HighestOf<T>;
   Lowest := LowestOf<T>;
   Same(3, WrappingAdd<T>(1, 2));
+  { one more than the highest }
   Same(Lowest, WrappingAdd<T>(Highest, 1));
   Same(T(Lowest + 1), WrappingAdd<T>(Highest, 2));
   Same(T(-2), WrappingAdd<T>(Highest, Highest));
   Same(0, WrappingAdd<T>(Lowest, Lowest));
   Same(1, WrappingSub<T>(2, 1));
   Same(T(-1), WrappingSub<T>(1, 2));
+  { one less than the lowest }
   Same(Highest, WrappingSub<T>(Lowest, 1));
   Same(T(Highest - 1), WrappingSub<T>(Lowest, 2));
   Same(T(-1), WrappingSub<T>(Highest, Lowest));

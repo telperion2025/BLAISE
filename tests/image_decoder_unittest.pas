@@ -14,12 +14,14 @@ uses
   SysUtils, Math, base.base64, base.strings.string_view, blaise.testing,
   blink.image_decoder, blink.image_resource, skia.color, skia.pixmap;
 
+{ the tests write pictures as text }
 function Bytes(const Text: RawByteString): TBytes;
 begin
   SetLength(Result, Length(Text));
   Move(Text[1], Result[0], Length(Text));
 end;
 
+{ width and height, or none if it is no picture }
 function SizeOf_(const Text: RawByteString): string;
 var
   Info: TImageInfo;
@@ -30,9 +32,12 @@ begin
     Result := 'none';
 end;
 
+{ only the first bytes of a file are needed for this }
 procedure Sizes;
 const
+  { PNG has the size in its first part }
   kPng = #137'PNG'#13#10#26#10#0#0#0#13'IHDR'#0#0#1','#0#0#0#5#8#6#0#0#0#255#169#209'?'#0#0#0#0'IDAT5'#175#6#30;
+  { a note of a camera that the picture must be turned }
   kExif = 'Exif'#0#0'II*'#0#8#0#0#0#1#0#$12#1#3#0#1#0#0#0#6#0#0#0#0#0#0#0;
   { and the header of a scan: only then it is known to be one }
   kFrame = #255#$C0#0#17#8#0#20#0#30#3#1#17#0#2#17#1#3#17#1#255#$DA#0#12#3#1#0#2#0#3#0#0'?'#0;
@@ -41,16 +46,21 @@ begin
   EXPECT_EQ('30x20', SizeOf_(#255#216 + kFrame));
   { it lies on its side }
   EXPECT_EQ('20x30', SizeOf_(#255#216#255#$E1#0 + AnsiChar(Length(kExif) + 2) + kExif + kFrame));
+  { GIF }
   EXPECT_EQ('258x3', SizeOf_('GIF89a'#2#1#3#0#0#0#0','#0#0#0#0#1#0#1#0));
+  { WebP with loss }
   EXPECT_EQ('16x9', SizeOf_('RIFF'#22#0#0#0'WEBPVP8 '#10#0#0#0#$10#0#0#$9D#1#$2A#16#0#9#0));
+  { WebP without loss }
   EXPECT_EQ('2x5', SizeOf_('RIFF'#18#0#0#0'WEBPVP8L'#5#0#0#0#$2F#1#0#1#0#0));
   { its first line is the upper one }
   EXPECT_EQ('7x4', SizeOf_('BM'#0#0#0#0#0#0#0#0#54#0#0#0#40#0#0#0#7#0#0#0#$FC#$FF#$FF#$FF#1#0#24 +
     StringOfChar(AnsiChar(#0), 25)));
+  { an icon with two sizes, of which the larger counts }
   EXPECT_EQ('256x256', SizeOf_(#0#0#1#0#2#0#16#16 + StringOfChar(AnsiChar(#0), 10) + #38#0#0#0#0#0 +
     StringOfChar(AnsiChar(#0), 10) + #38#0#0#0));
 end;
 
+{ not a picture, or not enough of one }
 procedure Broken;
 begin
   EXPECT_EQ('none', SizeOf_('nothing'));
@@ -80,6 +90,7 @@ begin
   Delete(Result, 1, 1);
 end;
 
+{ PNG in several ways to write the pixels }
 procedure Png;
 const
   kStart = #137'PNG'#13#10#26#10#0#0#0#13'IHDR'#0#0#0;
@@ -96,6 +107,8 @@ const
   kGray = kStart + #3#0#0#0#2#16#0#0#0#0#232#143#229#133#0#0#0#2'tRNS@'#0#134#234#130'='#0#0#0#22'IDATx'#218'c``h' +
     #248#255#255'?'#131#144#137#3#3#195#127#0'#'#226#5#3#214'm'#244#183 + kEnd;
 begin
+  { pixels that are half transparent have darker numbers, as they are
+    multiplied }
   EXPECT_EQ('C81F3F00 00000000 50003F50 FF0028FF 00000000 50190D00 50190D0D FF505000 280D1F28 500D0D3F 00000000 ' +
     'FF50FF50 FF28C8C8 280D1F1F 00000000', PixelsOf(kFilters));
   EXPECT_EQ('FFFF0000 80008000 00000000 FF0A141E FFFF0000 00000000 FF0A141E FFFF0000 80008000 00000000 FFFF0000 ' +
@@ -103,6 +116,7 @@ begin
   EXPECT_EQ('FF000000 FF808080 FFFFFFFF FF121212 00000000 FF000000', PixelsOf(kGray));
 end;
 
+{ GIF with its lines in another order }
 procedure Gif;
 begin
   { in four passes, and not as wide as the picture }
@@ -113,6 +127,7 @@ begin
     #132#29#153#194#28'2@'#136'o'#20#0';'));
 end;
 
+{ BMP with a palette }
 procedure Bmp;
 begin
   { four bits for a pixel, with runs, the lowest line first }
@@ -137,6 +152,7 @@ begin
   Delete(Result, 1, 1);
 end;
 
+{ JPEG, whose pixels must be exactly those of Chromium }
 procedure Jpeg;
 const
   { of 16 by 32, with a quarter as many colours. It has no tables of codes, and a marker after half of it }
@@ -157,11 +173,14 @@ const
   kLine17 = 'FF006736 FF0B713F FF207E4A FF31836C FF407C9E FF4A77A0 FF557778 FF5F7171';
   kHalf3 = 'FF093200 FF213126 FF3D276F FF61249D FF8C29AA FFAE2DA4 FFC42AA2 FFC9209F';
   kSmall3 = 'FF0A3D12 FF2E3D68 FF6340A8 FF8F3F94 FFA5345F FFCE4966';
+  { what was not read stays transparent }
   kNothing = '00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000';
+  { so many bytes are the first half of it }
   kSecondHalf = 214;
 var
   Sequential, Progressive: TBytes;
 begin
+  { both files have the same picture }
   EXPECT_TRUE(Base64Decode(SV(kSequential), Sequential));
   EXPECT_TRUE(Base64Decode(SV(kProgressive), Progressive));
   EXPECT_EQ(kLine0, LineOf(Sequential, 16, 32, 0));
@@ -171,6 +190,7 @@ begin
   { smaller at once, by eighths }
   EXPECT_EQ(kHalf3, LineOf(Sequential, 8, 16, 3));
   EXPECT_EQ(kSmall3, LineOf(Progressive, 6, 12, 3));
+  { not a size that can be made this way }
   EXPECT_EQ('none', LineOf(Sequential, 8, 15, 3));
   { the last two lines that are there need the next ones }
   Sequential := Copy(Sequential, 0, kSecondHalf);
@@ -179,6 +199,7 @@ begin
   EXPECT_EQ(kNothing, LineOf(Sequential, 16, 32, 14));
 end;
 
+{ the size that a picture asks for, and its proportions }
 function Natural(const Text: RawByteString): string;
 var
   Sizing: TNaturalSizing;
@@ -197,6 +218,7 @@ begin
   Result := Result + ' ' + IntToStr(Round(Sizing.RatioWidth)) + ':' + IntToStr(Round(Sizing.RatioHeight));
 end;
 
+{ SVG: a unit, a percentage, or nothing at all }
 procedure Svg;
 begin
   EXPECT_EQ('30x96 30:96', Natural('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="30px" ' +
@@ -208,6 +230,7 @@ begin
   EXPECT_EQ('none', Natural('<html></html>'));
 end;
 
+{ WebP in its three forms }
 procedure Webp;
 const
   { of 3 by 5, with alpha }

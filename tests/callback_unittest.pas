@@ -69,6 +69,7 @@ end;
 
 { --------------------------------------------------------- callbacks --- }
 
+{ a callback that may be called only once is empty afterwards }
 procedure TestRunOnce;
 var Count: LongInt; Closure: TClosure;
 
@@ -83,9 +84,12 @@ begin
   RunOnce(Closure);
   EXPECT_EQ(1, Count);
   EXPECT_FALSE(Assigned(Closure));
+  { there is nothing to call any more }
   EXPECT_CHECK_DEATH(Again);
 end;
 
+{ one after the other, of which the first belongs to an object that may be
+  gone }
 procedure ThenAfterWeakPtr;
 var Counter: TCounter; Count: LongInt; Chain: TClosure;
 begin
@@ -103,6 +107,7 @@ end;
 
 { ----------------------------------------------- ScopedClosureRunner --- }
 
+{ an empty one has nothing to do }
 procedure ScopedClosureRunnerHasClosure;
 var Runner1, Runner2: TScopedClosureRunner;
 begin
@@ -111,6 +116,7 @@ begin
   EXPECT_TRUE(Runner2.HasClosure);
 end;
 
+{ it is called when the variable ends, whatever the reason }
 procedure ScopedClosureRunnerExitScope;
 var RunCount: LongInt;
 
@@ -127,6 +133,7 @@ begin
   EXPECT_EQ(1, RunCount);
 end;
 
+{ it can be taken out, and is then not called by itself }
 procedure ScopedClosureRunnerRelease;
 var RunCount: LongInt; C: TClosure;
 
@@ -146,6 +153,7 @@ begin
   EXPECT_EQ(1, RunCount);
 end;
 
+{ the one that is replaced is never called }
 procedure ScopedClosureRunnerReplaceClosure;
 var RunCount1, RunCount2: LongInt;
 
@@ -186,6 +194,7 @@ begin
   EXPECT_EQ(1, RunCount);
 end;
 
+{ one takes over what the other had to do }
 procedure ScopedClosureRunnerMoveAssignment;
 var RunCount1, RunCount2: LongInt;
 
@@ -193,6 +202,7 @@ var RunCount1, RunCount2: LongInt;
   var Runner2: TScopedClosureRunner;
   begin
     Runner2.ReplaceClosure(Increment(@RunCount2));
+    { its own one is called now, and the other later }
     Runner.MoveFrom(Runner2);
     EXPECT_EQ(1, RunCount1);
     EXPECT_EQ(0, RunCount2);
@@ -202,6 +212,7 @@ var RunCount1, RunCount2: LongInt;
   var Runner: TScopedClosureRunner;
   begin
     Runner.ReplaceClosure(Increment(@RunCount1));
+    { the inner one is gone, and has called nothing }
     Inner(Runner);
     EXPECT_EQ(1, RunCount1);
     EXPECT_EQ(0, RunCount2);
@@ -217,6 +228,7 @@ end;
 
 { ------------------------------------------------- CancelableClosure --- }
 
+{ a callback that somebody else has can be made to do nothing }
 procedure Cancel;
 var Count: LongInt; Cancelable: TCancelableClosure; Callback: TClosure;
 begin
@@ -233,6 +245,7 @@ begin
   Cancelable.Free;
 end;
 
+{ all callbacks that were given out, and those that are asked for later }
 procedure MultipleCancel;
 var Count: LongInt; Cancelable: TCancelableClosure; Callback1, Callback2, Callback3: TClosure;
 begin
@@ -250,6 +263,7 @@ begin
   Cancelable.Free;
 end;
 
+{ when the object is gone, its callbacks do nothing }
 procedure CallbackCanceledOnDestruction;
 var Count: LongInt; Cancelable: TCancelableClosure; Callback: TClosure;
 begin
@@ -263,6 +277,7 @@ begin
   EXPECT_EQ(1, Count);
 end;
 
+{ what belongs to the callback is freed at once, not only at the end }
 procedure CancelDropsCallback;
 var Cancelable: TCancelableClosure; Destructed: Boolean;
 
@@ -282,6 +297,7 @@ begin
   Cancelable.Free;
 end;
 
+{ another callback takes its place }
 procedure Reset;
 var Count: LongInt; Cancelable: TCancelableClosure; Callback, Callback2: TClosure;
 begin
@@ -302,6 +318,7 @@ begin
   Cancelable.Free;
 end;
 
+{ without a callback it counts as cancelled }
 procedure IsNull;
 var Count: LongInt; Cancelable: TCancelableClosure;
 begin
@@ -317,6 +334,7 @@ end;
 
 { ---------------------------------------------------- BarrierClosure --- }
 
+{ none to wait for: it is called at once }
 procedure RunImmediatelyForZeroClosures;
 var Count: LongInt; Barrier: TClosure;
 
@@ -334,6 +352,7 @@ begin
   EXPECT_CHECK_DEATH(Call);
 end;
 
+{ only the last of them calls it }
 procedure RunAfterNumClosures;
 var Count: LongInt; Barrier: TClosure;
 begin
@@ -346,6 +365,7 @@ begin
   EXPECT_EQ(1, Count);
 end;
 
+{ what is called at the end is let go of as soon as it was called }
 procedure ReleasesDoneClosureWhenDone;
 var Destructed: Boolean; Barrier: TClosure;
 

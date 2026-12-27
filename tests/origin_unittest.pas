@@ -21,11 +21,14 @@ uses
   base.strings.string_view, base.strings.string_util, base.unguessable_token, url.url_canon, url.url_util, url.gurl,
   url.origin, url.scheme_host_port, scheme_host_port_unittest, blaise.testing;
 
+{ an address, and the three parts of the origin that must come out }
 type
   TTupleCase = record
     Input, Scheme, Host: PAnsiChar;
     Port: Word;
   end;
+  { how the origin is written for pages, and how for people who look for
+    mistakes }
   TSerializationCase = record
     Url, Expected, Log: PAnsiChar;
   end;
@@ -34,13 +37,16 @@ type
     Scheme, Host: RawByteString;
     Port: Word;
   end;
+  { is the host of the address in this domain? }
   TDomainCase = record
     Url, Domain: PAnsiChar;
     Expected: Boolean;
   end;
+  { the kinds of origins from which addresses are opened }
   TDerivedOrigin = (kRegular, kOpaquePrecursor, kOpaqueUnique, kFile, kFileOpaquePrecursor, kFileHost, kFileHostOpaquePrecursor,
     kNewStandard, kNewStandardOpaquePrecursor, kNonStandardScheme, kNonStandardOpaquePrecursor, kNoAccess,
     kNoAccessOpaquePrecursor, kLocalNonStandard, kLocalNonStandardOpaquePrecursor);
+  { may a page with this origin have opened something with this address? }
   TDerivedCase = record
     Url: PAnsiChar;
     Origin: TDerivedOrigin;
@@ -48,10 +54,13 @@ type
   end;
 
 const
+  { an opaque origin is the same as no other one, and these addresses have
+    such }
   kOpaqueFromValid: array[0..10] of PAnsiChar = (
     'data:text/html,Hello!', 'javascript:alert(1)', 'about:blank', 'blob:null/foo', 'blob:data:foo',
     'blob:about://blank/', 'blob:about:blank/', 'blob:blob:http://www.example.com/guid-goes-here',
     'blob:filesystem:ws:b/.', 'blob:filesystem:ftp://a/b', 'blob:blob:file://localhost/foo/bar');
+  { not valid at all }
   kOpaqueFromInvalid: array[0..21] of PAnsiChar = (
     'file://example.com:443/etc/passwd', 'http', 'http:', 'http:/', 'http://', 'http://:', 'http://:1',
     'http::///invalid.example.com/', 'http://example.com:65536/', 'http://example.com:-1/',
@@ -60,6 +69,7 @@ const
     'filesystem:unknown-scheme://hostname/type/', 'filesystem:filesystem:http://example.org:88/foo/bar', 'http://[]/',
     'http://[2001:0db8:0000:0000:0000:0000:0000:0000:0001]/', 'unknown-scheme', 'local-std-with-host:',
     'noaccess-std-with-host:');
+  { scheme, host and port, with the usual port if none is there }
   kTupleOrigins: array[0..40] of TTupleCase = (
     (Input: 'file:///etc/passwd'; Scheme: 'file'; Host: ''; Port: 0),
     (Input: 'file://example.com/etc/passwd'; Scheme: 'file'; Host: 'example.com'; Port: 0),
@@ -80,6 +90,7 @@ const
     (Input: 'https://example.com/#1234'; Scheme: 'https'; Host: 'example.com'; Port: 443),
     (Input: 'https://u:p@example.com:123/?query#1234'; Scheme: 'https'; Host: 'example.com'; Port: 123),
     (Input: 'http://example/'; Scheme: 'http'; Host: 'example'; Port: 80),
+    { the origin of what is in it counts }
     (Input: 'blob:http://example.com/guid-goes-here'; Scheme: 'http'; Host: 'example.com'; Port: 80),
     (Input: 'blob:http://example.com:123/guid-goes-here'; Scheme: 'http'; Host: 'example.com'; Port: 123),
     (Input: 'blob:https://example.com/guid-goes-here'; Scheme: 'https'; Host: 'example.com'; Port: 443),
@@ -89,12 +100,14 @@ const
     (Input: 'filesystem:https://example.com/type/'; Scheme: 'https'; Host: 'example.com'; Port: 443),
     (Input: 'filesystem:https://example.com:123/type/'; Scheme: 'https'; Host: 'example.com'; Port: 123),
     (Input: 'filesystem:local-std-with-host:baz./type/'; Scheme: 'local-std-with-host'; Host: 'baz.'; Port: 0),
+    { numbers, in whatever way they are written }
     (Input: 'http://192.168.9.1/'; Scheme: 'http'; Host: '192.168.9.1'; Port: 80),
     (Input: 'http://[2001:db8::1]/'; Scheme: 'http'; Host: '[2001:db8::1]'; Port: 80),
     (Input: 'http://[2001:0db8:0000:0000:0000:0000:0000:0001]/'; Scheme: 'http'; Host: '[2001:db8::1]'; Port: 80),
     (Input: 'http://1/'; Scheme: 'http'; Host: '0.0.0.1'; Port: 80),
     (Input: 'http://1:1/'; Scheme: 'http'; Host: '0.0.0.1'; Port: 1),
     (Input: 'http://3232237825/'; Scheme: 'http'; Host: '192.168.9.1'; Port: 80),
+    { letters that are not English }
     (Input: 'http://'#$E2#$98#$83'.net/'; Scheme: 'http'; Host: 'xn--n3h.net'; Port: 80),
     (Input: 'blob:http://'#$E2#$98#$83'.net/'; Scheme: 'http'; Host: 'xn--n3h.net'; Port: 80),
     (Input: 'local-std-with-host:'#$E2#$86#$91#$E2#$86#$91#$E2#$86#$93#$E2#$86#$93#$E2#$86#$90#$E2#$86#$92#$E2#$86#$90#$E2#$86#$92'ba.'#$E2#$86#$91#$E2#$86#$91#$E2#$86#$93#$E2#$86#$93#$E2#$86#$90#$E2#$86#$92#$E2#$86#$90#$E2#$86#$92'ba.0.bg'; Scheme: 'local-std-with-host'; Host: 'xn--ba-rzuadaibfa.xn--ba-rzuadaibfa.0.bg'; Port: 0),
@@ -102,6 +115,7 @@ const
     (Input: 'ws://example.com/'; Scheme: 'ws'; Host: 'example.com'; Port: 80),
     (Input: 'wss://example.com/'; Scheme: 'wss'; Host: 'example.com'; Port: 443),
     (Input: 'wss://user:pass@example.com/'; Scheme: 'wss'; Host: 'example.com'; Port: 443));
+  { schemes that only the test has added, by their names }
   kCustomOpaque: array[0..10] of PAnsiChar = (
     'unknown-scheme:foo', 'unknown-scheme://bar', 'loca:foo', 'ocal:foo', 'local-suffix:foo', 'prefix-local:foo',
     'noaccess-std-with-host:foo', 'noaccess-std-with-host://bar', 'noaccess://host', 'local-noaccess://host',
@@ -122,6 +136,7 @@ const
   kNonSpecialTuple: array[0..1] of TTupleCase = (
     (Input: 'local://bar'; Scheme: 'local'; Host: 'bar'; Port: 0),
     (Input: 'also-local://bar'; Scheme: 'also-local'; Host: 'bar'; Port: 0));
+  { as pages see it, and with all that is inside }
   kSerialization: array[0..17] of TSerializationCase = (
     (Url: 'http://192.168.9.1/'; Expected: 'http://192.168.9.1'; Log: 'http://192.168.9.1'),
     (Url: 'http://[2001:db8::1]/'; Expected: 'http://[2001:db8::1]'; Log: 'http://[2001:db8::1]'),
@@ -141,9 +156,11 @@ const
     (Url: 'standard-but-noaccess://host/path'; Expected: 'null'; Log: 'null [internally: (nonce TBD) anonymous]'),
     (Url: 'local-but-nonstandard://host/path'; Expected: 'local-but-nonstandard://host'; Log: 'local-but-nonstandard://host'),
     (Url: 'local-but-nonstandard://host:123/path'; Expected: 'local-but-nonstandard://host'; Log: 'local-but-nonstandard://host'));
+  { as an old program wants it }
   kSerializationWebView: array[0..1] of TSerializationCase = (
     (Url: 'nonstandard://host/path'; Expected: 'nonstandard://'; Log: 'nonstandard://'),
     (Url: 'nonstandard://host:123/path'; Expected: 'nonstandard://'; Log: 'nonstandard://'));
+  { parts that are put together without being looked at again }
   kFromTuple: array[0..2] of TPartsCase = (
     (Scheme: 'http'; Host: 'example.com'; Port: 80),
     (Scheme: 'http'; Host: 'example.com'; Port: 123),
@@ -156,6 +173,7 @@ const
     (Scheme: 'http'; Host: 'example.com'; Port: 0),
     (Scheme: 'file'; Host: ''; Port: 0),
     (Scheme: 'file'; Host: 'example.com'; Port: 0));
+  { parts that no address could have }
   kUnsafelyInvalid: array[0..18] of TPartsCase = (
     (Scheme: ''; Host: ''; Port: 33),
     (Scheme: 'data'; Host: ''; Port: 0),
@@ -176,6 +194,7 @@ const
     (Scheme: 'host-only'; Host: 'example.com'; Port: 22),
     (Scheme: 'host-only'; Host: ''; Port: 0),
     (Scheme: 'file'; Host: ''; Port: 123));
+  { with a character 0, which could make two names look alike }
   kUnsafelyNulls: array[0..7] of TPartsCase = (
     (Scheme: 'http'#0'more'; Host: 'example.com'; Port: 80),
     (Scheme: 'http'#0; Host: 'example.com'; Port: 80),
@@ -185,6 +204,7 @@ const
     (Scheme: 'http'; Host: #0'example.com'; Port: 80),
     (Scheme: ''; Host: #0; Port: 0),
     (Scheme: #0; Host: ''; Port: 0));
+  { the end of the host, but only up to a point }
   kDomainIs: array[0..15] of TDomainCase = (
     (Url: 'http://google.com/foo'; Domain: 'google.com'; Expected: True),
     (Url: 'http://www.google.com:99/foo'; Domain: 'google.com'; Expected: True),
@@ -202,6 +222,7 @@ const
     (Url: 'filesystem:http://www.iamnotgoogle.com/foo/'; Domain: 'google.com'; Expected: False),
     (Url: 'file:///home/user/text.txt'; Domain: ''; Expected: False),
     (Url: 'file:///home/user/text.txt'; Domain: 'txt'; Expected: False));
+  { what may be opened from where }
   kDerived: array[0..53] of TDerivedCase = (
     (Url: 'https://a.com'; Origin: kRegular; Expected: True),
     (Url: 'https://a.com'; Origin: kOpaquePrecursor; Expected: True),
@@ -258,6 +279,7 @@ const
     (Url: 'local-but-nonstandard://b.com'; Origin: kLocalNonStandard; Expected: False),
     (Url: 'local-but-nonstandard://b.com'; Origin: kLocalNonStandardOpaquePrecursor; Expected: False));
 
+{ from an address as text }
 function OriginOf(const Url: RawByteString): TOrigin;
 begin
   Result := TOrigin.Create_(GURL(Url));
@@ -274,10 +296,12 @@ var
   C: PAnsiChar;
   Scheme: RawByteString;
 begin
+  { all are gone again when this is freed }
   Result := TScopedSchemeRegistryForTests.Create;
   for C in kSchemes do
   begin
     Scheme := C;
+    { the names say what each scheme is }
     if Pos('noaccess', Scheme) > 0 then AddNoAccessScheme(Scheme);
     if Pos('std-with-host', Scheme) > 0 then AddStandardScheme(Scheme, TSchemeType.SCHEME_WITH_HOST);
     if Pos('local', Scheme) > 0 then AddLocalScheme(Scheme);
@@ -285,6 +309,7 @@ begin
   end;
 end;
 
+{ both ways, as it must be the same }
 procedure EXPECT_SAME_ORIGIN(const A, B: TOrigin);
 begin
   EXPECT_TRUE(A.IsSameOriginWith(B), A.GetDebugString + ' and ' + B.GetDebugString);
@@ -333,6 +358,7 @@ begin
   end;
 end;
 
+{ an origin that nobody else has, and that does not know where it is from }
 procedure TestUniqueOpaqueOrigin(const Input: RawByteString);
 var Origin: TOrigin;
 begin
@@ -349,6 +375,7 @@ begin
   EXPECT_CROSS_ORIGIN(Origin, OriginOf(Input));
 end;
 
+{ an address with a real origin }
 procedure TestTuple(const C: TTupleCase);
 var
   Origin: TOrigin;
@@ -375,6 +402,7 @@ var
   Origin: TOrigin;
 begin
   Registry := SetUpAbstract;
+  { there every scheme has an origin }
   EnableNonStandardSchemesForAndroidWebView;
   { these are not opaque there }
   Origin := OriginOf('unknown-scheme://');
@@ -413,6 +441,7 @@ begin
   Registry.Free;
 end;
 
+{ these must all have an opaque one }
 procedure TestOpaque(const Inputs: array of PAnsiChar; Valid: Boolean);
 var
   Registry: TScopedSchemeRegistryForTests;
@@ -427,6 +456,7 @@ begin
   Registry.Free;
 end;
 
+{ and these a real one }
 procedure TestTuples(const Cases: array of TTupleCase);
 var
   Registry: TScopedSchemeRegistryForTests;
@@ -469,6 +499,7 @@ end;
 
 { ---- origin_unittest.cc ---- }
 
+{ other schemes than for the tests before }
 function SetUp: TScopedSchemeRegistryForTests;
 begin
   Result := TScopedSchemeRegistryForTests.Create;
@@ -480,6 +511,7 @@ begin
   AddNoAccessScheme('standard-but-noaccess');
 end;
 
+{ with all ways to compare }
 procedure DoEqualityComparisons(const A, B: TOrigin; ShouldCompareEqual: Boolean);
 var What: RawByteString;
 begin
@@ -492,6 +524,7 @@ begin
   EXPECT_EQ(not ShouldCompareEqual, A <> B, What);
 end;
 
+{ no parts, and nothing before it }
 procedure ExpectAnonymous(const A: TOrigin);
 begin
   EXPECT_TRUE(A.Opaque);
@@ -502,6 +535,7 @@ begin
   EXPECT_FALSE(A.GetTupleOrPrecursorTupleIfOpaque.IsValid);
 end;
 
+{ its secret number is made only when it is needed }
 procedure TestOpaqueOriginComparison;
 var A, B, C, Google: TOrigin;
 begin
@@ -556,18 +590,21 @@ begin
   EXPECT_TRUE(B = TOrigin.Resolve(GURL('about:blank?hello#whee'), B));
 end;
 
+{ the same origin has the same number for tables }
 procedure TestHashing;
 var Origin, Opaque, OpaqueCopy: TOrigin;
 begin
   Origin := OriginOf('http://www.google.com');
   EXPECT_FALSE(Opaque.HasNonceBeenDrawn);
   OpaqueCopy := Opaque;
+  { this needs the secret number }
   EXPECT_TRUE(OpaqueCopy.Hash = Opaque.Hash);
   EXPECT_TRUE(Opaque.HasNonceBeenDrawn);
   EXPECT_TRUE(Origin.Hash = OriginOf('http://www.google.com/other').Hash);
   EXPECT_FALSE(Origin.Hash = Opaque.Hash);
 end;
 
+{ no address, only the parts }
 procedure TestConstructFromTuple;
 var
   C: TPartsCase;
@@ -582,6 +619,7 @@ begin
   end;
 end;
 
+{ one address, written in both ways }
 procedure CheckSerialization(const C: TSerializationCase);
 var
   Url: TGURL;
@@ -616,6 +654,7 @@ begin
   Registry.Free;
 end;
 
+{ so that they can be put in order }
 procedure TestComparison;
 const
   { in order, by port, scheme and host }
@@ -629,11 +668,13 @@ begin
   for I := 0 to High(kUrls) do
     for J := I to High(kUrls) do
     begin
+      { the list is in order, so the places tell which is first }
       EXPECT_EQ(I < J, Origins[I] < Origins[J]);
       EXPECT_EQ(J < I, Origins[J] < Origins[I]);
     end;
 end;
 
+{ from parts that must be right already }
 procedure TestUnsafelyCreate;
 var
   C: TPartsCase;
@@ -650,6 +691,7 @@ begin
     EXPECT_TRUE(Origin.IsSameOriginWith(Origin));
     ExpectParsedUrlsEqual(GURL(Origin.Serialize), Origin.GetURL);
 
+    { the same with a secret number that is given }
     Nonce := TUnguessableToken.Create_;
     EXPECT_TRUE(TOrigin.UnsafelyCreateOpaqueOriginWithoutNormalization(C.Scheme, C.Host, C.Port, Nonce, Opaque));
     EXPECT_TRUE(Opaque.Opaque);
@@ -662,6 +704,7 @@ begin
   end;
 end;
 
+{ wrong parts must be refused }
 procedure TestUnsafelyCreateUniqueOnInvalidInput;
 var
   Registry: TScopedSchemeRegistryForTests;
@@ -689,6 +732,7 @@ begin
   Registry.Free;
 end;
 
+{ names end where they end, and not at a 0 }
 procedure TestUnsafelyCreateUniqueViaEmbeddedNulls;
 var
   C: TPartsCase;
@@ -702,6 +746,7 @@ begin
   end;
 end;
 
+{ is it in this domain? }
 procedure TestDomainIs;
 var
   C: TDomainCase;
@@ -714,6 +759,7 @@ begin
     EXPECT_TRUE(Url.IsValid);
     Origin := TOrigin.Create_(Url);
     EXPECT_EQ(C.Expected, Origin.DomainIs(Z(C.Domain)), C.Url);
+    { an opaque one is in no domain }
     EXPECT_FALSE(Origin.DeriveNewOpaqueOrigin.DomainIs(Z(C.Domain)), C.Url);
   end;
   { not valid }
@@ -725,6 +771,7 @@ begin
   EXPECT_FALSE(Origin.DomainIs(SV('com')));
 end;
 
+{ what a page may have opened }
 procedure TestCanBeDerivedFrom;
 var
   Registry: TScopedSchemeRegistryForTests;
@@ -755,12 +802,14 @@ begin
   Registry.Free;
 end;
 
+{ the text for people who look for mistakes }
 procedure TestGetDebugString;
 
   { with a nonce that is drawn, whatever it is }
   procedure ExpectWithNonce(const Origin: TOrigin; const Before, After: RawByteString);
   var S: RawByteString;
   begin
+    { the secret number has 32 digits }
     S := Origin.GetDebugString;
     EXPECT_EQ(Length(Before) + 32 + Length(After), Length(S));
     EXPECT_EQ(Before, Copy(S, 1, Length(Before)));
@@ -772,6 +821,7 @@ var Http, HttpOpaque, Data, DataDerived: TOrigin;
 begin
   Http := OriginOf('http://192.168.9.1');
   EXPECT_EQ(SV('http://192.168.9.1'), Http.GetDebugString);
+  { knows where it is from }
   HttpOpaque := Http.DeriveNewOpaqueOrigin;
   ExpectWithNonce(HttpOpaque, 'null [internally: (', ') derived from http://192.168.9.1]');
   EXPECT_EQ(SV('null [internally: derived from http://192.168.9.1]'), HttpOpaque.GetDebugString(False));
@@ -784,6 +834,7 @@ begin
   EXPECT_EQ(SV('file:// [internally: file://example.com]'), OriginOf('file://example.com/etc/passwd').GetDebugString);
 end;
 
+{ written and read again, for another process }
 procedure TestDeserialize;
 const
   kUrls: array[0..6] of PAnsiChar = ('https://a.com', 'http://a', 'http://a:80', 'file://a.com/etc/passwd',
@@ -803,6 +854,7 @@ begin
   end;
 end;
 
+{ not what was written by it }
 procedure TestDeserializeInvalid;
 const
   kTexts: array[0..4] of PAnsiChar = ('', 'deadbeef', '0123456789', 'https://a.com', 'https://192.168.1.1');
@@ -813,6 +865,7 @@ begin
   for C in kTexts do EXPECT_FALSE(TOrigin.Deserialize(Z(C), Origin), C);
 end;
 
+{ opaque ones whose number was not made yet }
 procedure TestSerializeTBDNonce;
 const
   kUrls: array[0..5] of PAnsiChar = ('data:uniqueness', 'data:,', 'data:text/html,Hello!', 'javascript:alert(1)',
@@ -845,6 +898,7 @@ begin
   end;
 end;
 
+{ now with a number, which must arrive too }
 procedure TestDeserializeValidNonce;
 var
   Opaque, Deserialized: TOrigin;
@@ -858,6 +912,7 @@ begin
   EXPECT_EQ(Opaque.GetDebugString, Deserialized.GetDebugString);
 end;
 
+{ with origins and with addresses }
 procedure TestIsSameOriginWith;
 var
   Opaque, Foo, Bar: TOrigin;
@@ -880,6 +935,7 @@ begin
   EXPECT_TRUE(Foo.IsSameOriginWith(GURL('blob:https://foo.com/guid')));
 end;
 
+{ schemes that only the test knows }
 procedure TestIsSameOriginLocalNonStandardScheme;
 var
   Registry: TScopedSchemeRegistryForTests;
@@ -895,6 +951,7 @@ begin
   Registry.Free;
 end;
 
+{ the old way to look at schemes that nobody knows }
 procedure TestOriginWithAndroidWebViewHackEnabled;
 var
   Registry: TScopedSchemeRegistryForTests;

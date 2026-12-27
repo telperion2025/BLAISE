@@ -39,6 +39,7 @@ implementation
 
 uses skrifa.font_data;
 
+{ a font that stands in the program, so that no file is needed }
 function CreateTestFont: TSkrifaFont;
 var Bytes: TBytes;
 begin
@@ -53,6 +54,7 @@ begin
   Move(kVariableFont[0], Result[0], Length(kVariableFont));
 end;
 
+{ the names that fonts use for weight and width }
 function WeightAndWidth(Weight, Width: LongInt): TVariationSettings;
 begin
   Result := [TVariationSetting.Create(FontTag('wght'), Weight), TVariationSetting.Create(FontTag('wdth'), Width)];
@@ -74,11 +76,13 @@ var P, I, OffCurve: LongInt;
   end;
 
 begin
+  { the end of a part has no point }
   Result := '';
   P := 0;
   for I := 0 to Path.VerbCount - 1 do
   begin
     if Path.Verbs[I] = TGlyphVerb.kClose then Continue;
+    { how many points come before the one at the end }
     case Path.Verbs[I] of
       TGlyphVerb.kQuadTo: OffCurve := 1;
       TGlyphVerb.kCubicTo: OffCurve := 2;

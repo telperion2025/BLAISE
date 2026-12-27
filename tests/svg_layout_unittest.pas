@@ -19,6 +19,7 @@ uses
   Math, blaise.testing, layout_test_page, shaping_fonts, blink.block_node, blink.layout_object,
   blink.layout_result, blink.svg_layout, blink.svg_layout_data, blink.svg_text_data, gfx.geometry;
 
+{ a page with the fonts that Chromium's tests have }
 procedure LoadAndLayout(const Html: UnicodeString);
 begin
   UseTestFonts;
@@ -26,6 +27,7 @@ begin
   LayoutPage(LayoutView);
 end;
 
+{ no endless numbers, and none that are none }
 function IsFinite(const R: TRectF): Boolean;
 begin
   Result := not (IsNan(R.X) or IsInfinite(R.X) or IsNan(R.Y) or IsInfinite(R.Y) or IsNan(R.Width) or
@@ -42,6 +44,7 @@ end;
 
 { --- LayoutSVGShapeTest }
 
+{ without a radius there is no circle, however thick its line is }
 procedure StrokeBoundingBoxOnEmptyShape;
 var
   R: TRectF;
@@ -53,6 +56,7 @@ end;
 
 { --- LayoutSVGInlineTest }
 
+{ a path within a path is not allowed }
 procedure IsChildAllowed;
 begin
   LoadPage('<svg><text><textPath><a id="anchor"><textPath />');
@@ -62,6 +66,7 @@ end;
 
 { --- LayoutSVGTextTest }
 
+{ the text is stretched to 300 pixels }
 procedure AbsoluteQuads;
 var
   R: TRectF;
@@ -71,6 +76,7 @@ begin
     ' height="400"><text id="t" font-size="16" x="7" textLength="300">Foo</text></svg>');
   { without the ink of letters that reaches out of it }
   R := TRectF.Create(0, 0, 0, 0);
+  { the boxes of the letters }
   for Item in TPhysicalBoxFragment(BoxOf('t').SVG.Content).Items.Items do
     if Item.SVG <> nil then
       R.Union(Item.SVG.Rect);
@@ -78,6 +84,7 @@ begin
   EXPECT_DOUBLE_EQ(307, R.Right);
 end;
 
+{ with a scale that is far too large }
 procedure ObjectBoundingBox;
 begin
   ExpectLaidOut('<html><body><svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"' +
@@ -90,6 +97,7 @@ procedure BoxesOfParts;
 var
   Part: TLayoutObject;
 begin
+  { the part is moved down by 30 }
   LoadAndLayout('<svg><text id="t" x="10" y="50" textLength="100">ab<tspan id="p" dy="30">cd</tspan></text></svg>');
   Part := BoxOf('p');
   EXPECT_TRUE(Part.SVG.HasBox, 'the part has a box');
@@ -100,6 +108,7 @@ end;
 
 { --- SvgTextLayoutAlgorithmTest }
 
+{ letters of other scripts along a line }
 procedure PositionOnPathCrash;
 begin
   ExpectLaidOut('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">' +
@@ -108,11 +117,13 @@ begin
     '&#xE0A;&#xE38;&#xE15;&#xE34;&#xE19;&#xE31;&#xE19;&#xE17;&#xE4C;</textPath></text></svg>');
 end;
 
+{ a length for no text at all }
 procedure EmptyTextLengthCrash;
 begin
   ExpectLaidOut('<svg><text id="t">'#10'C AxBxC'#10'<textPath textLength="100"></textPath></text>');
 end;
 
+{ only characters that cannot be seen }
 procedure EmptyTextLengthSpacingAndGlyphsCrash;
 begin
   ExpectLaidOut('<svg xmlns="http://www.w3.org/2000/svg"><text id="t" textLength="5"' +
@@ -127,6 +138,7 @@ begin
   EXPECT_TRUE(BoxOf('test-body-content').SVG.Content <> nil, 'the text is laid out');
 end;
 
+{ a character that begins a new page }
 procedure ControlCharCrash;
 begin
   ExpectLaidOut('<style>text { white-space: pre; }</style><svg xmlns="http://www.w3.org/2000/svg">' +
@@ -135,6 +147,7 @@ end;
 
 { --- SvgTextLayoutAttributesBuilderTest }
 
+{ the text path within the link within the text path }
 procedure TextPathCrash;
 begin
   LoadAndLayout('<svg><text id="t"><textPath><a><textPath />');
@@ -143,12 +156,14 @@ end;
 
 { --- SVGForeignObjectElementTest }
 
+{ a pattern is only used by others, and not shown itself }
 procedure NoLayoutObjectInNonRendered;
 begin
   LoadPage('<svg><pattern><foreignObject id="fo"></foreignObject></pattern></svg>');
   EXPECT_TRUE(BoxOf('fo') = nil, 'it has no box in a pattern');
 end;
 
+{ the pattern stands within the gradient that it uses }
 procedure ReferenceForeignObjectInNonRenderedCrash;
 begin
   LoadAndLayout('<style>div { writing-mode: vertical-rl; } div > svg { float: right; }</style><svg>' +

@@ -22,6 +22,7 @@ uses
   blink.grid_area, blink.grid_track_list, blink.grid_track_collection, blink.grid_data, blink.grid_node,
   blink.grid_track_sizing_algorithm, layout_test_page;
 
+{ lays the box with this name out, with this much place }
 function LayoutBox(const Id: UnicodeString; const Width, Height: TLayoutUnit): TLayoutResult;
 var
   Space: TConstraintSpace;
@@ -47,6 +48,7 @@ var
   OofChildren: TArray<TLayoutBox>;
 begin
   Grid := BoxOf(Id) as TLayoutBox;
+  { it was laid out already, so the places are known }
   MustPlaceAgain := False;
   Result := ConstructGridItems(Grid, GridCacheOf(Grid).Placement.LineResolver, MustPlaceAgain, OofChildren,
     HasNestedSubgrid);
@@ -109,6 +111,7 @@ begin
   Result := Trim(Result);
 end;
 
+{ the tracks as the style names them }
 function TracksOf(const Id: UnicodeString; Direction: TGridTrackDirection): TComputedGridTrackList;
 begin
   Result := TGridTemplate.Create(BoxOf(Id).Style).TemplateTracks[Direction];
@@ -141,6 +144,7 @@ begin
       Fragment.Children[I].Fragment.Size.Height.ToString;
 end;
 
+{ the place an item has in rows of a known height, with the gaps between them }
 procedure GridLayoutAlgorithmAvailableRowSizes;
 var
   Data: TGridLayoutData;
@@ -155,12 +159,14 @@ begin
     '4/6; "></div></div>');
   Data := LayoutGrid('grid1', 100, 100);
   Text := '';
+  { from the rows, for each of the items }
   for I := 0 to ItemsOf('grid1', Data).Count - 1 do
     Text := Text + ItemsOf('grid1', Data)[I].CalculateAvailableSize(Data.Tracks[TGridTrackDirection.kForRows],
       Unused).ToInt.ToString + ' ';
   EXPECT_EQ('0 110 210 100 110 ', Text);
 end;
 
+{ tracks that are the same for all items are one range }
 procedure GridLayoutAlgorithmRanges;
 var
   Data: TGridLayoutData;
@@ -170,9 +176,11 @@ begin
     'id="cell2">Cell 2</div><div id="cell3">Cell 3</div><div id="cell4">Cell 4</div></div>');
   Data := LayoutGrid('grid1', 100, 100);
   EXPECT_EQ('0+1 1+1 2+1 3+1 4+4', RangesText(Data.Tracks[TGridTrackDirection.kForColumns]));
+  { a thousand rows cost no more than two }
   EXPECT_EQ('0+1 1+999', RangesText(Data.Tracks[TGridTrackDirection.kForRows]));
 end;
 
+{ as many columns as there is room for }
 procedure GridLayoutAlgorithmRangesWithAutoRepeater;
 var
   Data: TGridLayoutData;
@@ -185,6 +193,7 @@ begin
   EXPECT_EQ('0+1 1+19 20+1 21+1', RangesText(Data.Tracks[TGridTrackDirection.kForRows]));
 end;
 
+{ tracks that nobody described, because items are put there }
 procedure GridLayoutAlgorithmRangesImplicit;
 var
   Data: TGridLayoutData;
@@ -199,6 +208,7 @@ begin
   EXPECT_EQ('0+1 1+1', RangesText(Data.Tracks[TGridTrackDirection.kForRows]));
 end;
 
+{ the columns follow from the order of the items }
 procedure GridLayoutAlgorithmRangesImplicitAutoColumns;
 var
   Data: TGridLayoutData;
@@ -212,6 +222,7 @@ begin
   EXPECT_EQ('0+1 1+1', RangesText(Data.Tracks[TGridTrackDirection.kForRows]));
 end;
 
+{ the rows follow from the order of the items }
 procedure GridLayoutAlgorithmRangesImplicitAutoRows;
 var
   Data: TGridLayoutData;
@@ -225,6 +236,7 @@ begin
   EXPECT_EQ('0+1 1+1', RangesText(Data.Tracks[TGridTrackDirection.kForRows]));
 end;
 
+{ one item has a place, and the others go around it }
 procedure GridLayoutAlgorithmRangesImplicitMixed;
 var
   Data: TGridLayoutData;
@@ -237,6 +249,7 @@ begin
   EXPECT_EQ('0+1 1+1 2+1', RangesText(Data.Tracks[TGridTrackDirection.kForRows]));
 end;
 
+{ one has a place, and the others take what is free }
 procedure GridLayoutAlgorithmAutoGridPositions;
 begin
   LoadPage('<style> body{font: 10px/1 Ahem} #grid{display: grid; width: 400px; height: 400px; grid-template-columns: ' +
@@ -250,6 +263,7 @@ begin
     AreasText('grid'));
 end;
 
+{ with dense, small items fill gaps that were left before }
 procedure GridLayoutAlgorithmAutoDense;
 begin
   LoadPage('<style> #grid{display: grid; grid-auto-flow: dense; grid-template-columns: repeat(10, 40px); ' +
@@ -273,6 +287,7 @@ begin
     AreasText('grid'));
 end;
 
+{ lines counted from the end, and a number of tracks before a line }
 procedure GridLayoutAlgorithmGridPositions;
 var
   Data: TGridLayoutData;
@@ -285,6 +300,7 @@ begin
   EXPECT_EQ('0+1 1+2 3+1 4+1 5+1', RangesText(Data.Tracks[TGridTrackDirection.kForRows]));
 end;
 
+{ sizes that are known without looking at the items, also in percent }
 procedure GridLayoutAlgorithmResolveFixedTrackSizes;
 var
   Data: TGridLayoutData;
@@ -297,10 +313,12 @@ begin
   EXPECT_EQ('80/100 50/50 70/70', SetsText(Data.SizingCollection(TGridTrackDirection.kForRows)));
 end;
 
+{ which items lie in tracks whose size depends on what is in them, or on what is left over }
 procedure GridLayoutAlgorithmDetermineGridItemsSpanningIntrinsicOrFlexTracks;
 var
   Data: TGridLayoutData;
 begin
+  { a mixture of such tracks and fixed ones }
   LoadPage('<style> #grid{display: grid; grid-template-columns: repeat(2, min-content 1fr 2px 3px); ' +
     'grid-template-rows: max-content 1fr 50px fit-content(100px)} #item0{grid-column: 4 / 6; grid-row: -3 / -2} ' +
     '#item1{grid-column: 6 / 8; grid-row: -2 / -1} #item2{grid-column: 3 / 5; grid-row: -4 / -3} ' +
@@ -313,6 +331,7 @@ begin
   EXPECT_EQ('2', ItemsWith(Data, TGridTrackDirection.kForRows, TTrackSpanProperty.kHasFlexibleTrack));
 end;
 
+{ from here on the finished boxes are compared }
 procedure FixedSizePositioning;
 begin
   LoadPage('<style> body{font: 10px/1 Ahem} #grid{display: grid; width: 200px; height: 200px; grid-template-columns: ' +
@@ -323,6 +342,7 @@ begin
     ItemsText);
 end;
 
+{ rows and columns that are made as they are needed }
 procedure FixedSizePositioningAutoRows;
 begin
   LoadPage('<style> body{font: 10px/1 Ahem} #grid{display: grid; width: 200px; height: 200px; grid-auto-columns: ' +
@@ -333,6 +353,7 @@ begin
     ItemsText);
 end;
 
+{ the order in the page has nothing to do with the places }
 procedure SpecifiedPositionsOutOfOrder;
 begin
   LoadPage('<style> body{font: 10px/1 Ahem} #grid{display: grid; width: 400px; height: 400px; grid-template-columns: ' +
@@ -346,6 +367,7 @@ begin
     ItemsText);
 end;
 
+{ a gap between the tracks }
 procedure GridWithGap;
 begin
   LoadPage('<style> body{font: 10px/1 Ahem} #grid{display: grid; width: 200px; height: 200px; grid-template-columns: ' +
@@ -356,6 +378,7 @@ begin
     ItemsText);
 end;
 
+{ a gap in percent of the size of the grid }
 procedure GridWithPercentGap;
 begin
   LoadPage('<style> body{font: 10px/1 Ahem} #grid{display: grid; width: 100px; height: 50px; grid-column-gap: 50%; ' +
@@ -367,6 +390,7 @@ begin
     ItemsText);
 end;
 
+{ without a height it is as high as its rows and the gap }
 procedure AutoSizedGridWithGap;
 begin
   LoadPage('<style> body{font: 10px/1 Ahem} #grid{display: grid; width: auto; height: auto; grid-column-gap: 50px; ' +
@@ -378,6 +402,7 @@ begin
     ItemsText);
 end;
 
+{ a gap in percent of a height that follows from the rows themselves }
 procedure AutoSizedGridWithPercentageGap;
 begin
   LoadPage('<style> #grid{display: grid; width: auto; height: auto; grid-template-columns: 100px 100px 100px; ' +
@@ -387,6 +412,7 @@ begin
     ItemsText);
 end;
 
+{ an item that fills its track does not cover the gap }
 procedure ItemsSizeWithGap;
 begin
   LoadPage('<style> body{font: 10px/1 Ahem} #grid{display: grid; width: 340px; height: 100px; grid-template-columns: ' +
@@ -399,6 +425,7 @@ begin
     ItemsText);
 end;
 
+{ items that are taken out of the grid can still be placed at its lines }
 procedure PositionedOutOfFlowItems;
 begin
   LoadPage('<style> #grid{display: grid; grid: 100px 100px 100px / 100px 100px 100px; width: 300px; height: auto; ' +
@@ -424,6 +451,7 @@ begin
     ItemsText);
 end;
 
+{ a grid in a grid can use the tracks of the outer one }
 procedure NGGridAxisType;
 begin
   LoadPage('<style> #grid{display: grid} #subgrid{grid-template-columns: subgrid; grid-template-rows: subgrid ' +
@@ -434,6 +462,7 @@ begin
   EXPECT_TRUE(TracksOf('subgrid', TGridTrackDirection.kForRows).IsSubgridded);
 end;
 
+{ names for the lines that it takes over }
 procedure SubgridLineNameList;
 begin
   LoadPage('<style> #grid{display: grid} #subgrid{grid-template-columns: subgrid; grid-template-rows: subgrid [a] ' +
@@ -445,6 +474,7 @@ begin
   EXPECT_EQ('a0 b1 c2', LinesText(TracksOf('subgrid', TGridTrackDirection.kForRows).NamedLines));
 end;
 
+{ names that are repeated, a certain number of times or as often as they fit }
 procedure SubgridLineNameListWithRepeaters;
 begin
   LoadPage('<style> #grid{display: grid} #subgrid{grid-template-columns: subgrid [a] repeat(auto-fill, [b] [c]) [d]; ' +

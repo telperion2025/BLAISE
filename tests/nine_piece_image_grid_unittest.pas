@@ -24,8 +24,10 @@ type
   TPieces = array[0..8] of string;
 
 const
+  { a border made of a picture is cut into nine pieces }
   kNames: TPieces = (
     'top left', 'bottom left', 'left', 'top right', 'bottom right', 'right', 'top', 'bottom', 'middle');
+  { where each of them lies: from the left, and from the top }
   kColumns: array[0..8] of LongInt = (0, 0, 0, 2, 2, 2, 1, 1, 1);
   kRows: array[0..8] of LongInt = (0, 2, 1, 0, 2, 1, 0, 2, 1);
 
@@ -34,10 +36,12 @@ begin
   Result := Grid.PieceAt(kColumns[Index], kRows[Index]);
 end;
 
+{ no more than four digits, and no needless 0 at the end }
 function Number(Value: Double): string;
 var
   Whole: Int64;
 begin
+  { as a whole number, so that all machines round alike }
   Whole := Round(Value * 10000);
   Str(Whole div 10000, Result);
   Whole := Whole mod 10000;
@@ -48,11 +52,13 @@ begin
     SetLength(Result, Length(Result) - 1);
 end;
 
+{ left, top, width and height }
 function RectText(const R: TRectF): string;
 begin
   Result := Number(R.X) + ' ' + Number(R.Y) + ' ' + Number(R.Width) + ' ' + Number(R.Height);
 end;
 
+{ how a side is filled: pulled, repeated, or repeated so that whole pictures fit }
 function RuleText(Rule: TCSSValueID): string;
 begin
   case Rule of
@@ -67,6 +73,7 @@ end;
 
 function Describe(const Piece: TNinePiece): string;
 begin
+  { nothing would be seen of it }
   if not Piece.IsDrawable then
     Exit('-');
   Result := RectText(Piece.Dest) + ' < ' + RectText(Piece.Source);
@@ -75,6 +82,7 @@ begin
       + RuleText(Piece.RuleY);
 end;
 
+{ all nine pieces }
 procedure Check(const Grid: TNinePieceGrid; const Wanted: TPieces);
 var
   I: LongInt;
@@ -88,12 +96,14 @@ begin
   Result := TPhysicalBoxStrut.Create(LayoutUnit(Top), LayoutUnit(Right), LayoutUnit(Bottom), LayoutUnit(Left));
 end;
 
+{ so many times the width of the border }
 function Times(Number: Double): TBorderImageWidth;
 begin
   Result.IsNumber := True;
   Result.Number := Number;
 end;
 
+{ the same for all four sides }
 function Values(const Slice: TLength; Fill: Boolean = False; RuleX: TCSSValueID = Kw.kStretch;
   RuleY: TCSSValueID = Kw.kStretch): TNinePieceValues;
 var
@@ -115,6 +125,7 @@ begin
   Result := TNinePieceGrid.Create(Values, TSizeF.Create(100, 100), 1, 1, 1, TRect.Create(0, 0, 100, 100), Border);
 end;
 
+{ no border, so nothing to draw }
 procedure NoDrawables;
 var
   Grid: TNinePieceGrid;
@@ -125,6 +136,7 @@ begin
     EXPECT_FALSE(Piece(Grid, I).IsDrawable);
 end;
 
+{ the middle too, as it is asked for }
 procedure AllDrawable;
 var
   Grid: TNinePieceGrid;
@@ -135,6 +147,7 @@ begin
     EXPECT_TRUE(Piece(Grid, I).IsDrawable);
 end;
 
+{ usually the content of the box is in the middle }
 procedure NoFillMiddleNotDrawable;
 var
   Grid: TNinePieceGrid;
@@ -145,6 +158,7 @@ begin
     EXPECT_EQ(I <> 8, Piece(Grid, I).IsDrawable);
 end;
 
+{ the corners take all, so there is nothing left for the sides }
 procedure EmptySidesNotDrawable;
 var
   Grid: TNinePieceGrid;
@@ -156,6 +170,7 @@ begin
     EXPECT_EQ(Piece(Grid, I).IsCorner, Piece(Grid, I).IsDrawable);
 end;
 
+{ a corner needs both of its sides }
 procedure TopLeftDrawable;
 var
   Slices: TNinePieceValues;
@@ -167,11 +182,13 @@ begin
   EXPECT_TRUE(Piece(Hundred(Slices, Strut(10, 0, 0, 10)), 0).IsDrawable);
 end;
 
+{ borders that are wider than the box get smaller, all by the same amount }
 procedure ScaleDownBorder;
 var
   Slices: TNinePieceValues;
   Side: TBoxSide;
 
+  { the four corners as text, and are the sides empty? }
   procedure CheckSizes(const Wanted: array of string; EdgesAreEmpty: Boolean);
   const
     kCorners: array[0..3] of LongInt = (0, 3, 1, 4);
@@ -195,6 +212,7 @@ var
 begin
   Slices := Values(TLength.FromPixels(10));
   for Side := Low(TBoxSide) to High(TBoxSide) do
+    { 60 at each side of 100 }
     Slices.Widths[Side] := Times(6);
   CheckSizes(['50x50', '50x50', '50x50', '50x50'], True);
   { a third and two thirds, where one has to be rounded up }
@@ -211,6 +229,7 @@ begin
   CheckSizes(['5x50', '5x50', '5x50', '5x50'], False);
 end;
 
+{ parts that take the whole picture, so the middle has nothing left }
 procedure AbuttingEdges;
 var
   Slices: TNinePieceValues;
@@ -224,6 +243,7 @@ begin
   for Side := Low(TBoxSide) to High(TBoxSide) do
   begin
     Slices.Widths[Side].IsNumber := False;
+    { as wide as the part of the picture }
     Slices.Widths[Side].Length := TLength.Create(TLengthType.kAuto);
   end;
   Grid := TNinePieceGrid.Create(Slices, TSizeF.Create(200, 35), 1, 1, 1, TRect.Create(0, 0, 250, 35),
@@ -235,6 +255,7 @@ begin
   EXPECT_EQ('75 20 150 15', RectText(Piece(Grid, 7).Dest));
 end;
 
+{ what each piece takes and where it goes, for five ways to say it }
 procedure Painting;
 const
   kWanted: array[0..4] of TPieces = (
@@ -293,13 +314,19 @@ var
 begin
   Fifth := TLength.FromPercent(20);
   None := TLength.FromPixels(0);
+  { no parts at the sides, so the picture fills the middle }
   Check(Hundred(Values(None, True), Strut(0, 0, 0, 0)), kWanted[0]);
+  { only at the bottom there is a border }
   Check(Hundred(Values(Fifth, True), Strut(0, 0, 10, 0)), kWanted[1]);
+  { a border all around, and nothing in the middle }
   Check(Hundred(Values(Fifth), Strut(10, 10, 10, 10)), kWanted[2]);
+  { only at the left, with whole pictures }
   Check(Hundred(Values(Fifth, False, Kw.kStretch, Kw.kRound), Strut(0, 0, 0, 10)), kWanted[3]);
+  { the whole picture in the middle, with spaces between }
   Check(Hundred(Values(None, True, Kw.kStretch, Kw.kSpace), Strut(10, 10, 10, 10)), kWanted[4]);
 end;
 
+{ with everything twice as large the parts of the picture are too }
 procedure Zoomed;
 const
   kWanted: TPieces = (
@@ -317,6 +344,7 @@ begin
     TRect.Create(0, 0, 200, 200), Strut(20, 20, 20, 20)), kWanted);
 end;
 
+{ parts that are not whole pixels }
 procedure ZoomedNarrowSlices;
 const
   { 2.2 as near as a layout unit comes to it: 2.203125 }
@@ -330,12 +358,14 @@ const
     '33 0 154 33 < 2.2031 0 2.1938 2.2031, 14.9787 14.9787 stretch stretch',
     '33 187 154 33 < 2.2031 4.3969 2.1938 2.2031, 14.9787 14.9787 stretch stretch',
     '33 33 154 154 < 2.2031 2.2031 2.1938 2.1938, 70.1994 70.1994 stretch stretch');
+  { the zoom of the page }
   kZoom: Single = 2.2;
 begin
   Check(TNinePieceGrid.Create(Values(TLength.FromPixels(1), True), TSizeF.Create(3 * kZoom, 3 * kZoom), kZoom, kZoom,
     kZoom, TRect.Create(0, 0, 220, 220), Strut(33, 33, 33, 33)), kWanted);
 end;
 
+{ the middle has a scale of its own }
 procedure ZoomedMiddleNoLeftRightEdge;
 var
   Slices: TNinePieceValues;

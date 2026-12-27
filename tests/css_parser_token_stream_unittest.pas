@@ -35,6 +35,8 @@ type
   end;
 
 const
+  { the upper row is the text, the lower one says where to go back and from
+    where }
   kRestartData: array[0..17] of TRestartData = (
     (Input: 'x y z'; Restart: '^ <  '; Ref: 'x x y z'),
     (Input: 'x y z'; Restart: '  ^ <'; Ref: 'x y y z'),
@@ -55,16 +57,19 @@ const
     (Input: 'x y {([ a b c d'; Restart: '        ^   <  '; Ref: 'x y {([ a b a b c d'),
     (Input: 'x y {([ a b c d'; Restart: '        ^     <'; Ref: 'x y {([ a b c a b c d'));
 
+{ the next token, or the end }
 function ConsumeInTest(var Stream: TCSSParserTokenStream): PCSSParserToken;
 begin
   Result := Stream.Consume;
 end;
 
+{ the token, and all spaces behind it }
 function ConsumeIncludingWhitespaceInTest(var Stream: TCSSParserTokenStream): TCSSParserToken;
 begin
   Result := Stream.ConsumeIncludingWhitespace;
 end;
 
+{ up to where the stream says that it ends, as text }
 function GetUntilEndOfBlock(var Stream: TCSSParserTokenStream): UnicodeString;
 var
   Sb: UnicodeString;
@@ -74,6 +79,7 @@ begin
   Result := Sb;
 end;
 
+{ nothing to read is the end, however often it is asked for }
 procedure CSSParserTokenStreamTest_EmptyStream;
 var
   Stream: TCSSParserTokenStream;
@@ -84,6 +90,7 @@ begin
   EXPECT_TRUE(Stream.AtEnd);
 end;
 
+{ looking does not take anything }
 procedure CSSParserTokenStreamTest_PeekThenConsume;
 var
   Stream: TCSSParserTokenStream;
@@ -94,6 +101,7 @@ begin
   EXPECT_TRUE(Stream.AtEnd);
 end;
 
+{ it can be taken without looking first }
 procedure CSSParserTokenStreamTest_ConsumeThenPeek;
 var
   Stream: TCSSParserTokenStream;
@@ -103,6 +111,7 @@ begin
   EXPECT_TRUE(Stream.AtEnd);
 end;
 
+{ a space is a token too }
 procedure CSSParserTokenStreamTest_ConsumeMultipleTokens;
 var
   Stream: TCSSParserTokenStream;
@@ -114,6 +123,7 @@ begin
   EXPECT_TRUE(Stream.AtEnd);
 end;
 
+{ looking twice gives the same, and then the quick ways can be used }
 procedure CSSParserTokenStreamTest_UncheckedPeekAndConsumeAfterPeek;
 var
   Stream: TCSSParserTokenStream;
@@ -125,6 +135,7 @@ begin
   EXPECT_TRUE(Stream.AtEnd);
 end;
 
+{ asking for the end looks ahead as well }
 procedure CSSParserTokenStreamTest_UncheckedPeekAndConsumeAfterAtEnd;
 var
   Stream: TCSSParserTokenStream;
@@ -136,6 +147,7 @@ begin
   EXPECT_TRUE(Stream.AtEnd);
 end;
 
+{ all spaces together are one token }
 procedure CSSParserTokenStreamTest_ConsumeWhitespace;
 var
   Stream: TCSSParserTokenStream;
@@ -145,6 +157,7 @@ begin
   EXPECT_TRUE(Stream.AtEnd);
 end;
 
+{ spaces behind it are taken with it }
 procedure CSSParserTokenStreamTest_ConsumeIncludingWhitespace;
 var
   Stream: TCSSParserTokenStream;
@@ -154,6 +167,7 @@ begin
   EXPECT_TRUE(Stream.AtEnd);
 end;
 
+{ a block that was not read to its end is skipped as a whole }
 procedure CSSParserTokenStreamTest_BlockErrorRecoveryConsumesRestOfBlock;
 var
   Stream: TCSSParserTokenStream; Guard: TCSSParserTokenStream.TBlockGuard;
@@ -162,10 +176,12 @@ begin
   Guard.Enter(Stream);
   EXPECT_TRUE(ConsumeInTest(Stream).GetType = kIdentToken);
   EXPECT_FALSE(Stream.AtEnd);
+  { the rest of the block, with its end }
   Guard.Leave;
   EXPECT_TRUE(ConsumeInTest(Stream).GetType = kNumberToken);
 end;
 
+{ read to its end, it is no different }
 procedure CSSParserTokenStreamTest_BlockErrorRecoveryOnSuccess;
 var
   Stream: TCSSParserTokenStream; Guard: TCSSParserTokenStream.TBlockGuard;
@@ -179,6 +195,7 @@ begin
   EXPECT_TRUE(ConsumeInTest(Stream).GetType = kNumberToken);
 end;
 
+{ where it is in the text does not change by looking }
 procedure CSSParserTokenStreamTest_OffsetAfterPeek;
 var
   Stream: TCSSParserTokenStream;
@@ -189,6 +206,7 @@ begin
   EXPECT_EQ(0, Stream.Offset);
 end;
 
+{ where it is after each token }
 procedure CSSParserTokenStreamTest_OffsetAfterConsumes;
 var
   Stream: TCSSParserTokenStream;
@@ -203,6 +221,7 @@ begin
   EXPECT_EQ(6, Stream.Offset);
 end;
 
+{ comments lie between the place it has reached and the token it has seen }
 procedure CSSParserTokenStreamTest_LookAheadOffset;
 var
   Stream: TCSSParserTokenStream;
@@ -217,6 +236,7 @@ begin
   EXPECT_EQ(13, Stream.LookAheadOffset);
 end;
 
+{ goes on to a certain token, and does not move if it is there already }
 procedure CSSParserTokenStreamTest_SkipUntilPeekedTypeOffset;
 var
   Stream: TCSSParserTokenStream;
@@ -232,6 +252,7 @@ begin
   EXPECT_EQ(5, Stream.Offset);
 end;
 
+{ there is none, so it stops at the end of the text }
 procedure CSSParserTokenStreamTest_SkipUntilPeekedTypeOffsetEndOfFile;
 var
   Stream: TCSSParserTokenStream;
@@ -247,6 +268,7 @@ begin
   EXPECT_EQ(5, Stream.Offset);
 end;
 
+{ within a block it does not go beyond the block }
 procedure CSSParserTokenStreamTest_SkipUntilPeekedTypeOffsetEndOfBlock;
 var
   Stream: TCSSParserTokenStream; Guard: TCSSParserTokenStream.TBlockGuard;
@@ -274,6 +296,7 @@ begin
   EXPECT_EQ(11, Stream.Offset);
 end;
 
+{ blocks are skipped as a whole }
 procedure CSSParserTokenStreamTest_SkipUntilPeekedTypeIsEmpty;
 var
   Stream: TCSSParserTokenStream;
@@ -283,6 +306,7 @@ begin
   EXPECT_TRUE(Stream.AtEnd);
 end;
 
+{ for a while, a certain token counts as the end }
 procedure CSSParserTokenStreamTest_Boundary;
 var
   Stream: TCSSParserTokenStream; Boundary: TCSSParserTokenStream.TBoundary;
@@ -291,6 +315,7 @@ begin
   Boundary.Enter(Stream, kSemicolonToken);
   Stream.SkipUntilPeekedTypeIs;
   EXPECT_TRUE(Stream.AtEnd);
+  { without the boundary it goes on }
   Boundary.Leave;
   EXPECT_FALSE(Stream.AtEnd);
   EXPECT_TRUE(ConsumeInTest(Stream).GetType = kSemicolonToken);
@@ -304,6 +329,7 @@ begin
   EXPECT_TRUE(Stream.AtEnd);
 end;
 
+{ the nearest of several boundaries counts }
 procedure CSSParserTokenStreamTest_MultipleBoundaries;
 var
   Stream: TCSSParserTokenStream;
@@ -332,6 +358,7 @@ begin
   EXPECT_TRUE(Stream.AtEnd);
 end;
 
+{ a boundary behind another one has no effect }
 procedure CSSParserTokenStreamTest_IneffectiveBoundary;
 var
   Stream: TCSSParserTokenStream; BoundaryColon, BoundarySemicolon: TCSSParserTokenStream.TBoundary;
@@ -348,6 +375,7 @@ begin
   EXPECT_FALSE(Stream.AtEnd);
 end;
 
+{ a semicolon within brackets is no boundary }
 procedure CSSParserTokenStreamTest_BoundaryBlockGuard;
 var
   Stream: TCSSParserTokenStream; Boundary: TCSSParserTokenStream.TBoundary;
@@ -363,6 +391,7 @@ begin
   Boundary.Leave;
 end;
 
+{ the same for a block that can be gone back to }
 procedure CSSParserTokenStreamTest_BoundaryRestoringBlockGuard;
 var
   Stream: TCSSParserTokenStream; Boundary: TCSSParserTokenStream.TBoundary;
@@ -380,6 +409,7 @@ begin
   Boundary.Leave;
 end;
 
+{ it goes back, although nothing has been looked at since }
 procedure CSSParserTokenStreamTest_SavePointRestoreWithoutLookahead;
 var
   Stream: TCSSParserTokenStream; Savepoint: TCSSParserSavePoint;
@@ -404,6 +434,7 @@ begin
   Tokens[High(Tokens)] := Token;
 end;
 
+{ what the tokenizer alone makes of the text }
 function TokenizeAll(var Tokenizer: TCSSTokenizer): TTokens;
 var
   Token: TCSSParserToken;
@@ -456,6 +487,7 @@ begin
   until False;
 end;
 
+{ the same number, and one by one the same }
 procedure ExpectTokens(const Wanted, Got: TTokens);
 var
   I: LongInt;
@@ -465,6 +497,7 @@ begin
     if I <= High(Got) then EXPECT_TRUE(Wanted[I] = Got[I]);
 end;
 
+{ going back must give what a text with the repetition would give }
 procedure Restart(const Param: TRestartData; WithBoundary: Boolean);
 var
   Tokenizer: TCSSTokenizer;
@@ -488,6 +521,7 @@ begin
   for I := 0 to High(kRestartData) do Restart(kRestartData[I], False);
 end;
 
+{ the same with a boundary }
 procedure BoundaryRestartTest_All;
 var
   I: LongInt;
@@ -535,6 +569,7 @@ begin
   Result := FStream.AtEnd;
 end;
 
+{ are these the next tokens? }
 function TTestStream.ConsumeTokens(const Expected: UnicodeString): Boolean;
 var
   Tokenizer: TCSSTokenizer; ExpectedToken: TCSSParserToken;
@@ -550,12 +585,14 @@ begin
   Result := True;
 end;
 
+{ only what has been looked at can be saved }
 function TTestStream.Save: TCSSParserTokenStream.TState;
 begin
   FStream.EnsureLookAhead;
   Result := FStream.Save;
 end;
 
+{ from anywhere in the block it goes back to the bracket }
 procedure RestoringBlockGuardTest_Restore;
 var
   Stream: TTestStream; Guard: TCSSParserTokenStream.TRestoringBlockGuard;
@@ -589,6 +626,7 @@ begin
   EXPECT_TRUE(Stream.Peek.GetType = kLeftParenthesisToken);
 end;
 
+{ a block in a block: each goes back to its own bracket }
 procedure RestoringBlockGuardTest_NestedRestore;
 var
   Stream: TTestStream; OuterGuard, InnerGuard: TCSSParserTokenStream.TRestoringBlockGuard;
@@ -626,6 +664,7 @@ begin
   EXPECT_TRUE(Stream.Peek.GetType = kLeftBracketToken);
 end;
 
+{ only at the end of the block can it be decided to stay }
 procedure RestoringBlockGuardTest_Release;
 var
   Stream: TTestStream; Guard: TCSSParserTokenStream.TRestoringBlockGuard;
@@ -640,6 +679,7 @@ begin
   Stream.ConsumeTokens(' e ');
   EXPECT_FALSE(Guard.Release);
   Stream.ConsumeTokens('f');
+  { it was not decided, so it goes back }
   Guard.Leave;
   EXPECT_TRUE(Stream.Peek.GetType = kLeftParenthesisToken);
   Stream.EnsureLookahead;
@@ -655,6 +695,7 @@ begin
   EXPECT_TRUE(Stream.ConsumeTokens(' g h i'));
 end;
 
+{ the end of the text ends the block too }
 procedure RestoringBlockGuardTest_ReleaseEOF;
 var
   Stream: TTestStream; Guard: TCSSParserTokenStream.TRestoringBlockGuard;
@@ -670,6 +711,7 @@ begin
   EXPECT_TRUE(Stream.Peek.IsEOF);
 end;
 
+{ the inner one stays, but the outer one still goes back }
 procedure RestoringBlockGuardTest_NestedRelease;
 var
   Stream: TTestStream; OuterGuard, InnerGuard: TCSSParserTokenStream.TRestoringBlockGuard;
@@ -699,6 +741,7 @@ begin
   EXPECT_TRUE(Stream.ConsumeTokens('d e f'));
   EXPECT_TRUE(InnerGuard.Release);
   InnerGuard.Leave;
+  { the inner end is not the outer one }
   EXPECT_FALSE(OuterGuard.Release);
   EXPECT_TRUE(Stream.ConsumeTokens(' g'));
   EXPECT_TRUE(OuterGuard.Release);
@@ -706,6 +749,7 @@ begin
   EXPECT_TRUE(Stream.ConsumeTokens(' h i'));
 end;
 
+{ it can go on without leaving the guard first }
 procedure RestoringBlockGuardTest_ReleaseImmediate;
 var
   Stream: TTestStream; Guard: TCSSParserTokenStream.TRestoringBlockGuard;
@@ -722,6 +766,7 @@ begin
   EXPECT_TRUE(Stream.Peek.IsEOF);
 end;
 
+{ going back must not leave a bracket open that is not }
 procedure RestoringBlockGuardTest_BlockStack;
 var
   Stream: TTestStream; Guard: TCSSParserTokenStream.TRestoringBlockGuard;
@@ -738,10 +783,12 @@ begin
   EXPECT_TRUE(Guard.Release);
   Guard.Leave;
   EXPECT_TRUE(Stream.ConsumeTokens(' d'));
+  { one too many, which belongs to nothing }
   EXPECT_TRUE(Stream.Peek.GetType = kRightParenthesisToken);
   EXPECT_TRUE(Stream.Peek.GetBlockType = kNotBlock);
 end;
 
+{ going back within a boundary keeps the boundary }
 procedure RestoringBlockGuardTest_RestoreDuringBoundary;
 var
   Stream: TTestStream; Boundary: TCSSParserTokenStream.TBoundary;

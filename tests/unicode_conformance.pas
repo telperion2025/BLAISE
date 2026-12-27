@@ -17,12 +17,14 @@ const
 var
   Failures: LongInt = 0;
 
+{ only the first ones are shown }
 procedure Failed(const FileName, Line: string);
 begin
   Inc(Failures);
   if Failures <= 20 then WriteLn(FileName, ' failed: ', Line);
 end;
 
+{ a character above 16 bits needs two }
 procedure Append(var S: UnicodeString; C: UChar32);
 var Buffer: array[0..1] of WideChar; I: SizeInt;
 begin
@@ -36,6 +38,7 @@ function IsLaidOut(X: TUBiDi; const S: UnicodeString; const Level: UBiDiLevel; c
   Order: TStringArray): Boolean;
 var I, K, N, Expected: SizeInt;
 begin
+  { what a program would do that shows the text }
   X.SetPara(SV(S), Level);
   if Length(Levels) <> Length(S) then Exit(False);
   for I := 0 to High(Levels) do
@@ -46,6 +49,7 @@ begin
       if Expected <> X.GetLevelAt(I) then Exit(False);
     end;
   N := 0;
+  { from the left to the right, as it is seen }
   for K in X.GetVisualMap do
     if Levels[K] <> 'x' then
     begin
@@ -58,6 +62,7 @@ end;
 { BidiTest.txt: classes of characters, and for which directions what comes out }
 procedure TestBidi(const FileName: string);
 const
+  { for each class one character that has it }
   Names: array[0..22] of string = ('L', 'R', 'EN', 'ES', 'ET', 'AN', 'CS', 'B', 'S', 'WS', 'ON', 'LRE', 'LRO', 'AL',
     'RLE', 'RLO', 'PDF', 'NSM', 'BN', 'FSI', 'LRI', 'RLI', 'PDI');
   Samples: array[0..22] of UnicodeChar = ('a', #$05D0, '0', '-', '#', #$0660, ',', #$2029, #9, ' ', '!', #$202A, #$202D,
@@ -74,6 +79,7 @@ begin
   N := 0;
   for Line in F do
   begin
+    { without the remarks }
     if (Line = '') or (Line[1] = '#') then Continue;
     if Line.StartsWith('@Levels:') then
       Levels := Copy(Line, 9).Trim.Split([' '], TStringSplitOptions.ExcludeEmpty)
@@ -85,6 +91,7 @@ begin
       for C in Line.Split([';'])[0].Split([' '], TStringSplitOptions.ExcludeEmpty) do
         for I := 0 to High(Names) do
           if Names[I] = C then S := S + Samples[I];
+      { a bit for each direction that is to be tried }
       Sets := StrToInt(Line.Split([';'])[1].Trim);
       for I := 0 to 2 do
         if Sets shr I and 1 <> 0 then
@@ -115,6 +122,7 @@ begin
     if (Line = '') or (Line[1] = '#') then Continue;
     Fields := Line.Split([';']);
     S := '';
+    { the characters are written as numbers with 16 digits }
     for C in Fields[0].Split([' ']) do Append(S, StrToInt('$' + C));
     Levels := Fields[3].Split([' ']);
     Inc(N);
@@ -162,12 +170,14 @@ begin
     Expected := nil;
     Parts := Line.Split(['#'])[0].Trim.Split([' ']);
     if Rules = TBreakRules.Word then SplitAtColons(Parts);
+    { puts the text together, and notes where something ends }
     for Part in Parts do
       if Part = Ends then Insert(Length(S), Expected, Length(Expected))
       else if Part <> GoesOn then Append(S, StrToInt('$' + Part));
     { a line does not end before the text }
     if Expected[0] <> 0 then Insert(0, Expected, 0);
     B.SetText(SV(S));
+    { from one end to the next, and there may be no more of them }
     OK := True;
     for I := 0 to High(Expected) do
     begin
@@ -184,6 +194,7 @@ begin
 end;
 
 begin
+  { it needs to be told where the files are }
   if ParamCount <> 1 then
   begin
     WriteLn(ErrOutput, 'usage: unicode_conformance folder');

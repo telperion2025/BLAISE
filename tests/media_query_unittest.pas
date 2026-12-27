@@ -30,6 +30,7 @@ uses
   blink.media_query_evaluator;
 
 type
+  { what the page has, and how it is written after it was read }
   TTextCase = record
     Input, Output: UnicodeString;
   end;
@@ -178,6 +179,7 @@ const
     (Input: '(device-aspect-ratio: calc(16.1)/calc(9.0))'; Output: '(device-aspect-ratio: calc(16.1) / calc(9))'),
     (Input: '(device-aspect-ratio: calc(16.1)/9.0)'; Output: '(device-aspect-ratio: calc(16.1) / 9)'));
   kMediaQueries4: array[0..42] of TTextCase = (
+    { newer ways to write it, with or, not and signs as < and > }
     (Input: '(width: 100px) or (width: 200px)'; Output: kSame),
     (Input: '(width: 100px)or (width: 200px)'; Output: '(width: 100px) or (width: 200px)'),
     (Input: '(width: 100px) or (width: 200px) or (color)'; Output: kSame),
@@ -209,6 +211,7 @@ const
     (Input: '(width=100px)'; Output: '(width = 100px)'),
     (Input: '(200px>=width > 100px)'; Output: '(200px >= width > 100px)'),
     (Input: '(200px>=width>100px)'; Output: '(200px >= width > 100px)'));
+  { allowed, but nobody knows yet what it means }
   kUnknown: array[0..51] of UnicodeString = (
     '()', '( )', '(1)', '( 1 )', '(1px)', '(unknown)', '(unknown: 50kg)', 'unknown()', 'unknown(1)', '(a b c)',
     '(width <> height)', '( a! b; )', 'not screen and (unknown)', 'not all and (unknown)',
@@ -223,8 +226,10 @@ const
     '(100px < width ! 200px)', '(100px <)', '(100px < )', '(100px < width <)', '(100px < width < )',
     '(50% < width < 200px)', '(100px < width < 50%)', '(100px nonsense < width < 200px)',
     '(100px < width < 200px nonsense)', '(100px < width : 200px)');
+  { no brackets that fit together, or a mistake in an address }
   kInvalid: array[0..1] of UnicodeString = (
     '(])', '(url(as''df))');
+  { only a condition, without the kind of the device }
   kConditions: array[0..20] of TTextCase = (
     (Input: 'screen'; Output: 'not all'), (Input: 'screen and (color)'; Output: 'not all'),
     (Input: 'all and (min-width:500px)'; Output: 'not all'),
@@ -242,6 +247,8 @@ const
     (Input: 'not (min-width: 500px), not (min-width: 500px)'; Output: 'not all'),
     (Input: '(width: 1px), screen'; Output: 'not all'), (Input: 'screen, (width: 1px)'; Output: 'not all'),
     (Input: 'screen, (width: 1px), print'; Output: 'not all'));
+  { from here on: for each kind of device those that are true, and those that
+    are not }
   kScreenTrue: array[0..29] of UnicodeString = (
     '', ' ', 'screen', 'screen and (color)', 'screen and (device-aspect-ratio: 0.5/0.5)',
     'screen and (device-aspect-ratio: 1/1)', 'screen and (device-aspect-ratio: calc(1/1))', 'all and (min-color: 2)',
@@ -387,32 +394,39 @@ const
     '(color: 3.0e38)', '(color-index: 3.0e38)', '(monochrome: 3.0e38)', '(grid: 3.0e38)',
     '(-webkit-transform-3d: 3.0e38)', '(horizontal-viewport-segments: 3.0e38)',
     '(vertical-viewport-segments: 3.0e38)');
+  { conditions about the box that something is in }
   kContainerQueries: array[0..14] of UnicodeString = (
     '(width)', '(min-width: 100px)', '(width > 100px)', '(width: 100px)', '(not (width))',
     '((not (width)) and (width))', '((not (width)) and (width))', '((width) and (width))',
     '((width) or ((width) and (not (width))))', '((width > 100px) and (width > 200px))',
     '((width) and (width) and (width))', '((width) or (width) or (width))', 'not (width)', '(width) and (height)',
     '(width) or (height)');
+  { those that mean nothing for a box }
   kUnknownContainerQueries: array[0..11] of UnicodeString = (
     '(min-width)', '((width) or (width) and (width))', '((width) and (width) or (width))',
     '((width) or (height) and (width))', '((width) and (height) or (width))', '((width) and (height) 50px)',
     '((width) and (height 50px))', '((width) and 50px (height))', 'foo(width)', 'size(width)', '(color)',
     'style(width)');
+  { about its own variables, and about whether it is scrolled }
   kStateQueries: array[0..12] of UnicodeString = (
     'style(--x)', 'style(--x: a b)', 'style(--x: inherit)', 'style((--x: 1) and (not (--y)))', 'style(--x < 5)',
     'style(1px < --x <= 3px)', 'style(10% > 5%)', 'scroll-state(stuck)', 'scroll-state(stuck: top)',
     'scroll-state((scrollable: x) or (scrolled: none))', 'scroll-state(snapped: both)', 'anchored(fallback)',
     'anchored(fallback: none)');
+  { almost right }
   kWrongStateQueries: array[0..6] of UnicodeString = (
     'style(--x < 5 > 3)', 'style(--x <)', 'style(1 = 2 = 3 = 4)', 'scroll-state(stuck: x)',
     'scroll-state(min-stuck)', 'scroll-state(width)', 'anchored(fallback: top)');
 
+{ what must come out }
 function Expected(const Test: TTextCase): UnicodeString;
 begin
   if Test.Output = kSame then Result := Test.Input else Result := Test.Output;
 end;
 
 type
+  { gives the same answer to all features, to see whether that decides
+    everything }
   TUnknownFinder = class(TConditionalExpNodeVisitor)
   public
     { of all features }
@@ -454,6 +468,7 @@ begin
   end;
 end;
 
+{ the old rules }
 procedure MediaQuerySetTest_Basic;
 var Test: TTextCase;
 begin
@@ -461,6 +476,7 @@ begin
     EXPECT_EQ(Expected(Test), MediaText(TMediaQueryParser.ParseMediaQuerySet(Test.Input), 'not all'), Test.Input);
 end;
 
+{ the newer rules, in which an unknown part is kept }
 procedure MediaQuerySetTest_CSSMediaQueries4;
 var Test: TTextCase;
 begin
@@ -468,6 +484,7 @@ begin
     EXPECT_EQ(Expected(Test), MediaText(TMediaQueryParser.ParseMediaQuerySet(Test.Input), '<unknown>'), Test.Input);
 end;
 
+{ what is not known stays as it was written }
 procedure MediaQuerySetTest_GeneralEnclosed;
 var Text: UnicodeString;
 begin
@@ -490,6 +507,7 @@ begin
   begin
     Stream.Init(Test.Input);
     QuerySet := TMediaQueryParser.ParseMediaCondition(Stream);
+    { what is left behind the condition makes all of it wrong }
     if Stream.AtEnd then EXPECT_EQ(Expected(Test), QuerySet.MediaText, Test.Input)
     else
       EXPECT_EQ(Expected(Test), 'not all', Test.Input);
@@ -498,6 +516,7 @@ end;
 
 { --- which are true --- }
 
+{ a window of 500 by 500 with two pixels for one, which can show many colors }
 function ScreenOf500: TMediaValuesData;
 begin
   Result := TMediaValuesData.Create(500, 500);
@@ -505,6 +524,7 @@ begin
   Result.ColorBitsPerComponent := 24;
 end;
 
+{ is it true for such a device? }
 function Evaluate(const Data: TMediaValuesData; const Query: UnicodeString): Boolean;
 var
   Values: TMediaValues;
@@ -526,6 +546,7 @@ begin
   for Query in Queries do EXPECT_EQ(Expected, Evaluate(Data, Query), Query);
 end;
 
+{ one device after the other }
 procedure MediaQueryEvaluatorTest_Cached;
 var Data: TMediaValuesData;
 begin
@@ -534,6 +555,7 @@ begin
   ExpectAll(Data, kScreenFalse, False);
   ExpectAll(Data, kViewportTrue, True);
   ExpectAll(Data, kViewportFalse, False);
+  { printed on paper }
   Data.MediaType := 'print';
   ExpectAll(Data, kPrintTrue, True);
   ExpectAll(Data, kPrintFalse, False);
@@ -541,15 +563,18 @@ begin
   ExpectAll(Data, kUpdateWithPrintDeviceFalse, False);
   ExpectAll(Data, kOverflowWithPrintDeviceTrue, True);
   ExpectAll(Data, kOverflowWithPrintDeviceFalse, False);
+  { back to a window }
   Data.MediaType := 'screen';
   ExpectAll(Data, kOverflowWithScrollableDeviceTrue, True);
   ExpectAll(Data, kOverflowWithScrollableDeviceFalse, False);
+  { paper of another kind, such as ink that changes slowly }
   Data.Update := TCSSValueID.kSlow;
   ExpectAll(Data, kUpdateWithSlowDeviceTrue, True);
   ExpectAll(Data, kUpdateWithSlowDeviceFalse, False);
   Data.Update := TCSSValueID.kFast;
   ExpectAll(Data, kUpdateWithFastDeviceTrue, True);
   ExpectAll(Data, kUpdateWithFastDeviceFalse, False);
+  { a device without colors }
   Data.ColorBitsPerComponent := 0;
   Data.MonochromeBitsPerComponent := 8;
   ExpectAll(Data, kMonochromeTrue, True);
@@ -558,6 +583,7 @@ begin
   ExpectAll(Data, kFloatCastOverflowFalse, False);
 end;
 
+{ windows need not be whole numbers of pixels }
 procedure MediaQueryEvaluatorTest_CachedFloatViewport;
 var Data: TMediaValuesData;
 begin
@@ -571,6 +597,7 @@ begin
   ExpectAll(Data, kFloatNonFriendlyViewportTrue, True);
 end;
 
+{ what the user has chosen in the system }
 procedure MediaQueryEvaluatorTest_Preferences;
 var Data: TMediaValuesData;
 begin
@@ -606,6 +633,7 @@ begin
   ExpectAll(Data, kScriptingEnabledFalse, False);
 end;
 
+{ what the device itself can do }
 procedure MediaQueryEvaluatorTest_Device;
 var Data: TMediaValuesData;
 begin
@@ -623,6 +651,7 @@ begin
   ExpectAll(Data, kDynamicRangeHighFalse, False);
 end;
 
+{ with signs, also twice and also below 0 }
 procedure MediaQueryEvaluatorTest_RangeValues;
 const
   kTrue: array[0..8] of UnicodeString = (
@@ -632,12 +661,14 @@ const
     '(width < 500px)', '(width > 500px)', '(400px < width < 500px)', '(500px > width)', '(width < -5px)',
     '(1 = monochrome)');
 begin
+  { a window of 500 }
   ExpectAll(ScreenOf500, kTrue, True);
   ExpectAll(ScreenOf500, kFalse, False);
 end;
 
 { --- @container --- }
 
+{ for boxes instead of windows }
 procedure ContainerQueryParserTest_ParseQuery;
 var
   Text: UnicodeString;
@@ -647,6 +678,7 @@ begin
   begin
     Node := TContainerQueryParser.ParseCondition(Text);
     EXPECT_TRUE(Node <> nil, Text);
+    { there is nothing to be asked }
     if Node = nil then Continue;
     EXPECT_TRUE(IsKnown(Node), Text);
     EXPECT_EQ(Text, Node.Serialize);
@@ -656,6 +688,7 @@ begin
     Node := TContainerQueryParser.ParseCondition(Text);
     EXPECT_TRUE((Node <> nil) and not IsKnown(Node), Text);
   end;
+  { letters written as numbers }
   EXPECT_EQ('(width)', TContainerQueryParser.ParseCondition('(\77 idth)').Serialize);
   EXPECT_EQ('(min-width: 100px)', TContainerQueryParser.ParseCondition('(min\2d width: 100px)').Serialize);
 end;
@@ -680,6 +713,7 @@ begin
   end;
 end;
 
+{ compares two values of variables }
 procedure MediaQueryEvaluatorTest_EvalStyleRange;
 
   function Compare(A: Double; UnitA: TUnitType; Op: TMediaQueryOperator; B: Double; UnitB: TUnitType): Boolean;
@@ -691,7 +725,9 @@ procedure MediaQueryEvaluatorTest_EvalStyleRange;
 begin
   EXPECT_TRUE(Compare(1, TUnitType.kPixels, TMediaQueryOperator.kLt, 2, TUnitType.kPixels));
   EXPECT_FALSE(Compare(2, TUnitType.kPixels, TMediaQueryOperator.kLt, 2, TUnitType.kPixels));
+  { 0 is 0 in every unit }
   EXPECT_TRUE(Compare(0, TUnitType.kNumber, TMediaQueryOperator.kLt, 2, TUnitType.kPixels));
+  { other numbers without a unit cannot be compared with pixels }
   EXPECT_FALSE(Compare(1, TUnitType.kNumber, TMediaQueryOperator.kLt, 2, TUnitType.kPixels));
   EXPECT_FALSE(Compare(1, TUnitType.kPercentage, TMediaQueryOperator.kLt, 2, TUnitType.kPixels));
   EXPECT_TRUE(Compare(3, TUnitType.kDegrees, TMediaQueryOperator.kGe, 3, TUnitType.kDegrees));

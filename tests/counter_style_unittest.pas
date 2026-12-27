@@ -36,6 +36,7 @@ begin
   Result := Engine.Obj.CounterStyles.Find(TAtomicString.Create(Name));
 end;
 
+{ every number in the range must be written the same by both }
 procedure ExpectTheSame(const Name, Other: UnicodeString; First, Last: LongInt);
 var
   A, B: TCounterStyle;
@@ -46,9 +47,11 @@ begin
   for I := First to Last do
     if A.GenerateRepresentation(I) <> B.GenerateRepresentation(I) then
       EXPECT_EQ(A.GenerateRepresentation(I), B.GenerateRepresentation(I));
+  { but they must be two styles, or nothing was compared }
   EXPECT_FALSE(A = B);
 end;
 
+{ a digit for each place, as people write numbers }
 procedure CounterStyleTest_NumericAlgorithm;
 begin
   Load('');
@@ -57,15 +60,18 @@ begin
   EXPECT_EQ('456', Style('decimal').GenerateRepresentation(456));
 end;
 
+{ values that are added up, as in Roman numbers }
 procedure CounterStyleTest_AdditiveAlgorithm;
 begin
   Load('');
   EXPECT_EQ('I', Style('upper-roman').GenerateRepresentation(1));
   EXPECT_EQ('CDXLIV', Style('upper-roman').GenerateRepresentation(444));
   EXPECT_EQ('MMMCMXCIX', Style('upper-roman').GenerateRepresentation(3999));
+  { there is no Roman 0, so the usual digits are taken }
   EXPECT_EQ('0', Style('upper-roman').GenerateRepresentation(0));
 end;
 
+{ a style that takes over the way of another one }
 procedure CounterStyleTest_ExtendsAdditive;
 begin
   Load('@counter-style foo { system: extends upper-roman; }');
@@ -75,6 +81,7 @@ begin
   EXPECT_EQ('0', Style('foo').GenerateRepresentation(0));
 end;
 
+{ what would get too long is written with the usual digits }
 procedure CounterStyleTest_AdditiveLengthLimit;
 begin
   Load('@counter-style foo { system: additive; additive-symbols: 1 I; }');
@@ -84,6 +91,7 @@ begin
   EXPECT_EQ('1000000', Style('foo').GenerateRepresentation(1000000));
 end;
 
+{ 0 can be written if there is a sign for it }
 procedure CounterStyleTest_AdditiveWithZero;
 begin
   Load('@counter-style foo { system: additive; additive-symbols: 1 I, 0 O; }');
@@ -93,6 +101,7 @@ begin
   EXPECT_EQ('III', Style('foo').GenerateRepresentation(3));
 end;
 
+{ letters like digits, but without a zero: after z comes aa }
 procedure CounterStyleTest_AlphabeticAlgorithm;
 begin
   Load('');
@@ -101,6 +110,7 @@ begin
   EXPECT_EQ('cab', Style('lower-alpha').GenerateRepresentation(26 + 26 * 26 * 3 + 2));
 end;
 
+{ the signs again and again, also for numbers below 1 }
 procedure CounterStyleTest_CyclicAlgorithm;
 begin
   Load('@counter-style foo { system: cyclic; symbols: A B C; }');
@@ -114,6 +124,7 @@ begin
   EXPECT_EQ('A', Style('foo').GenerateRepresentation(100));
 end;
 
+{ as many signs as there are, and then another style }
 procedure CounterStyleTest_FixedAlgorithm;
 begin
   Load('');
@@ -123,6 +134,7 @@ begin
   EXPECT_EQ(#$3007, Style('cjk-earthly-branch').GenerateRepresentation(0));
 end;
 
+{ the sign is doubled, then tripled, and so on }
 procedure CounterStyleTest_SymbolicAlgorithm;
 begin
   Load('@counter-style upper-alpha-legal { system: symbolic; symbols: A B C D E F G H I J K L M N O P Q R S ' +
@@ -133,6 +145,7 @@ begin
   EXPECT_EQ('1000000', Style('upper-alpha-legal').GenerateRepresentation(1000000));
 end;
 
+{ each style falls back on the next in a circle, which must end somewhere }
 procedure CounterStyleTest_CyclicFallback;
 begin
   Load('@counter-style foo { system: fixed; symbols: A B; fallback: bar; } @counter-style bar { system: fixe' +
@@ -142,9 +155,12 @@ begin
   EXPECT_EQ('V', Style('bar').GenerateRepresentation(5));
   EXPECT_EQ('A', Style('baz').GenerateRepresentation(1));
   EXPECT_EQ('F', Style('baz').GenerateRepresentation(4));
+  { none of the three can write 6 }
   EXPECT_EQ('6', Style('foo').GenerateRepresentation(6));
 end;
 
+{ brackets instead of a minus sign, also for a style that is made from this
+  one }
 procedure CounterStyleTest_CustomNegative;
 begin
   Load('@counter-style financial-decimal { system: extends decimal; negative: ''('' '')''; } @counter-style ' +
@@ -161,6 +177,7 @@ begin
   EXPECT_EQ('99', Style('extended').GenerateRepresentation(99));
 end;
 
+{ filled up with zeros; the brackets count as part of the length }
 procedure CounterStyleTest_CustomPad;
 begin
   Load('@counter-style financial-decimal-pad { system: extends decimal; negative: ''('' '')''; pad: 4 ''0'';' +
@@ -177,12 +194,14 @@ begin
   EXPECT_EQ('0099', Style('extended').GenerateRepresentation(99));
 end;
 
+{ so many zeros would be too long }
 procedure CounterStyleTest_PadLengthLimit;
 begin
   Load('@counter-style foo { system: extends decimal; pad: 1000 ''0''; }');
   EXPECT_EQ('0', Style('foo').GenerateRepresentation(0));
 end;
 
+{ a wider range does not help if the way itself cannot write the number }
 procedure CounterStyleTest_SymbolicWithExtendedRange;
 begin
   Load('@counter-style base { system: symbolic; symbols: A B; } @counter-style custom { system: extends base' +
@@ -199,6 +218,7 @@ begin
   EXPECT_EQ('A', Style('extended').GenerateRepresentation(1));
 end;
 
+{ the same for values that are added up }
 procedure CounterStyleTest_AdditiveWithExtendedRange;
 begin
   Load('@counter-style base { system: additive; additive-symbols: 2 B, 1 A; } @counter-style custom { system' +
@@ -216,6 +236,7 @@ begin
   EXPECT_EQ('A', Style('extended').GenerateRepresentation(1));
 end;
 
+{ the first sign need not be for 1 }
 procedure CounterStyleTest_CustomFirstSymbolValue;
 begin
   Load('@counter-style base { system: fixed 2; symbols: A B C; } @counter-style extended { system: extends b' +
@@ -232,6 +253,7 @@ begin
   EXPECT_EQ('5', Style('extended').GenerateRepresentation(5));
 end;
 
+{ the largest and the smallest number there is, in each of the ways }
 procedure CounterStyleTest_ExtremeValuesCyclic;
 begin
   Load('@counter-style cyclic {system: cyclic; symbols: A B C;}');
@@ -263,6 +285,7 @@ begin
   EXPECT_EQ('2B1CM4DM7M4CK8DK3K6C4D7I', Style('additive').GenerateRepresentation(High(LongInt)));
 end;
 
+{ this would be much too long }
 procedure CounterStyleTest_ExtremeValuesSymbolic;
 begin
   Load('@counter-style symbolic {system: symbolic; symbols: A B C; range: infinite infinite;}');
@@ -277,6 +300,7 @@ begin
   EXPECT_EQ('B', Style('fixed').GenerateRepresentation(High(LongInt)));
 end;
 
+{ what comes before and after the number, as in a list }
 procedure CounterStyleTest_PrefixAndSuffix;
 begin
   Load('@counter-style base {system: symbolic; symbols: A; prefix: X; suffix: Y;} @counter-style extended {s' +
@@ -285,6 +309,8 @@ begin
   EXPECT_EQ('XAAAY', Style('extended').GenerateRepresentationWithPrefixAndSuffix(3));
 end;
 
+{ the style as the specification writes it, against the quicker one that is
+  built in }
 procedure CounterStyleTest_Hebrew;
 begin
   Load('@counter-style hebrew-as-specced { system: additive; range: 1 10999; additive-symbols: 10000 \5D9\5F' +
@@ -316,6 +342,7 @@ begin
   ExpectTheSame('upper-armenian-as-specced', 'upper-armenian', 1, 9999);
 end;
 
+{ the range now has 0, but there is no sign for it }
 procedure CounterStyleTest_ExtendArmenianRangeToIncludeZero;
 begin
   Load('@counter-style extends-lower-armenian { system: extends lower-armenian; range: 0 infinity; } @counte' +
@@ -324,6 +351,7 @@ begin
   EXPECT_EQ('0', Style('extends-upper-armenian').GenerateRepresentation(0));
 end;
 
+{ the same if the range follows from the way }
 procedure CounterStyleTest_ExtendArmenianRangeToAuto;
 begin
   Load('@counter-style extends-lower-armenian { system: extends lower-armenian; range: auto; } @counter-styl' +
@@ -332,6 +360,7 @@ begin
   EXPECT_EQ('0', Style('extends-upper-armenian').GenerateRepresentation(0));
 end;
 
+{ thousands, hundreds and tens each with their own sign }
 procedure CounterStyleTest_KoreanHangulFormal;
 begin
   Load('@counter-style korean-hangul-formal-as-specced { system: additive; range: -9999 9999; additive-symbo' +
@@ -368,6 +397,7 @@ begin
   ExpectTheSame('korean-hanja-informal-as-specced', 'korean-hanja-informal', -9999, 9999);
 end;
 
+{ pairs of digits with signs between them, which no other way can do }
 procedure CounterStyleTest_EthiopicNumeric;
 begin
   Load('');
@@ -409,6 +439,7 @@ begin
   EXPECT_EQ(#$137B#$137C#$1369, Style('ethiopic-numeric').GenerateRepresentation(1000001));
 end;
 
+{ a style can be made from one of the browser's }
 procedure CounterStyleMapTest_ExtendsUAStyle;
 begin
   Load('@counter-style foo { system: extends disc; }');
@@ -421,6 +452,7 @@ begin
   EXPECT_EQ('foo', Style('bar').ExtendedStyle.Name.Text);
 end;
 
+{ styles that are made from each other in a circle are taken as decimal }
 procedure CounterStyleMapTest_ExtendsCyclic;
 begin
   Load('@counter-style foo { system: extends bar; } ' +
@@ -430,6 +462,7 @@ begin
   EXPECT_EQ('decimal', Style('baz').ExtendedStyle.Name.Text);
 end;
 
+{ a style that is not there is taken as decimal }
 procedure CounterStyleMapTest_ExtendsNonexistentStyle;
 begin
   Load('@counter-style foo { system: extends bar; } @counter-style bar { system: extends baz; }');
@@ -437,6 +470,7 @@ begin
   EXPECT_EQ('decimal', Style('bar').ExtendedStyle.Name.Text);
 end;
 
+{ another style for the numbers that this one cannot write }
 procedure CounterStyleMapTest_FallbackToUAStyle;
 begin
   Load('@counter-style foo { symbols: ''X''; fallback: disc; }');
@@ -449,6 +483,7 @@ begin
   EXPECT_EQ('foo', Style('bar').FallbackStyle.Name.Text);
 end;
 
+{ it is taken over together with the way }
 procedure CounterStyleMapTest_FallbackOnExtends;
 begin
   Load('@counter-style foo { symbols: ''X''; fallback: disc; } ' +
@@ -456,6 +491,7 @@ begin
   EXPECT_EQ('disc', Style('bar').FallbackStyle.Name.Text);
 end;
 
+{ a circle is allowed here, as it is only looked at when it is needed }
 procedure CounterStyleMapTest_FallbackCyclic;
 begin
   Load('@counter-style foo { symbols: ''X''; fallback: bar; } ' +
@@ -464,6 +500,7 @@ begin
   EXPECT_EQ('foo', Style('bar').FallbackStyle.Name.Text);
 end;
 
+{ a style that is not there is taken as decimal }
 procedure CounterStyleMapTest_FallbackToNonexistentStyle;
 begin
   Load('@counter-style foo { symbols: ''X''; fallback: bar; } ' +

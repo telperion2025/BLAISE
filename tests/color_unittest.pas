@@ -19,6 +19,7 @@ implementation
 uses Math, blaise.testing, blink.optional, blink.string_view, blink.color, skia.skcms, skia.color,
   gfx.color_conversions;
 
+{ a part of a colour that was not given }
 function None: TColorParam;
 begin
   Result := TColorParam.None;
@@ -51,11 +52,13 @@ begin
   EXPECT_NEAR(Wanted.Vals[2], Got.Vals[2], Distance, What);
 end;
 
+{ the same in every part }
 procedure ExpectSame(const Wanted, Got: TColor);
 begin
   EXPECT_TRUE(Wanted = Got, string(Wanted.SerializeInternal + ' and ' + Got.SerializeInternal));
 end;
 
+{ almost the same, and what is missing must be missing in both }
 procedure ExpectColorNear(const Wanted, Got: TColor; Distance: Double = 0.001);
 var What: string;
 begin
@@ -69,6 +72,7 @@ begin
     (Wanted.Param2IsNone = Got.Param2IsNone) and (Wanted.AlphaIsNone = Got.AlphaIsNone), What);
 end;
 
+{ the last word is what would be drawn }
 procedure ExpectSkColorNear(const Wanted, Got: TSkColor4f; Distance: Double; const What: string);
 begin
   EXPECT_NEAR(Wanted.R, Got.R, Distance, What);
@@ -78,6 +82,7 @@ end;
 
 { --- color_test.cc }
 
+{ two colours mixed in one space, given by how much of the second there is }
 procedure BlinkColor_ColorMixSameColorSpace;
 
   procedure Check(MixSpace: TColorSpace; const HueMethod: TColorHueMethod; const Left, Right: TColor;
@@ -93,15 +98,20 @@ procedure BlinkColor_ColorMixSameColorSpace;
 begin
   Check(TColorSpace.kSRGB, TColorHueMethod.None, CreateSRGBColor(1.0, 0.0, 0.0, 1.0), CreateSRGBColor(0.0, 1.0, 0.0,
     1.0), 0.5, 1.0, CreateSRGBColor(0.5, 0.5, 0.0, 1.0));
+  { the colours may come from other spaces }
   Check(TColorSpace.kSRGB, TColorHueMethod.None, C(TColorSpace.kRec2020, 0.7919771358198009, 0.23097568481079767,
     0.07376147493817597, 1.0), C(TColorSpace.kLab, 87.81853633115202, -79.27108223854806, 80.99459785152247, 1.0),
     0.5, 1.0, CreateSRGBColor(0.5, 0.5, 0.0, 1.0));
+  { less of both than a whole: it becomes transparent }
   Check(TColorSpace.kSRGB, TColorHueMethod.None, CreateSRGBColor(1.0, 0.0, 0.0, 1.0), CreateSRGBColor(0.0, 1.0, 0.0,
     1.0), 0.25, 0.5, CreateSRGBColor(0.75, 0.25, 0.0, 0.5));
+  { the more opaque one counts for more }
   Check(TColorSpace.kSRGB, TColorHueMethod.None, CreateSRGBColor(1.0, 0.0, 0.0, 0.7), CreateSRGBColor(0.0, 1.0, 0.0,
     0.2), 0.75, 1.0, CreateSRGBColor(0.53846, 0.46154, 0.0, 0.325));
 end;
 
+{ a part that is missing in one is taken from the other, and in both it stays
+  missing }
 procedure BlinkColor_ColorMixNone;
 var Color1, Color2, Mixed: TColor;
 begin
@@ -115,6 +125,7 @@ begin
   EXPECT_TRUE(Mixed.Param2 = Color2.Param2);
 end;
 
+{ what lies between two colours, as in an animation or a gradient }
 procedure BlinkColor_ColorInterpolation;
 
   procedure Check(const Color1, Color2: TColor; Space: TColorSpace; const Method: TColorHueMethod; Percentage: Single;
@@ -124,6 +135,7 @@ procedure BlinkColor_ColorInterpolation;
   end;
 
 begin
+  { a missing part does not change on the way }
   Check(C(TColorSpace.kSRGB, None, 0.12, 0.98, 1.0), C(TColorSpace.kSRGB, 0.62, 0.26, 0.64, 1.0), TColorSpace.kSRGB,
     TColorHueMethod.None, 0.5, C(TColorSpace.kSRGB, 0.62, 0.19, 0.81, 1.0));
   Check(C(TColorSpace.kHSL, None, 0.5, 0.5, 1.0), C(TColorSpace.kHSL, 180.0, 0.1, 0.1, 1.0), TColorSpace.kHSL,
@@ -136,12 +148,14 @@ begin
     TColorHueMethod.None, 0.5, C(TColorSpace.kSRGB, 0.75, 0.25, 0.5, 1.0));
   Check(C(TColorSpace.kSRGB, 0.24, 0.12, 0.98, 0.4), C(TColorSpace.kSRGB, 0.62, 0.26, 0.64, 0.6), TColorSpace.kSRGB,
     TColorHueMethod.None, 0.5, C(TColorSpace.kSRGB, 0.468, 0.204, 0.776, 0.5));
+  { the space in which they are mixed decides what is between them }
   Check(C(TColorSpace.kSRGB, 0.76, 0.62, 0.03, 0.4), C(TColorSpace.kDisplayP3, 0.84, 0.19, 0.72, 0.6),
     TColorSpace.kLab, TColorHueMethod.None, 0.5, C(TColorSpace.kLab, 58.873, 51.552, 7.108, 0.5));
   Check(C(TColorSpace.kSRGB, 0.76, 0.62, 0.03, 0.4), C(TColorSpace.kDisplayP3, 0.84, 0.19, 0.72, 0.6),
     TColorSpace.kLch, THueInterpolationMethod.kShorter, 0.5, C(TColorSpace.kLch, 58.873, 81.126, 31.82, 0.5));
 end;
 
+{ colours are on a circle, so there are two ways from one to the other }
 procedure BlinkColor_HueInterpolation;
 
   procedure Check(Value1, Value2, Percentage: Single; Method: THueInterpolationMethod; Wanted: Single);
@@ -176,6 +190,7 @@ begin
   Check(60.0, 90.0, 0.7, THueInterpolationMethod.kDecreasing, 189.0);
 end;
 
+{ to another space and back, a colour must look the same }
 procedure BlinkColor_toSkColor4fValidation;
 
   procedure Check(Space: TColorSpace; Param0, Param1, Param2: Single);
@@ -213,6 +228,7 @@ begin
   Check(TColorSpace.kHWB, 4.0, 0.5, 0.0);
 end;
 
+{ through each space and out again by its numbers }
 procedure BlinkColor_ExportAsXYZD50Floats;
 
   procedure Check(X, Y, Z: Single);
@@ -226,6 +242,7 @@ procedure BlinkColor_ExportAsXYZD50Floats;
     begin
       Color := C(TColorSpace.kXYZD50, X, Y, Z, 1.0);
       Color.ConvertToColorSpace(Space);
+      { lightness and alpha apart, all must be near what went in }
       ExpectVectorNear(TSkVector3.Create(X, Y, Z), Color.ToXYZD50, 0.01, 0.01, string(Color.SerializeInternal));
     end;
   end;
@@ -237,6 +254,8 @@ begin
   Check(1.0, 1.0, 1.0);
 end;
 
+{ the parts are multiplied by alpha, but not the angle of a colour, nor what is
+  missing }
 procedure BlinkColor_Premultiply;
 
   procedure Check(Color: TColor; const Wanted: TColor);
@@ -255,6 +274,7 @@ begin
   Check(C(TColorSpace.kOklch, 0.24, 0.12, 0.98, 0.4), C(TColorSpace.kOklch, 0.24 * 0.4, 0.12 * 0.4, 0.98, 1.0));
 end;
 
+{ the opposite; alpha has to be known for it }
 procedure BlinkColor_Unpremultiply;
 
   procedure Check(Color: TColor; const Wanted: TColor);
@@ -270,6 +290,7 @@ begin
   Check(C(TColorSpace.kSRGB, 0.5, 0.4, 0.0, 1.0), C(TColorSpace.kSRGB, 1.0, 0.8, 0.0, 0.5));
 end;
 
+{ there and back, to four spaces with more colours than sRGB }
 procedure BlinkColor_ConvertToColorSpace;
 
   procedure Check(Color: TColor; Space: TColorSpace; const Wanted: TColor);
@@ -297,6 +318,8 @@ begin
     0.79958));
 end;
 
+{ what is missing in one space is missing in the other too, if there is
+  something like it }
 procedure BlinkColor_CarryForwardAnalogousMissingComponents;
 
   procedure Check(Space: TColorSpace; const Color, Wanted: TColor);
@@ -334,6 +357,7 @@ begin
   Check(TColorSpace.kSRGB, C(TColorSpace.kHWB, None, 1, 0), C(TColorSpace.kSRGB, 1, 1, 1));
 end;
 
+{ for drawing, what is missing is 0; only alpha stays missing }
 procedure BlinkColor_ResolveMissingComponents;
 
   procedure Check(Color: TColor; const Wanted: TColor);
@@ -350,6 +374,7 @@ begin
   Check(C(TColorSpace.kSRGB, None, None, None, None), C(TColorSpace.kSRGB, 0.0, 0.0, 0.0, None));
 end;
 
+{ before mixing, each takes what it lacks from the other }
 procedure BlinkColor_SubstituteMissingParameters;
 
   { one with "none" at Missing; 3 is alpha }
@@ -397,11 +422,13 @@ begin
     ExpectSame(Wanted1, C1);
     ExpectSame(Wanted2, C2);
   end;
+  { only if both are in the same space }
   C1 := Make(kFirst, -1);
   C2 := C(TColorSpace.kOklab, 0.6, 0.0, 0.1, 0.8);
   EXPECT_FALSE(TColor.SubstituteMissingParameters(C1, C2));
 end;
 
+{ a colour that is almost transparent, on top of itself }
 procedure BlinkColor_Blend;
 const kSmallAlpha: Single = 0.0018;
 var Color, Mixed: TColor;
@@ -415,25 +442,30 @@ end;
 
 { --- of this port }
 
+{ the ways to write a colour that are not functions }
 procedure BlinkColor_Read;
 
   procedure Check(const Text, Wanted: UnicodeString);
   var Color: TColor;
   begin
     EXPECT_EQ(Wanted <> '', Color.SetFromString(Text), string(Text));
+    { what cannot be read becomes transparent black }
     if Wanted = '' then EXPECT_EQ('rgba(0, 0, 0, 0)', Color.SerializeAsCSSColor)
     else EXPECT_EQ(Wanted, Color.SerializeAsCSSColor);
   end;
 
 begin
+  { three digits, four with alpha, and six or eight }
   Check('#123', 'rgb(17, 34, 51)');
   Check('#1234', 'rgba(17, 34, 51, 0.267)');
   Check('#0A141e', 'rgb(10, 20, 30)');
   Check('#0a141e80', 'rgba(10, 20, 30, 0.5)');
+  { other lengths and letters are wrong }
   Check('#12', '');
   Check('#12345', '');
   Check('#12g', '');
   Check('', '');
+  { names, in which capitals do not matter }
   Check('RebeccaPurple', 'rgb(102, 51, 153)');
   Check('aliceblue', 'rgb(240, 248, 255)');
   Check('yellowgreen', 'rgb(154, 205, 50)');
@@ -441,6 +473,7 @@ begin
   Check('blurple', '');
 end;
 
+{ how colours are written, in style sheets, for a canvas and for tests }
 procedure BlinkColor_Written;
 var Color: TColor; Zero: Single;
 begin
@@ -456,9 +489,11 @@ begin
   EXPECT_EQ('lch longer hue', SerializeInterpolationSpace(TColorSpace.kLch, THueInterpolationMethod.kLonger));
   Zero := 0;
   Color := C(TColorSpace.kSRGB, 1 / Zero, -1 / Zero, Math.NaN);
+  { what is no number can only be written as a calculation }
   EXPECT_EQ('color(srgb calc(infinity) calc(-infinity) calc(NaN))', Color.SerializeAsCSSColor);
 end;
 
+{ the other sides of a border that looks raised }
 procedure BlinkColor_LightAndDark;
 begin
   EXPECT_EQ('rgb(84, 84, 84)', TColor.FromRGB(0, 0, 0).Light.SerializeAsCSSColor);
@@ -472,6 +507,7 @@ end;
 type
   TConversion = function(A, B, C: Single): TSkVector3;
 
+{ one conversion of three numbers, with how far off it may be }
 procedure CheckConversion(Convert: TConversion; A, B, C, Wanted0, Wanted1, Wanted2: Single;
   Distance0, Distance: Double);
 var What: string;
@@ -480,6 +516,7 @@ begin
   ExpectVectorNear(TSkVector3.Create(Wanted0, Wanted1, Wanted2), Convert(A, B, C), Distance0, Distance, What);
 end;
 
+{ from here on, known colours: black, white, greys, and some others }
 procedure ColorConversions_LabToXYZD50;
 
   procedure Check(A, B, C, Wanted0, Wanted1, Wanted2: Single);

@@ -17,6 +17,8 @@ implementation
 
 uses blaise.testing, blink.dom, blink.layout_object, layout_test_page;
 
+{ a box with a border that has a title in it. The sizes below are written as width x height, with the boxes within
+  and where they are }
 procedure Empty;
 begin
   LoadPage('<style> fieldset{margin: 0; border: 3px solid; padding: 10px; width: 100px}</style><div ' +
@@ -24,6 +26,7 @@ begin
   EXPECT_EQ('1000x26(0,0 126x26(3,3 120x20))', Dump(LayoutIn(1000, -1)));
 end;
 
+{ everything within lies in a box of its own }
 procedure NoLegend;
 begin
   LoadPage('<style> fieldset{margin: 0; border: 3px solid; padding: 10px; width: 100px}</style><div ' +
@@ -31,6 +34,7 @@ begin
   EXPECT_EQ('1000x126(0,0 126x126(3,3 120x120(10,10 100x100)))', Dump(LayoutIn(1000, -1)));
 end;
 
+{ the title is higher than the border, which moves down }
 procedure Legend;
 begin
   LoadPage('<style> fieldset{margin: 0; border: 3px solid; padding: 10px; width: 100px}</style><div ' +
@@ -39,6 +43,7 @@ begin
   EXPECT_EQ('1000x323(0,0 126x323(13,0 50x200, 3,200 120x120(10,10 100x100)))', Dump(LayoutIn(1000, -1)));
 end;
 
+{ the border is higher than the title, which lies in the middle of it }
 procedure SmallLegendLargeBorder;
 begin
   LoadPage('<style> fieldset{margin: 0; border: 40px solid; padding: 10px; width: 100px} legend{padding: 0; width: ' +
@@ -47,6 +52,7 @@ begin
   EXPECT_EQ('1000x200(0,0 200x200(50,15 10x10, 40,40 120x120(10,10 100x100)))', Dump(LayoutIn(1000, -1)));
 end;
 
+{ the title is written from top to bottom }
 procedure LegendOrthogonalWritingMode;
 begin
   LoadPage('<style> fieldset{margin: 0; border: 3px solid; padding: 10px; width: 100px} legend{writing-mode: ' +
@@ -55,6 +61,7 @@ begin
   EXPECT_EQ('1000x193(0,0 126x193(43,0 10x50, 3,70 120x120(10,10 100x100)))', Dump(LayoutIn(1000, -1)));
 end;
 
+{ the whole box is written from top to bottom, with lines from left to right }
 procedure VerticalLr;
 begin
   LoadPage('<style> fieldset{writing-mode: vertical-lr; margin: 0; border: 3px solid; padding: 10px; height: 100px} ' +
@@ -63,6 +70,7 @@ begin
   EXPECT_EQ('1000x126(0,0 148x126(0,23 10x50, 25,3 120x120(10,10 100x100)))', Dump(LayoutIn(1000, -1)));
 end;
 
+{ and with lines from right to left }
 procedure VerticalRl;
 begin
   LoadPage('<style> fieldset{writing-mode: vertical-rl; margin: 0; border: 3px solid; padding: 10px; height: 100px} ' +
@@ -71,6 +79,7 @@ begin
   EXPECT_EQ('1000x126(0,0 163x126(153,23 10x50, 3,3 120x120(10,10 100x100)))', Dump(LayoutIn(1000, -1)));
 end;
 
+{ the title is as wide as what it holds }
 procedure LegendAutoSize;
 begin
   LoadPage('<style> fieldset{margin: 0; border: 3px solid; padding: 10px; width: 100px}</style><div ' +
@@ -81,6 +90,7 @@ begin
     Dump(LayoutIn(1000, -1)));
 end;
 
+{ a hundred per cent is what the title leaves }
 procedure PercentageHeightChild;
 begin
   LoadPage('<style> fieldset{margin: 0; border: 3px solid; padding: 10px; width: 100px; height: 100px}</style><div ' +
@@ -89,6 +99,7 @@ begin
   EXPECT_EQ('1000x126(0,0 126x126(13,0 30x30, 3,30 120x93(10,10 100x73)))', Dump(LayoutIn(1000, -1)));
 end;
 
+{ it is placed in the box within, not in the whole one }
 procedure AbsposChild;
 begin
   LoadPage('<style> fieldset{position: relative; margin: 0; border: 3px solid; padding: 10px; width: 100px; height: ' +
@@ -98,6 +109,7 @@ begin
   EXPECT_EQ('1000x126(0,0 126x126(13,0 30x30, 3,30 120x93(0,0 120x93)))', Dump(LayoutIn(1000, -1)));
 end;
 
+{ what is too low for its title grows as high as that }
 procedure ZeroHeight;
 begin
   LoadPage('<style> fieldset{margin: 0; border: 3px solid; padding: 10px; width: 100px; height: 0}</style><div ' +
@@ -106,6 +118,7 @@ begin
   EXPECT_EQ('1000x53(0,0 126x53(13,0 30x30, 3,30 120x20(10,10 100x200)))', Dump(LayoutIn(1000, -1)));
 end;
 
+{ the same for a height that it may not go beyond }
 procedure ZeroMaxHeight;
 begin
   LoadPage('<style> fieldset{margin: 0; border: 3px solid; padding: 10px; width: 100px; max-height: 0}</style><div ' +
@@ -114,6 +127,7 @@ begin
   EXPECT_EQ('1000x53(0,0 126x53(13,0 30x30, 3,30 120x20(10,10 100x200)))', Dump(LayoutIn(1000, -1)));
 end;
 
+{ in an old page a percentage counts from a box further out, if this one has no height }
 procedure PercentHeightQuirks;
 begin
   LoadPage('<style> fieldset{margin: 0; border: 3px solid; padding: 10px; width: 100px}</style><div id="container" ' +
@@ -130,6 +144,7 @@ begin
   EXPECT_EQ('1000x200(0,0 126x163(13,0 100x100, 3,100 120x60(10,10 40x40)))', Dump(LayoutIn(1000, -1)));
 end;
 
+{ the title is higher than the box, which still has room for its padding }
 procedure FieldsetPaddingWithLegend;
 begin
   LoadPage('<style> #fieldset{border: none; margin: 0; padding: 10px; width: 150px; height: 100px} #legend{padding: ' +
@@ -138,6 +153,7 @@ begin
   EXPECT_EQ('170x140(10,0 50x120, 0,120 170x20(10,10 100x40))', Dump(LayoutIn(1000, -1, True, True, 'fieldset')));
 end;
 
+{ the smallest and the largest useful width, where the title counts too }
 procedure MinMax;
 begin
   LoadPage('<style> fieldset{margin: 123px; border: 3px solid; padding: 10px; width: 100px} legend{margin: 20px; ' +
@@ -165,12 +181,14 @@ begin
   Result := Tree(BoxOf('ta').FirstChild);
 end;
 
+{ each line of a text field is a box }
 procedure AddChildWithoutTrailingLf;
 begin
   LoadPage('<textarea id=ta>foo'#10'bar</textarea>');
   EXPECT_EQ('DIV:TextControlInnerEditor(BlockFlow("foo" BR:BR) BlockFlow("bar"))', InnerEditor);
 end;
 
+{ a line end at the end makes one more, which is empty }
 procedure AddChildWithTrailingLf;
 begin
   LoadPage('<textarea id=ta>foo'#10'bar'#10'</textarea>');

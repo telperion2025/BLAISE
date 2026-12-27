@@ -13,6 +13,7 @@ implementation
 
 uses base.strings.string_view, base.pickle, base.token, blaise.testing;
 
+{ the two halves of a token }
 procedure ExpectToken(High, Low: QWord; const Token: TToken);
 begin
   EXPECT_TRUE(High = Token.High);
@@ -20,6 +21,7 @@ begin
   EXPECT_EQ((High or Low) = 0, Token.IsZero);
 end;
 
+{ at first it is 0, and a random one never is }
 procedure TestConstructors;
 var ZeroToken: TToken;
 begin
@@ -39,6 +41,7 @@ begin
   EXPECT_TRUE(TToken.Create(1, 2) <> TToken.Create(3, 4));
 end;
 
+{ the high half counts first }
 procedure TestOrdering;
 begin
   EXPECT_TRUE(TToken.Create(0, 0) < TToken.Create(0, 1));
@@ -47,6 +50,7 @@ begin
   EXPECT_TRUE(TToken.Create(0, 2) < TToken.Create(1, 0));
 end;
 
+{ 32 digits, the high half first }
 procedure TestToString;
 begin
   EXPECT_EQ(SV('00000000000000000000000000000000'), TToken.Create(0, 0).ToString);
@@ -56,6 +60,7 @@ begin
     TToken.Create(QWord($FFFFFFFFFFFFFFFD), QWord($FFFFFFFFFFFFFFFE)).ToString);
 end;
 
+{ exactly 32 of them, neither more nor less }
 procedure TestFromString;
 var
   Digits: RawByteString;
@@ -83,6 +88,7 @@ begin
   EXPECT_TRUE(Read_(32));
 end;
 
+{ written to a pickle and read again }
 procedure TestPickle_;
 var
   Pickle: TPickle;

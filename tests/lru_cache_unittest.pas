@@ -53,16 +53,19 @@ begin
   Cache.Put(Key, Item);
 end;
 
+{ a list that throws away what was not asked for the longest }
 procedure Basic;
 var Cache: TIntCache;
 begin
   Cache := TIntCache.Create(NO_AUTO_EVICT);
+  { nothing is in it yet }
   EXPECT_TRUE(Cache.Get(0) = nil);
   EXPECT_TRUE(Cache.Peek(0) = nil);
   EXPECT_EQ(10, Cache.Put(5, 10)^);
   EXPECT_EQ(1, Cache.Size);
   EXPECT_EQ(10, Cache.Get(5)^);
   EXPECT_EQ(10, Cache.Peek(5)^);
+  { the one that was put in or asked for last }
   EXPECT_EQ(5, Cache.Newest.Key);
   Cache.Put(7, 12);
   EXPECT_EQ(2, Cache.Size);
@@ -72,10 +75,12 @@ begin
   EXPECT_EQ(10, Cache.Get(5)^);
   EXPECT_EQ(7, Cache.Oldest.Key);
   EXPECT_EQ(12, Cache.Oldest.Value);
+  { the key of what was removed must go too }
   EXPECT_TRUE(Cache.Erase(Cache.Oldest.Key));
   EXPECT_EQ(1, Cache.Size);
   EXPECT_EQ(5, Cache.Oldest.Key);
   EXPECT_TRUE(Cache.Erase(5));
+  { only once }
   EXPECT_FALSE(Cache.Erase(5));
   EXPECT_EQ(0, Cache.Size);
   Cache.Put(5, 10);
@@ -87,6 +92,7 @@ begin
   Cache.Free;
 end;
 
+{ looking without asking does not make it new }
 procedure GetVsPeek;
 var Cache: TIntCache;
 begin
@@ -102,6 +108,7 @@ begin
   Cache.Free;
 end;
 
+{ a key that was there already }
 procedure KeyReplacement;
 var Cache: TIntCache;
 begin
@@ -112,18 +119,21 @@ begin
   Cache.Put(4, 40);
   Cache.Put(3, 50);
   EXPECT_EQ(4, Cache.Size);
+  { only the newest one is kept }
   Cache.ShrinkToSize(1);
   EXPECT_EQ(3, Cache.Newest.Key);
   EXPECT_EQ(50, Cache.Newest.Value);
   Cache.Free;
 end;
 
+{ what is thrown away must be freed }
 procedure Owning;
 var Cache, Cache2: TOwningCache;
 begin
   LiveCount := 0;
   Cache := TOwningCache.Create(NO_AUTO_EVICT);
   PutNew(Cache, 1);
+  { takes the place of the first one }
   PutNew(Cache, 1);
   EXPECT_TRUE(Cache.Get(1) <> nil);
   EXPECT_EQ(1, Cache.Size);
@@ -135,17 +145,20 @@ begin
   PutNew(Cache2, 1);
   PutNew(Cache2, 2);
   EXPECT_EQ(2, LiveCount);
+  { the whole list goes, and all that is in it }
   Cache2.Free;
   EXPECT_EQ(0, LiveCount);
   Cache2 := TOwningCache.Create(NO_AUTO_EVICT);
   PutNew(Cache2, 1);
   PutNew(Cache2, 2);
   EXPECT_EQ(2, LiveCount);
+  { empty, but the list stays }
   Cache2.Clear;
   EXPECT_EQ(0, LiveCount);
   Cache2.Free;
 end;
 
+{ no more than three, so the oldest goes by itself }
 procedure AutoEvict;
 var Cache: TOwningCache; I: LongInt;
 begin
@@ -173,6 +186,7 @@ begin
   Cache.Free;
 end;
 
+{ the limit can change }
 procedure UpdateMaxSize;
 var Cache: TOwningCache; I: LongInt;
 begin
@@ -187,10 +201,12 @@ begin
   PutNew(Cache, 4);
   PutNew(Cache, 5);
   EXPECT_EQ(5, Cache.Size);
+  { the oldest ones must go at once }
   Cache.UpdateMaxSize(2);
   EXPECT_EQ(2, Cache.MaxSize);
   EXPECT_EQ(2, Cache.Size);
   for I := 1 to 5 do EXPECT_EQ(I >= 4, Cache.Get(I) <> nil);
+  { now nothing is kept at all }
   Cache.UpdateMaxSize(0);
   EXPECT_EQ(0, Cache.MaxSize);
   EXPECT_EQ(0, Cache.Size);

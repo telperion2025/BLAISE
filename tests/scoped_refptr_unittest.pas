@@ -18,20 +18,25 @@ implementation
 
 uses base.memory.scoped_refptr, blaise.testing;
 
+{ a pointer that counts its users, so that the object is freed with the last
+  one }
 type
   TSelfAssign = class(TRefCounted);
 
+  { an object that keeps itself alive }
   TScopedRefPtrToSelf = class(TRefCounted)
     SelfPtr: scoped_refptr<TScopedRefPtrToSelf>;
     constructor Create;
     destructor Destroy; override;
   end;
 
+  { counts how many were made and how many freed }
   TCountBase = class(TRefCounted)
     constructor Create;
     destructor Destroy; override;
   end;
 
+  { looks at the pointer to it while it is being freed }
   TCheckRefptrNull = class(TRefCounted)
   type
     PRef = ^scoped_refptr<TCheckRefptrNull>;
@@ -50,6 +55,7 @@ var
 
 constructor TScopedRefPtrToSelf.Create;
 begin
+  { nobody else holds it }
   SelfPtr.Assign(Self);
 end;
 
@@ -73,6 +79,7 @@ end;
 destructor TCheckRefptrNull.Destroy;
 begin
   EXPECT_TRUE(Ptr <> nil);
+  { the pointer must be empty before, or somebody could still use the object }
   EXPECT_FALSE(Ptr^.IsSet, 'the pointer still shows the object');
   inherited;
 end;
@@ -89,6 +96,7 @@ begin
   Destructed := 0;
 end;
 
+{ giving a pointer to itself must not free the object }
 procedure TestSelfAssignment;
 var p: TSelfAssign; v: TSelfAssignRef;
 begin
@@ -109,6 +117,7 @@ begin
   WasDestroyed := False;
   c := TScopedRefPtrToSelf.Create;
   EXPECT_FALSE(WasDestroyed);
+  { the last user lets go, and that is the object itself }
   c.SelfPtr.Reset;
   EXPECT_TRUE(WasDestroyed);
 end;
@@ -119,6 +128,7 @@ begin
   WasDestroyed := False;
   c := TScopedRefPtrToSelf.Create;
   EXPECT_FALSE(WasDestroyed);
+  { the same by moving something empty into it }
   c.SelfPtr.MoveFrom(Empty);
   EXPECT_TRUE(WasDestroyed);
 end;
@@ -131,6 +141,7 @@ begin
   EXPECT_FALSE(None.IsSet);
 end;
 
+{ the same object, and not just an equal one }
 procedure Equality;
 var p1, p2: TSelfAssignRef;
 begin
@@ -144,6 +155,7 @@ begin
   EXPECT_TRUE(p1 = p2);
 end;
 
+{ moving hands the object on without counting }
 procedure MoveAssignment1;
 var p1: TCountRef; Raw: TCountBase;
 
@@ -162,9 +174,11 @@ begin
   p1.Assign(Raw);
   Counts(1, 0);
   Inner;
+  { freed at the end of the inner procedure }
   Counts(1, 1);
 end;
 
+{ from one pointer into another that holds the same }
 procedure MoveAssignmentSameInstance1;
 var Raw: TCountBase;
 
@@ -177,6 +191,7 @@ var Raw: TCountBase;
       p2 := p1;
       Counts(1, 0);
       p1.MoveFrom(p2);
+      { it had two users, and now one }
       Counts(1, 0);
       EXPECT_EQ(Raw, p1.Get);
       EXPECT_FALSE(p2.IsSet);
@@ -195,6 +210,7 @@ begin
   Counts(1, 1);
 end;
 
+{ the object that was there before is freed }
 procedure MoveAssignmentDifferentInstances;
 var Raw1, Raw2: TCountBase;
 
@@ -207,6 +223,7 @@ var Raw1, Raw2: TCountBase;
       p2.Assign(Raw2);
       Counts(2, 0);
       p1.MoveFrom(p2);
+      { the first one is gone }
       Counts(2, 1);
       EXPECT_EQ(Raw2, p1.Get);
       EXPECT_FALSE(p2.IsSet);
@@ -226,6 +243,7 @@ begin
   Counts(2, 2);
 end;
 
+{ letting go by hand }
 procedure TestReset;
 var p: TCountRef;
 begin
@@ -237,6 +255,7 @@ begin
   EXPECT_FALSE(p.IsSet);
 end;
 
+{ letting go of nothing }
 procedure TestResetAlreadyNull;
 var p: TSelfAssignRef;
 begin
@@ -244,6 +263,7 @@ begin
   EXPECT_FALSE(p.IsSet);
 end;
 
+{ the object looks at the pointer in its destructor }
 procedure CheckScopedRefptrNullBeforeObjectDestruction;
 var p: TNullRef;
 begin
@@ -271,6 +291,7 @@ procedure ParametersAndArrays;
   var p: TCountRef; a, b: array of TCountRef; i: LongInt;
   begin
     p.Assign(TCountBase.Create);
+    { while it runs there are two users }
     EXPECT_FALSE(CountOf(p), 'a parameter by value is a user of its own');
     EXPECT_TRUE(p.Get.HasOneRef);
     SetLength(a, 100);
@@ -278,6 +299,7 @@ procedure ParametersAndArrays;
     b := Copy(a, 10, 50);
     SetLength(a, 1);
     p.Reset;
+    { the last 50 are still in b }
     a := nil;
     Counts(1, 0);
     b := nil;

@@ -18,6 +18,7 @@ uses
   blaise.testing, blink.atomic_string, blink.qualified_name, blink.css_parser_mode, blink.css_parser_context,
   blink.css_tokenizer, blink.css_selector, blink.css_selector_parser;
 
+{ stands for the rule outside, which & refers to }
 type
   TTestParent = class(TNestingParent)
   public
@@ -25,6 +26,7 @@ type
     function FirstSelector: PCSSSelector; override;
   end;
 
+  { a selector of two parts, made by hand }
   TTwoSelectors = array[0..1] of TCSSSelector;
 
 function TTestParent.FirstSelector: PCSSSelector;
@@ -54,16 +56,19 @@ begin
   Result := TCSSSelectorList.Create(ParseSelector(Stream, Options));
 end;
 
+{ do both count the same when two rules want the same thing? }
 procedure ExpectSameSpecificity(const A, B: UnicodeString);
 begin
   EXPECT_EQ(Parse(B).First.Specificity, Parse(A).First.Specificity, UTF8Encode(A));
 end;
 
+{ does it depend on whether a link was visited? }
 function HasLink(const Text: UnicodeString): Boolean;
 begin
   Result := Parse(Text).First.HasLinkOrVisited;
 end;
 
+{ the strongest one in the list counts }
 procedure Specificity_Is;
 begin
   ExpectSameSpecificity('.a :is(.b, div.c)', '.a div.c');
@@ -75,6 +80,7 @@ begin
   ExpectSameSpecificity(':is(.c + .c + .c, .b + .c:not(span), .b + .c + .e)', '.c + .c + .c');
 end;
 
+{ :where() counts nothing at all }
 procedure Specificity_Where;
 begin
   ExpectSameSpecificity('.a :where(.b, div.c)', '.a');
@@ -86,12 +92,14 @@ begin
   ExpectSameSpecificity(':where(.c + .c + .c, .b + .c:not(span), .b + .c + .e)', '*');
 end;
 
+{ only what is within it counts, and the part itself }
 procedure Specificity_Slotted;
 begin
   ExpectSameSpecificity('::slotted(.a)', '.a::first-line');
   ExpectSameSpecificity('::slotted(*)', '::first-line');
 end;
 
+{ the host counts like a class, together with what is in the brackets }
 procedure Specificity_Host;
 begin
   ExpectSameSpecificity(':host', '.host');
@@ -99,12 +107,14 @@ begin
   ExpectSameSpecificity(':host(div#a.b)', '.host div#a.b');
 end;
 
+{ the same for an element further out }
 procedure Specificity_HostContext;
 begin
   ExpectSameSpecificity(':host-context(.a)', '.host-context .a');
   ExpectSameSpecificity(':host-context(div#a.b)', '.host-context div#a.b');
 end;
 
+{ as strong as the strongest one in the list }
 procedure Specificity_Not;
 begin
   ExpectSameSpecificity(':not(div)', ':is(div)');
@@ -117,6 +127,7 @@ begin
     ':is(.c + .c + .c, .b + .c:not(span), .b + .c + .e)');
 end;
 
+{ the same for what must be found within the element }
 procedure Specificity_Has;
 begin
   ExpectSameSpecificity(':has(div)', 'div');
@@ -132,6 +143,7 @@ begin
   ExpectSameSpecificity(':has(.c + .c + .c, .b + .c:not(span), .b + .c + .e)', '.c + .c + .c');
 end;
 
+{ names alone do not matter, but the state does, however deep it is }
 procedure HasLinkOrVisited;
 begin
   EXPECT_FALSE(HasLink('tag'));
@@ -157,6 +169,7 @@ begin
   EXPECT_TRUE(HasLink(':host-context(:link)'));
 end;
 
+{ numbers so large that the calculation must not overflow }
 procedure OverflowRareDataMatchNth;
 var Selector: TCSSSelector;
 begin
@@ -170,6 +183,7 @@ begin
   EXPECT_FALSE(Selector.MatchNth(2));
 end;
 
+{ the namespace of the page }
 procedure CueDefaultNamespace;
 var Part: PCSSSelector;
 begin
@@ -180,6 +194,7 @@ begin
   EXPECT_EQ('*', Part.SelectorList.First.TagQName.NamespaceURI.Text);
 end;
 
+{ a list with nothing in it stays one when it is copied }
 procedure CopyInvalidList;
 var List: TCSSSelectorList;
 begin
@@ -188,6 +203,7 @@ begin
   EXPECT_FALSE(List.Copy.IsValid);
 end;
 
+{ so does one with a selector }
 procedure CopyValidList;
 var List: TCSSSelectorList;
 begin
@@ -196,11 +212,13 @@ begin
   EXPECT_TRUE(List.Copy.IsValid);
 end;
 
+{ there is no first one }
 procedure FirstInInvalidList;
 begin
   EXPECT_TRUE(TCSSSelectorList.Create(nil).First = nil);
 end;
 
+{ div in :scope, made by hand }
 function DivAndScope(Relation: TRelationType; IsImplicit: Boolean): TTwoSelectors;
 begin
   Result[0] := TCSSSelector.CreateTag(THTMLTag.kDivTag);
@@ -209,6 +227,7 @@ begin
   Result[1].IsLastInComplexSelector := True;
 end;
 
+{ what was added by the parser is not written }
 procedure ImplicitPseudoDescendant;
 var Selector: TTwoSelectors;
 begin
@@ -216,6 +235,7 @@ begin
   EXPECT_EQ('div', Selector[0].SelectorText);
 end;
 
+{ and it does not count }
 procedure ImplicitScopeSpecificity;
 var Selector: TTwoSelectors;
 begin
@@ -224,6 +244,7 @@ begin
   EXPECT_EQ(kTagSpecificity, Selector[0].Specificity);
 end;
 
+{ what the author wrote is written and counts }
 procedure ExplicitScopeSpecificity;
 var Selector: TTwoSelectors;
 begin
@@ -232,18 +253,21 @@ begin
   EXPECT_EQ(kTagSpecificity or kClassLikeSpecificity, Selector[0].Specificity);
 end;
 
+{ & is replaced by the selector of the rule outside }
 procedure SelectorTextExpandingPseudoReferences_Parent;
 var A, B: TCSSSelectorList;
 
   procedure Expect(const Text, Plain, Expanded: UnicodeString; Parent: TCSSSelectorList);
   var Part: PCSSSelector;
   begin
+    { both ways to write it }
     Part := Parse(Text, TCSSNestingType.kNesting, Parent).First;
     EXPECT_EQ(Plain, Part.SelectorText);
     EXPECT_EQ(Expanded, Part.SelectorTextExpandingPseudoReferences(0));
   end;
 
 begin
+  { a rule in a rule in a rule }
   A := Parse('.a');
   B := Parse('.b', TCSSNestingType.kNesting, A);
   EXPECT_EQ('& .b', B.SelectorsText);
@@ -254,6 +278,7 @@ begin
   Expect('.f:has(> &)', '.f:has(> &)', '.f:has(> :is(.d .e))', Parse('.d .e'));
 end;
 
+{ :scope is replaced by a name that belongs to one certain rule }
 procedure SelectorTextExpandingPseudoReferences_Scope;
 
   procedure Expect(const Expanded, Text: UnicodeString);
@@ -274,6 +299,7 @@ begin
   Expect(':has(.b:not(:-internal-scope-42 .a *))', ':has(.b:not(:scope .a *))');
 end;
 
+{ it was added by the parser, but is written here }
 procedure SelectorTextExpandingPseudoReferences_ImplicitScope;
 var Part: PCSSSelector;
 begin
@@ -282,6 +308,7 @@ begin
   EXPECT_EQ(':-internal-scope-99 .b', Part.SelectorTextExpandingPseudoReferences(99));
 end;
 
+{ :has() next to :host has to look into the tree of the host }
 procedure CheckHasArgumentMatchInShadowTreeFlag;
 
   { Marks has a letter for each part, from the right compound to the left: + for

@@ -22,6 +22,7 @@ uses base.strings.string_view, base.strings.utf_string_conversions, base.strings
   blaise.testing;
 
 type
+  { a text in UTF-8 and in UTF-16, and whether it was right }
   TConvertCase = record
     Utf8: RawByteString;
     Utf16: UnicodeString;
@@ -29,6 +30,7 @@ type
   end;
 
 const
+  { many scripts, also with characters above 16 bits }
   ConvertRoundtripCases: array[0..6] of UnicodeString = (
     'Google Video',
     #$7F51#$9875#$0020#$56FE#$7247#$0020#$8D44#$8BAF#$66F4#$591A#$0020#$00BB,
@@ -39,6 +41,7 @@ const
     #$D800#$DF00,
     #$D807#$DD40#$D807#$DD41#$D807#$DD42#$D807#$DD43#$D807#$DD44);
 
+  { each byte that is wrong becomes one character for that }
   Utf8Cases: array[0..7] of TConvertCase = (
     (Utf8: #$E4#$BD#$A0#$E5#$A5#$BD; Utf16: #$4F60#$597D; Success: True),
     { U+FFFF is no character, but it is a code point }
@@ -53,6 +56,7 @@ const
     (Utf8: 'A'#$F0#$90#$8C#$80'z'; Utf16: 'A'#$D800#$DF00'z'; Success: True),
     (Utf8: 'A'#$F4#$8F#$BF#$BE'z'; Utf16: 'A'#$DBFF#$DFFE'z'; Success: True));
 
+  { a half of a pair becomes such a character too }
   Utf16Cases: array[0..7] of TConvertCase = (
     (Utf8: #$E4#$BD#$A0#$E5#$A5#$BD; Utf16: #$4F60#$597D; Success: True),
     (Utf8: #$F0#$90#$8C#$80; Utf16: #$D800#$DF00; Success: True),
@@ -64,6 +68,8 @@ const
     (Utf8: #$EF#$BF#$BD'Hello'; Utf16: #$DC01'Hello'; Success: False),
     (Utf8: 'A'#$F0#$90#$8C#$80'z'; Utf16: 'A'#$D800#$DF00'z'; Success: True));
 
+{ how many characters there are, counted only up to a limit, or npos if there is
+  a mistake }
 procedure TestCountUnicodeCharacters;
 begin
   EXPECT_EQ(0, CountUnicodeCharacters(SV(''), 0));
@@ -76,6 +82,7 @@ begin
   EXPECT_EQ(npos, CountUnicodeCharacters(SV(#1#$FF), 5));
 end;
 
+{ there and back again }
 procedure TestConvertUTF8AndWide;
 var i: LongInt;
 begin
@@ -114,6 +121,7 @@ begin
   end;
 end;
 
+{ a character 0 does not end a text }
 procedure TestConvertMultiString;
 var Multi16: UnicodeString; Expected: RawByteString;
 begin

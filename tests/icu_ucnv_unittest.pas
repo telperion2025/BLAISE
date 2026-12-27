@@ -15,6 +15,7 @@ implementation
 
 uses SysUtils, base.containers.span, base.strings.string_view, zlib.zutil, icu.ucnv, blaise.testing;
 
+{ character sets with one byte for each character }
 const
   { with -, sets where some bytes stand for nothing }
   Names: array[0..27] of string = ('ibm866', 'iso-8859-2', '-iso-8859-3', 'iso-8859-4', 'iso-8859-5', '-iso-8859-6',
@@ -23,11 +24,13 @@ const
     '-windows-1253', 'windows-1254', '-windows-1255', 'windows-1256', '-windows-1257', 'windows-1258',
     'x-mac-cyrillic');
 
+{ what is written for a character that the set does not have }
 function None(CodePoint: LongWord): RawByteString;
 begin
   Result := '?';
 end;
 
+{ there and back again }
 procedure SingleByte;
 var
   Bytes, Back: RawByteString; Name, Expected: string; I: Integer; Crc: LongWord; S: UnicodeString; C: UConverter;
@@ -35,17 +38,21 @@ var
 begin
   Bytes := '';
   SetLength(Bytes, 256);
+  { all bytes there are }
   for I := 0 to 255 do Bytes[I + 1] := AnsiChar(I);
   Crc := 0;
   for Name in Names do
   begin
     HasAll := Name[1] <> '-';
     C := ucnv_open(Name.TrimLeft(['-']));
+    { what was there before must stay }
     S := 'x';
+    { False if some bytes stand for nothing }
     EXPECT_TRUE(C.ToUnicode(AsByteSpan(Bytes), False, S) = HasAll, Name);
     EXPECT_EQ(257, Length(S), Name);
     Delete(S, 1, 1);
     for I := 1 to Length(S) do S[I] := WideChar(NtoLE(Ord(S[I])));
+    { one checksum for all sets together }
     Crc := crc32(Crc, PByte(S), 512);
 
     { and back; what is nothing becomes a question mark }
@@ -61,6 +68,7 @@ begin
   EXPECT_EQ('C302031F', IntToHex(Crc, 8));
 end;
 
+{ the text is read up to the first wrong byte }
 procedure StopOnError;
 var S: UnicodeString; C: UConverter;
 begin
@@ -77,6 +85,7 @@ end;
 { what Chromium's TextDecoder makes of the same bytes }
 procedure SeveralBytes;
 const
+  { bytes that mean something special in one of the sets }
   kSome: array[0..31] of Byte = ($1B, $28, $42, $4A, $49, $24, $40, $21, $30, $7E, $0E, $0F, $5C, $80, $A1, $8E, $8F,
     $81, $FE, $39, $35, $E3, $FF, $A0, $C3, $F0, $90, $1B, $28, $42, $24, $7F);
   kNames: array[0..9] of string = ('utf-8', 'gbk', 'gb18030', 'big5', 'euc-kr', 'euc-jp', 'shift_jis',
@@ -88,6 +97,7 @@ var
   Parts: array[0..2] of RawByteString;
   Last: LongWord;
 
+  { the same random numbers as in the browser }
   function Next: Byte;
   begin
     Last := (Last * 4005 + 12345) and $FFFF;
@@ -101,6 +111,8 @@ var
   Crc: LongWord;
 begin
   SetLength(Parts[0], 3 * 65536);
+  { every pair, each with a line end behind it, so that a mistake does not
+    spread }
   for I := 0 to 255 do
     for J := 0 to 255 do
     begin
@@ -110,8 +122,10 @@ begin
     end;
   Last := 1;
   SetLength(Parts[1], 60000);
+  { any bytes }
   for I := 1 to 60000 do Parts[1][I] := AnsiChar(Next);
   SetLength(Parts[2], 60000);
+  { only special ones }
   for I := 1 to 60000 do Parts[2][I] := AnsiChar(kSome[Next shr 3]);
   for I := 0 to High(kNames) do
   begin

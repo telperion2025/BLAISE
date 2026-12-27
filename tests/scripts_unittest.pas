@@ -14,6 +14,7 @@ uses
   blaise.testing, v8.bootstrapper, v8.builtins, v8.date, v8.dictionary, v8.execution, v8.heap, v8.install, v8.isolate,
   v8.messages, v8.object_, v8.objects, v8.promise, v8.roots, v8.string_;
 
+{ a script, and what V8 prints for it }
 type
   TScriptCase = record
     Name, Source, Printed: PAnsiChar;
@@ -25,6 +26,7 @@ var
   { what the script has printed }
   Printed: RawByteString;
 
+{ what the function print of the scripts does }
 function Print(const A: TArguments): TTagged;
 var
   B: TStringBuilder;
@@ -42,6 +44,7 @@ begin
   begin
     if I > 0 then
       B.AddChar(32);
+    { a symbol cannot be made a text in the usual way }
     if HasType(A[I], TInstanceType.SYMBOL) then
       Result := NoSideEffectsToString(A[I])
     else
@@ -57,6 +60,7 @@ procedure RunCase(const Name: string);
 var
   I, Line, Start: LongInt;
   Expected, Text: RawByteString;
+  { what is still to be done when the script has ended }
   Source, NameText: TTagged;
 
   procedure Run;
@@ -64,6 +68,7 @@ var
     RunScript(Source, NameText);
   end;
 
+  { the line that begins at Start }
   function LineOf(const S: RawByteString): RawByteString;
   begin
     Text := Copy(S, Start, 200);
@@ -73,6 +78,7 @@ var
   end;
 
 begin
+  { looks for the script by its name }
   I := 0;
   while (I <= High(kScripts)) and (kScripts[I].Name <> Name) do
     Inc(I);
@@ -91,6 +97,7 @@ begin
   Source := StringFromUtf8(kScripts[I].Source);
   NameText := StringFromUtf8(Name + '.js');
   EXPECT_TRUE(TryRun(Run), 'it throws nothing');
+  { what promises have left to be done }
   RunMicrotasks;
   Expected := kScripts[I].Printed;
   if Printed = Expected then
@@ -116,6 +123,7 @@ begin
   EXPECT_TRUE(False, 'it prints something else');
 end;
 
+{ each script is a test of its own }
 procedure Arguments;
 begin
   RunCase('arguments');

@@ -12,10 +12,13 @@ implementation
 
 uses SysUtils, skia.typeface, skia.font_manager, skrifa_cff_unittest, test_font, blaise.testing;
 
+{ a font with several weights in one file }
 const kFamily = 'Blaise CFF2 Test';
 
+{ how often a file was read }
 var ReadCount: LongInt;
 
+{ files that are made here instead of being read }
 function ReadFont(const Name: RawByteString): TBytes;
 begin
   Inc(ReadCount);
@@ -24,6 +27,7 @@ begin
   Result := nil;
 end;
 
+{ only the weight differs }
 function StyleOf(Weight: LongInt): TSkFontStyle;
 begin
   Result := Default(TSkFontStyle);
@@ -31,6 +35,7 @@ begin
   Result.Width := 5;
 end;
 
+{ a font file can hold weights that have names of their own }
 procedure NamedInstances;
 const
   { asked for, and what is there }
@@ -52,10 +57,12 @@ begin
   end;
   { the same one each time }
   EXPECT_TRUE(Face = Manager.MatchFamilyStyle(kFamily, StyleOf(700)));
+  { no such family }
   EXPECT_TRUE(Manager.MatchFamilyStyle('Another', StyleOf(400)) = nil);
   Manager.Free;
 end;
 
+{ two weights of one file need the file only once }
 procedure InstancesShareTheFile;
 var Manager: TSkFontManager; Light, Bold: TSkTypeface;
 begin

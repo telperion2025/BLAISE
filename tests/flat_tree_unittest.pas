@@ -21,6 +21,7 @@ implementation
 uses base.containers.flat_tree, base.strings.string_number_conversions, blaise.testing;
 
 type
+  { a set and two maps, kept as sorted arrays }
   TIntSet = TFlatSet<LongInt>;
   TIntMap = TFlatMap<LongInt, LongInt>;
   TStringMap = TFlatMap<string, string>;
@@ -36,6 +37,7 @@ begin
   Result.Value := Value;
 end;
 
+{ compares as text, with a space behind each key }
 procedure Expect(const Wanted: string; const Got: TIntSet); overload;
 var Key: LongInt; Text: string;
 begin
@@ -54,6 +56,7 @@ end;
 
 { the constructors of the original }
 procedure Assign;
+{ out of order and twice, but in the set sorted and once }
 var S, Copied: TIntSet; M: TIntMap;
 begin
   EXPECT_TRUE(S.Empty);
@@ -61,12 +64,15 @@ begin
   Expect('1 2 3 4 5 6 8 10 ', S);
   S.Assign([1, 2, 1, 1, 2, 2, 3, 3, 3, 4]);
   Expect('1 2 3 4 ', S);
+  { a copy }
   Copied := S;
   Expect('1 2 3 4 ', Copied);
+  { of several with the same key the first one stays }
   M.Assign([Pair(1, 1), Pair(1, 2), Pair(1, 3), Pair(2, 1), Pair(2, 2), Pair(2, 3), Pair(3, 1), Pair(3, 2)]);
   Expect('1:1 2:1 3:1 ', M);
 end;
 
+{ what is there is not replaced by Insert }
 procedure Stability;
 var M: TIntMap;
 begin
@@ -119,6 +125,7 @@ begin
   EXPECT_TRUE(S.Empty);
 end;
 
+{ True only if it is new }
 procedure Insert;
 var S: TIntSet;
 begin
@@ -132,8 +139,10 @@ begin
   Expect('1 2 3 ', S);
 end;
 
+{ many at once }
 procedure InsertRange;
 
+  { a map, what is added to it, and what it must hold then }
   procedure Try_(const Before, Range: array of TIntMap.TEntry; const Wanted: string);
   var M: TIntMap;
   begin
@@ -145,16 +154,21 @@ procedure InsertRange;
 const
   Four = '1:1 2:1 3:1 4:1 ';
 begin
+  { into an empty one, out of order }
   Try_([], [Pair(3, 1), Pair(1, 1), Pair(4, 1), Pair(2, 1)], Four);
+  { nothing is added }
   Try_([Pair(1, 1), Pair(2, 1), Pair(3, 1), Pair(4, 1)], [], Four);
   Try_([Pair(1, 1), Pair(2, 1), Pair(3, 1), Pair(4, 1)], [Pair(1, 1)], Four);
   Try_([Pair(1, 1), Pair(2, 1), Pair(3, 1), Pair(4, 1)], [Pair(5, 1)], Four + '5:1 ');
+  { all are there already, so their old values stay }
   Try_([Pair(1, 1), Pair(2, 1), Pair(3, 1), Pair(4, 1)], [Pair(3, 2), Pair(1, 2), Pair(4, 2), Pair(2, 2)], Four);
+  { some are there and some are not, and those twice }
   Try_([Pair(1, 1), Pair(2, 1), Pair(3, 1), Pair(4, 1)],
     [Pair(3, 2), Pair(1, 2), Pair(4, 2), Pair(2, 2), Pair(7, 2), Pair(6, 2), Pair(8, 2), Pair(5, 2), Pair(5, 3),
     Pair(6, 3), Pair(7, 3), Pair(8, 3)], Four + '5:2 6:2 7:2 8:2 ');
 end;
 
+{ the array can be taken out, and given back }
 procedure ExtractAndReplace;
 var S: TIntSet; Body: TIntSet.TItems;
 begin
@@ -167,16 +181,19 @@ begin
   EXPECT_EQ(4, Length(Body));
   EXPECT_EQ(1, Body[0]);
   EXPECT_EQ(4, Body[3]);
+  { it must be sorted, which is checked }
   S.Replace(Body);
   Expect('1 2 3 4 ', S);
 end;
 
+{ a wrong array ends the program }
 procedure ReplaceDCHECKs;
 var S: TIntSet;
 
   procedure Unsorted;
   var Body: TIntSet.TItems;
   begin
+    { not in order }
     SetLength(Body, 2);
     Body[0] := 2;
     Body[1] := 1;
@@ -186,6 +203,7 @@ var S: TIntSet;
   procedure Repeated;
   var Body: TIntSet.TItems;
   begin
+    { the same key twice }
     SetLength(Body, 3);
     Body[0] := 1;
     Body[1] := 2;
@@ -198,6 +216,7 @@ begin
   EXPECT_CHECK_DEATH(Repeated);
 end;
 
+{ by the place in the array }
 procedure ErasePosition;
 var S: TIntSet;
 begin
@@ -220,10 +239,12 @@ begin
   Expect('', S);
 end;
 
+{ from the first place up to, but not including, the second }
 procedure EraseRange;
 var S: TIntSet;
 begin
   S := MakeSet([1, 2, 3, 4, 5, 6, 7, 8]);
+  { no place at all }
   S.EraseRange(5, 5);
   Expect('1 2 3 4 5 6 7 8 ', S);
   S.EraseRange(3, 4);
@@ -236,6 +257,7 @@ begin
   Expect('', S);
 end;
 
+{ by the key; False if it is not there }
 procedure EraseKey;
 var S: TIntSet;
 begin
@@ -257,6 +279,7 @@ begin
   Expect('', S);
 end;
 
+{ a place that does not exist ends the program }
 procedure EraseEndDeath;
 var S: TIntSet;
 
@@ -265,6 +288,7 @@ var S: TIntSet;
     S.EraseAt(S.Size);
   end;
 
+  { Find gives -1 here }
   procedure NotFound;
   begin
     S.EraseAt(S.Find(5));
@@ -295,18 +319,22 @@ end;
 procedure Bounds;
 var S: TIntSet; I: LongInt;
 begin
+  { only every second number is there, so that there are gaps }
   S := MakeSet([5, 7, 9, 11, 13, 15, 17, 19]);
   EXPECT_EQ(0, S.LowerBound(4));
   EXPECT_EQ(0, S.UpperBound(4));
   for I := 0 to 7 do
   begin
+    { for a key that is there: its place, and the one behind it }
     EXPECT_EQ(I, S.LowerBound(5 + 2 * I));
     EXPECT_EQ(I + 1, S.UpperBound(5 + 2 * I));
+    { for one between two: the place where it would go }
     EXPECT_EQ(I + 1, S.LowerBound(6 + 2 * I));
     EXPECT_EQ(I + 1, S.UpperBound(6 + 2 * I));
   end;
 end;
 
+{ the two exchange what they hold }
 procedure Swap;
 var X, Y: TIntSet;
 begin
@@ -320,6 +348,7 @@ begin
   Expect('4 ', Y);
 end;
 
+{ like words: the first difference decides, and a shorter one comes first }
 procedure Comparison;
 var Biggest, Smallest, Middle: TIntSet;
 begin
@@ -346,6 +375,7 @@ begin
   Result := Odd(Key);
 end;
 
+{ all that fulfil a condition; the number of them comes back }
 procedure EraseIf;
 var S: TIntSet;
 begin
@@ -361,6 +391,7 @@ end;
 
 { ---------------------------------------------------------- of maps --- }
 
+{ a changed copy leaves the original alone }
 procedure CopySwap;
 var Original, Copied: TIntMap;
 begin
@@ -378,6 +409,7 @@ end;
 
 { the tests of operator[] }
 procedure Subscript;
+{ Ref makes an entry if there is none }
 var M: TFlatMap<string, LongInt>;
 begin
   EXPECT_EQ(0, M.Ref('a')^);
@@ -389,6 +421,7 @@ begin
   EXPECT_EQ(1, M.Size);
 end;
 
+{ At does not make one }
 procedure AtFunction;
 var M: TFlatMap<LongInt, string>;
 
@@ -404,10 +437,12 @@ begin
   EXPECT_EQ('b', M.At(2)^);
   M.At(1)^ := 'x';
   EXPECT_EQ('x', M.At(1)^);
+  { nil instead of the end of the program }
   EXPECT_TRUE(M.FindValue(-1) = nil);
   EXPECT_CHECK_DEATH(NotThere);
 end;
 
+{ True only if it was new, but it is written in any case }
 procedure InsertOrAssign;
 const Order: array[0..9] of LongInt = (3, 1, 5, 6, 8, 7, 0, 9, 4, 2);
 var M: TIntMap; I: LongInt;
@@ -417,6 +452,7 @@ begin
   EXPECT_FALSE(M.InsertOrAssign(1, 44));
   Expect('1:44 ', M);
   M.Clear;
+  { out of order, and in order afterwards }
   for I in Order do M.InsertOrAssign(I, I);
   Expect('0:0 1:1 2:2 3:3 4:4 5:5 6:6 7:7 8:8 9:9 ', M);
 end;
@@ -424,6 +460,7 @@ end;
 { Copies share one array until one of them is changed, in whatever way. With
   strings, so that a wrong count of them would show }
 procedure SharedCopies;
+{ the text of the original must be the same after each change of the copy }
 var Original, Copied: TStringMap; I: LongInt; Text: string; Entry: TStringMap.TEntry;
 
   procedure CheckOriginal;
@@ -436,19 +473,23 @@ var Original, Copied: TStringMap; I: LongInt; Text: string; Entry: TStringMap.TE
 begin
   for I := 0 to 3 do Original.Insert('k' + NumberToString(I), 'v' + NumberToString(I));
   Copied := Original;
+  { one value is changed }
   Copied.At('k1')^ := 'other';
   EXPECT_EQ('other', Copied.At('k1')^);
   CheckOriginal;
   Copied := Original;
+  { one is taken out }
   Copied.Erase('k0');
   EXPECT_EQ(3, Copied.Size);
   CheckOriginal;
   Copied := Original;
+  { the array has another size }
   Copied.ShrinkToFit;
   Copied.Insert('a', 'b');
   EXPECT_EQ('b', Copied.Items[0].Value);
   CheckOriginal;
   Copied := Original;
+  { several are taken out }
   Copied.EraseRange(1, 3);
   EXPECT_EQ(2, Copied.Size);
   CheckOriginal;

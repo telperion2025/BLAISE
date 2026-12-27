@@ -22,6 +22,7 @@ var
   Constants: TConstantArrayBuilder;
   Writer: TBytecodeArrayWriter;
 
+{ every test has its own writer, and memory that is freed at once }
 procedure SetUp;
 begin
   Zone := TZone.Create;
@@ -36,6 +37,7 @@ begin
   Zone.Free;
 end;
 
+{ an instruction, with the place in the source if it has one }
 function Node(Code: TBytecode; const Operands: array of LongInt; Position: LongInt;
   IsStatement: Boolean): TBytecodeNode;
 var
@@ -74,6 +76,7 @@ begin
   Result := RegisterToOperand(Reg);
 end;
 
+{ first the length, and then byte by byte }
 procedure ExpectBytes(const Expected: array of LongInt);
 var
   I: LongInt;
@@ -102,6 +105,7 @@ begin
   EXPECT_EQ(Expected, Copy(Text, 1, Length(Text) - 2));
 end;
 
+{ a few instructions, one of which needs a wider operand }
 procedure SimpleExample;
 begin
   SetUp;
@@ -109,6 +113,7 @@ begin
   EXPECT_EQ(2, Writer.Bytes.Count);
   Write(TBytecode.kStar, [R(20)]);
   EXPECT_EQ(4, Writer.Bytes.Count);
+  { this register does not fit into one byte }
   Write(TBytecode.kLdar, [R(200)]);
   EXPECT_EQ(8, Writer.Bytes.Count);
   Write(TBytecode.kReturn, [], 70);
@@ -118,6 +123,7 @@ begin
   TearDown;
 end;
 
+{ what a for-in loop becomes, with jumps back and forth }
 procedure ComplexExample;
 var
   LoopHeader: TBytecodeLoopHeader;
@@ -129,9 +135,11 @@ begin
   End1 := TBytecodeLabel.Create;
   End2 := TBytecodeLabel.Create;
   End3 := TBytecodeLabel.Create;
+  { all jumps out of the loop go to the same place }
   Constants.InsertSmi(0);
   Write(TBytecode.kLdaConstant, [0], 42);
   Write(TBytecode.kAdd, [R(1), 1], 42, False);
+  { their distances are not known yet }
   WriteJump(TBytecode.kJumpIfUndefined, End1, [], 68);
   WriteJump(TBytecode.kJumpIfNull, End2, []);
   Write(TBytecode.kToObject, [R(3)]);
@@ -150,6 +158,7 @@ begin
   Write(TBytecode.kForInStep, [R(7)]);
   Loop := Node(TBytecode.kJumpLoop, [0, 0, 0], kNone, False);
   Writer.WriteJumpLoop(Loop, LoopHeader);
+  { now they are known, and filled in }
   Writer.BindLabel(End1);
   Writer.BindLabel(End2);
   Writer.BindLabel(End3);
@@ -165,6 +174,7 @@ begin
   TearDown;
 end;
 
+{ a value that is replaced at once need not be loaded }
 procedure ElideNoneffectfulBytecodes;
 begin
   SetUp;
@@ -185,6 +195,7 @@ begin
   TearDown;
 end;
 
+{ after a jump or a return nothing is reached until the next label }
 procedure DeadcodeElimination;
 var
   Jump, Conditional, Return, Throw_, Rethrow: TBytecodeLabel;
@@ -209,6 +220,7 @@ begin
   Writer.BindLabel(Return);
   WriteJump(TBytecode.kJumpIfFalse, Throw_, []);
   Write(TBytecode.kThrow, []);
+  { behind the throw, so it is never reached }
   Write(TBytecode.kLdaSmi, [127]);
   Writer.BindLabel(Throw_);
   WriteJump(TBytecode.kJumpIfFalse, Rethrow, []);
@@ -235,6 +247,7 @@ begin
   Far := TBytecodeLabel.Create;
   WriteJump(TBytecode.kJumpIfNull, Far, []);
   WriteJump(TBytecode.kJumpIfNull, Near, []);
+  { more than 255 bytes, as each of these takes two }
   for I := 1 to 126 do
     Write(TBytecode.kStar, [R(I mod 16)]);
   { 254 bytes further }
@@ -242,10 +255,12 @@ begin
   Write(TBytecode.kStar, [R(1)]);
   Writer.BindLabel(Far);
   Write(TBytecode.kReturn, []);
+  { the far one had to change its kind }
   EXPECT_EQ(Ord(TBytecode.kJumpIfNullConstant), Writer.Bytes[0]);
   EXPECT_EQ(0, Writer.Bytes[1]);
   EXPECT_EQ(Ord(TBytecode.kJumpIfNull), Writer.Bytes[2]);
   EXPECT_EQ(254, Writer.Bytes[3]);
+  { the distance is the only constant there is }
   Constants.CopyTo(List);
   EXPECT_EQ(1, List.Count);
   EXPECT_EQ(258, List[0].Value);

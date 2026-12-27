@@ -17,6 +17,7 @@ uses
   SysUtils, base.strings.string_view, zlib.zutil, icu.uchar, icu.uscript, icu.ucase, icu.casemap, icu.normalizer2,
   blaise.testing;
 
+{ many numbers, of which only a checksum is compared }
 type
   TNumbers = record
     A: array of LongInt;
@@ -24,11 +25,13 @@ type
     procedure Add(X: LongInt);
     function Crc: string;
   end;
+  { a question about one character }
   TProperty = function(C: LongInt): LongInt;
 
 procedure TNumbers.Add(X: LongInt);
 begin
   if N = Length(A) then SetLength(A, 1024 + 2 * N);
+  { the lowest byte first on all machines }
   A[N] := NtoLE(X);
   Inc(N);
 end;
@@ -38,6 +41,7 @@ begin
   Result := IntToHex(crc32(0, PByte(A), N * SizeOf(LongInt)), 8);
 end;
 
+{ asks for every character that there is, and compares the checksum }
 procedure Check(const Name, Wanted: string; F: TProperty);
 var V: TNumbers; C: LongInt;
 begin
@@ -47,6 +51,7 @@ begin
   EXPECT_EQ(Wanted, V.Crc, Name);
 end;
 
+{ yes or no for each character }
 procedure BinaryProperties;
 const
   Wanted: array[TBinaryProperty] of string = (
@@ -65,6 +70,7 @@ begin
   end;
 end;
 
+{ from here on the functions only make a number of the answer }
 function TheCharType(C: LongInt): LongInt;
 begin
   Result := Ord(u_charType(C));
@@ -156,6 +162,7 @@ begin
   Result := uscript_getScript(C);
 end;
 
+{ what kind of character, which direction, where a line may end and so on }
 procedure EnumeratedProperties;
 begin
   Check('charType', 'A81270B1', TheCharType);
@@ -170,6 +177,7 @@ begin
   Check('ccc', '7CF377D8', TheCcc);
 end;
 
+{ the mirror image, the other bracket, and is it a letter, a digit or a sign }
 procedure Classes;
 begin
   Check('mirror', 'F8C68B4E', TheMirror);
@@ -177,6 +185,7 @@ begin
   Check('is', '0BFDE3F6', TheIs);
 end;
 
+{ small and capital letters, one for one }
 procedure SimpleCase;
 begin
   Check('tolower', '24A1594D', TheTolower);
@@ -185,6 +194,7 @@ begin
   Check('foldCase', '886FACD7', TheFoldCase);
 end;
 
+{ the script of a character, or several for some }
 procedure Scripts;
 var V: TNumbers; C: LongInt; E: TArray<UScriptCode>; S: UScriptCode; Names: RawByteString;
 begin
@@ -196,12 +206,14 @@ begin
     V.Add(Length(E));
     for S in E do V.Add(S);
   end;
+  { the names of all scripts, short and long }
   EXPECT_EQ('1FFEB5AE', V.Crc);
   Names := '';
   for C := 0 to 212 do Names := Names + uscript_getShortName(C) + ' ' + uscript_getName(C) + ';';
   EXPECT_EQ('D387AA9D', IntToHex(crc32(0, PByte(Names), Length(Names)), 8));
   EXPECT_EQ('', uscript_getName(213));
   EXPECT_EQ('', uscript_getShortName(-1));
+  { this sign is used in both Japanese scripts }
   EXPECT_TRUE(uscript_hasScript($30FC, USCRIPT_KATAKANA));
   EXPECT_TRUE(uscript_hasScript($30FC, USCRIPT_HIRAGANA));
   EXPECT_FALSE(uscript_hasScript($30FC, USCRIPT_LATIN));
@@ -210,11 +222,13 @@ end;
 
 { 20000 texts of characters that have rules of their own, for each language }
 procedure WholeTexts;
+{ letters whose capitals depend on their neighbours, the language, or are several letters }
 const
   Letters: array[0..59] of Word = (Ord('I'), Ord('i'), Ord('J'), Ord('j'), $12E, $12F, $CC, $CD, $128, $130, $131, $307,
     $301, $323, $3A3, $3C3, $3C2, $391, $3B1, $3AC, $389, $397, $3B7, $3AE, $399, $3B9, $3CA, $390, $3CD, $308, $344,
     $345, $342, $1F80, $1FB3, $1F27, $2126, $587, $DF, $1E9E, $FB03, $149, $1C5, $1C6, Ord('a'), Ord('Z'), Ord(' '),
     Ord('.'), Ord(''''), Ord('-'), $AD, $D801, $DC00, $DC28, $10A0, $10D0, $13A0, $AB70, $5D0, $3042);
+  { the languages with rules of their own, and one that only looks like Turkish }
   Locales: array[0..7] of string = ('', 'tr', 'az-AZ', 'lt', 'el', 'hy', 'nl', 'tra');
   { lower, upper, title, folded }
   Wanted: array[0..7, 0..3] of string = (
@@ -228,6 +242,7 @@ const
     ('6FE6F6D5', '27DE628B', '35F83726', ''));
 var Seed: LongWord;
 
+  { always the same random numbers, as the original had the same texts }
   function Next(N: LongWord): LongWord;
   begin
     {$push}{$Q-}{$R-}
@@ -236,6 +251,7 @@ var Seed: LongWord;
     Result := Seed shr 8 mod N;
   end;
 
+  { language K, and M for small, capital, title or folded }
   procedure Check(K, M: LongInt);
   var T, I: LongInt; S, R: UnicodeString; C: WideChar; Edits: TEdits; V: TNumbers;
   begin
@@ -255,6 +271,7 @@ var Seed: LongWord;
         2: R := CaseMapToTitle(Locales[K], SV(S), @Edits);
       else
         R := CaseMapFold(SV(S), @Edits);
+      { what comes out, and which parts have changed }
       end;
       V.Add(Length(R));
       for C in R do V.Add(Ord(C));
@@ -275,6 +292,7 @@ begin
   begin
     Check(K, 0);
     Check(K, 1);
+    { folding does not depend on the language }
     if K = 0 then Check(K, 3);
   end;
   Seed := 1;
