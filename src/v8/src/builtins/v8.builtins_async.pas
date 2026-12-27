@@ -764,6 +764,9 @@ begin
   end;
   SetNative(TNativeSlot.sAsyncFunctionObjectMap, NewMap(TInstanceType.JS_ASYNC_FUNCTION_OBJECT,
     SizeOf(TJSGeneratorObject), 0, NullValue));
+  { of modules }
+  SetNative(TNativeSlot.sGeneratorMap, NewMap(TInstanceType.JS_GENERATOR_OBJECT, SizeOf(TJSGeneratorObject), 0,
+    NullValue));
 
   P := Native(TNativeSlot.sAsyncGeneratorPrototype);
   InstallFunction(P, 'next', AsyncGeneratorNext, 1);

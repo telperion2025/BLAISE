@@ -278,12 +278,15 @@ end;
 
 function HasFastProperties(Args: PTagged; Count: LongInt): TTagged;
 begin
-  Result := Boolean_(IsReceiver(Args[0]) and not (TMapFlag.kIsDictionaryMap in MapOf(Args[0]).Flags));
+  Result := Boolean_(IsReceiver(Args[0]) and not HasType(Args[0], TInstanceType.JS_MODULE_NAMESPACE) and not
+    (TMapFlag.kIsDictionaryMap in MapOf(Args[0]).Flags));
 end;
 
 function HaveSameMap(Args: PTagged; Count: LongInt): TTagged;
 begin
-  Result := Boolean_(MapOf(Args[0]) = MapOf(Args[1]));
+  { of V8's namespaces each has its own }
+  Result := Boolean_((MapOf(Args[0]) = MapOf(Args[1])) and ((Args[0] = Args[1]) or
+    not HasType(Args[0], TInstanceType.JS_MODULE_NAMESPACE)));
 end;
 
 function RuntimeIsSmi(Args: PTagged; Count: LongInt): TTagged;

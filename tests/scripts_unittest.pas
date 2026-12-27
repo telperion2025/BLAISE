@@ -156,6 +156,11 @@ begin
   RunCase('dates');
 end;
 
+procedure DisposableStacks;
+begin
+  RunCase('disposable_stacks');
+end;
+
 procedure ErrorCalls;
 begin
   RunCase('error_calls');
@@ -211,6 +216,11 @@ begin
   RunCase('typed_arrays');
 end;
 
+procedure WideOperands;
+begin
+  RunCase('wide_operands');
+end;
+
 procedure RegisterTests;
 begin
   TEST('ScriptsTest', 'Arguments', Arguments);
@@ -221,6 +231,7 @@ begin
   TEST('ScriptsTest', 'CallSites', CallSites);
   TEST('ScriptsTest', 'Collections', Collections);
   TEST('ScriptsTest', 'Dates', Dates);
+  TEST('ScriptsTest', 'DisposableStacks', DisposableStacks);
   TEST('ScriptsTest', 'ErrorCalls', ErrorCalls);
   TEST('ScriptsTest', 'Iterators', Iterators);
   TEST('ScriptsTest', 'Json', Json);
@@ -232,6 +243,7 @@ begin
   TEST('ScriptsTest', 'StringSymbols', StringSymbols);
   TEST('ScriptsTest', 'Strings', Strings);
   TEST('ScriptsTest', 'TypedArrays', TypedArrays);
+  TEST('ScriptsTest', 'WideOperands', WideOperands);
 end;
 
 end.

@@ -48,6 +48,10 @@ const
 
 function NewScript(Source, Name: TTagged; Flags: LongInt): TTagged;
 
+var
+  { for tests: scripts are strict even if they don't say so }
+  AllIsStrict: Boolean;
+
 { These throw a SyntaxError if there is one. The result is SHARED_FUNCTION_INFO }
 function CompileScript(Script: TTagged): TTagged;
 { ScopeInfo is that of the scope around it, or 0. Shared_ is of the function that called it, or 0 }
@@ -645,6 +649,8 @@ begin
   CheckStack;
   Info := TParseInfo.Create;
   Info.IsModule := SmiValue(PScript(At(Script)).Flags) and kScriptIsModule <> 0;
+  if AllIsStrict then
+    Info.LanguageMode := TLanguageMode.kStrict;
   Info.AllowNativesSyntax := AllowNativesSyntax;
   Result := Compile(Script, 0, 0, Info, Failure);
   if Result = 0 then
@@ -705,6 +711,7 @@ begin
   P := At(V);
   Result := TParseInfo.Create;
   Result.IsReparse := True;
+  Result.IsModule := SmiValue(PScript(At(P.Script)).Flags) and kScriptIsModule <> 0;
   Result.AllowNativesSyntax := AllowNativesSyntax;
   Result.FunctionKind := TFunctionKind(P.Kind);
   Result.FunctionSyntaxKind := TFunctionSyntaxKind(P.SyntaxKind);

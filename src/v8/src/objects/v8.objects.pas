@@ -427,6 +427,45 @@ type
     Module: TTagged;
     { from names to cells, and the names in order }
     ExportTable, Names: TTagged;
+    { Symbol.toStringTag }
+    ToStringTag: TTagged;
+  end;
+
+  TModuleStatus = (kUnlinked, kPreLinking, kLinking, kLinked, kEvaluating, kEvaluatingAsync, kEvaluated, kErrored);
+
+  { SOURCE_TEXT_MODULE and SYNTHETIC_MODULE. The first two are lists of CELLs: v8.runtime_scopes knows them }
+  PModule = ^TModule;
+  TModule = record
+    Map: TTagged;
+    RegularExports, RegularImports: TTagged;
+    { NAME_DICTIONARY from names to CELLs, or to entries of what a module has, until it is known where that is }
+    ExportTable: TTagged;
+    { a CELL with the namespace, which is undefined until somebody wants it. Or 0 }
+    Namespace: TTagged;
+    { why it failed }
+    Exception: TTagged;
+    { settled when it has run. 0 if nobody asked for this module itself }
+    Promise: TTagged;
+    Name: TTagged;
+    { SHARED_FUNCTION_INFO, and from linking on its generator }
+    Shared_, Code: TTagged;
+    { the modules that it imports from, in the order of its requests }
+    Requested: TTagged;
+    { import.meta, or 0 }
+    ImportMeta: TTagged;
+    { the first one of those that import each other }
+    CycleRoot: TTagged;
+    { an array: those that wait until this one has run }
+    AsyncParents: TTagged;
+    { of a SYNTHETIC_MODULE: its export default }
+    DefaultValue: TTagged;
+    { the next one in the chain of those on the way }
+    Below: TTagged;
+    Status: TModuleStatus;
+    DfsIndex, DfsAncestorIndex: LongInt;
+    PendingAsyncDependencies: LongInt;
+    { when it began to wait, among all; or one of the two numbers below }
+    AsyncEvaluationOrdinal: LongInt;
   end;
 
   { the global object is its prototype }
@@ -482,6 +521,16 @@ type
   TJSCollection = record
     Map, Properties, Elements: TTagged;
     Table: TTagged;
+  end;
+
+  { DisposableStack and AsyncDisposableStack }
+  PJSDisposableStack = ^TJSDisposableStack;
+  TJSDisposableStack = record
+    Map, Properties, Elements: TTagged;
+    { a FIXED_ARRAY, of which Count are used: see v8.builtins_disposable_stack }
+    Resources, Count, Flags: TTagged;
+    { what was thrown so far, or the hole }
+    Error: TTagged;
   end;
 
   PJSCollectionIterator = ^TJSCollectionIterator;

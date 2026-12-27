@@ -3,18 +3,19 @@
   Beside what the language has, scripts find print, write, read, load, quit, setTimeout, gc, d8, performance and Realm,
   and with --allow-natives-syntax what V8's own tests call, as %HaveSameMap. --throws, --ignore-unhandled-promises and
   --noasync-stack-traces mean what they do there; other options are read and mean nothing. If a script throws and
-  nobody catches it, that is written, and the program ends with 1. Copyright 2012 the V8 project authors. Pascal version copyright (c)
-  2026 telperion2025. BSD licence, see licences/v8.txt. }
+  nobody catches it, that is written, and the program ends with 1. Files whose name ends with .mjs, or that --module
+  stands before, are modules; those after --json have a value in each line.
+  Copyright 2012 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  licences/v8.txt. }
 program d8;
 
 {$mode delphi}{$H+}{$scopedenums on}{$modeswitch nestedprocvars}
 
 uses
   blaise.platform, v8.bootstrapper, v8.builtins, v8.builtins_array_buffer, v8.builtins_collections,
-  v8.builtins_console, v8.contexts, v8.dictionary, v8.execution, v8.frames, v8.heap, v8.install, v8.isolate,
-    v8.js_objects,
-    v8.messages, v8.object_, v8.objects, v8.promise,
-  v8.roots, v8.runtime_test, v8.string_;
+  v8.builtins_console, v8.builtins_json, v8.compiler, v8.contexts, v8.dictionary, v8.execution, v8.frames, v8.heap,
+  v8.install, v8.isolate, v8.js_objects, v8.messages, v8.object_, v8.objects, v8.promise, v8.roots, v8.runtime_test,
+  v8.source_text_module, v8.string_, d8_modules;
 
 const
   kMaxFileSize = 256 shl 20;
@@ -73,7 +74,7 @@ begin
 end;
 
 { 0 if there is none }
-function FileText(const Name: string): TTagged;
+function FileText(const Name: RawByteString): TTagged;
 var
   Bytes: RawByteString;
 begin
@@ -273,6 +274,71 @@ begin
     Try_(RunTimer);
   until not HasCleaned;
   Timers := NewArray([]);
+end;
+
+{ the same for a module. It goes on until that has run, or nothing happens any more }
+function RunModuleFile(const Name: string): Boolean;
+var
+  Module, Promise, Stalled: TTagged;
+
+  procedure Run;
+  begin
+    Promise := RunModule(Name, Module);
+  end;
+
+begin
+  Promise := UndefinedValue;
+  Result := TryRun(Run);
+  if not Result then
+  begin
+    ReportError(CaughtException);
+    Exit;
+  end;
+  Result := RunTimers;
+  if PromiseState(Promise) = TPromiseState.kRejected then
+  begin
+    MarkAsHandled(Promise);
+    ReportError(PromiseResult(Promise));
+    Exit(False);
+  end;
+  Stalled := StalledModule(Module);
+  if Stalled <> 0 then
+  begin
+    ReportError(StalledModuleError(Stalled));
+    Exit(False);
+  end;
+end;
+
+{ each line is a value }
+function RunJson(const Name: string): Boolean;
+var
+  Text: TTagged;
+  Start, Stop: LongInt;
+
+  procedure Parse;
+  begin
+    ParseJSON(SubString(Text, Start, Stop));
+  end;
+
+begin
+  Text := FileText(Name);
+  if Text = 0 then
+  begin
+    WriteLn('Error reading ''', Name, '''');
+    Exit(False);
+  end;
+  Start := 0;
+  Result := True;
+  while Result and (Start < StringLength(Text)) do
+  begin
+    Stop := Start;
+    while (Stop < StringLength(Text)) and (CharCodeAt(Text, Stop) <> 10) do
+      Inc(Stop);
+    Result := TryRun(Parse);
+    Start := Stop + 1;
+  end;
+  if not Result then
+    ReportError(CaughtException);
 end;
 
 { how many }
@@ -514,7 +580,7 @@ begin
 end;
 
 var
-  I: LongInt;
+  I, Next: LongInt;
   Works, ExpectsToThrow: Boolean;
 begin
   StartTime := PlatformMicros;
@@ -532,10 +598,26 @@ begin
   Rejected := NewArray([]);
   RejectionTracker := TrackRejection;
   UncaughtHandler := ReportError;
+  ReadText := FileText;
+  InitializeModuleLoader;
   InstallShell;
   Works := True;
-  for I := 1 to ParamCount do
+  Next := 1;
+  while Next <= ParamCount do
   begin
+    I := Next;
+    Inc(Next);
+    if ((ParamStr(I) = '--module') or (ParamStr(I) = '--json')) and (Next <= ParamCount) then
+    begin
+      Inc(Next);
+      if ParamStr(I) = '--module' then
+        Works := RunModuleFile(ParamStr(I + 1))
+      else
+        Works := RunJson(ParamStr(I + 1));
+      if not Works then
+        Break;
+      Continue;
+    end;
     if Copy(ParamStr(I), 1, 2) = '--' then
     begin
       if (ParamStr(I) = '--allow-natives-syntax') and not AllowNativesSyntax then
@@ -548,10 +630,19 @@ begin
       else if ParamStr(I) = '--ignore-unhandled-promises' then
         IgnoresRejections := True
       else if ParamStr(I) = '--noasync-stack-traces' then
-        NextAsyncSite := nil;
+        NextAsyncSite := nil
+      else if ParamStr(I) = '--use-strict' then
+        AllIsStrict := True
+      else if ParamStr(I) = '--expose-gc-as=v8GC' then
+        InstallFunction(Global, 'v8GC', Collect, 0, kNoAttributes)
+      else if ParamStr(I) = '--js-import-text' then
+        AllowsText := True;
       Continue;
     end;
-    Works := RunFile(ParamStr(I)) and Works;
+    if Copy(ParamStr(I), Length(ParamStr(I)) - 3, 4) = '.mjs' then
+      Works := RunModuleFile(ParamStr(I))
+    else
+      Works := RunFile(ParamStr(I));
     if not RunTimers or not Works then
       Break;
   end;

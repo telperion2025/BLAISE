@@ -391,8 +391,15 @@ begin
 end;
 
 function CreateJSGeneratorObject(Args: PTagged; Count: LongInt): TTagged;
+var
+  Map: TTagged;
 begin
-  Result := NewJSObjectFromMap(InitialMap(Args[0]));
+  if TFunctionKind(Shared(JSFunction(Args[0]).Shared).Kind) = TFunctionKind.kModule then
+    { nobody sees that one }
+    Map := Native(TNativeSlot.sGeneratorMap)
+  else
+    Map := InitialMap(Args[0]);
+  Result := NewJSObjectFromMap(Map);
   InitializeGenerator(Result, Args[0], Args[1], InnermostScriptFrame);
 end;
 

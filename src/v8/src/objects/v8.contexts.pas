@@ -69,7 +69,9 @@ type
     sIntlObject, sEmbedderData, sSymbolRegistry, sTemporalObject, sPrepareStackTrace, sHostDefined, sDynamicImport,
       sExtrasBinding,
     { ACCESSOR_PAIR of the property stack of errors }
-    sErrorStackAccessors, sCallSiteFunction, sPromiseAll, sPromiseAllSettled, sPromiseAny, sRegExpReplace, sLast);
+    sErrorStackAccessors, sCallSiteFunction, sPromiseAll, sPromiseAllSettled, sPromiseAny, sRegExpReplace,
+    { for the browser or the shell: the modules that are loaded }
+    sModuleMap, sLast);
 
 const
   { objects literals have room for this many properties at most before the rest gets an array of its own }

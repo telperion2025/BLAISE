@@ -427,6 +427,7 @@ V8 is in Chromium's folder `v8`, under its own BSD licence: `licences/v8.txt`. T
 | `builtins/v8.builtins_collections.pas` | `builtins/builtins-collections-gen.cc`, `collections.tq`, `map-groupby.tq`, `set-*.tq`, `weak-ref.tq`, `finalization-registry.tq` and `builtins-weak-refs.cc` |
 | `builtins/v8.builtins_console.pas` | `builtins/builtins-console.cc` and debug/ `interface-types.h` |
 | `builtins/v8.builtins_date.pas` | `builtins/builtins-date.cc` and `builtins-date-gen.cc` |
+| `builtins/v8.builtins_disposable_stack.pas` | `builtins/builtins-disposable-stack.cc`, `builtins-async-disposable-stack.cc`, `objects/js-disposable-stack*` and parts of `runtime/runtime-scopes.cc` |
 | `builtins/v8.builtins_error.pas` | `builtins/builtins-error.cc` and `suppressed-error.tq` |
 | `builtins/v8.builtins_function.pas` | `builtins/builtins-function.cc`, `function.tq` and `builtins-function-gen.cc` |
 | `builtins/v8.builtins_iterator.pas` | `builtins/iterator-helpers.tq`, `iterator-from.tq`, `iterator.tq` and `builtins-generator-gen.cc` |
@@ -480,6 +481,7 @@ V8 is in Chromium's folder `v8`, under its own BSD licence: `licences/v8.txt`. T
 | `objects/v8.ordered_hash_table.pas` | `objects/ordered-hash-table.*`, `js-collection.*` and `hash-table.*` |
 | `objects/v8.promise.pas` | `builtins/promise-abstract-operations.tq`, `promise-resolve.tq`, `promise-reaction-job.tq`, `promise-jobs.tq` and `execution/microtask-queue.cc` |
 | `objects/v8.scope_info.pas` | `objects/scope-info.*`, and module-request parts of `source-text-module.*` |
+| `objects/v8.source_text_module.pas` | `objects/module.cc`, `source-text-module.cc`, `synthetic-module.cc`, `runtime/runtime-module.cc` and parts of `execution/isolate.cc` |
 | `objects/v8.string_.pas` | `objects/string.*`, `string-table.*`, `string-comparator.*` and `strings/string-builder.*`, `string-search.h` |
 | `parsing/v8.func_name_inferrer.pas` | `parsing/func-name-inferrer.*` |
 | `parsing/v8.parser.pas` | `parsing/parser-base.h`, `parser.*`, `expression-scope.h` and `parse-info.*` |

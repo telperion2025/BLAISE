@@ -1,0 +1,467 @@
+{ v8.builtins_disposable_stack - DisposableStack, AsyncDisposableStack, and what using and await using do. After
+  Chromium 150's v8/src/builtins/builtins-disposable-stack.cc, builtins-async-disposable-stack.cc,
+  v8/src/objects/js-disposable-stack* and parts of v8/src/runtime/runtime-scopes.cc. Copyright 2024 the V8 project
+  authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  What is different here: both kinds share their methods. A method Symbol.dispose that stands in for
+  Symbol.asyncDispose is not wrapped in a function. }
+unit v8.builtins_disposable_stack;
+
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$modeswitch nestedprocvars}{$Q-}{$R-}
+
+interface
+
+procedure InstallDisposableStacks;
+
+implementation
+
+uses
+  v8.builtins, v8.bytecodes, v8.contexts, v8.dictionary, v8.execution, v8.install, v8.isolate, v8.js_objects,
+  v8.message_template, v8.messages, v8.object_, v8.objects, v8.promise, v8.roots, v8.runtime, v8.runtime_functions,
+  v8.string_;
+
+const
+  { of TJSDisposableStack.Resources: the value, how to get rid of it, and these }
+  kResourceSize = 3;
+  kValueIsArgument = 1;
+  kIsAsync = 2;
+  { it is asynchronous, but the method is not }
+  kIsFromSync = 4;
+
+  { of TJSDisposableStack.Flags }
+  kIsDisposed = 1;
+  kNeedsAwait = 2;
+  kHasAwaited = 4;
+
+var
+  { number of a TReactionCode }
+  NextReaction: LongInt;
+
+function Stack(V: TTagged): PJSDisposableStack; inline;
+begin
+  Result := At(V);
+end;
+
+function HasFlag(S: PJSDisposableStack; Flag: LongInt): Boolean; inline;
+begin
+  Result := SmiValue(S.Flags) and Flag <> 0;
+end;
+
+procedure SetFlag(S: PJSDisposableStack; Flag: LongInt; Value: Boolean = True);
+begin
+  if Value then
+    S.Flags := Smi(SmiValue(S.Flags) or Flag)
+  else
+    S.Flags := Smi(SmiValue(S.Flags) and not Flag);
+end;
+
+procedure Initialize(S: PJSDisposableStack);
+begin
+  S.Resources := EmptyFixedArray;
+  S.Count := Smi(0);
+  S.Flags := Smi(0);
+  S.Error := TheHoleValue;
+end;
+
+function NewStack(NewMap: TTagged): TTagged;
+begin
+  Result := NewJSObjectFromMap(NewMap);
+  Initialize(Stack(Result));
+end;
+
+procedure Add(V, Value, Method: TTagged; Kind: LongInt);
+var
+  S: PJSDisposableStack;
+  Count: LongInt;
+begin
+  S := Stack(V);
+  Count := SmiValue(S.Count);
+  if Count + kResourceSize > FixedArray(S.Resources).Length then
+    S.Resources := CopyFixedArray(S.Resources, Count, Count * 2 + 4 * kResourceSize);
+  FixedArray(S.Resources).Items[Count] := Value;
+  FixedArray(S.Resources).Items[Count + 1] := Method;
+  FixedArray(S.Resources).Items[Count + 2] := Smi(Kind);
+  S.Count := Smi(Count + kResourceSize);
+end;
+
+{ of a value that is to be used. Kind may get kIsFromSync }
+function DisposeMethodOf(Value: TTagged; var Kind: LongInt): TTagged;
+begin
+  if IsNullOrUndefined(Value) then
+    Exit(UndefinedValue);
+  if not IsReceiver(Value) then
+    ThrowTypeError(TMessageTemplate.kExpectAnObjectWithUsing);
+  if Kind and kIsAsync <> 0 then
+  begin
+    Result := GetProperty(Value, Sym[yAsyncDispose]);
+    if not IsNullOrUndefined(Result) then
+    begin
+      if not IsCallable(Result) then
+        ThrowTypeError(TMessageTemplate.kNotCallable, Sym[yAsyncDispose]);
+      Exit;
+    end;
+    Kind := Kind or kIsFromSync;
+  end;
+  Result := GetProperty(Value, Sym[yDispose]);
+  if not IsCallable(Result) then
+    ThrowTypeError(TMessageTemplate.kNotCallable, Sym[yDispose]);
+end;
+
+procedure AddValue(V, Value: TTagged; Kind: LongInt);
+var
+  Method: TTagged;
+begin
+  Method := DisposeMethodOf(Value, Kind);
+  if Method = UndefinedValue then
+    Value := UndefinedValue;
+  Add(V, Value, Method, Kind);
+end;
+
+{ while something was thrown already, or is now }
+procedure HandleErrorInDisposal(V, Error: TTagged);
+var
+  Suppressed: TTagged;
+begin
+  if Stack(V).Error <> TheHoleValue then
+  begin
+    Suppressed := NewError(TErrorKind.kSuppressedError, TMessageTemplate.kSuppressedErrorDuringDisposal);
+    SetOwnProperty(Suppressed, KeyOfName(Str[sError]), Error, kDontEnum);
+    SetOwnProperty(Suppressed, KeyOfName(Str[sSuppressed]), Stack(V).Error, kDontEnum);
+    Error := Suppressed;
+  end;
+  Stack(V).Error := Error;
+end;
+
+{ the last one first. True when all are done, or a promise that has to be waited for. Then it goes on. What methods
+  throw comes at the end }
+function DisposeResources(V: TTagged): TTagged;
+var
+  S: PJSDisposableStack;
+  Items: PTagged;
+  Count, Kind: LongInt;
+  Value, Method, Error, Promise: TTagged;
+
+  procedure CallIt;
+  begin
+    if Kind and kValueIsArgument <> 0 then
+      Promise := Call(Method, UndefinedValue, Value)
+    else
+      Promise := Call(Method, Value);
+    if Kind and kIsFromSync <> 0 then
+      Promise := UndefinedValue;
+    if Kind and kIsAsync <> 0 then
+      Promise := PromiseResolve(Native(TNativeSlot.sPromiseFunction), Promise);
+  end;
+
+begin
+  S := Stack(V);
+  while SmiValue(S.Count) > 0 do
+  begin
+    Count := SmiValue(S.Count) - kResourceSize;
+    Items := @FixedArray(S.Resources).Items[Count];
+    Value := Items[0];
+    Method := Items[1];
+    Kind := SmiValue(Items[2]);
+    if (Kind and kIsAsync = 0) and HasFlag(S, kNeedsAwait) and not HasFlag(S, kHasAwaited) then
+    begin
+      SetFlag(S, kNeedsAwait, False);
+      Exit(PromiseResolve(Native(TNativeSlot.sPromiseFunction), UndefinedValue));
+    end;
+    S.Count := Smi(Count);
+    if Method = UndefinedValue then
+    begin
+      SetFlag(S, kNeedsAwait);
+      Continue;
+    end;
+    if TryRun(CallIt) then
+    begin
+      if Kind and kIsAsync = 0 then
+        Continue;
+      SetFlag(S, kHasAwaited);
+      Exit(Promise);
+    end;
+    if IsTerminating then
+      Rethrow;
+    if Kind and kIsFromSync <> 0 then
+    begin
+      { as if it were a promise that is rejected }
+      Error := CaughtException;
+      SetFlag(S, kHasAwaited);
+      Result := NewPromise;
+      RejectPromise(Result, Error);
+      Exit;
+    end;
+    HandleErrorInDisposal(V, CaughtException);
+  end;
+  if HasFlag(S, kNeedsAwait) and not HasFlag(S, kHasAwaited) then
+  begin
+    SetFlag(S, kHasAwaited);
+    Exit(PromiseResolve(Native(TNativeSlot.sPromiseFunction), UndefinedValue));
+  end;
+  S.Resources := EmptyFixedArray;
+  Error := S.Error;
+  S.Error := TheHoleValue;
+  if Error <> TheHoleValue then
+    Throw(Error);
+  Result := TrueValue;
+end;
+
+{ --- what the bytecode asks for --- }
+
+function InitializeDisposableStack(Args: PTagged; Count: LongInt): TTagged;
+begin
+  Result := NewStack(InitialMap(Native(TNativeSlot.sDisposableStackFunction)));
+end;
+
+function AddDisposableValue(Args: PTagged; Count: LongInt): TTagged;
+begin
+  Result := Args[1];
+  if not IsNullOrUndefined(Result) then
+    AddValue(Args[0], Result, 0);
+end;
+
+function AddAsyncDisposableValue(Args: PTagged; Count: LongInt): TTagged;
+begin
+  Result := Args[1];
+  AddValue(Args[0], Result, kIsAsync);
+end;
+
+{ the stack, how the block ended, with what, a message, and whether there may be await using }
+function DisposeDisposableStack(Args: PTagged; Count: LongInt): TTagged;
+var
+  S: PJSDisposableStack;
+begin
+  S := Stack(Args[0]);
+  if not HasFlag(S, kIsDisposed) and (Args[1] = Smi(kRethrowToken)) then
+    S.Error := Args[2];
+  SetFlag(S, kIsDisposed);
+  Result := DisposeResources(Args[0]);
+end;
+
+function HandleExceptionsInDisposeDisposableStack(Args: PTagged; Count: LongInt): TTagged;
+begin
+  HandleErrorInDisposal(Args[0], Args[1]);
+  Result := Args[0];
+end;
+
+{ --- methods --- }
+
+procedure CheckThis(const A: TArguments; InstanceType: TInstanceType; Method: PAnsiChar);
+begin
+  if not HasType(A.Receiver, InstanceType) then
+    ThrowTypeError(TMessageTemplate.kIncompatibleMethodReceiver, AsciiString(Method), A.Receiver);
+end;
+
+{ and that it was not disposed }
+procedure CheckPending(const A: TArguments; InstanceType: TInstanceType; Method: PAnsiChar);
+begin
+  CheckThis(A, InstanceType, Method);
+  if HasFlag(Stack(A.Receiver), kIsDisposed) then
+    ThrowError(TErrorKind.kReferenceError, TMessageTemplate.kDisposableStackIsDisposed, AsciiString(Method));
+end;
+
+function Construct(const A: TArguments; Name: PAnsiChar): TTagged;
+begin
+  if not A.IsConstructCall then
+    ThrowTypeError(TMessageTemplate.kConstructorNotFunction, AsciiString(Name));
+  Result := NewStack(DerivedMap(A.Callee, A.NewTarget));
+end;
+
+function Move(const A: TArguments; Slot: TNativeSlot): TTagged;
+var
+  S: PJSDisposableStack;
+begin
+  S := Stack(A.Receiver);
+  Result := NewStack(InitialMap(Native(Slot)));
+  Stack(Result).Resources := S.Resources;
+  Stack(Result).Count := S.Count;
+  Initialize(S);
+  SetFlag(S, kIsDisposed);
+end;
+
+function Adopt(const A: TArguments; Kind: LongInt): TTagged;
+begin
+  if not IsCallable(A[1]) then
+    ThrowTypeError(TMessageTemplate.kNotCallable, A[1]);
+  Add(A.Receiver, A[0], A[1], Kind or kValueIsArgument);
+  Result := A[0];
+end;
+
+function Defer(const A: TArguments; Kind: LongInt): TTagged;
+begin
+  if not IsCallable(A[0]) then
+    ThrowTypeError(TMessageTemplate.kNotCallable, A[0]);
+  Add(A.Receiver, UndefinedValue, A[0], Kind);
+  Result := UndefinedValue;
+end;
+
+const
+  kSync = TInstanceType.JS_SYNC_DISPOSABLE_STACK;
+  kAsync = TInstanceType.JS_ASYNC_DISPOSABLE_STACK;
+
+function StackConstructor(const A: TArguments): TTagged;
+begin
+  Result := Construct(A, 'DisposableStack');
+end;
+
+function StackUse(const A: TArguments): TTagged;
+begin
+  CheckPending(A, kSync, 'DisposableStack.prototype.use');
+  Result := A[0];
+  if not IsNullOrUndefined(Result) then
+    AddValue(A.Receiver, Result, 0);
+end;
+
+function StackDispose(const A: TArguments): TTagged;
+begin
+  CheckThis(A, kSync, 'DisposableStack.prototype.dispose');
+  Result := UndefinedValue;
+  if HasFlag(Stack(A.Receiver), kIsDisposed) then
+    Exit;
+  SetFlag(Stack(A.Receiver), kIsDisposed);
+  DisposeResources(A.Receiver);
+end;
+
+function StackDisposed(const A: TArguments): TTagged;
+begin
+  CheckThis(A, kSync, 'get DisposableStack.prototype.disposed');
+  Result := ToBoolean_(HasFlag(Stack(A.Receiver), kIsDisposed));
+end;
+
+function StackAdopt(const A: TArguments): TTagged;
+begin
+  CheckPending(A, kSync, 'DisposableStack.prototype.adopt');
+  Result := Adopt(A, 0);
+end;
+
+function StackDefer(const A: TArguments): TTagged;
+begin
+  CheckPending(A, kSync, 'DisposableStack.prototype.defer');
+  Result := Defer(A, 0);
+end;
+
+function StackMove(const A: TArguments): TTagged;
+begin
+  CheckPending(A, kSync, 'DisposableStack.prototype.move');
+  Result := Move(A, TNativeSlot.sDisposableStackFunction);
+end;
+
+{ until something has to be waited for. Promise is what disposeAsync gave }
+procedure Iterate(V, Promise: TTagged);
+var
+  Value: TTagged;
+
+  procedure Run;
+  begin
+    Value := DisposeResources(V);
+  end;
+
+begin
+  if not TryRun(Run) then
+  begin
+    if IsTerminating then
+      Rethrow;
+    RejectPromise(Promise, CaughtException);
+  end
+  else if Value = TrueValue then
+    ResolvePromise(Promise, UndefinedValue)
+  else
+    PerformPromiseThen(Value, Smi(NextReaction), Smi(NextReaction), NewArrayOf([V, Promise]));
+end;
+
+procedure ContinueStack(Target, Value: TTagged; IsRejected: Boolean);
+begin
+  if IsRejected then
+    HandleErrorInDisposal(FixedArray(Target).Items[0], Value);
+  Iterate(FixedArray(Target).Items[0], FixedArray(Target).Items[1]);
+end;
+
+function AsyncStackConstructor(const A: TArguments): TTagged;
+begin
+  Result := Construct(A, 'AsyncDisposableStack');
+end;
+
+function AsyncStackUse(const A: TArguments): TTagged;
+begin
+  CheckPending(A, kAsync, 'AsyncDisposableStack.prototype.use');
+  Result := A[0];
+  AddValue(A.Receiver, Result, kIsAsync);
+end;
+
+function AsyncStackDispose(const A: TArguments): TTagged;
+begin
+  Result := NewPromise;
+  if not HasType(A.Receiver, kAsync) then
+    RejectPromise(Result, NewError(TErrorKind.kTypeError, TMessageTemplate.kNotAnAsyncDisposableStack))
+  else if HasFlag(Stack(A.Receiver), kIsDisposed) then
+    ResolvePromise(Result, UndefinedValue)
+  else
+  begin
+    SetFlag(Stack(A.Receiver), kIsDisposed);
+    Iterate(A.Receiver, Result);
+  end;
+end;
+
+function AsyncStackDisposed(const A: TArguments): TTagged;
+begin
+  CheckThis(A, kAsync, 'get AsyncDisposableStack.prototype.disposed');
+  Result := ToBoolean_(HasFlag(Stack(A.Receiver), kIsDisposed));
+end;
+
+function AsyncStackAdopt(const A: TArguments): TTagged;
+begin
+  CheckPending(A, kAsync, 'AsyncDisposableStack.prototype.adopt');
+  Result := Adopt(A, kIsAsync);
+end;
+
+function AsyncStackDefer(const A: TArguments): TTagged;
+begin
+  CheckPending(A, kAsync, 'AsyncDisposableStack.prototype.defer');
+  Result := Defer(A, kIsAsync);
+end;
+
+function AsyncStackMove(const A: TArguments): TTagged;
+begin
+  CheckPending(A, kAsync, 'AsyncDisposableStack.prototype.move');
+  Result := Move(A, TNativeSlot.sAsyncDisposableStackFunction);
+end;
+
+procedure InstallDisposableStacks;
+var
+  P, F: TTagged;
+begin
+  if NextReaction = 0 then
+  begin
+    NextReaction := RegisterReaction(ContinueStack);
+    RuntimeCode[TRuntimeFunctionId.kInitializeDisposableStack] := InitializeDisposableStack;
+    RuntimeCode[TRuntimeFunctionId.kAddDisposableValue] := AddDisposableValue;
+    RuntimeCode[TRuntimeFunctionId.kAddAsyncDisposableValue] := AddAsyncDisposableValue;
+    RuntimeCode[TRuntimeFunctionId.kDisposeDisposableStack] := DisposeDisposableStack;
+    RuntimeCode[TRuntimeFunctionId.kHandleExceptionsInDisposeDisposableStack] :=
+      HandleExceptionsInDisposeDisposableStack;
+  end;
+  P := NewPlainObject;
+  SetNative(TNativeSlot.sDisposableStackFunction, InstallConstructor(Global, 'DisposableStack', StackConstructor, 0, P,
+    kSync, SizeOf(TJSDisposableStack)));
+  InstallFunction(P, 'use', StackUse, 1);
+  F := InstallFunction(P, 'dispose', StackDispose, 0);
+  DefineProperty(P, Sym[yDispose], F);
+  InstallFunction(P, 'adopt', StackAdopt, 2);
+  InstallFunction(P, 'defer', StackDefer, 1);
+  InstallFunction(P, 'move', StackMove, 0);
+  InstallToStringTag(P, 'DisposableStack');
+  InstallAccessor(P, 'disposed', StackDisposed);
+
+  P := NewPlainObject;
+  SetNative(TNativeSlot.sAsyncDisposableStackFunction, InstallConstructor(Global, 'AsyncDisposableStack',
+    AsyncStackConstructor, 0, P, kAsync, SizeOf(TJSDisposableStack)));
+  InstallFunction(P, 'use', AsyncStackUse, 1);
+  F := InstallFunction(P, 'disposeAsync', AsyncStackDispose, 0);
+  DefineProperty(P, Sym[yAsyncDispose], F);
+  InstallFunction(P, 'adopt', AsyncStackAdopt, 2);
+  InstallFunction(P, 'defer', AsyncStackDefer, 1);
+  InstallFunction(P, 'move', AsyncStackMove, 0);
+  InstallToStringTag(P, 'AsyncDisposableStack');
+  InstallAccessor(P, 'disposed', AsyncStackDisposed);
+end;
+
+end.

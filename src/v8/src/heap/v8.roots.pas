@@ -322,8 +322,8 @@ begin
   Struct(TInstanceType.PROMISE_REACTION, 5);
   Struct(TInstanceType.MICROTASK, 6);
   Struct(TInstanceType.ASYNC_GENERATOR_REQUEST, 4);
-  Struct(TInstanceType.SOURCE_TEXT_MODULE, 24);
-  Struct(TInstanceType.SYNTHETIC_MODULE, 24);
+  Make(TInstanceType.SOURCE_TEXT_MODULE, SizeOf(TModule), 4, PtrUInt(@PModule(nil).Status));
+  Make(TInstanceType.SYNTHETIC_MODULE, SizeOf(TModule), 4, PtrUInt(@PModule(nil).Status));
   Struct(TInstanceType.MODULE_REQUEST, 4);
   Struct(TInstanceType.REG_EXP_DATA, 10);
   Struct(TInstanceType.IC_HANDLER, 3);

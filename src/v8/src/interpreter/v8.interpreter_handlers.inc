@@ -500,6 +500,7 @@
           Acc := ToBoolean_(HasTypeOf(Acc, TTypeOfFlag(PC[1])));
           Inc(PC, 2);
         end;
+      { in the last byte, which is never wider, V8 counts kinds of values }
       TBytecode.kTestEqual:
         begin
           A := Regs[-RO(PC + 1)];
@@ -507,7 +508,7 @@
             Acc := ToBoolean_(A = Acc)
           else
             Acc := ToBoolean_(LooseEquals(A, Acc));
-          Inc(PC, 1 + 2 * kZ);
+          Inc(PC, 2 + kZ);
         end;
       TBytecode.kTestEqualStrict:
         begin
@@ -516,7 +517,7 @@
             Acc := ToBoolean_(A = Acc)
           else
             Acc := ToBoolean_(StrictEquals(A, Acc));
-          Inc(PC, 1 + 2 * kZ);
+          Inc(PC, 2 + kZ);
         end;
       TBytecode.kTestLessThan:
         begin
@@ -525,7 +526,7 @@
             Acc := ToBoolean_(LongInt(A) < LongInt(Acc))
           else
             Acc := ToBoolean_(CompareValues(A, Acc) = kLess);
-          Inc(PC, 1 + 2 * kZ);
+          Inc(PC, 2 + kZ);
         end;
       TBytecode.kTestGreaterThan:
         begin
@@ -534,7 +535,7 @@
             Acc := ToBoolean_(LongInt(A) > LongInt(Acc))
           else
             Acc := ToBoolean_(CompareValues(A, Acc) = kGreater);
-          Inc(PC, 1 + 2 * kZ);
+          Inc(PC, 2 + kZ);
         end;
       TBytecode.kTestLessThanOrEqual:
         begin
@@ -543,7 +544,7 @@
             Acc := ToBoolean_(LongInt(A) <= LongInt(Acc))
           else
             Acc := ToBoolean_(CompareValues(A, Acc) <= kEqual);
-          Inc(PC, 1 + 2 * kZ);
+          Inc(PC, 2 + kZ);
         end;
       TBytecode.kTestGreaterThanOrEqual:
         begin
@@ -555,7 +556,7 @@
             Value := CompareValues(A, Acc);
             Acc := ToBoolean_((Value = kEqual) or (Value = kGreater));
           end;
-          Inc(PC, 1 + 2 * kZ);
+          Inc(PC, 2 + kZ);
         end;
       TBytecode.kTestInstanceOf:
         begin
