@@ -16,8 +16,10 @@ mkdir -p "$U"
 # it is compared with a build of Chromium whose Skia is slightly older: skia.scan says more
 [ "$N" != page_picture ] || EXTRA=-dSK_LEGACY_ALPHA_RUNS
 UNITS="-Fusrc/platform/$OS -Futests"
+# the compiler wants every folder with units by its name
 for d in $(find src -type d -not -path 'src/platform*' | sort); do UNITS="$UNITS -Fu$d -Fi$d"; done
 case $ARCH in
+  # the compiler for this processor, and what the names of its other tools begin with
   x86_64) PC=ppcx64; X=${CROSS_X86:-} ;;
   aarch64) PC=ppcrossa64; X=${CROSS_ARM:-aarch64-linux-gnu-} ;;
   *) echo "build.sh: x86_64 or aarch64?" >&2; exit 1 ;;
@@ -28,10 +30,12 @@ case $OS in
     [ -x "$D/$PC" ] || { echo "build.sh: run tools/setup.sh first" >&2; exit 1; }
     "$D/$PC" -n -l- -vew -vm6060 -O2 $EXTRA "-XP$X" "-Fu$D/units/$ARCH-linux/*" $UNITS "-FU$U" "-FE$O" "$PROG"
     ;;
+  # there is no compiler for Gioconda itself: the one for Linux is told that it is not Linux
   gioconda)
     G=$(realpath "${GIOCONDA:?where is the source of Gioconda?}"); R=$G/build/$ARCH/rtl
     [ -f "$R/system.ppu" ] || { echo "build.sh: build Gioconda for $ARCH first" >&2; exit 1; }
     PC=${GIOCONDA_FPC:-$HOME/.gioconda-fpc}/bin/$PC
+    # the lists for the linker from an earlier run
     rm -f "$U"/link*.res
     $PC -n -l- -vew -vm6060 -Tlinux -uLINUX -uUNIX -uHASUNIX -dGIOCONDA -O2 $EXTRA -Xd "-XP$X" -Cn "-Fu$R" $UNITS "-Fu$G/lib" "-Fi$G/sys" "-FU$U" "-FE$U" "$PROG"
     # Gioconda has a linker of its own, and one way for programs to start
@@ -41,4 +45,5 @@ case $OS in
     ;;
   *) echo "build.sh: linux or gioconda?" >&2; exit 1 ;;
 esac
+# the scripts that call this read here where the program is
 echo "$O/$N"

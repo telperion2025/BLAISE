@@ -24,6 +24,7 @@ def macro(text, name):
     """what stands behind #define NAME(...), without comments"""
     start = re.search(r'#define %s\([^)]*\)' % name, text).end()
     lines = []
+    # a macro goes on as long as there is a backslash at the end of the line
     for line in text[start:].split('\n'):
         lines.append(line.rstrip('\\ '))
         if not line.endswith('\\'):
@@ -33,6 +34,7 @@ def macro(text, name):
 
 def unquoted(strings):
     """the C++ strings that stand one behind the other"""
+    # what stands behind backslashes is what C++ makes of it
     return ''.join(re.findall(r'"((?:[^"\\]|\\.)*)"', strings)).encode().decode('unicode_escape')
 
 
@@ -43,12 +45,15 @@ def quoted(text):
 # --- tokens
 
 text = fetch('parsing/token.h')
+# the operators that can also stand in front of =
 binary = re.findall(r'E\(T, (\w+), ("[^"]*"), (\d+)\)', macro(text, 'BINARY_OP_TOKEN_LIST'))
 tokens = []
+# the list names a second one in two places, once for each use
 for entry in re.finditer(r'\b([TK])\((k\w+), (nullptr|"[^"]*"), (\d+)\)|BINARY_OP_TOKEN_LIST\(T, (\w+)\)',
                          macro(text, 'TOKEN_LIST')):
     kind, name, string, precedence, use = entry.groups()
     if use == 'EXPAND_BINOP_ASSIGN_TOKEN':
+        # += and its like, all of the same weight
         tokens += [('T', 'kAssign' + n, unquoted(s) + '=', 2) for n, s, _ in binary]
     elif use:
         tokens += [('T', 'k' + n, unquoted(s), p) for n, s, p in binary]
@@ -63,6 +68,7 @@ write('parsing/v8.token.inc', out)
 
 # --- keywords, by their first letter
 
+# the word and its token
 words = sorted(re.findall(r'\{"(\w+)",\s*Token::(\w+)\}', fetch('parsing/keywords-gen.h')))
 out = HEAD % 'v8/src/parsing/keywords-gen.h'
 out += 'const\n  { sorted }\n  kKeywords: array[0..%d] of TKeyword = (\n' % (len(words) - 1)
@@ -74,6 +80,7 @@ write('parsing/v8.keywords.inc', out)
 messages = [(n, unquoted(s)) for n, s in
             re.findall(r'\bT\((\w+),\s*((?:"(?:[^"\\]|\\.)*"\s*)+)\)',
                        macro(fetch('common/message-template.h'), 'MESSAGE_TEMPLATES'))]
+# Pascal does not tell large letters from small ones
 assert len({n.lower() for n, _ in messages}) == len(messages)
 out = HEAD % 'v8/src/common/message-template.h'
 out += 'type\n  TMessageTemplate = (\n' + listing(['k' + n for n, _ in messages]) + ');\n\n'
@@ -108,8 +115,11 @@ write('ast/v8.ast_strings.inc', out)
 # --- runtime functions
 
 text = fetch('runtime/runtime.h')
+# which kind, the name, the number of arguments and of results
 functions = re.findall(r'^ +([FI])\((\w+),\s*(-?\d+)(?: */\*.*?\*/)?,\s*(\d)', text, flags=re.M | re.S)
+# a small number would mean that the pattern does not fit any more
 assert len({f[1] for f in functions}) == len(functions) > 500
+# those of kind I can also be called in a way that needs no call
 functions = [('k' + n, n, a, r) for _, n, a, r in functions] + \
     [('kInline' + n, '_' + n, a, r) for k, n, a, r in functions if k == 'I']
 out = HEAD % 'v8/src/runtime/runtime.h'
@@ -134,6 +144,7 @@ uses = {'None': '[]', 'ReadAccumulator': '[TRegisterUse.kRead]', 'WriteAccumulat
 def bytecodes(name):
     """V(name, use, operands...), and other lists within"""
     result = []
+    # a bytecode, or the name of another list
     for entry in re.finditer(r'\bV(?:_TSA)?\((\w+),\s*ImplicitRegisterUse::k(\w+)([^)]*)\)|\b(\w+_BYTECODES|'
                              r'\w+_BYTECODE_LIST\w*)\(', macro(text, name)):
         code, use, operands, other = entry.groups()
@@ -141,6 +152,7 @@ def bytecodes(name):
     return result
 
 
+# the ones that need no operand and the ordinary ones, in V8's order
 codes = bytecodes('BYTECODE_LIST_WITH_UNIQUE_HANDLERS_IMPL') + bytecodes('SHORT_STAR_BYTECODE_LIST') + \
     bytecodes('BYTECODE_LIST')[-1:]
 assert len({c[0] for c in codes}) == len(codes) > 200
@@ -149,6 +161,7 @@ out += 'type\n  TBytecode = (\n' + listing(['k' + c[0] for c in codes]) + ');\n\
 out += 'const\n  kBytecodes: array[TBytecode] of TBytecodeInfo = (\n'
 out += ',\n'.join('    ' + '\n      '.join(textwrap.wrap(
     "(Name: '%s'; Use: %s; Operands: (%s))" % (n, uses[u], ', '.join('TOperandType.k' + o for o in (
+        # five operands for each, as Pascal wants all to be of one size
         operands + ['None'] * 5)[:5])), 112)) for n, u, operands in codes) + ');\n'
 write('interpreter/v8.bytecodes.inc', out)
 

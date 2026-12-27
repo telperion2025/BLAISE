@@ -7,6 +7,7 @@ import os, re, subprocess
 
 from generate import ROOT, finish, listing, write
 
+# the version of libwebp is written down only there
 with open(ROOT + '/versions.sh') as f:
     COMMIT = re.search(r'^LIBWEBP=(\w+)', f.read(), re.M)[1]
 
@@ -18,6 +19,7 @@ def fetch(name):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         subprocess.run(['curl', '-fsSL', '--retry', '5', '--retry-all-errors', '-o', path + '.part',
                         f'https://raw.githubusercontent.com/webmproject/libwebp/{COMMIT}/src/{name}'], check=True)
+        # the file gets its name only when all is in it
         os.rename(path + '.part', path)
     with open(path, encoding='utf-8') as f:
         return re.sub(r'/\*.*?\*/|//[^\n]*', '', f.read(), flags=re.S)
@@ -25,16 +27,20 @@ def fetch(name):
 
 def table(source, name, target, sizes, kind='Byte'):
     """the numbers of an array in C, which may have several dimensions"""
+    # all between the braces
     body = re.search(name + r'(?:\[\w+(?: - 1)?\])+ = (\{.*?\});', source, re.S)[1]
     values = re.findall(r'\d+', body)
     count = 1
     for size in sizes:
         count *= size
+    # if the array has become another one, this is noticed
     assert len(values) == count, name
 
+    # braces within braces become lines with brackets
     def rows(values, sizes):
         if len(sizes) == 1:
             return ['(' + ', '.join(values) + ')']
+        # how many numbers each part has
         step = len(values) // sizes[0]
         inner = [rows(values[i:i + step], sizes[1:]) for i in range(0, len(values), step)]
         lines = [line for part in inner for line in part[:-1] + [part[-1] + ',']]

@@ -28,6 +28,7 @@ FONTS = [
 ]
 
 
+# the font with only these characters, but with all its rules for them
 def small(file, characters, flavor):
     font = TTFont(reference.upstream(file) if '/' in file else reference.fonts() / file, recalcTimestamp=False)
     options = subset.Options(layout_features=['*'], hinting=False, notdef_outline=True, name_IDs=[1, 2, 4, 6],
@@ -35,6 +36,7 @@ def small(file, characters, flavor):
     s = subset.Subsetter(options)
     s.populate(unicodes=list(characters))
     s.subset(font)
+    # woff and woff2 are ways to pack a font
     font.flavor = flavor
     out = io.BytesIO()
     font.save(out)
@@ -46,10 +48,12 @@ def main():
            '  DejaVu Sans, Lohit Devanagari, M+ 1p and Ahem, for tests.',
            '  Made by tools/shaping_fonts.py; do not change it here. See THIRD-PARTY.md. }']
     for name, file, characters, *flavor in FONTS:
+        # without a time in it, so that it is the same each time
         packed = gzip.compress(small(file, characters, *(flavor or [None])), 9, mtime=0)
         lines = textwrap.wrap(base64.b64encode(packed).decode(), 112)
         out.append(f'  k{name}: array[0..{len(lines) - 1}] of string[112] = (')
         out += [f"    '{l}'," for l in lines]
+        # the last one has no comma behind it
         out[-1] = out[-1][:-1] + ');'
     text = '\n'.join(out) + '\n'
     if sys.argv[1:] == ['--check']:

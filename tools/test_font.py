@@ -91,10 +91,12 @@ CASES = [
 
 
 def box(width, height):
+    # a box; TrueType wants the points clockwise
     pen = TTGlyphPen(None)
     if height:
         pen.moveTo((20, -10))
         pen.lineTo((20, height))
+        # a mark has no width, but its box needs one
         pen.lineTo((max(width, 60) - 20, height))
         pen.lineTo((max(width, 60) - 20, -10))
         pen.closePath()
@@ -102,7 +104,9 @@ def box(width, height):
 
 
 def make_font():
+    # 1000 units to the em
     builder = FontBuilder(1000, isTTF=True)
+    # stands for what the font does not have
     glyphs = {'.notdef': box(500, 700)}
     widths = {'.notdef': 500}
     for name, _, width, height in BOXES:
@@ -130,6 +134,7 @@ def make_font():
     builder.setupOS2(sTypoAscender=800, sTypoDescender=-200, sTypoLineGap=90, usWinAscent=950, usWinDescent=260,
                      sxHeight=460, sCapHeight=700, yStrikeoutPosition=300, yStrikeoutSize=50)
     builder.setupPost(underlinePosition=-100, underlineThickness=60, keepGlyphNames=False)
+    # the rules above, as fonttools puts them into tables
     addOpenTypeFeaturesFromString(builder.font, FEATURES)
     # the same bytes each time
     builder.font['head'].created = builder.font['head'].modified = 0
@@ -157,6 +162,7 @@ SOME = {'wght': (0.25, 0.5, 0.75)}
 def make_variable_font():
     builder = FontBuilder(1000, isTTF=True)
     glyphs = {'.notdef': box(500, 700), 'A': box(700, 700), 'V': box(680, 700), 'V.heavy': box(690, 710),
+              # nothing in it differs with the weight but its place
               'acute': box(0, 640)}
     # eight points, of which two are not on the curve
     pen = TTGlyphPen(None)
@@ -185,6 +191,7 @@ def make_variable_font():
     builder.setupPost(underlinePosition=-100, underlineThickness=60, keepGlyphNames=False)
     builder.setupFvar([('wght', 100, 400, 900, 'Weight'), ('wdth', 50, 100, 200, 'Width')],
                       [{'stylename': 'Black Wide', 'location': {'wght': 900, 'wdth': 200}}])
+    # bends the scale: half way to the heaviest already counts for more
     avar = newTable('avar')
     avar.segments = {'wght': {-1: -1, 0: 0, 0.5: 0.625, 1: 1}, 'wdth': {-1: -1, 0: 0, 1: 1}}
     builder.font['avar'] = avar
@@ -202,9 +209,11 @@ def make_variable_font():
               TupleVariation(SOME, [None, (3, 17)] + [None] * 6 + [None, None, None, None])],
         'oacute': [TupleVariation(HEAVY, [(0, 0), (21, 33), (0, 0), (90, 0), (0, 0), (0, 0)])]})
     addOpenTypeFeaturesFromString(builder.font, VARIABLE_FEATURES)
+    # how far the widths change, and how far numbers for the whole font do
     for tag in 'HVAR', 'MVAR':
         store = OnlineVarStoreBuilder(['wght', 'wdth'])
         store.setSupports([HEAVY, LIGHT, WIDE])
+        # both tables are built in the same way
         table = builder.font[tag] = newTable(tag)
         table.table = made = getattr(otTables, tag)()
         made.Version = 0x00010000
@@ -234,12 +243,14 @@ VARIABLE_CASES = [('AVA', 400, 100, 1000), ('AVA', 900, 100, 1000), ('AVA', 650,
                   ('o\u00f3V', 612, 133, 16 * 65536)]
 
 
+# by HarfBuzz itself, at this weight and width
 def shape_variable(face, case):
     text, weight, width, size = case
     buffer = uharfbuzz.Buffer()
     buffer.add_str(text)
     buffer.guess_segment_properties()
     font = uharfbuzz.Font(face)
+    # how many units the em has in the answer
     font.scale = (size, size)
     font.set_variations({'wght': weight, 'wdth': width})
     uharfbuzz.shape(font, buffer, {}, shapers=['ot'])
@@ -261,6 +272,7 @@ def outline(data, case):
     return ' '.join(f'{x},{y},{t & 1}' for (x, y), t in zip(face.glyph.outline.points, face.glyph.outline.tags))
 
 
+# for each glyph: its number, where in the text it comes from, how far aside, and how far to the next
 def shown(buffer):
     return '|'.join(f'{i.codepoint},{i.cluster},{p.x_offset},{p.y_offset},{p.x_advance},{p.y_advance}'
                     for i, p in zip(buffer.glyph_infos, buffer.glyph_positions))
@@ -272,6 +284,7 @@ def shape(face, case):
     buffer.add_str(text)
     if direction:
         buffer.direction = direction
+    # what is not given it finds out from the text
     buffer.guess_segment_properties()
     if language:
         buffer.language = language
@@ -279,6 +292,7 @@ def shape(face, case):
     font.scale = (size, size)
     chosen = {}
     if features:
+        # -kern, or smcp[1:3] for a part of the text
         tag, _, part = features.lstrip('-').partition('[')
         value = not features.startswith('-')
         chosen[tag] = [(*map(int, part[:-1].split(':')), int(value))] if part else value
@@ -286,6 +300,7 @@ def shape(face, case):
     return shown(buffer)
 
 
+# a font as numbers in Pascal
 def bytes_of(name, data):
     return ([f'  {name}: array[0..{len(data) - 1}] of Byte = ('] +
             textwrap.wrap(', '.join(map(str, data)), 116, initial_indent='    ', subsequent_indent='    ') + ['  );'])
@@ -301,6 +316,7 @@ def main():
     for n, case in enumerate(CASES):
         text, direction, _, language, size, features = case
         glyphs = shape(face, case)
+        # lines must not get too long
         parts = [glyphs[i:i + 100] for i in range(0, len(glyphs), 100)]
         lines.append(f"    (Text: '{','.join('%X' % ord(c) for c in text)}'; Direction: '{direction}'; "
                      f"Language: '{language}'; Size: {size}; Features: '{features}';")

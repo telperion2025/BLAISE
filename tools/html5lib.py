@@ -17,11 +17,13 @@ tests1 tests10 tests11 tests12 tests14 tests15 tests16 tests17 tests18 tests19 t
 tests23 tests24 tests25 tests26 tests3 tests5 tests6 tests7 tests8 tests9 tricky01 webkit01 webkit02
 '''.split()
 
+# a test in one of these pages: its number, the text, the tree and perhaps the element around it
 TEST = re.compile(r'"([0-9a-f]{40})":\[async_test\(.*?\), ?"([^"]*)", ?"([^"]*)"(?:, ?[\'"]([^\'"]*)[\'"])?\]')
 
 
 def literal(text):
     """a Pascal expression of lines that are not too long"""
+    # byte by byte, as all but plain ASCII is written as numbers
     parts, line = [], ''
     quoted = False
     for byte in text.encode('utf-8', 'surrogatepass'):
@@ -44,13 +46,16 @@ def literal(text):
 def main():
     check = sys.argv[1:] == ['--check']
     out = []
+    # all the files at once
     where = subprocess.run([ROOT + '/tools/upstream.sh'] + [FOLDER + 'html5lib_%s.html' % name for name in NAMES],
                            check=True, stdout=subprocess.PIPE, text=True).stdout.split()
     for name, path in zip(NAMES, where):
         with open(os.path.join(ROOT, path), encoding='utf-8') as file:
             source = file.read()
+        # the order in which the page runs them
         order = re.findall(r"[0-9a-f]{40}", re.search(r'var order = \[(.*?)\]', source, re.S).group(1))
         tests = {m[0]: m[1:] for m in TEST.findall(source)}
+        # none may have been overlooked
         if set(order) != set(tests):
             sys.exit('%s: %d tests wanted, %d found' % (name, len(order), len(tests)))
         for number, key in enumerate(order, 1):

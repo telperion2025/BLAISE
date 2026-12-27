@@ -13,6 +13,7 @@ import argparse, functools, hashlib, http.server, json, subprocess, sys, threadi
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+# so that it works from any folder
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import reference
 from reference import TOP
@@ -24,12 +25,15 @@ def ask_chromium(root, pages, kind='.json'):
     folder.mkdir(parents=True, exist_ok=True)
     # these were read as HTML, and drawn in parts by several threads, before
     size = b'' if (reference.WIDTH, reference.HEIGHT) == (800, 600) else b'%d %d whole in turn afresh with a mouse\n' % (reference.WIDTH, reference.HEIGHT)
+    # a name for each answer from all that it depends on, so that a page that was changed is asked for again
     names = {p: hashlib.sha256(p.encode() + (b' as XML\n' if p.endswith('.xht') else b'\n') + size + (root / p).read_bytes())
              .hexdigest()[:24] for p in pages}
     missing = [p for p in pages if not (folder / (names[p] + kind)).exists()]
     if missing:
+        # the font of many tests, in which each letter is a box
         ahem = reference.upstream(reference.AHEM)
 
+        # a page may want Ahem from any folder
         class Pages(http.server.SimpleHTTPRequestHandler):
             extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, '.xht': 'application/xhtml+xml',
                               '.xhtml': 'application/xhtml+xml'}
@@ -38,18 +42,22 @@ def ask_chromium(root, pages, kind='.json'):
                 found = super().translate_path(path)
                 return str(ahem) if path.endswith('/Ahem.ttf') and not Path(found).exists() else found
 
+            # no line for each request
             def log_message(self, *a):
                 pass
 
+        # port 0: the system chooses one that is free
         web = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Pages, directory=root))
         threading.Thread(target=web.serve_forever, daemon=True).start()
         exe = reference.browser()
 
+        # one browser goes through a third of the pages
         def ask(some):
             c = reference.Chromium(exe)
             try:
                 for page in some:
                     boxes, picture = c.page(f'http://127.0.0.1:{web.server_address[1]}/{page}', scripts=False, quickly=True)
+                    # both are kept, as they come from the same visit
                     (folder / (names[page] + '.json')).write_text('[\n' + ',\n'.join(json.dumps(b) for b in boxes) + '\n]\n')
                     (folder / (names[page] + '.png')).write_bytes(picture)
             finally:
@@ -63,15 +71,18 @@ def ask_chromium(root, pages, kind='.json'):
 
 def ask_blaise(program, root, pages, *options):
     """the same, or a text with what went wrong"""
+    # the program gets the same fonts that Chromium has here
     command = [program, root, TOP / 'tests/fonts.txt', reference.fonts(), reference.upstream(reference.AHEM), *options]
 
     def ask(some):
+        # a page that never ends must not hold up the others
         try:
             p = subprocess.run([*command, *some], capture_output=True, text=True, timeout=20 + 2 * len(some))
             out, status = p.stdout, p.returncode
         except subprocess.TimeoutExpired as e:
             out, status = (e.stdout or b'').decode(), 'it takes too long'
         result, name = {}, None
+        # it prints the name of each page and then its boxes, or what went wrong
         for line in out.splitlines():
             if line.startswith('# '):
                 name = line[2:]
@@ -89,16 +100,20 @@ def ask_blaise(program, root, pages, *options):
                 result.update(ask(rest))
         return result
 
+    # 25 pages for each run of the program
     parts = [pages[i:i + 25] for i in range(0, len(pages), 25)]
     with ThreadPoolExecutor(4) as pool:
         return {k: v for r in pool.map(ask, parts) for k, v in r.items()}
 
 
+# what is wrong, in words. An empty list if nothing is
 def differences(old, new):
     if isinstance(new, str):
         return [new]
+    # the first two say which element it is; the others where it is and how large
     if [b[:2] for b in old] != [b[:2] for b in new]:
         return ['the elements are others']
+    # a little less than a 64th of a pixel is no difference
     return [f'{a} is {b[2:]}' for a, b in zip(old, new) if any(abs(x - y) > 0.0001 for x, y in zip(a[2:], b[2:]))]
 
 
@@ -122,12 +137,14 @@ def main():
     else:
         root = TOP / 'tests/pages'
         pages = sorted(f.name for f in root.glob('*.html'))
+        # what Chromium gave for these pages is kept with the tests
         old = {p: json.loads((TOP / 'tests/expected' / (p[:-5] + '.json')).read_text()) for p in pages}
     new = ask_blaise(args.program, root, pages)
     bad = 0
     for page in pages:
         wrong = differences(old[page], new[page])
         bad += bool(wrong)
+        # all of them only with -v
         if wrong:
             print('FAIL', page, *(wrong if args.v else wrong[:3]), sep='\n     ')
         elif args.v:

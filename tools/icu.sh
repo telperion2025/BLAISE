@@ -7,7 +7,9 @@ set -eo pipefail
 cd "$(dirname "$0")/.."
 . ./versions.sh
 S=upstream/icu-$ICU; D=${BLAISE_FPC:-$HOME/.blaise-fpc}; T=src/third_party/icu
+# what is loaded stays there, so that the next run needs no network
 mkdir -p "$S"
+# one line for each file: the sum that it must have, and where it is in ICU's source
 while read -r sum f; do
   o=$S/$(basename "$f")
   [ -f "$o" ] || curl -fsSL --retry 5 --retry-all-errors -o "$o" "https://raw.githubusercontent.com/unicode-org/icu/release-$ICU/icu4c/source/$f"
@@ -26,12 +28,16 @@ dc5006e80d740663584f8dd3e2a55be3dfd1019a74d3d7e9cf15cedd3a53d740 data/misc/metaZ
 38b441f390473e353502a3fbd98f46a479fe3aef77d78fb4eef502623db46039 data/misc/timezoneTypes.txt
 726b7eecf58a39bc0c9b61ba1b140bbac0f1d3d08d0d89d9d0f26ca27ad0a6a8 data/misc/zoneinfo64.txt
 SUMS
+# all is done in a folder of its own, which goes away in the end, also after a mistake
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
+# the program that makes most of the tables; built only here
 "$D/ppcx64" -n -l- -vew -O2 "-Fu$D/units/x86_64-linux/*" "-FU$W" "-FE$W" tools/icutables.pas
 mkdir "$W/new"
 "$W/icutables" "$S" "$W/new"
+# those about time zones are made by a script of its own
 python3 -I tools/timezones.py "$S" "$W/new"
+# cmp ends the script at the first file that differs
 if [ "$1" = --check ]; then
   for f in "$W"/new/*; do cmp "$f" "$T/$(basename "$f")"; done
   echo "The tables are what ICU $ICU gives."

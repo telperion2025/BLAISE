@@ -17,6 +17,7 @@ FOLDER = TOP / 'tests/selectors'
 HEAD = '''{ Made by tools/selector_matching.py; do not edit. Pages, and for each selector the numbers of the elements that
   match in Chromium 150, or a - if the selector is wrong. }
 '''
+# runs in the page. Elements are named by their numbers in it
 ASK = '''(selectors => {
   const elements = [...document.getElementsByTagName('*')];
   return JSON.stringify(selectors.map(selector => {
@@ -36,9 +37,11 @@ def main():
     try:
         answers = []
         for name, text in pages:
+            # the page is in its address, so no server is needed
             chromium.page('data:text/html;charset=utf-8,' + urllib.parse.quote(text))
             ask = ASK % json.dumps(selectors)
             answers.append(json.loads(chromium.call('Runtime.evaluate', expression=ask)['result']['value']))
+    # the browser goes also after a mistake
     finally:
         chromium.p.kill()
         chromium.p.wait()

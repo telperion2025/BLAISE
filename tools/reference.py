@@ -16,6 +16,7 @@ import urllib.request, zipfile, zlib
 from pathlib import Path
 
 TOP = Path(__file__).resolve().parent.parent
+# the versions are kept where the shell scripts read them too
 PINS = dict(l.strip().split('=', 1) for l in open(TOP / 'versions.sh') if '=' in l and not l.startswith('#'))
 # the size of the window. PAGE_SIZE=1200x3000 is another, for tests/page_boxes.pas and page_picture.pas too
 WIDTH, HEIGHT = map(int, os.environ.get('PAGE_SIZE', '800x600').split('x'))
@@ -51,6 +52,7 @@ Promise.all([document.fonts.ready, ...document.getAnimations().filter(
   })))"""
 
 
+# where the browser is; the first time it is fetched
 def browser():
     folder = TOP / 'build' / ('chromium-' + PINS['REFERENCE'])
     exe = folder / 'chrome-headless-shell-linux64' / 'chrome-headless-shell'
@@ -59,6 +61,7 @@ def browser():
         url = f'https://storage.googleapis.com/chrome-for-testing-public/{PINS["REFERENCE"]}/linux64/chrome-headless-shell-linux64.zip'
         urllib.request.urlretrieve(url, folder / 'chrome.zip')
         with zipfile.ZipFile(folder / 'chrome.zip') as z:
+            # Python forgets which files are programs, so their rights are set by hand
             for i in z.infolist():
                 z.extract(i, folder)
                 if i.external_attr >> 16:
@@ -73,6 +76,7 @@ def upstream(path):
 
 def fonts():
     """the folder with the fonts that Chromium's own tests use"""
+    # the name in Google's store, and the sum that the file must have
     name, wanted = PINS['TEST_FONTS'].split(':')
     folder = TOP / 'build' / ('fonts-' + name[:12])
     if not folder.exists():
@@ -80,6 +84,7 @@ def fonts():
         data = urllib.request.urlopen('https://storage.googleapis.com/chromium-fonts/' + name).read()
         if hashlib.sha256(data).hexdigest() != wanted:
             sys.exit('reference.py: the fonts for tests are not those that versions.sh names')
+        # the folder gets its name only when all is in it
         part = Path(str(folder) + '.part')
         with tarfile.open(fileobj=io.BytesIO(data)) as tar:
             tar.extractall(part, filter='data')
@@ -92,10 +97,12 @@ def font_settings(cache):
     tests/fonts.txt, as it would otherwise depend on this computer, and SMOOTHING"""
     text = upstream(TEST_FONTS).read_text()
     for old, new in (('/fontconfig_caches', cache), ('/test_fonts', str(fonts())), ('</fontconfig>', SMOOTHING)):
+        # if Chromium's file has changed, this must not go unnoticed
         if text.count(old) != 1:
             sys.exit(f'reference.py: {TEST_FONTS} has not one {old}')
         text = text.replace(old, new)
     lines = [l.split('\t') for l in open(TOP / 'tests/fonts.txt') if l.startswith('font\t')]
+    # each family only once, in the order in which they stand there
     names = dict.fromkeys(l[2].strip() for l in lines)
     order = ''.join(f'<edit name="family" mode="append_last"><string>{n}</string></edit>' for n in names)
     return text.replace('</fontconfig>', f'<match target="pattern">{order}</match></fontconfig>')
@@ -103,6 +110,7 @@ def font_settings(cache):
 
 def pixels(png):
     """width, bytes in a dot, and the rows of a PNG as Chromium writes them"""
+    # behind the 8 bytes that every PNG begins with
     at, data = 8, b''
     while at < len(png):
         size, kind = struct.unpack('>I4s', png[at:at + 8])
@@ -111,22 +119,28 @@ def pixels(png):
             width, height, depth, colour = struct.unpack('>IIBB', body[:10])
         elif kind == b'IDAT':
             data += body
+        # the length, the kind and the sum have 4 bytes each
         at += size + 12
+    # with or without a byte for how solid it is
     n = {2: 3, 6: 4}[colour]
+    # each row has a byte in front that says how it was made smaller
     raw, stride, rows = zlib.decompress(data), width * n, []
     above = bytearray(stride)
     low, high = (int.from_bytes(bytes([b]) * stride) for b in (127, 128))
     for y in range(height):
         how, row = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        # the row above was taken away: the most common case, and slow if done byte by byte
         if how == 2:
             # all bytes at once, their highest bits apart
             a, b = int.from_bytes(row), int.from_bytes(above)
             row, how = bytearray(((a & low) + (b & low) ^ (a ^ b) & high).to_bytes(stride)), 0
         for i in range(stride) if how else ():
             a, b, c = row[i - n] if i >= n else 0, above[i], above[i - n] if i >= n else 0
+            # the neighbour that is nearest to left + above - corner
             if how == 4:
                 near = [abs(b - c), abs(a - c), abs(a + b - 2 * c)]
                 a = (a, b, c)[near.index(min(near))]
+            # 0 nothing, 1 left, 2 above, 3 the middle of both, 4 the nearest one
             row[i] = row[i] + (0, a, b, (a + b) // 2, a)[how] & 255
         rows.append(bytes(row))
         above = row
@@ -149,12 +163,15 @@ def difference(old, new):
 class Chromium:
     """talks to the browser through a pair of pipes: JSON, with a 0 after each message"""
     def __init__(self, exe):
+        # all that the browser writes goes here, and away with it
         self.home = tempfile.TemporaryDirectory()
         settings = self.home.name + '/fonts.conf'
         with open(settings, 'w') as f:
             f.write(font_settings(self.home.name + '/fonts'))
+        # one pipe to the browser, and one back
         toread, out = os.pipe()
         back, towrite = os.pipe()
+        # the browser wants them as number 3 and 4
         def pipes():
             # by way of numbers that are surely free, as one may be the other's
             a, b = os.dup2(toread, 100), os.dup2(towrite, 101)
@@ -176,10 +193,12 @@ class Chromium:
              '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
              f'--user-data-dir={self.home.name}', 'about:blank'],
             preexec_fn=pipes, close_fds=False, env=surroundings, stderr=subprocess.DEVNULL)
+        # the browser has its own ends of the pipes now
         os.close(toread)
         os.close(towrite)
         self.out, self.back, self.n, self.session = out, open(back, 'rb'), 0, None
 
+    # one message, up to the 0
     def read(self):
         data = bytearray()
         while (c := self.back.read(1)) != b'\0':
@@ -194,17 +213,20 @@ class Chromium:
         if self.session:
             message['sessionId'] = self.session
         os.write(self.out, json.dumps(message).encode() + b'\0')
+        # what the browser says by itself comes in between, and is passed over
         while True:
             m = self.read()
             if m.get('id') == self.n:
                 if 'error' in m:
                     sys.exit(f'reference.py: {method}: {m["error"]}')
                 return m['result']
+            # may come before the answer
             if m.get('method') == 'Page.loadEventFired':
                 self.loaded = True
 
     def page(self, url, scripts=True, quickly=False):
         """its boxes and its picture. quickly: the picture may be a large file"""
+        # a tab, opened once and then used for all pages
         if not self.session:
             target = self.call('Target.createTarget', url='about:blank')['targetId']
             self.session = self.call('Target.attachToTarget', targetId=target, flatten=True)['sessionId']
@@ -231,12 +253,15 @@ def main():
         sys.exit(__doc__)
     font = upstream(AHEM)
 
+    # pages find the font Ahem beside them, though it is not there
     class Pages(http.server.SimpleHTTPRequestHandler):
         def translate_path(self, path):
             return str(font) if path == '/Ahem.ttf' else super().translate_path(path)
+        # no line for each request
         def log_message(self, *a):
             pass
 
+    # port 0: the system chooses one that is free
     web = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Pages, directory=TOP / 'tests/pages'))
     threading.Thread(target=web.serve_forever, daemon=True).start()
     c, bad = Chromium(browser()), 0
@@ -250,6 +275,7 @@ def main():
                     wrong = ['there is no reference yet']
                 else:
                     was, now = j.read_text().splitlines(), text.splitlines()
+                    # only the boxes that are elsewhere
                     wrong = [f'box {a} is now {b}' for a, b in zip(was, now) if a != b]
                     wrong += ['another number of boxes'] * (len(was) != len(now)) + [difference(p.read_bytes(), picture)]
                 wrong = [w for w in wrong if w]
@@ -259,6 +285,7 @@ def main():
                 j.write_text(text)
                 p.write_bytes(picture)
                 print(f'{f.name}: {len(boxes)} boxes')
+    # the browser goes also after a mistake
     finally:
         c.p.kill()
         c.p.wait()
