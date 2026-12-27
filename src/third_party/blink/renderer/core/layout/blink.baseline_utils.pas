@@ -33,10 +33,13 @@ implementation
 function DetermineBaselineWritingMode(const Container: TWritingDirectionMode; ChildMode: TWritingMode;
   IsParallel: Boolean): TWritingMode;
 begin
+  { the child's own lines fit }
   if IsParallelWritingMode(Container.WritingMode, ChildMode) = IsParallel then
     Result := ChildMode
+  { they run across, and it is asked for a row: then those of the container }
   else if IsParallel then
     Result := Container.WritingMode
+  { for a column it is a mode that runs across the container }
   else if ChildMode <> TWritingMode.kHorizontalTb then
     Result := TWritingMode.kHorizontalTb
   else if Container.IsLtr then
@@ -50,10 +53,12 @@ function DetermineBaselineGroup(const Container: TWritingDirectionMode; Baseline
 var
   IsStart: Boolean;
 begin
+  { does its baseline belong to the side where the container begins? }
   if IsParallel then
     IsStart := BaselineMode = Container.WritingMode
   else
     IsStart := (BaselineMode in [TWritingMode.kVerticalRl, TWritingMode.kSidewaysRl]) <> Container.IsLtr;
+  { the last baseline and a reversed container each turn it round }
   if (IsStart <> IsLastBaseline) <> IsFlipped then
     Result := TBaselineGroup.kMajor
   else
@@ -63,8 +68,10 @@ end;
 function SynthesizedBaseline(Baseline: TFontBaseline; IsFlippedLines: Boolean; const BlockSize: TLayoutUnit):
   TLayoutUnit;
 begin
+  { ideographs hang from the middle }
   if Baseline <> kAlphabeticBaseline then
     Result := BlockSize / 2
+  { letters stand on the lower edge, which in flipped lines is where the block begins }
   else if IsFlippedLines then
     Result := LayoutUnit(0)
   else

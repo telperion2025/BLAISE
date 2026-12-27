@@ -22,16 +22,20 @@ type
 
   { what auto is as a size: stretched only if there is no ratio, stretched in any case, or as the content needs }
   TAutoSizeBehavior = (kFitContent, kStretchImplicit, kStretchExplicit);
+  { which baseline is asked for. An inline-block gives its last one }
   TBaselineAlgorithmType = (kDefault, kInlineBlock);
   { what in a box moves with it as long as its place is not known }
   TAdjoiningObjectType = (kFloatLeft, kFloatRight, kInlineOutOfFlow);
   TAdjoiningObjectTypes = set of TAdjoiningObjectType;
+  { margins and paddings in percent: nearly always both are of the width }
   TDecorationPercentageResolutionType = (kContainingBlockInlineSize, kContainingBlockSize);
 
+  { one yes or no for each side }
   TLogicalBoxSides = record
     InlineStart, InlineEnd, BlockStart, BlockEnd: Boolean;
   end;
 
+  { how far a bracket in a formula has to reach above and below the line }
   TMathTargetStretchBlockSizes = record
     Ascent, Descent: TLayoutUnit;
   end;
@@ -44,36 +48,48 @@ type
 
   TConstraintSpace = class(TGarbageCollected)
   private
+    { that of the box, not that of its container }
     FMode: TWritingDirectionMode;
     FIsInParallelFlow, FAdjustInlineSize: Boolean;
+    { the first one turns width and height round if the box is turned, the second allows a fallback for that }
     function AdjustedSize(const Size: TLogicalSize): TLogicalSize;
   public
     { the width for a box that runs across its container, if the container has no height }
     OrthogonalFallbackInlineSize: TLayoutUnit;
     UsesOrthogonalFallbackInlineSize: Boolean;
 
+    { how large the box may be, and what percentages are of. kIndefiniteSize where it is not known }
     AvailableSize, PercentageSize: TLogicalSize;
     { for images and the like, if it is another height. Otherwise kIndefiniteSize }
     ReplacedChildPercentageBlockSize: TLayoutUnit;
     DecorationPercentageType: TDecorationPercentageResolutionType;
+    { the size is given by the container, whatever the style says. The last one: percentages in it cannot be worked
+      out }
     IsFixedInlineSize, IsFixedBlockSize, IsInitialBlockSizeIndefinite: Boolean;
     InlineAutoBehavior, BlockAutoBehavior: TAutoSizeBehavior;
+    { a flex item in a column is at least as high as its content }
     MinBlockSizeShouldEncompassIntrinsicSize: Boolean;
+    { stretch goes over those margins }
     IgnoreMarginsForStretch: TLogicalBoxSides;
 
     IsNewFormattingContext: Boolean;
     { a part of its container: no borders, margins or sizes of its own }
     IsAnonymous: Boolean;
+    { it is painted as if it had a stacking context }
     IsPaintedAtomically, IsHiddenForPaint: Boolean;
     UseFirstLineStyle: Boolean;
     BaselineAlgorithmType: TBaselineAlgorithmType;
 
     { --- floats and margins from above. Only within the same formatting context }
     BfcOffset: TBfcOffset;
+    { the place is known, from an earlier layout. This one is right }
     ForcedBfcBlockOffset: TOptionalUnit;
+    { margins above that wait to be joined }
     MarginStrut: TMarginStrut;
+    { the floats so far }
     ExclusionSpace: TExclusionSpace;
     AdjoiningObjectTypes: TAdjoiningObjectTypes;
+    { some block around it is pushed down by those floats }
     AncestorHasClearancePastAdjoiningFloats: Boolean;
     IsPushedByFloats: Boolean;
     { Min if there is none }
@@ -86,9 +102,11 @@ type
 
     { --- tables }
     IsTableCell, IsTableCellChild, IsTableCellWithCollapsedBorders: Boolean;
+    { the height of the cell is given, and what scrolls in it is as low as it may be }
     IsRestrictedBlockSizeTableCell, IsRestrictedBlockSizeTableCellChild: Boolean;
     HideTableCellIfEmpty: Boolean;
     TableCellBorders: TBoxStrut;
+    { cells in a row are moved so that their first lines are at one height }
     TableCellAlignmentBaseline: TOptionalUnit;
     TableCellColumnIndex: LongInt;
     { what rows and sections get from their table }
@@ -107,6 +125,7 @@ type
       if they are not known }
     constructor Create(ContainerMode: TWritingMode; const Mode: TWritingDirectionMode; IsNewFc: Boolean;
       AdjustInlineSize: Boolean = True);
+    { for a layout that differs in a few things }
     constructor Copy(Source: TConstraintSpace);
     procedure Trace(Visitor: TVisitor); override;
 
@@ -131,6 +150,7 @@ type
 
     function HasClearanceOffset: Boolean; inline;
     function ExpectedBfcBlockOffset: TLayoutUnit;
+    { margins and paddings in percent are of this }
     function MarginPaddingPercentageSize: TLogicalSize;
     function ReplacedChildPercentageSize: TLogicalSize;
     function ReplacedChildPercentageResolutionBlockSize: TLayoutUnit;
@@ -155,6 +175,7 @@ begin
   Result := (A.HasValue = B.HasValue) and (not A.HasValue or (A.Value = B.Value));
 end;
 
+{ what is not zero to begin with is set here }
 constructor TConstraintSpace.Create(ContainerMode: TWritingMode; const Mode: TWritingDirectionMode; IsNewFc,
   AdjustInlineSize: Boolean);
 begin
@@ -172,6 +193,7 @@ end;
 
 constructor TConstraintSpace.Copy(Source: TConstraintSpace);
 begin
+  { every field has to be here, and in IsSame }
   inherited Create;
   FMode := Source.FMode;
   FIsInParallelFlow := Source.FIsInParallelFlow;
@@ -235,7 +257,9 @@ function TConstraintSpace.AdjustedSize(const Size: TLogicalSize): TLogicalSize;
 begin
   if FIsInParallelFlow then
     Exit(Size);
+  { turned: the width of the container is the height for this box }
   Result := TLogicalSize.Create(Size.BlockSize, Size.InlineSize);
+  { the height of a container is often not known, but a line needs some length }
   if FAdjustInlineSize and (Result.InlineSize = kIndefiniteSize) then
   begin
     Result.InlineSize := OrthogonalFallbackInlineSize;
@@ -369,6 +393,7 @@ begin
   Result := ClearanceOffset <> TLayoutUnit.Min;
 end;
 
+{ where to put floats as long as the place is not sure }
 function TConstraintSpace.ExpectedBfcBlockOffset: TLayoutUnit;
 begin
   if ForcedBfcBlockOffset.HasValue then
@@ -385,6 +410,7 @@ begin
   if DecorationPercentageType = TDecorationPercentageResolutionType.kContainingBlockSize then
     Exit(PercentageSize);
   Size := LayoutUnit(0);
+  { the width of the container, whichever way this box is turned }
   if FIsInParallelFlow then
     Size := PercentageSize.InlineSize
   else if PercentageSize.BlockSize <> kIndefiniteSize then
@@ -395,6 +421,7 @@ end;
 function TConstraintSpace.ReplacedChildPercentageResolutionBlockSize: TLayoutUnit;
 begin
   Result := ReplacedChildPercentageBlockSize;
+  { most of the time it is the same as for all others }
   if Result = kIndefiniteSize then
     Result := PercentageSize.BlockSize;
 end;
@@ -428,6 +455,7 @@ function TConstraintSpace.IsSame(Other: TConstraintSpace): Boolean;
   end;
 
 begin
+  { the cheap comparisons come first }
   Result := (AvailableSize = Other.AvailableSize) and (PercentageSize = Other.PercentageSize) and
     (FMode = Other.FMode) and (FIsInParallelFlow = Other.FIsInParallelFlow) and
     (UsesOrthogonalFallbackInlineSize = Other.UsesOrthogonalFallbackInlineSize) and
@@ -447,6 +475,7 @@ begin
     (IsPushedByFloats = Other.IsPushedByFloats) and (ClearanceOffset = Other.ClearanceOffset) and
     (BlockStartAnnotationSpace = Other.BlockStartAnnotationSpace) and (ClampsLines = Other.ClampsLines) and
     (LinesUntilClamp = Other.LinesUntilClamp);
+  { then those for tables, grids and formulas }
   Result := Result and (IsTableCell = Other.IsTableCell) and (IsTableCellChild = Other.IsTableCellChild) and
     (IsTableCellWithCollapsedBorders = Other.IsTableCellWithCollapsedBorders) and
     (IsRestrictedBlockSizeTableCell = Other.IsRestrictedBlockSizeTableCell) and
@@ -459,6 +488,7 @@ begin
     (HasTargetStretchBlockSizes = Other.HasTargetStretchBlockSizes) and
     (TargetStretchBlockSizes.Ascent = Other.TargetStretchBlockSizes.Ascent) and
     (TargetStretchBlockSizes.Descent = Other.TargetStretchBlockSizes.Descent);
+  { floats at last, as they take longest to compare }
   Result := Result and (ExclusionSpace = Other.ExclusionSpace);
 end;
 

@@ -30,6 +30,7 @@ type
   TViewOfFile = function(const Url: TGURL): TLayoutView of object;
   TOnFileNeeded = procedure(View: TLayoutView) of object;
   TLayoutBlock = class;
+  { the classes in this unit refer to each other, so they are announced first }
   TLayoutBlockFlow = class;
   TLayoutBox = class;
 
@@ -59,20 +60,27 @@ type
 
   TLayoutObject = class(TGarbageCollected)
   private
+    { nil if no element made it, as with the block around a run of text }
     FNode: TNode;
     FPseudoId: TPseudoId;
+    { the second one is that of the first line, once somebody asked for it }
     FStyle, FFirstLineStyle: TComputedStyle;
     FHasFirstLineStyle: Boolean;
     FView: TLayoutView;
+    { its neighbours in the tree }
     FParent, FPrevious, FNext, FFirstChild, FLastChild: TLayoutObject;
+    { read from the style when that is set, as they are asked for very often }
     FIsInline, FIsFloating, FIsOutOfFlow, FChildrenInline, FHasNonVisibleOverflow, FHasBoxDecorationBackground,
       FCanContainAbsolute, FCanContainFixed: Boolean;
+    { First goes, and all up to Last }
     procedure MoveChildrenTo(Target, First, Last: TLayoutObject);
+    { a cell needs a row, a row a table, and so on }
     function RequiresAnonymousTableWrappers(Child: TLayoutObject): Boolean;
     function ComputeFirstLineStyle: TComputedStyle;
     { in an anonymous table if need be }
     procedure AddWrappedChild(Child, Before: TLayoutObject);
   protected
+    { each class adds what it can be }
     procedure UpdateFromStyle; virtual;
     { where a page scrolls: what the root says is done by the window }
     function RespectsCSSOverflow: Boolean; virtual;
@@ -100,6 +108,7 @@ type
     function IsLayoutBlockFlow: Boolean; inline;
     function IsAnonymous: Boolean; inline;
     function IsPseudoElement: Boolean; inline;
+    { the element html, for a page in HTML }
     function IsDocumentElement: Boolean;
     function IsBody: Boolean;
     { nil if it is anonymous or of a text }
@@ -122,6 +131,7 @@ type
     function IsTableRow: Boolean; inline;
     function IsTableCell: Boolean; inline;
     function IsTableColumn: Boolean; inline;
+    { anything in a table but the table itself }
     function IsTablePart: Boolean;
     function IsFlexibleBox: Boolean; inline;
     function IsGrid: Boolean; inline;
@@ -134,13 +144,18 @@ type
     function IsSemiReplaced: Boolean;
     function IsReplaced: Boolean; inline;
     function IsBR: Boolean; inline;
+    { position: relative or sticky }
     function IsRelativelyPositioned: Boolean;
+    { can it have blocks or lines in it, as display says? }
     function BehavesLikeBlockContainer: Boolean;
     { of paint and layout; and of sizes }
     function IsEligibleForContainment: Boolean; virtual;
     function IsEligibleForSizeContainment: Boolean; virtual;
+    { nothing in it is painted outside }
     function ShouldApplyPaintContainment: Boolean;
+    { nothing in it moves anything outside, and nothing outside moves it }
     function ShouldApplyLayoutContainment: Boolean;
+    { it is as large as if it were empty }
     function ShouldApplySizeContainment: Boolean;
     function ShouldApplyInlineSizeContainment: Boolean;
     function ShouldApplyBlockSizeContainment: Boolean;
@@ -162,6 +177,7 @@ type
     function ContainingBlock: TLayoutBlock;
     { as before, but it may be an inline }
     function Container: TLayoutObject;
+    { itself, or the nearest one around it that is a box }
     function EnclosingBox: TLayoutBox;
 
     { with what ::first-line says. The usual style if it says nothing }
@@ -182,7 +198,9 @@ type
     property IsOutOfFlow: Boolean read FIsOutOfFlow;
     { it has only inlines, or floats and such in between; otherwise only blocks }
     property ChildrenInline: Boolean read FChildrenInline;
+    { overflow is something other than visible }
     property HasNonVisibleOverflow: Boolean read FHasNonVisibleOverflow;
+    { it has a background, a border or the like, so there is something to paint }
     property HasBoxDecorationBackground: Boolean read FHasBoxDecorationBackground;
     { are those with position: absolute or fixed that are in it placed against it? }
     property CanContainAbsolute: Boolean read FCanContainAbsolute;
@@ -194,12 +212,16 @@ type
 
   TLayoutText = class(TLayoutObject)
   private
+    { as it is in the page, and as it is shown }
     FOriginalText, FText: UnicodeString;
+    { so that capitalize knows whether a word goes on }
     function PreviousCharacter: WideChar;
+    { works out the text that is shown }
     procedure Transform;
   protected
     procedure UpdateFromStyle; override;
   public
+    { of this whole object }
     procedure SetText(const AText: UnicodeString);
     procedure AddChild(Child: TLayoutObject; Before: TLayoutObject = nil); override;
     { as text-transform says. Previous is the character before AText }
@@ -224,6 +246,7 @@ type
   { a part of a text, or one that comes from the property content }
   TLayoutTextFragment = class(TLayoutText)
   private
+    { the text that it is a part of }
     FCompleteText: UnicodeString;
     FStart: SizeInt;
   public
@@ -238,6 +261,7 @@ type
 
   TLayoutInline = class(TLayoutObject)
   private
+    { blocks in an inline go into a box of their own }
     function AnonymousContainerForBlocks: TLayoutBlockFlow;
   protected
     procedure UpdateFromStyle; override;
@@ -272,6 +296,7 @@ type
 
   TLayoutBlock = class(TLayoutBox)
   private
+    { for inlines between blocks }
     function AnonymousBlock: TLayoutBlockFlow;
     { the block whose first line begins with that of this one }
     function FirstLineStyleParentBlock: TLayoutBlock;
@@ -283,6 +308,7 @@ type
 
   TLayoutBlockFlow = class(TLayoutBlock)
   private
+    { it had only inlines, and now a block comes }
     procedure MakeChildrenNonInline(InsertionPoint: TLayoutObject);
   public
     { what is in its lines, once it is known }
@@ -303,6 +329,7 @@ type
 
   { all but the legend goes into an anonymous box, since what is below the legend is laid out as display says }
   TLayoutFieldset = class(TLayoutBlockFlow)
+  { what the inner box takes over from the style of the fieldset }
   private
     function ContentStyle(ADisplay: TDisplay): TComputedStyle;
   protected
@@ -314,6 +341,7 @@ type
     function CreatesNewFormattingContext: Boolean; override;
     { nil if it has none }
     function Legend: TLayoutBox;
+    { the box with all the rest }
     function Content: TLayoutBlock;
   end;
 
@@ -323,6 +351,7 @@ type
     function CreatesNewFormattingContext: Boolean; override;
   end;
 
+  { an input with one line }
   TLayoutTextControlSingleLine = class(TLayoutTextControl)
   protected
     function RespectsCSSOverflow: Boolean; override;
@@ -339,6 +368,7 @@ type
     procedure AddChild(Child: TLayoutObject; Before: TLayoutObject = nil); override;
   end;
 
+  { th and td, and whatever says display: table-cell }
   TLayoutTableCell = class(TLayoutBlockFlow)
   public
     function CreatesNewFormattingContext: Boolean; override;
@@ -356,7 +386,9 @@ type
   TLayoutTableBox = class abstract(TLayoutBlock)
   protected
     function RespectsCSSOverflow: Boolean; override;
+    { what may be in this part as it is }
     function CanBeDirectChild(Child: TLayoutObject): Boolean; virtual; abstract;
+    { the part that has to be around everything else }
     function NewPart: TLayoutObject; virtual; abstract;
   public
     procedure AddChild(Child: TLayoutObject; Before: TLayoutObject = nil); override;
@@ -390,7 +422,9 @@ type
     function RespectsCSSOverflow: Boolean; override;
   public
     function IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean; override;
+    { colgroup and not col }
     function IsColumnGroup: Boolean;
+    { how many columns it is for }
     function Span: LongInt;
   end;
 
@@ -418,6 +452,7 @@ type
     function IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean; override;
   end;
 
+  { img, and pictures from CSS }
   TLayoutImage = class(TLayoutReplaced)
   public
     { of the property content or list-style-image; nil for that of its element }
@@ -481,6 +516,7 @@ type
 
   { the whole page }
   TLayoutView = class(TLayoutBlockFlow)
+  { the page that it is made from }
   private
     FDocument: TDocument;
     FInitialStyle: TComputedStyle;
@@ -503,6 +539,7 @@ type
     IsTransparent: Boolean;
     { the root or the body, whose background is drawn all over the window instead of in its box }
     BackgroundSource: TLayoutObject;
+    { AInitialStyle: with every property at its initial value }
     constructor CreateFor(ADocument: TDocument; AInitialStyle: TComputedStyle);
     procedure Trace(Visitor: TVisitor); override;
     function IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean; override;
@@ -530,6 +567,7 @@ type
 
 function LayoutObjectOf(Node: TNode): TLayoutObject;
 begin
+  { the node knows it, but not its class }
   Result := TLayoutObject(Node.LayoutObject);
 end;
 
@@ -568,6 +606,7 @@ begin
   Visitor.Trace(ListItem);
   Visitor.Trace(Marker);
   Visitor.Trace(LayoutData);
+  { a child holds its brothers only through this }
   Child := FFirstChild;
   while Child <> nil do
   begin
@@ -578,6 +617,7 @@ end;
 
 procedure TLayoutObject.SetStyle(AStyle: TComputedStyle);
 begin
+  { all that is read from the style is read again }
   FStyle := AStyle;
   FHasFirstLineStyle := False;
   UpdateFromStyle;
@@ -591,22 +631,28 @@ procedure TLayoutObject.UpdateFromStyle;
     Result := IsAnonymous and (FParent <> nil) and FParent.IsFieldset;
   end;
 
+  { is it what position: fixed in it is placed against? Usually only the window is }
   function IsFixedContainer: Boolean;
   begin
     if Self = FView then Exit(True);
+    { a filter makes a picture of all that is in it, so nothing can stay with the window }
     if not IsDocumentElement and (Style.HasFilter or Style.HasBackdropFilter) then Exit(True);
     if (Self is TLayoutTextControl) or IsContentOfFieldset and FParent.FCanContainFixed then Exit(True);
     if IsBox and Style.HasTransformRelatedProperty then Exit(True);
+    { contain, and the promise of it }
     Result := IsEligibleForContainment and (Style.ContainsPaint or Style.ContainsLayout or
       Style.HasWillChange('contain'));
   end;
 
 begin
+  { the part that is the same for all kinds }
   FIsInline := Style.IsDisplayInline;
+  { a text has no box }
   if IsText then Exit;
   FIsOutOfFlow := Style.HasOutOfFlowPosition;
   FHasBoxDecorationBackground := Style.HasBoxDecorationBackground;
   FCanContainFixed := IsFixedContainer;
+  { any position but static is enough for position: absolute }
   FCanContainAbsolute := FCanContainFixed or (Style.Position <> Kw.kStatic) or Style.HasWillChange('position') or
     IsContentOfFieldset and FParent.FCanContainAbsolute;
 end;
@@ -618,6 +664,7 @@ end;
 
 function TLayoutObject.Name: UnicodeString;
 begin
+  { without the T that every class in Pascal begins with }
   Result := UnicodeString(Copy(ClassName, 2, 255));
 end;
 
@@ -691,6 +738,7 @@ end;
 
 function TLayoutObject.FontOf(AStyle: TComputedStyle): TFont;
 begin
+  { a text in an svg is laid out in the size that it has on the screen, and drawn smaller again }
   if (SVG <> nil) and (SVG.ScaledFont <> nil) then
     Result := SVG.ScaledFont
   else
@@ -774,6 +822,7 @@ end;
 
 function TLayoutObject.IsRenderedLegendCandidate: Boolean;
 begin
+  { a legend counts if it is neither placed nor floats }
   Result := not FIsOutOfFlow and (FPseudoId = kPseudoIdNone) and (Element <> nil) and
     (Element.HTMLTag = kLegendTag) and not Style.IsFloating;
 end;
@@ -854,10 +903,12 @@ end;
 
 procedure TLayoutObject.InsertChild(Child, Before: TLayoutObject);
 begin
+  { it must not be in another place yet }
   Assert(Child.FParent = nil);
   Assert((Before = nil) or (Before.FParent = Self));
   Child.FParent := Self;
   Child.FNext := Before;
+  { the four links around the new child }
   if Before <> nil then
   begin
     Child.FPrevious := Before.FPrevious;
@@ -871,6 +922,7 @@ begin
   if Child.FPrevious <> nil then Child.FPrevious.FNext := Child else FFirstChild := Child;
 end;
 
+{ it is not freed. The collector does that if nobody needs it }
 procedure TLayoutObject.RemoveChild(Child: TLayoutObject);
 begin
   Assert(Child.FParent = Self);
@@ -885,6 +937,7 @@ end;
 procedure TLayoutObject.MoveChildrenTo(Target, First, Last: TLayoutObject);
 var Next: TLayoutObject;
 begin
+  { one after the other, so that every link is right at each step }
   while First <> Last do
   begin
     Next := First.FNext;
@@ -896,6 +949,7 @@ end;
 
 function TLayoutObject.RequiresAnonymousTableWrappers(Child: TLayoutObject): Boolean;
 begin
+  { columns are straight in the table, or in a group }
   if Child.IsTableColumn then
     Exit(not IsTable and not ((Child.Style.Display = TDisplay.kTableColumn) and IsTableColumn));
   if Child.IsTableCaption or Child.IsTableSection then Exit(not IsTable);
@@ -915,15 +969,18 @@ var
 begin
   if RequiresAnonymousTableWrappers(Child) then
   begin
+    { cells that follow each other share one table }
     if Before <> nil then After := Before.FPrevious else After := FLastChild;
     if (After <> nil) and After.IsAnonymous and After.IsTable then Table := After
     else
     begin
+      { the style of that table has nothing but what is inherited }
       Table := TLayoutTable.Create(FView, nil);
       if IsLayoutInline then Display := TDisplay.kInlineTable else Display := TDisplay.kTable;
       Table.SetStyle(FView.AnonymousStyle(Style, Display));
       InsertChild(Table, Before);
     end;
+    { the table makes the row and the section, if they are missing }
     Table.AddChild(Child);
   end
   else InsertChild(Child, Before);
@@ -941,6 +998,7 @@ end;
 function TLayoutObject.NextInPreOrderAfterChildren(StayWithin: TLayoutObject): TLayoutObject;
 var Current: TLayoutObject;
 begin
+  { up, until there is one to the right }
   Current := Self;
   while Current <> StayWithin do
   begin
@@ -951,6 +1009,7 @@ begin
   Result := nil;
 end;
 
+{ the last one deep in the brother before it }
 function TLayoutObject.PreviousInPreOrder: TLayoutObject;
 begin
   Result := FPrevious;
@@ -961,9 +1020,11 @@ end;
 function TLayoutObject.Container: TLayoutObject;
 var IsFixed: Boolean;
 begin
+  { the parent, unless it is placed }
   Result := FParent;
   if IsText or not FIsOutOfFlow then Exit;
   IsFixed := Style.Position = Kw.kFixed;
+  { goes up to one that can hold it }
   while Result <> nil do
   begin
     if IsFixed and Result.FCanContainFixed or not IsFixed and Result.FCanContainAbsolute then Exit;
@@ -975,6 +1036,7 @@ function TLayoutObject.ContainingBlock: TLayoutBlock;
 var Current: TLayoutObject;
 begin
   Current := Container;
+  { an anonymous block is not one that boxes are placed against }
   while (Current <> nil) and (not Current.IsLayoutBlock or not IsText and FIsOutOfFlow and Current.IsAnonymousBlockFlow)
     do Current := Current.FParent;
   Result := TLayoutBlock(Current);
@@ -993,6 +1055,7 @@ end;
 { nil if it is not another one }
 function TLayoutObject.ComputeFirstLineStyle: TComputedStyle;
 
+  { kept if it was worked out before }
   function OwnFirstLine(Which: TLayoutObject): TComputedStyle;
   begin
     if Which.FHasFirstLineStyle then Result := Which.FFirstLineStyle else Result := Which.ComputeFirstLineStyle;
@@ -1002,6 +1065,7 @@ var
   Block: TLayoutBlock;
   Above: TComputedStyle;
 begin
+  { a text is written in the style of what it is in }
   if IsText then
   begin
     if FParent = nil then Exit(nil);
@@ -1021,18 +1085,21 @@ begin
     end;
   end
   else if Self is TLayoutQuote then Result := OwnFirstLine(FParent)
+  { an inline inherits from the first line, and then its own rules come }
   else if IsLayoutInline and not IsAnonymous and (FPseudoId <> kPseudoIdFirstLetter) and (FParent <> nil) then
   begin
     Above := OwnFirstLine(FParent);
     if Above <> nil then Result := FView.OnFirstLineStyle(Element, FPseudoId, Above);
   end;
   FFirstLineStyle := Result;
+  { also if there is none, so as not to ask again }
   FHasFirstLineStyle := True;
 end;
 
 function TLayoutObject.FirstLineStyle: TComputedStyle;
 begin
   Result := nil;
+  { most pages say nothing of first lines, so this is quick }
   if FView.UsesFirstLineRules then
     if FHasFirstLineStyle then Result := FFirstLineStyle else Result := ComputeFirstLineStyle;
   if Result = nil then Result := Style;
@@ -1067,6 +1134,7 @@ end;
 function TLayoutText.PreviousCharacter: WideChar;
 var Before: TLayoutObject;
 begin
+  { goes back over inlines and empty texts to the nearest letter }
   Before := PreviousInPreOrder;
   while (Before <> nil) and (Before.IsLayoutInline or Before.IsText and (TLayoutText(Before).Text = '')) do
     Before := Before.PreviousInPreOrder;
@@ -1084,10 +1152,12 @@ var
   C: LongInt;
 begin
   if Text = '' then Exit('');
+  { the character before is put in front, so that a word that goes on is seen as one }
   Spaced := Previous + Text;
   for I := 1 to Length(Spaced) do
     if Spaced[I] = #$00A0 then Spaced[I] := ' ';
   Result := '';
+  { the rules of Unicode for where words end }
   Words := TBreakIterator.Create(TBreakRules.Word);
   try
     Words.SetText(SV(Spaced));
@@ -1100,6 +1170,7 @@ begin
       begin
         C := Ord(Spaced[Start + 1]);
         I := 1;
+        { a letter that takes two code units }
         if (C >= $D800) and (C <= $DBFF) and (Start + 1 < Length(Spaced)) then
         begin
           C := $10000 + (C - $D800) shl 10 + (Ord(Spaced[Start + 2]) - $DC00);
@@ -1109,12 +1180,15 @@ begin
         if Text[Start] = #$00A0 then Result := Result + #$00A0
         else
         begin
+          { title case, which for a few letters is not the same as upper case }
           C := u_totitle(C);
+          { back into one or two code units }
           if C < $10000 then Result := Result + WideChar(C)
           else Result := Result + WideChar($D7C0 + C shr 10) + WideChar($DC00 + C and $3FF);
         end;
         Result := Result + Copy(Text, Start + I, Finish - Start - I);
       end
+      { all before the first word, without the character that was put in front }
       else Result := Result + Copy(Text, 1, Finish - 1);
       Start := Finish;
       Finish := Words.Next;
@@ -1137,6 +1211,7 @@ end;
 class function TLayoutText.TransformText(AStyle: TComputedStyle; const AText: UnicodeString; Previous: WideChar):
   UnicodeString;
 
+  { in Turkish an i has a dot in upper case too, so the language matters }
   function LocaleOf: RawByteString;
   begin
     Result := '';
@@ -1155,6 +1230,7 @@ end;
 
 procedure TLayoutText.Transform;
 
+  { one sign for each letter that is seen, as in a field for a password }
   procedure Mask(C: WideChar);
   var I: SizeInt;
   begin
@@ -1164,12 +1240,14 @@ procedure TLayoutText.Transform;
 
 var I: SizeInt;
 begin
+  { a word may have begun in the text before }
   FText := TransformText(Style, FOriginalText, PreviousCharacter);
   case Style.WebkitTextSecurity of
     Kw.kDisc: Mask(#$2022);
     Kw.kCircle: Mask(#$25E6);
     Kw.kSquare: Mask(#$25A0);
   end;
+  { in an svg a line end is a space }
   if SVG <> nil then
     for I := 1 to Length(FText) do
       if (FText[I] = #9) or (FText[I] = #10) or (FText[I] = #13) then FText[I] := ' ';
@@ -1180,6 +1258,7 @@ end;
 constructor TLayoutBR.Create(AView: TLayoutView; ANode: TNode; APseudoId: TPseudoId);
 begin
   inherited;
+  { it is a line feed in the text of the block }
   FOriginalText := #10;
 end;
 
@@ -1200,6 +1279,7 @@ begin
   FChildrenInline := True;
 end;
 
+{ an inline cannot be placed by hand. If it is, it has become a block }
 procedure TLayoutInline.UpdateFromStyle;
 begin
   inherited;
@@ -1211,6 +1291,7 @@ function TLayoutInline.AnonymousContainerForBlocks: TLayoutBlockFlow;
 var NewStyle: TComputedStyle;
 begin
   NewStyle := FView.AnonymousStyle(Style, TDisplay.kBlock);
+  { the direction is that of the block, since a block in it stands like one of the block's }
   NewStyle.SetDirection(ContainingBlock.Style.Direction);
   Result := TLayoutBlockFlow.Create(FView, nil);
   Result.SetStyle(NewStyle);
@@ -1219,11 +1300,13 @@ end;
 procedure TLayoutInline.AddChild(Child, Before: TLayoutObject);
 var Box: TLayoutObject;
 begin
+  { those can stand in lines }
   if Child.IsInline or Child.IsFloatingOrOutOfFlow or Child.IsTablePart then
   begin
     inherited AddChild(Child, Before);
     Exit;
   end;
+  { blocks one after the other share one box }
   if Before <> nil then Box := Before.FPrevious else Box := FLastChild;
   if (Box = nil) or not Box.IsBlockInInline then
   begin
@@ -1240,6 +1323,7 @@ begin
   inherited;
   { an item of a flex or grid box does not float }
   FIsFloating := not FIsOutOfFlow and Style.IsFloating and not Style.IsFlexOrGridItem;
+  { overflow counts from here on }
   FHasNonVisibleOverflow := RespectsCSSOverflow and
     (not Style.IsOverflowVisibleAlongBothAxes or ShouldApplyPaintContainment);
   { the canvas behind the page is painted for these }
@@ -1248,6 +1332,7 @@ end;
 
 function TLayoutBox.RespectsCSSOverflow: Boolean;
 begin
+  { what the body or the root says is for the window }
   Result := (FNode = nil) or IsPseudoElement or (FNode <> FView.ViewportElement);
 end;
 
@@ -1256,6 +1341,7 @@ begin
   Result := True;
 end;
 
+{ the parts of a table cannot be cut off from each other }
 function TLayoutBox.IsEligibleForContainment: Boolean;
 begin
   Result := not IsTableRow and not IsTableSection;
@@ -1286,6 +1372,7 @@ function IsRootEditableElement(Node: TNode): Boolean;
   begin
     while Node <> nil do
     begin
+      { contenteditable becomes a property of the style }
       if Node.IsElementNode and TElement(Node).IsHTMLElement and (TElement(Node).Style <> nil) then
         Exit(TComputedStyle(TElement(Node).Style).WebkitUserModify <> Kw.kReadOnly);
       Node := Node.ParentNode;
@@ -1294,6 +1381,7 @@ function IsRootEditableElement(Node: TNode): Boolean;
   end;
 
 begin
+  { the outermost one: its parent is not editable }
   Result := (Node <> nil) and Node.IsElementNode and IsEditable(Node) and ((Node.ParentNode = nil) or
     not Node.ParentNode.IsElementNode or not IsEditable(Node.ParentNode) or
     (TElement(Node).HTMLTag = kBodyTag));
@@ -1313,11 +1401,13 @@ end;
 procedure TLayoutBlock.AddChild(Child, Before: TLayoutObject);
 var After: TLayoutObject;
 begin
+  { a block, which goes in as it is }
   if not Child.IsInline and not Child.IsTablePart then
   begin
     inherited AddChild(Child, Before);
     Exit;
   end;
+  { inlines one after the other share one block }
   if Before <> nil then After := Before.FPrevious else After := FLastChild;
   if (After = nil) or not After.IsAnonymousBlockFlow then
   begin
@@ -1330,6 +1420,7 @@ end;
 function TLayoutBlock.FirstLineStyleParentBlock: TLayoutBlock;
 var First: TLayoutObject;
 begin
+  { only a block in the flow of its parent can begin with its parent's first line }
   if FIsInline or IsFloatingOrOutOfFlow or (FParent = nil) or not FParent.BehavesLikeBlockContainer then Exit(nil);
   First := FParent.FFirstChild;
   while First.IsFloatingOrOutOfFlow or First.IsListMarker do First := First.FNext;
@@ -1351,7 +1442,9 @@ procedure TLayoutBlockFlow.MakeChildrenNonInline(InsertionPoint: TLayoutObject);
   function FindRun(Current: TLayoutObject; out First, Last: TLayoutObject): Boolean;
   var SawInline: Boolean;
   begin
+    { a marker beside the text does not count }
     if (Current <> nil) and Current.IsOutsideListMarker then Current := Current.FNext;
+    { a run with only floats is left as it is }
     repeat
       while (Current <> nil) and not (Current.FIsInline or Current.IsFloatingOrOutOfFlow) do Current := Current.FNext;
       First := Current;
@@ -1359,6 +1452,7 @@ procedure TLayoutBlockFlow.MakeChildrenNonInline(InsertionPoint: TLayoutObject);
       if Current = nil then Exit(False);
       SawInline := Current.FIsInline;
       Current := Current.FNext;
+      { goes on to the next block, or to where the new one comes }
       while (Current <> nil) and (Current.FIsInline or Current.IsFloatingOrOutOfFlow) and (Current <> InsertionPoint) do
       begin
         Last := Current;
@@ -1377,6 +1471,7 @@ begin
   Child := FFirstChild;
   while (Child <> nil) and FindRun(Child, First, Last) do
   begin
+    { the run is moved into a new block, in its place }
     Child := Last.FNext;
     Block := AnonymousBlock;
     InsertChild(Block, First);
@@ -1386,6 +1481,7 @@ end;
 
 procedure TLayoutBlockFlow.AddChild(Child, Before: TLayoutObject);
 
+  { floats beside a run belong to its lines, so they move in with it }
   procedure TakeFloatsBefore(Block: TLayoutObject);
   var First: TLayoutObject;
   begin
@@ -1406,17 +1502,21 @@ var
   IsBlockLevel, MadeNonInline: Boolean;
   After, Block, Above, Next: TLayoutObject;
 begin
+  { floats and placed boxes fit among inlines and among blocks }
   IsBlockLevel := not Child.IsInline and not Child.IsFloatingOrOutOfFlow;
   MadeNonInline := False;
+  { the first block among inlines: they have to move into blocks }
   if FChildrenInline then
   begin
     if IsBlockLevel then
     begin
       MakeChildrenNonInline(Before);
       MadeNonInline := True;
+      { the one that it should be before has been moved into a new block }
       if (Before <> nil) and (Before.FParent <> Self) then Before := Before.FParent;
     end;
   end
+  { an inline among blocks: goes into the anonymous block before it, or into a new one }
   else if not IsBlockLevel then
   begin
     if Before <> nil then After := Before.FPrevious else After := FLastChild;
@@ -1441,6 +1541,7 @@ begin
   if MadeNonInline and IsAnonymousBlockFlow and (FParent <> nil) and FParent.IsLayoutBlockFlow and
     not FParent.IsFieldset and not (FParent is TLayoutTextControlInnerEditor) then
   begin
+    { its children take its place }
     Above := FParent;
     Next := FNext;
     Above.RemoveChild(Self);
@@ -1455,6 +1556,7 @@ end;
 
 function TLayoutBlockFlow.CreatesNewFormattingContext: Boolean;
 begin
+  { floats, flex items, what scrolls, and so on: each keeps its margins and floats }
   Result := IsRenderedLegend or IsSemiReplaced or IsInline or IsFloatingOrOutOfFlow or IsScrollContainer or
     IsWritingModeRoot or FParent.IsFlexibleBox or
     FParent.IsGrid or IsDocumentElement or (Style.Display in [TDisplay.kFlowRoot, TDisplay.kFlowRootListItem]) or
@@ -1474,6 +1576,7 @@ var
   Box: TLayoutObject;
 begin
   Box := Self;
+  { the text may be in a block that only holds the inlines of the real one }
   if IsAnonymousBlockFlow then
   begin
     Box := Parent;
@@ -1494,6 +1597,7 @@ var
 begin
   if not IsAnonymousBlockFlow or Style.IsFlexOrGridItem then
     Exit(True);
+  { a marker does not make it the second one }
   Previous := PreviousSibling;
   while (Previous <> nil) and Previous.IsOutsideListMarker do
     Previous := Previous.PreviousSibling;
@@ -1503,6 +1607,7 @@ end;
 function TLayoutBlockFlow.NearestInnerBlockWithFirstLine: TLayoutBlockFlow;
 var Child: TLayoutObject;
 begin
+  { goes down through first children until there are lines }
   if FChildrenInline then Exit(Self);
   Child := FFirstChild;
   while (Child <> nil) and not Child.IsFloatingOrOutOfFlow and Child.IsLayoutBlockFlow do
@@ -1535,6 +1640,7 @@ end;
 function TLayoutFieldset.ContentStyle(ADisplay: TDisplay): TComputedStyle;
 begin
   Result := FView.AnonymousStyle(Style, ADisplay);
+  { the inner box does what the fieldset says of its content }
   Result.SetAlignContent(Style.AlignContent);
   Result.SetAlignItems(Style.AlignItems);
   Result.SetBorderBottomLeftRadius(Style.BorderBottomLeftRadius);
@@ -1546,6 +1652,7 @@ begin
   Result.SetPaddingBottom(Style.PaddingBottom);
   Result.SetPaddingLeft(Style.PaddingLeft);
   Result.SetBoxDecorationBreak(Style.BoxDecorationBreak);
+  { columns, although they are not laid out yet }
   if Style.SpecifiesColumns then
   begin
     Result.SetColumnCount(Style.ColumnCount);
@@ -1553,6 +1660,7 @@ begin
     Result.SetColumnHeight(Style.ColumnHeight);
     Result.SetColumnWrap(Style.ColumnWrap);
   end;
+  { gaps and the lines in them }
   Result.SetColumnGap(Style.ColumnGap);
   Result.SetColumnFill(Style.ColumnFill);
   Result.SetColumnRuleColor(Style.ColumnRuleColor);
@@ -1561,6 +1669,7 @@ begin
   Result.SetRowRuleStyle(Style.RowRuleStyle);
   Result.SetColumnRuleWidth(Style.ColumnRuleWidth);
   Result.SetRowRuleWidth(Style.RowRuleWidth);
+  { flex and grid }
   Result.SetFlexDirection(Style.FlexDirection);
   Result.SetFlexWrap(Style.FlexWrap);
   Result.SetGridAutoColumns(Style.GridAutoColumns);
@@ -1576,6 +1685,7 @@ begin
   Result.SetRowGap(Style.RowGap);
   Result.SetJustifyContent(Style.JustifyContent);
   Result.SetJustifyItems(Style.JustifyItems);
+  { it scrolls instead of the fieldset }
   Result.SetOverflowX(Style.OverflowX);
   Result.SetOverflowY(Style.OverflowY);
   Result.SetUnicodeBidi(Style.UnicodeBidi);
@@ -1585,7 +1695,9 @@ procedure TLayoutFieldset.UpdateFromStyle;
 var Box: TLayoutBlock;
 begin
   inherited;
+  { the inner box is there from the start }
   if FFirstChild <> nil then Exit;
+  { display: flex or grid is for the content, and not for the legend }
   case Style.Display of
     TDisplay.kFlex, TDisplay.kInlineFlex:
     begin
@@ -1608,6 +1720,7 @@ end;
 
 function TLayoutFieldset.Legend: TLayoutBox;
 begin
+  { it is before the inner box }
   if FFirstChild.IsAnonymous then Result := nil else Result := TLayoutBox(FFirstChild);
 end;
 
@@ -1618,6 +1731,7 @@ end;
 
 procedure TLayoutFieldset.AddChild(Child, Before: TLayoutObject);
 begin
+  { only the first legend is one. All others are content }
   if Child.IsRenderedLegendCandidate and (Legend = nil) then InsertChild(Child, FFirstChild)
   else Content.AddChild(Child, Before);
 end;
@@ -1646,6 +1760,7 @@ begin
     Exit;
   end;
   Assert(Before = nil);
+  { a new line of the textarea begins after a line feed }
   if (FLastChild = nil) or FLastChild.FLastChild.IsBR then inherited AddChild(AnonymousBlock);
   FLastChild.AddChild(Child);
 end;
@@ -1657,8 +1772,10 @@ function SpanOf(Element: TElement; const Name: TQualifiedName; Least, Most: Long
 var Value: LongWord;
 begin
   Result := 1;
+  { without the attribute, or with one that is no number, it is 1 }
   if (Element = nil) or not Element.HasAttribute(Name) then Exit;
   if not ParseHTMLNonNegativeInteger(UnicodeString(Element.GetAttribute(Name)), Value) then Exit;
+  { too small is as if it were not there; too large is the most that is allowed }
   if Value < LongWord(Least) then Exit(1);
   if Value > LongWord(Most) then Result := Most else Result := LongInt(Value);
 end;
@@ -1670,6 +1787,7 @@ end;
 
 function TLayoutTableCell.ColSpan: LongInt;
 begin
+  { only cells in HTML have it, not every element with display: table-cell }
   if (Element = nil) or not (Element.HTMLTag in [kTdTag, kThTag]) then Exit(1);
   Result := SpanOf(Element, TQualifiedName(kColspanAttr), 1, 1000);
 end;
@@ -1688,11 +1806,13 @@ end;
 procedure TLayoutTableBox.AddChild(Child, Before: TLayoutObject);
 var After: TLayoutObject;
 begin
+  { it fits here as it is }
   if CanBeDirectChild(Child) then
   begin
     AddWrappedChild(Child, Before);
     Exit;
   end;
+  { all others go into a part that is made for them. The same one, as long as it is the last }
   if Before <> nil then After := Before.FPrevious else After := FLastChild;
   if (After = nil) or not After.IsAnonymous then
   begin
@@ -1704,6 +1824,7 @@ end;
 
 function TLayoutTableBox.RespectsCSSOverflow: Boolean;
 begin
+  { a section and a row cannot scroll }
   Result := IsTable and inherited;
 end;
 
@@ -1782,6 +1903,7 @@ end;
 
 function TLayoutMedia.IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean;
 begin
+  { only the box with the controls }
   Result := (Child.Node <> nil) and not ChildStyle.HasOutOfFlowPosition and Child.IsFlexibleBox;
 end;
 
@@ -1792,6 +1914,7 @@ end;
 
 procedure TLayoutSVGObject.UpdateFromStyle;
 begin
+{ display, float and position mean nothing for shapes }
 end;
 
 function TLayoutSVGObject.IsChildAllowed(Child: TLayoutObject; ChildStyle: TComputedStyle): Boolean;
@@ -1801,10 +1924,12 @@ end;
 
 procedure TLayoutSVGForeignObject.UpdateFromStyle;
 begin
+  { whatever its style says, it is a block at its own place }
   inherited;
   FIsInline := False;
   FIsFloating := False;
   FIsOutOfFlow := False;
+  { the svg is where its children end }
   FCanContainAbsolute := True;
   FCanContainFixed := True;
 end;
@@ -1859,8 +1984,10 @@ function TLayoutSVGInline.IsChildAllowed(Child: TLayoutObject; ChildStyle: TComp
 begin
   if not IsPartOfSVGText(Child) then
     Exit(False);
+  { text in them is fine }
   if Child.IsText then
     Exit(True);
+  { no path in a path, and no link in a link }
   if IsTag(Self, kSVGTextPathTag) and IsTag(Child, kSVGTextPathTag) then
     Exit(False);
   Result := not IsTag(Self, kSVGATag) or not IsTag(Child, kSVGATag) and
@@ -1884,6 +2011,7 @@ end;
 
 constructor TLayoutView.CreateFor(ADocument: TDocument; AInitialStyle: TComputedStyle);
 begin
+  { it is its own view }
   inherited Create(Self, ADocument);
   FDocument := ADocument;
   FInitialStyle := AInitialStyle;
@@ -1893,6 +2021,7 @@ procedure TLayoutView.Trace(Visitor: TVisitor);
 var
   I: SizeInt;
 begin
+  { files and such that have to stay as long as the page }
   for I := 0 to Kept.Size - 1 do Visitor.Trace(Kept[I]);
   Visitor.Trace(FDocument);
   Visitor.Trace(FInitialStyle);
@@ -1903,6 +2032,7 @@ end;
 procedure TLayoutView.UpdateFromStyle;
 begin
   inherited;
+  { the page fills the window, and has white paper behind it }
   FIsInline := False;
   FHasBoxDecorationBackground := True;
 end;
@@ -1920,6 +2050,7 @@ end;
 function TLayoutView.AnonymousStyle(AParent: TComputedStyle; ADisplay: TDisplay): TComputedStyle;
 begin
   Result := TComputedStyle.CreateInheriting(AParent, FInitialStyle);
+  { unicode-bidi is not inherited, but a box in between has to keep it }
   if Result.UnicodeBidi <> AParent.UnicodeBidi then Result.SetUnicodeBidi(AParent.UnicodeBidi);
   Result.SetDisplay(ADisplay);
 end;

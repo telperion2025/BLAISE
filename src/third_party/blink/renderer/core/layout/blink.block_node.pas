@@ -31,6 +31,7 @@ type
     function IsReplaced: Boolean; inline;
     function IsAnonymousBlockFlow: Boolean; inline;
     function CreatesNewFormattingContext: Boolean; inline;
+    { null at the end, and always after lines }
     function NextSibling: TLayoutInputNode;
   end;
 
@@ -49,6 +50,7 @@ type
     function Layout: TLayoutResult; virtual; abstract;
     function ComputeMinMaxSizes(const FloatInput: TMinMaxSizesFloatInput): TMinMaxSizesResult; virtual; abstract;
   end;
+  { so that the right one can be made for each kind of box }
   TLayoutAlgorithmClass = class of TLayoutAlgorithm;
 
 { the whole page, in a window of the size that View knows }
@@ -64,6 +66,7 @@ function LayoutAtomicInline(Box: TLayoutBox; ParentSpace: TConstraintSpace; Pare
   TLayoutResult;
 function ComputeMinMaxSizes(Box: TLayoutBox; ContainerMode: TWritingMode; SizeType: TSizeType; Space: TConstraintSpace;
   const FloatInput: TMinMaxSizesFloatInput): TMinMaxSizesResult; overload;
+{ without floats beside it }
 function ComputeMinMaxSizes(Box: TLayoutBox; ContainerMode: TWritingMode; SizeType: TSizeType;
   Space: TConstraintSpace): TMinMaxSizesResult; overload;
 
@@ -78,6 +81,7 @@ function IsQuirkyAndFillsViewport(Box: TLayoutBox): Boolean;
 { some margins in it do not count }
 function IsQuirkyContainer(Box: TLayoutBox): Boolean;
 function UseParentPercentageBlockSizeForChildren(Box: TLayoutBox): Boolean;
+{ those that have a look and a size of their own }
 function IsFormControl(Element: TElement): Boolean;
 function IsRenderedLegend(LayoutObject: TLayoutObject): Boolean;
 function IsTextControlPlaceholder(LayoutObject: TLayoutObject): Boolean;
@@ -91,6 +95,7 @@ function IntrinsicContentSizeByContainment(Box: TLayoutBox; Inline_: Boolean): T
 function ReplacedNaturalSize(Box: TLayoutBox): TLogicalSize;
 { empty if it has none }
 function ReplacedAspectRatio(Box: TLayoutBox): TLogicalSize;
+{ half of the shared borders if border-collapse is collapse }
 function TableBorder(Table: TLayoutBox): TBoxStrut;
 function ComputeTableInlineSize(Table: TLayoutBox; Space: TConstraintSpace; const BorderPadding: TBoxStrut):
   TLayoutUnit;
@@ -106,9 +111,11 @@ uses
   blink.form_state, blink.svg_layout;
 
 const
+  { how many results are kept for each box, for different rooms }
   kMaxResults = 6;
 
 type
+  { widths of the content, for one height of the box }
   TMinMaxEntry = record
     BlockSize: TLayoutUnit;
     CellBorders: TBoxStrut;
@@ -128,10 +135,12 @@ procedure TBoxLayoutData.Trace(Visitor: TVisitor);
 var
   I: SizeInt;
 begin
+  { the results hold the fragments, which are needed for painting }
   for I := 0 to High(Results) do
     Visitor.Trace(Results[I]);
 end;
 
+{ made when it is needed first }
 function DataOf(Box: TLayoutBox): TBoxLayoutData;
 begin
   if Box.LayoutData = nil then
@@ -200,6 +209,7 @@ end;
 
 function FirstChildNode(Box: TLayoutBox): TLayoutInputNode;
 begin
+  { text and inlines make one node together. Where only blocks are in the inlines there are no lines }
   if (Box.FirstChild <> nil) and Box.ChildrenInline and Box.IsLayoutBlockFlow and
     not IsInlineNodeBlockLevel(TLayoutBlockFlow(Box)) then
     Result := TLayoutInputNode.Create(Box, True)
@@ -250,6 +260,7 @@ begin
   Result := Builder.ChildAvailableSize;
 end;
 
+{ the order matters: an image that is a flex item is still an image }
 function AlgorithmFor(Box: TLayoutBox): TLayoutAlgorithmClass;
 begin
   if Box.IsReplaced then
@@ -277,6 +288,7 @@ var
   Space: TConstraintSpace;
   Size: TLogicalSize;
 begin
+  { the window is the room, and the page fills it }
   Space := TConstraintSpace.Create(View.Style.GetWritingMode, View.Style.GetWritingDirection, True);
   Size := ToLogicalSize(InitialContainingBlockSize(View), View.Style.GetWritingMode);
   Space.SetAvailableSize(Size);
@@ -284,6 +296,7 @@ begin
   Space.SetIsFixedInlineSize(True);
   Space.SetIsFixedBlockSize(True);
   Result := LayoutBlockNode(View, Space);
+  { pictures need the sizes of all boxes, so they are done at the end }
   LayoutAllSVG(Result.Box);
 end;
 
@@ -292,16 +305,21 @@ var
   Data: TBoxLayoutData;
   I: SizeInt;
 begin
+  { the same question gets the same answer. Without this, nested flex boxes would take forever }
   Data := DataOf(Box);
   for I := 0 to High(Data.Results) do
     if Data.Results[I].Space.IsSame(Space) then
       Exit(Data.Results[I]);
+  { the size comes first, then the algorithm for its kind }
   Result := AlgorithmFor(Box).Create(Box, Space, CalculateInitialFragmentGeometry(Space, Box)).Layout;
+  { it is to be tried again, so there is nothing to keep }
   if Result.Status <> TLayoutStatus.kSuccess then
     Exit;
+  { for the browser's tools and for painting. Those of cells do not count }
   if Box.Style.MayHaveMargin and not Space.IsTableCell then
     Result.Box.Margins := ComputePhysicalMargins(Box.Style,
       Space.MarginPaddingPercentageSize.ClampIndefiniteToZero.ToPhysical(Space.Mode.WritingMode));
+  { the newest one is at the front, and the oldest one goes }
   Insert(Result, Data.Results, 0);
   if Length(Data.Results) > kMaxResults then
     SetLength(Data.Results, kMaxResults);
@@ -319,6 +337,7 @@ function LaidOutContentSizeOf(Box: TLayoutBox): TPhysicalSize;
 var
   Fragment: TPhysicalBoxFragment;
 begin
+  { without borders and paddings }
   Result := LaidOutSizeOf(Box);
   if DataOf(Box).Results = nil then
     Exit;
@@ -332,6 +351,7 @@ function LayoutAtomicInline(Box: TLayoutBox; ParentSpace: TConstraintSpace; Pare
 var
   Space: TConstraintSpace;
 begin
+  { it is a formatting context of its own, seen from the line }
   Space := TConstraintSpace.Create(ParentSpace.Mode.WritingMode, Box.Style.GetWritingDirection, True);
   SetOrthogonalFallbackInlineSizeIfNeeded(ParentStyle, Box, Space);
   Space.IsPaintedAtomically := True;
@@ -339,6 +359,7 @@ begin
   Space.IsHiddenForPaint := ParentSpace.IsHiddenForPaint;
   Space.BaselineAlgorithmType := BaselineAlgorithm;
   Space.SetAvailableSize(ParentSpace.AvailableSize);
+  { an image in a cell may have another height to take percentages of }
   if Box.IsReplaced then
     Space.SetPercentageSize(ParentSpace.ReplacedChildPercentageSize)
   else
@@ -353,11 +374,14 @@ var
   Style: TComputedStyle;
 begin
   Style := Box.Style;
+  { floats from outside change the result, so it would not be right for others }
   if not FloatInput.FloatLeftInlineSize.IsZero or not FloatInput.FloatRightInlineSize.IsZero then
     Exit(False);
+  { percentages are of a width that is not part of the key }
   if Style.MayHavePadding and (Style.PaddingTop.HasPercent or Style.PaddingRight.HasPercent or
     Style.PaddingBottom.HasPercent or Style.PaddingLeft.HasPercent) then
     Exit(False);
+  { in a grid the limits decide how many columns there are }
   if Box.IsGrid then
   begin
     if Style.LogicalMinWidth.HasPercentOrStretch or Style.LogicalMaxWidth.HasPercentOrStretch then
@@ -376,6 +400,7 @@ var
 begin
   if (Box.Element = nil) or Box.IsPseudoElement then
     Exit(False);
+  { a field with a size that does not go by its content }
   if Box.Element.HTMLTag in [kSelectTag, kTextareaTag] then
     Exit(Box.Style.FieldSizing = TCSSValueID.kFixed);
   if Box.Element.HTMLTag <> kInputTag then
@@ -383,6 +408,7 @@ begin
   InputType := ToAsciiLowerString(UnicodeString(Box.Element.GetAttribute(TQualifiedName(kTypeAttr))));
   if InputType = 'range' then
     Exit(True);
+  { boxes to tick, buttons and such have their width from what is in them }
   Result := (InputType <> 'checkbox') and (InputType <> 'radio') and (InputType <> 'button') and
     (InputType <> 'submit') and (InputType <> 'reset') and (InputType <> 'image') and (InputType <> 'color') and
     (Box.Style.FieldSizing = TCSSValueID.kFixed);
@@ -395,12 +421,14 @@ var
   Geometry: TFragmentGeometry;
   BlockSize: TLayoutUnit;
 
+  { does it matter how high the room is? }
   function DependsOnBlockConstraints: Boolean;
   begin
     Result := Style.LogicalHeight.HasPercentOrStretch or Style.LogicalMinHeight.HasPercentOrStretch or
       Style.LogicalMaxHeight.HasPercentOrStretch or (Style.LogicalHeight.HasAuto and Space.IsBlockAutoBehaviorStretch);
   end;
 
+  { the slow part, with a look at what is kept }
   function OfContent: TMinMaxSizesResult;
   var
     Data: TBoxLayoutData;
@@ -411,6 +439,7 @@ var
   begin
     Data := DataOf(Box);
     CanKeep := CanKeepMinMaxSizes(Box, FloatInput);
+    { a kept one is good if the height does not matter, or is the same }
     if CanKeep then
       for I := 0 to High(Data.MinMaxSizes) do
       begin
@@ -421,7 +450,9 @@ var
           ((Entry.BlockSize = BlockSize) and not UseParentPercentageBlockSizeForChildren(Box)) then
           Exit(Entry.Result);
       end;
+    { the algorithm for this kind of box knows }
     Result := AlgorithmFor(Box).Create(Box, Space, Geometry).ComputeMinMaxSizes(FloatInput);
+    { a percentage of nothing: it can be pressed together }
     if not Box.IsTable and Style.LogicalWidth.HasPercent and HasCompressibleWidth(Box) then
     begin
       Size := MinimumValueForLength(Style.LogicalWidth, LayoutUnit(0));
@@ -431,6 +462,7 @@ var
         Size := Size + (Geometry.Border + Geometry.Padding).InlineSum;
       Result.Sizes.MinSize := Size;
     end;
+    { floats beside it would have made it a special case }
     if CanKeep then
     begin
       Entry.BlockSize := BlockSize;
@@ -454,21 +486,26 @@ begin
       Style.LogicalMaxWidth.HasPercentOrStretch));
 
   Geometry := CalculateInitialFragmentGeometry(Space, Box, True);
+  { images know their size }
   if Box.IsReplaced then
     Exit(TMinMaxSizesResult.Create(TMinMaxSizes.Create(Geometry.BorderBoxSize.InlineSize), DependsOnBlockConstraints));
   BlockSize := Geometry.BorderBoxSize.BlockSize;
+  { a height and a ratio give the width }
   if (Style.AspectRatioType <> TAspectRatioType.kAuto) and (SizeType = TSizeType.kContent) and
     (BlockSize <> kIndefiniteSize) then
     Exit(TMinMaxSizesResult.Create(TMinMaxSizes.Create(InlineSizeFromAspectRatio(Geometry.Border + Geometry.Padding,
       Style.LogicalAspectRatio, Style.RatioIsOfBorderBox, BlockSize)), DependsOnBlockConstraints, True));
 
+  { for all others the content counts }
   Result := OfContent;
+  { the limits of the height count for the width too, by the ratio }
   if (Style.AspectRatioType <> TAspectRatioType.kAuto) and (BlockSize = kIndefiniteSize) then
   begin
     Limits := ComputeMinMaxInlineSizesFromAspectRatio(Space, Box, Geometry.Border + Geometry.Padding);
     Result.Sizes.MinSize := Limits.ClampSizeToMinAndMax(Result.Sizes.MinSize);
     Result.Sizes.MaxSize := Limits.ClampSizeToMinAndMax(Result.Sizes.MaxSize);
   end;
+  { if the height does not matter, whoever asked may use this again for another one }
   Result.DependsOnBlockConstraints := (DependsOnBlockConstraints or UseParentPercentageBlockSizeForChildren(Box)) and
     (Result.DependsOnBlockConstraints or (Style.AspectRatioType <> TAspectRatioType.kAuto));
 end;
@@ -503,7 +540,9 @@ var
 begin
   if not Box.IsLayoutBlock then
     Exit(False);
+  { percentages in quirks mode look past boxes without a height }
   IsQuirky := Box.View.Document.InQuirksMode;
+  { a box that is not from the page is looked through in any case }
   if Box.IsAnonymous then
   begin
     if not IsQuirky and (Box.Parent <> nil) and (Box.Parent.Element <> nil) and
@@ -542,10 +581,12 @@ var
   Style: TComputedStyle;
   ToInlineStart, ToBlockStart: Boolean;
 begin
+  { things grow to the right and down, unless the box turns that round }
   Style := Box.Style;
   Mode := Style.GetWritingDirection;
   ToInlineStart := False;
   ToBlockStart := False;
+  { a reversed flex box fills up from its end }
   if Box.IsFlexibleBox then
     if Style.IsColumnFlexbox then
     begin
@@ -565,6 +606,7 @@ end;
 
 { --- sizes that do not come from the content --- }
 
+{ contain: size makes a box as large as if it were empty, or as contain-intrinsic-size says }
 function IntrinsicContentSizeByContainment(Box: TLayoutBox; Inline_: Boolean): TLayoutUnit;
 begin
   if (Inline_ and Box.ShouldApplyInlineSizeContainment) or (not Inline_ and Box.ShouldApplyBlockSizeContainment) then
@@ -579,6 +621,7 @@ var
   Natural: TPhysicalSize;
   Zoom: Single;
 begin
+  { sizes in the file are in pixels of the page, so zoom counts }
   Replaced := TLayoutReplaced(Box);
   Zoom := Box.Style.EffectiveZoom;
   Natural := TPhysicalSize.Create(kIndefiniteSize, kIndefiniteSize);
@@ -587,6 +630,7 @@ begin
   if Replaced.HasNaturalHeight then
     Natural.Height := LayoutUnit(Replaced.NaturalHeight * Zoom);
   Result := ToLogicalSize(Natural, Box.Style.GetWritingMode);
+  { with contain it is not looked at }
   if Box.ShouldApplyInlineSizeContainment then
     Result.InlineSize := IntrinsicContentSizeByContainment(Box, True).ClampIndefiniteToZero;
   if Box.ShouldApplyBlockSizeContainment then
@@ -598,6 +642,7 @@ var
   Natural: TPhysicalSize;
   Ratio: TSizeF;
 begin
+  { aspect-ratio is before that of the image }
   if Box.Style.AspectRatioType = TAspectRatioType.kRatio then
     Exit(Box.Style.LogicalAspectRatio);
   if not Box.ShouldApplyInlineSizeContainment and not Box.ShouldApplyBlockSizeContainment then
@@ -608,6 +653,7 @@ begin
     if not Natural.IsEmpty then
       Exit(ToLogicalSize(Natural, Box.Style.GetWritingMode));
   end;
+  { with auto the ratio of the style is only for an image that has none }
   if Box.Style.AspectRatioType = TAspectRatioType.kAutoAndRatio then
     Result := Box.Style.LogicalAspectRatio
   else

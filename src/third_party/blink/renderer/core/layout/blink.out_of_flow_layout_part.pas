@@ -26,6 +26,7 @@ uses
   blink.grid_layout_utils;
 
 type
+  { what a box is placed against: this box, or an inline in it }
   TContainingBlockInfo = record
     { nil for the box itself }
     Inline_: TLayoutInline;
@@ -47,10 +48,15 @@ type
     FBuilder: TBoxFragmentBuilder;
     FDefault: TContainingBlockInfo;
     FInlines: TArray<TContainingBlockInfo>;
+    { is this the box that it has been looking for? }
     function IsContainingBlockFor(const Candidate: TLogicalOofNode): Boolean;
+    { looks in the lines for the pieces of an inline }
     procedure GatherFromItems(Items: TFragmentItems; const Offset: TPhysicalOffset; var Geometry: TInlineGeometry);
+    { measures an inline, once }
     procedure AddInlineContainingBlock(Container: TLayoutInline);
+    { with a grid it can be a part of it }
     function ContainingBlockOf(const Candidate: TLogicalOofNode): TContainingBlockInfo;
+    { finds size and place, and lays it out }
     function LayoutNode(const Candidate: TLogicalOofNode): TLayoutResult;
     procedure LayoutCandidates(const Candidates: TLogicalOofNodes);
   public
@@ -63,6 +69,7 @@ var
 begin
   inherited Create;
   FBuilder := ABuilder;
+  { the edge that top and left are counted from is within the border }
   Border := FBuilder.Geometry.Border + FBuilder.Geometry.Scrollbar;
   FDefault.Mode := FBuilder.Space.Mode;
   FDefault.IsHiddenForPaint := FBuilder.Space.IsHiddenForPaint;
@@ -72,6 +79,7 @@ end;
 
 function TOutOfFlowLayoutPart.IsContainingBlockFor(const Candidate: TLogicalOofNode): Boolean;
 begin
+  { an inline can be a container only through its block }
   if Candidate.InlineContainer <> nil then
     Result := FBuilder.LayoutObject = Candidate.Box.ContainingBlock
   else if Candidate.Box.Style.Position = TCSSValueID.kFixed then
@@ -91,13 +99,16 @@ begin
   Line := nil;
   FirstLine := nil;
   LastLine := nil;
+  { lines come before what is in them }
   for Item in Items.Items do
   begin
     if Item.ItemType = TFragmentItemType.kLine then
       Line := Item.Line;
+    { only pieces of that inline }
     if (Item.Box = nil) or (Item.LayoutObject <> Geometry.Inline_) then
       Continue;
     Rect := Item.Rect + Offset;
+    { more pieces in the first line }
     if (FirstLine <> nil) and (FirstLine = Line) then
       Geometry.First.Unite(Rect)
     else if not Geometry.IsFound then
@@ -109,6 +120,7 @@ begin
       Geometry.First := Rect;
       Geometry.Last := Rect;
     end;
+    { the last line is the one that came last, unless it is empty }
     if LastLine = Line then
       Geometry.Last.Unite(Rect)
     else if not Line.IsEmpty then
@@ -130,12 +142,14 @@ var
   IsSameDirection: Boolean;
   I: SizeInt;
 begin
+  { it may have been measured for another box }
   for I := 0 to High(FInlines) do
     if FInlines[I].Inline_ = Container then
       Exit;
   Geometry := Default(TInlineGeometry);
   Geometry.Inline_ := Container;
   Converter := TWritingModeConverter.Create(FDefault.Mode, FBuilder.Size);
+  { lines straight in this box }
   if FBuilder.ItemsBuilder <> nil then
     GatherFromItems(FBuilder.ItemsBuilder.ToFragmentItems(Converter.OuterSize), Default(TPhysicalOffset), Geometry)
   else
@@ -146,21 +160,25 @@ begin
         GatherFromItems(TPhysicalBoxFragment(Child.Fragment).Items, Converter.ToPhysical(Child.Offset,
           Child.Fragment.Size), Geometry);
 
+  { the inline has a direction of its own }
   Info.Inline_ := Container;
   Info.Mode := Container.Style.GetWritingDirection;
   Info.IsHiddenForPaint := Geometry.IsHiddenForPaint;
   Border := ComputeBordersForInline(Container.Style);
   IsSameDirection := FDefault.Mode = Info.Mode;
+  { to this box's own start, whichever side that is }
   Start := Converter.ToLogical(Geometry.First.Offset, Geometry.First.Size);
   End_ := Converter.ToLogical(Geometry.Last.Offset, Geometry.Last.Size) + Converter.ToLogical(Geometry.Last.Size);
   { it is at the start of its first and at the end of its last line }
   Start.BlockOffset := Start.BlockOffset + Border.BlockStart;
   End_.BlockOffset := End_.BlockOffset - Border.BlockEnd;
+  { with another direction its start and end borders are at other sides }
   if IsSameDirection then
   begin
     Start.InlineOffset := Start.InlineOffset + Border.InlineStart;
     End_.InlineOffset := End_.InlineOffset - Border.InlineEnd;
   end;
+  { the end may be before the start if the lines are short }
   Info.Rect.Size := TLogicalSize.Create((End_.InlineOffset - Start.InlineOffset).ClampNegativeToZero,
     (End_.BlockOffset - Start.BlockOffset).ClampNegativeToZero);
   Info.Rect.Offset := Start;
@@ -172,10 +190,12 @@ var
   I: SizeInt;
 begin
   Result := FDefault;
+  { an inline was measured before this }
   if Candidate.InlineContainer <> nil then
     for I := 0 to High(FInlines) do
       if FInlines[I].Inline_ = Candidate.InlineContainer then
         Exit(FInlines[I]);
+  { grid-row and grid-column name a part of the grid }
   if IsPlacedWithinGridArea(FBuilder.LayoutObject, Candidate.Box.Style) then
     Result.Rect := OutOfFlowContainingRect(FBuilder.Box, FBuilder.AlgorithmData as TGridLayoutData,
       Candidate.Box.Style, FDefault.Rect);
@@ -200,6 +220,7 @@ var
   ReplacedSizeOrNil: PLogicalSize;
   Dimensions: TOofDimensions;
 
+  { how large the box is if its size is auto }
   function BehaviorOf(Position: TItemPosition; HasAutoInset: Boolean): TAutoSizeBehavior;
   begin
     if HasAutoInset then
@@ -213,6 +234,7 @@ var
   end;
 
 begin
+  { what it is placed against, and from where it is seen }
   Info := ContainingBlockOf(Candidate);
   Box := Candidate.Box;
   Style := Box.Style;
@@ -220,24 +242,29 @@ begin
   Container := FBuilder.Space.Mode;
   ContentSize := Info.Rect.Size.ToPhysical(Container.WritingMode);
 
+  { seen with the mode of the box itself }
   Space := TConstraintSpace.Create(Container.WritingMode, Own, True);
   Space.SetAvailableSize(Info.Rect.Size);
   Space.SetPercentageSize(Info.Rect.Size);
   Space.IsHiddenForPaint := Info.IsHiddenForPaint;
 
+  { what the style says: alignment, edges, and where it would be otherwise }
   Alignment := ComputeAlignment(Style, Info.Mode, Own);
   Insets := ComputeOutOfFlowInsets(Style, Space.AvailableSize);
   StaticPosition := Candidate.StaticPosition;
   StaticPosition.Offset := StaticPosition.Offset - Info.Rect.Offset;
+  { turned from the mode of the container to that of the box }
   StaticPosition := TLogicalStaticPosition.FromPhysical(
     StaticPosition.ToPhysical(TWritingModeConverter.Create(Container, ContentSize)),
     TWritingModeConverter.Create(Own, ContentSize));
+  { the room that remains between the edges }
   Imcb := ComputeInsetModifiedContainingBlock(Box, Space.AvailableSize, Alignment, Insets, StaticPosition, Info.Mode,
     Own);
   BorderPadding := ComputeBorders(Space, Box) + ComputePadding(Space, Style);
   InlineBehavior := BehaviorOf(Alignment.Inline_.Position, Imcb.Inline_.HasAutoInset);
   BlockBehavior := BehaviorOf(Alignment.Block.Position, Imcb.Block.HasAutoInset);
 
+  { images have their size without a layout }
   ReplacedSizeOrNil := nil;
   if Box.IsReplaced then
   begin
@@ -249,12 +276,14 @@ begin
     ReplacedSize := ComputeReplacedSize(Box, ChildSpace, BorderPadding);
     ReplacedSizeOrNil := @ReplacedSize;
   end;
+  { first the width, as the height may depend on it }
   Dimensions := Default(TOofDimensions);
   ComputeOofInlineDimensions(Box, Space, Imcb, BorderPadding, ReplacedSizeOrNil, Default(TBoxStrut), InlineBehavior,
     BlockBehavior, Info.Mode, Dimensions);
   Result := ComputeOofBlockDimensions(Box, Space, Imcb, BorderPadding, ReplacedSizeOrNil, Default(TBoxStrut),
     BlockBehavior, Info.Mode, Dimensions);
 
+  { the height was known without a layout, so that is still to be done }
   if Result = nil then
   begin
     ChildSpace := TConstraintSpace.Create(Own.WritingMode, Own, True);
@@ -273,6 +302,7 @@ begin
     ChildSpace.IsHiddenForPaint := Info.IsHiddenForPaint;
     Result := LayoutBlockNode(Box, ChildSpace);
   end;
+  { back to the mode of the container, whose builder takes it }
   Inset := ToLogicalStrut(Dimensions.Inset.ToPhysical(Own), Container);
   Result.OofOffset := Info.Rect.Offset + TLogicalOffset.Create(Inset.InlineStart, Inset.BlockStart);
   Result.OofInsets := Inset;
@@ -285,6 +315,7 @@ var
   LayoutResult: TLayoutResult;
 begin
   for I := 0 to High(Candidates) do
+    { not for this box: goes on outwards }
     if not IsContainingBlockFor(Candidates[I]) then
       Insert(Candidates[I], FBuilder.OofDescendants, Length(FBuilder.OofDescendants))
     else
@@ -302,6 +333,7 @@ end;
 
 procedure LayoutOutOfFlowParts(Builder: TBoxFragmentBuilder);
 begin
+  { most boxes have none }
   if Builder.HasOofCandidates then
     TOutOfFlowLayoutPart.Create(Builder).LayoutCandidates(Builder.TakeOofCandidates);
 end;
