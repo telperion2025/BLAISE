@@ -32,13 +32,16 @@ implementation
 uses Math;
 
 const
+  { the bits of infinity. With all of them set a number is infinite, or not a number }
   kInfinityBits = $7F800000;
 
+{ the 32 bits a single number is made of }
 function BitsOf(X: Single): LongWord; inline;
 begin
   Result := PLongWord(@X)^;
 end;
 
+{ and the number that is made of these bits }
 function SingleOf(Bits: LongWord): Single; inline;
 begin
   Result := PSingle(@Bits)^;
@@ -47,13 +50,16 @@ end;
 { --- sine and cosine }
 
 const
+  { 2 / Pi times 2 ** 24, so that the quarter turns stand in the upper bits of a whole number }
   kTwoOverPi: Double = 10680707.430881744;
   kHalfPi: Double = 1.5707963267948966;
   { 2 Pi / 2 ** 64 }
   kPi63: Double = 3.4061215800865545e-19;
 
+  { the series for the cosine: what each even power is multiplied by }
   kCosine: array[0..4] of Double = (1, -0.49999999725108224, 0.041666623324344516,
     -0.0013886763794376041, 2.4390450703564542e-05);
+  { and that for the sine, without the first term, which is 1 }
   kSine: array[1..3] of Double = (-0.16666654943701084, 0.0083321781461388536, -0.00019517298981385725);
 
   { 4 / Pi, each eight bits further }
@@ -71,6 +77,7 @@ begin
   Result := X + X3 * kSine[1] + X3 * X2 * S1;
 end;
 
+{ the cosine of an angle of which only the square X2 is needed }
 function CosinePart(X2: Double): Double; inline;
 var X4, C1, C2: Double;
 begin
@@ -84,17 +91,20 @@ end;
 function ReduceAngle(X: Single; out Quadrant: LongInt): Double;
 var Bits, Part: LongWord; First: LongInt; Low, Middle, N: QWord;
 begin
+  { a small angle: one multiplication tells the number of quarter turns }
   if Abs(X) < 120 then
   begin
     Result := X;
     Quadrant := SarLongint(LongInt(Trunc(Result * kTwoOverPi)) + $800000, 24);
     Exit(Result - Quadrant * kHalfPi);
   end;
+  { a large one: it is multiplied by a piece of 4 / Pi long enough for its size, in whole numbers }
   Bits := BitsOf(X);
   First := (Bits shr 26) and 15;
   Part := LongWord(((Bits and $FFFFFF) or $800000) shl ((Bits shr 23) and 7));
   Middle := (QWord(Part) * kInversePi[First + 8]) shr 32;
   Low := (Middle or (QWord(LongWord(Part * kInversePi[First])) shl 32)) + QWord(Part) * kInversePi[First + 4];
+  { the upper two bits, rounded, are the quarter turns, and what is left is the angle }
   N := (Low + (QWord(1) shl 61)) shr 62;
   Low := Low - N shl 62;
   Result := Int64(Low) * kPi63;
@@ -112,13 +122,16 @@ var Rest, Value: Double; Quadrant: LongInt;
 begin
   Rest := ReduceAngle(X, Quadrant);
   Quadrant := Quadrant + Turns;
+  { an odd number of quarter turns makes a cosine of a sine }
   if Odd(Quadrant) then Value := CosinePart(Rest * Rest) else Value := SinePart(Rest, Rest * Rest);
+  { and the second half of the turn has the other sign }
   if Quadrant and 2 <> 0 then Value := -Value;
   Result := Value;
 end;
 
 function SinF(X: Single): Single;
 begin
+  { neither infinity nor NaN has a sine }
   if BitsOf(X) and kInfinityBits = kInfinityBits then Exit(NaN);
   { 2 ** -12 }
   if Abs(X) < 0.000244140625 then Exit(X);
@@ -128,7 +141,9 @@ end;
 function CosF(X: Single): Single;
 begin
   if BitsOf(X) and kInfinityBits = kInfinityBits then Exit(NaN);
+  { and its cosine is 1 }
   if Abs(X) < 0.000244140625 then Exit(1);
+  { the cosine is the sine one quarter turn further on }
   Result := SineOf(X, 1);
 end;
 
@@ -138,16 +153,21 @@ const
   { of 0.5, 1, 1.5 and infinity, and how much is missing }
   kAtanHigh: array[0..3] of Single = (4.6364760399e-01, 7.8539812565e-01, 9.8279368877e-01, 1.5707962513e+00);
   kAtanLow: array[0..3] of Single = (5.0121582440e-09, 3.7748947079e-08, 3.4473217170e-08, 7.5497894159e-08);
+  { the series for the tangent }
   kTangent: array[0..12] of Single = (3.3333334327e-01, 1.3333334029e-01, 5.3968254477e-02,
     2.1869488060e-02, 8.8632395491e-03, 3.5920790397e-03, 1.4562094584e-03, 5.8804126456e-04,
     2.4646313977e-04, 7.8179444245e-05, 7.1407252108e-05, -1.8558637748e-05, 2.5907305826e-05);
+  { the series for the arc cosine: a fraction, this one is above the line }
   kArcCosine: array[0..5] of Single = (1.6666667163e-01, -3.2556581497e-01, 2.0121252537e-01,
     -4.0055535734e-02, 7.9153501429e-04, 3.4793309169e-05);
+  { and this one below it }
   kArcCosineBelow: array[1..4] of Single = (-2.4033949375e+00, 2.0209457874e+00, -6.8828397989e-01,
     7.7038154006e-02);
+  { the series for the arc tangent }
   kAtan: array[0..10] of Single = (3.3333334327e-01, -2.0000000298e-01, 1.4285714924e-01,
     -1.1111110449e-01, 9.0908870101e-02, -7.6918758452e-02, 6.6610731184e-02, -5.8335702866e-02,
     4.9768779427e-02, -3.6531571299e-02, 1.6285819933e-02);
+  { half of Pi and all of it, and what the nearest single number of Pi leaves out }
   kHalfPiHigh: Single = 1.5707963705;
   kPiHigh: Single = 3.1415927410;
   kPiLow: Single = -8.7422776573e-08;
@@ -167,6 +187,7 @@ begin
     if IsInverse then Exit(Single(-1) / X) else Exit(X);
   if IsInverse then Which := -1 else Which := 1;
   IsNegative := X < 0;
+  { near a quarter of Pi the series is not exact enough: so the angle is taken from Pi / 4 }
   IsLarge := BitsOf(X) and $7FFFFFFF >= $3F2CA140;
   if IsLarge then
   begin
@@ -177,6 +198,7 @@ begin
     end;
     X := Single(kAtanHigh[1] - X) + Single(kAtanLow[1] - Rest);
     Rest := 0;
+    { what is left is so small that the tangent follows at once }
     if Abs(X) < 0.0001220703125 then
     begin
       Result := Which * Single(Single(1) - Single(2 * Which) * X);
@@ -186,6 +208,7 @@ begin
   end;
   Z := X * X;
   W := Z * Z;
+  { the series, its odd and its even terms each on their own }
   R := kTangent[11];
   V := kTangent[12];
   for I := 4 downto 0 do R := kTangent[2 * I + 1] + W * R;
@@ -195,6 +218,7 @@ begin
   R := Rest + Z * Single(S * Single(R + V) + Rest);
   R := R + kTangent[0] * S;
   W := X + R;
+  { back from Pi / 4 - X to X }
   if IsLarge then
   begin
     V := Which;
@@ -202,7 +226,9 @@ begin
     if IsNegative then Result := -Result;
     Exit;
   end;
+  { the tangent itself is done }
   if not IsInverse then Exit(W);
+  { -1 / it: a rough result that is exact in its bits, and then what it misses }
   Z := Rough(W);
   V := R - Single(Z - X);
   A := Single(-1) / W;
@@ -215,8 +241,10 @@ function TanF(X: Single): Single;
 var Rest: Double; High: Single; Quadrant: LongInt;
 begin
   if BitsOf(X) and kInfinityBits = kInfinityBits then Exit(NaN);
+  { up to a quarter of Pi nothing is to be taken away }
   if BitsOf(X) and $7FFFFFFF <= $3F490FDA then Exit(TangentPart(X, 0, False));
   Rest := ReduceAngle(X, Quadrant);
+  { the angle as two single numbers, of which the second is the small rest }
   High := Rest;
   Result := TangentPart(High, Rest - High, Odd(Quadrant));
 end;
@@ -236,21 +264,26 @@ var Z, S, Upper: Single;
   end;
 
 begin
+  { no angle has a cosine above 1 }
   if IsNan(X) or (Abs(X) > 1) then Exit(NaN);
+  { the two ends }
   if X = 1 then Exit(0);
   if X = -1 then Exit(Single(2) * kAtanHigh[3] + Single(2) * kAtanLow[3]);
+  { the middle: from a quarter turn, less the arc sine }
   if Abs(X) < 0.5 then
   begin
     if BitsOf(X) and $7FFFFFFF <= $32800000 then Exit(kAtanHigh[3] + kAtanLow[3]);
     Z := X * X;
     Exit(kAtanHigh[3] - Single(X - Single(kAtanLow[3] - X * Series)));
   end;
+  { near -1: from half a turn, over the root of half the distance }
   if X < 0 then
   begin
     Z := Single(Single(1) + X) * Single(0.5);
     S := Sqrt(Z);
     Exit(Single(2) * kAtanHigh[3] - Single(2) * Single(S + Single(Series * S - kAtanLow[3])));
   end;
+  { near 1: the same root, in two parts so that no bits are lost }
   Z := Single(Single(1) - X) * Single(0.5);
   S := Sqrt(Z);
   Upper := Rough(S);
@@ -269,6 +302,7 @@ begin
     if X < 0 then Size := -Size;
     Exit(Size);
   end;
+  { the number is brought near 0 by the nearest of four known angles }
   Size := Abs(X);
   if Size < 0.4375 then
   begin
@@ -297,6 +331,7 @@ begin
     Part := 3;
     Size := Single(-1) / Size;
   end;
+  { the series, its even and its odd terms each on their own }
   Z := Size * Size;
   W := Z * Z;
   S1 := kAtan[10];
@@ -305,7 +340,9 @@ begin
   for I := 3 downto 0 do S2 := kAtan[2 * I + 1] + W * S2;
   S1 := Z * S1;
   S2 := W * S2;
+  { no known angle was used }
   if Part < 0 then Exit(Size - Size * Single(S1 + S2));
+  { the known angle and the rest }
   Result := kAtanHigh[Part] - Single(Single(Size * Single(S1 + S2) - kAtanLow[Part]) - Size);
   if X < 0 then Result := -Result;
 end;
@@ -313,18 +350,23 @@ end;
 function Atan2F(Y, X: Single): Single;
 var SizeX, SizeY: LongWord; Steps: LongInt; IsLeft, IsBelow: Boolean;
 begin
+  { the sizes without their signs, as bits: they can be compared like numbers }
   SizeX := BitsOf(X) and $7FFFFFFF;
   SizeY := BitsOf(Y) and $7FFFFFFF;
+  { one of them is not a number }
   if (SizeX > kInfinityBits) or (SizeY > kInfinityBits) then Exit(X + Y);
   if X = 1 then Exit(AtanF(Y));
   IsLeft := BitsOf(X) shr 31 <> 0;
   IsBelow := BitsOf(Y) shr 31 <> 0;
+  { on the level axis: 0 or half a turn }
   if SizeY = 0 then
   begin
     if not IsLeft then Exit(Y);
     Result := kPiHigh;
   end
+  { on the upright one: a quarter turn }
   else if SizeX = 0 then Result := kHalfPiHigh
+  { one or both without an end }
   else if SizeX = kInfinityBits then
   begin
     Result := 0;
@@ -335,12 +377,16 @@ begin
   else if SizeY = kInfinityBits then Result := kHalfPiHigh
   else
   begin
+    { how much larger one is than the other, in powers of two }
     Steps := SarLongint(LongInt(SizeY) - LongInt(SizeX), 23);
+    { so steep that it is upright, or so flat that it is level }
     if Steps > 60 then Result := kHalfPiHigh + Single(0.5) * kPiLow
     else if IsLeft and (Steps < -60) then Result := 0
     else Result := AtanF(Abs(Single(Y / X)));
+    { left of the origin: from half a turn back }
     if IsLeft then Result := kPiHigh - Single(Result - kPiLow);
   end;
+  { below it: the angle is negative }
   if IsBelow then Result := -Result;
 end;
 
@@ -376,6 +422,7 @@ const
     -0.17453945183745634, -0.1380057072319758, -0.10275976698545139, -0.068713924470205245,
     -0.035789138739822798, 0, 0.052045177429294959, 0.11081431298787942,
     0.16524952236951429, 0.21687389031699977, 0.26596350281213971, 0.31275566640735569);
+  { the series for the natural logarithm, for the logarithm to 2 that PowF needs, and for Log2F }
   kNaturalSeries: array[0..2] of Double = (-0.25089342214237154, 0.33345676574406602, -0.49999974858021029);
   kLn2: Double = 0.69314718055994529;
   kLogSeries: array[0..4] of Double = (0.28845758110921399, -0.36092606229713164, 0.48089848147257702,
@@ -392,17 +439,22 @@ const
     $3FEEACE5422AA0DB, $3FEEB737B0CDC5E5, $3FEEC49182A3F090, $3FEED503B23E255D,
     $3FEEE89F995AD3AD, $3FEEFF76F2FB5E47, $3FEF199BDD85529C, $3FEF3720DCEF9069,
     $3FEF5818DCFBA487, $3FEF7C97337B9B5F, $3FEFA4AFA2A490DA, $3FEFD0765B6E4540);
+  { the series for 2 ** X, for the small rest that the table leaves }
   kPowerSeries: array[0..2] of Double = (0.055503615593415351, 0.2402284522445722, 0.69314718069162029);
+  { added to a number it leaves only the bits for whole steps of 1 / 32 }
   kPowerShift: Double = 211106232532992;
 
 { of the bits of a number, whose exponent may be below 0 }
 function Log2Of(Bits: LongWord): Double;
 var Rest, Top: LongWord; I: LongInt; R, R2, Y: Double;
 begin
+  { split into a power of two and a number between 0.7 and 1.4 }
   Rest := Bits - $3F330000;
   I := (Rest shr 19) and 15;
   Top := Rest and $FF800000;
+  { divided by the nearest number of the table, less 1: a rest near 0 }
   R := Double(SingleOf(Bits - Top)) * kLogTable[I].Inverse - 1;
+  { the logarithm that the table has, and the power of two }
   Y := kLogTable[I].Log + SarLongint(LongInt(Top), 23);
   R2 := R * R;
   Result := (kLogSeries[0] * R + kLogSeries[1]) * (R2 * R2) +
@@ -412,18 +464,22 @@ end;
 function LogF(X: Single): Single;
 var Bits, Rest, Top: LongWord; I: LongInt; R, R2, Y: Double;
 begin
+  { the numbers for which there is no need to calculate, or no result }
   if X = 1 then Exit(0);
   if X = 0 then Exit(NegInfinity);
   if IsNan(X) or (X < 0) then Exit(NaN);
   if IsInfinite(X) then Exit(X);
   Bits := BitsOf(X);
+  { a very small number has fewer bits: it is made larger, and the power corrected }
   if Bits < $800000 then Bits := BitsOf(X * Single(8388608)) - 23 shl 23;
   Rest := Bits - $3F330000;
   I := (Rest shr 19) and 15;
   Top := Rest and $FF800000;
+  { a rest near 0, as in Log2Of }
   R := Double(SingleOf(Bits - Top)) * kLogTable[I].Inverse - 1;
   Y := kNaturalLog[I] + SarLongint(LongInt(Top), 23) * kLn2;
   R2 := R * R;
+  { the series }
   R2 := (kNaturalSeries[0] * R2 + (kNaturalSeries[1] * R + kNaturalSeries[2])) * R2 + (Y + R);
   Result := R2;
 end;
@@ -431,10 +487,12 @@ end;
 function Log2F(X: Single): Single;
 var Bits, Rest, Top: LongWord; I: LongInt; R, R2, Y: Double;
 begin
+  { the same exceptions as for LogF }
   if X = 0 then Exit(NegInfinity);
   if IsNan(X) or (X < 0) then Exit(NaN);
   if IsInfinite(X) then Exit(X);
   Bits := BitsOf(X);
+  { very small numbers are made larger }
   if Bits < $800000 then Bits := BitsOf(X * Single(8388608)) - 23 shl 23;
   Rest := Bits - $3F330000;
   I := (Rest shr 19) and 15;
@@ -446,22 +504,28 @@ begin
   Result := R2;
 end;
 
+{ 2 to the power of X }
 function PowerOfTwo(X: Double): Double;
 var Shifted, R, S: Double; K, Bits: QWord;
 begin
+  { the nearest step of 1 / 32, and what is left }
   Shifted := X + kPowerShift;
   K := PQWord(@Shifted)^;
   R := X - (Shifted - kPowerShift);
+  { the step from the table, with the whole power added to its exponent }
   Bits := kPowerTable[K and 31] + K shl 47;
   S := PDouble(@Bits)^;
+  { the series for the rest, times the step }
   Result := ((kPowerSeries[0] * R + kPowerSeries[1]) * (R * R) + (kPowerSeries[2] * R + 1)) * S;
 end;
 
 function PowF(Base, Exponent: Single): Single;
 var Bits: LongWord; IsWhole, IsOdd: Boolean; X, Value: Double;
 begin
+  { these are 1, even if the other is not a number }
   if (Exponent = 0) or (Base = 1) then Exit(1);
   if IsNan(Base) or IsNan(Exponent) then Exit(NaN);
+  { to the power of infinity: larger or smaller than 1 is all that matters }
   if IsInfinite(Exponent) then
   begin
     if Abs(Base) = 1 then Exit(1);
@@ -470,17 +534,22 @@ begin
   { from 2 ** 24 on all are even }
   IsWhole := (Abs(Exponent) >= 16777216) or (Frac(Exponent) = 0);
   IsOdd := IsWhole and (Abs(Exponent) < 16777216) and Odd(Trunc(Exponent));
+  { 0 and infinity change places if the exponent is negative }
   if (Base = 0) or IsInfinite(Base) then
   begin
     if (Base = 0) = (Exponent > 0) then Result := 0 else Result := Infinity;
+    { -0 and -infinity keep their sign if the exponent is odd }
     if IsOdd and (BitsOf(Base) shr 31 <> 0) then Result := -Result;
     Exit;
   end;
+  { there is no root of a negative number }
   if (Base < 0) and not IsWhole then Exit(NaN);
   Bits := BitsOf(Base) and $7FFFFFFF;
   { one that is so small that it has fewer bits }
   if Bits < $800000 then Bits := (BitsOf(Base * Single(8388608)) and $7FFFFFFF) - 23 shl 23;
+  { the logarithm times the exponent, and then back }
   X := Exponent * Log2Of(Bits);
+  { more than a single number can hold, or less }
   if X > 128 then Result := Infinity
   else if X <= -150 then Result := 0
   else
@@ -499,8 +568,10 @@ const
 var Size, U, Cube: Single; Bits: LongWord; Exponent: LongInt;
 begin
   Bits := BitsOf(X) and $7FFFFFFF;
+  { 0, infinity and NaN are their own roots }
   if (Bits = 0) or (Bits >= kInfinityBits) then Exit(X);
   Exponent := 0;
+  { a very small number is made larger first }
   if Bits < $800000 then
   begin
     Bits := BitsOf(Abs(X) * Single(8388608));
@@ -509,9 +580,12 @@ begin
   { from 0.5 to 1 }
   Exponent := Exponent + LongInt(Bits shr 23) - 126;
   Size := SingleOf(Bits and $7FFFFF or $3F000000);
+  { a first guess by a parabola }
   U := 0.492659620528969547 + (0.697570460207922770 - 0.191502161678719066 * Size) * Size;
   Cube := U * U * U;
+  { one step of Halley's method, and what is left of the exponent divided by 3 }
   Size := U * (Cube + 2 * Double(Size)) / (2 * Double(Cube) + Size) * kFactors[Exponent mod 3];
+  { the rest of the exponent }
   Size := Size * SingleOf(LongWord(Exponent div 3 + 127) shl 23);
   if X < 0 then Result := -Size else Result := Size;
 end;

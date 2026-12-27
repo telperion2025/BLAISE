@@ -33,6 +33,7 @@ type
 
   TSkrifaFont = class
   private type
+    { which characters the table that was chosen has }
     TMappingKind = (kNoMapping, kUnicodeBmp, kUnicodeFull, kSymbol);
   private
     FBytes: TBytes;
@@ -116,6 +117,7 @@ const
   { of a table }
   kRecordSize = 16;
 
+{ all bytes of the file }
 function WholeOf(const Bytes: TBytes): TFontData;
 begin
   if Bytes = nil then Result := TFontData.Create(nil, 0) else Result := TFontData.Create(@Bytes[0], Length(Bytes));
@@ -125,6 +127,7 @@ function FontCount(const Bytes: TBytes): LongInt;
 var Data: TFontData;
 begin
   Data := WholeOf(Bytes);
+  { a collection says how many there are }
   if Data.U32(0) = kCollectionTag then Result := Data.I32(8) else Result := 1;
 end;
 
@@ -137,6 +140,7 @@ end;
 
 destructor TSkrifaFont.Destroy;
 begin
+  { it has made them, so it takes them away }
   Outlines.Free;
   FGlyphVariations.Free;
   FAxes.Free;
@@ -153,6 +157,7 @@ begin
   FBytes := Bytes;
   FFile := WholeOf(FBytes);
   Start := 0;
+  { of a collection: where the font of this number begins }
   if FFile.U32(0) = kCollectionTag then
   begin
     if (Index < 0) or (LongWord(Index) >= FFile.U32(8)) then Exit;
@@ -162,9 +167,11 @@ begin
   Version := FFile.U32(Start);
   { 1.0, OTTO, true }
   if (Version <> $00010000) and (Version <> $4F54544F) and (Version <> $74727565) then Exit;
+  { the table of tables }
   FTableCount := FFile.U16(Start + 4);
   FDirectory := FFile.Slice(Start + 12, FTableCount * kRecordSize);
   if FDirectory.IsEmpty then FTableCount := 0;
+  { the tables that are often needed are looked up once }
   FHead := Table('head');
   FHhea := Table('hhea');
   FHmtx := Table('hmtx');
@@ -176,13 +183,17 @@ begin
   FUnitsPerEm := FHead.U16(18);
   FGlyphCount := Table('maxp').U16(4);
   FLongMetricCount := FHhea.U16(34);
+  { there cannot be more widths than the table has bytes for }
   if FLongMetricCount * 4 > FHmtx.Size then FLongMetricCount := FHmtx.Size div 4;
   ChooseMappings;
+  { a font without axes is ready }
   if Table('fvar').IsEmpty then Exit;
   FAxes.Free;
+  { the axes, and where the font is on them }
   FAxes := TVariationAxes.Create(Table('fvar'), Table('avar'));
   FSettings := FAxes.Complete(Settings);
   FCoords := FAxes.Location(Settings);
+  { all axes are at their middle: nothing changes }
   if FCoords = nil then Exit;
   FHvar := Table('HVAR');
   FMvar := Table('MVAR');
@@ -194,6 +205,7 @@ begin
   Result := FTableCount > 0;
 end;
 
+{ the entry with this name says where the table is }
 function TSkrifaFont.Table(Tag: LongWord): TFontData;
 var I: LongInt;
 begin
@@ -222,23 +234,28 @@ var
   Kind: TMappingKind;
 begin
   Data := Table('cmap');
+  { the last ones go first, so that of two of the same kind the later is used }
   for I := Data.U16(2) - 1 downto 0 do
   begin
     Platform_ := Data.U16(4 + I * 8);
     Encoding := Data.U16(6 + I * 8);
     Subtable := Data.At32(8 + I * 8);
     Format := Subtable.U16(0);
+    { the table for characters with a variation selector }
     if (Platform_ = kUnicode) and (Encoding = 5) then
     begin
       if (Format = 14) and FVariants.IsEmpty then FVariants := Subtable;
       Continue;
     end;
+    { for symbols, for all of Unicode, or for its first part }
     if (Platform_ = kWindows) and (Encoding = 0) then Kind := kSymbol
     else if (Platform_ = kWindows) and (Encoding = 10) or (Platform_ = kUnicode) and (Encoding = 4) then
       Kind := kUnicodeFull
     else if (Platform_ = kIso) or (Platform_ = kUnicode) or (Platform_ = kWindows) and (Encoding = 1) then
       Kind := kUnicodeBmp
     else Continue;
+    { only two formats are read, and only a better table takes the place of
+      another }
     if (Format <> 4) and (Format <> 12) or (Kind <= FKind) then Continue;
     FKind := Kind;
     FCharacters := Subtable;
@@ -260,12 +277,15 @@ begin
   Result := FKind = kSymbol;
 end;
 
+{ the format with segments, for the first 65,536 characters }
 function TSkrifaFont.Lookup4(CodePoint: LongWord): TGlyphID;
 var
   Doubled, Low, High, Middle, Delta, RangeOffset, Ends, Starts, Deltas, Ranges: SizeInt;
 begin
   Result := 0;
   if CodePoint > $FFFF then Exit;
+  { four lists follow each other: ends, starts, distances and offsets of the
+    segments }
   Doubled := FCharacters.U16(6) and not 1;
   Ends := 14;
   Starts := Ends + Doubled + 2;
@@ -273,6 +293,7 @@ begin
   Ranges := Deltas + Doubled;
   Low := 0;
   High := Doubled div 2;
+  { the segment with the character, by halving }
   while Low < High do
   begin
     Middle := (Low + High) div 2;
@@ -282,7 +303,9 @@ begin
     begin
       Delta := FCharacters.U16(Deltas + Middle * 2);
       RangeOffset := FCharacters.U16(Ranges + Middle * 2);
+      { the glyph is the character and a distance }
       if RangeOffset = 0 then Exit((CodePoint + Delta) and $FFFF);
+      { or it stands in a list, and the offset counts from its own place }
       Result := FCharacters.U16(Ranges + Middle * 2 + (RangeOffset and not 1) +
         (CodePoint - FCharacters.U16(Starts + Middle * 2)) * 2);
       if Result <> 0 then Result := (Result + Delta) and $FFFF;
@@ -291,6 +314,7 @@ begin
   end;
 end;
 
+{ the format with groups of characters in a row, for all of Unicode }
 function TSkrifaFont.Lookup12(CodePoint: LongWord): TGlyphID;
 var Low, High, Middle, Group: SizeInt;
 begin
@@ -302,6 +326,7 @@ begin
     Group := 16 + Middle * 12;
     if CodePoint < FCharacters.U32(Group) then High := Middle
     else if CodePoint > FCharacters.U32(Group + 4) then Low := Middle + 1
+    { the glyphs of a group are in a row too }
     else Exit(FCharacters.U32(Group + 8) + (CodePoint - FCharacters.U32(Group)));
   end;
   Result := 0;
@@ -316,6 +341,7 @@ function TSkrifaFont.GlyphOf(CodePoint: LongWord): TGlyphID;
 begin
   if FKind = kNoMapping then Exit(0);
   Result := Lookup(CodePoint);
+  { symbols often stand at F000 and on }
   if (Result = 0) and (FKind = kSymbol) and (CodePoint <= $FF) then Result := Lookup(CodePoint + $F000);
 end;
 
@@ -326,6 +352,7 @@ var
   Entries: TFontData;
 begin
   Glyph := 0;
+  { the selector, by halving }
   Low := 0;
   High := FVariants.U32(6);
   while Low < High do
@@ -336,11 +363,13 @@ begin
     else if Selector > FVariants.U24(Item) then Low := Middle + 1
     else Break;
   end;
+  { the font does not know it }
   if Low >= High then Exit(kNoVariant);
   { those that look as without a selector }
   Entries := FVariants.At32(Item + 3);
   Low := 0;
   High := Entries.U32(0);
+  { ranges of characters, by halving }
   while Low < High do
   begin
     Middle := (Low + High) div 2;
@@ -349,6 +378,7 @@ begin
     else if CodePoint > Start + Entries.U8(7 + Middle * 4) then Low := Middle + 1
     else Exit(kUseDefault);
   end;
+  { those that have a glyph of their own }
   Entries := FVariants.At32(Item + 7);
   Low := 0;
   High := Entries.U32(0);
@@ -373,12 +403,14 @@ function TSkrifaFont.AdvanceOf(Glyph: TGlyphID): LongInt;
 var Index: SizeInt;
 begin
   Index := Glyph;
+  { the last width is that of all glyphs after it }
   if Index >= FLongMetricCount then Index := FLongMetricCount - 1;
   Result := FHmtx.U16(Index * 4);
 end;
 
 function TSkrifaFont.LeftSideBearing(Glyph: TGlyphID): LongInt;
 begin
+  { behind the pairs of width and bearing there are only bearings }
   if Glyph < LongWord(FLongMetricCount) then Result := FHmtx.I16(SizeInt(Glyph) * 4 + 2)
   else Result := FHmtx.I16(SizeInt(FLongMetricCount) * 2 + SizeInt(Glyph) * 2);
 end;
@@ -393,6 +425,7 @@ var Bearing, Move: LongInt;
 begin
   Result := AdvanceOf(Glyph);
   if FCoords = nil then Exit;
+  { the table of widths says it, or if there is none, the outline }
   if HasWidthVariations then Move := HvarDelta(FHvar, 8, Glyph, FCoords)
   else GlyphSizeDeltas(Self, Glyph, Bearing, Move);
   Inc(Result, Move);
@@ -405,6 +438,7 @@ end;
 
 function TSkrifaFont.AdvanceWidth(Glyph: TGlyphID; Size: Single): Single;
 begin
+  { a glyph that is not there has no width }
   if (Glyph >= LongWord(FGlyphCount)) or (FUnitsPerEm = 0) then Exit(0);
   Result := FixedToSingle(MulDiv(FixedScale(Size), VariedAdvanceOf(Glyph), 64));
 end;
@@ -414,6 +448,7 @@ const kUseTypoMetrics = 1 shl 7;
 var
   Scale: Single;
 
+  { the measures the designer wanted }
   procedure UseTypo;
   begin
     Result.Ascent := FOS2.I16(68) * Scale;
@@ -424,6 +459,7 @@ var
   { the height of a line }
   procedure ReadLineMetrics;
   begin
+    { the font asks for them }
     if not FOS2.IsEmpty and (FOS2.U16(62) and kUseTypoMetrics <> 0) then
     begin
       UseTypo;
@@ -432,15 +468,19 @@ var
     Result.Ascent := FHhea.I16(4) * Scale;
     Result.Descent := FHhea.I16(6) * Scale;
     Result.Leading := FHhea.I16(8) * Scale;
+    { and if they are 0, the other two pairs are tried in turn }
     if (Result.Ascent <> 0) or (Result.Descent <> 0) or FOS2.IsEmpty then Exit;
     if (FOS2.I16(68) <> 0) or (FOS2.I16(70) <> 0) then UseTypo
     else
     begin
+      { the last resort: the measures for Windows, of which the lower one counts
+        downwards }
       Result.Ascent := FOS2.U16(74) * Scale;
       Result.Descent := -(FOS2.U16(76) * Scale);
     end;
   end;
 
+  { adds what the settings of the axes change }
   procedure Vary(var Value: Single; const Name: AnsiString);
   begin
     Value := Value + Single(MvarDelta(FMvar, FontTag(Name), FCoords) * Scale);
@@ -449,12 +489,14 @@ var
 begin
   Result := Default(TSkrifaMetrics);
   if FUnitsPerEm = 0 then Scale := 1 else Scale := Size / FUnitsPerEm;
+  { the box around all glyphs }
   Result.XMin := FHead.I16(36) * Scale;
   Result.YMin := FHead.I16(38) * Scale;
   Result.XMax := FHead.I16(40) * Scale;
   Result.YMax := FHead.I16(42) * Scale;
   if not FPost.IsEmpty then
   begin
+    { a font for programs, in which all glyphs are equally wide }
     Result.IsMonospace := FPost.U32(12) <> 0;
     Result.ItalicAngle := FPost.I32(4) / 65536;
     Result.HasUnderline := True;
@@ -465,6 +507,7 @@ begin
   if not FOS2.IsEmpty then
   begin
     Result.AverageWidth := FOS2.I16(2) * Scale;
+    { only newer versions of the table have the heights of letters }
     if FOS2.U16(0) >= 2 then
     begin
       Result.XHeight := FOS2.I16(86) * Scale;
@@ -475,6 +518,7 @@ begin
     Result.StrikeoutOffset := FOS2.I16(28) * Scale;
   end;
   ReadLineMetrics;
+  { a font whose measures stay as they are }
   if FMvar.IsEmpty then Exit;
   Vary(Result.Ascent, 'hasc');
   Vary(Result.Descent, 'hdsc');
