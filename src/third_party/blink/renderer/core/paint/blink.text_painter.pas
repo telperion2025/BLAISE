@@ -50,6 +50,7 @@ uses
 type
   Kw = TCSSValueID;
 
+{ a line break and such are items too, but there is nothing to see of them }
 function IsTextVisible(Item: TFragmentItem): Boolean;
 begin
   Result := not Item.IsHiddenForPaint and (Item.ShapeResult <> nil) and
@@ -57,6 +58,7 @@ begin
     (Item.Style.Visibility = Kw.kVisible);
 end;
 
+{ in the space of what is drawn }
 function TextRectOf(Item: TFragmentItem; const ParentOffset, PaintOffset: TPhysicalOffset): TPhysicalRect;
 begin
   { lines begin on whole pixels, so that letters of all lines look the same }
@@ -70,6 +72,7 @@ procedure ExpandForShadow(var Ink: TPhysicalRect; const Outsets: TOutsetsF; Mode
 var
   Top, Right, Bottom, Left: TLayoutUnit;
 
+  { whole parts of a pixel, and never inwards }
   function Reach(Value: Single): TLayoutUnit;
   begin
     if Value < 0 then
@@ -82,8 +85,10 @@ begin
   Right := Reach(Outsets.Right);
   Bottom := Reach(Outsets.Bottom);
   Left := Reach(Outsets.Left);
+  { each side of the page is another side of the text }
   if Mode = TWritingMode.kSidewaysLr then
     Ink.Expand(TPhysicalBoxStrut.Create(Left, Top, Right, Bottom))
+  { turned clockwise }
   else if not IsHorizontalWritingMode(Mode) then
     Ink.Expand(TPhysicalBoxStrut.Create(Right, Bottom, Left, Top))
   else
@@ -102,17 +107,23 @@ var
   Around: TOutsetsF;
   I: LongInt;
 begin
+  { all is measured along the text and turned at the end }
   Item := Container.Items.Items[ItemIndex];
   Style := Item.Style;
   Ink := TPhysicalRect.Create(LayoutUnit(0), LayoutUnit(0), LayoutUnit(0), LayoutUnit(0));
   if not Style.Font.ShouldSkipDrawing then
+    { the letters come out of their box in some fonts, such as in italics }
     Ink := TPhysicalRect.EnclosingRect(Item.ShapeResult.ComputeInkBounds);
+  { from the base line to the top of the text }
   if Style.Font.PrimaryFont <> nil then
     Ink.Offset.Top := Ink.Offset.Top + Style.Font.PrimaryFont.FontMetrics.FixedAscent;
+  { half of the stroke is outside of the letter }
   if Style.WebkitTextStrokeWidth <> 0 then
     Ink.Inflate(TLayoutUnit.FromFloatCeil(Style.WebkitTextStrokeWidth / 2));
+  { underlines can be far below }
   if HasTextDecorations(Style) then
   begin
+    { only the place of the text is needed for this }
     Text := Default(TDecoratedText);
     Text.Container := Container;
     Text.ItemIndex := ItemIndex;
@@ -123,6 +134,7 @@ begin
     Lines.Offset(-Text.Left.ToFloat, -Text.Top.ToFloat);
     Ink.Unite(TPhysicalRect.EnclosingRect(Lines));
   end;
+  { the largest reach of all shadows on each side }
   Shadows := ShadowsOf(Style.TextShadow, Style);
   if Shadows <> nil then
   begin
@@ -131,8 +143,10 @@ begin
       Around.SetToMax(Shadows[I].Outsets);
     ExpandForShadow(Ink, Around, Style.GetWritingMode);
   end;
+  { back to the directions of the page }
   Ink := TWritingModeConverter.Create(TWritingDirectionMode.Create(Style.GetWritingMode, TTextDirection.kLtr),
     Size).ToPhysical(TLogicalRect.Create(Ink.Offset.Left, Ink.Offset.Top, Ink.Size.Width, Ink.Size.Height));
+  { at least the rectangle itself }
   Ink.Unite(TPhysicalRect.Create(TPhysicalOffset.Create(LayoutUnit(0), LayoutUnit(0)), Size));
   Result := Ink;
 end;
@@ -144,9 +158,11 @@ end;
 
 { --- marks of lists }
 
+{ the triangle beside the element details, which points to where it will open }
 function DisclosurePath(Style: TComputedStyle; const Rect: TRectF; IsOpen: Boolean): TSkPath;
 type
   TCorners = array[0..2] of TSkPoint;
+{ the corners, from 0 to 1 }
 const
   kLeft: TCorners = ((X: 1; Y: 0), (X: 0.14; Y: 0.5), (X: 1; Y: 1));
   kRight: TCorners = ((X: 0; Y: 0), (X: 0.86; Y: 0.5), (X: 0; Y: 1));
@@ -158,6 +174,7 @@ var
   Corners: TCorners;
   I: LongInt;
 begin
+  { closed it points along the line, open to the next line }
   Mode := Style.GetWritingDirection;
   if IsOpen then
     Side := Mode.BlockEnd
@@ -176,6 +193,7 @@ begin
   Result := TSkPath.MakePolygon(@Corners[0], 3, True);
 end;
 
+{ a disc, a circle, a square or a triangle }
 procedure PaintSymbol(Context: TPaintRecorder; Item: TFragmentItem; const Rect: TPhysicalRect);
 var
   Name: UnicodeString;
@@ -185,6 +203,7 @@ var
 begin
   Name := SymbolNameOf(Item.LayoutObject);
   Color := Item.Style.CurrentColor;
+  { the place beside the text that is left for it }
   Where := RelativeSymbolMarkerRect(Item.Style, Name, Rect.Size.Width);
   Where.Offset := Where.Offset + Rect.Offset;
   Snapped := ToPixelSnappedRect(Where);
@@ -200,12 +219,14 @@ end;
 
 { --- letters }
 
+{ the first of the two words decides }
 function StrokesFirst(Style: TComputedStyle): Boolean;
 var
   Order: TCSSValue;
   I: LongInt;
 begin
   Order := Style.PaintOrder;
+  { stroke alone means before all others }
   if IsWordValue(Order, Kw.kStroke) then
     Exit(True);
   Result := False;
@@ -226,6 +247,7 @@ type
     function ToPhysical(Mode: TWritingMode): TTransform;
   end;
 
+{ a quarter of a turn, around the corner of the rectangle }
 function TLineRect.ToPhysical(Mode: TWritingMode): TTransform;
 begin
   if Mode <> TWritingMode.kSidewaysLr then
@@ -234,6 +256,7 @@ begin
     Result := TTransform.Affine(0, -1, 1, 0, (Left - Over).ToFloat, (Left + Over + InlineSize).ToFloat);
 end;
 
+{ the fill and the stroke of all letters }
 procedure DrawLetters(Context: TPaintRecorder; Style: TComputedStyle; const Blobs: TTextBlobs; X, Y: Single;
   const Looper: TDrawLooper; IsTextClip: Boolean);
 var
@@ -243,6 +266,7 @@ var
   Flags: TPaintFlags;
 begin
   StrokeWidth := Style.WebkitTextStrokeWidth;
+  { the shape is all that counts }
   if IsTextClip then
   begin
     Fill := TColor.FromRGB(0, 0, 0);
@@ -250,9 +274,11 @@ begin
   end
   else
   begin
+    { without the two properties it is the colour of the text }
     Fill := ResolveColor(Style.WebkitTextFillColor, Style.CurrentColor);
     Stroke := ResolveColor(Style.WebkitTextStrokeColor, Style.CurrentColor);
   end;
+  { two passes, of which paint-order can exchange the order }
   for Pass := 0 to 1 do
     if (Pass = 0) xor (not IsTextClip and StrokesFirst(Style)) then
     begin
@@ -268,6 +294,7 @@ begin
     end;
 end;
 
+{ one item of a line: shadows, lines below, letters, and the line through them }
 procedure PaintText(Context: TPaintRecorder; Container: TPhysicalBoxFragment; ItemIndex: LongInt;
   const Rect: TPhysicalRect; const PaintOffset: TPhysicalOffset; IsTextClip: Boolean);
 var
@@ -287,6 +314,7 @@ begin
   Decorated := Default(TDecoratedText);
   Item := Container.Items.Items[ItemIndex];
   Style := Item.Style;
+  { marks of lists that are not letters }
   if Item.TextType = TTextItemType.kSymbolMarker then
   begin
     PaintSymbol(Context, Item, Rect);
@@ -300,6 +328,7 @@ begin
   Line.Over := Rect.Offset.Top;
   Line.InlineSize := Rect.Size.Width;
   Line.BlockSize := Rect.Size.Height;
+  { drawn across and turned as a whole }
   if IsTurned then
   begin
     Line.InlineSize := Rect.Size.Height;
@@ -307,6 +336,7 @@ begin
     Context.Save;
     Context.Concat(Line.ToPhysical(Mode).ToSkMatrix);
   end;
+  { the letters stand on the base line }
   Font := Style.Font.PrimaryFont;
   Ascent := 0;
   if Font <> nil then
@@ -316,6 +346,7 @@ begin
   Blobs := TextBlobsOf(Item.ShapeResult);
   HasLines := HasTextDecorations(Style);
   Looper := nil;
+  { with lines, the shadows are drawn by themselves first }
   if not IsTextClip then
     Looper := TextShadowLooper(Style, not HasLines);
   Lines := nil;
@@ -325,6 +356,7 @@ begin
     if Looper <> nil then
       DrawLetters(Context, Style, Blobs, X, Y, Looper, IsTextClip);
     Looper := nil;
+    { what is needed to place and draw the lines }
     Decorated.Container := Container;
     Decorated.ItemIndex := ItemIndex;
     Decorated.PaintOffset := PaintOffset;
@@ -339,6 +371,7 @@ begin
   end;
   DrawLetters(Context, Style, Blobs, X, Y, Looper, IsTextClip);
   if Lines <> nil then
+    { this one is over the letters }
     Lines.PaintOnlyLineThrough;
   Lines.Free;
   if IsTurned then
@@ -350,12 +383,14 @@ end;
 { the one that the lines of a text belong to }
 function DecoratingObjectOf(Text: TLayoutObject): TLayoutObject;
 begin
+  { up to the element that has the property itself }
   Result := Text.Parent;
   while (Result <> nil) and ((Result.Style.TextDecorationLine = nil) or
     IsWordValue(Result.Style.TextDecorationLine, Kw.kNone)) do
     Result := Result.Parent;
 end;
 
+{ in an svg each letter or run of letters can have a place, a turn and a scale of its own }
 procedure PaintTextInSVG(Context: TPaintRecorder; Container: TPhysicalBoxFragment; ItemIndex: LongInt;
   const MakePaints: TMakeSVGTextPaints);
 var
@@ -373,6 +408,7 @@ var
   Lines: TDecorationPainter;
   Owner: TLayoutObject;
 
+  { once for each paint }
   procedure DrawThem;
   var
     I: LongInt;
@@ -395,6 +431,7 @@ begin
       Width := Width / Item.SVG.LengthAdjustScale
     else
       Height := Height / Item.SVG.LengthAdjustScale;
+  { as for other text, from its corner to the base line }
   Line.Left := LayoutUnit(Item.SVG.Rect.X);
   Line.Over := LayoutUnit(Item.SVG.Rect.Y);
   Line.InlineSize := LayoutUnit(Width);
@@ -407,18 +444,22 @@ begin
 
   Context.Save;
   ShaderTransform := TAffineTransform.Identity;
+  { the font is larger than asked for, so that it is sharp on the screen }
   Factor := SVGScalingFactorOf(Item);
   if Factor <> 1 then
   begin
     Context.Scale(1 / Factor, 1 / Factor);
+    { gradients are not part of this, so it is taken back for them }
     ShaderTransform.Scale(Factor);
   end;
+  { how the text is turned, stretched and put on a path }
   M := SVGTransformForPaint(Item);
   if not M.IsIdentity then
   begin
     Context.Concat(M.ToSkM44);
     ShaderTransform.PostConcat(M.Inverse);
   end;
+  { vertical text is turned once more }
   if not IsHorizontalWritingMode(Mode) then
   begin
     Line.InlineSize := LayoutUnit(Height);
@@ -429,9 +470,11 @@ begin
   end;
 
   Blobs := TextBlobsOf(Item.ShapeResult);
+  { the paints of the inline around it }
   Paints := MakePaints(Item.LayoutObject.Parent, Style, ShaderTransform);
   Lines := nil;
   Owner := nil;
+  { the lines have the colours of the one who asked for them }
   if HasTextDecorations(Style) then
     Owner := DecoratingObjectOf(Item.LayoutObject);
   if Owner <> nil then

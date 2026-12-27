@@ -46,6 +46,7 @@ const
   { a quarter of a circle }
   kCornerWeight: Single = 0.707106781187;
 
+{ widths are in whole pixels }
 function WidthOf(Style: TComputedStyle): LongInt;
 begin
   Result := LayoutUnit(Style.OutlineWidth).ToInt;
@@ -58,6 +59,7 @@ end;
 
 { --- the ring around what has the focus: two lines, so that it is seen on every background }
 
+{ one part is the inner line, two parts the outer one }
 function FocusRingWidth(Style: TComputedStyle): Single;
 const
   kWidth = 3;
@@ -73,6 +75,7 @@ var
   Inside: Single;
   Borders: TPhysicalBoxStrut;
 begin
+  { closer in only if there is a border on all four sides }
   Result := OffsetOf(Style);
   Inside := AdjustBorderWidthByZoom(1, Style.EffectiveZoom);
   Borders := Style.UsedBorderWidths;
@@ -81,10 +84,12 @@ begin
     Result := Trunc(Result - Inside);
 end;
 
+{ for what must be drawn again }
 function OutlineExtent(Style: TComputedStyle): LongInt;
 begin
   if not Style.HasOutline then
     Result := 0
+  { the outer line is only half outside of its own middle }
   else if Style.OutlineStyleIsAuto then
     Result := FocusRingOffset(Style) + Ceil(FocusRingWidth(Style) / Single(3)) * 2
   else
@@ -116,6 +121,7 @@ begin
     Result.UnionEvenIfEmpty(Rects[I]);
 end;
 
+{ how much is touched by all that is drawn here }
 function OutlineVisualRect(const Rects: TOutlineRects; Style: TComputedStyle; out VisualRect: TRect): Boolean;
 var
   Pixels: TPixelRects;
@@ -140,11 +146,13 @@ end;
 
 { --- the way around them }
 
+{ it only has right angles, so it is upright or level }
 function TLine.IsUpright: Boolean;
 begin
   Result := First.X = Last.X;
 end;
 
+{ the end moves on if the three points are on a line }
 function TLine.Merge(const Next: TLine): Boolean;
 begin
   Result := (First.X = Last.X) and (First.X = Next.Last.X) or (First.Y = Last.Y) and (First.Y = Next.Last.Y);
@@ -165,14 +173,17 @@ begin
     Larger[I].Outset(OutsetsOf(Rects[I], Offset));
     Larger[I].Outset(Outset);
   end;
+  { rectangles that overlap or touch become one }
   Result := SkBoundaryPath(Larger);
 end;
 
+{ a path cut into its closed parts, and those into lines }
 function ContoursOf(const Path: TSkPath): TContours;
 var
   Iter: TSkPathIter;
   Lines: TContour;
 
+  { longer ones come out of the region in pieces }
   procedure Add(const A, B: TSkPoint);
   var
     Line: TLine;
@@ -184,6 +195,7 @@ var
   end;
 
 begin
+  { the points come one by one }
   Result := nil;
   Lines := nil;
   Iter := Path.Iter;
@@ -192,10 +204,13 @@ begin
       kSkLine: Add(Iter.Points[0], Iter.Points[1]);
       kSkClose:
         begin
+          { the last line back to the start }
           if (Iter.Points[0].X <> Iter.Points[1].X) or (Iter.Points[0].Y <> Iter.Points[1].Y) then
             Add(Iter.Points[0], Iter.Points[1]);
+          { less than a rectangle cannot go round anything }
           if Length(Lines) >= 4 then
           begin
+            { the start can be in the middle of a line }
             if Lines[High(Lines)].Merge(Lines[0]) then
             begin
               Lines[0] := Lines[High(Lines)];
@@ -209,6 +224,7 @@ begin
     end;
 end;
 
+{ the lines go round, so the first one follows the last }
 function Before(const Lines: TContour; I: LongInt): TLine;
 begin
   if I = 0 then
@@ -230,12 +246,14 @@ var
 begin
   X := Inset;
   Y := Inset;
+  { it comes in upright and leaves level }
   if A.X = B.X then
   begin
     if A.Y < B.Y then
       X := -Inset;
     if B.X >= C.X then
       Y := -Inset;
+  { it comes in level and leaves upright }
   end
   else
   begin
@@ -247,6 +265,7 @@ begin
   Result := TSkPoint.Make(B.X + X, B.Y + Y);
 end;
 
+{ the same shape, narrower on all sides }
 function ShrinkRightAnglePath(const Path: TSkPath; Inset: LongInt): TSkPath;
 var
   Contours: TContours;
@@ -259,6 +278,7 @@ begin
   begin
     for J := 0 to High(Contours[I]) do
     begin
+      { each corner moves by itself, as all of them are square }
       P := ShrinkCorner(Before(Contours[I], J).First, Contours[I][J].First, Contours[I][J].Last, Inset);
       if J = 0 then
         Smaller.MoveTo(P)
@@ -278,6 +298,7 @@ begin
   Result := TSizeF.Create(0, 0);
   if A.X = B.X then
   begin
+    { the way goes straight on }
     if (A.Y = B.Y) or (B.X = C.X) then
       Exit;
     if A.Y < B.Y then
@@ -291,6 +312,7 @@ begin
       Result := Concave.TopRight;
     Exit;
   end;
+  { not a corner either }
   if (B.X <> C.X) or (B.Y = C.Y) then
     Exit;
   if A.X < B.X then
@@ -312,12 +334,14 @@ function StraightPartOf(const Line: TLine; const Convex, Concave: TCornerRadii; 
     Room, Scale: Single;
   begin
     Room := Abs(Last - First);
+    { two corners that do not fit are both made smaller }
     if Corner1 + Corner2 > Room then
     begin
       Scale := Room / Single(Corner1 + Corner2);
       Corner1 := Floor(Corner1 * Scale);
       Corner2 := Floor(Corner2 * Scale);
     end;
+    { it can run in either direction }
     if First < Last then
     begin
       First := First + Corner1;
@@ -334,6 +358,7 @@ var
   Corner1, Corner2: TSizeF;
 begin
   Result := Line;
+  { the corner at the start belongs to the line before }
   Corner1 := RadiusAt(Convex, Concave, Previous, Line.First, Line.Last);
   Corner2 := RadiusAt(Convex, Concave, Line.First, Line.Last, Next);
   if Line.IsUpright then
@@ -342,6 +367,7 @@ begin
     Shorten(Result.First.X, Result.Last.X, Corner1.Width, Corner2.Width);
 end;
 
+{ each corner is a quarter of an ellipse, with its control point at the square corner }
 function RoundCorners(const Path: TSkPath; const Convex, Concave: TCornerRadii): TSkPath;
 var
   Contours: TContours;
@@ -352,10 +378,13 @@ begin
   Contours := ContoursOf(Path);
   for I := 0 to High(Contours) do
   begin
+    { one closed part after the other }
     Lines := Contours[I];
+    { all sides first, since a corner needs the end of one and the start of the next }
     SetLength(Straight, Length(Lines));
     for J := 0 to High(Lines) do
       Straight[J] := StraightPartOf(Lines[J], Convex, Concave, Before(Lines, J).First, After(Lines, J).Last);
+    { it starts where the last side ends }
     Rounded.MoveTo(Straight[High(Straight)].Last);
     for J := 0 to High(Lines) do
     begin
@@ -367,6 +396,7 @@ begin
   Result := Rounded.Detach;
 end;
 
+{ as those of the box, but as far out as the line }
 function RadiiOf(Style: TComputedStyle; const BorderRect: TPhysicalRect; Offset: LongInt): TCornerRadii;
 var
   Outset: TLayoutUnit;
@@ -384,9 +414,11 @@ type
   { goes along a way with round corners, one side after the other, each with the corners at both of its ends }
   TRoundedSides = record
   private
+    { the path is made of corners, with lines in between }
     FIter: TSkPathIter;
     FReach: LongInt;
     FIsNewContour: Boolean;
+    { the first corner is needed again to close the way }
     FFirst, FPrevious: TCornerPoints;
     function SideBetween(const A, B: TCornerPoints): TSkPath;
   public
@@ -404,6 +436,7 @@ type
     Offset, Width: LongInt;
     Color: TColor;
     IsRounded: Boolean;
+    { the outer edge without round corners }
     OuterPath: TSkPath;
     function RadiiAt(Outset: LongInt): TCornerRadii;
     function CenterPath(PrefersOuterHalf: Boolean = False): TSkPath;
@@ -422,12 +455,14 @@ type
 { makes the line longer at P }
 procedure ExtendAt(var P: TSkPoint; const Other: TSkPoint; Reach: LongInt);
 begin
+  { upright lines move up or down }
   if P.X = Other.X then
   begin
     if P.Y < Other.Y then
       Reach := -Reach;
     P.Y := P.Y + Reach;
   end
+  { the others left or right }
   else
   begin
     if P.X < Other.X then
@@ -443,18 +478,22 @@ begin
   FIsNewContour := True;
 end;
 
+{ a corner, the line after it and the next corner }
 function TRoundedSides.SideBetween(const A, B: TCornerPoints): TSkPath;
 var
   Side: TSkPathBuilder;
   First, Last: TSkPoint;
 begin
+  { the end of the first corner and the start of the second }
   First := A[2];
   Last := B[0];
+  { a corner with no size has all points in one place }
   if A[0] = First then
   begin
     ExtendAt(First, B[1], FReach);
     Side.MoveTo(First);
   end
+  { a bit of line before the corner, then the corner }
   else
   begin
     First := A[0];
@@ -463,6 +502,7 @@ begin
     Side.LineTo(A[0]);
     Side.ConicTo(A[1], A[2], kCornerWeight);
   end;
+  { the same at the other end }
   if Last = B[2] then
   begin
     ExtendAt(Last, A[1], FReach);
@@ -479,6 +519,7 @@ begin
   Result := Side.Detach;
 end;
 
+{ a side can only be made once the corner after it is known }
 function TRoundedSides.Next: TSkPath;
 var
   Corner: TCornerPoints;
@@ -490,6 +531,7 @@ begin
         begin
           for I := 0 to 2 do
             Corner[I] := FIter.Points[I];
+          { the first corner of a part has no side before it }
           if not FIsNewContour then
           begin
             Result := SideBetween(FPrevious, Corner);
@@ -500,6 +542,7 @@ begin
           FFirst := Corner;
           FIsNewContour := False;
         end;
+      { the last side goes back to the first corner }
       kSkClose:
         begin
           FIsNewContour := True;
@@ -514,10 +557,12 @@ begin
   Result := RadiiOf(Style, BorderRect, Offset + Outset);
 end;
 
+{ the line along the middle, half way between the inner and the outer edge }
 function TOutlinePainter.CenterPath(PrefersOuterHalf: Boolean): TSkPath;
 var
   FromInside: LongInt;
 begin
+  { an odd width has no exact middle, so one half is larger }
   FromInside := (Width + 1) div 2;
   if PrefersOuterHalf then
     FromInside := Width div 2;
@@ -539,6 +584,7 @@ end;
 { what is seen of one side: the others begin where the line through the corner is }
 function TOutlinePainter.MiterClipPath(const Previous: TSkPoint; const Side: TLine; const Next: TSkPoint): TSkPath;
 
+  { does the line through the corner lean to the left or to the right? }
   function SlopeAt(const A, B, C: TSkPoint): LongInt;
   begin
     if A.X = B.X then
@@ -556,11 +602,13 @@ begin
   Bounds := OuterPath.Bounds;
   First := SlopeAt(Previous, Side.First, Side.Last);
   Last := SlopeAt(Side.First, Side.Last, Next);
+  { a figure with four corners, as high as the whole outline }
   P[0] := TSkPoint.Make(Side.First.X + First * (Side.First.Y - Bounds.Top), Bounds.Top);
   P[1] := TSkPoint.Make(Side.Last.X + Last * (Side.Last.Y - Bounds.Top), Bounds.Top);
   P[2] := TSkPoint.Make(Side.Last.X - Last * (Bounds.Bottom - Side.Last.Y), Bounds.Bottom);
   P[3] := TSkPoint.Make(Side.First.X - First * (Bounds.Bottom - Side.First.Y), Bounds.Bottom);
   Result := TSkPath.MakePolygon(@P[0], 4, True);
+  { its two sides cross, so for an upright line the outside is meant }
   if (First <> Last) and Side.IsUpright then
     Result.FillType := kSkInverseWinding;
 end;
@@ -571,12 +619,14 @@ var
   P: TSkPoint;
   Reach: LongInt;
 begin
+  { from the left to the right and from the top to the bottom, since dashes are counted from the start }
   if (Side.First.X > Side.Last.X) or (Side.First.Y > Side.Last.Y) then
   begin
     P := Side.First;
     Side.First := Side.Last;
     Side.Last := P;
   end;
+  { half of the width on, to fill the corner }
   Reach := (Width + 1) div 2;
   ExtendAt(Side.First, Side.Last, Reach);
   ExtendAt(Side.Last, Side.First, Reach);
@@ -594,12 +644,14 @@ var
   Side: TSkPath;
   I, J: LongInt;
 begin
+  { one pixel more on each side, which the clip cuts off }
   Thickness := Width;
   if Odd(Width) then
     Thickness := Width + 2;
   if IsRounded then
   begin
     Rounded.Init(Center, (Width + 1) div 2);
+    { the way with round corners has the same sides as the one without }
     Contours := ContoursOf(OuterPath);
   end
   else
@@ -609,11 +661,14 @@ begin
     Lines := Contours[I];
     for J := 0 to High(Lines) do
     begin
+      { taken even for sides that are not drawn, to keep the two together }
       if IsRounded then
         Side := Rounded.Next;
+      { which way does it go? To the right or up is the top and the left }
       if ((Lines[J].First.X < Lines[J].Last.X) or (Lines[J].First.Y > Lines[J].Last.Y)) <> TopAndLeft then
         Continue;
       Context.Save;
+      { only up to the lines through both corners }
       Context.ClipPath(MiterClipPath(Before(Lines, J).First, Lines[J], After(Lines, J).Last), False);
       if IsRounded then
         Context.DrawPath(Side, MakeStrokeFlags(AColor, Thickness))
@@ -624,12 +679,14 @@ begin
   end;
 end;
 
+{ light seems to come from the top left: pressed in, the top is dark }
 procedure TOutlinePainter.DrawInsetOrOutset(const Center: TSkPath; IsInset: Boolean);
 begin
   DrawSides(Center, not IsInset, Color);
   DrawSides(Center, IsInset, Color.Dark);
 end;
 
+{ two halves with their light from opposite sides }
 procedure TOutlinePainter.DrawGrooveOrRidge;
 var
   Center: TSkPath;
@@ -645,6 +702,7 @@ begin
   DrawSides(Center, Line = kGrooveBorder, Color);
 end;
 
+{ the pattern goes on around round corners, but starts anew at each square one }
 procedure TOutlinePainter.DrawDottedOrDashed;
 var
   Stroke: TStrokeStyle;
@@ -666,6 +724,7 @@ begin
   Center := CenterPath;
   if IsRounded then
   begin
+    { how long it is decides how large the gaps are }
     PathLength := 0;
     Measure.Init(Center, False);
     repeat
@@ -682,35 +741,43 @@ begin
       DrawStraightSide(Contours[I][J], Color, Thickness, Stroke);
 end;
 
+{ two lines with the same gap in between }
 procedure TOutlinePainter.DrawDouble;
 var
   Third: LongInt;
   Inner, Outer: TSkPath;
   InnerRadii, OuterRadii: TCornerRadii;
 begin
+  { a third, rounded }
   Third := Trunc(Width / Double(3) + 0.5);
   Inner := ShrinkRightAnglePath(OuterPath, Width - Third);
   Outer := ShrinkRightAnglePath(OuterPath, Third);
   if IsRounded then
   begin
+    { what is convex for one edge is concave for the other }
     InnerRadii := RadiiAt(Third);
     OuterRadii := RadiiAt(Width - Third);
     Inner := RoundCorners(Inner, InnerRadii, OuterRadii);
     Outer := RoundCorners(Outer, OuterRadii, InnerRadii);
   end;
+  { the inner line is all that is within it, as the clip has cut out the middle }
   Context.FillPath(Inner, Color);
+  { the outer one is all except the rest }
   Context.ClipPath(AllBut(Outer), True);
   Context.FillRect(ToRectF(OuterPath.Bounds), Color);
 end;
 
+{ any outline that is not a single rectangle }
 procedure TOutlinePainter.Paint(const Rects: TPixelRects);
 var
   Outer, Inner: TSkPath;
   InnerRadii, OuterRadii: TCornerRadii;
   UsesLayer: Boolean;
 begin
+  { too thin for two lines }
   if (Width <= 2) and (Line = kDoubleBorder) then
     Line := kSolidBorder
+  { too thin for two halves: one line with the colour between both }
   else if (Width = 1) and (Line in [kRidgeBorder, kGrooveBorder]) then
   begin
     Line := kSolidBorder;
@@ -719,6 +786,7 @@ begin
   OuterPath := RightAnglePath(Rects, Offset, Width);
   if OuterPath.IsEmpty then
     Exit;
+  { sides that overlap at the corners must not get darker there }
   UsesLayer := not Color.IsOpaque and not (Line in [kSolidBorder, kDoubleBorder]);
   if UsesLayer then
   begin
@@ -729,12 +797,14 @@ begin
   Inner := ShrinkRightAnglePath(OuterPath, Width);
   if IsRounded then
   begin
+    { the inner edge is as the border of the box, the outer one is further out }
     InnerRadii := RadiiAt(0);
     OuterRadii := RadiiAt(Width);
     Outer := RoundCorners(Outer, OuterRadii, InnerRadii);
     Inner := RoundCorners(Inner, InnerRadii, OuterRadii);
   end;
   Context.Save;
+  { the shape comes from the clips, so the drawing itself can be rough }
   Context.ClipPath(Outer, True);
   Context.ClipPath(AllBut(Inner), True);
   case Line of
@@ -751,6 +821,7 @@ end;
 
 { --- focus rings }
 
+{ as round as the box, or what is in it, looks }
 function FocusRingRadii(Style: TComputedStyle; const BorderRect: TPhysicalRect): TCornerRadii;
 var
   Part: TNativeThemePart;
@@ -758,6 +829,7 @@ var
   Corner: TSizeF;
 begin
   Radius := FocusRingWidth(Style);
+  { the page has said how round it is }
   if HasBorderRadius(Style) and (Style.HasAuthorBorderRadius
     or (Style.EffectiveAppearance = TAppearance.kBaseSelect)) then
   begin
@@ -765,8 +837,10 @@ begin
     Result.SetMinimumRadius(Radius);
     Exit;
   end;
+  { what the system draws has its own corners }
   if not Style.HasAuthorBorder then
   begin
+    { stands for none of them }
     Part := kProgressBarPart;
     case Style.EffectiveAppearance of
       TAppearance.kCheckbox: Part := kCheckboxPart;
@@ -782,11 +856,13 @@ begin
   Result := TCornerRadii.Create(Corner, Corner, Corner, Corner);
 end;
 
+{ Radii: of the ring if there is only one rectangle }
 procedure PaintFocusRing(Context: TPaintRecorder; const Rects: TPixelRects; Style: TComputedStyle;
   const Radii: TCornerRadii);
 var
   Ring, InnerRing: Single;
 
+  { one of the two lines }
   procedure Draw(Offset: LongInt; const Color: TColor);
   var
     Path: TSkPath;
@@ -794,10 +870,12 @@ var
     Flags: TPaintFlags;
     IsUniform: Boolean;
   begin
+    { around all rectangles }
     Path := RightAnglePath(Rects, Offset, 0);
     if Path.IsEmpty then
       Exit;
     Flags := MakeStrokeFlags(Color, Ring);
+    { one rectangle can be drawn as such, which is faster }
     if Path.IsRect(R) then
     begin
       Context.DrawRRect(TFloatRoundedRect.Create(ToRectF(R), Radii).ToSkRRect, Flags);
@@ -805,6 +883,7 @@ var
     end;
     IsUniform := (Radii.TopLeft.Width = Radii.TopLeft.Height) and (Radii.TopLeft = Radii.TopRight)
       and (Radii.TopLeft = Radii.BottomLeft) and (Radii.TopLeft = Radii.BottomRight);
+    { a path can be rounded as a whole only if all corners are the same }
     if IsUniform then
       Path := SkRoundCorners(Path, Radii.TopLeft.Width)
     else
@@ -816,14 +895,18 @@ var
   Inner, Outer: TColor;
 begin
   Inner := ResolveColor(Style.OutlineColor, Style.CurrentColor);
+  { white outside, and the colour of the outline inside }
   Outer := TColor.FromRGB(255, 255, 255);
+  { on a dark page it is the other way round }
   if Style.DarkColorScheme then
   begin
     Inner := Outer;
     Outer := TColor.FromRGB(16, 16, 16);
   end;
+  { one third for the inner line, two for the outer }
   InnerRing := FocusRingWidth(Style) / Single(3);
   Ring := InnerRing * 2;
+  { the outer one first, and the inner one half over it }
   Draw(FocusRingOffset(Style) + Ceil(InnerRing), Outer);
   Draw(FocusRingOffset(Style), Inner);
 end;
@@ -838,12 +921,14 @@ begin
   Pixels := PixelRectsOf(Rects, Style);
   if Pixels = nil then
     Exit;
+  { a focus ring does not look at outline-style }
   if Style.OutlineStyleIsAuto then
   begin
     PaintFocusRing(Context, Pixels, Style, FocusRingRadii(Style, Rects[0]));
     Exit;
   end;
   All := UnionOf(Pixels);
+  { the others are all within the first one, so it is an ordinary box }
   if All = Pixels[0] then
   begin
     Outsets := OutsetsOf(All, OffsetOf(Style));

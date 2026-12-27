@@ -31,6 +31,7 @@ uses
 type
   Kw = TCSSValueID;
 
+{ the picture can come from an element or from the property content }
 function ImageOf(Fragment: TPhysicalBoxFragment; Images: TImageLoader): TStyleImage;
 var
   Box: TLayoutImage;
@@ -54,12 +55,14 @@ begin
     Result := not TElement(Box.Node).HasAttribute(kSizesAttr);
 end;
 
+{ without border and padding }
 function ContentBoxOf(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset): TPhysicalRect;
 begin
   Result := TPhysicalRect.Create(Offset, Fragment.Size);
   Result.Contract(Fragment.Border + Fragment.Padding);
 end;
 
+{ what object-fit and object-position make of it }
 function ReplacedContentRect(Fragment: TPhysicalBoxFragment; Images: TImageLoader; const Offset: TPhysicalOffset):
   TPhysicalRect;
 var
@@ -71,6 +74,7 @@ var
   Whole: TSizeF;
   Fit: TCSSValueID;
 
+  { a percentage is of the room that is left over }
   function PositionOf(Value: TCSSValue; const Room: TLayoutUnit): TLayoutUnit;
   begin
     Result := MinimumValueForLength(ComputedLength(Value, Style.EffectiveZoom), Room);
@@ -80,21 +84,27 @@ begin
   Style := Fragment.Style;
   Base := ContentBoxOf(Fragment, Offset);
   Result := Base;
+  { a video or something without a picture fills the box }
   if not (Fragment.LayoutObject is TLayoutImage) or (Fragment.LayoutObject is TLayoutMedia)
     and HasNoImage(Fragment) then
     Exit;
   Fit := Style.ObjectFit;
+  { the size that the picture has of its own, if any }
   Sizing := ImageOf(Fragment, Images).NaturalSizing(Style.EffectiveZoom);
   Natural := Default(TPhysicalSize);
   if Sizing.HasWidth and Sizing.HasHeight then
     Natural := TPhysicalSize.Create(LayoutUnit(Sizing.Width), LayoutUnit(Sizing.Height));
   Aspect := TPhysicalSize.Create(LayoutUnit(Sizing.RatioWidth), LayoutUnit(Sizing.RatioHeight));
+  { nothing to keep in proportion }
   if Natural.IsEmpty and Aspect.IsEmpty then
     Exit;
   Size := Base.Size;
+  { as large as possible within the box, or as small as possible around it }
   if ((Fit = Kw.kContain) or (Fit = Kw.kCover) or (Fit = Kw.kScaleDown)) and not Aspect.IsEmpty then
     Size := Size.FitToAspectRatio(Aspect, Fit = Kw.kCover);
+  { its own size. scale-down only takes it if it is smaller }
   if (Fit = Kw.kNone) or (Fit = Kw.kScaleDown) and (Size.Width > Natural.Width) then
+    { an svg can have only proportions }
     if Natural.IsEmpty then
     begin
       Whole := ImageOf(Fragment, Images).ImageSize(Style.EffectiveZoom, TSizeF.Create(Base.Width.ToFloat,
@@ -104,6 +114,7 @@ begin
     else
       Size := Natural;
   Position := Style.ObjectPosition;
+  { by default in the middle }
   Result.Size := Size;
   if Position is TCSSValuePair then
     Result.Offset := Base.Offset + TPhysicalOffset.Create(
@@ -118,20 +129,24 @@ begin
     Content.Height.Round);
 end;
 
+{ another page, already drawn, put into its frame }
 procedure PaintEmbeddedPage(Context: TPaintRecorder; Page: TEmbeddedPage; const Frame: TRect);
 var
   Rec: IPaintRecord;
 begin
+  { it may not be loaded yet }
   Rec := Page.GetRecord(Frame.Size);
   if Rec = nil then
     Exit;
   Context.Save;
   Context.Translate(Frame.X, Frame.Y);
+  { it must not come out of its frame }
   Context.ClipRect(TSkRect.MakeWH(Frame.Width, Frame.Height));
   Context.DrawRecord(Rec);
   Context.Restore;
 end;
 
+{ also tells what must be drawn again when it changes }
 function NeedsPaintReplaced(Fragment: TPhysicalBoxFragment; Images: TImageLoader; const Offset: TPhysicalOffset;
   out VisualRect: TRect): Boolean;
 var
@@ -139,6 +154,7 @@ var
 begin
   VisualRect := TRect.Create(0, 0, 0, 0);
   Content := ContentBoxOf(Fragment, Offset);
+  { a frame with a page in it }
   if not (Fragment.LayoutObject is TLayoutImage) then
   begin
     Result := (Fragment.LayoutObject is TLayoutReplaced) and (TLayoutReplaced(Fragment.LayoutObject).Page <> nil);
@@ -146,6 +162,7 @@ begin
       VisualRect := FrameRectOf(Content);
     Exit;
   end;
+  { a video without a poster draws nothing }
   if (Fragment.LayoutObject is TLayoutMedia) and (HasNoImage(Fragment)
     or TLayoutImage(Fragment.LayoutObject).Image.IsBroken) then
     Exit(False);
@@ -183,6 +200,7 @@ var
   Image: IImage;
   Size: TSizeF;
 begin
+  { only the box itself is seen }
   if Fragment.Style.ContentVisibility = TCSSValueID.kHidden then
     Exit;
   Content := ContentBoxOf(Fragment, Offset);
@@ -192,9 +210,11 @@ begin
     Exit;
   end;
   Source := ImageOf(Fragment, Images);
+  { the grey frame of a missing picture }
   if HasNoImage(Fragment) then
   begin
     Frame := TRectF.Create(ToPixelSnappedRect(Content));
+    { in the middle of the pixels, so that the line is sharp }
     Frame.Inset(0.5);
     Context.StrokeRect(Frame, TColor.FromRGB(192, 192, 192), 1);
     Exit;
@@ -202,6 +222,7 @@ begin
   if not Source.CanRender then
     Exit;
   Whole := ReplacedContentRect(Fragment, Images, Offset);
+  { at whole pixels, so that the picture has no blurred edges }
   Dest := ToPixelSnappedRect(Whole);
   if Dest.IsEmpty then
     Exit;
@@ -210,12 +231,14 @@ begin
     Exit;
   Size := Image.Size;
   Src := TRectF.Create(0, 0, Size.Width, Size.Height);
+  { only what is within the box is drawn, by cutting the picture and not by a clip }
   if not Content.Contains(Whole) then
   begin
     Shown := ToPixelSnappedRect(Content);
     Shown.Intersect(Dest);
     if Shown.IsEmpty then
       Exit;
+    { the part of the picture that belongs to it }
     Src := MapRect(TRectF.Create(Shown), TRectF.Create(Dest), Src);
     Dest := Shown;
   end;

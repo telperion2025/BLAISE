@@ -23,6 +23,7 @@ type
     { of the box, for how its background is placed }
     Border, Padding: TPhysicalBoxStrut;
     Rect: TPhysicalRect;
+    { the first piece has the start and the last one has the end }
     Sides: TBoxSides;
     { it has others. Then they are one long strip, and this is where that is }
     HasOthers: Boolean;
@@ -31,23 +32,32 @@ type
     BorderStrip: TPhysicalRect;
   end;
 
+  { draws shadows, backgrounds and borders, but no content }
   TBoxDecorationPainter = class
   private
     FImages: TImageLoader;
+    { must a cell be clipped, so that it stays off the shared borders? }
     function ClipsCell(Cell: TPhysicalBoxFragment): Boolean;
     procedure PaintBox(Fragment: TPhysicalBoxFragment; const Rect: TPhysicalRect);
     procedure PaintTable(Table: TPhysicalBoxFragment; const Rect: TPhysicalRect);
+    { backgrounds of col elements }
     procedure PaintColumns(Table: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
+    { a section or a row }
     procedure PaintTablePart(Part: TPhysicalBoxFragment; const Rect: TPhysicalRect);
+    { the background of Part, as far as it is seen through the cells of Row }
     procedure PaintIntoCells(Row: TPhysicalBoxFragment; const RowOffset: TPhysicalOffset; Part: TLayoutObject;
       const PartRect: TPhysicalRect);
     procedure PaintIntoCell(Cell: TPhysicalBoxFragment; const Offset: TPhysicalOffset; Part: TLayoutObject;
       const PartRect: TPhysicalRect);
+    { all layers of a background or a mask }
     procedure PaintPieceLayers(var Background: TBoxBackground; const Piece: TInlinePiece);
+    { border-image or mask-border }
     procedure PaintPieceImage(const Image: TNinePieceImage; const Piece: TInlinePiece);
     procedure PaintFieldset(Fieldset: TPhysicalBoxFragment; const Rect: TPhysicalRect);
+    { how the background stays within a round border }
     function BleedOf(Style: TComputedStyle; const Layers: TFillLayers; HasBorder, IsAlwaysClipped: Boolean):
       TBleedAvoidance;
+    { what the place of its background depends on }
     function ContextOf(Fragment: TPhysicalBoxFragment): TBackgroundContext;
   public
     { where all is drawn }
@@ -91,6 +101,7 @@ type
 
 function BackgroundColorOf(Style: TComputedStyle): TColor;
 begin
+  { currentcolor is the color of the text }
   Result := ResolveColor(Style.BackgroundColor, Style.CurrentColor);
 end;
 
@@ -104,8 +115,10 @@ var
   R: TRectF;
   Around, WithOutline: TPhysicalRect;
 begin
+  { border-image can go outside of the box }
   Around := Rect;
   Around.Expand(BorderImageOutsets(Style));
+  { so can the outline }
   if Style.HasOutline then
   begin
     WithOutline := Rect;
@@ -115,6 +128,7 @@ begin
   Result := ToEnclosingRect(Around);
   if not HasShadow(Style) then
     Exit;
+  { and shadows }
   R := Rect.ToRectF;
   R.Outset(BoxShadowOutsets(Style));
   Result.UnionEvenIfEmpty(gfx.geometry.ToEnclosingRect(R));
@@ -123,6 +137,7 @@ end;
 function SidesOf(Fragment: TPhysicalBoxFragment): TBoxSides;
 begin
   Result := [];
+  { sides that belong to this fragment }
   if Fragment.IncludeTop then
     Include(Result, kTopSide);
   if Fragment.IncludeRight then
@@ -173,12 +188,15 @@ var
 begin
   InBorderBox := True;
   InContents := False;
+  { most backgrounds are drawn with the box itself, as it is quicker }
   Style := Fragment.Style;
   IsView := Fragment.LayoutObject is TLayoutView;
+  { there is nothing to scroll, or the border is a picture }
   if not IsView and not ScrollsOverflow(Fragment) or not IsWordValue(Style.BorderImageSource, Kw.kNone) then
     Exit;
   Shadows := ShadowsOf(Style.BoxShadow, Style);
   for I := 0 to High(Shadows) do
+    { a shadow inside must be drawn over what does not move }
     if Shadows[I].IsInset then
       Exit;
   Layers := LayersOf(Style);
@@ -189,23 +207,28 @@ begin
     { the background of the page moves with it if it is not fixed }
     if (Layers[I].Attachment = Kw.kLocal) or IsView and (Layers[I].Attachment <> Kw.kFixed) then
       Continue;
+    { a picture that stays, or a color that is not there }
     if not Layers[I].Image.IsNone or Layers[I].HasNext or Color.IsFullyTransparent then
       Exit;
+    { the color may move too, if nobody can see the difference }
     case Layers[I].Clip of
       kPaddingFill: ;
       kBorderFill:
         if not BordersCover then
+          { with a full color it can be drawn in both places }
           if Color.IsOpaque then
             IsBoth := True
           else
             Exit;
       kContentFill:
+        { padding would not be covered }
         if not Fragment.Padding.IsZero then
           Exit;
     else
       Exit;
     end;
   end;
+  { a layer in a scene with depth has to stay in one piece }
   if (Fragment.LayoutObject.Parent <> nil) and Preserves3d(Fragment.LayoutObject.Parent.Style)
     and not Preserves3d(Style) then
     Exit;
@@ -219,6 +242,7 @@ var
 begin
   Style := Fragment.Style;
   if IsInContents then
+    { only the background is asked for here }
     Exit(Style.HasBackground or HasAppearance(Style));
   Result := Style.HasBackground or Style.HasBorderDecoration and not Fragment.HasCollapsedBorders or HasShadow(Style)
     or HasAppearance(Style)
@@ -228,10 +252,13 @@ end;
 function TBoxDecorationPainter.BleedOf(Style: TComputedStyle; const Layers: TFillLayers;
   HasBorder, IsAlwaysClipped: Boolean): TBleedAvoidance;
 begin
+  { a picture for the border }
   if HasBorder and TNinePieceImage.BorderOf(Style, FImages).CanRender then
   begin
+    { it does not follow round corners, so nothing can be hidden behind it }
     if HasBorderRadius(Style) or not BorderImageOutsets(Style).IsZero then
       Exit(kBleedNone);
+    { it does not cover anything }
     HasBorder := False;
   end;
   Result := BleedAvoidanceFor(Style, Layers, BackgroundColorOf(Style), HasBorder, IsAlwaysClipped);
@@ -250,10 +277,12 @@ var
   R: TPhysicalRect;
 begin
   Box := Fragment.LayoutObject;
+  { each kind of box has its own way }
   if Fragment.IsFieldsetContainer then
     PaintFieldset(Fragment, Rect)
   else if not Fragment.IsTablePart then
     PaintBox(Fragment, Rect)
+  { a cell: perhaps shared borders are drawn around it }
   else if Box.IsTableCell then
   begin
     if not ClipsCell(Fragment) then
@@ -288,10 +317,12 @@ begin
   Style := Fragment.Style;
   Box := Fragment.LayoutObject;
   Sides := SidesOf(Fragment);
+  { the background of the page is drawn by the window }
   HasBackground := Style.HasBackground and not Box.IsDocumentElement and (Box <> Box.View.BackgroundSource)
     and not SkipsBackground;
   HasBorder := Style.HasBorderDecoration and not Fragment.HasCollapsedBorders and not IsInContents;
   IsShaded := HasShadow(Style) and not IsInContents;
+  { shadows are behind the box }
   if IsShaded then
     PaintNormalBoxShadow(Context, Rect, Style, Sides, not HasBackground);
   Bleed := kBleedNone;
@@ -300,6 +331,7 @@ begin
   begin
     Layers := LayersOf(Style);
     if not IsInContents then
+      { what moves is clipped by the scroller already }
       Bleed := BleedOf(Style, Layers, HasBorder, Box is TLayoutImage);
   end;
   if BleedAvoidanceIsClipping(Bleed) then
@@ -309,6 +341,7 @@ begin
     if Bleed = kBleedClipLayer then
       Context.BeginLayer(Single(1));
   end;
+  { buttons and such are drawn by the theme }
   HasTheme := HasAppearance(Style) and PaintTheme(Context, Fragment, Rect);
   if HasBackground and not HasTheme then
   begin
@@ -321,6 +354,7 @@ begin
     Background.IsInContents := IsInContents;
     if Background.IsScrollContainer and not IsInContents then
     begin
+      { as large as all that can be scrolled to }
       Area := ScrolledAreaOf(Fragment);
       Background.ScrolledRect.Offset := Rect.Offset;
       { what starts at its right end begins further to the left }
@@ -334,9 +368,12 @@ begin
     Background.OnPaintText := OnPaintText;
     Background.Paint(Rect);
   end;
+  { parts that the theme adds to a box with a style of its own }
   if HasAppearance(Style) and not HasTheme then
     PaintThemeDecorations(Context, Fragment, Rect);
+  { shadows inside are above the background }
   if IsShaded then
+    { a cell has shared borders, so what is within is given }
     if Box.IsTableCell then
     begin
       Inner := Rect;
@@ -345,8 +382,10 @@ begin
     end
     else
       PaintInsetBoxShadow(Context, Rect, Style, Sides);
+  { the border is above all of these }
   if HasBorder and not HasTheme and not ThemeReplacesBorder(Style) then
     PaintBorderOrImage(Context, Rect, Style, FImages, Bleed, Sides);
+  { closed in the other order }
   if Bleed = kBleedClipLayer then
     Context.EndLayer;
   if BleedAvoidanceIsClipping(Bleed) then
@@ -368,6 +407,7 @@ var
   Converter: TWritingModeConverter;
 begin
   Style := Fieldset.Style;
+  { the legend is the first child, if there is one }
   Mode := Style.GetWritingDirection;
   Legend := Default(TPhysicalRect);
   if (Fieldset.Children <> nil) and Fieldset.Children[0].Fragment.IsBox
@@ -386,18 +426,22 @@ begin
     Offset.BlockOffset := Offset.BlockOffset - Relative.BlockOffset;
     Legend.Offset := Converter.ToPhysical(Offset, Legend.Size);
   end;
+  { how much higher the legend is than the border }
   Outsets := Default(TPhysicalBoxStrut);
   if Style.IsHorizontalWritingMode then
   begin
     LegendSize := Legend.Height;
     BorderSize := Fieldset.Border.Top;
     Excess := LegendSize - BorderSize;
+    { the border moves to the middle of the legend }
     if Excess > 0 then
       Outsets.Top := Excess / 2;
+    { the hole is as high as the higher one }
     if BorderSize > LegendSize then
       LegendSize := BorderSize;
     CutOut := TPhysicalRect.Create(Legend.Left, LayoutUnit(0), Legend.Width, LegendSize);
   end
+  { the same for text that runs from top to bottom }
   else
   begin
     LegendSize := Legend.Width;
@@ -433,7 +477,9 @@ var
   end;
 
 begin
+  { from the back to the front }
   for I := High(Background.Layers) downto 0 do
+    { pictures and round corners go over all pieces, so the strip is drawn and clipped }
     if Piece.HasOthers and (Background.Layers[I].Image.CanRender or HasBorderRadius(Piece.Style)) then
     begin
       Context.Save;
@@ -455,11 +501,13 @@ var
   Outsets: TPhysicalBoxStrut;
   R: TPhysicalRect;
 begin
+  { only one piece }
   if not Piece.HasOthers then
   begin
     Image.Paint(Context, Piece.Rect, Piece.Sides);
     Exit;
   end;
+  { sides that are on other lines do not stand out here }
   Outsets := Image.Outsets;
   if not (kTopSide in Piece.Sides) then
     Outsets.Top := LayoutUnit(0);
@@ -483,6 +531,7 @@ var
   Place, CutOut: TPhysicalRect;
   Image: TNinePieceImage;
 begin
+  { a mask covers the fieldset where its border is }
   Place := Rect;
   if Fragment.IsFieldsetContainer then
     Place.Contract(FieldsetOutsets(Fragment, CutOut));
@@ -490,6 +539,7 @@ begin
   Background.Layers := MaskLayersFor(Fragment.LayoutObject, FImages);
   Background.OnPaintSVGMask := OnPaintSVGMask;
   Background.Paint(Place);
+  { mask-border comes on top }
   Image := TNinePieceImage.MaskOf(Fragment.Style, FImages);
   if Image.CanRender then
     Image.Paint(Context, Place, SidesOf(Fragment));
@@ -501,6 +551,7 @@ var
   Image: TNinePieceImage;
 begin
   Background := TBoxBackground.Create(Context, Piece.Style,
+    { the border box of the piece }
     TBackgroundContext.Create(Piece.Style, Piece.Border, Piece.Padding));
   Background.Geometry.IsBlockBackground := False;
   Background.Layers := MaskLayersFor(AnObject, FImages);
@@ -512,6 +563,7 @@ begin
     PaintPieceImage(Image, Piece);
 end;
 
+{ the same order as with blocks }
 procedure TBoxDecorationPainter.PaintInline(const Piece: TInlinePiece);
 var
   Background: TBoxBackground;
@@ -531,6 +583,7 @@ begin
   PaintPieceLayers(Background, Piece);
   if HasShadow(Piece.Style) then
     PaintInsetBoxShadow(Context, Piece.Rect, Piece.Style, Piece.Sides);
+  { no border }
   if not Piece.Style.HasBorderDecoration then
     Exit;
   Image := TNinePieceImage.BorderOf(Piece.Style, FImages);
@@ -552,6 +605,7 @@ var
   Bleed: TBleedAvoidance;
 begin
   Style := Fieldset.Style;
+  { the box is drawn a little lower, for the legend }
   Outsets := FieldsetOutsets(Fieldset, CutOut);
   Rest := Rect;
   Rest.Contract(Outsets);
@@ -559,6 +613,7 @@ begin
     PaintNormalBoxShadow(Context, Rest, Style);
   Layers := LayersOf(Style);
   Bleed := BleedOf(Style, Layers, Style.HasBorderDecoration, False);
+  { as with other boxes }
   Context.Save;
   if BleedAvoidanceIsClipping(Bleed) then
   begin
@@ -576,6 +631,7 @@ begin
   end;
   if HasShadow(Style) then
     PaintInsetBoxShadow(Context, Rest, Style);
+  { the border has a gap for the legend }
   if Style.HasBorderDecoration then
   begin
     CutOut := CutOut + Rect.Offset;
@@ -594,6 +650,7 @@ function TBoxDecorationPainter.ClipsCell(Cell: TPhysicalBoxFragment): Boolean;
 
   function HasLayer(Box: TLayoutObject): Boolean;
   begin
+    { it is drawn later than the table, or cuts off what is in it }
     Result := (Box <> nil) and (Box.HasNonVisibleOverflow or (PaintOf(Box) <> nil) and (PaintOf(Box).Layer <> nil));
   end;
 
@@ -609,9 +666,11 @@ var
   I: LongInt;
 begin
   Data := TTableFragmentData(Table.TableData);
+  { without captions }
   Grid := TWritingModeConverter.Create(Table.Style.GetWritingDirection, Table.Size).ToPhysical(Data.GridRect)
     + Rect.Offset;
   PaintBox(Table, Grid);
+  { are there any col elements to be drawn? }
   for I := 0 to High(Data.ColumnGeometries) do
     if Data.ColumnGeometries[I].Column.HasBoxDecorationBackground then
     begin
@@ -636,6 +695,7 @@ var
 begin
   Data := TTableFragmentData(Table.TableData);
   Converter := TWritingModeConverter.Create(Table.Style.GetWritingDirection, Table.Size);
+  { the place of all sections together }
   Columns := Default(TLogicalRect);
   IsFirst := True;
   for I := 0 to High(Table.Children) do
@@ -649,8 +709,10 @@ begin
       else
         Columns.UniteEvenIfEmpty(Converter.ToLogical(TPhysicalRect.Create(Table.Children[I].Offset,
           Table.Children[I].Fragment.Size)));
+  { all columns are as high as that }
   All := Converter.ToPhysical(Columns) + Offset;
   Converter := TWritingModeConverter.Create(Table.Style.GetWritingDirection, All.Size);
+  { through all cells of all sections and rows }
   for I := 0 to High(Table.Children) do
   begin
     if not Table.Children[I].Fragment.LayoutObject.IsTableSection then
@@ -664,20 +726,24 @@ begin
       for K := 0 to High(Row.Children) do
       begin
         if not Row.Children[K].Fragment.LayoutObject.IsTableCell then
+          { only cells }
           Continue;
         Cell := TPhysicalBoxFragment(Row.Children[K].Fragment);
         Index := Cell.TableCellColumnIndex;
         for N := 0 to High(Data.ColumnGeometries) do
         begin
+          { each column or group that this cell is in }
           Geometry := Data.ColumnGeometries[N];
           if not Geometry.Column.HasBoxDecorationBackground or (Index < Geometry.StartColumn)
             or (Index >= Geometry.StartColumn + Geometry.Span) then
             Continue;
+          { where the column is on the page }
           Size := Converter.ToLogical(All.Size);
           Size.InlineSize := Geometry.InlineSize;
           Part.Size := Converter.ToPhysical(Size);
           Part.Offset := All.Offset + Converter.ToPhysical(TLogicalOffset.Create(Geometry.InlineOffset,
             LayoutUnit(0)), Part.Size);
+          { only its part in this cell is drawn }
           PaintIntoCell(Cell, Offset + Table.Children[I].Offset + Section.Children[J].Offset + Row.Children[K].Offset,
             Geometry.Column, Part);
         end;
@@ -694,10 +760,12 @@ var
 begin
   Style := Part.Style;
   if HasShadow(Style) then
+    { a row can have a shadow, but no border }
     PaintNormalBoxShadow(Context, Rect, Style, kAllSides, not Style.HasBackground);
   if Part.LayoutObject.IsTableRow then
     PaintIntoCells(Part, Rect.Offset, Part.LayoutObject, Rect)
   else
+    { a section goes through all of its rows }
     for I := 0 to High(Part.Children) do
       if Part.Children[I].Fragment.LayoutObject.IsTableRow then
         PaintIntoCells(TPhysicalBoxFragment(Part.Children[I].Fragment), Rect.Offset + Part.Children[I].Offset,
@@ -712,6 +780,7 @@ var
   I: LongInt;
 begin
   for I := 0 to High(Row.Children) do
+    { the same background goes on from cell to cell }
     if Row.Children[I].Fragment.LayoutObject.IsTableCell then
       PaintIntoCell(TPhysicalBoxFragment(Row.Children[I].Fragment), RowOffset + Row.Children[I].Offset, Part,
         PartRect);
@@ -724,6 +793,7 @@ var
   Background: TBoxBackground;
   Clips: Boolean;
 begin
+  { a cell that is not to be seen shows no background either }
   if (Cell.Style.Visibility <> Kw.kVisible) or not Part.Style.HasBackground then
     Exit;
   Rect := TPhysicalRect.Create(Offset, Cell.Size);
@@ -736,6 +806,7 @@ begin
     Context.Clip(ToPixelSnappedRect(Inner));
   end;
   Background := TBoxBackground.Create(Context, Cell.Style, ContextOf(Cell));
+  { placed in the row or column, and drawn in the cell }
   Background.Geometry.IsCellOfContainer := True;
   Background.Geometry.ElementOffset := Offset - PartRect.Offset;
   Background.Geometry.PositioningSize := PartRect.Size;
@@ -771,6 +842,7 @@ type
 
 function TEdges.At(Index: LongInt): LongInt;
 begin
+  { at the edge of the table there may be none }
   if (Index < 0) or (Index > High(Borders.Edges)) then
     Result := -1
   else
@@ -779,6 +851,7 @@ end;
 
 function TEdges.CanPaint(Edge: LongInt): Boolean;
 begin
+  { there is a line, and it is wide enough to be seen }
   Result := (Edge >= 0) and not (Style(Edge) in [kNoBorder, kHiddenBorder]) and (Width(Edge) <> 0);
 end;
 
@@ -800,6 +873,7 @@ end;
 
 function TEdges.IsInlineAxis(Edge: LongInt): Boolean;
 begin
+  { lines above cells and those beside them alternate in each row }
   Result := Edge mod PerRow mod 2 <> 0;
 end;
 
@@ -810,15 +884,18 @@ var
 begin
   if A = B then
     Exit(0);
+  { a line that is there wins over none }
   PaintsA := CanPaint(A);
   PaintsB := CanPaint(B);
   if not PaintsA or not PaintsB then
     Exit(Ord(PaintsA) - Ord(PaintsB));
+  { then the wider one }
   if Width(A) <> Width(B) then
     if Width(A) > Width(B) then
       Exit(1)
     else
       Exit(-1);
+  { then the style }
   StyleA := Style(A);
   StyleB := Style(B);
   if StyleA <> StyleB then
@@ -840,6 +917,7 @@ var
   Before, After, Over, Under, InlineBest, BlockBest: LongInt;
   InlineCompare, BlockCompare, Both, Loses: LongInt;
 begin
+  { the four lines that meet at this end, by their places in the list }
   if IsInlineAxis(Edge) then
     if not AtEnd then
     begin
@@ -869,6 +947,7 @@ begin
     Over := Edge;
     Under := At(Edge + PerRow);
   end;
+  { which of the two across is stronger, and which of the two down }
   InlineCompare := Compare(Before, After);
   InlineBest := After;
   if InlineCompare = 1 then
@@ -879,6 +958,7 @@ begin
   if BlockCompare = 1 then
     BlockBest := Over;
   InlineSize := Width(BlockBest);
+  { and which of these two wins }
   Both := Compare(InlineBest, BlockBest);
   { with equal ones the start is drawn over by both }
   Loses := 1;
@@ -910,7 +990,9 @@ const
   { a line that wins goes on to the far side of the one that it meets }
   procedure Extend(var Start, Size: TLayoutUnit; const AtStart, AtEnd: TLayoutUnit);
   begin
+    { it begins or ends in the middle of the other line }
     Half := AtStart / 2;
+    { or goes on beyond it }
     if StartWins then
       Half := -Half;
     Start := Start + Half;
@@ -922,6 +1004,7 @@ const
   end;
 
 begin
+  { only with border-collapse: collapse }
   Data := TTableFragmentData(Table.TableData);
   if (Data = nil) or (Data.CollapsedBorders = nil) then
     Exit;
@@ -929,7 +1012,9 @@ begin
   Edges.PerRow := Edges.Borders.EdgesPerRow;
   if Edges.PerRow = 0 then
     Exit;
+  { a line between two sections is drawn once }
   PaintedRow := -1;
+  { section by section }
   for I := 0 to High(Table.Children) do
   begin
     if not Table.Children[I].Fragment.LayoutObject.IsTableSection then
@@ -939,11 +1024,14 @@ begin
     if Rows = nil then
       Continue;
     Converter := TWritingModeConverter.Create(Table.Style.GetWritingDirection, Section.Size);
+    { all edges of its rows }
     for Edge := Rows.StartRowIndex * Edges.PerRow to High(Edges.Borders.Edges) do
     begin
+      { which row and which side the edge belongs to }
       Row := Edge div Edges.PerRow;
       Column := Edge mod Edges.PerRow div 2;
       InSection := Row - Rows.StartRowIndex;
+      { this one is in the next section }
       if InSection > High(Rows.RowOffsets) then
       begin
         { the line below the last row is above the first one of the next section too }
@@ -954,6 +1042,7 @@ begin
         Continue;
       IsInline := Edges.IsInlineAxis(Edge);
       Width := Edges.Width(Edge);
+      { a line above a row }
       if IsInline then
       begin
         if PaintedRow = Row then
@@ -963,11 +1052,13 @@ begin
       end
       else
       begin
+        { a line beside a cell, of which there is none below the last row }
         if InSection = High(Rows.RowOffsets) then
           Continue;
         Line := TLogicalRect.Create(Data.ColumnOffsets[Column] - Width / 2, Rows.RowOffsets[InSection], Width,
           Rows.RowOffsets[InSection + 1] - Rows.RowOffsets[InSection]);
       end;
+      { how it joins with others at both ends }
       Edges.Joint(Edge, False, StartInline, StartBlock, StartWins);
       Edges.Joint(Edge, True, EndInline, EndBlock, EndWins);
       if IsInline then
@@ -975,11 +1066,13 @@ begin
       else
         Extend(Line.Offset.BlockOffset, Line.Size.BlockSize, StartBlock, EndBlock);
       R := Converter.ToPhysical(Line) + (Table.Children[I].Offset + Offset);
+      { which way it runs on the page }
       if IsInline = Table.Style.IsHorizontalWritingMode then
         Side := kTopSide
       else
         Side := kLeftSide;
       Source := Edges.Borders.Edges[Edge];
+      { the color of the side that has won }
       DrawBoxSide(Context, ToPixelSnappedRect(R), Side, BorderEdgesOf(Source.Style)[kSides[Source.Side]].Color,
         BorderStyleOf(Source.BorderStyle));
     end;

@@ -44,6 +44,7 @@ begin
   Result := Style.EffectiveAppearance <> TAppearance.kNoAppearance;
 end;
 
+{ the others keep the border of their style }
 function ThemeReplacesBorder(Style: TComputedStyle): Boolean;
 begin
   Result := not (Style.EffectiveAppearance in [TAppearance.kNoAppearance, TAppearance.kBaseSelect,
@@ -52,6 +53,7 @@ end;
 
 { --- colours }
 
+{ accent-color, with which a page can colour its controls }
 procedure SetAccent(var Look: TControlLook; Style: TComputedStyle);
 var
   Color: TColor;
@@ -61,6 +63,7 @@ begin
   if not Look.HasAccent then
     Exit;
   Color := ResolveColor(Style.AccentColor, Style.CurrentColor);
+  { a control cannot be half transparent, so the colour is mixed with that of the page }
   Look.Accent := Color.Rgb;
   if not Color.IsOpaque then
     Look.Accent := GetResultingPaintColor(Look.Accent, ColorFromKeyword(Kw.kCanvas, Style.DarkColorScheme).Rgb);
@@ -73,18 +76,22 @@ var
 begin
   if not Look.HasAccent then
     Exit;
+  { how well is it seen on a light and on a dark control? }
   OnThis := GetContrastRatio(Look.Accent, AccentBackground(Part, Look.IsDisabled, Look.IsDark));
   OnOther := GetContrastRatio(Look.Accent, AccentBackground(Part, Look.IsDisabled, not Look.IsDark));
+  { only if it is bad here and better there }
   if (OnThis < kMinimumVisibleContrastRatio) and (OnThis < OnOther) then
     Look.IsDark := not Look.IsDark;
 end;
 
+{ what all controls have in common }
 function LookOf(Element: TElement; Style: TComputedStyle): TControlLook;
 var
   Control: TElement;
 begin
   Result := Default(TControlLook);
   Control := Element;
+  { a part of a control is disabled if the control is }
   if ShadowPartOf(Element) <> TShadowPart.kPlain then
     Control := Element.ShadowHost;
   Result.IsDisabled := IsDisabled(Control);
@@ -103,20 +110,24 @@ var
   Part: TNativeThemePart;
 begin
   Look := LookOf(Element, Style);
+  { is the check mark or the dot shown? }
   IsOn := (Element.HTMLTag = kInputTag) and IsChecked(Element);
   Part := kRadioPart;
   if Style.EffectiveAppearance = TAppearance.kCheckbox then
     Part := kCheckboxPart;
+  { the accent is only used for one that is on }
   if IsOn and not Look.IsDisabled then
     ChooseScheme(Look, Part);
   R := Rect;
   Context.Save;
+  { drawn in its ordinary size and then made larger }
   if Look.Zoom <> 1 then
   begin
     R.Width := Trunc(R.Width / Look.Zoom);
     R.Height := Trunc(R.Height / Look.Zoom);
     Context.Translate(R.X, R.Y);
     Context.Scale(Look.Zoom, Look.Zoom);
+    { around its corner }
     Context.Translate(-R.X, -R.Y);
   end;
   if Part = kCheckboxPart then
@@ -128,6 +139,7 @@ end;
 
 { --- lists that open }
 
+{ the triangle at the end of a select }
 procedure PaintArrow(Context: TPaintRecorder; Style: TComputedStyle; const Rect: TRect);
 var
   Arrow: TMenuListArrow;
@@ -140,11 +152,14 @@ begin
   Border := Style.UsedBorderWidths;
   { as large as the place that layout leaves for it }
   Box := kArrowButtonWidth * Max(Style.EffectiveZoom, 1);
+  { the arrow is smaller than its place }
   Size := 8 * (Box / kArrowButtonWidth);
   Arrow := Default(TMenuListArrow);
+  { lines from top to bottom: it points down }
   if Mode.BlockEnd = TPhysicalDirection.kDown then
   begin
     Arrow.Direction := kArrowDown;
+    { at the end of the text, within the border }
     AtStart := Rect.X + Border.Left.Floor;
     AtEnd := Rect.Right - Border.Right.Floor;
     Arrow.Y := Rect.Y + Rect.Height div 2;
@@ -153,6 +168,7 @@ begin
     else
       Arrow.X := Trunc(AtEnd - (Box + Size) / 2);
   end
+  { vertical text: it points to the next line }
   else
   begin
     Arrow.Direction := kArrowLeft;
@@ -171,6 +187,7 @@ begin
   PaintMenuListArrow(Context, Rect, Arrow);
 end;
 
+{ a control with a colour of its own is not filled by the theme }
 function HasBackgroundColor(Style: TComputedStyle): Boolean;
 begin
   Result := not ResolveColor(Style.BackgroundColor, Style.CurrentColor).IsFullyTransparent;
@@ -188,6 +205,7 @@ var
 begin
   Before := FromControl;
   for I := 0 to High(Fragment.Children) do
+    { the parts of a control are boxes in it that no page sees }
     if Fragment.Children[I].Fragment.IsBox then
     begin
       Child := TPhysicalBoxFragment(Fragment.Children[I].Fragment);
@@ -195,6 +213,7 @@ begin
       FromControl := Before + FromParent;
       if ShadowPartOf(Child.LayoutObject.Node) = Part then
         Exit(Child);
+      { or further inside }
       Result := FindPart(Child, Part, FromControl, FromParent);
       if Result <> nil then
         Exit;
@@ -202,6 +221,7 @@ begin
   Result := nil;
 end;
 
+{ little marks for the values that a datalist names }
 procedure PaintSliderTicks(Context: TPaintRecorder; Fragment, Thumb: TPhysicalBoxFragment; const Rect: TPhysicalRect);
 const
   kTickLength = 4;
@@ -223,19 +243,23 @@ var
   { half of the thumb is beyond the first and the last tick }
   function MarginOf(Start: LongInt; Size: TLayoutUnit): LongInt;
   begin
+    { in the middle of the thumb when it is there }
     Result := Trunc(Start + (Size.Floor - Width) / 2.0);
   end;
 
 begin
+  { where they are, from 0 to 1 }
   Ticks := SliderTicks(TElement(Fragment.LayoutObject.Node));
   if Ticks = nil then
     Exit;
+  { they lie along the track }
   Offset := Rect.Offset;
   Track := FindPart(Fragment, TShadowPart.kSliderTrack, Offset, Ignored);
   if (Track = nil) or (Thumb = nil) then
     Exit;
   Style := Fragment.Style;
   Mode := Style.GetWritingDirection;
+  { a slider can be vertical because of the text or by its look }
   IsHorizontal := Mode.IsHorizontal and (Style.EffectiveAppearance <> TAppearance.kSliderVertical);
   Snapped := ToPixelSnappedRect(Rect);
   Width := kTickWidth * Style.EffectiveZoom;
@@ -243,10 +267,13 @@ begin
   Center := kFromCenter * Style.EffectiveZoom;
   if IsHorizontal then
   begin
+    { below the track }
     R := TRectF.Create(0, Floor(Snapped.Y + Snapped.Height / 2.0 + Center), Floor(Width), Floor(Length));
     Margin := MarginOf(Offset.Left.Ceil, Thumb.Size.Width);
     Range := Track.Size.Width.Floor - Thumb.Size.Width.Floor;
+  { the thumb cannot go beyond the ends, so neither do the ticks }
   end
+  { on the side of the track where the next line would be }
   else
   begin
     if IsHorizontalTypographicMode(Mode.WritingMode) and (Mode.LineUnder = TPhysicalDirection.kLeft) then
@@ -282,19 +309,24 @@ var
   Ignored, Offset: TPhysicalOffset;
   Mode: TWritingDirectionMode;
 begin
+  { the track, with a part in the accent colour up to the thumb }
   Style := Fragment.Style;
   Mode := Style.GetWritingDirection;
   Slider := Default(TSliderLook);
   Slider.IsVertical := not Mode.IsHorizontal or (Style.EffectiveAppearance = TAppearance.kSliderVertical);
+  { which end is the lowest value? }
   Slider.IsRightToLeft := Mode.IsRtl or Mode.IsHorizontal and Slider.IsVertical;
+  { from the bottom to the top }
   if Mode.WritingMode = TWritingMode.kSidewaysLr then
     Slider.IsRightToLeft := not Slider.IsRightToLeft;
   Ignored := Default(TPhysicalOffset);
   Offset := Ignored;
+  { the thumb is a box of its own and draws itself later }
   Thumb := FindPart(Fragment, TShadowPart.kSliderThumb, Ignored, Offset);
   PaintSliderTicks(Context, Fragment, Thumb, Rect);
   if Thumb <> nil then
   begin
+    { where it is, for the end of the coloured part }
     Slider.ThumbX := (Offset.Left + Fragment.Border.Left + Fragment.Padding.Left).Round;
     Slider.ThumbY := (Offset.Top + Fragment.Border.Top + Fragment.Padding.Top).Round;
   end;
@@ -306,6 +338,7 @@ end;
 
 { --- progress bars }
 
+{ negative: there is no value, and nobody knows how long it takes }
 procedure PaintProgress(Context: TPaintRecorder; Element: TElement; Style: TComputedStyle; const Rect: TRect);
 const
   { of these one moves to and fro }
@@ -316,6 +349,7 @@ var
   Value: TRect;
 begin
   Position := ProgressPosition(Element);
+  { the part that is filled }
   Value := Rect;
   if Style.IsHorizontalWritingMode then
   begin
@@ -330,6 +364,7 @@ begin
     Value.Height := Value.Height div kPieces;
   Look := LookOf(Element, Style);
   ChooseScheme(Look, kProgressBarPart);
+  { the bar is drawn from the left or the top, and turned over if it has to start elsewhere }
   Context.Save;
   case Style.GetWritingDirection.InlineEnd of
     TPhysicalDirection.kLeft:
@@ -359,6 +394,7 @@ function ResizerCorner(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOf
 var
   Size: TSize;
 begin
+  { whole pixels, within the border }
   Size := ToPixelSnappedRect(TPhysicalRect.Create(Offset, Fragment.Size)).Size;
   Result := TRect.Create(0, Trunc(Size.Height - kArrowButtonWidth - Fragment.Border.Bottom.ToFloat),
     kArrowButtonWidth, kArrowButtonWidth);
@@ -369,10 +405,13 @@ begin
   Result.Offset(Offset.Left.Round, Offset.Top.Round);
 end;
 
+{ two slanting lines }
 procedure PaintResizer(Context: TPaintRecorder; const Corner: TRect; IsOnLeft: Boolean);
 var
+  { where the lines begin and end: near the corner, in the middle and at three quarters }
   EdgeX, HalfX, QuarterX, EdgeY, HalfY, QuarterY, Outwards: LongInt;
 
+  { X and Y: moved so far, for the light lines }
   procedure DrawLines(Color: TSkColor; X, Y: LongInt);
   var
     Path: TSkPathBuilder;
@@ -389,6 +428,7 @@ var
   end;
 
 begin
+  { the same, seen in a mirror }
   if IsOnLeft then
   begin
     EdgeX := Corner.X + 1;
@@ -413,6 +453,7 @@ end;
 
 { --- all }
 
+{ True: the look of the system replaces background and border }
 function PaintTheme(Context: TPaintRecorder; Fragment: TPhysicalBoxFragment; const Rect: TPhysicalRect): Boolean;
 var
   Style: TComputedStyle;
@@ -421,6 +462,7 @@ var
   Look: TControlLook;
 begin
   Style := Fragment.Style;
+  { only elements have a look like this }
   Element := TElement(Fragment.LayoutObject.Node);
   R := ToPixelSnappedRect(Rect);
   Result := True;
@@ -432,9 +474,11 @@ begin
     TAppearance.kInnerSpinButton:
       begin
         Look := LookOf(Element, Style);
+        { the arrows of a number that cannot be changed }
         Look.IsDisabled := Look.IsDisabled or Element.ShadowHost.HasAttribute(TQualifiedName(kReadonlyAttr));
         PaintInnerSpinButton(Context, R, Look, Style.IsHorizontalWritingMode);
       end;
+    { a select with round corners draws its own box, but the arrow is the same }
     TAppearance.kMenulist:
       begin
         if not HasBorderRadius(Style) then
@@ -453,6 +497,7 @@ begin
         PaintSliderThumb(Context, R, Look);
       end;
     TAppearance.kTextField, TAppearance.kTextArea, TAppearance.kSearchField:
+      { a field that the page has changed too much looks like a box }
       if HasBorderRadius(Style) or Style.HasBackgroundImage then
         Result := False
       else
@@ -463,6 +508,7 @@ begin
   end;
 end;
 
+{ a select with a look of its own still gets its arrow }
 procedure PaintThemeDecorations(Context: TPaintRecorder; Fragment: TPhysicalBoxFragment; const Rect: TPhysicalRect);
 begin
   if Fragment.Style.EffectiveAppearance = TAppearance.kMenulistButton then

@@ -59,6 +59,7 @@ begin
     TInputType.kReset]);
 end;
 
+{ with nothing in it that is text, WithText is False }
 procedure AddOutlineRectsOfItems(var Rects: TOutlineRects; Container: TPhysicalBoxFragment; First, Last: LongInt;
   const Offset: TPhysicalOffset; IsAuto: Boolean; WithText: Boolean = True); forward;
 
@@ -68,11 +69,14 @@ var
   I: LongInt;
   Child: TPhysicalFragment;
 begin
+  { a block that only the layout made is not outlined itself }
   if not Fragment.LayoutObject.IsAnonymousBlockFlow then
     Insert(TPhysicalRect.Create(Offset, Fragment.Size), Rects, Length(Rects));
+  { what does not fit is cut off and need not be surrounded }
   if not IsAuto or (Fragment.Style.OverflowX <> Kw.kVisible) or (Fragment.Style.OverflowY <> Kw.kVisible)
     or HasControlClip(Fragment.LayoutObject) then
     Exit;
+  { lines with their text, or blocks }
   if Fragment.Items <> nil then
   begin
     AddOutlineRectsOfItems(Rects, Fragment, 0, High(Fragment.Items.Items), Offset, True);
@@ -81,6 +85,7 @@ begin
   for I := 0 to High(Fragment.Children) do
   begin
     Child := Fragment.Children[I].Fragment;
+    { a box that is taken out of the flow is not part of it }
     if Child.IsBox and not Child.IsOutOfFlow and not Child.LayoutObject.IsListMarker then
       AddOutlineRects(Rects, TPhysicalBoxFragment(Child), Offset + Fragment.Children[I].Offset, True);
   end;
@@ -101,15 +106,19 @@ begin
     { an inline box in another one: only what is no text }
     if (Item.Box <> nil) and (Item.Box.BoxType = TBoxType.kInlineBox) then
     begin
+      { the item counts itself, so its content is one less }
       AddOutlineRectsOfItems(Rects, Container, I, I + Item.DescendantsCount - 2, Offset, IsAuto, False);
       I := I - 1 + Item.DescendantsCount;
     end
+    { letters matter only for auto, such as the ring around a link }
     else if (Item.ItemType = TFragmentItemType.kText) and IsAuto and WithText then
       Insert(Item.Rect + Offset, Rects, Length(Rects))
     else if Item.Box <> nil then
     begin
+      { the mark of a list stands beside the box }
       if not Item.LayoutObject.IsListMarker then
         AddOutlineRects(Rects, Item.Box, Offset + Item.Rect.Offset, IsAuto);
+      { all in it is done with }
       I := I - 1 + Item.DescendantsCount;
     end;
   end;
@@ -119,6 +128,7 @@ function IsFirstPiece(Container: TPhysicalBoxFragment; Index: LongInt): Boolean;
 var
   I: LongInt;
 begin
+  { has the same inline been here before? }
   for I := 0 to Index - 1 do
     if (Container.Items.Items[I].LayoutObject = Container.Items.Items[Index].LayoutObject)
       and (Container.Items.Items[I].Box <> nil) then
@@ -134,10 +144,12 @@ var
 begin
   Items := Container.Items.Items;
   Result := nil;
+  { each of its pieces, on one line after the other }
   for I := Index to High(Items) do
   begin
     if (Items[I].LayoutObject <> Items[Index].LayoutObject) or (Items[I].Box = nil) then
       Continue;
+    { pieces without a size are left out }
     if ((Items[I].Rect.Width <> 0) or (Items[I].Rect.Height <> 0)) and not Items[I].Box.IsOpaque then
       Insert(Items[I].Rect + Offset, Result, Length(Result));
     AddOutlineRectsOfItems(Result, Container, I + 1, I + Items[I].DescendantsCount - 1, Offset,
@@ -147,6 +159,7 @@ end;
 
 { --- boxes }
 
+{ a box in its own space }
 function LocalRect(const Size: TPhysicalSize): TPhysicalRect; inline;
 begin
   Result := TPhysicalRect.Create(Default(TPhysicalOffset), Size);
@@ -158,6 +171,7 @@ begin
   Result := (AnObject <> nil) and (PaintOf(AnObject) <> nil) and (PaintOf(AnObject).Layer <> nil);
 end;
 
+{ a single rectangle around the outline }
 procedure InflateByOutline(var Self_: TPhysicalRect; const Rects: TOutlineRects; Style: TComputedStyle);
 var
   Around: TPhysicalRect;
@@ -184,12 +198,14 @@ begin
   begin
     Around := TOutsetsF.Create(0);
     for I := 0 to High(Shadows) do
+      { a shadow within the box makes it no larger }
       if not Shadows[I].IsInset then
         Around.SetToMax(Shadows[I].Outsets);
     Outsets := TPhysicalBoxStrut.Create(TLayoutUnit.FromFloatCeil(Around.Top),
       TLayoutUnit.FromFloatCeil(Around.Right), TLayoutUnit.FromFloatCeil(Around.Bottom),
       TLayoutUnit.FromFloatCeil(Around.Left));
   end;
+  { the largest of them counts on each side }
   Outsets.Unite(BorderImageOutsets(Style));
   Outsets.Unite(MaskBoxImageOutsets(Style));
   Self_.Expand(Outsets);
@@ -202,11 +218,14 @@ var
   Margin: TPhysicalBoxStrut;
 begin
   Result := Self_;
+  { a mask lets nothing out of its box }
   if HasMask(Fragment.Style) then
     Exit;
   GetOverflowClipAxes(Fragment.LayoutObject, ClipsX, ClipsY);
+  { cut off on both axes }
   if ClipsX and ClipsY then
   begin
+    { overflow-clip-margin lets a part of the content out }
     if OverflowClipMarginOutsets(Fragment, Margin) and not Contents.IsEmpty then
     begin
       Result := LocalRect(Fragment.Size);
@@ -218,6 +237,7 @@ begin
     Exit;
   end;
   Result.Unite(Contents);
+  { on one axis only the box itself counts }
   if ClipsX then
   begin
     Result.Left := Self_.Left;
@@ -240,9 +260,11 @@ var
 begin
   Item := Container.Items.Items[Index];
   Contents := OverflowOfItems(Container, Index + 1, Index + Item.DescendantsCount);
+  { the items are placed in the block, so back to the piece }
   Contents.Offset := Contents.Offset - Item.Rect.Offset;
   Self_ := LocalRect(Item.Rect.Size);
   ExpandByDecorations(Self_, Item.Style);
+  { only the first one has the outline of all }
   if Item.Style.HasOutline and IsFirstPiece(Container, Index) then
     InflateByOutline(Self_, OutlineRectsOfInline(Container, Index, -Item.Rect.Offset), Item.Style);
   if HasMask(Item.Style) then
@@ -262,9 +284,11 @@ begin
   while First < Finish do
   begin
     Item := Container.Items.Items[First];
+    { letters have nothing in them, all others are skipped with their content }
     Next := First + 1;
     if Item.ItemType <> TFragmentItemType.kText then
       Next := First + Item.DescendantsCount;
+    { what has a layer is counted with that }
     if (Item.ItemType = TFragmentItemType.kLine) or not HasLayer(Item.LayoutObject)
       or (Item.ItemType = TFragmentItemType.kText) then
     begin
@@ -273,17 +297,20 @@ begin
         TFragmentItemType.kText:
           if Item.ShapeResult <> nil then
           begin
+            { letters with their shadows and lines }
             Part := TextInkOverflow(Container, First, Item.Rect.Size);
             if not (Part = LocalRect(Item.Rect.Size)) then
               Part := Part.ExpandedToPixels;
           end;
         TFragmentItemType.kLine:
           begin
+            { a line, and all that hangs out of it }
             Part := Item.Rect;
             Part.Unite(OverflowOfItems(Container, First + 1, Next));
             Part.Offset := Part.Offset - Item.Rect.Offset;
           end;
         TFragmentItemType.kBox:
+          { an inline without a box draws nothing itself }
           if Item.Box = nil then
             Part := Default(TPhysicalRect)
           else if Item.Box.BoxType = TBoxType.kInlineBox then
@@ -297,6 +324,7 @@ begin
   end;
 end;
 
+{ the box, and in it all that has no layer of its own }
 function VisualOverflowOf(Fragment: TPhysicalBoxFragment): TPhysicalRect;
 var
   Self_, Contents: TPhysicalRect;
@@ -308,16 +336,19 @@ begin
   AnObject := Fragment.LayoutObject;
   Self_ := LocalRect(Fragment.Size);
   Contents := Default(TPhysicalRect);
+  { an svg knows how large its content is }
   if (AnObject.SVG <> nil) and (AnObject.SVG.Kind = TSVGKind.kRoot) then
     Contents := TPhysicalRect.EnclosingRect(AnObject.SVG.ToParent.MapRect(AnObject.SVG.DecoratedBox))
   else
   begin
     if Fragment.Items <> nil then
       Contents := OverflowOfItems(Fragment, 0, Length(Fragment.Items.Items));
+    { floats are children even if there are lines }
     if (Fragment.Items = nil) or Fragment.HasFloatingDescendantsForPaint then
       for I := 0 to High(Fragment.Children) do
       begin
         Child := Fragment.Children[I].Fragment;
+        { a layer is added by VisualOverflowOfLayer }
         if Child.IsBox and not HasLayer(Child.LayoutObject) then
           Contents.Unite(VisualOverflowOf(TPhysicalBoxFragment(Child)) + Fragment.Children[I].Offset);
       end;
@@ -331,6 +362,7 @@ begin
         and (TLayoutTableCell(Child.LayoutObject).RowSpan <> 1) then
         Self_.Unite(VisualOverflowOf(TPhysicalBoxFragment(Child)) + Fragment.Children[I].Offset);
     end;
+  { shadows and outline of the box itself }
   ExpandByDecorations(Self_, Fragment.Style);
   if Fragment.Style.HasOutline then
   begin
@@ -343,6 +375,7 @@ end;
 
 { --- layers }
 
+{ without the layers in it }
 function OwnOverflowOf(Layer: TPaintLayer): TPhysicalRect;
 var
   Data: TObjectPaint;
@@ -353,6 +386,7 @@ begin
   Result := Default(TPhysicalRect);
   if Data.Fragment <> nil then
     Result := VisualOverflowOf(Data.Fragment)
+  { an inline: all its pieces }
   else if Data.Container <> nil then
     for I := 0 to High(Data.Container.Items.Items) do
     begin
@@ -360,6 +394,7 @@ begin
       if (Item.LayoutObject = Layer.LayoutObject) and (Item.Box <> nil) then
         Result.Unite(OverflowOfInlineBox(Data.Container, I) + Item.Rect.Offset);
     end;
+  { the page is at least as large as the window }
   if Layer.Parent = nil then
     Result.Unite(TPhysicalRect.Create(Result.Left, Result.Top,
       LayoutUnit(TLayoutView(Layer.LayoutObject).WindowWidth),
@@ -375,6 +410,7 @@ begin
   if (Layer.Parent = nil) or not Layer.LayoutObject.IsBox then
     Exit(False);
   GetOverflowClipAxes(Layer.LayoutObject, ClipsX, ClipsY);
+  { a box in it that is placed against something outside is not cut off }
   Result := ClipsX and ClipsY and (Layer.AbsoluteContainer = nil) and (Layer.FixedContainer = nil)
     and not OverflowClipMarginOutsets(PaintOf(Layer.LayoutObject).Fragment, Margin);
 end;
@@ -401,6 +437,7 @@ begin
   end;
 end;
 
+{ its own boxes and all layers in it, each with its filters and its transform }
 function VisualOverflowOfLayer(Layer: TPaintLayer): TPhysicalRect;
 
   procedure AddLayers(const Layers: TPaintLayers);
@@ -410,10 +447,13 @@ function VisualOverflowOfLayer(Layer: TPaintLayer): TPhysicalRect;
   begin
     for Child in Layers do
     begin
+      { one that was not laid out }
       if (PaintOf(Child.LayoutObject).Fragment = nil) and (PaintOf(Child.LayoutObject).Container = nil) then
         Continue;
+      { filters can make it larger }
       R := MapRectForFilters(Child.LayoutObject.Style, VisualOverflowOfLayer(Child));
       if Child.LayoutObject.IsBox and Child.LayoutObject.Style.HasTransform then
+        { in the space of the layer around it }
         R := TPhysicalRect.EnclosingRect(BoxTransformOf(PaintOf(Child.LayoutObject).Fragment).MapRect(R.ToRectF));
       VisualOverflowOfLayer.Unite(R + OffsetBetween(Child.LayoutObject, Layer.LayoutObject));
     end;
