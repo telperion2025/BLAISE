@@ -13,6 +13,7 @@ implementation
 
 uses blaise.testing, blink.string_view, blink.string_functions, blink.css_tokenizer;
 
+{ the same kind, and the same content if the kind has any }
 procedure CompareTokens(const Expected, Actual: TCSSParserToken);
 begin
   EXPECT_EQ(Ord(Expected.GetType), Ord(Actual.GetType));
@@ -25,6 +26,7 @@ begin
     kDimensionToken, kNumberToken, kPercentageToken:
       begin
         EXPECT_EQ(Expected.Value.ToString, Actual.Value.ToString);
+        { the sign matters only for a plain number }
         if Expected.GetType = kNumberToken then
           EXPECT_EQ(Ord(Expected.GetNumericSign), Ord(Actual.GetNumericSign));
         EXPECT_EQ(Ord(Expected.GetNumericValueType), Ord(Actual.GetNumericValueType));
@@ -51,6 +53,7 @@ var
   Enable: TCSSParserTokenStream.TEnableUnicodeRanges;
   I: LongInt;
 begin
+  { a range like U+26 is a token only in the description of a font }
   Stream.Init(Text);
   Enable.Enter(Stream, UnicodeRangesAllowed);
   for I := 0 to High(Tokens) do
@@ -63,6 +66,7 @@ begin
   Enable.Leave;
 end;
 
+{ a token holds no text, but only points to it }
 var
   { the texts of the tokens that are waited for }
   Kept: array[0..15] of UnicodeString;
@@ -70,17 +74,20 @@ var
 
 function Keep(const S: UnicodeString): TStringView;
 begin
+  { sixteen are enough for one test, then the first is used again }
   KeptCount := (KeptCount + 1) and 15;
   Kept[KeptCount] := S;
   Result := TStringView.Create(Kept[KeptCount]);
 end;
 
+{ one character, which may need two code units }
 function FromUChar32(C: LongInt): UnicodeString;
 begin
   Result := '';
   AppendCodePoint(Result, C);
 end;
 
+{ short names for all kinds of tokens, so that the tests are easy to read }
 function Ident(const S: UnicodeString): TCSSParserToken;
 begin
   Result := TCSSParserToken.Create(kIdentToken, Keep(S));
@@ -240,6 +247,7 @@ begin
   Result := TCSSParserToken.Create(kBadUrlToken);
 end;
 
+{ a sign that is a token by itself }
 procedure CSSTokenizerTest_SingleCharacterTokens;
 begin
   TestTokens('(', [LeftParenthesis]);
@@ -255,6 +263,7 @@ begin
   TestTokens(',,', [Comma, Comma]);
 end;
 
+{ several signs that belong together, and the longest one wins }
 procedure CSSTokenizerTest_MultipleCharacterTokens;
 begin
   TestTokens('~=', [IncludeMatch]);
@@ -269,6 +278,7 @@ begin
   TestTokens('-->', [Cdc]);
 end;
 
+{ signs without a meaning of their own }
 procedure CSSTokenizerTest_DelimiterToken;
 begin
   TestTokens('^', [Delim('^')]);
@@ -285,6 +295,7 @@ begin
   TestTokens('*^', [Delim('*'), Delim('^')]);
 end;
 
+{ spaces and all kinds of line ends together are one token }
 procedure CSSTokenizerTest_WhitespaceTokens;
 begin
   TestTokens('   ', [Whitespace]);
@@ -293,26 +304,33 @@ begin
   TestTokens(#13#10#12#9'2', [Whitespace, Number(kIntegerValueType, 2, kNoSign)]);
 end;
 
+{ a character by its number, with one space behind it that belongs to it }
 procedure CSSTokenizerTest_Escapes;
 var Replacement: UnicodeString;
 begin
+  { at most six digits, and other letters end it earlier }
   TestTokens('hel\6Co', [Ident('hello')]);
   TestTokens('\26 B', [Ident('&B')]);
   TestTokens('''hel\6c o''', [GetString('hello')]);
   TestTokens('''spac\65'#13#10's''', [GetString('spaces')]);
   TestTokens('spac\65'#13#10's', [Ident('spaces')]);
+  { this is two line ends, of which only the first belongs to the number }
   TestTokens('spac\65'#10#13's', [Ident('space'), Whitespace, Ident('s')]);
   TestTokens('sp\61'#9'c\65'#12's', [Ident('spaces')]);
   TestTokens('hel\6c  o', [Ident('hell'), Whitespace, Ident('o')]);
+  { a line end cannot be written this way }
   TestTokens('test\'#10, [Ident('test'), Delim('\'), Whitespace]);
   TestTokens('test\D799', [Ident('test' + FromUChar32($D799))]);
   TestTokens('\E000', [Ident(FromUChar32($E000))]);
+  { any other character stands for itself }
   TestTokens('te\s\t', [Ident('test')]);
   TestTokens('spaces\ in\'#9'ident', [Ident('spaces in'#9'ident')]);
   TestTokens('\.\,\:\!', [Ident('.,:!')]);
   TestTokens('\'#13, [Delim('\'), Whitespace]);
   TestTokens('\'#12, [Delim('\'), Whitespace]);
   TestTokens('\'#13#10, [Delim('\'), Whitespace]);
+  { 0, half characters and numbers that are too large become the sign for a
+    wrong character }
   Replacement := FromUChar32($FFFD);
   TestTokens('null\'#0, [Ident('null' + Replacement)]);
   TestTokens('null\'#0#0, [Ident('null' + Replacement + Replacement)]);
@@ -329,6 +347,7 @@ begin
   TestTokens('eof\', [Ident('eof' + Replacement)]);
 end;
 
+{ names: everything from $80 on counts as a letter }
 procedure CSSTokenizerTest_IdentToken;
 begin
   TestTokens('simple-ident', [Ident('simple-ident')]);
@@ -347,6 +366,7 @@ begin
   TestTokens(FromUChar32($A0), [Ident(FromUChar32($A0))]);
   TestTokens(FromUChar32($1234), [Ident(FromUChar32($1234))]);
   TestTokens(FromUChar32($12345), [Ident(FromUChar32($12345))]);
+  { the same sign for 0 and for halves }
   TestTokens(#0, [Ident(FromUChar32($FFFD))]);
   TestTokens('ab'#0'c', [Ident('ab' + FromUChar32($FFFD) + 'c')]);
   TestTokens('ab'#0'c', [Ident('ab' + FromUChar32($FFFD) + 'c')]);
@@ -362,6 +382,7 @@ begin
   TestTokens('foo' + FromUChar32($1F600), [Ident('foo' + FromUChar32($1F600))]);
   TestTokens(FromUChar32($1F600) + 'foo', [Ident(FromUChar32($1F600) + 'foo')]);
   TestTokens(FromUChar32($10FFFF), [Ident(FromUChar32($10FFFF))]);
+  { long enough that several characters are looked at together }
   TestTokens('abcdefghijklmnopqr' + FromUChar32($D800), [Ident('abcdefghijklmnopqr' + FromUChar32($FFFD))]);
   TestTokens('abcdefghijklmnopqr' + FromUChar32($DC00), [Ident('abcdefghijklmnopqr' + FromUChar32($FFFD))]);
  
@@ -373,17 +394,20 @@ begin
       [Ident('abcdefghijklmnopqr' + FromUChar32($1F600) + 'suffix')]);
 end;
 
+{ a name with a bracket directly behind it }
 procedure CSSTokenizerTest_FunctionToken;
 begin
   TestTokens('scale(2)', [Func('scale'), Number(kIntegerValueType, 2, kNoSign), RightParenthesis]);
   TestTokens('foo-bar\ baz(', [Func('foo-bar baz')]);
   TestTokens('fun\(ction(', [Func('fun(ction')]);
   TestTokens('-foo(', [Func('-foo')]);
+  { with quotation marks url is a usual function }
   TestTokens('url("foo.gif"', [Func('url'), GetString('foo.gif')]);
   TestTokens('foo(  ''bar.gif''', [Func('foo'), Whitespace, GetString('bar.gif')]);
   TestTokens('url(  ''bar.gif''', [Func('url'), GetString('bar.gif')]);
 end;
 
+{ a name behind an @ }
 procedure CSSTokenizerTest_AtKeywordToken;
 begin
   TestTokens('@at-keyword', [AtKeyword('at-keyword')]);
@@ -396,11 +420,13 @@ begin
   TestTokens('@---', [AtKeyword('---')]);
   TestTokens('@\ ', [AtKeyword(' ')]);
   TestTokens('@-\ ', [AtKeyword('- ')]);
+  { no name, so the @ stands alone }
   TestTokens('@@', [Delim('@'), Delim('@')]);
   TestTokens('@2', [Delim('@'), Number(kIntegerValueType, 2, kNoSign)]);
   TestTokens('@-1', [Delim('@'), Number(kIntegerValueType, -1, kMinusSign)]);
 end;
 
+{ an address without quotation marks is one token }
 procedure CSSTokenizerTest_UrlToken;
 begin
   TestTokens('url(foo.gif)', [Url('foo.gif')]);
@@ -409,10 +435,12 @@ begin
   TestTokens('uRL(123#test)', [Url('123#test')]);
   TestTokens('Url(escapes\ \"\''\)\()', [Url('escapes "'')(')]);
   TestTokens('UrL(   whitespace   )', [Url('whitespace')]);
+  { the end of the text ends it too }
   TestTokens('URl( whitespace-eof ', [Url('whitespace-eof')]);
   TestTokens('URL(eof', [Url('eof')]);
   TestTokens('url(not/*a*/comment)', [Url('not/*a*/comment')]);
   TestTokens('urL()', [Url('')]);
+  { what may not be in an address spoils it up to the bracket }
   TestTokens('uRl(white space),', [BadUrl, Comma]);
   TestTokens('Url(b(ad),', [BadUrl, Comma]);
   TestTokens('uRl(ba''d):', [BadUrl, Colon]);
@@ -424,6 +452,7 @@ begin
   TestTokens('url(ba''d\\))', [BadUrl, RightParenthesis]);
 end;
 
+{ a text in one kind of quotation marks or the other }
 procedure CSSTokenizerTest_StringToken;
 begin
   TestTokens('''text''', [GetString('text')]);
@@ -432,13 +461,16 @@ begin
   TestTokens('''es\''ca\"pe''', [GetString('es''ca"pe')]);
   TestTokens('''"quotes"''', [GetString('"quotes"')]);
   TestTokens('"''quotes''"', [GetString('''quotes''')]);
+  { the other kind does not end it }
   TestTokens('"mismatch''', [GetString('mismatch''')]);
   TestTokens('''text'#5#9#11'''', [GetString('text'#5#9#11)]);
   TestTokens('"end on eof', [GetString('end on eof')]);
+  { a line end behind a backslash is left out }
   TestTokens('''esca\'#10'ped''', [GetString('escaped')]);
   TestTokens('"esc\'#12'aped"', [GetString('escaped')]);
   TestTokens('''new\'#13'line''', [GetString('newline')]);
   TestTokens('"new\'#13#10'line"', [GetString('newline')]);
+  { a line end without one spoils the text }
   TestTokens('''bad'#10'string', [BadString, Whitespace, Ident('string')]);
   TestTokens('''bad'#13'string', [BadString, Whitespace, Ident('string')]);
   TestTokens('''bad'#13#10'string', [BadString, Whitespace, Ident('string')]);
@@ -448,6 +480,7 @@ begin
   TestTokens('''h\65l'#0'lo''', [GetString('hel' + FromUChar32($FFFD) + 'lo')]);
 end;
 
+{ a colour or the name of an element; only the second kind is a name }
 procedure CSSTokenizerTest_HashToken;
 begin
   TestTokens('#id-selector', [GetHash('id-selector', kHashTokenId)]);
@@ -460,6 +493,7 @@ begin
   TestTokens('#!', [Delim('#'), Delim('!')]);
 end;
 
+{ with a point or an exponent it is no integer, whatever its value }
 procedure CSSTokenizerTest_NumberToken;
 begin
   TestTokens('10', [Number(kIntegerValueType, 10, kNoSign)]);
@@ -475,10 +509,12 @@ begin
   TestTokens('-.3', [Number(kNumberValueType, -0.3, kMinusSign)]);
   TestTokens('+637.54e-2', [Number(kNumberValueType, 6.3754, kPlusSign)]);
   TestTokens('-12.34E+2', [Number(kNumberValueType, -1234, kMinusSign)]);
+  { the sign must be directly in front }
   TestTokens('+ 5', [Delim('+'), Whitespace, Number(kIntegerValueType, 5, kNoSign)]);
   TestTokens('-+12', [Delim('-'), Number(kIntegerValueType, 12, kPlusSign)]);
   TestTokens('+-21', [Delim('+'), Number(kIntegerValueType, -21, kMinusSign)]);
   TestTokens('++22', [Delim('+'), Number(kIntegerValueType, 22, kPlusSign)]);
+  { a point without a digit does not belong to it }
   TestTokens('13.', [Number(kIntegerValueType, 13, kNoSign), Delim('.')]);
   TestTokens('1.e2', [Number(kIntegerValueType, 1, kNoSign), Delim('.'), Ident('e2')]);
   TestTokens('2e3.5', [Number(kNumberValueType, 2000, kNoSign), Number(kNumberValueType, 0.5, kNoSign)]);
@@ -486,12 +522,14 @@ begin
   TestTokens('1000000000000000000000000', [Number(kIntegerValueType, 1e24, kNoSign)]);
 end;
 
+{ a number with a name directly behind it }
 procedure CSSTokenizerTest_DimensionToken;
 begin
   TestTokens('10px', [Dimension(kIntegerValueType, 10, 'px')]);
   TestTokens('12.0em', [Dimension(kNumberValueType, 12, 'em')]);
   TestTokens('-12.0em', [Dimension(kNumberValueType, -12, 'em')]);
   TestTokens('+45.6__qem', [Dimension(kNumberValueType, 45.6, '__qem')]);
+  { an e that is no exponent }
   TestTokens('5e', [Dimension(kIntegerValueType, 5, 'e')]);
   TestTokens('5px-2px', [Dimension(kIntegerValueType, 5, 'px-2px')]);
   TestTokens('5e-', [Dimension(kIntegerValueType, 5, 'e-')]);
@@ -505,6 +543,7 @@ begin
   TestTokens('2e+.5', [Dimension(kIntegerValueType, 2, 'e'), Number(kNumberValueType, 0.5, kPlusSign)]);
 end;
 
+{ a number with a per cent sign }
 procedure CSSTokenizerTest_PercentageToken;
 begin
   TestTokens('10%', [Percentage(kIntegerValueType, 10)]);
@@ -514,6 +553,7 @@ begin
   TestTokens('5%%', [Percentage(kIntegerValueType, 5), Delim('%')]);
 end;
 
+{ characters from one to another, with ? for any digit }
 procedure CSSTokenizerTest_UnicodeRangeToken;
 begin
   TestTokens('u+012345-123456', [UnicodeRng($012345, $123456)], True);
@@ -524,6 +564,7 @@ begin
   TestTokens('U+ab12??', [UnicodeRng($AB1200, $AB12FF)], True);
   TestTokens('u+??????', [UnicodeRng($000000, $FFFFFF)], True);
   TestTokens('u+??', [UnicodeRng($00, $FF)], True);
+  { at most six digits, and the rest is something else }
   TestTokens('u+222+111', [UnicodeRng($222, $222), Number(kIntegerValueType, 111, kPlusSign)], True);
   TestTokens('u+12345678', [UnicodeRng($123456, $123456), Number(kIntegerValueType, 78, kNoSign)], True);
   TestTokens('u+123-12345678', [UnicodeRng($123, $123456), Number(kIntegerValueType, 78, kNoSign)], True);
@@ -532,6 +573,7 @@ begin
   TestTokens('U+ab12???', [UnicodeRng($AB1200, $AB12FF), Delim('?')], True);
   TestTokens('u+a1?-123', [UnicodeRng($A10, $A1F), Number(kIntegerValueType, -123, kMinusSign)], True);
   TestTokens('u+1??4', [UnicodeRng($100, $1FF), Number(kIntegerValueType, 4, kNoSign)], True);
+  { where they are not allowed it falls apart into other tokens }
   TestTokens('u+z', [Ident('u'), Delim('+'), Ident('z')]);
   TestTokens('u+', [Ident('u'), Delim('+')]);
   TestTokens('u+-543', [Ident('u'), Delim('+'), Number(kIntegerValueType, -543, kMinusSign)]);
@@ -540,6 +582,7 @@ begin
   TestTokens('u+a', [UnicodeRng($A, $A)], True);
 end;
 
+{ comments are left out, also one that is never ended }
 procedure CSSTokenizerTest_CommentToken;
 begin
   TestTokens('/*comment*/a', [Ident('a')]);

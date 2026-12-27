@@ -131,6 +131,7 @@ var
   Text: TByteArray;
   MetadataSize, MetadataPieces: SizeUInt;
 
+{ a decoder that is ready for this stream }
 function Decoder(Stream: Integer): PBrotliDecoderState;
 var
   Half: SizeInt;
@@ -138,6 +139,8 @@ begin
   Result := BrotliDecoderCreateInstance(nil, nil, nil);
   { it does nothing to the other streams }
   EXPECT_TRUE(BrotliDecoderSetParameter(Result, BROTLI_DECODER_PARAM_LARGE_WINDOW, 1));
+  { the text has to be known to it, in the same two parts as when it was
+    compressed }
   if Stream = kWithDictionary then
   begin
     Half := Length(Text) div 3;
@@ -163,14 +166,17 @@ begin
   EXPECT_EQ(kStreams[kBest].Size, Size);
 end;
 
+{ the right length and the right bytes, of which only the checksum is kept }
 procedure ExpectOutput(Stream: Integer; const Output: TByteArray; Size: SizeUInt; const What: string);
 begin
   EXPECT_EQ(kStreams[Stream].Size, Size, What);
   EXPECT_EQ(kStreams[Stream].Crc, crc32(0, @Output[0], Size), What);
 end;
 
+{ the tables that every stream needs, compared by their checksums }
 procedure Tables;
 const
+  { of one, two and three bytes a letter, for what makes them into capitals }
   kWords: array[0..2] of RawByteString = (
     'timedown', #$C3#$A9't'#$C3#$A9' a'#$C3#$A9, #$E0#$A4#$B5#$E0#$A4#$BF#$E0#$A4#$9C);
   kMaxDistances: array[0..2] of LongWord = (BROTLI_MAX_ALLOWED_DISTANCE, 1 shl 20 - BROTLI_WINDOW_GAP, 100);
@@ -185,6 +191,7 @@ begin
   EXPECT_EQ($5136CB04, crc32(0, BrotliGetDictionary.data, BrotliGetDictionary.data_size));
   EXPECT_EQ($6C1497B8, crc32(0, @_kBrotliContextLookupTable, SizeOf(_kBrotliContextLookupTable)));
 
+  { all ways to change a word of the dictionary }
   Crc := 0;
   for i := 0 to BROTLI_NUM_TRANSFORMS - 1 do
     for Word in kWords do
@@ -192,6 +199,7 @@ begin
         BrotliTransformDictionaryWord(@Changed, PByte(PAnsiChar(Word)), Length(Word), i));
   EXPECT_EQ($CE092876, Crc);
 
+  { how many codes there are for distances, for all settings }
   Sum := 0;
   for Distance in kMaxDistances do
     for Postfix := 0 to 3 do
@@ -217,6 +225,7 @@ begin
   What := kStreams[Stream].What + ', ' + IntToStr(InputPiece) + ' and ' + IntToStr(OutputPiece) + ' at a time';
   State := Decoder(Stream);
   EXPECT_FALSE(BrotliDecoderIsUsed(State), What);
+  { one byte more than there should be, to see if too much comes out }
   Output := nil;
   SetLength(Output, kStreams[Stream].Size + 1);
   Input := @Streams[Stream][0];
@@ -226,6 +235,8 @@ begin
   Total := 0;
   Status := BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT;
   repeat
+    { the decoder says when it wants more, and must have used up the last
+      piece }
     if Status = BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT then
     begin
       EXPECT_EQ(0, InputSize, What);
@@ -236,13 +247,16 @@ begin
         InputSize := Left;
       Dec(Left, InputSize);
     end;
+    { never more than there is room for }
     OutputSize := OutputPiece;
     if OutputSize > SizeUInt(Length(Output)) - Total then
       OutputSize := SizeUInt(Length(Output)) - Total;
     Status := BrotliDecoderDecompressStream(State, @InputSize, @Input, @OutputSize, @Out_, @Total);
+    { the count and the place must agree }
     EXPECT_EQ(Out_ - @Output[0], Total, What);
   until Status in [BROTLI_DECODER_RESULT_ERROR, BROTLI_DECODER_RESULT_SUCCESS];
   EXPECT_EQ(Ord(BROTLI_DECODER_RESULT_SUCCESS), Ord(Status), What);
+  { nothing is left over }
   EXPECT_EQ(0, Left + InputSize, What);
   EXPECT_TRUE(BrotliDecoderIsUsed(State), What);
   EXPECT_TRUE(BrotliDecoderIsFinished(State), What);
@@ -250,6 +264,7 @@ begin
   BrotliDecoderDestroyInstance(State);
 end;
 
+{ all at once }
 procedure Whole;
 var
   i: Integer;
@@ -259,6 +274,7 @@ begin
     ReadInPieces(i, 1 shl 20, 1 shl 20);
 end;
 
+{ the smallest pieces there are, and some that fit nothing }
 procedure InPieces;
 var
   i: Integer;
@@ -273,6 +289,8 @@ begin
   end;
 end;
 
+{ without a buffer of one's own: the decoder keeps what it has, and hands it
+  out }
 procedure TakeOutput;
 var
   i: Integer;
@@ -290,6 +308,7 @@ begin
     Total := 0;
     Input := @Streams[i][0];
     InputSize := Length(Streams[i]);
+    { no room at all, so that it stops as soon as there is something }
     NoRoom := 0;
     while BrotliDecoderDecompressStream(State, @InputSize, @Input, @NoRoom, nil, nil) =
       BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT do
@@ -327,12 +346,14 @@ begin
     Crc := 0;
     for j := 0 to High(Streams[i]) do
     begin
+      { one bit is changed here, and put back below }
       Streams[i][j] := Streams[i][j] xor (1 shl (j and 7));
       State := Decoder(i);
       Input := @Streams[i][0];
       InputSize := Length(Streams[i]);
       Out_ := @Output[0];
       OutputSize := Length(Output);
+      { how it ends counts as well as what came out }
       Outcome[0] := Ord(BrotliDecoderDecompressStream(State, @InputSize, @Input, @OutputSize, @Out_, nil));
       Outcome[1] := Byte(BrotliDecoderGetErrorCode(State));
       Crc := crc32(Crc, @Outcome, 2);
@@ -345,18 +366,21 @@ begin
   end;
 end;
 
+{ called once for each piece, with its length }
 procedure MetadataStart(Opaque: Pointer; Size: SizeUInt);
 begin
   EXPECT_TRUE(Opaque = @MetadataSize);
   Inc(MetadataSize, Size);
 end;
 
+{ called with the bytes, which may come in several parts }
 procedure MetadataChunk(Opaque: Pointer; Data: PByte; Size: SizeUInt);
 begin
   EXPECT_TRUE(Opaque = @MetadataSize);
   Inc(MetadataPieces, Size);
 end;
 
+{ what is not part of the text can be had separately }
 procedure Metadata;
 var
   State: PBrotliDecoderState;
@@ -383,6 +407,7 @@ begin
   BrotliDecoderDestroyInstance(State);
 end;
 
+{ what must not work }
 procedure Refused;
 var
   State: PBrotliDecoderState;

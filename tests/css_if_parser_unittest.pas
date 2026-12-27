@@ -14,6 +14,7 @@ implementation
 uses
   blaise.testing, blink.css_parser_mode, blink.css_parser_context, blink.css_tokenizer, blink.css_if_parser;
 
+{ can it be read as the condition of an if()? }
 function ParseQuery(const Text: UnicodeString): Boolean;
 var
   Stream: TCSSParserTokenStream;
@@ -28,6 +29,8 @@ begin
   end;
 end;
 
+{ questions about the style, the window and what the browser can do, with and,
+  or and not }
 procedure CSSIfParserTest_ConsumeValidCondition;
 const
   kTests: array[0..30] of UnicodeString = (
@@ -53,6 +56,7 @@ const
     'supports((display: table-cell) and (display: list-item))',
     'media(screen) and supports(display: table-cell)',
     'media(screen) and (supports(display: table-cell) or style(--x))',
+    { a function that nobody knows is allowed, and is simply not true }
     'supports(general-enclosed)',
     'not (media(screen))',
     '(media(screen and (color))) and (style(--x))',
@@ -67,6 +71,7 @@ begin
   for Text in kTests do EXPECT_TRUE(ParseQuery(Text), UTF8Encode(Text));
 end;
 
+{ one part that cannot be read makes all of it wrong }
 procedure CSSIfParserTest_ConsumeInvalidCondition;
 const
   kTests: array[0..5] of UnicodeString = (

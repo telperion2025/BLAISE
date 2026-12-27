@@ -22,12 +22,14 @@ uses
   blink.css_parser_context, blink.css_tokenizer, blink.css_selector, blink.css_selector_parser,
   blink.computed_style_constants;
 
+{ a formula like 2n+1, with its two numbers }
 type
   TANPlusB = record
     Text: UnicodeString;
     A, B: LongInt;
   end;
 
+  { stands for the rule outside, which & refers to }
   TTestParent = class(TNestingParent)
   public
     List: TCSSSelectorList;
@@ -35,6 +37,8 @@ type
   end;
 
 const
+  { every way to write such a formula; numbers that are too large become the
+    largest there is }
   kValidANPlusB: array[0..47] of TANPlusB = (
     (Text: 'odd'; A: 2; B: 1), (Text: 'OdD'; A: 2; B: 1), (Text: 'even'; A: 2; B: 0), (Text: 'EveN'; A: 2; B: 0),
     (Text: '0'; A: 0; B: 0), (Text: '8'; A: 0; B: 8), (Text: '+12'; A: 0; B: 12), (Text: '-14'; A: 0; B: -14),
@@ -52,11 +56,14 @@ const
     (Text: '-N - 88'; A: -1; B: -88), (Text: '3091970736n + 1'; A: High(LongInt); B: 1),
     (Text: '-3091970736n + 1'; A: Low(LongInt); B: 1), (Text: 'N- 3091970736'; A: 1; B: -High(LongInt)),
     (Text: 'N+ 3091970736'; A: 1; B: High(LongInt)));
+  { a space or a sign at a wrong place }
   kInvalidANPlusB: array[0..9] of UnicodeString = (
     ' odd', '+ n', '3m+4', '12n--34', '12n- -34', '12n- +34', '23n-+43', '10n 5', '10n + +5', '10n + -5');
+  { what is no element of its own cannot be in these lists }
   kPseudoElementsInCompoundLists: array[0..7] of UnicodeString = (
     ':not(::before)', ':not(::content)', ':host(::before)', ':host(::content)', ':host-context(::before)',
     ':host-context(::content)', ':-webkit-any(::after, ::before)', ':-webkit-any(::content, span)');
+  { what may follow such a part, and what may not }
   kValidSimpleAfterPseudoElementInCompound: array[0..9] of UnicodeString = (
     '::-webkit-volume-slider:hover', '::selection:window-inactive', '::search-text:current',
     '::search-text:not(:current)', '::-webkit-scrollbar:disabled', '::-webkit-volume-slider:not(:hover)',
@@ -70,17 +77,21 @@ const
     'div ::before.a', '::slotted(div):hover', '::slotted(div)::slotted(span)', '::slotted(div)::before:hover',
     '::slotted(div)::before::slotted(span)', '::slotted(*)::first-letter', '::slotted(.class)::first-line',
     '::slotted([attr])::-webkit-scrollbar');
+  { wrong, but the browser's own sheet uses it }
   kWorkaroundForInvalidCustomPseudoInUAStyle: array[0..1] of UnicodeString = (
     'video::-webkit-media-text-track-region-container.scrolling',
     'input[type="range" i]::-webkit-media-slider-container > div');
+  { nothing can be within them }
   kInvalidPseudoElementInNonRightmostCompound: array[0..4] of UnicodeString = (
     '::-webkit-volume-slider *', '::before *', '::-webkit-scrollbar *', '::cue *', '::selection *');
+  { a namespace that was not declared, and signs that stand alone }
   kUnresolvedNamespacePrefix: array[0..2] of UnicodeString = (
     'ns|div', 'div ns|div', 'div ns|div ');
   kUnexpectedPipe: array[0..2] of UnicodeString = (
     'div | .c', '| div', ' | div');
   kAttributeSelectorUniversalInvalid: array[0..1] of UnicodeString = (
     '[*]', '[*|*]');
+  { parts that an element shows to the outside }
   kShadowPartPseudoElementValid: array[0..2] of UnicodeString = (
     '::part(ident)', 'host::part(ident)', 'host::part(ident):hover');
   kShadowPartAndBeforeAfterPseudoElementValid: array[0..5] of UnicodeString = (
@@ -157,15 +168,18 @@ const
     '::part(foo):has(:hover, :where(.a))', '', '::part(foo):has(:hover, .a)', '', '::part(foo):has(:state(bar), .a)',
     '', '::part(foo):has(:enabled)', '', '::-webkit-scrollbar:has(:enabled)', '',
     '::selection:has(:window-inactive)', '', '::-webkit-input-placeholder:has(:hover)', '');
+  { the text, and how it is written back: a * that says nothing is left out }
   kSerializedUniversal: array[0..19] of UnicodeString = (
     '*::-webkit-volume-slider', '::-webkit-volume-slider', '*::cue(i)', '::cue(i)', '*:host-context(.x)',
     '*:host-context(.x)', '*:host', '*:host', '|*::-webkit-volume-slider', '|*::-webkit-volume-slider', '|*::cue(i)',
     '|*::cue(i)', '*|*::-webkit-volume-slider', '::-webkit-volume-slider', '*|*::cue(i)', '::cue(i)',
     'ns|*::-webkit-volume-slider', 'ns|*::-webkit-volume-slider', 'ns|*::cue(i)', 'ns|*::cue(i)');
+  { only the browser's own sheet may use these }
   kInternalPseudo: array[0..8] of UnicodeString = (
     '::-internal-whatever', '::-internal-media-controls-text-track-list', ':-internal-is-html',
     ':-internal-list-box', ':-internal-multi-select-focus', ':-internal-shadow-host-has-non-auto-appearance',
     ':-internal-spatial-navigation-focus', ':-internal-video-persistent', ':-internal-video-persistent-ancestor');
+  { a selector, and below it the marks for the test }
   kScopeContaining: array[0..39] of UnicodeString = (
     '.a', '  ', 'div > .a', '        ', 'div > :is(.b, main) ~ .a', '                        ', ':scope', '^     ',
     '.a :scope', '   ^     ', '.a > :scope > .b', '     ^          ', ':scope > :scope', '^        ^     ',
@@ -178,6 +192,7 @@ const
     '     ^        ^        ', '.a > :is(.b, &, .c)& .d', '     ^       ^     ^   ', '.a > :is(.b, &, .c)& .d&',
     '     ^       ^     ^   ^', '.a > :is(.b, &, &, .c)& .d&', '     ^       ^  ^     ^   ^', '.a > :has(> &)& > .b',
     '     ^      ^ ^     ');
+  { languages: empty, simple, with a star, wrong but allowed, and wrong }
   kLangEmpty: array[0..0] of UnicodeString = (
     ':lang()');
   kLangLanguageRangeIdent: array[0..6] of UnicodeString = (
@@ -207,6 +222,7 @@ const
     ':lang("en US")', ':lang("en.US")', ':lang(en, "*-US")', ':lang("*", en)', ':lang(en, "fr-*", ja)',
     ':lang("en", fr)', ':lang(  en  ,  fr  ,  de  )', ':lang( "*" , en )');
 
+{ what the observer has seen }
 var Observed: UnicodeString;
 
 function TTestParent.FirstSelector: PCSSSelector;
@@ -214,6 +230,7 @@ begin
   Result := List.First;
 end;
 
+{ a list of selectors, in a rule for div if it is nested }
 function Parse(const Text: UnicodeString; Mode: TCSSParserMode = kHTMLStandardMode;
   NestingType: TCSSNestingType = TCSSNestingType.kNone): TCSSSelectorList;
 var
@@ -234,18 +251,21 @@ begin
   Result := TCSSSelectorList.Create(ParseSelector(Stream, Options));
 end;
 
+{ all of these must be understood }
 procedure ExpectValid(const Texts: array of UnicodeString);
 var I: LongInt;
 begin
   for I := 0 to High(Texts) do EXPECT_TRUE(Parse(Texts[I]).IsValid, UTF8Encode(Texts[I]));
 end;
 
+{ the same as a part of the browser's own sheet }
 procedure ExpectValidInUASheet(const Texts: array of UnicodeString);
 var I: LongInt;
 begin
   for I := 0 to High(Texts) do EXPECT_TRUE(Parse(Texts[I], kUASheetMode).IsValid, UTF8Encode(Texts[I]));
 end;
 
+{ none of these may be understood }
 procedure ExpectInvalid(const Texts: array of UnicodeString);
 var I: LongInt;
 begin
@@ -267,6 +287,7 @@ begin
     EXPECT_EQ(Texts[I * 2 + 1], Parse(Texts[I * 2]).SelectorsText, UTF8Encode(Texts[I * 2]));
 end;
 
+{ both numbers must be right }
 procedure ValidANPlusB;
 var
   Stream: TCSSParserTokenStream;
@@ -281,6 +302,7 @@ begin
   end;
 end;
 
+{ none of them is a formula }
 procedure InvalidANPlusB;
 var
   Stream: TCSSParserTokenStream;
@@ -293,6 +315,7 @@ begin
   end;
 end;
 
+{ the tests with nothing but a list from above }
 procedure PseudoElementsInCompoundLists;
 begin
   ExpectInvalid(kPseudoElementsInCompoundLists);
@@ -408,6 +431,7 @@ begin
   ExpectInvalid(kLangExtendedLangRangesParsing);
 end;
 
+{ here the namespace ns is known }
 procedure SerializedUniversal;
 var
   Stream: TCSSParserTokenStream;
@@ -425,12 +449,14 @@ begin
   end;
 end;
 
+{ a page cannot use them, but the browser can }
 procedure InternalPseudo;
 begin
   ExpectInvalid(kInternalPseudo);
   ExpectValidInUASheet(kInternalPseudo);
 end;
 
+{ the leftmost part of the one selector }
 function LastPart(List: TCSSSelectorList): PCSSSelector;
 begin
   Result := List.First;
@@ -439,6 +465,7 @@ begin
   while Result.NextSimpleSelector <> nil do Result := Result.NextSimpleSelector;
 end;
 
+{ the parts that are shown while one page changes into the next }
 procedure TransitionPseudoStyles;
 
   procedure Expect(const Text, Argument: UnicodeString; PseudoType: TPseudoType);
@@ -450,6 +477,7 @@ procedure TransitionPseudoStyles;
   end;
 
 begin
+  { the star is kept as an empty name }
   Expect('html::view-transition-group(*)', '', kPseudoViewTransitionGroup);
   Expect('html::view-transition-group(foo)', 'foo', kPseudoViewTransitionGroup);
   Expect('html::view-transition-image-pair(foo)', 'foo', kPseudoViewTransitionImagePair);
@@ -458,10 +486,12 @@ begin
   Expect('html::view-transition-new(foo)', 'foo', kPseudoViewTransitionNew);
   Expect('::view-transition-group(foo)', 'foo', kPseudoViewTransitionGroup);
   Expect('div::view-transition-group(*)', '', kPseudoViewTransitionGroup);
+  { nothing may follow it }
   EXPECT_FALSE(Parse('::view-transition-group(*)::before').IsValid);
   EXPECT_FALSE(Parse('::view-transition-group(*):hover').IsValid);
 end;
 
+{ the buttons and marks for scrolling }
 procedure ScrollControlPseudos;
 begin
   EXPECT_TRUE(LastPart(Parse('ul::scroll-marker-group')).PseudoType = kPseudoScrollMarkerGroup);
@@ -471,6 +501,7 @@ begin
   EXPECT_TRUE(LastPart(Parse('div::scroll-button(*)')).PseudoType = kPseudoScrollButton);
 end;
 
+{ a column of a box that is scrolled }
 procedure ColumnPseudo;
 begin
   EXPECT_TRUE(LastPart(Parse('.scroller::column')).PseudoType = kPseudoColumn);
@@ -480,6 +511,7 @@ begin
   EXPECT_FALSE(Parse('div::after::column').IsValid);
 end;
 
+{ the list is empty, as what was in it is not allowed there }
 procedure PseudoChild_InPseudoList_FeatureDisabled;
 var List: TCSSSelectorList;
 begin
@@ -501,6 +533,7 @@ begin
   EXPECT_EQ(#$212A'lass', Parse('#\212alass').First.Value.Text);
 end;
 
+{ for old pages upper and lower case are the same, but the text is kept }
 procedure ASCIILowerHTMLQuirks;
 begin
   EXPECT_EQ(#$212A'bd', Parse('\212a bd', kHTMLQuirksMode).First.TagQName.LocalName.Text);
@@ -510,6 +543,7 @@ begin
   EXPECT_EQ('.'#$212A'LASS', Parse('.\212aLASS', kHTMLQuirksMode).SelectorsText);
 end;
 
+{ some parts lie in a tree of their own, so the way there is not a usual one }
 procedure ImplicitShadowCrossingCombinators;
 
   procedure Expect(const Text: UnicodeString; const Names: array of UnicodeString;
@@ -518,6 +552,7 @@ procedure ImplicitShadowCrossingCombinators;
     Part: PCSSSelector;
     I: LongInt;
   begin
+    { from right to left, each part with the way to the next }
     Part := Parse(Text).First;
     for I := 0 to High(Names) do
     begin
@@ -537,6 +572,7 @@ begin
   Expect('video::-webkit-media-controls', ['-webkit-media-controls', 'video'], [kUAShadow, kSubSelector]);
 end;
 
+{ the part that the parser added by itself, or nil }
 function ImplicitPart(const Text: UnicodeString; NestingType: TCSSNestingType): PCSSSelector;
 begin
   Result := LastPart(Parse(Text, kHTMLStandardMode, NestingType));
@@ -551,6 +587,7 @@ begin
   if Part = nil then Result := kPseudoUnknown else Result := Part.PseudoType;
 end;
 
+{ & or :scope is added at the left, unless it is there already }
 procedure NestingTypeImpliedDescendant;
 begin
   EXPECT_TRUE(ImplicitPseudo('.foo', TCSSNestingType.kNesting) = kPseudoParent);
@@ -583,6 +620,7 @@ begin
   EXPECT_TRUE(ImplicitPseudo(':scope .foo', TCSSNestingType.kNone) = kPseudoUnknown);
 end;
 
+{ what was added counts like what is written }
 procedure ImplicitSelectorIsScopeContaining;
 begin
   EXPECT_TRUE(ImplicitPart('> .a', TCSSNestingType.kNesting).IsScopeContaining);
@@ -646,12 +684,14 @@ begin
   end;
 end;
 
+{ not turned on in this version }
 procedure ToolFormSubmitActive_Disabled;
 begin
   EXPECT_FALSE(Parse(':tool-form-active').IsValid);
   EXPECT_FALSE(Parse(':tool-submit-active').IsValid);
 end;
 
+{ is told where each selector begins and ends }
 type
   TObserver = class
     procedure Selector(Start, Finish: LongInt);
@@ -665,6 +705,7 @@ begin
   Observed := Observed + A + '-' + B + #32;
 end;
 
+{ for the inspector, which shows where they are }
 procedure ObservedSelectors;
 var
   Stream: TCSSParserTokenStream;
@@ -675,25 +716,31 @@ begin
   Observer := TObserver.Create;
   Observed := '';
   Stream.Init('.a , b > c{ }');
+  { it returns how many parts there are, and stops at the bracket }
   EXPECT_EQ(4, Length(ConsumeSelector(Stream, Options, Observer.Selector)) + 1);
   EXPECT_EQ('0-3 5-10 ', Observed);
   EXPECT_TRUE(Stream.Peek.GetType = kLeftBraceToken);
   Observed := '';
   Stream.Init('.a, %, b { }');
+  { one of them is wrong, so there is nothing }
   EXPECT_EQ(0, Length(ConsumeSelector(Stream, Options, Observer.Selector)));
   EXPECT_TRUE(Stream.Peek.GetType = kCommaToken);
   Observer.Free;
 end;
 
+{ the name of one part, as a script gives it }
 procedure PseudoElement;
 var Argument: TAtomicString;
 begin
   EXPECT_TRUE(ParsePseudoElement('::before', Argument) = kPseudoIdBefore);
+  { this one may be written with one colon, as in old pages }
   EXPECT_TRUE(ParsePseudoElement(':AFTER', Argument) = kPseudoIdAfter);
   EXPECT_TRUE(ParsePseudoElement('::marker', Argument) = kPseudoIdMarker);
   EXPECT_TRUE(ParsePseudoElement(':marker', Argument) = kPseudoIdInvalid);
+  { without a colon it is the element itself }
   EXPECT_TRUE(ParsePseudoElement('marker', Argument) = kPseudoIdNone);
   EXPECT_TRUE(ParsePseudoElement('::nothing', Argument) = kPseudoIdInvalid);
+  { unknown, but allowed, as pages use it }
   EXPECT_TRUE(ParsePseudoElement('::-webkit-nothing', Argument) = kPseudoIdNone);
   EXPECT_TRUE(ParsePseudoElement('::highlight(a)', Argument) = kPseudoIdHighlight);
   EXPECT_EQ('a', Argument.Text);

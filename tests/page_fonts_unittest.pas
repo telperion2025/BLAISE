@@ -36,6 +36,7 @@ end;
 
 { --- FontFaceCacheTest --- }
 
+{ a font as a page describes it, put into the list }
 procedure AddFace(Cache: TFontFaceCache; const Descriptors: UnicodeString; const Family: UnicodeString = 'Arial');
 var Sheet: TStyleSheetContents; Media: TMediaValues; Face: TFontFace;
 begin
@@ -55,6 +56,7 @@ var Description: TFontDescription; Face: TCSSSegmentedFontFace;
 
   function Text(const Range: TFontSelectionRange): string;
   begin
+    { one number, or two if the font can be anything between them }
     Result := FloatToStr(Range.Minimum.ToFloat);
     if Range.IsRange then Result := Result + '-' + FloatToStr(Range.Maximum.ToFloat);
   end;
@@ -65,10 +67,12 @@ begin
   Description.Style := Slope;
   Description.SetWeight(Weight);
   Face := Cache.Get(Description, TAtomicString.Create('Arial'));
+  { there is none with this name }
   if Face = nil then Exit('none');
   Result := Text(Face.Capabilities.Width) + ' ' + Text(Face.Capabilities.Slope) + ' ' + Text(Face.Capabilities.Weight);
 end;
 
+{ two that differ in one thing are two fonts }
 procedure FontFaceCacheTest_Instantiate;
 var Cache: TFontFaceCache;
 begin
@@ -78,6 +82,7 @@ begin
   EXPECT_EQ(2, Cache.SegmentedFaceCount);
 end;
 
+{ only one of them is narrow }
 procedure FontFaceCacheTest_SimpleWidthMatch;
 var Cache: TFontFaceCache;
 begin
@@ -85,9 +90,11 @@ begin
   AddFace(Cache, 'font-stretch: ultra-expanded; font-style: normal; font-weight: 400');
   AddFace(Cache, 'font-stretch: condensed; font-style: normal; font-weight: 400');
   EXPECT_EQ(2, Cache.SegmentedFaceCount);
+  { 75% wide }
   EXPECT_EQ('75 0 400', Found(Cache, kCondensedWidthValue, kNormalSlopeValue, kNormalWeightValue));
 end;
 
+{ 700 is asked for, so the heavier one is nearer }
 procedure FontFaceCacheTest_SimpleWeightMatch;
 var Cache: TFontFaceCache;
 begin
@@ -98,6 +105,7 @@ begin
   EXPECT_EQ('100 0 900', Found(Cache, kNormalWidthValue, kNormalSlopeValue, kBoldWeightValue));
 end;
 
+{ fonts that can have any weight between two }
 procedure FontFaceCacheTest_WidthRangeMatching;
 var Cache: TFontFaceCache;
 begin
@@ -108,6 +116,7 @@ begin
   EXPECT_EQ('100 0 700-800', Found(Cache, kNormalWidthValue, kNormalSlopeValue, kBoldWeightValue));
 end;
 
+{ around 450 there is a rule of its own for what is near }
 procedure FontFaceCacheTest_WidthRangeMatchingBetween400500;
 var Cache: TFontFaceCache; Weight: TFontSelectionValue;
 begin
@@ -122,6 +131,7 @@ begin
   EXPECT_EQ('100 0 475-485', Found(Cache, kNormalWidthValue, kNormalSlopeValue, Weight));
 end;
 
+{ fonts that can be more or less wide }
 procedure FontFaceCacheTest_StretchRangeMatching;
 var Cache: TFontFaceCache;
 begin
@@ -132,6 +142,7 @@ begin
   EXPECT_EQ('110-120 0 400', Found(Cache, TFontSelectionValue.Create(105), kNormalSlopeValue, kNormalWeightValue));
 end;
 
+{ fonts that can lean more or less }
 procedure FontFaceCacheTest_ObliqueRangeMatching;
 var Cache: TFontFaceCache;
 begin
@@ -142,6 +153,8 @@ begin
   EXPECT_EQ('100 30-35 400', Found(Cache, kNormalWidthValue, kItalicSlopeValue, kNormalWeightValue));
 end;
 
+{ names that would have the same number in a table, as they hold broken pairs of
+  code units }
 procedure FontFaceCacheTest_CaseInsensitiveFamilySurrogateCollision;
 const
   kFamilyA = UnicodeString(#$D801#$D801#$DC01#$D801#$DC01#$DC02#$EFE1#$E001);
@@ -162,6 +175,8 @@ begin
   EXPECT_TRUE(Get(kFamilyA) <> nil);
   EXPECT_TRUE(Get(kFamilyB) <> nil);
   EXPECT_TRUE(Get(kFamilyA) <> Get(kFamilyB));
+  { capital and small letters are the same, also those that need two code
+    units }
   AddFace(Cache, '', kSigmaUpper);
   EXPECT_TRUE(Get(kSigmaUpper) <> nil);
   EXPECT_TRUE(Get(kSigmaUpper) = Get(kSigmaLower));
@@ -169,12 +184,14 @@ end;
 
 { --- FontSizeFunctionsTest --- }
 
+{ the user can say how small letters may get }
 procedure FontSizeFunctionsTest_GetComputedSizeFromSpecifiedSize_MinFontSize;
 var Settings: TStyleSettings;
 begin
   Settings := TStyleSettings.Create(ParseHTMLDocument('<!DOCTYPE html>'), 800, 600);
   Settings.MinimumFontSize := 100;
   Settings.MinimumLogicalFontSize := 0;
+  { twice the size, for a page at a zoom of 2 }
   EXPECT_DOUBLE_EQ(200, ComputedFontSize(Settings, 2, 1, True));
   EXPECT_DOUBLE_EQ(200, ComputedFontSize(Settings, 2, 1, False));
   EXPECT_DOUBLE_EQ(200, ComputedFontSize(Settings, 2, 40, True));
@@ -183,6 +200,7 @@ begin
   EXPECT_DOUBLE_EQ(240, ComputedFontSize(Settings, 2, 120, False));
 end;
 
+{ a limit only for sizes that the page has not written itself }
 procedure FontSizeFunctionsTest_GetComputedSizeFromSpecifiedSize_MinLogicalFontSize;
 var Settings: TStyleSettings; Size: LongInt;
 begin
@@ -190,6 +208,7 @@ begin
   Settings.MinimumFontSize := 0;
   Settings.MinimumLogicalFontSize := 100;
   for Size in TArray<LongInt>.Create(1, 10, 40, 120) do
+    { the page has written it, so the limit does not count }
     EXPECT_DOUBLE_EQ(Size * 2, ComputedFontSize(Settings, 2, Size, True));
   EXPECT_DOUBLE_EQ(200, ComputedFontSize(Settings, 2, 1, False));
   EXPECT_DOUBLE_EQ(200, ComputedFontSize(Settings, 2, 10, False));
@@ -197,6 +216,7 @@ begin
   EXPECT_DOUBLE_EQ(240, ComputedFontSize(Settings, 2, 120, False));
 end;
 
+{ sizes such as small and large, which depend on what the user has chosen }
 procedure FontSizeFunctionsTest_TestFontSizeForKeyword;
 
   procedure Check(const Html: UnicodeString; Size, FixedSize: LongInt; IsMonospace: Boolean; Keyword: LongInt;
@@ -216,9 +236,11 @@ const
   kMedium = 4;
   kLarge = 5;
 begin
+  { a table for pages of today }
   Check('<!DOCTYPE html>', 14, 11, False, kMedium, 14);
   Check('<!DOCTYPE html>', 14, 11, True, kSmall, 10);
   Check('<!DOCTYPE html>', 14, 11, False, kLarge, 17);
+  { another table for old pages }
   Check('<p>', 14, 11, False, kMedium, 14);
   Check('<p>', 14, 11, True, kSmall, 9);
   Check('<p>', 14, 11, False, kLarge, 17);
@@ -226,6 +248,7 @@ end;
 
 { --- the fonts themselves --- }
 
+{ the same font, packed in two ways, must come out the same }
 procedure PageFontsTest_Woff;
 var Plain, Woff, Woff2: TSimpleFontData; Letter: AnsiChar;
 
@@ -243,6 +266,7 @@ begin
   Plain := Load('ArimoBold');
   Woff := Load('BoldWoff');
   Woff2 := Load('BoldWoff2');
+  { letters, a space, and pairs that move together }
   for Letter in RawByteString('AVabc ') do
   begin
     EXPECT_TRUE(Plain.GlyphForCharacter(Ord(Letter)) <> 0, Letter);
@@ -253,6 +277,7 @@ begin
     EXPECT_TRUE(Plain.PreciseBoundsForGlyph(Plain.GlyphForCharacter(Ord(Letter))) =
       Woff2.PreciseBoundsForGlyph(Woff2.GlyphForCharacter(Ord(Letter))), Letter);
   end;
+  { the lines are as far apart }
   EXPECT_EQ(Plain.FontMetrics.LineSpacing, Woff2.FontMetrics.LineSpacing);
 end;
 
@@ -265,23 +290,28 @@ begin
   begin
     Data := ReadTestFont(Name);
     EXPECT_TRUE(ProcessFont(Data, Font), Name);
+    { cut off somewhere }
     for I := 0 to 99 do EXPECT_FALSE(ProcessFont(Copy(Data, 0, I * Length(Data) div 200), Font), Name);
     for I := 0 to Length(Data) div 7 - 1 do
     begin
       Broken := Copy(Data);
+      { one byte is wrong }
       Broken[I * 7] := Broken[I * 7] xor $5A;
       if ProcessFont(Broken, Font) then
       begin
         Inc(Taken);
+        { it was good enough, so it must be possible to use it }
         TFontCustomPlatformData.FromBytes(Broken);
       end;
     end;
   end;
+  { some mistakes do not matter }
   EXPECT_TRUE(Taken > 0);
 end;
 
 { --- a page with fonts --- }
 
+{ a page, and the fonts that it asks for }
 type
   TPage = class
   private
@@ -302,6 +332,7 @@ type
 constructor TPage.Create(const Css, Body: UnicodeString);
 begin
   UseTestFonts;
+  { the page itself }
   FDocument.Obj := ParseHTMLDocument('<!DOCTYPE html><style>' + Css + '</style><body>' + Body);
   FEngine.Obj := TStyleEngine.Create(FDocument.Obj, TGURL.Create(SV('http://a.test/')),
     TMediaValuesData.Create(800, 600));
@@ -313,6 +344,7 @@ end;
 function TPage.LoadFont(const Url: TGURL; out Data: TBytes): Boolean;
 var Name: RawByteString;
 begin
+  { the name without the slash before it }
   Name := Copy(Url.Path, 2, Length(Url.Path));
   FLoaded := FLoaded + Name + ' ';
   Data := ReadTestFont(Name);
@@ -324,12 +356,14 @@ begin
   FEngine.Obj.RecalcStyle;
 end;
 
+{ only now what was asked for is read }
 procedure TPage.Load;
 begin
   FEngine.Obj.FontSelector.Loader.LoadWaiting;
   Restyle;
 end;
 
+{ goes through the page until it is found }
 function TPage.StyleOfId(const Id: UnicodeString): TComputedStyle;
 var Element: TElement;
 begin
@@ -344,11 +378,13 @@ function TPage.Width(const Id: UnicodeString; Letter: WideChar): Single;
 var Font: TFont; Iterator: TFontFallbackIterator; Range: TFontDataForRangeSet; Data: TSimpleFontData;
 begin
   Font := StyleOfId(Id).Font;
+  { a letter must be needed before its font is loaded }
   Font.WillUseFontData(Letter);
   Iterator := Font.CreateFallbackIterator(kPriorityText);
   while Iterator.HasNext do
   begin
     Range := Iterator.Next([Ord(Letter)]);
+    { no font has this letter }
     if (Range = nil) or (Range.FontData = nil) then Break;
     Data := Range.FontData;
     if ((Range.Ranges = nil) or Range.Ranges.Contains(Ord(Letter))) and
@@ -358,6 +394,7 @@ begin
   Result := -1;
 end;
 
+{ how wide the letters of the right font are }
 const
   { of A and a in Arimo Bold with 100 pixels }
   kBoldA = 72.216796875;
@@ -378,6 +415,7 @@ begin
   EXPECT_FALSE(Page.StyleOfId('a').Font.PrimaryFont.IsLoadingFallback);
   Page.Load;
   EXPECT_EQ('BoldWoff2 ', Page.FLoaded);
+  { the font has arrived }
   EXPECT_DOUBLE_EQ(Single(kBoldA), Page.Width('a', 'A'));
   EXPECT_FALSE(Page.StyleOfId('a').Font.ShouldSkipDrawing);
   { once is enough }
@@ -389,15 +427,18 @@ begin
   Page.Free;
 end;
 
+{ the sources are tried one after the other }
 procedure PageFontsTest_NextSource;
 var Page: TPage;
 begin
   Page := TPage.Create('@font-face { font-family: Web; src: local(No such font), url(missing), ' +
+    { this kind of font nobody reads any more, so it is not even asked for }
     'url(x) format("embedded-opentype"), url(BoldWoff) } #a { font: 100px Web, Ahem }' +
     '@font-face { font-family: Gone; src: url(missing) } #b { font: 100px Gone, Ahem }', '<p id=a>A<p id=b>A');
   Page.Width('a', 'A');
   Page.Width('b', 'A');
   Page.Load;
+  { only two of them were asked for }
   EXPECT_EQ('missing BoldWoff ', Page.FLoaded);
   EXPECT_DOUBLE_EQ(Single(kBoldA), Page.Width('a', 'A'));
   { Ahem }
@@ -405,6 +446,7 @@ begin
   Page.Free;
 end;
 
+{ the whole font is written in the style sheet }
 procedure PageFontsTest_DataUrl;
 var Page: TPage; Data: TBytes; Text: RawByteString;
 begin
@@ -414,11 +456,13 @@ begin
     UnicodeString(Base64Encode(SV(Text))) + '") } #a { font: 100px Web, Ahem }', '<p id=a>A');
   Page.Width('a', 'A');
   Page.Load;
+  { nothing else had to be read }
   EXPECT_EQ('', Page.FLoaded);
   EXPECT_DOUBLE_EQ(Single(kBoldA), Page.Width('a', 'A'));
   Page.Free;
 end;
 
+{ a font of the system, by its own name }
 procedure PageFontsTest_LocalByUniqueName;
 var Page: TPage;
 begin
@@ -431,6 +475,7 @@ begin
   Page.Free;
 end;
 
+{ a font that is only for some letters }
 procedure PageFontsTest_UnicodeRange;
 var Page: TPage;
 begin
@@ -446,6 +491,8 @@ begin
   Page.Free;
 end;
 
+{ of two fonts with the same name the later one wins, and with layers the later
+  layer }
 procedure PageFontsTest_LastRuleAndHighestLayerWin;
 var Page: TPage;
 begin
@@ -460,6 +507,7 @@ begin
   Page.Free;
 end;
 
+{ the page can say that a font is smaller or higher than it is }
 procedure PageFontsTest_Overrides;
 var Page: TPage; Font: TSimpleFontData;
 begin
@@ -467,18 +515,22 @@ begin
     'descent-override: 40%; line-gap-override: 20% } #a { font: 100px Web }', '<p id=a>A');
   EXPECT_ABOUT(50, Page.Width('a', 'A'));
   Font := Page.StyleOfId('a').Font.PrimaryFont;
+  { 120% of half of 100 pixels }
   EXPECT_EQ(60, Font.FontMetrics.Ascent);
   EXPECT_EQ(20, Font.FontMetrics.Descent);
+  { with 10 pixels between the lines }
   EXPECT_EQ(90, Font.FontMetrics.LineSpacing);
   Page.Free;
 end;
 
+{ a font that has no bold letters gets some that are made up }
 procedure PageFontsTest_SyntheticBold;
 var Page: TPage;
 begin
   Page := TPage.Create('@font-face { font-family: Web; src: local(Ahem) }' +
     '@font-face { font-family: Heavy; src: local(Arimo-Bold); font-weight: 700 }' +
     '#a { font: bold italic 100px Web } #b { font: bold 100px Heavy }' +
+    { the page does not want any }
     '#c { font: bold 100px Web; font-synthesis: none }', '<p id=a>A<p id=b>A<p id=c>A');
   EXPECT_TRUE(Page.StyleOfId('a').Font.PrimaryFont.PlatformData.SyntheticBold);
   EXPECT_TRUE(Page.StyleOfId('a').Font.PrimaryFont.PlatformData.SyntheticItalic);
@@ -489,6 +541,7 @@ end;
 
 { --- what a style asks for --- }
 
+{ lengths that are measured with letters }
 procedure PageFontsTest_Units;
 var Page: TPage; Style: TComputedStyle;
 
@@ -504,6 +557,7 @@ begin
     'margin-bottom: 1rex } #a { line-height: 1.5 } #b { zoom: 2 } #c { font-size: 1ch }' +
     '#d { font: 100px Arimo; width: 1ch }', '<p id=a>A<p id=b>A<p id=c>A<p id=d>A');
   Style := Page.StyleOfId('a');
+  { ex, ch, ic, cap and lh, and then the same for the root }
   Check(TCSSPropertyID.kWidth, 40);
   Check(TCSSPropertyID.kHeight, 50);
   Check(TCSSPropertyID.kPaddingLeft, 50);
@@ -512,6 +566,7 @@ begin
   Check(TCSSPropertyID.kMarginTop, 20);
   Check(TCSSPropertyID.kMarginLeft, 20);
   Check(TCSSPropertyID.kMarginBottom, 16);
+  { twice as large on a page part with a zoom }
   Style := Page.StyleOfId('b');
   Check(TCSSPropertyID.kWidth, 80);
   Check(TCSSPropertyID.kPaddingTop, 100);
@@ -525,6 +580,7 @@ begin
   Page.Free;
 end;
 
+{ all that a style can say about its font }
 procedure PageFontsTest_Description;
 var Page: TPage; Font: PFontDescription;
 begin
@@ -536,6 +592,7 @@ begin
   Font := Page.StyleOfId('a').Font.Description;
   EXPECT_EQ(2, Length(Font.Family));
   EXPECT_EQ('Web', Font.Family[0].Name.Text);
+  { a name that the page gives, and one for a whole kind of fonts }
   EXPECT_FALSE(Font.Family[0].IsGeneric);
   EXPECT_EQ('sans-serif', Font.Family[1].Name.Text);
   EXPECT_TRUE(Font.Family[1].IsGeneric);
@@ -546,6 +603,7 @@ begin
   EXPECT_TRUE(Font.VariantCaps = kSmallCaps);
   EXPECT_DOUBLE_EQ(3, Font.LetterSpacing);
   EXPECT_DOUBLE_EQ(40, Font.WordSpacing);
+  { the same one twice counts only once, and the last value wins }
   EXPECT_EQ(2, Length(Font.FeatureSettings));
   EXPECT_EQ(3, Font.FeatureSettings[1].Value);
   EXPECT_TRUE(Font.Kerning = kNoneKerning);
@@ -554,11 +612,13 @@ begin
   EXPECT_TRUE(Font.Ligatures.Common = kDisabledLigaturesState);
   EXPECT_TRUE(Font.Orientation = kFontVerticalMixed);
   EXPECT_EQ('ja', Font.Locale.LocaleString.Text);
+  { the child takes over all but the size }
   EXPECT_DOUBLE_EQ(41, Page.StyleOfId('b').Font.Description.ComputedSize);
   EXPECT_TRUE(Page.StyleOfId('c').Font.Description.GenericFamily = kStandardFamily);
   Page.Free;
 end;
 
+{ a style that changes nothing about the font uses the same one }
 procedure PageFontsTest_SharedWithTheParent;
 var Page: TPage;
 begin
@@ -569,6 +629,7 @@ begin
   Page.Free;
 end;
 
+{ makes fonts look alike in size, measured by their small letters }
 procedure PageFontsTest_SizeAdjust;
 var Page: TPage;
 begin

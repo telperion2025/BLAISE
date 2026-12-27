@@ -21,6 +21,7 @@ implementation
 uses base.base64, base.strings.string_view, compression_utils, blink.atomic_string, blink.font_cache,
   skia.font_manager;
 
+{ the files are packed and written as text }
 const
 {$I shaping_fonts.inc}
 
@@ -32,6 +33,7 @@ type
 var
   Manager: TSkFontManager;
 
+{ joins the lines, and unpacks them }
 function Unpack(const Rows: array of TRow): TBytes;
 var Text, Packed_, Bytes: RawByteString; Row: TRow;
 begin
@@ -44,6 +46,7 @@ begin
   Move(Bytes[1], Result[0], Length(Bytes));
 end;
 
+{ the font manager asks for them by name }
 function ReadTestFont(const Name: RawByteString): TBytes;
 begin
   if Name = 'Arimo' then Result := Unpack(kArimo)
@@ -57,6 +60,8 @@ begin
   else Result := nil;
 end;
 
+{ the pages of the tests use only these, so that the results are the same
+  everywhere }
 procedure UseTestFonts;
 var Name: string;
 begin
@@ -65,11 +70,13 @@ begin
     Manager := TSkFontManager.Create(ReadTestFont);
     for Name in kNames do Manager.AddFile(Name);
     Manager.DefaultFamily := 'Arimo';
+    { the font that pages have when they ask for none }
     Manager.AddAlias('Times New Roman', 'Arimo');
   end;
   FontCache.FontManager := Manager;
 end;
 
+{ a style that asks for this font only }
 function TestDescription(const Family: UnicodeString; Size: Single): TFontDescription;
 begin
   Result := TFontDescription.Create;
@@ -84,6 +91,7 @@ begin
   Result := TFont.Create(TestDescription(Family, Size), TFontSelector.Create);
 end;
 
+{ at the end of the program }
 finalization
   Manager.Free;
 end.

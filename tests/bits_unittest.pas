@@ -21,6 +21,7 @@ const
 procedure TestLog2Floor;
 var I: LongInt; Value: LongWord;
 begin
+  { there is no logarithm of 0 }
   EXPECT_EQ(-1, Log2Floor(0));
   EXPECT_EQ(0, Log2Floor(1));
   EXPECT_EQ(1, Log2Floor(2));
@@ -28,6 +29,7 @@ begin
   EXPECT_EQ(2, Log2Floor(4));
   for I := 3 to 30 do
   begin
+    { just at, above and below each power of two }
     Value := LongWord(1) shl I;
     EXPECT_EQ(I, Log2Floor(Value));
     EXPECT_EQ(I, Log2Floor(Value + 1));
@@ -35,6 +37,7 @@ begin
     EXPECT_EQ(I - 1, Log2Floor(Value - 1));
     EXPECT_EQ(I - 1, Log2Floor(Value - 2));
   end;
+  { all bits are set }
   EXPECT_EQ(31, Log2Floor($FFFFFFFF));
 end;
 
@@ -49,6 +52,7 @@ begin
   for I := 3 to 30 do
   begin
     Value := LongWord(1) shl I;
+    { the same numbers, but rounded up }
     EXPECT_EQ(I, Log2Ceiling(Value));
     EXPECT_EQ(I + 1, Log2Ceiling(Value + 1));
     EXPECT_EQ(I + 1, Log2Ceiling(Value + 2));
@@ -58,12 +62,14 @@ begin
   EXPECT_EQ(32, Log2Ceiling($FFFFFFFF));
 end;
 
+{ a number and a pointer must give the same }
 procedure Up(Wanted, Size, Alignment: SizeUInt);
 begin
   EXPECT_TRUE(Wanted = AlignUp(Size, Alignment), 'number');
   EXPECT_TRUE(PByte(Wanted) = AlignUp(PByte(Size), Alignment), 'pointer');
 end;
 
+{ a number and a pointer must give the same }
 procedure Down(Wanted, Size, Alignment: SizeUInt);
 begin
   EXPECT_TRUE(Wanted = AlignDown(Size, Alignment), 'number');
@@ -79,6 +85,7 @@ begin
   Up(4096, 4096, 4096);
   Up(4096, 4095, 4096);
   Up(8192, 4097, 4096);
+  { near the end of what there is }
   Up(SizeMax - 31, SizeMax - 62, 32);
   Up(SizeMax div 2 + 1, 1, SizeMax div 2 + 1);
 end;
@@ -92,6 +99,7 @@ begin
   Down(4096, 4096, 4096);
   Down(0, 4095, 4096);
   Down(4096, 4097, 4096);
+  { near the end of what there is }
   Down(SizeMax - 63, SizeMax - 62, 32);
   Down(SizeMax - 31, SizeMax, 32);
   Down(0, 1, SizeMax div 2 + 1);

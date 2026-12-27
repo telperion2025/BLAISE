@@ -33,11 +33,13 @@ begin
   Move(Data[0], Result[0], Length(Data));
 end;
 
+{ other tests need this font too }
 function VariedCffFontBytes: TBytes;
 begin
   Result := BytesOf(kVariedCffFont);
 end;
 
+{ one with names, one with numbers in place of the names, and one whose weight can be set }
 function FontBytes(Font: LongInt): TBytes;
 begin
   case Font of
@@ -48,12 +50,14 @@ begin
   end;
 end;
 
+{ a weight of 0 leaves the font as it is }
 function CreateFont(const Bytes: TBytes; Weight: LongInt): TSkrifaFont;
 begin
   if Weight = 0 then Exit(TSkrifaFont.Create(Bytes));
   Result := TSkrifaFont.Create(Bytes, 0, [TVariationSetting.Create(FontTag('wght'), Weight)]);
 end;
 
+{ the same points as FreeType finds }
 procedure Outlines;
 var Font: TSkrifaFont; I: LongInt; Path: TGlyphPath;
 begin
@@ -67,6 +71,7 @@ begin
   end;
 end;
 
+{ there is no letter with this number }
 procedure NoSuchGlyph;
 var Font: TSkrifaFont; Path: TGlyphPath;
 begin
@@ -76,6 +81,7 @@ begin
   Font.Free;
 end;
 
+{ a broken font may give wrong letters, but must not stop the program }
 procedure BrokenFonts;
 var Bytes, Part: TBytes; Font: TSkrifaFont; Which, Size, Glyph, I, Drawn: LongInt; Path: TGlyphPath;
 begin
@@ -96,9 +102,11 @@ begin
         Font := CreateFont(Part, Ord(Which = 2) * 613);
         for Glyph := 0 to 15 do
           if GlyphOutline(Font, Glyph, 16, Path) then Inc(Drawn)
+          { if it says no, nothing may be left in the path }
           else EXPECT_EQ(0, Path.VerbCount);
         Font.Free;
       end;
+    { in spite of all that, most letters could be drawn }
     EXPECT_TRUE(Drawn > Length(Bytes));
   end;
 end;

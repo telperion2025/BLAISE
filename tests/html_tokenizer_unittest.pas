@@ -21,6 +21,7 @@ uses
   blaise.testing, blink.segmented_string, blink.html_entity_parser, blink.html_tokenizer, blink.literal_buffer,
   blink.qualified_name;
 
+{ copies must see the same character as the original }
 procedure CheckCurrent(const Original: TSegmentedString; const Text: UnicodeString);
 var Copied, Assigned: TSegmentedString;
 begin
@@ -33,6 +34,7 @@ begin
   EXPECT_EQ(Ord(Text[1]), Ord(Assigned.CurrentChar));
 end;
 
+{ what a script writes is put before what has not been read yet }
 procedure CurrentChar;
 var Original: TSegmentedString;
 begin
@@ -46,6 +48,7 @@ begin
   CheckCurrent(Original, 'bcde');
 end;
 
+{ a text in three pieces }
 function Three(const A, B, C: UnicodeString): TSegmentedString;
 begin
   Result := TSegmentedString.Create(A);
@@ -53,6 +56,7 @@ begin
   Result.Append(TSegmentedString.Create(C));
 end;
 
+{ pieces that are put in front of others }
 procedure Prepend;
 var S: TSegmentedString;
 begin
@@ -61,6 +65,7 @@ begin
   EXPECT_EQ(UnicodeString('123456'), S.ToString);
 end;
 
+{ counts what was read, across pieces }
 procedure AdvanceSubstringConsumesCharacters;
 var S: TSegmentedString; I: LongInt;
 begin
@@ -72,6 +77,7 @@ begin
   end;
 end;
 
+{ how much is left, how much was read, and in which line and column }
 procedure CheckPlace(const S: TSegmentedString; Len, Consumed, Column, Line: SizeInt; C: WideChar);
 begin
   EXPECT_EQ(Len, S.Length);
@@ -81,6 +87,7 @@ begin
   EXPECT_EQ(Ord(C), Ord(S.CurrentChar));
 end;
 
+{ several characters at once }
 procedure AdvanceCurrentString;
 var S: TSegmentedString;
 begin
@@ -89,6 +96,7 @@ begin
   CheckPlace(S, 6, 4, 4, 0, '4');
 end;
 
+{ beyond the end of a piece }
 procedure AdvanceThroughMultipleStrings;
 var S: TSegmentedString;
 begin
@@ -97,6 +105,7 @@ begin
   CheckPlace(S, 1, 2, 0, 0, 'c');
 end;
 
+{ with a line end among them }
 procedure AdvanceThroughNextString;
 var S: TSegmentedString;
 begin
@@ -107,6 +116,7 @@ begin
   CheckPlace(S, 6, 12, 2, 1, 'b');
 end;
 
+{ more could follow, so nothing is taken yet }
 procedure ConsumeHTMLEntityIncomplete;
 var Source: TSegmentedString; Entity: TDecodedHTMLEntity; NotEnough: Boolean;
 begin
@@ -123,6 +133,7 @@ begin
   Result := THTMLTokenizer.Create(Options);
 end;
 
+{ the text stops between the name and its attribute }
 procedure ZeroOffsetAttributeNameRange;
 var Tokenizer: THTMLTokenizer; Input: TSegmentedString;
 begin
@@ -134,6 +145,7 @@ begin
   Tokenizer.Free;
 end;
 
+{ a question mark with a name }
 procedure ProcessingInstruction;
 var Tokenizer: THTMLTokenizer; Input: TSegmentedString; Token: THTMLToken;
 begin
@@ -146,6 +158,7 @@ begin
   Tokenizer.Free;
 end;
 
+{ did the text have a character that was written as a name? }
 procedure CheckHasEntity(const Text: UnicodeString; Wanted: Boolean);
 var Tokenizer: THTMLTokenizer; Input: TSegmentedString; Token: THTMLToken;
 begin
@@ -180,12 +193,14 @@ begin
   while True do
   begin
     Token := Tokenizer.NextToken(Input);
+    { it needs more text }
     if Token = nil then
     begin
       if At > Length(Text) + 1 then Break;
       if At <= Length(Text) then Input.Append(TSegmentedString.Create(Copy(Text, At, Piece)))
       else
       begin
+        { an end is marked, after which nothing comes }
         Input.Append(TSegmentedString.Create(#0));
         Input.Close;
       end;
@@ -206,6 +221,8 @@ begin
       Result := Result + ' ' + Token.PublicIdentifier + ',' + Token.SystemIdentifier;
     if Token.TokenType = kStartTag then
     begin
+      { it depends on the element how the text after it is read, for example in
+        a script }
       if Token.SelfClosing then Result := Result + '/';
       Tokenizer.UpdateStateFor(LookupHTMLTag(Token.Data^.AsAtomicString));
     end;
@@ -215,6 +232,7 @@ begin
   Tokenizer.Free;
 end;
 
+{ however the text is cut, the tokens must be the same }
 procedure InPieces;
 const
   kText = '<!DOCTYPE html PUBLIC "-//x" ''sys''><P CLASS="a&amp;b" id=x hidden>One'#13#10'two &lt; &notit; &#x41;' +
@@ -231,6 +249,7 @@ begin
   EXPECT_EQ(UnicodeString(kWanted), Tokens(kText, 1000));
 end;
 
+{ names of characters; one of them stands for two }
 procedure Entities;
 var Entity: TDecodedHTMLEntity;
 begin

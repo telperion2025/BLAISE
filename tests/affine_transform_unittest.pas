@@ -21,6 +21,7 @@ begin
   Result := TAffineTransform.Create(A, B, C, D, E, F);
 end;
 
+{ so that a failure shows all six numbers }
 function Text(const M: TAffineTransform): string;
 begin
   Result := Format('%.6g %.6g %.6g %.6g %.6g %.6g', [M.A, M.B, M.C, M.D, M.E, M.F]);
@@ -31,6 +32,7 @@ begin
   EXPECT_TRUE(Expected = Actual, Text(Expected) + ' is not ' + Text(Actual));
 end;
 
+{ each number by itself is enough to make it something else }
 procedure IsIdentity;
 var
   A: TAffineTransform;
@@ -44,6 +46,7 @@ begin
   EXPECT_FALSE(T(1, 0, 0, 1, 0, 2).IsIdentity, 'F');
 end;
 
+{ scaling and turning are more than moving }
 procedure IsIdentityOrTranslation;
 var
   A: TAffineTransform;
@@ -58,6 +61,7 @@ begin
   EXPECT_FALSE(A.IsIdentityOrTranslation, 'turned');
 end;
 
+{ the order matters: A * B is not B * A }
 procedure Multiply;
 var
   A, B, C, D, A1: TAffineTransform;
@@ -69,12 +73,14 @@ begin
   Same(T(70, 100, 150, 220, 235, 346), C);
   Same(T(70, 100, 150, 220, 280, 400), D);
   A1 := A;
+  { the same, but in place }
   A.PreConcat(B);
   B.PreConcat(A1);
   Same(C, A);
   Same(D, B);
 end;
 
+{ like Multiply, with the factors the other way round }
 procedure PreMultiply;
 var
   A, B, A1: TAffineTransform;
@@ -88,6 +94,7 @@ begin
   Same(T(70, 100, 150, 220, 235, 346), B);
 end;
 
+{ a matrix that only moves is multiplied in a shorter way }
 procedure MultiplyOneTranslation;
 var
   A, B: TAffineTransform;
@@ -98,6 +105,7 @@ begin
   Same(T(1, 2, 3, 4, 55, 66), B * A);
 end;
 
+{ what makes everything flat cannot be undone }
 procedure IsInvertible;
 var
   A: TAffineTransform;
@@ -111,6 +119,7 @@ begin
   EXPECT_FALSE(T(2, 1, 2, 1, 0, 0).IsInvertible, 'a line');
 end;
 
+{ what was done last is undone first }
 procedure Inverse;
 var
   A, B: TAffineTransform;
@@ -119,12 +128,14 @@ begin
   Same(TAffineTransform.Translation(1, -2), TAffineTransform.Translation(-1, 2).Inverse);
   Same(TAffineTransform.Scaling(2, -0.25), TAffineTransform.Scaling(0.5, -4).Inverse);
   A.Translate(-1, 2);
+  { two steps, undone in the opposite order }
   A.Scale(0.5, -4);
   B.Scale(2, -0.25);
   B.Translate(1, -2);
   Same(B, A.Inverse);
 end;
 
+{ a matrix may be multiplied by itself in place }
 procedure MultiplySelf;
 var
   A, B: TAffineTransform;
@@ -137,6 +148,7 @@ begin
   Same(A, B);
 end;
 
+{ whatever goes in, no coordinate comes out as infinite }
 procedure ValidRangedMatrix;
 const
   kMost: Double = 1.7976931348623157e308;
@@ -171,6 +183,7 @@ begin
   Check(-kMost, NegInfinity);
 end;
 
+{ the transform attribute of SVG: what is read, and how it is written back }
 procedure TransformList;
 
   procedure Check(const Source: UnicodeString; const Expected: string);
@@ -180,10 +193,12 @@ procedure TransformList;
 
 begin
   Check('', 'none');
+  { what is left out gets its usual value }
   Check(' translate(10) ', 'translate(10, 0)');
   Check('translate( 10,20 )scale(2) , rotate(45 1 2)', 'translate(10, 20) scale(2, 2) rotate(45deg, 1, 2)');
   Check('rotate(45 0 0) skewX(1)skewY(-2)', 'rotate(45deg) skewX(1deg) skewY(-2deg)');
   Check('matrix (1 0 0 1 5 6)', 'matrix(1, 0, 0, 1, 5, 6)');
+  { one mistake, and nothing of the list counts }
   Check('rotate(45 1)', 'none');
   Check('scale(1,)', 'none');
   Check('scale(1),', 'none');
@@ -192,6 +207,7 @@ begin
   Check('Scale(1)', 'none');
 end;
 
+{ the preserveAspectRatio attribute: where a picture goes in a box of another shape }
 procedure AspectRatio;
 
   procedure Check(const Source: UnicodeString; const Expected, Placed: string);
@@ -200,7 +216,9 @@ procedure AspectRatio;
     Dest, Picture: TRectF;
   begin
     Ratio := TSVGPreserveAspectRatio.Parse(Source);
+    { as a matrix, for a view box }
     EXPECT_EQ(Expected, Text(Ratio.ComputeTransform(TRectF.Create(10, 20, 100, 50), TSizeF.Create(200, 200))));
+    { as two rectangles, for a picture }
     Dest := TRectF.Create(0, 0, 200, 200);
     Picture := TRectF.Create(0, 0, 100, 50);
     Ratio.TransformRect(Dest, Picture);
@@ -209,13 +227,16 @@ procedure AspectRatio;
   end;
 
 begin
+  { nothing given: the whole picture, in the middle }
   Check('', '2 0 0 2 -20 10', '0 50 200 100 < 0 0 100 50');
   Check('xMidYMin', '2 0 0 2 -20 -40', '0 0 200 100 < 0 0 100 50');
   Check(' xMaxYMax meet ', '2 0 0 2 -20 60', '0 100 200 100 < 0 0 100 50');
   Check('none slice', '2 0 0 4 -20 -80', '0 0 200 200 < 0 0 100 50');
+  { slice: the box is full, and what is too much is cut off }
   Check('xMidYMid slice', '4 0 0 4 -140 -80', '0 0 200 200 < 25 0 50 50');
   Check('xMinYMin slice', '4 0 0 4 -40 -80', '0 0 200 200 < 0 0 50 50');
   Check('xMaxYMin slice', '4 0 0 4 -240 -80', '0 0 200 200 < 50 0 50 50');
+  { a word that does not exist, so all of it counts as not given }
   Check('xMinYMin cut', '2 0 0 2 -20 10', '0 50 200 100 < 0 0 100 50');
 end;
 

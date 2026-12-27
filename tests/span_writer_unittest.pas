@@ -24,6 +24,7 @@ type
   TIntSpan = TSpan<LongInt>;
   TIntWriter = TSpanWriter<LongInt>;
 
+{ tells which number is wrong }
 procedure ExpectInts(const Wanted: array of LongInt; const Got: TIntSpan);
 var I: SizeInt;
 begin
@@ -40,11 +41,13 @@ begin
     if I < Length(Got) then EXPECT_EQ(Wanted[I], Got[I], 'byte ' + NumberToString(I));
 end;
 
+{ the memory of the array itself }
 function SpanOf(const A: TInts): TIntSpan;
 begin
   Result := TIntSpan.Create(Pointer(A), Length(A));
 end;
 
+{ at first all of it is free }
 procedure Construct;
 var A: TInts; R: TIntWriter;
 begin
@@ -55,6 +58,7 @@ begin
   EXPECT_EQ(5, R.RemainingSpan.Len);
 end;
 
+{ several numbers at once }
 procedure WriteSpan;
 var A: TInts; R: TIntWriter;
 
@@ -71,8 +75,10 @@ begin
   EXPECT_EQ(0, R.NumWritten);
   EXPECT_TRUE(R.Write(SpanOf([9, 8])));
   ExpectAll(3, 2, [9, 8, 3, 4, 5]);
+  { writing nothing always works }
   EXPECT_TRUE(R.Write(SpanOf(nil)));
   ExpectAll(3, 2, [9, 8, 3, 4, 5]);
+  { more than there is room for, so nothing is written }
   EXPECT_FALSE(R.Write(SpanOf([7, 6, -1, -1])));
   ExpectAll(3, 2, [9, 8, 3, 4, 5]);
   EXPECT_TRUE(R.Write(SpanOf([7, 6, -1])));
@@ -81,6 +87,7 @@ begin
   ExpectAll(0, 5, [9, 8, 7, 6, -1]);
 end;
 
+{ one number after the other }
 procedure WriteValue;
 var A: TInts; R: TIntWriter;
 begin
@@ -102,6 +109,7 @@ begin
   EXPECT_EQ('88', A[1]);
 end;
 
+{ leaves out some places, and gives them back to be filled later }
 procedure Skip;
 var A: TInts; R: TIntWriter; S: TIntSpan;
 begin
@@ -118,6 +126,7 @@ begin
   ExpectInts([3, 4, 5], R.RemainingSpan);
 end;
 
+{ fresh bytes for each check }
 type
   { a writer of five bytes or nine, with one skipped }
   TByteCase = record
@@ -140,6 +149,7 @@ begin
   EXPECT_TRUE(Result.Skip(1));
 end;
 
+{ the lowest byte first }
 procedure WriteLittleEndian_Unsigned;
 var C: TByteCase; R: TByteSpanWriter;
 begin
@@ -161,6 +171,7 @@ begin
   ExpectBytes([1, 9, 8, 7, 6, 5, 4, 3, 2], C.Nine);
 end;
 
+{ the same for numbers with a sign }
 procedure WriteLittleEndian_Signed;
 var C: TByteCase; R: TByteSpanWriter;
 begin
@@ -182,6 +193,7 @@ begin
   ExpectBytes([1, $F7, $F7, $F8, $F9, $FA, $FB, $FC, $FD], C.Nine);
 end;
 
+{ the highest byte first }
 procedure WriteBigEndian_Unsigned;
 var C: TByteCase; R: TByteSpanWriter;
 begin
@@ -202,6 +214,7 @@ begin
   ExpectBytes([1, 2, 3, 4, 5, 6, 7, 8, 9], C.Nine);
 end;
 
+{ the same for numbers with a sign }
 procedure WriteBigEndian_Signed;
 var C: TByteCase; R: TByteSpanWriter;
 begin
@@ -219,11 +232,13 @@ begin
   ExpectBytes([1, $FD, $FC, $FB, $FA, $F9, $F8, $F7, $F7], C.Nine);
 end;
 
+{ letters instead of numbers }
 procedure Chars;
 type TCharSpan = TSpan<AnsiChar>;
 var A, New: RawByteString; R: TSpanWriter<AnsiChar>;
 begin
   A := 'abcde';
+  { a text of its own, as it will be written over }
   UniqueString(AnsiString(A));
   New := 'fg';
   R.Create(TCharSpan.Create(@A[1], 5));

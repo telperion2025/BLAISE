@@ -33,6 +33,7 @@ const
     ((10, 20, 40, 50), (10, 20, 40, 50), (20, 30, 30, 40)),
     ((10, 20, 40, 50), (10, 20, 40, 50), (20, 30, 40, 50)));
 
+{ a rectangle that is surely covered by the two together, and as large as possible }
 procedure MaximumCoveredRectOfInts;
 
   function R(const N: TNumbers): TRect;
@@ -47,6 +48,7 @@ begin
     EXPECT_TRUE(R(kCovered[I, 0]) = MaximumCoveredRect(R(kCovered[I, 1]), R(kCovered[I, 2])));
 end;
 
+{ the same with parts of pixels }
 procedure MaximumCoveredRectOfFloats;
 
   function R(const N: TNumbers): TRectF;

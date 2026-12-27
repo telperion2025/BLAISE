@@ -19,7 +19,9 @@ uses
   v8.parser, v8.runtime, v8.zone;
 
 const
+  { how deep the compiler may go before it gives up }
   kStackSize = 4 shl 20;
+  { longer texts V8 does not write, only their length }
   kMaxShortPrintLength = 1024;
 
 var
@@ -60,6 +62,7 @@ begin
     Result := ' ' + UTF16ToUTF8(Name.Text);
 end;
 
+{ V8 has a flat list of these, with one, two or three entries for each name }
 function DeclarationsText(Declarations: TTopLevelDeclarations): string;
 var
   I, Count: LongInt;
@@ -74,6 +77,7 @@ begin
   Result := Format('<FixedArray[%d]>', [Count]);
 end;
 
+{ only the properties up to the first computed name are known beforehand, and each needs two places }
 function ObjectText(Literal: TObjectLiteral): string;
 var
   I, Count: LongInt;
@@ -90,6 +94,7 @@ begin
   Result := Format('<ObjectBoilerplateDescription[%d]>', [2 * Count]);
 end;
 
+{ the values up to the first spread are known beforehand }
 function ArrayText(Literal: TArrayLiteral): string;
 var
   Count: LongInt;
@@ -106,6 +111,7 @@ begin
     [GetEnumName(TypeInfo(TElementsKind), Ord(Kind)), Count]);
 end;
 
+{ the constants as V8 prints them, but without addresses, which differ each time }
 function ConstantText(const Constant: TConstant): string;
 begin
   case Constant.Kind of
@@ -138,8 +144,10 @@ begin
   end;
 end;
 
+{ each line has the place in the script, the offset, the bytes and the name }
 procedure PrintCode(const Bytes: TZoneList<Byte>; const Positions: TZoneList<Byte>);
 const
+  { e for an expression and s for a statement; large if the debugger can stop there }
   kMarks: array[Boolean, Boolean] of string = (('e', 'E'), ('s', 'S'));
 var
   Position: TSourcePositionIterator;
@@ -152,6 +160,7 @@ begin
     Position.Init(nil, 0)
   else
     Position.Init(PByte(Positions.At(0)), Positions.Count);
+  { the place of the function itself belongs to no bytecode }
   if not Position.IsDone and (Position.CodeOffset = kFunctionEntryOffset) then
     Position.Advance;
   Offset := 0;
@@ -167,6 +176,7 @@ begin
     Prefix := 0;
     Scale := TOperandScale.kSingle;
     Code := TBytecode(Bytes[Offset]);
+    { a prefix makes the numbers behind it twice or four times as wide }
     if Code in [TBytecode.kWide, TBytecode.kExtraWide] then
     begin
       Scale := TOperandScale(1 + Ord(Code = TBytecode.kExtraWide));
@@ -209,6 +219,7 @@ begin
   end;
 end;
 
+{ the bytecode of one function, then what belongs to it }
 procedure PrintFunction(Literal: TFunctionLiteral; Generator: TBytecodeGenerator);
 var
   Constants: TZoneList<TConstant>;
@@ -217,6 +228,7 @@ var
 begin
   WriteLn(TrimRight('function ' + HeaderText(Literal)));
   WriteLn(Format('length %d, parameters %d, registers %d', [Generator.Writer.Bytes.Count,
+    { V8 counts this as a parameter too }
     Literal.Scope.ParameterCount + 1, Generator.RegisterCount]));
   PrintCode(Generator.Writer.Bytes, Generator.Writer.Positions);
   Generator.Constants.CopyTo(Constants);
@@ -225,6 +237,7 @@ begin
     WriteLn(ConstantText(Constants[I]));
   Count := 0;
   for I := 0 to Generator.Writer.Handlers.Count - 1 do
+    { some were given up because the code in them can never run }
     Inc(Count, Ord(not Generator.Writer.Handlers[I].IsDropped));
   WriteLn('handlers ', Count);
   for I := 0 to Generator.Writer.Handlers.Count - 1 do
@@ -243,6 +256,7 @@ var
   Bytes: RawByteString;
   Info: TParseInfo;
   Parser: TParser;
+  { functions that were found but not yet compiled }
   Waiting: TZoneList<TFunctionLiteral>;
   Literal: TFunctionLiteral;
   Generator: TBytecodeGenerator;
@@ -267,6 +281,7 @@ begin
     WriteLn('error');
   while Waiting.Count > 0 do
   begin
+    { the last one first, as V8 does }
     Literal := Waiting.RemoveLast;
     Generator := TBytecodeGenerator.Create(Literal, Info.Factory, StackLimit);
     if not Generator.Generate then
@@ -275,6 +290,7 @@ begin
       Break;
     end;
     PrintFunction(Literal, Generator);
+    { the functions within this one }
     Waiting.AddAll(Generator.EagerFunctions);
   end;
   Parser.Free;

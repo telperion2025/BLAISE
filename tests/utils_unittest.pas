@@ -23,6 +23,7 @@ uses SysUtils, base.containers.span, zlib.zutil, zlib.deflate, zlib.inflate, com
   blaise.testing;
 
 const
+  { bytes that once made it read beyond its memory }
   checkMatchCrashData: array[0..1059] of Byte = (
     1, 0, 0, 0, 0, 0, 197, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 88, 0, 0, 0, 0, 0, 16, 0, 0,
     0, 0, 0, 30, 0, 0, 0, 0, 0, 0, 0, 31, 0, 110, 110, 110, 0, 0, 0, 0, 110, 1, 57, 110, 110, 0, 0, 0, 0, 247,
@@ -61,6 +62,7 @@ const
     0, 0, 0, 0, 0, 0, 0, 235, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 64, 0, 64, 0, 0, 0, 88, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 88, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 1, 5, 0, 0, 0, 93, 16, 110, 110, 165, 47, 0, 0,
     149, 135, 0, 110);
+  { long rows of the same byte }
   kRleSource: array[0..766] of Byte = (
     49, 100, 56, 50, 48, 50, 48, 54, 101, 53, 56, 53, 50, 97, 48, 54, 101, 53, 50, 102, 48, 52, 56, 55, 97, 49,
     56, 54, 55, 55, 49, 57, 10, 101, 98, 0, 159, 255, 198, 198, 198, 255, 9, 0, 98, 0, 159, 255, 198, 198, 198,
@@ -86,6 +88,8 @@ const
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0);
+  { bytes that can hardly be made smaller, so that it needs all the room it
+    asked for }
   kBoundSource: array[0..133] of Byte = (
     49, 255, 255, 20, 45, 49, 167, 56, 55, 255, 255, 255, 223, 255, 49, 255, 3, 78, 0, 0, 141, 253, 209, 163, 29,
     195, 43, 60, 199, 123, 112, 35, 134, 13, 148, 102, 212, 4, 184, 103, 7, 102, 225, 102, 156, 164, 78, 48, 70,
@@ -93,6 +97,7 @@ const
     41, 192, 82, 28, 105, 216, 170, 221, 14, 61, 1, 0, 0, 22, 195, 45, 53, 244, 163, 167, 158, 229, 68, 18, 112,
     49, 174, 43, 75, 90, 161, 85, 19, 36, 163, 118, 228, 169, 180, 161, 237, 234, 253, 197, 234, 66, 106, 12, 42,
     124, 96, 160, 144, 183, 194, 157, 167, 202, 217);
+  { many different groups of three letters, which fill the tables }
   zFixedCorruptionData: RawByteString =
     'AAABAACAADAAEAAFAAGAAHAAIAAJAAKAALAAMAANAAOAAPAAQAARAASAATAAUAAVAAWAAXAAYAAZABBABCABDABEABFABGABHABIABJABKABLABM' +
     'ABNABOABPABQABRABSABTABUABVABWABXABYABZACBACCACDACEACFACGACHACIACJACKACLACMACNACOACPACQACRACSACTACUACVACWACXACYA' +
@@ -388,6 +393,7 @@ const
     'SRPSSPSTPSUPSVPSWPSXPSYPSZPTOVXOVYOVZOWPOWQOWROWSOWTOWUOWVOWWOWXOWYOWZOXPOXQOXROXSOXTOXUOXVOXWOXXOXYOXZOYPOYQOYR' +
     'OYSOYTOYUOYVOYWOYXOYYOYZOZPOZQOZROZSOZTOZUOZVOZWQPTRPTSPTTPTUPTV';
 
+{ all of them 0 }
 function NewBytes(Size: SizeInt): TByteArray;
 begin
   Result := nil;
@@ -405,18 +411,21 @@ begin
   Result := SpansEqual(AsByteSpan(A), AsByteSpan(B));
 end;
 
+{ what is to be read next }
 procedure SetInput(var Stream: z_stream; Data: Pointer; Size: SizeInt);
 begin
   Stream.next_in := Data;
   Stream.avail_in := Size;
 end;
 
+{ where there is room for what comes out }
 procedure SetOutput(var Stream: z_stream; Data: Pointer; Size: SizeInt);
 begin
   Stream.next_out := Data;
   Stream.avail_out := Size;
 end;
 
+{ packed and unpacked again, it must be what it was }
 procedure TestRoundTrip(const Input: TByteArray; WrapperType: TWrapperType; CompressionLevel: LongInt);
 var
   Compressed, Decompressed: TByteArray;
@@ -424,6 +433,7 @@ var
   What: string;
 begin
   What := IntToStr(Length(Input)) + ' bytes, level ' + IntToStr(CompressionLevel);
+  { enough room also for what gets longer by packing }
   Compressed := NewBytes(GzipExpectedCompressedSize(Length(Input)));
   Decompressed := NewBytes(Length(Input));
   CompressedSize := Length(Compressed);
@@ -436,6 +446,7 @@ begin
   EXPECT_TRUE(SameBytes(Input, Decompressed), What);
 end;
 
+{ bytes that count up, again and again }
 procedure TestPayloads(InputSize: SizeInt; WrapperType: TWrapperType; CompressionLevel: LongInt = Z_DEFAULT_COMPRESSION);
 var
   Input: TByteArray;
@@ -446,24 +457,28 @@ begin
   TestRoundTrip(Input, WrapperType, CompressionLevel);
 end;
 
+{ with a header and a sum as zlib writes them }
 procedure ZlibWrapper;
 var I: SizeInt;
 begin
   for I := 1 to 1023 do TestPayloads(I, TWrapperType.ZLIB);
 end;
 
+{ with those of a gzip file }
 procedure GzipWrapper;
 var I: SizeInt;
 begin
   for I := 1 to 1023 do TestPayloads(I, TWrapperType.GZIP);
 end;
 
+{ without any }
 procedure RawWrapper;
 var I: SizeInt;
 begin
   for I := 1 to 1023 do TestPayloads(I, TWrapperType.ZRAW);
 end;
 
+{ much more than fits into the window of 32 KB }
 procedure LargePayloads;
 const
   kLengths: array[0..12] of SizeInt = (6000, 8000, 10000, 15000, 20000, 30000, 50000, 100000, 150000, 2500000,
@@ -477,6 +492,7 @@ begin
   end;
 end;
 
+{ from fast to small }
 procedure CompressionLevels;
 var Level: LongInt;
 begin
@@ -487,6 +503,8 @@ begin
   end;
 end;
 
+{ tests that zlib brings along, which go through nearly every line of the
+  unpacker }
 procedure InflateCover;
 begin
   cover_support;
@@ -495,11 +513,13 @@ begin
   cover_fast;
 end;
 
+{ a mistake with a long extra field in the header, which was found in 2022 }
 procedure InflateCVE;
 begin
   cover_CVE_2022_37434;
 end;
 
+{ level 0 only copies }
 procedure DeflateStored;
 var Input: TByteArray;
 begin
@@ -508,6 +528,7 @@ begin
   TestRoundTrip(Input, TWrapperType.GZIP, 0);
 end;
 
+{ unpacked piece by piece, as there is only room for 4096 bytes at a time }
 procedure StreamingInflate;
 var
   Src, CompBuf, DecompBuf: TByteArray;
@@ -518,6 +539,7 @@ begin
   { 40000 bytes that become fewer than 4096 }
   Src := NewBytes(40000);
   for I := 0 to High(Src) do Src[I] := I mod 40;
+  { all that is packed fits into this }
   CompBuf := NewBytes(4096);
   DecompBuf := NewBytes(4096);
   EXPECT_EQ(Z_OK, deflateInit(@CompStrm, Z_BEST_COMPRESSION));
@@ -530,12 +552,14 @@ begin
   begin
     SetOutput(DecompStrm, @DecompBuf[0], Length(DecompBuf));
     Ret := inflate(@DecompStrm, Z_FINISH);
+    { no more room is no mistake here }
     if (Ret <> Z_OK) and (Ret <> Z_STREAM_END) and (Ret <> Z_BUF_ERROR) then
     begin
       ADD_FAILURE('inflate: ' + IntToStr(Ret));
       Break;
     end;
     NumOut := Length(DecompBuf) - DecompStrm.avail_out;
+    { the piece is what stands at the same place in the source }
     for I := 0 to NumOut - 1 do EXPECT_EQ(Src[DecompStrm.total_out - NumOut + I], DecompBuf[I]);
   end;
   EXPECT_EQ(Z_OK, deflateEnd(@CompStrm));
@@ -553,16 +577,19 @@ begin
   SetInput(Stream, Compressed, CompressedSize);
   SetOutput(Stream, @Decompressed[0], Length(Decompressed));
   EXPECT_EQ(Z_STREAM_END, inflate(@Stream, Z_FINISH));
+  { it fits exactly }
   EXPECT_EQ(0, Stream.avail_out);
   inflateEnd(@Stream);
   EXPECT_TRUE(SameBytes(Src, Decompressed));
 end;
 
+{ texts for which the sums that find repeated bytes once went wrong }
 procedure TestHash(const Src: TByteArray; Level, MemLevel: LongInt);
 var
   Stream: z_stream;
   Compressed: TByteArray;
 begin
+  { -15: the largest window, and no header }
   EXPECT_EQ(Z_OK, deflateInit2(@Stream, Level, Z_DEFLATED, -15, MemLevel, Z_DEFAULT_STRATEGY));
   Compressed := NewBytes(100);
   SetOutput(Stream, @Compressed[0], Length(Compressed));
@@ -572,11 +599,13 @@ begin
   ExpectInflatesTo(Src, @Compressed[0], Length(Compressed) - Stream.avail_out, -15);
 end;
 
+{ different bytes with the same sum }
 procedure CRCHashBitsCollision;
 begin
   TestHash(Bytes([123, $2A, $14, $DB, $14, $15, $2A, $14, $14, $14, $2A, $14, $14, $14, $15]), 2, 2);
 end;
 
+{ a check in the packer once failed with these }
 procedure CRCHashAssert;
 begin
   TestHash(Bytes([123, $FF, $FF, $5E, $6F, $12, $34, $FF, $FF, $13, $FF, $12, $FF, $FF, $13, $FF, $12, $34]), 5, 8);
@@ -602,12 +631,14 @@ begin
       Break;
     end;
   end;
+  { nothing more comes }
   SetInput(Stream, nil, 0);
   EXPECT_EQ(Z_STREAM_END, deflate(@Stream, Z_FINISH));
   Result := Length(Compressed) - Stream.avail_out;
   deflateEnd(@Stream);
 end;
 
+{ with the smallest window there is }
 procedure CheckMatchCrash;
 var
   Src, Compressed: TByteArray;
@@ -619,6 +650,7 @@ begin
   ExpectInflatesTo(Src, @Compressed[0], Size, -15);
 end;
 
+{ this way of packing once used memory that nobody had filled }
 procedure DeflateRLEUninitUse;
 var
   Src, Compressed: TByteArray;
@@ -638,6 +670,8 @@ begin
   Move(zFixedCorruptionData[1], Result[0], Length(Result));
 end;
 
+{ the least memory and only the fixed codes: the list of what was found once
+  grew into the text }
 procedure DeflateZFixedCorruption;
 var
   Stream: z_stream;
@@ -653,6 +687,7 @@ begin
   ExpectInflatesTo(Src, @Compressed[0], Length(Compressed) - Stream.avail_out, 15);
 end;
 
+{ a packer is copied in the middle of its work, and the copy goes on }
 procedure DeflateCopy_;
 var
   Stream1, Stream2: z_stream;
@@ -666,7 +701,9 @@ begin
   SetInput(Stream1, @Src[0], 1000);
   EXPECT_EQ(Z_OK, deflate(@Stream1, Z_NO_FLUSH));
   EXPECT_EQ(Z_OK, deflateCopy(@Stream2, @Stream1));
+  { the first one is no longer needed }
   deflateEnd(@Stream1);
+  { what the first one has read already }
   Done := 1000 - Stream2.avail_in;
   SetInput(Stream2, @Src[Done], Length(Src) - Done);
   EXPECT_EQ(Z_STREAM_END, deflate(@Stream2, Z_FINISH));
@@ -689,6 +726,7 @@ begin
   deflateEnd(@Stream);
 end;
 
+{ what is said about the most room needed must hold }
 procedure DeflateBound_;
 var
   Stream: z_stream;
@@ -714,14 +752,18 @@ var
   I: SizeInt;
   Ret: LongInt;
 begin
+  { only the fixed codes }
   EXPECT_EQ(Z_OK, deflateInit2(@Stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 15, 8, Z_FIXED));
   Data1 := 'Some data for a fixed block. This ensures distcode points to distfix.';
   SetInput(Stream, PAnsiChar(Data1), Length(Data1));
   Compressed := NewBytes(4096);
   SetOutput(Stream, @Compressed[0], Length(Compressed));
+  { all so far comes out, so that the next block begins with other codes }
   EXPECT_EQ(Z_OK, deflate(@Stream, Z_SYNC_FLUSH));
+  { from here on it may make codes of its own }
   EXPECT_EQ(Z_OK, deflateParams(@Stream, Z_DEFAULT_COMPRESSION, Z_DEFAULT_STRATEGY));
   Data2 := '';
+  { enough for a block with its own codes }
   for I := 0 to 99 do
     Data2 := Data2 + 'Much more data that should definitely trigger a dynamic block. ' + IntToStr(I) +
       ' Repeated data: abcdefghijklmnopqrstuvwxyz 0123456789. ';
@@ -730,6 +772,7 @@ begin
   SetLength(Compressed, Stream.total_out);
   EXPECT_EQ(Z_OK, deflateEnd(@Stream));
   Out_ := NewBytes(1024 * 1024);
+  { cut off after each byte, so that the copy is made in every state there is }
   for I := 1 to Length(Compressed) do
   begin
     Stream := Default(z_stream);
@@ -738,12 +781,14 @@ begin
     SetOutput(Stream, @Out_[0], Length(Out_));
     Ret := inflate(@Stream, Z_NO_FLUSH);
     EXPECT_TRUE((Ret = Z_OK) or (Ret = Z_STREAM_END) or (Ret = Z_BUF_ERROR));
+    { the copy must work, and letting go of both too }
     if inflateCopy(@Copy, @Stream) = Z_OK then inflateEnd(@Copy);
     inflateEnd(@Stream);
   end;
 end;
 
 type
+  { what the original made: how long it is, and the sum of it }
   TReference = record
     Size: LongWord;
     Crc: LongWord;
@@ -754,8 +799,10 @@ function MixedText(Size: SizeInt): TByteArray;
 var
   Seed: LongWord;
   N: SizeInt;
+  { what kind of piece comes next, and what it is made of }
   Kind, Word, Len, I, Value, Distance: LongWord;
 
+  { always the same numbers, so that the text is always the same }
   function Random(Below: LongWord): LongWord;
   begin
     {$push}{$Q-}{$R-}
@@ -780,6 +827,7 @@ begin
   while N < Size do
   begin
     Kind := Random(100);
+    { mostly words, out of 300 }
     if Kind < 70 then
     begin
       Word := Random(300);
@@ -787,6 +835,7 @@ begin
       for I := 0 to Len - 1 do Put(Ord('a') + (Word * 7 + I * I * 3 + I * Word) mod 26);
       Put(Ord(' '));
     end
+    { one byte, up to 599 times }
     else if Kind < 80 then
     begin
       Len := Random(600);
@@ -797,6 +846,7 @@ begin
         Dec(Len);
       end;
     end
+    { any bytes, which cannot be packed }
     else if Kind < 90 then
     begin
       Len := Random(200);
@@ -806,6 +856,7 @@ begin
         Dec(Len);
       end;
     end
+    { again what was there; 40000 is further back than the packer can see }
     else if N > 0 then
     begin
       if N < 40000 then Distance := 1 + Random(N) else Distance := 1 + Random(40000);
@@ -819,6 +870,7 @@ begin
   end;
 end;
 
+{ byte for byte what the original makes of the same text }
 procedure SameAsTheOriginal;
 const
   kSize = 200000;
@@ -851,6 +903,7 @@ var
   What: string;
 begin
   Src := MixedText(kSize);
+  { the text itself must be the one that the original got }
   EXPECT_EQ($CC7C0161, crc32(0, @Src[0], Length(Src)));
   Compressed := NewBytes(compressBound(kSize) + kSize);
   for Level := 0 to 9 do

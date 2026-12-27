@@ -20,6 +20,7 @@ const
   { what gzip makes of it, but with 0 for the system }
   kCompressedData: RawByteString = #$1F#$8B#8#0#0#0#0#0#0#0#$CB'H'#$CD#$C9#$C9'W('#$CF'/'#$CA'I'#1#0#$85#$11'J'#$0D#$0B#0#0#0;
 
+{ the same bytes as from the original }
 procedure GzipCompression;
 var CompressedData: RawByteString;
 begin
@@ -36,6 +37,7 @@ begin
   EXPECT_EQ(kData, UncompressedData);
 end;
 
+{ the same from a span instead of a string }
 procedure GzipUncompressionFromSpanToString;
 var UncompressedData: RawByteString;
 begin
@@ -44,6 +46,7 @@ begin
   EXPECT_EQ(kData, UncompressedData);
 end;
 
+{ larger than the buffers, so it goes through them several times }
 procedure LargeInput;
 const
   kSize = 32 * 1024;
@@ -61,6 +64,7 @@ begin
   EXPECT_EQ(Data, UncompressedData);
 end;
 
+{ the same string may be the input and the output }
 procedure InPlace;
 var Data: RawByteString;
 begin

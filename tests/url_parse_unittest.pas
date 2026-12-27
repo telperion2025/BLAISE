@@ -23,26 +23,32 @@ type
   end;
   TPathUrlParseCase = record
     Input, Scheme, Path: PAnsiChar;
+  { an address that is only a scheme and a path }
   end;
   TMailtoUrlParseCase = record
     Input, Scheme, Path, Query: PAnsiChar;
+  { a mail has a question, but no host }
   end;
   TFileSystemUrlParseCase = record
     Input, InnerScheme, InnerUsername, InnerPassword, InnerHost: PAnsiChar;
+    { one address stands within another, and each has parts of its own }
     InnerPort: LongInt;
     InnerPath, Path, Query, Ref: PAnsiChar;
   end;
   TCountCase = record
     Url: PAnsiChar;
+    { how many characters come before a part, with its sign or without }
     Component: TComponentType;
     IncludeDelimiter: Boolean;
     ExpectedCount: LongInt;
   end;
   TFileNameCase = record
     Input, Expected: PAnsiChar;
+  { the last part of a path }
   end;
 
 const
+  { each one is a bit shorter than the one before }
   LengthCases: array[0..12] of PAnsiChar = (
     'http://user:pass@host:99/foo?bar#baz',
     '',
@@ -237,6 +243,7 @@ const
     (Input: 'file:///foo.html?q=y#ref'; Scheme: 'file'; Username: nil; Password: nil; Host: nil; Port: -1; Path: '/foo.html'; Query: 'q=y'; Ref: 'ref'));
   {$endif}
 
+  { the last part of the path, without what follows a semicolon }
   ExtractCases: array[0..14] of TFileNameCase = (
     (Input: 'http://www.google.com'; Expected: nil),
     (Input: 'http://www.google.com/'; Expected: ''),
@@ -254,6 +261,7 @@ const
     (Input: 'http://www.google.com/;'; Expected: ''),
     (Input: 'http://www.google.com/foo;bar;html'; Expected: 'foo'));
 
+  { mailto has no host }
   MailtoCases: array[0..9] of TMailtoUrlParseCase = (
     (Input: 'mailto:foo@gmail.com'; Scheme: 'mailto'; Path: 'foo@gmail.com'; Query: nil),
     (Input: '  mailto: to  '#9; Scheme: 'mailto'; Path: ' to'; Query: nil),
@@ -266,6 +274,7 @@ const
     (Input: 'mailto:?body=#foobar#'; Scheme: 'mailto'; Path: nil; Query: 'body=#foobar#'),
     (Input: 'mailto:#?body=#foobar#'; Scheme: 'mailto'; Path: '#'; Query: 'body=#foobar#'));
 
+  { with another address in it }
   FileSystemCases: array[0..5] of TFileSystemUrlParseCase = (
     (Input: 'filesystem:http://user:pass@foo:21/temporary/bar;par?b#c'; InnerScheme: 'http'; InnerUsername: 'user'; InnerPassword: 'pass'; InnerHost: 'foo'; InnerPort: 21; InnerPath: '/temporary'; Path: '/bar;par'; Query: 'b'; Ref: 'c'),
     (Input: 'filesystem:https://foo/persistent/bar;par/'; InnerScheme: 'https'; InnerUsername: nil; InnerPassword: nil; InnerHost: 'foo'; InnerPort: -1; InnerPath: '/persistent'; Path: '/bar;par/'; Query: nil; Ref: nil),
@@ -274,6 +283,7 @@ const
     (Input: 'filesystem:file:///persistent'; InnerScheme: 'file'; InnerUsername: nil; InnerPassword: nil; InnerHost: nil; InnerPort: -1; InnerPath: '/persistent'; Path: ''; Query: nil; Ref: nil),
     (Input: 'filesystem:'; InnerScheme: nil; InnerUsername: nil; InnerPassword: nil; InnerHost: nil; InnerPort: -1; InnerPath: nil; Path: nil; Query: nil; Ref: nil));
 
+  { schemes that nobody has written rules for }
   NonSpecialCases: array[0..12] of TUrlParseCase = (
     (Input: 'git://user:pass@foo:21/bar;par?b#c'; Scheme: 'git'; Username: 'user'; Password: 'pass'; Host: 'foo'; Port: 21; Path: '/bar;par'; Query: 'b'; Ref: 'c'),
     (Input: 'git://host'; Scheme: 'git'; Username: nil; Password: nil; Host: 'host'; Port: -1; Path: nil; Query: nil; Ref: nil),
@@ -289,6 +299,7 @@ const
     (Input: 'git:/'; Scheme: 'git'; Username: nil; Password: nil; Host: nil; Port: -1; Path: '/'; Query: nil; Ref: nil),
     (Input: 'git:/trailing-space '; Scheme: 'git'; Username: nil; Password: nil; Host: nil; Port: -1; Path: '/trailing-space'; Query: nil; Ref: nil));
 
+  { where the path does not begin with a slash, it is only some text }
   NonSpecialOpaquePathCases: array[0..4] of TUrlParseCase = (
     (Input: 'git:'; Scheme: 'git'; Username: nil; Password: nil; Host: nil; Port: -1; Path: nil; Query: nil; Ref: nil),
     (Input: 'git:opaque'; Scheme: 'git'; Username: nil; Password: nil; Host: nil; Port: -1; Path: 'opaque'; Query: nil; Ref: nil),
@@ -296,6 +307,7 @@ const
     (Input: 'git: o p a q u e '; Scheme: 'git'; Username: nil; Password: nil; Host: nil; Port: -1; Path: ' o p a q u e'; Query: nil; Ref: nil),
     (Input: 'git:opa\que'; Scheme: 'git'; Username: nil; Password: nil; Host: nil; Port: -1; Path: 'opa\que'; Query: nil; Ref: nil));
 
+{ nil is a part that is not there, which is not the same as an empty one }
 procedure ExpectComponent(const Input: TStringView; Reference: PAnsiChar; const Component: TComponent; const What: string);
 begin
   EXPECT_TRUE(Component.IsValid or (Component.Len = -1), Input.ToString + ', ' + What + ': -1 is the only negative length');
@@ -303,6 +315,7 @@ begin
   EXPECT_EQ(Z(Reference), Component.MaybeAsViewOn(Input), Input.ToString + ', ' + What);
 end;
 
+{ not there: from 0, and with a length of -1 }
 procedure ExpectInvalidComponent(const Component: TComponent);
 begin
   EXPECT_EQ(0, Component.Start);
@@ -315,6 +328,7 @@ begin
   EXPECT_EQ(Len, Component.Len);
 end;
 
+{ not there, empty, or with something in it }
 procedure TestComponentPredicates;
 var Invalid, Empty, Nonempty: TComponent;
 begin
@@ -332,6 +346,7 @@ begin
   EXPECT_TRUE(Nonempty.IsNonempty);
 end;
 
+{ a name without a password }
 procedure TestUsernameOnlyUserInfoUTF16;
 var Url: TStringView16; Parsed: TParsed;
 begin
@@ -344,6 +359,7 @@ begin
   ExpectRange(13, 2, Parsed.Path);
 end;
 
+{ the sign is there, but no name before it }
 procedure TestEmptyUsernameUserInfoUTF16;
 var Url: TStringView16; Parsed: TParsed;
 begin
@@ -356,6 +372,7 @@ begin
   ExpectRange(12, 2, Parsed.Path);
 end;
 
+{ the sign before the part does not belong to it, and must not be seen }
 procedure TestParseAuthorityDoesNotInspectBeforeComponent;
 var Spec: TStringView; Username, Password, HostName, PortNum: TComponent;
 begin
@@ -368,6 +385,7 @@ begin
   EXPECT_EQ(29, ParsePort(Spec, PortNum));
 end;
 
+{ all parts of one address }
 procedure UrlParseCaseMatches(const Expected: TUrlParseCase; const Parsed: TParsed);
 var Url: TStringView;
 begin
@@ -382,12 +400,14 @@ begin
   ExpectComponent(Url, Expected.Ref, Parsed.Ref, 'ref');
 end;
 
+{ the length is up to the end of the last part }
 procedure TestLength;
 var C: PAnsiChar;
 begin
   for C in LengthCases do EXPECT_EQ(Z(C).Len, ParseStandardUrl(Z(C)).Length, C);
 end;
 
+{ how many characters come before a part }
 procedure TestCountCharactersBefore;
 var C: TCountCase; Parsed: TParsed;
 begin
@@ -405,6 +425,7 @@ begin
   for C in Cases do UrlParseCaseMatches(C, ParseStandardUrl(Z(C.Input)));
 end;
 
+{ only a scheme and the rest }
 procedure TestPathUrl;
 var C: TPathUrlParseCase; Parsed: TParsed;
 begin
@@ -432,6 +453,7 @@ begin
   end;
 end;
 
+{ the name of the file }
 procedure TestExtractFileName;
 var C: TFileNameCase; FileName: TComponent;
 begin
@@ -456,6 +478,7 @@ begin
   Result := ExpectedKey = nil;
 end;
 
+{ names and values behind the question mark }
 procedure TestExtractQueryKeyValue;
 var A, B, C, D, E, F: TStringView;
 begin
@@ -482,6 +505,7 @@ begin
   E := SV('http://www.google.com?foo=');
   EXPECT_TRUE(NthParameterIs(E, 1, 'foo', ''));
   EXPECT_TRUE(NthParameterIs(E, 2, nil, nil));
+  { several empty ones, and one whose value is a sign }
   F := SV('http://www.google.com?&&==&=');
   EXPECT_TRUE(NthParameterIs(F, 1, '', ''));
   EXPECT_TRUE(NthParameterIs(F, 2, '', ''));
@@ -490,6 +514,7 @@ begin
   EXPECT_TRUE(NthParameterIs(F, 5, nil, nil));
 end;
 
+{ the addresses are the path }
 procedure TestMailtoUrl;
 var C: TMailtoUrlParseCase; Parsed: TParsed; Url: TStringView;
 begin
@@ -510,6 +535,7 @@ begin
   end;
 end;
 
+{ the scheme, and then a whole address }
 procedure TestFileSystemUrl;
 var C: TFileSystemUrlParseCase; Parsed, Inner: TParsed; Url: TStringView;
 begin
@@ -519,6 +545,7 @@ begin
     Parsed := ParseFileSystemUrl(Url);
     ExpectComponent(Url, 'filesystem', Parsed.Scheme, 'scheme');
     EXPECT_TRUE((C.InnerScheme <> nil) = Parsed.HasInnerParsed, C.Input);
+    { the one within has a scheme and a host of its own }
     if Parsed.HasInnerParsed then
     begin
       Inner := Parsed.InnerParsed;
@@ -542,6 +569,7 @@ begin
   end;
 end;
 
+{ with a host or a path that can be taken apart }
 procedure TestNonSpecial;
 var C: TUrlParseCase; Parsed: TParsed;
 begin
@@ -553,6 +581,7 @@ begin
   end;
 end;
 
+{ with a path that is only text }
 procedure TestNonSpecialOpaquePath;
 var C: TUrlParseCase; Parsed: TParsed;
 begin

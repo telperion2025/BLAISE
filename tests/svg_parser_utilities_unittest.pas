@@ -13,6 +13,7 @@ implementation
 
 uses blaise.testing, gfx.geometry, blink.svg_parser_utilities, blink.svg_length;
 
+{ how far it goes; at most one comma is passed }
 procedure SkipOptionalSVGSpacesOrDelimiter;
 
   procedure Check(Expected: SizeInt; const Text: UnicodeString; Start: SizeInt; Delimiter: WideChar = ',');
@@ -29,6 +30,7 @@ begin
   Check(1, ',foo', 0);
   Check(3, '  ,foo', 0);
   Check(2, ', foo', 0);
+  { begins at the second character }
   Check(1, '_foo', 1);
   Check(2, '  ', 0);
   Check(1, ',', 0);
@@ -38,6 +40,7 @@ end;
 
 procedure Numbers;
 
+  { a text, its number, and how many characters are left }
   procedure Check(const Text: UnicodeString; const Expected: Single; Rest: SizeInt);
   var Cursor: TSVGCursor; Number: Single;
   begin
@@ -57,8 +60,10 @@ procedure Numbers;
 begin
   Check('12', 12, 0);
   Check(' -1.5 , 3', -1.5, 1);
+  { the second point begins a new number }
   Check('.5.25', 0.5, 3);
   Check('+2e3', 2000, 0);
+  { so does the minus }
   Check('25e-2-7', 0.25, 2);
   { units, and not the powers of ten }
   Check('1em', 1, 2);
@@ -66,12 +71,15 @@ begin
   Check('1e', 1, 1);
   CheckNone('');
   CheckNone('a');
+  { there must be a digit behind the point }
   CheckNone('1.');
   CheckNone('1e+');
+  { too large for a single }
   CheckNone('1e39');
   CheckNone('99999999999999999999999999999999999999999');
 end;
 
+{ left, top, width and height }
 procedure ViewBox;
 var Box: TRectF;
 begin

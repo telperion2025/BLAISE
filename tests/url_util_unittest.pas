@@ -49,6 +49,7 @@ type
   end;
 
 const
+  { a percent sign and two digits are a byte }
   kDecodeCases: array[0..12] of TPair = (
     (Input: 'hello, world'; Output: 'hello, world'),
     (Input: '%01%02%03%04%05%06%07%08%09%0a%0B%0C%0D%0e%0f/'; Output: #1#2#3#4#5#6#7#8#9#10#11#12#13#14#15'/'),
@@ -63,11 +64,14 @@ const
     (Input: '%ef%bf%bf'; Output: #$EF#$BF#$BF),
     (Input: '%ef%b7%90'; Output: #$EF#$B7#$90),
     (Input: '%ef%bf%bd'; Output: #$EF#$BF#$BD));
+  { what is no UTF-8 is either taken byte by byte or becomes the character for a
+    mistake }
   kUtf8DecodeCases: array[0..2] of TUtf8DecodeCase = (
     { the byte before a character is not right, or the one behind it, or both }
     (Input: '%e4%a0%e5%a5%bd'; ExpectedIso: #$00E4#$00A0#$00E5#$00A5#$00BD; ExpectedUtf8: #$FFFD#$597D),
     (Input: '%e5%a5%bd%e4%a0'; ExpectedIso: #$00E5#$00A5#$00BD#$00E4#$00A0; ExpectedUtf8: #$597D#$FFFD),
     (Input: '%e4%a0%e5%bd'; ExpectedIso: #$00E4#$00A0#$00E5#$00BD; ExpectedUtf8: #$FFFD#$FFFD));
+  { only letters, digits and a few signs stay }
   kEncodeCases: array[0..8] of TPair = (
     (Input: 'hello, world'; Output: 'hello%2C%20world'),
     (Input: #1#2#3#4#5#6#7#8#9#10#11#12#13#14#15; Output: '%01%02%03%04%05%06%07%08%09%0A%0B%0C%0D%0E%0F'),
@@ -78,6 +82,8 @@ const
     (Input: 'PQRSTUVWXYZ[\]^_'; Output: 'PQRSTUVWXYZ%5B%5C%5D%5E_'),
     (Input: '`abcdefghijklmno'; Output: '%60abcdefghijklmno'),
     (Input: 'pqrstuvwxyz{|}~'#$7F; Output: 'pqrstuvwxyz%7B%7C%7D~%7F'));
+  { an end of line and a bracket in the same address: somebody may have left out
+    a quotation mark to steal a page }
   kMarkupCases: array[0..18] of TMarkupCase = (
     (Base: 'https://example.com/'; Rel: '/path<'; PotentiallyDanglingMarkup: false; Expected: 'https://example.com/path%3C'),
     (Base: 'https://example.com/'; Rel: #10'/path<'; PotentiallyDanglingMarkup: true; Expected: 'https://example.com/path%3C'),
@@ -98,6 +104,7 @@ const
     (Base: 'https://example.com/'; Rel: '/<path'#10; PotentiallyDanglingMarkup: true; Expected: 'https://example.com/%3Cpath'),
     (Base: 'https://example.com/'; Rel: '/<path'#13; PotentiallyDanglingMarkup: true; Expected: 'https://example.com/%3Cpath'),
     (Base: 'https://example.com/'; Rel: '/<path'#13; PotentiallyDanglingMarkup: true; Expected: 'https://example.com/%3Cpath'));
+  { is the host this domain, or below it? }
   kDomainCases: array[0..14] of TDomainCase = (
     (CanonicalizedHost: 'google.com'; LowerAsciiDomain: 'google.com'; ExpectedDomainIs: true),
     (CanonicalizedHost: 'www.google.com'; LowerAsciiDomain: 'google.com'; ExpectedDomainIs: true),
@@ -114,6 +121,7 @@ const
     (CanonicalizedHost: 'www.google.com'; LowerAsciiDomain: ''; ExpectedDomainIs: false),
     (CanonicalizedHost: ''; LowerAsciiDomain: 'www.google.com'; ExpectedDomainIs: false),
     (CanonicalizedHost: ''; LowerAsciiDomain: ''; ExpectedDomainIs: false));
+  { a percent sign without two digits behind it }
   kEscapeCases: array[0..53] of TEscapeCase = (
     (Input: ''; IsInvalid: false),
     (Input: '%'; IsInvalid: true),
@@ -169,6 +177,7 @@ const
     (Input: '%-1'; IsInvalid: true),
     (Input: '%1-'; IsInvalid: true),
     (Input: '%0'#$C2#$A3; IsInvalid: true));
+  { a link on a page whose scheme is not one of the usual ones }
   kRelativeCases: array[0..18] of TRelativeCase = (
     (Base: 'scheme:opaque_data'; Rel: '/path'; IsValid: false; Expected: ''),
     (Base: 'scheme://Authority/'; Rel: '../path'; IsValid: true; Expected: 'scheme://Authority/path'),
@@ -189,6 +198,7 @@ const
     (Base: 'about:blank#oldfrag'; Rel: '#newfrag'; IsValid: true; Expected: 'about:blank#newfrag'),
     (Base: 'about:blank'; Rel: ' #id:42'; IsValid: true; Expected: 'about:blank#id:42'),
     (Base: 'javascript:alert(''foo#bar'')'; Rel: '#badfrag'; IsValid: true; Expected: 'javascript:alert(''foo#badfrag'));
+  { going up from the top stays at the top }
   kUrlCases: array[0..3] of TUrlCase = (
     (Input: 'git://host/..'; Expected: 'git://host/'; ExpectedSuccess: true),
     (Input: 'git:// /'; Expected: 'git:///'; ExpectedSuccess: false),
@@ -199,6 +209,7 @@ const
 var
   Registry: TScopedSchemeRegistryForTests;
 
+{ the address in its usual form }
 function CanonicalizeSpec(const Spec: TStringView; TrimPathEnd: Boolean; out Canonicalized: RawByteString): Boolean;
 var
   Output: TCanonOutput;
@@ -216,6 +227,7 @@ begin
   if Expected <> nil then EXPECT_EQ(Z(Expected), Output.ToString);
 end;
 
+{ which scheme an address has, though somebody may try to hide it }
 procedure TestFindAndCompareScheme;
 const
   kStr1 = 'http://www.com/';
@@ -247,18 +259,21 @@ begin
   EXPECT_TRUE(FoundScheme = Component(1, 11));
 end;
 
+{ schemes with a host, which work as http does }
 procedure TestIsStandard;
 begin
   EXPECT_TRUE(IsStandard(SV('http')));
   EXPECT_FALSE(IsStandard(SV('foo')));
 end;
 
+{ those whose address is told to the page that a link leads to }
 procedure TestIsReferrerScheme;
 begin
   EXPECT_TRUE(IsReferrerScheme(SV('http')));
   EXPECT_FALSE(IsReferrerScheme(SV('foo')));
 end;
 
+{ a program may add its own }
 procedure TestAddReferrerScheme;
 begin
   EXPECT_FALSE(IsReferrerScheme(SV('foo')));
@@ -268,6 +283,7 @@ begin
   Registry.Free;
 end;
 
+{ all that was added is gone }
 procedure TestShutdownCleansUpSchemes;
 begin
   EXPECT_FALSE(IsReferrerScheme(SV('foo')));
@@ -278,6 +294,7 @@ begin
   EXPECT_FALSE(IsReferrerScheme(SV('foo')));
 end;
 
+{ what comes after the scheme }
 procedure TestGetStandardSchemeType;
 var SchemeType: TSchemeType;
 begin
@@ -288,6 +305,7 @@ begin
   EXPECT_FALSE(GetStandardSchemeType(SV('foo'), SchemeType));
 end;
 
+{ the list, with the new one at the end }
 procedure TestGetStandardSchemes;
 const
   kExpected: array[0..7] of PAnsiChar = (kHttpsScheme, kHttpScheme, kFileScheme, kFtpScheme, kWssScheme, kWsScheme,
@@ -305,6 +323,7 @@ begin
   Registry.Free;
 end;
 
+{ only that it comes back, whatever comes out }
 procedure TestReplaceComponents;
 var
   NewParsed: TParsed;
@@ -334,6 +353,7 @@ begin
   Replace;
 end;
 
+{ the address with another scheme }
 function CheckReplaceScheme(const BaseUrl, Scheme: RawByteString): RawByteString;
 var
   Original, Replaced: TCanonOutput;
@@ -346,6 +366,7 @@ begin
   Result := Replaced.ToString;
 end;
 
+{ what fits one scheme may have to change for another }
 procedure TestReplaceScheme;
 begin
   EXPECT_EQ(SV('https://google.com/'), CheckReplaceScheme('http://google.com/', 'https'));
@@ -367,6 +388,7 @@ var
   C: TPair;
   U: TUtf8DecodeCase;
 
+  { with 16 bits; the others are done with 8 }
   function Decoded(const Input: TStringView; Mode: TDecodeUrlMode): UnicodeString;
   var Output: TCanonOutputW;
   begin
@@ -392,12 +414,14 @@ begin
   end;
 end;
 
+{ each character that could mean something else becomes a number }
 procedure TestTestEncodeURIComponent;
 var C: TPair;
 begin
   for C in kEncodeCases do EXPECT_EQ(Z(C.Output), EncodeUriComponent(Z(C.Input)));
 end;
 
+{ the answer goes with the address, so that whoever loads it can refuse }
 procedure TestPotentiallyDanglingMarkup;
 var
   C: TMarkupCase;
@@ -411,6 +435,7 @@ begin
   end;
 end;
 
+{ also when a part of the address is changed later }
 procedure TestPotentiallyDanglingMarkupAfterReplacement;
 var
   OriginalParsed, ReplacedParsed: TParsed;
@@ -439,6 +464,7 @@ begin
   EXPECT_TRUE(ReplacedParsed.PotentiallyDanglingMarkup);
 end;
 
+{ a name that only ends in the same letters is another one }
 procedure TestTestDomainIs;
 var C: TDomainCase;
 begin
@@ -458,6 +484,7 @@ begin
 end;
 {$endif}
 
+{ done twice it must be the same as done once }
 procedure TestTestCanonicalizeIdempotencyWithLeadingControlCharacters;
 var
   C: AnsiChar;
@@ -477,12 +504,14 @@ begin
   end;
 end;
 
+{ a percent sign without two digits behind it }
 procedure TestTestHasInvalidUrlEscapeSequences;
 var C: TEscapeCase;
 begin
   for C in kEscapeCases do EXPECT_EQ(C.IsInvalid, HasInvalidUrlEscapeSequences(SV(C.Input)), C.Input);
 end;
 
+{ also from schemes that have no host }
 procedure TestTestResolveRelativeWithNonStandardBase;
 var
   C: TRelativeCase;
@@ -505,12 +534,14 @@ begin
   end;
 end;
 
+{ without a slash behind the host there must be one now }
 procedure TestTestResolveRelativeWithNonSpecialBase;
 var Parsed: TParsed;
 begin
   CheckResolve('scheme://Authority', 'path', ParseNonSpecialUrl(SV('scheme://Authority')), Parsed, 'scheme://Authority/path');
 end;
 
+{ a blank in the host is a mistake for the others }
 procedure TestOpaqueNonSpecialScheme;
 var S: RawByteString;
 begin

@@ -29,6 +29,7 @@ const
   kDataUrl = 'data:text/javascript,';
 
 type
+  { what a module can be, as the type behind an import says it }
   TModuleType = (kJavaScript, kJSON, kText, kInvalid);
 
 var
@@ -37,6 +38,7 @@ var
 
 { --- names. These are apart as what throws may have no strings of Pascal --- }
 
+{ of a name that is not complete it is the folder we are in }
 function DirectoryOf(const Path: RawByteString): RawByteString;
 var
   I: LongInt;
@@ -58,22 +60,26 @@ var
   Rest, Part: RawByteString;
   I: LongInt;
 begin
+  { an address stays as it is }
   if (Copy(Name, 1, Length(kDataUrl)) = kDataUrl) or (Copy(Name, 1, 7) = 'http://') or
     (Copy(Name, 1, 8) = 'https://') then
     Exit(Name);
   Rest := Name;
   if (Rest = '') or (Rest[1] <> '/') then
     Rest := Directory + '/' + Rest;
+  { as Windows writes it }
   for I := 1 to Length(Rest) do
     if Rest[I] = '\' then
       Rest[I] := '/';
   Result := '';
   Rest := Rest + '/';
+  { one part of the path after the other }
   while Rest <> '' do
   begin
     I := Pos('/', Rest);
     Part := Copy(Rest, 1, I - 1);
     Delete(Rest, 1, I);
+    { one folder back }
     if Part = '..' then
     begin
       I := Length(Result);
@@ -107,8 +113,10 @@ var
 begin
   Name := ToUtf8(FullName_);
   IsKnown := True;
+  { the text is in the address itself }
   if Copy(Name, 1, Length(kDataUrl)) = kDataUrl then
     Exit(StringFromUtf8(Copy(Name, Length(kDataUrl) + 1, Length(Name))));
+  { only files can be read, and nothing from the network }
   IsKnown := Name[1] = '/';
   Result := 0;
   if IsKnown then
@@ -117,6 +125,7 @@ end;
 
 { --- modules that are known --- }
 
+{ the attributes are pairs of a name and a value }
 function TypeFromAttributes(Attributes: TTagged): TModuleType;
 var
   I: LongInt;
@@ -134,6 +143,7 @@ begin
     end;
     Inc(I, 2);
   end;
+  { without one it is a script }
   Result := TModuleType.kJavaScript;
 end;
 
@@ -148,6 +158,7 @@ function FindModule(Name: TTagged; ModuleType: TModuleType): TTagged;
 var
   Entry: LongInt;
 begin
+  { the first module of this page }
   if Native(TNativeSlot.sModuleMap) = UndefinedValue then
     SetNative(TNativeSlot.sModuleMap, NewDictionary(TInstanceType.NAME_DICTIONARY, 8));
   Entry := FindName(Native(TNativeSlot.sModuleMap), KeyOfModule(Name, ModuleType));
@@ -156,6 +167,7 @@ begin
   Result := FixedArray(Native(TNativeSlot.sModuleMap)).Items[Entry + kEntryValue];
 end;
 
+{ the message says who wanted it }
 procedure ThrowText(A: PAnsiChar; Name: TTagged = 0; Referrer: TTagged = 0; IsUnsupported: Boolean = False);
 var
   Text: TTagged;
@@ -177,6 +189,7 @@ var
   IsKnown: Boolean;
   OtherType: TModuleType;
 
+  { all that it imports, which may import more }
   procedure FetchOthers;
   var
     I: LongInt;
@@ -188,12 +201,14 @@ var
       if OtherType = TModuleType.kInvalid then
         ThrowText('Invalid module type was asserted');
       Other := FullName(FixedArray(Request).Items[0], Name);
+      { only if it is not there yet: modules can import each other }
       if FindModule(Other, OtherType) = 0 then
         FetchModule(Other, OtherType, Name);
     end;
   end;
 
 begin
+  { a long chain could use up the stack }
   CheckStack;
   Source := TextOfModule(Name, IsKnown);
   if not IsKnown then
@@ -206,20 +221,25 @@ begin
   else
     Module := NewSourceTextModule(Source, Name);
   end;
+  { only makes the list if there is none }
   FindModule(Name, ModuleType);
+  { it must be in the list before what it imports is read }
   SetNative(TNativeSlot.sModuleMap, AddName(Native(TNativeSlot.sModuleMap), KeyOfModule(Name, ModuleType), Module, 0));
   Result := Module;
   if TryRun(FetchOthers) then
     Exit;
+  { one that is not complete must not stay in the list }
   DeleteEntry(Native(TNativeSlot.sModuleMap), FindName(Native(TNativeSlot.sModuleMap), KeyOfModule(Name, ModuleType)));
   Rethrow;
 end;
 
+{ V8 asks for a module that is there already }
 function Resolve(Module, Specifier, Attributes: TTagged): TTagged;
 begin
   Result := FindModule(FullName(Specifier, ModuleOf(Module).Name), TypeFromAttributes(Attributes));
 end;
 
+{ import.meta.url }
 procedure AddMeta(Module, Meta: TTagged);
 begin
   PutProperty(Meta, KeyOfName(InternalizeAscii('url')), ModuleOf(Module).Name);
@@ -237,6 +257,7 @@ end;
 
 { --- import() --- }
 
+{ it only starts after the script has gone on, as the language wants it }
 function Import(Referrer, Specifier, Attributes: TTagged): TTagged;
 begin
   Result := NewPromise;
@@ -248,6 +269,7 @@ var
   Data: PFixedArray;
   Module, Promise, Saved: TTagged;
 
+  { what throws here must reject the promise }
   procedure Run;
   var
     ModuleType: TModuleType;
@@ -261,6 +283,7 @@ var
 begin
   Data := FixedArray(Target);
   Saved := CurrentNativeContext;
+  { it belongs to the page that asked }
   CurrentNativeContext := Data.Items[4];
   if TryRun(Run) then
     Await(Promise, SettleReaction, NewArrayOf([Data.Items[0], Module]))
@@ -269,6 +292,7 @@ begin
   CurrentNativeContext := Saved;
 end;
 
+{ done, so the script gets what the module exports }
 procedure SettleImport(Target, Value: TTagged; IsRejected: Boolean);
 begin
   if IsRejected then
@@ -287,6 +311,7 @@ begin
   Result := StartModule(NameOfFile(FileName), TModuleType.kJavaScript, Module);
 end;
 
+{ from now on V8 comes here for modules }
 procedure InitializeModuleLoader;
 begin
   ImportReaction := RegisterReaction(StartImport);

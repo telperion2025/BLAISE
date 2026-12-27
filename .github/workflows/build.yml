@@ -18,6 +18,15 @@ jobs:
         with:
           path: ~/.blaise-fpc
           key: fpc-${{ runner.os }}-${{ hashFiles('versions.sh', 'tools/setup.sh', 'tools/fpc.patch') }}
+      # What the checks below load goes into upstream/, and is kept between runs, as now and then a server refuses it.
+      # It is only saved after a run in which all went well, so no half of a file gets in. The first part of the key has
+      # the versions, and the scripts whose files lie in a folder that is loaded as a whole or has no version in its name.
+      # If another script changes, what is there is still good, and only what is new has to be loaded.
+      - uses: actions/cache@v4
+        with:
+          path: upstream
+          key: upstream-${{ hashFiles('versions.sh', 'tests/unicode.sh', 'tools/bindings.py', 'tools/v8_shell.py', 'tools/harfbuzz_shape.py') }}-${{ hashFiles('tools/**') }}
+          restore-keys: upstream-${{ hashFiles('versions.sh', 'tests/unicode.sh', 'tools/bindings.py', 'tools/v8_shell.py', 'tools/harfbuzz_shape.py') }}-
       - run: tools/setup.sh
       - name: Unit tests on Intel
         run: ./build.sh linux x86_64 && build/linux-x86_64/unittests

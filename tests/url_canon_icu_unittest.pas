@@ -18,11 +18,13 @@ implementation
 uses SysUtils, base.strings.string_view, base.strings.utf_string_conversion_utils, url.url_parse, url.url_canon,
   url.url_canon_icu, icu.ucnv, zlib.zutil, blaise.testing;
 
+{ a text, the set of characters, and the bytes that come out }
 type
   TICUCase = record
     Input: PWideChar;
     Encoding, Expected: PAnsiChar;
   end;
+  { what comes behind the question mark in an address }
   TQueryCase = record
     Input8: PAnsiChar;
     Input16: PWideChar;
@@ -102,6 +104,7 @@ const
     (Name: 'UTF-16LE'; Size: 46848; Crc: $F2288D67),
     (Name: 'x-user-defined'; Size: 118408; Crc: $1906F0B0));
 
+{ from 16 bits to other sets }
 procedure ICUCharsetConverter;
 const
   kStaticSize = 16;
@@ -137,6 +140,7 @@ begin
   Conv.Free;
 end;
 
+{ an address keeps only ASCII, and has all else as numbers }
 procedure QueryWithConverter;
 var
   C: TQueryCase;
@@ -166,11 +170,13 @@ begin
   EXPECT_EQ(Z('?a%20%00z%01'), Output.View);
 end;
 
+{ how HTML names a character that the set does not have }
 function Reference(CodePoint: LongWord): RawByteString;
 begin
   Result := '&#' + IntToStr(CodePoint) + ';';
 end;
 
+{ the sum over all that comes out must be the same }
 procedure SameAsChromium;
 var
   C: TCharacterSet;
@@ -181,9 +187,11 @@ var
   Name: string;
   Large: Boolean;
 begin
+  { the smaller sets need only the first characters, and a few from the end }
   Few := '';
   Many := '';
   for Code := $80 to $FFFF do
+    { without the halves of pairs }
     if (Code < $D800) or (Code > $DFFF) then
     begin
       Many := Many + WideChar(Code);
@@ -191,6 +199,7 @@ begin
         Few := Few + WideChar(Code);
     end;
   Code := $10000;
+  { only some of those above 16 bits, as there are so many }
   while Code <= $10FFFF do
   begin
     WriteUnicodeCharacter(Code, Many);
@@ -223,6 +232,7 @@ begin
   Conv.Free;
 end;
 
+{ other names for the same set, as pages may have them }
 procedure Labels;
 
   procedure Expect(const Label_, Name: string);
@@ -238,6 +248,7 @@ procedure Labels;
   end;
 
 begin
+  { also with blanks around it }
   Expect('UTF8', 'UTF-8');
   Expect(' latin1 ', 'windows-1252');
   Expect('iso-8859-1', 'windows-1252');
@@ -245,6 +256,7 @@ begin
   Expect('x-sjis', 'Shift_JIS');
   Expect('ks_c_5601-1987', 'EUC-KR');
   Expect('logical', 'ISO-8859-8-I');
+  { not allowed, as it could be used to smuggle in a script }
   Expect('utf-7', '');
   Expect('', '');
 end;

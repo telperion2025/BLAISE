@@ -50,11 +50,13 @@ procedure LoadPage(const Html: UnicodeString; IsQuirky, Scripting: Boolean);
 var
   Media: TMediaValuesData;
 begin
+  { old pages have no doctype }
   if IsQuirky then Document.Obj := ParseHTMLDocument(Html, Scripting)
   else Document.Obj := ParseHTMLDocument('<!DOCTYPE html>' + Html, Scripting);
   Media := TMediaValuesData.Create(800, 600);
   if Scripting then Media.Scripting := TCSSValueID.kEnabled;
   Engine.Obj := TStyleEngine.Create(Document.Obj, TGURL.Create(SV('about:blank')), Media);
+  { finds the rules of the page }
   Engine.Obj.UpdateActiveStyle;
   HasScripting := Scripting;
   Reload;
@@ -62,6 +64,7 @@ end;
 
 procedure Reload;
 begin
+  { from the beginning: styles, then boxes }
   Engine.Obj.RecalcStyle;
   Builder.Free;
   Builder := TLayoutTreeBuilder.Create(Engine.Obj);
@@ -76,6 +79,7 @@ end;
 
 function BoxOf(const Id: UnicodeString): TLayoutObject;
 begin
+  { not every element has a box }
   Result := nil;
   if GetElementById(Id) <> nil then Result := LayoutObjectOf(GetElementById(Id));
 end;
@@ -101,8 +105,10 @@ begin
   end;
 end;
 
+{ the same text as Chromium writes }
 function ToSimpleLayoutTree(Box: TLayoutObject): UnicodeString;
 
+  { one box: its kind, and the element that it is for }
   function Describe(Box: TLayoutObject): UnicodeString;
   var Text: TLayoutText;
   begin
@@ -118,6 +124,7 @@ function ToSimpleLayoutTree(Box: TLayoutObject): UnicodeString;
     end;
     if not Box.IsText then Exit;
     Text := TLayoutText(Box);
+    { only a part of the text, as the first letter has a box of its own }
     if Text is TLayoutTextFragment then Result := Result + ' ("' + Text.Text + '")';
   end;
 
@@ -129,6 +136,7 @@ function ToSimpleLayoutTree(Box: TLayoutObject): UnicodeString;
     Child := Box.FirstChild;
     while Child <> nil do
     begin
+      { lines that lead to the brothers below }
       Result := Result + Lead + '+--' + Describe(Child) + #10;
       if Child.NextSibling <> nil then Next := '|  ' else Next := '   ';
       Add(Child, Lead + Next);
@@ -145,6 +153,7 @@ function Tree(Box: TLayoutObject): UnicodeString;
 var Child: TLayoutObject;
 begin
   if Box.IsText and not Box.IsBR then Exit('"' + TLayoutText(Box).Text + '"');
+  { without the word Layout }
   Result := Copy(Box.Name, 7, 255);
   if Box.IsPseudoElement then Result := PseudoName(Box.PseudoId)
   else if not Box.IsAnonymous then Result := Box.Node.NodeName + ':' + Result;
@@ -168,6 +177,7 @@ begin
   if Fragment.Children = nil then
     Exit;
   Result := Result + '(';
+  { the place of each child, and what is in it }
   for I := 0 to High(Fragment.Children) do
   begin
     if I > 0 then
@@ -185,6 +195,7 @@ var
   Size: TLogicalSize;
   Box: TLayoutBox;
 begin
+  { the box is laid out alone, in a space that is made up here }
   Box := TLayoutBox(BoxOf(Id));
   Space := TConstraintSpace.Create(TWritingMode.kHorizontalTb,
     TWritingDirectionMode.Create(TWritingMode.kHorizontalTb, TTextDirection.kLtr), IsNewFc or
@@ -192,10 +203,12 @@ begin
   Size.InlineSize := LayoutUnit(Width);
   Size.BlockSize := LayoutUnit(Height);
   if Height < 0 then
+    { the content decides }
     Size.BlockSize := kIndefiniteSize;
   Space.SetAvailableSize(Size);
   Space.SetPercentageSize(Size);
   if IsStretched then
+    { as wide as there is room }
     Space.SetInlineAutoBehavior(TAutoSizeBehavior.kStretchImplicit);
   Result := LayoutBlockNode(Box, Space).Fragment;
 end;

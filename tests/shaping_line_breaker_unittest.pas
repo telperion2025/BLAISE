@@ -21,6 +21,7 @@ uses SysUtils, blink.atomic_string, blink.layout_unit, blink.text_direction, bli
 const
   kLtr = TTextDirection.kLtr;
 
+{ divides a text into lines, and knows how to shape parts of it anew }
 type
   TTestBreaker = class(TShapingLineBreaker)
   private
@@ -47,6 +48,7 @@ type
 
 constructor TTestBreaker.Create(const Text: UnicodeString; BreakType: TLineBreakType; Whole: TShapeResult);
 begin
+  { always the same font and language }
   FFont := CreateTestFont('Arimo', 12);
   FShaper := THarfBuzzShaper.Create(Text);
   FIterator := TLazyLineBreakIterator.Create(Text, TLayoutLocale.Get(TAtomicString.Create('en-US')), BreakType);
@@ -61,6 +63,7 @@ begin
   inherited;
 end;
 
+{ asked for when a line does not end where the letters are independent }
 function TTestBreaker.Shape(Start, End_: LongInt; const Options: TShapeOptions): TShapeResult;
 begin
   Result := Part(Start, End_);
@@ -71,6 +74,7 @@ begin
   Result := FShaper.Shape(FFont, kLtr, Start, End_);
 end;
 
+{ where the line ends that begins at Start }
 function TTestBreaker.BreakOf(Start: LongInt; const Space: TLayoutUnit): LongInt;
 var Line: TShapeLineResult;
 begin
@@ -86,6 +90,7 @@ begin
   EXPECT_DOUBLE_EQ(Wanted.SnappedWidth.ToDouble, View.SnappedWidth.ToDouble);
 end;
 
+{ all places where a line can end, looking forwards }
 function TTestBreaker.BreaksByNext: string;
 var I, Count: LongInt; Last, Next: string;
 begin
@@ -100,6 +105,7 @@ begin
   end;
 end;
 
+{ the same, looking backwards }
 function TTestBreaker.BreaksByPrevious: string;
 var I: LongInt; Last, Previous: string;
 begin
@@ -113,13 +119,16 @@ begin
   end;
 end;
 
+{ a line of just the right width, and one that is a little too narrow }
 procedure ShapingLineBreakerTest_ShapeLineLatin;
 const kBreaks: array[0..3] of LongInt = (4, 8, 13, 22);
 var Breaker: TTestBreaker; Parts: array[0..3] of TShapeResult; I: LongInt; Width: TLayoutUnit;
 begin
   Breaker := TTestBreaker.Create('Test run with multiple words and breaking opportunities.');
   for I := 0 to 3 do Parts[I] := Breaker.Part(0, kBreaks[I]);
+  { all of it fits into one line }
   Breaker.Check(0, Breaker.Whole.SnappedWidth, 56, Breaker.Whole);
+  { more room than needed, but not enough for the next word }
   Breaker.Check(0, Parts[3].SnappedWidth + 10, 22, Parts[3]);
   for I := 3 downto 1 do
   begin
@@ -134,6 +143,7 @@ begin
   Breaker.Free;
 end;
 
+{ one line after the other }
 procedure ShapingLineBreakerTest_ShapeLineLatinMultiLine;
 var Breaker: TTestBreaker; Third: TLayoutUnit;
 begin
@@ -147,6 +157,7 @@ begin
   Breaker.Free;
 end;
 
+{ lines may end within words here }
 procedure ShapingLineBreakerTest_ShapeLineLatinBreakAll;
 var Breaker: TTestBreaker; Middle: TShapeResult; Line: TShapeLineResult;
 begin
@@ -158,6 +169,7 @@ begin
   Breaker.Free;
 end;
 
+{ with no room at all there is one word in each line }
 procedure ShapingLineBreakerTest_ShapeLineZeroAvailableWidth;
 var Breaker: TTestBreaker; Zero: TLayoutUnit;
 begin
@@ -181,6 +193,7 @@ begin
   Breaker.Free;
 end;
 
+{ the space at the end of a line may hang over }
 procedure ShapingLineBreakerTest_ShapeLineWithLucidaFont;
 var Breaker: TTestBreaker; Part: TShapeResult;
 begin
@@ -193,6 +206,7 @@ begin
   Breaker.Free;
 end;
 
+{ the bracket could become narrower at the end of a line, so it is shaped anew }
 procedure ShapingLineBreakerTest_HanKerningCloseUnsafe;
 const kText: UnicodeString = 'x'#$FF09#$3042;
 var Breaker: TTestBreaker; Part: TShapeResult; Space: TLayoutUnit;
@@ -213,6 +227,7 @@ procedure CheckOpportunities(Backwards: Boolean);
   var Breaker: TTestBreaker; SoftHyphens: Boolean; Got: string;
   begin
     Breaker := TTestBreaker.Create(Text);
+    { soft hyphens are places where a word may be divided }
     for SoftHyphens in Boolean do
     begin
       Breaker.Iterator.IsSoftHyphenEnabled := SoftHyphens;

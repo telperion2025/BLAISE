@@ -15,6 +15,7 @@ uses
   SysUtils, skrifa.font_data, skrifa.font, skrifa.outline, skrifa.variations, skia.typeface, skia.font,
   base.memory.scoped_refptr, test_font, blaise.testing;
 
+{ from characters to the numbers of the letters }
 procedure Characters;
 var Font: TSkrifaFont; Glyph: TGlyphID;
 begin
@@ -27,12 +28,15 @@ begin
   EXPECT_EQ(29, Font.GlyphOf($5B57));
   { over 64K, which only the big table has }
   EXPECT_EQ(30, Font.GlyphOf($1F468));
+  { 0 means that the font has no such letter }
   EXPECT_EQ(0, Font.GlyphOf(Ord('Z')));
   EXPECT_EQ(0, Font.GlyphOf($10FFFF));
+  { the font has no other shapes for a character }
   EXPECT_TRUE(Font.GlyphOfVariant(Ord('A'), $FE0F, Glyph) = kNoVariant);
   Font.Free;
 end;
 
+{ in the units of the font, and for a size }
 procedure Widths;
 var Font: TSkrifaFont;
 begin
@@ -43,6 +47,7 @@ begin
   Font.Free;
 end;
 
+{ lines above and below, and how high the letters are }
 procedure Heights;
 var Font: TSkrifaFont; M: TSkrifaMetrics;
 begin
@@ -63,6 +68,7 @@ begin
   Font.Free;
 end;
 
+{ the outline as text, so that it can be compared }
 function TextOf(const Path: TGlyphPath): string;
 const
   kNames: array[TGlyphVerb] of Char = ('M', 'L', 'Q', 'K', 'C', 'Z');
@@ -82,6 +88,7 @@ begin
   end;
 end;
 
+{ letters made of straight lines, of curves, and of other letters }
 procedure Outlines;
 var Font: TSkrifaFont; Path: TGlyphPath;
 
@@ -91,6 +98,7 @@ var Font: TSkrifaFont; Path: TGlyphPath;
   end;
 
 begin
+  { twice as large must be twice as far }
   Font := CreateTestFont;
   { y goes down }
   EXPECT_EQ('M20,10 L20,-700 L680,-700 L680,10 Z', OutlineOf(2, 1000));
@@ -111,6 +119,7 @@ end;
 procedure BrokenFonts;
 var Bytes: TBytes; Font: TSkrifaFont; Size, Glyph: LongInt; Path: TGlyphPath; Valid: Boolean;
 begin
+  { no bytes at all }
   Font := TSkrifaFont.Create(nil);
   EXPECT_FALSE(Font.IsValid);
   EXPECT_EQ(0, Font.GlyphOf(65));
@@ -119,6 +128,7 @@ begin
   Size := Length(kTestFont);
   while Size > 0 do
   begin
+    { cut off at many lengths }
     Dec(Size, 37);
     if Size < 0 then Size := 0;
     SetLength(Bytes, Size);
@@ -135,6 +145,7 @@ begin
   EXPECT_TRUE(Valid);
 end;
 
+{ the settings as the font calculates with them: 16384 is as far as it goes }
 function CoordsOf(Weight, Width: LongInt): string;
 var Font: TSkrifaFont; Coord: SmallInt;
 begin
@@ -144,6 +155,7 @@ begin
   Font.Free;
 end;
 
+{ what can be set in a font, and how far }
 procedure Axes;
 var Font: TSkrifaFont; Axis: TVariationAxis; Settings: TVariationSettings;
 begin
@@ -157,6 +169,7 @@ begin
   { no more than there is }
   EXPECT_DOUBLE_EQ(900, Font.Settings[0].Value);
   EXPECT_DOUBLE_EQ(120, Font.Settings[1].Value);
+  { a name of the font for certain settings }
   EXPECT_EQ(1, Font.Axes.InstanceCount);
   Settings := Font.Axes.Instance(0);
   EXPECT_EQ(2, Length(Settings));
@@ -174,6 +187,7 @@ begin
   EXPECT_EQ('13312 0 ', CoordsOf(775, 100));
 end;
 
+{ the outlines for other weights and widths }
 procedure VariedOutlines;
 var Font: TSkrifaFont; I: LongInt; Path: TGlyphPath;
 begin
@@ -186,6 +200,7 @@ begin
   end;
 end;
 
+{ heavier letters are wider too }
 procedure VariedWidths;
 var Font: TSkrifaFont; Bytes: TBytes; I: LongInt; HasTable: Boolean;
 begin
@@ -207,6 +222,7 @@ begin
   end;
 end;
 
+{ the heights depend on the weight as well }
 procedure VariedHeights;
 var Font: TSkrifaFont; M: TSkrifaMetrics;
 begin
@@ -221,12 +237,14 @@ begin
   Font.Free;
 end;
 
+{ the font as Skia sees it }
 procedure VariedTypeface;
 var Face, Other, Same: scoped_refptr<TSkTypeface>;
 begin
   Face.Assign(TSkTypeface.Create(VariableFontBytes));
   EXPECT_EQ(400, Face.Get.FontStyle.Weight);
   EXPECT_EQ(5, Face.Get.FontStyle.Width);
+  { the same font, heavier and narrower }
   Other := Face.Get.Clone(WeightAndWidth(700, 50));
   EXPECT_TRUE(Other.Get <> Face.Get);
   EXPECT_TRUE(Other.Get.UniqueID <> Face.Get.UniqueID);
@@ -251,6 +269,7 @@ begin
   for I := 0 to High(kSizes) do
   begin
     Font := TSkFont.Create(Face.Get, kSizes[I]);
+    { without bold there is nothing to add }
     EXPECT_EQ(0, Round(Font.ExtraWidth));
     Font.Embolden := True;
     Extra := Font.ExtraWidth;
@@ -258,6 +277,7 @@ begin
   end;
 end;
 
+{ the same for a font that can be set }
 procedure BrokenVariableFonts;
 var Bytes, Part: TBytes; Font: TSkrifaFont; Size, Glyph, I: LongInt; Path: TGlyphPath; Valid: Boolean;
 begin

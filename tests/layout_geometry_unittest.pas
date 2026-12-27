@@ -24,21 +24,25 @@ uses SysUtils, blaise.testing, blink.layout_unit, blink.text_direction, blink.wr
 
 { --- ExclusionSpaceTest --- }
 
+{ a place in a box in which pictures float }
 function At(LineOffset, BlockOffset: LongInt): TBfcOffset;
 begin
   Result := TBfcOffset.Create(LayoutUnit(LineOffset), LayoutUnit(BlockOffset));
 end;
 
+{ a picture at the side, which text flows around }
 procedure AddFloat(var Space: TExclusionSpace; Left, Top, Right, Bottom: LongInt; FloatType: TFloatType);
 begin
   Space.Add(TExclusionArea.Create(TBfcRect.Create(At(Left, Top), At(Right, Bottom)), FloatType));
 end;
 
+{ a large first letter, which works in the same way but keeps its own list }
 procedure AddInitialLetter(var Space: TExclusionSpace; Left, Top, Right, Bottom: LongInt; FloatType: TFloatType);
 begin
   Space.Add(TExclusionArea.CreateForInitialLetterBox(TBfcRect.Create(At(Left, Top), At(Right, Bottom)), FloatType));
 end;
 
+{ from the upper left corner to the lower right one; max has no end }
 function Text(const Opportunity: TLayoutOpportunity): string;
 
   function Side(const Value: TLayoutUnit): string;
@@ -52,6 +56,7 @@ begin
       ',' + Side(EndOffset.BlockOffset);
 end;
 
+{ all free places from here on, for this width }
 function All(const Space: TExclusionSpace; LineOffset, BlockOffset, InlineSize: LongInt): string;
 var Opportunity: TLayoutOpportunity;
 begin
@@ -63,6 +68,7 @@ begin
   end;
 end;
 
+{ nothing is in the way, so there is one place without an end }
 procedure ExclusionSpaceTest_Empty;
 var Space: TExclusionSpace;
 begin
@@ -72,6 +78,7 @@ begin
   EXPECT_EQ('30,100 80,max', All(Space, 30, 100, 50));
 end;
 
+{ above it, beside it and below it }
 procedure ExclusionSpaceTest_SingleExclusion;
 var Space: TExclusionSpace;
 begin
@@ -80,9 +87,11 @@ begin
   EXPECT_EQ('0,0 100,20; 60,0 100,max; 0,90 100,max', All(Space, 0, 0, 100));
   EXPECT_EQ('-10,-100 90,20; 60,-100 90,max; -10,90 90,max', All(Space, -10, -100, 100));
   EXPECT_EQ('10,10 60,20; 60,10 60,max; 10,90 60,max', All(Space, 10, 10, 50));
+  { a little narrower, and the places are narrower too }
   EXPECT_EQ('10,10 59,20; 60,10 60,max; 10,90 59,max', All(Space, 10, 10, 49));
 end;
 
+{ one at the left and below it one at the right }
 procedure ExclusionSpaceTest_TwoExclusions;
 var Space: TExclusionSpace;
 begin
@@ -92,6 +101,7 @@ begin
   EXPECT_EQ('150,0 400,75; 0,75 100,max; 0,150 400,max', All(Space, 0, 0, 400));
 end;
 
+{ a place needs something solid at its side, or it is left out }
 procedure ExclusionSpaceTest_SolidEdges;
 var Space: TExclusionSpace;
 begin
@@ -103,6 +113,7 @@ begin
   EXPECT_EQ('20,0 65,25; 30,0 50,max; 0,15 80,25; 30,35 80,max; 0,40 80,max', All(Space, 0, 0, 80));
 end;
 
+{ one that lies below others, but reaches further out }
 procedure ExclusionSpaceTest_OverlappingWithShelf;
 var Space: TExclusionSpace;
 begin
@@ -113,6 +124,7 @@ begin
   EXPECT_EQ('20,0 65,max; 0,15 80,25; 0,15 70,max; 0,35 80,max', All(Space, 0, 0, 80));
 end;
 
+{ one that is put in after others that lie lower }
 procedure ExclusionSpaceTest_InsertBetweenShelves;
 var Space: TExclusionSpace;
 begin
@@ -123,6 +135,7 @@ begin
   EXPECT_EQ('30,15 60,max; 30,25 60,max; 30,35 60,max', All(Space, 30, 15, 30));
 end;
 
+{ the letter is 64 high, and the text beside it has several lines }
 procedure ExclusionSpaceTest_InitialLetterBasic;
 var Space: TExclusionSpace;
 begin
@@ -133,11 +146,14 @@ begin
   EXPECT_EQ('9,78 309,max', All(Space, 9, 78, 300));
   EXPECT_EQ('9,101 309,max', All(Space, 9, 101, 300));
   EXPECT_EQ('9,124 309,max', All(Space, 9, 124, 300));
+  { where a box can begin that must not be beside the letter }
   EXPECT_TRUE(Space.InitialLetterClearanceOffset(TClearType.kBoth) = LayoutUnit(73));
   EXPECT_TRUE(Space.InitialLetterClearanceOffset(TClearType.kLeft) = LayoutUnit(73));
+  { there is none at the right }
   EXPECT_TRUE(Space.InitialLetterClearanceOffset(TClearType.kRight) = TLayoutUnit.Min);
 end;
 
+{ with pictures before the letter }
 procedure ExclusionSpaceTest_InitialLetterDirectionRight;
 var Space: TExclusionSpace;
 begin
@@ -157,6 +173,7 @@ begin
   EXPECT_TRUE(Space.InitialLetterClearanceOffset(TClearType.kRight) = TLayoutUnit.Min);
 end;
 
+{ the picture lies below the first line, and has no height }
 procedure ExclusionSpaceTest_InitialLetterFloatLeft1;
 var Space: TExclusionSpace;
 begin
@@ -173,6 +190,7 @@ begin
   EXPECT_TRUE(Space.InitialLetterClearanceOffset(TClearType.kRight) = TLayoutUnit.Min);
 end;
 
+{ two such pictures }
 procedure ExclusionSpaceTest_InitialLetterFloatLeft2;
 var Space: TExclusionSpace;
 begin
@@ -180,6 +198,7 @@ begin
   AddFloat(Space, 9, 59, 59, 59, TFloatType.kLeft);
   AddFloat(Space, 59, 59, 159, 59, TFloatType.kLeft);
   AddInitialLetter(Space, 159, 9, 223, 73, TFloatType.kLeft);
+  { the lines of text are 23 apart }
   EXPECT_EQ('223,32 309,max; 223,59 309,max; 9,73 309,max', All(Space, 9, 32, 300));
   EXPECT_EQ('223,55 309,max; 223,59 309,max; 9,73 309,max', All(Space, 9, 55, 300));
   EXPECT_EQ('9,78 309,max', All(Space, 9, 78, 300));
@@ -190,6 +209,7 @@ begin
   EXPECT_TRUE(Space.InitialLetterClearanceOffset(TClearType.kRight) = TLayoutUnit.Min);
 end;
 
+{ the second picture must begin below the first one }
 procedure ExclusionSpaceTest_InitialLetterFloatLeft2ClearLeft;
 var Space: TExclusionSpace;
 begin
@@ -207,6 +227,7 @@ begin
   EXPECT_TRUE(Space.InitialLetterClearanceOffset(TClearType.kRight) = TLayoutUnit.Min);
 end;
 
+{ there is room for the second picture beside the first one }
 procedure ExclusionSpaceTest_InitialLetterFloatLeftAndRight;
 var Space: TExclusionSpace;
 begin
@@ -226,6 +247,7 @@ begin
   EXPECT_TRUE(Space.InitialLetterClearanceOffset(TClearType.kRight) = TLayoutUnit.Min);
 end;
 
+{ the picture comes after a line end, so it lies below the letter }
 procedure ExclusionSpaceTest_InitialLetterFloatLeftAfterBreak;
 var Space: TExclusionSpace;
 begin
@@ -233,6 +255,7 @@ begin
   AddInitialLetter(Space, 9, 9, 223, 73, TFloatType.kLeft);
   EXPECT_EQ('223,32 309,max; 9,73 309,max', All(Space, 9, 32, 300));
   EXPECT_EQ('9,73 309,max', Text(Space.FindLayoutOpportunity(At(9, 73), LayoutUnit(300), LayoutUnit(50))));
+  { only now, when the letter is already there }
   AddFloat(Space, 9, 73, 59, 123, TFloatType.kLeft);
   EXPECT_EQ('223,55 309,max; 59,73 309,max; 9,123 309,max', All(Space, 9, 55, 300));
   EXPECT_EQ('59,78 309,max; 9,123 309,max', All(Space, 9, 78, 300));
@@ -243,6 +266,7 @@ begin
   EXPECT_TRUE(Space.InitialLetterClearanceOffset(TClearType.kRight) = TLayoutUnit.Min);
 end;
 
+{ pictures that leave no room, so the letter goes below them }
 procedure ExclusionSpaceTest_InitialLetterFloatRight2;
 var Space: TExclusionSpace;
 begin
@@ -250,6 +274,7 @@ begin
   AddFloat(Space, 259, 9, 309, 59, TFloatType.kLeft);
   EXPECT_EQ('9,59 309,max', Text(Space.FindLayoutOpportunity(At(9, 9), LayoutUnit(300), LayoutUnit(200))));
   AddFloat(Space, 59, 9, 259, 59, TFloatType.kLeft);
+  { this one has no width }
   EXPECT_EQ('309,9 309,max; 9,59 309,max', All(Space, 9, 9, 300));
   AddInitialLetter(Space, 9, 59, 73, 123, TFloatType.kLeft);
   EXPECT_EQ('73,82 309,max; 9,123 309,max', All(Space, 9, 82, 300));
@@ -262,6 +287,7 @@ begin
   EXPECT_TRUE(Space.InitialLetterClearanceOffset(TClearType.kRight) = TLayoutUnit.Min);
 end;
 
+{ the picture is as wide as the whole box }
 procedure ExclusionSpaceTest_ZeroInlineSizeOpportunity;
 var Space: TExclusionSpace;
 begin
@@ -270,6 +296,7 @@ begin
   EXPECT_EQ('100,0 100,max; 0,10 100,max', All(Space, 0, 0, 100));
 end;
 
+{ wider than the box, at the left and at the right }
 procedure ExclusionSpaceTest_NegativeInlineSizeOpportunityLeft;
 var Space: TExclusionSpace;
 begin
@@ -298,6 +325,7 @@ begin
   EXPECT_FALSE(Space = Other);
   EXPECT_EQ('30,0 100,max; 0,10 100,max', All(Space, 0, 0, 100));
   EXPECT_EQ('30,0 65,max; 0,10 65,max; 0,20 100,max', All(Other, 0, 0, 100));
+  { now the first one has the same again }
   AddFloat(Space, 65, 0, 100, 20, TFloatType.kRight);
   EXPECT_TRUE(Space = Other);
   EXPECT_TRUE(Space.ClearanceOffset(TClearType.kLeft) = 10);
@@ -306,6 +334,7 @@ end;
 
 { --- StaticPositionTest --- }
 
+{ a place that a box would have had, kept until its real place is known }
 procedure StaticPositionTest_Convert;
 
   procedure Check(InlineOffset, BlockOffset: LongInt; InlineEdge: TInlineEdge; BlockEdge: TBlockEdge;
@@ -313,6 +342,7 @@ procedure StaticPositionTest_Convert;
     IsHorizontal: Boolean; Mode: TWritingMode; Direction: TTextDirection);
   var Converter: TWritingModeConverter; Position: TPhysicalStaticPosition; Back: TLogicalStaticPosition;
   begin
+    { a box of 100 by 100 }
     Converter := TWritingModeConverter.Create(TWritingDirectionMode.Create(Mode, Direction),
       TPhysicalSize.Create(LayoutUnit(100), LayoutUnit(100)));
     Position := TLogicalStaticPosition.Create(TLogicalOffset.Create(LayoutUnit(InlineOffset),
@@ -321,6 +351,7 @@ procedure StaticPositionTest_Convert;
     EXPECT_TRUE(Position.HorizontalEdge = Horizontal);
     EXPECT_TRUE(Position.VerticalEdge = Vertical);
     EXPECT_EQ(IsHorizontal, Position.AlignSelfIsHorizontal);
+    { and back again, which must give what it began with }
     Back := TLogicalStaticPosition.FromPhysical(Position, Converter);
     EXPECT_TRUE((Back.Offset.InlineOffset = InlineOffset) and (Back.Offset.BlockOffset = BlockOffset));
     EXPECT_TRUE(Back.InlineEdge = InlineEdge);
@@ -329,6 +360,8 @@ procedure StaticPositionTest_Convert;
   end;
 
 begin
+  { the lines from left to right, then from right to left, and after that the
+    ways to write from top to bottom }
   Check(20, 30, TInlineEdge.kInlineStart, TBlockEdge.kBlockStart, TLogicalAlignmentDirection.kBlock, 20, 30,
     THorizontalEdge.kLeft, TVerticalEdge.kTop, False, TWritingMode.kHorizontalTb, TTextDirection.kLtr);
   Check(20, 30, TInlineEdge.kInlineEnd, TBlockEdge.kBlockStart, TLogicalAlignmentDirection.kBlock, 20, 30,
@@ -450,6 +483,7 @@ procedure WritingModeConverterTest_ConvertLogicalOffsetToPhysicalOffset;
   procedure Check(Mode: TWritingMode; Direction: TTextDirection; Left, Top: LongInt);
   var Offset: TPhysicalOffset;
   begin
+    { a box of 300 by 400, and in it one of 5 by 65 }
     Offset := TWritingModeConverter.Create(TWritingDirectionMode.Create(Mode, Direction),
       TPhysicalSize.Create(LayoutUnit(300), LayoutUnit(400))).ToPhysical(
       TLogicalOffset.Create(LayoutUnit(20), LayoutUnit(30)), TPhysicalSize.Create(LayoutUnit(5), LayoutUnit(65)));
@@ -457,6 +491,7 @@ procedure WritingModeConverterTest_ConvertLogicalOffsetToPhysicalOffset;
   end;
 
 begin
+  { from the right the width of the inner box counts too }
   Check(TWritingMode.kHorizontalTb, TTextDirection.kLtr, 20, 30);
   Check(TWritingMode.kHorizontalTb, TTextDirection.kRtl, 275, 30);
   Check(TWritingMode.kVerticalRl, TTextDirection.kLtr, 265, 20);
@@ -495,6 +530,7 @@ end;
 
 { --- WritingDirectionModeTest --- }
 
+{ the side of a line at which the tops of the letters are }
 function LineOver(Mode: TWritingMode): TPhysicalDirection;
 begin
   Result := TWritingDirectionMode.Create(Mode, TTextDirection.kLtr).LineOver;
@@ -523,6 +559,7 @@ begin
   EXPECT_TRUE(TPhysicalDirection.kRight = LineUnder(TWritingMode.kSidewaysLr));
 end;
 
+{ is the left side the end of a line, or the top the end of the page? }
 procedure WritingDirectionModeTest_IsFlippedXY;
 
   procedure Check(Mode: TWritingMode; Direction: TTextDirection; X, Y: Boolean);
@@ -551,6 +588,7 @@ procedure GeometryUnitsTest_ConvertPhysicalStrutToLogical;
   procedure Check(Mode: TWritingMode; Direction: TTextDirection; InlineStart, BlockStart: LongInt);
   var Strut: TBoxStrut;
   begin
+    { at the top 15, right 10, bottom 20 and left 5 }
     Strut := ToLogicalStrut(TPhysicalBoxStrut.Create(LayoutUnit(15), LayoutUnit(10), LayoutUnit(20), LayoutUnit(5)),
       TWritingDirectionMode.Create(Mode, Direction));
     EXPECT_TRUE((Strut.InlineStart = InlineStart) and (Strut.BlockStart = BlockStart));
@@ -569,10 +607,12 @@ procedure GeometryUnitsTest_ConvertLogicalStrutToPhysical;
 var Mode: TWritingDirectionMode; Strut: TBoxStrut;
 begin
   Strut := TBoxStrut.Create(LayoutUnit(5), LayoutUnit(10), LayoutUnit(15), LayoutUnit(20));
+  { there and back again, for all ways to write }
   for Mode.WritingMode in TWritingMode do
     for Mode.Direction in TTextDirection do EXPECT_TRUE(ToLogicalStrut(Strut.ToPhysical(Mode), Mode) = Strut);
 end;
 
+{ the larger one of each side }
 procedure PhysicalBoxStrutTest_Unite;
 var Strut: TPhysicalBoxStrut;
 begin
@@ -597,11 +637,13 @@ procedure LogicalRectUniteTest_Data;
 var Empty: TLogicalRect;
 begin
   Empty := Default(TLogicalRect);
+  { an empty one does not change the other }
   Check(Empty, Empty, Empty, 'empty');
   Check(Empty, Rect(1, 2, 3, 4), Rect(1, 2, 3, 4), 'a empty');
   Check(Rect(1, 2, 3, 4), Empty, Rect(1, 2, 3, 4), 'b empty');
   Check(Rect(100, 50, 300, 200), Rect(200, 50, 200, 200), Rect(100, 50, 300, 200), 'a larger');
   Check(Rect(200, 50, 200, 200), Rect(100, 50, 300, 200), Rect(100, 50, 300, 200), 'b larger');
+  { too large for the numbers, so they stop at the largest }
   Check(Rect(-1000, 0, 200, 200), Rect(33554402, 500, 30, 100), Rect(0, 0, 99999999, 600), 'saturated width');
   Check(Rect(0, -1000, 200, 200), Rect(0, 33554402, 100, 30), Rect(0, 0, 200, 99999999), 'saturated height');
 end;
@@ -611,15 +653,18 @@ begin
   Result := TPhysicalSize.Create(LayoutUnit(Width), LayoutUnit(Height));
 end;
 
+{ fits into the size without changing the proportions }
 procedure PhysicalSizeTest_FitToAspectRatioShrink;
 var Reference: TPhysicalSize;
 begin
   EXPECT_TRUE(Size(2000, 1000).FitToAspectRatio(Size(50000, 40000), False) = Size(1250, 1000));
   EXPECT_TRUE(Size(1000, 2000).FitToAspectRatio(Size(50000, 40000), False) = Size(1000, 800));
+  { exactly these proportions, which must not lose anything by rounding }
   Reference := TPhysicalSize.Create(LayoutUnit(350), LayoutUnit(350).MulDiv(LayoutUnit(696), LayoutUnit(1140)));
   EXPECT_TRUE(Reference.FitToAspectRatio(Size(1140, 696), False) = Reference);
 end;
 
+{ covers the size without changing the proportions }
 procedure PhysicalSizeTest_FitToAspectRatioGrow;
 var Reference: TPhysicalSize;
 begin

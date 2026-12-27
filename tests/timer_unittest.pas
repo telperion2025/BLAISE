@@ -24,6 +24,7 @@ uses
   base.functional.callback, base.run_loop, base.task.sequenced_task_runner, base.test.task_environment, base.time.time,
   base.timer.elapsed_timer, base.timer.timer, blaise.platform, blaise.testing;
 
+{ the tests run with a clock that goes only when it is told to }
 var
   Env: TTaskEnvironment;
   Delay: TTimeDelta;
@@ -49,6 +50,7 @@ begin
   Inc(Count);
 end;
 
+{ not a moment too early, and only once }
 procedure OneShotTimers;
 var Timer: TOneShotTimer;
 begin
@@ -65,12 +67,14 @@ begin
   Timer.FireNow;
   EXPECT_EQ(2, Count);
   EXPECT_FALSE(Timer.IsRunning);
+  { the call that it had waited for is gone }
   Env.FastForwardBy(Delay);
   EXPECT_EQ(2, Count);
   Timer.Free;
   TearDown;
 end;
 
+{ the timer is freed before it goes off }
 procedure OneShotTimers_Cancel;
 var Timer: TOneShotTimer;
 begin
@@ -83,6 +87,7 @@ begin
   TearDown;
 end;
 
+{ a timer that is freed by what it calls }
 procedure FreeTimer;
 begin
   Inc(Count);
@@ -102,6 +107,7 @@ begin
   TearDown;
 end;
 
+{ it goes off where it was told to }
 procedure OneShotTimer_CustomTaskRunner;
 var Timer: TOneShotTimer; Handle: TCurrentDefaultHandle; Runner: ISequencedTaskRunner;
 begin
@@ -121,6 +127,7 @@ begin
   TearDown;
 end;
 
+{ again and again, until it is stopped }
 procedure RepeatingTimer;
 var Timer: TRepeatingTimer;
 begin
@@ -164,9 +171,11 @@ begin
   Timer.Reset;
   Env.FastForwardBy(Delay);
   EXPECT_EQ(1, Count, 'OneCall');
+  { begins to wait }
   Timer.Reset;
   Env.FastForwardBy(Delay / Int64(2));
   EXPECT_EQ(1, Count);
+  { half of it is over, and it begins again }
   Timer.Reset;
   Env.FastForwardBy(Delay / Int64(2));
   EXPECT_EQ(1, Count, 'Reset');
@@ -198,6 +207,7 @@ end;
 procedure NonRepeatIsRunning;
 var Once: TOneShotTimer; Repeating: TRepeatingTimer; Retaining: TRetainingOneShotTimer;
 
+  { those that keep what they call can start again }
   procedure Check(Timer: TDelayTimerBase);
   begin
     EXPECT_FALSE(Timer.IsRunning);
@@ -219,6 +229,7 @@ begin
   EXPECT_TRUE(Once.IsRunning);
   Once.Stop;
   EXPECT_FALSE(Once.IsRunning);
+  { this one forgets it }
   EXPECT_FALSE(Assigned(Once.UserTask));
   Once.Free;
   Repeating := TRepeatingTimer.Create(Delay, DoNothing);
@@ -228,11 +239,13 @@ begin
   TearDown;
 end;
 
+{ what must not be called }
 procedure Never;
 begin
   EXPECT_TRUE(False, 'was stopped');
 end;
 
+{ only what was started last counts }
 procedure ContinuationStopStart;
 var Timer: TOneShotTimer;
 begin
@@ -247,6 +260,7 @@ begin
   TearDown;
 end;
 
+{ still only once }
 procedure ContinuationReset;
 var Timer: TOneShotTimer;
 begin
@@ -260,6 +274,7 @@ begin
   TearDown;
 end;
 
+{ nothing stays in the queue }
 procedure AbandonedTaskIsCancelled;
 var Timer: TOneShotTimer;
 begin
@@ -276,6 +291,7 @@ end;
 
 { and DeadlineTimerStartTwice, DeadlineTimerCancel }
 procedure DeadlineTimer;
+{ goes off at a moment, and not after a span }
 var Timer: TDeadlineTimer; Loop: TRunLoop; Start: TTimeTicks;
 begin
   SetUp;
@@ -302,6 +318,7 @@ begin
   TearDown;
 end;
 
+{ tells when it is freed }
 type
   TCounted = class(TInterfacedObject)
     destructor Destroy; override;
@@ -325,11 +342,13 @@ begin
     end;
 end;
 
+{ on its own, so that no hidden variable keeps the closure }
 procedure StartCounted(Timer: TDeadlineTimer);
 begin
   Timer.Start(TTimeTicks.Now + Seconds(5), CountedClosure);
 end;
 
+{ what it would have called is freed as soon as it is stopped }
 procedure DeadlineTimerTaskDestructed;
 var Timer: TDeadlineTimer;
 begin
@@ -360,10 +379,12 @@ begin
   SetUp;
   Timer := TMetronomeTimer.Create;
   Start := TTimeTicks.Now;
+  { to the next beat }
   Env.AdvanceClock(Start.SnappedToNextTick(Default(TTimeTicks), Seconds(5)) - Start);
   Start := TTimeTicks.Now;
   RunMetronome(Timer, Seconds(5), Default(TTimeTicks));
   EXPECT_TRUE(TTimeTicks.Now = Start + Seconds(5));
+  { a beat that begins at some other moment }
   Env.AdvanceClock(Milliseconds(1234));
   Start := TTimeTicks.Now;
   RunMetronome(Timer, Seconds(5), Start);
@@ -409,6 +430,7 @@ end;
 
 { --------------------------------------------------- elapsed timers --- }
 
+{ with the real clock, so it needs a real sleep }
 procedure ElapsedTimer;
 var Timer: TElapsedTimer; Live: TElapsedLiveTimer;
 begin
@@ -434,9 +456,11 @@ begin
     Exit;
   end;
   Start := TThreadTicks.Now;
+  { works for a millisecond }
   while TThreadTicks.Now - Start < Milliseconds(1) do;
   EXPECT_TRUE(Timer.Elapsed >= Milliseconds(1));
   Timer := TElapsedThreadTimer.Create;
+  { sleeping does not count }
   PlatformSleep(20000);
   EXPECT_TRUE(Timer.Elapsed < Milliseconds(20));
 end;

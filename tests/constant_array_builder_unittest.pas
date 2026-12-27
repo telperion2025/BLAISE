@@ -17,7 +17,9 @@ uses
   SysUtils, blaise.testing, v8.bytecode_array_writer, v8.bytecodes, v8.zone;
 
 const
+  { as many constants as one byte can name }
   k8BitCapacity = 256;
+  { and those that need two bytes }
   k16BitCapacity = 65536 - 256;
 
 var
@@ -37,6 +39,7 @@ begin
   Zone.Free;
 end;
 
+{ places that are kept free, all of which must be as wide as was expected }
 procedure ExpectReservations(Count: LongInt; Scale: TOperandScale);
 var
   I: LongInt;
@@ -48,6 +51,7 @@ begin
   EXPECT_TRUE(IsSame, 'scale of reservations');
 end;
 
+{ keeps a place free and puts a number there at once }
 procedure Commit(Value: LongInt);
 begin
   Builder.CommitReservedEntry(Builder.CreateReservedEntry(TOperandScale.kSingle), Value);
@@ -69,6 +73,7 @@ begin
   EXPECT_TRUE(True, '');
 end;
 
+{ as many as there are with one and two bytes }
 procedure AllocateAllEntries;
 const
   kCount = 256 + k16BitCapacity;
@@ -93,6 +98,7 @@ begin
   TearDown;
 end;
 
+{ each place is first kept free and then filled }
 procedure ToLargeFixedArrayWithReservations;
 const
   kCount = 37373;
@@ -107,11 +113,13 @@ begin
   TearDown;
 end;
 
+{ so many places of the first part are taken away before anything comes }
 procedure AllocateEntriesWithIdx8Reservations;
 var
   Reserved, Duplicates, I, Wrong: LongInt;
 begin
   Reserved := 1;
+  { with 1, 3, 9 and more places }
   while Reserved < k8BitCapacity do
   begin
     SetUp;
@@ -120,6 +128,7 @@ begin
     for I := 0 to 2 * k8BitCapacity - 1 do
     begin
       Commit(I);
+      { when the first part is full, the second one begins at 256 }
       if I + Reserved < k8BitCapacity then
         Inc(Wrong, Ord(Builder.Count <> I + 1))
       else
@@ -141,6 +150,7 @@ begin
     for I := 1 to Reserved - Duplicates do
       Builder.DiscardReservedEntry(TOperandScale.kSingle);
     EXPECT_EQ(2 * k8BitCapacity + Reserved, Builder.Count);
+    { below the places that were kept, and above them }
     ExpectSmis(0, k8BitCapacity - Reserved - 1, 0);
     ExpectSmis(k8BitCapacity, 2 * k8BitCapacity + Reserved - 1, k8BitCapacity - Reserved);
     TearDown;
@@ -148,6 +158,7 @@ begin
   end;
 end;
 
+{ the first part is full, so places have to be kept in the second }
 procedure AllocateEntriesWithWideReservations;
 var
   Reserved, I: LongInt;
@@ -160,9 +171,11 @@ begin
       Commit(I);
     ExpectReservations(Reserved, TOperandScale.kDouble);
     EXPECT_EQ(k8BitCapacity, Builder.Count);
+    { they can be given back }
     for I := 1 to Reserved do
       Builder.DiscardReservedEntry(TOperandScale.kDouble);
     EXPECT_EQ(k8BitCapacity, Builder.Count);
+    { numbers that are there already need no new place }
     for I := 0 to Reserved - 1 do
       Commit(I);
     EXPECT_EQ(k8BitCapacity, Builder.Count);
@@ -175,6 +188,7 @@ begin
   end;
 end;
 
+{ all of the first part was kept free, and so everything went to the second }
 procedure GapFilledWhenLowReservationCommitted;
 var
   I: LongInt;
@@ -185,6 +199,7 @@ begin
   for I := 0 to k8BitCapacity - 1 do
     Commit(I);
   EXPECT_EQ(2 * k8BitCapacity, Builder.Count);
+  { the places are filled after all, with numbers that are there twice now }
   for I := 0 to k8BitCapacity - 1 do
     Builder.CommitReservedEntry(TOperandScale.kSingle, I);
   EXPECT_EQ(2 * k8BitCapacity, Builder.Count);
@@ -193,6 +208,7 @@ begin
   TearDown;
 end;
 
+{ the places are given back, and stay empty }
 procedure GapNotFilledWhenLowReservationDiscarded;
 var
   List: TZoneList<TConstant>;
@@ -217,6 +233,7 @@ begin
   TearDown;
 end;
 
+{ half of the first part is kept free }
 procedure HolesWithUnusedReservations;
 const
   kHoles = 128;
@@ -229,6 +246,7 @@ begin
   Wrong := 0;
   for I := 0 to k8BitCapacity - kHoles - 1 do
     Inc(Wrong, Ord(Builder.InsertNumber(I + 0.5) <> I));
+  { the first part has no room left, so it goes to the second }
   EXPECT_EQ(k8BitCapacity, Builder.InsertNumber(k8BitCapacity + 0.5));
   for I := 1 to kHoles do
     Builder.DiscardReservedEntry(TOperandScale.kSingle);
@@ -240,6 +258,7 @@ begin
   TearDown;
 end;
 
+{ all places with one, two and four bytes, of which only the first is used in each part }
 procedure ReservationsAtAllScales;
 var
   List: TZoneList<TConstant>;
@@ -259,6 +278,7 @@ begin
   for I := 65537 to 131071 do
     Builder.DiscardReservedEntry(TOperandScale.kQuadruple);
   Builder.CopyTo(List);
+  { empty places at the end are not written }
   EXPECT_EQ(65537, List.Count);
   Wrong := 0;
   for I := 0 to List.Count - 1 do

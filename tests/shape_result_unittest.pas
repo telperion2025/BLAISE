@@ -23,6 +23,7 @@ uses SysUtils, Math, base.strings.string_view, icu.uscript, gfx.geometry, blink.
   blink.justification_opportunity, blink.shape_result_spacing, blink.shape_result, blink.harfbuzz_shaper,
   harfbuzz.unicode, blaise.testing, shaping_fonts;
 
+{ which character a letter's shape belongs to, which shape, and how far it goes }
 type
   TGlyphInfo = record
     CharacterIndex: LongInt;
@@ -31,6 +32,7 @@ type
   end;
   TGlyphInfos = array of TGlyphInfo;
 
+{ a short name, as there are so many of these }
 function V(X, Y: Single): TVector2dF;
 begin
   Result := TVector2dF.Create(X, Y);
@@ -66,27 +68,32 @@ begin
       and (Abs((A[I].Advance - A[0].Advance) - (B[From + I].Advance - B[From].Advance)) < 0.0001);
 end;
 
+{ a font with Latin letters }
 function Latin: TFont;
 begin
   Result := CreateTestFont('Arimo', 12);
 end;
 
+{ a font with Arabic letters }
 function Arabic: TFont;
 begin
   Result := CreateTestFont('DejaVu Sans', 12);
 end;
 
+{ from text to the shapes of its letters }
 function ShapeText(const Text: UnicodeString; Font: TFont;
   Direction: TTextDirection = TTextDirection.kLtr): TShapeResult;
 begin
   Result := THarfBuzzShaper.Create(Text).Shape(Font, Direction);
 end;
 
+{ a result to which others can be added }
 function Empty(Direction: TTextDirection): TShapeResult;
 begin
   Result := TShapeResult.Create(0, 0, Direction);
 end;
 
+{ a part, and where it is to go }
 function Range(Start, End_: LongInt; Direction: TTextDirection): TShapeRange;
 begin
   Result.Start := Start;
@@ -96,12 +103,15 @@ end;
 
 { ------------------------------------------------ ShapeResultRunTest --- }
 
+{ a piece of text in one font, without real letters }
 function CreateTestRun(NumGlyphs, NumCharacters: LongInt): TShapeResultRun;
 begin
   Result := TShapeResultRun.Create(Latin.PrimaryFont, kHbLtr, kRegularRotation, HbTag('Latn'), 0, NumGlyphs,
     NumCharacters);
 end;
 
+{ most letters are where they belong, so there is a list of offsets only if it is
+  needed }
 procedure ShapeResultRunTest_GlyphDataCopyConstructor;
 var Run, Other: TShapeResultRun;
 begin
@@ -115,6 +125,7 @@ begin
   EXPECT_TRUE(Other.Offsets[0] = V(1, 1));
 end;
 
+{ the same when only a part is copied }
 procedure ShapeResultRunTest_GlyphDataCopyFromRange;
 var Run, Other: TShapeResultRun;
 begin
@@ -129,6 +140,7 @@ begin
   EXPECT_TRUE(Other.Offsets[0] = V(1, 1));
 end;
 
+{ for text from right to left }
 procedure ShapeResultRunTest_GlyphDataReverse;
 var Run: TShapeResultRun;
 begin
@@ -141,6 +153,7 @@ begin
   EXPECT_TRUE(Run.Offsets[1] = V(1, 1));
 end;
 
+{ added to what is there }
 procedure ShapeResultRunTest_GlyphDataAddOffsetHeightAt;
 var Run: TShapeResultRun;
 begin
@@ -161,6 +174,7 @@ begin
   EXPECT_TRUE(Run.Offsets[1] = V(3.5, 0));
 end;
 
+{ an offset of 0 needs no list }
 procedure ShapeResultRunTest_GlyphDataSetAt;
 var Run: TShapeResultRun;
 begin
@@ -171,6 +185,7 @@ begin
   EXPECT_TRUE(Run.Offsets[1] = V(1, 1));
 end;
 
+{ cuts off the end }
 procedure ShapeResultRunTest_GlyphDataShrink;
 var Run: TShapeResultRun;
 begin
@@ -188,6 +203,7 @@ begin
   EXPECT_EQ(2, Run.NumGlyphs);
   EXPECT_EQ(2, Length(Run.Offsets));
   EXPECT_TRUE(Run.Offsets[1] = V(2, 0));
+  { it is that short already }
   Run.Shrink(2);
   EXPECT_EQ(2, Length(Run.Offsets));
   Run.Shrink(1);
@@ -206,6 +222,7 @@ begin
   Result_.CopyRanges(Ranges);
   for I := 0 to High(Ranges) do
   begin
+    { what was copied, and what should be there }
     Glyphs := GlyphsOf(Ranges[I].Target);
     Reference := GlyphsOf(Result_.SubRange(Ranges[I].Start, Ranges[I].End_));
     EXPECT_EQ(Ranges[I].End_ - Ranges[I].Start, Length(Glyphs));
@@ -214,12 +231,14 @@ begin
   end;
 end;
 
+{ parts that follow each other }
 const
   kLatinRanges: array[0..7] of LongInt = (0, 10, 10, 20, 20, 30, 30, 38);
   kArabicRanges: array[0..7] of LongInt = (0, 4, 4, 7, 7, 10, 10, 15);
   kLatinText: UnicodeString = 'Testing ShapeResultIterator::CopyRange';
   kArabicText: UnicodeString = 'نصاختبارالعربية';
 
+{ Latin letters in one piece }
 procedure ShapeResultTest_CopyRangeLatin;
 begin
   TestCopyRanges(ShapeText(kLatinText, Latin), kLatinRanges, TTextDirection.kLtr);
@@ -239,17 +258,20 @@ begin
   end;
 end;
 
+{ in several pieces, which end elsewhere than the parts }
 procedure ShapeResultTest_CopyRangeLatinMultiRun;
 begin
   TestCopyRanges(ShapeParts(kLatinText, [5, 7, 32, 38], Latin, TTextDirection.kLtr), kLatinRanges, TTextDirection.kLtr);
 end;
 
+{ some of the text is in no part }
 procedure ShapeResultTest_CopyRangeLatinMultiRunWithHoles;
 begin
   TestCopyRanges(ShapeParts('Testing copying a range with holes', [5, 7, 32, 34], Latin, TTextDirection.kLtr),
     [4, 17, 20, 23, 25, 31], TTextDirection.kLtr);
 end;
 
+{ the same from right to left }
 procedure ShapeResultTest_CopyRangeArabic;
 begin
   TestCopyRanges(ShapeText(kArabicText, Arabic, TTextDirection.kRtl), kArabicRanges, TTextDirection.kRtl);
@@ -260,6 +282,7 @@ begin
   TestCopyRanges(ShapeParts(kArabicText, [2, 9, 15], Arabic, TTextDirection.kRtl), kArabicRanges, TTextDirection.kRtl);
 end;
 
+{ may a line begin here without shaping the text again? }
 procedure IsStartSafeToBreakDataTest_IsStartSafeToBreakData;
 
   procedure Check(Expected: Boolean; const Text: UnicodeString; Direction: TTextDirection = TTextDirection.kLtr;
@@ -286,6 +309,7 @@ begin
   Check(False, ' '#$06D7'.', TTextDirection.kRtl, 1, 3);
 end;
 
+{ first all of these places are safe, and then they are not }
 procedure CheckAddUnsafe(Result_: TShapeResult; const Offsets: array of LongInt);
 var Offset: LongInt;
 begin
@@ -299,6 +323,7 @@ begin
   end;
 end;
 
+{ the Japanese letter needs another font }
 procedure ShapeResultTest_AddUnsafeToBreakLtr;
 begin
   { two runs }
@@ -310,6 +335,7 @@ begin
   CheckAddUnsafe(ShapeText('אבגדהו', Arabic, TTextDirection.kRtl), [2, 5]);
 end;
 
+{ the text begins with something that is not shaped }
 procedure ShapeResultTest_AddUnsafeToBreakRange;
 var Text: UnicodeString;
 begin
@@ -317,6 +343,7 @@ begin
   CheckAddUnsafe(THarfBuzzShaper.Create(Text).Shape(Latin, TTextDirection.kLtr, 1, Length(Text)), [2, 5, 7]);
 end;
 
+{ the box around all that is black }
 procedure ShapeResultTest_ComputeInkBoundsWithZeroOffset;
 var R: TShapeResult; Bounds: TRectF;
 begin
@@ -328,6 +355,7 @@ begin
   EXPECT_TRUE((Bounds.Y < -8) and (Bounds.Y > -10) and (Bounds.X >= 0) and (Bounds.Width < R.Width + 1));
 end;
 
+{ a little room between Chinese and Latin letters }
 procedure TextAutoSpaceResultText_AddAutoSpacingToIdeograph;
 
   procedure Check(const Text: UnicodeString; const Places: array of LongInt);
@@ -335,18 +363,21 @@ procedure TextAutoSpaceResultText_AddAutoSpacingToIdeograph;
   begin
     R := ShapeText(Text, Latin);
     SetLength(Before, Length(Text));
+    { where the letters were before }
     for I := 0 to High(Before) do Before[I] := R.PositionForOffset(I);
     SetLength(Offsets, Length(Places));
     for I := 0 to High(Places) do
     begin
       Offsets[I].Offset := Places[I];
       Offsets[I].Spacing := 0.1 * (I + 1);
+    { each one gets another width }
     end;
     R.ApplyTextAutoSpacing(Offsets);
     Sum := 0;
     J := 0;
     for I := 0 to High(Before) do
     begin
+      { all that is behind moves as well }
       if (J < Length(Offsets)) and (Offsets[J].Offset = I) then
       begin
         Sum := Sum + Offsets[J].Spacing;
@@ -363,6 +394,7 @@ begin
   Check('ああ123ああ', [1, 2, 3, 4, 5, 6, 7]);
 end;
 
+{ more room between the letters, and between the words }
 procedure ApplyTestSpacing(const Text: UnicodeString; WordSpacing: Single; out Spacing: TShapeResultSpacing);
 var Description: TFontDescription;
 begin
@@ -374,6 +406,7 @@ begin
   ShapeText(Text, Arabic, TTextDirection.kRtl).ApplySpacing(Spacing);
 end;
 
+{ Arabic letters are joined, so there is room only at the spaces }
 procedure ShapeResultTest_LetterSpacingAppliedToSpacesInCursiveScripts;
 var Spacing: TShapeResultSpacing;
 begin
@@ -382,6 +415,7 @@ begin
   EXPECT_TRUE(Spacing.IsWordSpacingApplied);
 end;
 
+{ a single word has no place for it }
 procedure ShapeResultTest_LetterSpacingNotAppliedWithinCursiveWord;
 var Spacing: TShapeResultSpacing;
 begin
@@ -389,6 +423,7 @@ begin
   EXPECT_FALSE(Spacing.IsLetterSpacingApplied);
 end;
 
+{ goes through what a reader takes for one character }
 procedure ShapeResultTest_ForEachGraphemeClustersBoundsCheck;
 var R: TShapeResult; Text: UnicodeString; Called: string;
 
@@ -402,10 +437,12 @@ begin
   { the last characters have no glyphs }
   Text := '0123456789';
   R := TShapeResult.Create(0, 10, TTextDirection.kLtr);
+  { a piece without any glyphs }
   R.InsertRunForTesting(0, 10, TTextDirection.kLtr, []);
   Called := '';
   R.ForEachGraphemeClusters(SV(Text), 0, 0, 8, 0, Add);
   EXPECT_EQ('01234567', Called);
+  { the same for a part of a result }
   Called := '';
   TShapeResultView.Create(R).ForEachGraphemeClusters(SV(Text), 0, 0, 8, 0, Add);
   EXPECT_EQ('01234567', Called);
@@ -418,6 +455,7 @@ var I: LongInt; X: Single;
 begin
   for I := 0 to High(Offsets) - 1 do
   begin
+    { where the cursor stands before this letter }
     X := Result_.CaretPositionForOffset(Offsets[I], SV(Text));
     EXPECT_EQ(Offsets[I], Result_.CaretOffsetForHitTest(X, SV(Text)));
     { a little nearer to the next one }
@@ -437,6 +475,7 @@ end;
 
 { ----------------------------------------------- ShapeResultViewTest --- }
 
+{ a view shows a part of a result and copies nothing }
 const
   kSentence: UnicodeString = 'Test run with multiple words and breaking opportunities.';
 
@@ -445,6 +484,7 @@ begin
   Result := TShapeResultSegment.Create(Source, Start, End_);
 end;
 
+{ one part }
 procedure ShapeResultViewTest_LatinSingleView;
 var R: TShapeResult; Glyphs: TGlyphInfos;
 
@@ -467,6 +507,7 @@ begin
   Check(33, 56);
 end;
 
+{ the same from right to left }
 procedure ShapeResultViewTest_ArabicSingleView;
 var R, Reference: TShapeResult; View: TShapeResultView;
 begin
@@ -485,6 +526,7 @@ begin
   EXPECT_EQ(3, View.NumGlyphs);
 end;
 
+{ where a line can end; the view must know it as the result does }
 procedure ShapeResultViewTest_PreviousSafeToBreak;
 const
   kStart = 59;
@@ -517,6 +559,7 @@ begin
   EXPECT_DOUBLE_EQ(Copied.Width, View.Width);
 end;
 
+{ several parts, some of them twice or in another order }
 procedure ShapeResultViewTest_LatinMultiRun;
 var R: TShapeResult;
 begin
@@ -533,12 +576,14 @@ begin
   CheckComposite([S(R, 14, 23), S(R, 33, 55), S(R, 4, 5), S(R, 0, 4)], 'multiple breaking opportunities Test', False);
 end;
 
+{ with Chinese letters, which come from another font }
 procedure ShapeResultViewTest_MixedScriptsCompositeView;
 begin
   CheckComposite([S(ShapeText('Test with multiple 日国 ', Latin), 0, 22), S(ShapeText('and 漢一.', Latin), 0, 7)],
     'Test with multiple 日国 and 漢一.', True);
 end;
 
+{ leaves out the end }
 procedure ShapeResultViewTest_TrimEndOfView;
 var View: TShapeResultView;
 begin
@@ -551,6 +596,7 @@ begin
   EXPECT_EQ(14, View.NumGlyphs);
 end;
 
+{ it must not look for places outside the view }
 procedure ShapeResultViewTest_PreviousSafeOffsetInsideView;
 var R: TShapeResult;
 begin
@@ -559,6 +605,7 @@ begin
   EXPECT_EQ(24, TShapeResultView.Create(R, 9, 25).PreviousSafeToBreakOffset(24));
 end;
 
+{ two characters, together and each alone }
 procedure CheckViewsOfTwo(Result_: TShapeResult);
 
   procedure Check(Start, End_: LongInt);
@@ -575,6 +622,7 @@ begin
   Check(1, 2);
 end;
 
+{ spaces have no letters, but they have a width }
 procedure ShapeResultViewTest_SpacesInLTR;
 begin
   CheckViewsOfTwo(TShapeResult.CreateForSpaces(Latin, TTextDirection.kLtr, 0, 2, 8));
@@ -585,6 +633,7 @@ begin
   CheckViewsOfTwo(TShapeResult.CreateForSpaces(Latin, TTextDirection.kRtl, 0, 2, 8));
 end;
 
+{ the same for tabulators, whose width depends on where they are }
 procedure ShapeResultViewTest_TabulationCharactersInLTR;
 begin
   CheckViewsOfTwo(TShapeResult.CreateForTabulationCharacters(Latin, TTextDirection.kLtr, TTabSize.Create(8, True), 0, 0,
@@ -599,21 +648,25 @@ end;
 
 { ------------------------------------------------- ShapeResultSpacingTest --- }
 
+{ between how many letters there could be more room, to fill the line }
 function ExpansionOpportunityCount(const Text: UnicodeString): LongInt;
 var Spacing: TShapeResultSpacing;
 begin
   Spacing := TShapeResultSpacing.Create(Text);
+  { so much room is to be divided }
   Spacing.BeginExpansionSetup(42 shl 16);
   Spacing.CountOpportunities(kJustifyAuto, SV(Text), TTextDirection.kLtr);
   Spacing.EndExpansionSetup;
   Result := Spacing.ExpansionOpportunityCount;
 end;
 
+{ a place without width }
 procedure ShapeResultSpacingTest_ExpansionOppotunityCountZws;
 begin
   EXPECT_EQ(0, ExpansionOpportunityCount(#$200B));
 end;
 
+{ between two Japanese letters, with a sign between them that nobody sees }
 procedure ShapeResultSpacingTest_ExpansionOppotunityCountBidiControlAndCjk;
 begin
   EXPECT_EQ(1, ExpansionOpportunityCount(#$3042#$2066#$3043));

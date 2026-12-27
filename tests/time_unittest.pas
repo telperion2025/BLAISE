@@ -21,6 +21,7 @@ implementation
 uses SysUtils, Math, base.strings.string_view, base.numerics.clamped_math, blaise.time_zone, base.time.time,
   base.time.time_override, blaise.platform, blaise.testing;
 
+{ a zone that never changes its clocks }
 const
   kHonoluluTimeZone = 'HST10';
   kHonoluluOffsetHours = -10;
@@ -56,12 +57,14 @@ begin
   Result := TTime.FromTimeT(kComparisonTimePdt);
 end;
 
+{ two spans at once }
 function Both(A, B: TTimeDelta): TTwoDeltas;
 begin
   Result[0] := A;
   Result[1] := B;
 end;
 
+{ so that each kind of time can be compared }
 procedure EXPECT_EQ(Wanted, Got: TTimeDelta); overload;
 begin
   EXPECT_EQ(Wanted.ToInternalValue, Got.ToInternalValue);
@@ -77,6 +80,7 @@ begin
   EXPECT_EQ(Wanted.ToInternalValue, Got.ToInternalValue);
 end;
 
+{ exactly the same, and not nearly }
 procedure EXPECT_EQ(Wanted, Got: Double); overload;
 begin
   EXPECT_TRUE(Wanted = Got);
@@ -116,6 +120,7 @@ var
   Exploded: TTime.TExploded;
   T: TTime;
 begin
+  { neither here nor in UTC }
   for i := 0 to High(kDateTestData) do
   begin
     Move(kDateTestData[i], Exploded, SizeOf(Exploded));
@@ -149,6 +154,7 @@ begin
   end;
 end;
 
+{ seconds since 1970, as C counts them }
 procedure TimeTest_TimeT;
 begin
   EXPECT_EQ(10, TTime.FromInternalValue(0).FromTimeT(10).ToTimeT);
@@ -158,6 +164,7 @@ begin
   EXPECT_EQ(0, TTime.FromTimeT(0).ToInternalValue);
 end;
 
+{ the parts of a time must be as the C library has them }
 procedure TimeTest_UTCTimeT;
 var
   NowT1, NowT2: Int64;
@@ -185,6 +192,7 @@ begin
   EXPECT_EQ(NowT1, NowT2);
 end;
 
+{ the same with the time zone of this computer }
 procedure TimeTest_LocalTimeT;
 var
   NowT1, NowT2: Int64;
@@ -212,6 +220,7 @@ begin
   EXPECT_EQ(NowT1, NowT2);
 end;
 
+{ milliseconds since 1970, as JavaScript counts them }
 procedure TimeTest_JsTime;
 var
   Epoch, T, Time: TTime;
@@ -266,6 +275,7 @@ begin
   EXPECT_EQ(0.0, ZeroTime.InSecondsFSinceUnixEpoch);
 end;
 
+{ to its parts and back }
 procedure TimeTest_LocalExplode;
 var
   A, B: TTime;
@@ -386,6 +396,7 @@ begin
   ResetTimeZone;
 end;
 
+{ the time of now as text }
 procedure TimeTest_ParseTimeTest1;
 var
   CurrentTime: Int64;
@@ -433,6 +444,7 @@ begin
   EXPECT_EQ(6, Exploded.day_of_week);
 end;
 
+{ the same moment, written in many ways }
 procedure TimeTest_ParseTimeTest2;
 var
   ParsedTime: TTime;
@@ -441,6 +453,7 @@ begin
   EXPECT_EQ(ComparisonTimePdt, ParsedTime);
 end;
 
+{ without a zone it is the time of this computer }
 procedure TimeTest_ParseTimeTest3;
 var
   ParsedTime: TTime;
@@ -457,6 +470,7 @@ begin
   EXPECT_EQ(ComparisonTimePdt, ParsedTime);
 end;
 
+{ with the name of a zone }
 procedure TimeTest_ParseTimeTest5;
 var
   ParsedTime: TTime;
@@ -489,6 +503,7 @@ begin
   EXPECT_EQ(ComparisonTimeLocal, ParsedTime);
 end;
 
+{ in Japan it is already the next day }
 procedure TimeTest_ParseTimeTest9;
 var
   ParsedTime: TTime;
@@ -497,6 +512,7 @@ begin
   EXPECT_EQ(ComparisonTimePdt, ParsedTime);
 end;
 
+{ the day is in front, as there is no month 15 }
 procedure TimeTest_ParseTimeTest10;
 var
   ParsedTime: TTime;
@@ -557,6 +573,7 @@ begin
   EXPECT_EQ(-1, ParsedTime.ToTimeT);
 end;
 
+{ -1 can also mean a mistake, so a time far away must not become -1 }
 procedure TimeTest_ParseTimeTestEpochNotNeg1;
 var
   ParsedTime: TTime;
@@ -603,6 +620,7 @@ begin
   EXPECT_FALSE(TTime.FromString('Monday morning 2000', ParsedTime));
 end;
 
+{ a time before 1970 must not be rounded to the wrong side }
 procedure TimeTest_ExplodeBeforeUnixEpoch;
 var
   KUnixEpochYear: LongInt;
@@ -746,6 +764,7 @@ begin
   EXPECT_EQ(1, Exploded.millisecond);
 end;
 
+{ the last time that there is, which also means never }
 procedure TimeTest_Max;
 var
   Max_: TTime;
@@ -759,6 +778,7 @@ begin
   EXPECT_TRUE((Max_ - TTime.Now).is_positive);
 end;
 
+{ endless stays endless, whichever way it goes }
 procedure TimeTest_MaxConversions;
 var
   T: TTime;
@@ -797,6 +817,7 @@ begin
   EXPECT_TRUE(not Min_.is_null);
 end;
 
+{ there are seconds that do not fit, and they end at the last ones that do }
 procedure TimeTest_TimeTOverflow;
 var
   MinPlusOne, MinPlusUnix, MinPlusUnixPlusOne: TTime;
@@ -817,6 +838,8 @@ begin
   EXPECT_TRUE(Low(Int64) <> MinPlusUnixPlusOne.ToTimeT);
 end;
 
+{ years with more than four digits, and all the other places where time ends for
+  somebody }
 procedure TimeTest_Explode_Y10KCompliance;
 const
   kHalfYear = 365 div 2 * TTime.kMicrosecondsPerDay;
@@ -876,6 +899,7 @@ begin
   Check(High(Int64), 293878, 1, 4, 10, 4, 0, 54, 775);
 end;
 
+{ one year more than there is }
 procedure TimeTest_FromExploded_MinMax;
 var
   E: TTime.TExploded;
@@ -895,12 +919,14 @@ end;
 var
   OverrideTime: TTime;
 
+{ a clock that goes on by a second each time it is asked }
 function OverrideTimeNow: TTime;
 begin
   OverrideTime := OverrideTime + Seconds(1);
   Result := OverrideTime;
 end;
 
+{ a test can put its own clock in place of the real one }
 procedure TimeTest_NowOverride;
 var
   BuildTime: TTime;
@@ -940,6 +966,7 @@ begin
   ExpectReal(TimeNowFromSystemTimeIgnoringOverride);
 end;
 
+{ a sleep of 10 milliseconds is at least about as long }
 procedure TimeTicks_Deltas;
 var
   i: LongInt;
@@ -958,6 +985,7 @@ begin
   end;
 end;
 
+{ a clock that can tell small steps apart }
 procedure TimeTicks_HighRes;
 const
   kTargetGranularityUs = 15000;
@@ -975,12 +1003,14 @@ begin
   begin
     Dec(Retries);
     Start := TTimeTicks.Now;
+    { until a millisecond is over }
     repeat Delta := TTimeTicks.Now - Start until Delta.InMilliseconds <> 0;
     Success := Delta.InMicroseconds <= kTargetGranularityUs;
   end;
   EXPECT_TRUE(Success);
 end;
 
+{ this one is only as exact as it must be, but never goes ahead }
 procedure TimeTicks_LowRes;
 var
   Retries: LongInt;
@@ -1010,6 +1040,7 @@ begin
   Result := OverrideTicks;
 end;
 
+{ the same for the clock that is never set }
 procedure TimeTicks_NowOverride;
 var
   Overrides: TScopedTimeClockOverrides;
@@ -1037,6 +1068,7 @@ begin
   ExpectReal(TimeTicksNowIgnoringOverride);
 end;
 
+{ and for the coarse one }
 procedure TimeTicks_LowResolutionNowOverride;
 var
   Overrides: TScopedTimeClockOverrides;
@@ -1072,6 +1104,7 @@ begin
   Result := OverrideThreadTicks;
 end;
 
+{ and for the one that counts the work of a thread }
 procedure ThreadTicks_NowOverride;
 var
   Initial: TThreadTicks;
@@ -1100,6 +1133,7 @@ begin
   ExpectReal(ThreadTicksNowIgnoringOverride);
 end;
 
+{ time that the processor has worked }
 procedure ThreadTicks_ThreadNow;
 var
   Start, Finish: TTimeTicks;
@@ -1118,6 +1152,7 @@ begin
   EXPECT_TRUE((Finish - Start - (FinishThread - StartThread)).InMicroseconds >= 9000);
 end;
 
+{ the next beat after a time, if the beats began at Phase }
 procedure TimeTicks_SnappedToNextTickBasic;
 var
   Phase, Timestamp: TTimeTicks;
@@ -1171,6 +1206,7 @@ begin
   Result := OverrideLiveTicks;
 end;
 
+{ and for the clock that stands still while the computer sleeps }
 procedure LiveTicks_NowOverride;
 var
   Initial: TLiveTicks;
@@ -1199,6 +1235,7 @@ begin
   ExpectReal(LiveTicksNowIgnoringOverride);
 end;
 
+{ from one unit to another }
 procedure TimeDelta_FromAndIn;
 begin
   { static_assert also checks that the contained expression is a constant
@@ -1209,6 +1246,7 @@ begin
   EXPECT_TRUE(Minutes(2) = Seconds(120));
   EXPECT_TRUE(Seconds(2) = Milliseconds(2000));
   EXPECT_TRUE(Milliseconds(2) = Microseconds(2000));
+  { with parts of them }
   EXPECT_TRUE(Seconds(2.3) = Milliseconds(2300));
   EXPECT_TRUE(Milliseconds(2.5) = Microseconds(2500));
   EXPECT_TRUE(Days(13).InDays = 13);
@@ -1225,10 +1263,12 @@ begin
   EXPECT_TRUE(Microseconds(13).InMicroseconds = 13);
   EXPECT_TRUE(Microseconds(13.3).InMicroseconds = 13);
   EXPECT_EQ(3.456, Milliseconds(3.45678).InMillisecondsF);
+  { smaller than a microsecond is lost }
   EXPECT_TRUE(Nanoseconds(12345).InNanoseconds = 12000);
   EXPECT_TRUE(Nanoseconds(12345.678).InNanoseconds = 12000);
 end;
 
+{ on both sides of 0 }
 procedure TimeDelta_InRoundsTowardsZero;
 begin
   EXPECT_TRUE(Hours(23).InDays = 0);
@@ -1243,6 +1283,7 @@ begin
   EXPECT_TRUE(Microseconds(-999).InMilliseconds = 0);
 end;
 
+{ down, also below 0 }
 procedure TimeDelta_InDaysFloored;
 begin
   EXPECT_TRUE(Hours(-25).InDaysFloored = -2);
@@ -1271,6 +1312,7 @@ begin
   EXPECT_TRUE(Milliseconds(-1001).InSecondsFloored = -2);
 end;
 
+{ up, also below 0 }
 procedure TimeDelta_InMillisecondsRoundedUp;
 begin
   EXPECT_TRUE(Microseconds(-1001).InMillisecondsRoundedUp = -1);
@@ -1284,6 +1326,7 @@ begin
   EXPECT_TRUE(Microseconds(1001).InMillisecondsRoundedUp = 2);
 end;
 
+{ what does not fit becomes the largest that does }
 procedure TimeDelta_InXXXOverflow;
 var
   LargeDelta, LargeNegative: TTimeDelta;
@@ -1300,6 +1343,7 @@ begin
   EXPECT_TRUE(Low(Int64) = LargeNegative.InNanoseconds);
 end;
 
+{ seconds and nanoseconds, as Unix has them; there is nothing below 0 }
 procedure TimeDelta_TimeSpecConversion;
 var
   Delta: TTimeDelta;
@@ -1346,6 +1390,7 @@ begin
   EXPECT_TRUE(Delta <> TTimeDelta.FromTimeSpec(Spec));
 end;
 
+{ how far 1970 is from 1601 }
 procedure TimeDelta_WindowsEpoch;
 var
   Exploded: TTime.TExploded;
@@ -1367,6 +1412,7 @@ begin
     only compute years starting from 1900. }
 end;
 
+{ how often in a second, which is a time as well }
 procedure TimeDelta_Hz;
 begin
   EXPECT_TRUE(Hertz(1) = Seconds(1));
@@ -1387,6 +1433,7 @@ begin
   EXPECT_EQ(ClampRound(Hertz(60).ToHz), 60);
 end;
 
+{ how long, whichever way it goes }
 procedure TimeDelta_Magnitude;
 var
   Zero, One, NegativeOne, MaxInt64MinusOne, MinInt64PlusTwo: Int64;
@@ -1404,6 +1451,7 @@ begin
   EXPECT_TRUE(TTimeDelta.Max = TTimeDelta.Min.magnitude);
 end;
 
+{ no time at all, for ever, and for ever backwards }
 procedure TimeDelta_ZeroMinMax;
 var
   Zero, Max_, Min_: TTimeDelta;
@@ -1422,6 +1470,7 @@ begin
   EXPECT_TRUE(Min_ < Zero);
 end;
 
+{ for ever stays for ever in all units }
 procedure TimeDelta_MaxConversions;
 var
   Max_: TTimeDelta;
@@ -1464,6 +1513,7 @@ begin
   EXPECT_TRUE(Milliseconds(MinD / TTime.kMillisecondsPerSecond * 2).is_min);
 end;
 
+{ and so does the other end }
 procedure TimeDelta_MinConversions;
 var
   Min_: TTimeDelta;
@@ -1479,6 +1529,7 @@ begin
   EXPECT_TRUE(Min_.InMillisecondsRoundedUp = Low(Int64));
 end;
 
+{ the last one before for ever }
 procedure TimeDelta_FiniteMaxMin;
 var
   FiniteMax, OneUnit, FiniteMin: TTimeDelta;
@@ -1492,6 +1543,7 @@ begin
   EXPECT_TRUE(FiniteMin + OneUnit > FiniteMin);
 end;
 
+{ with all kinds of numbers, on both sides }
 procedure TimeDelta_NumericOperators;
 var
   D: Double;
@@ -1535,6 +1587,7 @@ begin
   EXPECT_TRUE(Milliseconds(2000) = 2 * Milliseconds(1000));
 end;
 
+{ spans with each other }
 procedure TimeDelta_TimeDeltaOperators;
 var
   ElevenSeconds, ThreeSeconds: TTimeDelta;
@@ -1552,6 +1605,8 @@ begin
   EXPECT_TRUE(Seconds(2) = ElevenSeconds mod ThreeSeconds);
 end;
 
+{ whatever goes too far stays at the end, and does not come out on the other
+  side }
 procedure TimeDelta_Overflows;
 var
   LargeDelta, LargeNegative, OneSecond: TTimeDelta;
@@ -1663,6 +1718,7 @@ begin
   EXPECT_EQ(OneSecond, (TicksNow + OneSecond) - TicksNow);
 end;
 
+{ up to the next multiple; its sign does not matter }
 procedure TimeDelta_CeilToMultiple;
 var
   Interval: TTimeDelta;
@@ -1683,6 +1739,7 @@ begin
     EXPECT_EQ(Seconds(-20).CeilToMultiple(Interval), Seconds(-20));
     EXPECT_EQ(TTimeDelta.Min.CeilToMultiple(Interval), TTimeDelta.Min);
   end;
+  { the next multiple is for ever, or 0 }
   for Interval in Both(TTimeDelta.Max, TTimeDelta.Min) do
   begin
     EXPECT_EQ(Microseconds(0).CeilToMultiple(Interval), Microseconds(0));
@@ -1701,6 +1758,7 @@ begin
   end;
 end;
 
+{ down to the one before }
 procedure TimeDelta_FloorToMultiple;
 var
   Interval: TTimeDelta;
@@ -1739,6 +1797,7 @@ begin
   end;
 end;
 
+{ to the nearest one, and from the middle away from 0 }
 procedure TimeDelta_RoundToMultiple;
 var
   Interval: TTimeDelta;
@@ -1777,6 +1836,7 @@ begin
   end;
 end;
 
+{ a moment and a span: what goes too far stays at the end }
 procedure TimeBase_AddSubDeltaSaturates;
 var
   LargeTimeTicks, LargeNegativeTimeTicks: TTimeTicks;
@@ -1827,6 +1887,7 @@ begin
   EXPECT_TRUE((TTimeTicks.Min - TTimeDelta.Max).is_min);
 end;
 
+{ as text for people who read it }
 procedure TimeDeltaLogging_EmptyIsZero;
 var
   Zero: TTimeDelta;
@@ -1859,18 +1920,21 @@ begin
   EXPECT_EQ('2008-09-02 09:42:18.000000 UTC', Birthdate.ToString);
 end;
 
+{ the last three digits are not lost }
 procedure TimeLogging_Microseconds;
 var
   Now_: TTime;
   Text: RawByteString;
 begin
   Now_ := TTime.Now;
+  { with 0 there would be nothing to see }
   if Now_.ToDeltaSinceWindowsEpoch.InMicroseconds mod TTime.kMicrosecondsPerMillisecond = 0 then
     Now_ := Now_ + Microseconds(1);
   Text := Now_.ToString;
   EXPECT_EQ(Now_.ToInternalValue mod 1000, StrToInt(Copy(Text, Pos('.', Text) + 4, 3)));
 end;
 
+{ bogo, as nobody can say when these began to count }
 procedure TimeTicksLogging_ZeroTime;
 var
   Zero: TTimeTicks;
@@ -1889,6 +1953,7 @@ end;
 
 procedure TimeDelta_ToStringOfAnySize;
 
+  { as C++ writes a number, with six digits at most }
   procedure Expect(const Wanted: RawByteString; Micros: Int64);
   begin
     EXPECT_EQ(Wanted, Microseconds(Micros).ToString);

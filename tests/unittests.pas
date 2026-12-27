@@ -38,6 +38,7 @@ uses
   xml_document_parser_unittest;
 
 begin
+  { each unit says which tests it has, and then they run }
   platform_unittest.RegisterTests;
   affine_transform_unittest.RegisterTests;
   auto_reset_unittest.RegisterTests;

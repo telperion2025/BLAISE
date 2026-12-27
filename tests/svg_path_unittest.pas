@@ -20,6 +20,7 @@ begin
   Result := FloatToStrF(Value, ffGeneral, 6, 0);
 end;
 
+{ the path as text again, always written in the same way }
 function PathText(const Segments: TSVGPathSegments): string;
 const
   kLetters: array[TSVGPathSegType] of Char = (
@@ -39,6 +40,7 @@ begin
     if I > 0 then
       Result := Result + ' ';
     Result := Result + kLetters[Segments[I].Command];
+    { each letter needs other numbers }
     case kLetters[Segments[I].Command] of
       'Z': ;
       'H', 'h': Result := Result + ' ' + Number(Segments[I].TargetPoint.X);
@@ -49,11 +51,13 @@ begin
       'A', 'a': Result := Result + Point(Segments[I].Point1) + ' ' + Number(Segments[I].Point2.X) + ' ' +
         Number(Ord(Segments[I].ArcLarge)) + ' ' + Number(Ord(Segments[I].ArcSweep));
     end;
+    { all others end with their point }
     if not (kLetters[Segments[I].Command] in ['Z', 'H', 'h', 'V', 'v']) then
       Result := Result + Point(Segments[I].TargetPoint);
   end;
 end;
 
+{ what was read before a mistake counts too }
 procedure Check(const Text: UnicodeString; const Expected: string; IsValid: Boolean);
 var
   Segments: TSVGPathSegments;
@@ -72,6 +76,7 @@ begin
   Check(Text, Expected, False);
 end;
 
+{ each letter, big for places on the page and small for steps }
 procedure Simple;
 begin
   Valid('M1,2', 'M 1 2');
@@ -101,16 +106,20 @@ begin
   Valid('M100,200 a3,4,5,0,1,6,7', 'M 100 200 a 3 4 5 0 1 6 7');
   Valid('M100,200 a3,4,5,1,0,6,7', 'M 100 200 a 3 4 5 1 0 6 7');
   Valid('M100,200 a3,4,5,1,1,6,7', 'M 100 200 a 3 4 5 1 1 6 7');
+  { the two flags need nothing between them }
   Valid('M100,200 a3,4,5,006,7', 'M 100 200 a 3 4 5 0 0 6 7');
   Valid('M100,200 a3,4,5,016,7', 'M 100 200 a 3 4 5 0 1 6 7');
   Valid('M100,200 a3,4,5,106,7', 'M 100 200 a 3 4 5 1 0 6 7');
   Valid('M100,200 a3,4,5,116,7', 'M 100 200 a 3 4 5 1 1 6 7');
+  { a flag is 0 or 1 }
   Malformed('M100,200 a3,4,5,2,1,6,7', 'M 100 200');
   Malformed('M100,200 a3,4,5,1,2,6,7', 'M 100 200');
   Valid('M100,200 a0,4,5,0,0,10,0 a4,0,5,0,0,0,10 a0,0,5,0,0,-10,0 z',
     'M 100 200 a 0 4 5 0 0 10 0 a 4 0 5 0 0 0 10 a 0 0 5 0 0 -10 0 Z');
+  { more points after a move are lines }
   Valid('M1,2,3,4', 'M 1 2 L 3 4');
   Valid('m100,200,3,4', 'm 100 200 l 3 4');
+  { a sign or a second point begins a new number }
   Valid('M 100-200', 'M 100 -200');
   Valid('M 0.6.5', 'M 0.6 0.5');
   Valid(' M1,2', 'M 1 2');
@@ -118,6 +127,7 @@ begin
   Valid(#9'M1,2', 'M 1 2');
   Valid(#10'M1,2', 'M 1 2');
   Valid(#13'M1,2', 'M 1 2');
+  { this character is no blank here }
   Malformed(#11'M1,2', '');
   Malformed('xM1,2', '');
   Valid('M1,2 ', 'M 1 2');
@@ -130,16 +140,20 @@ begin
   Valid('', '');
   Valid(' ', '');
   Malformed('x', '');
+  { it must begin with a move }
   Malformed('L1,2', '');
   Valid('M.1 .2 L.3 .4 .5 .6', 'M 0.1 0.2 L 0.3 0.4 L 0.5 0.6');
   Malformed('M', '');
   Malformed('M', '');
+  { nothing may follow after it but a letter }
   Malformed('M1,1Z0', 'M 1 1 Z');
   Malformed('M1,1z0', 'M 1 1 Z');
+  { the same letter again need not be written }
   Valid('M1,1h2,3', 'M 1 1 h 2 h 3');
   Valid('M1,1H2,3', 'M 1 1 H 2 H 3');
   Valid('M1,1v2,3', 'M 1 1 v 2 v 3');
   Valid('M1,1V2,3', 'M 1 1 V 2 V 3');
+  { a number is left over }
   Malformed('M1,1c2,3 4,5 6,7 8', 'M 1 1 c 2 3 4 5 6 7');
   Valid('M1,1c2,3 4,5 6,7 8,9 10,11 12,13', 'M 1 1 c 2 3 4 5 6 7 c 8 9 10 11 12 13');
   Malformed('M1,1C2,3 4,5 6,7 8', 'M 1 1 C 2 3 4 5 6 7');
@@ -160,6 +174,7 @@ begin
   Valid('M1,1a2,3,4,0,0,5,6 7,8,9,0,0,10,11', 'M 1 1 a 2 3 4 0 0 5 6 a 7 8 9 0 0 10 11');
   Malformed('M1,1A2,3,4,0,0,5,6 7', 'M 1 1 A 2 3 4 0 0 5 6');
   Valid('M1,1A2,3,4,0,0,5,6 7,8,9,0,0,10,11', 'M 1 1 A 2 3 4 0 0 5 6 A 7 8 9 0 0 10 11');
+  { powers of ten, and where the numbers end }
   Valid('M1e2,10e1', 'M 100 100');
   Valid('M100e0,100', 'M 100 100');
   Valid('M1e+2,1000e-1', 'M 100 100');
@@ -173,6 +188,7 @@ begin
   Malformed('M0,50 h1e+.5', 'M 0 50');
 end;
 
+{ where the mistake is, and what was expected there }
 procedure ErrorReporting;
 
   procedure Check(const Text: UnicodeString; Place: LongInt; Error: TSVGPathError);
@@ -204,6 +220,7 @@ begin
   Check('M0,0 A10,10 0 0,2 20,20', 16, TSVGPathError.kExpectedArcFlag);
 end;
 
+{ the box around the path when it is drawn }
 function BoundsOf(const Text: UnicodeString): string;
 var
   Segments: TSVGPathSegments;
@@ -222,12 +239,14 @@ begin
   EXPECT_EQ('0.00 -5.00 20.00 5.00', BoundsOf('m0 0 q5 10 10 0 t10 0'));
   { after something else a smooth one starts straight away }
   EXPECT_EQ('0.00 0.00 20.00 0.00', BoundsOf('M0 0 L10 0 T20 0'));
+  { half a circle, one way around and the other }
   EXPECT_EQ('0.00 0.00 100.00 50.00', BoundsOf('M0 50 A50 50 0 0 1 100 50'));
   EXPECT_EQ('0.00 50.00 100.00 100.00', BoundsOf('M0 50 a50 50 0 0 0 100 0'));
   { radii that are too small }
   EXPECT_EQ('0.00 0.00 100.00 50.00', BoundsOf('M0 50 A1 1 0 0 1 100 50'));
 end;
 
+{ as polyline and polygon have them }
 procedure Points;
 var
   P: TPointFs;
@@ -244,6 +263,7 @@ begin
   EXPECT_EQ(0, Length(P));
 end;
 
+{ where arrows can be put, and in which direction they point }
 procedure Markers;
 
   procedure Check(const Text: UnicodeString; const Expected: string);
@@ -265,8 +285,11 @@ procedure Markers;
   end;
 
 begin
+  { nothing to put one on }
   Check('', '');
+  { in the middle it points between the two lines }
   Check('M0 0 L10 0 L10 10', 'start 0,0 0; mid 10,0 45; end 10,10 90; ');
+  { a closed one ends where it began }
   Check('M0 0 h10 v10 h-10 z', 'start 0,0 -45; mid 10,0 45; mid 10,10 135; mid 0,10 225; end 0,0 -45; ');
   { one for the whole arc }
   Check('M0 50 A50 50 0 0 1 100 50', 'start 0,50 -90; end 100,50 90; ');

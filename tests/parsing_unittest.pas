@@ -22,9 +22,11 @@ uses
   v8.ast_value_factory, v8.globals, v8.modules, v8.parser, v8.token, v8.zone;
 
 const
+  { enough for the deepest script here, and soon used up by the one that goes on without end }
   kStackSize = 128 shl 10;
 
 type
+  { with the names that begin with a percent sign, without them, or in both ways }
   TNatives = (kNo, kYes, kBoth);
   { before the script and after it }
   TParsingContext = array[0..1] of RawByteString;
@@ -37,21 +39,25 @@ type
     Natives: TNatives;
   end;
 
+  { a script around a function: is its variable changed, and does it follow the strict rules? }
   TOuterAssignment = record
     Text: RawByteString;
     Assigned, Strict: Boolean;
   end;
 
+  { the function in it; for some the parser may say yes though it is no }
   TInnerAssignment = record
     Text: RawByteString;
     Assigned, HasWith, MayBeWrong: Boolean;
   end;
 
+  { is the parameter changed anywhere? }
   TParameterTest = record
     Assigned: Boolean;
     Text: RawByteString;
   end;
 
+  { where a block of names begins and ends }
   TScopePosition = record
     Before, Inner, After: RawByteString;
     ScopeType: TScopeType;
@@ -69,6 +75,7 @@ type
 {$I parsing_data.inc}
 
 const
+  { the variable is always x, and these decide whether it can change after its first value }
   kOuters: array[0..30] of TOuterAssignment = (
     (Text: 'var x; var x = 5;'; Assigned: True; Strict: False),
     (Text: 'var x; { var x = 5; }'; Assigned: True; Strict: False),
@@ -101,6 +108,7 @@ const
     (Text: 'var x; function x() {}'; Assigned: True; Strict: False),
     (Text: 'function x() {}; var x;'; Assigned: True; Strict: False),
     (Text: 'var x; try {} catch (x) { var x = 5; }'; Assigned: True; Strict: False));
+  { what the inner function does with it }
   kInners: array[0..47] of TInnerAssignment = (
     (Text: 'x = 1;'; Assigned: True; HasWith: False; MayBeWrong: False),
     (Text: 'x++;'; Assigned: True; HasWith: False; MayBeWrong: False),
@@ -150,6 +158,7 @@ const
     (Text: 'try {} catch(x) { eval(''''); }'; Assigned: True; HasWith: False; MayBeWrong: False),
     (Text: 'function x() { eval(''''); }'; Assigned: True; HasWith: False; MayBeWrong: False),
     (Text: '(function(x) { eval(''''); })'; Assigned: True; HasWith: False; MayBeWrong: False));
+  { a parameter can also be changed through arguments }
   kParameters: array[0..40] of TParameterTest = (
     (Assigned: False; Text: 'function f(arg) {}'),
     (Assigned: False; Text: 'function f(arg) {g(arg)}'),
@@ -192,6 +201,7 @@ const
     (Assigned: False; Text: 'var f = ({x:arg = 1}) => {}'),
     (Assigned: True; Text: 'var f = ({x:arg = 1}, {y:b=(arg=2)}) => {}'),
     (Assigned: True; Text: 'var f = ({x:arg = (arg = 2)}) => {}'));
+  { the part in the middle is the block of names; letters beyond ASCII count by their code units }
   kPositions: array[0..35] of TScopePosition = (
     (Before: '  with ({}'; Inner: '){ block; }'; After: ' more;';
       ScopeType: TScopeType.WITH_SCOPE; LanguageMode: TLanguageMode.kSloppy),
@@ -268,6 +278,7 @@ const
 
 procedure TNameCollector.VisitChildren(Node: TAstNode);
 begin
+  { goes through all functions of the script }
   if (Node.NodeType = TNodeType.kFunctionLiteral) and (TFunctionLiteral(Node).InferredName <> nil) then
     Names := Names + UTF16ToUTF8(TFunctionLiteral(Node).InferredName.Text) + ',';
   inherited VisitChildren(Node);
@@ -283,6 +294,7 @@ begin
   Result.IsModule := IsModule;
   Result.AllowNativesSyntax := AllowNatives;
   Result.LanguageMode := LanguageMode;
+  { so much of the stack may be used from here on }
   Result.StackLimit := PtrUInt(Get_Frame) - kStackSize;
   Parser := TParser.Create(UTF8ToUTF16(Text), Result);
   Parser.ParseProgram;
@@ -303,6 +315,7 @@ begin
   Info.Free;
 end;
 
+{ each context with each statement in it }
 procedure CheckTable(const Test: TParsingTest);
 var
   I, J: LongInt;
@@ -319,6 +332,7 @@ begin
     end;
 end;
 
+{ all tables from V8's own tests }
 procedure Tables;
 var
   I: LongInt;
@@ -327,6 +341,7 @@ begin
     CheckTable(kTests[I]);
 end;
 
+{ numbers in all ways to write them }
 procedure ParseNumbers;
 const
   kNumbers: array[0..6] of RawByteString = ('1.', '1.34', '134', '134e44', '134.e44', '134.44e44', '.44');
@@ -349,15 +364,18 @@ begin
   end;
 end;
 
+{ statements at every place where one can stand }
 procedure ParserSync;
 const
   kSurroundings: array[0..12] of TParsingContext = (('', ''), ('{', '}'), ('if (true) ', ' else {}'),
     ('if (true) {} else ', ''), ('if (true) ', ''), ('do ', ' while (false)'), ('while (false) ', ''),
     ('for (;;) ', ''), ('with ({})', ''), ('switch (12) { case 12: ', '}'), ('switch (12) { default: ', '}'),
     ('switch (12) { ', 'case 12: }'), ('label2: ', ''));
+  { right at each of these places }
   kRight: array[0..12] of RawByteString = ('{}', ';', '12', 'if (false) {} else ;', 'if (false) {}', 'for (;;) ;',
     'continue label', 'break', 'with ({}) {}', 'switch ({}) { default: }', 'throw  12', 'try {} finally {}',
     'debugger');
+  { wrong everywhere }
   kWrong: array[0..4] of RawByteString = ('const x', 'throw', 'throw'#10'12', 'try {}', 'break label4');
   kEnds: array[0..1] of RawByteString = (';', #10';');
 var
@@ -376,12 +394,15 @@ begin
           CheckScript('ParserSync', 'label: for (;;) { ' + kSurroundings[I][0] + kRight[J] + kEnds[K] +
             kSurroundings[I][1] + ' }', True);
     end;
+  { newer ways to write numbers }
   CheckScript('ParserSync', '0o1234', True);
   CheckScript('ParserSync', '0b1011', True);
+  { only for V8 itself }
   CheckScript('ParserSync', '%DebugPrint(123)', True, False, True);
   CheckScript('ParserSync', '%DebugPrint(123)', False);
 end;
 
+{ the text at the beginning that asks for the strict rules }
 procedure LanguageModeDirectives;
 
   procedure Check(const Text: RawByteString; Mode: TLanguageMode);
@@ -396,16 +417,19 @@ procedure LanguageModeDirectives;
 begin
   Check('"use nothing"', TLanguageMode.kSloppy);
   Check('"use strict"', TLanguageMode.kStrict);
+  { not at the beginning, so it is only a text }
   Check('var x = 1; "use strict"', TLanguageMode.kSloppy);
   Check('"use some future directive"; "use strict";', TLanguageMode.kStrict);
 end;
 
+{ numbers that begin with 0 are octal in old scripts, and wrong in strict ones }
 procedure StrictOctal;
 var
   Info: TParseInfo;
 begin
   Info := Parse('"use strict";       '#10'a = function() {      '#10'  b = function() {    '#10 +
     '    01;               '#10'  };                  '#10'};                    '#10);
+  { also deep within functions }
   EXPECT_TRUE(Info.Literal = nil, 'an error');
   EXPECT_EQ('Octal literals are not allowed in strict mode.', UTF16ToUTF8(Info.Errors.Text));
   Info.Free;
@@ -425,6 +449,7 @@ begin
   CheckScript('TooManyArguments', 'foo(' + Text + '0)', False);
 end;
 
+{ the same limit for the names before the rest }
 procedure ObjectRestNegativeTestSlow;
 const
   kMaxArguments = 1 shl 16 - 10;
@@ -438,6 +463,7 @@ begin
   CheckScript('ObjectRestNegativeTestSlow', 'var { ' + Text + '...y } = { a: 1};', False);
 end;
 
+{ so many brackets that the stack is not large enough; it must end with an error and not with a crash }
 procedure ParseOverflow;
 var
   Info: TParseInfo;
@@ -448,6 +474,7 @@ begin
   Info.Free;
 end;
 
+{ functions without a name get one from what they are given to }
 procedure FuncNameInferrerBasic;
 
   procedure Check(const Text, Expected: RawByteString);
@@ -466,6 +493,7 @@ procedure FuncNameInferrerBasic;
 begin
   { the first is the script }
   Check('var foo1 = function() {};', ',foo1,');
+  { this one has a name of its own }
   Check('var foo2 = function foo3() {};', ',,');
   Check('function not_ctor() { var foo4 = function() {}; }', ',,foo4,');
   Check('function Ctor() { var foo5 = function() {}; }', ',,Ctor.foo5,');
@@ -480,6 +508,7 @@ begin
   Check('var obj1 = { o\u010dj2 : { foo1: function() {} } };', ',obj1.o'#$C4#$8D'j2.foo1,');
 end;
 
+{ is this variable of the outer function changed anywhere? }
 function IsMaybeAssigned(Info: TParseInfo; const Name: UnicodeString): Boolean;
 var
   Variable: TVariable;
@@ -488,6 +517,7 @@ begin
   Result := (Variable <> nil) and (Variable.MaybeAssigned = TMaybeAssignedFlag.kMaybeAssigned);
 end;
 
+{ every script around with every function in it }
 procedure InnerAssignment;
 var
   I, J: LongInt;
@@ -498,17 +528,20 @@ begin
   for I := 0 to High(kOuters) do
     for J := 0 to High(kInners) do
     begin
+      { the strict rules do not know with }
       if kOuters[I].Strict and kInners[J].HasWith then
         Continue;
       Text := 'function f() {' + kOuters[I].Text + ' function g() {' + kInners[J].Text + '}}; f';
       Info := Parse(Text);
       Expected := kOuters[I].Assigned or kInners[J].Assigned;
       Found := IsMaybeAssigned(Info, 'x');
+      { yes is always safe, as it only costs speed }
       EXPECT_TRUE((Found = Expected) or (Found and kInners[J].MayBeWrong), Text);
       Info.Free;
     end;
 end;
 
+{ parameters of a function }
 procedure MaybeAssignedParameters;
 var
   I: LongInt;
@@ -522,6 +555,7 @@ begin
   end;
 end;
 
+{ where the blocks of names begin and end in the text }
 procedure ScopePositions;
 var
   I, First: LongInt;
@@ -533,6 +567,7 @@ begin
   begin
     Test := kPositions[I];
     Info := Parse(Test.Before + Test.Inner + Test.After, False, False, Test.LanguageMode);
+    { in code units, as the scanner counts }
     First := Length(UTF8ToUTF16(Test.Before));
     EXPECT_EQ(0, Info.Literal.Scope.StartPosition);
     EXPECT_EQ(Length(UTF8ToUTF16(Test.Before + Test.Inner + Test.After)), Info.Literal.Scope.EndPosition);
@@ -545,6 +580,7 @@ begin
   end;
 end;
 
+{ in a module a name can be there only once }
 procedure ModuleTopLevelFunctionDecl;
 const
   kWrong: array[0..7] of RawByteString = ('function f() {} function f() {}', 'var f; function f() {}',
@@ -557,6 +593,7 @@ begin
     CheckScript('ModuleTopLevelFunctionDecl', kWrong[I], False, True);
 end;
 
+{ the name, or a line if there is none }
 function NameOf(Name: TAstRawString): RawByteString;
 begin
   if Name = nil then
@@ -587,6 +624,7 @@ begin
     EXPECT_TRUE(Pos(',' + Text + ',', Found) > 0, Text + ' is missing in ' + Found);
 end;
 
+{ the modules that are asked for: name, number, place and attributes }
 function Requests(const List: TZoneList<TAstModuleRequest>): RawByteString;
 var
   I, J: LongInt;
@@ -602,6 +640,7 @@ begin
   end;
 end;
 
+{ one module with every way to import and to export }
 procedure ModuleParsingInternals;
 type
   TDeclared = record
@@ -610,6 +649,7 @@ type
     NeedsInit, IsInModule: Boolean;
   end;
 const
+  { names in the order in which they are declared }
   kDeclared: array[0..12] of TDeclared = (
     (Name: 'x'; Mode: TVariableMode.kLet; NeedsInit: True; IsInModule: True),
     (Name: 'z'; Mode: TVariableMode.kConst; NeedsInit: True; IsInModule: True),
@@ -635,6 +675,7 @@ begin
     'export let hoo;export const joo = 42;export default (function koo() {});import ''q.js'';' +
     'let nonexport = 42;import {m as mm} from ''m.js'';import {aa} from ''m.js'';export {aa as bb, x};' +
     'import * as loo from ''bar.js'';import * as foob from ''bar.js'';export {foob};', True);
+  { a module lies in a scope of its own within that of the scripts }
   Scope := Info.Literal.Scope.AsModuleScope;
   EXPECT_TRUE(Scope.IsModuleScope and Scope.OuterScope.IsScriptScope and (Scope.OuterScope.OuterScope = nil), 'scopes');
   EXPECT_EQ(Length(kDeclared), Scope.Declarations.Count);
@@ -647,8 +688,11 @@ begin
     EXPECT_TRUE((Variable.Location = TVariableLocation.MODULE) = kDeclared[I].IsInModule,
       kDeclared[I].Name + ': the place');
   end;
+  { sorted by their names, and each only once }
   EXPECT_EQ('bar.js 4 370,m.js 0 51,n.js 1 72,p.js 2 123,q.js 3 249,', Requests(Scope.Module.ModuleRequests));
+  { those that come from other modules }
   EXPECT_EQ('b - a 0,- - - 2,bb - aa 0,foob - - 4,', Entries(Scope.Module.SpecialExports));
+  { those that are declared here }
   CheckEntries(Scope.Module.RegularExports, ['foo foo - -1', 'goo goo - -1', 'hoo hoo - -1', 'joo joo - -1',
     'default .default - -1', 'y x - -1', 'x x - -1']);
   CheckEntries(Scope.Module.NamespaceImports, ['- loo - 4', '- foob - 4']);

@@ -18,6 +18,7 @@ uses
   blink.paint_property_nodes, blink.pending_layer, blink.property_tree_manager, gfx.geometry, gfx.transform,
   skia.blend_mode, skia.rrect;
 
+{ a list of what is to be drawn is divided into layers, which can be moved without being drawn anew }
 type
   TPaintArtifactCompositorTest = class(TTestPaintArtifact)
   private
@@ -49,6 +50,7 @@ procedure TPaintArtifactCompositorTest.Update;
 var
   Artifact: TPaintArtifact;
 begin
+  { the pieces are joined into as few layers as possible }
   Artifact := Build;
   FPending := Layerize(Artifact);
   FTree := TLayerTree.Create(FPending, Artifact.Trees.Root);
@@ -59,6 +61,7 @@ begin
   Result := FTree.Count;
 end;
 
+{ the layers from the back to the front }
 function TPaintArtifactCompositorTest.Layers: string;
 var
   I: LongInt;
@@ -73,6 +76,7 @@ begin
   end;
 end;
 
+{ a surface means that the result is drawn first, and only then made transparent }
 function TextOf(Effect: TLayerEffect): string;
 begin
   Result := Format('%.1f', [Effect.Opacity]);
@@ -102,6 +106,7 @@ end;
 
 { --- PaintArtifactCompositorTest }
 
+{ nothing to draw needs no layer }
 procedure EmptyPaintArtifact;
 var
   T: TCase;
@@ -112,6 +117,7 @@ begin
   T.Free;
 end;
 
+{ the layer begins where its content does }
 procedure OneChunkWithAnOffset;
 var
   T: TCase;
@@ -124,6 +130,7 @@ begin
   T.Free;
 end;
 
+{ something that is turned in space gets a layer of its own }
 procedure OneTransform;
 var
   T: TCase;
@@ -145,6 +152,7 @@ begin
   T.Free;
 end;
 
+{ nothing speaks against one layer for both }
 procedure MergeSimpleChunks;
 var
   T: TCase;
@@ -173,6 +181,7 @@ begin
   Result := T.Layers;
 end;
 
+{ what is cut off can be drawn that way in the same layer }
 procedure MergeClip;
 var
   T: TCase;
@@ -182,6 +191,7 @@ begin
   T.Free;
 end;
 
+{ the same for what is only moved }
 procedure Merge2DTransform;
 var
   T: TCase;
@@ -191,6 +201,7 @@ begin
   T.Free;
 end;
 
+{ joined with what it is moved with, though that has a reason of its own }
 procedure Merge2DTransformDirectAncestor;
 var
   T: TCase;
@@ -207,6 +218,7 @@ begin
   T.Free;
 end;
 
+{ turned around the middle of the piece }
 procedure MergeTransformOrigin;
 var
   T: TCase;
@@ -218,6 +230,7 @@ begin
   T.Free;
 end;
 
+{ the same for what is nearly transparent }
 procedure MergeOpacity;
 var
   T: TCase;
@@ -227,6 +240,7 @@ begin
   T.Free;
 end;
 
+{ the clip is in another space than what it cuts off }
 procedure ClipPushedUp;
 var
   T: TCase;
@@ -238,6 +252,7 @@ begin
   T.Free;
 end;
 
+{ the same for an effect }
 procedure EffectPushedUp;
 var
   T: TCase;
@@ -249,6 +264,7 @@ begin
   T.Free;
 end;
 
+{ and for both, one within the other }
 procedure EffectAndClipPushedUp;
 var
   T: TCase;
@@ -274,6 +290,7 @@ begin
   T.Free;
 end;
 
+{ one clip within the other }
 procedure TwoClips;
 var
   T: TCase;
@@ -285,6 +302,7 @@ begin
   T.Free;
 end;
 
+{ the clip belongs to the space outside }
 procedure TwoTransformsClipBetween;
 var
   T: TCase;
@@ -296,6 +314,7 @@ begin
   T.Free;
 end;
 
+{ with a reason in space nothing may be joined, as the last one lies above it }
 procedure OverlapTransform;
 var
   T: TCase;
@@ -306,6 +325,7 @@ begin
   T.Free;
 end;
 
+{ the colors are mixed with what is behind, in the same layer }
 procedure NonCompositedSimpleExoticBlendMode;
 var
   T: TCase;
@@ -324,6 +344,7 @@ begin
   T.Free;
 end;
 
+{ the page has said that the way to mix will change, so it needs a layer }
 procedure ForcedCompositedExoticBlendMode;
 var
   T: TCase;
@@ -338,11 +359,13 @@ begin
   T.Update;
   EXPECT_EQ(2, T.Count);
   EXPECT_TRUE(T.Effect(1).BlendMode = kSkBlendXor);
+  { what is behind must be there as pixels before it can be mixed }
   EXPECT_TRUE(T.Effect(1).HasSurface);
   EXPECT_TRUE(T.Effect(1).Parent.HasSurface);
   T.Free;
 end;
 
+{ what is behind lies in two layers, so they cannot do it in one of them }
 procedure CompositedExoticBlendModeOnTwo3DTransformLayers;
 var
   T: TCase;
@@ -364,6 +387,7 @@ begin
   T.Free;
 end;
 
+{ with nothing behind it the way to mix makes no difference }
 procedure DecompositeExoticBlendModeWithoutBackdrop;
 var
   T: TCase;
@@ -382,6 +406,7 @@ begin
   T.Free;
 end;
 
+{ a layer in which nothing is drawn is nothing behind it either }
 procedure DecompositeExoticBlendModeWithNonDrawingLayer;
 var
   T: TCase;
@@ -403,6 +428,7 @@ begin
   T.Free;
 end;
 
+{ a clip alone is no reason for a layer }
 procedure DecompositeClip;
 var
   T: TCase;
@@ -432,6 +458,7 @@ end;
 const
   kThree = '50,25 100x100; 25,75 100x100; 75,75 100x100';
 
+{ an effect without a reason is drawn at once }
 procedure DecompositeEffect;
 var
   T: TCase;
@@ -443,6 +470,7 @@ begin
   T.Free;
 end;
 
+{ with a reason it is left to the layer }
 procedure DirectlyCompositedEffect;
 var
   T: TCase;
@@ -457,6 +485,7 @@ begin
   T.Free;
 end;
 
+{ only the one in the middle has a reason, so the one outside is kept with it }
 procedure DecompositeDeepEffect;
 var
   T: TCase;
@@ -469,6 +498,7 @@ begin
   DrawThree(T, Effect);
   EXPECT_EQ(kThree, T.Layers);
   EXPECT_TRUE(T.Effect(0) = T.FTree.Root);
+  { the one inside is drawn at once }
   EXPECT_EQ('0.2', T.EffectOf(1));
   EXPECT_EQ('0.1', TextOf(T.Effect(1).Parent));
   EXPECT_TRUE(T.Effect(1).Parent.Parent = T.FTree.Root);
@@ -476,6 +506,7 @@ begin
   T.Free;
 end;
 
+{ the effect has no reason, but something in it has, so it must be done for both layers together }
 procedure IndirectlyCompositedEffect;
 var
   T: TCase;
@@ -492,12 +523,14 @@ begin
   T.Update;
   EXPECT_EQ(kThree, T.Layers);
   EXPECT_TRUE(T.Effect(0) = T.FTree.Root);
+  { both are drawn first, and then made transparent as one }
   EXPECT_EQ('0.5 surface', T.EffectOf(1));
   EXPECT_TRUE(T.Effect(1).Parent = T.FTree.Root);
   EXPECT_TRUE(T.Effect(2) = T.Effect(1));
   T.Free;
 end;
 
+{ the last two lie above a layer, so they cannot go to the front ones }
 procedure DecompositedEffectNotMergingDueToOverlap;
 var
   T: TCase;
@@ -544,6 +577,7 @@ begin
   EXPECT_TRUE(Effect.BlendMode = kSkBlendSrcOver);
 end;
 
+{ a single layer }
 procedure SynthesizedClipSimple;
 var
   T: TCase;
@@ -558,6 +592,7 @@ begin
   T.Free;
 end;
 
+{ two layers with the same corners share the effect }
 procedure SynthesizedClipContiguous;
 var
   T: TCase;
@@ -576,6 +611,7 @@ begin
   T.Free;
 end;
 
+{ another layer lies between them, so each has its own }
 procedure SynthesizedClipDiscontiguous;
 var
   T: TCase;
@@ -599,6 +635,7 @@ begin
   T.Free;
 end;
 
+{ not at whole pixels, but still without holes }
 procedure ContentsOpaqueNonIntegralOffset;
 var
   T: TCase;
@@ -613,6 +650,7 @@ begin
   T.Free;
 end;
 
+{ the corners show what is behind, so it does not cover all }
 procedure ContentsOpaqueUnitedWithRoundedClip;
 var
   T: TCase;
@@ -631,6 +669,7 @@ begin
   T.Free;
 end;
 
+{ an effect that is not cut off itself, while its content is }
 procedure DecompositeEffectWithNoOutputClip;
 var
   T: TCase;
@@ -646,6 +685,7 @@ begin
   T.Free;
 end;
 
+{ the same with a reason of its own }
 procedure CompositedEffectWithNoOutputClip;
 var
   T: TCase;
@@ -681,6 +721,7 @@ const
   kReasons = [kWillChangeOpacityReason];
 begin
   T := TCase.Create;
+  { effects within effects, each with another number so that they can be told apart }
   E := T.Opacity(T.E0, 0.1);
   A := T.Opacity(E, 0.2);
   B := T.Opacity(E, 0.3, kReasons);
@@ -700,8 +741,10 @@ begin
   EXPECT_TRUE(T.Effect(2) = T.Effect(3));
   EXPECT_EQ('0.3 surface', T.EffectOf(2));
   EXPECT_TRUE(T.Effect(0).Parent = T.Effect(1).Parent);
+  { two layers are in it }
   EXPECT_EQ('0.2 surface', TextOf(T.Effect(0).Parent));
   EXPECT_EQ('0.4 surface', T.EffectOf(4));
+  { all others are in it }
   EXPECT_EQ('0.1 surface', TextOf(T.Effect(4).Parent));
   T.Free;
 end;
@@ -732,6 +775,7 @@ begin
   EXPECT_EQ('1.0', T.EffectOf(1));
 end;
 
+{ two layers in the outer effect, so it has to be done for both }
 procedure OpacityIndirectlyAffectingTwoLayers;
 var
   T: TCase;
@@ -742,6 +786,7 @@ begin
   T.Free;
 end;
 
+{ a reason alone, with nothing to do, needs no pixels of its own }
 procedure WillChangeOpacityRenderSurfaceWithLayer;
 var
   T: TCase;
@@ -751,6 +796,7 @@ begin
   T.Free;
 end;
 
+{ the same when both layers lie deeper }
 procedure WillChangeOpacityRenderSurfaceWithoutLayer;
 var
   T: TCase;

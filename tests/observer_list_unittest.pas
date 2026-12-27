@@ -20,12 +20,14 @@ implementation
 uses base.observer_list, blaise.testing;
 
 type
+  { one that wants to know when something happens }
   TFoo = class
     procedure Observe(X: LongInt); virtual; abstract;
   end;
 
   TFooList = TObserverList<TFoo>;
 
+  { counts what it is told }
   TAdder = class(TFoo)
     Total, Scaler: LongInt;
     constructor Create(AScaler: LongInt);
@@ -41,12 +43,14 @@ type
     procedure Observe(X: LongInt); override;
   end;
 
+  { adds another one while the list is being gone through }
   TAddInObserve = class(TFoo)
     List: TFooList;
     ToAdd: TFoo;
     procedure Observe(X: LongInt); override;
   end;
 
+  { empties the list while it is being gone through, and then adds one }
   TAddInClearObserve = class(TFoo)
     List: TFooList;
     Added: Boolean;
@@ -55,6 +59,7 @@ type
     procedure Observe(X: LongInt); override;
   end;
 
+  { frees the list while it is being gone through }
   TListDestructor = class(TFoo)
     List: TFooList;
     procedure Observe(X: LongInt); override;
@@ -76,6 +81,7 @@ end;
 
 procedure TAdder.Observe(X: LongInt);
 begin
+  { so that some go up and some go down }
   Inc(Total, X * Scaler);
 end;
 
@@ -114,6 +120,7 @@ end;
 
 procedure TListDestructor.Observe(X: LongInt);
 begin
+  { all others are not told any more }
   List.Free;
   List := nil;
 end;
@@ -142,12 +149,14 @@ begin
   EXPECT_EQ(WD, D.Total, 'd');
 end;
 
+{ tells all of them }
 procedure ObserveAll(List: TFooList; X: LongInt);
 var O: TFoo;
 begin
   for O in List do O.Observe(X);
 end;
 
+{ one of them removes another before it is told }
 procedure BasicTest;
 var List: TFooList; F: TFour; E: TAdder; Evil: TDisrupter; O: TFoo;
 begin
@@ -157,6 +166,7 @@ begin
   E := TAdder.Create(-1);
   Evil := TDisrupter.Create(List, F.C, False);
   List.AddObserver(F.A);
+  { only those that were added are in it }
   List.AddObserver(F.B);
   EXPECT_TRUE(List.HasObserver(F.A));
   EXPECT_FALSE(List.HasObserver(F.C));
@@ -168,6 +178,7 @@ begin
   { is not in the list }
   List.RemoveObserver(E);
   ObserveAll(List, 10);
+  { the third one was removed in time }
   F.Check(20, -20, 0, -10);
   EXPECT_EQ(0, E.Total);
   List.Free;
@@ -176,6 +187,7 @@ begin
   Evil.Free;
 end;
 
+{ what was removed goes only when nobody goes through the list }
 procedure CompactsWhenNoActiveIterator;
 var List: TFooList; F: TFour; O: TFoo; N: LongInt;
 begin
@@ -188,6 +200,7 @@ begin
   for O in List do
   begin
     Inc(N);
+    { the one whose turn it is }
     List.RemoveObserver(F.A);
     EXPECT_FALSE(List.HasObserver(F.A));
     if O = F.A then EXPECT_FALSE(List.Empty)
@@ -195,6 +208,7 @@ begin
     begin
       List.RemoveObserver(F.B);
       EXPECT_FALSE(List.HasObserver(F.B));
+      { nobody is left, although the loop still runs }
       EXPECT_TRUE(List.Empty);
     end;
   end;
@@ -211,6 +225,7 @@ begin
   for O in List do
   begin
     Inc(N);
+    { no others follow after that }
     List.Clear;
     EXPECT_TRUE(List.Empty);
   end;
@@ -220,6 +235,7 @@ begin
   F.Done;
 end;
 
+{ one removes itself, and the rest are told all the same }
 procedure DisruptSelf;
 var List: TFooList; F: TFour; Evil: TDisrupter;
 begin
@@ -251,6 +267,7 @@ begin
   All[3] := F.C;
   All[4] := F.D;
   Evil := TDisrupter.Create(List, nil, Doomed = 0);
+  { 0 is for itself, as Create was told }
   if Doomed > 0 then Evil.Doomed := All[Doomed];
   for I := 1 to 5 do
   begin
@@ -265,6 +282,7 @@ begin
   Evil.Free;
 end;
 
+{ the one before it, which was told already the first time }
 procedure DisruptBefore;
 begin
   Disrupt(3, 2, 10, 10, 20, -10, 20, -20);
@@ -305,6 +323,8 @@ begin
   Disrupt(5, 0, 1, 10, 11, -11, 11, -11);
 end;
 
+{ with this policy those that are added during the loop must wait for the next
+  one }
 procedure Existing;
 var List: TFooList; F: TFour; B: TAddInObserve;
 begin
@@ -326,6 +346,7 @@ begin
   B.Free;
 end;
 
+{ the new one is told at once, or only the next time }
 procedure ClearNotify(Policy: TObserverListPolicy; Wanted: LongInt);
 var List: TFooList; A: TAddInClearObserve;
 begin
@@ -351,6 +372,7 @@ begin
   ClearNotify(TObserverListPolicy.ExistingOnly, 0);
 end;
 
+{ the loop has to notice that its list is gone }
 procedure IteratorOutlivesList;
 var List: TFooList; A: TListDestructor;
 begin
@@ -364,6 +386,7 @@ begin
   A.Free;
 end;
 
+{ all four are told once }
 procedure BasicStdIterator;
 var List: TFooList; F: TFour;
 begin
@@ -380,6 +403,7 @@ begin
   F.Done;
 end;
 
+{ a loop within a loop, for a list that allows it }
 procedure NestedLoop;
 var List: TFooList; F: TFour; Evil: TDisrupter; O: TFoo;
 begin
@@ -396,6 +420,7 @@ begin
     O.Observe(10);
     ObserveAll(List, 1);
   end;
+  { once 10, and 1 for each of the five outer rounds }
   F.Check(15, -15, 15, -15);
   List.Free;
   F.Done;
@@ -421,6 +446,7 @@ begin
   begin
     O.Observe(10);
     ObserveAll(List, 1);
+    { the list is empty at this moment }
     if AddLater then
     begin
       List.AddObserver(F.A);
@@ -445,6 +471,7 @@ begin
   NotCompact(True, 12, -12);
 end;
 
+{ the last one adds another, which is still told }
 procedure AddObserverInTheLastObserve;
 var List: TFooList; A: TAddInObserve; B: TAdder;
 begin
@@ -461,6 +488,7 @@ begin
   B.Free;
 end;
 
+{ a loop within a loop is a mistake, unless the list allows it }
 procedure NonReentrantObserverList;
 var List: TFooList; A: TAdder;
 
@@ -479,6 +507,7 @@ begin
   A.Free;
 end;
 
+{ this one allows it }
 procedure ReentrantObserverList;
 var List: TFooList; A: TAdder; O: TFoo;
 begin
@@ -491,6 +520,7 @@ begin
   A.Free;
 end;
 
+{ or only this one loop may do it }
 procedure GetReentrantRange;
 var List: TFooList; A: TAdder; O, P: TFoo;
 begin

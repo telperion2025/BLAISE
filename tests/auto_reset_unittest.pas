@@ -17,12 +17,14 @@ uses base.auto_reset, blaise.testing;
 type
   TReset = TAutoReset<LongInt>;
 
+{ the duty to put the old value back can be handed over }
 procedure Move;
 var Value: LongInt;
 
   procedure Inner(var Resetter1: TReset);
   var Resetter2: TReset;
   begin
+    { the one that has the duty now does not care what was set in between }
     Value := 15;
     Resetter2.MoveFrom(Resetter1);
     EXPECT_EQ(15, Value);
@@ -33,6 +35,7 @@ var Value: LongInt;
   begin
     Resetter1.Set_(@Value, 20);
     EXPECT_EQ(20, Value);
+    { Inner's own one has put the old value back at its end }
     Inner(Resetter1);
     EXPECT_EQ(10, Value);
     Value := 105;
@@ -45,12 +48,14 @@ begin
   EXPECT_EQ(105, Value);
 end;
 
+{ one that already has a duty takes another one }
 procedure MoveAssign;
 var Value1, Value2: LongInt;
 
   procedure Inner;
   var Resetter1, Resetter2: TReset;
   begin
+    { when they end, both variables get their old values back }
     Resetter1.Set_(@Value1, 20);
     Resetter2.Set_(@Value2, 200);
     EXPECT_EQ(20, Value1);
@@ -69,6 +74,7 @@ begin
   EXPECT_EQ(100, Value2);
 end;
 
+{ the same with two for one variable }
 procedure MoveAssignSameVariable;
 var Value: LongInt;
 
@@ -79,6 +85,7 @@ var Value: LongInt;
     EXPECT_EQ(20, Value);
     Resetter2.Set_(@Value, 30);
     EXPECT_EQ(30, Value);
+    { the second one ends, so the value of the first one is back }
     Resetter2.MoveFrom(Resetter1);
     EXPECT_EQ(20, Value);
   end;

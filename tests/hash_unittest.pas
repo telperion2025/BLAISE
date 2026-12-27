@@ -16,6 +16,8 @@ implementation
 
 uses base.strings.string_view, base.containers.span, base.hash.hash, blaise.testing;
 
+{ the numbers are the original's, as they are kept in files and must never
+  change }
 procedure TestDeprecatedHashFromString;
 var
   Str: RawByteString;
@@ -42,12 +44,14 @@ begin
   EXPECT_EQ(3224633008, PersistentHash(SV(Str)));
 end;
 
+{ the same for a text that ends with a 0 }
 procedure TestDeprecatedHashFromCString;
 begin
   EXPECT_EQ(0, PersistentHash(Z('')));
   EXPECT_EQ(2794219650, PersistentHash(Z('hello world')));
 end;
 
+{ for each length from 0 to 11, as the last bytes are treated differently }
 procedure TestPersistentHashFromSpan;
 const
   Str1: RawByteString = 'hello world';

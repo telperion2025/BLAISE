@@ -38,6 +38,7 @@ var
   I: LongInt;
 begin
   Result := nil;
+  { the sound itself stays empty }
   SetLength(Result, Count * kFrameSize);
   for I := 0 to Count - 1 do
     Move(kFrameHead, Result[I * kFrameSize], SizeOf(kFrameHead));
@@ -46,6 +47,7 @@ end;
 { 100 frames are 2.6 seconds }
 function TPictures.Load(const Url: TGURL; out Data: TBytes): Boolean;
 begin
+  { whatever is asked for }
   Data := MadeSound(100);
   Result := True;
 end;
@@ -57,9 +59,11 @@ var
   Duration: Double;
 begin
   EXPECT_TRUE(MpegAudioDuration(MadeSound(100), Duration), 'it is a sound');
+  { each frame has 1152 numbers of the 44100 in a second }
   EXPECT_DOUBLE_EQ(100 * 1152 / Double(44100), Duration);
 end;
 
+{ what programs put before the sound must not be counted }
 procedure MpegAudioDuration_TagsAndMetadata;
 var
   Sound, Data: TBytes;
@@ -80,6 +84,7 @@ begin
   Data[3] := 3;
   Data[8] := 1;
   Data[9] := 72;
+  { the tag comes before the sound }
   Data := Concat(Data, Sound);
   EXPECT_TRUE(MpegAudioDuration(Data, Duration), 'it is a sound');
   EXPECT_DOUBLE_EQ(2 * 1152 / Double(44100), Duration);
@@ -100,6 +105,7 @@ begin
   EXPECT_DOUBLE_EQ(0, Duration);
 end;
 
+{ the addresses that would be tried, one after the other }
 function AddressesIn(const Html: UnicodeString): UnicodeString;
 var
   Address: UnicodeString;
@@ -113,12 +119,15 @@ end;
 procedure MediaResource_Addresses;
 begin
   EXPECT_EQ(UnicodeString(''), AddressesIn('<video id=m></video>'));
+  { an address at the element itself is the only one }
   EXPECT_EQ(UnicodeString('a.mp4;'), AddressesIn('<video id=m src=a.mp4><source src=b.mp4></video>'));
   EXPECT_EQ(UnicodeString('b.mp4;c.webm;'), AddressesIn('<video id=m><source src=b.mp4><source src=c.webm></video>'));
+  { a kind that cannot be played is left out }
   EXPECT_EQ(UnicodeString('b.mp3;'),
     AddressesIn('<audio id=m><source src=a.ogg type=audio/ogg><source src=b.mp3 type=audio/mpeg></audio>'));
 end;
 
+{ how much to load before anyone presses play }
 procedure MediaResource_Preload;
 begin
   LoadPage('<audio id=n preload=none></audio><audio id=o preload=metadata></audio><audio id=p preload=auto></audio>');
@@ -129,6 +138,7 @@ end;
 
 { --- the controls }
 
+{ hours only if there are any }
 procedure TimeIsCorrectlyFormatted;
 
   procedure Check(const Expected: UnicodeString; Time: Double);
@@ -158,11 +168,13 @@ begin
   Rounds := 0;
   if WithSound then
   begin
+    { any address gives the made sound }
     StyleEngine.Images.OnLoadImage := Pictures.Load;
     { what could not be loaded is not asked for again }
     GetElementById('m').SetAttribute(TQualifiedName(kSrcAttr), TAtomicString.Create('http://page.test/sound.mp3'));
   end;
   repeat
+    { what does not fit is hidden, and then more may fit, so it is laid out again }
     Inc(Rounds);
     Reload;
     LayoutPage(LayoutView);
@@ -172,6 +184,7 @@ end;
 
 { the element with that name in the shadow tree }
 function Part(const Pseudo: UnicodeString): TElement;
+{ the controls are a small tree of their own, which the page cannot see }
 var
   Root: TContainerNode;
 begin
@@ -187,22 +200,26 @@ begin
   Result := (Part(Pseudo) <> nil) and Part(Pseudo).HasAttribute(kDisabledAttr);
 end;
 
+{ without a film there is nothing to press }
 procedure MediaControlsDisabledWithNoSource;
 begin
   Load('<video id=m controls></video>');
   EXPECT_TRUE(IsDisabled('-webkit-media-controls-play-button'), 'play');
   EXPECT_TRUE(IsDisabled('-internal-media-controls-overflow-button'), 'menu');
   EXPECT_TRUE(IsDisabled('-webkit-media-controls-timeline'), 'timeline');
+  { nothing is loaded yet, so it could be played, but its length is not known }
   Load('<video id=m controls preload=none src="http://page.test/foo.mp4"></video>');
   EXPECT_FALSE(IsDisabled('-webkit-media-controls-play-button'), 'play');
   EXPECT_FALSE(IsDisabled('-internal-media-controls-overflow-button'), 'menu');
   EXPECT_TRUE(IsDisabled('-webkit-media-controls-timeline'), 'timeline');
+  { a sound that is there }
   Load('<audio id=m controls></audio>', True);
   EXPECT_FALSE(IsDisabled('-webkit-media-controls-play-button'), 'play');
   EXPECT_FALSE(IsDisabled('-internal-media-controls-overflow-button'), 'menu');
   EXPECT_FALSE(IsDisabled('-webkit-media-controls-timeline'), 'timeline');
 end;
 
+{ only pages that ask for controls get them }
 procedure NoControls;
 begin
   LoadPage('<audio id=m></audio><video id=v></video>', False, True);

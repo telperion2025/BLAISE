@@ -24,6 +24,7 @@ uses
   skia.path_measure, skia.stroke, skia.dash, skia.paint, skia.draw;
 
 const
+  { how exact the results must be }
   kNear = 1 / 4096;
 
 type
@@ -35,6 +36,7 @@ begin
   Result.Y := Y;
 end;
 
+{ numbers with a point are seldom exactly the same }
 procedure ExpectNear(A, B: Single; Tolerance: Single = kNear);
 begin
   EXPECT_TRUE(Abs(A - B) <= Tolerance);
@@ -47,6 +49,7 @@ var
   V: array[0..5] of Single;
   At, I, Error: LongInt;
 
+  { up to the next space }
   function Word: AnsiString;
   var
     Start: LongInt;
@@ -70,6 +73,7 @@ begin
   At := 1;
   while At <= Length(S) do
   begin
+    { the letter that says what comes }
     I := At;
     Inc(At, 2);
     case S[I] of
@@ -103,11 +107,13 @@ end;
 
 { ---- convexity ---------------------------------------------------------------------- }
 
+{ convex means that no part of the outline bends inwards }
 procedure CheckConvexity(const S: AnsiString; Convex: Boolean);
 begin
   EXPECT_TRUE(PathOf(S).IsConvex = Convex, S);
 end;
 
+{ also whether the outline goes around like a clock or against it }
 procedure CheckShape(const S: AnsiString; Convex: Boolean; Direction: TSkPathFirstDirection);
 begin
   CheckConvexity(S, Convex);
@@ -123,9 +129,11 @@ var
 begin
   CheckShape('M 0 0 Z', True, kSkFirstUnknown);
   CheckShape('M 12 20 L -12 -20 Z', True, kSkFirstUnknown);
+  { a triangle, once with the clock and once against it }
   CheckShape('M 0 0 L 1 0 L 1 1 Z', True, kSkFirstCW);
   CheckShape('M 0 0 L -1 0 L 1 1 Z', True, kSkFirstCCW);
   CheckShape('M 0 0 L 1 0 L 1 1 L 0 1 Z', True, kSkFirstCW);
+  { points that are there several times change nothing }
   CheckShape('M 0 0 L 0 0 L 0 0 L 1 0 L 1 0 L 1 0 L 1 1 L 1 1 L 1 1 L 0 1 L 0 1 L 0 1 Z', True, kSkFirstCW);
   { a bow tie, a spiral and a dent }
   CheckConvexity('M 0 0 L 0 0 L 0 0 L 1 1 L 1 1 L 1 1 L 1 0 L 1 0 L 1 0 L 0 1 L 0 1 L 0 1 Z', False);
@@ -146,6 +154,7 @@ begin
   Rec.ResScale := 1;
   EXPECT_TRUE(Rec.ApplyToPath(B.Detach, B));
   EXPECT_FALSE(B.Detach.IsConvex);
+  { it goes back on itself }
   CheckShape('M 148.67912 191.875 L 470.37695 7.5 L 148.67912 191.875 L 41.446522 376.25 L -55.971577 460 '
     + 'L 41.446522 376.25', False, kSkFirstUnknown);
   { the first two points are the same }
@@ -163,6 +172,7 @@ begin
     + '-217.83430557928145 -382.14948768484857 Z', False);
 end;
 
+{ there and back again on the same line }
 procedure ConvexityDoubleback;
 begin
   CheckConvexity('M 0 0 L 1 1', True);
@@ -181,6 +191,7 @@ begin
   CheckConvexity('M 0 0 L 0 1 L 1 1 L 0 0 L -1 -1 L 0 0', False);
 end;
 
+{ the whole shape, and in which direction it goes }
 procedure Convexity;
 const
   kBits: array[0..9] of LongWord = ($BE9171DB, $BD7EEB5D, $BE9171DB, $BD7EEA38, $BE9171A0, $BD7EE5A7,
@@ -189,9 +200,11 @@ var
   B: TSkPathBuilder;
   Path: TSkPath;
 begin
+  { nothing at all counts as convex }
   EXPECT_TRUE(B.Snapshot.IsConvex);
   B.AddCircle(P(0, 0), 10);
   EXPECT_TRUE(B.Snapshot.IsConvex);
+  { the same circle twice is no longer one shape }
   B.AddCircle(P(0, 0), 10);
   EXPECT_FALSE(B.Detach.IsConvex);
   Path := TSkPath.MakeRect(TSkRect.MakeWH(10, 10), kSkPathCCW);
@@ -213,6 +226,7 @@ begin
   EXPECT_FALSE(B.Detach.IsConvex);
 end;
 
+{ so small or so flat that the calculation could lose them }
 procedure ConvexityOfTinyPaths;
 const
   kScale: Single = 1e-8;
@@ -226,10 +240,12 @@ begin
   Path := PathOf('M 0 0 L 1 0 L 1 1 L 0 1');
   EXPECT_TRUE(Path.IsConvex);
   Path := Path.Transform(TSkMatrix.Scale(kScale, kScale));
+  { forgets what was known, so that it is calculated anew }
   Path.KnownConvexity := kSkConvexityUnknown;
   EXPECT_TRUE(Path.IsConvex);
 end;
 
+{ huge and tiny numbers at once, which must not look convex }
 procedure MoveToTwopassConvexity;
 var
   B: TSkPathBuilder;
@@ -248,6 +264,7 @@ end;
 
 { ---- rectangles and bounds ---------------------------------------------------------- }
 
+{ is it a rectangle, and which one? }
 procedure CheckRect(const S: AnsiString; Expected: Boolean; L: Single = 0; T: Single = 0; R: Single = 0;
   B: Single = 0);
 var
@@ -258,6 +275,7 @@ begin
     EXPECT_TRUE(Rect = TSkRect.MakeLTRB(L, T, R, B), S);
 end;
 
+{ only the four sides count, not where the drawing was before or goes afterwards }
 procedure IsRect;
 var
   Rect: TSkRect;
@@ -278,6 +296,7 @@ begin
   CheckRect('M 75 75 L 75 75 M 75 75 L 75 75 L 150 75 L 150 150 L 75 150 Z', True, 75, 75, 150, 150);
 end;
 
+{ a place to which the pen only goes makes the box no larger }
 procedure TrailingMovesBounds;
 var
   Path: TSkPath;
@@ -288,6 +307,7 @@ var
     Copied: TSkPath;
     Verb: TSkPathVerb;
   begin
+    { the path must survive being copied and moved }
     Path := PathOf(S);
     B.AddPath(Path);
     EXPECT_EQ(B.VerbCount, Length(Path.Verbs));
@@ -312,6 +332,8 @@ begin
   RoundTrip('M 1 2 L 3 4 M 5 6');
 end;
 
+{ the box around what is really drawn, not around the points that a curve only bends
+  to }
 procedure TightBounds;
 var
   R: TSkRect;
@@ -331,6 +353,7 @@ end;
 
 { ---- measures ----------------------------------------------------------------------- }
 
+{ the place at this distance along the path, and in which direction it goes there }
 procedure CheckPosTan(const M: TSkPathMeasure; Distance, X, Y, TangentX, TangentY: Single);
 var
   Position, Tangent: TSkPoint;
@@ -342,16 +365,19 @@ begin
   ExpectNear(Tangent.Y, TangentY);
 end;
 
+{ how long a path is }
 procedure PathMeasure;
 var
   M: TSkPathMeasure;
 begin
+  { closed, though the path does not say so }
   M.Init(PathOf('M 0 0 L 1 0 L 1 1 L 0 1'), True);
   EXPECT_DOUBLE_EQ(4.0, M.Length);
   M.Init(PathOf('M 0 0 L 3 4'), False);
   EXPECT_DOUBLE_EQ(5.0, M.Length);
   M.Init(PathOf('M 0 0 L 1 0 L 1 1 L 0 1 Z L -1 0'), False);
   EXPECT_DOUBLE_EQ(4.0, M.Length);
+  { the next part of the path }
   EXPECT_TRUE(M.NextContour);
   EXPECT_DOUBLE_EQ(1.0, M.Length);
   CheckPosTan(M, 0.5, -0.5, 0, -1, 0);
@@ -382,6 +408,7 @@ begin
   EXPECT_TRUE(M.Length > 0);
 end;
 
+{ curves with a weight, and with a very large one }
 procedure PathMeasureConic;
 var
   B: TSkPathBuilder;
@@ -399,6 +426,7 @@ begin
   end;
 end;
 
+{ how many parts have a length }
 function CountContours(const S: AnsiString; ForceClosed: Boolean): LongInt;
 var
   M: TSkPathMeasure;
@@ -409,6 +437,7 @@ begin
     Inc(Result);
 end;
 
+{ circles, whose length can be calculated otherwise }
 procedure ContourMeasure;
 const
   kRadii: array[0..1] of LongInt = (100, 10);
@@ -424,6 +453,7 @@ begin
   begin
     EXPECT_TRUE(M.IsClosed);
     ExpectNear(M.Length, 2 * Pi * kRadii[I], 1.5);
+    { after a quarter of the way }
     CheckPosTan(M, M.Length / 4, 0, kRadii[I], -1, 0);
     EXPECT_TRUE(M.NextContour = (I = 0));
   end;
@@ -435,6 +465,7 @@ end;
 
 { ---- dashes ------------------------------------------------------------------------- }
 
+{ lengths that make no sense give a line without dashes }
 procedure DashesThatAreNone;
 var
   Dash: TSkDash;
@@ -443,6 +474,7 @@ begin
   EXPECT_TRUE(Dash.IsNone);
 end;
 
+{ which short dashes can be drawn as simple points }
 procedure DashAsPoints;
 const
   kCases: array[0..12, 0..3] of Single = ((-5, 0.5, -4, 0.5), (4, 0.5, 5, 0.5), (0.5, 4, 0.5, 5),
@@ -465,8 +497,10 @@ begin
   M[0] := TSkMatrix.Identity;
   M[1] := TSkMatrix.MakeAll(0, -1, 1, 1, 0, 0, 0, 0, 1);
   M[2] := TSkMatrix.Translate(10, 10);
+  { upright, turned, and moved }
   for I := 0 to 2 do
     for J := 0 to High(kCases) do
+      { in both directions }
       for K := 0 to 1 do
       begin
         A := P(kCases[J, K * 2], kCases[J, K * 2 + 1]);
@@ -495,6 +529,7 @@ end;
 
 { ---- curves ------------------------------------------------------------------------- }
 
+{ divides a curve at one place or at many }
 procedure ChopCubicAt;
 const
   kCurve: array[0..3] of TSkPoint = ((X: 0.1; Y: 0.7), (X: 0.9; Y: 0.3), (X: 0.25; Y: 0.6), (X: 0.8; Y: 0.05));
@@ -511,6 +546,7 @@ var
 begin
   for I := 0 to 6 do
     Pts[I] := P(I, I);
+  { a straight line in the middle, written over itself }
   SkChopCubicAt(@Pts[0], @Pts[0], 0.5);
   for I := 0 to 6 do
     EXPECT_TRUE(Pts[I] = P(I * 0.5, I * 0.5));
@@ -519,6 +555,7 @@ begin
   T[0] := 0;
   for I := 1 to High(kDivisors) do
     T[I] := Single(3) / kDivisors[I];
+  { at many places at once }
   SkChopCubicAt(@Curve[0], @Chops[0], @T[0], Length(T));
   for I := 0 to High(T) do
   begin
@@ -530,10 +567,12 @@ begin
     EXPECT_TRUE((Chops[3] = Chops[4]) and (Chops[3] = Chops[5]) and (Chops[3] = Chops[6]));
     SkChopCubicAt(@Curve[0], @Chops[0], @T[0], Length(T));
   end;
+  { at 0 nothing is cut off }
   EXPECT_TRUE(Chops[3] = Curve[0]);
   EXPECT_TRUE(Chops[3 * Length(T)] = Curve[3]);
   for I := 0 to High(Ones) do
     Ones[I] := 1;
+  { at 1 all that follows is only the last point }
   SkChopCubicAt(@Curve[0], @Chops[0], @Ones[0], Length(Ones));
   for I := 0 to 2 do
     EXPECT_TRUE(Chops[I] = Curve[I]);
@@ -541,6 +580,7 @@ begin
     EXPECT_TRUE(Chops[I] = Curve[3]);
 end;
 
+{ the direction of a curve is known even where two of its points are the same }
 procedure Tangents;
 const
   kQuads: array[0..8, 0..1] of LongInt = ((10, 20), (10, 20), (20, 30), (10, 20), (15, 25), (20, 30),
@@ -552,6 +592,7 @@ var
   I, J: LongInt;
   Conic: TSkConic;
 
+  { all three go the same way }
   procedure Check(const A, B, C: TSkVector);
   begin
     EXPECT_TRUE((A.X <> 0) and (A.Y <> 0) and (B.X <> 0) and (B.Y <> 0) and (C.X <> 0) and (C.Y <> 0));
@@ -578,6 +619,7 @@ begin
   end;
 end;
 
+{ curves with a weight as simple curves, whatever the numbers are }
 procedure ConicToQuads;
 const
   kTriples: array[0..11, 0..1] of Single = ((0, 0), (1, 0), (1, 1), (0, 0), (3.58732e-43, 2.72084),
@@ -603,6 +645,7 @@ begin
   end;
 end;
 
+{ places at which a curve turns on the spot }
 procedure CubicCusps;
 const
   { corners of a square, or beyond }

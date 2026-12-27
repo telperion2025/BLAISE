@@ -17,6 +17,7 @@ implementation
 uses
   SysUtils, blaise.testing, blink.length, blink.layout_unit, blink.grid_track_list, blink.grid_track_collection;
 
+{ ranges of given sizes, one after the other }
 type
   TTestCollection = class(TGridTrackCollectionBase)
   private
@@ -61,6 +62,7 @@ end;
 
 { --- texts --- }
 
+{ fr is a part of what is left over }
 function LengthText(const Value: TLength): string;
 begin
   if Value.IsFixed then
@@ -87,6 +89,7 @@ begin
     Result := Result + '/' + LengthText(Size.Max);
 end;
 
+{ each as described at the top }
 function RangesText(const Ranges: TGridRanges): string;
 var
   I: SizeInt;
@@ -103,6 +106,7 @@ begin
   Result := Trim(Result);
 end;
 
+{ the sets of one range }
 function SetsText(Tracks: TGridSizingTrackCollection; Range: LongInt): string;
 var
   I: LongInt;
@@ -115,6 +119,7 @@ end;
 
 { --- track lists --- }
 
+{ so many tracks whose size follows from what is in them }
 function Automatic(Count: LongInt): TGridTrackSizes;
 var
   I: LongInt;
@@ -125,6 +130,7 @@ begin
     Result[I] := TGridTrackSize.Automatic;
 end;
 
+{ a track of each size }
 function Sizes(const Lengths: array of TLength): TGridTrackSizes;
 var
   I: SizeInt;
@@ -140,6 +146,7 @@ begin
   Result := TLength.FromPixels(Value);
 end;
 
+{ which range does a line belong to? }
 procedure TestRangeIndexFromGridLine;
 var
   Tracks: TTestCollection;
@@ -148,6 +155,7 @@ begin
   EXPECT_EQ(0, Tracks.RangeIndexFromGridLine(0));
   EXPECT_EQ(1, Tracks.RangeIndexFromGridLine(4));
   EXPECT_EQ(2, Tracks.RangeIndexFromGridLine(15));
+  { a very long range is no problem }
   Tracks := TTestCollection.Create([3000000, 7, 10]);
   EXPECT_EQ(0, Tracks.RangeIndexFromGridLine(600));
   EXPECT_EQ(1, Tracks.RangeIndexFromGridLine(3000000));
@@ -160,6 +168,7 @@ begin
   EXPECT_EQ(7, Tracks.RangeIndexFromGridLine(105));
 end;
 
+{ the list as the page writes it, with repeated parts }
 procedure TestGridTrackList;
 var
   List: TGridTrackList;
@@ -168,6 +177,7 @@ begin
   EXPECT_EQ(0, List.RepeaterCount);
   EXPECT_FALSE(List.HasAutoRepeater);
 
+  { two tracks, four times }
   EXPECT_TRUE(List.AddRepeater(Automatic(2), TGridRepeatType.kInteger, 4));
   EXPECT_EQ(1, List.RepeaterCount);
   EXPECT_EQ(8, List.TrackCountWithoutAutoRepeat);
@@ -194,6 +204,7 @@ begin
   EXPECT_FALSE(List.AddRepeater(Automatic(31), TGridRepeatType.kAutoFill));
   EXPECT_EQ(2, List.RepeaterCount);
 
+  { as often as there is room }
   EXPECT_TRUE(List.AddRepeater(Automatic(3), TGridRepeatType.kAutoFit));
   EXPECT_EQ(3, List.RepeaterCount);
   EXPECT_EQ(kNoIndex - 12, List.TrackCountWithoutAutoRepeat);
@@ -206,6 +217,7 @@ begin
   EXPECT_EQ(3, List.RepeaterCount);
 end;
 
+{ the automatic part is repeated three times, so there are nine tracks }
 procedure TestGridRangeBuilder;
 var
   Explicit_: TGridTrackList;
@@ -219,6 +231,7 @@ begin
   Builder.Free;
 end;
 
+{ with auto-fit, tracks that nobody uses are collapsed }
 procedure TestGridRangeBuilderCollapsed;
 var
   Explicit_: TGridTrackList;
@@ -233,6 +246,7 @@ begin
   Builder.Free;
 end;
 
+{ items that reach beyond the described tracks }
 procedure TestGridRangeBuilderImplicit;
 var
   Explicit_, Implicit_: TGridTrackList;
@@ -246,9 +260,12 @@ begin
   Implicit_ := TGridTrackList.Create;
   EXPECT_TRUE(Implicit_.AddRepeater(Automatic(8), TGridRepeatType.kInteger, 2));
   Builder := TGridRangeBuilder.Create(Explicit_, Implicit_, 3);
+  { an item from line 3 over 40 tracks: the ranges are cut at its ends }
   Builder.EnsureTrackCoverage(3, 40, @Start1, @End1);
+  { the same again changes nothing }
   Builder.EnsureTrackCoverage(3, 40, @Start2, @End2);
   EXPECT_EQ('0+3 3+5 8+9 17+21 38+5i', RangesText(Builder.FinalizeRanges));
+  { the first and the last range of the item }
   EXPECT_EQ(1, Start1);
   EXPECT_EQ(4, End1);
   EXPECT_EQ(1, Start2);
@@ -256,6 +273,7 @@ begin
   Builder.Free;
 end;
 
+{ what cannot be known is made automatic when the set is made }
 procedure TestGridSetTrackSizeNormalization;
 
   { with a size that is known, and with one that is not }
@@ -277,13 +295,16 @@ begin
   Min := TLength.Create(TLengthType.kMinContent);
   Max := TLength.Create(TLengthType.kMaxContent);
   Expect(TGridTrackSize.Create(Auto), Size(Auto, Auto), Size(Auto, Auto));
+  { percent of what is not known }
   Expect(TGridTrackSize.Create(TLength.FromPercent(10)), Size(TLength.FromPercent(10), TLength.FromPercent(10)),
     Size(Auto, Auto));
   Expect(Size(Fixed(50), TLength.FromPercent(20)), Size(Fixed(50), TLength.FromPercent(20)), Size(Fixed(50), Auto));
   Expect(TGridTrackSize.Create(Min), Size(Min, Min), Size(Min, Min));
   Expect(TGridTrackSize.Create(Max), Size(Max, Max), Size(Max, Max));
+  { a flexible track has no smallest size }
   Expect(Size(TLength.FromFlex(1), TLength.FromFlex(3)), Size(Auto, TLength.FromFlex(3)),
     Size(Auto, TLength.FromFlex(3)));
+  { at most 40%, or as much as is in it }
   Expect(TGridTrackSize.Create(TLength.FromPercent(40), TGridTrackSizeType.kFitContent),
     TGridTrackSize.Create(TLength.FromPercent(40), TGridTrackSizeType.kFitContent), Size(Auto, Max));
 end;
@@ -297,6 +318,7 @@ begin
   Result.BuildSets(Explicit_, Implicit_, LayoutUnit(0), LayoutUnit(0));
 end;
 
+{ many repeated parts with all tracks different, so each is a set of its own }
 procedure TestGridSizingTrackCollectionSetIterator;
 const
   kSetCounts: array [0 .. 5] of LongInt = (2, 5, 3, 11, 13, 7);
@@ -318,6 +340,7 @@ begin
     SetLength(TrackSizes, kSetCounts[I]);
     for J := 0 to High(TrackSizes) do
     begin
+      { each with another number, so that they can be told apart }
       TrackSizes[J] := TGridTrackSize.Create(TLength.FromFlex(Count));
       Inc(Count);
     end;
@@ -341,6 +364,7 @@ begin
   Builder.Free;
 end;
 
+{ sets for tracks that the page describes }
 procedure TestGridSizingTrackCollectionExplicitTracks;
 var
   Explicit_, Implicit_: TGridTrackList;
@@ -354,11 +378,13 @@ begin
   EXPECT_TRUE(Explicit_.AddRepeater(Sizes([Fixed(1), Fixed(2), Fixed(3)]), TGridRepeatType.kInteger, 3));
   EXPECT_TRUE(Explicit_.AddRepeater(Sizes([Fixed(4), Fixed(5)]), TGridRepeatType.kAutoFit));
   Builder := TGridRangeBuilder.Create(Explicit_, Implicit_, 5);
+  { where items lie }
   Builder.EnsureTrackCoverage(2, 4, @Starts[0], @Ends[0]);
   Builder.EnsureTrackCoverage(12, 4, @Starts[1], @Ends[1]);
   Builder.EnsureTrackCoverage(17, 3, @Starts[2], @Ends[2]);
   Builder.EnsureTrackCoverage(22, 5, @Starts[3], @Ends[3]);
   Tracks := BuildSets(Builder, Explicit_, Implicit_, Ranges);
+  { the ranges of the four items }
   EXPECT_EQ(1, Starts[0]);
   EXPECT_EQ(1, Ends[0]);
   EXPECT_EQ(4, Starts[1]);
@@ -367,10 +393,13 @@ begin
   EXPECT_EQ(7, Ends[2]);
   EXPECT_EQ(9, Starts[3]);
   EXPECT_EQ(9, Ends[3]);
+  { collapsed tracks and those that nobody described are ranges of their own }
   EXPECT_EQ('0+2 2+4 6+3 9+3c 12+4 16+1c 17+2 19+1i 20+2i 22+5i', RangesText(Ranges));
+  { tracks of the same size are one set, even if they are not side by side }
   EXPECT_EQ('1*1 2*1', SetsText(Tracks, 0));
   EXPECT_EQ('3*2 1*1 2*1', SetsText(Tracks, 1));
   EXPECT_EQ('1*1 2*1 3*1', SetsText(Tracks, 2));
+  { what is collapsed has no sets }
   EXPECT_EQ('', SetsText(Tracks, 3));
   EXPECT_EQ('5*2 4*2', SetsText(Tracks, 4));
   EXPECT_EQ('', SetsText(Tracks, 5));
@@ -381,6 +410,7 @@ begin
   Builder.Free;
 end;
 
+{ the pattern for tracks that nobody described is repeated }
 procedure TestGridSizingTrackCollectionImplicitTracks;
 var
   Explicit_, Implicit_: TGridTrackList;
@@ -404,12 +434,14 @@ begin
   EXPECT_EQ('0+2 2+2 4+11i 15+8i 23+2i', RangesText(Ranges));
   EXPECT_EQ('1*1 2*1', SetsText(Tracks, 0));
   EXPECT_EQ('3*1 4*1', SetsText(Tracks, 1));
+  { it starts with the first of the three, and goes on where the last range ended }
   EXPECT_EQ('5*4 6*4 7*3', SetsText(Tracks, 2));
   EXPECT_EQ('7*3 5*3 6*2', SetsText(Tracks, 3));
   EXPECT_EQ('6*1 7*1', SetsText(Tracks, 4));
   Builder.Free;
 end;
 
+{ which ranges hold tracks that depend on their content, or that are flexible }
 procedure TestGridSizingTrackCollectionIntrinsicAndFlexTracks;
 const
   kHasFlexible: array [0 .. 4] of Boolean = (False, True, True, False, False);

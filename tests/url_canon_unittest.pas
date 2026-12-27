@@ -220,6 +220,8 @@ const
     (Input8: '12345678912345.0xde'; Input16: '12345678912345.0xde'; Expected: '12345678912345.0xde'; ExpectedComponent: (Start: 0; Len: 19); ExpectedFamily: TFamily.BROKEN; ExpectedNumIpv4Components: -1; ExpectedAddressHex: ''),
     (Input8: 'xn--m'#$C3#$BC'nchen'; Input16: 'xn--m'#$00FC'nchen'; Expected: 'xn--m%C3%BCnchen'; ExpectedComponent: (Start: 0; Len: 16); ExpectedFamily: TFamily.BROKEN; ExpectedNumIpv4Components: -1; ExpectedAddressHex: ''));
 
+  { up to four numbers, also to the base 8 or 16, or something that only looks
+    like them }
   IPv4Cases: array[0..75] of TIPAddressCase = (
     (Input8: ''; Input16: ''; Expected: ''; ExpectedComponent: (Start: 0; Len: -1); ExpectedFamily: TFamily.NEUTRAL; ExpectedNumIpv4Components: -1; ExpectedAddressHex: ''),
     (Input8: '.'; Input16: '.'; Expected: ''; ExpectedComponent: (Start: 0; Len: -1); ExpectedFamily: TFamily.NEUTRAL; ExpectedNumIpv4Components: -1; ExpectedAddressHex: ''),
@@ -298,6 +300,7 @@ const
     (Input8: '1.2.0'#$F0#$9F#$92#$A9'.4'; Input16: '1.2.0'#$D83D#$DCA9'.4'; Expected: ''; ExpectedComponent: (Start: 0; Len: -1); ExpectedFamily: TFamily.BROKEN; ExpectedNumIpv4Components: -1; ExpectedAddressHex: ''),
     (Input8: #$F0#$9F#$92#$A9'.2.3.4'; Input16: #$D83D#$DCA9'.2.3.4'; Expected: ''; ExpectedComponent: (Start: 0; Len: -1); ExpectedFamily: TFamily.BROKEN; ExpectedNumIpv4Components: -1; ExpectedAddressHex: ''));
 
+  { in square brackets; the longest row of zeroes is left out }
   IPv6Cases: array[0..51] of TIPAddressCase = (
     (Input8: ''; Input16: ''; Expected: ''; ExpectedComponent: (Start: 0; Len: -1); ExpectedFamily: TFamily.NEUTRAL; ExpectedNumIpv4Components: -1; ExpectedAddressHex: ''),
     (Input8: ':'; Input16: ':'; Expected: ''; ExpectedComponent: (Start: 0; Len: -1); ExpectedFamily: TFamily.BROKEN; ExpectedNumIpv4Components: -1; ExpectedAddressHex: ''),
@@ -352,6 +355,7 @@ const
     (Input8: '[::192.168..1]'; Input16: '[::192.168..1]'; Expected: ''; ExpectedComponent: (Start: 0; Len: -1); ExpectedFamily: TFamily.BROKEN; ExpectedNumIpv4Components: -1; ExpectedAddressHex: ''),
     (Input8: '[::1 hello]'; Input16: '[::1 hello]'; Expected: ''; ExpectedComponent: (Start: 0; Len: -1); ExpectedFamily: TFamily.BROKEN; ExpectedNumIpv4Components: -1; ExpectedAddressHex: ''));
 
+  { a name and a password in front of the host }
   UserInfoCases: array[0..8] of TUserComponentCase = (
     (Input: 'http://user:pass@host.com/'; Expected: 'user:pass@'; ExpectedUsername: (Start: 0; Len: 4); ExpectedPassword: (Start: 5; Len: 4); ExpectedSuccess: true),
     (Input: 'http://@host.com/'; Expected: ''; ExpectedUsername: (Start: 0; Len: -1); ExpectedPassword: (Start: 0; Len: -1); ExpectedSuccess: true),
@@ -363,6 +367,7 @@ const
     (Input: 'http://%2540:bar@domain.com/'; Expected: '%2540:bar@'; ExpectedUsername: (Start: 0; Len: 5); ExpectedPassword: (Start: 6; Len: 3); ExpectedSuccess: true),
     (Input: 'ftp://me\mydomain:pass@foo.com/'; Expected: ''; ExpectedUsername: (Start: 0; Len: -1); ExpectedPassword: (Start: 0; Len: -1); ExpectedSuccess: true));
 
+  { the port that everybody expects is left out }
   PortCases: array[0..4] of TPortCase = (
     (Input: 'as df'; DefaultPort: 80; Expected: ':as%20df'; ExpectedComponent: (Start: 1; Len: 7); ExpectedSuccess: false),
     (Input: '-2'; DefaultPort: 80; Expected: ':-2'; ExpectedComponent: (Start: 1; Len: 2); ExpectedSuccess: false),
@@ -370,6 +375,8 @@ const
     (Input: '8080'; DefaultPort: 80; Expected: ':8080'; ExpectedComponent: (Start: 1; Len: 4); ExpectedSuccess: true),
     (Input: '80'; DefaultPort: PORT_UNSPECIFIED; Expected: ':80'; ExpectedComponent: (Start: 1; Len: 2); ExpectedSuccess: true));
 
+  { with dots that go up a folder, and with characters that must be written as
+    numbers }
   CommonPathCases: array[0..43] of TDualComponentCase = (
     (Input8: '/././foo'; Input16: '/././foo'; Expected: '/foo'; ExpectedComponent: (Start: 0; Len: 4); ExpectedSuccess: true),
     (Input8: '/./.foo'; Input16: '/./.foo'; Expected: '/.foo'; ExpectedComponent: (Start: 0; Len: 5); ExpectedSuccess: true),
@@ -416,27 +423,32 @@ const
     (Input8: '/'#$EF#$B7#$90'zyx'; Input16: nil; Expected: '/%EF%B7%90zyx'; ExpectedComponent: (Start: 0; Len: 13); ExpectedSuccess: true),
     (Input8: nil; Input16: '/'#$FDD0'zyx'; Expected: '/%EF%B7%90zyx'; ExpectedComponent: (Start: 0; Len: 13); ExpectedSuccess: true));
 
+  { for http and the like a backslash is a slash }
   SpecialPathCases: array[0..3] of TDualComponentCase = (
     (Input8: ''; Input16: ''; Expected: '/'; ExpectedComponent: (Start: 0; Len: 1); ExpectedSuccess: true),
     (Input8: '\a\b'; Input16: '\a\b'; Expected: '/a/b'; ExpectedComponent: (Start: 0; Len: 4); ExpectedSuccess: true),
     (Input8: '/a\..\b'; Input16: '/a\..\b'; Expected: '/b'; ExpectedComponent: (Start: 0; Len: 2); ExpectedSuccess: true),
     (Input8: '/a\.\b'; Input16: '/a\.\b'; Expected: '/a/b'; ExpectedComponent: (Start: 0; Len: 4); ExpectedSuccess: true));
 
+  { for all others it is a character like any other }
   NonSpecialPathCases: array[0..2] of TDualComponentCase = (
     (Input8: ''; Input16: ''; Expected: ''; ExpectedComponent: (Start: 0; Len: 0); ExpectedSuccess: true),
     (Input8: '/a\..\b'; Input16: '/a\..\b'; Expected: '/a\..\b'; ExpectedComponent: (Start: 0; Len: 7); ExpectedSuccess: true),
     (Input8: '/a\./b'; Input16: '/a\./b'; Expected: '/a\./b'; ExpectedComponent: (Start: 0; Len: 6); ExpectedSuccess: true));
 
+  { a path that need not begin with a slash }
   PartialPathCases: array[0..1] of TDualComponentCase = (
     (Input8: '.html'; Input16: '.html'; Expected: '.html'; ExpectedComponent: (Start: 0; Len: 5); ExpectedSuccess: true),
     (Input8: ''; Input16: ''; Expected: ''; ExpectedComponent: (Start: 0; Len: 0); ExpectedSuccess: true));
 
+  { a dot that is written as a number is still a dot }
   PercentDotCases: array[0..3] of TDualComponentCase = (
     (Input8: '/foo%2Ebar'; Input16: '/foo%2Ebar'; Expected: '/foo.bar'; ExpectedComponent: (Start: 0; Len: 8); ExpectedSuccess: true),
     (Input8: '/foo%2ehtml'; Input16: '/foo%2ehtml'; Expected: '/foo.html'; ExpectedComponent: (Start: 0; Len: 9); ExpectedSuccess: true),
     (Input8: '/foo/%2e%2'; Input16: '/foo/%2e%2'; Expected: '/foo/.%2'; ExpectedComponent: (Start: 0; Len: 8); ExpectedSuccess: true),
     (Input8: '/foo/%2e./%2e%2e/.%2e/%2e.bar'; Input16: '/foo/%2e./%2e%2e/.%2e/%2e.bar'; Expected: '/..bar'; ExpectedComponent: (Start: 0; Len: 6); ExpectedSuccess: true));
 
+  { behind the question mark }
   QueryCases: array[0..8] of TQueryCase = (
     (Input8: 'foo=bar'; Input16: 'foo=bar'; Expected: '?foo=bar'),
     (Input8: 'as?df'; Input16: 'as?df'; Expected: '?as?df'),
@@ -448,6 +460,7 @@ const
     (Input8: 'q=<asdf>'; Input16: 'q=<asdf>'; Expected: '?q=%3Casdf%3E'),
     (Input8: 'q="asdf"'; Input16: 'q="asdf"'; Expected: '?q=%22asdf%22'));
 
+  { behind the number sign }
   RefCases: array[0..13] of TDualComponentCase = (
     (Input8: 'hello!'; Input16: 'hello!'; Expected: '#hello!'; ExpectedComponent: (Start: 1; Len: 6); ExpectedSuccess: true),
     (Input8: 'hello, world'; Input16: 'hello, world'; Expected: '#hello,%20world'; ExpectedComponent: (Start: 1; Len: 14); ExpectedSuccess: true),
@@ -464,6 +477,7 @@ const
     (Input8: 'asdf#qwer'; Input16: 'asdf#qwer'; Expected: '#asdf#qwer'; ExpectedComponent: (Start: 1; Len: 9); ExpectedSuccess: true),
     (Input8: '#asdf'; Input16: '#asdf'; Expected: '##asdf'; ExpectedComponent: (Start: 1; Len: 5); ExpectedSuccess: true));
 
+  { whole addresses of the usual kind }
   StandardUrlCases: array[0..22] of TUrlCase = (
     (Input: 'http://www.google.com/foo?bar=baz#'; Expected: 'http://www.google.com/foo?bar=baz#'; ExpectedSuccess: true),
     (Input: 'http:\\www.google.com\foo'; Expected: 'http://www.google.com/foo'; ExpectedSuccess: true),
@@ -489,6 +503,7 @@ const
     (Input: 'ws:)W'#30'W'#$EF#$B9#$AA'81:80/'; Expected: 'ws://)w%1ew%81/'; ExpectedSuccess: false),
     (Input: 'HTTP:S/5%\../>%41'; Expected: 'http://s/%3E%41'; ExpectedSuccess: true));
 
+  { and of kinds that nobody has written rules for }
   NonSpecialUrlCases: array[0..49] of TUrlCase = (
     (Input: 'git://host:80/path?a=b#ref'; Expected: 'git://host:80/path?a=b#ref'; ExpectedSuccess: true),
     (Input: 'git://host'; Expected: 'git://host'; ExpectedSuccess: true),
@@ -541,6 +556,7 @@ const
     (Input: 'git:\a'; Expected: 'git:\a'; ExpectedSuccess: true),
     (Input: 'git:a:b:c:123'; Expected: 'git:a:b:c:123'; ExpectedSuccess: true));
 
+  { where the host is in the new text, and how long that is }
   OutputParsedCases: array[0..5] of TOutputParsedCase = (
     (Input: 'git:'; ExpectedHost: (Start: 0; Len: -1); ExpectedLength: 4),
     (Input: 'git:opaque'; ExpectedHost: (Start: 0; Len: -1); ExpectedLength: 10),
@@ -549,6 +565,7 @@ const
     (Input: 'git:///'; ExpectedHost: (Start: 6; Len: 0); ExpectedLength: 7),
     (Input: 'git://[1:2:0:0:5:0:0:0]/'; ExpectedHost: (Start: 6; Len: 13); ExpectedLength: 20));
 
+  { an address, what is to be changed in it, and what comes out }
   ReplaceStandardCases: array[0..3] of TReplaceCase = (
     (Base: 'http://www.google.com/foo?bar=baz#ref'; Scheme: nil; Username: nil; Password: nil; Host: nil; Port: nil; Path: '/'; Query: kDeleteComp; Ref: kDeleteComp; Expected: 'http://www.google.com/'),
     (Base: 'http://a:b@google.com:22/foo;bar?baz@cat'; Scheme: 'https'; Username: 'me'; Password: 'pw'; Host: 'host.com'; Port: '99'; Path: '/path'; Query: 'query'; Ref: 'ref'; Expected: 'https://me:pw@host.com:99/path?query#ref'),
@@ -636,6 +653,7 @@ const
     (Input: 'file://localhost/test'; Expected: 'file://localhost/test'; ExpectedSuccess: true; ExpectedHost: (Start: 7; Len: 9); ExpectedPath: (Start: 16; Len: 5)));
   {$endif}
 
+  { an address within another one }
   FileSystemUrlCases: array[0..7] of TUrlCase = (
     (Input: 'Filesystem:htTp://www.Foo.com:80/tempoRary'; Expected: 'filesystem:http://www.foo.com/tempoRary/'; ExpectedSuccess: true),
     (Input: 'filesystem:httpS://www.foo.com/temporary/'; Expected: 'filesystem:https://www.foo.com/temporary/'; ExpectedSuccess: true),
@@ -646,6 +664,7 @@ const
     (Input: 'filesystem:File:///temporary/Bob?qUery#reF'; Expected: 'filesystem:file:///temporary/Bob?qUery#reF'; ExpectedSuccess: true),
     (Input: 'FilEsysteM:htTp:E=/.'; Expected: 'filesystem:http://e=//'; ExpectedSuccess: false));
 
+  { only a scheme and some text, as javascript has it }
   PathUrlCases: array[0..3] of TPathCase = (
     (Input: 'javascript:'; Expected: 'javascript:'),
     (Input: 'JavaScript:Foo'; Expected: 'javascript:Foo'),
@@ -673,6 +692,7 @@ const
     (Input: 'mailto:addr1?'; Expected: 'mailto:addr1?'; ExpectedSuccess: true; ExpectedPath: (Start: 7; Len: 5); ExpectedQuery: (Start: 13; Len: 0)),
     (Input: 'mailto:! '#$22'$&()+,-./09:;<=>@AZ[\]&_`az{|}~'#$7F'?Query! '#$22'$&()+,-./09:;<=>@AZ[\]&_`az{|}~'; Expected: 'mailto:!%20%22$&()+,-./09:;%3C=%3E@AZ[\]&_%60az%7B%7C%7D~%7F?Query!%20%22$&()+,-./09:;%3C=%3E@AZ[\]&_`az{|}~'; ExpectedSuccess: true; ExpectedPath: (Start: 7; Len: 53); ExpectedQuery: (Start: 61; Len: 47)));
 
+  { with drive letters }
   {$ifdef WINDOWS}
   RelativeCases: array[0..87] of TRelativeCase = (
     (Base: 'http://host/a'; IsBaseHier: true; IsBaseFile: false; Test: 'http://another/'; SucceedRelative: true; IsRel: false; SucceedResolve: false; Resolved: nil),
@@ -840,6 +860,7 @@ const
     (Base: 'about:blank'; IsBaseHier: false; IsBaseFile: false; Test: 'content://content.Provider/'; SucceedRelative: true; IsRel: false; SucceedResolve: true; Resolved: ''));
   {$endif}
 
+  { the port of each scheme }
   DefaultPortCases: array[0..10] of TDefaultPortCase = (
     (Scheme: 'http'; ExpectedPort: 80),
     (Scheme: 'https'; ExpectedPort: 443),
@@ -853,6 +874,7 @@ const
     (Scheme: 'WS'; ExpectedPort: PORT_UNSPECIFIED),
     (Scheme: 'WSS'; ExpectedPort: PORT_UNSPECIFIED));
 
+  { where a drive letter stands, if there is one }
   DriveCases: array[0..13] of TDriveCase = (
     (Spec: '/'; First: 0; EndPos: -1; ExpectedDriveLetterPos: npos),
     (Spec: 'c:/foo'; First: 0; EndPos: -1; ExpectedDriveLetterPos: 0),
@@ -869,6 +891,7 @@ const
     (Spec: '/c:/foo'; First: 3; EndPos: -1; ExpectedDriveLetterPos: npos),
     (Spec: '/c:/foo'; First: 0; EndPos: 1; ExpectedDriveLetterPos: npos));
 
+  { a host that nobody takes apart }
   OpaqueHostCases: array[0..8] of TDualComponentCase = (
     (Input8: ''; Input16: ''; Expected: ''; ExpectedComponent: (Start: 0; Len: -1); ExpectedSuccess: true),
     (Input8: 'google.com'; Input16: 'google.com'; Expected: 'google.com'; ExpectedComponent: (Start: 0; Len: 10); ExpectedSuccess: true),
@@ -893,6 +916,7 @@ const
     (Input8: 'a[]'; Input16: 'a[]'; Expected: 'a[]'; ExpectedComponent: (Start: 0; Len: -1); ExpectedFamily: TFamily.BROKEN; ExpectedNumIpv4Components: -1; ExpectedAddressHex: ''),
     (Input8: '[]a'; Input16: '[]a'; Expected: '[]a'; ExpectedComponent: (Start: 0; Len: -1); ExpectedFamily: TFamily.BROKEN; ExpectedNumIpv4Components: -1; ExpectedAddressHex: ''));
 
+  { numbers to the base 8, 10 or 16 }
   StringToUint64Cases: array[0..32] of TStringToUint64Case = (
     (Input: '1'; Base: 10; Expected: 1),
     (Input: '-1'; Base: 10; Expected: 0),
@@ -939,11 +963,13 @@ begin
   kDisallowSpaceCharacterInURLHostParsing := False;
 end;
 
+{ a name for the message when a case fails }
 function Name(Input8: PAnsiChar; Input16: PWideChar): string;
 begin
   if Input8 <> nil then Result := Input8 else Result := UTF16ToUTF8(Z(Input16));
 end;
 
+{ where a part begins and how long it is }
 procedure ExpectComponent(const Wanted, Got: TComponent; const What: string);
 begin
   EXPECT_EQ(Wanted.Start, Got.Start, What + ': where it begins');
@@ -955,11 +981,13 @@ begin
   EXPECT_EQ(Z(Wanted), Got.View, What);
 end;
 
+{ the bytes of the address, so that they can be compared as text }
 function AddressHex(const HostInfo: TCanonHostInfo): RawByteString;
 begin
   Result := HexEncode(SV(PAnsiChar(@HostInfo.Address), HostInfo.AddressLength));
 end;
 
+{ one to four bytes, and the last character that there is }
 procedure TestDoAppendUTF8;
 var C: TUtf8Case; Output: TCanonOutput;
 begin
@@ -971,6 +999,7 @@ begin
   end;
 end;
 
+{ what is not right becomes the character for that, and the answer is no }
 procedure TestUTF;
 var C: TUtfCase; Output: TCanonOutput; Success: Boolean; I: SizeInt;
 begin
@@ -1011,6 +1040,7 @@ begin
   end;
 end;
 
+{ in small letters, with a colon behind it }
 procedure TestScheme;
 var C: TComponentCase; Output, Output2, Output3: TCanonOutput; OutComp: TComponent;
 begin
@@ -1036,6 +1066,7 @@ procedure TestHost;
 var C: TIPAddressCase; Wide: Boolean; Output, Output2: TCanonOutput; OutComp: TComponent; Success: Boolean; HostInfo: TCanonHostInfo; What: string;
 begin
   Setup;
+  { with 8 and with 16 bits, if the case has both }
   for C in HostCases do
     for Wide := False to True do
     begin
@@ -1061,6 +1092,7 @@ begin
   TearDown;
 end;
 
+{ which signs may be a host by themselves }
 procedure TestSpecialHostPuncutationChar;
 const
   AllowedHostChars: array[0..17] of AnsiChar = ('!', '"', '$', '&', #39, '(', ')', '+', ',', '-', '.', ';', '=', '_', '`',
@@ -1088,6 +1120,7 @@ begin
   TearDown;
 end;
 
+{ for the other schemes also those that would be removed before }
 procedure TestForbiddenHostCodePoint;
 const
   ForbiddenHostChars: array[0..15] of AnsiChar = (#9, #10, #13, ' ', '#', '/', ':', '<', '>', '?', '@', '[', '\', ']', '^', '|');
@@ -1125,6 +1158,7 @@ begin
     end;
 end;
 
+{ as with four numbers, but without counting them }
 procedure TestIPv6;
 var C: TIPAddressCase; Wide: Boolean; Output: TCanonOutput; HostInfo: TCanonHostInfo; What: string;
 begin
@@ -1146,6 +1180,7 @@ begin
     end;
 end;
 
+{ no text at all }
 procedure TestIPEmpty;
 var Output: TCanonOutput; HostInfo: TCanonHostInfo;
 begin
@@ -1170,6 +1205,7 @@ begin
   ExpectOutput('01.02.03.04', D, '01.02.03.04');
 end;
 
+{ found by the parser first, as in real use }
 procedure TestUserInfo;
 var C: TUserComponentCase; Parsed: TParsed; Output: TCanonOutput; OutUser, OutPass: TComponent; Wide: UnicodeString; What: string;
 begin
@@ -1214,6 +1250,7 @@ end;
 type
   TPathKind = (pkSpecial, pkNonSpecial, pkPartial);
 
+{ for each of the three kinds of paths }
 procedure DoPathTest(const Cases: array of TDualComponentCase; Kind: TPathKind);
 var C: TDualComponentCase; Output: TCanonOutput; OutComp: TComponent; Success: Boolean; What: string;
 begin
@@ -1233,6 +1270,7 @@ begin
       ExpectComponent(C.ExpectedComponent, OutComp, What);
       ExpectOutput(C.Expected, Output, What);
     end;
+    { the same with 16 bits }
     if C.Input16 <> nil then
     begin
       Output.SetLength(0);
@@ -1271,6 +1309,7 @@ begin
   DoPathTest(PartialPathCases, pkPartial);
 end;
 
+{ the switch is as in the original only for this test }
 procedure TestDecodesPercentDot;
 begin
   kPreservePercentEncodedDotInPath := False;
@@ -1278,6 +1317,7 @@ begin
   kPreservePercentEncodedDotInPath := True;
 end;
 
+{ without a set of characters it is taken as UTF-8 }
 procedure TestQuery;
 var C: TQueryCase; Output, Output2: TCanonOutput; OutComp: TComponent;
 begin
@@ -1326,6 +1366,7 @@ begin
   ExpectOutput('#ab%00z', Output2, '#0');
 end;
 
+{ all the parts together }
 procedure TestCanonicalizeStandardUrl;
 var C: TUrlCase; Output: TCanonOutput; OutParsed: TParsed;
 begin
@@ -1366,6 +1407,7 @@ begin
   end;
 end;
 
+{ a part that is to be taken away }
 function IsDeleted(Part: PAnsiChar): Boolean;
 begin
   Result := Part^ = kDeleteComp;
@@ -1389,6 +1431,7 @@ procedure TestReplaceStandardUrl;
 const Src = 'http://www.google.com/here_is_the_path';
 var C: TReplaceCase; R, R2: TReplacements; Output, Output1, Output2: TCanonOutput; OutParsed: TParsed;
 begin
+  { the parts that are not named stay as they were }
   for C in ReplaceStandardCases do
   begin
     SetupReplacements(C, R);
@@ -1457,6 +1500,7 @@ begin
   end;
 end;
 
+{ with and without a host }
 procedure TestCanonicalizeFileUrl;
 var C: TFileUrlCase; Output: TCanonOutput; OutParsed: TParsed;
 begin
@@ -1486,6 +1530,7 @@ begin
   end;
 end;
 
+{ there is no host, and the text stays nearly as it is }
 procedure TestCanonicalizePathUrl;
 var C: TPathCase; Output: TCanonOutput; OutParsed: TParsed;
 begin
@@ -1517,6 +1562,7 @@ begin
   end;
 end;
 
+{ the addresses of the mail, and then the questions }
 procedure TestCanonicalizeMailtoUrl;
 var I: LongInt; C: TMailtoCase; Input: TStringView; Output: TCanonOutput; OutParsed: TParsed;
 begin
@@ -1534,6 +1580,7 @@ begin
   end;
 end;
 
+{ all parts must be at the same places }
 procedure ExpectParsed(const Wanted, Got: TParsed; const What: string);
 begin
   ExpectComponent(Wanted.Scheme, Got.Scheme, What + ', scheme');
@@ -1546,9 +1593,12 @@ begin
   ExpectComponent(Wanted.Ref, Got.Ref, What + ', ref');
 end;
 
+{ a link on a page, which may leave out what is the same as in the address of
+  the page }
 procedure TestResolveRelativeUrl;
 var C: TRelativeCase;
 
+  { each kind of address has its own parser }
   function Parse(const Url: TStringView): TParsed;
   begin
     if C.IsBaseFile then Result := ParseFileUrl(Url)
@@ -1578,6 +1628,7 @@ begin
   end;
 end;
 
+{ also for a scheme that is not known }
 procedure TestNonSpecialResolveRelativeUrl;
 var Parsed, ResolvedParsed: TParsed; Base: TStringView; IsRelative: Boolean; RelativeComponent: TComponent; Output: TCanonOutput;
 begin
@@ -1603,6 +1654,7 @@ begin
   EXPECT_TRUE(Output.ToString = 'file:///foo?' + StringOfChar(AnsiChar('a'), 4800));
 end;
 
+{ or none, if the scheme is not known }
 procedure TestDefaultPortForScheme;
 var C: TDefaultPortCase;
 begin
@@ -1612,6 +1664,7 @@ end;
 procedure TestFindWindowsDriveLetter;
 var C: TDriveCase; EndPos: SizeInt; Spec16: UnicodeString;
 begin
+  { with 8 and with 16 bits }
   for C in DriveCases do
   begin
     EndPos := C.EndPos;
@@ -1622,6 +1675,7 @@ begin
   end;
 end;
 
+{ names in other scripts are written with ASCII letters, behind xn-- }
 procedure TestIDNToASCII;
 var Output: TCanonOutputW;
 begin
@@ -1651,6 +1705,7 @@ begin
   EXPECT_FALSE(IDNToASCII(u('xn--1'#$2044'4'), Output));
 end;
 
+{ a host that nobody takes apart, with 8 and with 16 bits }
 procedure TestOpaqueHost;
 var C: TDualComponentCase; Output: TCanonOutput; OutComp: TComponent;
 begin
@@ -1667,6 +1722,8 @@ begin
   end;
 end;
 
+{ an address in brackets is still taken apart, also for a scheme that is not
+  known }
 procedure TestNonSpecialHostIPv6Address;
 var C: TIPAddressCase; Wide: Boolean; Output: TCanonOutput; HostInfo: TCanonHostInfo;
 begin
@@ -1679,10 +1736,12 @@ begin
       EXPECT_EQ(Ord(C.ExpectedFamily), Ord(HostInfo.Family), C.Input8);
       ExpectOutput(C.Expected, Output, C.Input8);
       EXPECT_EQ(Z(C.ExpectedAddressHex), AddressHex(HostInfo), C.Input8);
+      { how many numbers there were is only known for the short kind }
       if C.ExpectedFamily = TFamily.IPV4 then EXPECT_EQ(C.ExpectedNumIpv4Components, HostInfo.NumIpv4Components, C.Input8);
     end;
 end;
 
+{ the base is given, not found out from the text }
 procedure TestStringToUint64WithBase;
 var C: TStringToUint64Case;
 begin

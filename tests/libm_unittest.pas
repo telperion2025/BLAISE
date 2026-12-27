@@ -14,6 +14,7 @@ implementation
 
 uses SysUtils, Math, blaise.testing, zlib.zutil, libm.singles;
 
+{ one checksum for each function }
 const
   kExpected: array[0..9] of record
     Name: AnsiString;
@@ -30,6 +31,7 @@ const
     (Name: 'CbrtF'; Crc: $AD7D3DB2),
     (Name: 'Log2F'; Crc: $56C2A211));
 
+{ one function by its number; most need only X }
 function Evaluate(Which: LongInt; X, Y: Single): Single;
 begin
   case Which of
@@ -45,6 +47,7 @@ begin
   else
     Result := Log2F(X);
   end;
+  { there are many ways to write that something is no number }
   if IsNan(Result) then
     Result := 0;
 end;
@@ -60,16 +63,19 @@ var
   function Argument(Low, Size: LongWord): Single;
   var Bits: LongWord;
   begin
+    { random numbers, always the same }
     State := State xor (State shl 13);
     State := State xor (State shr 7);
     State := State xor (State shl 17);
     Bits := LongWord(State shr 20);
     if Odd(I) then
       Bits := (Low + Bits mod Size) or (Bits shr 31) shl 31;
+    { the bits are taken as they are }
     Argument := PSingle(@Bits)^;
   end;
 
 begin
+  { where the random numbers begin }
   State := 88172645463325252;
   FillChar(Crcs, SizeOf(Crcs), 0);
   for I := 0 to 19999 do
@@ -79,6 +85,7 @@ begin
     for J := 0 to 9 do
     begin
       Value := Evaluate(J, X, Y);
+      { every bit of the result counts }
       Crcs[J] := crc32(Crcs[J], @Value, 4);
     end;
   end;

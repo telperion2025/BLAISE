@@ -49,16 +49,19 @@ begin
   Env := nil;
 end;
 
+{ a task that only writes its letter }
 function Note(const Letter: string): TClosure;
 begin
   Result := procedure begin Log := Log + Letter; end;
 end;
 
+{ to be done as soon as possible }
 procedure Post(const Task: TClosure);
 begin
   CurrentTaskRunner.PostTask(Task);
 end;
 
+{ to be done later }
 procedure PostIn(Delay: TTimeDelta; const Task: TClosure);
 begin
   CurrentTaskRunner.PostDelayedTask(Task, Delay);
@@ -71,6 +74,7 @@ end;
 
 { -------------------------------------------------------- run loops --- }
 
+{ quitting when idle still does what is waiting, but nothing that is for later }
 procedure QuitWhenIdle;
 var Loop: TRunLoop;
 begin
@@ -85,6 +89,7 @@ begin
   TearDown;
 end;
 
+{ a loop within a task of another loop }
 procedure RunNestedLoop;
 var Nested: TRunLoop;
 begin
@@ -96,6 +101,7 @@ begin
   Log := Log + 'e';
 end;
 
+{ the inner loop does the tasks of the outer one too, and ends only then }
 procedure QuitWhenIdleNestedLoop;
 var Loop: TRunLoop;
 begin
@@ -106,11 +112,13 @@ begin
   Post(Note('a'));
   PostIn(Days(1), Note('never'));
   Loop.Run;
+  { the task that began first ends last }
   EXPECT_EQ('qane', Log);
   Loop.Free;
   TearDown;
 end;
 
+{ the same as something that can be handed on }
 procedure QuitWhenIdleClosure;
 var Loop: TRunLoop;
 begin
@@ -125,6 +133,7 @@ begin
   TearDown;
 end;
 
+{ what was handed on may live longer than the loop }
 procedure QuitWhenIdleClosureAfterRunLoopScope;
 var Loop: TRunLoop; Quit, QuitIdle: TClosure;
 begin
@@ -160,6 +169,7 @@ begin
   TearDown;
 end;
 
+{ is one loop running within another? }
 procedure CheckNested;
 begin
   EXPECT_TRUE(IsRunLoopNested);
@@ -172,6 +182,7 @@ begin
   Nested := TRunLoop.Create(TRunLoopType.NestableTasksAllowed);
   Post(CheckNested);
   Post(Nested.QuitClosure);
+  { making one is not enough, it must run }
   EXPECT_FALSE(IsRunLoopNested);
   Nested.Run;
   EXPECT_FALSE(IsRunLoopNested);
@@ -210,6 +221,7 @@ begin
   Loop := TRunLoop.Create;
   Post(Loop.QuitClosure);
   Loop.Run;
+  { it has been quit, so it cannot run again }
   EXPECT_CHECK_DEATH(Again);
   Loop.Free;
   Loop := TRunLoop.Create;
@@ -258,6 +270,7 @@ begin
   TearDown;
 end;
 
+{ is told when a loop within another begins and ends }
 type
   TLoggingObserver = class(TNestingObserver)
     procedure OnBeginNestedRunLoop; override;
@@ -283,6 +296,7 @@ begin
   Nested.Free;
 end;
 
+{ the second one begins while the first is still running }
 procedure NestingObservers;
 var Loop: TRunLoop; Observer: TLoggingObserver;
 begin
@@ -302,6 +316,7 @@ begin
   TearDown;
 end;
 
+{ without a queue there can be no loop }
 procedure MustRegisterBeforeInstantiating;
 
   procedure Make;
@@ -313,6 +328,7 @@ begin
   EXPECT_CHECK_DEATH(Make);
 end;
 
+{ a loop that does not allow the tasks of others }
 procedure NestByDefault;
 var Nested: TRunLoop;
 begin
@@ -345,6 +361,7 @@ begin
   EXPECT_TRUE(Handle.IsValid);
   EXPECT_EQ(1, Env.PendingTaskCount);
   Env.FastForwardUntilNoTasksRemain;
+  { it has run, so there is nothing left to call back }
   EXPECT_FALSE(Handle.IsValid);
   EXPECT_EQ(0, Env.PendingTaskCount);
   EXPECT_EQ('a', Log);
@@ -364,6 +381,7 @@ begin
   EXPECT_EQ('a', Log);
 end;
 
+{ the queue that is meant when none is named }
 procedure CurrentDefaultHandle;
 var First, Second: ISequencedTaskRunner; Handle: TCurrentDefaultHandle; Other: TTaskEnvironment;
 
@@ -377,6 +395,7 @@ begin
   SetUp(False);
   EXPECT_TRUE(HasCurrentTaskRunner);
   First := CurrentTaskRunner;
+  { for a while there is none }
   Handle := TCurrentDefaultHandle.Create(nil);
   EXPECT_FALSE(HasCurrentTaskRunner);
   EXPECT_CHECK_DEATH(Get);
@@ -385,6 +404,7 @@ begin
   TearDown;
   Other := TTaskEnvironment.Create;
   Second := CurrentTaskRunner;
+  { for a while it is the first one again }
   Handle := TCurrentDefaultHandle.Create(First);
   EXPECT_TRUE(CurrentTaskRunner = First);
   Handle.Free;
@@ -395,6 +415,7 @@ end;
 
 { cancelable_callback_unittest's PostTask and PostTaskAndReply }
 procedure CancelableClosures;
+{ a task that can be called off although it is in the queue already }
 var Cancelable: TCancelableClosure; Loop: TRunLoop;
 begin
   SetUp;
@@ -402,17 +423,20 @@ begin
   Post(Cancelable.Callback);
   RunUntilIdle;
   EXPECT_EQ('a', Log);
+  { posted, but called off before it could run }
   Post(Cancelable.Callback);
   Cancelable.Cancel;
   RunUntilIdle;
   EXPECT_EQ('a', Log);
   Cancelable.Reset(Note('b'));
+  { only a part of the task is called off }
   Post(ThenRun(Cancelable.Callback, Note('c')));
   Cancelable.Cancel;
   RunUntilIdle;
   EXPECT_EQ('ac', Log);
   Cancelable.Reset(Note('d'));
   Loop := TRunLoop.Create;
+  { one task, and another one when it is done }
   PostTaskAndReply(CurrentTaskRunner, Note('1'), ThenRun(Cancelable.Callback, Loop.QuitClosure));
   Loop.Run;
   Loop.Free;
@@ -424,6 +448,7 @@ begin
   Loop.Free;
   EXPECT_EQ('ac1d2', Log);
   Cancelable.Reset(Note('e'));
+  { never done, as the queue goes away first }
   PostTaskAndReply(CurrentTaskRunner, DoNothing, Cancelable.Callback);
   TearDown;
   EXPECT_EQ('ac1d2', Log);
@@ -441,6 +466,7 @@ begin
   inherited;
 end;
 
+{ an object that is freed by a task, and not at once }
 procedure TestDeleteSoon;
 begin
   SetUp;
@@ -453,6 +479,7 @@ end;
 
 { ------------------------------------------------- order in a queue --- }
 
+{ the first one posted is the first one done }
 procedure SingleQueuePosting;
 begin
   SetUp;
@@ -478,6 +505,7 @@ begin
   TearDown;
 end;
 
+{ two of the tasks must wait until this one is done }
 procedure PostFromNestedLoop;
 begin
   CurrentTaskRunner.PostNonNestableTask(Note('3'));
@@ -487,6 +515,7 @@ begin
   RunUntilIdle;
 end;
 
+{ 5 and 6 may run in the inner loop, but 3 and 4 only after it }
 procedure NonNestableTasksDoesntExecuteInNestedLoop;
 begin
   SetUp;
@@ -519,6 +548,7 @@ begin
   TearDown;
 end;
 
+{ a task for later runs neither too early nor too late }
 procedure DelayedTaskPosting;
 var Handle: TDelayedTaskHandle;
 begin
@@ -573,6 +603,7 @@ begin
   TearDown;
 end;
 
+{ both are late already, but the one that was meant to be first is first }
 procedure DelayedTaskDoesNotSkipAHeadOfShorterDelayedTask;
 begin
   SetUp;
@@ -644,9 +675,11 @@ begin
   PostCanceler;
   EXPECT_EQ(5, Env.PendingTaskCount);
   TearDown;
+  { both were freed, and none has run }
   EXPECT_EQ('cc', Log);
 end;
 
+{ each one posts the next }
 function Countdown(N: LongInt): TClosure;
 begin
   Result :=
@@ -666,6 +699,7 @@ begin
   TearDown;
 end;
 
+{ what the inner loop posts comes after what is waiting }
 procedure PostOneFromNestedLoop;
 begin
   Post(Note('1'));
@@ -683,11 +717,13 @@ begin
   TearDown;
 end;
 
+{ is this in an inner loop? }
 procedure NoteNested;
 begin
   if IsRunLoopNested then Log := Log + 'n' else Log := Log + 'o';
 end;
 
+{ the loop is quit before the second task can run in it }
 procedure PostAndQuitFromNestedLoop;
 var Nested: TRunLoop;
 begin
@@ -707,6 +743,7 @@ begin
   TearDown;
 end;
 
+{ the time to quit is over before the loop even starts }
 procedure NestWithDelayedQuit;
 var Nested: TRunLoop;
 begin
@@ -738,10 +775,12 @@ var
 
   function Random_(Limit: LongInt): LongInt;
   begin
+    { always the same numbers, so that an error can be found again }
     Seed := (Int64(Seed) * 48271) mod 2147483647;
     Result := Seed mod Limit;
   end;
 
+  { runs at its time, and never before one with an earlier time }
   function Check(Time: TTimeTicks): TClosure;
   begin
     Result :=
@@ -763,6 +802,7 @@ begin
     Handles[I] := CurrentTaskRunner.PostCancelableDelayedTaskAt(Check(TTimeTicks.Now + Milliseconds(1 + I * 7 mod 501)),
       TTimeTicks.Now + Milliseconds(1 + I * 7 mod 501));
   for I := 0 to Count div 3 - 1 do Handles[Random_(Count)].CancelTask;
+  { so many must run, and each adds one }
   Done := -Env.PendingTaskCount;
   EXPECT_TRUE(Done < 0);
   Env.FastForwardUntilNoTasksRemain;
@@ -774,6 +814,7 @@ end;
 
 { --------------------------------------------- the test environment --- }
 
+{ time stands still until the test moves it }
 procedure TaskEnvironmentBasic;
 begin
   SetUp;
@@ -797,10 +838,12 @@ begin
   TearDown;
 end;
 
+{ with a clock of its own, 28 days take no time }
 procedure DelayedTasksUnderMockTime;
 var Start: TTimeTicks; Live: TLiveTicks; Time: TTime;
 begin
   SetUp;
+  { whole milliseconds, so that sums come out right }
   EXPECT_TRUE((TTimeTicks.Now.since_origin mod Milliseconds(1)).is_zero);
   EXPECT_TRUE((TTime.Now.since_origin mod Milliseconds(1)).is_zero);
   PostIn(Days(1), Note('b'));
@@ -821,12 +864,14 @@ begin
   EXPECT_TRUE(TTimeTicks.Now - Start = Days(1));
   Env.FastForwardUntilNoTasksRemain;
   EXPECT_EQ('abcde', Log);
+  { all clocks go together }
   EXPECT_TRUE(TTimeTicks.Now - Start = Days(28));
   EXPECT_TRUE(TLiveTicks.Now - Live = Days(28));
   EXPECT_TRUE(TTime.Now - Time = Days(28));
   TearDown;
 end;
 
+{ the clock moves, but the tasks wait until somebody runs them }
 procedure AdvanceClockDoesNotRunTasks;
 begin
   SetUp;
@@ -842,6 +887,7 @@ begin
   TearDown;
 end;
 
+{ moving by nothing runs what is waiting }
 procedure FastForwardZero;
 var I: LongInt;
 begin
@@ -852,6 +898,7 @@ begin
   TearDown;
 end;
 
+{ moves the time within a task that runs because time was moved }
 procedure PostAndFastForward;
 begin
   if Length(Log) = 5 then Exit;
@@ -874,6 +921,7 @@ end;
 var
   Loops: array of TRunLoop;
 
+{ each one starts a loop in the last, and the fourth ends all of them }
 procedure PostAndRunLoop;
 var Loop: TRunLoop;
 begin
@@ -889,6 +937,8 @@ begin
     for Loop in Loops do Loop.Quit;
 end;
 
+{ four milliseconds more than was asked for, as the inner loops moved the time
+  too }
 procedure NestedRunInFastForwardBy;
 var Start: TTimeTicks; Loop: TRunLoop;
 begin
@@ -904,6 +954,7 @@ begin
   TearDown;
 end;
 
+{ a loop moves the time by itself when it has nothing else to do }
 procedure RunLoopDriveable;
 var Loop: TRunLoop;
 begin
@@ -921,6 +972,7 @@ begin
   PostIn(Seconds(1), Note('d'));
   Loop.Run;
   Loop.Free;
+  { the same time, but posted after the one that quits }
   EXPECT_EQ('abc', Log);
   RunUntilIdle;
   EXPECT_EQ('abcd', Log);
@@ -929,6 +981,7 @@ begin
   PostIn(Seconds(5), Note('f'));
   Loop.Run;
   Loop.Free;
+  { quitting when idle does this one too }
   EXPECT_EQ('abcdef', Log);
   Loop := TRunLoop.Create;
   PostIn(Days(50), Loop.QuitWhenIdleClosure);

@@ -20,11 +20,13 @@ uses
 const
   kMaxFileSize = 256 shl 20;
 
+{ a string of V8 on the screen }
 procedure WriteText(V: TTagged);
 begin
   Write(ToUtf8(V));
 end;
 
+{ with a space between two of them }
 procedure WriteArguments(const A: TArguments);
 var
   I: LongInt;
@@ -33,6 +35,7 @@ begin
   begin
     if I > 0 then
       Write(' ');
+    { a symbol cannot be made a string, so its description is written }
     if HasType(A[I], TInstanceType.SYMBOL) then
       WriteText(ToString(PSymbol(At(A[I])).Description))
     else
@@ -40,6 +43,7 @@ begin
   end;
 end;
 
+{ the functions that a script finds. This one ends no line }
 function WriteOnly(const A: TArguments): TTagged;
 begin
   Result := UndefinedValue;
@@ -53,16 +57,19 @@ begin
   WriteLn;
 end;
 
+{ as a script would throw it }
 procedure ThrowText(S: PAnsiChar);
 begin
   Throw(ConstructError(ErrorFunction(TErrorKind.kError), UndefinedValue, AsciiString(S), UndefinedValue));
 end;
 
+{ what console.log and the others write: the name of the method first, but not for log }
 procedure TellConsole(Method: TConsoleMethod; const A: TArguments);
 const
   kNames: array[TConsoleMethod] of PAnsiChar = ('debug', 'error', 'info', nil, 'warn', nil, nil, nil, 'trace', nil,
     nil, nil, nil, nil, nil, 'assert', nil, nil, nil, nil, nil, nil);
 begin
+  { those that write nothing here }
   if (kNames[Method] = nil) and (Method <> TConsoleMethod.kLog) then
     Exit;
   if kNames[Method] <> nil then
@@ -83,6 +90,7 @@ begin
     Result := StringFromUtf8(Bytes);
 end;
 
+{ throws if the file cannot be read }
 function FileArgument(V: TTagged): TTagged;
 begin
   Result := FileText(ToUtf8(V));
@@ -95,6 +103,7 @@ begin
   Result := FileArgument(ToString(A[0]));
 end;
 
+{ runs one file after the other }
 function Load(const A: TArguments): TTagged;
 var
   I: LongInt;
@@ -114,17 +123,20 @@ begin
   Halt(ToInt32(A[0]));
 end;
 
+{ a test asks for it when it wants to see what is left }
 function Collect(const A: TArguments): TTagged;
 begin
   CollectGarbage;
   Result := UndefinedValue;
 end;
 
+{ the message with the line where it happened, and then the stack }
 procedure ReportError(Error: TTagged);
 var
   Script, Text: TTagged;
   Position, Stop, Line, Column, I: LongInt;
 
+  { both can run code of the script, so an error in them must be caught }
   procedure MakeText;
   begin
     Text := ToString(Error);
@@ -139,6 +151,7 @@ var
 
 begin
   Text := 0;
+  { even that threw }
   if not TryRun(MakeText) then
     Text := AsciiString('an error that cannot be written');
   if ErrorLocation(Error, Script, Position, Stop) then
@@ -148,6 +161,7 @@ begin
     Write(':', Line + 1, ': ');
     WriteText(Text);
     WriteLn;
+    { the line of the script, and below it a mark under each character that is meant }
     WriteText(SourceLine(Script, Line));
     WriteLn;
     Write('^':Column + 1);
@@ -160,6 +174,7 @@ begin
     WriteText(Text);
     WriteLn;
   end;
+  { the stack, if the error has one }
   if TryRun(MakeStack) and IsString(Text) then
   begin
     WriteText(Text);
@@ -168,6 +183,7 @@ begin
   WriteLn;
 end;
 
+{ False if it cannot be read, or threw }
 function RunFile(const Name: string): Boolean;
 var
   Source, NameText: TTagged;
@@ -198,30 +214,35 @@ var
   IgnoresRejections: Boolean;
   StartTime: Int64;
 
+{ the time is not looked at: what comes first is called first }
 function SetTimeout(const A: TArguments): TTagged;
 begin
   ArrayPush(Timers, A[0]);
   Result := 0;
 end;
 
+{ called when a promise is rejected, and again when somebody takes care of it }
 procedure TrackRejection(Promise, Value: TTagged);
 var
   I: LongWord;
 begin
   if IgnoresRejections then
     Exit;
+  { the hole stands for the second case }
   if Value = TheHoleValue then
   begin
     { now somebody waits for it }
     I := 0;
     while I < ArrayLength(Rejected) do
     begin
+      { its place stays empty, so that the others keep theirs }
       if GetElement(Rejected, I) = Promise then
         PutProperty(Rejected, KeyOfIndex(I), UndefinedValue);
       Inc(I, 2);
     end;
     Exit;
   end;
+  { what is no object has no stack, so there is an error in its place }
   if not IsReceiver(Value) then
   begin
     Value := ConstructError(ErrorFunction(TErrorKind.kError), UndefinedValue, AsciiString('Unhandled Promise.'),
@@ -239,6 +260,7 @@ var
   F: TTagged;
   HasCleaned: Boolean;
 
+  { what was cleared by the garbage collector, and who waits for memory to change }
   procedure CleanUp;
   begin
     HasCleaned := CleanUpRegistries or RunWaiters;
@@ -251,6 +273,7 @@ var
 
   procedure Try_(P: TNestedProcedure);
   begin
+    { one that throws does not stop the others }
     if not TryRun(P) then
     begin
       ReportError(CaughtException);
@@ -263,9 +286,11 @@ begin
   Next := 0;
   Result := True;
   RunMicrotasks;
+  { until nothing has happened in a whole round }
   repeat
     HasCleaned := False;
     Try_(CleanUp);
+    { no timer is left }
     if Next = ArrayLength(Timers) then
       Continue;
     F := GetElement(Timers, Next);
@@ -295,12 +320,14 @@ begin
     Exit;
   end;
   Result := RunTimers;
+  { the module itself threw }
   if PromiseState(Promise) = TPromiseState.kRejected then
   begin
     MarkAsHandled(Promise);
     ReportError(PromiseResult(Promise));
     Exit(False);
   end;
+  { it waits for something that never comes }
   Stalled := StalledModule(Module);
   if Stalled <> 0 then
   begin
@@ -332,6 +359,7 @@ begin
   while Result and (Start < StringLength(Text)) do
   begin
     Stop := Start;
+    { up to the end of the line }
     while (Stop < StringLength(Text)) and (CharCodeAt(Text, Stop) <> 10) do
       Inc(Stop);
     Result := TryRun(Parse);
@@ -350,6 +378,7 @@ begin
   I := 0;
   while I < ArrayLength(Rejected) do
   begin
+    { those that somebody took care of later are empty }
     if GetElement(Rejected, I) <> UndefinedValue then
     begin
       ReportError(GetElement(Rejected, I + 1));
@@ -359,6 +388,7 @@ begin
   end;
 end;
 
+{ milliseconds since the start, with parts }
 function PerformanceNow(const A: TArguments): TTagged;
 begin
   Result := NewNumber((PlatformMicros - StartTime) / 1000);
@@ -366,6 +396,7 @@ end;
 
 { --- d8 and performance --- }
 
+{ is there such a file? }
 function FileExists_(const A: TArguments): TTagged;
 var
   Name: TTagged;
@@ -377,6 +408,7 @@ begin
     Result := FalseValue;
 end;
 
+{ a point in time with a name, as a page can set it }
 function PerformanceMark(const A: TArguments): TTagged;
 begin
   if not IsString(A[0]) then
@@ -405,6 +437,7 @@ end;
 
 function RealmArgument(const A: TArguments): LongInt;
 begin
+  { a number that a script gave: is there such a realm? }
   if not IsNumber(A[0]) then
     ThrowText('Invalid argument');
   Result := ToInt32(A[0]);
@@ -416,6 +449,7 @@ procedure CreateRealm(Index: LongInt; GlobalProxy: TTagged);
 var
   Old, New: TTagged;
 begin
+  { the new one is current while its functions are made }
   Old := CurrentNativeContext;
   New := CreateNativeContext(GlobalProxy);
   InstallShell;
@@ -423,6 +457,7 @@ begin
   PutProperty(Realms, KeyOfIndex(Index), New);
 end;
 
+{ the number of the new one is its place in the array }
 function RealmCreate(const A: TArguments): TTagged;
 begin
   Result := Smi(ArrayLength(Realms));
@@ -434,6 +469,7 @@ begin
   Result := Smi(CurrentRealm);
 end;
 
+{ the realm that an object belongs to: its map says so }
 function RealmOwner(const A: TArguments): TTagged;
 var
   I: LongInt;
@@ -459,6 +495,7 @@ begin
     ThrowText('Invalid realm index');
 end;
 
+{ the same global object from outside, but a new page behind it }
 function RealmNavigate(const A: TArguments): TTagged;
 var
   Index: LongInt;
@@ -470,6 +507,7 @@ begin
   Result := Smi(Index);
 end;
 
+{ the global object is cut off from its page }
 function RealmDetachGlobal(const A: TArguments): TTagged;
 begin
   DetachGlobal(GetElement(Realms, OtherRealm(A)));
@@ -482,6 +520,7 @@ var
 begin
   Index := OtherRealm(A);
   DetachGlobal(GetElement(Realms, Index));
+  { the number is not used again }
   PutProperty(Realms, KeyOfIndex(Index), UndefinedValue);
   Result := UndefinedValue;
 end;
@@ -498,6 +537,7 @@ var
   end;
 
 begin
+  { the script runs there, and what it throws is thrown here }
   Index := RealmArgument(A);
   Source := A[1];
   if not IsString(Source) then
@@ -508,6 +548,7 @@ begin
   CurrentRealm := Index;
   CurrentNativeContext := GetElement(Realms, Index);
   Works := TryRun(Run);
+  { back again, whether it worked or not }
   CurrentRealm := OldRealm;
   CurrentNativeContext := OldContext;
   if not Works then
@@ -515,6 +556,7 @@ begin
   Result := Value;
 end;
 
+{ a value that all realms can reach }
 function GetShared(const A: TArguments): TTagged;
 begin
   Result := SharedValue;
@@ -541,6 +583,7 @@ procedure InstallShell;
 var
   Performance, Realm, D8, Folder: TTagged;
 begin
+  { what the shell has beside the language }
   InstallTemplate;
   InstallFunction(Global, 'print', Print, 0, kNoAttributes);
   InstallFunction(Global, 'printErr', Print, 0, kNoAttributes);
@@ -551,6 +594,7 @@ begin
   InstallFunction(Global, 'quit', Quit, 0, kNoAttributes);
   InstallFunction(Global, 'gc', Collect, 0, kNoAttributes);
 
+  { other realms, for the tests that need more than one }
   Realm := NewPlainObject;
   InstallValue(Global, 'Realm', Realm, kNoAttributes);
   InstallFunction(Realm, 'current', RealmCurrent, 0, kNoAttributes);
@@ -565,11 +609,13 @@ begin
   InstallFunction(Realm, 'eval', RealmEval, 0, kNoAttributes);
   InstallAccessor(Realm, 'shared', GetShared, SetShared);
 
+  { the clock }
   Performance := NewPlainObject;
   InstallValue(Global, 'performance', Performance, kNoAttributes);
   InstallFunction(Performance, 'now', PerformanceNow, 0, kNoAttributes);
   InstallFunction(Performance, 'mark', PerformanceMark, 0, kNoAttributes);
 
+  { files }
   D8 := NewPlainObject;
   InstallValue(Global, 'd8', D8, kNoAttributes);
   Folder := NewPlainObject;
@@ -583,10 +629,12 @@ var
   I, Next: LongInt;
   Works, ExpectsToThrow: Boolean;
 begin
+  { everything starts here }
   StartTime := PlatformMicros;
   InitializeV8;
   CreateNativeContext;
   ConsoleDelegate := TellConsole;
+  { the garbage collector must know what these hold }
   RegisterRoots(@Realms, 1);
   ExpectsToThrow := False;
   RegisterRoots(@SharedValue, 1);
@@ -596,17 +644,21 @@ begin
   RegisterRoots(@Rejected, 1);
   Timers := NewArray([]);
   Rejected := NewArray([]);
+  { the shell is asked by V8 for these }
   RejectionTracker := TrackRejection;
   UncaughtHandler := ReportError;
   ReadText := FileText;
   InitializeModuleLoader;
+  { for the first realm }
   InstallShell;
   Works := True;
   Next := 1;
+  { options and files in the order in which they were given }
   while Next <= ParamCount do
   begin
     I := Next;
     Inc(Next);
+    { these two have the file behind them }
     if ((ParamStr(I) = '--module') or (ParamStr(I) = '--json')) and (Next <= ParamCount) then
     begin
       Inc(Next);
@@ -618,6 +670,7 @@ begin
         Break;
       Continue;
     end;
+    { an option, not a file }
     if Copy(ParamStr(I), 1, 2) = '--' then
     begin
       if (ParamStr(I) = '--allow-natives-syntax') and not AllowNativesSyntax then
@@ -630,27 +683,33 @@ begin
       else if ParamStr(I) = '--ignore-unhandled-promises' then
         IgnoresRejections := True
       else if ParamStr(I) = '--noasync-stack-traces' then
+        { stacks then end where the waiting began }
         NextAsyncSite := nil
       else if ParamStr(I) = '--use-strict' then
         AllIsStrict := True
       else if ParamStr(I) = '--expose-gc-as=v8GC' then
         InstallFunction(Global, 'v8GC', Collect, 0, kNoAttributes)
       else if ParamStr(I) = '--no-can-block' then
+        { a script that waits for memory would stop everything }
         AllowAtomicsWait := False
       else if ParamStr(I) = '--js-import-text' then
         AllowsText := True;
+      { any other option means nothing here }
       Continue;
     end;
+    { the name says what kind of file it is }
     if Copy(ParamStr(I), Length(ParamStr(I)) - 3, 4) = '.mjs' then
       Works := RunModuleFile(ParamStr(I))
     else
       Works := RunFile(ParamStr(I));
+    { after the first that fails, no other file is run }
     if not RunTimers or not Works then
       Break;
   end;
   I := ReportRejections;
   if I > 0 then
     WriteLn(I, ' pending unhandled Promise rejection(s) detected.');
+  { a test that must throw has failed if it did not }
   if (Works and (I = 0)) = ExpectsToThrow then
     Halt(1);
 end.

@@ -19,16 +19,19 @@ uses
   blaise.testing, blaise.platform, base.rand_util, skia.rect, skia.matrix, skia.geometry, skia.rrect, skia.path,
   skia.scan_hair, skia.aaclip, skia.raster_clip;
 
+{ the box of whole pixels around it }
 function RoundOut(const Path: TSkPath): TSkIRect;
 begin
   Result := Path.Bounds.RoundOut;
 end;
 
+{ is this point in the rectangle? }
 function Within(const R: TSkIRect; X, Y: LongInt): Boolean;
 begin
   Result := (X >= R.Left) and (X < R.Right) and (Y >= R.Top) and (Y < R.Bottom);
 end;
 
+{ the mask should be no larger than what is drawn }
 procedure ClipBoundsMatchExpectations;
 var
   Clip: TSkAAClip;
@@ -40,6 +43,7 @@ begin
   EXPECT_EQ(40, Clip.Bounds.Height);
   { a drop, which is lower than its points }
   B.MoveTo(0, 20);
+  { bends towards points that it does not reach }
   B.CubicTo(40, 40, 40, 0, 0, 20);
   Path := B.Detach;
   EXPECT_DOUBLE_EQ(40, Path.Bounds.Height);
@@ -47,6 +51,7 @@ begin
   EXPECT_EQ(12, Clip.Bounds.Height);
 end;
 
+{ empty, then a rectangle, and then empty again }
 procedure BasicFunctionality;
 var
   Clip: TSkAAClip;
@@ -65,6 +70,7 @@ begin
   EXPECT_TRUE(Clip.Bounds.IsEmpty);
 end;
 
+{ small ones, also below 0, and some of them empty }
 function RandomRect: TSkIRect;
 const
   kSize = 10;
@@ -76,6 +82,8 @@ begin
   Result := TSkIRect.MakeLTRB(X, Y, X + RandIntInclusive(0, kSize - 1), Y + RandIntInclusive(0, kSize - 1));
 end;
 
+{ cuts one with the other, or takes one out of the other, and looks at each
+  point }
 procedure RandomRects;
 var
   A, B: TSkIRect;
@@ -94,10 +102,13 @@ begin
       Other.SetRect(B);
       Any := False;
       Same := True;
+      { it says whether something is left }
       EXPECT_TRUE(Clip.Op(Other, Op) = not Clip.IsEmpty);
       for Y := -10 to 20 do
         for X := -10 to 20 do
         begin
+          { the point must be in the first one, and in or outside of the
+            second }
           Expected := Within(A, X, Y) and (Within(B, X, Y) = (Op = kSkClipIntersect));
           Any := Any or Expected;
           { the box has to be as small as it can }
@@ -112,6 +123,7 @@ begin
   end;
 end;
 
+{ two rectangles with nothing between them }
 procedure PathHasHole;
 var
   Clip: TSkAAClip;
@@ -123,6 +135,7 @@ begin
   B.AddRect(TSkRect.MakeXYWH(0, 0, 4, 2));
   B.AddRect(TSkRect.MakeXYWH(0, 4, 4, 2));
   Path := B.Detach;
+  { with smooth edges and without }
   for Smooth := False to True do
   begin
     EXPECT_TRUE(Clip.SetPath(Path, RoundOut(Path), Smooth));
@@ -133,6 +146,7 @@ begin
   end;
 end;
 
+{ a part of a round rectangle that has straight sides only }
 procedure RoundedRectBecomesRect;
 var
   Clip: TSkAAClip;
@@ -148,6 +162,7 @@ begin
   EXPECT_TRUE(Clip.IsRect);
 end;
 
+{ almost whole pixels count as whole ones }
 procedure NearlyIntegralRects;
 
   procedure Check(DX: Single; Changed: Boolean);
@@ -157,6 +172,7 @@ procedure NearlyIntegralRects;
     Side: LongInt;
   begin
     R := TSkIRect.MakeLTRB(0, 0, 10, 10);
+    { once too far to the right, and once too far to the left }
     for Side := 0 to 1 do
     begin
       Clip := TSkRasterClip.Make(R);
@@ -171,6 +187,7 @@ begin
   Check(1 / 1000, False);
   Check(1 / 100, False);
   Check(1 / 10, False);
+  { but this is too much }
   Check(1 / 4, True);
   Check(1 / 3, True);
 end;

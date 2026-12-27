@@ -19,6 +19,7 @@ uses
   blink.layout_object, blink.constraint_space, blink.layout_result, blink.length_utils, blink.block_node,
   layout_test_page;
 
+{ looks for the piece of layout that belongs to an element, from the page down }
 function FragmentOf(const Id: UnicodeString): TPhysicalFragment;
 
   function Find(Fragment: TPhysicalFragment): TPhysicalFragment;
@@ -40,6 +41,7 @@ begin
   Result := Find(LayoutPage(LayoutView).Box);
 end;
 
+{ one below the other, with the margins between them }
 procedure LayoutBlockChildren;
 begin
   LoadPage('<div id="container" style="width: 30px"> <div style="height: 20px"> </div> ' +
@@ -47,6 +49,7 @@ begin
   EXPECT_EQ('30x55(0,0 30x20, 0,25 30x30)', Dump(LayoutIn(100, -1)));
 end;
 
+{ a vertical box within a horizontal page }
 procedure LayoutBlockChildrenWithWritingMode;
 begin
   LoadPage('<style> #div2 { width: 50px; height: 50px; margin-left: 100px; writing-mode: horizontal-tb; } ' +
@@ -55,6 +58,7 @@ begin
   EXPECT_EQ('500x50(0,0 150x50(100,0 50x50))', Dump(LayoutIn(500, 500)));
 end;
 
+{ the margin of the first child goes through its parent, and floats go beside it }
 procedure CollapsingMarginsCase1WithFloats;
 begin
   LoadPage('<style> #container { height: 200px; width: 200px; margin-top: 10px; padding: 0 7px; ' +
@@ -67,6 +71,7 @@ begin
     Dump(LayoutPage(LayoutView).Box.Children[0].Fragment));
 end;
 
+{ boxes that must not lie under a float, with margins that take what is left }
 procedure NewFormattingContextAutoMargins;
 begin
   LoadPage('<style> #container { width: 200px; direction: rtl; display: flow-root; } ' +
@@ -78,6 +83,7 @@ begin
   EXPECT_EQ('200x60(0,0 100x60, 100,0 50x20, 125,20 50x20, 150,40 50x20)', Dump(FragmentOf('container')));
 end;
 
+{ the content begins inside of the border and the padding }
 procedure BorderAndPadding;
 begin
   LoadPage('<style> #div1 { width: 100px; height: 100px; border-style: solid; border-width: 1px 2px 3px 4px; ' +
@@ -86,6 +92,7 @@ begin
   EXPECT_EQ('1000x116(0,0 120x116(12,6 100x0))', Dump(LayoutIn(1000, -1)));
 end;
 
+{ 40 per cent of the parent's width without its padding }
 procedure PercentageResolutionSize;
 begin
   LoadPage('<div id="container" style="width: 30px; padding-left: 10px"> <div id="div1" style="width: 40%"></div> ' +
@@ -93,6 +100,7 @@ begin
   EXPECT_EQ('40x0(10,0 12x0)', Dump(LayoutIn(100, -1)));
 end;
 
+{ what is left is shared by both sides }
 procedure AutoMargin;
 begin
   LoadPage('<style> #first { width: 10px; margin-left: auto; margin-right: auto; } </style> ' +
@@ -100,6 +108,7 @@ begin
   EXPECT_EQ('40x0(20,0 10x0)', Dump(LayoutIn(100, -1)));
 end;
 
+{ the narrowest and the widest that the content can be: the widest child counts }
 procedure ComputeMinMaxContent;
 begin
   LoadPage('<div id="container"> <div id="first-child" style="width: 20px"></div> ' +
@@ -107,6 +116,7 @@ begin
   EXPECT_EQ('30 30', MinMax);
 end;
 
+{ floats can be one below the other, or all in one line }
 procedure ComputeMinMaxContentFloats;
 begin
   LoadPage('<style> #f1 { float: left; width: 20px; } #f2 { float: left; width: 30px; } ' +
@@ -115,6 +125,7 @@ begin
   EXPECT_EQ('40 90', MinMax);
 end;
 
+{ one that has to be below others does not make the line longer }
 procedure ComputeMinMaxContentFloatsClearance;
 begin
   LoadPage('<style> #f1 { float: left; width: 20px; } #f2 { float: left; width: 30px; } ' +
@@ -123,6 +134,7 @@ begin
   EXPECT_EQ('40 50', MinMax);
 end;
 
+{ a box that floats cannot lie over is as wide as both together }
 procedure ComputeMinMaxContentNewFormattingContext;
 begin
   LoadPage('<style> #f1 { float: left; width: 20px; } #f2 { float: left; width: 30px; } ' +
@@ -131,6 +143,7 @@ begin
   EXPECT_EQ('100 100', MinMax);
 end;
 
+{ a margin less than 0 lets it lie nearer to the floats }
 procedure ComputeMinMaxContentNewFormattingContextNegativeMargins;
 begin
   LoadPage('<style> #f1 { float: left; width: 20px; } #f2 { float: left; width: 30px; } ' +
@@ -139,6 +152,7 @@ begin
   EXPECT_EQ('30 70', MinMax);
 end;
 
+{ less than nothing is nothing }
 procedure ComputeMinMaxContentSingleNewFormattingContextNegativeMargins;
 begin
   LoadPage('<style> #fc { display: flex; width: 20px; margin-left: -40px; } </style> <div id="container"> ' +
@@ -146,6 +160,7 @@ begin
   EXPECT_EQ('0 0', MinMax);
 end;
 
+{ a box that is only as wide as what is in it }
 procedure ShrinkToFit;
 begin
   LoadPage('<div id="container"> <div id="first-child" style="width: 20px"></div> ' +
@@ -153,6 +168,7 @@ begin
   EXPECT_EQ('30x0(0,0 20x0, 0,0 30x0)', Dump(LayoutIn(100, -1, False)));
 end;
 
+{ empty boxes let the margins go through them }
 procedure PositionEmptyBlocksInNewBfc;
 begin
   LoadPage('<style> #container { overflow: hidden; } #empty-block1 { margin: 8px; } #left-float { float: left; ' +
@@ -162,6 +178,7 @@ begin
   EXPECT_EQ('784x50(15,15 10x20, 8,8 768x0, 0,50 784x0)', Dump(FragmentOf('container')));
 end;
 
+{ there is no room beside the float, so it goes below }
 procedure NewFcAvoidsFloats;
 begin
   LoadPage('<style> #container { width: 200px; } #float { ' +
@@ -171,6 +188,7 @@ begin
   EXPECT_EQ('200x150(0,0 100x30, 0,30 150x120)', Dump(LayoutIn(1000, -1)));
 end;
 
+{ a box without height, above the upper edge of its parent }
 procedure ZeroBlockSizeAboveEdge;
 begin
   LoadPage('<style> #container { width: 200px; display: flow-root; } ' +
@@ -180,6 +198,7 @@ begin
   EXPECT_EQ('200x10(0,-70 50x50, 0,-10 70x0)', Dump(LayoutIn(1000, -1, True, True)));
 end;
 
+{ several margins, some less than 0, that all become one }
 procedure NewFcFirstChildIsZeroBlockSize;
 begin
   LoadPage('<style> #container { width: 200px; display: flow-root; } ' +
@@ -192,6 +211,7 @@ end;
 
 { --- after out_of_flow_layout_part_test.cc }
 
+{ a fixed box inside of an absolute one is placed by the page }
 procedure FixedInsideAbs;
 var
   Page: TPhysicalFragment;
@@ -201,6 +221,7 @@ begin
     '#fixed1 { position:fixed; width:50px; } #fixed2 { position:fixed; top:9px; left:7px; } </style> ' +
     '<div id="rel"> <div id="abs"> <div id="pad"></div> <div id="fixed1"></div> <div id="fixed2"></div> </div> </div>');
   Page := LayoutPage(LayoutView).Box;
+  { both go up to where they can be placed }
   EXPECT_EQ(2, Length(FragmentOf('rel').OofDescendants));
   EXPECT_EQ('800x600(0,0 800x0(0,0 800x0(0,0 800x0(0,49 100x50(0,0 100x50)))), 0,99 50x0, 7,9 0x0)', Dump(Page));
 end;

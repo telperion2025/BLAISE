@@ -30,11 +30,13 @@ end;
 
 procedure LayoutLocaleTest_Get;
 begin
+  { without a name there is no language }
   EXPECT_TRUE(Locale('') = nil);
   EXPECT_EQ('en-us', LowerCase(string(Locale('en-us').LocaleString.Text)));
   EXPECT_EQ('ja-jp', LowerCase(string(Locale('ja-jp').LocaleString.Text)));
 end;
 
+{ each language is there only once, however it is written }
 procedure LayoutLocaleTest_GetCaseInsensitive;
 begin
   EXPECT_TRUE(Locale('en-us') = Locale('en-US'));
@@ -45,9 +47,12 @@ procedure CheckLocale(const Name: string; Script: UScriptCode; const ForFonts: s
   IsChinese: Boolean = False);
 var L: TLayoutLocale;
 begin
+  { which script the language is written in, and which one its Chinese
+    characters are for }
   L := Locale(UnicodeString(Name));
   EXPECT_TRUE(L.GetScript = Script, Name);
   EXPECT_TRUE(L.HasScriptForHan = (ForHan <> kNone), Name);
+  { this one is taken then }
   if ForHan = kNone then ForHan := kSimplified;
   EXPECT_TRUE(L.GetScriptForHan = ForHan, Name);
   EXPECT_TRUE(L.IsMacrolanguageChinese = IsChinese, Name);
@@ -56,6 +61,7 @@ end;
 
 procedure LocaleTestDataFixture_Script;
 const
+  { the many ways to say Chinese, for the two ways to write it }
   kChineseSimplified: array[0..11] of string = ('zh', 'zh-CN', 'zh-SG', 'wuu', 'zh-wuu', 'zh-Hans', 'zh-hans',
     'yue-Hans', 'zh-yue-Hans', 'wuu-TW', 'zh-wuu-TW', 'zh-cn');
   kChineseTraditional: array[0..12] of string = ('zh-HK', 'zh-MO', 'zh-TW', 'nan', 'yue', 'zh-nan', 'zh-yue', 'zh-Hant',
@@ -75,8 +81,10 @@ begin
   { the script goes before the country }
   for Name in ['en-Hans', 'en-Hans-TW', 'en-TW-Hans'] do CheckLocale(Name, kSimplified, 'zh-Hans', kSimplified);
   for Name in ['en-Hant', 'en-Hant-CN', 'en-CN-Hant'] do CheckLocale(Name, kTraditional, 'zh-Hant', kTraditional);
+  { a country alone does not change the script of the language }
   CheckLocale('en-CN', USCRIPT_LATIN, 'en', kNone);
   CheckLocale('en-SG', USCRIPT_LATIN, 'en', kNone);
+  { but it says how Chinese characters are to look }
   for Name in ['en-HK', 'en-MO', 'en-TW'] do CheckLocale(Name, USCRIPT_LATIN, 'en', kTraditional);
   CheckLocale('en-JP', USCRIPT_LATIN, 'en', kJapanese);
   CheckLocale('en-US-JP', USCRIPT_LATIN, 'en', kJapanese);
@@ -89,6 +97,7 @@ procedure LayoutLocaleTest_AcceptLanguagesChanged;
   procedure Check(const Languages: string; Script: UScriptCode = USCRIPT_COMMON; const ForFonts: string = '');
   var L: TLayoutLocale;
   begin
+    { the languages that the user reads, best first }
     TLayoutLocale.SetLanguages('en', UnicodeString(Languages));
     L := TLayoutLocale.LocaleForHan(nil);
     EXPECT_TRUE((L <> nil) = (Script <> USCRIPT_COMMON), Languages);
@@ -98,6 +107,7 @@ procedure LayoutLocaleTest_AcceptLanguagesChanged;
   end;
 
 begin
+  { one that has such characters }
   Check('ja-JP', kJapanese, 'ja');
   Check('ko-KR', USCRIPT_HANGUL, 'ko');
   Check('zh-CN', kSimplified, 'zh-Hans');
@@ -106,12 +116,14 @@ begin
   Check('ja', kJapanese, 'ja');
   Check('ko', USCRIPT_HANGUL, 'ko');
   Check('zh', kSimplified, 'zh-Hans');
+  { one that only names such a country }
   Check('en-JP', kJapanese, 'ja');
   Check('en-US,ja-JP', kJapanese, 'ja');
   Check('en-US,en-JP', kJapanese, 'ja');
   { the first one }
   Check('ja-JP,zh-CN', kJapanese, 'ja');
   Check('zh-TW,ja-JP', kTraditional, 'zh-Hant');
+  { none of them has any }
   Check(',en-US');
   Check('en-US');
   Check('');

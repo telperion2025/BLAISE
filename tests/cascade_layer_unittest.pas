@@ -26,6 +26,7 @@ begin
   Result := TCascadeLayer.Create(TAtomicString.Create(''));
 end;
 
+{ layers in layers; one without a name is written as anonymous }
 procedure CascadeLayerTest_Basic;
 var Root, One: TCascadeLayer;
 begin
@@ -66,6 +67,7 @@ begin
     'one.(anonymous).two', Root.ToString);
 end;
 
+{ a layer that is added later stands where its parent is }
 procedure CascadeLayerTest_LayerOrderNotInsertionOrder;
 var Root: TCascadeLayer;
 begin

@@ -19,6 +19,7 @@ implementation
 uses Math, base.bit_cast, base.strings.string_view, base.strings.string_number_conversions, base.strings.utf_string_conversions,
   blaise.testing;
 
+{ the text, the number that should come out, and whether the text was right }
 type
   TIntCase = record
     Input: RawByteString;
@@ -45,6 +46,7 @@ type
     Output: Double;
     Success: Boolean;
   end;
+  { the number is compared bit by bit }
   TStrtodCase = record
     Input: RawByteString;
     Output: QWord;
@@ -72,9 +74,12 @@ type
     Expected: RawByteString;
   end;
 
+{ what fails gives still a number: what was read so far, or the end of the
+  range }
 const
   SizeTMaxString = {$ifdef CPU64}'18446744073709551615'{$else}'4294967295'{$endif};
 
+  { as text, with a sign and without }
   IntTests: array[0..3] of TToStringCase = (
     (Num: 0; Signed: '0'; Unsigned: '0'),
     (Num: -1; Signed: '-1'; Unsigned: '4294967295'),
@@ -102,6 +107,7 @@ const
     (Input: 99999999999; Output: '99999999999'),
     (Input: High(SizeUInt); Output: SizeTMaxString));
 
+  { spaces, letters and points are wrong, and so is what is too large }
   StringToIntCases: array[0..23] of TIntCase = (
     (Input: '0'; Output: 0; Success: true),
     (Input: '42'; Output: 42; Success: true),
@@ -128,6 +134,7 @@ const
     (Input: '2147483648'; Output: High(LongInt); Success: false),
     (Input: '99999999999'; Output: High(LongInt); Success: false));
 
+  { below 0 there is nothing }
   StringToUintCases: array[0..24] of TUintCase = (
     (Input: '0'; Output: 0; Success: true),
     (Input: '42'; Output: 42; Success: true),
@@ -155,6 +162,7 @@ const
     (Input: '4294967296'; Output: High(LongWord); Success: false),
     (Input: '99999999999'; Output: High(LongWord); Success: false));
 
+  { the same with 64 bits }
   StringToInt64Cases: array[0..30] of TInt64Case = (
     (Input: '0'; Output: 0; Success: true),
     (Input: '42'; Output: 42; Success: true),
@@ -188,6 +196,7 @@ const
     (Input: '9223372036854775808'; Output: High(Int64); Success: false),
     (Input: '99999999999999999999'; Output: High(Int64); Success: false));
 
+  { and without a sign }
   StringToUint64Cases: array[0..32] of TUint64Case = (
     (Input: '0'; Output: 0; Success: true),
     (Input: '42'; Output: 42; Success: true),
@@ -223,6 +232,7 @@ const
     (Input: '18446744073709551615'; Output: High(QWord); Success: true),
     (Input: '18446744073709551616'; Output: High(QWord); Success: false));
 
+  { the kind for sizes, which has 32 or 64 bits }
   StringToSizeTCases: array[0..29] of TUint64Case = (
     (Input: '0'; Output: 0; Success: true),
     (Input: '42'; Output: 42; Success: true),
@@ -255,6 +265,7 @@ const
     (Input: '999999999999999999999999'; Output: High(SizeUInt); Success: false),
     (Input: SizeTMaxString; Output: High(SizeUInt); Success: true));
 
+  { to the base 16, with 0x in front or without }
   HexStringToIntCases: array[0..28] of TInt64Case = (
     (Input: '0'; Output: 0; Success: true),
     (Input: '42'; Output: 66; Success: true),
@@ -286,6 +297,7 @@ const
     (Input: ''; Output: 0; Success: false),
     (Input: '0x'; Output: 0; Success: false));
 
+  { the same without a sign }
   HexStringToUIntCases: array[0..36] of TUintCase = (
     (Input: '0'; Output: 0; Success: true),
     (Input: '42'; Output: $42; Success: true),
@@ -325,6 +337,7 @@ const
     (Input: ''; Output: 0; Success: false),
     (Input: '0x'; Output: 0; Success: false));
 
+  { with 64 bits }
   HexStringToInt64Cases: array[0..33] of TInt64Case = (
     (Input: '0'; Output: 0; Success: true),
     (Input: '42'; Output: 66; Success: true),
@@ -361,6 +374,7 @@ const
     (Input: ''; Output: 0; Success: false),
     (Input: '0x'; Output: 0; Success: false));
 
+  { with 64 bits and without a sign }
   HexStringToUInt64Cases: array[0..38] of TUint64Case = (
     (Input: '0'; Output: 0; Success: true),
     (Input: '42'; Output: 66; Success: true),
@@ -402,6 +416,7 @@ const
     (Input: ''; Output: 0; Success: false),
     (Input: '0x'; Output: 0; Success: false));
 
+  { each two letters are a byte }
   BytesCases: array[0..15] of TBytesCase = (
     (Input: '0'; Output: ''; OutputLen: 0; Success: false),
     (Input: '00'; Output: #0; OutputLen: 1; Success: true),
@@ -420,6 +435,7 @@ const
     (Input: '0123456789ABCDEF'; Output: #1#$23#$45#$67#$89#$AB#$CD#$EF; OutputLen: 8; Success: true),
     (Input: '0123456789ABCDEF012345'; Output: #1#$23#$45#$67#$89#$AB#$CD#$EF#1#$23#$45; OutputLen: 11; Success: true));
 
+  { with a point, with an exponent, and with something wrong in them }
   StringToDoubleCases: array[0..56] of TDoubleCase = (
     (Input: '0'; Output: 0.0; Success: true),
     (Input: '+0'; Output: 0.0; Success: true),
@@ -479,6 +495,7 @@ const
     (Input: ''; Output: 0.0; Success: false),
     (Input: '-0.0010000000000000000000000000000000000000001e-256'; Output: -1.0000000000000001e-259; Success: true));
 
+  { a double as text, as short as it can be }
   DoubleToStringCases: array[0..7] of TDoubleToString = (
     (Input: 0.0; Expected: '0'),
     (Input: 0.5; Expected: '0.5'),
@@ -489,6 +506,7 @@ const
     (Input: 1.33545e+9; Expected: '1335450000'),
     (Input: 1.33503e+9; Expected: '1335030000'));
 
+  { with a fixed number of digits behind the point }
   FixedCases: array[0..5] of TFixedCase = (
     (Input: 0.0; Digits: 0; Expected: '0'),
     (Input: 0.0; Digits: 3; Expected: '0.000'),
@@ -497,6 +515,8 @@ const
     (Input: 1.33518; Digits: 3; Expected: '1.335'),
     (Input: 1.33578; Digits: 3; Expected: '1.336'));
 
+  { numbers that other libraries have read wrongly, and the bits that are
+    right }
   StrtodCases: array[0..22] of TStrtodCase = (
     (Input: '9214843084008499'; Output: $43405e6cec57761a),
     (Input: '0.500000000000000166533453693773481063544750213623046875'; Output: $3fe0000000000002),
@@ -522,6 +542,7 @@ const
     (Input: '7.35e+66'; Output: $4dd172b70eababa9),
     (Input: '8.32116e+55'; Output: $4b8b2628393e02cd));
 
+{ with and without a sign, in both kinds of strings }
 procedure TestNumberToString;
 var i: LongInt;
 begin
@@ -557,6 +578,7 @@ begin
     EXPECT_EQ(SizeTToStringCases[i].Output, NumberToString(SizeUInt(SizeTToStringCases[i].Input)));
 end;
 
+{ from a text to a number, whether it is right or not }
 procedure TestStringToInt;
 var i: LongInt; Output: LongInt;
 begin
@@ -661,6 +683,7 @@ begin
     EXPECT_EQ(Ord(HexStringToIntCases[i].Success), Ord(HexStringToInt(SV(HexStringToIntCases[i].Input), Output)), HexStringToIntCases[i].Input);
     EXPECT_EQ(Int64(HexStringToIntCases[i].Output), Int64(Output), HexStringToIntCases[i].Input);
   end;
+  { nor does it end here }
   EXPECT_FALSE(HexStringToInt(SV('0xc0ffee'#0'9'), Output));
   EXPECT_EQ($C0FFEE, Output);
 end;
@@ -701,6 +724,7 @@ begin
   EXPECT_EQ($C0FFEE, Output);
 end;
 
+{ into a string, and into memory of a given size }
 procedure TestHexStringToBytesStringSpan;
 var i, k, Half: LongInt; Output: RawByteString; Span: array[0..15] of Byte;
 begin
@@ -708,6 +732,7 @@ begin
     with BytesCases[i] do
     begin
       EXPECT_EQ(Ord(Success), Ord(HexStringToString(SV(Input), Output)), Input);
+      { also when it is wrong, what was read until then is there }
       EXPECT_EQ(SV(BytesCases[i].Output).Substr(0, OutputLen), Output, Input);
       Half := Length(Input) div 2;
       FillChar(Span, SizeOf(Span), 0);
@@ -733,6 +758,7 @@ begin
   EXPECT_DOUBLE_EQ(3.14, Output);
 end;
 
+{ the shortest text that gives the same number again }
 procedure TestDoubleToString;
 var i: LongInt;
 begin
@@ -757,6 +783,7 @@ begin
     end;
 end;
 
+{ the capitals first, then the small letters }
 procedure TestAppendHexEncodedByte;
 const Bytes: array[0..5] of Byte = (0, 1, $F, $8A, $E0, $FF);
 var Hex: RawByteString; i: LongInt;
@@ -778,6 +805,7 @@ begin
   EXPECT_EQ(SV('01ff02fe038081'), HexEncodeLower(SV(#1#$FF#2#$FE#3#$80#$81)));
 end;
 
+{ to the last bit }
 procedure TestStrtodFailures;
 var i: LongInt; Output: Double;
 begin
@@ -788,6 +816,8 @@ begin
   end;
 end;
 
+{ to a text and back must give the same number, and the text may not be longer
+  than needed }
 procedure TestRoundTrip;
 
   procedure Try_(Bits: QWord);
@@ -798,6 +828,7 @@ procedure TestRoundTrip;
     EXPECT_EQ(Int64(Bits), Int64(DoubleToBits(Back)), Text);
     { a digit less does not give the same number }
     Exponent := Pos('e', Text);
+    { without an exponent the last digit may stand before the point }
     if Exponent < 4 then Exit;
     D := Exponent - 1;
     Delete(Text, D, 1);
@@ -807,18 +838,23 @@ procedure TestRoundTrip;
 
 var i: LongInt; X: QWord;
 begin
+  { the smallest number that there is, and the ends of the ranges }
   EXPECT_EQ(SV('5e-324'), NumberToString(BitsToDouble(1)));
   EXPECT_EQ(SV('2.225073858507201e-308'), NumberToString(BitsToDouble($000FFFFFFFFFFFFF)));
   EXPECT_EQ(SV('2.2250738585072014e-308'), NumberToString(BitsToDouble($0010000000000000)));
   EXPECT_EQ(SV('1.7976931348623157e+308'), NumberToString(BitsToDouble($7FEFFFFFFFFFFFFF)));
+  { above this not all whole numbers can be written as a double }
   EXPECT_EQ(SV('9007199254740992'), NumberToStringWithFixedPrecision(9007199254740992.0, 0));
   EXPECT_EQ(SV('0.1'), NumberToString(0.1));
   EXPECT_EQ(SV('0.000001'), NumberToString(1e-6));
+  { below this it is written with an exponent }
   EXPECT_EQ(SV('1e-7'), NumberToString(1e-7));
   EXPECT_EQ(SV('999999999999'), NumberToString(999999999999.0));
   EXPECT_EQ(SV('-1e+12'), NumberToString(-1e12));
+  { 0.1 is not exact, and with so many digits it can be seen }
   EXPECT_EQ(SV('0.1000000000000000055511151231257827021181583404541015625'),
     NumberToStringWithFixedPrecision(0.1, 55));
+  { the middle goes up }
   EXPECT_EQ(SV('1'), NumberToStringWithFixedPrecision(0.5, 0));
   EXPECT_EQ(SV('0'), NumberToStringWithFixedPrecision(0.4999999999999999, 0));
   EXPECT_EQ(SV('0.000'), NumberToStringWithFixedPrecision(1e-300, 3));
@@ -836,6 +872,7 @@ begin
     X := X xor (X shl 13);
     X := X xor (X shr 7);
     X := X xor (X shl 17);
+    { without endless numbers and those that are none }
     if (X shr 52) and $7FF <> $7FF then Try_(X);
   end;
 end;
@@ -848,7 +885,9 @@ begin
   EXPECT_EQ('0.000001', NumberToEcmaString(1e-6));
   EXPECT_EQ('1.5e-7', NumberToEcmaString(1.5e-7));
   EXPECT_EQ('0.1', NumberToEcmaString(0.1));
+  { the sign of 0 is not shown }
   EXPECT_EQ('0', NumberToEcmaString(-0.0));
+  { with six digits, as C has it }
   EXPECT_EQ('1.00000e+6', NumberToPrecisionString(1e6, 6));
   EXPECT_EQ('1.00000e+6', NumberToPrecisionString(999999.5, 6));
   EXPECT_EQ('123456', NumberToPrecisionString(123456, 6));
