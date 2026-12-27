@@ -442,7 +442,6 @@ var
   Clockwise: Boolean;
   Skia: TSkRadii;
 
-  { False if there is nothing to draw }
   { A number, or an object with x and y. False if there is nothing to draw, or after an error. }
   function TakeRadius(const V: TIdlValue; out Radius: TSkPoint): Boolean;
   begin

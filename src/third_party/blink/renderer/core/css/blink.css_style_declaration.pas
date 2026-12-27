@@ -18,6 +18,7 @@ uses
   blink.css_property_value_set, blink.css_parser_context;
 
 type
+  { What all three kinds have in common. A script sees it as an object with a property for each property of CSS. }
   TCSSStyleDeclaration = class(TScriptWrappable)
   public
     function IdlInterface: LongInt; override;
@@ -26,18 +27,23 @@ type
     { what is in Properties is another now }
     procedure Changed; virtual;
     procedure ReplaceAll(const Text: UnicodeString); virtual;
+    { How values are to be read: with or without the lenience for old pages, and where addresses begin. }
     function Context: TCSSParserContext; virtual; abstract;
+    { The rule in a style sheet that these belong to, or nil. }
     function ParentRule: TScriptWrappable; virtual;
     { they are computed }
     function IsReadOnly: Boolean; virtual;
 
+    { All as one text. }
     function CssText: UnicodeString; virtual;
     function Count: LongInt; virtual;
     function NameOf(Index: LongInt): UnicodeString; virtual;
+    { The value of one, empty if it is not there. }
     function TextOf(ID: TCSSPropertyID): UnicodeString; overload; virtual;
     function TextOf(const CustomName: TAtomicString): UnicodeString; overload; virtual;
     { an empty Value takes it away }
     procedure SetText(ID: TCSSPropertyID; const CustomName, Value: UnicodeString; IsImportant: Boolean);
+    { Takes one away. Result: what it was, but nothing for a shorthand. }
     function Remove(const Name: UnicodeString): UnicodeString;
   end;
 
@@ -57,6 +63,7 @@ type
     function Context: TCSSParserContext; override;
   end;
 
+{ Always the same object for the same element, as a script may compare them. }
 function InlineStyleOf(Element: TElement): TInlineStyle;
 
 procedure RegisterStyleDeclarations;
@@ -75,6 +82,7 @@ begin
   Result := iCSSStyleDeclaration;
 end;
 
+{ Nothing to be told here. Those below pass it on to the element or the style sheet. }
 procedure TCSSStyleDeclaration.Changed;
 begin
 end;
@@ -99,6 +107,7 @@ begin
   Result := Properties.Count;
 end;
 
+{ The name of the property at a place, as item() and [0] give it. }
 function TCSSStyleDeclaration.NameOf(Index: LongInt): UnicodeString;
 var
   Item: TCSSPropertyValue;
@@ -119,6 +128,7 @@ begin
   Result := PropertyValueText(Properties, CustomName);
 end;
 
+{ A script sets cssText. The object stays the same, as rules hold on to it: only what is in it is replaced. }
 procedure TCSSStyleDeclaration.ReplaceAll(const Text: UnicodeString);
 var
   Old, New: TCSSPropertyValueSet;
@@ -132,6 +142,7 @@ begin
   Changed;
 end;
 
+{ Sets one property from a text. A text that is no value for it changes nothing, as CSS wants it. }
 procedure TCSSStyleDeclaration.SetText(ID: TCSSPropertyID; const CustomName, Value: UnicodeString; IsImportant:
   Boolean);
 var
@@ -143,8 +154,10 @@ var
   HasChanged: Boolean;
   Ignored: Boolean;
 begin
+  { An empty text takes the property away. }
   if Value = '' then
   begin
+    { A variable takes nearly any text, and besides that the words that work everywhere, such as inherit. }
     if ID = TCSSPropertyID.kVariable then HasChanged := Properties.Remove(TAtomicString.Create(CustomName))
     else HasChanged := Properties.Remove(ResolveCSSPropertyID(ID));
     if HasChanged then Changed;
@@ -162,6 +175,7 @@ begin
   end
   else if not ParsePropertyValue(ID, False, Stream, Context, Parsed) then Exit;
   HasChanged := False;
+  { A shorthand has become several properties. Changed is called once, and only if something is different now. }
   for I := 0 to Parsed.Count - 1 do
   begin
     Item := Parsed[I];
@@ -171,7 +185,7 @@ begin
   if HasChanged then Changed;
 end;
 
-{ what it was; empty for a shorthand }
+{ removeProperty. A shorthand takes all its parts with it, and says nothing of what they were. }
 function TCSSStyleDeclaration.Remove(const Name: UnicodeString): UnicodeString;
 var
   ID: TCSSPropertyID;
@@ -208,6 +222,7 @@ begin
   Visitor.Trace(FProperties);
 end;
 
+{ Old pages may write lengths without a unit. }
 function TInlineStyle.Context: TCSSParserContext;
 var
   Mode: TCSSParserMode;
@@ -218,6 +233,7 @@ begin
   Result.Charset := UTF8Encode(Element.GetDocument.CharacterSet);
 end;
 
+{ What the attribute says. It is read again only if its text is not the one from which these were made. }
 function TInlineStyle.Properties: TCSSPropertyValueSet;
 var
   Text: UnicodeString;
@@ -231,18 +247,21 @@ begin
   Result := FProperties;
 end;
 
+{ Writes them back into the attribute. The text is remembered first, so that they are not read again. }
 procedure TInlineStyle.Changed;
 begin
   FText := StyleText(FProperties);
   Element.SetAttribute(TQualifiedName(kStyleAttr), TAtomicString.Create(FText));
 end;
 
+{ Nobody else holds the old ones, so new ones simply take their place. }
 procedure TInlineStyle.ReplaceAll(const Text: UnicodeString);
 begin
   FProperties := ParseInlineStyle(Text, Context);
   Changed;
 end;
 
+{ It is made when a script asks for the first time. }
 function InlineStyleOf(Element: TElement): TInlineStyle;
 begin
   Result := TInlineStyle(Element.Parts['style']);
@@ -253,7 +272,7 @@ end;
 
 { --- for scripts --- }
 
-{ of a name in JavaScript, such as borderTop, webkitTransform or border-top }
+{ The property for a name in JavaScript, such as borderTop, webkitTransform or border-top. }
 function PropertyOfName(const Name: UnicodeString): TCSSPropertyID;
 var
   Ch: WideChar;
@@ -266,10 +285,12 @@ begin
   Text := '';
   HasDash := False;
   HasUpper := False;
+  { Only names with this prefix begin with a dash in CSS. No others may begin with a capital. }
   if ((Name[1] = 'w') or (Name[1] = 'W')) and (Copy(Name, 2, 5) = 'ebkit') and (Length(Name) > 6) and
     (Name[7] in ['A'..'Z']) then
     Text := '-'
   else if Name[1] in ['A'..'Z'] then Exit;
+  { Each capital is a dash and a small letter. }
   for I := 1 to Length(Name) do
   begin
     Ch := Name[I];
@@ -285,13 +306,16 @@ begin
       Text := Text + Ch;
     end;
   end;
+  { Either one way of writing or the other. }
   if HasDash and HasUpper then Exit;
   Result := UnresolvedCSSPropertyID(TStringView.Create(Text));
   if (Result = TCSSPropertyID.kVariable) or (Result = TCSSPropertyID.kInvalid) then Exit(TCSSPropertyID.kInvalid);
+  { Those that only exist in rules such as @font-face are not properties of an element. }
   if TCSSPropertyFlag.kDescriptorOnly in PropertyData(ResolveCSSPropertyID(Result)).Flags then
     Result := TCSSPropertyID.kInvalid;
 end;
 
+{ The other way round: from border-top to borderTop. }
 function ScriptName(ID: TCSSPropertyID): UnicodeString;
 var
   Ch: WideChar;
@@ -311,7 +335,7 @@ begin
   end;
 end;
 
-{ True if it is read only, and says so }
+{ True if this object is what getComputedStyle gave, which nobody can change. It throws then. }
 function IsComputed(C: TCall; const Name: UnicodeString): Boolean;
 begin
   Result := TCSSStyleDeclaration(C.This).IsReadOnly;
@@ -354,6 +378,7 @@ begin
     TCSSStyleDeclaration(C.This).SetText(TCSSPropertyID.kFloat, '', C.Text(0), False);
 end;
 
+{ getPropertyValue: a name that is not known has an empty value. }
 procedure GetPropertyValue(C: TCall);
 var
   ID: TCSSPropertyID;
@@ -365,6 +390,7 @@ begin
   else C.ReturnText(TCSSStyleDeclaration(C.This).TextOf(ID));
 end;
 
+{ getPropertyPriority: "important", or nothing. A shorthand is important if all its parts are. }
 procedure GetPropertyPriority(C: TCall);
 var
   ID: TCSSPropertyID;
@@ -385,11 +411,13 @@ begin
   if IsImportant then C.ReturnText('important') else C.ReturnText('');
 end;
 
+{ item(): an empty text if there are not as many. }
 procedure GetItem(C: TCall);
 begin
   C.ReturnText(TCSSStyleDeclaration(C.This).NameOf(C.Int(0)));
 end;
 
+{ style[3]: undefined if there are not as many. }
 procedure GetItemOrNothing(C: TCall);
 begin
   if C.Int(0) < TCSSStyleDeclaration(C.This).Count then GetItem(C) else C.IsMissing := True;
@@ -400,11 +428,13 @@ begin
   Result := TCSSStyleDeclaration(Obj).Count;
 end;
 
+{ removeProperty. }
 procedure RemoveProperty(C: TCall);
 begin
   if not IsComputed(C, C.Text(0)) then C.ReturnText(TCSSStyleDeclaration(C.This).Remove(C.Text(0)));
 end;
 
+{ setProperty(name, value, priority). }
 procedure SetProperty(C: TCall);
 var
   ID: TCSSPropertyID;
@@ -414,10 +444,12 @@ begin
   ID := UnresolvedCSSPropertyID(TStringView.Create(C.Text(0)));
   if ID = TCSSPropertyID.kInvalid then Exit;
   Priority := C.Text(2);
+  { Any other word than this makes that nothing happens at all. }
   if (Priority <> '') and (ToAsciiLowerString(Priority) <> 'important') then Exit;
   TCSSStyleDeclaration(C.This).SetText(ID, C.Text(0), C.Text(1), Priority <> '');
 end;
 
+{ style.borderTop. Names that are no property go on to what the object has besides. }
 procedure GetNamed(C: TCall);
 var
   ID: TCSSPropertyID;
@@ -427,6 +459,7 @@ begin
   else C.ReturnText(TCSSStyleDeclaration(C.This).TextOf(ResolveCSSPropertyID(ID)));
 end;
 
+{ style.borderTop = '1px solid'. It is never important this way. }
 procedure SetNamed(C: TCall);
 var
   ID: TCSSPropertyID;
@@ -438,8 +471,11 @@ begin
 end;
 
 var
+  { All names that a script finds when it goes through such an object. They are the same for all, so they are made once.
+    }
   gNames: TNameArray;
 
+{ All properties that this browser knows, in the order of their names. }
 function StyleNames(Obj: TScriptWrappable): TNameArray;
 var
   ID: TCSSPropertyID;
@@ -454,6 +490,7 @@ begin
         Continue;
       if GetCSSPropertyName(ID) = '' then Continue;
       Name := ScriptName(ID);
+      { Its place among those that are there already. }
       I := Length(gNames);
       while (I > 0) and (gNames[I - 1] > Name) do Dec(I);
       Insert(Name, gNames, I);
@@ -461,11 +498,13 @@ begin
   Result := gNames;
 end;
 
+{ element.style. }
 procedure GetStyle(C: TCall);
 begin
   C.Return(InlineStyleOf(TElement(C.This)));
 end;
 
+{ What style[0] and style.color do cannot be said in the tables, so there are functions for it. }
 procedure RegisterStyleDeclarations;
 var
   S: PSpecialHandlers;

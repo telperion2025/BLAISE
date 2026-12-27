@@ -12,18 +12,21 @@ uses
   blink.heap, blink.script_wrappable, blink.v8_binding, blink.local_frame;
 
 type
-  { what all pages of an origin share }
+  { There is one for each origin, and for sessionStorage one for each origin in each page that the person has opened. }
   TStorageArea = class(TGarbageCollected)
   public
     Origin: UnicodeString;
     { whose session it is of, or nil }
     Page: TFrame;
+    { In the order in which they were put in. }
     Keys, Values: TNameArray;
     procedure Trace(Visitor: TVisitor); override;
     { -1 if it is not there }
     function Find(const Key: UnicodeString): LongInt;
   end;
 
+  { What a script sees as localStorage or sessionStorage. Each window has its own two objects, but they look at the same
+    area. }
   TStorage = class(TScriptWrappable)
   private
     procedure Tell(const Key, Before, After: UnicodeString; HasBefore, HasAfter, IsAll: Boolean);
@@ -52,12 +55,14 @@ const
   kRoom = 5 * 1024 * 1024;
 
 type
+  { All areas that there are. }
   TAreas = class(TGarbageCollected)
   public
     List: array of TStorageArea;
     procedure Trace(Visitor: TVisitor); override;
   end;
 
+  { Tells one window that another one has changed something. }
   TStorageTask = class(TTask)
   public
     Target: TStorage;
@@ -84,6 +89,7 @@ begin
   Visitor.Trace(Page);
 end;
 
+{ There are few of them in most pages, so they are simply searched. }
 function TStorageArea.Find(const Key: UnicodeString): LongInt;
 begin
   for Result := 0 to High(Keys) do
@@ -99,13 +105,14 @@ begin
   Visitor.Trace(Event);
 end;
 
+{ The page may be gone by now. }
 procedure TStorageTask.Run;
 begin
   if Target.Window.IsShown then
     Target.Window.DispatchEvent(Event);
 end;
 
-{ Page is nil for what does not end with a session }
+{ The area for an origin. It is made if it is not there, and those of closed pages are thrown away on the way. }
 function AreaOf(const Origin: UnicodeString; Page: TFrame): TStorageArea;
 var
   A: TStorageArea;
@@ -139,6 +146,7 @@ begin
   end;
 end;
 
+{ From here on the two sessions go their own ways. }
 procedure CopySession(Source, Target: TFrame);
 var
   A, B: TStorageArea;
@@ -166,7 +174,7 @@ begin
   Result := iStorage;
 end;
 
-{ what localStorage or sessionStorage is in that window, which has an origin }
+{ The object of a window. A script always gets the same one. }
 function StorageOf(Window: TDOMWindow; IsLocal: Boolean): TStorage;
 const
   kNames: array[Boolean] of UnicodeString = ('sessionStorage', 'localStorage');
@@ -177,6 +185,7 @@ begin
   if Result <> nil then
     Exit;
   Page := nil;
+  { A session belongs to the outermost page, with all frames in it. }
   if not IsLocal then
     Page := Window.Frame.Top;
   Result := TStorage.Create;
@@ -185,11 +194,12 @@ begin
   Window.Parts[kNames[IsLocal]] := Result;
 end;
 
-{ all other windows that see the same }
+{ Sends the event storage to every other window that has the same area. The window that has changed it gets none. }
 procedure TStorage.Tell(const Key, Before, After: UnicodeString; HasBefore, HasAfter, IsAll: Boolean);
 var
   Url: UnicodeString;
 
+  { Looks at a frame and all within it. }
   procedure Go(F: TFrame);
   var
     Other: TStorage;
@@ -198,12 +208,14 @@ var
     Child: TFrame;
   begin
     Other := nil;
+    { A page without an origin has no storage. }
     if not F.Window.IsNobodys then
       Other := StorageOf(F.Window, Area.Page = nil);
     if (Other <> nil) and (Other <> Self) and (Other.Area = Area) then
     begin
       E := TEvent.CreateOf(iStorageEvent, 'storage', False, False);
       E.IsTrusted := True;
+      { If all is cleared, the event has no key. }
       if not IsAll then
         E.Fields.PutText('key', Key);
       if HasBefore then
@@ -225,16 +237,19 @@ var
   F: TFrame;
 begin
   Url := Window.Document.Url;
+  { All pages that are open. }
   for F in Pages.Obj.Frames do
     Go(F);
 end;
 
+{ Puts in a text or replaces one. }
 function TStorage.Put(const Key, Value: UnicodeString): Boolean;
 var
   I, Total: LongInt;
   Before: UnicodeString;
 begin
   Total := Length(Key) + Length(Value);
+  { All others, to see whether there is room. }
   for I := 0 to High(Area.Keys) do
     if Area.Keys[I] <> Key then
       Inc(Total, Length(Area.Keys[I]) + Length(Area.Values[I]));
@@ -246,6 +261,7 @@ begin
   if I >= 0 then
   begin
     Before := Area.Values[I];
+    { Nothing has changed, so nobody is told. }
     if Before = Value then
       Exit;
     Area.Values[I] := Value;
@@ -258,6 +274,7 @@ begin
   Tell(Key, Before, Value, I >= 0, True, False);
 end;
 
+{ Nothing happens if there is no such key. }
 procedure TStorage.Remove(const Key: UnicodeString);
 var
   I: LongInt;
@@ -272,6 +289,7 @@ begin
   Tell(Key, Before, '', True, False, False);
 end;
 
+{ Empties the area. Others are only told if there was something in it. }
 procedure TStorage.Clear;
 begin
   if Area.Keys = nil then
@@ -283,11 +301,13 @@ end;
 
 { --- for scripts --- }
 
+{ The object that a script calls. }
 function This(C: TCall): TStorage; inline;
 begin
   Result := TStorage(C.This);
 end;
 
+{ window.localStorage and window.sessionStorage. }
 procedure GetStorage(C: TCall);
 var
   W: TDOMWindow;
@@ -298,6 +318,7 @@ begin
   if W.Frame = nil then
     Exit;
   Name := UnicodeString(C.Member.Name);
+  { A page without an origin may not leave anything behind. The message says why it has none. }
   if W.IsNobodys then
   begin
     Why := 'Access is denied for this document.';
@@ -313,6 +334,7 @@ end;
 
 procedure GetLength(C: TCall); begin C.ReturnInt(Length(This(C).Area.Keys)); end;
 
+{ key(): the name at a place, or null. }
 procedure GetKey(C: TCall);
 var
   I: Int64;
@@ -324,6 +346,7 @@ begin
     C.ReturnNull;
 end;
 
+{ getItem(): null if there is none. }
 procedure GetItem(C: TCall);
 var
   I: LongInt;
@@ -335,6 +358,7 @@ begin
     C.ReturnNull;
 end;
 
+{ setItem(), and also storage.name = 'text'. }
 procedure SetItem(C: TCall);
 begin
   if not This(C).Put(C.Text(0), C.Text(1)) then
@@ -344,6 +368,7 @@ end;
 procedure RemoveItem(C: TCall); begin This(C).Remove(C.Text(0)); end;
 procedure ClearAll(C: TCall); begin This(C).Clear; end;
 
+{ storage.name: what is not there goes on to the functions of the object. }
 procedure GetNamed(C: TCall);
 var
   I: LongInt;
@@ -355,12 +380,14 @@ begin
     C.IsMissing := True;
 end;
 
+{ delete storage.name. }
 procedure DeleteNamed(C: TCall);
 begin
   C.IsMissing := This(C).Area.Find(C.Text(0)) < 0;
   This(C).Remove(C.Text(0));
 end;
 
+{ The names that a script finds when it goes through the object. }
 function NamesOf(Obj: TScriptWrappable): TNameArray;
 begin
   Result := Copy(TStorage(Obj).Area.Keys);
@@ -369,6 +396,8 @@ end;
 { --- what the person does --- }
 
 type
+  { navigator.userActivation: whether the person has done something in the page, such as a click. Some things are only
+    allowed then. }
   TUserActivation = class(TScriptWrappable)
   public
     Window: TDOMWindow;
@@ -387,6 +416,7 @@ begin
   Result := iUserActivation;
 end;
 
+{ Always the same object for a window. }
 procedure GetActivation(C: TCall);
 var
   W: TDOMWindow;
@@ -403,9 +433,12 @@ begin
   C.Return(A);
 end;
 
+{ Has the person ever done anything here? }
 procedure GetHasBeen(C: TCall); begin C.ReturnFlag(TUserActivation(C.This).Window.WasActive); end;
+{ Has the person just done something? }
 procedure GetIsActive(C: TCall); begin C.ReturnFlag(IsActive(TUserActivation(C.This).Window)); end;
 
+{ What storage.name does cannot be said in the tables, so there are functions for it. }
 procedure RegisterStorage;
 var
   H: PSpecialHandlers;

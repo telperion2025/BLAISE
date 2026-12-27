@@ -12,6 +12,8 @@ uses
   blink.fetch_body, blink.fetcher;
 
 type
+  { A Response, from the network or made by a script. What is common with a Request, the headers and the body, is in
+    TFetchBody. }
   TFetchResponse = class(TFetchBody)
   public
     { a word of ResponseType }
@@ -36,6 +38,7 @@ uses
   blink.fetch_headers, blink.fetch_request, blink.heap, blink.idl, blink.local_frame, blink.reflection,
   blink.v8_binding, base.strings.string_view, url.gurl;
 
+{ One that a script makes. Its cookies cannot be set. }
 constructor TFetchResponse.Create;
 begin
   inherited Create;
@@ -50,12 +53,13 @@ begin
   Result := iResponse;
 end;
 
+{ These numbers mean that nothing follows. }
 function HasNoBody(Status: LongInt): Boolean;
 begin
   Result := (Status = 101) or (Status = 103) or (Status = 204) or (Status = 205) or (Status = 304);
 end;
 
-{ False after an error }
+{ Status, text and headers as a script gives them. }
 function TakeInit(C: TCall; R: TFetchResponse; const Init: TIdlValue): Boolean;
 var
   Status: LongInt;
@@ -70,6 +74,7 @@ begin
   end;
   Text := Narrowed(Init.FieldText('statusText'));
   for Ch in Text do
+    { It must be possible to write this into one line. }
     if (Ch in [#0..#8, #10..#31, #127]) then
     begin
       C.ThrowType('Invalid statusText');
@@ -80,7 +85,7 @@ begin
   Result := (Init.Field('headers') = nil) or R.Headers.Fill(C, Init.Field('headers')^);
 end;
 
-{ False after an error }
+{ Gives it a body. The type goes into the headers unless the script has said another one. }
 function PutBody(C: TCall; R: TFetchResponse; const Data, MimeType: RawByteString): Boolean;
 begin
   if HasNoBody(R.Status) then
@@ -95,6 +100,7 @@ begin
   Result := True;
 end;
 
+{ new Response(body, settings). }
 procedure NewResponse(C: TCall);
 var
   R: TFetchResponse;
@@ -111,6 +117,7 @@ begin
   C.Return(R);
 end;
 
+{ Response.error(): what fetch would never give, but a service worker can. }
 procedure ErrorResponse(C: TCall);
 var
   R: TFetchResponse;
@@ -122,12 +129,14 @@ begin
   C.Return(R);
 end;
 
+{ Response.json(value). }
 procedure JsonResponse(C: TCall);
 var
   R: TFetchResponse;
   Text: TTagged;
 begin
   Text := StringifyJSON(C.Value(0), UndefinedValue, UndefinedValue);
+  { A function, for example. }
   if Text = UndefinedValue then
   begin
     C.ThrowType('The data is not JSON serializable');
@@ -138,6 +147,7 @@ begin
     C.Return(R);
 end;
 
+{ Response.redirect(address, status). }
 procedure RedirectResponse(C: TCall);
 var
   R: TFetchResponse;
@@ -150,6 +160,7 @@ begin
     Exit;
   end;
   case C.Int(1) of
+    { Only these numbers send somebody elsewhere. }
     301, 302, 303, 307, 308: ;
   else
     C.ThrowRange('Invalid status code');
@@ -176,6 +187,7 @@ procedure GetStatusText(C: TCall); begin C.ReturnText(Widened(This(C).StatusText
 procedure GetHeaders(C: TCall); begin C.Return(This(C).Headers); end;
 procedure GetBody(C: TCall); begin C.ReturnNull; end;
 
+{ clone(): both can be read then. The headers are copied, too, so that they can be changed independently. }
 procedure CloneResponse(C: TCall);
 var
   R, Old: TFetchResponse;
@@ -202,6 +214,8 @@ end;
 { --- fetch --- }
 
 type
+  { Settles the promise of one call of fetch, after the time that the answer has taken. Whichever comes first counts:
+    the answer, the script that gives up, or the page that is left. }
   TFetchTask = class(TTask)
   public
     Window: TDOMWindow;
@@ -226,6 +240,7 @@ end;
 
 procedure TFetchTask.Run;
 
+  { A type error is all that a script gets to know if it did not work. The reasons could tell about other sites. }
   procedure Settle;
   begin
     if Response = nil then
@@ -241,6 +256,7 @@ begin
   RunInRealm(Window.Realm, Settle);
 end;
 
+{ The page is left or stopped. }
 procedure TFetchTask.Abort;
 
   procedure Settle;
@@ -255,6 +271,7 @@ begin
   RunInRealm(Window.Realm, Settle);
 end;
 
+{ The script has given up with its signal, and said why. }
 procedure TFetchTask.Aborted(S: TAbortSignal);
 
   procedure Settle;
@@ -279,6 +296,7 @@ var
   IsAll, IsShown: Boolean;
   S: RawByteString;
 
+  { Is Key one of the names in the list? }
   function IsNamed(const Key: RawByteString): Boolean;
   var
     Rest: RawByteString;
@@ -297,11 +315,13 @@ var
 
 begin
   Result := nil;
+  { The other site says which it allows. A star does not count if cookies were sent. }
   FindHeader(Answer.Headers, 'Access-Control-Expose-Headers', Names);
   IsAll := IsNamed('*') and not Answer.HasCredentials;
   for H in Answer.Headers do
   begin
     Name := LowerCase(H.Name);
+    { A script never sees cookies this way, not even its own. }
     if (Name = 'set-cookie') or (Name = 'set-cookie2') then
       Continue;
     IsShown := (Answer.Kind = TAnswerKind.kBasic) or IsAll or IsNamed(Name);
@@ -313,6 +333,7 @@ begin
   end;
 end;
 
+{ fetch(address or request, settings). }
 procedure FetchCalled(C: TCall);
 var
   Request: TFetchRequestObject;
@@ -323,29 +344,35 @@ var
   Asked: TFetchRequest;
 begin
   Request := MakeRequest(C, C.Args[0]^, C.Args[1]);
+  { The settings were wrong. The bindings make a promise that is rejected of what was thrown. }
   if Request = nil then
     Exit;
   Promise := NewPromise;
   C.ReturnValue(Promise);
+  { Given up before it began. }
   if Request.Signal.IsAborted then
   begin
     RejectPromise(Promise, Request.Signal.Reason);
     Exit;
   end;
+  { The body can only be sent once. }
   Request.IsUsed := Request.HasBody;
   Task := TFetchTask.Create;
   Task.Window := WindowOfRealm(C.Realm);
   Task.Promise := TValueHolder.Create(Promise);
   Task.Signal := Request.Signal;
   Request.Signal.AddAlgorithm(Task, Task.Aborted);
+  { The page knows of it, to end it when it is left. }
   if Task.Window <> nil then
     Task.Window.NoteLoad(Task);
   Asked := RequestToSend(Request, C.Realm);
+  { The answer is here at once. Its delay says when the script may see it. }
   if Fetch(Asked, Answer) then
   begin
     R := TFetchResponse.Create;
     R.Headers.Guard := THeadersGuard.kImmutable;
     case Answer.Kind of
+      { Of these a script may see nothing, not even whether it worked. }
       TAnswerKind.kOpaque, TAnswerKind.kOpaqueRedirect:
       begin
         R.Status := 0;
@@ -361,6 +388,7 @@ begin
       if Answer.Kind = TAnswerKind.kCors then
         R.Kind := 'cors';
       R.Url := UrlText(Answer.Url);
+      { What follows # is not sent, and not told. }
       if Pos('#', R.Url) > 0 then
         SetLength(R.Url, Pos('#', R.Url) - 1);
       R.IsRedirected := Answer.IsRedirected;

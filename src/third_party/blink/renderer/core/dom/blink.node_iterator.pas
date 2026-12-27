@@ -12,13 +12,19 @@ uses
   v8.objects, blink.heap, blink.script_wrappable, blink.v8_binding, blink.dom;
 
 type
+  { What a filter said about a node. The other two are that it wants the node, and that it does not. kFilterReject is
+    that nothing in the node is wanted either, and kFilterSkip leaves that open. Only a TreeWalker makes a difference
+    between the two. }
   TFilterResult = (kFilterThrew, kFilterAccept, kFilterReject, kFilterSkip);
 
+  { What both have in common: where they begin, and which nodes they show. }
   TNodeTraversal = class(TScriptWrappable)
   private
+    { While the filter runs, as it may not use the same object again. }
     FIsActive: Boolean;
   public
     Root: TNode;
+    { A bit for each kind of node. }
     WhatToShow: LongWord;
     { a function or an object of a script, or null }
     Filter: TTagged;
@@ -26,9 +32,12 @@ type
     function Accept(C: TCall; Node: TNode): TFilterResult;
   end;
 
+  { Goes through a tree in the order of the document, forwards and backwards. }
   TNodeIterator = class(TNodeTraversal)
   private
+    { All that there are, as each has to be told when a node goes. }
     FNext, FPrevious: TNodeIterator;
+    { It is always between two nodes: next to this one, before or behind it. }
     FReference: TNode;
     FIsBefore: Boolean;
     procedure Go(C: TCall; Forward: Boolean);
@@ -39,6 +48,7 @@ type
     function IdlInterface: LongInt; override;
   end;
 
+  { Walks through a tree in any direction, from the node where it is now. }
   TTreeWalker = class(TNodeTraversal)
   public
     Current: TNode;
@@ -56,6 +66,7 @@ uses
   blink.range;
 
 var
+  { The first one of all that are alive. }
   Iterators: TNodeIterator;
 
 { --- TNodeTraversal --- }
@@ -67,6 +78,7 @@ begin
   Visitor.TraceValue(Filter);
 end;
 
+{ Asks whether a node is to be shown: first by its kind, then with the function of the script. }
 function TNodeTraversal.Accept(C: TCall; Node: TNode): TFilterResult;
 var
   F, This, V: TTagged;
@@ -78,16 +90,21 @@ var
   end;
 
 begin
+  { The filter has called the same object again. }
   if FIsActive then
   begin
     C.Throw(TDOMExceptionCode.kInvalidStateError, 'Filter function can''t be recursive');
     Exit(TFilterResult.kFilterThrew);
   end;
+  { The bit of a kind of node is its number less one. }
   if WhatToShow and (1 shl (Ord(Node.GetNodeType) - 1)) = 0 then
     Exit(TFilterResult.kFilterSkip);
+  { Without a filter all are shown. }
   if not IsReceiver(Filter) then
     Exit(TFilterResult.kFilterAccept);
   FIsActive := True;
+  { It is a function, or an object with a function acceptNode, which is looked up each time. What it answers is made a
+    number, which can throw as well. }
   if not CallbackFunction(RealmOfValue(Filter), Filter, 'acceptNode', F, This) or
     not CallScript(RealmOfValue(Filter), F, This, [WrapObject(Node)], V) or not TryRun(Convert) then
   begin
@@ -96,6 +113,7 @@ begin
     Exit(TFilterResult.kFilterThrew);
   end;
   FIsActive := False;
+  { Any other number than these two means that the node is passed over. }
   if Answer = 1 then
     Result := TFilterResult.kFilterAccept
   else if Answer = 2 then
@@ -106,6 +124,7 @@ end;
 
 { --- TNodeIterator --- }
 
+{ Begins before the root, and puts itself in front of the list of all. }
 constructor TNodeIterator.Create(ARoot: TNode; AWhat: LongWord; AFilter: TTagged);
 begin
   Root := ARoot;
@@ -119,6 +138,7 @@ begin
   Iterators := Self;
 end;
 
+{ The garbage collector takes it: it leaves the list. }
 destructor TNodeIterator.Destroy;
 begin
   if FPrevious <> nil then
@@ -141,6 +161,7 @@ begin
   Result := iNodeIterator;
 end;
 
+{ nextNode and previousNode: goes on until the filter takes a node. If there is none, everything stays as it was. }
 procedure TNodeIterator.Go(C: TCall; Forward: Boolean);
 var
   Node: TNode;
@@ -149,6 +170,7 @@ begin
   Node := FReference;
   Before := FIsBefore;
   repeat
+    { The node itself lies in this direction, so it is the next one, and the place changes to its other side. }
     if Forward = Before then
       Before := not Before
     else
@@ -159,6 +181,7 @@ begin
         Node := nil
       else
         Node := PreviousNode(Node);
+      { The end of the tree. }
       if Node = nil then
       begin
         C.ReturnNull;
@@ -172,12 +195,14 @@ begin
         Break;
     end;
   until False;
+  { Only now, as the filter may have thrown on the way. }
   FReference := Node;
   FIsBefore := Before;
   C.Return(Node);
 end;
 
-{ a node goes from the tree }
+{ A node goes from the tree. An iterator that stands at it or at something in it has to go somewhere else, or it would
+  never come back to the tree. }
 procedure Removing(Node: TNode);
 var
   I: TNodeIterator;
@@ -186,12 +211,15 @@ begin
   I := Iterators;
   while I <> nil do
   begin
+    { Only if the node is within the tree of the iterator, and not around it. }
     if Node.Contains(I.FReference) and not Node.Contains(I.Root) and I.Root.Contains(Node) then
     begin
       Next := nil;
+      { It was before the node: then it is before the next one that stays. }
       if I.FIsBefore then
       begin
         Next := NextNodeSkippingChildren(Node, I.Root);
+        { It was behind it, or nothing comes afterwards: it is behind the one before. }
         if Next = nil then
           I.FIsBefore := False;
       end;
@@ -209,8 +237,10 @@ procedure GetReference(C: TCall); begin C.Return(TNodeIterator(C.This).FReferenc
 procedure GetBefore(C: TCall); begin C.ReturnFlag(TNodeIterator(C.This).FIsBefore); end;
 procedure IteratorNext(C: TCall); begin TNodeIterator(C.This).Go(C, True); end;
 procedure IteratorPrevious(C: TCall); begin TNodeIterator(C.This).Go(C, False); end;
+{ Did something long ago. It is still there so that old pages do not fail. }
 procedure Detach(C: TCall); begin end;
 
+{ What the script gave, or null. }
 procedure GetFilter(C: TCall);
 begin
   if IsReceiver(TNodeTraversal(C.This).Filter) then
@@ -235,12 +265,14 @@ end;
 procedure GetCurrent(C: TCall); begin C.Return(TTreeWalker(C.This).Current); end;
 procedure SetCurrent(C: TCall); begin TTreeWalker(C.This).Current := TNode(C.Obj(0)); end;
 
+{ The walker goes there, and that is the answer. }
 procedure Found(C: TCall; Node: TNode);
 begin
   TTreeWalker(C.This).Current := Node;
   C.Return(Node);
 end;
 
+{ Goes up to the next node around that is shown, but not beyond the root. }
 procedure WalkParent(C: TCall);
 var
   W: TTreeWalker;
@@ -265,6 +297,7 @@ begin
   end;
 end;
 
+{ The first or the last child, so that both directions need only one procedure. }
 function Child(Node: TNode; First: Boolean): TNode;
 begin
   if First then
@@ -273,6 +306,7 @@ begin
     Result := Node.LastChild;
 end;
 
+{ The next or the previous one beside it. }
 function Sibling(Node: TNode; Next: Boolean): TNode;
 begin
   if Next then
@@ -281,6 +315,8 @@ begin
     Result := Node.PreviousSibling;
 end;
 
+{ firstChild and lastChild: the first node that is shown within the current one. A node that is passed over is replaced
+  by what is in it. }
 procedure WalkChildren(C: TCall; First: Boolean);
 var
   W: TTreeWalker;
@@ -289,6 +325,7 @@ begin
   C.ReturnNull;
   W := TTreeWalker(C.This);
   Node := Child(W.Current, First);
+  { There is nothing within this one. It goes on beside it, or beside those around it, up to the current one. }
   while Node <> nil do
   begin
     case W.Accept(C, Node) of
@@ -321,6 +358,8 @@ begin
   end;
 end;
 
+{ nextSibling and previousSibling. As nodes that are passed over are replaced by what is in them, the next one may be
+  deeper in the tree, or higher. }
 procedure WalkSiblings(C: TCall; Next: Boolean);
 var
   W: TTreeWalker;
@@ -334,6 +373,7 @@ begin
     Exit;
   repeat
     Other := Sibling(Node, Next);
+    { Along those beside it, and down into those that are passed over. }
     while Other <> nil do
     begin
       Node := Other;
@@ -352,11 +392,14 @@ begin
     Node := Node.ParentNode;
     if (Node = nil) or (Node = W.Root) then
       Exit;
+    { Nothing beside it. If the node around is one that is shown, the search ends, as what is beyond it has another
+      parent. Otherwise that node does not count and it goes on beside it. }
     if W.Accept(C, Node) in [TFilterResult.kFilterAccept, TFilterResult.kFilterThrew] then
       Exit;
   until False;
 end;
 
+{ nextNode: the next one that is shown in the order of the document, within the root. }
 procedure WalkNext(C: TCall);
 var
   W: TTreeWalker;
@@ -368,6 +411,7 @@ begin
   Node := W.Current;
   R := TFilterResult.kFilterAccept;
   repeat
+    { Down first, unless nothing in the node is wanted. }
     while (R <> TFilterResult.kFilterReject) and (Node.FirstChild <> nil) do
     begin
       Node := Node.FirstChild;
@@ -381,6 +425,7 @@ begin
       end;
     end;
     Other := nil;
+    { Then to the next one beside it, or beside one around it. }
     while Node <> nil do
     begin
       if Node = W.Root then
@@ -404,6 +449,7 @@ begin
   until False;
 end;
 
+{ previousNode: the one before in the order of the document. }
 procedure WalkPrevious(C: TCall);
 var
   W: TTreeWalker;
@@ -416,6 +462,7 @@ begin
   while Node <> W.Root do
   begin
     Other := Node.PreviousSibling;
+    { The one before this is the last one within its neighbour, as deep as it goes. }
     while Other <> nil do
     begin
       Node := Other;
@@ -434,6 +481,7 @@ begin
       end;
       Other := Node.PreviousSibling;
     end;
+    { There is none beside it, so the one around comes before it. }
     if (Node = W.Root) or (Node.ParentNode = nil) then
       Exit;
     Node := Node.ParentNode;
@@ -454,11 +502,13 @@ procedure WalkLastChild(C: TCall); begin WalkChildren(C, False); end;
 procedure WalkNextSibling(C: TCall); begin WalkSiblings(C, True); end;
 procedure WalkPreviousSibling(C: TCall); begin WalkSiblings(C, False); end;
 
+{ document.createNodeIterator. }
 procedure CreateNodeIterator(C: TCall);
 begin
   C.Return(TNodeIterator.Create(TNode(C.Obj(0)), LongWord(C.Int(1)), C.Value(2)));
 end;
 
+{ document.createTreeWalker: it begins at the root. }
 procedure CreateTreeWalker(C: TCall);
 var
   W: TTreeWalker;
@@ -471,6 +521,7 @@ begin
   C.Return(W);
 end;
 
+{ NodeFilter looks like a class, but nobody can make one. }
 function CallNodeFilter(const Args: TArguments): TTagged;
 begin
   Result := UndefinedValue;
@@ -495,6 +546,7 @@ begin
   AddProperty(Global, KeyOfName(InternalizeAscii('NodeFilter')), F, kDontEnum);
 end;
 
+{ The document tells this unit about nodes that go, without knowing it. }
 procedure RegisterTraversals;
 begin
   CompleteGlobal := AddNodeFilter;

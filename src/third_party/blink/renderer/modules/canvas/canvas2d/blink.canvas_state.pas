@@ -13,7 +13,9 @@ uses
   blink.font_description, blink.heap, blink.text_metrics, cc.paint_image, cc.paint_op_buffer;
 
 type
+  { What is drawn: an area, a line, or a picture. }
   TPaintKind = (kFillPaint, kStrokePaint, kImagePaint);
+  { Shadow and what throws it can be drawn together or one after the other. }
   TShadowMode = (kShadowAndForeground, kShadowOnly, kForegroundOnly);
 
   TCanvasDirection = (kLtrText, kRtlText, kInheritedText);
@@ -28,10 +30,12 @@ type
     IsOfFont: Boolean;
   end;
 
+  { save() puts a copy of this on a stack, and restore() goes back to the one before. }
   TCanvasState = class(TGarbageCollected)
   private
     procedure SetMatrix(const M: TAffineTransform);
   public
+    { Colour, gradient or pattern, for filling and for lines. }
     Styles: array[kFillPaint..kStrokePaint] of TCanvasStyle;
     ShadowX, ShadowY, ShadowBlur: Double;
     ShadowColor: TColor;
@@ -56,6 +60,7 @@ type
     { what comes of FilterText, if that is known }
     Filter: ISkImageFilter;
     IsFilterKnown: Boolean;
+    { Whether the matrix can be turned around. If not, everything has become a line or a point, and nothing is drawn. }
     IsInvertible: Boolean;
     FMatrix: TAffineTransform;
     constructor Create;
@@ -85,6 +90,7 @@ uses
   Math, skia.color, skia.dash, skia.image_filters, skia.paint, skia.rect, skia.scan_hair, skia.stroke,
   blink.font_selection_types, blink.length, blink.reflection, blink.string_functions;
 
+{ How every canvas begins. }
 constructor TCanvasState.Create;
 begin
   inherited Create;
@@ -119,6 +125,7 @@ begin
   Visitor.Trace(Font);
 end;
 
+{ All of it. The font is shared, as it is never changed, only replaced. }
 function TCanvasState.Copy: TCanvasState;
 begin
   Result := TCanvasState.Create;
@@ -167,11 +174,13 @@ begin
   Result := FilterText <> 'none';
 end;
 
+{ A shadow has to have a colour, and it has to come out from under what throws it. }
 function TCanvasState.DrawsShadows: Boolean;
 begin
   Result := not ShadowColor.IsFullyTransparent and ((ShadowBlur <> 0) or (ShadowX <> 0) or (ShadowY <> 0));
 end;
 
+{ Everything that Skia needs to know to draw one thing. }
 function TCanvasState.Flags(Kind: TPaintKind; Mode: TShadowMode; IsNonOpaque: Boolean): TPaintFlags;
 var
   Intervals: array of Single;
@@ -185,10 +194,12 @@ begin
     Result.Quality := Smoothing
   else
     Result.Quality := kFilterNone;
+  { A picture has its own colours. Only the alpha counts, in whole steps as in the original. }
   if Kind = kImagePaint then
     Result.Paint.Color.A := Round(Alpha * 255) / Single(255)
   else
     Styles[Kind].Apply(Result, Alpha);
+  { How the line looks: its width, its ends, its corners and its dashes. }
   if Kind = kStrokePaint then
   begin
     Result.Paint.Style := kSkStroke;
@@ -205,19 +216,26 @@ begin
       if Dash[I] <> 0 then
         HasDash := True;
     end;
+    { Only zeros would be no dash at all. }
     if HasDash then
       Result.Paint.Dash.Init(Intervals, DashOffset);
   end;
+  { From here on the shadow. }
   if (Mode = kForegroundOnly) or not DrawsShadows then
     Exit;
   Shadow := Default(TLooperLayer);
+  { The standard says that this is half of what the script gives. }
   Shadow.BlurSigma := ShadowBlur / 2;
+  { The shadow must have the shape of what comes out in the end. For that it is drawn as a filter over the result, which
+    takes longer. }
   if IsNonOpaque or (Mode = kShadowOnly) and HasFilter then
   begin
     Result.ImageFilter := SkMakeDropShadowFilter(ShadowX, ShadowY, Shadow.BlurSigma, Shadow.BlurSigma,
       ShadowColor.ToSkColor4f, Mode = kShadowOnly, nil);
     Exit;
   end;
+  { Otherwise the same thing is drawn twice: first moved, blurred and in the colour of the shadow. Its place does not
+    turn with the canvas. }
   Shadow.Offset := TSkPoint.Make(ShadowX, ShadowY);
   Shadow.Color := ShadowColor.ToSkColor4f;
   Shadow.IsPostTransform := True;
@@ -232,7 +250,7 @@ begin
   Result.Looper[High(Result.Looper)] := Shadow;
 end;
 
-{ in pixels }
+{ Some units are multiples of the size of the font. }
 function SpacingInPixels(const Spacing: TSpacing; Font: TFont): Single;
 begin
   Result := Spacing.Number * Spacing.PixelsPerUnit;
@@ -240,6 +258,7 @@ begin
     Result := Result * Font.Description.ComputedSize;
 end;
 
+{ A script has set font. Small capitals and width are properties of their own as well, so they take over what it says. }
 procedure TCanvasState.SetFont(const Description: TFontDescription; Selector: TFontSelector);
 var
   I: LongInt;
@@ -252,6 +271,7 @@ begin
   UpdateFont;
 end;
 
+{ Makes the font again with the spacing, kerning and so on that were set beside it. }
 procedure TCanvasState.UpdateFont;
 var
   D: TFontDescription;
@@ -269,6 +289,7 @@ begin
   Font := TFont.Create(D, Font.Selector);
 end;
 
+{ Reads a length for letterSpacing or wordSpacing: a sign, digits, maybe a point and an exponent, and a unit. }
 function ParseSpacing(const Text: UnicodeString; out Spacing: TSpacing): Boolean;
 type
   TUnit = record
@@ -297,6 +318,7 @@ var
   Code: Word;
   Name: UnicodeString;
 
+  { Is there a digit at this place? }
   function IsDigit(At: LongInt): Boolean;
   begin
     Result := (At <= Length(Text)) and (Text[At] >= '0') and (Text[At] <= '9');
@@ -323,6 +345,7 @@ begin
       Inc(Digits);
     end;
   end;
+  { There has to be a number. }
   if Digits = 0 then
     Exit;
   if (I < Length(Text)) and ((Text[I] = 'e') or (Text[I] = 'E')) then
@@ -340,6 +363,7 @@ begin
   S := AnsiString(System.Copy(Text, 1, I - 1));
   Val(S, Spacing.Number, Code);
   Name := ToAsciiLowerString(System.Copy(Text, I));
+  { Now the unit. The size is worked out when the font is known. }
   for Mark := 0 to High(kUnits) do
     if Name = kUnits[Mark].Name then
     begin
@@ -347,6 +371,7 @@ begin
       Spacing.IsOfFont := kUnits[Mark].IsOfFont;
       Result := Code = 0;
     end;
+  { These are right, but there is nothing here that they could be a part of, so they count as zero. }
   for Mark := 0 to High(kOthers) do
     if Name = kOthers[Mark] then
       Result := Code = 0;

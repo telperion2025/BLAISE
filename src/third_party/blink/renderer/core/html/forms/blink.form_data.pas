@@ -463,7 +463,6 @@ var
   Boundary: RawByteString;
   Frame: TFrame;
 
-  { what the button says goes before what the form says }
   { What the button says goes before what the form says. }
   function Setting(OfButton, OfForm: THTMLAttr): UnicodeString;
   begin

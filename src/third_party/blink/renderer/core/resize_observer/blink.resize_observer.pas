@@ -12,9 +12,10 @@ uses
   v8.objects, gfx.geometry, blink.heap, blink.script_wrappable, blink.v8_binding, blink.dom;
 
 type
-  { in the order of the interface file }
+  { Which size of an element is watched. In the order of the interface file. }
   TResizeBox = (kBorderBox, kContentBox, kDevicePixelContentBox);
 
+  { One size, along the lines of text and across them. }
   TResizeObserverSize = class(TScriptWrappable)
   public
     InlineSize, BlockSize: Double;
@@ -22,6 +23,7 @@ type
     function IdlInterface: LongInt; override;
   end;
 
+  { What a script gets for one element whose size has changed. }
   TResizeObserverEntry = class(TScriptWrappable)
   public
     Target: TElement;
@@ -33,6 +35,7 @@ type
     function IdlInterface: LongInt; override;
   end;
 
+  { One element that is watched. }
   TResizeObservation = record
     Element: TElement;
     Box: TResizeBox;
@@ -40,6 +43,7 @@ type
     Known: TSizeF;
   end;
 
+  { The object of the script, with its function and all elements that it watches. }
   TResizeObserver = class(TScriptWrappable)
   private
     FRealm: TRealm;
@@ -60,6 +64,7 @@ uses
   blink.layout_result, blink.local_frame, blink.page_layout, blink.writing_mode;
 
 type
+  { All observers of a window that watch something. It is a part of the window. }
   TObservers = class(TScriptWrappable)
   public
     List: array of TResizeObserver;
@@ -73,6 +78,7 @@ type
   end;
 
 var
+  { Who else wants to know that a frame is done. That one is called first. }
   PreviousAfterFrame: procedure(Window: TDOMWindow);
 
 procedure TObservers.Trace(Visitor: TVisitor);
@@ -136,6 +142,7 @@ begin
   Result := iResizeObserver;
 end;
 
+{ All sizes of an element as the page is now. Everything is zero if it is not shown. }
 function Measure(Element: TElement): TBoxSizes;
 var
   Page: TPageLayout;
@@ -159,6 +166,7 @@ begin
   if Index < 0 then
     Exit;
   Fragment := Page.Piece(Index).Fragment;
+  { What is drawn in SVG has no box, but a rectangle around it. }
   if Element.IsSVGElement and not (Box is TLayoutBox) then
   begin
     Bounds := Page.BoundsOf(Box);
@@ -167,10 +175,12 @@ begin
     Result.ContentRect := TRectF.Create(0, 0, Bounds.Width, Bounds.Height);
     Exit;
   end;
+  { Something within a line has no size of its own. }
   if not (Box is TLayoutBox) or (Fragment = nil) then
     { something in a line }
     Exit;
   Result.Sizes[TResizeBox.kBorderBox] := TSizeF.Create(Fragment.Size.Width.ToFloat, Fragment.Size.Height.ToFloat);
+  { The contents begin behind the padding, as the border is not counted. }
   Result.ContentRect := TRectF.Create(Fragment.Padding.Left.ToFloat, Fragment.Padding.Top.ToFloat,
     (Fragment.Size.Width - Fragment.Border.Left - Fragment.Border.Right - Fragment.Padding.Left -
     Fragment.Padding.Right).ToFloat, (Fragment.Size.Height - Fragment.Border.Top - Fragment.Border.Bottom -
@@ -178,6 +188,7 @@ begin
   Result.Sizes[TResizeBox.kContentBox] := TSizeF.Create(Result.ContentRect.Width, Result.ContentRect.Height);
   Result.Sizes[TResizeBox.kDevicePixelContentBox] := TSizeF.Create(Round(Result.ContentRect.Width),
     Round(Result.ContentRect.Height));
+  { If the text runs from top to bottom, width and height change their places. }
   if not Box.Style.IsHorizontalWritingMode then
     for Kind := Low(TResizeBox) to High(TResizeBox) do
     begin
@@ -187,6 +198,7 @@ begin
     end;
 end;
 
+{ How many nodes are around this one, through shadow trees. }
 function DepthOf(Node: TNode): LongInt;
 begin
   Result := 0;
@@ -219,6 +231,7 @@ begin
   Entries := nil;
   SetLength(Entries, Length(List));
   for I := 0 to High(List) do
+    { First all are measured, and the list for each observer is made. Scripts run only afterwards. }
     for J := 0 to High(List[I].FTargets) do
     begin
       Sizes := Measure(List[I].FTargets[J].Element);
@@ -227,6 +240,8 @@ begin
         and (Sizes.Sizes[Kind].Height = List[I].FTargets[J].Known.Height) then
         Continue;
       Here := DepthOf(List[I].FTargets[J].Element);
+      { What a function of a script does may change sizes again. To come to an end, each round only takes elements that
+        are deeper than those of the round before. }
       if Here <= Depth then
       begin
         IsSkipped := True;
@@ -246,6 +261,7 @@ begin
   if not Result then
     Exit;
   Depth := Least;
+  { Each observer gets one call with all of its elements. }
   for I := 0 to High(List) do
     if Entries[I] <> nil then
     begin
@@ -255,6 +271,7 @@ begin
     end;
 end;
 
+{ Comes after each frame, when the page is laid out and before it is painted. }
 procedure StepObservers(Window: TDOMWindow);
 var
   Observers: TObservers;
@@ -268,13 +285,16 @@ begin
   if (Observers = nil) or not Window.IsShown then
     Exit;
   Depth := 0;
+  { Goes on as long as deeper elements have changed. }
   while Tell(Observers, Depth, IsSkipped) and Window.IsShown do;
+  { Some are left for the next frame, and the standard wants an error for that. }
   if IsSkipped then
   begin
     E := TEvent.CreateOf(iErrorEvent, 'error', False, True);
     E.Fields.PutText('message', 'ResizeObserver loop completed with undelivered notifications.');
     Window.DispatchEvent(E);
   end;
+  { Nothing tells when a size changes, so it is looked again with the next frame. }
   if Observers.List <> nil then
     RequestFrame(Window);
 end;
@@ -291,6 +311,7 @@ begin
   C.Return(TResizeObserver.Create(C.Realm, C.Value(0)));
 end;
 
+{ The list of the window. It is made if it is not there yet. }
 function ObserversOf(O: TResizeObserver): TObservers;
 var
   Window: TDOMWindow;
@@ -307,6 +328,7 @@ begin
   end;
 end;
 
+{ Out of the list of the window, so that the observer can go. }
 procedure Forget(O: TResizeObserver);
 var
   Observers: TObservers;
@@ -319,6 +341,7 @@ begin
         Delete(Observers.List, I, 1);
 end;
 
+{ This element is watched no more. }
 procedure Remove(O: TResizeObserver; Element: TElement);
 var
   I: LongInt;
@@ -328,6 +351,7 @@ begin
       Delete(O.FTargets, I, 1);
 end;
 
+{ observe(): watching an element twice only changes the box that counts. }
 procedure Observe(C: TCall);
 var
   T: TResizeObservation;
@@ -345,11 +369,13 @@ begin
   Observers := ObserversOf(This(C));
   if Observers = nil then
     Exit;
+  { It is in the list once, as the last one. }
   Forget(This(C));
   Insert(This(C), Observers.List, Length(Observers.List));
   RequestFrame(WindowOfRealm(This(C).FRealm));
 end;
 
+{ unobserve(). }
 procedure Unobserve(C: TCall);
 begin
   Remove(This(C), TElement(C.Obj(0)));
@@ -357,6 +383,7 @@ begin
     Forget(This(C));
 end;
 
+{ disconnect(): forgets all elements. }
 procedure Disconnect(C: TCall);
 begin
   This(C).FTargets := nil;
@@ -371,6 +398,7 @@ end;
 procedure GetTarget(C: TCall); begin C.Return(Entry(C).Target); end;
 procedure GetContentRect(C: TCall); begin C.Return(Entry(C).ContentRect); end;
 
+{ The three sizes are arrays with one size in them. They are always the same arrays. }
 procedure ReturnSizes(C: TCall; Box: TResizeBox);
 begin
   if Entry(C).Arrays[Box] = 0 then
@@ -384,6 +412,7 @@ procedure GetPixelBox(C: TCall); begin ReturnSizes(C, TResizeBox.kDevicePixelCon
 procedure GetInlineSize(C: TCall); begin C.ReturnNumber(TResizeObserverSize(C.This).InlineSize); end;
 procedure GetBlockSize(C: TCall); begin C.ReturnNumber(TResizeObserverSize(C.This).BlockSize); end;
 
+{ Gets into the line of those that are called after a frame. }
 procedure RegisterResizeObservers;
 begin
   PreviousAfterFrame := AfterFrame;

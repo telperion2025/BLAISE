@@ -13,7 +13,7 @@ uses
   blink.fetcher;
 
 var
-  { the folder }
+  { The folder with the web platform tests. }
   WptRoot: RawByteString;
   { the file tests/wpt_driver.js, or nothing }
   WptDriver: RawByteString;
@@ -24,6 +24,7 @@ const
   kWptHost = 'web-platform.test';
   kWptOrigin = 'http://web-platform.test:8000';
 
+{ Answers a request as the server would. False if it is for somewhere else. }
 function AnswerForWpt(const Request: TFetchRequest; out Answer: TFetched): Boolean;
 
 implementation
@@ -33,12 +34,15 @@ uses
     url.url_util;
 
 const
+  { What each page tells at its end: a script of the tests that is there to be replaced. The function __wpt_done belongs
+    to the program that runs the tests. }
   kReport = 'setup({output: false});'#10 +
     'add_completion_callback(function (tests, status) {'#10 +
     '  if (window.__wpt_done) __wpt_done(JSON.stringify({status: status.status, message: status.message,'#10 +
     '    subtests: tests.map(function (t) { return [t.name, t.status, t.message]; })}));'#10 +
     '});'#10;
 
+{ What the server says that a file is, by the end of its name. }
 function TypeOfFile(const Name: RawByteString): RawByteString;
 const
   kTypes: array[0..43, 0..1] of RawByteString = (('.html', 'text/html'), ('.htm', 'text/html'),
@@ -63,7 +67,8 @@ begin
   Result := 'application/octet-stream';
 end;
 
-{ the lines // META: name=value at the beginning of a script }
+{ The value number Index of those that a script has under Name in its lines "// META: name=value" at the beginning.
+  False if there are not as many. }
 function Meta(const Script, Name: RawByteString; Index: LongInt; out Value: RawByteString): Boolean;
 var
   I, Next: LongInt;
@@ -77,6 +82,7 @@ begin
       Next := Length(Script) + 1;
     Line := Trim(Copy(Script, I, Next - I));
     I := Next + 1;
+    { The first line that is no comment ends them. }
     if Copy(Line, 1, 2) <> '//' then
       Break;
     Line := Trim(Copy(Line, 3, MaxInt));
@@ -95,6 +101,7 @@ begin
   Result := False;
 end;
 
+{ A test may be no more than a script. This is the page that the server makes for it, with the files that it needs. }
 function PageAround(const Script, Path, Query: RawByteString; IsAny: Boolean): RawByteString;
 var
   Value: RawByteString;
@@ -106,6 +113,7 @@ begin
       [rfReplaceAll]) + '</title>'#10;
   if Meta(Script, 'timeout', 0, Value) then
     Result := Result + '<meta name="timeout" content="long">'#10;
+  { Scripts that run in windows and in workers ask this object where they are. }
   if IsAny then
     Result := Result + '<script>'#10'self.GLOBAL = {'#10'  isWindow: function() { return true; },'#10 +
       '  isWorker: function() { return false; },'#10'  isShadowRealm: function() { return false; },'#10'};'#10 +
@@ -121,7 +129,7 @@ begin
   Result := Result + '<div id=log></div>'#10'<script src="' + Path + Query + '"></script>'#10;
 end;
 
-{ the page that starts a worker and shows what it finds. Kind is what its constructor gets besides the address }
+{ The page that starts a worker and shows what it finds. Kind is what the constructor gets besides the address. }
 function PageOfWorker(const Script, Constructor_, Path, Query, Kind: RawByteString): RawByteString;
 var
   Value: RawByteString;
@@ -137,7 +145,8 @@ begin
     'fetch_tests_from_worker(new ' + Constructor_ + '("' + Path + Query + '"' + Kind + '));'#10'</script>'#10;
 end;
 
-{ the script of such a worker, which gets that of the test }
+{ The script with which such a worker begins. It loads that of the test, with import in a module and with importScripts
+  otherwise. }
 function WorkerAround(const Script, Path, Query: RawByteString; IsModule: Boolean): RawByteString;
 var
   First, Last, Value: RawByteString;
@@ -165,7 +174,7 @@ begin
   Result := Result + First + Path + Query + Last + 'done();'#10;
 end;
 
-{ of name=value&name=value }
+{ The value of Name in name=value&name=value, with its characters as they were meant. }
 function QueryValue(const Query, Name: RawByteString): RawByteString;
 var
   Rest, Part: RawByteString;
@@ -185,11 +194,14 @@ begin
 end;
 
 (* {{...}} in files whose names say .sub. *)
+{ Files whose names say .sub. have places in them that the server fills in: names of hosts, ports, and what was asked
+  for. }
 function Substituted(const Text: RawByteString; const Request: TFetchRequest): RawByteString;
 var
   I, Start, Stop: LongInt;
   Name, First, Second, Value: RawByteString;
 
+  { Name[First][Second]: takes the three apart. }
   procedure Split;
   var
     A, B: LongInt;
@@ -205,6 +217,7 @@ var
     SetLength(Name, A - 1);
   end;
 
+  { A host below another one. The two names in other scripts are written as hosts have to be. }
   function Domain(const Sub, Host: RawByteString): RawByteString;
   begin
     if Sub = '' then
@@ -221,6 +234,7 @@ begin
   I := 1;
   while True do
   begin
+    { The next place to be filled in. }
     Start := Pos('{{', Text, I);
     if Start = 0 then
       Break;
@@ -232,8 +246,10 @@ begin
     Value := '';
     if Name = 'host' then
       Value := kWptHost
+    { Now what can stand there, one after the other. }
     else if Name = 'domains' then
       Value := Domain(First, kWptHost)
+    { The second name of the server is there for tests that need another site. }
     else if Name = 'hosts' then
     begin
       Value := kWptHost;
@@ -241,6 +257,7 @@ begin
         Value := 'not-' + Value;
       Value := Domain(Second, Value);
     end
+    { Each protocol has its own port, and http has two. }
     else if Name = 'ports' then
     begin
       if (First = 'https') then
@@ -256,9 +273,11 @@ begin
       else
         Value := '8000';
     end
+    { A value of the address, safe to be put into a page. }
     else if Name = 'GET' then
       Value := StringReplace(StringReplace(QueryValue(Request.Url.Query, First), '&', '&amp;', [rfReplaceAll]), '<',
         '&lt;', [rfReplaceAll])
+    { What the browser sent, or the text behind the comma. }
     else if Copy(Name, 1, 18) = 'header_or_default(' then
     begin
       First := Trim(Copy(Name, 19, Pos(',', Name) - 19));
@@ -266,6 +285,7 @@ begin
       if not FindHeader(Request.Headers, First, Value) then
         Value := Trim(Copy(Second, 1, Length(Second) - 1));
     end
+    { Parts of the address that was asked for. }
     else if Name = 'location' then
     begin
       if First = 'server' then
@@ -285,6 +305,7 @@ begin
       else if (First = 'query') and Request.Url.HasQuery then
         Value := '?' + Request.Url.Query;
     end
+    { It only has to look like one, as nothing is kept from one page to the next. }
     else if Copy(Name, 1, 4) = 'uuid' then
       Value := '3f1b2c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'
     else if Name = 'url_base' then
@@ -295,6 +316,7 @@ begin
   Result := Result + Copy(Text, I, MaxInt);
 end;
 
+{ Beside a file may lie another one that says which headers the server sends with it. }
 procedure AddHeaders(const Name: RawByteString; const Request: TFetchRequest; var Answer: TFetched);
 var
   Text, Line: RawByteString;
@@ -315,6 +337,7 @@ begin
     J := Pos(':', Line);
     if J = 0 then
       Continue;
+    { It replaces the type that comes from the name. }
     if SameText(Copy(Line, 1, J - 1), 'Content-Type') then
       Answer.Headers := nil;
     AddHeader(Answer.Headers, Copy(Line, 1, J - 1), Trim(Copy(Line, J + 1, MaxInt)));
@@ -325,7 +348,8 @@ end;
 var
   Helper: TProcess;
 
-{ one line to the program and one back }
+{ Some tests need a program on the server. Those are in Python, so a helper runs them: it gets one line for each request
+  and answers with one line. The fields are separated by tabs and encoded so that no line break can be in them. }
 function AskHandlers(const Request: TFetchRequest; var Answer: TFetched): Boolean;
 var
   Line, Part: RawByteString;
@@ -334,6 +358,7 @@ var
   C: AnsiChar;
   I, J: SizeInt;
 begin
+  { It is started once, for all requests. }
   if Helper = nil then
   begin
     Helper := TProcess.Create(nil);
@@ -346,6 +371,7 @@ begin
     Helper.PipeBufferSize := 1 shl 16;
     Helper.Execute;
   end;
+  { The question: method, address, headers and body. }
   Part := '';
   for H in Request.Headers do
     Part := Part + H.Name + ': ' + H.Value + #10;
@@ -354,6 +380,7 @@ begin
   Helper.Input.WriteBuffer(Line[1], Length(Line));
   Line := '';
   SetLength(Part, 1 shl 16);
+  { The answer may come in several pieces. }
   repeat
     I := Helper.Output.Read(Part[1], Length(Part));
     if I <= 0 then
@@ -361,6 +388,7 @@ begin
     Line := Line + Copy(Part, 1, I);
   until Line[Length(Line)] = #10;
   SetLength(Line, Length(Line) - 1);
+  { Status, delay, text of the status, headers and body. }
   for I := 0 to High(Parts) do
   begin
     J := Pos(#9, Line);
@@ -369,6 +397,7 @@ begin
     Parts[I] := Copy(Line, 1, J - 1);
     Delete(Line, 1, J);
   end;
+  { Nothing there is taken for granted: a status of 0 means that it failed. }
   Answer.Status := StrToIntDef(Parts[0], 0);
   Answer.Delay := StrToIntDef(Parts[1], 0);
   Base64Decode(SV(Parts[2]), Answer.StatusText);
@@ -391,7 +420,8 @@ begin
 end;
 {$endif}
 
-{ a pipe that does more than what is done here }
+{ A pipe is something that the server does with a file before it sends it, such as waiting. Filling in is done here, the
+  rest by the helper. }
 function NeedsPipes(const Query: RawByteString): Boolean;
 var
   Pipe: RawByteString;
@@ -400,6 +430,8 @@ begin
   Result := (Pipe <> '') and (Pipe <> 'sub');
 end;
 
+{ Looks for what is asked for in this order: scripts that are replaced, programs, files, and pages that are made for
+  scripts. }
 function AnswerForWpt(const Request: TFetchRequest; out Answer: TFetched): Boolean;
 const
   kModule = ', { type: "module" }';
@@ -428,20 +460,24 @@ begin
   Answer.Headers := nil;
   Answer.Body := '';
   Answer.Delay := 0;
+  { Only the hosts of the tests. Nothing here ever goes to a real network. }
   if not Request.Url.SchemeIsHTTPOrHTTPS or (Pos('web-platform.test', Request.Url.Host) = 0) then
     Exit(False);
+  { From the address to the name of a file. }
   Path := DecodeUrlEscapeSequences(SV(Request.Url.Path), TDecodeUrlMode.kUtf8OrIsomorphic);
   if Path = '/resources/WebIDLParser.js' then
     Path := '/resources/webidl2/lib/webidl2.js';
   Query := '';
   if Request.Url.HasQuery then
     Query := '?' + Request.Url.Query;
+  { The script with which the results come back. }
   if Path = '/resources/testharnessreport.js' then
   begin
     AddHeader(Answer.Headers, 'Content-Type', 'text/javascript');
     Answer.Body := kReport;
     Exit;
   end;
+  { The script that lets tests press keys and move the mouse. }
   if (Path = '/resources/testdriver-vendor.js') and PlatformFile(WptDriver, 1 shl 20, Answer.Body) then
   begin
     AddHeader(Answer.Headers, 'Content-Type', 'text/javascript');
@@ -453,6 +489,7 @@ begin
     NeedsPipes(Request.Url.Query)) then
     Exit(AskHandlers(Request, Answer));
   {$endif}
+  { An ordinary file. A path may not lead out of the folder. }
   if (Pos('/../', Path) = 0) and (ExtractFileExt(Path) <> '.py') and
     PlatformFile(Name, 100 shl 20, Answer.Body) then
   begin
@@ -462,6 +499,7 @@ begin
       Answer.Body := Substituted(Answer.Body, Request);
     Exit;
   end;
+  { No such file: maybe a page or a worker that is made for a script. The end of its name says which. }
   AddHeader(Answer.Headers, 'Content-Type', 'text/html');
   if ScriptBehind('.any.html', '.any.js') then
     Answer.Body := PageAround(Script, Name + '.any.js', Query, True)
@@ -489,6 +527,7 @@ begin
   end
   else
   begin
+    { There is nothing of the kind. }
     Answer.Status := 404;
     Answer.StatusText := 'Not Found';
     Answer.Body := '{"error": {"code": 404, "message": ""}}';

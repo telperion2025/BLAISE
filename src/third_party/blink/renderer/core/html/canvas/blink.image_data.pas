@@ -12,9 +12,12 @@ uses
   skia.pixmap, skia.rect, v8.objects, blink.heap, blink.script_wrappable, blink.v8_binding;
 
 type
+  { How each of the four numbers of a pixel is kept: as a byte, or with a point, which goes beyond 0 and 1 as well. }
   TPixelFormat = (kUnorm8, kFloat16, kFloat32);
+  { What the numbers mean. sRGB is what everything else in the browser uses. }
   TPredefinedColorSpace = (kSRGBSpace, kDisplayP3Space, kSRGBLinearSpace, kDisplayP3LinearSpace);
 
+  { Pixels as a script sees them: four numbers for each, red, green, blue and alpha, line by line from the top. }
   TImageData = class(TScriptWrappable)
   private
     { Uint8ClampedArray, Float16Array or Float32Array }
@@ -55,6 +58,7 @@ uses
 const
   { what V8 allows at most }
   kMaximumLength = Int64(High(LongInt));
+  { The arrays of JavaScript for them. }
   kKinds: array[TPixelFormat] of TElementsKind = (TElementsKind.UINT8_CLAMPED_ELEMENTS, TElementsKind.FLOAT16_ELEMENTS,
     TElementsKind.FLOAT32_ELEMENTS);
   kSpaces: array[TPredefinedColorSpace] of TColorSpace = (TColorSpace.kSRGB, TColorSpace.kDisplayP3,
@@ -81,12 +85,13 @@ begin
   Result := iImageData;
 end;
 
+{ The array may have gone to a worker, or have become shorter. Then there is nothing to draw. }
 function TImageData.IsDetached: Boolean;
 begin
   Result := IsOutOfBounds(FData) or (Int64(TypedArrayLength(FData)) < Int64(Width) * Height * 4);
 end;
 
-{ numbers from 0 to 1 of another colour space }
+{ From sRGB to another colour space, with numbers from 0 to 1. }
 procedure ToSpace(Space: TPredefinedColorSpace; var P: array of Single);
 var
   Color: TColor;
@@ -98,6 +103,7 @@ begin
   P[2] := Color.Param2;
 end;
 
+{ And back. }
 procedure FromSpace(Space: TPredefinedColorSpace; var P: array of Single);
 var
   Color: TSkColor4f;
@@ -108,6 +114,7 @@ begin
   P[2] := Color.B;
 end;
 
+{ getImageData: from the canvas into the array. }
 procedure TImageData.ReadFrom(const Pixels: TSkPixmap; const R: TSkIRect; X, Y: LongInt);
 var
   Row, Column, I, Step: LongInt;
@@ -126,6 +133,7 @@ begin
     Dst := TypedArrayData(FData) + (Int64(Y + Row) * Width + X) * 4 * Step;
     for Column := R.Left to R.Right - 1 do
     begin
+      { The usual case needs no numbers with a point. }
       if (Format = kUnorm8) and (Space = kSRGBSpace) then
       begin
         Unpremultiply(Pixels.Addr32(Column, R.Top + Row)^, Dst);
@@ -141,6 +149,7 @@ begin
           Numbers[I] := Bytes[I] / 255;
         if Space <> kSRGBSpace then
           ToSpace(Space, Numbers);
+        { Bytes go from 0 to 255. }
         if Format = kUnorm8 then
           for I := 0 to 3 do
             Numbers[I] := EnsureRange(Numbers[I], 0, 1) * 255;
@@ -154,6 +163,7 @@ begin
   end;
 end;
 
+{ putImageData: from the array to a picture that can be drawn. There the colours are multiplied with alpha. }
 function TImageData.Premultiplied: TSkBitmap;
 var
   X, Y, I, Step: LongInt;
@@ -187,6 +197,7 @@ begin
         for I := 0 to 3 do
         begin
           Numbers[I] := LoadDouble(Src, kKinds[Format]);
+          { A script can write anything into its array. }
           if IsNan(Numbers[I]) then
             Numbers[I] := 0;
           if Format = kUnorm8 then
@@ -204,6 +215,7 @@ begin
   end;
 end;
 
+{ sRGB if it is none of the others. }
 function ColorSpaceOfName(const Name: UnicodeString): TPredefinedColorSpace;
 begin
   Result := High(TPredefinedColorSpace);
@@ -211,6 +223,7 @@ begin
     Dec(Result);
 end;
 
+{ Bytes if it is none of the others. }
 function FormatOfName(const Name: UnicodeString): TPixelFormat;
 begin
   Result := High(TPixelFormat);
@@ -218,6 +231,7 @@ begin
     Dec(Result);
 end;
 
+{ What a script says about colours and numbers. }
 procedure TakeSettings(Data: TImageData; Settings: PIdlValue);
 begin
   if Settings = nil then
@@ -238,6 +252,7 @@ begin
   Result := not C.HasThrown;
 end;
 
+{ Makes one with all pixels transparent. }
 function NewImageData(C: TCall; Width, Height: Int64; Settings: PIdlValue; IsOfContext: Boolean): TImageData;
 const
   kArrays: array[TPixelFormat] of TNativeSlot = (TNativeSlot.sUint8ClampedArray,
@@ -248,6 +263,7 @@ begin
   Result := nil;
   if not CheckSide(C, Width, 'width') or not CheckSide(C, Height, 'height') then
     Exit;
+  { A number with a point cannot overflow here. }
   Count := Double(Width) * Height * 4;
   if not IsOfContext and (Count > High(LongWord)) then
   begin
@@ -263,9 +279,11 @@ begin
     C.ThrowRange('Out of memory at ImageData creation.');
     Exit(nil);
   end;
+  { All zeros, which is transparent black. }
   Result.FData := Construct(Native(kArrays[Result.Format]), [NewNumber(Count)]);
 end;
 
+{ new ImageData(width, height, settings) or new ImageData(array, width, height, settings). }
 procedure NewImageDataByScript(C: TCall);
 var
   Data: TImageData;
@@ -286,9 +304,11 @@ begin
   end;
   if not CheckSide(C, C.Int(1), 'width') or C.Has(2) and not CheckSide(C, C.Int(2), 'height') then
     Exit;
+  { The array is not copied: what the script changes in it later counts. }
   View := C.Value(0);
   Data := TImageData.Create;
   TakeSettings(Data, C.Args[3]);
+  { The array has to be of the kind that the settings say. }
   Kind := kUnorm8;
   while kKinds[Kind] <> KindOf(View) do
     Inc(Kind);
@@ -301,6 +321,7 @@ begin
     end;
     Exit;
   end;
+  { And its length has to be that of a rectangle. }
   Count := TypedArrayLength(View);
   Pixels := Count div 4;
   Height := Pixels div C.Int(1);

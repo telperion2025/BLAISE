@@ -18,12 +18,18 @@ uses
   blink.css_style_declaration, blink.page_layout;
 
 type
+  { It keeps no values: each question looks at the style that the element has at that moment, for which the page may
+    have to be styled or laid out first. }
   TComputedDeclaration = class(TCSSStyleDeclaration)
   private
     FElement: TElement;
+    { What is asked for is of ::before or the like, and not of the element itself. }
     FPseudoId: TPseudoId;
+    { The style as it is now. Page is what was laid out, if NeedsLayout says so. }
     function StyleNow(NeedsLayout: Boolean; out Page: TPageLayout): TComputedStyle;
+    { What came out for a property when the page was laid out. }
     function UsedText(Page: TPageLayout; Style: TComputedStyle; ID: TCSSPropertyID; out Text: UnicodeString): Boolean;
+    { The names of all variables that the element has. }
     function CustomNames(Style: TComputedStyle): TAtomicStrings;
   public
     { PseudoId is kPseudoIdInvalid if there is nothing of that name }
@@ -57,6 +63,7 @@ var
   { all that have a name in a computed style, by name }
   gComputable: array of TCSSPropertyID;
 
+{ Makes the list of all properties that such an object names, once for all. }
 procedure FindComputable;
 var
   ID: TCSSPropertyID;
@@ -72,10 +79,12 @@ begin
   if gComputable <> nil then Exit;
   for ID := kFirstCSSProperty to High(TCSSPropertyID) do
   begin
+    { Shorthands have values here, but are not listed. }
     if IsShorthand(ID) or IsPropertyAlias(ID) or (GetCSSPropertyName(ID) = '') then Continue;
     if PropertyData(ID).Flags * [TCSSPropertyFlag.kInternal, TCSSPropertyFlag.kDisabled,
       TCSSPropertyFlag.kDescriptorOnly, TCSSPropertyFlag.kVisited] <> [] then
       Continue;
+    { Its place in the order. }
     I := Length(gComputable);
     while (I > 0) and IsBefore(GetCSSPropertyName(ID), GetCSSPropertyName(gComputable[I - 1])) do Dec(I);
     Insert(ID, gComputable, I);
@@ -95,11 +104,13 @@ begin
   Visitor.Trace(FElement);
 end;
 
+{ There are none that could be changed. All functions that would use them are replaced below. }
 function TComputedDeclaration.Properties: TCSSPropertyValueSet;
 begin
   Result := nil;
 end;
 
+{ In the values that a style writes there is nothing of old pages. }
 function TComputedDeclaration.Context: TCSSParserContext;
 begin
   Result := TCSSParserContext.Create(TCSSParserMode.kHTMLStandardMode);
@@ -110,6 +121,7 @@ begin
   Result := True;
 end;
 
+{ The standard says that this is empty. }
 function TComputedDeclaration.CssText: UnicodeString;
 begin
   Result := '';
@@ -124,14 +136,19 @@ var
 begin
   Result := nil;
   Page := nil;
+  { Nothing has a style that is not in a page. }
   if (FPseudoId = kPseudoIdInvalid) or not FElement.IsConnected then Exit;
+  { Whatever scripts have changed is taken into account first. }
   if NeedsLayout then Page := LaidOut(FElement) else Page := Styled(FElement);
   if (Page = nil) or (Page.Engine = nil) then Exit;
   Result := StyleOf(FElement);
+  { The element itself. The rest is for ::before and the like, whose style is worked out here, as the page may show
+    none. }
   if (Result = nil) or (FPseudoId = kPseudoIdNone) then Exit;
   Around := Default(TStyleSurroundings);
   Around.ParentStyle := Result;
   Element := FElement;
+  { The box around it is not always that of the element: those with display: contents have none. }
   while (Element <> nil) and (StyleOf(Element) <> nil) and (StyleOf(Element).Display = TDisplay.kContents) do
     Element := FlatParentElement(Element);
   Around.LayoutParent := Element;
@@ -150,11 +167,13 @@ begin
   end;
 end;
 
+{ A number as CSS writes it. }
 function FormatNumber(Value: Double): UnicodeString;
 begin
   Result := TCSSNumericLiteralValue.Create(Value, TUnitType.kNumber).CssText;
 end;
 
+{ Within the browser lengths have the zoom of the page in them. A script does not see that. }
 function PixelText(Value: Single; Style: TComputedStyle): UnicodeString;
 begin
   Result := FormatNumber(Single(Value / Style.EffectiveZoom)) + 'px';
@@ -175,6 +194,7 @@ var
   AroundFragment: TPhysicalBoxFragment;
   I: LongInt;
 
+  { A length that is given in pixels needs no layout to know what it is. }
   function IsFixed(Which: TCSSPropertyID): Boolean;
   begin
     Result := Style.Length(Which).LengthType = TLengthType.kFixed;
@@ -194,6 +214,7 @@ var
 
 begin
   Result := False;
+  { What is not drawn has no box. Then the value stays as it was written, but for a transform. }
   if FPseudoId <> kPseudoIdNone then Box := nil else Box := LayoutObjectOf(FElement);
   if Box = nil then
   begin
@@ -204,12 +225,15 @@ begin
     end;
     Exit;
   end;
+  { Something in a line is no box either: width and the like have no meaning for it. }
   Index := Page.FirstPiece(Box);
   if (Index < 0) or not (Box is TLayoutBox) then Exit;
   Fragment := Page.Piece(Index).Fragment;
   if Fragment = nil then Exit;
   Value := 0;
+  { Now what the property says about the box. }
   case ID of
+    { The size of the contents, or that of the border box if box-sizing says so. }
     P.kWidth, P.kHeight:
       begin
         Width := Fragment.Size.Width.ToFloat;
@@ -224,6 +248,7 @@ begin
         if ID = P.kWidth then Value := Width else Value := Height;
         if Value < 0 then Value := 0;
       end;
+    { Percentages and auto have become lengths. }
     P.kMarginLeft, P.kMarginTop, P.kMarginRight, P.kMarginBottom:
       begin
         if IsFixed(ID) then Exit;
@@ -246,6 +271,7 @@ begin
           Value := Fragment.Padding.Bottom.ToFloat;
         end;
       end;
+    { Where a box that is taken out of its place has come to lie. }
     P.kLeft, P.kTop, P.kRight, P.kBottom:
       begin
         if IsFixed(ID) or (Style.Position = Kw.kStatic) or (Style.Position = Kw.kSticky) then Exit;
@@ -254,6 +280,7 @@ begin
         if I < 0 then Exit;
         AroundFragment := Page.Piece(I).Fragment;
         if AroundFragment = nil then Exit;
+        { It has only been moved. A percentage is of the size of the contents of the block around. }
         if Style.Position = Kw.kRelative then
           case ID of
             P.kLeft, P.kRight:
@@ -271,6 +298,8 @@ begin
           end
         else
         begin
+          { With absolute and fixed: how far the edges, with the margins, are from the inner edges of the border of the
+            block around. }
           Holder := TPhysicalRect.Create(Page.Piece(I).Offset, Page.Piece(I).Size);
           Whole := TPhysicalRect.Create(Page.Piece(Index).Offset, Fragment.Size);
           case ID of
@@ -283,6 +312,7 @@ begin
           end;
         end;
       end;
+    { All functions of a transform become one matrix. }
     P.kTransform:
       begin
         Result := True;
@@ -291,6 +321,8 @@ begin
         begin
           Matrix := TTransform.Translation(0, 0);
           ApplyTransformList(Style, TSizeF.Create(Fragment.Size.Width.ToFloat, Fragment.Size.Height.ToFloat), Matrix);
+          { The six numbers of a matrix in the plane, column by column. The last two are lengths, so the zoom is taken
+            out. }
           if Matrix.Is2dTransform then
           begin
             Text := 'matrix(';
@@ -303,6 +335,7 @@ begin
           end
           else
           begin
+            { All sixteen, column by column. }
             Text := 'matrix3d(';
             for I := 0 to 15 do
             begin
@@ -314,6 +347,7 @@ begin
         end;
         Exit;
       end;
+    { The point around which it turns, in pixels from the corner of the box. }
     P.kTransformOrigin:
       begin
         Origin := TransformOriginOf(Style, TRectF.Create(0, 0, Fragment.Size.Width.ToFloat,
@@ -336,6 +370,7 @@ begin
   Result := True;
 end;
 
+{ The value of a property as a script sees it. }
 function TComputedDeclaration.TextOf(ID: TCSSPropertyID): UnicodeString;
 var
   Style: TComputedStyle;
@@ -348,6 +383,7 @@ var
 begin
   Result := '';
   if ID = P.kAll then Exit;
+  { A shorthand has a value if all its parts together can be written as one. }
   if IsShorthand(ID) then
   begin
     Parts := TCSSPropertyValueSet.Create(Default(TCSSPropertyValues), TCSSParserMode.kHTMLStandardMode);
@@ -363,17 +399,21 @@ begin
     end;
     Exit(ShorthandText(Parts, ID));
   end;
+  { Those that the browser has only for itself. }
   if PropertyData(ID).Flags * [TCSSPropertyFlag.kInternal, TCSSPropertyFlag.kDisabled,
     TCSSPropertyFlag.kDescriptorOnly] <> [] then
     Exit;
+  { Laying out takes time, so it is only done for properties that depend on it. }
   NeedsLayout := (TCSSPropertyFlag.kLayoutDependent in PropertyData(ID).Flags) and (FPseudoId = kPseudoIdNone);
   Style := StyleNow(NeedsLayout, Page);
   if Style = nil then Exit;
+  { inline-size is width or height, whichever way the text runs. }
   ID := ResolveSurrogateProperty(ID, Style.WritingMode, Style.Direction);
   if NeedsLayout and UsedText(Page, Style, ID, Text) then Exit(Text);
   Result := ComputedStyleText(Style, ID);
 end;
 
+{ The value of a variable. One that is registered has a real value, and any other one is a text. }
 function TComputedDeclaration.TextOf(const CustomName: TAtomicString): UnicodeString;
 var
   Style: TComputedStyle;
@@ -390,6 +430,8 @@ end;
 { in the order of their names }
 function TComputedDeclaration.CustomNames(Style: TComputedStyle): TAtomicStrings;
 
+  { Goes through the variables that were set here and those that came from elements around. Only those count that still
+    have a value. }
   procedure AddFrom(Variables: TStyleVariables);
   var
     Name: TAtomicString;
@@ -403,6 +445,7 @@ function TComputedDeclaration.CustomNames(Style: TComputedStyle): TAtomicStrings
       begin
         Name := Entry.Key;
         if not Style.FindVariable(Name, Variable) or (Variable.Data = nil) and (Variable.Value = nil) then Continue;
+        { Its place in the order. The same name may come more than once. }
         I := Result.Size;
         while (I > 0) and (Result[I - 1].Text > Name.Text) do Dec(I);
         if (I > 0) and (Result[I - 1] = Name) then Continue;
@@ -418,6 +461,7 @@ begin
   AddFrom(Style.NonInheritedVariables);
 end;
 
+{ All properties, and behind them the variables. }
 function TComputedDeclaration.Count: LongInt;
 var
   Page: TPageLayout;
@@ -429,6 +473,7 @@ begin
   Result := Length(gComputable) + CustomNames(Style).Size;
 end;
 
+{ The first names are the same for each element. Those of the variables are not. }
 function TComputedDeclaration.NameOf(Index: LongInt): UnicodeString;
 var
   Page: TPageLayout;

@@ -58,6 +58,7 @@ type
     procedure Trace(Visitor: TVisitor); override;
   end;
 
+{ The garbage collector finds the elements and the array this way. }
 procedure TElementArray.Trace(Visitor: TVisitor);
 var
   E: TNode;
@@ -70,6 +71,7 @@ end;
 
 { --- addresses --- }
 
+{ The address of the document, or that of its first element base. }
 function BaseUrl(Document: TDocument): TGURL;
 var
   Base: TElement;
@@ -77,6 +79,7 @@ var
   Other: TGURL;
 begin
   Result := GURL(Document.Url);
+  { A page without an address of its own, such as about:blank, uses that of the page that made it. }
   if (Document.BaseUrl <> '') and (Result.IsAboutBlank or Result.IsAboutSrcdoc) then
     Result := GURL(Document.BaseUrl);
   Base := Document.FirstBase;
@@ -84,10 +87,13 @@ begin
     Exit;
   Text := StripLeadingAndTrailingHTMLSpaces(Base.GetAttribute(THTMLAttr.kHrefAttr));
   Other := Result.Resolve(SV(Text));
+  { These two would be of no use as a beginning, and dangerous. }
   if Other.IsValid and not Other.SchemeIs('data') and not Other.SchemeIs('javascript') then
     Result := Other;
 end;
 
+{ Any address in the page, from whatever is written there. Behind the question mark characters are encoded as in the
+  document. }
 function CompleteUrl(Document: TDocument; const Text: UnicodeString): TGURL;
 begin
   Result := ResolveIn(BaseUrl(Document), Text, UTF8Encode(Document.CharacterSet));
@@ -98,6 +104,7 @@ begin
   Result := UTF8Decode(Url.PossiblyInvalidSpec);
 end;
 
+{ If it cannot be an address, a script sees what is written there. }
 function UrlAttribute(Element: TElement; const Name: TQualifiedName): UnicodeString;
 var
   Url: TGURL;
@@ -110,6 +117,7 @@ end;
 
 { --- simple ones --- }
 
+{ Such an attribute counts by being there. Its value is empty. }
 procedure SetBooleanAttribute(Element: TElement; const Name: TQualifiedName; Value: Boolean);
 begin
   if Value then
@@ -123,6 +131,7 @@ begin
   Element.SetAttribute(Name, TAtomicString.Create(Value));
 end;
 
+{ The number at the beginning of the text, as HTML reads it: "12px" is 12. }
 function IntAttribute(Element: TElement; const Name: TQualifiedName; Fallback: LongInt): LongInt;
 begin
   if not ParseHTMLInteger(Element.GetAttribute(Name), Result) then
@@ -150,6 +159,7 @@ begin
   SetInt(Element, Name, Value);
 end;
 
+{ JavaScript has its own rules for how many digits are written, so it is asked. }
 function NumberText(Value: Double): UnicodeString;
 begin
   Result := ToUnicodeString(ToString(NewNumber(Value)));
@@ -157,6 +167,7 @@ end;
 
 { --- elements --- }
 
+{ The element whose attributes these are. ElementInternals has attributes for an element, too. }
 function OwnerOf(Obj: TScriptWrappable): TElement;
 begin
   if Obj is TElement then
@@ -164,7 +175,7 @@ begin
   Result := AttributesOfInternals(Obj);
 end;
 
-{ the element itself, or the one for which it only keeps attributes }
+{ The element itself, or the one for which it only keeps attributes. }
 function Place(Element: TNode): TNode;
 begin
   Result := TNode(Element.Parts[kStandsFor]);
@@ -172,11 +183,14 @@ begin
     Result := Element;
 end;
 
+{ An attribute may name elements in the same tree, or in one around that. Those in a shadow tree of another element are
+  not given away. }
 function IsInScope(Element, Other: TNode): Boolean;
 var
   Root: TNode;
 begin
   Root := Place(Element).TreeRoot;
+  { Out of one shadow tree after the other. }
   while Root <> Other.TreeRoot do
   begin
     if not (Root is TShadowRoot) then
@@ -186,11 +200,13 @@ begin
   Result := True;
 end;
 
+{ Where the element keeps what a script gave it for this attribute. }
 function PartName(const Name: TQualifiedName): UnicodeString; inline;
 begin
   Result := 'elements ' + Name.LocalName.Text;
 end;
 
+{ The first element with this id in the same tree. The tree need not be in a page. }
 function FindId(Element: TElement; const Id: UnicodeString): TElement;
 var
   Root: TNode;
@@ -203,6 +219,8 @@ begin
   Result := TContainerNode(Root).GetElementById(TAtomicString.Create(Id));
 end;
 
+{ What a script gave counts more than the text of the attribute, but only as long as the element may be seen from here.
+  }
 function ElementAttribute(Element: TElement; const Name: TQualifiedName): TElement;
 var
   Given: TElementArray;
@@ -218,6 +236,8 @@ begin
     Result := FindId(Element, Element.GetAttribute(Name));
 end;
 
+{ Such an element has no name, so the attribute becomes empty. Setting it has forgotten what was there before, which is
+  why that is done first. }
 procedure SetElementAttribute(Element: TElement; const Name: TQualifiedName; Other: TElement);
 var
   Given: TElementArray;
@@ -242,6 +262,8 @@ begin
     Result := TQualifiedName.Create(TAtomicString.Create('aria-labeledby'));
 end;
 
+{ Gives a script the list of elements that an attribute names. The same array as before is given if nothing has changed.
+  }
 procedure GetElements(C: TCall; Element: TElement; const Name: TQualifiedName);
 var
   Given, Cached: TElementArray;
@@ -253,6 +275,7 @@ var
   IsSame: Boolean;
   List: TTagged;
 
+  { A script may not change it, as that would do nothing. }
   procedure Freeze;
   begin
     SetIntegrityLevel(List, TIntegrityLevel.kFrozen, TShouldThrow.kDontThrow);
@@ -261,6 +284,7 @@ var
 begin
   Found := nil;
   Given := TElementArray(Element.Parts[PartName(Name)]);
+  { What a script gave, without those that cannot be seen from here now. }
   if Given <> nil then
   begin
     for E in Given.Elements do
@@ -269,12 +293,14 @@ begin
   end
   else
   begin
+    { No attribute, no list. }
     if not Element.HasAttribute(SpelledName(Element, Name)) then
     begin
       Element.Parts['cached ' + Name.LocalName.Text] := nil;
       C.ReturnNull;
       Exit;
     end;
+    { A list of ids with spaces between them. Those that name nothing are left out. }
     Text := SimplifyWhiteSpace(Element.GetAttribute(SpelledName(Element, Name))) + ' ';
     while Pos(' ', Text) > 0 do
     begin
@@ -285,6 +311,7 @@ begin
         Insert(E, Found, Length(Found));
     end;
   end;
+  { Is it the same as last time? }
   Cached := TElementArray(Element.Parts['cached ' + Name.LocalName.Text]);
   IsSame := (Cached <> nil) and (Length(Cached.Elements) = Length(Found));
   if IsSame then
@@ -306,6 +333,7 @@ begin
   C.ReturnValue(Cached.Value);
 end;
 
+{ A script gives a list of elements. Each counts once. }
 procedure SetElements(C: TCall; Element: TElement; const Name: TQualifiedName);
 var
   Given: TElementArray;
@@ -335,11 +363,14 @@ end;
 
 { --- by the tables --- }
 
+{ The name of the attribute, as the tables have it. }
 function NameOf(const R: TIdlReflection): TQualifiedName;
 begin
   Result := TQualifiedName.Create(TAtomicString.Create(UnicodeString(AnsiString(R.Attribute))));
 end;
 
+{ The answer for all properties for which the tables say that they are an attribute. The type of the property says how
+  the text is to be read. }
 procedure GetReflected(C: TCall; const R: TIdlReflection; const T: TIdlType);
 var
   Element: TElement;
@@ -348,6 +379,7 @@ var
   I: LongInt;
   IsMissing: Boolean;
 
+  { A word from the tables. nil is null if the type allows it, and else an empty text. }
   procedure ReturnWord(P: PAnsiChar);
   begin
     if P = nil then
@@ -373,6 +405,7 @@ begin
     TIdlKind.kFrozenArray, TIdlKind.kSequence:
       GetElements(C, Element, Name);
   else
+    { All others are texts. First those that are addresses. }
     if R.Flags and kIdlReflectUrl <> 0 then
     begin
       C.ReturnText(UrlAttribute(Element, Name));
@@ -380,11 +413,14 @@ begin
     end;
     IsMissing := not Element.HasAttribute(Name);
     Text := Element.GetAttribute(Name);
+    { Most are given as they are. }
     if (R.Count = 0) and (R.Flags and (kIdlReflectMissing or kIdlReflectInvalid or kIdlReflectEmpty) = 0) then
     begin
       C.ReturnTextOrNull(Text, IsMissing and (T.Flags and kIdlNullable <> 0));
       Exit;
     end;
+    { The rest allow only a few words. The tables say what counts if the attribute is missing, empty, or something else.
+      }
     Text := ToAsciiLowerString(Text);
     if IsMissing and (R.Flags and kIdlReflectMissing <> 0) then
       ReturnWord(R.Missing)
@@ -394,6 +430,7 @@ begin
       ReturnWord(R.Empty)
     else
     begin
+      { Is it one of the words that are allowed? }
       for I := R.First to R.First + R.Count - 1 do
         if UnicodeString(AnsiString(kIdlWords[I])) = Text then
         begin
@@ -408,6 +445,7 @@ begin
   end;
 end;
 
+{ The other way round. A text is taken as it is, even if it is none of the words that are allowed. }
 procedure SetReflected(C: TCall; const R: TIdlReflection; const T: TIdlType);
 var
   Element: TElement;
@@ -436,6 +474,7 @@ begin
   end;
 end;
 
+{ The bindings call these for each property that has no function of its own. }
 procedure RegisterReflection;
 begin
   ReflectGet := GetReflected;

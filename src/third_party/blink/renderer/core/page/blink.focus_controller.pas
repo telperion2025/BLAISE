@@ -407,7 +407,6 @@ begin
   E := Root.GetDocument.FocusedElement;
   if E = nil then
   begin
-    { in a page within this one? }
     { In a page within this one? Then it is the element of that frame. }
     W := FocusedWindow;
     Outer := WindowOf(Root);

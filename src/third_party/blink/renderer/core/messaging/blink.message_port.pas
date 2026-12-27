@@ -14,20 +14,26 @@ uses
 type
   { a message on its way }
   TMessage = record
+    { A copy that belongs to the page that gets it. }
     Data: TTagged;
+    { Ports that came along. They belong to the other page now. }
     Ports: array of TScriptWrappable;
     { it could not be copied }
     IsBroken: Boolean;
   end;
 
+  { One end of a channel. What is posted at one end arrives at the other, even if the two are in different pages. }
   TMessagePort = class(TEventTarget)
   private
+    { What has arrived and is not delivered yet. }
     FWaiting: array of TMessage;
+    { Before it is started, messages wait. If it has moved to another page, this object is only an empty shell. }
     FIsStarted, FIsClosed, FIsMoved: Boolean;
     procedure Deliver;
   protected
     procedure ListenersChanged(const EventType: UnicodeString); override;
   public
+    { The page that it belongs to. }
     Realm: TRealm;
     { the other end, or nil }
     Other: TMessagePort;
@@ -39,6 +45,7 @@ type
     procedure Close;
   end;
 
+  { Two ports that belong together. }
   TMessageChannel = class(TScriptWrappable)
   public
     Port1, Port2: TMessagePort;
@@ -47,6 +54,7 @@ type
     function IdlInterface: LongInt; override;
   end;
 
+  { What is posted here arrives at all others of the same name and origin. }
   TBroadcastChannel = class(TEventTarget)
   public
     Name: UnicodeString;
@@ -59,6 +67,7 @@ type
 
 { copies argument 0 of C and what Transfer says. False if it threw }
 function MakeMessage(C: TCall; Target: TRealm; Transfer: TTagged; out Message: TMessage): Boolean;
+{ The event with which a message arrives. }
 function MessageEvent(Realm: TRealm; const Message: TMessage; const Origin: UnicodeString;
   Source: TScriptWrappable): TEvent;
 { what argument Index says that moves instead of being copied }
@@ -72,6 +81,8 @@ uses
   v8.isolate, v8.roots, v8.js_objects, v8.object_, blink.idl, blink.event_loop, blink.structured_clone;
 
 type
+  { Delivers the first message that waits at a port. There is one for each message, as other things may happen in
+    between. }
   TPortTask = class(TTask)
   public
     Port: TMessagePort;
@@ -79,6 +90,7 @@ type
     procedure Run; override;
   end;
 
+  { Delivers one message to one channel. }
   TBroadcastTask = class(TTask)
   public
     Channel: TBroadcastChannel;
@@ -88,6 +100,7 @@ type
     procedure Run; override;
   end;
 
+  { All broadcast channels that are open. They have to be found by their names. }
   TChannels = class(TGarbageCollected)
   public
     List: array of TBroadcastChannel;
@@ -140,6 +153,7 @@ begin
   Result := iMessagePort;
 end;
 
+{ Whether a script can get events here: not in a page that is gone. }
 function TMessagePort.EventRealm: TRealm;
 begin
   Result := Realm;
@@ -147,6 +161,7 @@ begin
     Result := nil;
 end;
 
+{ One message is to be delivered in a moment. }
 procedure PostPort(Port: TMessagePort);
 var
   T: TPortTask;
@@ -164,6 +179,7 @@ begin
     Start;
 end;
 
+{ Those that came earlier are delivered now, each in its own turn. }
 procedure TMessagePort.Start;
 var
   I: LongInt;
@@ -175,6 +191,7 @@ begin
     PostPort(Self);
 end;
 
+{ Both ends are closed, and the other one gets an event. }
 procedure TMessagePort.Close;
 var
   O: TMessagePort;
@@ -193,6 +210,8 @@ begin
   end;
 end;
 
+{ Takes the first message that waits and fires its event. The port may have been moved or closed since this was planned.
+  }
 procedure TMessagePort.Deliver;
 var
   M: TMessage;
@@ -205,6 +224,7 @@ begin
     DispatchEvent(MessageEvent(Realm, M, '', nil));
 end;
 
+{ Both ends begin in the same page. }
 constructor TMessageChannel.Create(Realm: TRealm);
 begin
   Port1 := TMessagePort.Create(Realm);
@@ -227,12 +247,15 @@ end;
 
 { --- messages --- }
 
+{ The copy is made when the message is posted, not when it arrives, so what the script changes afterwards does not
+  matter. }
 function MakeMessage(C: TCall; Target: TRealm; Transfer: TTagged; out Message: TMessage): Boolean;
 var
   Data: TTagged;
   Moved: TWrappableArray;
   I: LongInt;
 
+  { Copying calls getters of the script, and those can throw. }
   procedure Run;
   begin
     Data := StructuredClone(C.Value(0), Target, Transfer, Moved);
@@ -250,11 +273,13 @@ begin
     C.ThrowValue(CaughtException);
     Exit;
   end;
+  { Of all that has moved, only the ports are listed in the event. }
   for I := 0 to High(Moved) do
     if Moved[I] is TMessagePort then
       Insert(Moved[I], Message.Ports, Length(Message.Ports));
 end;
 
+{ A message that could not be copied for the other page arrives as an error. }
 function MessageEvent(Realm: TRealm; const Message: TMessage; const Origin: UnicodeString;
   Source: TScriptWrappable): TEvent;
 var
@@ -269,6 +294,7 @@ begin
   Result.Fields.PutText('origin', Origin);
   if Source <> nil then
     Result.Fields.PutObj('source', Source);
+  { The list of ports, as the tables of the browser describe it. }
   P := Result.Fields.Place('ports');
   SetLength(P.Items, Length(Message.Ports));
   for I := 0 to High(Message.Ports) do
@@ -281,6 +307,7 @@ begin
   end;
 end;
 
+{ Either the list itself, or a dictionary with the list in transfer. }
 function TransferOf(C: TCall; Index: LongInt): TTagged;
 var
   List: PIdlValue;
@@ -299,6 +326,7 @@ begin
     ArrayPush(Result, List.Items[I].Value);
 end;
 
+{ postMessage of a port. }
 procedure PortPost(C: TCall);
 var
   P: TMessagePort;
@@ -309,6 +337,7 @@ var
 begin
   P := TMessagePort(C.This);
   Transfer := TransferOf(C, 1);
+  { A port cannot be sent through itself. }
   if Transfer <> UndefinedValue then
     for I := 0 to LongInt(ArrayLength(Transfer)) - 1 do
       if Unwrap(GetElement(Transfer, I)) = P then
@@ -318,11 +347,14 @@ begin
         Exit;
       end;
   Target := P.Realm;
+  { The copy belongs to the page at the other end. }
   if P.Other <> nil then
     Target := P.Other.Realm;
+  { What moves is gone from here even if nobody listens at the other end. }
   if not MakeMessage(C, Target, Transfer, M) or (P.Other = nil) then
     Exit;
   Insert(M, P.Other.FWaiting, Length(P.Other.FWaiting));
+  { Otherwise it waits until the port is started. }
   if P.Other.FIsStarted then
     PostPort(P.Other);
 end;
@@ -333,11 +365,14 @@ procedure NewChannel(C: TCall); begin C.Return(TMessageChannel.Create(C.Realm));
 procedure ChannelPort1(C: TCall); begin C.Return(TMessageChannel(C.This).Port1); end;
 procedure ChannelPort2(C: TCall); begin C.Return(TMessageChannel(C.This).Port2); end;
 
+{ Can this be moved by the function below? }
 function IsPort(Obj: TScriptWrappable): Boolean;
 begin
   Result := Obj is TMessagePort;
 end;
 
+{ A port goes to another page: a new one there takes over its other end and all that waits. The old one is of no use any
+  more. }
 function MovePort(Obj: TScriptWrappable; Target: TRealm): TScriptWrappable;
 var
   Old, New_: TMessagePort;
@@ -370,6 +405,7 @@ begin
   Result := iBroadcastChannel;
 end;
 
+{ A channel that is closed gets nothing, even if a message was on its way. }
 function TBroadcastChannel.EventRealm: TRealm;
 begin
   Result := Realm;
@@ -399,6 +435,7 @@ begin
     Visitor.Trace(C);
 end;
 
+{ new BroadcastChannel(name): it hears everything from now on. }
 procedure NewBroadcast(C: TCall);
 var
   B: TBroadcastChannel;
@@ -414,6 +451,7 @@ end;
 
 procedure BroadcastName(C: TCall); begin C.ReturnText(TBroadcastChannel(C.This).Name); end;
 
+{ Takes it out of the list, so that it can be forgotten. }
 procedure BroadcastClose(C: TCall);
 var
   I: LongInt;
@@ -424,6 +462,7 @@ begin
       Delete(Channels.Obj.List, I, 1);
 end;
 
+{ postMessage of a broadcast channel. }
 procedure BroadcastPost(C: TCall);
 var
   From, B: TBroadcastChannel;
@@ -437,9 +476,11 @@ begin
     C.Throw(TDOMExceptionCode.kInvalidStateError, 'Channel is closed');
     Exit;
   end;
+  { Copied once even if nobody listens, so that a value which cannot be copied always throws. }
   if not MakeMessage(C, C.Realm, UndefinedValue, M) then
     Exit;
   Origin := WindowOfRealm(From.Realm).Origin;
+  { All others of the same name and the same origin, each with its own copy. }
   for B in Channels.Obj.List do
   begin
     if (B = From) or (B.Name <> From.Name) or (B.EventRealm = nil) or (WindowOfRealm(B.Realm).Origin <> Origin) then
@@ -454,6 +495,7 @@ begin
   end;
 end;
 
+{ Copying a value asks here how a port moves. }
 procedure RegisterMessaging;
 begin
   AddMover(IsPort, MovePort);

@@ -840,7 +840,6 @@ begin
     { A box has more in it; the others are only a rectangle. }
     if (Item.Box <> nil) and Item.LayoutObject.IsBox then GoThrough(Item.Box, Moved + Item.Rect.Offset)
     else Add(Item.LayoutObject, nil, TPhysicalRect.Create(Moved + Item.Rect.Offset, Item.Rect.Size));
-    { an inline that is not drawn is where its content is }
     { An inline that is not drawn is where its content is. What floats or has a place of its own is no such content. }
     if Item.LayoutObject.IsFloatingOrOutOfFlow or Item.LayoutObject.IsListMarker then Continue;
     Box := Item.LayoutObject.Parent;

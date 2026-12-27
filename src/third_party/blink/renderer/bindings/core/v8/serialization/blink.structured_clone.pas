@@ -41,9 +41,11 @@ uses
   v8.object_, v8.ordered_hash_table, v8.string_;
 
 type
+  { What is needed on the way through one value. }
   TCloner = record
     Target: TRealm;
-    { a Map from what was seen to its copy }
+    { A Map of a script from each object that was seen to its copy. An object that is there twice is copied once, and
+      one that contains itself does not go on forever. }
     Seen: TTagged;
   end;
 
@@ -51,11 +53,13 @@ type
   PCloner = ^TCloner;
 
 var
+  { What kinds of objects of the browser can be copied and moved. Each unit adds its own. }
   Cloners, Movers: array of TCloneFunction;
   CanMove: array of TCanMoveFunction;
   { while a value is copied }
   Current: PCloner;
 
+{ Called once by each unit that has such objects, before any page runs. }
 procedure AddCloner(F: TCloneFunction);
 begin
   SetLength(Cloners, Length(Cloners) + 1);
@@ -70,7 +74,7 @@ begin
   CanMove[High(CanMove)] := Can;
 end;
 
-{ -1: none }
+{ The number of the function that can move Obj. }
 function MoverOf(Obj: TScriptWrappable): LongInt;
 var
   I: LongInt;
@@ -81,12 +85,14 @@ begin
   Result := -1;
 end;
 
+{ What every value gets that cannot be copied. }
 procedure Refuse(const Why: UnicodeString);
 begin
   Throw(NewDOMException(TDOMExceptionCode.kDataCloneError, Why));
 end;
 
-{ P runs in the page that gets the copy }
+{ Runs P in the page that gets the copy, so that plain objects have the prototypes of that page. What P throws goes on.
+  }
 procedure InTarget(const C: TCloner; P: TNestedProcedure);
 var
   IsDone: Boolean;
@@ -96,6 +102,8 @@ begin
     Rethrow;
 end;
 
+{ Makes an object with one of the constructors that belong to the language itself, as the other page has it. A script
+  cannot have replaced it. }
 function ConstructIn(const C: TCloner; Slot: TNativeSlot; const Args: array of TTagged): TTagged;
 var
   F: TTagged;
@@ -106,11 +114,13 @@ end;
 
 function Clone(const C: TCloner; V: TTagged): TTagged; forward;
 
+{ An object of the browser may have values of a script in it. }
 function CloneWithin(V: TTagged): TTagged;
 begin
   Result := Clone(Current^, V);
 end;
 
+{ Copies what a script would find with Object.keys. Reading a value may call a getter, which may change the object. }
 procedure CopyProperties(const C: TCloner; V, Copy: TTagged);
 var
   Keys, Key: TTagged;
@@ -129,6 +139,8 @@ begin
   end;
 end;
 
+{ Copies the bytes. One that is shared between threads cannot be copied, and one that has moved away has nothing in it.
+  }
 function CloneBuffer(const C: TCloner; V: TTagged): TTagged;
 var
   B: PJSArrayBuffer;
@@ -140,6 +152,7 @@ begin
   if IsDetached(V) then
     Refuse('An ArrayBuffer is detached and could not be cloned.');
   Args[0] := B.ByteLength;
+  { Its size may still change afterwards, up to the same limit. }
   if IsResizable(V) then
   begin
     Args[1] := NewObject;
@@ -152,17 +165,21 @@ begin
     Move(BufferData(V)^, BufferData(Result)^, BufferLength(V));
 end;
 
+{ A view of a buffer. The buffer is copied, too, as a whole and only once if there are more views of it. }
 function CloneView(const C: TCloner; V: TTagged): TTagged;
 var
   T: PJSTypedArray;
   Buffer: TTagged;
   Slot: TNativeSlot;
 begin
+  { The address of the object is asked for again behind each call that may run a script, as the garbage collector may
+    have moved it. }
   T := PJSTypedArray(At(V));
   if IsOutOfBounds(V) then
     Refuse('An ArrayBufferView is out of bounds and could not be cloned.');
   Buffer := Clone(C, T.Buffer);
   T := PJSTypedArray(At(V));
+  { The constructor that makes the same kind of view. }
   if TypeOf(V) = TInstanceType.JS_DATA_VIEW then
     Slot := TNativeSlot.sDataViewFunction
   else
@@ -181,6 +198,7 @@ begin
     else
       Slot := TNativeSlot.sFloat16Array;
     end;
+  { A view without a length goes to the end of its buffer, whatever its size. }
   if T.Length = UndefinedValue then
     Exit(ConstructIn(C, Slot, [Buffer, T.ByteOffset]));
   if TypeOf(V) = TInstanceType.JS_DATA_VIEW then
@@ -189,6 +207,8 @@ begin
     Result := ConstructIn(C, Slot, [Buffer, T.ByteOffset, T.Length]);
 end;
 
+{ An error keeps its kind, its message, its cause and where it happened, but nothing else that a script has put into it.
+  }
 function CloneError(const C: TCloner; V: TTagged): TTagged;
 var
   Name, Message, Stack, Made: TTagged;
@@ -207,6 +227,7 @@ begin
   Name := GetProperty(V, InternalizeAscii('name'));
   if Name <> UndefinedValue then
   begin
+    { The kind is what name says. Other names than these are an Error. }
     S := ToUnicodeString(ToString(Name));
     if S = 'EvalError' then
       Kind := TErrorKind.kEvalError
@@ -222,6 +243,7 @@ begin
       Kind := TErrorKind.kURIError;
   end;
   Message := UndefinedValue;
+  { The message only counts if it is a value of the error itself, and no getter. }
   if GetOwnPropertyDescriptor(V, KeyOfName(InternalizeAscii('message')), D) and D.IsData then
     Message := ToString(D.Value);
   Stack := GetProperty(V, InternalizeAscii('stack'));
@@ -229,12 +251,14 @@ begin
   Result := Made;
   if IsString(Stack) then
     PutProperty(Result, InternalizeAscii('stack'), Stack);
+  { Before its cause, as that may be the error itself. }
   PutEntry(C.Seen, V, Result);
   Has := GetOwnPropertyDescriptor(V, KeyOfName(InternalizeAscii('cause')), D);
   if Has then
     DefineProperty(Result, InternalizeAscii('cause'), Clone(C, GetProperty(V, InternalizeAscii('cause'))));
 end;
 
+{ Copies any value. What is not an object is the same everywhere, so it needs no copy. }
 function Clone(const C: TCloner; V: TTagged): TTagged;
 var
   P: PTagged;
@@ -243,6 +267,7 @@ var
   Obj: TScriptWrappable;
   Length_: LongWord;
 
+  { Before anything within it is copied. }
   procedure Remember;
   begin
     PutEntry(C.Seen, V, Copy);
@@ -256,23 +281,28 @@ var
       Copy := NewObject;
   end;
 
+  { An object around a number or a text, as new Number(1) gives. }
   procedure MakeWrapper;
   begin
     Copy := ToObject(PJSPrimitiveWrapper(At(V)).Value);
   end;
 
 begin
+  { Values may lie in each other very deeply. That is an error of the script and must not end the program. }
   CheckStack;
   if not IsReceiver(V) then
   begin
+    { A symbol belongs to the page that made it. }
     if (V and 1 <> 0) and (TypeOf(V) = TInstanceType.SYMBOL) then
       Refuse(ToUnicodeString(DescribeValue(V)) + ' could not be cloned.');
     Exit(V);
   end;
+  { It was there already. }
   P := FindEntry(PJSCollection(At(C.Seen)).Table, V);
   if P <> nil then
     Exit(P^);
   Copy := UndefinedValue;
+  { An object of the browser: whoever knows its kind makes the copy. }
   Obj := Unwrap(V);
   if Obj <> nil then
   begin
@@ -294,10 +324,12 @@ begin
     Remember;
     Exit(Copy);
   end;
+  { Functions belong to their page, with all that they can see. A proxy could be anything. }
   if IsCallable(V) or (TypeOf(V) in [TInstanceType.JS_PROXY]) then
     Refuse(ToUnicodeString(DescribeValue(V)) + ' could not be cloned.');
   if IsErrorObject(V) then
     Exit(CloneError(C, V));
+  { What is left are objects of the language. }
   case TypeOf(V) of
     TInstanceType.JS_PRIMITIVE_WRAPPER:
       begin
@@ -307,11 +339,13 @@ begin
         InTarget(C, MakeWrapper);
         Remember;
       end;
+    { A date is a number. }
     TInstanceType.JS_DATE:
       begin
         Copy := ConstructIn(C, TNativeSlot.sDateFunction, [PJSPrimitiveWrapper(At(V)).Value]);
         Remember;
       end;
+    { A regular expression is made again from its text. Where it had last looked is not copied. }
     TInstanceType.JS_REG_EXP:
       begin
         Copy := ConstructIn(C, TNativeSlot.sRegExpFunction, [PJSRegExp(At(V)).Source,
@@ -338,6 +372,7 @@ begin
         { as it is now: getters may change it }
         Pairs := NewArray([]);
         Table := PJSCollection(At(V)).Table;
+        { Now the copies go in. The keys of a set are its values. }
         I := 0;
         while NextEntry(Table, I, Key, Item) do
         begin
@@ -357,10 +392,12 @@ begin
         end;
         CopyProperties(C, V, Copy);
       end;
+    { Plain objects and lists. Those of a class lose it: only the properties are copied. }
     TInstanceType.JS_OBJECT, TInstanceType.JS_ARRAY, TInstanceType.JS_ARGUMENTS_OBJECT:
       begin
         InTarget(C, MakePlain);
         Remember;
+        { The length first, as there may be gaps at the end. }
         if IsArray(V) then
           SetArrayLength(Copy, ArrayLength(V));
         CopyProperties(C, V, Copy);
@@ -371,6 +408,8 @@ begin
   Result := Copy;
 end;
 
+{ Copies Value for the page Target. First everything in Transfer is checked, then the ports and the like move, then the
+  value is copied, and in the end the buffers in Transfer lose their contents. }
 function StructuredClone(Value: TTagged; Target: TRealm; Transfer: TTagged; out Moved: TWrappableArray): TTagged;
 var
   C: TCloner;
@@ -389,6 +428,7 @@ begin
       V := GetElement(Transfer, I);
       Obj := Unwrap(V);
       IsPossible := False;
+      { Only buffers and what a function can move. }
       if Obj <> nil then
         IsPossible := MoverOf(Obj) >= 0
       else if IsReceiver(V) then
@@ -402,6 +442,7 @@ begin
       { it is not copied where it is found, but moves in the end }
       PutEntry(C.Seen, V, UndefinedValue);
     end;
+    { All are good. Now they move, and where the value has them, their copies come in. }
     for I := 0 to LongInt(ArrayLength(Transfer)) - 1 do
     begin
       V := GetElement(Transfer, I);
@@ -425,6 +466,7 @@ begin
   Result := Clone(C, Value);
   if Transfer = UndefinedValue then
     Exit;
+  { The buffers. They are useless from here on for the page that has sent them. }
   for I := 0 to LongInt(ArrayLength(Transfer)) - 1 do
   begin
     V := GetElement(Transfer, I);
@@ -438,6 +480,7 @@ begin
   end;
 end;
 
+{ Without anything that moves. }
 function StructuredClone(Value: TTagged; Target: TRealm): TTagged;
 var
   Moved: TWrappableArray;

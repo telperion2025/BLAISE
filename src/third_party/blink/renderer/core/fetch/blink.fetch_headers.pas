@@ -11,9 +11,11 @@ uses
   blink.fetcher, blink.script_wrappable, blink.v8_binding;
 
 type
-  { who may change them, and what }
+  { Who may change them, and what. kRequest: not those that belong to the browser. kRequestNoCors: only a few harmless
+    ones. kResponse: not cookies. kImmutable: nothing. }
   THeadersGuard = (kNone, kRequest, kRequestNoCors, kResponse, kImmutable);
 
+  { The list, in the order in which it was made. Names are compared without regard to capitals. }
   TFetchHeaders = class(TScriptWrappable)
   public
     List: THeaders;
@@ -36,6 +38,7 @@ function IsToken(const S: RawByteString): Boolean;
 function IsHeaderValue(const S: RawByteString): Boolean;
 { those that a page may not set }
 function IsForbiddenRequestHeader(const Name, Value: RawByteString): Boolean;
+{ These could be used to look at what the browser sends, or to get around it. }
 function IsForbiddenMethod(const Method: RawByteString): Boolean;
 { without spaces at both ends }
 function NormalizedValue(const S: RawByteString): RawByteString;
@@ -75,6 +78,7 @@ begin
   Result := SameText(Method, 'CONNECT') or SameText(Method, 'TRACE') or SameText(Method, 'TRACK');
 end;
 
+{ Those that a page may not set, because a server trusts that the browser has written them. }
 function IsForbiddenRequestHeader(const Name, Value: RawByteString): Boolean;
 const
   kNames: array[0..20] of RawByteString = ('accept-charset', 'accept-encoding', 'access-control-request-headers',
@@ -91,6 +95,7 @@ begin
   if (Copy(Key, 1, 6) = 'proxy-') or (Copy(Key, 1, 4) = 'sec-') then
     Exit(True);
   Result := False;
+  { Some servers take the method from here, so a page may not name one that is forbidden. }
   if (Key = 'x-http-method') or (Key = 'x-http-method-override') or (Key = 'x-method-override') then
   begin
     Rest := Value + ',';
@@ -103,6 +108,7 @@ begin
   end;
 end;
 
+{ Spaces and ends of lines at both ends do not count. }
 function NormalizedValue(const S: RawByteString): RawByteString;
 var
   First, Last: SizeInt;
@@ -116,6 +122,7 @@ begin
   Result := Copy(S, First, Last - First + 1);
 end;
 
+{ Each byte becomes a character of its own. This is how JavaScript sees bytes. }
 function Widened(const S: RawByteString): UnicodeString;
 var
   I: SizeInt;
@@ -125,6 +132,7 @@ begin
     Result[I] := WideChar(Ord(S[I]));
 end;
 
+{ And back. The bindings have made sure that there is nothing beyond 255. }
 function Narrowed(const S: UnicodeString): RawByteString;
 var
   I: SizeInt;
@@ -146,6 +154,7 @@ function MayChange(H: TFetchHeaders; C: TCall; const Name, Value: RawByteString;
 begin
   IsSilent := False;
   Result := False;
+  { What is wrong altogether throws. What a page may not set is passed over in silence, as the standard wants it. }
   if not IsToken(Name) then
     C.ThrowType('Invalid name')
   else if not IsHeaderValue(Value) then
@@ -161,12 +170,14 @@ begin
   end;
 end;
 
+{ Those that a form could send as well, so they do no harm to a site that has not been asked. }
 function IsNoCorsSafelisted(const Name, Value: RawByteString): Boolean;
 begin
   Result := (SameText(Name, 'accept') or SameText(Name, 'accept-language') or SameText(Name, 'content-language') or
     SameText(Name, 'content-type')) and IsSafelistedHeader(Name, Value);
 end;
 
+{ Adds a value behind those that are there. }
 function TFetchHeaders.Append(C: TCall; const Name, Value: RawByteString): Boolean;
 var
   Clean, Before: RawByteString;
@@ -176,6 +187,7 @@ begin
   if not MayChange(Self, C, Name, Clean, IsSilent) then
     Exit(IsSilent);
   Result := True;
+  { All values together have to be harmless. }
   if Guard = THeadersGuard.kRequestNoCors then
   begin
     if FindHeader(List, Name, Before) then
@@ -188,6 +200,7 @@ begin
   AddHeader(List, Name, Clean);
 end;
 
+{ From an object with names and values, or from a list of pairs. }
 function TFetchHeaders.Fill(C: TCall; const Init: TIdlValue): Boolean;
 var
   I: LongInt;
@@ -222,6 +235,7 @@ begin
   Result := FindHeader(List, Name, Value);
 end;
 
+{ All of this name. }
 procedure TFetchHeaders.Remove(const Name: RawByteString);
 var
   I: SizeInt;
@@ -231,6 +245,7 @@ begin
       Delete(List, I, 1);
 end;
 
+{ Puts the value in the place of the first one, and takes away the others. }
 procedure TFetchHeaders.Set_(const Name, Value: RawByteString);
 var
   I, First: SizeInt;
@@ -249,6 +264,8 @@ begin
     List[First].Value := Value;
 end;
 
+{ What a script sees when it goes through them: small letters, in order, and all values of a name as one. Only cookies
+  stay apart, as a comma can be within them. }
 function TFetchHeaders.Sorted: THeaders;
 var
   H, Item: THeader;
@@ -267,6 +284,7 @@ begin
       Inc(Place);
     if Item.Name <> 'set-cookie' then
     begin
+      { It came with the first one of this name. }
       if (Place < Length(Result)) and (Result[Place].Name = Item.Name) then
         Continue;
       FindHeader(List, Item.Name, Value);
@@ -286,6 +304,7 @@ begin
   Result := TFetchHeaders(C.This);
 end;
 
+{ new Headers(init). }
 procedure NewHeaders(C: TCall);
 var
   H: TFetchHeaders;
@@ -296,11 +315,13 @@ begin
   C.Return(H);
 end;
 
+{ append(name, value). }
 procedure HeadersAppend(C: TCall);
 begin
   This(C).Append(C, Narrowed(C.Text(0)), Narrowed(C.Text(1)));
 end;
 
+{ delete(name). }
 procedure HeadersDelete(C: TCall);
 var
   Name: RawByteString;
@@ -315,6 +336,7 @@ begin
   This(C).Remove(Name);
 end;
 
+{ set(name, value). }
 procedure HeadersSet(C: TCall);
 var
   Name, Value: RawByteString;
@@ -329,6 +351,7 @@ begin
   This(C).Set_(Name, Value);
 end;
 
+{ get(name): all values with commas between them, or null. }
 procedure HeadersGet(C: TCall);
 var
   Value: RawByteString;
@@ -341,6 +364,7 @@ begin
     C.ReturnNull;
 end;
 
+{ has(name). }
 procedure HeadersHas(C: TCall);
 begin
   if not IsToken(Narrowed(C.Text(0))) then
@@ -349,6 +373,7 @@ begin
     C.ReturnFlag(This(C).Has(Narrowed(C.Text(0))));
 end;
 
+{ getSetCookie(): each cookie by itself. }
 procedure HeadersCookies(C: TCall);
 var
   H: THeader;
@@ -361,6 +386,7 @@ begin
   C.ReturnTexts(Texts);
 end;
 
+{ One step of going through them. The list is made anew for each, as the script may change it on the way. }
 function HeadersPair(Obj: TScriptWrappable; Index: LongInt; out Key, Value: TTagged): Boolean;
 var
   List: THeaders;

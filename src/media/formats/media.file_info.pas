@@ -19,7 +19,7 @@ type
     Width, Height: LongInt;
   end;
 
-{ False if it is nothing known, or nothing is in it }
+{ Reads only what is needed for that. False if the kind of file is not known, or nothing is in it. }
 function ReadMediaFileInfo(const Data: RawByteString; out Info: TMediaFileInfo): Boolean;
 
 implementation
@@ -28,6 +28,8 @@ uses
   SysUtils, media.mpeg_audio;
 
 type
+  { Goes through one file. Everything in there may be wrong, so nothing is read beyond the end, and every step goes
+    forward. }
   TReader = record
     Data: RawByteString;
     Info: TMediaFileInfo;
@@ -79,6 +81,7 @@ begin
     Result := 0;
 end;
 
+{ A number of up to eight bytes, with the highest one first. }
 function TReader.Whole(I: SizeInt; Count: LongInt): QWord;
 begin
   Result := 0;
@@ -90,11 +93,13 @@ begin
   end;
 end;
 
+{ The four letters that name a part of a file. }
 function TReader.Letters(I: SizeInt): RawByteString;
 begin
   Result := Copy(Data, I, 4);
 end;
 
+{ The same bits as a number with a point. }
 function DoubleOf(Bits: QWord): Double;
 begin
   Move(Bits, Result, SizeOf(Result));
@@ -105,6 +110,7 @@ begin
   Move(Bits, Result, SizeOf(Result));
 end;
 
+{ In WebM the zeros in front of the first one in a number say how many bytes it has. }
 function TReader.VarInt(var I: SizeInt; IsSize: Boolean; out Value: Int64): Boolean;
 var
   Count: LongInt;
@@ -118,6 +124,7 @@ begin
   while First and ($100 shr Count) = 0 do
     Inc(Count);
   Value := Int64(Whole(I, Count));
+  { In a size the bit that says so does not count, and all ones mean that the size was not known when it was written. }
   if IsSize then
   begin
     Value := Value and ((Int64(1) shl (7 * Count)) - 1);
@@ -129,6 +136,7 @@ begin
   Result := True;
 end;
 
+{ The size of a film: that of the pictures, or how they are to be shown if that is given in pixels. }
 procedure TReader.ReadVideo(I, Stop: SizeInt);
 var
   Id, Size, Value, Units, ShownWidth, ShownHeight: Int64;
@@ -158,6 +166,7 @@ begin
   end;
 end;
 
+{ One track: a film or a sound. }
 procedure TReader.ReadTrack(I, Stop: SizeInt);
 var
   Id, Size: Int64;
@@ -175,6 +184,8 @@ begin
   end;
 end;
 
+{ WebM is a tree of elements, each with its number and its size. Those that have others in them are entered, and the
+  rest is passed over. }
 procedure TReader.ReadElements(I, Stop: SizeInt);
 var
   Id, Size, Track: Int64;
@@ -183,6 +194,7 @@ var
 begin
   while (I < Stop) and VarInt(I, False, Id) and VarInt(I, True, Size) do
   begin
+    { A file that is cut off, or one that was written while it was made. }
     if Size > Stop - I then
       Size := Stop - I;
     case Id of
@@ -194,12 +206,14 @@ begin
       end;
       kTrackEntry: ReadTrack(I, I + Size);
       kTimecodeScale: Scale := Whole(I, Size);
+      { Four or eight bytes, but always a number with a point. }
       kDurationElement:
         if Size = 8 then
           Info.Duration := DoubleOf(Whole(I, 8))
         else if Size = 4 then
           Info.Duration := SingleOf(Whole(I, 4));
       kClusterTime: ClusterTime := Whole(I, Size);
+      { A piece of film or sound. Its time is that of the cluster and a small number that may be negative. }
       kSimpleBlock, kBlock:
       begin
         Place := I;
@@ -215,6 +229,8 @@ begin
   end;
 end;
 
+{ If nothing says how long it is, the time of the last block does. A unit is a millisecond unless something else is
+  said. }
 procedure TReader.ReadWebM;
 begin
   Scale := 1000000;
@@ -224,7 +240,7 @@ begin
   Info.Duration := Info.Duration * Scale / 1000000000;
 end;
 
-{ of MP4 }
+{ MP4 is a tree of boxes, each with its size and four letters. Those that matter are entered. }
 procedure TReader.ReadBoxes(I, Stop: SizeInt; Depth: LongInt);
 var
   Size: Int64;
@@ -249,6 +265,7 @@ begin
     Size := Whole(I, 4);
     Kind := Letters(I + 4);
     Head := 8;
+    { A size that needs more than 32 bits stands behind the letters. A zero means up to the end. }
     if Size = 1 then
     begin
       Size := Int64(Whole(I + 8, 8));
@@ -256,11 +273,13 @@ begin
     end
     else if Size = 0 then
       Size := Stop - I;
+    { This cannot be right. }
     if (Size < Head) or (Size > Stop - I) then
       Exit;
     First := I + Head;
     if ((Kind = 'moov') or (Kind = 'trak') or (Kind = 'mdia') or (Kind = 'mvex')) and (Depth < 8) then
       ReadBoxes(First, I + Size, Depth + 1)
+    { How long the whole is, and in which unit. The first byte says whether the numbers are long. }
     else if Kind = 'mvhd' then
     begin
       if At(First) = 1 then
@@ -279,8 +298,10 @@ begin
         Info.Duration := Duration / Scale;
       end;
     end
+    { A file in pieces says it here. }
     else if (Kind = 'mehd') and (Info.Duration = 0) and (Scale > 0) then
       Info.Duration := DurationAt(First + 4) / Scale
+    { A track with its size, which stands at the end of the box, behind the matrix that turns it. }
     else if (Kind = 'tkhd') and (Info.Width = 0) then
     begin
       Info.Width := Whole(I + Size - 8, 2);
@@ -293,6 +314,7 @@ begin
         Info.Height := Units;
       end;
     end
+    { What kind of track it is. }
     else if Kind = 'hdlr' then
       if Letters(First + 8) = 'vide' then
         Info.HasVideo := True
@@ -302,6 +324,7 @@ begin
   end;
 end;
 
+{ A file of pages. Each says how many samples there were at its end, so the last one tells the length. }
 procedure TReader.ReadOgg;
 var
   I: SizeInt;
@@ -318,10 +341,12 @@ begin
     Position := Int64(SwapEndian(Whole(I + 6, 8)));
     if Position > Last then
       Last := Position;
+    { The size of a page is the sum of the sizes of its segments. }
     Segments := At(I + 26);
     Size := 27 + Segments;
     for K := 0 to Segments - 1 do
       Inc(Size, At(I + 27 + K));
+    { The first page says how it was made, and with how many samples in a second. }
     if Rate = 0 then
     begin
       K := I + 27 + Segments;
@@ -340,6 +365,7 @@ begin
     Info.Duration := (Last - Skipped) / Rate;
 end;
 
+{ WAV: a head with how many bytes make a second, and the data. }
 procedure TReader.ReadWave;
 var
   I, Size: SizeInt;
@@ -364,6 +390,7 @@ begin
   end;
 end;
 
+{ The first bytes say which kind it is. }
 function ReadMediaFileInfo(const Data: RawByteString; out Info: TMediaFileInfo): Boolean;
 var
   R: TReader;
@@ -381,6 +408,7 @@ begin
     R.ReadWave
   else if Data <> '' then
   begin
+    { MP3 has no real beginning, so this is what is left. }
     SetLength(Bytes, Length(Data));
     Move(Data[1], Bytes[0], Length(Data));
     R.Info.HasAudio := MpegAudioDuration(Bytes, R.Info.Duration);

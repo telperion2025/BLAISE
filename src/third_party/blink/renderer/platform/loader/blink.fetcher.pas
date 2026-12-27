@@ -558,7 +558,6 @@ var
   Next: TGURL;
   Delay: Double;
 
-  { a page may not be told why }
   { A page may not be told why: an answer without anything in it. }
   function Fail: Boolean;
   begin

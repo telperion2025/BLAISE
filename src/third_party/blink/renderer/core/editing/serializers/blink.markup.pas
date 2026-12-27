@@ -11,6 +11,7 @@ uses
   blink.dom;
 
 type
+  { Which shadow trees are written, too: a tree of a component is otherwise left out, as if it was not there. }
   TShadowRootInclusion = record
     { those that say serializable }
     AnySerializable: Boolean;
@@ -30,6 +31,7 @@ uses
   SysUtils, blink.atomic_string, blink.qualified_name, blink.attribute, blink.literal_buffer, blink.html_elements;
 
 type
+  { The characters that would be taken for something else if they were written as they are. }
   TEntity = (kAmp, kLt, kGt, kQuot, kNbsp, kTab, kLineFeed, kCarriageReturn);
   TEntities = set of TEntity;
 
@@ -37,6 +39,7 @@ const
   kEntityCharacters: array[TEntity] of WideChar = ('&', '<', '>', '"', #160, #9, #10, #13);
   kEntityTexts: array[TEntity] of UnicodeString = ('&amp;', '&lt;', '&gt;', '&quot;', '&nbsp;', '&#9;', '&#10;',
     '&#13;');
+  { What has to be written in another way depends on where it is: a quotation mark only matters within an attribute. }
   kInText = [TEntity.kAmp, TEntity.kLt, TEntity.kGt];
   kInAttribute = kInText + [TEntity.kQuot, TEntity.kTab, TEntity.kLineFeed, TEntity.kCarriageReturn];
   kInHTMLText = kInText + [TEntity.kNbsp];
@@ -47,6 +50,8 @@ type
     Prefix, NamespaceURI: UnicodeString;
   end;
 
+  { Writes one tree. The prefixes and the namespace around are put back at the end of each element, so that what an
+    element declares is only good within it. }
   TWriter = record
     Text: TLiteralBuffer;
     IsHTML: Boolean;
@@ -72,6 +77,7 @@ type
     procedure Write(Node: TNode; ChildrenOnly: Boolean);
   end;
 
+{ The elements without contents. A browser does not write an end for them, even if a script has put something in. }
 function CannotHaveEndTag(Element: TElement): Boolean;
 begin
   Result := Element.HTMLTag in [THTMLTag.kAreaTag, THTMLTag.kBaseTag, THTMLTag.kBasefontTag, THTMLTag.kBgsoundTag,
@@ -80,11 +86,13 @@ begin
     THTMLTag.kSourceTag, THTMLTag.kTrackTag, THTMLTag.kWbrTag];
 end;
 
+{ Is it xmlns="...", which says what names without a prefix mean? }
 function IsNamespaceDeclaration(const A: TAttribute): Boolean; inline;
 begin
   Result := A.Prefix.IsEmpty and (A.LocalName = XMLNSAtom);
 end;
 
+{ Writes S and replaces the characters in Entities. What lies between two of them is taken over in one piece. }
 procedure TWriter.AddEscaped(const S: UnicodeString; Entities: TEntities);
 var
   I, Done: LongInt;
@@ -93,6 +101,7 @@ begin
   Done := 1;
   if Entities <> [] then
     for I := 1 to Length(S) do
+      { Nearly all characters are above these, so this is all that is asked of most of them. }
       if (S[I] <= '>') or (S[I] = #160) then
         for E in Entities do
           if S[I] = kEntityCharacters[E] then
@@ -102,10 +111,12 @@ begin
             Done := I + 1;
             Break;
           end;
+  { What comes after the last one. }
   if Done <= Length(S) then
     Text.AddChars(@S[Done], Length(S) - Done + 1);
 end;
 
+{ Writes a space and prefix:name="value". }
 procedure TWriter.AddAttribute(const Prefix, Name, Value: UnicodeString);
 begin
   Text.AddChar(' ');
@@ -123,6 +134,7 @@ begin
   Text.AddChar('"');
 end;
 
+{ Writes the beginning of an element, up to its name. }
 procedure TWriter.OpenTag(const Prefix, Name: UnicodeString);
 begin
   Text.AddChar('<');
@@ -136,6 +148,7 @@ end;
 
 { --- the prefixes of XML --- }
 
+{ What a prefix means here, or nothing. The innermost declaration is the last one, so the search goes backwards. }
 function TWriter.NamespaceOf(const Prefix: UnicodeString): UnicodeString;
 var
   I: LongInt;
@@ -146,6 +159,7 @@ begin
       Exit(Prefixes[I].NamespaceURI);
 end;
 
+{ From here on Prefix means URI, until the element ends. }
 procedure TWriter.AddPrefix(const Prefix, URI: UnicodeString);
 var
   P: TPrefix;
@@ -155,7 +169,8 @@ begin
   Insert(P, Prefixes, Length(Prefixes));
 end;
 
-{ '' if there is none }
+{ A prefix that already means URI here, best of all Preferred. If there is none, Preferred is the answer as long as it
+  is still free, and the empty text if it means something else. }
 function TWriter.PreferredPrefix(const URI, Preferred: UnicodeString): UnicodeString;
 var
   Used: UnicodeString;
@@ -164,6 +179,7 @@ begin
   Used := NamespaceOf(Preferred);
   if (Preferred <> '') and (Used = URI) and (Used <> '') then
     Exit(Preferred);
+  { Another prefix for the same namespace will do, unless it means something else further in. }
   for I := High(Prefixes) downto 0 do
     if (Prefixes[I].NamespaceURI = URI) and (NamespaceOf(Prefixes[I].Prefix) = URI) then
       Exit(Prefixes[I].Prefix);
@@ -173,6 +189,7 @@ begin
     Result := '';
 end;
 
+{ Makes up a prefix that nobody uses here: ns1, ns2 and so on. }
 function TWriter.NewPrefix(const URI: UnicodeString): UnicodeString;
 begin
   repeat
@@ -182,23 +199,27 @@ begin
   AddPrefix(Result, URI);
 end;
 
+{ Writes an attribute, and before it the declaration of its prefix if that is needed. }
 procedure TWriter.AddXMLAttribute(const A: TAttribute);
 var
   URI, Prefix: UnicodeString;
 begin
   URI := A.NamespaceURI;
+  { Most are in no namespace and need no prefix. }
   if URI = '' then
   begin
     AddAttribute('', A.LocalName, A.Value);
     Exit;
   end;
   Prefix := PreferredPrefix(URI, A.Prefix);
+  { It is a declaration itself. That prefix is always known. }
   if URI = kXMLNSNamespaceURI.Text then
   begin
     if A.Prefix.IsEmpty and (A.LocalName <> XMLNSAtom) then
       Prefix := 'xmlns';
   end
   else if (Prefix = '') or (NamespaceOf(Prefix) <> URI) then
+    { It has no prefix, or one that means something else here: a new one is made up. Otherwise its own is declared. }
     if (Prefix = '') or (NamespaceOf(Prefix) <> '') then
     begin
       Prefix := NewPrefix(URI);
@@ -212,6 +233,9 @@ begin
   AddAttribute(Prefix, A.LocalName, A.Value);
 end;
 
+{ Writes the beginning of an element and its attributes. The names have to be such that a reader finds the same
+  namespaces again, whatever a script has done to the tree: elements are moved, and declarations are attributes like any
+  other, which may be missing or wrong. }
 function TWriter.StartXML(Element: TElement): UnicodeString;
 var
   A: TAttribute;
@@ -219,6 +243,7 @@ var
   HasDefault, Ignores: Boolean;
   Default_, URI, Candidate, Inherited_: UnicodeString;
 
+  { The declaration of the element itself is written, and so it counts for what is within. }
   procedure TakeDefault;
   begin
     if HasDefault then
@@ -229,6 +254,7 @@ begin
   HasDefault := False;
   Default_ := '';
   Ignores := False;
+  { First what the attributes declare. }
   for I := 0 to Element.Attributes.Size - 1 do
   begin
     A := Element.Attributes[I];
@@ -241,8 +267,11 @@ begin
     else if A.Prefix = XMLNSAtom then
       AddPrefix(A.LocalName, A.Value);
   end;
+  { Then the name of the element. There are four cases: it is in the namespace that is meant without a prefix, there is
+    a prefix for its namespace, it brings its own prefix, or it has none. }
   Inherited_ := ContextNamespace;
   URI := Element.NamespaceURI;
+  { No prefix is needed. If it has a declaration of its own, that one says something else or nothing new. }
   if Inherited_ = URI then
   begin
     Ignores := HasDefault;
@@ -253,8 +282,10 @@ begin
   begin
     Result := Element.Prefix;
     Candidate := '';
+    { If the element declares its own namespace as the usual one, a prefix would be too much. }
     if (URI <> '') and ((Result <> '') or not HasDefault or (URI <> Default_)) then
       Candidate := PreferredPrefix(URI, Result);
+    { There is a prefix for it already. }
     if (Candidate <> '') and (NamespaceOf(Candidate) <> '') then
     begin
       OpenTag(Candidate, Element.LocalName);
@@ -262,6 +293,8 @@ begin
       if Default_ <> kXMLNamespaceURI.Text then
         TakeDefault;
     end
+    { It has a prefix that nobody has declared. If the element has a declaration for this prefix that says something
+      else, both would be written, so another prefix is made up. }
     else if Result <> '' then
     begin
       if Element.GetAttribute('xmlns:' + Result) <> NullAtom then
@@ -274,6 +307,7 @@ begin
     end
     else
     begin
+      { Without a prefix: from here on names without one mean the namespace of this element. }
       Ignores := not HasDefault or (Default_ <> URI);
       ContextNamespace := URI;
       OpenTag('', Element.LocalName);
@@ -281,6 +315,7 @@ begin
         AddAttribute('', 'xmlns', URI);
     end;
   end;
+  { Now the attributes. A declaration that does not fit what was written above is left out. }
   for I := 0 to Element.Attributes.Size - 1 do
   begin
     A := Element.Attributes[I];
@@ -288,6 +323,8 @@ begin
       (A.Value.Text = URI) then
       AddXMLAttribute(A);
   end;
+  { Nothing in it: it ends at once. Elements of HTML only do so if they never have contents, as a reader for HTML would
+    misunderstand the others. }
   if (Element.FirstChild = nil) and (not Element.IsHTMLElement or CannotHaveEndTag(Element)) then
   begin
     if Element.IsHTMLElement then
@@ -299,6 +336,7 @@ end;
 
 { --- HTML --- }
 
+{ In HTML the namespaces that are known have fixed prefixes, and every other attribute keeps the one that it has. }
 function HTMLPrefix(const A: TAttribute): UnicodeString;
 begin
   if A.NamespaceURI = kXMLNSNamespaceURI then
@@ -313,11 +351,13 @@ begin
   Result := A.Prefix;
 end;
 
+{ Writes the beginning of an element and all its attributes. }
 procedure TWriter.StartHTML(Element: TElement);
 var
   I: LongInt;
 begin
   OpenTag(Element.Prefix, Element.LocalName);
+  { A script has made it as an element of its own kind without the attribute. It would be lost otherwise. }
   if not Element.IsValue.IsEmpty and not Element.HasAttribute(THTMLAttr.kIsAttr) then
     AddAttribute('', 'is', Element.IsValue);
   for I := 0 to Element.Attributes.Size - 1 do
@@ -325,6 +365,8 @@ begin
   Text.AddChar('>');
 end;
 
+{ Writes a shadow tree as a template from which the parser makes the same tree again, if it is one of those that are
+  wanted. }
 procedure TWriter.WriteShadowTree(Root: TShadowRoot);
 var
   Fits: Boolean;
@@ -332,12 +374,14 @@ var
 begin
   if Root = nil then
     Exit;
+  { Either all that allow it, or those that the script has named. }
   Fits := Inclusion.AnySerializable and Root.IsSerializable;
   for Other in Inclusion.Roots do
     if Other = Root then
       Fits := True;
   if not Fits then
     Exit;
+  { The properties of the tree are attributes of the template. }
   if Root.Mode = TShadowRootMode.kOpenMode then
     Text.Append('<template shadowrootmode="open"')
   else
@@ -357,6 +401,7 @@ end;
 
 { --- both --- }
 
+{ Writes all that is in Node. What is in a template is not among its children, but in a fragment that belongs to it. }
 procedure TWriter.WriteChildren(Node: TNode);
 var
   Child: TNode;
@@ -371,17 +416,19 @@ begin
   end;
 end;
 
-{ what is in these is written as it is }
+{ What is in these is written as it is, because the parser does not look for characters written in another way there. }
 function IsRaw(Element: TElement): Boolean;
 begin
   if Element = nil then
     Exit(False);
+  { This one only where scripts run, as the parser reads its contents as a text only then. }
   if Element.HTMLTag = THTMLTag.kNoscriptTag then
     Exit(Element.GetDocument.Window <> nil);
   Result := Element.HTMLTag in [THTMLTag.kScriptTag, THTMLTag.kStyleTag, THTMLTag.kXmpTag, THTMLTag.kIframeTag,
     THTMLTag.kPlaintextTag, THTMLTag.kNoembedTag, THTMLTag.kNoframesTag];
 end;
 
+{ Writes a node with all that is in it, or only what is in it. }
 procedure TWriter.Write(Node: TNode; ChildrenOnly: Boolean);
 var
   Element: TElement;
@@ -392,6 +439,7 @@ begin
   if Node.IsElementNode then
   begin
     Element := TElement(Node);
+    { What the element declares is forgotten again at its end. }
     SavedCount := Length(Prefixes);
     SavedNamespace := ContextNamespace;
     Prefix := '';
@@ -403,11 +451,13 @@ begin
       end
       else
         Prefix := StartXML(Element);
+    { Its contents, and its end. }
     if not (IsHTML and CannotHaveEndTag(Element)) then
     begin
       if IsHTML then
         WriteShadowTree(Element.AuthorShadowRoot);
       WriteChildren(Element);
+      { In XML one without contents has ended already. }
       if not ChildrenOnly and (IsHTML or (Element.FirstChild <> nil) or (Element.IsHTMLElement and not
         CannotHaveEndTag(Element))) then
       begin
@@ -426,7 +476,9 @@ begin
     Exit;
   end;
   if not ChildrenOnly then
+    { All that is not an element. }
     case Node.GetNodeType of
+      { A text: in XML a CDATA section stays one, and in HTML it depends on the element around. }
       TNodeType.kTextNode, TNodeType.kCdataSectionNode:
         if not IsHTML and (Node.GetNodeType = TNodeType.kCdataSectionNode) then
         begin
@@ -456,6 +508,7 @@ begin
           Text.Append(TProcessingInstruction(Node).Data);
           Text.Append('?>');
         end;
+      { The doctype, with its two addresses if it has them. }
       TNodeType.kDocumentTypeNode:
         begin
           Doctype := TDocumentType(Node);
@@ -474,6 +527,7 @@ begin
             Text.AddChar('>');
           end;
         end;
+      { The document itself is not written, only the declaration at the beginning of XML. }
       TNodeType.kDocumentNode:
         if TDocument(Node).HasXMLDeclaration then
         begin
@@ -490,6 +544,8 @@ begin
   WriteChildren(Node);
 end;
 
+{ The text in HTML, with the shadow trees that are wanted. What a shadow tree has in it is written without the template
+  around it. }
 function HTMLOf(Node: TNode; ChildrenOnly: Boolean; const Inclusion: TShadowRootInclusion): UnicodeString;
 var
   W: TWriter;
@@ -503,6 +559,7 @@ begin
   Result := W.Text.AsString;
 end;
 
+{ The same without any shadow trees. }
 function HTMLOf(Node: TNode; ChildrenOnly: Boolean): UnicodeString;
 var
   None: TShadowRootInclusion;
@@ -512,6 +569,7 @@ begin
   Result := HTMLOf(Node, ChildrenOnly, None);
 end;
 
+{ The text in XML. The prefix xml is known from the beginning. }
 function XMLOf(Node: TNode; ChildrenOnly: Boolean): UnicodeString;
 var
   W: TWriter;

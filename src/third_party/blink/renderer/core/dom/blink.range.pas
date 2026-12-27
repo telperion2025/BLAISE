@@ -400,7 +400,6 @@ var
     Result.Insert(Node, nil);
   end;
 
-  { of text: what goes }
   { A part of a text: a copy of the node with only this part of it, which is gone from the original if it is taken out.
     }
   procedure CopyText(Node: TNode; Offset, Count: LongInt);

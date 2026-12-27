@@ -12,6 +12,7 @@ uses
   url.gurl, v8.objects, blink.event, blink.fetch_body, blink.fetcher, blink.heap, blink.v8_binding;
 
 type
+  { What a script sees as a Request. TFetchRequest is the record that goes to the network. }
   TFetchRequestObject = class(TFetchBody)
   public
     Method: RawByteString;
@@ -26,9 +27,10 @@ type
     function IdlInterface: LongInt; override;
   end;
 
-{ of a request or an address and a RequestInit, which may be nil. nil after an error }
+{ Makes one of what fetch() and new Request() get: a request or an address, and settings, which may be nil. nil after an
+  error. }
 function MakeRequest(C: TCall; const Input: TIdlValue; Init: PIdlValue): TFetchRequestObject;
-{ as the network wants it }
+{ The same as the network wants it. }
 function RequestToSend(R: TFetchRequestObject; Realm: TRealm): TFetchRequest;
 procedure RegisterRequests;
 
@@ -49,6 +51,7 @@ begin
   Visitor.Trace(Signal);
 end;
 
+{ The usual methods are written with capitals, whatever the script says. Others stay as they are. }
 function NormalizedMethod(const Method: RawByteString): RawByteString;
 const
   kKnown: array[0..5] of RawByteString = ('DELETE', 'GET', 'HEAD', 'OPTIONS', 'POST', 'PUT');
@@ -73,7 +76,7 @@ var
   HasInit: Boolean;
   Address: TGURL;
 
-  { a word of the settings. False if it is not there }
+  { Reads a word of the settings. False, and Text stays as it is, if it is not there. }
   function Setting(Name: PAnsiChar; var Text: UnicodeString): Boolean;
   begin
     F := nil;
@@ -91,6 +94,7 @@ var
     Result := (Init <> nil) and (Init.Field(Name) <> nil) and Init.Field(Name).IsThere;
   end;
 
+  { Throws, and gives what is to be returned then. }
   function Fail(const Message: UnicodeString): TFetchRequestObject;
   begin
     C.ThrowType(Message);
@@ -98,6 +102,7 @@ var
   end;
 
 begin
+  { First where it comes from: another request with all that it has, or an address with the usual settings. }
   R := TFetchRequestObject.Create;
   W := WindowOfRealm(C.Realm);
   HasInit := False;
@@ -135,8 +140,10 @@ begin
     R.Cache := 'default';
     R.Redirect := 'follow';
   end;
+  { Only the browser itself goes to pages. }
   if (R.Mode = 'navigate') then
     R.Mode := 'same-origin';
+  { Then the settings, one after the other. A page may only name itself or nothing as the one that asks. }
   if Setting('referrer', R.Referrer) then
     if R.Referrer = '' then
       R.Referrer := 'no-referrer'
@@ -164,6 +171,7 @@ begin
     if There('keepalive') then
       R.KeepAlive := Init.FieldFlag('keepalive');
     F := Init.Field('method');
+    { Any word can be a method, except for a few. }
     if There('method') then
     begin
       Method := Narrowed(F.Text);
@@ -177,16 +185,19 @@ begin
     if There('signal') then
       Follows := TAbortSignal(F.Obj);
   end;
+  { A signal of its own, which follows the one that was given. }
   R.Signal := TAbortSignal.Create(C.Realm);
   R.Signal.Reason := UndefinedValue;
   if Follows <> nil then
     R.Signal.Follow(Follows);
+  { Without the consent of the other side only what a form or a picture could do as well. }
   if R.Mode = 'no-cors' then
   begin
     if (R.Method <> 'GET') and (R.Method <> 'HEAD') and (R.Method <> 'POST') then
       Exit(Fail('''' + Widened(R.Method) + ''' is unsupported in no-cors mode.'));
     R.Headers.Guard := THeadersGuard.kRequestNoCors;
   end;
+  { Now the headers, as the mode says which are allowed. }
   if There('headers') then
   begin
     if not R.Headers.Fill(C, Init.Field('headers')^) then
@@ -199,6 +210,7 @@ begin
       if not R.Headers.Append(C, H.Name, H.Value) then
         Exit(nil);
   end;
+  { And the body: from the settings, or from the other request, which has none any more then. }
   F := nil;
   if Init <> nil then
     F := Init.Field('body');
@@ -226,6 +238,7 @@ begin
   Result := R;
 end;
 
+{ Words become values. }
 function RequestToSend(R: TFetchRequestObject; Realm: TRealm): TFetchRequest;
 var
   W: TDOMWindow;
@@ -237,6 +250,7 @@ begin
   Result.Body := R.Data;
   Result.HasBody := R.HasBody;
   Result.Origin := RawByteString(W.Origin);
+  { The usual: the page that asks. The rules for how much of it is told come later. }
   if R.Referrer = 'client' then
     Result.Referrer := PageThatAsks(W)
   else if R.Referrer <> 'no-referrer' then
@@ -268,6 +282,7 @@ begin
   Result := TFetchRequestObject(C.This);
 end;
 
+{ new Request(input, settings). }
 procedure NewRequest(C: TCall);
 var
   R: TFetchRequestObject;
@@ -292,6 +307,7 @@ procedure GetSignal(C: TCall); begin C.Return(This(C).Signal); end;
 procedure GetDuplex(C: TCall); begin C.ReturnText('half'); end;
 procedure GetNo(C: TCall); begin C.ReturnFlag(False); end;
 
+{ The two words within have other names for a script. }
 procedure GetReferrer(C: TCall);
 begin
   if This(C).Referrer = 'client' then
@@ -302,6 +318,7 @@ begin
     C.ReturnText(This(C).Referrer);
 end;
 
+{ clone(): both can be sent. Its signal follows that of the original. }
 procedure CloneRequest(C: TCall);
 var
   R, Old: TFetchRequestObject;

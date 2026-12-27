@@ -18,6 +18,7 @@ uses
   url.gurl, v8.objects, blink.event, blink.event_loop, blink.fetcher, blink.heap, blink.local_frame, blink.message_port;
 
 type
+  { The global object of a worker. }
   TWorkerScope = class(TDOMWindow)
   private
     FInterface: LongInt;
@@ -45,6 +46,8 @@ type
     function Load(const Url: TGURL; out Delay: Double): Boolean;
     procedure Run;
   private
+    { Its script: a text or a module, from when it is loaded until it runs. If the module is broken, FError is what it
+      threw. }
     FText: UnicodeString;
     FModule: TTagged;
     FIsBroken: Boolean;
@@ -71,7 +74,7 @@ uses
   SysUtils, v8.bootstrapper, v8.roots, blink.dom, blink.dom_window, blink.idl,
   blink.modulator, blink.reflection, blink.script_controller, blink.text_resource_decoder, blink.v8_binding;
 
-{ for the next one to tell }
+{ An error goes from the worker to the page. What was thrown stays behind, as it is an object of the worker. }
 function CopyOfError(Event: TEvent): TEvent;
 const
   kTexts: array[0..1] of PAnsiChar = ('message', 'filename');
@@ -96,6 +99,7 @@ begin
   Visitor.Trace(Event);
 end;
 
+{ The page may be gone by now. }
 procedure TWorkerTask.Run;
 var
   W: TDOMWindow;
@@ -112,6 +116,7 @@ begin
   end;
 end;
 
+{ What a worker and its page say to each other always arrives a little later, as if they ran side by side. }
 procedure PostEvent(Window: TDOMWindow; Target: TEventTarget; Event: TEvent);
 var
   T: TWorkerTask;
@@ -125,6 +130,7 @@ end;
 
 { --- TWorkerScope --- }
 
+{ Makes the global object, and a document that nobody sees, which has the address of the script. }
 constructor TWorkerScope.Create(AInterface: LongInt; Owner: TDOMWindow; const Url: TGURL);
 var
   D: TDocument;
@@ -143,6 +149,8 @@ begin
   Document := D;
   Stage := TLoadStage.kLoaded;
   ReadyState := TReadyState.kComplete;
+  { Where it belongs: a script within its own address belongs to nobody, and one made by a script to the page that did
+    it. }
   if Url.SchemeIs('data') then
     Origin := 'null'
   else if Url.SchemeIs('blob') then
@@ -171,6 +179,7 @@ begin
   Result := FInterface;
 end;
 
+{ It runs as long as one of the pages that use it is there. }
 function TWorkerScope.IsShown: Boolean;
 var
   W: TDOMWindow;
@@ -182,6 +191,7 @@ begin
   Result := False;
 end;
 
+{ What no listener here has dealt with goes to the object in the page. A worker that is shared has none. }
 function TWorkerScope.PassError(Event: TEvent): Boolean;
 begin
   Result := Worker <> nil;
@@ -189,6 +199,7 @@ begin
     PostEvent(Owners[0], Worker, CopyOfError(Event));
 end;
 
+{ Messages may come before the script has set its listener, so they wait until it has run. }
 procedure TWorkerScope.Take(const Message: TMessage);
 begin
   if HasRun then
@@ -210,6 +221,7 @@ begin
   Result := Answer.Text(TResourceContentType.kPlainText, 'UTF-8');
 end;
 
+{ A request that comes from W. }
 function RequestFor(W: TDOMWindow; const Url: TGURL): TFetchRequest;
 begin
   Result := TFetchRequest.Get(Url);
@@ -218,6 +230,8 @@ begin
   Result.ReferrerPolicy := W.ReferrerPolicy;
 end;
 
+{ The script has to be of the same origin as the page, or within its address. Module graphs are fetched with all that
+  they need. }
 function TWorkerScope.Load(const Url: TGURL; out Delay: Double): Boolean;
 var
   Before: Double;
@@ -245,8 +259,10 @@ begin
     Result := Fetch(Request, Answer) and IsScript(Answer);
     if Result then
     begin
+      { What comes with the script counts for the worker, as it does for a page. }
       if FindHeader(Answer.Headers, 'Referrer-Policy', Policy) then
         ReferrerPolicy := TakePolicy(Policy);
+      { What follows # is never sent, so the answer does not have it. The worker can see it. }
       if Url.HasRef and not Answer.Url.HasRef then
         Answer.Url := Url;
       Document.Url := UrlText(Answer.Url);
@@ -256,6 +272,7 @@ begin
   Delay := SumOfDelays - Before;
 end;
 
+{ Runs the script, and then delivers what has waited. }
 procedure TWorkerScope.Run;
 var
   Value: TTagged;
@@ -277,6 +294,7 @@ end;
 
 { --- for scripts --- }
 
+{ A call such as postMessage() has no object in front of it. }
 function This(C: TCall): TWorkerScope;
 begin
   if C.This is TWorkerScope then
@@ -290,8 +308,10 @@ procedure GetLocation(C: TCall); begin C.Return(PartOf(This(C), iWorkerLocation)
 procedure GetNavigator(C: TCall); begin C.Return(PartOf(This(C), iWorkerNavigator)); end;
 procedure GetOrigin(C: TCall); begin C.ReturnText(This(C).Origin); end;
 procedure GetName(C: TCall); begin C.ReturnText(This(C).Name); end;
+{ close(): the task that runs goes on to its end, and then nothing more happens. }
 procedure CloseScope(C: TCall); begin This(C).IsClosed := True; end;
 
+{ importScripts(): runs scripts at once, one after the other. This is only possible because a worker may wait. }
 procedure ImportScripts(C: TCall);
 var
   W: TWorkerScope;
@@ -307,6 +327,7 @@ begin
   end;
   Urls := nil;
   SetLength(Urls, C.Count);
+  { All addresses are looked at before the first one is fetched. }
   for I := 0 to C.Count - 1 do
   begin
     Urls[I] := CompleteUrl(W.Document, C.Text(I));
@@ -328,6 +349,7 @@ begin
   end;
 end;
 
+{ postMessage() in a worker: it arrives at the object Worker in the page. }
 procedure PostToPage(C: TCall);
 var
   W: TWorkerScope;

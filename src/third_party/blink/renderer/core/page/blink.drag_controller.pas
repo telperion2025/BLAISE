@@ -30,8 +30,10 @@ uses
 
 type
   Kw = TCSSValueID;
+  { What somebody pulls at: an element that says that it can be dragged, a link, or a picture. }
   TDragKind = (kNone, kElement, kLink, kImage);
 
+  { All that there is to know about what is being dragged. It belongs to the window of the outermost page. }
   TDrag = class(TScriptWrappable)
   public
     { what is dragged, and what its own events have }
@@ -63,7 +65,7 @@ end;
 
 { --- the events --- }
 
-{ True if a script canceled it, which is to say that it wants it }
+{ Sends one of the events of dragging, with the place of the mouse and the data. }
 function SendDrag(const EventType: UnicodeString; Target, Related: TElement; const Input: TPointerInput;
   Data: TDataTransfer): Boolean;
 var
@@ -72,12 +74,16 @@ var
 begin
   if (Target = nil) or not Target.IsConnected or (WindowOf(Target) = nil) then
     Exit(False);
+  { An event does not show elements of other documents. }
   if (Related <> nil) and (Related.GetDocument <> Target.GetDocument) then
     Related := nil;
   Shown := Input;
+  { The button that is held is not what this event is about. }
   Shown.Button := 0;
   E := MakeEvent(iDragEvent, EventType, Target, Shown, Related);
+  { These two only tell what has happened. }
   E.Cancelable := (EventType <> 'dragleave') and (EventType <> 'dragend');
+  { A script says here what would happen if it was dropped. It begins with what is usual. }
   if (EventType = 'dragenter') or (EventType = 'dragover') then
     Data.SetUsualDropEffect
   else if EventType = 'dragleave' then
@@ -90,6 +96,7 @@ end;
 
 { --- the start --- }
 
+{ Is there text directly in the element? }
 function HasOwnText(Element: TElement): Boolean;
 var
   Child: TNode;
@@ -104,7 +111,7 @@ begin
   Result := False;
 end;
 
-{ a script lets somebody write in it }
+{ Can somebody write in the element, because it or one around it has contenteditable? }
 function IsEditable(Element: TElement): Boolean;
 begin
   while Element <> nil do
@@ -116,13 +123,14 @@ begin
   Result := False;
 end;
 
-{ what is dragged if somebody pulls at the innermost element of Place }
+{ Goes from the innermost element outwards until one can be dragged. }
 function DraggableOf(const Place: TPlace; out Element: TElement): TDragKind;
 var
   Node: TNode;
 begin
   for Node in Place.Chain do
   begin
+    { What has no box cannot be pulled at. }
     if not (Node is TElement) or (LayoutObjectOf(Node) = nil) then
       Continue;
     Element := TElement(Node);
@@ -131,6 +139,7 @@ begin
       IsEditable(Element) and HasOwnText(Element) or (Element.HTMLTag = kSelectTag) and
       not IsActuallyDisabled(Element)) then
       Exit(TDragKind.kNone);
+    { The attribute draggable has become a style. }
     case StyleOf(Element).WebkitUserDrag of
       Kw.kNone: Continue;
       Kw.kElement:
@@ -139,6 +148,7 @@ begin
     else
       ;
     end;
+    { Pictures and links can be dragged without having to say so. }
     if Element is THTMLImageElement then
       Exit(TDragKind.kImage);
     if (Element.HTMLTag = kATag) and Element.IsLink then
@@ -148,11 +158,12 @@ begin
   Result := TDragKind.kNone;
 end;
 
-{ with addresses that are good elsewhere, too }
+{ The HTML of what is dragged. The addresses in it are written in full, as it may be put into a page somewhere else. }
 function MarkupOf(Element: TElement): UnicodeString;
 var
   Copy_: TNode;
 
+  { It works on a copy, so the page does not change. }
   procedure Resolve(Node: TNode);
   const
     kNames: array[0..2] of THTMLAttr = (kSrcAttr, kHrefAttr, kPosterAttr);
@@ -183,6 +194,7 @@ begin
   Result := HTMLOf(Copy_, False);
 end;
 
+{ The name of the kind of a picture, for the file that is made of it. }
 function TypeOfPicture(Kind: TImageKind; IsDrawing: Boolean): UnicodeString;
 begin
   if IsDrawing then
@@ -200,6 +212,7 @@ begin
   end;
 end;
 
+{ A picture is dragged as an address, as a file and as HTML. If it is in a link, the address is that of the link. }
 procedure WriteImage(Data: TDataObject; Image: THTMLImageElement; const Link: UnicodeString);
 var
   Item: TDataItem;
@@ -210,6 +223,7 @@ begin
     Data.SetData(kUriList, Link)
   else
     Data.SetData(kUriList, UrlText(Image.CurrentUrl));
+  { The file has the bytes as they came, if the picture is there at all. }
   if (Image.Resource <> nil) and not Image.Resource.IsBroken and (Image.Resource.Data <> nil) then
   begin
     SetLength(Bytes, Length(Image.Resource.Data));
@@ -219,13 +233,14 @@ begin
     Item := TDataItem.CreateFile(TFile.Create(Bytes, Name, TypeOfPicture(Image.Resource.Info.Kind,
       Image.Resource.IsDrawing), LoopTime div 1000));
     Item.IsOfPage := True;
+    { A picture of another site may be seen by the person, but not read by a script. }
     Item.IsHidden := not Image.IsClean;
     Data.Add(Item);
   end;
   Data.SetData(kHtmlText, MarkupOf(Image));
 end;
 
-{ what goes to other pages. Of a file that a script has made they get no more than the name }
+{ What the page on which it is dropped gets. }
 function ToOthers(Data: TDataObject; const EffectAllowed: UnicodeString): TDataObject;
 var
   Item: TDataItem;
@@ -239,7 +254,7 @@ begin
       Result.Add(Item);
 end;
 
-{ how far one has to pull before it moves }
+{ A hand is not quite still when it clicks. Links need the most, as clicking them is so frequent. }
 function IsFarEnough(Kind: TDragKind; const Down, Input: TPointerInput): Boolean;
 var
   Limit: Double;
@@ -253,6 +268,8 @@ begin
   Result := (Abs(Input.X - Down.X) >= Limit) or (Abs(Input.Y - Down.Y) >= Limit);
 end;
 
+{ The mouse has moved with its button down. This decides whether something is dragged from now on, and tells the page
+  with dragstart, which can fill in the data or cancel it. }
 function StartDrag(Page: TFrame; const Down, Input: TPointerInput): TDragStart;
 var
   Element, Around: TElement;
@@ -263,12 +280,14 @@ var
   Place: TPlace;
   Node: TNode;
 begin
+  { What counts is where the button went down. }
   Place := PlaceAt(Page, Down.X, Down.Y);
   Kind := DraggableOf(Place, Element);
   if Kind = TDragKind.kNone then
     Exit(TDragStart.kNone);
   if not IsFarEnough(Kind, Down, Input) then
     Exit(TDragStart.kNotYet);
+  { The innermost link around that place. }
   Link := '';
   for Node in Place.Chain do
     if (Link = '') and (Node is TElement) then
@@ -277,6 +296,7 @@ begin
       if Around.IsLink then
         Link := UrlAttribute(Around, TQualifiedName(kHrefAttr));
     end;
+  { What the browser itself puts in. The script finds it there and can change it. }
   Data := TDataObject.Create;
   if (Element.HTMLTag = kATag) and Element.IsLink and (Link <> '') then
   begin
@@ -284,22 +304,26 @@ begin
     Data.SetData(kPlainText, Link);
     Data.SetData(kHtmlText, MarkupOf(Element));
   end;
+  { A picture without an address is nothing that could be dragged. }
   if Kind = TDragKind.kImage then
   begin
     if THTMLImageElement(Element).CurrentUrl.IsEmpty then
       Exit(TDragStart.kRefused);
     WriteImage(Data, THTMLImageElement(Element), Link);
   end;
+  { The page may write into the data while dragstart runs, and never again. }
   Drag := TDrag.Create;
   Page.Window.Parts['drag'] := Drag;
   Drag.Source := Element;
   Drag.Given := TDataTransfer.Create(Data, TDataPolicy.kWritable);
+  { Canceled, or the element is gone from the page. }
   if SendDrag('dragstart', Element, nil, Down, Drag.Given) or not Element.IsConnected or
     (WindowOf(Element) = nil) then
   begin
     Drag.Given.Policy := TDataPolicy.kNumb;
     Exit(TDragStart.kRefused);
   end;
+  { From now on a script may only see which kinds of data there are, not what is in them. }
   Drag.Given.Policy := TDataPolicy.kTypesReadable;
   Drag.Allowed := Drag.Given.AllowedOperations;
   Drag.Shown := ToOthers(Data, Drag.Given.EffectAllowed);
@@ -315,6 +339,7 @@ end;
 
 { --- on the way --- }
 
+{ What is being dragged in this page, or nil. }
 function DragOf(Page: TFrame): TDrag; inline;
 begin
   Result := TDrag(Page.Window.Parts['drag']);
@@ -327,12 +352,15 @@ begin
   Result.SetAllowed(Drag.Allowed);
 end;
 
+{ An event for the element that is dragged, as long as it is in the page. }
 procedure TellSource(Drag: TDrag; const EventType: UnicodeString; const Input: TPointerInput);
 begin
   if Drag.Source.IsConnected then
     SendDrag(EventType, Drag.Source, nil, Input, Drag.Given);
 end;
 
+{ The mouse has moved: tells the element under it, asks whether it would take what is dragged, and with what operation.
+  }
 procedure MoveDrag(Page: TFrame; const Input: TPointerInput);
 var
   Drag: TDrag;
@@ -348,7 +376,9 @@ begin
   Before := Drag.Target;
   Drag.IsWanted := False;
   Drag.Field := nil;
+  { Each time a new object: what a script keeps of it is of no use later. }
   Data := TransferFor(Drag, TDataPolicy.kTypesReadable);
+  { It is over another element: dragenter for the new one comes before dragleave for the old one. }
   if Before <> Target then
   begin
     if Target <> nil then
@@ -360,6 +390,7 @@ begin
       SendDrag('dragleave', Before, Target, Input, Data);
     Drag.HasJustEntered := Target <> nil;
   end
+  { Still over the same one: dragover again and again. }
   else if Target <> nil then
   begin
     if not Drag.HasJustEntered then
@@ -367,7 +398,9 @@ begin
     Drag.IsWanted := SendDrag('dragover', Target, nil, Input, Data);
     Drag.HasJustEntered := False;
   end;
+  { Now what would happen if it was dropped here. }
   Drag.Target := Target;
+  { The page wants it. What it says counts only if the source allows it. }
   if Drag.IsWanted then
   begin
     if Data.HasDropEffect then
@@ -381,15 +414,19 @@ begin
   else
   begin
     Drag.Operation := [];
+    { The page has not said anything, but a field takes a text by itself. }
     if (Target <> nil) and IsWritable(Target) and (Drag.Shown.Find(kPlainText) >= 0) then
     begin
       Drag.Field := Target;
       Drag.Operation := [TDragOperation.kCopy] * Drag.Allowed;
     end;
   end;
+  { The object is of no use any more, even if a script has kept it. }
   Data.Policy := TDataPolicy.kNumb;
 end;
 
+{ The button is let go, or somebody gives up: drop or dragleave for what is under the mouse, and dragend for the source.
+  }
 procedure EndDrag(Page: TFrame; const Input: TPointerInput; WasDropped: Boolean);
 var
   Drag: TDrag;
@@ -397,16 +434,20 @@ var
   Field: TElement;
 begin
   Drag := DragOf(Page);
+  { What is under the mouse at the very end counts. }
   if WasDropped then
     MoveDrag(Page, Input);
+  { It is dropped on something that takes it. }
   if WasDropped and (Drag.Operation <> []) and (Drag.Target <> nil) then
   begin
     NoteUserAction(WindowOf(Drag.Target));
     Field := Drag.Field;
     if Drag.IsWanted then
     begin
+      { Only now the page sees what is in it. }
       Data := TransferFor(Drag, TDataPolicy.kReadable);
       Data.SetDropEffect(NameOf(Drag.Operation));
+      { The page has not canceled the event, so the browser does what is usual: a field takes the text. }
       if not SendDrag('drop', Drag.Target, nil, Input, Data) and Drag.Target.IsConnected and
         IsWritable(Drag.Target) and (Drag.Shown.Find(kPlainText) >= 0) then
         Field := Drag.Target;
@@ -417,6 +458,7 @@ begin
   end
   else
   begin
+    { Nobody takes it. }
     Drag.Operation := [];
     if Drag.Target <> nil then
     begin
@@ -426,6 +468,7 @@ begin
       Data.Policy := TDataPolicy.kNumb;
     end;
   end;
+  { The source gets to know what has become of it. }
   Drag.Target := nil;
   Drag.Given.SetDropEffect(NameOf(Drag.Operation));
   TellSource(Drag, 'dragend', Input);
@@ -433,6 +476,7 @@ begin
   Page.Window.Parts['drag'] := nil;
 end;
 
+{ The unit for the mouse calls these without knowing this one. }
 procedure RegisterDrag;
 begin
   StartsDrag := StartDrag;
