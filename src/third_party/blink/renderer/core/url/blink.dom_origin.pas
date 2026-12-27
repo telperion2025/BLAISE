@@ -42,7 +42,8 @@ procedure RegisterOrigins;
 implementation
 
 uses
-  SysUtils, v8.objects, v8.object_, v8.string_, url.origin, base.strings.string_view, blink.idl, blink.v8_binding,
+  SysUtils, v8.objects, v8.object_, v8.string_, url.origin, net.registry_controlled_domain, base.strings.string_view,
+    blink.idl, blink.v8_binding,
   blink.atomic_string, blink.names, blink.qualified_name, blink.dom, blink.event, blink.dom_url, blink.reflection,
   blink.local_frame;
 
@@ -57,11 +58,14 @@ begin
   Result := iOrigin;
 end;
 
+{ An opaque origin is one that is like no other, for example that of a page in a frame with "sandbox" or of a data:
+  address. }
 function TDOMOrigin.IsOpaque: Boolean;
 begin
   Result := Text = 'null';
 end;
 
+{ Two opaque origins look the same as text, yet they are never the same. Only the very object is. }
 function TDOMOrigin.IsSame(Other: TDOMOrigin): Boolean;
 begin
   Result := (Self = Other) or (Text = Other.Text) and not IsOpaque;
@@ -72,6 +76,8 @@ begin
   Result := GURL(Origin.Text).Scheme;
 end;
 
+{ The check behind "Blocked a frame with origin ... from accessing a cross-origin frame". Old pages can make it milder
+  with document.domain, but only if both of them have set it. }
 function TDOMOrigin.MayAccess(Other: TDOMOrigin): Boolean;
 begin
   if Self = Other then
@@ -82,26 +88,20 @@ begin
   Result := (Domain = Other.Domain) and IsSame(Other);
 end;
 
-{ the last two parts of a name, or all of an address made of numbers }
+{ The part of the host that belongs to one owner: example.co.uk of www.example.co.uk, as the list of public suffixes
+  says. All of it if there is no such part, as for an address made of numbers. }
 function SiteOf(Origin: TDOMOrigin): RawByteString;
 var
   Url: TGURL;
-  I, Dots: LongInt;
 begin
   Url := GURL(Origin.Text);
-  Result := Url.Host;
-  if Url.HostIsIPAddress then
-    Exit;
-  Dots := 0;
-  for I := Length(Result) downto 1 do
-    if Result[I] = '.' then
-    begin
-      Inc(Dots);
-      if Dots = 2 then
-        Exit(Copy(Result, I + 1, MaxInt));
-    end;
+  Result := GetDomainAndRegistry(Url, INCLUDE_PRIVATE_REGISTRIES);
+  if Result = '' then
+    Result := Url.Host;
 end;
 
+{ A site is larger than an origin: www.example.org and mail.example.org are one site, if the scheme is the same. Ports
+  do not matter. }
 function TDOMOrigin.IsSameSite(Other: TDOMOrigin): Boolean;
 begin
   Result := (Self = Other) or not IsOpaque and not Other.IsOpaque and (SchemeOf(Self) = SchemeOf(Other)) and
@@ -110,6 +110,7 @@ end;
 
 { --- for scripts --- }
 
+{ The origin of an address, or nil if it is none. }
 function OfUrl(const Url: TGURL): TDOMOrigin;
 begin
   Result := nil;
@@ -117,6 +118,7 @@ begin
     Result := TDOMOrigin.Create(UTF8Decode(TOrigin.Create_(Url).Serialize));
 end;
 
+{ Where the link of an a or area element leads to. In drawings that may be written as xlink:href. }
 function OfLink(E: TElement): TDOMOrigin;
 var
   Name: TQualifiedName;
@@ -129,11 +131,14 @@ begin
   Result := OfUrl(CompleteUrl(E.GetDocument, E.GetAttribute(Name).Text));
 end;
 
+{ new Origin() gives a new opaque one, which is the same as no other. }
 procedure MakeOrigin(C: TCall);
 begin
   C.Return(TDOMOrigin.Create('null'));
 end;
 
+{ Origin.from(): takes out the origin of many kinds of things, so that scripts need not compare texts. A window only
+  tells its origin to those of the same origin. }
 procedure OriginFrom(C: TCall);
 var
   V: TTagged;
@@ -152,6 +157,8 @@ begin
     Origin := OfUrl(TDOMURL(Obj).Url)
   else if Obj is TEvent then
   begin
+    { The message event does not only have the text of the origin, but the object itself, so that also opaque ones can
+      be compared. }
     if TEvent(Obj).IdlInterface = iMessageEvent then
       Origin := TDOMOrigin(TEvent(Obj).Fields.FieldObj(kSenderField));
   end

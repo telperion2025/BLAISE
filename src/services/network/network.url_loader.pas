@@ -1,10 +1,11 @@
-{ network.url_loader - brings what pages ask for and the network together. In place of services/network/url_loader.cc and
+{ network.url_loader - brings what pages ask for and
+  the network together. In place of services/network/url_loader.cc and
   what is around it in Chromium 150. Copyright 2016 The Chromium Authors. Pascal version copyright (c) 2026
   telperion2025. BSD licence, see LICENSE.
 
   What is different here: there is one process and one thread, so nothing is sent from one to the other. The loop of
   tasks waits for the network when it has nothing else to do, and the fetcher looks after each time whether something
-  that it waits for has come. }
+  that it waits for has come. The same with WebSockets. }
 unit network.url_loader;
 
 {$mode delphi}{$H+}{$implicitexceptions off}
@@ -26,8 +27,10 @@ procedure StopNetwork;
 implementation
 
 uses
-  url.gurl, net.net_errors, net.http_stream, net.http_util, net.http_cache, net.http_response_headers,
-  net.registry_controlled_domain, blink.event_loop, blink.fetcher;
+  blaise.platform, url.gurl, net.net_errors, net.websocket_channel, net.http_stream, net.http_util, net.http_cache,
+    net.http_response_headers,
+  net.registry_controlled_domain, blink.event_loop, blink.fetcher,
+  blink.dom_websocket;
 
 type
   TNetworkStep = class(TFetchStep)
@@ -118,10 +121,68 @@ begin
   Result := TReadyStep.Create;
 end;
 
-procedure WaitForSession(Micros: Int64);
+{ --- WebSockets --- }
+
+type
+  { One that the loop of tasks looks after as long as it is there. }
+  TOpenChannel = class(TWebSocketChannel)
+  public
+    destructor Destroy; override;
+  end;
+
+var
+  Channels: array of TOpenChannel;
+
+destructor TOpenChannel.Destroy;
+var
+  I: SizeInt;
 begin
+  for I := High(Channels) downto 0 do
+    if Channels[I] = Self then
+      Delete(Channels, I, 1);
+  inherited;
+end;
+
+function OpenChannel(const Url: TGURL; const Protocols: TStringArray; const Headers: TNameValues;
+  Listener: TWebSocketListener): TWebSocketChannel;
+begin
+  Result := TOpenChannel.Create(NetworkContext, Url, Protocols, Headers, Listener);
+  SetLength(Channels, Length(Channels) + 1);
+  Channels[High(Channels)] := TOpenChannel(Result);
+end;
+
+{ Something may still come from each that has not ended. }
+function IsNetworkBusy: Boolean;
+var
+  I: SizeInt;
+begin
+  Result := HasRunningFetches;
+  for I := 0 to High(Channels) do
+    if Channels[I].State <> wsClosed then
+      Exit(True);
+end;
+
+{ Waits until something can go on, for Micros at most, or for ever if that is negative. }
+procedure WaitForSession(Micros: Int64);
+var
+  I: SizeInt;
+  Left: Int64;
+begin
+  for I := 0 to High(Channels) do
+    if (Channels[I].State <> wsClosed) and (Channels[I].Deadline < High(Int64)) then
+    begin
+      Left := Channels[I].Deadline - PlatformMicros;
+      if Left < 0 then
+        Left := 0;
+      if (Micros < 0) or (Left < Micros) then
+        Micros := Left;
+    end;
   NetworkContext.Session.Poll(Micros);
   AdvanceFetches;
+  ReleaseSocketsOfClosedPages;
+  { the listeners only post tasks, so none is freed meanwhile }
+  for I := 0 to High(Channels) do
+    Channels[I].Step;
 end;
 
 procedure StartNetwork(const UserAgent: RawByteString);
@@ -132,7 +193,8 @@ begin
   NetworkContext.UserAgent := UserAgent;
   NetworkContext.AcceptLanguage := 'en-US,en;q=0.9';
   OnStartFetch := StartStep;
-  OnIsNetworkBusy := HasRunningFetches;
+  OnIsNetworkBusy := IsNetworkBusy;
+  OnOpenWebSocket := OpenChannel;
   OnWaitForNetwork := WaitForSession;
 end;
 
@@ -142,6 +204,7 @@ begin
     Exit;
   OnStartFetch := nil;
   OnIsNetworkBusy := nil;
+  OnOpenWebSocket := nil;
   OnWaitForNetwork := nil;
   DropFetches;
   NetworkContext.Free;

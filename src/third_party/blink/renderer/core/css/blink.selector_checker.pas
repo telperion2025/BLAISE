@@ -152,6 +152,7 @@ end;
 
 { --- attributes --- }
 
+{ [type="A" i] and a few attributes of HTML that never cared about case. }
 function MatchesCase(const A, B: UnicodeString; IgnoreCase: Boolean): Boolean; inline;
 begin
   if IgnoreCase then Result := EqualIgnoringAsciiCase(A, B) else Result := A = B;
@@ -235,6 +236,7 @@ begin
     NamespaceMatches(Element, Name);
 end;
 
+{ Classes are atoms: two of them are the same if their addresses are, so this is only a few comparisons of numbers. }
 function HasClass(Element: TElement; const Name: TAtomicString): Boolean;
 var I: SizeInt;
 begin
@@ -248,6 +250,7 @@ begin
   Result := (A.LocalName = B.LocalName) and (A.NamespaceURI = B.NamespaceURI);
 end;
 
+{ :empty: comments do not count, but a single space does. }
 function IsEmptyElement(Element: TElement): Boolean;
 var Node: TNode;
 begin
@@ -283,6 +286,7 @@ begin
   Result := Element.HTMLTag in [kAudioTag, kVideoTag];
 end;
 
+{ :lang(de) also finds de-AT, but not den: the range must end at a -. }
 function CheckLanguage(Element: TElement; const Ranges: TAtomicStrings): Boolean;
 var
   Language: TAtomicString;
@@ -304,6 +308,8 @@ end;
 
 { --- TSelectorChecker --- }
 
+{ A selector is read from right to left: "nav > a.on" first looks at the element itself (a.on), and only if that fits at
+  what is around it. Most selectors fail at the first step, so this is quick. }
 function TSelectorChecker.Match(const Context: TSelectorCheckingContext; out Match: TSelectorMatchResult): Boolean;
 var First: TSelectorCheckingContext;
 begin
@@ -320,6 +326,8 @@ begin
   Result := Match(Context, Ignored);
 end;
 
+{ The heart of it. Checks one simple selector (such as .on), then goes on to the next on the left: MatchForSubSelector
+  if it is about the same element, MatchForRelation if there is a space, > , + or ~ between them. }
 function TSelectorChecker.MatchSelector(const Context: TSelectorCheckingContext; var Match: TSelectorMatchResult):
   TMatchStatus;
 var
@@ -330,6 +338,8 @@ begin
     (Context.Selector.IsScopeContaining or Context.Selector.IsLastInComplexSelector) then
     Exit(MatchForScopeActivation(Context, Match));
 
+  { Rules are kept sorted by id, class or tag. If the rule was found under the class "on", there is no need to check
+    again that the element has it. }
   if not (Context.Selector.IsCoveredByBucketing and not Context.IsSubSelector) then
   begin
     OneResult := Match;
@@ -343,16 +353,19 @@ begin
   end;
   if (Context.Selector.IsLastInComplexSelector or
     not (Context.Selector.Relation in [kSubSelector, kPseudoChild])) and
+    { The rightmost part has been read. We want the style of ::before, but this selector is not for it. }
     (Context.PseudoId <> kPseudoIdNone) and (Context.PseudoId <> Match.DynamicPseudo) then
     Exit(kSelectorFailsCompletely);
   if Context.Selector.IsLastInComplexSelector then Exit(kSelectorMatches);
   if Context.Selector.Relation = kSubSelector then Exit(MatchForSubSelector(Context, Match));
+  { What is further to the left is about other elements. Their pseudo-elements must not get mixed up with ours. }
   Pseudo := Match.DynamicPseudo;
   Match.DynamicPseudo := kPseudoIdNone;
   Result := MatchForRelation(Context, Match);
   Match.DynamicPseudo := Pseudo;
 end;
 
+{ On to the next simple selector for the same element, as from .on to a in "a.on". }
 function TSelectorChecker.MatchForSubSelector(const Context: TSelectorCheckingContext;
   var Match: TSelectorMatchResult): TMatchStatus;
 var Next: TSelectorCheckingContext;
@@ -364,6 +377,7 @@ begin
   Result := MatchSelector(Next, Match);
 end;
 
+{ A rule in @scope is tried once for each element that a scope begins at, since :scope means something else each time. }
 function TSelectorChecker.MatchForScopeActivation(const Context: TSelectorCheckingContext;
   var Match: TSelectorMatchResult): TMatchStatus;
 var
@@ -389,6 +403,10 @@ begin
   Result := kSelectorFailsLocally;
 end;
 
+{ The element is fine; now for those around it. The answers other than "matches" tell how far there is any sense in
+  looking on: kSelectorFailsLocally only rules out this place, kSelectorFailsAllSiblings also all before it under the
+  same parent, and kSelectorFailsCompletely everything. That keeps selectors with many spaces from trying each
+  combination. }
 function TSelectorChecker.MatchForRelation(const Context: TSelectorCheckingContext;
   var Match: TSelectorMatchResult): TMatchStatus;
 var
@@ -452,6 +470,7 @@ begin
       end;
       Result := kSelectorFailsAllSiblings;
     end;
+    { From a part of a control, such as the text of a placeholder, out to the control itself. }
     kUAShadow:
     begin
       Next.Element := Next.Element.ShadowHost;
@@ -488,6 +507,8 @@ begin
   end;
 end;
 
+{ Does this single simple selector fit? For the host of a shadow tree the style sheets inside can only use :host and its
+  like: the host belongs to the tree outside. }
 function TSelectorChecker.CheckOne(const Context: TSelectorCheckingContext; var Match: TSelectorMatchResult):
   Boolean;
 begin
@@ -507,6 +528,7 @@ begin
   end;
 end;
 
+{ For :is(), :not(), :where() and all others with a list in brackets: one that fits is enough. }
 function TSelectorChecker.MatchesAnyInList(const Context: TSelectorCheckingContext; List: PCSSSelector): Boolean;
 var
   Sub: TSelectorCheckingContext;
@@ -525,7 +547,8 @@ begin
   Result := False;
 end;
 
-{ all elements are looked at that may be the right end of the argument }
+{ :has() turns the question around: from the element down to those that may fit the argument. So it depends on the first
+  relation in the argument where to look, for example only among the children for :has(> img). }
 function TSelectorChecker.CheckHas(const Context: TSelectorCheckingContext): Boolean;
 var
   Sub: TSelectorCheckingContext;
@@ -601,6 +624,7 @@ begin
         while Node <> nil do
         begin
           if Check(Node) or (not IsCompound and CheckDescendants(Node)) then Exit(True);
+          { For + only the very next one counts. }
           if IsCompound and (Leftmost = kRelativeDirectAdjacent) then Break;
           Node := NextElementSibling(Node);
         end;
@@ -610,7 +634,8 @@ begin
   Result := False;
 end;
 
-{ :host and :host-context, perhaps with selectors in brackets }
+{ What is in the brackets is about the host as an element of the tree outside. :host-context() also tries everything
+  above the host, through all shadow trees. }
 function TSelectorChecker.CheckHost(const Context: TSelectorCheckingContext): Boolean;
 var
   List: PCSSSelector;
@@ -635,6 +660,7 @@ begin
   end;
 end;
 
+{ :scope. Without @scope that is the root of the page, the same as :root. }
 function TSelectorChecker.CheckScope(const Context: TSelectorCheckingContext): Boolean;
 begin
   if Context.Scope = nil then Result := False
@@ -642,6 +668,9 @@ begin
   else Result := Context.Element = Context.Element.GetDocument.DocumentElement;
 end;
 
+{ The number of the element among its siblings, for :nth-child() and the like. All siblings get their number at the same
+  time, because they will be asked next; otherwise a list with a thousand lines would be gone through a thousand times.
+  }
 function TSelectorChecker.NthIndex(Element: TElement; Kind: TNthKind): LongInt;
 var
   Found: THashMap<TElement, LongInt>.PEntry;
@@ -676,6 +705,7 @@ begin
   end;
 end;
 
+{ Here the numbers depend on the selectors in the brackets, so nothing is kept. }
 function TSelectorChecker.NthIndexOf(const Context: TSelectorCheckingContext; FromLast: Boolean): LongInt;
 var Sibling: TSelectorCheckingContext;
 begin
@@ -705,6 +735,8 @@ begin
     Element.AuthorShadowRoot.DelegatesFocus and Element.AuthorShadowRoot.ShadowIncludes(Focused);
 end;
 
+{ One line for each pseudo-class. Those that are not here, among them all that Chromium reads but that never apply here,
+  do not fit. }
 function TSelectorChecker.CheckPseudoClass(const Context: TSelectorCheckingContext): Boolean;
 var
   Selector: PCSSSelector;
@@ -718,6 +750,7 @@ begin
     kPseudoNot: Result := not MatchesAnyInList(Context, Selector.SelectorList.First);
     kPseudoHost, kPseudoHostContext: Result := CheckHost(Context);
     kPseudoIs, kPseudoWhere, kPseudoAny: Result := MatchesAnyInList(Context, Selector.SelectorListOrParent);
+    { The & of nested rules: the selectors of the rule around it, or :scope if there is none. }
     kPseudoParent:
     begin
       List := Selector.SelectorListOrParent;
@@ -800,12 +833,16 @@ begin
       Result := IsMedia(Element) and Assigned(MatchesMediaState) and MatchesMediaState(Element, Selector.PseudoType);
     kPseudoPaused: Result := IsMedia(Element) and (not Assigned(MatchesMediaState) or
       MatchesMediaState(Element, kPseudoPaused));
+    { Without scripts no media ever play, so the attribute is all there is to know. }
     kPseudoMuted:
       if Assigned(MatchesMediaState) then Result := IsMedia(Element) and MatchesMediaState(Element, kPseudoMuted)
       else Result := IsMedia(Element) and Element.HasAttribute(kMutedAttr);
   end;
 end;
 
+{ There are two kinds. Some pseudo-elements are real elements in the shadow tree of a control, slot or component, and
+  can be compared like others. The rest, such as ::before, have no element; then this always fits and tells in Match
+  which one the rule is for. }
 function TSelectorChecker.CheckPseudoElement(const Context: TSelectorCheckingContext;
   var Match: TSelectorMatchResult): Boolean;
 
@@ -874,6 +911,7 @@ end;
 
 { --- @scope --- }
 
+{ For the two lists of selectors of "@scope (from) to (to)". }
 function TSelectorChecker.MatchesWithScope(Element: TElement; List: PCSSSelector; Scope: TContainerNode): Boolean;
 var Context: TSelectorCheckingContext;
 begin
@@ -889,7 +927,9 @@ begin
   Result := False;
 end;
 
-{ Outer: those of the @scope around it }
+{ At which elements around this one does the scope begin, and how far away are they? What was found for the parent is
+  taken over with one more step of distance, unless the scope ends at this element; then come those that begin here. The
+  result is kept for each element, so all of a page only costs one visit per element. }
 function TSelectorChecker.CalculateActivations(Element: TElement; StyleScope: TStyleScope;
   const Outer: TScopeActivations): TScopeActivations;
 
@@ -943,6 +983,8 @@ begin
   FActivations.Set_(StyleScope, Map);
 end;
 
+{ Scopes can be nested: an inner one begins only within the outer one. Without a parent the whole tree of the style
+  sheet is the outer one, at a distance that is further than any other. }
 function TSelectorChecker.EnsureActivations(Element: TElement; StyleScope: TStyleScope; Scope: TContainerNode):
   TScopeActivations;
 var

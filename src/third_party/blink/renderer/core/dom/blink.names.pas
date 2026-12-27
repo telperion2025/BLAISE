@@ -29,7 +29,9 @@ uses
 type
   TPart = (kPrefixPart, kElementPart, kAttributePart);
 
-{ the first character that may not be there, or 0 if all may. Name is not empty }
+{ The rules of the DOM standard for names, as they are since 2025: they allow nearly everything that the parser of HTML
+  can produce. A name that begins with a letter may go on with almost any character; other beginnings (:, _ and
+  everything beyond ASCII) are followed by a smaller choice, for the sake of old XML. }
 function BadCharacter(const Name: UnicodeString; Part: TPart; out Bad: WideChar): Boolean;
 var
   I: LongInt;
@@ -66,6 +68,7 @@ begin
   Result := (Name <> '') and not BadCharacter(Name, TPart.kAttributePart, Bad);
 end;
 
+{ For createDocumentType(): what would end the doctype too early when it is written as HTML may not be in it. }
 function IsValidDoctypeName(const Name: UnicodeString): Boolean;
 var
   C: WideChar;
@@ -76,8 +79,11 @@ begin
   Result := True;
 end;
 
+{ The name of an element that a script defines has a - in it, so that it never gets into the way of names that HTML may
+  have one day. }
 function IsValidCustomElementName(const Name: UnicodeString): Boolean;
 const
+  { SVG and MathML had these names with a - before custom elements were thought of. }
   kTaken: array[0..7] of UnicodeString = ('annotation-xml', 'color-profile', 'font-face', 'font-face-src',
     'font-face-uri', 'font-face-format', 'font-face-name', 'missing-glyph');
 var
@@ -90,6 +96,7 @@ begin
       Result := False;
 end;
 
+{ The productions NameStartChar and NameChar of XML 1.0. The numbers are the ranges that are written there. }
 function IsValidXMLName(const Name: UnicodeString): Boolean;
 var
   I: SizeInt;
@@ -98,6 +105,7 @@ begin
   I := 1;
   while I <= Length(Name) do
   begin
+    { Here Result means "this is the first character", where digits, - and a few others may not be. }
     Result := I = 1;
     C := NextCodePoint(Name, I);
     case C of
@@ -115,6 +123,8 @@ begin
   Result := Name <> '';
 end;
 
+{ Splits "prefix:name" and checks it together with its namespace. This is "validate and extract" of the DOM standard,
+  with the errors in the words of Chromium. }
 function ParseQualifiedName(C: TCall; const NamespaceURI, Name: UnicodeString; IsAttribute: Boolean;
   out Q: TQualifiedName): Boolean;
 var
@@ -141,6 +151,7 @@ begin
   begin
     Prefix := Copy(Name, 1, Colon - 1);
     Local := Copy(Name, Colon + 1, MaxInt);
+    { Whatever comes after a second colon is dropped. The standard wants it that way, for old pages. }
     Second := Pos(':', Local);
     if Second > 0 then
       Local := Copy(Local, 1, Second - 1);
@@ -159,6 +170,8 @@ begin
     C.Throw(TDOMExceptionCode.kInvalidCharacterError, 'The qualified name provided (''' + Name + ''') ' + Why);
     Exit;
   end;
+  { A prefix needs a namespace, "xml" always belongs to its own, and "xmlns" and the namespace of xmlns only go
+    together. }
   if ((Prefix <> '') and (NamespaceURI = '')) or ((Prefix = 'xml') and (NamespaceURI <> kXMLNamespaceURI.Text)) or
     (((Prefix = 'xmlns') or (Name = 'xmlns')) <> (NamespaceURI = kXMLNSNamespaceURI.Text)) then
   begin

@@ -37,6 +37,8 @@ type
 
 { --- where it is --- }
 
+{ The element that a fragment means: one with this id, or else an a element with this name. In quirks mode the case of
+  the name does not matter. }
 function FindByName(Document: TDocument; const Name: UnicodeString): TElement;
 var
   E: TElement;
@@ -57,7 +59,8 @@ begin
   end;
 end;
 
-{ the document itself if it is the top. nil if there is nothing of that name }
+{ First the fragment is taken as it stands, then with %XX decoded, as the HTML standard says. "#top" and "#" mean the
+  beginning of the page, unless an element has this name. }
 function FindAnchor(Document: TDocument; const Fragment: UnicodeString): TNode;
 var
   Name: UnicodeString;
@@ -71,11 +74,15 @@ begin
     Result := Document;
 end;
 
+{ Whoever goes to a place in the page wants to see it. So whatever hides it and may be opened is opened, from the inside
+  to the outside. The page hears about it beforehand through "beforematch". }
 procedure RevealAncestors(Node: TNode);
 var
   E: TElement;
   Inner, Child: TNode;
 begin
+  { Inner is the place itself. It only needs its details element opened if it is not in the summary, which is always
+    visible. }
   Inner := Node;
   if not (Node is TElement) then
     Node := Node.ParentNode;
@@ -103,6 +110,9 @@ end;
 
 { --- going there --- }
 
+{ Called when the fragment of the address has changed, and while the page is loading again and again (IsAgain), because
+  pictures and styles that come in later push the place away. As soon as the user has scrolled, the page is left alone.
+  }
 procedure GoToFragment(Window: TDOMWindow; IsAgain: Boolean);
 var
   Document: TDocument;
@@ -116,11 +126,13 @@ begin
   Document := Window.Document;
   Url := GURL(Document.Url);
   Anchor := TAnchor(Window.Parts['anchor']);
+  { Somebody has scrolled since the last time, or there was no place to go to in the first place. }
   if IsAgain and ((Anchor = nil) or (ScrollPositionOf(Document) <> Anchor.Position)) then
     Exit;
   if not Url.HasRef and (Document.CSSTarget = nil) then
     Exit;
   Fragment := UTF8Decode(Url.Ref);
+  { What comes after :~: is for the browser only (texts to be highlighted) and not a part of the name. }
   I := Pos(':~:', Fragment);
   if I > 0 then
     SetLength(Fragment, I - 1);
@@ -130,6 +142,7 @@ begin
   Target := nil;
   if Node is TElement then
     Target := TElement(Node);
+  { The element that :target finds has changed, so styles must be looked at again. }
   if Target <> Document.CSSTarget then
   begin
     Document.CSSTarget := Target;
@@ -144,6 +157,7 @@ begin
     if not IsAgain then
     begin
       RevealAncestors(Target);
+      { The next press of Tab should go on from here. }
       if IsFocusable(Target) then
         Focus(Target)
       else
@@ -152,6 +166,7 @@ begin
     if Window.IsShown then
       ScrollIntoView(Target, 'start', 'nearest');
   end;
+  { Once everything is loaded the place does not move any more, and nothing needs to be remembered. }
   if Window.IsLoadDone or not Window.IsShown then
     Exit;
   Anchor := TAnchor.Create;
@@ -161,6 +176,7 @@ end;
 
 { --- coming back --- }
 
+{ Going back to a page should show the part that was seen last: the position is kept with the entry of the history. }
 procedure Save(Window: TDOMWindow; Item: THistoryItem);
 var
   P: TPointF;
@@ -171,6 +187,7 @@ begin
   Item.ScrollY := P.Y;
 end;
 
+{ The counterpart of Save, called once the page is laid out again. }
 procedure Restore(Window: TDOMWindow; Item: THistoryItem);
 begin
   ScrollWindowTo(Window, Item.ScrollX, Item.ScrollY);

@@ -46,6 +46,8 @@ begin
   Result := Table[Number];
 end;
 
+{ The place in the table is free for the next object. The wrapper is gone by now, since it would have kept this object.
+  }
 destructor TScriptWrappable.Destroy;
 begin
   if FNumber <> 0 then
@@ -59,17 +61,22 @@ begin
   inherited Destroy;
 end;
 
+{ As long as somebody holds the object of Blink, its wrapper stays as well, so that "node.x = 1" is still there when a
+  script comes to the node again. }
 procedure TScriptWrappable.Trace(Visitor: TVisitor);
 begin
   inherited Trace(Visitor);
   Visitor.TraceValue(FWrapper);
 end;
 
+{ Classes with an interface of their own override this. Those that do not cannot be handed to a script. }
 function TScriptWrappable.IdlInterface: LongInt;
 begin
   Result := -1;
 end;
 
+{ A wrapper cannot hold an address of Pascal, as its fields are tagged values of 32 bits. So it holds a number, and this
+  table tells which object belongs to it. Most nodes never meet a script and have no number. }
 procedure TScriptWrappable.SetWrapper(Value: TTagged);
 begin
   FWrapper := Value;

@@ -25,6 +25,9 @@ uses
 const
   kSteps = 64;
 
+{ Is the point inside the shape? A ray is sent from it to the side, and each line of the path that crosses the ray
+  counts one up or one down, by its direction. In the end 0 means outside; with the rule "even-odd" only the number of
+  crossings matters. Curves are cut into 64 straight pieces. }
 function PathContains(const Path: TSkPath; const P: TSkPoint; IsEvenOdd: Boolean): Boolean;
 var
   Winding: LongInt;
@@ -35,11 +38,14 @@ var
   var
     Side: Double;
   begin
+    { The line is above or below the ray all the way. }
     if (Y < AY) and (Y < BY) or (Y > AY) and (Y > BY) then
       Exit;
+    { On which side of the line the point is: the sign tells, and 0 means on it. }
     Side := (BX - AX) * (Y - AY) - (BY - AY) * (X - AX);
     if (Side = 0) and not ((X < AX) and (X < BX)) and not ((X > AX) and (X > BX)) then
       IsOnEdge := True;
+    { One end counts and the other does not, so that a ray through a corner of two lines crosses only once. }
     if (AY <= Y) and (BY > Y) and (Side > 0) then
       Inc(Winding)
     else if (AY > Y) and (BY <= Y) and (Side < 0) then
@@ -123,6 +129,8 @@ begin
   Result := Result or IsOnEdge;
 end;
 
+{ isPointInStroke(): the line with its width is a shape too. Skia works out its outline, and then it is the same
+  question. An outline that overlaps itself is still full, therefore never even-odd. }
 function StrokeContains(const Path: TSkPath; const P: TSkPoint; const Paint: TSkPaint; const Matrix: TSkMatrix):
   Boolean;
 var

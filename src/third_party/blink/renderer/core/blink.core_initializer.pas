@@ -33,9 +33,13 @@ uses
   blink.event_source, blink.dom_websocket, blink.html_preload_scanner,
   blink.compression_stream, blink.text_decoder_stream, blink.text_encoder, blink.crypto;
 
+{ Each unit tells the bindings here which operations of the IDL files it carries out, and hangs its procedures into the
+  places where units further down call them. The order matters in a few places: engine and heaps come first, frames and
+  scripts last. Called once, when the program starts. }
 procedure InitializeCore;
 begin
   InitializeV8;
+  { From here on the garbage collectors of V8 and of Blink work as one. }
   JoinHeaps;
   RegisterEvents;
   RegisterReflection;
@@ -111,6 +115,8 @@ begin
   RegisterCloneOfObjects;
   RegisterWorkers;
   RegisterContext2D;
+  { Units about the tree do not know the layout. They call these variables, which without a layout do something simpler.
+    }
   InnerTextOf := SeenText;
   IsRendered := IsFocusableByStyle;
   InitializeFrames;
@@ -119,6 +125,8 @@ begin
   InitializeModulator;
 end;
 
+{ What the program calls over and over. Between two tasks nothing is on the stack that holds objects, which makes it the
+  best moment to collect garbage. }
 function RunTask: Boolean;
 begin
   Result := RunNextTask;

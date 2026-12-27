@@ -54,7 +54,8 @@ type
 
   TOpenElement = record
     Name, Prefix: UnicodeString;
-    Line: LongInt;
+    { of its start tag in the text }
+    Start: SizeInt;
     { how many namespaces were known before }
     Namespaces: SizeInt;
     { where its children go }
@@ -106,7 +107,9 @@ type
     FLeaf: TText;
     FBuffered: UnicodeString;
     { --- errors }
-    procedure Position(out Line, Column: LongInt);
+    procedure PlaceOf(Offset: SizeInt; out Line, Column: LongInt);
+    { of the start tag that was read last and is still open, for messages }
+    function LineOfOpenTag: UnicodeString;
     procedure Report(Kind: TErrorKind; const Message: UnicodeString);
     { after this nothing counts any more }
     procedure Fatal(const Message: UnicodeString);
@@ -173,11 +176,13 @@ type
 
 { --- which characters may be in a name }
 
+{ XML knows just these four as white space, one less than HTML (which adds the form feed). }
 function IsBlank(C: WideChar): Boolean; inline;
 begin
   Result := (C = #32) or (C = #9) or (C = #10) or (C = #13);
 end;
 
+{ NameStartChar of XML 1.0, fifth edition. }
 function IsNameStart(C: LongInt): Boolean;
 begin
   case C of
@@ -189,6 +194,7 @@ begin
   end;
 end;
 
+{ NameChar: in the middle of a name there may also be digits, - and accents. }
 function IsNameCharacter(C: LongInt): Boolean;
 begin
   case C of
@@ -208,6 +214,7 @@ begin
   end;
 end;
 
+{ A character beyond the first 65,536 needs two halves in UTF-16. }
 function TextOf(C: LongInt): UnicodeString;
 begin
   if C < $10000 then
@@ -216,7 +223,7 @@ begin
     Result := WideChar($D800 + (C - $10000) shr 10) + WideChar($DC00 + (C - $10000) and $3FF);
 end;
 
-{ the ends of lines are all alike }
+{ XML wants every end of a line to reach the program as a single line feed, however the file was written. }
 function WithPlainLineEnds(const Text: UnicodeString): UnicodeString;
 var
   I, Count: SizeInt;
@@ -240,6 +247,7 @@ end;
 
 { --- TXMLParser: errors }
 
+{ A mark of byte order at the beginning is not a part of the text. }
 constructor TXMLParser.Create(Document: TDocument; const Text: UnicodeString);
 begin
   FDocument := Document;
@@ -251,13 +259,14 @@ begin
   FLastErrorColumn := -1;
 end;
 
-procedure TXMLParser.Position(out Line, Column: LongInt);
+{ Lines and columns are only counted when a message needs them, which is far quicker than to keep count all the time. }
+procedure TXMLParser.PlaceOf(Offset: SizeInt; out Line, Column: LongInt);
 var
   I: SizeInt;
 begin
   Line := 1;
   Column := 1;
-  for I := 1 to FPos - 1 do
+  for I := 1 to Offset - 1 do
     if I > Length(FText) then
       Break
     else if FText[I] = #10 then
@@ -269,6 +278,15 @@ begin
       Inc(Column);
 end;
 
+function TXMLParser.LineOfOpenTag: UnicodeString;
+var
+  Line, Column: LongInt;
+begin
+  PlaceOf(FOpen[FOpen.Size - 1].Start, Line, Column);
+  Result := UnicodeString(IntToStr(Line));
+end;
+
+{ The messages have the words and the form of libxml, line feeds and all, because pages and tests look at them. }
 procedure TXMLParser.Report(Kind: TErrorKind; const Message: UnicodeString);
 const
   kNames: array[TErrorKind] of UnicodeString = ('warning', 'error', 'error');
@@ -277,7 +295,7 @@ var
 begin
   if FStopped then
     Exit;
-  Position(Line, Column);
+  PlaceOf(FPos, Line, Column);
   { of what follows from one mistake only the first is told }
   if (Kind = TErrorKind.kFatal) or
     (FErrorCount < kMaxErrors) and (Line <> FLastErrorLine) and (Column <> FLastErrorColumn) then
@@ -292,17 +310,21 @@ begin
     FSawError := True;
 end;
 
+{ Unlike HTML, XML allows no mistakes: what was read so far stays, and nothing more is read. }
 procedure TXMLParser.Fatal(const Message: UnicodeString);
 begin
   Report(TErrorKind.kError, Message);
   FDisabled := True;
 end;
 
+{ A mistake with prefixes is told, but the rest is still read. }
 procedure TXMLParser.NamespaceError(const Message: UnicodeString);
 begin
   Report(TErrorKind.kError, Message);
 end;
 
+{ The pink box at the top of a broken page. The document may have no element yet, or be a drawing, in which a box could
+  not be shown; so a page of HTML is put around it. }
 procedure TXMLParser.InsertErrorMessageBlock;
 
   function NewElement(Tag: THTMLTag; Parent: TContainerNode; const Style: UnicodeString = ''): TElement;
@@ -365,6 +387,7 @@ end;
 
 { --- TXMLParser: characters }
 
+{ The character here or further on; #0 behind the end, which can never be in the text of a valid document. }
 function TXMLParser.Peek(Offset: LongInt): WideChar;
 begin
   if FPos + Offset <= Length(FText) then
@@ -373,6 +396,7 @@ begin
     Result := #0;
 end;
 
+{ Does the text go on with these characters? Nothing is taken. }
 function TXMLParser.LooksAt(const Text_: UnicodeString): Boolean;
 var
   I: SizeInt;
@@ -415,6 +439,7 @@ begin
   end;
 end;
 
+{ A run of the characters of names; with IsName the first one must be able to begin one. Empty if there is none. }
 function TXMLParser.ParseNmtokenFrom(IsName, WithColons: Boolean): UnicodeString;
 var
   Start: SizeInt;
@@ -436,11 +461,14 @@ begin
   Result := Copy(FText, Start, FPos - Start);
 end;
 
+{ With colons, as names of entities and in document types are. }
 function TXMLParser.ParseName: UnicodeString;
 begin
   Result := ParseNmtokenFrom(True, True);
 end;
 
+{ "svg:path" gives the prefix svg and the name path. If there are too many colons, or one at an end, it is a mistake,
+  and all of it becomes the name. }
 function TXMLParser.ParseQName(out Prefix: UnicodeString): UnicodeString;
 var
   Start: SizeInt;
@@ -466,6 +494,7 @@ begin
   NamespaceError('Failed to parse QName ''' + Result + ''''#10);
 end;
 
+{ &#65; or &#x41;. The number stops to grow above what Unicode has, so that it cannot overflow. }
 function TXMLParser.ParseCharRef: LongInt;
 var
   Base, Digit: LongInt;
@@ -519,6 +548,7 @@ end;
 
 { --- TXMLParser: entities }
 
+{ &name; gives "name". }
 function TXMLParser.ParseEntityRef: UnicodeString;
 begin
   Inc(FPos);
@@ -548,6 +578,8 @@ begin
   FEntityOfName.Insert(TAtomicString.Create(Name), Result);
 end;
 
+{ If the document type has parts in other files, which are not read, then the entity may be declared there. In this case
+  it is only a warning. }
 procedure TXMLParser.HandleUndeclaredEntity(const Name: UnicodeString);
 begin
   if FIsStandalone or not FHasExternalSubset and not FHasPErefs then
@@ -556,6 +588,8 @@ begin
     Report(TErrorKind.kWarning, 'Entity ''' + Name + ''' not defined'#10);
 end;
 
+{ What an entity stands for. With the document types of XHTML also names such as &nbsp; are known; they are taken from
+  the table of HTML. }
 function TXMLParser.LookupEntity(const Name: UnicodeString; InAttribute: Boolean): LongInt;
 var
   Decoded: TDecodedHTMLEntity;
@@ -590,6 +624,7 @@ begin
   Result := -1;
 end;
 
+{ The five that XML knows without a declaration. }
 function PredefinedEntity(const Name: UnicodeString): UnicodeString;
 begin
   if Name = 'lt' then
@@ -606,6 +641,8 @@ begin
     Result := '';
 end;
 
+{ Entities can use each other, and a few lines of them can grow to gigabytes ("billion laughs"). So loops, depth and the
+  sum of it all are watched. }
 function TXMLParser.MayExpand(Index: LongInt): Boolean;
 begin
   Result := False;
@@ -623,6 +660,8 @@ begin
   end;
 end;
 
+{ In the text between tags. The text of an entity may have tags in it: so it is read as if it stood here, by putting it
+  in the place of the text of the page for a while. Every element that begins in it must end in it. }
 procedure TXMLParser.ParseReference;
 var
   C, Index: LongInt;
@@ -659,8 +698,7 @@ begin
   if not FDisabled and not AtEnd then
     Fatal('chunk is not well balanced'#10)
   else if not FDisabled and (FOpen.Size > OuterOpen) then
-    Fatal('Premature end of data in tag ' + FOpen[FOpen.Size - 1].Name + ' line ' +
-      UnicodeString(IntToStr(FOpen[FOpen.Size - 1].Line)) + #10);
+    Fatal('Premature end of data in tag ' + FOpen[FOpen.Size - 1].Name + ' line ' + LineOfOpenTag + #10);
   Dec(FDepth);
   FEntities[Index].IsExpanding := False;
   FText := OuterText;
@@ -669,6 +707,7 @@ end;
 
 { --- TXMLParser: the document type }
 
+{ A text in quotation marks of either kind. }
 function TXMLParser.ParseLiteral(out Text_: UnicodeString): Boolean;
 var
   Quote: WideChar;
@@ -740,6 +779,8 @@ begin
   Result := False;
 end;
 
+{ <!DOCTYPE html PUBLIC "..." "..." [ ... ]>. The files that it names are never loaded; the well-known ones of XHTML
+  only tell that the names of HTML's characters may be used. }
 procedure TXMLParser.ParseDocTypeDecl;
 var
   Name, PublicId, Uri: UnicodeString;
@@ -767,6 +808,8 @@ begin
     FIsXHTML := True;
 end;
 
+{ What is between the square brackets. Entities and default values of attributes are kept, all others are only read
+  over. }
 procedure TXMLParser.ParseInternalSubset;
 var
   Name: UnicodeString;
@@ -819,6 +862,7 @@ begin
     Inc(FPos);
 end;
 
+{ References to characters are replaced at once, those to other entities when this one is used. }
 function TXMLParser.ParseEntityValue: UnicodeString;
 var
   Quote: WideChar;
@@ -861,6 +905,8 @@ begin
     Inc(FPos);
 end;
 
+{ <!ENTITY name "text">, or one in another file. Those with a % are for the document type itself, and are not used here.
+  }
 procedure TXMLParser.ParseEntityDecl;
 var
   IsParameter, IsUnparsed: Boolean;
@@ -922,6 +968,7 @@ begin
     Inc(FPos);
 end;
 
+{ What the document type said about this attribute of this element: its place in FDeclared, or -1. }
 function TXMLParser.DeclarationOf(const Element, Attribute: UnicodeString): LongInt;
 var
   I: LongInt;
@@ -932,6 +979,8 @@ begin
   Result := -1;
 end;
 
+{ <!ATTLIST element attribute type default>. Only two things matter to a browser: the default value, and whether spaces
+  count (they do in CDATA only). }
 procedure TXMLParser.ParseAttributeListDecl;
 var
   Item: TDeclaredAttribute;
@@ -997,6 +1046,7 @@ begin
       Fatal('Space required after the attribute default value'#10);
     if FDisabled then
       Exit;
+    { The first declaration counts. }
     if DeclarationOf(Item.Element, Item.Attribute) < 0 then
     begin
       SetLength(FDeclared, Length(FDeclared) + 1);
@@ -1032,6 +1082,7 @@ end;
 
 { --- TXMLParser: the rest }
 
+{ <?xml version="1.0" encoding="..." standalone="..."?> }
 procedure TXMLParser.ParseXMLDecl;
 
   { version="1.0", if it is there }
@@ -1104,6 +1155,7 @@ begin
     Fatal('parsing XML declaration: ''?>'' expected'#10);
 end;
 
+{ A processing instruction. Style sheets are asked for with one, which somebody else looks for in the tree. }
 procedure TXMLParser.ParsePI;
 var
   Target: UnicodeString;
@@ -1142,6 +1194,7 @@ begin
   Inc(FPos, 2);
 end;
 
+{ Two hyphens may not stand in a comment, other than in HTML. }
 procedure TXMLParser.ParseComment;
 var
   Start: SizeInt;
@@ -1172,6 +1225,7 @@ begin
   Inc(FPos, 3);
 end;
 
+{ <![CDATA[ ... ]]>: no character has a special meaning in there. It becomes a node of its own kind. }
 procedure TXMLParser.ParseCDSect;
 var
   Start: SizeInt;
@@ -1193,6 +1247,7 @@ begin
   Inc(FPos, 3);
 end;
 
+{ Text up to the next tag or entity. }
 procedure TXMLParser.ParseCharData;
 var
   Start: SizeInt;
@@ -1218,6 +1273,8 @@ begin
   Characters(Copy(FText, Start, FPos - Start));
 end;
 
+{ Every white space in an attribute becomes a space. If the document type says that it is a list of words, several of
+  them become one. }
 procedure AddToValue(const Text: UnicodeString; IsTokens: Boolean; var InSpace: Boolean; var Value: UnicodeString);
 var
   I: SizeInt;
@@ -1236,6 +1293,7 @@ begin
     end;
 end;
 
+{ The same as ParseReference, but there can be no tags in an attribute, so the text is only added to the value. }
 procedure TXMLParser.ExpandInAttribute(Index: LongInt; IsTokens: Boolean; var InSpace: Boolean;
   var Value: UnicodeString);
 var
@@ -1293,6 +1351,7 @@ begin
   FPos := OuterPos;
 end;
 
+{ The value with its quotation marks. Unlike in HTML they may not be left out, and < may not be in it. }
 function TXMLParser.ParseAttValue(IsTokens: Boolean; out Value: UnicodeString): Boolean;
 var
   Quote: WideChar;
@@ -1380,6 +1439,8 @@ begin
   Result := True;
 end;
 
+{ The declaration that is nearest counts, so they are gone through from the end. An empty address takes a declaration
+  back. }
 function TXMLParser.LookupNamespace(const Prefix: UnicodeString; out Uri: UnicodeString): Boolean;
 var
   I: SizeInt;
@@ -1408,6 +1469,7 @@ begin
   FNamespaces.PushBack(Item);
 end;
 
+{ The name as it is written in the text. }
 function WithPrefix(const Prefix, Name: UnicodeString): UnicodeString;
 begin
   if Prefix = '' then
@@ -1416,6 +1478,8 @@ begin
     Result := Prefix + ':' + Name;
 end;
 
+{ Reads a start tag with its attributes. The declarations of namespaces may come after the names that use them;
+  therefore first all attributes are read, and only then it is worked out what the prefixes mean. }
 function TXMLParser.ParseStartTag: Boolean;
 const
   kXmlnsUri = 'http://www.w3.org/2000/xmlns/';
@@ -1424,8 +1488,8 @@ var
   LocalName, Prefix, FullName, Uri: UnicodeString;
   Attributes: TRawAttributes;
   Item: TRawAttribute;
-  FirstNamespace: SizeInt;
-  I, J, Declaration, StartLine, Column: LongInt;
+  FirstNamespace, Start: SizeInt;
+  I, J, Declaration: LongInt;
   HasUri: Boolean;
   Open: TOpenElement;
   UriOf: array of UnicodeString;
@@ -1447,7 +1511,7 @@ var
 
 begin
   Result := False;
-  Position(StartLine, Column);
+  Start := FPos;
   FirstNamespace := FNamespaces.Size;
   Attributes := nil;
   Inc(FPos);
@@ -1544,6 +1608,7 @@ begin
       end;
     end;
   SetLength(UriOf, Length(Attributes));
+  { No attribute may be there twice, also not under two prefixes that stand for the same namespace. }
   for I := 0 to High(Attributes) do
   begin
     if (Attributes[I].Prefix <> '') and not LookupNamespace(Attributes[I].Prefix, UriOf[I]) then
@@ -1563,7 +1628,7 @@ begin
     Exit;
   Open.Name := LocalName;
   Open.Prefix := Prefix;
-  Open.Line := StartLine;
+  Open.Start := Start;
   Open.Namespaces := FirstNamespace;
   Open.Target := nil;
   Open.Element := nil;
@@ -1586,6 +1651,7 @@ begin
   Result := True;
 end;
 
+{ It must have the very name of the element that was opened last. }
 procedure TXMLParser.ParseEndTag;
 var
   Name, Expected: UnicodeString;
@@ -1602,8 +1668,8 @@ begin
   begin
     if Name = '' then
       Name := 'unparsable';
-    Fatal('Opening and ending tag mismatch: ' + FOpen[FOpen.Size - 1].Name + ' line ' +
-      UnicodeString(IntToStr(FOpen[FOpen.Size - 1].Line)) + ' and ' + Name + #10);
+    Fatal('Opening and ending tag mismatch: ' + FOpen[FOpen.Size - 1].Name + ' line ' + LineOfOpenTag + ' and ' +
+      Name + #10);
   end;
   if not FDisabled then
     EndElement;
@@ -1657,6 +1723,7 @@ end;
 
 { --- TXMLParser: what the document gets }
 
+{ Where the next node goes. }
 function TXMLParser.CurrentTarget: TContainerNode;
 begin
   if FOpen.Size = 0 then
@@ -1665,6 +1732,8 @@ begin
     Result := FOpen[FOpen.Size - 1].Target;
 end;
 
+{ Puts the text that has been gathered into its node. Text may come in many pieces, around entities for example, and to
+  add each of them to the node by itself would be slow. }
 procedure TXMLParser.UpdateLeafTextNode;
 begin
   if FLeaf <> nil then
@@ -1673,6 +1742,7 @@ begin
   FLeaf := nil;
 end;
 
+{ The node is put into the tree at once, though still empty, as Blink does. }
 procedure TXMLParser.Characters(const Text_: UnicodeString);
 begin
   if FStopped or (Text_ = '') then
@@ -1693,6 +1763,8 @@ begin
   CurrentTarget.ParserAppendChild(Node);
 end;
 
+{ Makes the element with its attributes and puts it into the tree. The declarations of namespaces become attributes too.
+  }
 procedure TXMLParser.StartElement(const LocalName, Prefix, Uri: UnicodeString; HasUri: Boolean;
   FirstNamespace: SizeInt; const Attributes: TRawAttributes);
 var
@@ -1763,6 +1835,7 @@ begin
   end;
 end;
 
+{ The namespaces that were declared in the element are forgotten. A script runs as soon as it is read, as in HTML. }
 procedure TXMLParser.EndElement;
 var
   Open: TOpenElement;
@@ -1779,6 +1852,7 @@ begin
     XMLScriptIsRead(Open.Element);
 end;
 
+{ A document: declaration, document type, one element with everything in it, and maybe comments behind it. }
 procedure TXMLParser.Parse;
 begin
   if AtEnd then
@@ -1803,7 +1877,7 @@ begin
           if FOpen.Size > 0 then
           begin
             Fatal('Premature end of data in tag ' + FOpen[FOpen.Size - 1].Name + ' line ' +
-              UnicodeString(IntToStr(FOpen[FOpen.Size - 1].Line)) + #10);
+              LineOfOpenTag + #10);
             UpdateLeafTextNode;
           end
           else
@@ -1838,6 +1912,7 @@ begin
   end;
 end;
 
+{ The document gets its nodes while the text is read, up to the first mistake. }
 procedure ParseXMLInto(const Text: UnicodeString; Document: TDocument);
 begin
   ParseInto(Text, Document);
@@ -1850,6 +1925,8 @@ begin
   ParseXMLInto(Text, Result);
 end;
 
+{ For innerHTML in a document of XML. The piece is read as a document of its own; its element around has all namespaces
+  that are known where the piece belongs. Only if there is no mistake its nodes are moved. }
 function ParseXMLFragment(const Text: UnicodeString; Target: TDocumentFragment; ContextElement: TElement): Boolean;
 var
   Around: UnicodeString;

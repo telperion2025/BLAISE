@@ -44,6 +44,9 @@ uses
 const
   kHangingAsPartOfAscent = 0.8;
 
+{ Text on a canvas can hang from, stand on or be centered around different lines. Fonts seldom tell where the hanging
+  and the ideographic one are, so they are guessed from the height of the letters as Chromium does. The middle and the
+  edges are those of the em square, not of the letters that are written. }
 function CanvasBaseline(Baseline: TCanvasTextBaseline; Data: TSimpleFontData): Single;
 var
   Metrics: TFontMetrics;
@@ -72,6 +75,7 @@ begin
   end;
 end;
 
+{ "start" is left for English and right for Arabic. }
 function ResolvedAlign(Align: TCanvasTextAlign; Direction: TTextDirection): TCanvasTextAlign;
 begin
   Result := Align;
@@ -82,6 +86,9 @@ begin
     Result := kAlignRight;
 end;
 
+{ measureText(). The text is really laid out, with its ligatures and kerning. All numbers are distances from the point
+  that would be given to fillText(), and they are positive to the left and upwards for "left" and "ascent", to the right
+  and downwards for the others. }
 constructor TTextMetrics.Create(Font: TFont; Direction: TTextDirection; Baseline: TCanvasTextBaseline;
   Align: TCanvasTextAlign; const Text: UnicodeString);
 var
@@ -102,6 +109,7 @@ begin
   else
     Shift := 0;
   end;
+  { InkBounds is what gets ink, which may well stick out of the width: think of an italic f. }
   ActualLeft := -Shaped.InkBounds.X + Shift;
   ActualRight := Shaped.InkBounds.X + Shaped.InkBounds.Width - Shift;
   Metrics := Data.FontMetrics;

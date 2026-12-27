@@ -42,6 +42,7 @@ type
 var
   Cache: TPersistent<TCache>;
 
+{ Lists of selectors live on the heap, so the cache has to hold on to them. }
 procedure TCache.Trace(Visitor: TVisitor);
 var
   I: LongInt;
@@ -51,6 +52,8 @@ begin
     Visitor.Trace(Lists[I]);
 end;
 
+{ Scripts ask with the same few texts over and over. So the parsed selectors are kept in a table with one place for each
+  hash; a newer text just takes the place of an older one. }
 function SelectorListOf(const Text: UnicodeString; Document: TDocument): TCSSSelectorList;
 var
   Kind: Byte;
@@ -62,8 +65,11 @@ var
 begin
   if Cache.Obj = nil then
     Cache.Obj := TCache.Create;
+  { The same text can mean different things: in HTML the names of elements are compared without regard to case, and in
+    quirks mode those of classes and ids too. }
   Kind := Ord(not Document.IsXML) + Ord(Document.InQuirksMode) * 2;
   Place := Length(Text);
+  { The hash may overflow; that is a part of it. }
   {$push}{$Q-}{$R-}
   for I := 1 to Length(Text) do
     Place := Place * 31 + Ord(Text[I]);
@@ -85,6 +91,7 @@ begin
   Cache.Obj.Kinds[Place] := Kind;
 end;
 
+{ True if one of the selectors in the list, which are separated by commas, fits the element. }
 function Matches(Checker: TSelectorChecker; Element: TElement; List: TCSSSelectorList; Scope: TContainerNode): Boolean;
 var
   Context: TSelectorCheckingContext;
@@ -102,6 +109,7 @@ begin
   Result := False;
 end;
 
+{ Element.matches(). The checker remembers things about the tree, therefore it only lives as long as this call. }
 function MatchesSelectors(Element: TElement; List: TCSSSelectorList; Scope: TContainerNode): Boolean;
 var
   Checker: TSelectorChecker;
@@ -111,6 +119,7 @@ begin
   Checker.Free;
 end;
 
+{ Element.closest(): :scope means the element where the search begins, on every step of the way up. }
 function ClosestElement(Element: TElement; List: TCSSSelectorList): TElement;
 var
   Checker: TSelectorChecker;
@@ -122,6 +131,8 @@ begin
   Checker.Free;
 end;
 
+{ querySelector() and querySelectorAll(): goes through the tree in the order of the text of the page, and so gives what
+  it finds in that order. }
 function FindAll(Root: TContainerNode; List: TCSSSelectorList; OnlyOne: Boolean): TNodes;
 var
   Checker: TSelectorChecker;
@@ -132,6 +143,8 @@ var
 begin
   Result := nil;
   Used := 0;
+  { The most common question is "#name". Then it is enough to compare the id, and only for those that have it the whole
+    check is made. In quirks mode the case of ids does not matter, so the short way cannot be taken. }
   Id := NullAtom;
   First := List.First;
   if List.IsSingleComplexSelector and (First.NextSimpleSelector = nil) and (First.Match = TMatchType.kId) and not

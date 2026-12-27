@@ -53,6 +53,7 @@ const
     (Kind: 'audio/mpegurl'; Codecs: kFilmOfMP4; IsClear: False),
     (Kind: 'audio/x-mpegurl'; Codecs: kFilmOfMP4; IsClear: False));
 
+{ Whether all of it could be a number in hexadecimal. }
 function IsHex(const S: RawByteString): Boolean;
 var
   C: AnsiChar;
@@ -63,7 +64,8 @@ begin
   Result := True;
 end;
 
-{ Name: what is before the first point }
+{ The rest of the name says which profile and level it is, for example avc1.42E01E. With that Chromium can promise to
+  play it ("probably"); a bare avc1 only gets a "maybe". }
 function SupportOfCodec(const Codec, Name: RawByteString): TMediaSupport;
 var
   Rest: RawByteString;
@@ -83,6 +85,7 @@ begin
     Rest := LowerCase(Rest);
     if (Rest = '40') or (Rest = '') then
       Exit(TMediaSupport.kMaybe);
+    { The object types of MPEG: 40.2 is AAC as nearly everybody has it, 66 to 68 are AAC of MPEG-2, 69 and 6b are MP3. }
     if (Rest = '66') or (Rest = '67') or (Rest = '68') or (Rest = '69') or (Rest = '6b') or (Rest = '40.2')
       or (Rest = '40.02') or (Rest = '40.5') or (Rest = '40.05') or (Rest = '40.29') or (Rest = '40.42') then
       Exit(TMediaSupport.kProbably);
@@ -97,6 +100,8 @@ begin
   Result := TMediaSupport.kProbably;
 end;
 
+{ canPlayType(). The answer is that of Chromium, no matter whether BLAISE can play it yet: pages choose by it which file
+  they give us. One unknown codec in the list spoils it all, and the least certain one decides. }
 function MediaSupportOf(const Kind: RawByteString; HasCodecs: Boolean; const Codecs: RawByteString): TMediaSupport;
 var
   C: TContainer;
@@ -124,6 +129,7 @@ begin
           begin
             if Pos('.', Name) > 0 then
               Name := Copy(Name, 1, Pos('.', Name) - 1);
+            { These have nothing after a point, so with a point they are something else. }
             if (Pos(' ' + Name + ' ', C.Codecs) = 0) or (Name = '1') or (Name = 'vp8') or (Name = 'vp9')
               or (Name = 'opus') or (Name = 'vorbis') or (Name = 'flac') or (Name = 'mp3') then
               Exit(TMediaSupport.kNo);

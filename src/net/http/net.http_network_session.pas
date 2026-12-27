@@ -126,6 +126,8 @@ type
     { Hosts of which we know that they speak HTTP/2, and those that want HTTP/1.1 all
       the same. }
     FKnownH2, FOnlyHttp11: TStringArray;
+    { connections that somebody else reads from }
+    FWatched: array of TStreamSocket;
     { there are jobs that have not begun yet, and so wait for nothing }
     FNewJobs: Boolean;
     procedure CleanupIdleSockets(Force: Boolean);
@@ -149,6 +151,9 @@ type
     procedure Poll(Micros: Int64);
     { closes what nobody uses }
     procedure CloseIdleConnections;
+    { From now on Poll also waits for this connection, which TakeConnection has given away. The caller reads from it }
+    procedure Watch(Socket: TStreamSocket);
+    procedure Unwatch(Socket: TStreamSocket);
     property Resolver: THostResolver read FResolver;
     { whom we trust: Chrome's roots, to which others can be added }
     property TrustStore: TTrustStoreChrome read FStore;
@@ -691,6 +696,8 @@ begin
       Limit := kMaxSocketsPerGroup - CountActive(Transaction.FKey);
       { all will share one }
       if HasName(FKnownH2, Transaction.FKey) and not HasName(FOnlyHttp11, Transaction.FKey) then Limit := 1;
+      { of WebSockets only one at a time may be on its way to a host }
+      if Copy(Transaction.FKey, 1, 2) = 'ws' then Limit := 1 - CountActive(Transaction.FKey);
       if Limit > Waiting then Limit := Waiting;
       if Jobs >= Limit then Continue;
       if CountActive('') + Length(FJobs) + Length(FIdle) + Length(FSpdy) >= kMaxSockets then
@@ -730,6 +737,19 @@ begin
   Assign;
 end;
 
+procedure THttpNetworkSession.Watch(Socket: TStreamSocket);
+begin
+  SetLength(FWatched, Length(FWatched) + 1);
+  FWatched[High(FWatched)] := Socket;
+end;
+
+procedure THttpNetworkSession.Unwatch(Socket: TStreamSocket);
+var I: SizeInt;
+begin
+  for I := High(FWatched) downto 0 do
+    if FWatched[I] = Socket then System.Delete(FWatched, I, 1);
+end;
+
 procedure THttpNetworkSession.Poll(Micros: Int64);
 var
   List: TPollList;
@@ -764,6 +784,11 @@ begin
       FTransactions[I].FStream.AddPoll(List);
       if FTransactions[I].FStream.HasBuffered then Until_ := 0;
     end;
+  for I := 0 to High(FWatched) do
+  begin
+    FWatched[I].AddPoll(List);
+    if FWatched[I].HasBuffered then Until_ := 0;
+  end;
   if Until_ = High(Int64) then Micros := -1
   else
   begin

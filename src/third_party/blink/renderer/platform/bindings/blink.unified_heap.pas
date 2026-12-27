@@ -27,12 +27,15 @@ var
   LastCount: LongInt;
   Others: array of TProcedure;
 
+{ For units that keep values of scripts in plain variables. Whatever is not marked would be freed. }
 procedure AddValueRoots(P: TProcedure);
 begin
   SetLength(Others, Length(Others) + 1);
   Others[High(Others)] := P;
 end;
 
+{ Called when the engine wants to know what is used. If only its own heap is cleaned, every object of Blink counts as
+  used, and so do all values that it holds. }
 procedure MarkRoots;
 var
   P: TProcedure;
@@ -43,17 +46,21 @@ begin
     MarkAllScriptValues;
 end;
 
+{ The engine has found a wrapper, and the object behind it is used as well. }
 procedure MarkEmbedded(Embedded: TTagged);
 begin
   if IsFull then
     MarkObject(WrappableAt(SmiValue(Embedded)));
 end;
 
+{ Objects of Blink that were found lead to others, and to values of scripts, which the engine then follows; this goes
+  back and forth until neither side finds anything new. }
 function More: Boolean;
 begin
   Result := IsFull and MarkMore;
 end;
 
+{ Both heaps in one go. Only this can free a listener that holds its element while the element holds the listener. }
 procedure Collect;
 begin
   IsFull := True;
@@ -73,11 +80,14 @@ begin
     CollectGarbageIfNeeded;
 end;
 
+{ Only to have the right kind of parameter. }
 procedure MarkScript(Value: LongWord);
 begin
   MarkValue(Value);
 end;
 
+{ Neither of the two units knows the other one. They have variables for what the other side should do, and these are
+  filled here. }
 procedure JoinHeaps;
 begin
   EmbedderHooks.MarkRoots := MarkRoots;

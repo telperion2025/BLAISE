@@ -592,7 +592,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `modules/encoding/blink.text_encoder.pas` | `modules/encoding/text_encoder.cc`, `text_decoder.cc`. BSD |
 | `modules/crypto/blink.crypto.pas` | `modules/crypto/crypto.cc`, a part of `subtle_crypto.cc`. BSD |
 | `core/loader/blink.session_history.pas` | `content/browser/renderer_host/navigation_controller_impl.*`, `navigation_entry_impl.*`, `frame_navigation_entry.*` and `core/loader/history_item.*`. BSD, Apple |
-| `modules/websockets/blink.dom_websocket.pas` | `modules/websockets/dom_websocket.*`, `websocket_common.*` and `websocket.idl`. BSD |
+| `modules/websockets/blink.dom_websocket.pas` | `modules/websockets/dom_websocket.*`, `websocket_common.*`, `websocket_channel_impl.cc` in idea, and `websocket.idl`. BSD |
 | `modules/eventsource/blink.event_source.pas` | `modules/eventsource/event_source.*`, `event_source.idl` and `event_source_parser.*`. BSD, Ericsson (`licences/ericsson.txt`) |
 | `core/html/blink.html_plugin_element.pas` | `core/html/html_plugin_element.*`, `html_object_element.*` and `html_embed_element.*`. LGPL |
 
@@ -764,6 +764,10 @@ These come from `net/` of Chromium and are under its own licence, a BSD one: see
 | `src/net/http/net.http_network_session.pas` | `net/http/http_network_session.cc`, `http_network_transaction.cc`, `http_stream_factory.cc`, `http_proxy_connect_job.cc`, `net/socket/client_socket_pool.cc`, `transport_client_socket_pool.cc`, `transport_connect_job.cc`, `ssl_connect_job.cc`, `net/spdy/spdy_session_pool.cc` |
 | `src/net/http/net.http_cache.pas` | `net/http/http_cache.cc`, `http_cache_transaction.cc`, a part of `http_vary_data.cc` |
 | `src/net/http/net.transport_security_state.pas` | a part of `net/http/transport_security_state.cc`, `http_security_headers.cc` |
+| `src/net/websockets/net.websocket_frame.pas` | `net/websockets/websocket_frame.*`, `websocket_frame_parser.*`, `websocket_errors.*`, and the reading of close frames in `websocket_channel.cc` |
+| `src/net/websockets/net.websocket_extension.pas` | `net/websockets/websocket_extension.*`, `websocket_extension_parser.*`, `websocket_deflate_parameters.*` |
+| `src/net/websockets/net.websocket_deflate_stream.pas` | `net/websockets/websocket_deflate_stream.*`, `websocket_deflater.*`, `websocket_inflater.*` |
+| `src/net/websockets/net.websocket_channel.pas` | `net/websockets/websocket_channel.*`, `websocket_basic_handshake_stream.cc`, `websocket_handshake_challenge.cc`, `websocket_stream.cc` |
 | `src/net/filter/net.filter_source_stream.pas` | `net/filter/filter_source_stream.cc`, `gzip_source_stream.cc`, `brotli_source_stream.cc`, `zstd_source_stream.cc` |
 | `src/net/url_request/net.url_request_http_job.pas` | parts of `net/url_request/url_request_http_job.cc`, `url_request_context.h` |
 | `src/services/network/network.url_loader.pas` | in place of `services/network/url_loader.cc` |

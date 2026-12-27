@@ -122,6 +122,8 @@ var
 const
   kSmallestLimit = 4 * 1024 * 1024;
 
+{ Roots are where marking begins. They form a list in both directions, so that one can leave it at once wherever it
+  stands. }
 procedure LinkRoot(Persistent: Pointer);
 var Root: PRoot absolute Persistent;
 begin
@@ -140,6 +142,7 @@ end;
 
 { --- TGarbageCollected --- }
 
+{ Called by Create before the constructor. Every object is in one long list, by which the sweeper finds them again. }
 class function TGarbageCollected.NewInstance: TObject;
 var Obj: TGarbageCollected;
 begin
@@ -164,12 +167,16 @@ begin
   inherited FreeInstance;
 end;
 
+{ Each class overrides this and names all fields that hold other objects. To forget one is the worst mistake that can be
+  made here: the object goes while it is still used. }
 procedure TGarbageCollected.Trace(Visitor: TVisitor);
 begin
 end;
 
 { --- TVisitor --- }
 
+{ Marks the object, and puts it on a list instead of going into it at once. Otherwise a long chain, such as thousands of
+  siblings, would use up the stack. }
 procedure TVisitor.Trace(Obj: TGarbageCollected);
 begin
   if (Obj = nil) or Obj.FMarked or FOnlyValues then Exit;
@@ -179,6 +186,7 @@ begin
   Inc(FCount);
 end;
 
+{ Only remembers where the field is. Whether its object is still there is known at the end. }
 procedure TVisitor.TraceWeak(var Field);
 begin
   if (TGarbageCollected(Field) = nil) or FOnlyValues then Exit;
@@ -187,6 +195,7 @@ begin
   Inc(FWeakCount);
 end;
 
+{ Values of scripts are in the heap of the engine, which has to mark them itself. }
 procedure TVisitor.TraceValue(Value: LongWord);
 begin
   if Value <> 0 then MarkScriptValue(Value);
@@ -194,6 +203,7 @@ end;
 
 { --- TPersistent --- }
 
+{ A root is linked and unlinked by itself, as the compiler calls these for every variable and field of such a type. }
 class operator TPersistent<T>.Initialize(var P: TPersistent<T>);
 begin
   P.FObject := nil;
@@ -238,6 +248,7 @@ end;
 var
   Marker: TVisitor;
 
+{ First what the roots hold; MarkMore then follows from there. }
 procedure BeginMarking;
 var Root: PRoot;
 begin
@@ -255,6 +266,7 @@ begin
   if Marker <> nil then Marker.Trace(Obj);
 end;
 
+{ Takes objects off the list and lets them name what they hold, until the list is empty. }
 function MarkMore: Boolean;
 begin
   Result := (Marker <> nil) and (Marker.FCount > 0);
@@ -280,6 +292,7 @@ begin
   Visitor.Free;
 end;
 
+{ Everything that is not marked goes. The list is built anew without the dead ones before the first Destroy is called. }
 procedure FinishMarking;
 var I: SizeInt; Obj, Next, Last, Dead: TGarbageCollected; Bytes: SizeInt;
 begin
@@ -318,6 +331,8 @@ begin
     Dead := Next;
   end;
   Allocated := 0;
+  { The next time is when as much has been added again as is there now. So the work stays in proportion to what is made,
+    however large the page is. }
   if Bytes > kSmallestLimit then Limit := Bytes else Limit := kSmallestLimit;
 end;
 

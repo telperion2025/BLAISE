@@ -55,6 +55,7 @@ uses
   skia.color, skia.shader, blink.css_value_text, blink.dom_geometry, blink.idl, blink.string_functions,
   blink.reflection, blink.v8_binding;
 
+{ Gradients of a canvas follow another rule than those of CSS: one without any length is not drawn at all. }
 constructor TCanvasGradient.Create(AGradient: TGradient);
 begin
   inherited Create;
@@ -73,6 +74,8 @@ begin
   Result := iCanvasGradient;
 end;
 
+{ Image is nil if the picture was empty; then nothing is drawn with the pattern. IsClean tells whether it is from this
+  site, since whoever draws with it makes the canvas unclean as well. }
 constructor TCanvasPattern.Create(const Image: ISkImage; ARepeatsX, ARepeatsY, AIsClean: Boolean);
 begin
   inherited Create;
@@ -95,14 +98,17 @@ begin
   Result := iCanvasPattern;
 end;
 
+{ Gradient and pattern are objects of the heap. A record is not traced by itself, so whoever holds one calls this. }
 procedure TCanvasStyle.Trace(Visitor: TVisitor);
 begin
   Visitor.Trace(Gradient);
   Visitor.Trace(Pattern);
 end;
 
+{ Puts fillStyle or strokeStyle, together with globalAlpha, into what the painter wants to know. }
 procedure TCanvasStyle.Apply(var Flags: TPaintFlags; Alpha: Single);
 const
+  { Where a pattern does not repeat, there is nothing around it (decal), rather than its edge drawn on and on. }
   kTiles: array[Boolean] of TSkTileMode = (kSkTileDecal, kSkTileRepeat);
 var
   C: TSkColor4f;
@@ -110,6 +116,7 @@ var
 begin
   Flags.Shader := nil;
   Flags.Paint.Dither := False;
+  { With a shader only the alpha of the color counts, so black with this alpha is right for gradients and patterns. }
   C := Default(TSkColor4f);
   C.A := Alpha;
   if Gradient <> nil then
@@ -140,6 +147,7 @@ begin
   Flags.Paint.Color := C;
 end;
 
+{ The second argument of createPattern(). An empty text means "repeat". }
 function ParseRepetition(const Text: UnicodeString; out RepeatsX, RepeatsY: Boolean): Boolean;
 begin
   RepeatsX := (Text = '') or (Text = 'repeat') or (Text = 'repeat-x');
@@ -147,6 +155,8 @@ begin
   Result := RepeatsX or RepeatsY or (Text = 'no-repeat');
 end;
 
+{ addColorStop(place, color). The words of the errors are those of Chromium, since pages show them to their developers.
+  }
 procedure AddColorStop(C: TCall);
 var
   Color: TColor;
@@ -157,6 +167,7 @@ begin
       ') is outside the range (0.0, 1.0).');
     Exit;
   end;
+  { "currentcolor" is black here, as the canvas is not asked for its color. }
   if ParseColorText(StripLeadingAndTrailingHTMLSpaces(C.Text(1)), TColor.FromRGB(0, 0, 0), Color) then
     TCanvasGradient(C.This).Gradient.AddColorStop(C.Number(0), Color)
   else
@@ -164,6 +175,7 @@ begin
       ''') could not be parsed as a color.');
 end;
 
+{ setTransform() of a pattern: of the matrix of 4 by 4 numbers only the 6 that matter in the plane are taken. }
 procedure SetPatternMatrix(C: TCall);
 var
   M: TDOMMatrix;

@@ -47,6 +47,9 @@ begin
     Result := TakePolicy(Word);
 end;
 
+{ Looks at the element whenever something of it changes. A page has many meta elements, and two kinds mean something
+  here: how much is told to other sites about where a link was, and to go to another address after some seconds. The
+  size of the window (name="viewport") only matters on small screens. }
 procedure THTMLMetaElement.Process;
 var
   W: TDOMWindow;
@@ -69,6 +72,7 @@ begin
     W.Refresh(Content);
 end;
 
+{ It only counts once it is in a page. }
 procedure THTMLMetaElement.DidInsertSubtree;
 begin
   inherited DidInsertSubtree;

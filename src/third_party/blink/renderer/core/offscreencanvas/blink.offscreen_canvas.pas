@@ -34,6 +34,8 @@ uses
   SysUtils, v8.objects, v8.promise, blink.blob, blink.canvas_rendering_context, blink.idl, blink.image_bitmap,
   blink.image_encoder, blink.string_functions, blink.v8_binding;
 
+{ All that a canvas can do is in its host, which the element canvas has as well. This object only makes it known to
+  scripts, in pages as well as in workers. }
 constructor TOffscreenCanvas.Create(Width, Height: LongInt);
 begin
   inherited Create;
@@ -51,6 +53,8 @@ begin
   Result := iOffscreenCanvas;
 end;
 
+{ A canvas can be saved as PNG or JPEG. For every other wish the HTML standard asks for PNG, and the script can see from
+  the type of the Blob what it has got. }
 function EncodingOf(const Wanted: UnicodeString): UnicodeString;
 begin
   Result := ToAsciiLowerString(Wanted);
@@ -58,6 +62,8 @@ begin
     Result := 'image/png';
 end;
 
+{ The bytes of a file with this picture. Quality only counts for JPEG; values that make no sense are treated as if there
+  were none, and 0.92 is what Chromium takes then. }
 function EncodeCanvas(const Image: ISkImage; const MimeType: UnicodeString; Quality: Double): RawByteString;
 const
   kUsual = 0.92;
@@ -81,6 +87,8 @@ begin
   Result := TOffscreenCanvas(C.This);
 end;
 
+{ Width and height are "unsigned long long" in IDL, but nothing can be drawn that large. Whatever does not fit becomes
+  the largest number there is; such a canvas has no valid size and stays empty. }
 function Side(Value: Int64): LongInt;
 begin
   Result := MaxInt;
@@ -93,6 +101,7 @@ begin
   C.Return(TOffscreenCanvas.Create(Side(C.Int(0)), Side(C.Int(1))));
 end;
 
+{ Once the canvas has been sent to a worker, only an empty shell is left here, and its size is 0. }
 procedure GetWidth(C: TCall);
 begin
   C.ReturnInt(0);
@@ -107,6 +116,7 @@ begin
     C.ReturnInt(This(C).Host.Height);
 end;
 
+{ To set a size, even the same one, erases the canvas: SetSize takes care of that. }
 procedure SetWidth(C: TCall);
 begin
   if This(C).Host <> nil then
@@ -127,6 +137,8 @@ begin
     GetContextOf(C, This(C).Host);
 end;
 
+{ transferToImageBitmap(): the picture is taken out of the canvas, which is empty afterwards but keeps its size and its
+  context. That is cheaper than a copy, since nobody else has the pixels. }
 procedure TransferToBitmap(C: TCall);
 var
   Host: TCanvasHost;
@@ -148,6 +160,8 @@ begin
   end;
 end;
 
+{ convertToBlob(): the same as toBlob() of the element, but with a promise. A canvas that has seen pictures of other
+  sites is not given out, or a script could read them. }
 procedure ConvertToBlob(C: TCall);
 var
   Host: TCanvasHost;
@@ -170,6 +184,7 @@ begin
     Quality := -1;
     if C.Args[0].Field('quality') <> nil then
       Quality := C.Args[0].FieldNumber('quality');
+    { Encoding is done at once, not on another thread, so the promise is already kept when the script gets it. }
     P := NewPromise;
     C.ReturnValue(P);
     FulfillPromise(P, C.Realm.Wrap(TBlob.Create(EncodeCanvas(Host.Snapshot, MimeType, Quality), MimeType)));

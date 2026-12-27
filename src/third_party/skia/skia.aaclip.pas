@@ -37,6 +37,8 @@ type
     function FindX(Row: PByte; X: LongInt; out Count: LongInt): PByte;
   public
     Bounds: TSkIRect;
+    { a new one is empty }
+    class operator Initialize(var Clip: TSkAAClip);
     function IsEmpty: Boolean; inline;
     { only for a clip that begins at 0 }
     function IsRect: Boolean;
@@ -660,6 +662,11 @@ end;
 { ---- TSkAAClip --------------------------------------------------------------------- }
 
 { a clip without rows }
+class operator TSkAAClip.Initialize(var Clip: TSkAAClip);
+begin
+  Clip.Bounds.SetEmpty;
+end;
+
 function TSkAAClip.IsEmpty: Boolean;
 begin
   Result := FRows = nil;

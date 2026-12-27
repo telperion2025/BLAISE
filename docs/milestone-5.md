@@ -12,7 +12,7 @@ Pages, pictures and scripts come over the network: HTTP and TLS, cookies, and a 
 | Cookies with public suffixes, and a cache | done; 757 of 799 web platform tests for cookies pass |
 | Loading without holding up the page | done, but for modules, imported style sheets and media, which are waited for |
 | What real sites need besides | text encoders, random numbers, hashes, streams, compression and `Intl` are there |
-| WebSockets | to come |
+| WebSockets | done, over HTTP/1.1 |
 
 ## Secrets
 
@@ -117,6 +117,14 @@ Dates are written in the 18 calendars and with the 60 or so numbering systems of
 Lists, relative times ("3 days ago"), lengths of time, the names of languages, countries and currencies, and the cutting of texts into words and sentences give what Chromium gives in all of 7,150 compared lines. Chinese and Japanese are written without spaces, and the dictionary for them is not in BLAISE yet, so there the words are not the same.
 
 Every language sorts words in its own way, and `Intl.Collator` and `localeCompare` do it with ICU's own tables: German puts ä behind a and Swedish behind z, Czech takes ch for one letter, and Chinese goes by sound or by strokes. 53,000 pairs of words in 130 languages were compared as Chromium compares them, with all options, and none came out in another way. Only the comparing is there. There are no sort keys, and no rules are read, as a page cannot ask for either.
+
+## WebSockets
+
+`src/net/websockets/` has the frames, the compression of messages and the talk with the server: the question in HTTP and the answer to it, messages in parts, pings, and the goodbye of both sides with its times of waiting. A connection never holds up the page. It gets its turn whenever the event loop looks after the network, and what it has heard comes to the page as tasks. A page with an open connection is not kept when the user leaves it, as in Chromium.
+
+`tools/wpt_sockets.py` starts the server that the web platform tests bring for this. 810 of the 947 parts of `websockets/` pass with it, in pages and in workers, over plain connections and over TLS. Most of the rest asks for `WebSocketStream`, which Chromium 150 does not ship either, or for names and passwords in HTTP, which are left out.
+
+What is not here: WebSockets over HTTP/2.
 
 ## Above 2 GB
 

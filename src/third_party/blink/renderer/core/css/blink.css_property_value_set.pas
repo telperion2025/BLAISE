@@ -7,8 +7,8 @@
   licences/lgpl-2.txt.
 
   What is different here:
-  - One class, which does not change. The other one, for scripts, comes with
-    the scripts, as does the text of a whole set. }
+  - One class for both kinds: those that stay as they are, and those that scripts change. The text of a whole set
+    is made elsewhere. }
 unit blink.css_property_value_set;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
@@ -57,6 +57,8 @@ uses blink.hash_map;
 type
   TCustomNames = THashSet<TAtomicString>;
 
+{ What stands between the braces of a rule. Of "color: red; color: blue" only blue is kept, so that whoever reads the
+  set later need not think about it. }
 constructor TCSSPropertyValueSet.Create(const Properties: TCSSPropertyValues; Mode: TCSSParserMode; First: SizeInt);
 var
   Count, I, Next: SizeInt;
@@ -79,6 +81,8 @@ begin
   SetLength(FItems, Count);
   { from the last to the first }
   Next := Count;
+  { FItems is filled from its end. So first come, seen from the end, those with !important, then the others; and
+    whatever has been seen already is an older one that does not count. }
   for WantImportant := True downto False do
     for I := Properties.Count - 1 downto First do
     begin
@@ -96,6 +100,7 @@ begin
       Dec(Next);
       FItems[Next] := Property_;
     end;
+  { Some were dropped, so there is a gap at the beginning. }
   if Next > 0 then FItems := Copy(FItems, Next, Count - Next);
 end;
 
@@ -115,6 +120,7 @@ begin
   Result := Length(FItems);
 end;
 
+{ From the end, as Blink does. Rules are short, so a table would not be quicker. }
 function TCSSPropertyValueSet.FindPropertyIndex(ID: TCSSPropertyID): SizeInt;
 begin
   Result := High(FItems);
@@ -135,6 +141,7 @@ begin
   if Index < 0 then Result := nil else Result := FItems[Index].Value;
 end;
 
+{ For cloneNode() and for style attributes that a script is about to change while others still use the same set. }
 function TCSSPropertyValueSet.Copy_: TCSSPropertyValueSet;
 var
   None: TCSSPropertyValues;
@@ -150,11 +157,13 @@ const
     TLogicalPropertySide.kTop, TLogicalPropertySide.kTopLeft, TLogicalPropertySide.kTopRight,
     TLogicalPropertySide.kVertical];
 
+{ Takes one out, and the ones behind it move up. }
 procedure TCSSPropertyValueSet.Delete_(Index: SizeInt);
 begin
   Delete(FItems, Index, 1);
 end;
 
+{ The property "all" stands for every other one, except direction, unicode-bidi and those that the page made. }
 function IsAffectedByAll(ID: TCSSPropertyID): Boolean;
 begin
   Result := (ID <> TCSSPropertyID.kVariable) and (TCSSPropertyFlag.kAffectedByAll in PropertyData(ID).Flags);
@@ -183,6 +192,8 @@ begin
   end;
 end;
 
+{ For element.style.color = "red". True means that something has changed and that styles have to be worked out again;
+  saying the same thing twice costs nothing. }
 function TCSSPropertyValueSet.SetLonghand(const Property_: TCSSPropertyValue): Boolean;
 var
   I: SizeInt;
@@ -207,6 +218,7 @@ begin
   Result := True;
 end;
 
+{ removeProperty(): of a shorthand, such as margin, all its parts are taken away. }
 function TCSSPropertyValueSet.Remove(ID: TCSSPropertyID): Boolean;
 var
   I, J: SizeInt;

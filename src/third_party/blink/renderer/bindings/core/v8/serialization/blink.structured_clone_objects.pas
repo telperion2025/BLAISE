@@ -18,6 +18,7 @@ uses
   v8.isolate, blink.canvas_rendering_context_host, blink.dom_geometry, blink.idl, blink.image_bitmap, blink.image_data,
   blink.offscreen_canvas, blink.script_wrappable, blink.structured_clone, blink.v8_binding;
 
+{ Throws a DOMException and does not come back. }
 procedure Refuse(const Why: UnicodeString; Code: TDOMExceptionCode = TDOMExceptionCode.kDataCloneError);
 begin
   Throw(NewDOMException(Code, Why));
@@ -29,6 +30,8 @@ begin
   Result.IsReadOnly := P.IsReadOnly;
 end;
 
+{ What structuredClone(), postMessage() and history.pushState() do with the objects of a page. nil means that it is none
+  of those here, and somebody else may know it. }
 function CloneObject(Obj: TScriptWrappable; Target: TRealm): TScriptWrappable;
 var
   I: LongInt;
@@ -40,6 +43,7 @@ begin
       Refuse('An ImageBitmap is detached and could not be cloned.');
     if not TImageBitmap(Obj).IsClean then
       Refuse('Non-origin-clean ImageBitmap cannot be cloned.');
+    { Pixels of a bitmap never change, so both can use the same ones. }
     Result := TImageBitmap.Create(TImageBitmap(Obj).Image, True);
   end
   else if Obj is TImageData then
@@ -70,11 +74,14 @@ begin
     Refuse('An OffscreenCanvas could not be cloned because it was not transferred.');
 end;
 
+{ Those that may be in the list of "transfer": they are not copied, but change hands, and the old object is empty
+  afterwards. }
 function CanMove(Obj: TScriptWrappable): Boolean;
 begin
   Result := (Obj is TImageBitmap) or (Obj is TOffscreenCanvas);
 end;
 
+{ Gives the inside of the object to a new one, in the realm of whoever gets it. }
 function MoveObject(Obj: TScriptWrappable; Target: TRealm): TScriptWrappable;
 var
   Host: TCanvasHost;

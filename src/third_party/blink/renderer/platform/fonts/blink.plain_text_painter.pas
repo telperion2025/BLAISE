@@ -48,6 +48,9 @@ begin
     end;
 end;
 
+{ For text that is not a part of the layout: on a canvas, or in a drawing. The text is cut into pieces that go in one
+  direction, as in "abc" with Hebrew behind it; HarfBuzz turns each into glyphs; and they are put next to each other as
+  they are seen from left to right. }
 constructor TPlainText.Create(Font: TFont; const Text: UnicodeString; Direction: TTextDirection; IsOverride: Boolean);
 var
   Shaper: THarfBuzzShaper;
@@ -77,6 +80,7 @@ begin
   if Text = '' then
     Exit;
   Plain := Normalized(Text);
+  { Fonts of the page are only loaded once somebody needs a letter of them. }
   Font.WillUseFontData(Plain);
   Shaper := THarfBuzzShaper.Create(Plain);
   Spacing := TShapeResultSpacing.Create(Plain);
@@ -87,6 +91,7 @@ begin
     Exit;
   end;
   Bidi := TUBiDi.Create;
+  { 0 is the level of text from left to right, 1 that of the other direction. }
   Bidi.SetPara(SV(Plain), Ord(Direction = TTextDirection.kRtl));
   for I := 0 to Bidi.CountRuns - 1 do
     if Bidi.GetVisualRun(I, Start, Length_) = TBiDiDirection.Rtl then
@@ -105,6 +110,7 @@ begin
     Visitor.Trace(FPieces[I]);
 end;
 
+{ Each piece begins where the one before it ends. }
 procedure TPlainText.Draw(Context: TPaintRecorder; X, Y: Single; const Flags: TPaintFlags);
 var
   I: SizeInt;

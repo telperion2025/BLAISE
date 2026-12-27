@@ -30,7 +30,7 @@ Scripts change the page; there are events and timers. It is reached when at leas
 | Pages kept for when somebody goes back | done |
 | Drag and drop, dialogs of files | done |
 | EventSource | done |
-| WebSocket | the objects are there, but no connection succeeds yet |
+| WebSocket | the objects are there; connections came with [milestone 5](milestone-5.md) |
 | Selections (`getSelection`) | to come |
 
 ## What is known to be missing

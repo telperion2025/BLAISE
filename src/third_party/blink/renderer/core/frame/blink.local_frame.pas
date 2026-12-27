@@ -89,6 +89,8 @@ type
     Blockers: LongInt;
     { of scripts that must not write into the document }
     IgnoredWrites: LongInt;
+    { WebSockets with a connection. As long as there is one the page is not kept }
+    SocketCount: LongInt;
     { the empty page that a frame has at first }
     IsInitial: Boolean;
     { the page is about to go }
@@ -1516,7 +1518,8 @@ function TFrame.MayBeKept: Boolean;
   var
     Child: TFrame;
   begin
-    Result := F.Window.IsLoadDone and not F.Window.HasListeners('unload') and (F.FNavigation = nil);
+    Result := F.Window.IsLoadDone and not F.Window.HasListeners('unload') and (F.FNavigation = nil) and
+      (F.Window.SocketCount = 0);
     for Child in F.Children do
       Result := Result and IsQuiet(Child);
   end;

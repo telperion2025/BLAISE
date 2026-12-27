@@ -27,6 +27,8 @@ implementation
 uses
   blink.canvas_rendering_context, blink.idl, blink.image_bitmap, blink.v8_binding;
 
+{ getContext("bitmaprenderer"): a canvas that can only do one thing, namely show a picture that has been made elsewhere,
+  often in a worker. }
 constructor TBitmapRenderer.Create(AHost: TCanvasHost);
 begin
   inherited Create;
@@ -46,6 +48,8 @@ end;
 
 procedure GetCanvas(C: TCall); begin C.Return(TBitmapRenderer(C.This).Host.Owner); end;
 
+{ transferFromImageBitmap(): the canvas takes over the pixels without a copy, and the bitmap is empty afterwards. With
+  null the canvas is cleared. }
 procedure Transfer(C: TCall);
 var
   Host: TCanvasHost;
@@ -66,6 +70,7 @@ begin
   end;
 end;
 
+{ The settings ("alpha") are not looked at. }
 function NewRenderer(Host: TCanvasHost; Settings: PIdlValue): TScriptWrappable;
 begin
   Result := TBitmapRenderer.Create(Host);

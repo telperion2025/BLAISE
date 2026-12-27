@@ -37,6 +37,7 @@ uses
   blink.html_image_element, blink.image_bitmap, blink.image_resource, blink.offscreen_canvas, blink.page_layout,
   blink.reflection, blink.string_functions, blink.local_frame, blink.qualified_name, url.gurl;
 
+{ Whoever draws from a canvas that has seen pictures of other sites has seen them as well. }
 procedure TakeHost(Host: TCanvasHost; const Image: ISkImage; var Source: TCanvasSource);
 begin
   Source.Image := Image;
@@ -45,6 +46,8 @@ begin
     Source.State := kInvalidSource;
 end;
 
+{ For drawImage(), createPattern() and createImageBitmap(): all of them take the same kinds of things. Those that are
+  not loaded yet are no error, nothing is drawn then; but a canvas without room and a bitmap that was given away are. }
 function TakeCanvasSource(C: TCall; Obj: TScriptWrappable; DefaultWidth, DefaultHeight: Single;
   out Source: TCanvasSource): Boolean;
 
@@ -69,6 +72,7 @@ begin
     Canvas := THTMLCanvasElement(Obj);
     if (Canvas.Host.Width = 0) or (Canvas.Host.Height = 0) then
       Exit(Fail('The image argument is a canvas element with a width or height of 0.'));
+    { The canvas was handed to a worker or to another object with transferControlToOffscreen(), which draws now. }
     if Canvas.Offscreen <> nil then
       Source.Image := Canvas.Picture;
     if (Canvas.Offscreen <> nil) and (Source.Image <> nil) then
@@ -101,6 +105,7 @@ begin
       Source.State := kUndecodableSource
     else
     begin
+      { A drawing in SVG may have no size of its own. Then it is drawn as large as it is wanted. }
       if Picture.Resource.Sizing.HasWidth or Picture.Resource.Sizing.HasHeight then
         Source.Image := Picture.Pixels
       else
@@ -134,6 +139,7 @@ begin
   else
   begin
     Source.IsOpaque := Source.Image.Pixmap.IsOpaque;
+    { Nobody has said how large it is: one pixel of the picture for one of the canvas. }
     if Source.Width = 0 then
     begin
       Source.Width := Source.Image.Pixmap.Width;

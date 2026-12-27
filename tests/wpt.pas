@@ -12,7 +12,7 @@ uses
   v8.js_objects, v8.messages, v8.object_, v8.roots, v8.string_, blink.core_initializer, blink.event_loop, blink.fetcher,
   blink.dom, blink.event_handler, blink.keyboard_event_manager, blink.local_frame, blink.script_controller,
   blink.page_layout, blink.v8_binding, blink.cookie_jar, net.cookie_monster, net.parsed_cookie, base.time.time,
-  loaded_page, wpt_server;
+  net.proxy_config,  network.url_loader, loaded_page, wpt_server;
 
 var
   Outcome: UnicodeString;
@@ -121,7 +121,8 @@ begin
 end;
 
 { __wpt_cookies(what): 'delete' forgets all cookies, also those that a script cannot see. 'all' gives those of the
-  page's host, each as an array: name, value, domain, path, secure, httpOnly, the second in which it ends or null, sameSite }
+  page's host, each as an array: name, value, domain, path, secure, httpOnly, the second in which it ends or null,
+    sameSite }
 function DoCookies(const A: TArguments): TTagged;
 const
   kSameSiteNames: array[TCookieSameSite] of RawByteString = ('Lax', 'None', 'Lax', 'Strict');
@@ -194,6 +195,20 @@ begin
   PrepareFonts(GetEnvironmentVariable('BLAISE_FONT_LIST'), GetEnvironmentVariable('BLAISE_FONTS'));
 end;
 
+{ Only WebSockets go over the network, to the servers of tools/wpt_sockets.py on this computer. If these do not run the
+  connections are refused. All other answers are made here. }
+procedure StartSockets;
+var
+  Root: RawByteString;
+begin
+  StartNetwork('Mozilla/5.0 BLAISE');
+  OnStartFetch := nil;
+  { a proxy knows nothing of this computer }
+  NetworkContext.Session.Proxies := Default(TProxyConfig);
+  if PlatformFile(WptRoot + '/tools/certs/cacert.pem', 1024 * 1024, Root) then
+    NetworkContext.Session.TrustStore.AddTrustedRootsFromPEM(Root);
+end;
+
 var
   Page: TFrame;
   Stop: Int64;
@@ -209,6 +224,7 @@ begin
   TellError := TellPageError;
   WindowIsMade := WindowMade;
   OnFetch := AnswerForWpt;
+  StartSockets;
   SkipsWaiting := True;
   Page := NewPage;
   Page.Navigate(GURL(UnicodeString(ParamStr(2))));

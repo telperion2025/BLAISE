@@ -97,6 +97,8 @@ begin
   end;
 end;
 
+{ A parser consists of two: the tokenizer makes tags and texts from characters, and the tree builder makes elements from
+  these. The tree builder may tell the tokenizer to read on in another way, for example after a script tag. }
 constructor THTMLDocumentParser.Create(Document: TDocument; const Options: THTMLParserOptions);
 begin
   FDocument := Document;
@@ -105,6 +107,7 @@ begin
   FTreeBuilder := THTMLTreeBuilder.Create(FTokenizer, Document, Options, nil, nil);
 end;
 
+{ The element around it matters: "<td>" means nothing in a div, but a cell in a tr. }
 constructor THTMLDocumentParser.CreateForFragment(FragmentTarget: TDocumentFragment; ContextElement: TElement;
   const Options: THTMLParserOptions);
 begin
@@ -128,6 +131,7 @@ begin
   Visitor.Trace(FBlockedBy);
 end;
 
+{ Reads as far as there is text and no script is waited for. }
 procedure THTMLDocumentParser.PumpTokenizer;
 var Token: THTMLToken; Atomic: TAtomicHTMLToken; Script: TElement;
 begin
@@ -141,12 +145,16 @@ begin
     FTreeBuilder.ConstructTree(@Atomic);
     FFinished := Atomic.TokenType = kEndOfFile;
     Script := FTreeBuilder.TakeScript;
+    { The end tag of a script was read. It has to run before anything after it is read, as it may look at the page so
+      far and write into it. Scripts that come by innerHTML never run. }
     if (Script <> nil) and Assigned(ScriptIsRead) and not FTreeBuilder.IsParsingFragment then
       RunScript(Script, ScriptIsRead);
   end;
   if not FIsStopped then FTreeBuilder.Flush;
 end;
 
+{ While the script runs the rest of the text is put aside. What document.write() brings is then read at once, and so
+  ends up between the script and the rest. }
 procedure THTMLDocumentParser.RunScript(Script: TElement; P: TParserScriptProcedure);
 var Rest: TSegmentedString;
 begin
@@ -161,6 +169,7 @@ begin
   if Rest.IsClosed then FInput.Close;
 end;
 
+{ The caller sees the new elements as soon as this returns. }
 procedure THTMLDocumentParser.Write(const Text: UnicodeString);
 begin
   if (Text = '') or FIsStopped then Exit;
@@ -168,6 +177,7 @@ begin
   PumpTokenizer;
 end;
 
+{ window.stop(), or the page is left while it is still being read. }
 procedure THTMLDocumentParser.Stop;
 begin
   if FIsStopped or FFinished then Exit;
@@ -176,6 +186,7 @@ begin
   FBlockedBy := nil;
 end;
 
+{ All has been read, and no script is on the stack any more: the page may get its DOMContentLoaded. }
 procedure THTMLDocumentParser.Close;
 begin
   if FIsEnded or not FFinished or FIsStopped then Exit;
@@ -184,6 +195,7 @@ begin
   if Assigned(ParserIsDone) and not FTreeBuilder.IsParsingFragment then ParserIsDone(Self);
 end;
 
+{ The script that blocked the parser has come in from the network, or the style sheets that it waits for have. }
 procedure THTMLDocumentParser.Resume(P: TParserScriptProcedure);
 var Script: TElement;
 begin
@@ -194,6 +206,7 @@ begin
   if FLevel = 0 then Close;
 end;
 
+{ More text from the network. It is put behind what is there, also while a script holds the parser up. }
 procedure THTMLDocumentParser.Append(const Text: UnicodeString);
 begin
   if Text = '' then Exit;
@@ -201,6 +214,7 @@ begin
   PumpTokenizer;
 end;
 
+{ The network has given all it had. }
 procedure THTMLDocumentParser.Finish;
 begin
   { this character, at the very end, is what tells the tokenizer }
@@ -210,6 +224,7 @@ begin
   Close;
 end;
 
+{ For what is there as a whole, such as srcdoc and DOMParser. }
 procedure ParseHTMLInto(const Text: UnicodeString; Document: TDocument; Scripting: Boolean);
 var Parser: THTMLDocumentParser; Options: THTMLParserOptions;
 begin
@@ -226,6 +241,7 @@ begin
   ParseHTMLInto(Text, Result, Scripting);
 end;
 
+{ For innerHTML, outerHTML, insertAdjacentHTML() and createContextualFragment(). }
 procedure ParseHTMLFragment(const Text: UnicodeString; Target: TDocumentFragment; ContextElement: TElement;
   Scripting, ReadsShadowRoots: Boolean);
 var Parser: THTMLDocumentParser; Options: THTMLParserOptions;

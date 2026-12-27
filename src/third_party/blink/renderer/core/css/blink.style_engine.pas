@@ -145,6 +145,8 @@ begin
   if Result.IsEmpty or Result.SchemeIs('data') or Result.SchemeIs('javascript') then Result := Url;
 end;
 
+{ Media are the size of the window and all the rest that media queries ask for. This object belongs to one document as
+  long as that is shown, and is created once more when its base address or such media change. }
 constructor TStyleEngine.Create(Document: TDocument; const BaseUrl: TGURL; const Media: TMediaValuesData);
 var
   Data: TMediaValuesData;
@@ -167,6 +169,7 @@ begin
   if Document.InQuirksMode then Mode := kHTMLQuirksMode else Mode := kHTMLStandardMode;
   FSettings.ParserContext := TCSSParserContext.Create(Mode, not Document.IsXML, FBaseUrl);
   FSettings.ParserContext.Charset := UTF8Encode(Document.CharacterSet);
+  { What an element would look like if no rule were there for it. }
   FSettings.InitialStyle := CreateInitialStyle(FSettings);
 end;
 
@@ -177,11 +180,14 @@ begin
   inherited;
 end;
 
+{ An address in the page is meant to begin where the page is, or where its base element says. The part after the
+  question mark is written in the encoding of the page. }
 function TStyleEngine.CompleteUrl(const Text: UnicodeString): TGURL;
 begin
   Result := ResolveIn(FBaseUrl, StripLeadingAndTrailingHTMLSpaces(Text), UTF8Encode(FDocument.CharacterSet));
 end;
 
+{ FSettings is a record and does not trace itself, so its objects are named one by one. }
 procedure TStyleEngine.Trace(Visitor: TVisitor);
 begin
   Visitor.Trace(FDocument);
@@ -198,12 +204,14 @@ end;
 
 { --- style sheets }
 
+{ An empty style sheet whose addresses begin with its own, not with that of the page. }
 function TStyleEngine.NewSheet(const Url: TGURL): TStyleSheetContents;
 begin
   Result := TStyleSheetContents.Create(
     TCSSParserContext.Create(FSettings.ParserContext.Mode, not FDocument.IsXML, Url));
 end;
 
+{ Reads the text of a style sheet and, before its own rules can count, all that it imports. }
 function TStyleEngine.Parse(const Text: UnicodeString; const Url: TGURL): TStyleSheetContents;
 var Above: TVector<UnicodeString>;
 begin
@@ -239,6 +247,8 @@ begin
   end;
 end;
 
+{ Sorts the rules of a style sheet by id, class and tag, so that later each element is only compared with the few that
+  could fit. Rules in an @media that does not fit now are left out here already. }
 procedure TStyleEngine.AddSheet(Sheet: TStyleSheetContents; Owner: TElement);
 var Rules: TRuleSet;
 begin
@@ -247,7 +257,8 @@ begin
   FRuleSets.PushBack(Rules);
 end;
 
-{ if it is a style or a link that brings one }
+{ Only for documents without scripts, such as those in the tests of layout. In a live page the elements style and link
+  load their sheets themselves. }
 procedure TStyleEngine.AddSheetOf(Element: TElement);
 
   function Value(const Name: TQualifiedName): UnicodeString;
@@ -259,6 +270,7 @@ procedure TStyleEngine.AddSheetOf(Element: TElement);
   function IsAlternate(const Title: UnicodeString): Boolean;
   begin
     if Title = '' then Exit(False);
+    { The first title that is found is the choice that the page begins with. }
     if FPreferredTitle = '' then FPreferredTitle := Title;
     Result := Title <> FPreferredTitle;
   end;
@@ -365,6 +377,7 @@ begin
   if Url.IsValid and FOnLoadStyleSheet(Url, Text) then AddSheet(Parse(Text, Url), nil);
 end;
 
+{ Goes through the tree in the order of the text, since of two equal rules the later one wins. }
 procedure TStyleEngine.FindSheets(Node: TNode);
 begin
   Node := Node.FirstChild;
@@ -467,7 +480,7 @@ begin
   if Layers.Size > 0 then Result := TCascadeLayerMap.Create(Layers) else Result := nil;
 end;
 
-{ the rules of a document or a shadow tree, from the style sheets of its nodes and those of scripts }
+{ Every document and every shadow tree has its own style sheets, whose rules do not reach into the others. }
 function TStyleEngine.ReadScope(Scope: TContainerNode; out LayerMap: TCascadeLayerMap): TVector<TRuleSet>;
 
   procedure Add(Sheet: TCSSStyleSheet);
@@ -494,6 +507,8 @@ begin
   LayerMap := LayerMapOf(Result);
 end;
 
+{ Rules of a shadow tree are left at its root, where the resolver finds them once it comes to an element in there. The
+  browser's own shadow trees, those of controls, have none. }
 procedure TStyleEngine.ReadShadowScopes(Root: TNode);
 var
   Node: TNode;
@@ -518,6 +533,8 @@ begin
   end;
 end;
 
+{ The first of two steps: which rules are there? To be called after style sheets have changed; RecalcStyle then works
+  out what each element looks like. }
 procedure TStyleEngine.UpdateActiveStyle;
 begin
   FRuleSets.Clear;
@@ -564,6 +581,8 @@ begin
   Result := TStyleResolver.Create(@FSettings, FRuleSets, FLayerMap);
 end;
 
+{ In a live page the picture that has been loaded; else the choice is made here, from srcset, sizes and the elements
+  source around it. }
 function TStyleEngine.ImageOf(Element: TElement; out Density: Single): TImageResource;
 var
   Source: TImageSource;
@@ -593,11 +612,13 @@ begin
   Result := ImageOf(Element, Density);
 end;
 
+{ An img without its picture shows the text of "alt" instead, for which it gets a shadow tree. }
 function TStyleEngine.IsBrokenImage(Element: TElement): Boolean;
 begin
   Result := ImageOf(Element).IsBroken;
 end;
 
+{ Reads the whole file to add up its frames; so the answer is kept. }
 function TStyleEngine.DurationOf(const Url: TGURL): Double;
 var
   Data: TBytes;
@@ -611,6 +632,7 @@ begin
   FDurations.Insert(Url.Spec, Result);
 end;
 
+{ What the controls of audio and video show in a page without scripts: the first source that can be read counts. }
 function TStyleEngine.InfoOfMedia(Element: TElement): TMediaInfo;
 var
   Address: UnicodeString;
@@ -639,6 +661,8 @@ begin
   end;
 end;
 
+{ The second step: a style for each element, from the root down, because many properties are taken over from the parent.
+  The way goes through the flat tree, where the children of a component stand in the slots that they are shown in. }
 procedure TStyleEngine.RecalcStyle(IncludingHidden: Boolean);
 var
   Resolver: TStyleResolver;
@@ -656,6 +680,8 @@ var
       (Element.TagQName.Impl.SVGTag in [kSVGGTag, kSVGMarkerTag]));
     if Surroundings.RootStyle = nil then Surroundings.RootStyle := Style;
     Surroundings.ParentStyle := Style;
+    { With "display: contents" an element has no box. For its children the box around it is the parent, which decides
+      for example whether they are flex items. }
     if Style.Display <> TDisplay.kContents then
     begin
       Surroundings.LayoutParent := Element;
@@ -690,6 +716,7 @@ begin
     if FMayHaveFocus and (FDocument.FocusedElement = nil) then
     begin
       FDocument.FocusedElement := FindAutofocus(FDocument);
+      { Now :focus fits for one element and all around it, and they must be looked at once more. }
       if FDocument.FocusedElement <> nil then
         Recalc(FDocument.DocumentElement, Default(TStyleSurroundings), False);
     end;
