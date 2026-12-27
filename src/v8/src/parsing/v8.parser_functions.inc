@@ -2,10 +2,12 @@
 
 { --- names --- }
 
+{ let a = function() makes a the name of the function }
 procedure TParser.SetFunctionName(Value: TExpression; Name, Prefix: TAstRawString);
 var
   Func: TFunctionLiteral;
 begin
+  { only those that have no name yet }
   if not (Value.IsAnonymousFunctionDefinition or Value.IsConciseMethodDefinition or
     Value.IsAccessorFunctionDefinition) then
     Exit;
@@ -35,12 +37,14 @@ begin
     SetFunctionName(Literal.Value, Name, Prefix);
 end;
 
+{ a function in brackets is one too, but (a) = function gives no name }
 procedure TParser.SetFunctionNameFromIdentifier(Value, Identifier: TExpression);
 begin
   if (Identifier <> nil) and Identifier.IsVariableProxy and not Identifier.IsParenthesized then
     SetFunctionName(Value, TVariableProxy(Identifier).Name);
 end;
 
+{ eval and the like cannot be names of functions in strict code }
 procedure TParser.CheckFunctionName(Mode: TLanguageMode; Name: TAstRawString; Validity: TFunctionNameValidity;
   const Location: TScriptLocation);
 begin
@@ -55,6 +59,7 @@ end;
 
 { --- parameters --- }
 
+{ one more parameter }
 procedure TParser.AddFormalParameter(Parameters: TFormalParameters; Pattern, Initializer: TExpression;
   InitializerEndPosition: LongInt; IsRest: Boolean);
 var
@@ -70,6 +75,7 @@ begin
   Parameters.Params.Add(Parameter);
 end;
 
+{ parameters are variables of the function }
 procedure TParser.DeclareFormalParameters(Parameters: TFormalParameters);
 var
   I: LongInt;
@@ -89,6 +95,7 @@ begin
   end;
 end;
 
+{ one parameter: a name or a pattern, and perhaps a default value }
 procedure TParser.ParseFormalParameter(Parameters: TFormalParameters);
 var
   Mark, Start, FirstDeclaration, InitializerEnd, I: LongInt;
@@ -117,6 +124,7 @@ begin
     SetFunctionNameFromIdentifier(Initializer, Pattern);
   end;
   InitializerEnd := EndPosition;
+  { what the pattern has declared cannot be used before here }
   for I := FirstDeclaration to FScope.Declarations.Count - 1 do
   begin
     Variable := FScope.Declarations[I].Variable;
@@ -129,6 +137,7 @@ begin
   FNames.Leave(Mark);
 end;
 
+{ up to the closing bracket }
 procedure TParser.ParseFormalParameterList(Parameters: TFormalParameters);
 var
   Saved: TFormalParameters;
@@ -142,6 +151,7 @@ begin
     if Parameters.HasRest then
     begin
       Parameters.IsSimple := False;
+      { nothing can come behind ... }
       if Peek = TToken.kComma then
         ReportMessageAt(FScanner.Following.Location, TMessageTemplate.kParamAfterRest);
       Break;
@@ -152,6 +162,7 @@ begin
   FParameters := Saved;
   if HasError then
     Exit;
+  { this counts too }
   if Parameters.Arity + 1 > kMaxArguments then
     ReportMessage(TMessageTemplate.kTooManyParameters)
   else
@@ -167,6 +178,7 @@ var
   I: LongInt;
   IsRest: Boolean;
 begin
+  { the list is one node, two expressions are another }
   if Expression.NodeType = TNodeType.kNaryOperation then
   begin
     Nary := TNaryOperation(Expression);
@@ -184,6 +196,7 @@ begin
     AddArrowFunctionFormalParameters(Parameters, TBinaryOperation(Expression).Left, Expression.Position);
     Expression := TBinaryOperation(Expression).Right;
   end;
+  { ...c }
   IsRest := Expression.IsSpread;
   if IsRest then
   begin
@@ -191,6 +204,7 @@ begin
     Parameters.HasRest := True;
   end;
   Initializer := nil;
+  { b = 1 }
   if Expression.IsAssignment then
   begin
     Initializer := TAssignment(Expression).Value;
@@ -199,9 +213,11 @@ begin
   AddFormalParameter(Parameters, Expression, Initializer, Stop, IsRest);
 end;
 
+{ what was read as an expression becomes the parameters }
 procedure TParser.DeclareArrowFunctionFormalParameters(Parameters: TFormalParameters; Expression: TExpression;
   const Location: TScriptLocation);
 begin
+  { () has nothing }
   if HasError or (Expression.NodeType = TNodeType.kEmptyParentheses) then
     Exit;
   AddArrowFunctionFormalParameters(Parameters, Expression, Location.Stop);
@@ -211,6 +227,7 @@ begin
     DeclareFormalParameters(Parameters);
 end;
 
+{ now it is known if the function is strict }
 procedure TParser.ValidateFormalParameters(Mode: TLanguageMode; Parameters: TFormalParameters;
   AllowDuplicates: Boolean);
 begin
@@ -220,6 +237,7 @@ begin
     ReportMessageAt(Parameters.StrictError.Location, Parameters.StrictError.Message);
 end;
 
+{ a getter has no parameter, a setter exactly one }
 procedure TParser.CheckArityRestrictions(Count: LongInt; Kind: TFunctionKind; HasRest: Boolean;
   Start, Stop: LongInt);
 var
@@ -287,6 +305,7 @@ begin
   InnerScope := InnerBlock.Scope;
   Functions.Clear;
   Bindings.Clear;
+  { the variables of the body with the names of parameters }
   for I := 0 to InnerScope.Declarations.Count - 1 do
   begin
     Each := InnerScope.Declarations[I];
@@ -303,12 +322,14 @@ begin
   end;
   SavedScope := FScope;
   FScope := InnerScope;
+  { a = a, but the right one is the parameter }
   for I := 0 to Bindings.Count - 1 do
   begin
     IsFunction := False;
     for K := 0 to Functions.Count - 1 do
       if Functions[K] = Bindings[I].Variable then
         IsFunction := True;
+    { a function comes first, whatever the parameter was }
     if IsFunction then
       Continue;
     Target := NewUnresolved(Bindings[I].Variable.Name, Position);
@@ -320,6 +341,7 @@ end;
 
 { --- bodies --- }
 
+{ functions within get new numbers, one higher than before }
 procedure TParser.Reindex(Expression: TExpression);
 var
   Visitor: TAstFunctionLiteralIdReindexer;
@@ -331,6 +353,7 @@ begin
   Visitor.Free;
 end;
 
+{ only gives the name the form that it needs }
 function TParser.NewFunctionLiteral(Name: TAstRawString; Scope: TDeclarationScope; const Body: TStatementList;
   ExpectedPropertyCount, ParameterCount, FunctionLength: LongInt; HasDuplicateParameters: Boolean;
   SyntaxKind: TFunctionSyntaxKind; IsEager: Boolean; APosition: LongInt; HasBraces: Boolean; Id: LongInt):
@@ -353,10 +376,12 @@ begin
     FScope.StartPosition, TOnAbruptResume.kOnExceptionThrow);
 end;
 
+{ return, with all that it means in async functions and generators }
 function TParser.BuildReturnStatement(Expression: TExpression; Start, Stop: LongInt): TStatement;
 begin
   if Expression = nil then
     Expression := FNodes.NewUndefinedLiteral(kNoSourcePosition)
+  { return in an async generator waits for the value }
   else if IsAsyncGeneratorFunction(FFunctionState.Kind) then
   begin
     Expression := FNodes.NewAwait(Expression, kNoSourcePosition);
@@ -368,6 +393,7 @@ begin
     Result := TReturnStatement.Create(Expression, TReturnType.kNormal, Start, Stop);
 end;
 
+{ what is in the braces, or behind => }
 procedure TParser.ParseFunctionBody(out Body: TStatementList; Name: TAstRawString; Parameters: TFormalParameters;
   Kind: TFunctionKind; SyntaxKind: TFunctionSyntaxKind; IsExpression: Boolean);
 var
@@ -383,6 +409,7 @@ var
 begin
   Body.Clear;
   CheckStackOverflow;
+  { the object of the generator is kept in a variable }
   if IsResumableFunction(Kind) then
     PrepareGeneratorVariables;
   FunctionScope := Parameters.Scope;
@@ -393,6 +420,7 @@ begin
   begin
     if HasError then
       Exit;
+    { first the values of the parameters }
     Body.Add(BuildParameterInitializationBlock(Parameters));
     if HasError then
       Exit;
@@ -403,6 +431,7 @@ begin
   InnerBody.Clear;
   SavedScope := FScope;
   FScope := InnerScope;
+  { a => value }
   if IsExpression then
   begin
     Expression := ParseAssignmentExpression;
@@ -411,6 +440,7 @@ begin
   else
   begin
     ClosingToken := TToken.kRightBrace;
+    { what is wrapped ends with the text }
     if SyntaxKind = TFunctionSyntaxKind.kWrapped then
       ClosingToken := TToken.kEos;
     if IsGeneratorFunction(Kind) then
@@ -438,21 +468,26 @@ begin
 
   FScope.EndPosition := EndPosition;
   AllowDuplicates := False;
+  { let a and var a }
   CheckConflictingVarDeclarations(InnerScope);
   if Parameters.IsSimple then
   begin
+    { functions in blocks are seen in all of the function, as they always were
+      in old code }
     if FunctionScope.LanguageMode = TLanguageMode.kSloppy then
     begin
       InsertSloppyBlockFunctionVarBindings(FunctionScope);
       AllowDuplicates := not IsConciseMethod(Kind);
     end;
   end
+  { the body has its own scope }
   else
   begin
     FunctionScope.LanguageMode := InnerScope.LanguageMode;
     if InnerScope.LanguageMode = TLanguageMode.kSloppy then
       InsertSloppyBlockFunctionVarBindings(InnerScope);
     InnerScope.EndPosition := EndPosition;
+    { it needs one, so it becomes a block }
     if InnerScope.FinalizeBlockScope <> nil then
     begin
       InnerBlock := TBlock.Create(True, InnerBody);
@@ -468,15 +503,19 @@ begin
       InsertShadowingVarBindingInitializers(InnerBlock);
     end;
   end;
+  { it is known by now if the body has said "use strict" }
   ValidateFormalParameters(LanguageMode, Parameters, AllowDuplicates);
   if not IsArrowFunction(Kind) then
     { after all others, as these may be called arguments too }
     FunctionScope.DeclareArguments(FStrings);
+  { the name of a function expression is only seen within, unless something else
+    is called like that }
   if (SyntaxKind = TFunctionSyntaxKind.kNamedExpression) and (FunctionScope.LookupLocal(Name) = nil) then
     FunctionScope.DeclareFunctionVar(Name);
   Body.AddAll(InnerBody);
 end;
 
+{ parameters and body }
 procedure TParser.ParseFunction(out Body: TStatementList; Name: TAstRawString; Kind: TFunctionKind;
   SyntaxKind: TFunctionSyntaxKind; Scope: TDeclarationScope; out State: TFunctionState;
   out Parameters: TFormalParameters);
@@ -491,6 +530,7 @@ var
   var
     I: LongInt;
   begin
+    { the parameters came from the program and not from the text }
     if SyntaxKind = TFunctionSyntaxKind.kWrapped then
     begin
       for I := 0 to Length(FInfo.WrappedArguments) - 1 do
@@ -513,6 +553,7 @@ var
         Exit(False);
     end;
     Expect(TToken.kRightParen);
+    { of getters and setters }
     CheckArityRestrictions(Parameters.Arity, Kind, Parameters.HasRest, Scope.StartPosition, EndPosition);
     Expect(TToken.kLeftBrace);
     Result := True;
@@ -520,6 +561,7 @@ var
 
 begin
   Body.Clear;
+  { nothing that is read within concerns the expression around }
   SavedExpressionScope := FExpressionScope;
   FExpressionScope := nil;
   EnterFunction(State, Scope);
@@ -542,6 +584,7 @@ begin
   FExpressionScope := SavedExpressionScope;
 end;
 
+{ any function but an arrow function }
 function TParser.ParseFunctionLiteral(Name: TAstRawString; const NameLocation: TScriptLocation;
   NameValidity: TFunctionNameValidity; Kind: TFunctionKind; FunctionTokenPosition: LongInt;
   SyntaxKind: TFunctionSyntaxKind; Mode: TLanguageMode): TFunctionLiteral;
@@ -561,6 +604,7 @@ begin
   IsNameInferred := Name = nil;
   if IsNameInferred then
     Name := FStrings[TAstString.kEmptyString];
+  { will it be called soon? Then it is best compiled at once }
   IsEager := FFunctionState.NextFunctionIsLikelyCalled or IsWrapped or
     (FParametersEndPosition <> kNoSourcePosition) or FInfo.IsEager;
   Id := GetNextInfoId;
@@ -570,6 +614,7 @@ begin
     Scope.IsHoistedInContext := not FInfo.IsReparse or FInfo.IsHoistedInContext;
   Scope.IsWrappedFunction := IsWrapped;
   Scope.ScopeName := Name;
+  { it must have parameters }
   if not IsWrapped and not Check(TToken.kLeftParen) then
   begin
     ReportUnexpectedToken(Next);
@@ -579,6 +624,7 @@ begin
   end;
   Scope.StartPosition := Position;
   ParseFunction(Body, Name, Kind, SyntaxKind, Scope, State, Parameters);
+  { the body may have said "use strict" }
   Mode := Scope.LanguageMode;
   CheckFunctionName(Mode, Name, NameValidity, NameLocation);
   if Mode = TLanguageMode.kStrict then
@@ -587,10 +633,12 @@ begin
     Parameters.FunctionLength, Parameters.HasDuplicate, SyntaxKind, IsEager, Start, True, Id);
   Result.FunctionTokenPosition := FunctionTokenPosition;
   Result.SuspendCount := State.SuspendCount;
+  { a name for messages is found later }
   if IsNameInferred then
     FNames.AddFunction(Result);
 end;
 
+{ from => on }
 function TParser.ParseArrowFunctionLiteral(Parameters: TFormalParameters; Id: LongInt;
   CouldBeImmediatelyInvoked: Boolean): TFunctionLiteral;
 var
@@ -614,6 +662,7 @@ begin
   SavedExpressionScope := FExpressionScope;
   FExpressionScope := nil;
   SavedAcceptIn := FAcceptIn;
+  { without braces it is one expression }
   HasBraces := Check(TToken.kLeftBrace);
   if HasBraces then
     FAcceptIn := True;
@@ -633,6 +682,7 @@ begin
   FNames.AddFunction(Result);
 end;
 
+{ which kind it is, by * and async }
 function FunctionKindFor(Flags: TParseFunctionFlags): TFunctionKind;
 const
   kKinds: array[Boolean, Boolean] of TFunctionKind = (
@@ -642,6 +692,7 @@ begin
   Result := kKinds[TParseFunctionFlag.kIsGenerator in Flags, TParseFunctionFlag.kIsAsync in Flags];
 end;
 
+{ function where a value is expected }
 function TParser.ParseFunctionExpression: TExpression;
 var
   Start: LongInt;
@@ -654,6 +705,7 @@ begin
   Consume(TToken.kFunction);
   Start := Position;
   Kind := TFunctionKind.kNormalFunction;
+  { function* }
   if Check(TToken.kMul) then
     Kind := TFunctionKind.kGeneratorFunction;
   Name := nil;
@@ -674,6 +726,7 @@ begin
   Result := ParseFunctionLiteral(Name, NameLocation, Validity, Kind, Start, SyntaxKind, LanguageMode);
 end;
 
+{ async function where a value is expected }
 function TParser.ParseAsyncFunctionLiteral: TExpression;
 var
   Start: LongInt;
@@ -723,6 +776,7 @@ begin
   Scope.EndPosition := APosition;
   Body.Clear;
   EnterFunction(State, Scope);
+  { the one call is made without an array for the arguments }
   if CallsSuper then
     Body.Add(TReturnStatement.Create(TSuperCallForwardArgs.Create(NewSuperCallReference(APosition), APosition),
       TReturnType.kNormal, APosition));

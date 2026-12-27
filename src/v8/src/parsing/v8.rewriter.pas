@@ -37,7 +37,9 @@ type
     procedure Visit(Node: TStatement);
     { .result = Value }
     function SetResult(Value: TExpression): TExpression;
+    { before the statement .result becomes undefined }
     function AssignUndefinedBefore(Statement: TStatement): TStatement;
+    { Target = Value }
     function Assignment(Target, Value: TVariable): TStatement;
     { itself, if a value is certain by now }
     function WithValue(Statement: TStatement; IsCertain: Boolean): TStatement;
@@ -74,6 +76,7 @@ begin
     TVariableProxy.Create(Value), kNoSourcePosition), kNoSourcePosition);
 end;
 
+{ a statement that may have no value gets undefined first }
 function TProcessor.WithValue(Statement: TStatement; IsCertain: Boolean): TStatement;
 begin
   if IsCertain then
@@ -88,6 +91,7 @@ var
   I: LongInt;
 begin
   I := Statements.Count - 1;
+  { what comes before a value that is certain does not matter }
   while (I >= 0) and (FIsBreakable or not FIsSet) do
   begin
     Visit(Statements[I]);
@@ -102,6 +106,7 @@ procedure TProcessor.Visit(Node: TStatement);
 var
   Here: Byte;
 begin
+  { how deep this may go is limited, as for the parser }
   if FHasStackOverflow or (PtrUInt(@Here) < FInfo.StackLimit) then
   begin
     FHasStackOverflow := True;
@@ -111,6 +116,7 @@ begin
   case Node.NodeType of
     TNodeType.kBlock:
       VisitBlock(TBlock(Node));
+    { the value of this one counts }
     TNodeType.kExpressionStatement:
       if not FIsSet then
       begin
@@ -128,6 +134,7 @@ begin
       VisitTryFinally(TTryFinallyStatement(Node));
     TNodeType.kSwitchStatement:
       VisitSwitch(TSwitchStatement(Node));
+    { the value of what was done before counts then }
     TNodeType.kContinueStatement, TNodeType.kBreakStatement:
       FIsSet := False;
     TNodeType.kWithStatement:
@@ -142,6 +149,7 @@ begin
         TSloppyBlockFunctionStatement(Node).Statement := FReplacement;
         FReplacement := Node;
       end;
+    { nothing behind it matters }
     TNodeType.kReturnStatement:
       FIsSet := True;
   else
@@ -152,6 +160,7 @@ procedure TProcessor.VisitBlock(Node: TBlock);
 var
   WasBreakable: Boolean;
 begin
+  { declarations have no value }
   if Node.IgnoreCompletionValue then
     Exit;
   WasBreakable := FIsBreakable;
@@ -161,6 +170,7 @@ begin
   FReplacement := Node;
 end;
 
+{ a value is only certain if both ways have one }
 procedure TProcessor.VisitIf(Node: TIfStatement);
 var
   IsSetAfter, IsSetInThen: Boolean;
@@ -175,6 +185,7 @@ begin
   FReplacement := WithValue(Node, IsSetInThen and FIsSet);
 end;
 
+{ the body may never be run }
 procedure TProcessor.VisitLoop(Node: TIterationStatement);
 var
   WasBreakable: Boolean;
@@ -187,6 +198,7 @@ begin
   FReplacement := WithValue(Node, False);
 end;
 
+{ a value is only certain if both blocks have one }
 procedure TProcessor.VisitTryCatch(Node: TTryCatchStatement);
 var
   IsSetAfter, IsSetInTry: Boolean;
@@ -225,6 +237,7 @@ begin
   FReplacement := WithValue(Node, FIsSet);
 end;
 
+{ cases go on into the next one, so all are looked at from the last to the first }
 procedure TProcessor.VisitSwitch(Node: TSwitchStatement);
 var
   WasBreakable: Boolean;
@@ -255,6 +268,7 @@ begin
   if Result and Processor.FResultAssigned then
   begin
     Value := TVariableProxy.Create(Processor.FResult);
+    { in the console the value is given to whoever asked in another way }
     if not Info.IsReplMode then
       Body.Add(TReturnStatement.Create(Value, TReturnType.kNormal, kNoSourcePosition));
   end;

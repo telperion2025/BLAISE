@@ -12,6 +12,7 @@ uses
   icu.uchar, v8.ast, v8.ast_value_factory, v8.zone;
 
 type
+  { where a name comes from }
   TNameType = (kEnclosingConstructorName, kLiteralName, kVariableName);
 
   TInferredNamePart = record
@@ -19,11 +20,14 @@ type
     NameType: TNameType;
   end;
 
+  { Chrome shows these names in stacks of calls: a.b = function gets the name a.b }
   TFuncNameInferrer = class
   private
+    { the names on the way to the function, and the functions that wait for one }
     FFactory: TAstValueFactory;
     FNames: TZoneList<TInferredNamePart>;
     FFunctions: TZoneList<TFunctionLiteral>;
+    { names outside of any expression are not kept }
     FDepth: LongInt;
     procedure Push(Name: TAstRawString; NameType: TNameType);
     function MakeNameFromStack: TAstConsString;
@@ -51,6 +55,7 @@ begin
   FFactory := Factory;
 end;
 
+{ each expression begins here, and one can be in another }
 function TFuncNameInferrer.Enter: LongInt;
 begin
   Inc(FDepth);
@@ -81,18 +86,21 @@ begin
     Push(Name, TNameType.kEnclosingConstructorName);
 end;
 
+{ prototype says nothing }
 procedure TFuncNameInferrer.PushLiteralName(Name: TAstRawString);
 begin
   if (FDepth > 0) and (Name <> FFactory[TAstString.kPrototypeString]) then
     Push(Name, TNameType.kLiteralName);
 end;
 
+{ a name that the parser has made for itself says nothing }
 procedure TFuncNameInferrer.PushVariableName(Name: TAstRawString);
 begin
   if (FDepth > 0) and (Name <> FFactory[TAstString.kDotResultString]) then
     Push(Name, TNameType.kVariableName);
 end;
 
+{ it waits until all of the expression is known }
 procedure TFuncNameInferrer.AddFunction(Func: TFunctionLiteral);
 begin
   if FDepth > 0 then
@@ -111,6 +119,7 @@ begin
     FNames.Rewind(FNames.Count - 1);
 end;
 
+{ with a dot between them }
 function TFuncNameInferrer.MakeNameFromStack: TAstConsString;
 var
   I: LongInt;
@@ -130,6 +139,7 @@ begin
   end;
 end;
 
+{ the end of an assignment: all that wait get the name }
 procedure TFuncNameInferrer.Infer;
 var
   Name: TAstConsString;
@@ -140,6 +150,7 @@ begin
   Name := MakeNameFromStack;
   for I := 0 to FFunctions.Count - 1 do
     FFunctions[I].InferredName := Name;
+  { none waits any more }
   FFunctions.Rewind(0);
 end;
 

@@ -12,9 +12,11 @@ interface
 
 {$I v8.token.inc}
 
+{ kStrict: with "use strict", in modules and in classes }
 type
   TLanguageMode = (kSloppy, kStrict);
 
+{ the tokens are in such an order that nearly every question is about a range of them }
 function IsPropertyName(Token: TToken): Boolean; inline;
 function IsValidIdentifier(Token: TToken; Mode: TLanguageMode; IsGenerator, DisallowAwait: Boolean): Boolean; inline;
 function IsCallable(Token: TToken): Boolean; inline;
@@ -46,6 +48,7 @@ function KeywordOrIdentifierToken(Text: PWideChar; Length: LongInt): TToken;
 implementation
 
 type
+  { one of the reserved words, sorted by its text }
   TKeyword = record
     Text: string[10];
     Token: TToken;
@@ -53,6 +56,7 @@ type
 
 {$I v8.keywords.inc}
 
+{ all words, reserved or not, may stand behind a dot }
 function IsPropertyName(Token: TToken): Boolean;
 begin
   Result := Token in [TToken.kDelete..TToken.kVoid, TToken.kInstanceOf..TToken.kFalseLiteral,
@@ -63,8 +67,10 @@ function IsValidIdentifier(Token: TToken; Mode: TLanguageMode; IsGenerator, Disa
 begin
   if (Token >= TToken.kIdentifier) and (Token <= TToken.kAsync) then
     Result := True
+  { a name, except in async functions and modules }
   else if Token = TToken.kAwait then
     Result := not DisallowAwait
+  { a name in old code, except in generators }
   else if Token = TToken.kYield then
     Result := not IsGenerator and (Mode = TLanguageMode.kSloppy)
   else
@@ -76,6 +82,7 @@ begin
   Result := (Token >= TToken.kSuper) and (Token <= TToken.kEscapedStrictReservedWord);
 end;
 
+{ a ; may be left out before these }
 function IsAutoSemicolon(Token: TToken): Boolean;
 begin
   Result := (Token >= TToken.kSemicolon) and (Token <= TToken.kEos);
@@ -148,6 +155,7 @@ end;
 
 function BinaryOpForAssignment(Op: TToken): TToken;
 begin
+  { both lists have the same order }
   Result := TToken(Ord(Op) - Ord(TToken.kAssignNullish) + Ord(TToken.kNullish));
 end;
 
@@ -192,6 +200,7 @@ begin
     while (I < Length) and (I < Ord(kKeywords[Middle].Text[0])) and
       (Ord(Text[I]) = Ord(kKeywords[Middle].Text[I + 1])) do
       Inc(I);
+    { the first difference decides, or else the length }
     if (I < Length) and (I < Ord(kKeywords[Middle].Text[0])) then
       Difference := Ord(Text[I]) - Ord(kKeywords[Middle].Text[I + 1])
     else
