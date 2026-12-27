@@ -30,7 +30,7 @@ uses
   v8.builtins, v8.builtins_array, v8.builtins_array_buffer, v8.builtins_async, v8.builtins_callsite,
     v8.builtins_collections,
   v8.builtins_console, v8.builtins_date, v8.builtins_disposable_stack, v8.builtins_error, v8.builtins_function,
-    v8.builtins_iterator,
+    v8.builtins_intl, v8.builtins_iterator,
   v8.builtins_json, v8.builtins_math, v8.builtins_number, v8.builtins_object, v8.builtins_promise,
   v8.builtins_reflect, v8.builtins_regexp, v8.builtins_string, v8.builtins_symbol, v8.builtins_temporal,
     v8.builtins_typed_array,
@@ -269,6 +269,7 @@ begin
   InstallGlobalEval;
   InstallGlobalNumbers;
   InstallConsole;
+  InstallIntl;
   InstallTemporal;
   InstallDisposableStacks;
   InstallFloat16Array;

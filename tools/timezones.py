@@ -188,6 +188,13 @@ def main():
                   zones['TZVersion'][0], '  English. Do not change it by hand. }',
                   "  kTimeZoneVersion = '%s';" % zones['TZVersion'][0], '  kZoneCount = %d;' % len(names)]
     out.array('kZoneNames', 'PAnsiChar', names, quoted)
+    # two letters for each zone, or none for those that belong to no country
+    out.lines.append('  { the country of each, in two letters }')
+    regions = ''.join(r if len(r) == 2 else '  ' for r in zones['Regions'])
+    assert len(regions) == 2 * len(names)
+    out.lines += ['  kZoneRegions: PAnsiChar =']
+    rows = [regions[i:i + 110] for i in range(0, len(regions), 110)]
+    out.lines += ["    '%s'%s" % (r, ' +' if r is not rows[-1] else ';') for r in rows]
     out.lines.append('  { the one that has its data }')
     out.array('kZoneLinks', 'Word', links)
     out.array('kZones', 'TZone', records, lambda r: '(Transitions: %d; Before32: %d; Count32: %d; After32: %d; Offsets: '

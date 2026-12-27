@@ -76,6 +76,13 @@ Chromium has parts of its own from others. These come from [ICU](https://icu.uni
 | --- | --- |
 | `src/third_party/icu/icu.punycode.pas` | `source/common/punycode.cpp` |
 | `src/third_party/icu/icu.timezone.pas`, `icu.timezone_data.inc` | `source/i18n/olsontz.cpp`, `simpletz.cpp`, `timezone.cpp`, `tznames_impl.cpp`; the tables from `source/data/misc/zoneinfo64.txt` and `source/data/zone/en.txt` |
+| `src/third_party/icu/icu.uresbund.pas` | `source/common/uresdata.cpp`, `uresbund.cpp` |
+| `src/third_party/icu/icu.uresbund_data.inc` | Taken by `tools/locales.py` from the `icudtl.dat` that comes with Chromium, which has the data of [CLDR](https://cldr.unicode.org/) 48 |
+| `src/third_party/icu/icu.uloc.pas` | `source/common/locid.cpp`, `uloc_tag.cpp`, `uloc_keytype.cpp`, `loclikelysubtags.cpp`, `localebuilder.cpp`, `uresbund.cpp` |
+| `src/third_party/icu/icu.decimal_quantity.pas` | `source/i18n/number_decimalquantity.cpp` |
+| `src/third_party/icu/icu.plurrule.pas` | `source/i18n/plurrule.cpp`, `plurranges` |
+| `src/third_party/icu/icu.number_format.pas` | `source/i18n/number_*.cpp`, `numrange_impl.cpp`, `dcfmtsym.cpp`, `formatted_string_builder.cpp`, `ucurr.cpp` |
+| `src/third_party/icu/icu.calendar.pas` | `source/i18n/calendar.cpp`, `ucal.cpp`, `dtptngen.cpp`, `timezone.cpp`, `zonemeta.cpp`; `source/common/loclikely.cpp` |
 | `src/third_party/icu/icu.uts46.pas` | `source/common/uts46.cpp` |
 | `src/third_party/icu/icu.uchar.pas`, `icu.normalizer2.pas`, `icu.uniset.pas` | Written for BLAISE, to answer as `uchar.h`, `normalizer2.h` and `uniset.h` do |
 | `src/third_party/icu/icu.uscript.pas` | Written for BLAISE, to answer as `uscript.h` does |
@@ -602,6 +609,7 @@ V8 is in Chromium's folder `v8`, under its own BSD licence: `licences/v8.txt`. T
 | `builtins/v8.builtins_disposable_stack.pas` | `builtins/builtins-disposable-stack.cc`, `builtins-async-disposable-stack.cc`, `objects/js-disposable-stack*` and parts of `runtime/runtime-scopes.cc` |
 | `builtins/v8.builtins_error.pas` | `builtins/builtins-error.cc` and `suppressed-error.tq` |
 | `builtins/v8.builtins_function.pas` | `builtins/builtins-function.cc`, `function.tq` and `builtins-function-gen.cc` |
+| `builtins/v8.builtins_intl.pas` | `builtins/builtins-intl.cc` and `init/bootstrapper.cc` |
 | `builtins/v8.builtins_iterator.pas` | `builtins/iterator-helpers.tq`, `iterator-from.tq`, `iterator.tq` and `builtins-generator-gen.cc` |
 | `builtins/v8.builtins_json.pas` | `json/json-parser.*`, `json-stringifier.*`, `objects/js-raw-json.cc` and `builtins/builtins-json.cc` |
 | `builtins/v8.builtins_math.pas` | `builtins/math.tq`, `builtins-math-gen.cc` and `numbers/math-random.cc` |
@@ -646,7 +654,10 @@ V8 is in Chromium's folder `v8`, under its own BSD licence: `licences/v8.txt`. T
 | `objects/v8.elements_kind.pas` | `objects/elements-kind.*` |
 | `objects/v8.feedback_vector.pas` | the kinds of slots of `objects/feedback-vector.*` |
 | `objects/v8.js_array_buffer.pas` | `objects/js-array-buffer.*`, `backing-store.*` and the typed parts of `elements.cc` |
+| `objects/v8.intl_objects.pas` | `objects/intl-objects.*` |
+| `objects/v8.js_locale.pas` | `objects/js-locale.*` |
 | `objects/v8.js_modules.pas` | `objects/module.*` |
+| `objects/v8.js_number_format.pas` | `objects/js-number-format.*` and `js-plural-rules.*` |
 | `objects/v8.js_objects.pas` | `objects/js-objects.*`, `objects.*`, `lookup.*`, `elements.*`, `keys.*`, `js-proxy.h`, `js-array.*`, `js-function.*`, `property-descriptor.*`, `arguments.*` and `accessors.*` |
 | `objects/v8.map.pas` | `objects/map.*`, `descriptor-array.*`, `transitions.*`, `lookup-cache.*` and `map-updater.*` |
 | `objects/v8.object_.pas` | `objects/objects.*`, `builtins/conversion.tq`, `numbers/conversions.*` and `strings/string-case.*` |

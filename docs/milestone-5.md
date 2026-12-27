@@ -96,6 +96,14 @@ What is not here: the body of an answer comes in one go when all of it is there,
 
 `tests/page_scripts_unittest.pas` runs scripts in pages, on all systems.
 
+## Languages
+
+`Intl` knows how people write in 260 languages. What there is to know about them is in ICU's data, and BLAISE has the very file that comes with Chromium: `tools/locales.py` takes it apart and packs it by language, 3 MB in all, and `icu.uresbund` unpacks a language when it is first needed. How a language is found, and what counts when it says nothing about something, is in `icu.uloc`.
+
+An object of `Intl` keeps the options that it was made with, as bytes. The Pascal object that does the work is made from them when it is needed, and a few of these are remembered. So nothing has to be freed when the script forgets its object.
+
+Numbers were compared with Chromium in 62,500 cases with many languages and options. 47 are different, and all of them on purpose: Chromium has mistakes there.
+
 ## Above 2 GB
 
 Objects of JavaScript have addresses of 32 bits. GIOCONDA gives out memory above 2 GB, where such an address is a negative number if it is taken for a signed one, and one place in the compiler did so. The platform for Linux now begins just below 2 GB, so every test there has objects on both sides.

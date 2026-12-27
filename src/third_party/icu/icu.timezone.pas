@@ -25,6 +25,8 @@ function TimeZoneCount: LongInt;
 function TimeZoneName(Zone: LongInt): PAnsiChar;
 { the one of which it is another name, or itself }
 function LinkedTimeZone(Zone: LongInt): LongInt;
+{ two letters, or two spaces if it belongs to no country }
+function TimeZoneRegion(Zone: LongInt): PAnsiChar;
 { of tz, as in 2026a }
 function TimeZoneVersion: PAnsiChar;
 
@@ -190,6 +192,11 @@ end;
 function LinkedTimeZone(Zone: LongInt): LongInt;
 begin
   Result := kZoneLinks[Zone];
+end;
+
+function TimeZoneRegion(Zone: LongInt): PAnsiChar;
+begin
+  Result := kZoneRegions + 2 * Zone;
 end;
 
 function TimeZoneVersion: PAnsiChar;

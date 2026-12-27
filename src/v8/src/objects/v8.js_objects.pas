@@ -588,7 +588,7 @@ begin
     Realm := FunctionRealm(NewTarget);
     Prototype := 0;
     { the same function of the other page }
-    for I := Ord(TNativeSlot.sObjectFunction) to Ord(TNativeSlot.sTemporalZonedDateTime) do
+    for I := Ord(TNativeSlot.sObjectFunction) to Ord(TNativeSlot.sIntlSegmenter) do
       if FixedArray(CurrentNativeContext).Items[I] = Constructor_ then
       begin
         Other := FixedArray(Realm).Items[I];
