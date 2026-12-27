@@ -17,6 +17,7 @@ type
   TCallSite = record
     { of the call or value, or empty }
     Text: TTagged;
+    { which of the messages for things that cannot be iterated fits best }
     Hint: TErrorHint;
     { where the error is instead, or -1 }
     ErrorPosition: LongInt;
@@ -80,19 +81,23 @@ uses
     v8.roots,
   v8.scope_info, v8.string_, v8.zone;
 
+{ why there is no function: what the parser found, without throwing it yet }
 type
   TFailure = record
     IsStackOverflow: Boolean;
     Start, Stop: LongInt;
+    { which message, and what goes into it }
     Template: TMessageTemplate;
     Arguments: array[0..2] of TTagged;
   end;
 
+  { one run of the compiler. The parser and the generator work in a zone, and this puts what they made on the heap }
   TCompilation = record
     Script: TTagged;
     Info: TParseInfo;
     { from scopes to SCOPE_INFO }
     Infos: TPlaceMap;
+    { functions that should be compiled in this run, and have not been }
     Waiting: TZoneList<TFunctionLiteral>;
     function ScopeInfoFor(Scope: TScope): TTagged;
     function OuterInfoFor(Scope: TScope): TTagged;
@@ -111,17 +116,20 @@ type
     function CompileAll(Literal: TFunctionLiteral): Boolean;
   end;
 
+{ each script gets the next number }
 var
   ScriptCount: LongInt;
   { the text of the last script, as the parser needs it }
   LastScript: TTagged;
   LastSource: UnicodeString;
 
+{ what an interpreter runs for this function }
 function BytecodeOf(Shared_: TTagged): PBytecodeArray;
 begin
   Result := At(PSharedFunctionInfo(At(Shared_)).FunctionData);
 end;
 
+{ the parser wants UTF-16. Converting it once for all functions of a script saves much }
 function SourceOf(Script: TTagged): UnicodeString;
 begin
   if (LastScript = 0) or (LastScript <> PScript(At(Script)).Id) then
@@ -134,26 +142,32 @@ end;
 
 { --- TCompilation --- }
 
+{ the scope as it is kept on the heap, for eval and for functions that are compiled later }
 function TCompilation.ScopeInfoFor(Scope: TScope): TTagged;
 var
   Place: LongInt;
 begin
+  { it was there before this run, so its information is there too }
   if (Scope.ScopeInfo <> nil) and not Scope.IsScriptScope then
     Exit(TTaggedScopeInfo(Scope.ScopeInfo).Info);
+  { made in this run already }
   Place := Infos.Find(PtrUInt(Scope));
   if Place <> -1 then
     Exit(TTagged(Place));
   if Scope.IsScriptScope and (Scope.ScopeInfo <> nil) then
     Result := TTaggedScopeInfo(Scope.ScopeInfo).Info
   else
+    { the one around it comes first, as this one points to it }
     Result := CreateScopeInfo(Scope, OuterInfoFor(Scope));
   Infos.Add(PtrUInt(Scope), LongInt(Result));
 end;
 
+{ the next scope further out that needs to be on the heap }
 function TCompilation.OuterInfoFor(Scope: TScope): TTagged;
 begin
   Scope := Scope.OuterScope;
   while Scope <> nil do
+  { scopes without variables in a context are skipped }
   begin
     if (Scope.ScopeInfo <> nil) or Scope.NeedsScopeInfo then
       Exit(ScopeInfoFor(Scope));
@@ -162,21 +176,26 @@ begin
   Result := 0;
 end;
 
+{ the function as all closures of it share it. It is made when it is first mentioned, long before it is compiled }
 function TCompilation.SharedFor(Literal: TFunctionLiteral): TTagged;
 var
   P: PSharedFunctionInfo;
   List: PFixedArray;
   Count: LongInt;
 begin
+  { a script has a list of its functions, in which each has a fixed place }
   List := FixedArray(PScript(At(Script)).SharedFunctions);
+  { more functions than the first reading counted }
   if Literal.FunctionLiteralId >= List.Length then
   begin
     PScript(At(Script)).SharedFunctions := CopyFixedArray(TaggedOf(List), List.Length, Literal.FunctionLiteralId + 8);
     List := FixedArray(PScript(At(Script)).SharedFunctions);
   end;
   Result := List.Items[Literal.FunctionLiteralId];
+  { the inner functions may be known from an earlier run }
   if Result <> UndefinedValue then
     Exit;
+  { a function without a name may get one from where it stands }
   if (Literal.RawName = nil) or Literal.RawName.IsEmpty then
     Result := NewSharedFunctionInfo(EmptyString, 0, Literal.Kind)
   else
@@ -184,8 +203,10 @@ begin
   List.Items[Literal.FunctionLiteralId] := Result;
   P := At(Result);
   P.Script := Script;
+  { for messages, such as a.b for a.b = function }
   if (Literal.InferredName <> nil) and not Literal.InferredName.IsEmpty then
     P.InferredName := StringOf(Literal.InferredName);
+  { where the text is, so that the function can be read again }
   P.StartPosition := Literal.StartPosition;
   P.EndPosition := Literal.EndPosition;
   P.FunctionTokenPosition := Literal.FunctionTokenPosition;
@@ -193,10 +214,12 @@ begin
   P.Length := Literal.FunctionLength;
   P.FormalParameterCount := Literal.ParameterCount;
   P.SyntaxKind := Ord(Literal.SyntaxKind);
+  { how many fields this. gets in it. That is only a guess for the room in new objects }
   Count := Literal.ExpectedPropertyCount;
   if Count > 252 then
     Count := 252;
   P.ExpectedPropertyCount := Count;
+  { all that the parser must know when it reads this function without the ones around it }
   if Literal.LanguageMode = TLanguageMode.kStrict then
     Include(P.Flags, TSharedFlag.kIsStrict);
   if Literal.IsAnonymousExpression then
@@ -213,16 +236,19 @@ begin
     Include(P.Flags, TSharedFlag.kIsToplevel)
   else
   begin
+    { the scope around it, which a later run needs to find variables }
     P.OuterScopeInfo := OuterInfoFor(Literal.Scope);
     if Literal.Scope.PrivateNameLookupSkipsOuterClass then
       Include(P.Flags, TSharedFlag.kPrivateNameLookupSkipsOuterClass);
   end;
 end;
 
+{ a constant of the script as a value on the heap }
 function TCompilation.LiteralValue(Node: TLiteral): TTagged;
 begin
   case Node.LiteralType of
     TLiteralType.kSmi: Result := NewNumberFromInt(Node.SmiValue);
+    { it is kept in a handle, since the collector may run before the next is made }
     TLiteralType.kHeapNumber: Result := THandles.Add(NewNumber(Node.AsNumber));
     TLiteralType.kBigInt: Result := THandles.Add(StringToBigInt(StringOf(Node.AsRawString)));
     TLiteralType.kString: Result := StringOf(Node.AsRawString);
@@ -231,15 +257,18 @@ begin
     TLiteralType.kUndefined: Result := UndefinedValue;
     TLiteralType.kNull: Result := NullValue;
   else
+    { the place of a missing element }
     Result := TheHoleValue;
   end;
 end;
 
+{ a value within a literal, if it is known already }
 function TCompilation.BoilerplateValue(Node: TExpression): TTagged;
 begin
   if Node.IsLiteral then
     Result := LiteralValue(TLiteral(Node))
   else if Node.IsCompileTimeValue then
+  { a literal within the literal }
   begin
     if (Node.NodeType = TNodeType.kObjectLiteral) then
       Result := ObjectBoilerplate(TObjectLiteral(Node))
@@ -247,9 +276,11 @@ begin
       Result := ArrayBoilerplate(TArrayLiteral(Node));
   end
   else
+    { what must be calculated is put there by the bytecode }
     Result := UninitializedValue;
 end;
 
+{ the name of a property. Those that look like numbers are numbers }
 function KeyValue(Node: TLiteral): TTagged;
 var
   Index: LongWord;
@@ -264,11 +295,13 @@ begin
     Result := StringOf(Node.AsRawString);
 end;
 
+{ the description of an object literal: flags, and then names and values }
 function TCompilation.ObjectBoilerplate(Node: TObjectLiteral): TTagged;
 var
   I, Count: LongInt;
   Prop: TObjectLiteralProperty;
 begin
+  { room for all of them, though some may be skipped }
   Result := THandles.Add(NewFixedArrayOf(1 + 2 * Node.Properties.Count, UndefinedValue,
     TInstanceType.OBJECT_BOILERPLATE_DESCRIPTION));
   FixedArray(Result).Items[0] := Smi(Node.EncodeLiteralType);
@@ -276,10 +309,13 @@ begin
   for I := 0 to Node.Properties.Count - 1 do
   begin
     Prop := Node.Properties[I];
+    { __proto__: x is no property }
     if Prop.IsPrototype then
       Continue;
+    { from here on the bytecode adds the properties, since they must stay in order }
     if Prop.IsComputedName then
       Break;
+    { a name that comes twice stays at its first place, but with its last value }
     if not Prop.IsFirstInstanceOfKey then
       Continue;
     if not Prop.EmitStore then
@@ -291,21 +327,25 @@ begin
   { what is left over stays as it is: undefined is no name }
 end;
 
+{ the same for an array: a kind, and the elements }
 function TCompilation.ArrayBoilerplate(Node: TArrayLiteral): TTagged;
 var
   I, Count: LongInt;
   Elements, Value: TTagged;
 begin
   Count := Node.Values.Count;
+  { what is behind ... is added by the bytecode }
   if Node.FirstSpreadIndex >= 0 then
     Count := Node.FirstSpreadIndex;
   Elements := EmptyFixedArray;
   if Count > 0 then
+    { the hole for those that are missing, as in [1, , 2] }
     Elements := THandles.Add(NewFixedArrayOf(Count, TheHoleValue));
   for I := 0 to Count - 1 do
   begin
     Value := BoilerplateValue(Node.Values[I]);
     if Value = UninitializedValue then
+      { any small number does, as the bytecode writes the element }
       Value := Smi(0);
     FixedArray(Elements).Items[I] := Value;
   end;
@@ -314,6 +354,7 @@ begin
   PStruct(At(Result)).Fields[1] := Elements;
 end;
 
+{ two lists with the members of a class: one for the class itself and one for its prototype }
 function TCompilation.ClassBoilerplate(Node: TClassLiteral): TTagged;
 var
   I, Argument, Kind: LongInt;
@@ -323,20 +364,24 @@ var
   Name: TTagged;
   Items: PTagged;
 begin
+  { first they are counted, so that the lists have the right length }
   Counts[False] := 0;
   Counts[True] := 0;
   for I := 0 to Node.PublicMembers.Count - 1 do
+    { fields are made by a function of their own, for each object }
     if Node.PublicMembers[I].Kind <> TClassLiteralPropertyKind.FIELD then
       Inc(Counts[Node.PublicMembers[I].IsStatic], kMemberSize);
   Lists[False] := THandles.Add(NewFixedArray(Counts[False]));
   Lists[True] := THandles.Add(NewFixedArray(Counts[True]));
   Counts[False] := 0;
   Counts[True] := 0;
+  { arguments 0 to 2 of DefineClass are the description, the constructor and what it extends }
   Argument := 3;
   for I := 0 to Node.PublicMembers.Count - 1 do
   begin
     Prop := Node.PublicMembers[I];
     Kind := 0;
+    { the calculated name is an argument, and the function is the next one }
     if Prop.IsComputedName then
     begin
       Name := Smi(Argument);
@@ -358,12 +403,14 @@ begin
     Inc(Counts[Prop.IsStatic], kMemberSize);
   end;
   Result := THandles.Add(NewStruct(TInstanceType.CLASS_BOILERPLATE));
+  { static ones first, and then where the text of the class is }
   PStruct(At(Result)).Fields[0] := Lists[True];
   PStruct(At(Result)).Fields[1] := Lists[False];
   PStruct(At(Result)).Fields[2] := Smi(Node.Position);
   PStruct(At(Result)).Fields[3] := Smi(Node.EndPosition);
 end;
 
+{ the strings of a template, as they were written and as they are meant }
 function TCompilation.TemplateObject(Node: TGetTemplateObject): TTagged;
 var
   Raw, Cooked: TTagged;
@@ -374,6 +421,7 @@ begin
   for I := 0 to Node.RawStrings.Count - 1 do
   begin
     FixedArray(Raw).Items[I] := StringOf(Node.RawStrings[I]);
+    { an escape sequence that is wrong gives undefined, which is allowed with a function in front }
     if Node.CookedStrings[I] <> nil then
       FixedArray(Cooked).Items[I] := StringOf(Node.CookedStrings[I]);
   end;
@@ -382,6 +430,7 @@ begin
   PStruct(At(Result)).Fields[1] := Cooked;
 end;
 
+{ what a script or module declares, for DeclareGlobals and DeclareModuleExports }
 function TCompilation.Declarations(Node: TTopLevelDeclarations): TTagged;
 var
   I: LongInt;
@@ -401,6 +450,7 @@ begin
   end;
 end;
 
+{ F.prototype.x = ... several times: names and values in turns }
 function TCompilation.PrototypeAssignments(Node: TPrototypeAssignments): TTagged;
 var
   I: LongInt;
@@ -411,6 +461,7 @@ begin
   begin
     Items := @FixedArray(Result).Items[I * 2];
     Items[0] := StringOf(Node.Items[I].Name);
+    { functions and simple constants, nothing else gets here }
     if Node.Items[I].Value.IsFunctionLiteral then
       Items[1] := SharedFor(TFunctionLiteral(Node.Items[I].Value))
     else
@@ -418,6 +469,7 @@ begin
   end;
 end;
 
+{ the generator only remembers what a constant is. This makes the value }
 function TCompilation.ConstantValue(const Constant: TConstant): TTagged;
 begin
   case Constant.Kind of
@@ -436,6 +488,7 @@ begin
     TConstantKind.kPrototypeAssignments: Result := PrototypeAssignments(TPrototypeAssignments(Constant.Node));
     TConstantKind.kAsyncIteratorSymbol: Result := Sym[yAsyncIterator];
     TConstantKind.kClassFieldsSymbol: Result := Sym[yClassFields];
+    { all empty literals of an object have the same description }
     TConstantKind.kEmptyObjectBoilerplate:
       Result := NewFixedArrayOf(1, Smi(0), TInstanceType.OBJECT_BOILERPLATE_DESCRIPTION);
     TConstantKind.kEmptyArrayBoilerplate:
@@ -451,6 +504,7 @@ begin
   end;
 end;
 
+{ makes the function that can run out of what the generator wrote }
 procedure TCompilation.Finish(Literal: TFunctionLiteral; Generator: TBytecodeGenerator);
 var
   V, Code, Values, Bytes: TTagged;
@@ -462,14 +516,17 @@ var
 begin
   V := SharedFor(Literal);
   P := At(V);
+  { an eval in it needs the scope from which it is called }
   for I := 0 to Generator.EvalCalls.Count - 1 do
     FixedArray(PScript(At(Script)).SharedFunctions).Items[Generator.EvalCalls[I].ScopeInfoIndex] :=
       ScopeInfoFor(Generator.EvalCalls[I].Scope);
+  { constants first, as the bytecode has their numbers }
   Generator.Constants.CopyTo(Constants);
   Values := THandles.Add(NewFixedArray(Constants.Count));
   for I := 0 to Constants.Count - 1 do
     FixedArray(Values).Items[I] := ConstantValue(Constants[I]);
 
+  { the bytecode itself is behind the header of the object }
   Count := Generator.Writer.Bytes.Count;
   Code := THandles.Add(AllocateRaw(Maps[TInstanceType.BYTECODE_ARRAY], PtrUInt(@PBytecodeArray(nil).Bytes) + Count));
   B := At(Code);
@@ -477,14 +534,18 @@ begin
   Move(Generator.Writer.Bytes.At(0)^, B.Bytes[0], Count);
   B.Constants := Values;
   B.RegisterCount := Generator.RegisterCount;
+  { with the receiver }
   B.ParameterCount := Literal.Scope.ParameterCount + 1;
   B.NewTargetOrGenerator := kNoNewTargetRegister;
+  { a register that gets new.target or the generator when the function is called }
   if Generator.NewTargetOrGenerator <> kInvalidRegister then
     B.NewTargetOrGenerator := Generator.NewTargetOrGenerator;
   B.Handlers := EmptyByteArray;
   B.Positions := EmptyByteArray;
+  { the table of try blocks }
   Count := 0;
   for I := 0 to Generator.Writer.Handlers.Count - 1 do
+    { some were in code that nobody can reach }
     Inc(Count, Ord(not Generator.Writer.Handlers[I].IsDropped));
   if Count > 0 then
   begin
@@ -501,6 +562,7 @@ begin
         Inc(H);
       end;
   end;
+  { which place in the text each bytecode is from, for messages and stack traces }
   Count := Generator.Writer.Positions.Count;
   if Count > 0 then
   begin
@@ -508,6 +570,7 @@ begin
     Move(Generator.Writer.Positions.At(0)^, PByteArray(At(B.Positions)).Bytes[0], Count);
   end;
 
+  { how much feedback the function needs: how many closures, and what kind each place is }
   Count := Generator.Spec.Kinds.Count;
   Bytes := NewByteArray(4 + Count);
   PLongInt(@PByteArray(At(Bytes)).Bytes[0])^ := Generator.Spec.Closures.Count;
@@ -515,6 +578,7 @@ begin
     PByteArray(At(Bytes)).Bytes[4 + I] := Ord(Generator.Spec.Kinds[I]);
   P.FeedbackMetadata := Bytes;
   P.ScopeInfo := ScopeInfoFor(Literal.Scope);
+  { how many parameters there are, and whether they are simple, was not known to the first reading }
   if Literal.HasDuplicateParameters then
     Include(P.Flags, TSharedFlag.kHasDuplicateParameters);
   if Literal.Scope.HasSimpleParameterList then
@@ -531,10 +595,12 @@ begin
     Count := 252;
   if Count > P.ExpectedPropertyCount then
     P.ExpectedPropertyCount := Count;
+  { now nobody will compile it again }
   Include(P.Flags, TSharedFlag.kHasBeenCompiled);
   P.FunctionData := Code;
 end;
 
+{ this is a loop and not a recursion, as functions may lie deep in each other }
 function TCompilation.CompileAll(Literal: TFunctionLiteral): Boolean;
 var
   Generator: TBytecodeGenerator;
@@ -544,12 +610,15 @@ begin
   while Waiting.Count > 0 do
   begin
     Literal := Waiting.RemoveLast;
+    { it was compiled before }
     if PSharedFunctionInfo(At(SharedFor(Literal))).FunctionData <> 0 then
       Continue;
+    { the generator fails only if an expression is nested too deeply }
     Generator := TBytecodeGenerator.Create(Literal, Info.Factory, Info.StackLimit);
     if not Generator.Generate then
       Exit(False);
     Finish(Literal, Generator);
+    { those that are called at once are compiled with it. The others wait for their first call }
     Waiting.AddAll(Generator.EagerFunctions);
   end;
   Result := True;
@@ -569,6 +638,7 @@ begin
   Result := 0;
   FillChar(Failure, SizeOf(Failure), 0);
   FillChar(C, SizeOf(C), 0);
+  { this may run within another run, so the zone before it must come back }
   Saved := ActiveZone;
   THandles.Enter;
   THandles.Add(Script);
@@ -577,9 +647,11 @@ begin
   C.Script := Script;
   C.Info := Info;
   Info.StackLimit := StackLimitAddress;
+  { an eval or a function that is compiled later sees the variables around it }
   if ScopeInfo <> 0 then
     Info.OuterScopeInfo := TTaggedScopeInfo.Create(ScopeInfo, Info.Factory);
   Parser := TParser.Create(SourceOf(Script), Info);
+  { a whole script, or one function of it }
   if Shared_ = 0 then
     Parser.ParseProgram
   else
@@ -587,8 +659,10 @@ begin
     P := At(Shared_);
     Parser.ParseFunctionAlone(P.StartPosition, P.EndPosition, P.LiteralId, ToUnicodeString(P.Name));
   end;
+  { the parser found an error. It is remembered here, since the zone goes away }
   if Info.Literal = nil then
   begin
+    { without a message there was no room left on the stack }
     Failure.IsStackOverflow := Info.Errors.HasStackOverflow or not Info.Errors.HasPendingError;
     Failure.Start := Info.Errors.Start;
     Failure.Stop := Info.Errors.Stop;
@@ -600,7 +674,9 @@ begin
   begin
     if Shared_ = 0 then
     begin
+      { the list is made only now, since the parser has counted the functions }
       PScript(At(Script)).SharedFunctions := NewFixedArray(Info.MaxInfoId + 1);
+      { from comments such as //# sourceURL= }
       if Info.SourceUrl <> '' then
         PScript(At(Script)).SourceUrl := StringFromUnicode(Info.SourceUrl);
       if Info.SourceMappingUrl <> '' then
@@ -611,12 +687,14 @@ begin
     else
       Failure.IsStackOverflow := True;
   end;
+  { all is on the heap now, and nothing here is needed any more }
   Parser.Free;
   Info.Free;
   ActiveZone := Saved;
   THandles.Leave;
 end;
 
+{ now it can be thrown, as nothing has to be given back any more }
 procedure ThrowFailure(Script: TTagged; const Failure: TFailure);
 begin
   if Failure.IsStackOverflow then
@@ -634,6 +712,7 @@ begin
   P.Source := Source;
   P.Name := Name;
   Inc(ScriptCount);
+  { for stack traces, and to know which text the parser has }
   P.Id := Smi(ScriptCount);
   P.SharedFunctions := EmptyFixedArray;
   P.SourceUrl := UndefinedValue;
@@ -642,6 +721,7 @@ begin
   P.Flags := Smi(Flags);
 end;
 
+{ a script or a module as a whole }
 function CompileScript(Script: TTagged): TTagged;
 var
   Info: TParseInfo;
@@ -650,6 +730,7 @@ begin
   CheckStack;
   Info := TParseInfo.Create;
   Info.IsModule := SmiValue(PScript(At(Script)).Flags) and kScriptIsModule <> 0;
+  { as the tests of the standard want it }
   if AllIsStrict then
     Info.LanguageMode := TLanguageMode.kStrict;
   Info.AllowNativesSyntax := AllowNativesSyntax;
@@ -658,6 +739,7 @@ begin
     ThrowFailure(Script, Failure);
 end;
 
+{ for eval, and for new Function, whose text was put together before }
 function CompileEval(Source, ScopeInfo, Shared_: TTagged; LanguageMode: TLanguageMode; Position,
   ParametersEndPosition: LongInt): TTagged;
 var
@@ -670,13 +752,16 @@ begin
   CheckStack;
   Flags := kScriptIsEval;
   if ParametersEndPosition >= 0 then
+    { only there is it known where the parameters end }
     Flags := Flags or kScriptIsFunctionConstructor;
   Script := NewScript(Source, UndefinedValue, Flags);
+  { stack traces say from where the eval was called }
   if (Shared_ <> 0) and (PSharedFunctionInfo(At(Shared_)).Script <> 0) then
   begin
     PScript(At(Script)).EvalFromShared := Shared_;
     PScript(At(Script)).EvalFromPosition := Smi(Position);
   end
+  { called from a function that is no script, as with setTimeout: the nearest script is taken }
   else if InnermostScriptFrame <> nil then
   begin
     Caller.Init;
@@ -687,6 +772,7 @@ begin
   end;
   if Shared_ <> 0 then
   begin
+    { import() in the text goes to the same page as in the script around it }
     if PSharedFunctionInfo(At(Shared_)).Script <> 0 then
       PScript(At(Script)).HostDefinedOptions :=
         PScript(At(PSharedFunctionInfo(At(Shared_)).Script)).HostDefinedOptions;
@@ -696,11 +782,13 @@ begin
   Info.LanguageMode := LanguageMode;
   Info.EvalFromPosition := Position;
   Info.ParametersEndPosition := ParametersEndPosition;
+  { a text for new Function that closes it and goes on is an error }
   Info.OnlySingleFunctionLiteral := ParametersEndPosition >= 0;
   Info.AllowNativesSyntax := AllowNativesSyntax;
   Result := Compile(Script, 0, ScopeInfo, Info, Failure);
   if Result = 0 then
     ThrowFailure(Script, Failure);
+  { what it declares can be deleted, unlike in a script }
   Include(PSharedFunctionInfo(At(Result)).Flags, TSharedFlag.kIsEval);
 end;
 
@@ -724,12 +812,14 @@ begin
   Result.PrivateNameLookupSkipsOuterClass := TSharedFlag.kPrivateNameLookupSkipsOuterClass in P.Flags;
 end;
 
+{ the first call of a function gets here }
 procedure CompileShared(V: TTagged);
 var
   P: PSharedFunctionInfo;
   Failure: TFailure;
 begin
   P := At(V);
+  { another closure of it was called before }
   if P.FunctionData <> 0 then
     Exit;
   CheckStack;
@@ -737,6 +827,7 @@ begin
     ThrowFailure(P.Script, Failure);
 end;
 
+{ the bytecode does not say what the text was, so an error reads it again. That is slow, but happens rarely }
 function FindCallSite(V: TTagged; Position: LongInt; IsAboutSpread: Boolean; out Site: TCallSite): Boolean;
 var
   P: PSharedFunctionInfo;
@@ -748,6 +839,7 @@ begin
   FillChar(Site, SizeOf(Site), 0);
   Site.ErrorPosition := -1;
   P := At(V);
+  { a builtin function has no text, and a message is not worth a second overflow }
   if (P.Script = 0) or IsStackLow then
     Exit(False);
   Saved := ActiveZone;
@@ -757,6 +849,7 @@ begin
   if P.OuterScopeInfo <> 0 then
     Info.OuterScopeInfo := TTaggedScopeInfo.Create(P.OuterScopeInfo, Info.Factory);
   Parser := TParser.Create(SourceOf(P.Script), Info);
+  { a function alone is read with the scopes that are on the heap }
   Info.IsReparse := not (TSharedFlag.kIsToplevel in P.Flags);
   if TSharedFlag.kIsToplevel in P.Flags then
   begin
@@ -764,9 +857,11 @@ begin
     Info.IsModule := SmiValue(PScript(At(P.Script)).Flags) and kScriptIsModule <> 0;
     Parser.ParseProgram;
   end
+  { only the text of this function }
   else
     Parser.ParseFunctionAlone(P.StartPosition, P.EndPosition, P.LiteralId, ToUnicodeString(P.Name));
   Result := Info.Literal <> nil;
+  { the printer writes the expression that is at the position }
   if Result then
   begin
     Printer := TCallPrinter.Create(IsAboutSpread);
@@ -774,6 +869,7 @@ begin
     Site.Hint := Printer.Hint;
     if Printer.SpreadArgument <> nil then
       Site.ErrorPosition := Printer.SpreadArgument.Position;
+    { the value was taken apart: then the message is about that }
     if Printer.DestructuringAssignment <> nil then
     begin
       Site.IsDestructuring := True;
@@ -787,6 +883,7 @@ begin
     end;
     Printer.Free;
   end;
+  { this gives back the zone, too, and all nodes with it }
   Parser.Free;
   Info.Free;
   ActiveZone := Saved;
@@ -800,6 +897,7 @@ begin
     CompileShared(JSFunction(Function_).Shared);
 end;
 
+{ all closures that come from the same place share their feedback through the cell }
 function EnsureFeedback(Function_: TTagged): PFixedArray;
 var
   Cell, Vector, Cells: TTagged;
@@ -808,15 +906,18 @@ var
 begin
   Cell := JSFunction(Function_).FeedbackCell;
   if Cell = 0 then
+  { a function that is not from bytecode gets a cell of its own }
   begin
     Cell := NewStruct(TInstanceType.FEEDBACK_CELL);
     JSFunction(Function_).FeedbackCell := Cell;
   end;
   Vector := PFeedbackCell(At(Cell)).Value;
+  { it ran before }
   if Vector <> 0 then
     Exit(FixedArray(Vector));
   Metadata := At(PSharedFunctionInfo(At(JSFunction(Function_).Shared)).FeedbackMetadata);
   Count := PLongInt(@Metadata.Bytes[0])^;
+  { the first item has the cells for the functions within it }
   Cells := EmptyFixedArray;
   if Count > 0 then
   begin
@@ -824,12 +925,14 @@ begin
     for I := 0 to Count - 1 do
       FixedArray(Cells).Items[I] := NewStruct(TInstanceType.FEEDBACK_CELL);
   end;
+  { the header had 4 bytes: they do not count, but the first item does }
   Vector := NewFixedArrayOf(Metadata.Length - 3, 0, TInstanceType.FEEDBACK_VECTOR);
   Result := FixedArray(Vector);
   Result.Items[0] := Cells;
   PFeedbackCell(At(Cell)).Value := Vector;
 end;
 
+{ also for builtin functions: Data is their number then }
 function NewSharedFunctionInfo(Name, Data: TTagged; Kind: TFunctionKind): TTagged;
 var
   P: PSharedFunctionInfo;
@@ -843,6 +946,7 @@ begin
   P.Kind := Ord(Kind);
 end;
 
+{ the map says which properties a function has: only some have prototype, and strict ones have no caller }
 function FunctionMapSlot(Kind: TFunctionKind; IsStrict: Boolean): TNativeSlot;
 begin
   if IsClassConstructor(Kind) then
@@ -866,6 +970,7 @@ begin
     Result := TNativeSlot.sSloppyFunctionWithoutPrototypeMap;
 end;
 
+{ each closure is an object of its own, though they share all else }
 function NewFunctionWithMap(Map, Shared_, Context, FeedbackCell: TTagged): TTagged;
 var
   P: PJSFunction;
@@ -877,6 +982,7 @@ begin
   P.Shared := Shared_;
   P.Context := Context;
   P.FeedbackCell := FeedbackCell;
+  { the prototype is only made when somebody asks for it }
   P.PrototypeOrInitialMap := TheHoleValue;
 end;
 
