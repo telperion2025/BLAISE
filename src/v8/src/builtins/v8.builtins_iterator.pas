@@ -61,23 +61,28 @@ type
 
 { --- generators --- }
 
+{ next, return and throw of a generator }
 function Resume(const A: TArguments; Method: PAnsiChar; Mode: LongInt): TTagged;
 var
   G: PJSGeneratorObject;
   Value: TTagged;
 
+  { runs the generator up to the next yield or to its end }
   procedure Run;
   begin
     Resume := ResumeGenerator(A.Receiver, Value, Mode);
   end;
 
 begin
+  { only a real generator will do }
   if not HasType(A.Receiver, TInstanceType.JS_GENERATOR_OBJECT) then
     ThrowTypeError(TMessageTemplate.kIncompatibleMethodReceiver, AsciiString(Method), A.Receiver);
   G := At(A.Receiver);
   Value := A[0];
+  { it cannot be called from within itself }
   if G.Continuation = Smi(kGeneratorExecuting) then
     ThrowTypeError(TMessageTemplate.kGeneratorRunning);
+  { it is over, but return and throw still do what they are named for }
   if G.Continuation = Smi(kGeneratorClosed) then
     case Mode of
       kResumeNext: Exit(NewIteratorResult(UndefinedValue, True));
@@ -88,6 +93,7 @@ begin
   Result := 0;
   if not TryRun(Run) then
   begin
+    { what it throws ends it }
     G.Continuation := Smi(kGeneratorClosed);
     Rethrow;
   end;
@@ -99,21 +105,25 @@ begin
   end;
 end;
 
+{ next(value) }
 function GeneratorNext(const A: TArguments): TTagged;
 begin
   Result := Resume(A, '[Generator].prototype.next', kResumeNext);
 end;
 
+{ return(value) makes the generator end where it is, after its finally blocks }
 function GeneratorReturn(const A: TArguments): TTagged;
 begin
   Result := Resume(A, '[Generator].prototype.return', kResumeReturn);
 end;
 
+{ throw(error) throws it into the generator, where it waits }
 function GeneratorThrow(const A: TArguments): TTagged;
 begin
   Result := Resume(A, '[Generator].prototype.throw', kResumeThrow);
 end;
 
+{ the prototype of all generators }
 procedure InstallGenerators;
 var
   P: TTagged;
@@ -133,15 +143,20 @@ var
 begin
   Result := NewJSObjectFromMap(Native(TNativeSlot.sIteratorHelperMap));
   H := At(Result);
+  { it has not been asked for anything yet }
   H.State := Smi(kSuspendedStart);
   H.Kind := Smi(Ord(Kind));
+  { the iterator that it takes its values from }
   H.Iterator := R.Iterator;
   H.Next := R.Next;
+  { the function of map and its like, and the count for take and drop }
   H.Callback := Callback;
   H.Counter := Counter;
+  { only flatMap has an iterator within the iterator, and only concat a list }
   H.InnerIterator := UndefinedValue;
   H.InnerNext := UndefinedValue;
   H.Iterables := UndefinedValue;
+{ it was not started yet, so nothing has been asked of the iterator }
 end;
 
 { the iterator of an object, or the object itself }
@@ -149,6 +164,7 @@ function GetIteratorFlattenable(V: TTagged): TIteratorRecord;
 var
   Method, Iterator: TTagged;
 begin
+  { a text or a list has one that has to be made }
   Method := GetMethod(V, KeyOfName(Sym[yIterator]));
   Iterator := V;
   if Method <> UndefinedValue then
@@ -170,32 +186,40 @@ begin
   R.Next := H.Next;
   Value := UndefinedValue;
   case THelperKind(SmiValue(H.Kind)) of
+    { one value in, one value out }
     THelperKind.kMap:
       begin
         if not IteratorStep(R, Value) then
           Exit(False);
+        { from here on an error is not the fault of the iterator }
         Closes := True;
         Value := Call(H.Callback, UndefinedValue, Value, H.Counter);
         H.Counter := NewNumber(NumberValue(H.Counter) + 1);
       end;
     THelperKind.kFilter:
+      { goes on until the function likes one }
       repeat
         Closes := False;
+        { an error of the iterator itself does not close it }
         if not IteratorStep(R, Value) then
           Exit(False);
         Closes := True;
         Counter := H.Counter;
+        { the counter is the second argument of the function }
         H.Counter := NewNumber(NumberValue(Counter) + 1);
         Answer := Call(H.Callback, UndefinedValue, Value, Counter);
       until ToBoolean(Answer);
     THelperKind.kTake:
       begin
+        { so many are still wanted }
         Limit := NumberValue(H.Counter);
+        { it has given all that it was asked for, so the iterator is closed }
         if Limit = 0 then
         begin
           IteratorClose(H.Iterator);
           Exit(False);
         end;
+        { with Infinity there is nothing to count }
         if IsFinite(Limit) then
           H.Counter := NewNumber(Limit - 1);
         if not IteratorStep(R, Value) then
@@ -204,8 +228,10 @@ begin
     THelperKind.kDrop:
       begin
         Limit := NumberValue(H.Counter);
+        { throws away the first ones, once }
         while Limit > 0 do
         begin
+          { drop(Infinity) goes on until nothing is left }
           if IsFinite(Limit) then
           begin
             Limit := Limit - 1;
@@ -214,11 +240,14 @@ begin
           if not IteratorStep(R, Value) then
             Exit(False);
         end;
+        { the first one that is wanted }
         if not IteratorStep(R, Value) then
           Exit(False);
       end;
+    { the function gives something to go through, whose values come one after the other }
     THelperKind.kFlatMap:
       repeat
+        { the next one is needed }
         if H.InnerIterator = UndefinedValue then
         begin
           Closes := False;
@@ -226,6 +255,7 @@ begin
             Exit(False);
           Closes := True;
           Value := Call(H.Callback, UndefinedValue, Value, H.Counter);
+          { a text cannot be opened here, only an object }
           if not IsReceiver(Value) then
             ThrowTypeError(TMessageTemplate.kCalledOnNonObject, AsciiString('Iterator.prototype.flatMap'));
           Inner := GetIteratorFlattenable(Value);
@@ -235,15 +265,18 @@ begin
         end;
         Inner.Iterator := H.InnerIterator;
         Inner.Next := H.InnerNext;
+        { from here on an error of the inner one closes the outer one }
         Closes := True;
         if IteratorStep(Inner, Value) then
           Exit(True);
+        { this one is at its end }
         H.InnerIterator := UndefinedValue;
       until False;
   end;
   Result := True;
 end;
 
+{ goes through several objects, one after the other }
 function StepConcat(H: PIteratorHelper; out Value: TTagged): Boolean;
 var
   R: TIteratorRecord;
@@ -252,8 +285,10 @@ var
 begin
   Value := UndefinedValue;
   repeat
+    { the next iterator is only made when its turn comes }
     if H.Iterator = UndefinedValue then
     begin
+      { the list has two places for each: its method and the object itself }
       I := SmiValue(H.Counter);
       if I >= FixedArray(H.Iterables).Length then
         Exit(False);
@@ -266,9 +301,11 @@ begin
     end;
     R.Iterator := H.Iterator;
     R.Next := H.Next;
+    { a value of the present one }
     if IteratorStep(R, Value) then
       Exit(True);
     H.Iterator := UndefinedValue;
+    { two places for each object }
     H.Counter := Smi(SmiValue(H.Counter) + 2);
   until False;
 end;
@@ -278,10 +315,12 @@ begin
   if not HasType(A.Receiver, TInstanceType.JS_ITERATOR_HELPER) then
     ThrowTypeError(TMessageTemplate.kIncompatibleMethodReceiver, AsciiString(Method), A.Receiver);
   Result := At(A.Receiver);
+  { the function that it calls might call it }
   if Result.State = Smi(kExecuting) then
     ThrowTypeError(TMessageTemplate.kGeneratorRunning);
 end;
 
+{ next() of a helper }
 function HelperNext(const A: TArguments): TTagged;
 var
   H: PIteratorHelper;
@@ -290,6 +329,7 @@ var
 
   procedure Step;
   begin
+    { concat goes from one iterator to the next, the others have only one }
     if H.Kind = Smi(Ord(THelperKind.kConcat)) then
       HasValue := StepConcat(H, Value)
     else
@@ -298,6 +338,7 @@ var
 
 begin
   H := ThisHelper(A, 'Iterator Helper.prototype.next');
+  { it stays at its end }
   if H.State = Smi(kCompleted) then
     Exit(NewIteratorResult(UndefinedValue, True));
   H.State := Smi(kExecuting);
@@ -306,11 +347,14 @@ begin
   Value := UndefinedValue;
   if not TryRun(Step) then
   begin
+    { an error ends it }
     H.State := Smi(kCompleted);
     if Closes then
+      { the iterator is told, but the error stays the same }
       IteratorCloseAndRethrow(H.Iterator);
     Rethrow;
   end;
+  { it waits for the next call, or is finished for good }
   if HasValue then
     H.State := Smi(kSuspendedYield)
   else
@@ -321,6 +365,7 @@ begin
   Result := NewIteratorResult(Value, not HasValue);
 end;
 
+{ closes all that is behind it }
 function HelperReturn(const A: TArguments): TTagged;
 var
   H: PIteratorHelper;
@@ -332,6 +377,7 @@ var
 
   procedure CloseAll;
   begin
+    { the inner one first }
     if H.InnerIterator <> UndefinedValue then
       if not TryRun(CloseInner) then
         IteratorCloseAndRethrow(H.Iterator);
@@ -341,13 +387,16 @@ var
 
 begin
   H := ThisHelper(A, 'Iterator Helper.prototype.return');
+  { marked before the call, so that it is not closed twice }
   if H.State = Smi(kSuspendedStart) then
   begin
     H.State := Smi(kCompleted);
     CloseAll;
   end
+  { a finished one is left alone }
   else if H.State <> Smi(kCompleted) then
   begin
+    { closing can run a script, which may not call back in here }
     H.State := Smi(kExecuting);
     if not TryRun(CloseAll) then
     begin
@@ -359,6 +408,7 @@ begin
   Result := NewIteratorResult(UndefinedValue, True);
 end;
 
+{ this can be any object, not only an iterator }
 procedure CheckObject(V: TTagged; Method: PAnsiChar);
 begin
   if not IsReceiver(V) then
@@ -378,6 +428,7 @@ begin
     IteratorCloseAndRethrow(Iterator);
 end;
 
+{ for the three that have a function }
 function IteratorWithCallback(const A: TArguments; Method: PAnsiChar; Kind: THelperKind): TTagged;
 begin
   CheckObject(A.Receiver, Method);
@@ -385,21 +436,25 @@ begin
   Result := NewHelper(Kind, GetIteratorDirect(A.Receiver), A[0], 0);
 end;
 
+{ map(function): each value goes through the function }
 function IteratorMap(const A: TArguments): TTagged;
 begin
   Result := IteratorWithCallback(A, 'Iterator.prototype.map', THelperKind.kMap);
 end;
 
+{ filter(function): only those that the function wants }
 function IteratorFilter(const A: TArguments): TTagged;
 begin
   Result := IteratorWithCallback(A, 'Iterator.prototype.filter', THelperKind.kFilter);
 end;
 
+{ flatMap(function): the function gives something that can be gone through, and its values come one by one }
 function IteratorFlatMap(const A: TArguments): TTagged;
 begin
   Result := IteratorWithCallback(A, 'Iterator.prototype.flatMap', THelperKind.kFlatMap);
 end;
 
+{ for the two that have a number }
 function IteratorWithLimit(const A: TArguments; Method: PAnsiChar; Kind: THelperKind): TTagged;
 var
   Limit: Double;
@@ -407,6 +462,7 @@ var
   procedure Check;
   begin
     Limit := ToNumberValue(A[0]);
+    { a number beyond this cannot be counted }
     if IsNaN(Limit) or IsFinite(Limit) and (Limit > 9007199254740991.0) then
       ThrowRangeError(TMessageTemplate.kMustBePositive, A[0]);
     Limit := DoubleToInteger(Limit);
@@ -417,16 +473,19 @@ var
 begin
   CheckObject(A.Receiver, Method);
   Limit := 0;
+  { a bad limit closes the iterator, though none of its values were asked for }
   if not TryRun(Check) then
     IteratorCloseAndRethrow(A.Receiver);
   Result := NewHelper(Kind, GetIteratorDirect(A.Receiver), UndefinedValue, NewNumber(Limit));
 end;
 
+{ take(count) ends after so many }
 function IteratorTake(const A: TArguments): TTagged;
 begin
   Result := IteratorWithLimit(A, 'Iterator.prototype.take', THelperKind.kTake);
 end;
 
+{ drop(count) leaves out so many }
 function IteratorDrop(const A: TArguments): TTagged;
 begin
   Result := IteratorWithLimit(A, 'Iterator.prototype.drop', THelperKind.kDrop);
@@ -438,11 +497,13 @@ type
   { False stops it }
   TStepVisitor = function(Value, Counter: TTagged): Boolean is nested;
 
+{ gives all values to P, and closes the iterator if P stops or throws }
 procedure Visit(const R: TIteratorRecord; Start: Double; P: TStepVisitor);
 var
   Value, Counter: TTagged;
   GoesOn: Boolean;
 
+  { the function may throw }
   procedure Step;
   begin
     GoesOn := P(Value, Counter);
@@ -455,6 +516,7 @@ begin
   begin
     if not TryRun(Step) then
       IteratorCloseAndRethrow(R.Iterator);
+    { the answer is known, so no more values are needed }
     if not GoesOn then
     begin
       IteratorClose(R.Iterator);
@@ -464,12 +526,14 @@ begin
   end;
 end;
 
+{ reduce(function, start) }
 function IteratorReduce(const A: TArguments): TTagged;
 var
   R: TIteratorRecord;
   Start: Double;
   Value: TTagged;
 
+  { what has come out so far goes in again with the next value }
   function Step(V, Counter: TTagged): Boolean;
   begin
     Value := Call(A[0], UndefinedValue, Value, V, Counter);
@@ -480,6 +544,7 @@ begin
   CheckObject(A.Receiver, 'Iterator.prototype.reduce');
   CheckCallback(A.Receiver, A[0]);
   R := GetIteratorDirect(A.Receiver);
+  { with a start the counter begins at 0, and without one at 1, as the first value is used already }
   if A.Count > 1 then
   begin
     Value := A[1];
@@ -487,6 +552,7 @@ begin
   end
   else
   begin
+    { without a start the first value is it, and there has to be one }
     if not IteratorStep(R, Value) then
       ThrowTypeError(TMessageTemplate.kIteratorReduceNoInitial, AsciiString('Iterator.prototype.reduce'));
     Start := 1;
@@ -495,6 +561,7 @@ begin
   Result := Value;
 end;
 
+{ toArray() goes to the end, so an endless iterator never comes back }
 function IteratorToArray(const A: TArguments): TTagged;
 var
   R: TIteratorRecord;
@@ -507,6 +574,7 @@ begin
     ArrayPush(Result, Value);
 end;
 
+{ these four go on until their question is answered }
 function IteratorForEach(const A: TArguments): TTagged;
 
   function Step(V, Counter: TTagged): Boolean;
@@ -522,6 +590,7 @@ begin
   Result := UndefinedValue;
 end;
 
+{ some(function) ends with the first yes }
 function IteratorSome(const A: TArguments): TTagged;
 var
   IsFound: Boolean;
@@ -540,6 +609,7 @@ begin
   Result := ToBoolean_(IsFound);
 end;
 
+{ every(function) ends with the first no }
 function IteratorEvery(const A: TArguments): TTagged;
 var
   AreAll: Boolean;
@@ -558,6 +628,7 @@ begin
   Result := ToBoolean_(AreAll);
 end;
 
+{ find(function) ends with the first yes and gives the value }
 function IteratorFind(const A: TArguments): TTagged;
 var
   Found: TTagged;
@@ -583,21 +654,26 @@ function IteratorConstructor(const A: TArguments): TTagged;
 begin
   if not A.IsConstructCall then
     ThrowTypeError(TMessageTemplate.kConstructorNotFunction, AsciiString('Iterator'));
+  { it is only there for classes to inherit from }
   if A.NewTarget = A.Callee then
     ThrowTypeError(TMessageTemplate.kConstructAbstractClass, AsciiString('Iterator'));
   Result := NewObjectFromConstructor(A.Callee, A.NewTarget);
 end;
 
+{ Iterator.from(x) makes an iterator with all the methods of Iterator.prototype }
 function IteratorFrom(const A: TArguments): TTagged;
 var
   R: TIteratorRecord;
   W: PIteratorWrapper;
 begin
+  { a text is gone through by its characters }
   if not IsReceiver(A[0]) and not IsString(A[0]) then
     ThrowTypeError(TMessageTemplate.kCalledOnNonObject, AsciiString('Iterator.from'));
   R := GetIteratorFlattenable(A[0]);
+  { it has the methods already }
   if OrdinaryHasInstance(Native(TNativeSlot.sIteratorFunction), R.Iterator) then
     Exit(R.Iterator);
+  { a wrapper gives them to it }
   Result := NewJSObjectFromMap(Native(TNativeSlot.sWrapForValidIteratorMap));
   W := At(Result);
   W.Iterator := R.Iterator;
@@ -610,9 +686,11 @@ var
   I: LongInt;
   R: TIteratorRecord;
 begin
+  { all are checked now, but none is started }
   List := NewFixedArray(A.Count * 2);
   for I := 0 to A.Count - 1 do
   begin
+    { its method is asked for now, but called later }
     CheckObject(A[I], 'Iterator.concat');
     Method := GetMethod(A[I], KeyOfName(Sym[yIterator]));
     if Method = UndefinedValue then
@@ -626,6 +704,7 @@ begin
   PIteratorHelper(At(Result)).Iterables := List;
 end;
 
+{ the object that Iterator.from puts around a foreign iterator }
 function ThisWrapper(const A: TArguments; Method: PAnsiChar): PIteratorWrapper;
 begin
   if not HasType(A.Receiver, TInstanceType.JS_WRAP_FOR_VALID_ITERATOR) then
@@ -633,6 +712,7 @@ begin
   Result := At(A.Receiver);
 end;
 
+{ next() asks the iterator within }
 function WrapperNext(const A: TArguments): TTagged;
 var
   W: PIteratorWrapper;
@@ -641,6 +721,7 @@ begin
   Result := Call(W.Next, W.Iterator);
 end;
 
+{ return() asks the iterator within, if it has such a method }
 function WrapperReturn(const A: TArguments): TTagged;
 var
   W: PIteratorWrapper;
@@ -648,6 +729,7 @@ var
 begin
   W := ThisWrapper(A, '%WrapForValidIteratorPrototype%.return');
   Method := GetMethod(W.Iterator, KeyOfName(Str[sReturn]));
+  { there is nothing to close }
   if Method = UndefinedValue then
     Result := NewIteratorResult(UndefinedValue, True)
   else
@@ -663,23 +745,27 @@ begin
   Home := Native(TNativeSlot.sIteratorPrototype);
   if A.Receiver = Home then
     ThrowTypeError(TMessageTemplate.kStrictReadOnlyProperty, KeyToValue(Key), Str[sObject], Home);
+  { its own one is changed }
   if HasOwnProperty(A.Receiver, Key) then
     PutProperty(A.Receiver, Key, A[0])
   else
     CreateDataProperty(A.Receiver, Key, A[0], TShouldThrow.kThrowOnError);
 end;
 
+{ the tag is a getter, as old pages write to it on their own iterators }
 function GetTag(const A: TArguments): TTagged;
 begin
   Result := InternalizeAscii('Iterator');
 end;
 
+{ writing gives the object a tag of its own }
 function SetTag(const A: TArguments): TTagged;
 begin
   SetUnlessPrototype(A, KeyOfName(Sym[yToStringTag]), 'set Iterator.prototype[Symbol.toStringTag]');
   Result := UndefinedValue;
 end;
 
+{ the same trick for constructor }
 function GetConstructor(const A: TArguments): TTagged;
 begin
   Result := Native(TNativeSlot.sIteratorFunction);
@@ -691,11 +777,13 @@ begin
   Result := UndefinedValue;
 end;
 
+{ an iterator gives itself if one asks for its iterator }
 function ReturnThis(const A: TArguments): TTagged;
 begin
   Result := A.Receiver;
 end;
 
+{ using works with any iterator, and ends it }
 function IteratorDispose(const A: TArguments): TTagged;
 var
   Method: TTagged;
@@ -706,18 +794,22 @@ begin
   Result := UndefinedValue;
 end;
 
+{ generators and lists inherit from these, so they are made early }
 procedure MakeIteratorPrototypes;
 var
   Root, P: TTagged;
 begin
+  { the one of all iterators, and that of generators, which inherits from it }
   Root := Native(TNativeSlot.sObjectPrototype);
   P := NewObjectWithPrototype(Root);
   MakePrototypeMap(P);
   SetNative(TNativeSlot.sIteratorPrototype, P);
   SetNative(TNativeSlot.sGeneratorPrototype, NewObjectWithPrototype(P));
+  { the one of all async iterators }
   P := NewObjectWithPrototype(Root);
   MakePrototypeMap(P);
   SetNative(TNativeSlot.sAsyncIteratorPrototype, P);
+  { an iterator is its own iterator, so for of can take it }
   InstallFunction(P, Sym[yAsyncIterator], '[Symbol.asyncIterator]', ReturnThis, 0);
   SetNative(TNativeSlot.sAsyncGeneratorPrototype, NewObjectWithPrototype(P));
 end;
@@ -732,28 +824,34 @@ begin
   SetNative(TNativeSlot.sIteratorFunction, F);
   { it stays the first of its properties }
   Descriptor.Clear;
+  { constructor is a getter and a setter }
   Descriptor.SetAccessor(NewBuiltinFunction(InternalizeAscii('get constructor'), GetConstructor, 0),
     NewBuiltinFunction(InternalizeAscii('set constructor'), SetConstructor, 1), kDontEnum);
   DefineOwnProperty(P, KeyOfName(Str[sConstructor]), Descriptor, TShouldThrow.kThrowOnError);
+  { what Iterator itself can do }
   InstallFunction(F, 'from', IteratorFrom, 1);
   InstallFunction(F, 'concat', IteratorConcat, 0);
+  { those that go through all values at once }
   InstallFunction(P, 'reduce', IteratorReduce, 1);
   InstallFunction(P, 'toArray', IteratorToArray, 0);
   InstallFunction(P, 'forEach', IteratorForEach, 1);
   InstallFunction(P, 'some', IteratorSome, 1);
   InstallFunction(P, 'every', IteratorEvery, 1);
   InstallFunction(P, 'find', IteratorFind, 1);
+  { those that make a new iterator and take a value only when it is asked for }
   InstallFunction(P, 'map', IteratorMap, 1);
   InstallFunction(P, 'filter', IteratorFilter, 1);
   InstallFunction(P, 'take', IteratorTake, 1);
   InstallFunction(P, 'drop', IteratorDrop, 1);
   InstallFunction(P, 'flatMap', IteratorFlatMap, 1);
   InstallFunction(P, Sym[yIterator], '[Symbol.iterator]', ReturnThis, 0);
+  { the tag has a getter and a setter too }
   AddProperty(P, KeyOfName(Sym[yToStringTag]), NewAccessorPair(
     NewBuiltinFunction(InternalizeAscii('get [Symbol.toStringTag]'), GetTag, 0),
     NewBuiltinFunction(InternalizeAscii('set [Symbol.toStringTag]'), SetTag, 1)), kDontEnum, True);
   InstallFunction(P, Sym[yDispose], '[Symbol.dispose]', IteratorDispose, 0);
 
+  { what map, filter and the others give }
   Helpers := NewObjectWithPrototype(P);
   SetNative(TNativeSlot.sIteratorHelperPrototype, Helpers);
   InstallFunction(Helpers, 'next', HelperNext, 0);
@@ -762,6 +860,7 @@ begin
   SetNative(TNativeSlot.sIteratorHelperMap, NewMap(TInstanceType.JS_ITERATOR_HELPER, SizeOf(TIteratorHelper), 0,
     Helpers));
 
+  { what Iterator.from gives }
   Wrappers := NewObjectWithPrototype(P);
   SetNative(TNativeSlot.sWrapForValidIteratorPrototype, Wrappers);
   InstallFunction(Wrappers, 'next', WrapperNext, 0);
