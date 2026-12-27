@@ -14,11 +14,14 @@ uses
   blink.heap, blink.script_wrappable, blink.v8_binding, blink.dom;
 
 type
+  { A place in a tree. In text, Offset counts characters; in other nodes it counts children, and says before which of
+    them the place is. }
   TBoundary = record
     Node: TNode;
     Offset: LongInt;
   end;
 
+  { What Range and StaticRange have in common: from First to Last. }
   TAbstractRange = class(TScriptWrappable)
   public
     First, Last: TBoundary;
@@ -26,13 +29,17 @@ type
     function IsCollapsed: Boolean;
   end;
 
+  { One that stays as it is, even if the tree changes and it has no sense any more. }
   TStaticRange = class(TAbstractRange)
   public
     function IdlInterface: LongInt; override;
   end;
 
+  { One that moves with the tree. For that, all of them are in a list that the hooks at the end of this unit go through.
+    }
   TRange = class(TAbstractRange)
   private
+    { The list of all ranges. }
     FNext, FPrevious: TRange;
   public
     { it is what somebody has selected: see blink.selection }
@@ -40,6 +47,7 @@ type
     constructor Create(Document: TDocument);
     destructor Destroy; override;
     function IdlInterface: LongInt; override;
+    { Both move the other end along if it would be on the wrong side or in another tree. }
     procedure SetStart(Node: TNode; Offset: LongInt);
     procedure SetEnd(Node: TNode; Offset: LongInt);
     procedure Collapse(ToStart: Boolean);
@@ -47,6 +55,7 @@ type
     function CommonAncestor: TNode;
     procedure SelectContents(Node: TNode);
     function Text: UnicodeString;
+    { Takes all that is in the range out of the tree. }
     procedure DeleteContents;
     { False if C has an error }
     function InsertNode(C: TCall; Node: TNode): Boolean;
@@ -75,12 +84,14 @@ uses
 var
   Ranges: TRange;
 
+{ Short for the two fields. }
 function BoundaryOf(Node: TNode; Offset: LongInt): TBoundary;
 begin
   Result.Node := Node;
   Result.Offset := Offset;
 end;
 
+{ How long a node is for offsets: characters of text and comments, else children. A doctype has none. }
 function NodeLength(Node: TNode): LongInt;
 begin
   if Node is TCharacterData then
@@ -91,6 +102,7 @@ begin
     Result := 0;
 end;
 
+{ The child behind a place, or nil if the place is at the end. For text this is always nil. }
 function ChildAt(Node: TNode; Index: LongInt): TNode;
 begin
   Result := Node.FirstChild;
@@ -101,6 +113,8 @@ begin
   end;
 end;
 
+{ -1 if A is before B, 0 if they are the same, 1 if A is behind B, by the steps of the DOM standard. Both have to be in
+  the same tree. }
 function CompareBoundaries(const A, B: TBoundary): LongInt;
 var
   Child: TNode;
@@ -114,14 +128,18 @@ begin
       Exit(-1);
     Exit(1);
   end;
+  { 2 means that B's node is before that of A, and 8 that it is around it. }
   Position := A.Node.ComparePosition(B.Node);
   { B's node is before A's }
   if Position and 2 <> 0 then
   begin
+    { Beside it and before it: then the offsets do not matter. }
     if Position and 8 = 0 then
       Exit(1);
+    { Around it: the same question the other way round, which is answered below. }
     Exit(-CompareBoundaries(B, A));
   end;
+  { A's node is around that of B: it depends on whether the child of A in which B is comes before the place A. }
   if A.Node.Contains(B.Node) then
   begin
     Child := B.Node;
@@ -142,6 +160,7 @@ begin
   Visitor.Trace(Last.Node);
 end;
 
+{ Nothing is in it: it is only a place. }
 function TAbstractRange.IsCollapsed: Boolean;
 begin
   Result := (First.Node = Last.Node) and (First.Offset = Last.Offset);
@@ -154,6 +173,7 @@ end;
 
 { --- TRange --- }
 
+{ A new range is at the beginning of the document, and in the list of all. }
 constructor TRange.Create(Document: TDocument);
 begin
   First := BoundaryOf(Document, 0);
@@ -164,6 +184,7 @@ begin
   Ranges := Self;
 end;
 
+{ The collector has found that nobody has it any more: it leaves the list. The list itself keeps nothing alive. }
 destructor TRange.Destroy;
 begin
   if FPrevious <> nil then
@@ -180,12 +201,14 @@ begin
   Result := iRange;
 end;
 
+{ Tells the selection, if this is what somebody has selected. }
 procedure Changed(Range: TRange);
 begin
   if Assigned(Range.OnChange) then
     Range.OnChange(Range);
 end;
 
+{ See SetEnd: the end follows if it would be before the start. }
 procedure TRange.SetStart(Node: TNode; Offset: LongInt);
 begin
   First := BoundaryOf(Node, Offset);
@@ -194,6 +217,7 @@ begin
   Changed(Self);
 end;
 
+{ And here the start follows if it would be behind the end. }
 procedure TRange.SetEnd(Node: TNode; Offset: LongInt);
 begin
   Last := BoundaryOf(Node, Offset);
@@ -202,6 +226,7 @@ begin
   Changed(Self);
 end;
 
+{ To the start or to the end. }
 procedure TRange.Collapse(ToStart: Boolean);
 begin
   if ToStart then
@@ -211,6 +236,7 @@ begin
   Changed(Self);
 end;
 
+{ Goes up from the start until the end is in it, too. }
 function TRange.CommonAncestor: TNode;
 begin
   Result := First.Node;
@@ -218,6 +244,7 @@ begin
     Result := Result.ParentNode;
 end;
 
+{ All that is in Node, but not Node itself. }
 procedure TRange.SelectContents(Node: TNode);
 begin
   First := BoundaryOf(Node, 0);
@@ -225,22 +252,27 @@ begin
   Changed(Self);
 end;
 
-{ is all of it in the range? }
+{ Is all of it in the range, from before its first child to behind its last one? }
 function ContainsNode(const R: TRange; Node: TNode): Boolean;
 begin
   Result := (CompareBoundaries(BoundaryOf(Node, 0), R.First) > 0) and
     (CompareBoundaries(BoundaryOf(Node, NodeLength(Node)), R.Last) < 0);
 end;
 
+{ Only what is in text nodes: no line ends for blocks, unlike the text of a selection. }
 function TRange.Text: UnicodeString;
 var
   Node, Stop: TNode;
 begin
+  { All in one text. }
   if (First.Node = Last.Node) and (First.Node is TText) then
     Exit(Copy(TText(First.Node).Data, First.Offset + 1, Last.Offset - First.Offset));
   Result := '';
+  { Of the first text, what is behind the start. }
   if First.Node is TText then
     Result := Copy(TText(First.Node).Data, First.Offset + 1, MaxInt);
+  { From where to where it goes through the tree: Node is the first one that is wholly behind the start, Stop the first
+    one that is not wholly before the end. }
   if First.Node is TCharacterData then
     Node := NextNode(First.Node)
   else
@@ -257,16 +289,19 @@ begin
     if Stop = nil then
       Stop := NextNodeSkippingChildren(Last.Node);
   end;
+  { All the texts between them. }
   while (Node <> nil) and (Node <> Stop) do
   begin
     if Node is TText then
       Result := Result + TText(Node).Data;
     Node := NextNode(Node);
   end;
+  { And of the last one, what is before the end. }
   if Last.Node is TText then
     Result := Result + Copy(TText(Last.Node).Data, 1, Last.Offset);
 end;
 
+{ By the steps of the standard. The places are copied first, as each step moves the range itself. }
 procedure TRange.DeleteContents;
 var
   A, B, New: TBoundary;
@@ -277,6 +312,7 @@ begin
     Exit;
   A := First;
   B := Last;
+  { Within one text: only characters go. The hook below moves the ends. }
   if (A.Node = B.Node) and (A.Node is TCharacterData) then
   begin
     TCharacterData(A.Node).ReplaceData(A.Offset, B.Offset - A.Offset, '');
@@ -289,6 +325,7 @@ begin
     Node := ChildAt(Node, A.Offset)
   else
     Node := NextNodeSkippingChildren(Node);
+  { The first one that stays. }
   Stop := ChildAt(B.Node, B.Offset);
   if Stop = nil then
     if B.Node is TCharacterData then
@@ -296,6 +333,7 @@ begin
     else
       Stop := NextNodeSkippingChildren(B.Node);
   while (Node <> nil) and (Node <> Stop) do
+    { If all of it goes, what is in it goes with it, and needs no entry of its own. }
     if ContainsNode(Self, Node) then
     begin
       Insert(Node, Gone, Length(Gone));
@@ -303,6 +341,8 @@ begin
     end
     else
       Node := NextNode(Node);
+  { Where the range will be afterwards: at its start, or, if that is in a part of the tree that ends before B, behind
+    that part. }
   if A.Node.Contains(B.Node) then
     New := A
   else
@@ -312,17 +352,20 @@ begin
       Reference := Reference.ParentNode;
     New := BoundaryOf(Reference.ParentNode, Reference.NodeIndex + 1);
   end;
+  { Now the changes: the end of the first text, the nodes between, the beginning of the last text. }
   if A.Node is TCharacterData then
     TCharacterData(A.Node).ReplaceData(A.Offset, TCharacterData(A.Node).Length - A.Offset, '');
   for Node in Gone do
     Node.Remove;
   if B.Node is TCharacterData then
     TCharacterData(B.Node).ReplaceData(0, B.Offset, '');
+  { And nothing is left in it. }
   First := New;
   Last := New;
   Changed(Self);
 end;
 
+{ For all functions that put a node somewhere: checks first, and tells the script why it cannot be. }
 function InsertChecked(C: TCall; Parent: TContainerNode; Node, Child: TNode): Boolean;
 var
   Error: TInsertionError;
@@ -334,7 +377,7 @@ begin
     C.Throw(Error.Code, Error.Message);
 end;
 
-{ a new range over part of the contents, that nobody else sees }
+{ A new range over part of the contents, that nobody else sees. }
 function PartOf(Range: TRange; const A, B: TBoundary): TRange;
 begin
   Result := TRange.Create(Range.First.Node.GetDocument);
@@ -342,18 +385,24 @@ begin
   Result.Last := B;
 end;
 
+{ extractContents and cloneContents: the same steps, but one takes the nodes out and the other copies them. A node that
+  is only partly in the range is copied without its children in both cases, and those of its children that are in the
+  range are then put into the copy. }
 function TRange.Process(C: TCall; Extracts: Boolean): TDocumentFragment;
 var
   A, B, New: TBoundary;
   Common, FirstPartial, LastPartial, Child, Copy_, Reference: TNode;
   Contained: TNodes;
 
+  { At the end of the fragment that is given back. }
   procedure Append(Node: TNode);
   begin
     Result.Insert(Node, nil);
   end;
 
   { of text: what goes }
+  { A part of a text: a copy of the node with only this part of it, which is gone from the original if it is taken out.
+    }
   procedure CopyText(Node: TNode; Offset, Count: LongInt);
   begin
     Copy_ := Node.CloneNode(False);
@@ -374,6 +423,8 @@ begin
     CopyText(A.Node, A.Offset, B.Offset - A.Offset);
     Exit;
   end;
+  { The two children of the common ancestor that the ends are in, if the ends are not in the ancestor itself. All
+    between these two is wholly in the range. }
   Common := CommonAncestor;
   FirstPartial := nil;
   if not A.Node.Contains(B.Node) then
@@ -389,6 +440,7 @@ begin
     while LastPartial.ParentNode <> Common do
       LastPartial := LastPartial.ParentNode;
   end;
+  { Those between. A doctype can be in no fragment, so the call fails before anything has been changed. }
   Contained := nil;
   Child := Common.FirstChild;
   while Child <> nil do
@@ -404,6 +456,7 @@ begin
     end;
     Child := Child.NextSibling;
   end;
+  { Where the range will be when all has been taken out: as in DeleteContents. }
   if A.Node.Contains(B.Node) then
     New := A
   else
@@ -413,22 +466,26 @@ begin
       Reference := Reference.ParentNode;
     New := BoundaryOf(Reference.ParentNode, Reference.NodeIndex + 1);
   end;
+  { First the one in which the range starts. }
   if FirstPartial is TCharacterData then
     CopyText(A.Node, A.Offset, TCharacterData(A.Node).Length - A.Offset)
   else if FirstPartial <> nil then
   begin
     Copy_ := FirstPartial.CloneNode(False);
     Append(Copy_);
+    { What is in it goes the same way, with a range that ends where this node does. }
     Child := PartOf(Self, A, BoundaryOf(FirstPartial, NodeLength(FirstPartial))).Process(C, Extracts);
     if Child = nil then
       Exit(nil);
     TContainerNode(Copy_).Insert(Child, nil);
   end;
+  { Then all that is wholly in the range. }
   for Child in Contained do
     if Extracts then
       Append(Child)
     else
       Append(Child.CloneNode(True));
+  { And last the one in which it ends. }
   if LastPartial is TCharacterData then
     CopyText(B.Node, 0, B.Offset)
   else if LastPartial <> nil then
@@ -448,6 +505,7 @@ begin
   end;
 end;
 
+{ Puts a node at the start of the range. If this is in the middle of a text, that is split. }
 function TRange.InsertNode(C: TCall; Node: TNode): Boolean;
 var
   Reference: TNode;
@@ -455,12 +513,14 @@ var
   Offset: LongInt;
   Error: TInsertionError;
 begin
+  { Nothing can be put there: these have no children, and a text without a parent cannot be split into two. }
   if (First.Node is TProcessingInstruction) or (First.Node is TComment) or ((First.Node is TText) and
     (First.Node.ParentNode = nil)) or (First.Node = Node) then
   begin
     C.Throw(TDOMExceptionCode.kHierarchyRequestError, 'The node cannot be inserted here.');
     Exit(False);
   end;
+  { Reference is the node before which it goes, or nil for the end. }
   if First.Node is TText then
     Reference := First.Node
   else
@@ -474,6 +534,7 @@ begin
     C.Throw(TDOMExceptionCode.kHierarchyRequestError, 'This node cannot have children.');
     Exit(False);
   end;
+  { Before the text is split, so that nothing has changed if this fails. }
   if not Parent.CheckInsertion(Node, Reference, nil, Error) then
   begin
     C.Throw(Error.Code, Error.Message);
@@ -481,10 +542,12 @@ begin
   end;
   if First.Node is TText then
     Reference := TText(First.Node).SplitText(First.Offset);
+  { It may stand there already, and is taken out in the next step. }
   if Node = Reference then
     Reference := Reference.NextSibling;
   if Node.ParentNode <> nil then
     Node.Remove;
+  { What the place behind the new node is, by the time that it is in. }
   if Reference = nil then
     Offset := NodeLength(Parent)
   else
@@ -494,6 +557,7 @@ begin
   else
     Inc(Offset);
   Parent.Insert(Node, Reference);
+  { A range that was only a place now has the new node in it. }
   if IsCollapsed then
   begin
     Last := BoundaryOf(Parent, Offset);
@@ -504,6 +568,8 @@ end;
 
 { --- what the tree tells --- }
 
+{ The five hooks. The tree calls them before or after it changes, and each goes through all ranges. Here: Count children
+  have been put before the child Index, so places behind that move on. }
 procedure Inserted(Parent: TContainerNode; Index, Count: LongInt);
 var
   R: TRange;
@@ -519,6 +585,7 @@ begin
   end;
 end;
 
+{ A node is about to be taken out. Ends in it are now where it was. }
 procedure Removing(Node: TNode; Parent: TContainerNode);
 var
   R: TRange;
@@ -528,6 +595,7 @@ var
   begin
     if (B.Node = Parent) or Node.Contains(B.Node) then
     begin
+      { Counting the index takes time, so only if any range needs it. }
       if Index < 0 then
         Index := Node.NodeIndex;
       if B.Node <> Parent then
@@ -550,6 +618,8 @@ begin
     IteratorsRemoving(Node);
 end;
 
+{ Characters of a text are other ones now. Ends within the part that was replaced go to its start, those behind it move
+  by the difference. }
 procedure DataReplaced(Node: TCharacterData; Offset, Count, NewCount: LongInt);
 var
   R: TRange;
@@ -574,6 +644,7 @@ begin
   end;
 end;
 
+{ splitText: the part behind Offset is in a node of its own now, and so are the ends in it. }
 procedure TextSplit(Old, New: TText; Offset: LongInt);
 var
   R: TRange;
@@ -600,6 +671,7 @@ begin
   end;
 end;
 
+{ normalize: the text Child has been put behind that of Target, which had Length characters before, and goes away. }
 procedure TextMerged(Target, Child: TText; Length: LongInt);
 var
   R: TRange;
@@ -633,17 +705,21 @@ procedure GetStartOffset(C: TCall); begin C.ReturnInt(TAbstractRange(C.This).Fir
 procedure GetEndContainer(C: TCall); begin C.Return(TAbstractRange(C.This).Last.Node); end;
 procedure GetEndOffset(C: TCall); begin C.ReturnInt(TAbstractRange(C.This).Last.Offset); end;
 procedure GetCollapsed(C: TCall); begin C.ReturnFlag(TAbstractRange(C.This).IsCollapsed); end;
+{ range.commonAncestorContainer }
 procedure GetCommon(C: TCall); begin C.Return(TRange(C.This).CommonAncestor); end;
 procedure Collapse_(C: TCall); begin TRange(C.This).Collapse(C.Flag(0)); end;
+{ It did something once, and does nothing now, by the standard. }
 procedure Detach(C: TCall); begin end;
 procedure ToText(C: TCall); begin C.ReturnText(TRange(C.This).Text); end;
 procedure Delete_(C: TCall); begin TRange(C.This).DeleteContents; end;
 
+{ new Range() is in the document of the page. }
 procedure NewRange(C: TCall);
 begin
   C.Return(TRange.Create(DocumentOf(C.Realm)));
 end;
 
+{ Places in a StaticRange are not checked: they may be anywhere. }
 procedure NewStaticRange(C: TCall);
 var
   R: TStaticRange;
@@ -661,7 +737,7 @@ begin
     C.Return(R);
 end;
 
-{ whether a place is one }
+{ Can a range have an end there? Tells the script if not. }
 function CheckPlace(C: TCall; Node: TNode; Offset: Int64): Boolean;
 begin
   if Node is TDocumentType then
@@ -677,7 +753,7 @@ begin
   Result := True;
 end;
 
-{ setStartBefore and the like: the parent, or nil }
+{ setStartBefore and the like: the parent, or nil after an error. }
 function ParentFor(C: TCall): TNode;
 begin
   Result := TNode(C.Obj(0)).ParentNode;
@@ -685,6 +761,7 @@ begin
     C.Throw(TDOMExceptionCode.kInvalidNodeTypeError, 'the given Node has no parent.');
 end;
 
+{ What scripts call, with its checks. C.Int(1) is the offset. }
 procedure SetStart_(C: TCall);
 begin
   if CheckPlace(C, TNode(C.Obj(0)), C.Int(1)) then
@@ -697,6 +774,7 @@ begin
     TRange(C.This).SetEnd(TNode(C.Obj(0)), C.Int(1));
 end;
 
+{ The four that name a node and not a place. }
 procedure SetStartBefore(C: TCall);
 begin
   if ParentFor(C) <> nil then
@@ -721,6 +799,7 @@ begin
     TRange(C.This).SetEnd(ParentFor(C), TNode(C.Obj(0)).NodeIndex + 1);
 end;
 
+{ The node itself with all that is in it, so the ends are in its parent. }
 procedure SelectNode(C: TCall);
 var
   Parent: TNode;
@@ -741,6 +820,8 @@ begin
     TRange(C.This).SelectContents(TNode(C.Obj(0)));
 end;
 
+{ The names of the constants are for the ends in the other order than one might think: START_TO_END compares the end of
+  this range with the start of the other one. }
 procedure CompareBoundaryPoints(C: TCall);
 var
   A, B: TRange;
@@ -767,6 +848,7 @@ begin
   end;
 end;
 
+{ A place in another tree is simply not in it, and is not checked any further. }
 procedure IsPointInRange(C: TCall);
 var
   R: TRange;
@@ -784,6 +866,7 @@ begin
   C.ReturnFlag((CompareBoundaries(P, R.First) >= 0) and (CompareBoundaries(P, R.Last) <= 0));
 end;
 
+{ -1 if the place is before the range, 0 if it is in it, 1 if it is behind it. }
 procedure ComparePoint(C: TCall);
 var
   R: TRange;
@@ -806,6 +889,7 @@ begin
     C.ReturnInt(0);
 end;
 
+{ Is any of the node in the range? The root of a tree always is. }
 procedure IntersectsNode(C: TCall);
 var
   R: TRange;
@@ -830,11 +914,13 @@ begin
     (CompareBoundaries(BoundaryOf(Parent, Index + 1), R.First) > 0));
 end;
 
+{ extractContents }
 procedure Extract(C: TCall);
 begin
   C.Return(TRange(C.This).Process(C, True));
 end;
 
+{ cloneContents }
 procedure CloneContents(C: TCall);
 begin
   C.Return(TRange(C.This).Process(C, False));
@@ -850,12 +936,14 @@ begin
   C.Return(PartOf(TRange(C.This), TRange(C.This).First, TRange(C.This).Last));
 end;
 
+{ surroundContents: takes out what is in the range, puts the new parent there, and the contents into that. }
 procedure Surround(C: TCall);
 var
   R: TRange;
   Parent, Common, Node: TNode;
   Fragment: TDocumentFragment;
 
+  { The element that an end is in. Texts may be cut. }
   function Inside(Node, Common: TNode): TNode;
   begin
     if Node is TText then
@@ -873,6 +961,7 @@ begin
     C.Throw(TDOMExceptionCode.kInvalidStateError, 'The Range has partially selected a non-Text node.');
     Exit;
   end;
+  { These can be in no element. }
   if (Parent is TDocument) or (Parent is TDocumentType) or (Parent is TDocumentFragment) then
   begin
     C.Throw(TDOMExceptionCode.kInvalidNodeTypeError, 'The node provided is of type ''' + Parent.NodeName + '''.');
@@ -881,6 +970,7 @@ begin
   Fragment := R.Process(C, True);
   if Fragment = nil then
     Exit;
+  { What the new parent had in it before goes. }
   if Parent is TContainerNode then
     while Parent.FirstChild <> nil do
     begin
@@ -896,11 +986,13 @@ begin
   end;
   if not InsertChecked(C, TContainerNode(Parent), Fragment, nil) then
     Exit;
+  { The range now has the new parent in it, and nothing else. }
   R.First := BoundaryOf(Parent.ParentNode, Parent.NodeIndex);
   R.Last := BoundaryOf(Parent.ParentNode, R.First.Offset + 1);
   Changed(R);
 end;
 
+{ Hangs the hooks into the tree. }
 procedure RegisterRanges;
 begin
   DOMHooks.Inserted := Inserted;

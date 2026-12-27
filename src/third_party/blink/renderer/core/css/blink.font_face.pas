@@ -27,9 +27,10 @@ uses
   blink.v8_binding;
 
 type
+  { FontFace itself is the class TFontFace of blink.css_font_face, which the rules of a style sheet use, too. }
   TFaces = TArray<TFontFace>;
 
-  { of FontFaceSet.load: the faces that are still missing }
+  { Of FontFaceSet.load: waits for all faces that the font needs. Missing is how many have not come yet. }
   TFaceWaiter = class(TGarbageCollected)
   public
     Faces: TFaces;
@@ -38,7 +39,7 @@ type
     procedure Trace(Visitor: TVisitor); override;
   end;
 
-  { what is known of a face only if a script has asked }
+  { What is known of a face only if a script has asked: its promise, its error, and who waits. Kept in Face.Script. }
   TFaceState = class(TGarbageCollected)
   public
     Window: TDOMWindow;
@@ -48,11 +49,15 @@ type
     procedure Trace(Visitor: TVisitor); override;
   end;
 
+  { document.fonts. The faces themselves are in the font selector of the page; here is only which of them are on their
+    way, and what scripts have to be told about it. }
   TFontFaceSet = class(TEventTarget)
   public
     Window: TDOMWindow;
+    { Loading are on their way now, the others have come since the last events. }
     Loading, Loaded, Failed: TFaces;
-    { IsLoading: until the events were sent }
+    { IsLoading: until the events were sent. ShouldTell: the event loading is still to be sent. IsPosted: a task is on
+      its way. }
     IsLoading, ShouldTell, IsPosted: Boolean;
     { nil until it is asked for }
     Ready: TValueHolder;
@@ -111,12 +116,13 @@ begin
   Result := iFontFaceSet;
 end;
 
+{ Events for it are made in the page that it belongs to. }
 function TFontFaceSet.EventRealm: TRealm;
 begin
   Result := Window.Realm;
 end;
 
-{ nil if the window has no page }
+{ nil if the window has no page. }
 function TFontFaceSet.Selector: TCSSFontSelector;
 begin
   Result := nil;
@@ -124,6 +130,7 @@ begin
     Result := LayoutOfWindow(Window).Engine.FontSelector;
 end;
 
+{ One for each window, made when it is needed. }
 function SetOf(W: TDOMWindow): TFontFaceSet;
 begin
   Result := TFontFaceSet(W.Parts['fonts']);
@@ -135,6 +142,7 @@ begin
   end;
 end;
 
+{ Goes on in a task, but in only one at a time. }
 procedure TFontFaceSet.Post;
 begin
   if IsPosted then
@@ -143,6 +151,7 @@ begin
   PostMethod(Self, GoOn);
 end;
 
+{ The task: sends the event loading, gets the fonts that are waiting, and finds out whether all is done. }
 procedure TFontFaceSet.GoOn;
 const
   kPatience = 10;
@@ -152,6 +161,7 @@ begin
   IsPosted := False;
   if not Window.IsShown then
     Exit;
+  { Before the fonts come, though the list in this event is always empty. }
   if ShouldTell then
   begin
     ShouldTell := False;
@@ -159,11 +169,13 @@ begin
     E.Fields.PutValue('fontfaces', ArrayOfObjects(Window.Realm, []));
     DispatchEvent(E);
   end;
+  { This reads them. Each one calls StatusChanged when it has come, and the text has to be laid out anew. }
   if (Selector <> nil) and Selector.Loader.HasWaiting then
   begin
     Selector.Loader.LoadWaiting;
     Inc(DOMVersion);
   end;
+  { Somebody waits for document.fonts.ready, which is only when the page has been laid out and wants no more fonts. }
   if (Ready <> nil) and not IsReady then
   begin
     if Window.ReadyState = TReadyState.kLoading then
@@ -181,8 +193,10 @@ begin
     Done;
 end;
 
+{ Nothing is on its way any more: tells it to whoever listens or waits. }
 procedure TFontFaceSet.Done;
 
+  { An event with a list of faces. }
   procedure Tell(const Name: UnicodeString; const Faces: TFaces);
   var
     E: TEvent;
@@ -208,6 +222,7 @@ begin
   if IsLoading then
   begin
     IsLoading := False;
+    { The lists are emptied first, as what listens may ask for more. }
     Good := Loaded;
     Bad := Failed;
     Loaded := nil;
@@ -216,6 +231,7 @@ begin
     if Bad <> nil then
       Tell('loadingerror', Bad);
   end;
+  { The events come before the promise. }
   if (Ready <> nil) and not IsReady and (Window.ReadyState <> TReadyState.kLoading) then
   begin
     IsReady := True;
@@ -225,6 +241,7 @@ end;
 
 { --- one face --- }
 
+{ Made as soon as something about the face has to be kept. }
 function StateOf(Face: TFontFace; W: TDOMWindow): TFaceState;
 begin
   Result := TFaceState(Face.Script);
@@ -236,6 +253,7 @@ begin
   end;
 end;
 
+{ The face has come or has failed: settles its own promise and those that wait for several faces. }
 procedure SettleFace(Face: TFontFace; State: TFaceState);
 
   procedure Run;
@@ -247,6 +265,7 @@ procedure SettleFace(Face: TFontFace; State: TFaceState);
   begin
     if Face.Status = kError then
     begin
+      { All of them get the same error object. }
       if State.Error = nil then
         State.Error := TValueHolder.Create(NewDOMException(TDOMExceptionCode.kNetworkError,
           'A network error occurred.'));
@@ -259,6 +278,7 @@ procedure SettleFace(Face: TFontFace; State: TFaceState);
         RejectPromise(State.Loaded.Value, Reason);
     Waiters := State.Waiters;
     State.Waiters := nil;
+    { One that fails is enough for a waiter to fail; else it goes on when the last one has come. }
     for I := 0 to High(Waiters) do
     begin
       Dec(Waiters[I].Missing);
@@ -284,6 +304,7 @@ begin
   RunInRealm(State.Window.Realm, Run);
 end;
 
+{ Takes a face out of a list, wherever it is. }
 procedure Drop(var Faces: TFaces; Face: TFontFace);
 var
   I: LongInt;
@@ -293,6 +314,7 @@ begin
       Delete(Faces, I, 1);
 end;
 
+{ Is it in the list? }
 function Has(const Faces: TFaces; Face: TFontFace): Boolean;
 var
   F: TFontFace;
@@ -303,6 +325,7 @@ begin
   Result := False;
 end;
 
+{ The set becomes busy. If ready was settled already, it needs a new promise. }
 procedure StartLoading(S: TFontFaceSet; Face: TFontFace);
 begin
   if not S.IsLoading then
@@ -319,6 +342,7 @@ begin
     Insert(Face, S.Loading, Length(S.Loading));
 end;
 
+{ The faces call this each time that their state changes, whoever asked for them. }
 procedure StatusChanged(Face: TFontFace);
 var
   S: TFontFaceSet;
@@ -328,6 +352,7 @@ begin
   S := SetOf(TDOMWindow(Face.Loader.Owner));
   if Face.Status = kLoading then
   begin
+    { Only faces that belong to the page count for document.fonts; a script may load others. }
     if (S.Selector <> nil) and (Has(S.Selector.Faces, Face) or Has(S.Selector.Added, Face)) then
       StartLoading(S, Face);
     S.Post;
@@ -351,6 +376,8 @@ end;
 { --- FontFace --- }
 
 type
+  { A property of FontFace: its name in the object that the constructor takes, and the descriptor in a rule that it is.
+    }
   TDescriptor = record
     Code: LongInt;
     Field: PAnsiChar;
@@ -381,6 +408,7 @@ const
       Usual: 'normal'),
     (Code: FontFace_sizeAdjust; Field: 'sizeAdjust'; ID: TAtRuleDescriptorID.kSizeAdjust; Usual: '100%'));
 
+{ Reads a value as it would be in a font-face rule. nil if it is wrong. }
 function ParseDescriptor(ID: TAtRuleDescriptorID; const Text: UnicodeString; W: TDOMWindow): TCSSValue;
 var
   Stream: TCSSParserTokenStream;
@@ -394,6 +422,7 @@ begin
   Result := ParseFontFaceDescriptor(ID, Stream, TCSSParserContext.Create(kHTMLStandardMode, True, Base));
 end;
 
+{ The descriptors are kept like the properties of a rule. }
 procedure PutDescriptor(Face: TFontFace; ID: TAtRuleDescriptorID; Value: TCSSValue);
 var
   P: TCSSPropertyValue;
@@ -405,6 +434,7 @@ begin
   Face.Properties.SetLonghand(P);
 end;
 
+{ All getters are this one. The code of the member says which descriptor it is. }
 procedure GetDescriptor(C: TCall);
 var
   I: LongInt;
@@ -421,6 +451,8 @@ begin
     end;
 end;
 
+{ And all setters are this one. After it the faces are sorted anew, as they may fit other fonts now, and the page is out
+  of date. }
 procedure SetDescriptor(C: TCall);
 var
   I: LongInt;
@@ -439,6 +471,7 @@ begin
         C.Throw(TDOMExceptionCode.kSyntaxError, 'Failed to set ''' + C.Text(0) + ''' as a property value.');
         Exit;
       end;
+      { Those of a rule are not to be changed, so it gets its own. }
       Face.OwnProperties;
       PutDescriptor(Face, kDescriptors[I].ID, Value);
       Face.ReadDescriptors(LayoutOfWindow(W).Engine.MediaValues);
@@ -447,6 +480,8 @@ begin
     end;
 end;
 
+{ The constructor: a name, a source, and an object with the other descriptors. It never throws: what is wrong makes the
+  face one that has failed. }
 procedure NewFontFace(C: TCall);
 var
   W: TDOMWindow;
@@ -458,6 +493,7 @@ var
   Wrong: UnicodeString;
   F: PIdlValue;
 
+  { Breaks the face, with a reason that is not that of the network. }
   procedure Fail(const Message: UnicodeString);
   var
     State: TFaceState;
@@ -481,6 +517,7 @@ begin
   if Value <> nil then
     PutDescriptor(Face, TAtRuleDescriptorID.kFontFamily, Value);
   Wrong := '';
+  { 0 is the name, which has been read above. }
   for I := 1 to High(kDescriptors) do
   begin
     F := C.Args[2].Field(kDescriptors[I].Field);
@@ -495,6 +532,7 @@ begin
   Face.ReadDescriptors(LayoutOfWindow(W).Engine.MediaValues);
   if Wrong <> '' then
     Fail(Wrong)
+  { The source is a text as in src, or the font itself as bytes. }
   else if C.Args[1].Kind in [TIdlKind.kDOMString, TIdlKind.kUSVString] then
   begin
     Value := ParseDescriptor(TAtRuleDescriptorID.kSrc, C.Text(1), W);
@@ -518,6 +556,7 @@ begin
   C.Return(Face);
 end;
 
+{ face.status }
 procedure GetStatus(C: TCall);
 const
   kNames: array[TFontFaceStatus] of UnicodeString = ('unloaded', 'loading', 'loaded', 'error');
@@ -525,6 +564,7 @@ begin
   C.ReturnText(kNames[TFontFace(C.This).Status]);
 end;
 
+{ The promise of a face. If all is over already, it is settled at once. }
 function LoadedOf(Face: TFontFace; W: TDOMWindow): TTagged;
 var
   State: TFaceState;
@@ -539,11 +579,13 @@ begin
   Result := State.Loaded.Value;
 end;
 
+{ face.loaded }
 procedure GetLoaded(C: TCall);
 begin
   C.ReturnValue(LoadedOf(TFontFace(C.This), WindowOfRealm(C.Realm)));
 end;
 
+{ face.load(). Calling it twice changes nothing. }
 procedure LoadFace(C: TCall);
 var
   Face: TFontFace;
@@ -556,11 +598,13 @@ end;
 
 { --- FontFaceSet --- }
 
+{ The set that the script has called. }
 function This(C: TCall): TFontFaceSet; inline;
 begin
   Result := TFontFaceSet(C.This);
 end;
 
+{ document.fonts, and fonts in a worker. }
 procedure GetFonts(C: TCall);
 begin
   { a worker has it itself }
@@ -570,7 +614,7 @@ begin
     C.Return(SetOf(WindowOf(TNode(C.This))));
 end;
 
-{ the rules are read first }
+{ Those of the rules, and then those that scripts have added. The rules are read first. }
 function FacesOf(S: TFontFaceSet): TFaces;
 begin
   if S.Selector = nil then
@@ -579,6 +623,7 @@ begin
   Result := Concat(S.Selector.Faces, S.Selector.Added);
 end;
 
+{ fonts.ready. The task finds out when it is so. }
 procedure SetReady(C: TCall);
 begin
   if This(C).Ready = nil then
@@ -589,6 +634,7 @@ begin
   C.ReturnValue(This(C).Ready.Value);
 end;
 
+{ fonts.status }
 procedure SetStatus(C: TCall);
 begin
   if This(C).IsLoading then
@@ -597,13 +643,16 @@ begin
     C.ReturnText('loaded');
 end;
 
+{ fonts.size }
 procedure SetSize(C: TCall); begin C.ReturnInt(Length(FacesOf(This(C)))); end;
 
+{ fonts.has() }
 procedure SetHas(C: TCall);
 begin
   C.ReturnFlag(Has(FacesOf(This(C)), TFontFace(C.Obj(0))));
 end;
 
+{ fonts.add(), which gives back the set itself. }
 procedure SetAdd(C: TCall);
 var
   Face: TFontFace;
@@ -615,6 +664,7 @@ begin
   if (S.Selector = nil) or Has(FacesOf(S), Face) then
     Exit;
   S.Selector.SetAdded(Concat(S.Selector.Added, [Face]));
+  { From now on the set waits for it, too. }
   if Face.Status = kLoading then
   begin
     StartLoading(S, Face);
@@ -623,6 +673,7 @@ begin
   Inc(DOMVersion);
 end;
 
+{ The contrary of SetAdd. }
 procedure TakeAway(S: TFontFaceSet; Face: TFontFace);
 var
   Rest: TFaces;
@@ -638,6 +689,7 @@ begin
   Inc(DOMVersion);
 end;
 
+{ fonts.delete(). Faces of rules cannot be taken away. }
 procedure SetDelete(C: TCall);
 begin
   C.ReturnFlag(False);
@@ -647,6 +699,7 @@ begin
   C.ReturnFlag(True);
 end;
 
+{ fonts.clear(): only those that scripts have added. }
 procedure SetClear(C: TCall);
 var
   Face: TFontFace;
@@ -656,6 +709,7 @@ begin
       TakeAway(This(C), Face);
 end;
 
+{ For loops over the set: key and value are the same, as in any set. }
 function SetPair(Obj: TScriptWrappable; Index: LongInt; out Key, Value: TTagged): Boolean;
 var
   Faces: TFaces;
@@ -668,7 +722,7 @@ begin
   Value := Key;
 end;
 
-{ False after an error }
+{ Reads a text such as "12px Arial", as a canvas would. False after an error. }
 function TakeFont(C: TCall; out Description: TFontDescription): Boolean;
 var
   Other: TFontSelector;
@@ -679,6 +733,7 @@ begin
     C.Throw(TDOMExceptionCode.kSyntaxError, 'Could not resolve ''' + C.Text(0) + ''' as a font.');
 end;
 
+{ fonts.load(): gets all faces that this font would need for the text, and gives back a promise for the list of them. }
 procedure SetLoad(C: TCall);
 var
   Description: TFontDescription;
@@ -693,6 +748,7 @@ begin
   if (This(C).Selector = nil) or not TakeFont(C, Description) then
     Exit;
   Waiter := TFaceWaiter.Create;
+  { Found.Match adds those faces that have at least one of the letters. }
   Families := Description.Family;
   for I := 0 to High(Families) do
     if not Families[I].IsGeneric then
@@ -705,12 +761,14 @@ begin
   C.ReturnValue(Promise);
   Waiter.Promise := TValueHolder.Create(Promise);
   Waiter.Missing := Length(Waiter.Faces);
+  { Nothing to get, which is no error. }
   if Waiter.Faces = nil then
   begin
     List := NewArray([]);
     ResolvePromise(Promise, List);
     Exit;
   end;
+  { Each of them has to be asked for; those that are there already are settled at once. }
   for Face in Waiter.Faces do
   begin
     State := StateOf(Face, This(C).Window);
@@ -722,6 +780,8 @@ begin
   end;
 end;
 
+{ fonts.check(): could the text be drawn in this font now, without getting anything? False if a face that would be
+  needed is not there yet. A font that nobody knows does no harm. }
 procedure SetCheck(C: TCall);
 var
   Description: TFontDescription;
@@ -753,6 +813,7 @@ begin
   C.ReturnFlag(True);
 end;
 
+{ Faces tell all changes of their state to StatusChanged. }
 procedure RegisterFontFaces;
 var
   I: LongInt;

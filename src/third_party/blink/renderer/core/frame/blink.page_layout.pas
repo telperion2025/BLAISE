@@ -17,7 +17,8 @@ uses
   blink.local_frame, blink.layout_geometry, blink.layout_object, blink.layout_result, blink.style_engine;
 
 type
-  { a box, a piece of an inline or some letters, where it is seen }
+  { One entry of the big list of all that there is to be seen. Scripts ask where an element is; here is the answer for
+    all of them, found in one walk over the fragments. A piece is a box, a part of an inline or some letters. }
   TShownPiece = record
     LayoutObject: TLayoutObject;
     { nil for letters and pieces of inlines without one }
@@ -37,6 +38,7 @@ type
     Size: TPhysicalSize;
   end;
 
+  { A box that hides what is beyond its edges. Outer is the clip around that, or -1. }
   TClip = record
     Quad: TQuadF;
     Outer: LongInt;
@@ -51,15 +53,19 @@ type
 
   TPageLayout = class(TScriptWrappable)
   private
+    { What it is the layout of, and the result: the styles, the tree of boxes and the fragments. }
     FWindow: TDOMWindow;
     FDocument: TDocument;
     FEngine: TStyleEngine;
     FView: TLayoutView;
     FResult: TLayoutResult;
     FSize: TSize;
+    { What DOMVersion was when the styles and the boxes were made. If it is another one by now, they are out of date.
+      The same goes for the style sheets, the scrolling and the pieces. }
     FStyleVersion, FLayoutVersion: QWord;
     FSheetsVersion: Int64;
     FScrollVersion, FPiecesVersion: LongInt;
+    { Styles and layout ask for things that would lead back here. }
     FIsUpdating: Boolean;
     FPieces: array of TShownPiece;
     FPieceCount: LongInt;
@@ -69,11 +75,15 @@ type
     FLast: THashMap<TLayoutObject, LongInt>;
     { in which order the layers are drawn }
     FOrder: THashMap<TLayoutObject, LongInt>;
+    { What the style engine asks for when it needs a file. The page is that of FWindow, so the requests are made in its
+      name. }
     function LoadFont(const Url: TGURL; out Data: TBytes): Boolean;
     function LoadImage(const Url: TGURL; out Data: TBytes): Boolean;
     function LoadStyleSheet(const Url: TGURL; out Text: UnicodeString): Boolean;
+    { Makes a new engine if the document, its address or the size of the window is another one. }
     procedure EnsureEngine;
     function GetEngine: TStyleEngine;
+    { Fills the list of pieces after a layout or after something was scrolled. }
     procedure FindPieces;
     procedure ClampScrolling;
   public
@@ -140,7 +150,7 @@ uses
 type
   Kw = TCSSValueID;
 
-  { goes through all that was laid out }
+  { Goes through all that was laid out, from the page inwards, and carries along where it is. }
   TPieceFinder = class
   public
     Page: TPageLayout;
@@ -167,6 +177,7 @@ var
 
 { --- windows --- }
 
+{ Kept with the window under the name layout, so that it lives as long as that does. }
 function LayoutOfWindow(Window: TDOMWindow): TPageLayout;
 begin
   Result := TPageLayout(Window.Parts['layout']);
@@ -175,6 +186,8 @@ begin
   Window.Parts['layout'] := Result;
 end;
 
+{ The window that has the document of Node on show. One that has another document by now does not count, and neither
+  does one that has been closed. }
 function WindowShowing(Node: TNode): TDOMWindow;
 begin
   Result := WindowOf(Node);
@@ -182,6 +195,7 @@ begin
     Result := nil;
 end;
 
+{ What most of the functions for scripts begin with: brings all up to date and gives back where to look. }
 function LaidOut(Node: TNode): TPageLayout;
 var
   Window: TDOMWindow;
@@ -192,6 +206,7 @@ begin
   Result.UpdateLayout;
 end;
 
+{ The same for those that only want to know the style. That is much cheaper, as nothing is placed. }
 function Styled(Node: TNode): TPageLayout;
 var
   Window: TDOMWindow;
@@ -202,6 +217,8 @@ begin
   Result.UpdateStyle;
 end;
 
+{ Of a pop-up window it is what the script asked for, of a page the size of the browser, and of a frame that of the
+  element around it. }
 function SizeOfWindow(Window: TDOMWindow): TSize;
 var
   Box: TLayoutObject;
@@ -210,6 +227,7 @@ begin
   if (Window.Frame <> nil) and (Window.Frame.Parent = nil) and (Window.Frame.Width > 0) then
     Exit(TSize.Create(Window.Frame.Width, Window.Frame.Height));
   if (Window.Frame = nil) or (Window.Frame.Owner = nil) then Exit(TSize.Create(WindowWidth, WindowHeight));
+  { So the page around it has to be laid out first. }
   if LaidOut(Window.Frame.Owner) = nil then Exit(TSize.Create(0, 0));
   Box := LayoutObjectOf(Window.Frame.Owner);
   if not (Box is TLayoutBox) then Exit(TSize.Create(0, 0));
@@ -235,11 +253,13 @@ begin
   Visitor.Trace(FResult);
 end;
 
+{ Fonts come in the same way as pictures. }
 function TPageLayout.LoadFont(const Url: TGURL; out Data: TBytes): Boolean;
 begin
   Result := LoadImage(Url, Data);
 end;
 
+{ Waits until it is there. ImageAsker says for which element, as that may have attributes about how it is asked for. }
 function TPageLayout.LoadImage(const Url: TGURL; out Data: TBytes): Boolean;
 var
   Request: TFetchRequest;
@@ -254,6 +274,7 @@ begin
   if Answer.Body <> '' then Move(Answer.Body[1], Data[0], Length(Answer.Body));
 end;
 
+{ Of a link or an import. The type tells how the text is encoded if nothing else does. }
 function TPageLayout.LoadStyleSheet(const Url: TGURL; out Text: UnicodeString): Boolean;
 var
   Answer: TFetched;
@@ -262,7 +283,7 @@ begin
   if Result then Text := Answer.Text(TResourceContentType.kCSS, '');
 end;
 
-{ of all in a tree and the trees within: what was found out the last time }
+{ Of all in a tree and the trees within: what was found out the last time. }
 procedure ForgetStyles(Root: TNode);
 var
   Node: TNode;
@@ -280,6 +301,7 @@ begin
   end;
 end;
 
+{ The engine holds what stays from one change to the next: style sheets that have been read, pictures and fonts. }
 procedure TPageLayout.EnsureEngine;
 var
   NewSize: TSize;
@@ -289,6 +311,7 @@ var
   IsSameDocument: Boolean;
 begin
   NewSize := SizeOfWindow(FWindow);
+  { Only once in the program, and only if there is a page to lay out at all. }
   if not AreFontsReady then
   begin
     AreFontsReady := True;
@@ -301,6 +324,7 @@ begin
     IsSameDocument := FDocument = FWindow.Document;
     FDocument := FWindow.Document;
     FSize := NewSize;
+    { What media queries ask for. }
     Data := TMediaValuesData.Create(FSize.Width, FSize.Height);
     Before := FEngine;
     FEngine := TStyleEngine.Create(FDocument, Url, Data);
@@ -314,15 +338,18 @@ begin
       FEngine.FontSelector.Loader := Before.FontSelector.Loader;
       FEngine.FontSelector.SetAdded(Before.FontSelector.Added);
     end;
+    { From here on it is told how to get files. }
     FEngine.FontSelector.Loader.Owner := FWindow;
     FEngine.TakesSheetsOfNodes := True;
     FEngine.OnLoadStyleSheet := LoadStyleSheet;
     FEngine.FontSelector.Loader.OnLoadFont := LoadFont;
     FEngine.Images.OnLoadImage := LoadImage;
+    { So the style sheets are looked at in any case. }
     FSheetsVersion := -1;
   end;
 end;
 
+{ For those who need the engine but not the styles, such as a script that adds a font. }
 function TPageLayout.GetEngine: TStyleEngine;
 begin
   if (FEngine = nil) and (FWindow.Document <> nil) then
@@ -330,6 +357,7 @@ begin
   Result := FEngine;
 end;
 
+{ Finds the style of each element, unless nothing has changed since the last time. }
 procedure TPageLayout.UpdateStyle;
 var
   NewSize: TSize;
@@ -337,6 +365,7 @@ var
 begin
   if FIsUpdating or (FWindow.Document = nil) then Exit;
   NewSize := SizeOfWindow(FWindow);
+  { This is the usual case: a script asks for many things one after the other and changes nothing in between. }
   if (FEngine <> nil) and (FDocument = FWindow.Document) and (FStyleVersion = DOMVersion) and
     (FSheetsVersion = StyleSheetsVersion) and (NewSize = FSize) then
     Exit;
@@ -347,13 +376,17 @@ begin
   ForgetStyles(FDocument);
   FEngine.UpdateActiveStyle;
   FEngine.RecalcStyle(True);
+  { Making those trees counted as changes; they are taken back, or it would never be up to date. }
   DOMVersion := Version;
   FSheetsVersion := StyleSheetsVersion;
   FStyleVersion := DOMVersion;
+  { The boxes are of the old styles now. }
   FLayoutVersion := High(QWord);
   FIsUpdating := False;
 end;
 
+{ Builds the tree of boxes and lays it out. This is done again if doing it has shown that something is missing: a font,
+  or another row of buttons in a media element. }
 procedure TPageLayout.UpdateLayout;
 var
   Builder: TLayoutTreeBuilder;
@@ -370,6 +403,7 @@ begin
     repeat
       Builder := TLayoutTreeBuilder.Create(FEngine);
       try
+        { Scripts may ask for what is not drawn, too. }
         Builder.IncludingHiddenContent := True;
         Builder.Scripting := True;
         FView := Builder.Build(FDocument);
@@ -389,9 +423,11 @@ begin
     DOMVersion := Version;
     FLayoutVersion := DOMVersion;
     FPiecesVersion := -1;
+    { The page may be shorter now. }
     ClampScrolling;
     FIsUpdating := False;
   end;
+  { Scrolling moves the pieces, but needs no new layout. }
   if FPiecesVersion <> ScrollVersion then
   begin
     FindPieces;
@@ -399,6 +435,7 @@ begin
   end;
 end;
 
+{ Three steps: the transforms and clips as for drawing, then the order of the layers, then the walk itself. }
 procedure TPageLayout.FindPieces;
 var
   Trees: TPropertyTrees;
@@ -406,10 +443,13 @@ var
   Finder: TPieceFinder;
   Count: LongInt;
 
+  { Numbers the layers in the order in which they are drawn: those with a negative z-index, the layer itself, those
+    above. }
   procedure Number(Layer: TPaintLayer);
   var
     I, Own: LongInt;
 
+    { Layers that have no place of their own in the order are drawn with the one that they are in. }
     procedure NumberInFlow(Inner: TPaintLayer);
     var
       J: LongInt;
@@ -427,6 +467,7 @@ var
   end;
 
 begin
+  { All from the last time goes. }
   FPieces := nil;
   FPieceCount := 0;
   FClips := nil;
@@ -448,12 +489,14 @@ begin
     Layers.Free;
     Trees.Free;
   end;
+  { The list was made larger in big steps. }
   SetLength(FPieces, FPieceCount);
 end;
 
-{ nothing stays scrolled farther than there is something to see }
+{ Nothing stays scrolled farther than there is something to see. }
 procedure TPageLayout.ClampScrolling;
 
+  { For one box and all that is in it, also what is in its lines. }
   procedure Clamp(Fragment: TPhysicalBoxFragment);
   var
     I: SizeInt;
@@ -480,6 +523,7 @@ begin
   Clamp(FResult.Box);
 end;
 
+{ Find gives nothing for boxes that are not shown at all. }
 function TPageLayout.FirstPiece(Box: TLayoutObject): LongInt;
 var
   Entry: THashMap<TLayoutObject, LongInt>.PEntry;
@@ -489,11 +533,13 @@ begin
   if Entry = nil then Result := -1 else Result := Entry.Value;
 end;
 
+{ A copy, as the list may move. }
 function TPageLayout.Piece(Index: LongInt): TShownPiece;
 begin
   Result := FPieces[Index];
 end;
 
+{ What getClientRects is made of. An inline over three lines has three of them. }
 function TPageLayout.QuadsOf(Box: TLayoutObject): TArray<TQuadF>;
 var
   I, Count: LongInt;
@@ -516,6 +562,7 @@ begin
   Result[0] := QuadOf(TRectF.Create(FPieces[I].Quad[0].X, FPieces[I].Quad[0].Y, 0, 0));
 end;
 
+{ What getBoundingClientRect is made of: the smallest rectangle around all quads. }
 function TPageLayout.BoundsOf(Box: TLayoutObject): TRectF;
 var
   Quads: TArray<TQuadF>;
@@ -528,6 +575,7 @@ begin
   for I := 1 to High(Quads) do Result.Union(BoundsOfQuad(Quads[I]));
 end;
 
+{ For offsetTop and its like, which do not count transforms. }
 function TPageLayout.PlaceOf(Box: TLayoutObject; out Place: TPhysicalRect): Boolean;
 var
   I: LongInt;
@@ -544,6 +592,8 @@ begin
   end;
 end;
 
+{ The hit test: what is at a point, for elementFromPoint and for the mouse. All pieces are looked at, and not only those
+  of the layers above, as there are never so many of them that it would matter. }
 function TPageLayout.PiecesAt(const Point: TPointF): TArray<LongInt>;
 var
   Orders: array of LongInt;
@@ -558,9 +608,12 @@ begin
   for I := 0 to FPieceCount - 1 do
   begin
     Box := FPieces[I].LayoutObject;
+    { What has no area cannot be hit, and what is around it does not count here. }
     if FPieces[I].IsOfContent or not FPieces[I].HasArea or not QuadContains(FPieces[I].Quad, Point) then Continue;
+    { Nor can what is hidden or lets clicks through. }
     if (Box.Style.Visibility <> Kw.kVisible) or IsClickedThrough(Box.Style) then Continue;
     IsSeen := True;
+    { The point has to be within all the clips around the piece. }
     Clip := FPieces[I].Clip;
     while IsSeen and (Clip >= 0) do
     begin
@@ -568,6 +621,7 @@ begin
       Clip := FClips[Clip].Outer;
     end;
     if not IsSeen then Continue;
+    { Its place in the order is that of the nearest box around it that has a layer. }
     Order := 0;
     while Box <> nil do
     begin
@@ -597,8 +651,8 @@ end;
 
 { --- TPieceFinder --- }
 
-{ how a box with its corner at PaintOffset is moved from Source to Destination, seen from that corner. What the
-  perspective of the box around it does to it is not counted }
+{ How a box with its corner at PaintOffset is moved from Source to Destination, seen from that corner. What the
+  perspective of the box around it does to it is not counted. }
 function MatrixBetween(Source, Destination: TTransformNode; const PaintOffset: TPhysicalOffset): TTransform;
 var
   Middle: TTransform;
@@ -610,11 +664,13 @@ begin
   Result.Translate(PaintOffset.Left.ToFloat, PaintOffset.Top.ToFloat);
 end;
 
+{ From a rectangle in the page to where one sees it in the window. }
 function TPieceFinder.Shown(const Rect: TPhysicalRect): TQuadF;
 begin
   Result := Matrix.MapQuad(QuadOf(TPhysicalRect.Create(Rect.Offset - Offset, Rect.Size).ToRectF));
 end;
 
+{ Puts a piece at the end of the list and at the end of the chain of its box. }
 procedure TPieceFinder.AddQuad(Box: TLayoutObject; Fragment: TPhysicalBoxFragment; const Quad: TQuadF; HasArea,
   IsOfContent: Boolean; const Place: TPhysicalRect);
 var
@@ -622,6 +678,7 @@ var
   Entry: THashMap<TLayoutObject, LongInt>.PEntry;
 begin
   Index := Page.FPieceCount;
+  { Room for more, so that not every piece makes a new array. }
   if Index = Length(Page.FPieces) then SetLength(Page.FPieces, 32 + Index * 2);
   Inc(Page.FPieceCount);
   with Page.FPieces[Index] do
@@ -636,12 +693,14 @@ begin
   Page.FPieces[Index].Quad := Quad;
   Page.FPieces[Index].HasArea := HasArea;
   Page.FPieces[Index].IsOfContent := IsOfContent;
+  { The box may have pieces already: the last one of them now leads on to this one. }
   Entry := Page.FLast.Find(Box);
   if Entry <> nil then Page.FPieces[Entry.Value].Next := Index
   else Page.FFirst.Set_(Box, Index);
   Page.FLast.Set_(Box, Index);
 end;
 
+{ The usual case of a rectangle whose corner is known in the page. }
 procedure TPieceFinder.Add(Box: TLayoutObject; Fragment: TPhysicalBoxFragment; const Rect: TPhysicalRect;
   IsOfContent: Boolean);
 begin
@@ -649,7 +708,7 @@ begin
     TPhysicalRect.Create(Rect.Offset - Offset + Plain, Rect.Size));
 end;
 
-{ what is beyond the padding box of Fragment, which is the box at Offset, is not seen }
+{ What is beyond the padding box of Fragment, which is the box at Offset, is not seen. }
 procedure TPieceFinder.AddClip(Fragment: TPhysicalBoxFragment);
 var
   ClipsX, ClipsY: Boolean;
@@ -658,12 +717,14 @@ var
 const
   kFar = 1.0e7;
 begin
+  { The page itself is cut off by the window. }
   if Fragment.LayoutObject is TLayoutView then Exit;
   GetOverflowClipAxes(Fragment.LayoutObject, ClipsX, ClipsY);
   if not ClipsX and not ClipsY then Exit;
   Rect := TRectF.Create(Fragment.Border.Left.ToFloat, Fragment.Border.Top.ToFloat,
     (Fragment.Size.Width - Fragment.Border.Left - Fragment.Border.Right).ToFloat,
     (Fragment.Size.Height - Fragment.Border.Top - Fragment.Border.Bottom).ToFloat);
+  { In the direction in which it hides nothing, it reaches as far as one likes. }
   if not ClipsX then Rect := TRectF.Create(-kFar, Rect.Y, 2 * kFar, Rect.Height);
   if not ClipsY then Rect := TRectF.Create(Rect.X, -kFar, Rect.Width, 2 * kFar);
   Index := Length(Page.FClips);
@@ -673,6 +734,8 @@ begin
   Clip := Index;
 end;
 
+{ One box with its corner at Corner, and then all that is in it. What Matrix, Offset and the others are is put back at
+  the end, so that the next one beside it starts from the same place. }
 procedure TPieceFinder.GoThrough(Fragment: TPhysicalBoxFragment; const Corner: TPhysicalOffset);
 var
   I: SizeInt;
@@ -683,15 +746,18 @@ var
   Scrolled: TPointF;
   Box: TLayoutObject;
 begin
+  { What is put back at the end. }
   Outer := Matrix;
   OuterOffset := Offset;
   OuterPlain := Plain;
   OuterClip := Clip;
   Box := Fragment.LayoutObject;
+  { Go to the corner of this box. Matrix is always that of the box that Offset belongs to. }
   Matrix.Translate((Corner.Left - Offset.Left).ToFloat, (Corner.Top - Offset.Top).ToFloat);
   Plain := Plain + (Corner - Offset);
   Offset := Corner;
   Paint := PaintOf(Box);
+  { A sticky box moves along as far as the scrolling around it wants it. }
   if (Paint <> nil) and HasStickyPosition(Fragment.Style) then
   begin
     Scrolled := Default(TPointF);
@@ -701,11 +767,14 @@ begin
     Matrix.Translate(Moved.Left.ToFloat, Moved.Top.ToFloat);
     Plain := Plain + Moved;
   end;
+  { If it has a transform of its own: that has been worked out already as for drawing. }
   if Paint <> nil then Matrix.PreConcat(MatrixBetween(Paint.State.Transform, Paint.TransformBefore, Paint.PaintOffset));
+  { Now the box itself is where it is seen. }
   Add(Box, Fragment, TPhysicalRect.Create(Offset, Fragment.Size));
   if (Box.SVG <> nil) and (Box.SVG.Kind = TSVGKind.kRoot) then
     GoThroughSVG(Box, Matrix * Box.SVG.ToParent.ToTransform);
   if Fragment.IsTable then GoThroughColumns(Fragment);
+  { From here on it is about what is in the box: it is cut off, and scrolled. }
   AddClip(Fragment);
   Unscrolled := Matrix;
   if (Box.Node <> nil) and not Box.IsPseudoElement then
@@ -713,6 +782,7 @@ begin
     Scrolled := ScrollPositionOf(Box.Node);
     if (Scrolled.X <> 0) or (Scrolled.Y <> 0) then Matrix.Translate(-Scrolled.X, -Scrolled.Y);
   end;
+  { Boxes in boxes. Those in lines come after them. }
   for I := 0 to High(Fragment.Children) do
     if Fragment.Children[I].Fragment.IsBox then
       if (Box is TLayoutView) and (Fragment.Children[I].Fragment.Style.Position = Kw.kFixed) then
@@ -725,13 +795,14 @@ begin
       end
       else GoThrough(TPhysicalBoxFragment(Fragment.Children[I].Fragment), Offset + Fragment.Children[I].Offset);
   if Fragment.Items <> nil then GoThroughItems(Fragment.Items);
+  { And back to how it was. }
   if not (Box is TLayoutView) then Matrix := Outer;
   Offset := OuterOffset;
   Plain := OuterPlain;
   Clip := OuterClip;
 end;
 
-{ how far the inlines around Box, up to the box with its lines, have been moved because they stick to something }
+{ How far the inlines around Box, up to the box with its lines, have been moved because they stick to something. }
 function StickyOffsetOfInlines(Box: TLayoutObject): TPhysicalOffset;
 var
   Scrolled: TPointF;
@@ -752,6 +823,7 @@ begin
   end;
 end;
 
+{ Of a box with lines: letters, pieces of inlines, and boxes that stand in a line like a letter. }
 procedure TPieceFinder.GoThroughItems(Items: TFragmentItems);
 var
   I: SizeInt;
@@ -762,11 +834,14 @@ begin
   for I := 0 to High(Items.Items) do
   begin
     Item := Items.Items[I];
+    { A line belongs to no element. }
     if Item.ItemType = TFragmentItemType.kLine then Continue;
     Moved := Offset + StickyOffsetOfInlines(Item.LayoutObject);
+    { A box has more in it; the others are only a rectangle. }
     if (Item.Box <> nil) and Item.LayoutObject.IsBox then GoThrough(Item.Box, Moved + Item.Rect.Offset)
     else Add(Item.LayoutObject, nil, TPhysicalRect.Create(Moved + Item.Rect.Offset, Item.Rect.Size));
     { an inline that is not drawn is where its content is }
+    { An inline that is not drawn is where its content is. What floats or has a place of its own is no such content. }
     if Item.LayoutObject.IsFloatingOrOutOfFlow or Item.LayoutObject.IsListMarker then Continue;
     Box := Item.LayoutObject.Parent;
     while (Box <> nil) and Box.IsLayoutInline and not TLayoutInline(Box).ShouldCreateBoxFragment do
@@ -777,8 +852,8 @@ begin
   end;
 end;
 
-{ columns have no fragment: they are as high as all sections. One that there is no room for is in the corner of the
-  table or of its group }
+{ Columns have no fragment: they are as high as all sections. One that there is no room for is in the corner of the
+  table or of its group. }
 procedure TPieceFinder.GoThroughColumns(Table: TPhysicalBoxFragment);
 var
   Mode: TWritingDirectionMode;
@@ -789,6 +864,7 @@ var
   I: SizeInt;
   Child: TLayoutObject;
 
+  { One column or group, and those within it. }
   procedure AddColumn(Column: TLayoutObject; const Corner: TPhysicalOffset);
   var
     Rect, Tall: TLogicalRect;
@@ -797,6 +873,7 @@ var
   begin
     Physical := TPhysicalRect.Create(Corner, Default(TPhysicalSize));
     for I := 0 to High(Data.ColumnGeometries) do
+      { The layout of the table has written down where each of them is. }
       if Data.ColumnGeometries[I].Column = Column then
       begin
         Rect := TLogicalRect.Create(Before + Data.ColumnGeometries[I].InlineOffset, LayoutUnit(0),
@@ -818,14 +895,17 @@ var
   end;
 
 begin
+  { All is worked out along the lines and across them, as a table can also be written from top to bottom. }
   Mode := Table.Style.GetWritingDirection;
   Converter := TWritingModeConverter.Create(Mode, Table.Size);
   Data := Table.TableData as TTableFragmentData;
   Sections := Default(TLogicalRect);
+  { The sections together: this is how high a column is. }
   for I := 0 to High(Table.Children) do
     if Table.Children[I].Fragment.LayoutObject.IsTableSection then
       Sections.Unite(Converter.ToLogical(TPhysicalRect.Create(Table.Children[I].Offset,
         Table.Children[I].Fragment.Size)));
+  { The columns count from behind the border, the padding and the first gap. }
   Before := ToLogicalStrut(Table.Border + Table.Padding, Mode).InlineStart + Table.Style.TableBorderSpacing.InlineSize;
   Child := Table.LayoutObject.FirstChild;
   while Child <> nil do
@@ -835,7 +915,8 @@ begin
   end;
 end;
 
-{ what is in an svg }
+{ What is in an svg. Shapes have a rectangle around them in their own coordinates, and a matrix that leads out of these.
+  }
 procedure TPieceFinder.GoThroughSVG(Parent: TLayoutObject; const ToWindow: TTransform);
 var
   Child: TLayoutObject;
@@ -849,6 +930,7 @@ begin
     begin
       OfChild := ToWindow * Child.SVG.ToParent.ToTransform;
       case Child.SVG.Kind of
+        { Boxes of HTML in the middle of a picture: from here on it goes on as in the page. }
         TSVGKind.kForeignObject:
           if Child.SVG.Content <> nil then
           begin
@@ -860,6 +942,7 @@ begin
             Matrix := Outer;
             Offset := OuterOffset;
           end;
+        { Text has its own place in the list, with the box that has the lines. }
         TSVGKind.kInline, TSVGKind.kInlineText: ;
       else
         AddQuad(Child, nil, OfChild.MapQuad(QuadOf(Child.SVG.ObjectBox)), not Child.SVG.ObjectBox.IsEmpty,
@@ -873,6 +956,7 @@ end;
 
 { --- scrolling --- }
 
+{ Only a box that has overflow set to something else than visible or clip scrolls. }
 function ScrollBoxOf(Element: TElement): TLayoutBox;
 var
   Box: TLayoutObject;
@@ -881,6 +965,7 @@ begin
   if (Box is TLayoutBox) and TLayoutBox(Box).IsScrollContainer then Result := TLayoutBox(Box) else Result := nil;
 end;
 
+{ 0, 0 for all that was never scrolled: then nothing is kept for it. }
 function ScrollPositionOf(Node: TNode): TPointF;
 var
   Position: TScrollPosition;
@@ -889,6 +974,8 @@ begin
   if Position = nil then Result := Default(TPointF) else Result := TPointF.Create(Position.X, Position.Y);
 end;
 
+{ How far it goes is how much of what is in it does not fit, in whole pixels. If it is written from right to left it
+  starts at the right end, and the numbers are negative. }
 procedure GetScrollRange(Fragment: TPhysicalBoxFragment; out Least, Most: TPointF);
 var
   Whole: TPhysicalRect;
@@ -909,6 +996,7 @@ begin
     if HasTopOverflow(Fragment) then Least.Y := -Height else Most.Y := Height;
 end;
 
+{ Puts the numbers between the ends first. False if it was there already, for then there must be no event. }
 function ScrollNodeTo(Node: TNode; X, Y: Double): Boolean;
 var
   Position: TScrollPosition;

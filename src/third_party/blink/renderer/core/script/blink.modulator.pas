@@ -14,8 +14,8 @@ interface
 uses
   v8.objects, blink.fetcher, blink.local_frame;
 
-{ a module with all that it imports. 0 if something of that cannot be had. IsBroken: an error in the text of one of
-  them, which Error is, and which is to be told in place of running it }
+{ A module with all that it imports. 0 if something of that cannot be had. IsBroken: there is an error in the text of
+  one of them, which Error is, and which is to be told in place of running it. }
 function FetchModuleGraph(Window: TDOMWindow; const Request: TFetchRequest; out IsBroken: Boolean;
   out Error: TTagged): TTagged;
 { the same for the text of an element. Request: how it asks for the others }
@@ -36,6 +36,7 @@ uses
   blink.script_controller;
 
 type
+  { What the attribute type of an import says: import x from "y" with type "json". }
   TModuleType = (kJavaScript, kJSON, kText, kCSS, kInvalid);
 
   TMapping = record
@@ -43,13 +44,16 @@ type
     { '' if it is to lead nowhere }
     Url: UnicodeString;
   end;
+  { Sorted, with the longest names first, as the longest one that fits wins. }
   TMappings = array of TMapping;
 
+  { Names that lead somewhere else only for modules whose address begins with Prefix. }
   TScope = record
     Prefix: UnicodeString;
     Imports: TMappings;
   end;
 
+  { Of the page, kept with the window under the name importmap. }
   TImportMap = class(TScriptWrappable)
   public
     Imports: TMappings;
@@ -61,6 +65,8 @@ var
 
 { --- names --- }
 
+{ Is it an address, whole or relative? A bare name such as "vue" is neither, and only an import map can say what it
+  means. }
 function IsUrlLike(const S: UnicodeString; const Base: UnicodeString; out Url: UnicodeString): Boolean;
 var
   U: TGURL;
@@ -75,7 +81,7 @@ begin
     Url := UrlText(U);
 end;
 
-{ IsNowhere: the map has it and says that there is nothing }
+{ Looks for Name in one list of the map. IsNowhere: the map has it and says that there is nothing. }
 function FindMapped(const Map: TMappings; const Name, AsUrl: UnicodeString; out Url: UnicodeString;
   out IsNowhere: Boolean): Boolean;
 var
@@ -87,12 +93,15 @@ begin
   Url := '';
   { the longest ones come first }
   for M in Map do
+    { The very name. }
     if M.Name = Name then
     begin
       Url := M.Url;
       IsNowhere := Url = '';
       Exit(True);
     end
+    { Or the beginning of it, if that ends with a slash: then the rest is put behind the address. For names that are
+      addresses this is only allowed if these have paths. }
     else if (M.Name[Length(M.Name)] = '/') and (Copy(Name, 1, Length(M.Name)) = M.Name) and
       ((AsUrl = '') or GURL(AsUrl).IsStandard) then
     begin
@@ -102,12 +111,13 @@ begin
         Exit;
       U := GURL(M.Url).Resolve(SV(Copy(Name, Length(M.Name) + 1, MaxInt)));
       Url := UrlText(U);
+      { With .. the rest could lead out of the directory that the map has given. }
       IsNowhere := not U.IsValid or (Copy(Url, 1, Length(M.Url)) <> M.Url);
       Exit;
     end;
 end;
 
-{ '' if there is none, and then Why says it }
+{ The address that a name in an import leads to, seen from the module Base. '' if there is none, and then Why says it. }
 function ResolveName(Window: TDOMWindow; const Name, Base: UnicodeString; out Why: UnicodeString): UnicodeString;
 var
   Map: TImportMap;
@@ -120,6 +130,7 @@ begin
   if IsUrlLike(Name, Base, AsUrl) then
     Normal := AsUrl;
   Map := TImportMap(Window.Parts['importmap']);
+  { First the scopes that Base is in, from the longest prefix to the shortest, and then the names for all. }
   if Map <> nil then
   begin
     for I := 0 to High(Map.Scopes) do
@@ -141,6 +152,7 @@ begin
       Exit;
     end;
   end;
+  { The map has nothing, or there is none: then it has to be an address itself. }
   Result := AsUrl;
   if Result = '' then
     Why := 'Failed to resolve module specifier "' + Name +
@@ -149,6 +161,7 @@ end;
 
 { --- the ones that are known --- }
 
+{ V8 gives the attributes as pairs of a name and a value in one array. }
 function TypeFromAttributes(Attributes: TTagged): TModuleType;
 var
   I: LongInt;
@@ -171,12 +184,13 @@ begin
   end;
 end;
 
+{ The same address can be a module twice, as script and as JSON, so the type is part of the key. }
 function KeyOfModule(const Url: UnicodeString; Kind: TModuleType): TTagged;
 begin
   Result := Internalize(NewText(UnicodeString(Chr(48 + Ord(Kind))) + Url));
 end;
 
-{ 0 if it is not known, and null if it could not be had }
+{ The module map of the standard. 0 if it is not known, and null if it could not be had. }
 function FindModule(const Url: UnicodeString; Kind: TModuleType): TTagged;
 var
   Entry: LongInt;
@@ -189,6 +203,7 @@ begin
   Result := FixedArray(Native(TNativeSlot.sModuleMap)).Items[Entry + kEntryValue];
 end;
 
+{ Module may also be null, or an array with the error that its text has. }
 procedure KeepModule(const Url: UnicodeString; Kind: TModuleType; Module: TTagged);
 begin
   SetNative(TNativeSlot.sModuleMap, AddName(Native(TNativeSlot.sModuleMap), KeyOfModule(Url, Kind), Module, 0));
@@ -211,6 +226,7 @@ type
 procedure FetchOthers(var Graph: TGraph; Module: TTagged; const Url: UnicodeString; const Policy: RawByteString);
   forward;
 
+{ Keeps the first error only. }
 procedure Break_(var Graph: TGraph; Error: TTagged);
 begin
   if Graph.IsBroken then
@@ -219,7 +235,7 @@ begin
   Graph.Error := Error;
 end;
 
-{ all of them have to be of a type }
+{ All of them have to be of a type: there are no other attributes. This is an error in the text of the module. }
 procedure CheckAttributes(Module: TTagged);
 var
   I, J: LongInt;
@@ -234,7 +250,8 @@ begin
   end;
 end;
 
-{ '' if it has none: Error is then why }
+{ The address of import number Index. '' if it has none: Error is then why. V8 keeps name, place and attributes of each.
+  }
 function RequestOfModule(const Graph: TGraph; Module: TTagged; Index: LongInt; const Url: UnicodeString;
   out Kind: TModuleType; out Error: UnicodeString): UnicodeString;
 var
@@ -250,11 +267,12 @@ begin
   end;
 end;
 
-{ makes one of a text. False if that is wrong, or if one of those that it names has no address or no type }
+{ Makes a module of a text. False if that is wrong, or if one of those that it names has no address or no type. }
 function MakeModule(var Graph: TGraph; const Text, Url: UnicodeString; Kind: TModuleType; out Module: TTagged): Boolean;
 var
   Made: TTagged;
 
+  { The usual kind. All names are looked at now, so that a wrong one is an error before anything runs. }
   procedure MakeScript;
   var
     I: LongInt;
@@ -268,6 +286,7 @@ var
         Throw(NewTypeError(Why));
   end;
 
+  { A style sheet as an object, which scripts can then put into adoptedStyleSheets. }
   procedure MakeStyleSheet;
   var
     Sheet: TCSSStyleSheet;
@@ -278,6 +297,7 @@ var
     Made := NewSyntheticModule(NewText(Url), Graph.Window.Realm.Wrap(Sheet));
   end;
 
+  { JSON, text and style sheets have only one export, the default one. }
   procedure Run;
   begin
     case Kind of
@@ -290,12 +310,13 @@ var
   end;
 
 begin
+  { What V8 throws is caught here and stays as the exception that was caught. }
   Made := 0;
   Result := TryRun(Run);
   Module := Made;
 end;
 
-{ one that was got before may need others that were not there then }
+{ One that was got before may need others that were not there then. Those that have been linked already had all. }
 procedure FetchAgain(var Graph: TGraph; Module: TTagged);
 var
   Other: TTagged;
@@ -309,7 +330,7 @@ begin
   FetchOthers(Graph, Module, ToUnicodeString(ModuleOf(Module).Name), Graph.Request.ReferrerPolicy);
 end;
 
-{ application/json, text/json and all that ends in +json }
+{ application/json, text/json and all that ends in +json. }
 function IsJSONMimeType(const S: RawByteString): Boolean;
 var
   I, Slash: LongInt;
@@ -323,7 +344,7 @@ begin
       '+', '-', '.', '^', '_', '`', '|', '~']));
 end;
 
-{ they are always in UTF-8, whatever the server says }
+{ They are always in UTF-8, whatever the server says. A mark at the beginning that says so is not part of the text. }
 function TextOfModule(const Answer: TFetched): UnicodeString;
 begin
   Result := Utf8Encoding.Decode(AsByteSpan(Answer.Body));
@@ -331,7 +352,8 @@ begin
     Delete(Result, 1, 1);
 end;
 
-{ Request has the address and who asks }
+{ One module and all that it needs. Request has the address and who asks. What has been got before is not asked for
+  again, which is also what ends circles of imports. }
 procedure FetchOne(var Graph: TGraph; Request: TFetchRequest; Kind: TModuleType);
 var
   Answer: TFetched;
@@ -345,6 +367,7 @@ begin
   { workers have no style sheets }
   if (Kind = TModuleType.kCSS) and (Graph.Window.IdlInterface <> iWindow) then
     Module := NullValue;
+  { It could not be had before, and is not tried again. }
   if Module = NullValue then
     Graph.IsMissing := True;
   if Module <> 0 then
@@ -357,10 +380,13 @@ begin
       FetchAgain(Graph, Module);
     Exit;
   end;
+  { What it would like to get. Servers may look at that. }
   case Kind of
     TModuleType.kJSON: AddHeader(Request.Headers, 'Accept', 'application/json,*/*;q=0.5');
     TModuleType.kCSS: AddHeader(Request.Headers, 'Accept', 'text/css,*/*;q=0.1');
   end;
+  { It has to come, and as the type that was asked for: a server that sends HTML with status 200 must not run as a
+    script. }
   IsRight := Fetch(Request, Answer) and Answer.IsOk;
   if IsRight then
     case Kind of
@@ -374,6 +400,7 @@ begin
     Graph.IsMissing := True;
     Exit;
   end;
+  { Its text is wrong. The error is kept in place of the module, so that it is the same object each time. }
   if not MakeModule(Graph, TextOfModule(Answer), UrlText(Answer.Url), Kind, Module) then
   begin
     Error := CaughtException;
@@ -381,9 +408,11 @@ begin
     KeepModule(Url, Kind, NewArrayOf([Error]));
     Exit;
   end;
+  { In the map before its own imports are looked at, as these may lead back to it. }
   KeepModule(Url, Kind, Module);
   if Kind <> TModuleType.kJavaScript then
     Exit;
+  { What it says itself about how it is named to others counts for its imports. }
   if FindHeader(Answer.Headers, 'Referrer-Policy', Policy) then
     Policy := TakePolicy(Policy);
   if Policy = '' then
@@ -391,6 +420,7 @@ begin
   FetchOthers(Graph, Module, UrlText(Answer.Url), Policy);
 end;
 
+{ All that Module imports, one after the other. For these the module is the one that asks. }
 procedure FetchOthers(var Graph: TGraph; Module: TTagged; const Url: UnicodeString; const Policy: RawByteString);
 var
   I: LongInt;
@@ -416,6 +446,7 @@ begin
   end;
 end;
 
+{ A graph with nothing found and nothing wrong yet. }
 procedure BeginGraph(out Graph: TGraph; Window: TDOMWindow; const Request: TFetchRequest);
 begin
   Graph.Window := Window;
@@ -426,6 +457,7 @@ begin
   Graph.Request := Request;
 end;
 
+{ Of a script with src. It runs in the page of Window, which need not be the one that is running now. }
 function FetchModuleGraph(Window: TDOMWindow; const Request: TFetchRequest; out IsBroken: Boolean;
   out Error: TTagged): TTagged;
 var
@@ -445,6 +477,7 @@ begin
     Result := 0;
 end;
 
+{ Of a script with its text in the page. This module is in no map, so none can import it. }
 function InlineModule(Window: TDOMWindow; const Text, Url: UnicodeString; const Request: TFetchRequest;
   out IsBroken: Boolean; out Error: TTagged): TTagged;
 var
@@ -467,11 +500,13 @@ end;
 
 { --- what V8 asks for --- }
 
+{ The page whose script is running. }
 function WindowOfModule: TDOMWindow; inline;
 begin
   Result := WindowOfRealm(CurrentRealm);
 end;
 
+{ V8 asks for a module when it links. All have been got before, so this only looks into the map. }
 function Resolve(Module, Specifier, Attributes: TTagged): TTagged;
 var
   Name, Why: UnicodeString;
@@ -480,7 +515,7 @@ begin
   Result := FindModule(Name, TypeFromAttributes(Attributes));
 end;
 
-{ import.meta.resolve }
+{ import.meta.resolve. The address of the module is in the first slot of the function. }
 function ResolveForScript(const A: TArguments): TTagged;
 var
   Url, Why: UnicodeString;
@@ -491,6 +526,7 @@ begin
   Result := NewText(Url);
 end;
 
+{ What import.meta has in it: url and resolve. }
 procedure AddMeta(Module, Meta: TTagged);
 var
   F: TTagged;
@@ -501,6 +537,8 @@ begin
   PutProperty(Meta, KeyOfName(InternalizeAscii('resolve')), F);
 end;
 
+{ Links and runs it. It may wait for something at its top level, so what becomes of it is known only later: RunReaction
+  tells the page. }
 procedure RunModule(Window: TDOMWindow; Module: TTagged);
 
   procedure Run;
@@ -516,6 +554,7 @@ begin
   ReleaseMicrotasks;
 end;
 
+{ An error at the end is told like one of any other script. }
 procedure ModuleHasRun(Target, Value: TTagged; IsRejected: Boolean);
 begin
   if IsRejected then
@@ -525,7 +564,8 @@ end;
 { --- import() --- }
 
 type
-  { its module and all that this needs have come }
+  { Its module and all that this needs have come. The script goes on in a task, by the time that all would have arrived.
+    }
   TImportTask = class(TTask)
   public
     Window: TDOMWindow;
@@ -536,6 +576,7 @@ type
     procedure Run; override;
   end;
 
+{ Links and runs the module of an import(), and then settles the promise. }
 procedure RunImported(Promise, Module: TTagged);
 var
   Answer: TTagged;
@@ -553,6 +594,7 @@ begin
     RejectPromise(Promise, CaughtException);
 end;
 
+{ Promise and Module are values of V8. }
 procedure TImportTask.Trace(Visitor: TVisitor);
 begin
   inherited Trace(Visitor);
@@ -561,6 +603,7 @@ begin
   Visitor.TraceValue(Module);
 end;
 
+{ The page may have gone meanwhile. }
 procedure TImportTask.Run;
 
   procedure Go;
@@ -578,7 +621,7 @@ begin
   CheckpointIfIdle;
 end;
 
-{ all is there already }
+{ All is there already, so no task is needed: it goes on as soon as the script that called is done. }
 procedure StartImport(Target, Value: TTagged; IsRejected: Boolean);
 var
   Data: PFixedArray;
@@ -591,6 +634,7 @@ begin
   CurrentNativeContext := Saved;
 end;
 
+{ import(). Gives back a promise in any case: whatever goes wrong rejects it. }
 function Import(Referrer, Specifier, Attributes: TTagged): TTagged;
 var
   Promise: TTagged;
@@ -613,11 +657,13 @@ var
     Base := '';
     if IsString(Referrer) then
       Base := ToUnicodeString(Referrer);
+    { Of a script in the page itself, or one without an address: that of the page. }
     if not GURL(Base).IsStandard then
       Base := UrlText(BaseUrl(Window.Document));
     Name := ResolveName(Window, ToUnicodeString(Specifier), Base, Why);
     if Name = '' then
       Throw(NewTypeError(Why));
+    { Asked for by the module, or by the page if that has no address. }
     Request := TFetchRequest.Get(GURL(Name));
     Request.Origin := RawByteString(Window.Origin);
     Request.Referrer := PageThatAsks(Window);
@@ -626,7 +672,9 @@ var
     Request.ReferrerPolicy := Window.ReferrerPolicy;
     Request.Mode := TFetchMode.kCors;
     Request.Credentials := TFetchCredentials.kSameOrigin;
+    { If it was there before, the answer must not come later than that of anything else that is there already. }
     IsKnown := FindModule(Name, Kind) <> 0;
+    { All is read here and now, but the promise is settled only after as long as this would have taken. }
     Before := SumOfDelays;
     BeginGraph(Graph, Window, Request);
     FetchOne(Graph, Request, Kind);
@@ -659,6 +707,7 @@ begin
   Result := Promise;
 end;
 
+{ The module has run: the promise is the object with its exports. }
 procedure SettleImport(Target, Value: TTagged; IsRejected: Boolean);
 begin
   if IsRejected then
@@ -669,6 +718,7 @@ end;
 
 { --- import maps --- }
 
+{ Puts a name at its place, the longest first. One that is there already stays, as the first map counts. }
 procedure Put(var Map: TMappings; const Name, Url: UnicodeString);
 var
   I: LongInt;
@@ -684,6 +734,7 @@ begin
   Insert(M, Map, I);
 end;
 
+{ Reads the text of a script of the type importmap. Errors are told to the page. }
 procedure AddImportMap(Window: TDOMWindow; const Text, BaseUrl: UnicodeString);
 var
   Map: TImportMap;
@@ -693,11 +744,13 @@ var
     Throw(NewTypeError('Failed to parse import map: ' + S));
   end;
 
+  { In the order in which they were written. }
   function KeysOf(Obj: TTagged): TTagged;
   begin
     Result := EnumerableKeys(Obj);
   end;
 
+  { One list of names. A name or a value that makes no sense leads nowhere, but does no harm to the others. }
   procedure Read(Obj: TTagged; var Into: TMappings);
   var
     Keys, V: TTagged;
@@ -716,6 +769,7 @@ var
       Target := '';
       if IsString(V) and IsUrlLike(ToUnicodeString(V), BaseUrl, Url) then
         Target := Url;
+      { Whoever maps a directory has to give one. }
       if (Name[Length(Name)] = '/') and (Target <> '') and (Target[Length(Target)] <> '/') then
         Target := '';
       Put(Into, Name, Target);
@@ -729,6 +783,7 @@ var
     U: TGURL;
     Name: UnicodeString;
   begin
+    { The map as a whole has to be an object with objects in it. }
     Top := ParseJSON(NewText(Text));
     if not IsReceiver(Top) or IsArray(Top) then
       Fail('top-level value needs to be a JSON object.');
@@ -751,8 +806,10 @@ var
       if not IsReceiver(One) or IsArray(One) then
         Fail('the value of the scope is not a JSON object.');
       U := GURL(BaseUrl).Resolve(SV(ToUnicodeString(ToString(FixedArray(Keys).Items[I]))));
+      { A scope that is no address is left out. }
       if not U.IsValid then
         Continue;
+      { Scopes are sorted like the names. An older map may have it already, and then the names are added to that. }
       Name := UrlText(U);
       J := 0;
       while (J < Length(Map.Scopes)) and (Map.Scopes[J].Prefix > Name) do
@@ -777,6 +834,7 @@ begin
     ReportCaught(Window.Realm);
 end;
 
+{ Tells V8 whom to ask. }
 procedure InitializeModulator;
 begin
   ImportReaction := RegisterReaction(StartImport);

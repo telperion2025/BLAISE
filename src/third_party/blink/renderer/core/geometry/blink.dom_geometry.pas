@@ -13,6 +13,8 @@ uses
   gfx.geometry, gfx.transform, blink.heap, blink.script_wrappable, blink.v8_binding;
 
 type
+  { DOMPoint and DOMPointReadOnly are one class here. IsReadOnly says which of them scripts see, and the methods that
+    would change a read-only one do not exist in its interface. The same holds for rectangles and matrices. }
   TDOMPoint = class(TScriptWrappable)
   public
     X, Y, Z, W: Double;
@@ -21,6 +23,7 @@ type
     function IdlInterface: LongInt; override;
   end;
 
+  { Width and height may be negative, so the sides are worked out each time. }
   TDOMRect = class(TScriptWrappable)
   public
     X, Y, Width, Height: Double;
@@ -34,6 +37,7 @@ type
     function Bottom: Double;
   end;
 
+  { What getClientRects gives back. }
   TDOMRectList = class(TScriptWrappable)
   public
     Rects: array of TDOMRect;
@@ -41,6 +45,7 @@ type
     function IdlInterface: LongInt; override;
   end;
 
+  { Four corners, which need not be those of a rectangle. }
   TDOMQuad = class(TScriptWrappable)
   public
     Points: array[0..3] of TDOMPoint;
@@ -48,6 +53,8 @@ type
     function IdlInterface: LongInt; override;
   end;
 
+  { Is2D is a flag of its own and not the same as whether the numbers are those of a flat matrix: once a matrix was made
+    in space, it stays so. }
   TDOMMatrix = class(TScriptWrappable)
   public
     Matrix: TTransform;
@@ -73,6 +80,7 @@ uses
 
 { --- objects --- }
 
+{ W is 1 for a point; it is there for the projection of a matrix with perspective. }
 constructor TDOMPoint.Create(AX, AY, AZ, AW: Double);
 begin
   inherited Create;
@@ -82,6 +90,7 @@ begin
   W := AW;
 end;
 
+{ Tells the bindings of which interface the object for scripts is. }
 function TDOMPoint.IdlInterface: LongInt;
 begin
   if IsReadOnly then Result := iDOMPointReadOnly else Result := iDOMPoint;
@@ -106,17 +115,19 @@ begin
   if IsReadOnly then Result := iDOMRectReadOnly else Result := iDOMRect;
 end;
 
-{ NaN if one of them is }
+{ The smaller one, but NaN if one of them is: Min alone would lose it, and the standard wants it seen. }
 function Least(A, B: Double): Double;
 begin
   if IsNan(A) or IsNan(B) then Result := NaN else Result := Min(A, B);
 end;
 
+{ The same for the larger one. }
 function Largest(A, B: Double): Double;
 begin
   if IsNan(A) or IsNan(B) then Result := NaN else Result := Max(A, B);
 end;
 
+{ Of a rectangle with a negative width, X is the right side. }
 function TDOMRect.Left: Double;
 begin
   Result := Least(X, X + Width);
@@ -177,8 +188,11 @@ end;
 
 { --- text --- }
 
+{ Reads a text as the property transform would have it. Lengths must be ones that need no element to be known, so em and
+  percent are wrong here. }
 function TransformOfText(const Text: UnicodeString; out M: TTransform; out Is2D: Boolean): Boolean;
 
+  { Looks into lists and functions for a length that depends on something. }
   function IsAbsolute(Value: TCSSValue): Boolean;
   var
     I: LongInt;
@@ -198,11 +212,14 @@ var
 begin
   M := TTransform.Translation(0, 0);
   Is2D := True;
+  { The empty text is the identity. }
   if Text = '' then Exit(True);
   Value := ParseValueText(TCSSPropertyID.kTransform, Text,
     TCSSParserContext.Create(TCSSParserMode.kHTMLStandardMode));
   if (Value = nil) or (Value is TCSSWideKeywordValue) or not IsAbsolute(Value) then Exit(False);
+  { The size of the box is 0, as only percentages would need it. }
   ApplyTransformValue(Value, 1, TSizeF.Create(0, 0), M);
+  { translate3d and the like make it one in space even if the numbers are flat. }
   Is2D := Pos('3d', Value.CssText) = 0;
   if Is2D then Is2D := M.Is2dTransform;
   Result := True;
@@ -210,16 +227,19 @@ end;
 
 { --- points and rectangles --- }
 
+{ Puts a number into the object that toJSON gives back. }
 procedure SetJson(Obj: TTagged; Name: PAnsiChar; Value: Double);
 begin
   SetField(Obj, Name, NewNumber(Value));
 end;
 
+{ Of a DOMPointInit: the bindings have already filled in 0 and 1 where the script gave nothing. }
 function PointOf(V: PIdlValue): TDOMPoint;
 begin
   Result := TDOMPoint.Create(V.FieldNumber('x'), V.FieldNumber('y'), V.FieldNumber('z'), V.FieldNumber('w'));
 end;
 
+{ The constructor. Interface_ is the one that the script has called. }
 procedure NewPoint(C: TCall);
 var
   P: TDOMPoint;
@@ -229,6 +249,7 @@ begin
   C.Return(P);
 end;
 
+{ DOMPoint.fromPoint }
 procedure PointFromPoint(C: TCall);
 var
   P: TDOMPoint;
@@ -238,6 +259,7 @@ begin
   C.Return(P);
 end;
 
+{ Where a coordinate of this name is, for reading and for writing. }
 function Coordinate(P: TDOMPoint; Name: AnsiChar): PDouble;
 begin
   case Name of
@@ -380,6 +402,7 @@ begin
   C.ReturnInt(CountRects(C.This));
 end;
 
+{ DOMRectList.item }
 procedure RectsItem(C: TCall);
 begin
   if C.Int(0) < Length(TDOMRectList(C.This).Rects) then C.Return(TDOMRectList(C.This).Rects[C.Int(0)])
@@ -388,6 +411,7 @@ end;
 
 { --- quads --- }
 
+{ The constructor: four points, or 0, 0 where one is missing. }
 procedure NewQuad(C: TCall);
 var
   Q: TDOMQuad;
@@ -398,6 +422,7 @@ begin
   C.Return(Q);
 end;
 
+{ DOMQuad.fromRect: the corners, clockwise from the upper left one. }
 procedure QuadFromRect(C: TCall);
 var
   Q: TDOMQuad;
@@ -412,6 +437,7 @@ begin
   C.Return(Q);
 end;
 
+{ DOMQuad.fromQuad. The points are copied. }
 procedure QuadFromQuad(C: TCall);
 const
   kNames: array[0..3] of PAnsiChar = ('p1', 'p2', 'p3', 'p4');
@@ -426,11 +452,13 @@ begin
   C.Return(Q);
 end;
 
+{ p1 to p4: the digit in the name says which. }
 procedure GetPointOfQuad(C: TCall);
 begin
   C.Return(TDOMQuad(C.This).Points[Ord(C.Member.Name[1]) - Ord('1')]);
 end;
 
+{ DOMQuad.getBounds: the smallest rectangle around all four. }
 procedure GetBounds(C: TCall);
 var
   P: TDOMPoint;
@@ -453,6 +481,7 @@ begin
   C.Return(TDOMRect.Create(Left, Top, Right - Left, Bottom - Top));
 end;
 
+{ DOMQuad.toJSON }
 procedure QuadToJson(C: TCall);
 const
   kNames: array[0..3] of PAnsiChar = ('p1', 'p2', 'p3', 'p4');
@@ -468,6 +497,8 @@ end;
 { --- matrices --- }
 
 type
+  { Where a number of a matrix is. TTransform counts rows first, and the names of the DOM columns first, so m21 is in
+    row 0 and column 1. }
   TPlace = record
     Row, Col: LongInt;
   end;
@@ -477,6 +508,7 @@ const
   kShortPlaces: array['a'..'f'] of TPlace = ((Row: 0; Col: 0), (Row: 1; Col: 0), (Row: 0; Col: 1), (Row: 1; Col: 1),
     (Row: 0; Col: 3), (Row: 1; Col: 3));
 
+{ Of a to f, or m11 to m44. }
 function PlaceOf(Name: PAnsiChar): TPlace;
 begin
   if Name[1] = #0 then Exit(kShortPlaces[Name[0]]);
@@ -484,14 +516,15 @@ begin
   Result.Row := Ord(Name[2]) - Ord('1');
 end;
 
-{ -0 counts as 0 }
+{ Do the numbers stay in the plane? -0 counts as 0. }
 function IsFlat(const M: TTransform): Boolean;
 begin
   Result := (M.RC[2, 0] = 0) and (M.RC[3, 0] = 0) and (M.RC[2, 1] = 0) and (M.RC[3, 1] = 0) and (M.RC[0, 2] = 0) and
     (M.RC[1, 2] = 0) and (M.RC[3, 2] = 0) and (M.RC[2, 3] = 0) and (M.RC[2, 2] = 1) and (M.RC[3, 3] = 1);
 end;
 
-{ of a dictionary. nil if it threw }
+{ Of a dictionary with any of the 16 numbers, of which the six of a flat matrix have two names each. Both names may be
+  there, but they have to agree. nil if it threw. }
 function MatrixOf(C: TCall; V: PIdlValue): TDOMMatrix;
 const
   kPairs: array[0..5, 0..1] of PAnsiChar = (('a', 'm11'), ('b', 'm12'), ('c', 'm21'), ('d', 'm22'), ('e', 'm41'),
@@ -519,12 +552,14 @@ begin
     Place := PlaceOf(kPairs[I, 1]);
     if Long <> nil then M.RC[Place.Row, Place.Col] := Long.Number;
   end;
+  { The numbers that only a matrix in space has. }
   for I := 0 to High(kOthers) do
   begin
     Long := V.Field(kOthers[I]);
     Place := PlaceOf(kOthers[I]);
     if Long <> nil then M.RC[Place.Row, Place.Col] := Long.Number;
   end;
+  { The script may say itself which one it is, but not that it is flat if it is not. }
   if (V.Field('is2D') <> nil) and V.FieldFlag('is2D') and not IsFlat(M) then
   begin
     C.ThrowType('The is2D member is set to true but the input matrix is a 3d matrix.');
@@ -533,7 +568,7 @@ begin
   Result := TDOMMatrix.Create(M, IsFlat(M) and ((V.Field('is2D') = nil) or V.FieldFlag('is2D')));
 end;
 
-{ of 6 or 16 }
+{ Of 6 or 16 of them. The count decides whether it is a flat one. }
 function MatrixOfNumbers(C: TCall; const Numbers: array of Double): TDOMMatrix;
 begin
   case Length(Numbers) of
@@ -546,6 +581,7 @@ begin
   end;
 end;
 
+{ nil means that something has been thrown already. }
 procedure ReturnMatrix(C: TCall; M: TDOMMatrix);
 begin
   if M = nil then Exit;
@@ -553,6 +589,7 @@ begin
   C.Return(M);
 end;
 
+{ The constructor: of nothing, of a text as in CSS, or of a list of numbers. }
 procedure NewMatrix(C: TCall);
 var
   Numbers: array of Double;
@@ -576,11 +613,13 @@ begin
   ReturnMatrix(C, MatrixOfNumbers(C, Numbers));
 end;
 
+{ DOMMatrix.fromMatrix }
 procedure MatrixFromMatrix(C: TCall);
 begin
   ReturnMatrix(C, MatrixOf(C, C.Args[0]));
 end;
 
+{ fromFloat32Array and fromFloat64Array. The name says how large a number is. }
 procedure MatrixFromArray(C: TCall);
 var
   Bytes: RawByteString;
@@ -601,11 +640,14 @@ begin
   ReturnMatrix(C, MatrixOfNumbers(C, Numbers));
 end;
 
+{ a to f and m11 to m44 }
 procedure GetCell(C: TCall);
 begin
   with PlaceOf(C.Member.Name) do C.ReturnNumber(TDOMMatrix(C.This).Matrix.RC[Row, Col]);
 end;
 
+{ The same for writing. One of the numbers that a flat matrix does not have ends that it is one, unless it is set to
+  what it would be anyway. }
 procedure SetCell(C: TCall);
 var
   M: TDOMMatrix;
@@ -622,6 +664,7 @@ end;
 procedure GetIs2D(C: TCall); begin C.ReturnFlag(TDOMMatrix(C.This).Is2D); end;
 procedure GetIsIdentity(C: TCall); begin C.ReturnFlag(TDOMMatrix(C.This).Matrix.IsIdentity); end;
 
+{ Translates M in place, in its own coordinates. This and Stretch are what the methods below are made of. }
 procedure Move(M: TDOMMatrix; X, Y, Z: Double);
 begin
   if (X = 0) and (Y = 0) and (Z = 0) then Exit;
@@ -629,6 +672,7 @@ begin
   M.Matrix.PreConcat(TTransform.ColMajor([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, X, Y, Z, 1]));
 end;
 
+{ Scales M around a point: there, scale, and back. }
 procedure Stretch(M: TDOMMatrix; X, Y, Z, FromX, FromY, FromZ: Double);
 begin
   if (Z <> 1) or (FromZ <> 0) then M.Is2D := False;
@@ -638,13 +682,14 @@ begin
   Move(M, -FromX, -FromY, -FromZ);
 end;
 
-{ the matrix itself, or a copy that may be changed }
+{ translateSelf and its like change the matrix itself; translate and its like a copy, which is then given back. }
 function Target(C: TCall): TDOMMatrix;
 begin
   Result := TDOMMatrix(C.This);
   if Pos('Self', C.Member.Name) = 0 then Result := TDOMMatrix.Create(Result.Matrix, Result.Is2D);
 end;
 
+{ translate and translateSelf }
 procedure Translate(C: TCall);
 var
   M: TDOMMatrix;
@@ -654,6 +699,7 @@ begin
   C.Return(M);
 end;
 
+{ scale and scaleSelf. Without a second number, it is the same in both directions. }
 procedure Scale(C: TCall);
 var
   M: TDOMMatrix;
@@ -665,6 +711,7 @@ begin
   C.Return(M);
 end;
 
+{ An old one that only SVG had. }
 procedure ScaleNonUniform(C: TCall);
 var
   M: TDOMMatrix;
@@ -674,6 +721,7 @@ begin
   C.Return(M);
 end;
 
+{ scale3d and scale3dSelf: the same in all three directions. }
 procedure Scale3d(C: TCall);
 var
   M: TDOMMatrix;
@@ -683,6 +731,7 @@ begin
   C.Return(M);
 end;
 
+{ rotate and rotateSelf, in degrees. One number alone turns in the plane, so around the axis Z. }
 procedure Rotate(C: TCall);
 var
   M: TDOMMatrix;
@@ -702,6 +751,7 @@ begin
     Z := X;
     X := 0;
   end;
+  { The order is that of the standard: Z, then Y, then X. }
   if Z <> 0 then M.Matrix.RotateAboutZAxis(Z);
   if Y <> 0 then M.Matrix.RotateAboutYAxis(Y);
   if X <> 0 then M.Matrix.RotateAboutXAxis(X);
@@ -709,6 +759,7 @@ begin
   C.Return(M);
 end;
 
+{ By the angle between the axis X and this vector. }
 procedure RotateFromVector(C: TCall);
 var
   M: TDOMMatrix;
@@ -718,6 +769,7 @@ begin
   C.Return(M);
 end;
 
+{ Around an axis of any direction. Only one along Z stays in the plane. }
 procedure RotateAxisAngle(C: TCall);
 var
   M: TDOMMatrix;
@@ -728,6 +780,7 @@ begin
   C.Return(M);
 end;
 
+{ skewX and skewXSelf }
 procedure SkewX(C: TCall);
 var
   M: TDOMMatrix;
@@ -737,6 +790,7 @@ begin
   C.Return(M);
 end;
 
+{ skewY and skewYSelf }
 procedure SkewY(C: TCall);
 var
   M: TDOMMatrix;
@@ -746,6 +800,7 @@ begin
   C.Return(M);
 end;
 
+{ multiply, multiplySelf and preMultiplySelf. The matrix on the right is the one that is applied first. }
 procedure Multiply(C: TCall);
 var
   M, Other: TDOMMatrix;
@@ -759,6 +814,7 @@ begin
   C.Return(M);
 end;
 
+{ flipX and flipY: the first or the second column with the other sign. }
 procedure Flip(C: TCall);
 var
   M: TDOMMatrix;
@@ -770,6 +826,7 @@ begin
   C.Return(M);
 end;
 
+{ inverse and invertSelf. One that has no inverse is all NaN afterwards, and counts as one in space. }
 procedure Invert(C: TCall);
 var
   M: TDOMMatrix;
@@ -787,11 +844,13 @@ begin
   C.Return(M);
 end;
 
+{ transformPoint: a new point. }
 procedure TransformPoint(C: TCall);
 begin
   C.Return(Mapped(TDOMMatrix(C.This).Matrix, PointOf(C.Args[0])));
 end;
 
+{ toFloat32Array and toFloat64Array: 16 numbers, column after column. }
 procedure ToFloatArray(C: TCall);
 var
   M: TTransform;
@@ -802,6 +861,7 @@ var
 begin
   M := TDOMMatrix(C.This).Matrix;
   Is32 := Pos('32', C.Member.Name) > 0;
+  { 16 numbers of 8 bytes, or of 4. }
   SetLength(Bytes, 128 shr Ord(Is32));
   for I := 0 to 15 do
     if Is32 then PSingle(@Bytes[1])[I] := M.RC[I mod 4, I div 4] else PDouble(@Bytes[1])[I] := M.RC[I mod 4, I div 4];
@@ -810,6 +870,7 @@ begin
   else C.ReturnValue(Construct(Native(TNativeSlot.sFloat64Array), [Buffer]));
 end;
 
+{ toString, in the way of CSS: matrix with 6 numbers or matrix3d with 16. CSS cannot write NaN or infinity. }
 procedure MatrixText(C: TCall);
 var
   M: TDOMMatrix;
@@ -844,6 +905,7 @@ begin
   if not C.HasThrown then C.ReturnText(Text + ')');
 end;
 
+{ toJSON: all names, also those that are there twice. }
 procedure MatrixToJson(C: TCall);
 const
   kNames: array[0..21] of PAnsiChar = ('a', 'b', 'c', 'd', 'e', 'f', 'm11', 'm12', 'm13', 'm14', 'm21', 'm22', 'm23',
@@ -862,6 +924,7 @@ begin
   C.ReturnValue(Json);
 end;
 
+{ setMatrixValue: from a text as in CSS. }
 procedure SetMatrixValue(C: TCall);
 var
   M: TTransform;

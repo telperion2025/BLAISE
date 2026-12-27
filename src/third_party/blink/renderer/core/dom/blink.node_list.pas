@@ -14,6 +14,7 @@ uses
   blink.heap, blink.atomic_string, blink.qualified_name, blink.script_wrappable, blink.v8_binding, blink.dom;
 
 type
+  { One that never changes, such as that of querySelectorAll. The live ones descend from it. }
   TNodeList = class(TScriptWrappable)
   protected
     FNodes: TNodes;
@@ -29,12 +30,15 @@ type
   end;
 
   TLiveList = class;
+  { Does this node belong to the list? }
   TNodeTest = function(List: TLiveList; Node: TNode): Boolean;
+  { For lists that do not follow the tree, such as the controls of a form: finds them all. }
   TNodeCollector = procedure(List: TLiveList; var Nodes: TNodes);
 
   { what is below Root and fits, always as it is now }
   TLiveList = class(TNodeList)
   private
+    { What DOMVersion was when the nodes were found. }
     FVersion: QWord;
     FIsRead: Boolean;
     FInterface: LongInt;
@@ -60,6 +64,7 @@ type
 
   TDOMTokenList = class(TScriptWrappable)
   private
+    { The attribute as it was when the tokens were read from it. If it is another one by now, they are read again. }
     FText: TAtomicString;
     FTokens: TNameArray;
     FIsRead: Boolean;
@@ -77,6 +82,7 @@ type
     property Tokens: TNameArray read GetTokens;
   end;
 
+  { element.attributes. It keeps nothing itself but asks the element. }
   TNamedNodeMap = class(TScriptWrappable)
   public
     Element: TElement;
@@ -85,6 +91,7 @@ type
     function IdlInterface: LongInt; override;
   end;
 
+  { element.dataset, which is only another view on the attributes that begin with data-. }
   TDOMStringMap = class(TScriptWrappable)
   public
     Element: TElement;
@@ -114,6 +121,7 @@ implementation
 uses
   v8.objects, blink.idl, blink.string_functions, blink.attribute;
 
+{ Words between spaces, each once and in the order in which they came. }
 function SplitTokens(const Text: UnicodeString): TNameArray;
 var
   I, First: LongInt;
@@ -143,6 +151,7 @@ end;
 
 { --- TNodeList --- }
 
+{ Nodes are kept as they are given. }
 constructor TNodeList.Create(const Nodes: TNodes);
 begin
   FNodes := Nodes;
@@ -162,16 +171,19 @@ begin
   Result := iNodeList;
 end;
 
+{ Nothing to do for a list that never changes. }
 procedure TNodeList.Update;
 begin
 end;
 
+{ Asks for an update first, as any look at a live list does. }
 function TNodeList.Count: LongInt;
 begin
   Update;
   Result := Length(FNodes);
 end;
 
+{ nil if there is no such place. }
 function TNodeList.GetItem(Index: LongInt): TNode;
 begin
   Update;
@@ -182,6 +194,7 @@ end;
 
 { --- TLiveList --- }
 
+{ Finds nothing yet: many lists are made and never looked at. }
 constructor TLiveList.Create(AInterface: LongInt; ARoot: TContainerNode; ATest: TNodeTest; AIsFlat: Boolean);
 begin
   FInterface := AInterface;
@@ -190,17 +203,22 @@ begin
   IsFlat := AIsFlat;
 end;
 
+{ The nodes that were found are traced by the ancestor. The root stays as long as the list, as scripts may keep only the
+  list. }
 procedure TLiveList.Trace(Visitor: TVisitor);
 begin
   inherited Trace(Visitor);
   Visitor.Trace(Root);
 end;
 
+{ NodeList, HTMLCollection, or one of those that descend from it. }
 function TLiveList.IdlInterface: LongInt;
 begin
   Result := FInterface;
 end;
 
+{ Finds the nodes again if any tree has changed since the last time. Asking for one after the other in a loop that
+  changes nothing goes through the tree only once. }
 procedure TLiveList.Update;
 var
   Node: TNode;
@@ -210,6 +228,7 @@ begin
     Exit;
   FIsRead := True;
   FVersion := DOMVersion;
+  { This list has its own way. }
   if Assigned(Collector) then
   begin
     FNodes := nil;
@@ -218,6 +237,7 @@ begin
   end;
   FNodes := nil;
   Used := 0;
+  { Else the children, or all that is below the root, with what the test lets pass. }
   Node := Root.FirstChild;
   while Node <> nil do
   begin
@@ -236,6 +256,7 @@ begin
   SetLength(FNodes, Used);
 end;
 
+{ As the standard has it for collections: first by the id over all of them, and only then by the name. }
 function TLiveList.Named(const AName: UnicodeString): TElement;
 var
   Node: TNode;
@@ -252,6 +273,7 @@ begin
       Exit(TElement(Node));
 end;
 
+{ Lists are kept with the node, so a script that asks twice gets the same object, as it should. }
 function LiveListOf(Root: TContainerNode; const Part: UnicodeString; Interface_: LongInt; Test: TNodeTest;
   IsFlat: Boolean): TLiveList;
 begin
@@ -263,6 +285,8 @@ begin
   end;
 end;
 
+{ The test of getElementsByTagName. In an HTML document, elements of HTML are compared with the name in small letters,
+  and all others with the name as it was given. }
 function HasQualifiedName(List: TLiveList; Node: TNode): Boolean;
 var
   Name: UnicodeString;
@@ -271,6 +295,7 @@ begin
     Exit(False);
   if List.Name = '*' then
     Exit(True);
+  { With the prefix, if it has one. }
   if TElement(Node).Prefix.IsEmpty then
     Name := TElement(Node).LocalName
   else
@@ -281,12 +306,14 @@ begin
     Result := Name = List.Name;
 end;
 
+{ The test of getElementsByTagNameNS. An asterisk stands for any. }
 function HasNameNS(List: TLiveList; Node: TNode): Boolean;
 begin
   Result := Node.IsElementNode and ((List.NamespaceURI = '*') or (List.NamespaceURI =
     TElement(Node).NamespaceURI.Text)) and ((List.Name = '*') or (List.Name = TElement(Node).LocalName.Text));
 end;
 
+{ The test of getElementsByClassName: it has to have all the names. In quirks mode capitals make no difference. }
 function HasClasses(List: TLiveList; Node: TNode): Boolean;
 var
   Name, Has: UnicodeString;
@@ -310,11 +337,13 @@ begin
   Result := True;
 end;
 
+{ The test of children. }
 function IsElement(List: TLiveList; Node: TNode): Boolean;
 begin
   Result := Node.IsElementNode;
 end;
 
+{ The name is part of the key under which the list is kept, so each name has its own list. }
 function ElementsByTagName(Root: TContainerNode; const Name: UnicodeString): TLiveList;
 begin
   Result := LiveListOf(Root, 'tag ' + Name, iHTMLCollection, HasQualifiedName);
@@ -322,6 +351,7 @@ begin
   Result.LowerName := ToAsciiLowerString(Name);
 end;
 
+{ The name comes first in the key, as it has no spaces in it. }
 function ElementsByTagNameNS(Root: TContainerNode; const NamespaceURI, LocalName: UnicodeString): TLiveList;
 begin
   Result := LiveListOf(Root, 'tagns ' + LocalName + ' ' + NamespaceURI, iHTMLCollection, HasNameNS);
@@ -329,6 +359,7 @@ begin
   Result.NamespaceURI := NamespaceURI;
 end;
 
+{ The names are split only once. }
 function ElementsByClassName(Root: TContainerNode; const Names: UnicodeString): TLiveList;
 begin
   Result := LiveListOf(Root, 'class ' + Names, iHTMLCollection, HasClasses);
@@ -336,6 +367,7 @@ begin
     Result.Names := SplitTokens(Names);
 end;
 
+{ Nodes that can have no children have an empty list, but always the same one. }
 function ChildNodesOf(Node: TNode): TNodeList;
 begin
   if Node is TContainerNode then
@@ -348,11 +380,13 @@ begin
   end;
 end;
 
+{ Only the elements among the children. }
 function ChildrenOf(Node: TContainerNode): TLiveList;
 begin
   Result := LiveListOf(Node, 'children', iHTMLCollection, IsElement, True);
 end;
 
+{ For list.length and for loops of V8 over the list. }
 function ListLength(Obj: TScriptWrappable): LongWord;
 begin
   Result := TNodeList(Obj).Count;
@@ -360,6 +394,7 @@ end;
 
 procedure GetLength(C: TCall); begin C.ReturnInt(TNodeList(C.This).Count); end;
 
+{ list.item() and list[0] }
 procedure GetListItem(C: TCall);
 begin
   if C.Int(0) >= TNodeList(C.This).Count then
@@ -368,6 +403,7 @@ begin
     C.Return(TNodeList(C.This)[C.Int(0)]);
 end;
 
+{ The names under which a collection has its elements, each once, for Object.keys and the like. }
 function CollectionNames(Obj: TScriptWrappable): TNameArray;
 var
   I: LongInt;
@@ -396,11 +432,13 @@ begin
   end;
 end;
 
+{ collection.namedItem() }
 procedure NamedItem(C: TCall);
 begin
   C.Return(TLiveList(C.This).Named(C.Text(0)));
 end;
 
+{ collection.foo. IsMissing lets V8 look on, at the prototype. }
 procedure NamedGetter(C: TCall);
 var
   E: TElement;
@@ -414,6 +452,7 @@ end;
 
 { --- TDOMTokenList --- }
 
+{ It belongs to one attribute of one element. }
 constructor TDOMTokenList.Create(AElement: TElement; const AAttribute: TQualifiedName);
 begin
   Element := AElement;
@@ -431,6 +470,7 @@ begin
   Result := iDOMTokenList;
 end;
 
+{ Reads the attribute only if its text has changed. }
 function TDOMTokenList.GetTokens: TNameArray;
 var
   Text: TAtomicString;
@@ -445,6 +485,7 @@ begin
   Result := FTokens;
 end;
 
+{ Capitals count, as they do for classes. }
 function TDOMTokenList.Contains(const Token: UnicodeString): Boolean;
 var
   Other: UnicodeString;
@@ -455,7 +496,8 @@ begin
   Result := False;
 end;
 
-{ the update steps of the DOM standard }
+{ The update steps of the DOM standard: writes the attribute anew, with one space between the words. If there is none
+  and it would be empty, it stays away. }
 procedure TDOMTokenList.SetTokens(const Tokens: TNameArray);
 var
   Text, Token: UnicodeString;
@@ -471,6 +513,7 @@ begin
   Element.SetAttribute(Attribute, TAtomicString.Create(Text));
 end;
 
+{ Kept with the element, like the lists above. }
 function TokenListOf(Element: TElement; const Attribute: TQualifiedName): TDOMTokenList;
 var
   Part: UnicodeString;
@@ -484,7 +527,7 @@ begin
   end;
 end;
 
-{ arguments From to To_ are tokens }
+{ Are arguments From to To_ tokens? All are looked at for an empty one first, as this error counts for more. }
 function CheckTokens(C: TCall; From, To_: LongInt): Boolean;
 var
   I, J: LongInt;
@@ -506,6 +549,7 @@ begin
   Result := True;
 end;
 
+{ Adds one that is not there yet. }
 procedure Put(var Tokens: TNameArray; const Token: UnicodeString);
 var
   Other: UnicodeString;
@@ -516,6 +560,7 @@ begin
   Insert(Token, Tokens, Length(Tokens));
 end;
 
+{ Removes one, if it is there. }
 procedure Take(var Tokens: TNameArray; const Token: UnicodeString);
 var
   I: LongInt;
@@ -528,6 +573,8 @@ begin
     end;
 end;
 
+{ classList.add. It changes a copy and writes that, and even if nothing is new the attribute is written, which observers
+  can see. }
 procedure AddTokens(C: TCall);
 var
   T: TNameArray;
@@ -541,6 +588,7 @@ begin
   TDOMTokenList(C.This).SetTokens(T);
 end;
 
+{ classList.remove }
 procedure RemoveTokens(C: TCall);
 var
   T: TNameArray;
@@ -554,6 +602,8 @@ begin
   TDOMTokenList(C.This).SetTokens(T);
 end;
 
+{ classList.toggle. The second argument says what it must be afterwards. It gives back whether the token is there then.
+  }
 procedure ToggleToken(C: TCall);
 var
   List: TDOMTokenList;
@@ -584,6 +634,7 @@ begin
     C.ReturnFlag(False);
 end;
 
+{ classList.replace. The new one takes the place of the first of both that is there, and the other one goes. }
 procedure ReplaceToken(C: TCall);
 var
   List: TDOMTokenList;
@@ -620,6 +671,7 @@ begin
   C.ReturnFlag(True);
 end;
 
+{ Only lists such as link.relList know which words the browser understands. }
 procedure SupportsToken(C: TCall);
 begin
   if not Assigned(TDOMTokenList(C.This).Supported) then
@@ -645,11 +697,13 @@ begin
     C.ReturnText(TDOMTokenList(C.This).Tokens[C.Int(0)]);
 end;
 
+{ list.value and toString: the attribute as it is written. }
 procedure GetTokenText(C: TCall);
 begin
   C.ReturnText(TDOMTokenList(C.This).Element.GetAttribute(TDOMTokenList(C.This).Attribute));
 end;
 
+{ list.value = text }
 procedure SetTokenText(C: TCall);
 begin
   TDOMTokenList(C.This).Element.SetAttribute(TDOMTokenList(C.This).Attribute, TAtomicString.Create(C.Text(0)));
@@ -657,6 +711,7 @@ end;
 
 { --- TNamedNodeMap --- }
 
+{ One for each element, made when a script asks for it. }
 constructor TNamedNodeMap.Create(AElement: TElement);
 begin
   Element := AElement;
@@ -673,6 +728,7 @@ begin
   Result := iNamedNodeMap;
 end;
 
+{ An Attr can belong to one element at a time. }
 procedure PutAttributeNode(C: TCall; Element: TElement; Attr: TAttr);
 begin
   if (Attr.Element <> nil) and (Attr.Element <> Element) then
@@ -689,6 +745,7 @@ end;
 
 procedure GetMapLength(C: TCall); begin C.ReturnInt(MapLength(C.This)); end;
 
+{ An Attr object is made only when somebody asks for one. }
 procedure GetMapItem(C: TCall);
 begin
   if C.Int(0) >= MapLength(C.This) then
@@ -697,6 +754,7 @@ begin
     C.Return(TNamedNodeMap(C.This).Element.AttrNode(TNamedNodeMap(C.This).Element.Attributes[C.Int(0)].Name));
 end;
 
+{ The attribute with the name that is the first argument, or nil. }
 function NamedAttribute(C: TCall): TAttr;
 var
   E: TElement;
@@ -709,6 +767,8 @@ begin
   Result := E.AttrNode(E.Attributes[I].Name);
 end;
 
+{ The names of all attributes, but without those that an element of HTML could not find again: it looks for small
+  letters only. }
 function MapNames(Obj: TScriptWrappable): TNameArray;
 var
   E: TElement;
@@ -728,12 +788,14 @@ end;
 
 procedure GetNamedAttribute(C: TCall); begin C.Return(NamedAttribute(C)); end;
 
+{ attributes.foo }
 procedure NamedAttributeGetter(C: TCall);
 begin
   C.Return(NamedAttribute(C));
   C.IsMissing := NamedAttribute(C) = nil;
 end;
 
+{ From the arguments namespace and local name. }
 function NameNS(C: TCall): TQualifiedName;
 begin
   Result := TQualifiedName.Create(NullAtom, TAtomicString.Create(C.Text(1)), TAtomicString.Create(C.Text(0)));
@@ -749,6 +811,7 @@ begin
   PutAttributeNode(C, TNamedNodeMap(C.This).Element, TAttr(C.Obj(0)));
 end;
 
+{ Takes one away and gives it back. The error names what was asked for, which is the last argument. }
 procedure RemoveNode(C: TCall; Attr: TAttr);
 begin
   if Attr = nil then
@@ -781,7 +844,7 @@ begin
   Result := iDOMStringMap;
 end;
 
-{ data-foo-bar is fooBar }
+{ data-foo-bar is fooBar. False if the attribute is none of these. }
 function NameOfAttribute(const Name: UnicodeString; out Key: UnicodeString): Boolean;
 var
   I: LongInt;
@@ -804,6 +867,7 @@ begin
   Result := True;
 end;
 
+{ And back. False for a name that would not come back as it was: one with a small letter behind a hyphen. }
 function AttributeOfName(const Key: UnicodeString; out Name: UnicodeString): Boolean;
 var
   I: LongInt;
@@ -821,6 +885,7 @@ begin
   Result := True;
 end;
 
+{ All names in dataset, for Object.keys. }
 function DataNames(Obj: TScriptWrappable): TNameArray;
 var
   E: TElement;
@@ -834,6 +899,7 @@ begin
       Insert(Key, Result, Length(Result));
 end;
 
+{ dataset.foo }
 procedure GetData(C: TCall);
 var
   Name: UnicodeString;
@@ -846,7 +912,7 @@ begin
     C.IsMissing := True;
 end;
 
-{ whether it can be the name of an attribute }
+{ Whether it can be the name of an attribute. }
 function IsAttributeName(const Name: UnicodeString): Boolean;
 var
   Ch: WideChar;
@@ -857,6 +923,7 @@ begin
   Result := Name <> '';
 end;
 
+{ dataset.foo = text }
 procedure SetData(C: TCall);
 var
   Name: UnicodeString;
@@ -870,6 +937,7 @@ begin
       TAtomicString.Create(C.Text(1)));
 end;
 
+{ delete dataset.foo is always fine, even if there was none. }
 procedure DeleteData(C: TCall);
 var
   Name: UnicodeString;
@@ -879,6 +947,7 @@ begin
   C.ReturnFlag(True);
 end;
 
+{ What V8 calls for list[0], list.name, setting, deleting and listing names: the special handlers of these interfaces. }
 procedure RegisterNodeLists;
 var
   H: PSpecialHandlers;
