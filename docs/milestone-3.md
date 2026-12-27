@@ -21,11 +21,10 @@ A program of V8, `d8`, with its own checks compiled in prints what it makes of a
 - `tests/d8.pas` runs scripts as V8's d8 does, and has its `print`, `load`, `read`, `quit`, `setTimeout`, `gc` and `performance.now`.
 - `tools/scripts.py` runs the scripts in `tests/js/` in V8's d8 and makes `tests/scripts_data.inc` from what they print. The unit test `tests/scripts_unittest.pas` runs them here, on every system, and wants to see the same.
 
-Of the 11,633 scripts all but 10 give exactly the same. What is left:
+Of the 11,633 scripts all but 9 give exactly the same. What is left:
 
 - four have strings that V8's printing leaves out or cuts;
-- five use a function for tests that only exists in d8 with debug checks;
-- one has an error in a regular expression, which V8 finds while it reads the script. So do we now, but `tools/syntax.py` has not run again since.
+- five use a function for tests that only exists in d8 with debug checks.
 
 The bytecode of all of these scripts is the same as V8's, but for the five that need d8's debug checks. It was also compared for 2,956 scripts of Test262, and for large programs such as TypeScript, Babel and three.js: all the same.
 

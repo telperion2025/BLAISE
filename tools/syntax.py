@@ -18,9 +18,8 @@ import sys
 import v8_shell
 
 FLAGS = ['--jitless', '--no-lazy', '--allow-natives-syntax', '--compile-only', '--print-ast', '--print-scopes']
-# four with strings that V8 does not print whole, those that use a function which only d8 with V8's checks has, and an
-# error in a regular expression, which comes with these
-KNOWN = (r'/(function-tostring|regress-regexp-nocase|regress-crbug-613570|regress-372750822|regexp-buffer-boundaries|'
+# four with strings that V8 does not print whole, and those that use a function which only d8 with V8's checks has
+KNOWN = (r'/(function-tostring|regress-regexp-nocase|regress-crbug-613570|regress-372750822|'
          r'generate-random-module(-no-staging)?|regress-(382816108|369652650|388934347-a))\.m?js$')
 POINTER = re.compile(r'\((0x[0-9a-fA-F]+|nil)\)')
 
@@ -117,6 +116,12 @@ def run_ours(program, name):
 
 
 def same(ours, theirs):
+    # V8 writes only half of a character above U+00FF, and stops altogether if that is 0
+    last = len(theirs) - 1
+    if 0 <= last < len(ours) and ours[last].startswith(theirs[last]):
+        rest = ours[last][len(theirs[last]):]
+        if rest and ord(rest[0]) > 255 and ord(rest[0]) % 256 == 0:
+            ours = ours[:last] + [theirs[last]]
     if ours == theirs:
         return True
     for kind, i, i_end, j, j_end in difflib.SequenceMatcher(None, ours, theirs, False).get_opcodes():

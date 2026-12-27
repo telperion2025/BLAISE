@@ -12,3 +12,5 @@
   [reports/fpc-nested-argument.md](reports/fpc-nested-argument.md).
 - [ ] Report the fourth one, in routines that end with a call of themselves, in the same
   way: [reports/fpc-tail-call.md](reports/fpc-tail-call.md).
+- [ ] Report the fifth one, in tests of a bit on ARM, in the same way:
+  [reports/fpc-arm-flags.md](reports/fpc-arm-flags.md).
