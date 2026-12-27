@@ -20,6 +20,7 @@ uses
     blink.v8_binding;
 
 const
+  { The states, as readyState gives them. }
   kUnsent = 0;
   kOpened = 1;
   kHeadersReceived = 2;
@@ -27,6 +28,7 @@ const
   kDone = 4;
 
 type
+  { One request, which can be used again after it has finished. Each open begins a new round. }
   TXMLHttpRequest = class(TEventTarget)
   private
     procedure Finish;
@@ -43,6 +45,7 @@ type
     ResponseType: UnicodeString;
     Method: RawByteString;
     Url: TGURL;
+    { Asked are the headers that the script has set, and Forced the type of overrideMimeType. }
     Asked: THeaders;
     Forced: RawByteString;
     { goes up with each open and abort }
@@ -60,6 +63,7 @@ type
     procedure Abort;
   end;
 
+  { xhr.upload, which gets the events about what is sent. }
   TUpload = class(TEventTarget)
   public
     Window: TDOMWindow;
@@ -68,6 +72,7 @@ type
     function EventRealm: TRealm; override;
   end;
 
+  { The answer comes in a task, as late as the server would need. Round tells whether anybody still waits for it. }
   TAnswerTask = class(TTask)
   public
     Request: TXMLHttpRequest;
@@ -114,6 +119,7 @@ begin
   Result := Window.Realm;
 end;
 
+{ Nothing is left of the last answer. }
 procedure TXMLHttpRequest.Forget;
 begin
   HasAnswer := False;
@@ -126,12 +132,15 @@ end;
 
 { --- the way it goes --- }
 
+{ Every change of the state can be heard. }
 procedure TXMLHttpRequest.SetState(Value: LongInt);
 begin
   State := Value;
   Fire('readystatechange');
 end;
 
+{ error, timeout or abort: the state is done, there is no answer, and first the upload and then the request itself is
+  told. }
 procedure TXMLHttpRequest.FailWith(const EventType: UnicodeString);
 begin
   Forget;
@@ -147,6 +156,8 @@ begin
   FireProgress(Self, 'loadend', 0, 0, False);
 end;
 
+{ The answer is there. Goes through all states up to done with their events. Any of these can call a script that aborts
+  or opens the request anew; then the round is another one, and nothing more is sent. }
 procedure TXMLHttpRequest.Finish;
 var
   Mine: LongInt;
@@ -154,11 +165,13 @@ var
 begin
   Mine := Round;
   Size := Length(Answer.Body);
+  { A synchronous one goes to the end at once. }
   if IsAsync then
   begin
     SetState(kHeadersReceived);
     if (Mine <> Round) then
       Exit;
+    { Without any bytes it is never loading. }
     if Size > 0 then
     begin
       SetState(kLoading);
@@ -185,6 +198,7 @@ begin
   Visitor.Trace(Request);
 end;
 
+{ The page is stopped. }
 procedure TAnswerTask.Abort;
 begin
   Cancel;
@@ -192,10 +206,12 @@ begin
     Request.Abort;
 end;
 
+{ First the events of the upload, which are over by now, and then those of the answer. }
 procedure TAnswerTask.Run;
 begin
   if (Request.Round <> Round) or Request.Window.Holds(Self) then
     Exit;
+  { The answer would have come after the timeout. }
   if IsLate then
     Request.FailWith('timeout')
   else
@@ -224,6 +240,7 @@ end;
 
 { --- the answer --- }
 
+{ The type that overrideMimeType has set goes before that of the server. Without any it is XML. }
 function TXMLHttpRequest.MimeType: RawByteString;
 begin
   if Forced <> '' then
@@ -234,6 +251,7 @@ begin
     Result := 'text/xml';
 end;
 
+{ The bytes as text. How they are encoded is said by overrideMimeType, the server or, for XML, the text itself. }
 function TXMLHttpRequest.Text: UnicodeString;
 var
   A: TFetched;
@@ -242,6 +260,7 @@ begin
   if not HasAnswer or (State < kLoading) then
     Exit('');
   A := Answer;
+  { As if the server had sent this type. If it has no charset, that of the server stays. }
   if Forced <> '' then
   begin
     A.Headers := Copy(Answer.Headers);
@@ -259,6 +278,7 @@ begin
     Result := A.Text(TResourceContentType.kPlainText);
 end;
 
+{ The parser of XML puts such an element into a document that it could not read to its end. }
 function HasParserError(D: TDocument): Boolean;
 var
   E: TElement;
@@ -273,6 +293,7 @@ begin
   Result := False;
 end;
 
+{ For responseXML. HTML is only read if the script has asked for a document. nil if there is none. }
 function DocumentOf(R: TXMLHttpRequest): TDocument;
 var
   Kind: RawByteString;
@@ -296,11 +317,13 @@ end;
 
 { --- for scripts --- }
 
+{ The request that the script has called. }
 function This(C: TCall): TXMLHttpRequest; inline;
 begin
   Result := TXMLHttpRequest(C.This);
 end;
 
+{ new XMLHttpRequest() }
 procedure NewXHR(C: TCall);
 var
   R: TXMLHttpRequest;
@@ -310,6 +333,7 @@ begin
   C.Return(R);
 end;
 
+{ Always the same object. }
 procedure GetUpload(C: TCall);
 var
   U: TUpload;
@@ -328,6 +352,7 @@ procedure GetTimeout(C: TCall); begin C.ReturnNumber(This(C).Timeout); end;
 procedure GetCredentials(C: TCall); begin C.ReturnFlag(This(C).WithCredentials); end;
 procedure GetResponseType(C: TCall); begin C.ReturnText(This(C).ResponseType); end;
 
+{ Synchronous requests cannot have one. }
 procedure SetTimeout(C: TCall);
 begin
   if not This(C).IsAsync and (This(C).State <> kUnsent) then
@@ -346,6 +371,7 @@ begin
     This(C).WithCredentials := C.Flag(0);
 end;
 
+{ C.Int is less than 0 if the word is none of those that there are; then nothing happens. }
 procedure SetResponseType(C: TCall);
 begin
   if C.Int(0) < 0 then
@@ -360,6 +386,7 @@ begin
     This(C).ResponseType := C.Text(0);
 end;
 
+{ xhr.open(): checks all that it is given, and only then begins a new round. }
 procedure Open(C: TCall);
 var
   R: TXMLHttpRequest;
@@ -384,6 +411,7 @@ begin
     C.Throw(TDOMExceptionCode.kSyntaxError, 'Invalid URL');
     Exit;
   end;
+  { A synchronous request in a page may not have what is new. }
   if C.Has(2) and not C.Flag(2) then
   begin
     if R.ResponseType <> '' then
@@ -398,9 +426,11 @@ begin
       Exit;
     end;
   end;
+  { What is still on its way for the last one is of no interest any more. }
   Inc(R.Round);
   R.IsAsync := not C.Has(2) or C.Flag(2);
   R.Method := Narrowed(C.Text(0));
+  { These are sent in capitals, however the script has written them. Other names stay as they are. }
   for Known in ['DELETE', 'GET', 'HEAD', 'OPTIONS', 'POST', 'PUT'] do
     if SameText(Known, R.Method) then
       R.Method := Known;
@@ -410,12 +440,15 @@ begin
   R.IsSent := False;
   R.IsFailed := False;
   R.Forget;
+  { If it was open before, the state does not change, and so there is no event. }
   WasOpened := R.State = kOpened;
   R.State := kOpened;
   if not WasOpened then
     R.Fire('readystatechange');
 end;
 
+{ xhr.setRequestHeader(). Twice the same name puts the values together, and headers that only the browser may set are
+  passed over. }
 procedure SetHeader(C: TCall);
 var
   R: TXMLHttpRequest;
@@ -451,6 +484,7 @@ begin
   AddHeader(R.Asked, Name, Value);
 end;
 
+{ A document can be sent, too. }
 function SerializedText(D: TDocument): UnicodeString;
 begin
   if D.IsXML then
@@ -459,6 +493,7 @@ begin
     Result := HTMLOf(D, True);
 end;
 
+{ xhr.send(): makes the request with its body, and either waits for the answer or leaves it to a task. }
 procedure Send(C: TCall);
 var
   R: TXMLHttpRequest;
@@ -477,6 +512,7 @@ begin
   Request := TFetchRequest.Get(R.Url);
   Request.Method := R.Method;
   Request.Headers := Copy(R.Asked);
+  { GET and HEAD have no body. }
   if C.Has(0) and not C.IsNull(0) and (R.Method <> 'GET') and (R.Method <> 'HEAD') then
   begin
     Obj := Unwrap(C.Value(0));
@@ -492,9 +528,11 @@ begin
       Exit;
     Request.Body := Data;
     Request.HasBody := True;
+    { Only if the script has not said what it is. }
     if (MimeType <> '') and not FindHeader(Request.Headers, 'Content-Type', Before) then
       AddHeader(Request.Headers, 'Content-Type', MimeType);
   end;
+  { Who asks. Cookies go along to the same origin, or with withCredentials to all. }
   Request.Origin := RawByteString(R.Window.Origin);
   Request.Referrer := PageThatAsks(R.Window);
   Request.ReferrerPolicy := R.Window.ReferrerPolicy;
@@ -504,6 +542,7 @@ begin
     Request.Credentials := TFetchCredentials.kInclude;
   R.IsSent := True;
   R.IsFailed := False;
+  { The events at the start can call scripts, which may have aborted it by now. }
   if R.IsAsync then
   begin
     Mine := R.Round;
@@ -516,6 +555,7 @@ begin
     Task.Request := R;
     Task.Round := R.Round;
     Task.Sent := Length(Request.Body);
+    { It is got at once, and told only after as long as it would have taken. }
     Task.IsThere := Fetch(Request, Task.Answer);
     R.Window.NoteLoad(Task);
     if (R.Timeout > 0) and (Task.Answer.Delay > R.Timeout) then
@@ -527,6 +567,7 @@ begin
       PostTask(Task, Task.Answer.Delay);
     Exit;
   end;
+  { A synchronous one: the answer is there when send returns, or it throws. }
   R.HasAnswer := Fetch(Request, R.Answer);
   if R.HasAnswer then
     R.Finish
@@ -540,6 +581,7 @@ begin
   end;
 end;
 
+{ Events are sent only if something was on its way. }
 procedure TXMLHttpRequest.Abort;
 begin
   Inc(Round);
@@ -556,6 +598,7 @@ begin
   This(C).Abort;
 end;
 
+{ responseURL, without the part behind the #. }
 procedure GetUrl(C: TCall);
 var
   S: UnicodeString;
@@ -571,6 +614,7 @@ end;
 procedure GetStatus(C: TCall); begin C.ReturnInt(This(C).Answer.Status); end;
 procedure GetStatusText(C: TCall); begin C.ReturnText(Widened(This(C).Answer.StatusText)); end;
 
+{ responseText is only for texts. }
 procedure GetText(C: TCall);
 begin
   if (This(C).ResponseType <> '') and (This(C).ResponseType <> 'text') then
@@ -580,6 +624,7 @@ begin
     C.ReturnText(This(C).Text);
 end;
 
+{ The document is read once; asking again gives the same object. }
 procedure GetDocument_(C: TCall);
 var
   D: TDocument;
@@ -597,6 +642,7 @@ begin
   C.ReturnValue(This(C).Given.Value);
 end;
 
+{ responseXML }
 procedure GetXML(C: TCall);
 begin
   if (This(C).ResponseType <> '') and (This(C).ResponseType <> 'document') then
@@ -606,11 +652,13 @@ begin
     GetDocument_(C);
 end;
 
+{ xhr.response: what it is depends on responseType. All but a text is made once and kept. }
 procedure GetResponse(C: TCall);
 var
   R: TXMLHttpRequest;
   V: TTagged;
 
+  { JSON is always in UTF-8. Text that is no JSON is null, and no error. }
   function Parsed: TTagged;
   var
     Text: UnicodeString;
@@ -658,6 +706,7 @@ begin
   C.ReturnValue(R.Given.Value);
 end;
 
+{ Those that the page may see: of another origin only a few, unless the server allows more. }
 function VisibleHeaders(R: TXMLHttpRequest): TFetchHeaders;
 begin
   Result := TFetchHeaders.Create;
@@ -675,6 +724,7 @@ begin
     C.ReturnNull;
 end;
 
+{ A line for each, in the order of the alphabet. }
 procedure GetAllHeaders(C: TCall);
 var
   H: THeader;
@@ -686,6 +736,7 @@ begin
   C.ReturnText(Widened(S));
 end;
 
+{ overrideMimeType. What is no type at all is one of bytes. }
 procedure ForceMimeType(C: TCall);
 begin
   if This(C).State >= kLoading then

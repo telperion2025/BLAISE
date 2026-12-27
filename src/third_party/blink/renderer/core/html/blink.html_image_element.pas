@@ -17,6 +17,8 @@ uses
   blink.v8_binding;
 
 type
+  { An img. It goes through these states: a change of its attributes calls Reconsider, which puts it on a list; a
+    microtask then finds out which address it is; and a task gets the picture and sends the event. }
   THTMLImageElement = class(THTMLFormAssociatedElement)
   private
     { nil if there is none yet, or none at all }
@@ -39,11 +41,17 @@ type
     { of FResource, once somebody has asked, or of what was there before }
     FPixels: ISkImage;
     FPixelsOf: TImageResource;
-    { the address that is to be shown now. False if there is none. IsAsked: then that is an error }
+    { Chooses among src, srcset, sizes and the source elements beside it. IsAsked: there was something to choose from,
+      so that finding no address is an error. }
     function FindUrl(out Address: TGURL; out Density: Single; out IsAsked: Boolean): Boolean;
+    { It is known now whether the picture is there: tells those that wait for decode. }
     procedure Settle(IsThere: Boolean);
+    { Posts the task that gets the picture. }
     procedure PostLoad(const Address: TGURL; Density: Single; IsThere, IsKnown: Boolean);
+    { The part that is done in the microtask. }
     procedure Update;
+    { Is it one that waits until it is nearly seen? Only if scripts may run, by the standard, as a page could find out
+      else how far somebody has scrolled. }
     function IsToBeLazy: Boolean;
     procedure LazyBegins;
   protected
@@ -97,12 +105,14 @@ uses
   blink.script_wrappable, blink.string_functions, blink.style_engine;
 
 type
+  { All images whose attributes have changed since the last microtask. }
   TImages = class(TGarbageCollected)
   public
     Items: array of THTMLImageElement;
     procedure Trace(Visitor: TVisitor); override;
   end;
 
+  { Gets a picture and sends load or error. }
   TLoadTask = class(TTask)
   public
     Image: THTMLImageElement;
@@ -122,6 +132,7 @@ type
 var
   { those that the next microtask looks at }
   Listed: TPersistent<TImages>;
+  { The number of the builtin function that the microtask calls. }
   UpdateId: LongInt;
   { what is shown of those that are not there yet }
   NotYet: TPersistent<TImageResource>;
@@ -142,6 +153,7 @@ begin
   Visitor.Trace(Window);
 end;
 
+{ window.stop() or a new page: the picture is not wanted any more. }
 procedure TLoadTask.Abort;
 begin
   Cancel;
@@ -149,6 +161,8 @@ begin
     Window.RemoveBlocker;
 end;
 
+{ If the image has got another address meanwhile, there is another task for that, and this one only lets the window go
+  on. }
 procedure TLoadTask.Run;
 var
   IsLoaded: Boolean;
@@ -158,6 +172,7 @@ begin
   begin
     if IsThere and not IsKnown then
     begin
+      { ImageAsker says for whom it is, as the element may have attributes about how to ask. }
       Before := SumOfDelays;
       LayoutOfWindow(Window).ImageAsker := Image;
       Image.FResource := LayoutOfWindow(Window).Engine.Images.Load(Address);
@@ -172,6 +187,7 @@ begin
         Exit;
       end;
     end;
+    { Now it is known. The size may be another one, so the page is laid out anew. }
     IsLoaded := IsThere and not Image.FResource.IsBroken;
     Image.Settle(IsLoaded);
     if IsLoaded then
@@ -183,6 +199,7 @@ begin
     Window.RemoveBlocker;
 end;
 
+{ The microtask: goes once through all images on the list. The list is taken first, as Update may put new ones there. }
 function UpdateTask(const Args: TArguments): TTagged;
 var
   List: TImages;
@@ -214,11 +231,13 @@ begin
     Visitor.Trace(FPromises[I]);
 end;
 
+{ Is it the element picture, in which source elements say what is to be shown? }
 function IsPicture(Node: TNode): Boolean;
 begin
   Result := (Node is TElement) and (TElement(Node).HTMLTag = kPictureTag);
 end;
 
+{ Which picture fits depends on the window: how wide it is and which media queries match. }
 function THTMLImageElement.FindUrl(out Address: TGURL; out Density: Single; out IsAsked: Boolean): Boolean;
 var
   Engine: TStyleEngine;
@@ -236,6 +255,8 @@ begin
     Address := CompleteUrl(GetDocument, S);
 end;
 
+{ IsKnown: the picture is there already, and only the event is missing. An image that was lazy does not keep the window
+  from being loaded. }
 procedure THTMLImageElement.PostLoad(const Address: TGURL; Density: Single; IsThere, IsKnown: Boolean);
 var
   Task: TLoadTask;
@@ -255,6 +276,7 @@ begin
   PostTask(Task);
 end;
 
+{ Update the image data, as the standard calls it, up to the point where it waits for a microtask. }
 procedure THTMLImageElement.Reconsider;
 var
   W: TDOMWindow;
@@ -267,6 +289,8 @@ begin
   W := WindowOf(Self);
   if (W = nil) or not W.IsShown then
     Exit;
+  { Any task that is on its way comes too late now. Those that wait for decode are told that this picture will not come.
+    }
   Inc(FRun);
   Inc(DOMVersion);
   FIsLazy := False;
@@ -276,6 +300,7 @@ begin
   if IsThere and not HasAttribute(kSrcsetAttr) and not IsPicture(ParentNode) then
   begin
     { one that was shown before is there at once }
+    { Only the event comes later. }
     Known := LayoutOfWindow(W).Engine.Images.Find(Address);
     if (Known <> nil) and not Known.IsBroken then
     begin
@@ -286,6 +311,7 @@ begin
       Exit;
     end;
   end;
+  { Until the microtask the old picture is still shown, if there will be a new one. }
   FIsPending := IsThere;
   if not IsThere then
     FResource := nil;
@@ -295,6 +321,7 @@ begin
   { the window does not say that it has loaded before }
   W.AddBlocker;
   FListedBy := W;
+  { The first one on the list asks for the microtask, in the page that it belongs to. }
   if Listed.Obj = nil then
   begin
     Listed.Obj := TImages.Create;
@@ -309,6 +336,7 @@ begin
   Listed.Obj.Items[High(Listed.Obj.Items)] := Self;
 end;
 
+{ Looks at the attributes again, as a script may have changed all of them since. }
 procedure THTMLImageElement.Update;
 var
   W: TDOMWindow;
@@ -324,6 +352,7 @@ begin
   if IsThere and not FIsPending then
     { it was there already, and a task will say so }
     Exit;
+  { Only an element in the page can come into sight. }
   if IsThere and IsToBeLazy then
   begin
     FIsLazy := True;
@@ -332,6 +361,7 @@ begin
       WatchLazily(Self, LazyBegins);
     Exit;
   end;
+  { An address, or an error because there is none. }
   if IsThere or IsAsked then
     PostLoad(Address, Density, IsThere, False);
 end;
@@ -341,6 +371,7 @@ begin
   Result := EqualIgnoringAsciiCase(GetAttribute(kLoadingAttr).Text, 'lazy') and WindowOf(Self).MayRunScripts;
 end;
 
+{ It is nearly seen, or the attribute loading has gone. }
 procedure THTMLImageElement.LazyBegins;
 var
   Address: TGURL;
@@ -358,6 +389,7 @@ begin
   PostLoad(Address, Density, IsThere, False);
 end;
 
+{ Also called when it is known that it will not come. }
 procedure THTMLImageElement.Settle(IsThere: Boolean);
 var
   I: LongInt;
@@ -374,6 +406,7 @@ begin
   FPromises := nil;
 end;
 
+{ These are what the choice of the picture depends on. }
 procedure THTMLImageElement.AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean);
 begin
   inherited AttributeChanged(Name, Value, IsNull);
@@ -384,6 +417,7 @@ begin
     LazyBegins;
 end;
 
+{ In a picture other sources count. Elsewhere it makes no difference where it is, unless it waits to be seen. }
 procedure THTMLImageElement.InsertedInto(InsertionPoint: TContainerNode);
 begin
   inherited InsertedInto(InsertionPoint);
@@ -393,6 +427,7 @@ begin
     WatchLazily(Self, LazyBegins);
 end;
 
+{ Out of a picture, only its own attributes count again. }
 procedure THTMLImageElement.RemovedFrom(InsertionPoint: TContainerNode);
 begin
   inherited RemovedFrom(InsertionPoint);
@@ -402,6 +437,7 @@ begin
     Reconsider;
 end;
 
+{ The same address may mean something else there. }
 procedure THTMLImageElement.DidMoveToNewDocument(OldDocument: TDocument);
 begin
   inherited DidMoveToNewDocument(OldDocument);
@@ -409,11 +445,13 @@ begin
     Reconsider;
 end;
 
+{ Also true for one without an address, or with a picture that is broken. }
 function THTMLImageElement.IsComplete: Boolean;
 begin
   Result := not FIsPending;
 end;
 
+{ A canvas with a picture of another origin in it cannot be read by scripts any more, unless crossorigin was set. }
 function THTMLImageElement.IsClean: Boolean;
 var
   W: TDOMWindow;
@@ -423,6 +461,7 @@ begin
     (OriginText(FUrl) = W.Origin) or FUrl.SchemeIs('blob');
 end;
 
+{ A drawing may have no size of its own. Then it is 300 by 150, or what follows from one side and the ratio. }
 procedure THTMLImageElement.GetNaturalSize(out Width, Height: Single);
 var
   Sizing: TNaturalSizing;
@@ -443,6 +482,7 @@ begin
       Height := Width * Sizing.RatioHeight / Sizing.RatioWidth
     else if not Sizing.HasWidth then
       Width := Height * Sizing.RatioWidth / Sizing.RatioHeight;
+  { A picture for screens of twice the density is half as large as it has pixels. }
   if FDensity > 0 then
   begin
     Width := Width / FDensity;
@@ -450,6 +490,7 @@ begin
   end;
 end;
 
+{ Draws the picture into a bitmap of its own size. }
 function PixelsOfResource(Resource: TImageResource; Width, Height: Single): ISkImage;
 var
   Image: IImage;
@@ -465,12 +506,15 @@ begin
   if Image = nil then
     Exit;
   Size := Image.Size;
+  { A drawing without a size is as large as the caller wants it. }
   if not Image.HasIntrinsicSize then
     Size := TSizeF.Create(Width, Height);
+  { Nothing to draw, or more than there is memory for. }
   if (Size.Width < 1) or (Size.Height < 1) or (Size.Width * Size.Height > 1 shl 28) then
     Exit;
   Bitmap.Allocate(Round(Size.Width), Round(Size.Height));
   Canvas := TSkCanvas.Create(Bitmap.Pixmap);
+  { The picture draws itself as it would in a page. }
   Recorder := TPaintRecorder.Create;
   Image.Draw(Recorder, TRectF.Create(0, 0, Bitmap.Pixmap.Width, Bitmap.Pixmap.Height),
     TRectF.Create(0, 0, Size.Width, Size.Height), kSkBlendSrcOver, kFilterNone);
@@ -481,6 +525,7 @@ begin
   Result := SkMakeImage(Bitmap);
 end;
 
+{ Drawn once and kept, as a canvas may ask for them in every frame. }
 function THTMLImageElement.Pixels: ISkImage;
 var
   Width, Height: Single;
@@ -498,6 +543,7 @@ end;
 
 { --- source --- }
 
+{ All images beside it have to choose again. }
 procedure THTMLSourceElement.Tell(Parent: TContainerNode);
 var
   Node: TNode;
@@ -520,6 +566,7 @@ begin
     Tell(ParentNode);
 end;
 
+{ Media elements also have sources, and hear of them by OnSourceMoved. }
 procedure THTMLSourceElement.InsertedInto(InsertionPoint: TContainerNode);
 begin
   inherited InsertedInto(InsertionPoint);
@@ -530,6 +577,7 @@ begin
     OnSourceMoved(TElement(ParentNode), Self, True);
 end;
 
+{ ParentNode is still there if it was taken out together with its parent: then the two stay together. }
 procedure THTMLSourceElement.RemovedFrom(InsertionPoint: TContainerNode);
 begin
   inherited RemovedFrom(InsertionPoint);
@@ -540,7 +588,8 @@ begin
     OnSourceMoved(TElement(InsertionPoint), Self, False);
 end;
 
-{ what a page shows of an image }
+{ What a page shows of an image. One that is not there yet has an empty picture, so that its text is not shown in its
+  place. }
 function ImageForLayout(Element: TElement; out Density: Single): TImageResource;
 var
   Image: THTMLImageElement;
@@ -563,11 +612,13 @@ end;
 
 { --- for scripts --- }
 
+{ The element whose method was called. }
 function Image(C: TCall): THTMLImageElement; inline;
 begin
   Result := THTMLImageElement(C.This);
 end;
 
+{ new Image(width, height) }
 procedure NewImage(C: TCall);
 var
   E: TElement;
@@ -580,7 +631,7 @@ begin
   C.Return(E);
 end;
 
-{ of what is within its borders. False if it is not shown }
+{ Of what is within its borders. False if it is not shown. }
 function ShownSize(E: TElement; out Size: TSizeF): Boolean;
 var
   Page: TPageLayout;
@@ -607,6 +658,7 @@ begin
     Fragment.Padding.Top - Fragment.Padding.Bottom).ToFloat);
 end;
 
+{ width and height: as it is shown, else as the attribute says, else as the picture itself is. }
 function SideOf(I: THTMLImageElement; IsWidth: Boolean): LongInt;
 var
   Size: TSizeF;
@@ -635,6 +687,7 @@ end;
 procedure GetWidth(C: TCall); begin C.ReturnInt(SideOf(Image(C), True)); end;
 procedure GetHeight(C: TCall); begin C.ReturnInt(SideOf(Image(C), False)); end;
 
+{ Writing the property writes the attribute. }
 procedure SetWidth(C: TCall);
 begin
   Image(C).SetAttribute(kWidthAttr, TAtomicString.Create(NumberText(C.Int(0))));
@@ -645,6 +698,7 @@ begin
   Image(C).SetAttribute(kHeightAttr, TAtomicString.Create(NumberText(C.Int(0))));
 end;
 
+{ naturalWidth and naturalHeight, in whole pixels. }
 procedure GetNatural(C: TCall);
 var
   Width, Height: Single;
@@ -657,6 +711,7 @@ end;
 
 procedure GetComplete(C: TCall); begin C.ReturnFlag(Image(C).IsComplete); end;
 
+{ The address that was chosen, also if the picture has not come yet. }
 procedure GetCurrentSrc(C: TCall);
 var
   Address: TGURL;
@@ -671,6 +726,7 @@ begin
     C.ReturnText('');
 end;
 
+{ x and y: where it is in the page. }
 procedure GetPlace(C: TCall);
 var
   Page: TPageLayout;
@@ -697,6 +753,8 @@ begin
   C.ReturnInt(Trunc(Place.X));
 end;
 
+{ image.decode(): a promise that is fulfilled when the picture is ready to be drawn. All are as soon as they are there.
+  }
 procedure DecodeImage(C: TCall);
 var
   I: THTMLImageElement;
@@ -718,6 +776,7 @@ begin
     RejectPromise(P, NewDOMException(TDOMExceptionCode.kEncodingError, 'The source image cannot be decoded.'));
 end;
 
+{ The style engine asks ImageForLayout which picture an element shows. }
 procedure RegisterImageElements;
 begin
   HTMLElementClasses[kImgTag] := THTMLImageElement;

@@ -18,6 +18,8 @@ uses
   blink.dom, blink.local_frame, blink.event_handler;
 
 type
+  { One key going down or up, as the system or a test gives it. Key is what it means and Code is where it is on the
+    keyboard. }
   TKeyInput = record
     { as events have it: a, A, Enter }
     Key: UnicodeString;
@@ -63,6 +65,8 @@ var
   { which button a key holds down }
   PressedCode: UnicodeString;
 
+{ The numbers from the time before event.key, which many pages still ask for. They are those of Windows, whatever the
+  system is. }
 function KeyCodeOf(const Input: TKeyInput): LongInt;
 type
   TNamed = record
@@ -87,6 +91,7 @@ var
 begin
   if Input.KeyCode <> 0 then
     Exit(Input.KeyCode);
+  { The keys of the digits have the number of the digit, also if shift makes another character of them. }
   if (Copy(Input.Code, 1, 5) = 'Digit') and (Length(Input.Code) = 6) then
     Exit(Ord(Input.Code[6]));
   if Length(Input.Key) = 1 then
@@ -94,6 +99,7 @@ begin
       'a'..'z': Exit(Ord(Input.Key[1]) - 32);
       'A'..'Z', '0'..'9': Exit(Ord(Input.Key[1]));
     end;
+  { F1 is 112, and so on. }
   if (Length(Input.Key) in [2, 3]) and (Input.Key[1] = 'F') then
     Exit(111 + StrToIntDef(string(Copy(Input.Key, 2, 2)), 0));
   for I := 0 to High(kNamed) do
@@ -102,6 +108,7 @@ begin
   Result := 0;
 end;
 
+{ Makes an event keydown, keypress or keyup and gives it to Target. False if a script has called preventDefault. }
 function SendKey(const EventType: UnicodeString; Target: TNode; const Input: TKeyInput): Boolean;
 var
   E: TEvent;
@@ -115,12 +122,14 @@ begin
   E.Fields.PutText('code', Input.Code);
   E.Fields.PutNumber('location', Input.Location);
   PutModifiers(E, Input.Modifiers);
+  { A flag that is there even if it is false. }
   P := E.Fields.Place('repeat');
   P.Kind := TIdlKind.kBoolean;
   P.IsThere := True;
   P.Int := Ord(Input.IsRepeat);
   Code := KeyCodeOf(Input);
   CharCode := 0;
+  { There both numbers are that of the character, not of the key. }
   if EventType = 'keypress' then
   begin
     CharCode := 13;
@@ -135,12 +144,14 @@ end;
 
 { --- fields --- }
 
+{ Neither disabled nor read only, and of a kind with letters in it. }
 function IsWritable(Field: TElement): Boolean;
 begin
   Result := (Field is TTextControl) and ((Field.HTMLTag = kTextareaTag) or IsTextField(Field)) and
     not IsActuallyDisabled(Field) and not Field.HasAttribute(TQualifiedName(kReadonlyAttr));
 end;
 
+{ beforeinput or input. Only the first of them can be cancelled. }
 function SendInput(const EventType: UnicodeString; Target: TElement; const InputType, Data: UnicodeString;
   HasData: Boolean): Boolean;
 var
@@ -155,6 +166,8 @@ begin
   Result := Target.DispatchEvent(E);
 end;
 
+{ Writes into a field in place of what is selected there, as somebody does with InputType: insertText,
+  deleteContentBackward and so on. False if a script does not want it. }
 function EditField(Field: TElement; const InputType, Data: UnicodeString): Boolean;
 var
   Control: TTextControl;
@@ -167,31 +180,37 @@ begin
   Control := TTextControl(Field);
   Added := Data;
   IsInsertion := Copy(InputType, 1, 6) = 'insert';
+  { Events for a new line or for deleting have no text with them. }
   HasData := IsInsertion and (InputType <> 'insertLineBreak');
   if not SendInput('beforeinput', Field, InputType, Added, HasData) then
     Exit;
   if HasData then
   begin
+    { An event from before beforeinput that WebKit had, and that Chromium still sends. }
     E := TEvent.CreateOf(iTextEvent, 'textInput', True, True, True);
     E.IsTrusted := True;
     E.Fields.PutText('data', Added);
     if not Field.DispatchEvent(E) then
       Exit;
   end;
+  { A script that heard one of the events may have disabled it. }
   if not IsWritable(Field) then
     Exit;
   Text := Control.Value;
   Start := Control.SelectionStart;
   Stop := Control.SelectionEnd;
+  { Kinds without a selection, such as numbers, are written into at the end. }
   if not Control.HasSelection then
   begin
     Start := Length(Text);
     Stop := Start;
   end;
+  { Nothing is selected: what is deleted is one character to the left or to the right. }
   if (Start = Stop) and not IsInsertion then
     if (InputType = 'deleteContentBackward') and (Start > 0) then
     begin
       Dec(Start);
+      { A character beyond 16 bits is two in the text, and goes as a whole. }
       if (Start > 0) and (Ord(Text[Start + 1]) and $FC00 = $DC00) then
         Dec(Start);
     end
@@ -201,6 +220,7 @@ begin
       Exit(True);
   if IsInsertion then
   begin
+    { maxlength keeps out what is too much. }
     Most := ParseCount(Field.GetAttribute(TQualifiedName(kMaxlengthAttr)).Text, -1);
     if Most >= 0 then
       Added := Copy(Added, 1, Max(0, Most - (Length(Text) - (Stop - Start))));
@@ -210,16 +230,20 @@ begin
   else
     Added := '';
   Text := Copy(Text, 1, Start) + Added + Copy(Text, Stop + 1, MaxInt);
+  { What an input is given in this way is not cleaned up: it may be half a number. }
   if Field is THTMLInputElement then
     THTMLInputElement(Field).SetTyped(Text)
   else
     Control.SetValue(Text);
+  { The cursor goes behind the new text, and the page hears of it. }
   Control.IsTyped := True;
   Control.Select(Start + Length(Added), Start + Length(Added));
   SendInput('input', Field, InputType, Data, HasData);
   Result := True;
 end;
 
+{ The arrows, Home and End. The selection has an end that stays and one that moves; without shift they fall together
+  again. }
 procedure MoveInField(Control: TTextControl; const Key: UnicodeString; Modifiers: TModifiers);
 var
   Start, Stop, Fixed, Moving, Size: LongInt;
@@ -236,6 +260,7 @@ begin
     Fixed := Stop;
     Moving := Start;
   end;
+  { An arrow without shift first goes to the end of what is selected on that side. }
   if (Start <> Stop) and not (TModifier.kShift in Modifiers) and ((Key = 'ArrowLeft') or (Key = 'ArrowRight')) then
   begin
     if Key = 'ArrowLeft' then
@@ -246,6 +271,7 @@ begin
   else if Key = 'ArrowLeft' then
   begin
     Dec(Moving);
+    { With control by words: over the spaces, then over the word. }
     if TModifier.kControl in Modifiers then
     begin
       while (Moving > 0) and (Text[Moving + 1] <= ' ') do
@@ -254,6 +280,7 @@ begin
         Dec(Moving);
     end;
   end
+  { The same to the right. }
   else if Key = 'ArrowRight' then
   begin
     Inc(Moving);
@@ -265,6 +292,8 @@ begin
         Inc(Moving);
     end;
   end
+  { To the start of the line, or of the whole text. The arrow up goes to the end of the line above, as nothing is known
+    here of where the letters are. }
   else if (Key = 'Home') or (Key = 'ArrowUp') then
   begin
     if (Control.HTMLTag <> kTextareaTag) or (TModifier.kControl in Modifiers) then
@@ -286,6 +315,7 @@ begin
     if (Key = 'ArrowDown') and (Moving < Size) then
       Inc(Moving);
   end;
+  { All of the ways above may have gone one too far. }
   Moving := EnsureRange(Moving, 0, Size);
   if not (TModifier.kShift in Modifiers) then
     Control.Select(Moving, Moving)
@@ -295,13 +325,15 @@ begin
     Control.Select(Fixed, Moving, kForwardDirection);
 end;
 
-{ Enter in a field sends the form that it is in, if that is clear }
+{ Enter in a field sends the form that it is in, if that is clear: by its first button, or, if there is none, if it has
+  only one field. }
 procedure SubmitImplicitly(Field: TElement);
 var
   Form, First: TElement;
   Node: TNode;
   Fields: LongInt;
 begin
+  { The event change comes when a field is done with, and so before this. }
   if (Field is TTextControl) and TTextControl(Field).IsTyped and
     (TTextControl(Field).ValueBefore <> TTextControl(Field).Value) then
   begin
@@ -313,6 +345,7 @@ begin
     Exit;
   First := nil;
   Fields := 0;
+  { Looks for the first button and counts the fields. }
   for Node in ControlsOf(Form) do
   begin
     if (First = nil) and IsSubmitButton(TElement(Node)) then
@@ -322,6 +355,7 @@ begin
   end;
   if First <> nil then
   begin
+    { A disabled button keeps the form from being sent at all. }
     if not IsActuallyDisabled(First) then
       Click(First, True);
   end
@@ -329,7 +363,7 @@ begin
     Submit(Form, nil, True);
 end;
 
-{ a slider or a number goes up or down }
+{ A slider or a number goes up or down by one step, but not beyond its ends. }
 procedure Step(Input: THTMLInputElement; Direction: Double);
 var
   Range: TStepRange;
@@ -354,6 +388,7 @@ begin
   FireInputAndChange(Input);
 end;
 
+{ The arrows go to the next radio button of the group, focus it and check it. Behind the last one comes the first. }
 procedure MoveInRadioGroup(Input: THTMLInputElement; IsForward: Boolean);
 var
   List: array of TElement;
@@ -366,6 +401,7 @@ begin
     Exit;
   List := nil;
   Own := 0;
+  { All of the group that can have the focus, in the order of the tree. }
   E := NextElement(Input.TreeRoot, Input.TreeRoot);
   while E <> nil do
   begin
@@ -379,6 +415,7 @@ begin
     end;
     E := NextElement(E, Input.TreeRoot);
   end;
+  { One on or one back, and around the ends. }
   I := Own + 2 * Ord(IsForward) - 1;
   if I < 0 then
     I := High(List);
@@ -393,6 +430,7 @@ begin
   Click(List[I], True);
 end;
 
+{ The arrows choose the next or the last option that is not disabled, without opening the list. }
 procedure MoveInSelect(Select: THTMLSelectElement; IsForward: Boolean);
 var
   Option, Before, Found: TElement;
@@ -415,6 +453,7 @@ begin
     end
     else if IsEnabled(Option) then
     begin
+      { Forward: the first one behind the old one. }
       if IsForward and ((Old = nil) or (Before = Old)) then
       begin
         Found := Option;
@@ -434,6 +473,7 @@ end;
 
 { --- the tabulator --- }
 
+{ The page that the element Owner shows, or nil. }
 function FrameIn(Outer: TFrame; Owner: TElement): TFrame;
 var
   I: LongInt;
@@ -445,6 +485,8 @@ begin
   Result := nil;
 end;
 
+{ To the next element that the tabulator stops at, also in other frames. Goes into frames that it meets, and out of them
+  at their ends. }
 procedure AdvanceFocus(Page: TFrame; IsForward: Boolean);
 var
   Window: TDOMWindow;
@@ -459,11 +501,14 @@ begin
   Window := FocusedWindow;
   if (Window = nil) or (Window.Frame = nil) or (Window.Frame.Top <> Page) then
     Window := Page.Window;
+  { From the element with the focus, or from where somebody has clicked. }
   Start := Window.Document.FocusedElement;
   if Start = nil then
     Start := StartOfTab(Window.Document);
   repeat
     E := NextByTab(Window.Document, Start, IsForward);
+    { At the end of this page: on in the one around it, from the element of this frame. At the end of all of them nobody
+      has the focus, so that the next one begins from the start. }
     if E = nil then
     begin
       if Window.Frame.Owner = nil then
@@ -480,6 +525,7 @@ begin
       Window := Window.Frame.Parent.Window;
       Continue;
     end;
+    { An element without a page in it simply gets the focus. }
     Inner := FrameIn(Window.Frame, E);
     if (Inner = nil) or (Inner.Window.Document = nil) then
     begin
@@ -493,6 +539,7 @@ begin
       SetFocusedWindow(Inner.Window);
       Exit;
     end;
+    { Into the frame, from its beginning or its end. }
     Window := Inner.Window;
     Start := nil;
   until False;
@@ -500,6 +547,7 @@ end;
 
 { --- the keys --- }
 
+{ Who gets the events: the element with the focus, else the body, else what there is. }
 function TargetOfKeys(Page: TFrame): TNode;
 var
   Window: TDOMWindow;
@@ -519,18 +567,20 @@ begin
     Result := Window.Document;
 end;
 
-{ one that Enter and space press }
+{ One that Enter and space press. }
 function IsPressedByKeys(E: TElement): Boolean;
 begin
   Result := (E.HTMLTag = kButtonTag) or (E.HTMLTag = kSummaryTag) and E.HasActivationBehavior or
     (E.HTMLTag = kInputTag) and (GetInputType(E) in [kSubmit, kImage, kReset, kButton, kColor, kFile]);
 end;
 
+{ One that only space presses. }
 function IsToggle(E: TElement): Boolean;
 begin
   Result := (E.HTMLTag = kInputTag) and (GetInputType(E) in [kCheckbox, kRadio]);
 end;
 
+{ Holds an element down for :active, or lets it go. }
 procedure SetPressed(E: TElement);
 var
   Document: TDocument;
@@ -543,7 +593,7 @@ begin
   Inc(DOMVersion);
 end;
 
-{ True if it did something }
+{ Those keys that a field uses itself, but that write nothing. True if it did something. }
 function KeyInField(Control: TTextControl; const Input: TKeyInput): Boolean;
 begin
   Result := True;
@@ -561,7 +611,7 @@ begin
     Result := False;
 end;
 
-{ of keydown }
+{ What a key does if no script has cancelled keydown. The first that can do something with it does it. }
 procedure DoDefault(Page: TFrame; Target: TNode; const Input: TKeyInput);
 var
   E: TElement;
@@ -573,12 +623,14 @@ begin
   if Target is TElement then
     E := TElement(Target);
   HasCommand := [TModifier.kControl, TModifier.kMeta, TModifier.kAlt] * Input.Modifiers <> [];
+  { Moves the focus, back with shift. }
   if Input.Key = 'Tab' then
   begin
     if not HasCommand then
       AdvanceFocus(Page, not (TModifier.kShift in Input.Modifiers));
     Exit;
   end;
+  { Closes the uppermost dialog or popover. }
   if Input.Key = 'Escape' then
   begin
     CloseTopmost(WindowOf(Target));
@@ -588,19 +640,23 @@ begin
   IsDown := (Input.Key = 'ArrowDown') or (Input.Key = 'ArrowRight');
   if E <> nil then
   begin
+    { First comes the element with the focus. }
     if (E is TTextControl) and IsWritable(E) and KeyInField(TTextControl(E), Input) then
       Exit;
+    { Links are followed by Enter only. }
     if (Input.Key = 'Enter') and (E.HTMLTag in [kATag, kAreaTag]) and E.HasAttribute(TQualifiedName(kHrefAttr)) then
     begin
       Click(E, True);
       Exit;
     end;
+    { Space holds a button down; the click comes when it goes up. }
     if (Input.Key = ' ') and (IsPressedByKeys(E) or IsToggle(E)) and not IsActuallyDisabled(E) then
     begin
       PressedCode := Input.Code;
       SetPressed(E);
       Exit;
     end;
+    { The arrows change selects, radio buttons, sliders and numbers. }
     if (IsUp or IsDown) and not HasCommand then
     begin
       if E is THTMLSelectElement then
@@ -630,9 +686,11 @@ begin
             end;
         end;
     end;
+    { A part of the page that somebody may write in. }
     if (Input.Key = 'Backspace') and Assigned(EditsPage) and EditsPage(E, 'deleteContentBackward', '') or
       (Input.Key = 'Delete') and Assigned(EditsPage) and EditsPage(E, 'deleteContentForward', '') then
       Exit;
+    { Whatever else is typed into a field does not scroll the page. }
     if (E is TTextControl) and IsWritable(E) then
       Exit;
   end;
@@ -644,6 +702,7 @@ begin
   { nobody else wants it, so the page moves }
   Window := WindowOf(Target);
   Size := SizeOfWindow(Window).Height * 0.875;
+  { A step by the arrows, nearly a whole window by the page keys, and all the way by Home and End. }
   if Input.Key = 'ArrowUp' then
     ScrollFrom(Target, 0, -kScrollStep)
   else if Input.Key = 'ArrowDown' then
@@ -662,7 +721,7 @@ begin
     ScrollFrom(Target, 0, 1E6);
 end;
 
-{ of keypress }
+{ What a key that writes something does if no script has cancelled keypress. }
 procedure DoPress(Target: TNode; const Input: TKeyInput);
 var
   E: TElement;
@@ -673,10 +732,12 @@ begin
     E := TElement(Target);
   if E <> nil then
   begin
+    { A new line, a click, or the form is sent: it depends on where one is. }
     if Input.Key = 'Enter' then
     begin
       if E.HTMLTag = kTextareaTag then
       begin
+        { All other characters are written. }
         if IsWritable(E) then
           EditField(E, 'insertLineBreak', #10);
       end
@@ -702,6 +763,7 @@ begin
     if Assigned(EditsPage) and EditsPage(E, 'insertText', Input.Key) then
       Exit;
   end;
+  { Nobody wants the letter. Space alone scrolls the page, back with shift. }
   if Input.Key <> ' ' then
     Exit;
   if (E <> nil) and (E.HTMLTag in [kInputTag, kButtonTag, kSelectTag, kSummaryTag, kTextareaTag]) then
@@ -712,7 +774,7 @@ begin
   ScrollFrom(Target, 0, Size);
 end;
 
-{ does it write something? }
+{ Does it write something? One character, also if that is two in UTF-16, and no letter with control or alt. }
 function HasText(const Input: TKeyInput): Boolean;
 begin
   if Input.Key = 'Enter' then
@@ -722,13 +784,16 @@ begin
     ([TModifier.kControl, TModifier.kMeta, TModifier.kAlt] * Input.Modifiers = []);
 end;
 
+{ The events of a key in their order, each followed by what it does. }
 procedure KeyGoesDown(Page: TFrame; const Input: TKeyInput);
 var
   Target: TNode;
 begin
+  { While somebody drags something, this key only ends that. }
   if (Input.Key = 'Escape') and CancelDrag(Page) then
     Exit;
   Target := TargetOfKeys(Page);
+  { Pages may open windows and the like only if somebody has done something. This key does not count. }
   if Input.Key <> 'Escape' then
     NoteUserAction(WindowOf(Target));
   if not SendKey('keydown', Target, Input) then
@@ -741,10 +806,12 @@ begin
   if not HasText(Input) then
     Exit;
   Target := TargetOfKeys(Page);
+  { Only for keys that write. }
   if SendKey('keypress', Target, Input) and (WindowOf(Target) <> nil) then
     DoPress(Target, Input);
 end;
 
+{ A button that space has held down is clicked now, if the focus is still on it and no script minds. }
 procedure KeyGoesUp(Page: TFrame; const Input: TKeyInput);
 var
   Target: TNode;

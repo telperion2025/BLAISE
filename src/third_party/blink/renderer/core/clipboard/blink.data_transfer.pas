@@ -55,12 +55,14 @@ type
 
   TDataTransfer = class(TScriptWrappable)
   private
+    { What the page under the mouse wants to do with it, and what the page that it comes from lets others do. }
     FDropEffect, FEffectAllowed: UnicodeString;
     FIsDragged: Boolean;
     { made when somebody asks for them }
     FItems: TScriptWrappable;
     FFiles: TFileList;
     FTypes: TTagged;
+    { What Data.Changes was when the list of types and that of the files were made. }
     FTypesOf, FFilesOf: LongInt;
   public
     Data: TDataObject;
@@ -105,6 +107,7 @@ uses
   base.strings.string_view, v8.js_objects, v8.roots;
 
 type
+  { dataTransfer.items }
   TItemList = class(TScriptWrappable)
   public
     Owner: TDataTransfer;
@@ -112,6 +115,7 @@ type
     function IdlInterface: LongInt; override;
   end;
 
+  { One of these items, as a script sees it. }
   TTransferItem = class(TScriptWrappable)
   public
     Owner: TDataTransfer;
@@ -133,6 +137,7 @@ type
 
 { --- the data --- }
 
+{ A text of this type. }
 constructor TDataItem.Create(const AType, AText: UnicodeString);
 begin
   inherited Create;
@@ -140,6 +145,7 @@ begin
   Text := AText;
 end;
 
+{ A file, whose type is that of the file. }
 constructor TDataItem.CreateFile(F: TFile);
 begin
   inherited Create;
@@ -162,6 +168,7 @@ begin
     Visitor.Trace(Item);
 end;
 
+{ Each change is counted. }
 procedure TDataObject.Add(Item: TDataItem);
 begin
   SetLength(Items, Length(Items) + 1);
@@ -175,6 +182,7 @@ begin
   Inc(Changes);
 end;
 
+{ There is at most one text of each type. }
 function TDataObject.Find(const AType: UnicodeString): LongInt;
 var
   I: LongInt;
@@ -185,6 +193,7 @@ begin
   Result := -1;
 end;
 
+{ A text of the same type is replaced, but the new one comes at the end. }
 procedure TDataObject.SetData(const AType, Text: UnicodeString);
 begin
   if Find(AType) >= 0 then
@@ -194,7 +203,7 @@ end;
 
 { --- what is to happen with them --- }
 
-{ False if there is no such word }
+{ From a word of effectAllowed or dropEffect. False if there is no such word. }
 function OperationsOf(const Effect: UnicodeString; out Operations: TDragOperations): Boolean;
 begin
   Result := True;
@@ -217,6 +226,7 @@ begin
     Result := Effect = 'none';
 end;
 
+{ And back to the word. }
 function NameOf(Operations: TDragOperations): UnicodeString;
 begin
   if Operations = kEveryOperation then
@@ -237,6 +247,8 @@ begin
     Result := 'none';
 end;
 
+{ Policy says what a script may do with it in this event: only at the start of dragging may it write, and only at the
+  end read. IsDragged is false for what a script has made, or for copy and paste. }
 constructor TDataTransfer.Create(AData: TDataObject; APolicy: TDataPolicy; IsDragged: Boolean);
 begin
   inherited Create;
@@ -262,16 +274,19 @@ begin
   Result := iDataTransfer;
 end;
 
+{ While something is dragged over a page, that may only know of what types it is. }
 function TDataTransfer.CanReadTypes: Boolean;
 begin
   Result := Policy <> TDataPolicy.kNumb;
 end;
 
+{ Not before it is dropped. }
 function TDataTransfer.CanReadData: Boolean;
 begin
   Result := Policy in [TDataPolicy.kReadable, TDataPolicy.kWritable];
 end;
 
+{ Only the page that it comes from. }
 function TDataTransfer.CanWriteData: Boolean;
 begin
   Result := Policy = TDataPolicy.kWritable;
@@ -282,12 +297,14 @@ begin
   Result := FDropEffect <> '';
 end;
 
+{ Other words are passed over, as is all of this if nothing is dragged. }
 procedure TDataTransfer.SetDropEffect(const Effect: UnicodeString);
 begin
   if FIsDragged and ((Effect = 'none') or (Effect = 'copy') or (Effect = 'link') or (Effect = 'move')) then
     FDropEffect := Effect;
 end;
 
+{ Kept with the data, too, as the page that it is dropped on has another TDataTransfer. }
 procedure TDataTransfer.SetEffectAllowed(const Effect: UnicodeString);
 var
   Operations: TDragOperations;
@@ -298,6 +315,7 @@ begin
   Data.EffectAllowed := Effect;
 end;
 
+{ What happens if no script says anything: move if that may be, but copy if all may be. }
 procedure TDataTransfer.SetUsualDropEffect;
 var
   Operations: TDragOperations;
@@ -320,6 +338,7 @@ begin
   FDropEffect := '';
 end;
 
+{ The word as a set. [] if it is none. }
 function TDataTransfer.DropOperation: TDragOperations;
 begin
   OperationsOf(FDropEffect, Result);
@@ -330,6 +349,7 @@ begin
   OperationsOf(FEffectAllowed, Result);
 end;
 
+{ Of the page that it comes from, seen by another. }
 procedure TDataTransfer.SetAllowed(Operations: TDragOperations);
 begin
   if Data.EffectAllowed <> '' then
@@ -377,6 +397,7 @@ begin
   Visitor.TraceValue(Function_);
 end;
 
+{ The page may have gone meanwhile. }
 procedure TTextTask.Run;
 begin
   if (WindowOfRealm(Realm) <> nil) and WindowOfRealm(Realm).MayRunScripts then
@@ -385,11 +406,14 @@ end;
 
 { --- for scripts --- }
 
+{ The object that the script has called. }
 function Transfer(C: TCall): TDataTransfer; inline;
 begin
   Result := TDataTransfer(C.This);
 end;
 
+{ Text and url are short names of old for two of the types. IsUrl: the script wants the first address and not the list.
+  }
 function UsualType(const Text: UnicodeString; out IsUrl: Boolean): UnicodeString;
 begin
   Result := ToAsciiLowerString(UnicodeString(Trim(Text)));
@@ -400,7 +424,7 @@ begin
     Result := kPlainText;
 end;
 
-{ the first one of a list that has a line for each }
+{ The first one of a list that has a line for each. Lines with a # at their start are comments. }
 function FirstUrl(const List: UnicodeString): UnicodeString;
 var
   Line: UnicodeString;
@@ -424,6 +448,7 @@ begin
   Result := '';
 end;
 
+{ new DataTransfer(), which a script can fill for events that it makes itself. }
 procedure NewTransfer(C: TCall);
 var
   T: TDataTransfer;
@@ -434,6 +459,7 @@ begin
   C.Return(T);
 end;
 
+{ dropEffect or effectAllowed }
 procedure GetEffect(C: TCall);
 begin
   if C.Member.Code = DataTransfer_effectAllowed then
@@ -444,6 +470,7 @@ begin
     C.ReturnText('none');
 end;
 
+{ The same two for writing. }
 procedure SetEffect(C: TCall);
 begin
   if C.Member.Code = DataTransfer_effectAllowed then
@@ -452,6 +479,7 @@ begin
     Transfer(C).SetDropEffect(C.Text(0));
 end;
 
+{ Always the same object. }
 procedure GetItems(C: TCall);
 begin
   if Transfer(C).FItems = nil then
@@ -462,6 +490,7 @@ begin
   C.Return(Transfer(C).FItems);
 end;
 
+{ All types, with the word Files if there are any. The array is made anew only if something has changed. }
 procedure GetTypes(C: TCall);
 var
   T: TDataTransfer;
@@ -493,6 +522,7 @@ begin
   C.ReturnValue(T.FTypes);
 end;
 
+{ The list stays the same object, but what is in it depends on whether the script may see it now. }
 procedure GetFiles(C: TCall);
 var
   T: TDataTransfer;
@@ -514,6 +544,7 @@ begin
   C.Return(T.FFiles);
 end;
 
+{ Of one type, or of all texts. Files stay. }
 procedure ClearData(C: TCall);
 var
   T: TDataTransfer;
@@ -535,6 +566,7 @@ begin
         T.Data.Remove(I);
 end;
 
+{ '' if there is none, or if the script may not see it. }
 procedure GetData(C: TCall);
 var
   T: TDataTransfer;
@@ -555,6 +587,7 @@ begin
   C.ReturnText(Text);
 end;
 
+{ Does nothing if it may not write. }
 procedure SetData(C: TCall);
 var
   IsUrl: Boolean;
@@ -563,16 +596,18 @@ begin
     Transfer(C).Data.SetData(UsualType(C.Text(0), IsUrl), C.Text(1));
 end;
 
-{ it is not painted }
+{ There is no picture of what is dragged, so the script may say what it likes. }
 procedure SetDragImage(C: TCall);
 begin
 end;
 
+{ What the list belongs to. }
 function ListOwner(C: TCall): TDataTransfer; inline;
 begin
   Result := TItemList(C.This).Owner;
 end;
 
+{ A script that may not know the types sees an empty list. }
 function LengthOfList(Obj: TScriptWrappable): LongWord;
 begin
   if TItemList(Obj).Owner.CanReadTypes then
@@ -583,6 +618,7 @@ end;
 
 procedure GetLength(C: TCall); begin C.ReturnInt(LengthOfList(C.This)); end;
 
+{ items[0] }
 procedure GetItem(C: TCall);
 begin
   if C.Int(0) < LengthOfList(C.This) then
@@ -591,6 +627,7 @@ begin
     C.ReturnNull;
 end;
 
+{ items.add(): a file, or a text with its type, but only one of each type. }
 procedure AddItem(C: TCall);
 var
   T: TDataTransfer;
@@ -618,6 +655,7 @@ begin
   C.Return(TTransferItem.Create(T, Item));
 end;
 
+{ items.remove() }
 procedure RemoveItem(C: TCall);
 begin
   if not ListOwner(C).CanWriteData then
@@ -626,6 +664,7 @@ begin
     ListOwner(C).Data.Remove(C.Int(0));
 end;
 
+{ items.clear(): the files, too. }
 procedure ClearItems(C: TCall);
 begin
   if ListOwner(C).CanWriteData and (ListOwner(C).Data.Items <> nil) then
@@ -635,6 +674,7 @@ begin
   end;
 end;
 
+{ item.kind and item.type }
 procedure GetKind(C: TCall);
 var
   T: TTransferItem;
@@ -650,6 +690,7 @@ begin
     C.ReturnText('string');
 end;
 
+{ item.getAsFile() }
 procedure GetAsFile(C: TCall);
 var
   T: TTransferItem;
@@ -661,6 +702,7 @@ begin
     C.ReturnNull;
 end;
 
+{ item.getAsString(): calls the function in a task, never at once. }
 procedure GetAsString(C: TCall);
 var
   T: TTransferItem;

@@ -14,6 +14,7 @@ uses
   v8.objects, gfx.geometry, blink.heap, blink.script_wrappable, blink.v8_binding, blink.dom;
 
 type
+  { How much larger the area is made in which an element counts as seen, on one side. }
   TObserverMargin = record
     Value: Double;
     IsPercent: Boolean;
@@ -21,6 +22,7 @@ type
   { top, right, bottom, left }
   TObserverMargins = array[0..3] of TObserverMargin;
 
+  { What a script gets for one element that has crossed a threshold. }
   TIntersectionObserverEntry = class(TScriptWrappable)
   public
     Time: Double;
@@ -43,10 +45,13 @@ type
   TIntersectionObserver = class(TScriptWrappable)
   private
     FRealm: TRealm;
+    { The function of the script. }
     FCallback: TTagged;
+    { Sorted. Which share of an element has to be seen for the script to be told. }
     FThresholds: array of Double;
     { of a script }
     FThresholdArray: TTagged;
+    { All elements that are observed, and the entries that have not been told yet. }
     FTargets: array of TObservedTarget;
     FRecords: array of TIntersectionObserverEntry;
     FIsPosted: Boolean;
@@ -77,6 +82,7 @@ uses
   blink.css_value_keywords, blink.css_tokenizer, blink.css_unit_type;
 
 type
+  { An element that waits until it is nearly seen, and what is called then. }
   TWatched = record
     Element: TElement;
     Method: TNearProcedure;
@@ -105,6 +111,7 @@ begin
     Visitor.Trace(Watched[I].Element);
 end;
 
+{ Kept with the window under the name intersections. }
 function ObserversOf(Window: TDOMWindow): TObservers;
 begin
   Result := TObservers(Window.Parts['intersections']);
@@ -158,7 +165,8 @@ end;
 
 { --- geometry --- }
 
-{ False if they do not even touch }
+{ Cuts Rect down to what is also in Clip. False if they do not even touch. Edges that touch count, even if nothing of
+  the area is left. }
 function ClipTo(var Rect: TRectF; const Clip: TRectF): Boolean;
 var
   Left, Top, Right, Bottom: Double;
@@ -174,6 +182,7 @@ begin
     Rect := TRectF.Create(0, 0, 0, 0);
 end;
 
+{ Moves the sides outwards by the margins. Percentages are of the rectangle itself. }
 function Widened(const R: TRectF; const Margins: TObserverMargins): TRectF;
 var
   Sides: array[0..3] of Double;
@@ -192,7 +201,7 @@ begin
     Max(R.Height + Sides[0] + Sides[2], 0));
 end;
 
-{ of a box, without its borders }
+{ Of a box, without its borders: what can be seen of its content. }
 function InnerRect(Page: TPageLayout; Box: TLayoutObject; WithoutPadding: Boolean = False): TRectF;
 var
   Fragment: TPhysicalBoxFragment;
@@ -215,6 +224,7 @@ begin
 end;
 
 type
+  { The answer of LookAt. }
   TSight = record
     { of the target, in its own window }
     Target, Intersection: TRectF;
@@ -225,7 +235,8 @@ type
     IsSameOrigin: Boolean;
   end;
 
-{ what can be seen of Element }
+{ What can be seen of Element. Starts with the box of the element, and goes outwards from box to box and from frame to
+  frame until it is at the root, cutting off at each one what that hides. }
 function LookAt(Element: TElement; Root: TNode; const RootMargins, ScrollMargins: TObserverMargins): TSight;
 var
   Page: TPageLayout;
@@ -237,6 +248,7 @@ var
   X, Y: Double;
   IsSeen, IsRootFound: Boolean;
 
+  { The whole of the window that Window is at the moment. }
   function RootRect: TRectF;
   begin
     Result := TRectF.Create(0, 0, SizeOfWindow(Window).Width, SizeOfWindow(Window).Height);
@@ -245,6 +257,7 @@ var
 begin
   Result := Default(TSight);
   Result.IsSameOrigin := True;
+  { First the area of the root. Of an element that scrolls it is what is within its borders, else the whole of it. }
   if (Root <> nil) and (Root is TElement) then
   begin
     Page := LaidOut(Root);
@@ -260,14 +273,18 @@ begin
     Result.Root := Widened(Result.Root, RootMargins);
   end;
   Page := nil;
+  { What is in no page cannot be seen. }
   if Element.IsConnected then
     Page := LaidOut(Element);
   if Page = nil then
     Exit;
   Window := WindowOf(Element);
+  { The root is a document. }
   if (Root <> nil) and not (Root is TElement) then
     Result.Root := Widened(TRectF.Create(0, 0, SizeOfWindow(WindowOf(Root)).Width, SizeOfWindow(WindowOf(Root)).Height),
       RootMargins);
+  { Without a root, it is the window of the outermost page. Margins count only if that is of the same origin, so that a
+    page cannot find out more about the one around it. }
   if (Root = nil) and (Window.Frame <> nil) then
   begin
     { the outermost }
@@ -282,6 +299,7 @@ begin
     Window := WindowOf(Element);
     Page := LaidOut(Element);
   end;
+  { An element without a box is not there. }
   Box := LayoutObjectOf(Element);
   if Box = nil then
     Exit;
@@ -293,15 +311,18 @@ begin
   IsRootFound := False;
   while IsSeen and not IsRootFound do
   begin
+    { Outwards through the boxes of one page. }
     Box := Box.Container;
     while IsSeen and (Box <> nil) and not (Box is TLayoutView) do
     begin
+      { Here is the root. }
       if (Root <> nil) and (Box.Node = Root) and not Box.IsPseudoElement then
       begin
         IsRootFound := True;
         IsSeen := ClipTo(Rect, Result.Root);
         Break;
       end;
+      { A box that hides what is beyond it. What scrolls may have a margin of its own. }
       if (Box is TLayoutBox) and Box.HasNonVisibleOverflow then
       begin
         Inner := InnerRect(Page, Box);
@@ -313,6 +334,7 @@ begin
     end;
     if not IsSeen or IsRootFound then
       Break;
+    { At the edge of the page: this is the root, if none was given or it is this document. }
     if (Root = Window.Document) or (Root = nil) and ((Window.Frame = nil) or (Window.Frame.Parent = nil)) then
     begin
       IsRootFound := True;
@@ -322,6 +344,8 @@ begin
     { out of the frame }
     if (Window.Frame = nil) or (Window.Frame.Parent = nil) then
       Break;
+    { On in the page around it: Rect is now counted from the corner of that one, and X and Y remember by how much it has
+      moved. }
     IsSeen := ClipTo(Rect, Widened(RootRect, ScrollMargins));
     Owner := Window.Frame.Owner;
     Window := Window.Frame.Parent.Window;
@@ -339,6 +363,7 @@ begin
     X := X + Inner.X;
     Y := Y + Inner.Y;
   end;
+  { If the root was never met, the element is not in it. }
   Result.IsTouching := IsSeen and IsRootFound;
   if Result.IsTouching then
     Result.Intersection := TRectF.Create(Rect.X - X, Rect.Y - Y, Rect.Width, Rect.Height);
@@ -346,6 +371,8 @@ end;
 
 { --- in every frame --- }
 
+{ Looks at all its elements after a frame. An entry is made only if another number of thresholds is reached than the
+  last time. The first time this is always so, as -1 is no such number. }
 procedure TIntersectionObserver.Step;
 var
   I, Reached: LongInt;
@@ -361,6 +388,7 @@ begin
     if Sight.IsTouching then
     begin
       Ratio := 1;
+      { How much of the area is seen. An element without any area is seen as a whole or not at all. }
       if (Sight.Target.Width > 0) and (Sight.Target.Height > 0) then
         Ratio := Min(Sight.Intersection.Width * Sight.Intersection.Height / Sight.Target.Width / Sight.Target.Height,
           1);
@@ -370,6 +398,7 @@ begin
     if Reached = FTargets[I].Reached then
       Continue;
     FTargets[I].Reached := Reached;
+    { Something has changed: the script will be told in a task. }
     E := TIntersectionObserverEntry.Create;
     E.Target := FTargets[I].Element;
     E.Time := WindowOfRealm(FRealm).Now;
@@ -380,6 +409,7 @@ begin
     else
       Sight.Intersection := TRectF.Create(0, 0, 0, 0);
     E.Intersection := TDOMRect.Create(Sight.Intersection);
+    { Else the page may not know how large the root is. }
     if Sight.IsSameOrigin then
       E.RootBounds := TDOMRect.Create(Sight.Root);
     Insert(E, FRecords, Length(FRecords));
@@ -391,6 +421,7 @@ begin
   end;
 end;
 
+{ The entries as an array, after which there are none any more. }
 function EntriesOf(Observer: TIntersectionObserver): TTagged;
 var
   Objects: array of TScriptWrappable;
@@ -403,6 +434,7 @@ begin
   Observer.FRecords := nil;
 end;
 
+{ The task that calls the script with all that has come together. }
 procedure TIntersectionObserver.Deliver;
 var
   List, This: TTagged;
@@ -415,6 +447,7 @@ begin
   CallAndReport(FRealm, FCallback, This, [List, This]);
 end;
 
+{ For lazy pictures: twice as far above and below as at the sides. }
 procedure StepWatched(Observers: TObservers);
 var
   I: LongInt;
@@ -435,6 +468,7 @@ begin
     Sight := LookAt(Observers.Watched[I].Element, nil, Margins, Margins);
     if not Sight.IsTouching then
       Continue;
+    { They are called only after the loop, as they may change the list. }
     Insert(Observers.Watched[I], Near, 0);
     Delete(Observers.Watched, I, 1);
   end;
@@ -442,6 +476,7 @@ begin
     Near[I].Method();
 end;
 
+{ After each frame of a window. As long as anything is observed, it asks for the next one. }
 procedure StepObservers(Window: TDOMWindow);
 var
   Observers: TObservers;
@@ -460,6 +495,7 @@ begin
     RequestFrame(Window);
 end;
 
+{ Calls Method, of Element, once Element is nearly seen: not further away than Margin. Only one at a time. }
 procedure WatchLazily(Element: TElement; Method: TNearProcedure; Margin: Double);
 var
   W: TWatched;
@@ -476,6 +512,7 @@ begin
   RequestFrame(Window);
 end;
 
+{ Does nothing if it was not watched. }
 procedure StopWatching(Element: TElement);
 var
   Observers: TObservers;
@@ -492,7 +529,7 @@ end;
 
 { --- for scripts --- }
 
-{ False if it threw }
+{ One to four lengths as for the property margin, but only pixels or percent. False if it threw. }
 function ParseMargins(C: TCall; const Text, Name: UnicodeString; out Margins: TObserverMargins): Boolean;
 var
   Stream: TCSSParserTokenStream;
@@ -527,6 +564,7 @@ begin
     Inc(Count);
     Stream.ConsumeIncludingWhitespace;
   end;
+  { What is missing is taken from the opposite side. }
   if Count = 1 then
     Margins[1] := Margins[0];
   if (Count > 0) and (Count < 3) then
@@ -536,6 +574,7 @@ begin
   Result := True;
 end;
 
+{ The constructor: a function, and an object with root, margins and thresholds. }
 procedure NewObserver(C: TCall);
 var
   O: TIntersectionObserver;
@@ -555,6 +594,7 @@ begin
       Exit;
     P := Options.Field('threshold');
     if P <> nil then
+      { One number or a list of them. }
       if P.Kind = TIdlKind.kSequence then
       begin
         if Length(P.Items) > 0 then
@@ -572,6 +612,7 @@ begin
         C.ThrowRange('Threshold values must be numbers between 0 and 1');
         Exit;
       end;
+    { Sorted, as Step counts them from the smallest. }
     for I := 1 to High(O.FThresholds) do
     begin
       Value := O.FThresholds[I];
@@ -592,6 +633,7 @@ begin
   Result := TIntersectionObserver(C.This);
 end;
 
+{ The observer gets on the list of its window with its first element. }
 procedure Observe(C: TCall);
 var
   T: TObservedTarget;
@@ -616,6 +658,7 @@ begin
   Insert(This(C), Observers.List, Length(Observers.List));
 end;
 
+{ It observes nothing any more, so the window need not ask it. }
 procedure Forget(O: TIntersectionObserver);
 var
   Observers: TObservers;
@@ -640,6 +683,7 @@ begin
     Forget(This(C));
 end;
 
+{ Entries that have not been told are gone, too. }
 procedure Disconnect(C: TCall);
 begin
   This(C).FTargets := nil;
@@ -650,6 +694,7 @@ end;
 procedure TakeRecords(C: TCall); begin C.ReturnValue(EntriesOf(This(C))); end;
 procedure GetRoot(C: TCall); begin C.Return(This(C).Root); end;
 
+{ As a script reads it: always all four sides. }
 function MarginText(const Margins: TObserverMargins): UnicodeString;
 var
   I: LongInt;
@@ -670,6 +715,7 @@ end;
 procedure GetRootMargin(C: TCall); begin C.ReturnText(MarginText(This(C).RootMargins)); end;
 procedure GetScrollMargin(C: TCall); begin C.ReturnText(MarginText(This(C).ScrollMargins)); end;
 
+{ Always the same array, which is made when it is first asked for. }
 procedure GetThresholds(C: TCall);
 var
   Values: array of TTagged;
@@ -694,11 +740,13 @@ procedure GetRootBounds(C: TCall); begin C.Return(Entry(C).RootBounds); end;
 procedure GetBounds(C: TCall); begin C.Return(Entry(C).Bounds); end;
 procedure GetIntersection(C: TCall); begin C.Return(Entry(C).Intersection); end;
 procedure GetIsIntersecting(C: TCall); begin C.ReturnFlag(Entry(C).IsIntersecting); end;
+{ Whether something covers it is not looked at here, and so it is never said to be visible. }
 procedure GetIsVisible(C: TCall); begin C.ReturnFlag(False); end;
 procedure GetRatio(C: TCall); begin C.ReturnNumber(Entry(C).Ratio); end;
 procedure GetTarget(C: TCall); begin C.Return(Entry(C).Target); end;
 procedure GetDelay(C: TCall); begin C.ReturnNumber(0); end;
 
+{ Hangs itself behind the frames. }
 procedure RegisterIntersectionObservers;
 begin
   PreviousAfterFrame := AfterFrame;

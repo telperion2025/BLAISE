@@ -13,6 +13,7 @@ uses
   blink.dom, blink.local_frame, blink.v8_binding;
 
 type
+  { Why the focus moves. Only by the keyboard does it have to be seen: this is what :focus-visible asks. }
   TFocusKind = (kScript, kMouse, kForward, kBackward);
 
 var
@@ -54,6 +55,7 @@ uses
   blink.dom_window, blink.form_state, blink.idl, blink.reflection, blink.script_wrappable;
 
 type
+  { Which page has the focus. In an object of its own so that the collector can see it. }
   TFocused = class(TGarbageCollected)
   public
     Window: TDOMWindow;
@@ -69,6 +71,7 @@ type
   end;
 
 var
+  { Whoever wanted to know of each frame before this unit did. }
   PreviousBeforeFrame: procedure(Window: TDOMWindow);
   Focused: TPersistent<TFocused>;
 
@@ -80,12 +83,14 @@ end;
 
 { --- which ones --- }
 
+{ False if there is no attribute tabindex, or no number in it. }
 function HasTabIndex(Element: TElement; out Value: LongInt): Boolean;
 begin
   Result := Element.HasAttribute(TQualifiedName(kTabindexAttr)) and
     ParseHTMLInteger(Element.GetAttribute(TQualifiedName(kTabindexAttr)), Value);
 end;
 
+{ The outermost element of a part that somebody may write in: it has the attribute itself. }
 function IsEditingHost(Element: TElement): Boolean;
 var
   S: UnicodeString;
@@ -96,7 +101,7 @@ begin
   Result := (S = '') or EqualIgnoringAsciiCase(S, 'true') or EqualIgnoringAsciiCase(S, 'plaintext-only');
 end;
 
-{ the one that a click on opens the element details }
+{ The one that a click on opens the element details: the first of its children that is a summary. }
 function IsMainSummary(Element: TElement): Boolean;
 var
   E: TElement;
@@ -110,7 +115,7 @@ begin
   Result := E = Element;
 end;
 
-{ without an attribute that says so }
+{ Without an attribute that says so: controls, links, frames, and what somebody may write in. }
 function IsFocusableByItself(Element: TElement): Boolean;
 begin
   case Element.HTMLTag of
@@ -126,6 +131,8 @@ begin
   Result := Result or IsEditingHost(Element);
 end;
 
+{ Is it, or one around it, one that takes no part? That is so by the attribute inert, or because a modal dialog is open
+  and the node is outside of it. }
 function IsInert(Node: TNode): Boolean;
 var
   N: TNode;
@@ -144,6 +151,7 @@ begin
     { it is not inert for what is outside }
     if N = Modal then
       Exit(False);
+    { Goes up as one sees it: through slots and out of shadow trees. }
     if (N is TElement) and (TElement(N).AssignedSlot <> nil) then
       N := TElement(N).AssignedSlot
     else
@@ -152,6 +160,8 @@ begin
   Result := IsOutside;
 end;
 
+{ All that is asked before an element may have the focus. The cheap questions come first, as whether it is shown needs a
+  layout. }
 function IsFocusable(Element: TElement): Boolean;
 var
   Value: LongInt;
@@ -165,11 +175,13 @@ begin
     Exit(False);
   if (Element.HTMLTag = kInputTag) and (GetInputType(Element) = kHidden) then
     Exit(False);
+  { A disabled control or a hidden input cannot have it, whatever tabindex says; all others can if they have that. }
   if not HasTabIndex(Element, Value) and not IsFocusableByItself(Element) then
     Exit(False);
   Result := not Assigned(IsRendered) or IsRendered(Element);
 end;
 
+{ element.tabIndex: the attribute, or what is usual for the element. }
 function TabIndexOf(Element: TElement): LongInt;
 begin
   if HasTabIndex(Element, Result) then
@@ -190,11 +202,14 @@ begin
   end;
 end;
 
+{ The element in Host, or in its shadow tree, that gets the focus for it: the first with autofocus, else the first of
+  all. }
 function FocusDelegate(Host: TElement): TElement;
 var
   Root: TNode;
   E, Inner: TElement;
 begin
+  { Without delegatesFocus a shadow tree does not do so. }
   if Host.AuthorShadowRoot <> nil then
   begin
     if not Host.AuthorShadowRoot.DelegatesFocus then
@@ -222,8 +237,10 @@ begin
   E := NextElement(Root, Root);
   while E <> nil do
   begin
+    { A dialog skips those that the tabulator does not stop at. }
     if IsFocusable(E) and ((Host.HTMLTag <> kDialogTag) or (TabIndexOf(E) >= 0)) then
       Exit(E);
+    { One that gives the focus on itself. }
     if (E.AuthorShadowRoot <> nil) and E.AuthorShadowRoot.DelegatesFocus then
     begin
       Inner := FocusDelegate(E);
@@ -237,6 +254,7 @@ end;
 
 { --- who has it --- }
 
+{ The page that has it. If that is gone, or none ever had it, it is the first page of all. }
 function FocusedWindow: TDOMWindow;
 begin
   Result := nil;
@@ -246,6 +264,7 @@ begin
     Result := Pages.Obj.Frames[0].Window;
 end;
 
+{ Sends one of the events focus, blur, focusin and focusout. Other is where the focus comes from or goes to. }
 procedure Tell(Target: TEventTarget; const EventType: UnicodeString; Bubbles, IsComposed: Boolean;
   Other: TElement);
 var
@@ -259,6 +278,7 @@ begin
   Target.DispatchEvent(E);
 end;
 
+{ Moves the focus from one page to another. Each keeps its own element, which hears of it, too. }
 procedure SetFocusedWindow(Window: TDOMWindow);
 var
   Old: TDOMWindow;
@@ -270,6 +290,7 @@ begin
   if Focused.Obj = nil then
     Focused.Obj := TFocused.Create;
   Focused.Obj.Window := Window;
+  { First the old page: the element in it, and then the window. }
   if (Old <> nil) and Old.IsShown then
   begin
     E := Old.Document.FocusedElement;
@@ -280,6 +301,7 @@ begin
     end;
     Tell(Old, 'blur', False, False, nil);
   end;
+  { Then the new page, first the window. What listened may have moved the focus on again. }
   if (Window <> nil) and Window.IsShown and (FocusedWindow = Window) then
   begin
     Tell(Window, 'focus', False, False, nil);
@@ -292,6 +314,8 @@ begin
   end;
 end;
 
+{ The focus goes from one element to another within a document, with all events in the order that Chromium has. Any of
+  them can call a script that moves the focus once more: then this one gives up. }
 procedure SetFocusedElement(Document: TDocument; Element: TElement; Kind: TFocusKind);
 var
   Old: TElement;
@@ -301,6 +325,7 @@ begin
   if (W = nil) or not W.IsShown then
     Exit;
   OldWindow := FocusedWindow;
+  { An element gets it only if its page does. }
   if (OldWindow <> W) and (Element <> nil) then
   begin
     if (OldWindow <> nil) and (OldWindow.Document.FocusedElement <> nil) then
@@ -311,16 +336,19 @@ begin
   if Old = Element then
     Exit;
   case Kind of
+    { After a click no ring is drawn, except for fields. After the keyboard one is. A script leaves it as it was. }
     TFocusKind.kMouse: Document.HidesFocus := (Element <> nil) and not IsReadWrite(Element);
     TFocusKind.kForward, TFocusKind.kBackward: Document.HidesFocus := False;
   else
     Document.HidesFocus := Document.HidesFocus and (Element <> nil) and not IsReadWrite(Element);
   end;
+  { Nobody has it while the old one hears that it has lost it. }
   Document.FocusedElement := nil;
   if Old <> nil then
   begin
     if Assigned(FocusLeaves) then
       FocusLeaves(Old, Kind);
+    { A script gave it to somebody else: the new one does not get it. }
     if Document.FocusedElement <> nil then
       Element := nil;
     Tell(Old, 'blur', False, True, Element);
@@ -331,8 +359,10 @@ begin
     if Document.FocusedElement <> nil then
       Element := nil;
   end;
+  { Asked again now, as the events may have changed that. }
   if (Element = nil) or (Element.GetDocument <> Document) or not IsFocusable(Element) then
     Exit;
+  { Now the new one has it, and hears of it. }
   Document.FocusedElement := Element;
   if Assigned(FocusArrives) then
     FocusArrives(Element, Kind);
@@ -345,6 +375,7 @@ begin
   Tell(Element, 'DOMFocusIn', True, True, Old);
 end;
 
+{ As focus() does. An element that cannot have it may have one in it that can. }
 procedure Focus(Element: TElement; Kind: TFocusKind);
 var
   Other: TElement;
@@ -366,6 +397,7 @@ begin
     Focus(Other, Kind);
 end;
 
+{ document.activeElement and shadowRoot.activeElement. Out of a shadow tree one only sees its host. }
 function FocusedElementIn(Root: TNode): TElement;
 var
   E: TElement;
@@ -376,6 +408,7 @@ begin
   if E = nil then
   begin
     { in a page within this one? }
+    { In a page within this one? Then it is the element of that frame. }
     W := FocusedWindow;
     Outer := WindowOf(Root);
     while (W <> nil) and (W <> Outer) and (W.Frame <> nil) and (W.Frame.Parent <> nil) do
@@ -387,6 +420,7 @@ begin
     if E = nil then
       Exit(nil);
   end;
+  { Goes up from tree to tree until it is the one that was asked about. }
   N := E;
   while N <> nil do
   begin
@@ -403,6 +437,7 @@ end;
 { --- the tabulator --- }
 
 type
+  { An entry in the order of the tabulator. }
   TTabStop = record
     Element: TElement;
     Index: LongInt;
@@ -413,6 +448,7 @@ type
   end;
   TTabStops = array of TTabStop;
 
+{ The children as a list. }
 function NodesIn(Node: TNode): TNodes;
 var
   Child: TNode;
@@ -427,8 +463,10 @@ begin
   end;
 end;
 
-{ a tree, a shadow tree and what a slot shows have each an order of their own: those with a number first, in the order
-  of these }
+{ A tree, a shadow tree and what a slot shows have each an order of their own: those with a number first, in the order
+  of these, and then the others as they are in the tree. What is in an inner one all comes at the place of its host.
+  From is where the focus is now, which is put into the list even if it cannot have the focus, so that one knows where
+  to go on. }
 procedure CollectStops(const Roots: TNodes; From: TNode; var List: TTabStops);
 var
   Own: TTabStops;
@@ -436,6 +474,7 @@ var
   Item: TTabStop;
   Inner: TNodes;
 
+  { One element, if it matters at all. }
   procedure Add(E: TElement; IsScope: Boolean);
   begin
     Item := Default(TTabStop);
@@ -446,6 +485,7 @@ var
       Item.Index := TabIndexOf(E)
     else if IsScope and not HasTabIndex(E, Item.Index) then
       Item.Index := 0;
+    { Only a mark for where one is. }
     if (E = From) and not (Item.IsStop and (Item.Index >= 0)) then
     begin
       Item.IsMark := True;
@@ -461,6 +501,7 @@ var
     Own[High(Own)] := Item;
   end;
 
+  { All of the tree below N, but not into inner ones. }
   procedure Walk(N: TNode);
   var
     Child: TNode;
@@ -494,6 +535,7 @@ begin
   Own := nil;
   for I := 0 to High(Roots) do
     Walk(Roots[I]);
+  { Sorts by the number. Those with the same one stay in the order of the tree, and those with 0 come last. }
   for I := 1 to High(Own) do
   begin
     J := I;
@@ -507,6 +549,7 @@ begin
   end;
   for I := 0 to High(Own) do
   begin
+    { In the whole list, inner ones come at their places. Less than 0 means: not by the tabulator. }
     if Own[I].Index < 0 then
       Continue;
     if Own[I].IsStop or Own[I].IsMark then
@@ -521,6 +564,7 @@ begin
       Inner := NodesIn(Own[I].Element.AuthorShadowRoot)
     else
     begin
+      { A slot shows what is assigned to it, or its own children if there is nothing. }
       Inner := TSlotElement(Own[I].Element).AssignedNodes(False);
       if Inner = nil then
         Inner := NodesIn(Own[I].Element);
@@ -529,6 +573,8 @@ begin
   end;
 end;
 
+{ The next one for the tabulator key; nil if there is none. Without From it begins at the start, or backwards at the
+  end. }
 function NextByTab(Document: TDocument; From: TNode; IsForward: Boolean): TElement;
 var
   List: TTabStops;
@@ -562,6 +608,7 @@ end;
 
 procedure DoFocus(C: TCall); begin Focus(TElement(C.This)); end;
 
+{ element.blur(): only if it has the focus. }
 procedure DoBlur(C: TCall);
 var
   E: TElement;
@@ -571,6 +618,7 @@ begin
     SetFocusedElement(E.GetDocument, nil);
 end;
 
+{ If nobody has it, the document says that the body has. }
 procedure GetActiveElement(C: TCall);
 var
   Root: TNode;
@@ -586,6 +634,7 @@ end;
 procedure GetTabIndex(C: TCall); begin C.ReturnInt(TabIndexOf(TElement(C.This))); end;
 procedure SetTabIndex(C: TCall); begin SetInt(TElement(C.This), kTabindexAttr, C.Int(0)); end;
 
+{ document.hasFocus(): also if a page within this one has it. }
 procedure HasFocus(C: TCall);
 var
   W, Own: TDOMWindow;
@@ -611,6 +660,7 @@ begin
     SetFocusedWindow(TDOMWindow(C.This));
 end;
 
+{ The element with the focus has been taken out of the page. }
 procedure ForgetFocus(Document: TDocument);
 begin
   SetFocusedElement(Document, nil);
@@ -627,6 +677,7 @@ begin
     Visitor.Trace(E);
 end;
 
+{ All frames of a page share one list, which the outermost has. }
 function AutofocusOf(Window: TDOMWindow): TAutofocus;
 begin
   Window := Window.Frame.Top.Window;
@@ -638,6 +689,7 @@ begin
   end;
 end;
 
+{ Only once in the life of a page does anything get the focus by this attribute. }
 procedure FinishAutofocus(Document: TDocument);
 var
   Window: TDOMWindow;
@@ -649,6 +701,8 @@ begin
   AutofocusOf(Window).IsDone := True;
 end;
 
+{ An element with autofocus has come into a page. It gets the focus only before the next frame, when one knows what is
+  shown. Frames of another origin may not take the focus in this way. }
 procedure AutofocusArrived(Element: TElement);
 var
   Window: TDOMWindow;
@@ -669,6 +723,7 @@ begin
   List := AutofocusOf(Window);
   if List.IsDone then
     Exit;
+  { If it was on the list, it goes to the end. }
   for I := High(List.Elements) downto 0 do
     if List.Elements[I] = Element then
       Delete(List.Elements, I, 1);
@@ -676,6 +731,7 @@ begin
   RequestFrame(Window.Frame.Top.Window);
 end;
 
+{ Before each frame of the outermost page: the first on the list that can have the focus gets it. }
 procedure FlushAutofocus(Window: TDOMWindow);
 var
   List: TAutofocus;
@@ -720,6 +776,7 @@ begin
   end;
 end;
 
+{ Hangs itself between the frames and whoever was there before. }
 procedure RegisterFocus;
 begin
   PreviousBeforeFrame := BeforeFrame;

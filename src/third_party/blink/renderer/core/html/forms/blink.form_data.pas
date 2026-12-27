@@ -15,12 +15,14 @@ uses
   blink.heap, blink.script_wrappable, blink.v8_binding, blink.dom, blink.blob, v8.objects, blink.local_frame;
 
 type
+  { A name with a text or a file. The same name may be there many times. }
   TFormEntry = record
     Name, Value: UnicodeString;
     { nil if it is a text }
     File_: TFile;
   end;
 
+  { What new FormData() gives, and also what a form collects before it is sent. }
   TFormData = class(TScriptWrappable)
   public
     Entries: array of TFormEntry;
@@ -38,6 +40,8 @@ type
     function Plain: RawByteString;
   end;
 
+  { The element form itself. The three flags keep a script that is called in the middle of one of these from starting it
+    again. }
   THTMLFormElement = class(THTMLElement)
   public
     { it is just being asked for its entries; it fires submit; it is reset }
@@ -92,6 +96,7 @@ begin
   Result := iFormData;
 end;
 
+{ At the end, also if the name is there already. }
 procedure TFormData.Append(const Name, Value: UnicodeString);
 begin
   SetLength(Entries, Length(Entries) + 1);
@@ -100,13 +105,14 @@ begin
   Entries[High(Entries)].File_ := nil;
 end;
 
+{ The text of the entry stays empty. }
 procedure TFormData.AppendFile(const Name: UnicodeString; Value: TFile);
 begin
   Append(Name, '');
   Entries[High(Entries)].File_ := Value;
 end;
 
-{ each end of a line becomes CR LF }
+{ Each end of a line becomes CR LF, however it was written. }
 function WithLineEnds(const S: UnicodeString): UnicodeString;
 var
   I: LongInt;
@@ -127,6 +133,7 @@ begin
   end;
 end;
 
+{ Of a file, where only texts can be sent: its name. }
 function TextOfEntry(const E: TFormEntry): UnicodeString;
 begin
   if E.File_ <> nil then
@@ -135,6 +142,7 @@ begin
     Result := E.Value;
 end;
 
+{ name=value&name=value with percent signs, as in an address. }
 function TFormData.Encoded: RawByteString;
 var
   Items: TNameValues;
@@ -149,17 +157,21 @@ begin
   Result := FormText(Items, Charset);
 end;
 
+{ In the encoding that the form is sent in. }
 function TFormData.Bytes(const S: UnicodeString): RawByteString;
 begin
   Result := TTextEncoding.Create(Charset).Encode(S);
 end;
 
+{ For the header of a part: only these three characters are written in another way, as the standard wants it. }
 function TFormData.Quoted(const S: UnicodeString): RawByteString;
 begin
   Result := StringReplace(StringReplace(StringReplace(Bytes(S), #10, '%0A', [rfReplaceAll]), #13, '%0D',
     [rfReplaceAll]), '"', '%22', [rfReplaceAll]);
 end;
 
+{ Each entry is a part with a header of its own, and between them is a line that is in none of them. Files are sent as
+  they are. }
 function TFormData.Multipart(out Boundary: RawByteString): RawByteString;
 const
   kLetters: RawByteString = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789AB';
@@ -168,6 +180,7 @@ var
   I: LongInt;
   Kind: RawByteString;
 begin
+  { Some servers look for this word, so it has stayed since WebKit. }
   Boundary := '----WebKitFormBoundary';
   for I := 1 to 16 do
     Boundary := Boundary + kLetters[Random(64) + 1];
@@ -176,6 +189,7 @@ begin
   begin
     Result := Result + '--' + Boundary + #13#10'Content-Disposition: form-data; name="' +
       Quoted(WithLineEnds(E.Name)) + '"';
+    { A file also has a name and a type. }
     if E.File_ <> nil then
     begin
       Kind := Bytes(E.File_.MimeType);
@@ -191,6 +205,7 @@ begin
   Result := Result + '--' + Boundary + '--'#13#10;
 end;
 
+{ A line for each. No server could read this safely, but it is for the eye. }
 function TFormData.Plain: RawByteString;
 var
   E: TFormEntry;
@@ -202,12 +217,14 @@ end;
 
 { --- the controls --- }
 
+{ One of those that form.elements has, but for images. }
 function IsListed(Element: TElement): Boolean;
 begin
   Result := (Element.HTMLTag in [kButtonTag, kFieldsetTag, kInputTag, kObjectTag, kOutputTag, kSelectTag,
     kTextareaTag]) or (Assigned(IsCustomControl) and IsCustomControl(Element));
 end;
 
+{ All of the tree is looked at, as the attribute form can name one from anywhere. }
 function ControlsOf(Form: TElement): TNodes;
 var
   Root: TNode;
@@ -232,7 +249,8 @@ begin
   SetLength(Result, Count);
 end;
 
-{ the first in accept-charset that there is, or that of the page }
+{ The first in accept-charset that there is, or that of the page. One that has two bytes for each letter cannot be used
+  in an address, so there it is UTF-8. }
 function CharsetOf(Form: TElement): RawByteString;
 var
   Rest: UnicodeString;
@@ -253,6 +271,7 @@ begin
   Result := TTextEncoding.Create(UTF8Encode(Form.GetDocument.CharacterSet)).ClosestByteBasedEquivalent.Name;
 end;
 
+{ Constructs the entry list, as the standard calls it: goes through all controls and puts down what each of them adds. }
 function CollectEntries(Form, Submitter: TElement): TFormData;
 var
   Node: TNode;
@@ -263,6 +282,7 @@ var
   Event: TEvent;
 
   { also that of a submitter that is asked by a script }
+  { Where on a picture somebody has clicked, which is not known here. }
   procedure AddClick(const Prefix: UnicodeString);
   begin
     if Prefix = '' then
@@ -272,6 +292,7 @@ var
   end;
 
 begin
+  { The event at the end may ask for it once more. }
   if THTMLFormElement(Form).IsCollecting then
     Exit(nil);
   THTMLFormElement(Form).IsCollecting := True;
@@ -280,6 +301,7 @@ begin
   for Node in ControlsOf(Form) do
   begin
     E := TElement(Node);
+    { What is disabled, or only a proposal in a datalist, is not sent. }
     if (E.HTMLTag in [kFieldsetTag, kObjectTag, kOutputTag]) or IsActuallyDisabled(E) then
       Continue;
     Option := E.ParentElement;
@@ -287,6 +309,7 @@ begin
       Option := Option.ParentElement;
     if Option <> nil then
       Continue;
+    { A custom element says itself what it adds. }
     if Assigned(AddCustomEntries) and AddCustomEntries(E, Result) then
       Continue;
     Name := E.GetAttribute(TQualifiedName(kNameAttr));
@@ -294,6 +317,7 @@ begin
     begin
       Input := THTMLInputElement(E);
       case Input.Kind of
+        { Buttons only if it was this one, and boxes only if they are checked. }
         kSubmit, kReset, kButton:
           if E <> Submitter then
             Continue;
@@ -316,6 +340,7 @@ begin
       end;
       if Name = '' then
         Continue;
+      { Without a file, an empty one is sent, so that the server knows that there is such a field. }
       if Input.Kind = kFile then
       begin
         if (Input.Files = nil) or (Length(TFileList(Input.Files).Files) = 0) then
@@ -325,6 +350,7 @@ begin
             Result.AppendFile(Name, F);
         Continue;
       end;
+      { A hidden field with this name tells the server in what encoding the form is. }
       if (Input.Kind = kHidden) and EqualIgnoringAsciiCase(Name, '_charset_') then
         Result.Append(Name, UnicodeString(Result.Charset))
       else
@@ -338,6 +364,7 @@ begin
     end
     else if Name = '' then
       Continue
+    { An entry for each option that is selected. }
     else if E.HTMLTag = kSelectTag then
     begin
       Option := NextOption(E, E);
@@ -351,6 +378,7 @@ begin
     end
     else
       Result.Append(Name, ControlValue(E));
+    { The attribute dirname sends along in which direction the text was written. }
     if (E is TTextControl) and ((E.HTMLTag = kTextareaTag) or (GetInputType(E) in [kText, kSearch, kTel, kUrl, kEmail,
       kHidden, kPassword, kSubmit])) then
     begin
@@ -362,6 +390,7 @@ begin
           Result.Append(Name, 'ltr');
     end;
   end;
+  { Scripts may change the list before it is sent. }
   Event := TEvent.CreateOf(iFormDataEvent, 'formdata', True);
   Event.IsTrusted := True;
   Event.Fields.PutObj('formData', Result);
@@ -371,6 +400,7 @@ end;
 
 { --- submission --- }
 
+{ One of the three ways to send it. Any other word means the usual one. }
 function EncodingOf(const S: UnicodeString): UnicodeString;
 begin
   if EqualIgnoringAsciiCase(S, 'multipart/form-data') then
@@ -381,6 +411,7 @@ begin
     Result := 'application/x-www-form-urlencoded';
 end;
 
+{ get, post or dialog. Any other word means get. }
 function MethodOf(const S: UnicodeString): UnicodeString;
 begin
   if EqualIgnoringAsciiCase(S, 'post') then
@@ -391,28 +422,35 @@ begin
     Result := 'get';
 end;
 
+{ Where the answer to a form or a link goes; a new page if there is none of this name, or nil if that may not be. }
 function FrameFor(W: TDOMWindow; Target: UnicodeString; const Rel: UnicodeString): TFrame;
 var
   Rel_: UnicodeString;
 begin
+  { The element base can say where all links of a page go. }
   if (Target = '') and (W.Document.FirstBase <> nil) then
     Target := W.Document.FirstBase.GetAttribute(TQualifiedName(kTargetAttr));
   Result := W.Frame.FindByName(Target);
   if Result <> nil then
     Exit;
+  { A frame in a sandbox may not open new pages. }
   if TSandboxFlag.kPopups in W.Sandbox then
     Exit(nil);
   Rel_ := ' ' + LowerCase(Rel) + ' ';
+  { A page in a new tab does not know who has opened it, unless the link says so. }
   if EqualIgnoringAsciiCase(Target, '_blank') and (Pos(' opener ', Rel_) = 0) then
     Rel_ := ' noopener ';
   if (Target <> '') and (Target[1] = '_') then
     Target := '';
   Result := NewPage(Target, W.Frame);
   Result.IsOfScript := True;
+  { It becomes a group of its own, so neither can reach the other. }
   if (Pos(' noopener ', Rel_) > 0) or (Pos(' noreferrer ', Rel_) > 0) then
     Result.LeaveGroup;
 end;
 
+{ Sends a form, by the steps of the standard. IsAsked: by a button or requestSubmit, so that it is checked and the event
+  submit is fired. form.submit() does neither. }
 procedure Submit(Form, Submitter: TElement; IsAsked: Boolean);
 var
   W: TDOMWindow;
@@ -426,6 +464,7 @@ var
   Frame: TFrame;
 
   { what the button says goes before what the form says }
+  { What the button says goes before what the form says. }
   function Setting(OfButton, OfForm: THTMLAttr): UnicodeString;
   begin
     if (Submitter <> nil) and Submitter.HasAttribute(TQualifiedName(OfButton)) then
@@ -434,6 +473,7 @@ var
       Result := Form.GetAttribute(TQualifiedName(OfForm));
   end;
 
+  { Asked again after each event, as a script may have taken the form out of the page. }
   function CannotNavigate: Boolean;
   begin
     W := WindowOf(Form);
@@ -444,6 +484,7 @@ begin
   F := THTMLFormElement(Form);
   if CannotNavigate or F.IsCollecting or (TSandboxFlag.kForms in W.Sandbox) then
     Exit;
+  { First, is all filled in right? Then the script may cancel it. }
   if IsAsked then
   begin
     if F.IsFiring then
@@ -464,10 +505,12 @@ begin
     if E.IsCanceled or CannotNavigate then
       Exit;
   end;
+  { What is sent is as it is now, after all the events. }
   Data := CollectEntries(Form, Submitter);
   if (Data = nil) or CannotNavigate then
     Exit;
   Method := MethodOf(Setting(kFormmethodAttr, kMethodAttr));
+  { Nothing is sent: the dialog around the form closes, and the value of the button is its answer. }
   if Method = 'dialog' then
   begin
     if Assigned(CloseDialogOf) then
@@ -477,6 +520,7 @@ begin
         CloseDialogOf(Form, False, '');
     Exit;
   end;
+  { Without an address the form goes to the page that it is in. }
   Action := StripLeadingAndTrailingHTMLSpaces(Setting(kFormactionAttr, kActionAttr));
   if Action = '' then
     Url := GURL(W.Document.Url)
@@ -491,12 +535,14 @@ begin
   if Frame = nil then
     Exit;
   Request := RequestOf(Form, Url);
+  { A script as address runs in the frame. Mail cannot be sent from here. }
   if Url.SchemeIs('javascript') or Url.SchemeIs('mailto') then
   begin
     if Url.SchemeIs('javascript') then
       Frame.Navigate(Url, TNavigationKind.kPush, W);
     Exit;
   end;
+  { The entries become the part of the address behind the question mark. }
   if Method = 'get' then
   begin
     if SetUrlPart(Url, TUrlPart.kSearch, '?' + UnicodeString(Data.Encoded), Request.Url) then
@@ -505,6 +551,7 @@ begin
   end
   else
   begin
+    { Or they are the body, written in one of three ways. }
     Request.Method := 'POST';
     if Encoding = 'multipart/form-data' then
     begin
@@ -522,11 +569,13 @@ begin
       AddHeader(Request.Headers, 'Content-Type', 'application/x-www-form-urlencoded');
     end;
   end;
+  { And the frame goes to the answer. }
   Frame.Navigate(Request, TNavigationKind.kForm, W);
 end;
 
 { --- FormData for scripts --- }
 
+{ new FormData(form, button) }
 procedure NewFormData(C: TCall);
 var
   Form, Submitter: TElement;
@@ -562,7 +611,7 @@ begin
     C.Return(D);
 end;
 
-{ of arguments 1 and 2 }
+{ Of arguments 1 and 2. A blob becomes a file with the name blob, or the one that is given as argument 3. }
 function EntryOf(C: TCall): TFormEntry;
 var
   B: TBlob;
@@ -584,6 +633,7 @@ begin
     Result.File_ := TFile.Create(B.Data, 'blob', B.MimeType, CurrentTimeMs);
 end;
 
+{ formData.append() }
 procedure DataAppend(C: TCall);
 var
   E: TFormEntry;
@@ -593,6 +643,7 @@ begin
   TFormData(C.This).Entries[High(TFormData(C.This).Entries)] := E;
 end;
 
+{ formData.set(): the first one of this name gets the new value, and all others of the name go. }
 procedure DataSet(C: TCall);
 var
   D: TFormData;
@@ -624,6 +675,7 @@ begin
   end;
 end;
 
+{ formData.delete() }
 procedure DataDelete(C: TCall);
 var
   D: TFormData;
@@ -635,6 +687,7 @@ begin
       Delete(D.Entries, I, 1);
 end;
 
+{ A script gets a text or a File. }
 function ValueOfEntry(const E: TFormEntry): TTagged;
 begin
   if E.File_ <> nil then
@@ -643,6 +696,7 @@ begin
     Result := NewText(E.Value);
 end;
 
+{ formData.get(): the first one, or null. }
 procedure DataGet(C: TCall);
 var
   E: TFormEntry;
@@ -656,6 +710,7 @@ begin
     end;
 end;
 
+{ formData.getAll(): an array. }
 procedure DataGetAll(C: TCall);
 var
   E: TFormEntry;
@@ -678,6 +733,7 @@ begin
       C.ReturnFlag(True);
 end;
 
+{ For loops over all entries. }
 function DataPair(Obj: TScriptWrappable; Index: LongInt; out Key, Value: TTagged): Boolean;
 begin
   Result := Index < Length(TFormData(Obj).Entries);
@@ -687,6 +743,7 @@ begin
   Value := ValueOfEntry(TFormData(Obj).Entries[Index]);
 end;
 
+{ What a click on a button calls. }
 procedure SubmitByButton(Form, Submitter: TElement);
 begin
   Submit(Form, Submitter, True);

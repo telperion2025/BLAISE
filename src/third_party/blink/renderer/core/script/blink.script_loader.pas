@@ -17,6 +17,7 @@ uses
   blink.local_frame, blink.html_document_parser;
 
 type
+  { By the attribute type. kNone is data that only looks like a script: it never runs. }
   TScriptKind = (kNone, kClassic, kModule, kImportMap);
 
   { what a script element knows of itself }
@@ -25,6 +26,9 @@ type
     Element: TElement;
     { it was made by the parser of this one, and has not been looked at since }
     ParserDocument: TDocument;
+    { The flags of the standard. AlreadyStarted: it has run or will run, so it never does so again. ForceAsync: a script
+      made by another script runs as soon as it is there, unless the async property was set. IsReady: what it needs has
+      come. }
     IsParserInserted, AlreadyStarted, ForceAsync, IsExternal, IsReady, IsFailed: Boolean;
     Kind: TScriptKind;
     { where it was when it was looked at }
@@ -103,6 +107,7 @@ type
     procedure Run; override;
   end;
 
+  { Sends the event error for a script with a wrong address. }
   TErrorTask = class(TTask)
   public
     Element: TElement;
@@ -140,6 +145,7 @@ begin
   Visitor.Trace(Current);
 end;
 
+{ Kept with the window under the name scripts. }
 function RunnerOf(Window: TDOMWindow): TScriptRunner;
 begin
   Result := TScriptRunner(Window.Parts['scripts']);
@@ -150,6 +156,7 @@ begin
   end;
 end;
 
+{ Two classes have one: script in HTML and script in SVG. }
 function LoaderOf(Element: TElement): TScriptLoader;
 begin
   Result := nil;
@@ -159,6 +166,7 @@ begin
     Result := TSVGScriptElement(Element).Loader;
 end;
 
+{ Only of a document that is shown. }
 function CurrentScript(Document: TDocument): TElement;
 begin
   Result := nil;
@@ -168,6 +176,7 @@ end;
 
 { --- TScriptLoader --- }
 
+{ ForceAsync goes away when the parser has made the element. }
 constructor TScriptLoader.Create(AElement: TElement);
 begin
   Element := AElement;
@@ -185,6 +194,8 @@ begin
   Visitor.TraceValue(Error);
 end;
 
+{ What the attribute type means, or, if there is none, the attribute language of old. No type at all is a classic
+  script. }
 function KindOf(Element: TElement): TScriptKind;
 var
   Kind, Language: TAtomicString;
@@ -213,7 +224,7 @@ begin
   Result := TScriptKind.kNone;
 end;
 
-{ <script for=window event=onload> is of another time }
+{ script for=window event=onload is of another time. All other values of these two mean that it does not run. }
 function IsForSomethingElse(Element: TElement): Boolean;
 var
   S: UnicodeString;
@@ -227,6 +238,7 @@ begin
   Result := (S <> 'onload') and (S <> 'onload()');
 end;
 
+{ In HTML it is src, in SVG href, with or without xlink. False if there is no such attribute. }
 function SourceOf(Element: TElement; out Source: UnicodeString): Boolean;
 begin
   Source := '';
@@ -245,6 +257,7 @@ begin
   end;
 end;
 
+{ Modules are always asked for with CORS. }
 function RequestOfModules(Element: TElement; const Url: TGURL): TFetchRequest;
 begin
   Result := RequestOf(Element, Url);
@@ -254,6 +267,8 @@ begin
     Result.Credentials := TFetchCredentials.kInclude;
 end;
 
+{ Prepare the script element, as the standard calls it: finds out whether it runs, gets its text, and puts it into the
+  line in which it belongs. Many conditions end this; before AlreadyStarted is set, another try may follow later. }
 procedure TScriptLoader.Prepare(Parser: THTMLDocumentParser);
 var
   FromParser: TDocument;
@@ -269,6 +284,7 @@ var
 begin
   if AlreadyStarted then
     Exit;
+  { Put away for now: if it does not run this time, it counts as one that no parser has made. }
   FromParser := ParserDocument;
   ParserDocument := nil;
   IsAsync := Element.HasAttribute(kAsyncAttr);
@@ -276,6 +292,7 @@ begin
     ForceAsync := True;
   S := Element.OwnText;
   IsExternal := SourceOf(Element, Source);
+  { Nothing to run yet. It may get a text later. }
   if (not IsExternal and (S = '')) or not Element.IsConnected then
     Exit;
   Kind := KindOf(Element);
@@ -287,12 +304,15 @@ begin
     IsParserInserted := True;
     ForceAsync := False;
   end;
+  { From here on there is only this one chance. }
   AlreadyStarted := True;
+  { A script has moved it to another document while it was being read. }
   if (FromParser <> nil) and (FromParser <> Element.GetDocument) then
     Exit;
   Window := WindowOf(Element);
   if (Window = nil) or not Window.IsShown or (Window.Document <> Element.GetDocument) or not Window.MayRunScripts then
     Exit;
+  { For browsers that know no modules. }
   if (Kind = TScriptKind.kClassic) and Element.IsHTMLElement and Element.HasAttribute(kNomoduleAttr) then
     Exit;
   if (Kind = TScriptKind.kClassic) and Element.IsHTMLElement and IsForSomethingElse(Element) then
@@ -301,12 +321,14 @@ begin
   Text := S;
   IsFailed := False;
   Before := SumOfDelays;
+  { First the way of a script with an address. Import maps cannot have one. }
   if IsExternal then
   begin
     U := GURL;
     if Kind <> TScriptKind.kImportMap then
       if StripLeadingAndTrailingHTMLSpaces(Source) <> '' then
         U := CompleteUrl(Element.GetDocument, StripLeadingAndTrailingHTMLSpaces(Source));
+    { The event comes in a task, so that a script can still put a listener there. }
     if not U.IsValid then
     begin
       T := TErrorTask.Create;
@@ -315,6 +337,7 @@ begin
       Exit;
     end;
     Url := UrlText(U);
+    { Module 0 without IsBroken: something could not be got. }
     if Kind = TScriptKind.kModule then
     begin
       Module := FetchModuleGraph(Window, RequestOfModules(Element, U), IsBroken, Error);
@@ -322,6 +345,7 @@ begin
     end
     else
     begin
+      { The attribute charset, or else the encoding of the page, if the server says nothing. }
       Charset := UTF8Encode(UnicodeString(Element.GetAttribute(kCharsetAttr)));
       if Charset = '' then
         Charset := UTF8Encode(Element.GetDocument.CharacterSet);
@@ -339,6 +363,7 @@ begin
       end;
     end;
   end
+  { A module in the page. What it imports has to be got, so it does not run here. }
   else if Kind = TScriptKind.kModule then
   begin
     Module := InlineModule(Window, Text, Url, RequestOfModules(Element, GURL(Url)), IsBroken, Error);
@@ -347,6 +372,7 @@ begin
   else
   begin
     { these run here }
+    { Classic scripts and import maps with their text in the page. }
     IsReady := True;
     if Kind = TScriptKind.kImportMap then
       AddImportMap(Window, Text, Url)
@@ -357,22 +383,27 @@ begin
     end;
     Exit;
   end;
+  { Now into which line it goes. Modules wait for the whole page by themselves. }
   IsDefer := Element.HasAttribute(kDeferAttr) or (Kind = TScriptKind.kModule);
   Runner := RunnerOf(Window);
   Task := TScriptTask.Create;
   Task.Loader := Self;
+  { As soon as it is there. The window waits for it before it says that it has loaded. }
   if IsAsync or ForceAsync then
   begin
     Task.RunsNow := True;
     Window.AddBlocker;
   end
+  { Made by a script that has said async = false: in their order. }
   else if not IsParserInserted then
   begin
     Insert(Self, Runner.InOrder, Length(Runner.InOrder));
     Window.AddBlocker;
   end
+  { When the page has been read. }
   else if IsDefer then
     Insert(Self, Runner.Deferred, Length(Runner.Deferred))
+  { The usual script with src: the parser stops until it has run. }
   else if Parser <> nil then
   begin
     Parser.BlockedBy := Element;
@@ -387,6 +418,7 @@ begin
   PostTask(Task, SumOfDelays - Before);
 end;
 
+{ Runs what Prepare has got ready. }
 procedure TScriptLoader.Execute;
 var
   Before: TElement;
@@ -398,12 +430,14 @@ begin
   W := Window;
   if not W.IsShown or (Element.GetDocument <> W.Document) then
     Exit;
+  { It has not come: only the event. }
   if IsFailed then
   begin
     Element.Fire('error');
     Exit;
   end;
   Runner := RunnerOf(W);
+  { Scripts can run in scripts, so what was there before is put back. }
   Before := Runner.Current;
   { while the parser waits, what it writes comes right behind it. What others write would replace the page }
   IgnoresWrites := (Kind = TScriptKind.kModule) or (IsExternal and ((W.Parser = nil) or (W.Parser.Level = 0)));
@@ -411,6 +445,7 @@ begin
   if Kind = TScriptKind.kClassic then
   begin
     Runner.Current := nil;
+    { document.currentScript does not tell about shadow trees, nor about modules. }
     if not Element.IsInShadow then
       Runner.Current := Element;
     RunClassicScript(W, Text, Url, Value);
@@ -418,6 +453,7 @@ begin
   else
   begin
     Runner.Current := nil;
+    { A mistake in the text of a module is told like an error while it runs. }
     if IsBroken then
       ReportError(W.Realm, Error)
     else
@@ -425,16 +461,20 @@ begin
   end;
   Dec(W.IgnoredWrites, Ord(IgnoresWrites));
   Runner.Current := Before;
+  { It is not needed again. Only a script with an address has the event load. }
   Text := '';
   if IsExternal and W.IsShown then
     Element.Fire('load');
 end;
 
+{ The parser calls this for the script that it has waited for. }
 procedure ExecuteBlocking(Parser: THTMLDocumentParser; Script: TElement);
 begin
   LoaderOf(Script).Execute;
 end;
 
+{ What was asked for has come. Depending on its line, the parser goes on, the script runs, or all those run that are
+  ready in their order. }
 procedure TScriptTask.Run;
 var
   W: TDOMWindow;
@@ -443,6 +483,7 @@ var
 begin
   W := Loader.Window;
   Loader.IsReady := True;
+  { The page is another one by now: nothing runs, but the window must not wait for it. }
   if not W.IsShown or (W.Document <> Loader.Element.GetDocument) and (Parser = nil) then
   begin
     if W.IsShown and (RunsNow or (Parser = nil)) then
@@ -463,6 +504,7 @@ begin
     Exit;
   end;
   Runner := RunnerOf(W);
+  { The first one may have been what the others behind it have waited for. }
   while (Runner.InOrder <> nil) and Runner.InOrder[0].IsReady do
   begin
     L := Runner.InOrder[0];
@@ -472,11 +514,12 @@ begin
       Exit;
     W.RemoveBlocker;
   end;
+  { The page has been read, and may have waited for this one. }
   if W.Stage = TLoadStage.kDeferred then
     W.DeferredDone;
 end;
 
-{ one after the other; each of them runs in a task of its own }
+{ One after the other; each of them runs in a task of its own. }
 procedure RunNextDeferred(Window: TDOMWindow);
 var
   Runner: TScriptRunner;
@@ -492,6 +535,7 @@ begin
     Window.DeferredDone;
 end;
 
+{ The window asks this when the page has been read: are there any scripts left before DOMContentLoaded? }
 function HasDeferred(Window: TDOMWindow): Boolean;
 var
   Runner: TScriptRunner;
@@ -504,6 +548,7 @@ end;
 
 { --- the elements --- }
 
+{ The parser of HTML has read an end tag of a script. }
 procedure ScriptOfParser(Parser: THTMLDocumentParser; Script: TElement);
 var
   L: TScriptLoader;
@@ -516,6 +561,7 @@ begin
   L.Prepare(Parser);
 end;
 
+{ The same of that for XML, which does not wait for scripts. }
 procedure ScriptOfXML(Script: TElement);
 var
   L: TScriptLoader;
@@ -528,17 +574,19 @@ begin
   L.Prepare(nil);
 end;
 
-{ the parser will say when all of it is there }
+{ The parser will say when all of it is there. }
 function IsBeingRead(Element: TElement): Boolean;
 begin
   Result := Element.GetFlag(kCreatedByParserFlag) and not Element.GetFlag(kIsFinishedParsingChildrenFlag);
 end;
 
+{ It was put into the page, or got a text or an address: maybe it can run now. }
 procedure MayHaveBecomeReady(Element: TElement);
 var
   L: TScriptLoader;
 begin
   L := LoaderOf(Element);
+  { Not if the parser still has it, as that will say so itself. }
   if (L = nil) or L.AlreadyStarted or (L.ParserDocument <> nil) or not Element.IsConnected or
     (Element = JustParsed) or IsBeingRead(Element) then
     Exit;
@@ -557,12 +605,14 @@ begin
   Visitor.Trace(Loader);
 end;
 
+{ After all that was inserted together is in its place, so that a script finds the elements beside it. }
 procedure THTMLScriptElement.DidInsertSubtree;
 begin
   inherited DidInsertSubtree;
   MayHaveBecomeReady(Self);
 end;
 
+{ Taking children away does not make it run. }
 procedure THTMLScriptElement.ChildrenChanged;
 begin
   inherited ChildrenChanged;
@@ -576,6 +626,7 @@ begin
   MayHaveBecomeReady(Self);
 end;
 
+{ Setting the attribute async, or taking it away, ends that it is async by itself. }
 procedure THTMLScriptElement.AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean);
 begin
   inherited AttributeChanged(Name, Value, IsNull);
@@ -585,12 +636,14 @@ begin
     MayHaveBecomeReady(Self);
 end;
 
+{ A copy of a script that has run does not run again. }
 procedure THTMLScriptElement.CopyStateTo(Copy: TNode);
 begin
   inherited CopyStateTo(Copy);
   THTMLScriptElement(Copy).Loader.AlreadyStarted := Loader.AlreadyStarted;
 end;
 
+{ The same as above for the element of SVG, which has another ancestor. }
 constructor TSVGScriptElement.Create(const Name: TQualifiedName; ADocument: TDocument);
 begin
   inherited;
@@ -635,7 +688,7 @@ begin
   TSVGScriptElement(Copy).Loader.AlreadyStarted := Loader.AlreadyStarted;
 end;
 
-{ those of innerHTML never run }
+{ Those of innerHTML never run; those of a fragment made by a Range do when they come into a page. }
 procedure Mark(Fragment: TContainerNode; RunsScripts: Boolean);
 var
   E: TElement;
@@ -654,9 +707,12 @@ end;
 
 { --- for scripts --- }
 
+{ script.src as a whole address. }
 procedure GetSource(C: TCall); begin C.ReturnText(UrlAttribute(TElement(C.This), kSrcAttr)); end;
+{ script.text: only what is in its own text nodes. }
 procedure GetText(C: TCall); begin C.ReturnText(TElement(C.This).OwnText); end;
 procedure GetTextContent(C: TCall); begin C.ReturnText(TElement(C.This).TextContent); end;
+{ The value may be an object of Trusted Types, whose text counts. }
 procedure SetTextOf(C: TCall); begin TElement(C.This).SetTextContent(TextOf(C.Args[0]^)); end;
 
 procedure SetSource(C: TCall);
@@ -664,6 +720,7 @@ begin
   TElement(C.This).SetAttribute(kSrcAttr, TAtomicString.Create(TextOf(C.Args[0]^)));
 end;
 
+{ script.async is also true if it is only so by itself. }
 procedure GetAsync(C: TCall);
 begin
   C.ReturnFlag(TElement(C.This).HasAttribute(kAsyncAttr) or LoaderOf(TElement(C.This)).ForceAsync);
@@ -675,6 +732,7 @@ begin
   SetBooleanAttribute(TElement(C.This), kAsyncAttr, C.Flag(0));
 end;
 
+{ HTMLScriptElement.supports() }
 procedure Supports(C: TCall);
 begin
   C.ReturnFlag((C.Text(0) = 'classic') or (C.Text(0) = 'module') or (C.Text(0) = 'importmap') or
