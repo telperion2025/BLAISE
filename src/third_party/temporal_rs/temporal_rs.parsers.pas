@@ -64,6 +64,7 @@ function ReadIxdtf(Text: PAnsiChar; Length: LongInt; Variant: TParseVariant; out
 var
   Parser: TIxdtfParser;
 
+  { the text of the mistake, and False }
   function Wrong(Message: PAnsiChar): Boolean;
   begin
     Error := Message;
@@ -80,22 +81,28 @@ begin
   else
     Result := Parser.ParseTime(R);
   end;
+  { the mistake of the parser itself }
   if not Result then
     Exit(Wrong(Parser.Error));
+  { more digits than nanoseconds have }
   if (R.Offset.Kind = TOffsetKind.kFull) and (R.Offset.Fraction.Digits > 0) and
     not R.Offset.Fraction.HasNanoseconds then
     Exit(Wrong(kFractionalTimeMoreThanNineDigits));
+  { without a year or a day, other calendars cannot know which date it is }
   if (Variant in [TParseVariant.kYearMonth, TParseVariant.kMonthDay]) and R.HasCalendar and
     not SliceEquals(R.Calendar, 'iso8601', True) then
     Exit(Wrong('YearMonth/MonthDay formats only allowed for ISO calendar.'));
+  { two calendars, of which one must be understood }
   if R.HasCriticalDuplicate then
     Exit(Wrong('Duplicate calendar value with critical flag found.'));
   if (Variant <> TParseVariant.kTime) and not R.HasDate then
     Exit(Wrong('DateTime strings must contain a Date value.'));
   if R.HasDate then
   begin
+    { a leap year, in which every day exists }
     if Variant = TParseVariant.kMonthDay then
       R.Year := 1972;
+    { the first of the month }
     if Variant = TParseVariant.kYearMonth then
       R.Day := 1;
     if not IsValidIsoDate(R.Year, R.Month, R.Day) then
@@ -106,6 +113,7 @@ end;
 function ReadDateTime(Text: PAnsiChar; Length: LongInt; out R: TParseRecord; out Error: PAnsiChar): Boolean;
 begin
   Result := ReadIxdtf(Text, Length, TParseVariant.kDateTime, R, Error);
+  { Z says when it was, but not what a clock showed }
   if Result and (R.Offset.Kind = TOffsetKind.kZ) then
   begin
     Error := 'UTC designator is not valid for DateTime parsing.';
@@ -145,6 +153,7 @@ var
 begin
   if not ReadIxdtf(Text, Length, TParseVariant.kDateTime, Result, Error) then
     FailRange(Error);
+  { a moment needs all three }
   if not Result.HasDate or not Result.HasTime or (Result.Offset.Kind = TOffsetKind.kNone) then
     FailRange('Required fields missing from Instant string.');
 end;
@@ -156,9 +165,11 @@ var
 begin
   if ReadIxdtf(Text, Length, Variant, Result, Error) then
   begin
+    { Z says when it was, but not what a clock showed }
     if Result.Offset.Kind = TOffsetKind.kZ then
       FailRange('UTC designator is not valid for plain date/time parsing.');
   end
+  { it may still be a whole date; if not, the first mistake is told }
   else if not ReadDateTime(Text, Length, Result, OtherError) then
     FailRange(Error);
 end;
@@ -189,10 +200,12 @@ var
   Ns: Int64;
   Minutes, Seconds: Int64;
 begin
+  { letters and numbers first, and then what the fraction means }
   Parser := TIxdtfParser.Create(Text, Length);
   if not Parser.ParseDuration(R) then
     FailRange(Parser.Error);
   Ns := 0;
+  { the fraction may be of an hour, a minute or a second }
   if R.Fraction.Digits > 0 then
   begin
     if not R.Fraction.HasNanoseconds then
@@ -201,16 +214,19 @@ begin
   end;
   Minutes := Int64(R.Minutes);
   Seconds := Int64(R.Seconds);
+  { of an hour: minutes come out of it, for none were given }
   if R.FractionUnit = 0 then
   begin
     Minutes := Ns div 60000000000;
     Ns := Ns mod 60000000000;
   end;
+  { seconds come out of it, for none were given }
   if R.FractionUnit <= 1 then
   begin
     Seconds := Ns div 1000000000;
     Ns := Ns mod 1000000000;
   end;
+  { the sign is for every part }
   Result := TDuration.Create(Int64(R.Years) * R.Sign, Int64(R.Months) * R.Sign, Int64(R.Weeks) * R.Sign,
     Int64(R.Days) * R.Sign, Int64(R.Hours) * R.Sign, Minutes * R.Sign, Seconds * R.Sign, Ns div 1000000 * R.Sign,
     Ns div 1000 mod 1000 * R.Sign, Ns mod 1000 * R.Sign);
@@ -234,9 +250,11 @@ var
   Error: PAnsiChar;
   I: LongInt;
 begin
+  { anything with a date or a time in it may name a calendar }
   for I := 0 to High(kVariants) do
     if ReadIxdtf(Text, Length, kVariants[I], R, Error) then
       Exit(CalendarOf(R));
+  { the text is only a name }
   if not FindCalendar(NameOf(MakeSlice(Text, Length)), Result) then
     FailRange('unknown calendar');
 end;
@@ -245,6 +263,7 @@ function TimeOf(const R: TParseRecord): TIsoTime;
 var
   Ns, Second: LongInt;
 begin
+  { no time: the day begins }
   if not R.HasTime then
     Exit(kMidnight);
   Ns := 0;
@@ -275,6 +294,7 @@ var
   Ns: LongInt;
 begin
   Ns := 0;
+  { UTC itself }
   if Offset.Kind = TOffsetKind.kZ then
     Exit(0);
   if (Offset.Kind = TOffsetKind.kFull) and (Offset.Fraction.Digits > 0) then
@@ -284,8 +304,10 @@ begin
     Ns := Offset.Fraction.ToNanoseconds;
   end;
   Result := (Int64(Offset.Hour) * 3600 + Offset.Minute * 60) * 1000000000;
+  { seconds were given too }
   if Offset.Kind = TOffsetKind.kFull then
     Inc(Result, Int64(Offset.Second) * 1000000000 + Ns);
+  { the sign is for all of it }
   Result := Result * Offset.Sign;
 end;
 
@@ -296,6 +318,7 @@ var
   I: LongInt;
 begin
   SetLength(Result, Count);
+  { from the last digit to the first }
   for I := Count downto 1 do
   begin
     Result[I] := Chr(48 + Value mod 10);
@@ -311,18 +334,22 @@ end;
 { of a second, with the point. All that are not zero at the end, unless their number is given }
 function Fraction(Ns, Count: LongInt): ShortString;
 begin
+  { nothing to write }
   if (Count = 0) or (Count = kPrecisionAuto) and (Ns = 0) then
     Exit('');
   Result := '.' + Digits(Ns, 9);
+  { so many digits, whether they are zeros or not }
   if Count > 0 then
     SetLength(Result, Count + 1)
   else
+    { zeros at the end say nothing }
     while Result[Length(Result)] = '0' do
       SetLength(Result, Length(Result) - 1);
 end;
 
 function FormatYear(Year: LongInt): ShortString;
 begin
+  { the usual years have four digits, all others a sign and six }
   if (Year >= 0) and (Year <= 9999) then
     Result := Digits(Year, 4)
   else if Year < 0 then
@@ -353,6 +380,7 @@ begin
   Offset := Abs(Offset);
   Seconds := LongInt(Offset div 1000000000);
   Result := Result + Digits(Seconds div 3600, 2) + ':' + Digits(Seconds div 60 mod 60, 2);
+  { seconds only if there are any }
   if Offset mod 60000000000 <> 0 then
     Result := Result + ':' + Digits(Seconds mod 60, 2) + Fraction(LongInt(Offset mod 1000000000), kPrecisionAuto);
 end;
@@ -363,6 +391,7 @@ const
 var
   Minutes: Int64;
 begin
+  { rounded without the sign, so that half a minute goes away from 0 }
   Minutes := (Abs(Offset) + kMinute div 2) div kMinute;
   if Offset < 0 then
     Minutes := -Minutes;
@@ -371,9 +400,11 @@ end;
 
 function FormatCalendar(Calendar: TCalendarKind; Show: TDisplayCalendar): ShortString;
 begin
+  { ISO 8601 needs no name, unless it is asked for }
   if (Show = TDisplayCalendar.kNever) or (Show = TDisplayCalendar.kAuto) and (Calendar = TCalendarKind.kIso) then
     Exit('');
   Result := '[';
+  { a ! says that whoever reads it must understand it }
   if Show = TDisplayCalendar.kCritical then
     Result := '[!';
   Result := Result + 'u-ca=' + kCalendarNames[Calendar] + ']';
@@ -381,6 +412,7 @@ end;
 
 function ShowsWholeDate(Calendar: TCalendarKind; Show: TDisplayCalendar): Boolean;
 begin
+  { other calendars need the whole date to be read again }
   Result := (Show in [TDisplayCalendar.kAlways, TDisplayCalendar.kCritical]) or (Calendar <> TCalendarKind.kIso);
 end;
 
@@ -406,6 +438,7 @@ var
   Time: TTimeDuration;
   Text: ShortString;
 
+  { parts that are 0 are left out }
   procedure Add(Value: Int64; Letter: AnsiChar);
   begin
     if Value <> 0 then
@@ -414,6 +447,7 @@ var
 
 begin
   Result := 'P';
+  { one sign for all }
   if Duration.Sign < 0 then
     Result := '-P';
   D := Duration.Abs;
@@ -424,11 +458,14 @@ begin
   Add(D.Days, 'D');
   Result := Result + Text;
   Text := '';
+  { seconds and less are written as one number with a fraction }
   Time := TTimeDuration.FromComponents(0, 0, D.Seconds, D.Milliseconds, D.Microseconds, D.Nanoseconds);
   Add(D.Hours, 'H');
   Add(D.Minutes, 'M');
+  { something must be there, even if it is only 0 seconds }
   if (Time.Sign <> 0) or (Digits >= 0) or (Result = 'P') and (Text = '') then
     Text := Text + Number(Time.Seconds) + Fraction(Time.Subseconds, Digits) + 'S';
+  { the T only if there is a time }
   if Text <> '' then
     Result := Result + 'T' + Text;
 end;

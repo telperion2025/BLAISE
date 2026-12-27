@@ -57,6 +57,7 @@ function FloorDiv(A, B: Int64): Int64; inline;
 implementation
 
 type
+  { where in the tables the transitions are, and the rule for the time after them }
   TZone = record
     Transitions: Word;
     Before32: Byte;
@@ -70,6 +71,7 @@ type
   end;
   { month, day, day of the week, seconds, mode: of the beginning and of the end of summer time; and what it adds }
   TZoneRule = array[0..10] of LongInt;
+  { which name a zone had, and when }
   TMetazoneUse = record
     Metazone: Byte;
     Start, Stop: LongInt;
@@ -87,6 +89,7 @@ const
 function FloorDiv(A, B: Int64): Int64;
 begin
   Result := A div B;
+  { div rounds towards 0 }
   if (A < 0) and (Result * B <> A) then
     Dec(Result);
 end;
@@ -95,15 +98,19 @@ function DayOfDate(Year, Month, Day: Int64): Int64;
 var
   Era, DayOfYear: Int64;
 begin
+  { months beyond the year }
   Year := Year + FloorDiv(Month, 12);
   Month := Month - FloorDiv(Month, 12) * 12;
   { of years that begin in March }
   if Month < 2 then
     Dec(Year);
   Month := (Month + 10) mod 12;
+  { 400 years always have the same number of days }
   Era := FloorDiv(Year, 400);
   Year := Year - Era * 400;
+  { how many days the months before have }
   DayOfYear := (153 * Month + 2) div 5 + Day - 1;
+  { to the days since 1970 }
   Result := Era * 146097 + Year * 365 + Year div 4 - Year div 100 + DayOfYear - 719468;
 end;
 
@@ -115,8 +122,10 @@ begin
   Day := Day + 719468;
   Era := FloorDiv(Day, 146097);
   D := Day - Era * 146097;
+  { which year of the 400 it is }
   Y := (D - D div 1460 + D div 36524 - D div 146096) div 365;
   D := D - (365 * Y + Y div 4 - Y div 100);
+  { the month and the day from the day of the year }
   M := (5 * D + 2) div 153;
   DayOfMonth := D - (153 * M + 2) div 5 + 1;
   Month := (M + 2) mod 12;
@@ -129,11 +138,13 @@ function MonthLength(Year, Month: LongInt): LongInt;
 begin
   if Month = 1 then
   begin
+    { February }
     Result := 28;
     if (Year and 3 = 0) and ((Year mod 100 <> 0) or (Year mod 400 = 0)) then
       Result := 29;
   end
   else
+    { 31 and 30 by turns, and two of 31 in July and August }
     Result := 30 + (Month + Ord(Month < 7) and 1) and 1;
 end;
 
@@ -148,6 +159,7 @@ end;
 
 function SameName(A, B: PAnsiChar; IgnoreCase: Boolean): Boolean;
 begin
+  { as long as both are the same }
   while (A^ <> #0) and ((A^ = B^) or IgnoreCase and (Lower(A^) = Lower(B^))) do
   begin
     Inc(A);
@@ -158,6 +170,7 @@ end;
 
 function FindTimeZone(Name: PAnsiChar; IgnoreCase: Boolean): LongInt;
 begin
+  { one after the other }
   for Result := 0 to kZoneCount - 1 do
     if SameName(kZoneNames[Result], Name, IgnoreCase) then
       Exit;
@@ -192,6 +205,7 @@ var
   Length, RuleDay, RuleWeekday: LongInt;
 begin
   Length := MonthLength(Year, Month);
+  { the clock of the rule may be on another day }
   Millis := Millis + Delta;
   while Millis >= kMsPerDay do
   begin
@@ -208,6 +222,7 @@ begin
   begin
     Inc(Millis, kMsPerDay);
     Dec(Day);
+    { the day before }
     DayOfWeek := 1 + (DayOfWeek + 5) mod 7;
     if Day < 1 then
     begin
@@ -218,6 +233,7 @@ begin
       Dec(Month);
     end;
   end;
+  { another month: that is enough }
   if Month <> Rule[0] then
     Exit(1 - 2 * Ord(Month < Rule[0]));
   RuleDay := Rule[1];
@@ -242,6 +258,7 @@ begin
       RuleDay := RuleDay - (49 - RuleWeekday + RuleDay + DayOfWeek - Day) mod 7;
     end;
   end;
+  { another day, or the time of the day }
   if Day <> RuleDay then
     Exit(1 - 2 * Ord(Day < RuleDay));
   Result := Ord(Millis > Rule[3] * 1000) - Ord(Millis < Rule[3] * 1000);
@@ -254,16 +271,21 @@ var
   Year, Month, Day, DayOfWeek, Millis, Start, Stop, Delta: LongInt;
   IsSouthern: Boolean;
 begin
+  { the date on the clock }
   Days := FloorDiv(Time, kMsPerDay);
   Millis := Time - Days * kMsPerDay;
   DateOfDay(Days, Year, Month, Day);
+  { the first day of 1970 was a Thursday }
   DayOfWeek := (Days + 4) - FloorDiv(Days + 4, 7) * 7 + 1;
+  { the summer goes over the end of the year }
   IsSouthern := Rule[0] > Rule[5];
   Delta := 0;
   if Rule[4] = kUtcTime then
     Delta := -Raw;
+  { is it after the beginning of summer time? }
   Start := CompareToRule(Year, Month, Day, DayOfWeek, Millis, Delta, @Rule[0]);
   Stop := 0;
+  { only if the end can still make a difference }
   if IsSouthern <> (Start >= 0) then
   begin
     Delta := 0;
@@ -274,6 +296,7 @@ begin
     Stop := CompareToRule(Year, Month, Day, DayOfWeek, Millis, Delta, @Rule[5]);
   end;
   Result := 0;
+  { between the beginning and the end, or in the south, not between them }
   if not IsSouthern and (Start >= 0) and (Stop < 0) or IsSouthern and ((Start >= 0) or (Stop < 0)) then
     Result := Rule[10] * 1000;
 end;
@@ -290,6 +313,7 @@ function TransitionTime(const Z: TZone; Index: LongInt): Int64;
 var
   P: PLongInt;
 begin
+  { old ones take 64 bits, then come those of 32, and new ones have 64 again }
   P := @kTransitions[Z.Transitions];
   if Index < Z.Before32 then
     Exit(Int64(P[2 * Index]) shl 32 or LongWord(P[2 * Index + 1]));
@@ -323,6 +347,7 @@ var
   P: PLongInt;
 begin
   Z := @kZones[kZoneLinks[Zone]];
+  { the years after the last transition }
   if UsesRule(Z^, Time) then
   begin
     Raw := Z.FinalOffset * 1000;
@@ -356,10 +381,12 @@ var
   P: PLongInt;
 begin
   Z := @kZones[kZoneLinks[Zone]];
+  { the years after the last transition }
   if UsesRule(Z^, Time) then
   begin
     Raw := Z.FinalOffset * 1000;
     Daylight := DaylightByRule(kRules[Z.Rule], Raw, Time);
+    { near a transition, the clock as it was before }
     if (Daylight > 0) and (NonExisting = TLocalOption.kFormer) or (Daylight = 0) and (Duplicated =
       TLocalOption.kFormer) then
       Daylight := DaylightByRule(kRules[Z.Rule], Raw, Time - kRules[Z.Rule][10] * 1000);
@@ -367,9 +394,11 @@ begin
   end;
   Seconds := FloorDiv(Time, 1000);
   Index := TransitionCount(Z^) - 1;
+  { from the last one back }
   while Index >= 0 do
   begin
     Transition := TransitionTime(Z^, Index);
+    { it can only be this one if it is less than a day away }
     if Seconds >= Transition - kMaxOffset then
     begin
       P := OffsetsAfter(Z^, Index - 1);
@@ -380,6 +409,7 @@ begin
       if After >= Before then
         UsesBefore := NonExisting = TLocalOption.kLatter
       else
+        { the clock goes back: a time comes twice }
         UsesBefore := Duplicated = TLocalOption.kFormer;
       if UsesBefore then
         Inc(Transition, Before)
@@ -401,11 +431,13 @@ var
   Rule: PLongInt;
   Day, Weekday, First: LongInt;
 begin
+  { the numbers for the beginning or for the end }
   Rule := @kRules[Z.Rule][5 * Ord(not IsStart)];
   Day := Rule[1];
   Weekday := Rule[2];
   if Weekday > 0 then
   begin
+    { the first, second or later one: from which day on it is looked for }
     if Day > 0 then
     begin
       Day := 1 + (Day - 1) * 7;
@@ -427,6 +459,7 @@ begin
     Result := Result + (-Weekday - First + 7) mod 7;
   end;
   Result := Result * kMsPerDay + Int64(Rule[3]) * 1000;
+  { from the time on the clock to UTC }
   if Rule[4] <> kUtcTime then
     Dec(Result, Int64(Z.FinalOffset) * 1000);
   if (Rule[4] = kWallTime) and not IsStart then
@@ -438,6 +471,7 @@ function IsRealTransition(Zone: LongInt; Time: Int64): Boolean;
 var
   Raw, Daylight, OldRaw, OldDaylight: LongInt;
 begin
+  { at that time, and just before it }
   GetOffset(Zone, Time, Raw, Daylight);
   GetOffset(Zone, Time - 1, OldRaw, OldDaylight);
   Result := Raw + Daylight <> OldRaw + OldDaylight;
@@ -452,14 +486,17 @@ begin
   Z := @kZones[kZoneLinks[Zone]];
   Transition := 0;
   Result := True;
+  { those of the past: the first that is later }
   for Index := 0 to TransitionCount(Z^) - 1 do
   begin
     Transition := TransitionTime(Z^, Index) * 1000;
     if (Transition > Time) and not UsesRule(Z^, Transition) and IsRealTransition(Zone, Transition) then
       Exit;
   end;
+  { no rule, so there will be no more }
   if Z.Rule < 0 then
     Exit(False);
+  { from the year before on, by the rule }
   DateOfDay(FloorDiv(Time, kMsPerDay), Year, Month, Day);
   if Year < Z.FinalYear then
     Year := Z.FinalYear;
@@ -467,12 +504,14 @@ begin
   repeat
     A := RuleTransition(Z^, Year, True);
     B := RuleTransition(Z^, Year, False);
+    { in the south the end comes first in the year }
     if A > B then
     begin
       Transition := A;
       A := B;
       B := Transition;
     end;
+    { the first of the two that is later }
     if (A > Time) and UsesRule(Z^, A) then
       Transition := A
     else
@@ -489,6 +528,7 @@ var
 begin
   Z := @kZones[kZoneLinks[Zone]];
   Result := True;
+  { after the last one of the past the rule comes first }
   if UsesRule(Z^, Time - 1) then
   begin
     DateOfDay(FloorDiv(Time, kMsPerDay), Year, Month, Day);
@@ -510,6 +550,7 @@ begin
     if UsesRule(Z^, Transition) then
       Exit;
   end;
+  { those of the past, from the last one back }
   for Index := TransitionCount(Z^) - 1 downto 0 do
   begin
     Transition := TransitionTime(Z^, Index) * 1000;
@@ -527,14 +568,17 @@ var
   Key, Index: LongInt;
 begin
   Result := nil;
+  { it has no name }
   Key := LongInt(kZoneKeys[Zone]) - 1;
   if Key < 0 then
     Exit;
+  { a name of its own, which few zones have }
   if kOwnNames[Key] > 0 then
     Result := kLongNames[3 * kOwnNames[Key] + Ord(Kind)];
   if Result <> nil then
     Exit;
   Time := FloorDiv(Time, 60000);
+  { the name of the group that the zone was in at that time }
   for Index := kFirstMetazoneUse[Key] to LongInt(kFirstMetazoneUse[Key + 1]) - 1 do
     if (Time >= kMetazoneUses[Index].Start) and ((Time < kMetazoneUses[Index].Stop) or
       (kMetazoneUses[Index].Stop = High(LongInt))) then

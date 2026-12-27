@@ -125,8 +125,10 @@ implementation
 
 procedure Fail(Kind: TErrorKind; Message: PAnsiChar);
 begin
+  { this should not come back }
   if Assigned(OnTemporalError) then
     OnTemporalError(Kind, Message);
+  { nobody can deal with the error, so the program ends }
   RunError(217);
 end;
 
@@ -145,6 +147,7 @@ end;
 
 procedure ValidateUnit(Group: TUnitGroup; Unit_, Extra: TUnit);
 begin
+  { a value that is allowed here besides those of the group }
   if Unit_ = Extra then
     Exit;
   case Group of
@@ -163,6 +166,7 @@ end;
 function MaximumRoundingIncrement(Unit_: TUnit): LongInt;
 begin
   case Unit_ of
+    { how many of them the next unit has }
     TUnit.kHour: Result := 24;
     TUnit.kMinute, TUnit.kSecond: Result := 60;
     TUnit.kMillisecond, TUnit.kMicrosecond, TUnit.kNanosecond: Result := 1000;
@@ -188,11 +192,13 @@ end;
 
 function IsCalendarUnit(Unit_: TUnit): Boolean;
 begin
+  { their length depends on the date }
   Result := Unit_ >= TUnit.kWeek;
 end;
 
 function IsDateUnit(Unit_: TUnit): Boolean;
 begin
+  { the order of the units makes this possible }
   Result := Unit_ >= TUnit.kDay;
 end;
 
@@ -202,6 +208,7 @@ begin
     Result := A
   else
     Result := B;
+  { neither of them is a real unit }
   if Result <= TUnit.kAuto then
     Fail(TErrorKind.kAssert, kUnitNoAutoDuringComparison);
 end;
@@ -227,6 +234,7 @@ procedure TRoundingOptions.ValidateIncrement(Dividend: Int64; IsInclusive: Boole
 begin
   if Increment > Dividend - Ord(not IsInclusive) then
     FailRange('roundingIncrement exceeds maximum');
+  { only what divides the next unit without a rest }
   if Dividend mod Increment <> 0 then
     FailRange('dividend is not divisible by roundingIncrement');
 end;
@@ -234,6 +242,7 @@ end;
 function TRoundingOptions.Length: TInt128;
 begin
   Result := TInt128(NanosecondsOf(SmallestUnit)) * Increment;
+  { a unit without a fixed length makes no sense here }
   TemporalAssert(Result <> 0);
 end;
 
@@ -249,10 +258,12 @@ begin
   Result.LargestUnit := TUnit.kAuto;
   Result.SmallestUnit := SmallestUnit;
   Result.RoundingMode := RoundingMode;
+  { digits are cut off, unless something else was asked for }
   if RoundingMode = TRoundingMode.kNone then
     Result.RoundingMode := TRoundingMode.kTrunc;
   Result.Increment := 1;
   Digits := Precision;
+  { the unit decides how many digits there are, and only then the number that was given }
   case SmallestUnit of
     TUnit.kMinute: Digits := kPrecisionMinute;
     TUnit.kSecond: Digits := 0;
@@ -265,6 +276,7 @@ begin
         0: Result.SmallestUnit := TUnit.kSecond;
         1..9:
           begin
+            { three digits for each unit, and what is missing by the increment }
             Result.SmallestUnit := TUnit(Ord(TUnit.kSecond) - (Precision + 2) div 3);
             Result.Increment := kPowers[(9 - Precision) mod 3];
           end;
@@ -281,10 +293,12 @@ function ResolveDifference(const Options: TRoundingOptions; Operation: TDifferen
 begin
   ValidateUnit(Group, Options.LargestUnit, TUnit.kAuto);
   Result := Options;
+  { what is not given is filled in }
   if Result.Increment = 0 then
     Result.Increment := 1;
   if Result.RoundingMode = TRoundingMode.kNone then
     Result.RoundingMode := TRoundingMode.kTrunc;
+  { it is calculated the other way round, so up and down change places }
   if Operation = TDifferenceOperation.kSince then
     case Result.RoundingMode of
       TRoundingMode.kCeil: Result.RoundingMode := TRoundingMode.kFloor;
@@ -295,6 +309,7 @@ begin
   if Result.SmallestUnit = TUnit.kNone then
     Result.SmallestUnit := FallbackSmallest;
   ValidateUnit(Group, Options.SmallestUnit, TUnit.kNone);
+  { no largest unit: the usual one, but not smaller than the smallest }
   if Result.LargestUnit <= TUnit.kAuto then
     if Result.SmallestUnit > FallbackLargest then
       Result.LargestUnit := Result.SmallestUnit
@@ -302,6 +317,7 @@ begin
       Result.LargestUnit := FallbackLargest;
   if Result.LargestUnit < Result.SmallestUnit then
     FailRange(kSmallestUnitLargerThanLargestUnit);
+  { units with a next one cannot take more than that has }
   if MaximumRoundingIncrement(Result.SmallestUnit) <> 0 then
     Result.ValidateIncrement(MaximumRoundingIncrement(Result.SmallestUnit), False);
 end;
@@ -328,6 +344,7 @@ function ResolveDateTimeRounding(const Options: TRoundingOptions): TRoundingOpti
 begin
   Result := WithDefaults(Options);
   ValidateRequiredTimeUnit(Options.SmallestUnit, TUnit.kDay);
+  { only one day at a time }
   if Options.SmallestUnit = TUnit.kDay then
     Result.ValidateIncrement(1, True)
   else
@@ -339,6 +356,7 @@ begin
   if Options.SmallestUnit = TUnit.kNone then
     FailRange(kSmallestUnitIsRequired);
   Result := WithDefaults(Options);
+  { a day or more is no time }
   if MaximumRoundingIncrement(Options.SmallestUnit) = 0 then
     FailRange(kSmallestUnitNotTimeUnit);
   Result.ValidateIncrement(MaximumRoundingIncrement(Options.SmallestUnit), False);
@@ -350,6 +368,7 @@ begin
   ValidateRequiredTimeUnit(Options.SmallestUnit, TUnit.kNone);
   if NanosecondsOf(Options.SmallestUnit) = 0 then
     FailRange(kRoundToUnitInvalid);
+  { it must divide the day without a rest }
   Result.ValidateIncrement(kNsPerDay div NanosecondsOf(Options.SmallestUnit), True);
 end;
 
@@ -377,15 +396,19 @@ function Choose(Mode: TUnsignedRoundingMode; Order: LongInt; const R1, R2: TInt1
 var
   TakesSecond: Boolean;
 begin
+  { always down, or always up }
   if (Mode = TUnsignedRoundingMode.kZero) or (Mode = TUnsignedRoundingMode.kInfinity) then
     TakesSecond := Mode = TUnsignedRoundingMode.kInfinity
+  { the nearer one }
   else if Order <> 0 then
     TakesSecond := Order > 0
+  { just in the middle }
   else
     case Mode of
       TUnsignedRoundingMode.kHalfZero: TakesSecond := False;
       TUnsignedRoundingMode.kHalfInfinity: TakesSecond := True;
     else
+      { the even one of the two }
       TakesSecond := R1.DivEuclid(R2 - R1).RemEuclid(2) <> 0;
     end;
   if TakesSecond then
@@ -396,8 +419,10 @@ end;
 
 function ApplyRounding(Mode: TUnsignedRoundingMode; const Dividend, Divisor, R1, R2: TInt128): TInt128;
 begin
+  { nothing to round }
   if Dividend = R1 * Divisor then
     Exit(R1);
+  { is it nearer to the one or to the other? }
   Result := Choose(Mode, CompareInt128(Dividend - R1 * Divisor, R2 * Divisor - Dividend), R1, R2);
 end;
 
@@ -407,12 +432,14 @@ var
 begin
   Result := Number.DivEuclid(Increment);
   Rest := Number - Result * Increment;
+  { nothing to round }
   if Rest <> 0 then
     Result := Choose(Mode, CompareInt128(Rest * 2, Increment), Result, Result + 1);
 end;
 
 function RoundToIncrement(const Number, Increment: TInt128; Mode: TRoundingMode): TInt128;
 begin
+  { without the sign, for which the mode may have to change }
   Result := RoundMagnitude(Number.Abs, Increment, UnsignedRoundingMode(Mode, Number.Hi >= 0)) * Increment;
   if Number.Hi < 0 then
     Result := -Result;

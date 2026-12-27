@@ -34,6 +34,7 @@ begin
   if Name <> '' then
     for Result := 0 to High(kSetNames) do
     begin
+      { all names of one set, with commas between them }
       P := kSetNames[Result];
       repeat
         I := 1;
@@ -42,7 +43,9 @@ begin
           Inc(P);
           Inc(I);
         end;
+        { the whole name, and nothing behind it }
         if (I > Length(Name)) and (P^ in [#0, ',']) then Exit;
+        { on to the next name }
         while not (P^ in [#0, ',']) do Inc(P);
         if P^ = #0 then Break;
         Inc(P);
@@ -59,6 +62,7 @@ var P, I, J, Position: LongInt;
   begin
     Result := 0;
     Shift := 0;
+    { seven bits at a time, the lowest first; the last byte is below 128 }
     while kSetBytes[P] > 127 do
     begin
       Result := Result or (kSetBytes[P] and 127) shl Shift;
@@ -73,11 +77,13 @@ begin
   P := kSetStarts[Index];
   Ranges := nil;
   Strings := nil;
+  { how many ranges and strings there are }
   SetLength(Ranges, Number);
   SetLength(Strings, Number);
   Position := 0;
   for I := 0 to High(Ranges) do
   begin
+    { each number is the distance from the one before }
     Ranges[I].First := Position + Number;
     Ranges[I].Last := Ranges[I].First + Number;
     Position := Ranges[I].Last + 1;
