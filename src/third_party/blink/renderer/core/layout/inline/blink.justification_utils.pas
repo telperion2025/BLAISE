@@ -24,10 +24,13 @@ uses
   blink.shape_result, blink.shape_result_spacing, blink.inline_item;
 
 const
+  { in the text it stands for a box }
   kObjectReplacementCharacter = #$FFFC;
 
+{ where text-justify lets the text get wider }
 function MethodOf(Piece: TInlineItemResult): TTextJustify;
 begin
+  { only what has an object has a style }
   if Piece.Item.LayoutObject = nil then
     Exit(kJustifyNone);
   case Piece.Item.Style.TextJustify of
@@ -45,6 +48,7 @@ var
   I: LongInt;
   Last: TInlineItemResult;
 
+  { a hyphen at the end is not in the text }
   procedure CountHyphen;
   begin
     if Last.IsHyphenated then
@@ -55,8 +59,10 @@ var
   var
     Start, End_: LongInt;
   begin
+    { spaces that hang over get nothing }
     if (Piece.StartOffset >= EndOffset) or Piece.HasOnlyPreWrapTrailingSpaces then
       Exit;
+    { text, cut at the end of the line }
     if Piece.ShapeResult <> nil then
     begin
       Start := Piece.ShapeResult.StartIndex;
@@ -65,6 +71,7 @@ var
         End_ := EndOffset;
       Spacing.CountOpportunities(MethodOf(Piece), SV(Copy(Spacing.Text, Start + 1, End_ - Start)), Line.BaseDirection);
     end
+    { a box in the line has room beside it too }
     else if Piece.Item.ItemType = TInlineItemType.kAtomicInline then
       Spacing.CountOpportunity(MethodOf(Piece), kObjectReplacementCharacter);
   end;
@@ -72,7 +79,9 @@ var
 begin
   if Line.Results = nil then
     Exit;
+  { only the last text can end with a hyphen }
   Last := Line.Results[High(Line.Results)];
+  { from right to left the last one is seen first }
   if Line.BaseDirection = TTextDirection.kRtl then
   begin
     CountHyphen;
@@ -87,6 +96,7 @@ begin
   end;
 end;
 
+{ now each piece gets its share }
 procedure Widen(Line: TLineInfo; var Spacing: TShapeResultSpacing);
 var
   Piece: TInlineItemResult;
@@ -99,13 +109,16 @@ begin
       Break;
     if Piece.ShapeResult <> nil then
     begin
+      { the letters are shared with the item, so a copy is made wider }
       Shape := Piece.ShapeResult.CreateShapeResult;
       Shape.ApplyExpansion(MethodOf(Piece), Spacing, Piece.StartOffset - Shape.StartIndex);
       Piece.InlineSize := Shape.SnappedWidth;
+      { the hyphen itself does not get wider }
       if Piece.IsHyphenated then
         Piece.InlineSize := Piece.InlineSize + Piece.HyphenInlineSize;
       Piece.ShapeResult := TShapeResultView.Create(Shape);
     end
+    { the room is kept in finer units, and rounded here }
     else if Piece.Item.ItemType = TInlineItemType.kAtomicInline then
     begin
       Spacing.ComputeExpansionOf(MethodOf(Piece), kObjectReplacementCharacter, Before, After);
@@ -121,19 +134,24 @@ var
   EndOffset: LongInt;
   Text: UnicodeString;
 begin
+  { without spaces at the end }
   EndOffset := Line.EndOffsetForJustify;
+  { nothing to share }
   if Line.IsEmptyLine or (Space <= 0) or (EndOffset = Line.StartOffset) then
     Exit(False);
   Text := Line.ItemsData.Text;
+  { what is behind does not belong to the line }
   if EndOffset <> Line.EndTextOffset then
     Text := Copy(Text, 1, EndOffset);
   if Text = '' then
     Exit(False);
   Spacing := TShapeResultSpacing.Create(Text);
+  { first it counts, and then it knows how much each place gets }
   Spacing.BeginExpansionSetup(InlineUnitFromLayoutUnit(Space));
   CountOpportunities(Line, EndOffset, Spacing);
   Spacing.EndExpansionSetup;
   Result := Spacing.HasExpansion;
+  { only if there was a place }
   if Result then
     Widen(Line, Spacing);
 end;

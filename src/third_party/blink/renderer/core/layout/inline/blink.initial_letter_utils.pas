@@ -28,11 +28,13 @@ uses
 
 type
   TInitialLetter = record
+    { how many lines high the letter is, and how many it goes down }
     Size: Single;
     Sink: LongInt;
     IsRaise, IsIntegerSink: Boolean;
   end;
 
+{ reads the value of initial-letter: one number, or a number with a second one or a word }
 function InitialLetterOf(Style: TComputedStyle): TInitialLetter;
 var
   Value, Second: TCSSValue;
@@ -46,22 +48,27 @@ begin
       Second := TCSSValueList(Value)[1];
     Value := TCSSValueList(Value)[0];
   end;
+  { the first is the size in lines }
   if Value is TCSSPrimitiveValue then
     Result.Size := TCSSPrimitiveValue(Value).ComputeNumber(nil);
+  { a whole number of lines to go down }
   if Second is TCSSPrimitiveValue then
   begin
     Result.IsIntegerSink := True;
     Result.Sink := Round(TCSSPrimitiveValue(Second).ComputeNumber(nil));
   end
+  { raise: the letter stands on the first line }
   else if (Second <> nil) and IsWordValue(Second, TCSSValueID.kRaise) then
   begin
     Result.IsRaise := True;
     Result.Sink := 1;
   end
+  { with nothing said it goes down as far as it is high }
   else
     Result.Sink := Floor(Result.Size);
 end;
 
+{ what is really drawn of the letters, from the upper side of the font }
 function InkBounds(Shape: TShapeResultView; Style: TComputedStyle; out Baseline: TLayoutUnit): TLogicalRect;
 var
   Bounds: TPhysicalRect;
@@ -71,6 +78,7 @@ begin
   Result := TLogicalRect.Create(Bounds.Left, Bounds.Top + Baseline, Bounds.Width, Bounds.Height);
 end;
 
+{ letters that lie on their side in vertical text have no baseline of use here }
 function StandsUpright(Style: TComputedStyle): Boolean;
 begin
   Result := IsHorizontalTypographicMode(Style.GetWritingMode) or (Style.TextOrientation = TCSSValueID.kSideways);
@@ -81,6 +89,7 @@ var
   Piece: TInlineItemResult;
   Baseline: TLayoutUnit;
 begin
+  { text counts as wide as its ink, all else as usual }
   Result := Line.TextIndent;
   for Piece in Line.Results do
     if (Piece.ShapeResult = nil) or (Piece.Item.ItemType <> TInlineItemType.kText) then
@@ -102,11 +111,13 @@ begin
     if (Item.ShapeResult = nil) or (Item.Item = nil) or (Item.Item.ItemType <> TInlineItemType.kText) then
       Continue;
     Style := Item.Style;
+    { the ink begins at the left side of the box, without the empty room before the letter }
     Bounds := InkBounds(Item.ShapeResult, Style, Baseline);
     Item.Rect.Offset.InlineOffset := Item.Rect.Offset.InlineOffset - Bounds.Offset.InlineOffset;
     Item.Rect.Offset.BlockOffset :=
       -Style.Font.PrimaryFont.FontMetrics.GetFontHeight(Style.GetFontBaseline).Ascent;
     Item.InlineSize := Bounds.Size.InlineSize;
+    { upright letters stand on their baseline, others are put in the middle }
     if StandsUpright(Style) then
       Ascent := Baseline - Bounds.Offset.BlockOffset
     else
@@ -124,6 +135,7 @@ var
   Size, Sink: LongInt;
   Metrics: TFontHeight;
 begin
+  { all sizes here are in lines of the paragraph, and not of the letter }
   Letter := InitialLetterOf(Fragment.Style);
   LineHeight := Paragraph.ComputedLineHeight;
   Size := Ceil(Letter.Size);
@@ -132,16 +144,21 @@ begin
   else
     Sink := Size;
   StartAdjust := LayoutUnit(0);
+  { it goes down further than it is high: its lower side is on the last of these lines }
   if Size < Sink then
     Exit(LineHeight * Sink - BlockSize);
+  { this many lines of the letter are above the first line }
   StartAdjust := LineHeight * (Size - Sink);
   if not StandsUpright(Fragment.Style) then
     Exit((LineHeight * Size - BlockSize) / 2);
+  { the letter ends on the baseline of a line, not on its lower side }
   Ascent := Fragment.FirstBaseline.ValueOr(LayoutUnit(0));
   if Paragraph.GetWritingDirection.IsFlippedLines then
     Ascent := BlockSize - Ascent;
+  { where that baseline is in a line with this line-height }
   Metrics := Paragraph.Font.PrimaryFont.FontMetrics.GetFontHeight(Paragraph.GetFontBaseline);
   Metrics.AddLeading(CalculateLeadingSpace(LineHeight, Metrics));
+  { the size need not be a whole number, so this is counted with fractions }
   Result := LayoutUnit(LineHeight.ToFloat * Letter.Size) - Ascent - Metrics.Descent;
 end;
 
@@ -155,6 +172,7 @@ var
   Start, End_: TBfcOffset;
   FloatType: TFloatType;
 begin
+  { there is only one such box in a line }
   for Item in Line.Items do
     if Item.IsInitialLetterBox then
       Break;
@@ -163,14 +181,18 @@ begin
   BlockOffset := BoxBlockOffset(Item.LayoutResult.Box, Size.BlockSize, Info.LineStyle, StartAdjust) +
     Margins.BlockStart;
   Info.InitialLetterBlockStartAdjustment := StartAdjust;
+  { the line will be moved down by as much as the letter stands out }
   Adjusted := BlockOffset - StartAdjust;
+  { in these writing modes lines go the other way }
   if Mode.IsFlippedLines then
     Adjusted := Info.LineStyle.ComputedLineHeight - Adjusted - Size.BlockSize;
   Item.Rect.Offset.BlockOffset := Adjusted - LineMetrics.Ascent;
 
+  { now the room with its margins, which other lines must keep free }
   InlineOffset := Item.Rect.Offset.InlineOffset;
   MarginBox := TLogicalSize.Create((Size.InlineSize + Margins.InlineSum).ClampNegativeToZero,
     (Size.BlockSize + Margins.BlockSum).ClampNegativeToZero);
+  { it acts like a float, on the side where the text begins }
   if Mode.Direction = TTextDirection.kLtr then
   begin
     FloatType := TFloatType.kLeft;
@@ -182,10 +204,12 @@ begin
     Start.LineOffset := LineOrigin.LineOffset + InlineOffset + Size.InlineSize - MarginBox.InlineSize +
       Margins.InlineEnd;
   end;
+  { it never begins below the line }
   Start.BlockOffset := LineOrigin.BlockOffset + MinUnit(BlockOffset - Margins.BlockStart, LayoutUnit(0));
   End_ := TBfcOffset.Create(Start.LineOffset + MarginBox.InlineSize,
     LineOrigin.BlockOffset + BlockOffset - Margins.BlockStart + MarginBox.BlockSize);
   Result := TExclusionArea.CreateForInitialLetterBox(TBfcRect.Create(Start, End_), FloatType);
+  { the block must be at least so high }
   Info.InitialLetterBoxBlockSize := Result.Rect.BlockSize;
 end;
 
