@@ -14,13 +14,12 @@ procedure InstallIntl;
 implementation
 
 uses
-  icu.uloc, v8.builtins, v8.contexts, v8.dictionary, v8.install, v8.intl_objects, v8.js_locale, v8.js_number_format,
-    v8.js_objects,
-  v8.objects, v8.roots, v8.string_;
+  icu.uloc, v8.builtins, v8.contexts, v8.dictionary, v8.install, v8.intl_objects, v8.js_date_time_format, v8.js_locale,
+  v8.js_number_format, v8.js_objects, v8.objects, v8.roots, v8.string_;
 
 var
   { the numbers of these functions, or 0 if they have none yet }
-  BoundFormatCode, LocaleCode: LongInt;
+  BoundFormatCode, BoundDateFormatCode, LocaleCode: LongInt;
 
 { --- Intl itself --- }
 
@@ -43,13 +42,22 @@ begin
   Result := NumberFormatFormat(B);
 end;
 
-{ the same each time. V is the object }
-function BoundFunctionOf(V: TTagged; Length: LongInt): TTagged;
+function BoundDateFormat(const A: TArguments): TTagged;
+var
+  B: TArguments;
+begin
+  B := A;
+  B.Receiver := ClosureSlot(A.Callee, 0)^;
+  Result := DateTimeFormatFormat(B);
+end;
+
+{ the same each time. V is the object, and Code the number of the function }
+function BoundFunctionOf(V: TTagged; Code, Length: LongInt): TTagged;
 begin
   Result := IntlExtra(V)^;
   if Result <> UndefinedValue then
     Exit;
-  Result := NewBuiltinClosure(BoundFormatCode, EmptyString, Length, 1);
+  Result := NewBuiltinClosure(Code, EmptyString, Length, 1);
   ClosureSlot(Result, 0)^ := V;
   IntlExtra(V)^ := Result;
 end;
@@ -58,10 +66,22 @@ end;
 function NumberFormatGetFormat(const A: TArguments): TTagged;
 begin
   Result := BoundFunctionOf(UnwrapIntl(A.Receiver, TIntlKind.kNumberFormat, 'get Intl.NumberFormat.prototype.format'),
-    1);
+    BoundFormatCode, 1);
+end;
+
+{ get Intl.DateTimeFormat.prototype.format }
+function DateTimeFormatGetFormat(const A: TArguments): TTagged;
+begin
+  Result := BoundFunctionOf(UnwrapIntl(A.Receiver, TIntlKind.kDateTimeFormat,
+    'get Intl.DateTimeFormat.prototype.format'), BoundDateFormatCode, 1);
 end;
 
 { --- supportedLocalesOf --- }
+
+function DateTimeFormatSupportedLocalesOf(const A: TArguments): TTagged;
+begin
+  Result := SupportedLocalesOf(A, TLocaleData.kCalendar, 'Intl.DateTimeFormat.supportedLocalesOf');
+end;
 
 function NumberFormatSupportedLocalesOf(const A: TArguments): TTagged;
 begin
@@ -113,6 +133,7 @@ begin
   if BoundFormatCode = 0 then
   begin
     BoundFormatCode := RegisterBuiltin(BoundFormat);
+    BoundDateFormatCode := RegisterBuiltin(BoundDateFormat);
     LocaleCode := RegisterBuiltin(LocaleMethod);
   end;
   Intl := NewPlainObject;
@@ -121,6 +142,15 @@ begin
   InstallToStringTag(Intl, 'Intl');
   InstallFunction(Intl, 'getCanonicalLocales', GetCanonicalLocales, 1);
   InstallFunction(Intl, 'supportedValuesOf', SupportedValuesOf, 1);
+
+  { dates and times }
+  P := InstallService(Intl, TIntlKind.kDateTimeFormat, 'DateTimeFormat', 'Intl.DateTimeFormat',
+    DateTimeFormatConstructor, DateTimeFormatSupportedLocalesOf, 0);
+  InstallFunction(P, 'resolvedOptions', DateTimeFormatResolvedOptions, 0);
+  InstallFunction(P, 'formatToParts', DateTimeFormatFormatToParts, 1);
+  InstallAccessor(P, 'format', DateTimeFormatGetFormat);
+  InstallFunction(P, 'formatRange', DateTimeFormatFormatRange, 2);
+  InstallFunction(P, 'formatRangeToParts', DateTimeFormatFormatRangeToParts, 2);
 
   { numbers }
   P := InstallService(Intl, TIntlKind.kNumberFormat, 'NumberFormat', 'Intl.NumberFormat', NumberFormatConstructor,

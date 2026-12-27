@@ -83,6 +83,12 @@ Chromium has parts of its own from others. These come from [ICU](https://icu.uni
 | `src/third_party/icu/icu.plurrule.pas` | `source/i18n/plurrule.cpp`, `plurranges` |
 | `src/third_party/icu/icu.number_format.pas` | `source/i18n/number_*.cpp`, `numrange_impl.cpp`, `dcfmtsym.cpp`, `formatted_string_builder.cpp`, `ucurr.cpp` |
 | `src/third_party/icu/icu.calendar.pas` | `source/i18n/calendar.cpp`, `ucal.cpp`, `dtptngen.cpp`, `timezone.cpp`, `zonemeta.cpp`; `source/common/loclikely.cpp` |
+| `src/third_party/icu/icu.dtptngen.pas` | `source/i18n/dtptngen.cpp` |
+| `src/third_party/icu/icu.dtfmtsym.pas` | `source/i18n/dtfmtsym.cpp`, `dayperiodrules.cpp` |
+| `src/third_party/icu/icu.smpdtfmt.pas` | `source/i18n/smpdtfmt.cpp`, `datefmt.cpp` |
+| `src/third_party/icu/icu.dtitvfmt.pas` | `source/i18n/dtitvfmt.cpp`, `dtitvinf.cpp`, `formattedval_iterimpl.cpp` |
+| `src/third_party/icu/icu.tzfmt.pas` | `source/i18n/tzfmt.cpp`, `tzgnames.cpp`, `tznames.cpp`, `tznames_impl.cpp`, `zonemeta.cpp` |
+| `src/third_party/icu/icu.calendar_fields.pas` | `source/i18n/calendar.cpp`, `gregocal.cpp`, `chnsecal.cpp`, `erarules.cpp` and the other calendars |
 | `src/third_party/icu/icu.uts46.pas` | `source/common/uts46.cpp` |
 | `src/third_party/icu/icu.uchar.pas`, `icu.normalizer2.pas`, `icu.uniset.pas` | Written for BLAISE, to answer as `uchar.h`, `normalizer2.h` and `uniset.h` do |
 | `src/third_party/icu/icu.uscript.pas` | Written for BLAISE, to answer as `uscript.h` does |
@@ -657,6 +663,7 @@ V8 is in Chromium's folder `v8`, under its own BSD licence: `licences/v8.txt`. T
 | `objects/v8.intl_objects.pas` | `objects/intl-objects.*` |
 | `objects/v8.js_locale.pas` | `objects/js-locale.*` |
 | `objects/v8.js_modules.pas` | `objects/module.*` |
+| `objects/v8.js_date_time_format.pas` | `objects/js-date-time-format.*` |
 | `objects/v8.js_number_format.pas` | `objects/js-number-format.*` and `js-plural-rules.*` |
 | `objects/v8.js_objects.pas` | `objects/js-objects.*`, `objects.*`, `lookup.*`, `elements.*`, `keys.*`, `js-proxy.h`, `js-array.*`, `js-function.*`, `property-descriptor.*`, `arguments.*` and `accessors.*` |
 | `objects/v8.map.pas` | `objects/map.*`, `descriptor-array.*`, `transitions.*`, `lookup-cache.*` and `map-updater.*` |

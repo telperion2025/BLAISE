@@ -3,7 +3,8 @@
   v8/src/init/bootstrapper.cc. Copyright 2021 the V8 project authors. Pascal version copyright (c) 2026 telperion2025.
   BSD licence, see licences/v8.txt. What they do with dates is in third_party/temporal_rs.
   What is different here: all methods and getters are one function, and which one it is stands in a table. Temporal is
-  made at once and not when a script first asks for it. toLocaleString does as toString. }
+  made at once and not when a script first asks for it. The toLocaleString of a
+  Duration does as toString. }
 unit v8.builtins_temporal;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
@@ -20,7 +21,7 @@ uses
   blaise.platform, icu.timezone, icu_calendar, ixdtf, temporal_rs.builtins, temporal_rs.calendar, temporal_rs.duration,
     timezone_provider.normalizer,
   temporal_rs.int128, temporal_rs.iso, temporal_rs.options, temporal_rs.parsers, temporal_rs.time_zone, v8.bigint,
-  v8.builtins, v8.contexts, v8.date, v8.dictionary, v8.install, v8.isolate, v8.js_objects, v8.map, v8.message_template,
+  v8.builtins, v8.contexts, v8.date, v8.dictionary, v8.install, v8.isolate, v8.js_date_time_format, v8.js_objects, v8.map, v8.message_template,
   v8.object_, v8.objects, v8.option_utils, v8.roots, v8.string_;
 
 type
@@ -1992,6 +1993,80 @@ begin
   Result := TextToString(S);
 end;
 
+{ --- for Intl.DateTimeFormat --- }
+
+{ the name of a calendar in ICU's data }
+function NameInData(Calendar: TCalendarKind): ShortString;
+begin
+  case Calendar of
+    TCalendarKind.kGregorian: Result := 'gregorian';
+    TCalendarKind.kEthiopianAmeteAlem: Result := 'ethiopic-amete-alem';
+  else
+    Result := kCalendarNames[Calendar];
+  end;
+end;
+
+{ milliseconds since 1970 of a date and a time, as if they were UTC }
+function UtcMilliseconds(const Date: TIsoDate; const Time: TIsoTime): Double;
+begin
+  Result := TIsoDateTime.Unchecked(Date, Time).ToNanoseconds.DivEuclid(1000000).ToInt64;
+end;
+
+{ The hook of v8.js_date_time_format. A date without a time is taken at noon,
+  and a time without a date on the first day of 1970. }
+function ReadTemporal(V: TTagged; out R: TDateRecord; out Calendar: ShortString; out CanBeWritten: Boolean): Boolean;
+const
+  kPatterns: array[TKind] of TPatternKind = (TPatternKind.kDate, TPatternKind.kInstant, TPatternKind.kPlainDate,
+    TPatternKind.kPlainDateTime, TPatternKind.kPlainMonthDay, TPatternKind.kPlainTime, TPatternKind.kPlainYearMonth,
+    TPatternKind.kInstant);
+var
+  Kind: TKind;
+  P: Pointer;
+begin
+  Calendar := '';
+  Result := KindOf(V, Kind);
+  if not Result then
+    Exit;
+  R.Kind := kPatterns[Kind];
+  R.IsPlain := Kind <> TKind.kInstant;
+  R.Time := 0;
+  { a ZonedDateTime has a zone of its own, which the format may not know }
+  CanBeWritten := not (Kind in [TKind.kDuration, TKind.kZonedDateTime]);
+  P := Data(V);
+  case Kind of
+    TKind.kInstant: R.Time := PInt128(P).DivEuclid(1000000).ToInt64;
+    TKind.kPlainTime: R.Time := UtcMilliseconds(TIsoDate.Create(1970, 1, 1), PIsoTime(P)^);
+    TKind.kPlainDate, TKind.kPlainMonthDay, TKind.kPlainYearMonth:
+      begin
+        R.Time := UtcMilliseconds(PPlainDate(P).Iso, kNoon);
+        Calendar := NameInData(PPlainDate(P).Calendar);
+      end;
+    TKind.kPlainDateTime:
+      begin
+        R.Time := UtcMilliseconds(PPlainDateTime(P).Iso.Date, PPlainDateTime(P).Iso.Time);
+        Calendar := NameInData(PPlainDateTime(P).Calendar);
+      end;
+  end;
+end;
+
+{ toLocaleString(locales, options) }
+function ToLocaleText(const C: TCall; const A: TArguments): TTagged;
+const
+  { what a type has of a date and a time }
+  kPartsOf: array[TKind] of TDateParts = (TDateParts.kAny, TDateParts.kAny, TDateParts.kDate, TDateParts.kAny,
+    TDateParts.kDate, TDateParts.kTime, TDateParts.kDate, TDateParts.kAny);
+var
+  Z: PZonedDateTime;
+  Service: ShortString;
+begin
+  Service := 'Temporal.' + kNames[C.Kind] + '.prototype.toLocaleString'#0;
+  if C.Kind <> TKind.kZonedDateTime then
+    Exit(TemporalToLocaleText(A.Receiver, A[0], A[1], kPartsOf[C.Kind], kPartsOf[C.Kind], @Service[1]));
+  Z := Data(A.Receiver);
+  Result := ZonedToLocaleText(Z.Ns.DivEuclid(1000000).ToInt64, TextToString(Z.Zone.Identifier),
+    NameInData(Z.Calendar), A[0], A[1], @Service[1]);
+end;
+
 { with < and > dates would be compared as text, so it is better to throw }
 procedure DoNotUse(Kind: TKind);
 var
@@ -2062,7 +2137,12 @@ begin
         Exit(Round(C, A));
     TMethod.kTotal: Exit(Total(C, A));
     TMethod.kEquals: Exit(Equals(C, A));
-    TMethod.kToLocaleString, TMethod.kToString, TMethod.kToJSON: Exit(ToText(C, A));
+    TMethod.kToLocaleString:
+      if C.Kind = TKind.kDuration then
+        Exit(ToText(C, A))
+      else
+        Exit(ToLocaleText(C, A));
+    TMethod.kToString, TMethod.kToJSON: Exit(ToText(C, A));
     TMethod.kGetTimeZoneTransition: Exit(Transition(C, A));
     { the first moment, which is not midnight everywhere }
     TMethod.kStartOfDay: Exit(NewZoned(ZonedDateTimeWithTime(PZonedDateTime(P)^, False, kMidnight)));
@@ -2484,6 +2564,7 @@ procedure InstallTemporal;
 var
   Temporal, Now_, P: TTagged;
 begin
+  TemporalReader := ReadTemporal;
   { the numbers are the same for all pages, so this is done once }
   if FieldCode = 0 then
   begin

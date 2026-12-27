@@ -104,6 +104,8 @@ An object of `Intl` keeps the options that it was made with, as bytes. The Pasca
 
 Numbers were compared with Chromium in 62,500 cases with many languages and options. 47 are different, and all of them on purpose: Chromium has mistakes there.
 
+Dates are written in the 18 calendars and with the 60 or so numbering systems of ICU, alone, in parts and as ranges. `toLocaleString` of dates, numbers, arrays and `Temporal` goes the same way. 21,900 cases were compared with Chromium, chosen at random from languages, calendars, options and points in time, and all are the same. One thing was left out of the comparison: the letters that Hebrew uses as numbers are written without a mistake that Chromium makes there.
+
 ## Above 2 GB
 
 Objects of JavaScript have addresses of 32 bits. GIOCONDA gives out memory above 2 GB, where such an address is a negative number if it is taken for a signed one, and one place in the compiler did so. The platform for Linux now begins just below 2 GB, so every test there has objects on both sides.

@@ -24,9 +24,7 @@ type
     Year, Month, Day, Weekday, Hour, Minute, Second, Millisecond: LongInt;
   end;
 
-  TDateText = (kLocalDate, kLocalTime, kLocalDateAndTime, kUtcDateAndTime, kIsoDateAndTime,
-    { as Americans write them }
-    kLocaleDate, kLocaleTime, kLocaleDateAndTime);
+  TDateText = (kLocalDate, kLocalTime, kLocalDateAndTime, kUtcDateAndTime, kIsoDateAndTime);
 
 { --- the arithmetic of the standard. NaN if it cannot be --- }
 
@@ -358,33 +356,6 @@ var
     T.Add(')');
   end;
 
-  procedure AddAmericanDate;
-  begin
-    T.AddNumber(D.Month + 1, 1);
-    T.Add('/');
-    T.AddNumber(D.Day, 1);
-    T.Add('/');
-    { there was no year 0 }
-    if D.Year <= 0 then
-      T.AddNumber(1 - D.Year, 1)
-    else
-      T.AddNumber(D.Year, 1);
-  end;
-
-  { 0 to 23 as 12, 1 to 11, 12, 1 to 11 }
-  procedure AddAmericanTime;
-  begin
-    T.AddNumber((D.Hour + 11) mod 12 + 1, 1);
-    T.Add(':');
-    T.AddNumber(D.Minute, 2);
-    T.Add(':');
-    T.AddNumber(D.Second, 2);
-    if D.Hour < 12 then
-      T.Add(' AM')
-    else
-      T.Add(' PM');
-  end;
-
 begin
   { the same in all of them. toISOString throws before }
   if IsNaN(Time) then
@@ -440,14 +411,6 @@ begin
         T.Add('.');
         T.AddNumber(D.Millisecond, 3);
         T.Add('Z');
-      end;
-    TDateText.kLocaleDate: AddAmericanDate;
-    TDateText.kLocaleTime: AddAmericanTime;
-    TDateText.kLocaleDateAndTime:
-      begin
-        AddAmericanDate;
-        T.Add(', ');
-        AddAmericanTime;
       end;
   end;
   Result := NewOneByteString(@T.Chars, T.Length);

@@ -17,7 +17,7 @@ function DateValue(V: TTagged): Double; inline;
 implementation
 
 uses
-  v8.builtins, v8.contexts, v8.date, v8.dictionary, v8.execution, v8.install, v8.isolate, v8.js_objects,
+  v8.builtins, v8.contexts, v8.date, v8.dictionary, v8.execution, v8.install, v8.isolate, v8.js_date_time_format, v8.js_objects,
   v8.message_template,
   v8.messages, v8.object_, v8.roots, v8.string_;
 
@@ -433,19 +433,22 @@ end;
 function DateToLocaleString(const A: TArguments): TTagged;
 begin
   CheckThis(A, 'Date.prototype.toLocaleString');
-  Result := DateToString(DateValue(A.Receiver), TDateText.kLocaleDateAndTime);
+  Result := DateToLocaleText(DateValue(A.Receiver), A[0], A[1], TDateParts.kAny, TDateParts.kAny,
+    'Date.prototype.toLocaleString');
 end;
 
 function DateToLocaleDateString(const A: TArguments): TTagged;
 begin
   CheckThis(A, 'Date.prototype.toLocaleDateString');
-  Result := DateToString(DateValue(A.Receiver), TDateText.kLocaleDate);
+  Result := DateToLocaleText(DateValue(A.Receiver), A[0], A[1], TDateParts.kDate, TDateParts.kDate,
+    'Date.prototype.toLocaleDateString');
 end;
 
 function DateToLocaleTimeString(const A: TArguments): TTagged;
 begin
   CheckThis(A, 'Date.prototype.toLocaleTimeString');
-  Result := DateToString(DateValue(A.Receiver), TDateText.kLocaleTime);
+  Result := DateToLocaleText(DateValue(A.Receiver), A[0], A[1], TDateParts.kTime, TDateParts.kTime,
+    'Date.prototype.toLocaleTimeString');
 end;
 
 function DateToJson(const A: TArguments): TTagged;

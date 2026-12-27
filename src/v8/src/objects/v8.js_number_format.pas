@@ -65,8 +65,13 @@ procedure QuantityOfDouble(Value: Double; out Q: TDecimalQuantity);
 function FormatterFor(const D: TNumberFormatData): TNumberFormatter;
 { a string }
 function FormatNumber(const D: TNumberFormatData; V: TTagged): TTagged;
+{ the same with the options of a page, for toLocaleString. V is a number or a BigInt }
+function NumberToLocaleText(V, Locales, Options: TTagged; Service: PAnsiChar): TTagged;
 { what a page calls this piece of a number }
 function NameOfField(Field: TField): PAnsiChar;
+{ Chooses a language, and the digits for it. Numbers is the option for them, or '' }
+procedure ResolveNumbers(Requested: TTagged; const Numbers: TIntlWord; Kind: TIntlKind; out R: TResolvedLocale;
+  var D: TNumberFormatData);
 { without any wishes }
 procedure SetPlainNumber(const DataName, NumberingSystem: RawByteString; out D: TNumberFormatData);
 
@@ -298,6 +303,23 @@ begin
     ThrowRangeError(TMessageTemplate.kValueOutOfRange, V, AsciiString(Service), InternalizeAscii('useGrouping'));
 end;
 
+procedure ResolveNumbers(Requested: TTagged; const Numbers: TIntlWord; Kind: TIntlKind; out R: TResolvedLocale;
+  var D: TNumberFormatData);
+begin
+  ResolveLocale(Requested, TLocaleData.kNumbers, [TIntlKey.kNumbers], R);
+  if (Numbers <> '') and IsKnownNumbers(Numbers) then
+  begin
+    { the option is stronger than what is in the tag }
+    if R.Values[TIntlKey.kNumbers] <> Numbers then
+      DropKeyword(R, TIntlKey.kNumbers);
+    R.Values[TIntlKey.kNumbers] := Numbers;
+  end;
+  SetHeader(D.Header, Kind, R);
+  D.NumberingSystem := R.Values[TIntlKey.kNumbers];
+  if D.NumberingSystem = '' then
+    SetUsualNumbers(D);
+end;
+
 procedure InitNumberFormat(Locales, Options: TTagged; Service: PAnsiChar; out D: TNumberFormatData);
 var
   Requested, CurrencyValue, UnitValue: TTagged;
@@ -312,18 +334,7 @@ begin
   Options := CoerceOptionsToObject(Options);
   ReadLocaleMatcher(Options, Service);
   GetWordOption(Options, 'numberingSystem', Numbers);
-  ResolveLocale(Requested, TLocaleData.kNumbers, [TIntlKey.kNumbers], R);
-  if (Numbers <> '') and IsKnownNumbers(Numbers) then
-  begin
-    { the option is stronger than what is in the tag }
-    if R.Values[TIntlKey.kNumbers] <> Numbers then
-      DropKeyword(R, TIntlKey.kNumbers);
-    R.Values[TIntlKey.kNumbers] := Numbers;
-  end;
-  SetHeader(D.Header, TIntlKind.kNumberFormat, R);
-  D.NumberingSystem := R.Values[TIntlKey.kNumbers];
-  if D.NumberingSystem = '' then
-    SetUsualNumbers(D);
+  ResolveNumbers(Requested, Numbers, TIntlKind.kNumberFormat, R, D);
   D.Style := TNumberStyle(GetStringOption(Options, 'style', Service, kStyles, 0));
   CurrencyValue := GetStringOption(Options, 'currency');
   Code := '';
@@ -456,6 +467,14 @@ var
 begin
   QuantityOf(V, Q);
   Result := StringFromUnicode(FormatterFor(D).Format(Q).Text);
+end;
+
+function NumberToLocaleText(V, Locales, Options: TTagged; Service: PAnsiChar): TTagged;
+var
+  D: TNumberFormatData;
+begin
+  InitNumberFormat(Locales, Options, Service, D);
+  Result := FormatNumber(D, V);
 end;
 
 function NameOfField(Field: TField): PAnsiChar;

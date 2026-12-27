@@ -1451,13 +1451,7 @@ begin
       if IsLocale then
       begin
         Method := GetV(Value, KeyOfName(InternalizeAscii('toLocaleString')));
-        { what was not given is not passed on, as the function can count its arguments }
-        if Options <> UndefinedValue then
-          Value := Call(Method, Value, Locales, Options)
-        else if Locales <> UndefinedValue then
-          Value := Call(Method, Value, Locales)
-        else
-          Value := Call(Method, Value);
+        Value := Call(Method, Value, Locales, Options);
       end;
       B.AddString(ToString(Value));
     end

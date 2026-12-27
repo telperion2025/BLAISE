@@ -26,7 +26,7 @@ function RadixOf(V: TTagged): LongInt;
 implementation
 
 uses
-  v8.bigint, v8.builtins, v8.contexts, v8.dictionary, v8.dtoa, v8.install, v8.isolate, v8.js_objects, v8.map,
+  v8.bigint, v8.builtins, v8.contexts, v8.dictionary, v8.dtoa, v8.install, v8.isolate, v8.js_number_format, v8.js_objects, v8.map,
   v8.message_template, v8.messages, v8.object_, v8.roots, v8.string_;
 
 { the prototype of Number is itself a Number with 0 in it, that of Boolean one with false }
@@ -248,56 +248,11 @@ begin
   Result := ThisNumber(A, 'Number.prototype.valueOf');
 end;
 
-{ digits in groups of three, as in English }
-procedure AddGroups(var B: TStringBuilder; const C: TChars; First, Last: LongInt);
-var
-  I: LongInt;
-begin
-  for I := First to Last - 1 do
-  begin
-    if (I > First) and ((Last - I) mod 3 = 0) then
-      B.AddChar(Ord(','));
-    B.AddChar(CharAt(C, I));
-  end;
-end;
-
-{ for English, with at most three digits behind the point }
+{ toLocaleString(locales, options), as Intl.NumberFormat writes it }
 function NumberToLocaleString(const A: TArguments): TTagged;
-var
-  Value: Double;
-  C: TChars;
-  Text: TTagged;
-  B: TStringBuilder;
-  First, Point, Last: LongInt;
 begin
-  Value := NumberValue(ThisNumber(A, 'Number.prototype.toLocaleString'));
-  B.Init;
-  { NaN has a name and no digits }
-  if IsNaN(Value) then
-    Exit(Str[sNaN]);
-  if not IsFinite(Value) then
-  begin
-    if Value < 0 then
-      B.AddChar(Ord('-'));
-    { the sign for infinity }
-    B.AddCodePoint($221E);
-    Exit(B.Finish);
-  end;
-  Text := DoubleToFixed(Abs(Value), 3);
-  C := Chars(Text);
-  Last := C.Length;
-  { the point and three digits }
-  Point := Last - 4;
-  { zeros at the end are not written, and the point goes too if there is nothing behind it }
-  while (Last > Point) and ((CharAt(C, Last - 1) = Ord('0')) or (Last - 1 = Point)) do
-    Dec(Last);
-  { now the parts are written: the sign, the digits before the point in groups of three, and the rest }
-  First := 0;
-  if (Value < 0) or IsMinusZero(Value) then
-    B.AddChar(Ord('-'));
-  AddGroups(B, C, First, Point);
-  B.AddPart(Text, Point, Last);
-  Result := B.Finish;
+  Result := NumberToLocaleText(ThisNumber(A, 'Number.prototype.toLocaleString'), A[0], A[1],
+    'Number.prototype.toLocaleString');
 end;
 
 { makes Number, and the constants of the global object }
@@ -463,24 +418,9 @@ end;
 
 { toLocaleString() of a BigInt, with a comma after each three digits }
 function BigIntToLocaleString(const A: TArguments): TTagged;
-var
-  Text: TTagged;
-  C: TChars;
-  B: TStringBuilder;
-  First: LongInt;
 begin
-  Text := BigIntToString(ThisBigInt(A, 'BigInt.prototype.toLocaleString'));
-  C := Chars(Text);
-  B.Init;
-  First := 0;
-  { the sign belongs to no group }
-  if CharAt(C, 0) = Ord('-') then
-  begin
-    First := 1;
-    B.AddChar(Ord('-'));
-  end;
-  AddGroups(B, C, First, C.Length);
-  Result := B.Finish;
+  Result := NumberToLocaleText(ThisBigInt(A, 'BigInt.prototype.toLocaleString'), A[0], A[1],
+    'BigInt.prototype.toLocaleString');
 end;
 
 { valueOf() of a BigInt }

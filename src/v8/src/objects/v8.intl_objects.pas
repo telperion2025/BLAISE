@@ -98,6 +98,11 @@ procedure ResolveLocale(Requested: TTagged; Data: TLocaleData; Keys: TIntlKeys; 
 procedure DropKeyword(var R: TResolvedLocale; Key: TIntlKey);
 { the function supportedLocalesOf of a service }
 function SupportedLocalesOf(const A: TArguments; Data: TLocaleData; Method: PAnsiChar): TTagged;
+{ whether there are data for them. '' is no }
+function IsKnownCalendar(const Name: TIntlWord): Boolean;
+function IsKnownNumbers(const Name: TIntlWord): Boolean;
+{ the present name for the value of a keyword }
+function CanonicalWord(const Key: ShortString; const Name: TIntlWord): TIntlWord;
 procedure SetHeader(var H: TIntlHeader; Kind: TIntlKind; const R: TResolvedLocale);
 
 { --- options --- }
@@ -333,6 +338,21 @@ begin
   else
     Result := IsOneOf(Value, ['strict', 'normal', 'loose']);
   end;
+end;
+
+function IsKnownCalendar(const Name: TIntlWord): Boolean;
+begin
+  Result := IsCalendar(Name);
+end;
+
+function IsKnownNumbers(const Name: TIntlWord): Boolean;
+begin
+  Result := IsNumberingSystem(Name);
+end;
+
+function CanonicalWord(const Key: ShortString; const Name: TIntlWord): TIntlWord;
+begin
+  Result := CanonicalType(Key, Name);
 end;
 
 procedure ResolveLocale(Requested: TTagged; Data: TLocaleData; Keys: TIntlKeys; out R: TResolvedLocale);
