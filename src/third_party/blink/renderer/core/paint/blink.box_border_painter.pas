@@ -19,6 +19,7 @@ uses
   blink.layout_geometry, cc.paint_op_buffer;
 
 type
+  { in the order in which CSS names them }
   TBoxSide = (kTopSide, kRightSide, kBottomSide, kLeftSide);
   TBoxSides = set of TBoxSide;
 
@@ -29,6 +30,7 @@ type
   { what has to be done so that the background does not show at the outer side of a round border }
   TBleedAvoidance = (kBleedNone, kBleedShrinkBackground, kBleedClipOnly, kBleedClipLayer);
 
+  { one side of the border }
   TBorderEdge = record
     Width: LongInt;
     Color: TColor;
@@ -56,9 +58,12 @@ type
 const
   kAllSides = [kTopSide, kRightSide, kBottomSide, kLeftSide];
 
+{ is the box cut out by a clip already? }
 function BleedAvoidanceIsClipping(Bleed: TBleedAvoidance): Boolean; inline;
 function BorderStyleOf(Word: TCSSValueID): TBorderStyle;
+{ thin double lines and ridges are drawn as solid ones }
 function EffectiveBorderStyle(Style: TBorderStyle; Width: LongInt): TBorderStyle;
+{ widths, colors and styles as the style has them }
 function BorderEdgesOf(Style: TComputedStyle; Sides: TBoxSides = kAllSides): TBorderEdges;
 function HasBorderRadius(Style: TComputedStyle): Boolean;
 
@@ -109,6 +114,7 @@ end;
 
 function BorderStyleOf(Word: TCSSValueID): TBorderStyle;
 begin
+  { the words of border-style }
   case Word of
     Kw.kHidden: Result := kHiddenBorder;
     Kw.kInset: Result := kInsetBorder;
@@ -134,6 +140,7 @@ end;
 
 function EffectiveBorderStyle(Style: TBorderStyle; Width: LongInt): TBorderStyle;
 begin
+  { three lines need three pixels, and two need two }
   if ((Style = kDoubleBorder) and (Width < 3)) or ((Style in [kRidgeBorder, kGrooveBorder]) and (Width <= 1)) then
     Result := kSolidBorder
   else
@@ -151,6 +158,7 @@ end;
 
 function TBorderEdge.HasVisibleColorAndStyle: Boolean;
 begin
+  { can anything of it be seen? }
   Result := (Style > kHiddenBorder) and not Color.IsFullyTransparent;
 end;
 
@@ -166,17 +174,20 @@ end;
 
 function TBorderEdge.ObscuresBackgroundEdge: Boolean;
 begin
+  { what is behind it cannot be seen at its outer side }
   Result := IsPresent and Color.IsOpaque and not (Style in [kHiddenBorder, kDottedBorder, kDashedBorder]);
 end;
 
 function TBorderEdge.ObscuresBackground: Boolean;
 begin
+  { a double line has a gap in it }
   Result := ObscuresBackgroundEdge and (Style <> kDoubleBorder);
 end;
 
 function TBorderEdge.UsedWidth: LongInt;
 begin
   if IsPresent then
+    { 0 for a side that is on another line }
     Result := Width
   else
     Result := 0;
@@ -196,6 +207,7 @@ procedure TBorderEdge.ClampWidth(Maximum: LongInt);
 begin
   if Width > Maximum then
   begin
+    { a thinner one may need another style }
     Width := Maximum;
     Style := EffectiveBorderStyle(Style, Width);
   end;
@@ -217,7 +229,9 @@ var
   end;
 
 begin
+  { how wide each side is, without those that have no line }
   Widths := Style.UsedBorderWidths;
+  { for currentcolor }
   Current := ResolveColor(Style.Color, TColor.FromRGB(0, 0, 0));
   Result[kTopSide] := Edge(kTopSide, Widths.Top, Style.BorderTopColor, Style.BorderTopStyle);
   Result[kRightSide] := Edge(kRightSide, Widths.Right, Style.BorderRightColor, Style.BorderRightStyle);
@@ -227,6 +241,7 @@ end;
 
 { ---- where the border is ------------------------------------------------------------ }
 
+{ one value for both, or one across and one down }
 function RadiusOf(Value: TCSSValue; Zoom: Single; const Size: TSizeF): TSizeF;
 var
   X, Y: TCSSValue;
@@ -241,6 +256,7 @@ begin
     X := TCSSValuePair(Value).First;
     Y := TCSSValuePair(Value).Second;
   end;
+  { a percentage is of the side of the box }
   Result.Width := FloatValueForLength(ComputedLength(X, Zoom), Size.Width);
   Result.Height := FloatValueForLength(ComputedLength(Y, Zoom), Size.Height);
 end;
@@ -251,6 +267,7 @@ function HasRadius(Value: TCSSValue): Boolean;
   var
     L: TLength;
   begin
+    { zero of anything is no radius }
     L := ComputedLength(V);
     Result := (L.IsFixed and (L.Pixels = 0)) or (L.IsPercent and (L.Percent = 0));
   end;
@@ -276,11 +293,13 @@ var
   Size: TSizeF;
   Zoom: Single;
 begin
+  { square, until a corner is found to be round }
   Result := TFloatRoundedRect.Create(R);
   if not HasBorderRadius(Style) then
     Exit;
   Size := TSizeF.Create(SizeForRadii.Width.ToFloat, SizeForRadii.Height.ToFloat);
   Zoom := Style.EffectiveZoom;
+  { a corner is only there if both of its sides are }
   if [kTopSide, kLeftSide] <= Sides then
     Result.Radii.TopLeft := RadiusOf(Style.BorderTopLeftRadius, Zoom, Size);
   if [kTopSide, kRightSide] <= Sides then
@@ -289,6 +308,7 @@ begin
     Result.Radii.BottomLeft := RadiusOf(Style.BorderBottomLeftRadius, Zoom, Size);
   if [kBottomSide, kRightSide] <= Sides then
     Result.Radii.BottomRight := RadiusOf(Style.BorderBottomRightRadius, Zoom, Size);
+  { corners that do not fit are made smaller, all by the same factor }
   Result.ConstrainRadii;
 end;
 
@@ -308,6 +328,7 @@ function SnappedRoundedInnerBorder(Style: TComputedStyle; const BorderRect: TPhy
 var
   W, Outsets: TPhysicalBoxStrut;
 begin
+  { whole pixels, as borders are drawn }
   W := Style.UsedBorderWidths;
   Outsets := TPhysicalBoxStrut.Create(LayoutUnit(-W.Top.ToInt), LayoutUnit(-W.Right.ToInt),
     LayoutUnit(-W.Bottom.ToInt), LayoutUnit(-W.Left.ToInt));
@@ -326,6 +347,7 @@ var
   R: TPhysicalRect;
   Around: TFloatRoundedRect;
 begin
+  { only those sides that are there }
   Used := Outsets;
   if not (kTopSide in Sides) then
     Used.Top := LayoutUnit(0);
@@ -337,10 +359,12 @@ begin
     Used.Left := LayoutUnit(0);
   R := BorderRect;
   R.Expand(Used);
+  { further in than the middle gives nothing }
   R.Width := R.Width.ClampNegativeToZero;
   R.Height := R.Height.ClampNegativeToZero;
   Result := TFloatRoundedRect.Create(TRect.Create(R.Left.Round, R.Top.Round,
     SnapSizeToPixelAllowingZero(R.Width, R.Left), SnapSizeToPixelAllowingZero(R.Height, R.Top)));
+  { the radii get larger or smaller with the box }
   if HasBorderRadius(Style) then
   begin
     Around := SnappedRoundedBorder(Style, BorderRect, Sides);
@@ -359,10 +383,12 @@ begin
     Available := StrokeLength
   else
     Available := StrokeLength + GapLength;
+  { so many dashes fit in at least }
   MinDashes := Floor(Single(Available / Single(DashLength + GapLength)));
   MaxDashes := MinDashes + 1;
   MinGaps := MinDashes;
   MaxGaps := MaxDashes;
+  { an open line ends with a dash, so there is one gap less }
   if not IsClosed then
   begin
     MinGaps := MinDashes - 1;
@@ -373,6 +399,7 @@ begin
   if MinGaps = 0 then
     Exit(MaxGap);
   MinGap := Single(StrokeLength - Single(MinDashes * DashLength)) / MinGaps;
+  { the one that is closer to the gap that is wanted }
   if (MaxGap <= 0) or (Abs(Single(MinGap - GapLength)) < Abs(Single(MaxGap - GapLength))) then
     Result := MinGap
   else
@@ -381,6 +408,7 @@ end;
 
 function StrokeIsDashed(Width: Single; Stroke: TStrokeStyle): Boolean;
 begin
+  { thin dots are little squares, and that is what dashes are }
   Result := (Stroke = kDashedStroke) or ((Stroke = kDottedStroke) and (Width <= 3));
 end;
 
@@ -391,9 +419,11 @@ const
 var
   Width, Dash, Gap, Two, Multiplier, PerDot: Single;
 begin
+  { how a line begins, for all styles }
   Flags.Paint.Style := kSkStroke;
   Flags.Paint.StrokeWidth := Thickness;
   Flags.Paint.StrokeCap := kSkButtCap;
+  { as in Skia, if nothing else is said }
   Flags.Paint.StrokeMiter := 4;
   Flags.Paint.Dash := Default(TSkDash);
   Width := DashThickness;
@@ -402,7 +432,9 @@ begin
   if StrokeIsDashed(Width, Stroke) then
   begin
     Dash := Width;
+    { dots are as far from each other as they are wide }
     Gap := Dash;
+    { dashes are longer than wide, and more so for thin lines }
     if Stroke = kDashedStroke then
     begin
       if Width >= 3 then
@@ -417,14 +449,17 @@ begin
     if PathLength <= Single(Dash * 2) then
       Exit;
     Two := 2 * Dash + Gap;
+    { a closed line has a gap behind the second one too }
     if IsClosed then
       Two := Two + Gap;
+    { two dashes with one gap, made smaller until they fit }
     if PathLength <= Two then
     begin
       Multiplier := PathLength / Two;
       Flags.Paint.Dash.Init([Single(Dash * Multiplier), Single(Gap * Multiplier)], 0);
       Exit;
     end;
+    { a gap that lets the line end with a whole dash }
     if Stroke = kDashedStroke then
       Gap := SelectBestDashGap(PathLength, Dash, Gap, IsClosed);
     Flags.Paint.Dash.Init([Dash, Gap], 0);
@@ -436,10 +471,12 @@ begin
     PerDot := Width * 2;
     if PathLength < PerDot then
     begin
+      { there is room for only one }
       Flags.Paint.Dash.Init([0, PerDot], 0);
       Exit;
     end;
     Gap := SelectBestDashGap(PathLength, Width, Width, IsClosed);
+    { a little less than the exact gap, so that the last dot is not lost }
     Flags.Paint.Dash.Init([0, Single(Single(Gap + Width) - Single(kEpsilon))], 0);
   end;
 end;
@@ -452,13 +489,16 @@ var
   UseStart, UseEnd: Boolean;
   Flags: TPaintFlags;
 begin
+  { which pixels are missing depends on how long the line is }
   Mod4 := PathLength mod 4;
   Mod6 := PathLength mod 6;
+  { whether one is drawn at the start or the end, and by how much it is larger }
   UseStart := False;
   UseEnd := False;
   StartGrowth := 0;
   StartOffset := 0;
   EndGrowth := 0;
+  { these numbers are for lines that are 1, 2 or 3 pixels wide }
   if ((Width = 1) and (PathLength mod 2 = 0)) or ((Width = 3) and (Mod6 = 0)) then
   begin
     UseStart := True;
@@ -485,6 +525,7 @@ begin
     EndGrowth := 1;
   end;
   Flags := TPaintFlags.Make(Color.ToSkColor4f, False);
+  { the line itself then begins behind what is drawn here }
   if UseStart then
     if IsVertical then
     begin
@@ -498,6 +539,7 @@ begin
         A.Y + Width - Width div 2), Flags);
       A.X := A.X + (2 * Width + StartOffset);
     end;
+  { and ends before it }
   if UseEnd then
     if IsVertical then
     begin
@@ -523,11 +565,13 @@ var
 begin
   IsVertical := A.X = B.X;
   Width := RoundHalfUp(Thickness);
+  { one of both is 0 }
   Len := (B.X - A.X) + (B.Y - A.Y);
   Flags := MakeStrokeFlags(Color, Thickness);
   SetupStroke(Flags, Thickness, Stroke, Len, Width, False);
   P1 := TPointF.Create(A);
   P2 := TPointF.Create(B);
+  { at each end there is half a dot, so round dots move in by that }
   if Stroke = kDottedStroke then
     if StrokeIsDashed(Width, Stroke) then
       EnforceDotsAtEndpoints(Context, P1, P2, Len, Width, Color, IsVertical)
@@ -570,6 +614,7 @@ begin
   Stroke := kDottedStroke;
   if Style = kDashedBorder then
     Stroke := kDashedStroke;
+  { the line goes through the middle of the side }
   if Side in [kTopSide, kBottomSide] then
   begin
     Middle := Y1 + Thickness div 2;
@@ -584,6 +629,7 @@ end;
 
 function DarkenBoxSide(Side: TBoxSide; Style: TBorderStyle): Boolean;
 begin
+  { the light comes from the upper left }
   Result := (Side in [kTopSide, kLeftSide]) = (Style = kInsetBorder);
 end;
 
@@ -592,6 +638,7 @@ function RelativeLuminance(const Color: TColor): Single;
 
   function Linearize(C: Single): Single;
   begin
+    { from sRGB to amounts of light }
     if C <= Single(0.04045) then
       Result := C / Single(12.92)
     else
@@ -601,6 +648,7 @@ function RelativeLuminance(const Color: TColor): Single;
 var
   R, G, B: Single;
 begin
+  { the eye sees green best }
   R := Single(0.2126) * Linearize(Color.ToSkColor4f.R);
   G := Single(0.7152) * Linearize(Color.ToSkColor4f.G);
   B := Single(0.0722) * Linearize(Color.ToSkColor4f.B);
@@ -611,6 +659,7 @@ function ContrastRatio(const A, B: TColor): Single;
 var
   LA, LB: Single;
 begin
+  { a little light is always there }
   LA := RelativeLuminance(A) + Single(0.05);
   LB := RelativeLuminance(B) + Single(0.05);
   if LA > LB then
@@ -623,10 +672,13 @@ function InsetOutsetColor(IsDark: Boolean; const Color: TColor): TColor;
 const
   kMinimumContrast = 1.75;
 begin
+  { the dark side }
   if IsDark then
     Exit(Color.Dark);
+  { light enough to look different from the dark side }
   if (Color.ToSkColor4f.R >= Single(150 / 255)) or (Color.ToSkColor4f.G >= Single(92 / 255)) then
     Exit(Color);
+  { a color that is nearly black is made lighter instead }
   if ContrastRatio(Color, Color.Dark) < kMinimumContrast then
     Result := Color.Light
   else
@@ -635,6 +687,7 @@ end;
 
 function BigPart(Width, Divisor: LongInt): LongInt;
 begin
+  { rounded away from 0 }
   if Width > 0 then
     Result := (Width + 1) div Divisor
   else
@@ -647,6 +700,7 @@ var
   Third, Big1, Big2, Outer1, Outer2, Inner1, Inner2: LongInt;
 begin
   Third := (Thickness + 1) div 3;
+  { without corners two rectangles are enough }
   if (Adjacent1 = 0) and (Adjacent2 = 0) then
   begin
     if Side in [kTopSide, kBottomSide] then
@@ -661,12 +715,14 @@ begin
     end;
     Exit;
   end;
+  { how the thirds share the corners with the sides beside them }
   Big1 := BigPart(Adjacent1, 3);
   Big2 := BigPart(Adjacent2, 3);
   Outer1 := Max((-Adjacent1 * 2 + 1) div 3, 0);
   Outer2 := Max((-Adjacent2 * 2 + 1) div 3, 0);
   Inner1 := Max((Adjacent1 * 2 + 1) div 3, 0);
   Inner2 := Max((Adjacent2 * 2 + 1) div 3, 0);
+  { the outer line, and then the inner one }
   case Side of
     kTopSide:
       begin
@@ -697,6 +753,7 @@ var
   S1, S2: TBorderStyle;
   Big1, Big2, Half1, Half2, Middle: LongInt;
 begin
+  { which half is the dark one }
   if Style = kGrooveBorder then
   begin
     S1 := kInsetBorder;
@@ -711,6 +768,7 @@ begin
   Big2 := BigPart(Adjacent2, 2);
   Half1 := Adjacent1 div 2;
   Half2 := Adjacent2 div 2;
+  { the outer half, and then the inner one }
   case Side of
     kTopSide:
       begin
@@ -752,11 +810,13 @@ procedure DrawSolidBoxSide(Context: TPaintRecorder; X1, Y1, X2, Y2: LongInt; Sid
 var
   Path: TSkPathBuilder;
 begin
+  { a rectangle, if nothing joins at an angle }
   if (Adjacent1 = 0) and (Adjacent2 = 0) then
   begin
     Context.FillRect(TRect.Create(X1, Y1, X2 - X1, Y2 - Y1), Color);
     Exit;
   end;
+  { four corners: one end is slanted where the other side begins }
   case Side of
     kTopSide:
       begin
@@ -795,6 +855,7 @@ procedure DrawLineForBoxSide(Context: TPaintRecorder; X1, Y1, X2, Y2: LongInt; S
 var
   Thickness, Len: LongInt;
 begin
+  { how long the line is, and how wide }
   if Side in [kTopSide, kBottomSide] then
   begin
     Thickness := Y2 - Y1;
@@ -805,6 +866,7 @@ begin
     Thickness := X2 - X1;
     Len := Y2 - Y1;
   end;
+  { nothing to draw }
   if (Len <= 0) or (Thickness <= 0) then
     Exit;
   Style := EffectiveBorderStyle(Style, Thickness);
@@ -815,6 +877,7 @@ begin
       DrawDoubleBoxSide(Context, X1, Y1, X2, Y2, Len, Side, Color, Thickness, Adjacent1, Adjacent2);
     kRidgeBorder, kGrooveBorder:
       DrawRidgeOrGrooveBoxSide(Context, X1, Y1, X2, Y2, Side, Color, Style, Adjacent1, Adjacent2);
+    { both are solid, only lighter or darker }
     kInsetBorder, kOutsetBorder:
       DrawSolidBoxSide(Context, X1, Y1, X2, Y2, Side, InsetOutsetColor(DarkenBoxSide(Side, Style), Color),
         Adjacent1, Adjacent2);
@@ -850,6 +913,7 @@ begin
   Result := Denominator <> 0;
   if not Result then
     Exit;
+  { how far along the first line they meet }
   T := Cross(B1 - A1, B) / Denominator;
   P := A1 + TPointF.Create(A.X * T, A.Y * T);
 end;
@@ -863,6 +927,7 @@ begin
     P := Q;
 end;
 
+{ a point as Skia has it }
 function Sk(const P: TPointF): TSkPoint; inline;
 begin
   Result := TSkPoint.Make(P.X, P.Y);
@@ -873,6 +938,7 @@ var
   Path: TSkPathBuilder;
   I: LongInt;
 begin
+  { a closed path through all points }
   Path.MoveTo(Sk(Points[0]));
   for I := 1 to High(Points) do
     Path.LineTo(Sk(Points[I]));
@@ -882,6 +948,7 @@ end;
 { ---- all sides ------------------------------------------------------------------------ }
 
 type
+  { how two sides meet: not at an angle, with smooth edges, or with hard ones }
   TMiter = (kNoMiter, kSoftMiter, kHardMiter);
 
   { sides that let the same amount through }
@@ -896,38 +963,56 @@ type
   private
     FContext: TPaintRecorder;
     FBorderRect: TPhysicalRect;
+    { only for outlines, which are outside of the box }
     FOuterOutsets: TPhysicalBoxStrut;
     FStyle: TComputedStyle;
     FBleed: TBleedAvoidance;
     FSides: TBoxSides;
+    { the outer and the inner side of the border }
     FOuter, FInner: TFloatRoundedRect;
     FEdges: TBorderEdges;
+    { how many sides can be seen, the first of them, and which }
     FVisibleCount: LongInt;
     FFirstVisible: TBoxSide;
     FVisible: TBoxSides;
+    { what all visible sides have in common }
     FIsUniformStyle, FIsUniformWidth, FIsUniformColor, FIsRounded, FHasTransparency: Boolean;
+    { weakest first }
     FGroups: array[0..3] of TOpacityGroup;
     FGroupCount: LongInt;
+    { finds out what the sides have in common }
     procedure ComputeProperties;
+    { the same, and where the border is }
     procedure InitFromEdges;
+    { a ring between two round rectangles, with a clip if the background needs it }
     procedure DrawBleedAdjustedDRRect(const Outer, Inner: TFloatRoundedRect; const Color: TColor);
+    { all sides of it at once }
     procedure DrawDoubleBorder;
+    { False: it needs to be drawn side by side }
     function PaintFast: Boolean;
+    { sides that let light through are drawn in layers }
     procedure BuildOpacityGroups;
     { gives those that are done }
     function PaintOpacityGroup(Index: LongInt; EffectiveOpacity: Single): TBoxSides;
+    { one side, in its color }
     procedure PaintSide(Side: TBoxSide; Alpha: Single; Done: TBoxSides);
+    { is there no edge to be seen between both? }
     function ColorsMatchAtCorner(Side, Adjacent: TBoxSide): Boolean;
     function ComputeMiter(Side, Adjacent: TBoxSide; Done: TBoxSides): TMiter;
+    { with the sides that it meets at its ends }
     procedure PaintOneSide(const SideRect: TRect; Side, Adjacent1, Adjacent2: TBoxSide; IsCurved: Boolean;
       const Color: TColor; Done: TBoxSides);
+    { a side that goes around corners }
     procedure DrawCurvedSide(BorderThickness, StrokeThickness: LongInt; Side: TBoxSide; const Color: TColor;
       Style: TBorderStyle);
     procedure DrawCurvedDashes(BorderThickness, StrokeThickness: LongInt; const Color: TColor; Style: TBorderStyle);
     procedure DrawCurvedDouble(const Color: TColor);
     procedure DrawCurvedRidgeOrGroove(Side: TBoxSide; const Color: TColor; Style: TBorderStyle);
+    { what does not belong to this side is cut off }
     procedure ClipSidePolygon(Side: TBoxSide; First, Second: TMiter);
+    { where the lines of a double border end }
     function DoubleStripeOutsets(IsOuter: Boolean): TPhysicalBoxStrut;
+    { the middle of the border, for dashes and ridges }
     function CenterOutsets: TPhysicalBoxStrut;
   public
     constructor Create(Context: TPaintRecorder; const BorderRect: TPhysicalRect; Style: TComputedStyle;
@@ -935,6 +1020,7 @@ type
     constructor CreateOutline(Context: TPaintRecorder; const BorderRect: TPhysicalRect; Style: TComputedStyle;
       Width: LongInt; const InnerOutsets: TPhysicalBoxStrut);
     procedure MakeBlack;
+    { the border as it is }
     procedure Paint;
   end;
 
@@ -968,10 +1054,12 @@ begin
   FBorderRect := BorderRect;
   FStyle := Style;
   FBleed := kBleedNone;
+  { an outline has always four sides that are the same }
   FSides := kAllSides;
   Around := LayoutUnit(Width);
   FOuterOutsets := InnerOutsets + TPhysicalBoxStrut.Create(Around, Around, Around, Around);
   Edge := TBorderEdge.Create(Width,
+    { without a color it is that of the text }
     ResolveColor(Style.OutlineColor, ResolveColor(Style.Color, TColor.FromRGB(0, 0, 0))),
     BorderStyleOf(Style.OutlineStyle));
   for Side in kAllSides do
@@ -986,6 +1074,7 @@ procedure TBorderPainter.MakeBlack;
 var
   Side: TBoxSide;
 begin
+  { for a mask only the place matters, and not the color }
   for Side in kAllSides do
     FEdges[Side] := TBorderEdge.Create(FEdges[Side].Width, TColor.FromRGB(0, 0, 0), FEdges[Side].Style,
       FEdges[Side].UsedWidth > 0);
@@ -1007,6 +1096,7 @@ begin
   begin
     if not FEdges[Side].ShouldRender then
     begin
+      { it has a width, so the border is not the same all around }
       if FEdges[Side].PresentButInvisible then
       begin
         FIsUniformWidth := False;
@@ -1018,6 +1108,7 @@ begin
     Include(FVisible, Side);
     if not FEdges[Side].Color.IsOpaque then
       FHasTransparency := True;
+    { all others are compared with the first }
     if FVisibleCount = 1 then
     begin
       FFirstVisible := Side;
@@ -1041,6 +1132,7 @@ begin
     Exit;
   FOuter := SnappedRoundedBorder(FStyle, FBorderRect, FSides);
   FInner := SnappedRoundedInnerBorder(FStyle, FBorderRect, FSides);
+  { a border is never wider than its box }
   MaxWidth := Trunc(FOuter.Rect.Width);
   MaxHeight := Trunc(FOuter.Rect.Height);
   FEdges[kTopSide].ClampWidth(MaxHeight);
@@ -1062,6 +1154,7 @@ begin
     Path.AddRRect(Inner.ToSkRRect);
     FContext.FillPath(Path.Detach, Color);
   end
+  { the clip has made the corners already, so they are filled as squares }
   else if (FBleed = kBleedClipOnly) and Outer.IsRounded then
   begin
     Square := TFloatRoundedRect.Create(Outer.Rect);
@@ -1075,6 +1168,7 @@ function TBorderPainter.DoubleStripeOutsets(IsOuter: Boolean): TPhysicalBoxStrut
 
   function Stripe(Side: TBoxSide): TLayoutUnit;
   begin
+    { from the outer side to the end of the stripe }
     if IsOuter then
       Result := LayoutUnit(FEdges[Side].OuterStripeWidth)
     else
@@ -1090,6 +1184,7 @@ function TBorderPainter.CenterOutsets: TPhysicalBoxStrut;
 
   function Half(Side: TBoxSide): TLayoutUnit;
   begin
+    { half of each side }
     Result := LayoutUnit(FEdges[Side].UsedWidth div 2);
   end;
 
@@ -1105,11 +1200,14 @@ var
   Color: TColor;
 begin
   Color := FEdges[FFirstVisible].Color;
+  { thirds of square corners stay square }
   IsSquare := not FOuter.IsRounded and not FInner.IsRounded;
   Third := SnappedRoundedBorderWithOutsets(FStyle, FBorderRect, DoubleStripeOutsets(True), FSides);
   if IsSquare then
     Third := TFloatRoundedRect.Create(Third.Rect);
+  { from the outer side to the first third }
   DrawBleedAdjustedDRRect(FOuter, Third, Color);
+  { and from the second third to the inner side }
   Third := SnappedRoundedBorderWithOutsets(FStyle, FBorderRect, DoubleStripeOutsets(False), FSides);
   if IsSquare then
     Third := TFloatRoundedRect.Create(Third.Rect);
@@ -1120,6 +1218,7 @@ function SideRectOf(const Outer: TRect; Side: TBoxSide; Width: LongInt): TRect;
 begin
   Result := Outer;
   case Side of
+    { a strip along one side of the box }
     kTopSide: Result.Height := Width;
     kLeftSide: Result.Width := Width;
     kBottomSide: Result := TRect.Create(Outer.X, Outer.Bottom - Width, Outer.Width, Width);
@@ -1138,16 +1237,19 @@ var
   Path: TSkPathBuilder;
 begin
   Result := False;
+  { different sides, or corners that do not fit }
   if not FIsUniformColor or not FIsUniformStyle or not FInner.IsRenderable then
     Exit;
   Style := FEdges[FFirstVisible].Style;
   Color := FEdges[FFirstVisible].Color;
+  { others are lighter and darker on some sides }
   if not (Style in [kSolidBorder, kDoubleBorder]) then
     Exit;
   if FVisible = kAllSides then
   begin
     if Style = kDoubleBorder then
       DrawDoubleBorder
+    { four lines are one rectangle with a thick line }
     else if FIsUniformWidth and not FOuter.IsRounded then
     begin
       Width := FEdges[FFirstVisible].Width;
@@ -1159,6 +1261,7 @@ begin
       DrawBleedAdjustedDRRect(FOuter, FInner, Color);
     Exit(True);
   end;
+  { some sides are missing: all others in one path, so that corners do not get twice the color }
   if (Style = kSolidBorder) and not FOuter.IsRounded and FHasTransparency then
   begin
     for Side := kTopSide to kLeftSide do
@@ -1178,14 +1281,17 @@ begin
   if PaintFast then
     Exit;
   IsClipped := FOuter.IsRounded;
+  { nothing goes over the round corners }
   if IsClipped then
   begin
     FContext.Save;
     if not BleedAvoidanceIsClipping(FBleed) then
       FContext.ClipRounded(FOuter);
+    { and nothing goes into the box }
     if FInner.IsRenderable and not FInner.IsEmpty then
       FContext.ClipOutRounded(FInner);
   end;
+  { side by side, with those together that let the same amount of light through }
   BuildOpacityGroups;
   PaintOpacityGroup(0, 1);
   if IsClipped then
@@ -1201,6 +1307,7 @@ var
 
   function IsBefore(A, B: TBoxSide): Boolean;
   begin
+    { those that let more light through come first }
     if FEdges[A].Color.Alpha <> FEdges[B].Color.Alpha then
       Exit(FEdges[A].Color.Alpha < FEdges[B].Color.Alpha);
     if kStylePriority[FEdges[A].Style] <> kStylePriority[FEdges[B].Style] then
@@ -1213,6 +1320,7 @@ begin
   for Side := kTopSide to kLeftSide do
     if Side in FVisible then
     begin
+      { put in at the right place }
       I := Count;
       while (I > 0) and IsBefore(Side, Sorted[I - 1]) do
       begin
@@ -1227,6 +1335,7 @@ begin
   for I := 0 to Count - 1 do
   begin
     Alpha := FEdges[Sorted[I]].Color.Alpha;
+    { a new group begins }
     if Alpha <> Current then
     begin
       FGroups[FGroupCount].Count := 0;
@@ -1252,7 +1361,9 @@ begin
     Exit(kAllSides - FVisible);
   { the groups are within each other, the strongest around all }
   Group := FGroupCount - Index - 1;
+  { what the layers around it have done already is taken out }
   Alpha := FGroups[Group].Alpha / EffectiveOpacity;
+  { only where sides of the group could overlap each other, or others are within }
   NeedsLayer := (FGroups[Group].Alpha <> 1) and
     (((FGroups[Group].Edges * [kTopSide, kBottomSide] <> []) and
     (FGroups[Group].Edges * [kLeftSide, kRightSide] <> [])) or (Index + 1 < FGroupCount));
@@ -1262,6 +1373,7 @@ begin
     EffectiveOpacity := FGroups[Group].Alpha;
     Alpha := 1;
   end;
+  { the weaker ones first, as the stronger ones hide them at corners }
   Result := PaintOpacityGroup(Index + 1, EffectiveOpacity);
   for I := 0 to FGroups[Group].Count - 1 do
   begin
@@ -1280,12 +1392,14 @@ var
 
   function Arcs(const A, B: TSizeF): Boolean;
   begin
+    { is there anything round at either end of the side? }
     Result := FIsRounded and ((FEdges[Side].Style in [kGrooveBorder, kRidgeBorder, kDoubleBorder]) or
       not A.IsZero or not B.IsZero);
   end;
 
 begin
   Color := FEdges[Side].Color;
+  { the color of the group, without what lets light through }
   Color.Alpha := Alpha;
   SideRect := ToRoundedRect(FOuter.Rect);
   case Side of
@@ -1295,6 +1409,7 @@ begin
   else
     IsCurved := Arcs(FInner.Radii.BottomRight, FInner.Radii.TopRight);
   end;
+  { a straight side needs only its own strip }
   if not IsCurved then
     SideRect := SideRectOf(SideRect, Side, FEdges[Side].Width);
   if Side in [kTopSide, kBottomSide] then
@@ -1306,6 +1421,7 @@ end;
 function HasUnmatchedColorsAtCorner(Style: TBorderStyle; Side, Adjacent: TBoxSide): Boolean;
 begin
   Result := (Style in [kInsetBorder, kGrooveBorder, kRidgeBorder, kOutsetBorder]) and
+    { at these corners a light side meets a dark one }
     (([Side, Adjacent] = [kTopSide, kRightSide]) or ([Side, Adjacent] = [kBottomSide, kLeftSide]));
 end;
 
@@ -1317,17 +1433,20 @@ end;
 
 function StylesRequireMiter(Side, Adjacent: TBoxSide; Style, AdjacentStyle: TBorderStyle): Boolean;
 begin
+  { their lines have to end at an angle }
   Result := (Style = kDoubleBorder) or (AdjacentStyle in [kDoubleBorder, kGrooveBorder, kRidgeBorder]) or
     (Style <> AdjacentStyle) or HasUnmatchedColorsAtCorner(Style, Side, Adjacent);
 end;
 
 function TBorderPainter.ComputeMiter(Side, Adjacent: TBoxSide; Done: TBoxSides): TMiter;
 begin
+  { there is nothing at that end }
   if FEdges[Adjacent].UsedWidth = 0 then
     Exit(kNoMiter);
   { the other one will be drawn over it }
   if not (Adjacent in Done) and not (FEdges[Adjacent].Style in [kDottedBorder, kDashedBorder, kDoubleBorder]) then
     Exit(kNoMiter);
+  { smooth edges, so that nothing shines through between two colors }
   if not ColorsMatchAtCorner(Side, Adjacent) then
     Exit(kSoftMiter);
   if StylesRequireMiter(Side, Adjacent, FEdges[Side].Style, FEdges[Adjacent].Style) then
@@ -1349,15 +1468,19 @@ begin
   case Side of
     kTopSide:
       begin
+        { so much the corners need more than there is }
         Overshoot := Single(Result.Radii.TopLeft.Width + Result.Radii.TopRight.Width) - Result.Rect.Width;
         if Overshoot > kSlack then
         begin
           Result.Rect.Width := Result.Rect.Width + Overshoot;
+          { it grows on the side without a corner }
           if Result.Radii.TopLeft.Width = 0 then
             Result.Rect.Offset(-Overshoot, 0);
         end;
+        { corners of the other side do not matter here }
         Result.Radii.BottomLeft := None;
         Result.Radii.BottomRight := None;
+        { high enough for the higher corner }
         Largest := Max(Result.Radii.TopLeft.Height, Result.Radii.TopRight.Height);
         if Largest > Result.Rect.Height then
           Result.Rect.Height := Largest;
@@ -1424,6 +1547,7 @@ var
   Inner: TFloatRoundedRect;
   Width1, Width2: LongInt;
 begin
+  { this side has round corners, so all of it is cut out of the outer shape }
   if IsCurved then
   begin
     Miter1 := kSoftMiter;
@@ -1434,28 +1558,34 @@ begin
       Miter2 := kHardMiter;
     FContext.Save;
     ClipSidePolygon(Side, Miter1, Miter2);
+    { corners that do not fit cannot be cut out in one go }
     if not FInner.IsRenderable then
     begin
       Inner := AdjustedInnerBorder(FInner, Side);
       if not Inner.IsEmpty then
         FContext.ClipOutRounded(Inner);
     end;
+    { dashes must be wide enough for the sides at their ends too }
     DrawCurvedSide(FEdges[Side].Width, Max(Max(FEdges[Side].Width, FEdges[Adjacent1].Width),
       FEdges[Adjacent2].Width), Side, Color, FEdges[Side].Style);
     FContext.Restore;
     Exit;
   end;
+  { straight sides are drawn with slanted ends, if that is enough }
   Miter1 := ComputeMiter(Side, Adjacent1, Done);
   Miter2 := ComputeMiter(Side, Adjacent2, Done);
   ShouldClip := (Miter1 = kHardMiter) or (Miter2 = kHardMiter) or
     (((Miter1 <> kNoMiter) or (Miter2 <> kNoMiter)) and (FEdges[Side].Style in [kDottedBorder, kDashedBorder]));
+  { a hard edge can only be made with a clip }
   if ShouldClip then
   begin
     FContext.Save;
     ClipSidePolygon(Side, Miter1, Miter2);
+    { the clip does it, so the line itself has straight ends }
     Miter1 := kNoMiter;
     Miter2 := kNoMiter;
   end;
+  { how far the ends are slanted }
   Width1 := 0;
   if Miter1 <> kNoMiter then
     Width1 := FEdges[Adjacent1].Width;
@@ -1477,6 +1607,7 @@ begin
     Exit;
   Used := Color;
   case Style of
+    { these have ways of their own }
     kDottedBorder, kDashedBorder:
       begin
         DrawCurvedDashes(BorderThickness, StrokeThickness, Color, Style);
@@ -1495,6 +1626,7 @@ begin
     kInsetBorder, kOutsetBorder:
       Used := InsetOutsetColor(DarkenBoxSide(Side, Style), Color);
   end;
+  { the clip leaves only what belongs to the border }
   FContext.FillRect(ToRoundedRect(FOuter.Rect), Used);
 end;
 
@@ -1512,6 +1644,7 @@ var
   Measure: TSkPathMeasure;
   Len: Single;
 begin
+  { a line through the middle of the border, all the way around }
   Center := SnappedRoundedBorderWithOutsets(FStyle, FBorderRect, CenterOutsets, FSides);
   Builder.AddRRect(Center.ToSkRRect, kSkPathCW, 0);
   Path := Builder.Detach;
@@ -1523,6 +1656,7 @@ begin
     Thickness := StrokeThickness * Single(kMultiplier)
   else
     Thickness := BorderThickness;
+  { how long it is, for whole dashes }
   Len := 0;
   Measure.Init(Path, False);
   repeat
@@ -1542,6 +1676,7 @@ var
 begin
   R := ToRoundedRect(FOuter.Rect);
   FContext.Save;
+  { the inner line: all within the second third }
   FContext.ClipRounded(SnappedRoundedBorderWithOutsets(FStyle, FBorderRect, DoubleStripeOutsets(False), FSides));
   FContext.FillRect(R, Color);
   FContext.Restore;
@@ -1554,6 +1689,7 @@ begin
     One := TPhysicalBoxStrut.Create(LayoutUnit(1), LayoutUnit(1), LayoutUnit(1), LayoutUnit(1));
     Outsets := Outsets - One;
   end;
+  { the outer line: all outside of the first third }
   FContext.ClipOutRounded(SnappedRoundedBorderWithOutsets(FStyle, Used, Outsets, FSides));
   FContext.FillRect(R, Color);
   FContext.Restore;
@@ -1569,6 +1705,7 @@ begin
   else
     IsDark := DarkenBoxSide(Side, kOutsetBorder);
   R := ToRoundedRect(FOuter.Rect);
+  { all in one color, and then the inner half in the other }
   FContext.FillRect(R, InsetOutsetColor(IsDark, Color));
   FContext.Save;
   FContext.ClipRounded(SnappedRoundedBorderWithOutsets(FStyle, FBorderRect, CenterOutsets, FSides));
@@ -1591,6 +1728,7 @@ var
 
   procedure UseEdges(O1, I1, I2, O2: LongInt);
   begin
+    { outer corner, inner corner, inner corner, outer corner }
     Edge[0] := O[O1];
     Edge[1] := I[I1];
     Edge[2] := I[I2];
@@ -1599,6 +1737,7 @@ var
 
   procedure UsePentagon(X, Y: Single);
   begin
+    { one more point, where both lines have crossed each other }
     HasPentagon := True;
     Pentagon[0] := Edge[0];
     Pentagon[1] := Edge[1];
@@ -1626,6 +1765,7 @@ var
   var
     Temp: TMiter;
   begin
+    { on these sides the points go the other way around }
     Temp := First;
     First := Second;
     Second := Temp;
@@ -1648,6 +1788,7 @@ var
 begin
   HasPentagon := False;
   Radii := FInner.Radii;
+  { corners from the upper left one, clockwise }
   I[0] := FInner.Rect.Origin;
   I[1] := TPointF.Create(FInner.Rect.Right, FInner.Rect.Y);
   I[2] := TPointF.Create(FInner.Rect.Right, FInner.Rect.Bottom);
@@ -1656,6 +1797,7 @@ begin
   O[1] := TPointF.Create(FOuter.Rect.Right, FOuter.Rect.Y);
   O[2] := TPointF.Create(FOuter.Rect.Right, FOuter.Rect.Bottom);
   O[3] := TPointF.Create(FOuter.Rect.X, FOuter.Rect.Bottom);
+  { the same for each side, turned by a quarter each time }
   case Side of
     kTopSide:
       begin
@@ -1663,10 +1805,12 @@ begin
         Bound1 := TPointF.Create(Edge[0].X, Edge[1].Y);
         Bound2 := TPointF.Create(Edge[3].X, Edge[2].Y);
         Extension := TPointF.Create(-Single(kExtension), 0);
+        { there is a curve at the first corner }
         if not Radii.TopLeft.IsZero then
         begin
           PastCurve(0, 1, Radii.TopLeft.Width, Radii.TopLeft.Height);
           BoundsAtY(Edge[1].Y);
+          { it must not go out at the other side of the box }
           if Edge[1].Y > I[2].Y then
             UpTo(0, 1, 3, 2);
           if Edge[1].X > I[2].X then
@@ -1674,6 +1818,7 @@ begin
           if (Edge[2].Y < Edge[1].Y) and (Edge[2].X > Edge[1].X) then
             UsePentagon(Edge[2].X, Edge[1].Y);
         end;
+        { and a curve at the second one }
         if not Radii.TopRight.IsZero then
         begin
           PastCurve(3, 2, -Radii.TopRight.Width, Radii.TopRight.Height);
@@ -1780,8 +1925,10 @@ begin
         end;
       end;
   end;
+  { both ends are the same, so one clip is enough }
   if First = Second then
   begin
+    { the lines have crossed, and corners do not fit }
     if HasPentagon and not FInner.IsRenderable then
       ClipPolygon(FContext, Pentagon, First = kSoftMiter)
     else

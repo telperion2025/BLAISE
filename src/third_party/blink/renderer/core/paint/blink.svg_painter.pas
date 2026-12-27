@@ -61,8 +61,10 @@ type
     procedure FinishEffects(AnObject: TLayoutObject; Data: TObjectPaint);
     procedure EndItemOf(AnObject: TLayoutObject);
 
+    { what a fill or stroke really is, if it is taken from elsewhere }
     function Resolve(AnObject: TLayoutObject; Value: TCSSValue): TSVGContextPaint;
     function IsPainted(Value: TCSSValue): Boolean;
+    { puts the colour, gradient or pattern into Flags. False if nothing is to be drawn }
     function PreparePaint(AnObject: TLayoutObject; IsStroke: Boolean; Additional: PAffineTransform;
       var Flags: TPaintFlags): Boolean;
     procedure DrawFill(Context: TPaintRecorder; AnObject: TLayoutObject; const Flags: TPaintFlags; IsEvenOdd: Boolean);
@@ -123,12 +125,14 @@ end;
 
 { --- objects --- }
 
+{ the boxes around it, and the properties of the svg itself, have been done already }
 procedure TSVGPainter.PaintRoot(Root: TLayoutObject);
 var
   Before: TSVGContextPaints;
 begin
   if Root.SVG.HasEmptyViewBox then
     Exit;
+  { an svg in a foreignObject must not see the colours of a use element around it }
   Before := FContextPaints;
   FContextPaints.IsKnown := False;
   PaintChildren(Root);
@@ -147,12 +151,14 @@ begin
   end;
 end;
 
+{ one object, by its kind. Afterwards all is as it was }
 procedure TSVGPainter.PaintObject(AnObject: TLayoutObject);
 var
   Before: TPropertyState;
   ContextPaints: TSVGContextPaints;
   Data: TObjectPaint;
 begin
+  { an element that has nothing to draw has no data }
   Data := PaintOf(AnObject);
   if (AnObject.SVG = nil) or (Data = nil) then
     Exit;
@@ -171,6 +177,7 @@ begin
   FArtifact.State := Before;
 end;
 
+{ in the trees there is a node for it, unless it does nothing }
 procedure TSVGPainter.ApplyTransform(Data: TObjectPaint);
 var
   State: TPropertyState;
@@ -180,6 +187,7 @@ begin
   State := FArtifact.State;
   State.Transform := Data.Transform;
   FArtifact.State := State;
+  { a gradient of the use element stays where it is, so the way back to it is counted along }
   if FContextPaints.IsKnown then
     FContextPaints.Transform := FContextPaints.Transform * TAffineTransform.From(Data.Transform.Matrix);
 end;
@@ -190,6 +198,7 @@ begin
   Result := (Data <> nil) and (Data.Filter <> nil) and Data.Filter.HasReferenceFilter;
 end;
 
+{ opacity, filters and clips. The innermost node is the one to draw with }
 procedure TSVGPainter.ApplyEffects(Data: TObjectPaint);
 var
   State: TPropertyState;
@@ -206,6 +215,7 @@ begin
   else if Data.ClipPathClip <> nil then
     State.Clip := Data.ClipPathClip;
   FArtifact.State := State;
+  { a chunk of its own, though perhaps nothing is drawn into it }
   if MakesSomething(Data) then
     FArtifact.EnsureChunk;
 end;
@@ -219,6 +229,7 @@ begin
     PaintClipPathMask(AnObject);
 end;
 
+{ as the last thing of the object, in the node that keeps only what is under the mask }
 procedure TSVGPainter.PaintMask(AnObject: TLayoutObject);
 var
   Data: TObjectPaint;
@@ -232,6 +243,7 @@ begin
   FArtifact.State := Before;
 end;
 
+{ a group, a use element or an svg within the svg }
 procedure TSVGPainter.PaintContainer(AnObject: TLayoutObject);
 var
   Data: TObjectPaint;
@@ -239,10 +251,12 @@ var
   Paints: TSVGContextPaints;
 begin
   Data := PaintOf(AnObject);
+  { a filter can fill even an empty group }
   if AnObject.SVG.HasEmptyViewBox or (AnObject.FirstChild = nil) and not MakesSomething(Data) then
     Exit;
   ApplyTransform(Data);
   Transformed := FArtifact.State;
+  { a svg in the svg clips what is in it }
   if Data.OverflowClip <> nil then
   begin
     State := Transformed;
@@ -250,6 +264,7 @@ begin
     FArtifact.State := State;
   end;
   ApplyEffects(Data);
+  { what is used can ask for the colours of the use element with context-fill }
   if AnObject.Element.TagQName.Impl.SVGTag = kSVGUseTag then
   begin
     Paints.IsKnown := True;
@@ -260,6 +275,7 @@ begin
   end;
   PaintChildren(AnObject);
   FinishEffects(AnObject, Data);
+  { the outline is not masked and not filtered }
   FArtifact.State := Transformed;
   PaintOutlineOf(AnObject);
 end;
@@ -270,8 +286,10 @@ var
   Outset: TRasterEffectOutset;
   Place: TRect;
 begin
+  { how far smooth edges can come out of the rectangle }
   Outset := kNoRasterOutset;
   if (AnObject.SVG.Kind = TSVGKind.kShape) and HasStroke(AnObject.Style) and (AnObject.SVG.StrokeWidth > 0) then
+    { round and square ends come further out }
     if AnObject.Style.StrokeLinecap = Kw.kButt then
       Outset := kHalfPixelOutset
     else
@@ -287,8 +305,10 @@ var
   Transformed: TPropertyState;
   IsShown: Boolean;
 begin
+  { a path, a line, a circle and so on }
   Data := PaintOf(AnObject);
   IsShown := AnObject.Style.Visibility = Kw.kVisible;
+  { a hidden shape can still have a filter that draws }
   if (AnObject.SVG.Geometry = TSVGGeometry.kEmpty) or not IsShown and not MakesSomething(Data) then
     Exit;
   ApplyTransform(Data);
@@ -304,6 +324,7 @@ begin
   PaintOutlineOf(AnObject);
 end;
 
+{ the element image }
 procedure TSVGPainter.PaintImage(AnObject: TLayoutObject);
 var
   Data: TObjectPaint;
@@ -321,11 +342,13 @@ begin
   if (AnObject.SVG.Image = nil) or (Style.Visibility <> Kw.kVisible) and not MakesSomething(Data) then
     Exit;
   Source := TStyleImage.OfResource(AnObject.SVG.Image);
+  { not loaded, or broken }
   if not Source.CanRender then
     Exit;
   ApplyTransform(Data);
   Transformed := FArtifact.State;
   ApplyEffects(Data);
+  { its filter works without it }
   if Style.Visibility <> Kw.kVisible then
   begin
     FArtifact.State := Transformed;
@@ -333,8 +356,10 @@ begin
   end;
   Context := FArtifact.BeginItem;
   Dest := AnObject.SVG.ObjectBox;
+  { an svg as a picture is made in the size that it is drawn in }
   Size := TSizeF.Create(Dest.Width * Style.EffectiveZoom, Dest.Height * Style.EffectiveZoom);
   Ratio := TSVGPreserveAspectRatio.Parse(SVGAttribute(AnObject.Element, kSVGPreserveAspectRatioAttr));
+  { stretched, so the size of the picture itself decides }
   if Ratio.IsNone then
     Size := Source.ImageSize(Style.EffectiveZoom, Size);
   Image := nil;
@@ -343,6 +368,7 @@ begin
   if Image <> nil then
   begin
     Part := TRectF.Create(TPointF.Create(0, 0), Image.Size);
+    { preserveAspectRatio makes one of the two smaller }
     Ratio.TransformRect(Dest, Part);
     Image.Draw(Context, Dest, Part, kSkBlendSrcOver, ImageQualityOf(Style));
   end;
@@ -352,6 +378,7 @@ begin
   PaintOutlineOf(AnObject);
 end;
 
+{ not clipped by the properties of the object }
 procedure TSVGPainter.PaintOutlineOf(AnObject: TLayoutObject);
 var
   Rects: TOutlineRects;
@@ -360,6 +387,7 @@ begin
   if FIsClipMask or not AnObject.Style.HasOutline or (AnObject.Style.Visibility <> Kw.kVisible) then
     Exit;
   SetLength(Rects, 1);
+  { a text is outlined without its strokes }
   if AnObject.SVG.IsText then
     Rects[0] := TPhysicalRect.EnclosingRect(AnObject.SVG.ObjectBox)
   else
@@ -372,6 +400,7 @@ end;
 
 { --- texts --- }
 
+{ the element text, whose letters were placed by a layout of their own }
 procedure TSVGPainter.PaintTextElement(AnObject: TLayoutObject);
 var
   Data: TObjectPaint;
@@ -385,6 +414,7 @@ begin
   ApplyTransform(Data);
   Transformed := FArtifact.State;
   ApplyEffects(Data);
+  { all in it, from the first item on }
   PaintTextItems(AnObject, 0, Length(Fragment.Items.Items));
   FinishEffects(AnObject, Data);
   FArtifact.State := Transformed;
@@ -393,6 +423,7 @@ begin
   PaintOutlineOf(AnObject);
 end;
 
+{ First and Finish are places in the list of items }
 procedure TSVGPainter.PaintTextItems(Text: TLayoutObject; First, Finish: LongInt);
 var
   Fragment: TPhysicalBoxFragment;
@@ -405,6 +436,7 @@ begin
   begin
     Item := Fragment.Items.Items[First];
     case Item.ItemType of
+      { a tspan can have a mask or a clip-path of its own }
       TFragmentItemType.kBox:
         begin
           Data := PaintOf(Item.LayoutObject);
@@ -418,6 +450,7 @@ begin
               FinishEffects(Item.LayoutObject, Data);
             FArtifact.State := Before;
           end;
+          { all in it is done }
           Inc(First, Item.DescendantsCount);
           Continue;
         end;
@@ -425,6 +458,7 @@ begin
         if (Item.SVG <> nil) and IsTextVisible(Item) then
         begin
           PaintTextInSVG(FArtifact.BeginItem, Fragment, First, MakeTextPaints);
+          { the letters of the whole parent are taken, which is simpler and never too small }
           FArtifact.EndItem(gfx.geometry.ToEnclosingRect(VisualBoxOfText(Item.LayoutObject.Parent,
             Item.LayoutObject.Parent.SVG.ObjectBox)));
         end;
@@ -433,6 +467,7 @@ begin
   end;
 end;
 
+{ after all letters, so that no letter covers them }
 procedure TSVGPainter.PaintOutlinesInText(Text: TLayoutObject);
 var
   Item: TFragmentItem;
@@ -442,6 +477,7 @@ begin
       PaintOutlineOf(Item.LayoutObject);
 end;
 
+{ the fill and the stroke of a text, in the order that paint-order asks for }
 function TSVGPainter.MakeTextPaints(AnObject: TLayoutObject; TextStyle: TComputedStyle;
   const ShaderTransform: TAffineTransform): TSVGTextPaints;
 var
@@ -459,11 +495,14 @@ var
       Value := Style.Stroke;
     if not IsPainted(Value) or IsStroke and not HasStroke(Style) then
       Exit;
+    { only the way it is painted matters here, the colour comes after this }
     Flags := TPaintFlags.Make(TSkColor4f.Create(0, 0, 0, 1), True);
     if not PreparePaint(AnObject, IsStroke, @M, Flags) then
       Exit;
     if IsStroke then
+      { letters are shaped larger, so their lines must be wider too }
       SetTextStrokeOf(AnObject, Flags.Paint, Factor);
+    { the stroke goes first if it is to be below }
     if IsStroke = StrokesFirst(Style) then
       Insert(Flags, Result, 0)
     else
@@ -472,6 +511,7 @@ var
 
 begin
   Result := nil;
+  { for a clip each letter is just black }
   if FIsClipMask then
   begin
     SetLength(Result, 1);
@@ -481,25 +521,30 @@ begin
   Style := AnObject.Style;
   M := ShaderTransform;
   Factor := 1;
+  { a stroke that keeps its width on the screen is not scaled with the letters }
   if Style.VectorEffect <> Kw.kNonScalingStroke then
     if AnObject.SVG.IsText then
       Factor := AnObject.SVG.ScalingFactor
     else if Style.Font.Description.TextRendering <> kGeometricPrecision then
       Factor := ScreenScalingFactor(AnObject);
+  { Add puts each in its place }
   Add(False);
   Add(True);
   if Result <> nil then
+    { only the lower one of the two casts a shadow }
     Result[0].Looper := TextShadowLooper(Style, True);
 end;
 
 { --- colours --- }
 
+{ context-fill and context-stroke mean the paint of the use element or of the marked shape }
 function TSVGPainter.Resolve(AnObject: TLayoutObject; Value: TCSSValue): TSVGContextPaint;
 begin
   if IsWordValue(Value, Kw.kContextFill) then
   begin
     if FContextPaints.IsKnown then
       Exit(FContextPaints.Fill);
+    { outside of these it means none }
     Value := nil;
   end
   else if IsWordValue(Value, Kw.kContextStroke) then
@@ -512,12 +557,14 @@ begin
   Result.Value := Value;
 end;
 
+{ whose object it is does not matter here }
 function TSVGPainter.IsPainted(Value: TCSSValue): Boolean;
 begin
   Value := Resolve(nil, Value).Value;
   Result := (Value <> nil) and not IsWordValue(Value, Kw.kNone);
 end;
 
+{ Additional: a transform that the drawing is under, but the paint must not be }
 function TSVGPainter.PreparePaint(AnObject: TLayoutObject; IsStroke: Boolean; Additional: PAffineTransform;
   var Flags: TPaintFlags): Boolean;
 var
@@ -527,12 +574,14 @@ var
   Opacity: Single;
   Color: TColor;
 
+  { a mask can be asked to count with linear colours }
   procedure FilterColors;
   begin
     if FIsMask and (Style.ColorInterpolation = Kw.kLinearrgb) then
       Flags.Paint.ColorFilter := SkMakeSRGBToLinearColorFilter;
   end;
 
+  { a gradient or a pattern that a url() names }
   function ApplyServer: Boolean;
   var
     Box: TRectF;
@@ -544,23 +593,29 @@ var
     Before := TAffineTransform.Identity;
     if Additional <> nil then
       Before := Additional^;
+    { it belongs to another object, so it has to be moved into the space of that one }
     if (IsWordValue(Value, Kw.kContextFill) or IsWordValue(Value, Kw.kContextStroke)) and FContextPaints.IsKnown then
       Before := Before * FContextPaints.Transform.Inverse;
+    { from 0 to 1 means the box of the object that said it }
     Box := ReferenceBoxOf(Paint.Owner);
     Server := ResourceOfUrl(Url, Paint.Owner, TSVGKind.kGradient);
     if Server <> nil then
     begin
+      { one without colours paints nothing }
       Gradient := MakeSVGGradient(Server, Box, M);
       if Gradient = nil then
         Exit(False);
       Flags.Shader := MakePaintShader(Gradient.CreateShader((Before * M).ToSkMatrix));
+      { hides the steps between colours that are nearly the same }
       Flags.Paint.Dither := True;
       Gradient.Free;
       Exit(True);
     end;
+    { no gradient, so perhaps a pattern }
     Server := ResourceOfUrl(Url, Paint.Owner, TSVGKind.kPattern);
     if (Server = nil) or not MakeSVGPattern(Server, Box, Tile) then
       Exit(False);
+    { its tile is drawn once and then repeated in both directions }
     Flags.Shader := MakeRecordPaintShader(PatternRecord(Tile), TSkRect.MakeWH(Tile.Size.Width, Tile.Size.Height),
       kSkTileRepeat, kSkTileRepeat, (Before * Tile.Transform).ToSkMatrix);
     Flags.Quality := kFilterLow;
@@ -591,13 +646,16 @@ begin
   end;
   if Url is TCSSURIValue then
   begin
+    { the shader has the colours, so the paint only gives the opacity }
     if ApplyServer then
     begin
+      { rounded to one of 256 steps, as Chromium does }
       Flags.Paint.Color := TSkColor4f.Create(0, 0, 0, Single(EnsureRange(Floor(Double(Single(Opacity * 255)) + 0.5), 0,
         255)) / 255);
       FilterColors;
       Exit(True);
     end;
+    { there is no other colour to fall back to }
     if Paint.Value = Url then
       Exit(False);
   end;
@@ -613,6 +671,7 @@ end;
 
 { --- shapes --- }
 
+{ simple shapes are drawn as such, which is faster than their path }
 procedure TSVGPainter.DrawFill(Context: TPaintRecorder; AnObject: TLayoutObject; const Flags: TPaintFlags;
   IsEvenOdd: Boolean);
 var
@@ -623,6 +682,7 @@ begin
     TSVGGeometry.kCircle, TSVGGeometry.kEllipse: Context.DrawOval(ToSkRect(AnObject.SVG.ObjectBox), Flags);
   else
     Path := AnObject.SVG.Path;
+    { what is inside where the path crosses itself }
     Path.FillType := kSkWinding;
     if IsEvenOdd then
       Path.FillType := kSkEvenOdd;
@@ -641,6 +701,7 @@ begin
   Flags := TPaintFlags.Make(TSkColor4f.Create(0, 0, 0, 1));
   Additional := nil;
   Geometry := Data.Geometry;
+  { the line has the same width whatever the scale of the shape is }
   if Data.HasNonScalingStroke then
   begin
     Additional := @Data.NonScalingTransform;
@@ -648,11 +709,13 @@ begin
   end;
   if not PreparePaint(AnObject, True, Additional, Flags) then
     Exit;
+  { crisp edges mean that no pixel is half covered }
   Flags.Paint.AntiAlias := not (AnObject.Style.ShapeRendering = Kw.kCrispedges)
     and not (AnObject.Style.ShapeRendering = Kw.kOptimizespeed);
   SetStrokeOf(AnObject, Flags.Paint, True);
   if Data.HasNonScalingStroke then
   begin
+    { back to the screen, where the path has been transformed already }
     Context.Save;
     Context.Concat(Data.NonScalingTransform.Inverse.ToSkM44);
   end;
@@ -669,6 +732,7 @@ begin
     Context.Restore;
 end;
 
+{ at the start, in the middle and at the end of a path }
 procedure TSVGPainter.DrawMarkers(Context: TPaintRecorder; AnObject: TLayoutObject);
 var
   Position: TSVGMarkerPosition;
@@ -683,8 +747,10 @@ begin
   for Position in AnObject.SVG.Markers do
   begin
     Marker := MarkerFor(AnObject, Position);
+    { a marker with a viewBox of no size is not drawn }
     if (Marker = nil) or Marker.SVG.HasEmptyViewBox then
       Continue;
+    { to the point, turned along the path, and as large as the line is wide }
     M := MarkerTransformation(Marker, Position, Width);
     Context.Save;
     Context.Concat(M.ToSkM44);
@@ -693,6 +759,7 @@ begin
     Before := FContextPaints;
     if Before.IsKnown then
       M.PostConcat(Before.Transform);
+    { a marker can take the colours of its shape }
     Paints.IsKnown := True;
     Paints.Fill := Resolve(AnObject, AnObject.Style.Fill);
     Paints.Stroke := Resolve(AnObject, AnObject.Style.Stroke);
@@ -704,6 +771,7 @@ begin
   end;
 end;
 
+{ fill, stroke and markers, in the order of paint-order }
 procedure TSVGPainter.DrawShape(Context: TPaintRecorder; AnObject: TLayoutObject);
 type
   TPart = (kFillPart, kStrokePart, kMarkerPart);
@@ -711,6 +779,7 @@ var
   Style: TComputedStyle;
   AntiAlias: Boolean;
   Flags: TPaintFlags;
+  { each only once, even if it is named twice }
   Done: set of TPart;
   Part: TPart;
   I: LongInt;
@@ -739,6 +808,7 @@ var
     end;
   end;
 
+  { one of the words fill, stroke and markers }
   procedure DrawWord(Value: TCSSValue);
   begin
     if IsWordValue(Value, Kw.kFill) then
@@ -750,6 +820,7 @@ var
   end;
 
 begin
+  { only the shape counts for a clip }
   Style := AnObject.Style;
   AntiAlias := not (Style.ShapeRendering = Kw.kCrispedges) and not (Style.ShapeRendering = Kw.kOptimizespeed);
   if FIsClipMask then
@@ -764,12 +835,14 @@ begin
       DrawWord(TCSSValueList(Style.PaintOrder)[I])
   else
     DrawWord(Style.PaintOrder);
+  { those that were not named come after the others }
   for Part := kFillPart to kMarkerPart do
     Draw(Part);
 end;
 
 { --- others that are drawn in it --- }
 
+{ drawn into an artifact of its own, from which the commands are taken }
 function TSVGPainter.RecordOf(Which: TLayoutObject): IPaintRecord;
 var
   Outer: TPaintArtifact;
@@ -792,16 +865,19 @@ begin
     TSVGKind.kClipper:
       begin
         FIsClipMask := True;
+        { only shapes and text cut anything out, not groups }
         Child := Which.FirstChild;
         while Child <> nil do
         begin
           if ContributesToClip(Child) then
+            { as if there were nothing but this one }
             PaintObject(Child);
           Child := Child.NextSibling;
         end;
       end;
     TSVGKind.kContainer, TSVGKind.kViewportContainer, TSVGKind.kShape, TSVGKind.kImage, TSVGKind.kText,
       TSVGKind.kForeignObject, TSVGKind.kInline, TSVGKind.kInlineText: PaintObject(Which);
+  { a pattern or a mask: all that is in it }
   else
     FContextPaints.IsKnown := False;
     FIsClipMask := False;
@@ -813,12 +889,14 @@ begin
   Result := List.AsRecord;
   List.Free;
   FArtifact.Free;
+  { as it was, for the object that is being drawn }
   FArtifact := Outer;
   FIsClipMask := WasClipMask;
   FIsMask := WasMask;
   FContextPaints := Paints;
 end;
 
+{ in the units of the pattern, moved to its tile }
 function TSVGPainter.PatternRecord(const Tile: TSVGPatternTile): IPaintRecord;
 var
   Recorder: TPaintRecorder;
@@ -832,6 +910,7 @@ begin
   Recorder.Free;
 end;
 
+{ the clipPath is drawn in black, and keeps only what is under it }
 procedure TSVGPainter.PaintClipPathMask(AnObject: TLayoutObject);
 var
   Data: TObjectPaint;
@@ -847,21 +926,25 @@ begin
   FArtifact.State := TPropertyState.Create(Data.ClipPathMask.Space, Data.ClipPathMask.OutputClip, Data.ClipPathMask);
   Context := FArtifact.BeginItem;
   Context.Save;
+  { a box is moved, but in an svg the transform has done that }
   if (AnObject.SVG = nil) or (AnObject.SVG.Kind = TSVGKind.kRoot) then
     Context.Translate(Data.PaintOffset.Left.ToFloat, Data.PaintOffset.Top.ToFloat);
   Box := ClipReferenceBox(AnObject);
   IsFirst := True;
   IsDone := False;
   Owner := AnObject;
+  { a clipPath can have a clip-path itself, and that one too }
   while not IsDone do
   begin
     Clipper := ClipperOf(Owner);
     if Clipper = nil then
       Break;
+    { the first is drawn, each further one takes away from it }
     if IsFirst then
       Context.Save
     else
       Context.BeginLayer(kSkBlendDstIn);
+    { the next one is simple enough to be a path, and then it is the last }
     if HasClipPath(Clipper.Style) and PathOfNestedClip(Clipper, Box, AnObject, Path) then
     begin
       Context.ClipPath(Path, True);
@@ -883,11 +966,13 @@ end;
 
 { --- masks --- }
 
+{ x, y, width and height of the mask element }
 function MaskerBounds(Masker: TLayoutObject; const Box: TRectF; Zoom: Single): TRectF;
 var
   Element: TElement;
   OfBox: Boolean;
 
+  { without the attribute it is one tenth larger than the box on each side }
   function Side(Attr: TSVGAttr; Default: Double): TCSSPrimitiveValue;
   begin
     Result := ParseSVGLength(SVGAttribute(Element, Attr), TCSSNumericLiteralValue.Create(Default,
@@ -899,10 +984,12 @@ begin
   OfBox := SVGAttribute(Element, kSVGMaskUnitsAttr) <> 'userSpaceOnUse';
   Result := SVGRectangleOf(Masker, OfBox, Box, Side(kSVGXAttr, -10), Side(kSVGYAttr, -10),
     Side(kSVGWidthAttr, 120), Side(kSVGHeightAttr, 120));
+  { numbers of the svg have to be made larger for a box that is zoomed }
   if not OfBox then
     Result.Scale(Zoom);
 end;
 
+{ what is black or not there in the mask is taken away }
 procedure TSVGPainter.DrawMasker(Context: TPaintRecorder; Masker: TLayoutObject; const Box: TRectF; Zoom: Single;
   Composite: TSkBlendMode; AppliesType: Boolean);
 var
@@ -911,6 +998,7 @@ var
 begin
   Context.Save;
   M := TAffineTransform.Identity;
+  { its content counts from 0 to 1 over the box }
   if SVGAttribute(Masker.Element, kSVGMaskContentUnitsAttr) = 'objectBoundingBox' then
   begin
     M.Translate(Box.X, Box.Y);
@@ -919,6 +1007,7 @@ begin
   else if Zoom <> 1 then
     M.Scale(Zoom);
   Context.Clip(MaskerBounds(Masker, Box, Zoom));
+  { how bright it is becomes how much it keeps }
   HasLayer := True;
   if AppliesType and (Masker.Style.MaskType = Kw.kLuminance) then
     Context.BeginLayer(SkMakeLumaColorFilter, Composite)
@@ -937,6 +1026,7 @@ end;
 function MaskValue(Style: TComputedStyle; Index: LongInt): TCSSValue;
 begin
   Result := Style.MaskImage;
+  { a function of css such as a gradient is also a list, but only one value }
   if (Result is TCSSValueList) and not (Result is TCSSFunctionValue) then
     if Index < TCSSValueList(Result).Count then
       Result := TCSSValueList(Result)[Index]
@@ -960,6 +1050,7 @@ begin
     Exit;
   { a single one that cannot be had }
   Value := MaskValue(Style, 0);
+  { only one layer }
   if MaskValue(Style, 1) = nil then
     if IsUrlOf(Value, AnObject, kSVGMaskTag) then
     begin
@@ -972,6 +1063,7 @@ begin
       if not Image.IsNone and not Image.CanRender then
         Exit;
     end;
+  { all masks together, and the object itself for the pictures }
   Bounds := TRectF.Create(0, 0, 0, 0);
   I := 0;
   repeat
@@ -1008,6 +1100,7 @@ var
   Tiling: TImageTiling;
   Phase: TPhysicalOffset;
 
+  { the boxes that mask-clip and mask-origin can name }
   function BoxOf(Which: TFillBox): TRectF;
   begin
     case Which of
@@ -1017,6 +1110,7 @@ var
           Result.Scale(Style.EffectiveZoom);
           Exit;
         end;
+      { without a clip: all that is drawn of it }
       kNoClipFill, kTextFill: Result := AnObject.SVG.DecoratedBox;
       kStrokeBoxFill, kBorderFill, kBorderAreaFill, kBorderAreaTextFill: Result := StrokeBoxOf(AnObject);
     else
@@ -1026,14 +1120,18 @@ var
   end;
 
 begin
+  { none, or not loaded yet }
   if Layer.Image.IsNone or not Layer.Image.CanRender then
     Exit;
   Style := AnObject.Style;
+  { the sizes are worked out in zoomed pixels and then scaled back }
   ToZoomed := Style.EffectiveZoom / ZoomIn(AnObject);
+  { where the picture is placed }
   if Layer.Origin in [kStrokeBoxFill, kViewBoxFill] then
     Area := BoxOf(Layer.Origin)
   else
     Area := BoxOf(kFillBoxFill);
+  { where it can be seen }
   if Layer.Clip in [kContentFill, kFillBoxFill, kPaddingFill] then
     Room := Area
   else
@@ -1052,6 +1150,7 @@ begin
     Context.Clip(BoxOf(Layer.Clip));
   Dest := Place.Dest.ToRectF;
   Phase := Place.Phase;
+  { the tiles, as for the background of a box }
   Tiling.ImageRect := TRectF.Create(TPointF.Create(0, 0), Image.Size);
   Tiling.Phase := TPointF.Create(Dest.X + Phase.Left.ToFloat, Dest.Y + Phase.Top.ToFloat);
   Tiling.Spacing := TSizeF.Create(Place.Spacing.Width.ToFloat, Place.Spacing.Height.ToFloat);
@@ -1061,6 +1160,7 @@ begin
   Context.Restore;
 end;
 
+{ the layers of a mask, of which each is mixed with the ones below it }
 procedure TSVGPainter.DrawMaskLayers(Context: TPaintRecorder; AnObject: TLayoutObject);
 var
   Style: TComputedStyle;
@@ -1073,22 +1173,26 @@ var
 begin
   Style := AnObject.Style;
   Layers := MaskLayersFor(AnObject, FImages);
+  { the last one is at the bottom }
   for I := High(Layers) downto 0 do
   begin
     Value := MaskValue(Style, I);
     if (Value = nil) or IsWordValue(Value, Kw.kNone) then
       Continue;
     Composite := kSkBlendSrcOver;
+    { mask-composite says how it is mixed }
     if Layers[I].HasNext then
       Composite := Layers[I].Blend;
     IsLuminance := Layers[I].MaskMode = Kw.kLuminance;
     if IsLuminance then
     begin
       Context.BeginLayer(SkMakeLumaColorFilter, Composite);
+      { the layer around it does the mixing now }
       Composite := kSkBlendSrcOver;
     end;
     if IsUrlOf(Value, AnObject, kSVGMaskTag) then
     begin
+      { a mask element, or else a picture }
       Masker := ResourceOfUrl(Value, AnObject, TSVGKind.kMasker);
       if Masker <> nil then
         DrawMasker(Context, Masker, ReferenceBoxOf(AnObject), ZoomIn(AnObject), Composite,

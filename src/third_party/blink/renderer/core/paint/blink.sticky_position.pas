@@ -56,6 +56,7 @@ begin
   Result := Start + Size;
 end;
 
+{ both axes work the same way }
 function RangeOf(const R: TPhysicalRect; IsHorizontal: Boolean): TRange;
 begin
   if IsHorizontal then
@@ -70,6 +71,7 @@ begin
   end;
 end;
 
+{ without any side it is the same as relative }
 function HasStickyPosition(Style: TComputedStyle): Boolean;
 begin
   Result := (Style.Position = Kw.kSticky)
@@ -88,6 +90,7 @@ end;
 { the box that a place is counted from }
 function LocationContainer(AnObject: TLayoutObject): TLayoutObject;
 begin
+  { it is not in the lines of an inline }
   if AnObject.IsOutOfFlow then
     Exit(AnObject.ContainingBlock);
   Result := AnObject.Container;
@@ -101,6 +104,7 @@ var
   Data: TObjectPaint;
 begin
   Result := Default(TPhysicalOffset);
+  { one box after the other adds its place }
   while (AnObject <> nil) and (AnObject <> Ancestor) do
   begin
     Data := PaintOf(AnObject);
@@ -110,6 +114,7 @@ begin
   end;
 end;
 
+{ the nearest one, from AnObject itself up to Below }
 function FirstSticky(AnObject, Below: TLayoutObject): TObjectPaint;
 begin
   while (AnObject <> nil) and (AnObject <> Below) do
@@ -142,8 +147,10 @@ function OffsetInAxis(Box, Room: TRange; const Shown: TRange; const AtStart, AtE
 var
   First, Last, Rest, Delta, Free: TLayoutUnit;
 begin
+  { how far from each edge it must stay }
   First := MinimumValueForLength(AtStart, Shown.Size);
   Last := MinimumValueForLength(AtEnd, Shown.Size);
+  { it is larger than the room between both: the side where the text starts counts }
   if not AtStart.IsAuto and not AtEnd.IsAuto then
   begin
     Rest := Shown.Size - Box.Size - First - Last;
@@ -153,15 +160,21 @@ begin
       else
         Last := Last + Rest;
   end;
+  { those around it have moved already }
   Box.Start := Box.Start + BoxShift + RoomShift;
   Room.Start := Room.Start + RoomShift;
   Result := LayoutUnit(0);
+  { up or to the left, to come in at the far edge }
   if not AtEnd.IsAuto then
   begin
+    { how far it would have to go }
     Delta := MinLayoutUnit(Shown.Finish - Last - Box.Finish, LayoutUnit(0));
+    { and how far it may, until it is at the start of its room }
     Free := MinLayoutUnit(Room.Start - Box.Start, LayoutUnit(0));
+    { both are negative, so the larger one is the shorter way }
     Result := Result + MaxLayoutUnit(Delta, Free);
   end;
+  { the same at the near edge }
   if not AtStart.IsAuto then
   begin
     Delta := MaxLayoutUnit(Shown.Start + First - Box.Start, LayoutUnit(0));
@@ -170,6 +183,7 @@ begin
   end;
 end;
 
+{ the page if there is nothing else }
 function StickyScroller(AnObject: TLayoutObject): TLayoutObject;
 begin
   Result := AnObject.ContainingBlock;
@@ -185,6 +199,7 @@ begin
     Result := PaintOf(AnObject).Fragment;
 end;
 
+{ all three rectangles, from the same corner }
 function StickyConstraintsOf(AnObject: TLayoutObject; out Constraints: TStickyConstraints): Boolean;
 var
   Data: TObjectPaint;
@@ -199,12 +214,14 @@ begin
   Data := PaintOf(AnObject);
   Style := AnObject.Style;
   Constraints.Holder := StickyContainer(AnObject);
+  { boxes that the layout added are not what the page means }
   while (Constraints.Holder <> nil) and Constraints.Holder.IsAnonymous and (Constraints.Holder.Parent <> nil)
     and not Constraints.Holder.Parent.IsFieldset do
     Constraints.Holder := Constraints.Holder.ContainingBlock;
   Constraints.Scroller := StickyScroller(AnObject);
   Holder := FragmentOf(Constraints.Holder);
   Scroller := FragmentOf(Constraints.Scroller);
+  { there is nothing to measure }
   if (Data = nil) or (Holder = nil) or (Scroller = nil) or AnObject.IsBox and (Data.Fragment = nil) then
     Exit(False);
   Result := True;
@@ -212,23 +229,28 @@ begin
 
   Border := Holder.Border;
   Padding := Holder.Padding;
+  { margins in percent are of the width of the holder, along its text }
   if Constraints.Holder.Style.IsHorizontalWritingMode then
     Width := Holder.Size.Width - Border.HorizontalSum - Padding.HorizontalSum
   else
     Width := Holder.Size.Height - Border.VerticalSum - Padding.VerticalSum;
+  { it may go as far as can be scrolled }
   if Constraints.Holder = Constraints.Scroller then
     Constraints.Room := ScrollableOverflowOf(Holder)
+  { or stay within the holder }
   else
   begin
     Constraints.Room := TPhysicalRect.Create(OffsetIn(Constraints.Holder, Constraints.Scroller), Holder.Size);
     Constraints.Room.Contract(Border);
   end;
   Constraints.Room.Offset := Constraints.Room.Offset - BorderOffset;
+  { the margins of the box count, so it stops before the edge }
   Constraints.Room.Contract(Padding);
   Constraints.Room.Contract(TPhysicalBoxStrut.Create(MinimumValueForLength(Style.MarginTop, Width),
     MinimumValueForLength(Style.MarginRight, Width), MinimumValueForLength(Style.MarginBottom, Width),
     MinimumValueForLength(Style.MarginLeft, Width)));
 
+  { an inline is as large as all of its pieces }
   if AnObject.IsBox then
     Constraints.Box := TPhysicalRect.Create(Data.Location, Data.Fragment.Size)
   else
@@ -236,6 +258,7 @@ begin
   Location := LocationContainer(AnObject);
   Constraints.Box.Offset := Constraints.Box.Offset + OffsetIn(Location, Constraints.Scroller) - BorderOffset;
 
+  { the part that is seen, before anybody has scrolled }
   Constraints.Shown := TPhysicalRect.Create(Default(TPhysicalOffset), Scroller.Size);
   if Constraints.Scroller is TLayoutView then
     Constraints.Shown.Size := TPhysicalSize.Create(LayoutUnit(TLayoutView(Constraints.Scroller).WindowWidth),
@@ -244,6 +267,7 @@ begin
   Constraints.Shown.Offset := Constraints.Shown.Offset - BorderOffset;
 end;
 
+{ their shift has to be added before this one is known }
 function StickyBoxAround(AnObject: TLayoutObject; const Constraints: TStickyConstraints): TLayoutObject;
 var
   Around: TObjectPaint;
@@ -259,6 +283,7 @@ begin
     Result := Around.LayoutObject;
 end;
 
+{ the ones around it have been moved first, as the tree is walked from the top }
 function ComputeStickyOffset(AnObject: TLayoutObject; const Scrolled: TPhysicalOffset): TPhysicalOffset;
 var
   Constraints: TStickyConstraints;
@@ -277,11 +302,14 @@ begin
   BoxShift := Default(TPhysicalOffset);
   RoomShift := Default(TPhysicalOffset);
   Around := StickyBoxAround(AnObject, Constraints);
+  { boxes between it and its holder only move the box }
   if Around <> nil then
     BoxShift := PaintOf(Around).StickyBoxOffset;
+  { those around the holder move the room as well }
   Around := StickyBoxAround(Constraints.Holder, Constraints);
   if Around <> nil then
     RoomShift := PaintOf(Around).StickyContainerOffset;
+  { right to left matters if both sides cannot be kept }
   Mode := Constraints.Holder.Style.GetWritingDirection;
   if not (Style.Left.IsAuto and Style.Right.IsAuto) then
     Result.Left := OffsetInAxis(RangeOf(Constraints.Box, True), RangeOf(Constraints.Room, True),
@@ -289,6 +317,7 @@ begin
   if not (Style.Top.IsAuto and Style.Bottom.IsAuto) then
     Result.Top := OffsetInAxis(RangeOf(Constraints.Box, False), RangeOf(Constraints.Room, False),
       RangeOf(Constraints.Shown, False), Style.Top, Style.Bottom, Mode.IsFlippedY, BoxShift.Top, RoomShift.Top);
+  { kept for the ones in it }
   Data.StickyBoxOffset := BoxShift + Result;
   Data.StickyContainerOffset := BoxShift + RoomShift + Result;
 end;

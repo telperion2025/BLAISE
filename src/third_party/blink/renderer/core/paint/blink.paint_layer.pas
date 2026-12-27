@@ -62,6 +62,7 @@ type
     FChildren: TPaintLayers;
     FChildCount: LongInt;
     FIsStacked, FIsStackingContext: Boolean;
+    { puts all layers in it that belong to the order of Into there }
     procedure Collect(Into: TPaintLayer);
   public
     { only of a stacking context. In the order in which they are drawn }
@@ -131,13 +132,16 @@ type
   Kw = TCSSValueID;
 
 var
+  { the one that is being made, for NeedPaintOf }
   Current: TPaintLayerTree;
 
+{ a plain field, as it is asked for very often }
 function PaintOf(AnObject: TLayoutObject): TObjectPaint;
 begin
   Result := TObjectPaint(AnObject.PaintData);
 end;
 
+{ the list keeps it, so that it can be freed with the tree }
 function NeedPaintOf(AnObject: TLayoutObject): TObjectPaint;
 begin
   Result := TObjectPaint(AnObject.PaintData);
@@ -146,23 +150,27 @@ begin
   Result := TObjectPaint.Create;
   Result.LayoutObject := AnObject;
   AnObject.PaintData := Result;
+  { twice as large each time, so that it is seldom copied }
   if Current.FCount = Length(Current.FObjects) then
     SetLength(Current.FObjects, 2 * Current.FCount + 256);
   Current.FObjects[Current.FCount] := Result;
   Inc(Current.FCount);
 end;
 
+{ an effect or a clip needs its content flat, so depth ends there }
 function Preserves3d(Style: TComputedStyle): Boolean;
 begin
   Result := (Style.TransformStyle = Kw.kPreserve3d) and not HasGroupingProperty(Style)
     and Style.IsOverflowVisibleAlongBothAxes;
 end;
 
+{ clicks go to what is behind such a box }
 function IsClickedThrough(Style: TComputedStyle): Boolean;
 begin
   Result := (Style.Visibility <> Kw.kVisible) or (Style.PointerEvents = Kw.kNone);
 end;
 
+{ for all properties that would make one themselves, will-change makes it now }
 function WillChangeMakesStackingContext(Style: TComputedStyle): Boolean;
 const
   kNames: array[0..19] of UnicodeString = ('opacity', 'transform', 'transform-style', 'perspective', 'translate',
@@ -177,9 +185,11 @@ begin
   for I := 0 to High(kNames) do
     if Style.HasWillChange(kNames[I]) then
       Exit(True);
+  { z-index only counts for boxes that can have one }
   Result := Style.AllowsZIndex and Style.HasWillChange('z-index');
 end;
 
+{ what is in such a box has an order of its own, which nothing outside gets into }
 function IsStackingContext(AnObject: TLayoutObject): Boolean;
 var
   Style: TComputedStyle;
@@ -197,11 +207,13 @@ begin
   Result := (AnObject.Style.Position <> Kw.kStatic) or IsStackingContext(AnObject);
 end;
 
+{ auto counts as zero here }
 function EffectiveZIndex(Layer: TPaintLayer): LongInt; inline;
 begin
   Result := Layer.FObject.Style.EffectiveZIndex;
 end;
 
+{ stops at each group, as that mixes within itself }
 function HasNonIsolatedBlending(Container: TLayoutObject): Boolean;
 var
   Child: TLayoutObject;
@@ -209,6 +221,7 @@ begin
   Child := Container.FirstChild;
   while Child <> nil do
   begin
+    { only what is drawn is looked at }
     if (Child.SVG <> nil) and not Child.SVG.IsHidden then
     begin
       if Child.Style.MixBlendMode <> Kw.kNormal then
@@ -229,15 +242,19 @@ var
   Up: TLayoutObject;
 begin
   Up := Layer.LayoutObject.Parent;
+  { the page itself }
   if Up = nil then
     Exit(nil);
+  { it is such an item }
   if Up.IsFlexibleBox or Up.IsGrid then
     Exit(Layer.LayoutObject);
+  { or it is in one, which is as far as Chromium looks }
   if (Up.Parent <> nil) and (Up.Parent.IsFlexibleBox or Up.Parent.IsGrid) then
     Exit(Up);
   Result := nil;
 end;
 
+{ only for items of the same box }
 function OrderIsLess(First, Second: TPaintLayer): Boolean;
 var
   A, B: TLayoutObject;
@@ -249,6 +266,7 @@ begin
     Exit(False);
   OrderA := 0;
   OrderB := 0;
+  { one that is taken out of the flow has no order }
   if (A <> First.LayoutObject) or not A.IsOutOfFlow then
     OrderA := A.Style.Order;
   if (B <> Second.LayoutObject) or not B.IsOutOfFlow then
@@ -270,6 +288,7 @@ var
   Other: TPaintLayers;
   Width, Low_, Middle, High_, A, B, I: LongInt;
 begin
+  { the pieces are merged into another list and then copied back }
   SetLength(Other, Count);
   Width := 1;
   while Width < Count do
@@ -277,6 +296,7 @@ begin
     Low_ := 0;
     while Low_ < Count do
     begin
+      { the two pieces, of which the last ones can be shorter }
       Middle := Low_ + Width;
       if Middle > Count then
         Middle := Count;
@@ -286,6 +306,7 @@ begin
       A := Low_;
       B := Middle;
       for I := Low_ to High_ - 1 do
+        { the first piece wins if both are equal }
         if (A < Middle) and ((B >= High_) or not IsLess(List[B], List[A])) then
         begin
           Other[I] := List[A];
@@ -309,17 +330,21 @@ var
   I: LongInt;
   Child: TPaintLayer;
 begin
+  { the order of flex items first, since they are collected in this order }
   StableSort(FChildren, FChildCount, OrderIsLess);
   for I := 0 to FChildCount - 1 do
   begin
     Child := FChildren[I];
+    { sorted by z-index later }
     if Child.IsStacked then
       if EffectiveZIndex(Child) < 0 then
         Insert(Child, Into.Negative, Length(Into.Negative))
       else
         Insert(Child, Into.Positive, Length(Into.Positive))
+    { without z-index it comes right after the content of its parent }
     else
       Insert(Child, NormalFlow, Length(NormalFlow));
+    { what is in it takes part in the same order, but one with its own keeps it for itself }
     if not Child.IsStackingContext then
       Child.Collect(Into);
   end;
@@ -333,12 +358,15 @@ var
   Layer: TPaintLayer;
 begin
   Current := Self;
+  { the page has no box around it }
   NeedPaintOf(View).Fragment := Fragment;
+  { first where all boxes are, then the layers, which look at that }
   Walk(Fragment);
   MakeLayers(View, nil, nil);
   for I := 0 to FLayerCount - 1 do
   begin
     Layer := FLayers[I];
+    { only these have a list of their own }
     if not Layer.IsStackingContext then
       Continue;
     Layer.Collect(Layer);
@@ -352,6 +380,7 @@ destructor TPaintLayerTree.Destroy;
 var
   I: LongInt;
 begin
+  { the layout objects outlive this, so they have to forget it }
   for I := 0 to FLayerCount - 1 do
     FLayers[I].Free;
   for I := 0 to FCount - 1 do
@@ -365,6 +394,7 @@ end;
 { finds out where each box was placed }
 procedure TPaintLayerTree.Walk(Fragment: TPhysicalBoxFragment);
 
+  { a box and where it is in the one around it }
   procedure Add(Box: TPhysicalBoxFragment; const Location: TPhysicalOffset);
   var
     Data: TObjectPaint;
@@ -378,6 +408,7 @@ procedure TPaintLayerTree.Walk(Fragment: TPhysicalBoxFragment);
       Data.Fragment := Box;
       Data.Location := Location;
     end;
+    { an svg has objects instead of fragments }
     if Box.LayoutObject is TLayoutSVGRoot then
       WalkSVG(Box.LayoutObject)
     else
@@ -389,21 +420,25 @@ var
   Item: TFragmentItem;
   Data: TObjectPaint;
 begin
+  { blocks and floats, and lines that hold nothing here }
   for I := 0 to High(Fragment.Children) do
     if Fragment.Children[I].Fragment.IsBox then
       Add(TPhysicalBoxFragment(Fragment.Children[I].Fragment), Fragment.Children[I].Offset);
   if Fragment.Items = nil then
     Exit;
+  { what stands in the lines }
   for I := 0 to High(Fragment.Items.Items) do
   begin
     Item := Fragment.Items.Items[I];
     if Item.ItemType <> TFragmentItemType.kBox then
       Continue;
+    { such as an inline-block or a picture }
     if Item.LayoutObject.IsBox then
     begin
       if Item.Box <> nil then
         Add(Item.Box, Item.Rect.Offset);
     end
+    { an inline has no single place: only the box with its lines is kept }
     else
     begin
       Data := NeedPaintOf(Item.LayoutObject);
@@ -413,6 +448,7 @@ begin
   end;
 end;
 
+{ all in an svg get their data, but only a foreignObject has a fragment }
 procedure TPaintLayerTree.WalkSVG(Parent: TLayoutObject);
 var
   Child: TLayoutObject;
@@ -427,6 +463,7 @@ begin
       Data := NeedPaintOf(Child);
       if Child.SVG.Kind <> TSVGKind.kForeignObject then
         WalkSVG(Child)
+      { it holds an ordinary block again }
       else if Child.SVG.Content <> nil then
       begin
         Data.Fragment := TPhysicalBoxFragment(Child.SVG.Content);
@@ -451,6 +488,7 @@ begin
     Layer := nil;
     if Up.PaintData <> nil then
       Layer := PaintOf(Up).Layer;
+    { only the layers in between, and not its own }
     if (Layer <> nil) and (Up <> AnObject) then
       if AnObject.Style.Position = Kw.kFixed then
         Layer.FixedContainer := Container
@@ -467,16 +505,20 @@ begin
   Count.Layer := Layer;
   Count.Children := 0;
   Count.IsFirst := False;
+  { the page itself is in nothing }
   if Around = nil then
     Exit;
   Inc(Around.Children);
   Count.IsFirst := Around.Children = 1;
+  { the second one makes it several }
   if (Around.Children = 2) and (Around.Layer <> nil) then
     Around.Layer.HasSeveralInside := True;
+  { or one with another in it }
   if Around.IsFirst and (Around.Around.Layer <> nil) then
     Around.Around.Layer.HasSeveralInside := True;
 end;
 
+{ for AnObject and all that is in it }
 procedure TPaintLayerTree.MakeLayers(AnObject: TLayoutObject; AParent: TPaintLayer; Around: PLayerCount);
 var
   Layer, Up: TPaintLayer;
@@ -489,9 +531,11 @@ begin
   { what is in an svg is drawn with it, in the order that it has there }
   IsInSVG := (AnObject.SVG <> nil) and (AnObject.SVG.Kind <> TSVGKind.kRoot);
   HasBlending := (AnObject.SVG <> nil) and (AnObject.SVG.Kind = TSVGKind.kRoot) and HasNonIsolatedBlending(AnObject);
+  { only ordinary boxes in an svg need one }
   if IsInSVG then
     HasLayer := AnObject.SVG.Kind = TSVGKind.kForeignObject
   else
+    { the page, boxes with a place in the order, and those whose back is hidden }
     HasLayer := (AParent = nil)
       or AnObject.IsBox and (IsStacked(AnObject) or (Style.BackfaceVisibility = Kw.kHidden))
       or AnObject.IsLayoutInline and (HasGroupingProperty(Style) or (Style.Position <> Kw.kStatic));
@@ -505,12 +549,15 @@ begin
     Layer.FObject := AnObject;
     Layer.FParent := AParent;
     Layer.FIsStacked := (AParent = nil) or IsStacked(AnObject);
+    { the page and a foreignObject are drawn as a whole in any case }
     Layer.FIsStackingContext := (AParent = nil) or IsStackingContext(AnObject) or IsInSVG;
     NeedPaintOf(AnObject).Layer := Layer;
     CountLayer(Around, Layer, Count);
     Around := @Count;
+    { the first one is the root }
     if AParent = nil then
       FRoot := Layer
+    { one in an svg is drawn by the svg, so its parent must not know it }
     else if not IsInSVG then
     begin
       if AParent.FChildCount = Length(AParent.FChildren) then
@@ -518,6 +565,7 @@ begin
       AParent.FChildren[AParent.FChildCount] := Layer;
       Inc(AParent.FChildCount);
     end;
+    { it is mixed with all up to the next layer with an order of its own }
     if (Style.MixBlendMode <> Kw.kNormal) and not IsInSVG then
     begin
       Up := AParent;
@@ -529,6 +577,7 @@ begin
         Up := Up.FParent;
       end;
     end;
+    { this one looks through all layers, up to the page }
     if Style.HasBackdropFilter then
     begin
       Up := AParent;
@@ -538,15 +587,18 @@ begin
         Up := Up.FParent;
       end;
     end;
+    { position: absolute and fixed }
     if AnObject.IsOutOfFlow then
       MarkContainers(AnObject);
     AParent := Layer;
   end
+  { no layer here, but Chromium has one that only clips }
   else if AnObject.IsBox and not IsInSVG and AnObject.HasNonVisibleOverflow then
   begin
     CountLayer(Around, nil, Count);
     Around := @Count;
   end;
+  { the svg is not mixed itself, but something in it is }
   if HasBlending then
   begin
     Up := AParent;
@@ -561,6 +613,7 @@ begin
   Child := AnObject.FirstChild;
   while Child <> nil do
   begin
+    { letters have no properties of their own }
     if not Child.IsText then
       MakeLayers(Child, AParent, Around);
     Child := Child.NextSibling;

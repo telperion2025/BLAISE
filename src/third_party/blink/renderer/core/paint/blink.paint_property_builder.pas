@@ -54,8 +54,11 @@ type
     { for those that are placed against another box than the one they are in }
     Absolute, Fixed: TPlace;
     Effect: TEffectNode;
+    { what is in it has no depth, and is pressed into the plane }
     Flattens: Boolean;
+    { which boxes share one space with depth. The first one of them stands for all }
     RenderingContext: Pointer;
+    { is the back of a box hidden if that of its parent is? }
     CanInheritBackface: Boolean;
   end;
 
@@ -112,6 +115,7 @@ type
     procedure Build(AnObject: TLayoutObject; const Context: TContext);
   end;
 
+{ checks for controls whose content is always clipped }
 function IsInputOfType(AnObject: TLayoutObject; const Types: array of TInputType): Boolean;
 var
   I: LongInt;
@@ -142,6 +146,7 @@ function RespectsCSSOverflow(AnObject: TLayoutObject): Boolean;
 var
   Element: TElement;
 begin
+  { only replaced elements have an exception }
   if not AnObject.IsReplaced then
     Exit(True);
   Element := AnObject.Element;
@@ -157,8 +162,10 @@ begin
   Style := AnObject.Style;
   ClipsX := False;
   ClipsY := False;
+  { inlines never clip }
   if not AnObject.IsBox then
     Exit;
+  { all of these clip whatever overflow says }
   if (AnObject is TLayoutView)
     or (AnObject is TLayoutSVGRoot) and (AnObject.Element = AnObject.View.Document.DocumentElement)
     or AnObject.ShouldApplyPaintContainment or (AnObject is TLayoutTextControlSingleLine)
@@ -168,6 +175,7 @@ begin
     ClipsY := True;
     Exit;
   end;
+  { a picture is only clipped if it is asked for }
   if AnObject.IsReplaced then
   begin
     if Style.IsOverflowVisibleAlongBothAxes then
@@ -175,6 +183,7 @@ begin
   end
   else if not AnObject.HasNonVisibleOverflow then
     Exit;
+  { one that scrolls clips both ways, even if one of them is visible }
   ClipsX := TLayoutBox(AnObject).IsScrollContainer or (Style.OverflowX <> Kw.kVisible);
   ClipsY := TLayoutBox(AnObject).IsScrollContainer or (Style.OverflowY <> Kw.kVisible);
 end;
@@ -185,6 +194,7 @@ type
     Margin: TLayoutUnit;
   end;
 
+{ a box and a length, in any order }
 function ClipMarginOf(Style: TComputedStyle): TClipMargin;
 var
   Value: TCSSValue;
@@ -198,6 +208,7 @@ var
   end;
 
 begin
+  { what counts if one of the two is missing }
   Result.Box := Kw.kPaddingBox;
   Result.Margin := LayoutUnit(0);
   Value := Style.OverflowClipMargin;
@@ -217,14 +228,17 @@ var
   Margin: TClipMargin;
 begin
   Outsets := Default(TPhysicalBoxStrut);
+  { this property is seldom used }
   if Fragment.Style.OverflowClipMargin = nil then
     Exit(False);
   GetOverflowClipAxes(Fragment.LayoutObject, ClipsX, ClipsY);
   Margin := ClipMarginOf(Fragment.Style);
+  { it only counts for overflow: clip, and not for what can be scrolled }
   Result := ClipsX and ClipsY and not TLayoutBox(Fragment.LayoutObject).IsScrollContainer
     and ((Margin.Margin <> 0) or (Margin.Box <> Kw.kPaddingBox));
   if not Result then
     Exit;
+  { the length is counted from the box that was named }
   if Margin.Box = Kw.kBorderBox then
     Outsets := Fragment.Border
   else if Margin.Box = Kw.kContentBox then
@@ -232,6 +246,7 @@ begin
   Outsets := Outsets + TPhysicalBoxStrut.Create(Margin.Margin, Margin.Margin, Margin.Margin, Margin.Margin);
 end;
 
+{ clips are at whole pixels, so that edges are sharp }
 function SnappedClip(const R: TPhysicalRect): TFloatRoundedRect;
 begin
   Result := TFloatRoundedRect.Create(ToPixelSnappedRect(R));
@@ -239,6 +254,7 @@ end;
 
 { TPropertyBuilder }
 
+{ an inline has no size of its own }
 function TPropertyBuilder.Size: TPhysicalSize;
 begin
   if FData.Fragment <> nil then
@@ -255,21 +271,25 @@ begin
   Result := TSizeF.Create(Whole.Width.ToFloat, Whole.Height.ToFloat);
 end;
 
+{ inlines cannot be moved by a transform }
 function TPropertyBuilder.HasTransform: Boolean;
 begin
   Result := FObject.IsBox and FStyle.HasTransform;
 end;
 
+{ a node in the trees that nothing outside can change }
 function TPropertyBuilder.NeedsIsolation: Boolean;
 begin
   Result := FObject.ShouldApplyPaintContainment or FStyle.ContainsStyle and FObject.ShouldApplyLayoutContainment;
 end;
 
+{ cells and rows can stick, but columns cannot }
 function TPropertyBuilder.NeedsStickyTransform: Boolean;
 begin
   Result := HasStickyPosition(FStyle) and not FObject.IsTableColumn and (FObject.IsBox or (FData.Layer <> nil));
 end;
 
+{ will its corner be the origin for all that is in it? }
 function TPropertyBuilder.NeedsOffsetTranslation: Boolean;
 begin
   Result := (FObject is TLayoutView) or NeedsIsolation or HasTransform or NeedsStickyTransform
@@ -306,6 +326,7 @@ procedure TPropertyBuilder.UpdateOffset;
   var
     Around, Last: TLayoutObject;
   begin
+    { most boxes are placed against a box }
     Result := Default(TPhysicalOffset);
     if not FObject.IsOutOfFlow then
       Exit;
@@ -313,6 +334,7 @@ procedure TPropertyBuilder.UpdateOffset;
     if (Around = nil) or Around.IsBox then
       Exit;
     Last := FObject.ContainingBlock;
+    { the blocks in between add their places }
     Around := Around.ContainingBlock;
     while (Around <> nil) and (Around <> Last) do
     begin
@@ -329,24 +351,30 @@ var
   KeepsX, KeepsY: Boolean;
   Scale: TVector2dF;
 begin
+  { where it is counted from: the parent, the next box with a position, or the window }
   case FStyle.Position of
     Kw.kAbsolute: FContext.Current := FContext.Absolute;
     Kw.kFixed: FContext.Current := FContext.Fixed;
   end;
+  { from the corner of the container to its own }
   if FObject.IsBox then
     FContext.Current.Offset := FContext.Current.Offset + FData.Location - OffsetOfInlineContainer;
   FData.HasOffsetTranslation := NeedsOffsetTranslation;
   if not FData.HasOffsetTranslation then
     Exit;
+  { the nearest whole pixel }
   X := FContext.Current.Offset.Left.Round;
   Y := FContext.Current.Offset.Top.Round;
+  { nothing of the rest may get in then }
   if NeedsIsolation then
     Rest := Default(TPhysicalOffset)
   else
   begin
     Rest := FContext.Current.Offset - TPhysicalOffset.Create(LayoutUnit(X), LayoutUnit(Y));
+    { on an axis that is scaled the rest would be scaled as well, so it is dropped }
     if not Rest.IsZero and HasTransform then
     begin
+      { all four properties together, though without their origin }
       M := TTransform.Translation(0, 0);
       ApplyTranslate(FStyle, SizeInFloats, M);
       ApplyRotate(FStyle, M);
@@ -354,6 +382,7 @@ begin
       ApplyTransformList(FStyle, SizeInFloats, M);
       KeepsX := M.IsIdentityOrTranslation;
       KeepsY := KeepsX;
+      { only made larger along one axis, the other can keep its rest }
       if not KeepsX and M.IsScaleOrTranslation then
       begin
         Scale := M.To2dScale;
@@ -365,14 +394,17 @@ begin
       if not KeepsY then
         Rest.Top := LayoutUnit(0);
     end;
+    { it may be scaled later without being drawn anew }
     if (FData.Layer <> nil) and (FReasons * [kWillChangeTransformReason, kWillChangeScaleReason,
       kWillChangeRotateReason] <> []) then
       Rest := Default(TPhysicalOffset);
   end;
+  { only the rest is left as an offset, all else is in the node }
   FContext.Current.Offset := Rest;
   FContext.Current.Transform := FTrees.Own(TTransformNode.Create(FContext.Current.Transform,
     TTransform.Translation(X, Y), 0, 0, 0, FContext.Flattens, FContext.RenderingContext, kBackfaceInherited,
     FReasons * kReasonsForOffset));
+  { a second node, which moves on when somebody scrolls }
   if not NeedsStickyTransform then
     Exit;
   Rest := FContext.Current.Offset + ComputeStickyOffset(FObject);
@@ -382,6 +414,7 @@ begin
   FContext.Current.Transform := FTrees.Own(TTransformNode.Create(FContext.Current.Transform,
     TTransform.Translation(X, Y), 0, 0, 0, FContext.Flattens, FContext.RenderingContext, kBackfaceInherited,
     FReasons * [kStickyPositionReason]));
+  { only if it has a layer can it move by itself }
   if kStickyPositionReason in FReasons then
     SetStickyRule;
 end;
@@ -396,6 +429,7 @@ var
 begin
   if not StickyConstraintsOf(FObject, Constraints) then
     Exit;
+  { a side that is auto is not set in it }
   Rule := Default(TStickyRule);
   Area := ScrolledAreaOf(PaintOf(Constraints.Scroller).Fragment).Size;
   { a direction in which nothing can be scrolled does not count }
@@ -413,19 +447,23 @@ begin
     Rule.Top := FloatValueForLength(FStyle.Top, Constraints.Shown.Height.ToFloat);
     Rule.Bottom := FloatValueForLength(FStyle.Bottom, Constraints.Shown.Height.ToFloat);
   end;
+  { the rectangles that decide about the place, all in the box that scrolls }
   Rule.Shown := Constraints.Shown.ToRectF;
   Rule.Box := Constraints.Box.ToRectF;
   Rule.Room := Constraints.Room.ToRectF;
+  { what rounding has added is kept for each later place }
   Snapped := FContext.Current.Transform.Matrix.To2dTranslation;
   Rule.SnapX := Snapped.X - FData.StickyBoxOffset.Left.ToFloat;
   Rule.SnapY := Snapped.Y - FData.StickyBoxOffset.Top.ToFloat;
   Rule.ScrollerX := Constraints.Scroller;
   Rule.ScrollerY := Constraints.Scroller;
+  { boxes in between that stick too move this one with them }
   Rule.ShiftsBox := StickyBoxAround(FObject, Constraints);
   Rule.ShiftsRoom := StickyBoxAround(Constraints.Holder, Constraints);
   FContext.Current.Transform.SetStickyRule(Rule);
 end;
 
+{ one node for one of the properties. Box gives the origin }
 procedure TPropertyBuilder.AddTransform(const M: TTransform; const Box: TPhysicalRect; Backface: TBackfaceVisibility;
   Reasons: TCompositingReasons);
 var
@@ -434,18 +472,22 @@ var
 begin
   Origin := TPointF.Create(0, 0);
   Z := 0;
+  { the origin only matters if the transform does something }
   if HasTransform then
     Origin := TransformOriginOf(FStyle, Box.ToRectF, Z);
   FContext.Current.Transform := FTrees.Own(TTransformNode.Create(FContext.Current.Transform, M, Origin.X, Origin.Y, Z,
     FContext.Flattens, FContext.RenderingContext, Backface, FReasons * Reasons));
+  { remembered, as a box that is only scaled can be drawn as a whole }
   if M.IsScale2d then
     FHasScale2d := FHasScale2d or not M.IsIdentity
   else
     FHasOtherTransform := True;
+  { something in space: what is in it stays in space }
   if not M.Is2dTransform then
     FContext.Flattens := False;
 end;
 
+{ a node each for translate, rotate, scale and transform, in this order }
 procedure TPropertyBuilder.UpdateTransforms;
 var
   Box: TPhysicalRect;
@@ -456,10 +498,12 @@ begin
   FHasScale2d := False;
   FHasOtherTransform := False;
   Identity := TTransform.Translation(0, 0);
+  { transform-origin and percentages are relative to this }
   Box := TPhysicalRect.Create(FContext.Current.Offset, Size);
   if (FStyle.TransformBox = Kw.kContentBox) or (FStyle.TransformBox = Kw.kFillBox) then
     if FData.Fragment <> nil then
       Box.Contract(FData.Fragment.Border + FData.Fragment.Padding);
+  { also without the property, if it is said that it will change }
   if FObject.IsBox and not IsWordValue(FStyle.Translate, Kw.kNone) or (FReasons * kReasonsForTranslate <> []) then
   begin
     M := Identity;
@@ -481,30 +525,36 @@ begin
       ApplyScale(FStyle, M);
     AddTransform(M, Box, kBackfaceInherited, kReasonsForScale);
   end;
+  { the last one also carries the hidden back and the depth }
   if (FStyle.BackfaceVisibility = Kw.kHidden) or (FReasons * kReasonsForTransform <> []) or FObject.IsBox
     and (not IsWordValue(FStyle.Transform, Kw.kNone) or Preserves3d(FStyle)) then
   begin
     M := Identity;
     if FObject.IsBox then
       ApplyTransformList(FStyle, Box.ToRectF.Size, M);
+    { the first box with preserve-3d opens the scene }
     StartsContext := FObject.IsBox and Preserves3d(FStyle) and (FContext.RenderingContext = nil);
     if StartsContext then
       FContext.RenderingContext := FObject;
     if FStyle.BackfaceVisibility = Kw.kHidden then
       Backface := kBackfaceHidden
+    { a box in space decides for itself which side is seen }
     else if StartsContext or not FContext.CanInheritBackface or Has3dTransform(FStyle) then
       Backface := kBackfaceVisible
     else
       Backface := kBackfaceInherited;
     AddTransform(M, Box, Backface, kReasonsForTransform);
+    { its children share the space with it }
     if Preserves3d(FStyle) then
       FContext.Flattens := False
+    { or else they are drawn into its plane }
     else
     begin
       FContext.RenderingContext := nil;
       FContext.Flattens := True;
     end;
   end
+  { a box that the layout added is as if it were not there }
   else if not FObject.IsAnonymous then
   begin
     FContext.RenderingContext := nil;
@@ -520,6 +570,7 @@ begin
   FContext.Fixed.Clip := Clip;
 end;
 
+{ clip-path as a clip, or a note that it needs a mask }
 procedure TPropertyBuilder.UpdateClipPath;
 var
   Offset: TVector2dF;
@@ -529,19 +580,24 @@ var
   IsRounded: Boolean;
 begin
   FNeedsClipPathMask := False;
+  { there is nothing to clip }
   if (FData.Layer = nil) and not IsInSVG or not ClipPathBounds(FObject, FClipPathBounds) then
     Exit;
   Offset := TVector2dF.Create(0, 0);
+  { in an svg the offset is part of the transform }
   if not IsInSVG then
     Offset := TVector2dF.Create(FContext.Current.Offset.Left.ToFloat, FContext.Current.Offset.Top.ToFloat);
   FClipPathBounds.Offset(Offset.X, Offset.Y);
+  { not possible as a path: UpdateEffect makes a mask }
   if not PathOfClip(FObject, Offset, Path) then
   begin
     FNeedsClipPathMask := True;
     Exit;
   end;
+  { a rectangle is far simpler to clip to }
   IsRounded := PathToRoundedRect(Path, R);
   if not IsRounded then
+    { at least the box around the path, for those who look only at rectangles }
     R := TFloatRoundedRect.Create(gfx.geometry.ToEnclosingRect(FClipPathBounds));
   Clip := FTrees.Own(TClipNode.Create(FContext.Current.Clip, FContext.Current.Transform, FClipPathBounds, R));
   if not IsRounded then
@@ -562,17 +618,21 @@ begin
     and not FData.Layer.HasBackdropFilterDescendant and not FStyle.HasBackdropFilter and not Preserves3d(FStyle);
 end;
 
+{ must it be drawn on its own first, and then as one picture? }
 function TPropertyBuilder.NeedsEffect: Boolean;
 begin
   if FNeedsClipPathMask or (FReasons * kReasonsForEffect <> []) or IsEffectForScale then
     Exit(True);
+  { in an svg a group is only needed to mix within it }
   if IsInSVG then
   begin
+    { this is drawn where it is used }
     if FObject.SVG.IsHidden then
       Exit(False);
     if FObject.SVG.IsContainer and HasGroupingProperty(FStyle) and HasNonIsolatedBlending(FObject) then
       Exit(True);
   end
+  { all others only take effect on a layer with its own order }
   else if (FData.Layer = nil) or not FData.Layer.IsStackingContext then
     Exit(False);
   { behind something in it is only what it has drawn itself }
@@ -583,6 +643,7 @@ begin
     Exit(True);
   if (FData.Layer <> nil) and (FStyle.BackdropFilter is TCSSValueList) then
     Exit(True);
+  { mixed, half transparent or masked }
   Result := (FData.Layer <> nil) and FData.Layer.HasNonIsolatedDescendantWithBlendMode
     or (FStyle.MixBlendMode <> Kw.kNormal) or (FStyle.Opacity <> 1) or HasMask(FStyle);
 end;
@@ -599,6 +660,7 @@ begin
         Result.Unite(Item.Rect);
 end;
 
+{ where a mask leaves anything at all }
 function TPropertyBuilder.MaskBounds(out Bounds: TRectF): Boolean;
 var
   R: TPhysicalRect;
@@ -606,11 +668,14 @@ begin
   Result := HasMask(FStyle);
   if IsInSVG then
     Result := MaskBoundsInSVG(FObject, FImages, Bounds);
+  { those in an svg know it themselves }
   if not Result or IsInSVG and (FObject.SVG.Kind <> TSVGKind.kForeignObject) then
     Exit;
+  { the box, or all pieces of an inline }
   R := TPhysicalRect.Create(Default(TPhysicalOffset), Size);
   if FData.Fragment = nil then
     R := LinesBox;
+  { a mask with a border can go beyond the box }
   R.Expand(MaskBoxImageOutsets(FStyle));
   R.Offset := R.Offset + FContext.Current.Offset;
   Bounds := R.ToRectF;
@@ -631,6 +696,7 @@ begin
   Result := not IsCutOffOtherwise(FData.Layer.AbsoluteContainer) and not IsCutOffOtherwise(FData.Layer.FixedContainer);
 end;
 
+{ only what is behind the box itself is changed by the filter }
 procedure TPropertyBuilder.UseBackdropFilter;
 var
   Box: TPhysicalRect;
@@ -649,13 +715,16 @@ begin
     Viewport := Box.ToRectF.Size;
   end;
   Filters := BuildBackdropFilters(FObject, Box.ToRectF, Viewport, FImages, FTrees);
+  { all of them do nothing }
   if Filters.Count = 0 then
     Exit;
+  { with round corners the filter ends there too }
   Path.AddRRect(SnappedRoundedBorderWithOutsets(FStyle, Box, Default(TPhysicalBoxStrut)).ToSkRRect);
   FData.Effect.BackdropFilters := Filters;
   FData.Effect.BackdropBounds := Path.Detach;
 end;
 
+{ a node for the opacity and the mixing, and one for each mask within it }
 procedure TPropertyBuilder.UpdateEffect;
 var
   OutputClip, Before: TClipNode;
@@ -668,6 +737,7 @@ begin
     Exit;
   Before := FContext.Current.Clip;
   IsMasked := MaskBounds(Mask);
+  { without a clip here each part in it brings its own }
   OutputClip := nil;
   if CanUseCurrentClip then
     OutputClip := FContext.Current.Clip;
@@ -677,14 +747,17 @@ begin
   FData.Effect.Reasons := FReasons * (kReasonsForEffect + kReasonsForEffectToo);
   FData.Effect.IsForScale := IsEffectForScale;
   MaskReasons := [];
+  { the compositor needs to know that the mask is for the filter }
   if FReasons * [kBackdropFilterReason, kWillChangeBackdropFilterReason] <> [] then
     MaskReasons := [kBackdropFilterMaskReason];
   UseBackdropFilter;
   { Chromium's compositor counts in whole steps }
   if not FIsWindow and (FData.Layer <> nil) and FData.Layer.HasBackdropFilterDescendant then
     FData.Effect.Opacity := Trunc(FStyle.Opacity * 255) / 255;
+  { no mask at all }
   if not IsMasked and not FNeedsClipPathMask then
     Exit;
+  { both masks together leave only what both have }
   Combined := FClipPathBounds;
   if IsMasked then
   begin
@@ -697,16 +770,19 @@ begin
   Last := FData.Effect;
   if IsMasked then
   begin
+    { a mask only keeps what is under it }
     FData.Mask := FTrees.Own(TEffectNode.Create(Last, FContext.Current.Transform, Before, 1, kSkBlendDstIn));
     FData.Mask.Reasons := MaskReasons;
     Last := FData.Mask;
   end;
+  { within the first mask, if there is one }
   if FNeedsClipPathMask then
   begin
     FData.ClipPathMask := FTrees.Own(TEffectNode.Create(Last, FContext.Current.Transform, Before, 1, kSkBlendDstIn));
     if not IsMasked then
       FData.ClipPathMask.Reasons := MaskReasons;
   end;
+  { all in the box is cut off at the edge of the masks }
   UseClip(FData.MaskClip);
 end;
 
@@ -717,6 +793,7 @@ var
   Viewport: TSizeF;
 begin
   Box := TRectF.Create(0, 0, 0, 0);
+  { without that it does not matter how far the content reaches }
   if HasFilterThatMovesPixels(FStyle) then
     Box := VisualOverflowOfLayer(FData.Layer).ToRectF;
   Viewport := SizeInFloats;
@@ -732,12 +809,14 @@ var
   Filters: ICompositorFilters;
   Reach: TRect;
 begin
+  { a box, and with it its reflection, which is a filter too }
   if FData.Layer <> nil then
   begin
     if not FStyle.HasFilter and not HasReflection(FStyle) and not (kWillChangeFilterReason in FReasons) then
       Exit;
     Filters := FiltersOfBox(Reach);
   end
+  { a shape or group in an svg }
   else
   begin
     if not IsInSVG or not FStyle.HasFilter and not (kWillChangeFilterReason in FReasons) or FIsInClipper then
@@ -748,13 +827,17 @@ begin
   FData.Filter := FTrees.Own(TEffectNode.Create(FContext.Effect, FContext.Current.Transform, FContext.Current.Clip, 1,
     kSkBlendSrcOver));
   FData.Filter.Reasons := FReasons * (kReasonsForFilter + kReasonsForEffectToo);
+  { the box is within the filter from here }
   FContext.Effect := FData.Filter;
+  { the node alone is enough for will-change }
   if Filters.Count = 0 then
     Exit;
   FData.Filter.Filters := Filters;
   FData.Filter.FilterReach := Reach;
+  { only if pixels move can something from outside of the window come in }
   if not Filters.MovesPixels then
     Exit;
+  { a clip without limits, that says where the filter is }
   FData.FilterClip := FTrees.Own(TClipNode.Create(FContext.Current.Clip, FContext.Current.Transform,
     TRectF.Create(InfiniteIntRect), TFloatRoundedRect.Create(InfiniteIntRect)));
   FData.FilterClip.MovingFilter := FData.Filter;
@@ -774,6 +857,7 @@ var
   R: TPhysicalRect;
   Whole: TPhysicalSize;
 
+  { one of the four sides, all counted from the top left }
   function Side(Part: TCSSValue; const OfWhole, IfAuto: TLayoutUnit): TLayoutUnit;
   begin
     if IsWordValue(Part, Kw.kAuto) then
@@ -785,16 +869,19 @@ var
   Before: TClipNode;
   Top, Right, Bottom, Left: TLayoutUnit;
 begin
+  { it only counts for position: absolute and fixed }
   if not FObject.IsOutOfFlow or not (FStyle.Clip is TCSSQuadValue) then
     Exit;
   Value := TCSSQuadValue(FStyle.Clip);
   Whole := Size;
+  { auto is the edge of the box }
   Top := Side(Value.Top, Whole.Height, LayoutUnit(0));
   Right := Side(Value.Right, Whole.Width, Whole.Width);
   Bottom := Side(Value.Bottom, Whole.Height, Whole.Height);
   Left := Side(Value.Left, Whole.Width, LayoutUnit(0));
   R := TPhysicalRect.Create(FContext.Current.Offset + TPhysicalOffset.Create(Left, Top),
     TPhysicalSize.Create(Right - Left, Bottom - Top));
+  { the clip of the fixed ones may be the same or not }
   Before := FContext.Current.Clip;
   AddClip(R.ToRectF, SnappedClip(R));
   { those that are fixed to something further out are cut off too }
@@ -806,6 +893,7 @@ begin
         SnappedClip(R)));
 end;
 
+{ clips that change nothing are left out }
 function TPropertyBuilder.NeedsOverflowClip: Boolean;
 var
   ClipsX, ClipsY: Boolean;
@@ -825,12 +913,14 @@ var
   Inner: TFloatRoundedRect;
   InnerLayout: TRectF;
 begin
+  { inlines and boxes that were not laid out }
   if (FData.Fragment = nil) or not FObject.IsBox or not NeedsOverflowClip then
     Exit;
   GetOverflowClipAxes(FObject, ClipsX, ClipsY);
   Box := TPhysicalRect.Create(FContext.Current.Offset, Size);
   Border := FData.Fragment.Border;
   Padding := FData.Fragment.Padding;
+  { the page is clipped to the window }
   if FObject is TLayoutView then
   begin
     Box.Size := TPhysicalSize.Create(LayoutUnit(TLayoutView(FObject).WindowWidth),
@@ -838,6 +928,7 @@ begin
     AddClip(Box.ToRectF, SnappedClip(Box));
     Exit;
   end;
+  { such as a video control: always within the padding }
   if FObject.IsReplaced and not RespectsCSSOverflow(FObject) then
   begin
     Inner := SnappedRoundedBorderWithOutsets(FStyle, Box, -(Border + Padding));
@@ -860,18 +951,22 @@ begin
     InnerLayout := R.ToRectF;
     AddClip(InnerLayout, Inner);
   end;
+  { the straight clip, always }
   R := Box;
   R.Contract(Border);
+  { without a limit across }
   if not ClipsX then
   begin
     R.Left := LayoutUnit(InfiniteIntRect.X);
     R.Width := LayoutUnit(InfiniteIntRect.Width);
   end;
+  { without a limit down }
   if not ClipsY then
   begin
     R.Top := LayoutUnit(InfiniteIntRect.Y);
     R.Height := LayoutUnit(InfiniteIntRect.Height);
   end;
+  { the margin only makes it larger where there is a limit }
   if HasMargin then
     R.Expand(Outsets);
   { the words of a menu must not run into its arrow }
@@ -880,6 +975,7 @@ begin
   AddClip(R.ToRectF, SnappedClip(R));
 end;
 
+{ what is in it gets smaller the further away it is }
 procedure TPropertyBuilder.UpdatePerspective;
 var
   M: TTransform;
@@ -887,12 +983,14 @@ var
 begin
   if not FObject.IsBox or (FStyle.Perspective = nil) or IsWordValue(FStyle.Perspective, Kw.kNone) then
     Exit;
+  { the origin is where the eye is }
   M := TTransform.Translation(0, 0);
   M.ApplyPerspectiveDepth(UsedPerspective(FStyle));
   Origin := PerspectiveOriginOf(FStyle, SizeInFloats);
   FContext.Current.Transform := FTrees.Own(TTransformNode.Create(FContext.Current.Transform, M,
     Origin.X + FContext.Current.Offset.Left.ToFloat, Origin.Y + FContext.Current.Offset.Top.ToFloat, 0,
     FContext.Flattens, FContext.RenderingContext));
+  { the depth in it is needed }
   FContext.Flattens := False;
 end;
 
@@ -907,18 +1005,22 @@ var
 begin
   if not NeedsScrolling then
     Exit;
+  { what is seen of it: all within its border }
   Clip := TPhysicalRect.Create(FContext.Current.Offset, Size);
   Clip.Contract(FData.Fragment.Border);
   Overflow := ScrollableOverflowOf(FData.Fragment);
   Whole := ScrolledAreaOf(FData.Fragment);
+  { the page scrolls in the window, which may be larger than the page }
   if FObject is TLayoutView then
   begin
     Clip.Size := TPhysicalSize.Create(LayoutUnit(TLayoutView(FObject).WindowWidth),
       LayoutUnit(TLayoutView(FObject).WindowHeight));
     Whole.Unite(TPhysicalRect.Create(Whole.Offset, Clip.Size));
   end;
+  { from the right to the left, the content starts further left than what is seen }
   X := (FData.Fragment.Border.Left - Whole.Left).Floor;
   Y := (FData.Fragment.Border.Top - Whole.Top).Floor;
+  { all that is needed to scroll it later }
   Area := TScrollArea.Create;
   Area.ContainerRect := ToPixelSnappedRect(Clip);
   Contents := ToPixelSnappedRect(TPhysicalRect.Create(Clip.Offset, Whole.Size));
@@ -929,8 +1031,10 @@ begin
   Area.OverflowClip := FContext.Current.Clip;
   Area.IsScrollable := (FObject is TLayoutView) or (FStyle.OverflowX = Kw.kScroll) or (FStyle.OverflowX = Kw.kAuto)
     or (FStyle.OverflowY = Kw.kScroll) or (FStyle.OverflowY = Kw.kAuto);
+  { selects and fields have their own way of scrolling }
   Area.IsPlain := (FObject.Element <> nil) and FObject.Element.HasTagName(kSelectTag)
     or (FObject is TLayoutTextControlSingleLine) or (FObject.Parent is TLayoutTextControlSingleLine);
+  { the others get a layer only if the compositor wants one }
   Area.WantsLayer := (FObject is TLayoutView) or (FReasons <> []) or FStyle.HasWillChange('scroll-position')
     or (FStyle.BackfaceVisibility = Kw.kHidden);
   Origin := TVector2dF.Create(X, Y);
@@ -951,11 +1055,13 @@ end;
 
 { --- what is in an svg }
 
+{ the svg itself is a box }
 function TPropertyBuilder.IsInSVG: Boolean;
 begin
   Result := (FObject.SVG <> nil) and (FObject.SVG.Kind <> TSVGKind.kRoot);
 end;
 
+{ all properties are in one matrix here }
 procedure TPropertyBuilder.UpdateSVGTransform;
 var
   Reasons: TCompositingReasons;
@@ -970,6 +1076,7 @@ begin
     FContext.Fixed := FContext.Current;
     FContext.Effect := FTrees.Root.Effect;
   end;
+  { nothing would change }
   Reasons := FReasons * (kReasonsForTransform + kReasonsForTranslate + kReasonsForRotate + kReasonsForScale);
   if FObject.SVG.ToParent.IsIdentity and (Reasons = []) then
     Exit;
@@ -992,11 +1099,14 @@ begin
   if FObject.SVG.Kind = TSVGKind.kRoot then
   begin
     Whole := Size;
+    { the svg starts at a whole pixel }
     Snapped := ToPixelSnappedRect(TPhysicalRect.Create(FContext.Current.Offset, Whole));
     M := TAffineTransform.Translation(Snapped.X, Snapped.Y);
+    { a file that is an svg itself fills the window exactly }
     if (FObject.Element = FObject.View.Document.DocumentElement) and not Whole.IsEmpty then
       M.Scale(Snapped.Width / Whole.Width.ToFloat, Snapped.Height / Whole.Height.ToFloat);
     M.PreConcat(FObject.SVG.ToParent);
+    { the offset is now part of the matrix }
     FContext.Current.Offset := Default(TPhysicalOffset);
     if M.IsIdentity then
       Exit;
@@ -1005,22 +1115,26 @@ begin
     FContext.Flattens := True;
     FContext.RenderingContext := nil;
   end
+  { an svg in an svg }
   else if (FObject.SVG.Kind = TSVGKind.kViewportContainer) and CutsOffOverflow(FStyle) then
   begin
     { the view box is part of the transform }
     M := FObject.SVG.LocalTransform.Inverse * FObject.SVG.ToParent;
     R := M.Inverse.MapRect(FObject.SVG.Viewport);
+    { back to the space around, where the clip is }
     AddClip(R, TFloatRoundedRect.Create(R));
     FData.OverflowClip := FContext.Current.Clip;
   end;
 end;
 
+{ the order in here is the order in which the properties take effect }
 procedure TPropertyBuilder.Build(AnObject: TLayoutObject; const Context: TContext);
 var
   Child: TLayoutObject;
   ForChildren: TContext;
   WasInClipper: Boolean;
 begin
+  { fields are for one object at a time, so they are set anew for each }
   WasInClipper := FIsInClipper;
   if (AnObject.SVG <> nil) and (AnObject.SVG.Kind = TSVGKind.kClipper) then
     FIsInClipper := True;
@@ -1043,11 +1157,13 @@ begin
     end
     else
       UpdateOffset;
+    { the page moves with the window, and with it all others }
     if FObject is TLayoutView then
     begin
       FContext.Absolute.Transform := FContext.Current.Transform;
       FContext.Fixed.Transform := FContext.Current.Transform;
     end;
+    { a fixed background is seen from here }
     FData.TransformBefore := FContext.Current.Transform;
     if not IsInSVG then
       UpdateTransforms;
@@ -1055,8 +1171,10 @@ begin
     UpdateEffect;
     UpdateCssClip;
     UpdateFilter;
+    { for the box itself }
     FData.PaintOffset := FContext.Current.Offset;
     FData.State := TPropertyState.Create(FContext.Current.Transform, FContext.Current.Clip, FContext.Effect);
+    { from here on only for what is in it }
     FContext.CanInheritBackface := FContext.Flattens;
     UpdateOverflowClip;
     UpdatePerspective;
@@ -1067,13 +1185,16 @@ begin
     FData.ContentsOffset := FContext.Current.Offset;
     FData.Contents := TPropertyState.Create(FContext.Current.Transform, FContext.Current.Clip, FContext.Effect);
   end
+  { depth ends at such a box }
   else if not FObject.IsAnonymous then
   begin
     FContext.RenderingContext := nil;
     FContext.Flattens := True;
   end;
+  { where absolute ones in it are counted from }
   if FObject.CanContainAbsolute then
     FContext.Absolute := FContext.Current;
+  { fixed boxes hang on the window }
   if FObject is TLayoutView then
   begin
     { these are not scrolled }
@@ -1082,6 +1203,7 @@ begin
   end
   else if FObject.CanContainFixed then
     FContext.Fixed := FContext.Current;
+  { a copy, as the fields change with the first child }
   ForChildren := FContext;
   Child := AnObject.FirstChild;
   while Child <> nil do
@@ -1090,9 +1212,11 @@ begin
       Build(Child, ForChildren);
     Child := Child.NextSibling;
   end;
+  { back to what it was before }
   FIsInClipper := WasInClipper;
 end;
 
+{ starts at the root of the trees and goes down through all boxes }
 procedure BuildPaintProperties(View: TLayoutView; Images: TImageLoader; Trees: TPropertyTrees; IsWindow: Boolean);
 var
   Builder: TPropertyBuilder;
@@ -1104,10 +1228,12 @@ var
     Area: TScrollArea;
     Node: TTransformNode;
   begin
+    { the scale of two fingers }
     Node := Trees.Own(TTransformNode.Create(Context.Current.Transform, TTransform.Translation(0, 0), 0, 0, 0, True,
       nil, kBackfaceInherited, [kViewportReason]));
     Area := TScrollArea.Create;
     Area.ContainerRect := TRect.Create(0, 0, View.WindowWidth, View.WindowHeight);
+    { as large as the window until it is scaled }
     Area.ContentsRect := Area.ContainerRect;
     Area.IsScrollable := True;
     Context.Current.Transform := Trees.Own(TTransformNode.CreateForScrolling(Node, TVector2dF.Create(0, 0), Area, True,
@@ -1120,6 +1246,7 @@ begin
   Context.Current.Clip := Trees.Root.Clip;
   if IsWindow then
     AddWindow;
+  { the page is the first box for all three }
   Context.Absolute := Context.Current;
   Context.Fixed := Context.Current;
   Context.Effect := Trees.Root.Effect;
