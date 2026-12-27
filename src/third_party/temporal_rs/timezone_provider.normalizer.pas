@@ -34,9 +34,11 @@ procedure Prepare;
 var
   I, Zone: LongInt;
 begin
+  { -1 everywhere, which is kNoName }
   FillChar(Primaries, SizeOf(Primaries), $FF);
   for I := 0 to High(kNames) do
   begin
+    { ICU has its own numbers for the zones }
     Zone := FindTimeZone(kNames[I], False);
     if (Zone >= 0) and (Zone < kMaxZones) then
       Primaries[Zone] := kPrimary[I];
@@ -46,6 +48,7 @@ end;
 
 function PrimaryName(Zone: LongInt): LongInt;
 begin
+  { only when it is asked for the first time }
   if not IsReady then
     Prepare;
   if (Zone < 0) or (Zone >= kMaxZones) then

@@ -87,11 +87,13 @@ begin
   Zone.IsOffset := False;
   Zone.Minutes := 0;
   Zone.Zone := kNoZone;
+  { no name is longer than that }
   if Name.Length <= High(Buffer) then
   begin
     Move(Name.Text^, Buffer[0], Name.Length);
     Buffer[Name.Length] := #0;
     Zone.Zone := FindTimeZone(@Buffer[0], True);
+    { ICU knows it, but Temporal does not }
     if PrimaryName(Zone.Zone) = kNoName then
       Zone.Zone := kNoZone;
   end;
@@ -101,6 +103,7 @@ end;
 function FromKind(Kind: TTimeZoneRecordKind; const Name: TSlice; const Offset: TOffsetRecord; out Zone: TTimeZone):
   Boolean;
 begin
+  { only an offset, in whole minutes }
   if Kind = TTimeZoneRecordKind.kOffset then
   begin
     Zone := TTimeZone.FromMinutes((Offset.Hour * 60 + Offset.Minute) * Offset.Sign);
@@ -122,10 +125,12 @@ var
   Name: TSlice;
   Offset: TOffsetRecord;
 begin
+  { not a name at all }
   Error := 'Invalid TimeZone Identifier';
   Parser := TIxdtfParser.Create(Text, Length);
   if not Parser.ParseTimeZone(Kind, Name, Offset) then
     Exit(False);
+  { a name, but of no zone }
   Error := 'Unknown time zone identifier';
   Result := FromKind(Kind, Name, Offset, Zone);
 end;
@@ -148,20 +153,24 @@ var
   R: TParseRecord;
   I: LongInt;
 begin
+  { only a name or an offset }
   if ReadIdentifier(Text, Length, Result, Error) then
     Exit;
   for I := 0 to High(kVariants) do
     if ReadIxdtf(Text, Length, kVariants[I], R, Error) then
     begin
+      { the zone in brackets comes first }
       if R.ZoneKind <> TTimeZoneRecordKind.kNone then
       begin
         if FromKind(R.ZoneKind, R.ZoneName, R.ZoneOffset, Result) then
           Exit;
       end
+      { no brackets, but Z or an offset }
       else if R.Offset.Kind = TOffsetKind.kZ then
         Exit(Utc)
       else if R.Offset.Kind = TOffsetKind.kMinutes then
         Exit(FromMinutes((R.Offset.Hour * 60 + R.Offset.Minute) * R.Offset.Sign));
+      { it could be read, but says nothing about a zone }
       Break;
     end;
   FailRange(kNotValid);
@@ -179,9 +188,11 @@ function TTimeZone.Equals(const Other: TTimeZone): Boolean;
 begin
   if IsOffset <> Other.IsOffset then
     Exit(False);
+  { a name and an offset are never the same }
   if IsOffset then
     Result := Minutes = Other.Minutes
   else
+    { two names may be the same zone }
     Result := (Zone = Other.Zone) or (PrimaryName(Zone) = PrimaryName(Other.Zone));
 end;
 
@@ -199,6 +210,7 @@ var
   Raw, Daylight: LongInt;
 begin
   GetOffset(Zone, Seconds * 1000, Raw, Daylight);
+  { the usual offset and that of summer time }
   Result := (Raw + Daylight) div 1000;
 end;
 
@@ -217,6 +229,7 @@ end;
 
 function TTimeZone.PossibleEpochs(const Local: TIsoDateTime): TCandidates;
 
+  { it must be within the limits, and there are never more than two }
   procedure Add(const Ns: TInt128; Offset: Int64);
   begin
     CheckInstant(Ns);
@@ -241,6 +254,7 @@ begin
   Result.OffsetBefore := 0;
   Result.OffsetAfter := 0;
   Result.Transition := 0;
+  { always the same offset, so there is just one }
   if IsOffset then
   begin
     Balanced := TIsoDateTime.Balance(Local.Date.Year, Local.Date.Month, Local.Date.Day, Local.Time.Hour,
@@ -254,9 +268,11 @@ begin
   Ns := Local.ToNanoseconds;
   Seconds := SecondsOf(Ns);
   Start := Seconds - kDay;
+  { what it was the day before }
   Offset := OffsetOfZone(Zone, Start);
   while Start < Seconds + kDay do
   begin
+    { up to when it stays like this }
     Finish := High(Int64);
     NextOffset := Offset;
     if NextTransition(Zone, Start * 1000, Milliseconds) then
@@ -264,14 +280,17 @@ begin
       Finish := FloorDiv(Milliseconds, 1000);
       NextOffset := OffsetOfZone(Zone, Finish);
     end;
+    { with this offset the time is in this part }
     if (Seconds - Offset >= Start) and (Seconds - Offset < Finish) then
       Add(Ns - Int64(Offset) * kSecond, Offset * kSecond);
+    { too late for this part and too early for the next: the clocks skipped it }
     if (Finish <> High(Int64)) and (Seconds - Offset >= Finish) and (Seconds - NextOffset < Finish) then
     begin
       Result.OffsetBefore := Offset * kSecond;
       Result.OffsetAfter := NextOffset * kSecond;
       Result.Transition := TInt128(Finish) * kSecond;
     end;
+    { the clocks are never set again }
     if Finish = High(Int64) then
       Break;
     Start := Finish;
@@ -294,10 +313,12 @@ var
   Days: Int64;
   Possible: TCandidates;
 begin
+  { no doubt }
   if Candidates.Count = 1 then
     Exit(Candidates.Items[0]);
   if Disambiguation = TDisambiguation.kReject then
     FailRange(kAmbiguous);
+  { twice: the first, unless the later one is asked for }
   if Candidates.Count = 2 then
     Exit(Candidates.Items[Ord(Disambiguation = TDisambiguation.kLater)]);
   { as if the clocks had not been set yet, or already }
@@ -306,6 +327,7 @@ begin
     Difference.Ns := -Difference.Ns;
   Moved.Time := Local.Time.Add(Difference, Days);
   Moved.Date := TIsoDate.TryBalance(Local.Date.Year, Local.Date.Month, Local.Date.Day + Days);
+  { there it exists }
   Possible := PossibleEpochs(Moved);
   TemporalAssert(Possible.Count > 0);
   if Disambiguation = TDisambiguation.kEarlier then
@@ -318,9 +340,11 @@ function TTimeZone.StartOfDay(const Date: TIsoDate): TEpochAndOffset;
 var
   Possible: TCandidates;
 begin
+  { when the clock shows midnight }
   Possible := PossibleEpochs(TIsoDateTime.Unchecked(Date, kMidnight));
   if Possible.Count > 0 then
     Exit(Possible.Items[0]);
+  { midnight was skipped: the day begins when the clocks are set }
   Result.Ns := Possible.Transition;
   Result.Offset := Possible.OffsetAfter;
 end;
@@ -331,9 +355,11 @@ var
 begin
   Result := False;
   Transition := 0;
+  { it never changes }
   if IsOffset then
     Exit;
   Seconds := SecondsOf(Ns);
+  { a part of a second later than the full one, which may be a change itself }
   if not IsNext and (Ns <> TInt128(Seconds) * kSecond) then
     Inc(Seconds);
   repeat
@@ -343,10 +369,12 @@ begin
       Result := PreviousTransition(Zone, Seconds * 1000, Milliseconds);
     if not Result then
       Exit;
+    { the one that was found, from which it goes on }
     Seconds := FloorDiv(Milliseconds, 1000);
     { A country may have changed only the names, or what it calls summer time }
   until OffsetOfZone(Zone, Seconds - 1) <> OffsetOfZone(Zone, Seconds);
   Transition := TInt128(Seconds) * kSecond;
+  { beyond the limits it does not count }
   Result := IsValidInstant(Transition);
 end;
 

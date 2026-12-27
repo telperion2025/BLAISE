@@ -35,6 +35,7 @@ const
 { where in kScriptLists it is }
 function Where(C: UChar32): LongInt; inline;
 begin
+  { characters above the table are like the last one in it }
   if LongWord(C) >= kScriptCount then C := kScriptCount - 1;
   Result := kScriptBlocks[kScriptIndex[C shr kScriptShift] shl kScriptShift + C and (1 shl kScriptShift - 1)];
 end;
@@ -48,6 +49,7 @@ function uscript_getScriptExtensions(C: UChar32): TArray<UScriptCode>;
 var W, I: LongInt;
 begin
   W := Where(C);
+  { only one script: a list would say nothing more }
   if kScriptLists[W + 1] = 0 then Exit([kScriptLists[W]]);
   Result := nil;
   SetLength(Result, kScriptLists[W + 1]);

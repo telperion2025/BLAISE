@@ -165,14 +165,17 @@ var
 
 procedure AddReverse(var Table: TReverse; Code: LongWord; Number: Integer; Replace: Boolean);
 begin
+  { a number that stands for nothing }
   if Code = 0 then
     Exit;
+  { the second part comes right behind the first }
   if Code >= $20000 then
   begin
     Dec(Code, $10000);
     if Length(Table) = $10000 then
       SetLength(Table, $20000);
   end;
+  { of characters that are there twice the first counts }
   if Replace or (Table[Code] = 0) then
     Table[Code] := Number + 1;
 end;
@@ -216,6 +219,7 @@ end;
 function Find(const Table: TReverse; Code: LongWord; out Number: Integer): Boolean;
 begin
   Number := 0;
+  { the second part, or nothing between the two }
   if Code >= $20000 then
     Dec(Code, $10000)
   else if Code >= $10000 then
@@ -249,6 +253,7 @@ begin
   while At < Input.Len do
   begin
     Code := NextCode(Input, At);
+    { ASCII is the same in all of these sets }
     if Code < $80 then
       Output := Output + AnsiChar(Code)
     else if not Encode(Code, Output) then
@@ -263,6 +268,7 @@ end;
 
 function TUtf8Converter.Encode(Code: LongWord; var Output: RawByteString): Boolean;
 begin
+  { any character can be written }
   WriteUnicodeCharacter(Code, Output);
   Result := True;
 end;
@@ -275,6 +281,7 @@ var
   procedure Add(C: WideChar);
   begin
     Inc(N);
+    { room for more; it is cut at the end }
     if N > Length(Output) then
       SetLength(Output, N + N div 2 + 16);
     Output[N] := C;
@@ -283,6 +290,7 @@ var
 begin
   Result := True;
   N := Length(Output);
+  { mostly each byte is one character at most }
   SetLength(Output, N + Input.Len);
   At := 0;
   while At < Input.Len do
@@ -296,6 +304,7 @@ begin
     end;
     Start := At;
     Code := Decode(Input, At);
+    { a mistake: the character for it, or the end }
     if Code = kNoCharacter then
     begin
       Result := False;
@@ -312,6 +321,7 @@ begin
     end
     else if Code >= $10000 then
     begin
+      { two halves of a surrogate pair }
       Add(WideChar($D7C0 + Code shr 10));
       Add(WideChar($DC00 + Code and $3FF));
     end
@@ -339,6 +349,7 @@ function CodeOf(const Codes: array of Word; Number: LongInt; const Input: TByteS
 begin
   if (Number >= 0) and (Number < Length(Codes)) and (Codes[Number] <> 0) then
     Exit(Codes[Number]);
+  { it is read once more, by itself }
   if Input[At - 1] < $80 then
     Dec(At);
   Result := kNoCharacter;
@@ -365,6 +376,7 @@ end;
 function TSingleByteConverter.Decode(const Input: TByteSpan; var At: SizeInt): LongWord;
 begin
   Result := kSingleByte[FTable, Input[At] - $80];
+  { the table has 0 for a byte that stands for nothing }
   if Result = 0 then
     Result := kNoCharacter;
   Inc(At);
@@ -375,6 +387,7 @@ var
   Lead, Trail, Number, i: LongInt;
 begin
   Lead := Input[At];
+  { the sign for the euro, which only this set has here }
   if Lead = $80 then
   begin
     Inc(At);
@@ -396,12 +409,15 @@ begin
         At := Input.Len;
       Exit(kNoCharacter);
     end;
+    { all four bytes together are one number }
     Number := ((Lead - $81) * 10 + Input[At + 1] - $30) * 1260 + (Input[At + 2] - $81) * 10 + Input[At + 3] - $30;
     Inc(At, 4);
+    { no characters there }
     if (Number > 39419) and (Number < 189000) or (Number > 1237575) then
       Exit(kNoCharacter);
     if Number = 7457 then
       Exit($E7C7);
+    { the stretch of the table that it is in }
     i := High(kGb18030Ranges);
     while kGb18030Ranges[i, 0] > LongWord(Number) do
       Dec(i);
@@ -409,6 +425,7 @@ begin
   end;
   if not NextTrail(Input, At, [#$40..#$7E, #$80..#$FE], Trail) then
     Exit(kNoCharacter);
+  { both bytes together are one number }
   Number := (Lead - $81) * 190 + Trail - $40;
   { $7F is left out }
   if Trail >= $7F then
@@ -421,6 +438,7 @@ var
   Lead, Trail, Number: LongInt;
 begin
   Lead := Input[At];
+  { the first byte of two }
   if not (Lead in [$81..$FE]) then
   begin
     Inc(At);
@@ -428,6 +446,7 @@ begin
   end;
   if not NextTrail(Input, At, [#$40..#$7E, #$A1..#$FE], Trail) then
     Exit(kNoCharacter);
+  { 157 for each first byte, as there is a gap in the second ones }
   Number := (Lead - $81) * 157 + Trail - $40;
   if Trail >= $7F then
     Dec(Number, $A1 - $7F);
@@ -468,11 +487,13 @@ var
   Lead, Trail: LongInt;
 begin
   Lead := Input[At];
+  { one byte above ASCII says how many follow }
   if not (Lead in [$8E, $8F, $A1..$FE]) then
   begin
     Inc(At);
     Exit(kNoCharacter);
   end;
+  { three bytes: the second set of kanji }
   if (Lead = $8F) and (At + 1 < Input.Len) and (Input[At + 1] in [$A1..$FE]) then
   begin
     Inc(At);
@@ -481,6 +502,7 @@ begin
   end;
   if not NextTrail(Input, At, [#$A1..#$FE], Trail) then
     Exit(kNoCharacter);
+  { the half-width katakana }
   if Lead = $8E then
     if Trail <= $DF then
       Exit($FF61 + Trail - $A1)
@@ -499,6 +521,7 @@ var
   Lead, Trail, Number: LongInt;
 begin
   Lead := Input[At];
+  { one byte only: katakana, or nothing }
   if Lead in [$80, $A0..$DF, $FD..$FF] then
   begin
     Inc(At);
@@ -510,6 +533,7 @@ begin
   end;
   if not NextTrail(Input, At, [#$40..#$7E, #$80..#$FC], Trail) then
     Exit(kNoCharacter);
+  { the first bytes are in two groups, with the katakana between them }
   if Lead < $A0 then
     Number := (Lead - $81) * 188
   else
@@ -535,6 +559,7 @@ function TSingleByteConverter.Encode(Code: LongWord; var Output: RawByteString):
 var
   i: Integer;
 begin
+  { the table the other way round; it is short }
   for i := 0 to 127 do
     if kSingleByte[FTable, i] = Code then
     begin
@@ -551,6 +576,7 @@ var
   Code: Word;
 begin
   Result := True;
+  { the longest it can get, which it nearly always does }
   N := Length(Output);
   SetLength(Output, N + Input.Len);
   for i := 0 to Input.Len - 1 do
@@ -576,6 +602,7 @@ function TGb18030Converter.Encode(Code: LongWord; var Output: RawByteString): Bo
 var
   Number, Trail, i: Integer;
 begin
+  { the standard leaves this one out }
   if Code = $E5E5 then
     Exit(False);
   if FIsGbk and (Code = $20AC) then
@@ -589,8 +616,10 @@ begin
       AddTwo(Output, Hi(kGb18030Kept[i, 1]), Lo(kGb18030Kept[i, 1]));
       Exit(True);
     end;
+  { the table the other way round, made once }
   if ReverseGb18030 = nil then
     ReverseGb18030 := MakeReverse(kGb18030);
+  { two bytes }
   if Find(ReverseGb18030, Code, Number) then
   begin
     Trail := Number mod 190 + $40;
@@ -607,6 +636,7 @@ begin
     Number := 7457
   else
   begin
+    { the stretch of the table that it is in }
     i := High(kGb18030Ranges);
     while kGb18030Ranges[i, 1] > Code do
       Dec(i);
@@ -659,6 +689,7 @@ var
   Number: Integer;
 begin
   Result := True;
+  { these are written as something that looks like them }
   case Code of
     $A5: Output := Output + '\';
     $203E: Output := Output + '~';
@@ -688,6 +719,7 @@ begin
     Result := Find(ReverseShiftJis, Code, Number);
     if not Result then
       Exit;
+    { the katakana are between the two groups of first bytes }
     Lead := Number div 188 + $81;
     if Lead >= $A0 then
       Inc(Lead, $40);
@@ -710,6 +742,7 @@ var
   const
     kEscape: array[TState] of RawByteString = (#27'(B', #27'(J', #27'$B');
   begin
+    { the escape only if the set is another one }
     if State <> NewState then
       Output := Output + kEscape[NewState];
     State := NewState;
@@ -728,6 +761,7 @@ begin
     if (Code in [$0E, $0F, $1B]) and (State <> Jis0208) then
       { so that no text can have an escape of its own }
       Output := Output + Unassigned(kReplacementCharacter)
+    { these two are only in the Roman set }
     else if (Code = $A5) or (Code = $203E) then
     begin
       SwitchTo(Roman);
@@ -738,6 +772,7 @@ begin
     end
     else if Code < $80 then
     begin
+      { ASCII but for the two that are different in the Roman set }
       if (State <> Roman) or (Code = Ord('\')) or (Code = Ord('~')) then
         SwitchTo(Ascii);
       if Code in [$0E, $0F, $1B] then
@@ -747,6 +782,7 @@ begin
     end
     else
     begin
+      { the half-width katakana are written as the wide ones }
       if (Code >= $FF61) and (Code <= $FF9F) then
         Code := kKatakana[Code - $FF61];
       if FindJis0208(Code, Number) then
@@ -756,6 +792,7 @@ begin
       end
       else
       begin
+        { what stands for it is ASCII }
         if State = Jis0208 then
           SwitchTo(Ascii);
         Output := Output + Unassigned(Code);
@@ -782,10 +819,12 @@ var
   var A, B: LongInt;
   begin
     Result := False;
+    { an escape has three bytes }
     if At + 2 >= Input.Len then
       Exit;
     A := Input[At + 1];
     B := Input[At + 2];
+    { a letter for each set }
     if (A = Ord('(')) and (B in [Ord('B'), Ord('J'), Ord('I')]) then
       case B of
         Ord('B'): State := Ascii;
@@ -814,6 +853,7 @@ var
   function EndEscape: Boolean;
   var IsPair: Boolean;
   begin
+    { the byte behind it is not read again as a mistake }
     IsPair := (At + 1 < Input.Len) and (Input[At + 1] in [Ord('('), Ord('$')]);
     Inc(At);
     if Mistake(-1) then
@@ -837,6 +877,7 @@ begin
   SilentAt := -2;
   while At < Input.Len do
   begin
+    { an escape, or a character in the present set }
     C := Input[At];
     if C = $1B then
     begin
@@ -858,6 +899,7 @@ begin
     JustEscaped := False;
     Inc(At);
     case State of
+      { one byte each, and two of them are different in the Roman set }
       Ascii, Roman:
         if (C >= $80) or (C = $0E) or (C = $0F) then
         begin
@@ -877,9 +919,11 @@ begin
           Exit;
       Jis0208:
       begin
+        { two bytes for each character }
         Number := -1;
         if C in [$21..$7E] then
         begin
+          { both must be there }
           if (At < Input.Len) and (Input[At] in [$21..$7E]) then
             Number := (C - $21) * 94 + Input[At] - $21;
           if (At >= Input.Len) or (Input[At] <> $1B) then
@@ -913,11 +957,13 @@ var
   Name, Label_: string;
   i: Integer;
 begin
+  { any name a page may use, for the one name of the standard }
   Label_ := LowerCase(Trim(ConverterName));
   Name := '';
   for i := 0 to High(kLabels) do
     if Label_ = kLabels[i, 0] then
       Name := kLabels[i, 1];
+  { no such set }
   if Name = '' then
     Exit(nil);
   if (Name = 'GBK') or (Name = 'gb18030') then
@@ -940,6 +986,7 @@ begin
   else
   begin
     Result := nil;
+    { all that have one byte for each character differ only in the table }
     for i := 0 to High(kSingleByteNames) do
       if (Name = kSingleByteNames[i]) or (Name = kSingleByteNames[i] + '-I') then
       begin
@@ -947,6 +994,7 @@ begin
         TSingleByteConverter(Result).FTable := i;
         Break;
       end;
+    { UTF-8, and what is written as that }
     if Result = nil then
       Result := TUtf8Converter.Create;
   end;

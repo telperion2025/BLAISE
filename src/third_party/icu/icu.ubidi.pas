@@ -192,6 +192,7 @@ const
 
 function Flag(DirProp: Byte): LongWord; inline;
 begin
+  { one bit for each class }
   Result := LongWord(1) shl DirProp;
 end;
 
@@ -205,6 +206,7 @@ end;
 
 procedure TUBiDi.AddPara;
 begin
+  { room for more }
   if FParaCount = System.Length(FParas) then SetLength(FParas, 4 + 2 * FParaCount);
   Inc(FParaCount);
 end;
@@ -222,6 +224,7 @@ var
   procedure StartPara;
   begin
     AddPara;
+    { the first strong character will say which level it has }
     if IsDefault then
     begin
       FParas[FParaCount - 1].Level := DefaultLevel;
@@ -229,6 +232,7 @@ var
     end
     else
     begin
+      { the caller has said it }
       FParas[FParaCount - 1].Level := FParaLevel;
       State := TState.NotSeekingStrong;
     end;
@@ -237,11 +241,13 @@ var
 
   procedure Strong(Level: UBiDiLevel; IsolateClass: Byte);
   begin
+    { the first strong character of the paragraph }
     if State = TState.SeekingStrongForPara then
     begin
       FParas[FParaCount - 1].Level := Level;
       State := TState.NotSeekingStrong;
     end
+    { the first strong one in an isolate, which is now known to be LRI or RLI }
     else if State = TState.SeekingStrongForFSI then
     begin
       if StackLast <= UBIDI_MAX_EXPLICIT_LEVEL then
@@ -258,6 +264,7 @@ begin
   DefaultLevel := FParaLevel and 1;
   FParaCount := 0;
   StartPara;
+  { all characters, one after the other }
   FFlags := 0;
   I := 0;
   while I < FLength do
@@ -265,6 +272,7 @@ begin
     C := U16Next(FText, I, FLength);
     DirProp := Ord(u_charDirection(C));
     FFlags := FFlags or Flag(DirProp);
+    { the class is with the last unit }
     FDirProps[I - 1] := DirProp;
     if C > $FFFF then
     begin
@@ -276,6 +284,7 @@ begin
       R, AL: Strong(1, RLI);
       FSI, LRI, RLI:
       begin
+        { an isolate begins: nothing in it counts for the paragraph }
         Inc(StackLast);
         if StackLast <= UBIDI_MAX_EXPLICIT_LEVEL then
         begin
@@ -295,6 +304,7 @@ begin
       begin
         if (State = TState.SeekingStrongForFSI) and (StackLast <= UBIDI_MAX_EXPLICIT_LEVEL) then
           FFlags := FFlags or Flag(LRI);
+        { the isolate ends, and all is as it was before }
         if StackLast >= 0 then
         begin
           if StackLast <= UBIDI_MAX_EXPLICIT_LEVEL then State := PreviousState[StackLast];
@@ -318,6 +328,7 @@ begin
   end;
   while StackLast >= 0 do
   begin
+    { it had no strong character, so it was LRI }
     if State = TState.SeekingStrongForFSI then
     begin
       FFlags := FFlags or Flag(LRI);
@@ -326,6 +337,7 @@ begin
     State := PreviousState[StackLast];
     Dec(StackLast);
   end;
+  { the last paragraph ends with the text }
   FParas[FParaCount - 1].Limit := FLength;
   if IsDefault then FParaLevel := FParas[0].Level;
   for I := 0 to FParaCount - 1 do FFlags := FFlags or FlagLR(FParas[I].Level);
@@ -355,6 +367,7 @@ end;
 
 procedure TUBiDi.BracketProcessB(Level: UBiDiLevel);
 begin
+  { a paragraph begins: no brackets, and nothing open }
   FIsoRunLast := 0;
   FIsoRuns[0].Start := 0;
   FIsoRuns[0].Limit := 0;
@@ -368,11 +381,13 @@ end;
 { LRE, LRO, RLE, RLO, PDF }
 procedure TUBiDi.BracketProcessBoundary(LastCcPos: SizeInt; ContextLevel, EmbeddingLevel: UBiDiLevel);
 begin
+  { it is in an isolate, so nothing changes here }
   if Flag(FDirProps[LastCcPos]) and MaskIso <> 0 then Exit;
   { not a PDF }
   if EmbeddingLevel and not LevelOverride > ContextLevel and not LevelOverride then ContextLevel := EmbeddingLevel;
   with FIsoRuns[FIsoRunLast] do
   begin
+    { the brackets that are open can no longer be closed }
     Limit := Start;
     Level := EmbeddingLevel;
     LastStrong := ContextLevel and 1;
@@ -385,8 +400,10 @@ end;
 procedure TUBiDi.BracketProcessIsolate(Level: UBiDiLevel);
 var Last: SizeInt;
 begin
+  { for what is around it, the isolate is a neutral character }
   FIsoRuns[FIsoRunLast].LastBase := ON_;
   Last := FIsoRuns[FIsoRunLast].Limit;
+  { a list of its own, behind that of the others }
   Inc(FIsoRunLast);
   FIsoRuns[FIsoRunLast].Start := Last;
   FIsoRuns[FIsoRunLast].Limit := Last;
@@ -399,6 +416,7 @@ end;
 
 procedure TUBiDi.BracketProcessPDI;
 begin
+  { back to the brackets that were open before }
   Dec(FIsoRunLast);
   FIsoRuns[FIsoRunLast].LastBase := ON_;
 end;
@@ -407,8 +425,10 @@ procedure TUBiDi.BracketAddOpening(Match: WideChar; Position: SizeInt);
 var Run: ^TIsoRun; O: ^TOpening;
 begin
   Run := @FIsoRuns[FIsoRunLast];
+  { room for more }
   if Run.Limit >= System.Length(FOpenings) then SetLength(FOpenings, 20 + 2 * Run.Limit);
   O := @FOpenings[Run.Limit];
+  { where it is, what closes it, and what is before it }
   O.Position := Position;
   O.Match := Ord(Match);
   O.ContextDir := Run.ContextDir;
@@ -422,6 +442,7 @@ end;
 procedure TUBiDi.FixN0c(OpeningIndex, NewPropPosition: SizeInt; NewProp: TDirProp);
 var K, OpeningPosition, ClosingPosition: SizeInt;
 begin
+  { only brackets that are behind it, and closed }
   for K := OpeningIndex + 1 to FIsoRuns[FIsoRunLast].Limit - 1 do
   begin
     { not one of those }
@@ -429,6 +450,7 @@ begin
     if NewPropPosition < FOpenings[K].ContextPos then Break;
     if NewPropPosition >= FOpenings[K].Position then Continue;
     if NewProp = FOpenings[K].ContextDir then Break;
+    { both brackets of the pair get the class }
     OpeningPosition := FOpenings[K].Position;
     FDirProps[OpeningPosition] := NewProp;
     ClosingPosition := -FOpenings[K].Match;
@@ -448,8 +470,10 @@ var Run: ^TIsoRun; O: TOpening; Direction: Byte; Stable: Boolean; K: SizeInt;
 begin
   Run := @FIsoRuns[FIsoRunLast];
   O := FOpenings[OpenIdx];
+  { the direction of the level they are in }
   Direction := Run.Level and 1;
   Stable := True;
+  { something strong of this direction is inside }
   if O.Flags and Flag(Direction) <> 0 then
     { N0b }
     Result := Direction
@@ -465,6 +489,7 @@ begin
     Run.Limit := OpenIdx;
     Exit(ON_);
   end;
+  { both brackets are of one class }
   FDirProps[O.Position] := Result;
   FDirProps[Position] := Result;
   FixN0c(OpenIdx, O.Position, Result);
@@ -475,7 +500,9 @@ begin
     while (Run.Limit > Run.Start) and (FOpenings[Run.Limit - 1].Position = O.Position) do Dec(Run.Limit);
     Exit;
   end;
+  { it may still change: minus says that it is closed, and where }
   FOpenings[OpenIdx].Match := -Position;
+  { the same bracket under its other name }
   K := OpenIdx - 1;
   while (K >= Run.Start) and (FOpenings[K].Position = O.Position) do
   begin
@@ -495,6 +522,7 @@ procedure TUBiDi.BracketProcessChar(Position: SizeInt);
 var
   Run: ^TIsoRun; DirProp, NewProp: TDirProp; Level: UBiDiLevel; C, Match: WideChar; I, K: SizeInt; Bit: LongWord;
 
+  { what the brackets that follow find before them }
   procedure SetContext(Direction: Byte);
   begin
     Run.ContextDir := Direction;
@@ -504,9 +532,11 @@ var
 begin
   Run := @FIsoRuns[FIsoRunLast];
   DirProp := FDirProps[Position];
+  { only neutral characters can be brackets }
   if DirProp = ON_ then
   begin
     C := FText[Position];
+    { does it close one of those that are open? The last one first }
     for I := Run.Limit - 1 downto Run.Start do
     begin
       if FOpenings[I].Match <> Ord(C) then Continue;
@@ -520,6 +550,7 @@ begin
       Run.LastBase := ON_;
       SetContext(NewProp);
       Level := FLevels[Position];
+      { overridden: the bracket counts as a letter of that direction }
       if Level and LevelOverride <> 0 then
       begin
         Run.LastStrong := Level and 1;
@@ -532,6 +563,7 @@ begin
       FLevels[K] := FLevels[K] and not LevelOverride;
       Exit;
     end;
+    { does it open something? }
     if C <> #0 then
     begin
       Match := WideChar(u_getBidiPairedBracket(Ord(C)));
@@ -596,6 +628,7 @@ begin
       NewProp := DirProp;
       Run.LastBase := DirProp;
     end;
+  { all brackets that are open have a strong character in them now }
   if NewProp in [L, R, AL] then
   begin
     if NewProp = L then Bit := Flag(L) else Bit := Flag(R);
@@ -624,6 +657,7 @@ var
   { the next level that is even, or odd }
   function NextLevel(Odd: Boolean): UBiDiLevel;
   begin
+    { the override does not count }
     Result := EmbeddingLevel and not LevelOverride;
     if Odd then Result := (Result + 1) or 1 else Result := (Result + 2) and not 1;
   end;
@@ -641,9 +675,12 @@ var
   end;
 
 begin
+  { no isolate is open }
   FIsolateCount := 0;
+  { the usual text goes in one direction only }
   Result := DirectionFromFlags;
   if Result <> TBiDiDirection.Mixed then Exit;
+  { all begins at the level of the first paragraph }
   Level := ParaLevelAt(0);
   BracketProcessB(Level);
   if FFlags and (MaskExplicit or MaskIso) = 0 then
@@ -666,6 +703,7 @@ begin
     Exit;
   end;
 
+  { from here on it goes by the rules X1 to X8 }
   EmbeddingLevel := Level;
   PreviousLevel := Level;
   LastCcPos := 0;
@@ -675,6 +713,7 @@ begin
   ValidIsolates := 0;
   Stack[0] := Level;
   FFlags := 0;
+  { a stack of levels: each code puts one on it, or takes one off }
   for I := 0 to FLength - 1 do
   begin
     DirProp := FDirProps[I];
@@ -685,6 +724,7 @@ begin
         FFlags := FFlags or Flag(BN);
         FLevels[I] := PreviousLevel;
         NewLevel := NextLevel(DirProp in [RLE, RLO]);
+        { too deep: it is only counted, so that its end is known }
         if (NewLevel <= UBIDI_MAX_EXPLICIT_LEVEL) and (OverflowIsolates = 0) and (OverflowEmbeddings = 0) then
         begin
           LastCcPos := I;
@@ -693,6 +733,7 @@ begin
           Inc(StackLast);
           Stack[StackLast] := EmbeddingLevel;
         end
+        { those in an isolate that is too deep do not matter }
         else if OverflowIsolates = 0 then Inc(OverflowEmbeddings);
       end;
       PDF:
@@ -700,12 +741,14 @@ begin
         { X7 }
         FFlags := FFlags or Flag(BN);
         FLevels[I] := PreviousLevel;
+        { it belongs to an isolate that was too deep }
         if OverflowIsolates > 0 then Continue;
         if OverflowEmbeddings > 0 then
         begin
           Dec(OverflowEmbeddings);
           Continue;
         end;
+        { back to the level before, but never out of an isolate }
         if (StackLast > 0) and (Stack[StackLast] < Isolate) then
         begin
           LastCcPos := I;
@@ -759,6 +802,7 @@ begin
           Dec(ValidIsolates);
           BracketProcessPDI;
         end
+        { it ends nothing }
         else
           FDirProps[I] := WS;
         EmbeddingLevel := Byte(Stack[StackLast]);
@@ -770,6 +814,7 @@ begin
       begin
         FFlags := FFlags or Flag(B);
         FLevels[I] := ParaLevelAt(I);
+        { the next paragraph begins from nothing }
         if (I + 1 < FLength) and not IsCrLf then
         begin
           OverflowEmbeddings := 0;
@@ -804,7 +849,9 @@ begin
       FFlags := FFlags or Flag(FDirProps[I]);
     end;
   end;
+  { the level of the paragraph, for what is moved to it }
   if FFlags and MaskEmbedding <> 0 then FFlags := FFlags or FlagLR(FParaLevel);
+  { the codes may have changed the direction }
   Result := DirectionFromFlags;
 end;
 
@@ -870,12 +917,14 @@ const
     { 4 L+ON     } ($21, 0, $21, 3,   4,   4,   0, 0),
     { 5 L+AN+ON  } (1, 0,   1,   3,   5,   5,   0, 0)));
 
+{ what is in an isolate has got its levels already }
 procedure TUBiDi.SetLevelsOutsideIsolates(Start, Limit: SizeInt; Level: UBiDiLevel);
 var K, Inside: SizeInt;
 begin
   Inside := 0;
   for K := Start to Limit - 1 do
   begin
+    { the end of an isolate counts as outside, and so does its beginning }
     if FDirProps[K] = PDI then Dec(Inside);
     if Inside = 0 then FLevels[K] := Level;
     if FDirProps[K] in [LRI, RLI] then Inc(Inside);
@@ -886,14 +935,17 @@ procedure TUBiDi.ProcessPropertySeq(var S: TLevState; Prop: Byte; Start, Limit: 
 var Start0, K: SizeInt; Cell, AddLevel: Byte; Level: UBiDiLevel;
 begin
   Start0 := Start;
+  { the cell for this state and this class }
   Cell := ImpTabLevels[S.RunLevel and 1, S.State, Prop];
   S.State := Cell and 15;
   AddLevel := ImpTabLevels[S.RunLevel and 1, S.State, 7];
+  { what waited gets its level now, or begins to wait }
   case Cell shr 4 of
     1: S.StartON := Start0;
     2: Start := S.StartON;
     3: SetLevelsOutsideIsolates(S.StartON, Start0, S.RunLevel + 1);
   end;
+  { the level is right already }
   if (AddLevel = 0) and (Start >= Start0) then Exit;
   Level := S.RunLevel + AddLevel;
   if Start < S.RunStart then SetLevelsOutsideIsolates(Start, Limit, Level)
@@ -904,6 +956,7 @@ end;
 procedure TUBiDi.ResolveImplicitLevels(Start, Limit: SizeInt; Sor, Eor: Byte);
 var S: TLevState; I, Start1, Start2, Last: SizeInt; State, OldState, Action: LongInt; Cell: Word; Group, Res: Byte;
 begin
+  { the run, and its level }
   S.RunStart := Start;
   S.RunLevel := FLevels[Start];
   if (FDirProps[Start] = PDI) and (FIsolateCount >= 0) then
@@ -917,12 +970,14 @@ begin
   end
   else
   begin
+    { nothing waits, and what is before the run counts as the first thing }
     S.StartON := -1;
     S.State := 0;
     Start1 := Start;
     if FDirProps[Start] = NSM then State := 1 + Sor else State := 0;
     ProcessPropertySeq(S, Sor, Start, Start);
   end;
+  { where the second sequence begins }
   Start2 := Start;
   { the last one that counts }
   Last := Limit - 1;
@@ -941,12 +996,15 @@ begin
       if FDirProps[I] = B then FIsolateCount := -1;
       Group := GroupProp[FDirProps[I]];
     end;
+    { from one state to the next, and what is to be done on the way }
     OldState := State;
     Cell := ImpTabProps[OldState, Group];
     State := Cell and 255;
     Action := Cell shr 8;
+    { at the end the last sequence is processed in any case }
     if (I = Limit) and (Action = 0) then Action := 1;
     if Action = 0 then Continue;
+    { what the sequence is that ends here }
     Res := ImpTabProps[OldState, 15];
     case Action of
       1:
@@ -970,6 +1028,7 @@ begin
     end;
   end;
 
+  { an isolate is open: it goes on from here behind its end }
   if (FDirProps[Last] in [LRI, RLI]) and (Limit < FLength) then
   begin
     Inc(FIsolateCount);
@@ -986,6 +1045,7 @@ end;
 procedure TUBiDi.ResolveRuns;
 var Start, Limit: SizeInt; Level, NextLevel: UBiDiLevel; Sor, Eor: Byte;
 begin
+  { one level only: all in one go }
   if (FParaCount <= 1) and (FFlags and FlagMultiRuns = 0) then
   begin
     ResolveImplicitLevels(0, FLength, ParaLevelAt(0) and 1, ParaLevelAt(FLength - 1) and 1);
@@ -993,12 +1053,14 @@ begin
   end;
   Level := ParaLevelAt(0);
   NextLevel := FLevels[0];
+  { the higher level of two neighbours says what is between them }
   if Level < NextLevel then Eor := NextLevel and 1 else Eor := Level and 1;
   Limit := 0;
   repeat
     Start := Limit;
     Level := NextLevel;
     if (Start > 0) and (FDirProps[Start - 1] = B) then Sor := ParaLevelAt(Start) and 1 else Sor := Eor;
+    { as far as the level is the same }
     repeat
       Inc(Limit);
     until (Limit >= FLength) or
@@ -1006,6 +1068,7 @@ begin
     if Limit < FLength then NextLevel := FLevels[Limit] else NextLevel := ParaLevelAt(FLength - 1);
     if Level and not LevelOverride < NextLevel and not LevelOverride then Eor := NextLevel and 1
     else Eor := Level and 1;
+    { an overridden run has its level already }
     if Level and LevelOverride = 0 then ResolveImplicitLevels(Start, Limit, Sor, Eor)
     else
       for Start := Start to Limit - 1 do FLevels[Start] := FLevels[Start] and not LevelOverride;
@@ -1017,16 +1080,19 @@ end;
 procedure TUBiDi.AdjustWSLevels;
 var I: SizeInt; F: LongWord;
 begin
+  { nothing that this is about }
   if FFlags and MaskWS = 0 then Exit;
   I := FTrailingWSStart;
   while I > 0 do
   begin
+    { from the end on back, as long as it is white space }
     while I > 0 do
     begin
       Dec(I);
       if Flag(FDirProps[I]) and MaskWS = 0 then Break;
       FLevels[I] := ParaLevelAt(I);
     end;
+    { then on to the next tab or the next end of a paragraph }
     while I > 0 do
     begin
       Dec(I);
@@ -1043,12 +1109,15 @@ end;
 
 procedure TUBiDi.SetPara(const Text: TStringView16; ParaLevel: UBiDiLevel);
 begin
+  { a level, or one of the two that say how to find it }
   CHECK((ParaLevel <= UBIDI_MAX_EXPLICIT_LEVEL) or (ParaLevel >= UBIDI_DEFAULT_LTR));
   FText := Text.Data;
   FLength := Text.Len;
   FParaLevel := ParaLevel;
   FDefaultParaLevel := ParaLevel >= UBIDI_DEFAULT_LTR;
+  { the runs are made when somebody asks }
   FRunCount := -1;
+  { an empty text has only a direction }
   if FLength = 0 then
   begin
     if FDefaultParaLevel then FParaLevel := FParaLevel and 1;
@@ -1059,6 +1128,7 @@ begin
     FTrailingWSStart := 0;
     Exit;
   end;
+  { the arrays only grow, for the next text }
   if System.Length(FDirProps) < FLength then SetLength(FDirProps, FLength);
   if System.Length(FLevels) < FLength then SetLength(FLevels, FLength);
   GetDirProps;
@@ -1070,6 +1140,7 @@ begin
     FTrailingWSStart := 0;
     Exit;
   end;
+  { as many as were open at the same time }
   if System.Length(FIsolates) <= FIsolateCount then SetLength(FIsolates, FIsolateCount + 1);
   FIsolateCount := -1;
   ResolveRuns;
@@ -1081,6 +1152,7 @@ end;
 function TUBiDi.GetLevelAt(Index: SizeInt): UBiDiLevel;
 begin
   if (Index < 0) or (Index >= FLength) then Exit(0);
+  { the end of the text is at the level of the paragraph }
   if Index >= FTrailingWSStart then Result := ParaLevelAt(Index) else Result := FLevels[Index];
 end;
 
@@ -1089,11 +1161,13 @@ procedure TUBiDi.ReorderRuns(MinLevel, MaxLevel: UBiDiLevel);
 var First, Last, Limit: SizeInt; T: TRun;
 begin
   MinLevel := MinLevel or 1;
+  { from the highest level to the lowest odd one }
   while MaxLevel >= MinLevel do
   begin
     First := 0;
     while True do
     begin
+      { a row of runs at this level or above is turned round }
       while (First < FRunCount) and (FLevels[FRuns[First].LogicalStart] < MaxLevel) do Inc(First);
       if First >= FRunCount then Break;
       Limit := First + 1;
@@ -1117,8 +1191,10 @@ end;
 procedure TUBiDi.GetRuns;
 var I, Start, Limit: SizeInt; MinLevel, MaxLevel: UBiDiLevel;
 begin
+  { they were made already }
   if FRunCount >= 0 then Exit;
   FRunCount := 0;
+  { all in one run }
   if FDirection <> TBiDiDirection.Mixed then
   begin
     FRunCount := 1;
@@ -1128,6 +1204,7 @@ begin
     FRuns[0].Odd := Odd(FParaLevel);
     Exit;
   end;
+  { one run for each stretch of one level }
   MinLevel := UBIDI_MAX_EXPLICIT_LEVEL + 1;
   MaxLevel := 0;
   I := 0;
@@ -1148,6 +1225,7 @@ begin
   end;
   ReorderRuns(MinLevel, MaxLevel);
   Limit := 0;
+  { now the lengths are added up, from left to right }
   for I := 0 to FRunCount - 1 do
   begin
     Inc(Limit, FRuns[I].VisualLimit);
@@ -1181,6 +1259,7 @@ begin
   CHECK((Index >= 0) and (Index < FRunCount));
   Start := FRuns[Index].LogicalStart;
   Length := FRuns[Index].VisualLimit;
+  { how long it is: up to its end from the end of the one before }
   if Index > 0 then Dec(Length, FRuns[Index - 1].VisualLimit);
   Result := TBiDiDirection(Ord(FRuns[Index].Odd));
 end;
@@ -1192,6 +1271,7 @@ begin
   SetLength(Result, FLength);
   N := 0;
   for I := 0 to CountRuns - 1 do
+    { from left to right as it is in the text, and the other way backwards }
     if GetVisualRun(I, Start, Count) = TBiDiDirection.Ltr then
       for J := 0 to Count - 1 do
       begin
@@ -1210,6 +1290,7 @@ function ubidi_reorderVisual(const Levels: array of UBiDiLevel): TArray<SizeInt>
 var MinLevel, MaxLevel: UBiDiLevel; I, Start, Limit, Last, T: SizeInt;
 begin
   Result := nil;
+  { each at its own place, to begin with }
   SetLength(Result, Length(Levels));
   MinLevel := 255;
   MaxLevel := 0;
@@ -1219,6 +1300,7 @@ begin
     if Levels[I] < MinLevel then MinLevel := Levels[I];
     if Levels[I] > MaxLevel then MaxLevel := Levels[I];
   end;
+  { as in ReorderRuns }
   MinLevel := MinLevel or 1;
   while MaxLevel >= MinLevel do
   begin
@@ -1249,6 +1331,7 @@ var I: SizeInt;
 begin
   I := 0;
   while I < Text.Len do
+    { only letters are strong }
     case u_charDirection(U16Next(Text.Data, I, Text.Len)) of
       TCharDirection.LeftToRight: Exit(TBiDiDirection.Ltr);
       TCharDirection.RightToLeft, TCharDirection.RightToLeftArabic: Exit(TBiDiDirection.Rtl);

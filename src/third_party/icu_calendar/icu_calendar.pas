@@ -93,6 +93,7 @@ type
 
 function TMonthCode.Text: ShortString;
 begin
+  { always two digits }
   Result := 'M' + Chr(48 + Number div 10) + Chr(48 + Number mod 10);
   if IsLeap then
     Result := Result + 'L';
@@ -107,6 +108,7 @@ end;
 
 function FloorDiv(A, B: Int64): Int64; inline;
 begin
+  { div rounds towards 0 }
   Result := A div B;
   if (A mod B < 0) then
     Dec(Result);
@@ -121,6 +123,7 @@ end;
 
 function DayBeforeYear(Year: Int64): Int64;
 begin
+  { how many days all years before it have }
   Dec(Year);
   Result := 365 * Year + FloorDiv(Year, 4) - FloorDiv(Year, 100) + FloorDiv(Year, 400);
 end;
@@ -132,6 +135,7 @@ end;
 
 function GregorianYearOf(Day: Int64): LongInt;
 begin
+  { a guess, and then the right one }
   Result := LongInt(FloorDiv((Day - 1) * 400, 146097)) + 1;
   while Day <= DayBeforeYear(Result) do
     Dec(Result);
@@ -141,11 +145,13 @@ end;
 
 function TYear.DaysInMonth(Month: LongInt): LongInt;
 begin
+  { from the beginning of this month to that of the next }
   Result := Before[Month + 1] - Before[Month];
 end;
 
 function TYear.CodeOf(Month: LongInt): TMonthCode;
 begin
+  { from the leap month on the numbers are one less }
   Result.Number := Month - Ord((LeapMonth <> 0) and (Month >= LeapMonth));
   Result.IsLeap := (LeapMonth <> 0) and (Month = LeapMonth);
 end;
@@ -173,6 +179,7 @@ begin
   Year.IsLeap := IsGregorianLeapYear(Year.IsoYear);
   Year.Before[1] := 0;
   for I := 1 to 12 do
+    { February has one more in a leap year }
     Year.Before[I + 1] := Year.Before[I] + kLengths[I] + Ord((I = 2) and Year.IsLeap);
 end;
 
@@ -185,8 +192,10 @@ var
   I: LongInt;
 begin
   Coptic := Int64(Year.Year) + Offset;
+  { every fourth year is a leap year, without exceptions }
   Year.Start := kCopticEpoch + 365 * (Coptic - 1) + FloorDiv(Coptic, 4);
   Year.IsLeap := FloorMod(Coptic, 4) = 3;
+  { twelve months of 30 days, and what is left }
   Year.MonthCount := 13;
   for I := 1 to 13 do
     Year.Before[I] := 30 * (I - 1);
@@ -198,9 +207,11 @@ var
   I: LongInt;
 begin
   Year.IsLeap := IsGregorianLeapYear(Int64(Year.Year) + 78);
+  { it begins in March }
   Year.Start := DayBeforeYear(Int64(Year.Year) + 78) + 81;
   Year.Before[1] := 0;
   for I := 1 to 12 do
+    { the first six months have 31 days, but the first only in a leap year }
     Year.Before[I + 1] := Year.Before[I] + 30 + Ord(I <= 6) - Ord((I = 1) and not Year.IsLeap);
 end;
 
@@ -217,6 +228,7 @@ var
   I: LongInt;
 begin
   Result := False;
+  { few years are exceptions, and none outside the list }
   if (Year >= kExceptions[0]) and (Year <= kExceptions[77]) then
     for I := 0 to 77 do
       if kExceptions[I] = Year then
@@ -229,12 +241,14 @@ const
 var
   I: LongInt;
 begin
+  { 8 leap years in 33, but for the exceptions }
   Year.Start := kPersianEpoch - 1 + 365 * (Int64(Year.Year) - 1) + FloorDiv(8 * Int64(Year.Year) + 21, 33) -
     Ord(IsPersianException(Year.Year - 1));
   Year.IsLeap := not IsPersianException(Year.Year) and (IsPersianException(Year.Year - 1) or
     (FloorMod(25 * Int64(Year.Year) + 11, 33) < 8));
   Year.Before[1] := 0;
   for I := 1 to 12 do
+    { six months of 31 days, five of 30, and the last has 29 or 30 }
     Year.Before[I + 1] := Year.Before[I] + 30 + Ord(I <= 6) - Ord((I = 12) and not Year.IsLeap);
 end;
 
@@ -243,8 +257,10 @@ const
 
 procedure HijriYear(var Year: TYear; Epoch: Int64);
 begin
+  { 11 leap years in 30 }
   Year.IsLeap := FloorMod(14 + 11 * Int64(Year.Year), 30) < 11;
   Year.Start := Epoch + (Int64(Year.Year) - 1) * 354 + FloorDiv(3 + Int64(Year.Year) * 11, 30);
+  { 30 and 29 days by turns; the last has one more in a leap year }
   SetMonths(Year, 12, $555 or LongWord(Ord(Year.IsLeap)) shl 11);
 end;
 
@@ -252,11 +268,13 @@ procedure UmmAlQuraYear(var Year: TYear);
 var
   Data: LongWord;
 begin
+  { outside the table it is calculated }
   if (Year.Year < kFirstUmmAlQuraYear) or (Year.Year > kFirstUmmAlQuraYear + High(kUmmAlQuraYears)) then
   begin
     HijriYear(Year, kIslamicEpochFriday);
     Exit;
   end;
+  { the lower twelve bits are the months, the others say by how much the beginning differs }
   Data := kUmmAlQuraYears[Year.Year - kFirstUmmAlQuraYear];
   Year.Start := kIslamicEpochFriday + (Int64(Year.Year) - 1) * 10631 div 30 + LongInt(Data shr 12) - 8;
   SetMonths(Year, 12, Data and $FFF);
@@ -299,16 +317,19 @@ var
   NewMoon, Weeks: Int64;
   InWeek, Place, Kind, Longer, I, Number, Days: LongInt;
 begin
+  { when the new moon is, in parts of an hour }
   NewMoon := kFirstNewMoon + FloorDiv(235 * (Int64(Year.Year) - 1) + 1, 19) * kLunation;
   Weeks := FloorDiv(NewMoon, kPartsInWeek);
   InWeek := LongInt(FloorMod(NewMoon, kPartsInWeek));
   Place := kPlaces[FloorMod(Year.Year, 19)];
   Kind := 0;
+  { late on a Saturday: it belongs to the next week }
   if InWeek >= kSaturdayNoon then
     Inc(Weeks)
   else
     while (Kind < 6) and (InWeek >= kGates[Place, Kind + 1]) do
       Inc(Kind);
+  { which places in 19 years have a thirteenth month }
   Year.IsLeap := Place = 3;
   Year.Start := kHebrewEpoch + Weeks * 7 + kStarts[Kind] - 2;
   Year.MonthCount := 12 + Ord(Year.IsLeap);
@@ -316,6 +337,7 @@ begin
     Year.LeapMonth := 6;
   Longer := kLonger[Year.IsLeap, Kind];
   Year.Before[1] := 0;
+  { 30 and 29 days by turns; the second and the third month make up the difference }
   for I := 1 to Year.MonthCount do
   begin
     Number := I - Ord(Year.IsLeap and (I >= 6));
@@ -328,6 +350,7 @@ end;
 
 procedure ReadPackedYear(var Year: TYear; Data: LongWord);
 begin
+  { which month is the leap month, when the year begins, and which months are long }
   Year.LeapMonth := (Data shr 13) and 15;
   Year.IsLeap := Year.LeapMonth <> 0;
   Year.Start := DayBeforeYear(Year.Year) + 19 + LongInt(Data shr 17);
@@ -373,6 +396,7 @@ var
 
   procedure Next;
   begin
+    { a leap month has the number of the one before }
     if IsLeapMonth then
       HadLeap := True
     else
@@ -380,6 +404,7 @@ var
       Inc(Number);
       Inc(Term, kSolarTerm);
     end;
+    { on to the next new moon }
     Moon := NextMoon;
     Inc(NextMoon, kMonth);
   end;
@@ -392,11 +417,13 @@ begin
   NextMoon := Moon + kMonth;
   Number := -2;
   HadLeap := False;
+  { to the first month of the year }
   while (Number < 0) or IsLeapMonth do
     Next;
   Year.Start := DayOf(Moon);
   Long := 0;
   Month := 0;
+  { all months up to the next year }
   while (Number < 12) or IsLeapMonth do
   begin
     if DayOf(NextMoon) - DayOf(Moon) = 30 then
@@ -417,6 +444,7 @@ const
   { Beijing's own time }
   kBeijing = 27940000;
 begin
+  { from a table, or if there is none for the year, calculated }
   if (Year.Year < kFirstQingYear) then
     SimpleChineseYear(Year, kBeijing)
   else if Year.Year < kFirstChineseYear then
@@ -449,6 +477,7 @@ end;
 
 procedure ComputeYear(Calendar: TCalendarKind; Number: LongInt; out Year: TYear);
 begin
+  { nothing is left from another year }
   FillChar(Year, SizeOf(Year), 0);
   Year.Year := Number;
   Year.IsoYear := Number + GregorianOffset(Calendar);
@@ -485,6 +514,7 @@ procedure GetYear(Calendar: TCalendarKind; Number: LongInt; out Year: TYear);
 var
   Slot: LongInt;
 begin
+  { years next to each other have different places }
   Slot := Number and (kCacheSize - 1);
   if not Cache[Slot].IsUsed or (Cache[Slot].Calendar <> Calendar) or (Cache[Slot].Year.Year <> Number) then
   begin
@@ -509,6 +539,7 @@ end;
 { near enough: this may be one too many or too few }
 function YearAround(Calendar: TCalendarKind; Day: Int64): Int64;
 begin
+  { from how long a year is on average }
   case Calendar of
     TCalendarKind.kCoptic: Result := FloorDiv(4 * (Day - 103605) + 1463, 1461);
     TCalendarKind.kEthiopian: Result := FloorDiv(4 * (Day - 103605) + 1463, 1461) + 276;
@@ -528,6 +559,7 @@ var
   Number, InYear: LongInt;
   Next: TYear;
 begin
+  { a guess, and then the right year }
   Number := LongInt(YearAround(Calendar, Day));
   GetYear(Calendar, Number, Date.Year);
   while Day < Date.Year.Start do
@@ -544,6 +576,7 @@ begin
     Inc(Number);
     Date.Year := Next;
   end;
+  { the month, from the last one back }
   InYear := LongInt(Day - Date.Year.Start);
   Date.Month := Date.Year.MonthCount;
   while Date.Year.Before[Date.Month] > InYear do
@@ -573,6 +606,7 @@ end;
 
 procedure SetTwoEras(var Date: TCalendarDate; const After, Before: TEraName);
 begin
+  { the year 0 is the first one before the era }
   if Date.Year > 0 then
     SetEra(Date, After, Date.Year)
   else
@@ -622,12 +656,14 @@ var
 
   function OneOf(const After, Before: TEraName): Boolean;
   begin
+    { years before an era are counted backwards }
     if Era = Before then
       Year := 1 - EraYear;
     Result := (Era = After) or (Era = Before);
   end;
 
 begin
+  { most eras count as the years do }
   Year := EraYear;
   case Calendar of
     TCalendarKind.kIso: Result := Era = 'default';
@@ -647,6 +683,7 @@ begin
     TCalendarKind.kHijriTabularFriday, TCalendarKind.kHijriTabularThursday, TCalendarKind.kHijriUmmAlQura:
       Result := OneOf('ah', 'bh');
   else
+    { both names of the Gregorian eras are allowed }
     Result := OneOf('ce', 'bce') or OneOf('ad', 'bc');
     if not Result and (Calendar = TCalendarKind.kJapanese) then
       for I := 0 to High(kJapaneseEras) do
@@ -674,6 +711,7 @@ begin
   if (Code.Number < 1) or (Code.Number > 12) then
     Exit(TReference.kNoSuchMonth);
   Result := TReference.kFound;
+  { in which year this month had so many days }
   if Code.IsLeap then
     Year := kLeapYears[Code.Number, Day > 29]
   else
@@ -703,6 +741,7 @@ begin
       Result := ChineseReferenceYear(Code, Day, Calendar = TCalendarKind.kDangi, Year);
     TCalendarKind.kCoptic, TCalendarKind.kEthiopian, TCalendarKind.kEthiopianAmeteAlem:
       begin
+        { the year changes in the middle of the Gregorian one, so late days are in the one before }
         if (Month < 4) or (Month = 4) and (Day <= 22) then
           Year := 1689
         else if (Month = 13) and (Day >= 6) then
@@ -762,6 +801,7 @@ const
 
 function IsWithinRange(Day: Int64): Boolean;
 begin
+  { as far as the original goes }
   Result := (Day > DayBeforeYear(-999999)) and (Day <= DayBeforeYear(1000000));
 end;
 
@@ -771,6 +811,7 @@ function MonthOf(Calendar: TCalendarKind; const Year: TYear; Code: TMonthCode; R
 begin
   Result := TCalendarError.kNone;
   Month := 1;
+  { from the leap month on the place is one more than the number }
   case Calendar of
     TCalendarKind.kChinese, TCalendarKind.kDangi:
       begin
@@ -811,6 +852,7 @@ function CalendarDateFromEpochDays(Calendar: TCalendarKind; EpochDays: Int64): T
 var
   Date: TDate;
 begin
+  { from days since 1970 to days since the year 1 }
   DateFromDay(Calendar, EpochDays + kEpoch, Date);
   Result.EpochDays := EpochDays;
   Result.Year := Date.Year.Year;
@@ -841,8 +883,10 @@ begin
   if not Fields.HasMonthCode and not Fields.HasMonth then
     Exit(TCalendarError.kNotEnoughFields);
   Code := Fields.MonthCode;
+  { an era needs its year, and the year its era }
   if Fields.HasEra <> Fields.HasEraYear then
     Exit(TCalendarError.kNotEnoughFields);
+  { the year of an era must agree with the year itself }
   if Fields.HasEra then
   begin
     if Abs(Int64(Fields.EraYear)) > kMaxYear then
@@ -860,12 +904,14 @@ begin
   end
   else
   begin
+    { no year: one is taken in which there is such a day }
     if (Missing = TMissingFields.kReject) or not Fields.HasMonthCode or Fields.HasMonth then
       Exit(TCalendarError.kNotEnoughFields);
     case ReferenceYear(Calendar, Code, Date.Day, Number) of
       TReference.kNoSuchMonth: Exit(TCalendarError.kMonthNotInCalendar);
       TReference.kUseRegularMonth:
         begin
+          { no year has this leap month with so many days: the usual month }
           Code.IsLeap := False;
           if Reject or (ReferenceYear(Calendar, Code, Date.Day, Number) <> TReference.kFound) then
             Exit(TCalendarError.kMonthNotInYear);
@@ -873,6 +919,7 @@ begin
     end;
   end;
   GetYear(Calendar, Number, Date.Year);
+  { the name of the month must agree with its number }
   if Fields.HasMonthCode then
   begin
     Result := MonthOf(Calendar, Date.Year, Code, Reject, Date.Month);
@@ -883,6 +930,7 @@ begin
   end
   else
     Date.Month := Fields.Month;
+  { the nearest month there is, or an error }
   if (Date.Month < 1) or (Date.Month > Date.Year.MonthCount) then
   begin
     if Reject then
@@ -893,6 +941,7 @@ begin
       Date.Month := Date.Year.MonthCount;
   end;
   Longest := Date.Year.DaysInMonth(Date.Month);
+  { the nearest day there is, or an error }
   if (Date.Day < 1) or (Date.Day > Longest) then
   begin
     if Reject then
@@ -914,12 +963,14 @@ var
   Days: LongInt;
 begin
   GetYear(Calendar, Year, Date.Year);
+  { years back, until the month is in one }
   while Month <= 0 do
   begin
     Dec(Year);
     GetYear(Calendar, Year, Date.Year);
     Inc(Month, Date.Year.MonthCount);
   end;
+  { years on }
   while Month > Date.Year.MonthCount do
   begin
     Dec(Month, Date.Year.MonthCount);
@@ -927,6 +978,7 @@ begin
     GetYear(Calendar, Year, Date.Year);
   end;
   Date.Month := LongInt(Month);
+  { months back, until the day is in one }
   while Day <= 0 do
   begin
     Dec(Date.Month);
@@ -939,6 +991,7 @@ begin
     Inc(Day, Date.Year.DaysInMonth(Date.Month));
   end;
   Days := Date.Year.DaysInMonth(Date.Month);
+  { months on }
   while Day > Days do
   begin
     Dec(Day, Days);
@@ -964,20 +1017,24 @@ var
 begin
   NewDays := 0;
   DateFromDay(Calendar, EpochDays + kEpoch, Date);
+  { the years first, with the month of the same name }
   Number := Date.Year.Year + Years;
   if Abs(Number) > kMaxYear then
     Exit(TCalendarError.kOverflow);
   GetYear(Calendar, LongInt(Number), Year);
   if MonthOf(Calendar, Year, Date.Year.CodeOf(Date.Month), Reject, Month) <> TCalendarError.kNone then
     Exit(TCalendarError.kMonthNotInYear);
+  { then the months: the last day of the one that comes out }
   Balance(Calendar, LongInt(Number), Month + Months + 1, 0, Last);
   Day := Date.Day;
+  { the month is too short for the day }
   if Day > Last.Day then
   begin
     if Reject then
       Exit(TCalendarError.kInvalidDay);
     Day := Last.Day;
   end;
+  { then weeks and days }
   Balance(Calendar, Last.Year.Year, Last.Month, Day + 7 * Weeks + Days, Date);
   if not IsWithinRange(DayOf(Date)) then
     Exit(TCalendarError.kOverflow);
@@ -1006,6 +1063,7 @@ var
   var
     Added: TDate;
   begin
+    { the months are added, and the day stays as it is }
     Balance(Calendar, Year, Int64(Month) + Count, 1, Added);
     Result := IsBeyond(Added.Year.Year, Added.Month, A.Day);
   end;
@@ -1038,6 +1096,7 @@ begin
   Years := 0;
   Months := 0;
   Weeks := 0;
+  { days and weeks are the same in all calendars }
   Days := Two - One;
   if LargestUnit = TDateUnit.kWeeks then
   begin
@@ -1052,9 +1111,11 @@ begin
   Days := 0;
   DateFromDay(Calendar, One + kEpoch, A);
   DateFromDay(Calendar, Two + kEpoch, B);
+  { so many years at least }
   MinYears := B.Year.Year - A.Year.Year;
   if MinYears <> 0 then
     Dec(MinYears, Sign);
+  { as many years as fit }
   if LargestUnit = TDateUnit.kYears then
   begin
     Candidate := Sign;
@@ -1067,6 +1128,7 @@ begin
     end;
   end;
   YearsSurpass(LongInt(Years));
+  { so many months at least }
   Candidate := Sign;
   if (LargestUnit = TDateUnit.kMonths) and (MinYears <> 0) then
     case Calendar of
@@ -1076,11 +1138,13 @@ begin
     else
       Candidate := 12 * MinYears;
     end;
+  { as many months as fit }
   while not MonthsSurpass(Candidate) do
   begin
     Months := Candidate;
     Inc(Candidate, Sign);
   end;
+  { the rest are days }
   Balance(Calendar, Year, Month + Months + 1, 0, Last);
   Regulated := A.Day;
   if Regulated > Last.Day then
@@ -1098,9 +1162,11 @@ var
   Kind: TCalendarKind;
 begin
   Lower := Name;
+  { capitals do not matter }
   for I := 1 to Length(Lower) do
     if Lower[I] in ['A'..'Z'] then
       Lower[I] := Chr(Ord(Lower[I]) + 32);
+  { names from before }
   if Lower = 'ethiopic-amete-alem' then
     Lower := 'ethioaa'
   else if Lower = 'islamicc' then

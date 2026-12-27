@@ -126,6 +126,7 @@ end;
 
 function TDateDuration.Sign: LongInt;
 begin
+  { the first part that is not 0 has the sign of all }
   Result := SignOf(Years);
   if Result = 0 then
     Result := SignOf(Months);
@@ -145,12 +146,14 @@ end;
 class function TTimeDuration.FromComponents(Hours, Minutes, Seconds, Milliseconds: Int64; const Microseconds,
   Nanoseconds: TInt128): TTimeDuration;
 begin
+  { all in nanoseconds }
   Result.Ns := TInt128(Hours) * 3600000000000 + TInt128(Minutes) * 60000000000 + TInt128(Seconds) * 1000000000 +
     TInt128(Milliseconds) * 1000000 + Microseconds * 1000 + Nanoseconds;
 end;
 
 class function TTimeDuration.Checked(const Ns: TInt128; Message: PAnsiChar): TTimeDuration;
 begin
+  { as far from 0 as it may be, on either side }
   if Ns.Abs > kMaxTimeDuration then
     FailRange(Message);
   Result.Ns := Ns;
@@ -201,6 +204,7 @@ end;
 
 function TTimeDuration.Total(Unit_: TUnit): Double;
 begin
+  { months and years have no fixed length }
   TemporalAssert(NanosecondsOf(Unit_) <> 0);
   Result := DivideToDouble(Ns, NanosecondsOf(Unit_));
 end;
@@ -217,12 +221,14 @@ const
 var
   AHigh, ALow, BHigh, BLow, T: Double;
 begin
+  { each factor is split into two halves, whose products are exact }
   T := A * kSplitter;
   AHigh := T - (T - A);
   ALow := A - AHigh;
   T := B * kSplitter;
   BHigh := T - (T - B);
   BLow := B - BHigh;
+  { what the four products have more than the rounded one }
   T := AHigh * BHigh - Product;
   T := T + AHigh * BLow;
   T := T + ALow * BHigh;
@@ -234,8 +240,10 @@ var
   High_, Low_, Q0, Product, Sum, One, Two, Error: Double;
 begin
   High_ := Numerator.ToDouble;
+  { nothing to divide }
   if Denominator = 1 then
     Exit(High_);
+  { it is exact as a Double, so it is rounded only once }
   if Numerator.Abs < (Int64(1) shl 53 - 1) then
     Exit(High_ / Denominator);
   { with two Doubles, of which the second is what the first lacks }
@@ -259,6 +267,7 @@ end;
 
 class function TInternalDuration.Create(const Date: TDateDuration; const Time: TTimeDuration): TInternalDuration;
 begin
+  { one of them forward and the other back }
   if Date.Sign * Time.Sign < 0 then
     FailRange('DateDuration and TimeDuration must agree if both are not zero.');
   Result := Combine(Date, Time);
@@ -278,6 +287,7 @@ end;
 
 function TInternalDuration.ToDateDurationWithoutTime: TDateDuration;
 begin
+  { only whole days are left of the time }
   Result := TDateDuration.Create(Date.Years, Date.Months, Date.Weeks, (Time.Ns div kNsPerDay).ToInt64);
 end;
 
@@ -292,17 +302,20 @@ const
 var
   Signs: array[Boolean] of Boolean;
 
+  { which signs there are }
   procedure AddSign(Sign: LongInt);
   begin
     if Sign <> 0 then
       Signs[Sign > 0] := True;
   end;
 
+  { far away from where 128 bits end }
   function IsBelow(const X: TInt128): Boolean;
   begin
     Result := (X > -kLimit) and (X < kLimit);
   end;
 
+  { as JavaScript would have it, which knows only Doubles }
   function Rounded(X: Int64): TInt128;
   begin
     Result := TInt128.FromDouble(X);
@@ -311,6 +324,7 @@ var
 var
   Total: TInt128;
 begin
+  { none has been seen yet }
   Signs[False] := False;
   Signs[True] := False;
   AddSign(SignOf(Years));
@@ -323,13 +337,16 @@ begin
   AddSign(SignOf(Milliseconds));
   AddSign(Microseconds.Sign);
   AddSign(Nanoseconds.Sign);
+  { some parts go forward and others back }
   if Signs[False] and Signs[True] then
     Exit(False);
+  { as many years, months and weeks as 32 bits can count }
   if (Years > kMax32) or (Years < -kMax32) or (Months > kMax32) or (Months < -kMax32) or (Weeks > kMax32) or
     (Weeks < -kMax32) then
     Exit(False);
   if not IsBelow(Microseconds) or not IsBelow(Nanoseconds) then
     Exit(False);
+  { the rest together, in nanoseconds }
   Total := TInt128(Days) * kNsPerDay + TInt128(Hours) * 3600000000000 + TInt128(Minutes) * 60000000000 +
     Rounded(Seconds) * 1000000000 + Rounded(Milliseconds) * 1000000 +
     TInt128.FromDouble(Microseconds.ToDouble) * 1000 + TInt128.FromDouble(Nanoseconds.ToDouble);
@@ -366,6 +383,7 @@ var
     Result := LargestUnit >= Unit_;
     Less := Rest;
     Rest := 0;
+    { units above the largest are not filled: all stays in the one below }
     if Result then
     begin
       Rest := Less div Size;
@@ -382,6 +400,7 @@ var
   end;
 
 begin
+  { from the smallest unit up, as far as the largest one goes }
   Rest := Record_.Time.Ns;
   Next(Nanoseconds, 1000, TUnit.kMicrosecond);
   Next(Microseconds, 1000, TUnit.kMillisecond);
@@ -390,6 +409,7 @@ begin
   Minutes := Next64(60, TUnit.kHour);
   Hours := Next64(24, TUnit.kDay);
   Days := Rest.ToInt64;
+  { what is left are whole days }
   Result := Create(Record_.Date.Years, Record_.Date.Months, Record_.Date.Weeks, Record_.Date.Days + Days, Hours,
     Minutes, Seconds, Milliseconds, Microseconds, Nanoseconds);
 end;
@@ -483,6 +503,7 @@ function TDuration.DefaultLargestUnit: TUnit;
 var
   I: LongInt;
 begin
+  { from years down, in the order of the units }
   for I := 0 to 9 do
     if PartSign(I) <> 0 then
       Exit(TUnit(Ord(TUnit.kYear) - I));
@@ -494,9 +515,11 @@ var
   Largest: TUnit;
 begin
   Largest := LargerUnit(DefaultLargestUnit, Other.DefaultLargestUnit);
+  { without a date nobody knows how long a month is }
   if IsCalendarUnit(Largest) then
     FailRange('Largest unit cannot be a calendar unit when adding two durations.');
   Result := FromInternal(TInternalDuration.Combine(ZeroDateDuration,
+    { as if every day had 24 hours }
     ToInternalWith24HourDays.Time.Add(Other.ToInternalWith24HourDays.Time.Ns)), Largest);
 end;
 
