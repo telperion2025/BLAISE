@@ -13,26 +13,33 @@ uses
   blink.constraint_space, blink.style_alignment, blink.baseline_utils;
 
 type
+  { while a line is flexed: got too small, got too large, or has its final size }
   TFlexerState = (kNone, kMinViolation, kMaxViolation, kFrozen);
 
   { sizes are along the main axis, which is the one of the lines }
   TFlexItem = record
+    { the item itself, and what the style says of growing }
     Box: TLayoutBox;
     FlexGrow, FlexShrink: Single;
     { flex-basis, and the same within the limits. Without borders and paddings }
     BaseContentSize, HypotheticalContentSize: TLayoutUnit;
+    { min-width and max-width, or the same for the height }
     MinMaxSizes: TMinMaxSizes;
     BorderPadding: TLayoutUnit;
     { only for the width of a container with columns side by side }
     MaxContentContribution: TOptionalUnit;
+    { on the four sides of the page. Those that are auto are 0 }
     InitialMargins: TPhysicalBoxStrut;
     AutoMarginCount: LongInt;
     Alignment: TItemPosition;
     BaselineMode: TWritingDirectionMode;
     BaselineGroup: TBaselineGroup;
+    { the last one tells which sides are along the main axis }
     IsInitialBlockSizeIndefinite, IsUsedFlexBasisIndefinite, IsHorizontalFlow: Boolean;
 
+    { what the item gets of the free space }
     FreeSpaceFraction: Double;
+    { final or not }
     State: TFlexerState;
     FlexedContentSize: TLayoutUnit;
 
@@ -46,6 +53,7 @@ type
   end;
   TFlexItems = TArray<TFlexItem>;
 
+  { how many items a line takes, and how long they are together }
   TInitialFlexLine = record
     Count: LongInt;
     SumHypotheticalSize: TLayoutUnit;
@@ -53,6 +61,7 @@ type
 
   TFlexLineBreakerResult = record
     Lines: TArray<TInitialFlexLine>;
+    { of the longest line }
     MaxSumHypotheticalSize: TLayoutUnit;
   end;
 
@@ -73,6 +82,7 @@ uses Math, blink.layout_style;
 
 { --- TFlexItem --- }
 
+{ the size before flexing, and the one after it, with and without margins }
 function TFlexItem.HypotheticalMarginBoxSize: TLayoutUnit;
 begin
   Result := HypotheticalContentSize + BorderPadding + MainAxisMargins;
@@ -118,6 +128,7 @@ var
 begin
   Result := nil;
   Orders := nil;
+  { -webkit-box has its own property for it }
   IsWebkitBox := Container.Style.IsDeprecatedFlexbox;
   Count := 0;
   Child := Container.FirstChild;
@@ -148,6 +159,7 @@ type
   TScoreData = record
     { no better score than this one was looked for }
     Limit, BestScore: TScoreUnit;
+    { where the line before that ends, and with which item the search goes on }
     BestBreak, Start, InitialStart: LongInt;
   end;
 
@@ -156,17 +168,23 @@ type
     { up to each item, and with a gap after each }
     Sums: TScores;
     Data: TArray<TScoreData>;
+    { how long all items before it are }
     function SumBefore(Index: LongInt): TScoreUnit;
+    { from the first to the last item, without the gap at the end }
     function LengthOf(First, Last: LongInt): TScoreUnit;
+    { the best that can be done with all items up to Last }
     function Score(Last: LongInt; Limit: TScoreUnit): TScoreUnit;
+    { for a given length of the lines }
     function GreedyLineCount(Size: TScoreUnit): LongInt;
     function ApplyMinLineCount(MinLineCount: LongInt): LongInt;
   end;
 
 const
+  { no line is so bad, or none was found }
   kInfinity = High(QWord);
   kNoBreak = -1;
 
+{ sums, differences and squares that stop at the limits instead of going round }
 function ClampedAdd(A, B: TScoreUnit): TScoreUnit;
 begin
   if A > kInfinity - B then
@@ -214,11 +232,13 @@ begin
   Best := kInfinity;
   BestBreak := kNoBreak;
   First := Data[Last].InitialStart;
+  { the answer is known, or a search was given up because it could not get better than Limit }
   if Data[Last].Limit = kInfinity then
   begin
     if Data[Last].BestScore <> kInfinity then
       Exit(Data[Last].BestScore);
   end
+  { no better than what was asked for before }
   else if Limit <= Data[Last].Limit then
     Exit(Data[Last].BestScore)
   else
@@ -229,14 +249,18 @@ begin
     First := Data[Last].Start;
   end;
 
+  { tries all items that this line could begin with, and adds the best for the lines before it }
   while First <= Last do
   begin
     Width := LengthOf(First, Last);
     LineScore := 0;
+    { a line that is too long is a single item, and counts as full }
     if Width <= LineBreakSize then
       LineScore := ClampedSquare(LineBreakSize - Width);
+    { lines only get emptier from here on }
     if LineScore > Best then
       Break;
+    { nothing better than what the caller has. Keeps the place to go on from }
     if LineScore > Limit then
     begin
       Data[Last].BestScore := Best;
@@ -246,11 +270,13 @@ begin
       Exit(Best);
     end;
     NewLimit := kInfinity;
+    { the lines before may only be so bad }
     if Best <> kInfinity then
       NewLimit := Best - LineScore;
     Total := LineScore;
     if First > 0 then
       Total := ClampedAdd(Total, Score(First - 1, NewLimit));
+    { of two that are as good the later break is taken }
     if Total <= Best then
     begin
       Best := Total;
@@ -258,6 +284,7 @@ begin
     end;
     Inc(First);
   end;
+  { all has been looked at, so this is final }
   Data[Last].BestScore := Best;
   Data[Last].BestBreak := BestBreak;
   Data[Last].Limit := kInfinity;
@@ -276,6 +303,7 @@ begin
   Previous := 0;
   Result := 1;
   repeat
+    { how far this line may reach }
     Target := ClampedAdd(ClampedAdd(Previous, Size), Gap);
     { the first that is past the target }
     Low_ := At;
@@ -288,8 +316,10 @@ begin
       else
         Low_ := Middle + 1;
     end;
+    { the rest fits }
     if Next = Count then
       Break;
+    { an item that is too long for a line has one for itself }
     if Ord(Result = 1) + Next - At <= 1 then
       At := Next
     else
@@ -308,6 +338,7 @@ var
   HasContent: Boolean;
   I, J: LongInt;
 begin
+  { the search for the least length that still gives no more than that many lines }
   Low_ := 0;
   High_ := ClampedSubtract(Sums[High(Sums)], Gap);
   if LineBreakSize < High_ then
@@ -322,6 +353,7 @@ begin
   end;
   LineBreakSize := High_;
   Result := GreedyLineCount(LineBreakSize);
+  { enough of them }
   if Result >= MinLineCount then
     Exit;
 
@@ -344,6 +376,7 @@ begin
     else
       HasContent := True;
   end;
+  { begins with the last, as the lines at the end are to be the short ones }
   for I := High(Fits) downto 0 do
   begin
     for J := Fits[I] to High(Sums) do
@@ -362,7 +395,9 @@ var
   Sum: TScoreUnit;
   I, First, Index, Previous: LongInt;
 begin
+  { there cannot be more lines than items }
   MinLineCount := Min(MinLineCount, Length(Items));
+  { in 64ths of a pixel, so that no rounding is in the way }
   Balancer.Gap := Gap.RawValue;
   Balancer.LineBreakSize := LineBreakSize.RawValue;
   SetLength(Balancer.Sums, Length(Items));
@@ -376,6 +411,7 @@ begin
     Balancer.ApplyMinLineCount(MinLineCount);
 
   SetLength(Balancer.Data, Length(Items));
+  { for each item: the first one that could be in a line with it }
   First := 0;
   for I := 0 to High(Items) do
   begin
@@ -391,6 +427,7 @@ begin
   end;
   Balancer.Score(High(Items), kInfinity);
 
+  { goes back from the last line to the first }
   Result := nil;
   Previous := High(Items);
   repeat
@@ -414,6 +451,7 @@ begin
   Result.Lines := nil;
   Result.MaxSumHypotheticalSize := LayoutUnit(0);
   Counts := nil;
+  { the counts are found first if lines are to be balanced }
   if (BalanceMinLineCount > 0) and (Items <> nil) then
     Counts := BalancedCounts(Items, LineBreakSize, Gap, BalanceMinLineCount);
   I := 0;
@@ -424,17 +462,20 @@ begin
     while I <= High(Items) do
     begin
       Size := Items[I].HypotheticalMarginBoxSize;
+      { each line takes as many as was found }
       if Counts <> nil then
       begin
         if Line.Count = Counts[Length(Result.Lines)] then
           Break;
       end
+      { full. One item is always taken }
       else if IsMultiLine and (Line.Count > 0) and (Line.SumHypotheticalSize + Size > LineBreakSize) then
         Break;
       Line.SumHypotheticalSize := Line.SumHypotheticalSize + (Size + Gap);
       Inc(Line.Count);
       Inc(I);
     end;
+    { no gap after the last }
     Line.SumHypotheticalSize := Line.SumHypotheticalSize - Gap;
     Result.MaxSumHypotheticalSize := MaxUnit(Result.MaxSumHypotheticalSize, Line.SumHypotheticalSize);
     Insert(Line, Result.Lines, Length(Result.Lines));
@@ -450,6 +491,7 @@ var
   TotalFactor: Double;
   FreeSpace, InitialFreeSpace: TLayoutUnit;
 
+  { depends on whether there is too much room or too little }
   function FactorOf(const Item: TFlexItem): Single;
   begin
     if IsGrowing then
@@ -472,15 +514,18 @@ var
     for I := Start to Start + Count - 1 do
     begin
       if Items[I].State = TFlexerState.kFrozen then
+        { those that have their size stay so }
         Freezes := True
       else if Violation <> TFlexerState.kNone then
         Freezes := Items[I].State = Violation
       else if FactorOf(Items[I]) = 0 then
         Freezes := True
+      { a size that goes against the direction is final at once }
       else if IsGrowing then
         Freezes := Items[I].BaseContentSize > Items[I].HypotheticalContentSize
       else
         Freezes := Items[I].BaseContentSize < Items[I].HypotheticalContentSize;
+      { its size is taken from the room }
       if Freezes then
       begin
         Items[I].State := TFlexerState.kFrozen;
@@ -493,10 +538,12 @@ var
       { a fraction of what is left for this item and those before it, as the last one is served first }
       Factor := FactorOf(Items[I]);
       TotalFactor := TotalFactor + Factor;
+      { by flex-grow alone }
       if IsGrowing then
         Items[I].FreeSpaceFraction := Factor / TotalFactor
       else
       begin
+        { when shrinking, large items give more }
         Weighted := Factor * Items[I].BaseContentSize;
         TotalWeighted := TotalWeighted + Weighted;
         if TotalWeighted = 0 then
@@ -504,8 +551,10 @@ var
         else
           Items[I].FreeSpaceFraction := Weighted / TotalWeighted;
       end;
+      { counts with its size before growing }
       FreeSpace := FreeSpace - (Items[I].BaseMarginBoxSize + Gap);
     end;
+    { there is one gap less than items }
     FreeSpace := FreeSpace + Gap;
   end;
 
@@ -516,16 +565,19 @@ var
     Fractional, Extra, Size, Adjusted, Violation, TotalViolation: TLayoutUnit;
   begin
     Result := False;
+    { with factors that are less than 1 together only that part of the room is used }
     if (TotalFactor > 0) and (TotalFactor < 1) then
     begin
       Fractional := LayoutUnit(InitialFreeSpace * TotalFactor);
       if Fractional.Abs < FreeSpace.Abs then
         FreeSpace := Fractional;
     end;
+    { nothing to share }
     if IsGrowing and (FreeSpace <= 0) or not IsGrowing and (FreeSpace >= 0) then
       Exit;
 
     TotalViolation := LayoutUnit(0);
+    { from the last to the first, as the fractions are meant }
     for I := Start + Count - 1 downto Start do
     begin
       if Items[I].State = TFlexerState.kFrozen then
@@ -536,6 +588,7 @@ var
         Extra := TLayoutUnit.FromDoubleRound(FreeSpace * Items[I].FreeSpaceFraction);
       FreeSpace := FreeSpace - Extra;
       Size := Items[I].BaseContentSize + Extra;
+      { the limits may stop it }
       Adjusted := Items[I].MinMaxSizes.ClampSizeToMinAndMax(Size);
       Items[I].FlexedContentSize := Adjusted;
       Violation := Adjusted - Size;
@@ -545,8 +598,10 @@ var
         Items[I].State := TFlexerState.kMinViolation;
       TotalViolation := TotalViolation + Violation;
     end;
+    { no limit was met }
     if TotalViolation.IsZero then
       Exit;
+    { items stopped at a limit keep that size, and the others share again }
     if TotalViolation < 0 then
       FreezeItems(TFlexerState.kMaxViolation)
     else
@@ -555,6 +610,7 @@ var
   end;
 
 begin
+  { there is room left if the items are shorter than the line }
   IsGrowing := SumHypotheticalSize < InnerSize;
   FreezeItems(TFlexerState.kNone);
   InitialFreeSpace := FreeSpace;

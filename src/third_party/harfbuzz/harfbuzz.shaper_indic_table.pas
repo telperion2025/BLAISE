@@ -34,20 +34,26 @@ begin
     Middle := (Low_ + High_ + 1) div 2;
     if kIndicCategories[Middle] shr 10 <= C then Low_ := Middle else High_ := Middle - 1;
   end;
+  { the lowest six bits, and the four above them }
   Category := kIndicCategories[Low_] and $3F;
   Position := kIndicCategories[Low_] shr 6 and $F;
 end;
 
+{ the machine that finds the syllables of the scripts of India }
 function HbIndicMachine: THbSyllableMachine;
 begin
   Result.Columns := @kIndicColumns;
+  { where to go from each state }
   Result.Moves := @kIndicMoves;
+  { what kind of syllable ends there }
   Result.Ends := @kIndicEnds;
   Result.LastCategory := High(kIndicColumns);
   Result.ColumnCount := Length(kIndicMoves[0]);
+  { this kind gets a dotted circle }
   Result.BrokenKind := kIndicBrokenCluster;
 end;
 
+{ the one for Khmer }
 function HbKhmerMachine: THbSyllableMachine;
 begin
   Result.Columns := @kKhmerColumns;
@@ -58,6 +64,7 @@ begin
   Result.BrokenKind := kKhmerBrokenCluster;
 end;
 
+{ the one for Myanmar }
 function HbMyanmarMachine: THbSyllableMachine;
 begin
   Result.Columns := @kMyanmarColumns;

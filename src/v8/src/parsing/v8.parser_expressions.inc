@@ -2,6 +2,7 @@
 
 { --- small ones --- }
 
+{ a name used as a value }
 function TParser.ExpressionFromIdentifier(Name: TAstRawString; Start: LongInt; InferName: Boolean): TVariableProxy;
 begin
   if InferName then
@@ -9,6 +10,7 @@ begin
   Result := FExpressionScope.NewVariable(Name, Start);
 end;
 
+{ numbers, strings, null, true and false }
 function TParser.ExpressionFromLiteral(Token: TToken; Start: LongInt): TExpression;
 begin
   case Token of
@@ -24,6 +26,7 @@ begin
   end;
 end;
 
+{ a, b, c }
 function TParser.ExpressionListToExpression(const List: TExpressionList): TExpression;
 var
   I: LongInt;
@@ -32,12 +35,14 @@ begin
   if List.Count = 1 then
     Exit;
   if List.Count = 2 then
+    { two are the usual case }
     Exit(TBinaryOperation.Create(TToken.kComma, Result, List[1], List[1].Position));
   Result := TNaryOperation.Create(TToken.kComma, Result);
   for I := 1 to List.Count - 1 do
     TNaryOperation(Result).AddSubsequent(List[I], List[I].Position);
 end;
 
+{ code that throws a ReferenceError when it is reached }
 function TParser.NewThrowReferenceError(Message: TMessageTemplate; Start: LongInt): TExpression;
 var
   Arguments: TExpressionList;
@@ -48,12 +53,14 @@ begin
   Result := TThrow.Create(TCallRuntime.Create(TRuntimeFunctionId.kNewReferenceError, Arguments, Start), Start);
 end;
 
+{ something that cannot be assigned to }
 function TParser.RewriteInvalidReferenceExpression(Expression: TExpression; Start, Stop: LongInt;
   Message: TMessageTemplate; EarlyError: Boolean): TExpression;
 var
   Location: TScriptLocation;
 begin
   Location := TScriptLocation.Create(Start, Stop);
+  { eval = 1 and arguments = 1 in strict code }
   if IsIdentifier(Expression) then
     ReportMessageAt(Location, TMessageTemplate.kStrictEvalArguments)
   else if not EarlyError and (Expression.NodeType = TNodeType.kCall) and not TCall(Expression).IsTaggedTemplate then
@@ -67,6 +74,7 @@ begin
   Result := FNodes.FailureExpression;
 end;
 
+{ u and v cannot be there both }
 function VerifyFlags(Flags: TRegExpFlags): Boolean;
 begin
   Result := not ((TRegExpFlag.kUnicode in Flags) and (TRegExpFlag.kUnicodeSets in Flags));
@@ -80,6 +88,7 @@ var
 begin
   Before := ActiveZone;
   Zone := TZone.Create;
+  { a zone of its own, which can go at once }
   ActiveZone := Zone;
   Result := TRegExpError.kNone;
   if not ParseRegExp(Pattern.Chars, Pattern.Length, False, Flags, Data) then
@@ -88,6 +97,7 @@ begin
   Zone.Free;
 end;
 
+{ /pattern/flags. The scanner only sees a / until it is asked for more }
 function TParser.ParseRegExpLiteral: TExpression;
 var
   Start: LongInt;
@@ -104,6 +114,7 @@ begin
     ReportMessage(TMessageTemplate.kUnterminatedRegExp);
     Exit(FNodes.FailureExpression);
   end;
+  { the pattern itself }
   Pattern := FScanner.NextSymbol(FStrings);
   if not FScanner.ScanRegExpFlags(Flags) or not VerifyFlags(Flags) then
   begin
@@ -112,6 +123,7 @@ begin
     Exit(FNodes.FailureExpression);
   end;
   Next;
+  { the script has an error even if the expression is never used }
   Error := VerifySyntax(Pattern, Flags);
   if Error <> TRegExpError.kNone then
   begin
@@ -128,6 +140,7 @@ begin
   Result := TRegExpLiteral.Create(Pattern, Flags, Start);
 end;
 
+{ a name, or [...] or a pattern for an object, where a variable is declared }
 function TParser.ParseBindingPattern: TExpression;
 var
   Start: LongInt;
@@ -146,6 +159,7 @@ begin
     end;
     Exit(ExpressionFromIdentifier(Name, Start));
   end;
+  { patterns can be in patterns }
   CheckStackOverflow;
   if Token = TToken.kLeftBracket then
     Result := ParseArrayLiteral
@@ -160,6 +174,7 @@ end;
 
 { --- primary expressions --- }
 
+{ the smallest parts of an expression }
 function TParser.ParsePrimaryExpression: TExpression;
 var
   Start: LongInt;
@@ -168,13 +183,16 @@ var
   Head: TExpressionScope;
   Name: TAstRawString;
 begin
+  { long scripts could otherwise fill the stack of the program }
   CheckStackOverflow;
   Start := PeekPosition;
   Token := Peek;
+  { a name, unless it begins an arrow function }
   if IsAnyIdentifier(Token) then
   begin
     Consume(Token);
     Kind := TFunctionKind.kArrowFunction;
+    { async is only special if a function follows in the same line }
     if (Token = TToken.kAsync) and not FScanner.HasLineTerminatorBeforeNext and
       not FScanner.Current.ContainsEscapes then
     begin
@@ -188,8 +206,10 @@ begin
         Kind := TFunctionKind.kAsyncArrowFunction;
       end;
     end;
+    { just a name }
     if Peek <> TToken.kArrow then
       Exit(ExpressionFromIdentifier(ParseAndClassifyIdentifier(Token), Start));
+    { x => ... }
     Head.EnterArrowHead(Self, Kind, PeekNextInfoId);
     Name := ParseAndClassifyIdentifier(Token);
     ClassifyParameter(Name, Start, EndPosition);
@@ -210,10 +230,13 @@ begin
       begin
         Consume(TToken.kThis);
         UseThis;
+        { this.a: one node is enough for all of them, as the position is never
+          needed }
         if Peek in [TToken.kPeriod, TToken.kQuestionPeriod] then
           Exit(FNodes.ThisExpression);
         Exit(TThisExpression.Create(Start));
       end;
+    { what looked like a division begins a regular expression }
     TToken.kAssignDiv, TToken.kDiv:
       Exit(ParseRegExpLiteral);
     TToken.kFunction:
@@ -232,6 +255,7 @@ begin
       Exit(ParseClassExpression);
     TToken.kTemplateSpan, TToken.kTemplateTail:
       Exit(ParseTemplateLiteral(nil, Start, False));
+    { %Name(...) }
     TToken.kMod:
       if FInfo.AllowNativesSyntax then
         Exit(ParseV8Intrinsic);
@@ -241,12 +265,14 @@ begin
   Result := FNodes.FailureExpression;
 end;
 
+{ (a, b), () => and (a, b) => }
 function TParser.ParseParenthesized(Start: LongInt): TExpression;
 var
   Head: TExpressionScope;
   Snapshot: TScopeSnapshot;
   CouldBeImmediatelyInvoked: Boolean;
 begin
+  { whether it is the one or the other is only known after the closing bracket }
   Consume(TToken.kLeftParen);
   CouldBeImmediatelyInvoked := FPositionAfterOpenParenthesis = Start;
   if Check(TToken.kRightParen) then
@@ -260,6 +286,7 @@ begin
     FNextArrowFunction.CouldBeImmediatelyInvoked := CouldBeImmediatelyInvoked;
     Exit(TEmptyParentheses.Create(Start));
   end;
+  { functions and variables within move to the arrow function, if it is one }
   Snapshot.Start(FScope);
   Head.EnterArrowHead(Self, TFunctionKind.kArrowFunction, PeekNextInfoId);
   { (function... is likely to be called at once }
@@ -269,6 +296,7 @@ begin
   Result := ParseExpressionCoverGrammarWithIn;
   Result.MarkParenthesized;
   Expect(TToken.kRightParen);
+  { it was one }
   if Peek = TToken.kArrow then
   begin
     FNextArrowFunction.Scope := Head.ValidateAndCreateScope;
@@ -282,6 +310,7 @@ begin
   Snapshot.Finish;
 end;
 
+{ an expression, and nothing else }
 function TParser.ParseExpression: TExpression;
 var
   Within: TExpressionScope;
@@ -292,6 +321,7 @@ begin
   Within.Leave;
 end;
 
+{ the same without a comma }
 function TParser.ParseAssignmentExpression: TExpression;
 var
   Within: TExpressionScope;
@@ -302,6 +332,7 @@ begin
   Within.Leave;
 end;
 
+{ the same for what comes between ? and : }
 function TParser.ParseConditionalChainAssignmentExpression: TExpression;
 var
   Within: TExpressionScope;
@@ -312,6 +343,7 @@ begin
   Within.Leave;
 end;
 
+{ for (a in b): there the first in does not belong to a }
 function TParser.ParseAssignmentExpressionWithIn(AcceptIn: Boolean): TExpression;
 var
   Saved: Boolean;
@@ -322,6 +354,7 @@ begin
   FAcceptIn := Saved;
 end;
 
+{ in brackets, in is always allowed }
 function TParser.ParseExpressionCoverGrammarWithIn: TExpression;
 var
   Saved: Boolean;
@@ -334,6 +367,8 @@ end;
 
 { --- lists of expressions --- }
 
+{ one or more with commas between, which can also be the parameters of an arrow
+  function }
 function TParser.ParseExpressionCoverGrammar: TExpression;
 var
   List: TExpressionList;
@@ -345,6 +380,7 @@ begin
   VariableIndex := 0;
   while True do
   begin
+    { only parameters can end with ... }
     if Peek = TToken.kEllipsis then
     begin
       Result := ParseArrowParametersWithRest(List, Accumulation, VariableIndex);
@@ -353,6 +389,7 @@ begin
     end;
     Start := PeekPosition;
     Result := ParseAssignmentExpressionCoverGrammar;
+    { remembers if it could not be a parameter }
     ClassifyArrowParameter(Accumulation, Start, Result);
     List.Add(Result);
     VariableIndex := FExpressionScope.SetInitializers(VariableIndex, PeekPosition);
@@ -370,6 +407,7 @@ begin
     Result := ExpressionListToExpression(List);
 end;
 
+{ (a, ...b) => }
 function TParser.ParseArrowParametersWithRest(var List: TExpressionList; var Accumulation: TAccumulationScope;
   SeenVariables: LongInt): TExpression;
 var
@@ -384,17 +422,20 @@ begin
   ClassifyArrowParameter(Accumulation, PatternPosition, Pattern);
   FExpressionScope.RecordNonSimpleParameter;
   Result := FNodes.FailureExpression;
+  { it cannot have a default value }
   if Peek = TToken.kAssign then
   begin
     ReportMessage(TMessageTemplate.kRestDefaultInitializer);
     Exit;
   end;
+  { and nothing can come behind it }
   if Peek = TToken.kComma then
   begin
     ReportMessage(TMessageTemplate.kParamAfterRest);
     Exit;
   end;
   FExpressionScope.SetInitializers(SeenVariables, PeekPosition);
+  { and it must be an arrow function }
   if (Peek <> TToken.kRightParen) or (PeekAhead <> TToken.kArrow) then
   begin
     ReportUnexpectedTokenAt(Ellipsis, TToken.kEllipsis);
@@ -404,6 +445,7 @@ begin
   Result := ExpressionListToExpression(List);
 end;
 
+{ what is in the brackets of a call. For async(...) it can also be parameters }
 procedure TParser.ParseArguments(out Arguments: TExpressionList; out HasSpread: Boolean; MaybeArrow: Boolean);
 var
   Accumulation: TAccumulationScope;
@@ -425,6 +467,7 @@ begin
     IsSpread := Check(TToken.kEllipsis);
     ExpressionStart := PeekPosition;
     Argument := ParseAssignmentExpressionCoverGrammar;
+    { async (a, b) => may still come }
     if MaybeArrow then
     begin
       ClassifyArrowParameter(Accumulation, ExpressionStart, Argument);
@@ -439,6 +482,7 @@ begin
             TMessageTemplate.kParamAfterRest);
       end;
     end;
+    { ...a }
     if IsSpread then
     begin
       HasSpread := True;
@@ -446,11 +490,13 @@ begin
     end;
     Arguments.Add(Argument);
     VariableIndex := FExpressionScope.SetInitializers(VariableIndex, PeekPosition);
+    { a comma at the end is allowed }
     if not Check(TToken.kComma) then
       Break;
   end;
   FAcceptIn := SavedAcceptIn;
   Accumulation.Leave;
+  { the count has to fit into the frame }
   if Arguments.Count + 1 > kMaxArguments then
   begin
     ReportMessage(TMessageTemplate.kTooManyArguments);
@@ -463,6 +509,7 @@ end;
 
 { --- assignments --- }
 
+{ a part of a ? b : c, where another ? is left to the caller }
 function TParser.ParseConditionalChainAssignmentExpressionCoverGrammar: TExpression;
 var
   Start, Mark: LongInt;
@@ -477,6 +524,7 @@ begin
   FNames.Leave(Mark);
 end;
 
+{ all but the comma: assignments, arrow functions, yield, conditions }
 function TParser.ParseAssignmentExpressionCoverGrammar: TExpression;
 var
   Start, Mark: LongInt;
@@ -491,6 +539,7 @@ begin
   FNames.Leave(Mark);
 end;
 
+{ => is there. What came before it was parsed as an expression }
 function TParser.ParseArrowFunctionContinuation(Start: LongInt; Expression: TExpression): TExpression;
 var
   Location: TScriptLocation;
@@ -500,6 +549,7 @@ var
   CouldBeImmediatelyInvoked: Boolean;
 begin
   Location := LocationFrom(Start);
+  { the brackets are missing }
   if not IsIdentifier(Expression) and not Expression.IsParenthesized then
   begin
     if Expression.Position <> kNoSourcePosition then
@@ -507,6 +557,7 @@ begin
     ReportMessageAt(TScriptLocation.Create(Start, Position), TMessageTemplate.kMalformedArrowFunParamList);
     Exit(FNodes.FailureExpression);
   end;
+  { what is known of it was put aside when the bracket was closed }
   Scope := FNextArrowFunction.Scope;
   Id := FNextArrowFunction.FunctionLiteralId;
   Scope.StartPosition := Start;
@@ -515,6 +566,7 @@ begin
   Parameters.IsSimple := Scope.HasSimpleParameters;
   CouldBeImmediatelyInvoked := FNextArrowFunction.CouldBeImmediatelyInvoked;
   FNextArrowFunction.Reset;
+  { what was an expression becomes parameters }
   DeclareArrowFunctionFormalParameters(Parameters, Expression, Location);
   if Id <> GetNextInfoId then
     { the functions in the parameters were counted before this one, but come behind it }
@@ -527,6 +579,7 @@ begin
   Result := ParseArrowFunctionLiteral(Parameters, Id, CouldBeImmediatelyInvoked);
 end;
 
+{ = and its relatives, or => }
 function TParser.ParseAssignmentExpressionContinuation(Start: LongInt; Expression: TExpression): TExpression;
 var
   Op: TToken;
@@ -538,17 +591,20 @@ begin
   if Op = TToken.kArrow then
     Exit(ParseArrowFunctionContinuation(Start, Expression));
   Location := LocationFrom(Start);
+  { a name }
   if IsAssignableIdentifier(Expression) then
   begin
     if Expression.IsParenthesized then
       FExpressionScope.RecordDeclarationError(Location, TMessageTemplate.kInvalidDestructuringTarget);
     FExpressionScope.MarkIdentifierAsAssigned;
   end
+  { a.b = 1 }
   else if Expression.IsProperty then
   begin
     FExpressionScope.RecordDeclarationError(Location, TMessageTemplate.kInvalidPropertyBindingPattern);
     FExpressionScope.ValidateAsExpression;
   end
+  { [a, b] = c }
   else if Expression.IsPattern and (Op = TToken.kAssign) then
   begin
     if Expression.IsParenthesized then
@@ -559,6 +615,7 @@ begin
         ReportMessageAt(Location, TMessageTemplate.kInvalidLhsInAssignment);
     FExpressionScope.ValidateAsPattern(Expression, Start, Location.Stop);
   end
+  { nothing that can be assigned to }
   else
     Expression := RewriteInvalidReferenceExpression(Expression, Start, Location.Stop,
       TMessageTemplate.kInvalidLhsInAssignment, IsLogicalAssignmentOp(Op));
@@ -567,6 +624,8 @@ begin
   Right := ParseAssignmentExpression;
   if (Op = TToken.kAssign) or IsLogicalAssignmentOp(Op) then
   begin
+    { a.b = function: it probably stays for long, so V8 makes it where it can
+      stay }
     if Expression.IsProperty and Right.IsFunctionLiteral then
       TFunctionLiteral(Right).Pretenure := True;
     (* a = function(){...}() gives what is returned, not the function *)
@@ -574,20 +633,24 @@ begin
       FNames.RemoveLastFunction
     else
       FNames.Infer;
+    { the function gets the name of what it is assigned to }
     SetFunctionNameFromIdentifier(Right, Expression);
   end
   else
     FNames.RemoveLastFunction;
   if Op = TToken.kAssign then
   begin
+    { this.a = 1 in a constructor: makes room for the property }
     if Expression.IsProperty and (TProperty(Expression).Obj.NodeType = TNodeType.kThisExpression) then
       Inc(FFunctionState.ExpectedPropertyCount);
   end
   else
+    { a += 1 cannot be a default value in a pattern }
     FExpressionScope.RecordPatternError(LocationFrom(Start), TMessageTemplate.kInvalidDestructuringTarget);
   Result := FNodes.NewAssignment(Op, Expression, Right, OpPosition);
 end;
 
+{ yield, yield value and yield* other }
 function TParser.ParseYieldExpression: TExpression;
 var
   Start: LongInt;
@@ -597,14 +660,17 @@ begin
   Start := PeekPosition;
   FExpressionScope.RecordParameterInitializerError(FScanner.Following.Location, TMessageTemplate.kYieldInParameter);
   Consume(TToken.kYield);
+  { the word may not be written with \u }
   if FScanner.Current.ContainsEscapes then
     ReportUnexpectedToken(TToken.kEscapedKeyword);
   CheckStackOverflow;
   Expression := nil;
   IsDelegating := False;
+  { what comes in the next line is another statement }
   if not FScanner.HasLineTerminatorBeforeNext then
   begin
     IsDelegating := Check(TToken.kMul);
+    { there need not be a value }
     if IsDelegating or not (Peek in [TToken.kEos, TToken.kSemicolon, TToken.kRightBrace, TToken.kRightBracket,
       TToken.kRightParen, TToken.kColon, TToken.kComma, TToken.kIn]) then
       Expression := ParseAssignmentExpressionCoverGrammar;
@@ -620,6 +686,7 @@ end;
 
 { --- operators --- }
 
+{ a ? b : c }
 function TParser.ParseConditionalExpression: TExpression;
 var
   Start: LongInt;
@@ -630,6 +697,8 @@ begin
     Result := ParseConditionalChainExpression(Result, Start);
 end;
 
+{ a ? b : c ? d : e and so on, in a loop, so that long ones do not need a deep
+  stack }
 function TParser.ParseConditionalChainExpression(Condition: TExpression; ConditionPosition: LongInt): TExpression;
 var
   Chain: TConditionalChain;
@@ -640,10 +709,12 @@ begin
   while True do
   begin
     Consume(TToken.kConditional);
+    { in is allowed there }
     ThenExpression := ParseAssignmentExpressionWithIn(True);
     ElsePosition := PeekPosition;
     Expect(TToken.kColon);
     ElseOrCondition := ParseConditionalChainAssignmentExpression;
+    { just one }
     if (Chain = nil) and (Peek <> TToken.kConditional) then
       Exit(TConditional.Create(Condition, ThenExpression, ElseOrCondition, ConditionPosition));
     if Chain = nil then
@@ -651,6 +722,7 @@ begin
     Chain.AddChainEntry(Condition, ThenExpression, ConditionPosition);
     if Peek <> TToken.kConditional then
       Break;
+    { what came is no value but the next condition }
     Condition := ElseOrCondition;
     ConditionPosition := ElsePosition;
   end;
@@ -658,6 +730,7 @@ begin
   Result := Chain;
 end;
 
+{ && || and ?? }
 function TParser.ParseLogicalExpression: TExpression;
 begin
   { ?? may not be mixed with && and || }
@@ -668,6 +741,7 @@ begin
     Result := ParseCoalesceExpression(Result);
 end;
 
+{ a ?? b ?? c }
 function TParser.ParseCoalesceExpression(Expression: TExpression): TExpression;
 var
   IsFirst: Boolean;
@@ -689,6 +763,7 @@ begin
   end;
 end;
 
+{ the operators behind X, from the strongest to the weakest that is wanted }
 function TParser.ParseBinaryContinuation(X: TExpression; Precedence, Precedence1: LongInt): TExpression;
 var
   Start: LongInt;
@@ -700,16 +775,19 @@ begin
     begin
       Start := PeekPosition;
       Op := Next;
+      { a ** b ** c is a ** (b ** c), while all others go from left to right }
       if Op = TToken.kExp then
         Y := ParseBinaryExpression(Precedence1)
       else
         Y := ParseBinaryExpression(Precedence1 + 1);
+      { there is no node for !=, as it is ! of == }
       if Op = TToken.kNotEq then
         X := TUnaryOperation.Create(TToken.kNot, TCompareOperation.Create(TToken.kEq, X, Y, Start), Start)
       else if Op = TToken.kNotEqStrict then
         X := TUnaryOperation.Create(TToken.kNot, TCompareOperation.Create(TToken.kEqStrict, X, Y, Start), Start)
       else if IsCompareOp(Op) then
         X := TCompareOperation.Create(Op, X, Y, Start)
+      { constants are computed now }
       else if not ShortcutLiteralBinaryExpression(X, Y, Op, Start) and
         not CollapseNaryExpression(X, Y, Op, Start) then
         X := TBinaryOperation.Create(Op, X, Y, Start);
@@ -719,6 +797,7 @@ begin
   Result := X;
 end;
 
+{ with all operators that bind at least as strongly as Precedence }
 function TParser.ParseBinaryExpression(Precedence: LongInt): TExpression;
 var
   Precedence1: LongInt;
@@ -739,6 +818,7 @@ begin
     Result := ParseBinaryContinuation(Result, Precedence, Precedence1);
 end;
 
+{ 1 + 2 becomes 3 while parsing }
 function TParser.ShortcutLiteralBinaryExpression(var X: TExpression; Y: TExpression; Op: TToken;
   APosition: LongInt): Boolean;
 var
@@ -746,6 +826,7 @@ var
   Shift: LongInt;
 begin
   Result := X.IsNumberLiteral and Y.IsNumberLiteral;
+  { as at run time, so that nobody can see a difference }
   if Result then
   begin
     A := TLiteral(X).AsNumber;
@@ -762,6 +843,7 @@ begin
       TToken.kBitXor: Value := DoubleToInt32(A) xor DoubleToInt32(B);
       TToken.kShl, TToken.kSar, TToken.kShr:
         begin
+          { only the lowest five bits count }
           Shift := DoubleToInt32(B) and 31;
           if Op = TToken.kShl then
             Value := LongInt(LongWord(DoubleToInt32(A)) shl Shift)
@@ -779,6 +861,7 @@ begin
     Result := ShortcutStringLiteralAppendExpression(X, Y);
 end;
 
+{ 'a' + 'b' becomes one string, whose parts are put together later }
 function TParser.ShortcutStringLiteralAppendExpression(var X: TExpression; Y: TExpression): Boolean;
 begin
   Result := Y.IsStringLiteral;
@@ -806,6 +889,7 @@ begin
   Result := False;
   if not IsBinaryOp(Op) or (Op = TToken.kExp) then
     Exit;
+  { the second operator of the same kind makes it a list }
   if X.NodeType = TNodeType.kBinaryOperation then
   begin
     Binary := TBinaryOperation(X);
@@ -833,6 +917,7 @@ begin
   Result := True;
 end;
 
+{ -1 becomes a number, and !true a constant }
 function TParser.BuildUnaryExpression(Expression: TExpression; Op: TToken; APosition: LongInt): TExpression;
 begin
   if Expression.IsLiteral then
@@ -850,6 +935,7 @@ begin
   Result := TUnaryOperation.Create(Op, Expression, APosition);
 end;
 
+{ a.#b or a?.#b }
 function IsPrivateReference(Expression: TExpression): Boolean;
 begin
   if Expression.NodeType = TNodeType.kOptionalChain then
@@ -857,6 +943,7 @@ begin
   Result := Expression.IsProperty and TProperty(Expression).IsPrivateReference;
 end;
 
+{ ! - + ~ typeof void delete ++ -- }
 function TParser.ParseUnaryOrPrefixExpression: TExpression;
 var
   Op: TToken;
@@ -872,6 +959,7 @@ begin
   Result := ParseUnaryExpression;
   if IsUnaryOp(Op) then
   begin
+    { delete x is an error in strict code }
     if Op = TToken.kDelete then
     begin
       if IsIdentifier(Result) and IsStrict then
@@ -885,6 +973,7 @@ begin
         Exit(FNodes.FailureExpression);
       end;
     end;
+    { -a ** b could mean two things, so it is forbidden }
     if Peek = TToken.kExp then
     begin
       ReportMessageAt(TScriptLocation.Create(Start, PeekEndPosition),
@@ -893,6 +982,7 @@ begin
     end;
     Exit(BuildUnaryExpression(Result, Op, Start));
   end;
+  { ++a and --a }
   if not IsValidReferenceExpression(Result) then
     Result := RewriteInvalidReferenceExpression(Result, ExpressionStart, EndPosition,
       TMessageTemplate.kInvalidLhsInPrefixOp, False)
@@ -901,6 +991,7 @@ begin
   Result := TCountOperation.Create(Op, True, Result, Position);
 end;
 
+{ await value }
 function TParser.ParseAwaitExpression: TExpression;
 var
   Start: LongInt;
@@ -914,16 +1005,19 @@ begin
     ReportUnexpectedToken(TToken.kEscapedKeyword);
   CheckStackOverflow;
   Value := ParseUnaryExpression;
+  { await a ** b could mean two things, so it is forbidden }
   if Peek = TToken.kExp then
   begin
     ReportMessageAt(TScriptLocation.Create(Start, PeekEndPosition),
       TMessageTemplate.kUnexpectedTokenUnaryExponentiation);
     Exit(FNodes.FailureExpression);
   end;
+  { the function stops here, so it needs a place to go on }
   Inc(FFunctionState.SuspendCount);
   Result := FNodes.NewAwait(Value, Start);
 end;
 
+{ an operator before a value, or a value }
 function TParser.ParseUnaryExpression: TExpression;
 begin
   if IsUnaryOrCountOp(Peek) then
@@ -934,6 +1028,7 @@ begin
     Result := ParsePostfixExpression;
 end;
 
+{ a++ and a--, which have to be in the same line }
 function TParser.ParsePostfixExpression: TExpression;
 var
   Start: LongInt;
@@ -954,6 +1049,7 @@ end;
 
 { --- calls and properties --- }
 
+{ a value with all calls and properties behind it }
 function TParser.ParseLeftHandSideExpression: TExpression;
 begin
   Result := ParseMemberExpression;
@@ -961,6 +1057,7 @@ begin
     Result := ParseLeftHandSideContinuation(Result);
 end;
 
+{ a call of eval may use all variables here, so none can be left out }
 function TParser.CheckPossibleEvalCall(Expression: TExpression; IsOptionalCall: Boolean): Boolean;
 begin
   Result := IsIdentifier(Expression) and (AsIdentifier(Expression) = FStrings[TAstString.kEvalString]) and
@@ -972,6 +1069,8 @@ begin
   end;
 end;
 
+{ async(...) can be a call of a function with that name, or begin an arrow
+  function }
 function TParser.ParseAsyncCallOrArrowHead(Expression: TExpression; out IsArrowHead: Boolean): TExpression;
 var
   Start: LongInt;
@@ -985,6 +1084,7 @@ begin
   Snapshot.Start(FScope);
   ParseArguments(Arguments, HasSpread, True);
   IsArrowHead := Peek = TToken.kArrow;
+  { it was one }
   if IsArrowHead then
   begin
     FNames.RemoveAsyncKeywordFromEnd;
@@ -1002,6 +1102,7 @@ begin
     end;
   end
   else
+  { it was a call }
   begin
     Result := TCall.Create(Expression, Arguments, Start, HasSpread);
     Head.ValidateNoArrowHead;
@@ -1011,6 +1112,7 @@ begin
   Head.Leave;
 end;
 
+{ . [ ( ?. and templates, one after the other }
 function TParser.ParseLeftHandSideContinuation(Expression: TExpression): TExpression;
 var
   HasOptional, IsOptional, IsArrowHead, HasSpread: Boolean;
@@ -1019,6 +1121,7 @@ var
   Arguments: TExpressionList;
 begin
   Result := Expression;
+  { async(...) }
   if (Peek = TToken.kLeftParen) and IsIdentifier(Result) and (FScanner.Current.Token = TToken.kAsync) and
     not FScanner.HasLineTerminatorBeforeNext and not FScanner.Current.ContainsEscapes then
   begin
@@ -1030,8 +1133,10 @@ begin
   IsOptional := False;
   repeat
     case Peek of
+      { a?.b, a?.[b] and a?.(b) }
       TToken.kQuestionPeriod:
         begin
+          { ?.?. makes no sense }
           if IsOptional then
           begin
             ReportUnexpectedToken(Peek);
@@ -1040,6 +1145,7 @@ begin
           Consume(TToken.kQuestionPeriod);
           IsOptional := True;
           HasOptional := True;
+          { [ or ( comes next, which is dealt with in the next round }
           if IsPropertyOrCall(Peek) then
             Continue;
           Start := Position;
@@ -1066,6 +1172,7 @@ begin
           Key := ParsePropertyOrPrivatePropertyName;
           Result := TProperty.Create(Result, Key, Start, IsOptional);
         end;
+      { a call }
       TToken.kLeftParen:
         begin
           { the position is the one of the name that is called, if there is one }
@@ -1074,6 +1181,7 @@ begin
           else
           begin
             Start := PeekPosition;
+            { it is called at once, so it is compiled at once }
             if Result.IsFunctionLiteral then
               TFunctionLiteral(Result).SetShouldEagerCompile;
           end;
@@ -1085,6 +1193,7 @@ begin
           FNames.RemoveLastFunction;
         end;
     else
+      { a?.b`text` is forbidden }
       if HasOptional then
       begin
         ReportMessageAt(FScanner.Following.Location, TMessageTemplate.kOptionalChainingNoTemplate);
@@ -1094,10 +1203,12 @@ begin
     end;
     IsOptional := False;
   until not IsPropertyOrCall(Peek);
+  { all of it is one chain, which ends at the first null }
   if HasOptional then
     Result := TOptionalChain.Create(Result);
 end;
 
+{ new a(b), new a and new.target }
 function TParser.ParseMemberWithNewExpression: TExpression;
 var
   Start: LongInt;
@@ -1109,6 +1220,7 @@ begin
   CheckStackOverflow;
   if Peek = TToken.kPeriod then
     Exit(ParseMemberExpressionContinuation(ParseNewTargetExpression));
+  { new import(...) is forbidden, but new import.meta.a() is not }
   if Peek = TToken.kImport then
   begin
     Result := ParseMemberExpression;
@@ -1127,6 +1239,7 @@ begin
       Exit(FNodes.FailureExpression);
     end;
   end;
+  { with arguments }
   if Peek = TToken.kLeftParen then
   begin
     ParseArguments(Arguments, HasSpread);
@@ -1139,15 +1252,18 @@ begin
     ReportMessageAt(FScanner.Following.Location, TMessageTemplate.kOptionalChainingNoNew);
     Exit(FNodes.FailureExpression);
   end;
+  { without them, which is the same as () }
   Arguments.Clear;
   Result := TCallNew.Create(Result, Arguments, Start, False);
 end;
 
+{ a value and properties, but no calls }
 function TParser.ParseMemberExpression: TExpression;
 begin
   Result := ParseMemberExpressionContinuation(ParsePrimaryExpression);
 end;
 
+{ . [ and templates, one after the other }
 function TParser.ParseMemberExpressionContinuation(Expression: TExpression): TExpression;
 var
   Start: LongInt;
@@ -1162,6 +1278,7 @@ begin
           Start := Position;
           Key := ParseExpressionCoverGrammarWithIn;
           Result := TProperty.Create(Result, Key, Start);
+          { the names help to find one for a function that is assigned }
           if Key.IsPropertyName then
             FNames.PushLiteralName(TLiteral(Key).AsRawString)
           else
@@ -1176,6 +1293,7 @@ begin
           Result := TProperty.Create(Result, Key, Start);
         end;
     else
+      { a`text`: a call with the text }
       if FScanner.Current.Token = TToken.kIdentifier then
         Start := Position
       else
@@ -1188,6 +1306,7 @@ begin
     end;
 end;
 
+{ import.meta and import(name, options) }
 function TParser.ParseImportExpressions: TExpression;
 var
   Start: LongInt;
@@ -1201,6 +1320,7 @@ begin
   if Check(TToken.kPeriod) then
   begin
     ExpectContextualKeyword(FStrings[TAstString.kMetaString], 'import.meta', Start);
+    { only modules have it }
     if not FInfo.IsModule then
     begin
       ReportMessage(TMessageTemplate.kImportMetaOutsideModule);
@@ -1209,6 +1329,7 @@ begin
     Arguments.Clear;
     Exit(TCallRuntime.Create(TRuntimeFunctionId.kInlineGetImportMetaObject, Arguments, Start));
   end;
+  { the statement is only allowed at the top of a module }
   if Peek <> TToken.kLeftParen then
   begin
     if FInfo.IsModule then
@@ -1237,6 +1358,7 @@ begin
   Result := TImportCallExpression.Create(Specifier, TModuleImportPhase.kEvaluation, Options, Start);
 end;
 
+{ super.a, super[a] and super(...) }
 function TParser.ParseSuperExpression: TExpression;
 var
   Start: LongInt;
@@ -1250,6 +1372,7 @@ begin
   Receiver := FScope.GetReceiverScope;
   Kind := Receiver.FunctionKind;
   Result := FNodes.FailureExpression;
+  { only methods can use it }
   if IsConciseMethod(Kind) or IsAccessorFunction(Kind) or IsClassConstructor(Kind) then
   begin
     if IsProperty(Peek) then
@@ -1261,12 +1384,14 @@ begin
         ReportMessage(TMessageTemplate.kUnexpectedPrivateField);
         Exit;
       end;
+      { super?.a makes no sense }
       if Peek = TToken.kQuestionPeriod then
       begin
         Consume(TToken.kQuestionPeriod);
         ReportMessage(TMessageTemplate.kOptionalChainingNoSuper);
         Exit;
       end;
+      { the function needs to know the object that it belongs to }
       Receiver.RecordSuperPropertyUsage;
       UseThis;
       HomeObjectName := TAstString.kDotHomeObjectString;
@@ -1288,6 +1413,8 @@ begin
   ReportMessage(TMessageTemplate.kUnexpectedSuper);
 end;
 
+{ super(...) needs the function itself, whose prototype is the class to call,
+  and new.target }
 function TParser.NewSuperCallReference(APosition: LongInt): TSuperCallReference;
 var
   NewTarget, ThisFunction: TVariableProxy;
@@ -1297,6 +1424,7 @@ begin
   Result := TSuperCallReference.Create(NewTarget, ThisFunction, APosition);
 end;
 
+{ a word that only has a meaning behind new and a dot }
 function TParser.ParseNewTargetExpression: TExpression;
 var
   Start: LongInt;
@@ -1304,6 +1432,7 @@ begin
   Start := Position;
   Consume(TToken.kPeriod);
   ExpectContextualKeyword(FStrings[TAstString.kTargetString], 'new.target', Start);
+  { there is none outside of functions }
   if not FScope.GetReceiverScope.IsFunctionScope then
   begin
     ReportMessage(TMessageTemplate.kUnexpectedNewTarget);
@@ -1313,6 +1442,8 @@ begin
   TVariableProxy(Result).IsNewTarget := True;
 end;
 
+{ a template, and one with a function before it that gets the texts and the
+  values }
 function TParser.ParseTemplateLiteral(Tag: TExpression; Start: LongInt; IsTagged: Boolean): TExpression;
 var
   Cooked, Raw: TAstStringList;
@@ -1320,11 +1451,14 @@ var
   FirstPosition, ExpressionPosition: LongInt;
   Token: TToken;
 
+  { one text between two values }
   procedure AddSpan;
   var
     IsValid: Boolean;
     RawText: TAstRawString;
   begin
+    { a function may get texts that are not valid, as it can also look at how
+      they are written }
     IsValid := CheckTemplateEscapes(not IsTagged);
     RawText := FScanner.CurrentRawSymbol(FStrings);
     if IsValid then
@@ -1344,6 +1478,7 @@ begin
   Token := Next;
   FirstPosition := Position;
   AddSpan;
+  { a value, and then the next text }
   while Token = TToken.kTemplateSpan do
   begin
     ExpressionPosition := PeekPosition;
@@ -1364,6 +1499,7 @@ begin
     Next;
     AddSpan;
   end;
+  { a function gets an object with the texts, and then the values }
   if Tag <> nil then
   begin
     Arguments.Clear;
@@ -1371,12 +1507,14 @@ begin
     Arguments.AddAll(Expressions);
     Result := TCall.CreateTaggedTemplate(Tag, Arguments, FirstPosition);
   end
+  { without values it is only a string }
   else if Cooked.Count = 1 then
     Result := TLiteral.CreateString(Cooked[0], FirstPosition)
   else
     Result := TTemplateLiteral.Create(Cooked, Expressions, FirstPosition);
 end;
 
+{ a function of V8 itself, which only tests may call }
 function TParser.ParseV8Intrinsic: TExpression;
 var
   Start: LongInt;
@@ -1403,6 +1541,7 @@ begin
   end;
   if not FindRuntimeFunction(Name.Chars, Name.Length, Id) then
     ReportMessage(TMessageTemplate.kNotDefined, Name.Text)
+  { -1: any number of arguments }
   else if (kRuntimeFunctions[Id].ArgumentCount <> -1) and
     (kRuntimeFunctions[Id].ArgumentCount <> Arguments.Count) then
     ReportMessage(TMessageTemplate.kRuntimeWrongNumArgs)
@@ -1412,6 +1551,7 @@ end;
 
 { --- arrays and objects --- }
 
+{ what can be a value of an array or object, and also part of a pattern }
 function TParser.ParsePossibleDestructuringSubPattern(Accumulation: PAccumulationScope): TExpression;
 var
   Start: LongInt;
@@ -1420,6 +1560,7 @@ begin
     Accumulation.Accumulate;
   Start := PeekPosition;
   Result := ParseAssignmentExpressionCoverGrammar;
+  { something that can be assigned to }
   if IsValidReferenceExpression(Result) then
   begin
     if IsIdentifier(Result) then
@@ -1430,6 +1571,7 @@ begin
       ClassifyParameter(AsIdentifier(Result), Start, EndPosition);
     end
     else
+    { a.b can be in the pattern of an assignment, but not of a declaration }
     begin
       FExpressionScope.RecordDeclarationError(LocationFrom(Start), TMessageTemplate.kInvalidPropertyBindingPattern);
       if Accumulation <> nil then
@@ -1440,6 +1582,7 @@ begin
     FExpressionScope.RecordPatternError(LocationFrom(Start), TMessageTemplate.kInvalidDestructuringTarget);
 end;
 
+{ [a, , ...b] }
 function TParser.ParseArrayLiteral: TExpression;
 var
   Start, FirstSpreadIndex, SpreadStart, ExpressionStart: LongInt;
@@ -1457,6 +1600,7 @@ begin
   FAcceptIn := True;
   while not Check(TToken.kRightBracket) do
   begin
+    { nothing between two commas is a hole }
     if Peek = TToken.kComma then
       Element := TLiteral.CreateOddball(TLiteralType.kTheHole, kNoSourcePosition)
     else if Check(TToken.kEllipsis) then
@@ -1467,6 +1611,8 @@ begin
       Element := TSpread.Create(Argument, SpreadStart, ExpressionStart);
       if FirstSpreadIndex < 0 then
         FirstSpreadIndex := Values.Count;
+      { for a pattern there is no default value behind ..., and nothing else
+        either }
       if Argument.IsAssignment then
         FExpressionScope.RecordPatternError(LocationFrom(SpreadStart), TMessageTemplate.kInvalidDestructuringTarget);
       if Peek = TToken.kComma then
@@ -1478,6 +1624,7 @@ begin
     if Peek <> TToken.kRightBracket then
     begin
       Expect(TToken.kComma);
+      { there was an error }
       if Element.IsFailureExpression then
       begin
         FAcceptIn := SavedAcceptIn;
@@ -1490,6 +1637,7 @@ begin
   Result := TArrayLiteral.Create(Values, FirstSpreadIndex, Start);
 end;
 
+{ the name of a property or member, with all that can come before it }
 function TParser.ParseProperty(var Info: TParsePropertyInfo): TExpression;
 var
   Token: TToken;
@@ -1506,9 +1654,11 @@ var
   end;
 
 begin
+  { async a() or something that is called async }
   if Check(TToken.kAsync) then
   begin
     Token := Peek;
+    { it was the name itself }
     if (Token <> TToken.kMul) and Info.ParseKindFromToken(Token) or FScanner.HasLineTerminatorBeforeNext then
       Exit(TakeAsName);
     if FScanner.Current.ContainsEscapes then
@@ -1516,11 +1666,13 @@ begin
     Info.FunctionFlags := [TParseFunctionFlag.kIsAsync];
     Info.Kind := TParsePropertyKind.kMethod;
   end;
+  { a generator }
   if Check(TToken.kMul) then
   begin
     Include(Info.FunctionFlags, TParseFunctionFlag.kIsGenerator);
     Info.Kind := TParsePropertyKind.kMethod;
   end;
+  { get a() or something that is called get }
   if (Info.Kind = TParsePropertyKind.kNotSet) and (Peek in [TToken.kGet, TToken.kSet]) then
   begin
     Token := Next;
@@ -1538,6 +1690,7 @@ begin
   IsArrayIndex := False;
   Index := 0;
   case Peek of
+    { #a }
     TToken.kPrivateName:
       begin
         Info.IsPrivate := True;
@@ -1552,6 +1705,7 @@ begin
           Exit(FNodes.FailureExpression);
         end;
       end;
+    { '1' and 1 are the same name }
     TToken.kString:
       begin
         Consume(TToken.kString);
@@ -1566,18 +1720,21 @@ begin
         { 010 has the name 8, which is only wrong as the name of a function }
         Info.Name := GetSymbol;
       end;
+    { 1.50 is the name 1.5 }
     TToken.kNumber:
       begin
         Consume(TToken.kNumber);
         Info.Name := FStrings.GetString(UnicodeString(NumberToEcmaString(FScanner.DoubleValue)));
         IsArrayIndex := Info.Name.AsArrayIndex(Index);
       end;
+    { 1n is the name 1 }
     TToken.kBigInt:
       begin
         Consume(TToken.kBigInt);
         Info.Name := FStrings.GetString(BigIntLiteralToDecimal(FScanner.BigIntLiteral));
         IsArrayIndex := Info.Name.AsArrayIndex(Index);
       end;
+    { [a]: the name is computed }
     TToken.kLeftBracket:
       begin
         Info.Name := nil;
@@ -1590,6 +1747,7 @@ begin
         Exit;
       end;
   else
+    { ...a }
     if (Peek = TToken.kEllipsis) and (Info.Kind = TParsePropertyKind.kNotSet) then
     begin
       Info.Name := nil;
@@ -1599,6 +1757,7 @@ begin
       Start := PeekPosition;
       Result := ParsePossibleDestructuringSubPattern(Info.AccumulationScope);
       Info.Kind := TParsePropertyKind.kSpread;
+      { behind it there can only be a name, if it is a pattern }
       if not IsValidReferenceExpression(Result) then
       begin
         FExpressionScope.RecordDeclarationError(LocationFrom(Start), TMessageTemplate.kInvalidRestBindingPattern);
@@ -1611,15 +1770,18 @@ begin
     end;
     Info.Name := ParsePropertyName;
   end;
+  { what comes behind the name says what it is }
   if Info.Kind = TParsePropertyKind.kNotSet then
     Info.ParseKindFromToken(Peek);
   FNames.PushLiteralName(Info.Name);
+  { V8 has places for numbers that need no name }
   if IsArrayIndex then
     Result := FNodes.NewNumberLiteral(Index, Start)
   else
     Result := TLiteral.CreateString(Info.Name, Start);
 end;
 
+{ the kind of function for a method }
 function MethodKindFor(IsStatic: Boolean; Flags: TParseFunctionFlags): TFunctionKind;
 const
   kKinds: array[Boolean, Boolean, Boolean] of TFunctionKind = (
@@ -1631,6 +1793,7 @@ begin
   Result := kKinds[IsStatic, TParseFunctionFlag.kIsGenerator in Flags, TParseFunctionFlag.kIsAsync in Flags];
 end;
 
+{ one property of an object, or of a pattern that looks like one }
 function TParser.ParseObjectPropertyDefinition(var Info: TParsePropertyInfo; var HasSeenProto: Boolean):
   TObjectLiteralProperty;
 var
@@ -1645,6 +1808,7 @@ var
   var
     SavedScope: TScope;
   begin
+    { patterns have no methods }
     FExpressionScope.RecordPatternError(LocationFrom(NextLocation.Start),
       TMessageTemplate.kInvalidDestructuringTarget);
     if (Info.Kind <> TParsePropertyKind.kMethod) and not Info.IsComputedName then
@@ -1663,7 +1827,9 @@ begin
   NextLocation := FScanner.Following.Location;
   NameExpression := ParseProperty(Info);
   Name := Info.Name;
+  { now it is known what it is }
   case Info.Kind of
+    { ...a }
     TParsePropertyKind.kSpread:
       begin
         Info.IsComputedName := True;
@@ -1671,8 +1837,10 @@ begin
         Result := TObjectLiteralProperty.Create(TLiteral.CreateOddball(TLiteralType.kTheHole, kNoSourcePosition),
           NameExpression, TObjectLiteralPropertyKind.SPREAD, True);
       end;
+    { a: value }
     TParsePropertyKind.kValue:
       begin
+        { only this way of writing it sets the prototype, and only once }
         if not Info.IsComputedName and FScanner.CurrentLiteralEquals('__proto__') then
         begin
           if HasSeenProto then
@@ -1701,12 +1869,14 @@ begin
           Right := ParseAssignmentExpressionWithIn(True);
           Value := FNodes.NewAssignment(TToken.kAssign, Left, Right, kNoSourcePosition);
           SetFunctionNameFromIdentifier(Right, Left);
+          { a = value is only right in a pattern }
           FExpressionScope.RecordExpressionError(LocationFrom(NextLocation.Start),
             TMessageTemplate.kInvalidCoverInitializedName);
         end;
         Result := TObjectLiteralProperty.Create(NameExpression, Value, TObjectLiteralPropertyKind.COMPUTED, False);
         SetFunctionNameFromProperty(Result, Name);
       end;
+    { a() with a body }
     TParsePropertyKind.kMethod:
       begin
         Value := ParseMethod(MethodKindFor(False, Info.FunctionFlags));
@@ -1714,6 +1884,7 @@ begin
           Info.IsComputedName);
         SetFunctionNameFromProperty(Result, Name);
       end;
+    { get a() with a body }
     TParsePropertyKind.kAccessorGetter:
       begin
         Value := ParseMethod(TFunctionKind.kGetterFunction);
@@ -1721,6 +1892,7 @@ begin
           Info.IsComputedName);
         SetFunctionNameFromProperty(Result, Name, FStrings[TAstString.kGetSpaceString]);
       end;
+    { set a(b) with a body }
     TParsePropertyKind.kAccessorSetter:
       begin
         Value := ParseMethod(TFunctionKind.kSetterFunction);
@@ -1734,6 +1906,7 @@ begin
   end;
 end;
 
+{ an object, or a pattern that looks like one }
 function TParser.ParseObjectLiteral: TExpression;
 var
   Start, BoilerplateCount, Mark: LongInt;
@@ -1770,6 +1943,7 @@ begin
       FObjectLiteralScope := SavedObjectLiteralScope;
       Exit(FNodes.FailureExpression);
     end;
+    { from the first name on that is computed, nothing can be prepared }
     if Info.IsComputedName then
       HasComputedNames := True;
     if Info.IsRest then
@@ -1777,13 +1951,16 @@ begin
     if not Each.IsPrototype and not HasComputedNames then
       Inc(BoilerplateCount);
     Properties.Add(Each);
+    { a comma at the end is allowed }
     if Peek <> TToken.kRightBrace then
       Expect(TToken.kComma);
+    { a function in it now gets its name }
     FNames.Infer;
     FNames.Leave(Mark);
   end;
   FObjectLiteralScope := SavedObjectLiteralScope;
   HomeObject := nil;
+  { a method uses super }
   if BlockScope.NeedsHomeObject then
   begin
     HomeObject := BlockScope.DeclareHomeObjectVariable(FStrings);
@@ -1797,5 +1974,6 @@ begin
       TMessageTemplate.kTooManyArguments);
   Accumulation.Leave;
   Result := TObjectLiteral.Create(Properties, BoilerplateCount, Start, HasRestProperty, HomeObject);
+  { of two properties with the same name only the last one is stored }
   TObjectLiteral(Result).CalculateEmitStore;
 end;

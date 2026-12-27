@@ -17,6 +17,7 @@ begin
   OutPath.Start := Output.Length;
   AfterDrive := 0;
   {$ifdef WINDOWS}
+  { C|/foo and c:/foo both become /C:/foo }
   if Path.HasValue then
   begin
     AfterDrive := FindWindowsDriveLetter(Path);
@@ -26,12 +27,15 @@ begin
       Output.PushBack('/');
       Output.PushBack(AnsiChar(Ord(ToUpperASCII(Path[AfterDrive]))));
       Output.PushBack(':');
+      { over the letter and the separator }
       Inc(AfterDrive, 2);
     end;
   end;
   {$endif}
   Result := True;
+  { the rest, or the whole path when there is no drive }
   if AfterDrive < Path.Len then Result := CanonicalizePath(Path.Substr(AfterDrive), Output, Unused)
+  { only a drive needs no more; without one there is at least a slash }
   else if AfterDrive = 0 then Output.PushBack('/');
   OutPath.Len := Output.Length - OutPath.Start;
 end;
@@ -50,6 +54,7 @@ begin
   { file://localhost/C: is file:///C: }
   if Source.MaybeHost.HasValue and (Source.MaybeHost = SV(TText('localhost'))) and
     (FindWindowsDriveLetter(Source.MaybePath) <> npos) then HostRange.Reset;
+  { a host that is not there is all right for a file }
   Result := CanonicalizeFileHost(Source.SpecUntilHostOrEmpty, HostRange, Output, NewParsed.Host);
   Result := FileCanonicalizePath(Source.MaybePath, Output, NewParsed.Path) and Result;
   CanonicalizeQuery(Source.MaybeQuery, QueryConverter, Output, NewParsed.Query);
@@ -66,6 +71,7 @@ function ReplaceFileUrl(const Base: TStringView; const BaseParsed: TParsed; cons
   QueryConverter: TCharsetConverter; var Output: TCanonOutput; var NewParsed: TParsed): Boolean;
 var Overridden: TReplacements; Utf8: TCanonOutput;
 begin
+  { the old address with the new parts over it, and then all of it again }
   Overridden := TReplacements.Create(Base, BaseParsed);
   SetupOverrideComponents(Replacements, Utf8, Overridden);
   Result := DoCanonicalizeFileUrl(Overridden, QueryConverter, Output, NewParsed);

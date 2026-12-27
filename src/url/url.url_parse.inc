@@ -67,6 +67,7 @@ procedure TrimUrl(const Spec: TView; out First, EndPos: SizeInt; TrimPathEnd: Bo
 begin
   First := 0;
   EndPos := Spec.Len;
+  { only the characters at the ends: those inside are for the canonicalizer }
   while (First < EndPos) and ShouldTrimFromUrl(Spec.Data[First]) do Inc(First);
   if TrimPathEnd then
     while (First < EndPos) and ShouldTrimFromUrl(Spec.Data[EndPos - 1]) do Dec(EndPos);
@@ -84,6 +85,8 @@ begin
   while (First + Result < Str.Len) and (Str[First + Result] = '/') do Inc(Result);
 end;
 
+{ where the host with user and port ends; the length of the address if nothing
+  else follows }
 function FindNextAuthorityTerminator(const Spec: TView; Start: SizeInt; ParserMode: TParserMode): SizeInt; overload;
 var I: SizeInt;
 begin
@@ -110,6 +113,7 @@ begin
   end;
 end;
 
+{ the host, and what is behind its last colon }
 procedure ParseServerInfo(const Spec: TView; const ServerInfo: TComponent; out HostName, PortNum: TComponent); overload;
 var Ipv6Terminator, Colon, I: LongInt;
 begin
@@ -123,14 +127,17 @@ begin
   if Spec[ServerInfo.Start] = '[' then Ipv6Terminator := ServerInfo.EndPos else Ipv6Terminator := -1;
   Colon := -1;
   for I := ServerInfo.Start to ServerInfo.EndPos - 1 do
+    { the last of each counts. A colon inside of [ ] is a part of IPv6 }
     if Spec[I] = ']' then Ipv6Terminator := I
     else if Spec[I] = ':' then Colon := I;
+  { http://:80/ has a port but no host }
   if Colon > Ipv6Terminator then
   begin
     HostName := MakeRange(ServerInfo.Start, Colon);
     if HostName.Len = 0 then HostName.Reset;
     PortNum := MakeRange(Colon + 1, ServerInfo.EndPos);
   end
+  { no port: all of it is the host }
   else HostName := ServerInfo;
 end;
 
@@ -143,12 +150,14 @@ begin
   Password.Reset;
   if Auth.Len = 0 then
   begin
+    { git:/// has an empty host, but http:/// has none at all }
     if ParserMode = TParserMode.kSpecialURL then HostName.Reset else HostName := Component(Auth.Start, 0);
     PortNum.Reset;
     Exit;
   end;
   { the last @, as there may be others in the password }
   I := Auth.EndPos - 1;
+  { this stops at the first character, which can be the @ itself }
   while (I > Auth.Start) and (Spec[I] <> '@') do Dec(I);
   if Spec[I] = '@' then
   begin
@@ -165,6 +174,7 @@ begin
   Assert(Path.IsValid);
   QuerySeparator := npos;
   RefSeparator := npos;
+  { a ? behind the # belongs to the ref, and only the first ? begins the query }
   for I := Path.Start to Path.EndPos - 1 do
     if Spec[I] = '#' then
     begin
@@ -172,6 +182,7 @@ begin
       Break;
     end
     else if (Spec[I] = '?') and (QuerySeparator = npos) then QuerySeparator := I;
+  { from the back: the ref ends where the path does, and the query before it }
   if RefSeparator <> npos then
   begin
     QueryEnd := RefSeparator;
@@ -192,6 +203,7 @@ begin
     FileEnd := QueryEnd;
     Query.Reset;
   end;
+  { a path is never empty here: it is there or not }
   if FileEnd <> Path.Start then FilePath := MakeRange(Path.Start, FileEnd) else FilePath.Reset;
 end;
 
@@ -200,6 +212,7 @@ var First, I: SizeInt;
 begin
   Scheme.Reset;
   First := 0;
+  { blanks in front do not belong to the scheme }
   while (First < Url.Len) and ShouldTrimFromUrl(Url.Data[First]) do Inc(First);
   for I := First to Url.Len - 1 do
     if Url.Data[I] = ':' then
@@ -213,6 +226,8 @@ end;
 procedure ParseAfterSpecialScheme(const Spec: TView; AfterScheme: SizeInt; var Parsed: TParsed);
 var AfterSlashes, EndAuth: SizeInt;
 begin
+  { any number of slashes will do, even none: browsers have always taken
+    http:host }
   AfterSlashes := AfterScheme + CountConsecutiveSlashesOrBackslashes(Spec, AfterScheme);
   EndAuth := FindNextAuthorityTerminator(Spec, AfterSlashes, TParserMode.kSpecialURL);
   ParseAuthority(Spec, MakeRange(AfterSlashes, EndAuth), TParserMode.kSpecialURL,
@@ -225,8 +240,10 @@ var First, EndPos: SizeInt; Trimmed: TView;
 begin
   Result.Clear;
   TrimUrl(Url, First, EndPos);
+  { cut at the end only, so that all places stay right for Url }
   Trimmed := Url.Substr(0, EndPos);
   if ExtractScheme(Trimmed, Result.Scheme) then ParseAfterSpecialScheme(Trimmed, Result.Scheme.EndPos + 1, Result)
+  { without a scheme the host comes at once }
   else ParseAfterSpecialScheme(Trimmed, First, Result);
 end;
 
@@ -234,7 +251,10 @@ procedure ParseAfterNonSpecialScheme(const Spec: TView; AfterScheme: SizeInt; va
 var Slashes, EndAuth: SizeInt;
 begin
   Slashes := CountConsecutiveSlashes(Spec, AfterScheme);
+  { no slash behind the colon, as in foo:bar: the rest is not a path of parts }
   Parsed.HasOpaquePath := Slashes = 0;
+  { only the first two slashes belong to the scheme. A third one begins the
+    path }
   if Slashes >= 2 then
   begin
     EndAuth := FindNextAuthorityTerminator(Spec, AfterScheme + 2, TParserMode.kNonSpecialURL);
@@ -243,6 +263,7 @@ begin
     ParsePathInternal(Spec, MakeRange(EndAuth, Spec.Len), Parsed.Path, Parsed.Query, Parsed.Ref);
     Exit;
   end;
+  { a path is all there is, with one slash or none }
   Parsed.Username.Reset;
   Parsed.Password.Reset;
   Parsed.Host.Reset;
@@ -270,6 +291,8 @@ var
   First, EndPos, InnerStart: SizeInt; InnerScheme: TComponent; InnerUrl: TView; Inner: TParsed;
   InnerPathEnd, NewInnerPathLength: LongInt;
 
+  { Inner was found in a text that begins at InnerStart: put it where it is in
+    the whole one }
   procedure Move_(var C: TComponent);
   begin
     Inc(C.Start, InnerStart);
@@ -278,19 +301,23 @@ var
 begin
   Result.Clear;
   TrimUrl(Url, First, EndPos);
+  { there is nothing but blanks }
   if First = EndPos then Exit;
   { the scheme of the whole }
   if not ExtractScheme(Url.Substr(First, EndPos - First), Result.Scheme) then Exit;
   Result.Scheme.OffsetBy(First);
+  { there is nothing behind the first colon }
   if Result.Scheme.EndPos = EndPos - 1 then Exit;
   InnerStart := Result.Scheme.EndPos + 1;
   { and that of the one inside }
   InnerUrl := Url.Substr(InnerStart, EndPos - InnerStart);
   if not ExtractScheme(InnerUrl, InnerScheme) then Exit;
   InnerScheme.OffsetBy(InnerStart);
+  { nor behind the second }
   if InnerScheme.EndPos = EndPos - 1 then Exit;
   if CompareSchemeComponent(Url, InnerScheme, kFileScheme) then Inner := ParseFileUrl(InnerUrl)
   else if CompareSchemeComponent(Url, InnerScheme, kFileSystemScheme) then Exit       { not another one }
+  { any other that has a host }
   else if IsStandard(InnerScheme.AsViewOn(Url)) then Inner := ParseStandardUrl(InnerUrl)
   else Exit;
   Move_(Inner.Scheme);
@@ -313,6 +340,7 @@ begin
   InnerPathEnd := Inner.Path.Start + 1;
   while (InnerPathEnd < EndPos) and not IsSlashOrBackslash(Url[InnerPathEnd]) do Inc(InnerPathEnd);
   Result.Path.Start := InnerPathEnd;
+  { the slash in front belongs to it as well }
   NewInnerPathLength := InnerPathEnd - Inner.Path.Start;
   Result.Path.Len := Inner.Path.Len - NewInnerPathLength;
   Inner.Path.Len := NewInnerPathLength;
@@ -325,12 +353,15 @@ begin
   Result.Clear;
   TrimUrl(Url, First, EndPos, TrimPathEnd);
   if First = EndPos then Exit;
+  { the text given begins at First, so what is found is moved by that }
   if ExtractScheme(Url.Substr(First, EndPos - First), Result.Scheme) then
   begin
     Result.Scheme.OffsetBy(First);
     PathBegin := Result.Scheme.EndPos + 1;
   end
+  { no scheme: everything is the path }
   else PathBegin := First;
+  { a scheme and nothing else has no path }
   if PathBegin = EndPos then Exit;
   ParsePathInternal(Url, MakeRange(PathBegin, EndPos), Result.Path, Result.Query, Result.Ref);
 end;
@@ -347,6 +378,7 @@ begin
     PathBegin := Result.Scheme.EndPos + 1;
   end
   else PathBegin := First;
+  { no ref: a # is an ordinary character here }
   PathEnd := EndPos;
   for I := PathBegin to PathEnd - 1 do
     if Url[I] = '?' then
@@ -365,6 +397,7 @@ begin
   { zeros in front do not count }
   I := Port.Start;
   while (I < Port.EndPos) and (Url[I] = '0') do Inc(I);
+  { five digits are enough for 65535, and so Result cannot overflow }
   if Port.EndPos - I > 5 then Exit(PORT_INVALID);
   Result := 0;
   while I < Port.EndPos do
@@ -380,15 +413,19 @@ procedure ExtractFileName(const Url: TView; const Path: TComponent; out FileName
 var FileEnd, I: LongInt;
 begin
   FileName.Reset;
+  { no path, no name: FileName is not there }
   if Path.IsEmpty then Exit;
   FileEnd := Path.EndPos;
+  { from the back, for the last slash }
   for I := Path.EndPos - 1 downto Path.Start do
+    { the first semicolon behind that slash, as we come from the end }
     if Url[I] = ';' then FileEnd := I
     else if IsSlashOrBackslash(Url[I]) then
     begin
       FileName := MakeRange(I + 1, FileEnd);
       Exit;
     end;
+  { no slash at all: all of it is the name }
   FileName := MakeRange(Path.Start, FileEnd);
 end;
 
@@ -397,16 +434,19 @@ var Cur, EndPos: LongInt;
 begin
   Key.Reset;
   Value.Reset;
+  { the end, or nothing was there at all }
   if not Query.IsNonempty then Exit(False);
   Cur := Query.Start;
   EndPos := Query.EndPos;
   Key.Start := Cur;
   while (Cur < EndPos) and (Url[Cur] <> '&') and (Url[Cur] <> '=') do Inc(Cur);
   Key.Len := Cur - Key.Start;
+  { over the =; without one the value is empty }
   if (Cur < EndPos) and (Url[Cur] = '=') then Inc(Cur);
   Value.Start := Cur;
   while (Cur < EndPos) and (Url[Cur] <> '&') do Inc(Cur);
   Value.Len := Cur - Value.Start;
+  { over the &, to where the next one begins }
   if (Cur < EndPos) and (Url[Cur] = '&') then Inc(Cur);
   Query := MakeRange(Cur, EndPos);
   Result := True;
@@ -421,7 +461,9 @@ function DoesContainWindowsDriveSpecUntil(const Spec: TView; Start, MaxOffset: S
 var I: SizeInt;
 begin
   CHECK(Start <= MaxOffset);
+  { there must be room for the letter and the separator }
   if (Spec.Len < 2) or (Start > Spec.Len - 2) then Exit(npos);
+  { no need to look where only one character is left }
   if MaxOffset > Spec.Len - 2 then MaxOffset := Spec.Len - 2;
   for I := Start to MaxOffset do
     if IsAsciiAlpha(Spec[I]) and IsWindowsDriveSeparator(Spec[I + 1]) then Exit(I);
@@ -430,6 +472,7 @@ end;
 
 function DoesBeginWindowsDriveSpec(const Spec: TView; Start: SizeInt): Boolean;
 begin
+  { it is only looked for at one place }
   Result := DoesContainWindowsDriveSpecUntil(Spec, Start, Start) = Start;
 end;
 
@@ -447,6 +490,7 @@ procedure ParseUnc(const Url: TView; AfterSlashes: SizeInt; var Parsed: TParsed)
 var NextSlash: SizeInt;
 begin
   NextSlash := AfterSlashes;
+  { the host goes up to the next slash }
   while (NextSlash < Url.Len) and not IsSlashOrBackslash(Url[NextSlash]) do Inc(NextSlash);
   if AfterSlashes < NextSlash then Parsed.Host := MakeRange(AfterSlashes, NextSlash) else Parsed.Host.Reset;
   if NextSlash < Url.Len then
@@ -468,6 +512,7 @@ begin
   else if DoesBeginUncPath(Url, First, False) then AfterScheme := First
   else
   {$endif}
+  { a slash in front means that there is no scheme: /etc/passwd }
   if (Slashes = 0) and ExtractScheme(Url.Substr(First), Result.Scheme) then
   begin
     Inc(Result.Scheme.Start, First);
@@ -478,12 +523,15 @@ begin
     Result.Scheme.Reset;
     AfterScheme := First;
   end;
+  { file: and nothing else }
   if AfterScheme = Url.Len then Exit;
+  { how many slashes there are says what comes next }
   Slashes := CountConsecutiveSlashesOrBackslashes(Url, AfterScheme);
   AfterSlashes := AfterScheme + Slashes;
   {$ifdef WINDOWS}
   if not DoesBeginWindowsDriveSpec(Url, AfterSlashes) and (Slashes <> 3) then
   {$else}
+  { file://host/path; with any other number there is no host }
   if Slashes = 2 then
   {$endif}
   begin

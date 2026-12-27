@@ -15,6 +15,7 @@ uses
 type
   TAstFunctionLiteralIdReindexer = class(TAstTraversalVisitor)
   private
+    { by how much all numbers change }
     FDelta: LongInt;
   protected
     procedure VisitChildren(Node: TAstNode); override;
@@ -35,11 +36,13 @@ var
   Literal: TClassLiteral;
   I: LongInt;
 begin
+  { all but a class is as in any other walk }
   if Node.NodeType <> TNodeType.kClassLiteral then
   begin
     inherited VisitChildren(Node);
     if Node.NodeType = TNodeType.kFunctionLiteral then
       TFunctionLiteral(Node).FunctionLiteralId := TFunctionLiteral(Node).FunctionLiteralId + FDelta
+    { an eval has a number in the same row }
     else if (Node.NodeType = TNodeType.kCall) and TCall(Node).IsPossiblyEval then
       TCall(Node).EvalScopeInfoIndex := TCall(Node).EvalScopeInfoIndex + FDelta;
     Exit;
@@ -48,6 +51,7 @@ begin
   Literal := TClassLiteral(Node);
   Visit(Literal.Extends);
   Visit(Literal.ConstructorFunction);
+  { methods come from the lists below, fields from these two functions }
   Visit(Literal.StaticInitializer);
   Visit(Literal.InstanceMembersInitializerFunction);
   for I := 0 to Literal.PrivateMembers.Count - 1 do

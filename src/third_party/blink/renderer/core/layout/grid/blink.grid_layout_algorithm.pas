@@ -27,6 +27,7 @@ type
 
   TGridLayoutAlgorithm = class(TLayoutAlgorithm)
   private type
+    { what is to be done with a subgrid: the algorithm for it, its part of the tree, and itself as an item }
     TSubgridProc = procedure(Algorithm: TGridLayoutAlgorithm; const Subtree: TGridSizingSubtree;
       const Subgrid: TSubgriddedItem) is nested;
   private
@@ -35,20 +36,27 @@ type
     { with contain: size }
     FContainIntrinsicBlockSize: TOptionalUnit;
 
+    { once the height is known all three are the same }
     procedure SetAvailableBlockSize(const BlockSize: TLayoutUnit);
+    { the height with contain: size, or with nothing in the grid }
     function ComputeIntrinsicBlockSizeIgnoringChildren: TLayoutUnit;
+    { how often repeat(auto-fill) is repeated }
     function ComputeAutomaticRepetitions(const SubgridSpan: TGridSpan; Direction: TGridTrackDirection): LongInt;
     { nil for a grid that is no subgrid }
     function BuildGridLineResolver(const SubgridArea: TGridArea; Parent: TGridLineResolver): TGridLineResolver;
 
+    { divides the tracks into ranges by the items, without sizes }
     procedure BuildSizingCollection(LineResolver: TGridLineResolver; Items: TGridItems; Data: TGridLayoutData;
       Direction: TGridTrackDirection);
+    { gives the tracks their first sizes, or takes those of the parent }
     procedure InitializeTrackCollection(const Subgrid: TSubgriddedItem; Data: TGridLayoutData;
       Direction: TGridTrackDirection);
     function CreateSubgridTrackCollection(const Subgrid: TSubgriddedItem; Direction: TGridTrackDirection):
       TGridTrackCollection;
+    { the baselines of the parent as they are seen from the subgrid }
     function CreateSubgridBaselines(const Subgrid: TSubgriddedItem; Direction: TGridTrackDirection;
       ParentBaselines: TGridTrackBaselines): TGridTrackBaselines;
+    { adds this grid to the tree, and all that are in it }
     procedure BuildSizingSubtree(LineResolver: TGridLineResolver; Tree: TGridSizingTree; const Subgrid: TSubgriddedItem;
       MustPlaceAgain, IgnoreChildren: Boolean; out OofChildren: TArray<TLayoutBox>);
     function BuildSizingTree(IgnoreChildren: Boolean; out OofChildren: TArray<TLayoutBox>): TGridSizingTree;
@@ -56,9 +64,11 @@ type
     procedure ForEachSubgrid(const Subtree: TGridSizingSubtree; Proc: TSubgridProc;
       MayComputeMinMaxSizes: Boolean = True);
 
+    { begins with the sizes that do not depend on any item }
     procedure InitializeTrackSizes(const Subtree: TGridSizingSubtree; const Subgrid: TSubgriddedItem;
       Directions: TGridTrackDirections);
     procedure InitializeTree(Tree: TGridSizingTree; Directions: TGridTrackDirections);
+    { one direction of one grid }
     procedure ComputeUsedTrackSizes(const Subtree: TGridSizingSubtree; Direction: TGridTrackDirection;
       Constraint: TSizingConstraint);
     { NeedsAdditionalPass: nil if nobody asks }
@@ -66,6 +76,7 @@ type
       Direction: TGridTrackDirection; Constraint: TSizingConstraint; NeedsAdditionalPass: PBoolean);
     procedure CompleteTree(Tree: TGridSizingTree; Direction: TGridTrackDirection; Constraint: TSizingConstraint;
       NeedsAdditionalPass: PBoolean = nil);
+    { lays out the items to find where their baselines are }
     procedure ComputeGridItemBaselines(LayoutTree: TGridLayoutTree; const Subtree: TGridSizingSubtree;
       Direction: TGridTrackDirection; IsTrackSizing: Boolean);
     { with both directions once all sizes are known }
@@ -74,20 +85,25 @@ type
     { how much an item asks for, with its margins }
     function ContributionSizeForGridItem(const Subtree: TGridSizingSubtree; Kind: TGridItemContributionType;
       Direction: TGridTrackDirection; Item: TGridItem): TLayoutUnit;
+    { min-content or max-content of a subgrid }
     function ComputeSubgridIntrinsicSize(const Subtree: TGridSizingSubtree; Direction: TGridTrackDirection;
       Constraint: TSizingConstraint): TLayoutUnit;
 
+    { FixedSize: what the item must have, or kIndefiniteSize }
     function CreateSpace(Item: TGridItem; const AreaSize, FixedSize: TLogicalSize; LayoutSubtree: TGridLayoutSubtree):
       TConstraintSpace;
+    { when the tracks are known }
     function CreateSpaceForLayout(const Item: TSubgriddedItem; LayoutSubtree: TGridLayoutSubtree;
       out Area: TLogicalRect): TConstraintSpace;
     { FixedInlineSize: along its own lines, or kIndefiniteSize }
     function CreateSpaceForMeasure(const Item: TSubgriddedItem; Direction: TGridTrackDirection;
       const FixedInlineSize: TLayoutUnit): TConstraintSpace;
 
+    { finds the items and all tracks of this grid }
     function ComputeGridGeometry(out Items: TGridItems; out IntrinsicBlockSize: TLayoutUnit;
       out OofChildren: TArray<TLayoutBox>): TGridLayoutSubtree;
     procedure PlaceItems(Items: TGridItems; LayoutSubtree: TGridLayoutSubtree);
+    { those with position: absolute, whose place may be an area too }
     procedure PlaceOutOfFlowItems(Data: TGridLayoutData; const BlockSize: TLayoutUnit;
       const OofChildren: TArray<TLayoutBox>);
   public
@@ -114,12 +130,15 @@ const
 function SubgriddedAreaInParent(const Subgrid: TSubgriddedItem): TGridArea;
 begin
   Result := TGridArea.Create(TGridSpan.Indefinite, TGridSpan.Indefinite);
+  { the grid at the top is no subgrid }
   if not Subgrid.IsSubgrid then
     Exit;
+  { only where the lines come from the parent }
   if Subgrid.Item.Axis[Dir.kForColumns].HasSubgriddedAxis then
     Result.Columns := Subgrid.Item.Position.Columns;
   if Subgrid.Item.Axis[Dir.kForRows].HasSubgriddedAxis then
     Result.Rows := Subgrid.Item.Position.Rows;
+  { rows of the parent are columns of the subgrid }
   if not Subgrid.Item.IsParallelWithRootGrid then
     Result.Transpose;
 end;
@@ -133,6 +152,7 @@ var
   Algorithm: TGridLayoutAlgorithm;
   Sizes: TMinMaxSizes;
 begin
+  { kept as long as the tracks from the parent are the same }
   Cache := GridCacheOf(Box);
   if not Cache.HasSubgridSizes then
   begin
@@ -153,6 +173,7 @@ begin
   Cache := GridCacheOf(Box);
   if not Cache.HasSubgridSizes then
   begin
+    { the same for the height, where both are one number }
     Algorithm := TGridLayoutAlgorithm.Create(Box, Space, CalculateInitialFragmentGeometry(Space, Box, True));
     Cache.SetSubgridSizes(TMinMaxSizes.Create(Algorithm.ComputeSubgridIntrinsicSize(Subtree, Dir.kForRows,
       TSizingConstraint.kMaxContent)), Subtree.LayoutData);
@@ -171,6 +192,7 @@ var
     Result := SubgridMinMaxSizes(Subgrid.Box, Subtree, Space);
   end;
 
+  { somebody asked for the size of the content, which is not known here }
   function NoteThatSizesAreNeeded(SizeType: TSizeType): TMinMaxSizesResult;
   begin
     NeedsSizes := True;
@@ -178,9 +200,11 @@ var
   end;
 
 begin
+  { it has columns of its own, so its width may go by them }
   if not Subgrid.Axis[Subgrid.RelativeDirectionInSubgrid(Dir.kForColumns)].HasSubgriddedAxis and
     not Subtree.IsNull then
     Exit(CalculateInitialFragmentGeometry(Space, Subgrid.Box, SizesOfTracks));
+  { tries without, and only if the width depends on the content it is left open }
   NeedsSizes := False;
   Result := CalculateInitialFragmentGeometry(Space, Subgrid.Box, NoteThatSizesAreNeeded);
   if NeedsSizes then
@@ -198,6 +222,7 @@ var
   I: LongInt;
 begin
   Result := False;
+  { first those that are in it }
   Next := Subtree.FirstChild;
   if not Next.IsNull then
   begin
@@ -210,6 +235,7 @@ begin
         Next := Next.NextSibling;
       end;
   end;
+  { only one with tracks in one direction and none in the other remembers sizes }
   if not Subtree.LayoutData.IsSubgridWithStandaloneAxis(Direction) then
     Exit;
   Cache := GridCacheOf(Box);
@@ -222,6 +248,7 @@ end;
 { tracks of the grid must have room for what a subgrid adds at its edges, even if it has no items there }
 procedure AccommodateSubgridExtraMargins(const Subtree: TGridSizingSubtree; Tracks: TGridSizingTrackCollection);
 
+  { a track with a fixed size does not grow for it }
   procedure Accommodate(const ExtraMargin: TLayoutUnit; SetIndex: LongInt);
   var
     Current: PGridSet;
@@ -243,12 +270,14 @@ begin
   for I := 0 to Items.Count - 1 do
   begin
     Item := Items[I];
+    { only subgrids over tracks that go by their content }
     if not Item.Axis[Tracks.Direction].MustConsiderGridItemsForSizing or
       not (TTrackSpanProperty.kHasIntrinsicTrack in Item.Axis[Tracks.Direction].SpanProperties) then
       Continue;
     SubgridTracks := Subtree.SubtreeOf(Item).LayoutData.Tracks[Item.RelativeDirectionInSubgrid(Tracks.Direction)];
     StartMargin := SubgridTracks.StartExtraMargin;
     EndMargin := SubgridTracks.EndExtraMargin;
+    { seen from the parent the two ends are the other way round }
     if Item.Axis[Tracks.Direction].IsOppositeDirectionInRootGrid then
     begin
       Swap := StartMargin;
@@ -256,6 +285,7 @@ begin
       EndMargin := Swap;
     end;
     Sets := Item.Axis[Tracks.Direction].SetIndices;
+    { one set has to hold both, two have one each }
     if Sets.First < Sets.Last - 1 then
     begin
       Accommodate(StartMargin, Sets.First);
@@ -266,6 +296,7 @@ begin
   end;
 end;
 
+{ how far the subgrid's edge and gaps move the baseline of an item }
 function GetExtraMarginForBaseline(const Margins: TBoxStrut; const Item: TSubgriddedItem;
   Direction: TGridTrackDirection; Mode: TWritingMode): TLayoutUnit;
 var
@@ -278,6 +309,7 @@ begin
     Result := Tracks.StartExtraMargin(Sets.First)
   else
     Result := Tracks.EndExtraMargin(Sets.Last);
+  { the margin on the side that the baseline is measured from }
   if Item.Item.Axis[Direction].IsLastBaselineSpecified then
     Result := Result + Margins.BlockEnd
   else
@@ -293,6 +325,7 @@ begin
   FAvailableSize := ChildAvailableSize;
   FMinAvailableSize := FAvailableSize;
   FMaxAvailableSize := FAvailableSize;
+  { a height that is not known may still have limits }
   ComputeAvailableSizes(Box, Space, BorderPadding, FAvailableSize, FMinAvailableSize, FMaxAvailableSize);
   { with contain: size the height is known before }
   if (FAvailableSize.BlockSize = kIndefiniteSize) and Box.ShouldApplyBlockSizeContainment then
@@ -315,6 +348,7 @@ var
   Tree: TGridSizingTree;
   Unused: TArray<TLayoutBox>;
 begin
+  { contain-intrinsic-size says it }
   Result := IntrinsicContentSizeByContainment(Box, False);
   if Result = kIndefiniteSize then
   begin
@@ -335,15 +369,18 @@ var
   Tracks: TGridTrackList;
   Gutter: TLayoutUnit;
 begin
+  { only templates with auto-fill or auto-fit need it }
   Tracks := GridCacheOf(Box).Template.TemplateTracks[Direction].Tracks;
   if not Tracks.HasAutoRepeater then
     Exit(0);
+  { in a subgrid the names of lines are repeated, as often as it has room for them }
   if Tracks.IsSubgridded then
   begin
     if SubgridSpan.IsIndefinite then
       Exit(0);
     Exit(CalculateAutomaticRepetitionsForSubgrid(Tracks, SubgridSpan.SpanSize));
   end;
+  { gaps count as well }
   Gutter := CalculateGutterSize(Style, FAvailableSize, Direction, LayoutUnit(0));
   if Direction = Dir.kForColumns then
     Result := CalculateAutomaticRepetitions(Tracks, Gutter, FAvailableSize.InlineSize, FMinAvailableSize.InlineSize,
@@ -375,6 +412,7 @@ var
   Axis: PGridItemAxis;
   MustCreateBaselines: Boolean;
 begin
+  { lines before the first one move all others }
   Cache := GridCacheOf(Box);
   StartOffset := 0;
   if Cache.Placement <> nil then
@@ -382,15 +420,18 @@ begin
   MustCreateBaselines := False;
   Ranges := TGridRangeBuilder.Create(Cache.Template, Direction, LineResolver.AutoRepetitions(Direction), StartOffset);
   try
+    { each item begins and ends a range }
     for I := 0 to Items.Count - 1 do
     begin
       Axis := @Items[I].Axis[Direction];
+      { baselines are only kept if an item asks for them }
       if Axis^.IsConsideredForSizing and Axis^.IsBaselineSpecified then
         MustCreateBaselines := True;
       if Items[I].MustCachePlacementIndices(Direction) then
         Ranges.EnsureTrackCoverage(Items[I].StartLine(Direction), Items[I].SpanSize(Direction),
           @Axis^.RangeIndices.First, @Axis^.RangeIndices.Last);
     end;
+    { the numbers of the ranges go into the items }
     Data.SetTrackCollection(TGridSizingTrackCollection.Create(Ranges.FinalizeRanges, Direction));
   finally
     Ranges.Free;
@@ -406,6 +447,7 @@ var
   Tracks: TGridTrackCollection;
   Ranges: TGridItemIndices;
 begin
+  { the direction in the parent, and there the ranges that the subgrid is in }
   InParent := Subgrid.Item.RelativeDirectionInSubgrid(Direction);
   Tracks := Subgrid.ParentData.Tracks[InParent];
   Ranges := Subgrid.Item.Axis[InParent].RangeIndices;
@@ -440,6 +482,7 @@ begin
     Data.SetTrackCollection(CreateSubgridTrackCollection(Subgrid, Direction));
     Exit;
   end;
+  { its own tracks: from the template, and for those outside it from grid-auto-rows and the like }
   Template := GridCacheOf(Box).Template;
   if Direction = Dir.kForColumns then
     Available := FAvailableSize.InlineSize
@@ -469,17 +512,20 @@ begin
   Data := TGridLayoutData.Create;
   HasNestedSubgrid := False;
   OofChildren := nil;
+  { the tracks still count }
   if IgnoreChildren then
     Items := TGridItems.Create
   else
     Items := ConstructGridItems(Box, LineResolver, MustPlaceAgain, OofChildren, HasNestedSubgrid);
 
+  { in which directions does it have its own tracks? }
   Area := SubgriddedAreaInParent(Subgrid);
   IsStandalone[Dir.kForColumns] := Area.Columns.IsIndefinite;
   IsStandalone[Dir.kForRows] := Area.Rows.IsIndefinite;
   for Direction := Dir.kForColumns to Dir.kForRows do
     if IsStandalone[Direction] then
       BuildSizingCollection(LineResolver, Items, Data, Direction);
+  { the usual case ends here }
   if not HasNestedSubgrid then
   begin
     Tree.SetGridData(Box, Items, Data);
@@ -494,19 +540,23 @@ begin
       Data.SizingCollection(Direction).CacheDefiniteSetsGeometry;
   for I := 0 to Items.OwnCount - 1 do
   begin
+    { only subgrids go into the tree }
     if not Items[I].IsSubgrid then
       Continue;
     Items[I].ComputeSetIndices(Data.Tracks[Dir.kForColumns]);
     Items[I].ComputeSetIndices(Data.Tracks[Dir.kForRows]);
+    { the area that the subgrid gets, as far as it is known }
     Nested := TSubgriddedItem.Create(Items[I], Data, Space.Mode.WritingMode);
     NestedSpace := CreateSpaceForLayout(Nested, nil, UnusedArea);
     Algorithm := TGridLayoutAlgorithm.Create(Items[I].Box, NestedSpace, InitialGeometryForSubgrid(Items[I], NestedSpace,
       TGridSizingSubtree.None));
+    { the same for the subgrid, which adds all that are in it }
     Algorithm.BuildSizingSubtree(Algorithm.BuildGridLineResolver(SubgriddedAreaInParent(Nested), LineResolver), Tree,
       Nested, MustPlaceAgain, False, Unused);
     { there will be other ranges, as the items of the subgrid are added }
     Items[I].ResetPlacementIndices;
   end;
+  { now with the items of all subgrids }
   AppendSubgriddedItems(Box, Items);
   for Direction := Dir.kForColumns to Dir.kForRows do
     if IsStandalone[Direction] then
@@ -532,6 +582,7 @@ var
   UnusedArea: TLogicalRect;
   I: LongInt;
 begin
+  { nodes and items are gone through together }
   Next := Subtree.FirstChild;
   if Next.IsNull then
     Exit;
@@ -540,6 +591,7 @@ begin
   begin
     if not Items[I].IsSubgrid then
       Continue;
+    { the space may have changed since the last time, so it is made again }
     Nested := TSubgriddedItem.Create(Items[I], Subtree.LayoutData, Space.Mode.WritingMode);
     NestedSpace := CreateSpaceForLayout(Nested, nil, UnusedArea);
     if MayComputeMinMaxSizes then
@@ -585,9 +637,11 @@ begin
   Data := Subtree.LayoutData;
   for Direction in Directions do
   begin
+    { begins again from the definitions }
     InitializeTrackCollection(Subgrid, Data, Direction);
     if Data.HasSubgriddedAxis(Direction) then
     begin
+      { its tracks are those of the parent }
       for I := 0 to Items.OwnCount - 1 do
         Items[I].ComputeSetIndices(Data.Tracks[Direction]);
       Continue;
@@ -600,10 +654,12 @@ begin
       Geometry := ComputeFirstSetGeometry(Tracks, Style, FAvailableSize, BorderPadding);
       Tracks.FinalizeSetsGeometry(Geometry.StartOffset, Geometry.GutterSize);
     end
+    { places for the first pass, from growth limits }
     else if Direction = Dir.kForColumns then
       Tracks.CacheInitializedSetsGeometry(BorderPadding.InlineStart)
     else
       Tracks.CacheInitializedSetsGeometry(BorderPadding.BlockStart);
+    { how many sets there are is known now }
     if Data.HasBaselines(Direction) then
       Data.ResetBaselines(Direction, Tracks.SetCount);
   end;
@@ -627,7 +683,9 @@ var
   Tracks: TGridSizingTrackCollection;
 begin
   Tracks := Subtree.LayoutData.SizingCollection(Direction);
+  { what an earlier pass found is thrown away }
   InitializeTrackCollection(TSubgriddedItem.None, Subtree.LayoutData, Direction);
+  { before the items, as they are to find that room already }
   AccommodateSubgridExtraMargins(Subtree, Tracks);
   TGridTrackSizingAlgorithm.Create(Style, FAvailableSize, FMinAvailableSize, Constraint).ComputeUsedTrackSizes(
     ContributionSize, Tracks, Subtree.Items);
@@ -655,6 +713,7 @@ var
   I: LongInt;
 begin
   Data := Subtree.LayoutData;
+  { where all tracks have fixed sizes nothing is left to do }
   if Data.Tracks[Direction].HasNonDefiniteTrack then
     if Data.HasSubgriddedAxis(Direction) then
       { those of the parent are known now }
@@ -663,11 +722,13 @@ begin
     begin
       ComputeUsedTrackSizes(Subtree, Direction, Constraint);
       Tracks := Data.SizingCollection(Direction);
+      { one more pass is asked for only once }
       MustCheckItems := (Direction = Dir.kForRows) and (NeedsAdditionalPass <> nil) and not NeedsAdditionalPass^;
       Sets := nil;
       Heights := nil;
       if MustCheckItems then
       begin
+        { remembers the heights that items were measured with }
         Items := Subtree.Items;
         for I := 0 to Items.OwnCount - 1 do
           if Items[I].IsSizingDependentOnBlockSize then
@@ -679,6 +740,7 @@ begin
       end;
       Geometry := ComputeFirstSetGeometry(Tracks, Style, FAvailableSize, BorderPadding);
       Tracks.FinalizeSetsGeometry(Geometry.StartOffset, Geometry.GutterSize);
+      { was any of them wrong? }
       for I := 0 to High(Sets) do
         if Tracks.CalculateSetSpanSize(Sets[I].First, Sets[I].Last) <> Heights[I] then
         begin
@@ -696,6 +758,7 @@ var
 begin
   Subtree := TGridSizingSubtree.Create(Tree);
   ForgetInvalidSubgridSizes(Box, Subtree, Direction);
+  { baselines first, as they make items need more room }
   ComputeBaselineAlignment(Tree.FinalizeTree, Subtree, TSubgriddedItem.None, [Direction]);
   CompleteTrackSizing(Subtree, TSubgriddedItem.None, Direction, Constraint, NeedsAdditionalPass);
 end;
@@ -703,6 +766,7 @@ end;
 function TGridLayoutAlgorithm.ComputeSubgridIntrinsicSize(const Subtree: TGridSizingSubtree;
   Direction: TGridTrackDirection; Constraint: TSizingConstraint): TLayoutUnit;
 begin
+  { what its own tracks add up to }
   ComputeUsedTrackSizes(Subtree, Direction, Constraint);
   Result := Subtree.LayoutData.SizingCollection(Direction).TotalTrackSize;
   if Direction = Dir.kForColumns then
@@ -731,12 +795,15 @@ begin
   Data := Subtree.LayoutData;
   if not Data.HasBaselines(Direction) then
     Exit;
+  { begins again without any }
   Data.ResetBaselines(Direction, Data.SizingCollection(Direction).SetCount);
   Items := Subtree.Items;
+  { also items of subgrids }
   for I := 0 to Items.Count - 1 do
   begin
     Item := Items[I];
     Axis := @Item.Axis[Direction];
+    { only items that ask for a baseline }
     if not Axis^.IsBaselineSpecified or not Axis^.IsConsideredForSizing then
       Continue;
     LayoutSubtree := nil;
@@ -747,10 +814,12 @@ begin
       if LayoutSubtree.HasUnresolvedGeometry then
         Continue;
     end;
+    { its area is in the tracks of the subgrid }
     if Item.IsSubgriddedToParentGrid then
       Subgridded := Subtree.LookupSubgriddedItem(Item)
     else
       Subgridded := TSubgriddedItem.Create(Item, Data, Space.Mode.WritingMode);
+    { while sizes are looked for, the size in this direction is open }
     if IsTrackSizing then
       ItemSpace := CreateSpaceForMeasure(Subgridded, Direction, kIndefiniteSize)
     else
@@ -760,6 +829,7 @@ begin
       Continue;
     Fragment := LayoutBlockNode(Item.Box, ItemSpace).Box;
     Mode := Axis^.BaselineWritingDirection;
+    { a baseline that is made up may not work with this item }
     Item.SetAlignmentFallback(Direction, not Fragment.FirstBaselineFor(Mode).HasValue);
     if Axis^.IsBaselineAligned then
       StoreItemBaseline(Item, Fragment, GetExtraMarginForBaseline(ComputeMarginsFor(ItemSpace, Item.Box.Style, Mode),
@@ -782,6 +852,7 @@ var
   ParentBaselines: TGridTrackBaselines;
 begin
   Data := Subtree.LayoutData;
+  { a subgrid gets them from its parent, others from their items }
   for Direction in Directions do
     if Data.HasSubgriddedAxis(Direction) then
     begin
@@ -814,6 +885,7 @@ var
   var
     TrackBaseline: TLayoutUnit;
   begin
+    { none of the others has one }
     TrackBaseline := GetTrackBaseline(Item, Subtree.LayoutData, Direction);
     if TrackBaseline <> TLayoutUnit.Min then
       BaselineShim := TrackBaseline - Baseline - GetExtraMarginForBaseline(ComputeMarginsFor(ItemSpace, ItemStyle,
@@ -822,6 +894,7 @@ var
 
   function ItemSizes(SizeType: TSizeType): TMinMaxSizesResult;
   begin
+    { a subgrid is as wide as its tracks }
     if Item.IsSubgrid then
       Result := SubgridMinMaxSizes(Item.Box, Subtree.SubtreeOf(Item), ItemSpace)
     else
@@ -832,13 +905,16 @@ var
   var
     Sizes: TMinMaxSizesResult;
   begin
+    { with width, min-width and max-width of the item }
     Sizes := ComputeMinAndMaxContentContributionForSelf(Item.Box, ItemSpace, ItemSizes);
+    { its width comes from a height, by a ratio or by columns of text }
     if Item.IsParallelWithRootGrid and Sizes.DependsOnBlockConstraints then
       Item.IsSizingDependentOnBlockSize := True;
     if IsMin then
       Result := Sizes.Sizes.MinSize
     else
       Result := Sizes.Sizes.MaxSize;
+    { a made up baseline, as there is no box yet }
     if Axis^.IsBaselineAligned then
       CalculateBaselineShim(GetSynthesizedLogicalBaseline(Item, Result, Direction));
     Result := Result + BaselineShim;
@@ -848,10 +924,12 @@ var
   var
     Fragment: TPhysicalBoxFragment;
   begin
+    { a subgrid is as high as its rows }
     if Item.IsSubgrid then
       Exit(ComputeBlockSizeForFragment(ItemSpace, Item.Box, ComputeBorders(ItemSpace, Item.Box) +
         ComputePadding(ItemSpace, ItemStyle), SubgridIntrinsicBlockSize(Item.Box, Subtree.SubtreeOf(Item), ItemSpace),
         ItemSpace.AvailableSize.InlineSize));
+    { it is laid out across the columns, so rows decide how wide they get }
     if Direction = Dir.kForColumns then
       Item.IsSizingDependentOnBlockSize := True;
     { rows as high as its lines are long are not known yet: it gets what it likes }
@@ -860,12 +938,14 @@ var
         MinOrMaxContentSize(False))).Box
     else
       Fragment := LayoutBlockNode(Item.Box, ItemSpace).Box;
+    { the real baseline of the box }
     if Axis^.IsBaselineAligned then
       CalculateBaselineShim(GetLogicalBaseline(Fragment, Axis^.BaselineWritingDirection, Item.ParentGridFontBaseline,
         Axis^.IsLastBaselineSpecified));
     Result := Fragment.LogicalSize(Axis^.BaselineWritingDirection).BlockSize + BaselineShim;
   end;
 
+  { along its lines there is min and max, across them only a height }
   function ContentSize(IsMin: Boolean): TLayoutUnit;
   begin
     if IsParallel then
@@ -878,6 +958,7 @@ var
   begin
     if not Item.IsSubgrid then
       Result := blink.block_node.ComputeMinMaxSizes(Item.Box, ItemStyle.GetWritingMode, SizeType, ItemSpace)
+    { columns that come from the parent need nothing }
     else if Subtree.SubtreeOf(Item).LayoutData.IsSubgridWithStandaloneAxis(Dir.kForColumns) then
       Result := SubgridMinMaxSizes(Item.Box, Subtree.SubtreeOf(Item), ItemSpace)
     else
@@ -901,6 +982,7 @@ var
       MainLength := ItemStyle.LogicalHeight;
       MinLength := ItemStyle.LogicalMinHeight;
     end;
+    { a size that does not depend on the area counts as it is }
     if MainLength.IsMaxContent then
       Exit(ContentSize(False));
     if MainLength.IsMinContent or MainLength.IsFixed then
@@ -947,6 +1029,7 @@ begin
   ItemSpace := CreateSpaceForMeasure(Subgridded, Direction, kIndefiniteSize);
   BaselineShim := LayoutUnit(0);
 
+  { the tracks that it is directly in give the margins of the subgrid }
   Tracks := Subgridded.Tracks(Direction, Mode);
   Sets := Subgridded.Item.Axis[Tracks.Direction].SetIndices;
   Margins := ComputeMarginsFor(ItemSpace, ItemStyle, Space.Mode);
@@ -954,6 +1037,7 @@ begin
     MarginSum := Margins.InlineSum
   else
     MarginSum := Margins.BlockSum;
+  { all that belongs to the item but not to its box }
   MarginSum := MarginSum + Tracks.StartExtraMargin(Sets.First) + Tracks.EndExtraMargin(Sets.Last);
 
   case Kind of
@@ -974,6 +1058,7 @@ function TGridLayoutAlgorithm.CreateSpace(Item: TGridItem; const AreaSize, Fixed
 var
   Available: TLogicalSize;
 begin
+  { each item has its own formatting context, and is painted in one go }
   Result := TConstraintSpace.Create(Space.Mode.WritingMode, Item.Box.Style.GetWritingDirection, True, False);
   Result.IsPaintedAtomically := True;
   Available := AreaSize;
@@ -989,7 +1074,9 @@ begin
   end;
   Result.SetAvailableSize(Available);
   Result.GridSubtree := LayoutSubtree;
+  { percentages are of the whole area, also when the size is fixed }
   Result.SetPercentageSize(AreaSize);
+  { stretch or not, for both directions }
   Result.SetInlineAutoBehavior(Item.Axis[Dir.kForColumns].AutoBehavior);
   Result.SetBlockAutoBehavior(Item.Axis[Dir.kForRows].AutoBehavior);
 end;
@@ -999,6 +1086,7 @@ function TGridLayoutAlgorithm.CreateSpaceForLayout(const Item: TSubgriddedItem; 
 var
   FixedSize, Shrunk: TLogicalSize;
 begin
+  { the area from its first line to its last }
   Area.Size.InlineSize := Item.Item.CalculateAvailableSize(Item.Tracks(Dir.kForColumns, Space.Mode.WritingMode),
     Area.Offset.InlineOffset);
   Area.Size.BlockSize := Item.Item.CalculateAvailableSize(Item.Tracks(Dir.kForRows, Space.Mode.WritingMode),
@@ -1026,14 +1114,17 @@ begin
   { only in the other direction something is known }
   Mode := Space.Mode.WritingMode;
   AreaSize := kIndefiniteLogicalSize;
+  { rows for the width of a column, and columns for the height of a row }
   if Direction = Dir.kForColumns then
     AreaSize.BlockSize := Item.Item.CalculateAvailableSize(Item.Tracks(Dir.kForRows, Mode), UnusedOffset)
   else
     AreaSize.InlineSize := Item.Item.CalculateAvailableSize(Item.Tracks(Dir.kForColumns, Mode), UnusedOffset);
+  { a subgrid fills the area where that is known }
   if Item.IsSubgrid then
     FixedSize := ShrinkLogicalSize(AreaSize, ComputeMarginsFor(Item.Item.Box.Style, AreaSize.InlineSize, Space.Mode))
   else
     FixedSize := kIndefiniteLogicalSize;
+  { the size that was found for it along its own lines }
   if FixedInlineSize <> kIndefiniteSize then
     if IsParallelWritingMode(Item.Item.Box.Style.GetWritingMode, Mode) then
       FixedSize.InlineSize := FixedInlineSize
@@ -1049,8 +1140,10 @@ function TGridLayoutAlgorithm.ComputeGridGeometry(out Items: TGridItems; out Int
 
   function IntrinsicBlockSizeOf(Data: TGridLayoutData): TLayoutUnit;
   begin
+    { with contain: size the content does not matter }
     if FContainIntrinsicBlockSize.HasValue then
       Exit(FContainIntrinsicBlockSize.Value);
+    { rows with gaps, border and padding }
     Result := ClampIntrinsicBlockSize(Space, Box, BorderPadding, Data.Tracks[Dir.kForRows].CalculateSetSpanSize +
       BorderPadding.BlockSum, kIndefiniteSize);
   end;
@@ -1074,6 +1167,7 @@ begin
   begin
     { a subgrid gets all from the grid around it }
     Result := Space.GridSubtree as TGridLayoutSubtree;
+    { the place of each is remembered from the grid around it }
     MustPlaceAgain := False;
     Items := ConstructGridItems(Box, GridCacheOf(Box).Placement.LineResolver, MustPlaceAgain, OofChildren, Unused);
     CacheGridItemsProperties(Result.LayoutData.Tracks[Dir.kForColumns], Items);
@@ -1082,9 +1176,11 @@ begin
     Exit;
   end;
 
+  { all grids in one tree, first without sizes }
   Tree := BuildSizingTree(False, OofChildren);
   InitializeTree(Tree, kBothDirections);
   NeedsAdditionalPass := False;
+  { columns first, since the height of most items depends on their width }
   CompleteTree(Tree, Dir.kForColumns, TSizingConstraint.kLayout, @NeedsAdditionalPass);
   CompleteTree(Tree, Dir.kForRows, TSizingConstraint.kLayout, @NeedsAdditionalPass);
   Data := Tree.LayoutData;
@@ -1093,6 +1189,7 @@ begin
   { with an aspect-ratio and min-height: auto the grid may become higher }
   HasAutoMinSize := (Style.AspectRatioType <> TAspectRatioType.kAuto) and Style.IsOverflowVisibleOrClip and
     Style.LogicalMinHeight.HasAuto;
+  { the height is known only now }
   if (FAvailableSize.BlockSize = kIndefiniteSize) or HasAutoMinSize then
   begin
     SetAvailableBlockSize(ComputeBlockSizeForFragment(Space, Box, BorderPadding, IntrinsicBlockSize,
@@ -1100,12 +1197,14 @@ begin
     Rows := Data.SizingCollection(Dir.kForRows);
     if HeightChangesTracks(Rows) then
       NeedsAdditionalPass := True;
+    { the tracks stay, but align-content may move them }
     if not NeedsAdditionalPass then
     begin
       Geometry := ComputeFirstSetGeometry(Rows, Style, FAvailableSize, BorderPadding);
       Rows.FinalizeSetsGeometry(Geometry.StartOffset, Geometry.GutterSize);
     end;
   end;
+  { a second time with what the first one found. There is no third }
   if NeedsAdditionalPass then
   begin
     InitializeTree(Tree, [Dir.kForColumns]);
@@ -1136,6 +1235,7 @@ var
 begin
   Data := LayoutSubtree.LayoutData;
   Baselines := TGridBaselineAccumulator.Create(Style.GetFontBaseline);
+  { subgrids are in the same order as the items are }
   NextSubgrid := LayoutSubtree.FirstChild;
   for I := 0 to Items.OwnCount - 1 do
   begin
@@ -1146,24 +1246,28 @@ begin
       ItemSubtree := NextSubgrid;
       NextSubgrid := NextSubgrid.NextSibling;
     end;
+    { now with the final size of the area }
     ItemSpace := CreateSpaceForLayout(TSubgriddedItem.Create(Item, Data, Space.Mode.WritingMode), ItemSubtree, Area);
     Margins := ComputeMarginsFor(ItemSpace, Item.Box.Style, Space.Mode);
     ItemResult := LayoutBlockNode(Item.Box, ItemSpace);
     Size := ItemResult.Box.LogicalSize(Space.Mode);
     Columns := @Item.Axis[Dir.kForColumns];
     Rows := @Item.Axis[Dir.kForRows];
+    { where in its area: along the lines, and then down }
     Area.Offset.InlineOffset := Area.Offset.InlineOffset + AlignmentOffset(Area.Size.InlineSize, Size.InlineSize,
       Margins.InlineStart, Margins.InlineEnd, ComputeBaselineOffset(Item, Data, ItemResult.Box, Space.Mode,
       Dir.kForColumns, Area.Size.InlineSize), Columns^.Alignment, Columns^.IsOverflowSafe);
     Area.Offset.BlockOffset := Area.Offset.BlockOffset + AlignmentOffset(Area.Size.BlockSize, Size.BlockSize,
       Margins.BlockStart, Margins.BlockEnd, ComputeBaselineOffset(Item, Data, ItemResult.Box, Space.Mode,
       Dir.kForRows, Area.Size.BlockSize), Rows^.Alignment, Rows^.IsOverflowSafe);
+    { position: relative moves it without changing anything else }
     Relative := Default(TLogicalOffset);
     if Item.Box.Style.Position = TCSSValueID.kRelative then
       Relative := ComputeRelativeOffset(Item.Box.Style, Space.Mode, Area.Size);
     Builder.AddResult(ItemResult, Area.Offset, Margins, Relative, nil);
     Baselines.AddItem(Item, ItemResult.Box, Space.Mode, Area.Offset.BlockOffset);
   end;
+  { the baseline of the grid is that of its first row, if an item asks for one there }
   if Data.HasBaselines(Dir.kForRows) then
     Baselines.AddRows(Data.Tracks[Dir.kForRows], Data.Baselines[Dir.kForRows]);
   Builder.FirstBaseline := Baselines.FirstBaseline;
@@ -1180,12 +1284,14 @@ var
   Position: TLogicalStaticPosition;
   I: SizeInt;
 begin
+  { the whole box, now that it has a height }
   Size := TLogicalSize.Create(Builder.Size.InlineSize, BlockSize);
   Border := Builder.Geometry.Border;
   ContentBox := TLogicalRect.Create(TLogicalOffset.Create(BorderPadding.InlineStart, BorderPadding.BlockStart),
     ShrinkLogicalSize(Size, BorderPadding));
   PaddingBox := TLogicalRect.Create(TLogicalOffset.Create(Border.InlineStart, Border.BlockStart),
     ShrinkLogicalSize(Size, Border));
+  { each is seen as an item of its own }
   for I := 0 to High(OofChildren) do
   begin
     Item := TGridItem.Create(OofChildren[I], Style, Style);
@@ -1210,9 +1316,11 @@ var
   Intrinsic, BlockSize: TLayoutUnit;
   OofChildren: TArray<TLayoutBox>;
 begin
+  { all sizes, then the items at their places }
   LayoutSubtree := ComputeGridGeometry(Items, Intrinsic, OofChildren);
   Data := LayoutSubtree.LayoutData;
   PlaceItems(Items, LayoutSubtree);
+  { the final height, with height, min-height and max-height }
   BlockSize := ComputeBlockSizeForFragment(Space, Box, BorderPadding, Intrinsic, Builder.Size.InlineSize);
   { all tracks can be scrolled to, not only the items }
   if Style.IsScrollContainer then
@@ -1255,9 +1363,11 @@ var
   var
     NeedsAdditionalPass: Boolean;
   begin
+    { the tree is used twice, so it begins again }
     InitializeTree(Tree, kBothDirections);
     NeedsAdditionalPass := False;
     CompleteTree(Tree, Dir.kForColumns, Constraint, @NeedsAdditionalPass);
+    { did a column depend on a row? }
     if NeedsAdditionalPass or HasBlockSizeDependentItem then
     begin
       { the rows may change the columns }
@@ -1277,12 +1387,14 @@ var
   Sizes: TMinMaxSizes;
   Unused: TArray<TLayoutBox>;
 begin
+  { contain: inline-size says it, or it is a subgrid whose tracks are known }
   Fixed := IntrinsicContentSizeByContainment(Box, True);
   if (Fixed = kIndefiniteSize) and (Space.GridSubtree <> nil) then
     Fixed := TGridLayoutSubtree(Space.GridSubtree).LayoutData.Tracks[Dir.kForColumns].CalculateSetSpanSize;
   if Fixed <> kIndefiniteSize then
     Exit(TMinMaxSizesResult.Create(TMinMaxSizes.Create(Fixed + BorderPadding.InlineSum)));
 
+  { otherwise the columns are sized as if there were no width }
   Tree := BuildSizingTree(Box.ShouldApplyInlineSizeContainment, Unused);
   DependsOnBlock := False;
   Sizes.MinSize := TotalColumnSize(TSizingConstraint.kMinContent);

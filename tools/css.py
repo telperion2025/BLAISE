@@ -11,6 +11,7 @@ from generate import HEAD, fetch, finish, json5, listing, write
 TOKEN = re.compile(r'(MathML|HTML|CSS|SVG|RTC|XR|2D|[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9][Dd](?![a-z])|[0-9]+)')
 
 
+# the parts of a name, each with a large letter
 def camel(name):
     return ''.join(t[0].upper() + t[1:] for t in TOKEN.findall(name))
 
@@ -32,6 +33,7 @@ def entries(path):
     """what the file lists, with the values that it leaves out"""
     whole = json5(fetch(path))
     defaults = {k: v.get('default') for k, v in whole['parameters'].items()}
+    # a word alone is an entry too
     return [{**defaults, **(e if isinstance(e, dict) else {'name': e})} for e in whole['data']]
 
 
@@ -44,16 +46,19 @@ def by_name(names):
 
 words = entries('core/css/css_value_keywords.json5')
 names = [w['name'].lower() for w in words]
+# in the order of Chromium's file, as numbers for them are compared
 symbols = [WORDS.get(n) or symbol(w['name']) for n, w in zip(names, words)]
 out = HEAD % 'css_value_keywords.json5'
 out += '  TCSSValueID = (\n' + listing(['kInvalid'] + symbols) + ');\n\n'
 out += 'const\n  kNumCSSValueKeywords = %d;\n' % (len(words) + 1)
 out += '  kCSSValueNames: array[TCSSValueID] of PWideChar = (\n' + listing(["''"] + [quoted(w['name']) for w in words]) + ');\n'
 write('core/css/blink.css_value_keywords.inc', out)
+# looked up by halves, so they must be sorted
 order = by_name(names)
 out = HEAD % 'css_value_keywords.json5'
 out += 'const\n  { sorted by name }\n  kCSSValuesByName: array[0..%d] of TCSSValueID = (\n' % (len(words) - 1)
 out += listing(['TCSSValueID.' + symbols[i] for i in order]) + ');\n'
+# words that a page itself may not use
 for mode, title in (('UASheet', 'only in the style sheets that come with the browser'),
                     ('QuirksOrUASheet', 'and only there and in quirks mode')):
     chosen = [s for s, w in zip(symbols, words)
@@ -76,6 +81,7 @@ write('core/css/blink.css_unit_type_names.inc', out)
 
 descriptors = entries('core/css/parser/at_rule_names.json5')
 pairs = [(d['name'], symbol(d['name'])) for d in descriptors]
+# some have an old name as well
 pairs += [(d['alias'], symbol(d['name'])) for d in descriptors if d['alias']]
 pairs.sort()
 out = HEAD % 'at_rule_names.json5'
@@ -102,11 +108,13 @@ def is_on(flag):
         status = status.get('Linux', status.get('default'))
     if status == 'stable':
         return True
+    # or on because something else is that needs it
     return any(is_on(f) for f in FEATURES[flag].get('implied_by') or [])
 
 
 properties = entries('core/css/css_properties.json5')
 known = {p['name']: p for p in properties}
+# other names for the same, those that set several at once, and all others
 aliases = [p for p in properties if p['alias_for']]
 shorthands = [p for p in properties if p['longhands']]
 longhands = [p for p in properties if not p['alias_for'] and not p['longhands']]
@@ -116,6 +124,7 @@ def place(p):
     """the order that make_css_property_names.py gives them"""
     name = p['name'].removeprefix('-')
     visited = name.startswith(('internal-visited-', 'internal-forced-visited-'))
+    # the most urgent first, as others need them, and those for visited links in front
     return -(p['priority'] or 0), 0 if visited else 1, name
 
 
@@ -128,6 +137,7 @@ for p in properties:
         p['id'] = 'kAlias' + camel(p['name'])
 
 
+# margin-inline-start and margin-left are of one group, and each has a side
 def group(p):
     g = p['logical_property_group']
     return g and (camel(g['name']), camel(g['resolver']))
@@ -142,6 +152,7 @@ out += '  { the properties of which one is another, once it is known how the tex
 out += '  TLogicalPropertyGroup = (\n' + listing(['kNone'] + ['k' + g for g in groups]) + ');\n'
 out += '  TLogicalPropertySide = (\n' + listing(['kNone'] + ['k' + s for s in sides]) + ');\n\n'
 out += 'const\n'
+# those that must be known before the others, such as the size of the font
 high = [p for p in longhands if (p['priority'] or 0) > 0]
 for name, value in (('kFirstCSSProperty', longhands[0]), ('kLastHighPriorityCSSProperty', high[-1]),
                     ('kLastLonghand', longhands[-1]), ('kFirstShorthand', shorthands[0]),
@@ -150,6 +161,7 @@ for name, value in (('kFirstCSSProperty', longhands[0]), ('kLastHighPriorityCSSP
 write('core/css/blink.css_property_names.inc', out)
 
 
+# what is true of it, as a set in Pascal
 def flags(p):
     result = []
     if not p['is_property']:
@@ -184,10 +196,12 @@ def reference(name):
     return 'TCSSPropertyID.' + (known[name]['id'] if name else 'kInvalid')
 
 
+# the first two are no properties: nothing at all, and one that begins with two hyphens
 rows = ["    (Name: ''; Flags: []; Other: TCSSPropertyID.kInvalid; Group: TLogicalPropertyGroup.kNone;\n"
         "      Side: TLogicalPropertySide.kNone; Separator: #32)",
         "    (Name: ''; Flags: [TCSSPropertyFlag.kInherited]; Other: TCSSPropertyID.kInvalid;\n"
         "      Group: TLogicalPropertyGroup.kNone; Side: TLogicalPropertySide.kNone; Separator: #32)"]
+# an alias has all from the one that it stands for
 for p in longhands + shorthands + aliases:
     real = known[p['alias_for']] if p['alias_for'] else p
     other = p['alias_for'] or p['surrogate_for'] or p['visited_property_for'] or p['alternative_of']
@@ -211,6 +225,7 @@ out += '  kCSSPropertiesByName: array[0..%d] of TPropertyName = (\n' % (len(foun
 out += ',\n'.join(listing(['(Name: %s; ID: TCSSPropertyID.%s)' % (quoted(n), found[n]['id'])])
                   for n in sorted(found)) + ');\n\n'
 
+# all in one list, and for each shorthand where its part begins
 lists, places = [], []
 for p in shorthands:
     places.append((len(lists), len(p['longhands'])))
@@ -251,6 +266,7 @@ KEYWORDS = """appearance white-space-collapse clip-rule fill-rule stroke-linecap
     font-variant-emoji font-optical-sizing font-synthesis-weight font-synthesis-style font-synthesis-small-caps
     -webkit-font-smoothing text-spacing-trim""".split()
 
+# what each has at the start, where Chromium's file does not say it as CSS
 INITIAL = {
     '-webkit-border-horizontal-spacing': '0', '-webkit-border-vertical-spacing': '0', '-webkit-locale': 'auto',
     '-webkit-tap-highlight-color': 'rgba(0, 0, 0, 0.18)', '-webkit-text-stroke-width': '0',
@@ -314,6 +330,7 @@ INITIAL = {
 for name in ('width', 'height', 'min-width', 'min-height', 'top', 'right', 'bottom', 'left', 'scroll-padding-top',
              'scroll-padding-right', 'scroll-padding-bottom', 'scroll-padding-left'):
     INITIAL[name] = 'auto'
+# the same for all sides and corners
 for a in ('top', 'right', 'bottom', 'left'):
     INITIAL |= {'margin-' + a: '0', 'padding-' + a: '0', f'border-{a}-width': 'medium', f'border-{a}-color': 'currentcolor',
                 'scroll-margin-' + a: '0'}
@@ -355,6 +372,7 @@ EXTRA = [
 TYPES = {'keyword': 'TCSSValueID', 'length': 'TLength', 'number': 'Single', 'integer': 'LongInt', 'value': 'TCSSValue'}
 
 
+# how the value is kept, or None if there is no field for it
 def kind(p):
     if p['name'] in KINDS:
         return KINDS[p['name']]
@@ -395,11 +413,14 @@ def style_group(p):
     return 'Rare'
 
 
+# groups that styles share as long as nothing in them differs
 GROUPS = ['Base', 'Box', 'Surround', 'Background', 'Items', 'Rare', 'Motion', 'Svg', 'Inherited', 'Font', 'Text', 'SvgText']
 fields = {g: [] for g in GROUPS}
 kept = {}
+# where each one is kept, and by which name
 for p in longhands:
     if kind(p):
+        # two have names in Blink that are not made from their own
         name = p['name_for_methods'] if (p['name_for_methods'] or '').lower() in ('floating', 'fontsize') else None
         name = name or camel(p['name'].removeprefix('-'))
         kept[p['name']] = (style_group(p), name, kind(p))
@@ -412,6 +433,7 @@ SIZES = ['TLength', 'TCSSValue', 'TAppliedTextDecorations', 'TColor', 'TPseudoId
          'Boolean']
 out = HEAD % 'css_properties.json5'
 out += 'type\n  TStyleGroupID = (\n' + listing(['k' + g for g in GROUPS]) + ');\n'
+# a record for each group
 for g in GROUPS:
     out += '\n  TStyle%sData = record\n' % g
     for t in SIZES:
@@ -421,18 +443,21 @@ for g in GROUPS:
     out += '  end;\n  PStyle%sData = ^TStyle%sData;\n' % (g, g)
 write('core/style/blink.computed_style_groups.inc', out)
 
+# for each field a function that reads it and a procedure that sets it
 out = HEAD % 'css_properties.json5'
 body = HEAD % 'css_properties.json5'
 for g in GROUPS:
     out += '    { %s }\n' % {'SvgText': 'inherited: of the lines and letters of SVG', 'Svg': 'of SVG'}.get(g, g.lower())
     for n, t in fields[g]:
         out += f'    function {n}: {t}; inline;\n    procedure Set{n}({"const " if t == "TLength" else ""}Value: {t});\n'
+        # writing first makes a copy of the group if other styles share it
         body += (f'function TComputedStyle.{n}: {t};\nbegin\n  Result := PStyle{g}Data(FGroups[TStyleGroupID.k{g}].Data).{n};\nend;\n\n'
                  f'procedure TComputedStyle.Set{n}({"const " if t == "TLength" else ""}Value: {t});\nbegin\n'
                  f'  PStyle{g}Data(ForWriting(TStyleGroupID.k{g})).{n} := Value;\nend;\n\n')
 write('core/style/blink.computed_style_accessors.inc', out)
 write('core/style/blink.computed_style_accessors_impl.inc', body)
 
+# so that groups can be copied and let go of without looking at each field
 out = HEAD % 'css_properties.json5'
 out += "const\n  kGroupSizes: array[TStyleGroupID] of LongInt = (\n"
 out += listing([f'SizeOf(TStyle{g}Data)' for g in GROUPS]) + ');\n\n'
@@ -444,6 +469,7 @@ out += '  { by property; those before the first and those without a field are kN
 out += '  kStyleFields: array[TCSSPropertyID.kInvalid..kLastLonghand] of TStyleField = (\n'
 none = '    (Kind: TStyleFieldKind.kNoField; Group: TStyleGroupID.kBase; Offset: 0; Initial: nil)'
 rows = [none, none]
+# for each property where its field is and what is in it at the start
 for p in longhands:
     if p['name'] not in kept:
         rows.append(none)
@@ -452,8 +478,10 @@ for p in longhands:
     initial = INITIAL.get(p['name'])
     if initial is None:
         default = p['default_value']
+        # what is no CSS there is a name in C++
         if k == 'keyword' and isinstance(default, str) and '::' not in default and default != 'None':
             initial = default
+        # 1.0f becomes 1.0
         elif k in ('number', 'integer'):
             initial = str(default).rstrip('fu')
         else:
@@ -465,6 +493,7 @@ write('core/style/blink.computed_style_fields.inc', out)
 
 # --- the names of colours
 
+# one name and one number on each line
 colors = re.findall(r'^(\w+), 0x(\w{8})$', fetch('platform/color_data.gperf'), re.M)
 out = HEAD % 'color_data.gperf'
 out += 'const\n  { sorted by name }\n  kNamedColors: array[0..%d] of TNamedColor = (\n' % (len(colors) - 1)
@@ -481,6 +510,7 @@ SHEETS = [
     ('kPseudoElementSheet', ['css/marker.css', 'css/scroll_marker.css', 'css/scroll_button.css']),
     ('kMediaControlsSheet', ['modules/media_controls/resources/mediaControls.css'])]
 
+# a sheet names its pictures by where they lie, and nothing lies beside it here
 def with_pictures(text, folder):
     """the pictures that a sheet names, in the sheet itself"""
     def data(match):
@@ -493,6 +523,7 @@ def path_of(sheet):
     return sheet if sheet.startswith('modules/') else 'core/' + sheet
 
 
+# the parts of the browser that the sheets ask for
 wanted = set()
 out = """{ Made by tools/css.py from Chromium 150.0.7871.323, html/resources/*.css,
   css/*.css and mediaControls.css. Do not change it by hand. Comments and spaces were taken out, and pictures put in.
@@ -504,8 +535,10 @@ out = """{ Made by tools/css.py from Chromium 150.0.7871.323, html/resources/*.c
 """
 lengths = []
 for name, paths in SHEETS:
+    # the folder from which its pictures are named
     folder = path_of(paths[0]).rsplit('/', 1)[0]
     text = with_pictures(' '.join(fetch(path_of(path)) for path in paths), folder)
+    # comments go, all blanks become one, and none is needed around braces and semicolons
     text = re.sub(r'/\*.*?\*/', ' ', text, flags=re.S)
     text = ' '.join(text.split())
     text = re.sub(r' ?([{};]) ?', r'\1', text)
@@ -517,20 +550,25 @@ write('core/css/blink.css_default_style_sheets.inc', out)
 
 # --- the kinds of numbering that the browser knows
 
+# these are written into a file of C++, not into a sheet
 rules = re.findall(r'ua_rules.Set\((?:AtomicString\("([\w-]+)"\)|keywords::k(\w+)), R"CSS\((.*?)\)CSS"\);',
                    fetch('core/css/ua_counter_style_map.cc'), re.S)
 out = HEAD % 'ua_counter_style_map.cc'
 out += 'const\n  kUACounterStyles: array[0..%d] of TUACounterStyle = (\n' % (len(rules) - 1)
 rows = []
+# some are named by a text, others by a word of CSS: kLowerRoman is lower-roman
 for name, keyword, text in rules:
+    # a quotation mark of the other kind means the same, and needs no doubling in Pascal
     name = name or re.sub(r'(?<!^)([A-Z])', r'-\1', keyword).lower()
     text = ' '.join(text.split()).replace("'", '"')
+    # the last one has no + behind it
     lines = [f"    (Name: '{name}'; Text:"] + [f"      '{text[i:i + 100]}' +" for i in range(0, len(text), 100)]
     rows.append('\n'.join(lines)[:-2] + ')')
 out += ',\n'.join(rows) + ');\n'
 write('core/css/blink.ua_counter_styles.inc', out)
 
 out = HEAD % 'runtime_enabled_features.json5'
+# only what the sheets ask for; there are several hundred
 features = sorted(f for f in wanted if is_on(f))
 out += 'const\n  { those that the style sheets of the browser ask for, and that are on }\n'
 out += '  kBlinkFeatures: array[0..%d] of PWideChar = (\n' % (len(features) - 1)

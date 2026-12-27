@@ -43,8 +43,10 @@ type
 {$I v8.bytecodes.inc}
 
 type
+  { below 0 is what the frame has, from 0 on are the variables of the function }
   TRegister = LongInt;
 
+  { registers one behind the other }
   TRegisterList = record
   private
     FFirst, FCount: LongInt;
@@ -64,6 +66,7 @@ type
   { of TestTypeOf }
   TTypeOfFlag = (kNumber, kString, kSymbol, kBoolean, kBigInt, kUndefined, kFunction, kObject, kOther);
 
+  { for == null and == undefined }
   TNilValue = (kNullValue, kUndefinedValue);
 
 const
@@ -139,6 +142,7 @@ begin
   Result.FCount := ACount;
 end;
 
+{ the one at this place }
 function TRegisterList.GetItem(Index: LongInt): TRegister;
 begin
   Assert((Index >= 0) and (Index < FCount));
@@ -153,6 +157,7 @@ begin
     Result := FFirst;
 end;
 
+{ 0 if there is none }
 function TRegisterList.Last: TRegister;
 begin
   if FCount = 0 then
@@ -168,6 +173,7 @@ begin
   Result.FCount := ACount;
 end;
 
+{ all but the first }
 function TRegisterList.PopLeft: TRegisterList;
 begin
   Assert(FCount > 0);
@@ -190,6 +196,7 @@ begin
   Result := kReceiverRegister - Reg;
 end;
 
+{ the operand is the distance in the frame, which grows the other way }
 function RegisterToOperand(Reg: TRegister): LongInt;
 begin
   Result := kRegisterFileStart - Reg;
@@ -209,12 +216,14 @@ begin
     kReceiverRegister: Result := '<this>';
   else
     if Reg < 0 then
+      { the receiver is not counted }
       Result := 'a' + IntToStr(ParameterOfRegister(Reg) - 1)
     else
       Result := 'r' + IntToStr(Reg);
   end;
 end;
 
+{ the list ends with kNone }
 function OperandCount(Code: TBytecode): LongInt;
 begin
   Result := 0;
@@ -222,6 +231,7 @@ begin
     Inc(Result);
 end;
 
+{ the groups of the enumeration, as it says above }
 function IsRegisterOperand(Kind: TOperandType): Boolean;
 begin
   Result := Kind >= TOperandType.kReg;
@@ -237,6 +247,7 @@ begin
   Result := (Kind >= TOperandType.kConstantPoolIndex) and (Kind <= TOperandType.kRegCount);
 end;
 
+{ most grow with the prefix; the others have a size of their own }
 function OperandSize(Kind: TOperandType; Scale: TOperandScale): LongInt;
 begin
   if Kind >= TOperandType.kConstantPoolIndex then
@@ -251,6 +262,7 @@ function OperandOffset(Code: TBytecode; Index: LongInt; Scale: TOperandScale): L
 var
   I: LongInt;
 begin
+  { behind the bytecode itself }
   Result := 1;
   for I := 0 to Index - 1 do
     Inc(Result, OperandSize(kBytecodes[Code].Operands[I], Scale));
@@ -261,6 +273,7 @@ begin
   Result := OperandOffset(Code, kMaxOperands, Scale);
 end;
 
+{ the smallest size that can hold it }
 function ScaleForSigned(Value: LongInt): TOperandScale;
 begin
   if (Value >= Low(ShortInt)) and (Value <= High(ShortInt)) then
@@ -281,6 +294,7 @@ begin
     Result := TOperandScale.kQuadruple;
 end;
 
+{ the bytecodes are in an order that makes these questions simple }
 function IsAccumulatorLoadWithoutEffects(Code: TBytecode): Boolean;
 begin
   Result := (Code >= TBytecode.kLdar) and (Code <= TBytecode.kLdaImmutableCurrentContextSlot);
@@ -296,12 +310,14 @@ begin
   Result := (Code >= TBytecode.kJump) and (Code <= TBytecode.kJumpIfForInDone);
 end;
 
+{ all others take the distance from the constants }
 function IsJumpImmediate(Code: TBytecode): Boolean;
 begin
   Result := (Code = TBytecode.kJump) or (Code = TBytecode.kJumpLoop) or
     (Code >= TBytecode.kJumpIfToBooleanTrue) and (Code <= TBytecode.kJumpIfForInDone);
 end;
 
+{ those that have to find out if a value counts as true }
 function IsJumpIfToBoolean(Code: TBytecode): Boolean;
 begin
   Result := (Code >= TBytecode.kJumpIfToBooleanTrueConstant) and (Code <= TBytecode.kJumpIfToBooleanFalse);
@@ -320,6 +336,7 @@ begin
     IsSwitch(Code) or (Code = TBytecode.kReturn);
 end;
 
+{ if the distance is too large for the operand, it goes to the constants }
 function JumpWithConstant(Code: TBytecode): TBytecode;
 begin
   case Code of

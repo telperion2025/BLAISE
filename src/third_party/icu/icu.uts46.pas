@@ -58,6 +58,7 @@ type
 { the character at I, which goes behind it }
 function Next(const S: UnicodeString; var I: SizeInt): UChar32;
 begin
+  { strings count from 1, and views from 0 }
   Dec(I);
   ReadUnicodeCharacter(SV(S), I, Result);
   Inc(I, 2);
@@ -68,6 +69,7 @@ function Previous(const S: UnicodeString; var I: SizeInt): UChar32;
 var J: SizeInt;
 begin
   Dec(I);
+  { the second half of a surrogate pair }
   if (I > 1) and (Ord(S[I]) and $FC00 = $DC00) then Dec(I);
   J := I;
   Result := Next(S, J);
@@ -106,6 +108,7 @@ begin
     if not (Last in [D.LeftToRight, D.EuropeanNumber]) then Info.IsOkBiDi := False;
   end
   else if not (Last in RToL + Numbers) then Info.IsOkBiDi := False;
+  { all directions that are in it }
   All := [First, Last];
   while I < J do Include(All, u_charDirection(Next(Text, I)));
   if First = D.LeftToRight then
@@ -132,6 +135,7 @@ begin
   for I := 1 to Length(Text) do
   begin
     if (Text[I] <> #$200C) and (Text[I] <> #$200D) then Continue;
+    { there must be something before it }
     if I = 1 then Exit;
     J := I;
     C := Previous(Text, J);
@@ -145,6 +149,7 @@ begin
       if (JoiningType <> TJoiningType.Transparent) or (J = 1) then Exit;
       C := Previous(Text, J);
     until False;
+    { the same behind it }
     J := I + 1;
     repeat
       if J > Length(Text) then Exit;
@@ -163,6 +168,7 @@ begin
   Result := Text;
   IsASCII := True;
   OnlyLDH := True;
+  { is there anything but letters, digits and hyphens behind the xn--? }
   for I := 5 to Length(Text) do
     if Text[I] > #$7F then
     begin
@@ -170,6 +176,7 @@ begin
       OnlyLDH := False;
     end
     else if not (AnsiChar(Ord(Text[I])) in ['a'..'z', 'A'..'Z', '0'..'9', '-']) then OnlyLDH := False;
+  { it looks like a name that can be used, so something is added }
   if OnlyLDH then Result := Result + #$FFFD
   else if Info.ToASCII and IsASCII and (Length(Text) > 63) then Include(Info.LabelErrors, TIdnaError.LABEL_TOO_LONG);
 end;
@@ -177,6 +184,7 @@ end;
 function ProcessLabel(const Text: UnicodeString; var Info: TInfo): UnicodeString;
 var S, Encoded: UnicodeString; I: SizeInt; WasPunycode, HasJoiner, HasNonAscii: Boolean;
 begin
+  { what was written with Punycode already is read first }
   S := Text;
   WasPunycode := Copy(Text, 1, 4) = 'xn--';
   if WasPunycode then
@@ -199,17 +207,20 @@ begin
       Exit(MarkBadACELabel(Text, Info));
     end;
   end;
+  { two dots in a row }
   if S = '' then
   begin
     Include(Info.LabelErrors, TIdnaError.EMPTY_LABEL);
     Exit(S);
   end;
+  { where a hyphen may not be }
   if Copy(S, 3, 2) = '--' then Include(Info.LabelErrors, TIdnaError.HYPHEN_3_4);
   if S[1] = '-' then Include(Info.LabelErrors, TIdnaError.LEADING_HYPHEN);
   if S[Length(S)] = '-' then Include(Info.LabelErrors, TIdnaError.TRAILING_HYPHEN);
   HasJoiner := False;
   HasNonAscii := False;
   for I := 1 to Length(S) do
+    { anything that may not be in a name }
     case S[I] of
       '.':
         begin
@@ -229,17 +240,20 @@ begin
     else
       if S[I] > #$7F then HasNonAscii := True;
     end;
+  { it begins with a mark, which would go to the dot before it }
   I := 1;
   if IsMark(Next(S, I)) then
   begin
     Include(Info.LabelErrors, TIdnaError.LEADING_COMBINING_MARK);
     S := #$FFFD + Copy(S, I, MaxInt);
   end;
+  { the other rules only make sense without the worst mistakes }
   if Info.LabelErrors * SevereErrors = [] then
   begin
     if (TIdnaOption.CHECK_BIDI in Info.Options) and (not Info.IsBiDi or Info.IsOkBiDi) then CheckLabelBiDi(S, Info);
     if (TIdnaOption.CHECK_CONTEXTJ in Info.Options) and HasJoiner and not IsLabelOkContextJ(S) then
       Include(Info.LabelErrors, TIdnaError.CONTEXTJ);
+    { for the net: back to Punycode }
     if Info.ToASCII then
     begin
       if WasPunycode then S := Text
@@ -247,9 +261,11 @@ begin
         if ToPunycode(SV(S), Encoded) then S := 'xn--' + Encoded
         { ICU has another way of saying this }
         else Include(Info.LabelErrors, TIdnaError.PUNYCODE);
+      { 63 is as long as a label may be }
       if Length(S) > 63 then Include(Info.LabelErrors, TIdnaError.LABEL_TOO_LONG);
     end;
   end
+  { it cannot be right, so it stays as it was written }
   else if WasPunycode then
   begin
     Include(Info.LabelErrors, TIdnaError.INVALID_ACE_LABEL);
@@ -273,6 +289,8 @@ begin
   Info.LabelErrors := [];
   Info.IsBiDi := False;
   Info.IsOkBiDi := True;
+  { capitals become small letters, and all that looks the same becomes the
+    same }
   Mapped := Normalize(TNormalizer2.UTS46, Name);
   { half a pair of surrogates }
   I := 1;
@@ -284,6 +302,7 @@ begin
     Inc(I);
   end;
   First := 1;
+  { label by label }
   for I := 1 to Length(Mapped) + 1 do
     if (I > Length(Mapped)) or (Mapped[I] = '.') then
     begin
@@ -295,7 +314,9 @@ begin
       Info.LabelErrors := [];
       First := I + 1;
     end;
+  { whether it goes from right to left is only known at the end }
   if Info.IsBiDi and not Info.IsOkBiDi and (Info.Errors * SevereErrors = []) then Include(Info.Errors, TIdnaError.BIDI);
+  { 253 is as long as a name may be, without the dot at its end }
   if ToASCII and (Length(Result) >= 254) and ((Length(Result) > 254) or (Result[254] <> '.')) then
   begin
     IsASCII := True;

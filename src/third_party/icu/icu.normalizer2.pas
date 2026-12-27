@@ -47,6 +47,7 @@ const
   SCount = LCount * VCount * TCount;
 
 type
+  { a character and its class }
   TItem = record
     C: UChar32;
     Ccc: Byte;
@@ -64,6 +65,7 @@ type
 
 function GetCombiningClass(C: UChar32): Byte;
 begin
+  { characters above the table are like the last one in it }
   if LongWord(C) >= kCccCount then C := kCccCount - 1;
   Result := kCccBlocks[kCccIndex[C shr kCccShift] shl kCccShift + C and (1 shl kCccShift - 1)];
 end;
@@ -91,11 +93,14 @@ end;
 function ComposePair(A, B: UChar32): UChar32;
 var Lo, Hi, M: LongInt;
 begin
+  { a consonant and a vowel of Korean }
   if (A >= LBase) and (A < LBase + LCount) and (B >= VBase) and (B < VBase + VCount) then
     Exit(SBase + ((A - LBase) * VCount + (B - VBase)) * TCount);
+  { a syllable that has no last consonant yet }
   if (A >= SBase) and (A < SBase + SCount) and ((A - SBase) mod TCount = 0) and (B > TBase) and (B < TBase + TCount)
     then
     Exit(A + (B - TBase));
+  { the pairs are in order: half of them each time }
   Lo := 0;
   Hi := High(kPairs);
   while Lo <= Hi do
@@ -113,6 +118,7 @@ var Lo, Hi, M: LongInt;
 begin
   if (C >= SBase) and (C < SBase + SCount) then
   begin
+    { a Korean syllable, without its last consonant or taken apart }
     M := C - SBase;
     if M mod TCount = 0 then
     begin
@@ -127,6 +133,7 @@ begin
   end;
   Lo := 0;
   Hi := High(kSteps);
+  { the others are in order: half of them each time }
   while Lo <= Hi do
   begin
     M := (Lo + Hi) shr 1;
@@ -138,6 +145,7 @@ begin
       Exit(True);
     end;
   end;
+  { it is not made of anything }
   A := 0;
   B := 0;
   Result := False;
@@ -153,8 +161,10 @@ var I: SizeInt; Item: TItem;
 begin
   Item.C := C;
   Item.Ccc := GetCombiningClass(C);
+  { room for more }
   if N = Length(A) then SetLength(A, N * 2 + 16);
   I := N;
+  { behind all marks of a lower class, or of the same }
   if Item.Ccc <> 0 then
     while (I > 0) and (A[I - 1].Ccc > Item.Ccc) do
     begin
@@ -168,6 +178,7 @@ end;
 procedure TItems.AddText(Text: LongInt);
 var V: TStringView16; I: SizeInt; C: UChar32;
 begin
+  { the length, and then the text }
   V := SV(PWideChar(@kTexts[Text + 1]), kTexts[Text]);
   I := 0;
   while I < V.Len do
@@ -183,6 +194,7 @@ var D: LongInt;
 begin
   if (C >= SBase) and (C < SBase + SCount) then
   begin
+    { Korean syllables are calculated }
     Dec(C, SBase);
     Add(LBase + C div (VCount * TCount));
     Add(VBase + C mod (VCount * TCount) div TCount);
@@ -203,15 +215,18 @@ begin
   Out_ := 0;
   for I := 0 to N - 1 do
   begin
+    { it can only be joined if nothing blocks it }
     if (Starter >= 0) and ((LastCcc < A[I].Ccc) or (Starter = Out_ - 1)) then
     begin
       Both := ComposePair(A[Starter].C, A[I].C);
       if Both >= 0 then
       begin
+        { the two are one now }
         A[Starter].C := Both;
         Continue;
       end;
     end;
+    { marks behind it go into this one }
     if A[I].Ccc = 0 then Starter := Out_;
     LastCcc := A[I].Ccc;
     A[Out_] := A[I];
@@ -233,6 +248,7 @@ begin
   end;
   Quick := 0;
   while (Quick < S.Len) and (S.Data[Quick] < Limit) do Inc(Quick);
+  { nothing to do, but UTS #46 has no capitals }
   if Quick = S.Len then
   begin
     Result := S.ToString;
@@ -249,10 +265,13 @@ begin
     if not ReadUnicodeCharacter(S, I, C) and (Ord(S[I]) and $F800 = $D800) then C := Ord(S[I]);
     M := 0;
     case Form of
+      { what is mapped before it is taken apart }
       TNormalizer2.UTS46: M := Uts46Mapping(C);
       TNormalizer2.NFKC, TNormalizer2.NFKD: M := CompatibleDecomposition(C);
     end;
     case M of
+      { it is mapped to nothing special, to nothing at all, or it may not be
+        there }
       0: Items.AddDecomposed(C);
       1: ;
       2: Items.Add($FFFD);
@@ -261,10 +280,12 @@ begin
     end;
     Inc(I);
   end;
+  { the last two forms stay apart }
   if not (Form in [TNormalizer2.NFD, TNormalizer2.NFKD]) then Items.Compose;
   Result := '';
   SetLength(Result, Items.N * 2);
   M := 0;
+  { back to UTF-16 }
   for I := 0 to Items.N - 1 do
     for Quick := 0 to Utf16Write(Items.A[I].C, @W) - 1 do
     begin

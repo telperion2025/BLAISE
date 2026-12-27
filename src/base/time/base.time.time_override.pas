@@ -20,16 +20,20 @@ type
     may use a clock while it is made or freed }
   TScopedTimeClockOverrides = class
   public
+    { a clock for which nil is given stays the real one }
     constructor Create(TimeOverride: TTimeNowFunction; TimeTicksOverride: TTimeTicksNowFunction;
       ThreadTicksOverride: TThreadTicksNowFunction; LiveTicksOverride: TLiveTicksNowFunction = nil;
       TimeTicksLowResolutionOverride: TTimeTicksNowFunction = nil);
+    { all clocks are the real ones again }
     destructor Destroy; override;
+    { is there one now? }
     class function overrides_active: Boolean; static;
   end;
 
 implementation
 
 var
+  { is there one? For the whole program }
   OverridesActive: Boolean;
 
 constructor TScopedTimeClockOverrides.Create(TimeOverride: TTimeNowFunction; TimeTicksOverride: TTimeTicksNowFunction;
@@ -38,6 +42,7 @@ constructor TScopedTimeClockOverrides.Create(TimeOverride: TTimeNowFunction; Tim
 begin
   Assert(not OverridesActive);
   OverridesActive := True;
+  { both ways to ask for the time of day get the same one }
   if Assigned(TimeOverride) then
   begin
     g_time_now_function := TimeOverride;
@@ -51,6 +56,7 @@ begin
 end;
 
 destructor TScopedTimeClockOverrides.Destroy;
+{ not what there was before, but the real ones: there was only one }
 begin
   g_time_now_function := TimeNowIgnoringOverride;
   g_time_now_from_system_time_function := TimeNowFromSystemTimeIgnoringOverride;

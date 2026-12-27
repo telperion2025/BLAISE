@@ -21,7 +21,9 @@ type
   TInlineItemResult = class(TGarbageCollected)
   public
     Item: TInlineItem;
+    { its place in the items of the block }
     ItemIndex: LongInt;
+    { the part of the text that is in this line }
     StartOffset, EndOffset: LongInt;
     { with margins }
     InlineSize: TLayoutUnit;
@@ -31,44 +33,56 @@ type
     ShapeResult: TShapeResultView;
     { nil if there is none. It may be there without being used, see IsHyphenated }
     Hyphen: TShapeResult;
+    { what is drawn, as the style may say }
     HyphenText: UnicodeString;
     { of an atomic inline }
     LayoutResult: TLayoutResult;
     { of a float that has its place }
     HasPositionedFloat: Boolean;
     PositionedFloat: TPositionedFloat;
+    { what room there was, if the line must go back before it }
     ExclusionSpaceBeforeFloat: TExclusionSpace;
     { of atomic inlines, and of open tags }
     Margins, Borders, Padding: TLineBoxStrut;
 
+    { can the line end within it or after it? }
     MayBreakInside, CanBreakAfter: Boolean;
+    { spaces that hang over, and spaces that take the direction of the block }
     HasOnlyPreWrapTrailingSpaces, HasOnlyBidiTrailingSpaces: Boolean;
+    { overflow-wrap: words may be cut if they are too long }
     BreakAnywhereIfOverflow: Boolean;
     { something up to here makes this a line }
     ShouldCreateLineBox: Boolean;
     { floats up to here go below this line }
     HasUnpositionedFloats: Boolean;
+    { the hyphen is seen }
     IsHyphenated: Boolean;
     constructor Create(AnItem: TInlineItem; Index, Start, End_: LongInt);
     { all fields }
     procedure Assign(Other: TInlineItemResult);
     procedure Trace(Visitor: TVisitor); override;
     function Length: LongInt; inline;
+    { its beginning and end as places in the items }
     function Start: TInlineItemTextIndex; inline;
     function End_: TInlineItemTextIndex; inline;
     function IsEmptyText: Boolean;
+    { the hyphen must be there before its width is asked for }
     procedure ShapeHyphen;
     function HyphenInlineSize: TLayoutUnit;
   end;
   TInlineItemResults = TArray<TInlineItemResult>;
 
+  { all that is known of a line before anything has a place }
   TLineInfo = class(TGarbageCollected)
   private
     FNeedsAccurateEndPosition: Boolean;
+    { with and without the spaces that hang over }
     FWidth, FHangWidth: TLayoutUnit;
     FAllowHang: Boolean;
+    { text-align, or text-align-last }
     function TextAlignFor(LastLine: Boolean): TCSSValueID;
     function ComputeNeedsAccurateEndPosition: Boolean;
+    { EndOffset: the text before these spaces }
     function ComputeTrailingSpaceWidth(out EndOffset: LongInt): TLayoutUnit;
     function GetWidth: TLayoutUnit;
   public
@@ -76,24 +90,34 @@ type
     { that of ::first-line in the first one }
     LineStyle: TComputedStyle;
     Results: TInlineItemResults;
+    { the left upper side of the line }
     BfcOffset: TBfcOffset;
     { where the next line begins. nil after the last one }
     BreakToken: TInlineBreakToken;
+    { of the block that is alone in this line }
     BlockInInlineResult: TLayoutResult;
+    { how much room there was, and text-indent }
     AvailableWidth, TextIndent: TLayoutUnit;
     { for initial-letter: how far the text is below the top, or the letter above it }
     InitialLetterBlockStartAdjustment, InitialLetterBoxBlockSize: TLayoutUnit;
     Start: TInlineItemTextIndex;
+    { the first item that is not in the line }
     EndItemIndex: LongInt;
+    { text-align: justify looks only at the text before it }
     EndOffsetForJustify: LongInt;
+    { left, right, center, justify, start or end }
     TextAlign: TCSSValueID;
     BaseDirection: TTextDirection;
     IsFirstFormattedLine, IsStartOfParagraph, UseFirstLineStyle, IsLastLine, HasForcedBreak: Boolean;
     { there is nothing in it that makes it a line }
     IsEmptyLine: Boolean;
+    { such as an item of a list, that has a height all the same }
     HasLineEvenIfEmpty: Boolean;
+    { one block, and nothing else }
     IsBlockInInline: Boolean;
+    { it is longer than its room }
     HasOverflow: Boolean;
+    { with white-space: pre-wrap }
     HasTrailingSpaces: Boolean;
     { all but IsFirstFormattedLine }
     procedure Reset;
@@ -102,17 +126,22 @@ type
     procedure SetWidth(const AnAvailableWidth, AWidth: TLayoutUnit);
     { and how far spaces at the end hang over }
     procedure UpdateTextAlign;
+    { for text-align, without what hangs over }
     function WidthForAlignment: TLayoutUnit;
     { of all items }
     function ComputeWidth: TLayoutUnit;
+    { a <br> comes after it, or nothing }
     function IsEndParagraph: Boolean;
     function IsHyphenated: Boolean;
+    { it could not be laid out at this place }
     function HasUnsuccessfulBlockInInline: Boolean;
     { of the text in it }
     function StartOffset: LongInt; inline;
+    { of text and boxes, and not of floats and tags }
     function InflowStartOffset: LongInt;
     function InflowEndOffset(SkipForcedBreak: Boolean = False): LongInt;
     function End_: TInlineItemTextIndex;
+    { where the text of the next line begins }
     function EndTextOffset: LongInt;
     property Width: TLayoutUnit read GetWidth;
     property HangWidth: TLayoutUnit read FHangWidth;
@@ -182,6 +211,7 @@ end;
 
 function TInlineItemResult.Start: TInlineItemTextIndex;
 begin
+  { a pair of item and character }
   Result := TInlineItemTextIndex.Create(ItemIndex, StartOffset);
 end;
 
@@ -198,16 +228,19 @@ end;
 procedure TInlineItemResult.ShapeHyphen;
 begin
   HyphenText := Item.Style.HyphenString;
+  { shaped by itself, as it is not in the text }
   Hyphen := THarfBuzzShaper.Create(HyphenText).Shape(Item.Style.Font, Item.Style.GetDirection);
 end;
 
 function TInlineItemResult.HyphenInlineSize: TLayoutUnit;
 begin
+  { it never makes the line shorter }
   Result := Hyphen.SnappedWidth.ClampNegativeToZero;
 end;
 
 { TLineInfo }
 
+{ one object is used for many lines }
 procedure TLineInfo.Reset;
 begin
   ItemsData := nil;
@@ -257,6 +290,7 @@ begin
   UseFirstLineStyle := AUseFirstLineStyle;
   ItemsData := Data;
   LineStyle := Block.StyleFor(AUseFirstLineStyle);
+  { asked often, so it is found out only once }
   FNeedsAccurateEndPosition := ComputeNeedsAccurateEndPosition;
 end;
 
@@ -268,22 +302,26 @@ end;
 
 function TLineInfo.GetWidth: TLayoutUnit;
 begin
+  { a negative margin may lead below nothing }
   Result := FWidth.ClampNegativeToZero;
 end;
 
 function TLineInfo.TextAlignFor(LastLine: Boolean): TCSSValueID;
 begin
   Result := LineStyle.TextAlign;
+  { text-align: justify is not for the last line }
   if not LastLine then
     Exit;
   if LineStyle.TextAlignLast <> Kw.kAuto then
     Result := LineStyle.TextAlignLast
+  { it begins where text begins }
   else if Result = Kw.kJustify then
     Result := Kw.kStart;
 end;
 
 function TLineInfo.ComputeNeedsAccurateEndPosition: Boolean;
 begin
+  { only text that begins at its own side has an end that nobody aligns }
   case TextAlignFor(False) of
     Kw.kStart: ;
     Kw.kLeft, Kw.kWebkitLeft:
@@ -295,6 +333,7 @@ begin
   else
     Exit(True);
   end;
+  { the last line may be different }
   case LineStyle.TextAlignLast of
     Kw.kStart, Kw.kAuto: Result := False;
     Kw.kLeft: Result := BaseDirection = TTextDirection.kRtl;
@@ -318,9 +357,11 @@ function TLineInfo.InflowStartOffset: LongInt;
 var
   I: SizeInt;
 begin
+  { the first with text }
   for I := 0 to High(Results) do
     if IsInflow(Results[I].Item) and (Results[I].Item.Length > 0) then
       Exit(Results[I].StartOffset);
+  { there is none }
   Result := EndTextOffset;
 end;
 
@@ -329,9 +370,11 @@ var
   I: SizeInt;
   Item: TInlineItem;
 begin
+  { from the end back }
   for I := High(Results) downto 0 do
   begin
     Item := Results[I].Item;
+    { a line feed, and empty text beside it, is no content }
     if SkipForcedBreak and (((Item.ItemType = TInlineItemType.kControl) and
       (ItemsData.Text[Item.StartOffset + 1] = #10)) or
       ((Item.ItemType = TInlineItemType.kText) and (Item.Length = 0))) then
@@ -344,10 +387,12 @@ end;
 
 function TLineInfo.End_: TInlineItemTextIndex;
 begin
+  { the next line knows where it begins }
   if BreakToken <> nil then
     Exit(BreakToken.Start);
   if (EndItemIndex > 0) and (EndItemIndex < Length(ItemsData.Items)) then
     Exit(TInlineItemTextIndex.Create(EndItemIndex, ItemsData.Items[EndItemIndex].StartOffset));
+  { there is nothing after it }
   Result := TInlineItemTextIndex.Create(Length(ItemsData.Items), Length(ItemsData.Text));
 end;
 
@@ -365,6 +410,7 @@ function TLineInfo.IsHyphenated: Boolean;
 var
   I: SizeInt;
 begin
+  { the last text decides }
   for I := High(Results) downto 0 do
     if Results[I].Length > 0 then
       Exit(Results[I].IsHyphenated);
@@ -378,14 +424,17 @@ end;
 
 procedure TLineInfo.UpdateTextAlign;
 begin
+  { the last line of a paragraph has its own rule }
   TextAlign := TextAlignFor(IsLastLine);
   FAllowHang := True;
+  { these spaces may hang over }
   if HasTrailingSpaces then
   begin
     FHangWidth := ComputeTrailingSpaceWidth(EndOffsetForJustify);
     Exit;
   end;
   FHangWidth := LayoutUnit(0);
+  { up to the end of the text }
   if TextAlign = Kw.kJustify then
     EndOffsetForJustify := InflowEndOffset;
 end;
@@ -393,12 +442,14 @@ end;
 function TLineInfo.WidthForAlignment: TLayoutUnit;
 begin
   Result := FWidth;
+  { what hangs over does not push the text }
   if FAllowHang then
     Result := Result - FHangWidth;
 end;
 
 function IsHangingSpace(C: WideChar): Boolean; inline;
 begin
+  { one that hangs over the end }
   Result := (C = ' ') or IsOtherSpaceSeparator(Ord(C));
 end;
 
@@ -413,6 +464,7 @@ var
   EndPosition: Single;
 begin
   Result := LayoutUnit(0);
+  { back from the end, as long as there are only spaces }
   for I := High(Results) downto 0 do
   begin
     Piece := Results[I];
@@ -422,6 +474,7 @@ begin
     ItemWidth := LayoutUnit(0);
     WillContinue := False;
     EndOffset := Piece.EndOffset;
+    { all of it is space }
     if (Item.ItemType = TInlineItemType.kControl) or Piece.HasOnlyPreWrapTrailingSpaces then
     begin
       ItemWidth := Piece.InlineSize;
@@ -431,10 +484,12 @@ begin
     begin
       if Piece.Length = 0 then
         Continue;
+      { the text ends with spaces }
       if IsHangingSpace(ItemsData.Text[EndOffset]) then
       begin
         while (EndOffset > Piece.StartOffset) and IsHangingSpace(ItemsData.Text[EndOffset]) do
           Dec(EndOffset);
+        { nothing else is in it }
         if EndOffset = Piece.StartOffset then
         begin
           ItemWidth := Piece.InlineSize;
@@ -442,6 +497,7 @@ begin
         end
         else
         begin
+          { the width of only the spaces }
           Shaped := Piece.ShapeResult.CreateShapeResult;
           EndPosition := Shaped.PositionForOffset(EndOffset - Shaped.StartIndex);
           if BaseDirection = TTextDirection.kRtl then
@@ -451,17 +507,21 @@ begin
         end;
       end;
     end;
+    { white-space decides what they do }
     if not ItemWidth.IsZero then
     begin
       Preserves := False;
+      { they would go away anyway }
       if Item.Style.ShouldCollapseWhiteSpaces then
         Result := Result + ItemWidth
+      { pre-wrap }
       else if (Item.Style.WhiteSpaceCollapse = Kw.kPreserve) and Item.Style.ShouldWrapLine then
       begin
         { before a forced break only what is outside hangs }
         if Result.IsZero and (HasForcedBreak or IsLastLine) then
         begin
           Hang := MinUnit(ItemWidth, FWidth - Result - AvailableWidth).ClampNegativeToZero;
+          { the rest has room in the line, so it counts as text }
           if Hang <> ItemWidth then
             WillContinue := False;
           Result := Result + Hang;
@@ -469,6 +529,7 @@ begin
         else
           Result := Result + ItemWidth;
       end
+      { white-space: pre or break-spaces: they do not hang }
       else
         Preserves := True;
       if Preserves and WillContinue then
@@ -477,9 +538,11 @@ begin
         WillContinue := False;
       end;
     end;
+    { a letter comes before them }
     if not WillContinue then
       Exit;
   end;
+  { the line is only spaces }
   EndOffset := StartOffset;
 end;
 
@@ -487,6 +550,7 @@ function TLineInfo.ComputeWidth: TLayoutUnit;
 var
   I: SizeInt;
 begin
+  { all is added up again }
   Result := TextIndent;
   for I := 0 to High(Results) do
     Result := Result + Results[I].InlineSize;

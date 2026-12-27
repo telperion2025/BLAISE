@@ -67,6 +67,7 @@ type
   );
 
 const
+  { 256 bits for single characters, and one word for all others }
   kFilterWords = 9;
   { of kBackReference }
   kReferenceIgnoreCase = 1;
@@ -77,6 +78,7 @@ type
   { what is before the instructions }
   PRegExpHeader = ^TRegExpHeader;
   TRegExpHeader = record
+    { how many numbers the interpreter has to keep: two for each group, and more for loops }
     RegisterCount: LongInt;
     CaptureCount: LongInt;
     { where classes and filters are }

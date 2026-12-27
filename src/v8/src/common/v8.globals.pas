@@ -19,9 +19,11 @@ const
   kSmiMinValue = -1 shl 30;
 
 type
+  { whether several scripts may declare the same let, as in the console }
   TREPLMode = (kYes, kNo);
   { is a lookup for the function of a block, that sloppy mode also makes a var of? }
   TLookupHoistingMode = (kNormal, kLegacySloppy);
+  { import source, import defer, and the usual one }
   TModuleImportPhase = (kSource, kDefer, kEvaluation);
   TCreateArgumentsType = (kMappedArguments, kUnmappedArguments, kRestParameter);
 
@@ -38,13 +40,18 @@ type
     kDynamic, kDynamicGlobal, kDynamicLocal,
     kPrivateMethod, kPrivateSetterOnly, kPrivateGetterOnly, kPrivateGetterAndSetter);
 
+  { what is special about a variable }
   TVariableKind = (NORMAL_VARIABLE, PARAMETER_VARIABLE, THIS_VARIABLE, SLOPPY_BLOCK_FUNCTION_VARIABLE,
     SLOPPY_FUNCTION_NAME_VARIABLE);
 
+  { where it lives: a global property, an argument, a register, a context, by its name, or in a cell of a
+    module }
   TVariableLocation = (UNALLOCATED, PARAMETER, LOCAL, CONTEXT, LOOKUP, MODULE, REPL_GLOBAL);
 
+  { is there a time when it exists, but has no value yet? }
   TInitializationFlag = (kNeedsInitialization, kCreatedInitialized);
   TIsStaticFlag = (kNotStatic, kStatic);
+  { one that never gets another value may be kept more simply }
   TMaybeAssignedFlag = (kNotAssigned, kMaybeAssigned);
   { must it be asked whether a variable has its first value yet? }
   THoleCheckMode = (kRequired, kElided);
@@ -62,9 +69,11 @@ type
     kClassMembersInitializerFunctionPrecededByStatic, kClassStaticInitializerFunction,
     kClassStaticInitializerFunctionPrecededByMember, kInvalid);
 
+  { how it stands in the text }
   TFunctionSyntaxKind = (kAnonymousExpression, kNamedExpression, kDeclaration, kAccessorOrMethod, kWrapped);
 
 const
+  { as V8 prints them, for the tests }
   kScopeTypeNames: array[TScopeType] of string = ('SCRIPT_SCOPE', 'REPL_MODE_SCOPE', 'EVAL_SCOPE', 'MODULE_SCOPE',
     'CLASS_SCOPE', 'FUNCTION_SCOPE', 'CATCH_SCOPE', 'BLOCK_SCOPE', 'WITH_SCOPE', 'SHADOW_REALM_SCOPE');
   kVariableModeNames: array[TVariableMode] of string = ('LET', 'CONST', 'USING', 'AWAIT_USING', 'VAR', 'TEMPORARY',
@@ -77,6 +86,7 @@ function IsLexicalVariableMode(Mode: TVariableMode): Boolean; inline;
 function IsImmutableLexicalVariableMode(Mode: TVariableMode): Boolean; inline;
 function IsPrivateMethodOrAccessorVariableMode(Mode: TVariableMode): Boolean; inline;
 
+{ these ask for ranges, since the kinds are in that order for them }
 function IsArrowFunction(Kind: TFunctionKind): Boolean; inline;
 function IsModule(Kind: TFunctionKind): Boolean; inline;
 function IsAsyncGeneratorFunction(Kind: TFunctionKind): Boolean; inline;
@@ -157,6 +167,7 @@ begin
   Result := (Kind >= TKind.kAsyncArrowFunction) and (Kind <= TKind.kAsyncGeneratorFunction);
 end;
 
+{ one that can stop in the middle and go on later }
 function IsResumableFunction(Kind: TFunctionKind): Boolean;
 begin
   Result := IsGeneratorFunction(Kind) or IsAsyncFunction(Kind) or IsModule(Kind);
@@ -215,11 +226,13 @@ begin
     (Kind <= TKind.kClassStaticInitializerFunctionPrecededByMember);
 end;
 
+{ those that new accepts }
 function IsConstructable(Kind: TFunctionKind): Boolean;
 begin
   Result := Kind <= TKind.kDerivedConstructor;
 end;
 
+{ no new, so there is no property prototype }
 function IsStrictFunctionWithoutPrototype(Kind: TFunctionKind): Boolean;
 begin
   Result := (Kind >= TKind.kGetterFunction) and (Kind <= TKind.kAsyncArrowFunction) or IsConciseMethod(Kind);
@@ -232,16 +245,19 @@ begin
     TKind.kClassStaticInitializerFunction, TKind.kClassStaticInitializerFunctionPrecededByMember];
 end;
 
+{ where super may stand }
 function BindsSuper(Kind: TFunctionKind): Boolean;
 begin
   Result := IsConciseMethod(Kind) or IsAccessorFunction(Kind) or IsClassConstructor(Kind);
 end;
 
+{ as V8 writes them in its own tests }
 function FunctionKindName(Kind: TFunctionKind): string;
 begin
   if Kind = TKind.kModuleWithTopLevelAwait then
     Exit('AsyncModule');
   Str(Kind, Result);
+  { the k in front }
   Delete(Result, 1, 1);
 end;
 

@@ -123,14 +123,17 @@ function PremultiplyWebp(Pixel, Alpha: LongWord): LongWord;
 
 implementation
 
+{ the numbers of the format: how its header looks and how many codes there are }
 const
   kMagic = $2F;
   kHeaderSize = 5;
   kSideBits = 14;
   kLiterals = 256;
+  { behind the 256 values of a colour stand 24 lengths of copies, and then the colours kept in the cache }
   kLengths = 24;
   kDistances = 40;
   kLongestCode = 15;
+  { so many bits are looked up at once }
   kTableBits = 8;
   kRowsAtOnce = 16;
   kMostCacheBits = 11;
@@ -144,6 +147,7 @@ begin
   Size := ASize;
   Value := 0;
   Position := 0;
+  { the first 8 bytes, with the first bit lowest }
   while (Position < Size) and (Position < 8) do
   begin
     Value := Value or QWord(Data[Position]) shl (8 * Position);
@@ -153,11 +157,13 @@ begin
   IsAtEnd := False;
 end;
 
+{ more bits were used than there are }
 function TWebpLossless.TBits.IsOver: Boolean;
 begin
   Result := IsAtEnd or (Used > 64) and (Position = Size);
 end;
 
+{ a byte for each 8 bits that were used }
 procedure TWebpLossless.TBits.Shift;
 begin
   while (Used >= 8) and (Position < Size) do
@@ -166,6 +172,7 @@ begin
     Inc(Position);
     Dec(Used, 8);
   end;
+  { beyond the end all is 0 }
   if IsOver then
   begin
     IsAtEnd := True;
@@ -173,6 +180,7 @@ begin
   end;
 end;
 
+{ the same with 4 bytes at once: enough for the next code }
 procedure TWebpLossless.TBits.Fill;
 begin
   if Used >= 32 then
@@ -186,11 +194,13 @@ begin
       Shift;
 end;
 
+{ the next bits, without taking them }
 function TWebpLossless.TBits.Peek: LongWord;
 begin
   Result := LongWord(Value shr (Used and 63));
 end;
 
+{ a number of up to 24 bits, the lowest bit first }
 function TWebpLossless.TBits.Read(Count: LongInt): LongInt;
 begin
   if IsAtEnd then
@@ -207,10 +217,12 @@ function ReadWebpLosslessInfo(Data: PByte; Size: SizeInt; out Width, Height: Lon
 var
   Bits: LongWord;
 begin
+  { a byte that is always the same, and three bits that must be 0 }
   Result := (Size >= kHeaderSize) and (Data[0] = kMagic) and (Data[4] shr 5 = 0);
   if not Result then
     Exit;
   Bits := LEtoN(unaligned(PLongWord(Data + 1)^));
+  { two sizes of 14 bits, each less 1, and whether there is alpha }
   Width := Bits and $3FFF + 1;
   Height := (Bits shr kSideBits) and $3FFF + 1;
   HasAlpha := (Bits shr (2 * kSideBits)) and 1 <> 0;
@@ -222,10 +234,12 @@ var
 begin
   { 1 of 255, in parts of 1 shl 23 }
   Factor := Alpha * 32897;
+  { each colour by itself }
   Result := Alpha shl 24 or (((Pixel shr 16) and $FF) * Factor) shr 23 shl 16 or
     (((Pixel shr 8) and $FF) * Factor) shr 23 shl 8 or ((Pixel and $FF) * Factor) shr 23;
 end;
 
+{ how many squares are needed for so many pixels }
 function PartsOf(Size, Bits: LongInt): LongInt; inline;
 begin
   Result := (Size + 1 shl Bits - 1) shr Bits;
@@ -248,6 +262,7 @@ var
   Key, Low_: LongWord;
   Code: TCode;
 
+  { a short code stands in the table once for each value of the bits after it }
   procedure Put(At: PCode);
   var
     Position: LongInt;
@@ -264,6 +279,7 @@ var
   var
     Bit: LongWord;
   begin
+    { like counting, but from the highest bit of the code down }
     Bit := LongWord(1) shl (Length_ - 1);
     while Key and Bit <> 0 do
       Bit := Bit shr 1;
@@ -277,6 +293,7 @@ var
     Left: LongInt;
   begin
     Result := Length_;
+    { until all codes that begin alike have room }
     Left := 1 shl (Result - RootBits);
     while Result < kLongestCode do
     begin
@@ -294,16 +311,20 @@ begin
   Size := 0;
   Mask := 1;
   FillChar(Counts, SizeOf(Counts), 0);
+  { how many codes there are of each length }
   for I := 0 to Count - 1 do
     Inc(Counts[Lengths[I]]);
+  { there must be at least one }
   if Counts[0] = Count then
     Exit;
   Offsets[1] := 0;
   RootBits := 1;
   for I := 1 to kLongestCode do
   begin
+    { more than there can be of this length }
     if (I < kLongestCode) and (Counts[I] > 1 shl I) then
       Exit;
+    { the longest code tells how large the first table must be }
     if Counts[I] > 0 then
       RootBits := I;
     if I < kLongestCode then
@@ -311,6 +332,7 @@ begin
   end;
   if RootBits > kTableBits then
     RootBits := kTableBits;
+  { the codes, sorted by their length }
   SetLength(Sorted, Count);
   for I := 0 to Count - 1 do
     if Lengths[I] > 0 then
@@ -318,6 +340,7 @@ begin
       Sorted[Offsets[Lengths[I]]] := I;
       Inc(Offsets[Lengths[I]]);
     end;
+  { room for the largest table there may be }
   if Stream.CodeCount + kLargestTable > Length(Stream.Codes) then
     SetLength(Stream.Codes, Length(Stream.Codes) * 2 + kLargestTable * 2);
   Root := @Stream.Codes[Stream.CodeCount];
@@ -330,12 +353,14 @@ begin
     Size := 2;
     Exit(True);
   end;
+  { the first table }
   Mask := LongWord(1) shl RootBits - 1;
   Table := Root;
   TableSize := 1 shl RootBits;
   Size := TableSize;
   Low_ := $FFFFFFFF;
   Key := 0;
+  { the tree of the codes: how many nodes it has, and how many are still open }
   Nodes := 1;
   Open := 1;
   Next := 0;
@@ -347,6 +372,7 @@ begin
       Step := 2;
     Open := Open shl 1;
     Inc(Nodes, Open);
+    { too many codes for the bits there are }
     Dec(Open, Counts[I]);
     if Open < 0 then
       Exit;
@@ -356,6 +382,7 @@ begin
       Counts[I] := J;
       Code.Value := Sorted[Next];
       Inc(Next);
+      { short codes stand in the first table }
       if I <= RootBits then
       begin
         Code.Bits := I;
@@ -363,6 +390,7 @@ begin
       end
       else
       begin
+        { longer ones in a second, to which the first leads }
         if Key and Mask <> Low_ then
         begin
           Inc(Table, TableSize);
@@ -375,6 +403,7 @@ begin
         Code.Bits := I - RootBits;
         Put(@Table[Key shr RootBits]);
       end;
+      { each length has half as many places as the one before }
       Advance;
     end;
     Step := Step shl 1;
@@ -399,9 +428,11 @@ var
 begin
   Result := False;
   Stream := Default(TStream);
+  { the table for the codes of the lengths }
   if not BuildTable(LengthsOfLengths, Length(LengthsOfLengths), Stream, Size, Mask) then
     Exit;
   Left := Count;
+  { perhaps not all codes have a length in the file }
   if FBits.Read(1) <> 0 then
   begin
     Left := 2 + 2 * FBits.Read(3);
@@ -419,6 +450,7 @@ begin
     Inc(FBits.Used, Code.Bits);
     if FBits.IsOver then
       Break;
+    { a length as it is }
     if Code.Value < kRepeat then
     begin
       Lengths[Symbol] := Code.Value;
@@ -428,6 +460,7 @@ begin
     end
     else
     begin
+      { the last one several times, or many zeros }
       Times := FBits.Read(kExtraBits[Code.Value]) + kOffsets[Code.Value];
       if Symbol + Times > Count then
         Exit;
@@ -468,6 +501,7 @@ begin
   end
   else
   begin
+    { the lengths of the codes for the lengths, in the order of how often they are used }
     FillChar(LengthsOfLengths, SizeOf(LengthsOfLengths), 0);
     for I := 0 to FBits.Read(4) + 3 do
       LengthsOfLengths[kOrder[I]] := FBits.Read(3);
@@ -476,6 +510,7 @@ begin
   Result := Result and not FBits.IsAtEnd and BuildTable(Lengths, Count, Stream, Size, Mask);
 end;
 
+{ the groups of five tables, and which part of the picture has which }
 function TWebpLossless.ReadGroups(var Stream: TStream; Width, Height: LongInt; CanHaveParts: Boolean): Boolean;
 const
   kCounts: array[TCodeKind] of LongInt = (kLiterals + kLengths, kLiterals, kLiterals, kLiterals, kDistances);
@@ -492,20 +527,24 @@ var
   Codes: array[TCodeKind] of PCode;
 begin
   Result := False;
+  { one group for all, if nothing else is said }
   InFile := 1;
   Count := 1;
+  { a small picture says which group each square has }
   if CanHaveParts and (FBits.Read(1) <> 0) then
   begin
     Stream.PartBits := 2 + FBits.Read(3);
     Stream.PartsAcross := PartsOf(Width, Stream.PartBits);
     if not ReadSmall(Stream.PartsAcross, PartsOf(Height, Stream.PartBits), Stream.Parts) then
       Exit;
+    { the number stands in red and green }
     for I := 0 to High(Stream.Parts) do
     begin
       Stream.Parts[I] := (Stream.Parts[I] shr 8) and $FFFF;
       if Stream.Parts[I] >= LongWord(InFile) then
         InFile := Stream.Parts[I] + 1;
     end;
+    { the groups that are really used get numbers without gaps }
     SetLength(Numbers, InFile);
     for I := 0 to InFile - 1 do
       Numbers[I] := -1;
@@ -519,6 +558,7 @@ begin
       end;
       Stream.Parts[I] := Numbers[Stream.Parts[I]];
     end;
+    { one group needs no squares }
     if Count = 1 then
     begin
       Stream.Parts := nil;
@@ -530,6 +570,7 @@ begin
     SetLength(Numbers, 1);
     Numbers[0] := 0;
   end;
+  { there cannot be so many groups in what is left: it is an attack }
   if FBits.IsAtEnd or (Int64(FBits.Size - FBits.Position) * 8 + 64 < Int64(InFile) * kFewestBits) then
     Exit;
   SetLength(Stream.Groups, Count);
@@ -537,13 +578,16 @@ begin
   for I := 0 to InFile - 1 do
   begin
     Number := Numbers[I];
+    { five tables for each }
     for Kind := Low(TCodeKind) to High(TCodeKind) do
     begin
       Size := kCounts[Kind];
+      { the cache adds codes to green }
       if Kind = kGreen then
         Inc(Size, Length(Stream.Cache));
       if not ReadTable(Size, Lengths, Stream, Size, Mask) then
         Exit;
+      { a group that no square uses }
       if Number < 0 then
         Continue;
       Stream.Groups[Number].Start[Kind] := Stream.CodeCount;
@@ -551,6 +595,7 @@ begin
       Inc(Stream.CodeCount, Size);
     end;
   end;
+  { some groups can be read more quickly: all their pixels are alike but for green }
   for I := 0 to Count - 1 do
   begin
     Group := @Stream.Groups[I];
@@ -559,6 +604,7 @@ begin
     Group.IsSameButGreen := (Codes[kRed].Bits = 0) and (Codes[kBlue].Bits = 0) and (Codes[kAlpha].Bits = 0);
     if Group.IsSameButGreen then
     begin
+      { the colours that are always the same are put together once }
       Group.Same := LongWord(Codes[kAlpha].Value) shl 24 or LongWord(Codes[kRed].Value) shl 16 or Codes[kBlue].Value;
       Group.IsSame := (Codes[kGreen].Bits = 0) and (Codes[kGreen].Value < kLiterals);
       if Group.IsSame then
@@ -568,6 +614,7 @@ begin
   Result := True;
 end;
 
+{ one of the four ways in which the pixels were changed to make them smaller }
 function TWebpLossless.ReadTransform(var Width: LongInt; Height: LongInt): Boolean;
 var
   Transform: PTransform;
@@ -587,12 +634,14 @@ begin
   Transform.Height := Height;
   Result := True;
   case Kind of
+    { a small picture says how each square was changed }
     kPredictor, kCrossColor:
       begin
         Transform.Bits := 2 + FBits.Read(3);
         Result := ReadSmall(PartsOf(Width, Transform.Bits), PartsOf(Height, Transform.Bits), Read_);
         Transform.Data := Read_;
       end;
+    { the colours of a palette }
     kPalette:
       begin
         Colors := FBits.Read(8) + 1;
@@ -624,12 +673,14 @@ end;
 { all that comes before the pixels }
 function TWebpLossless.ReadStream(var Stream: TStream; Width, Height: LongInt; IsMain: Boolean): Boolean;
 begin
+  { first the changes, then the cache, and then the tables }
   Result := False;
   Stream := Default(TStream);
   if IsMain then
     while FBits.Read(1) <> 0 do
       if not ReadTransform(Width, Height) then
         Exit;
+  { the cache of colours, with 2 to 2048 places }
   if FBits.Read(1) <> 0 then
   begin
     Stream.CacheBits := FBits.Read(4);
@@ -649,6 +700,7 @@ var
   Done: LongInt;
 begin
   Pixels := nil;
+  { it is a stream like the main one, but without changes and without parts }
   if not ReadStream(Stream, Width, Height, False) then
     Exit(False);
   SetLength(Pixels, Width * Height);
@@ -661,9 +713,11 @@ var
   Bits: LongWord;
   Code: PCode;
 begin
+  { the code is looked up with the next 8 bits }
   Bits := FBits.Peek;
   Code := @Stream.Codes[Group.Start[Kind]];
   Inc(Code, Bits and Group.Mask[Kind]);
+  { it is longer: the rest is in a second table }
   if Code.Bits > kTableBits then
   begin
     Inc(FBits.Used, kTableBits);
@@ -680,6 +734,7 @@ var
 begin
   if Symbol < 4 then
     Exit(Symbol + 1);
+  { the larger the number, the more of its lowest bits stand behind the symbol }
   Bits := (Symbol - 2) shr 1;
   Result := (2 + Symbol and 1) shl Bits + FBits.Read(Bits) + 1;
 end;
@@ -695,8 +750,10 @@ const
     $64, $6C, $42, $4E, $76, $7A, $21, $2F, $75, $7B, $31, $3F, $63, $6D, $52, $5E, $00, $74, $7C, $41,
     $4F, $10, $20, $62, $6E, $30, $73, $7D, $51, $5F, $40, $72, $7E, $61, $6F, $50, $71, $7F, $60, $70);
 begin
+  { far away: simply so many pixels back }
   if Code > High(kNear) then
     Exit(Code - High(kNear));
+  { near: so many rows up, and so many pixels to one side }
   Result := (kNear[Code] shr 4) * Width + 8 - kNear[Code] and $F;
   if Result < 1 then
     Result := 1;
@@ -711,6 +768,7 @@ var
   Position, Last, Cached, Column, Row, Code, Red, Blue, Alpha, Count, Distance, I, Mask: LongInt;
   Group: PGroup;
 
+  { puts the pixels that have come since the last time into the cache }
   procedure Remember;
   begin
     while Cached < Position do
@@ -720,6 +778,7 @@ var
     end;
   end;
 
+  { the tables for the square in which the pixel is }
   procedure FindGroup; inline;
   begin
     if Stream.PartBits = 0 then
@@ -730,11 +789,13 @@ var
   end;
 
 begin
+  { goes on where the last call stopped }
   Position := Done;
   Cached := Done;
   Row := Position div Width;
   Column := Position mod Width;
   Last := Width * LastRow;
+  { how many pixels of a row share one group }
   Mask := -1;
   if Stream.PartBits > 0 then
     Mask := 1 shl Stream.PartBits - 1;
@@ -742,17 +803,22 @@ begin
     FindGroup;
   while Position < Last do
   begin
+    { another square begins }
     if Column and Mask = 0 then
       FindGroup;
+    { one pixel, if it is not a copy }
     Count := 1;
+    { no bits are needed for this one }
     if Group.IsSame then
       Pixels[Position] := Group.Same
     else
     begin
       FBits.Fill;
+      { green comes first, and tells what follows }
       Code := ReadSymbol(Stream, Group, kGreen);
       if FBits.IsOver then
         Break;
+      { a colour, of which red, blue and alpha follow }
       if Code < kLiterals then
       begin
         if Group.IsSameButGreen then
@@ -768,6 +834,7 @@ begin
           Pixels[Position] := LongWord(Alpha) shl 24 or LongWord(Red shl 16 or Code shl 8 or Blue);
         end;
       end
+      { a copy of pixels that were there before: how many, and how far back }
       else if Code < kLiterals + kLengths then
       begin
         Count := ReadAmount(Code - kLiterals);
@@ -776,11 +843,14 @@ begin
         Distance := DistanceOf(Width, ReadAmount(Distance));
         if FBits.IsOver then
           Break;
+        { it would begin before the picture, or go on beyond its end }
         if (Position < Distance) or (Width * Height - Position < Count) then
           Exit(False);
+        { one by one, since both may overlap }
         for I := Position to Position + Count - 1 do
           Pixels[I] := Pixels[I - Distance];
       end
+      { a colour from the cache, which gets the newest pixels first }
       else if Code < kLiterals + kLengths + Length(Stream.Cache) then
       begin
         Remember;
@@ -791,17 +861,20 @@ begin
     end;
     Inc(Position, Count);
     Inc(Column, Count);
+    { the end of the row, or of several if the copy was long }
     if Column >= Width then
     begin
       repeat
         Dec(Column, Width);
         Inc(Row);
+        { every 16 rows the changes are undone }
         if IsMain and (Row <= LastRow) and (Row mod kRowsAtOnce = 0) then
           FinishRows(Row);
       until Column < Width;
       if Stream.Cache <> nil then
         Remember;
     end;
+    { after a copy it may be another square }
     if (Column and Mask <> 0) and (Count > 1) and (Position < Last) then
       FindGroup;
   end;
@@ -809,6 +882,7 @@ begin
   Result := not FBits.IsAtEnd;
   if not Result then
     Exit;
+  { the rows that are left }
   if IsMain then
   begin
     if Row > LastRow then
@@ -820,17 +894,20 @@ begin
   Done := Position;
 end;
 
+{ rounded down, all four colours at once }
 function Average(A, B: LongWord): LongWord; inline;
 begin
   Result := ((A xor B) and $FEFEFEFE) shr 1 + A and B;
 end;
 
+{ each colour by itself, without carrying into the next }
 function AddPixels(A, B: LongWord): LongWord; inline;
 begin
   Result := LongWord(A and $FF00FF00 + B and $FF00FF00) and $FF00FF00 or
     (A and $00FF00FF + B and $00FF00FF) and $00FF00FF;
 end;
 
+{ to the nearest value of a byte }
 function Clip(Value: LongInt): LongWord; inline;
 begin
   if Value < 0 then
@@ -859,6 +936,7 @@ begin
     Result := B;
 end;
 
+{ A + B - C for each colour }
 function AddSubtract(A, B, C: LongWord): LongWord;
 var
   Shift: LongInt;
@@ -893,9 +971,11 @@ var
   Left, Guess: LongWord;
 begin
   Left := To_[-1];
+  { from left to right, as each pixel may depend on the one before }
   for I := 0 to Count - 1 do
   begin
     case Mode of
+      { the thirteen ways to guess, and black for any other }
       1: Guess := Left;
       2: Guess := Above[I];
       3: Guess := Above[I + 1];
@@ -912,11 +992,13 @@ begin
     else
       Guess := kBlack;
     end;
+    { what was read is the difference from the guess }
     Left := AddPixels(From[I], Guess);
     To_[I] := Left;
   end;
 end;
 
+{ the pixels were kept as their differences from a guess }
 procedure UndoPredictor(const Transform: TWebpLossless.TTransform; FirstRow, LastRow: LongInt; From, To_: PLongWord);
 var
   Row, X, Next, Width: LongInt;
@@ -925,6 +1007,7 @@ begin
   Width := Transform.Width;
   for Row := FirstRow to LastRow - 1 do
   begin
+    { above the first row there is nothing: black for the first pixel, then the one on the left }
     if Row = 0 then
     begin
       To_[0] := AddPixels(From[0], kBlack);
@@ -933,8 +1016,10 @@ begin
     else
     begin
       Modes := @Transform.Data[(Row shr Transform.Bits) * PartsOf(Width, Transform.Bits)];
+      { the first of each other row takes the pixel above }
       To_[0] := AddPixels(From[0], To_[-Width]);
       X := 1;
+      { one square after the other, as each has its own way to guess }
       while X < Width do
       begin
         Next := (X shr Transform.Bits + 1) shl Transform.Bits;
@@ -949,6 +1034,7 @@ begin
   end;
 end;
 
+{ red and blue were kept without what green says about them }
 procedure UndoCrossColor(const Transform: TWebpLossless.TTransform; FirstRow, LastRow: LongInt; From, To_: PLongWord);
 var
   Row, X, Red, Blue: LongInt;
@@ -961,6 +1047,7 @@ begin
     Tiles := @Transform.Data[(Row shr Transform.Bits) * PartsOf(Transform.Width, Transform.Bits)];
     for X := 0 to Transform.Width - 1 do
     begin
+      { the factors of the square }
       if X and (1 shl Transform.Bits - 1) = 0 then
       begin
         Factors := Tiles[X shr Transform.Bits];
@@ -970,8 +1057,10 @@ begin
       end;
       Pixel := From[X];
       Green := ShortInt((Pixel shr 8) and $FF);
+      { the factors have 5 bits after the point }
       Red := LongInt((Pixel shr 16) and $FF) + SarLongint(LongInt(GreenToRed) * Green, 5);
       Red := Red and $FF;
+      { blue depends on red too, as it is by now }
       Blue := LongInt(Pixel and $FF) + SarLongint(LongInt(GreenToBlue) * Green, 5) +
         SarLongint(LongInt(RedToBlue) * ShortInt(Red), 5);
       To_[X] := Pixel and $FF00FF00 or LongWord(Red) shl 16 or LongWord(Blue and $FF);
@@ -981,6 +1070,7 @@ begin
   end;
 end;
 
+{ the pixels were kept as places in a palette }
 procedure UndoPalette(const Transform: TWebpLossless.TTransform; Rows: LongInt; From, To_: PLongWord);
 var
   Row, X, Bits: LongInt;
@@ -993,6 +1083,7 @@ begin
   begin
     for X := 0 to Transform.Width - 1 do
     begin
+      { one number holds 1, 2, 4 or 8 pixels }
       if X and (1 shl Transform.Bits - 1) = 0 then
       begin
         Packed_ := (From^ shr 8) and $FF;
@@ -1012,6 +1103,7 @@ var
   From, To_, Shifted: PLongWord;
   Transform: PTransform;
 begin
+  { at most 16 rows at a time }
   while FRowsDone < LastRow do
   begin
     First := FRowsDone;
@@ -1021,6 +1113,7 @@ begin
     From := @FPixels[First * FStride];
     { before it there is one row }
     To_ := @FFinished[FWidth];
+    { the last change is undone first }
     for I := FTransformCount - 1 downto 0 do
     begin
       Transform := @FTransforms[I];
@@ -1028,10 +1121,12 @@ begin
         kPredictor:
           begin
             UndoPredictor(Transform^, First, First + Rows, From, To_);
+            { the last row is kept, since the next ones are guessed from it }
             if First + Rows < Transform.Height then
               Move(To_[(Rows - 1) * Transform.Width], To_[-Transform.Width], Transform.Width * SizeOf(To_^));
           end;
         kCrossColor: UndoCrossColor(Transform^, First, First + Rows, From, To_);
+        { red and blue were kept as their differences from green }
         kSubtractGreen:
           for N := 0 to Rows * Transform.Width - 1 do
             To_[N] := From[N] and $FF00FF00 or
@@ -1048,6 +1143,7 @@ begin
           else
             UndoPalette(Transform^, Rows, From, To_);
       end;
+      { the next change goes on with this result }
       From := To_;
     end;
     Inc(FRowsDone, Rows);
@@ -1055,6 +1151,7 @@ begin
   end;
 end;
 
+{ the rows of a picture go straight to where they were asked for }
 procedure TWebpLossless.WriteRows(Row, Count: LongInt; Pixels: PLongWord);
 var
   X, Y: LongInt;
@@ -1064,6 +1161,7 @@ begin
   begin
     Line := FTarget + Y * FTargetStride;
     Move(Pixels^, Line^, FWidth * SizeOf(Line^));
+    { what is not opaque is multiplied by its alpha }
     if FPremultiply then
       for X := 0 to FWidth - 1 do
         if Line[X] shr 24 <> 255 then
@@ -1088,12 +1186,14 @@ begin
   Result := ReadWebpLosslessInfo(FBits.Data, FBits.Size, Width_, Height_, HasAlpha);
   if not Result then
     Exit;
+  { the same header once more, to get past it }
   FBits.Read(8);
   FBits.Read(2 * kSideBits - 8);
   FBits.Read(12);
   Result := not FBits.IsAtEnd and ReadAlphaHeader(Width_, Height_, WriteRows);
 end;
 
+{ alpha has only the stream, and no header }
 function TWebpLossless.ReadAlphaHeader(Width, Height: LongInt; OnRows: TWebpRowsProc): Boolean;
 begin
   FOnRows := OnRows;
@@ -1102,12 +1202,14 @@ begin
   Result := ReadStream(FMain, Width, Height, True);
   if not Result then
     Exit;
+  { room for the pixels as they were read, and for 16 finished rows }
   SetLength(FPixels, FStride * Height);
   SetLength(FFinished, Width * (kRowsAtOnce + 1));
 end;
 
 function TWebpLossless.ReadRows(LastRow: LongInt): Boolean;
 begin
+  { they may be finished already }
   Result := (FRowsDone >= LastRow) or
     ReadStreamPixels(FMain, @FPixels[0], FStride, FHeight, LastRow, True, FPixelsRead);
 end;

@@ -16,6 +16,7 @@ uses base.strings.string_view, blink.heap;
 type
   THyphenation = class(TGarbageCollected)
   private
+    { the values of hyphenate-limit-chars }
     FMinWordLength, FMinPrefixLength, FMinSuffixLength: LongInt;
   public
     { for words with a capital letter at the beginning; else those stay whole }
@@ -47,6 +48,7 @@ const
 constructor THyphenation.Create;
 begin
   inherited;
+  { the usual ones }
   SetLimits(0, 0, 0);
 end;
 
@@ -59,19 +61,23 @@ begin
   if AWord = 0 then AWord := kDefaultMinWordLength;
   FMinPrefixLength := APrefix;
   FMinSuffixLength := ASuffix;
+  { a shorter word could not have both parts }
   FMinWordLength := Max(AWord, APrefix + ASuffix);
 end;
 
 function THyphenation.ShouldHyphenateWord(const Word: TStringView16): Boolean;
 begin
+  { a name is not divided unless somebody wants it }
   Result := (Word.Len >= FMinWordLength) and (HyphenateCapitalizedWord or not u_isupper(Ord(Word.Data^)));
 end;
 
 function THyphenation.FirstHyphenLocation(const Word: TStringView16; AfterIndex: LongInt): LongInt;
 var Locations: TArray<LongInt>; I: LongInt;
 begin
+  { not before the shortest beginning }
   AfterIndex := Max(AfterIndex, FMinPrefixLength - 1);
   Locations := HyphenLocations(Word);
+  { from the first place on, as they are sorted the other way round }
   for I := High(Locations) downto 0 do
     if Locations[I] > AfterIndex then
       Exit(Locations[I]);
@@ -84,7 +90,9 @@ begin
   Result := nil;
   if Word.Len < FMinWordLength then
     Exit;
+  { from the end of the word to its beginning }
   Location := LastHyphenLocation(Word, Word.Len - FMinSuffixLength + 1);
+  { 0 also ends it }
   while Location >= FMinPrefixLength do
   begin
     Insert(Location, Result, Length(Result));

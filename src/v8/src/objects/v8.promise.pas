@@ -22,6 +22,7 @@ const
   kResolveThenableTask = 3;
 
 type
+  { the order matters: the numbers are the lowest bits of the flags }
   TPromiseState = (kPending, kFulfilled, kRejected);
 
   { goes on with whatever waited. It should not throw }
@@ -35,15 +36,18 @@ type
 var
   { a MICROTASK, or 0 if none of them runs }
   CurrentTask: TTagged;
+  { for the events unhandledrejection and rejectionhandled of the browser }
   RejectionTracker: TRejectionTracker;
   UncaughtHandler: TUncaughtHandler;
 
 function NewPromise: TTagged;
+{ whether it is still open }
 function PromiseState(Promise: TTagged): TPromiseState; inline;
 { or why it was rejected }
 function PromiseResult(Promise: TTagged): TTagged; inline;
 function IsPromise(V: TTagged): Boolean; inline;
 
+{ the promise must not be settled yet. This holds for the next one too }
 procedure FulfillPromise(Promise, Value: TTagged);
 procedure RejectPromise(Promise, Reason: TTagged);
 { follows Value if that has a method then }
@@ -66,10 +70,12 @@ function PromiseOfResolveFunction(F: TTagged): TTagged;
 function RegisterReaction(Code: TReactionCode): LongInt;
 { Code of that number will be called with Target when Value, which need not be a promise, is settled. It may throw }
 procedure Await(Value: TTagged; Reaction: LongInt; Target: TTagged);
+{ nobody is told that its rejection has no handler }
 procedure MarkAsHandled(Promise: TTagged);
 
 { --- what is to be done later --- }
 
+{ what queueMicrotask does }
 procedure EnqueueMicrotask(Callback: TTagged);
 { all of them, and those that they add }
 procedure RunMicrotasks;
@@ -95,6 +101,7 @@ var
   { a FIXED_ARRAY: the first is how many }
   Kept: TTagged;
   IsRunning: Boolean;
+  { the code for each number that RegisterReaction gave }
   Reactions: array of TReactionCode;
   { their numbers }
   ResolveFunctionId, RejectFunctionId, ExecutorId: LongInt;
@@ -122,6 +129,7 @@ end;
 function NewPromise: TTagged;
 begin
   Result := NewJSObjectFromMap(InitialMap(Native(TNativeSlot.sPromiseFunction)));
+  { there is no reaction so far }
   PromiseOf(Result).ReactionsOrResult := UndefinedValue;
   PromiseOf(Result).Flags := 0;
 end;
@@ -141,9 +149,11 @@ begin
   Capacity := 0;
   if Queue <> 0 then
     Capacity := FixedArray(Queue).Length;
+  { the ring is full }
   if QueueCount = Capacity then
   begin
     Bigger := NewFixedArray(Capacity * 2 + 64);
+    { in the new one the tasks begin at 0 again }
     for I := 0 to QueueCount - 1 do
       FixedArray(Bigger).Items[I] := FixedArray(Queue).Items[(QueueStart + I) mod Capacity];
     Queue := Bigger;
@@ -160,6 +170,7 @@ var
 begin
   V := NewStruct(TInstanceType.MICROTASK);
   Result := At(V);
+  { the page where it was made. The task runs there later }
   Result.Kind := Smi(Kind);
   Result.Context := CurrentNativeContext;
   Result.Callable := Callable;
@@ -176,6 +187,7 @@ end;
 
 { the page of a function. Of a proxy that is gone the current one }
 function RealmOf(V: TTagged): TTagged;
+{ a proxy belongs to the page of its target }
 begin
   while HasType(V, TInstanceType.JS_PROXY) and (PJSProxy(At(V)).Handler <> NullValue) do
     V := PJSProxy(At(V)).Target;
@@ -190,16 +202,19 @@ var
   Handler: TTagged;
   Task: PMicrotask;
 begin
+  { which handler depends on what happened }
   if IsRejected then
     Handler := Reaction.RejectHandler
   else
     Handler := Reaction.FulfillHandler;
   Task := NewTask(kFulfillTask + Ord(IsRejected), Handler, Value, Reaction.PromiseOrCapability);
   Task.Context := Reaction.Context;
+  { a handler runs in its own page }
   if IsReceiver(Handler) then
     Task.Context := RealmOf(Handler);
 end;
 
+{ takes one handler and settles the promise that then returned with its answer }
 procedure RunReaction(Task: PMicrotask; IsRejected: Boolean);
 var
   Answer: TTagged;
@@ -210,22 +225,27 @@ var
   end;
 
 begin
+  { a small number: the engine itself waits, and not a script }
   if IsSmi(Task.Callable) then
   begin
     Reactions[SmiValue(Task.Callable)](Task.PromiseOrCapability, Task.Argument, IsRejected);
     Exit;
   end;
+  { no handler, so the value goes on as it is, and so does a rejection }
   if Task.Callable = UndefinedValue then
     Answer := Task.Argument
   else if TryRun(CallHandler) then
+    { a handler that returns has dealt with the rejection }
     IsRejected := False
   else
   begin
+    { the script is to be stopped, so nothing may catch this }
     if IsTerminating then
       Rethrow;
     Answer := CaughtException;
     IsRejected := True;
   end;
+  { nobody is interested in the answer }
   if Task.PromiseOrCapability = UndefinedValue then
     Exit;
   if IsRejected then
@@ -239,6 +259,7 @@ function IsUntouchedPromise(V, Then_: TTagged): Boolean;
 var
   P: TOwnProperty;
 begin
+  { it is a promise of ours, and no script has changed then, constructor or species }
   Result := IsPromise(V) and (Then_ = Native(TNativeSlot.sPromiseThen)) and
     (DataProperty(V, Str[sConstructor]) = Native(TNativeSlot.sPromiseFunction)) and
     GetOwn(Native(TNativeSlot.sPromiseFunction), KeyOfName(Sym[ySpecies]), P) and
@@ -255,16 +276,19 @@ var
   end;
 
 begin
+  { the short way gives the same result with fewer objects }
   if IsUntouchedPromise(Task.Argument, Task.Then_) then
   begin
     PerformPromiseThen(Task.Argument, UndefinedValue, UndefinedValue, Task.PromiseOrCapability);
     Exit;
   end;
+  { the long way: call its method then with two new functions }
   MakeResolvingFunctions(Task.PromiseOrCapability, Resolve, Reject);
   if TryRun(CallThen) then
     Exit;
   if IsTerminating then
     Rethrow;
+  { what then throws rejects the promise }
   Call(Reject, UndefinedValue, CaughtException);
 end;
 
@@ -275,6 +299,7 @@ var
 
   procedure Run;
   begin
+    { each task runs in its own page }
     CurrentNativeContext := Task.Context;
     CurrentContext := Task.Context;
     case SmiValue(Task.Kind) of
@@ -286,26 +311,32 @@ var
   end;
 
 begin
+  { a script that is called by a task cannot start this again }
   if IsRunning then
     Exit;
   IsRunning := True;
   Context := CurrentNativeContext;
+  { a task may add more of them, and these run too }
   while (QueueCount > 0) and not IsTerminating do
   begin
     Tagged := FixedArray(Queue).Items[QueueStart];
+    { the queue must not keep it alive }
     FixedArray(Queue).Items[QueueStart] := UndefinedValue;
     QueueStart := (QueueStart + 1) mod FixedArray(Queue).Length;
     Dec(QueueCount);
     Task := At(Tagged);
     CurrentTask := Tagged;
+    { one task that throws does not stop the others }
     if not TryRun(Run) and not IsTerminating and Assigned(UncaughtHandler) then
       UncaughtHandler(CaughtException);
     CurrentTask := 0;
     CurrentNativeContext := Context;
     CurrentContext := Context;
   end;
+  { those that are left will never run }
   if IsTerminating then
     QueueCount := 0;
+  { this job is over, so these objects may go }
   Kept := 0;
   IsRunning := False;
 end;
@@ -317,9 +348,11 @@ begin
   if Kept = 0 then
   begin
     Kept := NewFixedArray(16);
+    { the first place is for the count, which includes itself }
     FixedArray(Kept).Items[0] := Smi(1);
   end;
   Count := SmiValue(FixedArray(Kept).Items[0]);
+  { often the same object is read several times in a row }
   if FixedArray(Kept).Items[Count - 1] = V then
     Exit;
   if Count = FixedArray(Kept).Length then
@@ -346,6 +379,7 @@ begin
     Reversed := Reaction;
     Reaction := Next;
   end;
+  { the same place now holds the result }
   P.ReactionsOrResult := Value;
   P.Flags := Smi(SmiValue(P.Flags) or Ord(State));
   while Reversed <> UndefinedValue do
@@ -362,6 +396,7 @@ end;
 
 procedure RejectPromise(Promise, Reason: TTagged);
 begin
+  { tell the browser, unless somebody waits for it already }
   if (SmiValue(PromiseOf(Promise).Flags) and kHasHandler = 0) and Assigned(RejectionTracker) then
     RejectionTracker(Promise, Reason);
   Settle(Promise, Reason, TPromiseState.kRejected);
@@ -378,17 +413,20 @@ var
   end;
 
 begin
+  { a promise that waits for itself would never be settled }
   if Value = Promise then
   begin
     RejectPromise(Promise, NewError(TErrorKind.kTypeError, TMessageTemplate.kPromiseCyclic, Value));
     Exit;
   end;
+  { anything but an object is simply the result }
   if not IsReceiver(Value) then
   begin
     FulfillPromise(Promise, Value);
     Exit;
   end;
   Then_ := UndefinedValue;
+  { reading the property may run a getter that throws }
   if not TryRun(GetThen) then
   begin
     if IsTerminating then
@@ -401,6 +439,7 @@ begin
     FulfillPromise(Promise, Value);
     Exit;
   end;
+  { then is called later and not right now, as the specification says }
   Task := NewTask(kResolveThenableTask, UndefinedValue, Value, Promise);
   Task.Then_ := Then_;
   Task.Context := RealmOf(Then_);
@@ -417,6 +456,7 @@ function WasCalled(F: TTagged): Boolean;
 var
   Cell: TTagged;
 begin
+  { the two functions share one cell, so that only the first call counts }
   Cell := ClosureSlot(F, kSlotCell)^;
   Result := FixedArray(Cell).Items[0] = TrueValue;
   FixedArray(Cell).Items[0] := TrueValue;
@@ -424,6 +464,7 @@ end;
 
 function ResolveFunction(const A: TArguments): TTagged;
 begin
+  { A[0] is undefined if nothing was given }
   if not WasCalled(A.Callee) then
     ResolvePromise(ClosureSlot(A.Callee, kSlotPromise)^, A[0]);
   Result := UndefinedValue;
@@ -440,12 +481,14 @@ procedure MakeResolvingFunctions(Promise: TTagged; out Resolve, Reject: TTagged)
 var
   Cell: TTagged;
 begin
+  { the numbers are the same for all, so register them once }
   if ResolveFunctionId = 0 then
   begin
     ResolveFunctionId := RegisterBuiltin(ResolveFunction);
     RejectFunctionId := RegisterBuiltin(RejectFunction);
   end;
   Cell := NewArrayOf([FalseValue]);
+  { one parameter, and two slots for what it knows }
   Resolve := NewBuiltinClosure(ResolveFunctionId, EmptyString, 1, 2);
   ClosureSlot(Resolve, kSlotPromise)^ := Promise;
   ClosureSlot(Resolve, kSlotCell)^ := Cell;
@@ -458,6 +501,7 @@ function PromiseOfResolveFunction(F: TTagged): TTagged;
 begin
   Result := 0;
   if (ResolveFunctionId <> 0) and IsJSFunction(F) and
+    { the code of a builtin is its number }
     (Shared(JSFunction(F).Shared).FunctionData = Smi(ResolveFunctionId)) then
     Result := ClosureSlot(F, kSlotPromise)^;
 end;
@@ -468,6 +512,7 @@ var
   C: PPromiseCapability;
 begin
   C := At(ClosureSlot(A.Callee, 0)^);
+  { the constructor called us twice }
   if (C.Resolve <> UndefinedValue) or (C.Reject <> UndefinedValue) then
     ThrowTypeError(TMessageTemplate.kPromiseExecutorAlreadyInvoked);
   C.Resolve := A[0];
@@ -487,6 +532,7 @@ begin
   C.Promise := UndefinedValue;
   C.Resolve := UndefinedValue;
   C.Reject := UndefinedValue;
+  { for our own promises no call is needed }
   if Constructor_ = Native(TNativeSlot.sPromiseFunction) then
   begin
     C.Promise := NewPromise;
@@ -495,9 +541,11 @@ begin
   end;
   if ExecutorId = 0 then
     ExecutorId := RegisterBuiltin(Executor);
+  { any other constructor gets a function that remembers what it is given }
   F := NewBuiltinClosure(ExecutorId, EmptyString, 2, 1);
   ClosureSlot(F, 0)^ := Result;
   F := Construct(Constructor_, [F]);
+  { it has not called the function, or not with functions }
   if not IsCallable(C.Resolve) or not IsCallable(C.Reject) then
     ThrowTypeError(TMessageTemplate.kPromiseNonCallable);
   C.Promise := F;
@@ -505,6 +553,7 @@ end;
 
 procedure ResolveCapability(Capability, Value: TTagged);
 begin
+  { a plain promise is settled directly, without the two functions }
   if IsPromise(Capability) then
     ResolvePromise(Capability, Value)
   else
@@ -529,6 +578,7 @@ end;
 
 function PromiseResolve(Constructor_, Value: TTagged): TTagged;
 begin
+  { it is one already, so do not wrap it again }
   if IsPromise(Value) and (GetProperty(Value, Str[sConstructor]) = Constructor_) then
     Exit(Value);
   if Constructor_ = Native(TNativeSlot.sPromiseFunction) then
@@ -553,6 +603,7 @@ begin
   R.PromiseOrCapability := Capability;
   R.Context := CurrentNativeContext;
   R.Next := UndefinedValue;
+  { still open: put it into the list }
   if PromiseState(Promise) = TPromiseState.kPending then
   begin
     R.Next := PromiseOf(Promise).ReactionsOrResult;
@@ -560,9 +611,11 @@ begin
   end
   else
   begin
+    { it was reported as unhandled, but now somebody waits. The hole tells that }
     if (PromiseState(Promise) = TPromiseState.kRejected) and Assigned(RejectionTracker) and
       (SmiValue(PromiseOf(Promise).Flags) and kHasHandler = 0) then
       RejectionTracker(Promise, TheHoleValue);
+    { it is settled already, so the handler can run soon }
     EnqueueReaction(R, PromiseResult(Promise), PromiseState(Promise) = TPromiseState.kRejected);
   end;
   MarkAsHandled(Promise);
@@ -580,6 +633,7 @@ begin
   PerformPromiseThen(PromiseResolve(Native(TNativeSlot.sPromiseFunction), Value), Smi(Reaction), Smi(Reaction), Target);
 end;
 
+{ the garbage collector has to find these }
 initialization
   RegisterRoots(@Queue, 1);
   RegisterRoots(@CurrentTask, 1);

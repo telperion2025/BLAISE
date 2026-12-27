@@ -51,6 +51,7 @@ implementation
 
 uses Math, skia.color;
 
+{ a curve, and the colours that red, green and blue are }
 class function TSkColorSpace.Create(const ATransfer: TSkTransferFunction;
   const AToXYZD50: TSkMatrix3x3): TSkColorSpace;
 begin
@@ -58,16 +59,19 @@ begin
   Result.ToXYZD50 := AToXYZD50;
 end;
 
+{ what screens and pages use }
 class function TSkColorSpace.SRGB: TSkColorSpace;
 begin
   Result := Create(kSkTransferSRGB, kSkGamutSRGB);
 end;
 
+{ the same colours with a straight curve }
 class function TSkColorSpace.SRGBLinear: TSkColorSpace;
 begin
   Result := Create(kSkTransferLinear, kSkGamutSRGB);
 end;
 
+{ compared byte for byte }
 function TSkColorSpace.HasSameTransfer(const Other: TSkColorSpace): Boolean;
 begin
   Result := CompareByte(Transfer, Other.Transfer, SizeOf(Transfer)) = 0;
@@ -78,8 +82,10 @@ begin
   Result := CompareByte(ToXYZD50, Other.ToXYZD50, SizeOf(ToXYZD50)) = 0;
 end;
 
+{ True if it changes nothing }
 function IsLinear(const T: TSkTransferFunction): Boolean;
 begin
+  { bytes are compared, so only the exact numbers count }
   Result := CompareByte(T, kSkTransferLinear, SizeOf(T)) = 0;
 end;
 
@@ -100,6 +106,7 @@ begin
   Result := IsNear(T.A, 1) and IsNear(T.B, 0) and IsNear(T.E, 0) and IsNear(T.G, G) and (T.D <= 0);
 end;
 
+{ files have such numbers with small errors }
 function IsNearlySRGBGamut(const M: TSkMatrix3x3): Boolean;
 var
   Row, Column: LongInt;
@@ -112,6 +119,7 @@ end;
 
 function SkIsUsableTransfer(const T: TSkTransferFunction): Boolean;
 begin
+  { powers and factors that would go down or give no number are not used }
   Result := not IsInfinite(T.A + T.B + T.C + T.D + T.E + T.F + T.G) and (T.A >= 0) and (T.C >= 0) and (T.D >= 0) and
     (T.G >= 0) and (T.A * T.D + T.B >= 0);
 end;
@@ -124,6 +132,7 @@ var
 begin
   T := ATransfer;
   Space := Create(T, AToXYZD50);
+  { most pictures are sRGB, or nearly }
   if Space.IsNearly(SRGB) then
   begin
     Space := SRGB;
@@ -132,6 +141,7 @@ begin
   if not InvertMatrix(AToXYZD50, Inverse) or not SkIsUsableTransfer(T) then
     Exit(False);
   Result := True;
+  { the known curves have faster steps }
   if IsNearlySRGB(T) then
     T := kSkTransferSRGB
   else if IsNearlyPower(T, Single(2.2)) then
@@ -141,6 +151,7 @@ begin
   else
     Exit;
   Space.Transfer := T;
+  { the colours themselves too, where the curve is known }
   if (IsNearlySRGB(T) or IsLinear(T)) and IsNearlySRGBGamut(AToXYZD50) then
     Space.ToXYZD50 := kSkGamutSRGB;
 end;
@@ -167,7 +178,9 @@ const
     Column: LongInt;
     Sum: Single;
   begin
+    { one number of the result, in linear light }
     Sum := 0;
+    { light from all three into one number of XYZ }
     for Column := 0 to 2 do
       Sum := Sum + ToXYZ.Vals[Row, Column] * Linear[Column, kBytes[Pixel * 3 + Column]];
     Result := Trunc(EnsureRange(Sum, 0, 1) * 255 + Single(0.5));
@@ -176,8 +189,10 @@ const
 var
   Pixel, Row: LongInt;
 begin
+  { three bytes are a pixel, so 84 of them }
   for Pixel := 0 to 83 do
     for Row := 0 to 2 do
+      { one step more or less is not seen }
       if Abs(ToByte(LinearA, ToXYZA, Pixel, Row) - ToByte(LinearB, ToXYZB, Pixel, Row)) > 1 then
         Exit(False);
   Result := True;
@@ -189,33 +204,39 @@ var
 begin
   for I := 0 to 255 do
   begin
+    { the same curve for all three }
     Result[0, I] := EvaluateTransferApproximate(Transfer, I * Single(1 / 255));
     for Channel := 1 to 2 do
       Result[Channel, I] := Result[0, I];
   end;
 end;
 
+{ True if nobody could see the difference }
 function TSkColorSpace.IsNearly(const Other: TSkColorSpace): Boolean;
 begin
   Result := SkLookNearlyEqual(LinearBytes, ToXYZD50, Other.LinearBytes, Other.ToXYZD50);
 end;
 
+{ only the steps that are really needed are added }
 procedure SkAppendColorSpaceSteps(var P: TSkRasterPipeline; const Src: TSkColorSpace;
   SrcAlpha: TSkAlphaType; const Dst: TSkColorSpace; DstAlpha: TSkAlphaType);
 var
   Unpremul, Linearize, ChangeGamut, Encode, Premul: Boolean;
   FromXYZD50, M: TSkMatrix3x3; Numbers: PSingle; Row, Column: LongInt;
 begin
+  { which of the steps are needed at all }
   Linearize := not IsLinear(Src.Transfer);
   Encode := not IsLinear(Dst.Transfer);
   Unpremul := SrcAlpha = kSkPremul;
   Premul := DstAlpha = kSkPremul;
   ChangeGamut := not Src.HasSameGamut(Dst);
+  { there and back again would be for nothing }
   if Linearize and Encode and not ChangeGamut and Src.HasSameTransfer(Dst) then
   begin
     Linearize := False;
     Encode := False;
   end;
+  { the same for dividing by alpha and multiplying again }
   if Unpremul and Premul and not Linearize and not Encode then
   begin
     Unpremul := False;
@@ -223,25 +244,30 @@ begin
   end;
   if Unpremul then P.Append(TSkPipelineOp.Unpremul);
   if Linearize then P.AppendTransferFunction(Src.Transfer);
+  { from the one space over XYZ to the other }
   if ChangeGamut then
   begin
     if not InvertMatrix(Dst.ToXYZD50, FromXYZD50) then InvertMatrix(kSkGamutSRGB, FromXYZD50);
     M := ConcatMatrices(FromXYZD50, Src.ToXYZD50);
     Numbers := P.Arena.AllocSingles(9);
     for Row := 0 to 2 do
+      { the steps want it by columns }
       for Column := 0 to 2 do Numbers[Column * 3 + Row] := M.Vals[Row, Column];
     P.Append(TSkPipelineOp.Matrix3x3, Numbers);
   end;
+  { the other way round for the target }
   if Encode then P.AppendTransferFunction(InvertTransferApproximate(Dst.Transfer));
   if Premul then P.Append(TSkPipelineOp.Premul);
 end;
 
+{ the picture is changed where it is }
 procedure SkConvertToSRGB(const Pixels: TSkPixmap; const Src: TSkColorSpace);
 var
   Arena: TSkPipelineArena;
   P: TSkRasterPipeline;
   Memory: TSkMemoryContext;
 begin
+  { read, changed and written back at the same place }
   Arena := TSkPipelineArena.Create;
   P := TSkRasterPipeline.Create(Arena);
   Memory.Pixels := Pointer(Pixels.Pixels);

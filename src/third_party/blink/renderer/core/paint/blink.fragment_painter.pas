@@ -101,6 +101,7 @@ type
     procedure RecordWindow;
   end;
 
+{ inside of a box the phase is the ordinary one again }
 function ForDescendants(Phase: TPaintPhase): TPaintPhase;
 begin
   case Phase of
@@ -111,6 +112,7 @@ begin
   end;
 end;
 
+{ then it is drawn by its layer, and not by the box around it }
 function HasOwnLayer(Fragment: TPhysicalFragment): Boolean;
 var
   Data: TObjectPaint;
@@ -123,6 +125,7 @@ end;
 
 function IsVisible(Fragment: TPhysicalBoxFragment): Boolean;
 begin
+  { such as an empty cell whose borders are hidden }
   if Fragment.IsHiddenForPaint then
     Exit(False);
   { cells of a row that is hidden can be visible, and show its background }
@@ -141,7 +144,9 @@ end;
 
 procedure TPagePainter.BeginItem;
 begin
+  { items are never within each other }
   Assert(FContext = nil);
+  { all that draws a box goes to this recorder until the end }
   FContext := FArtifact.BeginItem;
   FDecorations.Context := FContext;
 end;
@@ -153,12 +158,15 @@ begin
   FArtifact.EndItem(VisualRect, kNoRasterOutset, Kind);
 end;
 
+{ the letters that a background shows through, in their place }
 procedure TPagePainter.PaintTextMask(const MaskRect: TRect);
 var
   Item: TFragmentItem;
 begin
+  { of a whole block }
   if FMaskItem < 0 then
     PaintObject(FMaskBox, kTextClipPhase, FMaskOffset)
+  { of an inline box: only what stands in it }
   else
   begin
     Item := FMaskBox.Items.Items[FMaskItem];
@@ -167,6 +175,7 @@ begin
   end;
 end;
 
+{ a mask element of an svg, used for a box }
 procedure TPagePainter.PaintSVGMask(Url: TCSSValue; const Box: TRectF; Zoom: Single; Composite: TSkBlendMode;
   AppliesType: Boolean);
 var
@@ -183,14 +192,17 @@ var
   M: TTransform;
 begin
   FDecorations.HasViewport := False;
+  { only a fixed background needs to know }
   if not HasWord(Style.BackgroundAttachment, Kw.kFixed) then
     Exit;
+  { with a transform around it, fixed means the same as scroll }
   while Box <> nil do
   begin
     if Box.IsBox and Box.Style.HasTransform then
       Exit;
     Box := Box.Parent;
   end;
+  { how the window lies in the space that is being drawn in }
   if not SourceToDestinationProjection(PaintOf(FView).State.Transform, FArtifact.State.Transform, M) then
     Exit;
   FDecorations.HasViewport := True;
@@ -207,6 +219,7 @@ begin
   { a picture, an inline-block and such in a line is drawn as a whole }
   if Fragment.IsPaintedAtomically and not HasOwnLayer(Fragment) and (Phase <> kTextClipPhase) then
   begin
+    { it stands among the letters, so it is drawn with them }
     if Phase <> kForegroundPhase then
       Exit;
     PaintInPhase(Fragment, kBlockBackgroundPhase);
@@ -226,6 +239,7 @@ var
   T: TVector2dF;
 begin
   Data := PaintOf(Fragment.LayoutObject);
+  { pictures and an svg have their own way }
   if Fragment.LayoutObject.IsReplaced then
   begin
     PaintReplacedObject(Fragment, Phase);
@@ -246,7 +260,9 @@ begin
       FContext.Restore;
     Exit;
   end;
+  { the state that was there is put back at the end }
   Before := FArtifact.State;
+  { a box that is moved a little for sharp edges has its own transform, even without a layer }
   if Data.HasOffsetTranslation and (Data.Layer = nil) then
   begin
     Own := Before;
@@ -254,8 +270,10 @@ begin
     FArtifact.State := Own;
   end;
   Own := FArtifact.State;
+  { the background can be on the box itself, or move with what it contains }
   if Phase in [kBlockBackgroundPhase, kSelfBlockBackgroundPhase] then
   begin
+    { the root has a transform or an effect, so its background goes with it }
     if (Fragment.LayoutObject = FView) and HasOwnRootState then
     begin
       InBorderBox := False;
@@ -265,6 +283,7 @@ begin
       FDecorations.LocateBackground(Fragment, InBorderBox, InContents);
     FDecorations.SkipsBackground := not InBorderBox;
     PaintObject(Fragment, kSelfBlockBackgroundPhase, Data.PaintOffset);
+    { even without a background there, the place has to be known for scrolling }
     if InContents or HasScroll(Data) and ((Fragment.LayoutObject = FView) or ScrollsOverflow(Fragment)) then
     begin
       FArtifact.State := Data.Contents;
@@ -278,6 +297,7 @@ begin
   end;
   if not (Phase in [kSelfBlockBackgroundPhase, kSelfOutlinePhase]) then
   begin
+    { what it contains may be clipped and scrolled }
     FArtifact.State := Data.Contents;
     case Phase of
       kBlockBackgroundPhase: PaintObject(Fragment, kDescendantBlockBackgroundsPhase, Data.ContentsOffset);
@@ -287,10 +307,13 @@ begin
     end;
     FArtifact.State := Own;
   end;
+  { over the text }
   if Phase = kForegroundPhase then
     PaintCaretOf(Fragment, Data.PaintOffset);
+  { a layer does it itself, after all that is in it }
   if (Phase = kForegroundPhase) and not HasOwnLayer(Fragment) then
     PaintResizerOf(Fragment, Data.PaintOffset);
+  { the outline is over everything, and is not clipped }
   if Phase in [kOutlinePhase, kSelfOutlinePhase] then
     PaintObject(Fragment, kSelfOutlinePhase, Data.PaintOffset);
   FArtifact.State := Before;
@@ -302,15 +325,19 @@ var
   Rects: TOutlineRects;
 begin
   IsShown := IsVisible(Fragment);
+  { the box only, without its children }
   if Phase = kSelfBlockBackgroundPhase then
   begin
     if IsShown then
       PaintDecorations(Fragment, Offset);
     Exit;
   end;
+  { then its children, in lines or as blocks }
   if Phase <> kSelfOutlinePhase then
   begin
+    { floats have a phase of their own }
     if Phase <> kFloatPhase then
+      { a box has either lines or blocks in it }
       if Fragment.Items <> nil then
         PaintLines(Fragment, Phase, Offset)
       else if not Fragment.IsInlineFormattingContext then
@@ -318,8 +345,10 @@ begin
     if (Phase in [kFloatPhase, kTextClipPhase]) and Fragment.HasFloatingDescendantsForPaint then
       PaintFloats(Fragment, Phase);
   end;
+  { hidden boxes can have children that are seen, so they come first }
   if not IsShown then
     Exit;
+  { collapsed borders belong to the table, and lie over the backgrounds of its cells }
   if (Phase = kDescendantBlockBackgroundsPhase) and Fragment.IsTable and Fragment.HasCollapsedBorders then
   begin
     BeginItem;
@@ -329,6 +358,7 @@ begin
   if (Phase in [kOutlinePhase, kSelfOutlinePhase]) and Fragment.Style.HasOutline then
   begin
     Rects := nil;
+    { with auto it goes round the children that stick out as well }
     AddOutlineRects(Rects, Fragment, Offset, Fragment.Style.OutlineStyleIsAuto);
     PaintOutlineOf(Rects, Fragment.Style);
   end;
@@ -340,7 +370,9 @@ var
   Shown, Whole: TRect;
   Data: TObjectPaint;
 begin
+  { what was worked out for this box before the drawing }
   Data := PaintOf(Fragment.LayoutObject);
+  { the background of the page follows other rules }
   if Fragment.LayoutObject = FView then
   begin
     if not FDecorations.SkipsBackground then
@@ -352,18 +384,22 @@ begin
     Exit;
   end;
   Rect := TPhysicalRect.Create(Offset, Fragment.Size);
+  { needed if the background is clipped to the letters }
   FMaskBox := Fragment;
   FMaskItem := -1;
   FMaskOffset := Offset;
+  { this part moves with the content, so it is as large as all of it }
   if FDecorations.IsInContents then
   begin
     Rect := ScrollableOverflowOf(Fragment) + Data.ContentsOffset;
     Rect.Expand(Fragment.Border);
+    { what can be scrolled to, within the border }
     Visible := TPhysicalRect.Create(Offset, Fragment.Size);
     Visible.Contract(Fragment.Border);
     Shown := ToPixelSnappedRect(Visible);
     Visible.Size := ScrolledAreaOf(Fragment).Size;
     Whole := ToPixelSnappedRect(Visible);
+    { never smaller than what is seen of the box }
     Shown.Width := Max(Shown.Width, Whole.Width);
     Shown.Height := Max(Shown.Height, Whole.Height);
   end
@@ -371,13 +407,16 @@ begin
     Shown := BoxVisualRect(Rect, Fragment.Style);
   if FDecorations.NeedsPaint(Fragment) and not (FDecorations.IsInContents and FDecorations.SkipsBackground) then
   begin
+    { where the window is, for a fixed background }
     SetViewportFor(Fragment.LayoutObject, Fragment.Style);
     BeginItem;
     FDecorations.Paint(Fragment, Rect);
     EndItem(Shown, kBackgroundItem);
   end;
+  { rows and groups of a table are not hit, only cells }
   if not (Fragment.IsTablePart and not Fragment.IsTable and not Fragment.LayoutObject.IsTableCell) then
     FArtifact.RecordHitTest(ToPixelSnappedRect(Rect), IsClickedThrough(Fragment.Style));
+  { the wheel has to know where the box is, even if nothing is drawn }
   if not FDecorations.IsInContents and HasScroll(Data) then
     RecordScrollHitTest(Data);
 end;
@@ -397,6 +436,7 @@ var
   VisualRect: TRect;
   Rects: TOutlineRects;
 begin
+  { a hidden svg can still have parts that are visible }
   if (FContext <> nil) or not (Phase in [kBlockBackgroundPhase, kSelfBlockBackgroundPhase, kForegroundPhase,
     kOutlinePhase, kSelfOutlinePhase]) or (Fragment.Style.Visibility <> Kw.kVisible)
     and not ((Phase = kForegroundPhase) and (Fragment.LayoutObject is TLayoutSVGRoot)) then
@@ -409,6 +449,7 @@ begin
     Own.Transform := Data.State.Transform;
     FArtifact.State := Own;
   end;
+  { it has a background and an outline as any box, and its picture is the foreground }
   case Phase of
     kBlockBackgroundPhase, kSelfBlockBackgroundPhase:
       PaintDecorations(Fragment, Data.PaintOffset);
@@ -422,12 +463,14 @@ begin
   else
     if Fragment.LayoutObject is TLayoutSVGRoot then
     begin
+      { nothing of an empty one is seen }
       if not ToPixelSnappedRect(TPhysicalRect.Create(Data.PaintOffset, Fragment.Size)).IsEmpty then
       begin
         FArtifact.State := Data.Contents;
         FSVG.PaintRoot(Fragment.LayoutObject);
       end;
     end
+    { a picture that is not there yet is not drawn }
     else if NeedsPaintReplaced(Fragment, FImages, Data.PaintOffset, VisualRect) then
     begin
       FArtifact.State := Data.Contents;
@@ -448,10 +491,13 @@ begin
   for I := 0 to High(Fragment.Children) do
   begin
     Child := TPhysicalBoxFragment(Fragment.Children[I].Fragment);
+    { floats come in their own phase }
     if Child.IsFloating then
       Continue;
+    { one with a layer is drawn by that }
     if not HasOwnLayer(Child) then
       Paint(Child, ForDescendants(Phase))
+    { but letters are needed wherever they are }
     else if Phase = kTextClipPhase then
       PaintObject(Child, Phase, Offset + Fragment.Children[I].Offset);
   end;
@@ -471,23 +517,28 @@ var
   Color: TColor;
   Before, Own: TPropertyState;
 begin
+  { only the inner part of a text field has one }
   if not (Fragment.LayoutObject.Node is TElement) or
     (ShadowPartOf(Fragment.LayoutObject.Node) <> TShadowPart.kInnerEditor) then
     Exit;
   Host := TElement(Fragment.LayoutObject.Node).ShadowHost;
   Style := Fragment.Style;
+  { upright writing is not done yet }
   if not ShowsCaret(Host) or (Style.Visibility <> Kw.kVisible) or not Style.IsHorizontalWritingMode then
     Exit;
   Caret.Width := LayoutUnit(kWidth);
+  { with text in it, it stands before the first letter }
   if (Fragment.Items <> nil) and (Length(Fragment.Items.Items) > 1)
     and (Fragment.Items.Items[1].ItemType = TFragmentItemType.kText) then
   begin
     Line := Fragment.Items.Items[0].Rect;
     Item := Fragment.Items.Items[1];
     Caret := Item.Rect;
+    { the first letter is on the right side then }
     if Odd(Item.BidiLevel) then
       Caret.Left := Caret.Left + Caret.Width;
     Caret.Width := LayoutUnit(kWidth);
+    { it must not leave the field on the side where the text ends }
     if Style.GetDirection = TTextDirection.kRtl then
       Room := Line.Right
     else
@@ -503,6 +554,7 @@ begin
     X := LayoutUnit(0);
     if Style.GetDirection = TTextDirection.kRtl then
       X := Room;
+    { the empty line starts where text-align puts it }
     case Style.TextAlign of
       Kw.kCenter, Kw.kWebkitCenter: X := Fragment.Size.Width / 2;
       Kw.kRight, Kw.kWebkitRight: X := Room;
@@ -511,6 +563,7 @@ begin
     end;
     Caret.Left := MinLayoutUnit(X, Room);
     Caret.Height := LayoutUnit(Metrics.Height);
+    { in the middle of the height of a line }
     Caret.Top := (Style.ComputedLineHeight - Caret.Height) / 2;
   end;
   Caret := Caret + Offset;
@@ -518,10 +571,12 @@ begin
   Before := FArtifact.State;
   Own := Before;
   Own.Effect := FArtifact.Trees.Own(TEffectNode.Create(Before.Effect, Before.Transform, nil));
+  { only then has Chromium a layer for it, so the result is the same }
   if HasScroll(PaintOf(FView)) then
     Own.Effect.Reasons := [kWillChangeOpacityReason];
   FArtifact.State := Own;
   BeginItem;
+  { caret-color: auto is the colour of the text }
   Color := Style.CurrentColor;
   if not IsWordValue(Style.CaretColor, Kw.kAuto) then
     Color := ResolveColor(Style.CaretColor, Color);
@@ -535,6 +590,7 @@ procedure TPagePainter.PaintResizerOf(Fragment: TPhysicalBoxFragment; const Offs
 var
   Corner: TRect;
 begin
+  { only a box that scrolls can be resized, and no pseudo-element }
   if (Fragment.Style.Resize = Kw.kNone) or (Fragment.Style.StyleType <> kPseudoIdNone)
     or not Fragment.Style.IsScrollContainer or (Fragment.Style.Visibility <> Kw.kVisible) then
     Exit;
@@ -548,6 +604,7 @@ procedure TPagePainter.PaintOutlineOf(const Rects: TOutlineRects; Style: TComput
 var
   VisualRect: TRect;
 begin
+  { there may be nothing to go round }
   if (Rects = nil) or not OutlineVisualRect(Rects, Style, VisualRect) then
     Exit;
   BeginItem;
@@ -564,6 +621,7 @@ var
   Item: TFragmentItem;
 begin
   Items := Container.Items;
+  { lines are part of what is in the box }
   Phase := ForDescendants(Phase);
   I := 0;
   if Phase in [kBlockBackgroundPhase, kDescendantBlockBackgroundsPhase] then
@@ -573,12 +631,15 @@ begin
     begin
       Item := Items.Items[I];
       Inc(I);
+      { a line that is not made for a block has no background to draw now }
       if Item.Line <> nil then
       begin
+        { on to the next line }
         if not Item.Line.IsBlockInInline then
           Inc(I, Item.DescendantsCount - 1);
       end
       else if Item.Box <> nil then
+        { a layer: left out with all that is in it }
         if HasOwnLayer(Item.Box) then
           Inc(I, Item.DescendantsCount - 1)
         else if Item.Box.IsBlockInInline and not Item.Box.IsHiddenForPaint then
@@ -591,12 +652,15 @@ begin
   while I <= High(Items.Items) do
   begin
     Item := Items.Items[I];
+    { one line after the other }
     if Item.ItemType = TFragmentItemType.kLine then
     begin
+      { only the first line can have a style of its own }
       if (Phase = kForegroundPhase) and (Item.Line.StyleVariant = TStyleVariant.kFirstLine) then
         PaintLineBackground(Container, Item, Offset);
       PaintItems(Container, I + 1, I + Item.DescendantsCount, Phase, Offset, Item.Rect.Offset);
     end
+    { the mark of a list may stand beside the lines }
     else if (Item.Box <> nil) and not Item.Box.IsFloating and Item.LayoutObject.IsListMarker then
       PaintBoxItem(Container, I, Phase, Offset, Default(TPhysicalOffset));
     Inc(I, Item.DescendantsCount);
@@ -612,8 +676,10 @@ var
   Text: TFontHeight;
 begin
   Style := Line.Line.Style;
+  { without ::first-line it has the style of the block }
   if (Style = Container.LayoutObject.Style) or (Style.Visibility <> Kw.kVisible) then
     Exit;
+  { as high as the letters, not as the line }
   Text := Style.Font.PrimaryFont.FontMetrics.GetFontHeight(Style.GetFontBaseline);
   Piece := Default(TInlinePiece);
   Piece.Style := Style;
@@ -621,11 +687,13 @@ begin
   Piece.Padding := Container.Padding;
   Piece.Sides := kAllSides;
   Piece.Rect.Offset := Offset + Line.Rect.Offset;
+  { around the base line }
   if Style.IsHorizontalWritingMode then
   begin
     Piece.Rect.Top := Piece.Rect.Top + Line.Line.Metrics.Ascent - Text.Ascent;
     Piece.Rect.Size := TPhysicalSize.Create(Line.Rect.Width, Text.LineHeight);
   end
+  { upright, the base line is counted from the right }
   else
   begin
     Piece.Rect.Left := Piece.Rect.Left + Line.Rect.Width - Line.Line.Metrics.Ascent - Text.Descent;
@@ -647,6 +715,7 @@ var
   Item: TFragmentItem;
   Rect: TPhysicalRect;
 begin
+  { the items within one follow it directly, and are skipped with it }
   while First < Next do
   begin
     Item := Container.Items.Items[First];
@@ -655,10 +724,12 @@ begin
         if not Item.IsHiddenForPaint and (Phase in [kForegroundPhase, kTextClipPhase]) and IsTextVisible(Item) then
         begin
           Rect := TextRectOf(Item, ParentOffset, Offset);
+          { for a mask only the shape counts }
           if Phase = kTextClipPhase then
             PaintText(FContext, Container, First, Rect, Offset, True)
           else
           begin
+            { normally the box around it has said this, but a text can differ }
             if (Item.Style.PointerEvents = Kw.kNone) or FArtifact.IsClickedThrough then
               FArtifact.RecordHitTest(ToPixelSnappedRect(Rect), IsClickedThrough(Item.Style));
             BeginItem;
@@ -688,10 +759,12 @@ begin
     PaintItems(Container, Index + 1, Index + Item.DescendantsCount, Phase, Offset, ParentOffset);
     Exit;
   end;
+  { floats are drawn in their own phase }
   if HasOwnLayer(Item.Box) and (Phase <> kTextClipPhase) or Item.Box.IsFloating then
     Exit;
   if Item.Box.BoxType = TBoxType.kInlineBox then
     PaintInlineBox(Container, Index, Phase, Offset)
+  { one that is drawn as a whole gets the phase as it is }
   else if (Item.Box.BoxType = TBoxType.kAtomicInline) or Item.LayoutObject.IsListMarker then
     Paint(Item.Box, Phase)
   else
@@ -704,8 +777,10 @@ var
   Item: TFragmentItem;
 begin
   Item := Container.Items.Items[Index];
+  { the background of an inline box is drawn with the text, not before }
   if Phase = kForegroundPhase then
     PaintInlineDecorations(Container, Index, Offset);
+  { it has no part in the backgrounds of blocks }
   if Phase = kSelfBlockBackgroundPhase then
     Exit;
   if Phase <> kSelfOutlinePhase then
@@ -713,6 +788,7 @@ begin
     if Phase <> kFloatPhase then
       PaintItems(Container, Index + 1, Index + Item.DescendantsCount, ForDescendants(Phase), Offset,
         Item.Rect.Offset);
+    { floats that were written within it }
     if (Phase in [kFloatPhase, kTextClipPhase]) and Item.Box.HasFloatingDescendantsForPaint then
       PaintFloatingItems(Container, Index + 1, Index + Item.DescendantsCount, Phase);
   end;
@@ -720,6 +796,7 @@ begin
     PaintInlineOutline(Container, Index, Offset);
 end;
 
+{ one piece of an inline that is broken over several lines }
 function TPagePainter.PieceOf(Container: TPhysicalBoxFragment; Index: LongInt; const Offset: TPhysicalOffset):
   TInlinePiece;
 var
@@ -751,11 +828,13 @@ begin
   Result.Border := Item.Box.Border;
   Result.Padding := Item.Box.Padding;
   Result.Rect := TPhysicalRect.Create(Offset + Item.Rect.Offset, Item.Box.Size);
+  { only the first and the last piece have a border at the end }
   Result.Sides := SidesOf(Item.Box);
   { its background goes on from one line to the next }
   Before := LayoutUnit(0);
   After := LayoutUnit(0);
   Result.HasOthers := False;
+  { how long the pieces before and after are, taken together }
   for I := 0 to High(Container.Items.Items) do
   begin
     Other := Container.Items.Items[I];
@@ -771,8 +850,10 @@ begin
     else
       After := After + Size;
   end;
+  { with clone each piece is a box of its own }
   Result.HasOthers := Result.HasOthers and (Style.BoxDecorationBreak <> Kw.kClone);
   Result.BorderStrip := StripFrom(Result.Rect, Before);
+  { written from right to left, the first piece is the one on the right }
   if Style.GetDirection = TTextDirection.kLtr then
     Result.Strip := Result.BorderStrip
   else
@@ -788,10 +869,12 @@ var
 begin
   Item := Container.Items.Items[Index];
   Style := Item.Style;
+  { one hidden behind its own content needs none }
   if (Style.Visibility <> Kw.kVisible) or Item.Box.IsOpaque or not Style.HasBoxDecorationBackground then
     Exit;
   Piece := PieceOf(Container, Index, Offset);
   SetViewportFor(Item.LayoutObject, Style);
+  { for a background clipped to the letters }
   FMaskBox := Container;
   FMaskItem := Index;
   FMaskOffset := Offset;
@@ -804,12 +887,14 @@ end;
 procedure TPagePainter.PaintInlineOutline(Container: TPhysicalBoxFragment; Index: LongInt;
   const Offset: TPhysicalOffset);
 begin
+  { only once for all pieces }
   if IsFirstPiece(Container, Index) then
     PaintOutlineOf(OutlineRectsOfInline(Container, Index, Offset), Container.Items.Items[Index].Style);
 end;
 
 { --- floats }
 
+{ a float is drawn as a whole, from the first phase to the last }
 function PhaseOfFloat(Phase: TPaintPhase): TPaintPhase;
 begin
   Result := Phase;
@@ -824,6 +909,7 @@ var
   I: LongInt;
   Child: TPhysicalBoxFragment;
 begin
+  { floats are clipped and scrolled with the box that they are in }
   Before := FArtifact.State;
   if FContext = nil then
   begin
@@ -833,16 +919,20 @@ begin
   end;
   for I := 0 to High(Fragment.Children) do
   begin
+    { a layer is drawn elsewhere }
     if not Fragment.Children[I].Fragment.IsBox or HasOwnLayer(Fragment.Children[I].Fragment) then
       Continue;
     Child := TPhysicalBoxFragment(Fragment.Children[I].Fragment);
     if Child.IsFloating then
       Paint(Child, PhaseOfFloat(Phase))
+    { what is drawn as a whole does its own floats }
     else if Child.IsPaintedAtomically or not Child.HasFloatingDescendantsForPaint then
       Continue
+    { it clips, so its own state has to be set }
     else if Child.LayoutObject.HasNonVisibleOverflow then
       Paint(Child, Phase)
     else
+      { no need to stop at this box, only what is in it counts }
       PaintFloats(Child, Phase);
   end;
   if Fragment.Items <> nil then
@@ -858,8 +948,10 @@ begin
   begin
     Item := Container.Items.Items[First];
     Inc(First);
+    { these go through all items, also those within others }
     if Item.Box = nil then
       Continue;
+    { with all that is in it }
     if HasOwnLayer(Item.Box) then
       Inc(First, Item.DescendantsCount - 1)
     else if Item.Box.IsFloating then
@@ -899,6 +991,7 @@ begin
   Result.Transform := PaintOf(Root).TransformBefore;
 end;
 
+{ then the background is not simply that of the window }
 function TPagePainter.HasOwnRootState: Boolean;
 begin
   Result := StateOfRootBackground <> PaintOf(FView).Contents;
@@ -927,6 +1020,7 @@ begin
   Window := WholePage(Fragment);
   RootBox := nil;
   RootData := nil;
+  { the background of the page depends on the box of the root element }
   if FView.Document.DocumentElement <> nil then
     RootBox := LayoutObjectOf(FView.Document.DocumentElement);
   if (RootBox <> nil) and RootBox.IsBox then
@@ -935,6 +1029,7 @@ begin
   Own := ViewData.Contents;
   HasBackdrop := FDecorations.IsInContents and HasOwnRootState;
   HasOwnEffect := False;
+  { behind a root that is moved or transparent there is still the plain colour }
   if HasBackdrop then
   begin
     Own := StateOfRootBackground;
@@ -946,7 +1041,9 @@ begin
   end;
   if FDecorations.IsInContents then
     FArtifact.State := Own;
+  { what will be filled }
   Where := Window;
+  { no root element was laid out: only the plain colour is left }
   if (RootData = nil) or (RootData.Fragment = nil) then
   begin
     BeginItem;
@@ -957,32 +1054,39 @@ begin
     FArtifact.State := Before;
     Exit;
   end;
+  { the root is moved, so the window has to be found in its space }
   if Own.Transform <> ViewData.Contents.Transform then
   begin
     if SourceToDestinationProjection(ViewData.Contents.Transform, Own.Transform, M) then
       Where := gfx.geometry.ToEnclosingRect(M.MapRect(TRectF.Create(Window)))
     else
+      { it was turned so that it cannot be seen }
       Where := TRect.Create(0, 0, 0, 0);
     ImageOffset := TPhysicalOffset.Create(LayoutUnit(Where.X), LayoutUnit(Where.Y));
   end
   else
+    { a picture starts at the root element and not at the window }
     ImageOffset := -RootData.PaintOffset;
   if Where.IsEmpty then
   begin
     FArtifact.State := Before;
     Exit;
   end;
+  { the style of the page has been taken from the root or from body }
   Color := BackgroundColorOf(Style);
   Background := TBoxBackground.Create(nil, Style, TBackgroundContext.Create(Style, RootData.Fragment.Border,
     RootData.Fragment.Padding));
   Background.Layers := FDecorations.LayersOf(Style);
+  { blending must not reach what is below the page }
   IsSeparate := NeedOwnLayer(Background.Layers, Last);
   if HasOwnEffect then
     IsSeparate := True
   else if Color.IsOpaque then
+    { an opaque colour hides everything below, so there is nothing to keep apart }
     IsSeparate := False;
   SetViewportFor(FView, Style);
   Background.Geometry.IsView := True;
+  { sizes in percent are those of the root element }
   Background.Geometry.PositioningStyle := RootBox.Style;
   Background.Geometry.PositioningSize := RootData.Fragment.Size;
   Background.Geometry.ElementOffset := ImageOffset;
@@ -997,15 +1101,19 @@ begin
   end;
   if IsSeparate then
   begin
+    { it replaces what is in the new layer }
     if not Color.IsFullyTransparent then
       FContext.FillRect(Where, Color, kSkBlendSrc);
   end
+  { one rectangle is enough for both colours }
   else
     FContext.FillRect(Where, Base.Blend(Color));
+  { from the back to the front }
   for I := Last downto 0 do
     Background.PaintLayer(Background.Layers[I], TPhysicalRect.EnclosingRect(TRectF.Create(Where)));
   if IsSeparate and not HasOwnEffect then
     FContext.EndLayer;
+  { the colour behind it was drawn everywhere }
   if HasBackdrop then
     Where.Union(Window);
   EndItem(Where, kBackgroundItem);
@@ -1025,6 +1133,7 @@ begin
   Data := PaintOf(Layer.LayoutObject);
   if Data.Fragment <> nil then
     Paint(Data.Fragment, Phase)
+  { the layer of an inline box: each of its pieces }
   else if Data.Container <> nil then
     for I := 0 to High(Data.Container.Items.Items) do
     begin
@@ -1039,12 +1148,14 @@ function HasVisibleContent(AnObject: TLayoutObject): Boolean;
 var
   Child: TLayoutObject;
 begin
+  { a filter can make something out of nothing }
   if (AnObject.Style.Visibility = Kw.kVisible) or (AnObject.PaintData <> nil) and (PaintOf(AnObject).Filter <> nil)
     and PaintOf(AnObject).Filter.HasReferenceFilter then
     Exit(True);
   Child := AnObject.FirstChild;
   while Child <> nil do
   begin
+    { letters follow the box around them, and layers look for themselves }
     if not Child.IsText and not ((Child.PaintData <> nil) and (PaintOf(Child).Layer <> nil))
       and HasVisibleContent(Child) then
       Exit(True);
@@ -1063,6 +1174,7 @@ begin
     R := TPhysicalRect.Create(Default(TPhysicalOffset), Data.Fragment.Size)
   else
   begin
+    { all pieces of an inline together }
     R := Default(TPhysicalRect);
     for Item in Data.Container.Items.Items do
       if Item.LayoutObject = Data.LayoutObject then
@@ -1070,6 +1182,7 @@ begin
   end;
   R.Offset := R.Offset + Data.PaintOffset;
   Result := BoxVisualRect(R, Layer.LayoutObject.Style);
+  { a shadow or a blur reaches further }
   if Data.Filter <> nil then
     Result := Data.Filter.MapRect(Result);
 end;
@@ -1085,19 +1198,23 @@ var
   Own, Both: TRect;
 begin
   Box := Layer.LayoutObject;
+  { the root is always part of the first chunk }
   if (Box.Element <> nil) and (Box.Element = FView.Document.DocumentElement) then
     Exit(False);
+  { one that is not in the order of z-index is drawn with its parent }
   if (Box.SVG = nil) and not Layer.IsStacked then
     Exit(False);
   if Layer.HasSeveralInside then
     Exit(True);
   if FArtifact.ChunkCount = 0 then
     Exit(False);
+  { is it worth putting it together with the last one? }
   Last := FArtifact.Chunks[FArtifact.ChunkCount - 1];
   if (Last.State <> Data.State) or (IsClickedThrough(Box.Style) <> FArtifact.IsClickedThrough) then
     Exit(True);
   Own := VisualRectOfLayer(Layer, Data);
   Both := UnionRects(Last.Bounds, Own);
+  { only if they do not cover much that is empty }
   Result := Both.Size.Area64 > kLittle + Last.Bounds.Size.Area64 + Own.Size.Area64;
 end;
 
@@ -1119,45 +1236,56 @@ begin
     Exit;
   Own := Data.State;
   FArtifact.State := Own;
+  { nothing to be seen, or too far from the window }
   HasContent := HasVisibleContent(Layer.LayoutObject) and (FArtifact.IsNear(VisualRectOfLayer(Layer, Data))
     or FArtifact.IsNear(gfx.geometry.ToEnclosingRect((VisualOverflowOfLayer(Layer) + Data.PaintOffset).ToRectF)));
   HasOwnChunks := HasContent and StartsChunk(Layer, Data);
   if HasOwnChunks then
     FArtifact.ForceNewChunk;
   FirstChunk := FArtifact.ChunkCount;
+  { what is in an invisible one is invisible too }
   WasInvisible := FArtifact.IsInvisible;
+  { with will-change it may be seen soon }
   if (Style.Opacity < kLeastOpacity) and not Style.HasBackdropFilter and not Style.HasWillChange('opacity') then
     FArtifact.IsInvisible := True;
   FArtifact.State := Own;
   if HasContent then
   begin
+    { a filter that makes its own picture needs a chunk even if nothing is drawn }
     if (Data.Filter <> nil) and Data.Filter.HasReferenceFilter
       or (Data.Effect <> nil) and (Data.Effect.BackdropFilters <> nil)
       and Data.Effect.BackdropFilters.HasReferenceFilter then
       FArtifact.EnsureChunk;
+    { at the very back: its own background }
     PaintLayerInPhase(Layer, kSelfBlockBackgroundPhase);
   end;
+  { then the layers with a z-index below zero }
   for I := 0 to High(Layer.Negative) do
     PaintLayer(Layer.Negative[I]);
   FArtifact.State := Own;
   if HasContent then
   begin
+    { now all that has no layer }
     PaintLayerInPhase(Layer, kDescendantBlockBackgroundsPhase);
     PaintLayerInPhase(Layer, kFloatPhase);
     PaintLayerInPhase(Layer, kForegroundPhase);
     PaintLayerInPhase(Layer, kDescendantOutlinesPhase);
   end;
+  { over what is in it, but below the layers on top }
   if Style.HasOutline then
     PaintLayerInPhase(Layer, kSelfOutlinePhase);
+  { layers without a z-index, and last those from zero up }
   for I := 0 to High(Layer.NormalFlow) do
     PaintLayer(Layer.NormalFlow[I]);
   for I := 0 to High(Layer.Positive) do
     PaintLayer(Layer.Positive[I]);
+  { the corner to pull at must stay on top }
   if Data.Fragment <> nil then
   begin
     FArtifact.State := Own;
     PaintResizerOf(Data.Fragment, Data.PaintOffset);
   end;
+  { the mask is drawn last, and takes away from everything above }
   if HasContent and (Data.Mask <> nil) then
     if (Layer.LayoutObject.SVG <> nil) and (Layer.LayoutObject.SVG.Kind = TSVGKind.kForeignObject) then
       FSVG.PaintMask(Layer.LayoutObject)
@@ -1166,6 +1294,7 @@ begin
   if HasContent and (Data.ClipPathMask <> nil) then
     FSVG.PaintClipPathMask(Layer.LayoutObject);
   FArtifact.IsInvisible := WasInvisible;
+  { the next one starts afresh too }
   if HasOwnChunks and (FArtifact.ChunkCount > FirstChunk) then
     FArtifact.ForceNewChunk;
 end;
@@ -1179,6 +1308,7 @@ var
   Piece: TInlinePiece;
   I: LongInt;
 
+  { with a border made of a picture it can reach further }
   procedure Finish(const Place: TPhysicalRect);
   var
     Outer: TPhysicalRect;
@@ -1192,6 +1322,7 @@ begin
   if Data.LayoutObject.Style.Visibility <> Kw.kVisible then
     Exit;
   Own := Data.State;
+  { the mask is a layer of its own that is multiplied with the rest }
   Own.Clip := Data.Mask.OutputClip;
   Own.Effect := Data.Mask;
   FArtifact.State := Own;
@@ -1204,6 +1335,7 @@ begin
     Finish(Rect);
     Exit;
   end;
+  { an inline box has a mask for each piece }
   Items := Data.Container.Items;
   for I := 0 to High(Items.Items) do
     if (Items.Items[I].LayoutObject = Data.LayoutObject) and (Items.Items[I].Box <> nil) then
@@ -1221,6 +1353,7 @@ var
   Outer: TPaintArtifact;
   OuterContext: TPaintRecorder;
 begin
+  { what was being drawn is kept for later }
   Outer := FArtifact;
   OuterContext := FContext;
   FArtifact := Artifact;
@@ -1253,8 +1386,10 @@ type
 
 procedure TFilesInPage.Prepare(View: TLayoutView);
 begin
+  { it has been here already }
   if PaintOf(View) <> nil then
     Exit;
+  { it is laid out by itself, and gets its own layers }
   SetLength(Layers, Length(Layers) + 1);
   Layers[High(Layers)] := TPaintLayerTree.Create(View, LayoutPage(View).Box);
   BuildPaintProperties(View, Images, Trees);
@@ -1279,9 +1414,11 @@ begin
   Files := TFilesInPage.Create;
   Files.Trees := Artifact.Trees;
   Files.Images := Images;
+  { pictures and uses of an svg can ask for another file while the properties are made }
   View.OnFileNeeded := Files.Prepare;
   Layers := TPaintLayerTree.Create(View, Fragment);
   try
+    { transforms, clips and effects of all boxes }
     BuildPaintProperties(View, Images, Artifact.Trees, IsWindow);
     Painter := TPagePainter.Create;
     try
@@ -1293,6 +1430,7 @@ begin
       Painter.FDecorations.OnPaintSVGMask := Painter.PaintSVGMask;
       Painter.FSVG := TSVGPainter.Create(Images, Artifact);
       Painter.FSVG.OnPaintLayer := Painter.PaintLayerInSVG;
+      { far outside of the window nothing is drawn }
       if IsWindow then
         Artifact.CullTo(PaintOf(View).State);
       Painter.PaintLayer(Layers.Root);
@@ -1304,6 +1442,7 @@ begin
       Painter.FDecorations.Free;
       Painter.Free;
     end;
+  { the view lives on, but the layers do not }
   finally
     View.OnFileNeeded := nil;
     Layers.Free;

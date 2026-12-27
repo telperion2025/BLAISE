@@ -33,12 +33,16 @@ implementation
 
 uses ots.ots, skrifa.font_data, skrifa.variations;
 
+{ the bytes come from the network, so they are checked before anything reads
+  them }
 class function TFontCustomPlatformData.FromBytes(const Data: TBytes): TFontCustomPlatformData;
 var Font: TBytes; Face: scoped_refptr<TSkTypeface>;
 begin
   Result := nil;
+  { repairs or refuses what is wrong, and unpacks it }
   if not ProcessFont(Data, Font) then Exit;
   Face.Assign(TSkTypeface.Create(Font));
+  { a file can be sound and still hold no font }
   if Face.Get.IsValid then Result := TFontCustomPlatformData.Create(Face.Get);
 end;
 
@@ -52,10 +56,12 @@ begin
   Result := FTypeface.Get;
 end;
 
+{ the font in the size, weight and slant that a style asks for }
 function TFontCustomPlatformData.GetFontPlatformData(const Description: TFontDescription;
   const Capabilities: TFontSelectionCapabilities): TFontPlatformData;
 var Request: TFontSelectionRequest; Settings: TVariationSettings; Bold, Italic: Boolean;
 
+  { one more axis with its value }
   procedure Add(Tag: LongWord; Value: Single);
   begin
     Insert(TVariationSetting.Create(Tag, Value), Settings, Length(Settings));
@@ -73,10 +79,12 @@ var Request: TFontSelectionRequest; Settings: TVariationSettings; Bold, Italic: 
     if not Result then Own := Range;
   end;
 
+  { the axes that weight, width and slant of the style choose }
   procedure AddSelected;
   var Range: TFontSelectionRange;
   begin
     if RangeOfAxis(Capabilities.Weight, 'wght', Range) then
+      { what the axis can do is not imitated }
       Bold := Bold and not (Range.Maximum > kNormalWeightValue) and (Request.Weight >= kBoldThreshold);
     Add(FontTag('wght'), Range.ClampToRange(Request.Weight).ToFloat);
     RangeOfAxis(Capabilities.Width, 'wdth', Range);
@@ -90,16 +98,19 @@ var Request: TFontSelectionRequest; Settings: TVariationSettings; Bold, Italic: 
     else Add(FontTag('slnt'), -Range.ClampToRange(Request.Slope).ToFloat);
   end;
 
+  { what font-variation-settings says goes last, so it wins }
   procedure AddGiven;
   var Given: TFontVariationAxis; Axis: TVariationAxis; HasOpticalSize: Boolean;
   begin
     HasOpticalSize := False;
     for Given in Description.VariationSettings do
     begin
+      { the page has said itself how large the letters are meant to be }
       HasOpticalSize := HasOpticalSize or (Given.Tag = FontTag('opsz'));
       Add(Given.Tag, Given.Value);
     end;
     if HasOpticalSize then Exit;
+    { by itself the design follows the size of the text }
     if Description.OpticalSizing = kAutoOpticalSizing then Add(FontTag('opsz'), Description.AdjustedSpecifiedSize)
     else if Typeface.Font.Axes.Find(FontTag('opsz'), Axis) then
       Add(FontTag('opsz'), FixedToSingle(Axis.Default_));
@@ -110,6 +121,7 @@ begin
   Bold := Description.SyntheticBold and Description.SyntheticBoldAllowed;
   Italic := Description.SyntheticItalic and Description.SyntheticItalicAllowed;
   Varied := FTypeface;
+  { only a font with axes has to be made anew; any other is used as it is }
   if Typeface.Font.Axes.Axes <> nil then
   begin
     Request := Description.SelectionRequest;
@@ -119,6 +131,7 @@ begin
     Varied := Typeface.Clone(Settings);
   end;
   Result := TFontPlatformData.Create(Varied.Get, '', Description.EffectiveFontSize,
+    { never on top of what the font already is }
     Bold and not Typeface.IsBold, Italic and not Typeface.IsItalic,
     Description.TextRendering, Description.ResolveFontFeatures, Description.Orientation);
 end;

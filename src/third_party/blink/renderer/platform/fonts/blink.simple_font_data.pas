@@ -282,6 +282,7 @@ uses Math, skia.rect, base.numerics.safe_conversions, skrifa.font_data, harfbuzz
 
 const
   kSmallCapsFontSizeMultiplier: Single = 0.7;
+  { half as large as the text above which the marks stand }
   kEmphasisMarkFontSizeMultiplier: Single = 0.5;
   kCjkWaterCharacter = $6C34;
 
@@ -299,18 +300,21 @@ type
 var
   GlobalContext: TPersistent<TFontGlobalContext>;
 
+{ weak, as the fonts themselves decide how long the data lives }
 procedure TFontGlobalContext.Trace(Visitor: TVisitor);
 var I: SizeInt;
 begin
   for I := 0 to High(HarfBuzzFonts) do Visitor.TraceWeak(HarfBuzzFonts[I]);
 end;
 
+{ opening a font takes long, so all sizes of a typeface share the data }
 function GetHarfBuzzFontData(Typeface: TSkTypeface): THarfBuzzFontData;
 var Context: TFontGlobalContext; ID: SizeInt;
 begin
   if GlobalContext.Obj = nil then GlobalContext.Obj := TFontGlobalContext.Create;
   Context := GlobalContext.Obj;
   ID := Typeface.UniqueID;
+  { grows by half, not by one at a time }
   if ID >= Length(Context.HarfBuzzFonts) then SetLength(Context.HarfBuzzFonts, ID + ID div 2 + 8);
   Result := Context.HarfBuzzFonts[ID];
   if Result <> nil then Exit;
@@ -318,6 +322,7 @@ begin
   Context.HarfBuzzFonts[ID] := Result;
 end;
 
+{ turns the property of CSS into what the shaper has to do with characters that can be pictures }
 function GetVariationSelectorModeFromFontVariantEmoji(Emoji: TFontVariantEmoji): TVariationSelectorMode;
 begin
   case Emoji of
@@ -328,16 +333,19 @@ begin
   end;
 end;
 
+{ whether it is above the text or below }
 function IsLineOverSide(Position: TFontVerticalPositionType): Boolean;
 begin
   Result := Position in [kTextTop, kTopOfEmHeight];
 end;
 
+{ HarfBuzz counts in whole numbers, so the fraction goes into the lower half }
 function SkiaScalarToHarfBuzzPosition(Value: Single): LongInt;
 begin
   Result := saturated_cast<LongInt>(Value * Single(65536));
 end;
 
+{ the three ways to put colours into a font: pictures, coloured outlines and coloured bitmaps }
 function TypefaceHasAnySupportedColorTable(Typeface: TSkTypeface): Boolean;
 
   function Has(const Name: AnsiString): Boolean;
@@ -349,6 +357,7 @@ begin
   Result := (Typeface <> nil) and (Has('sbix') or (Has('CPAL') and Has('COLR')) or (Has('CBDT') and Has('CBLC')));
 end;
 
+{ fonts without outlines stand on whole pixels }
 function UsedWidth(const Font: TSkFont; Glyph: TSkGlyphID): Single;
 begin
   Result := Font.Width(Glyph);
@@ -361,25 +370,30 @@ begin
   if Font.IsOnWholePixels then Result := TRectF.Create(ToEnclosingRect(Result));
 end;
 
+{ as floor of the value and a half, in double, as the original computes it }
 function RoundToWhole(Value: Single): Single;
 begin
   Result := ClampFloor(Value + Double(0.5));
 end;
 
+{ the height of a line must be the same as in Chromium, down to the last rounding }
 procedure AscentDescentWithHacks(const Font: TSkFont; SubpixelAscentDescent, AvoidsCutLetters: Boolean;
   const MetricsOverride: TFontMetricsOverride; out Ascent, Descent: Single);
 var Metrics: TSkFontMetrics;
 begin
   Metrics := Font.Metrics;
+  { an @font-face may say other heights than the file }
   if MetricsOverride.Ascent.HasValue then Metrics.Ascent := -Font.Size * MetricsOverride.Ascent.Value;
   if MetricsOverride.Descent.HasValue then Metrics.Descent := Font.Size * MetricsOverride.Descent.Value;
   { for very small fonts, whose rounded heights would be too far off }
   if SubpixelAscentDescent and ((-Metrics.Ascent < 3) or (-Metrics.Ascent + Metrics.Descent < 2)) then
+  { kept with fractions }
   begin
     Ascent := -Metrics.Ascent;
     Descent := Metrics.Descent;
     Exit;
   end;
+  { most heights are whole pixels }
   Ascent := RoundToWhole(-Metrics.Ascent);
   Descent := RoundToWhole(Metrics.Descent);
   { rounding down cuts letters off at the bottom. If asked for, one pixel moves there from above }
@@ -398,27 +412,34 @@ begin
   LoadMetrics(Typeface);
 end;
 
+{ reads the tables of the file for vertical text; what is broken or missing is left empty }
 procedure TOpenTypeVerticalData.LoadMetrics(Typeface: TSkTypeface);
 var Header, Metrics, Origins: TTable; Count, I, Extra: LongInt;
 begin
+  { the header for horizontal text says how many widths there are }
   Header := Typeface.Table('hhea');
+  { too short to have that number }
   if Header.Size < 36 then Exit;
   Count := Header.U16(34);
   Metrics := Typeface.Table('hmtx');
   if (Count = 0) or (Metrics.Size < Count * 4) then Exit;
   SetLength(FAdvanceWidths, Count);
+  { four bytes for each: the width, and the space at its left }
   for I := 0 to Count - 1 do FAdvanceWidths[I] := Metrics.U16(4 * I);
 
+  { the same for vertical text }
   Header := Typeface.Table('vhea');
   if Header.Size < 36 then Exit;
   Count := Header.U16(34);
   if Count = 0 then Exit;
   { in fonts with outlines as PostScript has them }
   Origins := Typeface.Table('VORG');
+  { the table must be as long as it claims }
   if (Origins.Size >= 8) and (Origins.Size >= 8 + 4 * Origins.U16(6)) then
   begin
     FDefaultOriginY := Origins.I16(4);
     I := Origins.U16(6);
+    { at least one, so that a filled list shows that the table was there }
     if I = 0 then
     begin
       FOriginGlyphs := [0];
@@ -436,11 +457,14 @@ begin
     end;
   end;
 
+  { the heights }
   Metrics := Typeface.Table('vmtx');
   if Metrics.Size < Count * 4 then Exit;
   SetLength(FAdvanceHeights, Count);
   for I := 0 to Count - 1 do FAdvanceHeights[I] := Metrics.U16(4 * I);
+  { with the table of origins the bearings are not needed }
   if FOrigins <> nil then Exit;
+  { behind the pairs come bearings alone, for glyphs that all have the last height }
   Extra := Metrics.Size - 4 * Count;
   if Odd(Extra) then Exit;
   SetLength(FTopSideBearings, Count + Extra div 2);
@@ -448,6 +472,7 @@ begin
   for I := 0 to Extra div 2 - 1 do FTopSideBearings[Count + I] := Metrics.I16(4 * Count + 2 * I);
 end;
 
+{ the numbers of the file count in units; these turn them into pixels }
 procedure TOpenTypeVerticalData.SetScaleAndFallbackMetrics(SizePerUnit, Ascent: Single; Height: LongInt);
 begin
   FSizePerUnit := SizePerUnit;
@@ -455,20 +480,25 @@ begin
   FHeightFallback := Height;
 end;
 
+{ glyphs behind the last one have its height }
 function TOpenTypeVerticalData.AdvanceHeight(Glyph: TGlyph): Single;
 begin
   if FAdvanceHeights = nil then Exit(FHeightFallback);
   Result := FAdvanceHeights[Min(Glyph, High(FAdvanceHeights))] * FSizePerUnit;
 end;
 
+{ how far a glyph must move to hang from the middle of its top }
 procedure TOpenTypeVerticalData.GetVerticalTranslation(const Font: TSkFont; Glyph: TGlyph; out X, Y: Single);
 var I: LongInt;
 begin
   X := 0;
+  { half of its width to the left, so that it is centred }
   if FAdvanceWidths <> nil then
     X := -Single(FAdvanceWidths[Min(Glyph, High(FAdvanceWidths))] * FSizePerUnit) / 2;
+  { the font says it itself }
   if FOrigins <> nil then
   begin
+    { glyph 0 is the box, which has no entry }
     if Glyph <> 0 then
       for I := 0 to High(FOriginGlyphs) do
         if FOriginGlyphs[I] = Glyph then
@@ -476,10 +506,13 @@ begin
           Y := -FOrigins[I] * FSizePerUnit;
           Exit;
         end;
+    { the value for all others }
     Y := -FDefaultOriginY * FSizePerUnit;
   end
+  { the top of the glyph and the space above it }
   else if FTopSideBearings <> nil then
     Y := Font.Bounds(Glyph).Y - Single(FTopSideBearings[Min(Glyph, High(FTopSideBearings))] * FSizePerUnit)
+  { nothing is known: the top of the line will do }
   else Y := -FAscentFallback;
 end;
 
@@ -491,6 +524,7 @@ begin
   inherited Destroy;
 end;
 
+{ found out only when a selector for pictures comes up }
 function THarfBuzzFont.HasColorTable: Boolean;
 begin
   if FColorTables = 0 then
@@ -498,6 +532,7 @@ begin
   Result := FColorTables = 2;
 end;
 
+{ read on first use, as little text is vertical }
 function THarfBuzzFont.VerticalData: TOpenTypeVerticalData;
 begin
   if FVerticalData = nil then FVerticalData := TOpenTypeVerticalData.Create(FFont.Typeface.Get);
@@ -505,21 +540,26 @@ begin
   Result := FVerticalData;
 end;
 
+{ what HarfBuzz calls to turn a character into a glyph, with rules for pictures on top }
 function THarfBuzzFont.Lookup(C, Selector: LongWord; out Glyph: LongWord): Boolean;
 var IsSequence, Consider, WantsText, WantsEmoji: Boolean;
 begin
   Glyph := 0;
+  { the page wants this font only for some characters }
   if (FRangeSet <> nil) and not FRangeSet.Contains(C) then Exit(False);
   { HarfBuzz hides them as it does spaces }
   if (C = kLineSeparatorCharacter) or (C = kParagraphSeparatorCharacter) then C := kSpaceCharacter;
 
+  { a selector counts only behind characters that know it }
   IsSequence := (VariationSelectorMode <> kIgnoreVariationSelector) and (Selector <> 0)
     and IsUnicodeVariationSelector(Selector) and IsVariationSequence(C, Selector);
+  { other characters go the short way }
   Consider := IsSequence or (VariationSelectorMode >= kForceVariationSelector15) and IsEmoji(C);
   if not Consider then
     if Selector = 0 then Exit(inherited NominalGlyph(C, Glyph))
     else Exit(inherited VariationGlyph(C, Selector, Glyph));
 
+  { no selector is written, but the style asks for one form }
   if not IsSequence then
     if (VariationSelectorMode = kForceVariationSelector15)
       or (VariationSelectorMode = kUseUnicodeDefaultPresentation) and IsEmojiTextDefault(C) then
@@ -529,6 +569,7 @@ begin
       Selector := kVariationSelector16Character;
   WantsText := Selector = kVariationSelector15Character;
   WantsEmoji := Selector = kVariationSelector16Character;
+  { the font has a glyph for just this pair }
   if inherited VariationGlyph(C, Selector, Glyph) then Exit(True);
 
   Result := inherited NominalGlyph(C, Glyph);
@@ -536,11 +577,14 @@ begin
   { the character without the selector will do only where it looks as asked for }
   if WantsText or WantsEmoji then
   begin
+    { found, but in the wrong form: the shaper must try another font }
     if HasColorTable = WantsText then Glyph := kUnmatchedVSGlyphId;
   end
+  { a selector of another kind, which only this font could have honoured }
   else Glyph := kUnmatchedVSGlyphId;
 end;
 
+{ a character alone }
 function THarfBuzzFont.NominalGlyph(C: LongWord; out Glyph: LongWord): Boolean;
 begin
   Result := Lookup(C, 0, Glyph);
@@ -551,17 +595,20 @@ begin
   Result := Lookup(C, Selector, Glyph);
 end;
 
+{ a glyph that will be replaced takes no room }
 function THarfBuzzFont.GlyphHAdvance(Glyph: LongWord): LongInt;
 begin
   if Glyph = kUnmatchedVSGlyphId then Exit(0);
   Result := SkiaScalarToHarfBuzzPosition(UsedWidth(FFont, Glyph));
 end;
 
+{ HarfBuzz counts upwards, so going down is negative }
 function THarfBuzzFont.GlyphVAdvance(Glyph: LongWord): LongInt;
 begin
   Result := SkiaScalarToHarfBuzzPosition(-VerticalData.AdvanceHeight(Glyph));
 end;
 
+{ measured from the origin for horizontal text }
 function THarfBuzzFont.GlyphVOrigin(Glyph: LongWord; out X, Y: LongInt): Boolean;
 var DX, DY: Single;
 begin
@@ -571,6 +618,7 @@ begin
   Result := True;
 end;
 
+{ the box around the drawn glyph, with y upwards }
 function THarfBuzzFont.GlyphExtents(Glyph: LongWord; out Extents: THbGlyphExtents): Boolean;
 var R: TRectF;
 begin
@@ -586,6 +634,7 @@ end;
 
 { THarfBuzzFontData }
 
+{ size 0 for now; every use sets its own }
 constructor THarfBuzzFontData.Create(Typeface: TSkTypeface);
 begin
   inherited Create;
@@ -595,6 +644,7 @@ begin
   FFont.FFont := TSkFont.Create(Typeface, 0);
 end;
 
+{ the font refers to the face, so it goes first }
 destructor THarfBuzzFontData.Destroy;
 begin
   FFont.Free;
@@ -602,6 +652,7 @@ begin
   inherited Destroy;
 end;
 
+{ the ranges are the only thing here that the collector knows }
 procedure THarfBuzzFontData.Trace(Visitor: TVisitor);
 begin
   Visitor.Trace(FFont.FRangeSet);
@@ -609,6 +660,7 @@ end;
 
 { THarfBuzzFace }
 
+{ the typeface data is shared, the size is not }
 constructor THarfBuzzFace.Create(PlatformData: TFontPlatformData);
 begin
   inherited Create;
@@ -622,12 +674,14 @@ begin
   Visitor.Trace(FData);
 end;
 
+{ sets the shared font to this size and returns it }
 function THarfBuzzFace.GetScaledFont(RangeSet: TUnicodeRangeSet; IsVertical: Boolean; SpecifiedSize: Single): THbFont;
 var Font: THarfBuzzFont; Scale: LongInt; Ascent, Descent: Single;
 begin
   Font := FData.FFont;
   Font.FRangeSet := RangeSet;
   Font.FFont := FPlatformData.CreateSkFont;
+  { the measures are needed only if the font has none of its own for vertical text }
   if IsVertical then
   begin
     AscentDescentWithHacks(Font.FFont, False, FPlatformData.TextRendering = kGeometricPrecision,
@@ -636,6 +690,7 @@ begin
     Font.FHeightFallback := LRoundF(Ascent) + LRoundF(Descent);
     Font.FSizePerUnit := FPlatformData.Size / Max(1, Font.Face.UnitsPerEm);
   end;
+  { all positions come back in 65536ths of a pixel }
   Scale := SkiaScalarToHarfBuzzPosition(FPlatformData.Size);
   Font.SetScale(Scale, Scale);
   Result := Font;
@@ -646,6 +701,7 @@ begin
   Result := GetScaledFont(nil, False, FPlatformData.Size);
 end;
 
+{ through the same rules as the shaper, so that both agree }
 function THarfBuzzFace.GlyphForCharacter(C: LongInt): TGlyph;
 var Glyph: LongWord;
 begin
@@ -658,6 +714,7 @@ begin
   FData.FFont.VariationGlyph(C, Selector, Result);
 end;
 
+{ the call sets the size and the measures first }
 function THarfBuzzFace.VerticalData: TOpenTypeVerticalData;
 begin
   GetScaledFont(FData.FFont.FRangeSet, True, FPlatformData.Size);
@@ -686,6 +743,7 @@ begin
   FOrientation := AnOrientation;
 end;
 
+{ everything but the size is the same }
 constructor TFontPlatformData.CreateScaled(Source: TFontPlatformData; ASize: Single);
 begin
   Create(Source.Typeface, Source.FFamily, ASize, Source.FSyntheticBold, Source.FSyntheticItalic,
@@ -702,6 +760,7 @@ begin
   Result := FTypeface.Get;
 end;
 
+{ a file can have the name in many languages; the first will do }
 function TFontPlatformData.FontFamilyName: UnicodeString;
 var Name: UnicodeString;
 begin
@@ -710,6 +769,7 @@ begin
   Result := '';
 end;
 
+{ made on first use, as many fonts are only measured }
 function TFontPlatformData.GetHarfBuzzFace: THarfBuzzFace;
 begin
   if FHarfBuzzFace = nil then FHarfBuzzFace := THarfBuzzFace.Create(Self);
@@ -726,6 +786,7 @@ begin
   Result := FOrientation = kFontVerticalUpright;
 end;
 
+{ without any rule for selectors }
 function TFontPlatformData.FontContainsCharacter(C: LongInt): Boolean;
 begin
   Result := Typeface.UnicharToGlyph(C) <> 0;
@@ -738,17 +799,21 @@ begin
   Result := (FFamily <> '') and not Typeface.Font.HasOutlines;
 end;
 
+{ the font as the unit that draws wants it }
 function TFontPlatformData.CreateSkFont: TSkFont;
 var S: Single;
 begin
   S := FSize;
+  { a negative size means that none was set }
   if S < 0 then S := 12;
   Result := TSkFont.Create(Typeface, S);
   Result.Embolden := FSyntheticBold;
+  { the usual slant, a quarter of the height }
   if FSyntheticItalic then Result.SkewX := -0.25;
   Result.IsOnWholePixels := IsOnWholePixels;
 end;
 
+{ two fonts that would draw everything alike }
 function TFontPlatformData.IsEqual(Other: TFontPlatformData): Boolean;
 var I: SizeInt;
 begin
@@ -770,6 +835,7 @@ end;
 
 { TCustomFontData }
 
+{ a font of the computer is always there: these five say so }
 procedure TCustomFontData.BeginLoadIfNeeded;
 begin
 end;
@@ -815,6 +881,7 @@ begin
   Create(PlatformData, CustomData, False, TFontMetricsOverride.None);
 end;
 
+{ all measures are read at once, as every line needs them }
 constructor TSimpleFontData.Create(PlatformData: TFontPlatformData; CustomData: TCustomFontData;
   SubpixelAscentDescent: Boolean; const MetricsOverride: TFontMetricsOverride);
 begin
@@ -835,9 +902,11 @@ begin
   Visitor.Trace(FCustomFontData);
 end;
 
+{ reads the heights and widths that layout asks for }
 procedure TSimpleFontData.PlatformInit(SubpixelAscentDescent: Boolean; const MetricsOverride: TFontMetricsOverride);
 var Metrics: TSkFontMetrics; Ascent, Descent, XHeight, LineGap: Single; Glyph: TGlyph;
 
+  { where another baseline lies, if the table BASE says so }
   function Baseline(const Name: AnsiString): TOptional<Single>;
   var Position: LongInt;
   begin
@@ -848,6 +917,7 @@ var Metrics: TSkFontMetrics; Ascent, Descent, XHeight, LineGap: Single; Glyph: T
   end;
 
 begin
+  { text of size 0 has no measures }
   if FPlatformData.Size = 0 then Exit;
   Metrics := FFont.Metrics;
   AscentDescentWithHacks(FFont, SubpixelAscentDescent, FPlatformData.TextRendering = kGeometricPrecision,
@@ -855,11 +925,13 @@ begin
   FFontMetrics.FloatAscent := Ascent;
   FFontMetrics.FloatDescent := Descent;
   FFontMetrics.CapHeight := Metrics.CapHeight;
+  { some files leave it out, and then the line is drawn at a usual place }
   if Metrics.HasUnderline then
   begin
     FFontMetrics.UnderlinePosition := Metrics.UnderlinePosition;
     FFontMetrics.UnderlineThickness := Metrics.UnderlineThickness;
   end;
+  { the height of the small letters, for ex and vertical-align }
   if Metrics.XHeight <> 0 then
   begin
     XHeight := Metrics.XHeight;
@@ -874,11 +946,15 @@ begin
   end;
   if MetricsOverride.LineGap.HasValue then LineGap := MetricsOverride.LineGap.Value * FPlatformData.Size
   else LineGap := Metrics.Leading;
+  { leading: what the font wants between two lines }
   FFontMetrics.SetLineGap(LineGap);
+  { each part is rounded before they are added, as in Chromium }
   FFontMetrics.SetLineSpacing(LRoundF(Ascent) + LRoundF(Descent) + LRoundF(LineGap));
 
+  { the widest that any glyph can be }
   FMaxCharWidth := RoundToWhole(Metrics.XMax - Metrics.XMin);
   FAvgCharWidth := Metrics.AvgCharWidth;
+  { old files don't have the average: the letter x is close to it }
   if FAvgCharWidth = 0 then
   begin
     Glyph := GlyphForCharacter(Ord('x'));
@@ -889,8 +965,10 @@ begin
   FFontMetrics.HangingBaseline := Baseline('hang');
 end;
 
+{ the glyphs that are asked for all the time }
 procedure TSimpleFontData.PlatformGlyphInit;
 begin
+  { a file without glyphs has nothing to measure }
   if FPlatformData.Typeface.GlyphCount = 0 then Exit;
   FSpaceGlyph := GlyphForCharacter(kSpaceCharacter);
   FSpaceWidth := WidthForGlyph(FSpaceGlyph);
@@ -898,15 +976,18 @@ begin
   FFontMetrics.ZeroWidth := ZeroInlineSize;
 end;
 
+{ the width of the digit, which is the unit ch }
 function TSimpleFontData.ZeroInlineSize: Single;
 begin
   if FZeroGlyph <> 0 then
     if FPlatformData.Orientation <> kFontVerticalUpright then Result := WidthForGlyph(FZeroGlyph)
     else Result := FPlatformData.GetHarfBuzzFace.VerticalData.AdvanceHeight(FZeroGlyph)
+  { no digit: a full square in upright vertical text, else half of one }
   else if FPlatformData.IsVerticalNonCJKUpright then Result := FFont.Size
   else Result := FFont.Size * Single(0.5);
 end;
 
+{ one font is for all characters; only a segmented one has to choose }
 function TSimpleFontData.FontDataForCharacter(C: LongInt): TSimpleFontData;
 begin
   Result := Self;
@@ -942,14 +1023,17 @@ begin
   Result := (FCustomFontData <> nil) and FCustomFontData.IsPendingDataUrl;
 end;
 
+{ in whole pixels, as the original rounds it }
 function TSimpleFontData.CreateScaledFontData(const Description: TFontDescription; Factor: Single): TSimpleFontData;
 var Custom: TCustomFontData;
 begin
+  { so that it still counts as a font of the page }
   if IsCustomFont then Custom := TCustomFontData.Create else Custom := nil;
   Result := TSimpleFontData.Create(TFontPlatformData.CreateScaled(FPlatformData,
     LRoundF(Description.ComputedSize * Factor)), Custom);
 end;
 
+{ made only when some text has small capitals }
 function TSimpleFontData.SmallCapsFontData(const Description: TFontDescription): TSimpleFontData;
 begin
   if FSmallCaps = nil then FSmallCaps := CreateScaledFontData(Description, kSmallCapsFontSizeMultiplier);
@@ -962,6 +1046,7 @@ begin
   Result := FEmphasisMark;
 end;
 
+{ the same font with other heights, for an @font-face that gives them }
 function TSimpleFontData.MetricsOverriddenFontData(const MetricsOverride: TFontMetricsOverride): TSimpleFontData;
 begin
   Result := TSimpleFontData.Create(FPlatformData, FCustomFontData, False, MetricsOverride);
@@ -982,11 +1067,13 @@ begin
   if FPlatformData.Size = 0 then Result := Default(TRectF) else Result := UsedBounds(FFont, Glyph);
 end;
 
+{ the outline itself, not rounded to pixels }
 function TSimpleFontData.PreciseBoundsForGlyph(Glyph: TGlyph): TRectF;
 begin
   if FPlatformData.Size = 0 then Result := Default(TRectF) else Result := FFont.PathBounds(Glyph);
 end;
 
+{ looked up once; no value means that the font has no such letter }
 function TSimpleFontData.IdeographicAdvanceWidth: TOptional<Single>;
 var Glyph: TGlyph;
 begin
@@ -1011,37 +1098,45 @@ begin
   Result := FIdeographicHeight;
 end;
 
+{ the size in the direction in which the line goes }
 function TSimpleFontData.IdeographicInlineSize: TOptional<Single>;
 begin
   if FPlatformData.Orientation <> kFontVerticalUpright then Result := IdeographicAdvanceWidth
   else Result := IdeographicAdvanceHeight;
 end;
 
+{ an eighth of a square, as CSS Text says }
 function TSimpleFontData.TextAutoSpaceInlineSize: Single;
 begin
   Result := IdeographicInlineSize.ValueOr(FPlatformData.Size) / 8;
 end;
 
+{ False if the numbers make no sense }
 function TSimpleFontData.TrySetNormalizedTypoAscentAndDescent(Ascent, Descent: Single): Boolean;
 var Height, Em: Single; Normalized: TLayoutUnit;
 begin
   Height := Ascent + Descent;
   if (Height <= 0) or (Ascent < 0) or (Ascent > Height) then Exit(False);
   Em := FPlatformData.Size;
+  { scaled so that both together are exactly the size }
   Normalized := TLayoutUnit.FromFloatRound(Ascent * Em / Height);
+  { the rest goes below, so that rounding can't change the sum }
   FNormalizedTypo := TFontHeight.Create(Normalized, TLayoutUnit.FromFloatRound(Em) - Normalized);
   Result := True;
 end;
 
+{ the numbers of the designer are best, those of the line will do }
 procedure TSimpleFontData.ComputeNormalizedTypoAscentAndDescent;
 var Table: TTable;
 begin
   Table := FPlatformData.Typeface.Table('OS/2');
+  { the place of the typographic ascender in that table }
   if Table.Has(68, 4) and (Table.I16(68) > 0)
     and TrySetNormalizedTypoAscentAndDescent(Table.I16(68), -Table.I16(70)) then Exit;
   TrySetNormalizedTypoAscentAndDescent(FFontMetrics.FloatAscent, FFontMetrics.FloatDescent);
 end;
 
+{ computed on first use; 0 above the baseline means not yet }
 function TSimpleFontData.NormalizedTypoAscentAndDescent(Baseline: TFontBaseline): TFontHeight;
 var Height: TLayoutUnit;
 begin
@@ -1050,6 +1145,7 @@ begin
     if FNormalizedTypo.Ascent.IsZero then ComputeNormalizedTypoAscentAndDescent;
     Exit(FNormalizedTypo);
   end;
+  { for all other baselines the letter is centred }
   Height := TLayoutUnit.FromFloatRound(FPlatformData.Size);
   Result := TFontHeight.Create(Height - Height / 2, Height / 2);
 end;
@@ -1074,17 +1170,20 @@ begin
   end;
 end;
 
+{ what the lines of the font have above its size }
 function TSimpleFontData.InternalLeading: Single;
 begin
   Result := FFontMetrics.FloatHeight - FPlatformData.Size;
 end;
 
+{ found by shaping some punctuation, so the last two answers are kept }
 function TSimpleFontData.HanKerningData(Locale: TLayoutLocale; IsHorizontal: Boolean): THanKerningFontData;
 var I: LongInt; Entry: THanKerningCacheEntry;
 begin
   for I := 0 to High(FHanKerningCache) do
     if (FHanKerningCache[I].Locale = Locale) and (FHanKerningCache[I].IsHorizontal = IsHorizontal) then
       Exit(FHanKerningCache[I].Data);
+  { it is not there: ask, and put it in front }
   Entry.Locale := Locale;
   Entry.IsHorizontal := IsHorizontal;
   Entry.Data := Default(THanKerningFontData);

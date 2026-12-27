@@ -92,12 +92,14 @@ var
   IgnoresMonth, IgnoresEra, IgnoresYear: Boolean;
   Old: TCalendarDate;
 begin
+  { a new month replaces the old one, whether it is a number or a name }
   IgnoresMonth := HasMonth or HasMonthCode;
   IgnoresYear := CalendarHasEras(Calendar) and (HasYear or HasEra or HasEraYear);
   { eras of Japan do not begin with a year }
   IgnoresEra := IgnoresYear or (Calendar = TCalendarKind.kJapanese) and (IgnoresMonth or HasDays and HasDay);
   Old := DateInCalendar(Calendar, Date);
   Result := Self;
+  { the era and its year belong together }
   if not IgnoresEra and Old.HasEra then
   begin
     if not HasEra then
@@ -110,6 +112,7 @@ begin
   if not IgnoresYear and not HasYear then
     Result.SetYear(Old.Year);
   if not IgnoresMonth then
+    { by its name, which stays the same if the year changes }
     Result.SetMonthCode(Old.MonthCode);
   if HasDays and not HasDay then
     Result.SetDay(Old.Day);
@@ -122,19 +125,23 @@ type
 
 function ResolveIsoFields(const Fields: TCalendarFields; Overflow: TOverflow; Resolution: TResolution): TIsoDate;
 const
+  { so far outside that nothing has to be calculated }
   kRoughYears = 300000;
 begin
   if Resolution <> TResolution.kMonthDayWithYear then
     if Fields.HasYear and ((Fields.Year < -kRoughYears) or (Fields.Year >= kRoughYears)) or
       Fields.HasEraYear and ((Fields.EraYear < -kRoughYears) or (Fields.EraYear >= kRoughYears)) then
       FailRange(kDateOutOfRange);
+  { a leap year, in which every day exists }
   Result.Year := 1972;
+  { everything but a day of a month needs the year }
   if Resolution <> TResolution.kMonthDay then
   begin
     if not Fields.HasYear then
       Fail(TErrorKind.kType, 'Required year field is empty.');
     Result.Year := Fields.Year;
   end;
+  { the first, where the day does not matter }
   Result.Day := 1;
   if Resolution <> TResolution.kYearMonth then
   begin
@@ -143,6 +150,7 @@ begin
     Result.Day := Fields.Day;
   end;
   Result.Month := Fields.Month;
+  { the name counts, and the number must agree with it }
   if Fields.HasMonthCode then
   begin
     if Fields.MonthCode.IsLeap or (Fields.MonthCode.Number < 1) or (Fields.MonthCode.Number > 12) then
@@ -153,6 +161,7 @@ begin
   end
   else if not Fields.HasMonth then
     Fail(TErrorKind.kType, 'Required month/monthCode field is empty.');
+  { the nearest month there is, or an error }
   if (Result.Month < 1) or (Result.Month > 12) then
   begin
     if Overflow = TOverflow.kReject then
@@ -162,6 +171,7 @@ begin
     else
       Result.Month := 1;
   end;
+  { the nearest day there is, or an error }
   if Overflow = TOverflow.kConstrain then
     Result.Day := ConstrainIsoDay(Result.Year, Result.Month, Result.Day)
   else if not Result.IsValid then
@@ -176,6 +186,7 @@ const
     'Month code not in calendar.', 'Month code not in year.', 'Inconsistent year.', 'Inconsistent month/monthCode.',
     'Insufficient fields.', 'Overflow during addition.', 'Date error.');
 begin
+  { something is missing, which is an error of another kind }
   if Error = TCalendarError.kNotEnoughFields then
     Fail(TErrorKind.kType, kMessages[Error]);
   if Error <> TCalendarError.kNone then
@@ -213,6 +224,7 @@ end;
 
 function DateFromFields(Calendar: TCalendarKind; const Fields: TCalendarFields; Overflow: TOverflow): TIsoDate;
 begin
+  { other calendars first find the day, whatever they call it }
   if Calendar <> TCalendarKind.kIso then
     Exit(CheckedDate(EpochDaysFromFields(Calendar, ToDateFields(Fields), Overflow, TMissingFields.kReject)));
   Result := ResolveIsoFields(Fields, Overflow, TResolution.kDate);
@@ -226,6 +238,7 @@ var
   Date: TCalendarDate;
   HasYear: Boolean;
 begin
+  { an era with its year is as good as a year }
   HasYear := Fields.HasYear or Fields.HasEra and Fields.HasEraYear;
   if Calendar = TCalendarKind.kIso then
   begin
@@ -233,9 +246,11 @@ begin
       Result := ResolveIsoFields(Fields, Overflow, TResolution.kMonthDayWithYear)
     else
       Result := ResolveIsoFields(Fields, Overflow, TResolution.kMonthDay);
+    { whatever the year was: only the day and the month stay }
     Result.Year := 1972;
     Exit;
   end;
+  { other calendars }
   Found := ToDateFields(Fields);
   if HasYear then
   begin
@@ -243,15 +258,18 @@ begin
     Found.HasMonthCode := False;
     Found.HasMonth := True;
     Found.HasDay := True;
+    { the first day of the year }
     Found.Month := 1;
     Found.Day := 1;
     First := TIsoDate.FromEpochDays(EpochDaysFromFields(Calendar, Found, TOverflow.kConstrain,
       TMissingFields.kReject));
+    { more than any year has, so it becomes the last day }
     Found.Month := 15;
     Found.Day := 40;
     Last := TIsoDate.FromEpochDays(EpochDaysFromFields(Calendar, Found, TOverflow.kConstrain, TMissingFields.kReject));
     if not First.IsWithinLimits and not Last.IsWithinLimits then
       FailRange(kDateOutOfRange);
+    { the day in this year, of which only the name of the month and the day are kept }
     Date := CalendarDateFromEpochDays(Calendar, EpochDaysFromFields(Calendar, ToDateFields(Fields), Overflow,
       TMissingFields.kReject));
     FillChar(Found, SizeOf(Found), 0);
@@ -262,7 +280,9 @@ begin
   end;
   if not Found.HasDay then
     Fail(TErrorKind.kType, 'Must specify day for MonthDay');
+  { in a year in which there is such a day }
   Date := CalendarDateFromEpochDays(Calendar, EpochDaysFromFields(Calendar, Found, Overflow, TMissingFields.kEcma));
+  { the year was only needed to find the day }
   if Found.HasEraYear or Found.HasYear then
   begin
     FillChar(Found, SizeOf(Found), 0);
@@ -286,6 +306,7 @@ begin
     if not Fields.HasYear and not Fields.HasEraYear then
       Fail(TErrorKind.kType, 'Must specify year for YearMonth');
     Found := ToDateFields(Fields);
+    { the first of the month, whatever the day was }
     Found.HasDay := False;
     Result := TIsoDate.FromEpochDays(EpochDaysFromFields(Calendar, Found, Overflow, TMissingFields.kEcma));
   end;
@@ -307,12 +328,14 @@ begin
     Result.CheckWithinLimits;
     Exit;
   end;
+  { more than the original can hold }
   if (Abs(Duration.Years) > High(LongWord)) or (Abs(Duration.Months) > High(LongWord)) or
     (Abs(Duration.Weeks) > High(LongWord)) or (Abs(Duration.Days) > High(LongWord)) then
     FailRange(kDurationNotValid);
   if (Abs(Duration.Years) > kMaxYears) or (Abs(Duration.Months) > kMaxYears * 13) or
     (Abs(Duration.Weeks) > kMaxYears * 390 div 7) or (Abs(Duration.Days) > kMaxYears * 390) then
     FailRange(kIntermediateDateTimeOutOfRange);
+  { all others are counted in icu_calendar }
   Check(CalendarDateAdd(Calendar, Date.ToEpochDays, Duration.Years, Duration.Months, Duration.Weeks, Duration.Days,
     Overflow = TOverflow.kReject, Days));
   Result := CheckedDate(Days);
@@ -324,6 +347,7 @@ var
 begin
   if Calendar = TCalendarKind.kIso then
     Exit(One.DifferenceTo(Two, LargestUnit));
+  { a date has no hours }
   if LargestUnit < TUnit.kDay then
     Fail(TErrorKind.kType, 'Found time unit when computing CalendarDateUntil.');
   CalendarDateUntil(Calendar, One.ToEpochDays, Two.ToEpochDays, TDateUnit(Ord(LargestUnit) - Ord(TUnit.kDay)), Years,
@@ -334,11 +358,13 @@ end;
 function DateInCalendar(Calendar: TCalendarKind; const Date: TIsoDate): TCalendarDate;
 begin
   if Calendar <> TCalendarKind.kIso then
+    { other calendars are in icu_calendar }
     Exit(CalendarDateFromEpochDays(Calendar, Date.ToEpochDays));
   Result.EpochDays := Date.ToEpochDays;
   Result.Year := Date.Year;
   Result.Month := Date.Month;
   Result.Day := Date.Day;
+  { the name has the same number, as there are no leap months }
   Result.MonthCode.Number := Date.Month;
   Result.MonthCode.IsLeap := False;
   Result.DaysInMonth := IsoDaysInMonth(Date.Year, Date.Month);
@@ -375,6 +401,7 @@ end;
 
 function MonthCodeFromText(const Text: ShortString): TMonthCode;
 begin
+  { M, two digits, and an L for a leap month }
   if (Length(Text) < 3) or (Length(Text) > 4) then
     FailRange('Month codes must have 3 or 4 characters.');
   if Text[1] <> 'M' then

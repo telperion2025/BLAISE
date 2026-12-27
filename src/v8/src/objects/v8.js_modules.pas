@@ -25,10 +25,12 @@ var
 begin
   Result := nil;
   if IsString(Name) then
+    { the names in the table are internalized }
     Name := Internalize(Name);
   Table := PJSModuleNamespace(At(Namespace)).ExportTable;
   Entry := FindName(Table, Name);
   if Entry >= 0 then
+    { the table has cells, so that every module sees the present value of a variable }
     Result := @PFeedbackCell(At(FixedArray(Table).Items[Entry + kEntryValue])).Value;
 end;
 

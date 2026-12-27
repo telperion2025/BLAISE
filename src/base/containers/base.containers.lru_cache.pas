@@ -23,6 +23,7 @@ interface
 uses base.containers.flat_tree, base.containers.linked_list;
 
 const
+  { for MaxSize: as many as come }
   NO_AUTO_EVICT = -1;
 
 type
@@ -30,6 +31,8 @@ type
   public type
     PV = ^V;
 
+    { one value in the list, with its key, by which it is found again when it is
+      forgotten }
     TNode = class(TLinkNode)
       Key: K;
       Value: V;
@@ -43,12 +46,17 @@ type
       FStarted: Boolean;
     public
       function MoveNext: Boolean;
+      { with its Key and its Value }
       property Current: TNode read FNode;
     end;
   private
+    { by the time of use: the head is the oldest, the tail the newest }
     FOrdering: TLinkedList<TNode>;
+    { the same nodes by their keys }
     FIndex: TFlatMap<K, TNode>;
+    { how many there may be, or NO_AUTO_EVICT }
     FMaxSize: SizeInt;
+    { nil if it is not there. Does not count as use }
     function NodeOf(const Key: K): TNode;
     procedure EraseNode(Node: TNode);
   public
@@ -66,6 +74,7 @@ type
     function Erase(const Key: K): Boolean;
     { forgets the oldest, until there are not more than that }
     procedure ShrinkToSize(NewSize: SizeInt);
+    { a smaller one forgets some at once }
     procedure UpdateMaxSize(NewMaxSize: SizeInt);
     procedure Clear;
     function Size: SizeInt;
@@ -81,6 +90,8 @@ implementation
 
 function TLRUCache<K, V>.TEnumerator.MoveNext: Boolean;
 begin
+  { the newest is at the end of the list, so it goes from there to the
+    beginning }
   if FStarted then FNode := FCache.FOrdering.Previous(FNode) else FNode := FCache.Newest;
   FStarted := True;
   Result := FNode <> nil;
@@ -117,11 +128,14 @@ function TLRUCache<K, V>.Put(const Key: K; const Value: V): PV;
 var Node, Old: TNode;
 begin
   Old := NodeOf(Key);
+  { a cache without room keeps nothing }
   if (Old = nil) and (FMaxSize = 0) then Exit(nil);
   { made first, since Key and Value may be those of the old one }
   Node := TNode.Create;
   Node.Key := Key;
   Node.Value := Value;
+  { the old value makes room for the new one; only another key needs a place
+    that has to be freed }
   if Old <> nil then EraseNode(Old)
   else if FMaxSize > 0 then ShrinkToSize(FMaxSize - 1);
   { the last of the list is the newest }
@@ -135,6 +149,7 @@ var Node: TNode;
 begin
   Node := NodeOf(Key);
   if Node = nil then Exit(nil);
+  { take it out and put it in again at the end, where the newest are }
   Node.RemoveFromList;
   FOrdering.Append(Node);
   Result := @Node.Value;
@@ -157,6 +172,7 @@ end;
 
 procedure TLRUCache<K, V>.ShrinkToSize(NewSize: SizeInt);
 begin
+  { the one at the head was not used for the longest time }
   while Size > NewSize do EraseNode(Oldest);
 end;
 
@@ -169,6 +185,8 @@ end;
 procedure TLRUCache<K, V>.Clear;
 var Node: TNode;
 begin
+  { the nodes are only freed below, and the index does not look at them any
+    more }
   FIndex.Clear;
   while not FOrdering.Empty do
   begin

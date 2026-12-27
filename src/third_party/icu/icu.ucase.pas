@@ -67,6 +67,7 @@ type
 
 function CaseOf(C: UChar32): LongInt; inline;
 begin
+  { characters above the table are like the last one in it }
   if LongWord(C) >= kCaseCount then C := kCaseCount - 1;
   Result := kCaseBlocks[kCaseIndex[C shr kCaseShift] shl kCaseShift + C and (1 shl kCaseShift - 1)];
 end;
@@ -94,10 +95,12 @@ end;
 function ucase_getCaseLocale(const Locale: RawByteString): TCaseLocale;
 var Language: RawByteString; I: SizeInt;
 begin
+  { the letters before the first hyphen }
   I := 1;
   while (I <= Length(Locale)) and (Locale[I] in ['a'..'z', 'A'..'Z']) do Inc(I);
   if (I <= Length(Locale)) and not (Locale[I] in ['-', '_']) then Exit(TCaseLocale.Root);
   Language := LowerCase(Copy(Locale, 1, I - 1));
+  { with the two letters of a language, and with the three }
   if (Language = 'tr') or (Language = 'tur') or (Language = 'az') or (Language = 'aze') then
     Result := TCaseLocale.Turkish
   else if (Language = 'el') or (Language = 'ell') then Result := TCaseLocale.Greek
@@ -113,6 +116,7 @@ function U16Next(P: PWideChar; var I: SizeInt; Limit: SizeInt): UChar32;
 begin
   Result := Ord(P[I]);
   Inc(I);
+  { a pair is one character }
   if (Result and $FC00 = $D800) and (I < Limit) and (Ord(P[I]) and $FC00 = $DC00) then
   begin
     Result := Result shl 10 + Ord(P[I]) - $35FDC00;
@@ -134,6 +138,7 @@ end;
 { Dir says where to begin and to go, and 0 to go on. -1 is the end }
 function Next(var X: TCaseContext; Dir: SizeInt): UChar32;
 begin
+  { from the character back, or on from behind it }
   if Dir < 0 then X.Index := X.CpStart
   else if Dir > 0 then X.Index := X.CpLimit
   else Dir := X.Dir;
@@ -148,6 +153,7 @@ end;
 
 function GetDotType(C: UChar32): TDotType;
 begin
+  { what the character does with a dot }
   if u_hasBinaryProperty(C, TBinaryProperty.SoftDotted) then Exit(TDotType.SoftDotted);
   case GetCombiningClass(C) of
     0: Result := TDotType.NoDot;
@@ -164,6 +170,7 @@ var C: UChar32;
 begin
   Result := False;
   if Context = nil then Exit;
+  { marks between them do not count }
   C := Next(Context^, Dir);
   while C >= 0 do
   begin
@@ -198,6 +205,7 @@ begin
   C := Next(Context^, -1);
   while C >= 0 do
   begin
+    { a letter, or an accent above, ends the search }
     if C = Ord('I') then Exit(True);
     if GetDotType(C) <> TDotType.OtherAccent then Exit;
     C := Next(Context^, 0);
@@ -241,18 +249,22 @@ var I, T: LongInt;
 begin
   S := nil;
   I := CaseOf(C);
+  { the character has no other case }
   if I = 0 then Exit(not C);
+  { several characters }
   T := kCases[I, 4 + Ord(Which)];
   if T <> 0 then
   begin
     S := @kCaseTexts[T + 1];
     Exit(kCaseTexts[T]);
   end;
+  { one character, given as how far away it is }
   Result := C + kCases[I, Ord(Which)];
   if Result = C then Result := not C;
 end;
 
 const
+  { letters whose dot stays, and how they are written then }
   kDots: array[0..5] of record
     C: UChar32;
     S: UnicodeString;
@@ -306,6 +318,7 @@ begin
   if (Locale = TCaseLocale.Turkish) and (C = Ord('i')) then Exit($130);
   { the dot goes, as there is none on a capital letter }
   if (Locale = TCaseLocale.Lithuanian) and (C = $307) and IsPrecededBySoftDotted(Context) then Exit(0);
+  { the ligature of ech and yiwn }
   if C = $587 then
   begin
     S := PWideChar(kEchYiwn[Locale = TCaseLocale.Armenian, not UpperNotTitle]);

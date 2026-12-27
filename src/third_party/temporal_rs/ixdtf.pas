@@ -130,6 +130,7 @@ var
   I: LongInt;
   C: AnsiChar;
 begin
+  { texts of different lengths are never the same }
   if Slice.Length <> Length(Name) then
     Exit(False);
   for I := 1 to Slice.Length do
@@ -155,6 +156,7 @@ var
   I: LongInt;
 begin
   Result := LongInt(Value);
+  { as if there were nine digits }
   if Digits > 0 then
     for I := Digits to 8 do
       Result := Result * 10;
@@ -172,6 +174,7 @@ end;
 
 function TIxdtfParser.Fail(Message: PAnsiChar): Boolean;
 begin
+  { the first mistake counts }
   if Error = nil then
     Error := Message;
   Result := False;
@@ -219,6 +222,7 @@ var
   C: AnsiChar;
 begin
   Value := 0;
+  { exactly so many digits }
   while Count > 0 do
   begin
     if not Next(C, kAbruptEnd) then
@@ -253,12 +257,14 @@ var
   Sign: AnsiChar;
 begin
   Sign := Peek(0);
+  { four digits, or a sign and six }
   if not (Sign in ['+', '-']) then
     Exit(Digits(4, 'Invalid character while parsing year value.', Year));
   Inc(FPosition);
   Result := Digits(6, 'Invalid character while parsing extended year value.', Year);
   if Result and (Sign = '-') then
   begin
+    { there is no year -0 }
     if Year = 0 then
       Exit(Fail('Invalid character while parsing extended year value.'));
     Year := -Year;
@@ -279,6 +285,7 @@ begin
     Exit(False);
   if IsAtEnd then
     Exit(Fail(kAbruptEnd));
+  { either both hyphens or none }
   HasHyphens := Skip('-');
   if not ReadMonth(R.Month) then
     Exit(False);
@@ -293,6 +300,7 @@ function TIxdtfParser.ReadYearMonth(var R: TParseRecord): Boolean;
 begin
   if not ReadYear(R.Year) then
     Exit(False);
+  { the hyphen may be left out }
   Skip('-');
   R.HasDate := True;
   R.Day := 1;
@@ -303,6 +311,7 @@ function TIxdtfParser.ReadMonthDay(var R: TParseRecord): Boolean;
 begin
   if IsAtEnd then
     Exit(Fail(kAbruptEnd));
+  { it may begin with two hyphens }
   if Skip('-') then
   begin
     if IsAtEnd then
@@ -332,6 +341,7 @@ function TIxdtfParser.ReadMinuteSecond(Last: LongInt; out Value: LongInt): Boole
 var
   Message: PAnsiChar;
 begin
+  { 60 is for a leap second }
   if Last = 60 then
     Message := 'Invalid character while parsing second value in (0, 60] range.'
   else
@@ -343,11 +353,13 @@ function TIxdtfParser.ReadFraction(out Fraction: TFraction): Boolean;
 begin
   Fraction.Digits := 0;
   Fraction.Value := 0;
+  { a point or a comma }
   if not (Peek(0) in ['.', ',']) then
     Exit(True);
   Inc(FPosition);
   while IsDigit do
   begin
+    { more than 18 digits do not fit, and are only counted }
     if Fraction.Digits < 18 then
       Fraction.Value := Fraction.Value * 10 + QWord(Ord(Peek(0)) - 48);
     if Fraction.Digits < 255 then
@@ -364,11 +376,14 @@ begin
   R.HasTime := True;
   if not ReadHour(R.Hour) then
     Exit(False);
+  { an hour alone is enough }
   if not (IsDigit or (Peek(0) = ':')) then
     Exit(True);
+  { either both colons or none }
   IsSeparated := Skip(':');
   if not ReadMinuteSecond(59, R.Minute) then
     Exit(False);
+  { seconds may be left out }
   if not (IsDigit or (Peek(0) = ':')) then
     Exit(True);
   if Skip(':') <> IsSeparated then
@@ -394,6 +409,7 @@ begin
     Offset.Sign := -1;
   if not ReadHour(Offset.Hour) then
     Exit(False);
+  { an hour alone is enough }
   if not (IsDigit or (Peek(0) = ':')) then
     Exit(True);
   IsSeparated := Skip(':');
@@ -406,6 +422,7 @@ var
 begin
   if not ReadOffsetMinutes(Offset, IsSeparated) then
     Exit(False);
+  { seconds may be left out }
   if not (IsDigit or (Peek(0) = ':')) then
     Exit(True);
   if Skip(':') <> IsSeparated then
@@ -417,6 +434,7 @@ end;
 function TIxdtfParser.ReadOptionalOffset(var R: TParseRecord): Boolean;
 begin
   Result := True;
+  { Z stands for UTC }
   if Peek(0) in ['Z', 'z'] then
   begin
     Inc(FPosition);
@@ -442,6 +460,7 @@ begin
   Name.Length := 0;
   if IsAtEnd then
     Exit(Fail(kAbruptEnd));
+  { an offset instead of a name }
   if Peek(0) in ['+', '-'] then
   begin
     Kind := TTimeZoneRecordKind.kOffset;
@@ -452,6 +471,7 @@ begin
     Exit(Fail('Invalid time zone leading character.'));
   Kind := TTimeZoneRecordKind.kName;
   Start := FPosition;
+  { up to the bracket, one character after the other }
   repeat
     C := Peek(0);
     Inc(FPosition);
@@ -480,11 +500,13 @@ function TIxdtfParser.ReadZoneAnnotation(var R: TParseRecord): Boolean;
 var
   Ahead: LongInt;
 begin
+  { it only looks ahead, and reads nothing yet }
   Ahead := 1;
   if Peek(Ahead) = '!' then
     Inc(Ahead);
   if FPosition + Ahead >= FLength then
     Exit(Fail(kAbruptEnd));
+  { a key with a = behind it is no time zone }
   if Peek(Ahead) in kKeyLeadingChars then
   begin
     repeat
@@ -507,12 +529,14 @@ var
   Key, Value: TSlice;
 begin
   Inc(FPosition);
+  { with a ! it must be understood, or all is wrong }
   IsCritical := Skip('!');
   Key.Text := FText + FPosition;
   if not Next(C, 'Invalid annotation key leading character.') then
     Exit(False);
   if not (C in kKeyLeadingChars) then
     Exit(Fail('Invalid annotation key leading character.'));
+  { the key, up to the = }
   repeat
     if IsAtEnd then
       Exit(Fail('Invalid annotation character.'));
@@ -527,6 +551,7 @@ begin
   Inc(FPosition);
   Value.Text := FText + FPosition;
   Inc(FPosition);
+  { the value, up to the bracket }
   repeat
     if IsAtEnd then
       Exit(Fail('Invalid annotation value character.'));
@@ -545,8 +570,10 @@ begin
   until False;
   Value.Length := LongInt(FText + FPosition - Value.Text);
   Inc(FPosition);
+  { only the calendar is known here }
   if not SliceEquals(Key, 'u-ca', False) then
     Exit(not IsCritical or Fail('Unrecognized annoation is marked as critical.'));
+  { the first calendar counts }
   if R.HasCalendar then
     R.HasCriticalDuplicate := R.HasCriticalDuplicate or IsCritical or IsFirstCritical
   else
@@ -562,6 +589,7 @@ function TIxdtfParser.ReadAnnotations(var R: TParseRecord): Boolean;
 var
   IsFirstCritical: Boolean;
 begin
+  { nothing more behind the date }
   if Peek(0) <> '[' then
     Exit(Close);
   if not ReadZoneAnnotation(R) then
@@ -580,6 +608,7 @@ begin
   FillChar(R, SizeOf(R), 0);
   if not ReadDate(R) then
     Exit(False);
+  { a time may follow }
   if Peek(0) in ['T', 't', ' '] then
   begin
     Inc(FPosition);
@@ -651,6 +680,7 @@ begin
   while IsDigit do
   begin
     Digit := Ord(Peek(0)) - 48;
+    { the number would get too large }
     if Value > (High(QWord) - QWord(Digit)) div 10 then
       Exit(Fail('Provided Duration field value exceeds supported range.'));
     Value := Value * 10 + QWord(Digit);
@@ -670,6 +700,7 @@ begin
   R.Sign := 1;
   if IsAtEnd then
     Exit(Fail(kAbruptEnd));
+  { the sign is for all of it }
   if Skip('-') then
     R.Sign := -1
   else
@@ -680,6 +711,7 @@ begin
     Exit(Fail('Invalid duration designator.'));
   if IsAtEnd then
     Exit(Fail(kAbruptEnd));
+  { the parts must be in order, from years to days }
   Previous := 0;
   while IsDigit do
   begin
@@ -693,6 +725,7 @@ begin
     else
       Exit(Fail(kAbruptEnd));
     end;
+    { a larger unit behind a smaller one, which is wrong }
     if Previous > Unit_ then
       Exit(Fail('Invalid date duration part order.'));
     if (Unit_ < 4) and (Value > High(LongWord)) then
@@ -706,11 +739,14 @@ begin
     end;
     Previous := Unit_;
   end;
+  { the time begins with a T }
   if not (Peek(0) in ['T', 't']) then
     Exit(Close);
   Inc(FPosition);
+  { and at least one part must follow }
   if not IsDigit then
     Exit(Fail('Invalid time duration designator.'));
+  { the same for hours, minutes and seconds }
   Previous := 0;
   while IsDigit do
   begin
@@ -733,6 +769,7 @@ begin
     end;
     Previous := Unit_;
     R.FractionUnit := Unit_ - 1;
+    { only the last part can have a fraction }
     if Fraction.Digits > 0 then
     begin
       R.Fraction := Fraction;

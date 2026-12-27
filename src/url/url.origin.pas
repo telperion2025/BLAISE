@@ -134,6 +134,7 @@ uses
   base.base64, base.containers.span, base.hash.hash, base.pickle, base.strings.string_util, url.url_constants,
   url.url_util;
 
+{ how far the nonce is }
 const
   kUndrawn = 0;
   kDrawing = 1;
@@ -151,6 +152,7 @@ end;
 
 procedure TOrigin.NewNonce;
 begin
+  { a new array and not a change in the old one, which the copies still have }
   FNonce := nil;
   SetLength(FNonce, 1);
 end;
@@ -158,6 +160,7 @@ end;
 function TOrigin.RawNonceToken: TUnguessableToken;
 begin
   if FNonce[0].State <> kDrawn then Exit(TUnguessableToken.Null);
+  { what State says is only true for Token if they are read in this order }
   ReadBarrier;
   Result := FNonce[0].Token;
 end;
@@ -168,9 +171,11 @@ begin
   N := @FNonce[0];
   if N^.State <> kDrawn then
   begin
+    { only the thread that turns this from undrawn to drawing draws it }
     if InterlockedCompareExchange(N^.State, kDrawing, kUndrawn) = kUndrawn then
     begin
       N^.Token := TUnguessableToken.Create_;
+      { the token must be seen by all before State says that it is there }
       WriteBarrier;
       N^.State := kDrawn;
     end
@@ -186,6 +191,7 @@ end;
 
 class operator TOrigin.Initialize(var A: TOrigin);
 begin
+  { whatever has not been given an origin belongs to nobody }
   A.NewNonce;
 end;
 
@@ -199,6 +205,7 @@ class function TOrigin.WithTuple(const Tuple: TSchemeHostPort): TOrigin;
 begin
   Assert(Tuple.IsValid);
   Result.FTuple := Tuple;
+  { no nonce: that is what says that it is not opaque }
   Result.FNonce := nil;
 end;
 
@@ -206,10 +213,12 @@ class function TOrigin.WithNonce(const Precursor: TSchemeHostPort; const Token: 
 begin
   Result.FTuple := Precursor;
   Result.NewNonce;
+  { no token was given: one is drawn now }
   if Token.IsEmpty then
     Result.NonceToken
   else
   begin
+    { nobody else has this array yet, so it can be done without care }
     Result.FNonce[0].Token := Token;
     Result.FNonce[0].State := kDrawn;
   end;
@@ -243,6 +252,7 @@ begin
     R := Base
   else
   begin
+    { it says itself whom it belongs to }
     R := Create_(Url);
     if R.Opaque then R := Base.DeriveNewOpaqueOrigin;
   end;
@@ -280,6 +290,7 @@ class function TOrigin.CreateFromNormalizedTuple(const AScheme, AHost: RawByteSt
 var Tuple: TSchemeHostPort;
 begin
   Tuple := TSchemeHostPort.Create(AScheme, AHost, APort, TConstructPolicy.ALREADY_CANONICALIZED);
+  { the caller has promised that it is right; if not, it belongs to nobody }
   if Tuple.IsValid then Result := WithTuple(Tuple) else Result := NewOpaque;
 end;
 
@@ -292,6 +303,7 @@ end;
 
 function TOrigin.DeriveNewOpaqueOrigin: TOrigin;
 begin
+  { an opaque one hands on its precursor }
   Result := WithNonce(FTuple, TUnguessableToken.Null);
 end;
 
@@ -325,6 +337,7 @@ end;
 function TOrigin.Serialize: RawByteString;
 begin
   if Opaque then Result := 'null'
+  { the host of a file is not shown: HTML leaves it open }
   else if Scheme = kFileScheme then Result := 'file://'
   else Result := FTuple.Serialize;
 end;
@@ -391,6 +404,7 @@ var
   R: RawByteString;
   Token: TUnguessableToken;
 begin
+  { what HTML says comes first, and in brackets what is behind it }
   R := Serialize;
   if not Opaque then
   begin
@@ -401,6 +415,7 @@ begin
   R := R + ' [internally:';
   if IncludeNonce then
   begin
+    { not drawn for this: looking must not change anything }
     Token := RawNonceToken;
     if Token.IsEmpty then R := R + ' (nonce TBD)' else R := R + ' (' + Token.ToString + ')';
   end;
@@ -410,8 +425,11 @@ end;
 
 function TOrigin.Hash: SizeUInt;
 begin
+  { what is the same must have the same number: all that Equal looks at goes
+    in }
   Result := HashCombine(PersistentHash(SV(FTuple.Scheme)), PersistentHash(SV(FTuple.Host)));
   Result := HashCombine(Result, FTuple.Port);
+  { this draws the nonce, as a table needs a number that stays }
   if Opaque then Result := HashCombine(Result, NonceToken.Hash);
 end;
 
@@ -436,6 +454,7 @@ var
   Token: TUnguessableToken;
 begin
   Text := '';
+  { there is nothing to write about }
   if not Opaque and not FTuple.IsValid then Exit(False);
   Pickle := TPickle.Create;
   try
@@ -464,6 +483,7 @@ end;
 
 function TOrigin.SerializeWithNonceAndInitIfNeeded(out Text: RawByteString): Boolean;
 begin
+  { only so that it is drawn; the token itself is not needed here }
   GetNonceForSerialization;
   Result := SerializeWithNonce(Text);
 end;
@@ -478,11 +498,13 @@ var
   NonceHigh, NonceLow: QWord;
   Token: TUnguessableToken;
 begin
+  { whoever wrote this may have written anything, so each step can fail }
   if not Base64Decode(Text, Data) then Exit(False);
   Reader := TPickleIterator.WithData(AsByteSpan(Data));
   if not Reader.ReadStringPiece(PickledUrl) then Exit(False);
   Url := GURL(PickledUrl);
   Tuple := TSchemeHostPort.Create(Url);
+  { nothing behind the three parts: it is not opaque }
   if Reader.ReachedEnd then
   begin
     { What is valid as an address need not be as an origin. The original
@@ -491,6 +513,7 @@ begin
     Origin := WithTuple(Tuple);
     Exit(True);
   end;
+  { two halves of 64 bits }
   if not Reader.ReadUInt64(NonceHigh) or not Reader.ReadUInt64(NonceLow) then Exit(False);
   if TUnguessableToken.Deserialize(NonceHigh, NonceLow, Token) then
     Origin := WithNonce(Tuple, Token)
@@ -508,6 +531,7 @@ end;
 class operator TOrigin.Equal(const A, B: TOrigin): Boolean;
 var TokenA: TUnguessableToken;
 begin
+  { precursors count too, though the nonce alone would do }
   if (A.FTuple <> B.FTuple) or (A.Opaque <> B.Opaque) then Exit(False);
   { neither is opaque, or one is a copy of the other }
   if Pointer(A.FNonce) = Pointer(B.FNonce) then Exit(True);
@@ -525,8 +549,10 @@ class operator TOrigin.LessThan(const A, B: TOrigin): Boolean;
 begin
   if A.FTuple < B.FTuple then Exit(True);
   if B.FTuple < A.FTuple then Exit(False);
+  { the ones that are not opaque come first }
   if not A.Opaque or not B.Opaque then Exit(B.Opaque and not A.Opaque);
   if Pointer(A.FNonce) = Pointer(B.FNonce) then Exit(False);
+  { a place in an order needs numbers on both sides, so this draws them }
   Result := A.NonceToken < B.NonceToken;
 end;
 

@@ -29,6 +29,7 @@ type
     { nil: only copy }
     FRow: TSkBlitRowProc;
   public
+    { all shapes become rectangles }
     procedure BlitH(X, Y, Width: LongInt); override;
     procedure BlitAntiH(X, Y: LongInt; Alpha: PByte; Runs: PSmallInt); override;
     procedure BlitRect(X, Y, Width, Height: LongInt); override;
@@ -36,9 +37,11 @@ type
 
 procedure TSkSpriteBlitter.BlitH(X, Y, Width: LongInt);
 begin
+  { one row }
   BlitRect(X, Y, Width, 1);
 end;
 
+{ a picture has no smooth edges of its own }
 procedure TSkSpriteBlitter.BlitAntiH(X, Y: LongInt; Alpha: PByte; Runs: PSmallInt);
 begin
   { only whole rectangles are drawn this way }
@@ -49,13 +52,16 @@ procedure TSkSpriteBlitter.BlitRect(X, Y, Width, Height: LongInt);
 var
   Row: LongInt;
 begin
+  { row by row, copied or mixed with what is there }
   for Row := Y to Y + Height - 1 do
     if @FRow = nil then
+      { one pixel is four bytes }
       Move(FSource.Addr32(X - FLeft, Row - FTop)^, FDst.Addr32(X, Row)^, Width * 4)
     else
       FRow(FDst.Addr32(X, Row), FSource.Addr32(X - FLeft, Row - FTop), Width, FAlpha);
 end;
 
+{ a picture that is drawn pixel on pixel }
 function SkCreateSpriteBlitter(const Dst: TSkPixmap; const Paint: TSkPaint;
   const Source: TSkPixmap; Left, Top: LongInt): TSkBlitter;
 var
@@ -64,9 +70,12 @@ var
   IsCopy: Boolean;
   Memory: TSkMemoryContext;
 begin
+  { the paint can make it weaker }
   Alpha := Paint.Alpha;
+  { opaque pixels of the same kind can just be copied }
   IsCopy := (Dst.Format = Source.Format) and (Alpha = 255) and
     ((Paint.BlendMode = kSkBlendSrc) or ((Paint.BlendMode = kSkBlendSrcOver) and Source.IsOpaque));
+  { for the most common kind of pixel there is a quick way to mix them }
   if IsCopy or ((Dst.Format = kSkN32) and (Source.Format = kSkN32) and
     (Paint.BlendMode = kSkBlendSrcOver)) then
   begin
@@ -76,10 +85,12 @@ begin
     B.FLeft := Left;
     B.FTop := Top;
     B.FAlpha := Alpha;
+    { without it, rows are copied }
     if not IsCopy then
       B.FRow := SkBlitRowFor(not Source.IsOpaque, Alpha <> 255);
     Exit(B);
   end;
+  { where the pixel at 0, 0 of the surface would be in the source }
   Memory.Pixels := PByte(Source.Pixels - PtrInt(Top) * Source.RowBytes - PtrInt(Left) * 4);
   Memory.Stride := Source.RowBytes div 4;
   Result := SkCreatePipelineBlitter(Dst, Paint, Memory, Source.IsOpaque);

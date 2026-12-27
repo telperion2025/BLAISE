@@ -25,6 +25,8 @@ type
   { a number that is 0 at first, also in a local variable }
   TZeroed = record
     N: SizeInt;
+    { the compiler calls this for each new one. Without it, the value of a local
+      variable would be what was in memory before }
     class operator Initialize(var X: TZeroed);
   end;
 
@@ -38,6 +40,8 @@ type
 
     TEnumerator = record
     private
+      { the array as it was when the loop began: what is changed meanwhile, the
+        loop does not see }
       FItems: TItems;
       FIndex, FCount: SizeInt;
       function GetCurrent: E; inline;
@@ -46,21 +50,28 @@ type
       property Current: E read GetCurrent;
     end;
   private
+    { what is kept, sorted by key, and behind it room for more, which is empty }
     FItems: TItems;
+    { how many there are; Length(FItems) is how many there is room for }
     FSize: TZeroed;
     property FCount: SizeInt read FSize.N write FSize.N;
+    { the key that E begins with, whatever else is in it }
     function KeyAt(Index: SizeInt): PK; inline;
+    { checks the place }
     function GetItem(Index: SizeInt): E;
     { this one's own array, with room for so many }
     procedure MakeRoom(Wanted: SizeInt);
+    { moves all from Index on by one, and leaves an empty place there }
     procedure OpenGap(Index: SizeInt);
     procedure SortFrom(First: SizeInt);
+    { ends the program if they are not sorted, or if a key is there twice }
     procedure CheckSorted;
   public
     { where the key is or should be. True if it is there }
     function Search(const Key: K; out Index: SizeInt): Boolean;
     { -1 if it is not there }
     function Find(const Key: K): SizeInt;
+    { is it there? }
     function Contains(const Key: K): Boolean;
     { of the first that is not less than Key }
     function LowerBound(const Key: K): SizeInt;
@@ -76,6 +87,7 @@ type
     function Extract: TItems;
     { was it there? }
     function Erase(const Key: K): Boolean;
+    { the one at this place }
     procedure EraseAt(Index: SizeInt);
     { without Last itself }
     procedure EraseRange(First, Last: SizeInt);
@@ -83,24 +95,31 @@ type
     function EraseIf(const Predicate: TPredicate): SizeInt;
     procedure Clear;
     function Size: SizeInt; inline;
+    { is there nothing in it? }
     function Empty: Boolean; inline;
+    { how many there is room for, before new memory is needed }
     function Capacity: SizeInt; inline;
     procedure Reserve(NewCapacity: SizeInt);
+    { gives back the memory that is not used }
     procedure ShrinkToFit;
+    { without copying what they have }
     procedure Swap(var Other: TFlatTree<K, E>);
     function GetEnumerator: TEnumerator;
     { by its place }
     property Items[Index: SizeInt]: E read GetItem;
   end;
 
+  { The key is everything that is kept }
   TFlatSet<K> = object(TFlatTree<K, K>)
     { False if there is one already }
     function Insert(const Key: K): Boolean;
+    { the same keys? }
     function SameAs(const Other: TFlatSet<K>): Boolean;
     { compares the first keys that differ }
     function LessThan(const Other: TFlatSet<K>): Boolean;
   end;
 
+  { What a map keeps: the key first, as TFlatTree wants it }
   TMapEntry<K, V> = record
     Key: K;
     Value: V;
@@ -158,6 +177,8 @@ end;
 
 function TFlatTree<K, E>.KeyAt(Index: SizeInt): PK;
 begin
+  { what is kept begins with its key, so a pointer to one is a pointer to the
+    other }
   Result := PK(@FItems[Index]);
 end;
 
@@ -170,6 +191,8 @@ end;
 function TFlatTree<K, E>.Search(const Key: K; out Index: SizeInt): Boolean;
 begin
   Index := LowerBound(Key);
+  { it is the first that is not less than Key. If Key is not less than it
+    either, they are equal }
   Result := (Index < FCount) and not (Key < KeyAt(Index)^);
 end;
 
@@ -190,6 +213,7 @@ begin
   High := FCount;
   while Result < High do
   begin
+    { what is below Result is less than Key, and what is from High on is not }
     Mid := (Result + High) div 2;
     if KeyAt(Mid)^ < Key then Result := Mid + 1 else High := Mid;
   end;
@@ -197,6 +221,8 @@ end;
 
 function TFlatTree<K, E>.UpperBound(const Key: K): SizeInt;
 begin
+  { LowerBound is the place of Key, or where it would be. Only if it is there,
+    the first greater one is behind it }
   if Search(Key, Result) then Inc(Result);
 end;
 
@@ -207,6 +233,8 @@ begin
     SetLength(FItems, Length(FItems))
   else
   begin
+    { twice the size at least, so that many insertions do not copy everything
+      each time }
     if Wanted < 2 * Length(FItems) then Wanted := 2 * Length(FItems);
     SetLength(FItems, Wanted);
   end;
@@ -218,6 +246,8 @@ begin
   { the last is empty, and is moved as bytes with the rest }
   Finalize(FItems[FCount]);
   if Index < FCount then Move(FItems[Index], FItems[Index + 1], (FCount - Index) * SizeOf(E));
+  { its bytes are now also one place further. They are cleared without being
+    counted down, since each string and the like in them was only moved }
   FillChar(FItems[Index], SizeOf(E), 0);
   FCount := FCount + 1;
 end;
@@ -232,6 +262,7 @@ var
 
   procedure Merge;
   var At: SizeInt; TakeLeft: Boolean;
+  { the parts from Left and from Middle on, both sorted, become one in Into }
   begin
     I := Left;
     J := Middle;
@@ -239,6 +270,8 @@ var
     begin
       if I = Middle then TakeLeft := False
       else if J = Right then TakeLeft := True
+      { of two that are equal the left one goes first, so that they stay in
+        order }
       else TakeLeft := not (PK(@From[J])^ < PK(@From[I])^);
       if TakeLeft then
       begin
@@ -256,6 +289,7 @@ var
   procedure SwapArrays;
   var Other: TItems;
   begin
+    { only the references change places, not what is in the arrays }
     Other := From;
     From := Into;
     Into := Other;
@@ -267,6 +301,8 @@ begin
   Into := Copy(FItems, 0, FCount);
   { first the new ones }
   Width := 1;
+  { merge sort: runs of 1, then of 2, of 4 and so on, until all the new ones are
+    a single run }
   while Width < FCount - First do
   begin
     Left := First;
@@ -291,6 +327,7 @@ begin
     Merge;
     SwapArrays;
   end;
+  { of equal ones, which are side by side now, only the first stays }
   N := 0;
   for I := 0 to FCount - 1 do
   begin
@@ -313,6 +350,7 @@ end;
 procedure TFlatTree<K, E>.InsertRange(const Items: array of E);
 var I, First: SizeInt;
 begin
+  { nothing changes, so no array is copied either }
   if Length(Items) = 0 then Exit;
   First := FCount;
   MakeRoom(FCount + Length(Items));
@@ -358,10 +396,15 @@ var I: SizeInt;
 begin
   CHECK((First >= 0) and (First <= Last) and (Last <= FCount));
   if First = Last then Exit;
+  { with an array of its own, as others may share this one }
   MakeRoom(FCount);
+  { let go of the strings and the like in those that go away, and then close the
+    gap with bytes that nobody counts }
   for I := First to Last - 1 do Finalize(FItems[I]);
   if Last < FCount then Move(FItems[Last], FItems[First], (FCount - Last) * SizeOf(E));
   FCount := FCount - (Last - First);
+  { the places behind are now copies of bytes that were moved, so they must be
+    empty before anybody assigns to them }
   FillChar(FItems[FCount], (Last - First) * SizeOf(E), 0);
 end;
 
@@ -373,6 +416,7 @@ begin
   for I := 0 to FCount - 1 do
   begin
     if Predicate(FItems[I]) then Continue;
+    { those that stay move down to the first free place, in their order }
     if N <> I then FItems[N] := FItems[I];
     Inc(N);
   end;
@@ -401,6 +445,7 @@ begin
   Result := Length(FItems);
 end;
 
+{ it never becomes smaller by this }
 procedure TFlatTree<K, E>.Reserve(NewCapacity: SizeInt);
 begin
   if NewCapacity > Length(FItems) then SetLength(FItems, NewCapacity);
@@ -440,6 +485,7 @@ var I: SizeInt;
 begin
   if FCount <> Other.FCount then Exit(False);
   for I := 0 to FCount - 1 do
+    { the key type has only <, so "equal" is that neither is less }
     if (FItems[I] < Other.FItems[I]) or (Other.FItems[I] < FItems[I]) then Exit(False);
   Result := True;
 end;
@@ -449,6 +495,7 @@ var I: SizeInt;
 begin
   for I := 0 to FCount - 1 do
   begin
+    { the other one is a beginning of this one, or its key is less }
     if (I = Other.FCount) or (Other.FItems[I] < FItems[I]) then Exit(False);
     if FItems[I] < Other.FItems[I] then Exit(True);
   end;
@@ -466,6 +513,8 @@ end;
 function TFlatMap<K, V>.Insert(const Key: K; const Value: V): Boolean;
 var Index: SizeInt; Item: TEntry;
 begin
+  { Key is copied first here too, as OpenGap may move the one that it refers
+    to }
   Result := not Search(Key, Index);
   if not Result then Exit;
   Item.Key := Key;
@@ -483,6 +532,7 @@ end;
 function TFlatMap<K, V>.FindValue(const Key: K): PV;
 var Index: SizeInt;
 begin
+  { a pointer lets the caller write, so the array must not be shared }
   if Search(Key, Index) then Result := Writable(Index) else Result := nil;
 end;
 

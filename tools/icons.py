@@ -16,6 +16,7 @@ for name, path in ICONS:
     where = subprocess.run([ROOT + '/tools/upstream.sh', path], check=True, stdout=subprocess.PIPE, text=True)
     with open(os.path.join(ROOT, where.stdout.strip()), 'rb') as f:
         data = f.read()
+    # twenty numbers on a line
     rows = [', '.join(f'${b:02X}' for b in data[i:i + 20]) for i in range(0, len(data), 20)]
     out += f'  {name}: array[0..{len(data) - 1}] of Byte = (\n' + ',\n'.join('    ' + r for r in rows) + ');\n'
 write('core/loader/blink.icons.inc', out)

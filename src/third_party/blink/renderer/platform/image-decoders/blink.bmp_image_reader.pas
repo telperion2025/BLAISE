@@ -20,16 +20,21 @@ type
   TBmpImageReader = class
   private
     FData: TBytes;
+    { where it reads now, where the header began, and where the pixels are }
     FOffset, FHeaderOffset, FPixelOffset: Int64;
+    { in an icon the header of the file is missing, and there is a second picture below }
     FIsInIco: Boolean;
     FHeaderSize, FColorsUsed: LongWord;
     FWidth, FHeight, FBitCount: LongInt;
     FCompression: TBmpCompression;
     { of OS/2, whose headers are shorter }
     FIsOS21x, FIsOS22x: Boolean;
+    { most are written from the bottom to the top }
     FIsTopDown: Boolean;
+    { red, green, blue and alpha: the bits of each, how far they are shifted, and how many there are }
     FMasks: array[0..3] of LongWord;
     FShifts, FMaskBits: array[0..3] of LongInt;
+    { the palette }
     FColors: array of LongWord;
     FHasSpace, FHasProfile: Boolean;
     FBitmap: TSkBitmap;
@@ -37,6 +42,7 @@ type
     FX, FY: LongInt;
     { while there are only pixels that cannot be seen they are taken for those that can }
     FSeenAlpha, FSeenNoAlpha: Boolean;
+    { now the second picture is read }
     FIsInAndMask: Boolean;
     { from FOffset on }
     function Byte_(Offset: LongInt): Byte; inline;
@@ -50,6 +56,7 @@ type
     function ReadMasks: Boolean;
     function ReadColors: Boolean;
     function Component(Pixel: LongWord; Index: LongInt): LongWord;
+    { the pixel goes to FX and FY, and FX goes on }
     procedure Put(Color: LongWord); inline;
     procedure PutIndex(Index: LongInt);
     function IsPastEnd(Rows: LongInt): Boolean; inline;
@@ -103,11 +110,13 @@ begin
   Result := LongWord(Word_(Offset)) or LongWord(Word_(Offset + 2)) shl 16;
 end;
 
+{ are there so many bytes left? }
 function TBmpImageReader.Has(Count: Int64): Boolean;
 begin
   Result := Length(FData) - FOffset >= Count;
 end;
 
+{ the length of the header says which version it is }
 function TBmpImageReader.HasAlphaMaskInHeader: Boolean;
 begin
   Result := (FHeaderSize = 56) and not FIsOS22x or (FHeaderSize = 108) or (FHeaderSize = 124);
@@ -123,15 +132,18 @@ procedure TBmpImageReader.ReadCalibratedSpace;
 var
   Transfer: TSkTransferFunction;
 
+  { fixed-point numbers with 30 bits behind the point }
   function Part(Offset: LongInt): Single;
   begin
     Result := Long(Offset) * Single(1 / (1 shl 30));
   end;
 
 begin
+  { a primary without Y is a mistake }
   if (Part(64) = 0) or (Part(76) = 0) or (Part(88) = 0) then
     Exit;
   Transfer := kSkTransferLinear;
+  { the gamma has 16 bits behind the point }
   Transfer.G := LongInt(Long(96)) * Single(1 / 65536);
   FHasSpace := TSkColorSpace.MakeForImage(Transfer, PrimariesToXYZD50(Part(60), Part(64), Part(72), Part(76), Part(84),
     Part(88), 0.31271, 0.32902), Space);
@@ -145,14 +157,18 @@ var
   Kind: LongWord;
   Start, Size: Int64;
 begin
+  { all errors end it with False }
   Result := False;
   if not Has(4) then
     Exit;
   FHeaderSize := Long(0);
+  { the pixels would be within the header }
   if (FPixelOffset <> 0) and (FPixelOffset < FHeaderOffset + FHeaderSize) then
     Exit;
+  { the oldest kind has only sizes of 16 bits }
   if FHeaderSize = 12 then
     FIsOS21x := True
+  { the version of OS/2 2.x, which may be cut off at many places }
   else if (FHeaderSize <> 40) and not HasMasksInHeader then
   begin
     if (FHeaderSize < 16) or (FHeaderSize > 64) or (FHeaderSize and 3 <> 0) and (FHeaderSize <> 42) and
@@ -165,6 +181,7 @@ begin
 
   FCompression := TBmpCompression.kRGB;
   if FIsOS21x then
+  { X and Y, planes, and bits for a pixel }
   begin
     FWidth := Word_(4);
     FHeight := Word_(6);
@@ -177,8 +194,10 @@ begin
     { there is a mask below it }
     if FIsInIco then
       FHeight := FHeight div 2;
+    { a height below 0 means that the first row comes first }
     if FHeight < 0 then
     begin
+      { it has no positive number }
       if FHeight = Low(LongInt) then
         Exit;
       FIsTopDown := True;
@@ -191,12 +210,14 @@ begin
       { one bit for a pixel, as in a fax: not known }
       if (Kind = 3) and (FBitCount = 1) then
         Exit;
+      { how the pixels are packed }
       case Kind of
         0: FCompression := TBmpCompression.kRGB;
         1: FCompression := TBmpCompression.kRLE8;
         2: FCompression := TBmpCompression.kRLE4;
         3: FCompression := TBmpCompression.kBitFields;
         4:
+          { only OS/2 has this one }
           if FBitCount = 24 then
           begin
             FCompression := TBmpCompression.kRLE24;
@@ -209,8 +230,10 @@ begin
         Exit;
       end;
     end;
+    { 0 for all that are possible }
     if FHeaderSize >= 36 then
       FColorsUsed := Long(32);
+    { the later versions have the masks in the header }
     if HasMasksInHeader then
     begin
       FMasks[0] := Long(40);
@@ -219,13 +242,16 @@ begin
     end;
     if HasAlphaMaskInHeader then
       FMasks[3] := Long(52);
+    { and they say which colors are meant }
     if FHeaderSize >= 108 then
     begin
       Kind := Long(56);
       if Kind = kCalibrated then
         ReadCalibratedSpace
+      { a color profile lies somewhere in the file }
       else if (Kind = kEmbedded) and (FHeaderSize >= 120) then
       begin
+        { counted from the header }
         Start := FHeaderOffset + Long(112);
         Size := Long(116);
         if Start + Size > Length(FData) then
@@ -238,12 +264,15 @@ begin
   end;
   if not IsHeaderValid then
     Exit;
+  { one for each value that a pixel can have }
   if (FBitCount < 16) and ((FColorsUsed = 0) or (FColorsUsed > 1 shl FBitCount)) then
     FColorsUsed := 1 shl FBitCount;
+  { these always have as many bits, whatever the header says }
   if FCompression = TBmpCompression.kRLE8 then
     FBitCount := 8
   else if FCompression = TBmpCompression.kRLE4 then
     FBitCount := 4;
+  { the palette or the masks come next }
   Inc(FOffset, FHeaderSize);
   Result := True;
 end;
@@ -251,10 +280,13 @@ end;
 function TBmpImageReader.IsHeaderValid: Boolean;
 begin
   Result := False;
+  { OS/2 does not know rows from the top, or icons }
   if (FWidth <= 0) or (FHeight = 0) or (FIsInIco or FIsTopDown) and (FIsOS21x or FIsOS22x) then
     Exit;
+  { which numbers of bits there are }
   if not (FBitCount in [1, 4, 8, 24]) and (FIsOS21x or FIsOS22x or not (FBitCount in [0, 2, 16, 32])) then
     Exit;
+  { and which go together with which packing }
   case FCompression of
     TBmpCompression.kRGB: Result := FBitCount <> 0;
     TBmpCompression.kRLE8: Result := (FBitCount <> 0) and (FBitCount <= 8);
@@ -263,6 +295,7 @@ begin
       Result := not FIsOS21x and not FIsOS22x and (FBitCount in [16, 32]);
     TBmpCompression.kRLE24: Result := True;
   end;
+  { larger ones could not be drawn anyway }
   Result := Result and (FWidth < 1 shl 16) and (FHeight < 1 shl 16);
 end;
 
@@ -274,6 +307,7 @@ var
   HasAlpha: Boolean;
 begin
   Result := False;
+  { the usual ones: 5 bits each, or 8 }
   if not (FCompression in [TBmpCompression.kBitFields, TBmpCompression.kAlphaBitFields]) then
   begin
     Bits := 8;
@@ -282,6 +316,7 @@ begin
     for I := 0 to 2 do
       FMasks[I] := (LongWord(1) shl Bits - 1) shl (Bits * (2 - I));
   end
+  { three or four masks behind the header }
   else if not HasMasksInHeader then
   begin
     HasAlpha := FCompression = TBmpCompression.kAlphaBitFields;
@@ -304,6 +339,7 @@ begin
   end;
   for I := 0 to 3 do
   begin
+    { only the bits that a pixel has }
     if FBitCount < 32 then
       FMasks[I] := FMasks[I] and (LongWord(1) shl FBitCount - 1);
     FShifts[I] := 0;
@@ -311,14 +347,17 @@ begin
     Rest := FMasks[I];
     if Rest = 0 then
       Continue;
+    { two masks may not share a bit }
     for J := 0 to I - 1 do
       if Rest and FMasks[J] <> 0 then
         Exit;
+    { where the mask begins }
     while Rest and 1 = 0 do
     begin
       Rest := Rest shr 1;
       Inc(FShifts[I]);
     end;
+    { and how many bits it has }
     while Rest and 1 <> 0 do
     begin
       Rest := Rest shr 1;
@@ -327,12 +366,14 @@ begin
     { there is a gap in it }
     if Rest <> 0 then
       Exit;
+    { of more than 8 bits only the highest 8 are used }
     if FMaskBits[I] >= 8 then
     begin
       Inc(FShifts[I], FMaskBits[I] - 8);
       FMaskBits[I] := 0;
     end;
   end;
+  { the header knows better where the pixels are }
   if FPixelOffset <> 0 then
     FOffset := FPixelOffset;
   Result := True;
@@ -342,14 +383,17 @@ function TBmpImageReader.ReadColors: Boolean;
 var
   Size, Count, I: LongInt;
 begin
+  { OS/2 has three bytes for a color, and others four }
   Size := 4 - Ord(FIsOS21x);
   Count := FColorsUsed;
+  { the palette may be shorter than the header says }
   if (FPixelOffset <> 0) and (FPixelOffset < FOffset + Count * Size) then
     Count := (FPixelOffset - FOffset) div Size;
   if not Has(Count * Size) then
     Exit(False);
   SetLength(FColors, Count);
   for I := 0 to Count - 1 do
+    { blue comes first }
     FColors[I] := $FF000000 or LongWord(Byte_(I * Size + 2)) shl 16 or LongWord(Byte_(I * Size + 1)) shl 8 or
       Byte_(I * Size);
   Inc(FOffset, Count * Size);
@@ -363,9 +407,11 @@ var
   Largest: LongWord;
 begin
   Result := Byte((Pixel and FMasks[Index]) shr FShifts[Index]);
+  { 8 bits need nothing more }
   if FMaskBits[Index] = 0 then
     Exit;
   Largest := LongWord(1) shl FMaskBits[Index] - 1;
+  { stretched to 0 to 255, and rounded }
   Result := (2 * Result * 255 + Largest) div (2 * Largest);
 end;
 
@@ -375,6 +421,7 @@ begin
   Inc(FX);
 end;
 
+{ a color that the palette does not have is black }
 procedure TBmpImageReader.PutIndex(Index: LongInt);
 begin
   if Index < Length(FColors) then
@@ -383,6 +430,7 @@ begin
     Put($FF000000);
 end;
 
+{ would going on by so many rows leave the picture? }
 function TBmpImageReader.IsPastEnd(Rows: LongInt): Boolean;
 begin
   if FIsTopDown then
@@ -403,12 +451,14 @@ end;
 function TBmpImageReader.ReadPixels(const Bitmap: TSkBitmap): Boolean;
 begin
   FBitmap := Bitmap;
+  { with 16 bits and more a pixel has its color itself }
   if FBitCount >= 16 then
     Result := ReadMasks
   else
     Result := ReadColors;
   if not Result then
     Exit;
+  { the first row in the file is the first or the last one }
   FX := 0;
   FY := 0;
   if not FIsTopDown then
@@ -420,6 +470,7 @@ begin
   { below it in an icon is a mask that says what cannot be seen }
   if Result and FIsInIco and ((FBitCount < 16) or (FMasks[3] = 0) or not FSeenAlpha) then
   begin
+    { once more from the beginning, with one bit for each pixel }
     FX := 0;
     FY := 0;
     if not FIsTopDown then
@@ -432,6 +483,7 @@ end;
 
 function TBmpImageReader.ReadRows: Boolean;
 begin
+  { a row for each line of the picture }
   while not IsPastEnd(0) do
   begin
     if not ReadRow(FWidth, False) then
@@ -447,16 +499,19 @@ var
   EndX, Used, Padded, I, Bit, Index, Bytes: LongInt;
   Pixel, Alpha, A: LongWord;
 
+  { the colors are kept multiplied by alpha }
   function Multiplied(Value: LongWord): LongWord;
   begin
     if Alpha = 255 then
       Exit(Value);
+    { 257 times makes 255 to 65535, so a shift can divide }
     Result := (Value * A + 257 * 128) shr 16;
   end;
 
 begin
   Result := False;
   EndX := FX + Count;
+  { it would go over the end }
   if EndX > FWidth then
     Exit;
   Used := (Count * FBitCount + 7) div 8;
@@ -467,6 +522,7 @@ begin
     Padded := (Used + 3) and not 3;
   if not Has(Padded) then
     Exit;
+  { several pixels in a byte, from the highest bit on }
   if FBitCount < 16 then
     for I := 0 to Used - 1 do
     begin
@@ -474,10 +530,12 @@ begin
       while (Bit >= 0) and (FX < EndX) do
       begin
         Index := Byte_(I) shr Bit and (1 shl FBitCount - 1);
+        { in the mask, 1 means that nothing is seen there }
         if not FIsInAndMask then
           PutIndex(Index)
         else if Index <> 0 then
           Put(0)
+        { the pixel stays as it was }
         else
           Inc(FX);
         Dec(Bit, FBitCount);
@@ -489,6 +547,7 @@ begin
     I := 0;
     while FX < EndX do
     begin
+      { two, three or four bytes }
       case Bytes of
         2: Pixel := Word_(I);
         3: Pixel := Word_(I) or Byte_(I + 2) shl 16;
@@ -499,6 +558,7 @@ begin
       Alpha := 255;
       if FMasks[3] <> 0 then
         Alpha := Component(Pixel, 3);
+      { many programs write 0 for alpha and mean nothing by it }
       if not FSeenAlpha and (Alpha = 0) then
       begin
         FSeenNoAlpha := True;
@@ -523,6 +583,7 @@ begin
   Result := True;
 end;
 
+{ a packed picture: pairs of a count and a color, or 0 and an instruction }
 function TBmpImageReader.ReadRuns: Boolean;
 var
   Count, Code, EndX, Right, Down: LongInt;
@@ -530,14 +591,18 @@ var
   IsSecond: Boolean;
 begin
   Result := False;
+  { the end without a mark is a mistake }
   while Has(2) do
   begin
     Count := Byte_(0);
     Code := Byte_(1);
+    { there may only be the end behind the last row }
     if ((Count > 0) or (Code <> 1)) and IsPastEnd(0) then
       Exit;
+    { so many pixels of the same color }
     if Count > 0 then
     begin
+      { the rest of a run that is too long is ignored }
       EndX := Min(FX + Count, FWidth);
       if FCompression = TBmpCompression.kRLE24 then
       begin
@@ -580,6 +645,7 @@ begin
             Exit;
           Right := Byte_(2);
           Down := Byte_(3);
+          { outside of the picture }
           if (FX + Right > FWidth) or IsPastEnd(Down) then
             Exit;
           Inc(FX, Right);
@@ -589,6 +655,7 @@ begin
             Dec(FY, Down);
           Inc(FOffset, 4);
         end;
+    { so many pixels as they are }
     else
       Inc(FOffset, 2);
       if not ReadRow(Code, True) then

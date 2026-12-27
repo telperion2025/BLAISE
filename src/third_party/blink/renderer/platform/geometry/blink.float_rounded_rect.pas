@@ -15,11 +15,14 @@ uses
   gfx.geometry, skia.rect, skia.rrect;
 
 type
+  { each corner is a quarter of an ellipse, so it has a width and a height }
   TCornerRadii = record
     TopLeft, TopRight, BottomLeft, BottomRight: TSizeF;
+    { without a value given, all corners are square }
     class operator Initialize(var R: TCornerRadii);
     class function Create(const ATopLeft, ATopRight, ABottomLeft, ABottomRight: TSizeF): TCornerRadii; static;
     class function Uniform(RadiusX, RadiusY: Single): TCornerRadii; static;
+    { is there any that is not square? }
     function IsZero: Boolean;
     procedure SetMinimumRadius(Minimum: Single);
     procedure Scale(Factor: Single);
@@ -54,6 +57,7 @@ type
 
 { large enough for all that is drawn, so clipping to it does nothing }
 function InfiniteIntRect: TRect;
+{ Skia has its own rectangles, with four sides instead of a size }
 function ToSkRect(const R: TRectF): TSkRect; overload; inline;
 function ToSkRect(const R: TRect): TSkRect; overload; inline;
 function ToRectF(const R: TSkRect): TRectF; inline;
@@ -65,6 +69,7 @@ uses
 
 function InfiniteIntRect: TRect;
 begin
+  { not the largest numbers that there are, so that sums of them do not overflow }
   Result := TRect.Create(TLayoutUnit.kIntMin div 4, TLayoutUnit.kIntMin div 4, TLayoutUnit.kIntMax div 2,
     TLayoutUnit.kIntMax div 2);
 end;
@@ -128,6 +133,7 @@ end;
 
 procedure TCornerRadii.Scale(Factor: Single);
 
+  { one that has lost its width or its height is square }
   procedure Apply(var S: TSizeF);
   begin
     S.Scale(Factor, Factor);
@@ -186,6 +192,7 @@ begin
   Result := Create(InfiniteIntRect);
 end;
 
+{ its shape differs from that of a plain rectangle }
 function TFloatRoundedRect.IsRounded: Boolean;
 begin
   Result := not Radii.IsZero;
@@ -210,6 +217,7 @@ procedure TFloatRoundedRect.Outset(const By: TOutsetsF);
 
   procedure Apply(var S: TSizeF; X, Y: Single);
   begin
+    { 0 stays 0 }
     if S.Width > 0 then
       S.Width := S.Width + X;
     if S.Height > 0 then
@@ -231,6 +239,7 @@ end;
 
 procedure TFloatRoundedRect.Inset(const By: TInsetsF);
 begin
+  { the same as Outset, with the sign turned around }
   Outset(-By);
 end;
 
@@ -243,10 +252,13 @@ procedure TFloatRoundedRect.OutsetWithCornerCorrection(const By: TOutsetsF);
 var
   Size: TSizeF;
 
+  { the radius grows less than the rectangle if it was small, so that sharp corners do not suddenly look round. The
+    formula is that of css-backgrounds }
   function Adjusted(Radius, Amount, Coverage: Single): Single;
   var
     Rest, Cover: Double;
   begin
+    { round enough: it grows by all of it }
     if (Radius > Amount) or (Coverage > 1) then
       Exit(Radius + Amount);
     Rest := Single(1 - Single(Radius / Amount));
@@ -260,6 +272,7 @@ var
   begin
     if S.IsZero or ((X = 0) and (Y = 0)) then
       Exit;
+    { how much of the sides this corner takes }
     Coverage := 2 * Min(Single(S.Width / Size.Width), Single(S.Height / Size.Height));
     S.Width := Adjusted(S.Width, X, Coverage);
     S.Height := Adjusted(S.Height, Y, Coverage);
@@ -280,6 +293,7 @@ var
       Rest := Single(Single(S.Width / Abs(X)) - 1);
       FactorX := 1 + Rest * Rest * Rest;
     end;
+    { so that round corners stay round, and no ellipses }
     if (S.Height = S.Width) and (X = Y) then
       FactorY := FactorX
     else if S.Height < Abs(Y) then
@@ -287,6 +301,7 @@ var
       Rest := Single(Single(S.Height / Abs(Y)) - 1);
       FactorY := 1 + Rest * Rest * Rest;
     end;
+    { it may also shrink, but not below 0 }
     S.Width := Max(Single(S.Width + Single(FactorX * X)), 0);
     S.Height := Max(Single(S.Height + Single(FactorY * Y)), 0);
   end;
@@ -294,6 +309,7 @@ var
 begin
   if By.IsEmpty then
     Exit;
+  { the size before it grows is what counts }
   Size := Rect.Size;
   Rect.Outset(By);
   if Size.IsEmpty then
@@ -312,6 +328,7 @@ begin
   end;
 end;
 
+{ two corners on one side may take all of it, but no more. A little is allowed for rounding }
 function TFloatRoundedRect.IsRenderable: Boolean;
 const
   kTolerance: Single = 1.0001;
@@ -322,6 +339,7 @@ begin
     (Single(Radii.TopRight.Height + Radii.BottomRight.Height) <= Single(Rect.Height * kTolerance));
 end;
 
+{ if two of them overlap, all four shrink by the same factor, as CSS wants }
 procedure TFloatRoundedRect.ConstrainRadii;
 var
   Factor, Sum: Single;
@@ -338,6 +356,7 @@ begin
   Radii.Scale(Factor);
 end;
 
+{ Skia wants the corners in the order of the clock }
 function TFloatRoundedRect.ToSkRRect: TSkRRect;
 var
   R: TSkRadii;

@@ -7,6 +7,7 @@ import os
 import re
 import sys
 
+# a text in quotation marks, a sign, or a word
 TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|([{},])|(:?[^\s{},"]+)')
 
 
@@ -28,6 +29,7 @@ def resource(path):
     items = list(tokens(path))
     at = 0
 
+    # what stands in braces; within it there may be more of them
     def braces():
         nonlocal at
         at += 1  # {
@@ -38,18 +40,22 @@ def resource(path):
                 at += 1
             elif kind == '{':
                 items_.append(braces())
+            # :intvector and its like only say what kind of list comes
             elif value.startswith(':') and items[at + 1][0] == '{':
                 at += 1
                 items_.append(braces())
             elif items[at + 1][0] == '{':
                 at += 1
+                # a name may have its kind behind a colon
                 table[value.split(':')[0] if kind == 'word' else value] = braces()
             else:
                 items_.append(value)
                 at += 1
         at += 1
+        # with names it is a table, without them a list
         return table or items_
 
+    # behind the name of the whole file
     at = 1
     return braces()
 
@@ -58,6 +64,7 @@ def numbers(value):
     return [int(v) for v in value or []]
 
 
+# the largest number of 32 bits stands for a time that never comes
 def minutes(text):
     when = datetime.datetime.strptime(text, '%Y-%m-%d %H:%M')
     return min(int((when - datetime.datetime(1970, 1, 1)).total_seconds() // 60), 2**31 - 1)
@@ -67,6 +74,7 @@ class Output:
     def __init__(self):
         self.lines = []
 
+    # as many on a line as fit
     def array(self, name, kind, values, write=str):
         self.lines.append('  %s: array[0..%d] of %s = (' % (name, len(values) - 1, kind))
         line = '    '
@@ -79,6 +87,7 @@ class Output:
         self.lines.append(line.rstrip())
 
 
+# all but plain ASCII as numbers
 def quoted(text):
     if text is None:
         return 'nil'
@@ -97,24 +106,31 @@ def quoted(text):
 
 
 def main():
+    # the files with the times, with the other names, with the names by year, and with the English words
     source, target = sys.argv[1:]
     zones = resource(os.path.join(source, 'zoneinfo64.txt'))
     types = resource(os.path.join(source, 'timezoneTypes.txt'))
     meta = resource(os.path.join(source, 'metaZones.txt'))['metazoneInfo']
     english = resource(os.path.join(source, 'en.txt'))['zoneStrings']
     names, data = zones['Names'], zones['Zones']
+    # looked up by halves later, so they must be sorted
     assert len(names) == len(data) and names == sorted(names)
     rules = sorted(zones['Rules'])
 
+    # a zone that is only another name has the number of the real one
     links = [int(d[0]) if isinstance(d, list) else i for i, d in enumerate(data)]
     records, transitions, offsets, types_of = [], [], [], []
+    # what each has goes into long lists that all share, and the zone says where its part begins
     for d in data:
         if isinstance(d, list):
             records.append((0,) * 9)
             continue
+        # times before 1901 and after 2038 do not fit into 32 bits, and have two numbers
         pre, middle, post = (numbers(d.get(k)) for k in ('transPre32', 'trans', 'transPost32'))
+        # for each time which offset begins then
         kinds = bytes.fromhex(d['typeMap'][0]) if 'typeMap' in d else b''
         assert len(kinds) == len(pre) // 2 + len(middle) + len(post) // 2
+        # the rule by which it goes on for ever
         final = 'finalRule' in d
         records.append((len(transitions), len(pre) // 2, len(middle), len(post) // 2, len(offsets), len(types_of),
                         rules.index(d['finalRule'][0]) if final else -1,
@@ -127,6 +143,7 @@ def main():
     known, alias = types['typeMap']['timezone'], types['typeAlias']['timezone']
     metazones = sorted(k[5:] for k in english if k.startswith('meta:'))
 
+    # under which name CLDR knows it: its own, or the one that it stands for
     def cldr(i):
         for name in (names[i], names[links[i]]):
             key = name.replace('/', ':')
@@ -139,6 +156,7 @@ def main():
     uses, first, own, own_index = [], [0], [], []
     texts = []
 
+    # the long names: always, in winter and in summer
     def three(entry):
         texts.extend((entry.get('lg', [None])[0], entry.get('ls', [None])[0], entry.get('ld', [None])[0]))
 
@@ -150,12 +168,15 @@ def main():
         if key in index or key is None:
             continue
         index[key] = len(first) - 1
+        # which names were used, and from when to when
         for use in meta.get(key, []):
+            # without times it was always this one
             start, stop = (use[1], use[2]) if len(use) > 1 else ('1970-01-01 00:00', '9999-12-31 23:59')
             if use[0] in metazones:
                 uses.append((metazones.index(use[0]), minutes(start), minutes(stop)))
         first.append(len(uses))
         entry = english.get(key, {})
+        # a few zones have a name of their own
         if any(k in entry for k in ('lg', 'ls', 'ld')):
             own_index.append(len(texts) // 3)
             three(entry)

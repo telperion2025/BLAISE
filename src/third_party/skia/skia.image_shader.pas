@@ -22,14 +22,17 @@ uses skia.bitmap_context, skia.pixmap, skia.raster_pipeline, skia.rect;
 
 type
   TSkImageShader = class(TSkShader)
+  { a picture as a colour that differs from place to place }
   private
     FImage: ISkImage;
     FTileX, FTileY: TSkTileMode;
     FSampling: TSkSampling;
   public
     function IsOpaque: Boolean; override;
+    { the general way, with steps }
     function AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
       const Matrix: TSkMatrixRec): Boolean; override;
+    { the fast way, or nil if this case is too difficult }
     function MakeContext(const Matrix: TSkMatrix; Alpha: Byte): TSkShaderContext; override;
   end;
 
@@ -45,12 +48,14 @@ function SkMakeImageShader(const Image: ISkImage; TileX, TileY: TSkTileMode;
 var
   Shader: TSkImageShader;
 begin
+  { an empty picture draws nothing }
   if (Image = nil) or (Image.Pixmap.Width <= 0) or (Image.Pixmap.Height <= 0) then
     Exit(SkMakeEmptyShader);
   Shader := TSkImageShader.Create;
   Shader.FImage := Image;
   Shader.FTileX := TileX;
   Shader.FTileY := TileY;
+  { one pixel looks the same however it is repeated, so the simplest way is taken }
   if (TileX <> kSkTileDecal) and (Image.Pixmap.Width = 1) then
     Shader.FTileX := kSkTileClamp;
   if (TileY <> kSkTileDecal) and (Image.Pixmap.Height = 1) then
@@ -66,6 +71,7 @@ const
   kThird: Single = 2 / 6;
   kHalf: Single = 3 / 6;
 begin
+  { the usual formula for a curve with B and C }
   Result[0] := kSixth * B;
   Result[4] := -kHalf * B - C;
   Result[8] := kHalf * B + 2 * C;
@@ -84,6 +90,7 @@ begin
   Result[15] := kSixth * B + C;
 end;
 
+{ only if no place is without a pixel }
 function TSkImageShader.IsOpaque: Boolean;
 begin
   Result := FImage.Pixmap.IsOpaque and (FTileX <> kSkTileDecal) and (FTileY <> kSkTileDecal);
@@ -96,18 +103,22 @@ var
   Inverse: TSkMatrix;
   P: TSkPixmap;
 begin
+  { only the simple cases, and nil for all others }
   Result := nil;
   P := FImage.Pixmap;
   if (P.Format <> kSkN32) or (FTileX <> FTileY) or (FTileX = kSkTileDecal) or FSampling.IsCubic
     or (FSampling.Mipmap = kSkMipmapLinear) or
     ((FSampling.Mipmap = kSkMipmapNearest) and (FSampling.Filter = kSkFilterNearest)) or
+    { places in larger ones do not fit into the fast numbers }
     (P.Width > 32767) or (P.Height > 32767) then
     Exit;
   if not Matrix.Invert(Inverse) or not Inverse.IsScaleTranslate then
     Exit;
+  { too far away for these numbers as well }
   if not TSkRect.MakeLTRB(-kMost, -kMost, kMost, kMost).Contains(
     Inverse.MapRect(TSkRect.MakeWH(32767, 32767))) then
     Exit;
+  { this one knows the pictures and the matrix }
   Result := SkCreateBitmapContext(FImage, Inverse, FTileX, FSampling, Alpha);
 end;
 
@@ -123,6 +134,7 @@ var
 
   function LevelOf(const Pixmap: TSkPixmap): TLevel;
   begin
+    { where the pixels are, and how many }
     Result.Gather := P.Arena.Alloc(SizeOf(TSkGatherContext));
     Result.Gather.Pixels := Pixmap.Pixels;
     Result.Gather.Stride := Pixmap.RowBytes div 4;
@@ -130,18 +142,22 @@ var
     Result.Gather.Height := Pixmap.Height;
     Result.LimitX := P.Arena.Alloc(SizeOf(TSkTileContext));
     Result.LimitY := P.Arena.Alloc(SizeOf(TSkTileContext));
+    { how often it is repeated, and its inverse for speed }
     Result.LimitX.Scale := Pixmap.Width;
     Result.LimitX.InvScale := Single(1) / Pixmap.Width;
     Result.LimitY.Scale := Pixmap.Height;
     Result.LimitY.InvScale := Single(1) / Pixmap.Height;
+    { four neighbours in each direction, with these weights }
     if FSampling.IsCubic then
       Result.Gather.Weights := CubicWeights(FSampling.B, FSampling.C)
+    { a place exactly between two belongs to the one before }
     else if Filter = kSkFilterNearest then
     begin
       Result.Gather.RoundDownAtInteger := True;
       Result.LimitX.MirrorBiasDir := 1;
       Result.LimitY.MirrorBiasDir := 1;
     end;
+    { only for pictures that end at their edge }
     Result.Decal := nil;
     if (FTileX = kSkTileDecal) or (FTileY = kSkTileDecal) then
     begin
@@ -150,14 +166,17 @@ var
       Result.Decal.LimitY := Result.LimitY.Scale;
       if Result.Gather.RoundDownAtInteger then
       begin
+        { the last pixel itself still counts }
         Result.Decal.InclusiveEdgeX := Result.Decal.LimitX;
         Result.Decal.InclusiveEdgeY := Result.Decal.LimitY;
       end;
     end;
   end;
 
+  { the place is brought into the picture, and the pixel is read }
   procedure AppendGather(const Level: TLevel);
   begin
+    { what lies outside is brought back, or marked }
     if (FTileX = kSkTileDecal) and (FTileY = kSkTileDecal) then
       P.Append(TSkPipelineOp.DecalXAndY, Level.Decal)
     else
@@ -173,11 +192,14 @@ var
         kSkTileDecal: P.Append(TSkPipelineOp.DecalY, Level.Decal);
       end;
     end;
+    { reads the pixel }
     P.Append(TSkPipelineOp.GatherN32, Level.Gather);
+    { a pixel beyond the edge is transparent }
     if Level.Decal <> nil then
       P.Append(TSkPipelineOp.CheckDecalMask, Level.Decal);
   end;
 
+  { one, four or sixteen pixels for each place }
   procedure AppendSamples(const Level: TLevel);
   const
     kCubicX: array[0..3] of TSkPipelineOp = (TSkPipelineOp.BicubicN3X, TSkPipelineOp.BicubicN1X,
@@ -189,6 +211,7 @@ var
 
     procedure Sample(X, Y: TSkPipelineOp);
     begin
+      { the place of one neighbour, its colour, and how much it counts }
       P.Append(X, Sampler);
       P.Append(Y, Sampler);
       AppendGather(Level);
@@ -200,11 +223,13 @@ var
   begin
     if not FSampling.IsCubic and (Filter = kSkFilterNearest) then
     begin
+      { the pixel in which the place lies }
       AppendGather(Level);
       Exit;
     end;
     if FSampling.IsCubic then
     begin
+      { four by four neighbours }
       Sampler.Weights := CubicWeights(FSampling.B, FSampling.C);
       P.Append(TSkPipelineOp.BicubicSetup, Sampler);
       for J := 0 to 3 do
@@ -213,6 +238,7 @@ var
     end
     else
     begin
+      { two by two neighbours }
       P.Append(TSkPipelineOp.BilinearSetup, Sampler);
       for J := 0 to 1 do
         for I := 0 to 1 do
@@ -229,12 +255,14 @@ var
     Corners: array[0..3] of TSkPoint;
     R: TSkRect;
   begin
+    { no pixels were named, so none is too far }
     if Rec.DstBounds.IsEmpty then
       Exit(False);
     Corners[0].SetXY(Rec.DstBounds.Left, Rec.DstBounds.Top);
     Corners[1].SetXY(Rec.DstBounds.Right, Rec.DstBounds.Top);
     Corners[2].SetXY(Rec.DstBounds.Right, Rec.DstBounds.Bottom);
     Corners[3].SetXY(Rec.DstBounds.Left, Rec.DstBounds.Bottom);
+    { the corners of what is drawn, seen in the picture }
     Inverse.MapPoints(@Corners[0], @Corners[0], 4);
     if not TSkRect.Bounds(@Corners[0], 4, R) then
       Exit(True);
@@ -247,8 +275,10 @@ var
   IsClamped: Boolean;
 begin
   Inverse := TSkMatrix.Identity;
+  { made flat, so nothing can be seen }
   if Matrix.IsTotalValid and not Matrix.TotalMatrix.Invert(Inverse) then
     Exit(False);
+  { a smaller version, if the picture is drawn small }
   Access := TSkMipmapAccessor.Create(FImage, Inverse, FSampling.Mipmap);
   Filter := FSampling.Filter;
   if (Filter = kSkFilterLinear) and Matrix.IsTotalValid then
@@ -263,8 +293,10 @@ begin
   Result := True;
   Upper := LevelOf(Access.Upper);
   Mips := nil;
+  { two versions are mixed }
   if Access.LowerWeight > 0 then
   begin
+    { how much of the smaller one, and how the places differ }
     Mips := P.Arena.Alloc(SizeOf(TSkMipmapContext));
     Mips.LowerWeight := Access.LowerWeight;
     Mips.ScaleX := Single(Access.Lower.Width) / Access.Upper.Width;
@@ -276,6 +308,7 @@ begin
   if IsClamped and not FSampling.IsCubic and (Filter = kSkFilterLinear)
     and (FSampling.Mipmap <> kSkMipmapLinear) then
   begin
+    { the most common case has a single step for all of it }
     if IsTooFar then
       P.Append(TSkPipelineOp.BilerpClampN32Exact, Upper.Gather)
     else
@@ -287,14 +320,18 @@ begin
   else
   begin
     Sampler := P.Arena.Alloc(SizeOf(TSkSamplerContext));
+    { the larger version }
     AppendSamples(Upper);
     if Mips <> nil then
     begin
       P.Append(TSkPipelineOp.MipmapLinearUpdate, Mips);
+      { the smaller one }
       AppendSamples(Lower);
+      { and both together }
       P.Append(TSkPipelineOp.MipmapLinearFinish, Mips);
     end;
   end;
+  { the curve can give more than there is }
   if FSampling.IsCubic then
     P.Append(TSkPipelineOp.ClampGamut);
 end;

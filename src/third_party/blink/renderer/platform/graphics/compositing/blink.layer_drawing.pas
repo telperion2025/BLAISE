@@ -88,6 +88,7 @@ type
     function BoundsWithBorder(I, J: LongInt): TRect;
   end;
 
+  { does the work for one picture of the window. First it finds where all goes, then it draws }
   TLayerDrawing = class
   private
     FTree: TLayerTree;
@@ -121,11 +122,13 @@ type
     procedure Draw;
   end;
 
+{ so much may be wrong because of rounding }
 const
   kClipError: Single = 0.00001;
 
 { --- helpers --- }
 
+{ a rectangle that is a tiny bit too large does not get another row of pixels }
 function EnclosingClipRect(const R: TRectF): TRect; inline;
 begin
   Result := ToEnclosingRectIgnoringError(R, kClipError);
@@ -139,11 +142,13 @@ begin
     Max(Inside.Bottom, Inside.Bottom + Inside.Y - Around.Y));
 end;
 
+{ the smallest whole rectangle that has all of R after M }
 function MapEnclosing(const M: TTransform; const R: TRect): TRect;
 begin
   Result := ToEnclosingRect(M.MapRect(TRectF.Create(R)));
 end;
 
+{ made larger or smaller, and then to whole pixels outwards }
 function ScaleToEnclosing(const R: TRect; Scale: Single): TRect;
 var
   F: TRectF;
@@ -175,6 +180,7 @@ function ScaleOf(const M: TTransform; out Scale: TVector2dF): Boolean;
 var
   W: Single;
 
+  { how long a step along this axis becomes }
   function OnAxis(Column: LongInt): Single;
   var
     A, B, C: Double;
@@ -182,6 +188,7 @@ var
     A := M.GetRC(0, Column);
     B := M.GetRC(1, Column);
     C := M.GetRC(2, Column);
+    { most matrices only move along one axis; then no root is needed, and nothing is rounded }
     if (B = 0) and (C = 0) then
       Exit(Abs(A));
     if (A = 0) and (C = 0) then
@@ -193,6 +200,7 @@ var
 
 begin
   Scale := TVector2dF.Create(1, 1);
+  { with perspective each place has its own scale }
   if (M.GetRC(3, 0) <> 0) or (M.GetRC(3, 1) <> 0) then
     Exit(False);
   W := M.GetRC(3, 3);
@@ -211,6 +219,7 @@ const
 var
   A, B: TVector2dF;
 
+  { only what is after the point; also right below 0 }
   function Part(F: Single): Single;
   begin
     Result := F - Floor(F);
@@ -218,14 +227,17 @@ var
 
 begin
   Shift := TVector2dF.Create(0, 0);
+  { one that turns something cannot have its pixels in the same places }
   if not Screen.IsScaleOrTranslation or not Target.IsScaleOrTranslation then
     Exit(False);
   A := Screen.To2dScale;
   B := Target.To2dScale;
+  { the same size is needed }
   if (Abs(Single(A.X - B.X)) > kScaleError) or (Abs(Single(A.Y - B.Y)) > kScaleError) then
     Exit(False);
   A := Screen.To2dTranslation;
   B := Target.To2dTranslation;
+  { and the same place between two pixels }
   if (Abs(Single(Part(A.X) - Part(B.X))) > kPixelError) or (Abs(Single(Part(A.Y) - Part(B.Y))) > kPixelError) then
     Exit(False);
   Shift := TVector2dF.Create(Part(A.X), Part(A.Y));
@@ -238,6 +250,7 @@ begin
     Single(R.Width * ScaleX), Single(R.Height * ScaleY));
 end;
 
+{ the way back }
 function TAxisTransform.InverseMapRect(const R: TRectF): TRectF;
 begin
   Result := TRectF.Create(Single(Single(R.X - X) * Single(1 / ScaleX)), Single(Single(R.Y - Y) * Single(1 / ScaleY)),
@@ -246,12 +259,15 @@ end;
 
 { --- TTiling --- }
 
+{ chooses the size of the tiles as Chromium does without a graphics card }
 procedure TTiling.Init(const AWhole: TRect);
 const
+  { the usual tile, the one for small layers, and what sizes are rounded up to }
   kTile = 256;
   kUntiled = 512;
   kRoundUp = 64;
 
+  { a small layer needs no full tile }
   function SizeFor(Size, Most: LongInt): LongInt;
   begin
     Result := Most;
@@ -259,6 +275,7 @@ const
       Result := Min((Size + kRoundUp - 1) div kRoundUp * kRoundUp, Most);
   end;
 
+  { two of its pixels are shared with its neighbours, so each further tile adds that much less }
   function CountFor(Size, Tile: LongInt): LongInt;
   begin
     if Tile <= 2 then
@@ -270,10 +287,12 @@ begin
   Whole := AWhole;
   Width := kTile;
   Height := kTile;
+  { thin layers get longer tiles, as they need few of them }
   if Whole.Width < Width then
     Height := kUntiled;
   if Whole.Height < Height then
     Width := kUntiled;
+  { and a small one is a single tile }
   if (Whole.Width < kUntiled) and (Whole.Height < kUntiled) then
   begin
     Width := kUntiled;
@@ -285,6 +304,7 @@ begin
   CountY := CountFor(Whole.Height, Height);
 end;
 
+{ where the tile in column I and row J is, with the pixels that it shares }
 function TTiling.BoundsWithBorder(I, J: LongInt): TRect;
 var
   X, Y: LongInt;
@@ -304,6 +324,7 @@ end;
 
 { --- TLayerDrawing: where things are --- }
 
+{ the first surface is the window itself, so its pixels are the ones that were given }
 constructor TLayerDrawing.Create(ATree: TLayerTree; const ATarget: TSkPixmap);
 var
   S: TSurface;
@@ -338,14 +359,17 @@ end;
 function TLayerDrawing.ToTarget(Node: TTransformNode; Surface: TSurface): TTransform;
 begin
   SourceToDestinationProjection(Node, Surface.FEffect.Transform, Result);
+  { a surface may have more or fewer pixels than its space has units }
   if (Surface.FScale.X <> 1) or (Surface.FScale.Y <> 1) then
     Result.PostScale(Surface.FScale.X, Surface.FScale.Y);
 end;
 
+{ finds how many pixels a surface should have, so that it is sharp in the window }
 procedure TLayerDrawing.FindScale(Surface: TSurface);
 begin
   SourceToDestinationProjection(Surface.FEffect.Transform, FTree.Root.Transform, Surface.FToScreen);
   ScaleOf(Surface.FToScreen, Surface.FScale);
+  { whole numbers only, since small steps would be seen when it grows }
   if Surface.FEffect.Reason = kScaleSurface then
     Surface.FScale := TVector2dF.Create(Ceil(Surface.FScale.X), Ceil(Surface.FScale.Y));
 end;
@@ -356,6 +380,7 @@ var
   I: LongInt;
   Target: TSurface;
 begin
+  { effects without a surface are done together with what they are in }
   while not Effect.HasSurface do
     Effect := Effect.Parent;
   for I := High(FSurfaces) downto 0 do
@@ -367,6 +392,7 @@ begin
   Result.FTarget := Target;
   Result.FCommonClip := Effect.Clip;
   FindScale(Result);
+  { the later ones lie on the earlier ones }
   SetLength(FSurfaces, Length(FSurfaces) + 1);
   FSurfaces[High(FSurfaces)] := Result;
 end;
@@ -374,6 +400,7 @@ end;
 { something with Clip is drawn on Surface, which may be cut off by more than that }
 procedure TLayerDrawing.Leave(Surface: TSurface; Clip: TClipNode);
 begin
+  { the clip that all share is moved outwards as long as something is not in it }
   while Surface <> nil do
   begin
     Clip := CommonAncestor(Clip, Surface.FCommonClip);
@@ -391,6 +418,7 @@ var
   Last, Node: TClipNode;
   One: TRectF;
 begin
+  { goes out to a surface whose own clip still holds for this one }
   Around := Surface;
   while (Around.FTarget <> nil) and ((Around.FCommonClip <> Around.FEffect.Clip)
     or (CommonAncestor(Around.FEffect.Clip, Clip) <> Around.FEffect.Clip)) do
@@ -398,9 +426,11 @@ begin
   Last := Around.FEffect.Clip;
   R := TRectF.Create(0, 0, 0, 0);
   Result := False;
+  { all clips between the two are put together }
   Node := Clip;
   while (Node <> nil) and (Node <> Last) do
   begin
+    { one that only marks a filter cuts nothing off }
     if Node.MovingFilter = nil then
     begin
       One := ToTarget(Node.Space, Surface).MapRect(Node.PaintRect.Rect);
@@ -412,6 +442,7 @@ begin
     end;
     Node := Node.Parent;
   end;
+  { nothing is left, and it should have no size below 0 }
   if R.IsEmpty then
     R := TRectF.Create(0, 0, 0, 0);
 end;
@@ -422,6 +453,7 @@ var
   M: TTransform;
   Inside, Around: TRect;
 begin
+  { the outermost one is the window }
   if Clip.Parent = nil then
     Exit(TRectF.Create(FWindow));
   Result := ClipOnScreen(Clip.Parent);
@@ -434,6 +466,7 @@ begin
   { what the filter brings into it is needed too }
   if not SourceToDestinationProjection(FTree.Root.Transform, Clip.MovingFilter.Space, M) then
     Exit;
+  { the way back through the filter: what is needed around the part that can be seen }
   Inside := EnclosingClipRect(M.MapRect(Result));
   Around := SpreadBack(Inside, Clip.MovingFilter.MapRect(Inside));
   SourceToDestinationProjection(Clip.MovingFilter.Space, FTree.Root.Transform, M);
@@ -448,6 +481,7 @@ var
 begin
   Result := False;
   E := Effect;
+  { looks for the nearest effect with round corners, but not beyond the surface }
   while not E.HasCorners do
   begin
     if E.HasSurface and (not OfSurface or (E <> Effect)) then
@@ -461,6 +495,7 @@ begin
   Result := E.Corners.Transform(ToTarget(E.CornersSpace, Target).ToSkMatrix, Corners) and not Corners.Rect.IsEmpty;
 end;
 
+{ everything about how a surface is drawn on its target }
 procedure TLayerDrawing.Place(Surface: TSurface);
 var
   Node: TClipNode;
@@ -468,13 +503,16 @@ var
   R: TRectF;
 begin
   Surface.FToTarget := ToTarget(Surface.FEffect.Transform, Surface.FTarget);
+  { its pixels are taken back to the size that they stand for }
   Surface.FToTarget.Scale(1 / Surface.FScale.X, 1 / Surface.FScale.Y);
   Surface.FToTarget.PostTranslate(Surface.FTarget.FShift.X, Surface.FTarget.FShift.Y);
   Surface.FShift := TVector2dF.Create(0, 0);
+  { if possible its pixels lie just on those of the target, so nothing is blurred }
   if (Surface.FEffect.Reason <> kScaleSurface)
     and PixelAlignment(Surface.FToScreen, Surface.FToTarget, Surface.FShift) then
     Surface.FToTarget.Translate(-Surface.FShift.X, -Surface.FShift.Y);
 
+  { the opacity of all effects in between that have no surface themselves }
   Surface.FOpacity := Surface.FEffect.Opacity;
   E := Surface.FEffect.Parent;
   while not E.HasSurface do
@@ -487,6 +525,7 @@ begin
   if Surface.FHasCorners then
     Surface.FCorners.Offset(Surface.FTarget.FShift.X, Surface.FTarget.FShift.Y);
 
+  { a clip that all share can be done once for the whole surface }
   Node := Surface.FCommonClip;
   while (Node <> nil) and (Node <> Surface.FTarget.FCommonClip) and (Node.MovingFilter <> nil) do
     Node := Node.Parent;
@@ -499,6 +538,7 @@ begin
   end;
 end;
 
+{ the same for a layer: its place, its opacity, its corners and its clip }
 procedure TLayerDrawing.PlaceLayer(var P: TPlacing);
 var
   L: TCompositedLayer;
@@ -518,6 +558,7 @@ begin
   P.BlendMode := kSkBlendSrcOver;
   E := L.Effect;
   if not E.HasSurface then
+    { only its own effect can mix it with what is behind it; the others have a surface for that }
     P.BlendMode := E.BlendMode;
   while not E.HasSurface do
   begin
@@ -536,16 +577,21 @@ begin
     P.ClipRect := EnclosingClipRect(R);
   end;
 
+  { at first all of it could be seen }
   P.VisibleRect := TRect.Create(0, 0, L.Size.Width, L.Size.Height);
+  { without a way back it was pressed flat, and nothing of it is seen }
   P.IsShown := P.ToScreen.GetInverse(Back);
   if not P.IsShown then
     Exit;
+  { with perspective the way back is not certain, so all of it is kept }
   if not P.ToScreen.HasPerspective then
     P.VisibleRect.Intersect(EnclosingClipRect(Back.MapRect(ClipOnScreen(L.Clip))));
+  { it is turned away, and its back is not to be shown }
   if L.Transform.IsBackfaceHidden and P.ToScreen.IsBackFaceVisible then
     P.IsShown := False;
   if not P.IsShown or (P.Surface.FTarget = nil) then
     Exit;
+  { the surface must have room for what can be seen of it }
   Shown := MapEnclosing(P.ToTarget, P.VisibleRect);
   if P.IsClipped then
     Shown.Intersect(P.ClipRect);
@@ -559,6 +605,7 @@ var
   R: TRectF;
   Back: TTransform;
 
+  { how far the filters bring the content }
   function OutputOf(const Content: TRect): TRect;
   var
     Mapping: TSkFilterMapping;
@@ -581,6 +628,7 @@ var
   end;
 
 begin
+  { pixels that are cut off later need not be made }
   if Surface.FIsClipped and not Surface.FContent.IsEmpty and Surface.FToTarget.GetInverse(Back) then
   begin
     Around := MapEnclosing(Surface.FToTarget, Surface.FContent);
@@ -600,11 +648,13 @@ begin
       Surface.FContent.Intersect(Shown);
     end;
   end;
+  { the window has its size already, and does not grow }
   if Surface.FContent.IsEmpty and not MakesContent(Surface.FEffect) or (Surface.FTarget.FTarget = nil) then
     Exit;
   R := Surface.FToTarget.MapRect(TRectF.Create(OutputOf(Surface.FContent)));
   if Surface.FIsClipped then
     R.Intersect(TRectF.Create(Surface.FClipRect));
+  { what it is drawn on needs room for it too }
   Surface.FTarget.FContent.Union(ToEnclosedRect(R));
 end;
 
@@ -635,6 +685,7 @@ begin
   Result := D.ToSkM44;
 end;
 
+{ cuts off what the clip and the round corners cut off, for the pixels that Surface has }
 procedure SetClip(Surface: TSurface; IsClipped: Boolean; const ClipRect: TRect; HasCorners: Boolean;
   const Corners: TSkRRect);
 var
@@ -650,17 +701,20 @@ begin
     Surface.FCanvas.ClipRRect(Corners.MakeOffset(-Surface.FContent.X, -Surface.FContent.Y), True);
 end;
 
+{ opacity in 256 steps, as Chromium's own drawing has it }
 function AlphaOf(Opacity: Single): Single; inline;
 begin
   Result := Single(Trunc(Opacity * 255)) * Single(1 / 255);
 end;
 
+{ what is drawn is a picture that is done already, so its colours are not changed again }
 function OnCanvas(Canvas: TSkCanvas): TSkDraw;
 begin
   Result := Canvas.Draw;
   Result.HasNoSpace := True;
 end;
 
+{ a layer of one colour needs no tiles }
 procedure TLayerDrawing.DrawSolid(const P: TPlacing);
 var
   Canvas: TSkCanvas;
@@ -669,12 +723,15 @@ begin
   Canvas := P.Surface.FCanvas;
   Paint.Color := P.Layer.Background;
   Paint.Color.A := P.Opacity * P.Layer.Background.A;
+  { too faint to be seen }
   if Paint.Color.A < 1.1920929e-7 then
     Exit;
   Canvas.Save;
   SetClip(P.Surface, P.IsClipped, P.ClipRect, P.HasCorners, P.Corners);
   Canvas.SetMatrix(DeviceMatrix(P.ToTarget, P.Surface));
+  { smooth edges only if they are not at whole pixels }
   Paint.AntiAlias := not IsIntegerTranslate(Canvas.CTM.AsM33);
+  { it hides all that is behind it, so nothing has to be mixed }
   if P.Layer.IsOpaque and (P.Opacity >= 1) and not P.HasCorners and (P.BlendMode = kSkBlendSrcOver) then
     Paint.BlendMode := kSkBlendSrc
   else
@@ -690,6 +747,7 @@ var
   Canvas: TSkCanvas;
   Paint: TSkPaint;
 begin
+  { a new tile is transparent }
   Tile.Allocate(Content.Width, Content.Height);
   Canvas := TSkCanvas.Create(Tile.Pixmap);
   if Layer.IsOpaque and ((Raster.X <> 0) or (Raster.Y <> 0) or (Raster.ScaleX <> 1) or (Raster.ScaleY <> 1)) then
@@ -699,8 +757,10 @@ begin
     Paint.Color.A := 1;
     Canvas.DrawPaint(Paint);
   end;
+  { the corner of the tile becomes the corner of its pixels }
   Canvas.Translate(-Content.X, -Content.Y);
   Canvas.ClipRect(SkRectOf(Content));
+  { and from there on it is the space of the layer }
   Canvas.Translate(Raster.X, Raster.Y);
   if (Raster.ScaleX <> 1) or (Raster.ScaleY <> 1) then
     Canvas.Scale(Raster.ScaleX, Raster.ScaleY);
@@ -708,6 +768,7 @@ begin
   Canvas.Free;
 end;
 
+{ draws a layer tile by tile }
 procedure TLayerDrawing.DrawTiles(const P: TPlacing);
 const
   { edges are taken this much further, because of rounding }
@@ -732,11 +793,13 @@ var
   Paint, Plain: TSkPaint;
 begin
   Layer := P.Layer;
+  { only where something was recorded }
   Bounds := TRect.Create(0, 0, Layer.Size.Width, Layer.Size.Height);
   Recorded := Layer.List.Bounds;
   Recorded.Intersect(Bounds);
   if Recorded.IsEmpty then
     Exit;
+  { a layer that turns out to have one colour is drawn as such }
   if (Layer.List.AllStepCount <= kMaxStepsOfLayer) and Layer.List.HasOneColor(Bounds, kMaxStepsOfLayer, Color) then
   begin
     Layer.Background := Color;
@@ -751,6 +814,7 @@ begin
     Cap := Min(Single(5 * Min(Scale.X, Scale.Y)), Max(Scale.X, Scale.Y));
     Scale := TVector2dF.Create(Min(Scale.X, Cap), Min(Scale.Y, Cap));
   end;
+  { what will soon move or grow is not made again each time, so it is not made too small }
   if Layer.Transform.Reasons * [kWillChangeTransformReason, kWillChangeScaleReason] <> [] then
   begin
     Least := 1;
@@ -759,11 +823,13 @@ begin
       Least := Cap * 0.25;
     Scale := TVector2dF.Create(Max(Scale.X, Least), Max(Scale.Y, Least));
   end;
+  { at least one pixel in each direction }
   Least := Single(1) / Min(Recorded.Width, Recorded.Height);
   Raster.ScaleX := Max(Scale.X, Least);
   Raster.ScaleY := Max(Scale.Y, Least);
   Raster.X := 0;
   Raster.Y := 0;
+  { letters look best if their tiles lie just as the window's pixels do }
   if Layer.HasText and (Abs(Single(P.ToTarget.To2dScale.X - Raster.ScaleX)) <= 1e-7)
     and (Abs(Single(P.ToTarget.To2dScale.Y - Raster.ScaleY)) <= 1e-7)
     and PixelAlignment(P.ToScreen, P.ToTarget, Scale) then
@@ -774,6 +840,7 @@ begin
 
   { which tiles there are }
   Around := ToEnclosingRect(Raster.MapRect(TRectF.Create(Recorded)));
+  { what is recorded is only a part, so its edges are taken outwards to steps of 128 pixels }
   if Recorded <> Bounds then
   begin
     InLayer := ToEnclosingRect(Raster.MapRect(TRectF.Create(Bounds)));
@@ -796,10 +863,12 @@ begin
   MaxCovered := ScaleToEnclosing(MaxCovered, Cover);
   Covered := Visible;
   Covered.Intersect(MaxCovered);
+  { nothing of it can be seen }
   if Covered.IsEmpty then
     Exit;
   M := P.ToTarget;
   M.Scale(1 / Cover, 1 / Cover);
+  { the numbers get smaller and more precise if it begins at the corner that is seen }
   if M.IsScaleOrTranslation then
     M.Translate(Visible.X, Visible.Y)
   else
@@ -808,11 +877,13 @@ begin
     Visible.Y := 0;
   end;
 
+  { from here on it is drawn }
   Canvas := P.Surface.FCanvas;
   Canvas.Save;
   SetClip(P.Surface, P.IsClipped, P.ClipRect, P.HasCorners, P.Corners);
   Canvas.SetMatrix(DeviceMatrix(M, P.Surface));
   IsWhole := IsIntegerTranslate(Canvas.CTM.AsM33);
+  { without that a tile simply replaces what was there }
   IsBlended := not Layer.IsOpaque or (P.Opacity < 1) or P.HasCorners or (P.BlendMode <> kSkBlendSrcOver);
   Paint.BlendMode := kSkBlendSrc;
   if IsBlended then
@@ -823,22 +894,27 @@ begin
 
   IsFirst := True;
   Last := TRect.Create(0, 0, 0, 0);
+  { row by row, and in each row from left to right }
   for J := 0 to Tiling.CountY - 1 do
   begin
     IsNewRow := True;
     for I := 0 to Tiling.CountX - 1 do
     begin
       Tile := Tiling.BoundsWithBorder(I, J);
+      { a tile counts up to the middle of its outer pixels, as those can still be mixed with their
+        neighbours }
       Extent := TRectF.Create(Tile);
       Extent := TRectF.Create(Extent.X + 0.5 - kEpsilon, Extent.Y + 0.5 - kEpsilon, Extent.Width - 1 + 2 * kEpsilon,
         Extent.Height - 1 + 2 * kEpsilon);
       Geometry := ToEnclosedRect(ToContent.InverseMapRect(Extent));
+      { those at the edge go as far as the layer does }
       Geometry := TRect.Bounds(IfThen(I = 0, MaxCovered.X, Geometry.X), IfThen(J = 0, MaxCovered.Y, Geometry.Y),
         IfThen(I = Tiling.CountX - 1, MaxCovered.Right, Geometry.Right),
         IfThen(J = Tiling.CountY - 1, MaxCovered.Bottom, Geometry.Bottom));
       Geometry.Intersect(Covered);
       if Geometry.IsEmpty then
         Continue;
+      { each begins where the last one ended, so that no pixel is drawn twice }
       if not IsFirst then
         if IsNewRow then
           Geometry := TRect.Bounds(Max(Geometry.X, Covered.X), Max(Geometry.Y, Last.Bottom), Geometry.Right,
@@ -850,15 +926,18 @@ begin
       IsNewRow := False;
       Last := Geometry;
       InLayer := ToEnclosingRect(Raster.InverseMapRect(TRectF.Create(Tile)));
+      { there is nothing in it }
       if Geometry.IsEmpty or not InLayer.Intersects(Recorded) then
         Continue;
 
       Texture := ToContent.MapRect(TRectF.Create(Geometry));
       Texture.Offset(-Tile.X, -Tile.Y);
+      { only the edge of the whole layer is smooth. Between two tiles a line would be seen }
       IsAA := not IsWhole and (Geometry.X = 0) and (Geometry.Y = 0) and (Geometry.Right = Scaled.Right)
         and (Geometry.Bottom = Scaled.Bottom);
       Geometry.Offset(-Visible.X, -Visible.Y);
       InLayer.Intersect(Bounds);
+      { a tile of one colour needs no pixels }
       if Layer.List.HasOneColor(InLayer, kMaxStepsOfTile, Color) then
       begin
         Plain.Color := Color;
@@ -872,6 +951,8 @@ begin
       end;
       { the last tiles are as large as the others, also where nothing is left to be drawn }
       Tile := TRect.Create(Tile.X, Tile.Y, Tiling.Width, Tiling.Height);
+      { pictures that are used in a tile stay ready until it is done. If there was no room for all, it is
+        drawn again }
       BeginTileImages;
       RasterTile(Layer, Raster, Tile, Pixels);
       if not EndTileImages then
@@ -884,6 +965,7 @@ begin
   Canvas.Restore;
 end;
 
+{ the part that can be seen may be empty }
 procedure TLayerDrawing.DrawLayer(const P: TPlacing);
 begin
   if P.IsClipped and P.ClipRect.IsEmpty or P.VisibleRect.IsEmpty then
@@ -906,6 +988,7 @@ begin
   M := ToTarget(Layer.Transform, Surface);
   M.Translate(Layer.Offset.X, Layer.Offset.Y);
   M.PostTranslate(Surface.FShift.X, Surface.FShift.Y);
+  { it is put at whole pixels, as was said at the beginning }
   Shift := M.To2dTranslation;
   X := Floor(Single(Shift.X + 0.5));
   Y := Floor(Single(Shift.Y + 0.5));
@@ -934,6 +1017,7 @@ begin
   Pixels := Surface.FPixels;
   R := Surface.FContent;
   Canvas := Surface.FTarget.FCanvas;
+  { first the filters, which make a new picture out of the old }
   if Surface.FEffect.Filters <> nil then
     Filter := Surface.FEffect.Filters.BuildImageFilter
   else
@@ -944,6 +1028,7 @@ begin
     Mapping.DeviceToLayer := TSkM44.Identity;
     Mapping.ParamToLayer := TSkM44.Make(TSkMatrix.Scale(Surface.FScale.X, Surface.FScale.Y));
     Known := Filter.OutputLayerBounds(Mapping, TSkMaybeBounds.Of_(TSkIRect.MakeXYWH(R.X, R.Y, R.Width, R.Height)));
+    { nothing is left after the filter }
     if Known.IsKnown and Known.Rect.IsEmpty then
       Exit;
     if Known.IsKnown then
@@ -952,6 +1037,7 @@ begin
     Pixels.Allocate(R.Width, R.Height);
     Own := TSkCanvas.Create(Pixels.Pixmap);
     Own.Translate(-R.X, -R.Y);
+    { the filter counts in units of the page, but the pixels are drawn one to one }
     Own.Scale(Surface.FScale.X, Surface.FScale.Y);
     Own.SaveLayer(nil, Plain, Filter);
     Own.Scale(1 / Surface.FScale.X, 1 / Surface.FScale.Y);
@@ -962,20 +1048,24 @@ begin
     Own.Free;
   end;
 
+  { then its place on the target }
   M := Surface.FToTarget;
   Canvas.Save;
   SetClip(Surface.FTarget, Surface.FIsClipped, Surface.FClipRect, Surface.FHasCorners, Surface.FCorners);
   Canvas.SetMatrix(DeviceMatrix(M, Surface.FTarget));
   IsWhole := IsIntegerTranslate(Canvas.CTM.AsM33);
   Sampling := TSkSampling.Make(kSkFilterNearest, kSkMipmapNone);
+  { between the pixels it is mixed from its neighbours }
   if not IsWhole then
     Sampling := TSkSampling.Make(kSkFilterLinear, kSkMipmapNone);
 
+  { a mask leaves only what is under it }
   HasMask := Surface.FEffect.BackdropMask <> nil;
   if HasMask then
   begin
     Mask := DrawMask(Surface.FEffect.BackdropMask, Surface, MaskX, MaskY);
     Own := TSkCanvas.Create(Pixels.Pixmap);
+    { what is there stays as much as the mask is opaque }
     Plain.BlendMode := kSkBlendDstIn;
     Own.SaveLayer(nil, Plain);
     Plain.BlendMode := kSkBlendSrcOver;
@@ -983,6 +1073,7 @@ begin
     Own.Restore;
     Own.Free;
   end;
+  { what is behind it is changed before it is drawn itself }
   if (Surface.FEffect.BackdropFilters <> nil) and (Surface.FOpacity > 0) then
   begin
     Filter := Surface.FEffect.BackdropFilters.BuildImageFilter;
@@ -1001,6 +1092,7 @@ begin
       Canvas.Restore;
     end;
   end;
+  { and at last its own pixels, with its opacity and in its way of mixing }
   Paint.Color := TSkColor4f.Create(0, 0, 0, AlphaOf(Surface.FOpacity));
   Paint.BlendMode := Surface.FEffect.BlendMode;
   Paint.AntiAlias := not IsWhole;
@@ -1010,6 +1102,7 @@ begin
   Canvas.Restore;
 end;
 
+{ False as soon as one of its targets has no pixels }
 function TLayerDrawing.IsShown(Surface: TSurface): Boolean;
 begin
   while Surface <> nil do
@@ -1026,6 +1119,7 @@ procedure TLayerDrawing.SwitchTo(Surface: TSurface);
 var
   S: TSurface;
 
+  { is the last one that was begun on the way to the window? }
   function IsOpen: Boolean;
   var
     T: TSurface;
@@ -1040,6 +1134,7 @@ var
     Result := False;
   end;
 
+  { begins all targets on the way first }
   procedure Open(T: TSurface);
   begin
     if T = FOpen[High(FOpen)] then
@@ -1052,6 +1147,7 @@ var
   end;
 
 begin
+  { those that are done are put down on their targets }
   while not IsOpen do
   begin
     S := FOpen[High(FOpen)];
@@ -1064,6 +1160,7 @@ begin
   Open(Surface);
 end;
 
+{ finds all layers that can be seen, gives each its place, and then draws them in order }
 procedure TLayerDrawing.Draw;
 var
   I, N: LongInt;
@@ -1077,8 +1174,10 @@ begin
   begin
     L := FTree[I];
     E := L.Effect;
+    { nothing to draw, only a mask, or no size }
     IsHidden := not L.DrawsContent or L.IsBackdropMask
       or ((L.Size.Width <= 0) or (L.Size.Height <= 0)) and not MakesContent(L.Effect);
+    { something around it is fully transparent }
     while (E <> nil) and not IsHidden do
     begin
       IsHidden := E.Opacity = 0;
@@ -1092,10 +1191,12 @@ begin
     Inc(N);
   end;
   SetLength(FPlacings, N);
+  { targets come before what is drawn on them }
   for I := 1 to High(FSurfaces) do
     Place(FSurfaces[I]);
   for I := 0 to High(FPlacings) do
     PlaceLayer(FPlacings[I]);
+  { now the other way round, as each may make its target larger }
   for I := High(FSurfaces) downto 1 do
     FindContent(FSurfaces[I]);
   for I := 0 to High(FPlacings) do
@@ -1105,6 +1206,7 @@ begin
     SwitchTo(FPlacings[I].Surface);
     DrawLayer(FPlacings[I]);
   end;
+  { what is still open is finished }
   SwitchTo(FSurfaces[0]);
 end;
 
@@ -1120,6 +1222,7 @@ begin
   end;
 end;
 
+{ for tests and for pages that are drawn only once }
 procedure DrawArtifact(Artifact: TPaintArtifact; const Target: TSkPixmap);
 var
   Pending: TPendingLayers;

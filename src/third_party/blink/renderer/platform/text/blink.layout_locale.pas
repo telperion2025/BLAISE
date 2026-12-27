@@ -23,6 +23,8 @@ type
   private
     FString: TAtomicString;
     FHarfbuzzLanguage: RawByteString;
+    { the script of the language, and which forms Chinese characters have in
+      it }
     FScript, FScriptForHan: UScriptCode;
     FHasScriptForHan: Boolean;
     procedure ComputeScriptForHan;
@@ -64,12 +66,14 @@ implementation
 uses SysUtils, blink.hash_map, blink.string_functions, harfbuzz.unicode;
 
 type
+  { a part of a name such as zh-Hant-TW, and what it says about the script }
   TSubtagScript = record
     Subtag: UnicodeString;
     Script: UScriptCode;
   end;
 
 const
+  { ISO 15924, in small letters }
   kScriptNameCodeList: array[0..105] of TSubtagScript = (
     (Subtag: 'zyyy'; Script: USCRIPT_COMMON), (Subtag: 'qaai'; Script: USCRIPT_INHERITED),
     (Subtag: 'arab'; Script: USCRIPT_ARABIC), (Subtag: 'armn'; Script: USCRIPT_ARMENIAN),
@@ -126,6 +130,7 @@ const
     (Subtag: 'kore'; Script: USCRIPT_HANGUL), (Subtag: 'zxxx'; Script: USCRIPT_UNWRITTEN_LANGUAGES),
     (Subtag: 'zzzz'; Script: USCRIPT_UNKNOWN));
 
+  { what each language is usually written in }
   kLocaleScriptList: array[0..269] of TSubtagScript = (
     (Subtag: 'aa'; Script: USCRIPT_LATIN), (Subtag: 'ab'; Script: USCRIPT_CYRILLIC),
     (Subtag: 'ady'; Script: USCRIPT_CYRILLIC), (Subtag: 'aeb'; Script: USCRIPT_ARABIC),
@@ -263,6 +268,7 @@ const
     (Subtag: 'zh-hk'; Script: USCRIPT_TRADITIONAL_HAN), (Subtag: 'zh-mo'; Script: USCRIPT_TRADITIONAL_HAN),
     (Subtag: 'zh-tw'; Script: USCRIPT_TRADITIONAL_HAN));
 
+  { countries that say which forms of Chinese characters are meant }
   kRegionScriptList: array[0..4] of TSubtagScript = (
     (Subtag: 'hk'; Script: USCRIPT_TRADITIONAL_HAN), (Subtag: 'jp'; Script: USCRIPT_KATAKANA_OR_HIRAGANA),
     (Subtag: 'kr'; Script: USCRIPT_HANGUL), (Subtag: 'mo'; Script: USCRIPT_TRADITIONAL_HAN),
@@ -274,16 +280,19 @@ var I: LongInt;
 begin
   if Length(A) <> Length(B) then Exit(False);
   for I := 1 to Length(A) do
+    { only ASCII has capitals here }
     if (A[I] <> B[I]) and not ((A[I] >= 'A') and (A[I] <= 'Z') and (Ord(A[I]) + 32 = Ord(B[I]))) then Exit(False);
   Result := True;
 end;
 
+{ names are taken apart from their end }
 function LastDash(const S: UnicodeString): LongInt;
 begin
   Result := Length(S);
   while (Result > 0) and (S[Result] <> '-') do Dec(Result);
 end;
 
+{ the four that have forms of their own }
 function IsUnambiguousHanScript(Script: UScriptCode): Boolean;
 begin
   Result := (Script = USCRIPT_KATAKANA_OR_HIRAGANA) or (Script = USCRIPT_SIMPLIFIED_HAN)
@@ -293,6 +302,7 @@ end;
 function ScriptNameToCode(const Name: UnicodeString): UScriptCode;
 var I: LongInt;
 begin
+  { this is asked once for each name, so looking at all of them is fast enough }
   for I := 0 to High(kScriptNameCodeList) do
     if Same(Name, kScriptNameCodeList[I].Subtag) then Exit(kScriptNameCodeList[I].Script);
   Result := USCRIPT_INVALID_CODE;
@@ -301,19 +311,23 @@ end;
 function LocaleToScriptCodeForFontSelection(const Locale: UnicodeString): UScriptCode;
 var Tag: UnicodeString; I, P: LongInt; Code: UScriptCode;
 begin
+  { POSIX has underscores }
   Tag := UnicodeStringReplace(Locale, '_', '-', [rfReplaceAll]);
   while Tag <> '' do
   begin
+    { the whole name first, and then shorter and shorter ones }
     for I := 0 to High(kLocaleScriptList) do
       if Same(Tag, kLocaleScriptList[I].Subtag) then Exit(kLocaleScriptList[I].Script);
     { zh-Hant: the script itself is there }
     P := LastDash(Tag);
     if P = 0 then Break;
+    { four letters are a script }
     if Length(Tag) - P = 4 then
     begin
       Code := ScriptNameToCode(Copy(Tag, P + 1, 4));
       if (Code <> USCRIPT_INVALID_CODE) and (Code <> USCRIPT_UNKNOWN) then Exit(Code);
     end;
+    { without the last part }
     SetLength(Tag, P - 1);
   end;
   Result := USCRIPT_COMMON;
@@ -330,17 +344,21 @@ end;
 function ScriptCodeForHanFromSubtags(const Locale: UnicodeString; Delimiter: WideChar): UScriptCode;
 var I, P: LongInt;
 begin
+  { the first part is the language, which does not matter here }
   P := Pos(Delimiter, Locale);
   while P > 0 do
   begin
     I := P + 1;
     P := Pos(Delimiter, Locale, I);
+    { the length of the part decides what it is }
     if P = 0 then Result := Length(Locale) + 1 - I else Result := P - I;
     case Result of
+      { two letters are a country }
       2: begin
         Result := ScriptCodeForHanFromRegion(Copy(Locale, I, 2));
         if Result <> USCRIPT_COMMON then Exit;
       end;
+      { four are a script }
       4: begin
         Result := ScriptNameToCode(Copy(Locale, I, 4));
         if IsUnambiguousHanScript(Result) then Exit;
@@ -352,12 +370,16 @@ end;
 
 { TLayoutLocale }
 
+{ all that were made. They stay until the program ends }
 var
+  { by the name in small letters }
   Locales: THashMap<UnicodeString, TLayoutLocale>;
+  { what the user of the browser reads }
   DefaultLocale, DefaultLocaleForHan: TLayoutLocale;
   DefaultLocaleForHanComputed: Boolean;
   CurrentAcceptLanguages: UnicodeString;
 
+{ all that can be known from the name is found out once }
 constructor TLayoutLocale.Create(const Locale: TAtomicString);
 begin
   FString := Locale;
@@ -369,6 +391,7 @@ end;
 class function TLayoutLocale.Get(const Locale: TAtomicString): TLayoutLocale;
 var Key: UnicodeString;
 begin
+  { a page without lang has none }
   if Locale.IsEmpty then Exit(nil);
   Key := ToAsciiLowerString(Locale.Text);
   Result := Locales.At(Key);
@@ -379,6 +402,7 @@ end;
 
 class function TLayoutLocale.GetDefault: TLayoutLocale;
 begin
+  { nobody has said anything yet }
   if DefaultLocale = nil then DefaultLocale := Get(TAtomicString.Create('en-US'));
   Result := DefaultLocale;
 end;
@@ -392,9 +416,11 @@ class procedure TLayoutLocale.SetLanguages(const Default_, AcceptLanguages: Unic
 begin
   DefaultLocale := Get(TAtomicString.Create(Default_));
   CurrentAcceptLanguages := AcceptLanguages;
+  { it depends on both, so it is found again when needed }
   DefaultLocaleForHanComputed := False;
 end;
 
+{ if the language does not say it, its parts may }
 procedure TLayoutLocale.ComputeScriptForHan;
 begin
   FHasScriptForHan := True;
@@ -402,12 +428,14 @@ begin
   if IsUnambiguousHanScript(FScript) then Exit;
   FScriptForHan := ScriptCodeForHanFromSubtags(FString);
   if FScriptForHan <> USCRIPT_COMMON then Exit;
+  { nothing says it, so this is a guess }
   FScriptForHan := USCRIPT_SIMPLIFIED_HAN;
   FHasScriptForHan := False;
 end;
 
 function TLayoutLocale.GetScriptForHan: UScriptCode;
 begin
+  { USCRIPT_COMMON stands for not known yet }
   if FScriptForHan = USCRIPT_COMMON then ComputeScriptForHan;
   Result := FScriptForHan;
 end;
@@ -421,7 +449,9 @@ end;
 class function TLayoutLocale.LocaleForHan(ContentLocale: TLayoutLocale): TLayoutLocale;
 var Token: UnicodeString; Locale: TLayoutLocale;
 begin
+  { the page says it }
   if (ContentLocale <> nil) and ContentLocale.HasScriptForHan then Exit(ContentLocale);
+  { otherwise the languages of the user are asked, in their order }
   if not DefaultLocaleForHanComputed then
   begin
     DefaultLocaleForHanComputed := True;
@@ -433,11 +463,13 @@ begin
       DefaultLocaleForHan := Locale;
       Break;
     end;
+    { and then the language of the browser itself }
     if (DefaultLocaleForHan = nil) and GetDefault.HasScriptForHan then DefaultLocaleForHan := GetDefault;
   end;
   Result := DefaultLocaleForHan;
 end;
 
+{ Skia only knows these four }
 function SkFontMgrLocaleOf(Script: UScriptCode): RawByteString;
 begin
   case Script of
@@ -455,13 +487,16 @@ var Parts: TArray<UnicodeString>; I: LongInt; Name: RawByteString;
 begin
   Result := SkFontMgrLocaleOf(FScript);
   if Result <> '' then Exit;
+  { en-US becomes en, but sr-Latn stays, as the script matters }
   Parts := UnicodeStringReplace(FString.Text, '_', '-', [rfReplaceAll]).Split(['-']);
   Result := LowerCase(RawByteString(UTF8Encode(Parts[0])));
   if Result = '' then Result := 'und';
+  { the first part with four letters is the script }
   for I := 1 to High(Parts) do
     if Length(Parts[I]) = 4 then
     begin
       Name := LowerCase(RawByteString(UTF8Encode(Parts[I])));
+      { Latn, not latn }
       Name[1] := UpCase(Name[1]);
       Exit(Result + '-' + Name);
     end;
@@ -474,6 +509,7 @@ end;
 
 function TLayoutLocale.IsMacrolanguageChinese: Boolean;
 const kTags = ' cdo cjy cmn cnp cpx csp czh czo gan hak hnm hsn luh lzh mnp nan sjc wuu yue zh ';
+{ zh and all languages that are Chinese }
 var Language: UnicodeString; P: LongInt;
 begin
   Language := ToAsciiLowerString(FString.Text);
@@ -482,6 +518,7 @@ begin
   Result := Pos(' ' + Language + ' ', kTags) > 0;
 end;
 
+{ the hash map does not own them }
 procedure FreeLocales;
 var Entry: THashMap<UnicodeString, TLayoutLocale>.PEntry;
 begin

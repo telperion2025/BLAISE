@@ -63,6 +63,8 @@ const
   { the only method }
   Z_DEFLATED = 8;
 
+  { the largest window, how much memory it may take, and what it takes if nobody
+    says }
   MAX_WBITS = 15;
   MAX_MEM_LEVEL = 9;
   DEF_MEM_LEVEL = 8;
@@ -97,6 +99,7 @@ type
 
   { what is in front in a gzip file }
   gz_header = record
+    { is it text? When was it written, and on which system? }
     text: LongInt;
     time: LongWord;
     xflags: LongInt;
@@ -110,6 +113,7 @@ type
     name_max: LongWord;
     comment: PByte;
     comm_max: LongWord;
+    { is there a checksum of the header, and has all of it been read? }
     hcrc: LongInt;
     done: LongInt;
   end;
@@ -151,6 +155,7 @@ var
 
 class operator z_stream.Initialize(var A: z_stream);
 begin
+  { a new stream has nothing in it }
   FillChar(A, SizeOf(A), 0);
 end;
 
@@ -160,12 +165,15 @@ var
   stop: PByte;
 begin
   if buf = nil then Exit(1);
+  { the sum of the bytes, and the sum of those sums }
   sum1 := adler and $FFFF;
   sum2 := adler shr 16;
   while len > 0 do
   begin
+    { as much as is safe before the remainder is taken }
     if len > NMAX then stop := buf + NMAX else stop := buf + len;
     Dec(len, stop - buf);
+    { eight bytes at a time }
     while stop - buf >= 8 do
     begin
       Inc(sum1, buf[0]); Inc(sum2, sum1);
@@ -184,6 +192,7 @@ begin
       Inc(sum2, sum1);
       Inc(buf);
     end;
+    { only the remainders are kept }
     sum1 := sum1 mod BASE;
     sum2 := sum2 mod BASE;
   end;
@@ -197,6 +206,7 @@ begin
   if len2 < 0 then Exit($FFFFFFFF);
   rem := len2 mod BASE;
   sum1 := adler1 and $FFFF;
+  { each byte of the first piece counts once more for each byte of the second }
   sum2 := rem * sum1 mod BASE;
   sum1 := (sum1 + (adler2 and $FFFF) + BASE - 1) mod BASE;
   sum2 := (sum2 + (adler1 shr 16) + (adler2 shr 16) + BASE - rem) mod BASE;
@@ -208,6 +218,7 @@ var a, b: LongWord;
 begin
   if buf = nil then Exit(0);
   crc := not crc;
+  { byte by byte, until the address can be divided by 8 }
   while (len > 0) and (PtrUInt(buf) and 7 <> 0) do
   begin
     crc := (crc shr 8) xor crc_table[0, Byte(crc xor buf^)];
@@ -216,6 +227,7 @@ begin
   end;
   while len >= 8 do
   begin
+    { each of the eight bytes has a table of its own }
     a := LEtoN(PLongWord(buf)[0]) xor crc;
     b := LEtoN(PLongWord(buf)[1]);
     crc := crc_table[7, Byte(a)] xor crc_table[6, Byte(a shr 8)] xor crc_table[5, Byte(a shr 16)] xor
@@ -224,6 +236,7 @@ begin
     Inc(buf, 8);
     Dec(len, 8);
   end;
+  { those that are left }
   while len > 0 do
   begin
     crc := (crc shr 8) xor crc_table[0, Byte(crc xor buf^)];
@@ -240,12 +253,14 @@ begin
   m := LongWord(1) shl 31;
   p := 0;
   repeat
+    { for each bit of a, b as far shifted as the bit says }
     if a and m <> 0 then
     begin
       p := p xor b;
       if a and (m - 1) = 0 then Break;
     end;
     m := m shr 1;
+    { one place further, and the remainder of that }
     if b and 1 <> 0 then b := (b shr 1) xor POLY else b := b shr 1;
   until False;
   Result := p;
@@ -260,6 +275,7 @@ begin
   K := 3;
   while len2 <> 0 do
   begin
+    { the powers that the bits of len2 stand for }
     if Odd(len2) then Result := multmodp(x2n_table[K and 31], Result);
     len2 := len2 shr 1;
     Inc(K);
@@ -284,6 +300,7 @@ var
 begin
   for I := 0 to 255 do
   begin
+    { one bit after the other }
     C := I;
     for K := 1 to 8 do
       if Odd(C) then C := (C shr 1) xor POLY else C := C shr 1;
@@ -292,6 +309,7 @@ begin
   for K := 1 to 7 do
     for I := 0 to 255 do
     begin
+      { the same with one more byte of 0 behind it }
       C := crc_table[K - 1, I];
       crc_table[K, I] := (C shr 8) xor crc_table[0, Byte(C)];
     end;
@@ -307,6 +325,7 @@ end;
 
 function zcalloc(opaque: Pointer; items, size: LongWord): Pointer;
 begin
+  { as many bytes as all of them take }
   Result := GetMem(SizeInt(items) * SizeInt(size));
 end;
 
@@ -327,6 +346,7 @@ end;
 
 procedure z_default_memory(strm: z_streamp);
 begin
+  { only where the caller has nothing of its own }
   if not Assigned(strm^.zalloc) then
   begin
     strm^.zalloc := zcalloc;
@@ -340,6 +360,7 @@ const
   z_errmsg: array[-6..2] of PAnsiChar = ('incompatible version', 'buffer error', 'insufficient memory', 'data error',
     'stream error', 'file error', '', 'stream end', 'need dictionary');
 begin
+  { a number that is none of them has no text }
   if (err < -6) or (err > 2) then Result := '' else Result := z_errmsg[err];
 end;
 

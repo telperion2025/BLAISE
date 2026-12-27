@@ -12,12 +12,14 @@ end;
 
 function TCanon.At(I: SizeInt): CHAR;
 begin
+  { as unsigned numbers, a negative I is a very big one }
   if SizeUInt(I) >= SizeUInt(FLen) then RunError(201);
   Result := FBuffer[I];
 end;
 
 function TCanon.View: TView;
 begin
+  { there is no first character to point at }
   if FLen = 0 then Exit(SV(TText('')));
   Result.Data := @FBuffer[0];
   Result.Len := FLen;
@@ -30,6 +32,7 @@ end;
 
 procedure TCanon.SetLength(NewLen: SizeInt);
 begin
+  { it may also go up, as far as there is memory }
   CHECK((NewLen >= 0) and (NewLen <= System.Length(FBuffer)));
   FLen := NewLen;
 end;
@@ -37,6 +40,8 @@ end;
 procedure TCanon.Grow(MinAdditional: SizeInt);
 var N: SizeInt;
 begin
+  { twice the size each time, so that a long text is not copied again for each
+    character }
   N := System.Length(FBuffer) * 2;
   if N < 64 then N := 64;
   if N < FLen + MinAdditional then N := FLen + MinAdditional;
@@ -61,6 +66,7 @@ end;
 procedure TCanon.Insert(Pos: SizeInt; const Str: TView);
 var Rest: TText;
 begin
+  { a copy, since the end is written over }
   Rest := View.Substr(Pos).ToString;
   SetLength(Pos);
   Append(Str);
@@ -80,6 +86,7 @@ end;
 
 constructor TRepl.Create(const Spec: TView; const Parsed: TParsed);
 begin
+  { all come from one address, so they share its text }
   Sources.Scheme := Spec;
   Sources.Username := Spec;
   Sources.Password := Spec;
@@ -104,6 +111,7 @@ end;
 
 procedure TRepl.SetSchemeUnchanged;
 begin
+  { no Data says that nobody has set it }
   Sources.Scheme.Data := nil;
   Components.Scheme.Reset;
 end;
@@ -131,6 +139,8 @@ end;
 
 procedure TRepl.ClearUsername;
 begin
+  { a text that is empty but there, and no component: that means "take it
+    away" }
   SetUsername(SV(TText('')), Component);
 end;
 
@@ -300,6 +310,8 @@ begin
   Result := Sources.Ref.Data <> nil;
 end;
 
+{ the canonicalizer of the host needs to know where the part begins in its text,
+  so it gets the text too }
 function TRepl.SpecUntilHostOrEmpty: TView;
 begin
   if Components.Host.IsValid then Result := Sources.Host.Substr(0, Components.Host.EndPos)
@@ -309,6 +321,7 @@ end;
 function IsDot(const Spec: TView): SizeInt;
 begin
   if Spec[0] = '.' then Result := 1
+  { %2e and %2E are the same as a dot, and hide .. no less }
   else if (Spec.Len >= 3) and (Spec[0] = '%') and (Spec[1] = '2') and ((Spec[2] = 'e') or (Spec[2] = 'E')) then Result := 3
   else Result := 0;
 end;
@@ -322,6 +335,7 @@ end;
 function AppendUtf8EscapedChar(const Str: TView; var I: SizeInt; var Output: TCanonOutput): Boolean;
 var C: UChar32;
 begin
+  { the character may have more than one unit; I goes to the last of them }
   Result := ReadUtfCharLossy(Str, I, C);
   AppendUtf8EscapedValue(C, Output);
 end;
@@ -329,8 +343,10 @@ end;
 function DecodeEscaped(const Spec: TView; var I: SizeInt; out Value: Byte): Boolean;
 begin
   Value := 0;
+  { a % at the end, or in front of something else, is just a % }
   if (I + 3 > Spec.Len) or not IsHexDigit(Spec[I + 1]) or not IsHexDigit(Spec[I + 2]) then Exit(False);
   Value := HexDigitToInt(Spec[I + 1]) shl 4 + HexDigitToInt(Spec[I + 2]);
+  { the caller steps over the last one itself }
   Inc(I, 2);
   Result := True;
 end;
@@ -342,6 +358,7 @@ begin
   while I < Source.Len do
   begin
     C := Source.Data[I];
+    { everything beyond ASCII is escaped in any part }
     if Ord(C) >= $80 then AppendUtf8EscapedChar(Source, I, Output)
     else if AnsiChar(Ord(C)) in Allowed then Output.PushBack(AnsiChar(Ord(C)))
     else AppendEscapedChar(Ord(C), Output);
@@ -357,6 +374,7 @@ begin
   begin
     C := Input.Data[I];
     if Ord(C) >= $80 then AppendUtf8EscapedChar(Input, I, Output)
+    { only what would not be seen, or would end the address, is escaped }
     else if (C <= ' ') or (C = #$7F) then AppendEscapedChar(Ord(C), Output)
     else Output.PushBack(AnsiChar(Ord(C)));
     Inc(I);

@@ -78,12 +78,15 @@ const
   { objects literals have room for this many properties at most before the rest gets an array of its own }
   kMaximumLiteralFields = 128;
 
+{ a value of the current page }
 function Native(Slot: TNativeSlot): TTagged; inline;
+{ a value of the page whose context this is }
 function NativeOf(Context: TTagged; Slot: TNativeSlot): TTagged; inline;
 procedure SetNative(Slot: TNativeSlot; Value: TTagged); inline;
 { of any context }
 function ContextSlot(Context: TTagged; Index: LongInt): PTagged; inline;
 function ContextPrevious(Context: TTagged): TTagged; inline;
+{ the context of the page around any context }
 function NativeContextOf(Context: TTagged): TTagged;
 
 implementation
@@ -96,6 +99,7 @@ begin
   Result := FixedArray(CurrentNativeContext).Items[Ord(Slot)];
 end;
 
+{ the numbers of the slots are the places in the array }
 function NativeOf(Context: TTagged; Slot: TNativeSlot): TTagged;
 begin
   Result := FixedArray(Context).Items[Ord(Slot)];
@@ -118,6 +122,7 @@ end;
 
 function NativeContextOf(Context: TTagged): TTagged;
 begin
+  { go outwards until the outermost one }
   while TypeOf(Context) <> TInstanceType.NATIVE_CONTEXT do
     Context := FixedArray(Context).Items[kContextPrevious];
   Result := Context;

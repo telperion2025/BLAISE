@@ -50,6 +50,7 @@ type
   end;
 
 const
+  { a size in CBLC has this many bytes }
   kBitmapSizeLength = 48;
 
 { is size Entry better than Best, if Size is wanted? The nearest that is larger, or if there is none, the largest }
@@ -66,6 +67,7 @@ var
   I, Index, Start, Stop: LongInt;
   Low_, High_, Middle: LongInt;
 
+  { the place of a glyph from two offsets, that where it begins and that where the next does }
   function Span(A, B: Int64): Boolean;
   begin
     Where.Offset := Where.Offset + A;
@@ -95,15 +97,19 @@ var
 begin
   Result := False;
   Where := Default(TBitmapLocation);
+  { the header has the kind of table, the kind of picture, and where the data begin }
   if not Table.Has(0, 8) then
     Exit;
   Where.Format := Table.U16(2);
   Where.Offset := Table.U32(4);
   Index := Glyph - First;
+  { there are five ways to write down the places }
   case Table.U16(0) of
+    { an offset of 4 bytes for each glyph }
     1:
       if Table.Has(8 + Index * 4, 8) then
         Result := Span(Table.U32(8 + Index * 4), Table.U32(12 + Index * 4));
+    { all pictures have the same size, so there are no offsets }
     2:
       if Table.Has(8, 12) then
       begin
@@ -112,9 +118,11 @@ begin
         Where.Offset := Where.Offset + SizeInt(Index) * Where.Size;
         Result := True;
       end;
+    { an offset of 2 bytes for each glyph }
     3:
       if Table.Has(8 + Index * 2, 4) then
         Result := Span(Table.U16(8 + Index * 2), Table.U16(10 + Index * 2));
+    { only some glyphs of the range, each with its number and an offset }
     4:
       if Table.Has(8, 4) and (Table.U32(8) <= 65536) and Table.Has(12, SizeInt(Table.U32(8) + 1) * 4) then
       begin
@@ -125,6 +133,7 @@ begin
         Stop := Table.U16(18 + Index * 4);
         Result := Span(Start, Stop);
       end;
+    { only some glyphs, whose pictures have the same size }
     5:
       if Table.Has(8, 16) and (Table.U32(20) <= 65536) and Table.Has(24, SizeInt(Table.U32(20)) * 2) then
       begin
@@ -145,15 +154,18 @@ var
   I: LongInt;
 begin
   Result := False;
+  { one size of the pictures, with the first and the last glyph it has }
   Size := Cblc.Slice(8 + SizeInt(Strike) * kBitmapSizeLength, kBitmapSizeLength);
   if Size.IsEmpty or (Glyph < Size.U16(40)) or (Glyph > Size.U16(42)) then
     Exit;
+  { the list of ranges of glyphs }
   List := Cblc.Slice(Size.U32(0), Size.U32(4));
   for I := 0 to LongInt(Size.U32(8)) - 1 do
   begin
     Item := List.Slice(SizeInt(I) * 8, 8);
     if Item.IsEmpty then
       Exit;
+    { the range that has the glyph }
     if (Glyph >= Item.U16(0)) and (Glyph <= Item.U16(2)) then
       Exit(LocationIn(List.From(Item.U32(4)), Glyph, Item.U16(0), Where));
   end;
@@ -166,6 +178,7 @@ var
   Best, I: LongInt;
   Where: TBitmapLocation;
 
+  { the pixels in an em, for one of the sizes }
   function PpemOf(Strike: LongInt): LongInt;
   begin
     Result := Cblc.U8(8 + SizeInt(Strike) * kBitmapSizeLength + 45);
@@ -174,6 +187,7 @@ var
 begin
   Result := False;
   Bitmap := Default(TGlyphBitmap);
+  { the first size, or the one that fits best }
   Cblc := Font.Cblc;
   if Cblc.IsEmpty or Font.Cbdt.IsEmpty or not Cblc.Has(0, 8 + kBitmapSizeLength) then
     Exit;
@@ -186,6 +200,7 @@ begin
       if IsBetter(PpemOf(I), PpemOf(Best), Size) then
         Best := I;
     end;
+  { a glyph that has no picture in this size }
   if not Locate(Cblc, Best, Glyph, Where) then
     Exit;
   Data := Font.Cbdt.Slice(Where.Offset, Where.Size);
@@ -193,21 +208,25 @@ begin
   case Where.Format of
     17:
       begin
+        { small measures stand before the picture }
         Metrics := Data.Slice(0, 5);
         Data := Data.From(5);
       end;
     18:
       begin
+        { big measures stand before it }
         Metrics := Data.Slice(0, 8);
         Data := Data.From(8);
       end;
     19:
+      { the measures are the same for the whole range }
       Metrics := Where.Metrics;
   else
     Exit;
   end;
   if Metrics.IsEmpty or not Data.Has(0, 4) then
     Exit;
+  { the length of the picture, and then the picture }
   Bitmap.Png := Data.Slice(4, Data.U32(0));
   Bitmap.InnerBearingX := Metrics.I8(2);
   Bitmap.InnerBearingY := Metrics.I8(3);
@@ -231,6 +250,7 @@ begin
   if Sbix.IsEmpty or not Sbix.Has(0, 8) then
     Exit;
   Best := Default(TFontData);
+  { each size has a table of its own }
   for I := 0 to LongInt(Sbix.U32(4)) - 1 do
   begin
     if not Sbix.Has(8 + SizeInt(I) * 4, 4) then
@@ -240,18 +260,22 @@ begin
       Continue;
     if Best.IsEmpty or IsBetter(Strike.U16(0), Best.U16(0), Size) then
       Best := Strike;
+    { any size will do if none is wanted }
     if not HasSize then
       Break;
   end;
+  { where the picture of the glyph begins, and where the next does }
   if Best.IsEmpty or not Best.Has(4 + SizeInt(Glyph) * 4, 8) then
     Exit;
   Data := Best.Slice(Best.U32(4 + SizeInt(Glyph) * 4),
     SizeInt(Best.U32(8 + SizeInt(Glyph) * 4)) - Best.U32(4 + SizeInt(Glyph) * 4));
   if not Data.Has(0, 9) then
     Exit;
+  { two offsets and the kind of picture stand before it }
   Bitmap.Png := Data.From(8);
   Bitmap.InnerBearingX := Data.I16(0);
   Bitmap.InnerBearingY := Data.I16(2);
+  { the picture stands where the outline would be, if there is one }
   Bitmap.BearingX := Font.LeftSideBearing(Glyph);
   Outline := GlyphData(Font, Glyph);
   if Outline.Has(0, 10) then
@@ -267,21 +291,25 @@ function HasGlyphBitmap(Font: TSkrifaFont; Glyph: TGlyphID): Boolean;
 var
   Ignored: TGlyphBitmap;
 begin
+  { a font without pictures needs no search }
   Result := not (Font.Cbdt.IsEmpty and Font.Sbix.IsEmpty) and
     (FindInSbix(Font, Glyph, False, 0, Ignored) or FindInCbdt(Font, Glyph, False, 0, Ignored));
 end;
 
 function FindGlyphBitmap(Font: TSkrifaFont; Glyph: TGlyphID; Size: Single; out Bitmap: TGlyphBitmap): Boolean;
 const
+  { the first four bytes of each PNG file }
   kSignature = $89504E47;
 begin
   Result := False;
   if Font.Cbdt.IsEmpty and Font.Sbix.IsEmpty then
     Exit;
+  { sbix goes first, as in Skia }
   Result := FindInSbix(Font, Glyph, True, Size, Bitmap) or FindInCbdt(Font, Glyph, True, Size, Bitmap);
   if Result and Bitmap.Png.Has(0, 24) and (Bitmap.Png.U32(0) = kSignature) and (Bitmap.Png.U32(16) < 65536) and
     (Bitmap.Png.U32(20) < 65536) then
   begin
+    { the size stands in the first piece of a PNG file }
     Bitmap.Width := Bitmap.Png.U32(16);
     Bitmap.Height := Bitmap.Png.U32(20);
   end;

@@ -14,8 +14,10 @@ uses
   blink.constraint_space, blink.layout_result;
 
 type
+  { a float that has no place yet }
   TUnpositionedFloat = record
     Box: TLayoutBox;
+    { of the block that it is in, without borders and paddings }
     AvailableSize, PercentageSize: TLogicalSize;
     { it is not higher than that }
     OriginBfcOffset: TBfcOffset;
@@ -24,6 +26,7 @@ type
     ParentStyle: TComputedStyle;
     { nil as long as it is not laid out }
     LayoutResult: TLayoutResult;
+    { seen with the mode of the block that it is in }
     Margins: TBoxStrut;
   end;
 
@@ -46,8 +49,10 @@ procedure LayoutFloat(var Unpositioned: TUnpositionedFloat);
 var
   Space: TConstraintSpace;
 begin
+  { a line may have measured it already }
   if Unpositioned.LayoutResult <> nil then
     Exit;
+  { it is a formatting context of its own }
   Space := TConstraintSpace.Create(Unpositioned.ParentSpace.Mode.WritingMode,
     Unpositioned.Box.Style.GetWritingDirection, True);
   SetOrthogonalFallbackInlineSizeIfNeeded(Unpositioned.ParentStyle, Unpositioned.Box, Space);
@@ -90,16 +95,20 @@ begin
     LetterClear := TClearType.kRight;
   AdjustToClearance(MaxUnit(ExclusionSpace.ClearanceOffset(Unpositioned.Box.Style.ClearType(Direction)),
     ExclusionSpace.InitialLetterClearanceOffset(LetterClear)), Origin);
+  { the first place from there on that is wide enough }
   Rect := ExclusionSpace.FindLayoutOpportunity(Origin, Unpositioned.AvailableSize.InlineSize,
     Size.InlineSize + Margins.InlineSum).Rect;
 
+  { a right float goes to the end of that place }
   MarginOffset := Rect.StartOffset;
   if FloatType = TFloatType.kRight then
     MarginOffset.LineOffset := MarginOffset.LineOffset + (Rect.InlineSize - (Size.InlineSize + Margins.InlineSum));
+  { what is taken is the box with its margins. Negative ones can make that empty }
   ExclusionSpace.Add(TExclusionArea.Create(TBfcRect.Create(MarginOffset, TBfcOffset.Create(
     MarginOffset.LineOffset + (Size.InlineSize + Margins.InlineSum).ClampNegativeToZero,
     MarginOffset.BlockOffset + (Size.BlockSize + Margins.BlockSum).ClampNegativeToZero)), FloatType));
 
+  { the place of the border box, without the margins }
   Result.LayoutResult := Unpositioned.LayoutResult;
   Result.BfcOffset := TBfcOffset.Create(MarginOffset.LineOffset + Margins.LineLeft(Direction),
     MarginOffset.BlockOffset + Margins.BlockStart);

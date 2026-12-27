@@ -74,6 +74,7 @@ type
       U, V: array[0..7] of Byte;
     end;
   private
+    { the frame, which has a header and up to 8 parts }
     FData, FDataEnd: PByte;
     FHeader: TBits;
     FParts: array[0..7] of TBits;
@@ -92,6 +93,7 @@ type
     FChances: array[0..3] of TTypeChances;
     FCanSkip: Boolean;
     FSkipChance: LongInt;
+    { the ways in which the small blocks above and on the left were guessed }
     FTopModes: array of Byte;
     FLeftModes: array[0..3] of Byte;
     FTopEdges: array of TEdge;
@@ -153,6 +155,7 @@ implementation
 
 {$I webp.tables.inc}
 
+{ the numbers of the format VP8 }
 const
   { how a block is guessed from what is above and on the left }
   kDC = 0;
@@ -171,6 +174,7 @@ const
   { how many rows a filter may still change }
   kExtraRows: array[0..2] of LongInt = (0, 2, 8);
 
+{ gets more bytes: seven at once, or what is left }
 procedure TWebpLossy.TBits.Load;
 begin
   if DataEnd - Data >= 8 then
@@ -196,6 +200,7 @@ begin
     Count := 0;
 end;
 
+{ at the beginning there is nothing in it but the first bytes }
 procedure TWebpLossy.TBits.Open(AData: PByte; Size: SizeInt);
 begin
   Data := AData;
@@ -207,6 +212,7 @@ begin
   Load;
 end;
 
+{ one bit, which is 0 with a chance of so many of 256. The range is split at that point }
 function TWebpLossy.TBits.Bit(Chance: LongInt): LongInt;
 var
   Split, Range_: LongWord;
@@ -216,6 +222,7 @@ begin
   if Count < 0 then
     Load;
   Split := (Range_ * LongWord(Chance)) shr 8;
+  { above the split it is 1, and the range is what lies above }
   if LongWord(Value shr Count) > Split then
   begin
     Dec(Range_, Split);
@@ -227,11 +234,13 @@ begin
     Range_ := Split + 1;
     Result := 0;
   end;
+  { the range is made large again, by as many bits as it has become smaller }
   Shift := 7 xor LongInt(BsrDWord(Range_));
   Range := Range_ shl Shift - 1;
   Dec(Count, Shift);
 end;
 
+{ the number or its negative, each with the same chance }
 function TWebpLossy.TBits.Signed(Value_: LongInt): LongInt;
 var
   Split: LongWord;
@@ -251,11 +260,13 @@ begin
   Range := Range or 1;
 end;
 
+{ a bit without any preference }
 function TWebpLossy.TBits.Flag: Boolean;
 begin
   Result := Bit($80) <> 0;
 end;
 
+{ the highest bit first }
 function TWebpLossy.TBits.Number(Bits: LongInt): LongInt;
 var
   I: LongInt;
@@ -284,9 +295,12 @@ var
   Bits: LongInt;
 begin
   Result := False;
+  { the three bytes that each whole picture begins with }
   if (Size < kFrameHeaderSize) or (Data[3] <> $9D) or (Data[4] <> $01) or (Data[5] <> $2A) then
     Exit;
+  { the kind of the frame, and how long its first part is }
   Bits := Data[0] or Data[1] shl 8 or Data[2] shl 16;
+  { two sizes of 14 bits; the bits above ask for scaling, which nobody does }
   Width := (Data[7] shl 8 or Data[6]) and $3FFF;
   Height := (Data[9] shl 8 or Data[8]) and $3FFF;
   { a whole picture, of a kind that is known, to be shown, and the first part fits in }
@@ -304,6 +318,7 @@ begin
     Result := Value;
 end;
 
+{ Alpha is a piece of the file of its own }
 constructor TWebpLossy.Create(Data: PByte; Size: SizeInt; Alpha: PByte; AlphaSize: SizeInt);
 begin
   FData := Data;
@@ -318,6 +333,7 @@ begin
   inherited;
 end;
 
+{ the picture may be divided into four kinds of blocks, each with its own strength }
 function TWebpLossy.ReadSegments: Boolean;
 var
   I: LongInt;
@@ -328,6 +344,7 @@ begin
   if FHasSegments then
   begin
     FHasSegmentMap := FHeader.Flag;
+    { the strengths are given, in full or as differences }
     if FHeader.Flag then
     begin
       FSegmentsAreAbsolute := FHeader.Flag;
@@ -336,6 +353,7 @@ begin
       for I := 0 to High(FSegmentFilter) do
         FSegmentFilter[I] := FHeader.Optional(6);
     end;
+    { how probable it is that a block belongs to each kind }
     if FHasSegmentMap then
       for I := 0 to High(FSegmentChances) do
         if FHeader.Flag then
@@ -344,6 +362,7 @@ begin
   Result := not FHeader.IsOver;
 end;
 
+{ how the edges between the blocks are made smoother }
 function TWebpLossy.ReadFilter: Boolean;
 var
   I: LongInt;
@@ -352,6 +371,7 @@ begin
   FFilterLevel := FHeader.Number(6);
   FSharpness := FHeader.Number(3);
   FHasFilterDeltas := FHeader.Flag;
+  { by the kind of frame, and by how a block was guessed }
   if FHasFilterDeltas and FHeader.Flag then
   begin
     for I := 0 to High(FFrameDeltas) do
@@ -359,6 +379,7 @@ begin
     for I := 0 to High(FModeDeltas) do
       FModeDeltas[I] := FHeader.Optional(6);
   end;
+  { a level of 0 is no filter }
   if FFilterLevel = 0 then
     FFilterKind := 0
   else if FFilterIsSimple then
@@ -375,6 +396,7 @@ var
   I: LongInt;
   Size: SizeInt;
 begin
+  { one, two, four or eight parts }
   FPartCount := 1 shl FHeader.Number(2);
   Sizes := Data;
   if FDataEnd - Data < 3 * (FPartCount - 1) then
@@ -383,6 +405,7 @@ begin
   for I := 0 to FPartCount - 1 do
   begin
     Size := FDataEnd - Data;
+    { the last part has no length, and a wrong one is cut }
     if (I < FPartCount - 1) and (Sizes[0] or Sizes[1] shl 8 or Sizes[2] shl 16 < Size) then
       Size := Sizes[0] or Sizes[1] shl 8 or Sizes[2] shl 16;
     FParts[I].Open(Data, Size);
@@ -393,10 +416,12 @@ begin
   Result := FParts[FPartCount - 1].DataEnd > Data - Size;
 end;
 
+{ by how much each number is multiplied, for each of the four kinds of blocks }
 procedure TWebpLossy.ReadQuant;
 var
   Base, Y1DC, Y2DC, Y2AC, UVDC, UVAC, I, Q: LongInt;
 begin
+  { the main number, and five differences from it }
   Base := FHeader.Number(7);
   Y1DC := FHeader.Optional(4);
   Y2DC := FHeader.Optional(4);
@@ -406,23 +431,28 @@ begin
   for I := 0 to kSegments - 1 do
   begin
     Q := Base;
+    { the kind of block has its own }
     if FHasSegments then
       if FSegmentsAreAbsolute then
         Q := FSegmentQuant[I]
       else
         Inc(Q, FSegmentQuant[I]);
+    { brightness: the first number and the others }
     FQuant[I].Y1[0] := kFirstSteps[Clamp(Q + Y1DC, 0, 127)];
     FQuant[I].Y1[1] := kSteps[Clamp(Q, 0, 127)];
+    { the first numbers of all blocks together, which get twice as much }
     FQuant[I].Y2[0] := kFirstSteps[Clamp(Q + Y2DC, 0, 127)] * 2;
     { 155 of 100 }
     FQuant[I].Y2[1] := (kSteps[Clamp(Q + Y2AC, 0, 127)] * 101581) shr 16;
     if FQuant[I].Y2[1] < 8 then
       FQuant[I].Y2[1] := 8;
+    { the two colours }
     FQuant[I].UV[0] := kFirstSteps[Clamp(Q + UVDC, 0, 117)];
     FQuant[I].UV[1] := kSteps[Clamp(Q + UVAC, 0, 127)];
   end;
 end;
 
+{ the chances for the numbers of the blocks. Each may be changed for this picture }
 procedure TWebpLossy.ReadChances;
 var
   Kind, Band, Context, I: LongInt;
@@ -435,6 +465,7 @@ begin
             FChances[Kind, Band, Context, I] := FHeader.Number(8)
           else
             FChances[Kind, Band, Context, I] := kFirstChances[Kind, Band, Context, I];
+  { whether blocks without numbers are marked }
   FCanSkip := FHeader.Flag;
   if FCanSkip then
     FSkipChance := FHeader.Number(8);
@@ -445,14 +476,17 @@ var
   Bits, Size: LongInt;
   Data: PByte;
 begin
+  { the size stands at the front }
   Result := ReadWebpLossyInfo(FData, FDataEnd - FData, FDataEnd - FData, FWidth, FHeight);
   if not Result then
     Exit;
   Bits := FData[0] or FData[1] shl 8 or FData[2] shl 16;
   Size := Bits shr 5;
   Data := FData + kFrameHeaderSize;
+  { the first part must be there in full }
   if Size > FDataEnd - Data then
     Exit(False);
+  { macroblocks have 16 by 16 pixels }
   FBlocksAcross := (FWidth + 15) shr 4;
   FBlocksDown := (FHeight + 15) shr 4;
   FHeader.Open(Data, Size);
@@ -467,6 +501,7 @@ begin
   ReadChances;
 end;
 
+{ the filters for all four kinds, each for blocks guessed as a whole and in small ones }
 procedure TWebpLossy.SetFilters;
 var
   Segment, Level, Base, Inner: LongInt;
@@ -487,15 +522,18 @@ begin
       Level := Base;
       if FHasFilterDeltas then
       begin
+        { whole pictures use only the first of each }
         Inc(Level, FFrameDeltas[0]);
         if IsInSmall then
           Inc(Level, FModeDeltas[0]);
       end;
       Level := Clamp(Level, 0, 63);
       Filter.Limit := 0;
+      { 0 means no filter }
       if Level > 0 then
       begin
         Inner := Level;
+        { a sharper picture is filtered less within the blocks }
         if FSharpness > 0 then
         begin
           if FSharpness > 4 then
@@ -508,7 +546,9 @@ begin
         if Inner < 1 then
           Inner := 1;
         Filter.InnerLimit := Inner;
+        { the largest step that is still smoothed }
         Filter.Limit := 2 * Level + Inner;
+        { from this difference on the picture has a real edge }
         Filter.Threshold := Ord(Level >= 15) + Ord(Level >= 40);
       end;
       Filter.IsInner := IsInSmall;
@@ -516,19 +556,23 @@ begin
   end;
 end;
 
+{ how a macroblock was guessed, which is known before its numbers }
 procedure TWebpLossy.ReadModes(var Block: TMacroblock; Top: PByte);
 var
   X, Y, Mode: LongInt;
   Chances: PByte;
 begin
   Block.Segment := 0;
+  { which of the four kinds it is }
   if FHasSegmentMap then
     if FHeader.Bit(FSegmentChances[0]) = 0 then
       Block.Segment := FHeader.Bit(FSegmentChances[1])
     else
       Block.Segment := FHeader.Bit(FSegmentChances[2]) + 2;
+  { no numbers follow for it }
   Block.IsEmpty := FCanSkip and (FHeader.Bit(FSkipChance) <> 0);
   Block.IsInSmall := FHeader.Bit(145) = 0;
+  { one guess for all of it. Its neighbours see it as sixteen small ones }
   if not Block.IsInSmall then
   begin
     if FHeader.Bit(156) <> 0 then
@@ -545,11 +589,13 @@ begin
     FillChar(FLeftModes, 4, Mode);
   end
   else
+    { sixteen small ones, each with chances that depend on its two neighbours }
     for Y := 0 to 3 do
     begin
       Mode := FLeftModes[Y];
       for X := 0 to 3 do
       begin
+        { the ten ways stand in a tree }
         Chances := @kModeChances[Top[X], Mode];
         if FHeader.Bit(Chances[0]) = 0 then
           Mode := kDC
@@ -574,11 +620,13 @@ begin
           Mode := kHorizontalDown
         else
           Mode := kHorizontalUp;
+        { the next ones below and on the right need to know }
         Top[X] := Mode;
         Block.Modes[Y * 4 + X] := Mode;
       end;
       FLeftModes[Y] := Mode;
     end;
+  { the two colours are guessed together }
   if FHeader.Bit(142) = 0 then
     Block.ColorMode := kDC
   else if FHeader.Bit(114) = 0 then
@@ -606,11 +654,14 @@ var
   N, Value, Size, I: LongInt;
 begin
   N := First;
+  { the chances depend on the kind of block, on where in it the number is, and on what came before }
   Chances := @FChances[Kind, kBands[N], Context];
   while N < 16 do
   begin
+    { nothing but zeros follows }
     if Bits.Bit(Chances[0]) = 0 then
       Exit(N);
+    { zeros, as many as there are }
     while Bits.Bit(Chances[1]) = 0 do
     begin
       Inc(N);
@@ -618,6 +669,7 @@ begin
         Exit(16);
       Chances := @FChances[Kind, kBands[N], 0];
     end;
+    { 1 is so frequent that it has a branch of its own }
     if Bits.Bit(Chances[2]) = 0 then
     begin
       Value := 1;
@@ -625,6 +677,7 @@ begin
     end
     else
     begin
+      { 2 to 4 }
       if Bits.Bit(Chances[3]) = 0 then
       begin
         if Bits.Bit(Chances[4]) = 0 then
@@ -632,6 +685,7 @@ begin
         else
           Value := 3 + Bits.Bit(Chances[5]);
       end
+      { 5 to 10 }
       else if Bits.Bit(Chances[6]) = 0 then
       begin
         if Bits.Bit(Chances[7]) = 0 then
@@ -642,6 +696,7 @@ begin
           Inc(Value, Bits.Bit(145));
         end;
       end
+      { larger ones: a size, and then the bits }
       else
       begin
         Size := Bits.Bit(Chances[8]);
@@ -657,6 +712,7 @@ begin
       end;
       Chances := @FChances[Kind, kBands[N + 1], 2];
     end;
+    { the sign, and then multiplied. The place is in the order of a zigzag }
     To_[kZigzag[N]] := SmallInt(Bits.Signed(Value) * Quant[Ord(N > 0)] and $FFFF);
     Inc(N);
   end;
@@ -669,6 +725,7 @@ var
   Middle: array[0..15] of LongInt;
   I, A0, A1, A2, A3: LongInt;
 begin
+  { first the columns, and then the rows }
   for I := 0 to 3 do
   begin
     A0 := From[I] + From[12 + I];
@@ -686,10 +743,12 @@ begin
     A1 := Middle[1 + I * 4] + Middle[2 + I * 4];
     A2 := Middle[1 + I * 4] - Middle[2 + I * 4];
     A3 := Middle[I * 4] + 3 - Middle[3 + I * 4];
+    { the results are the first numbers of the 16 blocks }
     To_[0] := SmallInt(SarLongint(A0 + A1, 3) and $FFFF);
     To_[16] := SmallInt(SarLongint(A3 + A2, 3) and $FFFF);
     To_[32] := SmallInt(SarLongint(A0 - A1, 3) and $FFFF);
     To_[48] := SmallInt(SarLongint(A3 - A2, 3) and $FFFF);
+    { four blocks further on }
     Inc(To_, 64);
   end;
 end;
@@ -702,6 +761,7 @@ var
   Kind, First, X, Y, Plane, Left, Count: LongInt;
   TopFilled, LeftFilled, Codes, NewTop, NewLeft: LongWord;
 
+  { which of the shorter forms is enough for the block }
   function CodeOf: LongWord;
   begin
     if Count > 3 then
@@ -713,27 +773,33 @@ var
   end;
 
 begin
+  { all numbers are 0 until one is read }
   FillChar(Block.Coefficients, SizeOf(Block.Coefficients), 0);
   To_ := @Block.Coefficients[0];
   First := 0;
   Kind := 3;
+  { the first numbers of the blocks are in a block of their own }
   if not Block.IsInSmall then
   begin
     First := 1;
     Kind := 0;
     FillChar(Firsts, SizeOf(Firsts), 0);
+    { how it is read depends on the neighbours above and on the left }
     Count := ReadCoefficients(Bits, 1, Top.FilledDC + FLeftEdge.FilledDC, FQuant[Block.Segment].Y2, 0, @Firsts[0]);
     Top.FilledDC := Ord(Count > 0);
     FLeftEdge.FilledDC := Top.FilledDC;
+    { with only one number all are the same }
     if Count > 1 then
       UndoFirsts(@Firsts[0], To_)
     else
       for X := 0 to 15 do
         To_[X * 16] := SarLongint(Firsts[0] + 3, 3);
   end;
+  { which of the blocks around had numbers: a bit for each }
   TopFilled := Top.Filled and $F;
   LeftFilled := FLeftEdge.Filled and $F;
   Block.FilledY := 0;
+  { brightness: 16 blocks }
   for Y := 0 to 3 do
   begin
     Left := LeftFilled and 1;
@@ -753,6 +819,7 @@ begin
   NewTop := TopFilled;
   NewLeft := LeftFilled shr 4;
   Block.FilledUV := 0;
+  { the two colours: 4 blocks each }
   for Plane := 0 to 1 do
   begin
     Codes := 0;
@@ -776,6 +843,7 @@ begin
     NewTop := NewTop or TopFilled shl 4 shl (2 * Plane);
     NewLeft := NewLeft or (LeftFilled and $F0) shl (2 * Plane);
   end;
+  { what the next macroblocks need to know }
   Top.Filled := NewTop and $FF;
   FLeftEdge.Filled := NewLeft and $FF;
   Result := Block.FilledY or Block.FilledUV <> 0;
@@ -787,11 +855,13 @@ var
   IsFilled: Boolean;
 begin
   Block := @FBlocks[Column];
+  { a block with numbers, or one that has none }
   if not Block.IsEmpty then
     IsFilled := ReadResiduals(Bits, Block^, FTopEdges[Column])
   else
   begin
     IsFilled := False;
+    { its neighbours see it as empty }
     FLeftEdge.Filled := 0;
     FTopEdges[Column].Filled := 0;
     if not Block.IsInSmall then
@@ -802,12 +872,14 @@ begin
     Block.FilledY := 0;
     Block.FilledUV := 0;
   end;
+  { the filter of this macroblock. With numbers in it its inner edges are smoothed too }
   if FFilterKind > 0 then
   begin
     FBlockFilters[Column] := FFilters[Block.Segment, Block.IsInSmall];
     if IsFilled then
       FBlockFilters[Column].IsInner := True;
   end;
+  { the part was long enough }
   Result := not Bits.IsOver;
 end;
 
@@ -817,11 +889,13 @@ begin
   To_^ := Clamp(To_^ + SarLongint(Value, 3), 0, 255);
 end;
 
+{ multiplied by 1.306563, the square root of 2 times a cosine }
 function Times1(Value: LongInt): LongInt; inline;
 begin
   Result := SarLongint(Value * 20091, 16) + Value;
 end;
 
+{ and by 0.541196, that times a sine }
 function Times2(Value: LongInt): LongInt; inline;
 begin
   Result := SarLongint(Value * 35468, 16);
@@ -835,6 +909,7 @@ var
   Middle: array[0..15] of SmallInt;
   I, A, B, C, D: LongInt;
 begin
+  { first the columns, and then the rows }
   for I := 0 to 3 do
   begin
     A := From[I] + From[8 + I];
@@ -846,6 +921,7 @@ begin
     Middle[I * 4 + 2] := SmallInt((B - C) and $FFFF);
     Middle[I * 4 + 3] := SmallInt((A - D) and $FFFF);
   end;
+  { half of the last bit is added, so that it rounds }
   for I := 0 to 3 do
   begin
     A := Middle[I] + 4 + Middle[8 + I];
@@ -886,6 +962,7 @@ begin
   Row(First - D4);
 end;
 
+{ only the first number: all pixels change by the same }
 procedure TransformOne(From: PSmallInt; To_: PByte);
 var
   X, Y: LongInt;
@@ -895,6 +972,7 @@ begin
       Add(To_ + Y * 32 + X, From[0] + 4);
 end;
 
+{ the form that was found when the numbers were read }
 procedure TransformBlock(Code: LongWord; From: PSmallInt; To_: PByte); inline;
 begin
   case Code and 3 of
@@ -904,13 +982,16 @@ begin
   end;
 end;
 
+{ four blocks of one colour }
 procedure TransformColor(Codes: LongWord; From: PSmallInt; To_: PByte);
 var
   I: LongInt;
 begin
+  { there are no numbers }
   if Codes and $FF = 0 then
     Exit;
   for I := 0 to 3 do
+    { one of the blocks has more than its first number }
     if Codes and $AA <> 0 then
       Transform(From + I * 16, To_ + (I shr 1) * 4 * 32 + (I and 1) * 4)
     else if From[I * 16] <> 0 then
@@ -925,10 +1006,12 @@ var
   X, Y, Sum, Count: LongInt;
   Top: PByte;
 begin
+  { the row above it }
   Top := To_ - kStride;
   case Mode of
     kDC:
       begin
+        { the mean value of what is above and on the left }
         Sum := 0;
         Count := 0;
         for X := 0 to Size - 1 do
@@ -939,6 +1022,7 @@ begin
             Inc(Sum, To_[X * kStride - 1]);
         end;
         Count := Size * (Ord(HasTop) + Ord(HasLeft));
+        { without any neighbours: the middle }
         if Count = 0 then
           Sum := $80
         else
@@ -947,6 +1031,7 @@ begin
           FillChar(To_[Y * kStride], Size, Sum);
       end;
     kTrueMotion:
+      { how much a pixel differs from the one above goes on from the left side }
       for Y := 0 to Size - 1 do
       begin
         Sum := LongInt(To_[-1]) - Top[-1];
@@ -954,9 +1039,11 @@ begin
           To_[X] := Clamp(Top[X] + Sum, 0, 255);
         Inc(To_, kStride);
       end;
+    { each column goes on downwards }
     kVertical:
       for Y := 0 to Size - 1 do
         Move(Top^, To_[Y * kStride], Size);
+    { or each row to the right }
     kHorizontal:
       for Y := 0 to Size - 1 do
         FillChar(To_[Y * kStride], Size, To_[Y * kStride - 1]);
@@ -972,6 +1059,7 @@ var
   Edge: array[-4..8] of LongInt;
   I, X, Y: LongInt;
 
+  { the mean value of two that follow each other, and of three }
   function Two(N: LongInt): LongInt; inline;
   begin
     Result := (Edge[N] + Edge[N + 1] + 1) shr 1;
@@ -984,6 +1072,7 @@ var
   end;
 
 begin
+  { these two are as for large blocks }
   if Mode = kDC then
   begin
     Guess(kDC, 4, To_, True, True);
@@ -994,22 +1083,26 @@ begin
     Guess(kTrueMotion, 4, To_, True, True);
     Exit;
   end;
+  { the pixels around: four on the left, the corner, and eight above }
   for I := 1 to 4 do
     Edge[-I] := To_[(I - 1) * kStride - 1];
   Edge[0] := To_[-kStride - 1];
   for I := 1 to 8 do
     Edge[I] := To_[-kStride + I - 1];
   case Mode of
+    { upright, but smoothed }
     kVertical:
       for X := 0 to 3 do
         for Y := 0 to 3 do
           To_[Y * kStride + X] := Three(X + 1);
+    { level, and smoothed too }
     kHorizontal:
       begin
         for Y := 0 to 2 do
           FillChar(To_[Y * kStride], 4, Three(-Y - 1));
         FillChar(To_[3 * kStride], 4, (Edge[-3] + 3 * Edge[-4] + 2) shr 2);
       end;
+    { the others follow lines in six directions }
     kRightDown:
       for Y := 0 to 3 do
         for X := 0 to 3 do
@@ -1088,6 +1181,7 @@ var
   Block: PMacroblock;
   Codes: LongWord;
 begin
+  { where in the working space each colour stands }
   Y := @FWork[kStride + 8];
   U := Y + 17 * kStride;
   V := U + 16;
@@ -1105,6 +1199,7 @@ begin
     U[-1 - kStride] := 129;
     V[-1 - kStride] := 129;
   end
+  { above the first row all is a little darker }
   else
   begin
     FillChar(Y[-1 - kStride], 21, 127);
@@ -1114,6 +1209,7 @@ begin
   for Column := 0 to FBlocksAcross - 1 do
   begin
     Block := @FBlocks[Column];
+    { the right side of the one before becomes the left side of this one }
     if Column > 0 then
     begin
       for I := -1 to 15 do
@@ -1124,12 +1220,14 @@ begin
         Move(V[I * kStride + 4], V[I * kStride - 4], 4);
       end;
     end;
+    { the last line of the row above, as it was before it was filtered }
     if Row > 0 then
     begin
       Move(FTopSamples[Column].Y, Y[-kStride], 16);
       Move(FTopSamples[Column].U, U[-kStride], 8);
       Move(FTopSamples[Column].V, V[-kStride], 8);
     end;
+    { brightness: sixteen small blocks, or one large one }
     Codes := Block.FilledY;
     if Block.IsInSmall then
     begin
@@ -1144,6 +1242,7 @@ begin
         Move(Top^, Top[I * 4 * kStride], 4);
       for I := 0 to 15 do
       begin
+        { where the small block is }
         J := (I shr 2) * 4 * kStride + (I and 3) * 4;
         GuessSmall(Block.Modes[I], Y + J);
         TransformBlock(Codes shr (30 - 2 * I), @Block.Coefficients[I * 16], Y + J);
@@ -1157,16 +1256,19 @@ begin
           TransformBlock(Codes shr (30 - 2 * I), @Block.Coefficients[I * 16],
             Y + (I shr 2) * 4 * kStride + (I and 3) * 4);
     end;
+    { the colours }
     Guess(Block.ColorMode, 8, U, Row > 0, Column > 0);
     Guess(Block.ColorMode, 8, V, Row > 0, Column > 0);
     TransformColor(Block.FilledUV, @Block.Coefficients[16 * 16], U);
     TransformColor(Block.FilledUV shr 8, @Block.Coefficients[20 * 16], V);
+    { the last line is kept for the row below }
     if Row < FBlocksDown - 1 then
     begin
       Move(Y[15 * kStride], FTopSamples[Column].Y, 16);
       Move(U[7 * kStride], FTopSamples[Column].U, 8);
       Move(V[7 * kStride], FTopSamples[Column].V, 8);
     end;
+    { below the rows that still wait for their filter }
     J := kExtraRows[FFilterKind];
     for I := 0 to 15 do
       Move(Y[I * kStride], FCacheY[(J + I) * FStrideY + Column * 16], 16);
@@ -1183,6 +1285,7 @@ procedure FilterTwo(At: PByte; Step: LongInt); inline;
 var
   P0, Q0, A: LongInt;
 begin
+  { the two pixels at the step, and one more on each side }
   P0 := At[-Step];
   Q0 := At[0];
   A := 3 * (Q0 - P0) + Clamp(LongInt(At[-2 * Step]) - At[Step], -128, 127);
@@ -1190,6 +1293,7 @@ begin
   At[0] := Clamp(Q0 - Clamp(SarLongint(A + 4, 3), -16, 15), 0, 255);
 end;
 
+{ the same with four pixels, of which the outer two move by half as much }
 procedure FilterFour(At: PByte; Step: LongInt); inline;
 var
   P1, P0, Q0, Q1, A, A1, A3: LongInt;
@@ -1207,6 +1311,7 @@ begin
   At[Step] := Clamp(Q1 - A3, 0, 255);
 end;
 
+{ and with six, which move less the farther away they are }
 procedure FilterSix(At: PByte; Step: LongInt); inline;
 var
   P0, Q0, A, A1, A2, A3: LongInt;
@@ -1236,6 +1341,7 @@ procedure FilterSimple(At: PByte; Across, Along, Limit: LongInt);
 var
   I: LongInt;
 begin
+  { 16 pixels along the edge }
   for I := 1 to 16 do
   begin
     if IsSmallStep(At, Across, 2 * Limit + 1) then
@@ -1244,11 +1350,13 @@ begin
   end;
 end;
 
+{ the better filter, which looks at four pixels on each side }
 procedure FilterEdge(At: PByte; Across, Along, Count, Limit: LongInt; const Filter: TWebpLossy.TFilter;
   IsBetweenBlocks: Boolean);
 var
   I, Inner: LongInt;
 
+  { are two neighbours nearly the same? }
   function Close(N: LongInt): Boolean; inline;
   begin
     Result := Abs(LongInt(At[N * Across]) - At[(N + 1) * Across]) <= Inner;
@@ -1258,8 +1366,10 @@ begin
   Inner := Filter.InnerLimit;
   for I := 1 to Count do
   begin
+    { all steps must be small, or it is an edge of the picture itself }
     if IsSmallStep(At, Across, 2 * Limit + 1) and Close(-4) and Close(-3) and Close(-2) and Close(0) and Close(1) and
       Close(2) then
+      { at a real edge only two pixels change }
       if (Abs(LongInt(At[-2 * Across]) - At[-Across]) > Filter.Threshold) or
         (Abs(LongInt(At[Across]) - At[0]) > Filter.Threshold) then
         FilterTwo(At, Across)
@@ -1282,6 +1392,7 @@ var
   var
     N: LongInt;
   begin
+    { the edges of brightness }
     for N := First to Last do
       if FFilterKind = 1 then
       begin
@@ -1294,8 +1405,10 @@ var
         FilterEdge(Y + 4 * N * FStrideY, FStrideY, 1, 16, Limit, Filter^, N > 0)
       else
         FilterEdge(Y + 4 * N, 1, FStrideY, 16, Limit, Filter^, N > 0);
+    { the simple filter leaves the colours alone }
     if FFilterKind = 1 then
       Exit;
+    { the colours have only one edge inside }
     N := Ord(First > 0);
     if IsDown then
     begin
@@ -1311,6 +1424,7 @@ var
 
 begin
   I := kExtraRows[FFilterKind];
+  { each macroblock: first the left edge, then the inner ones, then the upper, and the inner ones again }
   for Column := 0 to FBlocksAcross - 1 do
   begin
     Filter := @FBlockFilters[Column];
@@ -1319,6 +1433,7 @@ begin
     Y := @FCacheY[I * FStrideY + Column * 16];
     U := @FCacheU[I div 2 * FStrideUV + Column * 8];
     V := @FCacheV[I div 2 * FStrideUV + Column * 8];
+    { the edge of the picture has no neighbour }
     if Column > 0 then
       Edges(False, 0, 0, Filter.Limit + 4);
     if Filter.IsInner then
@@ -1330,6 +1445,7 @@ begin
   end;
 end;
 
+{ from brightness and two colours to a pixel. The numbers have 14 bits after the point, of which 8 go at once }
 function ColorOf(Y, U, V: LongInt): LongWord; inline;
 
   function Clip(Value: LongInt): LongWord; inline;
@@ -1350,17 +1466,20 @@ var
   I, X: LongInt;
   NU, NV, FU, FV, NextNU, NextNV, NextFU, NextFV, SumU, SumV, A, B: LongInt;
 begin
+  { the first pixel has colours on one side only }
   NU := NearU[0];
   NV := NearV[0];
   FU := FarU[0];
   FV := FarV[0];
   To_[0] := ColorOf(Y[0], (3 * NU + FU + 2) shr 2, (3 * NV + FV + 2) shr 2);
+  { two pixels at a time, which lie between two columns of colours }
   for I := 1 to (Width - 1) shr 1 do
   begin
     NextNU := NearU[I];
     NextNV := NearV[I];
     NextFU := FarU[I];
     NextFV := FarV[I];
+    { all four are summed once, and then each pixel adds its nearer ones }
     SumU := NU + NextNU + FU + NextFU + 8;
     SumV := NV + NextNV + FV + NextFV + 8;
     X := 2 * I - 1;
@@ -1370,11 +1489,13 @@ begin
     A := (SumU + 2 * (NU + NextFU)) shr 3;
     B := (SumV + 2 * (NV + NextFV)) shr 3;
     To_[X + 1] := ColorOf(Y[X + 1], (A + NextNU) shr 1, (B + NextNV) shr 1);
+    { the next pair begins where this one ends }
     NU := NextNU;
     NV := NextNV;
     FU := NextFU;
     FV := NextFV;
   end;
+  { the last pixel, if their number is even }
   if Width and 1 = 0 then
     To_[Width - 1] := ColorOf(Y[Width - 1], (3 * NU + FU + 2) shr 2, (3 * NV + FV + 2) shr 2);
 end;
@@ -1387,14 +1508,17 @@ var
 begin
   Last := First + Count;
   To_ := FPixels + First * FPixelStride;
+  { the first line has no colours above it }
   if First = 0 then
     WriteLine(Y, U, V, U, V, FWidth, To_)
   else
   begin
+    { the line that has waited, and the first of these }
     WriteLine(@FLastY[0], @FLastU[0], @FLastV[0], U, V, FWidth, To_ - FPixelStride);
     WriteLine(Y, U, V, @FLastU[0], @FLastV[0], FWidth, To_);
   end;
   Line := First;
+  { two lines lie between two rows of colours }
   while Line + 2 < Last do
   begin
     Inc(Y, FStrideY);
@@ -1408,6 +1532,7 @@ begin
     Inc(Line, 2);
   end;
   Inc(Y, FStrideY);
+  { the last line is kept, or it is the end of the picture }
   if Last < FHeight then
   begin
     Move(Y^, FLastY[0], FWidth);
@@ -1424,6 +1549,7 @@ var
   To_, Above: PByte;
   Left, X, Kind: LongInt;
 begin
+  { alpha was kept as differences from its neighbours }
   To_ := @FAlpha[Row * FWidth];
   Above := To_ - FWidth;
   Kind := FAlphaFilter;
@@ -1433,6 +1559,7 @@ begin
   Left := 0;
   if Row > 0 then
     Left := Above[0];
+  { nothing, the one on the left, the one above, or both }
   case Kind of
     0: Move(From^, To_^, FWidth);
     1:
@@ -1453,6 +1580,7 @@ begin
   end;
 end;
 
+{ alpha that was packed stands in green }
 procedure TWebpLossy.TakeAlpha(Row, Count: LongInt; Pixels: PLongWord);
 var
   Line: array of Byte;
@@ -1472,6 +1600,7 @@ function TWebpLossy.OpenAlpha: Boolean;
 var
   Header: LongInt;
 begin
+  { a byte that says how it is kept, and then the data }
   if FAlphaSize <= 1 then
     Exit(False);
   Header := FAlphaData[0];
@@ -1483,18 +1612,22 @@ begin
   SetLength(FAlpha, FWidth * FHeight);
   if FAlphaIsCompressed then
   begin
+    { it is packed like a picture without loss }
     FAlphaReader := TWebpLossless.Create(FAlphaData + 1, FAlphaSize - 1);
     Result := FAlphaReader.ReadAlphaHeader(FWidth, FHeight, TakeAlpha);
   end
   else
+    { or it stands there as it is: one byte for each pixel }
     Result := FAlphaSize - 1 >= FWidth * FHeight;
 end;
 
 function TWebpLossy.ReadAlpha(LastRow: LongInt): Boolean;
 begin
+  { only when it is needed for the first time }
   if (FAlpha = nil) and not OpenAlpha then
     Exit(False);
   if FAlphaIsCompressed then
+    { as many rows as are needed by now }
     Exit(FAlphaReader.ReadRows(LastRow));
   while FAlphaRows < LastRow do
   begin
@@ -1521,6 +1654,7 @@ begin
     Line := FPixels + Y * FPixelStride;
     Alpha := @FAlpha[Y * FWidth];
     for X := 0 to FWidth - 1 do
+      { what is opaque stays as it is }
       if Alpha[X] <> 255 then
         if FPremultiply then
           Line[X] := PremultiplyWebp(Line[X], Alpha[X])
@@ -1534,6 +1668,7 @@ function TWebpLossy.WriteRows(Row: LongInt): Boolean;
 var
   First, Last, Extra, Skip: LongInt;
 begin
+  { how many rows the next filter may change }
   Extra := kExtraRows[FFilterKind];
   First := Row * 16;
   Last := First + 16;
@@ -1543,6 +1678,7 @@ begin
     Dec(First, Extra);
     Skip := 0;
   end;
+  { so many less are written now }
   if Row < FBlocksDown - 1 then
     Dec(Last, Extra);
   if Last > FHeight then
@@ -1550,6 +1686,7 @@ begin
   Result := True;
   if First < Last then
   begin
+    { the alpha for these rows }
     if (FAlphaData <> nil) and not ReadAlpha(Last) then
       Exit(False);
     WriteColors(First, Last - First, @FCacheY[Skip * FStrideY], @FCacheU[Skip div 2 * FStrideUV],
@@ -1557,6 +1694,7 @@ begin
     if FAlphaData <> nil then
       WriteAlpha(First, Last - First);
   end;
+  { the rows that wait move to the front }
   if Extra > 0 then
   begin
     Move(FCacheY[16 * FStrideY], FCacheY[0], Extra * FStrideY);
@@ -1573,6 +1711,7 @@ begin
   FPixels := Pixels;
   FPixelStride := Stride;
   FPremultiply := Premultiply;
+  { what the header says about filters is put together }
   SetFilters;
   { kDC is 0 }
   SetLength(FTopModes, 4 * FBlocksAcross);
@@ -1580,6 +1719,7 @@ begin
   SetLength(FBlocks, FBlocksAcross);
   SetLength(FBlockFilters, FBlocksAcross);
   SetLength(FTopSamples, FBlocksAcross);
+  { a row of macroblocks, for each colour }
   FStrideY := 16 * FBlocksAcross;
   FStrideUV := 8 * FBlocksAcross;
   Extra := kExtraRows[FFilterKind];
@@ -1590,14 +1730,17 @@ begin
   SetLength(FLastU, (FWidth + 1) div 2);
   SetLength(FLastV, (FWidth + 1) div 2);
   Result := False;
+  { one row of macroblocks after the other: how they were guessed, their numbers, the pixels, the filter }
   for Row := 0 to FBlocksDown - 1 do
   begin
+    { there is nothing on the left of the first one }
     FLeftEdge := Default(TEdge);
     FillChar(FLeftModes, SizeOf(FLeftModes), kDC);
     for Column := 0 to FBlocksAcross - 1 do
       ReadModes(FBlocks[Column], @FTopModes[4 * Column]);
     if FHeader.IsOver then
       Exit;
+    { the rows take the parts in turn }
     Bits := @FParts[Row and (FPartCount - 1)];
     for Column := 0 to FBlocksAcross - 1 do
       if not ReadBlock(Bits^, Column) then

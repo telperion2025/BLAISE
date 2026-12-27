@@ -87,6 +87,7 @@ const
 
 function Props(C: UChar32): LongWord; inline;
 begin
+  { characters above the table are like the last one in it }
   if LongWord(C) >= kPropsCount then C := kPropsCount - 1;
   Result := kPropsBlocks[kPropsIndex[C shr kPropsShift] shl kPropsShift + C and (1 shl kPropsShift - 1)];
 end;
@@ -105,6 +106,7 @@ end;
 
 function u_charType(C: UChar32): TCharCategory;
 begin
+  { five bits, then five, and the rest }
   Result := TCharCategory(Props(C) and 31);
 end;
 
@@ -120,11 +122,13 @@ end;
 
 function u_hasBinaryProperty(C: UChar32; Which: TBinaryProperty): Boolean;
 begin
+  { the lowest two bits are for something else }
   Result := Flags(C) shr (2 + Ord(Which)) and 1 <> 0;
 end;
 
 function u_lineBreak(C: UChar32): TLineBreak;
 begin
+  { six bits, five, three, and the rest }
   Result := TLineBreak(Shape(C) and 63);
 end;
 
@@ -151,6 +155,7 @@ end;
 function ublock_getCode(C: UChar32): LongInt;
 var A, B, M: SizeInt;
 begin
+  { half of them each time }
   A := 0;
   B := Length(kUnicodeBlocks) div 3 - 1;
   while A <= B do

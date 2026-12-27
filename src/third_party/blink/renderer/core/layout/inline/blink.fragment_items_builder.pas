@@ -20,6 +20,7 @@ type
       Items: TLogicalLineItems;
     end;
   private
+    { the texts and items that the lines were made from }
     FData: TInlineNodeData;
     FMode: TWritingDirectionMode;
     FWaiting: TArray<TWaitingLine>;
@@ -30,8 +31,10 @@ type
     { from the first ToFragmentItems on }
     FResult: TFragmentItems;
     function Find(Line: TPhysicalLineBoxFragment): LongInt;
+    { puts an item at the end of the list }
     procedure Append(Item: TFragmentItem; const Offset: TLogicalOffset);
     procedure AppendItems(Line: TLogicalLineItems; Start, End_: LongInt);
+    { at last all places are turned into left and top, which needs the size of the block }
     procedure ConvertToPhysical(const OuterSize: TPhysicalSize);
   public
     constructor Create(Data: TInlineNodeData; const Mode: TWritingDirectionMode);
@@ -43,6 +46,7 @@ type
     procedure MoveChildrenInDirection(const Offset: TLayoutUnit; AlongBlocks: Boolean); override;
     function BlockInInline(Line: TPhysicalLineBoxFragment): TLayoutResult; override;
     function ToFragmentItems(const OuterSize: TPhysicalSize): TFragmentItems; override;
+    { are there no lines at all? }
     function IsEmpty: Boolean; inline;
   end;
 
@@ -64,6 +68,7 @@ var
 begin
   Visitor.Trace(FData);
   Visitor.Trace(FResult);
+  { the lines that still wait must stay alive too }
   for I := 0 to High(FWaiting) do
   begin
     Visitor.Trace(FWaiting[I].Line);
@@ -78,6 +83,7 @@ begin
   Result := FCount = 0;
 end;
 
+{ -1 if the line does not wait here }
 function TFragmentItemsBuilder.Find(Line: TPhysicalLineBoxFragment): LongInt;
 begin
   Result := High(FWaiting);
@@ -96,6 +102,7 @@ end;
 
 procedure TFragmentItemsBuilder.Append(Item: TFragmentItem; const Offset: TLogicalOffset);
 begin
+  { the lists grow in larger and larger steps, so that adding is cheap }
   if FCount = Length(FItems) then
   begin
     SetLength(FItems, FCount * 2 + 8);
@@ -111,6 +118,7 @@ var
   Index, Start: LongInt;
   Item: TFragmentItem;
 begin
+  { the line itself comes first in the list, and then all that is in it }
   Index := Find(Line);
   Item := TFragmentItem.Create;
   Item.ItemType := TFragmentItemType.kLine;
@@ -119,15 +127,18 @@ begin
   Item.Rect.Size := Line.Size;
   Item.IsHiddenForPaint := Line.IsHiddenForPaint;
   Item.Line := Line;
+  { the level says from which side the line is read }
   if Line.BaseDirection = TTextDirection.kRtl then
     Item.BidiLevel := 1;
   Start := FCount;
   Append(Item, Offset);
   AppendItems(FWaiting[Index].Items, 0, FWaiting[Index].Items.Count);
+  { so whoever draws can jump over a whole line }
   Item.DescendantsCount := FCount - Start;
   Delete(FWaiting, Index, 1);
 end;
 
+{ those from Start to End_, with what is in each of them }
 procedure TFragmentItemsBuilder.AppendItems(Line: TLogicalLineItems; Start, End_: LongInt);
 var
   I, BoxStart: LongInt;
@@ -148,9 +159,11 @@ begin
     Item := TFragmentItem.Create;
     Item.LayoutObject := Source.FindLayoutObject;
     Item.IsHiddenForPaint := Source.IsHiddenForPaint;
+    { a box has no level when the order was never changed }
     if Source.BidiLevel <> kNoBidiLevel then
       Item.BidiLevel := Source.BidiLevel;
     Item.DescendantsCount := 1;
+    { a box with a layout of its own, or an inline that is drawn }
     if (Source.Item = nil) and (Source.LayoutResult <> nil) then
     begin
       Item.ItemType := TFragmentItemType.kBox;
@@ -162,6 +175,7 @@ begin
     else
     begin
       Item.ItemType := TFragmentItemType.kText;
+      { text of the document }
       if Source.Item <> nil then
       begin
         Item.TextType := Source.Item.TextType;
@@ -169,19 +183,23 @@ begin
       end
       else
       begin
+        { an ellipsis: it belongs to an object, but not to an item }
         Item.LayoutObject := Source.LayoutObject;
         Item.StyleVariant := Source.StyleVariant;
       end;
+      { a hyphen or an ellipsis carries its own text }
       Item.IsGeneratedText := Source.IsGeneratedText;
       Item.GeneratedText := Source.GeneratedText;
       Item.StartOffset := Source.StartOffset;
       Item.EndOffset := Source.EndOffset;
       Item.ShapeResult := Source.ShapeResult;
+      { the size turns with the writing mode }
       Size := TLogicalSize.Create(Source.InlineSize, Source.Rect.Size.BlockSize);
       Item.Rect.Size := Size.ToPhysical(FMode.WritingMode);
     end;
     BoxStart := FCount;
     Append(Item, Source.Rect.Offset);
+    { a box with content: its children follow at once, and count as part of it }
     if Source.ChildrenCount > 1 then
     begin
       AppendItems(Line, I + 1, I + Source.ChildrenCount);
@@ -193,6 +211,7 @@ begin
   end;
 end;
 
+{ a marker that stands outside of the lines, in a list item without a line of its own }
 procedure TFragmentItemsBuilder.AddListMarker(Marker: TPhysicalBoxFragment; const Offset: TLogicalOffset);
 var
   Item: TFragmentItem;
@@ -212,6 +231,7 @@ procedure TFragmentItemsBuilder.MoveChildrenInDirection(const Offset: TLayoutUni
 var
   I: LongInt;
 begin
+  { only items that count from the block itself are moved: those in a line go with it }
   I := 0;
   while I < FCount do
   begin
@@ -239,9 +259,11 @@ begin
   LineConverter := Converter;
   LineOffset := Default(TPhysicalOffset);
   LineEnd := 0;
+  { one pass is enough, because the line always comes before its items }
   for I := 0 to FCount - 1 do
   begin
     Item := FItems[I];
+    { in a line: from the corner of the line, and then by where the line is }
     if I < LineEnd then
     begin
       Item.Rect.Offset := LineConverter.ToPhysical(FOffsets[I], Item.Rect.Size) + LineOffset;
@@ -250,8 +272,10 @@ begin
     Item.Rect.Offset := Converter.ToPhysical(FOffsets[I], Item.Rect.Size);
     if Item.ItemType <> TFragmentItemType.kLine then
       Continue;
+    { all items up to here belong to that line }
     LineEnd := I + Item.DescendantsCount;
     LineOffset := Item.Rect.Offset;
+    { in a line everything runs from left to right already }
     LineConverter := TWritingModeConverter.Create(TWritingDirectionMode.Create(ToLineWritingMode(FMode.WritingMode),
       TTextDirection.kLtr), Item.Rect.Size);
   end;
@@ -259,15 +283,18 @@ end;
 
 function TFragmentItemsBuilder.ToFragmentItems(const OuterSize: TPhysicalSize): TFragmentItems;
 begin
+  { a second call gives the same list }
   if (FCount = 0) or (FResult <> nil) then
     Exit(FResult);
   ConvertToPhysical(OuterSize);
+  { the letters of a text in an svg have places of their own }
   if FData.SVG <> nil then
     PlaceSVGText(FData, FMode.WritingMode, FItems, FOffsets, FCount);
   Result := TFragmentItems.Create;
   FResult := Result;
   Result.Items := Copy(FItems, 0, FCount);
   Result.TextContent := FData.Text;
+  { the first line may have other letters, as with text-transform in ::first-line }
   if FData.FirstLineData <> nil then
     Result.FirstLineTextContent := FData.FirstLineData.Text
   else

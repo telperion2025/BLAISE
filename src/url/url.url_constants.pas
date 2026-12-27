@@ -38,8 +38,11 @@ const
   kMaterializedViewScheme = 'materialized-view';
   kSteamScheme = 'steam';
   kTelScheme = 'tel';
+  { a name without a place, like urn:isbn:0451450523 }
   kUrnScheme = 'urn';
+  { a page inside of a web bundle }
   kUuidInPackageScheme = 'uuid-in-package';
+  { shows the source of the address behind it }
   kViewSourceScheme = 'view-source';
   kWebcalScheme = 'webcal';
   kWsScheme = 'ws';

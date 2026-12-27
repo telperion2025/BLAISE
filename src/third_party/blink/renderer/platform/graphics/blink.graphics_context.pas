@@ -18,6 +18,7 @@ uses
   blink.float_rounded_rect, cc.paint_op_buffer;
 
 type
+  { adds the shapes of boxes to the recorder that keeps what is drawn }
   TGraphicsContext = class helper for TPaintRecorder
     { what is not Alpha, Blend and so on goes on a layer first. EndLayer puts it down }
     procedure BeginLayer(Alpha: Single); overload;
@@ -68,6 +69,7 @@ begin
   Result.Paint.StrokeWidth := Width;
 end;
 
+{ a list with one entry: the shadow alone, without what throws it }
 function MakeShadowLooper(X, Y, BlurSigma: Single; const Color: TColor): TDrawLooper;
 begin
   Result := nil;
@@ -81,6 +83,7 @@ begin
   Result[0].OverridesAlpha := True;
 end;
 
+{ all until EndLayer is drawn first, and then put down as a whole with Alpha }
 procedure TGraphicsContext.BeginLayer(Alpha: Single);
 begin
   SaveLayerAlpha(nil, Alpha);
@@ -123,6 +126,7 @@ begin
   DrawRect(ToSkRect(R), Flags);
 end;
 
+{ Looper says which shadows there are }
 procedure TGraphicsContext.FillRect(const R: TRectF; const Color: TColor; const Looper: TDrawLooper);
 var
   Flags: TPaintFlags;
@@ -142,6 +146,7 @@ procedure TGraphicsContext.FillRoundedRect(const R: TFloatRoundedRect; const Col
 var
   Flags: TPaintFlags;
 begin
+  { corners that are too large for their box are drawn as if there were none }
   if not R.IsRounded or not R.IsRenderable then
   begin
     FillRect(R.Rect, Color, Looper);
@@ -152,6 +157,7 @@ begin
   DrawRRect(R.ToSkRRect, Flags);
 end;
 
+{ for lengths in pixels, so a small difference cannot be seen }
 function NearlyEqual(A, B: Single): Boolean;
 const
   kThreshold = 1.0 / (1 shl 12);
@@ -164,6 +170,7 @@ function IsSimpleDRRect(const Outer, Inner: TFloatRoundedRect): Boolean;
 var
   X, Y, Ratio: Single;
 
+  { the radius inside must be smaller by just the width of the line }
   function IsSimpleCorner(const O, I: TSizeF): Boolean;
   begin
     if O.IsZero and I.IsZero then
@@ -175,6 +182,7 @@ var
 begin
   X := Inner.Rect.X - Outer.Rect.X;
   Y := Inner.Rect.Y - Outer.Rect.Y;
+  { without an edge at the top there is nothing to divide by }
   if Y = 0 then
     Exit(False);
   Ratio := X / Y;
@@ -186,6 +194,7 @@ begin
     IsSimpleCorner(Outer.Radii.BottomLeft, Inner.Radii.BottomLeft);
 end;
 
+{ draws a ring. One line around the middle of it is faster than two shapes, if both look the same }
 procedure TGraphicsContext.FillDRRect(const Outer, Inner: TFloatRoundedRect; const Color: TColor);
 var
   Width: Single;
@@ -198,10 +207,12 @@ begin
   end;
   Width := Inner.Rect.X - Outer.Rect.X;
   RR := Outer.ToSkRRect;
+  { the middle of the line is half its width inside }
   RR.Inset(Width / 2, Width / 2);
   DrawRRect(RR, MakeStrokeFlags(Color, Width));
 end;
 
+{ the shadow that falls into a box: all around it is filled, with a hole in the middle }
 procedure TGraphicsContext.FillRectWithRoundedHole(const R: TRectF; const Hole: TFloatRoundedRect;
   const Color: TColor; const Looper: TDrawLooper);
 var
@@ -218,6 +229,7 @@ begin
     DrawPath(Path, TPaintFlags.Make(Color.ToSkColor4f, True));
 end;
 
+{ draws only the outline }
 procedure TGraphicsContext.StrokeRect(const R: TRectF; const Color: TColor; Width: Single);
 var
   Flags: TPaintFlags;
@@ -228,6 +240,7 @@ begin
   S := ToSkRect(R);
   if (S.Width > 0) and (S.Height > 0) then
     DrawRect(S, Flags)
+  { without width or height it is a line, which DrawRect would leave out }
   else if (S.Width > 0) or (S.Height > 0) then
   begin
     B.MoveTo(S.Left, S.Top);
@@ -247,6 +260,7 @@ begin
   ClipRect(ToSkRect(R));
 end;
 
+{ keeps what is outside of R }
 procedure TGraphicsContext.ClipOut(const R: TRectF);
 begin
   ClipRect(ToSkRect(R), False, kSkClipDifference);

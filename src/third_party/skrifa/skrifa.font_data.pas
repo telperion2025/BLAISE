@@ -60,6 +60,7 @@ end;
 
 function TFontData.Has(Offset, Count: SizeInt): Boolean;
 begin
+  { written so that not even huge numbers can overflow }
   Result := (Offset >= 0) and (Count >= 0) and (Count <= Size) and (Offset <= Size - Count);
 end;
 
@@ -116,6 +117,7 @@ function TFontData.At16(Offset: SizeInt): TFontData;
 var Target: SizeInt;
 begin
   Target := U16(Offset);
+  { 0 stands for no table at all }
   if Target = 0 then Result := Create(nil, 0) else Result := From(Target);
 end;
 
@@ -135,6 +137,7 @@ function MulFixed(A, B: LongInt): LongInt;
 var Product: Int64;
 begin
   Product := Int64(A) * B;
+  { rounded to the nearest, and halves away from 0 }
   Result := LongInt(SarInt64(Product + $8000 - Ord(Product < 0), 16));
 end;
 
@@ -143,9 +146,13 @@ var
   Quotient: LongWord;
   Divisor: QWord;
 begin
+  { the signs are kept apart, so that the division rounds the same way on both
+    sides of 0 }
   Divisor := Abs(Int64(B));
+  { to divide by 0 gives the largest number there is, as in FreeType }
   if Divisor = 0 then Quotient := $7FFFFFFF
   else Quotient := LongWord((QWord(Abs(Int64(A))) shl 16 + Divisor shr 1) div Divisor);
+  { the sign: minus if only one of them has it }
   if (A < 0) xor (B < 0) then Result := LongInt(0 - Quotient) else Result := LongInt(Quotient);
 end;
 
@@ -156,6 +163,7 @@ var
 begin
   Divisor := Abs(Int64(C));
   if Divisor = 0 then Quotient := $7FFFFFFF
+  { in 64 bits the product cannot overflow }
   else Quotient := LongWord((QWord(Abs(Int64(A))) * QWord(Abs(Int64(B))) + Divisor shr 1) div Divisor);
   if (A < 0) xor (B < 0) xor (C < 0) then Result := LongInt(0 - Quotient) else Result := LongInt(Quotient);
 end;
@@ -173,6 +181,7 @@ end;
 function FontTag(const Name: AnsiString): LongWord;
 begin
   Assert(Length(Name) = 4);
+  { the first letter is the highest byte, as in the file }
   Result := LongWord(Ord(Name[1])) shl 24 or LongWord(Ord(Name[2])) shl 16 or LongWord(Ord(Name[3])) shl 8 or
     Ord(Name[4]);
 end;

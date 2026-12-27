@@ -24,40 +24,56 @@ type
   { whether the object is still there; all pointers of one factory have the same.
     It is freed with the last of them }
   IWeakFlag = interface
+    { the object is gone, for all who ask }
     procedure Invalidate;
+    { is the object still there? }
     function IsValid: Boolean;
+    { True if only the factory has it }
     function HasOneRef: Boolean;
   end;
 
+  { Whether the object is there, without knowing which one }
   TWeakReference = record
   private
+    { nil if it never was given one, or after Reset }
     FFlag: IWeakFlag;
   public
     function IsValid: Boolean; inline;
+    { forgets it, which changes nothing for the others }
     procedure Reset; inline;
   end;
 
+  { What an object has that others may point to. Its end is the end of the
+    object }
   TWeakPtrFactory = record
   private
+    { nil as long as nobody has asked for one, and after InvalidateWeakPtrs }
     FFlag: IWeakFlag;
+    { are new pointers forbidden? }
     FDoomed: Boolean;
     class operator Initialize(var X: TWeakPtrFactory);
     class operator Finalize(var X: TWeakPtrFactory);
     class operator Copy(constref Source: TWeakPtrFactory; var Dest: TWeakPtrFactory);
   public
+    { one more, for the object that has the factory }
     function GetRef: TWeakReference;
     { all that there are so far }
     procedure InvalidateWeakPtrs;
     { and there will be no others }
     procedure DoomWeakPtrs;
+    { does anybody still have one of those that are not invalidated? }
     function HasWeakPtrs: Boolean;
   end;
 
+  { A pointer that does not keep the object alive, but notices when it is gone }
   WeakPtr<T: class> = record
   private
     FRef: TWeakReference;
+    { may still have the address when the object is gone, so nobody gets to see
+      it without asking FRef }
     FPtr: T;
   public
+    { of the object itself, which gives its own factory }
     constructor Create(var Factory: TWeakPtrFactory; Ptr: T); overload;
     { of an object that another WeakPtr has, as one of its parents }
     constructor UpCast(const Ref: TWeakReference; Ptr: T);
@@ -65,6 +81,7 @@ type
     function Get: T; inline;
     { ends the program if it is gone }
     function Deref: T; inline;
+    { is the object there? }
     function IsSet: Boolean; inline;
     procedure Reset;
     { was there an object, which is gone? }
@@ -79,6 +96,7 @@ uses base.strings.string_view;
 type
   TWeakFlag = class(TInterfacedObject, IWeakFlag)
   private
+    { False at first, and once it is True it stays so }
     FInvalid: Boolean;
   public
     procedure Invalidate;
@@ -88,6 +106,7 @@ type
 
 procedure TWeakFlag.Invalidate;
 begin
+  { all that was written before is seen by whoever sees this }
   WriteBarrier;
   FInvalid := True;
 end;
@@ -123,6 +142,7 @@ end;
 
 class operator TWeakPtrFactory.Finalize(var X: TWeakPtrFactory);
 begin
+  { the object goes away, and its pointers are to know }
   if X.FFlag <> nil then X.FFlag.Invalidate;
 end;
 
@@ -143,6 +163,7 @@ end;
 procedure TWeakPtrFactory.InvalidateWeakPtrs;
 begin
   if FFlag <> nil then FFlag.Invalidate;
+  { new pointers will get a new flag, so that they are good }
   FFlag := nil;
 end;
 

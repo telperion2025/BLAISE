@@ -1,5 +1,6 @@
 { v8.ast: the variables and the nodes of the syntax tree. After Chromium 150's v8/src/ast/variables.cc and ast.cc. }
 
+{ a var is undefined from the beginning, a let must not be used before its declaration is reached }
 function DefaultInitializationFlag(Mode: TVariableMode): TInitializationFlag;
 begin
   if Mode = TVariableMode.kVar then
@@ -9,6 +10,7 @@ begin
 end;
 
 {$push}{$Q-}{$R-}
+{ mixes the bits of a number, so that numbers close to each other end up far apart }
 function ComputeLongHash(Key: QWord): LongWord;
 begin
   Key := not Key + Key shl 18;
@@ -44,6 +46,7 @@ begin
   FHoleCheckBitmapIndex := 0;
 end;
 
+{ it must live in a context, as something may outlive the function }
 procedure TVariable.ForceContextAllocation;
 begin
   FHasForcedContextAllocation := True;
@@ -61,8 +64,10 @@ end;
 
 procedure TVariable.SetMaybeAssigned;
 begin
+  { a const stays what it is }
   if IsImmutableLexicalVariableMode(FMode) or FName.IsPrivateName then
     Exit;
+  { a dynamic one may mean this one }
   if (FLocalIfNotShadowed <> nil) and (FMaybeAssigned = TMaybeAssignedFlag.kNotAssigned) then
     FLocalIfNotShadowed.SetMaybeAssigned;
   FMaybeAssigned := TMaybeAssignedFlag.kMaybeAssigned;
@@ -103,6 +108,7 @@ begin
   Result := FLocation = TVariableLocation.LOOKUP;
 end;
 
+{ these are properties of window, or whatever the global object is }
 function TVariable.IsGlobalObjectProperty: Boolean;
 begin
   Result := (IsDynamicVariableMode(FMode) or (FMode = TVariableMode.kVar)) and (FScope <> nil) and
@@ -119,6 +125,7 @@ begin
   Result := IsDynamicVariableMode(FMode);
 end;
 
+{ on the stack it is only marked if an analysis has found that somebody may look too early }
 function TVariable.BindingNeedsInit: Boolean;
 begin
   Result := (FHoleInitialization <> []) or
@@ -130,6 +137,7 @@ begin
   FHoleInitialization := FHoleInitialization + Flags;
 end;
 
+{ to the name of a function in itself nothing can be assigned, and old code is not told }
 function TVariable.ThrowOnConstAssignment(LanguageMode: TLanguageMode): Boolean;
 begin
   Result := (FKind <> TVariableKind.SLOPPY_FUNCTION_NAME_VARIABLE) or (LanguageMode = TLanguageMode.kStrict);
@@ -150,6 +158,7 @@ begin
   Result := FLocalIfNotShadowed <> nil;
 end;
 
+{ this has the index before the first parameter }
 function TVariable.IsReceiver: Boolean;
 begin
   Result := FIndex = -1;
@@ -160,12 +169,14 @@ begin
   Result := FIndex > 0;
 end;
 
+{ its final place }
 procedure TVariable.AllocateTo(ALocation: TVariableLocation; AIndex: LongInt);
 begin
   FLocation := ALocation;
   FIndex := AIndex;
 end;
 
+{ with patterns and default values a parameter is like a let: it cannot be used too early }
 procedure TVariable.MakeParameterNonSimple;
 begin
   FMode := TVariableMode.kLet;
@@ -189,11 +200,13 @@ begin
   Result := FItems.Count;
 end;
 
+{ the first free place from the one that the hash gives }
 procedure TVariableMap.AddToTable(Index: LongInt);
 var
   Place: LongWord;
 begin
   Place := FItems[Index].FName.Hash and FTableMask;
+  { 0 is free }
   while FTable[Place] <> 0 do
     Place := (Place + 1) and FTableMask;
   FTable[Place] := Index + 1;
@@ -205,6 +218,7 @@ var
   I: LongInt;
 begin
   FTable := nil;
+  { for a few names a table costs more than it saves }
   if FItems.Count <= kMaxLinearVariables then
     Exit;
   Size := 32;
@@ -217,6 +231,7 @@ begin
     AddToTable(I);
 end;
 
+{ names are the same if they are at the same address }
 function TVariableMap.Lookup(Name: TAstRawString): TVariable;
 var
   I: LongInt;
@@ -244,6 +259,7 @@ procedure TVariableMap.Add(Variable: TVariable);
 var
   I: LongInt;
 begin
+  { replaces the old one }
   if Lookup(Variable.FName) <> nil then
   begin
     for I := 0 to FItems.Count - 1 do
@@ -271,6 +287,7 @@ begin
   Add(Result);
 end;
 
+{ all others are written over the same memory }
 procedure TVariableMap.Remove(Variable: TVariable);
 var
   Rest: TZoneList<TVariable>;
@@ -285,6 +302,7 @@ begin
   MakeTable;
 end;
 
+{ those that only stood for what was not found yet }
 procedure TVariableMap.RemoveDynamic;
 var
   Rest: TZoneList<TVariable>;
@@ -359,6 +377,7 @@ end;
 
 { --- TExpression --- }
 
+{ what can be assigned to }
 function TExpression.IsValidReferenceExpression: Boolean;
 begin
   Result := IsProperty or IsVariableProxy and not TVariableProxy(Self).FIsNewTarget;
@@ -369,6 +388,7 @@ begin
   Result := IsVariableProxy and TVariableProxy(Self).FName.IsPrivateName;
 end;
 
+{ also right for texts and numbers: does it count as true? }
 function TExpression.ToBooleanIsTrue: Boolean;
 begin
   Result := IsLiteral and TLiteral(Self).ToBooleanIsTrue;
@@ -384,6 +404,7 @@ begin
   Result := IsLiteral and TLiteral(Self).IsPropertyName;
 end;
 
+{ it can still get a name from what it is assigned to }
 function TExpression.IsAnonymousFunctionDefinition: Boolean;
 begin
   Result := IsFunctionLiteral and TFunctionLiteral(Self).IsAnonymousExpression or
@@ -441,6 +462,7 @@ var
 begin
   if IsLiteral then
     Exit(TLiteral(Self).FLiteralType = TLiteralType.kUndefined);
+  { the global undefined can only be told by its name }
   Result := IsVariableProxy and (Proxy.FVariable <> nil) and Proxy.FVariable.IsUnallocated and
     Proxy.FName.IsOneByteEqualTo('undefined');
 end;
@@ -455,6 +477,7 @@ begin
   Result := IsLiteral and not IsNullOrUndefinedLiteral;
 end;
 
+{ can it be written down as data, without running anything? }
 function TExpression.IsCompileTimeValue: Boolean;
 begin
   Result := IsLiteral or (AsMaterializedLiteral <> nil) and AsMaterializedLiteral.IsSimple;
@@ -465,6 +488,7 @@ begin
   Result := (FNodeType = TNodeType.kObjectLiteral) or (FNodeType = TNodeType.kArrayLiteral);
 end;
 
+{ the three kinds that make a new object each time }
 function TExpression.AsMaterializedLiteral: TMaterializedLiteral;
 begin
   if (FNodeType >= TNodeType.kRegExpLiteral) and (FNodeType <= TNodeType.kArrayLiteral) then
@@ -485,6 +509,7 @@ end;
 
 { --- statements --- }
 
+{ a block has no position, as nothing of it can fail }
 constructor TBlock.Create(AIgnoreCompletionValue: Boolean; AIsBreakable: Boolean);
 begin
   inherited Create(TNodeType.kBlock, kNoSourcePosition);
@@ -498,6 +523,7 @@ begin
   Statements := AStatements;
 end;
 
+{ gives the parameters their default values }
 constructor TBlock.CreateForParameters(const AStatements: TStatementList);
 begin
   Create(True, AStatements);
@@ -516,6 +542,7 @@ begin
   FFunction := AFunction;
 end;
 
+{ a loop is made before its parts, as break and continue within it refer to it }
 constructor TDoWhileStatement.Create(APosition: LongInt);
 begin
   inherited Create(TNodeType.kDoWhileStatement, APosition);
@@ -642,6 +669,7 @@ begin
   Result := not FElseStatement.IsEmptyStatement;
 end;
 
+{ the prediction is only for the debugger, which wants to know if somebody will catch it }
 constructor TTryCatchStatement.Create(ATryBlock: TBlock; AScope: TScope; ACatchBlock: TBlock;
   ACatchPrediction: TCatchPrediction; APosition: LongInt);
 begin
@@ -654,6 +682,7 @@ end;
 
 function TTryCatchStatement.GetCatchPrediction(Outer: TCatchPrediction): TCatchPrediction;
 begin
+  { with no opinion of its own the one around decides }
   if FCatchPrediction = TCatchPrediction.UNCAUGHT then
     Result := Outer
   else
@@ -678,6 +707,7 @@ begin
   FFinallyBlock := AFinallyBlock;
 end;
 
+{ the statement is empty until it is known if a var is to be set }
 constructor TSloppyBlockFunctionStatement.Create(APosition: LongInt; AVariable: TVariable; AInit: TToken;
   AStatement: TStatement);
 begin
@@ -699,6 +729,7 @@ end;
 
 { --- TLiteral --- }
 
+{ a literal has only the field of its kind }
 constructor TLiteral.CreateSmi(Value, APosition: LongInt);
 begin
   inherited Create(TNodeType.kLiteral, APosition);
@@ -741,12 +772,14 @@ begin
   FBoolean := Value;
 end;
 
+{ the values that are there only once }
 constructor TLiteral.CreateOddball(ALiteralType: TLiteralType; APosition: LongInt);
 begin
   inherited Create(TNodeType.kLiteral, APosition);
   FLiteralType := ALiteralType;
 end;
 
+{ '1' is an element, 'a' is a name }
 function TLiteral.IsPropertyName: Boolean;
 var
   Index: LongWord;
@@ -777,6 +810,7 @@ begin
   Result := TAstConsString(FString);
 end;
 
+{ is it a whole number that fits, by its value or its text? }
 function TLiteral.ToUint32(out Value: LongWord): Boolean;
 begin
   Value := 0;
@@ -801,6 +835,7 @@ begin
   end;
 end;
 
+{ the highest number is no index of an array }
 function TLiteral.AsArrayIndex(out Value: LongWord): Boolean;
 begin
   Result := ToUint32(Value) and (Value <> High(LongWord));
@@ -830,6 +865,7 @@ begin
         { 0x, 0o or 0b }
         if (S.Length > 1) and (S.Chars[0] = '0') then
           I := 2;
+        { 0n is false, however many zeros there are }
         while (I < S.Length) and (S.Chars[I] = '0') do
           Inc(I);
         Result := I < S.Length;
@@ -839,6 +875,7 @@ begin
   end;
 end;
 
+{ names that mean the same property get the same number }
 function TLiteral.Hash: LongWord;
 var
   Index: LongWord;
@@ -846,12 +883,14 @@ var
 begin
   if AsArrayIndex(Index) then
     Exit(ComputeLongHash(Index));
+  { the hash of a text is known already }
   if FLiteralType = TLiteralType.kString then
     Exit(AsRawString.Hash);
   Number := AsNumber;
   Result := ComputeLongHash(PQWord(@Number)^);
 end;
 
+{ 1 and '1' are the same name }
 function TLiteral.Match(Other: TLiteral): Boolean;
 var
   Index, OtherIndex: LongWord;
@@ -864,6 +903,7 @@ end;
 
 { --- the literals that make objects --- }
 
+{ a regular expression is never simple, as it has to be compiled }
 function TMaterializedLiteral.IsSimple: Boolean;
 begin
   Result := IsPattern and TAggregateLiteral(Self).FIsSimple;
@@ -874,6 +914,7 @@ begin
   Result := IsPattern and TAggregateLiteral(Self).FNeedsInitialAllocationSite;
 end;
 
+{ only arrays and objects have something in them }
 procedure TMaterializedLiteral.InitDepthAndFlags;
 begin
   if FNodeType = TNodeType.kArrayLiteral then
@@ -894,17 +935,20 @@ begin
   Result := FDepth = TLiteralDepth.kShallow;
 end;
 
+{ the numbers are those that the code in V8 expects }
 function TAggregateLiteral.ComputeFlags(DisableMementos: Boolean): LongInt;
 begin
   Result := 0;
   if IsShallow then
     Result := Result or kIsShallow;
+  { mementos would remember where an object came from, and are of no use in code that runs once }
   if DisableMementos then
     Result := Result or kDisableMementos;
   if FNeedsInitialAllocationSite then
     Result := Result or kNeedsInitialAllocationSite;
 end;
 
+{ only a name that is computed is unknown while parsing }
 function TLiteralProperty.NeedsSetFunctionName: Boolean;
 begin
   Result := FIsComputedName and (FValue.IsAnonymousFunctionDefinition or FValue.IsConciseMethodDefinition or
@@ -918,16 +962,19 @@ begin
   FValue := AValue;
   FKind := AKind;
   FIsComputedName := AIsComputedName;
+  { until the opposite is found out }
   FEmitStore := True;
   FIsFirstInstanceOfKey := True;
   FLastInstanceIndex := -1;
 end;
 
+{ what the value is decides how it gets into the object }
 constructor TObjectLiteralProperty.Create(Factory: TAstValueFactory; AKey, AValue: TExpression;
   AIsComputedName: Boolean);
 var
   AKind: TObjectLiteralPropertyKind;
 begin
+  { this one is not stored as a property, but says what the object inherits from }
   if not AIsComputedName and AKey.IsStringLiteral and
     (TLiteral(AKey).AsRawString = Factory[TAstString.kProtoString]) then
     AKind := TObjectLiteralPropertyKind.PROTOTYPE
@@ -966,6 +1013,7 @@ begin
   FHomeObject := AHomeObject;
 end;
 
+{ if a name comes several times, only the last value can ever be seen }
 procedure TObjectLiteral.CalculateEmitStore;
 var
   { the property that was found last for a name, + 1, by the hashes of their names }
@@ -979,15 +1027,18 @@ var
 begin
   if Properties.Count = 0 then
     Exit;
+  { at least half of the table stays free }
   Mask := 8;
   while Mask < LongWord(Properties.Count) * 2 do
     Mask := Mask * 2;
   Table := ActiveZone.Allocate(Mask * SizeOf(LongInt));
   FillChar(Table^, Mask * SizeOf(LongInt), 0);
   Dec(Mask);
+  { from the last to the first, so that the first one found is the one that counts }
   for I := Properties.Count - 1 downto 0 do
   begin
     Prop := Properties[I];
+    { a computed name may be anything }
     if Prop.FIsComputedName or Prop.IsPrototype then
       Continue;
     Key := TLiteral(Prop.FKey);
@@ -1005,12 +1056,14 @@ begin
       the end. }
     Previous := Properties[PreviousIndex];
     LastIndex := Previous.FLastInstanceIndex;
+    { the one found before is the last one itself }
     if LastIndex = PreviousIndex then
       IsCandidate := Previous.FKind in [TObjectLiteralPropertyKind.GETTER, TObjectLiteralPropertyKind.SETTER]
     else
       IsCandidate := Previous.FIsComplementaryAccessorCandidate;
     LastKind := Properties[LastIndex].FKind;
     if not IsCandidate then
+      { what is stored now is written over later in any case }
       Prop.FEmitStore := False
     else if not ((Prop.FKind = TObjectLiteralPropertyKind.GETTER) and (LastKind = TObjectLiteralPropertyKind.SETTER) or
       (Prop.FKind = TObjectLiteralPropertyKind.SETTER) and (LastKind = TObjectLiteralPropertyKind.GETTER)) then
@@ -1024,6 +1077,7 @@ begin
   end;
 end;
 
+{ what is known of the object before the script runs }
 procedure TObjectLiteral.InitDepthAndFlags;
 var
   HasSeenPrototype: Boolean;
@@ -1032,6 +1086,7 @@ var
   Prop: TObjectLiteralProperty;
   Inner: TMaterializedLiteral;
 begin
+  { it was done already }
   if FDepth <> TLiteralDepth.kUninitialized then
     Exit;
   FDepth := TLiteralDepth.kShallow;
@@ -1041,6 +1096,7 @@ begin
   PropertyCount := 0;
   Elements := 0;
   MaxIndex := 0;
+  { only up to the first name that has to be computed }
   for I := 0 to Properties.Count - 1 do
   begin
     Prop := Properties[I];
@@ -1054,6 +1110,7 @@ begin
         FIsSimple := False;
       Continue;
     end;
+    { what comes from here on is added one by one }
     if PropertyCount = FBoilerplatePropertyCount then
     begin
       FIsSimple := False;
@@ -1071,8 +1128,10 @@ begin
       if Inner.NeedsInitialAllocationSite then
         FNeedsInitialAllocationSite := True;
     end;
+    { values that have to be computed leave a gap in the description }
     if not Prop.FValue.IsCompileTimeValue then
       FIsSimple := False;
+    { elements are kept apart from other properties }
     if TLiteral(Prop.FKey).AsArrayIndex(Index) then
     begin
       if Index > MaxIndex then
@@ -1082,6 +1141,7 @@ begin
     Inc(PropertyCount);
   end;
   FHasElements := Elements > 0;
+  { many numbers with few gaps are kept in an array, others in a table }
   FFastElements := (MaxIndex <= 32) or (2 * Elements >= MaxIndex);
 end;
 
@@ -1104,6 +1164,7 @@ begin
   Result := Properties.Count = 0;
 end;
 
+{ can be made without any description }
 function TObjectLiteral.IsEmptyObjectLiteral: Boolean;
 begin
   Result := IsEmpty and not FHasNullPrototype;
@@ -1122,6 +1183,7 @@ begin
   FFirstSpreadIndex := AFirstSpreadIndex;
 end;
 
+{ the narrowest kind of elements that has room for all values }
 procedure TArrayLiteral.InitDepthAndFlags;
 var
   I, ConstantCount: LongInt;
@@ -1133,6 +1195,7 @@ begin
   if FDepth <> TLiteralDepth.kUninitialized then
     Exit;
   FDepth := TLiteralDepth.kShallow;
+  { behind ... the number of elements is not known }
   FIsSimple := FFirstSpreadIndex < 0;
   FNeedsInitialAllocationSite := True;
   ConstantCount := FFirstSpreadIndex;
@@ -1156,8 +1219,10 @@ begin
       Kind := TElementsKind.PACKED_ELEMENTS
     else
       case TLiteral(Element).FLiteralType of
+        { [a, , b] }
         TLiteralType.kTheHole: IsHoley := True;
         TLiteralType.kSmi: ;
+        { small numbers and others together are all kept as Double }
         TLiteralType.kHeapNumber:
           if Kind = TElementsKind.PACKED_SMI_ELEMENTS then
             Kind := TElementsKind.PACKED_DOUBLE_ELEMENTS;
@@ -1182,6 +1247,7 @@ begin
   inherited Create(TNodeType.kThisExpression, APosition);
 end;
 
+{ a use whose variable is known from the beginning }
 constructor TVariableProxy.Create(AVariable: TVariable; APosition: LongInt);
 begin
   Create(AVariable.FName, APosition);
@@ -1201,6 +1267,7 @@ begin
   Result.Stop := FPosition + FName.Length;
 end;
 
+{ the variable may not be known yet. Then it learns of it in BindTo }
 procedure TVariableProxy.SetIsAssigned;
 begin
   FIsAssigned := True;
@@ -1252,10 +1319,12 @@ begin
   Result := FKey.IsPrivateName;
 end;
 
+{ how it is read and written depends on what is behind the dot }
 class function TProperty.GetAssignType(AProperty: TProperty): TAssignType;
 begin
   if AProperty = nil then
     Exit(TAssignType.NON_PROPERTY);
+  { a.#b, where b may be a field or a method }
   if AProperty.IsPrivateReference then
     case TVariableProxy(AProperty.FKey).FVariable.FMode of
       TVariableMode.kPrivateMethod: Exit(TAssignType.PRIVATE_METHOD);
@@ -1264,6 +1333,7 @@ begin
       TVariableMode.kPrivateGetterAndSetter: Exit(TAssignType.PRIVATE_GETTER_AND_SETTER);
       TVariableMode.kDynamic: Exit(TAssignType.PRIVATE_DEBUG_DYNAMIC);
     else
+      { a field with # is stored under a key that nobody else has }
       Exit(TAssignType.KEYED_PROPERTY);
     end;
   if AProperty.FKey.IsPropertyName then
@@ -1277,6 +1347,7 @@ begin
     Result := TAssignType.KEYED_PROPERTY;
 end;
 
+{ a ... at the end can be handed on as an array, others need more work }
 constructor TCallBase.Create(ANodeType: TNodeType; AExpression: TExpression; const AArguments: TExpressionList;
   APosition: LongInt; HasSpread: Boolean);
 var
@@ -1304,6 +1375,7 @@ begin
   FIsOptionalChainLink := AIsOptionalChainLink;
 end;
 
+{ the function gets the texts as an object and then the values }
 constructor TCall.CreateTaggedTemplate(AExpression: TExpression; const AArguments: TExpressionList;
   APosition: LongInt);
 begin
@@ -1316,6 +1388,7 @@ begin
   Result := FEvalScopeInfoIndex > 0;
 end;
 
+{ a.b() has to pass a as this, a() has not, so the kind of what is called matters }
 function TCall.GetCallType: TCallType;
 var
   Callee: TExpression;
@@ -1326,6 +1399,7 @@ begin
   begin
     if TVariableProxy(Callee).FVariable.IsUnallocated then
       Exit(TCallType.GLOBAL_CALL);
+    { within a with it may be a method of that object }
     if TVariableProxy(Callee).FVariable.IsLookupSlot and
       (TVariableProxy(Callee).FVariable.FMode = TVariableMode.kDynamic) then
       Exit(TCallType.WITH_CALL);
@@ -1394,6 +1468,7 @@ begin
   FRight := ARight;
 end;
 
+{ a number on the right can be a part of the instruction }
 function TBinaryOperation.IsSmiLiteralOperation(out Other: TExpression; out Value: LongInt): Boolean;
 begin
   Result := True;
@@ -1401,6 +1476,7 @@ begin
   Value := 0;
   if FRight.IsSmiLiteral then
     Value := TLiteral(FRight).FSmi
+  { for these the order does not matter }
   else if (FOp in [TToken.kMul, TToken.kBitAnd, TToken.kBitOr, TToken.kBitXor]) and FLeft.IsSmiLiteral then
   begin
     Other := FRight;
@@ -1442,6 +1518,7 @@ begin
   FRight := ARight;
 end;
 
+{ a === true needs no call, only one comparison }
 function TCompareOperation.IsLiteralStrictCompareBoolean(out Other: TExpression; out Literal: TLiteral): Boolean;
 begin
   Other := FRight;
@@ -1459,10 +1536,12 @@ function TCompareOperation.IsLiteralCompareUndefined(out Other: TExpression): Bo
 
   function IsUndefined(Expression: TExpression): Boolean;
   begin
+    { undefined or void 0 }
     Result := Expression.IsUndefinedLiteral or (Expression.FNodeType = TNodeType.kUnaryOperation) and
       (TUnaryOperation(Expression).FOp = TToken.kVoid) and TUnaryOperation(Expression).FExpression.IsLiteral;
   end;
 
+{ the constant may be on either side }
 begin
   Other := FRight;
   if not IsEqualityOp(FOp) then
@@ -1484,6 +1563,7 @@ begin
   Result := FRight.IsNullLiteral;
 end;
 
+{ a == 'text', where a may be typeof something }
 function TCompareOperation.IsLiteralCompareEqualVariable(out Other: TExpression; out Literal: TLiteral): Boolean;
 begin
   Other := FLeft;
@@ -1497,6 +1577,7 @@ begin
   Result := FRight.IsVariableProxy and FLeft.IsStringLiteral;
 end;
 
+{ the position of ... and the one of what follows may both be needed }
 constructor TSpread.Create(AExpression: TExpression; APosition, AExpressionPosition: LongInt);
 begin
   inherited Create(TNodeType.kSpread, APosition);
@@ -1527,6 +1608,7 @@ begin
   FElseExpression := AElseExpression;
 end;
 
+{ the base of the plain and the compound one }
 constructor TAssignment.Create(ANodeType: TNodeType; AOp: TToken; ATarget, AValue: TExpression; APosition: LongInt);
 begin
   inherited Create(ANodeType, APosition);
@@ -1542,6 +1624,7 @@ begin
   FBinaryOperation := ABinaryOperation;
 end;
 
+{ a place where the function stops and may be continued later }
 constructor TSuspend.Create(ANodeType: TNodeType; AExpression: TExpression; APosition: LongInt;
   AOnAbruptResume: TOnAbruptResume);
 begin
@@ -1576,10 +1659,12 @@ begin
   FHasBraces := AHasBraces;
   FFunctionLiteralId := AFunctionLiteralId;
   FFunctionTokenPosition := kNoSourcePosition;
+  { this is noted in the scope, as it knows more reasons for it }
   if IsEager then
     SetShouldEagerCompile;
 end;
 
+{ only used if there is no name of its own }
 procedure TFunctionLiteral.SetInferredName(Value: TAstConsString);
 begin
   FInferredName := Value;
@@ -1611,6 +1696,7 @@ begin
   Result := FScope.FEndPosition;
 end;
 
+{ the closing brace, if there is one }
 function TFunctionLiteral.ReturnPosition: LongInt;
 begin
   Result := EndPosition - Ord(FHasBraces);
@@ -1648,6 +1734,7 @@ begin
   FScope.SetShouldEagerCompile;
 end;
 
+{ a guess of how many properties this gets, so that objects are made large enough }
 procedure TFunctionLiteral.AddExpectedProperties(Count: LongInt);
 begin
   Inc(FExpectedPropertyCount, Count);
@@ -1674,6 +1761,7 @@ begin
   FIsPrivate := AIsPrivate;
 end;
 
+{ the name of a field is computed once with the class, and kept in a variable for each object }
 procedure TClassLiteralProperty.SetComputedNameProxy(Proxy: TVariableProxy);
 begin
   FPrivateOrComputedNameProxy := Proxy;
@@ -1684,6 +1772,7 @@ begin
   Result := FPrivateOrComputedNameProxy.FVariable;
 end;
 
+{ a.#b is a variable that has the key }
 procedure TClassLiteralProperty.SetPrivateNameProxy(Proxy: TVariableProxy);
 begin
   FPrivateOrComputedNameProxy := Proxy;
@@ -1751,6 +1840,7 @@ begin
   FImportOptions := AImportOptions;
 end;
 
+{ it looks like an expression in brackets until => comes }
 constructor TEmptyParentheses.Create(APosition: LongInt);
 begin
   inherited Create(TNodeType.kEmptyParentheses, APosition);
@@ -1781,6 +1871,7 @@ begin
   FFailureExpression := TExpression.Create(TNodeType.kFailureExpression, kNoSourcePosition);
 end;
 
+{ the only one, as this has no parts. So brackets from another use have to go }
 function TAstNodeFactory.ThisExpression: TThisExpression;
 begin
   FThisExpression.ClearParenthesized;
@@ -1806,6 +1897,7 @@ begin
   Result := TLiteral.CreateOddball(TLiteralType.kUndefined, Position);
 end;
 
+{ also tells the variable that it is assigned to }
 function TAstNodeFactory.NewAssignment(Op: TToken; Target, Value: TExpression; Position: LongInt): TAssignment;
 begin
   if (Op <> TToken.kInit) and Target.IsVariableProxy then
@@ -1813,6 +1905,7 @@ begin
   if (Op = TToken.kAssign) or (Op = TToken.kInit) then
     Result := TAssignment.Create(TNodeType.kAssignment, Op, Target, Value, Position)
   else
+    { a += b is a = a + b, where a is evaluated only once }
     Result := TCompoundAssignment.Create(Op, Target, Value, Position,
       TBinaryOperation.Create(BinaryOpForAssignment(Op), Target, Value, Position + 1));
 end;

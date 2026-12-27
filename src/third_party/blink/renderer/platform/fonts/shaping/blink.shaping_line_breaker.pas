@@ -90,9 +90,11 @@ implementation
 
 uses Math, base.strings.string_view, blink.text_direction, blink.character;
 
+{ it can't be seen, unless the line is broken there }
 const
   kSoftHyphen = #$00AD;
 
+{ such a space at the end of a line may lie outside of it }
 function IsHangingSpace(C: WideChar): Boolean;
 begin
   Result := IsBreakableSpace(C) or IsOtherSpaceSeparator(Ord(C));
@@ -106,6 +108,7 @@ begin
   Result.IsHyphenated := Hyphenated;
 end;
 
+{ the result is of the whole paragraph, and the lines are taken from it }
 constructor TShapingLineBreaker.Create(AResult: TShapeResult; ABreakIterator: TLazyLineBreakIterator;
   AHyphenation: THyphenation; AFont: TFont);
 begin
@@ -116,21 +119,25 @@ begin
   FFont := AFont;
 end;
 
+{ without a copy of the text }
 function TShapingLineBreaker.CharacterAt(Offset: LongInt): WideChar;
 begin
   Result := PWideChar(Pointer(FBreakIterator.Text))[Offset];
 end;
 
+{ distances from right to left are negative in the result }
 function TShapingLineBreaker.Flip(Value: TLayoutUnit): TLayoutUnit;
 begin
   if FResult.IsLtr then Result := Value else Result := -Value;
 end;
 
+{ where the character is in the unbroken text }
 function TShapingLineBreaker.PositionAt(Offset: LongInt): TLayoutUnit;
 begin
   Result := FResult.CachedPositionForOffset(Offset - FResult.StartIndex);
 end;
 
+{ whether only spaces are between these two }
 function TShapingLineBreaker.IsAllSpaces(Start, End_: LongInt): Boolean;
 var I: LongInt;
 begin
@@ -149,15 +156,19 @@ begin
     Dec(Result);
 end;
 
+{ after a break by the page itself nothing is trimmed }
 function TShapingLineBreaker.IsStartOfWrappedLine(Offset: LongInt): Boolean;
 begin
   Result := (Offset <> 0) and (Offset = FLineStart) and not FIsAfterForcedBreak;
 end;
 
+{ up to here the line must be shaped again because the text before it is missing
+  now }
 function TShapingLineBreaker.FirstSafeOffset(Start: LongInt): TEdgeOffset;
 begin
   Result.HanKerning := False;
   Result.Offset := Start;
+  { the first line begins where the text was shaped }
   if not IsStartOfWrappedLine(Start) then
     Exit;
   { an opening bracket at the beginning of a line is only half as wide }
@@ -168,6 +179,7 @@ begin
     if Result.Offset >= FResult.EndIndex then
       Exit;
   end;
+  { behind it the glyphs are the same as before }
   Result.Offset := FResult.CachedNextSafeToBreakOffset(Result.Offset);
 end;
 
@@ -177,15 +189,19 @@ var Size: LongInt; Word_: TStringView16;
 begin
   Result := 0;
   Size := WordEnd - WordStart;
+  { too short to be divided }
   if Size < FHyphenation.MinWordLength then
     Exit;
   Word_ := SV(PWideChar(Pointer(FBreakIterator.Text)) + WordStart, Size);
+  { counted from the beginning of the word }
   Dec(Offset, WordStart);
   if Backwards then
+  { not too few letters before the hyphen }
   begin
     if Offset >= FHyphenation.MinPrefixLength then
       Result := FHyphenation.LastHyphenLocation(Word_, Offset + 1);
   end
+  { and not too few after it }
   else if Size - Offset >= FHyphenation.MinSuffixLength then
     Result := FHyphenation.FirstHyphenLocation(Word_, Max(Offset - 1, 0));
 end;
@@ -194,14 +210,18 @@ end;
 function TShapingLineBreaker.Hyphenate(Offset, Start: LongInt; Backwards: Boolean): TBreakOpportunity;
 var WordStart, WordEnd, Previous, Size, Prefix: LongInt; MayHyphenate: Boolean;
 begin
+  { the word is what lies between two places where a line may end }
   WordEnd := FBreakIterator.NextBreakOpportunity(Offset);
+  { the spaces behind it are no part of it }
   if (WordEnd <> Offset) and IsHangingSpace(CharacterAt(WordEnd - 1)) then
     WordEnd := Max(Offset, FindNonHangableEnd(WordEnd - 1));
+  { a line can end here without a hyphen }
   if WordEnd = Offset then
     Exit(TBreakOpportunity.Create(WordEnd, -1, False));
   Previous := FBreakIterator.PreviousBreakOpportunity(Offset, Start);
   WordStart := Previous;
   Size := Length(FBreakIterator.Text);
+  { nor are the spaces before it }
   while (WordStart < Size) and IsBreakableSpace(CharacterAt(WordStart)) do
     Inc(WordStart);
   if Offset >= WordStart then
@@ -215,12 +235,14 @@ begin
         Exit(TBreakOpportunity.Create(WordStart + Prefix, -1, True));
     end;
   end;
+  { it can't be divided: the end of the word before, or of this one }
   if Backwards then
     Result := TBreakOpportunity.Create(Previous, -1, False)
   else
     Result := TBreakOpportunity.Create(WordEnd, -1, False);
 end;
 
+{ a line may end behind spaces; where they begin is needed to leave them out }
 function TShapingLineBreaker.WithSpaces(BreakOffset: LongInt): TBreakOpportunity;
 begin
   Result := TBreakOpportunity.Create(BreakOffset, -1, False);
@@ -242,12 +264,14 @@ begin
   Result := WithSpaces(FBreakIterator.NextBreakOpportunity(Offset, Limit));
 end;
 
+{ a soft hyphen in the text becomes one that can be seen }
 procedure TShapingLineBreaker.SetBreakOffset(const Opportunity: TBreakOpportunity; var Line: TShapeLineResult);
 begin
   Line.BreakOffset := Opportunity.Offset;
   Line.IsHyphenated := Opportunity.IsHyphenated or (CharacterAt(Opportunity.Offset - 1) = kSoftHyphen);
 end;
 
+{ the beginning of a line, with narrow punctuation if there is any }
 function TShapingLineBreaker.ShapeStart(Start: LongInt; const FirstSafe: TEdgeOffset; End_: LongInt): TShapeResult;
 var Options: TShapeOptions;
 begin
@@ -269,6 +293,7 @@ end;
 function TShapingLineBreaker.ShapeLine(Start: LongInt; AvailableSpace: TLayoutUnit;
   out Line: TShapeLineResult): TShapeResultView;
 var
+  { the two ends of the text, and how far the line can go }
   RangeStart, RangeEnd, CandidateBreak, AdjustedBreak, LastSafe: LongInt;
   StartPosition, EndPosition, OldWidth, Diff: TLayoutUnit;
   LineStartResult, LineEndResult: TShapeResult;
@@ -296,16 +321,19 @@ begin
   { the beginning of the line }
   LineStartResult := nil;
   FirstSafe := FirstSafeOffset(Start);
+  { the glyphs at the beginning change }
   if FirstSafe.Offset <> Start then
   begin
     LineStartResult := ShapeStart(Start, FirstSafe, FirstSafe.Offset);
     OldWidth := Flip(PositionAt(FirstSafe.Offset) - StartPosition);
+    { what the new glyphs save can be used by the rest of the line }
     Diff := OldWidth - LineStartResult.SnappedWidth;
     AvailableSpace := AvailableSpace + Diff;
     if AvailableSpace < LayoutUnit(0) then
       AvailableSpace := LayoutUnit(0);
   end;
 
+  { where the line would end if it could be cut anywhere }
   EndPosition := StartPosition + Flip(AvailableSpace);
   CandidateBreak := FResult.CachedOffsetForPosition(EndPosition) + RangeStart;
   { the space after it doesn't count at the end of a line }
@@ -322,6 +350,7 @@ begin
     AdjustedBreak := CandidateBreak + 1;
     if FBreakIterator.IsBreakable(AdjustedBreak) then
     begin
+      { shaped again with a narrow bracket at the end, to see whether it fits }
       LastSafe := FResult.CachedPreviousSafeToBreakOffset(CandidateBreak);
       Options := TShapeOptions.None;
       Options.HanKerningEnd := True;
@@ -333,6 +362,7 @@ begin
     end;
   end;
 
+  { all the rest fits }
   if CandidateBreak >= RangeEnd then
     Exit(ShapeToEnd(Start, LineStartResult, FirstSafe.Offset, Line));
 
@@ -340,6 +370,7 @@ begin
   CandidateBreak := Max(CandidateBreak, Start);
 
   IsBreakAfterAnySpace := FBreakIterator.BreakSpace = kAfterEverySpace;
+  { a letter is there: go back to the last place where a line may end }
   if not IsHangingSpace(CharacterAt(CandidateBreak)) or IsBreakAfterAnySpace then
   begin
     Break_ := PreviousBreakOpportunity(CandidateBreak, Start);
@@ -380,6 +411,8 @@ begin
     end;
   end;
 
+  { the last part is shaped again, unless one of the cases below makes it
+    needless }
   ReshapeLineEnd := LineEndResult = nil;
   if Break_.Offset >= RangeEnd then
   begin
@@ -394,6 +427,7 @@ begin
     if IsHangingSpace(CharacterAt(RangeEnd - 1)) then
       Break_.NonHangableRunEnd := FindNonHangableEnd(RangeEnd - 1);
   end;
+  { a space there doesn't change the glyph before it }
   if FDontReshapeEndIfAtSpace and ReshapeLineEnd then
     ReshapeLineEnd := not IsHangingSpace(CharacterAt(Break_.Offset - 1));
   { the spaces are not in the line }
@@ -408,11 +442,15 @@ begin
     Exit(TShapeResultView.Create(ShapeStart(Start, FirstSafe, Break_.Offset)));
   end;
 
+  { the glyphs at the end may become wider when the text behind them is
+    missing }
   if ReshapeLineEnd then
     repeat
       if not IsBreakAfterAnySpace and (Break_.NonHangableRunEnd >= 0) then
         Break_.Offset := Max(Start + 1, Break_.NonHangableRunEnd);
+      { from here on they have to be made anew }
       LastSafe := FResult.CachedPreviousSafeToBreakOffset(Break_.Offset);
+      { the cut changes nothing }
       if LastSafe = Break_.Offset then
         Break;
       { all of it must be shaped again }
@@ -422,15 +460,18 @@ begin
         LineStartResult := nil;
       end;
       LineEndResult := Shape(LastSafe, Break_.Offset, TShapeOptions.None);
+      { it fits, or nothing can be done about it }
       if Line.IsOverflow or (LineEndResult.Width <= Flip(EndPosition - PositionAt(LastSafe)).ToFloat) then
         Break;
       { it became wider }
       LineEndResult := nil;
+      { it doesn't fit any more: one place back }
       Break_ := PreviousBreakOpportunity(Break_.Offset - 1, Start);
       if Break_.Offset > Start then
         Continue;
       Line.IsOverflow := True;
       Break_ := PreviousBreakOpportunity(CandidateBreak, Start);
+      { there is none, so the first one that comes takes over }
       if Break_.Offset <= Start then
       begin
         Break_ := NextBreakOpportunity(Max(CandidateBreak, Start + 1), Start, RangeEnd);
@@ -438,6 +479,7 @@ begin
           Exit(ShapeToEnd(Start, LineStartResult, FirstSafe.Offset, Line));
       end;
     until False;
+  { no new glyphs are needed at the end }
   if LineEndResult = nil then
   begin
     LastSafe := Break_.Offset;
@@ -453,6 +495,8 @@ begin
   Result := ConcatShapeResults(Start, Break_.Offset, FirstSafe.Offset, LastSafe, LineStartResult, LineEndResult);
 end;
 
+{ new glyphs at the beginning, those of the paragraph in between, and new ones
+  at the end }
 function TShapingLineBreaker.ConcatShapeResults(Start, End_, FirstSafe, LastSafe: LongInt;
   LineStart, LineEnd: TShapeResult): TShapeResultView;
 var Segments: array[0..2] of TShapeResultSegment; Count: LongInt;
@@ -463,6 +507,7 @@ begin
     Segments[Count] := TShapeResultSegment.Create(LineStart);
     Inc(Count);
   end;
+  { there may be nothing in between }
   if LastSafe > FirstSafe then
   begin
     Segments[Count] := TShapeResultSegment.Create(FResult, FirstSafe, LastSafe);
@@ -477,12 +522,14 @@ begin
   Assert(Result.NumCharacters = End_ - Start);
 end;
 
+{ the last line: it needs nothing new at its end }
 function TShapingLineBreaker.ShapeToEnd(Start: LongInt; LineStart: TShapeResult; FirstSafe: LongInt;
   var Line: TShapeLineResult): TShapeResultView;
 var RangeEnd: LongInt;
 begin
   RangeEnd := FResult.EndIndex;
   SetBreakOffset(TBreakOpportunity.Create(RangeEnd, -1, False), Line);
+  { its beginning is as it was too }
   if LineStart = nil then
   begin
     if Start = FResult.StartIndex then
@@ -495,6 +542,7 @@ begin
     TShapeResultSegment.Create(FResult, FirstSafe, RangeEnd)]);
 end;
 
+{ without looking for a place, for example when a paragraph is laid out again }
 function TShapingLineBreaker.ShapeLineAt(Start, End_: LongInt): TShapeResultView;
 var FirstSafe: TEdgeOffset; LastSafe: LongInt; LineStartResult, LineEndResult: TShapeResult;
 begin
@@ -502,6 +550,7 @@ begin
   FResult.EnsurePositionData;
   FirstSafe := FirstSafeOffset(Start);
   LineStartResult := nil;
+  { the same two ends as in ShapeLine }
   if FirstSafe.Offset <> Start then
   begin
     if FirstSafe.Offset >= End_ then

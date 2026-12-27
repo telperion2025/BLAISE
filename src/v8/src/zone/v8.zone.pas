@@ -14,10 +14,13 @@ unit v8.zone;
 
 interface
 
+{ memory in large pieces. To allocate means only to move a pointer on }
 type
   TZone = class
   private
+    { the free part of the newest piece }
     FPosition, FLimit: PByte;
+    { a list of all pieces, for the end }
     FSegments: Pointer;
     FAllocated: SizeInt;
     procedure Expand(Size: SizeInt);
@@ -28,8 +31,10 @@ type
     property Allocated: SizeInt read FAllocated;
   end;
 
+  { the base class of all nodes of the syntax tree }
   TZoneObject = class
   public
+    { Create takes its memory from the zone }
     class function NewInstance: TObject; override;
     { does nothing: the zone does it }
     procedure FreeInstance; override;
@@ -60,6 +65,7 @@ type
     property Count: LongInt read FCount;
   end;
 
+{ each thread may read a script of its own }
 threadvar
   ActiveZone: TZone;
 
@@ -69,13 +75,16 @@ const
   kMinimumSegmentSize = 8 * 1024;
   kMaximumSegmentSize = 256 * 1024;
 
+{ stands at the beginning of each piece }
 type
   PSegment = ^TSegment;
+  { the piece made before it }
   TSegment = record
     Next: PSegment;
     Size: SizeInt;
   end;
 
+{ gives all of it back, but calls no destructors }
 destructor TZone.Destroy;
 var
   Segment, Next: PSegment;
@@ -90,6 +99,7 @@ begin
   inherited;
 end;
 
+{ what is left of the last piece is lost }
 procedure TZone.Expand(Size: SizeInt);
 var
   Segment: PSegment;
@@ -101,6 +111,7 @@ begin
     Wanted := PSegment(FSegments).Size * 2;
   if Wanted > kMaximumSegmentSize then
     Wanted := kMaximumSegmentSize;
+  { one that is larger than any piece gets its own }
   if Wanted < Size + SizeOf(TSegment) then
     Wanted := Size + SizeOf(TSegment);
   GetMem(Segment, Wanted);
@@ -113,7 +124,9 @@ end;
 
 function TZone.Allocate(Size: SizeInt): Pointer;
 begin
+  { a multiple of 8, so the next one is aligned as well }
   Size := (Size + 7) and not SizeInt(7);
+  { not enough room, or no piece yet }
   if Size > FLimit - FPosition then
     Expand(Size);
   Result := FPosition;
@@ -123,6 +136,7 @@ end;
 
 class function TZoneObject.NewInstance: TObject;
 begin
+  { InitInstance also sets all fields to 0 }
   Result := InitInstance(ActiveZone.Allocate(InstanceSize));
 end;
 
@@ -132,11 +146,13 @@ end;
 
 { --- TZoneList --- }
 
+{ the old memory stays in the zone, as nothing can be given back alone }
 procedure TZoneList<T>.Grow(Wanted: LongInt);
 var
   Items: P;
   I: LongInt;
 begin
+  { for the first element it is only 1, since many lists have no more }
   FCapacity := FCapacity * 2 + 1;
   if FCapacity < Wanted then
     FCapacity := Wanted;
@@ -158,6 +174,7 @@ begin
   FItems[Index] := Value;
 end;
 
+{ also right if Value is an element of this list }
 procedure TZoneList<T>.Add(const Value: T);
 begin
   if FCount = FCapacity then
@@ -166,6 +183,7 @@ begin
   Inc(FCount);
 end;
 
+{ moves all behind it by one }
 procedure TZoneList<T>.InsertAt(Index: LongInt; const Value: T);
 var
   I: LongInt;
@@ -186,12 +204,14 @@ begin
     Add(Other.FItems[I]);
 end;
 
+{ the memory stays, for what is added next }
 procedure TZoneList<T>.Rewind(Count: LongInt);
 begin
   Assert(Count <= FCount);
   FCount := Count;
 end;
 
+{ other than Rewind this lets go of the memory, so that copies are not changed }
 procedure TZoneList<T>.Clear;
 begin
   FItems := nil;

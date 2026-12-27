@@ -10,6 +10,7 @@ unit blaise.platform;
 interface
 
 type
+  { what may be done with memory: never written and run at the same time }
   TPlatformAccess = (paNone, paRead, paReadWrite, paReadExecute);
 
 const
@@ -92,6 +93,7 @@ const
   MAP_PRIVATE = 2; MAP_FIXED = $10; MAP_ANON = $1000;
 
 var
+  { the last time that anybody was told }
   LastMicros: Int64;
 
 { until 2106, since the system has 32 bits for the seconds }
@@ -99,6 +101,7 @@ function PlatformTimeOfDay: Int64;
 var t: TTimeval;
 begin
   syscall(SYS_gettimeofday, PtrInt(@t), 0);
+  { taken as unsigned, which is what makes it last until 2106 }
   Result := Int64(LongWord(t.tv_sec)) * 1000000 + t.tv_usec;
 end;
 
@@ -116,6 +119,7 @@ function PlatformThreadMicros: Int64;
 var u: TRusage;
 begin
   if getrusage(0, u) < 0 then Exit(0);
+  { what it did itself and what the system did for it }
   Result := (Int64(u.ru_utime.tv_sec) + u.ru_stime.tv_sec) * 1000000 + u.ru_utime.tv_usec + u.ru_stime.tv_usec;
 end;
 
@@ -124,10 +128,14 @@ var
   Until_, Left: Int64;
 begin
   Until_ := PlatformMicros + Micros;
+  { the system waits in milliseconds and may be woken early, so look at the
+    clock each time }
   repeat
     Left := Until_ - PlatformMicros;
     if Left <= 0 then Break;
+    { at most a minute at once: what poll is told is only 32 bits }
     if Left > 60000000 then Left := 60000000;
+    { rounded up, or it would go around many times at the end }
     poll(nil, 0, (Left + 999) div 1000);
   until False;
 end;
@@ -140,7 +148,9 @@ begin
   while Size > 0 do
   begin
     got := fdread(h, Buf^, Size);
+    { a signal came in between: nothing is lost }
     if (got < 0) and (errno = EINTR) then Continue;
+    { the end or an error, which a full Size at the end tells apart }
     if got <= 0 then Break;
     Inc(PByte(Buf), got);
     Dec(Size, got);
@@ -237,9 +247,11 @@ end;
 function PlatformEnv(const Name: RawByteString): PAnsiChar;
 var p: PPChar;
 begin
+  { the list ends with nil; each is NAME=value }
   p := environ;
   while (p <> nil) and (p^ <> nil) do
   begin
+    { the = as well, or PATH would also find PATHEXT }
     if (StrLComp(p^, PAnsiChar(Name), Length(Name)) = 0) and (p^[Length(Name)] = '=') then
       Exit(p^ + Length(Name) + 1);
     Inc(p);
@@ -256,9 +268,11 @@ function PlatformFile(const Name: RawByteString; MaxSize: LongInt; out Bytes: Ra
 var h, Got, Size: LongInt;
 begin
   Bytes := '';
+  { the system knows no longer names }
   if Length(Name) > 255 then Exit(False);
   h := fdopen(Name, O_RDONLY);
   if h < 0 then Exit(False);
+  { one byte more than allowed, so that a file that is too big shows }
   SetLength(Bytes, MaxSize + 1);
   Size := 0;
   repeat
@@ -267,6 +281,7 @@ begin
     if Got > 0 then Inc(Size, Got);
   until (Got <= 0) or (Size > MaxSize);
   fdclose(h);
+  { Got is 0 only at the real end }
   Result := (Got = 0) and (Size <= MaxSize);
   if not Result then Size := 0;
   SetLength(Bytes, Size);

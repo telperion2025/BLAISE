@@ -42,6 +42,7 @@ var
 begin
   if (A.Count < Index + 2) or not IsString(A[Index]) then
     Exit;
+  { the texts stand on each other, the innermost one on top }
   Texts[0] := A[Index];
   Offsets[0] := 0;
   Depth := 1;
@@ -54,16 +55,19 @@ begin
       Inc(Offset);
     if Offset >= C.Length - 1 then
     begin
+      { this one is at its end. The one below goes on }
       Dec(Depth);
       Continue;
     end;
     Kind := CharAt(C, Offset + 1);
     Offsets[Depth - 1] := Offset + 2;
+    { no letter that means something }
     if Kind > 127 then
       Kind := 0;
     Value := A[Index];
     case AnsiChar(Kind) of
       'd', 'f', 'i':
+        { a symbol cannot be made a number }
         if HasType(Value, TInstanceType.SYMBOL) then
           Value := NaNValue
         else if AnsiChar(Kind) = 'f' then
@@ -75,6 +79,7 @@ begin
           Value := Call(Native(TNativeSlot.sStringFunction), UndefinedValue, Value);
           if Depth < kMaxDepth then
           begin
+            { what came in is searched as well }
             Texts[Depth] := Value;
             Offsets[Depth] := 0;
             Inc(Depth);
@@ -87,10 +92,12 @@ begin
           Continue;
         end;
       '%': Continue;
+    { nothing special, so the % is only a % }
     else
       Offsets[Depth - 1] := Offset + 1;
       Continue;
     end;
+    { it takes the place of the argument }
     A.Items[Index] := Value;
     Inc(Index);
   end;
@@ -99,10 +106,12 @@ end;
 function Tell(Method: TConsoleMethod; const A: TArguments): TTagged;
 begin
   Result := UndefinedValue;
+  { only these take a text with % }
   if Method in [TConsoleMethod.kDebug..TConsoleMethod.kWarn, TConsoleMethod.kTrace..TConsoleMethod.kGroupCollapsed] then
     Format(A, 0)
   else if Method = TConsoleMethod.kAssert then
   begin
+    { nothing is said if it is true }
     if ToBoolean(A[0]) then
       Exit;
     Format(A, 1);
@@ -161,36 +170,43 @@ begin
   Result := Tell(TConsoleMethod.kGroup, A);
 end;
 
+{ console.groupCollapsed(...): a group that is shown closed }
 function ConsoleGroupCollapsed(const A: TArguments): TTagged;
 begin
   Result := Tell(TConsoleMethod.kGroupCollapsed, A);
 end;
 
+{ console.groupEnd() ends the innermost group }
 function ConsoleGroupEnd(const A: TArguments): TTagged;
 begin
   Result := Tell(TConsoleMethod.kGroupEnd, A);
 end;
 
+{ console.clear() }
 function ConsoleClear(const A: TArguments): TTagged;
 begin
   Result := Tell(TConsoleMethod.kClear, A);
 end;
 
+{ console.count(name) tells how often it was called with this name }
 function ConsoleCount(const A: TArguments): TTagged;
 begin
   Result := Tell(TConsoleMethod.kCount, A);
 end;
 
+{ console.countReset(name) }
 function ConsoleCountReset(const A: TArguments): TTagged;
 begin
   Result := Tell(TConsoleMethod.kCountReset, A);
 end;
 
+{ console.assert(condition, ...) says something only if the condition is false. Whoever listens sees to that }
 function ConsoleAssert(const A: TArguments): TTagged;
 begin
   Result := Tell(TConsoleMethod.kAssert, A);
 end;
 
+{ console.profile and profileEnd begin and end a measurement }
 function ConsoleProfile(const A: TArguments): TTagged;
 begin
   Result := Tell(TConsoleMethod.kProfile, A);
@@ -201,6 +217,7 @@ begin
   Result := Tell(TConsoleMethod.kProfileEnd, A);
 end;
 
+{ console.time(name) starts a clock, and the next two read it }
 function ConsoleTime(const A: TArguments): TTagged;
 begin
   Result := Tell(TConsoleMethod.kTime, A);
@@ -211,18 +228,22 @@ begin
   Result := Tell(TConsoleMethod.kTimeLog, A);
 end;
 
+{ console.timeEnd(name) also stops the clock }
 function ConsoleTimeEnd(const A: TArguments): TTagged;
 begin
   Result := Tell(TConsoleMethod.kTimeEnd, A);
 end;
 
+{ console.timeStamp(name) puts a mark into a measurement }
 function ConsoleTimeStamp(const A: TArguments): TTagged;
 begin
   Result := Tell(TConsoleMethod.kTimeStamp, A);
 end;
 
+{ puts the methods into the console, or into one that console.context has made }
 procedure InstallMethods(V: TTagged);
 begin
+  { unlike elsewhere, these are seen by for in, as the standard for the console wants it }
   InstallFunction(V, 'debug', ConsoleDebug, 0, kNoAttributes);
   InstallFunction(V, 'error', ConsoleError, 0, kNoAttributes);
   InstallFunction(V, 'info', ConsoleInfo, 0, kNoAttributes);
@@ -247,18 +268,22 @@ begin
   InstallFunction(V, 'timeStamp', ConsoleTimeStamp, 0, kNoAttributes);
 end;
 
+{ one more console, with the same methods }
 function ConsoleContext(const A: TArguments): TTagged;
 begin
   if A.Count > 0 then
+    { this can throw, and nothing else is done with the name }
     ToString(A[0]);
   Result := NewObjectWithPrototype(NewPlainObject);
   InstallMethods(Result);
 end;
 
+{ the console of a page }
 procedure InstallConsole;
 var
   V: TTagged;
 begin
+  { between it and Object.prototype there is an empty object, which the standard asks for }
   V := NewObjectWithPrototype(NewPlainObject);
   InstallValue(Global, 'console', V);
   InstallMethods(V);

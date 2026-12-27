@@ -18,6 +18,7 @@ import tempfile
 
 import v8_shell
 
+# V8 without its compilers, which compiles all functions at once and runs none
 FLAGS = ['--jitless', '--no-lazy', '--no-enable-lazy-source-positions', '--allow-natives-syntax', '--compile-only',
          '--print-bytecode']
 # these use a function which only d8 with V8's checks has
@@ -29,29 +30,35 @@ def number_text(value):
     """as V8 writes it"""
     if value != value:
         return 'nan'
+    # a whole number gets .0 behind it
     if value == int(value) and abs(value) < 2 ** 53 if abs(value) != float('inf') else False:
         return '-0.0' if value == 0 and struct.pack('>d', value)[0] else '%d.0' % value
     return '%g' % value
 
 
+# what our program writes about a constant, in the words of V8
 def our_constant(text):
     m = re.match(r'<HeapNumber ([0-9a-f]{16})>', text, re.I)
     if m:
         return '<HeapNumber %s>' % number_text(struct.unpack('>d', bytes.fromhex(m[1]))[0])
     m = re.match(r'<BigInt (\d+)>', text)
+    # V8 prints only the lowest 64 bits, with dots in front if there are more
     if m:
         value = int(m[1])
         return '<BigInt %s%d>' % ('...' if value >> 64 else '', value & 2 ** 64 - 1)
     return text
 
 
+# what V8 writes, without what we cannot know or do not compare
 def their_constant(text):
+    # where it is in memory
     text = re.sub(r'0x[0-9a-f]+ (?=<)', '', text)
     m = re.match(r'<String\[(\d+)\]: u', text)
     if m:
         return '<String[%s]>%s' % (m[1], ' ...' if int(m[1]) <= 1024 else '')
     # the marks say whether each string is there only once, and whether its characters have two bytes
     m = re.match(r'<String\[(\d+)\]: (?:#|c?")(.*)>$', text, re.S)
+    # a long string is not printed by ours
     if m:
         if int(m[1]) > 1024:
             return '<String[%s]>' % m[1]
@@ -66,6 +73,7 @@ def run_ours(program, name):
     if done.returncode:
         return None, 'ends with %d: %s' % (done.returncode, text[-300:])
     result, in_constants = [], False
+    # the first line says nothing about a function
     for line in text.split('\n')[1:]:
         if re.match(r'constants \d+$', line):
             in_constants = True
@@ -77,6 +85,7 @@ def run_ours(program, name):
     return result, None
 
 
+# V8 prints much more than ours, so this keeps what we have too
 def run_theirs(d8, name):
     try:
         done = subprocess.run([d8, *FLAGS, name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300,
@@ -84,6 +93,7 @@ def run_theirs(d8, name):
     except subprocess.TimeoutExpired:
         return None, 'V8 takes too long'
     result, state = [], None
+    # which part of a function the lines are about: head, code, constants or handlers
     for line in done.stdout.decode('latin-1').split('\n'):
         m = START.match(line)
         if m:
@@ -94,12 +104,14 @@ def run_theirs(d8, name):
             m = re.match(r'(Bytecode length:|Parameter count|Register count) (\d+)', line)
             if m:
                 result.append(m[2])
+                # the last of the three, so they can become one line
                 if len(m[1]) == 14:
                     result[-3:] = ['length %s, parameters %s, registers %s' % tuple(result[-3:])]
                 continue
             state = 'code' if line.startswith('Frame size') else state
             continue
         if state == 'code':
+            # perhaps a position in the source, the address, the place in the code, and the bytes
             m = re.match(r'(?: *(\d+) ([SsEe]>) )? *0x[0-9a-f]+ @ +(\d+) : (.*)', line)
             if m:
                 hexadecimal = re.match(r'(?:[0-9a-f]{2} )+', m[4])[0]
@@ -116,6 +128,7 @@ def run_theirs(d8, name):
         if state == 'constants':
             m = re.match(r'Handler Table \(size = (\d+)\)', line)
             if m:
+                # four numbers of 4 bytes for each
                 result.append('handlers %d' % (int(m[1]) // 16))
                 state = 'handlers'
                 continue
@@ -142,11 +155,14 @@ def bare(lines):
     same, and neither are those of messages"""
     result = []
     for line in lines:
+        # position and place, the bytes, and the name
         m = re.match(r'((?:\d+ \w> )?@ \d+ :)((?: [0-9a-f]{2}(?= ))+) (\S+)', line)
         if m and m[3].startswith('CallRuntime'):
             code = m[2].split()
+            # behind a prefix for wide operands the code is one byte later
             at = 2 if code[0] in ('00', '01') else 1
             function = re.search(r'\[(\w+)\]', line)[1]
+            # its number becomes its name
             code[at:at + 2] = [function]
             if re.match(r'(New|Throw)\w*Error$', function):
                 # its message, in the last six lines
@@ -160,22 +176,28 @@ def bare(lines):
     return result
 
 
+# None if they are the same
 def difference(ours, theirs):
     (ours, our_failure), (theirs, their_failure) = ours, theirs
+    # a script that is wrong for both
     if their_failure and (ours and ours[0] == 'error' or 'SyntaxError: Invalid regular expression' in their_failure):
         return None
     if our_failure or their_failure:
         return our_failure or their_failure
+    # without the empty line at the end
     ours = ours[:-1]
     a, b = bare(ours), bare(theirs)
     # a module is run all the same, with the ones that it imports
     if a == b[:len(a)] and a:
         return None
     first = next(i for i in range(len(a) + 1) if a[i:i + 1] != b[i:i + 1])
+    # which function it is in
     function = next((ours[i] for i in range(min(first, len(ours) - 1), -1, -1) if ours[i].startswith('function')), '')
     # to see the operands
     same = dict(zip(b, theirs))
+    # lines that differ only in what is not compared look the same then
     ours = [same.get(key, line) for key, line in zip(a, ours)]
+    # some lines around it
     lines = difflib.unified_diff(ours[max(first - 6, 0):first + 24], theirs[max(first - 6, 0):first + 24], 'ours', 'V8',
                                  lineterm='', n=6)
     return function + '\n' + '\n'.join('    ' + line[:160] for line, _ in zip(lines, range(40)))
@@ -200,6 +222,7 @@ def main():
                 f.write(source.replace(b'use asm', b'use any'))
             return difference(run_ours(program, copy), run_theirs(d8, copy))
 
+    # the programs run beside each other, Python only waits for them
     different = 0
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
         for name, result in zip(names, pool.map(compare, names)):

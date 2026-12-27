@@ -12,6 +12,7 @@ interface
 uses blink.heap;
 
 type
+  { both ends belong to it }
   TUnicodeRange = record
     From, To_: LongInt;
     class function Create(AFrom, ATo: LongInt): TUnicodeRange; static;
@@ -49,12 +50,14 @@ begin
   Result := (From <= C) and (C <= To_);
 end;
 
+{ puts the ranges in order and joins those that touch }
 constructor TUnicodeRangeSet.Create(const Ranges: TArray<TUnicodeRange>);
 var I, J, Target: LongInt; R: TUnicodeRange;
 begin
   inherited Create;
   if Ranges = nil then Exit;
   FRanges := Copy(Ranges);
+  { by insertion, as a page rarely gives more than a handful }
   for I := 1 to High(FRanges) do
   begin
     R := FRanges[I];
@@ -66,15 +69,18 @@ begin
     end;
     FRanges[J] := R;
   end;
+  { the range that is growing }
   R := FRanges[0];
   Target := 0;
   for I := 1 to High(FRanges) do
+    { it overlaps the next one, or ends right before it }
     if R.To_ + 1 >= FRanges[I].From then
     begin
       if FRanges[I].To_ > R.To_ then R.To_ := FRanges[I].To_;
     end
     else
     begin
+      { there is a gap, so this one is done }
       FRanges[Target] := R;
       Inc(Target);
       R := FRanges[I];
@@ -93,6 +99,7 @@ begin
   Result := FRanges[I];
 end;
 
+{ halves the list until one range is left that could have it }
 function TUnicodeRangeSet.Contains(C: LongInt): Boolean;
 var Low_, High_, Middle: LongInt;
 begin
@@ -107,6 +114,7 @@ begin
   Result := FRanges[Low_].Contains(C);
 end;
 
+{ whether any character of the text needs this font }
 function TUnicodeRangeSet.IntersectsWith(const Text: UnicodeString): Boolean;
 var I: SizeInt;
 begin
@@ -123,6 +131,7 @@ begin
   Result := FRanges = nil;
 end;
 
+{ the order is always the same, so the lists can be compared one by one }
 function TUnicodeRangeSet.IsEqual(Other: TUnicodeRangeSet): Boolean;
 var I: LongInt;
 begin

@@ -106,6 +106,7 @@ implementation
 function FloorDiv(A, B: Int64): Int64;
 begin
   Result := A div B;
+  { div rounds towards 0, so one less }
   if (A < 0) and (Result * B <> A) then
     Dec(Result);
 end;
@@ -119,6 +120,7 @@ end;
 
 function IsIsoLeapYear(Year: LongInt): Boolean;
 begin
+  { every fourth year, but of the full hundreds only every fourth }
   Result := (Year and 3 = 0) and ((Year mod 100 <> 0) or (Year mod 400 = 0));
 end;
 
@@ -167,6 +169,7 @@ end;
 
 function IsYearMonthWithinLimits(Year, Month: LongInt): Boolean;
 begin
+  { from April -271821 to September 275760 }
   Result := (Year >= -271821) and (Year <= 275760) and ((Year <> -271821) or (Month >= 4)) and
     ((Year <> 275760) or (Month <= 9));
 end;
@@ -184,7 +187,9 @@ end;
 
 procedure BalanceYearMonth(Year, Month: Int64; out Y, M: LongInt);
 begin
+  { months beyond the year make years }
   Year := Year + FloorDiv(Month - 1, 12);
+  { no further than 32 bits go, which is outside the limits anyway }
   if Year > High(LongInt) then
     Year := High(LongInt);
   if Year < Low(LongInt) then
@@ -209,6 +214,7 @@ class function TIsoDate.Regulate(Year, Month, Day: LongInt; Overflow: TOverflow)
 begin
   if Overflow = TOverflow.kConstrain then
   begin
+    { the nearest month, and then the nearest day of it }
     Month := Clamp(Month, 1, 12);
     Day := ConstrainIsoDay(Year, Month, Day);
   end
@@ -227,14 +233,19 @@ class function TIsoDate.FromEpochDays(Days: Int64): TIsoDate;
 var
   Era, DayOfEra, YearOfEra, DayOfYear, M: Int64;
 begin
+  { from the first of March of the year 0 }
   Days := Days + 719468;
+  { 400 years always have the same number of days }
   Era := FloorDiv(Days, 146097);
   DayOfEra := Days - Era * 146097;
+  { without the leap days of these 400 years }
   YearOfEra := (DayOfEra - DayOfEra div 1460 + DayOfEra div 36524 - DayOfEra div 146096) div 365;
   DayOfYear := DayOfEra - (365 * YearOfEra + YearOfEra div 4 - YearOfEra div 100);
+  { five months from March on have 153 days }
   M := (5 * DayOfYear + 2) div 153;
   Result.Day := LongInt(DayOfYear - (153 * M + 2) div 5) + 1;
   Result.Year := LongInt(YearOfEra + Era * 400);
+  { January and February belong to the next year }
   if M < 10 then
     Result.Month := LongInt(M) + 3
   else
@@ -248,6 +259,7 @@ class function TIsoDate.TryBalance(Year, Month: LongInt; Day: Int64): TIsoDate;
 var
   Days: Int64;
 begin
+  { from the first of the month on }
   Days := EpochDaysOf(LongInt(Year + FloorDiv(Month, 12)), LongInt(FloorMod(Month, 12)), 1) + Day - 1;
   if Abs(Days) > kMaxEpochDays then
     FailRange('epoch days exceed maximum range.');
@@ -266,6 +278,7 @@ end;
 
 function TIsoDate.IsWithinLimits: Boolean;
 begin
+  { at noon, so that the first day counts although its midnight is outside }
   Result := TIsoDateTime.Unchecked(Self, kNoon).IsWithinLimits;
 end;
 
@@ -288,6 +301,7 @@ end;
 
 function TIsoDate.Compare(const Other: TIsoDate): LongInt;
 begin
+  { 1 or -1 }
   if Year <> Other.Year then
     Result := Ord(Year > Other.Year) * 2 - 1
   else if Month <> Other.Month then
@@ -300,8 +314,10 @@ function TIsoDate.Add(const Duration: TDateDuration; Overflow: TOverflow): TIsoD
 var
   Y, M: LongInt;
 begin
+  { the years and months first, and the day must be in the month that comes out }
   BalanceYearMonth(Year + Duration.Years, Month + Duration.Months, Y, M);
   Result := CreateWithOverflow(Y, M, Day, Overflow);
+  { then the weeks and days }
   Result := TryBalance(Result.Year, Result.Month, Result.Day + Duration.Days + 7 * Duration.Weeks);
 end;
 
@@ -317,13 +333,16 @@ var
   end;
 
 begin
+  { forward or back }
   Sign := Other.Compare(Self);
   if Sign = 0 then
     Exit(ZeroDateDuration);
   Years := 0;
   Months := 0;
+  { without larger units it is only days }
   if LargestUnit >= TUnit.kMonth then
   begin
+    { one year less than the numbers say, and then as many as fit }
     Candidate := Other.Year - Year;
     if Candidate <> 0 then
       Dec(Candidate, Sign);
@@ -332,6 +351,7 @@ begin
       Years := Candidate;
       Inc(Candidate, Sign);
     end;
+    { then as many months as fit }
     Candidate := Sign;
     BalanceYearMonth(Year + Years, Month + Candidate, Y, M);
     while not Surpasses(Y, M) do
@@ -340,12 +360,14 @@ begin
       Inc(Candidate, Sign);
       BalanceYearMonth(Y, M + Sign, Y, M);
     end;
+    { years count as twelve months each }
     if LargestUnit = TUnit.kMonth then
     begin
       Inc(Months, Years * 12);
       Years := 0;
     end;
   end;
+  { what is left from there are days }
   BalanceYearMonth(Year + Years, Month + Months, Y, M);
   Days := Other.ToEpochDays - CreateWithOverflow(Y, M, Day, TOverflow.kConstrain).ToEpochDays;
   Weeks := 0;
@@ -390,8 +412,10 @@ var
   Constrained: TIsoTime;
 begin
   Result := Unchecked(Hour, Minute, Second, Millisecond, Microsecond, Nanosecond);
+  { what every part may be at the most and at the least }
   Constrained := Unchecked(Clamp(Hour, 0, 23), Clamp(Minute, 0, 59), Clamp(Second, 0, 59), Clamp(Millisecond, 0, 999),
     Clamp(Microsecond, 0, 999), Clamp(Nanosecond, 0, 999));
+  { something had to be changed, which is not allowed }
   if (Overflow = TOverflow.kReject) and (CompareByte(Constrained, Result, SizeOf(Result)) <> 0) then
     FailRange('IsoTime is not valid');
   Result := Constrained;
@@ -412,6 +436,7 @@ var
 var
   Next: Int64;
 begin
+  { from the smallest part up: what goes over is added to the next }
   Quotient := Nanosecond.DivEuclid(1000);
   Result.Nanosecond := LongInt((Nanosecond - Quotient * 1000).ToInt64);
   Micro := Microsecond + Quotient;
@@ -470,8 +495,10 @@ begin
     Whole.Millisecond := Millisecond;
   if Options.SmallestUnit < TUnit.kMicrosecond then
     Whole.Microsecond := Microsecond;
+  { the part of the time that is rounded }
   Quantity := ToNanoseconds - Whole.ToNanoseconds;
   Rounded := RoundToIncrement(Quantity, Options.Length, Options.RoundingMode).ToInt64;
+  { rounding up may go over into the units above, or into the next day }
   Result := Whole.Add(TTimeDuration.Difference(Rounded, 0), Days);
 end;
 
@@ -497,6 +524,7 @@ end;
 
 function TIsoDateTime.IsWithinLimits: Boolean;
 begin
+  { a day more on both sides, as no clock is further ahead of UTC or behind }
   Result := (Abs(Date.ToEpochDays) <= kMaxEpochDays) and (ToNanoseconds.Abs < kMaxInstant + kNsPerDay);
 end;
 
@@ -511,7 +539,9 @@ var
   Local, Days: TInt128;
   Rest: Int64;
 begin
+  { what the clock shows, as if it were UTC }
   Local := Ns + Offset;
+  { whole days, and what is left is the time }
   Days := Local.DivEuclid(kNsPerDay);
   Result.Date := TIsoDate.FromEpochDays(Days.ToInt64);
   Result.Time := kMidnight.Add(TTimeDuration.Difference(Local, Days * kNsPerDay), Rest);
@@ -523,6 +553,7 @@ var
   Days: Int64;
 begin
   Result.Time := TIsoTime.Balance(Hour, Minute, Second, Millisecond, Microsecond, Nanosecond, Days);
+  { the days that the time goes over }
   Result.Date := TIsoDate.Balance(Year, Month, Day + LongInt(Days));
 end;
 
@@ -535,6 +566,7 @@ function TIsoDateTime.Round(const Options: TRoundingOptions): TIsoDateTime;
 var
   Days: Int64;
 begin
+  { rounding may lead into the next day }
   Result.Time := Time.Round(Options, Days);
   Result.Date := TIsoDate.TryBalance(Date.Year, Date.Month, Date.Day + Days);
   Result.CheckWithinLimits;
@@ -543,6 +575,7 @@ end;
 function TIsoDateTime.Compare(const Other: TIsoDateTime): LongInt;
 begin
   Result := Date.Compare(Other.Date);
+  { the same day: the time decides }
   if Result = 0 then
     Result := Other.Time.DifferenceTo(Time).Sign;
 end;

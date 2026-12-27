@@ -20,12 +20,15 @@ type
   TTypeHint = type Byte;
 
 const
+  { a string that is there only once is a string too, so the bits include each other }
   kBooleanHint: TTypeHint = 1;
   kInternalizedStringHint: TTypeHint = 2;
   kStringHint: TTypeHint = 6;
   kAnyHint: TTypeHint = 7;
+  { nothing was found out yet }
   kUnknownHint: TTypeHint = $FF;
 
+{ the two need each other }
 type
   TBytecodeRegisterOptimizer = class;
 
@@ -61,8 +64,11 @@ type
   TBytecodeRegisterOptimizer = class(TZoneObject)
   private type
     TRegisterInfo = class(TZoneObject)
+      { which one }
       Reg: TRegister;
+      { those with the same number have the same value }
       SetId: LongWord;
+      { is the value in it, is it in use, and is it in the list for Flush? }
       IsMaterialized, IsAllocated, NeedsFlush: Boolean;
       TypeHint: TTypeHint;
       { the variable whose value this is, or could be }
@@ -81,20 +87,29 @@ type
       procedure MarkTemporariesAsUnmaterialized(FirstTemporary: TRegister);
     end;
   private
+    { the accumulator is one of them }
     FAccumulator: TRegisterInfo;
+    { those from here on cannot be seen by a debugger }
     FFirstTemporary: TRegister;
     FMaximum, FOffset: LongInt;
+    { all by number, and those that Flush has to look at }
     FTable, FNeedingFlush: TZoneList<TRegisterInfo>;
     FLastSetId: LongWord;
     FWriter: TRegisterTransferWriter;
     FIsFlushNeeded: Boolean;
     function InfoOf(Reg: TRegister): TRegisterInfo; inline;
+    { makes room up to this register }
     procedure GrowTable(Reg: TRegister);
     function NextSetId: LongWord; inline;
+    { variables and parameters, as a debugger could look at them }
     function IsObservable(Reg: TRegister): Boolean; inline;
+    { notes that both have the same value, and writes as little as possible }
     procedure Transfer(Input, Output: TRegisterInfo);
+    { writes the copy }
     procedure WriteTransfer(Input, Output: TRegisterInfo);
+    { before the value here is lost: another one of the set must have it }
     procedure CreateMaterializedEquivalent(Info: TRegisterInfo);
+    { makes sure that the value is really there }
     procedure Materialize(Info: TRegisterInfo);
     procedure AddToFlush(Info: TRegisterInfo);
     procedure SetAccumulatorHint(Value: TTypeHint); inline;
@@ -147,6 +162,7 @@ function TBytecodeRegisterAllocator.NewRegisterList(Count: LongInt): TRegisterLi
 begin
   Result := TRegisterList.Create(FNext, Count);
   Inc(FNext, Count);
+  { the count was added already }
   FObserver.OnAllocate(FNext - Count, Count);
 end;
 
@@ -159,6 +175,7 @@ function TBytecodeRegisterAllocator.GrowRegisterList(var List: TRegisterList): T
 begin
   Result := NewRegister;
   List.IncrementCount;
+  { only if nothing else was taken in between }
   Assert(List.Last = Result);
 end;
 
@@ -190,6 +207,7 @@ end;
 
 { --- TRegisterInfo --- }
 
+{ alone in its set at first }
 constructor TBytecodeRegisterOptimizer.TRegisterInfo.Create(AReg: TRegister; ASetId: LongWord; AIsAllocated: Boolean);
 begin
   Reg := AReg;
@@ -202,12 +220,14 @@ begin
   Previous := Self;
 end;
 
+{ out of the ring of its set }
 procedure TBytecodeRegisterOptimizer.TRegisterInfo.Leave;
 begin
   Next.Previous := Previous;
   Previous.Next := Next;
 end;
 
+{ the same value from now on, though not yet in the register itself }
 procedure TBytecodeRegisterOptimizer.TRegisterInfo.JoinSetOf(Info: TRegisterInfo);
 begin
   Leave;
@@ -222,6 +242,7 @@ begin
   TypeHint := Info.TypeHint;
 end;
 
+{ it gets a value of its own }
 procedure TBytecodeRegisterOptimizer.TRegisterInfo.MoveToNewSet(ASetId: LongWord;
   AIsMaterialized, ResetsVariable: Boolean);
 begin
@@ -235,6 +256,7 @@ begin
     Variable := nil;
     IsVariableSure := True;
   end
+  { the value may be the one of the variable, but another way may lead here }
   else if Variable <> nil then
     IsVariableSure := False;
   TypeHint := kAnyHint;
@@ -245,6 +267,7 @@ begin
   Result := MaterializedEquivalentOtherThan(kInvalidRegister);
 end;
 
+{ goes once around the ring }
 function TBytecodeRegisterOptimizer.TRegisterInfo.MaterializedEquivalentOtherThan(Other: TRegister): TRegisterInfo;
 begin
   Result := Self;
@@ -264,6 +287,7 @@ begin
   Info := Next;
   while Info <> Self do
   begin
+    { one is enough }
     if Info.IsMaterialized then
       Exit(nil);
     if Info.IsAllocated and ((Result = nil) or (Info.Reg < Result.Reg)) then
@@ -279,6 +303,7 @@ begin
   Info := Next;
   while Info <> Self do
   begin
+    { their value can be read from the other one }
     if Info.Reg >= FirstTemporary then
       Info.IsMaterialized := False;
     Info := Info.Next;
@@ -296,12 +321,14 @@ begin
   FFirstTemporary := FixedCount;
   FMaximum := FixedCount - 1;
   FWriter := AWriter;
+  { parameters are below 0, but the table begins at 0 }
   FOffset := -RegisterOfParameter(ParameterCount - 1);
   for I := 0 to FOffset + FixedCount - 1 do
     FTable.Add(TRegisterInfo.Create(I - FOffset, NextSetId, True));
   FAccumulator := InfoOf(kAccumulatorRegister);
 end;
 
+{ also for parameters, which are below 0 }
 function TBytecodeRegisterOptimizer.InfoOf(Reg: TRegister): TRegisterInfo;
 begin
   Result := FTable[Reg + FOffset];
@@ -335,6 +362,7 @@ begin
 end;
 
 procedure TBytecodeRegisterOptimizer.DoLdar(Input: TRegister);
+{ nothing is written yet, maybe never }
 begin
   Transfer(InfoOf(Input), FAccumulator);
 end;
@@ -349,6 +377,7 @@ begin
   Transfer(InfoOf(Input), InfoOf(Output));
 end;
 
+{ those whose sets have changed }
 procedure TBytecodeRegisterOptimizer.AddToFlush(Info: TRegisterInfo);
 begin
   FIsFlushNeeded := True;
@@ -368,6 +397,7 @@ begin
     Exit;
   for I := 0 to FNeedingFlush.Count - 1 do
   begin
+    { it may have been dealt with, as part of the set of another }
     Info := FNeedingFlush[I];
     if not Info.NeedsFlush then
       Continue;
@@ -382,9 +412,11 @@ begin
       Info.MoveToNewSet(NextSetId, False, False);
       Continue;
     end;
+    { write what is missing, until each is alone }
     while Materialized.Next <> Materialized do
     begin
       Equivalent := Materialized.Next;
+      { what is not in use needs no value }
       if Equivalent.IsAllocated and not Equivalent.IsMaterialized then
         WriteTransfer(Materialized, Equivalent);
       Equivalent.MoveToNewSet(NextSetId, True, False);
@@ -395,6 +427,7 @@ begin
   FIsFlushNeeded := False;
 end;
 
+{ to and from the accumulator there are shorter bytecodes }
 procedure TBytecodeRegisterOptimizer.WriteTransfer(Input, Output: TRegisterInfo);
 begin
   if Input = FAccumulator then
@@ -417,12 +450,14 @@ begin
     WriteTransfer(Info, Other);
 end;
 
+{ there is always one of the set that has it }
 procedure TBytecodeRegisterOptimizer.Materialize(Info: TRegisterInfo);
 begin
   if not Info.IsMaterialized then
     WriteTransfer(Info.MaterializedEquivalent, Info);
 end;
 
+{ the heart of it: a copy only changes what is known, unless it can be seen }
 procedure TBytecodeRegisterOptimizer.Transfer(Input, Output: TRegisterInfo);
 var
   IsOutputObservable, IsSameSet: Boolean;
@@ -435,6 +470,7 @@ begin
   { the old value may still be needed elsewhere }
   if Output.IsMaterialized then
     CreateMaterializedEquivalent(Output);
+  { the register changes its set }
   if not IsSameSet then
   begin
     AddToFlush(Output);
@@ -457,12 +493,15 @@ begin
   if IsJump(Code) or IsSwitch(Code) or (Code in [TBytecode.kDebugger, TBytecode.kSuspendGenerator,
     TBytecode.kResumeGenerator, TBytecode.kForOfNext]) then
     Flush;
+  { it reads the accumulator }
   if TRegisterUse.kRead in kBytecodes[Code].Use then
     Materialize(FAccumulator);
+  { it changes the accumulator }
   if kBytecodes[Code].Use * [TRegisterUse.kWrite, TRegisterUse.kClobber] <> [] then
     PrepareOutputRegister(kAccumulatorRegister);
 end;
 
+{ its old value may still be needed by others of the set }
 procedure TBytecodeRegisterOptimizer.PrepareOutputRegister(Reg: TRegister);
 var
   Info: TRegisterInfo;
@@ -483,6 +522,7 @@ begin
     PrepareOutputRegister(I);
 end;
 
+{ any register with the same value will do, but not the accumulator }
 function TBytecodeRegisterOptimizer.GetInputRegister(Reg: TRegister): TRegister;
 var
   Info, Other: TRegisterInfo;
@@ -498,6 +538,7 @@ begin
     Materialize(Info);
 end;
 
+{ a list has to be in its own registers, as they are one behind the other }
 function TBytecodeRegisterOptimizer.GetInputRegisters(First: TRegister; Count: LongInt): TRegister;
 var
   I: LongInt;
@@ -509,6 +550,7 @@ begin
   Result := First;
 end;
 
+{ all of the set have the value of this variable }
 procedure TBytecodeRegisterOptimizer.SetVariableInRegister(Variable: TVariable; Reg: TRegister);
 var
   First, Info: TRegisterInfo;
@@ -541,6 +583,7 @@ begin
   Result := InfoOf(Reg).TypeHint;
 end;
 
+{ a register that is given out has a value of its own }
 procedure TBytecodeRegisterOptimizer.OnAllocate(First: TRegister; Count: LongInt);
 var
   I: LongInt;
@@ -556,6 +599,7 @@ begin
   end;
 end;
 
+{ it keeps its value, but nobody needs it any more }
 procedure TBytecodeRegisterOptimizer.OnFree(First: TRegister; Count: LongInt);
 var
   I: LongInt;

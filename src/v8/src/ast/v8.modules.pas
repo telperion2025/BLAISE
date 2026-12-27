@@ -19,6 +19,7 @@ type
     Location: TScriptLocation;
   end;
 
+  { all of one import }
   TImportAttributes = class(TZoneObject)
   public
     { ordered by their keys, each of which is there once }
@@ -27,12 +28,15 @@ type
     function Add(Key, Value: TAstRawString; const Location: TScriptLocation): Boolean;
   end;
 
+  { another module that is needed, and how }
   TAstModuleRequest = class(TZoneObject)
   public
     Specifier: TAstRawString;
     Phase: TModuleImportPhase;
     Attributes: TImportAttributes;
+    { its place in the order of the script, which is the order in which modules are loaded }
     Position, Index: LongInt;
+    { the same module with other attributes is another request }
     function Compare(Other: TAstModuleRequest): LongInt;
   end;
 
@@ -56,10 +60,12 @@ type
   { of a name in the module: is there such a variable? It is used from now on }
   TUseVariable = function(Name: TAstRawString): Boolean of object;
 
+  { all of a module that others need to know }
   TSourceTextModuleDescriptor = class(TZoneObject)
   private
     { in the order that Compare gives }
     FModuleRequests: TZoneList<TAstModuleRequest>;
+    { what is not a variable of this module, and * from others }
     FSpecialExports: TZoneList<TModuleEntry>;
     { these are ordered by their local names }
     FNamespaceImports, FRegularExports, FRegularImports: TZoneList<TModuleEntry>;
@@ -98,6 +104,7 @@ var
   I, Order: LongInt;
   Attribute: TImportAttribute;
 begin
+  { to its place in the order }
   I := 0;
   while I < Items.Count do
   begin
@@ -117,6 +124,7 @@ end;
 
 { --- TAstModuleRequest --- }
 
+{ by the name of the module first }
 function TAstModuleRequest.Compare(Other: TAstModuleRequest): LongInt;
 var
   I: LongInt;
@@ -155,6 +163,7 @@ begin
   List.InsertAt(I, Entry);
 end;
 
+{ the names are few, so all are looked at }
 function FindByLocalName(const List: TZoneList<TModuleEntry>; Name: TAstRawString): TModuleEntry;
 var
   I: LongInt;
@@ -173,6 +182,7 @@ var
   Request: TAstModuleRequest;
   I, Order: LongInt;
 begin
+  { it is only kept if there is none like it }
   Request := TAstModuleRequest.Create;
   Request.Specifier := Specifier;
   Request.Phase := Phase;
@@ -184,6 +194,7 @@ begin
   begin
     Order := Request.Compare(FModuleRequests[I]);
     if Order = 0 then
+      { the module is asked for once, however often it is mentioned }
       Exit(FModuleRequests[I].Index);
     if Order < 0 then
       Break;
@@ -247,6 +258,7 @@ begin
   FSpecialExports.Add(Entry);
 end;
 
+{ has no names, as it is not known which there are }
 procedure TSourceTextModuleDescriptor.AddStarExport(Specifier: TAstRawString; Attributes: TImportAttributes;
   const Location, SpecifierLocation: TScriptLocation);
 var
@@ -257,6 +269,7 @@ begin
   FSpecialExports.Add(Entry);
 end;
 
+{ of all that are twice, the last one in the script is reported }
 function TSourceTextModuleDescriptor.FindDuplicateExport: TModuleEntry;
 var
   { ordered by the places of the names in memory }
@@ -269,6 +282,7 @@ var
   begin
     Low := 0;
     High := Names.Count;
+    { halves the list until the place is found }
     while Low < High do
     begin
       Middle := (Low + High) div 2;
@@ -330,6 +344,7 @@ begin
   FRegularExports := Remaining;
 end;
 
+{ a variable that goes out under two names has one place for its value }
 procedure TSourceTextModuleDescriptor.AssignCellIndices;
 var
   I, Index: LongInt;
@@ -342,9 +357,11 @@ begin
     FRegularExports[I].CellIndex := Index;
   end;
   for I := 0 to FRegularImports.Count - 1 do
+    { below 0, so that the number says which of the two it is }
     FRegularImports[I].CellIndex := -1 - I;
 end;
 
+{ what can only be found out at the end of a module }
 function TSourceTextModuleDescriptor.Validate(UseVariable: TUseVariable;
   Errors: TPendingCompilationErrorHandler): Boolean;
 var

@@ -38,27 +38,39 @@ type
     Offset, Flags: LongInt;
 
     procedure Init(Items: PTagged);
+    { whether this function did not call the next one but waits for it }
     function IsAsync: Boolean; inline;
     function IsStrict: Boolean; inline;
+    { whether it was called with new }
     function IsConstructor: Boolean; inline;
     function IsCombinator: Boolean; inline;
+    { whether it was called without an object, or with the global one }
     function IsToplevel: Boolean;
+    { whether it was called as a method of an object }
     function IsMethodCall: Boolean;
+    { whether the code comes from an eval }
     function IsEval: Boolean;
     { null if there is none }
     function Script: TTagged;
+    { the name of the file or address that the script was loaded with }
     function ScriptName: TTagged;
+    { the same, but a sourceURL comment in the script comes first }
     function ScriptNameOrSourceUrl: TTagged;
+    { the place in the text of the script, as a number of characters from its start }
     function SourcePosition: LongInt;
     { these begin with 1. 0 if there is none }
     procedure GetPlace(out Line, Column: LongInt);
+    { where the function itself begins }
     procedure GetEnclosingPlace(out Line, Column: LongInt);
     { undefined if it is not from an eval }
     function EvalOrigin: TTagged;
     { these are null if there is none }
     function FunctionName: TTagged;
+    { the property under which its object has it }
     function MethodName: TTagged;
+    { what the object seems to be, such as the name of its class }
     function TypeName: TTagged;
+    { the line as it appears in the stack }
     function AsText: TTagged;
   end;
 
@@ -87,6 +99,7 @@ var
   P: PSharedFunctionInfo;
 begin
   P := At(Shared_);
+  { these two are made by the parser and have no name of their own }
   if IsClassStaticInitializerFunction(TFunctionKind(P.Kind)) then
     Exit(AsciiString('<static_initializer>'));
   if IsClassInitializerFunction(TFunctionKind(P.Kind)) then
@@ -100,6 +113,7 @@ function FunctionDebugName(F: TTagged): TTagged;
 var
   P: TOwnProperty;
 begin
+  { a script may have given the function another name }
   if GetOwn(F, KeyOfName(Str[sName]), P) then
   begin
     { unless it is as it was at first }
@@ -108,6 +122,7 @@ begin
   end
   else
   begin
+    { not its own: a static property of the class it extends }
     Result := DataProperty(F, Str[sName]);
     if IsString(Result) then
       Exit;
@@ -134,9 +149,11 @@ begin
     TInstanceType.JS_WEAK_MAP: Result := AsciiString('WeakMap');
     TInstanceType.JS_WEAK_SET: Result := AsciiString('WeakSet');
     TInstanceType.JS_TYPED_ARRAY:
+      { the typed arrays come in the same order in both lists }
       Result := DebugNameOf(JSFunction(Native(TNativeSlot(Ord(TNativeSlot.sUint8Array) + Ord(MapOf(V).ElementsKind) -
         Ord(TElementsKind.UINT8_ELEMENTS)))).Shared);
     TInstanceType.JS_PRIMITIVE_WRAPPER:
+      { a value in an object, like new Number(1) }
       begin
         Value := PJSPrimitiveWrapper(At(V)).Value;
         if IsNumber(Value) then
@@ -155,6 +172,7 @@ begin
   end;
 end;
 
+{ a name that says more than Object }
 function IsGoodName(Name: TTagged): Boolean;
 begin
   Result := (StringLength(Name) > 0) and not StringEquals(Name, AsciiString('Object'));
@@ -167,6 +185,7 @@ var
   Map: PMap;
 begin
   Map := MapOf(V);
+  { a prototype is not made by its constructor, so its map tells nothing }
   if (TypeOf(V) <> TInstanceType.JS_PROXY) and not (TMapFlag.kIsPrototypeMap in Map.Flags) then
   begin
     F := MapConstructor(JSObject(V).Map);
@@ -179,6 +198,7 @@ begin
         Exit;
     end;
   end;
+  { otherwise ask the object and its prototypes, from the nearest on }
   Holder := V;
   while (Holder <> NullValue) and (TypeOf(Holder) <> TInstanceType.JS_PROXY) do
   begin
@@ -194,6 +214,7 @@ begin
     end;
     Holder := MapOf(Holder).Prototype;
   end;
+  { if nothing else is known, the kind of the object }
   Result := ClassNameOf(V);
 end;
 
@@ -207,6 +228,7 @@ begin
   B.AddString(NumberToString(NewNumberFromInt(Value)));
 end;
 
+{ for a function without a name something has to be shown }
 procedure AddName(var B: TStringBuilder; Name: TTagged);
 begin
   if IsNonEmptyString(Name) then
@@ -234,12 +256,14 @@ var
   B: TStringBuilder;
   Line, Column: LongInt;
 begin
+  { with a sourceURL the text needs no more than that }
   Result := NameOrSourceUrl(Script);
   if IsString(Result) then
     Exit;
   P := At(Script);
   B.Init;
   B.AddAscii('eval at ');
+  { it is not known which function called eval }
   if P.EvalFromShared = 0 then
     B.AddAscii('<anonymous>')
   else
@@ -249,8 +273,10 @@ begin
     if From <> 0 then
     begin
       B.AddAscii(' (');
+      { the eval may be within another eval }
       if IsEvalScript(From) then
         B.AddString(FormatEvalOrigin(From))
+      { the place of the call in that script }
       else if IsString(PScript(At(From)).Name) then
       begin
         B.AddString(PScript(At(From)).Name);
@@ -298,6 +324,7 @@ begin
   Result := Flags and kSiteIsCombinator <> 0;
 end;
 
+{ a call with undefined, null or the global object as this }
 function TCallSiteInfo.IsToplevel: Boolean;
 begin
   Result := IsNullOrUndefined(Receiver) or HasType(Receiver, TInstanceType.JS_GLOBAL_PROXY);
@@ -311,6 +338,7 @@ end;
 function TCallSiteInfo.Script: TTagged;
 begin
   Result := Shared(JSFunction(Function_).Shared).Script;
+  { a function that is written in Pascal has no script }
   if Result = 0 then
     Result := NullValue;
 end;
@@ -336,6 +364,7 @@ end;
 
 function TCallSiteInfo.SourcePosition: LongInt;
 begin
+  { its offset is the index of the promise, not a place in bytecode }
   if IsCombinator then
     Exit(Offset);
   Result := PositionOfOffset(JSFunction(Function_).Shared, Offset);
@@ -343,6 +372,7 @@ begin
     Result := 0;
 end;
 
+{ lines and columns are counted from 0 inside, and from 1 for people }
 procedure TCallSiteInfo.GetPlace(out Line, Column: LongInt);
 var
   Position: LongInt;
@@ -367,6 +397,7 @@ begin
   Column := 0;
   if Script = NullValue then
     Exit;
+  { the word function if there is one, or else where its parameters begin }
   Position := Shared(JSFunction(Function_).Shared).FunctionTokenPosition;
   if Position < 0 then
     Position := Shared(JSFunction(Function_).Shared).StartPosition;
@@ -391,9 +422,11 @@ begin
   { a few functions of Pascal have a longer name for this }
   if (P.Script = 0) and (StringLength(P.InferredName) > 0) then
     Exit(P.InferredName);
+  { the usual name }
   Result := FunctionDebugName(Function_);
   if StringLength(Result) > 0 then
     Exit;
+  { the code of an eval itself has no name }
   if IsEval then
     Result := Str[sEval]
   else
@@ -408,6 +441,7 @@ var
   I: LongInt;
   IsIt: Boolean;
 begin
+  { undefined means that nothing was found so far }
   Result := UndefinedValue;
   Holder := V;
   while (Holder <> NullValue) and (TypeOf(Holder) <> TInstanceType.JS_PROXY) do
@@ -416,13 +450,16 @@ begin
     for I := 0 to FixedArray(Keys).Length - 1 do
     begin
       Key := FixedArray(Keys).Items[I];
+      { skip properties that are numbers, and those that are hidden }
       if not GetOwn(Holder, ToPropertyKey(Key), P) or (ToPropertyKey(Key).Name = 0) or (P.Attributes and kDontEnum <>
         0) then
         Continue;
+      { a getter or a setter counts as well }
       if P.Kind = TPropertyKind.kAccessor then
         IsIt := (PAccessorPair(At(P.Value)).Getter = F) or (PAccessorPair(At(P.Value)).Setter = F)
       else
         IsIt := (P.Kind = TPropertyKind.kData) and (P.Value = F);
+      { found under a second name, so that no name is the right one }
       if IsIt and (Result <> Key) then
         if Result = UndefinedValue then
           Result := Key
@@ -431,6 +468,7 @@ begin
     end;
     Holder := MapOf(Holder).Prototype;
   end;
+  { to the outside there is no difference between none and several }
   if Result = UndefinedValue then
     Result := NullValue;
 end;
@@ -446,10 +484,12 @@ begin
   if IsNullOrUndefined(Receiver) then
     Exit(NullValue);
   S := At(JSFunction(Function_).Shared);
+  { the code that sets up the fields of a class is no method }
   if IsClassInitializerFunction(TFunctionKind(S.Kind)) then
     Exit(NullValue);
   V := ToObject(Receiver);
   Name := S.Name;
+  { the name of a getter or setter begins with get or set and a space }
   if (StringLength(Name) >= 4) and (CharCodeAt(Name, 3) = 32) and ((CharCodeAt(Name, 0) = Ord('g')) or
     (CharCodeAt(Name, 0) = Ord('s'))) and (CharCodeAt(Name, 1) = Ord('e')) and (CharCodeAt(Name, 2) = Ord('t')) then
     Name := SubString(Name, 4, StringLength(Name))
@@ -465,6 +505,7 @@ begin
         Break;
       end;
   end;
+  { try this name first, because it is nearly always the right one }
   if StringLength(Name) > 0 then
   begin
     Name := Internalize(Name);
@@ -478,11 +519,13 @@ begin
         if (P.Kind = TPropertyKind.kAccessor) and ((PAccessorPair(At(P.Value)).Getter = Function_) or
           (PAccessorPair(At(P.Value)).Setter = Function_)) then
           Exit(Name);
+        { the nearest property of that name hides all others }
         Break;
       end;
       Holder := MapOf(Holder).Prototype;
     end;
   end;
+  { the name does not lead there, so look through all properties }
   Result := InferMethodName(V, Function_);
 end;
 
@@ -490,11 +533,13 @@ function TCallSiteInfo.TypeName: TTagged;
 var
   V: TTagged;
 begin
+  { only a method call has an object that is worth a name }
   if not IsMethodCall then
     Exit(NullValue);
   V := ToObject(Receiver);
   if TypeOf(V) = TInstanceType.JS_PROXY then
     Exit(AsciiString('Proxy'));
+  { a static method: the name of the class itself }
   if IsJSFunction(V) then
   begin
     Result := FunctionDebugName(V);
@@ -512,6 +557,7 @@ var
   Line, Column: LongInt;
 begin
   Name := Site.ScriptNameOrSourceUrl;
+  { where the eval was called comes first }
   if not IsString(Name) and Site.IsEval then
   begin
     B.AddString(Site.EvalOrigin);
@@ -519,6 +565,7 @@ begin
   end;
   AddName(B, Name);
   Site.GetPlace(Line, Column);
+  { 0 means that the place is not known }
   if Line > 0 then
   begin
     B.AddAscii(':');
@@ -536,6 +583,7 @@ var
 begin
   A := Chars(Name);
   B := Chars(Method);
+  { the name has to end with the method, and what comes before must be a dot or a space }
   Start := A.Length - B.Length;
   Result := (Start >= 0) and CharsEqual(A, Start, B, 0, B.Length) and ((Start = 0) or
     (CharAt(A, Start - 1) = Ord('.')) or (CharAt(A, Start - 1) = Ord(' ')));
@@ -562,14 +610,17 @@ begin
   Type_ := Site.TypeName;
   Method := Site.MethodName;
   Name := Site.FunctionName;
+  { for example Type.name [as method] }
   if IsNonEmptyString(Name) then
   begin
+    { the type is only put before a plain name, and not before one like a.b }
     if IsNonEmptyString(Type_) and IsIdentifier(Name) and not StringEquals(Name, Type_) then
     begin
       B.AddString(Type_);
       B.AddAscii('.');
     end;
     B.AddString(Name);
+    { the object has it under another name than its own }
     if IsNonEmptyString(Method) and not EndsWithMethodName(Name, Method) then
     begin
       B.AddAscii(' [as ');
@@ -578,6 +629,7 @@ begin
     end;
     Exit;
   end;
+  { a function without a name: only the type and the method }
   if IsNonEmptyString(Type_) then
   begin
     B.AddString(Type_);
@@ -595,7 +647,9 @@ begin
   Name := FunctionName;
   if IsAsync then
   begin
+    { a function that waits in the stack of an async one }
     B.AddAscii('async ');
+    { like: async Promise.all (index 0) }
     if IsCombinator then
     begin
       if IsNonEmptyString(Name) then
@@ -607,6 +661,7 @@ begin
       Exit(B.Finish);
     end;
   end;
+  { the forms are: Type.method (place), new Name (place), name (place), or only the place }
   if IsMethodCall then
     AddMethodCall(B, Self)
   else if IsConstructor then
@@ -640,9 +695,11 @@ begin
   F := Native(TNativeSlot.sCallSiteFunction);
   for I := 0 to Count - 1 do
   begin
+    { a copy of the four values of each function }
     Values := NewFixedArray(kSiteSize);
     for J := 0 to kSiteSize - 1 do
       FixedArray(Values).Items[J] := FixedArray(Sites).Items[I * kSiteSize + J];
+    { an object with the methods getFileName, getLineNumber and so on }
     Site := NewJSObjectFromMap(InitialMap(F));
     SetOwnProperty(Site, KeyOfName(Sym[yCallSiteInfo]), Values, kDontEnum);
     FixedArray(List).Items[I] := Site;
@@ -652,6 +709,7 @@ end;
 
 function FormatStackTrace(Error, Sites: TTagged): TTagged;
 var
+  { the calls that may throw are small procedures, so that TryRun can catch it }
   Text, Prepare, Function_: TTagged;
   B: TStringBuilder;
   I: LongInt;
@@ -682,6 +740,7 @@ var
   { of what was thrown }
   procedure AddOther(Last: PAnsiChar);
   begin
+    { a script that is to be stopped must not go on here }
     if IsTerminating then
       Rethrow;
     if TryRun(MakeOther) then
@@ -699,24 +758,29 @@ var
 var
   IsDone: Boolean;
 begin
+  { not again within itself, and not if there is little stack left }
   if not IsFormatting and not IsStackLow then
   begin
     Function_ := 0;
+    { the page that the error comes from may be another one than this }
     if MapOf(Error).NativeContext <> 0 then
       Function_ := NativeOf(MapOf(Error).NativeContext, TNativeSlot.sErrorFunction);
     if not IsReceiver(Function_) then
       Function_ := Native(TNativeSlot.sErrorFunction);
+    { Error.prepareStackTrace is something of V8 that many programs use }
     Prepare := GetProperty(Function_, InternalizeAscii('prepareStackTrace'));
     if IsJSFunction(Prepare) then
     begin
       IsFormatting := True;
       IsDone := TryRun(CallPrepare);
       IsFormatting := False;
+      { what that function throws goes on to the script }
       if not IsDone then
         Rethrow;
       Exit(Text);
     end;
   end;
+  { first the error itself, and then a line for each function }
   B.Init(256);
   if TryRun(MakeHeader) then
     B.AddString(Text)

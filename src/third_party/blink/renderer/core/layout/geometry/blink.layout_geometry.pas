@@ -16,10 +16,13 @@ interface
 uses gfx.geometry, blink.layout_unit, blink.text_direction, blink.writing_mode;
 
 type
+  { on the screen. A layout unit is a 64th of a pixel }
   TPhysicalSize = record
     Width, Height: TLayoutUnit;
     class function Create(const AWidth, AHeight: TLayoutUnit): TPhysicalSize; static; inline;
+    { no width or no height }
     function IsEmpty: Boolean; inline;
+    { neither width nor height }
     function IsZero: Boolean; inline;
     function HasFraction: Boolean;
     { the largest or the smallest with the ratio of Aspect that fits, or covers }
@@ -28,6 +31,7 @@ type
     class operator NotEqual(const A, B: TPhysicalSize): Boolean; inline;
   end;
 
+  { from the upper left corner of the box around it }
   TPhysicalOffset = record
     Left, Top: TLayoutUnit;
     class function Create(const ALeft, ATop: TLayoutUnit): TPhysicalOffset; static; inline;
@@ -44,10 +48,12 @@ type
   TPhysicalBoxStrut = record
     Top, Right, Bottom, Left: TLayoutUnit;
     class function Create(const ATop, ARight, ABottom, ALeft: TLayoutUnit): TPhysicalBoxStrut; static; inline;
+    { how far the upper left corner moves }
     function Offset: TPhysicalOffset; inline;
     function HorizontalSum: TLayoutUnit; inline;
     function VerticalSum: TLayoutUnit; inline;
     function IsZero: Boolean; inline;
+    { the larger of both on each side }
     procedure Unite(const Other: TPhysicalBoxStrut);
     class operator Negative(const A: TPhysicalBoxStrut): TPhysicalBoxStrut;
     class operator Add(const A, B: TPhysicalBoxStrut): TPhysicalBoxStrut;
@@ -68,19 +74,25 @@ type
     { the least around it }
     class function EnclosingRect(const R: TRectF): TPhysicalRect; static;
     function IsEmpty: Boolean; inline;
+    { is all of it within this one? }
     function Contains(const Other: TPhysicalRect): Boolean; overload;
     function Contains(const Point: TPhysicalOffset): Boolean; overload;
+    { one that is empty does not }
     function Intersects(const Other: TPhysicalRect): Boolean;
     { nothing changes if Other is empty }
     procedure Unite(const Other: TPhysicalRect);
     { unless Other has neither width nor height }
     procedure UniteIfNonZero(const Other: TPhysicalRect);
+    { as if a point were a part of it }
     procedure UniteEvenIfEmpty(const Other: TPhysicalRect);
+    { what both have in common }
     procedure Intersect(const Other: TPhysicalRect);
     { False if they do not even touch }
     function InclusiveIntersect(const Other: TPhysicalRect): Boolean;
+    { larger by that on each side, or smaller }
     procedure Expand(const Strut: TPhysicalBoxStrut);
     procedure Contract(const Strut: TPhysicalBoxStrut);
+    { the same on all sides }
     procedure Inflate(const D: TLayoutUnit);
     function ToRectF: TRectF; inline;
     { around it, all sides on whole pixels }
@@ -95,10 +107,12 @@ type
     class operator Equal(const A, B: TPhysicalRect): Boolean; inline;
   end;
 
+  { the four sides as the text runs: along the lines, and from block to block }
   TBoxStrut = record
     InlineStart, InlineEnd, BlockStart, BlockEnd: TLayoutUnit;
     class function Create(const AInlineStart, AInlineEnd, ABlockStart, ABlockEnd: TLayoutUnit): TBoxStrut; static;
       inline;
+    { from the left of the line, whichever way text runs }
     function LineLeft(Direction: TTextDirection): TLayoutUnit; inline;
     function LineRight(Direction: TTextDirection): TLayoutUnit; inline;
     function InlineSum: TLayoutUnit; inline;
@@ -106,6 +120,7 @@ type
     function IsEmpty: Boolean; inline;
     { the lesser of both on each side }
     procedure Intersect(const Other: TBoxStrut);
+    { to top, right, bottom and left }
     function ToPhysical(const Mode: TWritingDirectionMode): TPhysicalBoxStrut;
     class operator Add(const A, B: TBoxStrut): TBoxStrut; inline;
     class operator Subtract(const A, B: TBoxStrut): TBoxStrut; inline;
@@ -122,11 +137,13 @@ type
     function IsEmpty: Boolean; inline;
   end;
 
+  { along the lines, and across them }
   TLogicalSize = record
     InlineSize, BlockSize: TLayoutUnit;
     class function Create(const AInlineSize, ABlockSize: TLayoutUnit): TLogicalSize; static; inline;
     function IsEmpty: Boolean; inline;
     function ClampNegativeToZero: TLogicalSize; inline;
+    { an unknown size is taken as 0 }
     function ClampIndefiniteToZero: TLogicalSize; inline;
     function ToPhysical(Mode: TWritingMode): TPhysicalSize; inline;
     class operator Add(const A: TLogicalSize; const B: TBoxStrut): TLogicalSize; inline;
@@ -135,6 +152,7 @@ type
     class operator NotEqual(const A, B: TLogicalSize): Boolean; inline;
   end;
 
+  { from where lines and blocks begin }
   TLogicalOffset = record
     InlineOffset, BlockOffset: TLayoutUnit;
     class function Create(const AInlineOffset, ABlockOffset: TLayoutUnit): TLogicalOffset; static; inline;
@@ -158,6 +176,7 @@ type
     procedure Unite(const Other: TLogicalRect);
     procedure UniteEvenIfEmpty(const Other: TLogicalRect);
     procedure Contract(const Strut: TBoxStrut);
+    { moves one side and leaves the other where it is }
     procedure ShiftInlineStartEdgeTo(const Edge: TLayoutUnit);
     procedure ShiftBlockStartEdgeTo(const Edge: TLayoutUnit);
     procedure ShiftInlineEndEdgeTo(const Edge: TLayoutUnit); inline;
@@ -172,8 +191,11 @@ type
     IsQuirkyContainerStart: Boolean;
     DiscardMargins: Boolean;
     TrimLeadingMargins: Boolean;
+    { IsQuirky: a margin that the browser gave, and not the page }
     procedure Append(const Value: TLayoutUnit; IsQuirky: Boolean);
+    { the two together: the margin that is seen }
     function Sum: TLayoutUnit;
+    { without those of the browser }
     function QuirkyContainerSum: TLayoutUnit;
     function IsEmpty: Boolean;
     class operator Equal(const A, B: TMarginStrut): Boolean;
@@ -196,16 +218,21 @@ type
     class operator Equal(const A, B: TBfcRect): Boolean; inline;
   end;
 
+  { how narrow something can be, and how wide it wants to be. Or two limits }
   TMinMaxSizes = record
     MinSize, MaxSize: TLayoutUnit;
     class function Create(const AMin, AMax: TLayoutUnit): TMinMaxSizes; overload; static; inline;
     class function Create(const Both: TLayoutUnit): TMinMaxSizes; overload; static; inline;
     { no limits }
     function IsEmpty: Boolean; inline;
+    { each at least as large as the other one }
     procedure Encompass(const Other: TMinMaxSizes); overload;
     procedure Encompass(const Value: TLayoutUnit); overload;
+    { each at most that }
     procedure Constrain(const Value: TLayoutUnit);
+    { as wide as is available, but within the two }
     function ShrinkToFit(const Available: TLayoutUnit): TLayoutUnit;
+    { if they contradict each other the lesser limit wins }
     function ClampSizeToMinAndMax(const Size: TLayoutUnit): TLayoutUnit;
     class operator Add(const A, B: TMinMaxSizes): TMinMaxSizes; inline;
     class operator Add(const A: TMinMaxSizes; const B: TLayoutUnit): TMinMaxSizes; inline;
@@ -213,10 +240,12 @@ type
     class operator Equal(const A, B: TMinMaxSizes): Boolean; inline;
   end;
 
+  { the same, and what it depends on }
   TMinMaxSizesResult = record
     Sizes: TMinMaxSizes;
     { would be others if the height around it were another }
     DependsOnBlockConstraints: Boolean;
+    { a height and a ratio gave the width }
     AppliedAspectRatio: Boolean;
     class function Create(const ASizes: TMinMaxSizes; DependsOnBlock: Boolean = False;
       Applied: Boolean = False): TMinMaxSizesResult; static; inline;
@@ -230,6 +259,8 @@ type
       overload; static; inline;
     class function Create(const AMode: TWritingDirectionMode; const AOuterSize: TLogicalSize): TWritingModeConverter;
       overload; static; inline;
+    { InnerSize: of what is at Offset, as the corner that counts may be another
+      one }
     function ToLogical(const Offset: TPhysicalOffset; const InnerSize: TPhysicalSize): TLogicalOffset; overload;
     function ToLogical(const Size: TPhysicalSize): TLogicalSize; overload; inline;
     function ToLogical(const Rect: TPhysicalRect): TLogicalRect; overload;
@@ -238,12 +269,14 @@ type
     function ToPhysical(const Rect: TLogicalRect): TPhysicalRect; overload;
   end;
 
+  { which side of a box is at the point }
   TInlineEdge = (kInlineStart, kInlineCenter, kInlineEnd);
   TBlockEdge = (kBlockStart, kBlockCenter, kBlockEnd);
   TLogicalAlignmentDirection = (kBlock, kInline);
   THorizontalEdge = (kLeft, kHorizontalCenter, kRight);
   TVerticalEdge = (kTop, kVerticalCenter, kBottom);
 
+  { as it is on the screen }
   TPhysicalStaticPosition = record
     Offset: TPhysicalOffset;
     HorizontalEdge: THorizontalEdge;
@@ -265,6 +298,7 @@ type
     function ToPhysical(const Converter: TWritingModeConverter): TPhysicalStaticPosition;
   end;
 
+  { of a box before its children are laid out }
   TFragmentGeometry = record
     BorderBoxSize: TLogicalSize;
     Border, Scrollbar, Padding: TBoxStrut;
@@ -273,6 +307,7 @@ type
 const
   kIndefiniteLogicalSize: TLogicalSize = (InlineSize: (FValue: -64); BlockSize: (FValue: -64));
 
+{ turns width and height as Mode says }
 function ToLogicalSize(const Size: TPhysicalSize; Mode: TWritingMode): TLogicalSize; inline;
 function ToLogicalStrut(const Strut: TPhysicalBoxStrut; const Mode: TWritingDirectionMode): TBoxStrut;
 { to whole pixels, as it is drawn: neighbours stay neighbours }
@@ -297,6 +332,7 @@ begin
   if B < A then Result := B else Result := A;
 end;
 
+{ swaps the two }
 procedure Exchange(var A, B: TLayoutUnit);
 var Kept: TLayoutUnit;
 begin
@@ -331,7 +367,9 @@ end;
 function TPhysicalSize.FitToAspectRatio(const Aspect: TPhysicalSize; Grows: Boolean): TPhysicalSize;
 var ConstrainedHeight: TLayoutUnit;
 begin
+  { the height that goes with this width }
   ConstrainedHeight := Width.MulDiv(Aspect.Height, Aspect.Width);
+  { it does not fit: then the height is what counts }
   if Grows and (ConstrainedHeight < Height) or not Grows and (ConstrainedHeight > Height) then
     Result := TPhysicalSize.Create(Height.MulDiv(Aspect.Width, Aspect.Height), Height)
   else Result := TPhysicalSize.Create(Width, ConstrainedHeight);
@@ -350,6 +388,7 @@ end;
 function LayoutRatioFromSizeF(const Ratio: TSizeF): TPhysicalSize;
 var Initial, X: Single; H0, H1, H2, K0, K1, K2, A: Int64; I: LongInt;
 begin
+  { good enough if both numbers are layout units as they are }
   Result := TPhysicalSize.Create(LayoutUnit(Ratio.Width), LayoutUnit(Ratio.Height));
   if (Result.Width.ToFloat = Ratio.Width) and (Result.Height.ToFloat = Ratio.Height) or Ratio.IsEmpty then Exit;
   if Ratio.Width = Ratio.Height then Exit(TPhysicalSize.Create(LayoutUnit(1), LayoutUnit(1)));
@@ -360,14 +399,17 @@ begin
   H1 := 1;
   K0 := 1;
   K1 := 0;
+  { each step gives a better fraction. The one before it is kept for the next }
   for I := 1 to 16 do
   begin
     if IsNan(X) or IsInfinite(X) then Break;
+    { exact enough }
     if (K1 <> 0) and (Abs(Initial - Single(Single(H1) / K1)) < 0.000001) then Break;
     if X >= High(LongInt) then Break;
     A := Math.Floor(X);
     H2 := H1 * A + H0;
     K2 := K1 * A + K0;
+    { the numbers would get too large }
     if (H2 >= High(LongInt)) or (K2 >= High(LongInt)) then Break;
     H0 := H1;
     K0 := K1;
@@ -376,6 +418,7 @@ begin
     if X = A then Break;
     X := 1 / Single(X - A);
   end;
+  { there is no ratio that could be written }
   if (H1 = 0) or (K1 = 0) then Exit;
   Result := TPhysicalSize.Create(TLayoutUnit.FromRawValue(H1), TLayoutUnit.FromRawValue(K1));
 end;
@@ -488,12 +531,14 @@ end;
 function ToLogicalStrut(const Strut: TPhysicalBoxStrut; const Mode: TWritingDirectionMode): TBoxStrut;
 begin
   with Strut do
+    { where lines and blocks begin differs from mode to mode }
     case Mode.WritingMode of
       TWritingMode.kHorizontalTb: Result := TBoxStrut.Create(Left, Right, Top, Bottom);
       TWritingMode.kVerticalRl, TWritingMode.kSidewaysRl: Result := TBoxStrut.Create(Top, Bottom, Right, Left);
       TWritingMode.kVerticalLr: Result := TBoxStrut.Create(Top, Bottom, Left, Right);
       TWritingMode.kSidewaysLr: Result := TBoxStrut.Create(Bottom, Top, Left, Right);
     end;
+  { only the two ends of the lines change }
   if Mode.IsRtl then Exchange(Result.InlineStart, Result.InlineEnd);
 end;
 
@@ -513,6 +558,7 @@ end;
 
 class function TPhysicalRect.EnclosingRect(const R: TRectF): TPhysicalRect;
 begin
+  { outwards on all sides }
   Result.Offset.Left := TLayoutUnit.FromFloatFloor(R.X);
   Result.Offset.Top := TLayoutUnit.FromFloatFloor(R.Y);
   Result.Size.Width := TLayoutUnit.FromFloatCeil(R.Right) - Result.Offset.Left;
@@ -552,6 +598,7 @@ end;
 
 procedure TPhysicalRect.Unite(const Other: TPhysicalRect);
 begin
+  { an empty one adds nothing }
   if Other.IsEmpty then Exit;
   if IsEmpty then Self := Other else UniteEvenIfEmpty(Other);
 end;
@@ -565,6 +612,7 @@ end;
 procedure TPhysicalRect.UniteEvenIfEmpty(const Other: TPhysicalRect);
 var NewRight, NewBottom: TLayoutUnit;
 begin
+  { taken from the far sides, so that they stay exact }
   NewRight := MaxUnit(Right, Other.Right);
   NewBottom := MaxUnit(Bottom, Other.Bottom);
   Size := TPhysicalSize.Create(NewRight - MinUnit(Left, Other.Left), NewBottom - MinUnit(Top, Other.Top));
@@ -580,6 +628,7 @@ end;
 function TPhysicalRect.InclusiveIntersect(const Other: TPhysicalRect): Boolean;
 var NewOffset, NewEnd: TPhysicalOffset;
 begin
+  { the greater of the starts and the lesser of the ends }
   NewOffset := TPhysicalOffset.Create(MaxUnit(Left, Other.Left), MaxUnit(Top, Other.Top));
   NewEnd := TPhysicalOffset.Create(MinUnit(Right, Other.Right), MinUnit(Bottom, Other.Bottom));
   Result := (NewOffset.Left <= NewEnd.Left) and (NewOffset.Top <= NewEnd.Top);
@@ -594,6 +643,7 @@ end;
 
 procedure TPhysicalRect.Expand(const Strut: TPhysicalBoxStrut);
 begin
+  { outwards, so the corner goes the other way }
   Offset.Top := Offset.Top - Strut.Top;
   Offset.Left := Offset.Left - Strut.Left;
   Size.Width := Size.Width + Strut.HorizontalSum;
@@ -635,11 +685,14 @@ begin
   Result := (A.Offset = B.Offset) and (A.Size = B.Size);
 end;
 
+{ a size goes with its place: a box that ends where the next one begins has no
+  gap to it }
 function SnapSizeToPixel(const Size, Location: TLayoutUnit): LongInt;
 var Fraction: TLayoutUnit;
 begin
   Fraction := Location.Fraction;
   Result := (Fraction + Size).Round - Fraction.Round;
+  { something thin does not vanish }
   if (Result = 0) and (Size.Abs.RawValue > 4) then
     if Size > 0 then Result := 1 else Result := -1;
 end;
@@ -699,6 +752,7 @@ begin
 end;
 
 function TBoxStrut.ToPhysical(const Mode: TWritingDirectionMode): TPhysicalBoxStrut;
+{ the two ends of the line, from left or top }
 var First, Last: TLayoutUnit;
 begin
   First := InlineStart;
@@ -788,6 +842,7 @@ end;
 
 function TLogicalSize.ToPhysical(Mode: TWritingMode): TPhysicalSize;
 begin
+  { lines from left to right: the width is along them }
   if IsHorizontalWritingMode(Mode) then Result := TPhysicalSize.Create(InlineSize, BlockSize)
   else Result := TPhysicalSize.Create(BlockSize, InlineSize);
 end;
@@ -892,6 +947,7 @@ end;
 procedure TLogicalRect.UniteEvenIfEmpty(const Other: TLogicalRect);
 var NewEnd: TLogicalOffset;
 begin
+  { the ends first, as above for the physical one }
   NewEnd := TLogicalOffset.Create(MaxUnit(InlineEndOffset, Other.InlineEndOffset),
     MaxUnit(BlockEndOffset, Other.BlockEndOffset));
   Size := TLogicalSize.Create(NewEnd.InlineOffset - MinUnit(Offset.InlineOffset, Other.Offset.InlineOffset),
@@ -908,6 +964,7 @@ end;
 
 procedure TLogicalRect.ShiftInlineStartEdgeTo(const Edge: TLayoutUnit);
 begin
+  { the end stays, so the size changes }
   Size.InlineSize := (InlineEndOffset - Edge).ClampNegativeToZero;
   Offset.InlineOffset := Edge;
 end;
@@ -932,7 +989,9 @@ end;
 
 procedure TMarginStrut.Append(const Value: TLayoutUnit; IsQuirky: Boolean);
 begin
+  { at the beginning of a body or a cell those of the browser do not count }
   if IsQuirkyContainerStart and IsQuirky or TrimLeadingMargins then Exit;
+  { the least negative one is kept apart from the greatest positive one }
   if Value < 0 then NegativeMargin := MinUnit(Value, NegativeMargin)
   else if IsQuirky then QuirkyPositiveMargin := MaxUnit(Value, QuirkyPositiveMargin)
   else PositiveMargin := MaxUnit(Value, PositiveMargin);
@@ -941,6 +1000,7 @@ end;
 function TMarginStrut.Sum: TLayoutUnit;
 begin
   if DiscardMargins then Result := LayoutUnit(0)
+  { a negative margin takes from the positive one }
   else Result := MaxUnit(QuirkyPositiveMargin, PositiveMargin) + NegativeMargin;
 end;
 
@@ -982,6 +1042,7 @@ end;
 
 class function TBfcRect.Create(const AStart, AEnd: TBfcOffset): TBfcRect;
 begin
+  { floats need rectangles that are not turned round }
   Assert((AEnd.LineOffset >= AStart.LineOffset) and (AEnd.BlockOffset >= AStart.BlockOffset));
   Result.StartOffset := AStart;
   Result.EndOffset := AEnd;
@@ -989,6 +1050,7 @@ end;
 
 function TBfcRect.BlockSize: TLayoutUnit;
 begin
+  { without end minus something is still without end }
   if EndOffset.BlockOffset = TLayoutUnit.Max then Result := TLayoutUnit.Max
   else Result := EndOffset.BlockOffset - StartOffset.BlockOffset;
 end;
@@ -1050,6 +1112,7 @@ end;
 
 function TMinMaxSizes.ClampSizeToMinAndMax(const Size: TLayoutUnit): TLayoutUnit;
 begin
+  { the lower limit is looked at last }
   Result := MaxUnit(MinSize, MinUnit(Size, MaxSize));
 end;
 
@@ -1100,6 +1163,7 @@ begin
   Result.OuterSize := AOuterSize.ToPhysical(AMode.WritingMode);
 end;
 
+{ from the other side the size of the thing itself has to come off too }
 function TWritingModeConverter.ToLogical(const Offset: TPhysicalOffset; const InnerSize: TPhysicalSize):
   TLogicalOffset;
 var X, Y: TLayoutUnit;
@@ -1108,6 +1172,7 @@ begin
   Y := Offset.Top;
   if Mode.IsFlippedX then X := OuterSize.Width - X - InnerSize.Width;
   if Mode.IsFlippedY then Y := OuterSize.Height - Y - InnerSize.Height;
+  { for lines from above to below the two change places }
   if Mode.IsHorizontal then Result := TLogicalOffset.Create(X, Y) else Result := TLogicalOffset.Create(Y, X);
 end;
 
@@ -1125,6 +1190,7 @@ end;
 function TWritingModeConverter.ToPhysical(const Offset: TLogicalOffset; const InnerSize: TPhysicalSize):
   TPhysicalOffset;
 begin
+  { the same steps the other way round }
   if Mode.IsHorizontal then Result := TPhysicalOffset.Create(Offset.InlineOffset, Offset.BlockOffset)
   else Result := TPhysicalOffset.Create(Offset.BlockOffset, Offset.InlineOffset);
   if Mode.IsFlippedX then Result.Left := OuterSize.Width - Result.Left - InnerSize.Width;
@@ -1163,6 +1229,7 @@ class function TLogicalStaticPosition.FromPhysical(const Position: TPhysicalStat
   const Converter: TWritingModeConverter): TLogicalStaticPosition;
 var X, Y: LongInt;
 begin
+  { a point has no size }
   Result.Offset := Converter.ToLogical(Position.Offset, Default(TPhysicalSize));
   X := Turned(Ord(Position.HorizontalEdge), Converter.Mode.IsFlippedX);
   Y := Turned(Ord(Position.VerticalEdge), Converter.Mode.IsFlippedY);
@@ -1176,6 +1243,7 @@ begin
     Result.InlineEdge := TInlineEdge(Y);
     Result.BlockEdge := TBlockEdge(X);
   end;
+  { is align-self along the lines of this mode, or across? }
   if Position.AlignSelfIsHorizontal = Converter.Mode.IsHorizontal then
     Result.AlignSelfDirection := TLogicalAlignmentDirection.kInline
   else Result.AlignSelfDirection := TLogicalAlignmentDirection.kBlock;

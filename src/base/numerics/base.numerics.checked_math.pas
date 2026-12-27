@@ -24,23 +24,34 @@ type
   { T is a whole number of any size }
   TCheckedNumeric<T> = record
   private
+    { has no meaning once FValid is False }
     FValue: T;
+    { a calculation can make it False, but never True again }
     FValid: Boolean;
     function Wide: TWideNumber; inline;
+    { the number, if OK and if it fits into a T }
     class function Make(OK: Boolean; const R: TWideNumber): TCheckedNumeric<T>; static;
   public
+    { a new one is 0, and valid }
     class operator Initialize(var X: TCheckedNumeric<T>);
+    { a number that does not fit makes one that is not valid }
     class operator Implicit(A: Int64): TCheckedNumeric<T>;
     class operator Implicit(A: QWord): TCheckedNumeric<T>;
+    { has everything fitted so far? }
     function IsValid: Boolean; inline;
     { ends the program if something has not fitted }
     function ValueOrDie: T;
+    { Default if something has not fitted }
     function ValueOrDefault(Default: T): T;
     { leaves it alone if something has not fitted }
     function AssignIfValid(var Value: T): Boolean;
+    { not valid for the smallest number with a sign, whose size does not fit }
     function Abs: TCheckedNumeric<T>;
     function Max(const B: TCheckedNumeric<T>): TCheckedNumeric<T>;
     function Min(const B: TCheckedNumeric<T>): TCheckedNumeric<T>;
+    { For each of these there are four: with two checked numbers, or with a
+      plain one on either side. The result is not valid if one of them was not,
+      if it does not fit, or if it was divided by 0 }
     class operator Add(const A, B: TCheckedNumeric<T>): TCheckedNumeric<T>;
     class operator Add(const A: TCheckedNumeric<T>; B: Int64): TCheckedNumeric<T>;
     class operator Add(const A: TCheckedNumeric<T>; B: QWord): TCheckedNumeric<T>;
@@ -68,12 +79,17 @@ type
     class operator BitwiseOr(const A: TCheckedNumeric<T>; B: Int64): TCheckedNumeric<T>;
     class operator BitwiseXor(const A, B: TCheckedNumeric<T>): TCheckedNumeric<T>;
     class operator BitwiseXor(const A: TCheckedNumeric<T>; B: Int64): TCheckedNumeric<T>;
+    { not valid if bits that count would get lost, or if A is below 0 }
     class operator LeftShift(const A: TCheckedNumeric<T>; Shift: Int64): TCheckedNumeric<T>;
+    { not valid if it is moved by as many bits as there are, or more. A sign
+      stays }
     class operator RightShift(const A: TCheckedNumeric<T>; Shift: Int64): TCheckedNumeric<T>;
+    { all bits the other way round }
     class operator LogicalNot(const A: TCheckedNumeric<T>): TCheckedNumeric<T>;
     class operator Negative(const A: TCheckedNumeric<T>): TCheckedNumeric<T>;
   end;
 
+  { what Operate can do. Each takes numbers of up to 64 bits and a sign }
   TWideOperation = (Plus, Minus, Times, Divided, Modulo);
 
 { False if the result has more than 64 bits, or was divided by 0. R is then the
@@ -92,6 +108,7 @@ begin
   Result := True;
   R := A;
   Other := B.Negative;
+  { A - B is A + (-B) }
   if Op = TWideOperation.Minus then
   begin
     Other := not Other;
@@ -99,11 +116,15 @@ begin
   end;
   case Op of
     TWideOperation.Plus:
+      { the same sign: the sizes are added }
       if A.Negative = Other then
       begin
         R.Magnitude := A.Magnitude + B.Magnitude;
+        { it went round if the sum is smaller than a part of it }
         Result := R.Magnitude >= A.Magnitude;
       end
+      { different signs: the smaller size is taken from the larger, and the sign
+        is that of the larger }
       else if A.Magnitude >= B.Magnitude then R.Magnitude := A.Magnitude - B.Magnitude
       else
       begin
@@ -113,6 +134,8 @@ begin
     TWideOperation.Times:
       begin
         R.Negative := A.Negative <> B.Negative;
+        { divided instead of multiplied, so that the test itself cannot
+          overflow }
         Result := (B.Magnitude = 0) or (A.Magnitude <= High(QWord) div B.Magnitude);
         R.Magnitude := A.Magnitude * B.Magnitude;
       end;
@@ -128,7 +151,9 @@ begin
     if B.Magnitude = 0 then Exit(False);
     R.Magnitude := A.Magnitude mod B.Magnitude;
   end;
+  { too large, so it is the largest there is. Its sign is right already }
   if not Result then R.Magnitude := High(QWord);
+  { 0 has no sign }
   if R.Magnitude = 0 then
   begin
     R.Negative := False;
@@ -141,12 +166,15 @@ end;
 
 function TCheckedNumeric<T>.Wide: TWideNumber;
 begin
+  { it does not matter how small T is: everything is calculated with
+    TWideNumber }
   if T(-1) < T(0) then Result := base.numerics.safe_conversions.Wide(Int64(FValue))
   else Result := base.numerics.safe_conversions.Wide(QWord(FValue));
 end;
 
 class function TCheckedNumeric<T>.Make(OK: Boolean; const R: TWideNumber): TCheckedNumeric<T>;
 begin
+  { this one test covers all ways in which T can be too small }
   Result.FValid := OK and IsValueInRangeForNumericType<T>(R);
   if Result.FValid then Result.FValue := saturated_cast<T>(R) else Result.FValue := T(0);
 end;
@@ -199,6 +227,8 @@ end;
 
 function TCheckedNumeric<T>.Max(const B: TCheckedNumeric<T>): TCheckedNumeric<T>;
 begin
+  { the original too compares both, valid or not; the result is only valid if
+    both are }
   if FValue > B.FValue then Result.FValue := FValue else Result.FValue := B.FValue;
   Result.FValid := FValid and B.FValid;
 end;
@@ -332,6 +362,7 @@ end;
 class operator TCheckedNumeric<T>.BitwiseAnd(const A, B: TCheckedNumeric<T>): TCheckedNumeric<T>;
 begin
   Result.FValid := A.FValid and B.FValid;
+  { with 64 bits; T keeps the lowest of them }
   Result.FValue := T(QWord(A.FValue) and QWord(B.FValue));
 end;
 
@@ -368,6 +399,7 @@ end;
 class operator TCheckedNumeric<T>.LeftShift(const A: TCheckedNumeric<T>; Shift: Int64): TCheckedNumeric<T>;
 var Digits: LongInt; W: TWideNumber;
 begin
+  { without the sign }
   Digits := SizeOf(T) * 8 - Ord(T(-1) < T(0));
   W := A.Wide;
   Result.FValue := T(0);
@@ -376,6 +408,7 @@ begin
     ((QWord(Shift) < Digits) or (T(-1) < T(0)) and (W.Magnitude = 0) and (Shift = Digits));
   if Result.FValid and (W.Magnitude <> 0) then
   begin
+    { is there anything in the bits that would be moved out? }
     Result.FValid := W.Magnitude <= High(QWord) shr (64 - Digits + Shift);
     if Result.FValid then Result.FValue := T(W.Magnitude shl Shift);
   end;
@@ -386,6 +419,7 @@ begin
   Result.FValue := T(0);
   Result.FValid := A.FValid and (QWord(Shift) < SizeOf(T) * 8);
   if Result.FValid then
+    { the bits that come in are like the sign: -8 shr 1 is -4 }
     if A.Wide.Negative then Result.FValue := T(SarInt64(Int64(A.FValue), Shift))
     else Result.FValue := T(QWord(A.FValue) shr Shift);
 end;
@@ -399,6 +433,7 @@ end;
 class operator TCheckedNumeric<T>.Negative(const A: TCheckedNumeric<T>): TCheckedNumeric<T>;
 var R: TWideNumber;
 begin
+  { 0 - A }
   Result := Make(Operate(TWideOperation.Minus, base.numerics.safe_conversions.Wide(Int64(0)), A.Wide, R) and A.FValid,
     R);
 end;

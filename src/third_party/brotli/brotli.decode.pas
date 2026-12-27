@@ -124,6 +124,7 @@ type
   end;
   PHuffmanTreeGroup = ^HuffmanTreeGroup;
 
+  { where the reader is. If the input ends it can go on from there }
   BrotliRunningState = (
     BROTLI_STATE_UNINITED,
     BROTLI_STATE_LARGE_WINDOW_BITS,
@@ -153,6 +154,7 @@ type
     BROTLI_STATE_BEFORE_COMPRESSED_METABLOCK_BODY,
     BROTLI_STATE_DONE);
 
+  { the same for the parts of a header }
   BrotliRunningMetablockHeaderState = (
     BROTLI_STATE_METABLOCK_HEADER_NONE,
     BROTLI_STATE_METABLOCK_HEADER_EMPTY,
@@ -436,6 +438,7 @@ begin
   Result := br.last_in - br.next_in;
 end;
 
+{ so that a step that had not enough input can be undone }
 procedure BrotliBitReaderSaveState(from: PBrotliBitReader; out to_: BrotliBitReaderState); inline;
 begin
   to_.val_ := from.val_;
@@ -448,6 +451,7 @@ procedure BrotliBitReaderSetInput(br: PBrotliBitReader; next_in: PByte; avail_in
 begin
   br.next_in := next_in;
   br.last_in := next_in + avail_in;
+  { up to here a step can read without asking how much there is }
   if avail_in >= BROTLI_FAST_INPUT_SLACK then
     br.guard_in := next_in + (avail_in + 1 - BROTLI_FAST_INPUT_SLACK)
   else
@@ -467,6 +471,7 @@ function BrotliGetRemainingBytes(br: PBrotliBitReader): SizeUInt;
 const
   kCap = SizeUInt(1) shl BROTLI_LARGE_MAX_WBITS;
 begin
+  { whole bytes, those that wait and those that were read ahead }
   Result := BrotliBitReaderGetAvailIn(br);
   if Result > kCap then
     Exit(kCap);
@@ -490,6 +495,7 @@ begin
   end;
 end;
 
+{ one byte more, if there is one }
 function BrotliPullByte(br: PBrotliBitReader): Boolean; inline;
 begin
   if br.next_in = br.last_in then
@@ -500,12 +506,14 @@ begin
   Result := True;
 end;
 
+{ the bits are used }
 procedure BrotliDropBits(br: PBrotliBitReader; n_bits: brotli_reg_t); inline;
 begin
   Dec(br.bit_pos_, n_bits);
   br.val_ := br.val_ shr n_bits;
 end;
 
+{ the next bits, and past them }
 procedure BrotliTakeBits(br: PBrotliBitReader; n_bits: brotli_reg_t; out val: brotli_reg_t); inline;
 begin
   val := br.val_ and BitMask(n_bits);
@@ -517,6 +525,7 @@ end;
 
 function BrotliSafeGetBits(br: PBrotliBitReader; n_bits: brotli_reg_t; out val: brotli_reg_t): Boolean;
 begin
+  { byte by byte, as there may be fewer than four }
   while br.bit_pos_ < n_bits do
     if not BrotliPullByte(br) then
     begin
@@ -552,6 +561,7 @@ procedure BrotliBitReaderUnload(br: PBrotliBitReader);
 var
   unused_bytes: brotli_reg_t;
 begin
+  { only whole bytes can go back }
   unused_bytes := br.bit_pos_ shr 3;
   Dec(br.next_in, unused_bytes);
   Dec(br.bit_pos_, unused_bytes shl 3);
@@ -574,6 +584,7 @@ function BrotliJumpToByteBoundary(br: PBrotliBitReader): Boolean;
 var
   pad_bits: brotli_reg_t;
 begin
+  { the bits up to the next byte }
   BrotliTakeBits(br, br.bit_pos_ and 7, pad_bits);
   BrotliBitReaderNormalize(br);
   Result := pad_bits = 0;
@@ -582,6 +593,7 @@ end;
 { num is at most what BrotliGetRemainingBytes said. }
 procedure BrotliCopyBytes(dest: PByte; br: PBrotliBitReader; num: SizeUInt);
 begin
+  { first the bytes that were read ahead, and then the rest at once }
   while (br.bit_pos_ >= 8) and (num > 0) do
   begin
     dest^ := Byte(br.val_);
@@ -599,6 +611,7 @@ end;
 
 { Tables for Huffman codes. }
 
+{ one entry of a table }
 function ConstructHuffmanCode(bits: Byte; value: Word): HuffmanCode; inline;
 begin
   Result.bits := bits;
@@ -620,6 +633,7 @@ function NextTableBitSize(count: PWord; len, root_bits: Integer): Integer;
 var
   left: Integer;
 begin
+  { how many places are left for codes of this length or longer }
   left := 1 shl (len - root_bits);
   while len < BROTLI_HUFFMAN_MAX_CODE_LENGTH do
   begin
@@ -645,6 +659,7 @@ var
   { where in sorted the last of each length goes }
   offset: array[0..BROTLI_HUFFMAN_MAX_CODE_LENGTH_CODE_LENGTH] of Integer;
 begin
+  { where the symbols of each length end }
   symbol := -1;
   for bits := 1 to BROTLI_HUFFMAN_MAX_CODE_LENGTH_CODE_LENGTH do
   begin
@@ -653,6 +668,7 @@ begin
   end;
   { those with length 0 are not in the code, and go to the end }
   offset[0] := BROTLI_CODE_LENGTH_CODES - 1;
+  { sorts them, from the last to the first }
   for symbol := BROTLI_CODE_LENGTH_CODES - 1 downto 0 do
   begin
     sorted[offset[code_lengths[symbol]]] := symbol;
@@ -666,6 +682,7 @@ begin
       table[i] := code;
     Exit;
   end;
+  { the codes in order, each at all places that begin with it }
   key := 0;
   key_step := $80;
   symbol := 0;
@@ -693,6 +710,7 @@ var
   len, symbol, step, table_bits, table_size, total_size, max_length, bits, i: Integer;
   key, key_step, sub_key, sub_key_step: LongWord;
 begin
+  { the longest code that is used }
   max_length := -1;
   while symbol_lists[max_length] = $FFFF do
     Dec(max_length);
@@ -739,9 +757,11 @@ begin
   step := 2;
   for len := root_bits + 1 to max_length do
   begin
+    { the list of the symbols with this length }
     symbol := len - (BROTLI_HUFFMAN_MAX_CODE_LENGTH + 1);
     while count[len] <> 0 do
     begin
+      { a second table is full, or there was none yet: the next one begins }
       if sub_key = $100 then
       begin
         Inc(table, table_size);
@@ -788,6 +808,7 @@ var
 begin
   table_size := 1;
   goal_size := LongWord(1) shl root_bits;
+  { for each number of symbols the table can be written down }
   case num_symbols of
     0:
       table[0] := ConstructHuffmanCode(0, val[0]);
@@ -830,6 +851,7 @@ begin
         table_size := 8;
       end;
   end;
+  { a small table is repeated until it is large enough }
   while table_size <> goal_size do
   begin
     Move(table[0], table[table_size], table_size * SizeOf(table[0]));
@@ -850,6 +872,7 @@ var
   i, symbol, cell_pos, copy_code, insert_code: Integer;
   item: PCmdLutElement;
 begin
+  { each length begins where the one before ends, with its extra bits }
   insert_length_offsets[0] := 0;
   copy_length_offsets[0] := 2;
   for i := 0 to 22 do
@@ -860,15 +883,19 @@ begin
   for symbol := 0 to BROTLI_NUM_COMMAND_SYMBOLS - 1 do
   begin
     item := @kCmdLut[symbol];
+    { the commands are in cells of 64, and the cell says which lengths go
+      together }
     cell_pos := kCellPos[symbol shr 6];
     copy_code := (cell_pos shl 3) and $18 + symbol and 7;
     insert_code := cell_pos and $18 + (symbol shr 3) and 7;
     item.copy_len_extra_bits := kCopyLengthExtraBits[copy_code];
     item.copy_len_offset := copy_length_offsets[copy_code];
+    { how the distance is read depends on whether the copy is short }
     if item.copy_len_offset > 4 then
       item.context := 3
     else
       item.context := item.copy_len_offset - 2;
+    { the first two cells always use the last distance again }
     if symbol shr 6 >= 2 then
       item.distance_code := -1
     else
@@ -882,6 +909,7 @@ procedure InitReverseBits;
 var
   i, bit: Integer;
 begin
+  { each byte with its bits in the opposite order }
   for i := 0 to 255 do
   begin
     kReverseBits[i] := 0;
@@ -908,6 +936,7 @@ procedure BrotliDecoderStateInit(s: PBrotliDecoderState; alloc_func: brotli_allo
 begin
   { most of it starts as 0 or nil, or as the first state }
   FillChar(s^, SizeOf(s^), 0);
+  { with functions of the caller, or with those of the program }
   if Assigned(alloc_func) then
   begin
     s.alloc_func := alloc_func;
@@ -919,7 +948,9 @@ begin
     s.alloc_func := @BrotliDefaultAllocFunc;
     s.free_func := @BrotliDefaultFreeFunc;
   end;
+  { a small window that grows }
   s.canny_ringbuffer_allocation := True;
+  { the four distances that count as the last ones at the beginning }
   s.dist_rb[0] := 16;
   s.dist_rb[1] := 15;
   s.dist_rb[2] := 11;
@@ -941,6 +972,7 @@ procedure BrotliDecoderStateMetablockBegin(s: PBrotliDecoderState);
 var
   i: Integer;
 begin
+  { the beginning of a metablock: nothing is known about its codes }
   s.meta_block_remaining_len := 0;
   for i := 0 to 2 do
   begin
@@ -965,6 +997,7 @@ begin
   s.distance_hgroup.htrees := nil;
 end;
 
+{ what belongs to one metablock only }
 procedure BrotliDecoderStateCleanupAfterMetablock(s: PBrotliDecoderState);
 begin
   Free(s, s.context_modes);
@@ -991,10 +1024,12 @@ var
     bits in the first table }
   max_table_size: SizeUInt;
 begin
+  { enough for the largest table of this alphabet }
   max_table_size := alphabet_size_limit + 376;
   group.alphabet_size_max := alphabet_size_max;
   group.alphabet_size_limit := alphabet_size_limit;
   group.num_htrees := ntrees;
+  { the list of tables, and behind it the tables themselves }
   group.htrees := Alloc(s, ntrees * (max_table_size * SizeOf(HuffmanCode) + SizeOf(PHuffmanCode)));
   if group.htrees = nil then
     group.codes := nil
@@ -1006,6 +1041,7 @@ end;
 function BrotliDecoderSetParameter(state: PBrotliDecoderState; param: BrotliDecoderParameter;
   value: LongWord): Boolean;
 begin
+  { too late: it has begun to read }
   if state.state <> BROTLI_STATE_UNINITED then
     Exit(False);
   case param of
@@ -1018,6 +1054,7 @@ end;
 function BrotliDecoderCreateInstance(alloc_func: brotli_alloc_func; free_func: brotli_free_func;
   opaque: Pointer): PBrotliDecoderState;
 begin
+  { one of them alone would be of no use }
   if Assigned(alloc_func) <> Assigned(free_func) then
     Exit(nil);
   if Assigned(alloc_func) then
@@ -1047,6 +1084,7 @@ begin
   large_window := s.large_window;
   s.large_window := False;
   Result := BROTLI_DECODER_SUCCESS;
+  { the most frequent sizes take the fewest bits }
   BrotliTakeBits(br, 1, n);
   if n = 0 then
   begin
@@ -1083,6 +1121,7 @@ var
   bits: brotli_reg_t;
 begin
   Result := BROTLI_DECODER_SUCCESS;
+  { 0 has one bit }
   if s.substate_decode_uint8 = BROTLI_STATE_DECODE_UINT8_NONE then
   begin
     if not BrotliSafeReadBits(br, 1, bits) then
@@ -1096,8 +1135,10 @@ begin
   end;
   if s.substate_decode_uint8 = BROTLI_STATE_DECODE_UINT8_SHORT then
   begin
+    { how many bits follow }
     if not BrotliSafeReadBits(br, 3, bits) then
       Exit(BROTLI_DECODER_NEEDS_MORE_INPUT);
+    { none: it is 1 }
     if bits = 0 then
     begin
       value := 1;
@@ -1122,6 +1163,7 @@ begin
     case s.substate_metablock_header of
       BROTLI_STATE_METABLOCK_HEADER_NONE:
         begin
+          { is it the last one? }
           if not BrotliSafeReadBits(br, 1, bits) then
             Exit(BROTLI_DECODER_NEEDS_MORE_INPUT);
           s.is_last_metablock := bits <> 0;
@@ -1136,6 +1178,7 @@ begin
 
       BROTLI_STATE_METABLOCK_HEADER_EMPTY:
         begin
+          { the last one may be empty }
           if not BrotliSafeReadBits(br, 1, bits) then
             Exit(BROTLI_DECODER_NEEDS_MORE_INPUT);
           if bits <> 0 then
@@ -1145,6 +1188,7 @@ begin
 
       BROTLI_STATE_METABLOCK_HEADER_NIBBLES:
         begin
+          { the length has 4, 5 or 6 pieces of 4 bits; 3 stands for metadata }
           if not BrotliSafeReadBits(br, 2, bits) then
             Exit(BROTLI_DECODER_NEEDS_MORE_INPUT);
           s.size_nibbles := bits + 4;
@@ -1162,8 +1206,10 @@ begin
         begin
           while s.loop_counter < s.size_nibbles do
           begin
+            { four bits at a time, the lowest first }
             if not BrotliSafeReadBits(br, 4, bits) then
               Exit(BROTLI_DECODER_NEEDS_MORE_INPUT);
+            { a zero at the end could have been left out }
             if (s.loop_counter + 1 = s.size_nibbles) and (s.size_nibbles > 4) and (bits = 0) then
               Exit(BROTLI_DECODER_ERROR_FORMAT_EXUBERANT_NIBBLE);
             s.meta_block_remaining_len := s.meta_block_remaining_len or (Integer(bits) shl (s.loop_counter * 4));
@@ -1174,12 +1220,14 @@ begin
 
       BROTLI_STATE_METABLOCK_HEADER_UNCOMPRESSED:
         begin
+          { the last one is always compressed }
           if not s.is_last_metablock then
           begin
             if not BrotliSafeReadBits(br, 1, bits) then
               Exit(BROTLI_DECODER_NEEDS_MORE_INPUT);
             s.is_uncompressed := bits <> 0;
           end;
+          { the length is written as one less }
           Inc(s.meta_block_remaining_len);
           Break;
         end;
@@ -1188,6 +1236,7 @@ begin
         begin
           if not BrotliSafeReadBits(br, 1, bits) then
             Exit(BROTLI_DECODER_NEEDS_MORE_INPUT);
+          { this bit must be 0 }
           if bits <> 0 then
             Exit(BROTLI_DECODER_ERROR_FORMAT_RESERVED);
           s.substate_metablock_header := BROTLI_STATE_METABLOCK_HEADER_BYTES;
@@ -1195,6 +1244,7 @@ begin
 
       BROTLI_STATE_METABLOCK_HEADER_BYTES:
         begin
+          { how many bytes the length of the metadata has }
           if not BrotliSafeReadBits(br, 2, bits) then
             Exit(BROTLI_DECODER_NEEDS_MORE_INPUT);
           if bits = 0 then
@@ -1207,6 +1257,7 @@ begin
         begin
           while s.loop_counter < s.size_nibbles do
           begin
+            { one byte at a time }
             if not BrotliSafeReadBits(br, 8, bits) then
               Exit(BROTLI_DECODER_NEEDS_MORE_INPUT);
             if (s.loop_counter + 1 = s.size_nibbles) and (s.size_nibbles > 1) and (bits = 0) then
@@ -1225,7 +1276,9 @@ end;
 { The symbol that bits, which are at least 15, start with. }
 function DecodeSymbol(bits: brotli_reg_t; table: PHuffmanCode; br: PBrotliBitReader): brotli_reg_t; inline;
 begin
+  { most codes are found in the first table }
   Inc(table, bits and HUFFMAN_TABLE_MASK);
+  { the others are in a second one }
   if table.bits > HUFFMAN_TABLE_BITS then
   begin
     BrotliDropBits(br, HUFFMAN_TABLE_BITS);
@@ -1248,6 +1301,7 @@ var
 begin
   symbol := 0;
   available_bits := br.bit_pos_;
+  { without any bits only a code of no bits can be read }
   if available_bits = 0 then
   begin
     symbol := table.value;
@@ -1255,6 +1309,7 @@ begin
   end;
   val := br.val_;
   Inc(table, val and HUFFMAN_TABLE_MASK);
+  { a short code: are its bits all there? }
   if table.bits <= HUFFMAN_TABLE_BITS then
   begin
     if table.bits > available_bits then
@@ -1263,6 +1318,7 @@ begin
     symbol := table.value;
     Exit(True);
   end;
+  { the second table needs more than eight bits }
   if available_bits <= HUFFMAN_TABLE_BITS then
     Exit(False);
   val := (val and BitMask(table.bits)) shr HUFFMAN_TABLE_BITS;
@@ -1279,6 +1335,7 @@ function SafeReadSymbol(table: PHuffmanCode; br: PBrotliBitReader; out symbol: b
 var
   val: brotli_reg_t;
 begin
+  { with 15 bits any code can be read }
   if BrotliSafeGetBits(br, 15, val) then
   begin
     symbol := DecodeSymbol(val, table, br);
@@ -1297,17 +1354,20 @@ var
 begin
   h := @s.header;
   max_bits := 0;
+  { as many bits as the largest symbol needs }
   while (alphabet_size_max - 1) shr max_bits <> 0 do
     Inc(max_bits);
   while h.sub_loop_counter <= h.symbol do
   begin
     if not BrotliSafeReadBits(@s.br, max_bits, v) then
       Exit(BROTLI_DECODER_NEEDS_MORE_INPUT);
+    { a symbol the alphabet does not have }
     if v >= alphabet_size_limit then
       Exit(BROTLI_DECODER_ERROR_FORMAT_SIMPLE_HUFFMAN_ALPHABET);
     h.symbols_lists_array[h.sub_loop_counter] := v;
     Inc(h.sub_loop_counter);
   end;
+  { no symbol twice }
   for i := 0 to Integer(h.symbol) - 1 do
     for k := i + 1 to h.symbol do
       if h.symbols_lists_array[i] = h.symbols_lists_array[k] then
@@ -1321,9 +1381,11 @@ begin
   h.repeat_ := 0;
   if code_len <> 0 then
   begin
+    { it is added to the list of symbols with this length }
     h.symbol_lists[h.next_symbol[code_len]] := h.symbol;
     h.next_symbol[code_len] := h.symbol;
     h.prev_code_len := code_len;
+    { a short code leaves less room for others }
     Dec(h.space, 32768 shr code_len);
     Inc(h.code_length_histo[code_len]);
   end;
@@ -1340,17 +1402,20 @@ var
 begin
   extra_bits := 3;
   new_len := 0;
+  { the last length again, in two bits, or zeros, in three }
   if code_len = BROTLI_REPEAT_PREVIOUS_CODE_LENGTH then
   begin
     new_len := h.prev_code_len;
     extra_bits := 2;
   end;
+  { another length: it is counted from the beginning }
   if h.repeat_code_len <> new_len then
   begin
     h.repeat_ := 0;
     h.repeat_code_len := new_len;
   end;
   old_repeat := h.repeat_;
+  { two in a row make a larger number }
   if h.repeat_ > 0 then
     h.repeat_ := (h.repeat_ - 2) shl extra_bits;
   Inc(h.repeat_, repeat_delta + 3);
@@ -1362,6 +1427,7 @@ begin
     h.space := $FFFFF;
     Exit;
   end;
+  { all of them go into the list at once }
   if h.repeat_code_len <> 0 then
   begin
     last := h.symbol + repeat_delta;
@@ -1389,14 +1455,17 @@ var
 begin
   br := @s.br;
   h := @s.header;
+  { at least one bit is needed }
   if not BrotliWarmupBitReader(br) then
     Exit(BROTLI_DECODER_NEEDS_MORE_INPUT);
   { space is what the codes so far leave for others. Below 0 is a large number }
   while (h.symbol < alphabet_size) and (h.space > 0) do
   begin
+    { near the end the careful version goes on }
     if not BrotliCheckInputAmount(br) then
       Exit(BROTLI_DECODER_NEEDS_MORE_INPUT);
     BrotliFillBitWindow(br);
+    { the code of the length }
     p := @h.table[br.val_ and BitMask(BROTLI_HUFFMAN_MAX_CODE_LENGTH_CODE_LENGTH)];
     BrotliDropBits(br, p.bits);
     code_len := p.value;
@@ -1422,6 +1491,7 @@ var
 begin
   br := @s.br;
   h := @s.header;
+  { the same, but it looks whether the bits are there }
   while (h.symbol < alphabet_size) and (h.space > 0) do
   begin
     bits := br.val_;
@@ -1432,6 +1502,7 @@ begin
     extra_bits := 0;
     if code_len >= BROTLI_REPEAT_PREVIOUS_CODE_LENGTH then
       extra_bits := code_len - 14;
+    { one byte more, and then the same once more }
     if p.bits + extra_bits > br.bit_pos_ then
     begin
       if not BrotliPullByte(br) then
@@ -1461,6 +1532,7 @@ begin
   h := @s.header;
   while h.sub_loop_counter < BROTLI_CODE_LENGTH_CODES do
   begin
+    { at the end fewer than four bits may be enough }
     if not BrotliSafeGetBits(br, 4, ix) then
     begin
       ix := 0;
@@ -1471,6 +1543,7 @@ begin
     end;
     v := kCodeLengthPrefixValue[ix];
     BrotliDropBits(br, kCodeLengthPrefixLength[ix]);
+    { the lengths come in the order of how often they are used }
     h.code_length_code_lengths[kCodeLengthCodeOrder[h.sub_loop_counter]] := v;
     if v <> 0 then
     begin
@@ -1483,6 +1556,7 @@ begin
     end;
     Inc(h.sub_loop_counter);
   end;
+  { the lengths must fill the code, unless there is only one }
   if (h.repeat_ <> 1) and (h.space <> 0) then
     Exit(BROTLI_DECODER_ERROR_FORMAT_CL_SPACE);
   Result := BROTLI_DECODER_SUCCESS;
@@ -1530,6 +1604,7 @@ begin
 
       BROTLI_STATE_HUFFMAN_SIMPLE_READ:
         begin
+          { the symbols themselves }
           Result := ReadSimpleHuffmanSymbols(alphabet_size_max, alphabet_size_limit, s);
           if Result <> BROTLI_DECODER_SUCCESS then
             Exit;
@@ -1538,6 +1613,7 @@ begin
 
       BROTLI_STATE_HUFFMAN_SIMPLE_BUILD:
         begin
+          { four symbols can have two kinds of lengths }
           if h.symbol = 3 then
           begin
             if not BrotliSafeReadBits(br, 1, bits) then
@@ -1550,17 +1626,20 @@ begin
 
       BROTLI_STATE_HUFFMAN_COMPLEX:
         begin
+          { first the code of the lengths, and its table }
           Result := ReadCodeLengthCodeLengths(s);
           if Result <> BROTLI_DECODER_SUCCESS then
             Exit;
           BrotliBuildCodeLengthsHuffmanTable(@h.table, @h.code_length_code_lengths, @h.code_length_histo);
           FillChar(h.code_length_histo, SizeOf(h.code_length_histo), 0);
+          { the lists of symbols are empty }
           for i := 0 to BROTLI_HUFFMAN_MAX_CODE_LENGTH do
           begin
             h.next_symbol[i] := i - (BROTLI_HUFFMAN_MAX_CODE_LENGTH + 1);
             h.symbol_lists[h.next_symbol[i]] := $FFFF;
           end;
           h.symbol := 0;
+          { what a repeated length means before there was any }
           h.prev_code_len := BROTLI_INITIAL_REPEATED_CODE_LENGTH;
           h.repeat_ := 0;
           h.repeat_code_len := 0;
@@ -1570,11 +1649,13 @@ begin
 
       BROTLI_STATE_HUFFMAN_LENGTH_SYMBOLS:
         begin
+          { then the lengths of all symbols, and the table }
           Result := ReadSymbolCodeLengths(alphabet_size_limit, s);
           if Result = BROTLI_DECODER_NEEDS_MORE_INPUT then
             Result := SafeReadSymbolCodeLengths(alphabet_size_limit, s);
           if Result <> BROTLI_DECODER_SUCCESS then
             Exit;
+          { the lengths do not fill the code }
           if h.space <> 0 then
             Exit(BROTLI_DECODER_ERROR_FORMAT_HUFFMAN_SPACE);
           table_size := BrotliBuildHuffmanTable(table, HUFFMAN_TABLE_BITS, h.symbol_lists, @h.code_length_histo);
@@ -1591,6 +1672,7 @@ function ReadBlockLength(table: PHuffmanCode; br: PBrotliBitReader): brotli_reg_
 var
   code: brotli_reg_t;
 begin
+  { a code that gives the first number of a range, and extra bits }
   code := ReadSymbol(table, br);
   Result := _kBrotliPrefixCodeRanges[code].offset + BrotliReadBits(br, _kBrotliPrefixCodeRanges[code].nbits);
 end;
@@ -1601,6 +1683,7 @@ function SafeReadBlockLength(s: PBrotliDecoderState; var length: brotli_reg_t; t
 var
   index, bits: brotli_reg_t;
 begin
+  { the code was read already, if only its bits were missing }
   if s.substate_read_block_length = BROTLI_STATE_READ_BLOCK_LENGTH_NONE then
   begin
     if not SafeReadSymbol(table, br, index) then
@@ -1608,6 +1691,7 @@ begin
   end
   else
     index := s.block_length_index;
+  { not enough: it goes on here the next time }
   if not BrotliSafeReadBits(br, _kBrotliPrefixCodeRanges[index].nbits, bits) then
   begin
     s.block_length_index := index;
@@ -1631,6 +1715,7 @@ begin
     mtf[i] := i;
   for i := 0 to SizeInt(v_len) - 1 do
   begin
+    { the number at this place goes to the front }
     index := v[i];
     value := mtf[index];
     v[i] := value;
@@ -1646,6 +1731,7 @@ var
   table_size: brotli_reg_t;
 begin
   h := @s.header;
+  { the first call for this group }
   if h.substate_tree_group <> BROTLI_STATE_TREE_GROUP_LOOP then
   begin
     h.next := group.codes;
@@ -1657,6 +1743,7 @@ begin
     Result := ReadHuffmanCode(group.alphabet_size_max, group.alphabet_size_limit, h.next, @table_size, s);
     if Result <> BROTLI_DECODER_SUCCESS then
       Exit;
+    { where the table begins, and where the next can begin }
     group.htrees[h.htree_index] := h.next;
     Inc(h.next, table_size);
     Inc(h.htree_index);
@@ -1681,6 +1768,7 @@ begin
     case h.substate_context_map of
       BROTLI_STATE_CONTEXT_MAP_NONE:
         begin
+          { how many different codes there are }
           Result := DecodeVarLenUint8(s, br, num_htrees);
           if Result <> BROTLI_DECODER_SUCCESS then
             Exit;
@@ -1689,6 +1777,7 @@ begin
           context_map := Alloc(s, context_map_size);
           if context_map = nil then
             Exit(BROTLI_DECODER_ERROR_ALLOC_CONTEXT_MAP);
+          { with one code there is nothing to read }
           if num_htrees <= 1 then
           begin
             FillChar(context_map^, context_map_size, 0);
@@ -1703,6 +1792,7 @@ begin
             there are always more after it }
           if not BrotliSafeGetBits(br, 5, bits) then
             Exit(BROTLI_DECODER_NEEDS_MORE_INPUT);
+          { rows of zeros can be written short }
           if bits and 1 <> 0 then
           begin
             h.max_run_length_prefix := bits shr 1 + 1;
@@ -1718,6 +1808,7 @@ begin
 
       BROTLI_STATE_CONTEXT_MAP_HUFFMAN:
         begin
+          { the code in which the map is written }
           bits := num_htrees + h.max_run_length_prefix;
           Result := ReadHuffmanCode(bits, bits, @h.context_map_table, nil, s);
           if Result <> BROTLI_DECODER_SUCCESS then
@@ -1738,6 +1829,7 @@ begin
                 h.code := kNone;
                 Exit(BROTLI_DECODER_NEEDS_MORE_INPUT);
               end;
+              { one number of the map }
               if (h.code = 0) or (h.code > h.max_run_length_prefix) then
               begin
                 if h.code <> 0 then
@@ -1763,6 +1855,7 @@ begin
 
       BROTLI_STATE_CONTEXT_MAP_TRANSFORM:
         begin
+          { whether the numbers were moved to the front }
           if not BrotliSafeReadBits(br, 1, bits) then
             Exit(BROTLI_DECODER_NEEDS_MORE_INPUT);
           if bits <> 0 then
@@ -1792,15 +1885,18 @@ begin
   len_tree := @s.block_len_trees[tree_type * BROTLI_HUFFMAN_MAX_SIZE_26];
   br := @s.br;
   ringbuffer := @s.block_type_rb[tree_type * 2];
+  { with one type there can be no other block }
   if max_block_type <= 1 then
     Exit(BROTLI_DECODER_ERROR_FORMAT_BLOCK_SWITCH);
   if not safe then
   begin
+    { with enough input: the type, and the length }
     block_type := ReadSymbol(type_tree, br);
     s.block_length[tree_type] := ReadBlockLength(len_tree, br);
   end
   else
   begin
+    { near the end all of it is read, or nothing }
     BrotliBitReaderSaveState(br, memento);
     if not SafeReadSymbol(type_tree, br, block_type) then
       Exit(BROTLI_DECODER_NEEDS_MORE_INPUT);
@@ -1818,8 +1914,10 @@ begin
     block_type := ringbuffer[0]
   else
     Dec(block_type, 2);
+  { the types go round }
   if block_type >= max_block_type then
     Dec(block_type, max_block_type);
+  { the last two types }
   ringbuffer[0] := ringbuffer[1];
   ringbuffer[1] := block_type;
   Result := BROTLI_DECODER_SUCCESS;
@@ -1836,6 +1934,7 @@ begin
   begin
     slice := @s.context_map[i shl BROTLI_LITERAL_CONTEXT_BITS];
     j := 1;
+    { do all contexts have the same code as the first? }
     while (j < 1 shl BROTLI_LITERAL_CONTEXT_BITS) and (slice[j] = slice[0]) do
       Inc(j);
     if j = 1 shl BROTLI_LITERAL_CONTEXT_BITS then
@@ -1847,6 +1946,7 @@ procedure PrepareLiteralDecoding(s: PBrotliDecoderState);
 var
   block_type: brotli_reg_t;
 begin
+  { what belongs to the type of the block that begins }
   block_type := s.block_type_rb[1];
   s.context_map_slice := s.context_map + block_type shl BROTLI_LITERAL_CONTEXT_BITS;
   s.trivial_literal_context := (s.trivial_literal_contexts[block_type shr 5] shr (block_type and 31)) and 1 <> 0;
@@ -1856,6 +1956,7 @@ end;
 
 function DecodeLiteralBlockSwitch(safe: Boolean; s: PBrotliDecoderState): BrotliDecoderErrorCode;
 begin
+  { a block of another type begins, and with it other codes }
   Result := DecodeBlockTypeAndLength(safe, s, 0);
   if Result = BROTLI_DECODER_SUCCESS then
     PrepareLiteralDecoding(s);
@@ -1883,6 +1984,7 @@ function UnwrittenBytes(s: PBrotliDecoderState; wrap: Boolean): SizeUInt;
 var
   pos: SizeUInt;
 begin
+  { all that was read, less what was given }
   pos := s.pos;
   if wrap and (s.pos > s.ringbuffer_size) then
     pos := s.ringbuffer_size;
@@ -1897,11 +1999,13 @@ var
   start: PByte;
   to_write, num_written: SizeUInt;
 begin
+  { what was not given yet, or as much as there is room for }
   start := s.ringbuffer + (s.partial_pos_out and SizeUInt(s.ringbuffer_mask));
   to_write := UnwrittenBytes(s, True);
   num_written := available_out^;
   if num_written > to_write then
     num_written := to_write;
+  { there was more than the metablock said }
   if s.meta_block_remaining_len < 0 then
     Exit(BROTLI_DECODER_ERROR_FORMAT_BLOCK_LENGTH_1);
   if next_out <> nil then
@@ -1917,6 +2021,7 @@ begin
   Inc(s.partial_pos_out, num_written);
   if total_out <> nil then
     total_out^ := s.partial_pos_out;
+  { no more room: the caller has to come again, if the ring is full }
   if num_written < to_write then
   begin
     if (s.ringbuffer_size = 1 shl s.window_bits) or force then
@@ -1948,9 +2053,11 @@ function BrotliEnsureRingBuffer(s: PBrotliDecoderState): Boolean;
 var
   old_ringbuffer: PByte;
 begin
+  { it has the right size }
   if s.ringbuffer_size = s.new_ringbuffer_size then
     Exit(True);
   old_ringbuffer := s.ringbuffer;
+  { a little more, since a step may write past the end }
   s.ringbuffer := Alloc(s, SizeUInt(s.new_ringbuffer_size) + kRingBufferWriteAheadSlack);
   if s.ringbuffer = nil then
   begin
@@ -1960,6 +2067,7 @@ begin
   { the two bytes before the first }
   s.ringbuffer[s.new_ringbuffer_size - 2] := 0;
   s.ringbuffer[s.new_ringbuffer_size - 1] := 0;
+  { what is there already is kept }
   if old_ringbuffer <> nil then
   begin
     Move(old_ringbuffer^, s.ringbuffer^, s.pos);
@@ -1981,6 +2089,7 @@ begin
   Result := BROTLI_DECODER_SUCCESS;
   if s.meta_block_remaining_len = 0 then
     Exit;
+  { metadata begins at a whole byte }
   Assert(br.bit_pos_ and 7 = 0);
   { first what was read ahead }
   if br.bit_pos_ >= 8 then
@@ -1995,6 +2104,7 @@ begin
     if s.meta_block_remaining_len = 0 then
       Exit;
   end;
+  { the rest comes straight from the input }
   nbytes := BrotliGetRemainingBytes(br);
   if nbytes > s.meta_block_remaining_len then
     nbytes := s.meta_block_remaining_len;
@@ -2007,6 +2117,7 @@ begin
     if s.meta_block_remaining_len = 0 then
       Exit;
   end;
+  { more will come }
   Result := BROTLI_DECODER_NEEDS_MORE_INPUT;
 end;
 
@@ -2021,6 +2132,7 @@ begin
   begin
     if s.substate_uncompressed = BROTLI_STATE_UNCOMPRESSED_NONE then
     begin
+      { as much as there is, as belongs to the block, and as there is room for }
       nbytes := BrotliGetRemainingBytes(@s.br);
       if nbytes > s.meta_block_remaining_len then
         nbytes := s.meta_block_remaining_len;
@@ -2031,12 +2143,14 @@ begin
       Dec(s.meta_block_remaining_len, nbytes);
       if s.pos < 1 shl s.window_bits then
       begin
+        { the block is done, or the input }
         if s.meta_block_remaining_len = 0 then
           Exit(BROTLI_DECODER_SUCCESS);
         Exit(BROTLI_DECODER_NEEDS_MORE_INPUT);
       end;
       s.substate_uncompressed := BROTLI_STATE_UNCOMPRESSED_WRITE;
     end;
+    { the ring is full, and is emptied }
     Result := WriteRingBuffer(s, available_out, next_out, total_out, False);
     if Result <> BROTLI_DECODER_SUCCESS then
       Exit;
@@ -2052,6 +2166,7 @@ function AttachCompoundDictionary(state: PBrotliDecoderState; data: PByte; size:
 var
   addon: PBrotliDecoderCompoundDictionary;
 begin
+  { the first text makes room for all }
   addon := state.compound_dictionary;
   if addon = nil then
   begin
@@ -2066,8 +2181,10 @@ begin
     addon.chunk_offsets[0] := 0;
     state.compound_dictionary := addon;
   end;
+  { no more than 15 }
   if addon.num_chunks = SHARED_BROTLI_MAX_COMPOUND_DICTS then
     Exit(False);
+  { only where it is, and where it would begin if all were one text }
   addon.chunks[addon.num_chunks] := data;
   Inc(addon.num_chunks);
   Inc(addon.total_size, Integer(size));
@@ -2088,6 +2205,7 @@ begin
   addon.block_bits := block_bits;
   cursor := 0;
   index := 0;
+  { which text each block of bytes begins in }
   while cursor < addon.total_size do
   begin
     while addon.chunk_offsets[index + 1] < cursor do
@@ -2105,11 +2223,13 @@ var
 begin
   addon := s.compound_dictionary;
   EnsureCompoundDictionaryInitialized(addon);
+  { the text with this address }
   index := addon.block_map[address shr addon.block_bits];
   while address >= addon.chunk_offsets[index + 1] do
     Inc(index);
   if addon.total_size < address + length then
     Exit(False);
+  { the distance counts as one of the last four }
   s.dist_rb[s.dist_rb_idx and 3] := s.distance_code;
   Inc(s.dist_rb_idx);
   Dec(s.meta_block_remaining_len, length);
@@ -2138,6 +2258,8 @@ begin
   orig_pos := pos;
   while addon.br_length <> addon.br_copied do
   begin
+    { how much can be copied at once: up to the end of the ring, of the text, or
+      of the copy }
     space := s.ringbuffer_size - pos;
     rem_chunk_length := addon.chunk_offsets[addon.br_index + 1] - addon.chunk_offsets[addon.br_index] -
       addon.br_offset;
@@ -2150,11 +2272,13 @@ begin
     Inc(pos, length);
     Inc(addon.br_offset, length);
     Inc(addon.br_copied, length);
+    { the text is at its end, and the next one follows }
     if length = rem_chunk_length then
     begin
       Inc(addon.br_index);
       addon.br_offset := 0;
     end;
+    { the ring is full }
     if pos = s.ringbuffer_size then
       Break;
   end;
@@ -2164,6 +2288,7 @@ end;
 function BrotliDecoderAttachDictionary(state: PBrotliDecoderState; type_: BrotliSharedDictionaryType;
   data_size: SizeUInt; data: PByte): Boolean;
 begin
+  { too late: it has begun to read }
   if state.state <> BROTLI_STATE_UNINITED then
     Exit(False);
   Result := BrotliSharedDictionaryAttach(state.dictionary, type_, data_size, data) and
@@ -2177,17 +2302,20 @@ var
   window_size, new_ringbuffer_size, min_size, output_size: Integer;
 begin
   window_size := 1 shl s.window_bits;
+  { it has its full size, or there is nothing to keep }
   if (s.ringbuffer_size = window_size) or s.is_metadata then
     Exit;
   new_ringbuffer_size := window_size;
   min_size := s.ringbuffer_size;
   if min_size = 0 then
     min_size := 1024;
+  { what will be in it at least }
   output_size := s.meta_block_remaining_len;
   if s.ringbuffer <> nil then
     Inc(output_size, s.pos);
   if min_size < output_size then
     min_size := output_size;
+  { half as large, as long as that is enough }
   if s.canny_ringbuffer_allocation then
     while new_ringbuffer_size shr 1 >= min_size do
       new_ringbuffer_size := new_ringbuffer_size shr 1;
@@ -2201,6 +2329,7 @@ var
 begin
   while s.loop_counter < Integer(s.num_block_types[0]) do
   begin
+    { two bits for each type }
     if not BrotliSafeReadBits(@s.br, 2, bits) then
       Exit(BROTLI_DECODER_NEEDS_MORE_INPUT);
     s.context_modes[s.loop_counter] := bits;
@@ -2224,6 +2353,7 @@ begin
   end
   else
   begin
+    { near the last distance, or near the one before it }
     if s.distance_code < 10 then
     begin
       index_delta := 3;
@@ -2255,6 +2385,7 @@ begin
   alphabet_size_limit := s.distance_hgroup.alphabet_size_limit;
   i := BROTLI_NUM_DISTANCE_SHORT_CODES;
   j := 0;
+  { the first distances have a code each }
   while j < ndirect do
   begin
     b.dist_extra_bits[i] := 0;
@@ -2264,6 +2395,7 @@ begin
   end;
   bits := 1;
   half := 0;
+  { the others are in groups, in which each second one has a bit more }
   while i < alphabet_size_limit do
   begin
     base := ndirect + ((((2 + half) shl bits) - 4) shl npostfix) + 1;
@@ -2287,6 +2419,7 @@ var
   code, bits: brotli_reg_t;
   memento: BrotliBitReaderState;
 begin
+  { the code that belongs to the context }
   distance_tree := s.distance_hgroup.htrees[s.dist_htree_index];
   if not safe then
     code := ReadSymbol(distance_tree, br)
@@ -2296,6 +2429,7 @@ begin
     if not SafeReadSymbol(distance_tree, br, code) then
       Exit(False);
   end;
+  { one distance less in this block }
   Dec(s.block_length[2]);
   s.distance_context := 0;
   if code < BROTLI_NUM_DISTANCE_SHORT_CODES then
@@ -2304,6 +2438,7 @@ begin
     TakeDistanceFromRingBuffer(s);
     Exit(True);
   end;
+  { the extra bits, or all is undone }
   if not safe then
     bits := BrotliReadBits(br, s.body.dist_extra_bits[code])
   else if not BrotliSafeReadBits(br, s.body.dist_extra_bits[code], bits) then
@@ -2323,6 +2458,7 @@ var
   v: PCmdLutElement;
   memento: BrotliBitReaderState;
 begin
+  { the next command: how much is inserted, and how much copied }
   if not safe then
     cmd_code := ReadSymbol(s.htree_command, br)
   else
@@ -2336,6 +2472,7 @@ begin
   s.distance_context := v.context;
   s.dist_htree_index := s.dist_context_map_slice[s.distance_context];
   insert_length := v.insert_len_offset;
+  { the extra bits of both lengths }
   if not safe then
   begin
     insert_len_extra := 0;
@@ -2349,6 +2486,7 @@ begin
     BrotliBitReaderRestoreState(br, memento);
     Exit(False);
   end;
+  { the lengths are complete }
   s.copy_length := Integer(copy_length) + v.copy_len_offset;
   Dec(s.block_length[1]);
   Inc(insert_length, Integer(insert_len_extra));
@@ -2368,8 +2506,10 @@ begin
   next_in := br.next_in;
   guard_in := br.guard_in;
   last := dst + num;
+  { it stops when there is little input left, and the careful version goes on }
   while (dst < last) and (next_in < guard_in) do
   begin
+    { 32 more bits, which is enough for two codes }
     if bit_pos <= 32 then
     begin
       val := val or (brotli_reg_t(LEtoN(unaligned(PLongWord(next_in)^))) shl bit_pos);
@@ -2377,6 +2517,7 @@ begin
       Inc(next_in, 4);
     end;
     p := @table[val and HUFFMAN_TABLE_MASK];
+    { a long code: its last bits lead into a second table }
     if p.bits > HUFFMAN_TABLE_BITS then
     begin
       val := val shr HUFFMAN_TABLE_BITS;
@@ -2388,9 +2529,11 @@ begin
     dst^ := Byte(p.value);
     Inc(dst);
   end;
+  { the reader goes on from here }
   br.val_ := val;
   br.bit_pos_ := bit_pos;
   br.next_in := next_in;
+  { how many were read }
   Result := num - (last - dst);
 end;
 
@@ -2399,6 +2542,7 @@ procedure memmove16(dst, src: PByte); inline;
 var
   a, b: QWord;
 begin
+  { all is read before anything is written }
   a := unaligned(PQWord(src)^);
   b := unaligned(PQWord(src + 8)^);
   unaligned(PQWord(dst)^) := a;
@@ -2433,6 +2577,7 @@ begin
   ringbuffer := s.ringbuffer;
   compound_dictionary_size := GetCompoundDictionarySize(s);
 
+  { the quick version needs so much input that it need not look at each step }
   if not safe and not BrotliCheckInputAmount(br) then
   begin
     Result := BROTLI_DECODER_NEEDS_MORE_INPUT;
@@ -2441,6 +2586,7 @@ begin
   if not safe then
     BrotliWarmupBitReader(br);
 
+  { on where it stopped the last time }
   case s.state of
     BROTLI_STATE_COMMAND_BEGIN: goto CommandBegin;
     BROTLI_STATE_COMMAND_INNER: goto CommandInner;
@@ -2459,6 +2605,7 @@ CommandBegin:
     Result := BROTLI_DECODER_NEEDS_MORE_INPUT;
     goto saveStateAndReturn;
   end;
+  { the block of commands is at its end, and another begins }
   if s.block_length[1] = 0 then
   begin
     Result := DecodeCommandBlockSwitch(safe, s);
@@ -2472,6 +2619,7 @@ CommandBegin:
     Result := BROTLI_DECODER_NEEDS_MORE_INPUT;
     goto saveStateAndReturn;
   end;
+  { a command may have no literals }
   if i = 0 then
     goto CommandPostDecodeLiterals;
   Dec(s.meta_block_remaining_len, i);
@@ -2479,6 +2627,7 @@ CommandBegin:
 CommandInner:
   if safe then
     s.state := BROTLI_STATE_COMMAND_INNER;
+  { one code for all literals, whatever came before them }
   if s.trivial_literal_context then
   begin
     repeat
@@ -2488,10 +2637,13 @@ CommandInner:
         Result := BROTLI_DECODER_NEEDS_MORE_INPUT;
         goto saveStateAndReturn;
       end;
+      { the block of literals is at its end }
       if s.block_length[0] = 0 then
         goto NextLiteralBlock;
       if not safe then
       begin
+        { many at once: as many as belong to the block, and as the ring has room
+          for }
         n := i;
         if n > s.ringbuffer_size - pos then
           n := s.ringbuffer_size - pos;
@@ -2501,6 +2653,7 @@ CommandInner:
       end
       else
       begin
+        { one at a time, as the input may end }
         if not SafeReadSymbol(s.literal_htree, br, literal) then
         begin
           Result := BROTLI_DECODER_NEEDS_MORE_INPUT;
@@ -2512,6 +2665,7 @@ CommandInner:
       Dec(s.block_length[0], n);
       Inc(pos, n);
       Dec(i, n);
+      { the ring is full, and must be emptied first }
       if pos = s.ringbuffer_size then
       begin
         s.state := BROTLI_STATE_COMMAND_INNER_WRITE;
@@ -2521,6 +2675,7 @@ CommandInner:
   end
   else
   begin
+    { the last two bytes choose the code of the next }
     p1 := ringbuffer[(pos - 1) and s.ringbuffer_mask];
     p2 := ringbuffer[(pos - 2) and s.ringbuffer_mask];
     repeat
@@ -2532,6 +2687,7 @@ CommandInner:
       end;
       if s.block_length[0] = 0 then
         goto NextLiteralBlock;
+      { the context gives a number, and the map the code for it }
       hc := s.literal_hgroup.htrees[s.context_map_slice[s.context_lookup[p1] or s.context_lookup[256 + p2]]];
       p2 := p1;
       if not safe then
@@ -2556,6 +2712,7 @@ CommandInner:
       end;
     until i = 0;
   end;
+  { the last command has literals only }
   if s.meta_block_remaining_len <= 0 then
   begin
     s.state := BROTLI_STATE_METABLOCK_DONE;
@@ -2574,6 +2731,7 @@ CommandPostDecodeLiterals:
   end
   else
   begin
+    { the block of distances is at its end }
     if s.block_length[2] = 0 then
     begin
       Result := DecodeDistanceBlockSwitch(safe, s);
@@ -2586,6 +2744,7 @@ CommandPostDecodeLiterals:
       goto saveStateAndReturn;
     end;
   end;
+  { until the window is full, no distance can go back past the beginning }
   if s.max_distance <> s.max_backward_distance then
   begin
     s.max_distance := s.max_backward_distance;
@@ -2598,9 +2757,11 @@ CommandPostDecodeLiterals:
   begin
     if s.distance_code > BROTLI_MAX_ALLOWED_DISTANCE then
       Exit(BROTLI_DECODER_ERROR_FORMAT_DISTANCE);
+    { behind the window are the texts attached, and behind them the dictionary }
     address := s.distance_code - s.max_distance - 1 - compound_dictionary_size;
     if address < 0 then
     begin
+      { the text from one that was attached }
       if not InitializeCompoundDictionaryCopy(s, -address - 1, i) then
         Exit(BROTLI_DECODER_ERROR_COMPOUND_DICTIONARY);
       Inc(pos, CopyFromCompoundDictionary(s, pos));
@@ -2612,6 +2773,8 @@ CommandPostDecodeLiterals:
     end
     else
     begin
+      { words have 4 to 24 bytes, and the length of the copy is that of the
+        word }
       if (i < SHARED_BROTLI_MIN_DICTIONARY_WORD_LENGTH) or (i > SHARED_BROTLI_MAX_DICTIONARY_WORD_LENGTH) then
         Exit(BROTLI_DECODER_ERROR_FORMAT_DICTIONARY);
       words := BrotliGetDictionary;
@@ -2620,6 +2783,8 @@ CommandPostDecodeLiterals:
       Inc(s.dist_rb_idx, s.distance_context);
       if shift = 0 then
         Exit(BROTLI_DECODER_ERROR_FORMAT_DICTIONARY);
+      { the upper part of the number says how the word is changed, the lower
+        which word it is }
       transform_idx := address shr shift;
       if transform_idx >= BROTLI_NUM_TRANSFORMS then
         Exit(BROTLI_DECODER_ERROR_FORMAT_TRANSFORM);
@@ -2630,6 +2795,8 @@ CommandPostDecodeLiterals:
       else
       begin
         i := BrotliTransformDictionaryWord(@ringbuffer[pos], word, i, transform_idx);
+        { nothing came out, and the next command would be the same: it might
+          never end }
         if (i = 0) and (s.distance_code <= 120) then
           Exit(BROTLI_DECODER_ERROR_FORMAT_TRANSFORM);
       end;
@@ -2644,11 +2811,13 @@ CommandPostDecodeLiterals:
   end
   else
   begin
+    { the usual case: a copy from the ring }
     src_start := (pos - s.distance_code) and s.ringbuffer_mask;
     copy_dst := @ringbuffer[pos];
     copy_src := @ringbuffer[src_start];
     dst_end := pos + i;
     src_end := src_start + i;
+    { the distance becomes the last one }
     s.dist_rb[s.dist_rb_idx and 3] := s.distance_code;
     Inc(s.dist_rb_idx);
     Dec(s.meta_block_remaining_len, i);
@@ -2660,6 +2829,7 @@ CommandPostDecodeLiterals:
       (src_end >= s.ringbuffer_size) then
       goto CommandPostWrapCopy;
     Inc(pos, i);
+    { long ones at once, and those up to 32 bytes with a second step }
     if i > 32 then
       Move(copy_src[16], copy_dst[16], i - 16)
     else if i > 16 then
@@ -2673,9 +2843,11 @@ CommandPostDecodeLiterals:
   goto CommandBegin;
 
 CommandPostWrapCopy:
+  { so many bytes until the ring is full }
   n := s.ringbuffer_size - pos;
   while i > 0 do
   begin
+    { byte by byte, so that what was just written can be copied again }
     ringbuffer[pos] := ringbuffer[(pos - s.distance_code) and s.ringbuffer_mask];
     Inc(pos);
     Dec(i);
@@ -2686,6 +2858,7 @@ CommandPostWrapCopy:
       goto saveStateAndReturn;
     end;
   end;
+  { the metablock is at its end }
   if s.meta_block_remaining_len <= 0 then
   begin
     s.state := BROTLI_STATE_METABLOCK_DONE;
@@ -2694,12 +2867,14 @@ CommandPostWrapCopy:
   goto CommandBegin;
 
 NextLiteralBlock:
+  { another block of literals, with a code of its own }
   Result := DecodeLiteralBlockSwitch(safe, s);
   if Result <> BROTLI_DECODER_SUCCESS then
     goto saveStateAndReturn;
   goto CommandInner;
 
 saveStateAndReturn:
+  { where it goes on the next time }
   s.pos := pos;
   s.loop_counter := i;
 end;
@@ -2711,6 +2886,7 @@ function SaveErrorCode(s: PBrotliDecoderState; e: BrotliDecoderErrorCode; consum
 begin
   s.error_code := e;
   Inc(s.used_input, consumed_input);
+  { all of the small buffer was used }
   if (s.buffer_length <> 0) and (s.br.next_in = s.br.last_in) then
     s.buffer_length := 0;
   if e >= BROTLI_DECODER_SUCCESS then
@@ -2725,12 +2901,14 @@ var
   s: BrotliDecoderState;
   total_out: SizeUInt;
 begin
+  { all in one call, with a state that is only needed here }
   BrotliDecoderStateInit(@s, nil, nil, nil);
   total_out := 0;
   Result := BrotliDecoderDecompressStream(@s, @encoded_size, @encoded_buffer, @decoded_size, @decoded_buffer,
     @total_out);
   decoded_size := total_out;
   BrotliDecoderStateCleanup(@s);
+  { anything but the end is an error, as there will be no more input }
   if Result <> BROTLI_DECODER_RESULT_SUCCESS then
     Result := BROTLI_DECODER_RESULT_ERROR;
 end;
@@ -2747,6 +2925,7 @@ var
 
   procedure MoveToBuffer;
   begin
+    { one byte of the input goes to the small buffer }
     s.buffer[s.buffer_length] := next_in^^;
     Inc(s.buffer_length);
     Inc(next_in^);
@@ -2762,6 +2941,7 @@ begin
   { after an error there is nothing more }
   if s.error_code < 0 then
     Exit(BROTLI_DECODER_RESULT_ERROR);
+  { room, but nobody said where }
   if (available_out^ <> 0) and ((next_out = nil) or (next_out^ = nil)) then
     Exit(SaveErrorCode(s, BROTLI_DECODER_ERROR_INVALID_ARGUMENTS, input_size - available_in^));
   if available_out^ = 0 then
@@ -2775,6 +2955,7 @@ begin
     BrotliBitReaderSetInput(br, @s.buffer, s.buffer_length);
   end;
 
+  { one step after the other, until something is missing }
   while True do
   begin
     if code = BROTLI_DECODER_NEEDS_MORE_INPUT then
@@ -2828,6 +3009,7 @@ begin
       Break;
     end;
 
+    { where it was, and what comes next }
     case s.state of
       BROTLI_STATE_UNINITED:
         begin
@@ -2836,6 +3018,7 @@ begin
             code := BROTLI_DECODER_NEEDS_MORE_INPUT;
             Continue;
           end;
+          { the first bits say how large the window is }
           code := DecodeWindowBits(s, br);
           if code <> BROTLI_DECODER_SUCCESS then
             Continue;
@@ -2852,6 +3035,7 @@ begin
             code := BROTLI_DECODER_NEEDS_MORE_INPUT;
             Continue;
           end;
+          { the size of a large window is written down as it is }
           s.window_bits := bits;
           if (s.window_bits < BROTLI_LARGE_MIN_WBITS) or (s.window_bits > BROTLI_LARGE_MAX_WBITS) then
           begin
@@ -2863,7 +3047,9 @@ begin
 
       BROTLI_STATE_INITIALIZE:
         begin
+          { a little less than the window }
           s.max_backward_distance := 1 shl s.window_bits - BROTLI_WINDOW_GAP;
+          { the codes for types and lengths of blocks, for all three kinds }
           s.block_type_trees := Alloc(s,
             SizeOf(HuffmanCode) * 3 * (BROTLI_HUFFMAN_MAX_SIZE_258 + BROTLI_HUFFMAN_MAX_SIZE_26));
           if s.block_type_trees = nil then
@@ -2883,9 +3069,11 @@ begin
 
       BROTLI_STATE_METABLOCK_HEADER:
         begin
+          { how long the metablock is, and whether it is compressed }
           code := DecodeMetaBlockLength(s, br);
           if code <> BROTLI_DECODER_SUCCESS then
             Continue;
+          { these begin at a whole byte }
           if s.is_metadata or s.is_uncompressed then
             if not BrotliJumpToByteBoundary(br) then
             begin
@@ -2895,15 +3083,18 @@ begin
           if s.is_metadata then
           begin
             s.state := BROTLI_STATE_METADATA;
+            { the caller may want to know of it }
             if Assigned(s.metadata_start_func) then
               s.metadata_start_func(s.metadata_callback_opaque, s.meta_block_remaining_len);
             Continue;
           end;
+          { nothing is in it }
           if s.meta_block_remaining_len = 0 then
           begin
             s.state := BROTLI_STATE_METABLOCK_DONE;
             Continue;
           end;
+          { now it is known how much will come at least }
           BrotliCalculateRingBufferSize(s);
           if s.is_uncompressed then
             s.state := BROTLI_STATE_UNCOMPRESSED
@@ -2913,6 +3104,7 @@ begin
 
       BROTLI_STATE_BEFORE_COMPRESSED_METABLOCK_HEADER:
         begin
+          { nothing of the header was read yet }
           s.loop_counter := 0;
           s.header.sub_loop_counter := 0;
           s.header.symbol_lists := @s.header.symbols_lists_array[BROTLI_HUFFMAN_MAX_CODE_LENGTH + 1];
@@ -2936,6 +3128,7 @@ begin
           if code <> BROTLI_DECODER_SUCCESS then
             Continue;
           Inc(s.num_block_types[s.loop_counter]);
+          { with one type no codes are needed }
           if s.num_block_types[s.loop_counter] < 2 then
             Inc(s.loop_counter)
           else
@@ -2944,6 +3137,7 @@ begin
 
       BROTLI_STATE_HUFFMAN_CODE_1:
         begin
+          { the types have two codes more: the one before, and the next }
           size_max := s.num_block_types[s.loop_counter] + 2;
           code := ReadHuffmanCode(size_max, size_max,
             @s.block_type_trees[s.loop_counter * BROTLI_HUFFMAN_MAX_SIZE_258], nil, s);
@@ -2961,6 +3155,7 @@ begin
 
       BROTLI_STATE_HUFFMAN_CODE_3:
         begin
+          { how long the first block is }
           if not SafeReadBlockLength(s, s.block_length[s.loop_counter],
             @s.block_len_trees[s.loop_counter * BROTLI_HUFFMAN_MAX_SIZE_26], br) then
           begin
@@ -2992,8 +3187,10 @@ begin
             code := BROTLI_DECODER_NEEDS_MORE_INPUT;
             Continue;
           end;
+          { how the codes for distances are made up }
           s.distance_postfix_bits := bits and 3;
           s.num_direct_distance_codes := (bits shr 2) shl s.distance_postfix_bits;
+          { how the context is found, for each type of literals }
           s.context_modes := Alloc(s, s.num_block_types[0]);
           if s.context_modes = nil then
           begin
@@ -3013,6 +3210,7 @@ begin
 
       BROTLI_STATE_CONTEXT_MAP_1:
         begin
+          { which code belongs to which context, for literals }
           code := DecodeContextMap(s.num_block_types[0] shl BROTLI_LITERAL_CONTEXT_BITS, s.num_literal_htrees,
             s.context_map, s);
           if code <> BROTLI_DECODER_SUCCESS then
@@ -3023,6 +3221,7 @@ begin
 
       BROTLI_STATE_CONTEXT_MAP_2:
         begin
+          { the same for distances }
           code := DecodeContextMap(s.num_block_types[2] shl BROTLI_DISTANCE_CONTEXT_BITS, s.num_dist_htrees,
             s.dist_context_map, s);
           if code <> BROTLI_DECODER_SUCCESS then
@@ -3030,12 +3229,15 @@ begin
           size_max := BROTLI_MAX_DISTANCE_BITS;
           if s.large_window then
             size_max := BROTLI_LARGE_MAX_DISTANCE_BITS;
+          { how many codes for distances there can be }
           size_max := BROTLI_NUM_DISTANCE_SHORT_CODES + s.num_direct_distance_codes +
             size_max shl (s.distance_postfix_bits + 1);
           size_limit := size_max;
+          { with a large window not all of them are allowed }
           if s.large_window then
             size_limit := BrotliCalculateDistanceCodeLimit(BROTLI_MAX_ALLOWED_DISTANCE, s.distance_postfix_bits,
               s.num_direct_distance_codes).max_alphabet_size;
+          { room for all codes }
           literals := BrotliDecoderHuffmanTreeGroupInit(s, s.literal_hgroup, BROTLI_NUM_LITERAL_SYMBOLS,
             BROTLI_NUM_LITERAL_SYMBOLS, s.num_literal_htrees);
           commands := BrotliDecoderHuffmanTreeGroupInit(s, s.insert_copy_hgroup, BROTLI_NUM_COMMAND_SYMBOLS,
@@ -3050,6 +3252,7 @@ begin
 
       BROTLI_STATE_TREE_GROUP:
         begin
+          { all codes for literals, then for commands, then for distances }
           case s.loop_counter of
             0: hgroup := @s.literal_hgroup;
             1: hgroup := @s.insert_copy_hgroup;
@@ -3066,9 +3269,11 @@ begin
 
       BROTLI_STATE_BEFORE_COMPRESSED_METABLOCK_BODY:
         begin
+          { all is ready for the first command }
           PrepareLiteralDecoding(s);
           s.dist_context_map_slice := s.dist_context_map;
           s.htree_command := s.insert_copy_hgroup.htrees[0];
+          { now the window is needed }
           if not BrotliEnsureRingBuffer(s) then
           begin
             code := BROTLI_DECODER_ERROR_ALLOC_RING_BUFFER_2;
@@ -3081,6 +3286,7 @@ begin
       BROTLI_STATE_COMMAND_BEGIN, BROTLI_STATE_COMMAND_INNER, BROTLI_STATE_COMMAND_POST_DECODE_LITERALS,
       BROTLI_STATE_COMMAND_POST_WRAP_COPY:
         begin
+          { first quickly, and if there is too little input, with care }
           code := ProcessCommands(False, s);
           if code = BROTLI_DECODER_NEEDS_MORE_INPUT then
             code := ProcessCommands(True, s);
@@ -3089,15 +3295,18 @@ begin
       { the ring buffer is full }
       BROTLI_STATE_COMMAND_INNER_WRITE, BROTLI_STATE_COMMAND_POST_WRITE_1, BROTLI_STATE_COMMAND_POST_WRITE_2:
         begin
+          { empties the ring as far as there is room }
           code := WriteRingBuffer(s, available_out, next_out, total_out, False);
           if code <> BROTLI_DECODER_SUCCESS then
             Continue;
           WrapRingBuffer(s);
+          { it was filled once, so all distances are allowed }
           if s.ringbuffer_size = 1 shl s.window_bits then
             s.max_distance := s.max_backward_distance;
           if s.state = BROTLI_STATE_COMMAND_POST_WRITE_1 then
           begin
             if s.compound_dictionary <> nil then
+              { the copy from an attached text was not finished }
               if s.compound_dictionary.br_length <> s.compound_dictionary.br_copied then
               begin
                 Inc(s.pos, CopyFromCompoundDictionary(s, s.pos));
@@ -3111,6 +3320,7 @@ begin
           end
           else if s.state = BROTLI_STATE_COMMAND_POST_WRITE_2 then
             s.state := BROTLI_STATE_COMMAND_POST_WRAP_COPY
+          { on in the middle of the literals, or with what comes after them }
           else if s.loop_counter <> 0 then
             s.state := BROTLI_STATE_COMMAND_INNER
           else if s.meta_block_remaining_len = 0 then
@@ -3121,22 +3331,26 @@ begin
 
       BROTLI_STATE_METABLOCK_DONE:
         begin
+          { more came out than the header said }
           if s.meta_block_remaining_len < 0 then
           begin
             code := BROTLI_DECODER_ERROR_FORMAT_BLOCK_LENGTH_2;
             Continue;
           end;
           BrotliDecoderStateCleanupAfterMetablock(s);
+          { another one follows }
           if not s.is_last_metablock then
           begin
             s.state := BROTLI_STATE_METABLOCK_BEGIN;
             Continue;
           end;
+          { the bits left of the last byte must be 0 }
           if not BrotliJumpToByteBoundary(br) then
           begin
             code := BROTLI_DECODER_ERROR_FORMAT_PADDING_2;
             Continue;
           end;
+          { what was read ahead goes back to the caller }
           if s.buffer_length = 0 then
           begin
             BrotliBitReaderUnload(br);
@@ -3148,6 +3362,7 @@ begin
 
       BROTLI_STATE_DONE:
         begin
+          { what the caller has not got yet }
           if s.ringbuffer <> nil then
           begin
             code := WriteRingBuffer(s, available_out, next_out, total_out, True);
@@ -3172,6 +3387,7 @@ var
   status: BrotliDecoderErrorCode;
 begin
   available_out := size;
+  { 0 stands for as much as there is }
   if available_out = 0 then
     available_out := 1 shl 24;
   requested_out := available_out;
@@ -3179,6 +3395,7 @@ begin
   if (s.ringbuffer = nil) or (s.error_code < 0) then
     Exit(nil);
   Result := nil;
+  { the pointer goes into the ring itself, and nothing is copied }
   WrapRingBuffer(s);
   status := WriteRingBuffer(s, @available_out, @Result, nil, True);
   if status < 0 then
@@ -3191,6 +3408,7 @@ end;
 
 function BrotliDecoderIsUsed(s: PBrotliDecoderState): Boolean;
 begin
+  { has it begun to read? }
   Result := (s.state <> BROTLI_STATE_UNINITED) or (s.br.bit_pos_ <> 0);
 end;
 

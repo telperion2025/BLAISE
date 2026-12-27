@@ -37,6 +37,7 @@ type
     FRules: TBreakRules;
     FCharacters: TCharacterBreakIterator;
     FHasCharacters: Boolean;
+    { the text before it is no concern, as on a new line }
     FStartOffset: LongInt;
     FBreakType: TLineBreakType;
     FBreakSpace: TBreakSpaceType;
@@ -58,6 +59,7 @@ type
     { with all the settings of Other }
     constructor CreateLike(Other: TLazyLineBreakIterator; const AText: UnicodeString);
     destructor Destroy; override;
+    { may a line end before this character? }
     function IsBreakable(Position: LongInt): Boolean;
     { Offset if a line may end before the character there, or the next place, or the end or Limit }
     function NextBreakOpportunity(Offset: LongInt): LongInt; overload;
@@ -83,6 +85,7 @@ implementation
 uses icu.uchar, blink.character, blink.string_functions;
 
 const
+  { it is only shown when the line ends there }
   kSoftHyphen = #$00AD;
   kHyphen = #$2010;
   kEnDash = #$2013;
@@ -91,8 +94,10 @@ type
   TLineBreaks = set of TLineBreak;
 
 var
+  { as making one is slow }
   Pool: array[TBreakRules] of TBreakIterator;
 
+{ the three that break in HTML }
 function IsBreakableSpace(C: WideChar): Boolean;
 begin
   Result := (C = ' ') or (C = #9) or (C = #10);
@@ -100,6 +105,7 @@ end;
 
 function IsOtherSpace(C: WideChar): Boolean; inline;
 begin
+  { no such one is below U+0080 }
   Result := (C >= #$80) and IsOtherSpaceSeparator(Ord(C));
 end;
 
@@ -110,6 +116,7 @@ function ClassesBreakAllAllows(After: TLineBreak): TLineBreaks;
 const
   kLetters = [TLineBreak.AI, TLineBreak.AL, TLineBreak.BA, TLineBreak.HY, TLineBreak.NU, TLineBreak.HL];
 begin
+  { the classes are those of Unicode's rule for line breaks, UAX #14 }
   case After of
     TLineBreak.AI, TLineBreak.AL, TLineBreak.BA, TLineBreak.NU, TLineBreak.SA, TLineBreak.SY, TLineBreak.HL:
       Result := kLetters + [TLineBreak.OP, TLineBreak.PR, TLineBreak.SA];
@@ -120,6 +127,7 @@ begin
     TLineBreak.HY: Result := [TLineBreak.NU];
     TLineBreak.PR: Result := [TLineBreak.PO];
   else
+    { nothing more than usual }
     Result := [];
   end;
 end;
@@ -129,6 +137,7 @@ begin
   { break-all takes it for a letter, unlike ICU }
   if C = '+' then
     Exit(TLineBreak.AL);
+  { the two halves of one character }
   if IsLead(Ord(Last)) and IsTrail(Ord(C)) then
     Result := u_lineBreak(Supplementary(Ord(Last), Ord(C)))
   else
@@ -147,6 +156,8 @@ end;
 
 function IsLetterOrNumber(C: WideChar): Boolean;
 begin
+  { letters and numbers, but not those of Thai and the like, which need a
+    dictionary }
   Result := (u_charType(Ord(C)) in [TCharCategory.UppercaseLetter..TCharCategory.OtherLetter,
     TCharCategory.DecimalDigitNumber..TCharCategory.OtherNumber]) and (u_lineBreak(Ord(C)) <> TLineBreak.SA);
 end;
@@ -154,9 +165,11 @@ end;
 { Last and Next are the characters around C }
 function ShouldKeepAfterKeepAll(Last, C, Next: WideChar): Boolean;
 begin
+  { a mark belongs to the letter before it }
   if u_charType(Ord(C)) in [TCharCategory.NonSpacingMark, TCharCategory.EnclosingMark,
     TCharCategory.CombiningSpacingMark] then
     C := Last;
+  { nothing breaks between two of these }
   Result := IsLetterOrNumber(C) and IsLetterOrNumber(Next);
 end;
 
@@ -165,6 +178,7 @@ end;
 constructor TLazyLineBreakIterator.Create(const AText: UnicodeString; ALocale: TLayoutLocale;
   ABreakType: TLineBreakType);
 begin
+  { iterators are only made when the first question needs one }
   inherited Create;
   FText := AText;
   FLocale := ALocale;
@@ -174,6 +188,7 @@ end;
 constructor TLazyLineBreakIterator.CreateLike(Other: TLazyLineBreakIterator; const AText: UnicodeString);
 begin
   Create(AText, Other.FLocale, Other.FBreakType);
+  { its iterators are not shared }
   FBreakSpace := Other.FBreakSpace;
   FStrictness := Other.FStrictness;
 end;
@@ -186,6 +201,7 @@ end;
 
 procedure TLazyLineBreakIterator.ReleaseIterators;
 begin
+  { it goes back to the pool, if there is room for it }
   if FIterator <> nil then
     if Pool[FRules] = nil then
       Pool[FRules] := FIterator
@@ -200,9 +216,11 @@ end;
 function TLazyLineBreakIterator.GetIterator: TBreakIterator;
 var Name: RawByteString;
 begin
+  { found the first time it is needed }
   if FIterator = nil then
   begin
     Name := '';
+    { the language matters for Japanese and some others }
     if FLocale <> nil then
       Name := RawByteString(FLocale.LocaleString.Text);
     FRules := LineBreakRules(Name, FStrictness);
@@ -210,6 +228,8 @@ begin
     Pool[FRules] := nil;
     if FIterator = nil then
       FIterator := TBreakIterator.Create(FRules);
+    { the iterator only sees the text from the start on, so its numbers must be
+      moved }
     FIterator.SetText(SV(PWideChar(FText) + FStartOffset, Length(FText) - FStartOffset));
   end;
   Result := FIterator;
@@ -217,6 +237,7 @@ end;
 
 procedure TLazyLineBreakIterator.SetText(const Value: UnicodeString);
 begin
+  { all that changes the answers gives the iterators back }
   ReleaseIterators;
   FText := Value;
   FStartOffset := 0;
@@ -232,6 +253,7 @@ end;
 procedure TLazyLineBreakIterator.SetLocale(Value: TLayoutLocale);
 begin
   if Value = FLocale then
+    { the same, so nothing needs to be made anew }
     Exit;
   ReleaseIterators;
   FLocale := Value;
@@ -255,6 +277,7 @@ begin
   FNoSoftHyphen := not Value;
 end;
 
+{ the end of the character that is at the position }
 function TLazyLineBreakIterator.AfterCharacter(Position: LongInt): LongInt;
 begin
   if not FHasCharacters then
@@ -262,8 +285,10 @@ begin
     FCharacters := TCharacterBreakIterator.Create(SV(PWideChar(FText) + FStartOffset, Length(FText) - FStartOffset));
     FHasCharacters := True;
   end;
+  { now as the iterator counts }
   Dec(Position, FStartOffset);
   if Position > 0 then
+    { the one before may still go on here }
     Dec(Position);
   Result := FCharacters.Following(Position);
   if Result = kTextBreakDone then
@@ -273,13 +298,16 @@ begin
 end;
 
 type
+  { the third one: the table does not know it }
   TFastBreakResult = (kNoBreak, kCanBreak, kUnknown);
 
 { for most characters of European languages, from a table }
 function ShouldBreakFast(BeforeLast, Last, C: WideChar; NoSoftHyphen: Boolean): TFastBreakResult; inline;
 begin
+  { control characters and spaces are done by the caller }
   if (Ord(Last) < kFastLineBreakMinChar) or (Ord(C) < kFastLineBreakMinChar) then
     Exit(kNoBreak);
+  { a hyphen between numbers is a minus }
   if Last = '-' then
     if C > #$7F then
       Exit(kUnknown)
@@ -291,13 +319,17 @@ begin
         Exit(kCanBreak);
       Exit(kNoBreak);
     end;
+  { only for the first 256 characters }
   if (Ord(Last) > kFastLineBreakMaxChar) or (Ord(C) > kFastLineBreakMaxChar) then
     Exit(kUnknown);
+  { the last one is forbidden by hyphens: none }
   if not GetFastLineBreak(Last, C) or (NoSoftHyphen and (Last = kSoftHyphen)) then
     Exit(kNoBreak);
   Result := kCanBreak;
 end;
 
+{ one loop with all the rules. In it, repeat is only there so that Break goes to
+  the next character }
 function TLazyLineBreakIterator.NextBreakablePosition(Position, Limit: LongInt): LongInt;
 var
   Data: PWideChar;
@@ -307,10 +339,12 @@ var
   I, NextBreak, Following: LongInt;
   Fast: TFastBreakResult;
 begin
+  { each character may end a line }
   if FBreakType = kBreakCharacter then
     Exit(AfterCharacter(Position));
   Assert(Position >= FStartOffset);
   Data := PWideChar(FText);
+  { what is before the first one does not matter }
   Last := #0;
   BeforeLast := #0;
   if Position > FStartOffset then
@@ -318,6 +352,7 @@ begin
   if Position > FStartOffset + 1 then
     BeforeLast := Data[Position - 2];
   LastIsSpace := IsBreakableSpace(Last);
+  { 0: ICU was not asked yet }
   NextBreak := 0;
   LastClass := TLineBreak.XX;
   if FBreakType = kBreakAll then
@@ -327,61 +362,77 @@ begin
     Current := Data[I];
     CurrentIsSpace := IsBreakableSpace(Current);
     repeat
+      { the line ends behind all spaces }
       if FBreakSpace = kAfterSpaceRun then
       begin
         if CurrentIsSpace then
           Break;
+        { and before the first other character }
         if LastIsSpace then
           Exit(I);
       end
       else
       begin
+        { behind each space there is a chance }
         if LastIsSpace or IsOtherSpace(Last) then
           Exit(I);
         if (CurrentIsSpace or IsOtherSpace(Current)) and (I + 1 < Limit) then
           Exit(I + 1);
       end;
+      { the table knows nearly all of European text }
       Fast := ShouldBreakFast(BeforeLast, Last, Current, FNoSoftHyphen);
       if Fast = kCanBreak then
         Exit(I);
       if FBreakType = kBreakAll then
       begin
+        { a character of two units is looked at when it is whole }
         if not IsLead(Ord(Current)) then
         begin
+          { the loose rule of css-text for hyphens }
           if (FStrictness = TLineBreakStrictness.Loose) and ((Current = kHyphen) or (Current = kEnDash))
             and (LastClass in [TLineBreak.NU, TLineBreak.AL, TLineBreak.SA, TLineBreak.ID]) then
             Exit(I);
           CurrentClass := LineBreakOf(Last, Current);
           if ShouldBreakAfterBreakAll(LastClass, CurrentClass, Current, FStrictness) then
+            { before the first half of it }
             Exit(I - Ord((I > Position) and IsTrail(Ord(Current))));
+          { a mark has the class of its letter }
           if CurrentClass <> TLineBreak.CM then
             LastClass := CurrentClass;
         end;
       end
+      { no break within a word }
       else if FBreakType = kKeepAll then
         if ShouldKeepAfterKeepAll(BeforeLast, Last, Current) then
           Break;
+      { the table was sure }
       if Fast = kNoBreak then
         Break;
+      { ICU's last answer lies behind us }
       if (NextBreak < I) or (NextBreak = 0) then
       begin
         { there is no line end before the first character }
         if I <= FStartOffset then
           Break;
+        { one back, so that this position itself may be the answer }
         NextBreak := I - 1;
         repeat
           Following := GetIterator.Following(NextBreak - FStartOffset);
+          { no more in this text }
           if Following < 0 then
           begin
             NextBreak := Limit;
             Break;
           end;
           NextBreak := Following + FStartOffset;
+        { one after a soft hyphen does not count if those are off }
         until not (FNoSoftHyphen and (NextBreak > 0) and (NextBreak <= Limit) and (Data[NextBreak - 1] = kSoftHyphen));
       end;
+      { a space before it was handled above }
       if (I = NextBreak) and not LastIsSpace then
         Exit(I);
     until True;
+    { the next step }
     BeforeLast := Last;
     Last := Current;
     LastIsSpace := CurrentIsSpace;
@@ -395,6 +446,7 @@ begin
   Limit := Position + 1;
   if Limit > Length(FText) then
     Limit := Length(FText);
+  { it is one if the search from there ends there }
   Result := NextBreakablePosition(Position, Limit) = Position;
 end;
 
@@ -425,12 +477,14 @@ begin
       Exit(Position);
     Limit := Position;
     Dec(Position);
+    { never into the middle of a character }
     if (Position > 0) and IsTrail(Ord(FText[Position + 1])) and IsLead(Ord(FText[Position])) then
       Dec(Position);
   end;
   Result := Min;
 end;
 
+{ for the end of the program }
 procedure FreePool;
 var Rules: TBreakRules;
 begin

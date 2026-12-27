@@ -14,6 +14,7 @@ uses
 type
   TSVGMarkerType = (kStart, kMid, kEnd);
 
+  { one marker: which one, and where }
   TSVGMarkerPosition = record
     MarkerType: TSVGMarkerType;
     Origin: TPointF;
@@ -22,6 +23,7 @@ type
   end;
   TSVGMarkerPositions = array of TSVGMarkerPosition;
 
+{ one for each end of a piece of the path }
 function MarkerPositionsOf(const Segments: TSVGPathSegments): TSVGMarkerPositions;
 
 implementation
@@ -30,15 +32,20 @@ uses
   libm.singles;
 
 type
+  { gets the path in absolute points, piece by piece }
   TMarkerDataBuilder = class(TSVGPathNormalizer)
   private
     FPositions: TSVGMarkerPositions;
+    { how many there are, and which one began this part of the path }
     FCount, FLastMoveTo: LongInt;
     FLastCommand: TSVGPathSegType;
+    { where the piece before ended, and where this part began }
     FOrigin, FSubPathStart: TPointF;
     { which way the line goes that ends in the origin, and which way the one after it }
     FInSlope, FOutSlope, FLastMoveToOutSlope: TPointF;
+    { the angle at the last place, when it is known how the path goes on }
     procedure UpdateAngle(EndsSubPath: Boolean);
+    { the last place, after which nothing comes }
     procedure Flush;
   protected
     procedure Consume(const Segment: TSVGPathSegment); override;
@@ -52,6 +59,7 @@ var
   Curves: TSVGPathSegments;
 begin
   S := Segment;
+  { this must be made absolute here, as it is taken apart below }
   if S.Command = TSVGPathSegType.kArcRel then
   begin
     S.Command := TSVGPathSegType.kArcAbs;
@@ -62,10 +70,12 @@ begin
   begin
     if DecomposeArc(S, Curves) and (Curves <> nil) then
     begin
+      { one curve that begins and ends as the arc does }
       S := Curves[High(Curves)];
       S.Point1 := Curves[0].Point1;
     end
     else
+      { an arc without a radius is a line }
       S.Command := TSVGPathSegType.kLineToAbs;
   end;
   inherited EmitSegment(S);
@@ -75,6 +85,7 @@ function SlopeAngle(const Slope: TPointF): Double;
 const
   kDegrees: Single = 180 / 3.1415927410125732;
 begin
+  { how steep it is, in degrees }
   Result := Single(Atan2F(Slope.Y, Slope.X) * kDegrees);
 end;
 
@@ -90,14 +101,17 @@ procedure TMarkerDataBuilder.UpdateAngle(EndsSubPath: Boolean);
 var
   Angle: Single;
 begin
+  { the path is closed: the first and the last place are the same corner }
   if FLastCommand = TSVGPathSegType.kClosePath then
   begin
     FOutSlope := FLastMoveToOutSlope;
     Angle := BisectingAngle(SlopeAngle(FInSlope), SlopeAngle(FOutSlope));
     FPositions[FLastMoveTo].Angle := Angle;
   end
+  { there is no piece after it, so the piece before says it }
   else if EndsSubPath then
     Angle := SlopeAngle(FInSlope)
+  { there is none before it }
   else if FLastCommand = TSVGPathSegType.kMoveToAbs then
     Angle := SlopeAngle(FOutSlope)
   else
@@ -107,8 +121,10 @@ end;
 
 procedure QuadTangents(const Start, Control, Stop: TPointF; out StartTangent, EndTangent: TPointF);
 begin
+  { from the end to the point that pulls the curve }
   StartTangent := Control - Start;
   EndTangent := Stop - Control;
+  { if both are the same, the other end says how it goes }
   if StartTangent.IsZero then
     StartTangent := EndTangent
   else if EndTangent.IsZero then
@@ -123,10 +139,12 @@ begin
   if FCount = 0 then
     { as if it had been one, for the first }
     FLastCommand := TSVGPathSegType.kMoveToAbs;
+  { where this piece ends }
   Position := Segment.TargetPoint;
   case Segment.Command of
     TSVGPathSegType.kCurveToCubicAbs:
       begin
+        { a curve begins and ends in the direction of its points }
         StartTangent := Segment.Point1 - FOrigin;
         EndTangent := Position - Segment.Point2;
         if StartTangent.IsZero then
@@ -136,30 +154,37 @@ begin
       end;
     TSVGPathSegType.kClosePath:
       begin
+        { back to where this part began }
         Position := FSubPathStart;
         StartTangent := Position - FOrigin;
+        { nothing is left to go: then it is as at the beginning }
         if (FLastCommand <> TSVGPathSegType.kMoveToAbs) and StartTangent.IsZero then
           StartTangent := FLastMoveToOutSlope;
         EndTangent := StartTangent;
       end;
   else
+    { a line goes the same way at both ends }
     StartTangent := Position - FOrigin;
     EndTangent := StartTangent;
   end;
   FOutSlope := StartTangent;
+  { kept for the angle where the path is closed }
   if FLastCommand = TSVGPathSegType.kMoveToAbs then
     FLastMoveToOutSlope := FOutSlope;
   IsMove := Segment.Command = TSVGPathSegType.kMoveToAbs;
+  { now the angle of the place before can be known }
   if FCount > 0 then
     UpdateAngle(IsMove);
   FInSlope := EndTangent;
   FOrigin := Position;
   if IsMove then
   begin
+    { a new part begins here }
     FSubPathStart := Position;
     FLastMoveTo := FCount;
   end;
   FLastCommand := Segment.Command;
+  { grows in larger steps, as paths can be long }
   if FCount = Length(FPositions) then
     SetLength(FPositions, FCount * 2 + 8);
   if FCount = 0 then
@@ -173,6 +198,7 @@ end;
 
 procedure TMarkerDataBuilder.Flush;
 begin
+  { nothing comes after the last place }
   if FCount > 0 then
   begin
     UpdateAngle(True);
@@ -188,6 +214,7 @@ var
 begin
   Builder := TMarkerDataBuilder.Create;
   for I := 0 to High(Segments) do
+    { the class above makes them absolute and simple first }
     Builder.EmitSegment(Segments[I]);
   Builder.Flush;
   Result := Builder.FPositions;

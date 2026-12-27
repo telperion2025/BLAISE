@@ -7,7 +7,9 @@ set -eo pipefail
 cd "$(dirname "$0")/.."
 . ./versions.sh
 S=upstream/encoding-$WHATWG_ENCODING; D=${BLAISE_FPC:-$HOME/.blaise-fpc}; T=src/third_party/icu
+# what is loaded stays there, so that the next run needs no network
 mkdir -p "$S"
+# one line for each file: the sum that it must have, and its name
 while read -r sum f; do
   [ -f "$S/$f" ] || curl -fsSL --retry 5 --retry-all-errors -o "$S/$f" "https://raw.githubusercontent.com/whatwg/encoding/$WHATWG_ENCODING/$f"
   echo "$sum  $S/$f" | sha256sum -c --quiet
@@ -48,11 +50,14 @@ a01be0035d0cfbb8da0af780eeb6e7c6169ab26d748d03d15ccd4cd969c5b786 index-x-mac-cyr
 874c6b6f6f74cf7d427ad228d5b41ddd9354fffd92a2259bf429f86e6baa7a1e index-gb18030-ranges.txt
 185c3c20c896eca514cde0aabf570523d3ae3624d0a3d39f71455f2d3ff0e207 index-iso-2022-jp-katakana.txt
 SUMS
+# all is done in a folder of its own, which goes away in the end, also after a mistake
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
+# the program that makes the table; built only here
 "$D/ppcx64" -n -l- -vew -O2 "-Fu$D/units/x86_64-linux/*" "-FU$W" "-FE$W" tools/encodingtables.pas
 mkdir "$W/new"
 "$W/encodingtables" "$S" "$W/new"
+# cmp ends the script if they differ
 if [ "$1" = --check ]; then
   cmp "$W/new/icu.ucnv_data.inc" "$T/icu.ucnv_data.inc"
   echo "The table is what the Encoding Standard gives."

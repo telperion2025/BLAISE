@@ -19,6 +19,7 @@ const
     ('line_loose_cj.brk', 'LineLooseCj'), ('sent.brk', 'Sentence'), ('sent_el.brk', 'SentenceEl'));
   Dictionaries: array[0..3, 0..1] of string = (('thaidict.dict', 'Thai'), ('laodict.dict', 'Lao'),
     ('burmesedict.dict', 'Burmese'), ('khmerdict.dict', 'Khmer'));
+  { characters of Base64 on a line, which become a short string each }
   RowLength = 112;
 
 var
@@ -31,6 +32,7 @@ begin
   Halt(1);
 end;
 
+{ a number of 32 bits, counted from the first byte as 0 }
 function Number(At: SizeInt): LongInt;
 begin
   if At + 4 > Length(Data) then Fail('icudtl.dat is too short');
@@ -55,6 +57,7 @@ begin
     Found := string(PAnsiChar(@Data[Base + Number(Base + 4 + 8 * I) + 1]));
     if not Found.EndsWith('/brkitr/' + Name) then Continue;
     From := Base + Number(Base + 8 + 8 * I);
+    { it ends where the next one begins }
     if I < N - 1 then Limit := Base + Number(Base + 16 + 8 * I) else Limit := Length(Data);
     { its own header }
     Inc(From, Word16(From));
@@ -63,14 +66,17 @@ begin
   Fail('there is no ' + Name);
 end;
 
+{ one array for each file }
 procedure Write_(const Name: string; const Content: RawByteString);
 var Packed_, Text: RawByteString; I, Rows: SizeInt; Row: string;
 begin
   Packed_ := '';
+  { the dictionaries become much smaller }
   if not GzipCompress(Content, Packed_) then Fail('cannot compress ' + Name);
   { which system did it is in the header, and does not matter }
   Packed_[10] := #255;
   Text := Base64Encode(TByteSpan.Create(PByte(Packed_), Length(Packed_)));
+  { rounded up, as the last one may be shorter }
   Rows := (Length(Text) + RowLength - 1) div RowLength;
   Output_.Add(Format('  k%s: array[0..%d] of string[%d] = (', [Name, Rows - 1, RowLength]));
   for I := 0 to Rows - 1 do
@@ -82,6 +88,7 @@ begin
   WriteLn(Name, ': ', Length(Content), ' bytes, compressed ', Length(Packed_));
 end;
 
+{ one file of Pascal with several arrays }
 procedure WriteAll(const FileName, What: string; const Names: array of string);
 var I: SizeInt;
 begin
@@ -90,6 +97,7 @@ begin
   Output_.Add('  Made by tools/breaks.sh from Chromium''s icudtl.dat; do not change it here.');
   Output_.Add('  Copyright (c) 1991 and later Unicode, Inc., and others for the dictionaries.');
   Output_.Add('  Unicode licence and others, see THIRD-PARTY.md. }');
+  { the name in icudtl.dat, and then the one in Pascal }
   for I := 0 to High(Names) div 2 do Write_(Names[I * 2 + 1], FileInside(Names[I * 2]));
   Output_.SaveToFile(ParamStr(2) + '/' + FileName + '.inc');
   Output_.Free;
@@ -109,6 +117,7 @@ var
 
 begin
   if ParamCount <> 2 then Fail('usage: breakdata icudtl.dat to');
+  { all of it at once }
   F := TFileStream.Create(ParamStr(1), fmOpenRead);
   SetLength(Data, F.Size);
   F.ReadBuffer(Data[1], Length(Data));

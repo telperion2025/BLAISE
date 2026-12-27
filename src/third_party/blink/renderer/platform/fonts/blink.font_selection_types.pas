@@ -58,6 +58,7 @@ const
   kUltraExpandedWidthValue: TFontSelectionValue = (FRaw: 200 * 4);
 
 type
+  { how far a font can go in one direction, for example from weight 300 to 700 }
   TFontSelectionRange = record
     Minimum, Maximum: TFontSelectionValue;
     { the page did not give it, so the font itself may say }
@@ -89,6 +90,7 @@ type
     class operator Equal(const A, B: TFontSelectionCapabilities): Boolean;
   end;
 
+  { finds the font that comes closest, as CSS Fonts describes it }
   TFontSelectionAlgorithm = record
   private
     FRequest: TFontSelectionRequest;
@@ -106,6 +108,8 @@ type
 implementation
 
 const
+  { weights between 400 and 500 are nearly the same to a reader, so they stand
+    in for each other }
   kUpperWeightSearchThreshold: TFontSelectionValue = (FRaw: 500 * 4);
   kLowerWeightSearchThreshold: TFontSelectionValue = (FRaw: 400 * 4);
   kZero: TFontSelectionValue = (FRaw: 0);
@@ -122,6 +126,7 @@ end;
 
 { TFontSelectionValue }
 
+{ too large values stay at the limit instead of running over }
 class function TFontSelectionValue.Create(Value: Single): TFontSelectionValue;
 begin
   Value := Value * 4;
@@ -140,6 +145,7 @@ begin
   Result := FRaw / 4;
 end;
 
+{ more than a right angle is no slant }
 function TFontSelectionValue.ClampToObliqueRange: TFontSelectionValue;
 begin
   Result := MinOf(MaxOf(Self, kMinObliqueValue), kMaxObliqueValue);
@@ -192,6 +198,7 @@ end;
 
 { TFontSelectionRange }
 
+{ one end may be above the other in a style sheet; IsValid tells }
 class function TFontSelectionRange.Create(const AMinimum, AMaximum: TFontSelectionValue;
   SetFromAuto: Boolean): TFontSelectionRange;
 begin
@@ -215,6 +222,7 @@ begin
   Result := Maximum > Minimum;
 end;
 
+{ the smallest range that has both in it }
 procedure TFontSelectionRange.Expand(const Other: TFontSelectionRange);
 begin
   Assert(Other.IsValid);
@@ -237,6 +245,7 @@ begin
   Result := MinOf(MaxOf(Value, Minimum), Maximum);
 end;
 
+{ where it came from makes no difference }
 class operator TFontSelectionRange.Equal(const A, B: TFontSelectionRange): Boolean;
 begin
   Result := (A.Minimum = B.Minimum) and (A.Maximum = B.Maximum);
@@ -297,53 +306,66 @@ begin
   Result.FBounds := Bounds;
 end;
 
+{ 0 if it fits, else how far it is off; what lies in the wrong direction counts
+  as farther than all others }
 function TFontSelectionAlgorithm.StretchDistance(const Capabilities: TFontSelectionCapabilities): TFontSelectionValue;
 begin
   with Capabilities do
   begin
     if Width.Includes(FRequest.Width) then Exit(kZero);
+    { wide text looks for something wider first }
     if FRequest.Width > kNormalWidthValue then
     begin
       if Width.Minimum > FRequest.Width then Exit(Width.Minimum - FRequest.Width);
+      { past the widest of all, so that narrower ones come after every wider
+        one }
       Exit(MaxOf(FRequest.Width, FBounds.Width.Maximum) - Width.Maximum);
     end;
+    { and narrow text for something narrower }
     if Width.Maximum < FRequest.Width then Exit(FRequest.Width - Width.Maximum);
     Result := Width.Minimum - MinOf(FRequest.Width, FBounds.Width.Minimum);
   end;
 end;
 
+{ the same for the slant: italic looks for more slant first, upright for less }
 function TFontSelectionAlgorithm.StyleDistance(const Capabilities: TFontSelectionCapabilities): TFontSelectionValue;
 begin
   with Capabilities do
   begin
     if Slope.Includes(FRequest.Slope) then Exit(kZero);
+    { it is italic }
     if FRequest.Slope >= kItalicSlopeValue then
     begin
       if Slope.Minimum > FRequest.Slope then Exit(Slope.Minimum - FRequest.Slope);
       Exit(MaxOf(FRequest.Slope, FBounds.Slope.Maximum) - Slope.Maximum);
     end;
+    { leaning a little, or upright }
     if FRequest.Slope >= kZero then
     begin
       if (Slope.Maximum >= kZero) and (Slope.Maximum < FRequest.Slope) then Exit(FRequest.Slope - Slope.Maximum);
       if Slope.Minimum > FRequest.Slope then Exit(Slope.Minimum);
       Exit(MaxOf(FRequest.Slope, FBounds.Slope.Maximum) - Slope.Maximum);
     end;
+    { leaning a little to the other side }
     if FRequest.Slope > -kItalicSlopeValue then
     begin
       if (Slope.Minimum > FRequest.Slope) and (Slope.Minimum <= kZero) then Exit(Slope.Minimum - FRequest.Slope);
       if Slope.Maximum < FRequest.Slope then Exit(-Slope.Maximum);
       Exit(Slope.Minimum - MinOf(FRequest.Slope, FBounds.Slope.Minimum));
     end;
+    { leaning far to the other side }
     if Slope.Maximum < FRequest.Slope then Exit(FRequest.Slope - Slope.Maximum);
     Result := Slope.Minimum - MinOf(FRequest.Slope, FBounds.Slope.Minimum);
   end;
 end;
 
+{ the same for the weight }
 function TFontSelectionAlgorithm.WeightDistance(const Capabilities: TFontSelectionCapabilities): TFontSelectionValue;
 begin
   with Capabilities do
   begin
     if Weight.Includes(FRequest.Weight) then Exit(kZero);
+    { between the two: first up to 500, then lighter, and only then bolder }
     if (FRequest.Weight >= kLowerWeightSearchThreshold) and (FRequest.Weight <= kUpperWeightSearchThreshold) then
     begin
       if (Weight.Minimum > FRequest.Weight) and (Weight.Minimum <= kUpperWeightSearchThreshold) then
@@ -351,16 +373,19 @@ begin
       if Weight.Maximum < FRequest.Weight then Exit(kUpperWeightSearchThreshold - Weight.Maximum);
       Exit(Weight.Minimum - MinOf(FRequest.Weight, FBounds.Weight.Minimum));
     end;
+    { light text goes to lighter ones first }
     if FRequest.Weight < kLowerWeightSearchThreshold then
     begin
       if Weight.Maximum < FRequest.Weight then Exit(FRequest.Weight - Weight.Maximum);
       Exit(Weight.Minimum - MinOf(FRequest.Weight, FBounds.Weight.Minimum));
     end;
+    { bold text to bolder ones }
     if Weight.Minimum > FRequest.Weight then Exit(Weight.Minimum - FRequest.Weight);
     Result := MaxOf(FRequest.Weight, FBounds.Weight.Maximum) - Weight.Maximum;
   end;
 end;
 
+{ the width decides, then the slant, and only between equals the weight }
 function TFontSelectionAlgorithm.IsBetterMatchForRequest(const First, Second: TFontSelectionCapabilities): Boolean;
 var A, B: TFontSelectionValue;
 begin

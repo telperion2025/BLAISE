@@ -19,11 +19,13 @@ implementation
 
 uses icu.uchar, blink.string_functions;
 
+{ for dir=auto and for titles: the first strong character decides }
 function BaseDirectionForString(const Text: UnicodeString; out Direction: TTextDirection): Boolean;
 var I: SizeInt;
 begin
   Direction := TTextDirection.kLtr;
   I := 1;
+  { numbers and punctuation have no direction of their own }
   while I <= Length(Text) do
     case u_charDirection(NextCodePoint(Text, I)) of
       TCharDirection.LeftToRight: Exit(True);

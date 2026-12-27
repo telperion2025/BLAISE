@@ -16,21 +16,26 @@ MODULES = {'BasicImportExportParsing': True, 'NamespaceExportParsing': True, 'Im
            'BasicImportAttributesParsing': True, 'ImportAttributesParsingErrors': False}
 # their scripts are put together when they run; tests/parsing_unittest.pas has them
 PUT_TOGETHER = ('TooManyArguments', 'ObjectRestNegativeTestSlow')
+# a string in C++, also of the raw kind, in which nothing has a special meaning
 STRING = r'(?:R"(?:JS)?\((?:[^)]|\)(?!(?:JS)?"))*\)(?:JS)?"|"(?:[^"\\\n]|\\.)*")'
+# several strings behind each other are one
 ELEMENT = r'(?:%s\s*)+|\{|\}|nullptr|\w+|,' % STRING
 
 
 def unquoted(strings):
     """the bytes of C++ strings that stand one behind the other, up to a 0"""
     parts = re.findall(STRING, strings)
+    # a raw one gets its backslashes doubled, so that all can be read in the same way below
     text = ''.join(p[p.index('(') + 1:p.rindex(')')].replace('\\', '\\\\') if p[0] == 'R' else p[1:-1] for p in parts)
     text = re.sub(r'\\(x[0-9a-fA-F]+|[0-7]{1,3}|u[0-9a-fA-F]{4}|.)|([^\\]+)', one, text)
     return text.encode('latin-1').split(b'\0')[0]
 
 
+# a piece of plain text, or what stands behind a backslash
 def one(match):
     code, plain = match.groups()
     if plain:
+        # the bytes of UTF-8, each kept as one character
         return plain.encode('utf-8').decode('latin-1')
     if code[0] == 'x':
         return chr(int(code[1:], 16))
@@ -45,6 +50,7 @@ def elements(text):
     """what stands in the braces of an array"""
     result, stack = [], []
     for part in re.findall(ELEMENT, text):
+        # what is outside waits on the stack until the inner braces are closed
         if part == '{':
             stack.append(result)
             result = []
@@ -58,6 +64,7 @@ def elements(text):
     return list(result[0])
 
 
+# the lists end with a nullptr
 def without_end(items):
     end = next(i for i, item in enumerate(items) if item is None or item[:1] == (None,))
     return tuple(items[:end])
@@ -65,14 +72,18 @@ def without_end(items):
 
 def quoted(data):
     """a Pascal string of these bytes"""
+    # all that is not plain ASCII is written as numbers
     out = re.sub(r"[^\x20-\x7e]+|'", lambda m: "''" if m.group() == "'" else
                  "'" + ''.join('#%d' % ord(c) for c in m.group()) + "'", data.decode('latin-1'))
+    # empty strings beside the numbers go away, but not doubled quotation marks
     out = re.sub(r"(?<!')''(?=#)|(?<=\d)''(?!')", '', "'" + out + "'") if '#' in out else "'" + out + "'"
     return out
 
 
 text = generate.fetch(SOURCE, 'v8/')
+# no other files are needed
 text = re.sub(r'^#include.*$', '', text, flags=re.M)
+# the preprocessor puts in the macros, so that only plain calls are left
 text = subprocess.run(['cpp', '-P', '-undef', '-nostdinc', '-'], input=text.encode(), stdout=subprocess.PIPE,
                       check=True).stdout.decode()
 
@@ -81,6 +92,7 @@ text = re.sub(r'SyntaxErrorTest\((\w+, \w+)\);', r'RunParserSyncTest(\1, kError)
               r'RunParserSyncTest(\1, kError, nullptr, 0, nullptr, 0, nullptr, 0, true);', text)
 
 contexts, statements, tests = {}, {}, []
+# one test after the other
 for part in re.split(r'^TEST_F\(ParsingTest, ', text, flags=re.M)[1:]:
     name = part[:part.index(')')]
     if 'FLAG_SCOPE' in part or re.match('Import(Call)?(Source|Defer)', name) or name in PUT_TOGETHER:
@@ -94,14 +106,18 @@ for part in re.split(r'^TEST_F\(ParsingTest, ', text, flags=re.M)[1:]:
         if array:
             arrays[array] = elements(content)
             if array in ('kSources', 'kErrorSources') and name in MODULES:
+                # these do not name their list in a call that could be found below
                 tests.append((name, ((b'', b''),), tuple(arrays[array]), MODULES[name], True, None))
             continue
         arguments = [a.strip() for a in arguments.split(',')]
         if arguments[0] not in arrays:
             # the names of parameters
             continue
+        # an argument that is missing is an empty list
         flags = [arrays.get(a, []) for a in arguments[3:]] + [[]] * 6
+        # whether the words with % are allowed: only with them, only without, or both
         natives = True if 'kAllowNatives' in flags[2] else False if 'kAllowNatives' in flags[4] else None
+        # where both are right there is nothing to test
         if arguments[2] != 'kSuccessOrError':
             tests.append((name, without_end(arrays[arguments[0]]), without_end(arrays[arguments[1]]),
                           arguments[2] == 'kSuccess', bool(is_module) or 'true' in arguments[9:10], natives))
@@ -111,6 +127,7 @@ def place(items, table):
     """where they are in the list of all, which the same ones are only once in"""
     if items not in table:
         table[items] = sum(len(i) for i in table)
+    # not there yet: its place is behind all others
     return table[items]
 
 
@@ -128,6 +145,7 @@ rows = ',\n'.join(rows)
 
 
 def wrapped(line):
+    # lines in Pascal should not be longer than 120 characters
     """no line of more than 120 characters"""
     out = ''
     while len(line) > 118:

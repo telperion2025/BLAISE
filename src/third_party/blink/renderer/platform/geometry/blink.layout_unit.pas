@@ -18,8 +18,11 @@ unit blink.layout_unit;
 interface
 
 type
+  { a whole number of 64ths in 32 bits. Sums that are too large stay at the
+    largest number and do not overflow }
   TLayoutUnit = record
   public const
+    { 2 to the 6th is 64 }
     kFractionalBits = 6;
     kFixedPointDenominator = 1 shl kFractionalBits;
     kRawValueMax = High(LongInt);
@@ -29,6 +32,7 @@ type
   private
     FValue: LongInt;
   public
+    { these take the number of 64ths itself }
     class function FromRawValue(Raw: LongInt): TLayoutUnit; static; inline;
     class function FromRawValueWithClamp(Raw: Int64): TLayoutUnit; overload; static;
     class function FromRawValueWithClamp(Raw: Double): TLayoutUnit; overload; static;
@@ -47,6 +51,7 @@ type
     class function NearlyMin: TLayoutUnit; static; inline;
     class function Epsilon: Single; static; inline;
 
+    { the whole pixels, cut off towards 0 }
     function ToInt: LongInt; inline;
     function ToFloat: Single; inline;
     function ToDouble: Double; inline;
@@ -101,6 +106,7 @@ type
     class operator Divide(A: Double; const B: TLayoutUnit): Double; inline;
     class operator Modulus(const A, B: TLayoutUnit): TLayoutUnit; inline;
 
+    { comparisons are simply those of the raw values }
     class operator Equal(const A, B: TLayoutUnit): Boolean; inline;
     class operator NotEqual(const A, B: TLayoutUnit): Boolean; inline;
     class operator LessThan(const A, B: TLayoutUnit): Boolean; inline;
@@ -174,6 +180,7 @@ begin
   Result.FValue := saturated_cast<LongInt>(Raw);
 end;
 
+{ all of these stay within the range of 32 bits }
 class function TLayoutUnit.FromFloatCeil(Value: Single): TLayoutUnit;
 begin
   Result.FValue := ClampCeil(Double(Value) * kFixedPointDenominator);
@@ -204,6 +211,7 @@ begin
   if StartValue < EndValue then
   begin
     AStart := FromFloatFloor(StartValue);
+    { so nothing of the range is cut off at either end }
     AEnd := FromFloatCeil(EndValue);
   end
   else if StartValue > EndValue then
@@ -230,6 +238,7 @@ end;
 
 class function TLayoutUnit.NearlyMax: TLayoutUnit;
 begin
+  { half a pixel less than the largest }
   Result.FValue := kRawValueMax - kFixedPointDenominator div 2;
 end;
 
@@ -245,6 +254,7 @@ end;
 
 function TLayoutUnit.ToInt: LongInt;
 begin
+  { the division cuts off towards 0 }
   Result := FValue div kFixedPointDenominator;
 end;
 
@@ -275,19 +285,23 @@ end;
 
 function TLayoutUnit.Ceil: LongInt;
 begin
+  { the largest numbers would overflow below }
   if FValue >= kRawValueMax - kFixedPointDenominator + 1 then Result := kIntMax
   else if FValue >= 0 then Result := (FValue + kFixedPointDenominator - 1) div kFixedPointDenominator
+  { below 0, cutting off is rounding up already }
   else Result := ToInt;
 end;
 
 function TLayoutUnit.Floor: LongInt;
 begin
   if FValue <= kRawValueMin + kFixedPointDenominator - 1 then Result := kIntMin
+  { a shift rounds down, also below 0 }
   else Result := SarLongint(FValue, kFractionalBits);
 end;
 
 function TLayoutUnit.Round: LongInt;
 begin
+  { halves go up, also those below 0 }
   Result := ToInt + SarLongint(FValue mod kFixedPointDenominator + kFixedPointDenominator div 2, kFractionalBits);
 end;
 
@@ -303,6 +317,7 @@ end;
 
 function TLayoutUnit.ClampIndefiniteToZero: TLayoutUnit;
 begin
+  { -1 pixel stands for a size that nobody knows yet }
   if FValue = -kFixedPointDenominator then Result.FValue := 0
   else
   begin
@@ -313,6 +328,7 @@ end;
 
 function TLayoutUnit.HasFraction: Boolean;
 begin
+  { the lowest 6 bits are the fraction }
   Result := FValue and (kFixedPointDenominator - 1) <> 0;
 end;
 
@@ -326,6 +342,7 @@ begin
   Result.FValue := FValue mod kFixedPointDenominator;
 end;
 
+{ the true result may have been larger }
 function TLayoutUnit.MightBeSaturated: Boolean;
 begin
   Result := (FValue = kRawValueMax) or (FValue = kRawValueMin);
@@ -338,6 +355,7 @@ end;
 
 function TLayoutUnit.MulDiv(const M, D: TLayoutUnit): TLayoutUnit;
 begin
+  { 64 bits have room for the product }
   Result := FromRawValueWithClamp(Int64(FValue) * M.FValue div D.FValue);
 end;
 
@@ -352,11 +370,13 @@ end;
 
 class operator TLayoutUnit.Negative(const A: TLayoutUnit): TLayoutUnit;
 begin
+  { there is one number more below 0 than above it }
   if A.FValue = kRawValueMin then Result.FValue := kRawValueMax else Result.FValue := -A.FValue;
 end;
 
 class operator TLayoutUnit.Add(const A, B: TLayoutUnit): TLayoutUnit;
 begin
+  { in 64 bits, and then back into the range }
   Result := FromRawValueWithClamp(Int64(A.FValue) + B.FValue);
 end;
 
@@ -427,6 +447,7 @@ end;
 
 class operator TLayoutUnit.Multiply(const A, B: TLayoutUnit): TLayoutUnit;
 begin
+  { both have a factor of 64, and one of them must go }
   Result := FromRawValueWithClamp(Int64(A.FValue) * B.FValue div kFixedPointDenominator);
 end;
 
@@ -462,6 +483,7 @@ end;
 
 class operator TLayoutUnit.Divide(const A, B: TLayoutUnit): TLayoutUnit;
 begin
+  { here the factor would get lost, so it is put in before }
   Result := FromRawValueWithClamp(Int64(A.FValue) * kFixedPointDenominator div B.FValue);
 end;
 
@@ -564,6 +586,7 @@ end;
 function SnapSizeToPixel(const Size, Location: TLayoutUnit): LongInt;
 begin
   Result := SnapSizeToPixelAllowingZero(Size, Location);
+  { a thin line should not vanish, however it lies }
   if (Result = 0) and ((Size.FValue > 4) or (Size.FValue < -4)) then
     if Size.FValue > 0 then Result := 1 else Result := -1;
 end;
@@ -572,6 +595,8 @@ function SnapSizeToPixelAllowingZero(const Size, Location: TLayoutUnit): LongInt
 var Fraction: TLayoutUnit;
 begin
   Fraction := Location.Fraction;
+  { both edges are rounded, and the size is what lies between them. So
+    neighbours leave no gap }
   Result := (Fraction + Size).Round - Fraction.Round;
 end;
 

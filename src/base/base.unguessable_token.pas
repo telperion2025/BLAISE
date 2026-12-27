@@ -18,6 +18,7 @@ uses base.strings.string_view, base.containers.span, base.token;
 type
   TUnguessableToken = record
   private
+    { the 128 bits }
     FToken: TToken;
   public
     { a new one. The _ is there because Create is a constructor in Pascal }
@@ -28,13 +29,17 @@ type
       sent in another way that there is none }
     class function Deserialize(High, Low: QWord; out Token: TUnguessableToken): Boolean; static;
     class function DeserializeFromString(const Text: TStringView; out Token: TUnguessableToken): Boolean; static;
+    { not by chance, so that a test knows it }
     class function CreateForTesting(High, Low: QWord): TUnguessableToken; static;
     { not for the empty one }
     function GetHighForSerialization: QWord;
     function GetLowForSerialization: QWord;
+    { True for one that has no value }
     function IsEmpty: Boolean; inline;
+    { 32 hexadecimal digits, as with TToken. Whoever sees them has the token }
     function ToString: RawByteString;
     function AsBytes: TByteSpan;
+    { for a table }
     function Hash: SizeUInt;
     { takes as long whether they are nearly the same or not at all }
     class operator Equal(const A, B: TUnguessableToken): Boolean;
@@ -58,6 +63,8 @@ class function TUnguessableToken.Deserialize(High, Low: QWord; out Token: TUngue
 begin
   Token.FToken := TToken.Create(High, Low);
   Result := not Token.IsEmpty;
+{ TToken gives zero for a text that it cannot read, so both ways there is no
+  token then }
 end;
 
 class function TUnguessableToken.DeserializeFromString(const Text: TStringView; out Token: TUnguessableToken): Boolean;
@@ -70,6 +77,7 @@ begin
   CHECK(Deserialize(High, Low, Result));
 end;
 
+{ what stands for none has no business in a message }
 function TUnguessableToken.GetHighForSerialization: QWord;
 begin
   Assert(not IsEmpty);
@@ -105,6 +113,8 @@ end;
 
 class operator TUnguessableToken.Equal(const A, B: TUnguessableToken): Boolean;
 begin
+  { one that stopped at the first difference would tell by its time how much was
+    guessed right }
   Result := ((A.FToken.High xor B.FToken.High) or (A.FToken.Low xor B.FToken.Low)) = 0;
 end;
 

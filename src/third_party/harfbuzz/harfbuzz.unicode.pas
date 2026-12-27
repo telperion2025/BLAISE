@@ -82,6 +82,7 @@ begin
   Result := 0;
   for I := 1 to 4 do
   begin
+    { spaces if it is too short }
     if I <= Length(Name) then C := Ord(Name[I]) else C := 32;
     Result := Result shl 8 or C;
   end;
@@ -97,6 +98,7 @@ begin
   if Name = '' then Exit(kHbInvalidScript);
   { one capital and three small letters }
   Result := HbTag(Name) and $DFDFDFDF or $00202020;
+  { old names, and those of a way to write another script }
   case Result of
     $51616169: Result := kHbInheritedScript; { Qaai }
     $51616163: Result := $436F7074; { Qaac: Copt }
@@ -108,6 +110,7 @@ begin
     $4C617466, $4C617467: Result := $4C61746E; { Latf, Latg: Latn }
     $53797265, $5379726A, $5379726E: Result := $53797263; { Syre, Syrj, Syrn: Syrc }
   else
+    { not four letters }
     if Result and $E0E0E0E0 <> $40606060 then Result := kHbUnknownScript;
   end;
 end;
@@ -117,6 +120,7 @@ var I: SizeInt;
 begin
   Result := Name;
   for I := 1 to Length(Result) do
+    { up to the first character that no language has }
     case Result[I] of
       'a'..'z', '0'..'9', '-': ;
       'A'..'Z': Result[I] := Chr(Ord(Result[I]) + 32);
@@ -129,6 +133,7 @@ end;
 
 function HbScriptOf(IcuScript: LongInt): THbScript;
 begin
+  { no script at all }
   if IcuScript = USCRIPT_INVALID_CODE then Exit(kHbInvalidScript);
   Result := HbScriptOfName(uscript_getShortName(IcuScript));
 end;
@@ -183,26 +188,31 @@ begin
   end;
 end;
 
+{ across the page }
 function HbIsHorizontal(Direction: THbDirection): Boolean;
 begin
   Result := (Direction = kHbLtr) or (Direction = kHbRtl);
 end;
 
+{ down or up }
 function HbIsVertical(Direction: THbDirection): Boolean;
 begin
   Result := (Direction = kHbTtb) or (Direction = kHbBtt);
 end;
 
+{ the way in which the memory goes }
 function HbIsForward(Direction: THbDirection): Boolean;
 begin
   Result := (Direction = kHbLtr) or (Direction = kHbTtb);
 end;
 
+{ the other way }
 function HbIsBackward(Direction: THbDirection): Boolean;
 begin
   Result := (Direction = kHbRtl) or (Direction = kHbBtt);
 end;
 
+{ by its number }
 function HbReverse(Direction: THbDirection): THbDirection;
 const Other: array[THbDirection] of THbDirection = (kHbInvalidDirection, kHbRtl, kHbLtr, kHbBtt, kHbTtb);
 begin
@@ -248,6 +258,7 @@ begin
   end;
 end;
 
+{ spaces by their width: parts of an em }
 function SpaceFallbackType(C: LongWord): THbSpace;
 begin
   case C of
@@ -257,7 +268,9 @@ begin
     $2004: Result := kSpaceEm3;
     $2005: Result := kSpaceEm4;
     $2006: Result := kSpaceEm6;
+    { as wide as a digit }
     $2007: Result := kSpaceFigure;
+    { as wide as a point }
     $2008: Result := kSpacePunctuation;
     $2009: Result := kSpaceEm5;
     $200A: Result := kSpaceEm16;
@@ -268,6 +281,7 @@ begin
   end;
 end;
 
+{ the form of a sign for vertical text }
 function VerticalCharFor(C: LongWord): LongWord;
 begin
   case C of
@@ -305,34 +319,42 @@ begin
     $FF5B: Result := $FE37;
     $FF5D: Result := $FE38;
   else
+    { all others are the same }
     Result := C;
   end;
 end;
 
+{ all three kinds of marks }
 function IsMarkCategory(Category: TCharCategory): Boolean;
 begin
   Result := Category in [TCharCategory.NonSpacingMark, TCharCategory.EnclosingMark, TCharCategory.CombiningSpacingMark];
 end;
 
+{ a letter and a mark as one character }
 function HbCompose(A, B: LongWord; out AB: LongWord): Boolean;
 var R: LongInt;
 begin
   AB := 0;
+  { nothing goes together with 0 }
   if (A = 0) or (B = 0) then Exit(False);
   R := ComposePair(A, B);
+  { less than 0: there is none }
   Result := R >= 0;
   if Result then AB := R;
 end;
 
+{ one character as a letter and a mark }
 function HbDecompose(AB: LongWord; out A, B: LongWord): Boolean;
 var X, Y: LongInt;
 begin
+  { one step only: the letter may have parts again }
   Result := GetRawDecomposition(AB, X, Y);
   if Result then
   begin
     A := X;
     B := Y;
   end
+  { it has no parts }
   else begin
     A := AB;
     B := 0;

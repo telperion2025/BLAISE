@@ -52,8 +52,11 @@ type
     procedure SetHeight(Value: LongInt); inline;
   public
     class function Create(AWidth, AHeight: LongInt): TSize; static; inline;
+    { there is nothing in it, though one side may still have a length }
     function IsEmpty: Boolean; inline;
+    { neither side has any length }
     function IsZero: Boolean; inline;
+    { in 64 bits, where two sides of a LongInt always have room }
     function Area64: Int64; inline;
     function Transposed: TSize; inline;
     procedure SetToMin(const Other: TSize);
@@ -78,6 +81,7 @@ type
     function Area: Single; inline;
     function AspectRatio: Single; inline;
     function Transposed: TSizeF; inline;
+    { each side by its own factor }
     procedure Scale(ScaleX, ScaleY: Single);
     { the next number that there is }
     procedure SetToNextWidth;
@@ -94,6 +98,7 @@ type
   TInsets = record
     Top, Left, Bottom, Right: LongInt;
     class function TLBR(ATop, ALeft, ABottom, ARight: LongInt): TInsets; static; inline;
+    { the sides cancel each other out: a rectangle keeps its size }
     function IsEmpty: Boolean; inline;
     class operator Equal(const A, B: TInsets): Boolean; inline;
   end;
@@ -102,6 +107,7 @@ type
   TInsetsF = record
     Top, Left, Bottom, Right: Single;
     class function TLBR(ATop, ALeft, ABottom, ARight: Single): TInsetsF; overload; static; inline;
+    { the same on all sides }
     class function Create(All: Single): TInsetsF; overload; static; inline;
     class function Create(const I: TInsets): TInsetsF; overload; static; inline;
     function IsEmpty: Boolean; inline;
@@ -139,9 +145,13 @@ type
     procedure Inset(By: LongInt); overload;
     procedure Outset(const By: TOutsets); overload;
     procedure Outset(By: LongInt); overload;
+    { the left and the upper side belong to it, the right and the lower one do
+      not }
     function Contains(AX, AY: LongInt): Boolean; overload;
     function Contains(const Other: TRect): Boolean; overload;
+    { have they any area in common? }
     function Intersects(const Other: TRect): Boolean;
+    { only what both have; all zeros if there is nothing }
     procedure Intersect(const Other: TRect);
     { False if they don't even touch }
     function InclusiveIntersect(const Other: TRect): Boolean;
@@ -185,6 +195,7 @@ type
     procedure Scale(ScaleX, ScaleY: Single); overload;
     procedure Scale(Factor: Single); overload;
     function Contains(const P: TPointF): Boolean; overload;
+    { the right and the lower side belong to it too }
     function InclusiveContains(const P: TPointF): Boolean;
     function Contains(const Other: TRectF): Boolean; overload;
     function Intersects(const Other: TRectF): Boolean;
@@ -237,6 +248,7 @@ const
   { eight times the smallest step from 1 }
   kTrivial: Single = 9.5367431640625e-07;
 
+{ the nearest number that a LongInt can be }
 function Saturated(Value: Int64): LongInt; inline;
 begin
   if Value > High(LongInt) then Exit(High(LongInt));
@@ -257,6 +269,8 @@ function NextAfter(Value: Single): Single;
 var Bits: LongWord;
 begin
   if Value < kTrivial then Value := kTrivial;
+  { the bits of a Single, taken as a whole number, are in the same order as the
+    numbers: one more is the next one }
   Bits := LongWord(PLongWord(@Value)^) + 1;
   Result := PSingle(@Bits)^;
 end;
@@ -276,6 +290,7 @@ end;
 
 class operator TPoint.Add(const A, B: TPoint): TPoint;
 begin
+  { in 64 bits, as the sum of two may be more than 32 have }
   Result.X := Saturated(Int64(A.X) + B.X);
   Result.Y := Saturated(Int64(A.Y) + B.Y);
 end;
@@ -312,6 +327,7 @@ end;
 
 function TPointF.LengthSquared: Double;
 begin
+  { in Double, since the square of a large Single is no longer one }
   Result := Double(X) * X + Double(Y) * Y;
 end;
 
@@ -518,6 +534,7 @@ end;
 
 function TInsets.IsEmpty: Boolean;
 begin
+  { the sums and not the sides: 5 on the left and -5 on the right only move it }
   Result := (Left + Right = 0) and (Top + Bottom = 0);
 end;
 
@@ -590,6 +607,8 @@ class function TRect.Create(AX, AY, AWidth, AHeight: LongInt): TRect;
 begin
   Result.FX := AX;
   Result.FY := AY;
+  { the length is cut, not the origin, when the far side would be outside of a
+    LongInt }
   Result.FWidth := ClampLength(AX, AWidth);
   Result.FHeight := ClampLength(AY, AHeight);
 end;
@@ -607,6 +626,7 @@ end;
 procedure TRect.SetX(Value: LongInt);
 begin
   FX := Value;
+  { with a new place the length may be too much }
   FWidth := ClampLength(FX, FWidth);
 end;
 
@@ -650,6 +670,7 @@ end;
 
 function TRect.Right: LongInt;
 begin
+  { this cannot overflow, because the length was cut to fit }
   Result := FX + FWidth;
 end;
 
@@ -707,17 +728,20 @@ end;
 
 procedure TRect.Intersect(const Other: TRect);
 begin
+  { one that only touches is no intersection here }
   if not Intersects(Other) then Self := TRect.Create(0, 0, 0, 0)
   else InclusiveIntersect(Other);
 end;
 
 function TRect.InclusiveIntersect(const Other: TRect): Boolean;
+{ the sides of what both have }
 var L, T, R, B: LongInt;
 begin
   L := Max(FX, Other.FX);
   T := Max(FY, Other.FY);
   R := Min(Right, Other.Right);
   B := Min(Bottom, Other.Bottom);
+  { 0 wide or high is allowed: then they touch }
   Result := (L <= R) and (T <= B);
   if Result then Self := TRect.Bounds(L, T, R, B) else Self := TRect.Create(0, 0, 0, 0);
 end;
@@ -746,6 +770,8 @@ begin
   T := FY;
   R := Right;
   B := Bottom;
+  { a rectangle is left only if Other covers one direction completely, and
+    reaches one of the sides in the other }
   if (Other.FY <= FY) and (Other.Bottom >= Bottom) then
   begin
     if Other.FX <= FX then L := Other.Right else if Other.Right >= Right then R := Other.FX;
@@ -840,6 +866,7 @@ end;
 procedure TRectF.Inset(const By: TInsetsF);
 begin
   Offset(By.Left, By.Top);
+  { a side that comes out below 0 is set to 0 }
   Width := Width - (By.Left + By.Right);
   Height := Height - (By.Top + By.Bottom);
 end;
@@ -899,6 +926,7 @@ begin
   T := Max(Y, Other.Y);
   R := Min(Right, Other.Right);
   B := Min(Bottom, Other.Bottom);
+  { also when they only touch }
   if IsEmpty or Other.IsEmpty or (L >= R) or (T >= B) then Self := TRectF.Create(0, 0, 0, 0)
   else Self := TRectF.Create(L, T, R - L, B - T);
 end;
@@ -1006,6 +1034,8 @@ function FloorIgnoringError(F, Error: Single): LongInt;
 var Rounded: LongInt;
 begin
   Rounded := ClampRound(F);
+  { near enough to a whole number: a sum that should have been 5 may be
+    4.9999995 }
   if Abs(Rounded - F) < Error then Result := Rounded else Result := ClampFloor(F);
 end;
 
@@ -1020,6 +1050,7 @@ function ToEnclosingRectIgnoringError(const R: TRectF; Error: Single): TRect;
 var Left, Top, Right, Bottom: LongInt;
 begin
   Left := FloorIgnoringError(R.X, Error);
+  { one without width stays so, and is not made one pixel wide }
   Right := Left;
   if R.Width <> 0 then Right := CeilIgnoringError(R.Right, Error);
   Top := FloorIgnoringError(R.Y, Error);
@@ -1031,6 +1062,7 @@ end;
 function ToEnclosedRectIgnoringError(const R: TRectF; Error: Single): TRect;
 var Left, Top, Right, Bottom: LongInt;
 begin
+  { the other way round: the near sides go up and the far ones down }
   Left := CeilIgnoringError(R.X, Error);
   Right := Left;
   if R.Width <> 0 then Right := FloorIgnoringError(R.Right, Error);
@@ -1052,6 +1084,8 @@ end;
 
 function ToRoundedRect(const R: TRectF): TRect;
 begin
+  { each side is rounded by itself, so that neighbours still touch; the size may
+    change by one }
   Result := TRect.Bounds(ClampRound(R.X), ClampRound(R.Y), ClampRound(R.Right), ClampRound(R.Bottom));
 end;
 
@@ -1083,16 +1117,22 @@ function MaximumCoveredRect(const A, B: TRect): TRect;
 var
   Common, Grown: TRect;
 begin
+  { A and B themselves are covered: the larger one is the first guess }
   Result := A;
   if B.Size.Area64 > Result.Size.Area64 then
     Result := B;
   Common := A;
   Common.InclusiveIntersect(B);
+  { they have nothing in common, so nothing larger is covered }
   if Common.Size.IsZero then
     Exit;
+  { as wide as what they share, both cover all from the top of the higher one to
+    the bottom of the lower one }
   Grown := TRect.Bounds(Common.X, Min(A.Y, B.Y), Common.Right, Max(A.Bottom, B.Bottom));
   if Grown.Size.Area64 > Result.Size.Area64 then
     Result := Grown;
+  { and as high as what they share, from the left of one to the right of the
+    other }
   Grown := TRect.Bounds(Min(A.X, B.X), Common.Y, Max(A.Right, B.Right), Common.Bottom);
   if Grown.Size.Area64 > Result.Size.Area64 then
     Result := Grown;
@@ -1123,6 +1163,7 @@ end;
 
 function ClampFloatGeometry(Value: Double): Single;
 const kMost: Single = 3.4028234663852886e38 / 1e6;
+{ a millionth of the largest Single, so that there is room for more steps }
 begin
   if IsNan(Value) then Exit(0);
   if Value > kMost then Exit(kMost);

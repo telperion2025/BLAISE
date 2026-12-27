@@ -180,6 +180,7 @@ implementation
 const
   MAXBITS = 15;
 
+{ the codes are not written down: only their lengths are, and the rest follows }
 function inflate_table(kind: codetype; lens: PWord; codes: LongWord; var table: Pcode; var bits: LongWord;
   work: PWord): LongInt;
 const
@@ -211,6 +212,7 @@ begin
   if codes > 0 then
     for sym := 0 to codes - 1 do Inc(count[lens[sym]]);
 
+  { not more bits than the longest code has }
   root := bits;
   max := MAXBITS;
   while (max >= 1) and (count[max] = 0) do Dec(max);
@@ -227,6 +229,7 @@ begin
     bits := 1;
     Exit(0);
   end;
+  { and not fewer than the shortest }
   min := 1;
   while (min < max) and (count[min] = 0) do Inc(min);
   if root < min then root := min;
@@ -243,6 +246,7 @@ begin
 
   { in the order of their lengths }
   offs[1] := 0;
+  { where the codes of each length begin }
   for len := 1 to MAXBITS - 1 do offs[len + 1] := offs[len] + count[len];
   if codes > 0 then
     for sym := 0 to codes - 1 do
@@ -257,6 +261,7 @@ begin
   base := nil;
   extra := nil;
   match := 0;
+  { which numbers mean what }
   case kind of
     codetype.CODES: match := 20;
     codetype.LENS:
@@ -272,6 +277,7 @@ begin
       end;
   end;
 
+  { the first code is 0 }
   huff := 0;
   sym := 0;
   len := min;
@@ -279,18 +285,22 @@ begin
   curr := root;
   drop := 0;
   low_ := High(LongWord);
+  { how many entries there are so far }
   used := LongWord(1) shl root;
   mask := used - 1;
   if ((kind = codetype.LENS) and (used > ENOUGH_LENS)) or ((kind = codetype.DISTS) and (used > ENOUGH_DISTS)) then
     Exit(1);
 
   repeat
+    { how many bits it takes in this table }
     here.bits := len - drop;
+    { a byte }
     if work[sym] + LongWord(1) < match then
     begin
       here.op := 0;
       here.val := work[sym];
     end
+    { a length or a distance }
     else if work[sym] >= match then
     begin
       here.op := extra[work[sym] - match];
@@ -298,6 +308,7 @@ begin
     end
     else
     begin
+      { the end of the block }
       here.op := 32 + 64;
       here.val := 0;
     end;
@@ -318,6 +329,7 @@ begin
 
     Inc(sym);
     Dec(count[len]);
+    { all of this length are done }
     if count[len] = 0 then
     begin
       if len = max then Break;
@@ -339,9 +351,11 @@ begin
         Inc(curr);
         left := left shl 1;
       end;
+      { there must be room for it }
       Inc(used, LongWord(1) shl curr);
       if ((kind = codetype.LENS) and (used > ENOUGH_LENS)) or ((kind = codetype.DISTS) and (used > ENOUGH_DISTS)) then
         Exit(1);
+      { the entry in the first table says where the second one is }
       low_ := huff and mask;
       table[low_].op := curr;
       table[low_].bits := root;
@@ -373,6 +387,7 @@ var
   next: Pcode;
   lens, work: array[0..287] of Word;
 begin
+  { the lengths as the format has them }
   for sym := 0 to 143 do lens[sym] := 8;
   for sym := 144 to 255 do lens[sym] := 9;
   for sym := 256 to 279 do lens[sym] := 7;
@@ -381,6 +396,7 @@ begin
   lenfix := next;
   bits := 9;
   inflate_table(codetype.LENS, @lens, 288, next, bits, @work);
+  { all distances have 5 bits }
   for sym := 0 to 31 do lens[sym] := 5;
   distfix := next;
   bits := 5;
@@ -415,8 +431,10 @@ var
 begin
   state := strm^.state;
   in_ := strm^.next_in;
+  { up to here there is enough input for one more round }
   last := in_ + (strm^.avail_in - (INFLATE_FAST_MIN_INPUT - 1));
   out_ := strm^.next_out;
+  { where the output of this call begins }
   beg := out_ - (start - strm^.avail_out);
   end_ := out_ + (strm^.avail_out - (INFLATE_FAST_MIN_OUTPUT - 1));
   wsize := state^.wsize;
@@ -427,10 +445,12 @@ begin
   bits := state^.bits;
   lcode := state^.lencode;
   dcode := state^.distcode;
+  { for the bits of the first tables }
   lmask := (LongWord(1) shl state^.lenbits) - 1;
   dmask := (LongWord(1) shl state^.distbits) - 1;
 
   repeat
+    { no code is longer than 15 bits }
     if bits < 15 then
     begin
       Inc(hold, SizeUInt(in_[0]) shl bits);
@@ -444,11 +464,13 @@ begin
     hold := hold shr op;
     Dec(bits, op);
     op := here^.op;
+    { a byte }
     if op = 0 then
     begin
       out_^ := here^.val;
       Inc(out_);
     end
+    { a length, with a few more bits }
     else if op and 16 <> 0 then
     begin
       len := here^.val;
@@ -474,6 +496,7 @@ begin
       end;
       here := dcode + (hold and dmask);
     dodist:
+      { the code of the distance }
       op := here^.bits;
       hold := hold shr op;
       Dec(bits, op);
@@ -482,6 +505,7 @@ begin
       begin
         dist := here^.val;
         op := op and 15;
+        { its extra bits }
         while bits < op do
         begin
           Inc(hold, SizeUInt(in_^) shl bits);
@@ -491,6 +515,7 @@ begin
         Inc(dist, LongWord(hold) and ((LongWord(1) shl op) - 1));
         hold := hold shr op;
         Dec(bits, op);
+        { how much has come out in this call }
         op := out_ - beg;
         if dist > op then
         begin
@@ -568,6 +593,7 @@ begin
           Inc(out_, len);
         end;
       end
+      { a longer code, from a second table }
       else if op and 64 = 0 then
       begin
         here := dcode + here^.val + (hold and ((LongWord(1) shl op) - 1));
@@ -579,11 +605,13 @@ begin
         Break;
       end;
     end
+    { a longer code, from a second table }
     else if op and 64 = 0 then
     begin
       here := lcode + here^.val + (hold and ((LongWord(1) shl op) - 1));
       goto dolen;
     end
+    { the end of the block }
     else if op and 32 <> 0 then
     begin
       state^.mode := inflate_mode.TYPE_;
@@ -626,6 +654,7 @@ var state: Pinflate_state;
 begin
   if inflateStateCheck(strm) then Exit(Z_STREAM_ERROR);
   state := strm^.state;
+  { nothing was read, and nothing came out }
   strm^.total_in := 0;
   strm^.total_out := 0;
   state^.total := 0;
@@ -636,6 +665,7 @@ begin
   state^.last := 0;
   state^.havedict := 0;
   state^.flags := -1;
+  { as far as any distance can go }
   state^.dmax := 32768;
   state^.head := nil;
   state^.hold := 0;
@@ -653,6 +683,7 @@ var state: Pinflate_state;
 begin
   if inflateStateCheck(strm) then Exit(Z_STREAM_ERROR);
   state := strm^.state;
+  { the window is empty }
   state^.wsize := 0;
   state^.whave := 0;
   state^.wnext := 0;
@@ -666,6 +697,7 @@ var
 begin
   if inflateStateCheck(strm) then Exit(Z_STREAM_ERROR);
   state := strm^.state;
+  { no header }
   if windowBits < 0 then
   begin
     if windowBits < -15 then Exit(Z_STREAM_ERROR);
@@ -676,9 +708,11 @@ begin
   begin
     { 1, 2 or 3; and 4, for the checksum }
     wrap := (windowBits shr 4) + 5;
+    { the bits above say which header, and are not needed any more }
     if windowBits < 48 then windowBits := windowBits and 15;
   end;
   if (windowBits <> 0) and ((windowBits < 8) or (windowBits > 15)) then Exit(Z_STREAM_ERROR);
+  { another size needs another window }
   if (state^.window <> nil) and (state^.wbits <> LongWord(windowBits)) then
   begin
     ZFREE(strm, state^.window);
@@ -697,6 +731,7 @@ begin
   z_default_memory(strm);
   state := ZALLOC(strm, 1, SizeOf(inflate_state));
   if state = nil then Exit(Z_MEM_ERROR);
+  { nothing in it yet }
   FillChar(state^, SizeOf(inflate_state), 0);
   strm^.state := state;
   state^.strm := strm;
@@ -705,6 +740,7 @@ begin
   Result := inflateReset2(strm, windowBits);
   if Result <> Z_OK then
   begin
+    { it did not work, so there is no state }
     ZFREE(strm, state);
     strm^.state := nil;
   end;
@@ -729,6 +765,7 @@ begin
     Exit(Z_OK);
   end;
   if (bits > 16) or (state^.bits + LongWord(bits) > 32) then Exit(Z_STREAM_ERROR);
+  { only so many bits of it }
   value := value and ((LongInt(1) shl bits) - 1);
   Inc(state^.hold, SizeUInt(value) shl state^.bits);
   Inc(state^.bits, LongWord(bits));
@@ -751,12 +788,14 @@ begin
     { Nothing reads what was not written, but that is easier to see so }
     FillChar(state^.window^, LongWord(1) shl state^.wbits, 0);
   end;
+  { it is new, or was emptied }
   if state^.wsize = 0 then
   begin
     state^.wsize := LongWord(1) shl state^.wbits;
     state^.wnext := 0;
     state^.whave := 0;
   end;
+  { more than fits: only the end of it }
   if copy >= state^.wsize then
   begin
     Move((end_ - state^.wsize)^, state^.window^, state^.wsize);
@@ -765,6 +804,7 @@ begin
   end
   else
   begin
+    { up to the end of the ring, and then from its beginning }
     dist := state^.wsize - state^.wnext;
     if dist > copy then dist := copy;
     if dist > 0 then Move((end_ - copy)^, state^.window[state^.wnext], dist);
@@ -799,6 +839,7 @@ var
   here, last: code;
   ret: LongInt;
 
+  { the numbers that are used all the time, out of the records and back }
   procedure LOAD;
   begin
     put := strm^.next_out;
@@ -821,6 +862,7 @@ var
 
   procedure Fail(msg: PAnsiChar);
   begin
+    { it stays there until it is reset }
     strm^.msg := msg;
     state^.mode := inflate_mode.BAD;
   end;
@@ -845,6 +887,7 @@ var
 
   function BITS_(n: LongWord): LongWord; inline;
   begin
+    { looks at n bits, and does not use them }
     Result := LongWord(hold) and ((LongWord(1) shl n) - 1);
   end;
 
@@ -862,6 +905,7 @@ var
 
   procedure BYTEBITS;
   begin
+    { the rest of the byte is left out }
     DROPBITS(bits and 7);
   end;
 
@@ -881,6 +925,7 @@ var
 
   function UPDATE_CHECK(buf: PByte; len: LongWord): LongWord;
   begin
+    { gzip has one sum, and zlib another }
     if state^.flags <> 0 then Result := crc32(state^.check, buf, len) else Result := adler32(state^.check, buf, len);
   end;
 
@@ -909,9 +954,11 @@ var
   begin
     repeat
       here := table[BITS_(tablebits)];
+      { are all its bits there? }
       if here.bits <= bits then Break;
       if not PULLBYTE then Exit(False);
     until False;
+    { it leads into a second table }
     if (here.op <> 0) and (here.op and $F0 = 0) then
     begin
       last := here;
@@ -942,12 +989,14 @@ begin
     case state^.mode of
       inflate_mode.HEAD:
         begin
+          { no header at all }
           if state^.wrap = 0 then
           begin
             state^.mode := inflate_mode.TYPEDO;
             Continue;
           end;
           if not NEEDBITS(16) then goto inf_leave;
+          { the two bytes gzip is known by }
           if (state^.wrap and 2 <> 0) and (hold = $8B1F) then
           begin
             if state^.wbits = 0 then state^.wbits := 15;
@@ -958,6 +1007,7 @@ begin
             Continue;
           end;
           if state^.head <> nil then state^.head^.done := -1;
+          { zlib's header can be divided by 31 }
           if (state^.wrap and 1 = 0) or (((BITS_(8) shl 8) + (hold shr 8)) mod 31 <> 0) then
           begin
             Fail('incorrect header check');
@@ -969,6 +1019,7 @@ begin
             Continue;
           end;
           DROPBITS(4);
+          { the size of the window }
           len := BITS_(4) + 8;
           if state^.wbits = 0 then state^.wbits := len;
           if (len > 15) or (len > state^.wbits) then
@@ -980,6 +1031,7 @@ begin
           state^.flags := 0;
           state^.check := adler32(0, nil, 0);
           strm^.adler := state^.check;
+          { does it need a dictionary? }
           if hold and $200 <> 0 then state^.mode := inflate_mode.DICTID else state^.mode := inflate_mode.TYPE_;
           INITBITS;
         end;
@@ -988,11 +1040,13 @@ begin
         begin
           if not NEEDBITS(16) then goto inf_leave;
           state^.flags := LongInt(hold);
+          { there is no other method }
           if state^.flags and $FF <> Z_DEFLATED then
           begin
             Fail('unknown compression method');
             Continue;
           end;
+          { bits that nobody knows the meaning of }
           if state^.flags and $E000 <> 0 then
           begin
             Fail('unknown header flags set');
@@ -1028,6 +1082,7 @@ begin
 
       inflate_mode.EXLEN:
         begin
+          { are there extra bytes, and how many? }
           if state^.flags and $0400 <> 0 then
           begin
             if not NEEDBITS(16) then goto inf_leave;
@@ -1064,6 +1119,7 @@ begin
               Inc(next, copy);
               Dec(state^.length, copy);
             end;
+            { there will be more of them }
             if state^.length <> 0 then goto inf_leave;
           end;
           state^.length := 0;
@@ -1072,6 +1128,7 @@ begin
 
       inflate_mode.NAME:
         begin
+          { the name of the file, if it has one }
           if state^.flags and $0800 <> 0 then
           begin
             if state^.head = nil then
@@ -1089,6 +1146,7 @@ begin
 
       inflate_mode.COMMENT:
         begin
+          { a comment, if it has one }
           if state^.flags and $1000 <> 0 then
           begin
             if state^.head = nil then
@@ -1105,6 +1163,7 @@ begin
 
       inflate_mode.HCRC:
         begin
+          { the checksum of the header, if it has one }
           if state^.flags and $0200 <> 0 then
           begin
             if not NEEDBITS(16) then goto inf_leave;
@@ -1115,6 +1174,7 @@ begin
             end;
             INITBITS;
           end;
+          { the caller can use the header now }
           if state^.head <> nil then
           begin
             state^.head^.hcrc := (state^.flags shr 9) and 1;
@@ -1128,6 +1188,7 @@ begin
       inflate_mode.DICTID:
         begin
           if not NEEDBITS(32) then goto inf_leave;
+          { which dictionary it wants }
           state^.check := SwapEndian(LongWord(hold));
           strm^.adler := state^.check;
           INITBITS;
@@ -1136,6 +1197,7 @@ begin
 
       inflate_mode.DICT:
         begin
+          { the caller must give it first }
           if state^.havedict = 0 then
           begin
             RESTORE;
@@ -1149,12 +1211,14 @@ begin
       inflate_mode.TYPE_, inflate_mode.TYPEDO:
         begin
           if (state^.mode = inflate_mode.TYPE_) and ((flush = Z_BLOCK) or (flush = Z_TREES)) then goto inf_leave;
+          { that was the last block }
           if state^.last <> 0 then
           begin
             BYTEBITS;
             state^.mode := inflate_mode.CHECK;
             Continue;
           end;
+          { is this the last one, and of which kind is it? }
           if not NEEDBITS(3) then goto inf_leave;
           state^.last := BITS_(1);
           DROPBITS(1);
@@ -1162,6 +1226,7 @@ begin
             0: state^.mode := inflate_mode.STORED;
             1:
               begin
+                { the fixed codes }
                 state^.lencode := lenfix;
                 state^.lenbits := 9;
                 state^.distcode := distfix;
@@ -1183,6 +1248,7 @@ begin
         begin
           BYTEBITS;
           if not NEEDBITS(32) then goto inf_leave;
+          { the length comes twice, the second time with all bits turned over }
           if hold and $FFFF <> ((hold shr 16) and $FFFF) xor $FFFF then
           begin
             Fail('invalid stored block lengths');
@@ -1200,6 +1266,7 @@ begin
           copy := state^.length;
           if copy <> 0 then
           begin
+            { as much as there is, and as there is room for }
             if copy > have then copy := have;
             if copy > left then copy := left;
             if copy = 0 then goto inf_leave;
@@ -1217,6 +1284,7 @@ begin
       inflate_mode.TABLE:
         begin
           if not NEEDBITS(14) then goto inf_leave;
+          { how many codes of each kind there are }
           state^.nlen := BITS_(5) + 257;
           DROPBITS(5);
           state^.ndist := BITS_(5) + 1;
@@ -1241,6 +1309,7 @@ begin
             Inc(state^.have);
             DROPBITS(3);
           end;
+          { those that were not sent are not used }
           while state^.have < 19 do
           begin
             state^.lens[order[state^.have]] := 0;
@@ -1250,6 +1319,7 @@ begin
           state^.lencode := state^.next;
           state^.distcode := state^.next;
           state^.lenbits := 7;
+          { the code in which the lengths are written }
           ret := inflate_table(codetype.CODES, @state^.lens, 19, state^.next, state^.lenbits, @state^.work);
           if ret <> 0 then
           begin
@@ -1269,6 +1339,7 @@ begin
               if here.bits <= bits then Break;
               if not PULLBYTE then goto inf_leave;
             until False;
+            { a length }
             if here.val < 16 then
             begin
               DROPBITS(here.bits);
@@ -1281,6 +1352,7 @@ begin
             begin
               if not NEEDBITS(LongWord(here.bits) + 2) then goto inf_leave;
               DROPBITS(here.bits);
+              { there is none before it }
               if state^.have = 0 then
               begin
                 Fail('invalid bit length repeat');
@@ -1306,6 +1378,7 @@ begin
               copy := 11 + BITS_(7);
               DROPBITS(7);
             end;
+            { more than there are codes }
             if state^.have + copy > state^.nlen + state^.ndist then
             begin
               Fail('invalid bit length repeat');
@@ -1319,6 +1392,7 @@ begin
             end;
           end;
           if state^.mode = inflate_mode.BAD then Continue;
+          { without an end the block would never stop }
           if state^.lens[256] = 0 then
           begin
             Fail('invalid code -- missing end-of-block');
@@ -1334,6 +1408,7 @@ begin
             Fail('invalid literal/lengths set');
             Continue;
           end;
+          { the table for distances is behind the other }
           state^.distcode := state^.next;
           state^.distbits := 9;
           ret := inflate_table(codetype.DISTS, @state^.lens[state^.nlen], state^.ndist, state^.next, state^.distbits,
@@ -1350,6 +1425,7 @@ begin
       inflate_mode.LEN_, inflate_mode.LEN:
         begin
           state^.mode := inflate_mode.LEN;
+          { enough of both: the quick way }
           if (have >= INFLATE_FAST_MIN_INPUT) and (left >= INFLATE_FAST_MIN_OUTPUT) then
           begin
             RESTORE;
@@ -1359,6 +1435,7 @@ begin
             Continue;
           end;
           state^.back := 0;
+          { one code at a time, with care }
           if not Decode(state^.lencode, state^.lenbits) then goto inf_leave;
           state^.length := here.val;
           if here.op = 0 then
@@ -1366,6 +1443,7 @@ begin
             state^.mode := inflate_mode.LIT;
             Continue;
           end;
+          { the end of the block }
           if here.op and 32 <> 0 then
           begin
             state^.back := -1;
@@ -1383,6 +1461,7 @@ begin
 
       inflate_mode.LENEXT:
         begin
+          { the extra bits of the length }
           if state^.extra <> 0 then
           begin
             if not NEEDBITS(state^.extra) then goto inf_leave;
@@ -1409,6 +1488,7 @@ begin
 
       inflate_mode.DISTEXT:
         begin
+          { the extra bits of the distance }
           if state^.extra <> 0 then
           begin
             if not NEEDBITS(state^.extra) then goto inf_leave;
@@ -1422,6 +1502,7 @@ begin
       inflate_mode.MATCH:
         begin
           if left = 0 then goto inf_leave;
+          { how much has come out in this call }
           copy := out_ - left;
           if state^.offset > copy then
           begin
@@ -1432,6 +1513,7 @@ begin
               Fail('invalid distance too far back');
               Continue;
             end;
+            { at the end of the ring, or before the place for the next }
             if copy > state^.wnext then
             begin
               Dec(copy, state^.wnext);
@@ -1443,12 +1525,14 @@ begin
           end
           else
           begin
+            { from what has come out already }
             from := put - state^.offset;
             copy := state^.length;
           end;
           if copy > left then copy := left;
           Dec(left, copy);
           Dec(state^.length, copy);
+          { byte by byte, as the two may overlap }
           repeat
             put^ := from^;
             Inc(put);
@@ -1472,6 +1556,7 @@ begin
           if state^.wrap <> 0 then
           begin
             if not NEEDBITS(32) then goto inf_leave;
+            { the sum of what has come out since the last time }
             Dec(out_, left);
             Inc(strm^.total_out, out_);
             Inc(state^.total, out_);
@@ -1498,6 +1583,7 @@ begin
           if (state^.wrap <> 0) and (state^.flags <> 0) then
           begin
             if not NEEDBITS(32) then goto inf_leave;
+            { gzip also has the length }
             if (state^.wrap and 4 <> 0) and (LongWord(hold) <> LongWord(state^.total)) then
             begin
               Fail('incorrect length check');
@@ -1510,6 +1596,7 @@ begin
 
       inflate_mode.DONE:
         begin
+          { all is good }
           ret := Z_STREAM_END;
           goto inf_leave;
         end;
@@ -1536,6 +1623,7 @@ inf_leave:
       state^.mode := inflate_mode.MEM;
       Exit(Z_MEM_ERROR);
     end;
+  { how much was read and written in this call }
   Dec(in_, strm^.avail_in);
   Dec(out_, strm^.avail_out);
   Inc(strm^.total_in, in_);
@@ -1546,6 +1634,7 @@ inf_leave:
     state^.check := UPDATE_CHECK(strm^.next_out - out_, out_);
     strm^.adler := state^.check;
   end;
+  { what somebody needs who wants to go on in the middle }
   strm^.data_type := state^.bits;
   if state^.last <> 0 then Inc(strm^.data_type, 64);
   if state^.mode = inflate_mode.TYPE_ then Inc(strm^.data_type, 128);
@@ -1575,6 +1664,7 @@ begin
   state := strm^.state;
   if (state^.whave <> 0) and (dictionary <> nil) then
   begin
+    { the older part of the ring, and then the newer }
     Move(state^.window[state^.wnext], dictionary^, state^.whave - state^.wnext);
     Move(state^.window^, dictionary[state^.whave - state^.wnext], state^.wnext);
   end;
@@ -1605,6 +1695,7 @@ var state: Pinflate_state;
 begin
   if inflateStateCheck(strm) then Exit(Z_STREAM_ERROR);
   state := strm^.state;
+  { only gzip has such a header }
   if state^.wrap and 2 = 0 then Exit(Z_STREAM_ERROR);
   state^.head := head;
   head^.done := 0;
@@ -1621,6 +1712,7 @@ begin
   while (next < len) and (got < 4) do
   begin
     if got < 2 then wanted := 0 else wanted := $FF;
+    { the next of the four; otherwise it begins again, but zeros may count }
     if buf[next] = wanted then Inc(got)
     else if buf[next] <> 0 then got := 0
     else got := 4 - got;
@@ -1645,6 +1737,7 @@ begin
   begin
     { first in what has been read already }
     state^.mode := inflate_mode.SYNC;
+    { only whole bytes }
     state^.hold := state^.hold shr (state^.bits and 7);
     Dec(state^.bits, state^.bits and 7);
     len := 0;
@@ -1658,6 +1751,7 @@ begin
     state^.have := 0;
     syncsearch(state^.have, @buf, len);
   end;
+  { then in the input }
   len := syncsearch(state^.have, strm^.next_in, strm^.avail_in);
   Dec(strm^.avail_in, len);
   Inc(strm^.next_in, len);
@@ -1665,6 +1759,7 @@ begin
   if state^.have <> 4 then Exit(Z_DATA_ERROR);
   { without a header there is no checksum, and with one it is wrong now }
   if state^.flags = -1 then state^.wrap := 0 else state^.wrap := state^.wrap and not 4;
+  { it begins again behind that place, but with the same counts }
   flags := state^.flags;
   in_ := strm^.total_in;
   out_ := strm^.total_out;
@@ -1694,6 +1789,7 @@ begin
   copy := ZALLOC(source, 1, SizeOf(inflate_state));
   if copy = nil then Exit(Z_MEM_ERROR);
   window := nil;
+  { the copy has a window of its own }
   if state^.window <> nil then
   begin
     window := ZALLOC(source, LongWord(1) shl state^.wbits, 1);
@@ -1704,6 +1800,7 @@ begin
     end;
     Move(state^.window^, window^, LongWord(1) shl state^.wbits);
   end;
+  { all numbers at once, and then what must not be shared }
   dest^ := source^;
   copy^ := state^;
   copy^.strm := dest;
@@ -1714,6 +1811,7 @@ begin
   if (state^.distcode >= @state^.codes) and (state^.distcode < Pcode(@state^.codes) + ENOUGH) then
     copy^.distcode := Pcode(@copy^.codes) + (state^.distcode - Pcode(@state^.codes));
   copy^.next := Pcode(@copy^.codes) + (state^.next - Pcode(@state^.codes));
+  { the pointers go to the memory of the copy }
   copy^.window := window;
   dest^.state := copy;
   Result := Z_OK;
@@ -1731,6 +1829,7 @@ var state: Pinflate_state;
 begin
   if inflateStateCheck(strm) then Exit(Z_STREAM_ERROR);
   state := strm^.state;
+  { only with a header is there a sum to look at }
   if check and (state^.wrap <> 0) then state^.wrap := state^.wrap or 4 else state^.wrap := state^.wrap and not 4;
   Result := Z_OK;
 end;
@@ -1740,6 +1839,8 @@ var state: Pinflate_state;
 begin
   if inflateStateCheck(strm) then Exit(-(Int64(1) shl 16));
   state := strm^.state;
+  { the upper part has the bits of the last code, and the lower how much of it
+    is copied }
   Result := Int64(state^.back) * 65536;
   if state^.mode = inflate_mode.COPY then Inc(Result, state^.length)
   else if state^.mode = inflate_mode.MATCH then Inc(Result, state^.was - state^.length);
@@ -1756,6 +1857,7 @@ var
   len, left: SizeInt;
   empty: Byte;
 begin
+  { lengths that cannot be, or no text and no room }
   if (sourceLen < 0) or (destLen < 0) or ((sourceLen > 0) and (source = nil)) or ((destLen > 0) and (dest = nil)) then
     Exit(Z_STREAM_ERROR);
   stream := Default(z_stream);
@@ -1768,6 +1870,7 @@ begin
   if err <> Z_OK then Exit(err);
   stream.next_out := dest;
   repeat
+    { all of the room, in pieces that 32 bits can count }
     if stream.avail_out = 0 then
     begin
       if left > kMost then stream.avail_out := kMost else stream.avail_out := left;
@@ -1780,12 +1883,14 @@ begin
     end;
     err := inflate(@stream, Z_NO_FLUSH);
   until err <> Z_OK;
+  { what was not used, of both }
   Inc(len, stream.avail_in);
   Inc(left, stream.avail_out);
   Dec(sourceLen, len);
   Dec(destLen, left);
   inflateEnd(@stream);
   if err = Z_STREAM_END then Result := Z_OK
+  { nobody has the dictionary it wants }
   else if err = Z_NEED_DICT then Result := Z_DATA_ERROR
   { it goes no further because of what: no room, or not all of the input? }
   else if (err = Z_BUF_ERROR) and (len = 0) then Result := Z_DATA_ERROR

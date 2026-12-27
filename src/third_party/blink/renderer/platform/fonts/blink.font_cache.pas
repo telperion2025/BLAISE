@@ -127,6 +127,7 @@ uses blink.string_functions, blink.font_selection_types, blink.layout_locale, bl
 procedure TGenericFontFamilySettings.Update(Family: TGenericFamilyType; const Name: TAtomicString;
   Script: UScriptCode);
 begin
+  { an empty name takes the setting back }
   if Name.IsEmpty then FNames[Family].Erase(Script) else FNames[Family].Set_(Script, Name.Text);
 end;
 
@@ -135,6 +136,7 @@ begin
   if Name.IsEmpty then FMath.Erase(Script) else FMath.Set_(Script, Name.Text);
 end;
 
+{ a script without a name of its own uses that for all scripts }
 function TGenericFontFamilySettings.NameOf(Family: TGenericFamilyType; Script: UScriptCode): TAtomicString;
 begin
   if FNames[Family].Contains(Script) then Result := TAtomicString.Create(FNames[Family].At(Script))
@@ -147,6 +149,7 @@ begin
   else Result := TAtomicString.Create(FMath.At(USCRIPT_COMMON));
 end;
 
+{ the names of Chromium on Linux, before a user changes any }
 class function TGenericFontFamilySettings.Create: TGenericFontFamilySettings;
 begin
   Result := Default(TGenericFontFamilySettings);
@@ -161,12 +164,14 @@ end;
 
 { --- TWeakCache --- }
 
+{ the collector writes nil where nobody else kept the value }
 procedure TWeakCache.Trace(Visitor: TVisitor);
 var I: LongInt;
 begin
   for I := 0 to High(FValues) do Visitor.TraceWeak(FValues[I]);
 end;
 
+{ nil also if it was there and is gone by now }
 function TWeakCache.Find(const Key: RawByteString): TGarbageCollected;
 var Entry: THashMap<RawByteString, LongInt>.PEntry;
 begin
@@ -174,6 +179,7 @@ begin
   if Entry = nil then Result := nil else Result := FValues[Entry.Value];
 end;
 
+{ a key whose value is gone gets the new one in the same place }
 procedure TWeakCache.Put(const Key: RawByteString; Value: TGarbageCollected);
 var Entry: THashMap<RawByteString, LongInt>.PEntry;
 begin
@@ -183,6 +189,7 @@ begin
     FValues[Entry.Value] := Value;
     Exit;
   end;
+  { not at every insertion, as going through all costs time }
   if Length(FValues) >= FLimit then Sweep;
   FPlaces.Set_(Key, Length(FValues));
   Insert(Value, FValues, Length(FValues));
@@ -202,6 +209,7 @@ begin
       FPlaces.Set_(Entry.Key, Length(FValues));
       Insert(Values[Entry.Value], FValues, Length(FValues));
     end;
+  { room to double before it is swept again }
   FLimit := Length(FValues) * 2 + 256;
 end;
 
@@ -226,6 +234,8 @@ begin
   AddBytes(Key, Value, 4);
 end;
 
+{ with their number first, so that two lists in a row can't be taken for one
+  another }
 procedure AddFeatures(var Key: RawByteString; const Features: TArray<TFontFeatureValue>);
 begin
   AddNumber(Key, Length(Features));
@@ -236,9 +246,12 @@ function FontCacheKey(const Description: TFontDescription): RawByteString;
 var Size: Single; Hundredths: QWord;
 begin
   Result := '';
+  { the size counts in hundredths, as sizes closer than that are the same font }
   Size := Description.EffectiveFontSize * 100;
+  { what is too large for the number gives one key for all }
   if Size < 4294967293 then Hundredths := Trunc(Size) else Hundredths := 4294967293;
   AddNumber(Result, LongWord(Hundredths));
+  { all that needs only a few bits goes into one number, each at its own place }
   AddNumber(Result, LongWord(Ord(Description.VariantEmoji) shl 10 or Ord(Description.SyntheticItalicAllowed) shl 9
     or Ord(Description.SyntheticBoldAllowed) shl 8 or Ord(Description.OpticalSizing) shl 7
     or Ord(Description.SyntheticItalic) shl 6 or Ord(Description.SyntheticBold) shl 5
@@ -255,6 +268,8 @@ begin
   AddFeatures(Result, Description.DescriptorFeatures);
 end;
 
+{ the same for a font that was found, for which the typeface says more than the
+  name }
 function KeyOfPlatformData(PlatformData: TFontPlatformData): RawByteString;
 begin
   Result := '';
@@ -271,12 +286,14 @@ end;
 var
   TheCache: TPersistent<TFontCache>;
 
+{ made on first use, and then the same for the whole program }
 function FontCache: TFontCache;
 begin
   if TheCache.Obj = nil then TheCache.Obj := TFontCache.Create;
   Result := TheCache.Obj;
 end;
 
+{ the other name works in both directions }
 function AlternateFamilyName(const Family: TAtomicString): TAtomicString;
 const
   kPairs: array[0..2, 0..1] of UnicodeString = (('courier', 'Courier New'), ('times', 'Times New Roman'),
@@ -307,6 +324,7 @@ begin
   inherited;
 end;
 
+{ with another manager everything that was found so far is wrong }
 procedure TFontCache.SetFontManager(Value: TSkFontManager);
 begin
   FFontManager := Value;
@@ -314,6 +332,7 @@ begin
   Invalidate;
 end;
 
+{ the place of a client that is gone is used again }
 procedure TFontCache.AddClient(Client: TFontCacheClient);
 var I: LongInt;
 begin
@@ -326,6 +345,7 @@ begin
   Insert(Client, FClients, Length(FClients));
 end;
 
+{ everybody who holds fonts has to look for them again }
 procedure TFontCache.Invalidate;
 var Client: TFontCacheClient;
 begin
@@ -336,13 +356,19 @@ begin
     if Client <> nil then Client.FontCacheInvalidated;
 end;
 
+{ decides what must be imitated because the typeface itself does not have it }
 function TFontCache.CreateFontPlatformData(const Description: TFontDescription; Typeface: TSkTypeface;
   const Name: UnicodeString): TFontPlatformData;
 var Bold, Italic: Boolean;
 begin
+  { there was no such font }
   if Typeface = nil then Exit(nil);
+  { bold by drawing it thicker: when the style wants much more weight than there
+    is }
   Bold := ((Description.Weight > TFontSelectionValue.Create(200 + Typeface.FontStyle.Weight))
     or Description.SyntheticBold) and Description.SyntheticBoldAllowed;
+  { slanted by tilting it: when the style wants italic and the typeface is
+    upright }
   Italic := (((Description.Style = kItalicSlopeValue) and not Typeface.IsItalic) or Description.SyntheticItalic)
     and Description.SyntheticItalicAllowed;
   Result := TFontPlatformData.Create(Typeface, Name, Description.EffectiveFontSize, Bold, Italic,
@@ -353,18 +379,23 @@ function TFontCache.GetFontPlatformData(const Description: TFontDescription;
   const Family: TAtomicString; Alternate: TAlternateFontName): TFontPlatformData;
 var Key: RawByteString; Name: UnicodeString; Other: TAtomicString;
 begin
+  { names of families don't care about capitals }
   Name := ToAsciiLowerString(Family.Text);
+  { stands for whatever the system uses itself }
   if Name = 'system-ui' then
   begin
     if FSystemFontFamily.IsEmpty or (FSystemFontFamily.Text = 'system-ui') then Exit(nil);
     Exit(GetFontPlatformData(Description, FSystemFontFamily, kNoAlternate));
   end;
+  { the letter says that a name follows, not the number of a typeface }
   Key := FontCacheKey(Description) + 'n';
   if Name <> '' then AddBytes(Key, Name[1], Length(Name) * 2);
   Result := TFontPlatformData(FPlatformData.Find(Key));
   if (Result <> nil) or (FFontManager = nil) then Exit;
+  { now the computer is asked }
   Result := CreateFontPlatformData(Description,
     FFontManager.MatchFamilyStyle(Family.Text, Description.SkiaFontStyle), Family.Text);
+  { no family of that name: another name for the same kind of font may exist }
   if (Result = nil) and (Alternate <> kNoAlternate) then
   begin
     Other := AlternateFamilyName(Family);
@@ -378,6 +409,7 @@ function TFontCache.GetFontPlatformData(const Description: TFontDescription;
 var Key: RawByteString;
 begin
   Key := FontCacheKey(Description) + 't';
+  { a typeface that is given is known by its number }
   AddNumber(Key, Typeface.UniqueID);
   Result := TFontPlatformData(FPlatformData.Find(Key));
   if Result <> nil then Exit;
@@ -385,10 +417,13 @@ begin
   FPlatformData.Put(Key, Result);
 end;
 
+{ one object for each font, so that its measures and shaped words are kept only
+  once }
 function TFontCache.FontDataFromFontPlatformData(PlatformData: TFontPlatformData;
   SubpixelAscentDescent: Boolean): TSimpleFontData;
 var Key: RawByteString; I: LongInt;
 begin
+  { it goes on that there is none }
   if PlatformData = nil then Exit(nil);
   Key := KeyOfPlatformData(PlatformData);
   Result := TSimpleFontData(FFontData.Find(Key));
@@ -427,12 +462,14 @@ begin
   if Substitute.Family = nil then Family := TAtomicString.Create('') else Family := Substitute.Family[0].Name;
   Found := GetFontPlatformData(Substitute, Family);
   if (Found = nil) or not Found.FontContainsCharacter(C) then Exit(nil);
+  { a copy, as the one that was found is shared }
   Data := TFontPlatformData.CreateScaled(Found, Found.Size);
   Data.SyntheticBold := (Description.Weight >= kBoldThreshold) and Description.SyntheticBoldAllowed;
   Data.SyntheticItalic := (Description.Style = kItalicSlopeValue) and Description.SyntheticItalicAllowed;
   Result := FontDataFromFontPlatformData(Data);
 end;
 
+{ asks the system for a font with this character, and makes it fit the style }
 function TFontCache.PlatformFallbackFontForCharacter(const Description: TFontDescription; C: LongInt;
   Priority: TFontFallbackPriority): TSimpleFontData;
 const
@@ -442,6 +479,8 @@ const
 var Typeface: TSkTypeface; Changed: TFontDescription; Found, Data: TFontPlatformData; Bold, Italic: Boolean;
   Locale: RawByteString;
 begin
+  { all pictures come from the font for pictures, so one that has them all is
+    looked for }
   if IsEmojiPresentationEmoji(Priority) then
   begin
     C := kFamilyCharacter;
@@ -449,6 +488,8 @@ begin
   end
   else
   begin
+    { the font of the page itself in upright and light is better than a strange
+      one }
     if (Description.Style = kItalicSlopeValue) or (Description.Weight >= kBoldThreshold) then
     begin
       Result := FallbackOnStandardFontStyle(Description, C);
@@ -456,23 +497,29 @@ begin
     end;
     Locale := RawByteString(Description.LocaleOrDefault.LocaleString.Text);
   end;
+  { asking the system takes long, so the answer is kept }
   if FTypefaceOf.Contains(C) then
     Typeface := FTypefaceOf.At(C)
   else
   begin
+    { the language decides between Chinese and Japanese forms of a letter }
     Typeface := FFontManager.MatchCharacter(C, Locale);
     if Typeface = nil then Exit(nil);
     FTypefaceOf.Insert(C, Typeface);
   end;
+  { what the font has already must not be imitated too }
   Changed := Description;
   Bold := False;
   Italic := False;
+  { it is bold anyway: ask for it as such }
   if Typeface.IsBold and (Changed.Weight < kBoldThreshold) then Changed.Weight := kBoldWeightValue;
+  { it is not: draw it thicker }
   if not Typeface.IsBold and (Changed.Weight >= kBoldThreshold) and Description.SyntheticBoldAllowed then
   begin
     Bold := True;
     Changed.Weight := kNormalWeightValue;
   end;
+  { and the same for italic }
   if Typeface.IsItalic and (Changed.Style = kNormalSlopeValue) then Changed.Style := kItalicSlopeValue;
   if not Typeface.IsItalic and (Changed.Style = kItalicSlopeValue) and Description.SyntheticItalicAllowed then
   begin
@@ -481,12 +528,14 @@ begin
   end;
   Found := GetFontPlatformData(Changed, Typeface);
   if Found = nil then Exit(nil);
+  { a copy, because the shared one must not be changed }
   Data := TFontPlatformData.CreateScaled(Found, Found.Size);
   Data.SyntheticBold := Bold;
   Data.SyntheticItalic := Italic;
   Result := FontDataFromFontPlatformData(Data);
 end;
 
+{ nobody can know what such a character should look like }
 function TFontCache.FallbackFontForCharacter(const Description: TFontDescription; C: LongInt;
   Priority: TFontFallbackPriority): TSimpleFontData;
 begin
@@ -494,6 +543,7 @@ begin
   Result := PlatformFallbackFontForCharacter(Description, C, Priority);
 end;
 
+{ text must be shown in something, so ever more general names are tried }
 function TFontCache.GetLastResortFallbackFont(const Description: TFontDescription): TSimpleFontData;
 const
   kNames: array[TGenericFamilyType] of UnicodeString = ('', '', '', 'serif', 'sans-serif', 'monospace', 'cursive',
@@ -503,6 +553,7 @@ begin
   Data := GetFontPlatformData(Description, TAtomicString.Create(kNames[Description.GenericFamily]), kLastResort);
   if Data = nil then Data := GetFontPlatformData(Description, TAtomicString.Create('sans'), kLastResort);
   if Data = nil then Data := GetFontPlatformData(Description, TAtomicString.Create('Arial'), kLastResort);
+  { at last whatever font there is }
   if (Data = nil) and (FFontManager <> nil) then
     Data := CreateFontPlatformData(Description, FFontManager.MatchAny(Description.SkiaFontStyle), '');
   Result := FontDataFromFontPlatformData(Data);

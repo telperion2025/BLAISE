@@ -20,6 +20,7 @@ interface
 type
   { any whole number from -(2^64 - 1) to 2^64 - 1. 0 is never negative }
   TWideNumber = record
+    { below 0? Then Magnitude is how far }
     Negative: Boolean;
     Magnitude: QWord;
   end;
@@ -74,6 +75,7 @@ function RadToDeg(Rad: Double): Double; inline;
 { of T: how many bits, whether it has a sign, and the ends of its range }
 function IntegerBitsPlusSign<T>: LongInt; inline;
 function IsSignedType<T>: Boolean; inline;
+{ the smallest that a T can be, and the largest }
 function LowestOf<T>: T;
 function HighestOf<T>: T;
 
@@ -83,11 +85,13 @@ uses base.strings.string_view;
 
 function IntegerBitsPlusSign<T>: LongInt;
 begin
+  { the sign is one of the bits }
   Result := SizeOf(T) * 8;
 end;
 
 function IsSignedType<T>: Boolean;
 begin
+  { without a sign, -1 is the largest number there is }
   Result := T(-1) < T(0);
 end;
 
@@ -99,12 +103,15 @@ end;
 
 function HighestOf<T>: T;
 begin
+  { all bits, without the one of the sign }
   Result := T(High(QWord) shr (64 - SizeOf(T) * 8 + Ord(T(-1) < T(0))));
 end;
 
 function Wide(A: Int64): TWideNumber;
 begin
   Result.Negative := A < 0;
+  { 0 minus it, as a number without a sign, is right for the smallest Int64 too,
+    whose size no Int64 can have }
   if A < 0 then Result.Magnitude := 0 - QWord(A) else Result.Magnitude := QWord(A);
 end;
 
@@ -123,6 +130,7 @@ begin
   IsSigned := T(-1) < T(0);
   if IsSigned then
   begin
+    { below 0 there is one number more than above: -128 to 127 for 8 bits }
     Limit := QWord(1) shl (SizeOf(T) * 8 - 1);
     if A.Negative then Result := A.Magnitude <= Limit else Result := A.Magnitude < Limit;
   end
@@ -150,6 +158,8 @@ begin
   if A < 0 then A := CeilOf(A) else A := FloorOf(A);
   { the first power of 2 that is too large }
   Limit := 2.0 * Double(Int64(1) shl (SizeOf(T) * 8 - 2)) * (2 - Ord(T(-1) < T(0)));
+  { for one without a sign the lower limit is 0. A NaN is in no range, as no
+    comparison with it is true }
   Result := (A < Limit) and (A >= -Limit * Ord(T(-1) < T(0)));
 end;
 
@@ -158,6 +168,7 @@ end;
 function checked_cast<T>(A: Int64): T;
 begin
   CHECK(IsValueInRangeForNumericType<T>(A));
+  { it fits, so nothing is lost by cutting the bits off }
   Result := T(A);
 end;
 
@@ -182,8 +193,10 @@ end;
 
 function saturated_cast<T>(const A: TWideNumber): T;
 begin
+  { the end of the range on its own side }
   if not IsValueInRangeForNumericType<T>(A) then
     if A.Negative then Result := LowestOf<T> else Result := HighestOf<T>
+  { the bits of the negative number, of which T keeps the lowest }
   else if A.Negative then Result := T(0 - A.Magnitude)
   else Result := T(A.Magnitude);
 end;
@@ -200,6 +213,7 @@ end;
 
 function saturated_cast<T>(A: Double): T;
 begin
+  { a NaN is the only number that is not the same as itself }
   if A <> A then Result := T(0)
   else if IsValueInRangeForNumericType<T>(A) then Result := TruncateTo<T>(A)
   else if A < 0 then Result := LowestOf<T>
@@ -208,6 +222,8 @@ end;
 
 function saturated_cast_float(A: Double): Single;
 begin
+  { a Single has a larger step and a smaller range; what is beyond it becomes
+    infinity }
   Result := A;
 end;
 
@@ -216,12 +232,14 @@ end;
 { from here on a Double has nothing behind the point }
 function HasNoFraction(A: Double): Boolean; inline;
 begin
+  { 2^52. Written with "not", so that it is also True for NaN }
   Result := not (Abs(A) < 4503599627370496.0);
 end;
 
 function FloorOf(A: Double): Double;
 begin
   if HasNoFraction(A) then Exit(A);
+  { Trunc goes towards 0, which is up for a negative number }
   Result := Trunc(A);
   if Result > A then Result := Result - 1;
 end;
@@ -237,12 +255,14 @@ function RoundOf(A: Double): Double;
 begin
   if HasNoFraction(A) then Exit(A);
   Result := Trunc(A);
+  { how much Trunc took away }
   if Abs(A - Result) >= 0.5 then
     if A < 0 then Result := Result - 1 else Result := Result + 1;
 end;
 
 function ClampFloor<T>(A: Double): T;
 begin
+  { first the whole number, and then what fits }
   Result := saturated_cast<T>(FloorOf(A));
 end;
 
@@ -256,6 +276,7 @@ begin
   Result := saturated_cast<T>(RoundOf(A));
 end;
 
+{ as LongInt, which is what is needed most }
 function ClampFloor(A: Double): LongInt;
 begin
   Result := saturated_cast<LongInt>(FloorOf(A));
@@ -275,11 +296,13 @@ end;
 
 function SafeUnsignedAbs(A: Int64): QWord;
 begin
+  { as in Wide }
   if A < 0 then Result := 0 - QWord(A) else Result := QWord(A);
 end;
 
 function WrappingAdd<T>(A, B: T): T;
 begin
+  { calculated with 64 bits, of which T keeps the lowest }
   Result := T(QWord(A) + QWord(B));
 end;
 

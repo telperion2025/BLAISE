@@ -42,6 +42,7 @@ end;
 
 function CeilOf(const Value: Single): TLayoutUnit;
 begin
+  { up to whole pixels }
   Result := LayoutUnit(Ceil(Value));
 end;
 
@@ -49,6 +50,7 @@ end;
 function PositiveAttribute(Element: TElement; Attr: THTMLAttr; Default: LongInt): LongInt;
 var Value: LongWord;
 begin
+  { the rules of HTML for numbers in attributes }
   if ParseHTMLNonNegativeInteger(Element.GetAttribute(TQualifiedName(Attr)).Text, Value) and (Value > 0) and
     (Value <= High(LongInt)) then Result := Value
   else Result := Default;
@@ -69,6 +71,7 @@ var
   Primary: TSimpleFontData;
   Family, Name: UnicodeString;
 begin
+  { the font that most letters come from }
   Primary := Font.PrimaryFont;
   if Primary = nil then Exit(False);
   { some fonts for Chinese and Japanese give the width of one of their own characters }
@@ -79,11 +82,13 @@ begin
   Result := True;
 end;
 
+{ how wide a letter is in general, which is what size and cols count }
 function AvgCharWidthOf(Style: TComputedStyle): Single;
 begin
   if HasValidAvgCharWidth(Style.Font) then
   begin
     Result := Style.Font.PrimaryFont.AvgCharWidth;
+    { not less than the next whole number }
     Result := Max(Result, Floor(Result + 0.5));
   end
   else Result := ComputeTextWidth('0', Style);
@@ -93,11 +98,13 @@ end;
 function LengthOfNumbers(Input: TElement; out Count: LongInt): Boolean;
 var Before, After: LongInt;
 
+  { how many digits a number has before and after its point }
   procedure Consider(Text: UnicodeString);
   var
     I, Digits, Exponent, Sign, Whole: LongInt;
     IsAfterPoint: Boolean;
   begin
+    { an exponent moves the point }
     Exponent := 0;
     I := Pos('e', ToAsciiLowerString(Text));
     if I > 0 then
@@ -120,13 +127,17 @@ var Before, After: LongInt;
         end;
       end;
     if Digits = 0 then Digits := 1;
+    { how many digits are before the point }
     Whole := Exponent + Digits;
+    { a whole number }
     if Exponent >= 0 then Before := Max(Before, Sign + Digits)
+    { digits on both sides }
     else if Whole > 0 then
     begin
       Before := Max(Before, Sign + Whole);
       After := Max(After, -Exponent);
     end
+    { less than one: a zero stands before the point }
     else
     begin
       Before := Max(Before, Sign + 1);
@@ -138,10 +149,12 @@ var
   Least, Most, Step: UnicodeString;
   Value: Double;
 begin
+  { min, max and step decide together how long a number can be }
   Step := Input.GetAttribute(TQualifiedName(kStepAttr)).Text;
   if ToAsciiLowerString(Step) = 'any' then Exit(False);
   Least := Input.GetAttribute(TQualifiedName(kMinAttr)).Text;
   Most := Input.GetAttribute(TQualifiedName(kMaxAttr)).Text;
+  { without both limits any number may be there }
   if not ParseNumber(Least, Value) or not ParseNumber(Most, Value) then Exit(False);
   if not ParseNumber(Step, Value) then Step := '1';
   Before := 0;
@@ -150,6 +163,7 @@ begin
   Consider(Most);
   Consider(Step);
   Count := Before + After;
+  { one for the point }
   if After > 0 then Inc(Count);
   Result := True;
 end;
@@ -163,21 +177,26 @@ var
   SpinBox: TLayoutBox;
   SpinWidth: TLength;
 begin
+  { a field for numbers goes by its limits, others by size }
   HasLimits := (GetInputType(Input) = TInputType.kNumber) and LengthOfNumbers(Input, Count);
   if not HasLimits then
     if GetInputType(Input) = TInputType.kNumber then Count := 20
     else Count := PositiveAttribute(Input, kSizeAttr, 20);
+  { so many letters, and a little for the widest one }
   CharWidth := AvgCharWidthOf(Box.Style);
   Width := CharWidth * Count;
   if HasValidAvgCharWidth(Box.Style.Font) then
     Width := Width + Max(0, Box.Style.Font.PrimaryFont.MaxCharWidth - CharWidth);
   Result := CeilOf(Width);
+  { only a field with limits has its arrows in this width }
   if not HasLimits then Exit;
+  { the arrows at the side }
   Spin := FindShadowPart(Input, TShadowPart.kSpinButton);
   if (Spin = nil) or (Spin.LayoutObject = nil) then Exit;
   SpinBox := TLayoutBox(Spin.LayoutObject);
   SpinWidth := SpinBox.Style.LogicalWidth;
   Result := Result + BorderPaddingOf(SpinBox).InlineSum;
+  { a percentage of the whole field, of which this is a part }
   if SpinWidth.IsPercent then
   begin
     if SpinWidth.Percent <> 100 then
@@ -189,6 +208,7 @@ end;
 function BlockSizeOfTextField(Input: TElement; Box: TLayoutBox): TLayoutUnit;
 var Editor: TElement;
 begin
+  { one line of the text in it }
   Editor := InnerEditorOf(Input);
   if (Editor <> nil) and (Editor.LayoutObject <> nil) then Box := TLayoutBox(Editor.LayoutObject);
   Result := Box.FirstLineStyle.ComputedLineHeight;
@@ -196,6 +216,7 @@ end;
 
 function InlineSizeOfTextArea(Area: TElement; Box: TLayoutBox): TLayoutUnit;
 begin
+  { cols letters, and room for the bar to scroll with }
   Result := CeilOf(AvgCharWidthOf(Box.Style) * PositiveAttribute(Area, kColsAttr, 20));
   if (Box.Style.OverflowBlockDirection = Kw.kScroll) or (Box.Style.OverflowBlockDirection = Kw.kAuto) then
     Result := Result + kScrollbarThickness;
@@ -206,11 +227,13 @@ var
   Editor: TElement;
   Which: TLayoutObject;
 begin
+  { rows lines, as high as those in the field }
   Which := Box;
   Editor := InnerEditorOf(Area);
   if (Editor <> nil) and (Editor.LayoutObject <> nil) then
   begin
     Which := LayoutObjectOf(Editor);
+    { each line is a block of its own }
     if (Which.FirstChild <> nil) and Which.FirstChild.IsBox then Which := Which.FirstChild;
   end;
   Result := Which.FirstLineStyle.ComputedLineHeight * PositiveAttribute(Area, kRowsAttr, 2);
@@ -219,8 +242,10 @@ end;
 
 { --- files and sliders --- }
 
+{ a button and the name of a file }
 function InlineSizeOfFile(Input: TElement; Box: TLayoutBox): TLayoutUnit;
 const
+  { as wide as so many zeros at least }
   kDefaultWidthNumChars = 34;
   kAfterButtonSpacing = 4;
 var
@@ -229,12 +254,14 @@ var
   ButtonBox: TLayoutBox;
   Mode: TWritingMode;
 begin
+  { nothing is chosen, as there is nobody who could }
   Width := ComputeTextWidth('No file chosen', Box.Style);
   Button := NextElement(Input.ShadowRoot, Input.ShadowRoot);
   if (Button <> nil) and (Button.LayoutObject <> nil) then
   begin
     ButtonBox := TLayoutBox(Button.LayoutObject);
     Mode := ButtonBox.Style.GetWritingMode;
+    { the button is as wide as its text }
     Width := Width + kAfterButtonSpacing * Box.Style.EffectiveZoom + ComputeMinMaxSizes(ButtonBox, Mode,
       TSizeType.kIntrinsic, TConstraintSpace.Create(Mode, ButtonBox.Style.GetWritingDirection, True)).Sizes.MaxSize.
       ToFloat;
@@ -242,6 +269,7 @@ begin
   Result := CeilOf(Max(kDefaultWidthNumChars * ComputeTextWidth('0', Box.Style), Width));
 end;
 
+{ the bar of a slider, whatever its style }
 function LengthOfSlider(Box: TLayoutBox): TLayoutUnit;
 const kDefaultTrackLength = 129;
 begin
@@ -250,6 +278,7 @@ end;
 
 { --- lists to choose from --- }
 
+{ the height of a line without line-height }
 function HeightOfFont(Box: TLayoutBox): LongInt;
 begin
   if Box.Style.Font.PrimaryFont = nil then Result := 0
@@ -265,12 +294,15 @@ var
   ItemSize: TLayoutUnit;
   HasItems: Boolean;
 begin
+  { looks for options, also in groups }
   Result := LayoutUnit(0);
   HasItems := False;
   Node := Select.FirstChild;
+  { contain: size: as if it were empty }
   if Box.ShouldApplySizeContainment then Node := nil;
   while Node <> nil do
   begin
+    { text between options does not count }
     if not Node.IsElementNode then
     begin
       Node := NextNode(Node, Select);
@@ -283,6 +315,7 @@ begin
       Shown := Element;
       { its label }
       if Element.HTMLTag = kOptgroupTag then Shown := NextElement(Element.ShadowRoot, Element.ShadowRoot);
+      { one that is not shown takes the height of a line }
       ItemSize := LayoutUnit(HeightOfFont(Box) + 1);
       if (Shown.LayoutObject <> nil) and LayoutObjectOf(Shown).IsBox then
       begin
@@ -291,12 +324,14 @@ begin
       end;
       Result := MaxUnit(Result, ItemSize);
     end;
+    { a list within a list is looked past }
     if Element.HTMLTag = kSelectTag then Node := NextNodeSkippingChildren(Node, Select)
     else Node := NextNode(Node, Select);
   end;
   if not HasItems then Result := LayoutUnit(HeightOfFont(Box) + 1);
 end;
 
+{ as wide as the longest option, chosen or not }
 function InlineSizeOfMenuList(Select: TElement; Box: TLayoutBox): TLayoutUnit;
 const
   kPaddingStart = 4;
@@ -317,6 +352,7 @@ begin
     Inc(Count);
     if not Box.ShouldApplySizeContainment then
     begin
+      { options in a group are moved in by four spaces }
       Text := OptionLabel(Option);
       Around := Option.ParentElement;
       while (Around <> Select) and (Around.HTMLTag <> kOptgroupTag) do Around := Around.ParentElement;
@@ -325,23 +361,28 @@ begin
     end;
     Option := NextOption(Option, Select);
   end;
+  { the text that says how many are chosen }
   if Select.HasAttribute(TQualifiedName(kMultipleAttr)) then
   begin
     Str(Count, Text);
     Width := Max(Width, ComputeTextWidth(Text + ' selected', Style));
   end;
   Result := CeilOf(Width);
+  { the arrow at the side }
   if Style.EffectiveAppearance <> TAppearance.kNoAppearance then
     Result := Result + LayoutUnit(Trunc(kPaddingStart * Style.EffectiveZoom) +
       Trunc(kPaddingEnd * Style.EffectiveZoom + kScrollbarThickness * Max(Style.EffectiveZoom, 1)));
 end;
 
+{ the list that opens: one line high }
 function BlockSizeOfMenuList(Select: TElement; Box: TLayoutBox): TLayoutUnit;
 var Inner: TElement;
 begin
+  { without its usual look it goes by its content }
   if Box.Style.EffectiveAppearance = TAppearance.kNoAppearance then Exit(kIndefiniteSize);
   Result := LayoutUnit(HeightOfFont(Box));
   Inner := FindShadowPart(Select, TShadowPart.kMenuListInner);
+  { the padding is on the box with the text }
   if (Inner <> nil) and (Inner.LayoutObject <> nil) then
     Result := Result + BorderPaddingOf(TLayoutBox(Inner.LayoutObject)).BlockSum
   else Result := Result + LayoutUnit(2 * Trunc(Box.Style.EffectiveZoom));
@@ -359,9 +400,11 @@ begin
   Element := Box.Element;
   if (Element = nil) or Box.IsPseudoElement then Exit;
   IsFixed := Box.Style.FieldSizing = Kw.kFixed;
+  { a box to tick is a square. Its width is only given for an input }
   if (not Inline_ or (Element.HTMLTag = kInputTag)) and
     (Box.Style.EffectiveAppearance in [TAppearance.kCheckbox, TAppearance.kRadio]) then
     Exit(LayoutUnit(kSizeOfCheckbox * Box.Style.EffectiveZoom));
+  { the track of a slider within its input }
   if ShadowPartOf(Element) = TShadowPart.kSliderContainer then
   begin
     if Inline_ then Result := LengthOfSlider(Box);
@@ -369,7 +412,9 @@ begin
   end;
   case Element.HTMLTag of
     kSelectTag:
+      { a list, unless the page shows it in its own way }
       if not IsFixed or (Box.Style.EffectiveAppearance = TAppearance.kBaseSelect) then Exit
+      { one that opens, or one that is always open }
       else if IsMenuList(Element) then
         if Inline_ then Result := InlineSizeOfMenuList(Element, Box) else Result := BlockSizeOfMenuList(Element, Box)
       else if not Inline_ and ChildrenAreLaidOut then
@@ -379,6 +424,7 @@ begin
       begin
         if Inline_ then Result := LengthOfSlider(Box);
       end
+      { with field-sizing: content it goes by what is written }
       else if not IsFixed then Exit
       else if IsTextField(Element) then
         if Inline_ then Result := InlineSizeOfTextField(Element, Box) else Result := BlockSizeOfTextField(Element, Box)

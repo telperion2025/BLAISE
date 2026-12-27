@@ -26,6 +26,7 @@ type
   private
     { nil: all are characters of their own }
     FIterator: TBreakIterator;
+    { these are only used without FIterator }
     FLength, FOffset: LongInt;
   public
     class function Create(const Text: TStringView16): TCharacterBreakIterator; static;
@@ -38,6 +39,7 @@ type
     function Following(Offset: LongInt): LongInt;
   end;
 
+{ for the length limits of forms, and to count letters }
 function NumGraphemeClusters(const Text: TStringView16): LongInt;
 function LengthOfGraphemeCluster(const Text: TStringView16; Offset: LongInt = 0): LongInt;
 { for each UTF-16 unit the number of the character that it is in }
@@ -45,6 +47,7 @@ function GraphemesClusterList(const Text: TStringView16): TArray<LongInt>;
 
 implementation
 
+{ the one that is kept, since making one is slow }
 var
   Pool: TBreakIterator;
 
@@ -53,6 +56,7 @@ function IsSimple(const Text: TStringView16): Boolean;
 var I: SizeInt;
 begin
   for I := 0 to Text.Len - 1 do
+    { the first one that can join another is U+0300 }
     if (Text.Data[I] >= #$0300) or (Text.Data[I] = #13) then
       Exit(False);
   Result := True;
@@ -63,8 +67,10 @@ begin
   Result.FLength := Text.Len;
   Result.FOffset := 0;
   Result.FIterator := nil;
+  { nothing more is needed for simple text }
   if IsSimple(Text) then
     Exit;
+  { nobody uses it now }
   if Pool <> nil then
   begin
     Result.FIterator := Pool;
@@ -79,6 +85,7 @@ procedure TCharacterBreakIterator.Done;
 begin
   if FIterator = nil then
     Exit;
+  { there is room for one. A second one is freed }
   if Pool = nil then
     Pool := FIterator
   else
@@ -90,6 +97,7 @@ function TCharacterBreakIterator.Next: LongInt;
 begin
   if FIterator <> nil then
     Exit(FIterator.Next);
+  { simple text: each step is one character }
   if FOffset >= FLength then
     Exit(kTextBreakDone);
   Inc(FOffset);
@@ -106,6 +114,7 @@ end;
 
 function TCharacterBreakIterator.IsBreak(Offset: LongInt): Boolean;
 begin
+  { between two characters of simple text there is always one }
   Result := (FIterator = nil) or FIterator.IsBoundary(Offset);
 end;
 
@@ -130,6 +139,7 @@ end;
 function NumGraphemeClusters(const Text: TStringView16): LongInt;
 var It: TCharacterBreakIterator;
 begin
+  { the answer is known without an iterator }
   if IsSimple(Text) then
     Exit(Text.Len);
   It := TCharacterBreakIterator.Create(Text);
@@ -144,7 +154,9 @@ var
   It: TCharacterBreakIterator;
   Ending: LongInt;
 begin
+  { the end of the character at Offset }
   Assert(Offset <= Text.Len);
+  { the last one goes to the end }
   Result := Text.Len - Offset;
   if Result <= 1 then
     Exit;
@@ -166,6 +178,7 @@ begin
   Count := 0;
   Position := 0;
   Ending := It.Next;
+  { all units up to the next break have the same number }
   while Ending >= 0 do
   begin
     while Position < Ending do
@@ -179,6 +192,7 @@ begin
   It.Done;
 end;
 
+{ the program ends }
 finalization
   Pool.Free;
 end.

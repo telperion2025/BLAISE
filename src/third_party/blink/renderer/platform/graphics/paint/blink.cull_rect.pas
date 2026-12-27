@@ -13,6 +13,7 @@ uses
   gfx.geometry, blink.paint_property_nodes;
 
 type
+  { a rectangle that may also be without limits }
   TCullRect = record
   private
     FIsInfinite: Boolean;
@@ -36,11 +37,13 @@ implementation
 uses
   Math, gfx.transform;
 
+{ in pixels of the window }
 const
   kPixelDistanceToExpand = 4000;
   kLeastExpansion = 2 * 512;
   { a scroller that is not larger does with the least }
   kSmallScrollerArea = 100000;
+  { what moves by itself may soon be somewhere else }
   kReasonsToExpand = kReasonsForTransform + kReasonsForScale + kReasonsForRotate + kReasonsForTranslate
     + [kRootScrollerReason, kStickyPositionReason];
 
@@ -50,21 +53,25 @@ var
   M: TTransform;
   Scale: TVector2dF;
 begin
+  { for a small scroller there is not much to win }
   if (Local.Scroll <> nil) and not (kRootScrollerReason in Local.Reasons)
     and (Local.Scroll.ContainerRect.Size.Area64 <= kSmallScrollerArea) then
     Exit(kLeastExpansion);
   Scale := TVector2dF.Create(1, 1);
+  { a thing at half size needs half of the distance in the window, and that is measured in its own space }
   if SourceToDestinationProjection(Root, Local, M) and M.IsScaleOrTranslation then
     Scale := M.To2dScale;
   Result := Max(Trunc(Min(Min(Abs(Scale.X), Abs(Scale.Y)), 1000) * kPixelDistanceToExpand), kLeastExpansion);
 end;
 
+{ only scrollers with more in them than fits }
 function CanExpandForScroll(Scroll: TScrollArea): Boolean;
 begin
   Result := not Scroll.IsPlain and Scroll.IsScrollable and ((Scroll.ContentsRect.Width > Scroll.ContainerRect.Width)
     or (Scroll.ContentsRect.Height > Scroll.ContainerRect.Height));
 end;
 
+{ X to the left and to the right, Y up and down }
 procedure Expand(var R: TRect; X, Y: LongInt);
 begin
   R := TRect.Create(R.X - X, R.Y - Y, R.Width + 2 * X, R.Height + 2 * Y);
@@ -72,6 +79,7 @@ end;
 
 { TCullRect }
 
+{ brings R from the one space to the other }
 procedure TCullRect.Map(Source, Destination: TTransformNode; var R: TRect);
 var
   M: TTransform;
@@ -89,6 +97,7 @@ function TCullRect.ApplyClip(const Source, Destination: TPropertyState): Boolean
 var
   Clip: TClipBounds;
 begin
+  { what the clips on the way leave }
   Clip := LocalToAncestorClipRect(Destination.Clip, Source.Clip, Source.Transform);
   if not Clip.IsInfinite then
   begin
@@ -100,6 +109,7 @@ begin
     if FRect.IsEmpty then
       Exit(False);
   end;
+  { then from the space around it to its own }
   if not FIsInfinite then
     Map(Source.Transform, Destination.Transform, FRect);
   Result := True;
@@ -115,11 +125,13 @@ begin
   Scroll := Scrolling.Scroll;
   CanExpand := CanExpandForScroll(Scroll);
   FHasBounds := False;
+  { the scroller itself is far away }
   if not FIsInfinite and not FRect.Intersects(Scroll.ContainerRect) then
   begin
     FRect := TRect.Create(0, 0, 0, 0);
     Exit(False);
   end;
+  { what is seen of it changes when it is scrolled, so all of its window counts }
   if FIsInfinite or CanExpand then
     FRect := Scroll.ContainerRect
   else
@@ -131,16 +143,19 @@ begin
     Exit;
   X := DistanceToExpand(Root, Scrolling);
   Y := X;
+  { how far can it be scrolled at all? }
   RangeX := Scroll.ContentsRect.Width - Scroll.ContainerRect.Width;
   RangeY := Scroll.ContentsRect.Height - Scroll.ContainerRect.Height;
   if RangeX <= 0 then
     X := 0;
   if RangeY <= 0 then
     Y := 0;
+  { if it moves in both directions, each gets half, or it would become too much }
   if (X > 0) and (Y > 0) then
   begin
     X := X div 2;
     Y := Y div 2;
+    { what the one direction does not need goes to the other }
     if X > RangeX then
       Inc(Y, X - RangeX);
     if Y > RangeY then
@@ -152,6 +167,7 @@ begin
   FRect.Intersect(FBounds);
 end;
 
+{ goes from the window inwards, through one scroller after the other }
 class function TCullRect.Create(const Root, Destination: TPropertyState): TCullRect;
 var
   Scrollings: array of TTransformNode;
@@ -172,6 +188,7 @@ begin
     Last := TPropertyState.Create(Filtered.MovingFilter.Space, Filtered, Root.Effect)
   else
     Last := Root;
+  { collects the scrollers on the way, the outermost first }
   Node := Destination.Transform;
   while Node <> Last.Transform do
   begin
@@ -180,10 +197,12 @@ begin
       Exit;
     if Node.Scroll <> nil then
       Insert(Node, Scrollings, 0)
+    { something that may move, so more is needed around it }
     else if Node.Reasons * kReasonsToExpand <> [] then
       NeedsExpansion := True;
     Node := Node.Parent;
   end;
+  { at each one: first cut off, then see how far it can be scrolled }
   for I := 0 to High(Scrollings) do
   begin
     Next := TPropertyState.Create(Scrollings[I].Parent, Scrollings[I].Scroll.OverflowClip, Root.Effect);
@@ -193,6 +212,7 @@ begin
   end;
   if not Result.ApplyClip(Last, Destination) or Result.FIsInfinite or not NeedsExpansion then
     Exit;
+  { at last some more for what moves, unless there is enough already }
   Distance := DistanceToExpand(Root.Transform, Destination.Transform);
   if Result.FRect.Width < Distance then
     Expand(Result.FRect, Distance, 0);
@@ -200,6 +220,7 @@ begin
     Expand(Result.FRect, 0, Distance);
 end;
 
+{ something without size is not drawn }
 function TCullRect.Intersects(const R: TRect): Boolean;
 begin
   Result := not R.IsEmpty and (FIsInfinite or R.Intersects(FRect));

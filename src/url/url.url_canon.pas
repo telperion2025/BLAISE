@@ -30,6 +30,7 @@ interface
 uses base.strings.string_view, base.strings.utf_string_conversion_utils, url.url_parse;
 
 type
+  { the rules for host and path are not the same for these }
   TCanonMode = (kSpecialURL, kNonSpecialURL, kFileURL);
 
   { what there is behind a scheme }
@@ -139,6 +140,7 @@ uses base.strings.string_util, base.strings.string_number_conversions, url.url_c
 
 procedure TCanonHostInfo.Reset;
 begin
+  { no address, until one is found }
   Family := TFamily.NEUTRAL;
   NumIpv4Components := 0;
   OutHost.Reset;
@@ -166,6 +168,8 @@ const
 procedure AppendEscapedChar(Ch: Byte; var Output: TCanonOutput);
 begin
   Output.PushBack('%');
+  { the two halves of the byte, as large hexadecimal digits: that is the
+    canonical form }
   Output.PushBack(HexDigits[Ch shr 4]);
   Output.PushBack(HexDigits[Ch and 15]);
 end;
@@ -180,18 +184,21 @@ end;
 procedure AppendUtf8Value(CharValue: UChar32; var Output: TCanonOutput);
 var B: array[0..3] of Byte; I: LongInt;
 begin
+  { one to four bytes }
   for I := 0 to Utf8Write(CharValue, @B) - 1 do Output.PushBack(AnsiChar(B[I]));
 end;
 
 procedure AppendUtf8EscapedValue(CharValue: UChar32; var Output: TCanonOutput);
 var B: array[0..3] of Byte; I: LongInt;
 begin
+  { a character that is not ASCII becomes %XX for each byte of its UTF-8 }
   for I := 0 to Utf8Write(CharValue, @B) - 1 do AppendEscapedChar(B[I], Output);
 end;
 
 procedure AppendUtf16Value(CodePoint: UChar32; var Output: TCanonOutputW);
 var W: array[0..1] of WideChar; I: LongInt;
 begin
+  { two units for what is beyond U+FFFF }
   for I := 0 to Utf16Write(CodePoint, @W) - 1 do Output.PushBack(W[I]);
 end;
 
@@ -208,6 +215,7 @@ begin
     else
       Exit;
     end;
+    { the first character that is no digit of this system ends the number }
     if Value >= Base_ then Exit;
     Result := Result * Base_ + LongWord(Value);
   end;
@@ -227,6 +235,7 @@ begin
   I := 0;
   while I < Input.Len do
   begin
+    { goes on after an error, so that Output has all that can be shown }
     Result := ReadUtfCharLossy(Input, I, C) and Result;
     AppendUtf8Value(C, Output);
     Inc(I);
@@ -237,6 +246,7 @@ function ConvertUtf8ToUtf16(const Input: TStringView; var Output: TCanonOutputW)
 var I: SizeInt; C: UChar32;
 begin
   Result := True;
+  { I stays at the last unit of the character, so one more goes to the next }
   I := 0;
   while I < Input.Len do
   begin
@@ -246,6 +256,7 @@ begin
   end;
 end;
 
+{ already UTF-8: the views can be used as they are, and the buffer stays empty }
 function SetupOverrideComponents(const Repl: TReplacements; var Utf8Buffer: TCanonOutput; var Overridden: TReplacements): Boolean;
 begin
   if Repl.IsSchemeOverridden then Overridden.SetScheme(Repl.Sources.Scheme, Repl.Components.Scheme);
@@ -261,11 +272,13 @@ end;
 
 function SetupOverrideComponents(const Repl: TReplacementsW; var Utf8Buffer: TCanonOutput; var Overridden: TReplacements): Boolean;
 
+  { writes one part behind the others in the buffer, and says where it is }
   function Prepare(IsOverridden: Boolean; const Source: TStringView16; var Dest: TComponent): Boolean;
   begin
     Result := True;
     if not IsOverridden then Exit;
     Dest.Reset;
+    { it is to be taken away: Dest stays without a value }
     if not Source.HasValue then Exit;
     Dest.Start := Utf8Buffer.Length;
     Result := ConvertUtf16ToUtf8(Source, Utf8Buffer);
@@ -300,6 +313,7 @@ function CanonicalSchemeChar(Ch: WideChar): AnsiChar;
 begin
   case Ch of
     'a'..'z', '0'..'9', '+', '-', '.': Result := AnsiChar(Ord(Ch));
+    { 32 is the distance from the large letters to the small ones }
     'A'..'Z': Result := AnsiChar(Ord(Ch) + 32);
   else
     Result := #0;
@@ -307,6 +321,7 @@ begin
 end;
 
 function DefaultPortForScheme(const Scheme: TStringView): LongInt;
+{ the encrypted ones share one port, as the plain ones do }
 begin
   if (Scheme = SV(kHttpsScheme)) or (Scheme = SV(kWssScheme)) then Result := 443
   else if (Scheme = SV(kHttpScheme)) or (Scheme = SV(kWsScheme)) then Result := 80
@@ -329,9 +344,11 @@ end;
 procedure ChooseIPv6ContractionRange(Address: PByte; out Range: TComponent);
 var I: LongInt; Cur: TComponent; IsZero: Boolean;
 begin
+  { Range is the best one so far, Cur the one we are in }
   Range.Reset;
   Cur.Reset;
   I := 0;
+  { two bytes a time: one of the eight numbers }
   while I < 16 do
   begin
     IsZero := (Address[I] = 0) and (Address[I + 1] = 0);
@@ -340,8 +357,10 @@ begin
       if not Cur.IsValid then Cur := Component(I, 0);
       Inc(Cur.Len, 2);
     end;
+    { a run ends with something else, or with the address }
     if not IsZero or (I = 14) then
     begin
+      { a single zero is not worth it: it is written as 0 }
       if (Cur.Len > 2) and (Cur.Len > Range.Len) then Range := Cur;
       Cur.Reset;
     end;
@@ -355,6 +374,7 @@ begin
   ChooseIPv6ContractionRange(Address, Range);
   I := 0;
   while I <= 14 do
+    { here is the run that :: stands for }
     if (I = Range.Start) and (Range.Len > 0) then
     begin
       { :: and at the beginning, that is all }
@@ -364,8 +384,11 @@ begin
     end
     else
     begin
+      { the two bytes, highest first }
       X := Address[I] shl 8 or Address[I + 1];
       Inc(I, 2);
+      { zeros in front of the number are left out, but the last digit always
+        stays }
       Begun := False;
       Shift := 12;
       while Shift >= 0 do
@@ -374,10 +397,13 @@ begin
         if Begun then Output.PushBack(ToLowerASCII(HexDigits[(X shr Shift) and 15]));
         Dec(Shift, 4);
       end;
+      { not behind the last one; if the run comes next, this is the first half
+        of its :: }
       if I < 16 then Output.PushBack(':');
     end;
 end;
 
+{ what is escaped in each part. The rest is copied as it is }
 const
   { in the path }
   PATH_ESCAPE = [#0..' ', '"', '#', '<', '>', '?', '^', '`', '{'..'}', #127..#255];
@@ -397,6 +423,7 @@ const
 type
   { where the numbers of an IPv6 address are }
   TIPv6Parsed = record
+    { where they stand in the text, up to four digits each }
     Hex: array[0..7] of TComponent;
     NumHex: LongInt;
     { before which of them the :: is, or -1 }
@@ -405,6 +432,8 @@ type
     Ipv4: TComponent;
   end;
 
+{ three of the four ways from one kind of character to the other: from 8 to 8
+  bits, 16 to 16, and 16 to 8 }
 {$define TView := TStringView}{$define TOut := TCanonOutput}{$define OUTCHAR := AnsiChar}
 {$I url.url_canon_simple_host.inc}
 {$define TView := TStringView16}{$define TOut := TCanonOutputW}{$define OUTCHAR := WideChar}
@@ -423,6 +452,7 @@ begin
   if (Unescaped.Length > kMaxHostBufferLength) or not IDNToASCII(Unescaped.View, Wide) then
   begin
     AppendInvalidNarrowString(Host, Output);
+    { what was wrong is written as it came, for people to see }
     Exit(False);
   end;
   { That may have made characters that must be escaped, or that may not be
@@ -439,6 +469,8 @@ end;
 
 { ------------------------------------------------------- and what twice --- }
 
+{ from here on everything is compiled for 8 bits a character, then again for
+  16 }
 {$define EIGHT_BIT}
 {$define TView := TStringView}{$define CHAR := AnsiChar}{$define TText := RawByteString}
 {$define TCanon := TCanonOutput}{$define TRepl := TReplacements}

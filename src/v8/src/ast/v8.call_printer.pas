@@ -15,10 +15,12 @@ type
   { what else the value was needed for }
   TErrorHint = (kNone, kNormalIterator, kAsyncIterator, kCallAndNormalIterator, kCallAndAsyncIterator);
 
+  { goes through the function as a printer does, but only writes from the place of the error on }
   TCallPrinter = class
   private
     FText: UnicodeString;
     FPosition, FPrintCount: LongInt;
+    { IsFound: it is within the part to be written. IsDone: that part is over }
     FIsFound, FIsDone, FIsIteratorError, FIsAsyncIteratorError, FIsCallError, FIsAboutSpread: Boolean;
     FSpreadArgument: TExpression;
     FDestructuringProperty: TObjectLiteralProperty;
@@ -66,6 +68,7 @@ begin
   FIsAboutSpread := AIsAboutSpread;
 end;
 
+{ without a hint the message is just that it is no function }
 function TCallPrinter.Hint: TErrorHint;
 begin
   Result := TErrorHint.kNone;
@@ -82,6 +85,7 @@ begin
     Result := TErrorHint.kAsyncIterator;
 end;
 
+{ all of the function is visited again, as the position is all that is known }
 function TCallPrinter.PrintAt(Literal: TFunctionLiteral; Position: LongInt): UnicodeString;
 begin
   FPrintCount := 0;
@@ -90,10 +94,12 @@ begin
   Result := FText;
 end;
 
+{ before the place nothing is written, and everything is looked into }
 procedure TCallPrinter.Find(Node: TAstNode; WantsText: Boolean);
 var
   Count: LongInt;
 begin
+  { a function that is too deep is only left without its text }
   if (Node = nil) or IsStackLow then
     Exit;
   if not FIsFound then
@@ -103,6 +109,7 @@ begin
     if WantsText then
     begin
       Count := FPrintCount;
+      { something may have no text of its own }
       Visit(Node);
       if FPrintCount <> Count then
         Exit;
@@ -111,6 +118,7 @@ begin
   end;
 end;
 
+{ between the two }
 function TCallPrinter.ShouldPrint: Boolean;
 begin
   Result := FIsFound and not FIsDone;
@@ -132,6 +140,7 @@ begin
   case Node.LiteralType of
     TLiteralType.kSmi:
       S := ToUnicodeString(NumberToString(NewNumberFromInt(Node.SmiValue)));
+    { as the script would see it }
     TLiteralType.kHeapNumber:
       S := ToUnicodeString(NumberToString(NewNumber(Node.AsNumber)));
     TLiteralType.kString:
@@ -151,6 +160,7 @@ begin
       { V8 has forgotten these }
       Exit;
   end;
+  { the text stands in quotation marks, a name not }
   if IsQuoted and (Node.LiteralType in [TLiteralType.kString, TLiteralType.kConsString]) then
     S := '"' + S + '"';
   Print(S);
@@ -168,6 +178,7 @@ procedure TCallPrinter.FindArguments(const List: TExpressionList);
 var
   I: LongInt;
 begin
+  { of a call that is found only the function is shown }
   if FIsFound then
     Exit;
   for I := 0 to List.Count - 1 do
@@ -208,6 +219,7 @@ begin
   begin
     if I <> 0 then
       Print(',');
+    { [...a], where a cannot be gone through }
     Each := Node.Values[I];
     if Each.IsSpread and not FIsFound and (TSpread(Each).Expression.Position = FPosition) then
     begin
@@ -231,6 +243,7 @@ begin
   IsHere := False;
   if Node.Target.NodeType = TNodeType.kObjectLiteral then
   begin
+    { of undefined or null nothing can be taken by a pattern }
     Target := TObjectLiteral(Node.Target);
     if Target.Position = FPosition then
     begin
@@ -240,6 +253,7 @@ begin
     end
     else
       for I := 0 to Target.Properties.Count - 1 do
+        { the pattern of this property is the one that failed }
         if Target.Properties[I].Value.Position = FPosition then
         begin
           IsHere := not FIsFound;
@@ -259,6 +273,7 @@ begin
       Exit;
     end;
     Find(Node.Target);
+    { [a] = b, where b cannot be gone through }
     if Node.Target.NodeType = TNodeType.kArrayLiteral then
     begin
       if Node.Value.Position = FPosition then
@@ -272,6 +287,7 @@ begin
     else
       Find(Node.Value);
   end;
+  { what comes from here on belongs to something else }
   if IsHere then
   begin
     FIsDone := True;
@@ -296,6 +312,7 @@ end;
 procedure TCallPrinter.VisitProperty(Node: TProperty);
 begin
   Find(Node.Obj, True);
+  { a.b is written so, others with brackets }
   if Node.Key.IsLiteral and (TLiteral(Node.Key).LiteralType = TLiteralType.kString) then
   begin
     if Node.IsOptionalChainLink then
@@ -317,8 +334,10 @@ var
 begin
   IsNew := Node.NodeType = TNodeType.kCallNew;
   IsHere := False;
+  { the call itself failed }
   if Node.Position = FPosition then
   begin
+    { the last argument is what cannot be gone through }
     if FIsAboutSpread and (Node.Arguments.Count > 0) and Node.Arguments[Node.Arguments.Count - 1].IsSpread then
     begin
       FIsFound := True;
@@ -338,6 +357,7 @@ begin
   else
   begin
     Find(Node.Expression, True);
+    { the call is part of what is shown, but its arguments could be long }
     if not IsHere and not FIsIteratorError then
       Print('(...)');
   end;
@@ -393,6 +413,7 @@ begin
   Print(')');
 end;
 
+{ only what can have an error in it is looked at }
 procedure TCallPrinter.VisitClass(Node: TClassLiteral);
 var
   I: LongInt;
@@ -424,6 +445,7 @@ begin
   case Node.NodeType of
     TNodeType.kFunctionLiteral:
       begin
+        { await and yield* in it depend on what kind of function it is }
         OldKind := FFunctionKind;
         FFunctionKind := TFunctionLiteral(Node).Kind;
         FindStatements(TFunctionLiteral(Node).Body);
@@ -457,6 +479,7 @@ begin
       end;
     TNodeType.kObjectLiteral:
       begin
+        { an object is shown empty but for its values }
         Print('{');
         for I := 0 to TObjectLiteral(Node).Properties.Count - 1 do
           Find(TObjectLiteral(Node).Properties[I].Value);
@@ -490,6 +513,7 @@ begin
     TNodeType.kUnaryOperation:
       begin
         Print('(' + UnicodeString(kTokenStrings[TUnaryOperation(Node).Op]));
+        { these are words and need a space }
         if TUnaryOperation(Node).Op in [TToken.kDelete, TToken.kTypeOf, TToken.kVoid] then
           Print(' ');
         Find(TUnaryOperation(Node).Expression, True);
@@ -520,6 +544,7 @@ begin
         Print(')');
       end;
     TNodeType.kTemplateLiteral:
+      { only the values, not the texts }
       for I := 0 to TTemplateLiteral(Node).Substitutions.Count - 1 do
         Find(TTemplateLiteral(Node).Substitutions[I], True);
     TNodeType.kImportCallExpression:
@@ -607,6 +632,7 @@ begin
   end;
 end;
 
+{ a declaration is neither, and has nothing to show }
 procedure TCallPrinter.Visit(Node: TAstNode);
 begin
   if Node is TExpression then

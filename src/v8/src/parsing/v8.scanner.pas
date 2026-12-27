@@ -19,10 +19,13 @@ uses
   v8.token, v8.message_template, v8.ast_value_factory, v8.regexp_flags;
 
 const
+  { what C0 is at the end }
   kEndOfInput = High(LongWord);
+  { a number of so many bits is an error already }
   kBigIntMaxBits = 1 shl 30;
 
 type
+  { a part of the script, in characters from its beginning }
   TScriptLocation = record
     Start, Stop: LongInt;
     class function Create(AStart, AStop: LongInt): TScriptLocation; static; inline;
@@ -32,10 +35,12 @@ type
     function IsValid: Boolean; inline;
   end;
 
+  { text that grows. It keeps its memory for the next token }
   TLiteralBuffer = record
   private
     FChars: array of WideChar;
     FLength: LongInt;
+    { all characters together with or, to know if one needs more than 8 bits }
     FBits: LongWord;
     procedure AddUnit(C: LongWord); inline;
   public
@@ -47,20 +52,26 @@ type
     property Length: LongInt read FLength;
   end;
 
+  { how a number is written. Those with a fraction or exponent are decimal, and the order matters }
   TNumberKind = (kImplicitOctal, kBinary, kOctal, kHex, kDecimal, kDecimalWithLeadingZero);
 
   PTokenDesc = ^TTokenDesc;
+  { one token: where it is, what it is, and its text }
   TTokenDesc = record
     Location, InvalidTemplateEscapeLocation: TScriptLocation;
+    { the text with escape sequences replaced, and for templates also as it stands there }
     Literal, RawLiteral: TLiteralBuffer;
     Token: TToken;
     NumberKind: TNumberKind;
     InvalidTemplateEscapeMessage: TMessageTemplate;
     SmiValue: LongWord;
+    { there is an end of a line between the one before and this }
     AfterLineTerminator: Boolean;
+    { a word or string that was written with \ }
     function ContainsEscapes: Boolean;
   end;
 
+  { always knows the current token and the next one, and up to two more if they are asked for }
   TScanner = class
   private
     FText: UnicodeString;
@@ -69,10 +80,14 @@ type
     { it did not end by itself }
     FHasParserError: Boolean;
     FIsModule: Boolean;
+    { the four take turns, so that none has to be copied }
     FStorage: array[0..3] of TTokenDesc;
     FCurrent, FNext, FNextNext, FNextNextNext: PTokenDesc;
+    { the next character that was not used yet }
     C0: LongWord;
+    { there was a <!-- or --> }
     FFoundHtmlComment: Boolean;
+    { what special comments say, for the developer tools }
     FSourceUrl, FSourceMappingUrl, FDebugId: TLiteralBuffer;
     FOctalPos, FErrorLocation: TScriptLocation;
     FOctalMessage, FError: TMessageTemplate;
@@ -175,6 +190,7 @@ uses
   v8.char_predicates, v8.conversions, v8.globals;
 
 const
+  { a wrong escape sequence }
   kInvalidSequence = High(LongWord);
   kMaxCodePoint = $10FFFF;
 
@@ -217,6 +233,7 @@ begin
   Inc(FLength);
 end;
 
+{ C may need two units }
 procedure TLiteralBuffer.AddChar(C: LongWord);
 begin
   FBits := FBits or C;
@@ -244,12 +261,14 @@ begin
   SetString(Result, Chars, FLength);
 end;
 
+{ the token is then longer than its text }
 function TTokenDesc.ContainsEscapes: Boolean;
 var
   SourceLength: LongInt;
 begin
   SourceLength := Location.Length;
   if Token = TToken.kString then
+    { without the quotation marks }
     Dec(SourceLength, 2);
   Result := Literal.Length <> SourceLength;
 end;
@@ -271,6 +290,7 @@ procedure TScanner.Initialize;
 var
   I: LongInt;
 begin
+  { kUninitialized: this place is free }
   for I := 0 to High(FStorage) do
     FStorage[I].Token := TToken.kUninitialized;
   FCurrent := @FStorage[0];
@@ -284,6 +304,7 @@ begin
   Scan;
 end;
 
+{ without a new text, as the positions are those of the whole script }
 procedure TScanner.InitializeRange(Start, Stop: LongInt);
 begin
   FCursor := FStart + Start;
@@ -291,6 +312,7 @@ begin
   Initialize;
 end;
 
+{ where C0 is }
 function TScanner.SourcePos: LongInt;
 begin
   Result := FCursor - FStart - 1;
@@ -310,6 +332,7 @@ begin
   Inc(FCursor);
 end;
 
+{ for templates, which also keep the text as it stands }
 procedure TScanner.Advance(CapturesRaw: Boolean);
 begin
   if CapturesRaw then
@@ -323,6 +346,7 @@ begin
   C0 := C;
 end;
 
+{ C0 becomes the whole character if there are two units of it }
 function TScanner.CombinePair: Boolean;
 begin
   Result := IsLeadSurrogate(C0) and IsTrailSurrogate(Peek);
@@ -344,12 +368,14 @@ begin
   Advance;
 end;
 
+{ a token of one character }
 function TScanner.Select(Token: TToken): TToken;
 begin
   Advance;
   Result := Token;
 end;
 
+{ one character more, or not }
 function TScanner.Select(Next: WideChar; IfThere, IfNot: TToken): TToken;
 begin
   Advance;
@@ -370,6 +396,7 @@ var
 begin
   if FHasParserError then
     Exit;
+  { as if the script ended here }
   C0 := kEndOfInput;
   FCursor := FEnd + 1;
   FHasParserError := True;
@@ -383,6 +410,7 @@ begin
   FHasParserError := False;
 end;
 
+{ only the first one is kept }
 procedure TScanner.ReportError(Start, Stop: LongInt; Message: TMessageTemplate);
 begin
   if FError <> TMessageTemplate.kNone then
@@ -410,6 +438,7 @@ end;
 
 { --- going on --- }
 
+{ one more token into FNext }
 procedure TScanner.Scan;
 begin
   FNext.Token := ScanSingleToken;
@@ -421,7 +450,9 @@ var
   Previous: PTokenDesc;
 begin
   Previous := FCurrent;
+  { it becomes the current one, and the place of the old one can be used again }
   FCurrent := FNext;
+  { nobody has looked further }
   if FNextNext.Token = TToken.kUninitialized then
   begin
     FNext := Previous;
@@ -443,6 +474,7 @@ begin
   Result := FCurrent.Token;
 end;
 
+{ the one after the next. FNext is changed for a moment, as all goes there }
 function TScanner.PeekAhead: TToken;
 var
   Saved: PTokenDesc;
@@ -473,6 +505,7 @@ begin
   Result := FNextNextNext.Token;
 end;
 
+{ over a part that need not be read, such as a function that is only compiled later }
 procedure TScanner.SeekForward(Position: LongInt);
 begin
   { the original does so if the token was looked at already }
@@ -487,6 +520,7 @@ begin
   Scan;
 end;
 
+{ all that was looked at ahead is forgotten }
 procedure TScanner.SeekNext(Position: LongInt);
 var
   I: LongInt;
@@ -523,6 +557,7 @@ end;
 
 function TScanner.SkipWhiteSpace: TToken;
 begin
+  { what is neither space nor letter }
   if not IsWhiteSpaceOrLineTerminator(C0) then
     Exit(TToken.kIllegal);
   repeat
@@ -533,6 +568,7 @@ begin
   Result := TToken.kWhitespace;
 end;
 
+{ from <!-- to the end of the line, as in old pages }
 function TScanner.SkipSingleHtmlComment: TToken;
 begin
   if FIsModule then
@@ -552,6 +588,7 @@ begin
   Result := TToken.kWhitespace;
 end;
 
+{ //# or //@ and a space }
 function TScanner.SkipMagicComment(HashOrAtSign: LongWord): TToken;
 begin
   TryToParseMagicComment(HashOrAtSign);
@@ -579,6 +616,7 @@ begin
     Value := @FSourceUrl
   else if Name = 'sourceMappingURL' then
     Value := @FSourceMappingUrl
+  { this one was never known with @ }
   else if (Name = 'debugId') and (HashOrAtSign = Ord('#')) then
     Value := @FDebugId
   else
@@ -594,6 +632,7 @@ begin
     Value.AddChar(C0);
     Advance;
   end;
+  { with something behind the value it is none }
   while (C0 <> kEndOfInput) and not IsLineTerminator(C0) do
   begin
     if not IsWhiteSpace(C0) then
@@ -625,6 +664,7 @@ begin
   Result := TToken.kIllegal;
 end;
 
+{ a < as such, if it does not go on as a comment }
 function TScanner.ScanHtmlComment: TToken;
 begin
   { C0 is the ! of <!-- }
@@ -641,6 +681,7 @@ end;
 
 { --- escape sequences --- }
 
+{ \x41 and \u0041 }
 function TScanner.ScanHexNumber(ExpectedLength: LongInt; IsUnicode, CapturesRaw: Boolean): LongWord;
 var
   Start, I, Digit: LongInt;
@@ -663,6 +704,7 @@ begin
   end;
 end;
 
+{ the digits in \u and braces, as many as there are }
 function TScanner.ScanUnlimitedLengthHexNumber(Max: LongWord; Start: LongInt; CapturesRaw: Boolean): LongWord;
 var
   Digit: LongInt;
@@ -674,6 +716,7 @@ begin
   while Digit >= 0 do
   begin
     Result := Result * 16 + LongWord(Digit);
+    { there is no such character }
     if Result > Max then
     begin
       ReportError(Start, SourcePos + 1, TMessageTemplate.kUndefinedUnicodeCodePoint);
@@ -717,6 +760,7 @@ begin
         if C = kInvalidSequence then
           Exit(False);
       end;
+    { up to three digits, but not above 255 }
     Ord('0')..Ord('7'): C := ScanOctalEscape(C, 2, CapturesRaw);
     Ord('8'), Ord('9'):
       if CapturesRaw then
@@ -752,6 +796,7 @@ begin
       SetOctal(SourcePos - I - 1, SourcePos - 1, TMessageTemplate.kStrictOctalEscape);
 end;
 
+{ the four digits, or braces with any number of digits }
 function TScanner.ScanUnicodeEscape(CapturesRaw: Boolean): LongWord;
 var
   Start: LongInt;
@@ -769,6 +814,7 @@ begin
   Advance(CapturesRaw);
 end;
 
+{ \u in the name of a variable }
 function TScanner.ScanIdentifierUnicodeEscape: LongWord;
 begin
   Advance;
@@ -780,6 +826,7 @@ end;
 
 { --- strings and templates --- }
 
+{ up to the same quotation mark }
 function TScanner.ScanString: TToken;
 var
   Quote: LongWord;
@@ -806,6 +853,7 @@ begin
   end;
 end;
 
+{ up to the next value, or to the end of the template }
 function TScanner.ScanTemplateSpan: TToken;
 var
   OldError, OldOctal: TMessageTemplate;
@@ -827,6 +875,7 @@ var
   end;
 
 begin
+  { errors from before must stay as they are }
   OldError := FError;
   OldErrorLocation := FErrorLocation;
   OldOctal := FOctalMessage;
@@ -883,6 +932,7 @@ begin
     else
     begin
       Advance;
+      { 13, 10 and both together are the same }
       if C = 13 then
       begin
         if C0 = 10 then
@@ -908,6 +958,7 @@ end;
 
 { --- numbers --- }
 
+{ _ may stand between two digits, but not at the end }
 function TScanner.ScanDigits(Radix: LongInt; ChecksFirst: Boolean): Boolean;
 var
   EndsWithSeparator: Boolean;
@@ -929,6 +980,7 @@ begin
     if C0 = Ord('_') then
     begin
       Advance;
+      { two of them are an error }
       if C0 = Ord('_') then
       begin
         ReportError(SourcePos, SourcePos + 1, TMessageTemplate.kContinuousNumericSeparator);
@@ -945,6 +997,7 @@ begin
   Result := not EndsWithSeparator;
 end;
 
+{ in numbers such as 08 there can be no _ }
 function TScanner.ScanDecimalDigits(AllowsSeparators: Boolean): Boolean;
 begin
   if AllowsSeparators then
@@ -970,12 +1023,14 @@ begin
   else
     while IsDecimalDigit(C0) do
       AddLiteralCharAdvance;
+  { more digits than this do not fit in any case }
   if FNext.Literal.Length <= 10 then
     for I := 0 to FNext.Literal.Length - 1 do
       Value := Value * 10 + Ord(FNext.Literal.Chars[I]) - Ord('0');
   Result := True;
 end;
 
+{ behind the e }
 function TScanner.ScanSignedInteger: Boolean;
 begin
   if (C0 = Ord('+')) or (C0 = Ord('-')) then
@@ -983,6 +1038,7 @@ begin
   Result := IsDecimalDigit(C0) and ScanDecimalDigits(True);
 end;
 
+{ 010 is octal in old code }
 procedure TScanner.ScanImplicitOctalDigits(Start: LongInt; var Kind: TNumberKind);
 begin
   { an 8 or a 9 makes a decimal number of it }
@@ -1001,6 +1057,7 @@ var
   Start, Length: LongInt;
   Value: QWord;
 
+  { 0x, 0o and 0b }
   function Digits(AKind: TNumberKind; Radix: LongInt): Boolean;
   begin
     AddLiteralCharAdvance;
@@ -1051,6 +1108,7 @@ begin
         end;
       end;
     end;
+    { decimal, with or without a 0 in front }
     if Kind >= TNumberKind.kDecimal then
     begin
       AllowsSeparators := Kind <> TNumberKind.kDecimalWithLeadingZero;
@@ -1071,6 +1129,7 @@ begin
       end;
       if not ScanDecimalDigits(AllowsSeparators) then
         Exit(TToken.kIllegal);
+      { the fraction }
       if C0 = Ord('.') then
       begin
         SeenPeriod := True;
@@ -1082,9 +1141,11 @@ begin
   end;
 
   Result := TToken.kNumber;
+  { n is for whole numbers of any size }
   if (C0 = Ord('n')) and not SeenPeriod and (Kind in [TNumberKind.kBinary..TNumberKind.kDecimal]) then
   begin
     Length := SourcePos - Start;
+    { 0x and the like are no digits }
     if Kind <> TNumberKind.kDecimal then
       Dec(Length, 2);
     if Length > kBigIntMaxBits div 4 then
@@ -1095,6 +1156,7 @@ begin
     Result := TToken.kBigInt;
     Advance;
   end
+  { the exponent }
   else if AsciiAlphaToLower(C0) = Ord('e') then
   begin
     if Kind < TNumberKind.kDecimal then
@@ -1111,6 +1173,7 @@ begin
   FNext.NumberKind := Kind;
 end;
 
+{ the value of the current token }
 function TScanner.DoubleValue: Double;
 var
   Chars: PWideChar;
@@ -1141,6 +1204,7 @@ begin
   Result := ScanIdentifierOrKeywordInner;
 end;
 
+{ most words go this way }
 function TScanner.ScanIdentifierOrKeywordInner: TToken;
 var
   C: LongWord;
@@ -1162,6 +1226,7 @@ begin
   Result := KeywordOrIdentifierToken(FNext.Literal.Chars, FNext.Literal.Length);
 end;
 
+{ a word with letters of other languages or \u }
 function TScanner.ScanIdentifierOrKeywordInnerSlow(IsEscaped, CanBeKeyword: Boolean): TToken;
 var
   C: LongWord;
@@ -1183,17 +1248,21 @@ begin
     end
     else
       Break;
+  { no keyword has such letters, and none is empty }
   if not CanBeKeyword or (FNext.Literal.Length = 0) then
     Exit(TToken.kIdentifier);
   Result := KeywordOrIdentifierToken(FNext.Literal.Chars, FNext.Literal.Length);
+  { these are allowed with \u as well }
   if not IsEscaped or (Result >= TToken.kIdentifier) and (Result <= TToken.kYield) then
     Exit;
+  { names in old code, but not in strict code }
   if Result in [TToken.kFutureStrictReservedWord, TToken.kLet, TToken.kStatic] then
     Result := TToken.kEscapedStrictReservedWord
   else
     Result := TToken.kEscapedKeyword;
 end;
 
+{ #a }
 function TScanner.ScanPrivateName: TToken;
 var
   Start: LongInt;
@@ -1215,6 +1284,7 @@ end;
 
 { --- regular expressions --- }
 
+{ the parser knows that a / begins one here, the scanner does not }
 function TScanner.ScanRegExpPattern: Boolean;
 var
   IsInClass: Boolean;
@@ -1241,6 +1311,7 @@ begin
     AddLiteralCharAdvance;
   end;
   Advance;
+  { the token is another one now }
   FNext.Token := TToken.kRegExpLiteral;
   Result := True;
 end;
@@ -1251,6 +1322,7 @@ var
 begin
   Flags := [];
   FNext.Literal.Start;
+  { a letter that is unknown or there twice is an error }
   while IsIdentifierPart(C0) do
   begin
     if not RegExpFlagFromChar(C0, Flag) or (Flag in Flags) then
@@ -1264,6 +1336,7 @@ end;
 
 { --- all together --- }
 
+{ the next token that is no comment and no space }
 function TScanner.ScanSingleToken: TToken;
 begin
   while True do
@@ -1283,6 +1356,7 @@ begin
       Ord('?'):
         begin
           Advance;
+          { a?.5:b is something else }
           if (C0 = Ord('.')) and not IsDecimalDigit(Peek) then
             Exit(Select(TToken.kQuestionPeriod));
           if C0 = Ord('?') then
@@ -1406,6 +1480,7 @@ begin
       Ord('.'):
         begin
           Advance;
+          { .5 }
           if IsDecimalDigit(C0) then
             Exit(ScanNumber(True));
           if (C0 = Ord('.')) and (Peek = Ord('.')) then
@@ -1432,6 +1507,7 @@ begin
       Ord('a')..Ord('z'), Ord('A')..Ord('Z'), Ord('$'), Ord('_'), Ord('\'): Exit(ScanIdentifierOrKeyword);
       0..8, 14..31, Ord('@'), 127: Exit(Select(TToken.kIllegal));
     else
+      { letters of other languages }
       if IsIdentifierStart(C0) or CombinePair and IsIdentifierStart(C0) then
         Exit(ScanIdentifierOrKeyword);
       if C0 = kEndOfInput then
@@ -1440,6 +1516,7 @@ begin
           Exit(TToken.kIllegal);
         Exit(TToken.kEos);
       end;
+      { there are also spaces that are not in ASCII }
       Result := SkipWhiteSpace;
     end;
     { it went over a comment or spaces }
@@ -1455,6 +1532,7 @@ begin
   Result := Factory.GetString(FCurrent.Literal.Chars, FCurrent.Literal.Length);
 end;
 
+{ from here on the text is one of the strings that are only there once }
 function TScanner.NextSymbol(Factory: TAstValueFactory): TAstRawString;
 begin
   Result := Factory.GetString(FNext.Literal.Chars, FNext.Literal.Length);

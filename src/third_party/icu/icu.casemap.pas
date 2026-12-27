@@ -88,6 +88,7 @@ end;
 procedure TEdits.AddUnchanged(Length: SizeInt);
 begin
   if Length <= 0 then Exit;
+  { one long stretch where nothing changes }
   if (FCount > 0) and not FItems[FCount - 1].Changed then
   begin
     Inc(FItems[FCount - 1].OldLength, Length);
@@ -99,6 +100,7 @@ end;
 
 procedure TEdits.AddReplace(OldLength, NewLength: SizeInt);
 begin
+  { nothing came from nothing }
   if (OldLength = 0) and (NewLength = 0) then Exit;
   Inc(FChanges);
   Append(OldLength, NewLength, True);
@@ -135,6 +137,7 @@ end;
 
 procedure TOutput.Need(Count: SizeInt);
 begin
+  { room for more }
   if N + Count > Length(Text) then SetLength(Text, N + Count + Length(Text) shr 1 + 16);
 end;
 
@@ -149,6 +152,7 @@ procedure TOutput.Unchanged(P: PWideChar; Length: SizeInt);
 begin
   if Length <= 0 then Exit;
   Need(Length);
+  { a stretch as it is }
   Move(P^, Text[N + 1], Length * SizeOf(WideChar));
   Inc(N, Length);
   if Edits <> nil then Edits.AddUnchanged(Length);
@@ -159,17 +163,20 @@ var NewLength: SizeInt;
 begin
   if M < 0 then
   begin
+    { the character stays as it is }
     Unchanged(P, Length);
     Exit;
   end;
   if M <= UCASE_MAX_STRING_LENGTH then
   begin
+    { a small number is the length of a text at S }
     NewLength := M;
     Need(NewLength);
     if NewLength > 0 then Move(S^, Text[N + 1], NewLength * SizeOf(WideChar));
   end
   else
   begin
+    { anything else is the character itself }
     Need(2);
     NewLength := Utf16Write(M, @Text[N + 1]);
   end;
@@ -197,6 +204,7 @@ begin
   Limit := S.Len;
   Output := TOutput.Create(Limit, Edits);
   Context := Default(TCaseContext);
+  { some letters depend on what is around them }
   Context.P := P;
   Context.Limit := Limit;
   { what is before Plain is written }
@@ -209,6 +217,7 @@ begin
     { the language makes a difference only to i, I and J of these }
     if (C < $80) and (Locale = TCaseLocale.Root) then
     begin
+      { below 0: it stays as it is }
       M := not C;
       if Kind = TKind.Upper then
       begin
@@ -218,6 +227,7 @@ begin
     end
     else
     begin
+      { with a language, or beyond ASCII: from the tables }
       Context.CpStart := Start;
       Context.CpLimit := I;
       case Kind of
@@ -229,11 +239,13 @@ begin
     end;
     if M >= 0 then
     begin
+      { what is before it, and then the new letter }
       Output.Unchanged(P + Plain, Start - Plain);
       Output.Mapped(M, Text, P + Start, I - Start);
       Plain := I;
     end;
   end;
+  { the rest }
   Output.Unchanged(P + Plain, Limit - Plain);
   Result := Output.Finish;
 end;
@@ -242,6 +254,7 @@ end;
   or u behind a vowel that has lost its accent, as they are not one sound }
 function GreekToUpper(const S: TStringView16; Edits: PEdits): UnicodeString;
 const
+  { the letter without accents, and what it had }
   UPPER_MASK = $3FF;
   HAS_VOWEL = $1000;
   HAS_YPOGEGRAMMENI = $2000;
@@ -291,6 +304,7 @@ const
   begin
     while I < S.Len do
     begin
+      { marks between them do not count }
       C := U16Next(S.data, I, S.Len);
       if not u_hasBinaryProperty(C, TBinaryProperty.CaseIgnorable) then
         Exit(u_hasBinaryProperty(C, TBinaryProperty.Cased));
@@ -309,12 +323,15 @@ begin
   I := 0;
   while I < S.Len do
   begin
+    { the letter, and all marks behind it }
     Next := I;
     C := U16Next(P, Next, S.Len);
     NextState := 0;
+    { whether a letter with two cases was before it }
     if u_hasBinaryProperty(C, TBinaryProperty.CaseIgnorable) then NextState := State and AFTER_CASED
     else if u_hasBinaryProperty(C, TBinaryProperty.Cased) then NextState := AFTER_CASED;
     Data := GetLetterData(C);
+    { not Greek: as in any other language }
     if Data = 0 then
     begin
       M := ucase_toFullUpper(C, nil, Text, TCaseLocale.Greek);
@@ -332,6 +349,7 @@ begin
     { each becomes a capital iota behind the letter }
     Iotas := Ord(Data and HAS_YPOGEGRAMMENI <> 0);
     Precomposed := Data and HAS_ACCENT <> 0;
+    { the marks go, but what they were is kept }
     while Next < S.Len do
     begin
       Diacritic := GetDiacriticData(Ord(P[Next]));
@@ -340,6 +358,7 @@ begin
       if Diacritic and HAS_YPOGEGRAMMENI <> 0 then Inc(Iotas);
       Inc(Next);
     end;
+    { the next i or u may need two dots }
     if Data and HAS_VOWEL_AND_ACCENT_AND_DIALYTIKA = HAS_VOWEL_AND_ACCENT then
       if Precomposed then NextState := NextState or AFTER_VOWEL_WITH_PRECOMPOSED_ACCENT
       else NextState := NextState or AFTER_VOWEL_WITH_COMBINING_ACCENT;
@@ -350,6 +369,7 @@ begin
       { the word for "or" keeps its accent }
       if Precomposed then Upper := $389 else AddTonos := True;
     end
+    { there are capitals with two dots, for these two letters }
     else if Data and HAS_DIALYTIKA <> 0 then
     begin
       if Upper = $399 then
@@ -364,6 +384,7 @@ begin
       end;
     end;
 
+    { is it any different from what is there? }
     Change := (Ord(P[I]) <> Upper) or (Iotas > 0);
     I2 := I + 1;
     if Data and HAS_EITHER_DIALYTIKA <> 0 then
@@ -376,11 +397,13 @@ begin
       Change := Change or (I2 >= Next) or (P[I2] <> #$0301);
       Inc(I2);
     end;
+    { how long the new text is }
     NewLength := I2 - I + Iotas;
     if not Change and (NewLength = Next - I) then Output.Unchanged(P + I, NewLength)
     else
     begin
       if Edits <> nil then Edits.AddReplace(Next - I, NewLength);
+      { the letter, the two dots, the accent, and the iotas }
       Output.Put(WideChar(Upper));
       if Data and HAS_EITHER_DIALYTIKA <> 0 then Output.Put(#$0308);
       if AddTonos then Output.Put(#$0301);
@@ -401,6 +424,7 @@ function CaseMapToUpper(const Locale: RawByteString; const S: TStringView16; Edi
 var L: TCaseLocale;
 begin
   L := ucase_getCaseLocale(Locale);
+  { Greek capitals have rules of their own }
   if L = TCaseLocale.Greek then Result := GreekToUpper(S, Edits)
   else Result := Convert(TKind.Upper, L, S, Edits);
 end;
@@ -432,10 +456,12 @@ var
   begin
     Result := Start;
     I := Start + 1;
+    { how many units before and behind the j stay }
     Before := 0;
     Behind := 0;
     WithAcute := C <> Ord('I');
     C2 := Ord(P[Start]);
+    { the accent of the i }
     if not WithAcute and (C2 = ACUTE) then
     begin
       WithAcute := True;
@@ -444,9 +470,11 @@ var
       C2 := Ord(P[I]);
       Inc(I);
     end;
+    { no j: it is an ordinary i }
     if (C2 <> Ord('j')) and (C2 <> Ord('J')) then Exit;
     SmallJ := C2 = Ord('j');
     if not SmallJ then Inc(Before);
+    { the j must have the same accent }
     if WithAcute then
     begin
       if (I = Limit) or (Ord(P[I]) <> ACUTE) then Exit;
@@ -459,6 +487,7 @@ var
       J := I;
       if IsMark(U16Next(P, J, Limit)) then Exit;
     end;
+    { only a small j changes }
     Output.Unchanged(P + Start, Before);
     if SmallJ then
     begin
@@ -477,9 +506,11 @@ begin
   if Edits <> nil then Edits.Reset;
   P := S.Data;
   Output := TOutput.Create(S.Len, Edits);
+  { some letters depend on what is around them }
   Context := Default(TCaseContext);
   Context.P := P;
   Context.Limit := S.Len;
+  { where words begin and end }
   Words := TBreakIterator.Create(TBreakRules.Word);
   Words.SetText(S);
   From := 0;
@@ -496,13 +527,16 @@ begin
     Output.Unchanged(P + From, Start - From);
     if Start < Limit then
     begin
+      { the first letter becomes a capital }
       Context.CpStart := Start;
       Context.CpLimit := I;
       M := ucase_toFullTitle(C, @Context, Text, L);
       Output.Mapped(M, Text, P + Start, I - Start);
       if M < 0 then M := not M;
+      { i, or i with an accent }
       if (Start + 1 < Limit) and (L = TCaseLocale.Dutch) and ((M = Ord('I')) or (M = $CD)) then
         I := DutchIJ(M, Start + 1, Limit);
+      { the rest of the word }
       Output.Unchanged(P + I, Limit - I);
     end;
     From := Limit;

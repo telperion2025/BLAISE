@@ -1,11 +1,13 @@
 { TParser: statements and declarations }
 
+{ a statement whose value does not count for the script, such as a declaration }
 function TParser.IgnoreCompletion(Statement: TStatement): TBlock;
 begin
   Result := TBlock.Create(True);
   Result.Statements.Add(Statement);
 end;
 
+{ all statements up to EndToken }
 procedure TParser.ParseStatementList(var Body: TStatementList; EndToken: TToken);
 var
   Location: TScriptLocation;
@@ -24,6 +26,7 @@ begin
     if not IsStringLiteral(Statement) then
       Break;
     if IsUseStrict then
+    { a function may say it only if its parameters are plain names }
     begin
       RaiseLanguageMode(TLanguageMode.kStrict);
       if not FScope.HasSimpleParameters then
@@ -43,6 +46,7 @@ begin
   end;
 end;
 
+{ what may stand in a list: declarations as well as statements }
 function TParser.ParseStatementListItem: TStatement;
 begin
   case Peek of
@@ -59,8 +63,11 @@ begin
       if IsNextLetKeyword then
         Exit(ParseVariableStatement(TVariableDeclarationContext.kStatementListItem, nil));
     TToken.kUsing:
+      { a name has to follow on the same line, otherwise using is a name
+        itself }
       if IsUsingAllowed and not FScanner.HasLineTerminatorAfterNext and IsAnyIdentifier(PeekAhead) then
         Exit(ParseVariableStatement(TVariableDeclarationContext.kStatementListItem, nil));
+    { await using a }
     TToken.kAwait:
       if IsAwaitAllowed and IsUsingAllowed and not FScanner.HasLineTerminatorAfterNext and
         (PeekAhead = TToken.kUsing) and not FScanner.HasLineTerminatorAfterNextNext and
@@ -77,6 +84,7 @@ begin
   Result := ParseStatement(nil, nil, True);
 end;
 
+{ one statement, where no let, const or class is allowed }
 function TParser.ParseStatement(Labels, OwnLabels: PAstStringList; AllowLabelledFunction: Boolean): TStatement;
 var
   Block: TBlock;
@@ -126,6 +134,7 @@ begin
       Result := ParseSwitchStatement(Labels);
     TToken.kFunction:
       begin
+        { the message differs, as old code allows it in some places }
         if IsStrict then
           ReportMessageAt(FScanner.Following.Location, TMessageTemplate.kStrictFunction)
         else
@@ -146,6 +155,7 @@ begin
   end;
 end;
 
+{ what is in braces, with a scope of its own }
 function TParser.ParseBlock(Labels: PAstStringList; Scope: TScope): TBlock;
 var
   SavedScope: TScope;
@@ -171,11 +181,13 @@ begin
       FScope := SavedScope;
       Exit;
     end;
+    { a ; alone does nothing }
     if not Statement.IsEmptyStatement then
       Result.Statements.Add(Statement);
   end;
   Expect(TToken.kRightBrace);
   Scope.EndPosition := EndPosition;
+  { a scope without variables is dropped }
   Result.Scope := Scope.FinalizeBlockScope;
   LeaveTarget(Target);
   FScope := SavedScope;
@@ -187,6 +199,7 @@ var
   SavedScope: TScope;
   Block: TBlock;
 begin
+  { nothing special in most cases }
   if IsStrict or (Peek <> TToken.kFunction) then
     Exit(ParseStatement(Labels));
   SavedScope := FScope;
@@ -202,6 +215,7 @@ end;
 
 { --- var, let, const and using --- }
 
+{ the word and all variables behind it }
 procedure TParser.ParseVariableDeclarations(Context: TVariableDeclarationContext; out Info: TDeclarationParsingResult;
   Names: PAstStringList);
 var
@@ -248,6 +262,7 @@ begin
   Info.BindingsLocation := LocationFrom(BindingsStart);
 end;
 
+{ for messages }
 function ImmutableLexicalVariableModeToString(Mode: TVariableMode): UnicodeString;
 begin
   case Mode of
@@ -258,6 +273,7 @@ begin
   end;
 end;
 
+{ one of the variables, with its value }
 function TParser.ParseVariableDeclaration(Context: TVariableDeclarationContext; var Info: TDeclarationParsingResult;
   TargetScope: TScope; var FirstDeclaration: LongInt): Boolean;
 var
@@ -278,6 +294,7 @@ begin
       ReportMessage(TMessageTemplate.kStrictEvalArguments);
       Exit;
     end;
+    { the name is used once more, to give it its value }
     if (Peek = TToken.kAssign) or (Info.Mode = TVariableMode.kLet) or
       (Context = TVariableDeclarationContext.kForStatement) and PeekInOrOf then
       Pair.Pattern := ExpressionFromIdentifier(Name, Start)
@@ -303,6 +320,8 @@ begin
     Location.Stop := EndPosition;
     if not Info.FirstInitializerLocation.IsValid then
       Info.FirstInitializerLocation := Location;
+    { a function gets the name of its variable for messages, but not the result
+      of a call }
     if (Pair.Pattern <> nil) and IsIdentifier(Pair.Pattern) then
       if Pair.Initializer.NodeType in [TNodeType.kCall, TNodeType.kCallNew] then
         FNames.RemoveLastFunction
@@ -313,6 +332,7 @@ begin
   else if (Context <> TVariableDeclarationContext.kForStatement) or not PeekInOrOf then
   begin
     if Name = nil then
+    { let [a]; has nothing to take apart }
     begin
       ReportMessageAt(LocationFrom(Start), TMessageTemplate.kDeclarationMissingInitializer, 'destructuring');
       Exit;
@@ -327,6 +347,7 @@ begin
     if Info.Mode = TVariableMode.kLet then
       Pair.Initializer := FNodes.NewUndefinedLiteral(Position);
   end;
+  { they cannot be used before their value is there }
   SetInitializerPositions(TargetScope, FirstDeclaration, EndPosition);
   FirstDeclaration := TargetScope.Declarations.Count;
   Info.Declarations.Add(Pair);
@@ -342,6 +363,7 @@ begin
   Result := BuildInitializationBlock(Info);
 end;
 
+{ a declaration becomes assignments. Without a value nothing is to be done }
 function TParser.BuildInitializationBlock(const Info: TDeclarationParsingResult): TBlock;
 var
   Statements: TStatementList;
@@ -369,12 +391,14 @@ end;
 
 { --- functions and classes --- }
 
+{ where only one statement is allowed, in old code }
 function TParser.ParseFunctionDeclaration: TStatement;
 var
   Start: LongInt;
 begin
   Consume(TToken.kFunction);
   Start := Position;
+  { a generator is not allowed there }
   if Check(TToken.kMul) then
   begin
     ReportMessage(TMessageTemplate.kGeneratorInSingleStatementContext);
@@ -383,6 +407,7 @@ begin
   Result := ParseHoistableDeclaration(Start, [], nil, False);
 end;
 
+{ function and function* }
 function TParser.ParseHoistableDeclaration(Names: PAstStringList; DefaultExport: Boolean): TStatement;
 var
   Start: LongInt;
@@ -395,10 +420,12 @@ begin
     Result := ParseHoistableDeclaration(Start, [], Names, DefaultExport);
 end;
 
+{ async function }
 function TParser.ParseAsyncFunctionDeclaration(Names: PAstStringList; DefaultExport: Boolean): TStatement;
 var
   Start: LongInt;
 begin
+  { the word may not be written with \u }
   if FScanner.Current.ContainsEscapes then
     ReportUnexpectedToken(TToken.kEscapedKeyword);
   Start := Position;
@@ -417,10 +444,12 @@ var
   Kind: TVariableKind;
 begin
   CheckStackOverflow;
+  { async function* }
   if (TParseFunctionFlag.kIsAsync in Flags) and Check(TToken.kMul) then
     Include(Flags, TParseFunctionFlag.kIsGenerator);
   if Peek = TToken.kLeftParen then
   begin
+    { only export default needs no name }
     if not DefaultExport then
     begin
       ReportMessage(TMessageTemplate.kMissingFunctionName);
@@ -453,6 +482,8 @@ begin
   FNames.Leave(Mark);
 end;
 
+{ the variable of the function is made here, its value when the scope is
+  entered }
 function TParser.DeclareFunction(Name: TAstRawString; Func: TFunctionLiteral; Mode: TVariableMode;
   Kind: TVariableKind; Start, Stop: LongInt; Names: PAstStringList): TStatement;
 var
@@ -468,13 +499,17 @@ begin
   if Kind <> TVariableKind.SLOPPY_BLOCK_FUNCTION_VARIABLE then
     Exit(FNodes.EmptyStatement);
   Init := TToken.kInit;
+  { in a loop the variable may have a value already }
   if FFunctionState.LoopNestingDepth > 0 then
     Init := TToken.kAssign;
   Statement := TSloppyBlockFunctionStatement.Create(Stop, Declaration.Variable, Init, FNodes.EmptyStatement);
+  { if there may be a var of the function around is only known once all of it
+    was read }
   FScope.GetDeclarationScope.DeclareSloppyBlockFunction(Statement);
   Result := Statement;
 end;
 
+{ class a. It is like let a = class a }
 function TParser.ParseClassDeclaration(Names: PAstStringList; DefaultExport: Boolean): TStatement;
 var
   Start: LongInt;
@@ -496,6 +531,7 @@ begin
     Name := ParseIdentifier;
     VariableName := Name;
   end;
+  { a class is no pattern, whatever stands in it }
   Within.EnterExpression(Self);
   Value := ParseClassLiteral(Name, FScanner.Current.Location, IsStrictReserved, Start);
   Within.ValidateExpression;
@@ -520,6 +556,7 @@ begin
   Result := TDebuggerStatement.Create(Start);
 end;
 
+{ an expression, or a label if there is a colon behind a name }
 function TParser.ParseExpressionOrLabelledStatement(Labels, OwnLabels: PAstStringList;
   AllowLabelledFunction: Boolean): TStatement;
 var
@@ -547,6 +584,7 @@ begin
   begin
     Name := TVariableProxy(Expression);
     DeclareLabel(Labels, OwnLabels, Name.Name);
+    { the name was no use of a variable }
     FScope.DeleteUnresolved(Name);
     Consume(TToken.kColon);
     if (Peek = TToken.kFunction) and not IsStrict and AllowLabelledFunction then
@@ -559,6 +597,7 @@ begin
   Result := TExpressionStatement.Create(Expression, Start);
 end;
 
+{ if (condition) statement else statement }
 function TParser.ParseIfStatement(Labels: PAstStringList): TStatement;
 var
   Start: LongInt;
@@ -586,6 +625,7 @@ begin
   Result := TIfStatement.Create(Condition, ThenStatement, ElseStatement, Start);
 end;
 
+{ continue, to the next round of a loop }
 function TParser.ParseContinueStatement: TStatement;
 var
   Start: LongInt;
@@ -595,6 +635,7 @@ begin
   Start := PeekPosition;
   Consume(TToken.kContinue);
   Name := nil;
+  { the label has to stand on the same line }
   if not FScanner.HasLineTerminatorBeforeNext and not IsAutoSemicolon(Peek) then
     Name := ParseIdentifier;
   Target := LookupContinueTarget(Name);
@@ -613,6 +654,7 @@ begin
   Result := TContinueStatement.Create(Target, Start);
 end;
 
+{ break, out of a loop, a switch or a block with a label }
 function TParser.ParseBreakStatement(Labels: PAstStringList): TStatement;
 var
   Start: LongInt;
@@ -643,6 +685,7 @@ begin
   Result := TBreakStatement.Create(Target, Start);
 end;
 
+{ return }
 function TParser.ParseReturnStatement: TStatement;
 var
   Location: TScriptLocation;
@@ -651,12 +694,14 @@ begin
   Consume(TToken.kReturn);
   Location := FScanner.Current.Location;
   case FScope.GetDeclarationScope.ScopeType of
+    { there is no function around }
     TScopeType.SCRIPT_SCOPE, TScopeType.REPL_MODE_SCOPE, TScopeType.EVAL_SCOPE, TScopeType.MODULE_SCOPE:
       begin
         ReportMessageAt(Location, TMessageTemplate.kIllegalReturn);
         Exit(nil);
       end;
     TScopeType.BLOCK_SCOPE:
+      { nor in the static block of a class }
       if IsClassStaticInitializerFunction(FFunctionState.Kind) then
       begin
         ReportMessageAt(Location, TMessageTemplate.kIllegalReturn);
@@ -671,6 +716,7 @@ begin
   Result := BuildReturnStatement(Value, Location.Start, EndPosition);
 end;
 
+{ with (object) statement. In strict code there is none }
 function TParser.ParseWithStatement(Labels: PAstStringList): TStatement;
 var
   Start: LongInt;
@@ -688,6 +734,7 @@ begin
   Expect(TToken.kLeftParen);
   Expression := ParseExpression;
   Expect(TToken.kRightParen);
+  { any name in it may mean a member of the object }
   WithScope := NewScope(TScopeType.WITH_SCOPE);
   SavedScope := FScope;
   FScope := WithScope;
@@ -698,6 +745,7 @@ begin
   Result := TWithStatement.Create(WithScope, Expression, Body, Start);
 end;
 
+{ throw value }
 function TParser.ParseThrowStatement: TStatement;
 var
   Start: LongInt;
@@ -705,6 +753,7 @@ var
 begin
   Consume(TToken.kThrow);
   Start := Position;
+  { without this rule the ; would come right behind throw }
   if FScanner.HasLineTerminatorBeforeNext then
   begin
     ReportMessage(TMessageTemplate.kNewlineAfterThrow);
@@ -717,6 +766,7 @@ end;
 
 { --- switch --- }
 
+{ case value: or default:, and the statements behind it }
 function TParser.ParseCaseClause(var DefaultSeen: Boolean): TCaseClause;
 var
   CaseLabel: TExpression;
@@ -729,6 +779,7 @@ begin
   else
   begin
     Expect(TToken.kDefault);
+    { only one is allowed }
     if DefaultSeen then
     begin
       ReportMessage(TMessageTemplate.kMultipleDefaultsInSwitch);
@@ -749,6 +800,7 @@ begin
   Result := TCaseClause.Create(CaseLabel, Statements);
 end;
 
+{ switch (value) with all its cases }
 function TParser.ParseSwitchStatement(Labels: PAstStringList): TStatement;
 var
   Start, I: LongInt;
@@ -768,6 +820,7 @@ begin
   SavedScope := FScope;
   FScope := NewScope(TScopeType.BLOCK_SCOPE);
   FScope.StartPosition := Start;
+  { the order of the text is not the one in which it is run }
   FScope.IsNonlinear := True;
   EnterTarget(Target, Switch, Labels, nil, True);
   DefaultSeen := False;
@@ -806,6 +859,7 @@ var
   Block, CasesBlock: TBlock;
   TagVariable: TVariable;
 begin
+  { the value goes into a variable first }
   Block := TBlock.Create(False);
   TagVariable := NewTemporary(TAstString.kDotSwitchTagString);
   Block.Statements.Add(IgnoreCompletion(TExpressionStatement.Create(FNodes.NewAssignment(TToken.kAssign,
@@ -820,6 +874,7 @@ end;
 
 { --- try --- }
 
+{ try, catch and finally }
 function TParser.ParseTryStatement: TStatement;
 var
   Start: LongInt;
@@ -831,6 +886,7 @@ var
 begin
   Consume(TToken.kTry);
   Start := Position;
+  { a generator may keep variables in registers if they are not used in a try }
   HasSnapshot := FHasGeneratorInScopeChain;
   if HasSnapshot then
     Snapshot.Start(FScope);
@@ -840,6 +896,7 @@ begin
     Snapshot.MarkUnresolvedVariablesAsInsideTryCatch;
     Snapshot.Finish;
   end;
+  { one of the two is needed }
   if not (Peek in [TToken.kCatch, TToken.kFinally]) then
   begin
     ReportMessage(TMessageTemplate.kNoCatchOrFinally);
@@ -892,6 +949,7 @@ begin
   Info.Scope.EndPosition := EndPosition;
 end;
 
+{ what is in the brackets, and then the block }
 function TParser.ParseCatchBinding(var Info: TCatchInfo; out Block: TBlock): Boolean;
 var
   Name, Conflict: TAstRawString;
@@ -914,6 +972,7 @@ begin
   end
   else
   begin
+    { a pattern needs a variable that holds the exception }
     Info.Variable := Info.Scope.DeclareCatchVariableName(FStrings[TAstString.kDotCatchString]);
     FirstDeclaration := FScope.Declarations.Count;
     Within.EnterVariables(Self, TVariableMode.kLet, nil);
@@ -922,6 +981,7 @@ begin
     Within.Leave;
     if HasError then
       Exit;
+    { let pattern = exception, before the block }
     Pair.Pattern := Info.Pattern;
     Pair.Initializer := TVariableProxy.Create(Info.Variable);
     Pair.ValuePosition := kNoSourcePosition;

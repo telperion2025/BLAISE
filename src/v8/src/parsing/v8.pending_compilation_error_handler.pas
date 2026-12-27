@@ -13,6 +13,7 @@ uses
   v8.message_template;
 
 type
+  { keeps the first error of a script until somebody asks for it }
   TPendingCompilationErrorHandler = class
   private
     FHasPendingError, FHasStackOverflow: Boolean;
@@ -45,6 +46,7 @@ end;
 procedure TPendingCompilationErrorHandler.ReportMessageAt(Start, Stop: LongInt; Message: TMessageTemplate;
   const Argument0, Argument1, Argument2: UnicodeString);
 begin
+  { what comes later is often only a result of the first error }
   if FHasPendingError and (Stop >= FStart) then
     Exit;
   FHasPendingError := True;
@@ -56,6 +58,7 @@ begin
   FArguments[2] := Argument2;
 end;
 
+{ this one is no error of the script, so no place is known }
 procedure TPendingCompilationErrorHandler.SetStackOverflow;
 begin
   FHasPendingError := True;
@@ -72,6 +75,7 @@ begin
   P := kMessages[FMessage];
   while P^ <> #0 do
   begin
+    { % is where something is filled in, and %% is a % itself }
     if P^ <> '%' then
       Result := Result + WideChar(P^)
     else if P[1] = '%' then

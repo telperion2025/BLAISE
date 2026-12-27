@@ -330,6 +330,7 @@ implementation
 uses Math, blink.string_functions, blink.font_metrics, blink.character_break_iterator;
 
 const
+  { one bit of the index is used for this, as there are very many glyphs }
   kUnsafeToBreak = $8000;
 
 function IsCanvasRotationInVerticalUpright(Rotation: TCanvasRotationInVertical): Boolean;
@@ -344,6 +345,7 @@ end;
 
 { ------------------------------------------- THarfBuzzRunGlyphData --- }
 
+{ a glyph with its place in the text and its width in one small record }
 class function THarfBuzzRunGlyphData.Create(AGlyph: TGlyph; ACharacterIndex: LongInt; SafeToBreakBefore: Boolean;
   AnAdvance: TTextRunLayoutUnit): THarfBuzzRunGlyphData;
 begin
@@ -354,11 +356,13 @@ begin
   Result.Advance := AnAdvance;
 end;
 
+{ without the highest bit }
 function THarfBuzzRunGlyphData.GetCharacterIndex: LongInt;
 begin
   Result := FIndex and kMaxGlyphCharacterIndex;
 end;
 
+{ the bit stays as it was }
 procedure THarfBuzzRunGlyphData.SetCharacterIndex(Value: LongInt);
 begin
   FIndex := FIndex and kUnsafeToBreak or Value and kMaxGlyphCharacterIndex;
@@ -384,6 +388,7 @@ end;
 
 { ------------------------------------------------- TShapeResultRun --- }
 
+{ the glyphs are filled in later }
 constructor TShapeResultRun.Create(AFontData: TSimpleFontData; ADirection: THbDirection;
   ARotation: TCanvasRotationInVertical; AScript: THbScript; AStartIndex, ANumGlyphs, ANumCharacters: LongInt);
 begin
@@ -397,6 +402,7 @@ begin
   FNumCharacters := ANumCharacters;
 end;
 
+{ the numbers of the letters never change, so both can have the same list }
 constructor TShapeResultRun.CreateCopy(Source: TShapeResultRun);
 begin
   Create(Source.FFontData, Source.FDirection, Source.FRotation, Source.FScript, Source.FStartIndex, 0,
@@ -413,6 +419,7 @@ begin
   inherited;
 end;
 
+{ from left to right, or from top to bottom }
 function TShapeResultRun.NumGlyphs: LongInt;
 begin
   Result := Length(Glyphs);
@@ -433,11 +440,14 @@ begin
   Result := FDirection in [kHbLtr, kHbRtl];
 end;
 
+{ fewer glyphs than characters: some of them were joined }
 function TShapeResultRun.HasLigatures: Boolean;
 begin
   Result := NumGlyphs < FNumCharacters;
 end;
 
+{ most text needs no offsets, so the list is only made for the first that is not
+  zero }
 procedure TShapeResultRun.SetOffsetAt(I: LongInt; const Offset: TGlyphOffset);
 begin
   if Offsets = nil then
@@ -463,11 +473,13 @@ begin
   Offsets[I].Y := Offsets[I].Y + Delta;
 end;
 
+{ part of another run, to the place At of this one }
 procedure TShapeResultRun.CopyGlyphs(Source: TShapeResultRun; const Range: TGlyphDataRange; At: LongInt);
 begin
   if Range.Size = 0 then
     Exit;
   Move(Source.Glyphs[Range.Start], Glyphs[At], Range.Size * SizeOf(THarfBuzzRunGlyphData));
+  { without offsets there, those here stay zero }
   if Source.Offsets = nil then
     Exit;
   if Offsets = nil then
@@ -482,6 +494,7 @@ begin
   CopyGlyphs(Source, Range, 0);
 end;
 
+{ for text from right to left }
 procedure TShapeResultRun.ReverseGlyphs;
 var
   I, J: LongInt;
@@ -503,6 +516,7 @@ begin
   end;
 end;
 
+{ cuts off the glyphs behind NewSize }
 procedure TShapeResultRun.Shrink(NewSize: LongInt);
 begin
   SetLength(Glyphs, NewSize);
@@ -522,9 +536,11 @@ var Low, High, Middle: LongInt;
 begin
   Low := Range.Start;
   High := Range.Start + Range.Size;
+  { halves the range until one place is left }
   while Low < High do
   begin
     Middle := (Low + High) div 2;
+    { from right to left the numbers go down }
     if (Glyphs[Middle].CharacterIndex < Index) = IsLtr then
       Low := Middle + 1
     else
@@ -533,12 +549,14 @@ begin
   Result := Low;
 end;
 
+{ the borders are found one by one; which is first depends on the direction }
 function TShapeResultRun.FindGlyphDataRange(const Range: TGlyphDataRange;
   StartCharacter, EndCharacter: LongInt): TGlyphDataRange;
 var Start, Finish: LongInt;
 begin
   Start := LowerBound(Range, StartCharacter);
   Finish := LowerBound(Range, EndCharacter);
+  { the list goes in the order of the text }
   if IsLtr then
   begin
     Result.Start := Start;
@@ -551,12 +569,14 @@ begin
   end;
 end;
 
+{ a run of its own with the characters from Start to End_ }
 function TShapeResultRun.CreateSubRun(Start, End_: LongInt): TShapeResultRun;
 var
   Range: TGlyphDataRange;
   Total: TInlineLayoutUnit;
   I: LongInt;
 begin
+  { which glyphs show them }
   Range := FindGlyphDataRange(AllGlyphs, Start, End_);
   if Range.Size = 0 then
     Exit(nil);
@@ -566,21 +586,25 @@ begin
   Total := 0;
   for I := 0 to Result.NumGlyphs - 1 do
   begin
+    { they count from the new beginning }
     Result.Glyphs[I].CharacterIndex := Result.Glyphs[I].CharacterIndex - Start;
     Inc(Total, Result.Glyphs[I].Advance);
   end;
   Result.FWidth := InlineUnitToFloat(Total);
 end;
 
+{ one run of both, or nil if they differ in anything or would be too long }
 function TShapeResultRun.MergeIfPossible(Other: TShapeResultRun): TShapeResultRun;
 var I, First, OwnFirst: LongInt;
 begin
+  { it must follow directly, and be drawn in the same way }
   if (FStartIndex + FNumCharacters <> Other.FStartIndex) or (FRotation <> Other.FRotation) or
     (FFontData <> Other.FFontData) or (FDirection <> Other.FDirection) or (FScript <> Other.FScript) or
     (NumGlyphs + Other.NumGlyphs >= kMaxGlyphCharacterIndex + 1) then
     Exit(nil);
   Result := TShapeResultRun.Create(FFontData, FDirection, FRotation, FScript, FStartIndex, NumGlyphs + Other.NumGlyphs,
     FNumCharacters + Other.FNumCharacters);
+  { what comes later in the text stands at the left }
   if IsRtl then
   begin
     First := 0;
@@ -593,11 +617,13 @@ begin
   end;
   Result.CopyGlyphs(Self, AllGlyphs, OwnFirst);
   Result.CopyGlyphs(Other, Other.AllGlyphs, First);
+  { they count from the beginning of the first run now }
   for I := First to First + Other.NumGlyphs - 1 do
     Result.Glyphs[I].CharacterIndex := Result.Glyphs[I].CharacterIndex + Other.FStartIndex - FStartIndex;
   Result.FWidth := FWidth + Other.FWidth;
 end;
 
+{ the next place where the text can be cut without shaping it again }
 function TShapeResultRun.NextSafeToBreakOffset(Offset: LongInt): LongInt;
 var
   I: LongInt;
@@ -605,6 +631,7 @@ var
 begin
   for I := 0 to NumGlyphs - 1 do
   begin
+    { through the glyphs in the order of the text }
     if IsLtr then
       Glyph := @Glyphs[I]
     else
@@ -615,6 +642,7 @@ begin
   Result := FNumCharacters;
 end;
 
+{ the last such place up to Offset }
 function TShapeResultRun.PreviousSafeToBreakOffset(Offset: LongInt): LongInt;
 var
   I: LongInt;
@@ -634,6 +662,7 @@ begin
   Result := 0;
 end;
 
+{ a place counted from the left, turned into one of the text }
 function TShapeResultRun.XPositionForVisualOffset(Offset: LongInt; Adjust: TAdjustMidCluster): Single;
 begin
   if IsRtl then
@@ -641,6 +670,8 @@ begin
   Result := XPositionForOffset(Offset, Adjust);
 end;
 
+{ how many letters as a reader counts them; each character has the number of its
+  letter }
 function TShapeResultRun.NumGraphemes(Start, End_: LongInt): LongInt;
 begin
   if (FGraphemes = nil) or (Start >= FNumCharacters) then
@@ -649,6 +680,7 @@ begin
   Result := FGraphemes[End_ - 1] - FGraphemes[Start] + 1;
 end;
 
+{ how far from the left the character is }
 function TShapeResultRun.XPositionForOffset(Offset: LongInt; Adjust: TAdjustMidCluster): Single;
 var
   I, Current, SequenceStart, SequenceEnd, Graphemes, NextOffset, ToOffset: LongInt;
@@ -665,11 +697,13 @@ begin
   for I := 0 to NumGlyphs - 1 do
   begin
     Current := Glyphs[I].CharacterIndex;
+    { still the same cluster }
     if SequenceStart = Current then
     begin
       Inc(SequenceAdvance, Glyphs[I].Advance);
       Continue;
     end;
+    { did the cluster that just ended have it? }
     if IsLtr then
     begin
       if (SequenceStart <= Offset) and (Offset < Current) then
@@ -686,9 +720,11 @@ begin
       SequenceEnd := SequenceStart;
     end;
     SequenceStart := Current;
+    { no: it is left behind }
     Inc(Position, SequenceAdvance);
     SequenceAdvance := Glyphs[I].Advance;
   end;
+  { the place is not inside of a cluster }
   IsAtStart := Offset = SequenceStart;
   { a ligature of several characters is divided equally }
   Graphemes := NumGraphemes(SequenceStart, SequenceEnd);
@@ -703,16 +739,19 @@ begin
       ToOffset := Graphemes - ToOffset - 1;
     Inc(Position, SequenceAdvance * ToOffset);
   end;
+  { a place inside of a letter goes to one of its sides }
   if (Adjust = kAdjustToEnd) and not IsAtStart then
     if IsLtr then
       Inc(Position, SequenceAdvance)
     else
       Dec(Position, SequenceAdvance);
+  { from right to left a letter begins at its right side }
   if IsRtl then
     Inc(Position, SequenceAdvance);
   Result := InlineUnitToFloat(Position);
 end;
 
+{ the other way round: which characters are at TargetX }
 procedure TShapeResultRun.CharacterIndexForXPosition(TargetX: Single; BreakGlyphs: Boolean; out Left, Right: LongInt;
   out OriginX, Advance: Single);
 var
@@ -725,6 +764,7 @@ begin
   SequenceEnd := FNumCharacters;
   if IsRtl then
     SequenceStart := FNumCharacters;
+  { the first cluster that goes beyond it }
   for I := 0 to NumGlyphs - 1 do
   begin
     Current := Glyphs[I].CharacterIndex;
@@ -745,12 +785,14 @@ begin
     OriginX := OriginX + Advance;
     Advance := InlineUnitToFloat(Glyphs[I].Advance);
   end;
+  { inside of a ligature, each letter gets the same part of its width }
   if BreakGlyphs and (SequenceEnd > SequenceStart) then
   begin
     Graphemes := NumGraphemes(SequenceStart, SequenceEnd);
     if Graphemes > 1 then
     begin
       UnitSize := Advance / Graphemes;
+      { how many letters of it are left of the place }
       Step := Floor((TargetX - OriginX) / UnitSize);
       FinalSize := (SequenceEnd - SequenceStart) div Graphemes;
       OriginX := OriginX + UnitSize * Step;
@@ -767,6 +809,7 @@ begin
       Advance := UnitSize;
     end;
   end;
+  { from right to left the character before is at the right }
   if IsLtr then
   begin
     Left := SequenceStart;
@@ -814,6 +857,7 @@ begin
     StartCluster := First[Count - 1].Cluster;
   if Abs(Int64(First[Count - 1].Cluster) - First[0].Cluster) > kMaxGlyphCharacterIndex then
   begin
+    { where the 15 bits are used up }
     Count := CountWithin(kMaxGlyphCharacterIndex);
     if IsLtr then
       FNumCharacters := First[Count].Cluster - First[0].Cluster
@@ -825,6 +869,7 @@ begin
     end;
   end;
   NumGlyphsRemoved := 0;
+  { now the number of glyphs }
   if Count > kMaxRunGlyphs then
   begin
     OldCount := Count;
@@ -833,6 +878,7 @@ begin
     EndCluster := First[Count].Cluster;
     while (Count > 0) and (First[Count - 1].Cluster = EndCluster) do
       Dec(Count);
+    { one huge cluster can't be kept: the glyphs that are too many are dropped }
     if Count = 0 then
     begin
       Count := kMaxRunGlyphs;
@@ -846,6 +892,7 @@ begin
       FStartIndex := First[Count - 1].Cluster;
     end;
   end;
+  { almost always nothing was too long }
   if Count = NumGlyphs_ then
     Exit;
   Shrink(Count);
@@ -854,6 +901,7 @@ end;
 
 { ------------------------------------------------ TShapeResultPart --- }
 
+{ as in a run, but only in the glyphs of this part }
 function TShapeResultPart.PreviousSafeToBreakOffset(AnOffset: LongInt): LongInt;
 var
   I: LongInt;
@@ -861,6 +909,7 @@ var
 begin
   if AnOffset >= NumCharacters then
     Exit(NumCharacters);
+  { the glyphs count from the beginning of the whole run }
   Inc(AnOffset, Offset);
   for I := 0 to Range.Size - 1 do
   begin
@@ -881,6 +930,7 @@ begin
   Result := StartIndex + FNumCharacters;
 end;
 
+{ rounded up, so that the text surely has room }
 function TShapeResultBase.SnappedWidth: TLayoutUnit;
 begin
   Result := TLayoutUnit.FromFloatCeil(FWidth);
@@ -896,6 +946,7 @@ begin
   Result := FDirection = TTextDirection.kRtl;
 end;
 
+{ of all parts together }
 function TShapeResultBase.NumGlyphs: LongInt;
 var
   I: LongInt;
@@ -914,6 +965,8 @@ begin
   Result := ForEachGlyph(InitialAdvance, 0, kEndOfShapeResult, Callback);
 end;
 
+{ calls back for the glyphs of the characters from From to To_, with the width
+  of all before }
 function TShapeResultBase.ForEachGlyph(InitialAdvance: Single; From, To_: LongInt; Callback: TGlyphCallback): Single;
 var
   I, J, Index, IndexOffset: LongInt;
@@ -928,11 +981,13 @@ begin
   begin
     GetPart(I, Part);
     Total := InlineUnitFromFloatRound(Result);
+    { turns the number in the run into one of the text }
     IndexOffset := Part.StartIndex + FIndexOffset - Part.Offset;
     for J := Part.Range.Start to Part.Range.Start + Part.Range.Size - 1 do
     begin
       Glyph := @Part.Run.Glyphs[J];
       Index := Glyph.CharacterIndex + IndexOffset;
+      { behind the last that is wanted, in this direction }
       if Part.Run.IsLtr and (Index >= To_) or Part.Run.IsRtl and (Index < From) then
         Break;
       if (Index >= From) and (Index < To_) then
@@ -940,16 +995,20 @@ begin
         if Part.Run.Offsets <> nil then
           Offset := Part.Run.Offsets[J]
         else
+          { it is where it would be anyhow }
           Offset := TGlyphOffset.Create(0, 0);
         Callback(Index, Glyph.Glyph, Offset, InlineUnitToFloat(Total), Part.Run.IsHorizontal, Part.Run.CanvasRotation,
           Part.Run.FontData);
       end;
+      { those that are not wanted take their room too }
       Inc(Total, Glyph.Advance);
     end;
     Result := InlineUnitToFloat(Total);
   end;
 end;
 
+{ calls back for each cluster, with the number of letters in it: needed for the
+  marks of text-emphasis }
 function TShapeResultBase.ForEachGraphemeClusters(const Text: TStringView16; InitialAdvance: Single;
   From, To_, IndexOffset: LongInt; Callback: TGraphemeClusterCallback): Single;
 var
@@ -965,11 +1024,13 @@ begin
   begin
     GetPart(I, Part);
     Count := Part.Range.Size;
+    { a run can lose all glyphs when a view is cut }
     if Count = 0 then
       Continue;
     Glyphs := @Part.Run.Glyphs[Part.Range.Start];
     Offset := Part.StartIndex + FIndexOffset - Part.Offset + IndexOffset;
     ClusterAdvance := 0;
+    { where the first cluster begins, seen from its left }
     if IsRtl then
       ClusterStart := Part.NumCharacters + Part.Offset + Offset
     else
@@ -978,6 +1039,7 @@ begin
     begin
       Index := Glyphs[J].CharacterIndex + Offset;
       Assert(Index < Text.Len);
+      { not wanted, but its room counts }
       if (Index < From) or (Index >= To_) then
       begin
         Result := Result + InlineUnitToFloat(Glyphs[J].Advance);
@@ -996,14 +1058,17 @@ begin
       end;
       IsRunEnd := J + 1 = Count;
       ClusterAdvance := ClusterAdvance + InlineUnitToFloat(Glyphs[J].Advance);
+      { the cluster has more glyphs }
       if not IsRunEnd and (Glyphs[J + 1].CharacterIndex + Offset = Index) then
         Continue;
+      { the next cluster, or the end of the run, is where this one ends }
       if IsRtl then
         ClusterEnd := Index
       else if IsRunEnd then
         ClusterEnd := Part.NumCharacters + Part.Offset + Offset
       else
         ClusterEnd := Glyphs[J + 1].CharacterIndex + Offset;
+      { the letters are counted in the text itself }
       Graphemes := NumGraphemeClusters(SV(Text.Data + Min(ClusterStart, ClusterEnd), Abs(ClusterEnd - ClusterStart)));
       if (Graphemes = 0) or (ClusterAdvance = 0) then
         Continue;
@@ -1015,6 +1080,8 @@ begin
   end;
 end;
 
+{ what the letters of one part really cover, which can be more than their
+  widths }
 procedure TShapeResultBase.ComputePartInkBounds(const Part: TShapeResultPart; RunAdvance: Single;
   var InkBounds: TRectF);
 var
@@ -1036,12 +1103,15 @@ begin
   for I := Part.Range.Start to Part.Range.Start + Part.Range.Size - 1 do
   begin
     Bounds := Run.FontData.BoundsForGlyph(Run.Glyphs[I].Glyph);
+    { a space covers nothing }
     if not Bounds.IsEmpty then
     begin
+      { along the line by all letters before it }
       if Run.IsHorizontal then
         Bounds.X := Bounds.X + InlineUnitToFloat(Origin)
       else
         Bounds.Y := Bounds.Y + InlineUnitToFloat(Origin);
+      { marks are moved to their letter }
       if Run.Offsets <> nil then
         Bounds.Offset(Run.Offsets[I]);
       if IsFirst then
@@ -1075,9 +1145,11 @@ begin
     MinY := MinY + Adjust;
     MaxY := MaxY + Adjust;
   end;
+  { joined with the parts before }
   InkBounds.Union(TRectF.Create(MinX, MinY, MaxX - MinX, MaxY - MinY));
 end;
 
+{ all parts next to each other }
 function TShapeResultBase.ComputeInkBounds: TRectF;
 var
   I: LongInt;
@@ -1094,6 +1166,7 @@ begin
   end;
 end;
 
+{ the list has only a few fonts, so it is searched each time }
 function TShapeResultBase.UsedFonts: TArray<TSimpleFontData>;
 var
   I, J: LongInt;
@@ -1138,6 +1211,7 @@ begin
   FDirection := ADirection;
 end;
 
+{ a real copy: the glyphs can be changed without a change to the original }
 constructor TShapeResult.CreateCopy(Source: TShapeResult);
 var I: LongInt;
 begin
@@ -1168,13 +1242,16 @@ begin
     HbDirection := kHbLtr
   else
     HbDirection := kHbRtl;
+  { the first tab goes only to the next stop }
   Advance := TextRunUnitFromFloatRound(Font.TabWidth(FontData, TabSize, Position));
+  { more than one run if there are too many }
   repeat
     Count := Min(Length_, kMaxRunGlyphs);
     Run := TShapeResultRun.Create(FontData, HbDirection, kRegularRotation, HbTag('Zyyy'), AStartIndex, Count, Count);
     RunWidth := 0;
     for I := 0 to Count - 1 do
     begin
+      { all others are a whole tab wide }
       if I = 1 then
         Advance := TextRunUnitFromFloatRound(Font.TabWidth(FontData, TabSize));
       Index := I;
@@ -1191,6 +1268,8 @@ begin
   until Length_ = 0;
 end;
 
+{ all spaces together have the width AWidth: the first gets it, the others have
+  none }
 class function TShapeResult.CreateForSpaces(Font: TFont; ADirection: TTextDirection; AStartIndex, Length_: LongInt;
   AWidth: Single): TShapeResult;
 var
@@ -1235,6 +1314,7 @@ begin
   Result := FStartIndex;
 end;
 
+{ a run counts from the left, as they are seen }
 function TShapeResult.GetRun(I: LongInt): TShapeResultRun;
 begin
   Result := FRuns[I];
@@ -1245,6 +1325,7 @@ begin
   Result := Length(FRuns);
 end;
 
+{ a run is a part that has all of its glyphs }
 procedure TShapeResult.GetPart(I: LongInt; out Part: TShapeResultPart);
 begin
   Part.Run := FRuns[I];
@@ -1255,6 +1336,7 @@ begin
   Part.Width := Part.Run.FWidth;
 end;
 
+{ takes the glyphs from HarfBuzz, and the places turned to pixels that go down }
 procedure TShapeResult.ComputeGlyphPositions(Run: TShapeResultRun; StartGlyph, NumGlyphs_: LongInt;
   Buffer: THarfBuzzBuffer);
 var
@@ -1266,6 +1348,7 @@ var
   IsSafe: Boolean;
 begin
   Total := 0;
+  { vertical text always has some }
   FHasVerticalOffsets := FHasVerticalOffsets or not Run.IsHorizontal;
   for I := 0 to NumGlyphs_ - 1 do
   begin
@@ -1281,9 +1364,12 @@ begin
     else
       Neighbour := I + 1;
     IsSafe := (Neighbour < 0) or (Neighbour = NumGlyphs_) or
+      { not inside of a cluster, and HarfBuzz says that the glyphs don't depend
+        on each other }
       (Info.Cluster <> Buffer.Info[StartGlyph + Neighbour].Cluster) and (Info.Mask and kHbUnsafeToBreak = 0);
     Run.Glyphs[I] := THarfBuzzRunGlyphData.Create(Info.Codepoint, LongInt(Info.Cluster) - Run.FStartIndex, IsSafe,
       Advance);
+    { only then is the list of offsets needed }
     if (Pos.XOffset <> 0) or (Pos.YOffset <> 0) then
     begin
       if Pos.YOffset <> 0 then
@@ -1292,11 +1378,13 @@ begin
     end;
     Inc(Total, Advance);
   end;
+  { widths below zero would confuse the line }
   if Total < 0 then
     Total := 0;
   Run.FWidth := InlineUnitToFloat(Total);
 end;
 
+{ the run gets as many as it can hold; the rest needs another }
 procedure TShapeResult.InsertRun(Run: TShapeResultRun; StartGlyph, NumGlyphs_: LongInt; out NextStartGlyph: LongInt;
   Buffer: THarfBuzzBuffer);
 var Removed: LongInt;
@@ -1308,6 +1396,8 @@ begin
   InsertRunSorted(Run);
 end;
 
+{ fonts are tried one after the other, so pieces don't come in the order of the
+  text }
 procedure TShapeResult.InsertRunSorted(Run: TShapeResultRun);
 var I: LongInt;
 begin
@@ -1319,6 +1409,7 @@ begin
   Insert(Run, FRuns, I);
 end;
 
+{ one glyph for each character, without a font }
 function TShapeResult.InsertRunForTesting(AStartIndex, ANumCharacters: LongInt; ADirection: TTextDirection;
   const SafeBreakOffsets: array of LongInt): TShapeResultRun;
 const Directions: array[TTextDirection] of THbDirection = (kHbLtr, kHbRtl);
@@ -1353,6 +1444,7 @@ begin
   Result := False;
 end;
 
+{ finds out where letters begin, once for all runs }
 procedure TShapeResult.EnsureGraphemes(const Text: TStringView16);
 var Run: TShapeResultRun;
 begin
@@ -1363,6 +1455,7 @@ begin
     Run.FGraphemes := GraphemesClusterList(SV(Text.Data + Run.FStartIndex - FStartIndex, Run.FNumCharacters));
 end;
 
+{ whether the first glyph would be the same without the text before }
 function TShapeResult.IsStartSafeToBreak: Boolean;
 var
   Run: TShapeResultRun;
@@ -1370,6 +1463,8 @@ var
 begin
   if FRuns = nil then
     Exit(False);
+  { the first of the text is the last of the list if it goes from right to
+    left }
   if IsLtr then
   begin
     Run := FRuns[0];
@@ -1383,6 +1478,7 @@ begin
   Result := Glyph.IsSafeToBreakBefore and (FStartIndex = Run.FStartIndex + Glyph.CharacterIndex);
 end;
 
+{ looks for the run that has the character, and asks it }
 function TShapeResult.NextSafeToBreakOffset(Index: LongInt): LongInt;
 var
   I: LongInt;
@@ -1395,6 +1491,7 @@ begin
     begin
       if Index - Run.FStartIndex < Run.FNumCharacters then
         Exit(Run.NextSafeToBreakOffset(Index - Run.FStartIndex) + Run.FStartIndex);
+      { it is between two runs, where a cut never hurts }
       if IsRtl then
       begin
         if I = 0 then
@@ -1408,6 +1505,7 @@ begin
   Result := EndIndex;
 end;
 
+{ the same towards the beginning }
 function TShapeResult.PreviousSafeToBreakOffset(Index: LongInt): LongInt;
 var
   I: LongInt;
@@ -1433,11 +1531,13 @@ begin
   Result := FStartIndex;
 end;
 
+{ marks the places where punctuation was made narrow because of its neighbour }
 procedure TShapeResult.AddUnsafeToBreak(const AnOffsets: array of LongInt);
 var
   I, J, Offset: LongInt;
   Run: TShapeResultRun;
 
+  { the next place in the order of the glyphs }
   function Current: LongInt;
   begin
     if IsLtr then
@@ -1452,6 +1552,7 @@ begin
     Exit;
   for Run in FRuns do
   begin
+    { the places are in order, so one pass is enough }
     Offset := Current - Run.FStartIndex;
     if (Offset < 0) or (Offset >= Run.FNumCharacters) then
       Continue;
@@ -1469,6 +1570,7 @@ begin
   end;
 end;
 
+{ the characters left and right of TargetX, and where that cluster is }
 procedure TShapeResult.OffsetForPositionInternal(TargetX: Single; BreakGlyphs: Boolean; out Left, Right: LongInt;
   out OriginX, Advance: Single);
 var
@@ -1483,6 +1585,7 @@ begin
   SoFar := 0;
   if IsRtl then
     SoFar := FNumCharacters;
+  { before the beginning }
   if TargetX <= 0 then
   begin
     Left := SoFar;
@@ -1494,6 +1597,7 @@ begin
   begin
     if IsRtl then
       Dec(SoFar, Run.FNumCharacters);
+    { it is in this run }
     if (TargetX - CurrentX >= 0) and (TargetX - CurrentX < Run.FWidth) then
     begin
       Run.CharacterIndexForXPosition(TargetX - CurrentX, BreakGlyphs, Left, Right, OriginX, Advance);
@@ -1504,8 +1608,10 @@ begin
     end;
     if IsLtr then
       Inc(SoFar, Run.FNumCharacters);
+    { on to the next run }
     CurrentX := CurrentX + Run.FWidth;
   end;
+  { it is behind the end }
   if IsLtr then
   begin
     Left := SoFar;
@@ -1513,6 +1619,7 @@ begin
   end;
 end;
 
+{ the cluster that lies there }
 function TShapeResult.OffsetForPosition(X: Single): LongInt;
 var
   Left, Right: LongInt;
@@ -1525,6 +1632,7 @@ begin
     Result := Right;
 end;
 
+{ the nearer side of the letter }
 function TShapeResult.CaretOffsetForHitTest(X: Single; const Text: TStringView16): LongInt;
 var
   Left, Right: LongInt;
@@ -1538,6 +1646,7 @@ begin
     Result := Right;
 end;
 
+{ how much of the text fits into X, without a part of a ligature }
 function TShapeResult.OffsetToFit(X: Single; LineDirection: TTextDirection): LongInt;
 var
   Left, Right: LongInt;
@@ -1550,12 +1659,14 @@ begin
     Result := Right;
 end;
 
+{ the width of all before the character }
 function TShapeResult.PositionForOffset(Offset: LongInt; Adjust: TAdjustMidCluster): Single;
 var
   Run: TShapeResultRun;
   Visual: LongInt;
   X: Single;
 begin
+  { the runs are walked from left to right }
   Visual := Offset;
   if IsRtl and (Offset < FNumCharacters) then
     Visual := FNumCharacters - Offset - 1;
@@ -1582,6 +1693,7 @@ end;
 
 { ------------------------------------------------- the same, cached --- }
 
+{ a line breaker asks for places all the time, so a table is worth it }
 procedure TShapeResult.EnsurePositionData;
 begin
   if FCharacterPosition <> nil then
@@ -1590,6 +1702,7 @@ begin
   ComputePositionData;
 end;
 
+{ one entry for each character, in the order in which they are seen }
 procedure TShapeResult.ComputePositionData;
 var
   Run: TShapeResultRun;
@@ -1626,6 +1739,7 @@ begin
       Index := Run.FStartIndex + Glyph.CharacterIndex - FStartIndex;
       if IsRtl then
         Index := FNumCharacters - Index - 1;
+      { only the first glyph of a cluster counts }
       if Next <= Index then
       begin
         FillTo(Index);
@@ -1641,12 +1755,14 @@ begin
   FWidth := InlineUnitToFloat(Total);
 end;
 
+{ halves the table until the place is found }
 function TShapeResult.CachedOffsetForPosition(const X: TLayoutUnit): LongInt;
 var Count, Low, High, Middle: LongInt;
 begin
   Count := Length(FCharacterPosition);
   if X.RawValue <= 0 then
     Exit(Ord(IsRtl) * Count);
+  { behind the end }
   if X.ToFloat >= FWidth then
     Exit(Ord(IsLtr) * Count);
   Low := 0;
@@ -1654,6 +1770,7 @@ begin
   while Low <= High do
   begin
     Middle := Low + (High - Low) div 2;
+    { X lies between this one and the next }
     if (FCharacterPosition[Middle].XPosition <= X) and
       ((Middle + 1 = Count) or (FCharacterPosition[Middle + 1].XPosition > X)) then
     begin
@@ -1671,6 +1788,7 @@ begin
   Result := 0;
 end;
 
+{ the end of the text has no entry of its own }
 function TShapeResult.CachedPositionForOffset(Offset: LongInt): TLayoutUnit;
 var Count, Visual: LongInt;
 begin
@@ -1684,6 +1802,7 @@ begin
   begin
     if Offset >= Count then
       Exit(LayoutUnit(0));
+    { from right to left the right side of the letter is meant }
     for Visual := Count - Offset - 1 to Count - 2 do
       if FCharacterPosition[Visual].IsClusterBase then
         Exit(FCharacterPosition[Visual + 1].XPosition);
@@ -1691,6 +1810,7 @@ begin
   Result := SnappedWidth;
 end;
 
+{ the difference of two places, which count down from right to left }
 function TShapeResult.CachedWidth(StartOffset, EndOffset: LongInt): TLayoutUnit;
 begin
   Result := CachedPositionForOffset(EndOffset - FStartIndex) - CachedPositionForOffset(StartOffset - FStartIndex);
@@ -1698,6 +1818,7 @@ begin
     Result := -Result;
 end;
 
+{ the table has no such places for text from right to left }
 function TShapeResult.CachedNextSafeToBreakOffset(Offset: LongInt): LongInt;
 var I: LongInt;
 begin
@@ -1724,12 +1845,16 @@ end;
 
 { ---------------------------------------------- room between letters --- }
 
+{ scripts whose letters hang together, so that room between them would tear
+  them }
 function IsCursive(Script: THbScript): Boolean;
 begin
   Result := (Script = HbTag('Arab')) or (Script = HbTag('Rohg')) or (Script = HbTag('Mand')) or
     (Script = HbTag('Mong')) or (Script = HbTag('Nkoo')) or (Script = HbTag('Phag')) or (Script = HbTag('Syrc'));
 end;
 
+{ letter-spacing and justified text both walk over all clusters and make them
+  wider }
 function TShapeResult.ApplySpacingOrExpansion(var Spacing: TShapeResultSpacing; IsExpansion: Boolean;
   Method: TTextJustify; TextStartOffset: LongInt): TTextRunLayoutUnit;
 var
@@ -1745,6 +1870,7 @@ begin
   Result := 0;
   for Run in FRuns do
   begin
+    { it depends on the script only }
     RunIsCursive := IsCursive(Run.FScript);
     RunTotal := 0;
     for I := 0 to Run.NumGlyphs - 1 do
@@ -1756,14 +1882,18 @@ begin
         Inc(RunTotal, Glyph.Advance);
         Continue;
       end;
+      { the spacing looks at the character itself, so it needs the place in the
+        whole text }
       Index := Run.FStartIndex + TextStartOffset + Glyph.CharacterIndex;
       Before := 0;
       if IsExpansion then
         Spacing.ComputeExpansion(Method, Index, Before, Result)
       else
         Result := Spacing.ComputeSpacing(Index, RunIsCursive);
+      { the room behind belongs to the letter }
       Glyph.AddAdvance(TextRunUnitAdd(Before, Result));
       Inc(RunTotal, Glyph.Advance);
+      { room before it: the letter has to move into its wider place }
       if Before <> 0 then
         if Run.IsHorizontal then
           Run.AddOffsetWidthAt(I, InlineUnitToFloat(Before))
@@ -1779,6 +1909,7 @@ begin
   FWidth := Total;
 end;
 
+{ once only, as it would be added twice }
 procedure TShapeResult.ApplySpacing(var Spacing: TShapeResultSpacing; TextStartOffset: LongInt);
 begin
   Assert(not FIsAppliedSpacing);
@@ -1794,6 +1925,7 @@ begin
   Result := ApplySpacingOrExpansion(Spacing, True, Method, TextStartOffset);
 end;
 
+{ room before the whole text: all goes to the first cluster }
 procedure TShapeResult.ApplyLeadingExpansion(const Expansion: TLayoutUnit);
 var
   Run: TShapeResultRun;
@@ -1807,6 +1939,7 @@ begin
   Value := InlineUnitToFloat(Advance);
   for Run in FRuns do
     for I := 0 to Run.NumGlyphs - 1 do
+      { the last glyph of that cluster }
       if (I + 1 = Run.NumGlyphs) or (Run.Glyphs[I].CharacterIndex <> Run.Glyphs[I + 1].CharacterIndex) then
       begin
         Run.Glyphs[I].AddAdvance(Advance);
@@ -1823,6 +1956,7 @@ begin
       end;
 end;
 
+{ room behind the whole text: all goes to the last glyph }
 procedure TShapeResult.ApplyTrailingExpansion(const Expansion: TLayoutUnit);
 var
   I: LongInt;
@@ -1844,6 +1978,7 @@ begin
   end;
 end;
 
+{ only text with such space has the table }
 function TShapeResult.HasAutoSpacingAfter(Offset: LongInt): Boolean;
 begin
   Result := (FCharacterPosition <> nil) and (Offset >= FStartIndex) and (Offset < EndIndex) and
@@ -1855,6 +1990,7 @@ begin
   Result := HasAutoSpacingAfter(Offset - 1);
 end;
 
+{ puts the space between Chinese letters and others next to them }
 procedure TShapeResult.ApplyTextAutoSpacing(const AnOffsets: array of TOffsetWithSpacing);
 var
   Run: TShapeResultRun;
@@ -1883,6 +2019,7 @@ begin
     Exit;
   { all glyphs of the first character move }
   if Item.Offset = FStartIndex then
+    { there it would be at the end, where it has no use }
     if IsRtl then
       Advance
     else if FRuns <> nil then
@@ -1900,6 +2037,7 @@ begin
         Run.SetOffsetAt(I, Offset);
         Last := I;
       end;
+      { the last glyph of the cluster takes the room }
       Run.Glyphs[Last].AddAdvance(TextRunUnitFromFloatRound(Item.Spacing));
       if Offset.Y <> 0 then
         FHasVerticalOffsets := True;
@@ -1910,6 +2048,7 @@ begin
   begin
     if Current >= Length(AnOffsets) then
       Break;
+    { is the place in this run? }
     OffsetInRun := Item.Offset - Run.FStartIndex;
     if (OffsetInRun < 0) or (OffsetInRun > Run.FNumCharacters) then
       Continue;
@@ -1920,6 +2059,7 @@ begin
         NextIndex := Run.Glyphs[I + 1].CharacterIndex
       else
         NextIndex := Run.FNumCharacters;
+      { the space goes to the glyph before the place, in the order of the text }
       if IsLtr then
         IsHere := (OffsetInRun >= 0) and (NextIndex >= OffsetInRun)
       else if OffsetInRun = Run.FNumCharacters then
@@ -1930,6 +2070,7 @@ begin
         Continue;
       Run.Glyphs[I].AddAdvance(TextRunUnitFromFloatRound(Item.Spacing));
       RunTotal := RunTotal + Item.Spacing;
+      { remembered, as it goes away again if the line ends here }
       FCharacterPosition[Item.Offset - 1 - FStartIndex].HasAutoSpacingAfter := True;
       if not Advance then
         Break;
@@ -1937,15 +2078,18 @@ begin
     end;
     Run.FWidth := Run.FWidth + RunTotal;
   end;
+  { the places have moved }
   ComputePositionData;
 end;
 
+{ a line that ends at such a space doesn't need it }
 function TShapeResult.UnapplyAutoSpacing(SpacingWidth: Single; StartOffset, BreakOffset: LongInt): TShapeResult;
 var
   I: LongInt;
   Run: TShapeResultRun;
 begin
   Result := SubRange(StartOffset, BreakOffset);
+  { the last glyph that there is }
   for I := High(Result.FRuns) downto 0 do
   begin
     Run := Result.FRuns[I];
@@ -1958,6 +2102,8 @@ begin
   end;
 end;
 
+{ the space behind a letter doesn't count at the end of a line, so maybe the
+  letter fits }
 function TShapeResult.AdjustOffsetForAutoSpacing(SpacingWidth: Single; Offset: LongInt; Position: Single): LongInt;
 begin
   Dec(Offset, FStartIndex);
@@ -1988,6 +2134,8 @@ end;
 
 { ------------------------------------------------------ parts of it --- }
 
+{ text from right to left has the later part at the left, so what came last goes
+  first }
 procedure TShapeResult.ReorderRtlRuns(SizeBefore: LongInt);
 begin
   FRuns := Concat(Copy(FRuns, SizeBefore, Length(FRuns) - SizeBefore), Copy(FRuns, 0, SizeBefore));
@@ -1998,6 +2146,7 @@ begin
   CopyRangeInternal(0, StartOffset, EndOffset, Target);
 end;
 
+{ each search begins at the run where the last one stopped }
 procedure TShapeResult.CopyRanges(const Ranges: array of TShapeRange);
 var I, J, RunIndex: LongInt;
 begin
@@ -2011,6 +2160,8 @@ begin
   end;
 end;
 
+{ copies what lies between the two places, and returns the run where it
+  stopped }
 function TShapeResult.CopyRangeInternal(RunIndex, StartOffset, EndOffset: LongInt; Target: TShapeResult): LongInt;
 var
   Run, SubRun, Merged: TShapeResultRun;
@@ -2018,15 +2169,18 @@ var
   ShouldMerge, HasGlyphs: Boolean;
 begin
   Target.FIsAppliedSpacing := Target.FIsAppliedSpacing or FIsAppliedSpacing;
+  { the first piece says where the copy begins in the text }
   if Target.FNumCharacters = 0 then
   begin
     IndexDiff := 0;
     Target.FStartIndex := StartOffset;
   end
   else
+    { later pieces are moved so that they follow without a gap }
     IndexDiff := Target.EndIndex - Max(StartOffset, FStartIndex);
   Inc(Target.FNumCharacters, Min(EndOffset, EndIndex) - Max(StartOffset, FStartIndex));
   SizeBefore := Length(Target.FRuns);
+  { only the first new run can be joined with the last old one }
   ShouldMerge := SizeBefore > 0;
   HasGlyphs := False;
   while RunIndex < Length(FRuns) do
@@ -2034,11 +2188,13 @@ begin
     Run := FRuns[RunIndex];
     RunStart := Run.FStartIndex;
     RunEnd := RunStart + Run.FNumCharacters;
+    { the run has some of these characters }
     if (StartOffset < RunEnd) and (EndOffset > RunStart) then
     begin
       SubRun := Run.CreateSubRun(Max(StartOffset - RunStart, 0), Min(EndOffset, RunEnd) - RunStart);
       if SubRun <> nil then
       begin
+        { to its place in the new text }
         Inc(SubRun.FStartIndex, IndexDiff);
         Target.FWidth := Target.FWidth + SubRun.FWidth;
         HasGlyphs := True;
@@ -2065,6 +2221,7 @@ begin
   Target.FHasVerticalOffsets := Target.FHasVerticalOffsets or FHasVerticalOffsets;
 end;
 
+{ begins empty and takes over one range }
 function TShapeResult.SubRange(StartOffset, EndOffset: LongInt): TShapeResult;
 begin
   Result := TShapeResult.Create(0, 0, FDirection);
@@ -2080,6 +2237,7 @@ begin
   Result.FStartIndex := NewStartIndex;
 end;
 
+{ the mark is one character, so the first glyph of all is the one }
 function TShapeResult.EmphasisMarkGlyphData(const Description: TFontDescription; out Glyph: TGlyph;
   out FontData: TSimpleFontData; out Rotation: TCanvasRotationInVertical): Boolean;
 var Run: TShapeResultRun;
@@ -2118,6 +2276,8 @@ begin
     FIndexOffset := Max(Segments[0].Source.StartIndex, Segments[0].StartIndex)
   else
     FStartIndex := Max(Segments[0].Source.StartIndex, Segments[0].StartIndex);
+  { the parts are kept as they are seen, so the segments go in backwards from
+    right to left }
   for I := 0 to High(Segments) do
   begin
     FHasVerticalOffsets := FHasVerticalOffsets or Segments[I].Source.HasVerticalOffsets;
@@ -2161,6 +2321,7 @@ begin
   Part := FParts[I];
 end;
 
+{ adds what a segment shows of its source }
 procedure TShapeResultView.Populate(const Segment: TShapeResultSegment);
 var
   Source: TShapeResultBase;
@@ -2170,6 +2331,7 @@ var
 begin
   Source := Segment.Source;
   I := Max(Segment.StartIndex, Source.StartIndex);
+  { how far the characters move }
   IndexDiff := FStartIndex + FNumCharacters - I;
   Inc(FNumCharacters, Min(Segment.EndIndex, Source.EndIndex) - I);
   Count := Length(FParts);
@@ -2181,9 +2343,11 @@ begin
     if Source.IsRtl then
       PartStart := Max(PartStart, Part.Offset);
     PartEnd := PartStart + Part.NumCharacters;
+    { the part is outside of the segment }
     if (Segment.EndIndex <= PartStart) or (Part.NumCharacters > 0) and (Segment.StartIndex >= PartEnd) then
       Continue;
     RunStart := PartStart - Part.Offset;
+    { from here on both borders count within the run }
     RangeStart := 0;
     if Segment.StartIndex > RunStart then
       RangeStart := Max(Segment.StartIndex, PartStart) - RunStart;
@@ -2192,12 +2356,14 @@ begin
     NewPart.NumCharacters := RangeEnd - RangeStart;
     NewPart.Offset := RangeStart;
     NewPart.StartIndex := RunStart + RangeStart + IndexDiff;
+    { all of the part is wanted, so nothing has to be measured }
     if (PartStart >= Segment.StartIndex) and (PartEnd <= Segment.EndIndex) then
     begin
       NewPart.Range := Part.Range;
       NewPart.Width := Part.Width;
     end
     else
+    { only some glyphs: find them and add up their widths }
     begin
       NewPart.Range := Part.Run.FindGlyphDataRange(Part.Range, RangeStart, RangeEnd);
       Total := 0;
@@ -2212,6 +2378,7 @@ begin
   SetLength(FParts, Count);
 end;
 
+{ a result of its own with copied glyphs, which can be changed }
 function TShapeResultView.CreateShapeResult: TShapeResult;
 var
   I, J: LongInt;
@@ -2226,6 +2393,7 @@ begin
     Run := TShapeResultRun.Create(Part.Run.FFontData, Part.Run.FDirection, Part.Run.FRotation, Part.Run.FScript,
       Part.StartIndex + FIndexOffset, Part.Range.Size, Part.NumCharacters);
     Run.CopyFromRange(Part.Run, Part.Range);
+    { they count from the beginning of the part now }
     for J := 0 to Run.NumGlyphs - 1 do
       Run.Glyphs[J].CharacterIndex := Run.Glyphs[J].CharacterIndex - Part.Offset;
     Run.FWidth := Part.Width;
@@ -2235,6 +2403,7 @@ begin
   Result.FWidth := FWidth;
 end;
 
+{ as in TShapeResult, over the parts }
 function TShapeResultView.PreviousSafeToBreakOffset(Index: LongInt): LongInt;
 var I, RunStart: LongInt;
 begin

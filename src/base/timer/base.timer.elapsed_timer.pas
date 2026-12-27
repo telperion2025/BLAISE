@@ -18,11 +18,14 @@ interface
 uses base.time.time;
 
 type
+  { How long it has been since Create, by a clock that is never set }
   TElapsedTimer = record
   private
+    { what the clock has shown then }
     FStartTime: TTimeTicks;
   public
     class function Create: TElapsedTimer; static;
+    { until now }
     function Elapsed: TTimeDelta;
     property StartTime: TTimeTicks read FStartTime;
   end;
@@ -30,6 +33,7 @@ type
   { how long this thread has worked }
   TElapsedThreadTimer = record
   private
+    { can the system say it at all? }
     FSupported: Boolean;
     FBegin: TThreadTicks;
   public
@@ -56,6 +60,7 @@ begin
   Result.FStartTime := TTimeTicks.Now;
 end;
 
+{ the clock goes on, so each call gives more }
 function TElapsedTimer.Elapsed: TTimeDelta;
 begin
   Result := TTimeTicks.Now - FStartTime;

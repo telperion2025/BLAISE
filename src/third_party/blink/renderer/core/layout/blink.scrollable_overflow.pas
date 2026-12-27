@@ -38,14 +38,20 @@ type
 
   TOverflowCalculator = record
     Fragment: TPhysicalBoxFragment;
+    { HasLeft and HasTop: the content goes on to the left or to the top }
     IsScrollContainer, HasLeft, HasTop: Boolean;
     { what is within the borders }
     Inside: TPhysicalRect;
+    { all that has been added so far }
     Whole: TPhysicalRect;
+    { leaves out what is on the side where one cannot scroll }
     function WithoutUnreachable(const R: TPhysicalRect): TPhysicalRect;
     function WithoutHanging(const Line: TPhysicalRect; const R: TPhysicalRect): TPhysicalRect;
+    { a part that is to be seen }
     procedure Add(const R: TPhysicalRect);
+    { what is in the lines }
     procedure AddItems;
+    { a box in this one, with all that sticks out of it }
     procedure AddChild(Child: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
     procedure Calculate(AFragment: TPhysicalBoxFragment);
   end;
@@ -53,6 +59,7 @@ type
 function HasLeftOverflow(Fragment: TPhysicalBoxFragment): Boolean;
 begin
   case Fragment.Style.GetWritingMode of
+    { lines go to the left in Hebrew, and columns do in Japanese }
     TWritingMode.kHorizontalTb: Result := Fragment.Style.GetDirection <> TTextDirection.kLtr;
     TWritingMode.kVerticalRl, TWritingMode.kSidewaysRl: Result := True;
   else
@@ -79,13 +86,17 @@ var
   Z: Single;
 begin
   Style := Fragment.Style;
+  { begins with no change at all }
   Result := TTransform.Translation(0, 0);
   Box := TPhysicalRect.Create(Default(TPhysicalOffset), Fragment.Size);
+  { transform-box says which box percentages and the origin are of }
   if (Style.TransformBox = Kw.kContentBox) or (Style.TransformBox = Kw.kFillBox) then
     Box.Contract(Fragment.Border + Fragment.Padding);
   Size := Box.ToRectF.Size;
+  { all turns are round this point: there first, and back at the end }
   Origin := TransformOriginOf(Style, Box.ToRectF, Z);
   Result.Translate3d(Origin.X, Origin.Y, Z);
+  { the order is that of the specification: translate, rotate, scale, transform }
   ApplyTranslate(Style, Size, Result);
   ApplyRotate(Style, Result);
   ApplyScale(Style, Result);
@@ -101,6 +112,7 @@ var
   HasPerspective: Boolean;
 begin
   M := TTransform.Translation(0, 0);
+  { perspective is only for children of the element that has it }
   HasPerspective := (Container.Style.Perspective <> nil) and not IsWordValue(Container.Style.Perspective, Kw.kNone)
     and (Child.LayoutObject.Parent = Container.LayoutObject);
   Result := HasPerspective or Child.LayoutObject.IsBox and Child.Style.HasTransform;
@@ -108,6 +120,7 @@ begin
     Exit;
   if Child.Style.HasTransform then
     M := BoxTransformOf(Child);
+  { what the container does is seen after what the child does }
   if HasPerspective then
   begin
     Origin := PerspectiveOriginOf(Container.Style, TSizeF.Create(Container.Size.Width.ToFloat,
@@ -130,13 +143,16 @@ begin
   if Child.IsHiddenForPaint then
     Exit(Default(TPhysicalRect));
   Result := TPhysicalRect.Create(Default(TPhysicalOffset), Child.Size);
+  { what is in a box with contain: layout does not count outside }
   if (Child.BoxType <> TBoxType.kInlineBox) and not Child.LayoutObject.ShouldApplyLayoutContainment then
   begin
+    { does it cut off, and on which sides? }
     GetOverflowClipAxes(Child.LayoutObject, ClipsX, ClipsY);
     HasMargin := OverflowClipMarginOutsets(Child, Outsets);
     if not (ClipsX and ClipsY) or HasMargin then
     begin
       Inner := ScrollableOverflowOf(Child);
+      { overflow-clip-margin allows a little more than the box }
       if HasMargin then
       begin
         Limit := Result;
@@ -146,6 +162,7 @@ begin
       end
       else
       begin
+        { on a side that is cut off, only the box itself counts }
         if ClipsX then
         begin
           Inner.Left := LayoutUnit(0);
@@ -160,6 +177,7 @@ begin
       Result.UniteEvenIfEmpty(Inner);
     end;
   end;
+  { where it is seen, and not where it was laid out }
   if TransformInContainer(Child, Container, M) then
     Result := TPhysicalRect.EnclosingRect(M.MapRect(Result.ToRectF));
 end;
@@ -215,6 +233,7 @@ var
   Part: TPhysicalRect;
 begin
   Part := R;
+  { only what scrolls has a side that cannot be reached }
   if IsScrollContainer then
     Part := WithoutUnreachable(R);
   if not Part.IsEmpty then
@@ -227,10 +246,12 @@ var
   HasHanging: Boolean;
   Line, R: TPhysicalRect;
 begin
+  { those of the line that is being looked at }
   HasHanging := False;
   Line := Default(TPhysicalRect);
   for Item in Fragment.Items.Items do
   begin
+    { what is hidden cannot be scrolled to }
     if Item.IsHiddenForPaint then
       Continue;
     case Item.ItemType of
@@ -238,6 +259,7 @@ begin
         begin
           HasHanging := (Item.Line <> nil) and Item.Line.HasHanging;
           Line := Item.Rect;
+          { a line counts even if what is in it is empty }
           if not Line.IsEmpty then
             Whole.UniteEvenIfEmpty(Line);
         end;
@@ -249,6 +271,7 @@ begin
           Add(R);
         end;
       TFragmentItemType.kBox:
+        { an inline box, or a box that stands in a line }
         if Item.Box <> nil then
         begin
           R := OverflowForContainer(Item.Box, Fragment) + Item.Rect.Offset;
@@ -262,6 +285,7 @@ end;
 
 procedure TOverflowCalculator.AddChild(Child: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
 begin
+  { it stays with the window, so there is no scrolling to it }
   if (Fragment.LayoutObject is TLayoutView) and (Child.Style.Position = Kw.kFixed) then
     Exit;
   Add(OverflowForContainer(Child, Fragment) + Offset);
@@ -272,24 +296,30 @@ var
   I: LongInt;
   R: TPhysicalRect;
 begin
+  { what the style says of the box, once }
   Fragment := AFragment;
   IsScrollContainer := (Fragment.LayoutObject is TLayoutBox) and TLayoutBox(Fragment.LayoutObject).IsScrollContainer
     or (Fragment.LayoutObject is TLayoutView);
   HasLeft := HasLeftOverflow(Fragment);
   HasTop := HasTopOverflow(Fragment);
+  { at the least it is what is within the borders }
   Inside := TPhysicalRect.Create(Fragment.Border.Left, Fragment.Border.Top,
     (Fragment.Size.Width - Fragment.Border.HorizontalSum).ClampNegativeToZero,
     (Fragment.Size.Height - Fragment.Border.VerticalSum).ClampNegativeToZero);
   Whole := Inside;
+  { a picture has no children to look at }
   if Fragment.LayoutObject.IsReplaced and not (Fragment.LayoutObject is TLayoutMedia) then
     Exit;
   if Fragment.Items <> nil then
     AddItems;
+  { blocks and floats. Those in lines have been looked at }
   for I := 0 to High(Fragment.Children) do
     if Fragment.Children[I].Fragment.IsBox then
       AddChild(TPhysicalBoxFragment(Fragment.Children[I].Fragment), Fragment.Children[I].Offset);
+  { shared borders stick out of the table }
   if Fragment.IsTable and Fragment.HasCollapsedBorders then
     Add(TPhysicalRect.Create(Default(TPhysicalOffset), Fragment.Size));
+  { the padding at the end can be scrolled to as well }
   if Fragment.HasInflowBounds and IsScrollContainer then
   begin
     R := Fragment.InflowBounds;
@@ -304,6 +334,7 @@ function ScrollableOverflowOf(Fragment: TPhysicalBoxFragment): TPhysicalRect;
 var
   Calculator: TOverflowCalculator;
 begin
+  { asked for often, so it is kept }
   if not Fragment.HasScrollableOverflow then
   begin
     Calculator.Calculate(Fragment);
@@ -332,6 +363,7 @@ var
   Style: TComputedStyle;
   Area: TPhysicalSize;
 
+  { rounded, as less than a pixel is nothing to scroll }
   function Scrolls(Overflow: TCSSValueID; const Content, All, Border: TLayoutUnit): Boolean;
   begin
     Result := ((Overflow = Kw.kAuto) or (Overflow = Kw.kScroll))
@@ -341,6 +373,7 @@ var
 begin
   Box := Fragment.LayoutObject;
   Style := Fragment.Style;
+  { what is not seen does not scroll }
   Result := (Box is TLayoutBox) and TLayoutBox(Box).IsScrollContainer and (Style.Visibility = Kw.kVisible)
     and not Fragment.Size.IsEmpty;
   if not Result then

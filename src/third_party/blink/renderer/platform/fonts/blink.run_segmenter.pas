@@ -19,6 +19,7 @@ unit blink.run_segmenter;
 {$mode delphi}{$H+}
 {$pointermath on}
 
+{ most text has one script, so a segment is often the whole text }
 interface
 
 uses base.strings.string_view, icu.uscript, blink.font_description;
@@ -142,6 +143,7 @@ type
   end;
 
   TRunSegmenterRange = record
+    { from Start up to but not including End_ }
     Start, End_: LongInt;
     Script: UScriptCode;
     RenderOrientation: TRenderOrientation;
@@ -152,6 +154,7 @@ type
   end;
   TRunSegmenterRanges = TArray<TRunSegmenterRange>;
 
+  { cuts wherever one of the three finds an end }
   TRunSegmenter = record
   private
     FSize: LongInt;
@@ -200,6 +203,7 @@ end;
 
 { --- TUtf16TextIterator --- }
 
+{ stands for half of a character of two units, which is no character }
 const
   kReplacementCharacter = $FFFD;
 
@@ -211,11 +215,13 @@ begin
   Result.FStep := 0;
 end;
 
+{ gives the same one again until Advance is called }
 function TUtf16TextIterator.Consume(out C: LongInt): Boolean;
 begin
   if FOffset >= FSize then Exit(False);
   C := Ord(FText[FOffset]);
   FStep := 1;
+  { only these can be half of a character }
   if C and $FFFFF800 = $D800 then
     if IsLead(C) and (FOffset + 1 < FSize) and IsTrail(Ord(FText[FOffset + 1])) then
     begin
@@ -238,6 +244,7 @@ begin
   Count := 0;
 end;
 
+{ more than there is room for are left out; no character has so many }
 procedure TScriptList.Add(Script: UScriptCode);
 begin
   if Count = kMaxScriptCount then Exit;
@@ -245,6 +252,7 @@ begin
   Inc(Count);
 end;
 
+{ the first is the one that is preferred }
 procedure TScriptList.Swap(I, J: LongInt);
 var Script: UScriptCode;
 begin
@@ -253,6 +261,7 @@ begin
   Items[J] := Script;
 end;
 
+{ the list is short, so it is searched from the start }
 function TScriptList.IndexOf(Script: UScriptCode; From: LongInt): LongInt;
 begin
   for Result := From to Count - 1 do
@@ -263,6 +272,8 @@ end;
 { --- TScriptData --- }
 
 const
+  { a bracket that is surely Chinese or Japanese, to ask for the scripts of all such
+    brackets }
   kLeftCornerBracket = $300C;
 
 function ScriptForOpenType(C: LongInt): UScriptCode;
@@ -272,11 +283,13 @@ begin
   if (Result = USCRIPT_KATAKANA) or (Result = USCRIPT_KATAKANA_OR_HIRAGANA) then Result := USCRIPT_HIRAGANA;
 end;
 
+{ scripts that stand next to each other in the same sentence }
 function IsHanScript(Script: UScriptCode): Boolean; inline;
 begin
   Result := (Script = USCRIPT_HAN) or (Script = USCRIPT_HIRAGANA) or (Script = USCRIPT_BOPOMOFO);
 end;
 
+{ the first of these that the characters so far allow }
 function FirstHanScript(const List: TScriptList): UScriptCode;
 var I: LongInt;
 begin
@@ -302,9 +315,11 @@ begin
     if (List.Items[First] = USCRIPT_LATIN) or (List.Items[I] < List.Items[First]) then List.Swap(First, I);
 end;
 
+{ which scripts a character may belong to, the most likely first }
 procedure TScriptData.GetScripts(C: LongInt; out List: TScriptList);
 var Primary: UScriptCode; Found: LongInt;
 begin
+  { letters of ASCII are known without asking ICU }
   if C < $80 then
   begin
     List.Count := 1;
@@ -313,12 +328,15 @@ begin
   end;
   ExtensionsOf(C, List);
   Primary := ScriptForOpenType(C);
+  { it is already in the first place }
   if Primary = List.Items[0] then Exit;
   if (Primary <> USCRIPT_INHERITED) and (Primary <> USCRIPT_COMMON) and (Primary <> USCRIPT_INVALID_CODE) then
   begin
+    { it comes from the second place on, as the first was just looked at }
     Found := List.IndexOf(Primary, 1);
     if Found < 0 then
     begin
+      { it is missing among the extensions }
       Found := List.Count;
       List.Add(Primary);
     end;
@@ -358,6 +376,7 @@ var
 
 { --- TScriptRunIterator --- }
 
+{ the first character is read ahead, as Fetch always gives the one before }
 class function TScriptRunIterator.Create(const Text: TStringView16; Data: TScriptData): TScriptRunIterator;
 begin
   Result.FText := Text.Data;
@@ -377,6 +396,7 @@ begin
   Result.ReadAhead;
 end;
 
+{ reads a whole character, and what is known about it }
 procedure TScriptRunIterator.ReadAhead;
 begin
   FAheadCharacter := Ord(FText[FAheadPosition]);
@@ -389,36 +409,44 @@ begin
   FData.GetScripts(FAheadCharacter, FSets[FAhead]);
 end;
 
+{ goes on as long as all characters can be in one script }
 function TScriptRunIterator.Consume(out Limit: LongInt; out Script: UScriptCode): Boolean;
 var Position, C: LongInt; Kind: TPairedBracketType;
 begin
+  { the end was reported before }
   if FCurrent.Count = 0 then Exit(False);
   while Fetch(Position, C) do
   begin
     Kind := FData.GetPairedBracketType(C);
+    { brackets have no script of their own, so both ends must get the same }
     case Kind of
       kBracketTypeOpen: OpenBracket(C);
       kBracketTypeClose: CloseBracket(C);
     end;
+    { this character has nothing in common with those before it }
     if not MergeSets then
     begin
       Limit := Position;
       Script := ResolveCurrentScript;
       { an opening bracket belongs to what comes after it }
       FixupStack(Script, Kind = kBracketTypeOpen);
+      { the next piece begins with what this character allows }
       FCurrent := FSets[1 - FAhead];
       Exit(True);
     end;
   end;
+  { the text ended }
   Limit := FLength;
   Script := ResolveCurrentScript;
   FCurrent.Clear;
   Result := True;
 end;
 
+{ remembers the bracket, until it is known in which script it stands }
 procedure TScriptRunIterator.OpenBracket(C: LongInt);
 var Next: ^TScriptList;
 begin
+  { deeper than anybody writes: the outermost is forgotten }
   if FBracketCount = kMaxBrackets then
   begin
     Move(FBrackets[1], FBrackets[0], (kMaxBrackets - 1) * SizeOf(TBracket));
@@ -430,21 +458,26 @@ begin
   if (Next^.Count = 1) and (Next^.Items[0] = USCRIPT_COMMON) and (C >= $80) then
     if u_eastAsianWidth(C) in [TEastAsianWidth.Wide, TEastAsianWidth.Fullwidth, TEastAsianWidth.Halfwidth] then
       ExtensionsOf(kLeftCornerBracket, Next^);
+  { the script is filled in by FixupStack }
   FBrackets[FBracketCount].C := C;
   FBrackets[FBracketCount].Script := USCRIPT_COMMON;
   Inc(FBracketCount);
   Inc(FFixupDepth);
 end;
 
+{ gives a closing bracket the script of its partner }
 procedure TScriptRunIterator.CloseBracket(C: LongInt);
 var Target, I, Popped: LongInt; Script, Han: UScriptCode; Next: ^TScriptList;
 begin
   if FBracketCount = 0 then Exit;
   Target := FData.GetPairedBracket(C);
+  { the innermost of its kind }
   for I := FBracketCount - 1 downto 0 do
     if FBrackets[I].C = Target then
+    { it is found, so it leaves the stack with all above it }
     begin
       Script := FBrackets[I].Script;
+      { the text may have become more exact since, for example from Han to Hiragana }
       if IsHanScript(Script) then
       begin
         Han := FirstHanScript(FCurrent);
@@ -469,20 +502,27 @@ function TScriptRunIterator.MergeSets: Boolean;
 var Next: ^TScriptList; Priority: UScriptCode; HavePriority: Boolean; I, NextFrom, Written: LongInt;
 begin
   Next := @FSets[1 - FAhead];
+  { nothing in common can come of an empty list }
   if (Next^.Count = 0) or (FCurrent.Count = 0) then Exit(False);
+  { the one that was preferred so far }
   Priority := FCurrent.Items[0];
+  { a common character fits everywhere }
   if Next^.Items[0] <= USCRIPT_INHERITED then
   begin
+    { only one script uses this character: worth to know if nothing better comes }
     if (Next^.Count = 2) and (Priority <= USCRIPT_INHERITED) and (FCommonPreferred = USCRIPT_COMMON) then
       FCommonPreferred := Next^.Items[1];
     Exit(True);
   end;
+  { only common characters so far: the first real one decides }
   if Priority <= USCRIPT_INHERITED then
   begin
     FCurrent := Next^;
     Exit(True);
   end;
+  { the preferred one is allowed by this character too }
   HavePriority := Next^.IndexOf(Priority) >= 0;
+  { there was only one left, so it is this or nothing }
   if FCurrent.Count = 1 then Exit(HavePriority);
   NextFrom := 0;
   if not HavePriority then
@@ -493,12 +533,14 @@ begin
     HavePriority := FCurrent.IndexOf(Priority, 1) >= 0;
   end;
   Written := 0;
+  { it goes first again }
   if HavePriority then
   begin
     FCurrent.Items[0] := Priority;
     Written := 1;
   end;
   if NextFrom < Next^.Count then
+    { the others stay only if the character allows them }
     for I := 1 to FCurrent.Count - 1 do
       if Next^.IndexOf(FCurrent.Items[I], NextFrom) >= 0 then
       begin
@@ -518,6 +560,7 @@ begin
   if Count <= 0 then Exit;
   if Count > FBracketCount then Count := FBracketCount;
   I := FBracketCount - 1;
+  { the last one was opened just now and is for the next piece }
   if ExcludeLast then
   begin
     Dec(I);
@@ -537,12 +580,15 @@ end;
 function TScriptRunIterator.Fetch(out Position, C: LongInt): Boolean;
 var Ahead, Next: ^TScriptList;
 begin
+  { past the last character }
   if FAheadPosition > FLength then Exit(False);
   C := FAheadCharacter;
   Position := FAheadPosition - 1 - Ord(C >= $10000);
+  { the one read last time becomes the current one, and its place is free for the next }
   Next := @FSets[FAhead];
   FAhead := 1 - FAhead;
   Ahead := @FSets[FAhead];
+  { the last character has nothing after it }
   if FAheadPosition = FLength then
   begin
     Inc(FAheadPosition);
@@ -550,6 +596,7 @@ begin
   end;
   ReadAhead;
   if Ahead^.Count = 0 then Exit(False);
+  { a mark goes with the letter before it }
   if (Ahead^.Items[0] = USCRIPT_INHERITED) and (Ahead^.Count > 1) then
   begin
     if Next^.Items[0] = USCRIPT_COMMON then
@@ -557,6 +604,7 @@ begin
       Next^.Count := Ahead^.Count - 1;
       Move(Ahead^.Items[1], Next^.Items[0], Next^.Count * SizeOf(UScriptCode));
     end;
+    { from now on it counts as a mark only }
     Ahead^.Count := 1;
   end;
   Result := True;
@@ -564,7 +612,9 @@ end;
 
 function TScriptRunIterator.ResolveCurrentScript: UScriptCode;
 begin
+  { the first is the preferred one }
   Result := FCurrent.Items[0];
+  { only common characters were there }
   if Result = USCRIPT_COMMON then Result := FCommonPreferred;
 end;
 
@@ -576,6 +626,7 @@ begin
   Result.FAtEnd := Text.Len = 0;
 end;
 
+{ marks stay with the letter before them, whatever they would do alone }
 function TOrientationIterator.Consume(out Limit: LongInt; out Orientation: TRenderOrientation): Boolean;
 var Current, Previous: TRenderOrientation; C: LongInt;
 begin
@@ -583,12 +634,14 @@ begin
   Current := kOrientationInvalid;
   while FText.Consume(C) do
   begin
+    { only the first character of what a reader sees as one decides }
     if (Current = kOrientationInvalid) or not IsGraphemeExtended(C) then
     begin
       Previous := Current;
       if IsUprightInMixedVertical(C) then Current := kOrientationKeep else Current := kOrientationRotateSideways;
       if (Previous <> Current) and (Previous <> kOrientationInvalid) then
       begin
+        { the change is here; the character is looked at again next time }
         Limit := FText.Offset;
         Orientation := Previous;
         Exit(True);
@@ -596,6 +649,7 @@ begin
     end;
     FText.Advance;
   end;
+  { the rest of the text is one piece }
   Limit := FText.Size;
   Orientation := Current;
   FAtEnd := True;
@@ -611,6 +665,7 @@ begin
   Result.FCurrent := kSmallCapsInvalid;
 end;
 
+{ cuts where letters with capitals begin or end }
 function TSmallCapsIterator.Consume(out Limit: LongInt; out Behavior: TSmallCapsBehavior): Boolean;
 var C: LongInt; Previous: TSmallCapsBehavior;
 begin
@@ -640,19 +695,27 @@ end;
 
 { the tables that Ragel makes of emoji_presentation_scanner.rl }
 const
+  { the first and the last kind for which each state has ways }
   kTransKeys: array[0..25] of Byte = (0, 13, 14, 15, 0, 13, 9, 12, 10, 12, 10, 10, 4, 12, 4, 12, 6, 6, 9, 12, 8, 8, 8,
     10, 9, 14);
+  { how many ways each has }
   kKeySpans: array[0..12] of Byte = (14, 2, 14, 4, 3, 1, 9, 9, 1, 4, 1, 3, 6);
+  { where they begin in the next table }
   kIndexOffsets: array[0..12] of Byte = (0, 15, 18, 33, 38, 42, 44, 54, 64, 66, 71, 73, 77);
+  { which way it is }
   kIndices: array[0..83] of Byte = (1, 1, 1, 2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 4, 5, 3, 6, 6, 7, 8, 9, 9, 10, 11, 9,
     9, 9, 9, 9, 12, 9, 5, 13, 14, 15, 0, 13, 16, 17, 16, 13, 0, 17, 16, 16, 16, 16, 16, 13, 16, 17, 16, 17, 16, 16, 16,
     16, 5, 13, 14, 15, 16, 5, 18, 5, 13, 19, 20, 18, 14, 21, 23, 22, 13, 22, 5, 13, 14, 15, 16, 4, 16);
+  { the state that it leads to }
   kTransTargets: array[0..23] of Byte = (2, 4, 6, 2, 1, 2, 3, 3, 7, 2, 8, 9, 12, 0, 2, 5, 2, 5, 2, 10, 11, 2, 2, 2);
+  { what is to be done on the way }
   kTransActions: array[0..23] of Byte = (1, 2, 2, 3, 0, 4, 7, 2, 2, 8, 0, 7, 2, 0, 9, 10, 11, 2, 12, 0, 10, 13, 14,
     15);
+  { the way to take when the text is at its end }
   kEofTrans: array[0..12] of Byte = (1, 4, 0, 1, 17, 1, 17, 17, 19, 19, 22, 23, 17);
   kStartState = 2;
 
+{ a place in the middle of a character gives the whole one }
 function TSymbolsIterator.CodePointAt(Place: LongInt): LongInt;
 begin
   Result := Ord(FText[Place]);
@@ -662,6 +725,7 @@ begin
     Result := Supplementary(Ord(FText[Place - 1]), Result);
 end;
 
+{ one or two units on }
 procedure TSymbolsIterator.Step(var Place: LongInt);
 begin
   if IsLead(Ord(FText[Place])) and (Place + 1 < FLength) and IsTrail(Ord(FText[Place + 1])) then Inc(Place);
@@ -691,6 +755,7 @@ var State, Transition, Category, Span, Act, Ending: LongInt;
   { True: the piece is complete. Ending is where it ends so far }
   function Run: Boolean;
   begin
+    { where the way leads }
     State := kTransTargets[Transition];
     Result := False;
     case kTransActions[Transition] of
@@ -740,12 +805,15 @@ var State, Transition, Category, Span, Act, Ending: LongInt;
   end;
 
 begin
+  { at the beginning nothing was read }
   State := kStartState;
   Act := 0;
   Ending := 0;
   while P < FLength do
   begin
+    { the kind of character, such as a base, a selector or a flag letter }
     Category := Ord(GetEmojiSegmentationCategory(CodePointAt(P)));
+    { a kind for which the state has no way of its own takes the last one }
     Span := kKeySpans[State];
     if (kTransKeys[State * 2] <= Category) and (Category <= kTransKeys[State * 2 + 1]) then
       Span := Category - kTransKeys[State * 2];
@@ -753,16 +821,19 @@ begin
     if Run then Exit(Ending);
     Step(P);
   end;
+  { at the end of the text there may be something left to finish }
   while kEofTrans[State] > 0 do
   begin
     Transition := kEofTrans[State] - 1;
     if Run then Exit(Ending);
     Step(P);
   end;
+  { whatever is left is text }
   Found(False, False);
   Result := P;
 end;
 
+{ scans one piece ahead, as Consume compares it with the one before }
 class function TSymbolsIterator.Create(const Text: TStringView16): TSymbolsIterator;
 begin
   Result.FText := Text.Data;
@@ -776,11 +847,13 @@ begin
     Result.FNextEnd := Result.ScanEmojiPresentation(0, Result.FNextIsEmoji, Result.FNextHasVS);
 end;
 
+{ joins pieces of the same kind }
 function TSymbolsIterator.Consume(out Limit: LongInt; out Priority: TFontFallbackPriority): Boolean;
 var IsEmoji, HasVS: Boolean;
 begin
   if FCursor >= FLength then Exit(False);
   repeat
+    { the piece that was scanned ahead becomes the current one }
     FCursor := FNextEnd;
     IsEmoji := FNextIsEmoji;
     HasVS := FNextHasVS;
@@ -793,9 +866,12 @@ begin
       FNextHasVS := False;
       Continue;
     end;
+    { now it has to be looked at closely }
     FScan := FCursor;
     FNextEnd := ScanEmojiPresentation(FScan, FNextIsEmoji, FNextHasVS);
   until (IsEmoji <> FNextIsEmoji) or (HasVS <> FNextHasVS);
+  { the form chosen with a selector is more important than what the character is by
+    itself }
   if HasVS then
     if IsEmoji then Priority := kPriorityEmojiEmojiWithVS else Priority := kPriorityEmojiTextWithVS
   else if IsEmoji then Priority := kPriorityEmojiEmoji
@@ -816,12 +892,14 @@ begin
   Result.Priority := APriority;
 end;
 
+{ all three run over the same text by themselves }
 class function TRunSegmenter.Create(const Text: TStringView16; Orientation: TFontOrientation): TRunSegmenter;
 begin
   Result.FSize := Text.Len;
   Result.FCandidate := TRunSegmenterRange.Create(0, 0, USCRIPT_INVALID_CODE);
   Result.FScripts := TScriptRunIterator.Create(Text);
   Result.FSymbols := TSymbolsIterator.Create(Text);
+  { only mixed vertical text has letters of both kinds }
   Result.FHasOrientations := Orientation = kFontVerticalMixed;
   if Result.FHasOrientations then Result.FOrientations := TOrientationIterator.Create(Text);
   Result.FAtEnd := Text.Len = 0;
@@ -831,6 +909,7 @@ begin
   Result.FSymbolsPosition := 0;
 end;
 
+{ each iterator is moved on until it is ahead of the last cut }
 function TRunSegmenter.Consume(out Range: TRunSegmenterRange): Boolean;
 begin
   if FAtEnd then Exit(False);
@@ -841,12 +920,15 @@ begin
   if FHasOrientations then
     while (FOrientationPosition <= FLastSplit) and (FOrientationPosition < FSize) do
       if not FOrientations.Consume(FOrientationPosition, FCandidate.RenderOrientation) then Break;
+  { the nearest end of the three is the next cut }
   FLastSplit := FScriptPosition;
   if FSymbolsPosition < FLastSplit then FLastSplit := FSymbolsPosition;
   if FHasOrientations and (FOrientationPosition < FLastSplit) then FLastSplit := FOrientationPosition;
+  { without gaps: each begins where the last one ended }
   FCandidate.Start := FCandidate.End_;
   FCandidate.End_ := FLastSplit;
   Range := FCandidate;
+  { this was the last piece }
   FAtEnd := FLastSplit = FSize;
   Result := True;
 end;

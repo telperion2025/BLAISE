@@ -16,6 +16,7 @@ var
   CallFunction: function(Callee, Receiver: TTagged; Args: PTagged; Count: LongInt): TTagged;
   ConstructFunction: function(Callee: TTagged; Args: PTagged; Count: LongInt; NewTarget: TTagged): TTagged;
 
+{ short ways for those with few arguments }
 function Call(Callee, Receiver: TTagged): TTagged; overload; inline;
 function Call(Callee, Receiver, A: TTagged): TTagged; overload; inline;
 function Call(Callee, Receiver, A, B: TTagged): TTagged; overload; inline;
@@ -23,6 +24,8 @@ function Call(Callee, Receiver, A, B, C: TTagged): TTagged; overload;
 function Call(Callee, Receiver, A, B, C, D: TTagged): TTagged; overload;
 function Construct(Callee: TTagged; const Args: array of TTagged): TTagged; overload;
 
+{ the interpreter needs units that call functions, so it cannot be used here. It puts its own ones into the two
+  variables }
 implementation
 
 function Call(Callee, Receiver: TTagged): TTagged;
@@ -32,6 +35,7 @@ end;
 
 function Call(Callee, Receiver, A: TTagged): TTagged;
 begin
+  { arguments lie one behind the other, so one of them is simply its address }
   Result := CallFunction(Callee, Receiver, @A, 1);
 end;
 
@@ -67,8 +71,10 @@ end;
 
 function Construct(Callee: TTagged; const Args: array of TTagged): TTagged;
 begin
+  { there is no first one that could be pointed to }
   if Length(Args) = 0 then
     Exit(ConstructFunction(Callee, nil, 0, Callee));
+  { new.target is the function itself }
   Result := ConstructFunction(Callee, @Args[0], Length(Args), Callee);
 end;
 
