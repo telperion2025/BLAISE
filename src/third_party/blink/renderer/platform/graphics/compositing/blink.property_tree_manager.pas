@@ -25,6 +25,7 @@ type
 
   TCompositedLayer = class;
 
+  { something that is done to several layers at once. Those with a Reason get pixels of their own }
   TLayerEffect = class
   private
     FCount: LongInt;
@@ -49,6 +50,7 @@ type
     function HasSurface: Boolean; inline;
   end;
 
+  { a layer with its place in the three trees }
   TCompositedLayer = class
   private
     FPending: TPendingLayer;
@@ -79,6 +81,7 @@ type
     { what was made of a clip. Both can be }
     TClipEffects = set of (kForNonTrivialClip, kForAxisAlignment);
     PState = ^TState;
+    { where in the trees it is now. Each step inwards is put onto a stack }
     TState = record
       Made: TLayerEffect;
       Kinds: TClipEffects;
@@ -157,6 +160,7 @@ begin
   inherited;
 end;
 
+{ the steps are only put together when somebody draws the layer }
 function TCompositedLayer.GetList: TDisplayItemList;
 begin
   if FList = nil then
@@ -180,6 +184,7 @@ var
   Outset: LongInt;
 begin
   Pixel := TRectF.Create(0, 0, 1, 1);
+  { how large a pixel of the window is on the layer }
   if SourceToDestinationProjection(Root, Transform, M) then
     Pixel := M.MapRect(Pixel)
   else
@@ -200,6 +205,7 @@ var
   By: TVector2dF;
 begin
   Result := TCompositedLayer.Create;
+  { first where the shape is in the space of the mask }
   Shape := Clip.PaintRect.ToSkRRect;
   SourceToDestinationProjection(Clip.Space, Transform, M);
   Around := M.MapRect(gfx.geometry.ToEnclosingRect(Clip.PaintRect.Rect));
@@ -208,10 +214,12 @@ begin
   AdjustMask(Transform, Root, Result.Offset, Result.Size);
   M.PostTranslate(-Result.Offset.X, -Result.Offset.Y);
 
+  { then it is drawn there in black, as only its alpha counts }
   Flags := TPaintFlags.Make(TSkColor4f.Create(0, 0, 0, 1), True);
   Recorder := TPaintRecorder.Create;
   if M.IsIdentityOr2dTranslation then
     By := M.To2dTranslation;
+  { a round rectangle that is only moved can be drawn as it is }
   if not Clip.HasPath and M.IsIdentityOr2dTranslation then
   begin
     Shape.Offset(By.X, By.Y);
@@ -224,6 +232,7 @@ begin
       Recorder.Translate(By.X, By.Y)
     else
       Recorder.Concat(M.ToSkM44);
+    { a path is a second limit }
     if Clip.HasPath then
       Recorder.ClipPath(Clip.Path, True);
     Recorder.DrawRRect(Shape, Flags);
@@ -265,6 +274,7 @@ begin
   FEffects[High(FEffects)] := Result;
 end;
 
+{ goes one step inwards }
 procedure TLayerTree.Push(Made: TLayerEffect; Kinds: TClipEffects; Effect: TEffectNode; Clip: TClipNode;
   Transform: TTransformNode);
 var
@@ -275,9 +285,11 @@ begin
   S.Effect := Effect;
   S.Clip := Clip;
   S.Transform := Transform;
+  { with a surface it begins anew: all on it lies straight }
   S.Alignment := kAligned;
   S.IsWithinCorners := False;
   S.NeedsNoMask := kForNonTrivialClip in Kinds;
+  { without one it depends on what is around it }
   if not Made.HasSurface or IsConditional(Made.Reason) then
   begin
     S.Alignment := Top^.Alignment;
@@ -295,6 +307,7 @@ var
   S: PState;
   Layer: TCompositedLayer;
 begin
+  { nothing was drawn, or the corners are cut off in a simpler way }
   S := Top;
   if S^.NeedsNoMask or S^.Made.HasCorners then
     Exit;
@@ -303,10 +316,12 @@ begin
   Layer.Effect := NewEffect(S^.Made);
   Layer.Effect.Transform := Root.Transform;
   Layer.Effect.Clip := S^.Made.Clip;
+  { what is there stays only where the mask is }
   Layer.Effect.BlendMode := kSkBlendDstIn;
   Layer.Clip := S^.Made.Clip;
   SetLength(FLayers, Length(FLayers) + 1);
   FLayers[High(FLayers)] := Layer;
+  { it is not for what is drawn, but for what is seen through it }
   if S^.Made.BackdropFilters <> nil then
   begin
     Layer.IsBackdropMask := True;
@@ -314,6 +329,7 @@ begin
   end;
 end;
 
+{ goes one step outwards }
 procedure TLayerTree.Close;
 var
   WithClips: Boolean;
@@ -328,6 +344,7 @@ begin
       Close;
 end;
 
+{ is one of them turned against the other? }
 function MayBeMisaligned(A, B: TTransformNode): Boolean;
 var
   M: TTransform;
@@ -338,6 +355,7 @@ begin
   Result := not M.Preserves2dAxisAlignment;
 end;
 
+{ found only when it is needed, as it takes a matrix }
 function TLayerTree.IsMisaligned(Index: LongInt): Boolean;
 begin
   if FStack[Index].Alignment = kUnknown then
@@ -354,10 +372,12 @@ begin
   Result := [];
   if Clip.PaintRect.IsRounded or Clip.HasPath then
     Include(Result, kForNonTrivialClip);
+  { a rectangle that leans cannot be cut off at pixels }
   if IsMisaligned(High(FStack)) or MayBeMisaligned(Clip.Space, Top^.Transform) then
     Include(Result, kForAxisAlignment);
 end;
 
+{ True if it is a round rectangle that can be cut off directly: round corners with the same radius both ways }
 function TLayerTree.CornersOf(Clip: TClipNode; Kinds: TClipEffects; Transform: TTransformNode; out Corners: TSkRRect):
   Boolean;
 var
@@ -372,6 +392,7 @@ begin
   for C := Low(C) to High(C) do
     if Corners.Radii[C].X <> Corners.Radii[C].Y then
       Exit;
+  { the corners must not be turned or made larger }
   if Transform <> Clip.Space then
   begin
     SourceToDestinationProjection(Clip.Space, Transform, M);
@@ -383,6 +404,7 @@ begin
   Result := True;
 end;
 
+{ what the node of the page says about the effect, and why it needs a surface }
 procedure TLayerTree.Fill(Made: TLayerEffect; Effect: TEffectNode; Clip: TClipNode);
 begin
   Made.Clip := Clip;
@@ -403,6 +425,7 @@ begin
     Made.Reason := kOpacitySurface
   else
     Made.Reason := kNoSurface;
+  { what is behind it is changed by it }
   if Effect.MayHaveBackdropEffect then
   begin
     Made.BackdropFilters := Effect.BackdropFilters;
@@ -417,6 +440,7 @@ end;
   given and needs what is behind it, then the outermost of them does what it does, and is the result }
 function TLayerTree.MakeEffectsForClips(Target: TClipNode; Next: TEffectNode): TLayerEffect;
 type
+  { a clip that needs an effect of its own }
   TPendingClip = record
     Clip: TClipNode;
     Kinds: TClipEffects;
@@ -432,6 +456,7 @@ var
   Space: TTransformNode;
   Corners: TSkRRect;
 
+  { is Clip among those from Last out to First? }
   function IsBetween(Clip, Last, First: TClipNode): Boolean;
   begin
     while Last <> First do
@@ -443,6 +468,7 @@ var
     Result := False;
   end;
 
+  { the round corners of S are done with a surface after all }
   procedure ForceSurface(const S: TState);
   begin
     if kForNonTrivialClip in S.Kinds then
@@ -452,15 +478,18 @@ var
 begin
   Result := nil;
   IsBackdrop := (Next <> nil) and Next.MayHaveBackdropEffect;
+  { what is behind must be complete, so all clips are closed before }
   if IsBackdrop then
   begin
     while Top^.Kinds <> [] do
       Close;
+    { no further out than this may be seen through it }
     if Top^.Made <> Root then
       Top^.Made.Reason := kBackdropScopeSurface;
   end
   else
   begin
+    { goes out to the clip that both have in common }
     Shared := CommonAncestor(Top^.Clip, Target);
     while Top^.Clip <> Shared do
     begin
@@ -469,11 +498,13 @@ begin
         Exit;
       Before := Top^.Clip;
       Close;
+      { one effect stands for several clips here, so it is gone completely }
       if IsBetween(Shared, Before, Top^.Clip) then
         Break;
     end;
   end;
 
+  { collects those clips on the way in that need an effect }
   Pending := nil;
   Node := Target;
   while (Node <> nil) and (Node <> Top^.Clip) do
@@ -488,9 +519,11 @@ begin
     end;
     Node := Node.Parent;
   end;
+  { all can be done with plain rectangles }
   if (Node = nil) or (Pending = nil) then
     Exit;
 
+  { and makes them from the outside to the inside }
   for I := High(Pending) downto 0 do
   begin
     OutputClip := nil;
@@ -502,6 +535,7 @@ begin
     else
       Space := Pending[I].Clip.Space;
     Made := NewEffect(Top^.Made);
+    { on a surface that lies straight with it, the clip is an upright rectangle }
     if kForAxisAlignment in Pending[I].Kinds then
       if IsBackdrop then
         Include(Pending[I].Kinds, kForNonTrivialClip)
@@ -510,6 +544,7 @@ begin
         Made.Reason := kClipAxisSurface;
         OutputClip := Pending[I].Clip.Parent;
       end;
+    { corners or a path }
     if kForNonTrivialClip in Pending[I].Kinds then
     begin
       if OutputClip = nil then
@@ -521,6 +556,7 @@ begin
         Made.CornersSpace := Pending[I].Clip.Space;
         { a layer can be cut off like this only once }
         if Top^.IsWithinCorners then
+          { those around it have to become surfaces, up to the next one that is }
           for J := High(FStack) downto 0 do
           begin
             if (J < High(FStack)) and FStack[J].Made.HasSurface and not IsConditional(FStack[J].Made.Reason) then
@@ -528,6 +564,7 @@ begin
             ForceSurface(FStack[J]);
           end;
       end
+      { no simple corners, so it takes a mask }
       else if Pending[I].Clip.PaintRect.IsRounded then
         Made.Reason := kRoundedCornerSurface
       else
@@ -535,6 +572,7 @@ begin
     end;
     if IsBackdrop then
     begin
+      { the first one also does what Next does }
       Fill(Made, Next, OutputClip);
       Result := Made;
       IsBackdrop := False;
@@ -546,6 +584,7 @@ begin
   end;
 end;
 
+{ all effects from the one on top to Next }
 procedure TLayerTree.MakeEffects(Next: TEffectNode);
 var
   Made, Real: TLayerEffect;
@@ -553,6 +592,7 @@ var
 begin
   if Next = Top^.Effect then
     Exit;
+  { those around it come first }
   MakeEffects(Next.Parent);
   Real := nil;
   if Next.OutputClip <> nil then
@@ -562,6 +602,7 @@ begin
   end
   else
   begin
+    { no common clip, so all of them are closed }
     while Top^.Kinds <> [] do
       Close;
     Clip := Top^.Clip;
@@ -573,10 +614,12 @@ begin
     Real := Made;
   end
   else
+  { the effect was done with the clips already, so this one is only a place in the tree }
   begin
     Made.Clip := Clip;
     Made.Transform := Next.Space;
   end;
+  { so that a mask can find its effect again }
   SetLength(FNodes, Length(FNodes) + 1);
   FNodes[High(FNodes)] := Next;
   SetLength(FMade, Length(FNodes));
@@ -584,6 +627,7 @@ begin
   Push(Made, [], Next, Clip, Next.Space);
 end;
 
+{ brings the stack to the place where the next layer is }
 procedure TLayerTree.SwitchTo(Effect: TEffectNode; Clip: TClipNode; DrawsContent: Boolean);
 var
   Shared: TEffectNode;
@@ -594,6 +638,7 @@ begin
     Close;
   MakeEffects(Effect);
   MakeEffectsForClips(Clip, nil);
+  { now something is on them, and they need their masks }
   if DrawsContent then
     for I := 0 to High(FStack) do
       FStack[I].NeedsNoMask := False;
@@ -601,6 +646,7 @@ end;
 
 { --- TLayerTree: layers --- }
 
+{ makes a layer out of a pending one }
 procedure TLayerTree.Add(Pending: TPendingLayer);
 var
   Layer: TCompositedLayer;
@@ -618,6 +664,7 @@ begin
   if Pending.Kind <> kScrollHitTestLayer then
   begin
     Layer.IsSolid := Pending.UsesSolidColorLayer;
+    { one of a single colour }
     if Layer.IsSolid then
     begin
       Layer.DrawsContent := True;
@@ -627,22 +674,27 @@ begin
     else
     begin
       Layer.DrawsContent := Pending.DrawsContent;
+      { a mask also cuts off where it has nothing, so it needs its full size }
       if Effect.BlendMode = kSkBlendDstIn then
       begin
         AdjustMask(Layer.Transform, Root.Transform, Layer.Offset, Layer.Size);
         Layer.FFills := True;
       end;
       Scroll := Layer.Transform.Scroll;
+      { what is scrolled fills all of its scroller, even where nothing is drawn }
       if (Scroll <> nil) and (Layer.Size.Width >= Scroll.ContentsRect.Width)
         and (Layer.Size.Height >= Scroll.ContentsRect.Height) then
         Layer.FFills := True;
       Layer.Background := Pending.BackgroundColor;
+      { opaque only if nothing shines through anywhere }
       Layer.IsOpaque := (Layer.Background.A <> 0) and Pending.OpaqueRect.Contains(
         TRectF.Create(Layer.Offset.X, Layer.Offset.Y, Layer.Size.Width, Layer.Size.Height));
     end;
   end;
+  { finds or makes the effect for it }
   SwitchTo(Effect, Layer.Clip, Layer.DrawsContent);
   Layer.Effect := Top^.Made;
+  { is it a mask for what is seen through its effect? }
   if (kBackdropFilterMaskReason in Effect.Reasons) and (Top^.Effect = Effect) then
     for I := High(FNodes) downto 0 do
       if FNodes[I] = Effect then
@@ -665,27 +717,33 @@ var
   I: LongInt;
   E: TLayerEffect;
 begin
+  { how many layers each effect has }
   for I := 0 to High(FLayers) do
     if FLayers[I].DrawsContent then
     begin
       Inc(FLayers[I].Effect.FCount);
       FLayers[I].Effect.FHasText := FLayers[I].Effect.FHasText or FLayers[I].HasText;
     end;
+  { from the inside to the outside, as each adds to the one around it }
   for I := High(FEffects) downto 1 do
   begin
     E := FEffects[I];
+    { what grows as a whole is made once in its own size, but letters would get blurred }
     if (E.Reason = kNoSurface) and E.IsForScale and (E.FCount >= 2) and not E.FHasText then
       E.Reason := kScaleSurface;
+    { with a single thing on it no surface is needed }
     if (E.FCount < 2) and IsConditional(E.Reason) and ((E.Reason <> kDstInSurface)
       or not (E.FHasChildSurface or E.HasCorners)) then
       E.Reason := kNoSurface;
     if E.HasSurface then
     begin
+      { a surface counts as one, whatever is on it }
       Inc(E.Parent.FCount);
       E.Parent.FHasChildSurface := True;
     end
     else
     begin
+      { without one, all of its layers count }
       Inc(E.Parent.FCount, E.FCount);
       E.Parent.FHasChildSurface := E.Parent.FHasChildSurface or E.FHasChildSurface;
     end;
@@ -693,6 +751,7 @@ begin
   end;
 end;
 
+{ adds one layer after the other, and closes what is left open }
 constructor TLayerTree.Create(const Pending: TPendingLayers; const Root: TPropertyState);
 var
   E: TLayerEffect;

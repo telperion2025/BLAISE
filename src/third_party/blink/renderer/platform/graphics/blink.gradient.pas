@@ -14,9 +14,13 @@ interface
 uses blink.color, gfx.geometry, skia.matrix, skia.shader;
 
 type
+  { along a line, between two circles, or around a point }
   TGradientKind = (kLinear, kRadial, kConic);
+  { what comes before the first colour and after the last: the same colour, back again,
+    or from the beginning }
   TGradientSpreadMethod = (kPad, kReflect, kRepeat);
 
+  { a colour and its place, where 0 is the beginning and 1 the end }
   TGradientColorStop = record
     Stop: Single;
     Color: TColor;
@@ -61,12 +65,14 @@ type
     procedure Add(Position: Single; const Color: TSkColor4f);
   end;
 
+{ adds one colour at one place }
 procedure TStopList.Add(Position: Single; const Color: TSkColor4f);
 begin
   Gradient.Positions := Gradient.Positions + [Position];
   Gradient.Colors := Gradient.Colors + [Color];
 end;
 
+{ numbers that are too large for Skia are cut off }
 function ToSkPoint(const P: TPointF): TSkPoint;
 begin
   Result := TSkPoint.Make(ClampFloatGeometry(P.X), ClampFloatGeometry(P.Y));
@@ -91,6 +97,7 @@ begin
   FAspectRatio := AspectRatio;
 end;
 
+{ the angles are kept where the others have their radii }
 constructor TGradient.CreateConic(const Center: TPointF; Rotation, StartAngle, EndAngle: Single);
 begin
   CreateLinear(Center, Center);
@@ -141,8 +148,12 @@ begin
     Pick(Color.AlphaIsNone, Color.Alpha, N.Alpha)).ToSkColor4f;
 end;
 
+{ gives Skia what it needs: the colours in its own form, and a matrix for what it cannot
+  do itself }
 function TGradient.CreateShader(const Local: TSkMatrix): ISkShader;
 const
+  { what each of our colour spaces is called there; those that it does not have become a
+    near one }
   kSpaces: array[TColorSpace] of TSkInterpolationSpace = (kSkInterpolateSRGB,
     kSkInterpolateSRGBLinear, kSkInterpolateDisplayP3, kSkInterpolateSRGBLinear,
     kSkInterpolateA98RGB, kSkInterpolateProphotoRGB, kSkInterpolateRec2020,
@@ -156,6 +167,7 @@ var
   Space, StopSpace: TColorSpace; List: TStopList; I, Last: LongInt; C: TColor;
   M: TSkMatrix; Radius0, Radius1: Single; IsDegenerate: Boolean;
 begin
+  { the colours may have been given in any order }
   SortStops;
   Last := High(FStops);
   Space := ColorSpace;
@@ -174,24 +186,32 @@ begin
     end;
   end;
 
+  { with nothing to show it is transparent }
   List := Default(TStopList);
   if FStops = nil then List.Add(0, TSkColor4f.Create(0, 0, 0, 0))
+  { the first colour also fills what is before it. With the longer way around it would
+    turn there, so not then }
   else if (FStops[0].Stop > 0) and (HueMethod <> THueInterpolationMethod.kLonger) then
     List.Add(0, FStops[0].Color.ToSkColor4f);
   for I := 0 to Last do
   begin
     C := FStops[I].Color;
     C.ConvertToColorSpaceForInterpolation(Space);
+    { a colour that has all its parts goes in as it is }
     if not C.HasNoneParams then List.Add(FStops[I].Stop, C.ToSkColor4f)
     else if Last = 0 then
+      { a single one has no neighbour, so what is missing counts as 0 }
       List.Add(FStops[I].Stop, ResolveMissing(C, TColor.FromColorSpace(C.ColorSpace, TColorParam.None,
         TColorParam.None, TColorParam.None), Space))
     else
     begin
+      { one that lacks something goes in twice: as its left neighbour sees it, and as
+        its right one does }
       if I <> 0 then List.Add(FStops[I].Stop, ResolveMissing(C, FStops[I - 1].Color, Space));
       if I <> Last then List.Add(FStops[I].Stop, ResolveMissing(C, FStops[I + 1].Color, Space));
     end;
   end;
+  { and the last colour fills what is after it }
   I := High(List.Gradient.Colors);
   if (List.Gradient.Positions[I] < 1) and (HueMethod <> THueInterpolationMethod.kLonger) then
     List.Add(1, List.Gradient.Colors[I]);
@@ -203,16 +223,19 @@ begin
   M := Local;
   Radius0 := FRadius0;
   Radius1 := FRadius1;
+  { both points are the same, so there is no direction to go }
   IsDegenerate := (FPoint0.X = FPoint1.X) and (FPoint0.Y = FPoint1.Y);
   if FKind = TGradientKind.kRadial then
   begin
     if FAspectRatio <> 1 then
+      { an ellipse is a circle that was pressed together }
       M := TSkMatrix.Concat(M, TSkMatrix.Scale(1, Single(1) / FAspectRatio, TSkPoint.Make(FPoint0.X, FPoint0.Y)));
     Radius0 := ClampFloatGeometry(Radius0);
     if Radius0 < 0 then Radius0 := 0;
     Radius1 := ClampFloatGeometry(Radius1);
     if Radius1 < 0 then Radius1 := 0;
   end;
+  { also the radii are the same: nothing would be between them }
   if DisallowsDegenerate and IsDegenerate and (Radius0 = Radius1) then Exit(SkMakeEmptyShader);
   case FKind of
     TGradientKind.kLinear:
@@ -230,6 +253,7 @@ begin
           List.Gradient, @M);
       end;
   end;
+  { Skia would not make it, so it is only the last colour }
   if Result = nil then Result := SkMakeColorShader(List.Gradient.Colors[High(List.Gradient.Colors)]);
 end;
 

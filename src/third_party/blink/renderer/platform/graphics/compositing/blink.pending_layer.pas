@@ -19,6 +19,7 @@ type
     something can be scrolled }
   TLayerKind = (kPlainLayer, kOverlapLayer, kScrollHitTestLayer);
 
+  { some chunks that will be drawn on one layer. It grows while more are merged into it }
   TPendingLayer = class
   private
     FArtifact: TPaintArtifact;
@@ -84,6 +85,7 @@ const
   { how much of a layer a colour must fill to be its background }
   kLeastBackground: Single = 0.5;
 
+{ one that wants a layer for itself gets it. Others only if they can be scrolled, and are not plain }
 function NeedsCompositedScrolling(Node: TTransformNode): Boolean;
 begin
   if Node.Reasons <> [] then
@@ -113,6 +115,7 @@ end;
 
 { TPendingLayer }
 
+{ begins with a single chunk }
 constructor TPendingLayer.Create(AArtifact: TPaintArtifact; Chunk: LongInt; AKind: TLayerKind);
 var
   First: PPaintChunk;
@@ -126,12 +129,14 @@ begin
   FBounds := TRectF.Create(First.Bounds);
   FOpaqueRect := TRectF.Create(First.OpaqueRect);
   FSolidChunk := -1;
+  { a chunk of one colour may do without pixels }
   if First.Background.IsSolid then
     FSolidChunk := Chunk;
   FKind := AKind;
   FHasText := First.HasText;
   FDrawsContent := First.DrawsContent;
   FOffset := TVector2dF.Create(0, 0);
+  { what lies beyond the limit is never seen }
   if VisibilityLimit(FState, Limit) then
   begin
     FBounds.Intersect(Limit);
@@ -139,6 +144,7 @@ begin
       FDrawsContent := False;
   end;
   FOpaqueRect.Intersect(FBounds);
+  { the place where it can be scrolled is drawn on this layer }
   if (FKind = kPlainLayer) and (First.Scrolling <> nil) then
   begin
     SetLength(FScrollers, 1);
@@ -161,12 +167,14 @@ begin
   Result := FArtifact.Chunks[FChunks[0]].Scrolling;
 end;
 
+{ layers begin and end at whole pixels }
 procedure TPendingLayer.GetBounds(out Offset: TVector2dF; out Size: TSize);
 var
   Around: TRect;
 begin
   Size := ToCeiledSize(FBounds.Size);
   Offset := TVector2dF.Create(FBounds.X, FBounds.Y);
+  { one of a single colour may be anywhere, as it has no pixels }
   if IsSolidColor then
     Exit;
   Around := ToEnclosingRect(FBounds);
@@ -178,6 +186,7 @@ begin
   Size := Around.Size;
 end;
 
+{ where the opaque part is in the new state. If that is no simple rectangle, there is none }
 function TPendingLayer.MapOpaqueRect(const NewState: TPropertyState; const Bounds: TRectF; IsTight: Boolean): TRectF;
 begin
   if not IsTight or FOpaqueRect.IsEmpty then
@@ -188,11 +197,13 @@ begin
   Result.Intersect(Bounds);
 end;
 
+{ it moves outwards to NewState, and what was around it is done while its chunks are drawn }
 procedure TPendingLayer.Upcast(const NewState: TPropertyState);
 var
   Mapped: TRectF;
   IsTight: Boolean;
 begin
+  { it has to be mixed with what is below, so it needs the right layer }
   if FState.Effect.BlendMode <> kSkBlendSrcOver then
     FHasDecompositedBlendMode := True;
   IsTight := True;
@@ -200,6 +211,7 @@ begin
   FOpaqueRect := MapOpaqueRect(NewState, Mapped, IsTight);
   FBounds := Mapped;
   FState := NewState;
+  { its colour was mixed with others }
   FSolidChunk := -1;
 end;
 
@@ -213,11 +225,13 @@ begin
   Result := False;
 end;
 
+{ True if both can be on one layer, with the state Common }
 function TPendingLayer.CanUpcast(Guest: TPendingLayer; const GuestState: TPropertyState;
   IsComposited: TIsCompositedScroll; out Common: TPropertyState): Boolean;
 var
   Home, Other, Both: TTransformNode;
 begin
+  { a layer for scrolling stays alone, and both must have the same effect }
   if (FKind = kScrollHitTestLayer) or (Guest.FKind = kScrollHitTestLayer) or (FState.Effect <> GuestState.Effect)
     or not CanUpcastWith(FState, GuestState, IsComposited, Common) then
     Exit(False);
@@ -230,6 +244,7 @@ begin
   Result := ((Other = Both) or HasScroller(Other)) and ((Home = Both) or Guest.HasScroller(Home));
 end;
 
+{ tries to put Guest onto this layer. If that would waste too many pixels, they stay two }
 function TPendingLayer.Merge(Guest: TPendingLayer; IsComposited: TIsCompositedScroll): Boolean;
 var
   Common: TPropertyState;
@@ -242,6 +257,7 @@ begin
   HasLimit := VisibilityLimit(Common, Limit);
   Solid := -1;
   Opaque := TRectF.Create(0, 0, 0, 0);
+  { this one fills all that can be seen, so Guest adds nothing to its size }
   if not Guest.FHasDecompositedBlendMode and HasLimit and (Limit = FBounds) and (Common = FState)
     and (FOpaqueRect = FBounds) then
   begin
@@ -255,6 +271,7 @@ begin
   begin
     IsTight := True;
     IsOtherTight := True;
+    { where both would be on the common layer }
     NewBounds := LocalToAncestorVisualRect(FState, Common, FBounds, IsTight);
     OtherBounds := LocalToAncestorVisualRect(Guest.FState, Common, Guest.FBounds, IsOtherTight);
     if HasLimit then
@@ -265,10 +282,13 @@ begin
     Both := UnionRects(NewBounds, OtherBounds);
     if not Guest.FHasDecompositedBlendMode then
     begin
+      { there would be too much empty room between them }
       if Single(AreaOf(Both) - Single(AreaOf(NewBounds) + AreaOf(OtherBounds))) > kMergeSparsityTolerance then
         Exit(False);
+      { the largest opaque rectangle that both have together }
       Opaque := MaximumCoveredRect(MapOpaqueRect(Common, NewBounds, IsTight),
         Guest.MapOpaqueRect(Common, OtherBounds, IsOtherTight));
+      { it still has one colour if the larger one does, and the other draws nothing }
       if IsSolidColor and IsTight and not Guest.FDrawsContent and (NewBounds = Both) then
         Solid := FSolidChunk
       else if Guest.IsSolidColor and IsOtherTight and (OtherBounds = Both)
@@ -282,7 +302,9 @@ begin
     PreserveNearIntegral(Both);
     PreserveNearIntegral(Opaque);
   end;
+  { from here on it is certain }
   Result := True;
+  { the chunks of Guest come after its own }
   Count := Length(FChunks);
   SetLength(FChunks, Count + Length(Guest.FChunks));
   for I := 0 to High(Guest.FChunks) do
@@ -293,22 +315,26 @@ begin
   FOpaqueRect := Opaque;
   FHasText := FHasText or Guest.FHasText;
   FSolidChunk := Solid;
+  { also the scrollers of Guest are here now }
   Count := Length(FScrollers);
   SetLength(FScrollers, Count + Length(Guest.FScrollers));
   for I := 0 to High(Guest.FScrollers) do
     FScrollers[Count + I] := Guest.FScrollers[I];
 end;
 
+{ can Other lie under or above it, also after something was scrolled? }
 function TPendingLayer.MightOverlap(Other: TPendingLayer): Boolean;
 begin
   Result := MightOverlapForCompositing(FBounds, FState, Other.FBounds, Other.FState);
 end;
 
+{ a mask always needs its pixels }
 function TPendingLayer.UsesSolidColorLayer: Boolean;
 begin
   Result := IsSolidColor and not (kBackdropFilterMaskReason in FState.Effect.Reasons);
 end;
 
+{ colours that fill most of the layer, from the top down until one is opaque }
 function TPendingLayer.BackgroundColor: TSkColor4f;
 var
   Colors: array of TSkColor4f;
@@ -325,6 +351,7 @@ begin
     Color := Chunk.Background.Color;
     if (Color.A = 0) or (Chunk.Background.Area < Least) then
       Continue;
+    { a chunk with another effect counts only if that just makes it fainter }
     if Chunk.State.Effect <> FState.Effect then
     begin
       if (Chunk.State.Effect.Parent <> FState.Effect) or not Chunk.State.Effect.IsOpacityOnly then
@@ -338,6 +365,7 @@ begin
   end;
   if Colors = nil then
     Exit(TSkColor4f.Create(0, 0, 0, 0));
+  { then they are mixed from the bottom up }
   Result := Colors[High(Colors)];
   for I := High(Colors) - 1 downto 0 do
     Result := TSkColor4f.FromSkColor(GetResultingPaintColor(Colors[I].ToSkColor, Result.ToSkColor));
@@ -346,6 +374,7 @@ end;
 { --- sorting --- }
 
 type
+  { a list of things in which each is only once }
   TNodeList = record
     Items: array of Pointer;
     Count: LongInt;
@@ -354,6 +383,7 @@ type
     function Has(Node: Pointer): Boolean;
   end;
 
+  { goes through the chunks in order and finds a layer for each }
   TLayerizer = class
   private
     FArtifact: TPaintArtifact;
@@ -374,6 +404,7 @@ function TNodeList.Has(Node: Pointer): Boolean;
 var
   I: LongInt;
 begin
+  { what was added last is most often asked for }
   for I := Count - 1 downto 0 do
     if Items[I] = Node then
       Exit(True);
@@ -421,14 +452,18 @@ var
   Siblings: LongInt;
 begin
   Layer := FLayers[Index];
+  { it has a reason for its own layer, or something else is on it }
   if (Layer.State.Effect <> Effect) or (Layer.Kind = kScrollHitTestLayer) or (Effect.Reasons <> []) then
     Exit(False);
+  { the state in which the effect draws its result }
   Group := TPropertyState.Create(Effect.Space, Effect.OutputClip, Effect);
   if Group.Clip = nil then
     Group.Clip := Layer.State.Clip;
+  { the content has to fit into it }
   if not CanUpcastWith(Group, Layer.State, IsCompositedScroll, Common) then
     Exit(False);
   Common.Effect := Parent;
+  { the way it is mixed must come out the same }
   if Effect.BlendMode <> kSkBlendSrcOver then
   begin
     { all that it is mixed with must be on the layer that it will go onto }
@@ -446,6 +481,8 @@ begin
   Result := True;
 end;
 
+{ all chunks in Group, and those of the effects in it. ForcesDrawing: something around it makes pixels even of
+  nothing }
 procedure TLayerizer.LayerizeGroup(Group: TEffectNode; ForcesDrawing: Boolean);
 var
   First, FirstInSubgroup, I: LongInt;
@@ -458,6 +495,7 @@ begin
   First := FCount;
   while FNextChunk < FArtifact.ChunkCount do
   begin
+    { the chunk lies directly in Group }
     Chunk := FArtifact.Chunks[FNextChunk];
     if Chunk.State.Effect = Group then
     begin
@@ -466,26 +504,31 @@ begin
         Kind := kScrollHitTestLayer;
       Add(TPendingLayer.Create(FArtifact, FNextChunk, Kind));
       Inc(FNextChunk);
+      { the place for scrolling gets no company }
       if Kind = kScrollHitTestLayer then
         Continue;
     end
     else
     begin
       Subgroup := ChildOfAlongPath(Group, Chunk.State.Effect);
+      { the chunk is not in here any more, so the group has ended }
       if Subgroup = nil then
         Break;
       FirstInSubgroup := FCount;
       LayerizeGroup(Subgroup, ForcesDrawing or Subgroup.DrawsContent);
+      { more than one layer came out, or the effect has to stay: nothing to merge }
       if (FirstInSubgroup <> FCount - 1) or not DecompositeEffect(Group, First, Subgroup, FirstInSubgroup) then
         Continue;
     end;
     New := FLayers[FCount - 1];
     if ForcesDrawing then
       New.FDrawsContent := True;
+    { the first in something that moves by itself begins a layer, so all that moves with it can go there }
     Composited := New.State.Transform.NearestComposited;
     if (Composited <> nil) and (Composited.Reasons - [kFixedPositionReason, kFixedToBottomReason] <> [])
       and (Composited.Reasons <> [kStickyPositionReason]) and FStarted.Add(Composited) then
       Continue;
+    { looks for a layer to go onto, from the top down }
     for I := FCount - 2 downto First do
     begin
       if FLayers[I].Merge(New, IsCompositedScroll) then
@@ -494,6 +537,7 @@ begin
         Dec(FCount);
         Break;
       end;
+      { it may lie on this one, so it must not go below it }
       if New.MightOverlap(FLayers[I]) then
       begin
         New.FKind := kOverlapLayer;
@@ -509,6 +553,7 @@ const
   kNotFor2dTranslation = [Low(TCompositingReason)..High(TCompositingReason)] - [k3DTransformReason,
     kTrivial3DTransformReason, k3DTranslateReason, k3DRotateReason, k3DScaleReason];
 var
+  { each transform is looked at once }
   Possible, Impossible, Seen: TNodeList;
   I: LongInt;
   Node: TTransformNode;
@@ -516,6 +561,7 @@ var
   Effect: TEffectNode;
   Layer: TPendingLayer;
 
+  { neither it nor those around it can go }
   procedure Exclude(Node: TTransformNode);
   begin
     while (Node <> nil) and (Node.Parent <> nil) do
@@ -533,9 +579,11 @@ begin
   for I := 0 to FCount - 1 do
   begin
     Layer := FLayers[I];
+    { all transforms up to the root are tried }
     Node := Layer.State.Transform;
     while (Node.Parent <> nil) and not Possible.Has(Node) and not Impossible.Has(Node) do
     begin
+      { only plain moves can go, and none that scrolls or may move by itself }
       if not Node.IsIdentityOr2dTranslation or (Node.Scroll <> nil) or (Node.Reasons * kNotFor2dTranslation <> [])
         or not Node.FlattensAsParent or not Node.ShowsBackfaceAsParent then
       begin
@@ -545,6 +593,7 @@ begin
       Possible.Add(Node);
       Node := Node.Parent;
     end;
+    { clips and effects still need theirs }
     Clip := Layer.State.Clip;
     while (Clip.Parent <> nil) and Seen.Add(Clip) do
     begin
@@ -560,6 +609,7 @@ begin
     if Layer.Kind = kScrollHitTestLayer then
       Exclude(Layer.Scrolling);
   end;
+  { then the moves are added to each layer's own place }
   for I := 0 to FCount - 1 do
   begin
     Layer := FLayers[I];
@@ -575,6 +625,7 @@ begin
   end;
 end;
 
+{ from what was recorded to a list of layers }
 function Layerize(Artifact: TPaintArtifact): TPendingLayers;
 var
   Layerizer: TLayerizer;

@@ -27,11 +27,13 @@ type
   TPoint3F = TSkPoint3;
   TFilterEffect = class;
 
+  { the whole filter: its steps, and what lengths and places mean in it }
   TFilter = class
   private
     FReferenceBox, FRegion: TRectF;
     FScale: Single;
     FOfBox: Boolean;
+    { all steps, so that they can be freed }
     FEffects: array of TFilterEffect;
     FSource: TFilterEffect;
   public
@@ -59,6 +61,7 @@ type
     FFilter: TFilter;
     FInputs: array of TFilterEffect;
     FClipsToBounds: Boolean;
+    { what was made already, for both spaces, and with or without valid pixels }
     FImageFilters: array[TInterpolationSpace, Boolean] of ISkImageFilter;
     function ApplyBounds(const R: TRectF): TRectF;
   protected
@@ -98,6 +101,7 @@ type
     property OperatingSpace: TInterpolationSpace read FSpace write SetSpace;
   end;
 
+  { only how opaque the source is, in black }
   TSourceAlpha = class(TFilterEffect)
   protected
     function MakeFilter(KeepsPremul: Boolean): ISkImageFilter; override;
@@ -115,6 +119,7 @@ type
     constructor Create(AFilter: TFilter; const Flags: TPaintFlags);
   end;
 
+  { mixes two inputs in one of the ways of CSS }
   TFEBlend = class(TFilterEffect)
   private
     FMode: TSkBlendMode;
@@ -127,6 +132,7 @@ type
 
   TColorMatrixType = (kColorMatrixMatrix, kColorMatrixSaturate, kColorMatrixHueRotate, kColorMatrixLuminanceToAlpha);
 
+  { changes colours with a matrix }
   TFEColorMatrix = class(TFilterEffect)
   private
     FType: TColorMatrixType;
@@ -139,6 +145,7 @@ type
     constructor Create(AFilter: TFilter; AType: TColorMatrixType; const Values: TSkSingles);
   end;
 
+  { how one of the four values becomes another }
   TComponentTransferType = (kTransferIdentity, kTransferTable, kTransferDiscrete, kTransferLinear, kTransferGamma);
   TComponentTransferFunction = record
     Kind: TComponentTransferType;
@@ -147,6 +154,7 @@ type
     class operator Initialize(var F: TComponentTransferFunction);
   end;
 
+  { changes red, green, blue and alpha, each by itself }
   TFEComponentTransfer = class(TFilterEffect)
   private
     FRed, FGreen, FBlue, FAlpha: TComponentTransferFunction;
@@ -160,6 +168,7 @@ type
   TCompositeOperator = (kCompositeOver, kCompositeIn, kCompositeOut, kCompositeAtop, kCompositeXor,
     kCompositeArithmetic, kCompositeLighter);
 
+  { puts one input over, into or beside another }
   TFEComposite = class(TFilterEffect)
   private
     FOperator: TCompositeOperator;
@@ -174,6 +183,7 @@ type
     constructor Create(AFilter: TFilter; AOperator: TCompositeOperator; const K: TSkFour);
   end;
 
+  { each pixel becomes a sum of its neighbours }
   TFEConvolveMatrix = class(TFilterEffect)
   private
     FOrder: TSize;
@@ -192,6 +202,7 @@ type
       Mode: TSkTileMode; PreservesAlpha: Boolean; const Kernel: TSkSingles);
   end;
 
+  { moves the pixels of one input as the colours of the other say }
   TFEDisplacementMap = class(TFilterEffect)
   private
     FChannelX, FChannelY: LongInt;
@@ -205,6 +216,7 @@ type
     constructor Create(AFilter: TFilter; ChannelX, ChannelY: LongInt; Scale: Single);
   end;
 
+  { a blurred shadow under its input }
   TFEDropShadow = class(TFilterEffect)
   private
     FStdX, FStdY, FDX, FDY, FOpacity: Single;
@@ -216,6 +228,7 @@ type
     constructor Create(AFilter: TFilter; StdX, StdY, DX, DY: Single; const Color: TColor; Opacity: Single);
   end;
 
+  { one colour everywhere }
   TFEFlood = class(TFilterEffect)
   private
     FColor: TSkColor4f;
@@ -244,6 +257,7 @@ type
     SpecularExponent, LimitingConeAngle: Single;
   end;
 
+  { the alpha of its input is a landscape, and a light shines on it }
   TFELighting = class(TFilterEffect)
   private
     FColor: TColor;
@@ -258,11 +272,13 @@ type
       const Light: TLightSource);
   end;
 
+  { puts all its inputs above each other }
   TFEMerge = class(TFilterEffect)
   protected
     function MakeFilter(KeepsPremul: Boolean): ISkImageFilter; override;
   end;
 
+  { makes shapes thicker or thinner }
   TFEMorphology = class(TFilterEffect)
   private
     FIsDilate: Boolean;
@@ -274,6 +290,7 @@ type
     constructor Create(AFilter: TFilter; IsDilate: Boolean; RadiusX, RadiusY: Single);
   end;
 
+  { moves its input }
   TFEOffset = class(TFilterEffect)
   private
     FDX, FDY: Single;
@@ -284,6 +301,7 @@ type
     constructor Create(AFilter: TFilter; DX, DY: Single);
   end;
 
+  { repeats a part of its input }
   TFETile = class(TFilterEffect)
   protected
     function MapInputs(const R: TRectF): TRectF; override;
@@ -292,6 +310,7 @@ type
     constructor Create(AFilter: TFilter);
   end;
 
+  { clouds or marble, made of noise }
   TFETurbulence = class(TFilterEffect)
   private
     FIsFractal, FIsStitched: Boolean;
@@ -323,6 +342,7 @@ uses
 
 { TFilter }
 
+{ the source is always the first step }
 constructor TFilter.Create(const ReferenceBox, Region: TRectF; Scale: Single; OfBox: Boolean);
 begin
   inherited Create;
@@ -330,6 +350,7 @@ begin
   FRegion := Region;
   FScale := Scale;
   FOfBox := OfBox;
+  { it frees itself together with all others }
   FSource := TFilterEffect.Create(Self);
   FSource.Kind := kFilterEffectSource;
   FSource.FSpace := kInterpolationSpaceSRGB;
@@ -350,6 +371,7 @@ begin
   Result.Scale(FScale);
 end;
 
+{ lengths along the page become pixels, and first parts of the box if they are such }
 function TFilter.ApplyHorizontalScale(Value: Single): Single;
 begin
   if FOfBox then
@@ -364,6 +386,7 @@ begin
   Result := FScale * Value;
 end;
 
+{ the place of a light }
 function TFilter.Resolve3dPoint(const P: TPoint3F): TPoint3F;
 var
   Squared: Double;
@@ -374,6 +397,7 @@ begin
     Result.X := P.X * FReferenceBox.Width + FReferenceBox.X;
     Result.Y := P.Y * FReferenceBox.Height + FReferenceBox.Y;
     Squared := Double(FReferenceBox.Width) * FReferenceBox.Width + Double(FReferenceBox.Height) * FReferenceBox.Height;
+    { a height is a part of the box's diagonal, as the specification wants it }
     Result.Z := P.Z * Single(Sqrt(Single(Squared / 2)));
   end;
   Result.X := Result.X * FScale;
@@ -388,11 +412,14 @@ begin
   inherited Create;
   FFilter := AFilter;
   FClipsToBounds := True;
+  { the specification mixes colours by how much light they are }
   FSpace := kInterpolationSpaceLinear;
+  { the filter now owns it }
   SetLength(AFilter.FEffects, Length(AFilter.FEffects) + 1);
   AFilter.FEffects[High(AFilter.FEffects)] := Self;
 end;
 
+{ some work with one kind of numbers only }
 procedure TFilterEffect.SetSpace(Value: TInterpolationSpace);
 begin
   if not FHasFixedSpace then
@@ -401,6 +428,7 @@ end;
 
 procedure TFilterEffect.AddInput(Effect: TFilterEffect);
 begin
+  { what comes from a secret is a secret too }
   IsTainted := IsTainted or Effect.IsTainted;
   SetLength(FInputs, Length(FInputs) + 1);
   FInputs[High(FInputs)] := Effect;
@@ -416,6 +444,7 @@ begin
   Result := FInputs[Index];
 end;
 
+{ where the step may draw, in pixels }
 function TFilterEffect.AbsoluteBounds: TRectF;
 begin
   Result := FFilter.Region;
@@ -424,12 +453,15 @@ begin
   Result := FFilter.MapLocalRectToAbsoluteRect(Result);
 end;
 
+{ what all inputs reach together }
 function TFilterEffect.MapInputs(const R: TRectF): TRectF;
 var
   Input: TFilterEffect;
 begin
+  { the source reaches as far as what it is }
   if (Kind = kFilterEffectSource) and (FInputs = nil) then
     Exit(R);
+  { a step without input fills all that it may }
   if FInputs = nil then
     if FClipsToBounds then
       Exit(AbsoluteBounds)
@@ -440,6 +472,7 @@ begin
     Result.Union(Input.MapRect(R));
 end;
 
+{ how much further this step makes it; most do not }
 function TFilterEffect.MapEffect(const R: TRectF): TRectF;
 begin
   Result := R;
@@ -455,6 +488,7 @@ begin
   Result := False;
 end;
 
+{ it is cut off at its bounds. If it also changes what is empty, it fills them }
 function TFilterEffect.ApplyBounds(const R: TRectF): TRectF;
 begin
   if not FClipsToBounds then
@@ -469,6 +503,7 @@ begin
   Result := ApplyBounds(MapEffect(MapInputs(R)));
 end;
 
+{ made anew by each kind of step }
 function TFilterEffect.MakeFilter(KeepsPremul: Boolean): ISkImageFilter;
 begin
   Result := nil;
@@ -487,6 +522,7 @@ begin
   Result := @Crop;
 end;
 
+{ nothing at all, for steps that have wrong values }
 function TFilterEffect.TransparentBlack: ISkImageFilter;
 var
   Crop: TSkRect;
@@ -495,11 +531,13 @@ begin
     CropRect(Crop));
 end;
 
+{ the input must give its colours in the numbers of this step }
 function TFilterEffect.InputFilter(Index: LongInt): ISkImageFilter;
 begin
   Result := BuildImageFilter(FInputs[Index], FSpace);
 end;
 
+{ a colour given in the page's numbers, for the ones in use here }
 function TFilterEffect.AdaptColor(const Color: TColor): TColor;
 begin
   if FSpace = kInterpolationSpaceSRGB then
@@ -509,6 +547,7 @@ end;
 
 { --- making them --- }
 
+{ changes the numbers only if they differ }
 function TransformInterpolationSpace(const Input: ISkImageFilter; Source, Destination: TInterpolationSpace):
   ISkImageFilter;
 begin
@@ -520,6 +559,7 @@ begin
     Result := SkMakeColorFilterFilter(SkMakeLinearToSRGBColorFilter, Input);
 end;
 
+{ sets what the source gives in both spaces, so that nobody asks it }
 procedure PopulateSourceGraphicImageFilters(Source: TFilterEffect; Space: TInterpolationSpace);
 var
   To_: TInterpolationSpace;
@@ -533,6 +573,7 @@ begin
   end;
 end;
 
+{ each step is made only once, although several others may need it }
 function BuildImageFilter(Effect: TFilterEffect; Space: TInterpolationSpace; NeedsValidPixels: Boolean):
   ISkImageFilter;
 var
@@ -541,6 +582,7 @@ var
 begin
   if Effect = nil then
     Exit(nil);
+  { invalid pixels only have to be put right for those who look at the colours }
   Validates := Effect.MayGiveInvalidPixels and NeedsValidPixels;
   Result := Effect.FImageFilters[Space, Validates];
   if Result <> nil then
@@ -548,6 +590,7 @@ begin
   Original := Effect.MakeFilter(Validates);
   Result := TransformInterpolationSpace(Original, Effect.FSpace, Space);
   Effect.FImageFilters[Space, Validates] := Result;
+  { the one without the change may be needed too }
   if Result <> Original then
     Effect.FImageFilters[Effect.FSpace, Validates] := Original;
 end;
@@ -566,6 +609,7 @@ function TSourceAlpha.MakeFilter(KeepsPremul: Boolean): ISkImageFilter;
 var
   M: TSkColorMatrix;
 begin
+  { all numbers are 0 but the one that keeps the alpha }
   M := Default(TSkColorMatrix);
   M[18] := 1;
   Result := SkMakeColorFilterFilter(SkMakeMatrixColorFilter(M), InputFilter(0));
@@ -598,6 +642,7 @@ var
   Crop: TSkRect;
 begin
   Result := SkMakeBlendFilter(FMode, InputFilter(1), InputFilter(0), CropRect(Crop));
+{ the first input lies above the second }
 end;
 
 { TFEColorMatrix }
@@ -611,9 +656,11 @@ end;
 
 function TFEColorMatrix.AffectsTransparentPixels: Boolean;
 begin
+  { something is added to alpha, so what was empty can be seen }
   Result := (FType = kColorMatrixMatrix) and (Length(FValues) >= 20) and (FValues[19] > 0);
 end;
 
+{ 0 is grey, 1 changes nothing; the numbers are from the specification }
 function SaturateMatrix(S: Single): TSkColorMatrix;
 begin
   Result := Default(TSkColorMatrix);
@@ -629,6 +676,7 @@ begin
   Result[18] := 1;
 end;
 
+{ turns the colours around the axis of the greys }
 function HueRotateMatrix(Hue: Single): TSkColorMatrix;
 var
   Angle, C, S: Single;
@@ -655,6 +703,7 @@ var
   I: LongInt;
   Crop: TSkRect;
 begin
+  { begins with the matrix that changes nothing, which stays if the values are wrong }
   M := Default(TSkColorMatrix);
   for I := 0 to 3 do
     M[I * 6] := 1;
@@ -670,6 +719,7 @@ begin
       if Length(FValues) = 1 then
         M := HueRotateMatrix(FValues[0]);
     kColorMatrixLuminanceToAlpha:
+      { light becomes alpha, and all colours black }
       begin
         M := Default(TSkColorMatrix);
         M[15] := 0.2125;
@@ -701,6 +751,7 @@ begin
   FAlpha := Alpha;
 end;
 
+{ does an alpha of 0 become something else? }
 function TFEComponentTransfer.AffectsTransparentPixels: Boolean;
 var
   Intercept: Double;
@@ -716,6 +767,7 @@ begin
   Result := 255 * Intercept >= 1;
 end;
 
+{ the new value for each of the 256 that there can be }
 function TransferTable(const F: TComponentTransferFunction): TSkColorTable;
 var
   I, K, Count: LongInt;
@@ -727,6 +779,7 @@ begin
     Value := I;
     case F.Kind of
       kTransferTable:
+        { lines between the values of the table }
         if Count > 0 then
         begin
           C := I / Double(255);
@@ -735,10 +788,12 @@ begin
           Second := F.TableValues[Min(K + 1, Count - 1)];
           Value := 255 * (First + (C * (Count - 1) - K) * (Second - First));
         end;
+      { or steps }
       kTransferDiscrete:
         if Count > 0 then
           Value := Single(255 * F.TableValues[Min(Trunc(I * Count / Double(255)), Count - 1)]);
       kTransferLinear: Value := Single(Single(F.Slope * I) + Single(255 * F.Intercept));
+      { a curve, as for the gamma of a screen }
       kTransferGamma: Value := 255 * (F.Amplitude * Power(I / Double(255), Double(F.Exponent)) + F.Offset);
     end;
     { also for what is no number }
@@ -777,6 +832,7 @@ begin
   Result := FOperator = kCompositeArithmetic;
 end;
 
+{ for some operators only the place that both have, or that one has }
 function TFEComposite.MapInputs(const R: TRectF): TRectF;
 var
   A, B: TRectF;
@@ -786,6 +842,7 @@ begin
   case FOperator of
     kCompositeIn: Exit(IntersectRects(A, B));
     kCompositeAtop: Exit(B);
+    { each of the four parts of the sum has its own reach }
     kCompositeArithmetic:
       if not (FK[3] > 0) and not ((FK[1] > 0) and (FK[2] > 0)) then
       begin
@@ -801,6 +858,7 @@ begin
   Result := UnionRects(A, B);
 end;
 
+{ the arithmetic one has a filter of its own; for the others there are ways of mixing }
 function TFEComposite.MakeFilter(KeepsPremul: Boolean): ISkImageFilter;
 const
   kModes: array[TCompositeOperator] of TSkBlendMode = (kSkBlendSrcOver, kSkBlendSrcIn, kSkBlendSrcOut, kSkBlendSrcATop,
@@ -809,6 +867,7 @@ var
   Foreground, Background: ISkImageFilter;
   Crop: TSkRect;
 begin
+  { it can also work with invalid pixels, and puts them right itself if asked to }
   Foreground := BuildImageFilter(FInputs[0], FSpace, not MayGiveInvalidPixels);
   Background := BuildImageFilter(FInputs[1], FSpace, not MayGiveInvalidPixels);
   if FOperator = kCompositeArithmetic then
@@ -832,6 +891,7 @@ begin
   FKernel := Kernel;
 end;
 
+{ the kernel must have just as many numbers as its size says, and its target must be in it }
 function TFEConvolveMatrix.IsValid: Boolean;
 begin
   Result := (FOrder.Width > 0) and (FOrder.Height > 0) and (Int64(FOrder.Width) * FOrder.Height = Length(FKernel)) and
@@ -853,8 +913,10 @@ var
   Crop: TSkRect;
 begin
   if not IsValid then
+    { with wrong values nothing is drawn }
     Exit(TransparentBlack);
   Divisor := FDivisor;
+  { without a divisor the picture stays as bright as it was }
   if Divisor = 0 then
   begin
     for I := 0 to High(FKernel) do
@@ -867,6 +929,7 @@ begin
   What.OffsetX := FTarget.X;
   What.OffsetY := FTarget.Y;
   SetLength(What.Kernel, Length(FKernel));
+  { Skia has the kernel the other way round }
   for I := 0 to High(FKernel) do
     What.Kernel[I] := FKernel[High(FKernel) - I];
   What.Gain := 1 / Divisor;
@@ -885,11 +948,13 @@ begin
   FScale := Scale;
 end;
 
+{ the second input only says how far, so it adds no room }
 function TFEDisplacementMap.MapInputs(const R: TRectF): TRectF;
 begin
   Result := FInputs[0].MapRect(R);
 end;
 
+{ the middle of the colours means no move, so half of the scale each way }
 function TFEDisplacementMap.MapEffect(const R: TRectF): TRectF;
 var
   X, Y: Single;
@@ -940,6 +1005,7 @@ function MapRectForDropShadow(const R: TRectF; StdX, StdY: Single; const Offset:
 begin
   Result := R;
   Result.Offset(Offset.X, Offset.Y);
+  { the shadow, and what throws it }
   Result := UnionRects(MapRectForBlur(Result, StdX, StdY), R);
 end;
 
@@ -985,6 +1051,7 @@ var
   Color: TColor;
   Crop: TSkRect;
 begin
+  { the colour is changed as its input is }
   Color := FColor;
   Color.Alpha := FOpacity * Color.Alpha;
   Color := AdaptColor(Color);
@@ -999,6 +1066,7 @@ constructor TFEFlood.Create(AFilter: TFilter; const Color: TSkColor4f; Opacity: 
 begin
   inherited Create(AFilter);
   FColor := Color;
+  { its opacity goes into the colour }
   FColor.A := FColor.A * Opacity;
   FSpace := kInterpolationSpaceSRGB;
   FHasFixedSpace := True;
@@ -1013,6 +1081,7 @@ end;
 
 { TFELighting }
 
+{ both kinds are the same but for how the light is thrown back }
 constructor TFELighting.CreateDiffuse(AFilter: TFilter; const Color: TColor; SurfaceScale, Constant: Single;
   const Light: TLightSource);
 begin
@@ -1027,6 +1096,7 @@ begin
   FColor := Color;
   FSurfaceScale := SurfaceScale;
   FSpecular := Max(Constant, 0);
+  { the specification allows no more than this }
   FExponent := EnsureRange(Exponent, 1, 128);
   FLight := Light;
 end;
@@ -1039,6 +1109,7 @@ var
   I: LongInt;
   Crop: TSkRect;
 begin
+  { without a light it is dark }
   if not FLight.IsKnown then
     Exit(TransparentBlack);
   What := Default(TSkLighting);
@@ -1047,6 +1118,7 @@ begin
   What.IsSpecular := FSpecular > 0;
   What.Depth := FSurfaceScale;
   K := FDiffuse;
+  { how strong it is thrown back }
   if What.IsSpecular then
   begin
     What.Shininess := FExponent;
@@ -1054,8 +1126,10 @@ begin
   end;
   Color := AdaptColor(FColor).Rgb;
   for I := 0 to 2 do
+    { the colour of the light, times how much of it comes back }
     What.Color[I] := Single((Color shr (16 - 8 * I)) and $FF) * Single(K / 255);
   case FLight.Kind of
+    { a far light has only a direction }
     kSkDistantLight:
       begin
         Azimuth := Deg2rad(FLight.Azimuth);
@@ -1066,6 +1140,7 @@ begin
       end;
     kSkPointLight: What.Location := FLight.Position;
     kSkSpotLight:
+      { a spotlight has a place, a direction, and a cone that it fills }
       begin
         What.Location := FLight.Position;
         What.Direction.X := FLight.PointsAt.X - FLight.Position.X;
@@ -1073,6 +1148,7 @@ begin
         What.Direction.Z := FLight.PointsAt.Z - FLight.Position.Z;
         What.Falloff := FLight.SpecularExponent;
         Angle := FLight.LimitingConeAngle;
+        { without a limit it is half of all directions }
         if (Angle = 0) or (Angle > 90) or (Angle < -90) then
           Angle := 90;
         What.CosCutoff := CosF(Angle * (Single(3.14159265) / 180));
@@ -1105,6 +1181,7 @@ begin
   FRadiusY := Max(RadiusY, 0);
 end;
 
+{ thicker shapes need more room; thinner ones get the same, which does no harm }
 function TFEMorphology.MapEffect(const R: TRectF): TRectF;
 var
   X, Y: Single;
@@ -1154,6 +1231,7 @@ begin
   Kind := kFilterEffectTile;
 end;
 
+{ it fills its bounds, however small its input is }
 function TFETile.MapInputs(const R: TRectF): TRectF;
 begin
   Result := AbsoluteBounds;
@@ -1167,6 +1245,7 @@ begin
   Input := InputFilter(0);
   if Input = nil then
     Exit(nil);
+  { the source has no size of its own but that of the filter }
   if FInputs[0].Kind = kFilterEffectSource then
     Source := FFilter.Region
   else
@@ -1197,6 +1276,7 @@ var
 begin
   X := FFrequencyX;
   Y := FFrequencyY;
+  { the specification has nothing for these, so there is no pattern at all }
   if (X < 0) or (Y < 0) then
   begin
     X := 0;
@@ -1204,11 +1284,13 @@ begin
   end;
   Width := 0;
   Height := 0;
+  { with these the noise fits together when it is repeated }
   if FIsStitched then
   begin
     Width := FloatSaturateToInt(Subregion.Width);
     Height := FloatSaturateToInt(Subregion.Height);
   end;
+  { more than 9 octaves cannot be seen }
   Result := SkMakeShaderFilter(SkMakeNoiseShader(FIsFractal, X / FFilter.Scale, Y / FFilter.Scale, Min(FOctaves, 9),
     FSeed, Width, Height), False, CropRect(Crop));
 end;
