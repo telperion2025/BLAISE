@@ -13,6 +13,7 @@ uses
   v8.zone;
 
 type
+  { what the bytecode at a place does, and so what there is to remember }
   TFeedbackSlotKind = (
     { the second place of the ones that need two }
     kInvalid,
@@ -40,12 +41,14 @@ const
   { of JumpLoop: how deep a loop can be }
   kMaxOsrUrgency = 6;
 
+{ one or two places }
 function FeedbackSlotSize(Kind: TFeedbackSlotKind): LongInt;
 
 implementation
 
 function FeedbackSlotSize(Kind: TFeedbackSlotKind): LongInt;
 begin
+  { a small number is enough for these. The others also need a map }
   if Kind in [TFeedbackSlotKind.kForIn, TFeedbackSlotKind.kInstanceOf, TFeedbackSlotKind.kTypeOf,
     TFeedbackSlotKind.kCompareOp, TFeedbackSlotKind.kBinaryOp, TFeedbackSlotKind.kLiteral,
     TFeedbackSlotKind.kJumpLoop] then
@@ -58,6 +61,7 @@ function TFeedbackVectorSpec.AddSlot(Kind: TFeedbackSlotKind): LongInt;
 begin
   Result := FKinds.Count;
   FKinds.Add(Kind);
+  { the second place only takes up room }
   if FeedbackSlotSize(Kind) = 2 then
     FKinds.Add(TFeedbackSlotKind.kInvalid);
 end;

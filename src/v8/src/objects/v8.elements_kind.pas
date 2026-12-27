@@ -19,10 +19,15 @@ type
     BIGUINT64_ELEMENTS, BIGINT64_ELEMENTS, UINT8_CLAMPED_ELEMENTS, FLOAT32_ELEMENTS, FLOAT64_ELEMENTS,
     FLOAT16_ELEMENTS, NO_ELEMENTS);
 
+{ the kind that may have holes, for the same kind of values }
 function GetHoleyElementsKind(Kind: TElementsKind): TElementsKind; inline;
+{ whether they are kept as plain Doubles }
 function IsDoubleElementsKind(Kind: TElementsKind): Boolean; inline;
+{ whether all of them are small numbers }
 function IsSmiElementsKind(Kind: TElementsKind): Boolean; inline;
+{ whether they are in an ordinary array that can grow and be changed }
 function IsFastElementsKind(Kind: TElementsKind): Boolean; inline;
+{ whether some of them may be missing }
 function IsHoleyElementsKind(Kind: TElementsKind): Boolean; inline;
 
 implementation
@@ -31,6 +36,7 @@ function GetHoleyElementsKind(Kind: TElementsKind): TElementsKind;
 begin
   Result := Kind;
   if Kind < TElementsKind.SHARED_ARRAY_ELEMENTS then
+    { the holey kind always comes right after the packed one }
     Result := TElementsKind(Ord(Kind) or 1);
 end;
 
