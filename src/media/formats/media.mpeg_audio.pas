@@ -19,6 +19,7 @@ function MpegAudioDuration(const Data: TBytes; out Duration: Double): Boolean;
 implementation
 
 const
+  { of the head of a frame, which is 4 bytes with all that is needed }
   kHeaderSize = 4;
   { of the head of an ID3 tag }
   kID3HeaderSize = 10;
@@ -30,6 +31,8 @@ const
   kLayerReserved = 0;
   { by version and layer, the column in kBitrates }
   kVersionLayerMap: array[0..3, 0..3] of Byte = ((5, 4, 4, 3), (5, 5, 5, 5), (5, 4, 4, 3), (5, 2, 1, 0));
+  { in thousands of bits a second. Neither the first nor the last row can be used: one leaves the rate open, the other
+    is forbidden }
   kBitrates: array[0..15, 0..5] of Word = (
     (0, 0, 0, 0, 0, 0), (32, 32, 32, 32, 8, 0), (64, 48, 40, 48, 16, 0), (96, 56, 48, 56, 24, 0),
     (128, 64, 56, 64, 32, 0), (160, 80, 64, 80, 40, 0), (192, 96, 80, 96, 48, 0), (224, 112, 96, 112, 56, 0),
@@ -42,17 +45,20 @@ const
 
 type
   TFrameHeader = record
+    { the last one with its head, so that the next frame can be found }
     SampleRate, SampleCount, FrameSize: LongInt;
     { does it hold no sound, but tell something about the file? }
     IsMetadata: Boolean;
   end;
 
+{ reads the head of the frame at Start. False if there is none, and then the sound has ended }
 function ParseHeader(const Data: TBytes; Start: SizeInt; out Header: TFrameHeader): Boolean;
 var
   Version, Layer, Bitrate, Tag: LongInt;
   IsPadded, IsMono: Boolean;
 begin
   Header := Default(TFrameHeader);
+  { a frame begins with eleven bits that are set }
   if (Start + kHeaderSize > Length(Data)) or (Data[Start] <> $FF) or (Data[Start + 1] and $E0 <> $E0) then
     Exit(False);
   Version := Data[Start + 1] shr 3 and 3;
@@ -63,8 +69,10 @@ begin
   Header.SampleRate := kSampleRates[Data[Start + 2] shr 2 and 3, Version];
   if (Bitrate = 0) or (Header.SampleRate = 0) then
     Exit(False);
+  { one more unit, so that on the average the rate is what it should be }
   IsPadded := Data[Start + 2] and 2 <> 0;
   IsMono := Data[Start + 3] shr 6 = 3;
+  { how many samples there are, for each of the two sides }
   if Layer = kLayer1 then
     Header.SampleCount := 384
   else if (Layer = kLayer3) and (Version <> kVersion1) then
@@ -73,17 +81,20 @@ begin
     Header.SampleCount := 1152;
   if Layer = kLayer1 then
   begin
+    { Layer I counts in units of 4 bytes, the others in bytes }
     Header.FrameSize := 4 * (12 * Bitrate * 1000 div Header.SampleRate);
     if IsPadded then
       Inc(Header.FrameSize, 4);
   end
   else
   begin
+    { bits by 8, for as long as the samples take }
     Header.FrameSize := Header.SampleCount div 8 * Bitrate * 1000 div Header.SampleRate;
     if IsPadded then
       Inc(Header.FrameSize);
   end;
   Result := True;
+  { only Layer III has such a frame }
   if Layer <> kLayer3 then
     Exit;
   { Xing or Info, after what a frame without sound has there }
@@ -91,9 +102,11 @@ begin
     Tag := 32
   else
     Tag := 17;
+  { with one side there is less to tell about: 17 and 9 }
   if IsMono then
     Tag := (Tag + 2) div 2;
   Inc(Tag, kHeaderSize);
+  { it would be outside of the frame, or of the file }
   if (Tag + 4 > Header.FrameSize) or (Start + Tag + 4 > Length(Data)) then
     Exit;
   Inc(Tag, Start);
@@ -108,6 +121,7 @@ var
   Size: SizeInt;
 begin
   Result := 0;
+  { there may be more than one, each with ID3 in front }
   while (Result + kID3HeaderSize <= Length(Data)) and (Data[Result] = Ord('I')) and (Data[Result + 1] = Ord('D'))
     and (Data[Result + 2] = Ord('3')) do
   begin
@@ -129,9 +143,11 @@ begin
   Duration := 0;
   Place := EndOfTags(Data);
   Result := False;
+  { from frame to frame, without a look into them }
   while ParseHeader(Data, Place, Header) do
   begin
     Result := True;
+    { a frame that only tells something is not heard }
     if not Header.IsMetadata then
       Duration := Duration + Header.SampleCount / Double(Header.SampleRate);
     Inc(Place, Header.FrameSize);
