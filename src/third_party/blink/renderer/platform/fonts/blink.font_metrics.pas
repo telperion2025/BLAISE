@@ -94,6 +94,8 @@ function LRoundF(Value: Single): LongInt;
 
 implementation
 
+{ C rounds away from zero, Pascal to even numbers; the results must be
+  Chromium's }
 function LRoundF(Value: Single): LongInt;
 begin
   if Value < 0 then Result := -Trunc(Double(0.5) - Value)
@@ -108,6 +110,7 @@ begin
   Result.Descent := ADescent;
 end;
 
+{ the smallest numbers, so that the first real height wins in Unite }
 class function TFontHeight.Empty: TFontHeight;
 begin
   Result.Ascent := TLayoutUnit.Min;
@@ -129,18 +132,21 @@ begin
   Result := (Other.Ascent <= Ascent) and (Other.Descent <= Descent);
 end;
 
+{ half of what line-height adds goes above and half below }
 procedure TFontHeight.AddLeading(const LeadingSpace: TFontHeight);
 begin
   Ascent := Ascent + LeadingSpace.Ascent;
   Descent := Descent + LeadingSpace.Descent;
 end;
 
+{ downwards by Delta: less above and more below }
 procedure TFontHeight.Move(const Delta: TLayoutUnit);
 begin
   Ascent := Ascent - Delta;
   Descent := Descent + Delta;
 end;
 
+{ the height that has room for both }
 procedure TFontHeight.Unite(const Other: TFontHeight);
 begin
   Ascent := MaxLayoutUnit(Ascent, Other.Ascent);
@@ -165,11 +171,14 @@ end;
 
 { TFontMetrics }
 
+{ all measures as if there was no font }
 procedure TFontMetrics.Reset;
 begin
   Self := Default(TFontMetrics);
 end;
 
+{ lines stand on whole pixels, so the rounded number is kept beside the exact
+  one }
 procedure TFontMetrics.SetAscent(Value: Single);
 begin
   FFloatAscent := Value;
@@ -182,6 +191,7 @@ begin
   FDescent := LRoundF(Value);
 end;
 
+{ a value that is set is a measured one }
 procedure TFontMetrics.SetXHeight(Value: Single);
 begin
   FXHeight := Value;
@@ -194,17 +204,22 @@ begin
   FHasZeroWidth := True;
 end;
 
+{ how far each of the baselines is from the top of the letters }
 function TFontMetrics.FloatAscentTo(Baseline: TFontBaseline; ApplyBaselineTable: Boolean): Single;
 begin
   case Baseline of
     kAlphabeticBaseline: Result := FFloatAscent;
+    { in the middle of the height, for vertical text }
     kCentralBaseline: Result := FloatHeight / 2;
     kTextUnderBaseline: Result := FloatHeight;
+    { fonts for Chinese say where it is; without that it is the bottom }
     kIdeographicUnderBaseline:
       if ApplyBaselineTable and IdeographicBaseline.HasValue then Result := FFloatAscent - IdeographicBaseline.Value
       else Result := FloatHeight;
+    { in the middle of the small letters }
     kXMiddleBaseline: Result := FFloatAscent - FXHeight / 2;
     kMathBaseline: Result := FFloatAscent * Single(0.5);
+    { where the letters of Indian scripts hang from }
     kHangingBaseline:
       if ApplyBaselineTable and HangingBaseline.HasValue then Result := FFloatAscent - HangingBaseline.Value
       else Result := FFloatAscent * Single(0.2);
@@ -212,6 +227,7 @@ begin
   end;
 end;
 
+{ the rest of the height, whatever the ascent was }
 function TFontMetrics.FloatDescentTo(Baseline: TFontBaseline; ApplyBaselineTable: Boolean): Single;
 begin
   if Baseline = kAlphabeticBaseline then Result := FFloatDescent
@@ -223,10 +239,12 @@ begin
   Result := FFloatAscent + FFloatDescent;
 end;
 
+{ the same in whole pixels, rounded in the same places as the original }
 function TFontMetrics.AscentTo(Baseline: TFontBaseline; ApplyBaselineTable: Boolean): LongInt;
 begin
   case Baseline of
     kAlphabeticBaseline: Result := FAscent;
+    { the odd pixel goes above }
     kCentralBaseline: Result := Height - Height div 2;
     kTextUnderBaseline: Result := Height;
     kIdeographicUnderBaseline:
@@ -242,6 +260,7 @@ begin
   end;
 end;
 
+{ so that both together are always the height }
 function TFontMetrics.DescentTo(Baseline: TFontBaseline; ApplyBaselineTable: Boolean): LongInt;
 begin
   if Baseline = kAlphabeticBaseline then Result := FDescent
@@ -253,6 +272,7 @@ begin
   Result := FAscent + FDescent;
 end;
 
+{ moves a height from one baseline to another }
 function TFontMetrics.ConvertBaseline(Value: Single; To_, From: TFontBaseline): Single;
 begin
   if From = To_ then Result := Value
@@ -294,6 +314,7 @@ begin
   FLineSpacing := Value;
 end;
 
+{ a font can also claim that it is 0, which is of no use }
 function TFontMetrics.HasXHeight: Boolean;
 begin
   Result := FHasXHeight and (FXHeight > 0);
@@ -334,11 +355,13 @@ begin
   Result := TLayoutUnit.FromFloatRound(FLineSpacing);
 end;
 
+{ with fractions of a pixel, for lines that keep them }
 function TFontMetrics.GetFloatFontHeight(Baseline: TFontBaseline): TFontHeight;
 begin
   Result := TFontHeight.Create(FixedAscent(Baseline), FixedDescent(Baseline));
 end;
 
+{ in whole pixels, as most lines are }
 function TFontMetrics.GetFontHeight(Baseline: TFontBaseline): TFontHeight;
 begin
   Result := TFontHeight.Create(LayoutUnit(AscentTo(Baseline)), LayoutUnit(DescentTo(Baseline)));

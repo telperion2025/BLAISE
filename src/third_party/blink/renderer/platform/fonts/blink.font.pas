@@ -23,6 +23,8 @@ uses blink.heap, blink.hash_map, blink.atomic_string, blink.layout_unit, blink.u
   blink.font_description, blink.simple_font_data, blink.font_cache, blink.run_segmenter, harfbuzz.shaper;
 
 type
+  { characters that are still without a glyph, so that only fonts that have one
+    of them are tried }
   THintCharList = TArray<LongInt>;
 
   { a font, and the characters for which it is to be used }
@@ -223,6 +225,7 @@ implementation
 uses blink.string_functions, blink.math_functions, blink.character, icu.uscript;
 
 const
+  { the letter for water: a square one that every Chinese or Japanese font has }
   kCjkWaterCharacter = $6C34;
 
 { --- TFontDataForRangeSet --- }
@@ -241,6 +244,7 @@ begin
   inherited;
 end;
 
+{ no ranges at all means that the font is for every character }
 function TFontDataForRangeSet.Contains(C: LongInt): Boolean;
 begin
   Result := (FRanges = nil) or FRanges.Contains(C);
@@ -285,6 +289,8 @@ begin
   Insert(Face, FFaces, Length(FFaces));
 end;
 
+{ the first face wins, as in the cascade; the first of all is better than
+  nothing for the measures }
 function TSegmentedFontData.FontDataForCharacter(C: LongInt): TSimpleFontData;
 var Face: TFontDataForRangeSet;
 begin
@@ -306,6 +312,7 @@ begin
   Result := True;
 end;
 
+{ one that is still loading is enough for the whole family to be loading }
 function TSegmentedFontData.IsLoading: Boolean;
 var Face: TFontDataForRangeSet;
 begin
@@ -327,6 +334,7 @@ begin
   Result := True;
 end;
 
+{ text must not be shown half, so one hidden face hides it all }
 function TSegmentedFontData.ShouldSkipDrawing: Boolean;
 var Face: TFontDataForRangeSet;
 begin
@@ -344,6 +352,8 @@ begin
   FSelector := Selector;
 end;
 
+{ the fonts belong to the garbage collector, so all that are remembered must be
+  named here }
 procedure TFontFallbackList.Trace(Visitor: TVisitor);
 var Data: TFontData;
 begin
@@ -372,15 +382,20 @@ end;
 function TFontFallbackList.GetFontData: TFontData;
 var Family: TFontFamily;
 begin
+  { the names in the style come first, one with each call }
   while FFamilyIndex < Length(FDescription.Family) do
   begin
     Family := FDescription.Family[FFamilyIndex];
     Inc(FFamilyIndex);
     Result := nil;
+    { the selector knows @font-face and names such as serif }
     if FSelector <> nil then Result := FSelector.GetFontData(FDescription, Family);
+    { then the fonts of the computer }
     if (Result = nil) and not Family.Name.IsEmpty then Result := FontCache.GetFontData(FDescription, Family.Name);
     if Result <> nil then Exit;
   end;
+  { none is left: only the standard font of the settings can still come, and
+    then something that always exists }
   FFamilyIndex := -1;
   if FSelector <> nil then
   begin
@@ -390,17 +405,23 @@ begin
   Result := FontCache.GetLastResortFallbackFont(FDescription);
 end;
 
+{ finds fonts only when somebody asks for one so far back in the list }
 function TFontFallbackList.FontDataAt(I: LongInt): TFontData;
 begin
+  { it was found before }
   if I < Length(FFonts) then Exit(FFonts[I]);
+  { the list ended before }
   if FFamilyIndex < 0 then Exit(nil);
   Result := GetFontData;
   if Result = nil then Exit;
   Insert(Result, FFonts, Length(FFonts));
+  { remembered, so that nobody has to go through all of them later }
   if Result.IsLoadingFallback then FHasLoadingFallback := True;
   if Result.IsCustomFont then FHasCustomFont := True;
 end;
 
+{ the font whose measures stand for all of the text: the first that is loaded
+  and has the character C }
 function TFontFallbackList.DeterminePrimary(C: LongInt; ShouldContainGlyph: Boolean): TSimpleFontData;
 var ShouldLoad: Boolean; Data: TFontData; Segmented: TSegmentedFontData; I, J: LongInt;
 begin
@@ -418,12 +439,17 @@ begin
       Exit(FontCache.GetLastResortFallbackFont(FDescription));
     end;
     if Data.IsSegmented then Segmented := TSegmentedFontData(Data) else Segmented := nil;
+    { a face for other characters can't be the first one }
     if (Segmented <> nil) and not Segmented.ContainsCharacter(C) then Continue;
     Result := Data.FontDataForCharacter(C);
+    { the place where a missing glyph would show its box }
     if ShouldContainGlyph and (Result.GlyphForCharacter(C) = 0) then Continue;
+    { a font that is there is the answer; the rest is about those that are not
+      there yet }
     if not Result.IsLoadingFallback then Exit;
     if Segmented <> nil then
     begin
+      { another face of the same family may be ready already }
       for J := 0 to Segmented.FaceCount - 1 do
         if not Segmented.FaceAt[J].FontData.IsLoadingFallback then Exit(Segmented.FaceAt[J].FontData);
       if Data.IsLoading then ShouldLoad := False;
@@ -437,6 +463,7 @@ begin
   end;
 end;
 
+{ the four that follow are found once and then kept }
 function TFontFallbackList.PrimaryWithSpace: TSimpleFontData;
 begin
   if FPrimaryWithSpace = nil then FPrimaryWithSpace := DeterminePrimary(kSpaceCharacter);
@@ -461,6 +488,8 @@ begin
   Result := FPrimaryForTabSize;
 end;
 
+{ the features depend only on the style, so they are worked out once for all
+  text in it }
 procedure TFontFallbackList.ComputeFeatures;
 begin
   FHasFeatures := True;
@@ -477,6 +506,8 @@ end;
 
 function TFontFallbackList.HasNonInitialFeatures: Boolean;
 begin
+  { a font from the page may have features of its own, which are not known
+    before it is asked }
   if FHasCustomFont then Exit(True);
   if not FHasFeatures then ComputeFeatures;
   Result := FHasNonInitialFeatures;
@@ -485,6 +516,7 @@ end;
 function TFontFallbackList.ShouldSkipDrawing: Boolean;
 var Data: TFontData;
 begin
+  { only then can there be one that hides its text }
   if FHasLoadingFallback then
     for Data in FFonts do
       if Data.ShouldSkipDrawing then Exit(True);
@@ -503,10 +535,12 @@ procedure TFontFallbackMap.Trace(Visitor: TVisitor);
 var I: LongInt;
 begin
   Visitor.Trace(FSelector);
+  { weak: a list that no style uses any more may go }
   for I := 0 to High(FLists) do Visitor.TraceWeak(FLists[I]);
   inherited;
 end;
 
+{ the hash runs over on purpose }
 {$push}{$Q-}{$R-}
 function TFontFallbackMap.Get(const Description: TFontDescription): TFontFallbackList;
 var Hash: LongWord; Entry: THashMap<LongWord, LongInt>.PEntry; I: LongInt; Lists: TArray<TFontFallbackList>;
@@ -514,12 +548,15 @@ begin
   Hash := Description.GetHash;
   while True do
   begin
+    { the place is the hash; if another style sits there, the next one is
+      tried }
     Entry := FPlaces.Find(Hash);
     if Entry = nil then Break;
     Result := FLists[Entry.Value];
     if (Result <> nil) and (Result.FDescription = Description) then Exit;
     Inc(Hash);
   end;
+  { many styles come and go, so the table is put in order when it has doubled }
   if Length(FLists) >= FLimit then
   begin
     { without those that nobody has }
@@ -534,6 +571,7 @@ begin
   Put(Result);
 end;
 
+{ only for a list that is known to be new }
 procedure TFontFallbackMap.Put(List: TFontFallbackList);
 var Hash: LongWord;
 begin
@@ -548,11 +586,13 @@ procedure TFontFallbackMap.InvalidateAll;
 var List: TFontFallbackList;
 begin
   for List in FLists do
+    { whoever still holds one sees by this that it must ask for a new one }
     if List <> nil then List.MarkInvalid;
   FLists := nil;
   FPlaces.Clear;
 end;
 
+{ not all lists are touched when one font of the page arrives }
 procedure TFontFallbackMap.FontsNeedUpdate(Reason: TFontInvalidationReason);
 var I: LongInt; List: TFontFallbackList;
 begin
@@ -565,7 +605,9 @@ begin
   begin
     List := FLists[I];
     if List = nil then Continue;
+    { a loaded font changes only those texts that waited for one }
     if (Reason = kFontFaceLoaded) and not List.HasLoadingFallback then Continue;
+    { and one that is taken away only those that had one }
     if (Reason = kFontFaceDeleted) and not List.HasCustomFont then Continue;
     List.MarkInvalid;
     FLists[I] := nil;
@@ -583,6 +625,7 @@ constructor TFontSelector.Create;
 begin
   inherited Create;
   Settings := TGenericFontFamilySettings.Create;
+  { the settings of the system may change while the page is open }
   FontCache.AddClient(Self);
 end;
 
@@ -592,6 +635,7 @@ begin
   inherited;
 end;
 
+{ made late, as many selectors never shape any text }
 function TFontSelector.GetMap: TFontFallbackMap;
 begin
   if FMap = nil then FMap := TFontFallbackMap.Create(Self);
@@ -603,6 +647,8 @@ begin
   if FMap <> nil then FMap.InvalidateAll;
 end;
 
+{ this one knows only the general names; the selector of a document knows
+  @font-face too }
 function TFontSelector.GetFontData(const Description: TFontDescription; const Family: TFontFamily): TFontData;
 var Name: TAtomicString;
 begin
@@ -611,6 +657,7 @@ begin
   Result := FontCache.GetFontData(Description, Name);
 end;
 
+{ there is nothing to load for the fonts of the computer }
 procedure TFontSelector.WillUseFontData(const Description: TFontDescription; const Family: TFontFamily;
   const Text: UnicodeString);
 begin
@@ -621,6 +668,8 @@ procedure TFontSelector.WillUseRange(const Description: TFontDescription; const 
 begin
 end;
 
+{ turns a name such as serif into the name of a real family, by the script of
+  the text }
 function TFontSelector.FamilyNameFromSettings(const Description: TFontDescription;
   const Family: TFontFamily): TAtomicString;
 var Script: UScriptCode; Name: UnicodeString; IsStandard: Boolean;
@@ -628,10 +677,12 @@ begin
   Name := Family.Name.Text;
   IsStandard := Description.GenericFamily in [kStandardFamily, kWebkitBodyFamily];
   Result := TAtomicString.Create('');
+  { a name in quotes is a real one, even if it is spelled like a general one }
   if not IsStandard and not Family.IsGeneric and (Name <> '-webkit-standard') then Exit;
   if (Description.GenericFamily <> kWebkitBodyFamily) and (Name = '-webkit-standard') and not Family.IsGeneric then
     Exit;
   Script := Description.GetScript;
+  { no name was given at all }
   if IsStandard then Exit(Settings.NameOf(kStandardFamily, Script));
   if Name = 'serif' then Result := Settings.NameOf(kSerifFamily, Script)
   else if Name = 'sans-serif' then Result := Settings.NameOf(kSansSerifFamily, Script)
@@ -664,10 +715,12 @@ begin
 end;
 
 function TFontFallbackIterator.HasNext: Boolean;
+{ false once even the box of the first font was given }
 begin
   Result := FStage <> kOutOfLuck;
 end;
 
+{ whether Value is in List; these lists are short }
 function Contains(const List: TArray<LongInt>; Value: LongInt): Boolean;
 var Item: LongInt;
 begin
@@ -676,6 +729,8 @@ begin
   Result := False;
 end;
 
+{ whether it is worth to load or use this face for the characters that are
+  left }
 function TFontFallbackIterator.RangeSetContributesForHint(const Hints: THintCharList;
   Face: TFontDataForRangeSet): Boolean;
 var Hint: LongInt; Other: TFontDataForRangeSet; IsComing: Boolean;
@@ -683,6 +738,7 @@ begin
   for Hint in Hints do
   begin
     if not Face.Contains(Hint) then Continue;
+    { one that is ready, or comes with the page itself, costs nothing }
     if not Face.IsPendingCustomFont or Face.IsPendingDataUrlCustomFont then Exit(True);
     { another one that is loading has it: no need for this one, too }
     IsComing := False;
@@ -692,19 +748,26 @@ begin
   Result := False;
 end;
 
+{ gives Candidate, or goes on if this typeface was given before }
 function TFontFallbackIterator.UniqueOrNext(Candidate: TFontDataForRangeSet;
   const Hints: THintCharList): TFontDataForRangeSet;
 var ID: LongInt;
 begin
+  { the system had no font for it }
   if Candidate.FontData = nil then Exit(Next(Hints));
+  { the same typeface can come under two names, which would only repeat what
+    failed }
   ID := LongInt(Candidate.FontData.PlatformData.Typeface.UniqueID);
   if Contains(FReturned, ID) then Exit(Next(Hints));
   { with only some of its characters it may come again }
   if Candidate.IsEntireRange then Insert(ID, FReturned, Length(FReturned));
+  { kept for the end, when its box has to stand for the missing character }
   if FFirstCandidate = nil then FFirstCandidate := Candidate;
   Result := Candidate;
 end;
 
+{ going through all characters costs time, so it is only asked for where faces
+  have ranges }
 function TFontFallbackIterator.NeedsHintList: Boolean;
 var Data: TFontData;
 begin
@@ -714,9 +777,11 @@ begin
   Result := (Data <> nil) and Data.IsSegmented;
 end;
 
+{ asks the system for a font that has one of these characters }
 function TFontFallbackIterator.UniqueSystemFontForHintList(const Hints: THintCharList): TSimpleFontData;
 var Hint, I: LongInt;
 begin
+  { nothing is left to look for }
   if Hints = nil then Exit(nil);
   { one that says which language it is }
   Hint := Hints[0];
@@ -726,16 +791,20 @@ begin
       Hint := Hints[I];
       Break;
     end;
+  { asking twice for the same character would give the same font }
   if (Hint = 0) or Contains(FAsked, Hint) then Exit(nil);
   Insert(Hint, FAsked, Length(FAsked));
   Result := FontCache.FallbackFontForCharacter(FList.FDescription, Hint);
 end;
 
+{ the stages: fonts of the style, a face of one of them, fonts of the system,
+  and last the first font again }
 function TFontFallbackIterator.Next(const Hints: THintCharList): TFontDataForRangeSet;
 var Data: TFontData; Font: TSimpleFontData; Segmented: TSegmentedFontData; Face: TFontDataForRangeSet;
 begin
   case FStage of
     kOutOfLuck: Exit(TFontDataForRangeSet.Create);
+    { pictures want a font with pictures before anything else }
     kFallbackPriorityFonts:
     begin
       FStage := kSystemFonts;
@@ -747,6 +816,7 @@ begin
       Font := UniqueSystemFontForHintList(Hints);
       if Font = nil then
       begin
+        { the system knows none either }
         FStage := kFirstCandidateForNotdefGlyph;
         Font := FontCache.GetLastResortFallbackFont(FList.FDescription);
       end;
@@ -761,6 +831,7 @@ begin
     end;
   end;
   Data := FList.FontDataAt(FFontIndex);
+  { the list of the style is at its end }
   if Data = nil then
   begin
     if IsNonTextFallbackPriority(FPriority) then FStage := kFallbackPriorityFonts else FStage := kSystemFonts;
@@ -774,27 +845,34 @@ begin
     Exit(UniqueOrNext(TFontDataForRangeSet.Create(TSimpleFontData(Data)), Hints));
   end;
   Segmented := TSegmentedFontData(Data);
+  { the first face of this family }
   if FStage <> kSegmentedFace then
   begin
     FFaceIndex := 0;
     FStage := kSegmentedFace;
   end;
   Face := Segmented.FaceAt[FFaceIndex];
+  { this one is used up, whatever comes of it }
   Inc(FFaceIndex);
+  { the last one: go on with the next family after it }
   if FFaceIndex = Segmented.FaceCount then
   begin
     FStage := kFontGroupFonts;
     Inc(FFontIndex);
   end;
+  { a face without any of the characters is not even loaded }
   if RangeSetContributesForHint(Hints, Face) then
   begin
+    { this is what makes a font from the page come over the network }
     if Face.FontData.CustomFontData <> nil then Face.FontData.CustomFontData.BeginLoadIfNeeded;
     if not Face.FontData.IsLoading then Exit(UniqueOrNext(Face, Hints));
+    { remembered, so that no second one is loaded for the same characters }
     Insert(Face, FLoading, Length(FLoading));
   end;
   Result := Next(Hints);
 end;
 
+{ two that stand at the same place will give the same fonts }
 class operator TFontFallbackIterator.Equal(const A, B: TFontFallbackIterator): Boolean;
 var I: LongInt;
 begin
@@ -815,6 +893,8 @@ begin
   Result.IsSpaces := AnIsSpaces;
 end;
 
+{ a number of spaces grows with letter-spacing and word-spacing, a length does
+  not }
 function TTabSize.GetPixelSize(SpaceWidth, LetterSpacing, WordSpacing: Single): Single;
 begin
   Result := Value;
@@ -850,6 +930,8 @@ var
 function TFont.FallbackList: TFontFallbackList;
 begin
   if (FList <> nil) and FList.IsValid then Exit(FList);
+  { all fonts of one document share a map, so that the same style is looked up
+    once }
   if FSelector <> nil then FList := FSelector.FallbackMap.Get(FDescription)
   else
   begin
@@ -868,6 +950,8 @@ begin
   Result := @FDescription;
 end;
 
+{ the same list means the same style; only without lists do the styles have to
+  be compared }
 function TFont.IsEqual(Other: TFont): Boolean;
 begin
   if (FList <> nil) and FList.IsValid and (Other.FList <> nil) and Other.FList.IsValid then Exit(FList = Other.FList);
@@ -904,6 +988,7 @@ begin
   Result := PrimaryFont.SpaceWidth + FDescription.LetterSpacing;
 end;
 
+{ False if tabs have no width; then Width is only the space between letters }
 function TFont.TabWidthInternal(FontData: TSimpleFontData; const TabSize: TTabSize; out Width: Single): Boolean;
 var LetterSpacing: Single;
 begin
@@ -920,12 +1005,15 @@ begin
   TabWidthInternal(FontData, TabSize, Result);
 end;
 
+{ to the next stop: tabs stand at multiples of Width from the beginning of the
+  line }
 function TFont.TabWidth(FontData: TSimpleFontData; const TabSize: TTabSize; Position: Single): Single;
 var Width, Past: Single;
 begin
   Width := TabWidth(FontData, TabSize);
   if Width = 0 then Exit(FDescription.LetterSpacing);
   Past := Fmod(Position, Width);
+  { the remainder of a negative position is negative too }
   if Past < 0 then Past := Past + Width;
   Result := Width - Past;
   { less than half a space is no gap }
@@ -939,6 +1027,7 @@ begin
   if not TabWidthInternal(FontData, TabSize, Width) then Exit(TLayoutUnit.FromFloatCeil(Width));
   Past := Fmod(Position.ToFloat, Width);
   if Past < 0 then Past := Past + Width;
+  { rounded down, so that the line does not grow over the stop }
   Result := TLayoutUnit.FromFloatFloor(Width - Past);
   if Result.ToFloat < FontData.SpaceWidth / 2 then Result := TLayoutUnit.Clamp(Result + Width);
 end;
@@ -958,12 +1047,14 @@ begin
   Result := FallbackList.HasNonInitialFeatures;
 end;
 
+{ tells the selector which characters are coming, so that it can begin to load }
 procedure TFont.WillUseFontData(const Text: UnicodeString);
 begin
   if (FSelector = nil) or (FDescription.Family = nil) or FDescription.Family[0].Name.IsEmpty then Exit;
   FSelector.WillUseFontData(FDescription, FDescription.Family[0], Text);
 end;
 
+{ a font without a list was not used yet, so nothing can be out of date }
 function TFont.IsFallbackValid: Boolean;
 begin
   Result := (FList = nil) or FList.IsValid;

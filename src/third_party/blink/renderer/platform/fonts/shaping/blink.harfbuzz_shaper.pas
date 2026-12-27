@@ -89,6 +89,7 @@ type
     function FontFeatureToUse(RunCase: TSmallCapsBehavior): TFontVariantCaps;
   end;
 
+{ looks into the font only if there is something to look for }
 class function TCapsSupport.Create(Face: THbFace; Requested: TFontVariantCaps; IsSynthesisAllowed: Boolean;
   Script: THbScript): TCapsSupport;
 begin
@@ -102,6 +103,7 @@ begin
     Result.DetermineFontSupport;
 end;
 
+{ whether the font has the feature for this script }
 function TCapsSupport.Supports(const Feature: AnsiString): Boolean;
 var
   Table: THbLayoutTable;
@@ -111,6 +113,7 @@ var
 begin
   Table := FFace.Gsub;
   if not Table.HasData then
+    { a font without substitutions has no features at all }
     Exit(False);
   HbTagsFromScriptAndLanguage(FScript, '', Scripts, Languages);
   Table.SelectScript(Scripts, Script, Chosen);
@@ -121,6 +124,8 @@ begin
   Result := False;
 end;
 
+{ what the font has decides whether it, something close to it, or a smaller font
+  is used }
 procedure TCapsSupport.DetermineFontSupport;
 begin
   case FRequested of
@@ -138,6 +143,8 @@ begin
       end;
     kPetiteCaps:
       if not Supports('pcap') then
+        { petite capitals are only a little smaller, so small ones can stand for
+          them }
         if Supports('smcp') then
           FSupport := kFallback
         else
@@ -154,6 +161,7 @@ begin
           FSupport := kNone;
           FSynthesis := kBothToSmallCaps;
         end;
+    { capitals become small ones and small letters stay }
     kUnicase:
       if not Supports('unic') then
       begin
@@ -165,15 +173,19 @@ begin
       end;
     kTitlingCaps:
       if not Supports('titl') then
+        { titling capitals can't be imitated }
         FSupport := kNone;
   end;
 end;
 
+{ letters of both kinds are treated differently, so they can't be shaped
+  together }
 function TCapsSupport.NeedsRunCaseSplitting: Boolean;
 begin
   Result := (FSupport <> kFull) and (FRequested <> kTitlingCaps) and FIsSynthesisAllowed;
 end;
 
+{ the smaller font is for those letters that the style wants small }
 function TCapsSupport.NeedsSyntheticFont(RunCase: TSmallCapsBehavior): Boolean;
 begin
   Result := NeedsRunCaseSplitting and (FSupport = kNone) and
@@ -186,20 +198,25 @@ begin
   Result := kKeepSameCase;
   if (FSupport = kFull) or not FIsSynthesisAllowed then
     Exit;
+  { for unicase capitals are turned into small letters, and the feature makes
+    capitals of them }
   if (RunCase = kSmallCapsSameCase) and (FSupport = kFallback) and
     (FSynthesis in [kBothToSmallCaps, kUpperToSmallCaps]) then
     Result := kLowerCase
   else if (RunCase = kSmallCapsUppercaseNeeded) and (FSupport = kNone) and
+    { the smaller font gets capitals }
     (FSynthesis in [kLowerToSmallCaps, kBothToSmallCaps]) then
     Result := kUpperCase;
 end;
 
+{ with a feature of the font, letters need no change }
 function TCapsSupport.FontFeatureToUse(RunCase: TSmallCapsBehavior): TFontVariantCaps;
 begin
   Result := kCapsNormal;
   if FSupport = kFull then
     Result := FRequested
   else if FSupport = kFallback then
+    { the feature closest to it }
     if FRequested = kAllPetiteCaps then
       Result := kAllSmallCaps
     else if (FRequested = kPetiteCaps) or (FRequested = kUnicase) and (RunCase = kSmallCapsSameCase) then
@@ -227,9 +244,12 @@ begin
   end;
 end;
 
+{ puts the text into the buffer, in capitals or small letters if that is
+  needed }
 procedure FillBuffer(Intend: TCaseMapIntend; const Locale: UnicodeString; Buffer: THarfBuzzBuffer;
   const Text: UnicodeString; Start, Count: LongInt);
 
+  { the language matters: in Turkish i has another capital }
   function Map(const S: TStringView16): UnicodeString;
   begin
     if Intend = kUpperCase then
@@ -243,12 +263,14 @@ var
   I, J: SizeInt;
   Place: LongInt;
 begin
+  { the usual case }
   if Intend = kKeepSameCase then
   begin
     Buffer.AddUtf16(PWideChar(Text), Length(Text), Start, Count);
     Exit;
   end;
   Mapped := Map(SV(Text));
+  { as long as before, so every place still fits }
   if Length(Mapped) = Length(Text) then
   begin
     Buffer.AddUtf16(PWideChar(Mapped), Length(Mapped), Start, Count);
@@ -260,8 +282,10 @@ begin
   while I <= Start + Count do
   begin
     Place := I - 1;
+    { I goes on by one whole character }
     NextCodePoint(Text, I);
     Mapped := Map(SV(PWideChar(Text) + Place, I - 1 - Place));
+    { all that came of it are given the place of the original }
     J := 1;
     while J <= Length(Mapped) do
       Buffer.Add(NextCodePoint(Mapped, J), Place);
@@ -278,12 +302,15 @@ type
 
   TQueueAction = (kQueueNextFont, kQueueRange, kQueueReset);
 
+  { the queue has pieces of text, and between them the order to take another
+    font }
   TQueueItem = record
     Action: TQueueAction;
     Start, Count: LongInt;
     class function Create(AnAction: TQueueAction; AStart: LongInt = 0; ACount: LongInt = 0): TQueueItem; static;
   end;
 
+  { some glyphs of the buffer, and the characters that they show }
   TBufferSlice = record
     StartCharacter, NumCharacters, StartGlyph, NumGlyphs: LongInt;
   end;
@@ -339,6 +366,7 @@ begin
   Result.Count := ACount;
 end;
 
+{ the buffer is taken over from the last text, as making one is slow }
 constructor TShaping.Create(const Text: UnicodeString; Font: TFont; Direction: TTextDirection; Start, End_: LongInt;
   const Options: TShapeOptions);
 begin
@@ -357,6 +385,7 @@ begin
     FBuffer := THarfBuzzBuffer.Create;
 end;
 
+{ and given back, unless another shaping did that already }
 destructor TShaping.Destroy;
 begin
   if Pool = nil then
@@ -369,6 +398,7 @@ begin
   inherited;
 end;
 
+{ at the end: what fails now is tried after all that already waits }
 procedure TShaping.Push(const Item: TQueueItem);
 begin
   Insert(Item, FQueue, Length(FQueue));
@@ -379,21 +409,25 @@ begin
   Result := FQueueStart = Length(FQueue);
 end;
 
+{ letters that stand upright in vertical text go from top to bottom }
 function TShaping.HarfBuzzDirection: THbDirection;
 begin
   if FFont.Description.IsVerticalAnyUpright and IsCanvasRotationInVerticalUpright(FRotation) then
     Result := kHbTtb
   else
     Result := kHbLtr;
+  { from the last to the first }
   if FDirection = TTextDirection.kRtl then
     Result := HbReverse(Result);
 end;
 
+{ then boxes are taken as they are, because no other font follows }
 function TShaping.IsLastFontToShape: Boolean;
 begin
   Result := FStage in [kLastStage, kLastIgnoreVS];
 end;
 
+{ which characters belong to the glyphs from OldGlyph to NewGlyph }
 function TShaping.ComputeSlice(OldGlyph, NewGlyph: LongInt): TBufferSlice;
 var
   Info: PHbGlyphInfo;
@@ -402,16 +436,20 @@ begin
   Info := FBuffer.Info;
   Result.StartGlyph := OldGlyph;
   Result.NumGlyphs := NewGlyph - OldGlyph;
+  { a piece can be longer than what was asked for }
   ShapeEnd := FItem.Start + FItem.Count;
   if ShapeEnd > FEnd then
     ShapeEnd := FEnd;
+  { glyphs and characters go in the same order }
   if HbIsForward(FBuffer.Direction) then
   begin
     Result.StartCharacter := Info[OldGlyph].Cluster;
+    { it ends where the next glyph begins }
     if NewGlyph < FBuffer.Len then
       ShapeEnd := Info[NewGlyph].Cluster;
   end
   else
+  { the last glyph shows the first character }
   begin
     Result.StartCharacter := Info[NewGlyph - 1].Cluster;
     if OldGlyph > 0 then
@@ -420,10 +458,13 @@ begin
   Result.NumCharacters := ShapeEnd - Result.StartCharacter;
 end;
 
+{ the next font will have to show these }
 procedure TShaping.QueueCharacters(const Slice: TBufferSlice);
 begin
+  { only once for all that failed with this font }
   if not FIsFontQueued then
   begin
+    { all fonts were tried with the selector: begin again without it }
     if FStage = kLastWithVS then
       Push(TQueueItem.Create(kQueueReset))
     else
@@ -433,6 +474,7 @@ begin
   Push(TQueueItem.Create(kQueueRange, Slice.StartCharacter, Slice.NumCharacters));
 end;
 
+{ these glyphs are good and go into the result }
 procedure TShaping.CommitGlyphs(const Slice: TBufferSlice);
 var
   Rest: TBufferSlice;
@@ -466,6 +508,7 @@ var
   I, LastChange, PreviousStart: LongInt;
   Glyph, Cluster, PreviousCluster: LongWord;
 
+  { to the result or to the queue, for all glyphs from Old to New }
   procedure Finish(Old, New: LongInt; Kind: TClusterResult);
   begin
     if (Kind = kShaped) or IsLastFontToShape then
@@ -487,10 +530,13 @@ begin
     Glyph := FBuffer.Info[I].Codepoint;
     PreviousCluster := Cluster;
     Cluster := FBuffer.Info[I].Cluster;
+    { there is a glyph, unless one of the cases below applies }
     GlyphResult := kShaped;
+    { the box for a missing character }
     if Glyph = 0 then
       GlyphResult := kNotDef
     else if Glyph = kUnmatchedVSGlyphId then
+    { it has the character, but not in the form that was asked for }
     begin
       if FStage = kIntermediateStage then
         FStage := kIntermediateWithVS
@@ -502,8 +548,11 @@ begin
     else if (Glyph = FCurrentFont.SpaceGlyph) and not IsLastFontToShape and
       (FText[Cluster + 1] = WideChar(kIdeographicSpaceCharacter)) then
       GlyphResult := kNotDef;
+    { a new cluster begins: what is known of the last one is final }
     if Cluster <> PreviousCluster then
     begin
+      { and it differs from the one before it, so everything up to there can be
+        cut off }
       if (Previous <> Current) and (Previous <> kUnknown) then
       begin
         if (Current = kShaped) and not IsLastFontToShape then
@@ -516,16 +565,19 @@ begin
       PreviousStart := I;
       Current := GlyphResult;
     end
+    { one bad glyph spoils the whole cluster }
     else if (GlyphResult <> kShaped) or (Current = kNotDef) then
       Current := kNotDef
     else
       Current := kShaped;
   end;
+  { the last two clusters differ, so there are two pieces left }
   if (Current <> Previous) and (Previous <> kUnknown) and not IsLastFontToShape then
   begin
     Finish(LastChange, PreviousStart, Previous);
     Finish(PreviousStart, FBuffer.Len, Current);
   end
+  { all that is left has the same fate }
   else
     Finish(LastChange, FBuffer.Len, Current);
 end;
@@ -539,15 +591,19 @@ begin
   Hints := nil;
   Count := 0;
   I := FQueueStart;
+  { up to the next change of font: those all wait for the one that is looked for
+    now }
   while (I < Length(FQueue)) and (FQueue[I].Action <> kQueueNextFont) do
   begin
     Iterator := TUtf16TextIterator.Create(SV(PWideChar(FText) + FQueue[I].Start, FQueue[I].Count));
     while Iterator.Consume(C) do
     begin
+      { room for twice as many }
       if Count = Length(Hints) then
         SetLength(Hints, Count * 2 + 4);
       Hints[Count] := C;
       Inc(Count);
+      { one character that says which script it is will do }
       if not NeedsAll and not IsCommonOrInheritedScript(C) then
       begin
         SetLength(Hints, Count);
@@ -561,6 +617,8 @@ begin
   Result := Count > 0;
 end;
 
+{ cuts the piece at hand where capitals end or begin; the rest goes back to the
+  queue }
 procedure TShaping.SplitUntilNextCaseChange(var Behavior: TSmallCapsBehavior);
 var
   Iterator: TSmallCapsIterator;
@@ -585,6 +643,7 @@ begin
     Value := LRoundF(Single(Value) / 65536) * 65536;
 end;
 
+{ lets HarfBuzz do its work with the current font }
 procedure TShaping.ShapeRange(const Features: THbFeatures; Ranges: TFontDataForRangeSet;
   const Language: RawByteString);
 var
@@ -593,6 +652,7 @@ var
   I: LongInt;
   Direction: THbDirection;
 begin
+  { features of the font come first, so that those of the style win }
   All := Features;
   Resolved := FCurrentFont.PlatformData.ResolvedFeatures;
   if Resolved <> nil then
@@ -604,11 +664,13 @@ begin
     All := Concat(All, Features);
   end;
   Direction := HarfBuzzDirection;
+  { the buffer must know all this before shaping }
   FBuffer.Language := Language;
   FBuffer.Script := HbScriptOf(FScript);
   FBuffer.Direction := Direction;
   HbShape(FCurrentFont.PlatformData.GetHarfBuzzFace.GetScaledFont(Ranges.Ranges, HbIsVertical(Direction),
     FFont.Description.SpecifiedSize), FBuffer, All);
+  { a font of pictures stands on whole pixels }
   if FCurrentFont.SkFont.IsOnWholePixels then
     for I := 0 to FBuffer.Len - 1 do
     begin
@@ -619,6 +681,7 @@ begin
     end;
 end;
 
+{ how the canvas has to be turned for this piece when it is drawn }
 function CanvasRotationForRun(Orientation: TFontOrientation; Render: TRenderOrientation;
   IsOblique: Boolean): TCanvasRotationInVertical;
 begin
@@ -632,6 +695,7 @@ begin
     Result := kObliqueRotation;
 end;
 
+{ which language system of the font is used }
 function LanguageOf(const Description: TFontDescription): RawByteString;
 var
   Name: RawByteString;
@@ -641,9 +705,11 @@ begin
   if not Description.LanguageOverride.IsEmpty then
   begin
     Name := Copy(UTF8Encode(Description.LanguageOverride.Text), 1, 4);
+    { a tag always has four letters }
     while Length(Name) < 4 do
       Name := Name + ' ';
     if (Name <> 'dflt') and (Name <> 'DFLT') then
+    { HarfBuzz takes it by its hexadecimal form }
     begin
       Result := 'x-hbot-';
       for I := 1 to 4 do
@@ -654,6 +720,8 @@ begin
   Result := Description.LocaleOrDefault.HarfbuzzLanguage;
 end;
 
+{ shapes one segment, with one font after the other until all characters have a
+  glyph }
 procedure TShaping.ShapeSegment(const Segment: TRunSegmenterRange);
 var
   Description: PFontDescription;
@@ -678,6 +746,7 @@ begin
   NeedsCaps := Description.VariantCaps <> kCapsNormal;
   HanKerning := THanKerning.Create(FText, Segment.Start, Segment.End_, Description^);
   Priority := Segment.Priority;
+  { the text says itself which form it wants; otherwise the style decides }
   if not HasVSFallbackPriority(Priority) then
     if Description.VariantEmoji = kEmojiVariantEmoji then
       Priority := kPriorityEmojiEmoji
@@ -687,6 +756,7 @@ begin
   FQueue := nil;
   FQueueStart := 0;
   Push(TQueueItem.Create(kQueueNextFont));
+  { the whole segment waits for the first font }
   Push(TQueueItem.Create(kQueueRange, Segment.Start, Segment.End_ - Segment.Start));
   FIsFontQueued := False;
   FScript := Segment.Script;
@@ -698,23 +768,28 @@ begin
   begin
     FItem := FQueue[FQueueStart];
     Inc(FQueueStart);
+    { the next font is to be taken }
     if FItem.Action <> kQueueRange then
     begin
       if FItem.Action = kQueueReset then
       begin
+        { the same fonts again, but from now on without the selectors }
         Iterator.Reset;
         FStage := kIntermediateIgnoreVS;
         VariationSelectorMode := kIgnoreVariationSelector;
       end;
       { it may be that nothing is left over }
       if not CollectFallbackHintChars(Iterator.NeedsHintList, Hints) then
+        { all characters have their glyphs }
         Break;
       Candidate := Iterator.Next(Hints);
       if (Candidate = nil) or (Candidate.FontData = nil) then
+        { there are no fonts any more }
         Break;
       FIsFontQueued := False;
       Continue;
     end;
+    { this was the last font, so its boxes have to do }
     if not Iterator.HasNext then
       case FStage of
         kIntermediateStage: FStage := kLastStage;
@@ -722,6 +797,7 @@ begin
         kIntermediateIgnoreVS: FStage := kLastIgnoreVS;
       end;
 
+    { a style with small capitals may take a smaller font or other letters }
     FCurrentFont := Candidate.FontData;
     CaseBehavior := kSmallCapsSameCase;
     if NeedsCaps then
@@ -738,16 +814,19 @@ begin
     ShapeEnd := FItem.Start + FItem.Count;
     if ShapeEnd > FEnd then
       ShapeEnd := FEnd;
+    { this part is outside of what was asked for }
     if ShapeStart >= ShapeEnd then
       Continue;
 
     Intend := kKeepSameCase;
+    { the features of the style, and for this piece perhaps more }
     Features := FFeatures;
     if NeedsCaps then
     begin
       Intend := Caps.NeedsCaseChange(CaseBehavior);
       if Caps.NeedsSyntheticFont(CaseBehavior) then
         FCurrentFont := FCurrentFont.SmallCapsFontData(Description^);
+      { the features for capitals go before those that the page names itself }
       Features := Concat(CapsFeatures(Caps.FontFeatureToUse(CaseBehavior)), FFeatures);
     end;
     FillBuffer(Intend, Locale.LocaleString.Text, FBuffer, FText, ShapeStart, ShapeEnd - ShapeStart);
@@ -755,17 +834,21 @@ begin
       Description.SyntheticOblique);
     IsHanKerning := False;
     if HanKerning.MayApply then
+    { the edges count only if this piece is really at the edge of the text }
     begin
       HanOptions.IsHorizontal := HbIsHorizontal(HarfBuzzDirection);
       HanOptions.IsLineStart := FOptions.IsLineStart and (FStart = ShapeStart);
       HanOptions.ApplyStart := FOptions.HanKerningStart and (FStart = ShapeStart);
       HanOptions.ApplyEnd := FOptions.HanKerningEnd and (FEnd = ShapeEnd);
+      { a copy, as the list is shared by all pieces }
       Features := Copy(Features);
       IsHanKerning := HanKerning.AppendFontFeatures(FText, ShapeStart, ShapeEnd, FCurrentFont, Locale, HanOptions,
         Features);
     end;
     ShapeRange(Features, Candidate, Language);
+    { takes what is good and queues the rest }
     ExtractShapeResults;
+    { the buffer is empty after this, so the types of punctuation are kept now }
     if IsHanKerning then
     begin
       FResult.AddUnsafeToBreak(HanKerning.UnsafeToBreakBefore);
@@ -775,6 +858,7 @@ begin
     end;
     FBuffer.Reset;
   end;
+  { it is a global variable, so the next one must find it as it was }
   VariationSelectorMode := kUseSpecifiedVariationSelector;
 end;
 
@@ -786,12 +870,14 @@ begin
   Result.FText := Text;
 end;
 
+{ the text is cut into segments here }
 function THarfBuzzShaper.Shape(Font: TFont; Direction: TTextDirection; Start, End_: LongInt): TShapeResult;
 var
   Shaping: TShaping;
   Segmenter: TRunSegmenter;
   Range: TRunSegmenterRange;
 begin
+  { only one segment, and known without looking }
   if not FIsWide and IsLatin1Text(SV(FText)) then
     Exit(Shape(Font, Direction, Start, End_, TRunSegmenterRange.Create(Start, End_, USCRIPT_LATIN),
       TShapeOptions.None));
@@ -800,8 +886,10 @@ begin
     Segmenter := TRunSegmenter.Create(SV(FText), Font.Description.Orientation);
     while Segmenter.Consume(Range) do
     begin
+      { segments before and behind the part are left out }
       if (Start < Range.End_) and (End_ > Range.Start) then
         Shaping.ShapeSegment(Range);
+      { the rest is of no interest }
       if Range.End_ >= End_ then
         Break;
     end;
@@ -811,6 +899,7 @@ begin
   end;
 end;
 
+{ the segments are known already, as layout cuts the paragraph only once }
 function THarfBuzzShaper.Shape(Font: TFont; Direction: TTextDirection; Start, End_: LongInt;
   const Ranges: TRunSegmenterRanges; const Options: TShapeOptions): TShapeResult;
 var
