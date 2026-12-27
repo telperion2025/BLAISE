@@ -49,14 +49,17 @@ type
     end;
     PEntry = ^TEntry;
   private
+    { a table with open addressing, always with room; Place is -1 where nothing is }
     FEntries: PEntry;
     FCount, FMask: LongInt;
+    { where the key is, or the free place where it would go }
     function Slot(Key: QWord): PEntry;
     procedure Grow;
   public
     { -1 if there is none }
     function Find(Key: QWord): LongInt;
     procedure Add(Key: QWord; Place: LongInt);
+    { also when the key is there already }
     procedure Replace(Key: QWord; Place: LongInt);
   end;
 
@@ -65,14 +68,18 @@ type
   TConstantArrayBuilder = class(TZoneObject)
   private type
     TSlice = record
+      { the first place and how many there are, how many are kept for jumps, and what is in it already }
       Start, Capacity: Int64;
       Reserved: LongInt;
       Items: TZoneList<TConstant>;
       function Available: Int64; inline;
     end;
   private
+    { one part for each size of the operand }
     FSlices: array[TOperandScale] of TSlice;
+    { what is there already: nodes by address, small numbers, and the bits of a Double }
     FNodes, FSmis, FNumbers: TPlaceMap;
+    { the place of each, or -1 }
     FSingletons: array[TConstantKind.kAsyncIteratorSymbol..TConstantKind.kNaN] of LongInt;
     function Allocate(const Constant: TConstant; Count: LongInt = 1): LongInt;
     function AllocateSmi(Value: LongInt): LongInt;
@@ -90,7 +97,9 @@ type
     procedure SetJumpTableSmi(Place, Value: LongInt);
     { how large the operand must be }
     function CreateReservedEntry(Minimum: TOperandScale): TOperandScale;
+    { the jump turned out to be too long: Value, and its place in the constants }
     function CommitReservedEntry(Scale: TOperandScale; Value: LongInt): LongInt;
+    { it was short enough }
     procedure DiscardReservedEntry(Scale: TOperandScale);
     function Count: LongInt;
     { all, with kHole in between }
@@ -129,6 +138,7 @@ type
 
   TBytecodeNode = record
     Code: TBytecode;
+    { the smallest size in which all of its operands have room }
     Scale: TOperandScale;
     Operands: array[0..kMaxOperands - 1] of LongInt;
     SourceInfo: TBytecodeSourceInfo;
@@ -155,6 +165,7 @@ type
 
   TBytecodeJumpTable = class(TZoneObject)
   private
+    { the first constant, where the switch is in the bytes, how many cases there are, and the first number }
     FConstant, FOffset, FSize, FBase: LongInt;
     FScale: TOperandScale;
   public
@@ -167,18 +178,24 @@ type
 
   TBytecodeArrayWriter = class(TZoneObject)
   private
+    { the code itself, and where in the script it comes from, both in bytes }
     FBytes, FPositions: TZoneList<Byte>;
     FConstants: TConstantArrayBuilder;
     FHandlers: TZoneList<THandler>;
+    { only the differences are written, so the last ones have to be known }
     FLastPositionOffset, FLastPosition: LongInt;
+    { the last bytecode, which the next one may make useless }
     FLastCode: TBytecode;
     FLastOffset: LongInt;
+    { what follows a return, a throw or a jump cannot be reached }
     FLastHadSourceInfo, FIsBlockLeft: Boolean;
     procedure AddPosition(Offset, Position: LongInt; IsStatement, IsBreakable: Boolean);
     { what each of them does first. False if it is never reached }
     function Prepare(const Node: TBytecodeNode): Boolean;
+    { somebody jumps here: nothing before it may be taken back, and it can be reached }
     procedure StartBasicBlock;
     procedure Emit(const Node: TBytecodeNode);
+    { writes over an operand that is there already }
     procedure PutOperand(Offset: LongInt; Scale: TOperandScale; Value: LongWord);
   public
     constructor Create(AConstants: TConstantArrayBuilder);
@@ -232,6 +249,7 @@ implementation
 
 function MadeConstant(Kind: TConstantKind; Value: LongInt = 0): TConstant;
 begin
+  { the largest one first, so that all bytes of the union are 0 }
   Result.Number := 0;
   Result.Kind := Kind;
   Result.Value := Value;
@@ -243,8 +261,10 @@ function TPlaceMap.Slot(Key: QWord): PEntry;
 var
   Hash: LongWord;
 begin
+  { multiplied by a large odd number and taken from the middle, so that similar keys are far apart }
   Hash := LongWord((Key * QWord($9E3779B97F4A7C15)) shr 32);
   repeat
+    { the next place, if this one belongs to another key; behind the last comes the first again }
     Hash := Hash and LongWord(FMask);
     Result := @FEntries[Hash];
     Inc(Hash);
@@ -263,10 +283,12 @@ begin
   FMask := 15;
   if OldSize > 0 then
     FMask := OldSize * 2 - 1;
+  { the old one stays in the zone, which is given back as a whole }
   FEntries := ActiveZone.Allocate((FMask + 1) * SizeOf(TEntry));
   for I := 0 to FMask do
     FEntries[I].Place := -1;
   for I := 0 to OldSize - 1 do
+    { each has a new place, as that depends on the size }
     if Old[I].Place >= 0 then
       Slot(Old[I].Key)^ := Old[I];
 end;
@@ -282,6 +304,7 @@ procedure TPlaceMap.Replace(Key: QWord; Place: LongInt);
 var
   Entry: PEntry;
 begin
+  { at most half full, so that there is always a free place near }
   if (FEntries = nil) or (FCount * 2 > FMask) then
     Grow;
   Entry := Slot(Key);
@@ -308,6 +331,7 @@ constructor TConstantArrayBuilder.Create;
 var
   Kind: TConstantKind;
 begin
+  { what one byte can say, then two, then four }
   FSlices[TOperandScale.kSingle].Capacity := 256;
   FSlices[TOperandScale.kDouble].Start := 256;
   FSlices[TOperandScale.kDouble].Capacity := 65536 - 256;
@@ -323,6 +347,7 @@ var
   I: LongInt;
 begin
   Scale := TOperandScale.kSingle;
+  { the first part with room for all of them; they must be beside each other }
   while FSlices[Scale].Available < Count do
     Scale := Succ(Scale);
   Result := FSlices[Scale].Start + FSlices[Scale].Items.Count;
@@ -341,6 +366,7 @@ end;
 function TConstantArrayBuilder.AllocateSmi(Value: LongInt): LongInt;
 begin
   Result := Allocate(MadeConstant(TConstantKind.kSmi, Value));
+  { the newest place counts, as it may be the one that a small operand can reach }
   FSmis.Replace(LongWord(Value), Result);
 end;
 
@@ -355,8 +381,10 @@ function TConstantArrayBuilder.InsertNumber(Value: Double): LongInt;
 var
   Constant: TConstant;
 begin
+  { all numbers that are none are the same here }
   if Value <> Value then
     Exit(InsertSingleton(TConstantKind.kNaN));
+  { the bits, as 0 and -0 are not the same }
   Result := FNumbers.Find(PQWord(@Value)^);
   if Result >= 0 then
     Exit;
@@ -395,6 +423,7 @@ end;
 
 function TConstantArrayBuilder.InsertJumpTable(Size: LongInt): LongInt;
 begin
+  { the places are only reserved: BindJumpTableEntry fills them }
   Result := Allocate(MadeConstant(TConstantKind.kEmptyJumpTableSmi), Size);
 end;
 
@@ -434,6 +463,7 @@ begin
   Result := 0;
   for Scale := Low(TOperandScale) to High(TOperandScale) do
     if FSlices[Scale].Items.Count > 0 then
+      { the last part with something in it says how many there are, with the gaps }
       Result := FSlices[Scale].Start + FSlices[Scale].Items.Count;
 end;
 
@@ -445,6 +475,7 @@ begin
   for Scale := Low(TOperandScale) to High(TOperandScale) do
     if FSlices[Scale].Items.Count > 0 then
     begin
+      { the gap up to the next part }
       while List.Count < FSlices[Scale].Start do
         List.Add(MadeConstant(TConstantKind.kHole));
       List.AddAll(FSlices[Scale].Items);
@@ -496,6 +527,7 @@ end;
 
 procedure TBytecodeNode.Init(ACode: TBytecode);
 begin
+  { grows with SetOperand }
   Code := ACode;
   Scale := TOperandScale.kSingle;
   SourceInfo.FIsNotBreakable := False;
@@ -507,6 +539,7 @@ var
   Wanted: TOperandScale;
 begin
   Operands[Index] := Value;
+  { flags and fixed bytes have only one size }
   if IsScalableUnsigned(kBytecodes[Code].Operands[Index]) then
     Wanted := ScaleForUnsigned(LongWord(Value))
   else if IsScalableSigned(kBytecodes[Code].Operands[Index]) then
@@ -544,6 +577,7 @@ procedure TBytecodeArrayWriter.AddPosition(Offset, Position: LongInt; IsStatemen
 
   procedure AddUnsigned(Value: QWord);
   begin
+    { seven bits in each byte, and the eighth says that there are more }
     while Value > 127 do
     begin
       FPositions.Add(Byte(Value) or 128);
@@ -555,10 +589,12 @@ procedure TBytecodeArrayWriter.AddPosition(Offset, Position: LongInt; IsStatemen
 var
   Difference: Int64;
 begin
+  { two bits for the kind, and above them how many bytes further on in the code }
   AddUnsigned(LongWord((Offset - FLastPositionOffset) shl 3) or LongWord(Ord(IsBreakable) shl 1) or
     LongWord(Ord(IsStatement)));
   { V8 has two more things in a word of 64 bits beside the position, which is above the lowest of these }
   Difference := Int64(Position - FLastPosition) * 2;
+  { the sign goes into the lowest bit, so that small numbers stay short in both directions }
   if Difference < 0 then
     AddUnsigned(QWord(-Difference) * 2 - 1)
   else
@@ -577,9 +613,11 @@ begin
     TBytecode.kJump, TBytecode.kJumpLoop, TBytecode.kJumpConstant, TBytecode.kSuspendGenerator];
   { a load into the accumulator is not needed if this writes something else there }
   HasSourceInfo := Node.SourceInfo.IsValid;
+  { each of the two may have a place in the script, but only one can be kept }
   if IsAccumulatorLoadWithoutEffects(FLastCode) and (kBytecodes[Node.Code].Use = [TRegisterUse.kWrite]) and
     not (FLastHadSourceInfo and HasSourceInfo) then
   begin
+    { the load is taken back, and its place in the script goes to this one }
     FBytes.Rewind(FLastOffset);
     HasSourceInfo := HasSourceInfo or FLastHadSourceInfo;
   end;
@@ -594,6 +632,7 @@ end;
 
 procedure TBytecodeArrayWriter.StartBasicBlock;
 begin
+  { whatever was before it, it must stay }
   FLastCode := TBytecode.kIllegal;
   FIsBlockLeft := False;
 end;
@@ -602,6 +641,7 @@ procedure TBytecodeArrayWriter.Emit(const Node: TBytecodeNode);
 var
   I, J: LongInt;
 begin
+  { larger operands need a bytecode in front that says so }
   if Node.Scale = TOperandScale.kDouble then
     FBytes.Add(Ord(TBytecode.kWide))
   else if Node.Scale = TOperandScale.kQuadruple then
@@ -609,6 +649,7 @@ begin
   FBytes.Add(Ord(Node.Code));
   for I := 0 to OperandCount(Node.Code) - 1 do
     for J := 0 to OperandSize(kBytecodes[Node.Code].Operands[I], Node.Scale) - 1 do
+      { the lowest byte first }
       FBytes.Add(Byte(LongWord(Node.Operands[I]) shr (8 * J)));
 end;
 
@@ -630,7 +671,9 @@ procedure TBytecodeArrayWriter.WriteJump(var Node: TBytecodeNode; ALabel: TBytec
 begin
   if not Prepare(Node) then
     Exit;
+  { the label will be bound later, and then the distance is written here }
   ALabel.FJumpOffset := FBytes.Count + 1;
+  { the operand gets the size of the place kept for it. The numbers only have that size }
   case FConstants.CreateReservedEntry(Node.Scale) of
     TOperandScale.kSingle: Node.SetOperand(0, $7F);
     TOperandScale.kDouble: Node.SetOperand(0, $7F7F);
@@ -645,6 +688,7 @@ var
 begin
   if not Prepare(Node) then
     Exit;
+  { backwards, but the distance is written as a positive number }
   Distance := FBytes.Count - LoopHeader.Offset;
   { the distance is from the bytecode itself, behind its prefix }
   if (Node.Scale > TOperandScale.kSingle) or (ScaleForUnsigned(Distance) > TOperandScale.kSingle) then
@@ -657,6 +701,7 @@ procedure TBytecodeArrayWriter.WriteSwitch(const Node: TBytecodeNode; JumpTable:
 begin
   if not Prepare(Node) then
     Exit;
+  { the jump is counted from the switch itself, not from its prefix }
   JumpTable.FOffset := FBytes.Count + Ord(Node.Scale > TOperandScale.kSingle);
   JumpTable.FScale := Node.Scale;
   Emit(Node);
@@ -670,6 +715,7 @@ var
 begin
   Offset := ALabel.FJumpOffset - 1;
   Distance := FBytes.Count - Offset;
+  { the jump as it was written: its prefix says how much room there is }
   Code := TBytecode(FBytes[Offset]);
   Scale := TOperandScale.kSingle;
   if Code <= TBytecode.kExtraWide then
@@ -705,6 +751,7 @@ end;
 
 procedure TBytecodeArrayWriter.BindJumpTableEntry(JumpTable: TBytecodeJumpTable; CaseValue: LongInt);
 begin
+  { the distance from the switch, which is what the interpreter adds }
   FConstants.SetJumpTableSmi(JumpTable.FConstant + CaseValue - JumpTable.FBase, FBytes.Count - JumpTable.FOffset);
   StartBasicBlock;
 end;
@@ -713,6 +760,7 @@ procedure TBytecodeArrayWriter.PatchJumpTableSize(JumpTable: TBytecodeJumpTable;
 var
   I: LongInt;
 begin
+  { only this kind of switch is ever made smaller }
   PutOperand(JumpTable.FOffset + OperandOffset(TBytecode.kSwitchOnGeneratorState, 2, JumpTable.FScale),
     JumpTable.FScale, Size);
   for I := Size to JumpTable.FSize - 1 do
@@ -732,6 +780,7 @@ end;
 
 procedure TBytecodeArrayWriter.BindHandlerTarget(Handler: LongInt; Prediction: TCatchPrediction);
 begin
+  { the handler is reached by an exception, so everything before it must be as if somebody jumped }
   StartBasicBlock;
   FHandlers.At(Handler).Target := FBytes.Count;
   FHandlers.At(Handler).Prediction := Prediction;
@@ -747,6 +796,7 @@ end;
 
 procedure TBytecodeArrayWriter.BindTryRegionEnd(Handler: LongInt);
 begin
+  { what is behind it stays behind it }
   FLastCode := TBytecode.kIllegal;
   FHandlers.At(Handler).Stop := FBytes.Count;
 end;
@@ -758,6 +808,7 @@ end;
 
 procedure TBytecodeArrayWriter.SetFunctionEntryPosition(Position: LongInt);
 begin
+  { before the first bytecode }
   AddPosition(kFunctionEntryOffset, Position, False, True);
 end;
 
@@ -784,6 +835,7 @@ begin
     Result := Result or LongWord(FBytes[FIndex] and 127) shl Shift;
     Inc(Shift, 7);
     Inc(FIndex);
+  { a byte without its eighth bit is the last }
   until FBytes[FIndex - 1] < 128;
 end;
 
@@ -799,6 +851,7 @@ begin
   Entry := ReadUnsigned;
   FIsStatement := Odd(Entry);
   FIsBreakable := Entry and 2 <> 0;
+  { the function itself stands at -1, where the counting begins }
   Inc(FCodeOffset, SarLongint(LongInt(Entry), 3));
   Entry := ReadUnsigned;
   { its lowest bit is the sign. All positions are doubled }

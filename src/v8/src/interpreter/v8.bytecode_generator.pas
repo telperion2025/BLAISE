@@ -60,16 +60,21 @@ type
 
   TBytecodeGenerator = class(TBytecodeArrayBuilder)
   private type
+    { for of and yield, and for await of }
     TIteratorType = (kNormal, kAsync);
+    { which of the two comes at once behind a test, and needs no jump }
     TTestFallthrough = (kThen, kElse, kNone);
 
+    { only what it does, its value, its value as the name of a property, or a jump by whether it is true }
     TResultKind = (kEffect, kValue, kValueAsPropertyKey, kTest);
     PResultScope = ^TResultScope;
     { what the value of an expression is for }
     TResultScope = record
       Outer: PResultScope;
       Kind: TResultKind;
+      { what the visited expression has found out about its value }
       TypeHint: TTypeHint;
+      { all registers from here on are given back at the end }
       FirstRegister: TRegister;
       { of a test }
       IsConsumed: Boolean;
@@ -77,10 +82,13 @@ type
       ThenLabels, ElseLabels: TBytecodeLabels;
     end;
 
+    { a scope that has a context when it runs, and in which register that is. The innermost is always in
+      kContextRegister }
     TContextScope = class(TZoneObject)
       Scope: TScope;
       Outer: TContextScope;
       Reg: TRegister;
+      { how many contexts of this function are around it }
       Depth: LongInt;
     end;
 
@@ -96,40 +104,52 @@ type
     { their tokens are their numbers in the list. The first is to throw again }
     TDeferredCommands = class(TZoneObject)
       Items: TZoneList<TDeferredCommand>;
+      { the registers that say what the finally has to do at its end, with what value, and what message }
       Token, Value, Message: TRegister;
+      { all returns share one number each, as they do the same. -1 until there is one }
       ReturnToken, AsyncReturnToken: LongInt;
+      { the end of the try can be reached }
       IsFallthroughNeeded: Boolean;
     end;
 
     TLoop = class(TZoneObject)
       Header: TBytecodeLoopHeader;
+      { EndLabels: where it jumps back, also from loops inside that begin at the same place }
       BreakLabels, ContinueLabels, EndLabels: TBytecodeLabels;
       Position: LongInt;
       Parent: TLoop;
       constructor Create(APosition: LongInt);
     end;
 
+    { what stands around a statement and has a say when it is left }
     TControlKind = (kTopLevel, kBreakable, kIteration, kTryCatch, kTryFinally, kDerivedConstructor);
     TControlScope = class(TZoneObject)
       Kind: TControlKind;
       Outer: TControlScope;
+      { the one that was there when it was entered, to which a jump out of it goes back }
       Context: TContextScope;
       { these are of some kinds only }
       Statement: TStatement;
       BreakLabels, ContinueLabels: TBytecodeLabels;
       { variables that are known to have a value on all ways to the end }
       HoleChecks: QWord;
+      { of a finally }
       Commands: TDeferredCommands;
+      { where all ways out of the try meet }
       FinallyLabels: TBytecodeLabels;
+      { of a constructor of a derived class: what it returns }
       ResultRegister: TRegister;
     end;
 
+    { for (each in object), so that object[each] inside of it can be read faster }
     TForInScope = class(TZoneObject)
       Outer: TForInScope;
       Each: TVariable;
       EnumIndex, CacheType: TRegister;
+    { its place in the list of names, and what the list is good for }
     end;
 
+    { the object that gives the values, and its method next, which is only read once }
     TIterator = record
       IteratorType: TIteratorType;
       Obj, Next: TRegister;
@@ -165,29 +185,36 @@ type
     TSlotCacheKind = (kStoreGlobalSloppy, kStoreGlobalStrict, kSetNamedStrict, kSetNamedSloppy, kLoadProperty,
       kLoadSuperProperty, kLoadGlobalNotInsideTypeof, kLoadGlobalInsideTypeof);
 
+    { what stands inside of the control structures below, given as nested functions }
     TBody = procedure is nested;
     TCatchBody = procedure(Context: TRegister) is nested;
     TFinallyBody = procedure(Token, Value, Message: TRegister) is nested;
   private
     FFunction: TFunctionLiteral;
     FStrings: TAstValueFactory;
+    { of the function, and of the block that is just visited }
     FClosureScope: TDeclarationScope;
     FCurrentScope: TScope;
+    { what feedback the function will need }
     FSpec: TFeedbackVectorSpec;
     FStackLimit: PtrUInt;
     FHasStackOverflow: Boolean;
+    { the innermost ones of what is entered now }
     FResult: PResultScope;
     FContext: TContextScope;
     FControl: TControlScope;
     FLoop: TLoop;
     FLoopDepth: LongInt;
     FForIn: TForInScope;
+    { will anybody catch it? For a debugger that stops only at exceptions nobody does }
     FCatchPrediction: TCatchPrediction;
     { bits of variables that were asked for a value, and which these are }
     FHoleChecks: QWord;
     FHoleCheckVariables: TZoneList<TVariable>;
+    { where ?. goes when what is before it is null or undefined }
     FNullLabels: TBytecodeLabels;
     FNewTargetOrGenerator, FDisposables: TRegister;
+    { where the function goes on, one place for each yield and await, and how many there are so far }
     FGeneratorTable: TBytecodeJumpTable;
     FSuspendCount: LongInt;
     FSlots: array[TSlotCacheKind] of TPlaceMap;
@@ -207,6 +234,7 @@ type
     procedure LeaveControl;
     procedure PopContextOf(Control: TControlScope);
     function Execute(Control: TControlScope; Command: TCommand; Statement: TStatement; Position: LongInt): Boolean;
+    { asks the structures from the inside out until one can do it }
     procedure Perform(Command: TCommand; Statement: TStatement = nil; Position: LongInt = kNoSourcePosition);
     procedure RecordCommand(Commands: TDeferredCommands; Command: TCommand; Statement: TStatement);
     procedure ApplyDeferredCommands(Commands: TDeferredCommands);
@@ -225,6 +253,7 @@ type
     function NewStoreSlot: LongInt;
     function NewKeyedStoreSlot: LongInt;
     function NewClosureSlot(Literal: TFunctionLiteral): LongInt;
+    { the slot for this pair, if there is one; or a new one }
     function CachedSlot(Cache: TSlotCacheKind; Index: LongInt; Node: Pointer; Kind: TFeedbackSlotKind): LongInt;
     function LoadGlobalSlot(Variable: TVariable; IsInsideTypeof: Boolean): LongInt;
     function LoadNamedSlot(Obj: TExpression; Name: TAstRawString): LongInt;
@@ -250,6 +279,7 @@ type
     procedure VisitThisFunctionVariable(Variable: TVariable);
     procedure VisitNewTargetVariable(Variable: TVariable);
     procedure VisitModuleNamespaceImports;
+    { has the runtime make all in FDeclarations }
     procedure BuildDeclareCall(Id: TRuntimeFunctionId);
     procedure VisitModuleDeclarations;
     procedure VisitGlobalDeclarations;
@@ -268,11 +298,13 @@ type
     function VisitForAccumulatorValueInBranch(Node: TExpression): TTypeHint;
     function VisitForRegisterValue(Node: TExpression): TRegister; overload;
     procedure VisitForRegisterValue(Node: TExpression; Target: TRegister); overload;
+    { behind the last register of List, which gets one longer }
     procedure VisitAndPushIntoList(Node: TExpression; var List: TRegisterList);
     procedure VisitForEffect(Node: TExpression);
     procedure VisitForTest(Node: TExpression; ThenLabels, ElseLabels: TBytecodeLabels; Fallthrough: TTestFallthrough);
     procedure VisitForNullishTest(Node: TExpression; ThenLabels, NextLabels, ElseLabels: TBytecodeLabels);
     procedure VisitInSameTest(Node: TExpression);
+    { the accumulator says which way to go }
     procedure BuildTest(Mode: TToBooleanMode; ThenLabels, ElseLabels: TBytecodeLabels; Fallthrough: TTestFallthrough);
     procedure VisitInScope(Node: TStatement; Scope: TScope);
 
@@ -301,6 +333,7 @@ type
 
     { --- functions, classes, objects, arrays --- }
     procedure AddToEagerFunctions(Literal: TFunctionLiteral);
+    { what the original compiles at once, not when it is called first }
     procedure VisitFunctionLiteral(Node: TFunctionLiteral);
     procedure VisitClassLiteral(Node: TClassLiteral; Name: TRegister = kInvalidRegister);
     procedure BuildPrivateMembers(Node: TClassLiteral; var Accessors: TAccessorTable<TClassLiteralProperty>);
@@ -335,6 +368,7 @@ type
     procedure BuildSetNamedProperty(ObjectExpression: TExpression; Obj: TRegister; Name: TAstRawString);
     procedure BuildLoadKeyedProperty(Obj: TRegister; Slot: LongInt);
     function LoadSuperArguments(Prop: TProperty; Count: LongInt): TRegisterList;
+    { everything of the left side that is done before the value is worked out }
     function PrepareAssignment(Node: TExpression; PreservesAccumulator: Boolean = False): TAssignmentTarget;
     procedure BuildAssignment(const Target: TAssignmentTarget; Op: TToken; HoistingMode: TLookupHoistingMode);
     procedure BuildFinalizeIteration(const Iterator: TIterator; Done, Token: TRegister);
@@ -345,6 +379,7 @@ type
     procedure VisitCountOperation(Node: TCountOperation);
 
     { --- expressions --- }
+    { stops the function here, and goes on when it is resumed }
     procedure BuildSuspendPoint(Position: LongInt);
     procedure BuildAwait(Position: LongInt = kNoSourcePosition);
     procedure VisitYield(Node: TSuspend);
@@ -353,6 +388,7 @@ type
     function GetIterator(Next, Obj: TRegister; IteratorType: TIteratorType): TIterator; overload;
     function GetIterator(IteratorType: TIteratorType): TIterator; overload;
     procedure BuildIteratorNext(const Iterator: TIterator; Target: TRegister);
+    { calls a method that the iterator may not have }
     procedure BuildCallIteratorMethod(Iterator: TRegister; Name: TAstRawString; const Arguments: TRegisterList;
       IfCalled: TBytecodeLabel; IfNotCalled: TBytecodeLabels);
     procedure BuildIteratorClose(const Iterator: TIterator; Position: LongInt);
@@ -370,6 +406,7 @@ type
     procedure VisitCallSuper(Node: TCall);
     procedure VisitCallNew(Node: TCallNew);
     procedure VisitSuperCallForwardArgs(Node: TSuperCallForwardArgs);
+    { jumps to IsDone if the constructor is a normal one, which needs no call }
     procedure BuildGetSuperConstructor(ThisFunction, NewTarget, Target: TRegister; IsDone: TBytecodeLabel);
     procedure BuildInitializationAfterSuperCall(ThisFunction, Instance: TRegister);
     procedure VisitCallRuntime(Node: TCallRuntime);
@@ -384,6 +421,7 @@ type
     procedure VisitBinaryOperation(Node: TBinaryOperation);
     procedure VisitNaryOperation(Node: TNaryOperation);
     procedure VisitNaryArithmetic(Node: TNaryOperation);
+    { one of the parts of && and || in a test }
     procedure VisitLogicalTestPart(Op: TToken; Node: TExpression; ThenLabels, ElseLabels: TBytecodeLabels);
     { true if what comes behind it is never reached }
     function VisitLogicalPart(Op: TToken; Node: TExpression; EndLabels: TBytecodeLabels): Boolean;
@@ -426,9 +464,11 @@ type
 const
   { nothing is known to be there }
   kNoHoleChecks: QWord = QWord(-1);
+  { a table is worth it when the numbers are close enough, and there are enough cases }
   kSwitchTableSpreadThreshold = 3;
   kSwitchTableMinCases = 6;
   kMinimumPrototypeAssignments = 2;
+  { the first two places of a context have the scope and the outer context }
   kFirstContextSlot = 2;
 
 function ModeOf(Hint: TTypeHint): TToBooleanMode; inline;
@@ -441,6 +481,7 @@ end;
 
 function IsString(Hint: TTypeHint): Boolean; inline;
 begin
+  { a string, or nothing else that is known }
   Result := Hint or kStringHint = kStringHint;
 end;
 
@@ -472,9 +513,11 @@ var
   Accessor: TAccessor<T>;
 begin
   if Key.LiteralType = TLiteralType.kString then
+    { strings are there only once, so the address says which }
     Bits := PtrUInt(Key.AsRawString)
   else
   begin
+    { a number by its bits }
     Number := Key.AsNumber;
     Bits := PQWord(@Number)^;
   end;
@@ -519,6 +562,7 @@ begin
   if FContext <> nil then
   begin
     Context.Depth := FContext.Depth + 1;
+    { the outer one moves to a register, since the new one takes its place }
     if OuterRegister = kInvalidRegister then
       OuterRegister := NewRegister;
     FContext.Reg := OuterRegister;
@@ -532,6 +576,7 @@ begin
   if FContext.Outer <> nil then
   begin
     Emit(TBytecode.kPopContext, [FContext.Outer.Reg]);
+    { the outer one is back in the context register }
     FContext.Outer.Reg := FContext.Reg;
   end;
   FContext := FContext.Outer;
@@ -544,11 +589,13 @@ var
 begin
   Depth := FContext.Scope.ContextChainLength(Scope);
   Reg := FContext.Reg;
+  { it is outside of this function: V8 has to walk from the innermost one }
   if Depth > FContext.Depth then
     Exit;
   Context := FContext;
   for I := 1 to Depth do
     Context := Context.Outer;
+  { its register is known: no walk at all }
   Reg := Context.Reg;
   Depth := 0;
 end;
@@ -559,6 +606,7 @@ begin
   Result.Kind := Kind;
   Result.Outer := FControl;
   Result.Context := FContext;
+  { nothing is known until somebody gets there }
   Result.HoleChecks := kNoHoleChecks;
   FControl := Result;
 end;
@@ -570,6 +618,7 @@ end;
 
 procedure TBytecodeGenerator.PopContextOf(Control: TControlScope);
 begin
+  { it goes out of blocks with a context of their own }
   if FContext <> Control.Context then
     Emit(TBytecode.kPopContext, [Control.Context.Reg]);
 end;
@@ -593,6 +642,7 @@ begin
     TControlKind.kBreakable:
       if (Command = TCommand.kBreak) and (Statement = Control.Statement) then
       begin
+        { only what is known on each way to the end is known behind it }
         Control.HoleChecks := Control.HoleChecks and FHoleChecks;
         PopContextOf(Control);
         Jump(Control.BreakLabels.New);
@@ -603,6 +653,7 @@ begin
         case Command of
           TCommand.kBreak:
             begin
+              { no hole checks here: what is known behind the loop is taken from its beginning }
               PopContextOf(Control);
               Jump(Control.BreakLabels.New);
               Result := True;
@@ -622,6 +673,7 @@ begin
         Result := True;
       end;
     TControlKind.kTryFinally:
+      { nobody gets past a finally: the command is noted, and done when that has ended }
       begin
         PopContextOf(Control);
         RecordCommand(Control.Commands, Command, Statement);
@@ -633,6 +685,7 @@ begin
       begin
         PopContextOf(Control);
         SetStatementPosition(Position);
+        { what return gives is looked at in one place, at the end of the constructor }
         StoreRegister(Control.ResultRegister);
         Jump(Control.BreakLabels.New);
         Result := True;
@@ -645,6 +698,7 @@ var
   Control: TControlScope;
 begin
   Control := FControl;
+  { the outermost one can do everything }
   while not Execute(Control, Command, Statement, Position) do
     Control := Control.Outer;
 end;
@@ -679,9 +733,11 @@ begin
       end;
     TCommand.kRethrow:
       Token := kRethrowToken;
+  { the first in the list, which is always there }
   else
     Token := NewToken;
   end;
+  { it comes with a value, which is in the accumulator }
   if Command >= TCommand.kReturn then
     StoreRegister(Commands.Value);
   LoadSmi(Token);
@@ -690,6 +746,7 @@ begin
   if Command < TCommand.kReturn then
     StoreRegister(Commands.Value);
   if Command = TCommand.kRethrow then
+  { the message that goes with the exception is kept, so that the finally cannot change it }
   begin
     LoadTheHole;
     Emit(TBytecode.kSetPendingMessage);
@@ -701,12 +758,14 @@ procedure TBytecodeGenerator.ApplyDeferredCommands(Commands: TDeferredCommands);
 
   procedure Apply(Token: LongInt);
   begin
+    { as it was when it was caught }
     if Commands.Items[Token].Command = TCommand.kRethrow then
     begin
       LoadRegister(Commands.Message);
       Emit(TBytecode.kSetPendingMessage);
     end;
     if Commands.Items[Token].Command >= TCommand.kReturn then
+      { outside of the try now: the command goes to what is around it }
       LoadRegister(Commands.Value);
     Perform(Commands.Items[Token].Command, Commands.Items[Token].Statement);
   end;
@@ -724,6 +783,7 @@ var
   Base, I: LongInt;
 begin
   Fallthrough := TBytecodeLabel.Create;
+  { only exceptions leave the try, or else its end }
   if Commands.Items.Count = 1 then
   begin
     if Commands.IsFallthroughNeeded then
@@ -732,6 +792,7 @@ begin
   end
   else
   begin
+    { without a way through the end the last case needs no test, so the table begins at 1 }
     Base := Ord(not Commands.IsFallthroughNeeded);
     if Commands.Items.Count - Base = 1 then
     begin
@@ -749,9 +810,11 @@ begin
       SwitchOnSmi(Table);
       if Commands.IsFallthroughNeeded then
       begin
+        { the number for this is in no case of the table }
         Jump(Fallthrough);
         Bind(Table, 0);
       end;
+      { what is not in the table is the first }
       Apply(0);
       for I := 1 to Commands.Items.Count - 1 do
       begin
@@ -788,6 +851,7 @@ begin
   begin
     Slot := NewSlot(TFeedbackSlotKind.kJumpLoop);
     Depth := FLoopDepth;
+    { the operand is small, and so many loops count the same }
     if Depth > kMaxOsrUrgency - 1 then
       Depth := kMaxOsrUrgency - 1;
     JumpLoop(Loop.Header, Depth, Loop.Position, Slot);
@@ -801,11 +865,13 @@ var
   Saved, Merged: QWord;
   Leave: TBytecodeLabel;
 begin
+  { it is never reached, and so is all of it }
   if RemainderOfBlockIsDead then
     Exit;
   Handler := NewHandler;
   Leave := TBytecodeLabel.Create;
   Context := NewRegister;
+  { the register keeps the context, as the handler cannot know where it was changed }
   MoveRegister(kContextRegister, Context);
   MarkTryBegin(Handler, Context);
   Throwing := ThrowingCount;
@@ -825,6 +891,7 @@ begin
     MarkHandler(Handler, Prediction);
     CatchBody(Context);
     Bind(Leave);
+    { after both ways only what both know }
     Merged := Merged and FHoleChecks;
   end;
   FHoleChecks := Merged;
@@ -851,6 +918,7 @@ begin
   Commands.Message := NewRegister;
   Commands.ReturnToken := -1;
   Commands.AsyncReturnToken := -1;
+  { to throw again is always number 0 }
   Rethrow.Command := TCommand.kRethrow;
   Rethrow.Statement := nil;
   Commands.Items.Add(Rethrow);
@@ -869,6 +937,7 @@ begin
   LeaveControl;
   MarkTryEnd(Handler);
 
+  { the end of the try is reached: nothing to do but to go on }
   if not RemainderOfBlockIsDead then
   begin
     Commands.IsFallthroughNeeded := True;
@@ -878,6 +947,7 @@ begin
   end;
   Jump(FinallyLabels.New);
 
+  { an exception is one more way to the finally, with a command of its own }
   MarkHandler(Handler, Prediction);
   RecordCommand(Commands, TCommand.kRethrow, nil);
   Bind(FinallyLabels);
@@ -896,6 +966,7 @@ var
   var
     Arguments: TRegisterList;
   begin
+    { what CallRuntime wants, one after the other }
     Arguments := NewRegisterList(5);
     MoveRegister(Stack, Arguments[0]);
     MoveRegister(Token, Arguments[1]);
@@ -917,6 +988,7 @@ var
   begin
     Arguments := NewRegisterList(3);
     MoveRegister(FDisposables, Arguments[0]);
+    { what was caught is in the accumulator }
     StoreRegister(Arguments[1]);
     LoadTheHole;
     Emit(TBytecode.kSetPendingMessage);
@@ -931,6 +1003,7 @@ var
     Loop: TLoop;
   begin
     if not HasAwaitUsing then
+    { all at once, and nothing to wait for }
     begin
       Stack := FDisposables;
       Dispose(Token, Value, Message, kAllSync);
@@ -938,8 +1011,10 @@ var
     end;
     Promise := NewRegister;
     Stack := NewRegister;
+    { each await may give a new stack to go on with }
     MoveRegister(FDisposables, Stack);
     Loop := TLoop.Create(kNoSourcePosition);
+    { one round for each thing that has to be waited for }
     EnterLoop(Loop);
     Mark := Allocator.Next;
     Dispose(Token, Value, Message, kAtLeastOneAsync);
@@ -947,6 +1022,7 @@ var
     { true once there are no more }
     StoreRegister(Promise);
     LoadTrue;
+    { there may be another promise, or this is the end }
     CompareReference(Promise);
     JumpIfTrue(TToBooleanMode.kConvertToBoolean, Loop.BreakLabels.New);
     LoadRegister(Promise);
@@ -962,6 +1038,7 @@ begin
   Mark := Allocator.Next;
   Previous := FDisposables;
   FDisposables := NewRegister;
+  { the using declarations inside put what they have into it }
   CallRuntime(TRuntime.kInitializeDisposableStack);
   StoreRegister(FDisposables);
   if HasAwaitUsing then
@@ -989,6 +1066,7 @@ begin
   Bind(FNullLabels);
   LoadUndefined;
   Bind(Done);
+  { what was learned inside is only true if nothing was null }
   FHoleChecks := Saved;
   FNullLabels := Previous;
 end;
@@ -1073,6 +1151,7 @@ end;
 constructor TBytecodeGenerator.Create(AFunction: TFunctionLiteral; AStrings: TAstValueFactory;
   AStackLimit: PtrUInt);
 begin
+  { with the receiver }
   inherited Create(AFunction.Scope.ParameterCount + 1, AFunction.Scope.StackSlotCount);
   FFunction := AFunction;
   FStrings := AStrings;
@@ -1110,6 +1189,7 @@ begin
     FGeneratorTable := NewJumpTable(FFunction.SuspendCount, 0);
     SwitchOnGeneratorState(FNewTargetOrGenerator, FGeneratorTable);
   end;
+  { the context of a script or module is there before it runs }
   if FClosureScope.NeedsContext and not FClosureScope.IsScriptScope and not FClosureScope.IsModuleScope then
   begin
     BuildNewLocalActivationContext;
@@ -1120,6 +1200,7 @@ begin
   end
   else
     GenerateBody;
+  { the variables outlive this, and may be met in another function }
   for I := 0 to FHoleCheckVariables.Count - 1 do
     FHoleCheckVariables[I].HoleCheckBitmapIndex := 0;
   if FFunction.CanSuspend then
@@ -1141,9 +1222,11 @@ begin
   if IsResumableFunction(FunctionKind) then
     Variable := FClosureScope.GeneratorObjectVariable
   else
+    { a function has only one of the two }
     Variable := FClosureScope.NewTargetVariable;
   if Variable = nil then
     Exit;
+  { it is where the variable is, so nothing has to be moved }
   if Variable.Location = TVariableLocation.LOCAL then
     FNewTargetOrGenerator := Variable.Index
   else
@@ -1155,6 +1238,7 @@ var
   Start: LongInt;
 begin
   GenerateBodyPrologue;
+  { a class without extends: this is there from the beginning }
   if IsBaseConstructor(FunctionKind) then
   begin
     if FFunction.Scope.ClassScopeHasPrivateBrand then
@@ -1171,6 +1255,7 @@ begin
     GenerateAsyncFunctionBody
   else
   begin
+    { the parameters may be done already }
     Start := Ord(BuildInitializationBlockForParameters);
     if IsResumableFunction(FunctionKind) then
       BuildGeneratorObjectVariableInitialization;
@@ -1180,6 +1265,7 @@ end;
 
 procedure TBytecodeGenerator.GenerateBodyPrologue;
 begin
+  { what is there before the first statement }
   VisitArgumentsObject(FClosureScope.Arguments);
   VisitRestArguments(FClosureScope.RestParameter);
   VisitThisFunctionVariable(FClosureScope.FunctionVariable);
@@ -1210,6 +1296,7 @@ begin
   Saved := FHoleChecks;
   GenerateStatementsWithoutReturn;
   FHoleChecks := Saved;
+  { there is no return inside: this is what it gives }
   if Check.IsEmpty then
   begin
     if not RemainderOfBlockIsDead then
@@ -1225,6 +1312,7 @@ begin
       Jump(ReturnThis.New);
     Bind(Check);
     LoadRegister(Value);
+    { undefined counts as this, all else is checked by whoever has called }
     Jump(ReturnThis.New, TBytecode.kJumpIfUndefined);
     BuildReturn(FFunction.ReturnPosition);
     Bind(ReturnThis);
@@ -1241,6 +1329,7 @@ var
   procedure TryIt;
   begin
     GenerateStatements;
+    { in the handler an exception is nobody's any more }
     FCatchPrediction := Outer;
   end;
 
@@ -1251,6 +1340,7 @@ var
     Arguments := NewRegisterList(2);
     MoveRegister(FNewTargetOrGenerator, Arguments[0]);
     StoreRegister(Arguments[1]);
+    { the exception was dealt with, but the console still wants to show it }
     if not FFunction.Scope.IsReplModeScope then
     begin
       LoadTheHole;
@@ -1291,6 +1381,7 @@ var
     LoadTheHole;
     Emit(TBytecode.kSetPendingMessage);
     CallRuntime(TRuntime.kInlineAsyncGeneratorReject, Arguments);
+    { through the finally, so that the generator is closed }
     Perform(TCommand.kReturn);
     Allocator.ReleaseRegisters(Mark);
   end;
@@ -1312,6 +1403,7 @@ var
 
 begin
   FCatchPrediction := TCatchPrediction.ASYNC_AWAIT;
+  { the parameters come first: an error there is thrown at the caller }
   Start := Ord(BuildInitializationBlockForParameters);
   BuildGeneratorObjectVariableInitialization;
   BuildTryFinally(TryAll, Close, FCatchPrediction);
@@ -1347,6 +1439,7 @@ function TBytecodeGenerator.BuildInitializationBlockForParameters: Boolean;
 var
   Mark: TRegister;
 begin
+  { the parser puts it there when parameters have default values and the like }
   Result := (FFunction.Body.Count > 0) and (FFunction.Body[0].NodeType = TNodeType.kBlock) and
     TBlock(FFunction.Body[0]).IsInitializationBlockForParameters;
   if not Result then
@@ -1363,6 +1456,7 @@ var
 begin
   Mark := Allocator.Next;
   Arguments := NewRegisterList(2);
+  { the function and this, as both are needed when it goes on }
   MoveRegister(kClosureRegister, Arguments[0]);
   MoveRegister(kReceiverRegister, Arguments[1]);
   if IsAsyncFunction(FunctionKind) and not IsAsyncGeneratorFunction(FunctionKind) or
@@ -1371,6 +1465,7 @@ begin
   else
     CallRuntime(TRuntime.kInlineCreateJSGeneratorObject, Arguments);
   StoreRegister(FNewTargetOrGenerator);
+  { it is needed in the context too, as functions inside use it }
   if FClosureScope.GeneratorObjectVariable.Location <> TVariableLocation.LOCAL then
     BuildVariableAssignment(FClosureScope.GeneratorObjectVariable, TToken.kInit, THoleCheckMode.kElided);
   Allocator.ReleaseRegisters(Mark);
@@ -1392,6 +1487,7 @@ begin
   IsGenerator := IsAsyncGeneratorFunction(FunctionKind);
   Arguments := NewRegisterList(2 + Ord(IsGenerator));
   MoveRegister(FNewTargetOrGenerator, Arguments[0]);
+  { what it returns }
   StoreRegister(Arguments[1]);
   if IsGenerator then
   begin
@@ -1410,6 +1506,7 @@ procedure TBytecodeGenerator.VisitArgumentsObject(Variable: TVariable);
 begin
   if Variable = nil then
     Exit;
+  { in old functions without strict, arguments[0] and the first parameter are the same }
   if FClosureScope.GetArgumentsType = TCreateArgumentsType.kMappedArguments then
     Emit(TBytecode.kCreateMappedArguments)
   else
@@ -1457,6 +1554,7 @@ begin
   for I := 0 to Module.NamespaceImports.Count - 1 do
   begin
     Variable := FClosureScope.LookupLocal(Module.NamespaceImports[I].LocalName);
+    { nobody uses it, so it need not be made }
     if not Variable.IsUsed then
       Continue;
     LoadSmi(Module.NamespaceImports[I].ModuleRequest);
@@ -1474,6 +1572,7 @@ begin
   if FDeclarations.Items.Count = 0 then
     Exit;
   Arguments := NewRegisterList(2);
+  { one constant for all, which the runtime goes through }
   LoadConstant(Constants.InsertNewNode(TConstantKind.kDeclarations, FDeclarations));
   StoreRegister(Arguments[0]);
   MoveRegister(kClosureRegister, Arguments[1]);
@@ -1494,6 +1593,7 @@ begin
     if not Declaration.Variable.IsUsed then
       Continue;
     if Declaration.Variable.Location <> TVariableLocation.MODULE then
+    { not seen from outside: like in any function }
     begin
       Inner := Allocator.Next;
       Visit(Declaration);
@@ -1508,6 +1608,7 @@ begin
       AddToEagerFunctions(Item.FunctionLiteral);
       FDeclarations.Items.Add(Item);
     end
+    { only what has the hole at first; the others are undefined already }
     else if Declaration.Variable.IsExport and Declaration.Variable.BindingNeedsInit then
       FDeclarations.Items.Add(Item);
   end;
@@ -1562,6 +1663,7 @@ var
   Argument: TRegister;
 begin
   EnterResult(Scope, TResultKind.kValue);
+  { how many variables there are }
   Slots := FClosureScope.HeapSlotCount - kFirstContextSlot;
   Entry := Constants.InsertNode(TConstantKind.kScope, FClosureScope);
   if Slots > kMaximumFunctionContextSlots then
@@ -1583,6 +1685,7 @@ procedure TBytecodeGenerator.BuildLocalActivationContextInitialization;
 var
   I: LongInt;
 begin
+  { a function inside uses this }
   if FClosureScope.HasThisDeclaration and FClosureScope.Receiver.IsContextSlot then
   begin
     LoadRegister(kReceiverRegister);
@@ -1591,6 +1694,7 @@ begin
   for I := 0 to FClosureScope.ParameterCount - 1 do
     if FClosureScope.Parameters[I].IsContextSlot then
     begin
+      { the first is the receiver }
       LoadRegister(RegisterOfParameter(I + 1));
       StoreContextSlot(FContext.Reg, FClosureScope.Parameters[I], 0);
     end;
@@ -1606,6 +1710,7 @@ var
   Obj: TRegister;
 begin
   Obj := NewRegister;
+  { with takes any value but undefined and null }
   Emit(TBytecode.kToObject, [Obj]);
   Emit(TBytecode.kCreateWithContext, [Obj, Constants.InsertNode(TConstantKind.kScope, Scope)]);
   Allocator.ReleaseRegister(Obj);
@@ -1636,6 +1741,7 @@ begin
   if FHasStackOverflow then
     Exit;
   if PtrUInt(@Here) < FStackLimit then
+  { the stack is nearly full: give up instead of ending the program }
   begin
     FHasStackOverflow := True;
     Exit;
@@ -1716,6 +1822,7 @@ begin
     TNodeType.kLiteral: VisitLiteral(TLiteral(Node));
     TNodeType.kOptionalChain: BuildOptionalChain(VisitChain);
     TNodeType.kProperty: VisitProperty(TProperty(Node));
+    { only where the spread itself is nothing special }
     TNodeType.kSpread: Visit(TSpread(Node).Expression);
     TNodeType.kTemplateLiteral: VisitTemplateLiteral(TTemplateLiteral(Node));
     TNodeType.kThisExpression: BuildThisLoad;
@@ -1746,6 +1853,7 @@ begin
   Visit(Node);
   Result := Scope.TypeHint;
   if Result <> kUnknownHint then
+    { so that a test of the same value needs no change to true or false }
     Optimizer.AccumulatorHint := Result;
   LeaveResult;
 end;
@@ -1795,6 +1903,7 @@ begin
   EnterResult(Scope, TResultKind.kValue);
   Visit(Node);
   LeaveResult;
+  { the value was made before, so that its register is just behind the list }
   StoreRegister(Allocator.GrowRegisterList(List));
 end;
 
@@ -1811,6 +1920,7 @@ procedure TBytecodeGenerator.BuildTest(Mode: TToBooleanMode; ThenLabels, ElseLab
   Fallthrough: TTestFallthrough);
 begin
   case Fallthrough of
+    { the one that comes next needs no jump }
     TTestFallthrough.kThen: JumpIfFalse(Mode, ElseLabels.New);
     TTestFallthrough.kElse: JumpIfTrue(Mode, ThenLabels.New);
     TTestFallthrough.kNone:
@@ -1832,6 +1942,7 @@ begin
   Scope.Fallthrough := Fallthrough;
   Visit(Node);
   LeaveResult;
+  { most expressions only give a value; && || ! and the like have jumped already }
   if not Scope.IsConsumed then
     BuildTest(ModeOf(Scope.TypeHint), Scope.ThenLabels, Scope.ElseLabels, Scope.Fallthrough);
 end;
@@ -1842,6 +1953,7 @@ var
   Mode: TToBooleanMode;
 begin
   Mode := ModeOf(VisitForAccumulatorValue(Node));
+  { what is true or false is neither undefined nor null }
   if Mode <> TToBooleanMode.kAlreadyBoolean then
     Jump(NextLabels.New, TBytecode.kJumpIfUndefinedOrNull);
   BuildTest(Mode, ThenLabels, ElseLabels, TTestFallthrough.kNone);
@@ -1857,6 +1969,7 @@ begin
   if FResult.IsConsumed then
     Exit;
   BuildTest(ModeOf(FResult.TypeHint), FResult.ThenLabels, FResult.ElseLabels, FResult.Fallthrough);
+  { the scope belongs to somebody else, who must not test again }
   FResult.IsConsumed := True;
 end;
 
@@ -1866,6 +1979,7 @@ var
 begin
   Outer := FCurrentScope;
   FCurrentScope := Scope;
+  { the context is in the accumulator }
   EnterContext(Scope);
   Visit(Node);
   LeaveContext;
