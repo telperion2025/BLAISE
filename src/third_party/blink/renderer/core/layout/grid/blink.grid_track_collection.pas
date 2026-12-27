@@ -18,13 +18,17 @@ uses
   blink.heap, blink.layout_unit, blink.layout_geometry, blink.grid_track_list;
 
 type
+  { what kinds of tracks are among those that an item spans, or in a range }
   TTrackSpanProperty = (kHasAutoMinimumTrack, kHasFixedMaximumTrack, kHasFixedMinimumTrack, kHasFlexibleTrack,
     kHasIntrinsicTrack, kHasNonDefiniteTrack, kIsCollapsed, kIsDependentOnAvailableSize, kIsImplicit, kIsAutoRepeat);
   TTrackSpanProperties = set of TTrackSpanProperty;
 
+  { between two lines }
   TGridRange = record
+    { which repeater of the template it comes from, and at which of its tracks it begins }
     BeginSetIndex, RepeaterIndex, RepeaterOffset, SetCount, StartLine, TrackCount: LongInt;
     Properties: TTrackSpanProperties;
+    { repeat(auto-fit) without an item: takes no room }
     function IsCollapsed: Boolean; inline;
     function IsImplicit: Boolean; inline;
     function IsAutoRepeat: Boolean; inline;
@@ -41,6 +45,7 @@ type
     function IsSame(Other: TGridTrackBaselines): Boolean;
   end;
 
+  { collects lines, and makes ranges of them }
   TGridRangeBuilder = class
   private type
     TBoundary = record
@@ -50,9 +55,11 @@ type
     end;
     TBoundaries = array of TBoundary;
   private
+    { lines before the first one of the template }
     FAutoRepetitions, FStartOffset: LongInt;
     FMustSort: Boolean;
     FExplicit, FImplicit: TGridTrackList;
+    { where something begins, and where something ends }
     FStartLines, FEndLines: TBoundaries;
     FCount: LongInt;
     procedure AddRange(StartLine, EndLine: LongInt; StartCache, EndCache: PLongInt);
@@ -67,6 +74,7 @@ type
     function FinalizeRanges: TGridRanges;
   end;
 
+  { a list of ranges }
   TGridTrackCollectionBase = class(TGarbageCollected)
   public
     function RangeCount: LongInt; virtual; abstract;
@@ -96,17 +104,22 @@ type
     FLastIndefinite: array of LongInt;
     { what subgrids add at their edges and gaps }
     FGutterSizeDelta, FStartExtraMargin, FEndExtraMargin: TLayoutUnit;
+    { a set is described by its end, so the first one has no tracks }
     procedure AddSet(const Offset: TLayoutUnit; TrackCount: LongInt = 0);
   public
     constructor Create(Direction: TGridTrackDirection);
+    { can the sizes still change? }
     function IsForSizing: Boolean; virtual;
+    { the same places, also if they are another object }
     function IsSame(Other: TGridTrackCollection): Boolean;
     function RangeCount: LongInt; override;
     function RangeStartLine(Index: LongInt): LongInt; override;
     function RangeTrackCount(Index: LongInt): LongInt; override;
+    { the sets of a range }
     function RangeSetCount(Index: LongInt): LongInt;
     function RangeBeginSetIndex(Index: LongInt): LongInt;
     function RangeProperties(Index: LongInt): TTrackSpanProperties;
+    { the last line that there is, whoever asked for it }
     function EndLineOfImplicitGrid: LongInt;
     function IsGridLineWithinImplicitGrid(Line: LongInt): Boolean;
     function SetCount: LongInt;
@@ -117,16 +130,19 @@ type
       tracks }
     function StartExtraMargin(SetIndex: LongInt = 0): TLayoutUnit;
     function EndExtraMargin(SetIndex: LongInt = kNoIndex): TLayoutUnit;
+    { moves all from that set on }
     procedure AdjustSetOffsets(SetIndex: LongInt; const Delta: TLayoutUnit);
     { without the last gap; indefinite if the size of one of them is }
     function CalculateSetSpanSize: TLayoutUnit; overload;
     function CalculateSetSpanSize(BeginSet, EndSet: LongInt): TLayoutUnit; overload;
+    { the tracks from one range to another, as a subgrid sees them: from its own edge, and with its own gaps }
     function CreateSubgridTrackCollection(BeginRange, EndRange: LongInt; const SubgridGutterSize: TLayoutUnit;
       const SubgridMargin, SubgridBorderPadding: TBoxStrut; SubgridDirection: TGridTrackDirection;
       IsOpposite: Boolean): TGridTrackCollection;
     function CreateSubgridBaselines(BeginRange, EndRange: LongInt; const SubgridGutterSize: TLayoutUnit;
       const SubgridMargin, SubgridBorderPadding: TBoxStrut; SubgridDirection: TGridTrackDirection;
       IsOpposite: Boolean; ParentBaselines: TGridTrackBaselines): TGridTrackBaselines;
+    { is there such a track among them? }
     function HasFlexibleTrack: Boolean;
     function HasIndefiniteSet: Boolean;
     function HasIntrinsicTrack: Boolean;
@@ -137,27 +153,33 @@ type
   end;
 
   PGridSet = ^TGridSet;
+  { the size of tracks that are treated alike }
   TGridSet = record
     TrackCount: LongInt;
     TrackSize: TGridTrackSize;
     { of all its tracks together }
     BaseSize, GrowthLimit, PlannedIncrease, FitContentLimit, ItemIncurredIncrease: TLayoutUnit;
+    { its limit became finite only just now }
     IsInfinitelyGrowable: Boolean;
     constructor Create(ATrackCount: LongInt); overload;
     constructor Create(ATrackCount: LongInt; const Definition: TGridTrackSize; IsAvailableSizeIndefinite: Boolean);
       overload;
+    { of all fr in it together }
     function FlexFactor: Single;
     procedure InitBaseSize(const NewSize: TLayoutUnit);
     procedure IncreaseBaseSize(const NewSize: TLayoutUnit);
     procedure IncreaseGrowthLimit(const NewLimit: TLayoutUnit);
+    { the two may not cross }
     procedure EnsureGrowthLimitIsNotLessThanBaseSize;
   end;
 
   { the tracks while their sizes are worked out }
   TGridSizingTrackCollection = class(TGridTrackCollection)
   private
+    { those of auto-fit that are left out do not count }
     FNonCollapsedTrackCount: LongInt;
     FSizedSets: array of TGridSet;
+    { fixed sizes as they are, all others 0 to infinite }
     procedure InitializeSets(const Available: TLayoutUnit);
   public
     constructor Create(const Ranges: TGridRanges;
@@ -166,9 +188,12 @@ type
     function IsForSizing: Boolean; override;
     { for as long as the sets are not built again }
     function GetSetAt(Index: LongInt): PGridSet; inline;
+    { with gaps }
     function TotalTrackSize: TLayoutUnit;
+    { sets from ranges, with the definitions in the template }
     procedure BuildSets(ExplicitTracks, ImplicitTracks: TGridTrackList; const AvailableSize: TLayoutUnit;
       const Gutter: TLayoutUnit);
+    { after the content has been looked at no limit is infinite }
     procedure SetIndefiniteGrowthLimitsToBaseSize;
     { of the sets that do not depend on what is in them }
     procedure CacheDefiniteSetsGeometry;
@@ -208,6 +233,7 @@ procedure TGridTrackBaselines.Reset(SetCount: LongInt);
 var
   I: LongInt;
 begin
+  { Min: none }
   SetLength(Major, SetCount);
   SetLength(Minor, SetCount);
   for I := 0 to SetCount - 1 do
@@ -228,6 +254,7 @@ function TGridTrackBaselines.IsSame(Other: TGridTrackBaselines): Boolean;
 var
   I: SizeInt;
 begin
+  { compares the lengths first }
   Result := (Length(Major) = Length(Other.Major)) and (Length(Minor) = Length(Other.Minor));
   if not Result then
     Exit;
@@ -247,9 +274,11 @@ begin
   FExplicit := ExplicitTracks;
   FImplicit := ImplicitTracks;
   Line := StartOffset;
+  { each repeater begins and ends ranges }
   for I := 0 to FExplicit.RepeaterCount - 1 do
   begin
     TrackCount := FExplicit.RepeatCount(I, AutoRepetitions) * FExplicit.RepeatSize(I);
+    { an automatic one that has no room }
     if TrackCount = 0 then
       Continue;
     AddRange(Line, Line + TrackCount, nil, nil);
@@ -263,6 +292,7 @@ var
   AreaEnd, Line: LongInt;
 begin
   Create(Template.TemplateTracks[Direction].Tracks, Template.AutoTracks[Direction], AutoRepetitions, StartOffset);
+  { areas may reach further than the tracks }
   AreaEnd := StartOffset;
   if Template.Areas <> nil then
     if Direction = TGridTrackDirection.kForColumns then
@@ -272,12 +302,14 @@ begin
   Line := StartOffset;
   if FCount > 0 then
     Line := FEndLines[FCount - 1].Line;
+  { those tracks are there, but nobody gave them a size }
   if Line < AreaEnd then
     AddRange(Line, AreaEnd, nil, nil);
 end;
 
 procedure TGridRangeBuilder.AddRange(StartLine, EndLine: LongInt; StartCache, EndCache: PLongInt);
 begin
+  { grows ahead }
   if FCount = Length(FStartLines) then
   begin
     SetLength(FStartLines, FCount * 2 + 16);
@@ -293,6 +325,7 @@ end;
 procedure TGridRangeBuilder.EnsureTrackCoverage(StartLine, SpanLength: LongInt;
   StartRangeIndex, EndRangeIndex: PLongInt);
 begin
+  { items come in any order }
   FMustSort := True;
   AddRange(StartLine, StartLine + SpanLength, StartRangeIndex, EndRangeIndex);
 end;
@@ -304,6 +337,7 @@ var
 begin
   while Low < High do
   begin
+    { quicksort by the line }
     Middle := Lines[Low + (High - Low) div 2].Line;
     I := Low;
     J := High;
@@ -342,6 +376,7 @@ var
   NextRepeaterStart, StartIndex, EndIndex, NextLine, RepeaterSize, I: LongInt;
   IsInAutoFit: Boolean;
 begin
+  { repeaters alone are in order already }
   if FMustSort then
   begin
     Sort(FStartLines, 0, FCount - 1);
@@ -363,8 +398,10 @@ begin
     NextRepeaterStart := FStartOffset;
   StartIndex := 0;
   EndIndex := 0;
+  { goes from line to line, and each step is a range }
   while True do
   begin
+    { what begins here, and what ended here }
     while (StartIndex < FCount) and (StartLine >= FStartLines[StartIndex].Line) do
     begin
       Inc(StartIndex);
@@ -382,10 +419,12 @@ begin
     if StartIndex < FCount then
       NextLine := Min(NextLine, FStartLines[StartIndex].Line);
 
+    { the line may also be where the next repeater begins, or several that are empty }
     while StartLine = NextRepeaterStart do
     begin
       ExplicitLine := NextRepeaterStart;
       Inc(Repeater);
+      { after the last one come tracks that the template does not have }
       if Repeater = RepeaterCount then
       begin
         Repeater := -1;
@@ -393,6 +432,7 @@ begin
         NextRepeaterStart := kNoIndex;
         Break;
       end;
+      { only empty tracks of auto-fit are taken out }
       IsInAutoFit := FExplicit.RepeatType[Repeater] = TGridRepeatType.kAutoFit;
       Inc(NextRepeaterStart, FExplicit.RepeatSize(Repeater) * FExplicit.RepeatCount(Repeater, FAutoRepetitions));
     end;
@@ -402,10 +442,12 @@ begin
     Range.StartLine := StartLine;
     Range.TrackCount := NextLine - StartLine;
     Range.BeginSetIndex := SetIndex;
+    { the size is in the parent }
     if FExplicit.IsSubgridded then
       Range.RepeaterIndex := kNoIndex
     else if Repeater >= 0 then
     begin
+      { at which track of the repeated ones does it begin? }
       RepeaterSize := FExplicit.RepeatSize(Repeater);
       Range.RepeaterIndex := Repeater;
       Range.RepeaterOffset := (StartLine - ExplicitLine) mod RepeaterSize;
@@ -420,11 +462,13 @@ begin
         Range.RepeaterIndex := kNoIndex
       else
       begin
+        { grid-auto-rows is repeated without end, also backwards }
         RepeaterSize := FImplicit.RepeatSize(0);
         Range.RepeaterOffset := (StartLine + RepeaterSize - ExplicitLine mod RepeaterSize) mod RepeaterSize;
       end;
     end;
 
+    { tells those that asked which range their first line is in }
     I := StartIndex - 1;
     while (I >= 0) and (FStartLines[I].Line = StartLine) do
     begin
@@ -432,6 +476,7 @@ begin
         FStartLines[I].Cache^ := RangeCount;
       Dec(I);
     end;
+    { the same for their last line }
     I := EndIndex;
     while (I < FCount) and (FEndLines[I].Line = NextLine) do
     begin
@@ -444,6 +489,7 @@ begin
     if IsInAutoFit and (OpenCount = 1) then
       Include(Range.Properties, Prop.kIsCollapsed)
     else
+      { one set for each different definition }
       Range.SetCount := Min(RepeaterSize, Range.TrackCount);
     Inc(StartLine, Range.TrackCount);
     Inc(SetIndex, Range.SetCount);
@@ -452,6 +498,7 @@ begin
     Result[RangeCount] := Range;
     Inc(RangeCount);
   end;
+  { only as many as there are }
   SetLength(Result, RangeCount);
 end;
 
@@ -466,6 +513,7 @@ function TGridTrackCollectionBase.RangeIndexFromGridLine(Line: LongInt): LongInt
 var
   Lower, Upper, Center: LongInt;
 begin
+  { halves the list until the range is found }
   Lower := 0;
   Upper := RangeCount;
   Assert((Upper > 0) and (Line < RangeEndLine(Upper - 1)));
@@ -508,6 +556,7 @@ function TGridTrackCollection.IsSame(Other: TGridTrackCollection): Boolean;
 var
   I: SizeInt;
 begin
+  { the numbers first, as they are quick to compare }
   Result := (FGutterSize = Other.FGutterSize) and (FDirection = Other.FDirection) and
     (FGutterSizeDelta = Other.FGutterSizeDelta) and (FStartExtraMargin = Other.FStartExtraMargin) and
     (FEndExtraMargin = Other.FEndExtraMargin) and (Length(FLastIndefinite) = Length(Other.FLastIndefinite)) and
@@ -563,6 +612,7 @@ end;
 
 function TGridTrackCollection.EndLineOfImplicitGrid: LongInt;
 begin
+  { without ranges there are no tracks }
   if FRanges = nil then
     Result := 0
   else
@@ -579,6 +629,7 @@ begin
   if FRanges = nil then
     Result := 0
   else
+    { the last range knows how many there are before it }
     Result := FRanges[High(FRanges)].BeginSetIndex + FRanges[High(FRanges)].SetCount;
 end;
 
@@ -594,6 +645,7 @@ end;
 
 function TGridTrackCollection.StartExtraMargin(SetIndex: LongInt): TLayoutUnit;
 begin
+  { within the subgrid half of the difference, at its edge all of it }
   if SetIndex > 0 then
     Result := FGutterSizeDelta / 2
   else
@@ -627,6 +679,7 @@ var
 begin
   if BeginSet = EndSet then
     Exit(LayoutUnit(0));
+  { is one of the sets in between not known? }
   if FLastIndefinite <> nil then
   begin
     LastIndefinite := FLastIndefinite[EndSet];
@@ -637,6 +690,7 @@ begin
   Result := (FSets[EndSet].Offset - FSets[BeginSet].Offset - FGutterSize).ClampNegativeToZero;
 end;
 
+{ what a subgrid has at its two edges in that direction }
 procedure SplitForSubgrid(Direction: TGridTrackDirection; const Margin, BorderPadding: TBoxStrut;
   out MarginStart, BorderPaddingStart, TotalStart, TotalEnd: TLayoutUnit);
 begin
@@ -666,6 +720,7 @@ var
   { where the I-th set of the subgrid begins, from its own edge }
   function OffsetOf(Index: LongInt): TLayoutUnit;
   begin
+    { counted from the far end if it runs the other way }
     if IsOpposite then
       Result := FirstOffset - FSets[EndSet - Index].Offset
     else
@@ -687,12 +742,14 @@ begin
   EndSet := FRanges[EndRange].BeginSetIndex + FRanges[EndRange].SetCount;
   Assert(BeginSet < EndSet);
 
+  { the ranges are the same, but counted from the subgrid's own first line }
   Line := 0;
   SetIndex := 0;
   SetLength(Result.FRanges, EndRange - BeginRange + 1);
   for I := 0 to EndRange - BeginRange do
   begin
     if IsOpposite then
+      { in the other order }
       Range := FRanges[EndRange - I]
     else
       Range := FRanges[BeginRange + I];
@@ -705,11 +762,13 @@ begin
   end;
 
   SetSpanSize := EndSet - BeginSet;
+  { how much wider the gaps of the subgrid are }
   GutterDelta := SubgridGutterSize - FGutterSize;
   SplitForSubgrid(SubgridDirection, SubgridMargin, SubgridBorderPadding, MarginStart, BorderPaddingStart, TotalStart,
     TotalEnd);
   Result.FGutterSize := SubgridGutterSize;
   Result.FGutterSizeDelta := GutterDelta + FGutterSizeDelta;
+  { what subgrids around this one add is in it already }
   if IsOpposite then
   begin
     Result.FStartExtraMargin := TotalStart + EndExtraMargin(EndSet);
@@ -728,6 +787,7 @@ begin
     Result.AddSet(OffsetOf(I) + GutterDelta / 2, TrackCountOf(I));
   Result.AddSet(OffsetOf(SetSpanSize) + (GutterDelta - TotalEnd), TrackCountOf(SetSpanSize));
 
+  { which sets are not known goes with them }
   if FLastIndefinite <> nil then
   begin
     SetLength(Result.FLastIndefinite, SetSpanSize + 1);
@@ -739,6 +799,7 @@ begin
         Source := EndSet - I - 1
       else
         Source := BeginSet + I;
+      { the set itself is not known if it was the last one there }
       if FLastIndefinite[Source + 1] <> FLastIndefinite[Source] then
         LastIndefinite := I;
       Result.FLastIndefinite[I + 1] := LastIndefinite;
@@ -755,6 +816,7 @@ var
   HalfDelta, MarginStart, BorderPaddingStart, TotalStart, TotalEnd, MajorAdjust, MinorAdjust: TLayoutUnit;
   FromStart, FromEnd: TArray<TLayoutUnit>;
 begin
+  { which sets the subgrid is in }
   BeginSet := FRanges[BeginRange].BeginSetIndex;
   EndSet := FRanges[EndRange].BeginSetIndex + FRanges[EndRange].SetCount;
   Assert((BeginSet < EndSet) and (EndSet <= Length(ParentBaselines.Major)));
@@ -768,12 +830,14 @@ begin
   SetLength(FromEnd, SetSpanSize);
   for I := 0 to SetSpanSize - 1 do
   begin
+    { between tracks half of the gap's difference, at the edges margin, border and padding }
     MajorAdjust := HalfDelta;
     MinorAdjust := HalfDelta;
     if I = 0 then
       MajorAdjust := TotalStart;
     if I = SetSpanSize - 1 then
       MinorAdjust := TotalEnd;
+    { start and end change places }
     if IsOpposite then
     begin
       Source := EndSet - I - 1;
@@ -805,6 +869,7 @@ begin
   Result := Prop.kHasFlexibleTrack in FProperties;
 end;
 
+{ the last entry tells of all sets }
 function TGridTrackCollection.HasIndefiniteSet: Boolean;
 begin
   Result := (FLastIndefinite <> nil) and (FLastIndefinite[High(FLastIndefinite)] <> kNoIndex);
@@ -850,8 +915,10 @@ begin
   end;
   Min := Definition.Min;
   Max := Definition.Max;
+  { fr has no smallest size, so it is auto }
   if Min.IsFlex or (IsAvailableSizeIndefinite and Min.HasPercent) then
     Min := TLength.Create(TLengthType.kAuto);
+  { a percentage of an unknown size is auto too }
   if IsAvailableSizeIndefinite and Max.HasPercent then
     Max := TLength.Create(TLengthType.kAuto);
   TrackSize := TGridTrackSize.Create(Min, Max);
@@ -860,6 +927,7 @@ end;
 function TGridSet.FlexFactor: Single;
 begin
   Assert(TrackSize.HasFlexMax);
+  { more tracks share more }
   Result := TrackSize.Max.Flex * TrackCount;
 end;
 
@@ -878,6 +946,7 @@ end;
 
 procedure TGridSet.IncreaseGrowthLimit(const NewLimit: TLayoutUnit);
 begin
+  { a limit only grows }
   Assert((GrowthLimit = kIndefiniteSize) or (GrowthLimit <= NewLimit));
   GrowthLimit := NewLimit;
 end;
@@ -896,6 +965,7 @@ var
 begin
   inherited Create(Direction);
   FRanges := Ranges;
+  { collapsed ones do not count for space-between and the like }
   for I := 0 to High(Ranges) do
     if not Ranges[I].IsCollapsed then
       Inc(FNonCollapsedTrackCount, Ranges[I].TrackCount);
@@ -927,8 +997,10 @@ begin
   Result := LayoutUnit(0);
   if FSizedSets = nil then
     Exit;
+  { base sizes, and a gap after each track }
   for I := 0 to High(FSizedSets) do
     Result := Result + (FSizedSets[I].BaseSize + FGutterSize * FSizedSets[I].TrackCount);
+  { no gap after the last }
   Result := Result - FGutterSize;
 end;
 
@@ -942,6 +1014,7 @@ begin
   SetLength(FLastIndefinite, Length(FSizedSets) + 1);
   FLastIndefinite[0] := kNoIndex;
   AddSet(Offset);
+  { the ones that are not known take no room for now }
   for I := 0 to High(FSizedSets) do
   begin
     if FSizedSets[I].TrackSize.IsDefinite then
@@ -963,6 +1036,7 @@ begin
   SetLength(FLastIndefinite, Length(FSizedSets) + 1);
   FLastIndefinite[0] := kNoIndex;
   AddSet(FirstSetOffset);
+  { the same from growth limits, for a first guess of the areas }
   for I := 0 to High(FSizedSets) do
   begin
     if FSizedSets[I].GrowthLimit = kIndefiniteSize then
@@ -983,6 +1057,7 @@ begin
   FGutterSize := Gutter;
   FLastIndefinite := nil;
   FSets := nil;
+  { now all are known, so the list of unknown ones is not needed }
   AddSet(FirstSetOffset);
   for I := 0 to High(FSizedSets) do
   begin
@@ -1006,6 +1081,7 @@ const
   { these come from the ranges, not from the sizes }
   kLasting = [Prop.kIsCollapsed, Prop.kIsImplicit, Prop.kIsAutoRepeat];
 
+  { what kinds there are in a definition }
   function PropertiesOf(const Size: TGridTrackSize): TTrackSpanProperties;
   begin
     Result := [];
@@ -1029,6 +1105,7 @@ var
   Tracks: TGridTrackList;
   Definition: TGridTrackSize;
 
+  { adds a set, and what kind it is to its range }
   procedure Add(const NewSet: TGridSet);
   begin
     FSizedSets[Count] := NewSet;
@@ -1045,13 +1122,17 @@ begin
   Count := 0;
   for R := 0 to High(FRanges) do
   begin
+    { begins again, as percentages may mean something else now }
     FRanges[R].Properties := FRanges[R].Properties * kLasting;
+    { no sets for tracks that are left out }
     if FRanges[R].IsCollapsed then
       Continue;
+    { nothing says how large they are: auto }
     if FRanges[R].RepeaterIndex = kNoIndex then
       Add(TGridSet.Create(FRanges[R].TrackCount))
     else
     begin
+      { outside of the template }
       if FRanges[R].IsImplicit then
         Tracks := ImplicitTracks
       else
@@ -1059,11 +1140,13 @@ begin
       RepeaterSize := Tracks.RepeatSize(FRanges[R].RepeaterIndex);
       for I := 0 to FRanges[R].SetCount - 1 do
       begin
+        { the first definitions of the repeater may come once more than the others }
         SetTrackCount := FRanges[R].TrackCount div RepeaterSize;
         if I < FRanges[R].TrackCount mod RepeaterSize then
           Inc(SetTrackCount);
         Definition := Tracks.RepeatTrackSize(FRanges[R].RepeaterIndex,
           (FRanges[R].RepeaterOffset + I) mod RepeaterSize);
+        { the size of the grid decides }
         if Definition.HasPercentage then
           Include(FRanges[R].Properties, Prop.kIsDependentOnAvailableSize);
         Add(TGridSet.Create(SetTrackCount, Definition, AvailableSize = kIndefiniteSize));
@@ -1083,11 +1166,14 @@ begin
   begin
     Item := @FSizedSets[I];
     if Item^.TrackSize.IsFitContent then
+      { a set is as large as all its tracks together }
       Item^.FitContentLimit := MinimumValueForLength(Item^.TrackSize.FitContent, Available) * Item^.TrackCount;
+    { a fixed limit, or none }
     if Item^.TrackSize.HasFixedMax then
       Item^.GrowthLimit := MinimumValueForLength(Item^.TrackSize.Max, Available) * Item^.TrackCount
     else
       Item^.GrowthLimit := kIndefiniteSize;
+    { fixed, or grows from nothing }
     if Item^.TrackSize.HasFixedMin then
       Item^.InitBaseSize(MinimumValueForLength(Item^.TrackSize.Min, Available) * Item^.TrackCount)
     else
