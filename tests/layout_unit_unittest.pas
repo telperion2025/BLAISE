@@ -19,16 +19,19 @@ implementation
 uses
   Math, blaise.testing, blink.layout_unit, blink.math_functions;
 
+{ compares the bits, so that nothing is rounded }
 procedure EXPECT_EQ(const Wanted, Got: TLayoutUnit); overload;
 begin
   blaise.testing.EXPECT_EQ(Wanted.RawValue, Got.RawValue);
 end;
 
+{ about the same is enough }
 procedure EXPECT_NEAR(Wanted, Got, Tolerance: Double);
 begin
   EXPECT_TRUE(Abs(Wanted - Got) <= Tolerance);
 end;
 
+{ numbers that are too large become the largest one there is }
 procedure LayoutUnitTest_LayoutUnitInt;
 var MaxInternalRepresentation: LongInt;
 begin
@@ -55,6 +58,7 @@ begin
   EXPECT_EQ(TLayoutUnit.kIntMax, LayoutUnit(High(LongInt) div 2).ToInt);
   EXPECT_EQ(TLayoutUnit.kIntMax, LayoutUnit(High(LongInt)).ToInt);
   EXPECT_EQ(0, LayoutUnit(0).RawValue);
+  { the largest without a fraction }
   MaxInternalRepresentation := High(LongInt) xor (1 shl TLayoutUnit.kFractionalBits - 1);
   EXPECT_EQ(MaxInternalRepresentation, LayoutUnit(TLayoutUnit.kIntMax).RawValue);
   EXPECT_EQ(TLayoutUnit.kRawValueMax, LayoutUnit(TLayoutUnit.kIntMax + 100).RawValue);
@@ -66,6 +70,7 @@ begin
     LayoutUnit(TLayoutUnit.kIntMin + 100).RawValue);
 end;
 
+{ also those that have no sign }
 procedure LayoutUnitTest_LayoutUnitUnsigned;
 const kOverflowed = TLayoutUnit.kIntMax + 100; kNotOverflowed = TLayoutUnit.kIntMax - 100;
 begin
@@ -74,6 +79,7 @@ begin
   EXPECT_EQ((TLayoutUnit.kIntMax - 100) shl TLayoutUnit.kFractionalBits, LayoutUnit(kNotOverflowed).RawValue);
 end;
 
+{ and those with 64 bits }
 procedure LayoutUnitTest_Int64;
 var RawMin, RawMax: LongInt;
 begin
@@ -84,6 +90,7 @@ begin
   EXPECT_EQ(LayoutUnit(QWord(RawMax) + 100), TLayoutUnit.Max);
 end;
 
+{ one is cut into 64 parts, and what is finer than that is lost }
 procedure LayoutUnitTest_LayoutUnitFloat;
 const kTolerance = 1.0 / TLayoutUnit.kFixedPointDenominator;
 begin
@@ -100,6 +107,7 @@ begin
   EXPECT_NEAR(LayoutUnit(-345634.12335).ToFloat, -345634.12335, kTolerance);
   EXPECT_NEAR(LayoutUnit(-345634).ToFloat, -345634.0, kTolerance);
   
+  { there is no infinity, and what is no number becomes 0 }
   EXPECT_EQ(TLayoutUnit.Max, LayoutUnit(kMaxFloat));
   EXPECT_EQ(TLayoutUnit.Max, LayoutUnit(Infinity));
   EXPECT_EQ(TLayoutUnit.Min, LayoutUnit(-kMaxFloat));
@@ -107,6 +115,7 @@ begin
   EXPECT_EQ(LayoutUnit(0), TLayoutUnit.Clamp(NaN));
 end;
 
+{ to the next part above }
 procedure LayoutUnitTest_FromFloatCeil;
 const kTolerance = 1.0 / TLayoutUnit.kFixedPointDenominator;
 begin
@@ -121,6 +130,7 @@ begin
   EXPECT_EQ(LayoutUnit(0), TLayoutUnit.FromFloatCeil(NaN));
 end;
 
+{ to the next part below }
 procedure LayoutUnitTest_FromFloatFloor;
 const kTolerance = 1.0 / TLayoutUnit.kFixedPointDenominator;
 begin
@@ -135,6 +145,7 @@ begin
   EXPECT_EQ(LayoutUnit(0), TLayoutUnit.FromFloatFloor(NaN));
 end;
 
+{ to the nearest part }
 procedure LayoutUnitTest_FromFloatRound;
 const kTolerance = 1.0 / TLayoutUnit.kFixedPointDenominator;
 begin
@@ -150,6 +161,7 @@ begin
   EXPECT_EQ(LayoutUnit(0), TLayoutUnit.FromFloatRound(NaN));
 end;
 
+{ a half goes up, also for numbers below 0 }
 procedure LayoutUnitTest_LayoutUnitRounding;
 var Epsilon: TLayoutUnit;
 begin
@@ -175,10 +187,13 @@ begin
   EXPECT_EQ(2, TLayoutUnit.FromFloatRound(1.5).Round);
   EXPECT_EQ(2, TLayoutUnit.FromFloatRound(1.51).Round);
   EXPECT_EQ(High(LongInt) div TLayoutUnit.kFixedPointDenominator + 1, TLayoutUnit.Max.Round);
+  { the smallest part there is }
   Epsilon.RawValue := 1;
   EXPECT_EQ(Low(LongInt) div TLayoutUnit.kFixedPointDenominator, (TLayoutUnit.Min + Epsilon).Round);
 end;
 
+{ two sides, of which one goes down and the other up, but not if they are the
+  same }
 procedure LayoutUnitTest_FromFloatEncompassRound;
 var First, Second: TLayoutUnit;
 begin
@@ -193,6 +208,7 @@ begin
   EXPECT_EQ(LayoutUnit(55.156250), Second);
 end;
 
+{ the whole pixels that something takes depend on where it begins }
 procedure LayoutUnitTest_LayoutUnitSnapSizeToPixel;
 begin
   EXPECT_EQ(1, SnapSizeToPixel(LayoutUnit(1), LayoutUnit(0)));
@@ -203,6 +219,7 @@ begin
   EXPECT_EQ(1, SnapSizeToPixel(LayoutUnit(1.5), LayoutUnit(0.75)));
   EXPECT_EQ(1, SnapSizeToPixel(LayoutUnit(1.5), LayoutUnit(0.99)));
   EXPECT_EQ(2, SnapSizeToPixel(LayoutUnit(1.5), LayoutUnit(1)));
+  { almost nothing is no pixel }
   EXPECT_EQ(0, SnapSizeToPixel(LayoutUnit(0.046875), LayoutUnit(0)));
   EXPECT_EQ(1, SnapSizeToPixel(LayoutUnit(0.078125), LayoutUnit(0)));
   EXPECT_EQ(0, SnapSizeToPixel(LayoutUnit(-0.046875), LayoutUnit(0)));
@@ -213,10 +230,12 @@ begin
   EXPECT_EQ(1, SnapSizeToPixel(LayoutUnit(1.49), LayoutUnit(1.5)));
   EXPECT_EQ(1, SnapSizeToPixel(LayoutUnit(1.5), LayoutUnit(1.5)));
   EXPECT_EQ(101, SnapSizeToPixel(LayoutUnit(100.5), LayoutUnit(100)));
+  { at the ends of the range }
   EXPECT_EQ(TLayoutUnit.kIntMax, SnapSizeToPixel(LayoutUnit(TLayoutUnit.kIntMax), LayoutUnit(0.3)));
   EXPECT_EQ(TLayoutUnit.kIntMin, SnapSizeToPixel(LayoutUnit(TLayoutUnit.kIntMin), LayoutUnit(-0.3)));
 end;
 
+{ what comes out must stay in the range }
 procedure LayoutUnitTest_LayoutUnitMultiplication;
 var AHundredSizeT, OverflowIntSizeT: SizeInt; QuarterMax: LongInt; Source, Updated: TLayoutUnit;
 begin
@@ -238,6 +257,7 @@ begin
   EXPECT_EQ(1, (LayoutUnit(-2) * LayoutUnit(-0.5)).ToInt);
   EXPECT_EQ(1, (LayoutUnit(-0.5) * LayoutUnit(-2)).ToInt);
   EXPECT_EQ(100, (LayoutUnit(-100) * LayoutUnit(-1)).ToInt);
+  { not exact, so it is rounded }
   EXPECT_EQ(333, (LayoutUnit(100) * LayoutUnit(3.33)).Round);
   EXPECT_EQ(-333, (LayoutUnit(-100) * LayoutUnit(3.33)).Round);
   EXPECT_EQ(333, (LayoutUnit(-100) * LayoutUnit(-3.33)).Round);
@@ -249,11 +269,13 @@ begin
   EXPECT_EQ(QuarterMax * 2, (LayoutUnit(QuarterMax) * LayoutUnit(2)).ToInt);
   EXPECT_EQ(QuarterMax * 3, (LayoutUnit(QuarterMax) * LayoutUnit(3)).ToInt);
   EXPECT_EQ(QuarterMax * 4, (LayoutUnit(QuarterMax) * LayoutUnit(4)).ToInt);
+  { a little too much }
   EXPECT_EQ(TLayoutUnit.kIntMax, (LayoutUnit(QuarterMax) * LayoutUnit(5)).ToInt);
   OverflowIntSizeT := TLayoutUnit.kIntMax * 4;
   EXPECT_EQ(TLayoutUnit.kIntMax, (LayoutUnit(OverflowIntSizeT) * LayoutUnit(2)).ToInt);
   EXPECT_EQ(TLayoutUnit.kIntMax, (OverflowIntSizeT * LayoutUnit(4)).ToInt);
   EXPECT_EQ(TLayoutUnit.kIntMax, (LayoutUnit(4) * OverflowIntSizeT).ToInt);
+  { so large that a number with 32 bits loses the last digits }
   Source := TLayoutUnit.FromRawValue(2147483009);
   EXPECT_FALSE(Source = LayoutUnit(Source * Single(1.0)));
   Updated := Source;
@@ -261,6 +283,7 @@ begin
   EXPECT_FALSE(Source = Updated);
 end;
 
+{ by a whole number, which needs no fraction }
 procedure LayoutUnitTest_MultiplicationByInt;
 var QuarterMax: LongInt;
 begin
@@ -271,6 +294,7 @@ begin
   EXPECT_EQ(TLayoutUnit.Max, LayoutUnit(QuarterMax) * 5);
 end;
 
+{ what is finer than a part is cut off }
 procedure LayoutUnitTest_LayoutUnitDivision;
 var AHundredSizeT: SizeInt;
 begin
@@ -316,6 +340,8 @@ begin
   EXPECT_DOUBLE_EQ(Double(TLayoutUnit.kIntMax) / 2, (LayoutUnit(TLayoutUnit.kIntMax) / 2).ToDouble);
 end;
 
+{ multiplies and divides at once, so that what is in between may be larger than
+  the range }
 procedure LayoutUnitTest_LayoutUnitMulDiv;
 var kMaxValue, kMinValue, kEpsilon, kLargerInt, kLargerInt2: TLayoutUnit;
 begin
@@ -327,6 +353,7 @@ begin
   EXPECT_EQ(kMinValue, kMaxValue.MulDiv(kMinValue, kMaxValue));
   EXPECT_EQ(kMaxValue, kMinValue.MulDiv(kMinValue, kMaxValue));
   EXPECT_EQ(kMinValue + kEpsilon * 2, kMaxValue.MulDiv(kMaxValue, kMinValue));
+  { more than there is room for }
   EXPECT_EQ(kMaxValue, kMaxValue.MulDiv(LayoutUnit(2), kEpsilon));
   EXPECT_EQ(kMinValue, kMinValue.MulDiv(LayoutUnit(2), kEpsilon));
   kLargerInt := LayoutUnit(16384);
@@ -334,6 +361,7 @@ begin
   EXPECT_EQ(LayoutUnit(8192), kLargerInt.MulDiv(kLargerInt, kLargerInt2));
 end;
 
+{ to the next whole number above }
 procedure LayoutUnitTest_LayoutUnitCeil;
 begin
   EXPECT_EQ(0, LayoutUnit(0).Ceil);
@@ -347,11 +375,13 @@ begin
   EXPECT_EQ(0, LayoutUnit(-0.9).Ceil);
   EXPECT_EQ(-1, LayoutUnit(-1.0).Ceil);
   EXPECT_EQ(TLayoutUnit.kIntMax, LayoutUnit(TLayoutUnit.kIntMax).Ceil);
+  { the largest one cannot go further up }
   EXPECT_EQ(TLayoutUnit.kIntMax, (LayoutUnit(TLayoutUnit.kIntMax) - LayoutUnit(0.5)).Ceil);
   EXPECT_EQ(TLayoutUnit.kIntMax - 1, (LayoutUnit(TLayoutUnit.kIntMax) - LayoutUnit(1)).Ceil);
   EXPECT_EQ(TLayoutUnit.kIntMin, LayoutUnit(TLayoutUnit.kIntMin).Ceil);
 end;
 
+{ to the next whole number below }
 procedure LayoutUnitTest_LayoutUnitFloor;
 begin
   EXPECT_EQ(0, LayoutUnit(0).Floor);
@@ -370,6 +400,7 @@ begin
   EXPECT_EQ(TLayoutUnit.kIntMin + 1, (LayoutUnit(TLayoutUnit.kIntMin) + LayoutUnit(1)).Floor);
 end;
 
+{ far too large }
 procedure LayoutUnitTest_LayoutUnitFloatOverflow;
 begin
   EXPECT_EQ(TLayoutUnit.kIntMax, LayoutUnit(176972000.0).ToInt);
@@ -378,6 +409,7 @@ begin
   EXPECT_EQ(TLayoutUnit.kIntMin, LayoutUnit(-176972000.0).ToInt);
 end;
 
+{ the smallest one has no counterpart, as in all such numbers }
 procedure LayoutUnitTest_UnaryMinus;
 var NegativeMax: TLayoutUnit;
 begin
@@ -390,6 +422,7 @@ begin
   EXPECT_EQ(TLayoutUnit.Max, -TLayoutUnit.Min);
 end;
 
+{ one more, and at the end no more }
 procedure LayoutUnitTest_LayoutUnitPlusPlus;
 begin
   EXPECT_EQ(LayoutUnit(-1), LayoutUnit(-2) + 1);
@@ -399,6 +432,7 @@ begin
   EXPECT_EQ(TLayoutUnit.Max, TLayoutUnit.Max + 1);
 end;
 
+{ the rest has the sign of the first number }
 procedure LayoutUnitTest_IntMod;
 begin
   EXPECT_EQ(LayoutUnit(5), LayoutUnit(55) mod LayoutUnit(10));
@@ -411,6 +445,7 @@ begin
   EXPECT_EQ(LayoutUnit(0), LayoutUnit(0) mod LayoutUnit(123));
 end;
 
+{ is there anything after the point? }
 procedure LayoutUnitTest_Fraction;
 begin
   EXPECT_TRUE(LayoutUnit(-1.9).HasFraction);
@@ -434,6 +469,7 @@ begin
   EXPECT_FALSE(LayoutUnit(1.0).HasFraction);
 end;
 
+{ 64 parts }
 procedure LayoutUnitTest_FixedConsts;
 begin
   EXPECT_EQ(TLayoutUnit.kFractionalBits, 6);

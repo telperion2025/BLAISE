@@ -22,6 +22,7 @@ implementation
 
 uses base.memory.weak_ptr, blaise.testing;
 
+{ the factory goes with the object, and then all pointers know that it is gone }
 type
   TBase = class
     Member: string;
@@ -32,11 +33,13 @@ type
     function AsWeakPtr: WeakPtr<TDerived>;
   end;
 
+{ a new pointer to this object }
 function TDerived.AsWeakPtr: WeakPtr<TDerived>;
 begin
   Result := WeakPtr<TDerived>.Create(Factory, Self);
 end;
 
+{ it points to the object, and so does a copy }
 procedure Basic;
 var Data: TDerived; Ptr, Ptr2: WeakPtr<TDerived>;
 begin
@@ -49,9 +52,11 @@ begin
   Data.Free;
 end;
 
+{ it becomes nil by itself }
 procedure OutOfScope;
 var Data: TDerived; Ptr: WeakPtr<TDerived>;
 begin
+  { it is nil from the start }
   EXPECT_TRUE(Ptr.Get = nil);
   Data := TDerived.Create;
   Ptr := Data.AsWeakPtr;
@@ -59,6 +64,7 @@ begin
   EXPECT_TRUE(Ptr.Get = nil);
 end;
 
+{ all of them become nil }
 procedure Multiple;
 var Data: TDerived; A, B: WeakPtr<TDerived>;
 begin
@@ -72,9 +78,11 @@ begin
   EXPECT_TRUE(B.Get = nil);
 end;
 
+{ one goes away before the object does }
 procedure MultipleStaged;
 var Data: TDerived; A: WeakPtr<TDerived>;
 
+  { this one ends with the procedure }
   procedure Another;
   var B: WeakPtr<TDerived>;
   begin
@@ -91,9 +99,11 @@ begin
   EXPECT_TRUE(A.Get = nil);
 end;
 
+{ what is behind it can be used }
 procedure Dereference;
 var Data: TDerived; Ptr: WeakPtr<TDerived>;
 
+  { through a pointer whose object is gone }
   procedure Gone;
   begin
     Ptr.Deref.Member := '';
@@ -110,6 +120,7 @@ begin
   EXPECT_CHECK_DEATH(Gone);
 end;
 
+{ a pointer to the class can be used as one to its parent }
 procedure UpCast;
 var Data: TDerived; Ptr: WeakPtr<TDerived>; Parent: WeakPtr<TBase>;
 begin
@@ -121,6 +132,7 @@ begin
   EXPECT_TRUE(Parent.Get = nil);
 end;
 
+{ is there something? }
 procedure BooleanTesting;
 var Data: TDerived; Ptr, NullPtr: WeakPtr<TDerived>;
 begin
@@ -140,11 +152,13 @@ begin
   Ptr := Data.AsWeakPtr;
   EXPECT_TRUE(Ptr.Get = Data);
   EXPECT_TRUE(Data.Factory.HasWeakPtrs);
+  { as if the object were gone, though it is still there }
   Data.Factory.InvalidateWeakPtrs;
   EXPECT_TRUE(Ptr.Get = nil);
   EXPECT_FALSE(Data.Factory.HasWeakPtrs);
 end;
 
+{ after that new ones can be made }
 procedure InvalidateWeakPtrs;
 var Data: TDerived;
 begin
@@ -154,9 +168,11 @@ begin
   Data.Free;
 end;
 
+{ after this one none can be made any more }
 procedure InvalidateWeakPtrsAndDoom;
 var Data: TDerived; Ptr: WeakPtr<TDerived>;
 
+  { one too late }
   procedure Another;
   begin
     Ptr := Data.AsWeakPtr;
@@ -174,6 +190,7 @@ begin
   Data.Free;
 end;
 
+{ was there something once? Nil from the start is something else }
 procedure WasInvalidatedByFactoryDestruction;
 var Data: TDerived; Ptr: WeakPtr<TDerived>;
 begin
@@ -187,6 +204,7 @@ begin
   EXPECT_FALSE(Ptr.WasInvalidated);
 end;
 
+{ the same if the object is still there }
 procedure WasInvalidatedByInvalidateWeakPtrs;
 var Data: TDerived; Ptr: WeakPtr<TDerived>;
 begin
@@ -200,6 +218,7 @@ begin
   Data.Free;
 end;
 
+{ it did not point to anything when the others lost theirs }
 procedure WasInvalidatedWhilstNull;
 var Data: TDerived; Ptr: WeakPtr<TDerived>;
 begin
@@ -213,9 +232,11 @@ begin
   Data.Free;
 end;
 
+{ does anybody still point to it? }
 procedure HasWeakPtrs;
 var Data: TDerived;
 
+  { the pointer ends with the procedure }
   procedure Inner;
   var Ptr: WeakPtr<TDerived>;
   begin

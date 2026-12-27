@@ -15,6 +15,7 @@ uses
   blink.paint_property_nodes, blink.svg_layout_data, blink.table_types, loaded_page;
 
 type
+  { as numbers with 32 bits, since Chromium compares them so }
   TBounds = record
     Left, Top, Right, Bottom: Single;
     { more than a line or a point }
@@ -23,6 +24,7 @@ type
 
   TPage = class(TLoadedPage)
   private
+    { the place of each box, from all its pieces }
     FBounds: THashMap<TLayoutObject, TBounds>;
     FTrees: TPropertyTrees;
     FLayers: TPaintLayerTree;
@@ -59,6 +61,7 @@ var
 begin
   Settings := DefaultFormatSettings;
   Settings.DecimalSeparator := '.';
+  { as few digits as give the same number again }
   for Digits := 1 to 17 do
   begin
     Result := FloatToStrF(Value, ffGeneral, Digits, 0, Settings);
@@ -72,6 +75,7 @@ end;
 constructor TPage.Create(const Name: string);
 begin
   inherited;
+  { from here on the page is laid out, and only the places are looked for }
   FTrees := TPropertyTrees.Create;
   FLayers := TPaintLayerTree.Create(FView.Obj, FResult.Obj.Box);
   BuildPaintProperties(FView.Obj, FEngine.Obj.Images, FTrees);
@@ -99,6 +103,7 @@ begin
   Result.Translate(PaintOffset.Left.ToFloat, PaintOffset.Top.ToFloat);
 end;
 
+{ seen from the corner of the box that FMatrix is for }
 function TPage.Shown(const Rect: TPhysicalRect): TRectF;
 begin
   Result := TPhysicalRect.Create(Rect.Offset - FOffset, Rect.Size).ToRectF;
@@ -110,6 +115,7 @@ begin
   AddBounds(Box, Shown(TPhysicalRect.Create(Offset, Size)), (Size.Width > 0) and (Size.Height > 0));
 end;
 
+{ a box can have several pieces, and the place is around all of them }
 procedure TPage.AddBounds(Box: TLayoutObject; const Rect: TRectF; HasArea: Boolean);
 var
   New, Old: TBounds;
@@ -129,6 +135,7 @@ begin
       Exit;
     if Old.HasArea and New.HasArea then
     begin
+      { the smallest rectangle around both }
       if Old.Left < New.Left then New.Left := Old.Left;
       if Old.Top < New.Top then New.Top := Old.Top;
       if Old.Right > New.Right then New.Right := Old.Right;
@@ -138,10 +145,12 @@ begin
   FBounds.Set_(Box, New);
 end;
 
+{ what is in a line, for looking for mistakes }
 procedure PrintItem(Item: TFragmentItem; Items: TFragmentItems);
 const
   kNames: array[TFragmentItemType] of string = ('text', 'line', 'box');
 begin
+  { what it is, where it is, and how large }
   Write('  ', kNames[Item.ItemType], ' ', Number(Item.Rect.Left.ToFloat), ',', Number(Item.Rect.Top.ToFloat), ' ',
     Number(Item.Rect.Width.ToFloat), 'x', Number(Item.Rect.Height.ToFloat));
   if Item.ItemType = TFragmentItemType.kText then
@@ -157,6 +166,7 @@ procedure TPage.AddRectOfItem(Item: TFragmentItem; const Offset: TPhysicalOffset
 var
   Box: TLayoutObject;
 begin
+  { those lie elsewhere }
   if Item.LayoutObject.IsFloatingOrOutOfFlow or Item.LayoutObject.IsListMarker then
     Exit;
   Box := Item.LayoutObject.Parent;
@@ -179,6 +189,7 @@ var
   I: SizeInt;
   Child: TLayoutObject;
 
+  { one column, or a group of them }
   procedure Add(Column: TLayoutObject; const Corner: TPhysicalOffset);
   var
     Rect, High_: TLogicalRect;
@@ -186,11 +197,13 @@ var
     I: SizeInt;
   begin
     Physical := TPhysicalRect.Create(Corner, Default(TPhysicalSize));
+    { a group has a place only through its columns }
     for I := 0 to High(Data.ColumnGeometries) do
       if Data.ColumnGeometries[I].Column = Column then
       begin
         Rect := TLogicalRect.Create(Before + Data.ColumnGeometries[I].InlineOffset, LayoutUnit(0),
           Data.ColumnGeometries[I].InlineSize, LayoutUnit(0));
+        { as high as all rows }
         High_ := Sections;
         High_.Offset.InlineOffset := Rect.Offset.InlineOffset;
         High_.Size.InlineSize := Rect.Size.InlineSize;
@@ -199,6 +212,7 @@ var
         Physical.Offset := Physical.Offset + Offset;
       end;
     AddRect(Column, Physical.Offset, Physical.Size);
+    { the columns in a group }
     Column := Column.FirstChild;
     while Column <> nil do
     begin
@@ -211,11 +225,13 @@ begin
   Mode := Table.Style.GetWritingDirection;
   Converter := TWritingModeConverter.Create(Mode, Table.Size);
   Data := Table.TableData as TTableFragmentData;
+  { around all groups of rows }
   Sections := Default(TLogicalRect);
   for I := 0 to High(Table.Children) do
     if Table.Children[I].Fragment.LayoutObject.IsTableSection then
       Sections.Unite(Converter.ToLogical(TPhysicalRect.Create(Table.Children[I].Offset,
         Table.Children[I].Fragment.Size)));
+  { the first column begins after the border and one space }
   Before := ToLogicalStrut(Table.Border + Table.Padding, Mode).InlineStart + Table.Style.TableBorderSpacing.InlineSize;
   Child := Table.LayoutObject.FirstChild;
   while Child <> nil do
@@ -239,6 +255,7 @@ begin
     begin
       ToPage := Matrix * Child.SVG.ToParent.ToTransform;
       case Child.SVG.Kind of
+        { a page within a picture, which begins anew }
         TSVGKind.kForeignObject:
           if Child.SVG.Content <> nil then
           begin
@@ -250,6 +267,7 @@ begin
             FMatrix := Outer;
             FOffset := OuterOffset;
           end;
+        { text in pictures is not asked for }
         TSVGKind.kInline, TSVGKind.kInlineText: ;
       else
         AddBounds(Child, ToPage.MapRect(Child.SVG.ObjectBox), not Child.SVG.ObjectBox.IsEmpty);
@@ -261,6 +279,7 @@ begin
   end;
 end;
 
+{ a box, and all that is in it }
 procedure TPage.AddFragment(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
 var
   I: SizeInt;
@@ -268,26 +287,31 @@ var
   Outer: TTransform;
   OuterOffset, Moved: TPhysicalOffset;
 begin
+  { kept, as the boxes beside it need them again }
   Outer := FMatrix;
   OuterOffset := FOffset;
   FMatrix.Translate((Offset.Left - FOffset.Left).ToFloat, (Offset.Top - FOffset.Top).ToFloat);
   FOffset := Offset;
   Paint := PaintOf(Fragment.LayoutObject);
+  { moved, so that it stays in the window }
   if (Paint <> nil) and HasStickyPosition(Fragment.Style) then
   begin
     Moved := ComputeStickyOffset(Fragment.LayoutObject);
     FMatrix.Translate(Moved.Left.ToFloat, Moved.Top.ToFloat);
   end;
+  { its own transform comes after its place }
   if Paint <> nil then
     FMatrix.PreConcat(MatrixBetween(Paint.State.Transform, Paint.TransformBefore, Paint.PaintOffset));
   AddRect(Fragment.LayoutObject, Offset, Fragment.Size);
   if (Fragment.LayoutObject.SVG <> nil) and (Fragment.LayoutObject.SVG.Kind = TSVGKind.kRoot) then
     AddSVG(Fragment.LayoutObject, FMatrix * Fragment.LayoutObject.SVG.ToParent.ToTransform);
+  { the columns are not among what is in it }
   if Fragment.IsTable then
     AddColumns(Fragment, Offset);
   for I := 0 to High(Fragment.Children) do
     if Fragment.Children[I].Fragment.IsBox then
       AddFragment(TPhysicalBoxFragment(Fragment.Children[I].Fragment), Offset + Fragment.Children[I].Offset);
+  { lines of text }
   if Fragment.Items <> nil then
     AddItems(Fragment.Items, Offset);
   FMatrix := Outer;
@@ -319,9 +343,11 @@ begin
     Item := Items.Items[I];
     if PrintsItems then
       PrintItem(Item, Items);
+    { a line itself is no element }
     if Item.ItemType = TFragmentItemType.kLine then
       Continue;
     Moved := Offset + StickyOffsetOfInlines(Item.LayoutObject);
+    { a box in the line, as an inline-block }
     if (Item.Box <> nil) and Item.LayoutObject.IsBox then
       AddFragment(Item.Box, Moved + Item.Rect.Offset)
     else
@@ -330,6 +356,7 @@ begin
   end;
 end;
 
+{ one line of the result }
 procedure TPage.Write_(Element: TElement);
 var
   Entry: THashMap<TLayoutObject, TBounds>.PEntry;
@@ -362,6 +389,7 @@ begin
     Number(Double(Bounds.Bottom) - Bounds.Top), ']');
 end;
 
+{ all elements from the body on }
 procedure TPage.Print;
 var
   Node: TNode;
@@ -387,11 +415,13 @@ var
 begin
   PageRoot := ParamStr(1);
   AhemFile := ParamStr(4);
+  { more than places, to look for mistakes }
   PrintsItems := GetEnvironmentVariable('PAGE_ITEMS') <> '';
   PrepareFonts(ParamStr(2), ParamStr(3));
   for I := 5 to ParamCount do
   begin
     WriteLn('# ', ParamStr(I));
+    { one page that fails must not stop the others }
     try
       Page := TPage.Create(ParamStr(I));
       Page.Print;
@@ -404,6 +434,7 @@ begin
           DumpExceptionBackTrace(Output);
       end;
     end;
+    { so that it can be seen how far it has come }
     Flush(Output);
   end;
 end.

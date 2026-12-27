@@ -13,6 +13,7 @@ uses
 type
   TLoadedPage = class
   private
+    { of the page, for style sheets that do not name theirs }
     FEncoding: TTextEncoding;
     FBuilder: TLayoutTreeBuilder;
     function LoadFont(const Url: TGURL; out Data: TBytes): Boolean;
@@ -46,6 +47,7 @@ uses
   blink.font_cache, blink.html_document_parser, blink.media_controls, blink.media_values, blink.text_resource_decoder,
   blink.xml_document_parser, skia.font_manager, url.url_util;
 
+{ a whole file, or nothing if it cannot be read }
 function ReadFile(const Name: RawByteString): TBytes;
 var
   Text: RawByteString;
@@ -62,6 +64,7 @@ end;
 function FileOf(const Url: TGURL): string;
 begin
   Result := '';
+  { the pages think that they come from this host }
   if Url.Host = 'page.test' then
     Result := PageRoot + DecodeUrlEscapeSequences(SV(Url.Path), TDecodeUrlMode.kUtf8OrIsomorphic);
 end;
@@ -74,9 +77,11 @@ var
   Suffix: string;
   Decoder: TTextResourceDecoder;
 begin
+  { no page is as large as this }
   if not PlatformFile(PageRoot + '/' + Name, 100 * 1024 * 1024, Text) then
     raise Exception.Create('cannot read ' + Name);
   Suffix := LowerCase(ExtractFileExt(Name));
+  { these are read by the strict rules of XML }
   if (Suffix = '.svg') or (Suffix = '.xht') or (Suffix = '.xhtml') or (Suffix = '.xml') then
   begin
     Decoder := TTextResourceDecoder.Create(TResourceContentType.kXML, UTF8Encoding);
@@ -89,6 +94,7 @@ begin
   end;
   FEncoding := Decoder.Encoding;
   FEngine.Obj := TStyleEngine.Create(FDocument.Obj, TGURL.Create(SV('http://page.test/' + Name)),
+    { finds the rules that belong to the page, for a window of this size }
     TMediaValuesData.Create(PageWidth, PageHeight));
   FEngine.Obj.OnLoadStyleSheet := LoadStyleSheet;
   FEngine.Obj.FontSelector.Loader.OnLoadFont := LoadFont;
@@ -99,6 +105,7 @@ begin
   repeat
     if FBuilder <> nil then
     begin
+      { now it is known which ones are needed }
       FEngine.Obj.FontSelector.Loader.LoadWaiting;
       FEngine.Obj.RecalcStyle;
       FBuilder.Free;
@@ -119,11 +126,13 @@ end;
 function TLoadedPage.LoadFont(const Url: TGURL; out Data: TBytes): Boolean;
 begin
   Data := ReadFile(FileOf(Url));
+  { many test pages ask for this font, wherever it should lie }
   if (Data = nil) and (ExtractFileName(Url.Path) = 'Ahem.ttf') then
     Data := ReadFile(AhemFile);
   Result := Data <> nil;
 end;
 
+{ pictures are read later, when their size or their pixels are needed }
 function TLoadedPage.LoadImage(const Url: TGURL; out Data: TBytes): Boolean;
 begin
   Data := ReadFile(FileOf(Url));
@@ -154,6 +163,7 @@ begin
   Size := GetEnvironmentVariable('PAGE_SIZE');
   if Size <> '' then
   begin
+    { the number before the x is the width }
     PageWidth := StrToInt(Copy(Size, 1, Pos('x', Size) - 1));
     PageHeight := StrToInt(Copy(Size, Pos('x', Size) + 1, 9));
   end;
@@ -162,16 +172,20 @@ begin
   Lines.LoadFromFile(List);
   for I := 0 to Lines.Count - 1 do
   begin
+    { kind, name and what belongs to it, with tabs between them }
     Fields := Lines[I].Split([#9]);
     if Length(Fields) < 3 then
       Continue;
     if Fields[0] = 'font' then
+      { a font that is there }
       Manager.AddFile(Folder + '/' + Fields[1])
     else if Fields[0] = 'alias' then
+      { another name for one of them }
       Manager.AddAlias(UnicodeString(Fields[1]), UnicodeString(Fields[2]));
   end;
   Lines.Free;
   FontCache.FontManager := Manager;
+  { what the browser's own controls are written with }
   FontCache.SystemFontFamily := TAtomicString.Create('sans');
 end;
 

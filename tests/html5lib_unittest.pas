@@ -26,6 +26,8 @@ implementation
 uses blaise.testing, blink.heap, blink.vector, blink.qualified_name, blink.atomic_string, blink.attribute,
   blink.dom, blink.html_elements, blink.html_tokenizer, blink.html_document_parser, blink.string_functions;
 
+{ the element that the text would be in, or nothing for a document; the text;
+  and the tree that must come out }
 type
   THtml5libTest = record
     Name: AnsiString;
@@ -41,6 +43,7 @@ const
     'scripted_adoption01 1', 'scripted_ark 1', 'scripted_webkit01 1', 'scripted_webkit01 2',
     'webkit02 40', 'webkit02 41');
 
+{ the names that the tests use for the kinds of elements and attributes }
 function PrefixOf(const Namespace: TAtomicString): UnicodeString;
 begin
   case NamespaceKindOf(Namespace) of
@@ -55,6 +58,7 @@ begin
   end;
 end;
 
+{ the tree as text, with a line for each node, so that it can be compared }
 function Serialize(Root: TNode): UnicodeString;
 var Lines: UnicodeString;
 
@@ -64,6 +68,7 @@ var Lines: UnicodeString;
     Lines := Lines + '|' + StringOfChar(WideChar(' '), Indent) + Text;
   end;
 
+  { the attributes in the order of their names }
   procedure Attributes(Element: TElement; Indent: LongInt);
   var Names: TVector<UnicodeString>; Values: TVector<UnicodeString>; Name: UnicodeString; I, J: LongInt;
   begin
@@ -73,6 +78,7 @@ var Lines: UnicodeString;
       if not Element.Attributes[I].NamespaceURI.IsEmpty then
         Name := PrefixOf(Element.Attributes[I].NamespaceURI) + ' ' + Name;
       J := 0;
+      { the place before the first name that is larger }
       while (J < Names.Size) and (Names[J] <= Name) do Inc(J);
       Names.Insert(J, Name);
       Values.Insert(J, Element.Attributes[I].Value.Text);
@@ -82,6 +88,7 @@ var Lines: UnicodeString;
 
   procedure Children(Node: TNode; Indent: LongInt); forward;
 
+  { one node, and all that is in it }
   procedure One(Node: TNode; Indent: LongInt);
   var Doctype: TDocumentType; Name: UnicodeString; Spaces: LongInt;
   begin
@@ -111,6 +118,7 @@ var Lines: UnicodeString;
           if not Node.IsHTMLElement then Name := PrefixOf(TElement(Node).NamespaceURI) + ' ' + Name;
           Line(Spaces, '<' + Name + '>');
           Attributes(TElement(Node), Indent + 1);
+          { what is in a template is kept apart from the page }
           if Node is THTMLTemplateElement then
           begin
             Line(Indent + 1, 'content');
@@ -150,6 +158,7 @@ begin
     TAtomicString.Create(Copy(Name, Space + 1, Length(Name))), Namespace));
 end;
 
+{ all tests from the data file }
 procedure All;
 var
   I, J: LongInt; Text, Wanted, Got: UnicodeString; Options: THTMLParserOptions; Document: TDocument;
@@ -160,12 +169,14 @@ begin
   for I := 0 to High(kHtml5libTests) do
   begin
     LeftOut := False;
+    { the few that cannot be run yet }
     for J := 0 to High(kLeftOut) do
       if kLeftOut[J] = kHtml5libTests[I].Name then LeftOut := True;
     if LeftOut then Continue;
     Inc(Count);
     Text := UTF8Decode(kHtml5libTests[I].Input);
     Wanted := UTF8Decode(kHtml5libTests[I].Tree);
+    { a part of a page, as a script sets it with innerHTML }
     if kHtml5libTests[I].Container <> '' then
     begin
       Document := TDocument.Create;
@@ -175,9 +186,11 @@ begin
     end
     else
     begin
+      { first all of the text at once }
       Got := Serialize(ParseHTMLDocument(Text, True));
       if Got = Wanted then
       begin
+        { then letter by letter, which must give the same }
         Document := TDocument.Create;
         Parser := THTMLDocumentParser.Create(Document, Options);
         for J := 1 to Length(Text) do Parser.Append(Text[J]);
@@ -189,12 +202,15 @@ begin
       ADD_FAILURE(kHtml5libTests[I].Name + #10 + kHtml5libTests[I].Input + #10'wanted '#10 +
         kHtml5libTests[I].Tree + #10'got'#10 + UTF8Encode(Got));
   end;
+  { to be sure that none was skipped by mistake }
   EXPECT_EQ(Length(kHtml5libTests) - Length(kLeftOut), Count);
   CollectAllGarbage;
 end;
 
 { --- own test --- }
 
+{ the kind of node that this version of Chromium makes of a question mark with a
+  name }
 procedure ProcessingInstructions;
 var Document: TDocument;
 begin

@@ -16,6 +16,7 @@ implementation
 
 uses SysUtils, base.strings.string_view, zlib.zutil, icu.brkiter, blaise.testing;
 
+{ many numbers, of which only a checksum is compared }
 type
   TNumbers = record
     A: array of LongInt;
@@ -26,7 +27,9 @@ type
 
 procedure TNumbers.Add(X: LongInt);
 begin
+  { grows quickly, as there are a great many }
   if N = Length(A) then SetLength(A, 1024 + 2 * N);
+  { the lowest byte first on all machines }
   A[N] := NtoLE(X);
   Inc(N);
 end;
@@ -36,6 +39,7 @@ begin
   Result := IntToHex(crc32(0, PByte(A), N * SizeOf(LongInt)), 8);
 end;
 
+{ always the same random numbers, as the original had the same texts }
 var
   Seed: LongWord;
 
@@ -52,6 +56,7 @@ procedure AskAll(B: TBreakIterator; const S: UnicodeString; var V: TNumbers);
 var I: SizeInt;
 begin
   B.SetText(SV(S));
+  { all places from the front, and why the text may be cut there }
   I := B.First;
   while I <> UBRK_DONE do
   begin
@@ -59,6 +64,7 @@ begin
     V.Add(B.GetRuleStatus);
     I := B.Next;
   end;
+  { the nearest places before and behind each character, also beyond the ends }
   for I := -1 to Length(S) + 1 do
   begin
     V.Add(B.Following(I));
@@ -68,10 +74,12 @@ begin
     V.Add(Ord(B.IsBoundary(I)));
     V.Add(B.Current);
   end;
+  { and backwards from the end }
   V.Add(B.Last);
   V.Add(B.Previous);
 end;
 
+{ letters of 34 scripts and kinds, mixed }
 procedure RandomTexts;
 const
   { from where, and how many }
@@ -80,6 +88,7 @@ const
     ($2070, 64), ($20A0, 32), ($2100, 80), ($2600, 256), ($1F1E6, 26), ($1F3F0, 16), ($1F466, 40), ($1F600, 80),
     ($FE00, 16), ($FF00, 96), ($1B05, 80), ($11000, 120), ($D800, 2048), ($E0020, 96), ($200B, 5), ($3000, 64),
     ($3040, 192), ($4E00, 300), ($20000, 100));
+  { one checksum for each kind of rules }
   Wanted: array[TBreakRules] of string = ('324E9B14', '449E992B', '8964E910', 'CFAC830B', '0A98267B', '11FAE318',
     'DFB403E1',
     '90E6315E', '1366874F');
@@ -98,12 +107,14 @@ begin
       G := 0;
       for I := 0 to N - 1 do
       begin
+        { stays with the same script most of the time }
         if (I = 0) or (Next(3) = 0) then
           repeat
             G := Next(34);
             { words of Chinese and Japanese need the dictionary that is missing }
           until (Rules <> TBreakRules.Word) or (G < 30);
         C := Letters[G, 0] + Next(Letters[G, 1]);
+        { one code unit or two }
         if C <= $FFFF then S := S + WideChar(C)
         else S := S + WideChar($D7C0 + C shr 10) + WideChar($DC00 + C and $3FF);
       end;
@@ -114,6 +125,7 @@ begin
   end;
 end;
 
+{ languages that write without spaces, so the words must be known }
 procedure Dictionaries;
 const
   { 40 words of each dictionary, in hexadecimal }
@@ -160,6 +172,7 @@ const
       '179F17D2178A17B8179017B6 17A217B617A017B7179317A017C41785 1794178417D2179C17B91780 ' +
       '17AC179417D2179A179C178F17D2178F17B7 179B17C417801782179A17BB 178017B6179B17CB178217D2179317B6');
   Letters: array[0..3, 0..1] of LongWord = (($E01, 91), ($E81, 95), ($1000, 160), ($1780, 106));
+  { what else could stand between the words }
   Others: array[0..13] of Word = (Ord(' '), Ord('a'), Ord('1'), $200D, $200C, $300, $E01, $E81, $1019, $1780, $E2F,
     $E46,
     Ord('.'), 10);
@@ -173,6 +186,7 @@ begin
   ByLine := TBreakIterator.Create(TBreakRules.LineNormal);
   for Kind := 0 to 3 do
   begin
+    { the words from their numbers }
     Hex := string(Words[Kind]).Split([' ']);
     List := nil;
     SetLength(List, Length(Hex));
@@ -185,6 +199,7 @@ begin
       S := '';
       for I := 0 to Next(25) do
       begin
+        { mostly words, sometimes a letter alone, and seldom something else }
         Q := Next(12);
         if Q < 8 then W := List[Next(Length(List))]
         else if Q < 11 then W := WideChar(Letters[Kind, 0] + Next(Letters[Kind, 1]))
@@ -200,6 +215,7 @@ begin
   ByLine.Free;
 end;
 
+{ which rules belong to a language, and to how strict the page wants them }
 procedure Languages;
 begin
   EXPECT_TRUE(LineBreakRules('en', TLineBreakStrictness.Default) = TBreakRules.LineNormal);

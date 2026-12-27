@@ -15,6 +15,7 @@ implementation
 uses SysUtils, skrifa.font, harfbuzz.unicode, harfbuzz.buffer, harfbuzz.layout, harfbuzz.shaper, harfbuzz.shape,
   test_font, blaise.testing;
 
+{ number, character, offsets and widths of each glyph }
 function GlyphsOf(Buffer: THarfBuzzBuffer): string;
 var I: LongInt;
 begin
@@ -42,6 +43,7 @@ begin
   Result[0] := HbFeature(HbTag(Tag), Value, StrToInt(Parts[0]), StrToInt(Parts[1]));
 end;
 
+{ each case is what HarfBuzz itself made of it }
 procedure Shape;
 var
   Face: THbFace; Font: THbFont; Skrifa: TSkrifaFont; Buffer: THarfBuzzBuffer; I, J: LongInt; Parts: TArray<string>;
@@ -94,6 +96,7 @@ begin
   end;
 end;
 
+{ part of a text, with what stands around it }
 procedure Utf16;
 const
   { the last is half a pair }
@@ -102,6 +105,7 @@ var Buffer: THarfBuzzBuffer;
 begin
   Buffer := THarfBuzzBuffer.Create;
   Buffer.AddUtf16(@kText[0], 7, 1, 2);
+  { two code units, but one character }
   EXPECT_EQ(1, Buffer.Len);
   EXPECT_EQ($1F468, Buffer.Info[0].Codepoint);
   EXPECT_EQ(1, Buffer.Info[0].Cluster);
@@ -109,6 +113,7 @@ begin
   EXPECT_EQ(Ord('a'), Buffer.Context[0, 0]);
   EXPECT_EQ(4, Buffer.ContextLen[1]);
   EXPECT_EQ(Ord('b'), Buffer.Context[1, 0]);
+  { the half pair becomes the sign for a wrong character }
   EXPECT_EQ($FFFD, Buffer.Context[1, 2]);
   Buffer.Reset;
   Buffer.AddUtf16(@kText[0], 7, 3, 4);
@@ -122,6 +127,7 @@ begin
   Buffer.Free;
 end;
 
+{ one byte for each character }
 procedure Latin1;
 const kText: AnsiString = 'abcdefg'#233'hij';
 var Buffer: THarfBuzzBuffer;
@@ -147,6 +153,8 @@ begin
   Face := THbFace.Create(Skrifa);
   Font := THbFont.Create(Face);
   Buffer := THarfBuzzBuffer.Create;
+  { only the one in the middle, but it must have the form that joins to both
+    sides }
   Buffer.AddUtf16(@kText[0], 3, 1, 1);
   Buffer.GuessSegmentProperties;
   EXPECT_TRUE(Buffer.Direction = kHbRtl);

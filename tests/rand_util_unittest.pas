@@ -16,6 +16,7 @@ implementation
 
 uses base.strings.string_view, base.containers.span, base.time.time, base.rand_util, blaise.testing;
 
+{ both ends can come, also when they are the same }
 procedure TestRandIntInclusive;
 var
   I: LongInt;
@@ -30,6 +31,7 @@ begin
   for I := 1 to 40 do RandIntInclusive(Min, Max);
 end;
 
+{ below 0, around it, and above }
 procedure TestRandTimeDelta;
 var
   Delta: TTimeDelta;
@@ -45,6 +47,7 @@ begin
   EXPECT_TRUE(Delta < Seconds(2));
 end;
 
+{ from 0 up to the limit, which never comes itself }
 procedure TestRandTimeDeltaUpTo;
 var
   Delta: TTimeDelta;
@@ -54,6 +57,7 @@ begin
   EXPECT_TRUE(Delta < Seconds(2));
 end;
 
+{ from 0 to 1, but never 1 itself }
 procedure TestRandDouble;
 var Number: Double;
 begin
@@ -62,6 +66,7 @@ begin
   EXPECT_TRUE(Number >= 0.0);
 end;
 
+{ the same with fewer digits }
 procedure TestRandFloat;
 var Number: Single;
 begin
@@ -87,6 +92,7 @@ var
   A, B, C, D: Boolean;
   R: LongInt;
 begin
+  { 0 percent more or less changes nothing, and neither does any percentage of 0 }
   EXPECT_EQ(0, RandomizeByPercentage(0, 100));
   EXPECT_EQ(100, RandomizeByPercentage(100, 0));
   { 10 and 200% give -10 to 30; all four quarters must come }
@@ -102,6 +108,7 @@ begin
   until A and B and C and D;
 end;
 
+{ bits become a number from 0 to 1, in equal steps }
 procedure TestBitsToOpenEndedUnitInterval;
 var
   SmallestNonzero, AllOnes: Double;
@@ -111,10 +118,12 @@ begin
   SmallestNonzero := BitsToOpenEndedUnitInterval(1);
   EXPECT_TRUE(0.0 < SmallestNonzero);
   for I := 2 to 15 do EXPECT_TRUE(I * SmallestNonzero = BitsToOpenEndedUnitInterval(I));
+  { even with all bits set it stays below 1 }
   AllOnes := BitsToOpenEndedUnitInterval(High(QWord));
   EXPECT_TRUE(1.0 > AllOnes);
 end;
 
+{ the same with fewer digits }
 procedure TestBitsToOpenEndedUnitIntervalF;
 var
   SmallestNonzero, Number, AllOnes: Single;
@@ -132,6 +141,7 @@ begin
   EXPECT_TRUE(1.0 > AllOnes);
 end;
 
+{ 50 bytes should have many different values }
 procedure TestRandBytes;
 var
   Buffer: array[0..49] of Byte;
@@ -158,6 +168,7 @@ begin
   EXPECT_TRUE(True, 'it has come back');
 end;
 
+{ as a list of bytes }
 procedure TestRandBytesAsVector;
 var
   Bytes: TByteArray;
@@ -168,10 +179,12 @@ begin
   Bytes := RandBytesAsVector(145);
   EXPECT_EQ(145, Length(Bytes));
   Accumulator := 0;
+  { at least one of them must not be 0 }
   for B in Bytes do Accumulator := Accumulator or B;
   EXPECT_TRUE(Accumulator <> 0);
 end;
 
+{ as a text }
 procedure TestRandBytesAsString;
 var
   Bytes: RawByteString;
@@ -186,12 +199,14 @@ begin
   EXPECT_TRUE(Accumulator <> 0);
 end;
 
+{ below 1 there is only 0 }
 procedure TestRandGeneratorForRandomShuffle;
 begin
   EXPECT_TRUE(RandGenerator(1) = 0);
   EXPECT_TRUE(High(SizeInt) <= High(Int64));
 end;
 
+{ all numbers must be equally likely, also when the range is not a power of 2 }
 procedure TestRandGeneratorIsUniform;
 const
   { With RandUint64 mod Range, and nothing else, the lower third would come
@@ -204,6 +219,7 @@ var
   Count: LongInt;
 begin
   ExpectedAverage := Int64(kTopOfRange div 2);
+  { 2 percent off is good enough }
   AllowedVariance := ExpectedAverage / 50.0;
   CumulativeAverage := 0;
   Count := 0;
@@ -220,6 +236,7 @@ begin
   EXPECT_TRUE(Count < kMaxAttempts);
 end;
 
+{ each bit must be 1 at some time, and 0 at some other }
 procedure TestRandUint64ProducesBothValuesOfAllBits;
 var
   Value, FoundOnes, FoundZeros: QWord;
@@ -237,6 +254,7 @@ begin
   EXPECT_TRUE(FoundOnes = High(QWord));
 end;
 
+{ longer than what the system gives at once }
 procedure TestRandBytesLonger;
 begin
   EXPECT_EQ(255, Length(RandBytesAsString(255)));
@@ -244,6 +262,7 @@ begin
   EXPECT_EQ(4097, Length(RandBytesAsString(4097)));
 end;
 
+{ the fast one, which is not for secrets }
 procedure TestInsecureRandomGeneratorProducesBothValuesOfAllBits;
 var
   Generator: TInsecureRandomGenerator;
@@ -282,6 +301,7 @@ var
   ChiSquared, ExpectedCount, Deviation: Double;
 begin
   Range := 1 shl NumBits;
+  { how often each number came }
   SetLength(Samples, Range);
   for I := 1 to N do
   begin
@@ -300,6 +320,7 @@ begin
     (ChiSquared < CriticalValue(Range - 1, kXp99Percent));
 end;
 
+{ each group of 8 bits must look like chance }
 procedure TestInsecureRandomGeneratorChiSquared;
 const
   kIterations = 50;
@@ -319,11 +340,13 @@ begin
       Gen.ReseedForTesting(kIterations + 1);
       if ChiSquaredTest(Gen, 1 shl 16, StartBit, 8) then Inc(PassCount);
     end;
+    { of 100 samples two may fail, and some more are allowed here }
     ExpectedPassCount := kIterations * 98 div 100;
     EXPECT_TRUE(PassCount >= ExpectedPassCount - kIterations * 2 div 100);
   end;
 end;
 
+{ the fast one from 0 to 1 }
 procedure TestInsecureRandomGeneratorRandDouble;
 var
   Gen: TInsecureRandomGenerator;
@@ -339,6 +362,7 @@ begin
   end;
 end;
 
+{ only a part of the measurements is kept, chosen by chance }
 procedure TestMetricsSubSampler_;
 var
   SubSampler: TMetricsSubSampler;
@@ -353,6 +377,7 @@ begin
   SubSampler.Free;
 end;
 
+{ in tests it can be made to keep all of them, or none }
 procedure TestMetricsSubSamplerTestingSupport;
 var
   SubSampler: TMetricsSubSampler;

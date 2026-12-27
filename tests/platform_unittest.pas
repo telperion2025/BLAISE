@@ -13,9 +13,11 @@ implementation
 
 uses blaise.platform, blaise.testing;
 
+{ the smallest piece of memory that the system gives }
 const
   PAGE = 4096;
 
+{ time never goes backwards }
 procedure Clock;
 var a, b: Int64; i: LongInt; Back: Boolean;
 begin
@@ -32,6 +34,7 @@ begin
   EXPECT_FALSE(Back, 'the clock went backwards');
 end;
 
+{ 32 bytes, twice; if they are alike, it is no chance }
 procedure Chance;
 var a, b: array[0..31] of Byte; i, Same: LongInt;
 begin
@@ -41,9 +44,12 @@ begin
   EXPECT_TRUE(PlatformRandom(@b, SizeOf(b)));
   Same := 0;
   for i := 0 to High(a) do if a[i] = b[i] then Inc(Same);
+  { usually none or one is the same }
   EXPECT_TRUE(Same < 16, 'two lots of chance are nearly the same');
 end;
 
+{ memory comes empty, at the beginning of a page, and can be closed for
+  writing }
 procedure Memory;
 const Size = 64 * PAGE;
 var p: PByte; i, Sum: LongInt;
@@ -57,6 +63,7 @@ begin
   EXPECT_EQ(0, Sum);
   for i := 0 to Size - 1 do p[i] := i and 255;
   EXPECT_TRUE(PlatformProtect(p, Size, paRead));
+  { what was written is still there }
   EXPECT_EQ(77, p[Size - 256 + 77]);
   EXPECT_TRUE(PlatformUnmap(p, Size));
 end;
@@ -71,11 +78,13 @@ begin
   for I := 0 to 2 do
   begin
     P[I] := PlatformMapLow(1 shl 20);
+    { so that an address fits into 32 bits }
     EXPECT_TRUE((P[I] <> nil) and (QWord(PtrUInt(P[I])) + 1 shl 20 <= QWord(1) shl 32), 'below 4 GB');
     EXPECT_EQ(P[I][0] + P[I][1 shl 20 - 1], 0);
     P[I][0] := I + 1;
     P[I][1 shl 20 - 1] := I + 1;
   end;
+  { each piece has its own number, so none lies upon another }
   EXPECT_EQ(P[0][0] * 100 + P[1][0] * 10 + P[2][0], 123);
   for I := 0 to 2 do
     PlatformUnmap(P[I], 1 shl 20);
@@ -98,10 +107,12 @@ begin
   p := PlatformMap(PAGE);
   EXPECT_TRUE(p <> nil);
   if p = nil then Exit;
+  { from now on f calls whatever stands there }
   @f := p;
   Move(Add, p^, SizeOf(Add));
   EXPECT_TRUE(PlatformProtect(p, PAGE, paReadExecute));
   EXPECT_EQ(42, f(40, 2));
+  { open for writing again, and no longer for running }
   EXPECT_TRUE(PlatformProtect(p, PAGE, paReadWrite));
   Move(Sub, p^, SizeOf(Sub));
   EXPECT_TRUE(PlatformProtect(p, PAGE, paReadExecute));
@@ -109,6 +120,7 @@ begin
   EXPECT_TRUE(PlatformUnmap(p, PAGE));
 end;
 
+{ an object that points to itself in two ways }
 type
   TOwn = class
     Previous, Next: TOwn;
@@ -153,6 +165,7 @@ begin
   EXPECT_FALSE(AllWithin(4, 21, C));
 end;
 
+{ a function that uses the variables of the one around it }
 type
   TGive = function(A: LongInt): LongInt is nested;
 
@@ -165,6 +178,8 @@ var Base: LongInt;
   end;
 
 begin
+  { both the outer call and the one in its argument need their own
+    surroundings }
   Base := 1000;
   Result := Sum(10, Give(2));
 end;
@@ -190,6 +205,8 @@ type
     Rest: array[0..5] of LongInt;
   end;
 
+{ divides a piece in two, down to pieces of length 1, and writes the length of
+  each as a digit }
 procedure Halve(const Part: TPart; Level: LongInt; var Sum: LongInt);
 var
   Parts: array[0..1] of TPart;
@@ -219,6 +236,7 @@ begin
   Part.Last := 8;
   Sum := 0;
   Halve(Part, 3, Sum);
+  { eight pieces of length 1 }
   EXPECT_EQ(11111111, Sum);
 end;
 
@@ -227,6 +245,7 @@ end;
 type
   TValue = type LongWord;
 
+{ which numbers above the smallest kind count as numbers }
 var
   Kinds: array[0..3] of LongInt = (0, 11, 12, 0);
 
@@ -245,6 +264,8 @@ begin
   Result := V shr 1;
 end;
 
+{ the two tests stand one after the other, and the second one was once left
+  out }
 function Describe(V, Last: TValue): LongInt;
 begin
   Result := 0;

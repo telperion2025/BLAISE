@@ -26,6 +26,7 @@ begin
   Result.IsConstrained := IsConstrained;
 end;
 
+{ a column that wants a part of the table }
 function PercentColumn(MinWidth, MaxWidth, Percent: LongInt): TTableColumn;
 begin
   Result := MakeColumn(MinWidth, MaxWidth);
@@ -61,6 +62,7 @@ begin
   Result.IsTBody := True;
 end;
 
+{ a cell over three columns gives them what it needs }
 procedure DistributeColspanAutoPercent;
 var
   Cell: TColspanCell;
@@ -83,6 +85,7 @@ begin
   EXPECT_DOUBLE_EQ(25, Columns[1].Percent.Value);
 end;
 
+{ 100 pixels for three columns }
 procedure TestDistributeColspan(const Given: TTableColumns);
 var
   Cell: TColspanCell;
@@ -117,6 +120,7 @@ var
   Sum: TLayoutUnit;
   I: LongInt;
 begin
+  { numbers that cannot be written exactly }
   Columns := [MakeColumn(0, 0.1), MakeColumn(3.33333, 22.123456), MakeColumn(3.33333, 33.789012),
     MakeColumn(0, 2000.345678)];
   Sum := LayoutUnit(0);
@@ -136,6 +140,7 @@ begin
   EXPECT_EQ(ExpectedMax, Sizes.MaxSize.ToInt);
 end;
 
+{ how wide a table can be, from its columns }
 procedure TestComputeGridInlineMinMax;
 var
   Columns: TTableColumns;
@@ -164,6 +169,7 @@ begin
     EXPECT_EQ(Expected[I], Rows[I].BlockSize.ToInt);
 end;
 
+{ a cell over three rows makes them higher }
 procedure DistributeRowspanCellToRows;
 var
   Rows: TArray<TTableRow>;
@@ -184,6 +190,7 @@ begin
   ExpectRows([0, 0, 300], Rows);
 end;
 
+{ the one with a percentage gets half of it }
 procedure DistributeSectionFixedBlockSizeToRows;
 var
   Rows: TArray<TTableRow>;
@@ -202,6 +209,7 @@ begin
   EXPECT_EQ(Second, Sections[1].BlockSize.ToInt);
 end;
 
+{ thead, tbody and tfoot share the height that the table was given }
 procedure TestDistributeTableBlockSizeToSections;
 var
   Sections: TArray<TTableSection>;
@@ -246,6 +254,7 @@ begin
   EXPECT_EQ(LayoutUnit(Left).RawValue, Border.InlineStart.RawValue);
 end;
 
+{ of two borders at the same place only one is drawn; half of it belongs to the table }
 procedure CollapsedBorders;
 begin
   LoadPage('<style>table { border-collapse: collapse }</style>' +
@@ -262,6 +271,7 @@ begin
   ExpectBorders('table3', 7.5, 20, 20, 15);
 end;
 
+{ with very many columns, which must not take long }
 procedure CollapsedBordersWithCol;
 const
   kColumns = '<colgroup><col span="2000" style="border: 10px solid"><col span="2000" style="border: 20px solid">' +
@@ -282,10 +292,12 @@ end;
 function TableWidth(const Html: UnicodeString): LongInt;
 begin
   LoadPage('<style>#outer { width: 2000000px } table { border-collapse: collapse }</style><div id="outer">' + Html);
+  { the table is that far within the page }
   Result := LayoutPage(LayoutView).Box.Children[0].Fragment.Children[0].Fragment.Children[0].Fragment.Children[0]
     .Fragment.Size.Width.ToInt;
 end;
 
+{ more than all of it is all of it }
 procedure WidthPercentagesExceedHundred;
 begin
   EXPECT_EQ(1000000, TableWidth('<table><tr><td width="100%"><div></div></td><td width="60%"><div></div></td></tr>'));
@@ -310,6 +322,7 @@ begin
   EXPECT_EQ(Expected, Trim(Found));
 end;
 
+{ the head comes first and the foot last, wherever they are written }
 procedure OutOfOrderHeadFootAndBody;
 begin
   ExpectSections('head body foot', '<table id="table"><tfoot><tr><td>foot</td></tr></tfoot>' +

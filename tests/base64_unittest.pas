@@ -60,6 +60,7 @@ const
     (Input: 'ab'#11'cd'; Forgiving: nil; Strict: nil),
     (Input: ''; Forgiving: ''; Strict: ''));
 
+{ there and back again }
 procedure TestBasic;
 var Encoded, Decoded: RawByteString;
 begin
@@ -70,11 +71,14 @@ begin
   EXPECT_EQ(SV(kText), Decoded);
 end;
 
+{ the strict way takes only what an encoder would write, the forgiving one what
+  atob takes }
 procedure TestForgivingAndStrictDecode;
 
   procedure Check(Input, Expected: PAnsiChar; Policy: TBase64DecodePolicy);
   var Output: RawByteString;
   begin
+    { it must not be touched if there is an error }
     Output := 'as it was';
     EXPECT_EQ(Expected <> nil, Base64Decode(Z(Input), Output, Policy), Input);
     if Expected <> nil then EXPECT_EQ(Z(Expected), Output, Input) else EXPECT_EQ(SV('as it was'), Output, Input);
@@ -89,6 +93,7 @@ begin
   end;
 end;
 
+{ bytes that are no text }
 procedure TestBinary;
 const kData: array[0..3] of Byte = ($00, $01, $FE, $FF);
 var
@@ -101,11 +106,13 @@ begin
   EXPECT_TRUE(Base64Decode(SV(BinaryEncoded), Decoded));
   EXPECT_TRUE(SpansEqual(AsByteSpan(Decoded), ByteSpan(@kData, 4)));
   EXPECT_FALSE(Base64Decode(SV('invalid base64!'), Decoded));
+  { it is added to what is there already }
   WithPrefix := 'PREFIX';
   Base64EncodeAppend(ByteSpan(@kData, 4), WithPrefix);
   EXPECT_EQ(WithPrefix, 'PREFIX' + BinaryEncoded);
 end;
 
+{ the same string may be the input and the output }
 procedure TestInPlace;
 var Text: RawByteString;
 begin

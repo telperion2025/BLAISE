@@ -24,6 +24,7 @@ uses SysUtils, Math, base.strings.string_view, icu.uscript, blink.atomic_string,
   blink.shape_result, blink.harfbuzz_shaper, harfbuzz.unicode, blaise.testing, shaping_fonts;
 
 const
+  { fonts and names that the tests need again and again }
   kLtr = TTextDirection.kLtr;
   kRtl = TTextDirection.kRtl;
   kBothDirections: array[0..1] of TTextDirection = (TTextDirection.kLtr, TTextDirection.kRtl);
@@ -37,6 +38,7 @@ const
   kHani = 'Hani';
   kZyyy = 'Zyyy';
 
+{ Arimo has all the Latin letters that are needed here }
 function Latin: TFont;
 begin
   Result := CreateTestFont('Arimo', 12);
@@ -57,12 +59,14 @@ begin
   Result := TFont.Create(Description, TFontSelector.Create);
 end;
 
+{ the whole text in one direction }
 function ShapeText(const Text: UnicodeString; Font: TFont;
   Direction: TTextDirection = TTextDirection.kLtr): TShapeResult;
 begin
   Result := THarfBuzzShaper.Create(Text).Shape(Font, Direction);
 end;
 
+{ widths are added up from many numbers, so they differ a little }
 procedure EXPECT_NEAR(Wanted, Got, Tolerance: Double);
 begin
   EXPECT_TRUE(Abs(Wanted - Got) <= Tolerance, FloatToStr(Got) + ' is not near ' + FloatToStr(Wanted));
@@ -83,6 +87,7 @@ begin
   end;
 end;
 
+{ the characters that the glyphs belong to }
 function CharacterIndexes(Result_: TShapeResult): string;
 var I, J: LongInt;
 begin
@@ -92,6 +97,7 @@ begin
       Result := Result + IntToStr(Result_.Runs[I].StartIndex + Result_.Runs[I].Glyphs[J].CharacterIndex) + ' ';
 end;
 
+{ the same character many times }
 function Filled(C: WideChar; Count: LongInt): UnicodeString;
 var I: LongInt;
 begin
@@ -101,16 +107,19 @@ end;
 
 { ---------------------------------------------------- which script --- }
 
+{ one run, as the dot belongs to the letters before it }
 procedure HarfBuzzShaperTest_ResolveCandidateRunsLatin;
 begin
   EXPECT_EQ('0+8 8 Latn', RunsOf(ShapeText('ABC DEF.', Latin)));
 end;
 
+{ the dots belong to the letters after them }
 procedure HarfBuzzShaperTest_ResolveCandidateRunsLeadingCommon;
 begin
   EXPECT_EQ('0+8 8 Latn', RunsOf(ShapeText('... test', Latin)));
 end;
 
+{ a character with a selector that asks for another form of it }
 procedure HarfBuzzShaperTest_ResolveCandidateRunsUnicodeVariants;
 
   procedure Check(const Text: UnicodeString; const Script: string);
@@ -139,11 +148,13 @@ begin
   Check('A'#$DB40#$DDEF, kLatn);
 end;
 
+{ brackets belong to the script around them }
 procedure HarfBuzzShaperTest_ResolveCandidateRunsDevanagariCommon;
 begin
   EXPECT_EQ('0+6 4 Deva', RunsOf(ShapeText('क्र( )', Devanagari)));
 end;
 
+{ but the space before other letters does not }
 procedure HarfBuzzShaperTest_ResolveCandidateRunsDevanagariCommonLatinCommon;
 begin
   EXPECT_EQ('0+4 2 Deva, 4+3 3 Latn', RunsOf(ShapeText('क्र ab.', Devanagari)));
@@ -154,6 +165,7 @@ begin
   EXPECT_EQ('0+3 3 Arab, 3+1 1 Thai, 4+1 1 Hani, 5+1 1 Latn', RunsOf(ShapeText(kMixed, Latin)));
 end;
 
+{ the second time must give the same as the first }
 procedure HarfBuzzShaperTest_ResolveCandidateRunsArabicThaiHanLatinTwice;
 var Shaper: THarfBuzzShaper; Font: TFont;
 begin
@@ -170,6 +182,7 @@ end;
 
 { ------------------------------------------------ a part of a text --- }
 
+{ three parts, which together are as wide as the whole }
 procedure HarfBuzzShaperTest_ShapeLatinSegment;
 var Shaper: THarfBuzzShaper; Font: TFont; First, Second, Third: TShapeResult;
 begin
@@ -197,6 +210,7 @@ begin
     Shaper.Shape(Font, kRtl, 0, 1).Width + Shaper.Shape(Font, kRtl, 1, 2).Width, 0.1);
 end;
 
+{ more than fit into one run }
 procedure HarfBuzzShaperTest_ShapeTabulationCharacters;
 const kCount = 32768 * 2 + 1;
 var R: TShapeResult;
@@ -220,26 +234,31 @@ begin
   EXPECT_NEAR(Shaper.Shape(Font, kLtr).Width, Composite.Width, Tolerance);
 end;
 
+{ upright letters from top to bottom, cut between two scripts }
 procedure HarfBuzzShaperTest_ShapeVerticalUpright;
 begin
   CheckInTwoParts('日日日lllll', kFontVerticalUpright, 3, 0);
 end;
 
+{ cut between signs of one script }
 procedure HarfBuzzShaperTest_ShapeVerticalUprightIdeograph;
 begin
   CheckInTwoParts('日旦无旓旐', kFontVerticalUpright, 3, 0.1);
 end;
 
+{ only the signs are upright, and the letters lie on their side }
 procedure HarfBuzzShaperTest_ShapeVerticalMixed;
 begin
   CheckInTwoParts('日日日lllll', kFontVerticalMixed, 3, 0);
 end;
 
+{ from left to right }
 procedure HarfBuzzShaperTest_ShapeResultCopyRangeSegmentGlyphBoundingBox;
 begin
   CheckInTwoParts('THello worldL', kFontHorizontal, 6, 0);
 end;
 
+{ small capitals are written with a second size, which cuts the text once more }
 procedure HarfBuzzShaperTest_RangeShapeSmallCaps;
 var Description: TFontDescription; Font: TFont;
 
@@ -259,6 +278,7 @@ begin
   Check('aa aa aa aa aa aa aa aa aa aa', 27, 29);
 end;
 
+{ the font has no glyph for these }
 procedure ShapeStringTest_MissingGlyph;
 
   procedure Check(const Text: UnicodeString);
@@ -298,17 +318,20 @@ begin
   end;
 end;
 
+{ a run holds 32768 glyphs, and here is one more }
 procedure ShapeParameterTest_MaxGlyphsSimple;
 begin
   CheckMaxGlyphs('', 'X', 32768, 'X', Latin, kLatn);
 end;
 
+{ the cut must not part a letter from its accent }
 procedure ShapeParameterTest_MaxGlyphsClusterLatin;
 begin
   { the accents have glyphs of their own }
   CheckMaxGlyphs('X'#$0300, 'X', 32769 - 4, 'Z'#$0300, Latin, kLatn);
 end;
 
+{ the same with one more, so that the cut would fall within }
 procedure ShapeParameterTest_MaxGlyphsClusterLatin2;
 begin
   CheckMaxGlyphs('X'#$0300, 'X', 32770 - 4, 'Z'#$0300, Latin, kLatn);
@@ -320,11 +343,13 @@ begin
   CheckMaxGlyphs('रि', 'र', 32769 - 4, 'रि', Devanagari, kDeva);
 end;
 
+{ more accents on one letter than a run can hold: here some are lost }
 procedure HarfBuzzShaperTest_OverlyLongGraphemeCluster;
 begin
   EXPECT_EQ('0+35001 32768 Latn, 35001+1 1 Latn', RunsOf(ShapeText('e' + Filled(#$0301, 35000) + 'X', Latin)));
 end;
 
+{ signs that are not seen at both ends }
 procedure ShapeParameterTest_ZeroWidthSpace;
 const kText: UnicodeString = #$200B#$200B#$0627#$0631#$062F#$0648#$200B#$200B;
 var Direction: TTextDirection; R: TShapeResult;
@@ -337,6 +362,7 @@ begin
   end;
 end;
 
+{ a wide space and a sign must not come from two fonts }
 procedure HarfBuzzShaperTest_IdeographicSpace;
 var Description: TFontDescription;
 begin
@@ -348,6 +374,7 @@ end;
 
 { -------------------------------------------------- letter-spacing --- }
 
+{ the width with so much space added after each letter }
 function WidthWithSpacing(const Text: UnicodeString; Spacing: Single): Single;
 var Description: TFontDescription; Applied: TShapeResultSpacing; R: TShapeResult;
 begin
@@ -360,11 +387,14 @@ begin
   Result := R.Width;
 end;
 
+{ five letters, each 5 closer }
 procedure HarfBuzzShaperTest_NegativeLetterSpacing;
 begin
   EXPECT_DOUBLE_EQ(5 * 5, ShapeText('Hello', Latin).Width - WidthWithSpacing('Hello', -5));
 end;
 
+{ none of these may crash: less space than a letter has, signs that belong
+  together, parts of a text }
 procedure HarfBuzzShaperTest_NoCrash;
 const kEmoji: UnicodeString = #$270C#$200D#$D83C#$DFFF#$270C#$200D#$D83C#$DFFC;
 var CharWidth: Single;
@@ -380,6 +410,7 @@ end;
 
 { ------------------------------------- which character is where --- }
 
+{ the glyphs of some characters in a text from right to left }
 procedure GlyphDataRangeTest_Data;
 
   procedure Check(const Text: UnicodeString; Start, End_, StartGlyph, EndGlyph: LongInt);
@@ -402,6 +433,7 @@ begin
   Check(kJoiners, 4, 7, 0, 1);
 end;
 
+{ what is at a place on the line }
 procedure OffsetForPositionTest_Data;
 const
   kText: UnicodeString = '01234';
@@ -432,6 +464,7 @@ begin
   end;
 end;
 
+{ where a character begins }
 procedure HarfBuzzShaperTest_PositionForOffsetLatin;
 var Shaper: THarfBuzzShaper; Font: TFont; R: TShapeResult;
 begin
@@ -444,6 +477,7 @@ begin
   EXPECT_NEAR(R.Width, R.PositionForOffset(12), 0.1);
 end;
 
+{ from right to left, so the end is at the left }
 procedure HarfBuzzShaperTest_PositionForOffsetArabic;
 var R: TShapeResult;
 begin
@@ -478,6 +512,7 @@ begin
   CheckPositions(kMixed, Latin, kLtr, False);
 end;
 
+{ with a table, which is quicker if it is asked often }
 procedure HarfBuzzShaperTest_CachedOffsetPositionMappingForOffsetLatin;
 begin
   CheckPositions(kHello, Latin, kLtr, True);
@@ -504,11 +539,13 @@ begin
   EXPECT_TRUE(Result.CachedPositionForOffset(3) > 0);
 end;
 
+{ the vowel and its letter begin at the same place }
 procedure HarfBuzzShaperTest_PositionForOffsetMultiGlyphClusterLtr;
 begin
   EXPECT_TRUE(ClusterPositions(kLtr).CachedPositionForOffset(0) = 0);
 end;
 
+{ from right to left }
 procedure HarfBuzzShaperTest_PositionForOffsetMultiGlyphClusterRtl;
 var R: TShapeResult;
 begin
@@ -518,6 +555,8 @@ end;
 
 { -------------------------------------------------------- copies --- }
 
+{ two parts and the whole of it: the parts know where they belong, and fit
+  together again }
 procedure CheckCopies(Whole, First, Second: TShapeResult; Point, Count: LongInt);
 var Composite: TShapeResult;
 begin
@@ -534,6 +573,7 @@ begin
   EXPECT_EQ(CharacterIndexes(Whole), CharacterIndexes(Composite));
 end;
 
+{ the same texts for two tests }
 type
   TCopyRangeProc = procedure(const Text: UnicodeString; Font: TFont; Direction: TTextDirection; Point: LongInt);
 
@@ -546,6 +586,7 @@ begin
   Check('ولي AB بت', Arabic, kRtl, 5);
 end;
 
+{ the parts are copied from the whole }
 procedure CheckSplit(const Text: UnicodeString; Font: TFont; Direction: TTextDirection; Point: LongInt);
 var R, First, Second: TShapeResult;
 begin
@@ -562,6 +603,7 @@ begin
   CopyRangeTests(CheckSplit);
 end;
 
+{ the parts are shaped by themselves }
 procedure CheckShapeRange(const Text: UnicodeString; Font: TFont; Direction: TTextDirection; Point: LongInt);
 var Shaper: THarfBuzzShaper;
 begin
@@ -577,6 +619,7 @@ end;
 
 { cut at Ends and put together again }
 procedure CheckCopyRangeInto(const Text: UnicodeString; const Ends: array of LongInt);
+{ the widths and all places must be the same }
 var R, Composite: TShapeResult; Start, End_, I: LongInt;
 begin
   R := ShapeText(Text, Latin);
@@ -603,6 +646,7 @@ begin
   CheckCopyRangeInto('ب ية ภ日b', [4, 6, 8]);
 end;
 
+{ a part that begins in one run and ends in another }
 procedure ShapeParameterTest_ShapeResultCopyRangeAcrossRuns;
 var Direction: TTextDirection; Target: TShapeResult;
 begin
@@ -615,6 +659,7 @@ begin
   end;
 end;
 
+{ a part of the first run, and all of the second }
 procedure ShapeParameterTest_ShapeResultCopyRangeContextMultiRuns;
 var Direction: TTextDirection; R: TShapeResult;
 begin
@@ -628,6 +673,8 @@ end;
 
 { --------------------------------------------- where it is safe to break --- }
 
+{ for each character the next and the last place where the text can be cut
+  without shaping it again }
 procedure CheckSafe(Result_: TShapeResult; const Next, Previous: array of LongInt);
 var I: LongInt;
 begin
@@ -635,6 +682,7 @@ begin
   for I := 0 to High(Previous) do EXPECT_EQ(Previous[I], Result_.PreviousSafeToBreakOffset(I));
 end;
 
+{ the same must be true for a result that was copied together }
 procedure CheckSafeLatin(const Next, Previous: array of LongInt);
 var R, Copied: TShapeResult;
 begin
@@ -646,6 +694,7 @@ begin
   CheckSafe(Copied, Next, Previous);
 end;
 
+{ ffi is one glyph, so there is no place within it }
 procedure HarfBuzzShaperTest_SafeToBreakLatinCommonLigatures;
 begin
   CheckSafeLatin([0, 3, 3, 3, 4, 6, 6], []);
@@ -656,6 +705,7 @@ begin
   CheckSafeLatin([], [0, 0, 0, 3, 4, 4, 6]);
 end;
 
+{ the same in Arabic, from right to left }
 procedure HarfBuzzShaperTest_SafeToBreakArabicCommonLigatures;
 begin
   CheckSafe(ShapeText('كسر الاختبار', Arabic, kRtl), [0, 3, 3, 3, 4, 5, 7, 7, 11, 11, 11, 11, 12],
@@ -677,6 +727,7 @@ begin
   Result.InsertRunForTesting(8, 2, Direction, [0]);
 end;
 
+{ a gap in the runs, as if a font had failed }
 procedure ShapeParameterTest_SafeToBreakMissingRun;
 const
   kNext: array[2..9] of LongInt = (2, 3, 4, 6, 8, 8, 8, 10);
@@ -703,6 +754,7 @@ begin
   EXPECT_EQ(End_ - Start, Result_.NumCharacters);
 end;
 
+{ parts of a result with a gap keep their numbers }
 procedure ShapeParameterTest_CopyRangeMissingRun;
 var Direction: TTextDirection; R: TShapeResult;
 begin
@@ -716,6 +768,7 @@ begin
   end;
 end;
 
+{ there is nothing at all, but still so many characters }
 procedure ShapeParameterTest_CopyRangeNoRuns;
 var Direction: TTextDirection; R: TShapeResult; Ranges: array[0..0] of TShapeRange;
 begin
@@ -732,6 +785,7 @@ begin
   end;
 end;
 
+{ a view of a part does the same without copying }
 procedure ShapeParameterTest_ShapeResultViewMissingRun;
 var Direction: TTextDirection; R: TShapeResult;
 begin
@@ -746,6 +800,7 @@ end;
 
 { ------------------------------------------------------- kerning --- }
 
+{ does the font move letters closer together? Each place is compared }
 function KerningIsHappening(Description: TFontDescription; const Text: UnicodeString): Boolean;
 var Without, With_: TShapeResult; I: LongInt;
 begin
@@ -757,6 +812,7 @@ begin
   for I := 0 to Length(Text) - 1 do Result := Result or (Without.PositionForOffset(I) <> With_.PositionForOffset(I));
 end;
 
+{ A and V fit into each other, but only in a line from left to right }
 procedure HarfBuzzShaperTest_KerningIsHappeningWorks;
 var Description: TFontDescription;
 begin

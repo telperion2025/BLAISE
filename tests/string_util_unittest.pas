@@ -20,6 +20,7 @@ implementation
 
 uses base.strings.string_view, base.strings.string_util, base.strings.utf_string_conversions, blaise.testing;
 
+{ a text, where to remove blanks, what is left, and where there were some }
 type
   TTrimCase = record
     Input: UnicodeString;
@@ -33,6 +34,8 @@ type
     Output: RawByteString;
     ReturnValue: TTrimPositions;
   end;
+  { blanks in the middle become one, and if Trim is set those with a new line
+    vanish }
   TCollapseCase = record
     Input: UnicodeString;
     Trim: Boolean;
@@ -43,17 +46,20 @@ type
     Trim: Boolean;
     Output: RawByteString;
   end;
+  { from an offset on, each text or only the first one }
   TReplaceCase = record
     Str: RawByteString;
     StartOffset: SizeInt;
     FindThis, ReplaceWith, Expected: RawByteString;
   end;
+  { each of these characters }
   TReplaceCharsCase = record
     Input, ReplaceChars, ReplaceWith, Output: RawByteString;
     Result_: Boolean;
   end;
 
 const
+  { also the blanks that only Unicode has }
   TrimCases: array[0..9] of TTrimCase = (
     (Input: ' Google Video '; Positions: TRIM_LEADING; Output: 'Google Video '; ReturnValue: TRIM_LEADING),
     (Input: ' Google Video '; Positions: TRIM_TRAILING; Output: ' Google Video'; ReturnValue: TRIM_TRAILING),
@@ -77,6 +83,7 @@ const
     (Input: '  '; Positions: TRIM_ALL; Output: ''; ReturnValue: TRIM_ALL),
     (Input: #9#13'Test String'#10; Positions: TRIM_ALL; Output: 'Test String'; ReturnValue: TRIM_ALL));
 
+  { rows of blanks }
   CollapseCases: array[0..18] of TCollapseCase = (
     (Input: ' Google Video '; Trim: false; Output: 'Google Video'),
     (Input: 'Google Video'; Trim: false; Output: 'Google Video'),
@@ -98,6 +105,7 @@ const
     (Input: '  '#9'Foo  bar  '#10; Trim: true; Output: 'Foo bar'),
     (Input: ' a '#13' b'#10' c '#13#10' d '#9#13'e '#9' f '#10' '; Trim: true; Output: 'abcde f'));
 
+  { here the bytes above 127 are no blanks }
   CollapseCasesAscii: array[0..17] of TCollapseCaseAscii = (
     (Input: ' Google Video '; Trim: false; Output: 'Google Video'),
     (Input: 'Google Video'; Trim: false; Output: 'Google Video'),
@@ -118,6 +126,8 @@ const
     (Input: '  '#9'Foo  bar  '#10; Trim: true; Output: 'Foo bar'),
     (Input: ' a '#13' b'#10' c '#13#10' d '#9#13'e '#9' f '#10' '; Trim: true; Output: 'abcde f'));
 
+  { nothing to look for changes nothing; found places do not lie upon each
+    other }
   ReplaceCases: array[0..23] of TReplaceCase = (
     (Str: 'aaa'; StartOffset: 0; FindThis: ''; ReplaceWith: 'b'; Expected: 'aaa'),
     (Str: 'aaa'; StartOffset: 1; FindThis: ''; ReplaceWith: 'b'; Expected: 'aaa'),
@@ -144,6 +154,7 @@ const
     (Str: 'abababab'; StartOffset: 1; FindThis: 'ab'; ReplaceWith: 'c'; Expected: 'abccc'),
     (Str: 'abababab'; StartOffset: 1; FindThis: 'aba'; ReplaceWith: 'c'; Expected: 'abcbab'));
 
+  { only the first one after the offset }
   ReplaceFirstCases: array[0..8] of TReplaceCase = (
     (Str: 'aaa'; StartOffset: 0; FindThis: 'a'; ReplaceWith: 'b'; Expected: 'baa'),
     (Str: 'abb'; StartOffset: 0; FindThis: 'ab'; ReplaceWith: 'a'; Expected: 'ab'),
@@ -155,6 +166,7 @@ const
     (Str: 'Replace me only me once'; StartOffset: 4; FindThis: 'me '; ReplaceWith: ''; Expected: 'Replace only me once'),
     (Str: 'abababab'; StartOffset: 2; FindThis: 'ab'; ReplaceWith: 'c'; Expected: 'abcabab'));
 
+  { the result says whether something was replaced }
   ReplaceCharsCases: array[0..27] of TReplaceCharsCase = (
     (Input: ''; ReplaceChars: ''; ReplaceWith: ''; Output: ''; Result_: false),
     (Input: 't'; ReplaceChars: 't'; ReplaceWith: 't'; Output: 't'; Result_: true),
@@ -186,13 +198,16 @@ const
     (Input: '-xaxxaxxxaxxxax-'; ReplaceChars: 'x'; ReplaceWith: 'xy'; Output: '-xyaxyxyaxyxyxyaxyxyxyaxy-'; Result_: true));
 
 type
+  { one of the two functions that look at UTF-8 }
   TTestFunction = function(const Str: TStringView): Boolean;
 
+{ so that the kinds can be compared }
 procedure EXPECT_EQ(Wanted, Got: TTrimPositions); overload;
 begin
   EXPECT_EQ(Ord(Wanted), Ord(Got));
 end;
 
+{ characters of one to four bytes, also 0 }
 procedure TestStructurallyValidUtf8(fn: TTestFunction);
 begin
   EXPECT_TRUE(fn(SV('abc')));
@@ -205,6 +220,7 @@ begin
   EXPECT_TRUE(fn(SV('embedded'#0'null')));
 end;
 
+{ longer than needed, halves of pairs, too large, or not UTF-8 at all }
 procedure TestStructurallyInvalidUtf8(fn: TTestFunction);
 begin
   EXPECT_FALSE(fn(SV(#$F0#$8F#$BF#$BE)));
@@ -237,6 +253,8 @@ begin
   EXPECT_FALSE(fn(SV(#$FF#$FE#0#0)));
 end;
 
+{ characters that are never used; they are right in form, but not wanted
+  everywhere }
 procedure TestNoncharacters(fn: TTestFunction; expected_result: Boolean);
 begin
   EXPECT_EQ(Ord(expected_result), Ord(fn(SV(#$EF#$B7#$90))));
@@ -278,6 +296,7 @@ begin
   EXPECT_EQ(Ord(expected_result), Ord(fn(SV(#$F4#$8F#$BF#$BF))));
 end;
 
+{ cuts off so that no character is divided }
 procedure TestTruncateUTF8ToByteSize;
 var ArrayString: RawByteString;
 begin
@@ -286,16 +305,20 @@ begin
   EXPECT_EQ(SV(''), TruncateUTF8ToByteSize(SV(''), 3));
   EXPECT_EQ(SV(''), TruncateUTF8ToByteSize(SV(''), 0));
   EXPECT_EQ(SV(''), TruncateUTF8ToByteSize(SV(#$E1#$80#$BF), 0));
+  { longer than the text }
   EXPECT_EQ(SV(#$E1#$80#$BF), TruncateUTF8ToByteSize(SV(#$E1#$80#$BF), npos));
   EXPECT_EQ(SV(#$E1#$80#$BF), TruncateUTF8ToByteSize(SV(#$E1#$80#$BF), 4));
   EXPECT_EQ(SV('ab'), TruncateUTF8ToByteSize(SV('abc'), 2));
   EXPECT_EQ(SV(#$C2#$81), TruncateUTF8ToByteSize(SV(#$C2#$81#$C2#$81), 2));
+  { the third byte would be half of a character }
   EXPECT_EQ(SV(#$C2#$81), TruncateUTF8ToByteSize(SV(#$C2#$81#$C2#$81), 3));
   EXPECT_EQ(SV(#$C2#$81#$C2#$81), TruncateUTF8ToByteSize(SV(#$C2#$81#$C2#$81), 4));
+  { with characters 0 }
   ArrayString := #0#0#$C2#$81#$C2#$81#0;
   EXPECT_EQ(SV(#0#0#$C2#$81), TruncateUTF8ToByteSize(SV(ArrayString), 4));
   ArrayString := #0#$C2#$81#$C2#$81#0;
   EXPECT_EQ(SV(#0#$C2#$81), TruncateUTF8ToByteSize(SV(ArrayString), 4));
+  { what is no UTF-8 at the end is cut off as well }
   EXPECT_EQ(SV(''), TruncateUTF8ToByteSize(SV(#$ED#$A0#$80#$ED#$BF#$BF), 6));
   EXPECT_EQ(SV(''), TruncateUTF8ToByteSize(SV(#$ED#$A0#$8F), 3));
   EXPECT_EQ(SV(''), TruncateUTF8ToByteSize(SV(#$ED#$BF#$BF), 3));
@@ -340,6 +363,7 @@ begin
   EXPECT_EQ(SV(''), TruncateUTF8ToByteSize(SV(#$E3#$E5#$E9#$DC), 4));
 end;
 
+{ blanks at the ends }
 procedure TestTrimWhitespace;
 var Output: UnicodeString; OutputAscii: RawByteString; i: LongInt;
 begin
@@ -378,6 +402,7 @@ begin
       CollapseWhitespaceASCII(SV(CollapseCasesAscii[i].Input), CollapseCasesAscii[i].Trim));
 end;
 
+{ the two functions differ only in the last kind }
 procedure TestIsStringUTF8;
 begin
   TestStructurallyValidUtf8(@IsStringUTF8);
@@ -388,6 +413,7 @@ begin
   TestNoncharacters(@IsStringUTF8AllowingNoncharacters, True);
 end;
 
+{ looks at several bytes at once, so each place must be tried }
 procedure TestIsStringASCII;
 var CharAscii: RawByteString; Char16Ascii: UnicodeString; Offset, Len, CharPos: LongInt;
 begin
@@ -401,11 +427,13 @@ begin
       EXPECT_TRUE(IsStringASCII(SV(CharAscii).Substr(Offset, Len)));
       for CharPos := Offset to Len - 1 do
       begin
+        { makes one byte wrong, and then right again }
         CharAscii[CharPos + 1] := AnsiChar(Ord(CharAscii[CharPos + 1]) or $80);
         EXPECT_FALSE(IsStringASCII(SV(CharAscii).Substr(Offset, Len)));
         CharAscii[CharPos + 1] := AnsiChar(Ord(CharAscii[CharPos + 1]) and not $80);
       end;
     end;
+  { the same with 16 bits }
   Char16Ascii := '01234567890ABCDEF01234567890ABCDEF';
   UniqueString(Char16Ascii);
   for Offset := 0 to 3 do
@@ -416,6 +444,7 @@ begin
       begin
         Char16Ascii[CharPos + 1] := WideChar(Ord(Char16Ascii[CharPos + 1]) or $80);
         EXPECT_FALSE(IsStringASCII(SV(Char16Ascii).Substr(Offset, Len)));
+        { above 8 bits }
         Char16Ascii[CharPos + 1] := WideChar(Ord(Char16Ascii[CharPos + 1]) and not $80 or $100);
         EXPECT_FALSE(IsStringASCII(SV(Char16Ascii).Substr(Offset, Len)));
         Char16Ascii[CharPos + 1] := WideChar(Ord(Char16Ascii[CharPos + 1]) and not $100);
@@ -423,6 +452,7 @@ begin
     end;
 end;
 
+{ to 16 bits and back }
 procedure TestConvertASCII;
 const
   CharCases: array[0..2] of RawByteString =
@@ -440,6 +470,7 @@ begin
   EXPECT_FALSE(IsStringASCII(SV('Google '#$80'Video')));
   EXPECT_EQ(SV(''), UTF16ToASCII(u('')));
   EXPECT_EQ(u(''), ASCIIToUTF16(SV('')));
+  { a character 0 in the middle }
   StringWithNul := 'test'#0'string';
   String16WithNul := ASCIIToUTF16(StringWithNul);
   EXPECT_EQ(11, Length(String16WithNul));
@@ -448,6 +479,7 @@ begin
   EXPECT_EQ(StringWithNul, NarrowWithNul);
 end;
 
+{ small letters }
 procedure TestToLowerASCII;
 begin
   EXPECT_EQ(Ord('c'), Ord(ToLowerASCII(AnsiChar('C'))));
@@ -463,6 +495,7 @@ begin
   EXPECT_EQ($C4, Ord(ToLowerASCII(WideChar($C4))));
 end;
 
+{ capitals }
 procedure TestToUpperASCII;
 begin
   EXPECT_EQ(Ord('C'), Ord(ToUpperASCII(AnsiChar('C'))));
@@ -477,6 +510,7 @@ begin
   EXPECT_EQ($E4, Ord(ToUpperASCII(WideChar($E4))));
 end;
 
+{ with 16 bits, and then with 8 }
 procedure TestReplaceSubstringsAfterOffset;
 var i: LongInt; Str: RawByteString; Str16: UnicodeString;
 begin
@@ -495,6 +529,7 @@ begin
   end;
 end;
 
+{ only one of them }
 procedure TestReplaceFirstSubstringAfterOffset;
 var i: LongInt; Str16: UnicodeString;
 begin
@@ -507,6 +542,7 @@ begin
     end;
 end;
 
+{ all digits, in capitals and small letters }
 procedure TestHexDigitToInt;
 begin
   EXPECT_EQ(0, HexDigitToInt(AnsiChar('0')));
@@ -533,6 +569,7 @@ begin
   EXPECT_EQ(15, HexDigitToInt(AnsiChar('f')));
 end;
 
+{ with something between the parts, also if they are empty }
 procedure TestJoinString;
 var Parts: TStringArray;
 begin
@@ -550,6 +587,7 @@ begin
   EXPECT_EQ(SV('a|b|c|| '), JoinString(Parts, SV('|')));
 end;
 
+{ the same with 16 bits }
 procedure TestJoinString16;
 var Parts: TStringArray16;
 begin
@@ -567,6 +605,7 @@ begin
   EXPECT_EQ(u('a|b|c|| '), JoinString(Parts, u('|')));
 end;
 
+{ from parts that point into other texts }
 procedure TestJoinStringPiece;
 var Empty: TStringView;
 begin
@@ -587,6 +626,7 @@ begin
   EXPECT_EQ(u('a|b|c|| '), JoinString([u('a'), u('b'), u('c'), u(''), u(' ')], u('|')));
 end;
 
+{ whether capitals count or not; every text begins with nothing }
 procedure TestStartsWith;
 begin
   EXPECT_TRUE(StartsWith(SV('javascript:url'), SV('javascript'), SENSITIVE));
@@ -611,6 +651,7 @@ begin
   EXPECT_TRUE(StartsWith(u('java'), u(''), SENSITIVE));
 end;
 
+{ the same for the end }
 procedure TestEndsWith;
 begin
   EXPECT_TRUE(EndsWith(u('Foo.plugin'), u('.plugin'), SENSITIVE));
@@ -631,6 +672,7 @@ begin
   EXPECT_TRUE(EndsWith(u(''), u(''), SENSITIVE));
 end;
 
+{ what is left without the beginning, or no value if it begins otherwise }
 procedure TestRemovePrefix;
 var result: TStringView; result16: TStringView16;
 begin
@@ -664,6 +706,7 @@ begin
   result := RemovePrefix(SV('Xyz123'), SV('xyz'), INSENSITIVE_ASCII);
   EXPECT_TRUE(result.HasValue);
   EXPECT_EQ(SV('123'), result);
+  { the same with 16 bits }
   result16 := RemovePrefix(u(''), u(''));
   EXPECT_TRUE(result16.HasValue);
   EXPECT_EQ(u(''), result16);
@@ -696,6 +739,7 @@ begin
   EXPECT_EQ(u('123'), result16);
 end;
 
+{ what is left without the end }
 procedure TestRemoveSuffix;
 var result: TStringView; result16: TStringView16;
 begin
@@ -729,6 +773,7 @@ begin
   result := RemoveSuffix(SV('123Xyz'), SV('xyZ'), INSENSITIVE_ASCII);
   EXPECT_TRUE(result.HasValue);
   EXPECT_EQ(SV('123'), result);
+  { the same with 16 bits }
   result16 := RemoveSuffix(u(''), u(''));
   EXPECT_TRUE(result16.HasValue);
   EXPECT_EQ(u(''), result16);
@@ -761,6 +806,7 @@ begin
   EXPECT_EQ(u('123'), result16);
 end;
 
+{ where the texts were put in, in the order of their numbers }
 procedure TestGetStringFWithOffsets;
 var Offsets: TSizeArray;
 begin
@@ -790,6 +836,7 @@ begin
     ['9a', '8b', '7c', '6d', '5e', '4f', '3g', '2h', '1i']));
 end;
 
+{ some texts are longer than what they replace, and some shorter }
 procedure TestReplaceStringPlaceholdersNetExpansionWithContraction;
 const
   ExpectedOffsets: array[0..8] of LongInt = (0, 8, 11, 18, 21, 29, 32, 39, 42);
@@ -804,20 +851,24 @@ begin
   for i := 0 to High(Offsets) do
   begin
     EXPECT_EQ(ExpectedOffsets[i], Offsets[i]);
+    { that text stands there }
     EXPECT_EQ(SV(Expected).Substr(ExpectedOffsets[i], Length(Subst[i])), Subst[i]);
   end;
 end;
 
+{ in another order }
 procedure TestReplaceStringPlaceholdersNetContractionWithExpansion;
 begin
   EXPECT_EQ(u('XYZW_xyzw'), ReplaceStringPlaceholders(u('$3_$4$2$1$5'), ['z', 'y', 'XYZW', 'x', 'w']));
 end;
 
+{ only one digit counts, so this is 1 and then a 6 }
 procedure TestReplaceStringPlaceholdersOneDigit;
 begin
   EXPECT_EQ(u(' 1a6 '), ReplaceStringPlaceholders(u(' $16 '), ['1a']));
 end;
 
+{ anything else behind the dollar vanishes with it }
 procedure TestReplaceStringPlaceholdersInvalidPlaceholder;
 begin
   EXPECT_EQ(u('+++1a+'), ReplaceStringPlaceholders(u('+$-+$A+$1+'), ['1a']));
@@ -828,11 +879,13 @@ begin
   EXPECT_EQ(u('hello, world!'), ReplaceStringPlaceholders(u('$2, $1!'), ['world', 'hello']));
 end;
 
+{ nothing to replace }
 procedure TestReplaceStringPlaceholdersNoPlaceholder;
 begin
   EXPECT_EQ(u('no dollar'), ReplaceStringPlaceholders(u('no dollar'), ['unused']));
 end;
 
+{ where the only one was put in }
 procedure TestReplaceStringPlaceholdersSingleOffset;
 var Offsets: TSizeArray;
 begin
@@ -855,6 +908,7 @@ begin
     ['9a', '8b', '7c', '6d', '5e', '4f', '3g', '2h', '1i']));
 end;
 
+{ the same one twice, and some that are not used }
 procedure TestStdStringReplaceStringPlaceholdersMultipleMatches;
 var Offsets: TSizeArray;
 begin
@@ -878,17 +932,20 @@ begin
     ReplaceStringPlaceholders(SV('to $1 or $2 to $3 that $4 the $5'), ['be', 'not', 'be', 'is', 'question']));
 end;
 
+{ several dollars are one less, and no place for a text }
 procedure TestReplaceStringPlaceholdersConsecutiveDollarSigns;
 begin
   EXPECT_EQ(SV('$1 $$2 $$$3'), ReplaceStringPlaceholders(SV('$$1 $$$2 $$$$3'), ['a', 'b', 'c']));
 end;
 
+{ into the string that it reads }
 procedure TestRemoveChars;
 var Input: RawByteString;
 begin
   Input := 'A-+bc/d!*';
   EXPECT_TRUE(RemoveChars(SV(Input), SV('-/+*'), Input));
   EXPECT_EQ(SV('Abcd!'), Input);
+  { the second time there is nothing left to remove }
   EXPECT_FALSE(RemoveChars(SV(Input), SV('-/+*'), Input));
   EXPECT_EQ(SV('Abcd!'), Input);
   Input := '';
@@ -896,6 +953,7 @@ begin
   EXPECT_EQ(SV(''), Input);
 end;
 
+{ each of these characters becomes a text }
 procedure TestReplaceChars;
 var i: LongInt; Output: RawByteString;
 begin
@@ -913,6 +971,7 @@ begin
   end;
 end;
 
+{ whether there is nothing else in it }
 procedure TestContainsOnlyChars;
 begin
   EXPECT_TRUE(ContainsOnlyChars(SV(''), SV('')));
@@ -936,6 +995,7 @@ begin
   EXPECT_FALSE(ContainsOnlyChars(u(#9'hello'#13' '#10'  '), SV(kWhitespaceUTF16)));
 end;
 
+{ capitals are the same as small letters, but only in ASCII }
 procedure TestCompareCaseInsensitiveASCII;
 begin
   EXPECT_EQ(0, CompareCaseInsensitiveASCII(SV(''), SV('')));
@@ -944,13 +1004,16 @@ begin
   EXPECT_EQ(1, CompareCaseInsensitiveASCII(SV('AsdfA'), SV('aSDf')));
   EXPECT_EQ(-1, CompareCaseInsensitiveASCII(SV('AsdfA'), SV('aSDfb')));
   EXPECT_EQ(1, CompareCaseInsensitiveASCII(SV('Asdfb'), SV('aSDfA')));
+  { the same letter beyond ASCII }
   EXPECT_EQ(0, CompareCaseInsensitiveASCII(SV('aaa '#$C3#$A4), SV('AAA '#$C3#$A4)));
+  { a capital beyond ASCII is another letter }
   EXPECT_EQ(-1, CompareCaseInsensitiveASCII(SV('AAA '#$C3#$84), SV('aaa '#$C3#$A4)));
   EXPECT_EQ(1, CompareCaseInsensitiveASCII(SV('aaa '#$C3#$A4), SV('AAA '#$C3#$84)));
   EXPECT_EQ(-1, CompareCaseInsensitiveASCII(SV('a'), SV(#$C3#$A4)));
   EXPECT_EQ(1, CompareCaseInsensitiveASCII(SV(#$C3#$A4), SV('a')));
 end;
 
+{ also between texts of 8 and 16 bits }
 procedure TestEqualsCaseInsensitiveASCII;
 begin
   EXPECT_TRUE(EqualsCaseInsensitiveASCII(SV(''), SV('')));
@@ -973,6 +1036,7 @@ begin
   EXPECT_FALSE(EqualsCaseInsensitiveASCII(SV('aaa '#$C3#$84), SV('AAA '#$C3#$A4)));
 end;
 
+{ what counts as a blank in Unicode }
 procedure TestIsUnicodeWhitespace;
 begin
   EXPECT_FALSE(IsUnicodeWhitespace(WideChar(#0)));

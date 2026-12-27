@@ -42,6 +42,7 @@ type
   end;
   Pmem_zone = ^mem_zone;
 
+{ takes memory, unless the limit is reached }
 function mem_alloc(mem: Pointer; count, size: LongWord): Pointer;
 var
   zone: Pmem_zone;
@@ -50,11 +51,13 @@ var
 begin
   zone := mem;
   len := SizeInt(count) * size;
+  { it has run out }
   if (zone = nil) or ((zone^.limit <> 0) and (zone^.total + len > zone^.limit)) then Exit(nil);
   Result := GetMem(len);
   { so that it shows if somebody takes it for 0 }
   FillChar(Result^, len, $A5);
   New(item);
+  { each piece is written down }
   item^.ptr := Result;
   item^.size := len;
   item^.next := zone^.first;
@@ -62,6 +65,7 @@ begin
   Inc(zone^.total, len);
 end;
 
+{ gives memory back, which must have been taken here }
 procedure mem_free(mem, ptr: Pointer);
 var
   zone: Pmem_zone;
@@ -70,6 +74,7 @@ var
 begin
   zone := mem;
   link := @zone^.first;
+  { looks for it in the list }
   while (link^ <> nil) and (link^^.ptr <> ptr) do link := @link^^.next;
   item := link^;
   if item = nil then
@@ -83,6 +88,7 @@ begin
   FreeMem(ptr);
 end;
 
+{ a stream that takes its memory here }
 procedure mem_setup(out strm: z_stream);
 var zone: Pmem_zone;
 begin
@@ -94,17 +100,20 @@ begin
   strm.zfree := mem_free;
 end;
 
+{ 0 takes the limit away }
 procedure mem_limit(var strm: z_stream; limit: SizeInt);
 begin
   Pmem_zone(strm.opaque)^.limit := limit;
 end;
 
+{ all must have been given back }
 procedure mem_done(var strm: z_stream; const prefix: string);
 var
   zone: Pmem_zone;
   item: Pmem_item;
 begin
   zone := strm.opaque;
+  { this is the test }
   EXPECT_EQ(0, zone^.total, prefix + ': bytes that were not freed');
   EXPECT_EQ(0, zone^.rogue, prefix + ': freed, but not allocated');
   while zone^.first <> nil do
@@ -142,6 +151,7 @@ var
   head: gz_header;
 begin
   mem_setup(strm);
+  { some tests are about a wrong size, which is found here }
   ret := inflateInit2(@strm, win);
   if ret <> Z_OK then
   begin
@@ -150,6 +160,7 @@ begin
   end;
   { exactly as much as it may use: memory checkers find the rest }
   out_ := GetMem(len + 1);
+  { with a header of gzip, whose texts are wanted too }
   if win = 47 then
   begin
     FillChar(head, SizeOf(head), 0);
@@ -170,11 +181,14 @@ begin
   repeat
     strm.avail_out := len;
     strm.next_out := out_;
+    { one byte behind the end, which must stay as it is }
     out_[len] := $5A;
     ret := inflate(@strm, Z_NO_FLUSH);
     EXPECT_EQ($5A, out_[len], what + ': wrote too far');
     if err <> 9 then EXPECT_EQ(err, ret, what);
     if (ret <> Z_OK) and (ret <> Z_BUF_ERROR) and (ret <> Z_NEED_DICT) then Break;
+    { it asks for a dictionary: a wrong one, one without memory for it, and at
+      last a good one }
     if ret = Z_NEED_DICT then
     begin
       EXPECT_EQ(Z_DATA_ERROR, inflateSetDictionary(@strm, PByte(PAnsiChar(in_)), 1), what);
@@ -185,10 +199,12 @@ begin
       EXPECT_EQ(Z_OK, inflateSetDictionary(@strm, out_, 0), what);
       EXPECT_EQ(Z_BUF_ERROR, inflate(@strm, Z_NO_FLUSH), what);
     end;
+    { a copy at any time must be complete }
     EXPECT_EQ(Z_OK, inflateCopy(@copy, @strm), what);
     EXPECT_EQ(Z_OK, inflateEnd(@copy), what);
     { only the first time }
     err := 9;
+    { the next bytes, as many as each step takes }
     Inc(have, strm.avail_in);
     if step > have then strm.avail_in := have else strm.avail_in := step;
     Dec(have, strm.avail_in);
@@ -199,17 +215,21 @@ begin
   mem_done(strm, what);
 end;
 
+{ the functions beside inflate itself }
 procedure cover_support;
 var strm: z_stream;
 begin
   mem_setup(strm);
   EXPECT_EQ(Z_OK, inflateInit(@strm));
+  { bits that are put in front of the data }
   EXPECT_EQ(Z_OK, inflatePrime(@strm, 5, 31));
   EXPECT_EQ(Z_OK, inflatePrime(@strm, -1, 0));
   EXPECT_EQ(Z_STREAM_ERROR, inflateSetDictionary(@strm, nil, 0));
   EXPECT_EQ(Z_OK, inflateEnd(@strm));
   mem_done(strm, 'prime');
 
+  { the window that keeps the last bytes: made, replaced and written round its
+    end }
   inf('63 0', 'force window allocation', 0, -15, 1, Z_OK);
   inf('63 18 5', 'force window replacement', 0, -8, 259, Z_OK);
   inf('63 18 68 30 d0 0 0', 'force split window update', 4, -8, 259, Z_OK);
@@ -221,6 +241,7 @@ begin
   EXPECT_EQ(Z_OK, inflateEnd(@strm));
 end;
 
+{ what is around the data: headers, checksums and lengths }
 procedure cover_wrap;
 var
   strm, copy: z_stream;
@@ -234,10 +255,12 @@ var
   end;
 
 begin
+  { without a stream at all }
   EXPECT_EQ(Z_STREAM_ERROR, inflate(nil, 0));
   EXPECT_EQ(Z_STREAM_ERROR, inflateEnd(nil));
   EXPECT_EQ(Z_STREAM_ERROR, inflateCopy(nil, nil));
 
+  { each is wrong in one place, or just right }
   inf('1f 8b 0 0', 'bad gzip method', 0, 31, 0, Z_DATA_ERROR);
   inf('1f 8b 8 80', 'bad gzip flags', 0, 31, 0, Z_DATA_ERROR);
   inf('77 85', 'bad zlib method', 0, 15, 0, Z_DATA_ERROR);
@@ -250,6 +273,7 @@ begin
   inf('8 b8 0 0 0 1', 'need dictionary', 0, 8, 0, Z_NEED_DICT);
   inf('78 9c 63 0', 'compute adler32', 0, 15, 1, Z_OK);
 
+  { memory runs out at each place where some is taken }
   mem_setup(strm);
   EXPECT_EQ(Z_OK, inflateInit2(@strm, -8));
   Input(#$63#0, 2);
@@ -264,11 +288,13 @@ begin
   mem_limit(strm, (SizeOf(inflate_state) shl 1) + 256);
   EXPECT_EQ(Z_OK, inflatePrime(@strm, 16, 0));
   Input(#$80#0, 2);
+  { looks for a place where reading can go on }
   EXPECT_EQ(Z_DATA_ERROR, inflateSync(@strm));
   EXPECT_EQ(Z_STREAM_ERROR, inflate(@strm, Z_NO_FLUSH));
   Input(#0#0#$FF#$FF, 4);
   EXPECT_EQ(Z_OK, inflateSync(@strm));
   inflateSyncPoint(@strm);
+  { not enough memory for a copy }
   EXPECT_EQ(Z_MEM_ERROR, inflateCopy(@copy, @strm));
   mem_limit(strm, 0);
   EXPECT_EQ(Z_DATA_ERROR, inflateUndermine(@strm, 1));
@@ -292,6 +318,7 @@ begin
   out_ := nil;
   SetLength(out_, size);
   mem_setup(strm);
+  { with a header, or only the data }
   if err < 0 then win := 47 else win := -15;
   EXPECT_EQ(Z_OK, inflateInit2(@strm, win), id);
   strm.avail_in := Length(in_);
@@ -299,10 +326,12 @@ begin
   repeat
     strm.avail_out := size;
     strm.next_out := @out_[0];
+    { stops at the beginning of each block }
     ret := inflate(@strm, Z_TREES);
     EXPECT_TRUE((ret <> Z_STREAM_ERROR) and (ret <> Z_MEM_ERROR), id);
     if (ret = Z_DATA_ERROR) or (ret = Z_NEED_DICT) then Break;
   until (strm.avail_in = 0) and (strm.avail_out <> 0);
+  { the message must be the right one too }
   if err <> 0 then
   begin
     EXPECT_EQ(Z_DATA_ERROR, ret, id);
@@ -312,6 +341,7 @@ begin
   mem_done(strm, id);
 end;
 
+{ mistakes in the data, each with its own message }
 procedure cover_inflate;
 begin
   try_('0 0 0 0 0', 'invalid stored block lengths', 1);
@@ -340,6 +370,7 @@ begin
   inf('63 18 5 40 c 0', 'window wrap', 3, -8, 300, Z_OK);
 end;
 
+{ the same in the quick part, which runs while there is enough data and room }
 procedure cover_fast;
 begin
   inf('e5 e0 81 ad 6d cb b2 2c c9 01 1e 59 63 ae 7d ee fb 4d fd b5 35 41 68 ff 7f 0f 0 0 0',

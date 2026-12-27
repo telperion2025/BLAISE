@@ -17,6 +17,7 @@ uses
   blaise.testing, v8.bootstrapper, v8.contexts, v8.dictionary, v8.execution, v8.heap, v8.isolate, v8.js_objects,
   v8.messages, v8.object_, v8.objects, v8.promise, v8.roots, v8.source_text_module, v8.string_;
 
+{ more than any test has }
 const
   kMaxKnown = 7;
 
@@ -27,22 +28,26 @@ var
   KnownCount: LongInt;
   AreRootsKnown: Boolean;
 
+{ no module is known at the start of a test }
 procedure Reset;
 begin
   InitializeV8;
   CreateNativeContext;
+  { only once, as the list stays where it is }
   if not AreRootsKnown then
     RegisterRoots(@KnownModules, Length(KnownModules));
   AreRootsKnown := True;
   KnownCount := 0;
 end;
 
+{ a mistake in the source would make the test fail }
 function Compile(Source: PAnsiChar; Name: PAnsiChar = 'file.js'): TTagged;
 var
   Module: TTagged;
 
   procedure Run;
   begin
+    { only read; nothing runs yet }
     Module := NewSourceTextModule(AsciiString(Source), AsciiString(Name));
   end;
 
@@ -66,6 +71,7 @@ begin
   KnownModules[I] := Module;
 end;
 
+{ stands for the part of a browser that fetches modules }
 function Resolve(Module, Specifier, Attributes: TTagged): TTagged;
 var
   I: LongInt;
@@ -73,6 +79,7 @@ begin
   for I := 0 to KnownCount - 1 do
     if StringEquals(Specifier, AsciiString(KnownNames[I])) then
       Exit(KnownModules[I]);
+  { V8's tests throw this word when something is not found }
   Throw(AsciiString('boom'));
   Result := 0;
 end;
@@ -80,10 +87,12 @@ end;
 { the specifier is the module }
 function CompileSpecifier(Module, Specifier, Attributes: TTagged): TTagged;
 begin
+  { none are given in these tests }
   EXPECT_EQ(0, FixedArray(Attributes).Length, 'no attributes');
   Result := NewSourceTextModule(Specifier, AsciiString('module.js'));
 end;
 
+{ finds all that it imports; no if something is missing }
 function Instantiate(Module: TTagged): Boolean;
 
   procedure Run;
@@ -108,6 +117,7 @@ var
 begin
   Promise := 0;
   EXPECT_TRUE(TryRun(Run), 'it does not throw');
+  { what waits only goes on now }
   RunMicrotasks;
   Result := Promise;
 end;
@@ -127,12 +137,14 @@ begin
   Result := RunScript(AsciiString(Source), AsciiString('test.js'));
 end;
 
+{ a module has no value of its own }
 procedure CheckFulfilled(Promise: TTagged);
 begin
   EXPECT_TRUE(PromiseState(Promise) = TPromiseState.kFulfilled, 'the promise is fulfilled');
   EXPECT_TRUE(PromiseResult(Promise) = UndefinedValue, 'with undefined');
 end;
 
+{ the module keeps what was thrown, and the promise is told }
 procedure CheckBoom(Module, Promise: TTagged);
 begin
   EXPECT_TRUE(StatusOf(Module) = TModuleStatus.kErrored, 'it failed');
@@ -141,6 +153,7 @@ begin
   EXPECT_TRUE(PromiseResult(Promise) = ModuleOf(Module).Exception, 'with the same');
 end;
 
+{ a module that is not there }
 procedure ModuleInstantiationFailures1;
 var
   Module, Request: TTagged;
@@ -152,6 +165,7 @@ var
     EXPECT_TRUE(StatusOf(Module) = TModuleStatus.kUnlinked, 'as if nothing was tried');
   end;
 
+  { what a module asks for, and where in the source it does so }
   procedure CheckRequest(Index: LongInt; Specifier: PAnsiChar; Position: LongInt);
   begin
     Request := ModuleRequests(Module).Items[Index];
@@ -161,6 +175,7 @@ var
   end;
 
 begin
+  { the first one is missing already }
   Reset;
   ResolveModule := Resolve;
   Module := Compile('import ''./foo.js'';'#10'export {} from ''./bar.js'';');
@@ -179,6 +194,7 @@ var
   { how often ResolveWithAttributes was asked for one with an attribute }
   AttributeCount: LongInt;
 
+{ the first import has an empty list, the second has one attribute }
 function ResolveWithAttributes(Module, Specifier, Attributes: TTagged): TTagged;
 begin
   Result := Resolve(Module, Specifier, Attributes);
@@ -186,6 +202,7 @@ begin
     EXPECT_EQ(0, FixedArray(Attributes).Length, 'none')
   else
   begin
+    { one after the other }
     EXPECT_EQ(2, FixedArray(Attributes).Length, 'a name and a value');
     EXPECT_TRUE(IsText(FixedArray(Attributes).Items[0], 'a'), 'name');
     EXPECT_TRUE(IsText(FixedArray(Attributes).Items[1], 'b'), 'value');
@@ -193,6 +210,7 @@ begin
   end;
 end;
 
+{ the words after with, which say what kind of file is meant }
 procedure ModuleInstantiationWithImportAttributes;
 var
   Module: TTagged;
@@ -200,6 +218,7 @@ begin
   Reset;
   ResolveModule := ResolveWithAttributes;
   AttributeCount := 0;
+  { each one leaves something behind when it runs }
   Know('./foo.js', Compile('Object.expando = 40', 'foo.js'));
   Know('./bar.js', Compile('Object.expando += 2', 'bar.js'));
   Module := Compile('import ''./foo.js'' with { };'#10'export {} from ''./bar.js'' with { a: ''b'' };');
@@ -209,10 +228,12 @@ begin
   EXPECT_TRUE(RunJS('Object.expando') = Smi(42), 'both have run');
 end;
 
+{ what is wrong with one that is imported }
 procedure ModuleInstantiationFailures2;
 var
   Root, Dep1, Dep2: TTagged;
 
+  { the first stays unlinked, whatever happens to the others }
   procedure Check(IsBoom: Boolean; Status1: TModuleStatus);
   begin
     EXPECT_FALSE(Instantiate(Root), 'it cannot be linked');
@@ -223,6 +244,7 @@ var
   end;
 
 begin
+  { the second module is missing something in three ways }
   Reset;
   ResolveModule := Resolve;
   Root := Compile('import ''./dep1.js''; import ''./dep2.js''', 'root1.js');
@@ -235,11 +257,13 @@ begin
   Dep2 := Compile('import {foo} from ''./dep2.js''', 'dep2.js');
   Know('./dep2.js', Dep2);
   Check(False, TModuleStatus.kLinked);
+  { as at the start again, but the first one is linked by now }
   Dep2 := Compile('import {foo} from ''./dep3.js''', 'dep2.js');
   Know('./dep2.js', Dep2);
   Check(True, TModuleStatus.kLinked);
 end;
 
+{ what is imported runs first, in the order it stands there }
 procedure ModuleEvaluation;
 var
   Module: TTagged;
@@ -254,6 +278,7 @@ begin
   EXPECT_TRUE(RunJS('Object.expando') = Smi(10), 'in their order');
 end;
 
+{ a module that throws, and is asked twice }
 procedure ModuleEvaluationError1;
 var
   Module: TTagged;
@@ -271,6 +296,7 @@ begin
   end;
 end;
 
+{ a module that failed takes those with it that import it }
 procedure ModuleEvaluationError2;
 var
   Failure, Dependent: TTagged;
@@ -285,9 +311,11 @@ begin
   EXPECT_TRUE(Instantiate(Dependent), 'link');
   EXPECT_TRUE(StatusOf(Dependent) = TModuleStatus.kLinked, 'it is only seen later');
   CheckBoom(Dependent, Evaluate(Dependent));
+  { not a copy }
   EXPECT_TRUE(ModuleOf(Dependent).Exception = ModuleOf(Failure).Exception, 'the same');
 end;
 
+{ asked twice, it runs once and gives the same answer }
 procedure CheckTwice(Source: PAnsiChar);
 var
   Module, Promise: TTagged;
@@ -300,6 +328,7 @@ begin
   EXPECT_TRUE(Evaluate(Module) = Promise, 'the same promise');
 end;
 
+{ all kinds of exports, and the empty text }
 const
   kSources: array[0..15] of PAnsiChar = (
     '', 'var a = 1', 'import ''42''', 'export * from ''42''', 'export {} from ''42''', 'export {}',
@@ -316,9 +345,11 @@ begin
   ResolveModule := CompileSpecifier;
   for I := 0 to High(kSources) do
     CheckTwice(kSources[I]);
+  { a loop, which has a value as a script but not as a module }
   CheckTwice('for (var i = 0; i < 5; ++i) {}');
 end;
 
+{ with a text in front, which would be the value of a script }
 procedure ModuleEvaluationCompletion2;
 var
   I: LongInt;
@@ -333,10 +364,12 @@ begin
   end;
 end;
 
+{ the object behind import * as; before the module runs, some of its names have no value yet }
 procedure ModuleNamespace_;
 var
   Module, Namespace, Value: TTagged;
 
+  { reads a name, or calls the function behind it }
   function Get(Name: PAnsiChar; IsCalled: Boolean = False): Boolean;
 
     procedure Run;
@@ -355,6 +388,7 @@ var
     EXPECT_TRUE(Get(Name, IsCalled) and (Value = Expected), Name);
   end;
 
+  { let and const cannot be read before their line has run }
   procedure CheckReferenceError(Name: PAnsiChar; IsCalled: Boolean = False);
   begin
     EXPECT_FALSE(Get(Name, IsCalled), Name);
@@ -372,8 +406,10 @@ begin
   EXPECT_TRUE(Instantiate(Module), 'link');
   Namespace := ModuleNamespace(Module);
   EXPECT_TRUE(StatusOf(Module) = TModuleStatus.kLinked, 'this does not run it');
+  { b belongs to a module that has not run, but the names there are not exported by this one }
   CheckValue('a', UndefinedValue);
   CheckValue('b', UndefinedValue);
+  { functions work before the module runs, var is undefined and let throws }
   CheckValue('geta', UndefinedValue, True);
   CheckReferenceError('getb', True);
   CheckReferenceError('radio');
@@ -387,6 +423,7 @@ begin
   CheckValue('gaga', Smi(4));
 end;
 
+{ await outside of a function, here or in what is imported }
 procedure ModuleEvaluationTopLevelAwait;
 
   procedure Check(Source: PAnsiChar);
@@ -407,6 +444,7 @@ begin
   Check('import ''42''; import ''await 42'';');
 end;
 
+{ what is thrown after the wait }
 procedure ModuleEvaluationTopLevelAwaitError;
 
   procedure Check(Source: PAnsiChar);
@@ -426,6 +464,7 @@ begin
   Check('import ''42''; import ''await 42; throw "boom";'';');
 end;
 
+{ does anything wait in this module or in what it imports? }
 procedure IsGraphAsyncTopLevelAwait;
 var
   Other: TTagged;
@@ -443,11 +482,14 @@ var
 begin
   Reset;
   ResolveModule := Resolve;
+  { the word is enough, it need not run }
   Check('./async_leaf.js', 'await notExecuted();', True);
   Check('./sync_leaf.js', 'notExecuted();', False);
   Check('./import_async.js', 'import ''./async_leaf.js''', True);
   Check('./import_sync.js', 'import ''./sync_leaf.js''', False);
+  { a module may import itself }
   Check('./cycle_self.js', 'import ''./cycle_self.js'''#10'import ''./async_leaf.js''', True);
+  { two that import each other }
   Other := Compile('import ''./cycle_one.js'''#10'import ''./async_leaf.js''');
   Know('./cycle_two.js', Other);
   Check('./cycle_one.js', 'import ''./cycle_two.js''', True);

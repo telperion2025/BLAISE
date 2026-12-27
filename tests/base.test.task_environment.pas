@@ -49,6 +49,7 @@ var
   StartLive: TLiveTicks;
   StartThread: TThreadTicks;
 
+{ these take the place of the real clocks }
 function MockTimeNow: TTime;
 begin
   Result := StartTime + Moved;
@@ -69,6 +70,7 @@ begin
   Result := StartThread + Moved;
 end;
 
+{ without MockTime it is only a queue with the real clocks }
 constructor TTaskEnvironment.Create(MockTime: Boolean);
 begin
   if MockTime then
@@ -86,18 +88,21 @@ end;
 
 destructor TTaskEnvironment.Destroy;
 begin
+  { the clocks are given back after the queue is gone }
   inherited;
   FOverrides.Free;
 end;
 
 procedure TTaskEnvironment.WaitForWork(HasTime: Boolean; Until_: TTimeTicks);
 begin
+  { nobody really waits: the clock is put to the time of the next task }
   if HasTime and (FOverrides <> nil) then Moved := Until_ - StartTicks else inherited;
 end;
 
 procedure TTaskEnvironment.RunUntilIdle;
 var Loop: TRunLoop;
 begin
+  { it may be called while another loop is running }
   Loop := TRunLoop.Create(TRunLoopType.NestableTasksAllowed);
   Loop.RunUntilIdle;
   Loop.Free;
@@ -109,6 +114,7 @@ begin
   CHECK(FOverrides <> nil);
   Until_ := TTimeTicks.Now + Delta;
   repeat
+    { all that is to be done at this time, before the clock goes on }
     RunUntilIdle;
     if not Queue.NextDelayedTime(Next) or (Next > Until_) then Break;
     Moved := Next - StartTicks;
@@ -122,6 +128,7 @@ var Next: TTimeTicks;
 begin
   CHECK(FOverrides <> nil);
   RunUntilIdle;
+  { a task may leave another one behind, so it goes on until there is none }
   while Queue.NextDelayedTime(Next) do FastForwardBy(Next - TTimeTicks.Now);
 end;
 

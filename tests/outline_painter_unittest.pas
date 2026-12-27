@@ -17,8 +17,10 @@ uses
 
 { --- OutlinePainterTest }
 
+{ how far the line around an element reaches out of it }
 procedure FocusRingOutset;
 
+  { how many pixels, at a zoom }
   procedure Check(const Zoom: UnicodeString; Extent: LongInt);
   begin
     LoadPage('<div id=target style="outline: auto; zoom: ' + Zoom + '"></div>');
@@ -26,11 +28,13 @@ procedure FocusRingOutset;
   end;
 
 begin
+  { the ring grows with the page }
   Check('1', 2);
   Check('4.75', 10);
   Check('10', 20);
 end;
 
+{ too large, so it stops at the largest length }
 procedure HugeOutlineWidthOffset;
 const
   kLargestLength = 33554431;
@@ -39,6 +43,7 @@ begin
   EXPECT_EQ(kLargestLength * 2, OutlineExtent(BoxOf('target').Style));
 end;
 
+{ never less than one pixel }
 procedure OutlineWidthLessThanOne;
 begin
   LoadPage('<div id=target style="outline: 0.2px solid black"></div>');
@@ -47,6 +52,7 @@ end;
 
 { --- SkBoundaryPath }
 
+{ a way as text, so that it can be compared }
 function PathToText(const Path: TSkPath): string;
 var
   Iter: TSkPathIter;
@@ -56,6 +62,7 @@ begin
   while Iter.Next do
     case Iter.Verb of
       kSkMove: Result := Result + Format('M%g,%g ', [Iter.Points[0].X, Iter.Points[0].Y]);
+      { a line, whose first point is the end of the one before }
       kSkLine: Result := Result + Format('L%g,%g ', [Iter.Points[1].X, Iter.Points[1].Y]);
       kSkQuad: Result := Result + Format('Q%g,%g,%g,%g ', [Iter.Points[1].X, Iter.Points[1].Y, Iter.Points[2].X,
         Iter.Points[2].Y]);
@@ -64,6 +71,7 @@ begin
   Result := Trim(Result);
 end;
 
+{ around a single rectangle }
 procedure OneRect;
 begin
   EXPECT_EQ('M1,2 L4,2 L4,6 L1,6 Z', PathToText(SkBoundaryPath([TRect.Create(1, 2, 3, 4)])));
@@ -95,6 +103,7 @@ end;
 
 { --- SkRoundCorners }
 
+{ the corners are cut off and made round }
 procedure RoundsClosedPath;
 begin
   EXPECT_EQ('M2,0 L8,0 Q10,0,10,2 L10,8 Q10,10,8,10 L2,10 Q0,10,0,8 L0,2 Q0,0,2,0 Z',
@@ -103,15 +112,19 @@ end;
 
 { --- what has the focus }
 
+{ the element that a page wants to have the focus when it opens }
 procedure FirstThatCanHasFocus;
 begin
   LoadPage('<style>:focus { width: 7px } p:focus-within { width: 9px }</style>' +
+    { one that is off, and one that cannot have it }
     '<button id=a autofocus disabled></button><div id=b autofocus></div>' +
+    { one that is not to be seen }
     '<input id=c autofocus style="display: none"><p id=p><input id=d autofocus></p>' +
     '<input id=e autofocus>');
   EXPECT_TRUE(LayoutView.Document.FocusedElement = GetElementById('d'), 'the first one that is shown and enabled');
   EXPECT_TRUE(BoxOf('d').Style.OutlineStyleIsAuto, 'it has a ring');
   EXPECT_TRUE(not BoxOf('e').Style.OutlineStyleIsAuto, 'the next one has none');
+  { the styles for it are there from the beginning }
   EXPECT_EQ(7, LayoutUnit(FloatValueForLength(BoxOf('d').Style.Width, 0)).ToInt);
   EXPECT_EQ(9, LayoutUnit(FloatValueForLength(BoxOf('p').Style.Width, 0)).ToInt);
 end;

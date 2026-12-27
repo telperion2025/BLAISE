@@ -36,6 +36,7 @@ begin
   if After then All(False, IsCjkIdeographOrSymbol, [Last + 1]);
 end;
 
+{ one unit, or two for a character beyond the first 65536 }
 function Utf16(C: UChar32): UnicodeString;
 begin
   Result := '';
@@ -53,6 +54,8 @@ begin
   EXPECT_TRUE(Wrong < 0, 'U+' + IntToHex(Wrong, 4));
 end;
 
+{ the quick questions must agree with the exact ones, and with the tables of
+  ICU }
 function IsConsistent(C: UChar32): Boolean;
 begin
   Result := (not IsEmojiEmojiDefault(C) or IsCjkIdeographOrSymbol(C))
@@ -61,6 +64,7 @@ begin
     and (IsEastAsianWidthFullwidth(C) = (u_eastAsianWidth(C) = TEastAsianWidth.Fullwidth))
     and (MayNeedEastAsianSpacing(C) or (GetEastAsianSpacingType(C) <> TEastAsianSpacingType.kWide))
     and (MaybeHanKerningOpenOrCloseFast(C) or not (MaybeHanKerningOpen(C) or MaybeHanKerningClose(C)));
+  { the quick look may be wrong only on the safe side }
   if IsBidiControl(C) or (u_charDirection(C) in [TCharDirection.RightToLeft, TCharDirection.RightToLeftArabic]) then
     Result := Result and MaybeBidiRtl(SV(Utf16(C)));
 end;
@@ -70,6 +74,8 @@ begin
   CheckEach(IsConsistent);
 end;
 
+{ which quotation marks, dots and brackets can be moved together in Chinese and
+  Japanese }
 procedure CharacterTest_HanKerning;
 
   procedure Check(C: UChar32; Wanted: THanKerningCharType);
@@ -97,12 +103,15 @@ end;
 procedure CharacterTest_Truncation;
 const kBase = $90000;
 begin
+  { only the lower bits are those of a space }
   All(False, TreatAsSpace, [kBase + $20, kBase + $A0]);
   All(False, TreatAsZeroWidthSpace, [kBase + $200C, kBase + $200D]);
   All(False, TreatAsZeroWidthSpaceInComplexScript, [kBase + $12, kBase + $FFFC]);
   All(False, IsNormalizedCanvasSpaceCharacter, [kBase + $A, kBase + $9]);
 end;
 
+{ numbers that will never be characters: one block, and the last two of each
+  plane }
 procedure CharacterTest_IsNonCharacter;
 var I: LongInt;
 begin
@@ -115,6 +124,7 @@ begin
   end;
 end;
 
+{ some signs are turned in vertical text and some are not }
 procedure CharacterTest_TransformedIsUprightInMixedVertical;
 var C: UChar32;
 begin
@@ -123,6 +133,7 @@ begin
       All(True, IsUprightInMixedVertical, [C]);
 end;
 
+{ mathematical signs that stand upright, compared with a list }
 function IsVerticalMathAsListed(C: UChar32): Boolean;
 var Inline_: Boolean;
 begin
@@ -147,6 +158,7 @@ begin
   CheckEach(IsVerticalMathAsListed);
 end;
 
+{ parts of emoji, and their neighbours that are none }
 procedure CharacterTest_EmojiComponents;
 begin
   All(False, IsEmojiComponent, [$22, $2B, $29, $40, $200C, $200E, $20E2, $20E4, $FE0E, $FE1A, $1F1E5, $1F200, $1F3FA,
@@ -155,6 +167,7 @@ begin
     $E0020, $E007F]);
 end;
 
+{ the quick question may say yes too often, but never no }
 function IsLegalShortcut(C: UChar32): Boolean;
 begin
   Result := MaybeEmojiPresentation(C) or not IsEmojiPresentationCategory(GetEmojiSegmentationCategory(C));
@@ -165,6 +178,7 @@ begin
   CheckEach(IsLegalShortcut);
 end;
 
+{ one character of each kind }
 procedure CharacterTest_TestEastAsianSpacingPropertySampling;
 begin
   EXPECT_TRUE(GetEastAsianSpacingType($00B5) = TEastAsianSpacingType.kNarrow);
@@ -191,6 +205,7 @@ begin
   Width := u_eastAsianWidth(C);
   IsOwn := False;
   IsExtended := False;
+  { does it belong to one of the scripts, alone or among others? }
   for Script in kScripts do
   begin
     IsOwn := IsOwn or (uscript_getScript(C) = Script);
@@ -204,6 +219,7 @@ begin
   if Category in kLettersMarksDigits then Exit(TEastAsianSpacingType.kNarrow);
   if Category = TCharCategory.OtherPunctuation then
     case C of
+      { these are left out, and nothing is added next to them }
       $22, $27, $2A, $2F, $B7, $2020, $2021, $2026: ;
     else
       Exit(TEastAsianSpacingType.kConditional);
@@ -211,6 +227,7 @@ begin
   Result := TEastAsianSpacingType.kOther;
 end;
 
+{ characters that do not exist yet do not matter }
 function FollowsSpacingRule(C: UChar32): Boolean;
 begin
   Result := (u_charType(C) = TCharCategory.Unassigned) or (GetEastAsianSpacingType(C) = SpacingTypeByRule(C));
@@ -234,6 +251,7 @@ begin
   end;
 end;
 
+{ which characters can have the marks for emphasis that are used in East Asia }
 procedure CanReceiveTextEmphasisTest_ToLowerWithoutOffset;
 begin
   All(True, CanReceiveTextEmphasis, [$30, $61, $4EBA, $D55C]);
@@ -244,6 +262,7 @@ begin
     $2053, $303D, $FE5F, $FE60, $FE6A, $FE6B, $FF03, $FF05, $FF06, $FF20]);
 end;
 
+{ the blocks of Chinese characters, at their ends and in the middle }
 procedure CharacterTest_TestIsCjkIdeograph;
 begin
   CheckCjkRange($4E00, $9FFF, False);
@@ -256,6 +275,7 @@ begin
   CheckCjkRange($2F800, $2FA1F, False, False);
 end;
 
+{ signs that are as wide as a Chinese character }
 procedure CharacterTest_TestIsCjkIdeographOrSymbol;
 begin
   All(True, IsCjkIdeographOrSymbol, [$2C7, $2CA, $2CB, $2D9, $2020, $2021, $2030, $203B, $203C, $2042, $2047, $2048,
@@ -303,29 +323,35 @@ begin
   CheckCjkRange($1F1E6, $1F6FF);
 end;
 
+{ a line under the text has gaps for letters that reach below it, but not in
+  East Asian scripts }
 procedure CharacterTest_CanTextDecorationSkipInk;
 begin
   All(True, CanTextDecorationSkipInk, [$61]);
   All(False, CanTextDecorationSkipInk, [$1100, $3041, $31A0, $4E01, $AC00, $20000]);
 end;
 
+{ signs that are pictures only if somebody asks for it }
 procedure CharacterTest_TestEmojiTextDefault;
 begin
   All(True, IsEmojiTextDefault, [$0023, $2744, $1F6F3]);
   All(False, IsEmojiTextDefault, [$41, $2713, $1F9C0, $26BD, $26BE]);
 end;
 
+{ signs that are pictures unless somebody asks for something else }
 procedure CharacterTest_TestEmojiEmojiDefault;
 begin
   All(True, IsEmojiEmojiDefault, [$231A, $1F191, $1F19A, $1F9C0, $1F48F, $1F491, $1F46A]);
   All(False, IsEmojiEmojiDefault, [$41, $1F202]);
 end;
 
+{ these came with a later version of Unicode }
 procedure CharacterTest_EmojificationV11;
 begin
   All(True, IsEmojiTextDefault, [$265F, $267E]);
 end;
 
+{ pictures of people, which can have a colour of the skin }
 procedure CharacterTest_TestEmojiModifierBase;
 begin
   All(True, IsEmojiModifierBase, [$261D, $1F470, $1F478, $1F918]);
@@ -338,6 +364,7 @@ begin
   All(True, IsEmojiModifierBase, [$1F574, $1F6CC, $1F919, $1F926, $1F933]);
 end;
 
+{ numbers that are kept free for pictures to come }
 procedure CharacterTest_EmojiReserved;
 begin
   All(True, IsEmoji, [$1FAEF]);
@@ -349,6 +376,7 @@ begin
   All(False, IsEmojiTextDefault, [$A, $22]);
 end;
 
+{ signs that say in which direction the text goes, and cannot be seen }
 procedure CharacterTest_IsBidiControl;
 begin
   All(True, IsBidiControl, [$202A, $202B, $202D, $202E, $202C, $2066, $2067, $2068, $2069, $200E, $200F, $061C]);
@@ -364,6 +392,7 @@ begin
   All(False, IsExtendedPictographic, [$329A]);
 end;
 
+{ a character with a selector behind it, that asks for a certain form }
 procedure CharacterTest_TestIsStandardizedVariationSequence;
 begin
   EXPECT_TRUE(IsStandardizedVariationSequence($2293, $FE00));
@@ -373,6 +402,7 @@ begin
   EXPECT_FALSE(IsStandardizedVariationSequence($8279, $FE03));
 end;
 
+{ FE0F asks for the picture and FE0E for the sign }
 procedure CharacterTest_TestIsEmojiVariationSequence;
 begin
   EXPECT_TRUE(IsEmojiVariationSequence($1FAE8, $FE0F));
@@ -381,6 +411,7 @@ begin
   EXPECT_FALSE(IsEmojiVariationSequence($0041, $FE0F));
 end;
 
+{ forms of Chinese characters have selectors of their own }
 procedure CharacterTest_TestIsIdeographicVariationSequence;
 begin
   EXPECT_TRUE(IsIdeographicVariationSequence($8279, $E0100));

@@ -45,12 +45,14 @@ type
     property Style: TComputedStyle read FStyle;
   end;
 
+{ all of a test share the page }
 var
   Settings: TStyleSettings;
   TestDocument: TDocument;
   RootStyle: TComputedStyle;
   Cascades: array of TTestCascade;
 
+{ frees the cascades of the test before }
 procedure FinishTest;
 var Cascade: TTestCascade;
 begin
@@ -64,6 +66,7 @@ begin
   while (Result <> nil) and (Result.IdForStyleResolution <> TAtomicString.Create(Id)) do Result := NextElement(Result);
 end;
 
+{ makes a new page, but keeps the properties that were registered }
 procedure SetBody(const Html: UnicodeString);
 var
   Registry: TPropertyRegistry;
@@ -81,6 +84,7 @@ begin
   RootStyle := Settings.InitialStyle;
 end;
 
+{ an empty page, and no registered properties }
 procedure StartTest;
 begin
   FinishTest;
@@ -88,6 +92,7 @@ begin
   SetBody('');
 end;
 
+{ for the body, if nothing else is asked for }
 function NewCascade(Parent: TComputedStyle = nil; Element: TElement = nil): TTestCascade;
 begin
   if Element = nil then Element := TestDocument.Body;
@@ -106,6 +111,7 @@ begin
   RootStyle := Cascade.Style;
 end;
 
+{ for attr(), which reads it in a style sheet }
 procedure SetRootAttribute(const Name, Value: UnicodeString);
 begin
   TestDocument.DocumentElement.SetAttribute(TQualifiedName.Create(TAtomicString.Create(Name)),
@@ -149,17 +155,20 @@ begin
   inherited Destroy;
 end;
 
+{ begins again with the values of the parent }
 procedure TTestCascade.Reset;
 begin
   FCascade.Reset;
   FState.Free;
   FStyle := TComputedStyle.CreateInheriting(FParent, Settings.InitialStyle);
+  { the root has no parent that it could take rem from }
   if FElement = TestDocument.DocumentElement then
     FState := TStyleResolverState.Create(@Settings, FElement, kPseudoIdNone, nil, FParent, nil)
   else FState := TStyleResolverState.Create(@Settings, FElement, kPseudoIdNone, FParent, FParent, RootStyle);
   FState.Style := FStyle;
 end;
 
+{ as if a rule with this block fitted the element }
 procedure TTestCascade.Add(const Block: UnicodeString; Origin: TCascadeOrigin; LayerOrder: Word; IsInlineStyle:
   Boolean);
 var
@@ -167,6 +176,7 @@ var
   Context: TCSSParserContext;
 begin
   Context := Settings.ParserContext;
+  { the browser's own style sheet may say more than others }
   if Origin = TCascadeOrigin.kUserAgent then Context := Context.WithMode(kUASheetMode);
   Matched := Default(TMatchedProperties);
   Matched.Properties := ParseInlineStyle(Block, Context);
@@ -181,6 +191,7 @@ begin
   FCascade.Apply(FState);
 end;
 
+{ a normal property, or one with two dashes in front }
 function TTestCascade.ComputedValue(const Name: UnicodeString): UnicodeString;
 var
   Variable: TStyleVariable;
@@ -189,16 +200,19 @@ begin
   if Copy(Name, 1, 2) <> '--' then Exit(ComputedStyleText(FStyle, CssPropertyID(Name)));
   Registration := Settings.Registry.Find(TAtomicString.Create(Name));
   Result := '';
+  { the element has it, or got it from its parent }
   if FStyle.FindVariable(TAtomicString.Create(Name), (Registration = nil) or Registration.Inherits_, Variable) then
   begin
     if Variable.Value <> nil then Result := Variable.Value.CssText
     else if Variable.Data <> nil then Result := Variable.Data.Text;
   end
+  { otherwise the value from the registration }
   else if (Registration <> nil) and (Registration.InitialValue <> nil) then
     Result := Registration.InitialValue.CssText
   else if (Registration <> nil) and (Registration.InitialData <> nil) then Result := Registration.InitialData.Text;
 end;
 
+{ the author of the page wins over the browser }
 procedure StyleCascadeTest_ApplySingle;
 var C: TTestCascade;
 begin
@@ -210,6 +224,7 @@ begin
   EXPECT_EQ('2px', C.ComputedValue('width'));
 end;
 
+{ but not where the browser says that it is important }
 procedure StyleCascadeTest_ApplyImportance;
 var C: TTestCascade;
 begin
@@ -221,6 +236,7 @@ begin
   EXPECT_EQ('1px', C.ComputedValue('width'));
 end;
 
+{ all sets everything }
 procedure StyleCascadeTest_ApplyAll;
 var C: TTestCascade;
 begin
@@ -234,6 +250,7 @@ begin
   EXPECT_EQ('auto', C.ComputedValue('height'));
 end;
 
+{ except what is important }
 procedure StyleCascadeTest_ApplyAllImportance;
 var C: TTestCascade;
 begin
@@ -260,6 +277,7 @@ begin
   EXPECT_EQ('1px', C.ComputedValue('height'));
 end;
 
+{ blanks around the value do not count }
 procedure StyleCascadeTest_ApplyCustomProperty;
 var C: TTestCascade;
 begin
@@ -272,6 +290,7 @@ begin
   EXPECT_EQ('nope', C.ComputedValue('--y'));
 end;
 
+{ the order does not matter, whether it is used before or after }
 procedure StyleCascadeTest_ApplyCustomPropertyVar;
 var C: TTestCascade;
 begin
@@ -290,6 +309,7 @@ begin
   EXPECT_EQ('no', C.ComputedValue('--y'));
 end;
 
+{ without a value for y there is none for x either }
 procedure StyleCascadeTest_InvalidVarReferenceCauseInvalidVariable;
 var C: TTestCascade;
 begin
@@ -310,6 +330,7 @@ begin
   EXPECT_EQ('yes and no', C.ComputedValue('--x'));
 end;
 
+{ the fallback must fit the kind of x, and does }
 procedure StyleCascadeTest_RegisteredPropertyFallback;
 var C: TTestCascade;
 begin
@@ -321,6 +342,7 @@ begin
   EXPECT_EQ('10px', C.ComputedValue('--x'));
 end;
 
+{ but nobody asks whether it fits when it is not needed }
 procedure StyleCascadeTest_TypeAgnosticFallback;
 var C: TTestCascade;
 begin
@@ -366,6 +388,7 @@ begin
   EXPECT_EQ('foo bar foo', C.ComputedValue('--x'));
 end;
 
+{ inches become pixels, as the kind is known }
 procedure StyleCascadeTest_RegisteredPropertyComputedValue;
 var C: TTestCascade;
 begin
@@ -377,6 +400,7 @@ begin
   EXPECT_EQ('96px', C.ComputedValue('--x'));
 end;
 
+{ a color is no length, so it is as if nothing was said }
 procedure StyleCascadeTest_RegisteredPropertySyntaxErrorCausesInitial;
 var C: TTestCascade;
 begin
@@ -402,6 +426,7 @@ begin
   EXPECT_EQ('96px', C.ComputedValue('--y'));
 end;
 
+{ calculated, although there is one without a kind between them }
 procedure StyleCascadeTest_RegisteredPropertyChain;
 var C: TTestCascade;
 begin
@@ -418,6 +443,7 @@ begin
   EXPECT_EQ('192px', C.ComputedValue('--z'));
 end;
 
+{ one property that stands for four }
 procedure StyleCascadeTest_BasicShorthand;
 var C: TTestCascade;
 begin
@@ -431,6 +457,7 @@ begin
   EXPECT_EQ('4px', C.ComputedValue('margin-left'));
 end;
 
+{ it can only be taken apart when the value is known }
 procedure StyleCascadeTest_BasicVarShorthand;
 var C: TTestCascade;
 begin
@@ -445,6 +472,7 @@ begin
   EXPECT_EQ('4px', C.ComputedValue('margin-left'));
 end;
 
+{ what comes later wins, also over a part of it }
 procedure StyleCascadeTest_ApplyingPendingSubstitutionFirst;
 var C: TTestCascade;
 begin
@@ -475,6 +503,7 @@ begin
   EXPECT_EQ('4px', C.ComputedValue('margin-left'));
 end;
 
+{ which side is the first one depends on the direction }
 procedure StyleCascadeTest_PendingSubstitutionInLogicalShorthand;
 var C: TTestCascade;
 begin
@@ -488,6 +517,7 @@ begin
   EXPECT_EQ('10px', C.ComputedValue('margin-right'));
 end;
 
+{ if they need each other neither has a value }
 procedure StyleCascadeTest_BasicCycle;
 var C: TTestCascade;
 begin
@@ -520,6 +550,7 @@ begin
   EXPECT_EQ('', C.ComputedValue('--a'));
 end;
 
+{ x is unknown, so the fallback is used, and that is a itself }
 procedure StyleCascadeTest_SelfCycleInFallback;
 var C: TTestCascade;
 begin
@@ -530,6 +561,7 @@ begin
   EXPECT_EQ('', C.ComputedValue('--a'));
 end;
 
+{ not used, so there is no circle }
 procedure StyleCascadeTest_SelfCycleInUnusedFallback;
 var C: TTestCascade;
 begin
@@ -560,6 +592,7 @@ begin
   EXPECT_EQ('', C.ComputedValue('--e'));
 end;
 
+{ what needs the circle has no value, but is not in it }
 procedure StyleCascadeTest_PartialCycle;
 var C: TTestCascade;
 begin
@@ -590,6 +623,7 @@ begin
   EXPECT_EQ('', C.ComputedValue('--c'));
 end;
 
+{ for c, a has simply no value, and so its fallback is used }
 procedure StyleCascadeTest_FallbackTriggeredByCycle;
 var C: TTestCascade;
 begin
@@ -604,6 +638,7 @@ begin
   EXPECT_EQ('foo', C.ComputedValue('--c'));
 end;
 
+{ those that are registered get their initial value }
 procedure StyleCascadeTest_RegisteredCycle;
 var C: TTestCascade;
 begin
@@ -618,6 +653,7 @@ begin
   EXPECT_EQ('0px', C.ComputedValue('--b'));
 end;
 
+{ but not if any value is allowed, as then nothing can be calculated }
 procedure StyleCascadeTest_UniversalSyntaxCycle;
 var C: TTestCascade;
 begin
@@ -632,6 +668,7 @@ begin
   EXPECT_EQ('', C.ComputedValue('--b'));
 end;
 
+{ each as its own kind says }
 procedure StyleCascadeTest_PartiallyRegisteredCycle;
 var C: TTestCascade;
 begin
@@ -645,6 +682,7 @@ begin
   EXPECT_EQ('', C.ComputedValue('--b'));
 end;
 
+{ they have a value, so the fallbacks are not used }
 procedure StyleCascadeTest_ReferencedRegisteredCycle;
 var C: TTestCascade;
 begin
@@ -663,6 +701,7 @@ begin
   EXPECT_EQ('0px', C.ComputedValue('--d'));
 end;
 
+{ within a circle a fallback does not help }
 procedure StyleCascadeTest_CycleStillInvalidWithFallback;
 var C: TTestCascade;
 begin
@@ -695,6 +734,7 @@ begin
   EXPECT_EQ('green', C.ComputedValue('--d'));
 end;
 
+{ two circles with c in both }
 procedure StyleCascadeTest_CycleMultiple;
 var C: TTestCascade;
 begin
@@ -735,6 +775,7 @@ begin
   EXPECT_EQ('pink', C.ComputedValue('--f'));
 end;
 
+{ what a fallback says is not looked at if it is not needed }
 procedure StyleCascadeTest_CycleMultipleUnusedFallback;
 var C: TTestCascade;
 begin
@@ -784,6 +825,7 @@ begin
   EXPECT_EQ('rgb(0, 128, 0)', C.ComputedValue('background-color'));
 end;
 
+{ an attribute that names itself }
 procedure StyleCascadeTest_CycleAttrSimple;
 var C: TTestCascade;
 begin
@@ -796,6 +838,7 @@ begin
   EXPECT_EQ('', C.ComputedValue('--x'));
 end;
 
+{ the attribute goes back to the property }
 procedure StyleCascadeTest_CycleMultipleAttr;
 var C: TTestCascade;
 begin
@@ -846,6 +889,7 @@ begin
   EXPECT_EQ('', C.ComputedValue('--x'));
 end;
 
+{ this is not how the kind is written }
 procedure StyleCascadeTest_AttrInvalidArgumentGrammar;
 var C: TTestCascade;
 begin
@@ -869,6 +913,7 @@ begin
   EXPECT_EQ('', C.ComputedValue('--x'));
 end;
 
+{ em depends on the size of the letters, which must be known before }
 procedure StyleCascadeTest_EmUnit;
 var C: TTestCascade;
 begin
@@ -892,6 +937,7 @@ begin
   EXPECT_EQ('100px', C.ComputedValue('--x'));
 end;
 
+{ not registered, so x is only text, and em is that of the parent }
 procedure StyleCascadeTest_EmUnitNonCycle;
 var C, Parent: TTestCascade;
 begin
@@ -906,6 +952,7 @@ begin
   EXPECT_EQ('100px', C.ComputedValue('font-size'));
 end;
 
+{ registered, so x needs the size of the letters, and that needs x }
 procedure StyleCascadeTest_EmUnitCycle;
 var C: TTestCascade;
 begin
@@ -933,6 +980,7 @@ begin
   EXPECT_EQ('0px', C.ComputedValue('--z'));
 end;
 
+{ rem depends on the root }
 procedure StyleCascadeTest_RemUnit;
 var C: TTestCascade;
 begin
@@ -969,6 +1017,7 @@ begin
   EXPECT_EQ('100px', C.ComputedValue('--x'));
 end;
 
+{ for the root itself rem is a circle }
 procedure StyleCascadeTest_RemUnitInRootFontSizeCycle;
 var C: TTestCascade;
 begin
@@ -981,6 +1030,7 @@ begin
   EXPECT_EQ('0px', C.ComputedValue('--x'));
 end;
 
+{ as if nothing had been said, not even by the parent }
 procedure StyleCascadeTest_Initial;
 var C, Parent: TTestCascade;
 begin
@@ -1001,6 +1051,7 @@ begin
   EXPECT_EQ('', C.ComputedValue('--y'));
 end;
 
+{ as the parent has it }
 procedure StyleCascadeTest_Inherit;
 var C, Parent: TTestCascade;
 begin
@@ -1019,6 +1070,7 @@ begin
   EXPECT_EQ('foo', C.ComputedValue('--x'));
 end;
 
+{ like inherit for those that are inherited, and like initial for the others }
 procedure StyleCascadeTest_Unset;
 var C, Parent: TTestCascade;
 begin
@@ -1037,6 +1089,7 @@ begin
   EXPECT_EQ('foo', C.ComputedValue('--x'));
 end;
 
+{ goes back to what was said before by those who count less }
 procedure StyleCascadeTest_RevertUA;
 var C: TTestCascade;
 begin
@@ -1052,6 +1105,7 @@ begin
   EXPECT_EQ('inline', C.ComputedValue('display'));
 end;
 
+{ the user goes back to the browser, and the author to the user }
 procedure StyleCascadeTest_RevertStandardProperty;
 var C: TTestCascade;
 begin
@@ -1075,6 +1129,7 @@ begin
   EXPECT_EQ('10px', C.ComputedValue('left'));
 end;
 
+{ with nothing to go back to, it has no value }
 procedure StyleCascadeTest_RevertCustomProperty;
 var C: TTestCascade;
 begin
@@ -1089,6 +1144,7 @@ begin
   EXPECT_EQ('', C.ComputedValue('--y'));
 end;
 
+{ over two of them }
 procedure StyleCascadeTest_RevertChain;
 var C: TTestCascade;
 begin
@@ -1120,6 +1176,7 @@ begin
   EXPECT_EQ('10px', C.ComputedValue('height'));
 end;
 
+{ nobody else says anything, so it is the initial value }
 procedure StyleCascadeTest_RevertInitialFallback;
 var C: TTestCascade;
 begin
@@ -1131,6 +1188,7 @@ begin
   EXPECT_EQ('auto', C.ComputedValue('width'));
 end;
 
+{ or that of the parent, for a color }
 procedure StyleCascadeTest_RevertInheritedFallback;
 var C, Parent: TTestCascade;
 begin
@@ -1187,6 +1245,7 @@ begin
   EXPECT_EQ('1px', C.ComputedValue('--x'));
 end;
 
+{ the browser says it with other names than the author, but they mean the same side }
 procedure StyleCascadeTest_RevertUASurrogate;
 var C: TTestCascade;
 begin
@@ -1245,6 +1304,7 @@ begin
   EXPECT_EQ('17px', C.ComputedValue('padding-inline-start'));
 end;
 
+{ important ones go back too, and count more than what comes later }
 procedure StyleCascadeTest_RevertWithImportantPhysical;
 var C: TTestCascade;
 begin
@@ -1283,6 +1343,7 @@ begin
   EXPECT_EQ('11px', C.ComputedValue('block-size'));
 end;
 
+{ over all three, with both kinds of names }
 procedure StyleCascadeTest_RevertSurrogateChain;
 var C: TTestCascade;
 begin
@@ -1329,6 +1390,7 @@ begin
   EXPECT_EQ('1003px', C.ComputedValue('margin-left'));
 end;
 
+{ these words mean something even when they come from a fallback }
 procedure StyleCascadeTest_CSSWideKeywordsInFallbacks;
 var C: TTestCascade;
 begin
@@ -1355,6 +1417,7 @@ begin
   EXPECT_EQ('inline', C.ComputedValue('display'));
 end;
 
+{ has a value though nobody set it }
 procedure StyleCascadeTest_RegisteredInitial;
 var C: TTestCascade;
 begin
@@ -1390,6 +1453,7 @@ begin
   EXPECT_EQ('bar', C.ComputedValue('--y'));
 end;
 
+{ any value is allowed, and no initial one is there }
 procedure StyleCascadeTest_SubstituteRegisteredUniversalInvalid;
 var C: TTestCascade;
 begin
@@ -1414,6 +1478,7 @@ begin
   EXPECT_EQ('foo', C.ComputedValue('--y'));
 end;
 
+{ the word initial means the one from the registration }
 procedure StyleCascadeTest_RegisteredExplicitInitial;
 var C: TTestCascade;
 begin
@@ -1431,6 +1496,7 @@ begin
   EXPECT_EQ('0px', C.ComputedValue('--y'));
 end;
 
+{ not inherited, unless it is said }
 procedure StyleCascadeTest_RegisteredExplicitInherit;
 var C, Parent: TTestCascade;
 begin
@@ -1451,6 +1517,7 @@ begin
   EXPECT_EQ('15px', C.ComputedValue('--y'));
 end;
 
+{ one that is inherited and one that is not }
 procedure StyleCascadeTest_RegisteredExplicitUnset;
 var C, Parent: TTestCascade;
 begin
@@ -1479,6 +1546,7 @@ begin
   EXPECT_EQ('0px 15px', C.ComputedValue('--z'));
 end;
 
+{ nobody knows that name, so the fallback counts }
 procedure StyleCascadeTest_EnvMissingNestedVar;
 var C: TTestCascade;
 begin
@@ -1511,6 +1579,7 @@ begin
   EXPECT_EQ('rgb(0, 0, 255)', C.ComputedValue('background-color'));
 end;
 
+{ zoom must be known before all lengths }
 procedure StyleCascadeTest_ZoomCascadeOrder;
 var C: TTestCascade;
 begin
@@ -1555,6 +1624,7 @@ begin
   EXPECT_DOUBLE_EQ(2.0, C.Style.EffectiveZoom);
 end;
 
+{ an old name for the same property, and the later one wins }
 procedure StyleCascadeTest_WritingModeCascadeOrder;
 var C: TTestCascade;
 begin
@@ -1579,6 +1649,7 @@ begin
   EXPECT_EQ('vertical-lr', C.ComputedValue('-webkit-writing-mode'));
 end;
 
+{ the important one, under whichever name }
 procedure StyleCascadeTest_WritingModePriority;
 var C: TTestCascade;
 begin
@@ -1591,6 +1662,7 @@ begin
   EXPECT_EQ('vertical-lr', C.ComputedValue('-webkit-writing-mode'));
 end;
 
+{ the old name has other words for the same }
 procedure StyleCascadeTest_RubyPositionCascadeOrder;
 var C: TTestCascade;
 begin
@@ -1640,6 +1712,7 @@ begin
   EXPECT_EQ('upright', C.ComputedValue('-webkit-text-orientation'));
 end;
 
+{ and it gives back the word it was given }
 procedure StyleCascadeTest_TextOrientationLegacyKeyword;
 var C: TTestCascade;
 begin
@@ -1651,6 +1724,7 @@ begin
   EXPECT_EQ('vertical-right', C.ComputedValue('-webkit-text-orientation'));
 end;
 
+{ the old one sets all five at once }
 procedure StyleCascadeTest_WebkitBorderImageCascadeOrder;
 var C: TTestCascade;
 begin
@@ -1691,6 +1765,7 @@ begin
   EXPECT_EQ('round', C.ComputedValue('border-image-repeat'));
 end;
 
+{ only those before it are written over }
 procedure StyleCascadeTest_WebkitBorderImageMixedOrder;
 var C: TTestCascade;
 begin
@@ -1711,6 +1786,7 @@ begin
   EXPECT_EQ('space', C.ComputedValue('border-image-repeat'));
 end;
 
+{ the old ones set only one part of the new one }
 procedure StyleCascadeTest_WebkitPerspectiveOriginCascadeOrder;
 var C: TTestCascade;
 begin
@@ -1739,6 +1815,7 @@ begin
   EXPECT_EQ('', C.ComputedValue('-webkit-perspective-origin-y'));
 end;
 
+{ so the parts can come from both }
 procedure StyleCascadeTest_WebkitPerspectiveOriginMixedCascadeOrder;
 var C: TTestCascade;
 begin
@@ -1815,6 +1892,7 @@ begin
   EXPECT_EQ('', C.ComputedValue('-webkit-transform-origin-z'));
 end;
 
+{ vertical-align sets this one too }
 procedure StyleCascadeTest_VerticalAlignBaselineSource;
 var C: TTestCascade;
 begin
@@ -1863,6 +1941,7 @@ begin
   EXPECT_EQ('clone', C.ComputedValue('-webkit-box-decoration-break'));
 end;
 
+{ from left to right, if nothing else is said }
 procedure StyleCascadeTest_InitialDirection;
 var C: TTestCascade;
 begin
@@ -1875,6 +1954,7 @@ begin
   EXPECT_EQ('20px', C.ComputedValue('margin-right'));
 end;
 
+{ from right to left }
 procedure StyleCascadeTest_NonInitialDirection;
 var C: TTestCascade;
 begin
@@ -1900,6 +1980,7 @@ begin
   EXPECT_EQ('20px', C.ComputedValue('height'));
 end;
 
+{ lines from top to bottom, so width and height change places }
 procedure StyleCascadeTest_NonInitialWritingMode;
 var C: TTestCascade;
 begin
@@ -1913,6 +1994,7 @@ begin
   EXPECT_EQ('10px', C.ComputedValue('height'));
 end;
 
+{ a button that the author has painted no longer looks like one of the system }
 procedure StyleCascadeTest_HasAuthorBorderLogical;
 var C: TTestCascade;
 begin
@@ -1925,6 +2007,7 @@ begin
   EXPECT_TRUE(C.Style.HasAuthorBorder);
 end;
 
+{ what the browser and the user say does not count for that }
 procedure StyleCascadeTest_NoAuthorBackgroundOrBorder;
 var C: TTestCascade;
 begin
@@ -1940,6 +2023,7 @@ begin
   EXPECT_FALSE(C.Style.HasAuthorBorder);
 end;
 
+{ nor what the author took back }
 procedure StyleCascadeTest_AuthorBackgroundRevert;
 var C: TTestCascade;
 begin
@@ -1976,6 +2060,7 @@ begin
   EXPECT_FALSE(C.Style.HasAuthorBorder);
 end;
 
+{ characters written as numbers }
 procedure StyleCascadeTest_UnicodeEscapeInCustomProperty;
 var C: TTestCascade;
 begin
@@ -1987,6 +2072,7 @@ begin
   EXPECT_EQ('"日本"', C.ComputedValue('content'));
 end;
 
+{ anchor() does not work here, and there is nothing behind it }
 procedure StyleCascadeTest_RevertToAnchorInvalid;
 var C: TTestCascade;
 begin
@@ -2032,6 +2118,7 @@ begin
   EXPECT_EQ('auto', C.ComputedValue('top'));
 end;
 
+{ lh is the height of a line, which is a circle for the height of a line }
 procedure StyleCascadeTest_LhUnitCycle;
 var C: TTestCascade;
 begin
@@ -2192,6 +2279,7 @@ begin
   TEST('StyleCascadeTest', 'SubstitutingLhCycles', StyleCascadeTest_SubstitutingLhCycles);
 end;
 
+{ those of the last test }
 finalization
   FinishTest;
 end.

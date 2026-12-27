@@ -20,7 +20,9 @@ const
 type
   TTestPaintArtifact = class
   private
+    { what is to be drawn, in pieces }
     FArtifact: TPaintArtifact;
+    { for each piece the part that nothing shines through }
     FOpaque: array of TRect;
   public
     constructor Create;
@@ -81,6 +83,7 @@ begin
   inherited;
 end;
 
+{ the root of each of the three trees }
 function TTestPaintArtifact.T0: TTransformNode;
 begin
   Result := FArtifact.Trees.Root.Transform;
@@ -96,6 +99,7 @@ begin
   Result := FArtifact.Trees.Root.Effect;
 end;
 
+{ moves or turns what is below it; a reason can give it a layer of its own }
 function TTestPaintArtifact.Transform(Parent: TTransformNode; const M: TTransform; Reasons: TCompositingReasons;
   OriginX, OriginY: Single): TTransformNode;
 begin
@@ -109,6 +113,7 @@ begin
   Result := Transform(Parent, TTransform.Translation(X, Y), Reasons);
 end;
 
+{ cuts off what is below it }
 function TTestPaintArtifact.Clip(Parent: TClipNode; Space: TTransformNode; const R: TFloatRoundedRect): TClipNode;
 begin
   Result := FArtifact.Trees.Own(TClipNode.Create(Parent, Space, R.Rect, R));
@@ -119,6 +124,7 @@ begin
   Result := Clip(Parent, Space, TFloatRoundedRect.Create(TRectF.Create(X, Y, Width, Height)));
 end;
 
+{ makes all below it together transparent }
 function TTestPaintArtifact.Opacity(Parent: TEffectNode; Value: Single; Reasons: TCompositingReasons): TEffectNode;
 begin
   Result := Opacity(Parent, T0, C0, Value, Reasons);
@@ -131,6 +137,7 @@ begin
   Result.Reasons := Reasons;
 end;
 
+{ mixes all below it in another way with what is behind }
 function TTestPaintArtifact.Blend(Parent: TEffectNode; OutputClip: TClipNode; Mode: TSkBlendMode;
   Reasons: TCompositingReasons): TEffectNode;
 begin
@@ -138,6 +145,7 @@ begin
   Result.Reasons := Reasons;
 end;
 
+{ not moved, not cut off, not transparent }
 procedure TTestPaintArtifact.Chunk;
 begin
   Chunk(T0, C0, E0);
@@ -145,6 +153,7 @@ end;
 
 procedure TTestPaintArtifact.Chunk(ATransform: TTransformNode; AClip: TClipNode; AEffect: TEffectNode);
 begin
+  { a new piece, also if it is in the same place as the last one }
   FArtifact.State := TPropertyState.Create(ATransform, AClip, AEffect);
   FArtifact.ForceNewChunk;
   SetLength(FOpaque, Length(FOpaque) + 1);
@@ -167,6 +176,7 @@ begin
   FOpaque[High(FOpaque)] := TRect.Create(X, Y, Width, Height);
 end;
 
+{ what nothing shines through is told at the end, as drawing would say something else }
 function TTestPaintArtifact.Build: TPaintArtifact;
 var
   I: LongInt;

@@ -14,6 +14,7 @@ implementation
 uses
   SysUtils, blaise.testing, v8.ast, v8.bytecode_generator, v8.bytecodes, v8.parser, v8.runtime, v8.zone;
 
+{ the bytes of a function, instruction by instruction }
 function CodeOf(Generator: TBytecodeGenerator): string;
 var
   Offset, Prefix, Next, I: LongInt;
@@ -27,6 +28,7 @@ begin
     Prefix := 0;
     Scale := TOperandScale.kSingle;
     Code := TBytecode(Generator.Writer.Bytes[Offset]);
+    { a prefix says that the operands are wider than one byte }
     if Code in [TBytecode.kWide, TBytecode.kExtraWide] then
     begin
       Scale := TOperandScale(1 + Ord(Code = TBytecode.kExtraWide));
@@ -40,6 +42,7 @@ begin
       Result := Result + LowerCase(IntToHex(Generator.Writer.Bytes[I], 2));
       if (I = Offset + Prefix) and (kBytecodes[Code].Operands[0] = TOperandType.kRuntimeId) then
       begin
+        { the name instead of the number, which can change from version to version }
         Result := Result + kRuntimeFunctions[TRuntimeFunctionId(Generator.Writer.Bytes[I + 1] or
           Generator.Writer.Bytes[I + 2] shl 8)].Name;
         Inc(I, 2);
@@ -50,6 +53,7 @@ begin
   end;
 end;
 
+{ reads the script and turns all of its functions into bytecode, the outermost first }
 procedure Expect(const Script: UnicodeString; const Expected: string);
 var
   Info: TParseInfo;
@@ -59,6 +63,7 @@ var
   Code: string;
 begin
   Info := TParseInfo.Create;
+  { functions are not left for later, as nothing runs here }
   Info.IsEager := True;
   Parser := TParser.Create(Script, Info);
   Parser.ParseProgram;
@@ -66,6 +71,7 @@ begin
   Waiting.Clear;
   if Info.Literal <> nil then
     Waiting.Add(Info.Literal);
+  { each function may have others in it, which have to wait }
   while Waiting.Count > 0 do
   begin
     Generator := TBytecodeGenerator.Create(Waiting.RemoveLast, Info.Factory, 0);
@@ -78,6 +84,7 @@ begin
   EXPECT_EQ(Expected, Copy(Code, 2, Length(Code)));
 end;
 
+{ a loop with a jump back, and a continue that leaves one round out }
 procedure Loops;
 begin
   Expect(
@@ -87,6 +94,7 @@ begin
     '9');
 end;
 
+{ the last block runs whether there was an error or not, and before the return }
 procedure Finally_;
 begin
   Expect(
@@ -95,6 +103,7 @@ begin
     '49808d30cd410b6d26c03040bf9b0010200980b0bf7b60bf8b80bf8b90eb9');
 end;
 
+{ cases with numbers become a table of jumps, with gaps in it }
 procedure Switches;
 begin
   Expect(
@@ -104,6 +113,7 @@ begin
     '6010bf8980e0d01b90d02b90b035b011a030b03b9');
 end;
 
+{ variables that a function needs after its outer one has ended live in a context }
 procedure Closures;
 begin
   Expect(
@@ -112,6 +122,7 @@ begin
     'b9');
 end;
 
+{ taking arrays and objects apart, with a value for what is missing }
 procedure Destructuring;
 begin
   Expect(
@@ -122,6 +133,7 @@ begin
     'eratorResultNotAnObjecteb01980bc80c1ef2a7050bedb80c1ef2a8080bf0b60bf1b833030412d20bf842f914d10bf742f615b9');
 end;
 
+{ arrays, objects, templates and regular expressions that are written in the source }
 procedure Literals;
 begin
   Expect(
@@ -129,6 +141,7 @@ begin
     '8d000000d4b9|86000004d40d03d389010129d20b0283d1130242f6023bf703030bf73ef9f8050d04d385040701003ef9f8050bf9b9');
 end;
 
+{ a function that can stop and go on, with another one within it }
 procedure Generators;
 begin
   Expect(
@@ -140,6 +153,7 @@ begin
     'f9f906d07309f901d29765001633f80d17d10d011ef7a8050bf6b90eb9');
 end;
 
+{ waiting for each value of a list, and what happens when one fails }
 procedure Async;
 begin
   Expect(
@@ -151,6 +165,7 @@ begin
     'bf9f47303f402b9ce10b61bf9f47302f402b9');
 end;
 
+{ a class with a parent, a private field and a getter }
 procedure Classes;
 begin
   Expect(

@@ -16,6 +16,7 @@ uses
   SysUtils, blaise.testing, v8.bytecode_register_optimizer, v8.bytecodes, v8.zone;
 
 type
+  { writes down in words what would be sent }
   TWriter = class(TRegisterTransferWriter)
   public
     procedure EmitLdar(Input: TRegister); override;
@@ -46,6 +47,7 @@ begin
     RegisterName(Input) + ' ' + RegisterName(Output) + ';';
 end;
 
+{ each test has its own memory, and a function with so many parameters and locals }
 procedure SetUp(ParameterCount, LocalCount: LongInt);
 begin
   Zone := TZone.Create;
@@ -61,16 +63,19 @@ begin
   Zone.Free;
 end;
 
+{ a value that is put into a temporary is not written before it has to be }
 procedure TemporaryMaterializedForFlush;
 begin
   SetUp(1, 1);
   Optimizer.DoStar(Allocator.NewRegister);
   EXPECT_EQ('', Output);
+  { from here on everything has to be where it belongs }
   Optimizer.Flush;
   EXPECT_EQ('Star r1;', Output);
   TearDown;
 end;
 
+{ at a jump nobody knows what comes next, so it is written }
 procedure TemporaryMaterializedForJump;
 begin
   SetUp(1, 1);
@@ -81,6 +86,7 @@ begin
   TearDown;
 end;
 
+{ a temporary that nobody reads is never written }
 procedure TemporaryNotEmitted;
 var
   Temporary: TRegister;
@@ -91,11 +97,13 @@ begin
   Optimizer.DoStar(Temporary);
   Allocator.ReleaseRegisters(Temporary);
   EXPECT_EQ('', Output);
+  { the return needs only the value itself }
   Optimizer.PrepareForBytecode(TBytecode.kReturn);
   EXPECT_EQ('Ldar a0;', Output);
   TearDown;
 end;
 
+{ a value is still found in a register that was released }
 procedure ReleasedRegisterUsed;
 var
   First, Second: TRegister;
@@ -108,15 +116,18 @@ begin
   EXPECT_EQ('', Output);
   Optimizer.PrepareForBytecode(TBytecode.kLdaSmi);
   EXPECT_EQ('Star r2;', Output);
+  { both hold the same, so nothing has to be done }
   Optimizer.DoMov(Second, First);
   Allocator.ReleaseRegisters(Second);
   Optimizer.DoLdar(First);
   EXPECT_EQ('Star r2;', Output);
+  { the value is taken from the one that really has it }
   Optimizer.PrepareForBytecode(TBytecode.kReturn);
   EXPECT_EQ('Star r2;Ldar r2;', Output);
   TearDown;
 end;
 
+{ what is only in a released register is lost, and may be }
 procedure ReleasedRegisterNotFlushed;
 var
   First, Second: TRegister;
@@ -134,18 +145,21 @@ begin
   TearDown;
 end;
 
+{ a debugger can see the locals, so they are written at once }
 procedure StoresToLocalsImmediate;
 begin
   SetUp(3, 1);
   Optimizer.DoLdar(RegisterOfParameter(1));
   EXPECT_EQ('', Output);
   Optimizer.DoStar(0);
+  { one instruction instead of two }
   EXPECT_EQ('Mov a0 r0;', Output);
   Optimizer.PrepareForBytecode(TBytecode.kReturn);
   EXPECT_EQ('Mov a0 r0;Ldar r0;', Output);
   TearDown;
 end;
 
+{ a value is taken from where it is already }
 procedure SingleTemporaryNotMaterializedForInput;
 var
   First, Second: TRegister;
@@ -161,6 +175,7 @@ begin
   TearDown;
 end;
 
+{ several in a row must really be in a row, so they have to be written }
 procedure RangeOfTemporariesMaterializedForInput;
 var
   First, Second: TRegister;
@@ -178,6 +193,7 @@ begin
   TearDown;
 end;
 
+{ the lowest free register is given out, and a release frees all above it }
 procedure SimpleAllocations;
 var
   First, Second: TRegister;
@@ -202,6 +218,7 @@ begin
   TearDown;
 end;
 
+{ several registers, one next to the other }
 procedure RegisterListAllocations;
 var
   List, Second: TRegisterList;
@@ -223,6 +240,7 @@ begin
   EXPECT_FALSE(Allocator.IsLive(Reg) or Allocator.IsLive(Second[1]), 'released');
   EXPECT_TRUE(Allocator.IsLive(List[2]), 'the first list');
   EXPECT_EQ(3, Allocator.Next);
+  { a list with nothing in it takes no register }
   List := Allocator.NewRegisterList(0);
   EXPECT_EQ(0, List.First);
   EXPECT_EQ(0, List.Count);
@@ -230,6 +248,7 @@ begin
   TearDown;
 end;
 
+{ a list whose length is not known at the beginning }
 procedure GrowableRegisterListAllocations;
 var
   List: TRegisterList;

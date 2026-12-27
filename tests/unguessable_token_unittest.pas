@@ -16,17 +16,20 @@ implementation
 
 uses base.strings.string_view, base.hash.hash, base.unguessable_token, blaise.testing;
 
+{ from two halves; it must not be refused }
 function Token_(High, Low: QWord): TUnguessableToken;
 begin
   EXPECT_TRUE(TUnguessableToken.Deserialize(High, Low, Result));
 end;
 
+{ it may not be true in both directions }
 procedure TestSmallerThanOperator(const A, B: TUnguessableToken);
 begin
   EXPECT_TRUE(A < B);
   EXPECT_FALSE(B < A);
 end;
 
+{ each of the 128 bits makes another token }
 procedure TestVerifyEveryBit;
 var
   Token: TUnguessableToken;
@@ -40,6 +43,7 @@ begin
   end;
 end;
 
+{ also with the one that is empty }
 procedure TestVerifyEqualityOperators;
 var Token, SameToken, DiffToken, EmptyToken: TUnguessableToken;
 begin
@@ -65,6 +69,7 @@ begin
   EXPECT_TRUE(DiffToken <> EmptyToken);
 end;
 
+{ a new one is never empty }
 procedure TestVerifyConstructors;
 var Token, CopiedToken, Uninitialized: TUnguessableToken;
 begin
@@ -77,6 +82,7 @@ begin
   EXPECT_TRUE(TUnguessableToken.Null.IsEmpty);
 end;
 
+{ to numbers and back }
 procedure TestVerifySerialization;
 var
   Token: TUnguessableToken;
@@ -100,12 +106,14 @@ begin
   EXPECT_EQ(SV('00000000000001230000000000000ABC'), Token_($123, $ABC).ToString);
 end;
 
+{ without the zeroes in front these two would be the same }
 procedure TestVerifyToStringUniqueness;
 begin
   EXPECT_TRUE(Token_($0000000012345678, $0000000123456789).ToString <>
     Token_($0000000123456781, $0000000023456789).ToString);
 end;
 
+{ 0 is no token, as anybody could guess it }
 procedure TestVerifyDeserializeZeroes;
 var Token: TUnguessableToken;
 begin
@@ -119,6 +127,7 @@ begin
   EXPECT_TRUE(Token = TUnguessableToken.CreateForTesting(1, 2));
 end;
 
+{ too short, no digits, small letters, and 0 }
 procedure TestVerifyDeserializeFromInvalidString;
 const
   kInvalid: array[0..3] of PAnsiChar = ('1234', 'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
@@ -138,6 +147,7 @@ begin
   TestSmallerThanOperator(Token_(1, 10), Token_(10, 1));
 end;
 
+{ as for any two numbers }
 procedure TestVerifyHash;
 var Token: TUnguessableToken;
 begin
@@ -145,6 +155,7 @@ begin
   EXPECT_TRUE(HashInts64(Token.GetHighForSerialization, Token.GetLowForSerialization) = Token.Hash);
 end;
 
+{ no two are the same }
 procedure TestVerifyBasicUniqueness;
 var Token: TUnguessableToken;
 begin

@@ -55,6 +55,7 @@ end;
 procedure TListAndNodes.Check(const Ids: string);
 var Forward, Backward: string; Node: TNode;
 begin
+  { the numbers of the nodes, one after the other }
   Forward := '';
   Node := List.Head;
   while Node <> nil do
@@ -84,6 +85,7 @@ begin
   L.Done;
 end;
 
+{ at the end }
 procedure Append;
 var L: TListAndNodes;
 begin
@@ -109,6 +111,7 @@ begin
   L.Make;
   for I := 1 to 5 do L.List.Append(L.N[I]);
   L.Check('12345');
+  { from the middle, then the last one, then the first one }
   L.N[3].RemoveFromList;
   EXPECT_FALSE(L.N[3].InList);
   L.Check('1245');
@@ -120,11 +123,13 @@ begin
   L.N[4].RemoveFromList;
   L.Check('');
   EXPECT_TRUE(L.List.Empty);
+  { they can be put in again }
   for I := 1 to 5 do L.List.Append(L.N[I]);
   L.Check('12345');
   L.Done;
 end;
 
+{ in the middle, and before the first one }
 procedure InsertBefore;
 var L: TListAndNodes;
 begin
@@ -138,6 +143,7 @@ begin
   L.Done;
 end;
 
+{ after the last one, and in the middle }
 procedure InsertAfter;
 var L: TListAndNodes;
 begin
@@ -151,6 +157,7 @@ begin
   L.Done;
 end;
 
+{ a node that was taken out may go into another list }
 procedure NodesCanBeReused;
 var L: TListAndNodes; Other: TNodeList;
 begin

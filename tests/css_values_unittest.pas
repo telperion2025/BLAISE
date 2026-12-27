@@ -22,6 +22,7 @@ uses
   blink.css_unparsed_values, blink.css_variable_parser, blink.css_property_parser;
 
 type
+  { a declaration, and what Chromium makes of it: empty if it does not know it }
   TCSSValueTest = record
     Name, Value, Answer: AnsiString;
   end;
@@ -44,8 +45,10 @@ begin
   Result := '';
   Properties.Clear;
   Stream.Init(Text);
+  { an old name leads to the property that it stands for now }
   ID := UnresolvedCSSPropertyID(TStringView.Create(Name));
   if ID = TCSSPropertyID.kInvalid then Exit;
+  { a variable, whose value is kept as text }
   if ID = TCSSPropertyID.kVariable then
   begin
     Value := ConsumeCustomDeclaration(Stream, Context, False, IsImportant);
@@ -55,6 +58,7 @@ begin
   else if not ParsePropertyValue(ID, True, Stream, Context, Properties) then Exit;
   HasText := False;
   Lines := nil;
+  { a short form sets several properties, which are put in order here }
   SetLength(Lines, Properties.Count);
   for I := 0 to Properties.Count - 1 do
   begin
@@ -71,6 +75,7 @@ begin
     end;
     Lines[J] := Line;
   end;
+  { without any text the value still waits for a var() }
   if HasText then
     for I := 0 to High(Lines) do
     begin
@@ -85,6 +90,8 @@ begin
   end;
 end;
 
+{ all declarations one by one; the answer comes with the question, so that a
+  failure can be understood }
 procedure CSSValuesTest_AsInChromium;
 var I: LongInt; Context: TCSSParserContext; Name, Value: UnicodeString;
 begin
@@ -100,18 +107,21 @@ end;
 
 { --- what only old pages may have }
 
+{ wrong in a new page, but right in an old one }
 procedure ExpectQuirk(const Name, Value, Quirks: UnicodeString);
 begin
   EXPECT_EQ('', Read(Name, Value, TCSSParserContext.Create(kHTMLStandardMode, True)));
   EXPECT_EQ(Quirks, Read(Name, Value, TCSSParserContext.Create(kHTMLQuirksMode, True)));
 end;
 
+{ a length without a unit, and a colour without a # }
 procedure CSSValuesTest_QuirksMode;
 begin
   ExpectQuirk('width', '10', 'width:10px');
   ExpectQuirk('color', 'ff0000', 'color:rgb(255, 0, 0)');
   ExpectQuirk('font-size', '12', 'font-size:12px');
   ExpectQuirk('margin', '1 2', 'margin-bottom:1px | margin-left:2px | margin-right:2px | margin-top:1px');
+  { not everywhere, though }
   EXPECT_EQ('', Read('border-radius', '10', TCSSParserContext.Create(kHTMLQuirksMode, True)));
   EXPECT_EQ('', Read('font', '12 a', TCSSParserContext.Create(kHTMLQuirksMode, True)));
 end;

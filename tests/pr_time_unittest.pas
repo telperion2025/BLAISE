@@ -19,6 +19,7 @@ const
   { 2013-07-08T11:28:12.441381+02:00 }
   ComparisonTime2 = PRTime(1373275692441381);
 
+{ the same moment depends on where the computer stands }
 function LocalTime(Year, Month, Day, Hour, Minute, Second, Micros: LongInt): PRTime;
 var
   T: Ttm;
@@ -28,6 +29,7 @@ begin
   T.tm_min := Minute;
   T.tm_hour := Hour;
   T.tm_mday := Day;
+  { months count from 0, and years from 1900 }
   T.tm_mon := Month - 1;
   T.tm_year := Year - 1900;
   Result := mktime(T) * PR_USEC_PER_SEC + Micros;
@@ -44,6 +46,7 @@ begin
   Result := LocalTime(2013, 7, 8, 11, 28, 12, 441381);
 end;
 
+{ the time of now, written as text and read again }
 procedure PRTimeTest_ParseTimeTest1;
 var
   CurrentTime, ParsedTime: PRTime;
@@ -58,6 +61,7 @@ begin
   EXPECT_EQ(CurrentTime * PR_USEC_PER_SEC, ParsedTime);
 end;
 
+{ the usual way in mail and on the web }
 procedure PRTimeTest_ParseTimeTest2;
 var
   ParsedTime: PRTime;
@@ -68,6 +72,7 @@ begin
   EXPECT_EQ(ComparisonTimePdt, ParsedTime);
 end;
 
+{ without a zone it is the time of this place }
 procedure PRTimeTest_ParseTimeTest3;
 var
   ParsedTime: PRTime;
@@ -88,6 +93,7 @@ begin
   EXPECT_EQ(ComparisonTimePdt, ParsedTime);
 end;
 
+{ the zone stands before the year, as Unix does it }
 procedure PRTimeTest_ParseTimeTest5;
 var
   ParsedTime: PRTime;
@@ -98,6 +104,7 @@ begin
   EXPECT_EQ(ComparisonTimePdt, ParsedTime);
 end;
 
+{ with the name of the day and PM }
 procedure PRTimeTest_ParseTimeTest6;
 var
   ParsedTime: PRTime;
@@ -108,6 +115,7 @@ begin
   EXPECT_EQ(ComparisonTimeLocal, ParsedTime);
 end;
 
+{ as Americans write it }
 procedure PRTimeTest_ParseTimeTest7;
 var
   ParsedTime: PRTime;
@@ -118,6 +126,7 @@ begin
   EXPECT_EQ(ComparisonTimeLocal, ParsedTime);
 end;
 
+{ with a dot and no digits behind it }
 procedure PRTimeTest_ParseTimeTest8;
 var
   ParsedTime: PRTime;
@@ -128,6 +137,7 @@ begin
   EXPECT_EQ(ComparisonTimeLocal, ParsedTime);
 end;
 
+{ with one digit behind the dot }
 procedure PRTimeTest_ParseTimeTest9;
 var
   ParsedTime: PRTime;
@@ -138,6 +148,7 @@ begin
   EXPECT_EQ(ComparisonTimeLocal, ParsedTime);
 end;
 
+{ with the name of the month and lines between }
 procedure PRTimeTest_ParseTimeTest10;
 var
   ParsedTime: PRTime;
@@ -148,6 +159,7 @@ begin
   EXPECT_EQ(ComparisonTimeLocal, ParsedTime);
 end;
 
+{ Japan is 9 hours ahead, so there it is the next day already }
 procedure PRTimeTest_ParseTimeTest11;
 var
   ParsedTime: PRTime;
@@ -158,6 +170,7 @@ begin
   EXPECT_EQ(ComparisonTimePdt, ParsedTime);
 end;
 
+{ ISO 8601, with the difference to Greenwich }
 procedure PRTimeTest_ParseTimeTest12;
 var
   ParsedTime: PRTime;
@@ -168,6 +181,7 @@ begin
   EXPECT_EQ(ComparisonTime2, ParsedTime);
 end;
 
+{ the same without the colon }
 procedure PRTimeTest_ParseTimeTest13;
 var
   ParsedTime: PRTime;
@@ -178,6 +192,8 @@ begin
   EXPECT_EQ(ComparisonTime2, ParsedTime);
 end;
 
+{ more digits than there are microseconds, and only the hours of the
+  difference }
 procedure PRTimeTest_ParseTimeTest14;
 var
   ParsedTime: PRTime;
@@ -188,6 +204,7 @@ begin
   EXPECT_EQ(ComparisonTime2, ParsedTime);
 end;
 
+{ Z means Greenwich; one digit less makes it one microsecond less }
 procedure PRTimeTest_ParseTimeTest15;
 var
   ParsedTime: PRTime;
@@ -198,6 +215,7 @@ begin
   EXPECT_EQ(ComparisonTime2 - 1, ParsedTime);
 end;
 
+{ no zone at all, so it is the time of this place }
 procedure PRTimeTest_ParseTimeTest16;
 var
   ParsedTime: PRTime;
@@ -208,6 +226,7 @@ begin
   EXPECT_EQ(ComparisonTimeLocal2, ParsedTime);
 end;
 
+{ all six digits, and Greenwich }
 procedure PRTimeTest_ParseTimeTest17;
 var
   ParsedTime: PRTime;
@@ -218,6 +237,7 @@ begin
   EXPECT_EQ(ComparisonTime2, ParsedTime);
 end;
 
+{ a space in place of the T }
 procedure PRTimeTest_ParseTimeTest18;
 var
   ParsedTime: PRTime;
@@ -228,6 +248,7 @@ begin
   EXPECT_EQ(ComparisonTime2, ParsedTime);
 end;
 
+{ a year of three digits }
 procedure PRTimeTest_ParseTimeTestInvalid1;
 var
   ParsedTime: PRTime;
@@ -237,6 +258,7 @@ begin
   EXPECT_FALSE(Good);
 end;
 
+{ a month of three digits }
 procedure PRTimeTest_ParseTimeTestInvalid2;
 var
   ParsedTime: PRTime;
@@ -246,6 +268,7 @@ begin
   EXPECT_FALSE(Good);
 end;
 
+{ a day of three digits }
 procedure PRTimeTest_ParseTimeTestInvalid3;
 var
   ParsedTime: PRTime;
@@ -268,6 +291,7 @@ begin
   EXPECT_TRUE(Good);
 end;
 
+{ 60 seconds are one minute more }
 procedure PRTimeTest_ParseTimeTestNotNormalized1;
 var
   ParsedTime: PRTime;
@@ -278,6 +302,7 @@ begin
   EXPECT_EQ(ComparisonTimePdt, ParsedTime);
 end;
 
+{ 36 hours are the next day at 12 }
 procedure PRTimeTest_ParseTimeTestNotNormalized2;
 var
   ParsedTime: PRTime;

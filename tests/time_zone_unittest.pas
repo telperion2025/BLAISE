@@ -38,6 +38,7 @@ begin
   Result := mktime(T);
 end;
 
+{ a rule says how far from UTC, and when summer time begins and ends }
 procedure Rules;
 begin
   { the last Sunday of March and of October }
@@ -73,6 +74,8 @@ begin
   ResetTimeZone;
 end;
 
+{ names that nobody has, and rules with a mistake; none may read a file outside
+  of the folder }
 procedure Refused;
 const
   kWrong: array[0..11] of RawByteString = ('No/Such/Place', '../../../etc/passwd', 'AB1', 'ABC', 'ABC25:60', 'ABC1DEF,',
@@ -84,11 +87,13 @@ begin
   for Name in kWrong do
   begin
     EXPECT_FALSE(SetTimeZone(Name), Name);
+    { it is UTC then }
     EXPECT_EQ('1970-01-01 00:00:00 4 0', Shown(0), Name);
   end;
   ResetTimeZone;
 end;
 
+{ from what the clocks show to the seconds, where an hour comes twice or never }
 procedure WhenClocksChange;
 begin
   EXPECT_TRUE(SetTimeZone('EST5EDT,M3.2.0,M11.1.0'));
@@ -117,6 +122,8 @@ begin
   for Day := -146097 to 146097 do
   begin
     gmtime_r(Day * 86400, T);
+    { the next day of the week, and either the next day of the month or the
+      first of the next one }
     Good := Good and (timegm(T) = Day * 86400) and (T.tm_wday = (Before.tm_wday + 1) mod 7);
     if T.tm_mday > 1 then
       Good := Good and (T.tm_mday = Before.tm_mday + 1) and (T.tm_mon = Before.tm_mon) and (T.tm_yday = Before.tm_yday + 1)

@@ -71,12 +71,14 @@ var
   NextKnown: string;
   Checks, Failures: LongInt;     { of the test that is running }
 
+{ the tests are only noted here, and run later in this order }
 procedure TEST(const Suite, Name: string; Proc: TTestProc);
 begin
   SetLength(Tests, Length(Tests) + 1);
   Tests[High(Tests)].Name := Suite + '.' + Name;
   Tests[High(Tests)].Proc := Proc;
   Tests[High(Tests)].Known := NextKnown;
+  { it was meant for this one test only }
   NextKnown := '';
 end;
 
@@ -91,6 +93,7 @@ begin
   WriteLn('  check ', Checks, ' failed: ', What);
 end;
 
+{ every check comes here, so that they can be counted }
 procedure Check(Good: Boolean; const What, Detail: string);
 begin
   Inc(Checks);
@@ -110,6 +113,7 @@ end;
 
 procedure EXPECT_EQ(Wanted, Got: Int64; const What: string);
 begin
+  { the text is only made if it is needed }
   if Wanted = Got then Check(True, '', '')
   else Check(False, What, 'wanted ' + IntToStr(Wanted) + ', got ' + IntToStr(Got));
 end;
@@ -159,6 +163,7 @@ end;
 
 procedure EXPECT_EQ(const Wanted, Got: TStringView16; const What: string);
 begin
+  { nothing at all is not the same as an empty text }
   if (Wanted.HasValue = Got.HasValue) and (Wanted = Got) then Check(True, '', '')
   else Check(False, What, 'wanted ' + Shown(Wanted) + ', got ' + Shown(Got));
 end;
@@ -198,6 +203,7 @@ procedure EXPECT_DOUBLE_EQ(Wanted, Got: Double; const What: string);
   { so that numbers which are neighbours differ by 1, over 0 too }
   function Place(X: Double): Int64;
   begin
+    { the bits of a number, taken as a whole number, are in the same order }
     Result := Int64(DoubleToBits(X));
     if Result < 0 then Result := Low(Int64) - Result;
   end;
@@ -215,6 +221,7 @@ end;
 type
   ECheckFailure = class(Exception);
 
+{ for a test, a CHECK that fails becomes an exception, which can be caught }
 procedure RaiseCheckFailure;
 begin
   raise ECheckFailure.Create('');
@@ -231,10 +238,12 @@ begin
   except
     on ECheckFailure do Died := True;
   end;
+  { from here on it ends the program again }
   CheckFailure := nil;
   Check(Died, What, 'it goes on');
 end;
 
+{ without parts of names every test is chosen }
 function Chosen(const Name: string): Boolean;
 var i: LongInt;
 begin
@@ -255,6 +264,7 @@ begin
     Checks := 0;
     Failures := 0;
     Inc(Ran);
+    { an exception ends only this test, and not the others }
     try
       Tests[i].Proc;
     except
@@ -277,7 +287,9 @@ begin
       Inc(Failed);
     end;
   end;
+  { the last line, which the build scripts look for }
   WriteLn(PlatformName, ': ', Ran, ' tests, ', Failed, ' failed, ', Known, ' known to fail, ', (PlatformMicros - Start) div 1000, ' ms');
+  { no test at all is a failure too }
   if (Failed > 0) or (Ran = 0) then Halt(1);
   Halt(0);
 end;

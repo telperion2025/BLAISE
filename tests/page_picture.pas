@@ -22,6 +22,7 @@ var
   Bitmap: TSkBitmap;
   F: file;
 begin
+  { a list of what is to be drawn, and then the drawing }
   Artifact := TPaintArtifact.Create;
   try
     PaintPage(FView.Obj, FResult.Obj.Box, FEngine.Obj.Images, Artifact, True);
@@ -32,6 +33,7 @@ begin
   end;
   Assign(F, FileName);
   Rewrite(F, 1);
+  { the pixels as they are, line after line }
   BlockWrite(F, Bitmap.Pixmap.Pixels^, PageWidth * PageHeight * 4);
   Close(F);
 end;
@@ -43,12 +45,14 @@ begin
   PageRoot := ParamStr(1);
   AhemFile := ParamStr(4);
   PrepareFonts(ParamStr(2), ParamStr(3));
+  { the pages come after the five that are the same for all }
   for I := 6 to ParamCount do
   begin
     WriteLn('# ', ParamStr(I));
     try
       Page := TPage.Create(ParamStr(I));
       try
+        { folders become a part of the name }
         Page.Draw(ParamStr(5) + '/' + StringReplace(ParamStr(I), '/', '_', [rfReplaceAll]) + '.raw');
       finally
         Page.Free;
@@ -61,6 +65,7 @@ begin
           DumpExceptionBackTrace(Output);
       end;
     end;
+    { so that it can be seen how far it has come }
     Flush(Output);
   end;
 end.

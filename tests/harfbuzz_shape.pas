@@ -34,6 +34,7 @@ type
     function GlyphExtents(Glyph: LongWord; out Extents: THbGlyphExtents): Boolean; override;
   end;
 
+  { keeps the fonts that it has read, as many texts have the same }
   TShaper = class
   private
     FFonts: TDictionary<string, THbFace>;
@@ -59,28 +60,35 @@ begin
   FVorg := Face.Font.Table('VORG');
   FGlyf := Face.Font.Table('glyf');
   FGlyphCount := Face.Font.GlyphCount;
+  { the first kind that the font has is taken }
   Table := Face.Font.Table('cmap');
   for I := 0 to High(kWanted) do
     for J := 0 to LongInt(Table.U16(2)) - 1 do
       if (Table.U16(4 + J * 8) = kWanted[I, 0]) and (Table.U16(6 + J * 8) = kWanted[I, 1]) then
       begin
         Subtable := Table.At32(8 + J * 8);
+        { the usual kinds are read by BLAISE itself }
         if Subtable.U16(0) in [0, 6, 10, 13] then FCharacters := Subtable;
         Exit;
       end;
 end;
 
+{ the glyph of a character }
 function TTestFont.NominalGlyph(C: LongWord; out Glyph: LongWord): Boolean;
 var Lo, Hi, M: LongInt; Start: SizeInt;
 begin
   if FCharacters.IsEmpty then Exit(inherited);
   Glyph := 0;
   case FCharacters.U16(0) of
+    { one byte for each of the first 256 }
     0: if C < 256 then Glyph := FCharacters.U8(6 + C);
+    { a list for some characters in a row }
     6: if (C >= FCharacters.U16(6)) and (C - FCharacters.U16(6) < FCharacters.U16(8)) then
       Glyph := FCharacters.U16(10 + (C - FCharacters.U16(6)) * 2);
+    { the same for characters with large numbers }
     10: if (C >= FCharacters.U32(12)) and (C - FCharacters.U32(12) < FCharacters.U32(16)) then
       Glyph := FCharacters.U16(20 + (C - FCharacters.U32(12)) * 2);
+    { ranges, each with one glyph for all, found by halving }
     13: begin
       Lo := 0;
       Hi := FCharacters.I32(12) - 1;
@@ -105,14 +113,18 @@ function TTestFont.MetricOf(const Table: TFontData; Header: AnsiString; Glyph, D
   Bearing: Boolean): LongInt;
 var Long: LongInt;
 begin
+  { so many have both a width and a bearing; those after them have only a
+    bearing }
   Long := Min(Face.Font.Table(Header).U16(34), Table.Size div 4);
   if Long = 0 then Exit(Default_);
   if Glyph >= Max(FGlyphCount, Long) then Exit(0);
+  { all after the last one have its width }
   if not Bearing then Result := Table.U16(Min(Glyph, Long - 1) * 4)
   else if Glyph < Long then Result := Table.I16(Glyph * 4 + 2)
   else Result := Table.I16(Long * 4 + (Glyph - Long) * 2);
 end;
 
+{ as the settings of a variable font change it }
 function TTestFont.GlyphHAdvance(Glyph: LongWord): LongInt;
 begin
   Result := EmScaleX(MetricOf(FHmtx, 'hhea', Glyph, Face.UnitsPerEm div 2, False)
@@ -125,10 +137,12 @@ begin
   else Result := EmScaleY(-MetricOf(FVmtx, 'vhea', Glyph, Face.UnitsPerEm, False));
 end;
 
+{ the outline of a glyph as the file has it }
 function TTestFont.GlyphData(Glyph: LongInt): TFontData;
 var Loca: TFontData; Start, End_: SizeInt;
 begin
   Loca := Face.Font.Table('loca');
+  { offsets are written short, as halves, or long }
   if Face.Font.Head.U16(50) = 0 then
   begin
     Start := SizeInt(Loca.U16(Glyph * 2)) * 2;
@@ -142,20 +156,24 @@ begin
   else Result := FGlyf.Slice(Start, End_ - Start);
 end;
 
+{ where the glyph hangs when text runs from top to bottom }
 function TTestFont.GlyphVOrigin(Glyph: LongWord; out X, Y: LongInt): Boolean;
 var I: LongInt;
 begin
   Result := inherited;
+  { a table for just that }
   if not FVorg.IsEmpty then
   begin
     Y := EmScaleFY(FVorg.I16(4));
     for I := 0 to LongInt(FVorg.U16(6)) - 1 do
       if FVorg.U16(8 + I * 4) = Glyph then Y := EmScaleFY(FVorg.I16(10 + I * 4));
   end
+  { otherwise from the upper edge and the space above it }
   else if not FVmtx.IsEmpty and not FGlyf.IsEmpty then
     Y := EmScaleFY(GlyphData(Glyph).I16(8) + MetricOf(FVmtx, 'vhea', Glyph, 0, True));
 end;
 
+{ the box around the glyph }
 function TTestFont.GlyphExtents(Glyph: LongWord; out Extents: THbGlyphExtents): Boolean;
 var Data: TFontData; X, X2, Y, Y2: LongInt;
 begin
@@ -164,6 +182,7 @@ begin
   Extents := Default(THbGlyphExtents);
   Result := LongInt(Glyph) < FGlyphCount;
   Data := GlyphData(Glyph);
+  { no outline, so no size }
   if not Result or (Data.U16(0) = 0) then Exit;
   X := Min(Data.I16(2), Data.I16(6));
   X2 := Max(Data.I16(2), Data.I16(6)) - X;
@@ -171,6 +190,7 @@ begin
   Inc(X2, X);
   Y := Max(Data.I16(4), Data.I16(8));
   Y2 := Min(Data.I16(4), Data.I16(8));
+  { rounded outwards, so that nothing sticks out }
   Extents.XBearing := Floor(EmFScaleX(X));
   Extents.YBearing := Floor(EmFScaleY(Y));
   Extents.Width := Ceil(EmFScaleX(X2)) - Extents.XBearing;
@@ -185,6 +205,7 @@ begin
   FBuffer := THarfBuzzBuffer.Create;
 end;
 
+{ the font is not freed with its face }
 destructor TShaper.Destroy;
 var Face: THbFace; Font: TSkrifaFont;
 begin
@@ -212,6 +233,7 @@ begin
   end;
 end;
 
+{ a font with its number and settings; read only the first time }
 function TShaper.FaceOf(const Name: string; Index: LongInt; const Settings: string): THbFace;
 var Stream: TMemoryStream; Bytes: TBytes; Key: string;
 begin
@@ -229,6 +251,7 @@ begin
   FFonts.Add(Key, Result);
 end;
 
+{ characters by their numbers }
 function CharactersOf(const Text: string): TArray<LongWord>;
 var Parts: TArray<string>; I: LongInt;
 begin
@@ -244,6 +267,7 @@ var
   Parts, Values: TArray<string>; Font: THbFont; I, Size: LongInt; Before, Text, After: TArray<LongWord>;
   Features: THbFeatures; Output: TStringBuilder;
 begin
+  { the fields as they are described at the top }
   Parts := Line.Split([#9]);
   FBuffer.Reset;
   Before := CharactersOf(Parts[9]);
@@ -251,6 +275,7 @@ begin
   After := CharactersOf(Parts[11]);
   for I := 0 to High(Text) do FBuffer.Add(Text[I], I);
   FBuffer.ContentType := kHbUnicode;
+  { what is before the text is kept backwards, from the text on }
   for I := 0 to Min(Length(Before), FBuffer.kContextLength) - 1 do
   begin
     FBuffer.Context[0, I] := Before[High(Before) - I];
@@ -272,6 +297,7 @@ begin
   FBuffer.ClusterLevel := THbClusterLevel(StrToInt(Parts[6]));
   for I := 0 to Ord(High(THbBufferFlag)) do
     if StrToInt(Parts[7]) shr I and 1 <> 0 then Include(FBuffer.Flags, THbBufferFlag(I));
+  { finds out what was not said }
   FBuffer.GuessSegmentProperties;
   Features := nil;
   SetLength(Features, Length(Parts) - 12);
@@ -284,7 +310,9 @@ begin
   Output := TStringBuilder.Create;
   try
     Size := StrToInt(Parts[2]);
+    { without a size all is in the units of the font }
     if Size <> 0 then Font.SetScale(Size, Size);
+    { this is what is tested }
     HbShape(Font, FBuffer, Features);
     for I := 0 to FBuffer.Len - 1 do
     begin
@@ -300,6 +328,7 @@ begin
   end;
 end;
 
+{ until there are no more lines }
 var Shaper: TShaper; Line: string;
 begin
   { a division by zero is an infinity, as in C++ }

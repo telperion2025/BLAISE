@@ -19,11 +19,13 @@ uses blaise.testing, base.containers.span, blink.text_encoding, blink.text_resou
 type
   TKind = TResourceContentType;
 
+{ nothing is known about the text but its kind }
 function DecoderOf(Kind: TResourceContentType): TTextResourceDecoder;
 begin
   Result := TTextResourceDecoder.Create(Kind, TTextEncoding.Create(''));
 end;
 
+{ three bytes in front say that it is UTF-8 }
 procedure UTF8Decode;
 var Decoder: TTextResourceDecoder;
 begin
@@ -32,6 +34,7 @@ begin
   EXPECT_TRUE(Decoder.Encoding = Utf8Encoding);
 end;
 
+{ two bytes in front say which half comes first }
 procedure BasicUTF16;
 var Decoder: TTextResourceDecoder;
 begin
@@ -43,6 +46,7 @@ begin
   EXPECT_TRUE(Decoder.Encoding = Utf16BigEndianEncoding);
 end;
 
+{ half of such a sign is no sign, so these are letters }
 procedure BrokenBOMs;
 
   procedure Check(const Bytes: RawByteString; const Expected: UnicodeString);
@@ -59,6 +63,7 @@ begin
   Check(#$fe, WideChar($fe));
 end;
 
+{ the first line of XML says it }
 procedure XMLDecl;
 var Decoder: TTextResourceDecoder;
 begin
@@ -68,6 +73,7 @@ begin
   EXPECT_TRUE(Decoder.Encoding = Utf8Encoding);
 end;
 
+{ the first line of a style sheet says it }
 procedure CSSCharset;
 var Decoder: TTextResourceDecoder;
 begin
@@ -77,6 +83,7 @@ begin
   EXPECT_TRUE(Decoder.Encoding = Utf8Encoding);
 end;
 
+{ where in the page it was said; it should be within the first 1024 bytes }
 procedure MetaCharsetDisposition;
 
   function Disposition(const Html: RawByteString): TMetaCharsetDisposition;
@@ -98,6 +105,7 @@ end;
 
 { --- text_encoding_test --- }
 
+{ what a form is sent in, which cannot be with 16 bits }
 procedure ClosestByteBased;
 
   procedure Check(const Expected, Name: string);

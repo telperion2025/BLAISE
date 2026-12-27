@@ -18,6 +18,7 @@ uses
 const
   kSpace = 'xmlns=''http://www.w3.org/2000/svg''';
 
+{ a picture from the text of a file; the fragment is what stands behind # in its address }
 function ImageOf(const Text: RawByteString; const Fragment: RawByteString = ''): TSVGImage;
 var
   Data: TBytes;
@@ -38,12 +39,14 @@ var
   Canvas: TSkCanvas;
   Place: TRectF;
 begin
+  { keeps the picture alive while it is drawn }
   Holder.Obj := Image;
   Place := TRectF.Create(0, 0, Size, Size);
   Drawing := Image.GetImage(Place.Size, Zoom);
   List := TDisplayItemList.Create;
   Recorder := TPaintRecorder.Create;
   try
+    { drawn into a list first, as a page would do it }
     Drawing.Draw(Recorder, Place, Place, kSkBlendSrcOver, kFilterNone);
     List.Push(MakeDrawRecordOp(Recorder.Finish, True));
     List.EndPaintOfUnpaired(TRect.Create(0, 0, Size, Size));
@@ -58,6 +61,7 @@ begin
   Result := IntToHex(Bitmap.Pixmap.Addr32(Size div 2, Size div 2)^, 8);
 end;
 
+{ it needs an svg with its namespace, and must be right as XML }
 procedure IsSizeAvailable;
 begin
   EXPECT_TRUE(ImageOf('<svg ' + kSpace + '></svg>').IsValid);
@@ -77,6 +81,7 @@ begin
   EXPECT_EQ('FFFF0000', ColorOf(ImageOf(kText), 100, 1));
 end;
 
+{ width and height, if it says them, and how they belong together }
 function SizeOf_(Image: TSVGImage): string;
 begin
   Result := '';
@@ -92,6 +97,7 @@ end;
 procedure NaturalSize;
 begin
   EXPECT_EQ('30x20 30:20', SizeOf_(ImageOf('<svg ' + kSpace + ' width=''30'' height=''20''/>')));
+  { the height is not said, only the shape }
   EXPECT_EQ('30x 4:3', SizeOf_(ImageOf('<svg ' + kSpace + ' width=''30'' viewBox=''0 0 4 3''/>')));
   EXPECT_EQ('x 0:0', SizeOf_(ImageOf('<svg ' + kSpace + '/>')));
   { it may be stretched as one likes }
@@ -99,6 +105,7 @@ begin
     'preserveAspectRatio=''none''/>')));
 end;
 
+{ a part of the picture by its name, or written into the address }
 procedure Views;
 const
   kText = '<svg ' + kSpace + ' viewBox=''0 0 20 10''><style>:target{fill:lime}</style><rect id=''a'' width=''10'' ' +
@@ -108,6 +115,7 @@ begin
   EXPECT_EQ('x 10:10', SizeOf_(ImageOf(kText, 'v')));
   EXPECT_EQ('FF0000FF', ColorOf(ImageOf(kText, 'v'), 10, 1));
   EXPECT_EQ('FFFF0000', ColorOf(ImageOf(kText, 'svgView(viewBox(0,0,10,10))'), 10, 1));
+  { the part that is meant can look different }
   EXPECT_EQ('FF00FF00', ColorOf(ImageOf('<svg ' + kSpace + '><style>:target{fill:lime}</style>' +
     '<rect id=''a'' width=''50'' height=''50'' fill=''red''/></svg>', 'a'), 20, 2.5));
 end;

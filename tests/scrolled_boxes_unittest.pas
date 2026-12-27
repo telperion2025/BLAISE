@@ -20,6 +20,7 @@ uses
   blink.layout_object, blink.layout_result, blink.layout_unit, blink.paint_layer, blink.scrollable_overflow,
   blink.sticky_position, gfx.geometry;
 
+{ place and size in whole pixels, for comparing }
 function Text(const R: TPhysicalRect): string;
 var
   Around: TRect;
@@ -28,6 +29,7 @@ begin
   Result := Format('%d,%d %dx%d', [Around.X, Around.Y, Around.Width, Around.Height]);
 end;
 
+{ what was laid out for this element }
 function FragmentOf(const Id: UnicodeString): TPhysicalBoxFragment;
 begin
   Result := PaintOf(BoxOf(Id)).Fragment;
@@ -35,6 +37,7 @@ end;
 
 { --- LayoutBoxBackgroundPaintLocationTest }
 
+{ where the background is drawn: with the box, with what is scrolled, or in both places }
 type
   TLocation = (kNowhere, kBorderBox, kContents, kBoth);
 
@@ -44,70 +47,82 @@ var
   Layers: TPaintLayerTree;
   InBorderBox, InContents: Boolean;
 begin
+  { a box of 300 pixels with 1000 in it, so it can be scrolled }
   LoadPage('<style>#scroller { overflow: scroll; width: 300px; height: 300px; will-change: transform; }' +
     '.spacer { height: 1000px; }</style><div id="scroller" style="' + Style + '"><div class="spacer"></div></div>');
   Layers := TPaintLayerTree.Create(LayoutView, LayoutPage(LayoutView).Box);
   Painter := TBoxDecorationPainter.Create(StyleEngine.Images);
   Painter.LocateBackground(FragmentOf('scroller'), InBorderBox, InContents);
+  { the numbers of the kinds are made so that this fits }
   EXPECT_EQ(Ord(Expected), Ord(InBorderBox) + 2 * Ord(InContents));
   Painter.Free;
   Layers.Free;
 end;
 
+{ the background is only behind the content, but the box could show it elsewhere }
 procedure ContentBoxClipZeroPadding;
 begin
   CheckLocation(kBorderBox,
     'background: white content-box; padding: 10px;');
 end;
 
+{ this one says itself that it moves with the content }
 procedure AttachmentLocalContentBoxClipNonZeroPadding;
 begin
   CheckLocation(kContents,
     'background: white local content-box; padding: 10px;');
 end;
 
+{ the picture stays where it is }
 procedure NonLocalImage;
 begin
   CheckLocation(kBorderBox,
     'background: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUg), white local;');
 end;
 
+{ both move }
 procedure LocalImageAndColor;
 begin
   CheckLocation(kContents,
     'background: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUg) local, white local;');
 end;
 
+{ the color reaches as far as what is scrolled }
 procedure LocalImageAndNonLocalClipPaddingColor;
 begin
   CheckLocation(kContents,
     'background: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUg) local, white padding-box; padding: 10px;');
 end;
 
+{ the color ends before the padding, and does not move }
 procedure LocalImageAndNonLocalClipContentColorNonZeroPadding;
 begin
   CheckLocation(kBorderBox,
     'background: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUg) local, white content-box; padding: 10px;');
 end;
 
+{ without a border there is no difference }
 procedure BorderBoxClipColorNoBorder;
 begin
   CheckLocation(kContents,
     'background: white border-box;');
 end;
 
+{ nobody sees what is behind the border }
 procedure BorderBoxClipColorSolidBorder;
 begin
   CheckLocation(kContents,
     'background: white border-box; border: 10px solid black;');
 end;
 
+{ the color shines through the border, so it is needed there too }
 procedure BorderBoxClipColorTranslucentBorder;
 begin
   CheckLocation(kBoth,
     'background: white border-box; border: 10px solid rgba(0, 0, 0, 0.5);');
 end;
 
+{ the same between the dashes }
 procedure BorderBoxClipColorDashedBorder;
 begin
   CheckLocation(kBoth,
@@ -126,6 +141,7 @@ begin
     'background: white content-box; padding: 10px;');
 end;
 
+{ drawn twice it would look darker }
 procedure TranslucentColorAndTranslucentBorder;
 begin
   CheckLocation(kBorderBox,
@@ -138,18 +154,21 @@ begin
     'background: local linear-gradient(blue, red), rgba(0, 128, 0, 0.5); border: 10px solid transparent');
 end;
 
+{ the shadow stays with the box }
 procedure InsetBoxShadow;
 begin
   CheckLocation(kBorderBox,
     'background: white; box-shadow: 10px 10px black inset');
 end;
 
+{ a shadow outside changes nothing }
 procedure OutsetBoxShadow;
 begin
   CheckLocation(kContents,
     'background: white; box-shadow: 10px 10px black');
 end;
 
+{ a border from a picture may have holes }
 procedure BorderImage;
 begin
   CheckLocation(kBorderBox,
@@ -167,10 +186,12 @@ var
 begin
   { as in Chromium's tests }
   LoadPage(UnicodeString(Html), True);
+  { the place of each box must be known }
   Layers := TPaintLayerTree.Create(LayoutView, LayoutPage(LayoutView).Box);
   EXPECT_TRUE(HasStickyPosition(BoxOf('sticky').Style), 'sticky');
   EXPECT_TRUE(StickyConstraintsOf(BoxOf('sticky'), Constraints), 'it sticks to something');
   EXPECT_TRUE(Constraints.Scroller = BoxOf('scroller'), 'to the box that scrolls');
+  { sticks to the left, so nothing from top to bottom matters }
   if not BoxOf('sticky').Style.Left.IsAuto then
   begin
     Constraints.Room.Top := LayoutUnit(0);
@@ -180,6 +201,7 @@ begin
   end
   else
   begin
+    { sticks to the top, so nothing from left to right matters }
     Constraints.Room.Left := LayoutUnit(0);
     Constraints.Room.Width := LayoutUnit(0);
     Constraints.Box.Left := LayoutUnit(0);
@@ -210,6 +232,7 @@ begin
     { only what is in #scroller has been scrolled }
     if StickyScroller(BoxOf(Ids[I])) = BoxOf('scroller') then
       Before.Top := LayoutUnit(Scrolled);
+    { how far it moves so that it stays where it can be seen }
     Offset := ComputeStickyOffset(BoxOf(Ids[I]), Before);
     EXPECT_EQ(0, Offset.Left.ToInt);
     EXPECT_EQ(Expected[I], Offset.Top.ToInt);
@@ -217,6 +240,7 @@ begin
   Layers.Free;
 end;
 
+{ the room in which it may move, its own place, and the part that is shown }
 procedure StickyPositionConstraints;
 begin
   CheckConstraints(
@@ -228,6 +252,7 @@ begin
     '0,115 0x370', '0,115 0x100', '0,0 0x100');
 end;
 
+{ with lines from top to bottom, the first one on the right }
 procedure StickyPositionVerticalRLConstraints;
 begin
   CheckConstraints(
@@ -240,6 +265,7 @@ begin
     '0,115 0x370', '0,115 0x100', '0,0 0x100');
 end;
 
+{ the box is in a line of text }
 procedure StickyPositionInlineConstraints;
 begin
   CheckConstraints(
@@ -264,6 +290,7 @@ begin
     '0,100 0x400', '0,100 0x10', '0,0 0x100');
 end;
 
+{ what makes it look larger does not count }
 procedure StickyPositionTransforms;
 begin
   CheckConstraints(
@@ -276,6 +303,7 @@ begin
     '0,115 0x370', '0,115 0x100', '');
 end;
 
+{ sizes that depend on that of the box around }
 procedure StickyPositionPercentageStyles;
 begin
   CheckConstraints(
@@ -287,6 +315,7 @@ begin
     '0,145 0x330', '0,145 0x100', '');
 end;
 
+{ the room is all of what is scrolled }
 procedure StickyPositionContainerIsScroller;
 begin
   CheckConstraints(
@@ -296,6 +325,7 @@ begin
     '0,0 0x1100', '0,0 0x100', '');
 end;
 
+{ its line has a box of its own, which nobody has named }
 procedure StickyPositionAnonymousContainer;
 begin
   CheckConstraints(
@@ -308,6 +338,7 @@ begin
     '0,115 0x370', '0,165 0x100', '');
 end;
 
+{ a cell of a table that sticks to the left }
 procedure StickyPositionTableContainers;
 begin
   CheckConstraints(
@@ -318,6 +349,7 @@ begin
     '0,0 50x0', '0,0 50x0', '');
 end;
 
+{ one sticks within the other, and moves with it }
 procedure StickyPositionNested;
 const
   kPage =
@@ -330,6 +362,7 @@ begin
   CheckOffsets(kPage, 100, ['stickyParent', 'stickyChild'], [50, 0]);
 end;
 
+{ the inner one wants to be lower }
 procedure StickyPositionChildHasLargerTop;
 const
   kPage =
@@ -342,6 +375,7 @@ begin
   CheckOffsets(kPage, 100, ['stickyParent', 'stickyChild'], [50, 25]);
 end;
 
+{ the outer one wants to be lower }
 procedure StickyPositionParentHasLargerTop;
 const
   kPage =
@@ -354,6 +388,7 @@ begin
   CheckOffsets(kPage, 100, ['stickyParent', 'stickyChild'], [75, 0]);
 end;
 
+{ the inner one cannot leave the outer one }
 procedure StickyPositionChildPushingOutsideParent;
 const
   kPage =
@@ -366,6 +401,7 @@ begin
   CheckOffsets(kPage, 100, ['stickyParent', 'stickyChild'], [50, 25]);
 end;
 
+{ three of them }
 procedure StickyPositionTripleNestedDiv;
 const
   kPage =
@@ -378,6 +414,7 @@ begin
   CheckOffsets(kPage, 100, ['outmostSticky', 'middleSticky', 'innerSticky'], [50, 0, 25]);
 end;
 
+{ the head of a table, with three places to which the page is scrolled }
 procedure StickyPositionNestedStickyTable;
 const
   kPage =
@@ -394,6 +431,7 @@ begin
   CheckOffsets(kPage, 350, ['stickyDiv', 'stickyTh'], [200, 100]);
 end;
 
+{ a table in the head of a table }
 procedure StickyPositionComplexTableNesting;
 const
   kPage =
@@ -409,6 +447,7 @@ begin
   CheckOffsets(kPage, 150, ['outerStickyTh', 'innerStickyTh'], [100, 25]);
 end;
 
+{ parts of a line, with one between them that sticks to nothing }
 procedure StickyPositionNestedInlineElements;
 const
   kPage =
@@ -422,6 +461,7 @@ begin
   CheckOffsets(kPage, 50, ['outerInline', 'innerInline'], [0, 25]);
 end;
 
+{ the ones inside do not scroll with the box, but stick to the window }
 procedure StickyPositionNestedFixedPos;
 const
   kPage =
@@ -438,6 +478,7 @@ end;
 
 { --- how far it goes }
 
+{ what is outside of the list's text must be counted too }
 procedure MarkerContainerScrollableOverflowRect;
 var
   Layers: TPaintLayerTree;
@@ -452,6 +493,7 @@ begin
   Layers.Free;
 end;
 
+{ how large all of it is, and whether there is something to scroll }
 procedure CheckOverflow(const Expected: string; const Style, Content: UnicodeString; Scrolls: Boolean = True);
 var
   Layers: TPaintLayerTree;
@@ -467,8 +509,10 @@ end;
 { measured in Chromium with scrollWidth and scrollHeight }
 procedure OverflowOfContent;
 begin
+  { it fits }
   CheckOverflow('5,5 100x80', '', '', False);
   CheckOverflow('5,5 100x200', '', '<div id="in"></div>');
+  { the padding counts too }
   CheckOverflow('5,5 120x220', 'padding: 10px', '<div id="in"></div>');
   CheckOverflow('5,5 100x200', 'overflow: hidden', '<div id="in"></div>', False);
   CheckOverflow('5,5 100x200', 'visibility: hidden', '<div id="in"></div>', False);

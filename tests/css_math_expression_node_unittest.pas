@@ -74,6 +74,7 @@ begin
   Result := True;
 end;
 
+{ as if it was the third of seven children }
 function TResolver.SiblingIndex: LongInt;
 begin
   Result := 3;
@@ -84,6 +85,7 @@ begin
   Result := 7;
 end;
 
+{ the tests need a resolver, which is freed whatever happens }
 procedure WithResolver(Zoom: Single; Proc: TWithResolver);
 var Resolver: TResolver;
 begin
@@ -115,12 +117,14 @@ begin
   Result := TCSSNumericLiteralValue.Create(Value, UnitType);
 end;
 
+{ a calculation that adds two values of different units }
 function Sum(A: Double; UnitA: TUnitType; B: Double; UnitB: TUnitType): TCSSPrimitiveValue;
 begin
   Result := TCSSMathFunctionValue.Create(TOperation.CreateArithmeticOperation(TNumeric.Create(A, UnitA),
     TNumeric.Create(B, UnitB), TCalculationOperator.kAdd), TCSSValueRange.kAll);
 end;
 
+{ one whose result must not be less than 0 }
 function NonNegativeDifference(A: Double; UnitA: TUnitType; B: Double; UnitB: TUnitType): TCSSPrimitiveValue;
 begin
   Result := TCSSMathFunctionValue.Create(TOperation.CreateArithmeticOperation(TNumeric.Create(A, UnitA),
@@ -129,6 +133,7 @@ end;
 
 { of css_math_expression_node_test.cc }
 
+{ a sum of pixels and percent is the simplest kind of calculation }
 procedure AccumulatePixelsAndPercent(Resolver: TCSSLengthResolver);
 
   function Value(A: Double; UnitType: TUnitType): TNode;
@@ -147,6 +152,7 @@ procedure AccumulatePixelsAndPercent(Resolver: TCSSLengthResolver);
     Simple: TPixelsAndPercent;
   begin
     Expression := Node.ToCalculationExpression(Resolver);
+    { it became the simple kind, and not a tree }
     EXPECT_TRUE(Expression is TCalculationExpressionPixelsAndPercentNode);
     Simple := TCalculationExpressionPixelsAndPercentNode(Expression).Value;
     EXPECT_DOUBLE_EQ(Pixels, Simple.Pixels);
@@ -157,6 +163,7 @@ procedure AccumulatePixelsAndPercent(Resolver: TCSSLengthResolver);
   end;
 
 begin
+  { the zoom is 5, so all lengths are five times as long }
   Check(Value(10, TUnitType.kPixels), 50, 0);
   Check(Make(Value(10, TUnitType.kPixels), Value(20, TUnitType.kPixels), TCalculationOperator.kAdd), 150, 0);
   Check(Make(Value(1, TUnitType.kInches), Value(2, TUnitType.kNumber), TCalculationOperator.kMultiply), 960, 0);
@@ -193,6 +200,7 @@ begin
     end;
 end;
 
+{ the same number from the parser and from what the layout uses }
 procedure CheckNumber(Resolver: TCSSLengthResolver; const Text: UnicodeString; Wanted: Double;
   CanHavePercentage: Boolean = False);
 var Node: TNode;
@@ -205,11 +213,13 @@ begin
   if not CanHavePercentage then EXPECT_FALSE(Node.HasPercentage);
 end;
 
+{ rounding to steps, and what is left over }
 procedure SteppedValueFunctions(Resolver: TCSSLengthResolver);
 begin
   CheckNumber(Resolver, 'round(10, 10)', 10);
   CheckNumber(Resolver, 'calc(round(up, 101, 10))', 110);
   CheckNumber(Resolver, 'calc(round(down, 106, 10))', 100);
+  { mod and rem differ only for numbers below 0 }
   CheckNumber(Resolver, 'mod(18,5)', 3);
   CheckNumber(Resolver, 'rem(18,5)', 3);
 end;
@@ -244,6 +254,7 @@ begin
   WithResolver(1, SteppedValueFunctionsToCalculationExpression);
 end;
 
+{ percent are not known yet, so the function is written back as it was }
 procedure CSSMathExpressionNode_TestSteppedValueFunctionsSerialization;
 const
   Texts: array[0..5] of UnicodeString = ('round(10%, 10%)', 'round(up, 10%, 10%)', 'round(down, 10%, 10%)',
@@ -253,6 +264,7 @@ begin
   for Text in Texts do EXPECT_EQ(Text, Parse(Text).CssText);
 end;
 
+{ roots, powers and logarithms }
 procedure ExponentialFunctions(Resolver: TCSSLengthResolver);
 begin
   CheckNumber(Resolver, 'hypot(3, 4)', 5);
@@ -267,6 +279,7 @@ begin
   WithResolver(1, ExponentialFunctions);
 end;
 
+{ what can be calculated only later stays as it is }
 procedure CSSMathExpressionNode_TestExponentialFunctionsSerialization;
 begin
   EXPECT_EQ('hypot(3em, 4rem)', Parse('hypot(3em, 4rem)').CssText);
@@ -277,6 +290,7 @@ begin
   EXPECT_TRUE(Parse('hypot(hypot(3%, 4%), 5em)').HasPercentage);
 end;
 
+{ 30 and 40 pixels, once em is known }
 procedure ExponentialFunctionsToCalculationExpression(Resolver: TCSSLengthResolver);
 var Expression: TCalculationExpressionNode;
 begin
@@ -290,6 +304,7 @@ begin
   WithResolver(1, ExponentialFunctionsToCalculationExpression);
 end;
 
+{ a part of a colour by its name, there and back }
 procedure ColorChannelKeywordConversion(Resolver: TCSSLengthResolver);
 var
   Node, Back: TNode;
@@ -308,10 +323,12 @@ begin
   WithResolver(1, ColorChannelKeywordConversion);
 end;
 
+{ how far a value is between two others, from 0 to 1 }
 procedure ProgressNotation(Resolver: TCSSLengthResolver);
 begin
   CheckNumber(Resolver, 'progress(1px, 0px, 4px)', 0.25);
   CheckNumber(Resolver, 'progress(10deg, 0deg, 10deg)', 1);
+  { it does not go below 0 or above 1 }
   CheckNumber(Resolver, 'progress(progress(10%, 0%, 40%) * 1px, 0.5px, 1px)', 0);
 end;
 
@@ -320,6 +337,7 @@ begin
   WithResolver(1, ProgressNotation);
 end;
 
+{ other functions within it, with percent }
 procedure ProgressNotationComplex(Resolver: TCSSLengthResolver);
 var Node: TNode;
 begin
@@ -333,6 +351,7 @@ begin
   WithResolver(1, ProgressNotationComplex);
 end;
 
+{ the old way to write it, and units that do not fit together }
 procedure CSSMathExpressionNode_TestInvalidProgressNotation;
 begin
   EXPECT_TRUE(Parse('progress(1px from 0px to 4px)') = nil);
@@ -340,6 +359,7 @@ begin
   EXPECT_TRUE(Parse('progress(10deg from 0 to 10deg)') = nil);
 end;
 
+{ a function of percent that gives a plain number }
 procedure FunctionsWithNumberReturn(Resolver: TCSSLengthResolver);
 
   procedure Check(const Text, Serialized: UnicodeString; Category: TCalculationResultCategory; Wanted: Double);
@@ -385,6 +405,7 @@ begin
   end;
 end;
 
+{ the parts are known, so the calculation is done at once }
 procedure ColorChannelExpressionWithSubstitution(Resolver: TCSSLengthResolver);
 var
   Node: TNode;
@@ -403,11 +424,13 @@ begin
   WithResolver(1, ColorChannelExpressionWithSubstitution);
 end;
 
+{ hsl has no part that is called r }
 procedure CSSMathExpressionNode_TestColorChannelExpressionWithInvalidChannelName;
 begin
   EXPECT_TRUE(Parse('r / 2', [], HslChannels(True)) = nil);
 end;
 
+{ the parts are not known yet, so their names stay in the tree }
 procedure ColorChannelExpressionWithoutSubstitution(Resolver: TCSSLengthResolver);
 var
   Node, Keyword: TNode;
@@ -423,6 +446,7 @@ begin
   EXPECT_TRUE(Expression.CalculationOperator = TCalculationOperator.kMultiply);
   EXPECT_TRUE(Length(Expression.Children) = 2);
   Inner := Expression.Children[0] as TCalculationExpressionOperationNode;
+  { dividing became multiplying with the reciprocal }
   EXPECT_TRUE(Inner.CalculationOperator = TCalculationOperator.kMultiply);
   EXPECT_TRUE(Length(Inner.Children) = 2);
   EXPECT_TRUE((Inner.Children[0] as TCalculationExpressionColorChannelKeywordNode).Value = TColorChannelKeyword.kH);
@@ -444,6 +468,7 @@ const
   kIntermediate = TCalculationResultCategory.kCalcIntermediate;
   kOther = TCalculationResultCategory.kCalcOther;
 
+{ the order must not matter for a sum }
 procedure CheckTypeSum(A, B: TCalculationResultCategory; IsValid: Boolean; Wanted: TCalculationResultCategory);
 var X, Y: TCSSMathType;
 begin
@@ -455,6 +480,7 @@ begin
   EXPECT_TRUE(Y.Category = Wanted);
 end;
 
+{ a length and percent can be added, but not a length and a number }
 procedure CSSMathExpressionNode_CSSMathTypeSum;
 begin
   CheckTypeSum(kNumber, kLength, False, kOther);
@@ -465,6 +491,7 @@ begin
   CheckTypeSum(kPercent, kPercent, True, kPercent);
 end;
 
+{ units are multiplied and cancelled like numbers }
 procedure CSSMathExpressionNode_CSSMathTypeProduct;
 var N, L, P: TCSSMathType;
 begin
@@ -481,12 +508,14 @@ begin
   EXPECT_TRUE((L * L / L / L).Category = kNumber);
   EXPECT_TRUE((L * L / (L * L)).Category = kNumber);
   EXPECT_TRUE((L * (L / L) * N).Category = kLength);
+  { a square of a length is allowed on the way, but not as a result }
   EXPECT_TRUE((L * L).Category = kIntermediate);
   EXPECT_TRUE((P * L).Category = kIntermediate);
   EXPECT_TRUE((P * P).Category = kIntermediate);
   EXPECT_TRUE((N / L).Category = kIntermediate);
 end;
 
+{ sums and products together }
 procedure CSSMathExpressionNode_CSSMathTypeComplex;
 var N, L: TCSSMathType;
 begin
@@ -496,6 +525,7 @@ begin
   EXPECT_TRUE(((L + L) * (N + N)).Category = kLength);
 end;
 
+{ percent can also stand for a part of an angle }
 procedure CSSMathExpressionNode_CSSMathTypePercentAngle;
 var N, A, PA: TCSSMathType;
 begin
@@ -514,6 +544,7 @@ begin
   EXPECT_TRUE((PA * A).Category = kIntermediate);
 end;
 
+{ no unit fits, and it must not crash }
 procedure CSSMathExpressionNode_ResolvedUnitTypeSafeFallback;
 begin
   EXPECT_TRUE(Parse('10% * 10px').ResolvedUnitType = TUnitType.kUnknown);
@@ -521,6 +552,7 @@ end;
 
 { of css_primitive_value_test.cc }
 
+{ which units are for time }
 procedure CSSPrimitiveValueTest_IsTime;
 begin
   EXPECT_FALSE(Number(5, TUnitType.kNumber).IsTime);
@@ -529,12 +561,14 @@ begin
   EXPECT_TRUE(Number(5, TUnitType.kMilliseconds).IsTime);
 end;
 
+{ the units of a calculation count too }
 procedure CSSPrimitiveValueTest_IsTimeCalc;
 begin
   EXPECT_TRUE(Sum(1, TUnitType.kSeconds, 1000, TUnitType.kMilliseconds).IsTime);
   EXPECT_FALSE(Sum(1, TUnitType.kDegrees, 1000, TUnitType.kGradians).IsTime);
 end;
 
+{ a property that takes no less than 0 gets 0 }
 procedure ClampToNonNegative(Resolver: TCSSLengthResolver);
 begin
   EXPECT_DOUBLE_EQ(0, NonNegativeDifference(4926, TUnitType.kMilliseconds, 5, TUnitType.kSeconds)
@@ -547,6 +581,7 @@ begin
   WithResolver(1, ClampToNonNegative);
 end;
 
+{ which units are for how fine a screen is }
 procedure CSSPrimitiveValueTest_IsResolution;
 begin
   EXPECT_FALSE(Number(5, TUnitType.kNumber).IsResolution);
@@ -567,6 +602,7 @@ begin
   EXPECT_TRUE(Length.IsCalculated);
   EXPECT_DOUBLE_EQ(50, Length.GetPixelsAndPercent.Pixels);
   EXPECT_DOUBLE_EQ(10, Length.GetPixelsAndPercent.Percent);
+  { back again, without the zoom }
   Converted := TCSSPrimitiveValue.CreateFromLength(Length, Resolver.Zoom);
   EXPECT_TRUE(Converted.IsCalculated);
   EXPECT_EQ('calc(10% + 100px)', Converted.CssText);
@@ -577,6 +613,7 @@ begin
   WithResolver(0.5, Zooming);
 end;
 
+{ units that cancel each other leave the length alone }
 procedure TypedArithmeticCancels(Resolver: TCSSLengthResolver);
 var Simple: TPixelsAndPercent;
 begin
@@ -590,6 +627,7 @@ begin
   WithResolver(1, TypedArithmeticCancels);
 end;
 
+{ these once made the browser crash }
 procedure TypedArithmeticMixedUnits(Resolver: TCSSLengthResolver);
 const
   Texts: array[0..12] of UnicodeString = ('(1px + 1%) * 2s / 1ms', '((1px + 1%) / 2s) * 1ms',
@@ -616,6 +654,7 @@ begin
   WithResolver(1, TypedArithmeticMixedUnits);
 end;
 
+{ what is infinite or no number becomes the largest there is, or 0 }
 procedure LengthClamp(Resolver: TCSSLengthResolver);
 begin
   EXPECT_DOUBLE_EQ(kMaxDouble, Sum(Infinity, TUnitType.kPixels, 1, TUnitType.kPixels).ComputeLength(Resolver));
@@ -631,6 +670,7 @@ begin
   WithResolver(1, LengthClamp);
 end;
 
+{ the value itself is not changed }
 procedure CSSPrimitiveValueTest_GetDoubleValueWithoutClamping;
 begin
   EXPECT_TRUE(IsNan(Number(NaN, TUnitType.kPixels).DoubleValue));
@@ -650,6 +690,7 @@ begin
   ParseValue(Text).AccumulateLengthUnitTypes(Result);
 end;
 
+{ units that depend on the box around it }
 procedure CSSPrimitiveValueTest_HasContainerRelativeUnits;
 const
   With_: array[0..7] of UnicodeString = ('1cqw', '1cqh', '1cqi', '1cqb', '1cqmin', '1cqmax', '1px + 1cqw',
@@ -661,6 +702,7 @@ begin
   for Text in Without do EXPECT_FALSE(ParseValue(Text).HasContainerRelativeUnits, string(Text));
 end;
 
+{ which units occur in a calculation }
 procedure CSSPrimitiveValueTest_HasViewportUnits;
 begin
   EXPECT_TRUE(UnitsIn('min(1px, 1vw) + 1dvh') = [TUnitType.kPixels, TUnitType.kViewportWidth,
@@ -668,6 +710,7 @@ begin
   EXPECT_TRUE(UnitsIn('1cm + 2em + 1lvmax') = [TUnitType.kPixels, TUnitType.kEms, TUnitType.kLargeViewportMax]);
 end;
 
+{ em is 10 pixels here, so the sign is that of 2 }
 procedure ComputeMethodsWithLengthResolver(Resolver: TCSSLengthResolver);
 var Value: TCSSPrimitiveValue;
 begin
@@ -681,6 +724,7 @@ begin
   WithResolver(1, ComputeMethodsWithLengthResolver);
 end;
 
+{ everything in the unit that its kind is counted in }
 procedure ComputeValueToCanonicalUnit(Resolver: TCSSLengthResolver);
 begin
   EXPECT_DOUBLE_EQ(0, ParseValue('20px - 2em').ComputeValueInCanonicalUnit(Resolver));
@@ -694,10 +738,12 @@ end;
 
 { BLAISE's own }
 
+{ numbers are written with six digits, as the original does }
 procedure CSSPrimitiveValueTest_CssText;
 begin
   EXPECT_EQ('1.5px', Number(1.5, TUnitType.kPixels).CssText);
   EXPECT_EQ('0em', Number(-0.0, TUnitType.kEms).CssText);
+  { from a million on with an exponent }
   EXPECT_EQ('1e+06px', Number(1000000, TUnitType.kPixels).CssText);
   EXPECT_EQ('999999px', Number(999999, TUnitType.kPixels).CssText);
   EXPECT_EQ('-1.23457e+12px', Number(-1234567890123, TUnitType.kPixels).CssText);
@@ -707,13 +753,16 @@ begin
   EXPECT_EQ('0.333333%', Number(1 / Double(3), TUnitType.kPercentage).CssText);
   EXPECT_EQ('infinity * 1px', Number(Infinity, TUnitType.kPixels).CssText);
   EXPECT_EQ('NaN', Number(NaN, TUnitType.kNumber).CssText);
+  { usual numbers are shared, so it is the very same object }
   EXPECT_TRUE(Number(12, TUnitType.kPixels) = Number(12, TUnitType.kPixels));
   EXPECT_TRUE(Number(12.5, TUnitType.kPixels).SameAs(Number(12.5, TUnitType.kPixels)));
+  { the same number with another unit is something else }
   EXPECT_FALSE(Number(12, TUnitType.kPixels).SameAs(Number(12, TUnitType.kEms)));
   EXPECT_TRUE(ParseValue('1em + 2px').SameAs(ParseValue('1em + 2px')));
   EXPECT_FALSE(ParseValue('1em + 2px').SameAs(ParseValue('1em + 3px')));
 end;
 
+{ how many children there are and which one it is, known only for an element }
 procedure Siblings(Resolver: TCSSLengthResolver);
 var Node: TNode;
 begin
@@ -721,6 +770,7 @@ begin
   EXPECT_EQ('(10px * sibling-index() * (1 / sibling-count()))', Node.CssText);
   EXPECT_TRUE(Node.IsElementDependent);
   EXPECT_DOUBLE_EQ(Double(30) / 7, Node.ComputeDouble(Resolver));
+  { not allowed where there is no element }
   EXPECT_TRUE(Parse('sibling-index()') = nil);
 end;
 
@@ -747,6 +797,7 @@ begin
     TMathParsingFlag.kAllowCalcSize]);
 end;
 
+{ a size that is calculated from auto or the content }
 procedure CalcSize(Resolver: TCSSLengthResolver);
 var Node: TNode;
 begin
@@ -755,6 +806,7 @@ begin
   EXPECT_TRUE(Node.ToCalcValue(Resolver, TLengthValueRange.kNonNegative, False).HasAuto);
   EXPECT_EQ('calc-size(any, 3px)', ParseCalcSize('any, 1px + 2px', []).CssText);
   EXPECT_EQ('calc-size(10px, 20% + size)', ParseCalcSize('10px, size + 20%', []).CssText);
+  { auto only where it is allowed, and any has no size }
   EXPECT_TRUE(ParseCalcSize('auto, size * 2', []) = nil);
   EXPECT_TRUE(ParseCalcSize('any, size', []) = nil);
   EXPECT_TRUE(ParseCalcSize('-webkit-min-content, size', [TMathParsingFlag.kAllowContentInCalcSize]) = nil);

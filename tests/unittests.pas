@@ -34,6 +34,7 @@ uses
   v8.source_text_module_unittest, v8_numbers_unittest, weak_ptr_unittest, wtf_unittest, xml_document_parser_unittest;
 
 begin
+  { each unit says which tests it has, and then they run }
   platform_unittest.RegisterTests;
   affine_transform_unittest.RegisterTests;
   auto_reset_unittest.RegisterTests;

@@ -16,6 +16,7 @@ implementation
 uses
   SysUtils, blaise.testing, v8.bytecode_array_writer, v8.bytecodes;
 
+{ how a register is written into an instruction and read again }
 procedure Registers;
 var
   I: LongInt;
@@ -24,6 +25,7 @@ begin
     EXPECT_EQ(I, OperandToRegister(RegisterToOperand(I)));
 end;
 
+{ parameters are registers with other numbers }
 procedure Parameters;
 var
   I: LongInt;
@@ -32,6 +34,7 @@ begin
     EXPECT_EQ(I, ParameterOfRegister(OperandToRegister(RegisterToOperand(RegisterOfParameter(I)))));
 end;
 
+{ no parameter may look like a local variable }
 procedure RegistersParametersNoOverlap;
 var
   Seen: set of Byte;
@@ -54,6 +57,7 @@ begin
     Add(RegisterOfParameter(I));
 end;
 
+{ some operands become wider with the prefix, and others stay as they are }
 procedure ScalableAndNonScalable;
 var
   Scale: TOperandScale;
@@ -61,6 +65,7 @@ var
 begin
   for Scale := TOperandScale.kSingle to TOperandScale.kQuadruple do
   begin
+    { 1, 2 or 4 bytes }
     Size := 1 shl Ord(Scale);
     EXPECT_EQ(1 + 2 + 2 * Size, BytecodeSize(TBytecode.kCallRuntime, Scale));
     EXPECT_EQ(1 + 2 * Size + 1, BytecodeSize(TBytecode.kCreateObjectLiteral, Scale));
@@ -68,6 +73,7 @@ begin
   end;
 end;
 
+{ how many bytes a number with a sign needs, at the limits of each width }
 procedure ScaleForSignedOperand;
 
   procedure Expect(Scale: TOperandScale; Value: LongInt);
@@ -89,6 +95,7 @@ begin
   Expect(TOperandScale.kQuadruple, Low(LongInt));
 end;
 
+{ the same without a sign }
 procedure ScaleForUnsignedOperands;
 
   procedure Expect(Scale: TOperandScale; Value: LongWord);
@@ -105,6 +112,7 @@ begin
   Expect(TOperandScale.kQuadruple, High(LongWord));
 end;
 
+{ what kinds of jumps there are }
 procedure Jumps;
 begin
   EXPECT_TRUE(IsJump(TBytecode.kJump), 'Jump');
@@ -117,9 +125,11 @@ begin
   EXPECT_FALSE(IsJumpImmediate(TBytecode.kJumpIfTrueConstant), 'JumpIfTrueConstant');
   EXPECT_TRUE(IsJumpIfToBoolean(TBytecode.kJumpIfToBooleanFalse), 'JumpIfToBooleanFalse');
   EXPECT_FALSE(IsJumpIfToBoolean(TBytecode.kJumpIfFalse), 'JumpIfFalse');
+  { if the distance is too large, it is among the constants }
   EXPECT_TRUE(JumpWithConstant(TBytecode.kJumpIfNull) = TBytecode.kJumpIfNullConstant, 'with constant');
 end;
 
+{ which instructions read or change the accumulator }
 procedure SampleBytecodes;
 
   procedure Expect(Code: TBytecode; Uses_: TRegisterUses);
@@ -133,6 +143,7 @@ begin
   Expect(TBytecode.kAdd, [TRegisterUse.kRead, TRegisterUse.kWrite]);
 end;
 
+{ which operands grow with the prefix, and whether they have a sign }
 procedure ScalableOperands;
 begin
   EXPECT_TRUE(IsScalableSigned(TOperandType.kImm), 'Imm');
@@ -145,6 +156,7 @@ begin
   EXPECT_FALSE(IsScalableUnsigned(TOperandType.kImm), 'Imm');
 end;
 
+{ the place in the source that belongs to an instruction }
 procedure SourceInfo;
 var
   X: TBytecodeSourceInfo;
@@ -154,6 +166,7 @@ begin
   EXPECT_TRUE(X.IsStatement and X.IsValid, 'a statement');
   X.Invalidate;
   EXPECT_FALSE(X.IsStatement or X.IsValid, 'nothing');
+  { the later one replaces the earlier }
   X.MakeStatement(1);
   X.MakeStatement(2);
   EXPECT_EQ(2, X.Position);

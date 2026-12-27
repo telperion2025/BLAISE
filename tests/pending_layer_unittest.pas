@@ -17,6 +17,7 @@ uses
   SysUtils, blaise.testing, test_paint_artifact, blink.paint_artifact, blink.paint_property_nodes,
   blink.pending_layer, skia.color;
 
+{ a piece that may still be joined with others before it becomes a layer }
 type
   TPendingLayerTest = class
   private
@@ -51,6 +52,7 @@ end;
 
 function TPendingLayerTest.IsComposited(Node: TTransformNode): Boolean;
 begin
+  { has it a reason to be a layer of its own? }
   Result := Node.Reasons <> [];
 end;
 
@@ -60,6 +62,7 @@ begin
   FLayer := TPendingLayer.Create(FArtifact, 0, kPlainLayer);
 end;
 
+{ True if they fit together, and then they are one }
 function TPendingLayerTest.Merge(Chunk: LongInt): Boolean;
 var
   Guest: TPendingLayer;
@@ -79,6 +82,7 @@ begin
   Result := ToText(FLayer.OpaqueRect);
 end;
 
+{ the numbers of all pieces in it, without anything between them }
 function TPendingLayerTest.Chunks: string;
 var
   I: LongInt;
@@ -98,6 +102,7 @@ begin
   Result := FLayer.State = FArtifact.Trees.Root;
 end;
 
+{ what covers everything grows only if the whole layer stays covered }
 procedure MergeTest;
 var
   T: TPendingLayerTest;
@@ -130,6 +135,7 @@ begin
   T.Free;
 end;
 
+{ the second piece is moved, and the place of both is told in the space around them }
 procedure MergeWithGuestTransform;
 var
   T: TPendingLayerTest;
@@ -146,6 +152,7 @@ begin
   T.Free;
 end;
 
+{ the first piece is moved }
 procedure MergeWithHomeTransform;
 var
   T: TPendingLayerTest;
@@ -162,6 +169,7 @@ begin
   T.Free;
 end;
 
+{ both are moved, each to another side }
 procedure MergeWithBothTransforms;
 var
   T: TPendingLayerTest;
@@ -178,6 +186,7 @@ begin
   T.Free;
 end;
 
+{ far from each other, but so small that the empty pixels cost nothing }
 procedure MergeSparseTinyLayers;
 var
   T: TPendingLayerTest;
@@ -196,6 +205,7 @@ begin
   T.Free;
 end;
 
+{ most of the layer would be empty }
 procedure DontMergeSparse;
 var
   T: TPendingLayerTest;
@@ -215,6 +225,7 @@ begin
   T.Free;
 end;
 
+{ far from each other, whatever effect is around them }
 procedure CheckSparse(HasEffect: Boolean; Reasons: TCompositingReasons);
 var
   T: TPendingLayerTest;
@@ -251,6 +262,7 @@ begin
   CheckSparse(True, []);
 end;
 
+{ which part has no holes, and grows with each piece }
 procedure KnownOpaque;
 var
   T: TPendingLayerTest;
@@ -265,6 +277,7 @@ begin
   T.FTest.Bounds(0, 0, 50, 60);
   T.FTest.Opaque(0, 0, 50, 60);
   T.Build;
+  { the first one says nothing about it }
   EXPECT_TRUE(T.FLayer.OpaqueRect.IsEmpty);
 
   EXPECT_TRUE(T.Merge(1));
@@ -279,6 +292,7 @@ begin
   T.Free;
 end;
 
+{ a layer with a single color needs no pixels at all }
 procedure SolidColor;
 var
   T: TPendingLayerTest;
@@ -299,9 +313,11 @@ begin
   EXPECT_TRUE(Layer.IsSolidColor);
   EXPECT_TRUE(Layer.BackgroundColor.ToSkColor = kWhite);
   Layer.Free;
+  { two colors }
   Layer := TPendingLayer.Create(T.FArtifact, 2, kPlainLayer);
   EXPECT_FALSE(Layer.IsSolidColor);
   Layer.Free;
+  { joined there are two colors again }
   EXPECT_TRUE(T.Merge(1));
   EXPECT_FALSE(T.FLayer.IsSolidColor);
   T.Free;

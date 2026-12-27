@@ -14,11 +14,13 @@ implementation
 uses
   blaise.testing, v8.objects, v8.heap, v8.roots, v8.isolate, v8.message_template, v8.string_;
 
+{ what the tests hold on to, and what was given back to them }
 var
   Root: array[0..1] of TTagged;
   FinalizedCount: LongInt;
   FinalizedSize: PtrUInt;
 
+{ the roots are made only once for all tests }
 procedure SetUp;
 begin
   InitializeStacks;
@@ -41,12 +43,14 @@ var
   Waste: array[0..4095] of LongWord;
   I: LongInt;
 begin
+  { the sum is looked at, so that the compiler does not leave all of this out }
   for I := 0 to High(Waste) do
     Waste[I] := I * 2;
   if Waste[17] = 1 then
     WriteLn;
 end;
 
+{ 400 byte arrays of all sizes, each filled with a number of its own }
 procedure MakeSizes;
 var
   I: LongInt;
@@ -61,6 +65,7 @@ begin
   end;
 end;
 
+{ what is held must stay as it is while everything around it is freed and used again }
 procedure AllSizes;
 var
   I, J, Bad: LongInt;
@@ -88,6 +93,7 @@ begin
   TearDown;
 end;
 
+{ each entry holds the one before it, and a number }
 procedure MakeList(Count: LongInt);
 var
   I: LongInt;
@@ -104,6 +110,7 @@ var
   I: LongInt;
   V: TTagged;
 begin
+  { from the last one back to the first }
   V := Root[0];
   Result := True;
   for I := Count downto 1 do
@@ -151,6 +158,7 @@ begin
   TearDown;
 end;
 
+{ nothing but variables hold these, so the stack must be looked through }
 procedure OnlyOnTheStack;
 var
   V: array[0..9] of TTagged;
@@ -161,6 +169,7 @@ begin
   for I := 0 to 9 do
     V[I] := NewArrayOf([NewHeapNumber(I)]);
   CollectGarbage;
+  { would use the free cells, if there were any by mistake }
   for I := 0 to 20000 do
     NewHeapNumber(-1);
   IsGood := True;
@@ -170,6 +179,7 @@ begin
   TearDown;
 end;
 
+{ the first cell points at something that nobody holds, the second at something that the first one holds }
 procedure MakeWeak;
 var
   Cell: PWeakCell;
@@ -183,18 +193,21 @@ begin
   Cell.Target := PWeakCell(At(Root[0])).Holdings;
 end;
 
+{ a weak cell does not hold what it points at }
 procedure WeakCells;
 begin
   SetUp;
   MakeWeak;
   ClearStack;
   CollectGarbage;
+  { it is gone, and the cell knows it }
   EXPECT_EQ(PWeakCell(At(Root[0])).Target, 0);
   EXPECT_TRUE(NumberValue(PWeakCell(At(Root[0])).Holdings) = 2, 'this one is held');
   EXPECT_EQ(PWeakCell(At(Root[1])).Target, PWeakCell(At(Root[0])).Holdings);
   TearDown;
 end;
 
+{ a table in which a value is held only as long as its key is }
 procedure MakeEphemerons;
 var
   Table: PFixedArray;
@@ -204,15 +217,19 @@ begin
   Root[0] := NewFixedArrayOf(3 + 40, 0, TInstanceType.EPHEMERON_TABLE);
   Table := FixedArray(Root[0]);
   Table.Items[0] := Smi(20);
+  { twenty keys }
   for I := 0 to 19 do
     Table.Items[3 + I * 2] := NewHeapNumber(I);
+  { the first ten hang together, each held by the entry behind it }
   for I := 1 to 9 do
     Table.Items[4 + I * 2] := Table.Items[3 + (I - 1) * 2];
+  { the others are held by nobody }
   for I := 10 to 19 do
     Table.Items[4 + I * 2] := NewHeapNumber(100 + I);
   Root[1] := Table.Items[3 + 9 * 2];
 end;
 
+{ one key keeps nine others alive, step by step }
 procedure Ephemerons;
 var
   Table: PFixedArray;
@@ -234,6 +251,7 @@ begin
   TearDown;
 end;
 
+{ is told about each piece of memory that is not V8's own }
 procedure Finalize(Address: Pointer; Size: PtrUInt);
 begin
   Inc(FinalizedCount);
@@ -241,6 +259,7 @@ begin
   FreeMem(Address);
 end;
 
+{ a hundred that nobody holds, and one that is held }
 procedure MakeForeigns;
 var
   I: LongInt;
@@ -250,6 +269,7 @@ begin
   Root[0] := NewForeign(7, GetMem(1000), 1000);
 end;
 
+{ memory from elsewhere is given back when its object goes }
 procedure Foreigns;
 begin
   SetUp;
@@ -268,6 +288,7 @@ begin
   TearDown;
 end;
 
+{ with a garbage collection every few objects, mistakes show at once }
 procedure Stress;
 var
   I: LongInt;
@@ -288,10 +309,12 @@ begin
   TearDown;
 end;
 
+{ an error leaves all procedures up to the one that waits for it }
 procedure Exceptions;
 var
   Steps: LongInt;
 
+  { calls itself a hundred times, so that much of the stack must be left }
   procedure Deep(Depth: LongInt);
   begin
     if Depth = 0 then
@@ -305,6 +328,7 @@ var
     Deep(100);
   end;
 
+  { catches it and throws it once more }
   procedure Outer;
   begin
     if TryRun(Inner) then
@@ -324,6 +348,7 @@ begin
   SetUp;
   Steps := 0;
   EXPECT_FALSE(TryRun(Outer), 'it is thrown twice');
+  { only one line was run after the first catch }
   EXPECT_EQ(Steps, 10);
   EXPECT_EQ(CaughtException, Smi(42));
   EXPECT_FALSE(IsInTry, 'nobody is there any more');

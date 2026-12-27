@@ -20,6 +20,7 @@ uses
   url.url_canon, url.url_constants, url.gurl, url.origin, url.scheme_host_port,
   blaise.testing;
 
+{ the kinds of cases; the lists of them follow }
 type
   TPair = record
     Input, Expected: PAnsiChar;
@@ -56,6 +57,7 @@ type
   end;
 
 const
+  { an address, another one that is seen from there, and where that leads }
   kResolveCases: array[0..68] of TResolveCase = (
     (Base: 'http://www.google.com/'; Relative: 'foo.html'; ExpectedValid: true; Expected: 'http://www.google.com/foo.html'),
     (Base: 'http://www.google.com/foo/'; Relative: 'bar'; ExpectedValid: true; Expected: 'http://www.google.com/foo/bar'),
@@ -126,6 +128,8 @@ const
     (Base: 'git://host/'; Relative: '////..'; ExpectedValid: true; Expected: 'git:///'),
     (Base: 'git://host/'; Relative: '////../..'; ExpectedValid: true; Expected: 'git:///'),
     (Base: 'git://host/'; Relative: '////../../..'; ExpectedValid: true; Expected: 'git:///'));
+  { what belongs together for safety: scheme, host and port, without names and
+    passwords }
   kOriginCases: array[0..9] of TPair = (
     (Input: 'http://www.google.com'; Expected: 'http://www.google.com/'),
     (Input: 'javascript:window.alert("hello,world");'; Expected: ''),
@@ -137,6 +141,7 @@ const
     (Input: 'filesystem:http://user:pass@google.com:21/blah#baz'; Expected: 'http://google.com:21/'),
     (Input: 'blob:null/guid-goes-here'; Expected: ''),
     (Input: 'blob:http://origin/guid-goes-here'; Expected: ''));
+  { what the next page may learn about where the user came from }
   kReferrerCases: array[0..9] of TPair = (
     (Input: 'http://www.google.com'; Expected: 'http://www.google.com/'),
     (Input: 'http://user:pass@www.google.com:21/blah#baz'; Expected: 'http://www.google.com:21/blah'),
@@ -148,12 +153,14 @@ const
     (Input: 'unknown-scheme://foo.html'; Expected: ''),
     (Input: 'file:///tmp/test.html'; Expected: ''),
     (Input: 'https://www.google.com'; Expected: 'https://www.google.com/'));
+  { the same without everything behind the host }
   kEmptyPathCases: array[0..4] of TPair = (
     (Input: 'http://www.google.com'; Expected: 'http://www.google.com/'),
     (Input: 'javascript:window.alert("hello, world");'; Expected: ''),
     (Input: 'http://www.google.com/foo/bar.html?baz=22'; Expected: 'http://www.google.com/'),
     (Input: 'filesystem:http://www.google.com/temporary/bar.html?baz=22'; Expected: 'filesystem:http://www.google.com/temporary/'),
     (Input: 'filesystem:file:///temporary/bar.html?baz=22'; Expected: 'filesystem:file:///temporary/'));
+  { without the last part of the path }
   kFilenameCases: array[0..26] of TPair = (
     (Input: 'https://www.google.com'; Expected: 'https://www.google.com/'),
     (Input: 'https://www.google.com/'; Expected: 'https://www.google.com/'),
@@ -182,6 +189,7 @@ const
     (Input: 'data:foobar'; Expected: ''),
     (Input: 'scheme:opaque_data'; Expected: ''),
     (Input: 'foobar'; Expected: ''));
+  { without what stands behind # }
   kRefCases: array[0..28] of TPair = (
     (Input: 'https://www.google.com/index.html'; Expected: 'https://www.google.com/index.html'),
     (Input: 'https://www.google.com/index.html#maps/'; Expected: 'https://www.google.com/index.html'),
@@ -212,6 +220,7 @@ const
     (Input: 'data:foobar'; Expected: 'data:foobar'),
     (Input: 'scheme:opaque_data'; Expected: 'scheme:opaque_data'),
     (Input: 'foobar'; Expected: ''));
+  { another host in an address of a kind that nobody knows }
   kReplaceHostCases: array[0..5] of TReplaceCase = (
     (Base: 'git:/'; Replacement: 'host'; Expected: 'git://host/'),
     (Base: 'git:/a'; Replacement: 'host'; Expected: 'git://host/a'),
@@ -219,6 +228,7 @@ const
     (Base: 'git:///'; Replacement: 'host'; Expected: 'git://host/'),
     (Base: 'git://h/a'; Replacement: 'host'; Expected: 'git://host/a'),
     (Base: 'git://u:p@h:80/'; Replacement: ''; Expected: 'git:///'));
+  { another path there; it must not look like a host }
   kReplacePathCases: array[0..7] of TReplaceCase = (
     (Base: 'git:/'; Replacement: 'a'; Expected: 'git:/a'),
     (Base: 'git:/'; Replacement: ''; Expected: 'git:/'),
@@ -228,6 +238,8 @@ const
     (Base: 'git:///'; Replacement: 'a'; Expected: 'git:///a'),
     (Base: 'git://host'; Replacement: 'a'; Expected: 'git://host/a'),
     (Base: 'git://host/b'; Replacement: 'a'; Expected: 'git://host/a'));
+  { what is sent to the server; for an address within another, the inner one
+    too }
   kPathCases: array[0..6] of TInnerCase = (
     (Input: 'http://www.google.com'; Expected: '/'; InnerExpected: nil),
     (Input: 'http://www.google.com/'; Expected: '/'; InnerExpected: nil),
@@ -236,6 +248,7 @@ const
     (Input: 'http://www.google.com/foo/bar.html?query#ref'; Expected: '/foo/bar.html?query'; InnerExpected: nil),
     (Input: 'filesystem:http://www.google.com/temporary/foo/bar.html?query#ref'; Expected: '/foo/bar.html?query'; InnerExpected: '/temporary'),
     (Input: 'filesystem:http://www.google.com/temporary/foo/bar.html?query'; Expected: '/foo/bar.html?query'; InnerExpected: '/temporary'));
+  { the port that is used if none is written }
   kPortTests: array[0..14] of TPortCase = (
     (Spec: 'http://www.google.com/'; ExpectedIntPort: 80),
     (Spec: 'http://www.google.com:80/'; ExpectedIntPort: 80),
@@ -252,6 +265,7 @@ const
     (Spec: 'data:www.google.com'; ExpectedIntPort: PORT_UNSPECIFIED),
     (Spec: 'filesystem:http://www.google.com:90/t/foo'; ExpectedIntPort: PORT_UNSPECIFIED),
     (Spec: 'filesystem:file:///t/foo'; ExpectedIntPort: PORT_UNSPECIFIED));
+  { is the host a number instead of a name? }
   kIPTests: array[0..7] of TFlagCase = (
     (Spec: 'http://www.google.com/'; Expected: false),
     (Spec: 'http://192.168.9.1/'; Expected: true),
@@ -261,6 +275,7 @@ const
     (Spec: 'http://[2001:db8::1]/'; Expected: true),
     (Spec: ''; Expected: false),
     (Spec: 'some random input!'; Expected: false));
+  { the host with and without its square brackets }
   kHostCases: array[0..9] of THostCase = (
     (Input: 'http://www.google.com'; ExpectedHost: 'www.google.com'; ExpectedPlainHost: 'www.google.com'),
     (Input: 'http://[2001:db8::1]/'; ExpectedHost: '[2001:db8::1]'; ExpectedPlainHost: '2001:db8::1'),
@@ -272,9 +287,11 @@ const
     (Input: 'http://[/'; ExpectedHost: '['; ExpectedPlainHost: '['),
     (Input: 'http://]/'; ExpectedHost: ']'; ExpectedPlainHost: ']'),
     (Input: ''; ExpectedHost: ''; ExpectedPlainHost: ''));
+  { the port is wrong, but the parts can still be read }
   kInvalidCases: array[0..1] of TInvalidCase = (
     (Url: 'http:google.com:foo'; Spec: 'http://google.com:foo/'; Scheme: 'http'; Host: 'google.com'; Port: 'foo'; Path: '/'),
     (Url: 'https:google.com:foo'; Spec: 'https://google.com:foo/'; Scheme: 'https'; Host: 'google.com'; Port: 'foo'; Path: '/'));
+  { all behind the scheme, without what stands behind # }
   kContentCases: array[0..12] of TPair = (
     (Input: 'null'; Expected: ''),
     (Input: 'not-a-standard-scheme:this is arbitrary content'; Expected: 'this is arbitrary content'),
@@ -289,6 +306,7 @@ const
     (Input: 'javascript:alert(''#'');'; Expected: 'alert(''#'');'),
     (Input: 'blob://http://example.com/GUID'; Expected: 'http//example.com/GUID'),
     (Input: 'git://host/path#fragment'; Expected: 'host/path'));
+  { the path of kinds that a browser does not take apart }
   kNonStandardPathCases: array[0..10] of TPair = (
     (Input: 'null'; Expected: ''),
     (Input: 'not-a-standard-scheme:this is arbitrary content'; Expected: 'this is arbitrary content'),
@@ -301,6 +319,7 @@ const
     (Input: 'blob://http://example.com/GUID'; Expected: '//example.com/GUID'),
     (Input: 'git://host/path#fragment'; Expected: '/path'),
     (Input: 'filesystem:http://example.com/path'; Expected: '/'));
+  { are they the same, whatever stands behind #? }
   kEqualCases: array[0..21] of TEqualCase = (
     (UrlA: 'http://a.com'; UrlB: 'http://a.com'; AreEqual: true),
     (UrlA: 'http://a.com'; UrlB: 'http://b.com'; AreEqual: false),
@@ -324,6 +343,7 @@ const
     (UrlA: 'data:text/html,a#foo'; UrlB: 'data:text/html,a#bar'; AreEqual: true),
     (UrlA: 'data:text/html,a#foo'; UrlB: 'data:text/html,a#foo'; AreEqual: true),
     (UrlA: 'data:text/html,a#foo'; UrlB: 'data:text/html,b#foo'; AreEqual: false));
+  { addresses that are good, and those that are not }
   kValid: array[0..10] of PAnsiChar = (
     'http://google.com',
     'unknown://google.com',
@@ -346,11 +366,13 @@ const
     '://google.com',
     'path');
 
+{ the address as it is written afterwards, even if it is wrong }
 function TypesTestCase(const Src: TStringView): RawByteString;
 begin
   Result := GURL(Src).PossiblyInvalidSpec;
 end;
 
+{ the usual kinds are forgiving about slashes, and unknown ones are not }
 procedure TestTypes;
 begin
   EXPECT_EQ(SV('something:///HOSTNAME.com/'), TypesTestCase(SV('something:///HOSTNAME.com/')));
@@ -359,6 +381,7 @@ begin
   EXPECT_EQ(SV('http://hostname.com/'), TypesTestCase(SV('http://HOSTNAME.com')));
   EXPECT_EQ(SV('http://hostname.com/'), TypesTestCase(SV('http:///HOSTNAME.com')));
 {$ifdef WINDOWS}
+  { Windows also takes a path of its own }
   EXPECT_EQ(SV('file:///C:/foo.txt'), TypesTestCase(SV('c:\foo.txt')));
   EXPECT_EQ(SV('file:///Z:/foo.txt'), TypesTestCase(SV('Z|foo.txt')));
   EXPECT_EQ(SV('file://server/foo.txt'), TypesTestCase(SV('\\server\foo.txt')));
@@ -366,6 +389,7 @@ begin
 {$endif}
 end;
 
+{ each part of an address by itself }
 procedure TestComponents;
 var EmptyUrl, Url, UrlSpecialPass, UrlPathCollapse, UrlIdna, UrlNonAscii, UrlPercentEscaped: TGURL;
 begin
@@ -387,23 +411,29 @@ begin
   EXPECT_EQ(SV('/foo;bar'), Url.Path);
   EXPECT_EQ(SV('q=a'), Url.Query);
   EXPECT_EQ(SV('ref'), Url.Ref);
+  { signs in a password that would mean something else are written as numbers }
   UrlSpecialPass := GURL(SV('http://user:%40!$&''()*+,;=:@google.com:12345'));
   EXPECT_TRUE(UrlSpecialPass.IsValid);
   EXPECT_EQ(SV('%40!$&%27()*+,%3B%3D%3A'), UrlSpecialPass.Password);
   EXPECT_EQ(SV('google.com'), UrlSpecialPass.Host);
   EXPECT_EQ(SV('12345'), UrlSpecialPass.Port);
+  { the dots in the path are worked out }
   UrlPathCollapse := GURL(SV('http://example.com/a/./b/c/d/../../e'));
   EXPECT_EQ(SV('/a/b/e'), UrlPathCollapse.Path);
+  { a host with an umlaut is written as the network needs it }
   UrlIdna := GURL(SV('http://B'#$C3#$BC'cher.exAMple/'));
   EXPECT_EQ(SV('xn--bcher-kva.example'), UrlIdna.Host);
+  { other letters are written as numbers }
   UrlNonAscii := GURL(SV('http://example.com/foo/a'#$CE#$B2'c%2Etxt?q=r'#$F0#$9F#$99#$82's'));
   EXPECT_EQ(SV('/foo/a%CE%B2c%2Etxt'), UrlNonAscii.Path);
   EXPECT_EQ(SV('q=r%F0%9F%99%82s'), UrlNonAscii.Query);
+  { what was written as a number stays so, but for the dots }
   UrlPercentEscaped := GURL(SV('http://example.com/a/./%2e/i%2E%2F%2fj?q=r%2Es'));
   EXPECT_EQ(SV('/a/i%2E%2F%2fj'), UrlPercentEscaped.Path);
   EXPECT_EQ(SV('q=r%2Es'), UrlPercentEscaped.Query);
 end;
 
+{ one that was never given an address }
 procedure TestEmpty;
 var Url: TGURL;
 begin
@@ -421,6 +451,7 @@ begin
   EXPECT_EQ(SV(''), Url.Ref);
 end;
 
+{ a copy has all parts, also that of a wrong one }
 procedure TestCopy;
 var Url, Url2, Invalid, Invalid2: TGURL;
 begin
@@ -452,6 +483,7 @@ begin
   EXPECT_EQ(SV(''), Invalid2.Ref);
 end;
 
+{ the same if something was there before }
 procedure TestAssign;
 var Url, Url2, Invalid, Invalid2: TGURL;
 begin
@@ -496,6 +528,7 @@ begin
   EXPECT_EQ(SV('example.com'), A.InnerUrl.Host);
 end;
 
+{ with an address in the address, which must be copied too }
 procedure TestCopyFileSystem;
 var Url, Url2, Inner: TGURL;
 begin
@@ -525,6 +558,7 @@ begin
   EXPECT_EQ(SV(''), Inner.Ref);
 end;
 
+{ the two lists from above }
 procedure TestIsValid;
 var C: PAnsiChar;
 begin
@@ -532,6 +566,7 @@ begin
   for C in kInvalid do EXPECT_FALSE(GURL(Z(C)).IsValid, C);
 end;
 
+{ too many slashes in front of the host do no harm }
 procedure TestExtraSlashesBeforeAuthority;
 var Url: TGURL;
 begin
@@ -540,6 +575,7 @@ begin
   EXPECT_EQ(SV('/'), Url.Path);
 end;
 
+{ a wrong address still has parts }
 procedure TestComponentGettersWorkEvenForInvalidURL;
 var
   C: TInvalidCase;
@@ -562,6 +598,7 @@ begin
   end;
 end;
 
+{ the list from above, once in UTF-8 and once in UTF-16 }
 procedure TestResolve;
 var
   C: TResolveCase;
@@ -583,6 +620,7 @@ begin
   end;
 end;
 
+{ from here on each test goes through one of the lists }
 procedure TestGetOrigin;
 var C: TPair;
 begin
@@ -613,6 +651,7 @@ begin
   for C in kRefCases do EXPECT_EQ(Z(C.Expected), GURL(Z(C.Input)).GetWithoutRef.Spec);
 end;
 
+{ some parts are replaced or taken out, and the rest stays }
 procedure TestReplacements;
 var
   C: TReplaceCase;
@@ -698,6 +737,7 @@ begin
   end;
 end;
 
+{ the space at the end stays when the part behind # is taken out }
 procedure TestClearFragmentOnDataUrl;
 var
   Url, UrlNoRef, ImportUrl, ReparsedUrl: TGURL;
@@ -710,16 +750,19 @@ begin
   UrlNoRef := Url.ReplaceComponents(repl);
   EXPECT_TRUE(UrlNoRef.IsValid);
   EXPECT_EQ(SV('data: one '), UrlNoRef.Spec);
+  { made of its parts, as another process gets it }
   ImportUrl := TGURL.Create(UrlNoRef.Spec, UrlNoRef.ParsedForPossiblyInvalidSpec, UrlNoRef.IsValid);
   EXPECT_TRUE(ImportUrl.IsValid);
   EXPECT_TRUE(UrlNoRef = ImportUrl);
   EXPECT_EQ(SV('data: one '), ImportUrl.Spec);
   EXPECT_EQ(SV(' one '), ImportUrl.Path);
+  { read again it loses the space, so it is another address }
   ReparsedUrl := GURL(UrlNoRef.Spec);
   EXPECT_TRUE(ReparsedUrl.IsValid);
   EXPECT_EQ(SV('data: one'), ReparsedUrl.Spec);
 end;
 
+{ with the query, but without what stands behind # }
 procedure TestPathForRequest;
 var
   C: TInnerCase;
@@ -766,6 +809,7 @@ begin
   end;
 end;
 
+{ is it this host, or one that belongs to it? }
 procedure TestDomainIs;
 var Url1, Url2, Url3, Url4, Url5, InvalidUrl, UrlWithEscapeChars: TGURL;
 begin
@@ -777,17 +821,20 @@ begin
   EXPECT_FALSE(Url3.DomainIs(SV('google.com')));
   Url4 := GURL(SV('http://www.iamnotgoogle.com/foo'));
   EXPECT_FALSE(Url4.DomainIs(SV('google.com')));
+  { the question must be in small letters }
   Url5 := GURL(SV('http://www.google.com/foo'));
   EXPECT_FALSE(Url5.DomainIs(SV('Google.com')));
   InvalidUrl := GURL(SV('google.com'));
   EXPECT_FALSE(InvalidUrl.IsValid);
   EXPECT_FALSE(InvalidUrl.DomainIs(SV('google.com')));
+  { signs that are allowed, although they look odd }
   UrlWithEscapeChars := GURL(SV('https://www.,.test'));
   EXPECT_TRUE(UrlWithEscapeChars.IsValid);
   EXPECT_EQ(UrlWithEscapeChars.Host, SV('www.,.test'));
   EXPECT_TRUE(UrlWithEscapeChars.DomainIs(SV(',.test')));
 end;
 
+{ a dot at the end means the same host, but only one }
 procedure TestDomainIsTerminatingDotBehavior;
 var UrlWithDot, UrlWithoutDot, UrlWithTwoDots: TGURL;
 begin
@@ -802,6 +849,7 @@ begin
   EXPECT_FALSE(UrlWithTwoDots.DomainIs(SV('google.com')));
 end;
 
+{ the inner address counts }
 procedure TestDomainIsWithFilesystemScheme;
 var Url1, Url2: TGURL;
 begin
@@ -811,6 +859,7 @@ begin
   EXPECT_FALSE(Url2.DomainIs(SV('google.com')));
 end;
 
+{ line ends and tabulators are left out }
 procedure TestNewlines;
 var Url1, Url2, Url3, Url4: TGURL;
 begin
@@ -820,6 +869,7 @@ begin
   Url2 := Url1.Resolve(SV(' '#10' /fo'#9'o'#13' '));
   EXPECT_EQ(SV('http://www.google.com/foo'), Url2.Spec);
   EXPECT_FALSE(Url2.ParsedForPossiblyInvalidSpec.PotentiallyDanglingMarkup);
+  { with a line end and a < it could be text that a page did not mean to send }
   Url3 := GURL(SV(' '#9' ht'#10'tp://'#9'www.goo'#13'gle.com/as'#10'df< '#10' '));
   EXPECT_EQ(SV('http://www.google.com/asdf%3C'), Url3.Spec);
   EXPECT_TRUE(Url3.ParsedForPossiblyInvalidSpec.PotentiallyDanglingMarkup);
@@ -828,6 +878,7 @@ begin
   EXPECT_TRUE(Url4.ParsedForPossiblyInvalidSpec.PotentiallyDanglingMarkup);
 end;
 
+{ only the kinds that are known to have a host }
 procedure TestIsStandard;
 var A, B, C, D: TGURL;
 begin
@@ -841,6 +892,7 @@ begin
   EXPECT_FALSE(d.IsStandard);
 end;
 
+{ is it a web page? }
 procedure TestSchemeIsHTTPOrHTTPS;
 begin
   EXPECT_TRUE(GURL(SV('http://bar/')).SchemeIsHTTPOrHTTPS);
@@ -848,6 +900,7 @@ begin
   EXPECT_FALSE(GURL(SV('ftp://bar/')).SchemeIsHTTPOrHTTPS);
 end;
 
+{ what is known about the scheme must go along }
 procedure TestSchemeIsHTTPOrHTTPSAfterSwap;
 var Url1, Url2: TGURL;
 begin
@@ -860,6 +913,7 @@ begin
   EXPECT_TRUE(Url2.SchemeIsHTTPOrHTTPS);
 end;
 
+{ it must be found out again }
 procedure TestSchemeIsHTTPOrHTTPSAfterReplaceComponents;
 var
   Url, NewUrl: TGURL;
@@ -872,6 +926,7 @@ begin
   EXPECT_FALSE(NewUrl.SchemeIsHTTPOrHTTPS);
 end;
 
+{ the new address has its own }
 procedure TestSchemeIsHTTPOrHTTPSAfterResolve;
 var Url, NewUrl, NewUrl2: TGURL;
 begin
@@ -883,6 +938,7 @@ begin
   EXPECT_FALSE(NewUrl2.SchemeIsHTTPOrHTTPS);
 end;
 
+{ for connections that stay open }
 procedure TestSchemeIsWSOrWSS;
 begin
   EXPECT_TRUE(GURL(SV('WS://BAR/')).SchemeIsWSOrWSS);
@@ -890,6 +946,7 @@ begin
   EXPECT_FALSE(GURL(SV('http://bar/')).SchemeIsWSOrWSS);
 end;
 
+{ are they encrypted? }
 procedure TestSchemeIsCryptographic;
 begin
   EXPECT_TRUE(GURL(SV('https://foo.bar.com/')).SchemeIsCryptographic);
@@ -902,6 +959,7 @@ begin
   EXPECT_FALSE(GURL(SV('ws://foo.bar.com/')).SchemeIsCryptographic);
 end;
 
+{ the same for the name alone }
 procedure TestSchemeIsCryptographicStatic;
 begin
   EXPECT_TRUE(TGURL.SchemeIsCryptographic('https'));
@@ -918,6 +976,7 @@ begin
   EXPECT_FALSE(GURL(SV('http://bar/')).SchemeIsBlob);
 end;
 
+{ what comes without the network, but not from a file }
 procedure TestSchemeIsLocal;
 begin
   EXPECT_TRUE(GURL(SV('BLOB://BAR/')).SchemeIsLocal);
@@ -961,6 +1020,7 @@ begin
   end;
 end;
 
+{ a wrong name is written with the sign for a wrong character }
 procedure TestInvalidHost;
 var Url: TGURL;
 begin
@@ -1002,6 +1062,7 @@ end;
 
 { ---- gurl_abstract_tests.h ---- }
 
+{ the empty page: what stands behind ? and # does not matter }
 procedure TestIsAboutBlankTest;
 const
   kAboutBlankUrls: array[0..4] of PAnsiChar = ('about:blank', 'about:blank?foo', 'about:blank#foo', 'about:blank/#foo',
@@ -1015,6 +1076,7 @@ begin
   for C in kNotAboutBlankUrls do EXPECT_FALSE(GURL(Z(C)).IsAboutBlank, C);
 end;
 
+{ the page whose text stands in the page around it }
 procedure TestIsAboutSrcdocTest;
 const
   kAboutSrcdocUrls: array[0..4] of PAnsiChar = ('about:srcdoc', 'about:srcdoc/', 'about:srcdoc?foo', 'about:srcdoc/#foo',

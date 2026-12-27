@@ -15,18 +15,21 @@ uses
   blaise.testing, base.rand_util, skia.aaclip, skia.canvas, skia.color, skia.paint, skia.path, skia.pixmap, skia.rect,
   skia.region, skia.rrect;
 
+{ small enough to look at each point }
 const
   kSize = 24;
 
 type
   TPoints = array [0..kSize - 1, 0..kSize - 1] of Boolean;
 
+{ some lie partly outside, and some are empty }
 function RandomRect: TSkIRect;
 begin
   Result := TSkIRect.MakeXYWH(RandIntInclusive(-3, kSize), RandIntInclusive(-3, kSize), RandIntInclusive(0, 14),
     RandIntInclusive(0, 14));
 end;
 
+{ is this point in the rectangle? }
 function Within(const R: TSkIRect; X, Y: LongInt): Boolean;
 begin
   Result := (X >= R.Left) and (X < R.Right) and (Y >= R.Top) and (Y < R.Bottom);
@@ -60,10 +63,12 @@ begin
   Before := -1;
   for I := 0 to High(Region) do
   begin
+    { nothing empty may be left in it }
     if Region[I].IsEmpty then
       Exit(False);
     if I = 0 then
       Continue;
+    { the next one in the same band }
     if Region[I].Top = Region[I - 1].Top then
     begin
       if (Region[I].Bottom <> Region[I - 1].Bottom) or (Region[I].Left <= Region[I - 1].Right) then
@@ -73,12 +78,14 @@ begin
     begin
       if Region[I].Top < Region[I - 1].Bottom then
         Exit(False);
+      { a new band begins }
       Before := First;
       First := I;
     end;
     if (Before >= 0) and ((I = High(Region)) or (Region[I + 1].Top <> Region[I].Top)) and
       (Region[Before].Bottom = Region[First].Top) and (First - Before = I - First + 1) then
     begin
+      { two bands that are the same should have been one }
       Same := True;
       for K := 0 to I - First do
         Same := Same and (Region[Before + K].Left = Region[First + K].Left) and
@@ -90,6 +97,7 @@ begin
   Result := True;
 end;
 
+{ takes rectangles out at random, or keeps only what is in them }
 procedure WithoutAndWithin;
 var
   Region: TSkIRects;
@@ -102,6 +110,7 @@ begin
   begin
     SetLength(Region, 1);
     Region[0] := TSkIRect.MakeWH(kSize, kSize);
+    { at first all points are in it }
     for Y := 0 to kSize - 1 do
       for X := 0 to kSize - 1 do
         Points[Y, X] := True;
@@ -116,6 +125,7 @@ begin
       for Y := 0 to kSize - 1 do
         for X := 0 to kSize - 1 do
           Points[Y, X] := Points[Y, X] and (Within(R, X, Y) <> IsHole);
+      { the right points, and in the right order }
       EXPECT_TRUE(IsSame(Region, Points));
       EXPECT_TRUE(IsInOrder(Region));
     end;
@@ -127,6 +137,7 @@ end;
 const
   kSmoothRect = 1;
 
+{ each kind of shape, with smooth edges and without }
 procedure DrawShape(Canvas: TSkCanvas; Kind: LongInt; const R: TSkRect);
 var
   Paint: TSkPaint;
@@ -163,6 +174,7 @@ begin
     R := TSkRect.MakeXYWH(RandFloat * 10 - 2, RandFloat * 10 - 2, 1 + RandFloat * 20, 1 + RandFloat * 20);
     SetLength(Region, 1);
     Region[0] := TSkIRect.MakeWH(kSize, kSize);
+    { the picture with holes }
     Cut.Allocate(kSize, kSize);
     Canvas := TSkCanvas.Create(Cut.Pixmap);
     for K := 0 to High(Holes) do
@@ -176,6 +188,7 @@ begin
     Bounds := Region[0];
     for K := 1 to High(Region) do
       Bounds.Join(Region[K]);
+    { the picture without them, for comparing }
     All.Allocate(kSize, kSize);
     Canvas := TSkCanvas.Create(All.Pixmap);
     Canvas.ClipRect(TSkRect.Make(Bounds), False);
