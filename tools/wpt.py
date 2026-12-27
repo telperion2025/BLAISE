@@ -13,7 +13,11 @@ import argparse
 import collections
 import concurrent.futures
 import json
+import os
+import pathlib
 import subprocess
+
+TOP = pathlib.Path(__file__).resolve().parent.parent
 
 NAMES = {0: "PASS", 1: "FAIL", 2: "TIMEOUT", 3: "NOTRUN", 4: "PRECONDITION_FAILED"}
 
@@ -31,10 +35,19 @@ def wanted(reference, prefixes):
     return tests
 
 
+def environment():
+    """with the fonts that Chromium's own tests use, if tools/reference.py has fetched them"""
+    fonts = sorted((TOP / "build").glob("fonts-*"))
+    driver = {"BLAISE_WPT_DRIVER": str(TOP / "tests" / "wpt_driver.js")}
+    if not fonts:
+        return {**os.environ, **driver}
+    return {**os.environ, **driver, "BLAISE_FONTS": str(fonts[0]), "BLAISE_FONT_LIST": str(TOP / "tests" / "fonts.txt")}
+
+
 def run(program, folder, address, timeout):
     try:
         done = subprocess.run([program, folder, "http://web-platform.test:8000" + address], capture_output=True,
-                              timeout=timeout)
+                              timeout=timeout, env=environment())
     except subprocess.TimeoutExpired:
         return {"state": "slow", "subtests": {}}
     lines = done.stdout.decode("utf-8", "replace").splitlines()

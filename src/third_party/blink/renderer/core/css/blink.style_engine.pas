@@ -42,6 +42,7 @@ type
     FPreferredTitle: UnicodeString;
     FOnLoadStyleSheet: TLoadStyleSheet;
     FMayHaveFocus: Boolean;
+    FTakesSheetsOfNodes: Boolean;
     FImages: TImageLoader;
     { by address: how long it is. Less than 0 if it is no sound }
     FDurations: THashMap<RawByteString, Double>;
@@ -52,6 +53,8 @@ type
     procedure AddSheetOf(Element: TElement);
     procedure AddSheetOfInstruction(Instruction: TProcessingInstruction);
     procedure FindSheets(Node: TNode);
+    function ReadScope(Scope: TContainerNode; out LayerMap: TCascadeLayerMap): TVector<TRuleSet>;
+    procedure ReadShadowScopes(Root: TNode);
     procedure RegisterProperties;
     procedure FindFontFaces;
     procedure FindCounterStyles;
@@ -80,6 +83,8 @@ type
     property Images: TImageLoader read FImages;
     { the page is not in another one, so that something in it may have the focus }
     property MayHaveFocus: Boolean read FMayHaveFocus write FMayHaveFocus;
+    { of a live page: the style sheets are those that its elements have loaded, and that scripts have changed }
+    property TakesSheetsOfNodes: Boolean read FTakesSheetsOfNodes write FTakesSheetsOfNodes;
     property BaseUrl: TGURL read FBaseUrl;
     property OnLoadStyleSheet: TLoadStyleSheet read FOnLoadStyleSheet write FOnLoadStyleSheet;
     { its Loader loads the fonts of the page }
@@ -101,7 +106,7 @@ uses
   blink.media_query, blink.media_query_parser, blink.css_unparsed_values, blink.property_registration, blink.css_value,
   blink.html_parser_idioms, blink.presentation_attributes, blink.style_color, blink.style_builder, blink.shadow_trees,
   blink.html_srcset_parser, blink.embedded_content, blink.css_value_keywords,
-  blink.media_resource, blink.network_utils, media.mpeg_audio;
+  blink.media_resource, blink.network_utils, blink.css_style_sheet, media.mpeg_audio;
 
 function StyleOf(Element: TElement): TComputedStyle;
 begin
@@ -434,18 +439,83 @@ begin
   FCounterStyles.ResolveReferences;
 end;
 
-procedure TStyleEngine.UpdateActiveStyle;
+{ nil if there are no layers }
+function LayerMapOf(const RuleSets: TVector<TRuleSet>): TCascadeLayerMap;
 var
   Layers: TVector<TCascadeLayer>;
   I: SizeInt;
 begin
+  for I := 0 to RuleSets.Size - 1 do
+    if RuleSets[I].RootLayer <> nil then Layers.PushBack(RuleSets[I].RootLayer);
+  if Layers.Size > 0 then Result := TCascadeLayerMap.Create(Layers) else Result := nil;
+end;
+
+{ the rules of a document or a shadow tree, from the style sheets of its nodes and those of scripts }
+function TStyleEngine.ReadScope(Scope: TContainerNode; out LayerMap: TCascadeLayerMap): TVector<TRuleSet>;
+
+  procedure Add(Sheet: TCSSStyleSheet);
+  var
+    Rules: TRuleSet;
+    Owner: TElement;
+  begin
+    if (Sheet.Title <> '') and (FPreferredTitle = '') and not Sheet.IsAlternate then FPreferredTitle := Sheet.Title;
+    if not Sheet.CanBeActivated(FPreferredTitle) then Exit;
+    if (Sheet.MediaQueries <> nil) and not FMedium.Eval(Sheet.MediaQueries) then Exit;
+    Owner := nil;
+    if Sheet.OwnerNode is TElement then Owner := TElement(Sheet.OwnerNode);
+    Rules := TRuleSet.Create;
+    Result.PushBack(Rules);
+    Rules.AddRulesFromSheet(Sheet.Contents, FMedium, Owner);
+  end;
+
+var
+  Sheet: TCSSStyleSheet;
+begin
+  Result.Clear;
+  for Sheet in SheetsIn(Scope) do Add(Sheet);
+  for Sheet in AdoptedSheetsOf(Scope) do Add(Sheet);
+  LayerMap := LayerMapOf(Result);
+end;
+
+procedure TStyleEngine.ReadShadowScopes(Root: TNode);
+var
+  Node: TNode;
+  Rules: TScopeRules;
+  Shadow: TShadowRoot;
+begin
+  Node := Root.FirstChild;
+  while Node <> nil do
+  begin
+    if Node.IsElementNode then
+    begin
+      Shadow := TElement(Node).ShadowRoot;
+      if (Shadow <> nil) and (Shadow.Mode <> TShadowRootMode.kUserAgentMode) then
+      begin
+        Rules := TScopeRules.Create;
+        Shadow.Parts['rules'] := Rules;
+        Rules.RuleSets := ReadScope(Shadow, Rules.LayerMap);
+        ReadShadowScopes(Shadow);
+      end;
+    end;
+    Node := NextNode(Node, Root);
+  end;
+end;
+
+procedure TStyleEngine.UpdateActiveStyle;
+begin
   FRuleSets.Clear;
   FLayerMap := nil;
   FPreferredTitle := '';
-  FindSheets(FDocument);
-  for I := 0 to FRuleSets.Size - 1 do
-    if FRuleSets[I].RootLayer <> nil then Layers.PushBack(FRuleSets[I].RootLayer);
-  if Layers.Size > 0 then FLayerMap := TCascadeLayerMap.Create(Layers);
+  if FTakesSheetsOfNodes then
+  begin
+    FRuleSets := ReadScope(FDocument, FLayerMap);
+    ReadShadowScopes(FDocument);
+  end
+  else
+  begin
+    FindSheets(FDocument);
+    FLayerMap := LayerMapOf(FRuleSets);
+  end;
   RegisterProperties;
   FindFontFaces;
   FindCounterStyles;
@@ -589,7 +659,8 @@ var
 begin
   if FDocument.DocumentElement = nil then Exit;
   FindLinkColors;
-  BuildShadowTrees(FDocument, IsBrokenImage, InfoOfMedia, FMediaValues.Data.Scripting <> TCSSValueID.kNone);
+  BuildShadowTrees(FDocument, IsBrokenImage, InfoOfMedia, FMediaValues.Data.Scripting <> TCSSValueID.kNone,
+    FTakesSheetsOfNodes);
   Resolver := NewResolver;
   try
     Recalc(FDocument.DocumentElement, Default(TStyleSurroundings), False);

@@ -15,6 +15,8 @@ uses
 var
   { the folder }
   WptRoot: RawByteString;
+  { the file tests/wpt_driver.js, or nothing }
+  WptDriver: RawByteString;
 
 const
   kWptHost = 'web-platform.test';
@@ -292,6 +294,11 @@ begin
   begin
     AddHeader(Answer.Headers, 'Content-Type', 'text/javascript');
     Answer.Body := kReport;
+    Exit;
+  end;
+  if (Path = '/resources/testdriver-vendor.js') and PlatformFile(WptDriver, 1 shl 20, Answer.Body) then
+  begin
+    AddHeader(Answer.Headers, 'Content-Type', 'text/javascript');
     Exit;
   end;
   Name := WptRoot + Path;

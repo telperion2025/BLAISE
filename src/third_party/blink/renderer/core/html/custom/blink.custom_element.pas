@@ -843,7 +843,7 @@ begin
   D.Name := TAtomicString.Create(Name);
   D.LocalName := D.Name;
   D.Constructor_ := F;
-  if (C.Args[2].Field('extends') <> nil) and C.Args[2].Field('extends').IsThere then
+  if (C.Args[2].Field('extends') <> nil) and not C.Args[2].Field('extends').IsNull then
   begin
     Extends := C.Args[2].FieldText('extends');
     if IsValidCustomElementName(Extends) then
@@ -1003,8 +1003,14 @@ begin
   EnqueueCallback(Element, TCustomCallback.kAdopted, [WrapObject(Old), WrapObject(Element.GetDocument)]);
 end;
 
+procedure GetRegistry(C: TCall);
+begin
+  C.Return(RegistryOfRealm(C.Realm));
+end;
+
 procedure RegisterCustomElements;
 begin
+  Getter(Window_customElements, GetRegistry);
   Reactions.Obj := TStack.Create;
   CreateParsedElement := ParsedElement;
   PushReactions := PushQueue;

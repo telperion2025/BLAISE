@@ -47,7 +47,7 @@ type
     procedure Trace(Visitor: TVisitor); override;
     function FirstSelector: PCSSSelector; override;
     function PreludeText: UnicodeString; override;
-    property Selectors: TCSSSelectorList read FSelectors;
+    property Selectors: TCSSSelectorList read FSelectors write FSelectors;
     property Properties: TCSSPropertyValueSet read FProperties write FProperties;
     { those within it, in their order }
     property ChildRules: TStyleRules read FChildRules write FChildRules;
@@ -74,7 +74,7 @@ type
   public
     constructor Create(const ChildRules: TStyleRules);
     procedure Trace(Visitor: TVisitor); override;
-    property ChildRules: TStyleRules read FChildRules;
+    property ChildRules: TStyleRules read FChildRules write FChildRules;
   end;
 
   TStyleRuleMedia = class(TStyleRuleGroup)
@@ -84,7 +84,7 @@ type
     constructor Create(MediaQueries: TMediaQuerySet; const ChildRules: TStyleRules);
     procedure Trace(Visitor: TVisitor); override;
     function PreludeText: UnicodeString; override;
-    property MediaQueries: TMediaQuerySet read FMediaQueries;
+    property MediaQueries: TMediaQuerySet read FMediaQueries write FMediaQueries;
   end;
 
   TStyleRuleSupports = class(TStyleRuleGroup)
@@ -95,6 +95,7 @@ type
     constructor Create(const ConditionText: UnicodeString; ConditionIsSupported: Boolean; const ChildRules:
       TStyleRules);
     function PreludeText: UnicodeString; override;
+    property ConditionText: UnicodeString read FConditionText;
     property ConditionIsSupported: Boolean read FConditionIsSupported;
   end;
 
@@ -225,7 +226,7 @@ type
   public
     constructor Create(const Keys: TKeyframeOffsets; Properties: TCSSPropertyValueSet);
     function PreludeText: UnicodeString; override;
-    property Keys: TKeyframeOffsets read FKeys;
+    property Keys: TKeyframeOffsets read FKeys write FKeys;
   end;
 
   TStyleRuleKeyframes = class(TStyleRuleGroup)
@@ -235,7 +236,7 @@ type
   public
     constructor Create(const Name: TAtomicString; IsVendorPrefixed: Boolean; const Keyframes: TStyleRules);
     function PreludeText: UnicodeString; override;
-    property Name: TAtomicString read FName;
+    property Name: TAtomicString read FName write FName;
     property IsVendorPrefixed: Boolean read FIsVendorPrefixed;
   end;
 
@@ -274,7 +275,9 @@ type
     property Layer: TLayerName read FLayer;
     { else it is not to be loaded }
     property IsSupported: Boolean read FIsSupported;
-    property MediaQueries: TMediaQuerySet read FMediaQueries;
+    property HasSupports: Boolean read FHasSupports;
+    property SupportsText: UnicodeString read FSupportsText;
+    property MediaQueries: TMediaQuerySet read FMediaQueries write FMediaQueries;
     { nil as long as it is not loaded }
     property StyleSheet: TStyleSheetContents read FStyleSheet write FStyleSheet;
   end;
@@ -304,6 +307,9 @@ type
     constructor Create(Context: TCSSParserContext);
     procedure Trace(Visitor: TVisitor); override;
     procedure ParserAppendRule(Rule: TStyleRuleBase);
+    { all of them, and others in their place }
+    function AllRules: TStyleRules;
+    procedure ReplaceRules(const Rules: TStyleRules);
     property Context: TCSSParserContext read FContext;
     property Namespaces: TCSSNamespaces read FNamespaces;
     { in the order of the text: @layer names, @import, @namespace, all others }
@@ -707,6 +713,26 @@ end;
 function TStyleSheetContents.GetRule(Index: SizeInt): TStyleRuleBase;
 begin
   Result := FRules[Index];
+end;
+
+function TStyleSheetContents.AllRules: TStyleRules;
+begin
+  Result := Copy(FRules, 0, FCount);
+end;
+
+procedure TStyleSheetContents.ReplaceRules(const Rules: TStyleRules);
+var
+  Rule: TStyleRuleBase;
+begin
+  FRules := Copy(Rules);
+  FCount := Length(FRules);
+  FHasMediaQueries := False;
+  FHasFontFaceRule := False;
+  for Rule in FRules do
+  begin
+    if Rule is TStyleRuleMedia then FHasMediaQueries := True;
+    if (Rule is TStyleRuleFontFace) or (Rule is TStyleRuleGroup) then FHasFontFaceRule := True;
+  end;
 end;
 
 procedure TStyleSheetContents.ParserAppendRule(Rule: TStyleRuleBase);

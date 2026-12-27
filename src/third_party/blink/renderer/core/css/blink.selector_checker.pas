@@ -7,12 +7,9 @@
   copyright (c) 2026 telperion2025. LGPL 2 or later, see licences/lgpl-2.txt.
 
   What is different here:
-  - A page is as it was read, and nobody is at it: nothing is hovered,
-    visited, playing or shown on all of the screen, and only what asks for the
-    focus itself has it. What an element is affected by, to know when to ask
-    again, is not noted.
-  - The only shadow trees are to be those of the controls, and they come with
-    the controls. Nothing matches :host, ::slotted() or ::part().
+  - Nothing is visited, playing or shown on all of the screen. What an element
+    is affected by, to know when to ask again, is not noted.
+  - ::part() knows no exportparts.
   - A pseudo-element of a pseudo-element, such as ::before::marker, does not
     match yet. Neither do the parts of scroll bars.
   - :has() looks at all elements that may match, and keeps nothing of what it
@@ -35,7 +32,8 @@ type
   TSelectorCheckingContext = record
     Selector: PCSSSelector;
     Element: TElement;
-    { where the style sheet is from: nil for that of the browser, else the document. What :scope is, and & without a
+    { where the style sheet is from: nil for that of the browser, else the document or a shadow root. What :scope is,
+      and & without a
       rule around it }
     Scope: TContainerNode;
     { if the rule is in @scope }
@@ -48,6 +46,8 @@ type
     Subject: TElement;
     PreviouslyMatchedPseudoElement: TPseudoId;
     IsSubSelector, IsNotRightmost, IsInNestedSelector, IsInsideHas: Boolean;
+    { Element is the host of the shadow tree that the style sheet is in: only :host and its like find it }
+    IsHost: Boolean;
   end;
 
   TSelectorMatchResult = record
@@ -86,6 +86,7 @@ type
     function CheckPseudoElement(const Context: TSelectorCheckingContext; var Match: TSelectorMatchResult): Boolean;
     function CheckHas(const Context: TSelectorCheckingContext): Boolean;
     function CheckScope(const Context: TSelectorCheckingContext): Boolean;
+    function CheckHost(const Context: TSelectorCheckingContext): Boolean;
     function MatchesAnyInList(const Context: TSelectorCheckingContext; List: PCSSSelector): Boolean;
     function NthIndex(Element: TElement; Kind: TNthKind): LongInt;
     { counts only those that match the selectors of :nth-child(... of ...) }
@@ -386,7 +387,24 @@ end;
 
 function TSelectorChecker.MatchForRelation(const Context: TSelectorCheckingContext;
   var Match: TSelectorMatchResult): TMatchStatus;
-var Next: TSelectorCheckingContext;
+var
+  Next: TSelectorCheckingContext;
+
+  { to what is around the element; for a style sheet in a shadow tree also to the host of that }
+  procedure GoUp;
+  var
+    Parent: TContainerNode;
+  begin
+    Parent := Next.Element.ParentNode;
+    if Next.IsHost then Next.Element := nil
+    else if (Parent is TShadowRoot) and (Parent = Context.Scope) then
+    begin
+      Next.Element := TShadowRoot(Parent).Host;
+      Next.IsHost := True;
+    end
+    else Next.Element := Next.Element.ParentElement;
+  end;
+
 begin
   Next := Context;
   Next.Selector := Context.Selector.NextSimpleSelector;
@@ -397,18 +415,18 @@ begin
   case Context.Selector.Relation of
     kDescendant, kRelativeDescendant:
     begin
-      Next.Element := Next.Element.ParentElement;
+      GoUp;
       while Next.Element <> nil do
       begin
         Result := MatchSelector(Next, Match);
         if Result in [kSelectorMatches, kSelectorFailsCompletely] then Exit;
-        Next.Element := Next.Element.ParentElement;
+        GoUp;
       end;
       Result := kSelectorFailsCompletely;
     end;
     kChild, kRelativeChild:
     begin
-      Next.Element := Next.Element.ParentElement;
+      GoUp;
       if Next.Element = nil then Exit(kSelectorFailsCompletely);
       Result := MatchSelector(Next, Match);
       if Result = kSelectorFailsLocally then Result := kSelectorFailsAllSiblings;
@@ -434,8 +452,32 @@ begin
     begin
       Next.Element := Next.Element.ShadowHost;
       { a page does not reach the parts of the parts }
-      if (Next.Element = nil) or (Context.Scope <> nil) and Next.Element.IsInShadowTree then
+      if (Next.Element = nil) or (Context.Scope <> nil) and (Next.Element.TreeRoot <> Context.Scope) and
+        not ((Context.Scope is TShadowRoot) and (TShadowRoot(Context.Scope).Host = Next.Element)) then
         Exit(kSelectorFailsCompletely);
+      Next.IsHost := (Context.Scope <> nil) and (Next.Element.TreeRoot <> Context.Scope);
+      Result := MatchSelector(Next, Match);
+    end;
+    kShadowSlot:
+    begin
+      { to the slot in the tree of the style sheet }
+      Next.Element := Next.Element.AssignedSlot;
+      while (Next.Element <> nil) and (Next.Element.TreeRoot <> Context.Scope) do
+        Next.Element := Next.Element.AssignedSlot;
+      if Next.Element = nil then Exit(kSelectorFailsCompletely);
+      Result := MatchSelector(Next, Match);
+    end;
+    kShadowPart:
+    begin
+      Next.Element := Next.Element.ShadowHost;
+      if Next.Element = nil then Exit(kSelectorFailsCompletely);
+      if Next.Element.TreeRoot <> Context.Scope then
+      begin
+        { :host::part() }
+        if not (Context.Scope is TShadowRoot) or (TShadowRoot(Context.Scope).Host <> Next.Element) then
+          Exit(kSelectorFailsCompletely);
+        Next.IsHost := True;
+      end;
       Result := MatchSelector(Next, Match);
     end;
     else Result := kSelectorFailsCompletely;
@@ -445,6 +487,10 @@ end;
 function TSelectorChecker.CheckOne(const Context: TSelectorCheckingContext; var Match: TSelectorMatchResult):
   Boolean;
 begin
+  if Context.IsHost and not ((Context.Selector.Match = kPseudoClass) and (Context.Selector.PseudoType in [kPseudoHost,
+    kPseudoHostContext, kPseudoIs, kPseudoWhere, kPseudoAny, kPseudoNot, kPseudoHas, kPseudoParent])) and
+    (Context.Selector.Match <> kPseudoElement) then
+    Exit(False);
   case Context.Selector.Match of
     kTag: Result := MatchesTagName(Context.Element, Context.Selector.TagQName);
     kUniversalTag: Result := NamespaceMatches(Context.Element, Context.Selector.TagQName);
@@ -560,6 +606,31 @@ begin
   Result := False;
 end;
 
+{ :host and :host-context, perhaps with selectors in brackets }
+function TSelectorChecker.CheckHost(const Context: TSelectorCheckingContext): Boolean;
+var
+  List: PCSSSelector;
+  Sub: TSelectorCheckingContext;
+begin
+  if not (Context.Scope is TShadowRoot) or (TShadowRoot(Context.Scope).Host <> Context.Element) then Exit(False);
+  if Context.Selector.SelectorList = nil then Exit(True);
+  List := Context.Selector.SelectorList.First;
+  Sub := Context;
+  Sub.IsHost := False;
+  Sub.Scope := Context.Element.ContainingShadowRoot;
+  if Sub.Scope = nil then Sub.Scope := Context.Element.GetDocument;
+  Result := MatchesAnyInList(Sub, List);
+  if Context.Selector.PseudoType = kPseudoHost then Exit;
+  while not Result do
+  begin
+    if Sub.Element.AssignedSlot <> nil then Sub.Element := Sub.Element.AssignedSlot
+    else if Sub.Element.ParentElement <> nil then Sub.Element := Sub.Element.ParentElement
+    else Sub.Element := Sub.Element.ShadowHost;
+    if Sub.Element = nil then Exit;
+    Result := MatchesAnyInList(Sub, List);
+  end;
+end;
+
 function TSelectorChecker.CheckScope(const Context: TSelectorCheckingContext): Boolean;
 begin
   if Context.Scope = nil then Result := False
@@ -614,6 +685,22 @@ begin
   until False;
 end;
 
+{ is Other the element, or something in it as it is shown? }
+function IsUnder(Element, Other: TElement): Boolean;
+begin
+  while (Other <> nil) and (Other <> Element) do Other := FlatParentElement(Other);
+  Result := Other <> nil;
+end;
+
+{ one that passes the focus on has it when something in it has }
+function HasFocus(Element: TElement): Boolean;
+var Focused: TElement;
+begin
+  Focused := Element.GetDocument.FocusedElement;
+  Result := (Focused = Element) or (Focused <> nil) and (Element.AuthorShadowRoot <> nil) and
+    Element.AuthorShadowRoot.DelegatesFocus and Element.AuthorShadowRoot.ShadowIncludes(Focused);
+end;
+
 function TSelectorChecker.CheckPseudoClass(const Context: TSelectorCheckingContext): Boolean;
 var
   Selector: PCSSSelector;
@@ -625,6 +712,7 @@ begin
   Result := False;
   case Selector.PseudoType of
     kPseudoNot: Result := not MatchesAnyInList(Context, Selector.SelectorList.First);
+    kPseudoHost, kPseudoHostContext: Result := CheckHost(Context);
     kPseudoIs, kPseudoWhere, kPseudoAny: Result := MatchesAnyInList(Context, Selector.SelectorListOrParent);
     kPseudoParent:
     begin
@@ -636,7 +724,10 @@ begin
     kPseudoRelativeAnchor: Result := Context.RelativeAnchor = Element;
 
     kPseudoTarget: Result := Element = Element.GetDocument.CSSTarget;
-    kPseudoFocus, kPseudoFocusVisible: Result := Element = Element.GetDocument.FocusedElement;
+    kPseudoHover: Result := IsUnder(Element, Element.GetDocument.HoverElement);
+    kPseudoActive: Result := IsUnder(Element, Element.GetDocument.ActiveElement);
+    kPseudoFocus: Result := HasFocus(Element);
+    kPseudoFocusVisible: Result := HasFocus(Element) and not Element.GetDocument.HidesFocus;
     kPseudoFocusWithin:
     begin
       Host := Element.GetDocument.FocusedElement;
@@ -697,6 +788,9 @@ begin
         Result := (Host <> nil) and (Host.HTMLTag = kButtonTag);
       end;
 
+    kPseudoModal: Result := Element.IsModal;
+    kPseudoPopoverOpen, kPseudoPopoverInTopLayer: Result := Element.IsPopoverShown;
+    kPseudoDialogInTopLayer: Result := Element.IsModal;
     kPseudoOpen: Result := (Element.HTMLTag in [kDetailsTag, kDialogTag]) and Element.HasAttribute(kOpenAttr);
     kPseudoPaused: Result := IsMedia(Element);
     kPseudoMuted: Result := IsMedia(Element) and Element.HasAttribute(kMutedAttr);
@@ -712,9 +806,43 @@ function TSelectorChecker.CheckPseudoElement(const Context: TSelectorCheckingCon
     Result := Context.Element.IsInShadowTree and (Context.Element.ShadowPseudoId.Text = Name);
   end;
 
+  function IsSlottedIn(Scope: TNode): Boolean;
+  var
+    Slot: TElement;
+  begin
+    Slot := Context.Element.AssignedSlot;
+    while (Slot <> nil) and (Slot.TreeRoot <> Scope) do Slot := Slot.AssignedSlot;
+    Result := Slot <> nil;
+  end;
+
+  { for what is in the brackets: that is about an element of another tree }
+  function OfOutside: TSelectorCheckingContext;
+  begin
+    Result := Context;
+    Result.Scope := Context.Element.ContainingShadowRoot;
+    if Result.Scope = nil then Result.Scope := Context.Element.GetDocument;
+  end;
+
+  { all that are named }
+  function HasParts: Boolean;
+  var
+    Names: TAtomicStrings;
+    Own: UnicodeString;
+    I: SizeInt;
+  begin
+    Own := ' ' + SimplifyWhiteSpace(UnicodeString(Context.Element.GetAttribute(TQualifiedName(kPartAttr)))) + ' ';
+    Names := Context.Selector.IdentList;
+    for I := 0 to Names.Size - 1 do
+      if Pos(' ' + UnicodeString(Names[I]) + ' ', Own) = 0 then Exit(False);
+    Result := True;
+  end;
+
 begin
   if Context.IsInNestedSelector then Exit(False);
   case Context.Selector.PseudoType of
+    kPseudoSlotted: Exit((Context.Scope is TShadowRoot) and IsSlottedIn(Context.Scope) and
+      MatchesAnyInList(OfOutside, Context.Selector.SelectorList.First));
+    kPseudoPart: Exit((Context.Element.TreeRoot <> Context.Scope) and HasParts);
     kPseudoFileSelectorButton: Exit(IsPart('-webkit-file-upload-button'));
     kPseudoPicker: Exit((Context.Selector.Argument.Text = 'select') and IsPart('picker(select)'));
     kPseudoPlaceholder: Exit(IsPart('-webkit-input-placeholder'));
@@ -722,8 +850,8 @@ begin
     kPseudoPermissionIcon: Exit(IsPart('permission-icon'));
     kPseudoWebKitCustomElement, kPseudoBlinkInternalElement:
       Exit(Context.Element.IsInShadowTree and (Context.Element.ShadowPseudoId = Context.Selector.Value));
-    { those in shadow trees of the page, and what comes from films and from changes of page }
-    kPseudoCue, kPseudoPart, kPseudoSlotted,
+    { what comes from films and from changes of page }
+    kPseudoCue,
     kPseudoViewTransition, kPseudoViewTransitionGroup, kPseudoViewTransitionGroupChildren,
     kPseudoViewTransitionImagePair, kPseudoViewTransitionOld, kPseudoViewTransitionNew, kPseudoScrollbarButton,
     kPseudoScrollbarCorner, kPseudoScrollbarThumb, kPseudoScrollbarTrack, kPseudoScrollbarTrackPiece,

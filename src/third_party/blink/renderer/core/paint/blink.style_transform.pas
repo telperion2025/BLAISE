@@ -13,7 +13,7 @@ unit blink.style_transform;
 interface
 
 uses
-  gfx.geometry, gfx.transform, blink.computed_style;
+  gfx.geometry, gfx.transform, blink.css_value, blink.computed_style;
 
 { each does its own part before what M does already. Size is that of the reference box }
 type
@@ -25,6 +25,7 @@ procedure ApplyRotate(Style: TComputedStyle; var M: TTransform);
 procedure ApplyScale(Style: TComputedStyle; var M: TTransform);
 { of the property transform }
 procedure ApplyTransformList(Style: TComputedStyle; const Size: TSizeF; var M: TTransform);
+procedure ApplyTransformValue(Value: TCSSValue; Zoom: Single; const Size: TSizeF; var M: TTransform);
 { is there one that leaves the plane? }
 function Has3dTransform(Style: TComputedStyle): Boolean;
 { Z comes from transform-origin only }
@@ -42,7 +43,7 @@ function UsedPerspective(Style: TComputedStyle): Single;
 implementation
 
 uses
-  Math, blink.css_value, blink.css_value_keywords, blink.css_primitive_value, blink.css_length_resolver, blink.length,
+  Math, blink.css_value_keywords, blink.css_primitive_value, blink.css_length_resolver, blink.length,
   blink.length_functions, blink.layout_style;
 
 type
@@ -163,16 +164,15 @@ begin
   M.Scale3d(X, Y, Z);
 end;
 
-procedure ApplyFunction(F: TCSSFunctionValue; Style: TComputedStyle; const Size: TSizeF; var M: TTransform);
+procedure ApplyFunction(F: TCSSFunctionValue; Zoom: Single; const Size: TSizeF; var M: TTransform);
 var
   A: TArguments;
   X, Y: Double;
   Values: array[0..15] of Double;
-  Zoom: Single;
   I: LongInt;
 begin
-  A := ArgumentsOf(F, Style);
-  Zoom := Style.EffectiveZoom;
+  A.Value := F;
+  A.Resolver := NewPixelResolver(Zoom);
   case F.FunctionType of
     Kw.kScale:
       begin
@@ -273,19 +273,22 @@ begin
   end;
 end;
 
-procedure ApplyTransformList(Style: TComputedStyle; const Size: TSizeF; var M: TTransform);
+procedure ApplyTransformValue(Value: TCSSValue; Zoom: Single; const Size: TSizeF; var M: TTransform);
 var
-  Value: TCSSValue;
   I: LongInt;
 begin
-  Value := Style.Transform;
   if IsNone(Value) then
     Exit;
   if Value is TCSSFunctionValue then
-    ApplyFunction(TCSSFunctionValue(Value), Style, Size, M)
+    ApplyFunction(TCSSFunctionValue(Value), Zoom, Size, M)
   else
     for I := 0 to TCSSValueList(Value).Count - 1 do
-      ApplyFunction(TCSSValueList(Value)[I] as TCSSFunctionValue, Style, Size, M);
+      ApplyFunction(TCSSValueList(Value)[I] as TCSSFunctionValue, Zoom, Size, M);
+end;
+
+procedure ApplyTransformList(Style: TComputedStyle; const Size: TSizeF; var M: TTransform);
+begin
+  ApplyTransformValue(Style.Transform, Style.EffectiveZoom, Size, M);
 end;
 
 function Has3dTransform(Style: TComputedStyle): Boolean;

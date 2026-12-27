@@ -23,6 +23,8 @@ procedure InstallFloat16Array;
 
 { throws if it is none, or if its buffer is not there any more, or too short. How many elements it has }
 function ValidateTypedArray(V: TTagged; Method: PAnsiChar): LongWord;
+{ of the current context, with zeros }
+function NewUint8Array(Length: LongInt): TTagged;
 { -1 if it is not from 0 to 2 ** 53 - 1 }
 function TryIndex(V: TTagged): Double;
 
@@ -1409,7 +1411,7 @@ begin
   end;
 end;
 
-function NewBytes(Length: LongInt): TTagged; inline;
+function NewUint8Array(Length: LongInt): TTagged;
 begin
   Result := NewWithLengthOf(InitialMap(Native(TNativeSlot.sUint8Array)), Length);
 end;
@@ -1429,7 +1431,7 @@ begin
   C := Chars(A[0]);
   All := NewPlainArrayBuffer(C.Length div 4 * 3 + 3);
   ThrowTextError(DecodeBase64(C, IsUrl, LastChunk, BufferData(All), BufferLength(All), ReadCount, Written));
-  Result := NewBytes(Written);
+  Result := NewUint8Array(Written);
   Move(BufferData(All)^, TypedArrayData(Result)^, Written);
 end;
 
@@ -1571,7 +1573,7 @@ begin
   CheckText(A[0]);
   CheckHexLength(A[0]);
   Length := StringLength(A[0]) div 2;
-  Result := NewBytes(Length);
+  Result := NewUint8Array(Length);
   DecodeHex(Chars(A[0]), TypedArrayData(Result), Length);
 end;
 

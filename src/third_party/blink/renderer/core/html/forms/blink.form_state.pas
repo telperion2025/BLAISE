@@ -1,7 +1,6 @@
-{ blink.form_state - what the controls of forms are like on a page that nobody
-  has touched yet: which are checked, may not be used, have to be filled in,
-  and so on. Selectors such as :checked and :disabled ask it. After Chromium
-  150's third_party/blink/renderer/core/html/forms/: html_form_control_element.*,
+{ blink.form_state - what the controls of forms are like: what is in them,
+  which are checked, may not be used, have to be filled in, and so on.
+  Selectors such as :checked and :disabled ask it. After Chromium 150's third_party/blink/renderer/core/html/forms/: html_form_control_element.*,
   listed_element.*, html_input_element.*, input_type.* and those that descend
   from it, html_select_element.*, html_option_element.*,
   html_opt_group_element.*, html_form_element.*, html_field_set_element.* and
@@ -12,22 +11,149 @@
   LICENSE.
 
   What is different here:
-  - All is worked out from the attributes, each time that one asks. The
-    elements get a state of their own when there are scripts and somebody who
-    types.
-  - Patterns are not looked at, as that takes regular expressions, which come
-    with JavaScript. Nor are the steps of dates. }
+  - What a control has of its own, such as its value once it is not that of the
+    attribute any more, is in the classes here. All else is worked out from the
+    attributes, each time that one asks.
+  - Numbers are Double, and not decimal ones. }
 unit blink.form_state;
 
 {$mode delphi}{$H+}
 
 interface
 
-uses blink.dom;
+uses blink.heap, blink.atomic_string, blink.qualified_name, blink.event, blink.script_wrappable, blink.dom,
+  blink.html_elements, blink.date_components;
 
 type
   TInputType = (kText, kHidden, kSearch, kTel, kUrl, kEmail, kPassword, kDate, kMonth, kWeek, kTime, kDateTimeLocal,
     kNumber, kRange, kColor, kCheckbox, kRadio, kFile, kSubmit, kImage, kReset, kButton);
+  { what the property value of an input is: a value of its own, the attribute, that or on, or the name of a file }
+  TValueMode = (kValueMode, kDefaultMode, kDefaultOnMode, kFilenameMode);
+  TSelectionDirection = (kNoDirection, kForwardDirection, kBackwardDirection);
+
+  { somebody can mark a part of the text in it }
+  TTextControl = class(THTMLFormAssociatedElement)
+  protected
+    FValue: UnicodeString;
+    FSelectionStart, FSelectionEnd: LongInt;
+  public
+    { it has a value that is not that of the attribute or of the text in the document }
+    IsDirty: Boolean;
+    { somebody typed the value }
+    IsTyped: Boolean;
+    { what a change event was last fired for }
+    ValueBefore: UnicodeString;
+    Direction: TSelectionDirection;
+    { line ends are one character }
+    function Value: UnicodeString; virtual; abstract;
+    procedure SetValue(const Text: UnicodeString); virtual; abstract;
+    { with a selection to look at }
+    function HasSelection: Boolean; virtual;
+    procedure Select(Start, Stop: LongInt; ADirection: TSelectionDirection = kNoDirection);
+    function SelectionStart: LongInt;
+    function SelectionEnd: LongInt;
+    procedure Reset; virtual;
+  end;
+
+  THTMLInputElement = class(TTextControl)
+  private
+    FKind: TInputType;
+    FIsChecked: Boolean;
+    { of a click that somebody may still cancel }
+    FWasChecked, FWasIndeterminate: Boolean;
+    FCheckedBefore: THTMLInputElement;
+    procedure UncheckOthers;
+    procedure ChangeKind;
+  protected
+    procedure InsertedInto(InsertionPoint: TContainerNode); override;
+    procedure CopyStateTo(Copy: TNode); override;
+    procedure AttributeChanged(const Name: TQualifiedName; const NewValue: TAtomicString; IsNull: Boolean); override;
+  public
+    CheckedIsDirty, IsIndeterminate: Boolean;
+    { those that somebody chose: a list of files, and their names }
+    Files: TScriptWrappable;
+    FileNames: array of UnicodeString;
+    procedure Trace(Visitor: TVisitor); override;
+    function Value: UnicodeString; override;
+    procedure SetValue(const Text: UnicodeString); override;
+    function HasSelection: Boolean; override;
+    { what somebody types, which may be no right value yet }
+    procedure SetTyped(const Text: UnicodeString);
+    procedure SetChecked(NewValue: Boolean);
+    procedure Reset; override;
+    function HasActivationBehavior: Boolean; override;
+    procedure PreActivation(Event: TEvent); override;
+    procedure CanceledActivation(Event: TEvent); override;
+    procedure Activate(Event: TEvent); override;
+    property Kind: TInputType read FKind;
+    property IsChecked: Boolean read FIsChecked;
+  end;
+
+  THTMLTextAreaElement = class(TTextControl)
+  protected
+    procedure ChildrenChanged; override;
+    procedure CopyStateTo(Copy: TNode); override;
+  public
+    function Value: UnicodeString; override;
+    procedure SetValue(const Text: UnicodeString); override;
+    procedure Reset; override;
+  end;
+
+  THTMLOptionElement = class(THTMLElement)
+  private
+    FIsSelected: Boolean;
+  protected
+    procedure InsertedInto(InsertionPoint: TContainerNode); override;
+    procedure RemovedFrom(InsertionPoint: TContainerNode); override;
+    procedure AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean); override;
+  public
+    IsDirty: Boolean;
+    { and those of the same select that must not be selected then are not }
+    procedure SetSelected(Value: Boolean);
+    property IsSelected: Boolean read FIsSelected;
+  end;
+
+  THTMLSelectElement = class(THTMLFormAssociatedElement)
+  private
+    { the one that is selected, if there can be only one }
+    FLast: THTMLOptionElement;
+    procedure ResetToDefault;
+  protected
+    procedure AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean); override;
+  public
+    procedure Trace(Visitor: TVisitor); override;
+    { nil for none }
+    procedure SelectOption(Option: THTMLOptionElement; DeselectOthers: Boolean);
+    function IsMultiple: Boolean;
+    procedure Reset;
+  end;
+
+  { of a number or a date: which ones it may be }
+  TStepRange = record
+    Minimum, Maximum, Base, Step: Double;
+    HasMinimum, HasMaximum, HasStep, IsReal: Boolean;
+    function Mismatches(Value: Double): Boolean;
+    function Clamp(Value: Double): Double;
+    { the highest one that is at a step. NaN if there is none }
+    function SnappedMaximum: Double;
+  end;
+
+  { why a control is not filled in right }
+  TValidityFlag = (kValueMissing, kTypeMismatch, kPatternMismatch, kTooLong, kTooShort, kRangeUnderflow,
+    kRangeOverflow, kStepMismatch, kBadInput, kCustomError);
+  TValidityFlags = set of TValidityFlag;
+
+var
+  { of a button that opens something or commands somebody. True if there was something to do }
+  ActivateInvoker: function(Button: TElement; Event: TEvent): Boolean;
+  { a click on a button of this form. Submitter is nil if it was no button }
+  SubmitForm, ResetForm: procedure(Form, Submitter: TElement);
+  { Pattern is a regular expression for the whole text. True if it is not a right one }
+  MatchesPattern: function(const Pattern, Text: UnicodeString): Boolean;
+  { of a control that is no element of HTML's own }
+  ValidityOfCustom: function(Element: TElement): TValidityFlags;
+  { is it a custom element that takes part in forms? }
+  IsCustomControl: function(Element: TElement): Boolean;
 
 { kText if the attribute is missing or wrong }
 function GetInputType(Input: TElement): TInputType;
@@ -37,6 +163,25 @@ function IsTextField(Element: TElement): Boolean;
 function FormOwner(Control: TElement): TElement;
 { button, input, select, textarea, fieldset, output }
 function IsFormControl(Element: TElement): Boolean;
+{ by itself, or by a fieldset around it }
+function IsActuallyDisabled(Element: TElement): Boolean;
+{ the select that it is a choice of, or nil }
+function OwnerSelect(Option: TElement): TElement;
+{ a button that submits its form }
+function IsSubmitButton(Element: TElement): Boolean;
+function ValueModeOf(Kind: TInputType): TValueMode;
+{ what such an input makes of a value }
+function SanitizedValue(Input: TElement; Kind: TInputType; const Text: UnicodeString): UnicodeString;
+{ the number that stands for a value of such an input }
+function NumberOfValue(Kind: TInputType; const Text: UnicodeString; out Value: Double): Boolean;
+{ and back. Empty if there is none }
+function TextOfNumber(Kind: TInputType; const Value: Double): UnicodeString;
+{ AnyIsDefault: what step="any" means }
+function StepRangeOf(Input: TElement; AnyIsDefault: Boolean = False): TStepRange;
+{ an attribute with a whole number that is not negative, else Default }
+function ParseCount(const Text: UnicodeString; Default: LongInt): LongInt;
+function SizeOfSelect(Select: TElement): LongInt;
+function ValidityOf(Element: TElement): TValidityFlags;
 { also for optgroup and option }
 function IsEnabled(Element: TElement): Boolean;
 function IsDisabled(Element: TElement): Boolean;
@@ -79,14 +224,14 @@ function SliderTicks(Input: TElement): TArray<Double>;
 function ProgressPosition(Element: TElement): Double;
 { what is submitted for it }
 function OptionValue(Option: TElement): UnicodeString;
-{ that of an input or a textarea at the beginning, without what may not be in it }
-function InitialValue(Control: TElement): UnicodeString;
+{ that of an input or a textarea }
+function ControlValue(Control: TElement): UnicodeString;
 
 implementation
 
 uses
-  Math, SysUtils, base.strings.string_view, blink.atomic_string, blink.qualified_name, blink.string_functions,
-  blink.html_elements, blink.html_parser_idioms, url.gurl;
+  Math, SysUtils, base.strings.string_view, blink.string_functions, blink.v8_binding, blink.html_parser_idioms,
+  blink.css_value_text, blink.color, base.strings.string_number_conversions, url.gurl;
 
 const
   kInputTypeNames: array[TInputType] of UnicodeString = ('text', 'hidden', 'search', 'tel', 'url', 'email', 'password',
@@ -103,13 +248,17 @@ begin
   Result := Element.HasAttribute(Attr);
 end;
 
-function GetInputType(Input: TElement): TInputType;
-var Name: UnicodeString;
+function KindOfName(const Name: UnicodeString): TInputType;
 begin
-  Name := Input.GetAttribute(TQualifiedName(kTypeAttr));
   for Result := Low(TInputType) to High(TInputType) do
     if EqualIgnoringAsciiCase(Name, kInputTypeNames[Result]) then Exit;
   Result := kText;
+end;
+
+function GetInputType(Input: TElement): TInputType;
+begin
+  if Input is THTMLInputElement then Exit(THTMLInputElement(Input).FKind);
+  Result := KindOfName(Input.GetAttribute(TQualifiedName(kTypeAttr)));
 end;
 
 function IsInput(Element: TElement; Kind: TInputType): Boolean;
@@ -160,7 +309,6 @@ begin
   while (Result <> nil) and (Result.HTMLTag <> kLegendTag) do Result := NextElementSibling(Result);
 end;
 
-{ by itself, or by a fieldset around it }
 function IsActuallyDisabled(Element: TElement): Boolean;
 var Ancestor, LastLegend: TElement;
 begin
@@ -177,7 +325,6 @@ begin
   Result := False;
 end;
 
-{ the one that it is a choice of, or nil }
 function OwnerSelect(Option: TElement): TElement;
 begin
   Result := Option.ParentElement;
@@ -235,7 +382,7 @@ begin
   end;
 end;
 
-{ the one that is checked: that which said so last; and is one of them required? }
+{ the one that is checked; and is one of them required? }
 procedure LookAtRadioGroup(Input: TElement; out Checked: TElement; out IsRequired: Boolean);
 var
   Other, Form: TElement;
@@ -247,38 +394,33 @@ begin
   Name := Input.GetAttribute(TQualifiedName(kNameAttr));
   if Name.IsEmpty then
   begin
-    if Has(Input, kCheckedAttr) then Checked := Input;
+    if THTMLInputElement(Input).FIsChecked then Checked := Input;
+    IsRequired := Has(Input, kRequiredAttr);
     Exit;
   end;
   Form := FormOwner(Input);
   Root := Input.TreeRoot;
+  if Root = Input then
+  begin
+    if THTMLInputElement(Input).FIsChecked then Checked := Input;
+    IsRequired := Has(Input, kRequiredAttr);
+    Exit;
+  end;
   Other := NextInRadioGroup(Input, Name, Form, Root, nil);
   while Other <> nil do
   begin
-    if Has(Other, kCheckedAttr) then Checked := Other;
+    if THTMLInputElement(Other).FIsChecked then Checked := Other;
     if Has(Other, kRequiredAttr) then IsRequired := True;
     Other := NextInRadioGroup(Input, Name, Form, Root, Other);
   end;
 end;
 
 function IsChecked(Input: TElement): Boolean;
-var
-  Checked: TElement;
-  IsRequired: Boolean;
 begin
-  if (Input.HTMLTag <> kInputTag) or not Has(Input, kCheckedAttr) then Exit(False);
-  case GetInputType(Input) of
-    kCheckbox: Result := True;
-    kRadio:
-    begin
-      LookAtRadioGroup(Input, Checked, IsRequired);
-      Result := Checked = Input;
-    end;
-    else Result := False;
-  end;
+  Result := (Input is THTMLInputElement) and THTMLInputElement(Input).FIsChecked and
+    (THTMLInputElement(Input).FKind in [kCheckbox, kRadio]);
 end;
 
-{ a number of at least 0, as attributes have it; else Default }
 function ParseCount(const Text: UnicodeString; Default: LongInt): LongInt;
 var
   I: SizeInt;
@@ -298,7 +440,7 @@ begin
   Result := Value;
 end;
 
-function SizeOfSelect(Select: TElement): LongInt; inline;
+function SizeOfSelect(Select: TElement): LongInt;
 begin
   Result := ParseCount(Select.GetAttribute(TQualifiedName(kSizeAttr)), 0);
 end;
@@ -332,27 +474,20 @@ begin
 end;
 
 function SelectedOption(Select: TElement): TElement;
-var Option, FirstEnabled: TElement;
+var Option: TElement;
 begin
-  Result := nil;
-  FirstEnabled := nil;
   Option := NextOption(Select, Select);
   while Option <> nil do
   begin
-    if Has(Option, kSelectedAttr) then Result := Option;
-    if (FirstEnabled = nil) and not OptionIsDisabledItself(Option) then FirstEnabled := Option;
+    if THTMLOptionElement(Option).FIsSelected then Exit(Option);
     Option := NextOption(Option, Select);
   end;
-  if (Result = nil) and (SizeOfSelect(Select) <= 1) then Result := FirstEnabled;
+  Result := nil;
 end;
 
 function IsSelected(Option: TElement): Boolean;
-var Select: TElement;
 begin
-  if Option.HTMLTag <> kOptionTag then Exit(False);
-  Select := OwnerSelect(Option);
-  if (Select = nil) or Has(Select, kMultipleAttr) then Exit(Has(Option, kSelectedAttr));
-  Result := SelectedOption(Select) = Option;
+  Result := (Option is THTMLOptionElement) and THTMLOptionElement(Option).FIsSelected;
 end;
 
 function HasSubmitType(Button: TElement): Boolean;
@@ -469,59 +604,33 @@ begin
 end;
 
 function SliderRatio(Input: TElement): Double;
-
-  function NumberOf(Attr: THTMLAttr; const Default: Double): Double;
-  begin
-    if not ParseNumber(Input.GetAttribute(TQualifiedName(Attr)), Result) then Result := Default;
-  end;
-
 var
-  Value, Lowest, Highest, Step, Rounded: Double;
-  Text: UnicodeString;
+  Range: TStepRange;
+  Value: Double;
 begin
-  Lowest := NumberOf(kMinAttr, 0);
-  Highest := NumberOf(kMaxAttr, 100);
-  if Highest <= Lowest then Exit(0);
-  Value := NumberOf(kValueAttr, (Lowest + Highest) / 2);
-  Value := Max(Lowest, Min(Value, Highest));
-  Text := Input.GetAttribute(TQualifiedName(kStepAttr));
-  if not EqualIgnoringAsciiCase(Text, 'any') then
-  begin
-    if not ParseNumber(Text, Step) or (Step <= 0) then Step := 1;
-    Rounded := (Value - NumberOf(kMinAttr, NumberOf(kValueAttr, 0))) / Step;
-    Rounded := NumberOf(kMinAttr, NumberOf(kValueAttr, 0)) + Floor(Rounded + 0.5) * Step;
-    if Rounded > Highest then Rounded := Rounded - Step
-    else if Rounded < Lowest then Rounded := Rounded + Step;
-    if (Rounded >= Lowest) and (Rounded <= Highest) then Value := Rounded;
-  end;
-  Result := (Value - Lowest) / (Highest - Lowest);
+  Range := StepRangeOf(Input);
+  if Range.Maximum <= Range.Minimum then Exit(0);
+  if not ParseNumber(ControlValue(Input), Value) then Exit(0);
+  Result := (Value - Range.Minimum) / (Range.Maximum - Range.Minimum);
 end;
 
 function SliderTicks(Input: TElement): TArray<Double>;
 var
   List, Option: TElement;
-  Lowest, Highest, Step, Base, Value, Steps: Double;
+  Range: TStepRange;
+  Value: Double;
 begin
   Result := nil;
   List := DatalistOf(Input);
   if List = nil then Exit;
-  if not ParseNumber(Input.GetAttribute(TQualifiedName(kMinAttr)), Lowest) then Lowest := 0;
-  if not ParseNumber(Input.GetAttribute(TQualifiedName(kMaxAttr)), Highest) then Highest := 100;
-  if Highest <= Lowest then Exit;
-  if EqualIgnoringAsciiCase(Input.GetAttribute(TQualifiedName(kStepAttr)), 'any') then Step := 0
-  else if not ParseNumber(Input.GetAttribute(TQualifiedName(kStepAttr)), Step) or (Step <= 0) then Step := 1;
-  if not ParseNumber(Input.GetAttribute(TQualifiedName(kMinAttr)), Base) and
-    not ParseNumber(Input.GetAttribute(TQualifiedName(kValueAttr)), Base) then Base := 0;
+  Range := StepRangeOf(Input);
+  if Range.Maximum <= Range.Minimum then Exit;
   Option := NextElement(List, List);
   while Option <> nil do
   begin
     if (Option.HTMLTag = kOptionTag) and not IsDisabled(Option) and ParseNumber(OptionValue(Option), Value) and
-      (Value >= Lowest) and (Value <= Highest) then
-    begin
-      Steps := 0;
-      if Step > 0 then Steps := (Value - Base) / Step;
-      if Abs(Steps - Round(Steps)) < 1e-9 then Insert((Value - Lowest) / (Highest - Lowest), Result, Length(Result));
-    end;
+      (Value >= Range.Minimum) and (Value <= Range.Maximum) and not Range.Mismatches(Value) then
+      Insert((Value - Range.Minimum) / (Range.Maximum - Range.Minimum), Result, Length(Result));
     Option := NextElement(Option, List);
   end;
 end;
@@ -536,73 +645,673 @@ begin
     / Highest;
 end;
 
-{ Two digits of Text at I. -1 if there are none }
-function TwoDigits(const Text: UnicodeString; I: SizeInt): LongInt;
+function DateKindOf(Kind: TInputType): TDateKind;
 begin
-  if (I + 1 > Length(Text)) or not IsAsciiDigit(Text[I]) or not IsAsciiDigit(Text[I + 1]) then Exit(-1);
-  Result := (Ord(Text[I]) - Ord('0')) * 10 + Ord(Text[I + 1]) - Ord('0');
-end;
-
-{ 53 if it begins with a Thursday, or is a leap year that begins with a Wednesday }
-function WeeksOfYear(Year: LongInt): LongInt;
-begin
-  case DayOfWeek(EncodeDate(Year, 1, 1)) of
-    5: Result := 53;
-    4: Result := 52 + Ord(IsLeapYear(Year));
-    else Result := 52;
+  case Kind of
+    kDate: Result := TDateKind.kDate;
+    kMonth: Result := TDateKind.kMonth;
+    kWeek: Result := TDateKind.kWeek;
+    kTime: Result := TDateKind.kTime;
+    else Result := TDateKind.kDateTimeLocal;
   end;
 end;
 
-{ comparing two of them as text gives the earlier one }
 function IsTemporalValue(Kind: TInputType; const Text: UnicodeString): Boolean;
-
-  function IsTime(const Text: UnicodeString): Boolean;
-  var I: SizeInt;
-  begin
-    if not InRange(TwoDigits(Text, 1), 0, 23) or (Copy(Text, 3, 1) <> ':') or
-      not InRange(TwoDigits(Text, 4), 0, 59) then
-      Exit(False);
-    if Length(Text) = 5 then Exit(True);
-    if (Text[6] <> ':') or not InRange(TwoDigits(Text, 7), 0, 59) then Exit(False);
-    if Length(Text) = 8 then Exit(True);
-    if (Text[9] <> '.') or not InRange(Length(Text), 10, 12) then Exit(False);
-    for I := 10 to Length(Text) do
-      if not IsAsciiDigit(Text[I]) then Exit(False);
-    Result := True;
-  end;
-
-var Year, Month: LongInt;
+var Value: Double;
 begin
-  if Kind = kTime then Exit(IsTime(Text));
-  if (TwoDigits(Text, 1) < 0) or (TwoDigits(Text, 3) < 0) or (Copy(Text, 5, 1) <> '-') then Exit(False);
-  Year := TwoDigits(Text, 1) * 100 + TwoDigits(Text, 3);
-  if Year = 0 then Exit(False);
-  if Kind = kWeek then
-    Exit((Length(Text) = 8) and (Text[6] = 'W') and InRange(TwoDigits(Text, 7), 1, WeeksOfYear(Year)));
-  Month := TwoDigits(Text, 6);
-  if not InRange(Month, 1, 12) then Exit(False);
-  if Kind = kMonth then Exit(Length(Text) = 7);
-  if (Copy(Text, 8, 1) <> '-') or not InRange(TwoDigits(Text, 9), 1, MonthDays[IsLeapYear(Year), Month]) then
-    Exit(False);
-  if Kind = kDate then Exit(Length(Text) = 10);
-  Result := (Length(Text) > 10) and ((Text[11] = 'T') or (Text[11] = ' ')) and IsTime(Copy(Text, 12, MaxInt));
+  Result := ParseDateKind(DateKindOf(Kind), Text, Value);
 end;
 
-function InitialValue(Control: TElement): UnicodeString;
+function NumberOfValue(Kind: TInputType; const Text: UnicodeString; out Value: Double): Boolean;
+begin
+  if Kind in kTemporalTypes then Result := ParseDateKind(DateKindOf(Kind), Text, Value)
+  else Result := ParseNumber(Text, Value);
+end;
+
+function TextOfNumber(Kind: TInputType; const Value: Double): UnicodeString;
+begin
+  if IsNan(Value) or IsInfinite(Value) then Exit('');
+  if Kind in kTemporalTypes then Result := DateKindText(DateKindOf(Kind), Value)
+  else Result := UnicodeString(NumberToEcmaString(Value));
+end;
+
+{ --- which numbers it may be --- }
+
+{ to the nearest whole number, away from 0 if it is in the middle, as decimal ones have it }
+function Rounded(const Value: Double): Double;
+begin
+  Result := Int(Abs(Value) + 0.5);
+  if Value < 0 then Result := -Result;
+end;
+
+function TStepRange.Mismatches(Value: Double): Boolean;
+var Rest, Error: Double;
+begin
+  if not HasStep or IsNan(Value) or IsInfinite(Value) then Exit(False);
+  Value := Abs(Value - Base);
+  if Value / 9007199254740992.0 > Step then Exit(False);
+  Rest := Abs(Value - Step * Rounded(Value / Step));
+  Error := 0;
+  if IsReal then Error := Step / 16777216.0;
+  Result := (Error < Rest) and (Rest < Step - Error);
+end;
+
+function TStepRange.Clamp(Value: Double): Double;
+var R: Double;
+begin
+  Value := Max(Minimum, Min(Value, Maximum));
+  if not HasStep then Exit(Value);
+  R := Base + Rounded((Value - Base) / Step) * Step;
+  if R > Maximum then R := R - Step
+  else if R < Minimum then R := R + Step;
+  if (R < Minimum) or (R > Maximum) then Exit(Value);
+  Result := R;
+end;
+
+function TStepRange.SnappedMaximum: Double;
+var Count: Double;
+begin
+  Count := (Maximum - Base) / Step;
+  if Abs(Count - Rounded(Count)) < 1e-9 then Result := Maximum
+  else Result := Base + Floor64(Count) * Step;
+  if Result > Maximum then Result := Result - Step;
+  if Result < Minimum then Result := NaN;
+end;
+
+function StepRangeOf(Input: TElement; AnyIsDefault: Boolean): TStepRange;
 var
   Kind: TInputType;
-  Number: Double;
+  Text: UnicodeString;
+  Default_, Scale: Double;
 begin
-  if Control.HTMLTag = kTextareaTag then Exit(Control.TextContent);
-  Result := Control.GetAttribute(TQualifiedName(kValueAttr));
-  Kind := GetInputType(Control);
+  Result := Default(TStepRange);
+  Kind := GetInputType(Input);
+  Default_ := 1;
+  Scale := 1;
+  Result.Minimum := -1.7976931348623157e308;
+  Result.Maximum := 1.7976931348623157e308;
+  case Kind of
+    kDate: Scale := kMsPerDay;
+    kWeek:
+    begin
+      Scale := 7 * kMsPerDay;
+      { a Monday }
+      Result.Base := -3 * kMsPerDay;
+    end;
+    kTime, kDateTimeLocal:
+    begin
+      Default_ := 60;
+      Scale := 1000;
+    end;
+    kRange:
+    begin
+      Result.Minimum := 0;
+      Result.Maximum := 100;
+    end;
+  end;
+  if Kind = kTime then
+  begin
+    Result.Minimum := 0;
+    Result.Maximum := kMsPerDay - 1;
+  end;
+  { the attribute counts, and not a value that is there now }
+  if NumberOfValue(Kind, Input.GetAttribute(TQualifiedName(kMinAttr)), Result.Step) then
+  begin
+    Result.Minimum := Result.Step;
+    Result.Base := Result.Step;
+    Result.HasMinimum := True;
+  end
+  else if NumberOfValue(Kind, Input.GetAttribute(TQualifiedName(kValueAttr)), Result.Step) then
+    Result.Base := Result.Step;
+  if NumberOfValue(Kind, Input.GetAttribute(TQualifiedName(kMaxAttr)), Result.Step) then
+  begin
+    Result.Maximum := Result.Step;
+    Result.HasMaximum := True;
+  end;
+  { from 0 to 100, or if it begins above that, only there }
+  if (Kind = kRange) and (Result.Maximum < Result.Minimum) then Result.Maximum := Result.Minimum;
+  Result.IsReal := Kind in [kNumber, kRange];
+  Result.HasStep := True;
+  Text := Input.GetAttribute(TQualifiedName(kStepAttr));
+  if EqualIgnoringAsciiCase(Text, 'any') then
+  begin
+    Result.HasStep := AnyIsDefault;
+    Result.Step := Default_ * Scale;
+    Exit;
+  end;
+  if not ParseNumber(Text, Result.Step) or (Result.Step <= 0) then Result.Step := Default_ * Scale
+  else if Kind in [kDate, kMonth, kWeek] then Result.Step := Max(Rounded(Result.Step), 1) * Scale
+  else if Kind in [kTime, kDateTimeLocal] then Result.Step := Max(Rounded(Result.Step * Scale), 1)
+  else Result.Step := Result.Step * Scale;
+end;
+
+{ --- what is in it --- }
+
+function ValueModeOf(Kind: TInputType): TValueMode;
+begin
+  case Kind of
+    kHidden, kSubmit, kImage, kReset, kButton: Result := kDefaultMode;
+    kCheckbox, kRadio: Result := kDefaultOnMode;
+    kFile: Result := kFilenameMode;
+    else Result := kValueMode;
+  end;
+end;
+
+function SanitizedColor(const Text: UnicodeString): UnicodeString;
+const kDigits: UnicodeString = '0123456789abcdef';
+var
+  Color: TColor;
+  C: LongWord;
+  I: LongInt;
+begin
+  Result := '#000000';
+  if EqualIgnoringAsciiCase(StripLeadingAndTrailingHTMLSpaces(Text), 'currentcolor') or
+    not ParseColorText(Text, TColor.FromRGBA32($FF000000), Color) then Exit;
+  C := Color.Rgb;
+  for I := 0 to 5 do Result[7 - I] := kDigits[(C shr (4 * I)) and 15 + 1];
+end;
+
+{ of a list of addresses each without the spaces around it }
+function TrimmedAddresses(const Text: UnicodeString): UnicodeString;
+var
+  Rest: UnicodeString;
+  I: SizeInt;
+begin
+  Result := '';
+  Rest := Text;
+  repeat
+    I := Pos(',', Rest);
+    if I = 0 then Exit(Result + StripLeadingAndTrailingHTMLSpaces(Rest));
+    Result := Result + StripLeadingAndTrailingHTMLSpaces(Copy(Rest, 1, I - 1)) + ',';
+    Delete(Rest, 1, I);
+  until False;
+end;
+
+function SanitizedValue(Input: TElement; Kind: TInputType; const Text: UnicodeString): UnicodeString;
+var
+  Number: Double;
+  Range: TStepRange;
+begin
+  Result := Text;
   case Kind of
     kText, kSearch, kTel, kPassword: Result := WithoutLineBreaks(Result);
-    kUrl, kEmail: Result := WithoutLineBreaks(StripLeadingAndTrailingHTMLSpaces(Result));
-    kDate, kMonth, kWeek, kTime, kDateTimeLocal: if not IsTemporalValue(Kind, Result) then Result := '';
+    kUrl: Result := StripLeadingAndTrailingHTMLSpaces(WithoutLineBreaks(Result));
+    kEmail:
+    begin
+      Result := WithoutLineBreaks(Result);
+      if Has(Input, kMultipleAttr) then Result := TrimmedAddresses(Result)
+      else Result := StripLeadingAndTrailingHTMLSpaces(Result);
+    end;
+    kDate, kMonth, kWeek, kTime: if not IsTemporalValue(Kind, Result) then Result := '';
+    kDateTimeLocal:
+      if NumberOfValue(Kind, Result, Number) then Result := TextOfNumber(Kind, Number) else Result := '';
     kNumber: if not ParseNumber(Result, Number) then Result := '';
+    kRange:
+    begin
+      Range := StepRangeOf(Input);
+      if not ParseNumber(Result, Number) then Number := Range.Clamp((Range.Minimum + Range.Maximum) / 2);
+      Number := Range.Clamp(Number);
+      Result := TextOfNumber(Kind, Number);
+    end;
+    kColor: Result := SanitizedColor(Result);
     kFile: Result := '';
   end;
+end;
+
+function ControlValue(Control: TElement): UnicodeString;
+begin
+  if Control is TTextControl then Result := TTextControl(Control).Value
+  else Result := Control.GetAttribute(TQualifiedName(kValueAttr));
+end;
+
+{ --- TTextControl --- }
+
+function TTextControl.HasSelection: Boolean;
+begin
+  Result := True;
+end;
+
+function TTextControl.SelectionStart: LongInt;
+begin
+  Result := Min(FSelectionStart, Length(Value));
+end;
+
+function TTextControl.SelectionEnd: LongInt;
+begin
+  Result := Min(FSelectionEnd, Length(Value));
+end;
+
+procedure TTextControl.Select(Start, Stop: LongInt; ADirection: TSelectionDirection);
+begin
+  FSelectionEnd := Max(0, Min(Stop, Length(Value)));
+  FSelectionStart := Max(0, Min(Start, FSelectionEnd));
+  Direction := ADirection;
+end;
+
+procedure TTextControl.Reset;
+begin
+  IsDirty := False;
+  IsTyped := False;
+  FValue := '';
+  Select(MaxInt, MaxInt);
+end;
+
+{ --- THTMLInputElement --- }
+
+procedure THTMLInputElement.Trace(Visitor: TVisitor);
+begin
+  inherited Trace(Visitor);
+  Visitor.Trace(Files);
+  Visitor.Trace(FCheckedBefore);
+end;
+
+function THTMLInputElement.Value: UnicodeString;
+begin
+  case ValueModeOf(FKind) of
+    kValueMode:
+      if IsDirty then Result := FValue
+      else Result := SanitizedValue(Self, FKind, GetAttribute(TQualifiedName(kValueAttr)));
+    kDefaultMode: Result := GetAttribute(TQualifiedName(kValueAttr));
+    kDefaultOnMode:
+      if Has(Self, kValueAttr) then Result := GetAttribute(TQualifiedName(kValueAttr)) else Result := 'on';
+    else
+      Result := '';
+      if FileNames <> nil then Result := 'C:\fakepath\' + FileNames[0];
+  end;
+end;
+
+procedure THTMLInputElement.SetValue(const Text: UnicodeString);
+var Old: UnicodeString;
+begin
+  case ValueModeOf(FKind) of
+    kValueMode:
+    begin
+      Old := Value;
+      FValue := SanitizedValue(Self, FKind, Text);
+      IsDirty := True;
+      IsTyped := False;
+      if FValue <> Old then Select(MaxInt, MaxInt);
+    end;
+    kFilenameMode:
+    begin
+      Files := nil;
+      FileNames := nil;
+    end;
+    else SetAttribute(TQualifiedName(kValueAttr), TAtomicString.Create(Text));
+  end;
+end;
+
+procedure THTMLInputElement.SetTyped(const Text: UnicodeString);
+begin
+  FValue := Text;
+  IsDirty := True;
+  Inc(DOMVersion);
+end;
+
+function THTMLInputElement.HasSelection: Boolean;
+begin
+  Result := FKind in [kText, kSearch, kUrl, kTel, kPassword];
+end;
+
+procedure THTMLInputElement.UncheckOthers;
+var
+  Other, Form: TElement;
+  Root: TNode;
+  Name: TAtomicString;
+begin
+  if (FKind <> kRadio) or not FIsChecked then Exit;
+  Name := GetAttribute(TQualifiedName(kNameAttr));
+  if Name.IsEmpty then Exit;
+  Root := TreeRoot;
+  if Root = Self then Exit;
+  Form := FormOwner(Self);
+  Other := NextInRadioGroup(Self, Name, Form, Root, nil);
+  while Other <> nil do
+  begin
+    if Other <> Self then THTMLInputElement(Other).FIsChecked := False;
+    Other := NextInRadioGroup(Self, Name, Form, Root, Other);
+  end;
+end;
+
+procedure THTMLInputElement.SetChecked(NewValue: Boolean);
+begin
+  FIsChecked := NewValue;
+  UncheckOthers;
+end;
+
+procedure THTMLInputElement.ChangeKind;
+var
+  New_: TInputType;
+  Old, Mode: TValueMode;
+  Text: UnicodeString;
+  HadSelection: Boolean;
+begin
+  New_ := KindOfName(GetAttribute(TQualifiedName(kTypeAttr)));
+  if New_ = FKind then Exit;
+  Old := ValueModeOf(FKind);
+  Mode := ValueModeOf(New_);
+  Text := '';
+  if Old = kValueMode then Text := Value;
+  HadSelection := HasSelection;
+  FKind := New_;
+  if (Old = kValueMode) and (Mode in [kDefaultMode, kDefaultOnMode]) then
+  begin
+    if IsDirty and (Text <> '') then SetAttribute(TQualifiedName(kValueAttr), TAtomicString.Create(Text));
+    IsDirty := False;
+    FValue := '';
+  end
+  else if (Old <> Mode) and (Mode in [kValueMode, kFilenameMode]) then
+  begin
+    IsDirty := False;
+    FValue := '';
+    Files := nil;
+    FileNames := nil;
+  end
+  else if IsDirty then FValue := SanitizedValue(Self, FKind, FValue);
+  UncheckOthers;
+  if not HadSelection and HasSelection then Select(0, 0);
+end;
+
+procedure THTMLInputElement.InsertedInto(InsertionPoint: TContainerNode);
+begin
+  inherited InsertedInto(InsertionPoint);
+  UncheckOthers;
+end;
+
+procedure THTMLInputElement.CopyStateTo(Copy: TNode);
+var C: THTMLInputElement;
+begin
+  inherited CopyStateTo(Copy);
+  C := THTMLInputElement(Copy);
+  C.FValue := FValue;
+  C.IsDirty := IsDirty;
+  C.IsTyped := IsTyped;
+  C.FIsChecked := FIsChecked;
+  C.CheckedIsDirty := CheckedIsDirty;
+  C.IsIndeterminate := IsIndeterminate;
+  C.Files := Files;
+  C.FileNames := FileNames;
+end;
+
+procedure THTMLInputElement.AttributeChanged(const Name: TQualifiedName; const NewValue: TAtomicString;
+  IsNull: Boolean);
+begin
+  inherited AttributeChanged(Name, NewValue, IsNull);
+  if Name = kTypeAttr then ChangeKind
+  else if Name = kCheckedAttr then
+  begin
+    if not CheckedIsDirty then SetChecked(not IsNull);
+  end
+  else if (Name = kNameAttr) or (Name = kFormAttr) then UncheckOthers
+  else if IsDirty and ((Name = kMinAttr) or (Name = kMaxAttr) or (Name = kStepAttr) or (Name = kMultipleAttr)) and
+    (FKind in [kRange, kEmail]) then
+    FValue := SanitizedValue(Self, FKind, FValue);
+end;
+
+procedure THTMLInputElement.Reset;
+begin
+  inherited Reset;
+  CheckedIsDirty := False;
+  Files := nil;
+  FileNames := nil;
+  SetChecked(Has(Self, kCheckedAttr));
+end;
+
+function THTMLInputElement.HasActivationBehavior: Boolean;
+begin
+  Result := True;
+end;
+
+procedure THTMLInputElement.PreActivation(Event: TEvent);
+var
+  Checked: TElement;
+  IsRequired: Boolean;
+begin
+  if IsActuallyDisabled(Self) then Exit;
+  FWasChecked := FIsChecked;
+  FWasIndeterminate := IsIndeterminate;
+  FCheckedBefore := nil;
+  if FKind = kCheckbox then
+  begin
+    IsIndeterminate := False;
+    CheckedIsDirty := True;
+    SetChecked(not FIsChecked);
+  end
+  else if FKind = kRadio then
+  begin
+    LookAtRadioGroup(Self, Checked, IsRequired);
+    FCheckedBefore := THTMLInputElement(Checked);
+    CheckedIsDirty := True;
+    SetChecked(True);
+  end;
+end;
+
+procedure THTMLInputElement.CanceledActivation(Event: TEvent);
+begin
+  if IsActuallyDisabled(Self) then Exit;
+  if FKind = kCheckbox then
+  begin
+    IsIndeterminate := FWasIndeterminate;
+    SetChecked(FWasChecked);
+  end
+  else if (FKind = kRadio) and (FCheckedBefore <> Self) then
+  begin
+    FIsChecked := False;
+    if (FCheckedBefore <> nil) and (FCheckedBefore.FKind = kRadio) and
+      (FCheckedBefore.GetAttribute(TQualifiedName(kNameAttr)) = GetAttribute(TQualifiedName(kNameAttr))) and
+      (FormOwner(FCheckedBefore) = FormOwner(Self)) then FCheckedBefore.SetChecked(True);
+  end;
+  FCheckedBefore := nil;
+end;
+
+procedure THTMLInputElement.Activate(Event: TEvent);
+var Form: TElement;
+begin
+  FCheckedBefore := nil;
+  if IsActuallyDisabled(Self) then Exit;
+  case FKind of
+    kCheckbox, kRadio:
+      if IsConnected and (FIsChecked <> FWasChecked) then
+      begin
+        DispatchEvent(TEvent.Create('input', True, False, True));
+        Fire('change', True);
+      end;
+    kSubmit, kImage, kReset:
+    begin
+      Form := FormOwner(Self);
+      if Form = nil then
+      begin
+        if Assigned(ActivateInvoker) then ActivateInvoker(Self, Event);
+        Exit;
+      end;
+      if FKind = kReset then ResetForm(Form, Self) else SubmitForm(Form, Self);
+    end;
+    kButton: if Assigned(ActivateInvoker) then ActivateInvoker(Self, Event);
+  end;
+end;
+
+{ --- THTMLTextAreaElement --- }
+
+function WithLineFeeds(const Text: UnicodeString): UnicodeString;
+var I, N: SizeInt;
+begin
+  if Pos(#13, Text) = 0 then Exit(Text);
+  SetLength(Result, Length(Text));
+  N := 0;
+  for I := 1 to Length(Text) do
+  begin
+    if (Text[I] = #10) and (I > 1) and (Text[I - 1] = #13) then Continue;
+    Inc(N);
+    if Text[I] = #13 then Result[N] := #10 else Result[N] := Text[I];
+  end;
+  SetLength(Result, N);
+end;
+
+function THTMLTextAreaElement.Value: UnicodeString;
+begin
+  if IsDirty then Result := FValue else Result := WithLineFeeds(OwnText);
+end;
+
+procedure THTMLTextAreaElement.SetValue(const Text: UnicodeString);
+var Old: UnicodeString;
+begin
+  Old := Value;
+  FValue := WithLineFeeds(Text);
+  IsDirty := True;
+  IsTyped := False;
+  if FValue <> Old then Select(MaxInt, MaxInt);
+end;
+
+procedure THTMLTextAreaElement.ChildrenChanged;
+begin
+  inherited ChildrenChanged;
+  if not IsDirty then Select(0, 0);
+end;
+
+procedure THTMLTextAreaElement.CopyStateTo(Copy: TNode);
+begin
+  inherited CopyStateTo(Copy);
+  THTMLTextAreaElement(Copy).FValue := FValue;
+  THTMLTextAreaElement(Copy).IsDirty := IsDirty;
+  THTMLTextAreaElement(Copy).IsTyped := IsTyped;
+end;
+
+procedure THTMLTextAreaElement.Reset;
+begin
+  inherited Reset;
+  Select(0, 0);
+end;
+
+{ --- THTMLOptionElement --- }
+
+procedure THTMLOptionElement.SetSelected(Value: Boolean);
+var Select: THTMLSelectElement;
+begin
+  if FIsSelected = Value then Exit;
+  FIsSelected := Value;
+  Inc(DOMVersion);
+  Select := THTMLSelectElement(OwnerSelect(Self));
+  if Select = nil then Exit;
+  if Value then Select.SelectOption(Self, not Select.IsMultiple)
+  else if SizeOfSelect(Select) > 1 then Select.SelectOption(nil, not Select.IsMultiple)
+  else if not Select.IsMultiple then Select.ResetToDefault;
+end;
+
+procedure THTMLOptionElement.InsertedInto(InsertionPoint: TContainerNode);
+var Select: THTMLSelectElement;
+begin
+  inherited InsertedInto(InsertionPoint);
+  Select := THTMLSelectElement(OwnerSelect(Self));
+  { or it was in there before }
+  if (Select = nil) or not Select.Contains(InsertionPoint) then Exit;
+  if FIsSelected then Select.SelectOption(Self, not Select.IsMultiple)
+  else if (Select.FLast = nil) and (SizeOfSelect(Select) <= 1) and not OptionIsDisabledItself(Self) then
+    Select.ResetToDefault;
+end;
+
+procedure THTMLOptionElement.RemovedFrom(InsertionPoint: TContainerNode);
+var Select: THTMLSelectElement;
+begin
+  inherited RemovedFrom(InsertionPoint);
+  if OwnerSelect(Self) <> nil then Exit;
+  if InsertionPoint is THTMLSelectElement then Select := THTMLSelectElement(InsertionPoint)
+  else if InsertionPoint is TElement then Select := THTMLSelectElement(OwnerSelect(TElement(InsertionPoint)))
+  else Select := nil;
+  if (Select = nil) or Select.IsMultiple then Exit;
+  if (Select.FLast = Self) or (Select.FLast = nil) then
+  begin
+    Select.FLast := nil;
+    Select.ResetToDefault;
+  end;
+end;
+
+procedure THTMLOptionElement.AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString;
+  IsNull: Boolean);
+begin
+  inherited AttributeChanged(Name, Value, IsNull);
+  if (Name = kSelectedAttr) and not IsDirty then SetSelected(not IsNull);
+end;
+
+{ --- THTMLSelectElement --- }
+
+procedure THTMLSelectElement.Trace(Visitor: TVisitor);
+begin
+  inherited Trace(Visitor);
+  Visitor.Trace(FLast);
+end;
+
+function THTMLSelectElement.IsMultiple: Boolean;
+begin
+  Result := Has(Self, kMultipleAttr);
+end;
+
+procedure THTMLSelectElement.SelectOption(Option: THTMLOptionElement; DeselectOthers: Boolean);
+var Other: TElement;
+begin
+  if DeselectOthers then
+  begin
+    Other := NextOption(Self, Self);
+    while Other <> nil do
+    begin
+      if Other <> Option then THTMLOptionElement(Other).FIsSelected := False;
+      Other := NextOption(Other, Self);
+    end;
+  end;
+  if Option <> nil then Option.FIsSelected := True;
+  if not IsMultiple then FLast := Option;
+  Inc(DOMVersion);
+end;
+
+procedure THTMLSelectElement.ResetToDefault;
+var Option, First, Last: TElement;
+begin
+  if IsMultiple then Exit;
+  First := nil;
+  Last := nil;
+  Option := NextOption(Self, Self);
+  while Option <> nil do
+  begin
+    if THTMLOptionElement(Option).FIsSelected then
+    begin
+      if Last <> nil then THTMLOptionElement(Last).FIsSelected := False;
+      Last := Option;
+    end;
+    if (First = nil) and not OptionIsDisabledItself(Option) then First := Option;
+    Option := NextOption(Option, Self);
+  end;
+  if (Last = nil) and (SizeOfSelect(Self) <= 1) then
+  begin
+    Last := First;
+    if Last <> nil then THTMLOptionElement(Last).FIsSelected := True;
+  end;
+  FLast := THTMLOptionElement(Last);
+  Inc(DOMVersion);
+end;
+
+procedure THTMLSelectElement.AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString;
+  IsNull: Boolean);
+var Selected: TElement;
+begin
+  inherited AttributeChanged(Name, Value, IsNull);
+  if Name = kSizeAttr then ResetToDefault
+  else if Name = kMultipleAttr then
+  begin
+    Selected := SelectedOption(Self);
+    if Selected <> nil then SelectOption(THTMLOptionElement(Selected), not IsMultiple) else ResetToDefault;
+  end;
+end;
+
+procedure THTMLSelectElement.Reset;
+var Option: TElement;
+begin
+  Option := NextOption(Self, Self);
+  while Option <> nil do
+  begin
+    THTMLOptionElement(Option).FIsSelected := Has(Option, kSelectedAttr);
+    THTMLOptionElement(Option).IsDirty := False;
+    Option := NextOption(Option, Self);
+  end;
+  ResetToDefault;
 end;
 
 function IsPlaceholderShown(Element: TElement): Boolean;
@@ -613,7 +1322,7 @@ begin
     if not (GetInputType(Element) in kTextTypes + [kNumber]) then Exit(False);
   end
   else if Element.HTMLTag <> kTextareaTag then Exit(False);
-  Result := InitialValue(Element) = '';
+  Result := ControlValue(Element) = '';
 end;
 
 function IsIndeterminate(Element: TElement): Boolean;
@@ -622,6 +1331,7 @@ var
   IsRequired: Boolean;
 begin
   if Element.HTMLTag = kProgressTag then Exit(not Has(Element, kValueAttr));
+  if IsInput(Element, kCheckbox) then Exit(THTMLInputElement(Element).IsIndeterminate);
   if not IsInput(Element, kRadio) then Exit(False);
   LookAtRadioGroup(Element, Checked, IsRequired);
   Result := Checked = nil;
@@ -640,101 +1350,43 @@ begin
       Kind := GetInputType(Element);
       if (Kind in [kHidden, kImage, kReset, kButton]) or Has(Element, kReadonlyAttr) then Exit(False);
     end;
-    else Exit(False);
+    kOutputTag, kObjectTag: Exit(False);
+    else if not Assigned(IsCustomControl) or not IsCustomControl(Element) or Has(Element, kReadonlyAttr) then
+      Exit(False);
   end;
   Result := not IsActuallyDisabled(Element) and (AncestorWithTag(Element, kDatalistTag) = nil);
 end;
 
-type
-  TLimits = record
-    HasMinimum, HasMaximum: Boolean;
-    { less than 0 if the value is less than it }
-    ToMinimum, ToMaximum: LongInt;
-  end;
-
-{ False if the input has no value, or is not one that can have limits }
-function CompareWithLimits(Input: TElement; out Limits: TLimits): Boolean;
-
-  function Compare(Kind: TInputType; const Value: UnicodeString; Attr: THTMLAttr; out Order: LongInt): Boolean;
-  var
-    Limit: UnicodeString;
-    A, B: Double;
-  begin
-    Order := 0;
-    Limit := Input.GetAttribute(TQualifiedName(Attr));
-    if Kind <> kNumber then
-    begin
-      Result := IsTemporalValue(Kind, Limit);
-      if Result then Order := CompareStr(RawByteString(Value), RawByteString(Limit));
-      Exit;
-    end;
-    Result := ParseNumber(Limit, B);
-    if Result and ParseNumber(Value, A) then Order := CompareValue(A, B);
-  end;
-
-var
-  Kind: TInputType;
-  Value: UnicodeString;
+{ from evening to morning }
+function IsReversed(Input: TElement; const Range: TStepRange): Boolean; inline;
 begin
-  Limits := Default(TLimits);
-  if Input.HTMLTag <> kInputTag then Exit(False);
-  Kind := GetInputType(Input);
-  if not (Kind in kTemporalTypes + [kNumber]) then Exit(False);
-  Value := InitialValue(Input);
-  Limits.HasMinimum := Compare(Kind, Value, kMinAttr, Limits.ToMinimum);
-  Limits.HasMaximum := Compare(Kind, Value, kMaxAttr, Limits.ToMaximum);
-  Result := Value <> '';
+  Result := (GetInputType(Input) = kTime) and Range.HasMinimum and Range.HasMaximum and (Range.Minimum > Range.Maximum);
 end;
 
 function IsInRange(Input: TElement): Boolean;
-var Limits: TLimits;
+var
+  Range: TStepRange;
+  Value: Double;
 begin
   if not CanBeValidated(Input) or (Input.HTMLTag <> kInputTag) then Exit(False);
   { its value is always put between them }
   if GetInputType(Input) = kRange then Exit(True);
   if not (GetInputType(Input) in kTemporalTypes + [kNumber]) then Exit(False);
-  if not CompareWithLimits(Input, Limits) then Exit(True);
-  Result := (Limits.HasMinimum or Limits.HasMaximum) and (Limits.ToMinimum >= 0) and (Limits.ToMaximum <= 0);
+  if not NumberOfValue(GetInputType(Input), ControlValue(Input), Value) then Exit(True);
+  Range := StepRangeOf(Input);
+  Result := (Range.HasMinimum or Range.HasMaximum) and (Value >= Range.Minimum) and (Value <= Range.Maximum);
 end;
 
 function IsOutOfRange(Input: TElement): Boolean;
-var Limits: TLimits;
-begin
-  Result := CanBeValidated(Input) and CompareWithLimits(Input, Limits) and
-    ((Limits.ToMinimum < 0) or (Limits.ToMaximum > 0));
-end;
-
-{ from evening to morning }
-function HasReversedRange(Input: TElement): Boolean;
-begin
-  Result := (GetInputType(Input) = kTime) and
-    (CompareStr(RawByteString(UnicodeString(Input.GetAttribute(TQualifiedName(kMinAttr)))),
-      RawByteString(UnicodeString(Input.GetAttribute(TQualifiedName(kMaxAttr))))) > 0);
-end;
-
-{ :in-range and :out-of-range do not know about a time from evening to morning, but :valid does }
-function IsWithinLimits(Input: TElement): Boolean;
-var Limits: TLimits;
-begin
-  if not CompareWithLimits(Input, Limits) then Exit(True);
-  if Limits.HasMinimum and Limits.HasMaximum and HasReversedRange(Input) then
-    Result := (Limits.ToMinimum >= 0) or (Limits.ToMaximum <= 0)
-  else Result := (Limits.ToMinimum >= 0) and (Limits.ToMaximum <= 0);
-end;
-
-{ is a number so many steps from the lowest one? }
-function IsAtStep(Input: TElement): Boolean;
 var
-  Text: UnicodeString;
-  Value, Step, Base, Count: Double;
+  Range: TStepRange;
+  Value: Double;
 begin
-  Text := Input.GetAttribute(TQualifiedName(kStepAttr));
-  if EqualIgnoringAsciiCase(Text, 'any') or not ParseNumber(InitialValue(Input), Value) then Exit(True);
-  if not ParseNumber(Text, Step) or (Step <= 0) then Step := 1;
-  { without a lowest one it goes from the value that it has at the beginning, and that is this one }
-  if not ParseNumber(Input.GetAttribute(TQualifiedName(kMinAttr)), Base) then Exit(True);
-  Count := (Value - Base) / Step;
-  Result := Abs(Count - Round(Count)) < 1e-7;
+  if not CanBeValidated(Input) or (Input.HTMLTag <> kInputTag) or
+    not (GetInputType(Input) in kTemporalTypes + [kNumber]) or
+    not NumberOfValue(GetInputType(Input), ControlValue(Input), Value) then Exit(False);
+  Range := StepRangeOf(Input);
+  Result := (Value < Range.Minimum) or (Value > Range.Maximum);
 end;
 
 function IsEmailAddress(const Text: UnicodeString): Boolean;
@@ -781,32 +1433,81 @@ begin
   Result := URL.IsValid;
 end;
 
-function InputIsValid(Input: TElement): Boolean;
+{ of each address, if there may be many }
+function PatternMismatches(Input: TElement; Kind: TInputType; const Value: UnicodeString): Boolean;
+var
+  Pattern, Rest: UnicodeString;
+  I: SizeInt;
+begin
+  if (Value = '') or not Has(Input, kPatternAttr) or not Assigned(MatchesPattern) then Exit(False);
+  Pattern := Input.GetAttribute(TQualifiedName(kPatternAttr));
+  if (Kind <> kEmail) or not Has(Input, kMultipleAttr) then Exit(not MatchesPattern(Pattern, Value));
+  Rest := Value + ',';
+  repeat
+    I := Pos(',', Rest);
+    if (I > 1) and not MatchesPattern(Pattern, Copy(Rest, 1, I - 1)) then Exit(True);
+    Delete(Rest, 1, I);
+  until Rest = '';
+  Result := False;
+end;
+
+function LengthErrors(Control: TTextControl): TValidityFlags;
+var Count, Limit: LongInt;
+begin
+  Result := [];
+  if not Control.IsDirty or not Control.IsTyped then Exit;
+  Count := Length(Control.Value);
+  Limit := ParseCount(Control.GetAttribute(TQualifiedName(kMaxlengthAttr)), -1);
+  if (Limit >= 0) and (Count > Limit) then Include(Result, kTooLong);
+  Limit := ParseCount(Control.GetAttribute(TQualifiedName(kMinlengthAttr)), 0);
+  if (Count > 0) and (Count < Limit) then Include(Result, kTooShort);
+end;
+
+function InputValidity(Input: THTMLInputElement): TValidityFlags;
 var
   Kind: TInputType;
   Value: UnicodeString;
   Checked: TElement;
   IsRequired: Boolean;
+  Range: TStepRange;
+  Number: Double;
 begin
-  Kind := GetInputType(Input);
-  Value := InitialValue(Input);
+  Result := [];
+  Kind := Input.FKind;
   if Kind = kRadio then
   begin
     LookAtRadioGroup(Input, Checked, IsRequired);
-    if Input.GetAttribute(TQualifiedName(kNameAttr)).IsEmpty then IsRequired := Has(Input, kRequiredAttr) and
-      (FormOwner(Input) <> nil);
-    Exit(not IsRequired or (Checked <> nil));
+    if IsRequired and (Checked = nil) then Include(Result, kValueMissing);
+    Exit;
   end;
+  Value := Input.Value;
   if IsRequiredControl(Input) then
+    if ((Kind = kCheckbox) and not Input.FIsChecked) or ((Kind <> kCheckbox) and (Value = '')) then
+      Include(Result, kValueMissing);
+  if Kind in kTextTypes then
   begin
-    if Kind = kCheckbox then Exit(Has(Input, kCheckedAttr));
-    if Value = '' then Exit(False);
+    if PatternMismatches(Input, Kind, Value) then Include(Result, kPatternMismatch);
+    Result := Result + LengthErrors(Input);
   end;
   case Kind of
-    kEmail: Result := AreEmailAddresses(Value, Has(Input, kMultipleAttr));
-    kUrl: Result := (Value = '') or IsAddress(Value);
-    kNumber: Result := IsWithinLimits(Input) and IsAtStep(Input);
-    else Result := IsWithinLimits(Input);
+    kEmail: if not AreEmailAddresses(Value, Has(Input, kMultipleAttr)) then Include(Result, kTypeMismatch);
+    kUrl: if (Value <> '') and not IsAddress(Value) then Include(Result, kTypeMismatch);
+    kDate, kMonth, kWeek, kTime, kDateTimeLocal, kNumber, kRange:
+    begin
+      if not NumberOfValue(Kind, Value, Number) then Exit;
+      Range := StepRangeOf(Input);
+      if IsReversed(Input, Range) then
+      begin
+        if (Number > Range.Maximum) and (Number < Range.Minimum) then Result := Result + [kRangeUnderflow,
+          kRangeOverflow];
+      end
+      else
+      begin
+        if Number < Range.Minimum then Include(Result, kRangeUnderflow);
+        if Number > Range.Maximum then Include(Result, kRangeOverflow);
+      end;
+      if Range.Mismatches(Number) then Include(Result, kStepMismatch);
+    end;
   end;
 end;
 
@@ -839,7 +1540,7 @@ begin
   Element := NextElement(StayWithin, StayWithin);
   while Element <> nil do
   begin
-    if (Element.HTMLTag in [kButtonTag, kInputTag, kSelectTag, kTextareaTag]) and
+    if (Element.IsFormAssociated or IsFormControl(Element)) and
       ((StayWithin = Owner) or (FormOwner(Element) = Owner)) and CanBeValidated(Element) and not IsValid(Element) then
       Exit(False);
     Element := NextElement(Element, StayWithin);
@@ -847,15 +1548,33 @@ begin
   Result := True;
 end;
 
-function IsValid(Element: TElement): Boolean;
+function ValidityOf(Element: TElement): TValidityFlags;
 begin
+  Result := [];
   case Element.HTMLTag of
-    kFormTag, kFieldsetTag: Result := ControlsAreValid(Element);
-    kInputTag: Result := InputIsValid(Element);
-    kSelectTag: Result := SelectIsValid(Element);
-    kTextareaTag: Result := not Has(Element, kRequiredAttr) or (InitialValue(Element) <> '');
-    else Result := True;
+    kInputTag: Result := InputValidity(THTMLInputElement(Element));
+    kSelectTag: if not SelectIsValid(Element) then Include(Result, kValueMissing);
+    kTextareaTag:
+    begin
+      if Has(Element, kRequiredAttr) and not IsActuallyDisabled(Element) and not Has(Element, kReadonlyAttr) and
+        (ControlValue(Element) = '') then Include(Result, kValueMissing);
+      Result := Result + LengthErrors(TTextControl(Element));
+    end;
+    else if Assigned(ValidityOfCustom) then Result := ValidityOfCustom(Element);
   end;
+  if (Element is THTMLFormAssociatedElement) and (THTMLFormAssociatedElement(Element).CustomError <> '') then
+    Include(Result, kCustomError);
 end;
 
+function IsValid(Element: TElement): Boolean;
+begin
+  if Element.HTMLTag in [kFormTag, kFieldsetTag] then Result := ControlsAreValid(Element)
+  else Result := ValidityOf(Element) = [];
+end;
+
+initialization
+  HTMLElementClasses[kInputTag] := THTMLInputElement;
+  HTMLElementClasses[kTextareaTag] := THTMLTextAreaElement;
+  HTMLElementClasses[kSelectTag] := THTMLSelectElement;
+  HTMLElementClasses[kOptionTag] := THTMLOptionElement;
 end.

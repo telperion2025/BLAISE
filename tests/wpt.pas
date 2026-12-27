@@ -1,13 +1,18 @@
 { wpt - opens one page of the web platform tests and writes what it finds, in JSON: wpt FOLDER ADDRESS [--verbose]
+  BLAISE_FONTS in the environment is the folder with the fonts of tests/fonts.txt, and BLAISE_FONT_LIST that file.
+  BLAISE_WPT_DRIVER is tests/wpt_driver.js, for the tests that use the mouse and the keys.
   Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 program wpt;
 
 {$mode delphi}{$H+}{$scopedenums on}
 
 uses
-  blaise.platform, url.gurl, v8.objects, v8.builtins, v8.builtins_console, v8.install, v8.isolate, v8.js_objects,
+  SysUtils, blaise.platform, url.gurl, v8.objects, v8.builtins, v8.builtins_console, v8.install, v8.isolate,
+    v8.js_objects,
   v8.messages, v8.object_, v8.roots, v8.string_, blink.core_initializer, blink.event_loop, blink.fetcher,
-  blink.local_frame, blink.script_controller, blink.v8_binding, wpt_server;
+  blink.dom, blink.event_handler, blink.keyboard_event_manager, blink.local_frame, blink.script_controller,
+  blink.page_layout, blink.v8_binding,
+  loaded_page, wpt_server;
 
 var
   Outcome: UnicodeString;
@@ -22,15 +27,108 @@ begin
   Outcome := ToUnicodeString(ToString(A[0]));
 end;
 
+{ __wpt_input(window, what, ...): see tests/wpt_driver.js }
+function DoInput(const A: TArguments): TTagged;
+var
+  Window: TDOMWindow;
+  Page: TFrame;
+  What, Kind: UnicodeString;
+  X, Y: Double;
+  P: TPointerInput;
+  K: TKeyInput;
+
+  function Num(Index: LongInt): Double;
+  begin
+    Result := NumberValue(ToNumber(A[Index]));
+  end;
+
+  function Held(Index: LongInt): TModifiers;
+  var
+    M: TModifier;
+  begin
+    Result := [];
+    for M := Low(TModifier) to High(TModifier) do
+      if Trunc(Num(Index)) and (1 shl Ord(M)) <> 0 then
+        Include(Result, M);
+  end;
+
+begin
+  Result := UndefinedValue;
+  if not (Unwrap(A[0]) is TDOMWindow) then
+    Exit;
+  Window := TDOMWindow(Unwrap(A[0]));
+  if not Window.IsShown then
+    Exit;
+  Page := Window.Frame.Top;
+  What := ToUnicodeString(ToString(A[1]));
+  if What = 'place' then
+  begin
+    X := Num(2);
+    Y := Num(3);
+    ToPage(Window, X, Y);
+    Result := NewArray([NewNumber(X), NewNumber(Y)]);
+  end
+  else if What = 'wheel' then
+  begin
+    X := Num(2);
+    Y := Num(3);
+    ToPage(Window, X, Y);
+    WheelTurns(Page, X, Y, Num(4), Num(5), Held(6));
+  end
+  else if Copy(What, 1, 3) = 'key' then
+  begin
+    K := Default(TKeyInput);
+    K.Key := ToUnicodeString(ToString(A[2]));
+    K.Code := ToUnicodeString(ToString(A[3]));
+    K.Location := Trunc(Num(4));
+    K.Modifiers := Held(5);
+    if What = 'keydown' then
+      KeyGoesDown(Page, K)
+    else
+      KeyGoesUp(Page, K);
+  end
+  else
+  begin
+    X := Num(4);
+    Y := Num(5);
+    ToPage(Window, X, Y);
+    Kind := ToUnicodeString(ToString(A[2]));
+    P := PointerInput(TPointerKind.kMouse, X, Y);
+    if Kind = 'pen' then
+      P.Kind := TPointerKind.kPen
+    else if Kind = 'touch' then
+      P.Kind := TPointerKind.kTouch;
+    P.Id := Trunc(Num(3));
+    P.Button := Trunc(Num(6));
+    P.Buttons := Trunc(Num(7));
+    P.Modifiers := Held(8);
+    P.Width := Num(9);
+    P.Height := Num(10);
+    P.Pressure := Num(11);
+    P.TangentialPressure := Num(12);
+    P.TiltX := Trunc(Num(13));
+    P.TiltY := Trunc(Num(14));
+    P.Twist := Trunc(Num(15));
+    if What = 'pointermove' then
+      PointerMoves(Page, P)
+    else if What = 'pointerdown' then
+      PointerGoesDown(Page, P)
+    else if What = 'pointerup' then
+      PointerGoesUp(Page, P)
+    else
+      PointerIsCanceled(Page, P);
+  end;
+end;
+
 procedure WindowMade(Window: TDOMWindow);
 var
   Saved: TTagged;
 begin
-  if (Window.Frame.Parent <> nil) or (Window.Frame.Opener <> nil) then
-    Exit;
   Saved := CurrentNativeContext;
   CurrentNativeContext := Window.Realm.Context;
-  InstallFunction(Global, '__wpt_done', Done, 1);
+  InstallFunction(Global, '__wpt_input', DoInput, 2);
+  if (Window.Frame.Parent = nil) and (Window.Frame.Opener = nil) then
+    InstallFunction(Global, '__wpt_done', Done, 1);
   CurrentNativeContext := Saved;
 end;
 
@@ -52,13 +150,21 @@ begin
   WriteLn(StdErr);
 end;
 
+procedure FindFonts;
+begin
+  PrepareFonts(GetEnvironmentVariable('BLAISE_FONT_LIST'), GetEnvironmentVariable('BLAISE_FONTS'));
+end;
+
 var
   Page: TFrame;
   Stop: Int64;
 begin
   WptRoot := ParamStr(1);
+  WptDriver := GetEnvironmentVariable('BLAISE_WPT_DRIVER');
   IsVerbose := ParamStr(3) = '--verbose';
   InitializeCore;
+  if GetEnvironmentVariable('BLAISE_FONTS') <> '' then
+    PrepareFontManager := FindFonts;
   ConsoleDelegate := TellConsole;
   TellError := TellPageError;
   WindowIsMade := WindowMade;

@@ -11,7 +11,8 @@
   What is different here:
   - Each style is made anew: none is kept for another element that has the same
     declarations.
-  - There are no shadow trees, no animations, no rules of the user, and no
+  - Between shadow trees !important does not turn the order around, and there are no animations, no rules of the user,
+    and no
     @position-try. }
 unit blink.style_resolver;
 
@@ -47,6 +48,7 @@ type
     FEvaluateContainerQuery: TEvaluateContainerQuery;
     procedure MatchUARules(Element: TElement; PseudoId: TPseudoId; Collector: TElementRuleCollector);
     procedure MatchPresentationalHints(Element: TElement; Collector: TElementRuleCollector);
+    procedure MatchAuthorRules(Element: TElement; Collector: TElementRuleCollector);
     procedure MatchAll(Element: TElement; PseudoId: TPseudoId);
   public
     { RuleSets and LayerMap are those of the page. LayerMap may be nil }
@@ -154,6 +156,55 @@ begin
   end;
 end;
 
+{ what the page says. A shadow tree says less about its host, and what is in its slots, than what is around it }
+procedure TStyleResolver.MatchAuthorRules(Element: TElement; Collector: TElementRuleCollector);
+
+  procedure CollectFrom(Root: TContainerNode; Kind: TShadowRules);
+  var
+    Rules: TScopeRules;
+  begin
+    if Root is TShadowRoot then
+    begin
+      Rules := RulesOfScope(Root);
+      if Rules = nil then Exit;
+      Collector.CollectShadowRules(Rules.RuleSets, Rules.LayerMap, Root, Kind);
+    end
+    else Collector.CollectShadowRules(FRuleSets, FLayerMap, Root, Kind);
+    Collector.SortAndTransferMatchedRules(TCascadeOrigin.kAuthor);
+  end;
+
+var
+  Slot: TElement;
+  Root: TNode;
+  Rules: TScopeRules;
+begin
+  if Element.ShadowRoot <> nil then CollectFrom(Element.ShadowRoot, TShadowRules.kHostRules);
+  Slot := Element.AssignedSlot;
+  while Slot <> nil do
+  begin
+    CollectFrom(TContainerNode(Slot.TreeRoot), TShadowRules.kSlottedRules);
+    Slot := Slot.AssignedSlot;
+  end;
+  { what is within a control belongs to where the control is }
+  Root := Element.TreeRoot;
+  while (Root is TShadowRoot) and (TShadowRoot(Root).Mode = TShadowRootMode.kUserAgentMode) do
+    Root := TShadowRoot(Root).Host.TreeRoot;
+  if Root is TShadowRoot then
+  begin
+    Rules := RulesOfScope(Root);
+    if Rules <> nil then
+      Collector.CollectMatchingRules(Rules.RuleSets, Rules.LayerMap, TContainerNode(Root));
+  end
+  else if FRuleSets.Size > 0 then Collector.CollectMatchingRules(FRuleSets, FLayerMap, Element.GetDocument);
+  Collector.SortAndTransferMatchedRules(TCascadeOrigin.kAuthor);
+  if (Root is TShadowRoot) and Element.HasAttribute(TQualifiedName(kPartAttr)) then
+    while Root is TShadowRoot do
+    begin
+      Root := TShadowRoot(Root).Host.TreeRoot;
+      CollectFrom(TContainerNode(Root), TShadowRules.kPartRules);
+    end;
+end;
+
 { fills the match result of the cascade }
 procedure TStyleResolver.MatchAll(Element: TElement; PseudoId: TPseudoId);
 var
@@ -184,8 +235,7 @@ begin
     IsBefore := Element.IsInShadowTree and not Element.ShadowPseudoId.IsEmpty and
       (Element.ShadowPseudoId.Text[1] <> '-');
     if IsBefore then Collector.AddElementStyleProperties(Inline_, TCascadeOrigin.kAuthor, False, 0);
-    if FRuleSets.Size > 0 then Collector.CollectMatchingRules(FRuleSets, FLayerMap, Element.GetDocument);
-    Collector.SortAndTransferMatchedRules(TCascadeOrigin.kAuthor);
+    MatchAuthorRules(Element, Collector);
     if not IsBefore then Collector.AddElementStyleProperties(Inline_, TCascadeOrigin.kAuthor, True);
   finally
     Collector.Free;

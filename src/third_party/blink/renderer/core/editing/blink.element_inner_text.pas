@@ -1,0 +1,209 @@
+{ blink.element_inner_text - the text of an element as it is seen. After Chromium 150's
+  third_party/blink/renderer/core/editing/element_inner_text.cc. Copyright 2018 The Chromium Authors. Pascal version
+  copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+unit blink.element_inner_text;
+
+{$mode delphi}{$H+}
+
+interface
+
+uses
+  blink.dom;
+
+{ like textContent if it is not shown at all }
+function SeenText(Element: TElement): UnicodeString;
+
+implementation
+
+uses
+  blink.css_value_keywords, blink.element_geometry, blink.inline_item, blink.inline_node, blink.layout_object,
+  blink.layout_style, blink.computed_style, blink.page_layout, blink.qualified_name,
+  blink.string_functions, blink.style_engine;
+
+type
+  Kw = TCSSValueID;
+
+  TCollector = record
+    Text: UnicodeString;
+    { line feeds that come only if something follows }
+    Breaks: LongInt;
+    procedure Flush;
+    procedure Add(const S: UnicodeString);
+    procedure Break_(Count: LongInt);
+    procedure AddText(Box: TLayoutObject);
+    procedure AddOption(Option: TElement);
+    procedure AddOptions(Around: TElement);
+    procedure GoThrough(Node: TNode);
+    procedure GoThroughChildren(Node: TNode);
+    procedure GoThroughBlock(Node: TNode; Count: LongInt);
+  end;
+
+procedure TCollector.Flush;
+begin
+  while Breaks > 0 do
+  begin
+    Text := Text + #10;
+    Dec(Breaks);
+  end;
+end;
+
+procedure TCollector.Add(const S: UnicodeString);
+begin
+  if S = '' then Exit;
+  Flush;
+  Text := Text + S;
+end;
+
+procedure TCollector.Break_(Count: LongInt);
+begin
+  if (Text <> '') and (Count > Breaks) then Breaks := Count;
+end;
+
+{ without the spaces that do not count }
+procedure TCollector.AddText(Box: TLayoutObject);
+var
+  Block: TLayoutObject;
+  Data: TInlineNodeData;
+  I: SizeInt;
+begin
+  if Box.Style.Visibility <> Kw.kVisible then Exit;
+  Block := Box.Parent;
+  while (Block <> nil) and Block.IsLayoutInline do Block := Block.Parent;
+  if not (Block is TLayoutBlockFlow) or (TLayoutBlockFlow(Block).InlineData = nil) then Exit;
+  Data := InlineNodeDataOf(TLayoutBlockFlow(Block));
+  for I := 0 to High(Data.Items) do
+    if (Data.Items[I].LayoutObject = Box) and not Data.Items[I].IsGeneratedForLineBreak then
+      Add(Copy(Data.Text, Data.Items[I].StartOffset + 1, Data.Items[I].EndOffset - Data.Items[I].StartOffset));
+end;
+
+procedure TCollector.AddOption(Option: TElement);
+begin
+  Break_(1);
+  Add(SimplifyWhiteSpace(Option.TextContent));
+  Break_(1);
+end;
+
+procedure TCollector.AddOptions(Around: TElement);
+var
+  Node: TNode;
+begin
+  Node := NextNode(Around, Around);
+  while Node <> nil do
+  begin
+    if not Node.IsElementNode or not (TElement(Node).HasTagName(kOptionTag) or
+      TElement(Node).HasTagName(kOptgroupTag)) then
+    begin
+      Node := NextNode(Node, Around);
+      Continue;
+    end;
+    if TElement(Node).HasTagName(kOptionTag) then AddOption(TElement(Node))
+    else
+    begin
+      Break_(1);
+      AddOptions(TElement(Node));
+      Break_(1);
+    end;
+    Node := NextNodeSkippingChildren(Node, Around);
+  end;
+end;
+
+procedure TCollector.GoThroughChildren(Node: TNode);
+begin
+  Node := Node.FirstChild;
+  while Node <> nil do
+  begin
+    GoThrough(Node);
+    Node := Node.NextSibling;
+  end;
+end;
+
+procedure TCollector.GoThroughBlock(Node: TNode; Count: LongInt);
+begin
+  Break_(Count);
+  GoThroughChildren(Node);
+  Break_(Count);
+end;
+
+{ is there another row in the table behind this one? }
+function HasRowBehind(Row: TLayoutObject): Boolean;
+var
+  Section: TLayoutObject;
+begin
+  if Row.NextSibling <> nil then Exit(True);
+  Section := Row.Parent;
+  if (Section = nil) or not Section.IsTableSection then Exit(False);
+  Section := Section.NextSibling;
+  while Section <> nil do
+  begin
+    if Section.IsTableSection and (Section.FirstChild <> nil) then Exit(True);
+    Section := Section.NextSibling;
+  end;
+  Result := False;
+end;
+
+procedure TCollector.GoThrough(Node: TNode);
+var
+  Box: TLayoutObject;
+  Element: TElement;
+begin
+  Box := LayoutObjectOf(Node);
+  if Node.IsTextNode then
+  begin
+    if Box <> nil then AddText(Box);
+    Exit;
+  end;
+  if not Node.IsElementNode then Exit;
+  Element := TElement(Node);
+  if (Box = nil) or (Box.Style.Visibility <> Kw.kVisible) then
+  begin
+    GoThroughChildren(Node);
+    Exit;
+  end;
+  if Box.Style.ContentVisibility = Kw.kHidden then Exit;
+  if Element.HasTagName(kSelectTag) then AddOptions(Element)
+  else if Element.HasTagName(kOptionTag) then AddOption(Element)
+  else if Element.HasTagName(kBrTag) then
+  begin
+    GoThroughChildren(Node);
+    Flush;
+    Text := Text + #10;
+  end
+  else if Box.Style.Display = TDisplay.kTableCell then
+  begin
+    GoThroughChildren(Node);
+    if Box.IsTableCell and (Box.NextSibling <> nil) then Add(#9);
+  end
+  else if Box.Style.Display = TDisplay.kTableRow then
+  begin
+    GoThroughChildren(Node);
+    if Box.IsTableRow and HasRowBehind(Box) then Add(#10);
+  end
+  else if Element.HasTagName(kPTag) then GoThroughBlock(Node, 2)
+  else if not Box.IsInline and not Box.IsTableSection then GoThroughBlock(Node, 1)
+  else GoThroughChildren(Node);
+end;
+
+function SeenText(Element: TElement): UnicodeString;
+var
+  Collector: TCollector;
+  Around: TElement;
+begin
+  if BoxOf(Element) = nil then
+    if not Element.IsConnected or (StyleOf(Element) = nil) or
+      (StyleOf(Element).Display <> TDisplay.kContents) then
+      Exit(Element.TextContent);
+  Around := Element;
+  while Around <> nil do
+  begin
+    if (StyleOf(Around) <> nil) and (StyleOf(Around).ContentVisibility = Kw.kHidden) then Exit('');
+    Around := FlatParentElement(Around);
+  end;
+  Collector.Text := '';
+  Collector.Breaks := 0;
+  if Element.HasTagName(kSelectTag) then Collector.AddOptions(Element)
+  else if Element.HasTagName(kOptionTag) then Collector.AddOption(Element)
+  else Collector.GoThroughChildren(Element);
+  Result := Collector.Text;
+end;
+
+end.

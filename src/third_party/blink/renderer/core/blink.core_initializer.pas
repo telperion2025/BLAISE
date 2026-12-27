@@ -14,8 +14,13 @@ function RunTask: Boolean;
 implementation
 
 uses
-  v8.bootstrapper, blink.event, blink.custom_element, blink.dom_methods, blink.dom_url, blink.dom_window,
-  blink.event_loop, blink.html_elements, blink.html_frame_elements, blink.local_frame, blink.message_port,
+  v8.bootstrapper, blink.blob, blink.custom_element, blink.css_style_declaration,
+  blink.css_style_sheet, blink.dom_geometry, blink.element_geometry, blink.event_handler, blink.element_inner_text,
+    blink.html_style_elements,
+  blink.page_layout, blink.dom_methods, blink.dom_url, blink.dom_window, blink.event,
+  blink.event_loop, blink.focus_controller, blink.form_controls, blink.form_data, blink.html_dialogs,
+    blink.html_elements,
+  blink.html_methods, blink.html_frame_elements, blink.local_frame, blink.message_port,
   blink.modulator, blink.mutation_observer, blink.node_iterator, blink.node_list, blink.range, blink.reflection,
   blink.script_controller, blink.script_loader, blink.unified_heap;
 
@@ -33,9 +38,23 @@ begin
   RegisterCustomElements;
   RegisterScriptElements;
   RegisterFrameElements;
+  RegisterBlobs;
+  RegisterFormData;
+  RegisterFocus;
+  RegisterFormControls;
+  RegisterHTMLMethods;
+  RegisterDialogs;
   RegisterMessaging;
   RegisterUrls;
   RegisterWindows;
+  RegisterStyleDeclarations;
+  RegisterStyleSheets;
+  RegisterStyleElements;
+  RegisterGeometry;
+  RegisterElementGeometry;
+  RegisterInput;
+  InnerTextOf := SeenText;
+  IsRendered := IsFocusableByStyle;
   InitializeFrames;
   InitializeScripts;
   InitializeModulator;

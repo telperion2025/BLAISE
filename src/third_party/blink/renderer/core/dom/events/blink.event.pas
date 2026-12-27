@@ -176,6 +176,8 @@ var
   HandlerOwner: function(Target: TEventTarget; const EventType: UnicodeString): TEventTarget;
   { listeners to these need not say so to be passive. Nil if there are none }
   IsPassiveByDefault: function(Target: TEventTarget; const EventType: UnicodeString): Boolean;
+  { a click or a press does not go beyond one that is disabled. Nil: there are none }
+  StopsPresses: function(Target: TEventTarget): Boolean;
   { a script changed or dispatched something. For tests }
   EventCount: Int64;
 
@@ -716,9 +718,14 @@ end;
 function TEventTarget.DispatchEvent(Event: TEvent; Override_: TEventTarget): Boolean;
 var
   Activation, Related, Parent, Target_: TEventTarget;
-  IsActivation, SlotInClosed, Clears, WasSlotted: Boolean;
+  IsActivation, SlotInClosed, Clears, WasSlotted, IsPress: Boolean;
   I: LongInt;
 begin
+  IsPress := Event.IsTrusted and Assigned(StopsPresses) and InheritsIdl(Event.IdlInterface, iMouseEvent) and
+    ((Event.EventType = 'mousedown') or (Event.EventType = 'mouseup') or (Event.EventType = 'click') or
+    (Event.EventType = 'dblclick') or (Event.EventType = 'auxclick'));
+  if IsPress and StopsPresses(Self) then
+    Exit(True);
   Inc(EventCount);
   Event.IsDispatching := True;
   Event.Path := nil;
@@ -741,6 +748,8 @@ begin
     Parent := EventParent(Event);
     while Parent <> nil do
     begin
+      if IsPress and StopsPresses(Parent) then
+        Break;
       if WasSlotted then
         SlotInClosed := Parent.IsInClosedShadow;
       WasSlotted := Parent.IsSlotted;

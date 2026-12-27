@@ -48,6 +48,8 @@ var
   WindowHeight: LongInt = 600;
 
 function PartOf(Window: TDOMWindow; Interface_: LongInt): TWindowPart;
+{ Target gets the event before the next functions of requestAnimationFrame }
+procedure FireBeforeFrame(Window: TDOMWindow; Target: TEventTarget; Event: TEvent);
 { so that BeforeFrame and AfterFrame are called soon }
 procedure RequestFrame(Window: TDOMWindow);
 procedure WriteText(C: TCall; Document: TDocument; const Text: UnicodeString);
@@ -84,6 +86,9 @@ type
     { requestAnimationFrame }
     FrameIds: array of LongInt;
     FrameCallbacks: array of TTagged;
+    { events that wait for the next one }
+    FrameTargets: array of TEventTarget;
+    FrameEvents: array of TEvent;
     IsFrameAsked: Boolean;
     procedure Trace(Visitor: TVisitor); override;
   end;
@@ -208,12 +213,18 @@ procedure TTimers.Trace(Visitor: TVisitor);
 var
   T: TTimer;
   V: TTagged;
+  I: LongInt;
 begin
   inherited Trace(Visitor);
   for T in List do
     Visitor.Trace(T);
   for V in FrameCallbacks do
     Visitor.TraceValue(V);
+  for I := 0 to High(FrameEvents) do
+  begin
+    Visitor.Trace(FrameTargets[I]);
+    Visitor.Trace(FrameEvents[I]);
+  end;
 end;
 
 function TimersOf(Window: TDOMWindow): TTimers;
@@ -319,13 +330,25 @@ var
   Timers: TTimers;
   Callbacks: array of TTagged;
   Ids: array of LongInt;
-  I: LongInt;
+  I, Count: LongInt;
   Now: Double;
+  Target: TEventTarget;
+  Event: TEvent;
 begin
   Timers := TimersOf(Window);
   Timers.IsFrameAsked := False;
   if Assigned(BeforeFrame) then
     BeforeFrame(Window);
+  Count := Length(Timers.FrameEvents);
+  while (Count > 0) and Window.IsShown do
+  begin
+    Target := Timers.FrameTargets[0];
+    Event := Timers.FrameEvents[0];
+    Delete(Timers.FrameTargets, 0, 1);
+    Delete(Timers.FrameEvents, 0, 1);
+    Target.DispatchEvent(Event);
+    Dec(Count);
+  end;
   Now := Window.Now;
   { new ones are for the next time; they stay in the list so that they can be canceled }
   Ids := Copy(Timers.FrameIds);
@@ -353,6 +376,16 @@ begin
     Exit;
   Timers.IsFrameAsked := True;
   Window.Post(FrameTask, 16);
+end;
+
+procedure FireBeforeFrame(Window: TDOMWindow; Target: TEventTarget; Event: TEvent);
+var
+  Timers: TTimers;
+begin
+  Timers := TimersOf(Window);
+  Insert(Target, Timers.FrameTargets, Length(Timers.FrameTargets));
+  Insert(Event, Timers.FrameEvents, Length(Timers.FrameEvents));
+  RequestFrame(Window);
 end;
 
 procedure AskFrame(C: TCall);
@@ -1309,8 +1342,6 @@ begin
     C.ReturnText('visible');
 end;
 
-procedure DocumentHasFocus(C: TCall); begin C.ReturnFlag((Shown(C) <> nil) and (Shown(C).Frame.Parent = nil)); end;
-
 procedure GetCookie(C: TCall);
 var
   K: TCookie;
@@ -1545,7 +1576,6 @@ begin
   Method(Window_confirm, DoTell);
   Method(Window_prompt, DoTell);
   Method(Window_print, DoNothing);
-  Method(Window_focus, DoNothing);
   Method(Window_blur, DoNothing);
   Method(Window_captureEvents, DoNothing);
   Method(Window_releaseEvents, DoNothing);
@@ -1654,7 +1684,6 @@ begin
   Getter(Document_webkitVisibilityState, DocumentVisibility);
   Getter(Document_prerendering, GetFalse);
   Getter(Document_wasDiscarded, GetFalse);
-  Method(Document_hasFocus, DocumentHasFocus);
   Attribute(Document_cookie, GetCookie, SetCookie);
   Method(Document_open, DocumentOpen);
   Method(Document_write, DocumentWrite);

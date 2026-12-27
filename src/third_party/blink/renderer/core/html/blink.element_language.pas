@@ -110,7 +110,7 @@ begin
   if (Element.HTMLTag = kTextareaTag) or ((Element.HTMLTag = kInputTag) and
     (GetInputType(Element) in [kText, kHidden, kSearch, kTel, kUrl, kEmail, kPassword, kSubmit, kReset, kButton])) then
   begin
-    BaseDirectionForString(InitialValue(Element), Result);
+    BaseDirectionForString(ControlValue(Element), Result);
     Exit;
   end;
   Node := NextNode(Element, Element);

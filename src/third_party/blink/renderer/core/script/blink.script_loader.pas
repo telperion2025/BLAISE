@@ -523,7 +523,8 @@ var
   L: TScriptLoader;
 begin
   L := LoaderOf(Element);
-  if (L = nil) or L.AlreadyStarted or (L.ParserDocument <> nil) or not Element.IsConnected or IsBeingRead(Element) then
+  if (L = nil) or L.AlreadyStarted or (L.ParserDocument <> nil) or not Element.IsConnected or
+    (Element = JustParsed) or IsBeingRead(Element) then
     Exit;
   L.Prepare(nil);
 end;

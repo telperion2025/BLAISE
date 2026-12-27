@@ -38,7 +38,8 @@ type
   TCompatibilityMode = (kQuirksMode, kLimitedQuirksMode, kNoQuirksMode);
 
   TNodeFlag = (kIsContainerFlag, kIsConnectedFlag, kIsFinishedParsingChildrenFlag, kIsLinkFlag,
-    kCreatedByParserFlag, kHasDuplicateAttributesFlag, kIsInShadowTreeFlag, kNeedsSlotEventFlag);
+    kCreatedByParserFlag, kHasDuplicateAttributesFlag, kIsInShadowTreeFlag, kNeedsSlotEventFlag,
+    kIsModalFlag, kIsPopoverShownFlag);
   TNodeFlags = set of TNodeFlag;
 
   TContainerNode = class;
@@ -86,6 +87,8 @@ type
     procedure DidInsertSubtree; virtual;
     { the copy has its attributes, but no children yet }
     procedure CopyStateTo(Copy: TNode); virtual;
+    { what belongs to it but is not among its children, if those are copied too }
+    procedure CopyContentTo(Copy: TNode); virtual;
   public
     constructor Create(ADocument: TDocument);
     procedure Trace(Visitor: TVisitor); override;
@@ -345,6 +348,8 @@ type
     FShadowRoot: TShadowRoot;
     FShadowPseudoId: TAtomicString;
     FAttrs: array of TAttr;
+    function GetShown(Flag: TNodeFlag): Boolean;
+    procedure SetShown(Flag: TNodeFlag; Value: Boolean);
     function FindAttr(const Name: TQualifiedName): TAttr;
     procedure WillChangeAttribute(const Name: TQualifiedName; const Old, New: TAtomicString; WasNull, IsNull: Boolean);
     procedure DetachAttr(const Name: TQualifiedName; const Value: TAtomicString);
@@ -399,6 +404,9 @@ type
     function GetIdAttribute: TAtomicString; inline;
     { a or area, or a of SVG, with an address }
     function IsLink: Boolean; inline;
+    { a dialog that all others wait for }
+    property IsModal: Boolean index kIsModalFlag read GetShown write SetShown;
+    property IsPopoverShown: Boolean index kIsPopoverShownFlag read GetShown write SetShown;
     { of a form, to which it may belong }
     function IsFormAssociated: Boolean; virtual;
     procedure AssociateWithForm(Form: TElement); virtual;
@@ -450,13 +458,16 @@ type
     FCompatibilityMode: TCompatibilityMode;
     FTemplateDocument, FTemplateDocumentHost: TDocument;
     FParsing, FIsXML: Boolean;
-    FCSSTarget, FFocusedElement: TElement;
+    FCSSTarget, FFocusedElement, FHoverElement, FActiveElement: TElement;
+    FIsDesignMode: Boolean;
     FInterface: LongInt;
     FBaseVersion: QWord;
     FBase: TElement;
   protected
     function CanAcceptChild(NewChild, NextChild: TNode): Boolean; override;
   public
+    { the focus came with the mouse, and is not to be seen }
+    HidesFocus: Boolean;
     { where its scripts run. nil if it has none }
     Realm: TRealm;
     { that shows it, or nil }
@@ -507,6 +518,11 @@ type
     property CSSTarget: TElement read FCSSTarget write FCSSTarget;
     { what is typed goes there. nil if to none }
     property FocusedElement: TElement read FFocusedElement write FFocusedElement;
+    { the innermost element that the mouse is over, and the one where it went down. nil if none }
+    property HoverElement: TElement read FHoverElement write FHoverElement;
+    property ActiveElement: TElement read FActiveElement write FActiveElement;
+    { all of it can be written into }
+    property IsDesignMode: Boolean read FIsDesignMode write FIsDesignMode;
   end;
 
   { whoever wants to know that something changes in a tree, or did }
@@ -533,6 +549,14 @@ type
 
 var
   DOMHooks: TDOMHooks;
+  { what the parser puts in right now. A script is not run before its end tag }
+  JustParsed: TNode;
+  { the focused element of a document is about to go }
+  FocusGoes: procedure(Document: TDocument);
+  { Node is about to go from the page, and what is shown on top may be in it }
+  TopLayerGoes: procedure(Node: TNode);
+  { of an element that is shown as one }
+  PopoverChanged: procedure(Element: TElement);
   { a node is about to go from its parent: who looks at the tree goes on looking at it for a while }
   KeepObserving: procedure(Node: TNode; Parent: TContainerNode);
   { how the text of an attribute such as onclick becomes a function; and there is a new text, or none }
@@ -1072,6 +1096,10 @@ procedure TNode.CopyStateTo(Copy: TNode);
 begin
 end;
 
+procedure TNode.CopyContentTo(Copy: TNode);
+begin
+end;
+
 function TNode.CloneNode(Deep: Boolean; Document_: TDocument): TNode;
 var
   Child, Copy_: TNode;
@@ -1138,6 +1166,7 @@ begin
     end;
   end;
   if not Deep or not IsContainerNode then Exit;
+  CopyContentTo(Result);
   Child := FirstChild;
   while Child <> nil do
   begin
@@ -1256,6 +1285,8 @@ begin
     if WasConnected then
     begin
       if Node = FDocument.FFocusedElement then FDocument.FFocusedElement := nil;
+      if Node = FDocument.FHoverElement then FDocument.FHoverElement := nil;
+      if Node = FDocument.FActiveElement then FDocument.FActiveElement := nil;
       if (Node is TElement) and (TElement(Node).CustomDefinition <> nil) then DOMHooks.Disconnected(TElement(Node));
     end;
     Node := NextNodeInShadow(Node, Root);
@@ -1301,7 +1332,12 @@ begin
   Take(NewChild);
   AppendChildCommon(NewChild);
   NotifyNodeInserted(NewChild);
-  if IsConnected and (NewChild is TElement) then TellInserted([NewChild]);
+  if IsConnected and (NewChild is TElement) then
+  begin
+    JustParsed := NewChild;
+    TellInserted([NewChild]);
+    JustParsed := nil;
+  end;
 end;
 
 procedure TContainerNode.ParserInsertBefore(NewChild, NextChild: TNode);
@@ -1315,7 +1351,12 @@ begin
   Take(NewChild);
   InsertBeforeCommon(NextChild, NewChild);
   NotifyNodeInserted(NewChild);
-  if IsConnected and (NewChild is TElement) then TellInserted([NewChild]);
+  if IsConnected and (NewChild is TElement) then
+  begin
+    JustParsed := NewChild;
+    TellInserted([NewChild]);
+    JustParsed := nil;
+  end;
 end;
 
 procedure TContainerNode.ParserRemoveChild(OldChild: TNode);
@@ -1588,6 +1629,17 @@ end;
 procedure TContainerNode.RemoveTold(OldChild: TNode);
 var Gone: TNodes; Previous, Next: TNode;
 begin
+  if (FDocument.FFocusedElement <> nil) and IsConnected and Assigned(FocusGoes) and
+    OldChild.ShadowIncludes(FDocument.FFocusedElement) then
+  begin
+    FocusGoes(FDocument);
+    if OldChild.FParent <> Self then Exit;
+  end;
+  if IsConnected and Assigned(TopLayerGoes) then
+  begin
+    TopLayerGoes(OldChild);
+    if OldChild.FParent <> Self then Exit;
+  end;
   if Assigned(DOMHooks.ChildListChanged) then
   begin
     SetLength(Gone, 1);
@@ -2328,6 +2380,7 @@ begin
     if (HTMLTag in [kATag, kAreaTag]) or (TagQName = kSVGATag) then SetFlag(kIsLinkFlag, not IsNull);
   end
   else if (Name = kXLinkHrefAttr) and (TagQName = kSVGATag) then SetFlag(kIsLinkFlag, not IsNull)
+  else if (Name = kPopoverAttr) and IsPopoverShown then PopoverChanged(Self)
   else if Assigned(HandlerAttributeChanged) and Name.NamespaceURI.IsEmpty then
   begin
     Text := Name.LocalName;
@@ -2340,6 +2393,17 @@ function TElement.CompileHandler(Listener: TEventListener): TTagged;
 begin
   if not Assigned(CompileAttribute) then Exit(NullValue);
   Result := CompileAttribute(Self, Listener);
+end;
+
+function TElement.GetShown(Flag: TNodeFlag): Boolean;
+begin
+  Result := GetFlag(Flag);
+end;
+
+procedure TElement.SetShown(Flag: TNodeFlag; Value: Boolean);
+begin
+  SetFlag(Flag, Value);
+  Inc(DOMVersion);
 end;
 
 function TElement.IsLink: Boolean;
@@ -2449,6 +2513,8 @@ begin
   Visitor.Trace(FTemplateDocumentHost);
   Visitor.Trace(FCSSTarget);
   Visitor.Trace(FFocusedElement);
+  Visitor.Trace(FHoverElement);
+  Visitor.Trace(FActiveElement);
   Visitor.Trace(Realm);
   Visitor.Trace(Window);
   Visitor.Trace(Registry);

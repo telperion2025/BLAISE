@@ -46,6 +46,9 @@ type
     Obj: TScriptWrappable;
     { of a list; the fields of a dictionary; or the keys of a record, each with what belongs to it }
     Items: array of TIdlValue;
+    { what somebody puts into a dictionary that does not know the name }
+    ExtraNames: array of PAnsiChar;
+    Extras: array of TIdlValue;
     { nil if a dictionary does not have it }
     function Field(Name: PAnsiChar): PIdlValue;
     function FieldFlag(Name: PAnsiChar): Boolean;
@@ -54,7 +57,7 @@ type
     function FieldInt(Name: PAnsiChar): Int64;
     function FieldObj(Name: PAnsiChar): TScriptWrappable;
     function FieldValue(Name: PAnsiChar): TTagged;
-    { whether it is there or not. Name is one that the dictionary has }
+    { whether it is there or not }
     function Place(Name: PAnsiChar): PIdlValue;
     { these fill one }
     procedure PutText(Name: PAnsiChar; const S: UnicodeString);
@@ -277,6 +280,11 @@ function FrozenTexts(Realm: TRealm; const Texts: array of UnicodeString): TTagge
 { of a type of the tables. False if it threw: see CaughtException }
 function TryConvert(IdlType: LongInt; V: TTagged; out R: TIdlValue): Boolean;
 { of kIdlTypes, for one of kIdlDictionaries }
+{ what is in an ArrayBuffer or a view of one }
+function BytesOf(V: TTagged): RawByteString;
+function NewBuffer(const Bytes: RawByteString): TTagged;
+{ a Uint8Array }
+function NewBytes(const Bytes: RawByteString): TTagged;
 function NewObject: TTagged;
 procedure SetField(Obj: TTagged; Name: PAnsiChar; Value: TTagged);
 function NewDOMException(Code: TDOMExceptionCode; const Message: UnicodeString): TTagged;
@@ -298,7 +306,8 @@ function CallbackFunction(Realm: TRealm; Callback: TTagged; Name: PAnsiChar; out
 implementation
 
 uses
-  SysUtils, blink.unified_heap, v8.bootstrapper, v8.builtins, v8.contexts, v8.dictionary, v8.elements_kind,
+  SysUtils, blink.unified_heap, v8.bootstrapper, v8.builtins, v8.builtins_typed_array, v8.contexts, v8.dictionary,
+    v8.elements_kind,
     v8.execution, v8.frames,
   v8.heap,  v8.install, v8.iterator, v8.js_array_buffer, v8.js_objects, v8.map, v8.message_template, v8.messages,
     v8.object_,
@@ -441,6 +450,47 @@ begin
   Result := StringFromUnicode(S);
 end;
 
+function BytesOf(V: TTagged): RawByteString;
+var
+  P: PByte;
+  Count, Offset: LongInt;
+  Buffer: TTagged;
+begin
+  Result := '';
+  Offset := 0;
+  if TypeOf(V) = TInstanceType.JS_ARRAY_BUFFER then
+  begin
+    Buffer := V;
+    if IsDetached(Buffer) then
+      Exit;
+    Count := BufferLength(Buffer);
+  end
+  else
+  begin
+    if IsOutOfBounds(V) then
+      Exit;
+    Buffer := PJSTypedArray(At(V)).Buffer;
+    Offset := ViewByteOffset(V);
+    Count := ViewByteLength(V);
+  end;
+  P := BufferData(Buffer);
+  SetString(Result, PAnsiChar(P + Offset), Count);
+end;
+
+function NewBuffer(const Bytes: RawByteString): TTagged;
+begin
+  Result := NewPlainArrayBuffer(Length(Bytes));
+  if Bytes <> '' then
+    Move(Bytes[1], BufferData(Result)^, Length(Bytes));
+end;
+
+function NewBytes(const Bytes: RawByteString): TTagged;
+begin
+  Result := NewUint8Array(Length(Bytes));
+  if Bytes <> '' then
+    Move(Bytes[1], TypedArrayData(Result)^, Length(Bytes));
+end;
+
 function NewObject: TTagged;
 begin
   Result := NewPlainObject;
@@ -523,15 +573,19 @@ end;
 
 { --- TIdlValue --- }
 
-function TIdlValue.Place(Name: PAnsiChar): PIdlValue;
+{ nil if there is no such place }
+function FindPlace(var Value: TIdlValue; Name: PAnsiChar): PIdlValue;
 var
   Chain: array[0..15] of LongInt;
   Depth, D, I, Count: LongInt;
 begin
   Result := nil;
-  if (Kind <> TIdlKind.kDictionary) or (Items = nil) then
+  for I := 0 to High(Value.ExtraNames) do
+    if StrComp(Value.ExtraNames[I], Name) = 0 then
+      Exit(@Value.Extras[I]);
+  if (Value.Kind <> TIdlKind.kDictionary) or (Value.Items = nil) then
     Exit;
-  D := kIdlTypes[IdlType].Ref;
+  D := kIdlTypes[Value.IdlType].Ref;
   Depth := 0;
   while D >= 0 do
   begin
@@ -548,7 +602,7 @@ begin
     begin
       if StrComp(kIdlFields[kIdlDictionaries[D].First + I].Name, Name) = 0 then
       begin
-        Result := @Items[Count];
+        Result := @Value.Items[Count];
         if not Result.IsThere then
         begin
           Result.IdlType := kIdlFields[kIdlDictionaries[D].First + I].IdlType;
@@ -561,9 +615,20 @@ begin
   end;
 end;
 
+function TIdlValue.Place(Name: PAnsiChar): PIdlValue;
+begin
+  Result := FindPlace(Self, Name);
+  if Result <> nil then
+    Exit;
+  SetLength(ExtraNames, Length(ExtraNames) + 1);
+  SetLength(Extras, Length(ExtraNames));
+  ExtraNames[High(ExtraNames)] := Name;
+  Result := @Extras[High(Extras)];
+end;
+
 function TIdlValue.Field(Name: PAnsiChar): PIdlValue;
 begin
-  Result := Place(Name);
+  Result := FindPlace(Self, Name);
   if (Result <> nil) and not Result.IsThere then
     Result := nil;
 end;
@@ -573,6 +638,8 @@ var
   P: PIdlValue;
 begin
   P := Place(Name);
+  if P.Kind = TIdlKind.kUndefined then
+    P.Kind := TIdlKind.kDOMString;
   P.IsThere := True;
   P.IsNull := False;
   P.Text := S;
@@ -583,6 +650,8 @@ var
   P: PIdlValue;
 begin
   P := Place(Name);
+  if P.Kind = TIdlKind.kUndefined then
+    P.Kind := TIdlKind.kDouble;
   P.IsThere := True;
   P.IsNull := False;
   P.Number := D;
@@ -594,6 +663,8 @@ var
   P: PIdlValue;
 begin
   P := Place(Name);
+  if P.Kind = TIdlKind.kUndefined then
+    P.Kind := TIdlKind.kInterface;
   P.IsThere := True;
   P.IsNull := Obj_ = nil;
   P.Obj := Obj_;
@@ -2815,6 +2886,8 @@ begin
   Visitor.Trace(V.Obj);
   for I := 0 to High(V.Items) do
     TraceIdlValue(V.Items[I], Visitor);
+  for I := 0 to High(V.Extras) do
+    TraceIdlValue(V.Extras[I], Visitor);
 end;
 
 function ValueOf(const V: TIdlValue; Realm: TRealm): TTagged;

@@ -25,6 +25,8 @@ type
     FMode: TCSSParserMode;
     function GetItem(Index: SizeInt): TCSSPropertyValue; inline;
     function GetCount: SizeInt; inline;
+    procedure Delete_(Index: SizeInt);
+    function InsertionPoint(ID: TCSSPropertyID): SizeInt;
   public
     { those from First on. Of two for the same property the one that counts stays: the last, or the last with
       !important. Such are at the end }
@@ -36,6 +38,13 @@ type
     function FindPropertyIndex(const CustomName: TAtomicString): SizeInt; overload;
     { nil if there is none }
     function GetPropertyCSSValue(ID: TCSSPropertyID): TCSSValue;
+    { the same in another object, which may be changed }
+    function Copy_: TCSSPropertyValueSet;
+    { in the place of what was there for the same property, else at the end. False if it was there already }
+    function SetLonghand(const Property_: TCSSPropertyValue): Boolean;
+    { also of a shorthand. False if there was nothing to take away }
+    function Remove(ID: TCSSPropertyID): Boolean; overload;
+    function Remove(const CustomName: TAtomicString): Boolean; overload;
     property Count: SizeInt read GetCount;
     property Items[Index: SizeInt]: TCSSPropertyValue read GetItem; default;
     property Mode: TCSSParserMode read FMode;
@@ -124,6 +133,110 @@ var Index: SizeInt;
 begin
   Index := FindPropertyIndex(ID);
   if Index < 0 then Result := nil else Result := FItems[Index].Value;
+end;
+
+function TCSSPropertyValueSet.Copy_: TCSSPropertyValueSet;
+var
+  None: TCSSPropertyValues;
+begin
+  None.Clear;
+  Result := TCSSPropertyValueSet.Create(None, FMode);
+  Result.FItems := Copy(FItems);
+end;
+
+const
+  kPhysicalSides = [TLogicalPropertySide.kBottom, TLogicalPropertySide.kBottomLeft, TLogicalPropertySide.kBottomRight,
+    TLogicalPropertySide.kHorizontal, TLogicalPropertySide.kLeft, TLogicalPropertySide.kRight,
+    TLogicalPropertySide.kTop, TLogicalPropertySide.kTopLeft, TLogicalPropertySide.kTopRight,
+    TLogicalPropertySide.kVertical];
+
+procedure TCSSPropertyValueSet.Delete_(Index: SizeInt);
+begin
+  Delete(FItems, Index, 1);
+end;
+
+function IsAffectedByAll(ID: TCSSPropertyID): Boolean;
+begin
+  Result := (ID <> TCSSPropertyID.kVariable) and (TCSSPropertyFlag.kAffectedByAll in PropertyData(ID).Flags);
+end;
+
+{ -1 for the end. A property that is there already goes to the end if one after it may mean the same side of the box,
+  such as margin-left and margin-inline-start }
+function TCSSPropertyValueSet.InsertionPoint(ID: TCSSPropertyID): SizeInt;
+var
+  I: SizeInt;
+  Data, Other: PCSSPropertyData;
+begin
+  Result := FindPropertyIndex(ID);
+  if Result < 0 then Exit;
+  Data := PropertyData(ID);
+  if Data.Group = TLogicalPropertyGroup.kNone then Exit;
+  for I := Count - 1 downto Result + 1 do
+  begin
+    if FItems[I].ID = TCSSPropertyID.kVariable then Continue;
+    Other := PropertyData(FItems[I].ID);
+    if (Other.Group = Data.Group) and ((Other.Side in kPhysicalSides) <> (Data.Side in kPhysicalSides)) then
+    begin
+      Delete_(Result);
+      Exit(-1);
+    end;
+  end;
+end;
+
+function TCSSPropertyValueSet.SetLonghand(const Property_: TCSSPropertyValue): Boolean;
+var
+  I: SizeInt;
+begin
+  if Property_.ID = TCSSPropertyID.kVariable then I := FindPropertyIndex(Property_.CustomName)
+  else
+  begin
+    if Property_.ID = TCSSPropertyID.kAll then
+      for I := Count - 1 downto 0 do
+        if IsAffectedByAll(FItems[I].ID) then Delete_(I);
+    I := InsertionPoint(Property_.ID);
+  end;
+  if I < 0 then
+  begin
+    I := Count;
+    SetLength(FItems, I + 1);
+  end
+  else if (FItems[I].IsImportant = Property_.IsImportant) and (FItems[I].Shorthand = Property_.Shorthand) and
+    (FItems[I].IsImplicit = Property_.IsImplicit) and TCSSValue.Same(FItems[I].Value, Property_.Value) then
+    Exit(False);
+  FItems[I] := Property_;
+  Result := True;
+end;
+
+function TCSSPropertyValueSet.Remove(ID: TCSSPropertyID): Boolean;
+var
+  I, J: SizeInt;
+begin
+  Result := False;
+  for I := Count - 1 downto 0 do
+  begin
+    if (FItems[I].ID = ID) or ((ID = TCSSPropertyID.kAll) and IsAffectedByAll(FItems[I].ID)) then
+    begin
+      Delete_(I);
+      Result := True;
+      Continue;
+    end;
+    for J := 0 to LonghandCount(ID) - 1 do
+      if LonghandOf(ID, J) = FItems[I].ID then
+      begin
+        Delete_(I);
+        Result := True;
+        Break;
+      end;
+  end;
+end;
+
+function TCSSPropertyValueSet.Remove(const CustomName: TAtomicString): Boolean;
+var
+  I: SizeInt;
+begin
+  I := FindPropertyIndex(CustomName);
+  Result := I >= 0;
+  if Result then Delete_(I);
 end;
 
 end.

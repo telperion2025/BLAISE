@@ -24,7 +24,8 @@ unit blink.rule_set;
 interface
 
 uses
-  blink.heap, blink.vector, blink.hash_map, blink.atomic_string, blink.dom, blink.css_property_names,
+  blink.heap, blink.script_wrappable, blink.vector, blink.hash_map, blink.atomic_string, blink.dom,
+    blink.css_property_names,
   blink.css_selector, blink.container_query, blink.style_rule, blink.cascade_layer, blink.media_query_evaluator;
 
 type
@@ -80,7 +81,7 @@ type
   private
     { the names of tags and attributes are in small letters }
     FIdRules, FClassRules, FAttrRules, FTagRules, FUAShadowPseudoRules: TRuleMap;
-    FLinkRules, FRootRules, FUniversalRules: TRuleDataList;
+    FLinkRules, FRootRules, FUniversalRules, FHostRules, FSlottedRules, FPartRules: TRuleDataList;
     FOtherRules: TLayeredRules;
     FRootLayer: TCascadeLayer;
     FRuleCount: LongWord;
@@ -104,6 +105,10 @@ type
     property UAShadowPseudoRules: TRuleMap read FUAShadowPseudoRules;
     property LinkRules: TRuleDataList read FLinkRules;
     property RootRules: TRuleDataList read FRootRules;
+    { of a style sheet in a shadow tree: for its host, and for what is in its slots; of any: for ::part() }
+    property HostRules: TRuleDataList read FHostRules;
+    property SlottedRules: TRuleDataList read FSlottedRules;
+    property PartRules: TRuleDataList read FPartRules;
     { those that may match any }
     property UniversalRules: TRuleDataList read FUniversalRules;
     { @font-face, @property, @keyframes, @counter-style and their like }
@@ -113,11 +118,35 @@ type
     property RuleCount: LongWord read FRuleCount;
   end;
 
+  { what counts in one shadow tree. It is among the parts of its root }
+  TScopeRules = class(TScriptWrappable)
+  public
+    RuleSets: TVector<TRuleSet>;
+    { may be nil }
+    LayerMap: TCascadeLayerMap;
+    procedure Trace(Visitor: TVisitor); override;
+  end;
+
+{ nil if it has none }
+function RulesOfScope(Root: TNode): TScopeRules;
+
 implementation
 
 uses blink.qualified_name, blink.string_functions;
 
 { --- TContainerCondition, TRuleDataList }
+
+procedure TScopeRules.Trace(Visitor: TVisitor);
+begin
+  inherited Trace(Visitor);
+  TraceVector<TRuleSet>(Visitor, RuleSets);
+  Visitor.Trace(LayerMap);
+end;
+
+function RulesOfScope(Root: TNode): TScopeRules;
+begin
+  Result := TScopeRules(Root.Parts['rules']);
+end;
 
 constructor TContainerCondition.Create(const Queries: TContainerQueries; Parent: TContainerCondition);
 begin
@@ -151,6 +180,7 @@ type
   TBucketingValues = record
     Id, ClassName, AttrName, TagName, UAShadowPseudo: TAtomicString;
     PseudoType: TPseudoType;
+    IsOfHost, IsSlotted, IsPart: Boolean;
   end;
 
 { there comes nothing after it that could be of use }
@@ -196,6 +226,9 @@ begin
           kPseudoFileSelectorButton: Values.UAShadowPseudo := TAtomicString.Create('file-selector-button');
           kPseudoPermissionIcon: Values.UAShadowPseudo := TAtomicString.Create('permission-icon');
           kPseudoPicker: Values.UAShadowPseudo := TAtomicString.Create('picker');
+          kPseudoHost, kPseudoHostContext: Values.IsOfHost := True;
+          kPseudoSlotted: Values.IsSlotted := True;
+          kPseudoPart: Values.IsPart := True;
           kPseudoIs, kPseudoWhere, kPseudoParent: ExtractFrom(Selector.SelectorListOrParent, Scope);
           kPseudoScope:
             if (Scope <> nil) and (Scope.From <> nil) then ExtractFrom(Scope.From.FirstSelector, Scope.Parent);
@@ -239,6 +272,9 @@ begin
   FLinkRules := TRuleDataList.Create;
   FRootRules := TRuleDataList.Create;
   FUniversalRules := TRuleDataList.Create;
+  FHostRules := TRuleDataList.Create;
+  FSlottedRules := TRuleDataList.Create;
+  FPartRules := TRuleDataList.Create;
 end;
 
 procedure TRuleSet.Trace(Visitor: TVisitor);
@@ -259,6 +295,9 @@ begin
   Visitor.Trace(FLinkRules);
   Visitor.Trace(FRootRules);
   Visitor.Trace(FUniversalRules);
+  Visitor.Trace(FHostRules);
+  Visitor.Trace(FSlottedRules);
+  Visitor.Trace(FPartRules);
   Visitor.Trace(FRootLayer);
   for I := 0 to FOtherRules.Size - 1 do
   begin
@@ -304,7 +343,10 @@ begin
     ExtractBestBucketingValues(Data.Selector, Scope, Values);
     IsAlone := Data.Selector.IsLastInComplexSelector and (Scope = nil);
     Data.IsCoveredByBucketing := IsAlone and (Data.Selector.Match in [kId, kClass]);
-    if not Values.UAShadowPseudo.IsEmpty then AddTo(FUAShadowPseudoRules, Values.UAShadowPseudo, Data)
+    if Values.IsPart then FPartRules.Rules.PushBack(Data)
+    else if Values.IsSlotted then FSlottedRules.Rules.PushBack(Data)
+    else if Values.IsOfHost then FHostRules.Rules.PushBack(Data)
+    else if not Values.UAShadowPseudo.IsEmpty then AddTo(FUAShadowPseudoRules, Values.UAShadowPseudo, Data)
     else if not Values.Id.IsEmpty then AddTo(FIdRules, Values.Id, Data)
     else if not Values.ClassName.IsEmpty then AddTo(FClassRules, Values.ClassName, Data)
     else if not Values.AttrName.IsEmpty then AddTo(FAttrRules, LowerCase(Values.AttrName), Data)

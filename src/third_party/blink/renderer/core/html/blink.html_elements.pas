@@ -22,6 +22,7 @@ type
     procedure DidMoveToNewDocument(OldDocument: TDocument); override;
   public
     procedure Trace(Visitor: TVisitor); override;
+    procedure CopyContentTo(Copy: TNode); override;
     property Content: TDocumentFragment read GetContent;
   end;
 
@@ -29,7 +30,11 @@ type
   THTMLFormAssociatedElement = class(THTMLElement)
   private
     FForm: TElement;
+  protected
+    procedure RemovedFrom(InsertionPoint: TContainerNode); override;
   public
+    { what a script says is wrong with it }
+    CustomError: UnicodeString;
     procedure Trace(Visitor: TVisitor); override;
     function IsFormAssociated: Boolean; override;
     procedure AssociateWithForm(Form: TElement); override;
@@ -42,6 +47,21 @@ function THTMLTemplateElement.GetContent: TDocumentFragment;
 begin
   if FContent = nil then FContent := TDocumentFragment.Create(GetDocument.EnsureTemplateDocument);
   Result := FContent;
+end;
+
+procedure THTMLTemplateElement.CopyContentTo(Copy: TNode);
+var
+  Other: TDocumentFragment;
+  Child: TNode;
+begin
+  if FContent = nil then Exit;
+  Other := THTMLTemplateElement(Copy).Content;
+  Child := FContent.FirstChild;
+  while Child <> nil do
+  begin
+    Other.ParserAppendChild(Child.CloneNode(True, Other.GetDocument));
+    Child := Child.NextSibling;
+  end;
 end;
 
 procedure THTMLTemplateElement.DidMoveToNewDocument(OldDocument: TDocument);
@@ -67,6 +87,12 @@ begin
   Result := True;
 end;
 
+procedure THTMLFormAssociatedElement.RemovedFrom(InsertionPoint: TContainerNode);
+begin
+  inherited RemovedFrom(InsertionPoint);
+  if (FForm <> nil) and (FForm.TreeRoot <> TreeRoot) then FForm := nil;
+end;
+
 procedure THTMLFormAssociatedElement.AssociateWithForm(Form: TElement);
 begin
   FForm := Form;
@@ -77,6 +103,7 @@ var
 
 initialization
   HTMLElementClasses[kTemplateTag] := THTMLTemplateElement;
+  HTMLElementClasses[kSlotTag] := TSlotElement;
   for Tag in [kButtonTag, kFieldsetTag, kInputTag, kObjectTag, kOutputTag, kSelectTag, kTextareaTag, kImgTag] do
     HTMLElementClasses[Tag] := THTMLFormAssociatedElement;
 end.

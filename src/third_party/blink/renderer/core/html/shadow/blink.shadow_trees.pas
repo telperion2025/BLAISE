@@ -29,8 +29,10 @@ type
   { what is there of this film or sound? }
   TInfoOfMedia = function(Element: TElement): TMediaInfo of object;
 
-{ gives all elements of the document that have such a tree theirs }
-procedure BuildShadowTrees(Document: TDocument; IsBroken: TIsBrokenImage; InfoOf: TInfoOfMedia; HasScripts: Boolean);
+{ gives all elements of the document that have such a tree theirs. IsLive: scripts see the document, so nothing in it
+  may change }
+procedure BuildShadowTrees(Document: TDocument; IsBroken: TIsBrokenImage; InfoOf: TInfoOfMedia; HasScripts: Boolean;
+  IsLive: Boolean = False);
 { gives an input that moves a knob what it consists of }
 procedure BuildSliderParts(Input: TElement);
 { what a list to choose from shows for it }
@@ -153,7 +155,7 @@ begin
     Container := Add(Root, kDivTag, '-webkit-textfield-decoration-container', 'text-field-container', kNormalBidi);
     Editor := Add(Add(Container, kDivTag, '', 'editing-view-port', '', TShadowPart.kEditingViewPort), kDivTag, '', '',
       '', TShadowPart.kInnerEditor);
-    if (Kind = kSearch) and (InitialValue(Input) = '') then
+    if (Kind = kSearch) and (ControlValue(Input) = '') then
       Add(Container, kDivTag, '-webkit-search-cancel-button', 'search-clear', 'opacity: 0; pointer-events: none;',
         TShadowPart.kSearchCancelButton)
     else if Kind = kSearch then
@@ -165,7 +167,7 @@ begin
       Add(Container, kDivTag, '-webkit-inner-spin-button', 'spin', '', TShadowPart.kSpinButton);
   end
   else Editor := Add(Root, kDivTag, '', '', '', TShadowPart.kInnerEditor);
-  AddText(Editor, InitialValue(Input));
+  AddText(Editor, ControlValue(Input));
 end;
 
 procedure TBuilder.BuildTextArea(Area: TElement);
@@ -177,7 +179,7 @@ begin
   Area.AttachShadow;
   AddPlaceholder(Area);
   Editor := Add(Area.ShadowRoot, kDivTag, '', '', '', TShadowPart.kInnerEditor);
-  Text := InitialValue(Area);
+  Text := ControlValue(Area);
   First := 1;
   for I := 1 to Length(Text) do
     if Text[I] = #10 then
@@ -320,7 +322,7 @@ var
 
 var Shown: UnicodeString;
 begin
-  Value := ReadDate(Kind, InitialValue(Input));
+  Value := ReadDate(Kind, ControlValue(Input));
   Lowest := ReadDate(Kind, ValidDate(Kind, Attribute(Input, kMinAttr)));
   Container := Add(Input.AttachShadow, kDivTag, '-internal-datetime-container', '', kNormalBidi);
   Edit := Add(Container, kDivTag, '-webkit-datetime-edit', 'date-time-edit', kNormalBidi,
@@ -736,39 +738,54 @@ begin
   Builder.BuildSlider(Input);
 end;
 
-procedure BuildShadowTrees(Document: TDocument; IsBroken: TIsBrokenImage; InfoOf: TInfoOfMedia; HasScripts: Boolean);
+procedure BuildShadowTrees(Document: TDocument; IsBroken: TIsBrokenImage; InfoOf: TInfoOfMedia; HasScripts: Boolean;
+  IsLive: Boolean = False);
 var
   Builder: TBuilder;
-  Element: TElement;
-  FirstState, State: TMediaControlsState;
+
+  { a script may have made shadow trees with such elements in them }
+  procedure BuildWithin(Root: TNode);
+  var
+    Element: TElement;
+    FirstState, State: TMediaControlsState;
+  begin
+    Element := NextElement(Root);
+    while Element <> nil do
+    begin
+      if (Element.ShadowRoot <> nil) and (Element.ShadowRoot.Mode <> TShadowRootMode.kUserAgentMode) then
+      begin
+        BuildWithin(Element.ShadowRoot);
+        Element := NextElement(Element, Root);
+        Continue;
+      end;
+      if MediaControlsOf(Element) <> nil then State := MediaControlsOf(Element).State
+      else State := FirstState;
+      if Element.ShadowRoot <> nil then Element.DetachShadow;
+      case Element.HTMLTag of
+        kInputTag: Builder.BuildInput(Element, IsBroken);
+        kTextareaTag: Builder.BuildTextArea(Element);
+        kSelectTag:
+          begin
+            if not IsLive then FillSelectedContents(Element);
+            Builder.BuildSelect(Element);
+          end;
+        kOptionTag: Builder.BuildOption(Element);
+        kOptgroupTag: Builder.BuildGroup(Element);
+        kProgressTag: Builder.BuildProgress(Element);
+        kMeterTag: Builder.BuildMeter(Element);
+        kDetailsTag: Builder.BuildDetails(Element);
+        kImgTag: Builder.BuildImage(Element, IsBroken);
+        { without scripts nobody else could make it play }
+        kAudioTag, kVideoTag:
+          if not HasScripts or Element.HasAttribute(kControlsAttr) then Builder.BuildMedia(Element, InfoOf, State);
+      end;
+      Element := NextElement(Element, Root);
+    end;
+  end;
+
 begin
   Builder.Document := Document;
-  Element := NextElement(Document);
-  while Element <> nil do
-  begin
-    if MediaControlsOf(Element) <> nil then State := MediaControlsOf(Element).State
-    else State := FirstState;
-    if Element.ShadowRoot <> nil then Element.DetachShadow;
-    case Element.HTMLTag of
-      kInputTag: Builder.BuildInput(Element, IsBroken);
-      kTextareaTag: Builder.BuildTextArea(Element);
-      kSelectTag:
-        begin
-          FillSelectedContents(Element);
-          Builder.BuildSelect(Element);
-        end;
-      kOptionTag: Builder.BuildOption(Element);
-      kOptgroupTag: Builder.BuildGroup(Element);
-      kProgressTag: Builder.BuildProgress(Element);
-      kMeterTag: Builder.BuildMeter(Element);
-      kDetailsTag: Builder.BuildDetails(Element);
-      kImgTag: Builder.BuildImage(Element, IsBroken);
-      { without scripts nobody else could make it play }
-      kAudioTag, kVideoTag:
-        if not HasScripts or Element.HasAttribute(kControlsAttr) then Builder.BuildMedia(Element, InfoOf, State);
-    end;
-    Element := NextElement(Element);
-  end;
+  BuildWithin(Document);
 end;
 
 end.

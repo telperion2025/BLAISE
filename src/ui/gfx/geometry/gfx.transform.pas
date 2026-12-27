@@ -100,6 +100,12 @@ type
 procedure SinCosDegrees(Degrees: Double; out Sine, Cosine: Double);
 function IsNormalSingle(Value: Double): Boolean;
 
+{ from the left upper corner to the right }
+function QuadOf(const R: TRectF): TQuadF;
+function BoundsOfQuad(const Q: TQuadF): TRectF;
+{ also if it was turned over. What is on its edge is in it }
+function QuadContains(const Q: TQuadF; const P: TPointF): Boolean;
+
 implementation
 
 uses
@@ -830,6 +836,51 @@ end;
 function TTransform.ToSkMatrix: TSkMatrix;
 begin
   Result := ToSkM44.AsM33;
+end;
+
+function QuadOf(const R: TRectF): TQuadF;
+begin
+  Result[0] := TPointF.Create(R.X, R.Y);
+  Result[1] := TPointF.Create(R.Right, R.Y);
+  Result[2] := TPointF.Create(R.Right, R.Bottom);
+  Result[3] := TPointF.Create(R.X, R.Bottom);
+end;
+
+function BoundsOfQuad(const Q: TQuadF): TRectF;
+var
+  Left, Top, Right, Bottom: Single;
+  I: LongInt;
+begin
+  Left := Q[0].X;
+  Top := Q[0].Y;
+  Right := Left;
+  Bottom := Top;
+  for I := 1 to 3 do
+  begin
+    if Q[I].X < Left then Left := Q[I].X;
+    if Q[I].X > Right then Right := Q[I].X;
+    if Q[I].Y < Top then Top := Q[I].Y;
+    if Q[I].Y > Bottom then Bottom := Q[I].Y;
+  end;
+  Result := TRectF.Create(Left, Top, Right - Left, Bottom - Top);
+end;
+
+function QuadContains(const Q: TQuadF; const P: TPointF): Boolean;
+var
+  I: LongInt;
+  Side: Double;
+  IsLeft, IsRight: Boolean;
+begin
+  IsLeft := False;
+  IsRight := False;
+  for I := 0 to 3 do
+  begin
+    Side := (Double(Q[(I + 1) and 3].X) - Q[I].X) * (Double(P.Y) - Q[I].Y) - (Double(Q[(I + 1) and 3].Y) - Q[I].Y) *
+      (Double(P.X) - Q[I].X);
+    IsLeft := IsLeft or (Side < 0);
+    IsRight := IsRight or (Side > 0);
+  end;
+  Result := not (IsLeft and IsRight);
 end;
 
 end.

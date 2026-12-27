@@ -44,6 +44,9 @@ type
   end;
   PMatchResult = ^TMatchResult;
 
+  { which rules of a style sheet in a shadow tree, or for one }
+  TShadowRules = (kHostRules, kSlottedRules, kPartRules);
+
   { is it true for the container that is around the element? }
   TEvaluateContainerQuery = function(Element: TElement; PseudoId: TPseudoId; Query: TContainerQuery): Boolean of
     object;
@@ -65,6 +68,7 @@ type
     FEvaluateContainerQuery: TEvaluateContainerQuery;
     FLayerMap: TCascadeLayerMap;
     FScope: TContainerNode;
+    FIsHost: Boolean;
     procedure CollectFromList(List: TRuleDataList; SheetIndex: LongInt);
     function ContainerMatches(Condition: TContainerCondition): Boolean;
   public
@@ -73,6 +77,9 @@ type
     { Scope is nil for the style sheets of the browser, else the document. LayerMap may be nil }
     procedure CollectMatchingRules(const RuleSets: TVector<TRuleSet>; LayerMap: TCascadeLayerMap; Scope:
       TContainerNode);
+    { of a scope that the element is not in }
+    procedure CollectShadowRules(const RuleSets: TVector<TRuleSet>; LayerMap: TCascadeLayerMap; Scope: TContainerNode;
+      Kind: TShadowRules);
     { of all that was collected since the last time }
     procedure SortAndTransferMatchedRules(Origin: TCascadeOrigin);
     { Properties may be nil. LayerOrder: 0 for what counts less than any rule of its origin }
@@ -125,6 +132,7 @@ begin
   Context := Default(TSelectorCheckingContext);
   Context.Element := FElement;
   Context.Scope := FScope;
+  Context.IsHost := FIsHost;
   Context.PseudoId := FPseudoId;
   for I := 0 to List.Rules.Size - 1 do
   begin
@@ -189,7 +197,7 @@ begin
       if not Other.IsEmpty then CollectFromList(Rules.UAShadowPseudoRules.At(Other), Sheet);
     end;
     { nothing else of what the page says is about what the browser made }
-    if FElement.IsInShadowTree and (Scope <> nil) then Continue;
+    if (Scope <> nil) and (FElement.TreeRoot <> Scope) then Continue;
     if not FElement.IdForStyleResolution.IsEmpty then
       CollectFromList(Rules.IdRules.At(FElement.IdForStyleResolution), Sheet);
     for I := 0 to FElement.ClassNames.Size - 1 do
@@ -211,6 +219,23 @@ begin
     if FElement.ParentNode = FElement.GetDocument then CollectFromList(Rules.RootRules, Sheet);
     CollectFromList(Rules.UniversalRules, Sheet);
   end;
+end;
+
+procedure TElementRuleCollector.CollectShadowRules(const RuleSets: TVector<TRuleSet>; LayerMap: TCascadeLayerMap;
+  Scope: TContainerNode; Kind: TShadowRules);
+var
+  Sheet: LongInt;
+begin
+  FLayerMap := LayerMap;
+  FScope := Scope;
+  FIsHost := Kind = TShadowRules.kHostRules;
+  for Sheet := 0 to RuleSets.Size - 1 do
+    case Kind of
+      TShadowRules.kHostRules: CollectFromList(RuleSets[Sheet].HostRules, Sheet);
+      TShadowRules.kSlottedRules: CollectFromList(RuleSets[Sheet].SlottedRules, Sheet);
+      TShadowRules.kPartRules: CollectFromList(RuleSets[Sheet].PartRules, Sheet);
+    end;
+  FIsHost := False;
 end;
 
 procedure TElementRuleCollector.SortAndTransferMatchedRules(Origin: TCascadeOrigin);
