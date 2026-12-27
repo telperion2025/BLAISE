@@ -19,12 +19,30 @@ type
   end;
   THeaders = array of THeader;
 
+  { kAny: whoever asks may have it from everywhere, and is not told where it came from }
+  TFetchMode = (kAny, kSameOrigin, kNoCors, kCors);
+  TFetchCredentials = (kSameOrigin, kOmit, kInclude);
+  TFetchRedirect = (kFollow, kError, kManual);
+
   TFetchRequest = record
     Method: RawByteString;
+    { Referrer: the page that asks }
     Url, Referrer: TGURL;
     Headers: THeaders;
     Body: RawByteString;
+    HasBody: Boolean;
+    { of the page that asks. '' if that does not matter }
+    Origin: RawByteString;
+    Mode: TFetchMode;
+    Credentials: TFetchCredentials;
+    Redirect: TFetchRedirect;
+    { a word, or '' }
+    ReferrerPolicy: RawByteString;
+    class function Get(const AUrl: TGURL): TFetchRequest; static;
   end;
+
+  { how much of it whoever has asked may see }
+  TAnswerKind = (kBasic, kCors, kOpaque, kOpaqueRedirect);
 
   TFetched = record
     { of HTTP }
@@ -34,6 +52,12 @@ type
     Url: TGURL;
     Headers: THeaders;
     Body: RawByteString;
+    Kind: TAnswerKind;
+    IsRedirected: Boolean;
+    { of kCors: it was asked for with cookies }
+    HasCredentials: Boolean;
+    { milliseconds until it is there }
+    Delay: Double;
     { the first one of that name, or '' }
     function Header(const Name: RawByteString): RawByteString;
     { without what follows it, in small letters }
@@ -50,7 +74,7 @@ type
   end;
 
 var
-  { asks for what is not in the address itself. False if there is no answer }
+  { asks for what is not in the address itself: one step, without redirects. False if there is no answer }
   OnFetch: function(const Request: TFetchRequest; out Answer: TFetched): Boolean;
   { of a blob: address }
   OnFetchBlob: function(const Url: TGURL; out Answer: TFetched): Boolean;
@@ -64,11 +88,22 @@ function MimeTypeOf(const S: RawByteString): RawByteString;
 { '' if it has none of that name }
 function MimeParameter(const S, Name: RawByteString): RawByteString;
 procedure AddHeader(var Headers: THeaders; const Name, Value: RawByteString);
+{ all of one name, with ', ' between them. False if there is none }
+function FindHeader(const Headers: THeaders; const Name: RawByteString; out Value: RawByteString): Boolean;
+{ what is said to Url of the page that asks: an address, or '' }
+function ReferrerFor(const Url, Page: TGURL; Policy: RawByteString): RawByteString;
+{ a header that any page may send to any other }
+function IsSafelistedHeader(const Name, Value: RawByteString): Boolean;
+
+var
+  { how long all answers so far should have taken, in milliseconds }
+  SumOfDelays: Double;
 
 implementation
 
 uses
-  base.containers.span, blink.network_utils, blink.text_encoding;
+  url.origin, blink.cookie_jar, base.containers.span, base.strings.string_view, blink.network_utils,
+    blink.text_encoding;
 
 procedure AddHeader(var Headers: THeaders; const Name, Value: RawByteString);
 begin
@@ -239,32 +274,355 @@ begin
     SetString(Answer.Body, PAnsiChar(@Data[0]), Length(Data));
 end;
 
+class function TFetchRequest.Get(const AUrl: TGURL): TFetchRequest;
+begin
+  Result.Method := 'GET';
+  Result.Url := AUrl;
+  Result.Referrer := GURL;
+  Result.Headers := nil;
+  Result.Body := '';
+  Result.HasBody := False;
+  Result.Origin := '';
+  Result.Mode := TFetchMode.kAny;
+  Result.Credentials := TFetchCredentials.kInclude;
+  Result.Redirect := TFetchRedirect.kFollow;
+  Result.ReferrerPolicy := '';
+end;
+
+function FindHeader(const Headers: THeaders; const Name: RawByteString; out Value: RawByteString): Boolean;
+var
+  H: THeader;
+begin
+  Result := False;
+  Value := '';
+  for H in Headers do
+    if SameText(H.Name, Name) then
+    begin
+      if Result then
+        Value := Value + ', ';
+      Value := Value + H.Value;
+      Result := True;
+    end;
+end;
+
+function ReferrerFor(const Url, Page: TGURL; Policy: RawByteString): RawByteString;
+var
+  Whole, Short: RawByteString;
+  IsSame, IsDowngrade: Boolean;
+begin
+  if not Page.IsValid or not Page.SchemeIsHTTPOrHTTPS then
+    Exit('');
+  if Policy = '' then
+    Policy := 'strict-origin-when-cross-origin';
+  Whole := Page.GetAsReferrer.Spec;
+  Short := TOrigin.Create_(Page).Serialize + '/';
+  if Length(Whole) > 4096 then
+    Whole := Short;
+  IsSame := TOrigin.Create_(Page).IsSameOriginWith(Url);
+  IsDowngrade := Page.SchemeIs('https') and not Url.SchemeIs('https');
+  Result := '';
+  if Policy = 'unsafe-url' then
+    Result := Whole
+  else if Policy = 'origin' then
+    Result := Short
+  else if Policy = 'no-referrer-when-downgrade' then
+  begin
+    if not IsDowngrade then
+      Result := Whole;
+  end
+  else if Policy = 'same-origin' then
+  begin
+    if IsSame then
+      Result := Whole;
+  end
+  else if Policy = 'strict-origin' then
+  begin
+    if not IsDowngrade then
+      Result := Short;
+  end
+  else if Policy = 'origin-when-cross-origin' then
+  begin
+    Result := Short;
+    if IsSame then
+      Result := Whole;
+  end
+  else if Policy = 'strict-origin-when-cross-origin' then
+    if IsSame then
+      Result := Whole
+    else if not IsDowngrade then
+      Result := Short;
+end;
+
+function IsSafelistedHeader(const Name, Value: RawByteString): Boolean;
+var
+  Key, Kind: RawByteString;
+  C: AnsiChar;
+begin
+  Key := LowerCase(Name);
+  if Length(Value) > 128 then
+    Exit(False);
+  if (Key = 'accept') or (Key = 'content-type') then
+    for C in Value do
+      if (C < ' ') and (C <> #9) or (C in ['"', '(', ')', ':', '<', '>', '?', '@', '[', '\', ']', '{', '}', #127]) then
+        Exit(False);
+  if Key = 'content-type' then
+  begin
+    Kind := MimeTypeOf(Value);
+    Exit((Kind = 'application/x-www-form-urlencoded') or (Kind = 'multipart/form-data') or (Kind = 'text/plain'));
+  end;
+  if (Key = 'accept-language') or (Key = 'content-language') then
+    for C in Value do
+      if not (C in ['0'..'9', 'A'..'Z', 'a'..'z', ' ', '*', ',', '-', '.', ';', '=']) then
+        Exit(False);
+  Result := (Key = 'accept') or (Key = 'accept-language') or (Key = 'content-language');
+end;
+
+{ --- }
+
+type
+  { one after the other, until there is something that leads nowhere else }
+  TJourney = record
+    Request: TFetchRequest;
+    { the other side has to agree }
+    IsCross: Boolean;
+    function SendsCookies: Boolean;
+    { of the origin that asks }
+    function IsAllowed(const Answer: TFetched): Boolean;
+    { asks first whether it may ask at all }
+    function Preflight: Boolean;
+    function Step(out Answer: TFetched): Boolean;
+  end;
+
+function TJourney.SendsCookies: Boolean;
+begin
+  Result := (Request.Credentials = TFetchCredentials.kInclude) or
+    ((Request.Credentials = TFetchCredentials.kSameOrigin) and not IsCross and
+    ((Request.Origin = '') or (TOrigin.Create_(Request.Url).Serialize = Request.Origin)));
+end;
+
+function TJourney.IsAllowed(const Answer: TFetched): Boolean;
+var
+  Value: RawByteString;
+begin
+  if not FindHeader(Answer.Headers, 'Access-Control-Allow-Origin', Value) then
+    Exit(False);
+  if (Value = '*') and (Request.Credentials <> TFetchCredentials.kInclude) then
+    Exit(True);
+  if Value <> Request.Origin then
+    Exit(False);
+  Result := (Request.Credentials <> TFetchCredentials.kInclude) or
+    (Answer.Header('Access-Control-Allow-Credentials') = 'true');
+end;
+
+function TJourney.Preflight: Boolean;
+var
+  Asks: TFetchRequest;
+  Answer: TFetched;
+  H: THeader;
+  Names, Allowed: RawByteString;
+  Wanted: array of RawByteString;
+  I, J: LongInt;
+
+  function IsIn(const List, Name: RawByteString): Boolean;
+  var
+    Rest, Part: RawByteString;
+    I: SizeInt;
+  begin
+    Result := False;
+    Rest := List + ',';
+    repeat
+      I := Pos(',', Rest);
+      Part := Trim(Copy(Rest, 1, I - 1));
+      Delete(Rest, 1, I);
+      if SameText(Part, Name) or ((Part = '*') and (Request.Credentials <> TFetchCredentials.kInclude)) then
+        Exit(True);
+    until Rest = '';
+  end;
+
+begin
+  Wanted := nil;
+  for H in Request.Headers do
+    if not IsSafelistedHeader(H.Name, H.Value) then
+    begin
+      J := 0;
+      while (J < Length(Wanted)) and (Wanted[J] < LowerCase(H.Name)) do
+        Inc(J);
+      if (J = Length(Wanted)) or (Wanted[J] <> LowerCase(H.Name)) then
+        Insert(LowerCase(H.Name), Wanted, J);
+    end;
+  if (Wanted = nil) and ((Request.Method = 'GET') or (Request.Method = 'HEAD') or (Request.Method = 'POST')) then
+    Exit(True);
+  Asks := TFetchRequest.Get(Request.Url);
+  Asks.Method := 'OPTIONS';
+  AddHeader(Asks.Headers, 'Accept', '*/*');
+  AddHeader(Asks.Headers, 'Access-Control-Request-Method', Request.Method);
+  Names := '';
+  for I := 0 to High(Wanted) do
+  begin
+    if I > 0 then
+      Names := Names + ',';
+    Names := Names + Wanted[I];
+  end;
+  if Names <> '' then
+    AddHeader(Asks.Headers, 'Access-Control-Request-Headers', Names);
+  AddHeader(Asks.Headers, 'Origin', Request.Origin);
+  if not Assigned(OnFetch) or not OnFetch(Asks, Answer) or not Answer.IsOk or not IsAllowed(Answer) then
+    Exit(False);
+  FindHeader(Answer.Headers, 'Access-Control-Allow-Methods', Allowed);
+  if (Request.Method <> 'GET') and (Request.Method <> 'HEAD') and (Request.Method <> 'POST') and
+    not IsIn(Allowed, Request.Method) then
+    Exit(False);
+  FindHeader(Answer.Headers, 'Access-Control-Allow-Headers', Allowed);
+  for I := 0 to High(Wanted) do
+    if not IsIn(Allowed, Wanted[I]) then
+      Exit(False);
+  Result := True;
+end;
+
+function TJourney.Step(out Answer: TFetched): Boolean;
+var
+  Sent: TFetchRequest;
+  Value: RawByteString;
+  H: THeader;
+begin
+  Sent := Request;
+  Sent.Headers := Copy(Request.Headers);
+  if not FindHeader(Sent.Headers, 'Accept', Value) then
+    AddHeader(Sent.Headers, 'Accept', '*/*');
+  Value := ReferrerFor(Request.Url, Request.Referrer, Request.ReferrerPolicy);
+  if Value <> '' then
+    AddHeader(Sent.Headers, 'Referer', Value);
+  if (Request.Origin <> '') and (IsCross and (Request.Mode = TFetchMode.kCors) or ((Request.Method <> 'GET') and
+    (Request.Method <> 'HEAD'))) then
+    AddHeader(Sent.Headers, 'Origin', Request.Origin);
+  if SendsCookies then
+  begin
+    Value := CookiesFor(Request.Url);
+    if Value <> '' then
+      AddHeader(Sent.Headers, 'Cookie', Value);
+  end;
+  Result := Assigned(OnFetch) and OnFetch(Sent, Answer);
+  if Result and SendsCookies then
+    for H in Answer.Headers do
+      if SameText(H.Name, 'Set-Cookie') then
+        TakeCookie(Request.Url, H.Value);
+end;
+
 function Fetch(const Request: TFetchRequest; out Answer: TFetched): Boolean;
+const
+  kMaxRedirects = 20;
+var
+  J: TJourney;
+  I, K: LongInt;
+  Place: RawByteString;
+  Next: TGURL;
+  Delay: Double;
+
+  { a page may not be told why }
+  function Fail: Boolean;
+  begin
+    Answer.Status := 0;
+    Answer.StatusText := '';
+    Answer.Headers := nil;
+    Answer.Body := '';
+    Answer.Delay := Delay;
+    Result := False;
+  end;
+
 begin
   Answer.Status := 0;
   Answer.StatusText := '';
   Answer.Url := Request.Url;
   Answer.Headers := nil;
   Answer.Body := '';
+  Answer.Kind := TAnswerKind.kBasic;
+  Answer.IsRedirected := False;
+  Answer.HasCredentials := False;
+  Answer.Delay := 0;
+  Delay := 0;
   if not Request.Url.IsValid then
     Exit(False);
   if Request.Url.SchemeIs('data') then
     Exit(FetchData(Request.Url, Answer));
   if Request.Url.SchemeIs('blob') then
     Exit(Assigned(OnFetchBlob) and OnFetchBlob(Request.Url, Answer));
-  Result := Assigned(OnFetch) and OnFetch(Request, Answer);
+  J.Request := Request;
+  J.IsCross := False;
+  for I := 0 to kMaxRedirects do
+  begin
+    if (Request.Mode <> TFetchMode.kAny) and (TOrigin.Create_(J.Request.Url).Serialize <> J.Request.Origin) then
+      J.IsCross := True;
+    if J.IsCross then
+    begin
+      if (Request.Mode = TFetchMode.kSameOrigin) or not J.Request.Url.SchemeIsHTTPOrHTTPS then
+        Exit(Fail);
+      if (Request.Mode = TFetchMode.kNoCors) and (Request.Redirect <> TFetchRedirect.kFollow) then
+        Exit(Fail);
+      if (Request.Mode = TFetchMode.kCors) and not J.Preflight then
+        Exit(Fail);
+    end;
+    if not J.Step(Answer) then
+      Exit(Fail);
+    Delay := Delay + Answer.Delay;
+    SumOfDelays := SumOfDelays + Answer.Delay;
+    Answer.Url := J.Request.Url;
+    Answer.IsRedirected := I > 0;
+    Answer.HasCredentials := Request.Credentials = TFetchCredentials.kInclude;
+    Answer.Kind := TAnswerKind.kBasic;
+    if J.IsCross then
+      if Request.Mode = TFetchMode.kNoCors then
+        Answer.Kind := TAnswerKind.kOpaque
+      else if Request.Mode = TFetchMode.kCors then
+      begin
+        Answer.Kind := TAnswerKind.kCors;
+        if not J.IsAllowed(Answer) then
+          Exit(Fail);
+      end;
+    Answer.Delay := Delay;
+    Place := Answer.Header('Location');
+    case Answer.Status of
+      301..303, 307, 308: ;
+    else
+      Exit(True);
+    end;
+    if Request.Redirect = TFetchRedirect.kError then
+      Exit(Fail);
+    if Request.Redirect = TFetchRedirect.kManual then
+    begin
+      Answer.Kind := TAnswerKind.kOpaqueRedirect;
+      Exit(True);
+    end;
+    if Place = '' then
+      Exit(True);
+    Next := J.Request.Url.Resolve(SV(UTF8Decode(Place)));
+    if not Next.IsValid or not Next.SchemeIsHTTPOrHTTPS then
+      Exit(Fail);
+    if J.Request.Url.HasRef and not Next.HasRef then
+      Next := Next.Resolve(SV('#' + UTF8Decode(J.Request.Url.Ref)));
+    { a second change of the other side: then nobody knows who asks }
+    if J.IsCross and (Request.Mode = TFetchMode.kCors) and
+      (TOrigin.Create_(Next).Serialize <> TOrigin.Create_(J.Request.Url).Serialize) then
+      J.Request.Origin := 'null';
+    if (Answer.Status = 303) and (J.Request.Method <> 'GET') and (J.Request.Method <> 'HEAD') or
+      ((Answer.Status = 301) or (Answer.Status = 302)) and (J.Request.Method = 'POST') then
+    begin
+      J.Request.Method := 'GET';
+      J.Request.Body := '';
+      J.Request.HasBody := False;
+      for K := High(J.Request.Headers) downto 0 do
+        if SameText(Copy(J.Request.Headers[K].Name, 1, 8), 'Content-') then
+          Delete(J.Request.Headers, K, 1);
+    end;
+    if FindHeader(Answer.Headers, 'Referrer-Policy', Place) then
+      J.Request.ReferrerPolicy := LowerCase(Place);
+    J.Request.Url := Next;
+  end;
+  Result := Fail;
 end;
 
 function Fetch(const Url: TGURL; out Answer: TFetched): Boolean;
-var
-  Request: TFetchRequest;
 begin
-  Request.Method := 'GET';
-  Request.Url := Url;
-  Request.Referrer := GURL;
-  Request.Headers := nil;
-  Request.Body := '';
-  Result := Fetch(Request, Answer);
+  Result := Fetch(TFetchRequest.Get(Url), Answer);
 end;
 
 end.

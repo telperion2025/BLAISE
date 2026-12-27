@@ -179,11 +179,15 @@ type
     Window: TScriptWrappable;
     { what window.event is, or nil }
     CurrentEvent: TScriptWrappable;
+    { iWindow, or that of a worker }
+    GlobalInterface: LongInt;
+    { kIdlOfWindow and the like: what is found here }
+    Scope: LongInt;
     { window.customElements, or nil if nobody has asked }
     CustomElements: TScriptWrappable;
     IsSecure: Boolean;
-    { Proxy is the global object that scripts have of the window's last page, or 0 }
-    constructor Create(AWindow: TScriptWrappable; Proxy: TTagged; ASecure: Boolean);
+    { Proxy is the global object that scripts have of the window's last page, or 0. AInterface: -1 is that of a window }
+    constructor Create(AWindow: TScriptWrappable; Proxy: TTagged; ASecure: Boolean; AInterface: LongInt = -1);
     procedure Trace(Visitor: TVisitor); override;
     function ConstructorOf(Index: LongInt): TTagged;
     function PrototypeOf(Index: LongInt): TTagged;
@@ -274,6 +278,8 @@ procedure TraceIdlValue(const V: TIdlValue; Visitor: TVisitor);
 { of a dictionary of kIdlDictionaries, with all that has a default }
 function DefaultDictionary(Dictionary: LongInt): TIdlValue;
 function NewText(const S: UnicodeString): TTagged;
+{ a half of a pair that stands alone becomes U+FFFD }
+procedure MakeWellFormed(var S: UnicodeString);
 { an array that nobody can change }
 function FrozenArray(Realm: TRealm; const Values: array of TTagged): TTagged;
 function FrozenTexts(Realm: TRealm; const Texts: array of UnicodeString): TTagged;
@@ -931,7 +937,10 @@ var
   F: PIdlField;
   Item: TTagged;
 begin
-  if not IsNullOrUndefined(V) and not IsReceiver(V) then
+  if (T.Ref = dCanvasContextCreationAttributesModule) and not IsReceiver(V) then
+    { the one that takes anything: PermissiveDictionaryConversion }
+    V := UndefinedValue
+  else if not IsNullOrUndefined(V) and not IsReceiver(V) then
     ThrowIn(C, ParameterText(C, Index) + ' is not of type ''' + UnicodeString(kIdlDictionaries[T.Ref].Name) + '''.');
   D := T.Ref;
   Depth := 0;
@@ -1784,7 +1793,8 @@ end;
 { Interface_ is that of the function }
 function FindThis(C: TCall; Interface_: LongInt; Receiver: TTagged): Boolean;
 begin
-  if (kIdlInterfaces[Interface_].Flags and kIdlGlobal <> 0) or (Interface_ = iEventTarget) then
+  if (kIdlInterfaces[Interface_].Flags and kIdlGlobal <> 0) or (Interface_ = iEventTarget) or
+    (Interface_ = iWorkerGlobalScope) then
     if IsNullOrUndefined(Receiver) then
       Receiver := C.Realm.GlobalProxy;
   C.ThisValue := Receiver;
@@ -2201,7 +2211,7 @@ begin
     M := @kIdlMembers[I];
     if TIdlMemberKind(M.Kind) in [TIdlMemberKind.kConstant, TIdlMemberKind.kFactory, TIdlMemberKind.kAlias] then
       Continue;
-    if not IsWritten(M^) or ((M.Flags and kIdlSecureContext <> 0) and not IsSecure) or
+    if not IsWritten(M^) or (M.Scopes and Scope = 0) or ((M.Flags and kIdlSecureContext <> 0) and not IsSecure) or
       ((M.Flags and kIdlUnforgeable <> 0) <> OnlyUnforgeable) then
       Continue;
     Holder := Target;
@@ -2260,13 +2270,16 @@ var
     ClosureSlot(Result, 2)^ := Iterators;
     if What = kNext then
       AddProperty(Iterators, KeyOfName(InternalizeAscii(Name)), Result, 0)
+    else if P.Flags and kIdlSetlike <> 0 then
+      { it is there, but only says that it is missing }
+      SetOwnProperty(Prototype, KeyOfName(InternalizeAscii(Name)), Result, 0)
     else
       AddProperty(Prototype, KeyOfName(InternalizeAscii(Name)), Result, 0);
   end;
 
 begin
   P := @kIdlInterfaces[Index];
-  if P.Flags and (kIdlMaplike or kIdlSetlike or kIdlAsyncIterable) <> 0 then
+  if P.Flags and (kIdlMaplike or kIdlAsyncIterable) <> 0 then
     Exit;
   if P.Flags and kIdlIndexedGetter <> 0 then
   begin
@@ -2281,7 +2294,8 @@ begin
       Take('values');
     end;
   end
-  else if (P.IteratedKey <> 0) and (Special[Index] <> nil) and Assigned(Special[Index].Pair) then
+  else if ((P.IteratedKey <> 0) or (P.Flags and kIdlSetlike <> 0)) and (Special[Index] <> nil) and
+    Assigned(Special[Index].Pair) then
   begin
     Iterators := NewObjectWithPrototype(Native(TNativeSlot.sIteratorPrototype));
     Add('next', kNext, 0);
@@ -2290,7 +2304,10 @@ begin
     F := Add('entries', kIterateEntries, 0);
     Add('forEach', kForEach, 1);
     Add('keys', kIterateKeys, 0);
-    Add('values', kIterateValues, 0);
+    if P.Flags and kIdlSetlike <> 0 then
+      F := Add('values', kIterateValues, 0)
+    else
+      Add('values', kIterateValues, 0);
     AddProperty(Prototype, KeyOfName(Sym[yIterator]), F, kDontEnum);
   end;
 end;
@@ -2352,7 +2369,7 @@ begin
   for I := P.First to P.First + P.Count - 1 do
   begin
     M := @kIdlMembers[I];
-    if TIdlMemberKind(M.Kind) = TIdlMemberKind.kConstant then
+    if (TIdlMemberKind(M.Kind) = TIdlMemberKind.kConstant) and (M.Scopes and Scope <> 0) then
     begin
       AddProperty(Result, KeyOfName(InternalizeAscii(M.Name)), NewNumber(M.Value), kDontDelete or kReadOnly);
       AddProperty(Prototype, KeyOfName(InternalizeAscii(M.Name)), NewNumber(M.Value), kDontDelete or kReadOnly);
@@ -2432,7 +2449,7 @@ begin
   CurrentNativeContext := Saved;
 end;
 
-constructor TRealm.Create(AWindow: TScriptWrappable; Proxy: TTagged; ASecure: Boolean);
+constructor TRealm.Create(AWindow: TScriptWrappable; Proxy: TTagged; ASecure: Boolean; AInterface: LongInt);
 var
   Saved, G, Data: TTagged;
   I, J: LongInt;
@@ -2450,6 +2467,14 @@ var
 begin
   Window := AWindow;
   IsSecure := ASecure;
+  GlobalInterface := AInterface;
+  Scope := kIdlOfWindow;
+  if AInterface < 0 then
+    GlobalInterface := iWindow
+  else if AInterface = iDedicatedWorkerGlobalScope then
+    Scope := kIdlOfDedicatedWorker
+  else
+    Scope := kIdlOfSharedWorker;
   if not IsReady then
   begin
     IsReady := True;
@@ -2472,21 +2497,24 @@ begin
   SetNative(TNativeSlot.sEmbedderData, Data);
   Window.Wrapper := GlobalProxy;
   G := Global;
-  JSObject(G).Map := MapWithPrototype(JSObject(G).Map, PrototypeOf(iWindow));
-  AddMembers(iWindow, G, 0, True);
-  AddMembers(iWindow, G, 0, False);
+  JSObject(G).Map := MapWithPrototype(JSObject(G).Map, PrototypeOf(GlobalInterface));
+  AddMembers(GlobalInterface, G, 0, True);
+  AddMembers(GlobalInterface, G, 0, False);
   for I := 0 to High(kIdlInterfaces) do
   begin
     P := @kIdlInterfaces[I];
-    if not Shown[I] or (P.Flags and kIdlNoObject <> 0) or ((P.Flags and kIdlInterfaceSecure <> 0) and not IsSecure) then
+    if not Shown[I] or (P.Scopes and Scope = 0) or (P.Flags and kIdlNoObject <> 0) or
+      ((P.Flags and kIdlInterfaceSecure <> 0) and not IsSecure) then
       Continue;
     AddLazy(P.Name);
     for J := P.First to P.First + P.Count - 1 do
-      if (TIdlMemberKind(kIdlMembers[J].Kind) = TIdlMemberKind.kAlias) or ((TIdlMemberKind(kIdlMembers[J].Kind) =
+      if (kIdlMembers[J].Scopes and Scope <> 0) and (TIdlMemberKind(kIdlMembers[J].Kind) = TIdlMemberKind.kAlias) or
+        ((TIdlMemberKind(kIdlMembers[J].Kind) =
         TIdlMemberKind.kFactory) and Assigned(Handlers[kIdlMembers[J].Code])) then
         AddLazy(kIdlMembers[J].Name);
   end;
-  AddProperty(G, KeyOfName(Sym[yToStringTag]), InternalizeAscii('Window'), kDontEnum or kReadOnly);
+  if Scope = kIdlOfWindow then
+    AddProperty(G, KeyOfName(Sym[yToStringTag]), InternalizeAscii('Window'), kDontEnum or kReadOnly);
   CurrentNativeContext := Saved;
   if Saved = 0 then
     CurrentNativeContext := FContext;

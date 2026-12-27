@@ -14,15 +14,23 @@ function RunTask: Boolean;
 implementation
 
 uses
-  v8.bootstrapper, blink.blob, blink.custom_element, blink.css_style_declaration,
+  v8.bootstrapper, blink.base_rendering_context_2d, blink.blob, blink.canvas_path, blink.canvas_style,
+    blink.custom_element, blink.css_style_declaration,
   blink.css_style_sheet, blink.dom_geometry, blink.element_geometry, blink.event_handler, blink.element_inner_text,
     blink.html_style_elements,
   blink.page_layout, blink.dom_methods, blink.dom_url, blink.dom_window, blink.event,
-  blink.event_loop, blink.focus_controller, blink.form_controls, blink.form_data, blink.html_dialogs,
+  blink.event_loop, blink.focus_controller, blink.form_controls, blink.form_data, blink.html_canvas_element,
+    blink.html_dialogs,
     blink.html_elements,
-  blink.html_methods, blink.html_frame_elements, blink.local_frame, blink.message_port,
-  blink.modulator, blink.mutation_observer, blink.node_iterator, blink.node_list, blink.range, blink.reflection,
-  blink.script_controller, blink.script_loader, blink.unified_heap;
+  blink.html_image_element, blink.html_meta_element, blink.html_methods, blink.html_frame_elements, blink.font_face,
+    blink.fetch_headers, blink.fetch_body,
+  blink.fetch_request, blink.fetch_response, blink.xml_http_request, blink.worker_global_scope,
+    blink.structured_clone_objects, blink.dedicated_worker, blink.image_bitmap,
+  blink.image_bitmap_factories, blink.image_bitmap_rendering_context, blink.image_data, blink.local_frame,
+    blink.message_port,
+  blink.modulator, blink.mutation_observer, blink.node_iterator, blink.node_list, blink.offscreen_canvas, blink.range,
+    blink.reflection,
+  blink.script_controller, blink.script_loader, blink.text_metrics, blink.unified_heap;
 
 procedure InitializeCore;
 begin
@@ -53,6 +61,27 @@ begin
   RegisterGeometry;
   RegisterElementGeometry;
   RegisterInput;
+  RegisterImageElements;
+  RegisterMetaElements;
+  RegisterCanvasElements;
+  RegisterOffscreenCanvases;
+  RegisterCanvasPaths;
+  RegisterCanvasStyles;
+  RegisterTextMetrics;
+  RegisterImageData;
+  RegisterImageBitmaps;
+  RegisterBitmapFactories;
+  RegisterBitmapRenderer;
+  RegisterFontFaces;
+  RegisterHeaders;
+  RegisterBodies;
+  RegisterRequests;
+  RegisterResponses;
+  RegisterXMLHttpRequests;
+  RegisterWorkerScopes;
+  RegisterCloneOfObjects;
+  RegisterWorkers;
+  RegisterContext2D;
   InnerTextOf := SeenText;
   IsRendered := IsFocusableByStyle;
   InitializeFrames;

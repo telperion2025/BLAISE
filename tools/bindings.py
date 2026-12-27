@@ -156,10 +156,10 @@ class Maker:
         self.arguments = Table('kIdlArguments', 'TIdlArgument', ['Name', 'IdlType', 'Flags', 'Default_'])
         self.functions = Table('kIdlFunctions', 'TIdlFunction', ['Result', 'First', 'Count', 'Required'])
         self.members = Table('kIdlMembers', 'TIdlMember', ['Name', 'Kind', 'Flags', 'Code', 'First', 'Count', 'Extra',
-                                                          'Value'])
+                                                          'Value', 'Scopes'])
         self.interfaces = Table('kIdlInterfaces', 'TIdlInterface', [
             'Name', 'Parent', 'Flags', 'First', 'Count', 'Constructor_', 'ConstructorCount', 'IteratedKey',
-            'IteratedValue', 'ConstructorCode'])
+            'IteratedValue', 'ConstructorCode', 'Scopes'])
         self.dictionaries = Table('kIdlDictionaries', 'TIdlDictionary', ['Name', 'Parent', 'First', 'Count'])
         self.fields = Table('kIdlFields', 'TIdlField', ['Name', 'IdlType', 'Flags', 'Default_'])
         self.enums = Table('kIdlEnums', 'TIdlEnum', ['Name', 'First', 'Count'])
@@ -176,11 +176,21 @@ class Maker:
         self.dictionary_index, self.enum_index, self.callback_index = {}, {}, {}
         self.waiting = []
 
+    # bits of the scopes: a page, a worker of one page, one that several share
+    SCOPES = {'Window': 1, 'DedicatedWorker': 2, 'SharedWorker': 4, 'Worker': 6, '*': 7}
+
+    def scopes(self, x):
+        """where it can be found, as far as its own [Exposed] says"""
+        names = x.exposure.global_names_and_features
+        result = 0 if names else 7
+        for g in names:
+            if g.feature is None or self.features.is_on(g.feature):
+                result |= self.SCOPES.get(g.global_name, 0)
+        return result
+
     def is_exposed(self, x):
         e = x.exposure
-        if e.global_names_and_features and not any(
-                g.global_name in ('Window', '*') and (g.feature is None or self.features.is_on(g.feature))
-                for g in e.global_names_and_features):
+        if not self.scopes(x):
             return False
         if e.runtime_enabled_features and not any(self.features.is_on(f) for f in e.runtime_enabled_features):
             return False
@@ -356,7 +366,8 @@ class Maker:
         rows = []
         for c in i.constants:
             if self.is_exposed(c):
-                rows.append((text(c.identifier), 0, 0, 0, self.type(c.idl_type), 0, 0, repr(c.value.value)))
+                rows.append((text(c.identifier), 0, 0, 0, self.type(c.idl_type), 0, 0, repr(c.value.value),
+                             self.scopes(c)))
         for a in i.attributes:
             if not self.is_exposed(a):
                 continue
@@ -368,7 +379,7 @@ class Maker:
             if 'Reflect' in a.extended_attributes:
                 extra = self.reflection(a)
             rows.append((text(a.identifier), 1, self.flags(a, *more), self.code(owner, a.identifier),
-                         self.type(a.idl_type), 0, extra, 0))
+                         self.type(a.idl_type), 0, extra, 0, self.scopes(a)))
         for g in getattr(i, 'operation_groups', []):
             f = next((f for f in g if self.is_exposed(f)), None)
             if f is None or not f.identifier:
@@ -376,7 +387,7 @@ class Maker:
             owner = (f.owner_mixin or i).identifier
             first, count = self.overloads(g)
             rows.append((text(f.identifier), 2, self.flags(f, *(['Static'] if f.is_static else [])),
-                         self.code(owner, f.identifier), first, count, 0, 0))
+                         self.code(owner, f.identifier), first, count, 0, 0, self.scopes(f)))
         p = getattr(i, 'indexed_and_named_properties', None)
         flags = 0
         x = i.extended_attributes
@@ -391,7 +402,7 @@ class Maker:
         if s and self.is_exposed(s.operation):
             name = s.attribute.identifier if s.attribute else 'toString'
             owner = ((s.attribute or s.operation).owner_mixin or i).identifier
-            rows.append(("'toString'", 3, self.flags(s.operation), self.code(owner, name), 0, 0, 0, 0))
+            rows.append(("'toString'", 3, self.flags(s.operation), self.code(owner, name), 0, 0, 0, 0, 7))
         key = value = 0
         if getattr(i, 'iterable', None):
             t = i.iterable
@@ -405,10 +416,10 @@ class Maker:
                 for g in getattr(t, 'operation_groups', []):
                     first, count = self.overloads(g)
                     rows.append((text(g[0].identifier), 2, 0, self.code(i.identifier, g[0].identifier), first, count,
-                                 0, 0))
+                                 0, 0, 7))
                 for a in getattr(t, 'attributes', []):
                     rows.append((text(a.identifier), 1, 1, self.code(i.identifier, a.identifier),
-                                 self.type(a.idl_type), 0, 0, 0))
+                                 self.type(a.idl_type), 0, 0, 0, 7))
         first, count, code = 0, 0, 0
         if getattr(i, 'constructor_groups', None):
             first, count = self.overloads(i.constructor_groups[0])
@@ -421,12 +432,12 @@ class Maker:
             parent = self.interface_index[i.inherited.identifier]
         for g in getattr(i, 'legacy_factory_function_groups', []):
             a, b = self.overloads(g)
-            rows.append((text(g[0].identifier), 4, 0, self.code(i.identifier, 'factory'), a, b, 0, 0))
+            rows.append((text(g[0].identifier), 4, 0, self.code(i.identifier, 'factory'), a, b, 0, 0, 1))
         for w in getattr(i, 'legacy_window_aliases', []):
             if self.is_exposed(w):
-                rows.append((text(w.identifier), 5, 0, 0, 0, 0, 0, 0))
+                rows.append((text(w.identifier), 5, 0, 0, 0, 0, 0, 0, 1))
         self.interfaces.add(text(i.identifier), parent, flags, self.members.add_all(rows), len(rows), first, count, key,
-                            value, code)
+                            value, code, self.scopes(i))
 
     def word(self, w):
         self.words.append(text(w))

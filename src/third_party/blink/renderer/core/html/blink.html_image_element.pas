@@ -1,0 +1,641 @@
+{ blink.html_image_element - pictures, as scripts find them: when they are there, and how large. After
+  core/html/html_image_element.*, html_image_element.idl, html_source_element.* and core/loader/image_loader.* of
+  Blink, Chromium 150.0.7871.323. Copyright (C) 1999 Lars Knoll, Antti Koivisto, (C) 2004-2010 Apple Inc. and others,
+  see licences/lgpl-2.txt. Pascal version copyright (c) 2026 telperion2025. LGPL 2 or later.
+  What is different here: a picture comes at once when it is its turn. loading=lazy waits for nothing. Whether another
+  origin allows it to be read is not asked. }
+unit blink.html_image_element;
+
+{$mode delphi}{$H+}
+
+interface
+
+uses
+  skia.image, url.gurl, blink.heap, blink.atomic_string, blink.qualified_name, blink.dom, blink.html_elements,
+  blink.local_frame,
+    blink.image_resource,
+  blink.v8_binding;
+
+type
+  THTMLImageElement = class(THTMLFormAssociatedElement)
+  private
+    { nil if there is none yet, or none at all }
+    FResource: TImageResource;
+    FUrl: TGURL;
+    { how many of its pixels are one of CSS }
+    FDensity: Single;
+    { it is in the list for the next microtask }
+    FIsListed: Boolean;
+    { the window that waits for it }
+    FListedBy: TDOMWindow;
+    { it was asked for, and is not there }
+    FIsPending: Boolean;
+    { counts the changes, so that a task knows that it comes too late }
+    FRun: LongInt;
+    { of decode, until the picture is there }
+    FPromises: array of TValueHolder;
+    { of FResource, once somebody has asked, or of what was there before }
+    FPixels: ISkImage;
+    FPixelsOf: TImageResource;
+    { the address that is to be shown now. False if there is none. IsAsked: then that is an error }
+    function FindUrl(out Address: TGURL; out Density: Single; out IsAsked: Boolean): Boolean;
+    procedure Settle(IsThere: Boolean);
+    procedure PostLoad(const Address: TGURL; Density: Single; IsThere, IsKnown: Boolean);
+    procedure Update;
+  protected
+    procedure AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean); override;
+    procedure InsertedInto(InsertionPoint: TContainerNode); override;
+    procedure RemovedFrom(InsertionPoint: TContainerNode); override;
+    procedure DidMoveToNewDocument(OldDocument: TDocument); override;
+  public
+    procedure Trace(Visitor: TVisitor); override;
+    { something says that another picture is to be shown }
+    procedure Reconsider;
+    function IsComplete: Boolean;
+    { a script may read its pixels }
+    function IsClean: Boolean;
+    { in pixels of CSS; 0 if there is no picture }
+    procedure GetNaturalSize(out Width, Height: Single);
+    { nil if there are none. Of a drawing, as large as it says itself }
+    function Pixels: ISkImage;
+    property Resource: TImageResource read FResource;
+  end;
+
+  { says where the pictures beside it may come from }
+  THTMLSourceElement = class(THTMLElement)
+  private
+    procedure Tell(Parent: TContainerNode);
+  protected
+    procedure AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean); override;
+    procedure InsertedInto(InsertionPoint: TContainerNode); override;
+    procedure RemovedFrom(InsertionPoint: TContainerNode); override;
+  end;
+
+{ nil if it cannot be drawn. Of a drawing without a size of its own, as large as Width and Height }
+function PixelsOfResource(Resource: TImageResource; Width, Height: Single): ISkImage;
+
+procedure RegisterImageElements;
+
+implementation
+
+uses
+  gfx.geometry, v8.builtins, v8.install, v8.isolate, v8.js_objects, v8.objects, v8.promise, v8.roots,
+  skia.blend_mode, skia.canvas, skia.pixmap, cc.paint_image, cc.paint_op_buffer, blink.embedded_content,
+  blink.event_loop, blink.fetcher, blink.html_parser_idioms, blink.html_srcset_parser, blink.idl, blink.image,
+  blink.layout_object, blink.layout_result, blink.page_layout, blink.reflection,
+  blink.script_wrappable, blink.string_functions, blink.style_engine;
+
+type
+  TImages = class(TGarbageCollected)
+  public
+    Items: array of THTMLImageElement;
+    procedure Trace(Visitor: TVisitor); override;
+  end;
+
+  TLoadTask = class(TTask)
+  public
+    Image: THTMLImageElement;
+    Window: TDOMWindow;
+    Run_: LongInt;
+    Address: TGURL;
+    Density: Single;
+    { there is an address; and the picture is there already }
+    IsThere, IsKnown: Boolean;
+    procedure Trace(Visitor: TVisitor); override;
+    procedure Run; override;
+  end;
+
+var
+  { those that the next microtask looks at }
+  Listed: TPersistent<TImages>;
+  UpdateId: LongInt;
+
+procedure TImages.Trace(Visitor: TVisitor);
+var
+  I: LongInt;
+begin
+  inherited Trace(Visitor);
+  for I := 0 to High(Items) do
+    Visitor.Trace(Items[I]);
+end;
+
+procedure TLoadTask.Trace(Visitor: TVisitor);
+begin
+  inherited Trace(Visitor);
+  Visitor.Trace(Image);
+  Visitor.Trace(Window);
+end;
+
+procedure TLoadTask.Run;
+var
+  IsLoaded: Boolean;
+  Before: Double;
+begin
+  if Window.IsShown and (Image.FRun = Run_) then
+  begin
+    if IsThere and not IsKnown then
+    begin
+      Before := SumOfDelays;
+      LayoutOfWindow(Window).ImageAsker := Image;
+      Image.FResource := LayoutOfWindow(Window).Engine.Images.Load(Address);
+      LayoutOfWindow(Window).ImageAsker := nil;
+      Image.FUrl := Address;
+      Image.FDensity := Density;
+      if SumOfDelays > Before then
+      begin
+        { it takes a while }
+        IsKnown := True;
+        PostTask(Self, SumOfDelays - Before);
+        Exit;
+      end;
+    end;
+    IsLoaded := IsThere and not Image.FResource.IsBroken;
+    Image.Settle(IsLoaded);
+    if IsLoaded then
+      Image.Fire('load')
+    else
+      Image.Fire('error');
+  end;
+  Window.RemoveBlocker;
+end;
+
+function UpdateTask(const Args: TArguments): TTagged;
+var
+  List: TImages;
+  I: LongInt;
+begin
+  List := Listed.Obj;
+  Listed.Obj := nil;
+  if List <> nil then
+    for I := 0 to High(List.Items) do
+    begin
+      List.Items[I].Update;
+      { Update has its own reason to wait, if there is something to load }
+      List.Items[I].FListedBy.RemoveBlocker;
+    end;
+  Result := UndefinedValue;
+end;
+
+{ --- the element --- }
+
+procedure THTMLImageElement.Trace(Visitor: TVisitor);
+var
+  I: LongInt;
+begin
+  inherited Trace(Visitor);
+  Visitor.Trace(FListedBy);
+  Visitor.Trace(FResource);
+  Visitor.Trace(FPixelsOf);
+  for I := 0 to High(FPromises) do
+    Visitor.Trace(FPromises[I]);
+end;
+
+function IsPicture(Node: TNode): Boolean;
+begin
+  Result := (Node is TElement) and (TElement(Node).HTMLTag = kPictureTag);
+end;
+
+function THTMLImageElement.FindUrl(out Address: TGURL; out Density: Single; out IsAsked: Boolean): Boolean;
+var
+  Engine: TStyleEngine;
+  Source: TImageSource;
+  S: UnicodeString;
+begin
+  Address := Default(TGURL);
+  Engine := LayoutOfWindow(WindowOf(Self)).Engine;
+  Source := SourceOfImage(Self, Engine.Settings.ParserContext, Engine.Medium);
+  Density := Source.Candidate.Density;
+  IsAsked := HasAttribute(kSrcAttr) or HasAttribute(kSrcsetAttr) or IsPicture(ParentNode);
+  S := StripLeadingAndTrailingHTMLSpaces(Source.Candidate.Url);
+  Result := S <> '';
+  if Result then
+    Address := CompleteUrl(GetDocument, S);
+end;
+
+procedure THTMLImageElement.PostLoad(const Address: TGURL; Density: Single; IsThere, IsKnown: Boolean);
+var
+  Task: TLoadTask;
+begin
+  Task := TLoadTask.Create;
+  Task.Image := Self;
+  Task.Window := WindowOf(Self);
+  Task.Run_ := FRun;
+  Task.Address := Address;
+  Task.Density := Density;
+  Task.IsThere := IsThere;
+  Task.IsKnown := IsKnown;
+  Task.Window.AddBlocker;
+  PostTask(Task);
+end;
+
+procedure THTMLImageElement.Reconsider;
+var
+  W: TDOMWindow;
+  Saved: TTagged;
+  Address: TGURL;
+  Density: Single;
+  IsThere, IsAsked: Boolean;
+  Known: TImageResource;
+begin
+  W := WindowOf(Self);
+  if (W = nil) or not W.IsShown then
+    Exit;
+  Inc(FRun);
+  Settle(False);
+  IsThere := FindUrl(Address, Density, IsAsked);
+  if IsThere and not HasAttribute(kSrcsetAttr) and not IsPicture(ParentNode) then
+  begin
+    { one that was shown before is there at once }
+    Known := LayoutOfWindow(W).Engine.Images.Find(Address);
+    if (Known <> nil) and not Known.IsBroken then
+    begin
+      FResource := Known;
+      FUrl := Address;
+      FDensity := Density;
+      PostLoad(Address, Density, True, True);
+      Exit;
+    end;
+  end;
+  FIsPending := IsThere;
+  if not IsThere then
+    FResource := nil;
+  if FIsListed then
+    Exit;
+  FIsListed := True;
+  { the window does not say that it has loaded before }
+  W.AddBlocker;
+  FListedBy := W;
+  if Listed.Obj = nil then
+  begin
+    Listed.Obj := TImages.Create;
+    if UpdateId = 0 then
+      UpdateId := RegisterBuiltin(UpdateTask);
+    Saved := CurrentNativeContext;
+    CurrentNativeContext := W.Realm.Context;
+    EnqueueMicrotask(NewBuiltinClosure(UpdateId, EmptyString, 0, 0));
+    CurrentNativeContext := Saved;
+  end;
+  SetLength(Listed.Obj.Items, Length(Listed.Obj.Items) + 1);
+  Listed.Obj.Items[High(Listed.Obj.Items)] := Self;
+end;
+
+procedure THTMLImageElement.Update;
+var
+  W: TDOMWindow;
+  Address: TGURL;
+  Density: Single;
+  IsThere, IsAsked: Boolean;
+begin
+  FIsListed := False;
+  W := WindowOf(Self);
+  if (W = nil) or not W.IsShown then
+    Exit;
+  IsThere := FindUrl(Address, Density, IsAsked);
+  if IsThere and not FIsPending then
+    { it was there already, and a task will say so }
+    Exit;
+  if IsThere or IsAsked then
+    PostLoad(Address, Density, IsThere, False);
+end;
+
+procedure THTMLImageElement.Settle(IsThere: Boolean);
+var
+  I: LongInt;
+begin
+  FIsPending := False;
+  for I := 0 to High(FPromises) do
+    if IsThere then
+      FulfillPromise(FPromises[I].Value, UndefinedValue)
+    else
+      RejectPromise(FPromises[I].Value, NewDOMException(TDOMExceptionCode.kEncodingError,
+        'The source image cannot be decoded.'));
+  FPromises := nil;
+end;
+
+procedure THTMLImageElement.AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean);
+begin
+  inherited AttributeChanged(Name, Value, IsNull);
+  if (Name = kSrcAttr) or (Name = kSrcsetAttr) or (Name = kSizesAttr) or (Name = kCrossoriginAttr) then
+    Reconsider;
+end;
+
+procedure THTMLImageElement.InsertedInto(InsertionPoint: TContainerNode);
+begin
+  inherited InsertedInto(InsertionPoint);
+  if (InsertionPoint = ParentNode) and IsPicture(ParentNode) then
+    Reconsider;
+end;
+
+procedure THTMLImageElement.RemovedFrom(InsertionPoint: TContainerNode);
+begin
+  inherited RemovedFrom(InsertionPoint);
+  if IsPicture(InsertionPoint) and (ParentNode = nil) then
+    Reconsider;
+end;
+
+procedure THTMLImageElement.DidMoveToNewDocument(OldDocument: TDocument);
+begin
+  inherited DidMoveToNewDocument(OldDocument);
+  if HasAttribute(kSrcAttr) or HasAttribute(kSrcsetAttr) then
+    Reconsider;
+end;
+
+function THTMLImageElement.IsComplete: Boolean;
+begin
+  Result := not FIsPending;
+end;
+
+function THTMLImageElement.IsClean: Boolean;
+var
+  W: TDOMWindow;
+begin
+  W := WindowOf(Self);
+  Result := (FResource = nil) or FUrl.SchemeIs('data') or HasAttribute(kCrossoriginAttr) or (W = nil) or
+    (OriginText(FUrl) = W.Origin) or FUrl.SchemeIs('blob');
+end;
+
+procedure THTMLImageElement.GetNaturalSize(out Width, Height: Single);
+var
+  Sizing: TNaturalSizing;
+begin
+  Width := 0;
+  Height := 0;
+  if (FResource = nil) or FResource.IsBroken then
+    Exit;
+  Sizing := FResource.Sizing;
+  Width := 300;
+  Height := 150;
+  if Sizing.HasWidth then
+    Width := Sizing.Width;
+  if Sizing.HasHeight then
+    Height := Sizing.Height;
+  if (Sizing.RatioWidth > 0) and (Sizing.RatioHeight > 0) then
+    if not Sizing.HasHeight then
+      Height := Width * Sizing.RatioHeight / Sizing.RatioWidth
+    else if not Sizing.HasWidth then
+      Width := Height * Sizing.RatioWidth / Sizing.RatioHeight;
+  if FDensity > 0 then
+  begin
+    Width := Width / FDensity;
+    Height := Height / FDensity;
+  end;
+end;
+
+function PixelsOfResource(Resource: TImageResource; Width, Height: Single): ISkImage;
+var
+  Image: IImage;
+  Size: TSizeF;
+  Bitmap: TSkBitmap;
+  Canvas: TSkCanvas;
+  Recorder: TPaintRecorder;
+begin
+  Result := nil;
+  if (Resource = nil) or Resource.IsBroken then
+    Exit;
+  Image := Resource.GetImage(TSizeF.Create(Width, Height), 1);
+  if Image = nil then
+    Exit;
+  Size := Image.Size;
+  if not Image.HasIntrinsicSize then
+    Size := TSizeF.Create(Width, Height);
+  if (Size.Width < 1) or (Size.Height < 1) or (Size.Width * Size.Height > 1 shl 28) then
+    Exit;
+  Bitmap.Allocate(Round(Size.Width), Round(Size.Height));
+  Canvas := TSkCanvas.Create(Bitmap.Pixmap);
+  Recorder := TPaintRecorder.Create;
+  Image.Draw(Recorder, TRectF.Create(0, 0, Bitmap.Pixmap.Width, Bitmap.Pixmap.Height),
+    TRectF.Create(0, 0, Size.Width, Size.Height), kSkBlendSrcOver, kFilterNone);
+  Recorder.Finish.Playback(Canvas);
+  Recorder.Free;
+  Canvas.Free;
+  Bitmap.Pixmap.IsOpaque := Image.IsOpaque;
+  Result := SkMakeImage(Bitmap);
+end;
+
+function THTMLImageElement.Pixels: ISkImage;
+var
+  Width, Height: Single;
+begin
+  if (FResource = nil) or FResource.IsBroken then
+    Exit(nil);
+  if FPixelsOf <> FResource then
+  begin
+    GetNaturalSize(Width, Height);
+    FPixels := PixelsOfResource(FResource, Width * FDensity, Height * FDensity);
+    FPixelsOf := FResource;
+  end;
+  Result := FPixels;
+end;
+
+{ --- source --- }
+
+procedure THTMLSourceElement.Tell(Parent: TContainerNode);
+var
+  Node: TNode;
+begin
+  if not IsPicture(Parent) then
+    Exit;
+  Node := Parent.FirstChild;
+  while Node <> nil do
+  begin
+    if Node is THTMLImageElement then
+      THTMLImageElement(Node).Reconsider;
+    Node := Node.NextSibling;
+  end;
+end;
+
+procedure THTMLSourceElement.AttributeChanged(const Name: TQualifiedName; const Value: TAtomicString; IsNull: Boolean);
+begin
+  inherited AttributeChanged(Name, Value, IsNull);
+  if (Name = kSrcsetAttr) or (Name = kSizesAttr) or (Name = kMediaAttr) or (Name = kTypeAttr) then
+    Tell(ParentNode);
+end;
+
+procedure THTMLSourceElement.InsertedInto(InsertionPoint: TContainerNode);
+begin
+  inherited InsertedInto(InsertionPoint);
+  if InsertionPoint = ParentNode then
+    Tell(ParentNode);
+end;
+
+procedure THTMLSourceElement.RemovedFrom(InsertionPoint: TContainerNode);
+begin
+  inherited RemovedFrom(InsertionPoint);
+  if ParentNode = nil then
+    Tell(InsertionPoint);
+end;
+
+{ --- for scripts --- }
+
+function Image(C: TCall): THTMLImageElement; inline;
+begin
+  Result := THTMLImageElement(C.This);
+end;
+
+procedure NewImage(C: TCall);
+var
+  E: TElement;
+begin
+  E := WindowOfRealm(C.Realm).Document.CreateElement(TQualifiedName(kImgTag));
+  if C.Has(0) then
+    E.SetAttribute(kWidthAttr, TAtomicString.Create(NumberText(C.Int(0))));
+  if C.Has(1) then
+    E.SetAttribute(kHeightAttr, TAtomicString.Create(NumberText(C.Int(1))));
+  C.Return(E);
+end;
+
+{ of what is within its borders. False if it is not shown }
+function ShownSize(E: TElement; out Size: TSizeF): Boolean;
+var
+  Page: TPageLayout;
+  Box: TLayoutObject;
+  First: LongInt;
+  Fragment: TPhysicalBoxFragment;
+begin
+  Result := False;
+  Page := LaidOut(E);
+  if Page = nil then
+    Exit;
+  Box := LayoutObjectOf(E);
+  if Box = nil then
+    Exit;
+  First := Page.FirstPiece(Box);
+  if First < 0 then
+    Exit;
+  Fragment := Page.Piece(First).Fragment;
+  if Fragment = nil then
+    Exit;
+  Result := True;
+  Size := TSizeF.Create((Fragment.Size.Width - Fragment.Border.Left - Fragment.Border.Right - Fragment.Padding.Left -
+    Fragment.Padding.Right).ToFloat, (Fragment.Size.Height - Fragment.Border.Top - Fragment.Border.Bottom -
+    Fragment.Padding.Top - Fragment.Padding.Bottom).ToFloat);
+end;
+
+function SideOf(I: THTMLImageElement; IsWidth: Boolean): LongInt;
+var
+  Size: TSizeF;
+  Dimension: THTMLDimension;
+  Text: UnicodeString;
+  Width, Height: Single;
+begin
+  if ShownSize(I, Size) then
+  begin
+    if not IsWidth then
+      Size.Width := Size.Height;
+    Exit(Round(Size.Width));
+  end;
+  if IsWidth then
+    Text := I.GetAttribute(kWidthAttr)
+  else
+    Text := I.GetAttribute(kHeightAttr);
+  if ParseDimensionValue(Text, Dimension) and (Dimension.Kind = THTMLDimensionType.kAbsolute) then
+    Exit(Trunc(Dimension.Value));
+  I.GetNaturalSize(Width, Height);
+  if not IsWidth then
+    Width := Height;
+  Result := Round(Width);
+end;
+
+procedure GetWidth(C: TCall); begin C.ReturnInt(SideOf(Image(C), True)); end;
+procedure GetHeight(C: TCall); begin C.ReturnInt(SideOf(Image(C), False)); end;
+
+procedure SetWidth(C: TCall);
+begin
+  Image(C).SetAttribute(kWidthAttr, TAtomicString.Create(NumberText(C.Int(0))));
+end;
+
+procedure SetHeight(C: TCall);
+begin
+  Image(C).SetAttribute(kHeightAttr, TAtomicString.Create(NumberText(C.Int(0))));
+end;
+
+procedure GetNatural(C: TCall);
+var
+  Width, Height: Single;
+begin
+  Image(C).GetNaturalSize(Width, Height);
+  if C.Member.Code = HTMLImageElement_naturalHeight then
+    Width := Height;
+  C.ReturnInt(Trunc(Width));
+end;
+
+procedure GetComplete(C: TCall); begin C.ReturnFlag(Image(C).IsComplete); end;
+
+procedure GetCurrentSrc(C: TCall);
+var
+  Address: TGURL;
+  Density: Single;
+  IsAsked: Boolean;
+begin
+  if not Image(C).FUrl.IsEmpty then
+    C.ReturnText(UrlText(Image(C).FUrl))
+  else if (WindowOf(Image(C)) <> nil) and Image(C).FindUrl(Address, Density, IsAsked) then
+    C.ReturnText(UrlText(Address))
+  else
+    C.ReturnText('');
+end;
+
+procedure GetPlace(C: TCall);
+var
+  Page: TPageLayout;
+  Box: TLayoutObject;
+  Place: TRectF;
+  First: LongInt;
+begin
+  Page := LaidOut(Image(C));
+  Place := TRectF.Create(0, 0, 0, 0);
+  Box := nil;
+  if Page <> nil then
+    Box := LayoutObjectOf(Image(C));
+  if Box <> nil then
+  begin
+    First := Page.FirstPiece(Box);
+    if First >= 0 then
+    begin
+      Place.X := Page.Piece(First).Offset.Left.ToFloat;
+      Place.Y := Page.Piece(First).Offset.Top.ToFloat;
+    end;
+  end;
+  if C.Member.Code = HTMLImageElement_y then
+    Place.X := Place.Y;
+  C.ReturnInt(Trunc(Place.X));
+end;
+
+procedure DecodeImage(C: TCall);
+var
+  I: THTMLImageElement;
+  W: TDOMWindow;
+  P: TTagged;
+begin
+  I := Image(C);
+  W := WindowOf(I);
+  P := NewPromise;
+  C.ReturnValue(P);
+  if (W <> nil) and W.IsShown and I.FIsPending then
+  begin
+    SetLength(I.FPromises, Length(I.FPromises) + 1);
+    I.FPromises[High(I.FPromises)] := TValueHolder.Create(P);
+  end
+  else if (W <> nil) and W.IsShown and (I.FResource <> nil) and not I.FResource.IsBroken then
+    FulfillPromise(P, UndefinedValue)
+  else
+    RejectPromise(P, NewDOMException(TDOMExceptionCode.kEncodingError, 'The source image cannot be decoded.'));
+end;
+
+procedure RegisterImageElements;
+begin
+  HTMLElementClasses[kImgTag] := THTMLImageElement;
+  HTMLElementClasses[kSourceTag] := THTMLSourceElement;
+  Method(HTMLImageElement_factory, NewImage);
+  Attribute(HTMLImageElement_width, GetWidth, SetWidth);
+  Attribute(HTMLImageElement_height, GetHeight, SetHeight);
+  Getter(HTMLImageElement_naturalWidth, GetNatural);
+  Getter(HTMLImageElement_naturalHeight, GetNatural);
+  Getter(HTMLImageElement_complete, GetComplete);
+  Getter(HTMLImageElement_currentSrc, GetCurrentSrc);
+  Getter(HTMLImageElement_x, GetPlace);
+  Getter(HTMLImageElement_y, GetPlace);
+  Method(HTMLImageElement_decode, DecodeImage);
+end;
+
+end.

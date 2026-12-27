@@ -38,7 +38,8 @@ def wanted(reference, prefixes):
 def environment():
     """with the fonts that Chromium's own tests use, if tools/reference.py has fetched them"""
     fonts = sorted((TOP / "build").glob("fonts-*"))
-    driver = {"BLAISE_WPT_DRIVER": str(TOP / "tests" / "wpt_driver.js")}
+    driver = {"BLAISE_WPT_DRIVER": str(TOP / "tests" / "wpt_driver.js"),
+              "BLAISE_WPT_HANDLERS": str(TOP / "tools" / "wpt_handlers.py")}
     if not fonts:
         return {**os.environ, **driver}
     return {**os.environ, **driver, "BLAISE_FONTS": str(fonts[0]), "BLAISE_FONT_LIST": str(TOP / "tests" / "fonts.txt")}
@@ -58,6 +59,8 @@ def run(program, folder, address, timeout):
         return {"state": "crash", "message": " | ".join(error[:6]), "subtests": {}}
     state = {0: "ok", 1: "error", 2: "timeout", 3: "precondition", -1: "no result"}[found["status"]]
     return {"state": state, "message": found["message"],
+            # several may have the same name
+            "count": len(found["subtests"]),
             "subtests": {name: [NAMES[status], message] for name, status, message in found["subtests"]}}
 
 

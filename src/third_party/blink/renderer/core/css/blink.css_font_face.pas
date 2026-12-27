@@ -8,7 +8,7 @@
   licence, see licences/blink-apple.txt and LICENSE.
 
   What is different here:
-  - FontFace and CSSFontFace are one, as there are no scripts yet.
+  - FontFace and CSSFontFace are one. What scripts do with it is in blink.font_face.
   - Fonts that are needed wait in a list until the program has time to load
     them. So nothing changes while text is shaped.
   - There is no clock: a font is waited for however long it takes.
@@ -22,7 +22,8 @@ interface
 uses
   SysUtils, url.gurl, blink.heap, blink.hash_map, blink.atomic_string, blink.css_value, blink.css_length_resolver,
   blink.css_property_value_set, blink.style_rule, blink.unicode_range_set, blink.font_description,
-  blink.font_selection_types, blink.simple_font_data, blink.font_custom_platform_data, blink.font;
+  blink.font_selection_types, blink.simple_font_data, blink.font_custom_platform_data, blink.font, blink.idl,
+  blink.script_wrappable;
 
 type
   TFontFaceStatus = (kUnloaded, kLoading, kLoaded, kError);
@@ -86,6 +87,8 @@ type
       const Capabilities: TFontSelectionCapabilities): TSimpleFontData; override;
   public
     constructor Create(Face: TFontFace; Loader: TFontLoader; const Url: TGURL);
+    { it is there already }
+    constructor CreateWith(Face: TFontFace; Data: TFontCustomPlatformData);
     procedure Trace(Visitor: TVisitor); override;
     function IsLoading: Boolean; override;
     function IsLoaded: Boolean; override;
@@ -104,6 +107,8 @@ type
     FOnLoadFont: TLoadFont;
     function GetHasWaiting: Boolean;
   public
+    { the window that they are for, or nil }
+    Owner: TGarbageCollected;
     procedure Trace(Visitor: TVisitor); override;
     { Afterwards text must be shaped again. Not while text is being shaped }
     procedure LoadWaiting;
@@ -114,8 +119,11 @@ type
   end;
 
   { one @font-face }
-  TFontFace = class(TGarbageCollected)
+  TFontFace = class(TScriptWrappable)
   private
+    FProperties: TCSSPropertyValueSet;
+    FOwnsProperties: Boolean;
+    FLoader: TFontLoader;
     FFamily: TAtomicString;
     FLayerOrder: Word;
     FStatus: TFontFaceStatus;
@@ -131,8 +139,30 @@ type
     FSegmented: TArray<TCSSSegmentedFontFace>;
     procedure DropSource;
     procedure FontLoaded(Source: TCSSFontFaceSource);
-    procedure Load;
+    procedure SetStatus(Value: TFontFaceStatus);
   public
+    { of blink.font_face: what scripts wait for }
+    Script: TGarbageCollected;
+    { the rule in a style sheet that it is from }
+    Rule: TStyleRuleFontFace;
+    { what stood in it }
+    RuleText: UnicodeString;
+    { Properties, if there are any, belong to it from now on }
+    constructor Create(Loader: TFontLoader; Properties: TCSSPropertyValueSet);
+    function IdlInterface: LongInt; override;
+    { what Properties say, but for the sources. False if the rule is of no use }
+    function ReadDescriptors(Resolver: TCSSLengthResolver): Boolean;
+    { those of src }
+    procedure AddSources;
+    { the letters are these bytes. False if they are no font }
+    function AddData(const Data: TBytes): Boolean;
+    { it is of no use: what was said of it was wrong }
+    procedure Break_;
+    { those of a rule stay as they are when a script changes the face }
+    procedure OwnProperties;
+    { no family has it any more }
+    procedure Forget;
+    procedure Load;
     { nil if the rule is of no use. A rule in a layer with a higher order wins }
     class function FromRule(Rule: TStyleRuleFontFace; LayerOrder: Word; Loader: TFontLoader;
       Resolver: TCSSLengthResolver): TFontFace; static;
@@ -144,6 +174,8 @@ type
     function MaybeLoadFont(const Text: UnicodeString): Boolean; overload;
     function MaybeLoadFont(Range: TFontDataForRangeSet): Boolean; overload;
     property Family: TAtomicString read FFamily;
+    property Properties: TCSSPropertyValueSet read FProperties;
+    property Loader: TFontLoader read FLoader;
     property Status: TFontFaceStatus read FStatus;
     property Display: TFontDisplay read FDisplay;
     property Capabilities: TFontSelectionCapabilities read FCapabilities;
@@ -167,8 +199,16 @@ type
     function GetFontData(const Description: TFontDescription): TFontData;
     procedure WillUseFontData(const Text: UnicodeString);
     procedure WillUseRange(Range: TFontDataForRangeSet);
+    { those that have a letter of Text }
+    procedure Match(const Text: UnicodeString; var Faces: TArray<TFontFace>);
+    { False if it is known that a font for the letter is still to be loaded }
+    function CheckFont(CodePoint: LongWord): Boolean;
     property Capabilities: TFontSelectionCapabilities read FCapabilities;
   end;
+
+var
+  { of a face, as it changes. nil if nobody wants to know }
+  FontFaceStatusChanged: procedure(Face: TFontFace) = nil;
 
 implementation
 
@@ -326,6 +366,13 @@ begin
   FData := Entry.Value;
 end;
 
+constructor TRemoteFontFaceSource.CreateWith(Face: TFontFace; Data: TFontCustomPlatformData);
+begin
+  FFace := Face;
+  FIsFinished := True;
+  FData := Data;
+end;
+
 procedure TRemoteFontFaceSource.Trace(Visitor: TVisitor);
 begin
   Visitor.Trace(FFace);
@@ -359,7 +406,7 @@ begin
   if FIsFinished or FIsWaiting then Exit;
   FIsWaiting := True;
   Insert(Self, FLoader.FWaiting, Length(FLoader.FWaiting));
-  if FFace.FStatus = kUnloaded then FFace.FStatus := kLoading;
+  if FFace.FStatus = kUnloaded then FFace.SetStatus(kLoading);
 end;
 
 procedure TRemoteFontFaceSource.Finish(Data: TFontCustomPlatformData);
@@ -392,6 +439,7 @@ begin
   for Source in FWaiting do Visitor.Trace(Source);
   for Entry in FKnown do Visitor.Trace(Entry.Value);
   Visitor.Trace(FSelector);
+  Visitor.Trace(Owner);
   inherited;
 end;
 
@@ -525,79 +573,148 @@ begin
   Result := True;
 end;
 
+constructor TFontFace.Create(Loader: TFontLoader; Properties: TCSSPropertyValueSet);
+begin
+  inherited Create;
+  FLoader := Loader;
+  FProperties := Properties;
+  FSizeAdjust := 1;
+end;
+
+function TFontFace.IdlInterface: LongInt;
+begin
+  Result := iFontFace;
+end;
+
 class function TFontFace.FromRule(Rule: TStyleRuleFontFace; LayerOrder: Word; Loader: TFontLoader;
   Resolver: TCSSLengthResolver): TFontFace;
 var
   Properties: TCSSPropertyValueSet;
-  Family, Source, Value: TCSSValue;
-  Face: TFontFace;
+begin
+  Properties := Rule.Properties;
+  if not (Properties.GetPropertyCSSValue(P.kFontFamily) is TCSSFontFamilyValue) or
+    not (Properties.GetPropertyCSSValue(P.kSrc) is TCSSValueList) then Exit(nil);
+  Result := TFontFace.Create(Loader, Properties);
+  Result.Rule := Rule;
+  Result.FLayerOrder := LayerOrder;
+  if not Result.ReadDescriptors(Resolver) then Exit(nil);
+  Result.AddSources;
+end;
+
+function TFontFace.ReadDescriptors(Resolver: TCSSLengthResolver): Boolean;
+var
+  Value: TCSSValue;
   Ranges: TArray<TUnicodeRange>;
   Normal: TFontSelectionCapabilities;
-  Item: TCSSFontFaceSrcValue;
   I: SizeInt;
 
   function Part(ID: TCSSPropertyID): TOptional<Single>;
   var Value: TCSSValue;
   begin
     Result := TOptional<Single>.None;
-    Value := Properties.GetPropertyCSSValue(ID);
+    Value := FProperties.GetPropertyCSSValue(ID);
     if Value is TCSSPrimitiveValue then
       Result := Single(TCSSPrimitiveValue(Value).ComputeValueInCanonicalUnit(Resolver) / 100);
   end;
 
 begin
-  Properties := Rule.Properties;
-  Family := Properties.GetPropertyCSSValue(P.kFontFamily);
-  Source := Properties.GetPropertyCSSValue(P.kSrc);
-  if not (Family is TCSSFontFamilyValue) or not (Source is TCSSValueList) then Exit(nil);
-  Face := TFontFace.Create;
-  Face.FFamily := TCSSFontFamilyValue(Family).Value;
-  Face.FLayerOrder := LayerOrder;
+  Value := FProperties.GetPropertyCSSValue(P.kFontFamily);
+  if Value is TCSSFontFamilyValue then FFamily := TCSSFontFamilyValue(Value).Value;
   { without a word in the rule, or with auto, a variable font may say what it can }
   Normal := TFontSelectionCapabilities.Create(TFontSelectionRange.Create(kNormalWidthValue, kNormalWidthValue),
     TFontSelectionRange.Create(kNormalSlopeValue, kNormalSlopeValue),
     TFontSelectionRange.Create(kNormalWeightValue, kNormalWeightValue));
-  Face.FCapabilities := Normal;
-  if not ReadCapabilities(Properties, Resolver, Face.FCapabilities) then Face.FCapabilities := Normal;
-  if not Face.FCapabilities.IsValid then Exit(nil);
+  FCapabilities := Normal;
+  if not ReadCapabilities(FProperties, Resolver, FCapabilities) then FCapabilities := Normal;
+  if not FCapabilities.IsValid then Exit(False);
   Ranges := nil;
-  Value := Properties.GetPropertyCSSValue(P.kUnicodeRange);
+  Value := FProperties.GetPropertyCSSValue(P.kUnicodeRange);
   if Value is TCSSValueList then
   begin
     SetLength(Ranges, TCSSValueList(Value).Count);
     for I := 0 to High(Ranges) do
       with TCSSUnicodeRangeValue(TCSSValueList(Value)[I]) do Ranges[I] := TUnicodeRange.Create(From, To_);
   end;
-  Face.FRanges := TUnicodeRangeSet.Create(Ranges);
-  Face.FFeatures := ConvertFontFeatureSettings(Properties.GetPropertyCSSValue(P.kFontFeatureSettings), Resolver);
-  Face.FVariations := ConvertFontVariationSettings(Properties.GetPropertyCSSValue(P.kFontVariationSettings),
-    Resolver);
-  case WordOf(Properties.GetPropertyCSSValue(P.kFontDisplay)) of
-    Kw.kBlock: Face.FDisplay := kDisplayBlock;
-    Kw.kSwap: Face.FDisplay := kDisplaySwap;
-    Kw.kFallback: Face.FDisplay := kDisplayFallback;
-    Kw.kOptional: Face.FDisplay := kDisplayOptional;
+  FRanges := TUnicodeRangeSet.Create(Ranges);
+  FFeatures := ConvertFontFeatureSettings(FProperties.GetPropertyCSSValue(P.kFontFeatureSettings), Resolver);
+  FVariations := ConvertFontVariationSettings(FProperties.GetPropertyCSSValue(P.kFontVariationSettings), Resolver);
+  FDisplay := kDisplayAuto;
+  case WordOf(FProperties.GetPropertyCSSValue(P.kFontDisplay)) of
+    Kw.kBlock: FDisplay := kDisplayBlock;
+    Kw.kSwap: FDisplay := kDisplaySwap;
+    Kw.kFallback: FDisplay := kDisplayFallback;
+    Kw.kOptional: FDisplay := kDisplayOptional;
   end;
-  Face.FMetrics.Ascent := Part(P.kAscentOverride);
-  Face.FMetrics.Descent := Part(P.kDescentOverride);
-  Face.FMetrics.LineGap := Part(P.kLineGapOverride);
-  Face.FSizeAdjust := Part(P.kSizeAdjust).ValueOr(1);
-  for I := 0 to TCSSValueList(Source).Count - 1 do
+  FMetrics.Ascent := Part(P.kAscentOverride);
+  FMetrics.Descent := Part(P.kDescentOverride);
+  FMetrics.LineGap := Part(P.kLineGapOverride);
+  FSizeAdjust := Part(P.kSizeAdjust).ValueOr(1);
+  Result := True;
+end;
+
+procedure TFontFace.AddSources;
+var
+  List: TCSSValueList;
+  Item: TCSSFontFaceSrcValue;
+  I: SizeInt;
+begin
+  List := TCSSValueList(FProperties.GetPropertyCSSValue(P.kSrc));
+  for I := 0 to List.Count - 1 do
   begin
-    Item := TCSSFontFaceSrcValue(TCSSValueList(Source)[I]);
+    Item := TCSSFontFaceSrcValue(List[I]);
     if Item.IsLocal then
-      Insert(TLocalFontFaceSource.Create(Item.LocalName), Face.FSources, Length(Face.FSources))
+      Insert(TLocalFontFaceSource.Create(Item.LocalName), FSources, Length(FSources))
     else if Item.IsSupportedFormat then
-      Insert(TRemoteFontFaceSource.Create(Face, Loader, TGURL.Create(SV(Item.Uri.UrlData.ResolvedUrl.Text))),
-        Face.FSources, Length(Face.FSources));
+      Insert(TRemoteFontFaceSource.Create(Self, FLoader, TGURL.Create(SV(Item.Uri.UrlData.ResolvedUrl.Text))),
+        FSources, Length(FSources));
   end;
-  Result := Face;
+end;
+
+function TFontFace.AddData(const Data: TBytes): Boolean;
+var Font: TFontCustomPlatformData;
+begin
+  Font := TFontCustomPlatformData.FromBytes(Data);
+  Result := Font <> nil;
+  if Result then
+  begin
+    Insert(TRemoteFontFaceSource.CreateWith(Self, Font), FSources, Length(FSources));
+    SetStatus(kLoaded);
+  end
+  else SetStatus(kError);
+end;
+
+procedure TFontFace.Break_;
+begin
+  FSources := nil;
+  SetStatus(kError);
+end;
+
+procedure TFontFace.OwnProperties;
+begin
+  if (Rule <> nil) and not FOwnsProperties then FProperties := FProperties.Copy_;
+  FOwnsProperties := True;
+end;
+
+procedure TFontFace.Forget;
+begin
+  FSegmented := nil;
+end;
+
+procedure TFontFace.SetStatus(Value: TFontFaceStatus);
+begin
+  if FStatus = Value then Exit;
+  FStatus := Value;
+  if Assigned(FontFaceStatusChanged) then FontFaceStatusChanged(Self);
 end;
 
 procedure TFontFace.Trace(Visitor: TVisitor);
 var Source: TCSSFontFaceSource; Segmented: TCSSSegmentedFontFace;
 begin
   Visitor.Trace(FRanges);
+  Visitor.Trace(FProperties);
+  Visitor.Trace(FLoader);
+  Visitor.Trace(Script);
+  Visitor.Trace(Rule);
   for Source in FSources do Visitor.Trace(Source);
   for Segmented in FSegmented do Visitor.Trace(Segmented);
   inherited;
@@ -619,7 +736,7 @@ var Segmented: TCSSSegmentedFontFace;
 begin
   if not IsValid or (Source <> FSources[0]) then Exit;
   if FStatus = kLoading then
-    if Source.IsValid then FStatus := kLoaded
+    if Source.IsValid then SetStatus(kLoaded)
     else
     begin
       DropSource;
@@ -649,12 +766,12 @@ begin
       Result := FSources[0].GetFontData(Changed, FCapabilities);
     end;
     if not (FMetrics = TFontMetricsOverride.None) then Result := Result.MetricsOverriddenFontData(FMetrics);
-    if (FStatus = kUnloaded) and (FSources[0].IsLoading or FSources[0].IsLoaded) then FStatus := kLoading;
-    if (FStatus = kLoading) and FSources[0].IsLoaded then FStatus := kLoaded;
+    if (FStatus = kUnloaded) and (FSources[0].IsLoading or FSources[0].IsLoaded) then SetStatus(kLoading);
+    if (FStatus = kLoading) and FSources[0].IsLoaded then SetStatus(kLoaded);
     Exit;
   end;
   Result := nil;
-  FStatus := kError;
+  SetStatus(kError);
 end;
 
 function TFontFace.MaybeLoadFont(const Text: UnicodeString): Boolean;
@@ -671,17 +788,17 @@ end;
 
 procedure TFontFace.Load;
 begin
-  FStatus := kLoading;
+  SetStatus(kLoading);
   while FSources <> nil do
   begin
     if FSources[0].IsValid then
     begin
-      if FSources[0].IsLoaded then FStatus := kLoaded else FSources[0].BeginLoadIfNeeded;
+      if FSources[0].IsLoaded then SetStatus(kLoaded) else FSources[0].BeginLoadIfNeeded;
       Exit;
     end;
     DropSource;
   end;
-  FStatus := kError;
+  SetStatus(kError);
 end;
 
 { --- TCSSSegmentedFontFace --- }
@@ -757,6 +874,32 @@ var I: LongInt;
 begin
   for I := High(FFaces) downto 0 do
     if (FFaces[I].Status <> kUnloaded) or FFaces[I].MaybeLoadFont(Text) then Exit;
+end;
+
+procedure TCSSSegmentedFontFace.Match(const Text: UnicodeString; var Faces: TArray<TFontFace>);
+var Face: TFontFace; I: SizeInt;
+begin
+  if (Text = '') or not IsValid then Exit;
+  for Face in FFaces do
+  begin
+    I := 1;
+    while I <= Length(Text) do
+      if Face.Ranges.Contains(NextCodePoint(Text, I)) then
+      begin
+        Insert(Face, Faces, Length(Faces));
+        Break;
+      end;
+  end;
+end;
+
+function TCSSSegmentedFontFace.CheckFont(CodePoint: LongWord): Boolean;
+var I: LongInt;
+begin
+  { the last one that has it is in use }
+  for I := High(FFaces) downto 0 do
+    if (FFaces[I].Status <> kError) and FFaces[I].Ranges.Contains(CodePoint) then
+      Exit(FFaces[I].Status = kLoaded);
+  Result := True;
 end;
 
 procedure TCSSSegmentedFontFace.WillUseRange(Range: TFontDataForRangeSet);

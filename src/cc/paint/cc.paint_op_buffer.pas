@@ -527,8 +527,8 @@ begin
         Layered.Color.A := 1;
       if FFlags.Looper[I].BlurSigma > 0 then
         Layered.Blur := TSkMaskBlur.Make(FFlags.Looper[I].BlurSigma, not FFlags.Looper[I].IsPostTransform);
-      if FKind = kDrawTextOp then
-        { letters may be pictures, with colours of their own }
+      if (FKind = kDrawTextOp) or (Layered.Shader <> nil) then
+        { letters may be pictures, with colours of their own; and of a pattern, what can be seen through }
         Layered.ColorFilter := SkMakeBlendColorFilter(FFlags.Looper[I].Color, kSkBlendSrcIn)
       else
       begin

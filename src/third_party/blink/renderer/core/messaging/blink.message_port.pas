@@ -61,6 +61,8 @@ type
 function MakeMessage(C: TCall; Target: TRealm; Transfer: TTagged; out Message: TMessage): Boolean;
 function MessageEvent(Realm: TRealm; const Message: TMessage; const Origin: UnicodeString;
   Source: TScriptWrappable): TEvent;
+{ what argument Index says that moves instead of being copied }
+function TransferOf(C: TCall; Index: LongInt): TTagged;
 procedure TraceMessage(const Message: TMessage; Visitor: TVisitor);
 procedure RegisterMessaging;
 
@@ -454,8 +456,7 @@ end;
 
 procedure RegisterMessaging;
 begin
-  CanTransfer := IsPort;
-  TransferWrappable := MovePort;
+  AddMover(IsPort, MovePort);
   Method(MessageChannel_constructor, NewChannel);
   Getter(MessageChannel_port1, ChannelPort1);
   Getter(MessageChannel_port2, ChannelPort2);

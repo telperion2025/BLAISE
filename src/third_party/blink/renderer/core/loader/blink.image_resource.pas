@@ -64,6 +64,8 @@ type
   public
     procedure Trace(Visitor: TVisitor); override;
     function Load(const Url: TGURL): TImageResource;
+    { nil if it was not asked for }
+    function Find(const Url: TGURL): TImageResource;
     { what is shown instead of one that is broken }
     function BrokenImage: TImageResource;
     { one of CSS. nil if it is made, such as a gradient. Scale is how many of its pixels are one of CSS }
@@ -256,6 +258,16 @@ begin
     Visitor.Trace(Entry.Value);
   Visitor.Trace(FBrokenImage);
   inherited;
+end;
+
+function TImageLoader.Find(const Url: TGURL): TImageResource;
+var
+  Key: RawByteString;
+begin
+  Result := nil;
+  Key := Url.PossiblyInvalidSpec;
+  if FKnown.Contains(Key) then
+    Result := FKnown.At(Key);
 end;
 
 function TImageLoader.Load(const Url: TGURL): TImageResource;

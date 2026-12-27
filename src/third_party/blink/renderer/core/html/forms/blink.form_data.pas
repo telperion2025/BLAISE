@@ -459,9 +459,7 @@ begin
   Target := Setting(kFormtargetAttr, kTargetAttr);
   Rel := Form.GetAttribute(TQualifiedName(kRelAttr));
   Frame := FrameFor(W, Target, Rel);
-  Request := Default(TFetchRequest);
-  Request.Method := 'GET';
-  Request.Url := Url;
+  Request := RequestOf(Form, Url);
   if Url.SchemeIs('javascript') or Url.SchemeIs('mailto') then
   begin
     if Url.SchemeIs('javascript') then

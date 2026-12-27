@@ -85,7 +85,7 @@ begin
     Fire('load');
     Exit;
   end;
-  Frame.Navigate(Url, TNavigationKind.kReplace, W);
+  Frame.Navigate(RequestOf(Self, Url), TNavigationKind.kReplace, W);
 end;
 
 procedure THTMLFrameElement.DidInsertSubtree;

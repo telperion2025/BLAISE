@@ -131,9 +131,21 @@ end;
 procedure MakeSheet(Element: TElement); forward;
 
 procedure TSheetTask.Run;
+var
+  Before: Double;
 begin
   if IsFirst and Element.IsConnected then
-    if Element is THTMLLinkElement then THTMLLinkElement(Element).Load(Self)
+    if Element is THTMLLinkElement then
+    begin
+      Before := SumOfDelays;
+      THTMLLinkElement(Element).Load(Self);
+      if SumOfDelays > Before then
+      begin
+        IsFirst := False;
+        PostTask(Self, SumOfDelays - Before);
+        Exit;
+      end;
+    end
     else
     begin
       { it has fired for its text already, or does so when there is a style sheet }
@@ -145,11 +157,12 @@ begin
   if Window <> nil then Window.RemoveBlocker;
 end;
 
-procedure PostSheetTask(Task: TSheetTask);
+{ Delay: until it has arrived }
+procedure PostSheetTask(Task: TSheetTask; Delay: Double = 0);
 begin
   Task.Window := WindowOf(Task.Element);
   if Task.Window <> nil then Task.Window.AddBlocker;
-  PostTask(Task);
+  PostTask(Task, Delay);
 end;
 
 { --- style --- }
@@ -157,6 +170,7 @@ end;
 { out of the text in the element }
 procedure MakeSheet(Element: TElement);
 var
+  Before: Double;
   Contents: TStyleSheetContents;
   Sheet: TCSSStyleSheet;
   Url: TGURL;
@@ -177,9 +191,10 @@ begin
     Sheet.Title := UnicodeString(Element.GetAttribute(TQualifiedName(kTitleAttr)));
   Task := TSheetTask.Create;
   Task.Element := Element;
+  Before := SumOfDelays;
   Task.IsFailed := not LoadImports(Contents, Element.GetDocument, [UrlText(Url)]);
   SetSheetOf(Element, Sheet);
-  PostSheetTask(Task);
+  PostSheetTask(Task, SumOfDelays - Before);
 end;
 
 procedure StyleInserted(Element: TElement);
@@ -321,6 +336,7 @@ end;
 { something about it has changed }
 procedure THTMLLinkElement.Process;
 var
+  Before: Double;
   Kind: TLinkKind;
   Task: TSheetTask;
 begin
@@ -337,13 +353,14 @@ begin
   if Kind = TLinkKind.kNone then Exit;
   Task := TSheetTask.Create;
   Task.Element := Self;
+  Before := SumOfDelays;
   if JustParsed = Self then Load(Task)
   else
   begin
     Task.IsFirst := True;
     FTask := Task;
   end;
-  PostSheetTask(Task);
+  PostSheetTask(Task, SumOfDelays - Before);
 end;
 
 procedure THTMLLinkElement.Load(Task: TSheetTask);
@@ -359,7 +376,7 @@ begin
   FTask := nil;
   Kind := KindOfLink(Self);
   Url := CompleteUrl(GetDocument, StripLeadingAndTrailingHTMLSpaces(GetAttribute(TQualifiedName(kHrefAttr)).Text));
-  Task.IsFailed := not Url.IsValid or not Fetch(Url, Answer) or (Answer.Status >= 400) and not
+  Task.IsFailed := not Url.IsValid or not Fetch(RequestOf(Self, Url), Answer) or (Answer.Status >= 400) and not
     (Kind = TLinkKind.kPrefetch);
   if Kind <> TLinkKind.kStyleSheet then Exit;
   SetSheetOf(Self, nil);

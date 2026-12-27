@@ -81,6 +81,7 @@ type
     function ImageOf(Element: TElement; out Density: Single): TImageResource; overload;
     function ImageOf(Element: TElement): TImageResource; overload;
     property Images: TImageLoader read FImages;
+    property Medium: TMediaQueryEvaluator read FMedium;
     { the page is not in another one, so that something in it may have the focus }
     property MayHaveFocus: Boolean read FMayHaveFocus write FMayHaveFocus;
     { of a live page: the style sheets are those that its elements have loaded, and that scripts have changed }
@@ -414,6 +415,7 @@ begin
       if FLayerMap <> nil then Order := FLayerMap.GetLayerOrder(FRuleSets[I].OtherRules[J].Layer);
       FFontSelector.AddRule(TStyleRuleFontFace(FRuleSets[I].OtherRules[J].Rule), Order, FMediaValues);
     end;
+  FFontSelector.AddAdded;
 end;
 
 { @counter-style }

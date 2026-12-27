@@ -70,6 +70,11 @@ type
     { of the origin, as it is written. 'null' if it has none }
     Origin: UnicodeString;
     Referrer: UnicodeString;
+    { how much others are told of its address: a word, or '' }
+    ReferrerPolicy: RawByteString;
+    { another page comes by itself, this many milliseconds after the event load. Below 0: none }
+    RefreshDelay: Double;
+    RefreshUrl: TGURL;
     { LoopTime when it began }
     StartTime: Int64;
     { what is there once for a window: navigator, history and the like. nil if nobody has asked }
@@ -79,6 +84,9 @@ type
     function IsWindow: Boolean; override;
     function EventRealm: TRealm; override;
     function CompileHandler(Listener: TEventListener): TTagged; override;
+    { what a header Refresh or <meta http-equiv=refresh> says }
+    procedure Refresh(const Text: UnicodeString);
+    procedure StartRefresh;
     { one more or one less for the event load to wait for }
     procedure AddBlocker;
     procedure RemoveBlocker;
@@ -88,7 +96,9 @@ type
     { a script that waits for the end of the page has run }
     procedure DeferredDone;
     { its frame shows it, so tasks of it should run }
-    function IsShown: Boolean;
+    function IsShown: Boolean; virtual;
+    { of a worker: tells the one that made it about an error. False if there is none }
+    function PassError(Event: TEvent): Boolean; virtual;
     { milliseconds since it began }
     function Now: Double;
     { P is called later, if the page is still there }
@@ -185,6 +195,12 @@ function WindowOf(Node: TNode): TDOMWindow; inline;
 function WindowOfRealm(Realm: TRealm): TDOMWindow; inline;
 { about: and the like are of the origin of the one that asked for them }
 function OriginText(const Url: TGURL): UnicodeString;
+{ the address that is told to others, or none }
+function PageThatAsks(Window: TDOMWindow): TGURL;
+{ asks for what an element needs, with what its attributes say about that }
+function RequestOf(Element: TElement; const Url: TGURL): TFetchRequest;
+{ the last word of a header Referrer-Policy that means something, or '' }
+function TakePolicy(const Text: RawByteString): RawByteString;
 { empties the document of a window for document.open }
 procedure OpenDocument(Window: TDOMWindow);
 { makes a document out of an answer, and begins to read it }
@@ -217,6 +233,9 @@ type
     Kind: TNavigationKind;
     HasText: Boolean;
     Text, BaseUrl, Referrer: UnicodeString;
+    { the answer that comes later }
+    IsWaiting: Boolean;
+    Late: TFetched;
     procedure Trace(Visitor: TVisitor); override;
     procedure Run; override;
     procedure Done;
@@ -312,6 +331,7 @@ begin
   Origin := 'null';
   StartTime := LoopTime;
   ReadyState := TReadyState.kLoading;
+  RefreshDelay := -1;
 end;
 
 procedure TDOMWindow.Trace(Visitor: TVisitor);
@@ -380,6 +400,11 @@ end;
 function TDOMWindow.IsShown: Boolean;
 begin
   Result := (Frame <> nil) and (Frame.Window = Self);
+end;
+
+function TDOMWindow.PassError(Event: TEvent): Boolean;
+begin
+  Result := False;
 end;
 
 function TDOMWindow.Now: Double;
@@ -485,12 +510,143 @@ begin
   end;
   if Assigned(PageIsLoaded) and IsShown then
     PageIsLoaded(Self);
+  if RefreshDelay >= 0 then
+    StartRefresh;
   if (F.Owner <> nil) and IsShown then
   begin
     F.Owner.Fire('load');
     if F.Parent <> nil then
       F.Parent.Window.RemoveBlocker;
   end;
+end;
+
+{ the steps "shared declarative refresh" of HTML }
+procedure TDOMWindow.Refresh(const Text: UnicodeString);
+const
+  kSpaces = [' ', #9, #10, #12, #13];
+var
+  I, First: SizeInt;
+  Delay: Double;
+  Rest: UnicodeString;
+  Url: TGURL;
+  Quote: WideChar;
+
+  procedure SkipSpaces;
+  begin
+    while (I <= Length(Text)) and CharInSet(Text[I], kSpaces) do
+      Inc(I);
+  end;
+
+  function IsLetter(C: AnsiChar): Boolean;
+  begin
+    Result := (I <= Length(Text)) and (Text[I] < #128) and (LowerCase(AnsiChar(Text[I])) = C);
+  end;
+
+begin
+  I := 1;
+  SkipSpaces;
+  First := I;
+  Delay := 0;
+  while (I <= Length(Text)) and CharInSet(Text[I], ['0'..'9']) do
+  begin
+    Delay := Delay * 10 + Ord(Text[I]) - Ord('0');
+    Inc(I);
+  end;
+  if (I = First) and ((I > Length(Text)) or (Text[I] <> '.')) then
+    Exit;
+  while (I <= Length(Text)) and CharInSet(Text[I], ['0'..'9', '.']) do
+    Inc(I);
+  Rest := '';
+  if I <= Length(Text) then
+  begin
+    if not CharInSet(Text[I], kSpaces + [';', ',']) then
+      Exit;
+    SkipSpaces;
+    if (I <= Length(Text)) and CharInSet(Text[I], [';', ',']) then
+      Inc(I);
+    SkipSpaces;
+    Rest := Copy(Text, I, MaxInt);
+    if IsLetter('u') then
+    begin
+      Inc(I);
+      if IsLetter('r') then
+      begin
+        Inc(I);
+        if IsLetter('l') then
+        begin
+          Inc(I);
+          SkipSpaces;
+          if IsLetter('=') then
+          begin
+            Inc(I);
+            SkipSpaces;
+            Rest := Copy(Text, I, MaxInt);
+          end;
+        end;
+      end;
+    end;
+    if (Rest <> '') and CharInSet(Rest[1], ['"', '''']) then
+    begin
+      Quote := Rest[1];
+      Delete(Rest, 1, 1);
+      if Pos(Quote, Rest) > 0 then
+        SetLength(Rest, Pos(Quote, Rest) - 1);
+    end;
+  end;
+  if Rest = '' then
+    Url := GURL(Document.Url)
+  else
+    Url := CompleteUrl(Document, Rest);
+  if not Url.IsValid or Url.SchemeIs('javascript') or (Delay > MaxInt div 1000) then
+    Exit;
+  { the one that comes first counts }
+  if (RefreshDelay >= 0) and (RefreshDelay < Delay * 1000) then
+    Exit;
+  RefreshDelay := Delay * 1000;
+  RefreshUrl := Url;
+  if Stage = TLoadStage.kLoaded then
+    StartRefresh;
+end;
+
+type
+  TRefreshTask = class(TTask)
+  public
+    Window: TDOMWindow;
+    Delay: Double;
+    procedure Trace(Visitor: TVisitor); override;
+    procedure Run; override;
+  end;
+
+procedure TRefreshTask.Trace(Visitor: TVisitor);
+begin
+  inherited Trace(Visitor);
+  Visitor.Trace(Window);
+end;
+
+procedure TRefreshTask.Run;
+var
+  Kind: TNavigationKind;
+begin
+  { not if another one has come in between }
+  if not Window.IsShown or (Window.RefreshDelay <> Delay) then
+    Exit;
+  Window.RefreshDelay := -1;
+  Kind := TNavigationKind.kPush;
+  if Delay <= 1000 then
+    Kind := TNavigationKind.kReplace;
+  if Window.RefreshUrl = GURL(Window.Document.Url) then
+    Kind := TNavigationKind.kReload;
+  Window.Frame.Navigate(Window.RefreshUrl, Kind, Window);
+end;
+
+procedure TDOMWindow.StartRefresh;
+var
+  T: TRefreshTask;
+begin
+  T := TRefreshTask.Create;
+  T.Window := Self;
+  T.Delay := RefreshDelay;
+  PostTask(T, RefreshDelay);
 end;
 
 { --- TPages --- }
@@ -516,7 +672,10 @@ begin
   Result := TFrame.Create(nil, nil, Name, Base);
   Result.Opener := Opener;
   if Opener <> nil then
+  begin
     Result.Window.Origin := Opener.Window.Origin;
+    Result.Window.ReferrerPolicy := Opener.Window.ReferrerPolicy;
+  end;
   Insert(Result, Pages.Obj.Frames, Length(Pages.Obj.Frames));
 end;
 
@@ -533,7 +692,10 @@ begin
   Window.IsInitial := True;
   Window.Document.BaseUrl := BaseUrl;
   if Parent <> nil then
+  begin
     Window.Origin := Parent.Window.Origin;
+    Window.ReferrerPolicy := Parent.Window.ReferrerPolicy;
+  end;
   ParseHTMLInto('', Window.Document, True);
   Window.Parser := nil;
   Window.Stage := TLoadStage.kLoaded;
@@ -742,6 +904,27 @@ begin
   Owner := nil;
 end;
 
+function TakePolicy(const Text: RawByteString): RawByteString;
+const
+  kWords: array[0..7] of RawByteString = ('no-referrer', 'no-referrer-when-downgrade', 'same-origin', 'origin',
+    'strict-origin', 'origin-when-cross-origin', 'strict-origin-when-cross-origin', 'unsafe-url');
+var
+  Rest, Part, W: RawByteString;
+  I: SizeInt;
+begin
+  Result := '';
+  Rest := Text + ',';
+  while Rest <> '' do
+  begin
+    I := Pos(',', Rest);
+    Part := LowerCase(Trim(Copy(Rest, 1, I - 1)));
+    Delete(Rest, 1, I);
+    for W in kWords do
+      if W = Part then
+        Result := W;
+  end;
+end;
+
 procedure TFrame.Commit(const Url: TGURL; const Answer: TFetched; IsFetched: Boolean; Kind: TNavigationKind;
   const BaseUrl, Referrer: UnicodeString);
 var
@@ -749,6 +932,7 @@ var
   IsReused, WasLoading: Boolean;
   Origin: UnicodeString;
   I: LongInt;
+  Policy: RawByteString;
 begin
   Old := Window;
   Origin := Old.Origin;
@@ -777,6 +961,10 @@ begin
     Window.Origin := Origin;
     Window.Document.BaseUrl := BaseUrl;
   end;
+  if FindHeader(Answer.Headers, 'Referrer-Policy', Policy) then
+    Window.ReferrerPolicy := TakePolicy(Policy)
+  else if IsOfNobody(Url) then
+    Window.ReferrerPolicy := Answer.StatusText;
   Window.Referrer := Referrer;
   if Kind in [TNavigationKind.kPush, TNavigationKind.kReplace] then
     AddEntry(Url, Kind)
@@ -787,6 +975,8 @@ begin
   { the page around it waits for this one now, and no more for the other }
   if (Parent <> nil) and not WasLoading then
     Parent.Window.AddBlocker;
+  if FindHeader(Answer.Headers, 'Refresh', Policy) then
+    Window.Refresh(UnicodeString(Policy));
   ReadPage(Window, Answer);
 end;
 
@@ -803,7 +993,7 @@ begin
     Exit;
   end;
   WasInitial := Frame.Window.IsInitial;
-  if not WasInitial then
+  if not WasInitial and not IsWaiting then
   begin
     E := TEvent.CreateOf(iBeforeUnloadEvent, 'beforeunload', False, True);
     Frame.Window.DispatchEvent(E, Frame.Window.Document);
@@ -829,6 +1019,9 @@ begin
   end;
   if HasText or Request.Url.IsAboutBlank or Request.Url.IsAboutSrcdoc then
   begin
+    { such a page has the policy of the one that it is from }
+    Answer.StatusText := Request.ReferrerPolicy;
+    Answer.Delay := 0;
     Answer.Url := Request.Url;
     Answer.Status := 200;
     Answer.Headers := nil;
@@ -836,8 +1029,23 @@ begin
     Answer.Body := UTF8Encode(Text);
     IsFetched := True;
   end
+  else if IsWaiting then
+  begin
+    IsFetched := Late.Status <> 0;
+    Answer := Late;
+  end
   else
+  begin
     IsFetched := Fetch(Request, Answer);
+    if Answer.Delay > 0 then
+    begin
+      { it takes a while }
+      IsWaiting := True;
+      Late := Answer;
+      PostTask(Self, Answer.Delay);
+      Exit;
+    end;
+  end;
   if IsFetched and ((Answer.Status = 204) or (Answer.Status = 205)) then
   begin
     Done;
@@ -864,11 +1072,7 @@ procedure TFrame.Navigate(const Url: TGURL; Kind: TNavigationKind; Source: TDOMW
 var
   Request: TFetchRequest;
 begin
-  Request.Method := 'GET';
-  Request.Url := Url;
-  Request.Referrer := GURL;
-  Request.Headers := nil;
-  Request.Body := '';
+  Request := TFetchRequest.Get(Url);
   Navigate(Request, Kind, Source);
 end;
 
@@ -886,6 +1090,38 @@ begin
   Result := UrlText(Url.GetAsReferrer);
 end;
 
+function PageThatAsks(Window: TDOMWindow): TGURL;
+begin
+  Result := GURL(ReferrerOf(Window));
+end;
+
+function RequestOf(Element: TElement; const Url: TGURL): TFetchRequest;
+var
+  W: TDOMWindow;
+  Mode: UnicodeString;
+begin
+  Result := TFetchRequest.Get(Url);
+  W := WindowOf(Element);
+  if W = nil then
+    Exit;
+  Result.Origin := RawByteString(W.Origin);
+  Result.Referrer := PageThatAsks(W);
+  Result.ReferrerPolicy := TakePolicy(UTF8Encode(UnicodeString(Element.GetAttribute(
+    TQualifiedName(kReferrerpolicyAttr)))));
+  if (Result.ReferrerPolicy = '') and (Pos(' noreferrer ', ' ' + LowerCase(UnicodeString(Element.GetAttribute(
+    TQualifiedName(kRelAttr)))) + ' ') > 0) then
+    Result.ReferrerPolicy := 'no-referrer';
+  if Result.ReferrerPolicy = '' then
+    Result.ReferrerPolicy := W.ReferrerPolicy;
+  if Element.HasAttribute(TQualifiedName(kCrossoriginAttr)) then
+  begin
+    Result.Mode := TFetchMode.kCors;
+    Mode := LowerCase(UnicodeString(Element.GetAttribute(TQualifiedName(kCrossoriginAttr))));
+    if Mode <> 'use-credentials' then
+      Result.Credentials := TFetchCredentials.kSameOrigin;
+  end;
+end;
+
 procedure Start(Frame: TFrame; T: TNavigateTask; Source: TDOMWindow);
 begin
   T.Frame := Frame;
@@ -893,8 +1129,13 @@ begin
   begin
     if IsOfNobody(T.Request.Url) then
       T.BaseUrl := UrlText(BaseUrl(Source.Document));
-    T.Referrer := ReferrerOf(Source);
-    T.Request.Referrer := GURL(T.Referrer);
+    T.Request.Referrer := PageThatAsks(Source);
+    T.Request.Origin := RawByteString(Source.Origin);
+    if T.Request.ReferrerPolicy = '' then
+      T.Request.ReferrerPolicy := Source.ReferrerPolicy;
+    T.Referrer := UnicodeString(ReferrerFor(T.Request.Url, T.Request.Referrer, T.Request.ReferrerPolicy));
+    if IsOfNobody(T.Request.Url) then
+      T.Referrer := ReferrerOf(Source);
   end;
   if Frame.Parent <> nil then
   begin
@@ -936,8 +1177,7 @@ var
   T: TNavigateTask;
 begin
   T := TNavigateTask.Create;
-  T.Request.Url := GURL(UnicodeString('about:srcdoc'));
-  T.Request.Method := 'GET';
+  T.Request := TFetchRequest.Get(GURL(UnicodeString('about:srcdoc')));
   T.Kind := TNavigationKind.kReplace;
   T.HasText := True;
   T.Text := Text;

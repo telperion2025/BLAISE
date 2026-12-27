@@ -48,6 +48,10 @@ var
   SkipsWaiting: Boolean;
   { microseconds that it has jumped }
   SkippedTime: Int64;
+  { how many tasks have begun }
+  CountOfTasks: Int64;
+  { the microtasks, after every task }
+  AfterTask: procedure;
 
 procedure PostTask(Task: TTask; DelayInMilliseconds: Double = 0);
 procedure PostMethod(Owner: TGarbageCollected; Method: TTaskProcedure; DelayInMilliseconds: Double = 0);
@@ -219,7 +223,10 @@ begin
   Task := Queue.Obj.Tasks[0];
   Queue.Obj.RemoveFirst;
   Task.FIsPosted := False;
+  Inc(CountOfTasks);
   Task.Run;
+  if Assigned(AfterTask) then
+    AfterTask();
   Result := True;
 end;
 

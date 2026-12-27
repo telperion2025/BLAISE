@@ -67,6 +67,11 @@ const
   kIdlAsyncIterable = 16384;
   kIdlExotic = kIdlIndexedGetter or kIdlNamedGetter;
 
+  { where something can be found: in a page, in a worker of one page, in one that several share }
+  kIdlOfWindow = 1;
+  kIdlOfDedicatedWorker = 2;
+  kIdlOfSharedWorker = 4;
+
   { of reflections }
   kIdlReflectUrl = 1;
   kIdlReflectMissing = 2;
@@ -120,6 +125,8 @@ type
     Extra: Word;
     { of a constant }
     Value: Double;
+    { kIdlOfWindow and the like }
+    Scopes: Byte;
   end;
 
   PIdlInterface = ^TIdlInterface;
@@ -133,6 +140,8 @@ type
     IteratedKey, IteratedValue: Word;
     { as that of a member, if there is a constructor }
     ConstructorCode: Word;
+    { kIdlOfWindow and the like }
+    Scopes: Byte;
   end;
 
   PIdlField = ^TIdlField;

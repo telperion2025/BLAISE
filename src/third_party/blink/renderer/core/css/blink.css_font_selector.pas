@@ -22,6 +22,9 @@ type
   private
     FCache: TFontFaceCache;
     FLoader: TFontLoader;
+    { of the rules, now and before Clear; and of scripts }
+    FFaces, FFacesBefore, FAdded: TArray<TFontFace>;
+    procedure SetLoader(Value: TFontLoader);
   public
     constructor Create;
     procedure Trace(Visitor: TVisitor); override;
@@ -33,8 +36,14 @@ type
     { when the style sheets are read anew }
     procedure Clear;
     procedure AddRule(Rule: TStyleRuleFontFace; LayerOrder: Word; Resolver: TCSSLengthResolver);
+    { those of scripts come after all of the rules }
+    procedure AddAdded;
+    procedure SetAdded(const Faces: TArray<TFontFace>);
+    property Faces: TArray<TFontFace> read FFaces;
+    property Added: TArray<TFontFace> read FAdded;
     property Cache: TFontFaceCache read FCache;
-    property Loader: TFontLoader read FLoader;
+    { one that knows some fonts already may take its place }
+    property Loader: TFontLoader read FLoader write SetLoader;
   end;
 
 implementation
@@ -50,23 +59,73 @@ begin
 end;
 
 procedure TCSSFontSelector.Trace(Visitor: TVisitor);
+var Face: TFontFace;
 begin
   Visitor.Trace(FCache);
   Visitor.Trace(FLoader);
+  for Face in FFaces do Visitor.Trace(Face);
+  for Face in FFacesBefore do Visitor.Trace(Face);
+  for Face in FAdded do Visitor.Trace(Face);
   inherited;
 end;
 
 procedure TCSSFontSelector.Clear;
+var Face: TFontFace;
 begin
   FCache.Clear;
+  for Face in FFaces do Face.Forget;
+  for Face in FAdded do Face.Forget;
+  FFacesBefore := FFaces;
+  FFaces := nil;
   FallbackMap.InvalidateAll;
 end;
 
 procedure TCSSFontSelector.AddRule(Rule: TStyleRuleFontFace; LayerOrder: Word; Resolver: TCSSLengthResolver);
+var Face: TFontFace; Text: UnicodeString; I: LongInt;
+begin
+  Text := '';
+  for I := 0 to Rule.Properties.Count - 1 do
+    Text := Text + WideChar(Ord(Rule.Properties[I].ID)) + Rule.Properties[I].Value.CssText + ';';
+  { a script may have the one that there was }
+  for I := 0 to High(FFacesBefore) do
+    if (FFacesBefore[I].Rule = Rule) and (FFacesBefore[I].LayerOrder = LayerOrder) and
+      (FFacesBefore[I].RuleText = Text) then
+    begin
+      Face := FFacesBefore[I];
+      Insert(Face, FFaces, Length(FFaces));
+      FCache.Add(Face);
+      Exit;
+    end;
+  Face := TFontFace.FromRule(Rule, LayerOrder, FLoader, Resolver);
+  if Face = nil then Exit;
+  Face.RuleText := Text;
+  Insert(Face, FFaces, Length(FFaces));
+  FCache.Add(Face);
+end;
+
+procedure TCSSFontSelector.SetLoader(Value: TFontLoader);
+begin
+  FLoader := Value;
+  FLoader.Selector := Self;
+end;
+
+procedure TCSSFontSelector.AddAdded;
 var Face: TFontFace;
 begin
-  Face := TFontFace.FromRule(Rule, LayerOrder, FLoader, Resolver);
-  if Face <> nil then FCache.Add(Face);
+  FFacesBefore := nil;
+  for Face in FAdded do FCache.Add(Face);
+end;
+
+procedure TCSSFontSelector.SetAdded(const Faces: TArray<TFontFace>);
+var Face: TFontFace;
+begin
+  FCache.Clear;
+  for Face in FFaces do Face.Forget;
+  for Face in FAdded do Face.Forget;
+  FAdded := Faces;
+  for Face in FFaces do FCache.Add(Face);
+  AddAdded;
+  FallbackMap.InvalidateAll;
 end;
 
 function TCSSFontSelector.GetFontData(const Description: TFontDescription; const Family: TFontFamily): TFontData;

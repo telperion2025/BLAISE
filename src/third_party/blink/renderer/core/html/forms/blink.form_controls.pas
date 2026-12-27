@@ -2174,12 +2174,29 @@ begin
     if S.Names[I] = C.Text(0) then
     begin
       Delete(S.Names, I, 1);
+      Inc(DOMVersion);
       C.ReturnFlag(True);
     end;
 end;
 
-procedure StateClear(C: TCall); begin TCustomStateSet(C.This).Names := nil; end;
+
+procedure StateClear(C: TCall);
+begin
+  TCustomStateSet(C.This).Names := nil;
+  Inc(DOMVersion);
+end;
+
 procedure StateHas(C: TCall); begin C.ReturnFlag(TCustomStateSet(C.This).Has(C.Text(0))); end;
+
+function StatePair(Obj: TScriptWrappable; Index: LongInt; out Key, Value: TTagged): Boolean;
+begin
+  Result := Index < Length(TCustomStateSet(Obj).Names);
+  if not Result then
+    Exit;
+  Key := NewText(TCustomStateSet(Obj).Names[Index]);
+  Value := Key;
+end;
+
 procedure StateSize(C: TCall); begin C.ReturnInt(Length(TCustomStateSet(C.This).Names)); end;
 
 { --- attributes that say how it is seen as a whole --- }
@@ -2448,6 +2465,7 @@ begin
   Method(CustomStateSet_clear, StateClear);
   Method(CustomStateSet_has, StateHas);
   Getter(CustomStateSet_size, StateSize);
+  SpecialHandlers(iCustomStateSet).Pair := StatePair;
 end;
 
 end.

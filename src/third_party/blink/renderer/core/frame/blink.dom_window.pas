@@ -7,7 +7,7 @@
 
   What is different here:
   - Nobody asks before a page is left, and alert() and the like only tell the program that has the page.
-  - Cookies are kept as long as the program runs, by the host alone. }
+}
 unit blink.dom_window;
 
 {$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$modeswitch nestedprocvars}
@@ -58,7 +58,8 @@ procedure RegisterWindows;
 implementation
 
 uses
-  SysUtils, url.gurl, url.url_canon, base.strings.string_view, base.time.time, v8.isolate, v8.roots, v8.js_objects,
+  blink.cookie_jar, SysUtils, url.gurl, url.url_canon, base.strings.string_view, base.time.time, v8.isolate, v8.roots,
+    v8.js_objects,
   v8.object_, v8.string_, v8.promise, blink.atomic_string, blink.string_functions, blink.idl, blink.event_loop,
   blink.fetcher, blink.qualified_name, blink.html_document_parser, blink.node_list, blink.reflection,
   blink.dom_methods, blink.structured_clone, blink.message_port, blink.script_controller, blink.script_loader,
@@ -103,13 +104,6 @@ type
     procedure Trace(Visitor: TVisitor); override;
     procedure Run; override;
   end;
-
-  TCookie = record
-    Host, Name, Value: UnicodeString;
-  end;
-
-var
-  Cookies: array of TCookie;
 
 { --- TWindowPart --- }
 
@@ -1343,75 +1337,17 @@ begin
 end;
 
 procedure GetCookie(C: TCall);
-var
-  K: TCookie;
-  Host, S: UnicodeString;
 begin
-  S := '';
   if Shown(C) <> nil then
-  begin
-    Host := Wide(GURL(TDocument(C.This).Url).Host);
-    for K in Cookies do
-      if K.Host = Host then
-      begin
-        if S <> '' then
-          S := S + '; ';
-        if K.Name <> '' then
-          S := S + K.Name + '=';
-        S := S + K.Value;
-      end;
-  end;
-  C.ReturnText(S);
+    C.ReturnText(UTF8Decode(CookiesFor(GURL(TDocument(C.This).Url), True)))
+  else
+    C.ReturnText('');
 end;
 
 procedure SetCookie(C: TCall);
-var
-  K: TCookie;
-  S, Rest, Part: UnicodeString;
-  I: SizeInt;
-  IsGone: Boolean;
-  Year: LongInt;
 begin
-  if Shown(C) = nil then
-    Exit;
-  S := C.Text(0);
-  K.Host := Wide(GURL(TDocument(C.This).Url).Host);
-  if K.Host = '' then
-    Exit;
-  I := Pos(';', S);
-  Rest := '';
-  if I > 0 then
-  begin
-    Rest := LowerCase(Copy(S, I + 1, MaxInt)) + ';';
-    S := Copy(S, 1, I - 1);
-  end;
-  I := Pos('=', S);
-  K.Name := Trim(Copy(S, 1, I - 1));
-  K.Value := Trim(Copy(S, I + 1, MaxInt));
-  IsGone := False;
-  while Rest <> '' do
-  begin
-    I := Pos(';', Rest);
-    Part := Trim(Copy(Rest, 1, I - 1));
-    Delete(Rest, 1, I);
-    if Copy(Part, 1, 8) = 'max-age=' then
-      IsGone := StrToIntDef(AnsiString(Copy(Part, 9, MaxInt)), 1) <= 0
-    else if Copy(Part, 1, 8) = 'expires=' then
-      for I := 9 to Length(Part) - 3 do
-        if TryStrToInt(AnsiString(Copy(Part, I, 4)), Year) and (Year > 1000) and (Year < 2020) then
-          IsGone := True;
-  end;
-  for I := High(Cookies) downto 0 do
-    if (Cookies[I].Host = K.Host) and (Cookies[I].Name = K.Name) then
-      if IsGone then
-        Delete(Cookies, I, 1)
-      else
-      begin
-        Cookies[I].Value := K.Value;
-        Exit;
-      end;
-  if not IsGone then
-    Insert(K, Cookies, Length(Cookies));
+  if Shown(C) <> nil then
+    TakeCookie(GURL(TDocument(C.This).Url), UTF8Encode(C.Text(0)), True);
 end;
 
 { --- writing --- }
@@ -1589,6 +1525,8 @@ begin
   Method(Window_postMessage, PostMessage_);
   Method(Window_requestAnimationFrame, AskFrame);
   Method(Window_cancelAnimationFrame, CancelFrame);
+  Method(DedicatedWorkerGlobalScope_requestAnimationFrame, AskFrame);
+  Method(DedicatedWorkerGlobalScope_cancelAnimationFrame, CancelFrame);
   Method(Window_webkitRequestAnimationFrame, AskFrame);
   Method(Window_webkitCancelAnimationFrame, CancelFrame);
   Method(Window_requestIdleCallback, AskIdle);
@@ -1623,6 +1561,15 @@ begin
   Method(Location_replace, LocationReplace);
   Method(Location_reload, LocationReload);
   Method(Location_toString, LocationHref);
+  Getter(WorkerLocation_href, LocationHref);
+  Getter(WorkerLocation_origin, LocationOrigin);
+  Getter(WorkerLocation_protocol, LocationProtocol);
+  Getter(WorkerLocation_host, LocationHost);
+  Getter(WorkerLocation_hostname, LocationHostname);
+  Getter(WorkerLocation_port, LocationPort);
+  Getter(WorkerLocation_pathname, LocationPathname);
+  Getter(WorkerLocation_search, LocationSearch);
+  Getter(WorkerLocation_hash, LocationHash);
 
   Getter(History_length, HistoryLength);
   Getter(History_state, HistoryState);

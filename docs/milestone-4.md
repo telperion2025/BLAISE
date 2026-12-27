@@ -9,15 +9,22 @@ Scripts change the page; there are events and timers. It is reached when at leas
 | Nodes, elements, documents, events, observers, ranges, live lists, custom elements | done |
 | Reading a page with scripts in it: `document.write`, `async`, `defer`, modules, import maps | done |
 | Windows, frames, history, timers, messages between windows | done |
-| Elements of HTML with members of their own: forms, links, tables | to come |
-| Style sheets for scripts | to come |
-| Drawing the page again after a change, and what scripts ask of the layout | to come |
-| Canvas | to come |
-| Workers | to come |
+| Elements of HTML with members of their own: forms, links, tables, dialogs, popovers | done |
+| Style sheets for scripts, also within shadow trees | done |
+| The page laid out again when a script asks after a change; scrolling; media queries | done |
+| Mouse, pen, touch, wheel, keys, focus | done |
+| Files, blobs, what a form sends | done |
+| Canvas, on the page and beside it | done, except films, wide colours and WebGL. It is not yet painted in the page |
+| Fonts that scripts load | done |
+| fetch, XMLHttpRequest, cookies, referrers | done, without streams |
+| Workers | done, between the tasks of the page and not at the same time. No service workers |
+| Films and sounds | to come: they say how long they are and move on, but nothing is decoded |
+| Sandboxes and lazy loading of frames | to come |
+| Selections, drag and drop | to come |
 
 ## How it is made
 
-- `blink.idl_data.inc` holds what Blink's interface files say, as tables: 1,006 interfaces with 8,372 members. Chromium has a program write C++ code from those files. Here `blink.v8_binding` reads the tables while it runs, turns the values of scripts into those a member wants, and calls a procedure `procedure(C: TCall)`. Members that nobody has written yet are not there for scripts either.
+- `blink.idl_data.inc` holds what Blink's interface files say, as tables: 1,015 interfaces with 8,475 members, and for each whether pages, workers or both have it. Chromium has a program write C++ code from those files. Here `blink.v8_binding` reads the tables while it runs, turns the values of scripts into those a member wants, and calls a procedure `procedure(C: TCall)`. Members that nobody has written yet are not there for scripts either.
 - An object of a script and the object of the page behind it live in two heaps, as in Chromium. Both are marked in one go.
 - `TFrame` is a place for pages, `TDOMWindow` one page in it with its global object, and `TDocument` its tree.
 - All that comes later goes through one queue of tasks, `blink.event_loop`. Its clock can jump ahead when there is nothing to do, so that tests don't wait.

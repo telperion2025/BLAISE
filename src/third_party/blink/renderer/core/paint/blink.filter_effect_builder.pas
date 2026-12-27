@@ -29,6 +29,11 @@ function BuildFiltersOfBox(AnObject: TLayoutObject; const Box: TRectF; HasViewpo
   Trees: TPropertyTrees): ICompositorFilters;
 { of something in an svg }
 function BuildFiltersInSVG(AnObject: TLayoutObject; Images: TImageLoader; Trees: TPropertyTrees): ICompositorFilters;
+{ of a canvas, whose size is Viewport. Style has the filters. Asker is the canvas itself, or nil if it is not shown, and
+  then url() finds nothing }
+function BuildFiltersOfCanvas(Style: TComputedStyle; Asker: TLayoutObject; const Viewport: TSizeF; Images:
+  TImageLoader):
+  ICompositorFilters;
 { how far it goes when its filters have been at it }
 function MapRectForFilters(Style: TComputedStyle; const R: TPhysicalRect): TPhysicalRect;
 
@@ -257,6 +262,8 @@ function TFilterBuilder.ReferenceFilter(Value: TCSSValue; IsTainted: Boolean): T
 var
   Element: TElement;
 begin
+  if Asker = nil then
+    Exit(nil);
   Element := ElementOfUrlValue(Value, Asker, Context.View);
   if (Element = nil) or not Element.IsSVGElement or (Element.TagQName.Impl.SVGTag <> kSVGFilterTag) then
     Exit(nil);
@@ -355,6 +362,23 @@ begin
   Builder.Context.Viewport := TSizeF.Create(Viewport.Width / Zoom, Viewport.Height / Zoom);
   Builder.Context.Zoom := Zoom;
   Result := Builder;
+end;
+
+function BuildFiltersOfCanvas(Style: TComputedStyle; Asker: TLayoutObject; const Viewport: TSizeF; Images:
+  TImageLoader):
+  ICompositorFilters;
+var
+  Builder: TFilterBuilder;
+begin
+  if Asker <> nil then
+    Builder := BuilderForBox(Asker, TRectF.Create(0, 0, Viewport.Width, Viewport.Height), True, Viewport, Images, nil)
+  else
+  begin
+    Builder := Default(TFilterBuilder);
+    Builder.ShorthandScale := 1;
+  end;
+  Builder.Style := Style;
+  Result := Builder.Build(Style.Filter);
 end;
 
 function BuildBackdropFilters(AnObject: TLayoutObject; const Box: TRectF; const Viewport: TSizeF;

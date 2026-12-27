@@ -254,6 +254,7 @@ var
   Runner: TScriptRunner;
   Task: TScriptTask;
   Charset: RawByteString;
+  Before: Double;
 begin
   if AlreadyStarted then
     Exit;
@@ -288,6 +289,7 @@ begin
   Url := UrlText(BaseUrl(Element.GetDocument));
   Text := S;
   IsFailed := False;
+  Before := SumOfDelays;
   if IsExternal then
   begin
     U := GURL;
@@ -312,7 +314,7 @@ begin
       Charset := UTF8Encode(UnicodeString(Element.GetAttribute(kCharsetAttr)));
       if Charset = '' then
         Charset := UTF8Encode(Element.GetDocument.CharacterSet);
-      IsFailed := not Fetch(U, Answer) or not Answer.IsOk;
+      IsFailed := not Fetch(RequestOf(Element, U), Answer) or not Answer.IsOk;
       if not IsFailed then
       begin
         S := UnicodeString(Answer.MimeType);
@@ -368,7 +370,7 @@ begin
     Execute;
     Exit;
   end;
-  PostTask(Task);
+  PostTask(Task, SumOfDelays - Before);
 end;
 
 procedure TScriptLoader.Execute;

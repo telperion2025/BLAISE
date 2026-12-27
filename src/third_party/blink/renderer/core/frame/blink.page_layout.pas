@@ -72,9 +72,13 @@ type
     function LoadFont(const Url: TGURL; out Data: TBytes): Boolean;
     function LoadImage(const Url: TGURL; out Data: TBytes): Boolean;
     function LoadStyleSheet(const Url: TGURL; out Text: UnicodeString): Boolean;
+    procedure EnsureEngine;
+    function GetEngine: TStyleEngine;
     procedure FindPieces;
     procedure ClampScrolling;
   public
+    { the element that a picture is loaded for now, or nil }
+    ImageAsker: TElement;
     constructor Create(AWindow: TDOMWindow);
     procedure Trace(Visitor: TVisitor); override;
     { each element has the style that it should have }
@@ -93,7 +97,8 @@ type
     function PiecesAt(const Point: TPointF): TArray<LongInt>;
     { of the window, without the page that is in it }
     property Size: TSize read FSize;
-    property Engine: TStyleEngine read FEngine;
+    { without the styles, if nobody has asked for them }
+    property Engine: TStyleEngine read GetEngine;
     property View: TLayoutView read FView;
     property Result_: TLayoutResult read FResult;
     property Document: TDocument read FDocument;
@@ -172,7 +177,8 @@ end;
 function WindowShowing(Node: TNode): TDOMWindow;
 begin
   Result := WindowOf(Node);
-  if (Result <> nil) and ((Result.Frame = nil) or (Result.Document <> Node.GetDocument)) then Result := nil;
+  if (Result <> nil) and (not Result.IsShown and (Result.Frame = nil) or (Result.Document <> Node.GetDocument)) then
+    Result := nil;
 end;
 
 function LaidOut(Node: TNode): TPageLayout;
@@ -233,10 +239,13 @@ end;
 
 function TPageLayout.LoadImage(const Url: TGURL; out Data: TBytes): Boolean;
 var
+  Request: TFetchRequest;
   Answer: TFetched;
 begin
   Data := nil;
-  Result := Fetch(Url, Answer) and Answer.IsOk;
+  if ImageAsker <> nil then Request := RequestOf(ImageAsker, Url)
+  else Request := TFetchRequest.Get(Url);
+  Result := Fetch(Request, Answer) and Answer.IsOk;
   if not Result then Exit;
   SetLength(Data, Length(Answer.Body));
   if Answer.Body <> '' then Move(Answer.Body[1], Data[0], Length(Answer.Body));
@@ -268,18 +277,14 @@ begin
   end;
 end;
 
-procedure TPageLayout.UpdateStyle;
+procedure TPageLayout.EnsureEngine;
 var
   NewSize: TSize;
-  Version: QWord;
   Data: TMediaValuesData;
+  Before: TStyleEngine;
+  IsSameDocument: Boolean;
 begin
-  if FIsUpdating or (FWindow.Document = nil) then Exit;
   NewSize := SizeOfWindow(FWindow);
-  if (FEngine <> nil) and (FDocument = FWindow.Document) and (FStyleVersion = DOMVersion) and
-    (FSheetsVersion = StyleSheetsVersion) and (NewSize = FSize) then
-    Exit;
-  FIsUpdating := True;
   if not AreFontsReady then
   begin
     AreFontsReady := True;
@@ -287,16 +292,46 @@ begin
   end;
   if (FEngine = nil) or (FDocument <> FWindow.Document) or (NewSize <> FSize) then
   begin
+    IsSameDocument := FDocument = FWindow.Document;
     FDocument := FWindow.Document;
     FSize := NewSize;
     Data := TMediaValuesData.Create(FSize.Width, FSize.Height);
+    Before := FEngine;
     FEngine := TStyleEngine.Create(FDocument, GURL(UnicodeString(FDocument.BaseUrl)), Data);
+    if (Before <> nil) and IsSameDocument then
+    begin
+      { only the size is another one }
+      FEngine.FontSelector.Loader := Before.FontSelector.Loader;
+      FEngine.FontSelector.SetAdded(Before.FontSelector.Added);
+    end;
+    FEngine.FontSelector.Loader.Owner := FWindow;
     FEngine.TakesSheetsOfNodes := True;
     FEngine.OnLoadStyleSheet := LoadStyleSheet;
     FEngine.FontSelector.Loader.OnLoadFont := LoadFont;
     FEngine.Images.OnLoadImage := LoadImage;
     FSheetsVersion := -1;
   end;
+end;
+
+function TPageLayout.GetEngine: TStyleEngine;
+begin
+  if (FEngine = nil) and (FWindow.Document <> nil) then
+    EnsureEngine;
+  Result := FEngine;
+end;
+
+procedure TPageLayout.UpdateStyle;
+var
+  NewSize: TSize;
+  Version: QWord;
+begin
+  if FIsUpdating or (FWindow.Document = nil) then Exit;
+  NewSize := SizeOfWindow(FWindow);
+  if (FEngine <> nil) and (FDocument = FWindow.Document) and (FStyleVersion = DOMVersion) and
+    (FSheetsVersion = StyleSheetsVersion) and (NewSize = FSize) then
+    Exit;
+  FIsUpdating := True;
+  EnsureEngine;
   { the trees within controls are nothing that a script could see }
   Version := DOMVersion;
   ForgetStyles(FDocument);

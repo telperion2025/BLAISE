@@ -415,7 +415,8 @@ begin
   Url := CompleteUrl(Element.GetDocument, Address);
   if not Url.IsValid or Url.SchemeIs('mailto') then
     Exit;
-  FrameFor(W, Attr(Element, kTargetAttr), Attr(Element, kRelAttr)).Navigate(Url, TNavigationKind.kPush, W);
+  FrameFor(W, Attr(Element, kTargetAttr), Attr(Element, kRelAttr)).Navigate(RequestOf(Element, Url),
+    TNavigationKind.kPush, W);
 end;
 
 procedure GetHref(C: TCall); begin C.ReturnText(UrlAttribute(El(C), kHrefAttr)); end;

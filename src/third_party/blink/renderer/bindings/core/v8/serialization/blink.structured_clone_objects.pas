@@ -1,0 +1,111 @@
+{ blink.structured_clone_objects - copies and moves pictures, canvases, points and rectangles for
+  blink.structured_clone.
+  After bindings/core/v8/serialization/v8_script_value_serializer.cc and v8_script_value_deserializer.cc of Blink,
+  Chromium 150.0.7871.323. Copyright The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence,
+  see LICENSE.
+  What is different here: nothing is written as bytes. The objects are made at once in the page that gets them. }
+unit blink.structured_clone_objects;
+
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
+
+interface
+
+procedure RegisterCloneOfObjects;
+
+implementation
+
+uses
+  v8.isolate, blink.canvas_rendering_context_host, blink.dom_geometry, blink.idl, blink.image_bitmap, blink.image_data,
+  blink.offscreen_canvas, blink.script_wrappable, blink.structured_clone, blink.v8_binding;
+
+procedure Refuse(const Why: UnicodeString; Code: TDOMExceptionCode = TDOMExceptionCode.kDataCloneError);
+begin
+  Throw(NewDOMException(Code, Why));
+end;
+
+function ClonePoint(P: TDOMPoint): TDOMPoint;
+begin
+  Result := TDOMPoint.Create(P.X, P.Y, P.Z, P.W);
+  Result.IsReadOnly := P.IsReadOnly;
+end;
+
+function CloneObject(Obj: TScriptWrappable; Target: TRealm): TScriptWrappable;
+var
+  I: LongInt;
+begin
+  Result := nil;
+  if Obj is TImageBitmap then
+  begin
+    if TImageBitmap(Obj).Image = nil then
+      Refuse('An ImageBitmap is detached and could not be cloned.');
+    if not TImageBitmap(Obj).IsClean then
+      Refuse('Non-origin-clean ImageBitmap cannot be cloned.');
+    Result := TImageBitmap.Create(TImageBitmap(Obj).Image, True);
+  end
+  else if Obj is TImageData then
+  begin
+    if TImageData(Obj).IsDetached then
+      Refuse('An ImageData object is detached and could not be cloned.');
+    Result := TImageData(Obj).CopyWith(CloneWithin(TImageData(Obj).Data));
+  end
+  else if Obj is TDOMPoint then
+    Result := ClonePoint(TDOMPoint(Obj))
+  else if Obj is TDOMRect then
+  begin
+    Result := TDOMRect.Create(TDOMRect(Obj).X, TDOMRect(Obj).Y, TDOMRect(Obj).Width, TDOMRect(Obj).Height);
+    TDOMRect(Result).IsReadOnly := TDOMRect(Obj).IsReadOnly;
+  end
+  else if Obj is TDOMQuad then
+  begin
+    Result := TDOMQuad.Create;
+    for I := 0 to 3 do
+      TDOMQuad(Result).Points[I] := ClonePoint(TDOMQuad(Obj).Points[I]);
+  end
+  else if Obj is TDOMMatrix then
+  begin
+    Result := TDOMMatrix.Create(TDOMMatrix(Obj).Matrix, TDOMMatrix(Obj).Is2D);
+    TDOMMatrix(Result).IsReadOnly := TDOMMatrix(Obj).IsReadOnly;
+  end
+  else if Obj is TOffscreenCanvas then
+    Refuse('An OffscreenCanvas could not be cloned because it was not transferred.');
+end;
+
+function CanMove(Obj: TScriptWrappable): Boolean;
+begin
+  Result := (Obj is TImageBitmap) or (Obj is TOffscreenCanvas);
+end;
+
+function MoveObject(Obj: TScriptWrappable; Target: TRealm): TScriptWrappable;
+var
+  Host: TCanvasHost;
+begin
+  if Obj is TImageBitmap then
+  begin
+    if TImageBitmap(Obj).Image = nil then
+      Refuse('An ImageBitmap is detached and could not be cloned.');
+    if not TImageBitmap(Obj).IsClean then
+      Refuse('Non-origin-clean ImageBitmap cannot be transferred.');
+    Result := TImageBitmap.Create(TImageBitmap(Obj).Image, True);
+    TImageBitmap(Obj).Image := nil;
+    Exit;
+  end;
+  Host := TOffscreenCanvas(Obj).Host;
+  if Host = nil then
+    Refuse('An OffscreenCanvas could not be cloned because it was detached.');
+  if Host.Context <> nil then
+    Refuse('An OffscreenCanvas could not be transferred because it had a rendering context.',
+      TDOMExceptionCode.kInvalidStateError);
+  { the element that it draws for keeps the host }
+  Result := TOffscreenCanvas.Create(0, 0);
+  TOffscreenCanvas(Result).Host := Host;
+  Host.Owner := Result;
+  TOffscreenCanvas(Obj).Host := nil;
+end;
+
+procedure RegisterCloneOfObjects;
+begin
+  AddCloner(CloneObject);
+  AddMover(CanMove, MoveObject);
+end;
+
+end.

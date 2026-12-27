@@ -10,7 +10,7 @@ unit blink.dom_geometry;
 interface
 
 uses
-  gfx.geometry, gfx.transform, blink.heap, blink.script_wrappable;
+  gfx.geometry, gfx.transform, blink.heap, blink.script_wrappable, blink.v8_binding;
 
 type
   TDOMPoint = class(TScriptWrappable)
@@ -58,13 +58,15 @@ type
 
 { of a list of functions as in CSS. False if it is wrong }
 function TransformOfText(const Text: UnicodeString; out M: TTransform; out Is2D: Boolean): Boolean;
+{ of a DOMMatrixInit or DOMMatrix2DInit. nil if it threw }
+function MatrixOf(C: TCall; V: PIdlValue): TDOMMatrix;
 
 procedure RegisterGeometry;
 
 implementation
 
 uses
-  Math, v8.objects, v8.execution, v8.contexts, v8.js_objects, v8.object_, v8.roots, v8.string_, blink.v8_binding,
+  Math, v8.objects, v8.execution, v8.contexts, v8.js_objects, v8.object_, v8.roots, v8.string_,
     blink.idl,
   blink.css_parser_context, blink.css_parser_mode, blink.css_property_names, blink.css_value, blink.css_primitive_value,
   blink.css_value_text, blink.style_transform;
@@ -281,8 +283,6 @@ function Mapped(const M: TTransform; P: TDOMPoint): TDOMPoint;
 begin
   Result := TDOMPoint.Create(Row(0), Row(1), Row(2), Row(3));
 end;
-
-function MatrixOf(C: TCall; V: PIdlValue): TDOMMatrix; forward;
 
 procedure TransformPointByMatrix(C: TCall);
 var

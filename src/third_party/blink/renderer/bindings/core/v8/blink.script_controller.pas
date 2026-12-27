@@ -113,7 +113,7 @@ begin
   E.Fields.PutValue('error', Error);
   { what is thrown while this one is told is not told itself }
   W.Parts['error'] := E;
-  if W.DispatchEvent(E) and Assigned(TellError) then
+  if W.DispatchEvent(E) and not W.PassError(E) and Assigned(TellError) then
     TellError(W, Error, Text);
   W.Parts['error'] := nil;
 end;
@@ -398,6 +398,7 @@ begin
   ReportException := ReportCaught;
   RejectionTracker := TrackRejection;
   AfterMicrotasks := TellRejections;
+  AfterTask := CheckpointIfIdle;
   RunScriptUrl := RunAddress;
   HandlerOwner := OwnerOfHandler;
   HandlerAttributeChanged := HandlerChanged;

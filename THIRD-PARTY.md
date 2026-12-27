@@ -513,6 +513,38 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/css/blink.css_style_declaration.pas` | `core/css/css_style_declaration.*`, `abstract_property_set_css_style_declaration.*`, `inline_css_style_declaration.*` and `style_rule_css_style_declaration.*`. BSD |
 | `core/css/blink.computed_style_declaration.pas` | core/css/: `css_computed_style_declaration.*`, `properties/computed_style_utils.*` and the functions CSSValueFromComputedStyleInternal that ask for the layout. LGPL |
 | `core/css/parser/blink.css_value_text.pas` | ParseSingleValue, ParseColor and ParseSystemColor of Chromium 150's `core/css/parser/css_parser.*`. BSD |
+| `modules/canvas/imagebitmap/blink.image_bitmap_factories.pas` | `modules/canvas/imagebitmap/image_bitmap_factories.*`, `core/imagebitmap/image_bitmap.cc` and `image_bitmap_source.*`. BSD |
+| `modules/canvas/imagebitmap/blink.image_bitmap_rendering_context.pas` | `modules/canvas/imagebitmap/image_bitmap_rendering_context.*`. BSD |
+| `modules/canvas/canvas2d/blink.base_rendering_context_2d.pas` | `modules/canvas/canvas2d/canvas_2d_recorder_context.*`, `base_rendering_context_2d.*`, `canvas_rendering_context_2d.*`, `modules/canvas/offscreencanvas2d/offscreen_canvas_rendering_context_2d.*` and their `.idl` files. BSD, Apple |
+| `modules/canvas/canvas2d/blink.canvas_style.pas` | `modules/canvas/canvas2d/canvas_style.*`, `canvas_gradient.*`, `canvas_pattern.*`, their `.idl` files and `v8_canvas_style.*`. BSD, Apple |
+| `modules/canvas/canvas2d/blink.canvas_state.pas` | `modules/canvas/canvas2d/canvas_rendering_context_2d_state.*`. BSD |
+| `modules/canvas/canvas2d/blink.canvas_path.pas` | `modules/canvas/canvas2d/canvas_path.*`, `path_2d.*` and `platform/geometry/path_builder.cc`. BSD |
+| `platform/image-encoders/blink.image_encoder.pas` | `platform/image-encoders/image_encoder.*`. BSD |
+| `platform/fonts/blink.plain_text_painter.pas` | `platform/fonts/plain_text_painter.*` and `plain_text_node.*`. BSD |
+| `platform/graphics/blink.path_hit_test.pas` | written for BLAISE. BSD |
+| `platform/loader/blink.cookie_jar.pas` | net/cookies. BSD |
+| `bindings/core/v8/serialization/blink.structured_clone_objects.pas` | `bindings/core/v8/serialization/v8_script_value_serializer.cc` and `v8_script_value_deserializer.cc`. BSD |
+| `core/html/blink.html_meta_element.pas` | `core/html/html_meta_element.cc`. LGPL |
+| `core/html/blink.html_image_element.pas` | `core/html/html_image_element.*`, `html_image_element.idl`, `html_source_element.*` and `core/loader/image_loader.*`. LGPL |
+| `core/html/canvas/blink.canvas_font_cache.pas` | `core/html/canvas/canvas_font_cache.*` and `modules/canvas/canvas2d/canvas_rendering_context_2d.cc` (ResolveFont). BSD |
+| `core/html/canvas/blink.canvas_rendering_context_host.pas` | `core/html/canvas/canvas_rendering_context_host.*` and `platform/graphics/canvas_resource_provider.*`. BSD |
+| `core/html/canvas/blink.canvas_image_source.pas` | `core/html/canvas/canvas_image_source.*`, `modules/canvas/canvas2d/canvas_image_source_util.*` and GetSourceImageForCanvas of those that are one,. BSD |
+| `core/html/canvas/blink.text_metrics.pas` | `core/html/canvas/text_metrics.*`. BSD |
+| `core/html/canvas/blink.html_canvas_element.pas` | `core/html/canvas/html_canvas_element.*`, `modules/canvas/htmlcanvas/html_canvas_element_module.*` and their `.idl` files. BSD, Apple |
+| `core/html/canvas/blink.image_data.pas` | `core/html/canvas/image_data.*` and `core/html/canvas/predefined_color_space.*`. BSD |
+| `core/html/canvas/blink.canvas_rendering_context.pas` | `core/html/canvas/canvas_rendering_context_factory.h` and parts of `html_canvas_element.cc` and `offscreen_canvas.cc`. BSD |
+| `core/xmlhttprequest/blink.xml_http_request.pas` | `core/xmlhttprequest/xml_http_request.cc`, `.h`, `.idl` and `xml_http_request_upload.h`. LGPL |
+| `core/fetch/blink.fetch_request.pas` | `core/fetch/request.cc`, `fetch_request_data.cc` and `request.idl`. BSD |
+| `core/fetch/blink.fetch_body.pas` | `core/fetch/body.cc`, `fetch_data_loader.cc` and `multipart_parser.cc`. BSD |
+| `core/fetch/blink.fetch_headers.pas` | `core/fetch/headers.cc`, `fetch_header_list.cc` and `headers.idl`. BSD |
+| `core/fetch/blink.fetch_response.pas` | `core/fetch/response.cc`, `fetch_response_data.cc`, `fetch_manager.cc`, `global_fetch.cc` and `response.idl`. BSD |
+| `core/offscreencanvas/blink.offscreen_canvas.pas` | `core/offscreencanvas/offscreen_canvas.*`, `modules/canvas/offscreencanvas/offscreen_canvas_module.*` and their `.idl` files. BSD |
+| `core/imagebitmap/blink.image_bitmap.pas` | `core/imagebitmap/image_bitmap.h`, `.cc` and `image_bitmap.idl`. BSD |
+| `core/workers/blink.dedicated_worker.pas` | `core/workers/abstract_worker.*`, `dedicated_worker.*`, `shared_worker.*`. BSD, Apple |
+| `core/workers/blink.worker_global_scope.pas` | `core/workers/worker_global_scope.*`, `dedicated_worker_global_scope.*`, `shared_worker_global_scope.*`. BSD, Apple |
+| `core/html/track/blink.text_track.pas` | `core/html/track/text_track.*`, `text_track_cue.*`, `text_track_cue_list.*`, `text_track_list.*`, `cue_timeline.*` and `automatic_track_selection.*`. BSD, Apple |
+| `core/html/track/vtt/blink.vtt_parser.pas` | `core/html/track/vtt/vtt_parser.*` and `buffered_line_reader.*`. BSD |
+| `core/html/track/vtt/blink.vtt_cue.pas` | `core/html/track/vtt/vtt_cue.*`, `vtt_scanner.*`, `vtt_tokenizer.*`, `vtt_element.*` and the tree builder of `vtt_parser.cc`. BSD |
 
 ## V8
 

@@ -502,8 +502,8 @@ begin
           AddPair(P, A.Items[I].Items[0].Text, A.Items[I].Items[1].Text);
         end;
       TIdlKind.kRecord:
-        for I := 0 to High(A.Items) do
-          AddPair(P, A.Items[I].Text, A.Items[I].Items[0].Text);
+        for I := 0 to High(A.Items) div 2 do
+          AddPair(P, A.Items[2 * I].Text, A.Items[2 * I + 1].Text);
     else
       S := A.Text;
       if Copy(S, 1, 1) = '?' then

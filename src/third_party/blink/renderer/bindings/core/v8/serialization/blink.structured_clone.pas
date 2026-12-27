@@ -22,12 +22,16 @@ function StructuredClone(Value: TTagged; Target: TRealm; Transfer: TTagged; out 
   overload;
 function StructuredClone(Value: TTagged; Target: TRealm): TTagged; overload;
 
-var
-  { an object of the browser that can be copied. nil if not }
-  CloneWrappable: function(Obj: TScriptWrappable; Target: TRealm): TScriptWrappable;
-  { one that can move, and becomes useless where it was. nil if it is so already }
-  TransferWrappable: function(Obj: TScriptWrappable; Target: TRealm): TScriptWrappable;
-  CanTransfer: function(Obj: TScriptWrappable): Boolean;
+type
+  { a copy of an object of the browser for the other page; nil if it is not one that this function knows. It may throw }
+  TCloneFunction = function(Obj: TScriptWrappable; Target: TRealm): TScriptWrappable;
+  TCanMoveFunction = function(Obj: TScriptWrappable): Boolean;
+
+procedure AddCloner(F: TCloneFunction);
+{ F moves those that Can says it can, and makes them useless where they were. nil if they are so already }
+procedure AddMover(Can: TCanMoveFunction; F: TCloneFunction);
+{ for these functions: copies V, which is a part of the object }
+function CloneWithin(V: TTagged): TTagged;
 
 implementation
 
@@ -42,6 +46,40 @@ type
     { a Map from what was seen to its copy }
     Seen: TTagged;
   end;
+
+type
+  PCloner = ^TCloner;
+
+var
+  Cloners, Movers: array of TCloneFunction;
+  CanMove: array of TCanMoveFunction;
+  { while a value is copied }
+  Current: PCloner;
+
+procedure AddCloner(F: TCloneFunction);
+begin
+  SetLength(Cloners, Length(Cloners) + 1);
+  Cloners[High(Cloners)] := F;
+end;
+
+procedure AddMover(Can: TCanMoveFunction; F: TCloneFunction);
+begin
+  SetLength(Movers, Length(Movers) + 1);
+  Movers[High(Movers)] := F;
+  SetLength(CanMove, Length(Movers));
+  CanMove[High(CanMove)] := Can;
+end;
+
+{ -1: none }
+function MoverOf(Obj: TScriptWrappable): LongInt;
+var
+  I: LongInt;
+begin
+  for I := 0 to High(CanMove) do
+    if CanMove[I](Obj) then
+      Exit(I);
+  Result := -1;
+end;
 
 procedure Refuse(const Why: UnicodeString);
 begin
@@ -67,6 +105,11 @@ begin
 end;
 
 function Clone(const C: TCloner; V: TTagged): TTagged; forward;
+
+function CloneWithin(V: TTagged): TTagged;
+begin
+  Result := Clone(Current^, V);
+end;
 
 procedure CopyProperties(const C: TCloner; V, Copy: TTagged);
 var
@@ -241,8 +284,10 @@ begin
       Exit;
     end;
     Obj := nil;
-    if Assigned(CloneWrappable) then
-      Obj := CloneWrappable(Unwrap(V), C.Target);
+    Current := @C;
+    for I := 0 to High(Cloners) do
+      if Obj = nil then
+        Obj := Cloners[I](Unwrap(V), C.Target);
     if Obj = nil then
       Refuse(ToUnicodeString(DescribeValue(V)) + ' could not be cloned.');
     Copy := C.Target.Wrap(Obj);
@@ -345,7 +390,7 @@ begin
       Obj := Unwrap(V);
       IsPossible := False;
       if Obj <> nil then
-        IsPossible := Assigned(CanTransfer) and CanTransfer(Obj)
+        IsPossible := MoverOf(Obj) >= 0
       else if IsReceiver(V) then
         IsPossible := TypeOf(V) = TInstanceType.JS_ARRAY_BUFFER;
       if not IsPossible then
@@ -363,7 +408,7 @@ begin
       Obj := Unwrap(V);
       if Obj <> nil then
       begin
-        Copy := TransferWrappable(Obj, Target);
+        Copy := Movers[MoverOf(Obj)](Obj, Target);
         if Copy = nil then
           Refuse('A port is neutered and could not be cloned.');
         SetLength(Moved, Length(Moved) + 1);

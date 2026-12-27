@@ -1,6 +1,6 @@
-{ wpt_server - answers for the server of the web platform tests out of a folder with them, as far as it needs no
-  program:
-  files with their headers, what is put into them, and the pages that belong to scripts. After tools/wptserve and
+{ wpt_server - answers for the server of the web platform tests out of a folder with them: files with their headers,
+  what is put into them, and the pages that belong to scripts. What needs a program is left to tools/wpt_handlers.py,
+  if there is one. After tools/wptserve and
   tools/serve/serve.py of web-platform-tests, copyright the web-platform-tests contributors, 3-Clause BSD licence.
   Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit wpt_server;
@@ -17,6 +17,8 @@ var
   WptRoot: RawByteString;
   { the file tests/wpt_driver.js, or nothing }
   WptDriver: RawByteString;
+  { the file tools/wpt_handlers.py, or nothing }
+  WptHandlers: RawByteString;
 
 const
   kWptHost = 'web-platform.test';
@@ -27,7 +29,8 @@ function AnswerForWpt(const Request: TFetchRequest; out Answer: TFetched): Boole
 implementation
 
 uses
-  SysUtils, base.strings.string_view, blaise.platform, url.gurl, url.url_util;
+  {$ifdef unix}process,{$endif} SysUtils, base.base64, base.strings.string_view, blaise.platform, url.gurl,
+    url.url_util;
 
 const
   kReport = 'setup({output: false});'#10 +
@@ -116,6 +119,50 @@ begin
     Inc(I);
   end;
   Result := Result + '<div id=log></div>'#10'<script src="' + Path + Query + '"></script>'#10;
+end;
+
+{ the page that starts a worker and shows what it finds. Kind is what its constructor gets besides the address }
+function PageOfWorker(const Script, Constructor_, Path, Query, Kind: RawByteString): RawByteString;
+var
+  Value: RawByteString;
+begin
+  Result := '<!doctype html>'#10'<meta charset=utf-8>'#10;
+  if Meta(Script, 'title', 0, Value) then
+    Result := Result + '<title>' + StringReplace(StringReplace(Value, '&', '&amp;', [rfReplaceAll]), '<', '&lt;',
+      [rfReplaceAll]) + '</title>'#10;
+  if Meta(Script, 'timeout', 0, Value) then
+    Result := Result + '<meta name="timeout" content="long">'#10;
+  Result := Result + '<script src="/resources/testharness.js"></script>'#10 +
+    '<script src="/resources/testharnessreport.js"></script>'#10'<div id=log></div>'#10'<script>'#10 +
+    'fetch_tests_from_worker(new ' + Constructor_ + '("' + Path + Query + '"' + Kind + '));'#10'</script>'#10;
+end;
+
+{ the script of such a worker, which gets that of the test }
+function WorkerAround(const Script, Path, Query: RawByteString; IsModule: Boolean): RawByteString;
+var
+  First, Last, Value: RawByteString;
+  I: LongInt;
+begin
+  First := 'importScripts("';
+  Last := '");'#10;
+  if IsModule then
+  begin
+    First := 'import "';
+    Last := '";'#10;
+  end;
+  Result := 'self.GLOBAL = {'#10'  isWindow: function() { return false; },'#10 +
+    '  isWorker: function() { return true; },'#10'  isShadowRealm: function() { return false; },'#10'};'#10 +
+    First + '/resources/testharness.js' + Last;
+  if Meta(Script, 'title', 0, Value) then
+    Result := Result + 'self.META_TITLE = "' + StringReplace(StringReplace(Value, '\', '\\', [rfReplaceAll]), '"', '\"',
+      [rfReplaceAll]) + '";'#10;
+  I := 0;
+  while Meta(Script, 'script', I, Value) do
+  begin
+    Result := Result + First + Value + Last;
+    Inc(I);
+  end;
+  Result := Result + First + Path + Query + Last + 'done();'#10;
 end;
 
 { of name=value&name=value }
@@ -267,14 +314,103 @@ begin
   end;
 end;
 
+{$ifdef unix}
+var
+  Helper: TProcess;
+
+{ one line to the program and one back }
+function AskHandlers(const Request: TFetchRequest; var Answer: TFetched): Boolean;
+var
+  Line, Part: RawByteString;
+  Parts: array[0..4] of RawByteString;
+  H: THeader;
+  C: AnsiChar;
+  I, J: SizeInt;
+begin
+  if Helper = nil then
+  begin
+    Helper := TProcess.Create(nil);
+    Helper.Executable := '/usr/bin/env';
+    Helper.Parameters.Add('python3');
+    Helper.Parameters.Add('-I');
+    Helper.Parameters.Add(WptHandlers);
+    Helper.Parameters.Add(WptRoot);
+    Helper.Options := [poUsePipes];
+    Helper.PipeBufferSize := 1 shl 16;
+    Helper.Execute;
+  end;
+  Part := '';
+  for H in Request.Headers do
+    Part := Part + H.Name + ': ' + H.Value + #10;
+  Line := Request.Method + #9 + Base64Encode(SV(Request.Url.Spec)) + #9 +
+    Base64Encode(SV(Part)) + #9 + Base64Encode(SV(Request.Body)) + #10;
+  Helper.Input.WriteBuffer(Line[1], Length(Line));
+  Line := '';
+  SetLength(Part, 1 shl 16);
+  repeat
+    I := Helper.Output.Read(Part[1], Length(Part));
+    if I <= 0 then
+      Exit(False);
+    Line := Line + Copy(Part, 1, I);
+  until Line[Length(Line)] = #10;
+  SetLength(Line, Length(Line) - 1);
+  for I := 0 to High(Parts) do
+  begin
+    J := Pos(#9, Line);
+    if J = 0 then
+      J := Length(Line) + 1;
+    Parts[I] := Copy(Line, 1, J - 1);
+    Delete(Line, 1, J);
+  end;
+  Answer.Status := StrToIntDef(Parts[0], 0);
+  Answer.Delay := StrToIntDef(Parts[1], 0);
+  Base64Decode(SV(Parts[2]), Answer.StatusText);
+  Base64Decode(SV(Parts[4]), Answer.Body);
+  Base64Decode(SV(Parts[3]), Line);
+  Answer.Headers := nil;
+  Part := '';
+  Line := Line + #10;
+  for C in Line do
+    if C <> #10 then
+      Part := Part + C
+    else
+    begin
+      I := Pos(':', Part);
+      if I > 0 then
+        AddHeader(Answer.Headers, Copy(Part, 1, I - 1), Trim(Copy(Part, I + 1, MaxInt)));
+      Part := '';
+    end;
+  Result := Answer.Status > 0;
+end;
+{$endif}
+
+{ a pipe that does more than what is done here }
+function NeedsPipes(const Query: RawByteString): Boolean;
+var
+  Pipe: RawByteString;
+begin
+  Pipe := QueryValue(Query, 'pipe');
+  Result := (Pipe <> '') and (Pipe <> 'sub');
+end;
+
 function AnswerForWpt(const Request: TFetchRequest; out Answer: TFetched): Boolean;
+const
+  kModule = ', { type: "module" }';
 var
   Path, Name, Script, Query: RawByteString;
 
-  function ScriptBehind(const Suffix: RawByteString): Boolean;
+  { Replaced: what the file of the script has in place of Suffix }
+  function ScriptBehind(const Suffix, Replaced: RawByteString): Boolean;
   begin
-    Result := (Copy(Path, Length(Path) - Length(Suffix) + 1, MaxInt) = Suffix) and
-      PlatformFile(WptRoot + Copy(Path, 1, Length(Path) - 4) + 'js', 100 shl 20, Script);
+    Result := Copy(Path, Length(Path) - Length(Suffix) + 1, MaxInt) = Suffix;
+    if Result then
+    begin
+      Name := Copy(Path, 1, Length(Path) - Length(Suffix));
+      Result := PlatformFile(WptRoot + Name + Replaced, 100 shl 20, Script);
+      { the server sends what belongs to the test with the page around it as well }
+      if Result then
+        AddHeaders(WptRoot + Name + Replaced, Request, Answer);
+    end;
   end;
 
 begin
@@ -284,6 +420,7 @@ begin
   Answer.Url := Request.Url;
   Answer.Headers := nil;
   Answer.Body := '';
+  Answer.Delay := 0;
   if not Request.Url.SchemeIsHTTPOrHTTPS or (Pos('web-platform.test', Request.Url.Host) = 0) then
     Exit(False);
   Path := DecodeUrlEscapeSequences(SV(Request.Url.Path), TDecodeUrlMode.kUtf8OrIsomorphic);
@@ -302,6 +439,11 @@ begin
     Exit;
   end;
   Name := WptRoot + Path;
+  {$ifdef unix}
+  if (WptHandlers <> '') and ((ExtractFileExt(Path) = '.py') or (ExtractFileExt(Path) = '.asis') or
+    NeedsPipes(Request.Url.Query)) then
+    Exit(AskHandlers(Request, Answer));
+  {$endif}
   if (Pos('/../', Path) = 0) and (ExtractFileExt(Path) <> '.py') and
     PlatformFile(Name, 100 shl 20, Answer.Body) then
   begin
@@ -312,10 +454,30 @@ begin
     Exit;
   end;
   AddHeader(Answer.Headers, 'Content-Type', 'text/html');
-  if ScriptBehind('.any.html') then
-    Answer.Body := PageAround(Script, Copy(Path, 1, Length(Path) - 4) + 'js', Query, True)
-  else if ScriptBehind('.window.html') then
-    Answer.Body := PageAround(Script, Copy(Path, 1, Length(Path) - 4) + 'js', Query, False)
+  if ScriptBehind('.any.html', '.any.js') then
+    Answer.Body := PageAround(Script, Name + '.any.js', Query, True)
+  else if ScriptBehind('.window.html', '.window.js') then
+    Answer.Body := PageAround(Script, Name + '.window.js', Query, False)
+  else if ScriptBehind('.any.worker.html', '.any.js') then
+    Answer.Body := PageOfWorker(Script, 'Worker', Name + '.any.worker.js', Query, '')
+  else if ScriptBehind('.any.worker-module.html', '.any.js') then
+    Answer.Body := PageOfWorker(Script, 'Worker', Name + '.any.worker-module.js', Query, kModule)
+  else if ScriptBehind('.any.sharedworker.html', '.any.js') then
+    Answer.Body := PageOfWorker(Script, 'SharedWorker', Name + '.any.worker.js', Query, '')
+  else if ScriptBehind('.any.sharedworker-module.html', '.any.js') then
+    Answer.Body := PageOfWorker(Script, 'SharedWorker', Name + '.any.worker-module.js', Query, kModule)
+  else if ScriptBehind('.worker.html', '.worker.js') then
+    Answer.Body := PageOfWorker(Script, 'Worker', Name + '.worker.js', Query, '')
+  else if ScriptBehind('.any.worker.js', '.any.js') then
+  begin
+    Answer.Headers[0].Value := 'text/javascript';
+    Answer.Body := WorkerAround(Script, Name + '.any.js', Query, False);
+  end
+  else if ScriptBehind('.any.worker-module.js', '.any.js') then
+  begin
+    Answer.Headers[0].Value := 'text/javascript';
+    Answer.Body := WorkerAround(Script, Name + '.any.js', Query, True);
+  end
   else
   begin
     Answer.Status := 404;

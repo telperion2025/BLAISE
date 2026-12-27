@@ -581,14 +581,9 @@ begin
   end;
 end;
 
-var
-  CloneBefore: function(Obj: TScriptWrappable; Target: TRealm): TScriptWrappable;
-
 function CloneBlob(Obj: TScriptWrappable; Target: TRealm): TScriptWrappable;
 begin
   Result := CloneFile(Obj);
-  if (Result = nil) and Assigned(CloneBefore) then
-    Result := CloneBefore(Obj, Target);
 end;
 
 procedure RegisterBlobs;
@@ -623,8 +618,7 @@ begin
   Method(URL_createObjectURL, MakeUrl);
   Method(URL_revokeObjectURL, RevokeUrl);
   OnFetchBlob := FetchBlob;
-  CloneBefore := CloneWrappable;
-  CloneWrappable := CloneBlob;
+  AddCloner(CloneBlob);
 end;
 
 end.
