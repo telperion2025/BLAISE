@@ -18,6 +18,8 @@ uses
 type
   PLogicalSize = ^TLogicalSize;
 
+  { what the two functions below find out: how far each edge is from that of the containing block, the size, and the
+    margins }
   TOofDimensions = record
     Inset: TBoxStrut;
     Size: TLogicalSize;
@@ -29,22 +31,28 @@ type
     InlineStart, InlineEnd, BlockStart, BlockEnd: TOptionalUnit;
   end;
 
+  { align-self and justify-self, already turned to the lines of the box }
   TLogicalAlignment = record
     Inline_, Block: TSelfAlignment;
   end;
 
   { which side holds when there is room left }
   TInsetBias = (kStart, kEnd, kEqual);
+  { no value: that kind of alignment has no say }
   TOptionalBias = TOptional<TInsetBias>;
 
   { one direction of a containing block without the insets }
   TInsetAxis = record
+    { how much is taken off at each end. What is between is where the box may be }
     StartInset, EndInset: TLayoutUnit;
+    { the first one: one of the two edges is not given, so margins that are auto are 0 }
     HasAutoInset, HasDefaultAlignmentOverflow: Boolean;
     Bias: TInsetBias;
+    { SafeBias is for a box that is too large; DefaultBias is the side that a box grows away from }
     SafeBias, DefaultBias: TOptionalBias;
   end;
 
+  { the containing block after top, right, bottom and left have been taken off it }
   TInsetModifiedContainingBlock = record
     AvailableSize: TLogicalSize;
     Inline_, Block: TInsetAxis;
@@ -53,8 +61,11 @@ type
     function Size: TLogicalSize;
   end;
 
+{ Own is the mode of the box, Container that of the block around it }
 function ComputeAlignment(Style: TComputedStyle; const Container, Own: TWritingDirectionMode): TLogicalAlignment;
+{ percentages are of AvailableSize, which is seen with the writing mode of the box }
 function ComputeOutOfFlowInsets(Style: TComputedStyle; const AvailableSize: TLogicalSize): TOofInsets;
+{ StaticPosition is where the box would be if it were not placed, and is used where both edges are auto }
 function ComputeInsetModifiedContainingBlock(Box: TLayoutBox; const AvailableSize: TLogicalSize;
   const Alignment: TLogicalAlignment; const Insets: TOofInsets; const StaticPosition: TLogicalStaticPosition;
   const Container, Own: TWritingDirectionMode): TInsetModifiedContainingBlock;
@@ -97,6 +108,7 @@ end;
 
 { TInsetModifiedContainingBlock }
 
+{ it may be less than 0 while the insets are being worked out }
 function TInsetModifiedContainingBlock.InlineSize: TLayoutUnit;
 begin
   Result := AvailableSize.InlineSize - Inline_.StartInset - Inline_.EndInset;
@@ -121,6 +133,7 @@ procedure ResolveAlignment(const Alignment: TSelfAlignment; const Container, Own
 var
   StartBias, EndBias: TInsetBias;
 begin
+  { where the container begins and ends in this direction, as the box itself sees it }
   if IsJustifyAxis then
   begin
     StartBias := BiasOfSide(Container.InlineStart, Own);
@@ -131,10 +144,14 @@ begin
     StartBias := BiasOfSide(Container.BlockStart, Own);
     EndBias := BiasOfSide(Container.BlockEnd, Own);
   end;
+  { without another word the box holds where the container begins }
   DefaultBias := StartBias;
   SafeBias.Reset;
+  { "safe" keeps the beginning in sight if the box is too large }
   if Alignment.Overflow = TOverflowAlignment.kSafe then
     SafeBias := StartBias;
+  { neither safe nor unsafe is written, but there is an alignment: then a box that is too large is moved as little as
+    possible }
   HasDefaultOverflow := (Alignment.Overflow = TOverflowAlignment.kDefault) and
     (Alignment.Position <> TItemPosition.kNormal);
   Bias := StartBias;
@@ -152,6 +169,7 @@ begin
   end;
 end;
 
+{ takes Amount off on the sides that the box does not hold to. In the middle each side gets half }
 procedure ResizeInOneAxis(Bias: TInsetBias; const Amount: TLayoutUnit; var StartInset, EndInset: TLayoutUnit);
 begin
   case Bias of
@@ -176,6 +194,7 @@ begin
   Axis.HasAutoInset := not InsetStart.HasValue or not InsetEnd.HasValue;
   Axis.StartInset := InsetStart.ValueOr(LayoutUnit(0));
   Axis.EndInset := InsetEnd.ValueOr(LayoutUnit(0));
+  { neither edge is given }
   if not InsetStart.HasValue and not InsetEnd.HasValue then
   begin
     { it stays where it would be without position: absolute }
@@ -184,23 +203,27 @@ begin
       TInsetBias.kEnd: Axis.EndInset := Available - StaticOffset;
       TInsetBias.kEqual:
         begin
+          { as far as it can go to both sides and still have the point in the middle }
           HalfSize := MinUnit(StaticOffset, Available - StaticOffset);
           Axis.StartInset := StaticOffset - HalfSize;
           Axis.EndInset := Available - StaticOffset - HalfSize;
         end;
     end;
     Axis.Bias := StaticBias;
+    { the point comes from the other direction if the box has been turned }
     if IsStaticAlignmentParallel then
       Axis.SafeBias := ASafeBias
     else
       Axis.SafeBias := AltSafeBias;
   end
+  { one edge is given: the box holds to that one }
   else if not InsetEnd.HasValue then
     Axis.Bias := TInsetBias.kStart
   else if not InsetStart.HasValue then
     Axis.Bias := TInsetBias.kEnd
   else
   begin
+    { both edges are given, so now the alignment counts }
     Axis.Bias := AlignmentBias;
     Axis.SafeBias := ASafeBias;
     Axis.DefaultBias := ADefaultBias;
@@ -213,6 +236,7 @@ var
 begin
   Align := ResolvedAlignSelf(Style, TItemPosition.kNormal, nil);
   Justify := ResolvedJustifySelf(Style, TItemPosition.kNormal, nil);
+  { lines run the same way: justify-self is along them. Otherwise the two change places }
   if IsParallelWritingMode(Container.WritingMode, Own.WritingMode) then
   begin
     Result.Inline_ := Justify;
@@ -229,6 +253,7 @@ function ComputeOutOfFlowInsets(Style: TComputedStyle; const AvailableSize: TLog
 var
   Mode: TWritingDirectionMode;
 
+  { one of top, right, bottom and left. No value for auto }
   function Resolve(Side: TPhysicalDirection; const Available: TLayoutUnit): TOptionalUnit;
   var
     Inset: TLength;
@@ -258,6 +283,7 @@ function ComputeInsetModifiedContainingBlock(Box: TLayoutBox; const AvailableSiz
   const Alignment: TLogicalAlignment; const Insets: TOofInsets; const StaticPosition: TLogicalStaticPosition;
   const Container, Own: TWritingDirectionMode): TInsetModifiedContainingBlock;
 const
+  { the edge of the static position is the side that the box holds to }
   kInlineBias: array[TInlineEdge] of TInsetBias = (TInsetBias.kStart, TInsetBias.kEqual, TInsetBias.kEnd);
   kBlockBias: array[TBlockEdge] of TInsetBias = (TInsetBias.kStart, TInsetBias.kEqual, TInsetBias.kEnd);
 var
@@ -265,6 +291,7 @@ var
   InlineBias, InlineDefault, BlockBias, BlockDefault: TInsetBias;
   InlineSafe, BlockSafe: TOptionalBias;
 
+  { gives back room, on the side that the box does not hold to }
   procedure Resize(var Axis: TInsetAxis; const Amount: TLayoutUnit);
   begin
     ResizeInOneAxis(Axis.DefaultBias.ValueOr(Axis.Bias), Amount, Axis.StartInset, Axis.EndInset);
@@ -274,6 +301,7 @@ begin
   Result := Default(TInsetModifiedContainingBlock);
   Result.AvailableSize := AvailableSize;
   IsParallel := IsParallelWritingMode(Container.WritingMode, Own.WritingMode);
+  { the alignments are worked out first, since each direction may need the safe side of the other }
   ResolveAlignment(Alignment.Inline_, Container, Own, IsParallel, InlineBias, InlineDefault, InlineSafe,
     Result.Inline_.HasDefaultAlignmentOverflow);
   ResolveAlignment(Alignment.Block, Container, Own, not IsParallel, BlockBias, BlockDefault, BlockSafe,
@@ -286,10 +314,12 @@ begin
     StaticPosition.Offset.BlockOffset, kBlockBias[StaticPosition.BlockEdge], BlockBias, BlockDefault, BlockSafe,
     InlineSafe, Result.Block);
 
+  { the edges have passed each other: then the room is 0, and not less }
   if Result.InlineSize < 0 then
     Resize(Result.Inline_, Result.InlineSize);
   if Result.BlockSize < 0 then
     Resize(Result.Block, Result.BlockSize);
+  { a table may not get more room than there is }
   if Box.IsTable then
   begin
     if Result.InlineSize > AvailableSize.InlineSize then
@@ -319,18 +349,22 @@ var
   FreeSpace: TLayoutUnit;
 begin
   Margins := Default(TSides);
+  { margins that are not auto are simply taken }
   if not StartLength.IsAuto then
     Margins.StartSide := MinimumValueForLength(StartLength, PercentageSize);
   if not EndLength.IsAuto then
     Margins.EndSide := MinimumValueForLength(EndLength, PercentageSize);
+  { without both edges there is nothing to share out }
   if HasAutoInset or not (StartLength.IsAuto or EndLength.IsAuto) then
     Exit(False);
   Result := True;
   FreeSpace := ImcbSize - Size - Margins.StartSide - Margins.EndSide;
+  { only one is auto: it gets all that is left }
   if not EndLength.IsAuto then
     Margins.StartSide := FreeSpace
   else if not StartLength.IsAuto then
     Margins.EndSide := FreeSpace
+  { both are auto: they share it, so the box is in the middle }
   else if (FreeSpace > 0) or IsBlockDirection then
   begin
     Margins.StartSide := FreeSpace / 2;
@@ -350,10 +384,12 @@ var
   Bias: TInsetBias;
   IsSafe, FitsIn: Boolean;
 
+  { moves the box so that its start is not outside of what is allowed }
   procedure AdjustStart;
   var
     SafeStart: TLayoutUnit;
   begin
+    { a box that does not fit may use the borders of the container too }
     SafeStart := Axis.StartInset;
     if not FitsIn then
       SafeStart := MinUnit(SafeStart, -ContainerStart);
@@ -364,6 +400,7 @@ var
     end;
   end;
 
+  { the same for its end }
   procedure AdjustEnd;
   var
     SafeEnd: TLayoutUnit;
@@ -380,10 +417,12 @@ var
 
 begin
   MarginBoxSize := Margins.StartSide + Size + Margins.EndSide;
+  { begins with the room between the insets, and takes from it what the box does not need }
   Result.StartSide := Axis.StartInset;
   Result.EndSide := Axis.EndInset;
   FreeSpace := Available - Result.StartSide - Result.EndSide - MarginBoxSize;
   Bias := Axis.Bias;
+  { the safe side counts only if there is too little room }
   IsSafe := Axis.SafeBias.HasValue and (FreeSpace < 0);
   if IsSafe then
   begin
@@ -392,9 +431,11 @@ begin
   end;
   ResizeInOneAxis(Bias, FreeSpace, Result.StartSide, Result.EndSide);
 
+  { the box has to stay within its container, as far as it can }
   if Axis.HasDefaultAlignmentOverflow and Axis.DefaultBias.HasValue and not IsSafe then
   begin
     FitsIn := MarginBoxSize <= Available - Axis.StartInset - Axis.EndInset;
+    { the side that matters more is put right last, so that it wins }
     if Axis.DefaultBias.Value = TInsetBias.kStart then
     begin
       AdjustEnd;
@@ -406,6 +447,7 @@ begin
       AdjustEnd;
     end;
   end;
+  { the insets are of the margin box so far. From here on they are of the border box }
   Result.StartSide := Result.StartSide + Margins.StartSide;
   Result.EndSide := Result.EndSide + Margins.EndSide;
 end;
@@ -414,6 +456,7 @@ function ComputeAxisInsets(const Available, PercentageSize, ContainerStart, Cont
   const Axis: TInsetAxis; const StartLength, EndLength: TLength; const Size: TLayoutUnit;
   IsStartDominant, IsBlockDirection: Boolean; out Margins: TSides): TSides;
 begin
+  { margins that are auto take what is left, and the alignment has nothing to do then }
   if ComputeAutoMargins(PercentageSize, Available - Axis.StartInset - Axis.EndInset, StartLength, EndLength, Size,
     Axis.HasAutoInset, IsStartDominant, IsBlockDirection, Margins) then
   begin
@@ -426,6 +469,7 @@ end;
 
 { --- sizes }
 
+{ the height is not known yet when the width is worked out }
 function UnknownBlockSize(SizeType: TSizeType): TLayoutUnit;
 begin
   Result := kIndefiniteSize;
@@ -440,6 +484,7 @@ var
   Own: TWritingDirectionMode;
   Margins, Insets: TSides;
 
+  { the widths that the content asks for, in the room that is left }
   function Sizes(SizeType: TSizeType): TMinMaxSizesResult;
   var
     ContentSpace: TConstraintSpace;
@@ -451,6 +496,7 @@ var
     Result := ComputeMinMaxSizes(Box, Own.WritingMode, SizeType, ContentSpace);
   end;
 
+  { is the height known, so that the width can follow from aspect-ratio? }
   function MayApplyAspectRatio: Boolean;
   var
     AutoLength: TAutoLength;
@@ -472,16 +518,19 @@ var
     MainSize: TLayoutUnit;
     OverflowInline: TCSSValueID;
   begin
+    { as wide as the room, unless something below says otherwise }
     AutoLength := TAutoLength.kStretch;
     AutoMinLength := TAutoLength.kAuto;
     HasRatio := False;
     case InlineAutoBehavior of
       TAutoSizeBehavior.kFitContent:
         begin
+          { one edge is not given, or an alignment is: only as wide as the content needs }
           AutoLength := TAutoLength.kFitContent;
           HasRatio := MayApplyAspectRatio;
         end;
       TAutoSizeBehavior.kStretchImplicit:
+        { a height and a ratio give the width, so there is nothing to stretch }
         if (not Style.LogicalHeight.HasAuto or (BlockAutoBehavior = TAutoSizeBehavior.kStretchExplicit)) and
           MayApplyAspectRatio then
         begin
@@ -493,10 +542,12 @@ var
       OverflowInline := Style.OverflowX
     else
       OverflowInline := Style.OverflowY;
+    { a width from a ratio is still not less than the content needs }
     if HasRatio and (OverflowInline = TCSSValueID.kVisible) then
       AutoMinLength := TAutoLength.kMinIntrinsic;
     MainSize := ResolveMainInlineLength(Space, Style, BorderPadding, Sizes, Style.LogicalWidth, AutoLength,
       Imcb.InlineSize);
+    { min-width and max-width have the last word }
     Result := ComputeMinMaxInlineSizes(Space, Box, BorderPadding, AutoMinLength, Sizes, False,
       TFitContentMode.kNormal, Imcb.InlineSize).ClampSizeToMinAndMax(MainSize);
   end;
@@ -504,10 +555,12 @@ var
 begin
   Style := Box.Style;
   Own := Style.GetWritingDirection;
+  { an image has been measured before }
   if ReplacedSize <> nil then
     Dimensions.Size.InlineSize := ReplacedSize^.InlineSize
   else
     Dimensions.Size.InlineSize := InlineSize;
+  { the width is known now, so the margins and the place can be found }
   Insets := ComputeAxisInsets(Space.AvailableSize.InlineSize, Space.MarginPaddingPercentageSize.InlineSize,
     ContainerInsets.InlineStart, ContainerInsets.InlineEnd, Imcb.Inline_, MarginOn(Own.InlineStart, Style),
     MarginOn(Own.InlineEnd, Style), Dimensions.Size.InlineSize, IsStartSide(Own.InlineStart, Container),
@@ -518,6 +571,7 @@ begin
   Dimensions.Inset.InlineEnd := Insets.EndSide;
 end;
 
+{ a table, or a height of the content: only a layout can tell }
 function CanComputeBlockSizeWithoutLayout(Box: TLayoutBox; BlockAutoBehavior: TAutoSizeBehavior): Boolean;
 var
   Style: TComputedStyle;
@@ -552,6 +606,7 @@ begin
   Own := Style.GetWritingDirection;
   if ReplacedSize <> nil then
     Dimensions.Size.BlockSize := ReplacedSize^.BlockSize
+  { it follows from the style and the room alone }
   else if CanComputeBlockSizeWithoutLayout(Box, BlockAutoBehavior) then
   begin
     MainSize := ResolveMainBlockLength(Space, Style, BorderPadding, UnknownBlockSize, Style.LogicalHeight,
@@ -562,6 +617,7 @@ begin
   end
   else
   begin
+    { the box has to be laid out to know its height. The width is fixed by now }
     ChildSpace := TConstraintSpace.Create(Own.WritingMode, Own, True);
     ChildSpace.SetAvailableSize(TLogicalSize.Create(Dimensions.Size.InlineSize, Imcb.BlockSize));
     ChildSpace.SetIsFixedInlineSize(True);
@@ -571,6 +627,7 @@ begin
     Result := LayoutBlockNode(Box, ChildSpace);
     Dimensions.Size.BlockSize := Result.Fragment.LogicalSize(Own).BlockSize;
   end;
+  { percentages in margins above and below are of the width too }
   Insets := ComputeAxisInsets(Space.AvailableSize.BlockSize, Space.MarginPaddingPercentageSize.InlineSize,
     ContainerInsets.BlockStart, ContainerInsets.BlockEnd, Imcb.Block, MarginOn(Own.BlockStart, Style),
       MarginOn(Own.BlockEnd, Style),

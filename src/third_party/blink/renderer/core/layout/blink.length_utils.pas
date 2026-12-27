@@ -19,6 +19,7 @@ uses
 type
   { with aspect-ratio, or only that of what is in it }
   TSizeType = (kContent, kIntrinsic);
+  { asked only if a size depends on the content, as that takes a layout }
   TMinMaxSizesFunc = function(SizeType: TSizeType): TMinMaxSizesResult is nested;
   TBlockSizeFunc = function(SizeType: TSizeType): TLayoutUnit is nested;
 
@@ -27,8 +28,11 @@ type
     FloatLeftInlineSize, FloatRightInlineSize: TLayoutUnit;
   end;
 
+  { which property the length is from. What it means if it cannot be known depends on that }
   TLengthUse = (kMin, kMain, kMax);
+  { fit-content while the container is being measured, and has no width yet }
   TFitContentMode = (kNormal, kMinContribution, kMaxContribution);
+  { images are measured several times: with only one of width and height, to find the other }
   TReplacedSizeMode = (kNormal, kIgnoreInlineLengths, kIgnoreBlockLengths);
 
   { in place of auto }
@@ -42,6 +46,7 @@ type
     class function kFitContent: TAutoLength; static; inline;
     class function kStretch: TAutoLength; static; inline;
     class function Create(const Size: TLayoutUnit): TAutoLength; static; inline;
+    { so that a kind of length can stand for one }
     class operator Implicit(AType: TLengthType): TAutoLength; inline;
     function IsAuto: Boolean; inline;
     function IsStretch: Boolean; inline;
@@ -158,9 +163,12 @@ function CalculateInitialFragmentGeometry(Space: TConstraintSpace; Box: TLayoutB
   IsIntrinsic: Boolean = False): TFragmentGeometry; overload;
 function CalculateInitialFragmentGeometry(Space: TConstraintSpace; Box: TLayoutBox; IsIntrinsic: Boolean = False):
   TFragmentGeometry; overload;
+{ a size without borders and paddings, and never below 0 }
 function ShrinkLogicalSize(const Size: TLogicalSize; const Insets: TBoxStrut): TLogicalSize;
+{ the room for children, in the box itself }
 function CalculateChildAvailableSize(Space: TConstraintSpace; Box: TLayoutBox; const BorderBoxSize: TLogicalSize;
   const BorderPadding: TBoxStrut): TLogicalSize;
+{ what percentages in children are of }
 function CalculateChildPercentageSize(Space: TConstraintSpace; Box: TLayoutBox; const ChildAvailableSize: TLogicalSize):
   TLogicalSize;
 function CalculateReplacedChildPercentageSize(Space: TConstraintSpace; Box: TLayoutBox;
@@ -248,6 +256,7 @@ begin
   Result := kIndefiniteSize;
 end;
 
+{ what auto is depends on the container }
 function LengthOrAuto(const Length: TLength; const AutoLength: TAutoLength): TLength;
 begin
   if Length.IsAuto then
@@ -264,6 +273,7 @@ var
   Length: TLength;
   IsIndefinite: Boolean;
 
+  { for calc-size: a part of it, without borders }
   function Evaluate(const Part: TLength): TLayoutUnit;
   begin
     Result := ResolveInlineLength(Space, Style, BorderPadding, Sizes, Part, AutoLength, Use, FitContentMode,
@@ -274,6 +284,7 @@ var
       Result := Result - BorderPadding.InlineSum;
   end;
 
+  { the caller may know better than the space }
   function Available: TLayoutUnit;
   begin
     if OverrideAvailable = kIndefiniteSize then
@@ -282,6 +293,7 @@ var
       Result := OverrideAvailable;
   end;
 
+  { as wide as the room, less the margins, but not less than borders and paddings }
   function Stretched: TLayoutUnit;
   var
     Margins: TBoxStrut;
@@ -297,18 +309,21 @@ var
     Result := MaxUnit(BorderPadding.InlineSum, Result);
   end;
 
+  { a number, a percentage or a calculation }
   function OfNumber: TLayoutUnit;
   var
     PercentageSize: TLayoutUnit;
     Input: TEvaluationInput;
   begin
     PercentageSize := Space.PercentageSize.InlineSize;
+    { a percentage of something that is not known. min-width takes 0, and the others say nothing }
     if (PercentageSize = kIndefiniteSize) and Length.HasPercent then
     begin
       if Use <> TLengthUse.kMin then
         Exit(kIndefiniteSize);
       PercentageSize := LayoutUnit(0);
     end;
+    { a calculation can have fit-content and such in it }
     if Length.IsCalculated then
     begin
       IsIndefinite := False;
@@ -321,12 +336,14 @@ var
     end
     else
       Result := MinimumValueForLength(Length, PercentageSize);
+    { width is that of the content, unless box-sizing says that borders are in it }
     if Style.BoxSizingIsBorderBox then
       Result := MaxUnit(BorderPadding.InlineSum, Result)
     else
       Result := Result + BorderPadding.InlineSum;
   end;
 
+  { as wide as the content, but not wider than the room and not narrower than the longest word }
   function FitContent: TLayoutUnit;
   var
     Margins: TBoxStrut;
@@ -336,6 +353,7 @@ var
       Margins := ComputeMarginsForSelf(Space, Style);
       Exit(Sizes(TSizeType.kContent).Sizes.ShrinkToFit((Available - Margins.InlineSum).ClampNegativeToZero));
     end;
+    { there is no room to go by yet }
     if (FitContentMode = TFitContentMode.kMinContribution) or
       ((FitContentMode = TFitContentMode.kNormal) and (Use = TLengthUse.kMin)) then
       Result := Sizes(TSizeType.kContent).Sizes.MinSize
@@ -346,6 +364,7 @@ var
   end;
 
 begin
+  { from here on the length is not auto, unless auto stays as it is }
   Length := LengthOrAuto(OriginalLength, AutoLength);
   case Length.LengthType of
     TLengthType.kStretch: Result := Stretched;
@@ -362,6 +381,7 @@ begin
   end;
 end;
 
+{ the same for heights. The content gives one number here, and not two }
 function ResolveBlockLength(Space: TConstraintSpace; Style: TComputedStyle; const BorderPadding: TBoxStrut;
   const OriginalLength: TLength; const AutoLength: TAutoLength; Use: TLengthUse; const OverrideAvailable: TLayoutUnit;
   OverridePercentageSize: PLayoutUnit; BlockSize: TBlockSizeFunc): TLayoutUnit;
@@ -387,6 +407,7 @@ var
       Result := Space.AvailableSize.BlockSize
     else
       Result := OverrideAvailable;
+    { there is no height to fill: then as high as the content }
     if Result = kIndefiniteSize then
     begin
       if Use = TLengthUse.kMain then
@@ -410,6 +431,7 @@ var
       PercentageSize := OverridePercentageSize^
     else
       PercentageSize := Space.PercentageSize.BlockSize;
+    { for min-height it is 0, for height it is as if it were auto, and for max-height there is no limit }
     if (PercentageSize = kIndefiniteSize) and Length.HasPercent then
       case Use of
         TLengthUse.kMin: PercentageSize := LayoutUnit(0);
@@ -440,6 +462,7 @@ begin
     TLengthType.kStretch: Result := Stretched;
     TLengthType.kPercent, TLengthType.kFixed, TLengthType.kCalculated: Result := OfNumber;
     TLengthType.kMinIntrinsic: Result := BlockSize(TSizeType.kIntrinsic);
+    { all of these are the same for a height }
     TLengthType.kContent, TLengthType.kMinContent, TLengthType.kMaxContent, TLengthType.kFitContent:
       Result := BlockSize(TSizeType.kContent);
   else
@@ -450,6 +473,7 @@ begin
   end;
 end;
 
+{ with what to use if there is no answer. The next ones do the same for other properties }
 function ResolveMinInlineLength(Space: TConstraintSpace; Style: TComputedStyle; const BorderPadding: TBoxStrut;
   Sizes: TMinMaxSizesFunc; const Length: TLength; const AutoLength: TAutoLength; const Available: TLayoutUnit;
   FitContentMode: TFitContentMode): TLayoutUnit;
@@ -541,6 +565,7 @@ end;
 function InlineSizeFromAspectRatio(const BorderPadding: TBoxStrut; const Ratio: TLogicalSize; IsOfBorderBox: Boolean;
   const BlockSize: TLayoutUnit): TLayoutUnit;
 begin
+  { the ratio is of the border box, or of the content without borders }
   if IsOfBorderBox then
     Result := MaxUnit(BorderPadding.InlineSum, BlockSize.MulDiv(Ratio.InlineSize, Ratio.BlockSize))
   else
@@ -556,14 +581,17 @@ begin
     Result := (InlineSize - BorderPadding.InlineSum).MulDiv(Ratio.BlockSize, Ratio.InlineSize) + BorderPadding.BlockSum;
 end;
 
+{ min-height and max-height, seen through the ratio }
 function ComputeTransferredMinMaxInlineSizes(const Ratio: TLogicalSize; const BlockSizes: TMinMaxSizes;
   const BorderPadding: TBoxStrut; IsOfBorderBox: Boolean): TMinMaxSizes;
 begin
   Result := TMinMaxSizes.Create(LayoutUnit(0), TLayoutUnit.Max);
   if BlockSizes.MinSize > 0 then
     Result.MinSize := InlineSizeFromAspectRatio(BorderPadding, Ratio, IsOfBorderBox, BlockSizes.MinSize);
+  { no limit stays no limit }
   if BlockSizes.MaxSize <> TLayoutUnit.Max then
     Result.MaxSize := InlineSizeFromAspectRatio(BorderPadding, Ratio, IsOfBorderBox, BlockSizes.MaxSize);
+  { the lower limit wins, as always in CSS }
   Result.MaxSize := MaxUnit(Result.MaxSize, Result.MinSize);
 end;
 
@@ -587,9 +615,11 @@ end;
 
 { --- limits --- }
 
+{ without the content, before children are laid out }
 function ComputeInitialMinMaxBlockSizes(Space: TConstraintSpace; Box: TLayoutBox; const BorderPadding: TBoxStrut;
   const Available: TLayoutUnit): TMinMaxSizes;
 begin
+  { the lower limit is before the upper one }
   Result.MinSize := ResolveInitialMinBlockLength(Space, Box.Style, BorderPadding, Box.Style.LogicalMinHeight,
     Available);
   Result.MaxSize := MaxUnit(Result.MinSize, ResolveInitialMaxBlockLength(Space, Box.Style, BorderPadding,
@@ -602,6 +632,7 @@ begin
   Result := ComputeInitialMinMaxBlockSizes(Space, Box, BorderPadding, kIndefiniteSize);
 end;
 
+{ with the content }
 function ComputeMinMaxBlockSizes(Space: TConstraintSpace; Box: TLayoutBox; const BorderPadding: TBoxStrut;
   const AutoMinLength: TAutoLength; BlockSize: TBlockSizeFunc; const Available: TLayoutUnit): TMinMaxSizes;
 begin
@@ -618,6 +649,7 @@ begin
   Result.MaxSize := MaxUnit(Result.MaxSize, Result.MinSize);
 end;
 
+{ IgnoreTransferred: leaves out what the limits of the height say }
 function ComputeMinMaxInlineSizes(Space: TConstraintSpace; Box: TLayoutBox; const BorderPadding: TBoxStrut;
   const AutoMinLength: TAutoLength; Sizes: TMinMaxSizesFunc; IgnoreTransferred: Boolean;
   FitContentMode: TFitContentMode; const Available: TLayoutUnit): TMinMaxSizes;
@@ -632,6 +664,7 @@ begin
     FitContentMode);
   if not AutoMinLength.IsAuto and Style.LogicalMinWidth.HasAuto then
     Result.MinSize := MinUnit(Result.MinSize, Result.MaxSize);
+  { a width that comes from the height has to respect its limits too }
   if not IgnoreTransferred and (Style.AspectRatioType <> TAspectRatioType.kAuto) and Style.LogicalWidth.HasAuto and
     (Space.InlineAutoBehavior <> TAutoSizeBehavior.kStretchExplicit) then
   begin
@@ -653,11 +686,13 @@ end;
 
 { --- contributions --- }
 
+{ images need no layout to be measured }
 function ContributionForReplaced(Child: TLayoutBox; Space: TConstraintSpace): TMinMaxSizesResult;
 var
   Style: TComputedStyle;
   BorderPadding: TBoxStrut;
 
+  { the content is left out, so that a percentage can go down to nothing }
   function OnlyBorders(SizeType: TSizeType): TMinMaxSizesResult;
   begin
     Result := TMinMaxSizesResult.Create(TMinMaxSizes.Create(BorderPadding.InlineSum));
@@ -671,6 +706,7 @@ begin
   if Style.LogicalWidth.HasPercent or Style.LogicalMaxWidth.HasPercent then
     Result.Sizes.MinSize := ResolveMinInlineLength(Space, Style, BorderPadding, OnlyBorders, Style.LogicalMinWidth,
       TAutoLength.kAuto);
+  { tells whether another height would give another answer }
   Result.DependsOnBlockConstraints := Style.LogicalHeight.MayHavePercentDependence or
     Style.LogicalMinHeight.MayHavePercentDependence or Style.LogicalMaxHeight.MayHavePercentDependence or
     (Style.LogicalHeight.HasAuto and Space.IsBlockAutoBehaviorStretch);
@@ -683,6 +719,7 @@ var
   BorderPadding: TBoxStrut;
   DependsOnBlock, AppliedRatio: Boolean;
 
+  { remembers what was found out on the way }
   function Sizes(SizeType: TSizeType): TMinMaxSizesResult;
   begin
     Result := OriginalSizes(SizeType);
@@ -698,9 +735,11 @@ var
 begin
   Style := Child.Style;
   BorderPadding := ComputeBorders(Space, Child) + ComputePadding(Space, Style);
+  { it is turned: its height is what the container sees as width }
   if not IsParallelWritingMode(ParentMode, Style.GetWritingMode) then
   begin
     BlockSize := ComputeBlockSizeForFragment(Space, Child, BorderPadding, kIndefiniteSize, kIndefiniteSize);
+    { the height comes from the content, so it has to be laid out }
     if (BlockSize = kIndefiniteSize) or Style.LogicalMinHeight.HasContentOrIntrinsic or
       Style.LogicalMaxHeight.HasContentOrIntrinsic or Child.IsTable then
       Exit(OriginalSizes(TSizeType.kContent));
@@ -709,12 +748,14 @@ begin
 
   DependsOnBlock := False;
   AppliedRatio := False;
+  { a width that is known counts for both, otherwise it is that of the content }
   Main := Style.LogicalWidth;
   Extent := ResolveMainInlineLength(Space, Style, BorderPadding, Sizes, Main, TAutoLength.kFitContent);
   if Extent = kIndefiniteSize then
     Total := Sizes(TSizeType.kContent).Sizes
   else
     Total := TMinMaxSizes.Create(Extent);
+  { a calculation around auto: once with the narrow and once with the wide content }
   if Main.IsCalculated and (Main.HasAuto or Main.HasFitContent or Main.HasStretch) then
   begin
     Total.MinSize := ResolveMainInlineLength(Space, Style, BorderPadding, Sizes, Main, TAutoLength.kMinContent,
@@ -723,9 +764,11 @@ begin
       kIndefiniteSize, TCalcSizeKeywordBehavior.kAsAuto);
   end;
 
+  { a size from a ratio is still not less than the content }
   AutoMin := TAutoLength.kAuto;
   if AppliedRatio and not Style.IsScrollContainer then
     AutoMin := TAutoLength.kMinIntrinsic;
+  { fit-content is another number for each of the two }
   if Style.LogicalMinWidth.HasFitContent or Style.LogicalMaxWidth.HasFitContent then
   begin
     Limits := ComputeMinMaxInlineSizes(Space, Child, BorderPadding, AutoMin, Sizes, False,
@@ -735,6 +778,7 @@ begin
       TFitContentMode.kMaxContribution, kIndefiniteSize);
     Total.MaxSize := Limits.ClampSizeToMinAndMax(Total.MaxSize);
   end
+  { all other limits are the same for both }
   else
   begin
     Limits := ComputeMinMaxInlineSizes(Space, Child, BorderPadding, AutoMin, Sizes);
@@ -744,6 +788,7 @@ begin
   Result := TMinMaxSizesResult.Create(Total, DependsOnBlock);
 end;
 
+{ margins are not in it, as the containers treat them in different ways }
 function ComputeMinAndMaxContentContribution(ParentStyle: TComputedStyle; Child: TLayoutBox; Space: TConstraintSpace;
   const FloatInput: TMinMaxSizesFloatInput): TMinMaxSizesResult;
 var
@@ -784,6 +829,7 @@ end;
 
 { --- sizes of boxes --- }
 
+{ for all that is not an image or a table, and for a table once its columns are known }
 function InlineSizeOf(Space: TConstraintSpace; Box: TLayoutBox; const BorderPadding: TBoxStrut;
   Sizes: TMinMaxSizesFunc): TLayoutUnit;
 var
@@ -794,10 +840,12 @@ var
 begin
   Style := Box.Style;
   Width := Style.LogicalWidth;
+  { can the width follow from the height? }
   MayApplyRatio := (Style.AspectRatioType <> TAspectRatioType.kAuto) and
     (not Style.LogicalHeight.HasAuto or (Space.BlockAutoBehavior = TAutoSizeBehavior.kStretchExplicit)) and
     (ComputeBlockSizeForFragment(Space, Box, BorderPadding, kIndefiniteSize, kIndefiniteSize) <> kIndefiniteSize);
 
+  { what auto is: as the content if there is no room to go by, as wide as the room, or in between }
   if Space.AvailableSize.InlineSize = kIndefiniteSize then
     AutoLength := TAutoLength.kMinContent
   else if (Space.InlineAutoBehavior = TAutoSizeBehavior.kStretchExplicit) or
@@ -819,6 +867,7 @@ end;
 function ComputeInlineSizeForFragment(Space: TConstraintSpace; Box: TLayoutBox; const BorderPadding: TBoxStrut;
   Sizes: TMinMaxSizesFunc): TLayoutUnit;
 begin
+  { the container has already decided }
   if Space.IsFixedInlineSize or Space.IsAnonymous then
     Result := Space.AvailableSize.InlineSize
   else if Box.IsTable then
@@ -830,6 +879,7 @@ end;
 function ComputeInlineSizeForFragment(Space: TConstraintSpace; Box: TLayoutBox; const BorderPadding: TBoxStrut):
   TLayoutUnit;
 
+  { passed on, so that it is only worked out if asked for }
   function Sizes(SizeType: TSizeType): TMinMaxSizesResult;
   begin
     Result := ComputeMinMaxSizes(Box, Space.Mode.WritingMode, SizeType, Space);
@@ -839,6 +889,7 @@ begin
   Result := ComputeInlineSizeForFragment(Space, Box, BorderPadding, Sizes);
 end;
 
+{ GridSizes are the least and the greatest width of all columns }
 function ComputeUsedInlineSizeForTableFragment(Space: TConstraintSpace; Box: TLayoutBox;
   const BorderPadding: TBoxStrut; const GridSizes: TMinMaxSizes): TLayoutUnit;
 
@@ -860,6 +911,7 @@ begin
   Result := InlineSizeOf(Space, Box, BorderPadding, Sizes);
 end;
 
+{ IntrinsicSize is kIndefiniteSize before the children are laid out }
 function BlockSizeOf(Space: TConstraintSpace; Box: TLayoutBox; const BorderPadding: TBoxStrut;
   const IntrinsicSize, InlineSize, Available: TLayoutUnit): TLayoutUnit;
 var
@@ -869,6 +921,7 @@ var
   HasRatio, MayApplyRatio: Boolean;
   Limits: TMinMaxSizes;
 
+  { with a ratio the height of the content is that which follows from the width }
   function ContentSize(SizeType: TSizeType): TLayoutUnit;
   begin
     if (SizeType = TSizeType.kContent) and MayApplyRatio then
@@ -879,6 +932,7 @@ var
 
 begin
   Style := Box.Style;
+  { what scrolls in a cell is as low as it may be at first }
   if Space.IsRestrictedBlockSizeTableCellChild then
     Exit(ResolveInitialMinBlockLength(Space, Style, BorderPadding, Style.LogicalMinHeight, Available));
 
@@ -886,6 +940,7 @@ begin
   HasRatio := Style.AspectRatioType <> TAspectRatioType.kAuto;
   MayApplyRatio := HasRatio and (InlineSize <> kIndefiniteSize);
 
+  { what auto is, as above for the width }
   if Space.AvailableSize.BlockSize = kIndefiniteSize then
     AutoLength := TAutoLength.kFitContent
   else if (Space.BlockAutoBehavior = TAutoSizeBehavior.kStretchExplicit) or
@@ -894,15 +949,18 @@ begin
   else
     AutoLength := TAutoLength.kFitContent;
 
+  { a height from a ratio is not less than the content, unless it scrolls }
   AutoMin := TAutoLength.kAuto;
   if (IntrinsicSize <> kIndefiniteSize) and MayApplyRatio and not Style.IsScrollContainer and
     (Height.HasContentOrIntrinsic or (Height.HasAuto and not AutoLength.IsStretch)) then
     AutoMin := TAutoLength.kMinIntrinsic;
 
+  { height first, then the limits }
   Result := ResolveMainBlockLength(Space, Style, BorderPadding, ContentSize, Height, AutoLength, Available);
   if Result = kIndefiniteSize then
     Exit;
   Limits := ComputeMinMaxBlockSizes(Space, Box, BorderPadding, AutoMin, ContentSize, Available);
+  { a flex item in a column may not get lower than its content }
   if Space.MinBlockSizeShouldEncompassIntrinsicSize and (IntrinsicSize <> kIndefiniteSize) then
     Limits.Encompass(MinUnit(IntrinsicSize, Limits.MaxSize));
   Result := Limits.ClampSizeToMinAndMax(Result);
@@ -911,6 +969,7 @@ end;
 function ComputeBlockSizeForFragment(Space: TConstraintSpace; Box: TLayoutBox; const BorderPadding: TBoxStrut;
   const IntrinsicSize, InlineSize, Available: TLayoutUnit): TLayoutUnit;
 begin
+  { the container has already decided }
   if Space.IsFixedBlockSize then
   begin
     if Available = kIndefiniteSize then
@@ -920,6 +979,7 @@ begin
     if Space.MinBlockSizeShouldEncompassIntrinsicSize then
       Result := MaxUnit(IntrinsicSize, Result);
   end
+  { a part of another box, or a cell: its height is that of the content, and the row does the rest }
   else if Space.IsAnonymous or (Space.IsTableCell and (IntrinsicSize <> kIndefiniteSize)) then
     Result := IntrinsicSize
   else
@@ -935,6 +995,7 @@ end;
 function ComputeInitialBlockSizeForFragment(Space: TConstraintSpace; Box: TLayoutBox; const BorderPadding: TBoxStrut;
   const IntrinsicSize, InlineSize: TLayoutUnit): TLayoutUnit;
 begin
+  { unlike the final height it can be unknown }
   if Space.IsInitialBlockSizeIndefinite then
     Result := IntrinsicSize
   else
@@ -961,6 +1022,7 @@ var
 begin
   IsOfBorderBox := Box.Style.RatioIsOfBorderBox;
   Size := ReplacedNaturalSize(Box);
+  { the borders are added at once, as the ratio may be of the border box }
   if Size.InlineSize <> kIndefiniteSize then
     Size.InlineSize := Size.InlineSize + BorderPadding.InlineSum
   else if Ratio.IsEmpty then
@@ -969,8 +1031,10 @@ begin
     Size.BlockSize := Size.BlockSize + BorderPadding.BlockSum
   else if Ratio.IsEmpty then
     Size.BlockSize := DefaultNaturalSize(Box).BlockSize + BorderPadding.BlockSum;
+  { one side and the ratio give the other }
   if (Size.InlineSize = kIndefiniteSize) and (Size.BlockSize <> kIndefiniteSize) then
     Size.InlineSize := InlineSizeFromAspectRatio(BorderPadding, Ratio, IsOfBorderBox, Size.BlockSize);
+  { the ratio is before the height that the image says }
   if (Size.InlineSize <> kIndefiniteSize) and not Ratio.IsEmpty then
     Size.BlockSize := BlockSizeFromAspectRatio(BorderPadding, Ratio, IsOfBorderBox, Size.InlineSize);
   Result := Size.InlineSize <> kIndefiniteSize;
@@ -986,6 +1050,7 @@ var
   { kIndefiniteSize as long as they are not known }
   UsedInline, UsedBlock, PercentageSize: TLayoutUnit;
 
+  { the height of the content, for words like min-content }
   function BlockSizeFunc(SizeType: TSizeType): TLayoutUnit;
   begin
     if Ratio.IsEmpty then
@@ -998,16 +1063,19 @@ var
       Result := kIndefiniteSize;
   end;
 
+  { the same for the width }
   function InlineSizeFunc(SizeType: TSizeType): TMinMaxSizesResult;
   var
     Size: TLayoutUnit;
   begin
     if Ratio.IsEmpty then
       Size := Natural.InlineSize
+    { the height is known, so the width follows }
     else if UsedBlock <> kIndefiniteSize then
       Size := InlineSizeFromAspectRatio(BorderPadding, Ratio, IsOfBorderBox, UsedBlock)
     else if not HasNatural then
       Size := kIndefiniteSize
+    { asks the same without the width, so that it does not go round in circles }
     else if Mode = TReplacedSizeMode.kNormal then
       Size := ComputeReplacedSize(Box, Space, BorderPadding, TReplacedSizeMode.kIgnoreInlineLengths).InlineSize
     else
@@ -1015,6 +1083,7 @@ var
     Result := TMinMaxSizesResult.Create(TMinMaxSizes.Create(Size));
   end;
 
+  { a picture with only a ratio is as wide as the room }
   function StretchFit: TLayoutUnit;
   begin
     if Space.AvailableSize.InlineSize <> kIndefiniteSize then
@@ -1030,6 +1099,7 @@ var
     end;
   end;
 
+  { is auto to be filled? }
   function AutoLengthFor(Stretches: Boolean): TAutoLength;
   begin
     if Stretches then
@@ -1040,6 +1110,7 @@ var
 
 begin
   Style := Box.Style;
+  { a picture made from an svg file has the size that whoever shows it gives }
   if (Box is TLayoutSVGRoot) and not TLayoutSVGRoot(Box).ContainerSize.IsEmpty then
   begin
     Result := ToLogicalSize(TLayoutSVGRoot(Box).ContainerSize, Style.GetWritingMode);
@@ -1047,16 +1118,19 @@ begin
     Result.BlockSize := Result.BlockSize + BorderPadding.BlockSum;
     Exit;
   end;
+  { first all that the image says by itself }
   IsOfBorderBox := Style.RatioIsOfBorderBox;
   Ratio := ReplacedAspectRatio(Box);
   HasNatural := NormalizedNaturalSize(Box, BorderPadding, Ratio, Natural);
   UsedInline := kIndefiniteSize;
   UsedBlock := kIndefiniteSize;
 
+  { then the height, if it counts }
   if Mode = TReplacedSizeMode.kIgnoreBlockLengths then
     BlockLimits := TMinMaxSizes.Create(LayoutUnit(0), TLayoutUnit.Max)
   else
   begin
+    { in quirks mode percentages look past boxes without a height }
     if Box.View.Document.InQuirksMode and not Box.IsOutOfFlow then
       PercentageSize := Space.AvailableSize.BlockSize
     else
@@ -1076,11 +1150,13 @@ begin
     end;
   end;
 
+  { what the limits of the height mean for the width }
   if Ratio.IsEmpty then
     Transferred := TMinMaxSizes.Create(LayoutUnit(0), TLayoutUnit.Max)
   else
     Transferred := ComputeTransferredMinMaxInlineSizes(Ratio, BlockLimits, BorderPadding, IsOfBorderBox);
 
+  { then the width }
   if Mode = TReplacedSizeMode.kIgnoreInlineLengths then
     InlineLimits := Transferred
   else
@@ -1106,10 +1182,13 @@ begin
     end;
   end;
 
+  { both are known: nothing is left to the image }
   if (UsedInline <> kIndefiniteSize) and (UsedBlock <> kIndefiniteSize) then
     Exit(TLogicalSize.Create(UsedInline, UsedBlock));
+  { neither side has a size, only a ratio }
   if not HasNatural and (UsedInline = kIndefiniteSize) and (UsedBlock = kIndefiniteSize) then
     UsedInline := InlineLimits.ClampSizeToMinAndMax(StretchFit);
+  { one side is known and gives the other. Its own limits still count }
   if UsedInline <> kIndefiniteSize then
   begin
     if Ratio.IsEmpty then
@@ -1118,6 +1197,7 @@ begin
       UsedBlock := BlockSizeFromAspectRatio(BorderPadding, Ratio, IsOfBorderBox, UsedInline);
     Exit(TLogicalSize.Create(UsedInline, BlockLimits.ClampSizeToMinAndMax(UsedBlock)));
   end;
+  { the same with the height }
   if UsedBlock <> kIndefiniteSize then
   begin
     if Ratio.IsEmpty then
@@ -1126,16 +1206,19 @@ begin
       UsedInline := InlineSizeFromAspectRatio(BorderPadding, Ratio, IsOfBorderBox, UsedBlock);
     Exit(TLogicalSize.Create(InlineLimits.ClampSizeToMinAndMax(UsedInline), UsedBlock));
   end;
+  { nothing is given: the size of the image itself }
   Result := TLogicalSize.Create(InlineLimits.ClampSizeToMinAndMax(Natural.InlineSize),
     BlockLimits.ClampSizeToMinAndMax(Natural.BlockSize));
 end;
 
 { --- margins, borders and paddings --- }
 
+{ MayHaveMargin is quick, and nearly always False }
 function ComputePhysicalMargins(Style: TComputedStyle; const PercentageSize: TPhysicalSize): TPhysicalBoxStrut;
 begin
   if not Style.MayHaveMargin then
     Exit(Default(TPhysicalBoxStrut));
+  { those above and below are given the width too, by whoever calls }
   Result := TPhysicalBoxStrut.Create(
     MinimumValueForLength(Style.MarginTop, PercentageSize.Height),
     MinimumValueForLength(Style.MarginRight, PercentageSize.Width),
@@ -1146,6 +1229,7 @@ end;
 function ComputeMarginsFor(Space: TConstraintSpace; Style: TComputedStyle; const Container: TWritingDirectionMode):
   TBoxStrut;
 begin
+  { a part of another box has no margins of its own }
   if Space.IsAnonymous or not Style.MayHaveMargin then
     Exit(Default(TBoxStrut));
   Result := ToLogicalStrut(ComputePhysicalMargins(Style,
@@ -1173,6 +1257,7 @@ end;
 
 function ComputeBorders(Space: TConstraintSpace; Box: TLayoutBox): TBoxStrut;
 begin
+  { cells get theirs from the table, which may have joined them }
   if Space.IsAnonymous then
     Result := Default(TBoxStrut)
   else if Space.IsTableCell then
@@ -1187,6 +1272,7 @@ function ComputePadding(Space: TConstraintSpace; Style: TComputedStyle): TBoxStr
 var
   Size: TLogicalSize;
 begin
+  { joined borders leave no room for the padding of a table }
   if Space.IsAnonymous or not Style.MayHavePadding or
     (Style.IsDisplayTable and (Style.BorderCollapse = TCSSValueID.kCollapse)) then
     Exit(Default(TBoxStrut));
@@ -1198,6 +1284,7 @@ begin
     MinimumValueForLength(Style.LogicalPadding(TLogicalDirection.kBlockEnd), Size.BlockSize));
 end;
 
+{ for a block in the flow: too little room never gives a negative margin }
 procedure ResolveInlineAutoMargins(Style, ContainerStyle: TComputedStyle; const AvailableInlineSize,
   InlineSize: TLayoutUnit; var Margins: TBoxStrut);
 var
@@ -1209,15 +1296,18 @@ begin
   Space := AvailableInlineSize - (InlineSize + Margins.InlineSum);
   StartIsAuto := Style.MarginsFor(Container, TLogicalDirection.kInlineStart).IsAuto;
   EndIsAuto := Style.MarginsFor(Container, TLogicalDirection.kInlineEnd).IsAuto;
+  { both are auto: the block is in the middle }
   if StartIsAuto then
     if EndIsAuto then
       Margins.InlineStart := (Space / 2).ClampNegativeToZero
     else
       Margins.InlineStart := Space.ClampNegativeToZero;
+  { the end takes the rest, so that nothing is lost by rounding }
   if EndIsAuto then
     Margins.InlineEnd := AvailableInlineSize - InlineSize - Margins.InlineStart;
 end;
 
+{ for flex and grid items, along either direction }
 procedure ResolveAutoMargins(StartIsAuto, EndIsAuto: Boolean; AdditionalSpace: TLayoutUnit;
   var StartResult, EndResult: TLayoutUnit);
 begin
@@ -1238,6 +1328,7 @@ function LineOffsetForTextAlign(TextAlign: TCSSValueID; Direction: TTextDirectio
 var
   Ltr: Boolean;
 begin
+  { there are many words, but in the end three places }
   Ltr := Direction = TTextDirection.kLtr;
   case TextAlign of
     TCSSValueID.kLeft, TCSSValueID.kWebkitLeft: ;
@@ -1279,6 +1370,7 @@ begin
       ClampNegativeToZero, BorderPadding.BlockSum);
 end;
 
+{ all that can be known before children are laid out }
 function CalculateInitialFragmentGeometry(Space: TConstraintSpace; Box: TLayoutBox; Sizes: TMinMaxSizesFunc;
   IsIntrinsic: Boolean): TFragmentGeometry;
 var
@@ -1288,6 +1380,7 @@ begin
   Result.Border := ComputeBorders(Space, Box);
   Result.Padding := ComputePadding(Space, Box.Style);
   BorderPadding := Result.Border + Result.Padding;
+  { images come with both sizes at once }
   if Box.IsReplaced then
   begin
     if IsIntrinsic then
@@ -1296,10 +1389,12 @@ begin
       Result.BorderBoxSize := ComputeReplacedSize(Box, Space, BorderPadding);
     Exit;
   end;
+  { when the width is what is asked for, it cannot be known here }
   if IsIntrinsic then
     Result.BorderBoxSize.InlineSize := kIndefiniteSize
   else
     Result.BorderBoxSize.InlineSize := ComputeInlineSizeForFragment(Space, Box, BorderPadding, Sizes);
+  { the height may be unknown, and then children cannot take percentages of it }
   Result.BorderBoxSize.BlockSize := ComputeInitialBlockSizeForFragment(Space, Box, BorderPadding,
     DefaultBlockSize(Space, Box, BorderPadding), Result.BorderBoxSize.InlineSize);
 end;
@@ -1319,6 +1414,7 @@ end;
 function ShrinkLogicalSize(const Size: TLogicalSize; const Insets: TBoxStrut): TLogicalSize;
 begin
   Result := Size;
+  { what is not known stays so }
   if Size.InlineSize <> kIndefiniteSize then
     Result.InlineSize := (Size.InlineSize - Insets.InlineSum).ClampNegativeToZero;
   if Size.BlockSize <> kIndefiniteSize then
@@ -1329,6 +1425,7 @@ function CalculateChildAvailableSize(Space: TConstraintSpace; Box: TLayoutBox; c
   const BorderPadding: TBoxStrut): TLogicalSize;
 begin
   Result := ShrinkLogicalSize(BorderBoxSize, BorderPadding);
+  { a block that is not from the page has no height, so what is in it looks past it }
   if Space.IsAnonymous or (Box.IsAnonymousBlockFlow and (Result.BlockSize = kIndefiniteSize)) then
     Result.BlockSize := Space.AvailableSize.BlockSize;
 end;
@@ -1337,8 +1434,10 @@ function CalculateChildPercentageSize(Space: TConstraintSpace; Box: TLayoutBox; 
   TLogicalSize;
 begin
   Result := ChildAvailableSize;
+  { looks past boxes that are not from the page }
   if Space.IsAnonymous or Box.IsAnonymousBlockFlow then
     Result.BlockSize := Space.PercentageSize.BlockSize
+  { in quirks mode also past others }
   else if not Space.IsTableCellChild and (Result.BlockSize = kIndefiniteSize) and
     UseParentPercentageBlockSizeForChildren(Box) then
     Result.BlockSize := Space.PercentageSize.BlockSize;
@@ -1363,11 +1462,13 @@ end;
 function CalculateIntrinsicBlockSizeIgnoringChildren(Box: TLayoutBox; const BorderPadding: TBoxStrut;
   ChildrenAreLaidOut: Boolean = False): TLayoutUnit;
 begin
+  { contain: size, or a form control }
   Result := IntrinsicContentSizeByContainment(Box, False);
   if Result = kIndefiniteSize then
     Result := DefaultIntrinsicContentSize(Box, False, ChildrenAreLaidOut);
   if Result <> kIndefiniteSize then
     Result := Result + BorderPadding.BlockSum
+  { with contain and no other size, there is only the border }
   else if Box.ShouldApplyBlockSizeContainment then
     Result := BorderPadding.BlockSum;
 end;
@@ -1377,10 +1478,12 @@ function ClampIntrinsicBlockSize(Space: TConstraintSpace; Box: TLayoutBox; const
 var
   MarginSum: TLayoutUnit;
 begin
+  { a height that does not depend on children is before everything }
   Result := CalculateIntrinsicBlockSizeIgnoringChildren(Box, BorderPadding, True);
   if Result <> kIndefiniteSize then
     Exit;
   Result := CurrentSize;
+  { the body in quirks mode is as high as the window, less its margins }
   if IsQuirkyAndFillsViewport(Box) and Box.Style.LogicalHeight.IsAuto and
     (Space.AvailableSize.BlockSize <> kIndefiniteSize) then
   begin
@@ -1396,6 +1499,7 @@ function CalculateMinMaxSizesIgnoringChildren(Box: TLayoutBox; const BorderPaddi
 var
   Size: TLayoutUnit;
 begin
+  { contain: inline-size, or a form control, or nothing in it at all }
   Size := IntrinsicContentSizeByContainment(Box, True);
   if Size = kIndefiniteSize then
     Size := DefaultIntrinsicContentSize(Box, True);
@@ -1408,6 +1512,7 @@ end;
 
 { --- position: relative --- }
 
+{ top, right, bottom and left, seen as how far the box moves }
 function ComputeRelativeOffset(Style: TComputedStyle; const Container: TWritingDirectionMode;
   const AvailableSize: TLogicalSize): TLogicalOffset;
 var
@@ -1417,6 +1522,7 @@ var
 
   function Moved(const Before, After: TLength; const Whole: TLayoutUnit; StartsAtEnd: Boolean): TLayoutUnit;
 
+    { a percentage of a height that is not known counts as auto }
     function IsKnown(const Length: TLength): Boolean;
     begin
       Result := not Length.IsAuto and not ((Whole = kIndefiniteSize) and Length.HasPercent);
@@ -1431,6 +1537,7 @@ var
       Result := -MinimumValueForLength(After, Whole);
   end;
 
+  { the same way, seen from one side of the container }
   function Along(Side: TPhysicalDirection): TLayoutUnit;
   begin
     case Side of
@@ -1451,6 +1558,7 @@ begin
   if not Style.IsRelative then
     Exit(Default(TLogicalOffset));
   Size := AvailableSize.ToPhysical(Container.WritingMode);
+  { across and down first, and then turned to the mode of the container }
   Across := Moved(Style.Left, Style.Right, Size.Width, Starts(TPhysicalDirection.kRight));
   Down := Moved(Style.Top, Style.Bottom, Size.Height, Starts(TPhysicalDirection.kDown));
   Result := TLogicalOffset.Create(Along(Container.InlineStart), Along(Container.BlockStart));
@@ -1459,6 +1567,7 @@ end;
 function ComputeRelativeOffsetForInline(Space: TConstraintSpace; Style: TComputedStyle): TLogicalOffset;
 begin
   Result := ComputeRelativeOffsetForOofInInline(Space, Style);
+  { under a line in the script is over it on the page for these modes }
   if Space.Mode.IsFlippedLines then
     Result.BlockOffset := -Result.BlockOffset;
 end;
@@ -1466,6 +1575,7 @@ end;
 function ComputeRelativeOffsetForOofInInline(Space: TConstraintSpace; Style: TComputedStyle): TLogicalOffset;
 begin
   Result := ComputeRelativeOffset(Style, Space.Mode, Space.AvailableSize);
+  { lines are counted from the left, whatever the direction }
   if Space.Mode.IsRtl then
     Result.InlineOffset := -Result.InlineOffset;
 end;
@@ -1479,11 +1589,13 @@ var
   Border: TBoxStrut;
   Start, End_: TLength;
 begin
+  { the window is the limit, as a line needs some length }
   Window := InitialContainingBlockSize(Child);
   if ParentStyle.IsHorizontalWritingMode then
     Fallback := Window.Height
   else
     Fallback := Window.Width;
+  { a height that the parent is given is better }
   Size := TLayoutUnit.Max;
   if ParentStyle.LogicalHeight.IsFixed then
     Size := LayoutUnit(ParentStyle.LogicalHeight.Pixels);
@@ -1491,6 +1603,7 @@ begin
     Size := MinUnit(Size, LayoutUnit(ParentStyle.LogicalMaxHeight.Pixels));
   if ParentStyle.LogicalMinHeight.IsFixed then
     Size := MaxUnit(Size, LayoutUnit(ParentStyle.LogicalMinHeight.Pixels));
+  { less the borders and paddings of the parent, if they can be known }
   if ParentStyle.BoxSizingIsBorderBox then
   begin
     Start := ParentStyle.LogicalPadding(TLogicalDirection.kBlockStart);
@@ -1525,6 +1638,7 @@ begin
     (Child.Style.EffectiveAppearance = TAppearance.kBaseSelect);
 end;
 
+{ True if it was moved down }
 function AdjustToClearance(const ClearanceOffset: TLayoutUnit; var Offset: TBfcOffset): Boolean;
 begin
   Result := ClearanceOffset > Offset.BlockOffset;

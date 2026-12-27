@@ -24,6 +24,7 @@ uses blink.layout_unit, blink.layout_object, blink.constraint_space, blink.layou
 
 function TReplacedLayoutAlgorithm.Layout: TLayoutResult;
 begin
+  { only films and sounds have boxes in them }
   if Box is TLayoutMedia then
     LayoutMediaChildren;
   Result := Builder.ToBoxFragment;
@@ -36,6 +37,7 @@ var
   ChildSpace: TConstraintSpace;
   Size: TLogicalSize;
 begin
+  { without borders and paddings }
   Size := TLogicalSize.Create((Builder.Size.InlineSize - BorderPadding.InlineSum).ClampNegativeToZero,
     (Builder.Size.BlockSize - BorderPadding.BlockSum).ClampNegativeToZero);
   Child := TLayoutBox(Box.FirstChild);
@@ -43,6 +45,7 @@ begin
   begin
     ChildSpace := TConstraintSpace.Create(Space.Mode.WritingMode, Child.Style.GetWritingDirection, True);
     ChildSpace.SetAvailableSize(Size);
+    { fixed, whatever the controls say }
     ChildSpace.IsFixedInlineSize := True;
     ChildSpace.IsFixedBlockSize := True;
     Builder.AddResult(LayoutBlockNode(Child, ChildSpace),
@@ -53,6 +56,7 @@ end;
 
 function TReplacedLayoutAlgorithm.ComputeMinMaxSizes(const FloatInput: TMinMaxSizesFloatInput): TMinMaxSizesResult;
 begin
+  { the size does not depend on the room for the content }
   Result := TMinMaxSizesResult.Create(TMinMaxSizes.Create(Builder.Size.InlineSize));
 end;
 
