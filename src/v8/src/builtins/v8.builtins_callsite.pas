@@ -39,6 +39,8 @@ begin
     Result := NullValue;
 end;
 
+{ each of these functions gets the site from its receiver, and complains with the name of the method if there is
+  none }
 function GetColumnNumber(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
@@ -49,6 +51,7 @@ begin
   Result := PositiveNumberOrNull(Column);
 end;
 
+{ the line of the call }
 function GetLineNumber(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
@@ -70,6 +73,7 @@ begin
   Result := PositiveNumberOrNull(Column);
 end;
 
+{ the line in which the function around it begins }
 function GetEnclosingLineNumber(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
@@ -80,6 +84,7 @@ begin
   Result := PositiveNumberOrNull(Line);
 end;
 
+{ for code from eval: where the eval was }
 function GetEvalOrigin(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
@@ -88,6 +93,7 @@ begin
   Result := Site.EvalOrigin;
 end;
 
+{ the name of the script }
 function GetFileName(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
@@ -96,6 +102,7 @@ begin
   Result := Site.ScriptName;
 end;
 
+{ the function that was running }
 function GetFunction(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
@@ -108,6 +115,7 @@ begin
     Result := Site.Function_;
 end;
 
+{ the name of the function, as a trace shows it }
 function GetFunctionName(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
@@ -116,6 +124,7 @@ begin
   Result := Site.FunctionName;
 end;
 
+{ the name of the property under which the function was called }
 function GetMethodName(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
@@ -124,6 +133,7 @@ begin
   Result := Site.MethodName;
 end;
 
+{ the place in the source, counted from its beginning }
 function GetPosition(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
@@ -132,6 +142,7 @@ begin
   Result := Smi(Site.SourcePosition);
 end;
 
+{ for Promise.all: which of the promises it is }
 function GetPromiseIndex(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
@@ -149,6 +160,7 @@ function GetScriptHash(const A: TArguments): TTagged;
 const
   kDigits: array[0..15] of AnsiChar = '0123456789abcdef';
 var
+  { the SHA-256 of the source, as digits }
   Site: TCallSiteInfo;
   Sum: TSha256;
   Digest: TSha256Digest;
@@ -158,6 +170,7 @@ var
   Text: TStringBuilder;
 begin
   GetSite(A, 'getScriptHash', Site);
+  { there is no source to look at }
   if Site.Script = NullValue then
     Exit(EmptyString);
   { a page may allow scripts by this number, so it has to be the same one that the page counts out }
@@ -171,6 +184,7 @@ begin
     { two halves that make one character }
     if (Code and $FC00 = $D800) and (I < C.Length) then
     begin
+      { the second half follows }
       Next := CharAt(C, I);
       if Next and $FC00 = $DC00 then
       begin
@@ -178,6 +192,7 @@ begin
         Inc(I);
       end;
     end;
+    { the character is written as UTF-8, with one to four bytes }
     if Code < $80 then
       Sum.Update(Code)
     else
@@ -185,10 +200,12 @@ begin
       { half a character cannot be written as UTF-8 }
       if Code and $FFFFF800 = $D800 then
         Code := $FFFD;
+      { two bytes }
       if Code < $800 then
         Sum.Update($C0 or Code shr 6)
       else
       begin
+        { three bytes, or four }
         if Code < $10000 then
           Sum.Update($E0 or Code shr 12)
         else
@@ -203,6 +220,7 @@ begin
   end;
   Digest := Sum.Finish;
   Text.Init;
+  { two digits for each byte }
   for I := 0 to High(Digest) do
   begin
     Text.AddChar(Ord(kDigits[Digest[I] shr 4]));
@@ -211,6 +229,7 @@ begin
   Result := Text.Finish;
 end;
 
+{ the name from a comment sourceURL in the script comes first }
 function GetScriptNameOrSourceUrl(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
@@ -219,6 +238,7 @@ begin
   Result := Site.ScriptNameOrSourceUrl;
 end;
 
+{ the object on which the function was called }
 function GetThis(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
@@ -231,6 +251,7 @@ begin
     Result := Site.Receiver;
 end;
 
+{ the name of the class of that object }
 function GetTypeName(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
@@ -239,6 +260,7 @@ begin
   Result := Site.TypeName;
 end;
 
+{ did it wait with await? }
 function IsAsync(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
@@ -247,6 +269,7 @@ begin
   Result := ToBoolean_(Site.IsAsync);
 end;
 
+{ was it called with new? }
 function IsConstructor(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
@@ -255,6 +278,7 @@ begin
   Result := ToBoolean_(Site.IsConstructor);
 end;
 
+{ does the code come from eval? }
 function IsEval(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
@@ -272,6 +296,7 @@ begin
   Result := FalseValue;
 end;
 
+{ is it a Promise.all that somebody waits for? }
 function IsPromiseAll(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
@@ -280,6 +305,7 @@ begin
   Result := ToBoolean_(Site.IsAsync and (Site.Function_ = Native(TNativeSlot.sPromiseAll)));
 end;
 
+{ does it belong to no object? }
 function IsToplevel(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
@@ -288,6 +314,7 @@ begin
   Result := ToBoolean_(Site.IsToplevel);
 end;
 
+{ the text of one line in a stack trace }
 function CallSiteToString(const A: TArguments): TTagged;
 var
   Site: TCallSiteInfo;
@@ -303,6 +330,7 @@ begin
   Result := 0;
 end;
 
+{ the prototype of the objects that Error.prepareStackTrace gets }
 procedure InstallCallSite;
 const
   kFixed = kDontEnum or kDontDelete or kReadOnly;
@@ -311,6 +339,7 @@ var
 begin
   P := NewPlainObject;
   SetNative(TNativeSlot.sCallSiteFunction, InstallConstructor(0, 'CallSite', UnsupportedThrower, 0, P));
+  { all of them can neither be changed nor removed }
   InstallFunction(P, 'getColumnNumber', GetColumnNumber, 0, kFixed);
   InstallFunction(P, 'getEnclosingColumnNumber', GetEnclosingColumnNumber, 0, kFixed);
   InstallFunction(P, 'getEnclosingLineNumber', GetEnclosingLineNumber, 0, kFixed);

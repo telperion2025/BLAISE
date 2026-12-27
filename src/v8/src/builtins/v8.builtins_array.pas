@@ -49,18 +49,21 @@ type
     Previous: PJoined;
   end;
 
+{ callbacks are checked before anything else is done }
 procedure CheckCallable(V: TTagged);
 begin
   if not IsCallable(V) then
     ThrowTypeError(TMessageTemplate.kCalledNonCallable, DescribeValue(V));
 end;
 
+{ sort does without a function, but not with something else }
 procedure CheckComparator(V: TTagged);
 begin
   if (V <> UndefinedValue) and not IsCallable(V) then
     ThrowTypeError(TMessageTemplate.kBadSortComparisonFunction, V);
 end;
 
+{ a length has to fit in 32 bits }
 procedure ThrowInvalidLength;
 begin
   ThrowRangeError(TMessageTemplate.kInvalidArrayLength);
@@ -98,6 +101,7 @@ begin
   end;
 end;
 
+{ a hole or an unusual object is asked in the long way, which looks into the prototypes too }
 function ElementAt(V: TTagged; Index: Double): TTagged;
 var
   Slot: PTagged;
@@ -125,6 +129,7 @@ begin
     Value := GetProperty(V, KeyOfNumber(Index), V);
 end;
 
+{ writes one element, and calls a setter if there is one }
 procedure PutElement(V: TTagged; Index: Double; Value: TTagged);
 var
   Slot: PTagged;
@@ -179,8 +184,10 @@ begin
   Result := ToObject(A.Receiver);
 end;
 
+{ an index as many methods take it: below 0 it counts from the end, and it never goes beyond the array }
 function RelativeIndex(V: TTagged; Length, Default_: Double): Double;
 begin
+  { the argument was left out }
   if V = UndefinedValue then
     Exit(Default_);
   Result := ToInteger(V);
@@ -206,12 +213,14 @@ begin
   PJSArray(At(V)).Length := NewNumber(Length);
 end;
 
+{ like new Array(n) }
 function NewArrayOfLength(Length: Double): TTagged;
 begin
   Result := NewArrayWithElements(EmptyFixedArray, 0);
   GiveLength(Result, Length);
 end;
 
+{ an array around a list that nobody else uses }
 function NewArrayFromList(List: TTagged): TTagged;
 begin
   Result := NewArrayWithElements(List, FixedArray(List).Length);
@@ -247,15 +256,18 @@ begin
     C := GetProperty(C, Sym[ySpecies]);
     if C = Native(TNativeSlot.sArrayFunction) then
       Exit(NewArrayOfLength(Length));
+    { null means the same as undefined here }
     if C = NullValue then
       C := UndefinedValue;
   end
+  { not a constructor but maybe an object that names one }
   else if IsReceiver(C) then
   begin
     C := GetProperty(C, Sym[ySpecies]);
     if C = NullValue then
       C := UndefinedValue;
   end;
+  { most arrays end here }
   if C = UndefinedValue then
     Exit(NewArrayOfLength(Length));
   if not IsConstructor(C) then
@@ -271,11 +283,13 @@ var
   Length: Double;
   I: LongInt;
 begin
+  { class A extends Array has a prototype of its own, which NewTarget knows }
   if A.IsConstructCall then
     Result := NewObjectFromConstructor(A.Callee, A.NewTarget)
   else
     Result := NewJSObjectFromMap(InitialMap(A.Callee));
   PJSArray(At(Result)).Length := 0;
+  { the only case in which an argument is not an element }
   if (A.Count = 1) and IsNumber(A[0]) then
   begin
     { a number alone is a length, if it can be one }
@@ -285,6 +299,7 @@ begin
     GiveLength(Result, Length);
     Exit;
   end;
+  { the elements as they were given }
   if A.Count = 0 then
     Exit;
   JSObject(Result).Elements := NewFixedArray(A.Count);
@@ -293,6 +308,7 @@ begin
   PJSArray(At(Result)).Length := Smi(A.Count);
 end;
 
+{ Array.isArray(x). A proxy for an array counts too }
 function ArrayIsArray(const A: TArguments): TTagged;
 begin
   Result := ToBoolean_(IsArray(A[0]));
@@ -320,6 +336,7 @@ var
   end;
 
 begin
+  { Array.from(items, function, this) }
   Items := A[0];
   Mapper := A[1];
   if Mapper <> UndefinedValue then
@@ -360,6 +377,7 @@ begin
     Result := Construct(A.Receiver, [NewNumber(Length)])
   else
     Result := NewArrayOfLength(Length);
+  { each value goes through the function, if there is one }
   while K < Length do
   begin
     Value := ElementAt(Items, K);
@@ -369,6 +387,7 @@ begin
   PutLength(Result, Length);
 end;
 
+{ Array.of(1, 2, 3) }
 function ArrayOf_(const A: TArguments): TTagged;
 var
   I: LongInt;
@@ -401,6 +420,7 @@ begin
   end;
   { for all other objects it is done step by step, as each step can be seen }
   Length := LengthOfArrayLike(V);
+  { an empty one still gets its length set, as the standard says so }
   if Length = 0 then
   begin
     PutLength(V, 0);
@@ -411,6 +431,7 @@ begin
   PutLength(V, Length - 1);
 end;
 
+{ push(a, b, c) gives back the new length }
 function ArrayPush_(const A: TArguments): TTagged;
 var
   V: TTagged;
@@ -418,12 +439,14 @@ var
   I: LongInt;
 begin
   V := ToObject(A.Receiver);
+  { the quick way for usual arrays }
   if IsPlainArray(V) and (ArrayLength(V) < kMaxPreallocated) and IsLengthWritable(V) then
   begin
     for I := 0 to A.Count - 1 do
       ArrayPush(V, A[I]);
     Exit(PJSArray(At(V)).Length);
   end;
+  { the long way for all else, which can be something that only looks like an array }
   Length := LengthOfArrayLike(V);
   { beyond this numbers are not exact any more }
   if Length + A.Count > kMaxSafeInteger then
@@ -434,12 +457,14 @@ begin
   Result := NewNumber(Length + A.Count);
 end;
 
+{ reverse() turns the array around in place }
 function ArrayReverse(const A: TArguments): TTagged;
 var
   V, Low_, High_: TTagged;
   Length, I, J: Double;
   HasLow, HasHigh: Boolean;
 begin
+  { one place from the front and one from the end move towards each other }
   V := ToObject(A.Receiver);
   Length := LengthOfArrayLike(V);
   I := 0;
@@ -479,6 +504,7 @@ begin
   end;
   while Count > 0 do
   begin
+    { a hole in the source becomes a hole in the target }
     if FindElement(V, From, Value) then
       PutElement(V, To_, Value)
     else
@@ -524,6 +550,7 @@ begin
     (ArrayLength(V) <= FixedArray(JSObject(V).Elements).Length * 2 + 1024);
 end;
 
+{ shift() takes away the first element and gives it back }
 function ArrayShift(const A: TArguments): TTagged;
 var
   V: TTagged;
@@ -537,6 +564,7 @@ begin
     PlainSplice(V, 0, 1, A, A.Count);
     Exit;
   end;
+  { the long way: all others move down by one }
   Length := LengthOfArrayLike(V);
   if Length = 0 then
   begin
@@ -549,6 +577,7 @@ begin
   PutLength(V, Length - 1);
 end;
 
+{ unshift(a, b) puts elements in front and gives back the new length }
 function ArrayUnshift(const A: TArguments): TTagged;
 var
   V: TTagged;
@@ -556,6 +585,7 @@ var
   I: LongInt;
 begin
   V := ToObject(A.Receiver);
+  { the quick way opens a gap and fills it }
   if CanSplice(V) then
   begin
     PlainSplice(V, 0, 0, A, 0);
@@ -564,8 +594,10 @@ begin
   Length := LengthOfArrayLike(V);
   if A.Count > 0 then
   begin
+    { beyond this numbers are not exact any more }
     if Length + A.Count > kMaxSafeInteger then
       ThrowTypeError(TMessageTemplate.kInvalidArrayLength);
+    { all move up, and the new ones go in front }
     MoveElements(V, 0, A.Count, Length);
     for I := 0 to A.Count - 1 do
       PutElement(V, I, A[I]);
@@ -579,9 +611,11 @@ function DeleteCount(const A: TArguments; Length, Start: Double): Double;
 begin
   if A.Count = 0 then
     Exit(0);
+  { how many there are from the start on }
   Result := Length - Start;
   if A.Count > 1 then
   begin
+    { the script says how many, but not more than there are }
     Result := ToInteger(A[1]);
     if Result < 0 then
       Result := 0
@@ -597,16 +631,19 @@ var
   Length, Start, Count, K: Double;
   Added, I: LongInt;
 begin
+  { splice(start, count, a, b) }
   V := ToObject(A.Receiver);
   Length := LengthOfArrayLike(V);
   Start := RelativeIndex(A[0], Length, 0);
   Count := DeleteCount(A, Length, Start);
+  { the first two arguments are not elements }
   Added := A.Count - 2;
   if Added < 0 then
     Added := 0;
   if Length + Added - Count > kMaxSafeInteger then
     ThrowTypeError(TMessageTemplate.kInvalidArrayLength);
   Result := ArraySpeciesCreate(V, Count);
+  { those that are removed go into the result first }
   K := 0;
   while K < Count do
   begin
@@ -632,11 +669,13 @@ begin
       K := K - 1;
     end;
   end;
+  { now the gap has the right size for the new ones }
   for I := 0 to Added - 1 do
     PutElement(V, Start + I, A[I + 2]);
   PutLength(V, Length + Added - Count);
 end;
 
+{ fill(value, start, end) }
 function ArrayFill(const A: TArguments): TTagged;
 var
   Length, K, Stop: Double;
@@ -645,6 +684,7 @@ begin
   Length := LengthOfArrayLike(Result);
   K := RelativeIndex(A[1], Length, 0);
   Stop := RelativeIndex(A[2], Length, Length);
+  { the quick way writes all at once }
   if IsPlainArray(Result) and (ArrayLength(Result) = Length) and (Length < kMaxPreallocated) and (K < Stop) then
   begin
     if FixedArray(JSObject(Result).Elements).Length < Length then
@@ -653,6 +693,7 @@ begin
     FillDWord(FixedArray(JSObject(Result).Elements).Items[Trunc(K)], Trunc(Stop - K), A[0]);
     Exit;
   end;
+  { the long way asks setters and proxies }
   while K < Stop do
   begin
     PutElement(Result, K, A[0]);
@@ -660,15 +701,18 @@ begin
   end;
 end;
 
+{ copyWithin(to, from, end) copies a part of the array over another }
 function ArrayCopyWithin(const A: TArguments): TTagged;
 var
   Length, To_, From, Count: Double;
 begin
   Result := ToObject(A.Receiver);
   Length := LengthOfArrayLike(Result);
+  { the arguments in the order of the standard, as each can run a script }
   To_ := RelativeIndex(A[0], Length, 0);
   From := RelativeIndex(A[1], Length, 0);
   Count := RelativeIndex(A[2], Length, Length) - From;
+  { nothing is copied beyond the end }
   if Count > Length - To_ then
     Count := Length - To_;
   { only then the order matters. Otherwise it is always from the first to the last }
@@ -701,14 +745,17 @@ begin
   K := 0;
   while K < Length do
   begin
+    { toSorted turns holes into undefined, sort keeps them as holes }
     if CountsHoles then
       Value := ElementAt(V, K)
     else if not FindElement(V, K, Value) then
       Value := TheHoleValue;
+    { undefined goes behind everything and is never compared, so it is only counted }
     if Value = UndefinedValue then
       Undefineds := Undefineds + 1
     else if Value <> TheHoleValue then
     begin
+      { the list is full: twice as many }
       if Count = FixedArray(Result).Length then
         Result := CopyFixedArray(Result, Count, Count * 2);
       FixedArray(Result).Items[Count] := Value;
@@ -728,12 +775,14 @@ begin
   CheckComparator(A[0]);
   Result := ToObject(A.Receiver);
   Length := LengthOfArrayLike(Result);
+  { one element is in order already }
   if Length < 2 then
     Exit;
   List := CompactElements(Result, Length, False, Count, Undefineds);
   SortValues(List, Count, A[0]);
   for I := 0 to Count - 1 do
     PutElement(Result, I, FixedArray(List).Items[I]);
+  { behind the values come those that are undefined, and then the holes }
   K := Count;
   { undefined always comes last }
   while K < Count + Undefineds do
@@ -813,8 +862,10 @@ begin
     end
     else
     begin
+      { not an array: it is added as one element }
       if N >= kMaxSafeInteger then
         ThrowTypeError(TMessageTemplate.kInvalidArrayLength);
+      { an array cannot hold as many as an object that looks like one }
       if N >= High(LongWord) then
         ThrowInvalidLength;
       CreateElement(Result, N, Item);
@@ -840,10 +891,12 @@ begin
   Count := Stop - K;
   if Count < 0 then
     Count := 0;
+  { the result can be of a class of the script }
   Result := ArraySpeciesCreate(V, Count);
   N := 0;
   while K < Stop do
   begin
+    { holes stay holes }
     if FindElement(V, K, Value) then
       CreateElement(Result, N, Value);
     K := K + 1;
@@ -869,9 +922,11 @@ begin
       if Mapper <> 0 then
         Value := Call(Mapper, ThisArg, Value, NewNumber(K), Source);
       if (Depth > 0) and IsArray(Value) then
+        { an array within the array, one level less deep }
         Start := Flatten(Target, Value, LengthOfArrayLike(Value), Start, Depth - 1, 0, 0)
       else
       begin
+        { the place would not be an exact number any more }
         if Start >= kMaxSafeInteger then
           ThrowTypeError(TMessageTemplate.kInvalidArrayLength);
         CreateElement(Target, Start, Value);
@@ -883,6 +938,7 @@ begin
   Result := Start;
 end;
 
+{ flat(depth) without a depth opens one level }
 function ArrayFlat(const A: TArguments): TTagged;
 var
   V: TTagged;
@@ -897,6 +953,7 @@ begin
   Flatten(Result, V, Length, 0, Depth, 0, 0);
 end;
 
+{ flatMap(function): what the function gives is opened by one level }
 function ArrayFlatMap(const A: TArguments): TTagged;
 var
   V: TTagged;
@@ -917,6 +974,7 @@ var
   I: LongInt;
 { holes become undefined in all of these }
 begin
+  { toReversed() gives a new array and leaves this one alone }
   V := ToObject(A.Receiver);
   Length := LengthOfArrayLike(V);
   List := NewList(Length);
@@ -925,6 +983,7 @@ begin
   Result := NewArrayFromList(List);
 end;
 
+{ toSorted(function), like sort but with a new array }
 function ArrayToSorted(const A: TArguments): TTagged;
 var
   V, List: TTagged;
@@ -936,12 +995,14 @@ begin
   Length := LengthOfArrayLike(V);
   if Length > kMaxListLength then
     ThrowInvalidLength;
+  { undefined values are counted and left out here }
   List := CompactElements(V, Length, True, Count, Undefineds);
   SortValues(List, Count, A[0]);
   { the rest is undefined }
   Result := NewArrayFromList(CopyFixedArray(List, Count, Trunc(Length)));
 end;
 
+{ toSpliced(start, count, a, b), like splice but with a new array }
 function ArrayToSpliced(const A: TArguments): TTagged;
 var
   V, List: TTagged;
@@ -950,6 +1011,7 @@ var
 begin
   V := ToObject(A.Receiver);
   Length := LengthOfArrayLike(V);
+  { the same rules for the arguments as in splice }
   Start := RelativeIndex(A[0], Length, 0);
   Count := DeleteCount(A, Length, Start);
   Added := A.Count - 2;
@@ -958,17 +1020,20 @@ begin
   if Length + Added - Count > kMaxSafeInteger then
     ThrowTypeError(TMessageTemplate.kInvalidArrayLength);
   List := NewList(Length + Added - Count);
+  { those in front }
   N := 0;
   while N < Start do
   begin
     FixedArray(List).Items[N] := ElementAt(V, N);
     Inc(N);
   end;
+  { the new ones }
   for I := 0 to Added - 1 do
   begin
     FixedArray(List).Items[N] := A[I + 2];
     Inc(N);
   end;
+  { those behind the ones that were removed }
   K := Start + Count;
   while K < Length do
   begin
@@ -979,6 +1044,7 @@ begin
   Result := NewArrayFromList(List);
 end;
 
+{ with(index, value): a copy in which one element is another }
 function ArrayWith(const A: TArguments): TTagged;
 var
   V, List: TTagged;
@@ -994,6 +1060,7 @@ begin
   if (Index < 0) or (Index >= Length) then
     ThrowRangeError(TMessageTemplate.kInvalid, Str[sIndex], A[0]);
   List := NewList(Length);
+  { all others are copied }
   for I := 0 to FixedArray(List).Length - 1 do
     if I = Index then
       FixedArray(List).Items[I] := A[1]
@@ -1004,6 +1071,7 @@ end;
 
 { --- the prototype: looking for something --- }
 
+{ at(index): -1 is the last one }
 function ArrayAt(const A: TArguments): TTagged;
 var
   V: TTagged;
@@ -1014,11 +1082,13 @@ begin
   Index := ToInteger(A[0]);
   if Index < 0 then
     Index := Index + Length;
+  { beyond both ends there is nothing }
   if (Index < 0) or (Index >= Length) then
     Exit(UndefinedValue);
   Result := ElementAt(V, Index);
 end;
 
+{ includes(value, from) finds NaN too, unlike indexOf }
 function ArrayIncludes(const A: TArguments): TTagged;
 var
   V: TTagged;
@@ -1026,6 +1096,7 @@ var
 begin
   V := ToObject(A.Receiver);
   Length := LengthOfArrayLike(V);
+  { an empty array is never searched, not even the second argument is looked at }
   if Length > 0 then
   begin
     K := RelativeIndex(A[1], Length, 0);
@@ -1054,6 +1125,7 @@ begin
   E := FixedArray(JSObject(V).Elements);
   for I := 0 to Count - 1 do
     if EntryIndex(E, Entries[I], Index) and StrictEquals(E.Items[Entries[I] + kEntryValue], Value) then
+      { forward the first that fits is the answer, backward the last }
       if IsForward then
       begin
         if Index >= Start then
@@ -1064,6 +1136,7 @@ begin
       end
       else if Index <= Start then
         Result := Index;
+  { the C heap knows nothing of the collector }
   FreeMem(Entries);
 end;
 
@@ -1078,6 +1151,7 @@ begin
     (MapOf(V).Prototype = Native(TNativeSlot.sArrayPrototype)) and ArePrototypesWithoutElements;
   if not Result then
     Exit;
+  { one getter among them makes it unsafe }
   E := FixedArray(JSObject(V).Elements);
   I := kDictionaryHeader;
   while I < E.Length do
@@ -1089,6 +1163,7 @@ begin
   end;
 end;
 
+{ indexOf(value, from), or -1 }
 function ArrayIndexOf(const A: TArguments): TTagged;
 var
   V, Value: TTagged;
@@ -1099,6 +1174,7 @@ begin
   if Length > 0 then
   begin
     K := RelativeIndex(A[1], Length, 0);
+    { a sparse array is asked for its entries only }
     if HasPlainDictionary(V) then
       Exit(NewNumber(FindInDictionary(V, A[0], K, True)));
     while K < Length do
@@ -1112,6 +1188,7 @@ begin
   Result := Smi(-1);
 end;
 
+{ lastIndexOf(value, from), or -1 }
 function ArrayLastIndexOf(const A: TArguments): TTagged;
 var
   V, Value: TTagged;
@@ -1131,6 +1208,7 @@ begin
       else if K > Length - 1 then
         K := Length - 1;
     end;
+    { the same shortcut, backward }
     if HasPlainDictionary(V) then
       Exit(NewNumber(FindInDictionary(V, A[0], K, False)));
     while K >= 0 do
@@ -1154,9 +1232,11 @@ var
   V, Value, R: TTagged;
   Length, K, N: Double;
 begin
+  { what is not an array is made an object first }
   V := Coerce(A, Method);
   Length := LengthOfArrayLike(V);
   CheckCallable(A[0]);
+  { what comes out if the function never says anything else }
   case Kind of
     TVisit.kForEach: Result := UndefinedValue;
     TVisit.kEvery: Result := TrueValue;
@@ -1184,6 +1264,7 @@ begin
           if ToBoolean(R) then
             Exit(TrueValue);
         TVisit.kFilter:
+          { only what the function wants is kept }
           if ToBoolean(R) then
           begin
             CreateElement(Result, N, Value);
@@ -1198,26 +1279,31 @@ begin
   end;
 end;
 
+{ forEach(function, this) gives nothing back }
 function ArrayForEach(const A: TArguments): TTagged;
 begin
   Result := Visit(A, TVisit.kForEach, 'Array.prototype.forEach');
 end;
 
+{ every(function, this): true for an empty array }
 function ArrayEvery(const A: TArguments): TTagged;
 begin
   Result := Visit(A, TVisit.kEvery, 'Array.prototype.every');
 end;
 
+{ some(function, this): false for an empty array }
 function ArraySome(const A: TArguments): TTagged;
 begin
   Result := Visit(A, TVisit.kSome, 'Array.prototype.some');
 end;
 
+{ filter(function, this) }
 function ArrayFilter(const A: TArguments): TTagged;
 begin
   Result := Visit(A, TVisit.kFilter, 'Array.prototype.filter');
 end;
 
+{ map(function, this) }
 function ArrayMap(const A: TArguments): TTagged;
 begin
   Result := Visit(A, TVisit.kMap, 'Array.prototype.map');
@@ -1233,6 +1319,7 @@ begin
   Length := LengthOfArrayLike(V);
   CheckCallable(A[0]);
   K := 0;
+  { all elements in one of the two directions, holes too }
   while K < Length do
   begin
     if IsForward then
@@ -1240,6 +1327,7 @@ begin
     else
       Index := Length - 1 - K;
     Value := ElementAt(V, Index);
+    { the first that the function says yes to }
     if ToBoolean(Call(A[0], A[1], Value, NewNumber(Index), V)) then
       if WantsIndex then
         Exit(NewNumber(Index))
@@ -1247,27 +1335,32 @@ begin
         Exit(Value);
     K := K + 1;
   end;
+  { nothing was found }
   if WantsIndex then
     Result := Smi(-1)
   else
     Result := UndefinedValue;
 end;
 
+{ find(function, this) gives the value }
 function ArrayFind(const A: TArguments): TTagged;
 begin
   Result := Find(A, True, False, 'Array.prototype.find');
 end;
 
+{ findIndex(function, this) gives its place }
 function ArrayFindIndex(const A: TArguments): TTagged;
 begin
   Result := Find(A, True, True, 'Array.prototype.findIndex');
 end;
 
+{ findLast(function, this) looks from the end }
 function ArrayFindLast(const A: TArguments): TTagged;
 begin
   Result := Find(A, False, False, 'Array.prototype.findLast');
 end;
 
+{ findLastIndex(function, this) looks from the end too }
 function ArrayFindLastIndex(const A: TArguments): TTagged;
 begin
   Result := Find(A, False, True, 'Array.prototype.findLastIndex');
@@ -1284,9 +1377,11 @@ begin
   CheckCallable(A[0]);
   { without a start the first value is it }
   Result := TheHoleValue;
+  { the start is the second argument, and it may be undefined }
   if A.Count > 1 then
     Result := A[1];
   K := 0;
+  { each value and what has come out so far go to the function }
   while K < Length do
   begin
     if IsForward then
@@ -1294,6 +1389,7 @@ begin
     else
       Index := Length - 1 - K;
     if FindElement(V, Index, Value) then
+      { there was no start: the first value takes its place }
       if Result = TheHoleValue then
         Result := Value
       else
@@ -1351,9 +1447,11 @@ begin
     { undefined and null give an empty text too }
     if not IsNullOrUndefined(Value) then
     begin
+      { toLocaleString asks each value to write itself in the language of the reader }
       if IsLocale then
       begin
         Method := GetV(Value, KeyOfName(InternalizeAscii('toLocaleString')));
+        { what was not given is not passed on, as the function can count its arguments }
         if Options <> UndefinedValue then
           Value := Call(Method, Value, Locales, Options)
         else if Locales <> UndefinedValue then
@@ -1373,6 +1471,7 @@ begin
   Result := B.Finish;
 end;
 
+{ join(separator): a comma if there is none }
 function ArrayJoin(const A: TArguments): TTagged;
 var
   V, Separator: TTagged;
@@ -1386,6 +1485,7 @@ begin
   Result := JoinElements(V, Length, Separator, 0, 0, False);
 end;
 
+{ toLocaleString(locales, options) }
 function ArrayToLocaleString(const A: TArguments): TTagged;
 var
   V: TTagged;
@@ -1394,6 +1494,7 @@ begin
   Result := JoinElements(V, LengthOfArrayLike(V), Str[sComma], A[0], A[1], True);
 end;
 
+{ toString() does what join does, if there is a join }
 function ArrayToString(const A: TArguments): TTagged;
 var
   V, Join: TTagged;
@@ -1414,16 +1515,19 @@ begin
   Result := NewArrayIterator(ToObject(A.Receiver), kIterateKeys);
 end;
 
+{ values(), which for-of uses }
 function ArrayValues(const A: TArguments): TTagged;
 begin
   Result := NewArrayIterator(ToObject(A.Receiver), kIterateValues);
 end;
 
+{ entries() gives pairs of index and value }
 function ArrayEntries(const A: TArguments): TTagged;
 begin
   Result := NewArrayIterator(ToObject(A.Receiver), kIterateEntries);
 end;
 
+{ next() of all three }
 function ArrayIteratorNext(const A: TArguments): TTagged;
 var
   Value: TTagged;
@@ -1468,6 +1572,7 @@ begin
   InstallFunction(F, 'of', ArrayOf_, 0);
   InstallSpecies(F);
 
+  { the methods. The last number is what their length says }
   InstallFunction(P, 'at', ArrayAt, 1);
   InstallFunction(P, 'concat', ArrayConcat, 1);
   InstallFunction(P, 'copyWithin', ArrayCopyWithin, 2);
@@ -1481,18 +1586,22 @@ begin
   InstallFunction(P, 'push', ArrayPush_, 1);
   InstallFunction(P, 'reverse', ArrayReverse, 0);
   InstallFunction(P, 'shift', ArrayShift, 0);
+  { those that change the array }
   InstallFunction(P, 'unshift', ArrayUnshift, 1);
   InstallFunction(P, 'slice', ArraySlice, 2);
   InstallFunction(P, 'sort', ArraySort, 1);
   InstallFunction(P, 'splice', ArraySplice, 2);
+  { those that search it }
   InstallFunction(P, 'includes', ArrayIncludes, 1);
   InstallFunction(P, 'indexOf', ArrayIndexOf, 1);
   InstallFunction(P, 'join', ArrayJoin, 1);
+  { those that give an iterator }
   InstallFunction(P, 'keys', ArrayKeys, 0);
   InstallFunction(P, 'entries', ArrayEntries, 0);
   SetNative(TNativeSlot.sArrayProtoValues, InstallFunction(P, 'values', ArrayValues, 0));
   { the same function as values }
   AddProperty(P, KeyOfName(Sym[yIterator]), Native(TNativeSlot.sArrayProtoValues), kDontEnum);
+  { those that call a function for each element }
   InstallFunction(P, 'forEach', ArrayForEach, 1);
   InstallFunction(P, 'filter', ArrayFilter, 1);
   InstallFunction(P, 'flat', ArrayFlat, 0);
@@ -1502,12 +1611,14 @@ begin
   InstallFunction(P, 'some', ArraySome, 1);
   InstallFunction(P, 'reduce', ArrayReduce, 1);
   InstallFunction(P, 'reduceRight', ArrayReduceRight, 1);
+  { those that leave the array as it is and give a new one }
   InstallFunction(P, 'toReversed', ArrayToReversed, 0);
   InstallFunction(P, 'toSorted', ArrayToSorted, 1);
   InstallFunction(P, 'toSpliced', ArrayToSpliced, 2);
   InstallFunction(P, 'with', ArrayWith, 2);
   InstallFunction(P, 'toLocaleString', ArrayToLocaleString, 0);
   InstallFunction(P, 'toString', ArrayToString, 0);
+  { names that with(array) does not find, so that old pages go on working }
   Names := NewObjectWithPrototype(NullValue);
   for I := 0 to High(kUnscopables) do
     InstallValue(Names, kUnscopables[I], TrueValue, kNoAttributes);

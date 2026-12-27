@@ -36,6 +36,7 @@ var
   { functions of the engine are known by their number here }
   Builtins: array of TBuiltin;
 
+{ gives a function of the engine its number }
 function RegisterBuiltin(Code: TBuiltin): LongInt;
 
 implementation
@@ -46,6 +47,7 @@ uses
 var
   BuiltinCount: LongInt;
 
+{ what was not given is undefined, as in a script }
 function TArguments.GetValue(Index: LongInt): TTagged;
 begin
   if Index < Count then
@@ -54,6 +56,7 @@ begin
     Result := UndefinedValue;
 end;
 
+{ called with new? }
 function TArguments.IsConstructCall: Boolean;
 begin
   Result := NewTarget <> UndefinedValue;

@@ -87,12 +87,14 @@ begin
   Then_ := GetV(V, KeyOfName(Str[sThen]));
   if not IsCallable(Then_) then
     ThrowTypeError(TMessageTemplate.kCalledNonCallable, AsciiString('then'));
+  { the second argument is left out, as the function could count them }
   if OnRejected = 0 then
     Result := Call(Then_, V, OnFulfilled)
   else
     Result := Call(Then_, V, OnFulfilled, OnRejected);
 end;
 
+{ catch(function) is then(undefined, function) }
 function PromiseCatch(const A: TArguments): TTagged;
 begin
   Result := InvokeThen(A.Receiver, UndefinedValue, A[0]);
@@ -121,22 +123,27 @@ var
   Answer, F: TTagged;
 begin
   Answer := Call(ClosureSlot(A.Callee, 0)^, UndefinedValue);
+  { finally may give a promise, and one waits for it }
   Answer := PromiseResolve(ClosureSlot(A.Callee, 1)^, Answer);
   F := NewBuiltinClosure(Id, EmptyString, 0, 1);
+  { the value or the error from before is kept in the new function }
   ClosureSlot(F, 0)^ := A[0];
   Result := InvokeThen(Answer, F, 0);
 end;
 
+{ it went well: the value is given on after finally }
 function ThenFinally(const A: TArguments): TTagged;
 begin
   Result := CallFinally(A, ThunkId);
 end;
 
+{ it went wrong: the error is thrown again after finally }
 function CatchFinally(const A: TArguments): TTagged;
 begin
   Result := CallFinally(A, ThrowerId);
 end;
 
+{ finally(function) }
 function PromiseFinally(const A: TArguments): TTagged;
 var
   Constructor_, F, G: TTagged;
@@ -144,6 +151,7 @@ begin
   if not IsReceiver(A.Receiver) then
     ThrowTypeError(TMessageTemplate.kCalledOnNonObject, AsciiString('Promise.prototype.finally'));
   Constructor_ := SpeciesConstructor(A.Receiver, Native(TNativeSlot.sPromiseFunction));
+  { without a function it is a then that changes nothing }
   if not IsCallable(A[0]) then
     Exit(InvokeThen(A.Receiver, A[0], A[0]));
   { one for each way it can end }
@@ -171,9 +179,11 @@ begin
   Result := PromiseResolve(A.Receiver, A[0]);
 end;
 
+{ Promise.reject(error) }
 function PromiseReject(const A: TArguments): TTagged;
 begin
   CheckObject(A.Receiver, 'PromiseReject');
+  { for Promise itself there is a shorter way than for a class that extends it }
   if A.Receiver = Native(TNativeSlot.sPromiseFunction) then
     Result := NewPromise
   else
@@ -200,6 +210,7 @@ begin
   CheckObject(A.Receiver, 'Promise.try');
   Capability := NewPromiseCapability(A.Receiver);
   Answer := UndefinedValue;
+  { the answer may be a promise, which is then waited for }
   if TryRun(Run) then
     ResolveCapability(Capability, Answer)
   else
@@ -220,6 +231,7 @@ begin
   CheckObject(A.Receiver, 'Promise.withResolvers');
   Capability := NewPromiseCapability(A.Receiver);
   C := At(Capability);
+  { the object has three properties, which can be taken apart by the script }
   Result := NewPlainObject;
   CreateDataProperty(Result, KeyOfName(Str[sPromise]), C.Promise, TShouldThrow.kThrowOnError);
   CreateDataProperty(Result, KeyOfName(Str[sResolve]), C.Resolve, TShouldThrow.kThrowOnError);
@@ -258,17 +270,20 @@ function Finish(State: TTagged): Boolean;
 var
   P: PTagged;
 begin
+  { True if that was the last one }
   P := @FixedArray(State).Items[kStateRemaining];
   P^ := Smi(SmiValue(P^) - 1);
   Result := P^ = 0;
 end;
 
+{ what is called when one of the promises is settled }
 function ElementFunction(const A: TArguments): TTagged;
 var
   Cell, State, Value: TTagged;
   Index: LongInt;
   Mode: TElementMode;
 
+  { makes an AggregateError with all the errors, in the variable for caught exceptions }
   procedure Reject;
   begin
     ThrowAllRejected(FixedArray(State).Items[kStateValues]);
@@ -278,6 +293,7 @@ begin
   Result := UndefinedValue;
   Cell := ClosureSlot(A.Callee, kElementIndex)^;
   Index := SmiValue(FixedArray(Cell).Items[0]);
+  { it was called before, or the other of the two was }
   if Index < 0 then
     Exit;
   { each may be called only once }
@@ -289,6 +305,7 @@ begin
   if Mode in [TElementMode.kSettledValue, TElementMode.kSettledReason] then
   begin
     Value := NewPlainObject;
+    { a value has another field than an error }
     if Mode = TElementMode.kSettledValue then
     begin
       CreateDataProperty(Value, KeyOfName(Str[sStatus]), Str[sFulfilled], TShouldThrow.kThrowOnError);
@@ -312,10 +329,12 @@ begin
     Result := Call(PPromiseCapability(At(FixedArray(State).Items[kStateCapability])).Reject, UndefinedValue, Value);
   end
   else
+    { all is over when the last one has come. The values are in the order of the promises, not of their coming }
     Result := Call(PPromiseCapability(At(FixedArray(State).Items[kStateCapability])).Resolve, UndefinedValue,
       FixedArray(State).Items[kStateValues]);
 end;
 
+{ a function that knows its place, the common state and what it has to do }
 function NewElementFunction(Cell, State: TTagged; Mode: TElementMode): TTagged;
 begin
   Result := NewBuiltinClosure(ElementId, EmptyString, 1, 3);
@@ -330,11 +349,13 @@ var
   Capability: TTagged;
   C: PPromiseCapability;
 
+  { all errors in here go to the caller of this }
   procedure Run;
   var
     Resolve, State, Values: TTagged;
     Index: LongInt;
 
+    { one promise of those that were given }
     procedure Visit(Value: TTagged);
     var
       Next, Then_, OnFulfilled, OnRejected, Cell: TTagged;
@@ -364,6 +385,7 @@ var
             OnRejected := NewElementFunction(Cell, State, TElementMode.kError);
         end;
       end;
+      { the next one, whether it has come yet or not }
       Inc(Index);
       Then_ := GetV(Next, KeyOfName(Str[sThen]));
       if not IsCallable(Then_) then
@@ -372,6 +394,7 @@ var
     end;
 
   begin
+    { resolve is asked for once, and used for each value }
     Resolve := GetProperty(A.Receiver, Str[sResolve]);
     if not IsCallable(Resolve) then
       ThrowTypeError(TMessageTemplate.kCalledNonCallable, AsciiString('resolve'));
@@ -397,47 +420,56 @@ begin
   begin
     if IsTerminating then
       Rethrow;
+    { it has no effect if the promise is settled already }
     Call(C.Reject, UndefinedValue, CaughtException);
   end;
   Result := C.Promise;
 end;
 
+{ Promise.all(items): all values, or the first error }
 function PromiseAll(const A: TArguments): TTagged;
 begin
   Result := Combine(A, 'Promise.all', TCombinator.kAll);
 end;
 
+{ Promise.allSettled(items): how each one ended. It never fails }
 function PromiseAllSettled(const A: TArguments): TTagged;
 begin
   Result := Combine(A, 'Promise.allSettled', TCombinator.kAllSettled);
 end;
 
+{ Promise.any(items): the first value, or all errors }
 function PromiseAny(const A: TArguments): TTagged;
 begin
   Result := Combine(A, 'Promise.any', TCombinator.kAny);
 end;
 
+{ Promise.race(items): the first that comes, good or bad }
 function PromiseRace(const A: TArguments): TTagged;
 begin
   Result := Combine(A, 'Promise.race', TCombinator.kRace);
 end;
 
+{ for stack traces: from the function above back to the call of Promise.all }
 function FindCombinator(F: TTagged; out Combinator, Capability: TTagged; out Index: LongInt): Boolean;
 begin
   { a function that was made above }
   Result := (ElementId <> 0) and IsJSFunction(F) and (Shared(JSFunction(F).Shared).FunctionData = Smi(ElementId));
   if not Result then
     Exit;
+  { what the function has to do says which of them made it }
   case TElementMode(SmiValue(ClosureSlot(F, kElementMode)^)) of
     TElementMode.kValue: Combinator := Native(TNativeSlot.sPromiseAll);
     TElementMode.kError: Combinator := Native(TNativeSlot.sPromiseAny);
   else
     Combinator := Native(TNativeSlot.sPromiseAllSettled);
   end;
+  { the number of the promise in the list }
   Index := SmiValue(FixedArray(ClosureSlot(F, kElementIndex)^).Items[0]);
   Capability := FixedArray(ClosureSlot(F, kElementState)^).Items[kStateCapability];
 end;
 
+{ makes Promise }
 procedure InstallPromise;
 var
   F, P: TTagged;
@@ -446,12 +478,14 @@ begin
   { the numbers are the same for all pages, so this is done once }
   if ThunkId = 0 then
   begin
+    { the functions that are made while a script runs }
     ThunkId := RegisterBuiltin(ValueThunk);
     ThrowerId := RegisterBuiltin(Thrower);
     ThenFinallyId := RegisterBuiltin(ThenFinally);
     CatchFinallyId := RegisterBuiltin(CatchFinally);
     ElementId := RegisterBuiltin(ElementFunction);
   end;
+  { the class and what it can do itself }
   P := NewPlainObject;
   F := InstallConstructor(Global, 'Promise', PromiseConstructor, 1, P, TInstanceType.JS_PROMISE, SizeOf(TJSPromise));
   SetNative(TNativeSlot.sPromiseFunction, F);
@@ -462,6 +496,7 @@ begin
   InstallFunction(F, 'race', PromiseRace, 1);
   SetNative(TNativeSlot.sPromiseResolve, InstallFunction(F, 'resolve', PromiseResolveFunction, 1));
   InstallFunction(F, 'reject', PromiseReject, 1);
+  { the newer ones }
   InstallFunction(F, 'withResolvers', PromiseWithResolvers, 0);
   InstallFunction(F, 'try', PromiseTry, 1);
   { kept to see later if a script has changed it }

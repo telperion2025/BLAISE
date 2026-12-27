@@ -170,36 +170,43 @@ begin
   Result := Tell(TConsoleMethod.kGroup, A);
 end;
 
+{ console.groupCollapsed(...): a group that is shown closed }
 function ConsoleGroupCollapsed(const A: TArguments): TTagged;
 begin
   Result := Tell(TConsoleMethod.kGroupCollapsed, A);
 end;
 
+{ console.groupEnd() ends the innermost group }
 function ConsoleGroupEnd(const A: TArguments): TTagged;
 begin
   Result := Tell(TConsoleMethod.kGroupEnd, A);
 end;
 
+{ console.clear() }
 function ConsoleClear(const A: TArguments): TTagged;
 begin
   Result := Tell(TConsoleMethod.kClear, A);
 end;
 
+{ console.count(name) tells how often it was called with this name }
 function ConsoleCount(const A: TArguments): TTagged;
 begin
   Result := Tell(TConsoleMethod.kCount, A);
 end;
 
+{ console.countReset(name) }
 function ConsoleCountReset(const A: TArguments): TTagged;
 begin
   Result := Tell(TConsoleMethod.kCountReset, A);
 end;
 
+{ console.assert(condition, ...) says something only if the condition is false. Whoever listens sees to that }
 function ConsoleAssert(const A: TArguments): TTagged;
 begin
   Result := Tell(TConsoleMethod.kAssert, A);
 end;
 
+{ console.profile and profileEnd begin and end a measurement }
 function ConsoleProfile(const A: TArguments): TTagged;
 begin
   Result := Tell(TConsoleMethod.kProfile, A);
@@ -210,6 +217,7 @@ begin
   Result := Tell(TConsoleMethod.kProfileEnd, A);
 end;
 
+{ console.time(name) starts a clock, and the next two read it }
 function ConsoleTime(const A: TArguments): TTagged;
 begin
   Result := Tell(TConsoleMethod.kTime, A);
@@ -220,18 +228,22 @@ begin
   Result := Tell(TConsoleMethod.kTimeLog, A);
 end;
 
+{ console.timeEnd(name) also stops the clock }
 function ConsoleTimeEnd(const A: TArguments): TTagged;
 begin
   Result := Tell(TConsoleMethod.kTimeEnd, A);
 end;
 
+{ console.timeStamp(name) puts a mark into a measurement }
 function ConsoleTimeStamp(const A: TArguments): TTagged;
 begin
   Result := Tell(TConsoleMethod.kTimeStamp, A);
 end;
 
+{ puts the methods into the console, or into one that console.context has made }
 procedure InstallMethods(V: TTagged);
 begin
+  { unlike elsewhere, these are seen by for in, as the standard for the console wants it }
   InstallFunction(V, 'debug', ConsoleDebug, 0, kNoAttributes);
   InstallFunction(V, 'error', ConsoleError, 0, kNoAttributes);
   InstallFunction(V, 'info', ConsoleInfo, 0, kNoAttributes);
@@ -266,10 +278,12 @@ begin
   InstallMethods(Result);
 end;
 
+{ the console of a page }
 procedure InstallConsole;
 var
   V: TTagged;
 begin
+  { between it and Object.prototype there is an empty object, which the standard asks for }
   V := NewObjectWithPrototype(NewPlainObject);
   InstallValue(Global, 'console', V);
   InstallMethods(V);

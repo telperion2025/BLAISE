@@ -17,15 +17,19 @@ uses
   v8.object_, v8.objects, v8.string_;
 
 const
+  { signs that stay as they are, by the standard }
   kLetters = ['A'..'Z', 'a'..'z', '0'..'9'];
   kMarks = ['-', '_', '.', '!', '~', '*', '''', '(', ')'];
   kReserved = [';', '/', '?', ':', '@', '&', '=', '+', '$', ',', '#'];
+  { those of escape are others }
   kNotEscaped = kLetters + ['@', '*', '_', '+', '-', '.', '/'];
   kHex: array[0..15] of AnsiChar = '0123456789ABCDEF';
 
 type
+  { only ASCII can be in such a set }
   TAsciiSet = set of AnsiChar;
 
+{ URIError: URI malformed }
 procedure ThrowMalformed;
 begin
   ThrowError(TErrorKind.kURIError, TMessageTemplate.kURIMalformed);
@@ -47,6 +51,7 @@ var
   I: LongInt;
   Code: LongWord;
 begin
+  { anything can be given, and becomes a text }
   V := ToString(V);
   C := Chars(V);
   B.Init(C.Length);
@@ -56,11 +61,13 @@ begin
     Code := CodePointAt(C, I);
     { two halves count as one character }
     Inc(I, 1 + Ord(Code > $FFFF));
+    { ASCII }
     if Code < 128 then
       if AnsiChar(Code) in Unescaped then
         B.AddChar(Code)
       else
         AddByte(B, Code)
+    { two bytes }
     else if Code < $800 then
     begin
       AddByte(B, $C0 or Code shr 6);
@@ -75,6 +82,7 @@ begin
       AddByte(B, $80 or Code shr 6 and 63);
       AddByte(B, $80 or Code and 63);
     end
+    { four bytes }
     else
     begin
       AddByte(B, $F0 or Code shr 18);
@@ -99,10 +107,12 @@ var
   var
     High_, Low_: LongInt;
   begin
+    { there must be a % for each byte }
     if (I + 3 > C.Length) or (CharAt(C, I) <> Ord('%')) then
       ThrowMalformed;
     High_ := HexValue(CharAt(C, I + 1));
     Low_ := HexValue(CharAt(C, I + 2));
+    { no digits }
     if (High_ < 0) or (Low_ < 0) then
       ThrowMalformed;
     Inc(I, 3);
@@ -116,12 +126,14 @@ begin
   I := 0;
   while I < C.Length do
   begin
+    { most signs stay as they are }
     if CharAt(C, I) <> Ord('%') then
     begin
       B.AddChar(CharAt(C, I));
       Inc(I);
       Continue;
     end;
+    { needed if the sign must stay as it was }
     Start := I;
     Code := ReadByte;
     { one byte alone }
@@ -157,6 +169,7 @@ begin
     else
       ThrowMalformed;
     end;
+    { the bytes behind the first one }
     while Count > 0 do
     begin
       Next := ReadByte;
@@ -169,26 +182,31 @@ begin
     { written longer than needed, too large, or half a character }
     if (Code < Least) or (Code > $10FFFF) or (Code and $FFFFF800 = $D800) then
       ThrowMalformed;
+    { one or two units }
     B.AddCodePoint(Code);
   end;
   Result := B.Finish;
 end;
 
+{ decodeURI(text): leaves what has a meaning in an address }
 function DecodeUri(const A: TArguments): TTagged;
 begin
   Result := Decode(A[0], kReserved);
 end;
 
+{ decodeURIComponent(text): decodes everything }
 function DecodeUriComponent(const A: TArguments): TTagged;
 begin
   Result := Decode(A[0], []);
 end;
 
+{ encodeURI(text): for a whole address }
 function EncodeUri(const A: TArguments): TTagged;
 begin
   Result := Encode(A[0], kLetters + kMarks + kReserved);
 end;
 
+{ encodeURIComponent(text): for one part of an address }
 function EncodeUriComponent(const A: TArguments): TTagged;
 begin
   Result := Encode(A[0], kLetters + kMarks);
@@ -207,11 +225,14 @@ begin
   V := ToString(A[0]);
   C := Chars(V);
   B.Init(C.Length);
+  { one unit after the other, so halves are written alone }
   for I := 0 to C.Length - 1 do
   begin
     Code := CharAt(C, I);
+    { letters, digits and a few signs }
     if (Code < 128) and (AnsiChar(Code) in kNotEscaped) then
       B.AddChar(Code)
+    { %xx }
     else if Code < 256 then
       AddByte(B, Code)
     else
@@ -243,9 +264,11 @@ var
     if At + Count > C.Length then
       Exit(False);
     Code := 0;
+    { the digits as one number }
     for J := At to At + Count - 1 do
     begin
       Digit := HexValue(CharAt(C, J));
+      { other signs may stand there, which is no error here }
       if Digit < 0 then
         Exit(False);
       Code := Code shl 4 or LongWord(Digit);
@@ -260,6 +283,7 @@ begin
   I := 0;
   while I < C.Length do
   begin
+    { %uxxxx or %xx, and else the sign itself }
     if CharAt(C, I) = Ord('%') then
       if (I + 1 < C.Length) and (CharAt(C, I + 1) = Ord('u')) and ReadDigits(I + 2, 4) then
       begin
@@ -273,12 +297,14 @@ begin
         Inc(I, 3);
         Continue;
       end;
+    { this one is copied }
     B.AddChar(CharAt(C, I));
     Inc(I);
   end;
   Result := B.Finish;
 end;
 
+{ all six are global functions }
 procedure InstallUriFunctions;
 begin
   InstallFunction(Global, 'decodeURI', DecodeUri, 1);

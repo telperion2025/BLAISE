@@ -59,15 +59,18 @@ uses
   v8.contexts, v8.execution, v8.isolate, v8.js_array_buffer, v8.js_objects, v8.map, v8.messages, v8.object_,
   v8.roots, v8.string_;
 
+{ the function that gives the iterator, or an error that names V }
 function GetIteratorMethod(V: TTagged): TTagged;
 begin
   if IsNullOrUndefined(V) then
     ThrowNotIterable(V);
+  { a text has it too, so V need not be an object }
   Result := GetV(V, KeyOfName(Sym[yIterator]));
   if not IsCallable(Result) then
     ThrowNotIterable(V);
 end;
 
+{ calls it }
 function GetIteratorRecord(V, Method: TTagged): TIteratorRecord;
 begin
   { a new one for each time }
@@ -83,12 +86,14 @@ begin
   Result := GetIteratorRecord(V, GetIteratorMethod(V));
 end;
 
+{ for an object that is an iterator already }
 function GetIteratorDirect(V: TTagged): TIteratorRecord;
 begin
   Result.Iterator := V;
   Result.Next := GetProperty(V, Str[sNext]);
 end;
 
+{ False at the end }
 function IteratorStep(const R: TIteratorRecord; out Value: TTagged): Boolean;
 var
   Step: TTagged;
@@ -97,19 +102,23 @@ begin
   { the short way without an object for each step }
   if (R.Next = Native(TNativeSlot.sArrayIteratorNext)) and HasType(R.Iterator, TInstanceType.JS_ARRAY_ITERATOR) then
     Exit(ArrayIteratorStep(R.Iterator, Value));
+  { next may be any function }
   Step := Call(R.Next, R.Iterator);
   if not IsReceiver(Step) then
     ThrowTypeError(TMessageTemplate.kIteratorResultNotAnObject, Step);
+  { done is asked first, and value only if there is one }
   if ToBoolean(GetProperty(Step, Str[sDone])) then
     Exit(False);
   Value := GetProperty(Step, Str[sValue]);
   Result := True;
 end;
 
+{ for a loop that ends early }
 procedure IteratorClose(Iterator: TTagged);
 var
   Method, Answer: TTagged;
 begin
+  { return is optional }
   Method := GetMethod(Iterator, KeyOfName(Str[sReturn]));
   if Method = UndefinedValue then
     Exit;
@@ -119,6 +128,7 @@ begin
     ThrowTypeError(TMessageTemplate.kIteratorResultNotAnObject, Answer);
 end;
 
+{ the same when an error is on its way, which must not be lost }
 procedure IteratorCloseAndRethrow(Iterator: TTagged);
 var
   Saved: TTagged;
@@ -127,6 +137,7 @@ var
   var
     Method: TTagged;
   begin
+    { errors from here do not count }
     Method := GetMethod(Iterator, KeyOfName(Str[sReturn]));
     if Method <> UndefinedValue then
       Call(Method, Iterator);
@@ -136,12 +147,15 @@ begin
   Saved := CaughtException;
   { when the script is stopped nothing of it may run any more }
   if not IsTerminating then
+    { whatever happens, the first error goes on }
     TryRun(Try_);
   Throw(Saved);
 end;
 
+{ calls P for each value that V gives }
 procedure ForEachIn(V: TTagged; P: TValueVisitor);
 var
+  { True while P runs }
   R: TIteratorRecord;
   IsInside: Boolean;
 
@@ -160,14 +174,17 @@ var
 
 begin
   IsInside := False;
+  { this is outside, as there is nothing to close yet }
   R := GetIteratorRecord(V);
   if TryRun(Run) then
     Exit;
+  { P threw }
   if IsInside then
     IteratorCloseAndRethrow(R.Iterator);
   Rethrow;
 end;
 
+{ all values as a FixedArray }
 function IterableToList(V: TTagged): TTagged;
 var
   I: LongInt;
@@ -182,9 +199,11 @@ begin
         FixedArray(Result).Items[I] := UndefinedValue;
     Exit;
   end;
+  { the long way for everything else }
   Result := IterableToList(V, GetIteratorMethod(V));
 end;
 
+{ the same with an iterator function that is known already }
 function IterableToList(V, Method: TTagged): TTagged;
 var
   R: TIteratorRecord;
@@ -196,20 +215,24 @@ begin
   Count := 0;
   while IteratorStep(R, Value) do
   begin
+    { no room for more }
     if Count = FixedArray(Result).Length then
       { it is not known how many there are }
       Result := CopyFixedArray(Result, Count, Count * 2 + 8);
     FixedArray(Result).Items[Count] := Value;
     Inc(Count);
   end;
+  { without the empty places at the end }
   Result := CopyFixedArray(Result, Count, Count);
 end;
 
+{ the values 0 to length - 1 of an object like an array }
 function ListFromArrayLike(V: TTagged): TTagged;
 var
   I, Length: LongInt;
   Count: Double;
 begin
+  { a text will not do here }
   if not IsReceiver(V) then
     ThrowTypeError(TMessageTemplate.kCalledOnNonObject, InternalizeAscii('CreateListFromArrayLike'));
   { the elements can be copied at once }
@@ -233,6 +256,7 @@ end;
 
 { --- arrays --- }
 
+{ what values, keys and entries of an array give }
 function NewArrayIterator(V: TTagged; Kind: LongInt): TTagged;
 var
   P: PJSArrayIterator;
@@ -240,10 +264,12 @@ begin
   Result := NewJSObjectFromMap(Native(TNativeSlot.sArrayIteratorMap));
   P := At(Result);
   P.Iterated := V;
+  { no index was given yet }
   P.NextIndex := 0;
   P.Kind := Smi(Kind);
 end;
 
+{ the next step for arrays, typed arrays and objects like arrays }
 function ArrayIteratorStep(Iterator: TTagged; out Value: TTagged): Boolean;
 var
   P: PJSArrayIterator;
@@ -252,6 +278,7 @@ var
   E: PFixedArray;
   I: LongInt;
 begin
+  { the iterated object goes away at the end }
   P := At(Iterator);
   V := P.Iterated;
   Value := UndefinedValue;
@@ -263,6 +290,7 @@ begin
   begin
     I := SmiValue(P.NextIndex);
     E := FixedArray(JSObject(V).Elements);
+    { the value lies there and is no hole }
     if (I < ArrayLength(V)) and (E.Map = Maps[TInstanceType.FIXED_ARRAY]) and (I < E.Length) and
       (E.Items[I] <> TheHoleValue) then
     begin
@@ -287,6 +315,7 @@ begin
     P.Iterated := UndefinedValue;
     Exit(False);
   end;
+  { the index as a value }
   Key := NewNumber(Index);
   P.NextIndex := NewNumber(Index + 1);
   if P.Kind = Smi(kIterateKeys) then
@@ -294,12 +323,14 @@ begin
     Value := Key;
     Exit(True);
   end;
+  { this may run a getter }
   Value := GetProperty(V, KeyOfNumber(Index), V);
   if P.Kind = Smi(kIterateEntries) then
     Value := NewArray([Key, Value]);
   Result := True;
 end;
 
+{ true if the property is still what it was at first }
 function HasValue(V, Name, Value: TTagged): Boolean;
 var
   P: TOwnProperty;
@@ -307,6 +338,7 @@ begin
   Result := GetOwn(V, KeyOfName(Name), P) and (P.Kind = TPropertyKind.kData) and (P.Value = Value);
 end;
 
+{ so nothing of the script would run in between }
 function IsArrayIterationIntact(V: TTagged): Boolean;
 var
   P: TOwnProperty;

@@ -16,6 +16,7 @@ procedure InstallGlobalEval;
 
 implementation
 
+{ the modules of the engine that are needed here }
 uses
   v8.builtins, v8.compiler, v8.contexts, v8.dictionary, v8.execution, v8.frames, v8.globals, v8.install, v8.isolate,
     v8.iterator,
@@ -62,21 +63,25 @@ begin
   JSFunction(Result).Map := MapWithPrototype(JSFunction(Result).Map, Prototype);
 end;
 
+{ new Function(a, b, body): the source is put together from the arguments }
 function FunctionConstructor(const A: TArguments): TTagged;
 begin
   Result := CreateDynamicFunction(A, 'function');
 end;
 
+{ the same for generators. A script gets at it only by way of such a function }
 function GeneratorFunctionConstructor(const A: TArguments): TTagged;
 begin
   Result := CreateDynamicFunction(A, 'function*');
 end;
 
+{ the same for async functions }
 function AsyncFunctionConstructor(const A: TArguments): TTagged;
 begin
   Result := CreateDynamicFunction(A, 'async function');
 end;
 
+{ the same for async generators }
 function AsyncGeneratorFunctionConstructor(const A: TArguments): TTagged;
 begin
   Result := CreateDynamicFunction(A, 'async function*');
@@ -122,12 +127,14 @@ begin
     Map := Native(TNativeSlot.sBoundConstructorMap);
   Map := MapWithPrototype(Map, GetPrototypeOf(Target));
   Bound := EmptyFixedArray;
+  { the arguments that are fixed from now on }
   if A.Count > 1 then
   begin
     Bound := NewFixedArray(A.Count - 1);
     for I := 1 to A.Count - 1 do
       FixedArray(Bound).Items[I - 1] := A[I];
   end;
+  { what is called, with which this and which arguments }
   Result := NewJSObjectFromMap(Map);
   P := At(Result);
   P.Target := Target;
@@ -174,18 +181,21 @@ var
 begin
   if HasType(V, TInstanceType.JS_FUNCTION) then
   begin
+    { only plain functions that are not strict have arguments and caller }
     F := Shared(JSFunction(V).Shared);
     if (TFunctionKind(F.Kind) = TFunctionKind.kNormalFunction) and (F.Flags * [TSharedFlag.kIsStrict,
       TSharedFlag.kIsNative] = [])
       then
       Exit;
   end;
+  { everyone else gets an error, as the standard asks for it }
   ThrowTypeError(TMessageTemplate.kStrictPoisonPill);
 end;
 
 { the innermost call of the function that has not ended, if there is one }
 function FindFrame(F: TTagged; out Frame: TFrameIterator): Boolean;
 begin
+  { goes along the stack from the innermost call outwards }
   Frame.Init;
   while not Frame.IsDone do
   begin
@@ -196,21 +206,25 @@ begin
   Result := False;
 end;
 
+{ f.arguments: the arguments of the call that is running }
 function GetArguments(const A: TArguments): TTagged;
 var
   Frame: TFrameIterator;
 begin
   CheckLegacy(A.Receiver);
+  { it is not running now }
   if not FindFrame(A.Receiver, Frame) then
     Exit(NullValue);
   { the object is made anew each time, as nobody kept it }
   Result := NewJSObjectFromMap(Native(TNativeSlot.sSloppyArgumentsMap));
+  { how many there are, the function itself, and values() for going through them }
   JSObject(Result).Fields[0] := Smi(FrameArgumentCount(Frame.Base));
   JSObject(Result).Fields[1] := A.Receiver;
   JSObject(Result).Fields[2] := Native(TNativeSlot.sArrayProtoValues);
   JSObject(Result).Elements := FrameArguments(Frame.Base, 0);
 end;
 
+{ f.caller: who has called the function }
 function GetCaller(const A: TArguments): TTagged;
 var
   Frame: TFrameIterator;
@@ -275,14 +289,17 @@ begin
   SetNative(TNativeSlot.sFunctionFunction, F);
   { calls through these two do not show in a stack }
   HideInStacks(InstallFunction(P, 'apply', ProtoApply, 2));
+  { bind makes a new function, so it stays visible }
   InstallFunction(P, 'bind', ProtoBind, 1);
   HideInStacks(InstallFunction(P, 'call', ProtoCall, 1));
   InstallFunction(P, 'toString', ProtoToString, 0);
+  { the two from old times }
   InstallAccessor(P, 'arguments', GetArguments, SetLegacy);
   InstallAccessor(P, 'caller', GetCaller, SetLegacy);
   SetNative(TNativeSlot.sFunctionHasInstance, InstallFunction(P, Sym[yHasInstance], '[Symbol.hasInstance]',
     ProtoHasInstance, 1, kDontEnum or kDontDelete or kReadOnly));
 
+  { the three other kinds of functions, each with a prototype of its own }
   InstallRelative('GeneratorFunction', GeneratorFunctionConstructor, TNativeSlot.sGeneratorFunctionPrototype,
     TNativeSlot.sGeneratorFunction, TNativeSlot.sGeneratorPrototype);
   InstallRelative('AsyncGeneratorFunction', AsyncGeneratorFunctionConstructor,

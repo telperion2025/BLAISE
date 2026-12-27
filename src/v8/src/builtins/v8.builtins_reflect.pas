@@ -28,6 +28,7 @@ begin
     ThrowTypeError(TMessageTemplate.kCalledOnNonObject, InternalizeAscii(Method));
 end;
 
+{ Reflect.defineProperty(object, key, descriptor) }
 function ReflectDefineProperty(const A: TArguments): TTagged;
 var
   V: TTagged;
@@ -41,6 +42,7 @@ begin
   Result := ToBoolean_(DefineOwnProperty(V, K, D, TShouldThrow.kDontThrow));
 end;
 
+{ Reflect.deleteProperty(object, key), the same as delete but with an answer }
 function ReflectDeleteProperty(const A: TArguments): TTagged;
 var
   V: TTagged;
@@ -49,16 +51,19 @@ begin
   Result := ToBoolean_(DeleteProperty(V, ToPropertyKey(A[1]), TShouldThrow.kDontThrow));
 end;
 
+{ Reflect.apply(function, this, arguments) }
 function ReflectApply(const A: TArguments): TTagged;
 var
   List: TTagged;
 begin
   if not IsCallable(A[0]) then
     ThrowTargetNonFunction('Function.prototype.apply', A[0]);
+  { anything with a length and elements will do }
   List := ListFromArrayLike(A[2]);
   Result := CallFunction(A[0], A[1], @FixedArray(List).Items, FixedArray(List).Length);
 end;
 
+{ Reflect.construct(class, arguments, newTarget) }
 function ReflectConstruct(const A: TArguments): TTagged;
 var
   List, NewTarget: TTagged;
@@ -71,10 +76,12 @@ begin
     NewTarget := A[2];
   if not IsConstructor(NewTarget) then
     ThrowTypeError(TMessageTemplate.kNotConstructor, NewTarget);
+  { this comes after the checks, as it can run a script }
   List := ListFromArrayLike(A[1]);
   Result := ConstructFunction(A[0], @FixedArray(List).Items, FixedArray(List).Length, NewTarget);
 end;
 
+{ Reflect.get(object, key, receiver) }
 function ReflectGet(const A: TArguments): TTagged;
 var
   V, Receiver: TTagged;
@@ -87,6 +94,7 @@ begin
   Result := GetProperty(V, ToPropertyKey(A[1]), Receiver);
 end;
 
+{ Reflect.getOwnPropertyDescriptor(object, key) }
 function ReflectGetOwnPropertyDescriptor(const A: TArguments): TTagged;
 var
   V: TTagged;
@@ -99,11 +107,13 @@ begin
     Result := UndefinedValue;
 end;
 
+{ Reflect.getPrototypeOf(object) }
 function ReflectGetPrototypeOf(const A: TArguments): TTagged;
 begin
   Result := GetPrototypeOf(Target(A, 'Reflect.getPrototypeOf'));
 end;
 
+{ Reflect.has(object, key), the same as in }
 function ReflectHas(const A: TArguments): TTagged;
 var
   V: TTagged;
@@ -112,6 +122,7 @@ begin
   Result := ToBoolean_(HasProperty(V, ToPropertyKey(A[1])));
 end;
 
+{ Reflect.isExtensible(object) }
 function ReflectIsExtensible(const A: TArguments): TTagged;
 begin
   Result := ToBoolean_(IsExtensible(Target(A, 'Reflect.isExtensible')));
@@ -126,11 +137,13 @@ begin
   Result := NewArrayWithElements(Keys, FixedArray(Keys).Length);
 end;
 
+{ Reflect.preventExtensions(object) }
 function ReflectPreventExtensions(const A: TArguments): TTagged;
 begin
   Result := ToBoolean_(PreventExtensions(Target(A, 'Reflect.preventExtensions'), TShouldThrow.kDontThrow));
 end;
 
+{ Reflect.set(object, key, value, receiver) }
 function ReflectSet(const A: TArguments): TTagged;
 var
   V, Receiver: TTagged;
@@ -145,16 +158,19 @@ begin
   Result := ToBoolean_(SetProperty(V, K, A[2], Receiver, TShouldThrow.kDontThrow));
 end;
 
+{ Reflect.setPrototypeOf(object, prototype) }
 function ReflectSetPrototypeOf(const A: TArguments): TTagged;
 var
   V: TTagged;
 begin
   V := Target(A, 'Reflect.setPrototypeOf');
+  { null is a prototype too: it ends the chain }
   if not IsReceiver(A[1]) and (A[1] <> NullValue) then
     ThrowTypeError(TMessageTemplate.kProtoObjectOrNull, A[1]);
   Result := ToBoolean_(SetPrototypeOf(V, A[1], TShouldThrow.kDontThrow));
 end;
 
+{ Reflect is no class but an object with functions }
 procedure InstallReflect;
 var
   V: TTagged;
@@ -168,6 +184,7 @@ begin
   { calls through these two do not show in a stack }
   HideInStacks(Native(TNativeSlot.sReflectApply));
   HideInStacks(Native(TNativeSlot.sReflectConstruct));
+  { one for each thing that a proxy can catch }
   InstallFunction(V, 'get', ReflectGet, 2);
   InstallFunction(V, 'getOwnPropertyDescriptor', ReflectGetOwnPropertyDescriptor, 2);
   InstallFunction(V, 'getPrototypeOf', ReflectGetPrototypeOf, 1);
@@ -216,11 +233,13 @@ begin
   Result := UndefinedValue;
 end;
 
+{ Proxy.revocable(target, handler) also gives a function that turns the proxy off }
 function ProxyRevocable(const A: TArguments): TTagged;
 var
   Proxy, Revoke: TTagged;
 begin
   Proxy := MakeProxy(A);
+  { that function knows the proxy, and forgets it after the first call }
   Revoke := NewBuiltinClosure(RevokeId, EmptyString, 0, 1);
   ClosureSlot(Revoke, 0)^ := Proxy;
   Result := NewPlainObject;
@@ -228,10 +247,12 @@ begin
   AddProperty(Result, KeyOfName(Str[sRevoke]), Revoke, 0);
 end;
 
+{ Proxy has no prototype, as each proxy shows that of its target }
 procedure InstallProxy;
 var
   F: TTagged;
 begin
+  { the number is the same for all pages }
   if RevokeId < 0 then
     RevokeId := RegisterBuiltin(ProxyRevoke);
   F := InstallConstructorWithoutPrototype(Global, 'Proxy', ProxyConstructor, 2);

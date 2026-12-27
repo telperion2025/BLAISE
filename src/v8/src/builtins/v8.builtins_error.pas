@@ -79,8 +79,10 @@ begin
   SetOwnProperty(A[0], KeyOfName(Str[sStack]), Native(TNativeSlot.sErrorStackAccessors), kDontEnum, True);
 end;
 
+{ toString() of errors: the name, a colon and the message }
 function ProtoToString(const A: TArguments): TTagged;
 begin
+  { any object will do, it need not be an error }
   if not IsReceiver(A.Receiver) then
     ThrowTypeError(TMessageTemplate.kIncompatibleMethodReceiver, InternalizeAscii('Error.prototype.toString'),
       A.Receiver);
@@ -104,13 +106,16 @@ begin
   end;
 end;
 
+{ writing to stack puts a plain value in its place, and nothing is worked out any more }
 function SetStack(const A: TArguments): TTagged;
 begin
   Result := UndefinedValue;
+  { a proxy has no stack of its own }
   if IsReceiver(A.Receiver) and (TypeOf(A.Receiver) <> TInstanceType.JS_PROXY) then
     SetOwnProperty(A.Receiver, KeyOfName(Sym[yErrorStack]), A[0], kDontEnum);
 end;
 
+{ makes Error and all that inherit from it }
 procedure InstallErrors;
 var
   Base, Getter, Setter: TTagged;
@@ -151,6 +156,7 @@ begin
   HideInStacks(Getter);
   HideInStacks(Setter);
   SetNative(TNativeSlot.sErrorStackAccessors, NewAccessorPair(Getter, Setter));
+  { they differ in their names and in what their constructors take }
   Install('AggregateError', TNativeSlot.sAggregateErrorFunction, AggregateErrorConstructor, 2);
   Install('EvalError', TNativeSlot.sEvalErrorFunction, ErrorConstructor, 1);
   Install('RangeError', TNativeSlot.sRangeErrorFunction, ErrorConstructor, 1);

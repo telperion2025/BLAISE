@@ -57,6 +57,7 @@ type
     procedure CheckRaw;
   end;
 
+{ begins at the start of the text }
 procedure TJsonParser.Init(ASource: TTagged);
 begin
   Source := ASource;
@@ -69,6 +70,7 @@ end;
 function TokenOf(C: LongWord): TJsonToken;
 begin
   case C of
+    { a value can only begin with one of these }
     Ord('"'): Result := TJsonToken.kString;
     Ord('-'), Ord('0')..Ord('9'): Result := TJsonToken.kNumber;
     9, 10, 13, 32: Result := TJsonToken.kWhitespace;
@@ -115,8 +117,10 @@ begin
     Inc(Position);
 end;
 
+{ takes it, or says what is wrong }
 procedure TJsonParser.Expect(Token: TJsonToken; Template: TMessageTemplate);
 begin
+  { white space is passed over }
   NextToken;
   if Next <> Token then
     FailWith(Template);
@@ -151,6 +155,7 @@ begin
     end;
     Inc(I);
   end;
+  { the message has the place, the line and the column }
   ThrowAt(Self, Template, Smi(Position), Smi(Line), Smi(1 + Position - LineStart));
 end;
 
@@ -187,11 +192,13 @@ begin
       Position - kContext, Count), 0);
 end;
 
+{ what is here does not belong here }
 procedure TJsonParser.FailHere;
 begin
   FailAtToken(TokenAt(Position));
 end;
 
+{ one of the words true, false and null, letter by letter }
 procedure TJsonParser.ScanLiteral(Literal: PAnsiChar);
 begin
   while Literal^ <> #0 do
@@ -203,6 +210,7 @@ begin
   end;
 end;
 
+{ the value of a hexadecimal digit, or -1 }
 function HexDigit(C: LongWord): LongInt;
 begin
   case C of
@@ -214,6 +222,7 @@ begin
   end;
 end;
 
+{ a text in quotes. Position is behind the first quote }
 function TJsonParser.ScanString: TTagged;
 var
   Start, I, Digit: LongInt;
@@ -227,6 +236,7 @@ begin
     if Position >= Text.Length then
       FailWith(TMessageTemplate.kJsonParseUnterminatedString);
     C := CharAt(Text, Position);
+    { the end of the text }
     if C = Ord('"') then
     begin
       Inc(Position);
@@ -248,10 +258,12 @@ begin
     if not HasEscapes then
       B.Init;
     HasEscapes := True;
+    { the part between two escapes }
     B.AddChars(Text, Start, Position);
     Inc(Position);
     if (Position >= Text.Length) or (CharAt(Text, Position) > 255) then
       FailHere;
+    { what the character behind the backslash stands for }
     C := CharAt(Text, Position);
     case C of
       Ord('"'), Ord('\'), Ord('/'): Value := C;
@@ -260,12 +272,14 @@ begin
       Ord('n'): Value := 10;
       Ord('f'): Value := 12;
       Ord('r'): Value := 13;
+      { four hexadecimal digits follow }
       Ord('u'):
         begin
           Value := 0;
           for I := 1 to 4 do
           begin
             Inc(Position);
+            { the end of the text is no digit either }
             Digit := -1;
             if Position < Text.Length then
               Digit := HexDigit(CharAt(Text, Position));
@@ -285,11 +299,13 @@ begin
   until False;
 end;
 
+{ a number. It is read here only to find its end, except for small whole ones }
 function TJsonParser.ParseNumber: TTagged;
 var
   Start, Value: LongInt;
   IsNegative: Boolean;
 
+  { the difference is below 0 for smaller characters, which is very large without a sign }
   function IsDigit: Boolean;
   begin
     Result := (Position < Text.Length) and (LongWord(CharAt(Text, Position) - Ord('0')) <= 9);
@@ -301,11 +317,13 @@ var
   end;
 
 begin
+  { a minus can come first, but no plus }
   Start := Position;
   IsNegative := IsAt('-');
   if IsNegative then
     Inc(Position);
   Value := 0;
+  { 0 may not be followed by another digit }
   if IsAt('0') then
   begin
     Inc(Position);
@@ -329,10 +347,12 @@ begin
   if not IsAt('.') and not IsAt('e') and not IsAt('E') and (Position - Start <= 9) and
     ((Value <> 0) or not IsNegative) then
   begin
+    { at most nine digits always fit }
     if IsNegative then
       Value := -Value;
     Exit(Smi(Value));
   end;
+  { a fraction needs at least one digit }
   if IsAt('.') then
   begin
     Inc(Position);
@@ -341,6 +361,7 @@ begin
     while IsDigit do
       Inc(Position);
   end;
+  { an exponent, with or without a sign }
   if IsAt('e') or IsAt('E') then
   begin
     Inc(Position);
@@ -364,18 +385,21 @@ begin
   FixedArray(Result).Items[1] := Value;
 end;
 
+{ a list in brackets }
 function TJsonParser.ParseArray(out Node: TTagged): TTagged;
 var
   Value, ValueNode: TTagged;
 begin
   Node := UndefinedValue;
   Result := NewArray([]);
+  { a second array with the source of each value goes along, if somebody wants to know }
   if HasNodes then
     Node := NewArray([]);
   { behind the bracket }
   Inc(Position);
   if Accept(TJsonToken.kRightBracket) then
     Exit;
+  { a comma behind the last value is not allowed, as a value has to follow it }
   repeat
     Value := ParseValue(ValueNode);
     ArrayPush(Result, Value);
@@ -385,6 +409,7 @@ begin
   Expect(TJsonToken.kRightBracket, TMessageTemplate.kJsonParseExpectedCommaOrRBrack);
 end;
 
+{ a list of names and values in braces }
 function TJsonParser.ParseObject(out Node: TTagged): TTagged;
 var
   Value, ValueNode: TTagged;
@@ -393,6 +418,7 @@ var
 begin
   Node := UndefinedValue;
   Result := NewPlainObject;
+  { the second object has the sources, under the same names }
   if HasNodes then
     Node := NewObjectWithPrototype(NullValue);
   Inc(Position);
@@ -431,6 +457,7 @@ begin
         Inc(Position);
         Result := ScanString;
       end;
+    { the three words }
     TJsonToken.kTrue:
       begin
         ScanLiteral('true');
@@ -446,6 +473,7 @@ begin
         ScanLiteral('null');
         Result := NullValue;
       end;
+    { these two make their own nodes }
     TJsonToken.kLeftBrace:
       Exit(ParseObject(Node));
     TJsonToken.kLeftBracket:
@@ -454,10 +482,12 @@ begin
     FailHere;
   end;
   Node := UndefinedValue;
+  { of a simple value the source is kept as it was written }
   if HasNodes then
     Node := SubString(Source, Start, Position);
 end;
 
+{ one value, and nothing behind it but white space }
 function TJsonParser.ParseWhole(out Node: TTagged): TTagged;
 begin
   Result := ParseValue(Node);
@@ -469,6 +499,7 @@ procedure TJsonParser.CheckRaw;
 var
   Node: TTagged;
 begin
+  { not even white space may stand around it }
   Next := TokenAt(Position);
   if Next = TJsonToken.kEnd then
     ThrowError(TErrorKind.kSyntaxError, TMessageTemplate.kInvalidRawJsonValue);
@@ -479,6 +510,7 @@ begin
     ThrowError(TErrorKind.kSyntaxError, TMessageTemplate.kInvalidRawJsonValue);
 end;
 
+{ for the engine itself, without a function }
 function ParseJSON(Text: TTagged): TTagged;
 var
   P: TJsonParser;
@@ -507,11 +539,13 @@ var
       Result := P.Value;
   end;
 
+  { one property is worked on, and gets its new value }
   procedure Visit(const K: TPropertyKey);
   var
     NewValue: TTagged;
   begin
     NewValue := Internalize(Value, K, Reviver, PairAt(K));
+    { the function takes a property away by giving undefined }
     if NewValue = UndefinedValue then
       DeleteProperty(Value, K, TShouldThrow.kDontThrow)
     else
@@ -519,6 +553,7 @@ var
   end;
 
 begin
+  { a function could build something endless }
   CheckStack;
   Value := GetProperty(Holder, Key, Holder);
   Node := 0;
@@ -539,6 +574,7 @@ begin
     end
     else
     begin
+      { an object by its names. The list is made before the function can change anything }
       Keys := OwnPropertyKeys(Value, [TKeyFilter.kStrings, TKeyFilter.kEnumerable]);
       for J := 0 to FixedArray(Keys).Length - 1 do
         Visit(ToPropertyKey(FixedArray(Keys).Items[J]));
@@ -550,6 +586,7 @@ begin
   Result := Call(Reviver, Holder, ToString(KeyToValue(Key)), Value, Context);
 end;
 
+{ JSON.parse(text, function) }
 function JSONParse(const A: TArguments): TTagged;
 var
   P: TJsonParser;
@@ -557,8 +594,10 @@ var
 begin
   Text := ToString(A[0]);
   P.Init(Text);
+  { only with a function are the sources of any interest }
   P.HasNodes := IsCallable(A[1]);
   Result := P.ParseWhole(Node);
+  { this is all without a function }
   if not P.HasNodes then
     Exit;
   { the outermost value is in an object too, under an empty name }
@@ -596,6 +635,7 @@ type
     procedure WriteObject(V, Key: TTagged);
   end;
 
+{ a new writer. AReplacer is a function, a list of names or something that does not matter }
 procedure TJsonWriter.Init(AReplacer, Space: TTagged);
 begin
   Text.Init(256);
@@ -604,6 +644,7 @@ begin
   Gap := 0;
   Depth := 0;
   Innermost := nil;
+  { the second argument of stringify }
   if IsCallable(AReplacer) then
     Replacer := AReplacer
   else if IsArray(AReplacer) then
@@ -619,6 +660,7 @@ var
   K: TPropertyKey;
 begin
   Keys := NewArray([]);
+  { an object without a prototype serves as a set }
   Seen := NewObjectWithPrototype(NullValue);
   Length := LengthOfArrayLike(List);
   I := 0;
@@ -633,6 +675,7 @@ begin
     else if not IsString(V) then
       Continue;
     K := ToPropertyKey(V);
+    { the same name a second time }
     if HasOwnProperty(Seen, K) then
       Continue;
     CreateDataProperty(Seen, K, TrueValue, TShouldThrow.kDontThrow);
@@ -648,11 +691,13 @@ var
   B: TStringBuilder;
   Count: Double;
 begin
+  { new String(' ') works like the text itself }
   if HasType(Space, TInstanceType.JS_PRIMITIVE_WRAPPER) then
     if IsString(PJSPrimitiveWrapper(At(Space)).Value) then
       Space := ToString(Space)
     else if IsNumber(PJSPrimitiveWrapper(At(Space)).Value) then
       Space := ToNumber(Space);
+  { a text is used as it is, but not more than ten characters of it }
   if IsString(Space) then
   begin
     if StringLength(Space) > kMaximum then
@@ -662,6 +707,7 @@ begin
   end
   else if IsNumber(Space) then
   begin
+    { ten spaces at most }
     Count := ToInteger(Space);
     if Count > kMaximum then
       Count := kMaximum;
@@ -684,11 +730,13 @@ var
 begin
   if Gap = 0 then
     Exit;
+  { the gap once for each level }
   Text.AddChar(10);
   for I := 1 to Depth do
     Text.AddString(Gap);
 end;
 
+{ a text in quotes, with escapes where they are needed }
 procedure TJsonWriter.WriteString(V: TTagged);
 const
   kHex: array[0..15] of AnsiChar = '0123456789abcdef';
@@ -702,6 +750,7 @@ begin
   T := Chars(V);
   Start := 0;
   I := 0;
+  { the text is copied in pieces that need no escape }
   while I < T.Length do
   begin
     C := CharAt(T, I);
@@ -722,6 +771,7 @@ begin
     Inc(I);
     Start := I;
     Text.AddChar(Ord('\'));
+    { five have a short escape, all others are written with their number }
     case C of
       Ord('"'): Escape := '"';
       Ord('\'): Escape := '\';
@@ -752,11 +802,14 @@ function ConstructorName(V: TTagged): TTagged;
 var
   F: TTagged;
 begin
+  { a proxy could run a function when it is asked }
   if TypeOf(V) <> TInstanceType.JS_PROXY then
   begin
+    { the tag is what the object calls itself }
     F := DataProperty(V, Sym[yToStringTag]);
     if IsString(F) and (StringLength(F) > 0) then
       Exit(F);
+    { or else the name of its class }
     F := DataProperty(V, Str[sConstructor]);
     if IsReceiver(F) and IsJSFunction(F) then
     begin
@@ -775,8 +828,10 @@ var
   B: TStringBuilder;
   Count, I: LongInt;
 
+  { the property by which one gets from one object to the next }
   procedure AddKey(K: TTagged);
   begin
+    { a number is a place in an array }
     if IsSmi(K) then
     begin
       B.AddAscii('index ');
@@ -792,6 +847,7 @@ var
     end;
   end;
 
+  { one line of the message, for one object of the circle }
   procedure AddLine(Index: LongInt);
   var
     L: PLevel;
@@ -809,6 +865,7 @@ var
   end;
 
 begin
+  { looks for the same object further out }
   First := Innermost;
   Count := 1;
   while (First <> nil) and (First.Value <> Value) do
@@ -816,8 +873,10 @@ begin
     First := First.Previous;
     Inc(Count);
   end;
+  { it is not within itself }
   if First = nil then
     Exit;
+  { the message draws the circle with its names }
   B.Init;
   B.AddAscii(#10'    --> starting at object with constructor ''');
   B.AddString(ConstructorName(Value));
@@ -829,22 +888,26 @@ begin
     AddLine(I);
     Inc(I);
   end;
+  { the middle of a long circle is left out }
   if Count > I + 1 then
   begin
     B.AddAscii(#10'    |     ...');
     I := Count - 1;
   end;
+  { the last one is always shown }
   while I < Count do
   begin
     AddLine(I);
     Inc(I);
   end;
+  { and the property that leads back to the first }
   B.AddAscii(#10'    --- ');
   AddKey(Key);
   B.AddAscii(' closes the circle');
   ThrowTypeError(TMessageTemplate.kCircularStructure, B.Finish);
 end;
 
+{ an array in brackets. Key is its own name, for a message about circles }
 procedure TJsonWriter.WriteArray(V, Key: TTagged);
 var
   Level: TLevel;
@@ -852,6 +915,7 @@ var
   Count: Double;
 begin
   CheckCircle(Key, V);
+  { this level is known to those within, and lives only as long as this call }
   Level.Previous := Innermost;
   Level.Key := Key;
   Level.Value := V;
@@ -874,6 +938,7 @@ begin
       Text.AddAscii('null');
     Inc(I);
   end;
+  { the closing bracket stands as far left as the line with the opening one }
   Dec(Depth);
   if Length > 0 then
     NewLine;
@@ -881,6 +946,7 @@ begin
   Innermost := Level.Previous;
 end;
 
+{ an object in braces }
 procedure TJsonWriter.WriteObject(V, Key: TTagged);
 var
   Level: TLevel;
@@ -889,6 +955,7 @@ var
   IsFirst: Boolean;
   Items: PTagged;
 begin
+  { the same as for an array }
   CheckCircle(Key, V);
   Level.Previous := Innermost;
   Level.Key := Key;
@@ -905,10 +972,12 @@ begin
   end
   else
   begin
+    { or all names that for in would show, without those of the prototype }
     List := OwnPropertyKeys(V, [TKeyFilter.kStrings, TKeyFilter.kEnumerable]);
     Count := FixedArray(List).Length;
   end;
   Items := @FixedArray(List).Items;
+  { undefined and functions leave no trace in an object }
   for I := 0 to Count - 1 do
   begin
     Name := Items[I];
@@ -919,12 +988,14 @@ begin
       IsFirst := False;
   end;
   Dec(Depth);
+  { an empty object stays on one line }
   if not IsFirst then
     NewLine;
   Text.AddChar(Ord('}'));
   Innermost := Level.Previous;
 end;
 
+{ writes a value of any kind. False if it has none in JSON }
 function TJsonWriter.Write(Value, Key: TTagged; IsProperty, IsFirst: Boolean): Boolean;
 var
   F, Holder, Initial: TTagged;
@@ -934,6 +1005,7 @@ var
   begin
     if not IsProperty then
       Exit;
+    { a comma comes before each but the first }
     if not IsFirst then
       Text.AddChar(Ord(','));
     NewLine;
@@ -943,6 +1015,7 @@ var
       Text.AddChar(Ord(' '));
   end;
 
+  { a simple value, with its name before it }
   procedure WriteText(V: TTagged);
   begin
     WriteKey;
@@ -951,6 +1024,7 @@ var
 
 begin
   CheckStack;
+  { kept to see whether a function has replaced it }
   Initial := Value;
   { the object can say itself what is to be written }
   if IsReceiver(Value) or IsBigInt(Value) then
@@ -975,6 +1049,7 @@ begin
   { out of the object around it }
   if HasType(Value, TInstanceType.JS_PRIMITIVE_WRAPPER) then
   begin
+    { new Number(1) is written like 1 }
     F := PJSPrimitiveWrapper(At(Value)).Value;
     if IsString(F) then
       Value := ToString(Value)
@@ -984,6 +1059,7 @@ begin
       Value := F;
   end;
   Result := True;
+  { NaN and the infinities become null }
   if IsNumber(Value) then
   begin
     if IsFinite(NumberValue(Value)) then
@@ -1004,10 +1080,12 @@ begin
   { undefined, functions and symbols }
   else if not IsReceiver(Value) or IsCallable(Value) then
     Result := False
+  { made by JSON.rawJSON: the text goes out as it is }
   else if TypeOf(Value) = TInstanceType.JS_RAW_JSON then
     WriteText(GetProperty(Value, Str[sRawJSON]))
   else
   begin
+    { an array or an object, which writes all that is in it }
     WriteKey;
     if IsArray(Value) then
       WriteArray(Value, Key)
@@ -1016,17 +1094,20 @@ begin
   end;
 end;
 
+{ for the engine itself and for stringify }
 function StringifyJSON(Value, Replacer, Space: TTagged): TTagged;
 var
   W: TJsonWriter;
 begin
   W.Init(Replacer, Space);
+  { at the top a value without JSON gives undefined and not a text }
   if W.Write(Value, EmptyString, False, True) then
     Result := W.Text.Finish
   else
     Result := UndefinedValue;
 end;
 
+{ JSON.stringify(value, replacer, space) }
 function JSONStringify(const A: TArguments): TTagged;
 begin
   Result := StringifyJSON(A[0], A[1], A[2]);
@@ -1048,11 +1129,13 @@ begin
   SetIntegrityLevel(Result, TIntegrityLevel.kFrozen, TShouldThrow.kThrowOnError);
 end;
 
+{ JSON.isRawJSON(x) }
 function JSONIsRawJSON(const A: TArguments): TTagged;
 begin
   Result := ToBoolean_(HasType(A[0], TInstanceType.JS_RAW_JSON));
 end;
 
+{ JSON is no class but an object with functions }
 procedure InstallJSON;
 var
   V: TTagged;
@@ -1064,6 +1147,7 @@ begin
   InstallFunction(V, 'rawJSON', JSONRawJSON, 1);
   InstallFunction(V, 'isRawJSON', JSONIsRawJSON, 1);
   InstallToStringTag(V, 'JSON');
+  { the objects from rawJSON have no prototype }
   SetNative(TNativeSlot.sRawJSONMap, NewMap(TInstanceType.JS_RAW_JSON, kJSObjectHeaderSize, 1, NullValue));
 end;
 

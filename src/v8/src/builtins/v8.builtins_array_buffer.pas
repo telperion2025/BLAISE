@@ -44,11 +44,13 @@ begin
   Result := At(V);
 end;
 
+{ a typed array or DataView. Both have the same fields }
 function View(V: TTagged): PJSTypedArray; inline;
 begin
   Result := At(V);
 end;
 
+{ a method was called on something else }
 procedure ThrowIncompatible(Method: PAnsiChar; V: TTagged);
 begin
   ThrowTypeError(TMessageTemplate.kIncompatibleMethodReceiver, AsciiString(Method), V);
@@ -107,6 +109,7 @@ begin
   end;
   { finds the prototype, which can run a script. The order of these steps can be seen }
   Map := DerivedMap(A.Callee, A.NewTarget);
+  { only now, after the script had its chance, is the size looked at }
   if Length > kMaximumLength then
     ThrowRangeError(TMessageTemplate.kInvalidArrayBufferLength);
   if MaximumLength > kMaximumLength then
@@ -114,47 +117,55 @@ begin
   Result := NewArrayBuffer(Map, Length, MaximumLength);
 end;
 
+{ ArrayBuffer.isView(x): is it a typed array or a DataView? }
 function BufferIsView(const A: TArguments): TTagged;
 begin
   Result := ToBoolean_(HasType(A[0], TInstanceType.JS_TYPED_ARRAY) or HasType(A[0], TInstanceType.JS_DATA_VIEW));
 end;
 
+{ byteLength, 0 if it is detached }
 function BufferByteLength(const A: TArguments): TTagged;
 begin
   CheckBuffer(A.Receiver, False, 'get ArrayBuffer.prototype.byteLength');
   Result := Buffer(A.Receiver).ByteLength;
 end;
 
+{ maxByteLength, the same as byteLength if it cannot be resized }
 function BufferMaxByteLength(const A: TArguments): TTagged;
 begin
   CheckBuffer(A.Receiver, False, 'get ArrayBuffer.prototype.maxByteLength');
   Result := Buffer(A.Receiver).MaxByteLength;
 end;
 
+{ resizable }
 function BufferResizable(const A: TArguments): TTagged;
 begin
   CheckBuffer(A.Receiver, False, 'get ArrayBuffer.prototype.resizable');
   Result := ToBoolean_(IsResizable(A.Receiver));
 end;
 
+{ detached: its memory was given to another one }
 function BufferDetached(const A: TArguments): TTagged;
 begin
   CheckBuffer(A.Receiver, False, 'get ArrayBuffer.prototype.detached');
   Result := ToBoolean_(IsDetached(A.Receiver));
 end;
 
+{ byteLength of a shared one }
 function SharedByteLength(const A: TArguments): TTagged;
 begin
   CheckBuffer(A.Receiver, True, 'get SharedArrayBuffer.prototype.byteLength');
   Result := Buffer(A.Receiver).ByteLength;
 end;
 
+{ maxByteLength of a shared one }
 function SharedMaxByteLength(const A: TArguments): TTagged;
 begin
   CheckBuffer(A.Receiver, True, 'get SharedArrayBuffer.prototype.maxByteLength');
   Result := Buffer(A.Receiver).MaxByteLength;
 end;
 
+{ growable, as a shared one can only become larger }
 function SharedGrowable(const A: TArguments): TTagged;
 begin
   CheckBuffer(A.Receiver, True, 'get SharedArrayBuffer.prototype.growable');
@@ -169,6 +180,7 @@ begin
   Value := ToInteger(V);
   if Value < 0 then
     Value := Value + Length;
+  { never beyond either end }
   if Value < 0 then
     Value := 0
   else if Value > Length then
@@ -186,11 +198,13 @@ begin
   V := A.Receiver;
   CheckBuffer(V, IsShared, Method);
   CheckNotDetached(V, Method);
+  { slice(first, last) }
   Length := BufferLength(V);
   First := Relative(A[0], Length);
   Last := Length;
   if A[1] <> UndefinedValue then
     Last := Relative(A[1], Length);
+  { a last before the first gives an empty one }
   Count := Last - First;
   if Count < 0 then
     Count := 0;
@@ -217,15 +231,18 @@ begin
   { it may even have made this one smaller }
   if Last > BufferLength(V) then
     Count := BufferLength(V) - First;
+  { the bytes are copied, not shared }
   if Count > 0 then
     Move(BufferData(V)[First], BufferData(Result)^, Count);
 end;
 
+{ slice of an ArrayBuffer }
 function BufferSlice(const A: TArguments): TTagged;
 begin
   Result := Slice(A, False, 'ArrayBuffer.prototype.slice');
 end;
 
+{ slice of a SharedArrayBuffer }
 function SharedSlice(const A: TArguments): TTagged;
 begin
   Result := Slice(A, True, 'SharedArrayBuffer.prototype.slice');
@@ -239,6 +256,7 @@ var
   OldLength, NewLength: LongInt;
 begin
   V := A.Receiver;
+  { one that was made without a maximum cannot be resized }
   if not HasType(V, TInstanceType.JS_ARRAY_BUFFER) and not HasType(V, TInstanceType.JS_SHARED_ARRAY_BUFFER) or not
     IsResizable(V) then
     ThrowIncompatible(Method, V);
@@ -246,6 +264,7 @@ begin
   Length := ToInteger(A[0]);
   CheckNotDetached(V, Method);
   CheckNotImmutable(V, Method);
+  { the length was asked for first, as that can run a script and change the buffer }
   OldLength := BufferLength(V);
   if (Length < 0) or (Length > NumberValue(Buffer(V).MaxByteLength)) or (IsShared and (Length < OldLength)) then
     ThrowRangeError(TMessageTemplate.kInvalidArrayBufferResizeLength, AsciiString(Method));
@@ -278,6 +297,7 @@ begin
   V := A.Receiver;
   CheckBuffer(V, False, Method);
   Length := BufferLength(V);
+  { a new length may be given }
   if A[0] <> UndefinedValue then
   begin
     Length := ToInteger(A[0]);
@@ -303,13 +323,16 @@ begin
   begin
     { the memory itself }
     Result := NewPlainArrayBuffer(0);
+    { the new buffer takes over the memory without copying anything }
     Buffer(Result).Store := Buffer(V).Store;
     Buffer(Result).ByteLength := Buffer(V).ByteLength;
     Buffer(Result).MaxByteLength := Buffer(V).MaxByteLength;
   end
   else
   begin
+    { the size changes, so there is new memory }
     Result := NewArrayBuffer(InitialMap(Native(TNativeSlot.sArrayBufferFunction)), Length, MaximumLength);
+    { as many as both have room for }
     Count := BufferLength(V);
     if Count > Length then
       Count := Trunc(Length);
@@ -318,16 +341,19 @@ begin
   DetachBuffer(V);
 end;
 
+{ transfer(length): what could be resized still can }
 function BufferTransfer(const A: TArguments): TTagged;
 begin
   Result := Transfer(A, True, 'ArrayBuffer.prototype.transfer');
 end;
 
+{ transferToFixedLength(length) }
 function BufferTransferToFixedLength(const A: TArguments): TTagged;
 begin
   Result := Transfer(A, False, 'ArrayBuffer.prototype.transferToFixedLength');
 end;
 
+{ puts ArrayBuffer into the global object }
 procedure InstallArrayBuffer;
 var
   F, P: TTagged;
@@ -339,6 +365,7 @@ begin
   SetNative(TNativeSlot.sArrayBufferFunction, F);
   InstallFunction(F, 'isView', BufferIsView, 1);
   InstallSpecies(F);
+  { the getters and methods of the prototype }
   InstallAccessor(P, 'byteLength', BufferByteLength);
   InstallFunction(P, 'slice', BufferSlice, 2);
   InstallAccessor(P, 'maxByteLength', BufferMaxByteLength);
@@ -355,6 +382,7 @@ procedure InstallSharedArrayBuffer;
 var
   F, P: TTagged;
 begin
+  { the prototype comes first, as the constructor points to it }
   P := NewPlainObject;
   SetNative(TNativeSlot.sSharedArrayBufferPrototype, P);
   F := InstallConstructor(Global, 'SharedArrayBuffer', BufferConstructor, 1, P, TInstanceType.JS_SHARED_ARRAY_BUFFER,
@@ -379,6 +407,7 @@ var
   Offset, Length: Double;
   FollowsBuffer: Boolean;
 begin
+  { new DataView(buffer, offset, length) }
   if not A.IsConstructCall then
     ThrowTypeError(TMessageTemplate.kConstructorNotFunction, AsciiString('DataView'));
   B := A[0];
@@ -442,12 +471,14 @@ begin
     ThrowTypeError(TMessageTemplate.kTypedArrayValidateErrorOperation, AsciiString(Method));
 end;
 
+{ the buffer that it looks at }
 function DataViewBuffer(const A: TArguments): TTagged;
 begin
   CheckView(A.Receiver, 'get DataView.prototype.buffer');
   Result := View(A.Receiver).Buffer;
 end;
 
+{ byteLength, how many bytes it can see }
 function DataViewByteLength(const A: TArguments): TTagged;
 const
   kMethod = 'get DataView.prototype.byteLength';
@@ -457,6 +488,7 @@ begin
   Result := NewNumber(ViewByteLength(A.Receiver));
 end;
 
+{ byteOffset, where it begins in the buffer }
 function DataViewByteOffset(const A: TArguments): TTagged;
 const
   kMethod = 'get DataView.prototype.byteOffset';
@@ -466,6 +498,7 @@ begin
   Result := View(A.Receiver).ByteOffset;
 end;
 
+{ the largest numbers have eight bytes }
 type
   TNumberBytes = array[0..7] of Byte;
 
@@ -498,6 +531,7 @@ begin
       Target[I] := Source[Size - 1 - I];
 end;
 
+{ all functions that begin with get come here }
 function GetNumber(const A: TArguments; Kind: TElementsKind; Method: PAnsiChar): TTagged;
 var
   Index: Double;
@@ -510,6 +544,7 @@ begin
   Result := LoadNumber(@Bytes, Kind);
 end;
 
+{ all functions that begin with set come here }
 function SetNumber(const A: TArguments; Kind: TElementsKind; Method: PAnsiChar): TTagged;
 var
   Index: Double;
@@ -526,6 +561,7 @@ begin
   Result := UndefinedValue;
 end;
 
+{ the numbers with one byte have no order of bytes, but take the same way }
 function GetInt8(const A: TArguments): TTagged;
 begin
   Result := GetNumber(A, TElementsKind.INT8_ELEMENTS, 'DataView.prototype.getInt8');
@@ -546,6 +582,7 @@ begin
   Result := SetNumber(A, TElementsKind.UINT8_ELEMENTS, 'DataView.prototype.setUint8');
 end;
 
+{ two bytes }
 function GetInt16(const A: TArguments): TTagged;
 begin
   Result := GetNumber(A, TElementsKind.INT16_ELEMENTS, 'DataView.prototype.getInt16');
@@ -566,6 +603,7 @@ begin
   Result := SetNumber(A, TElementsKind.UINT16_ELEMENTS, 'DataView.prototype.setUint16');
 end;
 
+{ four bytes }
 function GetInt32(const A: TArguments): TTagged;
 begin
   Result := GetNumber(A, TElementsKind.INT32_ELEMENTS, 'DataView.prototype.getInt32');
@@ -586,6 +624,7 @@ begin
   Result := SetNumber(A, TElementsKind.UINT32_ELEMENTS, 'DataView.prototype.setUint32');
 end;
 
+{ numbers with a fraction }
 function GetFloat32(const A: TArguments): TTagged;
 begin
   Result := GetNumber(A, TElementsKind.FLOAT32_ELEMENTS, 'DataView.prototype.getFloat32');
@@ -606,6 +645,7 @@ begin
   Result := SetNumber(A, TElementsKind.FLOAT64_ELEMENTS, 'DataView.prototype.setFloat64');
 end;
 
+{ whole numbers of eight bytes are BigInt in a script }
 function GetBigInt64(const A: TArguments): TTagged;
 begin
   Result := GetNumber(A, TElementsKind.BIGINT64_ELEMENTS, 'DataView.prototype.getBigInt64');
@@ -626,6 +666,7 @@ begin
   Result := SetNumber(A, TElementsKind.BIGUINT64_ELEMENTS, 'DataView.prototype.setBigUint64');
 end;
 
+{ half precision: 16 bits with a fraction }
 function GetFloat16(const A: TArguments): TTagged;
 begin
   Result := GetNumber(A, TElementsKind.FLOAT16_ELEMENTS, 'DataView.prototype.getFloat16');
@@ -648,6 +689,7 @@ var
   end;
 
 begin
+  { all have the same prototype }
   P := NewPlainObject;
   SetNative(TNativeSlot.sDataViewPrototype, P);
   SetNative(TNativeSlot.sDataViewFunction, InstallConstructor(Global, 'DataView', DataViewConstructor, 1, P,
@@ -655,6 +697,7 @@ begin
   InstallAccessor(P, 'buffer', DataViewBuffer);
   InstallAccessor(P, 'byteLength', DataViewByteLength);
   InstallAccessor(P, 'byteOffset', DataViewByteOffset);
+  { one pair for each kind of number }
   Install('DataView.prototype.getInt8', GetInt8, 1);
   Install('DataView.prototype.setInt8', SetInt8, 2);
   Install('DataView.prototype.getUint8', GetUint8, 1);
@@ -734,6 +777,7 @@ begin
     Result := NewNumber(ToInteger(Value));
 end;
 
+{ the bytes of a number as they are in memory, whatever its kind }
 function LoadBits(P: PByte; Kind: TElementsKind): QWord;
 begin
   Result := 0;
@@ -747,6 +791,7 @@ begin
   StoreNumber(@Result, Kind, Value);
 end;
 
+{ Atomics.load(array, index) }
 function AtomicsLoad(const A: TArguments): TTagged;
 const
   kMethod = 'Atomics.load';
@@ -758,6 +803,7 @@ begin
   Result := LoadNumber(Address(A[0], Index, kMethod), KindOf(A[0]));
 end;
 
+{ Atomics.store(array, index, value) gives back the value as it was before it was fitted into the array }
 function AtomicsStore(const A: TArguments): TTagged;
 const
   kMethod = 'Atomics.store';
@@ -781,10 +827,13 @@ var
 begin
   CheckIntegers(A[0], Method);
   Index := CheckAccess(A[0], A[1]);
+  { the value is converted once, before the memory is looked at }
   Kind := KindOf(A[0]);
   Value := ToWhole(A[2], Kind);
   P := Address(A[0], Index, Method);
+  { the answer is what was there before }
   Result := LoadNumber(P, Kind);
+  { the bits are enough to compute with, for signed kinds as well }
   Old := LoadBits(P, Kind);
   Bits := BitsOf(Value, Kind);
   { on the bits alone, as it makes no difference if they have a sign }
@@ -800,31 +849,37 @@ begin
   Move(Bits, P^, ElementSize(Kind));
 end;
 
+{ Atomics.add(array, index, value) }
 function AtomicsAdd(const A: TArguments): TTagged;
 begin
   Result := Change(A, TOperation.kAdd, 'Atomics.add');
 end;
 
+{ Atomics.sub(array, index, value) }
 function AtomicsSub(const A: TArguments): TTagged;
 begin
   Result := Change(A, TOperation.kSub, 'Atomics.sub');
 end;
 
+{ Atomics.and(array, index, value) }
 function AtomicsAnd(const A: TArguments): TTagged;
 begin
   Result := Change(A, TOperation.kAnd, 'Atomics.and');
 end;
 
+{ Atomics.or(array, index, value) }
 function AtomicsOr(const A: TArguments): TTagged;
 begin
   Result := Change(A, TOperation.kOr, 'Atomics.or');
 end;
 
+{ Atomics.xor(array, index, value) }
 function AtomicsXor(const A: TArguments): TTagged;
 begin
   Result := Change(A, TOperation.kXor, 'Atomics.xor');
 end;
 
+{ Atomics.exchange(array, index, value) }
 function AtomicsExchange(const A: TArguments): TTagged;
 begin
   Result := Change(A, TOperation.kExchange, 'Atomics.exchange');
@@ -844,10 +899,12 @@ begin
   CheckIntegers(A[0], kMethod);
   Index := CheckAccess(A[0], A[1]);
   Kind := KindOf(A[0]);
+  { both values are converted before anything is compared }
   Expected := ToWhole(A[2], Kind);
   Replacement := ToWhole(A[3], Kind);
   P := Address(A[0], Index, kMethod);
   Result := LoadNumber(P, Kind);
+  { the bits are compared, as the expected value is fitted into the kind first }
   if LoadBits(P, Kind) = BitsOf(Expected, Kind) then
     StoreNumber(P, Kind, Replacement);
 end;
@@ -869,6 +926,7 @@ begin
   Result := UndefinedValue;
   if A[0] = UndefinedValue then
     Exit;
+  { only a whole number is allowed as a hint }
   if IsNumber(A[0]) then
   begin
     Value := NumberValue(A[0]);
@@ -933,6 +991,7 @@ var
 begin
   CheckWaitable(A[0], 'Atomics.notify');
   Index := CheckAccess(A[0], A[1]);
+  { without a number all are woken }
   Count := kMaxUInt32;
   if A[2] <> UndefinedValue then
     Count := ToInteger(A[2]);
@@ -982,10 +1041,12 @@ var
   Last: ^PWaiter;
 begin
   CheckWaitable(A[0], kMethod);
+  { only another thread could change it, so it has to be shared }
   if not IsSharedBuffer(View(A[0]).Buffer) then
     ThrowTypeError(TMessageTemplate.kNotSharedTypedArray, A[0]);
   Index := CheckAccess(A[0], A[1]);
   Kind := KindOf(A[0]);
+  { the array has 32 or 64 bits, and the value has to be of the same kind }
   if IsBigIntKind(Kind) then
     Value := ToBigInt(A[2])
   else
@@ -1019,8 +1080,10 @@ begin
         PlatformSleep(Deadline - PlatformMicros);
     Text := 'timed-out';
   end
+  { no time to wait at all }
   else if Timeout = 0 then
     Text := 'timed-out';
+  { the answer is known at once }
   if Text <> nil then
   begin
     Result := InternalizeAscii(Text);
@@ -1036,6 +1099,7 @@ begin
   { the collector has to know both values }
   RegisterRoots(@W.Buffer, 2);
   Last := @Waiters;
+  { it goes to the end, as those that came first are woken first }
   while Last^ <> nil do
     Last := @Last^.Next;
   Last^ := W;
@@ -1043,11 +1107,13 @@ begin
   Result := NewWaitResult(True, W.Promise);
 end;
 
+{ Atomics.wait(array, index, value, timeout) }
 function AtomicsWait(const A: TArguments): TTagged;
 begin
   Result := Wait(A, False);
 end;
 
+{ Atomics.waitAsync gives a promise instead of sleeping }
 function AtomicsWaitAsync(const A: TArguments): TTagged;
 begin
   Result := Wait(A, True);
@@ -1064,15 +1130,18 @@ begin
   Result := False;
   if Waiters = nil then
     Exit;
+  { one time for all of them }
   Now_ := PlatformMicros;
   P := @Waiters;
   while P^ <> nil do
   begin
     Text := nil;
+    { it is over for one that was woken or whose time has come }
     if P^.IsWoken then
       Text := 'ok'
     else if (P^.Deadline >= 0) and (P^.Deadline <= Now_) then
       Text := 'timed-out';
+    { this one still waits }
     if Text = nil then
     begin
       P := @P^.Next;
@@ -1093,6 +1162,7 @@ var
 begin
   Result := 0;
   W := Waiters;
+  { goes through all, in whatever buffer }
   while W <> nil do
   begin
     Inc(Result, Ord((W.Address = Address) and (W.IsWoken = OfWoken)));
@@ -1107,6 +1177,7 @@ var
 begin
   V := NewPlainObject;
   InstallValue(Global, 'Atomics', V);
+  { the functions. The last number is what their length says }
   InstallFunction(V, 'load', AtomicsLoad, 2);
   InstallFunction(V, 'store', AtomicsStore, 3);
   InstallFunction(V, 'add', AtomicsAdd, 3);

@@ -37,6 +37,8 @@ begin
   Result := NewNumber(X);
 end;
 
+{ Math.acos and the others like it: the argument is made a number, and the work is done in the unit for
+  mathematics }
 function MathAcos(const A: TArguments): TTagged;
 begin
   Result := Apply(A, Acos);
@@ -67,6 +69,7 @@ begin
   Result := Apply(A, Atanh);
 end;
 
+{ Math.atan2(y, x), the angle of a point }
 function MathAtan2(const A: TArguments): TTagged;
 var
   Y: Double;
@@ -111,41 +114,49 @@ begin
   Result := NewNumber(Whole);
 end;
 
+{ Math.ceil(x), up to the next whole number }
 function MathCeil(const A: TArguments): TTagged;
 begin
   Result := RoundTo(A[0], TRounding.kUp);
 end;
 
+{ Math.floor(x), down to the next whole number }
 function MathFloor(const A: TArguments): TTagged;
 begin
   Result := RoundTo(A[0], TRounding.kDown);
 end;
 
+{ Math.round(x): a half goes up, also below 0 }
 function MathRound(const A: TArguments): TTagged;
 begin
   Result := RoundTo(A[0], TRounding.kNearest);
 end;
 
+{ Math.trunc(x) takes the fraction away }
 function MathTrunc(const A: TArguments): TTagged;
 begin
   Result := RoundTo(A[0], TRounding.kToZero);
 end;
 
+{ Math.cbrt(x), the third root }
 function MathCbrt(const A: TArguments): TTagged;
 begin
   Result := Apply(A, Cbrt);
 end;
 
+{ Math.expm1(x), exp(x) - 1 without loss for a small x }
 function MathExpm1(const A: TArguments): TTagged;
 begin
   Result := Apply(A, Expm1);
 end;
 
+{ Math.clz32(x), how many zeros come before the first 1 in 32 bits }
 function MathClz32(const A: TArguments): TTagged;
 var
   X: LongWord;
 begin
   X := ToUInt32(A[0]);
+  { a number without any 1 has 32 of them }
   if X = 0 then
     Result := Smi(32)
   else
@@ -167,6 +178,7 @@ begin
   Result := Apply(A, Exp);
 end;
 
+{ Math.fround(x), the nearest number with 32 bits }
 function MathFround(const A: TArguments): TTagged;
 var
   X: Single;
@@ -175,11 +187,13 @@ begin
   Result := NewNumber(X);
 end;
 
+{ Math.f16round(x), the nearest number with 16 bits }
 function MathF16round(const A: TArguments): TTagged;
 begin
   Result := NewNumber(Float16ToDouble(DoubleToFloat16(ToNumberValue(A[0]))));
 end;
 
+{ Math.hypot(a, b, c), the root of the sum of the squares }
 function MathHypot(const A: TArguments): TTagged;
 var
   X, Largest, Sum, Error, Y, T: Double;
@@ -217,6 +231,7 @@ begin
   Error := 0;
   for I := 0 to A.Count - 1 do
   begin
+    { each square is added together with what was lost before }
     X := NumberValue(FixedArray(Values).Items[I]) / Largest;
     Y := X * X - Error;
     T := Sum + Y;
@@ -226,6 +241,7 @@ begin
   Result := NewNumber(Sqrt(Sum) * Largest);
 end;
 
+{ Math.imul(a, b), a product as in C, with 32 bits }
 function MathImul(const A: TArguments): TTagged;
 var
   X: LongInt;
@@ -240,26 +256,31 @@ begin
   Result := Apply(A, Log);
 end;
 
+{ Math.log1p(x), log(1 + x) without loss for a small x }
 function MathLog1p(const A: TArguments): TTagged;
 begin
   Result := Apply(A, Log1p);
 end;
 
+{ to the base of 2 }
 function MathLog2(const A: TArguments): TTagged;
 begin
   Result := Apply(A, Log2);
 end;
 
+{ to the base of 10 }
 function MathLog10(const A: TArguments): TTagged;
 begin
   Result := Apply(A, Log10);
 end;
 
+{ Math.max(a, b, c) }
 function MathMax(const A: TArguments): TTagged;
 var
   I: LongInt;
   X, Best: Double;
 begin
+  { without any number the answer is -Infinity }
   Best := NumberValue(MinusInfinityValue);
   for I := 0 to A.Count - 1 do
   begin
@@ -272,14 +293,17 @@ begin
   Result := NewNumber(Best);
 end;
 
+{ Math.min(a, b, c) }
 function MathMin(const A: TArguments): TTagged;
 var
   I: LongInt;
   X, Best: Double;
 begin
+  { without any number the answer is Infinity }
   Best := NumberValue(InfinityValue);
   for I := 0 to A.Count - 1 do
   begin
+    { all are converted, even after a NaN, as a script can see it }
     X := ToNumberValue(A[I]);
     if IsNaN(X) or (X < Best) or ((X = 0) and (Best = 0) and IsMinusZero(X)) then
       if not IsNaN(Best) then
@@ -288,6 +312,7 @@ begin
   Result := NewNumber(Best);
 end;
 
+{ Math.pow(x, y), the same as x ** y }
 function MathPow(const A: TArguments): TTagged;
 var
   X: Double;
@@ -296,6 +321,7 @@ begin
   Result := NewNumber(Pow(X, ToNumberValue(A[1])));
 end;
 
+{ the state of the random numbers. It is never 0 as a whole }
 var
   RandomState: array[0..1] of QWord;
 
@@ -321,6 +347,7 @@ begin
   Result := NewNumber(Int64((S0 + S1) shr 11) / 9007199254740992.0);
 end;
 
+{ Math.sign(x) }
 function MathSign(const A: TArguments): TTagged;
 var
   X: Double;
@@ -330,6 +357,7 @@ begin
     Result := Smi(1)
   else if X < 0 then
     Result := Smi(-1)
+  { 0, -0 and NaN stay as they are }
   else
     Result := NewNumber(X);
 end;
@@ -344,6 +372,7 @@ begin
   Result := Apply(A, Sinh);
 end;
 
+{ Math.sqrt(x). The processor does this exactly }
 function MathSqrt(const A: TArguments): TTagged;
 begin
   Result := NewNumber(Sqrt(ToNumberValue(A[0])));
@@ -373,11 +402,13 @@ type
     function Value: Double;
   end;
 
+{ the sum of nothing. All flags are off }
 procedure TPreciseSum.Init;
 begin
   FillChar(Self, SizeOf(Self), 0);
 end;
 
+{ adds a number without rounding anything }
 procedure TPreciseSum.Add(X: Double);
 var
   Bits: QWord;
@@ -386,6 +417,7 @@ var
   Carry: Int64;
   IsNegative: Boolean;
 begin
+  { the bits of the number: sign, exponent and fraction }
   Bits := PQWord(@X)^;
   { -0 changes nothing, not even an empty sum }
   if Bits = QWord($8000000000000000) then
@@ -437,12 +469,14 @@ begin
   end;
 end;
 
+{ the sum, rounded once to the nearest number }
 function TPreciseSum.Value: Double;
 var
   I, Top, First: LongInt;
   Bits, Carry: QWord;
   IsNegative: Boolean;
 
+  { one bit of the sum, counted from the lowest }
   function BitAt(Index: LongInt): LongInt;
   begin
     Result := 0;
@@ -450,6 +484,7 @@ var
       Result := Words[Index shr 5] shr (Index and 31) and 1;
   end;
 
+  { is there any 1 below this place? It says whether a half is exactly a half }
   function HasBitsBelow(Index: LongInt): Boolean;
   var
     J: LongInt;
@@ -513,6 +548,7 @@ function MathSumPrecise(const A: TArguments): TTagged;
 var
   Sum: TPreciseSum;
 
+  { adds a value of the iterator. Texts are not converted here }
   procedure Add(V: TTagged);
   begin
     if not IsNumber(V) then
@@ -531,6 +567,7 @@ begin
   Result := NewNumber(Sum.Value);
 end;
 
+{ Math is no class but an object with functions }
 procedure InstallMath;
 var
   V: TTagged;
@@ -572,6 +609,7 @@ begin
   InstallFunction(V, 'tan', MathTan, 1);
   InstallFunction(V, 'tanh', MathTanh, 1);
   InstallFunction(V, 'trunc', MathTrunc, 1);
+  { the constants can neither be changed nor removed }
   InstallConstant(V, 'E', NewNumber(2.7182818284590452354));
   InstallConstant(V, 'LN10', NewNumber(2.302585092994046));
   InstallConstant(V, 'LN2', NewNumber(0.6931471805599453));

@@ -79,6 +79,7 @@ var
 begin
   if Start = Low_ then
     Inc(Start);
+  { all in front of Start are in order, and Start grows by one each time }
   while Start < High_ do
   begin
     Left := Low_;
@@ -110,6 +111,7 @@ begin
   if Low_ + 1 = High_ then
     Exit(1);
   Result := 2;
+  { the first two say in which direction it goes }
   Current := Work[Low_ + 1];
   IsDescending := Less(Current, Work[Low_]);
   Previous := Current;
@@ -122,6 +124,7 @@ begin
     Previous := Current;
     Inc(Result);
   end;
+  { only strictly falling ones may be turned around: equal values would change places }
   if IsDescending then
   begin
     I := Low_;
@@ -137,6 +140,7 @@ begin
   end;
 end;
 
+{ makes room for the shorter of two runs. The room is kept for the next merge }
 procedure TSorter.NeedTemp(Length: LongInt);
 begin
   if TempLength >= Length then
@@ -275,6 +279,7 @@ begin
     Inc(Offset, Hint);
   end;
   Inc(Last);
+  { now the place is between Last and Offset, and is found by halving }
   while Last < Offset do
   begin
     T := Last + (Offset - Last) shr 1;
@@ -292,6 +297,7 @@ var
   Dest, CursorTemp, CursorB, Gallop, WinsA, WinsB: LongInt;
   IsFirst: Boolean;
 
+  { the next value of the right run goes into the result }
   procedure TakeB; inline;
   begin
     Work[Dest] := Work[CursorB];
@@ -300,6 +306,7 @@ var
     Dec(LengthB);
   end;
 
+  { the next value of the left run, which was copied to Temp }
   procedure TakeA; inline;
   begin
     Work[Dest] := Temp[CursorTemp];
@@ -318,6 +325,7 @@ var
   end;
 
 begin
+  { the left run is copied away, as its place will be written over }
   NeedTemp(LengthA);
   Move(Work[BaseA], Temp^, LengthA * kTaggedSize);
   Dest := BaseA;
@@ -338,6 +346,7 @@ begin
     repeat
       if Less(Work[CursorB], Temp[CursorTemp]) then
       begin
+        { equal values are taken from the left first, so that their order stays }
         TakeB;
         Inc(WinsB);
         WinsA := 0;
@@ -378,6 +387,7 @@ begin
       WinsA := GallopRight(Temp, Work[CursorB], CursorTemp, LengthA, 0);
       if WinsA > 0 then
       begin
+        { a whole block is copied at once, without comparing each value }
         Move(Temp[CursorTemp], Work[Dest], WinsA * kTaggedSize);
         Inc(Dest, WinsA);
         Inc(CursorTemp, WinsA);
@@ -427,6 +437,7 @@ var
   Dest, CursorTemp, CursorA, Gallop, WinsA, WinsB: LongInt;
   IsFirst: Boolean;
 
+  { the next value from the end of the left run }
   procedure TakeA; inline;
   begin
     Work[Dest] := Work[CursorA];
@@ -435,6 +446,7 @@ var
     Dec(LengthA);
   end;
 
+  { the next value from the end of the right run, which was copied to Temp }
   procedure TakeB; inline;
   begin
     Work[Dest] := Temp[CursorTemp];
@@ -453,6 +465,7 @@ var
   end;
 
 begin
+  { the right run is copied away, and the result grows from the end to the beginning }
   NeedTemp(LengthB);
   Move(Work[BaseB], Temp^, LengthB * kTaggedSize);
   Dest := BaseB + LengthB - 1;
@@ -466,6 +479,7 @@ begin
     Exit;
   end;
   Gallop := MinGallop;
+  { one by one, until one side wins so often in a row that searching is better }
   repeat
     WinsA := 0;
     WinsB := 0;
@@ -497,10 +511,13 @@ begin
           Break;
       end;
     until False;
+    { now blocks are searched, as long as they are long enough to be worth it. Each round makes the next one easier to
+      get }
     Inc(Gallop);
     IsFirst := True;
     while (WinsA >= kMinGallopWins) or (WinsB >= kMinGallopWins) or IsFirst do
     begin
+      { success makes it easier to come back to this mode }
       IsFirst := False;
       Dec(Gallop);
       if Gallop < 1 then
@@ -508,6 +525,7 @@ begin
       MinGallop := Gallop;
       { so many of A come behind the last of B }
       WinsA := LengthA - GallopRight(Work, Temp[CursorTemp], BaseA, LengthA, LengthA - 1);
+      { the block moves behind all that is still to be merged }
       if WinsA > 0 then
       begin
         Dec(Dest, WinsA);
@@ -547,6 +565,7 @@ begin
         Exit;
       end;
     end;
+    { leaving this mode makes it harder to come back }
     Inc(Gallop);
     MinGallop := Gallop;
   until False;
@@ -575,11 +594,14 @@ begin
   until False;
 end;
 
+{ finds runs that are in order already, makes short ones longer, and merges them. Length is how many values there
+  are }
 procedure TSorter.Sort(Length: LongInt);
 var
   Step, Mask, Remainder, Sum, Low_, Remaining, MinRun, Run, Power, N: LongInt;
 begin
   MinGallop := kMinGallopWins;
+  { the shortest run worth having is worked out from the length, so that merging comes out even }
   Remaining := Length;
   Step := Length;
   Mask := 0;
@@ -634,12 +656,15 @@ begin
   end;
 end;
 
+{ puts the first Count values of a list in order. Comparator is a function of the script, or undefined for the order
+  of texts }
 procedure SortValues(Values: TTagged; Count: LongInt; Comparator: TTagged);
 var
   S: TSorter;
 begin
   if Count < 2 then
     Exit;
+  { all pointers have to be empty before the collector may see them }
   FillChar(S, SizeOf(S), 0);
   S.Comparator := Comparator;
   S.Work := @FixedArray(Values).Items;
