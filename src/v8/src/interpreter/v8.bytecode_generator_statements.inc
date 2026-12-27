@@ -1,5 +1,6 @@
 { statements and declarations. A part of v8.bytecode_generator }
 
+{ var and let: only those that need something before their value comes }
 procedure TBytecodeGenerator.VisitVariableDeclaration(Node: TVariableDeclaration);
 var
   Variable: TVariable;
@@ -8,6 +9,7 @@ begin
   Variable := Node.Variable;
   if not Variable.IsUsed then
     Exit;
+  { a var within eval belongs to the function around it }
   if Variable.Location = TVariableLocation.LOOKUP then
   begin
     Name := NewRegister;
@@ -16,6 +18,7 @@ begin
     CallRuntime(TRuntime.kDeclareEvalVar, Name);
     Exit;
   end;
+  { let and const have the hole until their line is reached }
   if not Variable.BindingNeedsInit then
     Exit;
   LoadTheHole;
@@ -28,6 +31,7 @@ begin
   end;
 end;
 
+{ functions are there from the start of their block }
 procedure TBytecodeGenerator.VisitFunctionDeclaration(Node: TFunctionDeclaration);
 var
   Variable: TVariable;
@@ -47,6 +51,7 @@ begin
         VisitFunctionLiteral(Node.FunctionLiteral);
         StoreContextSlot(FContext.Reg, Variable, 0);
       end;
+    { within eval }
     TVariableLocation.LOOKUP:
       begin
         Arguments := NewRegisterList(2);
@@ -61,6 +66,7 @@ begin
   end;
 end;
 
+{ a block, with a scope and a context of its own if it needs them }
 procedure TBytecodeGenerator.VisitBlock(Node: TBlock);
 
   procedure Body;
@@ -80,11 +86,13 @@ begin
   Outer := FCurrentScope;
   FCurrentScope := Node.Scope;
   HasContext := Node.Scope.NeedsContext;
+  { only if functions within use its variables }
   if HasContext then
   begin
     BuildNewLocalBlockContext(Node.Scope);
     EnterContext(Node.Scope);
   end;
+  { its objects have to be disposed of at the end }
   if Node.Scope.HasUsingDeclaration or Node.Scope.HasAwaitUsingDeclaration then
     BuildDisposeScope(Body, Node.Scope.HasAwaitUsingDeclaration)
   else
@@ -94,6 +102,7 @@ begin
   FCurrentScope := Outer;
 end;
 
+{ the declarations first, then the statements. A break may lead out }
 procedure TBytecodeGenerator.VisitBlockStatements(Node: TBlock);
 var
   Control: TControlScope;
@@ -109,11 +118,13 @@ begin
   Control.Statement := Node;
   Control.BreakLabels := TBytecodeLabels.Create;
   VisitStatements(Node.Statements);
+  { behind it only what each way has checked is sure }
   FHoleChecks := FHoleChecks and Control.HoleChecks;
   LeaveControl;
   Bind(Control.BreakLabels);
 end;
 
+{ A.prototype.name = function ... : V8 stores many of these at once }
 function TBytecodeGenerator.IsPrototypeAssignment(Statement: TStatement;
   var Assignments: TPrototypeAssignments): Boolean;
 var
@@ -128,6 +139,7 @@ begin
     not TExpressionStatement(Statement).Expression.IsAssignment then
     Exit;
   Assignment := TAssignment(TExpressionStatement(Statement).Expression);
+  { only values that change nothing while they are computed }
   if (Assignment.Op <> TToken.kAssign) or
     not (Assignment.Value.IsLiteral or Assignment.Value.IsFunctionLiteral) or not Assignment.Target.IsProperty then
     Exit;
@@ -135,6 +147,7 @@ begin
   if not Target.Key.IsPropertyName or not Target.Obj.IsProperty then
     Exit;
   Name := TLiteral(Target.Key).AsRawString;
+  { these two do more than to store }
   if (Name = FStrings[TAstString.kProtoString]) or (Name = FStrings[TAstString.kConstructorString]) then
     Exit;
   Prototype := TProperty(Target.Obj);
@@ -143,6 +156,7 @@ begin
     not Prototype.Obj.IsVariableProxy then
     Exit;
   Variable := TVariableProxy(Prototype.Obj).Variable;
+  { the variable must stay the same }
   if not Variable.IsStackAllocated and not (Variable.IsContextSlot and
     (Variable.MaybeAssigned = TMaybeAssignedFlag.kNotAssigned)) then
     Exit;
@@ -152,6 +166,7 @@ begin
     Assignments.FVariable := Variable;
     Assignments.FHoleCheckMode := TVariableProxy(Prototype.Obj).HoleCheckMode;
   end
+  { all of the same variable, and no name twice }
   else if (Assignments.FVariable <> Variable) or (Assignments.FNames.Find(PtrUInt(Name)) >= 0) then
     Exit;
   Assignments.FNames.Add(PtrUInt(Name), 0);
@@ -161,6 +176,7 @@ begin
   Result := True;
 end;
 
+{ the values are in one constant, from which the runtime takes them }
 procedure TBytecodeGenerator.VisitPrototypeAssignments(Assignments: TPrototypeAssignments);
 var
   Entry, FirstSlot, Slot, I: LongInt;
@@ -183,6 +199,7 @@ begin
   Emit(TBytecode.kSetPrototypeProperties, [Entry, FirstSlot]);
 end;
 
+{ one after the other, as long as they can be reached }
 procedure TBytecodeGenerator.VisitStatements(const Statements: TStatementList; Start: LongInt);
 var
   Next: LongInt;
@@ -195,6 +212,7 @@ begin
   begin
     Assignments := nil;
     Next := Start;
+    { how many in a row are of the kind for one bytecode? }
     while (Next < Statements.Count) and IsPrototypeAssignment(Statements[Next], Assignments) do
       Inc(Next);
     if Next - Start >= kMinimumPrototypeAssignments then
@@ -205,13 +223,16 @@ begin
     end;
     Mark := Allocator.Next;
     Visit(Statements[Start]);
+    { no register outlives its statement }
     Allocator.ReleaseRegisters(Mark);
+    { behind return and the like nothing is reached }
     if RemainderOfBlockIsDead then
       Exit;
     Inc(Start);
   end;
 end;
 
+{ if. A constant condition leaves only one way }
 procedure TBytecodeGenerator.VisitIfStatement(Node: TIfStatement);
 var
   ThenLabels, ElseLabels, EndLabels: TBytecodeLabels;
@@ -235,6 +256,7 @@ begin
     Bind(ThenLabels);
     Visit(Node.ThenStatement);
     Merged := FHoleChecks;
+    { each way only knows of its own checks }
     FHoleChecks := Saved;
     if Node.HasElseStatement then
     begin
@@ -242,6 +264,7 @@ begin
       Bind(ElseLabels);
       Visit(Node.ElseStatement);
     end;
+    { behind both only what both have checked is sure }
     FHoleChecks := FHoleChecks and Merged;
     if not ElseLabels.IsBound then
       Bind(ElseLabels);
@@ -249,6 +272,7 @@ begin
   end;
 end;
 
+{ return }
 procedure TBytecodeGenerator.VisitReturnStatement(Node: TReturnStatement);
 var
   Position: LongInt;
@@ -258,12 +282,14 @@ begin
   Position := Node.EndPosition;
   if Position = TReturnStatement.kFunctionLiteralReturnPosition then
     Position := FFunction.ReturnPosition;
+  { the promise of the function gets the value }
   if Node.ReturnType <> TReturnType.kNormal then
     Perform(TCommand.kAsyncReturn, nil, Position)
   else
     Perform(TCommand.kReturn, nil, Position);
 end;
 
+{ with: a context that has the object, in which names are looked for first }
 procedure TBytecodeGenerator.VisitWithStatement(Node: TWithStatement);
 begin
   SetStatementPosition(Node.Position);
@@ -284,12 +310,14 @@ begin
     Result := TLiteral(Node).AsNumber = 0;
 end;
 
+{ switch: a table for small numbers, and comparisons for all others }
 procedure TBytecodeGenerator.VisitSwitchStatement(Node: TSwitchStatement);
 var
   { which case comes first for a number }
   Covered: TPlaceMap;
   CoveredCount, Lowest, Highest: LongInt;
 
+  { the first case with this number, if the table has it }
   function FindCovered(ALabel: TExpression; out Value: LongInt): LongInt;
   begin
     Result := -1;
@@ -297,6 +325,7 @@ var
       Result := Covered.Find(LongWord(Value));
   end;
 
+  { enough numbers that are not too far apart }
   function IsTableWorthIt: Boolean;
   var
     I, Value: LongInt;
@@ -308,8 +337,10 @@ var
     begin
       if Node.Cases[I].CaseLabel = nil then
         Continue;
+      { behind one that is computed no order can be kept }
       if not Node.Cases[I].CaseLabel.IsLiteral then
         Break;
+      { only the first of two equal ones counts }
       if not IsSmiCase(Node.Cases[I].CaseLabel, Value) or (Covered.Find(LongWord(Value)) >= 0) then
         Continue;
       Covered.Add(LongWord(Value), I);
@@ -362,27 +393,33 @@ begin
     StoreRegister(Tag);
     Emit(TBytecode.kTestTypeOf, [Ord(TTypeOfFlag.kNumber)]);
     JumpIfFalse(TToBooleanMode.kAlreadyBoolean, Fallthrough.New);
+    { not too small for a small number }
     LoadRegister(Tag);
     LoadSmi(kSmiMinValue);
     StoreRegister(Scratch);
     CompareOperation(TToken.kGreaterThanEq, Tag);
     JumpIfFalse(TToBooleanMode.kAlreadyBoolean, Fallthrough.New);
+    { not too large either }
     LoadRegister(Tag);
     LoadSmi(kSmiMaxValue);
     StoreRegister(Scratch);
     CompareOperation(TToken.kLessThanEq, Tag);
     JumpIfFalse(TToBooleanMode.kAlreadyBoolean, Fallthrough.New);
+    { and without a fraction }
     LoadRegister(Tag);
     BinaryOperationSmi(TToken.kBitOr, 0, NewSlot(TFeedbackSlotKind.kBinaryOp));
     StoreRegister(Scratch);
     CompareOperation(TToken.kEqStrict, Tag);
     JumpIfFalse(TToBooleanMode.kAlreadyBoolean, Fallthrough.New);
+    { now the number leads to its case }
     LoadRegister(Scratch);
     SwitchOnSmi(Table);
     Bind(Fallthrough);
+    { the numbers in between lead to the comparisons }
     for I := Lowest to Highest do
       if Covered.Find(LongWord(I)) < 0 then
         Bind(Table, I);
+    { not all cases are in the table }
     if CompareCount <> 0 then
     begin
       IsBranch := True;
@@ -391,6 +428,7 @@ begin
     Allocator.ReleaseRegisters(Mark);
   end;
 
+  { the cases that the table does not have, in their order }
   if CompareCount <> 0 then
   begin
     Tag := NewRegister;
@@ -419,11 +457,13 @@ begin
       FHoleChecks := Saved;
     Allocator.ReleaseRegister(Tag);
   end;
+  { no case fits }
   if DefaultCase >= 0 then
     Jump(DefaultLabels.New)
   else
     Jump(Control.BreakLabels.New);
 
+  { the statements. Without break one case runs into the next }
   Number := 0;
   Before := FHoleChecks;
   for I := 0 to Node.Cases.Count - 1 do
@@ -435,8 +475,10 @@ begin
       Place := -1;
       if Table <> nil then
         Place := FindCovered(Node.Cases[I].CaseLabel, Value);
+      { from the table }
       if Place = I then
         Bind(Table, Value)
+      { from its comparison }
       else if Place < 0 then
       begin
         Bind(CaseLabels[Number]);
@@ -444,6 +486,8 @@ begin
       end;
     end;
     VisitStatements(Node.Cases[I].Statements);
+    { each case can be entered from the switch, so none knows what others have
+      checked }
     Control.HoleChecks := Control.HoleChecks and FHoleChecks;
     FHoleChecks := Before;
   end;
@@ -453,6 +497,7 @@ begin
   Bind(Control.BreakLabels);
 end;
 
+{ the body of any loop, with break and continue }
 procedure TBytecodeGenerator.VisitIterationBody(Node: TIterationStatement; Loop: TLoop);
 var
   Control: TControlScope;
@@ -467,6 +512,7 @@ begin
   Bind(Loop.ContinueLabels);
 end;
 
+{ do while }
 procedure TBytecodeGenerator.VisitDoWhileStatement(Node: TDoWhileStatement);
 var
   Loop: TLoop;
@@ -475,6 +521,7 @@ var
 begin
   Loop := TLoop.Create(Node.Position);
   Saved := FHoleChecks;
+  { it runs once }
   if Node.Condition.ToBooleanIsFalse then
   begin
     VisitIterationBody(Node, Loop);
@@ -485,6 +532,7 @@ begin
     EnterLoop(Loop);
     VisitIterationBody(Node, Loop);
     FHoleChecks := Saved;
+    { the test is at the end, before the jump back }
     if not Node.Condition.ToBooleanIsTrue then
     begin
       SetStatementPosition(Node.Condition.Position);
@@ -503,6 +551,7 @@ begin
   Bind(Loop.BreakLabels);
 end;
 
+{ while }
 procedure TBytecodeGenerator.VisitWhileStatement(Node: TWhileStatement);
 var
   Loop: TLoop;
@@ -513,6 +562,7 @@ begin
     Exit;
   Loop := TLoop.Create(Node.Position);
   EnterLoop(Loop);
+  { the test is at the start }
   if not Node.Condition.ToBooleanIsTrue then
   begin
     SetStatementPosition(Node.Condition.Position);
@@ -520,6 +570,7 @@ begin
     VisitForTest(Node.Condition, Body, Loop.BreakLabels, TTestFallthrough.kThen);
     Bind(Body);
   end;
+  { the body may never run, so forget what it has checked }
   Saved := FHoleChecks;
   VisitIterationBody(Node, Loop);
   FHoleChecks := Saved;
@@ -527,12 +578,14 @@ begin
   Bind(Loop.BreakLabels);
 end;
 
+{ for (;;) }
 procedure TBytecodeGenerator.VisitForStatement(Node: TForStatement);
 var
   Loop: TLoop;
   Body: TBytecodeLabels;
   Saved: QWord;
 begin
+  { only once }
   if Node.Init <> nil then
     Visit(Node.Init);
   if (Node.Condition <> nil) and Node.Condition.ToBooleanIsFalse then
@@ -548,6 +601,7 @@ begin
   end;
   Saved := FHoleChecks;
   VisitIterationBody(Node, Loop);
+  { continue leads here }
   if Node.Next <> nil then
   begin
     SetStatementPosition(Node.Next.Position);
@@ -558,6 +612,7 @@ begin
   Bind(Loop.BreakLabels);
 end;
 
+{ for in: goes through the names of the properties }
 procedure TBytecodeGenerator.VisitForInStatement(Node: TForInStatement);
 var
   NothingLabel: TBytecodeLabel;
@@ -571,12 +626,14 @@ var
   Target: TAssignmentTarget;
   ForIn: TForInScope;
 begin
+  { there are none }
   if Node.Subject.IsNullOrUndefinedLiteral then
     Exit;
   NothingLabel := TBytecodeLabel.Create;
   Slot := NewSlot(TFeedbackSlotKind.kForIn);
   SetStatementPosition(Node.Subject.Position);
   Outer := FCurrentScope;
+  { the variables of the loop can be seen here, but have no value yet }
   if Node.SubjectScope <> nil then
     FCurrentScope := Node.SubjectScope;
   VisitForAccumulatorValue(Node.Subject);
@@ -593,14 +650,17 @@ begin
   LoadSmi(0);
   StoreRegister(Index);
 
+  { one name after the other }
   Loop := TLoop.Create(Node.Position);
   EnterLoop(Loop);
   Saved := FHoleChecks;
   SetStatementPosition(Node.Each.Position, False);
   JumpIfForInDone(Loop.BreakLabels.New, Index, Triple[2]);
   Emit(TBytecode.kForInNext, [Receiver, Index, Triple.First, Slot]);
+  { it was deleted meanwhile, so go on with the next }
   Jump(Loop.ContinueLabels.New, TBytecode.kJumpIfUndefined);
 
+  { the name becomes the value of the variable }
   EnterResult(Effect, TResultKind.kEffect);
   SetStatementPosition(Node.Each.Position);
   Target := PrepareAssignment(Node.Each, True);
@@ -608,6 +668,7 @@ begin
   BuildAssignment(Target, TToken.kAssign, TLookupHoistingMode.kNormal);
   LeaveResult;
 
+  { for o[k] in the body }
   ForIn := TForInScope.Create;
   ForIn.Outer := FForIn;
   ForIn.EnumIndex := Index;
@@ -627,6 +688,8 @@ begin
   Bind(NothingLabel);
 end;
 
+{ for of: goes through what an iterator gives. It is closed if the loop is left
+  early }
 procedure TBytecodeGenerator.VisitForOfStatement(Node: TForOfStatement);
 var
   Iterator: TIterator;
@@ -648,10 +711,12 @@ var
     BuildIteratorNext(Iterator, NextResult);
     EmitNamed(TBytecode.kGetNamedProperty, NextResult, FStrings[TAstString.kDoneString],
       NewSlot(TFeedbackSlotKind.kLoadProperty));
+    { done }
     JumpIfTrue(TToBooleanMode.kConvertToBoolean, Loop.BreakLabels.New);
     EmitNamed(TBytecode.kGetNamedProperty, NextResult, FStrings[TAstString.kValueString],
       NewSlot(TFeedbackSlotKind.kLoadProperty));
     StoreRegister(NextResult);
+    { from here on the iterator has to be closed if anything throws }
     LoadFalse;
     StoreRegister(Done);
     SetStatementPosition(Node.Each.Position);
@@ -664,6 +729,7 @@ var
     Bind(Loop.BreakLabels);
   end;
 
+  { closes the iterator }
   procedure AtEnd(Token, Value, Message: TRegister);
   begin
     BuildFinalizeIteration(Iterator, Done, Token);
@@ -677,6 +743,7 @@ begin
   SetStatementPosition(Node.Subject.Position);
   Outer := FCurrentScope;
   if Node.SubjectScope <> nil then
+    { the variables of the loop can be seen here, but have no value yet }
     FCurrentScope := Node.SubjectScope;
   VisitForAccumulatorValue(Node.Subject);
   FCurrentScope := Outer;
@@ -692,16 +759,19 @@ begin
   LeaveResult;
 end;
 
+{ try with catch }
 procedure TBytecodeGenerator.VisitTryCatchStatement(Node: TTryCatchStatement);
 var
   Outer: TCatchPrediction;
 
+  { what is thrown here is caught }
   procedure TryIt;
   begin
     Visit(Node.TryBlock);
     FCatchPrediction := Outer;
   end;
 
+  { the exception is in the accumulator }
   procedure CatchIt(Context: TRegister);
   begin
     if Node.Scope <> nil then
@@ -709,14 +779,17 @@ var
       BuildNewLocalCatchContext(Node.Scope);
       StoreRegister(Context);
     end;
+    { the exception was dealt with, so it need not be shown }
     if Node.ShouldClearException(Outer) then
     begin
       LoadTheHole;
       Emit(TBytecode.kSetPendingMessage);
     end;
     LoadRegister(Context);
+    { catch (e) }
     if Node.Scope <> nil then
       VisitInScope(Node.CatchBlock, Node.Scope)
+    { catch without a name }
     else
       VisitBlock(Node.CatchBlock);
   end;
@@ -727,6 +800,7 @@ begin
   BuildTryCatch(TryIt, CatchIt, FCatchPrediction);
 end;
 
+{ try with finally }
 procedure TBytecodeGenerator.VisitTryFinallyStatement(Node: TTryFinallyStatement);
 
   procedure TryIt;
@@ -734,6 +808,7 @@ procedure TBytecodeGenerator.VisitTryFinallyStatement(Node: TTryFinallyStatement
     Visit(Node.TryBlock);
   end;
 
+  { however the block was left }
   procedure AtEnd(Token, Value, Message: TRegister);
   begin
     Visit(Node.FinallyBlock);
@@ -743,6 +818,7 @@ begin
   BuildTryFinally(TryIt, AtEnd, FCatchPrediction);
 end;
 
+{ the fields of a new object }
 procedure TBytecodeGenerator.VisitInitializeClassMembersStatement(Node: TInitializeClassMembersStatement);
 var
   I: LongInt;
@@ -751,6 +827,7 @@ begin
     BuildClassProperty(Node.Fields[I]);
 end;
 
+{ static fields and blocks, in the order they are written }
 procedure TBytecodeGenerator.VisitInitializeClassStaticElementsStatement(
   Node: TInitializeClassStaticElementsStatement);
 var

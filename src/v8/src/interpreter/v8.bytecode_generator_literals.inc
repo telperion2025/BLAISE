@@ -5,18 +5,21 @@ const
   kSetFunctionName = 1;
   kNoPropertyAttributes = 0;
 
+{ functions in brackets are likely to be called at once, so they are compiled at once }
 procedure TBytecodeGenerator.AddToEagerFunctions(Literal: TFunctionLiteral);
 begin
   if Literal.ShouldEagerCompile then
     FEagerFunctions.Add(Literal);
 end;
 
+{ a function that is made each time it is reached }
 procedure TBytecodeGenerator.VisitFunctionLiteral(Node: TFunctionLiteral);
 var
   Entry, Flags: LongInt;
 begin
   Flags := 0;
   if Node.Pretenure then
+    { made to stay: straight to the old part of the memory, in V8 }
     Flags := kPretenured
   else if FClosureScope.IsFunctionScope then
     Flags := kFastNewClosure;
@@ -25,6 +28,7 @@ begin
   AddToEagerFunctions(Node);
 end;
 
+{ the getter or setter, or null }
 procedure TBytecodeGenerator.VisitLiteralAccessor(Prop: TLiteralProperty; Target: TRegister);
 begin
   if Prop <> nil then
@@ -36,6 +40,7 @@ begin
   end;
 end;
 
+{ the name of a property, computed if need be }
 procedure TBytecodeGenerator.BuildLoadPropertyKey(Prop: TLiteralProperty; Target: TRegister);
 begin
   if Prop.Key.IsStringLiteral then
@@ -50,6 +55,7 @@ end;
 
 { --- classes --- }
 
+{ a class. Its scope has the name of the class and the private names }
 procedure TBytecodeGenerator.VisitClassLiteral(Node: TClassLiteral; Name: TRegister);
 var
   Outer: TScope;
@@ -74,6 +80,7 @@ begin
   FCurrentScope := Outer;
 end;
 
+{ makes the private names and methods, and collects the accessors in pairs }
 procedure TBytecodeGenerator.BuildPrivateMembers(Node: TClassLiteral;
   var Accessors: TAccessorTable<TClassLiteralProperty>);
 var
@@ -86,6 +93,7 @@ begin
     Prop := Node.PrivateMembers[I];
     Mark := Allocator.Next;
     case Prop.Kind of
+      { a private field is a property with a symbol that nobody else can get at }
       TClassLiteralPropertyKind.FIELD:
         begin
           Name := NewRegister;
@@ -95,11 +103,13 @@ begin
           CallRuntime(TRuntime.kCreatePrivateNameSymbol, Name);
           BuildVariableAssignment(Prop.PrivateNameVariable, TToken.kInit, THoleCheckMode.kElided);
         end;
+      { a private method is only a function in a variable }
       TClassLiteralPropertyKind.METHOD:
         begin
           VisitForAccumulatorValue(Prop.Value);
           BuildVariableAssignment(Prop.PrivateNameVariable, TToken.kInit, THoleCheckMode.kElided);
         end;
+      { a getter and a setter of the same name are one variable }
       TClassLiteralPropertyKind.GETTER: Accessors.LookupOrInsert(TLiteral(Prop.Key)).Getter := Prop;
       TClassLiteralPropertyKind.SETTER: Accessors.LookupOrInsert(TLiteral(Prop.Key)).Setter := Prop;
     end;
@@ -107,6 +117,8 @@ begin
   end;
 end;
 
+{ the runtime makes the class from the constructor, the parent, and a list of names and
+  functions }
 procedure TBytecodeGenerator.BuildClassLiteral(Node: TClassLiteral; Name: TRegister);
 var
   Entry, I, Slot: LongInt;
@@ -119,6 +131,7 @@ begin
   Entry := Constants.InsertNewNode(TConstantKind.kClassBoilerplate, Node);
   VisitDeclarations(Node.Scope);
   Constructor_ := NewRegister;
+  { the mark that objects with private methods get }
   if Node.Scope.Brand <> nil then
   begin
     Brand := NewRegister;
@@ -139,6 +152,7 @@ begin
   Boilerplate := Allocator.GrowRegisterList(Arguments);
   ConstructorArgument := Allocator.GrowRegisterList(Arguments);
   SuperClass := Allocator.GrowRegisterList(Arguments);
+  { the hole: no parent at all, unlike extends null }
   if Node.Extends = nil then
     LoadTheHole
   else
@@ -149,6 +163,7 @@ begin
   MoveRegister(Constructor_, ConstructorArgument);
   LoadConstant(Entry);
   StoreRegister(Boilerplate);
+  { in the order they are written, as names can be computed }
   for I := 0 to Node.PublicMembers.Count - 1 do
   begin
     Prop := Node.PublicMembers[I];
@@ -169,6 +184,7 @@ begin
       end;
       if Prop.Kind = TClassLiteralPropertyKind.FIELD then
       begin
+        { the name of a field is computed once, but used for each object }
         LoadRegister(Key);
         BuildVariableAssignment(Prop.ComputedNameVariable, TToken.kInit, THoleCheckMode.kElided);
       end;
@@ -188,12 +204,14 @@ begin
     LoadRegister(Constructor_);
     BuildVariableAssignment(Node.StaticHomeObject, TToken.kInit, THoleCheckMode.kElided);
   end;
+  { the name of the class within the class }
   if (Node.Scope.ClassVariable <> nil) and Node.Scope.ClassVariable.IsUsed then
   begin
     LoadRegister(Constructor_);
     BuildVariableAssignment(Node.Scope.ClassVariable, TToken.kInit, THoleCheckMode.kElided);
   end;
 
+  { private accessors }
   for I := 0 to Accessors.Items.Count - 1 do
   begin
     Mark := Allocator.Next;
@@ -209,6 +227,7 @@ begin
     Allocator.ReleaseRegisters(Mark);
   end;
 
+  { the function that makes the fields hangs on the constructor, under a symbol }
   if Node.InstanceMembersInitializerFunction <> nil then
   begin
     VisitForAccumulatorValue(Node.InstanceMembersInitializerFunction);
@@ -218,6 +237,7 @@ begin
     LoadRegister(Constructor_);
   end;
 
+  { static fields and blocks run now, with the class as this }
   if Node.StaticInitializer <> nil then
   begin
     Mark := Allocator.Next;
@@ -239,6 +259,7 @@ begin
   LoadRegister(Constructor_);
 end;
 
+{ one field, in the function that makes the fields. this is the object or the class }
 procedure TBytecodeGenerator.BuildClassProperty(Prop: TClassLiteralProperty);
 var
   Mark, Key: TRegister;
@@ -246,12 +267,14 @@ var
   Flags: LongInt;
 begin
   Mark := Allocator.Next;
+  { a.name = value }
   SetExpressionPosition(Prop.Key.Position);
   IsNamedStore := Prop.Key.IsPropertyName and not Prop.IsComputedName and not Prop.IsPrivate;
   Key := kInvalidRegister;
   if not IsNamedStore then
   begin
     Key := NewRegister;
+    { the name is in a variable since the class was made }
     if Prop.IsComputedName or Prop.IsPrivate then
     begin
       if Prop.IsComputedName then
@@ -263,6 +286,7 @@ begin
     else
       VisitForRegisterValue(Prop.Key, Key);
   end;
+  { the value }
   SetStatementPosition(Prop.Value.Position);
   if IsNamedStore then
   begin
@@ -273,6 +297,7 @@ begin
   else
   begin
     Flags := 0;
+    { a class with static parts must know its name before they run }
     if Prop.NeedsSetFunctionName and Prop.Value.IsClassLiteral and
       (TClassLiteral(Prop.Value).StaticInitializer <> nil) then
       VisitClassLiteral(TClassLiteral(Prop.Value), Key)
@@ -288,6 +313,7 @@ begin
   Allocator.ReleaseRegisters(Mark);
 end;
 
+{ puts the mark of the class on an object, for its private methods }
 procedure TBytecodeGenerator.BuildPrivateBrandInitialization(Receiver: TRegister; Brand: TVariable);
 var
   Context, Reg: TRegister;
@@ -305,6 +331,7 @@ begin
     LoadRegister(Context);
     Emit(TBytecode.kDefineKeyedOwnProperty, [Receiver, Reg, 0, Slot]);
   end
+  { the class is not the one directly around: the runtime goes there }
   else
   begin
     Arguments := NewRegisterList(4);
@@ -317,6 +344,7 @@ begin
   end;
 end;
 
+{ calls the function that makes the fields, if the class has one }
 procedure TBytecodeGenerator.BuildInstanceMemberInitialization(Constructor_, Instance: TRegister);
 var
   Arguments: TRegisterList;
@@ -339,8 +367,10 @@ end;
 
 { --- literals --- }
 
+{ a number, a string, true, null and the like }
 procedure TBytecodeGenerator.VisitLiteral(Node: TLiteral);
 begin
+  { nobody wants it }
   if FResult.Kind = TResultKind.kEffect then
     Exit;
   case Node.LiteralType of
@@ -369,6 +399,8 @@ begin
   end;
 end;
 
+{ an object. What is constant comes with a copy of a model; the rest is stored one by
+  one }
 procedure TBytecodeGenerator.VisitObjectLiteral(Node: TObjectLiteral);
 var
   InnerContext, OuterContext, Literal: TRegister;
@@ -395,10 +427,12 @@ var
     end;
   end;
 
+  { __proto__: value }
   procedure SetPrototype(Prop: TObjectLiteralProperty);
   var
     Arguments: TRegisterList;
   begin
+    { the model has it already }
     if Prop.IsNullPrototype then
       Exit;
     Arguments := NewRegisterList(2);
@@ -436,6 +470,7 @@ var
       Emit(TBytecode.kDefineKeyedOwnProperty, [Literal, Key, 0, NewSlot(TFeedbackSlotKind.kDefineKeyedOwn)]);
   end;
 
+  { a property that is defined as it comes, with a name that may be computed }
   procedure Define(Prop: TObjectLiteralProperty);
   var
     Key: TRegister;
@@ -450,6 +485,7 @@ var
     SetInside(IsMethod);
     SetExpressionPosition(Prop.Value.Position);
     Flags := 0;
+    { a class with static parts must know its name before they run }
     if Prop.NeedsSetFunctionName and Prop.Value.IsClassLiteral and
       (TClassLiteral(Prop.Value).StaticInitializer <> nil) then
       VisitClassLiteral(TClassLiteral(Prop.Value), Key)
@@ -463,6 +499,7 @@ var
       NewSlot(TFeedbackSlotKind.kDefineKeyedOwnPropertyInLiteral)]);
   end;
 
+  { get and set, one by one, as they could be overwritten in between }
   procedure DefineAccessor(Prop: TObjectLiteralProperty);
   var
     Arguments: TRegisterList;
@@ -483,6 +520,7 @@ var
       CallRuntime(TRuntime.kDefineSetterPropertyUnchecked, Arguments);
   end;
 
+  { ...value }
   procedure CopyFrom(Prop: TObjectLiteralProperty);
   var
     Arguments: TRegisterList;
@@ -504,6 +542,7 @@ var
   Arguments: TRegisterList;
 begin
   Node.InitDepthAndFlags;
+  { the empty object }
   if Node.IsEmptyObjectLiteral then
   begin
     Emit(TBytecode.kCreateEmptyObjectLiteral);
@@ -513,6 +552,7 @@ begin
   Outer := nil;
   InnerContext := kInvalidRegister;
   OuterContext := kInvalidRegister;
+  { methods with super need a variable with the object }
   if Node.HomeObject <> nil then
   begin
     InnerContext := NewRegister;
@@ -538,6 +578,7 @@ begin
   end
   else
   begin
+    { there is nothing constant in it }
     if Node.BoilerplatePropertyCount = 0 then
       Entry := Constants.InsertSingleton(TConstantKind.kEmptyObjectBoilerplate)
     else
@@ -553,6 +594,7 @@ begin
     if Prop.IsComputedName then
       Break;
     Inc(I);
+    { it is in the model }
     if not IsClone and Prop.IsCompileTimeValue then
       Continue;
     Mark := Allocator.Next;
@@ -572,6 +614,7 @@ begin
     Allocator.ReleaseRegisters(Mark);
   end;
 
+  { accessors with known names, both of a pair at once }
   SetInside(True);
   for K := 0 to Accessors.Items.Count - 1 do
   begin
@@ -592,6 +635,7 @@ begin
   begin
     Prop := Node.Properties[I];
     Inc(I);
+    { now the order counts }
     Mark := Allocator.Next;
     if Prop.IsPrototype then
       SetPrototype(Prop)
@@ -607,6 +651,7 @@ begin
     Allocator.ReleaseRegisters(Mark);
   end;
 
+  { the object is there: now methods can find it }
   if Node.HomeObject <> nil then
   begin
     SetInside(True);
@@ -617,17 +662,20 @@ begin
   LoadRegister(Literal);
 end;
 
+{ [...] }
 procedure TBytecodeGenerator.VisitArrayLiteral(Node: TArrayLiteral);
 begin
   Node.InitDepthAndFlags;
   BuildCreateArrayLiteral(Node.Values, Node);
 end;
 
+{ puts all that an iterator still has at the end of an array }
 procedure TBytecodeGenerator.BuildFillArrayWithIterator(const Iterator: TIterator; Arr, Index, Value: TRegister;
   ValueSlot, IndexSlot, ElementSlot: LongInt);
 var
   Loop: TLoop;
 begin
+  { until the iterator is done }
   Loop := TLoop.Create(kNoSourcePosition);
   EnterLoop(Loop);
   BuildIteratorNext(Iterator, Value);
@@ -636,6 +684,7 @@ begin
   JumpIfTrue(TToBooleanMode.kConvertToBoolean, Loop.BreakLabels.New);
   EmitNamed(TBytecode.kGetNamedProperty, Value, FStrings[TAstString.kValueString], ValueSlot);
   Emit(TBytecode.kStaInArrayLiteral, [Arr, Index, ElementSlot]);
+  { the place for the next one }
   LoadRegister(Index);
   UnaryOperation(TToken.kInc, IndexSlot);
   StoreRegister(Index);
@@ -644,6 +693,7 @@ begin
   Bind(Loop.BreakLabels);
 end;
 
+{ an array. Node is nil for the arguments of a call }
 procedure TBytecodeGenerator.BuildCreateArrayLiteral(const Elements: TExpressionList; Node: TArrayLiteral);
 var
   ElementSlot, IndexSlot, LengthSlot: LongInt;
@@ -670,12 +720,14 @@ begin
   Mark := Allocator.Next;
   Arr := NewRegister;
   Index := NewRegister;
+  { no slot yet }
   ElementSlot := -1;
   IndexSlot := -1;
   LengthSlot := -1;
   I := 0;
   if (Elements.Count > 0) and Elements[0].IsSpread then
   begin
+    { [...a, b]: begin with the array that is made of a }
     VisitForAccumulatorValue(Elements[0]);
     SetExpressionPosition(TSpread(Elements[0]).Expression.Position);
     Emit(TBytecode.kCreateArrayFromIterable);
@@ -683,6 +735,7 @@ begin
     I := 1;
     if Elements.Count > 1 then
     begin
+      { the next place }
       EmitNamed(TBytecode.kGetNamedProperty, Arr, FStrings[TAstString.kLengthString],
         NewSlot(TFeedbackSlotKind.kLoadProperty));
       StoreRegister(Index);
@@ -706,10 +759,12 @@ begin
     Flags := Node.ComputeFlags;
     if Node.IsFastCloningSupported then
       Flags := Flags or kFastCloneSupported;
+    { [] }
     if Elements.Count = 0 then
       Emit(TBytecode.kCreateEmptyArrayLiteral, [NewSlot(TFeedbackSlotKind.kLiteral)])
     else
     begin
+      { the constant elements are in a model that is copied }
       Entry := Constants.InsertNewNode(TConstantKind.kArrayBoilerplate, Node);
       Emit(TBytecode.kCreateArrayLiteral, [Entry, NewSlot(TFeedbackSlotKind.kLiteral), Flags]);
     end;
@@ -717,6 +772,7 @@ begin
     FirstSpread := Node.FirstSpreadIndex;
     if FirstSpread < 0 then
       FirstSpread := Elements.Count;
+    { up to the first ... the places are known }
     while I < FirstSpread do
     begin
       if not Elements[I].IsCompileTimeValue then
@@ -730,6 +786,7 @@ begin
       Inc(I);
     end;
     if I < Elements.Count then
+    { from here on the place is counted }
     begin
       LoadSmi(I);
       StoreRegister(Index);
@@ -763,6 +820,7 @@ begin
       Emit(TBytecode.kStaInArrayLiteral, [Arr, Index, Shared(ElementSlot,
         TFeedbackSlotKind.kStoreInArrayLiteral)]);
       LoadRegister(Index);
+      { behind the last one nobody needs the place }
       if I < Elements.Count then
       begin
         Increment;
@@ -783,6 +841,7 @@ begin
   Allocator.ReleaseRegisters(Mark);
 end;
 
+{ a template: one string after the other is added }
 procedure TBytecodeGenerator.VisitTemplateLiteral(Node: TTemplateLiteral);
 var
   Slot, I: LongInt;
@@ -795,11 +854,13 @@ begin
   SetExpressionPosition(Node.Position);
   for I := 0 to Node.Substitutions.Count - 1 do
   begin
+    { what there is so far }
     if I <> 0 then
     begin
       StoreRegister(Last);
       HasLast := True;
     end;
+    { the text before the value }
     if not Node.StringParts[I].IsEmpty then
     begin
       LoadString(Node.StringParts[I]);
@@ -808,12 +869,14 @@ begin
       StoreRegister(Last);
       HasLast := True;
     end;
+    { a value becomes a string, but a symbol throws }
     if not IsString(VisitForAccumulatorValue(Node.Substitutions[I])) then
       Emit(TBytecode.kToString);
     if HasLast then
       BinaryOperation(TToken.kAdd, Last, Slot);
     HasLast := False;
   end;
+  { the text at the end }
   if not Node.StringParts[Node.StringParts.Count - 1].IsEmpty then
   begin
     StoreRegister(Last);

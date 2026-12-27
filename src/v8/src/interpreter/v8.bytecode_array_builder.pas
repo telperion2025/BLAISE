@@ -28,8 +28,10 @@ type
   TBytecodeLabels = class(TZoneObject)
   private
     FLabels: TZoneList<TBytecodeLabel>;
+    { True once Bind has given all of them the same place }
     FIsBound: Boolean;
   public
+    { one more jump to the same place; Bind gives all of them their target }
     function New: TBytecodeLabel;
     function IsEmpty: Boolean; inline;
     property IsBound: Boolean read FIsBound;
@@ -40,20 +42,28 @@ type
     FConstants: TConstantArrayBuilder;
     FWriter: TBytecodeArrayWriter;
     FAllocator: TBytecodeRegisterAllocator;
+    { leaves out loads and moves that change nothing, and calls EmitLdar, EmitStar and EmitMov for those that must
+      be }
     FOptimizer: TBytecodeRegisterOptimizer;
+    { the latest place in the script that no bytecode has yet, and one that was due for a move which may never be
+      written }
     FLatest, FDeferred: TBytecodeSourceInfo;
+    { with how many registers at most a function is called: so much must be free on the stack }
     FMaxArguments: LongInt;
     { how many so far can throw }
     FThrowingCount: LongInt;
+    { the place for this bytecode, if it needs one; then it is used up }
     function TakePosition(Code: TBytecode): TBytecodeSourceInfo;
     procedure DeferPosition(Code: TBytecode);
     procedure AttachDeferredPosition(var Node: TBytecodeNode);
     procedure WriteNode(var Node: TBytecodeNode);
+    { a bytecode with the optimizer asked about each of its registers }
     procedure MakeNode(out Node: TBytecodeNode; Code: TBytecode; const Operands: array of LongInt);
     function GetRemainderOfBlockIsDead: Boolean; inline;
   public
     { ParameterCount with the receiver }
     constructor Create(ParameterCount, LocalCount: LongInt);
+    { the optimizer has decided that these are needed }
     procedure EmitLdar(Input: TRegister); override;
     procedure EmitStar(Output: TRegister); override;
     procedure EmitMov(Input, Output: TRegister); override;
@@ -95,6 +105,7 @@ type
 
     { the first of Arguments is the receiver }
     procedure CallProperty(Callable: TRegister; const Arguments: TRegisterList; Slot: LongInt);
+    { undefined is the receiver, and is not among Arguments }
     procedure CallUndefinedReceiver(Callable: TRegister; const Arguments: TRegisterList; Slot: LongInt);
     procedure CallRuntime(Id: TRuntimeFunctionId; const Arguments: TRegisterList); overload;
     procedure CallRuntime(Id: TRuntimeFunctionId; Argument: TRegister); overload;
@@ -103,6 +114,7 @@ type
     procedure Bind(ALabel: TBytecodeLabel); overload;
     procedure Bind(Labels: TBytecodeLabels); overload;
     procedure Bind(JumpTable: TBytecodeJumpTable; CaseValue: LongInt); overload;
+    { the place to which JumpLoop goes back }
     procedure BindLoopHeader(out LoopHeader: TBytecodeLoopHeader);
     { also with a condition, but one without operands }
     procedure Jump(ALabel: TBytecodeLabel; Code: TBytecode = TBytecode.kJump);
@@ -111,16 +123,22 @@ type
     procedure JumpIfNil(ALabel: TBytecodeLabel; Op: TToken; Nil_: TNilValue);
     procedure JumpIfNotNil(ALabel: TBytecodeLabel; Op: TToken; Nil_: TNilValue);
     procedure JumpIfForInDone(ALabel: TBytecodeLabel; Index, CacheLength: TRegister);
+    { back to LoopHeader. LoopDepth says how many loops are around it, for the decision to compile it better while
+      it runs }
     procedure JumpLoop(const LoopHeader: TBytecodeLoopHeader; LoopDepth, Position, Slot: LongInt);
+    { for a jump by number: Size places to go to, for the numbers from Base on }
     function NewJumpTable(Size, Base: LongInt): TBytecodeJumpTable;
     procedure TrimJumpTable(JumpTable: TBytecodeJumpTable; Size: LongInt);
     procedure SwitchOnSmi(JumpTable: TBytecodeJumpTable);
+    { where a generator goes on, by the number it was stopped with. Falls through if it has not begun }
     procedure SwitchOnGeneratorState(Generator: TRegister; JumpTable: TBytecodeJumpTable);
 
+    { a handler catches what is thrown between begin and end, and goes on at the mark }
     function NewHandler: LongInt; inline;
     procedure MarkHandler(Handler: LongInt; Prediction: TCatchPrediction);
     procedure MarkTryBegin(Handler: LongInt; Context: TRegister);
     procedure MarkTryEnd(Handler: LongInt);
+    { nothing in its region can throw }
     procedure DropHandler(Handler: LongInt); inline;
 
     { where in the script the next bytecode comes from. -1 changes nothing. Expressions give way to statements }
@@ -168,6 +186,7 @@ var
   Candidate: TIntrinsicId;
 begin
   Intrinsic := Low(TIntrinsicId);
+  { there are only a few, so one after the other will do }
   for Candidate := Low(TIntrinsicId) to High(TIntrinsicId) do
     if kIntrinsicFunctions[Candidate] = Id then
     begin
@@ -197,6 +216,7 @@ begin
   FConstants := TConstantArrayBuilder.Create;
   FWriter := TBytecodeArrayWriter.Create(FConstants);
   FAllocator := TBytecodeRegisterAllocator.Create(LocalCount);
+  { the optimizer writes through this object, so both need each other }
   FOptimizer := TBytecodeRegisterOptimizer.Create(FAllocator, LocalCount, ParameterCount, Self);
 end;
 
@@ -236,9 +256,11 @@ procedure TBytecodeArrayBuilder.AttachDeferredPosition(var Node: TBytecodeNode);
 begin
   if not FDeferred.IsValid then
     Exit;
+  { the bytecode has no place of its own, so it gets the one that waits }
   if not Node.SourceInfo.IsValid then
     Node.SourceInfo := FDeferred
   else if FDeferred.IsStatement and Node.SourceInfo.IsExpression then
+    { its own place, but one where a debugger can stop, as the lost one was }
     Node.SourceInfo.MakeStatement(Node.SourceInfo.Position);
   FDeferred.Invalidate;
 end;
@@ -246,6 +268,7 @@ end;
 procedure TBytecodeArrayBuilder.WriteNode(var Node: TBytecodeNode);
 begin
   AttachDeferredPosition(Node);
+  { only these can throw: BuildTryCatch counts them }
   if not IsWithoutExternalSideEffects(Node.Code) then
     Inc(FThrowingCount);
   FWriter.Write(Node);
@@ -264,6 +287,7 @@ procedure TBytecodeArrayBuilder.EmitStar(Output: TRegister);
 var
   Node: TBytecodeNode;
 begin
+  { the first sixteen registers have a bytecode each, which needs no operand. They are numbered downwards }
   if (Output >= 0) and (Output <= 15) then
     Node.Init(TBytecode(Ord(TBytecode.kStar0) - Output))
   else
@@ -290,12 +314,15 @@ var
   I, Value: LongInt;
 begin
   Assert(Length(Operands) = OperandCount(Code));
+  { first of all, as this can write moves that belong before it }
   FOptimizer.PrepareForBytecode(Code);
   Node.Init(Code);
   Node.SourceInfo := TakePosition(Code);
   for I := 0 to High(Operands) do
   begin
     Value := Operands[I];
+    { a register that is read may be another one now that has the same value, and one that is written must be ready
+      for that }
     case kBytecodes[Code].Operands[I] of
       TOperandType.kReg:
         Value := FOptimizer.GetInputRegister(Value);
@@ -341,6 +368,7 @@ end;
 
 procedure TBytecodeArrayBuilder.LoadRegister(Reg: TRegister);
 begin
+  { the optimizer may leave the load out; then the next bytecode gets the place in the script }
   DeferPosition(TBytecode.kLdar);
   FOptimizer.DoLdar(Reg);
 end;
@@ -423,6 +451,7 @@ var
   IsCurrent: Boolean;
 begin
   IsCurrent := (Context = kContextRegister) and (Depth = 0);
+  { one that never changes can be remembered by the compiler }
   if Variable.MaybeAssigned = TMaybeAssignedFlag.kNotAssigned then
     if IsCurrent then
       Emit(TBytecode.kLdaImmutableCurrentContextSlot, [Variable.Index])
@@ -540,6 +569,7 @@ end;
 
 procedure TBytecodeArrayBuilder.CompareNil(Op: TToken; Nil_: TNilValue);
 begin
+  { == null is also true for undefined, and for document.all }
   if Op = TToken.kEq then
     Emit(TBytecode.kTestUndetectable)
   else if Nil_ = TNilValue.kUndefinedValue then
@@ -552,6 +582,7 @@ end;
 
 procedure TBytecodeArrayBuilder.CallProperty(Callable: TRegister; const Arguments: TRegisterList; Slot: LongInt);
 begin
+  { with few arguments there is a bytecode for just that many: no list is needed, and it is faster }
   case Arguments.Count of
     1: Emit(TBytecode.kCallProperty0, [Callable, Arguments[0], Slot]);
     2: Emit(TBytecode.kCallProperty1, [Callable, Arguments[0], Arguments[1], Slot]);
@@ -578,6 +609,7 @@ var
   Intrinsic: TIntrinsicId;
 begin
   UpdateMaxArguments(Arguments.Count);
+  { it has a bytecode of its own, which is faster than a call }
   if FindIntrinsic(Id, Intrinsic) then
     Emit(TBytecode.kInvokeIntrinsic, [Ord(Intrinsic), Arguments.First, Arguments.Count])
   else
@@ -591,6 +623,7 @@ end;
 
 procedure TBytecodeArrayBuilder.CallRuntime(Id: TRuntimeFunctionId);
 begin
+  { no arguments: any register will do as the first }
   CallRuntime(Id, TRegisterList.Create(0, 0));
 end;
 
@@ -604,8 +637,10 @@ end;
 
 procedure TBytecodeArrayBuilder.Bind(ALabel: TBytecodeLabel);
 begin
+  { nobody jumps here, so it is no place where anything changes }
   if not ALabel.HasJump then
     Exit;
+  { whoever jumps here knows nothing of what the optimizer has kept back, or of what is in the accumulator }
   FOptimizer.Flush;
   FOptimizer.AccumulatorHint := kAnyHint;
   FWriter.BindLabel(ALabel);
@@ -638,6 +673,7 @@ procedure TBytecodeArrayBuilder.Jump(ALabel: TBytecodeLabel; Code: TBytecode);
 var
   Node: TBytecodeNode;
 begin
+  { 0 stands for the distance, which nobody knows yet }
   MakeNode(Node, Code, [0]);
   AttachDeferredPosition(Node);
   FWriter.WriteJump(Node, ALabel);
@@ -703,6 +739,7 @@ begin
     FLatest.ForceExpression(Position);
   MakeNode(Node, TBytecode.kJumpLoop, [0, LoopDepth, Slot]);
   AttachDeferredPosition(Node);
+  { a loop looks for interrupts, and that can throw }
   Inc(FThrowingCount);
   FWriter.WriteJumpLoop(Node, LoopHeader);
 end;
@@ -715,6 +752,7 @@ end;
 procedure TBytecodeArrayBuilder.TrimJumpTable(JumpTable: TBytecodeJumpTable; Size: LongInt);
 begin
   if Size <> JumpTable.Size then
+    { fewer than there was room for }
     FWriter.PatchJumpTableSize(JumpTable, Size);
 end;
 
@@ -776,12 +814,14 @@ end;
 
 procedure TBytecodeArrayBuilder.SetExpressionPosition(Position: LongInt);
 begin
+  { a statement is worth more: a debugger stops there }
   if (Position <> kNoSourcePosition) and not FLatest.IsStatement then
     FLatest.MakeExpression(Position);
 end;
 
 procedure TBytecodeArrayBuilder.SetFunctionStartPosition(Position: LongInt);
 begin
+  { for errors before the first bytecode, such as a full stack }
   FWriter.SetFunctionEntryPosition(Position);
   FLatest.ForceExpression(Position);
 end;
@@ -789,6 +829,7 @@ end;
 function TBytecodeArrayBuilder.PopPosition(Start: LongInt; out Info: TBytecodeSourceInfo): Boolean;
 begin
   Info := FLatest;
+  { only one that came after Start has begun }
   Result := FLatest.IsValid and (FLatest.Position >= Start);
   if Result then
     FLatest.Invalidate;
