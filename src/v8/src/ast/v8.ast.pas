@@ -43,11 +43,13 @@ type
   THoleInitialization = (kHasHoleCheckUseInDifferentClosureScope, kHasHoleCheckUseInSameClosureScope);
   THoleInitializations = set of THoleInitialization;
 
+  { a variable, a parameter or a hidden value of a scope }
   TVariable = class(TZoneObject)
   private
     FScope: TScope;
     FName: TAstRawString;
     FLocalIfNotShadowed: TVariable;
+    { the place in the script behind which it certainly has a value }
     FIndex, FInitializerPosition: LongInt;
     FMode: TVariableMode;
     FKind: TVariableKind;
@@ -134,6 +136,7 @@ type
 
   { --- nodes --- }
 
+  { the order matters, as groups are found by their first and last kind }
   TNodeType = (kVariableDeclaration, kFunctionDeclaration,
     kDoWhileStatement, kWhileStatement, kForStatement, kForInStatement, kForOfStatement,
     kBlock, kSwitchStatement,
@@ -149,9 +152,11 @@ type
     { of a script with an error }
     kFailureExpression);
 
+  { what is common to all of the tree. Nodes live in a zone and are never freed one by one }
   TAstNode = class(TZoneObject)
   private
     FNodeType: TNodeType;
+    { where it is in the script, for messages }
     FPosition: LongInt;
   public
     constructor Create(ANodeType: TNodeType; APosition: LongInt);
@@ -169,11 +174,14 @@ type
     property Position: LongInt read FPosition;
   end;
 
+  { does something }
   TStatement = class(TAstNode)
   end;
 
+  { has a value }
   TExpression = class(TAstNode)
   private
+    { (a), as (a) = function gives no name, and (a, b) is needed for => }
     FIsParenthesized: Boolean;
   public
     function IsValidReferenceExpression: Boolean;
@@ -214,9 +222,11 @@ type
   TBreakableStatement = class(TStatement)
   end;
 
+  { what is in braces, or several statements that the parser has made of one }
   TBlock = class(TBreakableStatement)
   private
     FScope: TScope;
+    { what it calculates does not count as the value of a script }
     FIgnoreCompletionValue, FIsBreakable, FIsInitializationBlockForParameters: Boolean;
   public
     Statements: TStatementList;
@@ -229,6 +239,7 @@ type
     property IsInitializationBlockForParameters: Boolean read FIsInitializationBlockForParameters;
   end;
 
+  { the place where a variable comes into being }
   TDeclaration = class(TAstNode)
   private
     FVariable: TVariable;
@@ -243,6 +254,7 @@ type
     constructor Create(APosition: LongInt; ANestedScope: TScope = nil);
     { of a var within a block, that block }
     property NestedScope: TScope read FNestedScope;
+  { with its function, which is made when the scope begins }
   end;
 
   TFunctionDeclaration = class(TDeclaration)
@@ -253,6 +265,7 @@ type
     property FunctionLiteral: TFunctionLiteral read FFunction;
   end;
 
+  { the loops }
   TIterationStatement = class(TBreakableStatement)
   private
     FBody: TStatement;
@@ -291,6 +304,7 @@ type
     property Next: TStatement read FNext;
   end;
 
+  { for in goes through names, for of through values }
   TVisitMode = (ENUMERATE, ITERATE);
 
   TForEachStatement = class(TIterationStatement)
@@ -348,6 +362,7 @@ type
     property Target: TBreakableStatement read FTarget;
   end;
 
+  { an async function gives back a promise. The last one is for a return that is not in the script }
   TReturnType = (kNormal, kAsyncReturn, kSyntheticAsyncReturn);
 
   TReturnStatement = class(TStatement)
@@ -378,6 +393,7 @@ type
     property Statement: TStatement read FStatement write FStatement;
   end;
 
+  { case and the statements up to the next one }
   TCaseClause = class(TZoneObject)
   private
     FCaseLabel: TExpression;
@@ -397,6 +413,7 @@ type
     property Tag: TExpression read FTag write FTag;
   end;
 
+  { the else is an empty statement if there is none }
   TIfStatement = class(TStatement)
   private
     FCondition: TExpression;
@@ -411,6 +428,7 @@ type
     property ElseStatement: TStatement read FElseStatement write FElseStatement;
   end;
 
+  { try with one of its two ends }
   TTryStatement = class(TStatement)
   private
     FTryBlock: TBlock;
@@ -458,14 +476,17 @@ type
     property Init: TToken read FInit;
   end;
 
+  { the two kinds of numbers come first }
   TLiteralType = (kSmi, kHeapNumber, kBigInt, kString, kConsString, kBoolean, kUndefined, kNull, kTheHole);
 
+  { a value that is written in the script }
   TLiteral = class(TExpression)
   private
     FLiteralType: TLiteralType;
     FBoolean: Boolean;
     FSmi: LongInt;
     FNumber: Double;
+    { a TAstRawString or a TAstConsString }
     FString: TZoneObject;
   public
     constructor CreateSmi(Value, APosition: LongInt);
@@ -493,6 +514,7 @@ type
     property BooleanValue: Boolean read FBoolean;
   end;
 
+  { makes a new object each time that it is reached }
   TMaterializedLiteral = class(TExpression)
   public
     { made of nothing but constants and such literals }
@@ -503,6 +525,7 @@ type
 
   TRegExpLiteral = class(TMaterializedLiteral)
   private
+    { an own object for each use, although it is compiled once }
     FPattern: TAstRawString;
     FFlags: TRegExpFlags;
   public
@@ -511,15 +534,18 @@ type
     property Flags: TRegExpFlags read FFlags;
   end;
 
+  { are there arrays or objects within it? }
   TLiteralDepth = (kUninitialized, kShallow, kNotShallow);
 
   { what the original has in LiteralBoilerplateBuilder is here too }
   TAggregateLiteral = class(TMaterializedLiteral)
   private
     FDepth: TLiteralDepth;
+    { is it to be kept in mind which kind of objects comes from here? }
     FIsSimple, FNeedsInitialAllocationSite: Boolean;
   public
     const
+      { bits that the runtime functions take }
       kIsShallow = 1;
       kDisableMementos = 2;
       kNeedsInitialAllocationSite = 4;
@@ -529,6 +555,7 @@ type
     property Depth: TLiteralDepth read FDepth;
   end;
 
+  { one property in the braces of an object or a class }
   TLiteralProperty = class(TZoneObject)
   private
     FKey, FValue: TExpression;
@@ -542,12 +569,14 @@ type
     property IsComputedName: Boolean read FIsComputedName;
   end;
 
+  { the kind says how it is stored }
   TObjectLiteralPropertyKind = (CONSTANT, COMPUTED, MATERIALIZED_LITERAL, GETTER, SETTER, PROTOTYPE, SPREAD);
 
   TObjectLiteralProperty = class(TLiteralProperty)
   private
     FKind: TObjectLiteralPropertyKind;
     FEmitStore, FIsFirstInstanceOfKey, FIsComplementaryAccessorCandidate: Boolean;
+    { where the last one with this name is }
     FLastInstanceIndex: LongInt;
   public
     constructor Create(AKey, AValue: TExpression; AKind: TObjectLiteralPropertyKind; AIsComputedName: Boolean);
@@ -567,6 +596,7 @@ type
 
   TObjectLiteral = class(TAggregateLiteral)
   private
+    { the object itself, which super in its methods needs. Nil if none does }
     FHomeObject: TVariable;
     FBoilerplatePropertyCount: LongInt;
     FHasRestProperty, FHasElements, FFastElements, FHasNullPrototype: Boolean;
@@ -574,7 +604,9 @@ type
     const
       kFastElements = 8;
       kHasNullPrototype = 16;
+      { a table of names can only be copied up to this size }
       kMaximumClonedShallowObjectProperties = 4096 div 3 * 2;
+    { those in the order of the script }
     var
       Properties: TZoneList<TObjectLiteralProperty>;
     constructor Create(const AProperties: TZoneList<TObjectLiteralProperty>; ABoilerplatePropertyCount,
@@ -602,6 +634,7 @@ type
     FBoilerplateDescriptorKind: TElementsKind;
   public
     const
+      { above this it is no small object any more }
       kMaximumClonedShallowArrayElements = (128 * 1024 - 32) div 8;
     var
       Values: TExpressionList;
@@ -613,6 +646,7 @@ type
     property BoilerplateDescriptorKind: TElementsKind read FBoilerplateDescriptorKind;
   end;
 
+  { there is only one of it }
   TThisExpression = class(TExpression)
   public
     constructor Create(APosition: LongInt);
@@ -623,6 +657,7 @@ type
   private
     FName: TAstRawString;
     FVariable: TVariable;
+    { what has to be known to find it and to check it }
     FIsAssigned, FIsRemovedFromUnresolved, FIsNewTarget, FIsHomeObject, FIsInsideTryCatch: Boolean;
     FHoleCheckMode: THoleCheckMode;
   public
@@ -655,9 +690,11 @@ type
     property Expression: TExpression read FExpression;
   end;
 
+  { how to assign to it, by what is on the left }
   TAssignType = (NON_PROPERTY, NAMED_PROPERTY, KEYED_PROPERTY, NAMED_SUPER_PROPERTY, KEYED_SUPER_PROPERTY,
     PRIVATE_METHOD, PRIVATE_GETTER_ONLY, PRIVATE_SETTER_ONLY, PRIVATE_GETTER_AND_SETTER, PRIVATE_DEBUG_DYNAMIC);
 
+  { a.b and a[b] }
   TProperty = class(TExpression)
   private
     FObj, FKey: TExpression;
@@ -673,8 +710,10 @@ type
     property IsOptionalChainLink: Boolean read FIsOptionalChainLink;
   end;
 
+  { where ... is in the arguments }
   TSpreadPosition = (kNoSpread, kHasFinalSpread, kHasNonFinalSpread);
 
+  { calls with and without new }
   TCallBase = class(TExpression)
   private
     FExpression: TExpression;
@@ -687,6 +726,7 @@ type
     property SpreadPosition: TSpreadPosition read FSpreadPosition;
   end;
 
+  { what is called decides what this is, and which instruction can be used }
   TCallType = (GLOBAL_CALL, WITH_CALL, NAMED_PROPERTY_CALL, KEYED_PROPERTY_CALL, NAMED_OPTIONAL_CHAIN_PROPERTY_CALL,
     KEYED_OPTIONAL_CHAIN_PROPERTY_CALL, NAMED_SUPER_PROPERTY_CALL, KEYED_SUPER_PROPERTY_CALL, PRIVATE_CALL,
     PRIVATE_OPTIONAL_CHAIN_CALL, SUPER_CALL, OTHER_CALL);
@@ -708,6 +748,7 @@ type
     property IsOptionalChainLink: Boolean read FIsOptionalChainLink;
   end;
 
+  { new a(b) }
   TCallNew = class(TCallBase)
   public
     constructor Create(AExpression: TExpression; const AArguments: TExpressionList; APosition: LongInt;
@@ -725,6 +766,7 @@ type
     property Expression: TSuperCallReference read FExpression;
   end;
 
+  { a function of V8 itself, which only the parser or a test can ask for }
   TCallRuntime = class(TExpression)
   private
     FFunctionId: TRuntimeFunctionId;
@@ -734,6 +776,7 @@ type
     property FunctionId: TRuntimeFunctionId read FFunctionId;
   end;
 
+  { -a, !a, typeof a and others }
   TUnaryOperation = class(TExpression)
   private
     FOp: TToken;
@@ -744,6 +787,7 @@ type
     property Expression: TExpression read FExpression;
   end;
 
+  { a + b }
   TBinaryOperation = class(TExpression)
   private
     FOp: TToken;
@@ -757,6 +801,7 @@ type
     property Right: TExpression read FRight write FRight;
   end;
 
+  { one more + b }
   TNaryOperationEntry = record
     Expression: TExpression;
     OpPosition: LongInt;
@@ -788,6 +833,7 @@ type
     property Expression: TExpression read FExpression;
   end;
 
+  { a < b, a === b, a in b and others }
   TCompareOperation = class(TExpression)
   private
     FOp: TToken;
@@ -804,6 +850,7 @@ type
     property Right: TExpression read FRight;
   end;
 
+  { ...a }
   TSpread = class(TExpression)
   private
     FExpression: TExpression;
@@ -814,6 +861,7 @@ type
     property ExpressionPosition: LongInt read FExpressionPosition;
   end;
 
+  { one condition ? value }
   TConditionalChainEntry = record
     Condition, ThenExpression: TExpression;
     ConditionPosition: LongInt;
@@ -830,6 +878,7 @@ type
     property ElseExpression: TExpression read FElseExpression write FElseExpression;
   end;
 
+  { a ? b : c }
   TConditional = class(TExpression)
   private
     FCondition, FThenExpression, FElseExpression: TExpression;
@@ -840,10 +889,12 @@ type
     property ElseExpression: TExpression read FElseExpression;
   end;
 
+  { a = b }
   TAssignment = class(TExpression)
   private
     FOp: TToken;
     FTarget, FValue: TExpression;
+    { is it a function in a block that sets the var around it? }
     FLookupHoistingMode: TLookupHoistingMode;
   public
     constructor Create(ANodeType: TNodeType; AOp: TToken; ATarget, AValue: TExpression; APosition: LongInt);
@@ -853,6 +904,7 @@ type
     property LookupHoistingMode: TLookupHoistingMode read FLookupHoistingMode write FLookupHoistingMode;
   end;
 
+  { a += b }
   TCompoundAssignment = class(TAssignment)
   private
     FBinaryOperation: TBinaryOperation;
@@ -876,6 +928,7 @@ type
     property OnAbruptResume: TOnAbruptResume read FOnAbruptResume;
   end;
 
+  { throw is an expression, so that the parser can put it anywhere }
   TThrow = class(TExpression)
   private
     FException: TExpression;
@@ -884,11 +937,14 @@ type
     property Exception: TExpression read FException;
   end;
 
+  { a function in the script, or the script itself }
   TFunctionLiteral = class(TExpression)
   private
     FScope: TDeclarationScope;
     FRawName, FInferredName: TAstConsString;
+    { what the parser has counted, to set aside enough room }
     FExpectedPropertyCount, FParameterCount, FFunctionLength, FFunctionTokenPosition, FSuspendCount: LongInt;
+    { its number within the script, by which it is found again }
     FFunctionLiteralId: LongInt;
     FSyntaxKind: TFunctionSyntaxKind;
     FPretenure, FHasDuplicateParameters, FRequiresInstanceMembersInitializer: Boolean;
@@ -936,8 +992,10 @@ type
       write FHasStaticPrivateMethodsOrAccessors;
   end;
 
+  { what a class can have }
   TClassLiteralPropertyKind = (METHOD, GETTER, SETTER, FIELD);
 
+  { a method, getter, setter or field }
   TClassLiteralProperty = class(TLiteralProperty)
   private
     FKind: TClassLiteralPropertyKind;
@@ -955,6 +1013,7 @@ type
     property IsPrivate: Boolean read FIsPrivate;
   end;
 
+  { members in the order of the script }
   TClassPropertyList = TZoneList<TClassLiteralProperty>;
 
   { one of the two is nil }
@@ -965,18 +1024,21 @@ type
 
   TClassStaticElementList = TZoneList<TClassLiteralStaticElement>;
 
+  { gives a new object its fields. It is the body of a function that the constructor calls }
   TInitializeClassMembersStatement = class(TStatement)
   public
     Fields: TClassPropertyList;
     constructor Create(const AFields: TClassPropertyList; APosition: LongInt);
   end;
 
+  { runs once, when the class is made }
   TInitializeClassStaticElementsStatement = class(TStatement)
   public
     Elements: TClassStaticElementList;
     constructor Create(const AElements: TClassStaticElementList; APosition: LongInt);
   end;
 
+  { class a extends b, with functions for what it does }
   TClassLiteral = class(TExpression)
   private
     FScope: TClassScope;
@@ -986,6 +1048,7 @@ type
     FHasStaticComputedNames, FIsAnonymousExpression: Boolean;
     FHomeObject, FStaticHomeObject: TVariable;
   public
+    { those with # are known by variables and not by names }
     PublicMembers, PrivateMembers: TClassPropertyList;
     constructor Create(AScope: TClassScope; AExtends: TExpression; AConstructor: TFunctionLiteral;
       const APublicMembers, APrivateMembers: TClassPropertyList; AStaticInitializer,
@@ -1004,6 +1067,7 @@ type
     property StaticHomeObject: TVariable read FStaticHomeObject;
   end;
 
+  { super.a, where the object is found through that variable }
   TSuperPropertyReference = class(TExpression)
   private
     FHomeObject: TVariableProxy;
@@ -1012,6 +1076,7 @@ type
     property HomeObject: TVariableProxy read FHomeObject;
   end;
 
+  { super(), which needs to know the function and new.target }
   TSuperCallReference = class(TExpression)
   private
     FNewTargetVariable, FThisFunctionVariable: TVariableProxy;
@@ -1049,6 +1114,7 @@ type
     constructor Create(const ACookedStrings, ARawStrings: TAstStringList; APosition: LongInt);
   end;
 
+  { `text` with values in it }
   TTemplateLiteral = class(TExpression)
   public
     { there is one more of them than of substitutions }
@@ -1107,19 +1173,24 @@ type
   TScopeIteration = (kContinue, kDescend);
   TScopeCallback = function(Scope: TScope): TScopeIteration;
 
+  { the area of a script in which its variables can be seen }
   TScope = class(TZoneObject)
   protected
+    { the scopes form a tree, in which each has the next one and its last child }
     FOuterScope, FInnerScope, FSibling: TScope;
     FScopeInfo: TScopeInfo;
     FScopeName: TAstRawString;
+    { how many places it needs in registers and in its context }
     FStartPosition, FEndPosition, FStackSlotCount, FHeapSlotCount: LongInt;
     FScopeType: TScopeType;
     FLanguageMode: TLanguageMode;
+    { what is known of eval in it, which could use or make any variable }
     FCallsEval, FSloppyEvalCanExtendVars, FIsNonlinear, FIsHidden, FIsDynamicScope, FInnerScopeCallsEval: Boolean;
     FHasForcedContextAllocationForParameters, FIsDeclarationScope, FPrivateNameLookupSkipsOuterClass: Boolean;
     FNeedsHomeObject, FIsBlockScopeForObjectLiteral, FHasUsingDeclaration, FHasAwaitUsingDeclaration: Boolean;
     FIsWrappedFunction, FIsHoistedInContext: Boolean;
     procedure SetDefaults;
+    { what follows is for the parser and the analysis only }
     function Declare(Name: TAstRawString; Mode: TVariableMode; Kind: TVariableKind;
       InitializationFlag: TInitializationFlag; MaybeAssigned: TMaybeAssignedFlag; out WasAdded: Boolean): TVariable;
     function NonLocal(Name: TAstRawString; Mode: TVariableMode): TVariable;
@@ -1152,7 +1223,9 @@ type
       order in which they get their places }
     Variables: TVariableMap;
     Locals: TZoneList<TVariable>;
+    { names that were used in it and do not belong to a variable yet }
     UnresolvedList: TZoneList<TVariableProxy>;
+    { let a, function a and so on, in the order of the script }
     Declarations: TZoneList<TDeclaration>;
     { the outermost one, if AOuterScope is nil }
     constructor Create(AOuterScope: TScope; AScopeType: TScopeType);
@@ -1280,6 +1353,7 @@ type
     FFunctionKind: TFunctionKind;
     FParameterCount, FEvalPosition: LongInt;
     FSloppyBlockFunctions: TZoneList<TSloppyBlockFunctionStatement>;
+    { variables that no script declares, as they are there by themselves }
     FReceiver, FFunctionVariable, FNewTarget, FArguments, FThisFunction, FGeneratorObject: TVariable;
     FHasSimpleParameters, FForceEagerCompilation, FHasRest, FHasArgumentsParameter, FUsesSuperProperty: Boolean;
     FShouldEagerCompile, FHasInferredFunctionName, FHasThisReference, FHasThisDeclaration: Boolean;
@@ -1352,6 +1426,7 @@ type
     property ClassScopeHasPrivateBrand: Boolean read FClassScopeHasPrivateBrand write FClassScopeHasPrivateBrand;
   end;
 
+  { a module also knows what comes in and goes out }
   TModuleScope = class(TDeclarationScope)
   private
     FModule: TSourceTextModuleDescriptor;
@@ -1364,8 +1439,10 @@ type
     property Module: TSourceTextModuleDescriptor read FModule;
   end;
 
+  { a class has a second set of names, those with # }
   TClassScope = class(TScope)
   private
+    { the brand, and the name of the class within itself }
     FBrand, FClassVariable: TVariable;
     FHasStaticPrivateMethods, FHasExplicitStaticPrivateMethodsAccess, FIsAnonymousClass: Boolean;
     FIsParsingHeritage: Boolean;
@@ -1423,6 +1500,7 @@ type
 
   { --- the factory --- }
 
+  { makes the nodes for which more is to be done than to call the constructor }
   TAstNodeFactory = class
   private
     FEmptyStatement: TStatement;

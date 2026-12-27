@@ -10,6 +10,7 @@ const
 
 { --- TScope: making it --- }
 
+{ begins as strict as the one around it }
 constructor TScope.Create(AOuterScope: TScope; AScopeType: TScopeType);
 begin
   FScopeType := AScopeType;
@@ -17,10 +18,12 @@ begin
   if AOuterScope = nil then
     Exit;
   FLanguageMode := AOuterScope.FLanguageMode;
+  { behind extends the class itself cannot be seen yet }
   FPrivateNameLookupSkipsOuterClass := AOuterScope.IsClassScope and AOuterScope.AsClassScope.FIsParsingHeritage;
   AOuterScope.AddInnerScope(Self);
 end;
 
+{ one from an earlier compilation, whose variables are only made when somebody asks for them }
 constructor TScope.CreateFrom(Info: TScopeInfo; AScopeType: TScopeType);
 var
   WasAdded: Boolean;
@@ -29,6 +32,7 @@ begin
   FScopeInfo := Info;
   SetDefaults;
   FIsHoistedInContext := Info.IsHoistedInContext;
+  { it has just this one variable }
   if AScopeType = TScopeType.CATCH_SCOPE then
   begin
     AllocateHeapSlot(Declare(Info.CatchVariable, TVariableMode.kVar, TVariableKind.NORMAL_VARIABLE,
@@ -40,15 +44,18 @@ begin
   FIsBlockScopeForObjectLiteral := (AScopeType = TScopeType.BLOCK_SCOPE) and Info.HasHomeObject;
 end;
 
+{ what is the same for all kinds }
 procedure TScope.SetDefaults;
 begin
   FStartPosition := kNoSourcePosition;
   FEndPosition := kNoSourcePosition;
+  { with is always dynamic, others become so by an eval }
   FIsDynamicScope := FScopeType = TScopeType.WITH_SCOPE;
   FHeapSlotCount := ContextHeaderLength;
   FLanguageMode := TLanguageMode.kSloppy;
 end;
 
+{ from the innermost to the outermost, as each description only knows the one around it }
 class function TScope.DeserializeScopeChain(Info: TScopeInfo; ScriptScope: TDeclarationScope;
   Factory: TAstValueFactory): TScope;
 var
@@ -59,6 +66,7 @@ begin
   while Info <> nil do
   begin
     case Info.ScopeType of
+      { this one is there already. It only learns its description }
       TScopeType.SCRIPT_SCOPE, TScopeType.REPL_MODE_SCOPE:
         begin
           ScriptScope.FScopeInfo := Info;
@@ -78,6 +86,7 @@ begin
       else
         Outer := TScope.CreateFrom(Info, Info.ScopeType);
     end;
+    { it is there for the search, but at run time it has nothing }
     if not Info.HasContext then
       Outer.FHeapSlotCount := 0;
     if Current <> nil then
@@ -89,11 +98,13 @@ begin
       Result := Current;
     Info := Info.Outer;
   end;
+  { a function at the top of the script }
   if Result = nil then
     Exit(ScriptScope);
   ScriptScope.AddInnerScope(Current);
 end;
 
+{ the new one becomes the first in the list }
 procedure TScope.AddInnerScope(Inner: TScope);
 begin
   Inner.FSibling := FInnerScope;
@@ -101,6 +112,7 @@ begin
   Inner.FOuterScope := Self;
 end;
 
+{ the list has only one direction, so the one before it has to be looked for }
 procedure TScope.RemoveInnerScope(Inner: TScope);
 var
   Scope: TScope;
@@ -122,6 +134,7 @@ begin
   end;
 end;
 
+{ a block without let or const is no scope at run time, so it need not be there }
 function TScope.FinalizeBlockScope: TScope;
 var
   Scope: TScope;
@@ -132,6 +145,7 @@ begin
   { the scopes within it go to the one around it }
   if FInnerScope <> nil then
   begin
+    { the last of them has to be found, to put the list of the outer one behind it }
     Scope := FInnerScope;
     repeat
       Scope.FOuterScope := FOuterScope;
@@ -147,14 +161,17 @@ begin
     FOuterScope.FInnerScope := FInnerScope;
     FInnerScope := nil;
   end;
+  { so do the names that were used in it }
   FOuterScope.UnresolvedList.AddAll(UnresolvedList);
   UnresolvedList.Clear;
   if FInnerScopeCallsEval then
+    { this must not get lost with the scope }
     FOuterScope.FInnerScopeCallsEval := True;
   FHeapSlotCount := 0;
   Result := nil;
 end;
 
+{ those in functions are run at another time, so they do not count }
 procedure TScope.MarkUnresolvedVariablesAsInsideTryCatch;
 var
   I: LongInt;
@@ -208,6 +225,7 @@ begin
   Result := FScopeType = TScopeType.MODULE_SCOPE;
 end;
 
+{ the first two kinds are those of a script }
 function TScope.IsScriptScope: Boolean;
 begin
   Result := FScopeType <= TScopeType.REPL_MODE_SCOPE;
@@ -218,6 +236,7 @@ begin
   Result := FScopeType = TScopeType.CATCH_SCOPE;
 end;
 
+{ what does not need a function of its own }
 function TScope.IsBlockScope: Boolean;
 begin
   Result := (FScopeType = TScopeType.BLOCK_SCOPE) or (FScopeType = TScopeType.CLASS_SCOPE);
@@ -228,6 +247,7 @@ begin
   Result := FScopeType = TScopeType.WITH_SCOPE;
 end;
 
+{ a function, a script, a module or an eval }
 function TScope.IsClosureScope: Boolean;
 begin
   Result := FIsDeclarationScope and not IsBlockScope;
@@ -243,6 +263,7 @@ begin
   Result := FScopeType = TScopeType.REPL_MODE_SCOPE;
 end;
 
+{ where the object is kept in which super looks for its members }
 function TScope.IsHomeObjectScope: Boolean;
 begin
   Result := IsClassScope or IsBlockScope and FIsBlockScopeForObjectLiteral;
@@ -259,6 +280,7 @@ begin
   Result := not IsFunctionScope and not IsScriptScope and (FLanguageMode > FOuterScope.FLanguageMode);
 end;
 
+{ a scope that has nothing in its context takes none }
 function TScope.NeedsContext: Boolean;
 begin
   Result := FHeapSlotCount > 0;
@@ -269,6 +291,7 @@ begin
   Result := IsFunctionScope or NeedsContext;
 end;
 
+{ only a function can have parameters }
 function TScope.HasSimpleParameters: Boolean;
 var
   Scope: TDeclarationScope;
@@ -277,11 +300,13 @@ begin
   Result := not Scope.IsFunctionScope or Scope.FHasSimpleParameters;
 end;
 
+{ a field of a class has no arguments, although it is inside a function }
 function TScope.ShouldBanArguments: Boolean;
 begin
   Result := IsClassInitializerFunction(GetReceiverScope.FFunctionKind);
 end;
 
+{ the object of with, the module, or what an eval adds }
 function TScope.HasContextExtensionSlot: Boolean;
 begin
   Result := IsModuleScope or IsWithScope or FSloppyEvalCanExtendVars;
@@ -295,6 +320,7 @@ begin
     Result := kMinContextSlots;
 end;
 
+{ without the name of the function, which is counted on its own }
 function TScope.ContextLocalCount: LongInt;
 begin
   if FHeapSlotCount = 0 then
@@ -305,6 +331,7 @@ begin
     Dec(Result);
 end;
 
+{ a number that tells it from all others, also in another compilation }
 function TScope.UniqueIdInScript: LongInt;
 begin
   if FScopeType <= TScopeType.MODULE_SCOPE then
@@ -319,6 +346,7 @@ end;
 
 { --- TScope: those around it --- }
 
+{ Self and all scopes in it, each before those within it }
 procedure TScope.ForEach(Callback: TScopeCallback);
 var
   Scope: TScope;
@@ -327,6 +355,7 @@ begin
   repeat
     if (Callback(Scope) = TScopeIteration.kDescend) and (Scope.FInnerScope <> nil) then
       Scope := Scope.FInnerScope
+    { no further down, so to the next one, or up until there is a next one }
     else
     begin
       while Scope.FSibling = nil do
@@ -342,6 +371,7 @@ begin
   until False;
 end;
 
+{ also true for itself }
 function TScope.IsOuterScopeOf(Other: TScope): Boolean;
 begin
   while (Other <> nil) and (Other <> Self) do
@@ -349,6 +379,7 @@ begin
   Result := Other <> nil;
 end;
 
+{ without a function between the two }
 function TScope.IsOuterScopeUpToClosureScopeOf(Other: TScope): Boolean;
 begin
   while (Other <> Self) and not Other.IsClosureScope do
@@ -356,6 +387,7 @@ begin
   Result := Other = Self;
 end;
 
+{ so many steps the program has to go at run time }
 function TScope.ContextChainLength(Scope: TScope): LongInt;
 var
   Current: TScope;
@@ -370,6 +402,7 @@ begin
   end;
 end;
 
+{ up to there a variable may have been added while running }
 function TScope.ContextChainLengthUntilOutermostSloppyEval: LongInt;
 var
   Current: TScope;
@@ -400,6 +433,7 @@ begin
   Result := Scope.AsDeclarationScope;
 end;
 
+{ what a var in an eval belongs to in the end }
 function TScope.GetNonEvalDeclarationScope: TDeclarationScope;
 var
   Scope: TScope;
@@ -420,6 +454,7 @@ begin
   Result := Scope.AsDeclarationScope;
 end;
 
+{ an arrow function has none of its own, so the search goes further out }
 function TScope.GetReceiverScope: TDeclarationScope;
 var
   Scope: TScope;
@@ -434,12 +469,14 @@ end;
 function TScope.GetHomeObjectScope: TScope;
 begin
   Result := GetReceiverScope;
+  { only a method can use super }
   if BindsSuper(TDeclarationScope(Result).FFunctionKind) then
     Result := Result.FOuterScope
   else
     Result := nil;
 end;
 
+{ for super(), which may be called in an arrow function or an eval }
 function TScope.GetConstructorScope: TDeclarationScope;
 var
   Scope: TScope;
@@ -460,6 +497,7 @@ begin
   Result := Scope.AsDeclarationScope;
 end;
 
+{ where the chain of contexts goes on }
 function TScope.GetOuterScopeWithContext: TScope;
 begin
   Result := FOuterScope;
@@ -475,11 +513,13 @@ begin
     Result := GetClosureScope.FFunctionKind;
 end;
 
+{ it is always the first one }
 function TScope.CatchVariable: TVariable;
 begin
   Result := Variables[0];
 end;
 
+{ arrow functions within it use the same this, others have their own }
 function TScope.HasThisReference: Boolean;
 var
   Scope: TScope;
@@ -498,10 +538,12 @@ end;
 
 { --- TScope: declaring variables --- }
 
+{ the variable of that name in this scope, new or old }
 function TScope.Declare(Name: TAstRawString; Mode: TVariableMode; Kind: TVariableKind;
   InitializationFlag: TInitializationFlag; MaybeAssigned: TMaybeAssignedFlag; out WasAdded: Boolean): TVariable;
 begin
   Result := Variables.Declare(Self, Name, Mode, Kind, InitializationFlag, MaybeAssigned, False, WasAdded);
+  { at the end of the block something is to be done for these }
   if Mode = TVariableMode.kUsing then
     FHasUsingDeclaration := True
   else if Mode = TVariableMode.kAwaitUsing then
@@ -515,6 +557,7 @@ begin
   Result := Variables.Lookup(Name);
 end;
 
+{ either from this script or from the description }
 function TScope.LookupInScopeOrScopeInfo(Name: TAstRawString; Cache: TScope): TVariable;
 begin
   Result := Variables.Lookup(Name);
@@ -522,6 +565,7 @@ begin
     Result := LookupInScopeInfo(Name, Cache);
 end;
 
+{ Cache is where the variable is put, so that it is found faster the next time }
 function TScope.LookupInScopeInfo(Name: TAstRawString; Cache: TScope): TVariable;
 var
   Location: TVariableLocation;
@@ -531,11 +575,13 @@ var
 begin
   if FScopeInfo = nil then
     Exit(nil);
+  { most are in the context }
   Location := TVariableLocation.CONTEXT;
   Index := FScopeInfo.ContextSlotIndex(Name, Found);
   if Index < 0 then
   begin
     Index := 0;
+    { exports and imports are not in the context, but in the module }
     if IsModuleScope then
     begin
       Location := TVariableLocation.MODULE;
@@ -543,6 +589,7 @@ begin
     end;
     if Index = 0 then
     begin
+      { or it is the name of the function itself }
       Index := FScopeInfo.FunctionContextSlotIndex(Name);
       if Index < 0 then
         Exit(nil);
@@ -550,6 +597,7 @@ begin
       Exit(Cache.Variables.Lookup(Name));
     end;
   end;
+  { there is one for it already }
   if IsClassScope and (FScopeInfo.SavedClassVariable = Name) then
   begin
     Result := AsClassScope.FClassVariable;
@@ -562,10 +610,12 @@ begin
   Result.FInitializerPosition := Found.InitializerPosition;
 end;
 
+{ a declaration in the script. IsAllowed becomes False if the name is taken }
 function TScope.DeclareVariable(Declaration: TDeclaration; Name: TAstRawString; Mode: TVariableMode;
   Kind: TVariableKind; Init: TInitializationFlag; out WasAdded, IsRedefinition: Boolean;
   var IsAllowed: Boolean): TVariable;
 begin
+  { a var goes through blocks up to the function }
   if (Mode = TVariableMode.kVar) and not FIsDeclarationScope then
     Exit(GetDeclarationScope.DeclareVariable(Declaration, Name, Mode, Kind, Init, WasAdded, IsRedefinition,
       IsAllowed));
@@ -585,6 +635,7 @@ begin
   end
   else
   begin
+    { var a; var a; is allowed, and the second one can give it a value }
     Result.SetMaybeAssigned;
     if IsLexicalVariableMode(Mode) or IsLexicalVariableMode(Result.FMode) then
     begin
@@ -597,6 +648,7 @@ begin
   Declaration.FVariable := Result;
 end;
 
+{ the same without a node, for functions in blocks and for simple names }
 function TScope.DeclareVariableName(Name: TAstRawString; Mode: TVariableMode; out WasAdded: Boolean;
   Kind: TVariableKind): TVariable;
 begin
@@ -614,6 +666,7 @@ begin
   Result.SetIsUsed;
 end;
 
+{ the exception is there from the beginning }
 function TScope.DeclareCatchVariableName(Name: TAstRawString): TVariable;
 var
   WasAdded: Boolean;
@@ -623,6 +676,7 @@ begin
   Result.SetIsUsed;
 end;
 
+{ where the methods find the object that they were written in, as they look for super from there }
 function TScope.DeclareHomeObjectVariable(Factory: TAstValueFactory): TVariable;
 var
   WasAdded: Boolean;
@@ -630,6 +684,7 @@ begin
   Result := Declare(Factory[TAstString.kDotHomeObjectString], TVariableMode.kConst, TVariableKind.NORMAL_VARIABLE,
     TInitializationFlag.kCreatedInitialized, TMaybeAssignedFlag.kNotAssigned, WasAdded);
   Result.SetIsUsed;
+  { methods are other functions, so it has to be in the context }
   Result.ForceContextAllocation;
 end;
 
@@ -643,6 +698,7 @@ begin
   Result.ForceContextAllocation;
 end;
 
+{ which variable it is can only be said once all scopes are known }
 function TScope.NewUnresolved(Name: TAstRawString; Position: LongInt): TVariableProxy;
 begin
   Result := TVariableProxy.Create(Name, Position);
@@ -654,11 +710,13 @@ begin
   UnresolvedList.Add(Proxy);
 end;
 
+{ it stays in the list, but is passed over }
 procedure TScope.DeleteUnresolved(Proxy: TVariableProxy);
 begin
   Proxy.FIsRemovedFromUnresolved := True;
 end;
 
+{ for the use of the parser and the generator of bytecode }
 function TScope.NewTemporary(Name: TAstRawString): TVariable;
 begin
   Result := NewTemporaryWith(Name, TMaybeAssignedFlag.kMaybeAssigned);
@@ -668,6 +726,7 @@ function TScope.NewTemporaryWith(Name: TAstRawString; MaybeAssigned: TMaybeAssig
 var
   Scope: TDeclarationScope;
 begin
+  { it goes to the function, so that it can be in a register }
   Scope := GetClosureScope;
   Result := TVariable.Create(Scope, Name, TVariableMode.kTemporary, TVariableKind.NORMAL_VARIABLE,
     TInitializationFlag.kCreatedInitialized);
@@ -676,6 +735,7 @@ begin
     Result.SetMaybeAssigned;
 end;
 
+{ to find a name that would be there twice }
 function TScope.FindVariableDeclaredIn(Scope: TScope; Limit: TVariableMode): TAstRawString;
 var
   I: LongInt;
@@ -691,11 +751,13 @@ begin
   Result := nil;
 end;
 
+{ there is an eval(...) here, which can use everything around it }
 procedure TScope.RecordEvalCall;
 var
   ReceiverScope: TDeclarationScope;
 begin
   FCallsEval := True;
+  { in strict code an eval has its own variables }
   if FLanguageMode = TLanguageMode.kSloppy then
     GetDeclarationScope.RecordDeclarationScopeEvalCall;
   RecordInnerScopeEvalCall;
@@ -705,12 +767,14 @@ begin
     ReceiverScope.RecordSuperPropertyUsage;
 end;
 
+{ all around it must keep their variables, as the eval may name them }
 procedure TScope.RecordInnerScopeEvalCall;
 var
   Scope: TScope;
 begin
   FInnerScopeCallsEval := True;
   Scope := FOuterScope;
+  { further out it is known already }
   while (Scope <> nil) and not Scope.FInnerScopeCallsEval do
   begin
     Scope.FInnerScopeCallsEval := True;
@@ -725,6 +789,7 @@ end;
 
 { --- TScope: finding variables --- }
 
+{ a name that has to be looked for at run time }
 function TScope.NonLocal(Name: TAstRawString; Mode: TVariableMode): TVariable;
 var
   WasAdded: Boolean;
@@ -734,6 +799,7 @@ begin
   Result.AllocateTo(TVariableLocation.LOOKUP, -1);
 end;
 
+{ no answer is possible while compiling }
 procedure TScope.ForceDynamicLookup(Proxy: TVariableProxy);
 begin
   Proxy.BindTo(NonLocal(Proxy.FName, TVariableMode.kDynamic));
@@ -745,6 +811,7 @@ end;
 class function TScope.Lookup(IsDeserialized: Boolean; Proxy: TVariableProxy; Scope: TScope;
   var AccessPosition: LongInt; CacheScope: TScope; ForceContextAllocation: Boolean): TVariable;
 begin
+  { the cache may have it from before }
   if IsDeserialized then
   begin
     Result := CacheScope.Variables.Lookup(Proxy.FName);
@@ -757,6 +824,7 @@ begin
     else
     begin
       Result := Scope.LookupLocal(Proxy.FName);
+      { used by a function within, so it has to outlive this one }
       if (Result <> nil) and ForceContextAllocation and not Result.IsDynamic then
         Result.ForceContextAllocation;
     end;
@@ -764,10 +832,13 @@ begin
       Exit;
     if Scope.FOuterScope = nil then
       Break;
+    { such a function is there from the start of the scope around it }
     if Scope.FIsHoistedInContext then
       AccessPosition := Scope.FOuterScope.FStartPosition
+    { and an eval runs where it was called }
     else if Scope.IsEvalScope then
       AccessPosition := Scope.AsDeclarationScope.FEvalPosition;
+    { at run time there may be a variable here that nobody knows of now }
     if Scope.FIsDynamicScope then
     begin
       if Scope.FIsDeclarationScope and Scope.FSloppyEvalCanExtendVars then
@@ -775,9 +846,11 @@ begin
       if Scope.IsWithScope then
         Exit(LookupWith(Proxy, Scope, AccessPosition, CacheScope, ForceContextAllocation));
     end;
+    { from here on it is used from another function }
     if Scope.IsFunctionScope then
       ForceContextAllocation := True;
     Scope := Scope.FOuterScope;
+    { from here on there are only descriptions }
     if not IsDeserialized and (Scope.FScopeInfo <> nil) then
       Exit(Lookup(True, Proxy, Scope, AccessPosition, Scope, False));
   until False;
@@ -787,6 +860,7 @@ begin
   Result := Scope.AsDeclarationScope.DeclareDynamicGlobal(Proxy.FName, TVariableKind.NORMAL_VARIABLE, CacheScope);
 end;
 
+{ goes on behind a scope that may have more than is known }
 class function TScope.LookupOutside(Proxy: TVariableProxy; Scope: TScope; var AccessPosition: LongInt;
   CacheScope: TScope; ForceContextAllocation: Boolean): TVariable;
 begin
@@ -805,6 +879,7 @@ begin
   { The object of with may have a property of that name, or not: then it is Variable, which must be where it can be
     found then. }
   Variable := LookupOutside(Proxy, Scope, AccessPosition, CacheScope, ForceContextAllocation);
+  { it can only be found by its name if it is in a context }
   if not Variable.IsDynamic and Variable.IsUnallocated then
   begin
     Variable.SetIsUsed;
@@ -814,6 +889,7 @@ begin
   end;
   if CacheScope <> nil then
   begin
+    { the name now means the dynamic one }
     CacheScope.Variables.Remove(Variable);
     Scope := CacheScope;
   end;
@@ -847,6 +923,7 @@ end;
 { Must it be asked whether the variable has a value yet where Proxy uses it? }
 function TScope.UpdateNeedsHoleCheck(Variable: TVariable; Proxy: TVariableProxy; AccessPosition: LongInt): Boolean;
 
+  { it is marked where it is used, and the variable as one that needs a mark for having no value }
   procedure SetNeedsHoleCheck(Target: TVariable; Flags: THoleInitializations);
   begin
     Proxy.FHoleCheckMode := THoleCheckMode.kRequired;
@@ -860,6 +937,7 @@ var
   IsSameClosureScope: Boolean;
 begin
   Result := False;
+  { found out before, for a variable from an earlier compilation }
   if Variable.FHoleCheckState = THoleCheckState.kSkip then
     Exit;
   if Variable.FHoleCheckState = THoleCheckState.kForce then
@@ -870,6 +948,7 @@ begin
     SetNeedsHoleCheck(Target, [THoleInitialization.kHasHoleCheckUseInDifferentClosureScope]);
     Exit(True);
   end;
+  { the eval may have added nothing, so the one behind it counts }
   if Variable.FMode = TVariableMode.kDynamicLocal then
   begin
     Result := UpdateNeedsHoleCheck(Variable.FLocalIfNotShadowed, Proxy, AccessPosition);
@@ -887,6 +966,7 @@ begin
       Proxy.FHoleCheckMode := THoleCheckMode.kElided;
     Exit;
   end;
+  { it has a value from the start }
   if Variable.FInitializationFlag = TInitializationFlag.kCreatedInitialized then
     Exit;
   { another module may not have run yet }
@@ -896,7 +976,9 @@ begin
       THoleInitialization.kHasHoleCheckUseInSameClosureScope]);
     Exit(True);
   end;
+  { within one function the order of the text tells more }
   IsSameClosureScope := Variable.FScope.IsOuterScopeUpToClosureScopeOf(Self);
+  { it is used before the end of its declaration }
   if Variable.FInitializerPosition >= AccessPosition then
   begin
     if IsSameClosureScope then
@@ -916,6 +998,7 @@ begin
     Variable.FHoleCheckState := THoleCheckState.kSkip;
 end;
 
+{ one that is never assigned to can be treated as a constant }
 procedure TScope.UpdateVariableMaybeAssigned(Variable: TVariable; Proxy: TVariableProxy);
 begin
   if Proxy.FIsAssigned then
@@ -931,6 +1014,7 @@ begin
   end;
 end;
 
+{ finds the variable that a name means }
 procedure TScope.ResolveVariable(Proxy: TVariableProxy);
 var
   AccessPosition: LongInt;
@@ -939,6 +1023,7 @@ var
 begin
   AccessPosition := Proxy.FPosition;
   Scope := Self;
+  { super begins at the class or object, not at the place of its use }
   if Proxy.FIsHomeObject then
     Scope := GetHomeObjectScope;
   if Proxy.FIsHomeObject and (Scope.FScopeInfo <> nil) then
@@ -950,6 +1035,7 @@ begin
   UpdateVariableMaybeAssigned(Variable, Proxy);
 end;
 
+{ for this scope and all in it }
 procedure TScope.ResolveVariablesRecursively;
 var
   I: LongInt;
@@ -968,6 +1054,7 @@ end;
 
 { --- TScope: places for variables --- }
 
+{ an eval might use or change any that has a name }
 procedure TScope.MarkMaybeAssignedIfEval(Variable: TVariable);
 begin
   if Variable.FName.IsEmpty or not FInnerScopeCallsEval then
@@ -977,20 +1064,25 @@ begin
     Variable.SetMaybeAssigned;
 end;
 
+{ globals are properties of an object, and what nobody uses needs no place }
 function TScope.MustAllocate(Variable: TVariable): Boolean;
 begin
   Result := not Variable.IsGlobalObjectProperty and Variable.FIsUsed;
 end;
 
+{ a register is gone when the function returns, a context stays as long as somebody needs it }
 function TScope.MustAllocateInContext(Variable: TVariable): Boolean;
 begin
+  { these are never used by another function }
   if Variable.FMode = TVariableMode.kTemporary then
     Exit(False);
+  { of these other scripts and functions may know }
   if IsCatchScope or (IsScriptScope or IsEvalScope) and IsLexicalVariableMode(Variable.FMode) then
     Exit(True);
   Result := Variable.FHasForcedContextAllocation or FInnerScopeCallsEval;
 end;
 
+{ a block has no registers of its own, so they are counted by the function }
 procedure TScope.AllocateStackSlot(Variable: TVariable);
 begin
   if IsBlockScope then
@@ -1002,16 +1094,19 @@ begin
   end;
 end;
 
+{ the next place in the context }
 procedure TScope.AllocateHeapSlot(Variable: TVariable);
 begin
   Variable.AllocateTo(TVariableLocation.CONTEXT, FHeapSlotCount);
   Inc(FHeapSlotCount);
 end;
 
+{ a place for one that is no parameter }
 procedure TScope.AllocateNonParameterLocal(Variable: TVariable);
 begin
   if not Variable.IsUnallocated then
     Exit;
+  { this can make it a used one }
   MarkMaybeAssignedIfEval(Variable);
   if not MustAllocate(Variable) then
     Exit;
@@ -1021,6 +1116,7 @@ begin
     AllocateStackSlot(Variable);
 end;
 
+{ the order here is the order of the places }
 procedure TScope.AllocateNonParameterLocalsAndDeclaredGlobals;
 var
   I: LongInt;
@@ -1039,12 +1135,15 @@ begin
   else
     for I := 0 to Locals.Count - 1 do
       AllocateNonParameterLocal(Locals[I]);
+  { at last the hidden ones of a function }
   if FIsDeclarationScope then
     AsDeclarationScope.AllocateLocals;
 end;
 
+{ all places for one scope. Those within it are next }
 function AllocateVariablesOf(Scope: TScope): TScopeIteration;
 begin
+  { one more place, for what the eval adds }
   if Scope.FSloppyEvalCanExtendVars then
     Scope.FHeapSlotCount := kMinContextExtendedSlots;
   if Scope.FIsDeclarationScope then
@@ -1054,6 +1153,7 @@ begin
       Scope.AsDeclarationScope.AllocateParameterLocals;
   end;
   Scope.AllocateNonParameterLocalsAndDeclaredGlobals;
+  { with nothing in it no context is made, unless something else needs it }
   if (Scope.FHeapSlotCount = Scope.ContextHeaderLength) and
     not (Scope.IsWithScope or Scope.IsModuleScope or Scope.ForceContextForLanguageMode or
     (Scope.IsFunctionScope or Scope.IsBlockScope) and Scope.FSloppyEvalCanExtendVars) then
@@ -1066,6 +1166,7 @@ begin
   ForEach(@AllocateVariablesOf);
 end;
 
+{ in the console let and const can be declared again, so they are kept apart from others }
 procedure TScope.RewriteReplGlobalVariables;
 var
   Scope: TScope;
@@ -1085,6 +1186,7 @@ end;
 
 { --- TDeclarationScope --- }
 
+{ a scope of a function, script, module or eval }
 constructor TDeclarationScope.Create(AOuterScope: TScope; AScopeType: TScopeType; AFunctionKind: TFunctionKind);
 begin
   inherited Create(AOuterScope, AScopeType);
@@ -1092,6 +1194,7 @@ begin
   SetDeclarationDefaults;
 end;
 
+{ the same from an earlier compilation }
 constructor TDeclarationScope.CreateFrom(Info: TScopeInfo; AScopeType: TScopeType);
 begin
   inherited CreateFrom(Info, AScopeType);
@@ -1107,8 +1210,10 @@ begin
   FClassScopeHasPrivateBrand := Info.ClassScopeHasPrivateBrand;
 end;
 
+{ the outermost one, which has no scope around it }
 constructor TDeclarationScope.CreateScriptScope(Factory: TAstValueFactory; Mode: TREPLMode);
 begin
+  { the console can wait at the top, like an async function }
   if Mode = TREPLMode.kYes then
     Create(nil, TScopeType.REPL_MODE_SCOPE, TFunctionKind.kAsyncFunction)
   else
@@ -1120,10 +1225,12 @@ procedure TDeclarationScope.SetDeclarationDefaults;
 begin
   FIsDeclarationScope := True;
   FHasSimpleParameters := True;
+  { these have a this that is their own }
   FHasThisDeclaration := IsFunctionScope and not IsArrowScope or IsModuleScope;
   FEvalPosition := kNoSourcePosition;
 end;
 
+{ only needed if what is compiled now uses this }
 procedure TDeclarationScope.DeserializeReceiver(Factory: TAstValueFactory);
 begin
   if IsScriptScope then
@@ -1132,6 +1239,7 @@ begin
   FReceiver.AllocateTo(TVariableLocation.CONTEXT, FScopeInfo.ReceiverContextSlotIndex);
 end;
 
+{ the eval is directly in this function }
 procedure TDeclarationScope.RecordDeclarationScopeEvalCall;
 begin
   FCallsEval := True;
@@ -1142,12 +1250,14 @@ begin
   FSloppyEvalCanExtendVars := True;
 end;
 
+{ the object or class has to keep itself for super }
 procedure TDeclarationScope.RecordSuperPropertyUsage;
 begin
   FUsesSuperProperty := True;
   GetHomeObjectScope.FNeedsHomeObject := True;
 end;
 
+{ it is a variable like any other, but does not stand in the list of names }
 procedure TDeclarationScope.DeclareThis(Factory: TAstValueFactory);
 begin
   if IsDerivedConstructor(FFunctionKind) then
@@ -1159,11 +1269,13 @@ begin
       THoleInitialization.kHasHoleCheckUseInSameClosureScope]);
   end
   else
+    { in other functions it is there from the beginning }
     FReceiver := TVariable.Create(Self, Factory[TAstString.kThisString], TVariableMode.kVar,
       TVariableKind.THIS_VARIABLE, TInitializationFlag.kCreatedInitialized);
   Locals.Add(FReceiver);
 end;
 
+{ each function has one, unless it is an arrow function }
 procedure TDeclarationScope.DeclareArguments(Factory: TAstValueFactory);
 var
   WasAdded: Boolean;
@@ -1177,32 +1289,39 @@ begin
     FArguments := nil;
 end;
 
+{ what each function has that is no arrow function }
 procedure TDeclarationScope.DeclareDefaultFunctionVariables(Factory: TAstValueFactory);
 var
   WasAdded: Boolean;
 begin
   DeclareThis(Factory);
+  { the value of new.target }
   FNewTarget := Declare(Factory[TAstString.kDotNewTargetString], TVariableMode.kConst,
     TVariableKind.NORMAL_VARIABLE, TInitializationFlag.kCreatedInitialized, TMaybeAssignedFlag.kNotAssigned, WasAdded);
+  { super() has to know which constructor it is in }
   if BindsSuper(FFunctionKind) then
     FThisFunction := Declare(Factory[TAstString.kDotThisFunctionString], TVariableMode.kConst,
       TVariableKind.NORMAL_VARIABLE, TInitializationFlag.kCreatedInitialized, TMaybeAssignedFlag.kNotAssigned,
       WasAdded);
 end;
 
+{ the name in let a = function b(), which only b itself can use }
 function TDeclarationScope.DeclareFunctionVar(Name: TAstRawString; Cache: TScope): TVariable;
 var
   Kind: TVariableKind;
 begin
   if Cache = nil then
     Cache := Self
+  { it was made for another use of the name }
   else if FFunctionVariable <> nil then
     Exit(FFunctionVariable);
   Kind := TVariableKind.NORMAL_VARIABLE;
+  { in old code an assignment to it is ignored }
   if FLanguageMode = TLanguageMode.kSloppy then
     Kind := TVariableKind.SLOPPY_FUNCTION_NAME_VARIABLE;
   FFunctionVariable := TVariable.Create(Self, Name, TVariableMode.kConst, Kind,
     TInitializationFlag.kCreatedInitialized);
+  { the eval may add one with this name }
   if FSloppyEvalCanExtendVars then
     Cache.NonLocal(Name, TVariableMode.kDynamic)
   else
@@ -1210,6 +1329,7 @@ begin
   Result := FFunctionVariable;
 end;
 
+{ the object by which a generator goes on where it was }
 function TDeclarationScope.DeclareGeneratorObjectVar(Name: TAstRawString): TVariable;
 begin
   Result := NewTemporaryWith(Name, TMaybeAssignedFlag.kNotAssigned);
@@ -1217,9 +1337,11 @@ begin
   Result.SetIsUsed;
 end;
 
+{ the variable is declared already, but not that it is a parameter }
 function TDeclarationScope.DeclareParameter(Name: TAstRawString; Mode: TVariableMode; IsRest: Boolean;
   Factory: TAstValueFactory; Position: LongInt): TVariable;
 begin
+  { a pattern has no name, so it gets a hidden variable }
   if Mode = TVariableMode.kTemporary then
     Result := NewTemporary(Name)
   else
@@ -1227,12 +1349,14 @@ begin
   FHasRest := IsRest;
   Result.FInitializerPosition := Position;
   Parameters.Add(Result);
+  { .length does not count the one with ... }
   if not IsRest then
     Inc(FParameterCount);
   if Name = Factory[TAstString.kArgumentsString] then
     FHasArgumentsParameter := True;
 end;
 
+{ a name that nobody has declared, until the program runs }
 function TDeclarationScope.DeclareDynamicGlobal(Name: TAstRawString; Kind: TVariableKind; Cache: TScope): TVariable;
 var
   WasAdded: Boolean;
@@ -1241,6 +1365,7 @@ begin
     TInitializationFlag.kCreatedInitialized, TMaybeAssignedFlag.kNotAssigned, False, WasAdded);
 end;
 
+{ it is only known at the end if it is also a var }
 procedure TDeclarationScope.DeclareSloppyBlockFunction(Statement: TSloppyBlockFunctionStatement);
 begin
   FSloppyBlockFunctions.Add(Statement);
@@ -1261,15 +1386,18 @@ var
 begin
   if FSloppyBlockFunctions.Count = 0 then
     Exit;
+  { with patterns the parameters are in a scope of their own }
   ParameterScope := Self;
   if not HasSimpleParameters then
     ParameterScope := FOuterScope;
+  { the search ends at the function }
   EndScope := GetNonEvalDeclarationScope.FOuterScope;
   for I := 0 to FSloppyBlockFunctions.Count - 1 do
   begin
     Statement := FSloppyBlockFunctions[I];
     Name := Statement.Name;
     Variable := ParameterScope.LookupLocal(Name);
+    { the parameter would lose its value otherwise }
     if (Variable <> nil) and (Variable.FKind = TVariableKind.PARAMETER_VARIABLE) then
       Continue;
     { is there a let or const of that name on the way? }
@@ -1281,9 +1409,11 @@ begin
     until not ShouldHoist or (QueryScope = EndScope);
     if not ShouldHoist then
       Continue;
+    { there can be no conflict any more }
     IsAllowed := True;
     Variable := DeclareVariable(TVariableDeclaration.Create(Statement.FPosition), Name, TVariableMode.kVar,
       TVariableKind.NORMAL_VARIABLE, TInitializationFlag.kCreatedInitialized, WasAdded, IsRedefinition, IsAllowed);
+    { when the block is run, the var gets the function too }
     Target := TVariableProxy.Create(Variable);
     if Statement.FInit <> TToken.kInit then
       Target.SetIsAssigned;
@@ -1315,6 +1445,7 @@ begin
       Current := Current.FOuterScope;
     until Current = Self;
   end;
+  { only such an eval gives its var to the function around }
   if not IsEvalScope or (FLanguageMode <> TLanguageMode.kSloppy) then
     Exit(nil);
   { a var of an eval with a let around the eval }
@@ -1342,6 +1473,7 @@ begin
   Result := nil;
 end;
 
+{ once a pattern or a default value is found }
 procedure TDeclarationScope.MakeParametersNonSimple;
 var
   I: LongInt;
@@ -1357,6 +1489,7 @@ begin
   Locals.Add(Variable);
 end;
 
+{ when it turns out that what was read are the parameters of an arrow function }
 procedure TDeclarationScope.TakeUnresolvedReferencesFromParent;
 begin
   UnresolvedList.AddAll(FOuterScope.UnresolvedList);
@@ -1368,12 +1501,14 @@ begin
   Result := IsFunctionScope and IsArrowFunction(FFunctionKind);
 end;
 
+{ may it wait until it is called? }
 function TDeclarationScope.AllowsLazyCompilation: Boolean;
 begin
   { these are found through their class, and cannot be parsed alone }
   Result := not FForceEagerCompilation and not IsClassInitializerFunction(FFunctionKind);
 end;
 
+{ there is no reason to wait }
 function TDeclarationScope.ShouldEagerCompile: Boolean;
 begin
   Result := FForceEagerCompilation or FShouldEagerCompile;
@@ -1384,6 +1519,7 @@ begin
   FShouldEagerCompile := True;
 end;
 
+{ also all around it, as they have to be compiled for that }
 procedure TDeclarationScope.ForceEagerCompilation;
 var
   Scope: TDeclarationScope;
@@ -1397,6 +1533,7 @@ begin
   Scope.FForceEagerCompilation := True;
 end;
 
+{ in old code arguments[0] and the first parameter are the same variable }
 function TDeclarationScope.GetArgumentsType: TCreateArgumentsType;
 begin
   if (FLanguageMode = TLanguageMode.kSloppy) and FHasSimpleParameters then
@@ -1405,6 +1542,7 @@ begin
     Result := TCreateArgumentsType.kUnmappedArguments;
 end;
 
+{ it is always the last one }
 function TDeclarationScope.RestParameter: TVariable;
 begin
   if FHasRest then
@@ -1413,12 +1551,14 @@ begin
     Result := nil;
 end;
 
+{ an arrow function or eval uses the this of the function around it }
 procedure TDeclarationScope.UsesThis;
 begin
   FHasThisReference := True;
   GetReceiverScope.FReceiver.ForceContextAllocation;
 end;
 
+{ up to the first one that knows it already }
 procedure TDeclarationScope.RecordNeedsPrivateNameContextChainRecalc;
 var
   Scope: TDeclarationScope;
@@ -1433,6 +1573,7 @@ begin
   end;
 end;
 
+{ asks if the class is passed over, for a scope that comes after one without context }
 function RecalcPrivateNameContextChainOf(Scope: TScope): TScopeIteration;
 var
   Outer: TScope;
@@ -1440,8 +1581,10 @@ begin
   Outer := Scope.FOuterScope;
   if Outer = nil then
     Exit(TScopeIteration.kDescend);
+  { at run time that scope is not there, so what it knows has to be kept here }
   if not Outer.NeedsContext then
     Scope.FPrivateNameLookupSkipsOuterClass := Outer.FPrivateNameLookupSkipsOuterClass;
+  { a function that is compiled later is asked then }
   if not Scope.IsFunctionScope or Scope.AsDeclarationScope.ShouldEagerCompile then
     Result := TScopeIteration.kDescend
   else
@@ -1453,17 +1596,20 @@ begin
   ForEach(@RecalcPrivateNameContextChainOf);
 end;
 
+{ await at the top makes it a module that others have to wait for }
 procedure TDeclarationScope.SetModuleHasToplevelAwait;
 begin
   FFunctionKind := TFunctionKind.kModuleWithTopLevelAwait;
 end;
 
+{ names become variables, and variables get their places }
 function TDeclarationScope.Analyze(Errors: TPendingCompilationErrorHandler): Boolean;
 var
   Classes: TPrivateNameScopeIterator;
 begin
   if IsEvalScope and (FLanguageMode = TLanguageMode.kSloppy) then
   begin
+    { for all others the parser has done it }
     HoistSloppyBlockFunctions;
     { these were there only to find the same name twice }
     Variables.RemoveDynamic;
@@ -1472,14 +1618,17 @@ begin
   if IsModuleScope then
     AsModuleScope.AllocateModuleVariables;
   Classes.Start(Self);
+  { names with # first, as only for them something can be missing }
   if not Classes.Done and not Classes.Scope.ResolvePrivateNames(Errors) then
     Exit(False);
+  { all are found before one gets a place, as a use in a function decides where it goes }
   ResolveVariablesRecursively;
   AllocateVariablesRecursively;
   RewriteReplGlobalVariables;
   Result := True;
 end;
 
+{ what the function is called with }
 procedure TDeclarationScope.AllocateParameterLocals;
 var
   HasMappedArguments: Boolean;
@@ -1489,6 +1638,7 @@ begin
   if FArguments <> nil then
   begin
     MarkMaybeAssignedIfEval(FArguments);
+    { a parameter called arguments hides the object }
     if MustAllocate(FArguments) and not FHasArgumentsParameter then
       HasMappedArguments := GetArgumentsType = TCreateArgumentsType.kMappedArguments
     else
@@ -1498,8 +1648,10 @@ begin
   for I := FParameterCount - 1 downto 0 do
   begin
     if FArguments <> nil then
+    { the object needs the values of all parameters }
     begin
       Parameters[I].SetIsUsed;
+      { a change of arguments[0] has to be seen here, and the other way round }
       if HasMappedArguments then
       begin
         Parameters[I].SetMaybeAssigned;
@@ -1510,6 +1662,7 @@ begin
   end;
 end;
 
+{ a place in the context, or none, as the caller has put it on the stack }
 procedure TDeclarationScope.AllocateParameter(Variable: TVariable; Index: LongInt);
 begin
   MarkMaybeAssignedIfEval(Variable);
@@ -1521,12 +1674,14 @@ begin
     Variable.AllocateTo(TVariableLocation.PARAMETER, Index);
 end;
 
+{ this is the parameter before the first one }
 procedure TDeclarationScope.AllocateReceiver;
 begin
   if FHasThisDeclaration then
     AllocateParameter(FReceiver, -1);
 end;
 
+{ those that nobody uses are left out }
 procedure TDeclarationScope.AllocateLocals;
 begin
   if FFunctionVariable <> nil then
@@ -1553,6 +1708,7 @@ end;
 
 { --- TModuleScope --- }
 
+{ a module is always strict, and its this is undefined }
 constructor TModuleScope.Create(ScriptScope: TDeclarationScope; Factory: TAstValueFactory);
 begin
   inherited Create(ScriptScope, TScopeType.MODULE_SCOPE, TFunctionKind.kModule);
@@ -1567,6 +1723,7 @@ begin
   FLanguageMode := TLanguageMode.kStrict;
 end;
 
+{ it can be used by others from now on }
 function TModuleScope.UseVariable(Name: TAstRawString): Boolean;
 var
   Variable: TVariable;
@@ -1577,6 +1734,7 @@ begin
     Variable.SetIsUsed;
 end;
 
+{ what goes in and out is kept in the module, not in the context }
 procedure TModuleScope.AllocateModuleVariables;
 var
   I: LongInt;
@@ -1591,6 +1749,7 @@ end;
 
 { --- TClassScope --- }
 
+{ all in a class is strict }
 constructor TClassScope.Create(AOuterScope: TScope; IsAnonymous: Boolean);
 begin
   inherited Create(AOuterScope, TScopeType.CLASS_SCOPE);
@@ -1602,6 +1761,7 @@ constructor TClassScope.CreateFrom(Info: TScopeInfo; Factory: TAstValueFactory);
 begin
   inherited CreateFrom(Info, TScopeType.CLASS_SCOPE);
   FLanguageMode := TLanguageMode.kStrict;
+  { methods with # need it, so it is looked up at once }
   if Info.ClassScopeHasPrivateBrand then
     FBrand := LookupInScopeInfo(Factory[TAstString.kDotBrandString], Self);
   if Info.SavedClassVariable <> nil then
@@ -1609,6 +1769,7 @@ begin
       Info.SavedClassVariableIndex);
 end;
 
+{ a member whose name begins with # }
 function TClassScope.DeclarePrivateName(Name: TAstRawString; Mode: TVariableMode; IsStatic: Boolean;
   out WasAdded: Boolean): TVariable;
 begin
@@ -1620,6 +1781,7 @@ begin
     if Result.FIsStatic and IsPrivateMethodOrAccessorVariableMode(Result.FMode) then
       FHasStaticPrivateMethods := True;
   end
+  { a getter and a setter with the same name are one variable }
   else if ((Result.FMode = TVariableMode.kPrivateGetterOnly) and (Mode = TVariableMode.kPrivateSetterOnly) or
     (Result.FMode = TVariableMode.kPrivateSetterOnly) and (Mode = TVariableMode.kPrivateGetterOnly)) and
     (Result.FIsStatic = IsStatic) then
@@ -1627,9 +1789,11 @@ begin
     WasAdded := True;
     Result.FMode := TVariableMode.kPrivateGetterAndSetter;
   end;
+  { the methods that use it are other functions }
   Result.ForceContextAllocation;
 end;
 
+{ of a class that was compiled before }
 function TClassScope.LookupPrivateNameInScopeInfo(Name: TAstRawString): TVariable;
 var
   Index: LongInt;
@@ -1643,6 +1807,7 @@ begin
   Result.AllocateTo(TVariableLocation.CONTEXT, Index);
 end;
 
+{ in this class, or in one around it }
 function TClassScope.LookupPrivateName(Proxy: TVariableProxy): TVariable;
 var
   Classes: TPrivateNameScopeIterator;
@@ -1660,6 +1825,7 @@ begin
   Result := nil;
 end;
 
+{ when no class can come any more }
 function TClassScope.ResolvePrivateNames(Errors: TPendingCompilationErrorHandler): Boolean;
 var
   I: LongInt;
@@ -1682,22 +1848,26 @@ begin
   Result := True;
 end;
 
+{ the names that this class has. Others may belong to a class around it }
 function TClassScope.ResolvePrivateNamesPartially: TVariableProxy;
 var
   Outer: TPrivateNameScopeIterator;
   I: LongInt;
   Variable: TVariable;
 begin
+  { the class after this one }
   Outer.Start(Self);
   Outer.Next;
   for I := 0 to UnresolvedPrivateNames.Count - 1 do
   begin
     Result := UnresolvedPrivateNames[I];
     Variable := PrivateNames.Lookup(Result.FName);
+    { it is one of this class }
     if Variable <> nil then
     begin
       Variable.SetIsUsed;
       Result.BindTo(Variable);
+      { for these the class itself is compared, so it has to be kept }
       if Variable.FIsStatic and IsPrivateMethodOrAccessorVariableMode(Variable.FMode) then
         FHasExplicitStaticPrivateMethodsAccess := True;
     end
@@ -1711,6 +1881,7 @@ begin
   Result := nil;
 end;
 
+{ by it an object proves that the constructor of this class has made it }
 function TClassScope.DeclareBrandVariable(Factory: TAstValueFactory; IsStatic: Boolean; Position: LongInt): TVariable;
 var
   WasAdded: Boolean;
@@ -1724,11 +1895,13 @@ begin
   FBrand := Result;
 end;
 
+{ the class by its name, for use within it }
 function TClassScope.DeclareClassVariable(Factory: TAstValueFactory; Name: TAstRawString;
   Position: LongInt): TVariable;
 var
   WasAdded: Boolean;
 begin
+  { a class without a name needs one here that no script can write }
   if Name.IsEmpty then
     Name := Factory.OneCharacterString(Ord('.'));
   Result := Declare(Name, TVariableMode.kConst, TVariableKind.NORMAL_VARIABLE,
@@ -1737,6 +1910,7 @@ begin
   FClassVariable := Result;
 end;
 
+{ an eval may use such a method, but nobody can see that yet }
 function TClassScope.ShouldSaveClassVariable: Boolean;
 begin
   Result := FHasExplicitStaticPrivateMethodsAccess or FHasStaticPrivateMethods and FInnerScopeCallsEval;
@@ -1744,6 +1918,7 @@ end;
 
 { --- TPrivateNameScopeIterator --- }
 
+{ begins with the class of this scope, if it can use its names }
 procedure TPrivateNameScopeIterator.Start(Scope: TScope);
 begin
   FStart := Scope;
@@ -1753,6 +1928,7 @@ begin
     Next;
 end;
 
+{ to the next one further out }
 procedure TPrivateNameScopeIterator.Next;
 var
   Inner: TScope;
@@ -1763,8 +1939,10 @@ begin
   begin
     if FCurrent.IsClassScope then
     begin
+      { behind extends of this class its names are not known yet }
       if not Inner.FPrivateNameLookupSkipsOuterClass then
         Exit;
+      { the scopes at run time have to know this, too }
       FSkippedAnyScopes := True;
     end;
     Inner := FCurrent;
@@ -1782,6 +1960,7 @@ begin
   Result := TClassScope(FCurrent);
 end;
 
+{ left for the class around, which knows more at its end }
 procedure TPrivateNameScopeIterator.AddUnresolvedPrivateName(Proxy: TVariableProxy);
 begin
   if Done then
@@ -1798,6 +1977,7 @@ end;
 
 { --- TScopeSnapshot --- }
 
+{ remembers the ends of the lists. What is behind them later has come since then }
 procedure TScopeSnapshot.Start(Scope: TScope);
 begin
   FOuterScope := Scope;
@@ -1807,10 +1987,12 @@ begin
   FTopLocal := Scope.GetClosureScope.Locals.Count;
   FCallsEval := Scope.FCallsEval;
   FSloppyEvalCanExtendVars := FDeclarationScope.FSloppyEvalCanExtendVars;
+  { from here on both only say what was found since Start }
   Scope.FCallsEval := False;
   FDeclarationScope.FSloppyEvalCanExtendVars := False;
 end;
 
+{ moves all of that into the new scope }
 procedure TScopeSnapshot.Reparent(NewParent: TDeclarationScope);
 var
   Inner, Last: TScope;
@@ -1819,6 +2001,7 @@ var
 begin
   { NewParent was added last, so that what was added since Start is behind it. }
   Inner := NewParent.FSibling;
+  { there are functions among the parameters }
   if Inner <> FTopInnerScope then
   begin
     NewParent.FInnerScope := Inner;
@@ -1831,12 +2014,14 @@ begin
       Last := Inner;
       Inner := Inner.FSibling;
     end;
+    { the lists of the two scopes are separated here }
     Last.FSibling := nil;
     NewParent.FSibling := FTopInnerScope;
   end;
   for I := FTopUnresolved to FOuterScope.UnresolvedList.Count - 1 do
     NewParent.UnresolvedList.Add(FOuterScope.UnresolvedList[I]);
   if FTopUnresolved < FOuterScope.UnresolvedList.Count then
+    { they belong to the new one now }
     FOuterScope.UnresolvedList.Rewind(FTopUnresolved);
   { temporary variables }
   Closure := FOuterScope.GetClosureScope;
@@ -1857,6 +2042,7 @@ begin
   end;
 end;
 
+{ the names in a try that is just being parsed }
 procedure TScopeSnapshot.MarkUnresolvedVariablesAsInsideTryCatch;
 var
   I: LongInt;
@@ -1873,6 +2059,7 @@ begin
   end;
 end;
 
+{ what was so before is so again }
 procedure TScopeSnapshot.Finish;
 begin
   if FSloppyEvalCanExtendVars then
