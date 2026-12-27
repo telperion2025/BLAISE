@@ -75,22 +75,26 @@ implementation
 
 uses Math, base.numerics.safe_conversions;
 
+{ the highest bit of a Double }
 const kSignMask = QWord($8000000000000000);
 
 function SignBit(A: Double): Boolean;
 begin
+  { as a whole number, below 0 means that this bit is set }
   Result := PInt64(@A)^ < 0;
 end;
 
 function CopySign(Value, Sign: Double): Double;
 var Bits: QWord;
 begin
+  { the bits of the one with the sign of the other }
   Bits := (PQWord(@Value)^ and not kSignMask) or (PQWord(@Sign)^ and kSignMask);
   Result := PDouble(@Bits)^;
 end;
 
 function StdMin(A, B: Single): Single;
 begin
+  { with NaN the comparison is False, and A stays }
   if B < A then Result := B else Result := A;
 end;
 
@@ -116,6 +120,7 @@ end;
 
 function ClampToFloat(Value: Double; Lowest, Highest: Single): Single;
 begin
+  { NaN fails both comparisons and goes through }
   if Value >= Highest then Result := Highest
   else if Value <= Lowest then Result := Lowest
   else Result := Value;
@@ -123,6 +128,7 @@ end;
 
 function EqualsPreservingZeroSign(A, B: Single): Boolean;
 begin
+  { the same bits, or equal and not 0 }
   Result := (PLongWord(@A)^ = PLongWord(@B)^) or ((A = B) and (A <> 0));
 end;
 
@@ -137,10 +143,12 @@ var Bits: QWord;
 begin
   Bits := PQWord(@A)^;
   Fraction := Bits and ((QWord(1) shl 52) - 1);
+  { the exponent, since the sign is not set }
   Power := Bits shr 52;
   if Power <> 0 then Fraction := Fraction or (QWord(1) shl 52)
   else
   begin
+    { a very small number has no hidden bit: it is shifted until it has one }
     Power := 1;
     while Fraction < QWord(1) shl 52 do
     begin
@@ -155,25 +163,32 @@ var
   X, Y, Bits: QWord;
   PowerX, PowerY: LongInt;
 begin
+  { there is no rest }
   if IsNan(A) or IsNan(B) or IsInfinite(A) or (B = 0) then Exit(NaN);
+  { nothing to take away }
   if IsInfinite(B) or (Abs(A) < Abs(B)) then Exit(A);
   if Abs(A) = Abs(B) then Exit(CopySign(0, A));
   TakeApart(Abs(A), X, PowerX);
   TakeApart(Abs(B), Y, PowerY);
+  { a long division in which only the rest counts }
   while PowerX > PowerY do
   begin
+    { the rest is always smaller than B after this }
     if X >= Y then X := X - Y;
     X := X shl 1;
     Dec(PowerX);
   end;
   if X >= Y then X := X - Y;
   if X = 0 then Exit(CopySign(0, A));
+  { back to a fraction with 53 bits }
   while X < QWord(1) shl 52 do
   begin
     X := X shl 1;
     Dec(PowerX);
   end;
+  { without the hidden bit }
   if PowerX > 0 then Bits := (X and ((QWord(1) shl 52) - 1)) or (QWord(PowerX) shl 52)
+  { too small for one }
   else Bits := X shr (1 - PowerX);
   Result := CopySign(PDouble(@Bits)^, A);
 end;
@@ -193,14 +208,17 @@ function IsMultiple(Degrees, Part: Double; Around: LongInt; out Which: LongInt):
 var N: Double;
 begin
   Which := 0;
+  { beyond this it would not fit into a LongInt, and nobody needs it }
   if not (Abs(Degrees) < 90000000) then Exit(False);
   N := Degrees / Part;
   Which := Trunc(N);
   Result := Which = N;
+  { around the circle. This is also right below 0 }
   Which := Which and (Around - 1);
 end;
 
 function SinDegrees(Degrees: Double): Double;
+{ at 0, 90, 180 and 270 }
 const Values: array[0..3] of Double = (0, 1, 0, -1);
 var Which: LongInt;
 begin
@@ -223,6 +241,7 @@ var Which: LongInt;
 begin
   if IsNan(Degrees) or IsInfinite(Degrees) then Exit(NaN);
   if not IsMultiple(Degrees, 45, 8, Which) then Exit(Tan(Deg2rad(Degrees)));
+  { the eighths of a circle }
   case Which of
     1, 5: Result := 1;
     2: Result := Infinity;
@@ -241,6 +260,7 @@ begin
     TCalculationOperator.kTan: Result := TanDegrees(A);
     TCalculationOperator.kAsin:
       if Abs(A) <= 1 then
+        { with the sign of 0 }
         if A = 0 then Result := A else Result := Rad2deg(ArcSin(A));
     TCalculationOperator.kAcos:
       if Abs(A) <= 1 then Result := Rad2deg(ArcCos(A));
@@ -250,7 +270,9 @@ begin
       else if not IsNan(A) then Result := Rad2deg(ArcTan(A));
     TCalculationOperator.kAtan2:
       if IsNan(A) or IsNan(B) then Result := NaN
+      { all of the special cases of C++ }
       else if A = 0 then
+        { to the left, it is half a circle }
         if SignBit(B) then Result := CopySign(180, A) else Result := A
       else if IsInfinite(A) then
         if not IsInfinite(B) then Result := CopySign(90, A)
@@ -258,6 +280,7 @@ begin
         else Result := CopySign(135, A)
       else if IsInfinite(B) then
         if B > 0 then Result := CopySign(0, A) else Result := CopySign(180, A)
+      { up and to the right as in mathematics, now in degrees }
       else Result := Rad2deg(ArcTan2(A, B));
   end;
 end;
@@ -270,9 +293,12 @@ var
   IsNegative: Boolean;
 begin
   IsNegative := A < 0;
+  { only for numbers above 0, as the sign is put back at the end }
   A := Abs(A);
   B := Abs(B);
+  { how far the lower one is away }
   C := -Fmod(A, B);
+  { the upper one is A - rest + B, whose sum depends on the order }
   Lower := A + C;
   { by size, so that nothing is lost when one is very small }
   if Abs(A) > Abs(C) then
@@ -287,8 +313,10 @@ begin
   begin
     Other := B; B := C; C := Other;
   end;
+  { the two smallest first }
   Upper := A + B;
   Upper := Upper + C;
+  { the two change places }
   if IsNegative then
   begin
     Other := -Lower;
@@ -297,23 +325,28 @@ begin
   end;
 end;
 
+{ as floor, but in steps of B }
 function RoundDown<T>(A, B: T): T;
 var Lower, Upper: T;
 begin
   GetNearestMultiples<T>(A, B, Lower, Upper);
   if IsInfinite(A) or not IsInfinite(B) then Result := Lower
+  { with an infinite step there are only 0 and the infinities }
   else if A = 0 then Result := A
   else if SignBit(A) then Result := NegInfinity
   else Result := 0;
 end;
 
+{ round(), mod() and rem() of CSS }
 function Stepped<T>(Op: TCalculationOperator; A, B: T): T;
 var
   Lower, Upper, Distance, Half, Other: T;
   IsRound, IsNegative: Boolean;
 begin
   IsRound := Op in [TCalculationOperator.kRoundNearest..TCalculationOperator.kRoundToZero];
+  { no steps, or nothing that could be told }
   if (B = 0) or (IsInfinite(A) and IsInfinite(B)) then Exit(NaN);
+  { it is a multiple already }
   if IsRound and ((Fmod(A, B) = 0) or IsInfinite(A)) then Exit(A);
   if not IsRound and IsInfinite(A) then Exit(NaN);
   GetNearestMultiples<T>(A, B, Lower, Upper);
@@ -323,12 +356,14 @@ begin
       begin
         if IsInfinite(B) then Exit(CopySign(0, A));
         IsNegative := A < 0;
+        { the one nearer to 0 is taken as the lower one }
         if IsNegative then
         begin
           Other := Lower; Lower := Upper; Upper := Other;
         end;
         Distance := Abs(Fmod(A, B));
         Half := Abs(B) / 2;
+        { halves go up, towards the larger number }
         if (Distance < Half) or (IsNegative and (Distance = Half)) then Result := Lower else Result := Upper;
       end;
     TCalculationOperator.kRoundUp:
@@ -341,10 +376,12 @@ begin
       if IsInfinite(B) then Result := CopySign(0, A)
       else if Abs(Upper) < Abs(Lower) then Result := Upper
       else Result := Lower;
+    { mod has the sign of B, and rem that of A }
     TCalculationOperator.kMod:
       begin
         if IsInfinite(B) and (SignBit(A) <> SignBit(B)) then Exit(NaN);
         Result := Fmod(A, B);
+        { the sign of 0 as well }
         if Result = 0 then Result := CopySign(0, B)
         else if SignBit(Result) <> SignBit(B) then Result := Result + B;
       end;
@@ -372,6 +409,7 @@ begin
   if IsNan(Value) then Result := 0
   else if Value >= High(LongInt) then Result := High(LongInt)
   else if Value <= Low(LongInt) then Result := Low(LongInt)
+  { cut off }
   else Result := Trunc(Value);
 end;
 
@@ -380,6 +418,7 @@ begin
   if IsNan(A) or (A < 0) then Result := NaN
   else if A = 0 then Result := NegInfinity
   else if IsInfinite(A) then Result := A
+  { all that Ln can do }
   else Result := Ln(A);
 end;
 
@@ -390,6 +429,7 @@ var
 begin
   if IsNan(A) or (A <= 0) or IsInfinite(A) then Exit(StdLog(A));
   Frexp(A, Mantissa, Exponent);
+  { a power of 2 has an exact logarithm }
   if Mantissa = 0.5 then Result := Exponent - 1 else Result := Exponent + Ln(Mantissa) / Ln(Double(2));
 end;
 
@@ -398,6 +438,7 @@ var IsOdd: Boolean;
 begin
   if (Exponent = 0) or (Base = 1) then Exit(1);
   if IsNan(Base) or IsNan(Exponent) then Exit(NaN);
+  { all that has no simple answer, one by one }
   if IsInfinite(Exponent) then
   begin
     if Abs(Base) = 1 then Result := 1
@@ -409,9 +450,12 @@ begin
   IsOdd := (Abs(Exponent) < 9007199254740992) and (Frac(Exponent) = 0) and (Frac(Exponent / 2) <> 0);
   if (Base = 0) or IsInfinite(Base) then
   begin
+    { 0 to a power below 0 is infinite as well }
     if (Base = 0) = (Exponent > 0) then Result := 0 else Result := Infinity;
+    { the sign stays only with an odd one }
     if IsOdd and SignBit(Base) then Result := -Result;
   end
+  { there is no such root }
   else if (Base < 0) and (Frac(Exponent) <> 0) then Result := NaN
   else if Exponent = 0.5 then Result := Sqrt(Base)
   else Result := Power(Base, Exponent);
@@ -423,6 +467,7 @@ begin
   A := Abs(A);
   B := Abs(B);
   if IsInfinite(A) or IsInfinite(B) then Exit(Infinity);
+  { A is the larger one }
   if A < B then
   begin
     T := A;
@@ -432,11 +477,13 @@ begin
   { over a wide range the squares neither overflow nor vanish }
   if (A = 0) or IsNan(A) or IsNan(B) then Result := A + B
   else if (A < 1e150) and (A > 1e-140) then Result := Sqrt(A * A + B * B)
+  { with a quotient, so that no square gets too large }
   else Result := A * Sqrt(1 + Sqr(B / A));
 end;
 
 function EvaluateSignFunction(A: Double): Double;
 begin
+  { 0, -0 and NaN are their own signs }
   if (A = 0) or IsNan(A) then Result := A
   else if A > 0 then Result := 1
   else Result := -1;
@@ -445,14 +492,19 @@ end;
 function ComputeCSSRandomValue(RandomBase, Min, Max: Double; HasStep: Boolean; Step: Double): Double;
 var N, Index: LongInt;
 begin
+  { the limits may come in the wrong order }
   if Max < Min then Max := Min;
   if IsInfinite(Min) then Exit(Min);
   if IsInfinite(Max - Min) or IsNan(Min) or IsNan(Max) then Exit(NaN);
+  { anywhere between them }
   if not HasStep then Exit(Min + RandomBase * (Max - Min));
   if IsInfinite(Step) then Exit(Min);
   if IsNan(Step) then Exit(NaN);
+  { a step that is no step }
   if Step <= 0 then Exit(Min + RandomBase * (Max - Min));
+  { how many steps fit in }
   N := saturated_cast<LongInt>((Max - Min) / Step);
+  { each of the N + 1 values is as likely as the others }
   Index := saturated_cast<LongInt>(EvaluateRoundDownFunction(RandomBase * (Double(N) + 1), 1));
   Result := Min + Index * Step;
 end;

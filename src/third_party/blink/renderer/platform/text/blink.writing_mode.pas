@@ -13,11 +13,16 @@ interface
 uses blink.text_direction;
 
 type
+  { rl: lines follow each other from right to left. In the sideways ones all
+    letters are turned }
   TWritingMode = (kHorizontalTb, kVerticalRl, kVerticalLr, kSidewaysRl, kSidewaysLr);
 
+  { on the screen }
   TPhysicalDirection = (kUp, kRight, kDown, kLeft);
+  { as the text sees it: along the line, and from block to block }
   TLogicalDirection = (kInlineStart, kInlineEnd, kBlockStart, kBlockEnd);
 
+  { both together say where each side is }
   TWritingDirectionMode = record
     WritingMode: TWritingMode;
     Direction: TTextDirection;
@@ -35,12 +40,14 @@ type
     function IsFlippedLines: Boolean; inline;
     function IsFlippedX: Boolean;
     function IsFlippedY: Boolean;
+    { where the sides of the text are on the screen }
     function InlineStart: TPhysicalDirection;
     function InlineEnd: TPhysicalDirection;
     function BlockStart: TPhysicalDirection;
     function BlockEnd: TPhysicalDirection;
     function LineOver: TPhysicalDirection;
     function LineUnder: TPhysicalDirection;
+    { and where the sides of the screen are for the text }
     function Top: TLogicalDirection;
     function Right: TLogicalDirection;
     function Bottom: TLogicalDirection;
@@ -49,6 +56,7 @@ type
     class operator NotEqual(const A, B: TWritingDirectionMode): Boolean; inline;
   end;
 
+{ the same questions if only the mode is known }
 function IsHorizontalWritingMode(Mode: TWritingMode): Boolean; inline;
 function IsVerticalWritingMode(Mode: TWritingMode): Boolean; inline;
 function IsFlippedBlocksWritingMode(Mode: TWritingMode): Boolean; inline;
@@ -77,6 +85,7 @@ begin
 end;
 
 function IsFlippedLinesWritingMode(Mode: TWritingMode): Boolean;
+{ its letters are turned to the right, but its blocks go to the right as well }
 begin
   Result := Mode = TWritingMode.kVerticalLr;
 end;
@@ -88,6 +97,7 @@ end;
 
 function IsParallelWritingMode(A, B: TWritingMode): Boolean;
 begin
+  { do lines run in the same direction, as far as it matters for layout? }
   Result := (A = TWritingMode.kHorizontalTb) = (B = TWritingMode.kHorizontalTb);
 end;
 
@@ -98,6 +108,7 @@ end;
 
 { --- TWritingDirectionMode --- }
 
+{ one entry for each mode, for text from left to right }
 type
   TPhysicalDirectionMap = array[TWritingMode] of TPhysicalDirection;
   TLogicalDirectionMap = array[TWritingMode] of TLogicalDirection;
@@ -158,6 +169,7 @@ end;
 
 function TWritingDirectionMode.IsFlippedInlines: Boolean;
 begin
+  { from bottom to top in the last mode, and rtl turns it once more }
   Result := IsRtl xor (WritingMode = TWritingMode.kSidewaysLr);
 end;
 
@@ -168,6 +180,7 @@ end;
 
 function TWritingDirectionMode.IsFlippedX: Boolean;
 begin
+  { is the X of a block counted from the right? }
   if IsHorizontal then Result := IsRtl else Result := IsFlippedBlocks;
 end;
 
@@ -178,6 +191,7 @@ end;
 
 function TWritingDirectionMode.InlineStart: TPhysicalDirection;
 begin
+  { for rtl the two ends change places }
   if IsLtr then Result := kInlineStartMap[WritingMode] else Result := kInlineEndMap[WritingMode];
 end;
 
@@ -188,6 +202,7 @@ end;
 
 function TWritingDirectionMode.BlockStart: TPhysicalDirection;
 begin
+  { the direction of the text does not matter here }
   Result := kBlockStartMap[WritingMode];
 end;
 
@@ -208,6 +223,7 @@ end;
 
 function TWritingDirectionMode.Top: TLogicalDirection;
 begin
+  { only one of the two axes depends on the direction of the text }
   if IsLtr or IsHorizontal then Result := kTopMap[WritingMode] else Result := kBottomMap[WritingMode];
 end;
 

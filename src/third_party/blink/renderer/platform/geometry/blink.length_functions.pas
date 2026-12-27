@@ -16,6 +16,7 @@ uses blink.length, blink.layout_unit;
 function FloatValueForLength(const Length: TLength; MaximumValue: Single): Single; overload;
 function FloatValueForLength(const Length: TLength; MaximumValue: Single; const Input: TEvaluationInput): Single;
   overload;
+{ the same in 64ths of a pixel }
 function ValueForLength(const Length: TLength; const MaximumValue: TLayoutUnit): TLayoutUnit; overload;
 function ValueForLength(const Length: TLength; const MaximumValue: TLayoutUnit;
   const Input: TEvaluationInput): TLayoutUnit; overload;
@@ -31,10 +32,12 @@ uses Math;
 { of a type that has no value }
 procedure Unreachable;
 begin
+  { this stops the program, as it can only be a mistake in it }
   RunError(210);
 end;
 
 function FloatValueForLength(const Length: TLength; MaximumValue: Single): Single;
+{ nearly all lengths are pixels, so these go first }
 begin
   if Length.IsFixed then Result := Length.Pixels
   else Result := FloatValueForLength(Length, MaximumValue, Default(TEvaluationInput));
@@ -45,6 +48,7 @@ begin
   Result := 0;
   case Length.LengthType of
     TLengthType.kFixed: Result := Length.Pixels;
+    { a percentage of something large must not be infinite }
     TLengthType.kPercent: Result := EnsureRange(MaximumValue * Length.Percent / Single(100), -MaxSingle, MaxSingle);
     TLengthType.kStretch, TLengthType.kAuto: Result := MaximumValue;
     TLengthType.kCalculated: Result := Length.GetCalculationValue.NonNanEvaluate(MaximumValue, Input);
@@ -64,6 +68,7 @@ begin
   Result := LayoutUnit(0);
   case Length.LengthType of
     TLengthType.kFixed: Result := LayoutUnit(Length.Pixels);
+    { as a Single, to be rounded as the original }
     TLengthType.kPercent: Result := LayoutUnit(Single(MaximumValue.ToFloat * Length.Percent / Single(100)));
     TLengthType.kStretch, TLengthType.kAuto: ;
     TLengthType.kCalculated:
@@ -81,6 +86,7 @@ end;
 function ValueForLength(const Length: TLength; const MaximumValue: TLayoutUnit;
   const Input: TEvaluationInput): TLayoutUnit;
 begin
+  { the only difference between the two }
   if Length.LengthType in [TLengthType.kStretch, TLengthType.kAuto] then Result := MaximumValue
   else Result := MinimumValueForLength(Length, MaximumValue, Input);
 end;
