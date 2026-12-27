@@ -75,8 +75,8 @@ To look at the original, or at what it does:
 | 1. Foundations | base, url, compression, the needed part of ICU |
 | 2. First picture | A saved page, drawn as Chromium draws it. **Here it is decided whether to go on** |
 | 3. JavaScript | V8's parser, interpreter and memory management |
-| 4. Live page | Scripts change the page. **This is where it is now** |
-| 5. Network | HTTP, TLS, cookies, cache |
+| 4. Live page | Scripts change the page |
+| 5. Network | HTTP, TLS, cookies, cache. **This is where it is now** |
 | 6. Browser | Scrolling, forms, tabs; macOS and Windows |
 | 7. Speed | JavaScript compiled at run time, vector instructions, several cores |
 | 8. Isolation | Pages in processes of their own. Until then: no passwords, no money |
