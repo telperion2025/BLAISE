@@ -9,6 +9,7 @@ program encodingtables;
 
 uses SysUtils, Classes;
 
+{ a character for each number }
 type
   TCodes = array of LongInt;
 
@@ -47,6 +48,7 @@ begin
   begin
     Line := Lines[i];
     Tab := Pos(#9, Line);
+    { empty lines and those with a sign say nothing }
     if (Line = '') or (Line[1] = '#') then
       Continue;
     if Tab = 0 then
@@ -58,17 +60,20 @@ begin
         Fail(Name + ' is too long');
       SetLength(Result, Number + 1);
     end;
+    { 0x0041, and then its name }
     Line := Copy(Line, Tab + 1, MaxInt) + #9;
     Result[Number] := StrToInt('$' + Copy(Line, 3, Pos(#9, Line) - 3));
   end;
   Lines.Free;
 end;
 
+{ as many numbers on a line as fit }
 procedure WriteCodes(const Name: string; const Codes: TCodes);
 var
   i: Integer;
   Line, S, TypeName: string;
 begin
+  { the smallest type that they all fit into }
   TypeName := 'Word';
   for i := 0 to High(Codes) do
     if Codes[i] > $FFFF then
@@ -90,6 +95,7 @@ begin
   Output_.Add(Line + ');');
 end;
 
+{ one row of 128 for each, as below $80 all are like ASCII }
 procedure WriteSingleByte;
 var
   Codes: TCodes;
@@ -107,12 +113,14 @@ begin
     for j := 0 to 127 do
     begin
       Line := Line + IntToStr(Codes[j]);
+      { the end of the row, or of all of it }
       if j < 127 then
         Line := Line + ', '
       else if i < High(kSingleByte) then
         Line := Line + '),'
       else
         Line := Line + '));';
+      { sixteen on a line }
       if j and 15 = 15 then
       begin
         Output_.Add(TrimRight(Line));
@@ -131,6 +139,7 @@ var
   Line, S: string;
 begin
   Codes := ReadIndex('gb18030-ranges', 0);
+  { the first row begins with number 0, which stands for $80 }
   Codes[0] := $80;
   Count := 0;
   for i := 0 to High(Codes) do
@@ -144,6 +153,7 @@ begin
     begin
       Dec(Count);
       S := Format(' (%d, %d)', [i, Codes[i]]);
+      { the last one has no comma behind it }
       if Count > 0 then
         S := S + ',';
       if Length(Line) + Length(S) > 118 then
@@ -177,16 +187,20 @@ begin
     else if InLabels and (Pos(']', Line) > 0) then
       InLabels := False
     else if InLabels then
+      { without quotation marks and comma }
       Labels.Add(Trim(StringReplace(StringReplace(Line, '"', '', [rfReplaceAll]), ',', '', [])))
     else if Pos('"name":', Line) > 0 then
     begin
       Line := Trim(Copy(Line, Pos(':', Line) + 1, MaxInt));
+      { what is between the quotation marks }
       Line := Copy(Line, 2, LastDelimiter('"', Line) - 2);
+      { the name comes last, and holds for all that were found before }
       for i := 0 to Labels.Count - 1 do
         All.Add(Format('(''%s'', ''%s'')', [Labels[i], Line]));
       Labels.Clear;
     end;
   end;
+  { a small number would mean that the file looks different now }
   if All.Count < 200 then
     Fail('encodings.json is not as it was');
   Output_.Add('  { what an encoding can be called, and its name }');

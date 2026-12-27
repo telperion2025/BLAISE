@@ -8,6 +8,7 @@ import tarfile
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# which versions, is written down only there
 with open(ROOT + '/versions.sh') as f:
     PINS = dict(re.findall(r'^(V8|D8)=(\S+)', f.read(), re.M))
 
@@ -18,18 +19,22 @@ def download(url, path):
 
 def shell():
     """the path of d8"""
+    # a folder for each version, so that a new one is noticed
     folder = '%s/build/d8-%s' % (ROOT, PINS['D8'])
     if not os.path.exists(folder):
         os.makedirs(folder + '.part', exist_ok=True)
         archive = folder + '.zip'
+        # a build with V8's own checks switched on
         download('https://storage.googleapis.com/chromium-v8/official/canary/v8-linux64-dbg-%s.zip' % PINS['D8'],
                  archive)
         with zipfile.ZipFile(archive) as z:
+            # only what the shell needs to run
             for name in z.namelist():
                 if re.fullmatch(r'd8|[\w+-]+\.so|icudtl\.dat|snapshot_blob\.bin', name):
                     z.extract(name, folder + '.part')
         os.chmod(folder + '.part/d8', 0o755)
         os.remove(archive)
+        # the folder gets its name only when all is in it
         os.rename(folder + '.part', folder)
     return folder + '/d8'
 
@@ -41,6 +46,7 @@ def scripts():
         os.makedirs(folder + '.part', exist_ok=True)
         archive = folder + '.tar.gz'
         download('https://codeload.github.com/v8/v8/tar.gz/' + PINS['V8'], archive)
+        # of the whole source only the scripts of the tests
         with tarfile.open(archive) as tar:
             for member in tar:
                 m = re.match(r'[^/]+/test/(.*\.m?js)$', member.name)

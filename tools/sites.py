@@ -15,11 +15,13 @@ import argparse, os, re, sys, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+# before reference is loaded, which reads it
 os.environ.setdefault('PAGE_SIZE', '1200x3000')
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import layout, pictures
 from reference import TOP
 
+# the elements that may show something from another file, and the attributes in them
 IN_PAGE = re.compile(r'''<(link|img|image|use|source|input|iframe|frame|embed|object|body|table|td|th|tr|base)\b([^>]*)>''', re.I)
 VALUE = re.compile(r'''([\w:-]+)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)''')
 IN_STYLE = re.compile(r'''url\(\s*("[^"]*"|'[^']*'|[^)\s]*)\s*\)|@import\s+("[^"]*"|'[^']*')''', re.I)
@@ -30,6 +32,7 @@ def asked_for(name, data):
     """the addresses of what a page or style sheet shows"""
     text = data.decode('latin-1')
     found, base = [], ''
+    # read roughly and not as a browser would: a file too many does no harm
     if name.endswith(('.html', '.htm')):
         for tag, rest in IN_PAGE.findall(text):
             values = {k.lower(): v.strip('"\'') for k, v in VALUE.findall(rest)}
@@ -37,10 +40,13 @@ def asked_for(name, data):
                 base = values.get('href', '')
             elif tag.lower() == 'link' and 'stylesheet' in values.get('rel', '').lower() or tag.lower() in ('image', 'use'):
                 found += [v for k, v in values.items() if k in ('href', 'xlink:href')]
+            # what is shown whatever the element is
             found += [v for k, v in values.items() if k in SHOWN]
+            # several pictures of one, for screens that differ
             found += [c.split()[0] for c in re.split(r',\s+', values.get('srcset', '')) if c.split()]
     if name.endswith(('.html', '.htm', '.css', '.svg')):
         found += [(a or b).strip('"\'') for a, b in IN_STYLE.findall(text)]
+    # a page can say from where its addresses count
     return [urllib.parse.urljoin(base, f.replace('&amp;', '&').strip()) for f in found]
 
 
@@ -53,6 +59,7 @@ def fetch(folder, start, name, data=None):
             continue
         done.add(name)
         file, none = folder / name, folder / (name + '.none')
+        # also what is not there is remembered, so that it is asked for only once
         if not file.is_file() and not none.exists():
             file.parent.mkdir(parents=True, exist_ok=True)
             try:
@@ -61,9 +68,11 @@ def fetch(folder, start, name, data=None):
                 if e.code != 404:
                     raise
                 none.touch()
+        # only pages, style sheets and drawings ask for more
         if not file.is_file() or not name.endswith(('.html', '.htm', '.css', '.svg')):
             continue
         for address in asked_for(name, file.read_bytes()):
+            # a made-up host, to see which addresses stay on the site
             whole = urllib.parse.urlsplit(urllib.parse.urljoin('http://page.test/' + urllib.parse.quote(name), address))
             path = urllib.parse.unquote(whole.path).lstrip('/')
             if whole.netloc == 'page.test' and path and not path.endswith('/') and len(path) < 250:
@@ -80,8 +89,10 @@ def main():
     args = parser.parse_args()
     sites, count, bad = {}, 0, 0
     for line in open(TOP / 'tests/sites.txt'):
+        # empty lines and those that begin with a sign are not addresses
         if line.strip() and line[0] != '#' and (not args.word or any(w in line for w in args.word)):
             where, commit, page = line.split()
+            # all pages of one site together
             sites.setdefault((where, commit), []).append(page)
     jobs = []
     with ThreadPoolExecutor(8) as pool:
@@ -89,6 +100,7 @@ def main():
             for page in pages:
                 jobs.append(pool.submit(fetch, TOP / 'build/sites' / where / commit[:12],
                                         f'https://raw.githubusercontent.com/{where}/{commit}/', page))
+    # a mistake in one of them shows only here
     for j in jobs:
         j.result()
     for (where, commit), pages in sites.items():

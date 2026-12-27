@@ -7,8 +7,10 @@ import csv, io, re
 from generate import HEAD, fetch, finish, json5, listing, write
 
 
+# all the names in one file, sorted, each only once
 def names(path):
     data = json5(fetch(path))['data']
+    # a name that has more to say about it is an object
     return sorted({e if isinstance(e, str) else e['name'] for e in data})
 
 
@@ -16,6 +18,7 @@ def names(path):
 SPECIAL = {'html': 'HTML', 'iframe': 'IFrame', 'rtc': 'RTC', 'svg': 'SVG'}
 
 
+# the name as a part of a name in Pascal: accept-charset becomes AcceptCharset
 def symbol(name):
     if name in SPECIAL:
         return SPECIAL[name]
@@ -36,7 +39,9 @@ types = HEAD % 'the files *_names.json5'
 tables = ''
 for kind, before, after, path in KINDS:
     all_names = names(path)
+    # the first one stands for all names that are not in the list
     unknown = before + 'Unknown' + after
+    # one type with all names, and one table with their texts
     types += f'  {kind} = (\n' + listing([unknown] + [before + symbol(n) + after for n in all_names]) + ');\n'
     tables += f'  k{kind[1:]}Names: array[{kind}] of PWideChar = (\n' + listing(["''"] + [f"'{n}'" for n in all_names]) + ');\n'
 write('core/dom/blink.qualified_name_lists.inc', types + '\nconst\n' + tables)
@@ -45,8 +50,10 @@ write('core/dom/blink.qualified_name_lists.inc', types + '\nconst\n' + tables)
 # Sorted by bytes; those that begin alike stand together, so the search only
 # ever makes the range smaller.
 entities = []
+# an entity is one character or two
 for name, value in csv.reader(io.StringIO(fetch('core/html/parser/html_entity_names.csv'))):
     codes = [int(c[2:], 16) for c in value.split()]
+    # a 0 where there is no second one
     entities.append((name.encode('ascii'), codes + [0] * (2 - len(codes))))
 entities.sort()
 out = HEAD % 'html_entity_names.csv'

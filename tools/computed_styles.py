@@ -18,6 +18,7 @@ HEAD = '''{ Made by tools/computed_styles.py; do not edit. Pages, and what the c
   Chromium 150. All values are given for the first element. Then for each element follows an empty line and the values
   that are not as those of the first. The first is hidden, so nothing is laid out. }
 '''
+# runs in the page. An element that is not the first gives only what is not as in the first
 ASK = '''(() => {
   document.documentElement.setAttribute('style', 'display: none');
   const base = getComputedStyle(document.documentElement);
@@ -35,16 +36,19 @@ def main():
     declarations = (FOLDER / 'declarations.txt').read_text(encoding='utf-8').splitlines()
     pages = [(p.stem, p.read_text(encoding='utf-8')) for p in sorted(FOLDER.glob('*.html'))]
     pages.append(('declarations', '<!DOCTYPE html>' + '\n'.join(
+        # a page with one element for each declaration
         '<div style="%s"></div>' % html.escape(d) for d in declarations)))
     chromium = Chromium(browser())
     parts = []
     try:
         for name, text in pages:
+            # the page is in its address, so no server is needed
             chromium.page('data:text/html;charset=utf-8,' + urllib.parse.quote(text))
             answer = json.loads(chromium.call('Runtime.evaluate', expression=ASK)['result']['value'])
             parts.append('    { %s }\n    (Html: %s;\n    Styles: %s)' % (
                 name, literal(text), literal('\n\n'.join(answer))))
     finally:
+        # the browser goes also after a mistake
         chromium.p.kill()
         chromium.p.wait()
     out = HEAD + '  kPages: array[0..%d] of TStyledPage = (\n%s);\n' % (len(pages) - 1, ',\n'.join(parts))

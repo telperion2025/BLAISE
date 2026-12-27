@@ -11,12 +11,14 @@ import generate
 import v8_shell
 
 FOLDER = generate.ROOT + '/tests/js'
+# V8 without its compilers, so that nothing depends on them
 FLAGS = ['--jitless', '--no-wasm-jitless']
 
 
 def quoted(data):
     """UTF-8 as a string of Pascal, in lines"""
     lines, line, plain = [], '', False
+    # byte by byte, as all but plain ASCII is written as numbers
     for byte in data:
         if 32 <= byte < 127:
             piece = "''" if byte == 39 else chr(byte)
@@ -28,6 +30,7 @@ def quoted(data):
         if len(line) > 105:
             lines.append(line + "'" * plain)
             line, plain = '', False
+    # an empty text is two quotation marks
     if line or not lines:
         lines.append((line + "'" * plain) or "''")
     return ' +\n      '.join(lines)
@@ -39,6 +42,7 @@ def main():
         path = '%s/%s' % (FOLDER, name)
         with open(path, 'rb') as f:
             source = f.read()
+        # the time zone matters for what the dates print
         printed = subprocess.run([v8_shell.shell(), *FLAGS, name], check=True, stdout=subprocess.PIPE, cwd=FOLDER,
                                  env={**os.environ, 'TZ': 'America/New_York'}).stdout
         cases.append("    (Name: '%s';\n      Source: %s;\n      Printed: %s)" %

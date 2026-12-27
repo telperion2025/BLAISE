@@ -47,12 +47,14 @@ NAMED = {
                  'rrcurveto endchar',
     'empty': '250 endchar',
 }
+# which character shows which glyph
 CODES = {0x41: 'A', 0xC1: 'Aacute', 0x301: 'acute'}
 
 CID = {'.notdef': NAMED['.notdef'], 'cid00001': NAMED['curves'], 'cid00002': NAMED['called'],
        'cid00003': NAMED['round'], 'cid00004': NAMED['flex'], 'cid00005': NAMED['called']}
 # which of the four parts of the font a glyph is in
 PARTS = [0, 0, 1, 1, 2, 3]
+# how each part makes points from its numbers, if not in the usual way
 MATRICES = [None, [0.0005, 0, 0, 0.0005, 0, 0], [0.001, 0.0001, 0.00025, 0.0012, 0, 0],
             [0.001, 0, 0, 0.001, 0.03, -0.04]]
 
@@ -64,16 +66,20 @@ VARIED = {
          '50 -40 30 -60 vhcurveto -107 callsubr',
     'late': '0 vsindex 100 200 30 0 0 1 blend rmoveto -107 callsubr -107 callgsubr',
 }
+# for which weights each of the changes counts, and how much
 HEAVY, LIGHT, HALF = {'wght': (0, 1, 1)}, {'wght': (-1, -1, 0)}, {'wght': (0, 0.5, 1)}
 
 
+# words, numbers and the bits behind the masks, as fonttools wants them
 def program(text):
     out = []
     words = iter(text.split())
     for word in words:
         if word in ('hintmask', 'cntrmask'):
+            # bits by eights into bytes
             bits = next(words)
             out += [word, bytes(int(bits[i:i + 8], 2) for i in range(0, len(bits), 8))]
+        # a name of a command, also one that ends with a 1
         elif word[-1].isalpha() or word[-1] == '1' and word[0].isalpha():
             out.append(word)
         else:
@@ -92,6 +98,7 @@ def subroutines(texts, private, common):
     return index
 
 
+# all that a font needs besides the outlines
 def begin(names, codes, family):
     builder = FontBuilder(1000, isTTF=False)
     builder.setupGlyphOrder(list(names))
@@ -116,6 +123,7 @@ def finish(builder):
 def make_named():
     builder = begin(NAMED, CODES, 'Blaise CFF Test')
     builder.setupCFF('BlaiseCFF', {}, charstrings(NAMED), {})
+    # the subroutines are not among what fonttools can be given at once
     top = builder.font['CFF '].cff.topDictIndex[0]
     for item in subroutines(GLOBAL_SUBROUTINES, top.Private, top.GlobalSubrs):
         top.GlobalSubrs.append(item)
@@ -130,6 +138,7 @@ def make_cid():
     top = builder.font['CFF '].cff.topDictIndex[0]
     for item in subroutines(GLOBAL_SUBROUTINES, top.Private, top.GlobalSubrs):
         top.GlobalSubrs.append(item)
+    # this makes it a font whose glyphs have numbers instead of names
     top.ROS = ('Adobe', 'Identity', 0)
     top.CIDCount = len(CID)
     parts = FDArrayIndex()
@@ -150,6 +159,7 @@ def make_cid():
     top.FDSelect = top.CharStrings.fdSelect = FDSelect()
     top.FDSelect.gidArray = PARTS
     top.CharStrings.private = None
+    # for each glyph the part whose subroutines it uses
     for name, part in zip(CID, PARTS):
         code = top.CharStrings[name]
         code.private, code.fdSelectIndex = parts[part].Private, part
@@ -165,6 +175,7 @@ def make_varied():
     builder.setupCFF2(charstrings(VARIED), regions=[HEAVY, LIGHT, HALF])
     table = builder.font['CFF2'].cff
     private = table.topDictIndex[0].FDArray[0].Private
+    # with numbers that change with the weight
     table.GlobalSubrs.append(T2CharString(program=program('10 20 40 0 0 5 5 5 2 blend rlineto'), private=private))
     private.Subrs = subroutines(['50 60 70 -80 90 100 12 -12 6 1 blend rrcurveto'], private, table.GlobalSubrs)
     return finish(builder)
@@ -181,8 +192,10 @@ def outline(data, glyph, weight, size):
     """what FreeType makes of it, in 64ths of a pixel: the points, each with 1 if it is on the curve"""
     face = freetype.Face(io.BytesIO(data))
     if weight:
+        # for the font that can be of any weight
         face.set_var_design_coords([weight])
     face.set_char_size(size * 64)
+    # the points as they are in the font, not moved to fit the pixels
     face.load_glyph(glyph, freetype.FT_LOAD_NO_HINTING | freetype.FT_LOAD_NO_BITMAP)
     return ' '.join(f'{x},{y},{t & 1}' for (x, y), t in zip(face.glyph.outline.points, face.glyph.outline.tags))
 
@@ -196,10 +209,12 @@ def main():
         lines += [f'  {name}: array[0..{len(data) - 1}] of Byte = (']
         lines += textwrap.wrap(', '.join(map(str, data)), 116, initial_indent='    ', subsequent_indent='    ')
         lines.append('  );')
+        # every glyph in every size and weight
         cases += [(number, glyph, *look, outline(data, glyph, *look)) for look in looks for glyph in range(len(glyphs))]
     lines.append(f'  kCffOutlines: array[0..{len(cases) - 1}] of TCffCase = (')
     for n, (*case, points) in enumerate(cases):
         parts = [points[i:i + 100] for i in range(0, len(points), 100)] or ['']
+        # no line gets too long
         lines.append('    (Font: %d; Glyph: %d; Weight: %d; Size: %d;' % tuple(case))
         text = ' +\n        '.join(f"'{p}'" for p in parts)
         lines.append(f"      Expected: {text})" + ',' * (n < len(cases) - 1))
