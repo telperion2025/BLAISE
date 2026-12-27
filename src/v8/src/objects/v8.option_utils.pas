@@ -18,7 +18,9 @@ const
 
 { an empty one for undefined }
 function GetOptionsObject(Options: TTagged): TTagged;
+{ undefined becomes an empty object, and other values become objects }
 function CoerceOptionsToObject(Options: TTagged): TTagged;
+{ the property as it is }
 function GetOption(Options: TTagged; Name: PAnsiChar): TTagged;
 { a string, or undefined }
 function GetStringOption(Options: TTagged; Name: PAnsiChar): TTagged; overload;
@@ -27,10 +29,12 @@ function GetStringOption(Options: TTagged; Name, Method: PAnsiChar; const Values
   Default_: LongInt): LongInt; overload;
 { -1 if it is undefined, or 0 or 1 }
 function GetBoolOption(Options: TTagged; Name: PAnsiChar): LongInt;
+{ a whole number from Min to Max. Fallback if Value is undefined }
 function DefaultNumberOption(Value: TTagged; Min, Max, Fallback: LongInt; Name: PAnsiChar): LongInt;
 function GetNumberOption(Options: TTagged; Name: PAnsiChar; Min, Max, Fallback: LongInt): LongInt;
 { the number of one of these strings, or -1 }
 function IndexOfString(V: TTagged; const Values: array of PAnsiChar): LongInt;
+{ whether it has exactly these characters. Text is ASCII }
 function StringIs(V: TTagged; Text: PAnsiChar): Boolean;
 
 implementation
@@ -51,6 +55,7 @@ begin
       Exit(False);
     Inc(I);
   end;
+  { both have to end at the same place }
   Result := (I = C.Length) and (Text[I] = #0);
 end;
 
@@ -65,6 +70,7 @@ end;
 function GetOptionsObject(Options: TTagged): TTagged;
 begin
   if Options = UndefinedValue then
+    { without a prototype, so that nothing can be found in it by accident }
     Exit(NewObjectWithPrototype(NullValue));
   if not IsReceiver(Options) then
     ThrowTypeError(TMessageTemplate.kInvalidArgument);
@@ -98,8 +104,10 @@ begin
   V := GetStringOption(Options, Name);
   if V = UndefinedValue then
   begin
+    { there is a value for this case }
     if Default_ <> kRequired then
       Exit(Default_);
+    { or else the message says that undefined is not allowed }
     V := Str[sUndefined];
   end
   else
@@ -132,6 +140,7 @@ begin
   Number := ToNumberValue(Value);
   if IsNaN(Number) or (Number < Min) or (Number > Max) then
     ThrowRangeError(TMessageTemplate.kPropertyValueOutOfRange, InternalizeAscii(Name));
+  { round down, also for a negative number }
   Result := Trunc(Number);
   if Result > Number then
     Dec(Result);

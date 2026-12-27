@@ -15,6 +15,7 @@ interface
 uses
   v8.objects;
 
+{ the order of evaluation: 0 before it begins, 1 once it is over, or a number that says when it began }
 const
   kNotAsyncEvaluated = 0;
   kAsyncEvaluateDidFinish = 1;
@@ -33,6 +34,7 @@ var
 function ModuleOf(V: TTagged): PModule; inline;
 { compiles it. It throws SyntaxErrors }
 function NewSourceTextModule(Source, Name: TTagged): TTagged;
+{ one with a value that is known already, such as JSON }
 function NewSyntheticModule(Name, DefaultValue: TTagged): TTagged;
 { what it asks for: a list of [Specifier, phase, Attributes, position] }
 function ModuleRequests(Module: TTagged): PFixedArray;
@@ -41,6 +43,7 @@ function ModuleRequests(Module: TTagged): PFixedArray;
 procedure InstantiateModule(Module: TTagged);
 { runs it, after all that it imports. A promise }
 function EvaluateModule(Module: TTagged): TTagged;
+{ the object that import * as name gives. There is one for each module }
 function ModuleNamespace(Module: TTagged): TTagged;
 { whether it or one that it needs has an await outside of functions }
 function IsGraphAsync(Module: TTagged): Boolean;
@@ -49,6 +52,7 @@ function StalledModule(Module: TTagged): TTagged;
 { the error that tells where it waits }
 function StalledModuleError(Module: TTagged): TTagged;
 
+{ registers what the bytecode calls. Once, at the start }
 procedure InitializeModules;
 
 implementation
@@ -64,6 +68,7 @@ const
   kRequestAttributes = 2;
 
 var
+  { the number of ContinueModule }
   ExecuteReaction: LongInt;
   NextOrdinal: LongInt = kFirstAsyncEvaluationOrdinal;
 
@@ -91,6 +96,7 @@ begin
     Result := FixedArray(EmptyFixedArray);
 end;
 
+{ a variable that several modules can share }
 function NewCell: TTagged;
 begin
   Result := NewStruct(TInstanceType.CELL);
@@ -104,11 +110,13 @@ end;
 
 function IsAsyncEvaluating(M: PModule): Boolean; inline;
 begin
+  { it has begun and is not over, because of an await somewhere }
   Result := M.AsyncEvaluationOrdinal >= kFirstAsyncEvaluationOrdinal;
 end;
 
 { --- new ones --- }
 
+{ as it was before linking }
 procedure ResetModule(Module: TTagged);
 var
   M: PModule;
@@ -116,6 +124,7 @@ var
   Count, I: LongInt;
 begin
   M := ModuleOf(Module);
+  { it is filled during linking }
   M.ExportTable := NewDictionary(TInstanceType.NAME_DICTIONARY, 4);
   M.Status := TModuleStatus.kUnlinked;
   M.DfsIndex := -1;
@@ -124,11 +133,13 @@ begin
   if not IsSourceText(Module) then
     Exit;
   M.Code := 0;
+  { the numbers of the cells begin with 1, so the largest one is the count }
   Count := 0;
   List := InfoList(Module, kModuleRegularExports);
   for I := 0 to List.Length - 1 do
     if SmiValue(FixedArray(List.Items[I]).Items[kEntryCellIndex]) > Count then
       Count := SmiValue(FixedArray(List.Items[I]).Items[kEntryCellIndex]);
+  { cells for its own variables, for those it imports, and the modules it needs }
   M.RegularExports := NewFixedArray(Count);
   M.RegularImports := NewFixedArray(InfoList(Module, kModuleRegularImports).Length);
   M.Requested := NewFixedArray(InfoList(Module, kModuleRequests).Length);
@@ -138,10 +149,12 @@ function NewSourceTextModule(Source, Name: TTagged): TTagged;
 var
   Compiled: TTagged;
 begin
+  { the parser already finds what it imports and exports }
   Compiled := CompileScript(NewScript(Source, Name, kScriptIsModule));
   Result := NewStruct(TInstanceType.SOURCE_TEXT_MODULE);
   ModuleOf(Result).Name := Name;
   ModuleOf(Result).Shared_ := Compiled;
+  { the modules that wait for this one }
   ModuleOf(Result).AsyncParents := NewArray([]);
   ResetModule(Result);
 end;
@@ -173,6 +186,7 @@ var
   Entry: LongInt;
 begin
   Entry := FindName(ModuleOf(Module).ExportTable, Name);
+  { a new name, or one that gets its cell now }
   if Entry < 0 then
     ModuleOf(Module).ExportTable := AddName(ModuleOf(Module).ExportTable, Name, Value, 0)
   else
@@ -182,6 +196,7 @@ end;
 function NamespaceCell(Module: TTagged): TTagged;
 begin
   Result := ModuleOf(Module).Namespace;
+  { the cell is there before the object, as others may need it earlier }
   if Result <> 0 then
     Exit;
   Result := NewCell;
@@ -201,6 +216,7 @@ type
   { what goes to where an error is, and where we have been }
   TResolving = record
     Script: TTagged;
+    { the place of the import or export in the text, for the message }
     Start, Stop: LongInt;
     { an array of modules and names in turn }
     Seen: TTagged;
@@ -230,8 +246,10 @@ var
   Items: PFixedArray;
 begin
   Items := FixedArray(JSObject(R.Seen).Elements);
+  { modules and names are stored in turn }
   I := 0;
   while I < LongInt(ArrayLength(R.Seen)) do
+  { the same question a second time means that they go in a circle }
   begin
     if (Items.Items[I] = Module) and (Items.Items[I + 1] = Name) then
       Exit(False);
@@ -244,6 +262,7 @@ end;
 
 procedure ThrowUnresolvable(const R: TResolving; Template: TMessageTemplate; A, B: TTagged);
 begin
+  { the message points to the line with the import }
   ThrowSyntaxErrorAt(R.Script, R.Start, R.Stop, Template, A, B, kNoArgument);
 end;
 
@@ -255,6 +274,7 @@ function ResolveImport(Module, Name: TTagged; Request: LongInt; const R: TResolv
 var
   Requested: TTagged;
 begin
+  { the module was found before }
   Requested := FixedArray(ModuleOf(Module).Requested).Items[Request];
   if Name = UndefinedValue then
     Exit(NamespaceCell(Requested));
@@ -269,6 +289,7 @@ var
   Entry, Cell: TTagged;
 begin
   Result := 0;
+  { export * leaves out the default export }
   if Name <> Str[sDefault] then
   begin
     { if more than one of them gives the name it has to be the same variable }
@@ -276,19 +297,23 @@ begin
     for I := 0 to List.Length - 1 do
     begin
       Entry := List.Items[I];
+      { one with a name is no export * }
       if FixedArray(Entry).Items[kEntryExportName] <> UndefinedValue then
         Continue;
       Cell := ResolveImport(Module, Name, SmiValue(FixedArray(Entry).Items[kEntryModuleRequest]),
+        { it is no error if this one does not have the name }
         MoveTo(R, Module, Entry), False);
       if Cell = 0 then
         Continue;
       if Result = 0 then
         Result := Cell;
+      { two modules give different variables under the same name }
       if Result <> Cell then
         ThrowUnresolvable(R, TMessageTemplate.kAmbiguousExport, Specifier, Name);
     end;
     if Result <> 0 then
     begin
+      { it is remembered, so that it is found at once the next time }
       if ModuleOf(Module).Status <= TModuleStatus.kLinking then
         PutExport(Module, Name, Result);
       Exit;
@@ -300,8 +325,10 @@ end;
 
 function ResolveExport(Module, Specifier, Name: TTagged; const R: TResolving; MustResolve: Boolean): TTagged;
 begin
+  { a long chain of modules must not use up the stack }
   CheckStack;
   Result := LookUpExport(Module, Name);
+  { it was resolved before }
   if (Result <> 0) and (TypeOf(Result) = TInstanceType.CELL) then
     Exit;
   if not IsSourceText(Module) then
@@ -316,6 +343,7 @@ begin
       ThrowUnresolvable(R, TMessageTemplate.kCyclicModuleDependency, Name, Specifier);
     Exit(0);
   end;
+  { it has no such export itself, so look at those with export * }
   if Result = 0 then
     Exit(ResolveWithStarExports(Module, Specifier, Name, R, MustResolve));
   { it comes from another module }
@@ -327,6 +355,7 @@ end;
 
 { --- linking --- }
 
+{ the first step of linking: load all, and make the cells }
 procedure PrepareInstantiate(Module: TTagged);
 var
   M: PModule;
@@ -335,10 +364,12 @@ var
   Entry, Request, Cell: TTagged;
 begin
   M := ModuleOf(Module);
+  { it was here before. This also ends a circle }
   if M.Status >= TModuleStatus.kPreLinking then
     Exit;
   M.Status := TModuleStatus.kPreLinking;
   CheckStack;
+  { this kind has only the default export }
   if not IsSourceText(Module) then
   begin
     PutExport(Module, Str[sDefault], NewCell);
@@ -348,9 +379,11 @@ begin
   for I := 0 to List.Length - 1 do
   begin
     Request := List.Items[I];
+    { the browser or the shell finds the module }
     FixedArray(M.Requested).Items[I] := ResolveModule(Module, FixedArray(Request).Items[kRequestSpecifier],
       FixedArray(Request).Items[kRequestAttributes]);
   end;
+  { the same for all of them }
   for I := 0 to List.Length - 1 do
     PrepareInstantiate(FixedArray(M.Requested).Items[I]);
   { its own variables }
@@ -360,6 +393,7 @@ begin
     Entry := List.Items[I];
     Index := SmiValue(FixedArray(Entry).Items[kEntryCellIndex]) - 1;
     Cell := FixedArray(M.RegularExports).Items[Index];
+    { one variable may be exported under several names, and has one cell }
     if Cell = UndefinedValue then
     begin
       Cell := NewCell;
@@ -372,6 +406,7 @@ begin
   for I := 0 to List.Length - 1 do
   begin
     Entry := List.Items[I];
+    { export * has no name, and comes later }
     if FixedArray(Entry).Items[kEntryExportName] <> UndefinedValue then
       PutExport(Module, FixedArray(Entry).Items[kEntryExportName], Entry);
   end;
@@ -384,6 +419,7 @@ var
   Context: TTagged;
 begin
   M := ModuleOf(Module);
+  { the code of a module is a generator. The first call stops before its body }
   Context := NewContext(TInstanceType.MODULE_CONTEXT, Shared(M.Shared_).ScopeInfo, CurrentNativeContext);
   FixedArray(Context).Items[kContextExtension] := Module;
   M.Code := Call(NewFunction(M.Shared_, Context, 0), UndefinedValue);
@@ -395,6 +431,7 @@ var
   M: PModule;
   Other: TTagged;
 begin
+  { others in the circle are left for the first one of it }
   if ModuleOf(Module).DfsAncestorIndex <> ModuleOf(Module).DfsIndex then
     Exit;
   if NewStatus = TModuleStatus.kLinked then
@@ -408,6 +445,7 @@ begin
       RunInitializationCode(Other);
     end;
   end;
+  { take them off down to the first of the circle }
   repeat
     Other := Stack;
     M := ModuleOf(Other);
@@ -417,6 +455,7 @@ begin
       M.Status := NewStatus
     else
     begin
+      { all of a circle settle the promise of its first module }
       M.CycleRoot := Module;
       if IsAsyncEvaluating(M) then
         M.Status := TModuleStatus.kEvaluatingAsync
@@ -426,6 +465,7 @@ begin
   until Other = Module;
 end;
 
+{ the second step: every import finds its cell. This finds circles too, with the algorithm of Tarjan }
 procedure FinishInstantiate(Module: TTagged; var Stack: TTagged; var DfsIndex: LongInt);
 var
   M, Requested: PModule;
@@ -444,8 +484,10 @@ begin
     Exit;
   end;
   M.Status := TModuleStatus.kLinking;
+  { the number in the order of visiting, and the smallest number that can be reached from here }
   M.DfsIndex := DfsIndex;
   M.DfsAncestorIndex := DfsIndex;
+  { the modules on the way are a chain through Below }
   M.Below := Stack;
   Stack := Module;
   Inc(DfsIndex);
@@ -453,6 +495,7 @@ begin
   begin
     FinishInstantiate(FixedArray(M.Requested).Items[I], Stack, DfsIndex);
     Requested := ModuleOf(FixedArray(M.Requested).Items[I]);
+    { it is still on the way, so both are in one circle }
     if (Requested.Status = TModuleStatus.kLinking) and (Requested.DfsAncestorIndex < M.DfsAncestorIndex) then
       M.DfsAncestorIndex := Requested.DfsAncestorIndex;
   end;
@@ -460,7 +503,9 @@ begin
   for I := 0 to List.Length - 1 do
   begin
     Entry := List.Items[I];
+    { an import that finds nothing is an error }
     StartAt(R, Module, Entry);
+    { the numbers of imports are negative }
     FixedArray(M.RegularImports).Items[-SmiValue(FixedArray(Entry).Items[kEntryCellIndex]) - 1] :=
       ResolveImport(Module, FixedArray(Entry).Items[kEntryImportName],
       SmiValue(FixedArray(Entry).Items[kEntryModuleRequest]), R, True);
@@ -471,6 +516,7 @@ begin
     Entry := List.Items[I];
     if FixedArray(Entry).Items[kEntryExportName] = UndefinedValue then
       Continue;
+    { names that are passed on have to exist as well }
     StartAt(R, Module, Entry);
     ResolveExport(Module, UndefinedValue, FixedArray(Entry).Items[kEntryExportName], R, True);
   end;
@@ -483,8 +529,10 @@ var
   Requested: TTagged;
   I: LongInt;
 begin
+  { those that are linked already stay as they are }
   if not (ModuleOf(Module).Status in [TModuleStatus.kPreLinking, TModuleStatus.kLinking]) then
     Exit;
+  { remember them, because resetting takes the list away }
   Requested := ModuleOf(Module).Requested;
   ResetModule(Module);
   if not IsSourceText(Module) then
@@ -508,6 +556,7 @@ var
 begin
   Stack := 0;
   DfsIndex := 0;
+  { if anything fails, everything that was begun is undone }
   if TryRun(Link) then
     Exit;
   ResetGraph(Module);
@@ -518,6 +567,7 @@ end;
 
 procedure InnerEvaluate(Module: TTagged; var Stack: TTagged; var DfsIndex: LongInt); forward;
 
+{ the same error is thrown again for each later attempt }
 procedure RecordError(M: PModule; Error: TTagged);
 begin
   M.Status := TModuleStatus.kErrored;
@@ -528,6 +578,7 @@ end;
 { one without an await }
 procedure ExecuteModule(Module: TTagged);
 begin
+  { the generator goes on from where it stopped }
   ResumeGenerator(ModuleOf(Module).Code, UndefinedValue, 0);
 end;
 
@@ -535,6 +586,7 @@ procedure ExecuteAsyncModule(Module: TTagged);
 var
   Promise: TTagged;
 begin
+  { the promise is settled when the code reaches its end }
   Promise := NewPromise;
   Await(Promise, ExecuteReaction, Module);
   PJSGeneratorObject(At(ModuleOf(Module).Code)).PromiseOrQueue := Promise;
@@ -548,6 +600,7 @@ begin
   Result := NewPromise;
   ModuleOf(Module).Promise := Result;
   Cell := LookUpExport(Module, Str[sDefault]);
+  { the value was known all along, and only has to go into its cell }
   PFeedbackCell(At(Cell)).Value := ModuleOf(Module).DefaultValue;
   ModuleOf(Module).Status := TModuleStatus.kEvaluated;
   FulfillPromise(Result, UndefinedValue);
@@ -566,6 +619,7 @@ var
 
 begin
   M := ModuleOf(Module);
+  { it failed before }
   if M.Status = TModuleStatus.kErrored then
   begin
     if M.Promise <> 0 then
@@ -574,11 +628,13 @@ begin
     RejectPromise(Result, M.Exception);
     Exit;
   end;
+  { it has run, and the first of its circle has the promise }
   if (M.Status >= TModuleStatus.kEvaluatingAsync) and IsSourceText(Module) then
   begin
     Module := M.CycleRoot;
     M := ModuleOf(Module);
   end;
+  { import() may ask several times and gets the same promise }
   if M.Promise <> 0 then
     Exit(M.Promise);
   if not IsSourceText(Module) then
@@ -589,12 +645,14 @@ begin
   M.Promise := Result;
   if TryRun(Run) then
   begin
+    { all is done, unless some module waits. Then the promise is settled later }
     if not IsAsyncEvaluating(M) then
       FulfillPromise(Result, UndefinedValue);
     Exit;
   end;
   Error := CaughtException;
   RecordError(M, Error);
+  { those that were on the way have failed too }
   while Stack <> 0 do
   begin
     RecordError(ModuleOf(Stack), Error);
@@ -605,6 +663,7 @@ begin
   RejectPromise(Result, Error);
 end;
 
+{ runs what it needs first, in the order in which it is written }
 procedure InnerEvaluate(Module: TTagged; var Stack: TTagged; var DfsIndex: LongInt);
 var
   M, R: PModule;
@@ -615,6 +674,7 @@ var
 begin
   CheckStack;
   M := ModuleOf(Module);
+  { it has run, or it is on the way }
   if M.Status in [TModuleStatus.kEvaluating..TModuleStatus.kEvaluated] then
     Exit;
   if M.Status = TModuleStatus.kErrored then
@@ -628,6 +688,7 @@ begin
   Stack := Module;
   Requested := FixedArray(M.Requested);
   for I := 0 to Requested.Length - 1 do
+  { the same module may be imported in several lines }
   begin
     Other := Requested.Items[I];
     IsRepeated := False;
@@ -642,6 +703,7 @@ begin
     end;
     InnerEvaluate(Other, Stack, DfsIndex);
     R := ModuleOf(Other);
+    { a circle: it is not finished, and does not have to be }
     if R.Status = TModuleStatus.kEvaluating then
     begin
       if R.DfsAncestorIndex < M.DfsAncestorIndex then
@@ -649,21 +711,25 @@ begin
     end
     else
     begin
+      { in a circle the first module stands for all }
       Other := R.CycleRoot;
       R := ModuleOf(Other);
       if R.Status = TModuleStatus.kErrored then
         Throw(R.Exception);
     end;
+    { this one has to wait for it }
     if IsAsyncEvaluating(R) then
     begin
       Inc(M.PendingAsyncDependencies);
       ArrayPush(R.AsyncParents, Module);
     end;
   end;
+  { the number tells the order in which waiting modules go on }
   if (M.PendingAsyncDependencies > 0) or HasTopLevelAwait(M) then
   begin
     M.AsyncEvaluationOrdinal := NextOrdinal;
     Inc(NextOrdinal);
+    { nothing to wait for: begin at once, and stop at the first await }
     if M.PendingAsyncDependencies = 0 then
       ExecuteAsyncModule(Module);
   end
@@ -689,19 +755,23 @@ begin
   Next := 0;
   while Next < LongInt(ArrayLength(Work)) do
   begin
+    { ask those that wait for this one }
     Parents := ModuleOf(FixedArray(JSObject(Work).Elements).Items[Next]).AsyncParents;
     Inc(Next);
     for Index := LongInt(ArrayLength(Parents)) - 1 downto 0 do
     begin
       Parent := FixedArray(JSObject(Parents).Elements).Items[Index];
       M := ModuleOf(Parent);
+      { it failed, or it does not wait any more }
       if (M.Status = TModuleStatus.kErrored) or (M.PendingAsyncDependencies = 0) or
         (ModuleOf(M.CycleRoot).Status = TModuleStatus.kErrored) then
         Continue;
       Dec(M.PendingAsyncDependencies);
+      { it still waits for another one }
       if M.PendingAsyncDependencies > 0 then
         Continue;
       ArrayPush(List, Parent);
+      { keep the list sorted by the time at which they began }
       Items := @FixedArray(JSObject(List).Elements).Items[0];
       I := LongInt(ArrayLength(List)) - 1;
       while (I > 0) and (ModuleOf(Items[I - 1]).AsyncEvaluationOrdinal > M.AsyncEvaluationOrdinal) do
@@ -710,6 +780,7 @@ begin
         Dec(I);
       end;
       Items[I] := Parent;
+      { it can run at once, so those that wait for it are looked at too }
       if not HasTopLevelAwait(M) then
         ArrayPush(Work, Parent);
     end;
@@ -722,12 +793,14 @@ var
   I: LongInt;
 begin
   M := ModuleOf(Module);
+  { an error that is known already }
   if M.Status = TModuleStatus.kErrored then
     Exit;
   RecordError(M, Error);
   M.AsyncEvaluationOrdinal := kAsyncEvaluateDidFinish;
   if M.Promise <> 0 then
     RejectPromise(M.Promise, Error);
+  { all that wait for it fail with the same error }
   for I := 0 to LongInt(ArrayLength(M.AsyncParents)) - 1 do
     AsyncModuleRejected(FixedArray(JSObject(M.AsyncParents).Elements).Items[I], Error);
 end;
@@ -750,11 +823,13 @@ var
     ExecuteModule(Other);
   end;
 
+{ the module has reached its end }
 begin
   if ModuleOf(Module).Status = TModuleStatus.kErrored then
     Exit;
   FinishAsync(ModuleOf(Module));
   List := NewArray([]);
+  { these have waited for it, and now can go on }
   GatherAvailableAncestors(Module, List);
   for I := 0 to LongInt(ArrayLength(List)) - 1 do
   begin
@@ -763,6 +838,7 @@ begin
       Continue;
     if HasTopLevelAwait(ModuleOf(Other)) then
       ExecuteAsyncModule(Other)
+    { one without an await runs to its end right here }
     else if TryRun(Run) then
       FinishAsync(ModuleOf(Other))
     else if IsTerminating then
@@ -772,6 +848,7 @@ begin
   end;
 end;
 
+{ called when the promise of an async module is settled }
 procedure ContinueModule(Target, Value: TTagged; IsRejected: Boolean);
 begin
   if IsRejected then
@@ -789,9 +866,11 @@ var
   I, Index, Known: LongInt;
   Entry, Requested, More, Name, Cell: TTagged;
 begin
+  { there is a namespace, and nothing can change any more }
   if AreExportsFinal(Module) then
     Exit;
   CheckStack;
+  { it is on the way already }
   for I := 0 to LongInt(ArrayLength(Seen)) - 1 do
     if FixedArray(JSObject(Seen).Elements).Items[I] = Module then
       Exit;
@@ -806,25 +885,30 @@ begin
       Continue;
     Requested := FixedArray(ModuleOf(Module).Requested).Items[
       SmiValue(FixedArray(Entry).Items[kEntryModuleRequest])];
+    { it may have some with export * itself }
     if IsSourceText(Requested) then
       FetchStarExports(Requested, Seen);
     Theirs := FixedArray(ModuleOf(Requested).ExportTable);
     Index := kDictionaryHeader;
+    { all names in the table of that module }
     while Index < Theirs.Length do
     begin
       Name := Theirs.Items[Index];
       Cell := Theirs.Items[Index + kEntryValue];
       Inc(Index, kDictionaryEntrySize);
+      { free places, the default export, and names that this module has itself }
       if (Name and 1 = 0) or (Name = Str[sDefault]) or
         (LookUpExport(Module, Name) <> 0) then
         Continue;
       Known := FindName(More, Name);
       if Known < 0 then
         More := AddName(More, Name, Cell, 0)
+      { two different variables: the name belongs to neither }
       else if FixedArray(More).Items[Known + kEntryValue] <> Cell then
         FixedArray(More).Items[Known + kEntryValue] := UndefinedValue;
     end;
   end;
+  { now the names that were clear become exports }
   Index := kDictionaryHeader;
   while Index < FixedArray(More).Length do
   begin
@@ -843,6 +927,7 @@ var
   Index, Count: LongInt;
   List: TTagged;
 
+  { numbers before names, as in all lists of properties }
   function IsBefore(A, B: TTagged): Boolean;
   var
     KeyA, KeyB: TPropertyKey;
@@ -856,6 +941,7 @@ var
     Result := CompareStrings(A, B) < 0;
   end;
 
+  { quicksort. The second part is done in the loop }
   procedure Sort(First, Last: LongInt);
   var
     I, J: LongInt;
@@ -888,6 +974,7 @@ var
   end;
 
 begin
+  { take the names from the table, and then sort them }
   D := FixedArray(Dictionary);
   List := NewFixedArray(DictionaryCount(Dictionary));
   Count := 0;
@@ -910,6 +997,7 @@ var
   Cell: TTagged;
   N: PJSModuleNamespace;
 begin
+  { there is only one for each module, so ask the cell first }
   Cell := NamespaceCell(Module);
   Result := PFeedbackCell(At(Cell)).Value;
   if Result <> UndefinedValue then
@@ -917,6 +1005,7 @@ begin
   if IsSourceText(Module) then
     FetchStarExports(Module, NewArray([]));
   Result := NewJSObjectFromMap(Native(TNativeSlot.sModuleNamespaceMap));
+  { the names are sorted, as scripts see them in this order }
   N := At(Result);
   N.Module := Module;
   N.ExportTable := ModuleOf(Module).ExportTable;
@@ -936,6 +1025,7 @@ var
   Next, I, J: LongInt;
   IsKnown: Boolean;
 begin
+  { the list grows while it is read, and nothing is in it twice }
   Work := NewArray([Module]);
   Next := 0;
   while Next < LongInt(ArrayLength(Work)) do
@@ -947,6 +1037,7 @@ begin
     M := ModuleOf(Current);
     if AsksForStalled then
     begin
+      { it has begun and waits for no other module }
       if IsAsyncEvaluating(M) and (M.PendingAsyncDependencies = 0) then
         Exit(Current);
     end
@@ -981,8 +1072,10 @@ var
   Position: LongInt;
 begin
   M := ModuleOf(Module);
+  { where the generator stopped }
   Position := PositionOfOffset(M.Shared_, SmiValue(PJSGeneratorObject(At(M.Code)).Input));
   Result := NewError(TErrorKind.kError, TMessageTemplate.kTopLevelAwaitStalled, kNoArgument, kNoArgument, kNoArgument);
+  { the place is kept with the error, so that the message can show the line }
   SetOwnProperty(Result, KeyOfName(Sym[yErrorMessageObject]), NewArrayOf([Shared(M.Shared_).Script, Smi(Position),
     Smi(Position + 1)]), kDontEnum);
 end;
@@ -993,16 +1086,19 @@ end;
 function CallingModule: TTagged;
 begin
   Result := CallerContext;
+  { go outwards to the context of the module, which has the module itself }
   while TypeOf(Result) <> TInstanceType.MODULE_CONTEXT do
     Result := FixedArray(Result).Items[kContextPrevious];
   Result := FixedArray(Result).Items[kContextExtension];
 end;
 
+{ import * as name }
 function GetModuleNamespace(Args: PTagged; Count: LongInt): TTagged;
 begin
   Result := ModuleNamespace(FixedArray(ModuleOf(CallingModule).Requested).Items[SmiValue(Args[0])]);
 end;
 
+{ import.meta, which is made when it is first used }
 function GetImportMetaObject(Args: PTagged; Count: LongInt): TTagged;
 var
   Module: TTagged;
@@ -1024,16 +1120,19 @@ var
   I: LongInt;
   AreStrings: Boolean;
 begin
+  { no attributes }
   Result := EmptyFixedArray;
   if Options = UndefinedValue then
     Exit;
   if not IsReceiver(Options) then
     ThrowTypeError(TMessageTemplate.kNonObjectImportArgument);
+  { the attributes are in the property with }
   Attributes := GetProperty(Options, Str[sWith]);
   if Attributes = UndefinedValue then
     Exit;
   if not IsReceiver(Attributes) then
     ThrowTypeError(TMessageTemplate.kNonObjectAttributesOption);
+  { all names and values, in turn }
   Keys := OwnPropertyKeys(Attributes, [TKeyFilter.kStrings, TKeyFilter.kEnumerable]);
   Result := NewFixedArray(FixedArray(Keys).Length * 2);
   AreStrings := True;
@@ -1044,6 +1143,7 @@ begin
       Attributes);
     AreStrings := AreStrings and IsString(FixedArray(Result).Items[2 * I + 1]);
   end;
+  { this is checked after all were read, as the specification says }
   if not AreStrings then
     ThrowTypeError(TMessageTemplate.kNonStringImportAttributeValue);
 end;
@@ -1053,6 +1153,7 @@ function DynamicImportCall(Args: PTagged; Count: LongInt): TTagged;
 var
   Specifier, Attributes, Script: TTagged;
 
+  { errors from here on reject the promise, and are not thrown }
   procedure Convert;
   begin
     Specifier := ToString(Args[1]);
@@ -1062,6 +1163,7 @@ var
   end;
 
 begin
+  { nobody can load modules }
   if not Assigned(ImportModuleDynamically) then
   begin
     Result := NewPromise;
