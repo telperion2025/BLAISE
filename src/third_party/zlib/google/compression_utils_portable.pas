@@ -55,12 +55,15 @@ end;
 
 function GetGzipUncompressedSize(CompressedData: PByte; Length: SizeInt): LongWord;
 begin
+  { too short to have an end }
   if Length < SizeOf(Result) then Exit(0);
+  { the last four bytes }
   Result := LEtoN(unaligned(PLongWord(CompressedData + Length - SizeOf(Result))^));
 end;
 
 function CallMalloc(Opaque: Pointer; Items, Size: LongWord): Pointer;
 begin
+  { the caller's functions know nothing of how many things there are }
   Result := PMallocFreeFunctions(Opaque)^.MallocFn(SizeUInt(Items) * Size);
 end;
 
@@ -76,13 +79,16 @@ var
   MallocFree: TMallocFreeFunctions;
   Header: gz_header;
 begin
+  { a level that does not exist becomes the usual one }
   if (CompressionLevel < 0) or (CompressionLevel > 9) then CompressionLevel := Z_DEFAULT_COMPRESSION;
+  { zlib counts with 32 bits }
   if (SourceLength < 0) or (SourceLength > High(LongWord)) or (DestLength < 0) or (DestLength > High(LongWord)) then
     Exit(Z_BUF_ERROR);
   Stream.next_in := Source;
   Stream.avail_in := SourceLength;
   Stream.next_out := Dest;
   Stream.avail_out := DestLength;
+  { both functions, or none }
   if Assigned(MallocFn) then
   begin
     if not Assigned(FreeFn) then Exit(Z_BUF_ERROR);
@@ -101,13 +107,16 @@ begin
     FillChar(Header, SizeOf(Header), 0);
     deflateSetHeader(@Stream, @Header);
   end;
+  { all in one step }
   Result := deflate(@Stream, Z_FINISH);
+  { there was not enough room }
   if Result <> Z_STREAM_END then
   begin
     deflateEnd(@Stream);
     if Result = Z_OK then Result := Z_BUF_ERROR;
     Exit;
   end;
+  { how much came }
   DestLength := Stream.total_out;
   Result := deflateEnd(@Stream);
 end;
@@ -131,10 +140,12 @@ begin
   Stream.avail_out := DestLength;
   Result := inflateInit2(@Stream, kWindowBits[WrapperType]);
   if Result <> Z_OK then Exit;
+  { all in one step }
   Result := inflate(@Stream, Z_FINISH);
   if Result <> Z_STREAM_END then
   begin
     inflateEnd(@Stream);
+    { the text ended too early, or it needs a dictionary nobody has }
     if (Result = Z_NEED_DICT) or ((Result = Z_BUF_ERROR) and (Stream.avail_in = 0)) then Result := Z_DATA_ERROR;
     Exit;
   end;

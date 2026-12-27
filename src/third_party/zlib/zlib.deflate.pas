@@ -123,6 +123,8 @@ const
   { distances from 257 are looked up by their upper bits }
   DIST_CODE_LEN = 512;
 
+  { how many bits follow the code, for lengths, distances, and lengths of
+    codes }
   extra_lbits: array[0..LENGTH_CODES - 1] of Byte = (0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4,
     4, 4, 5, 5, 5, 5, 0);
   extra_dbits: array[0..D_CODES - 1] of Byte = (0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10,
@@ -171,6 +173,7 @@ type
     gzhead: gz_headerp;
     gzindex: SizeUInt;
     last_flush: LongInt;
+    { the size of the window, and of what may be copied from }
     w_size, w_bits, w_mask: LongWord;
     { Twice w_size. The upper half moves down when it is full }
     window: PByte;
@@ -181,6 +184,7 @@ type
     hash_size, hash_bits, hash_mask: LongWord;
     { Where in the window the block begins. Below 0 if that is gone already }
     block_start: Int64;
+    { the best match so far, at strstart and one byte before }
     match_length: LongWord;
     prev_match: LongWord;
     match_available: Boolean;
@@ -188,12 +192,14 @@ type
     match_start: LongWord;
     lookahead: LongWord;
     prev_length: LongWord;
+    { how hard it tries, by the level }
     max_chain_length: LongWord;
     max_lazy_match: LongWord;
     level: LongInt;
     strategy: LongInt;
     good_match: LongWord;
     nice_match: LongInt;
+    { the three trees of this block }
     dyn_ltree: array[0..HEAP_SIZE - 1] of ct_data;
     dyn_dtree: array[0..2 * D_CODES] of ct_data;
     bl_tree: array[0..2 * BL_CODES] of ct_data;
@@ -216,6 +222,7 @@ type
     matches: LongWord;
     { strings at the end that are not in the hash table yet }
     insert: LongWord;
+    { bits that are not a whole byte yet }
     bi_buf: QWord;
     bi_valid: LongInt;
     bi_used: LongInt;
@@ -246,6 +253,7 @@ type
   end;
 
 const
+  { the levels 0 to 9: none, quick, and with a second look }
   configuration_table: array[0..9] of config = (
     (good_length: 0; max_lazy: 0; nice_length: 0; max_chain: 0; func: compress_func.deflate_stored),
     (good_length: 4; max_lazy: 4; nice_length: 8; max_chain: 4; func: compress_func.deflate_fast),
@@ -273,6 +281,7 @@ var
 { dist is one less than the distance }
 function d_code(dist: LongWord): LongWord; inline;
 begin
+  { near ones have a code each 256, and the others share one for each 128 }
   if dist < 256 then Result := _dist_code[dist] else Result := _dist_code[256 + (dist shr 7)];
 end;
 
@@ -284,6 +293,7 @@ end;
 
 procedure put_short(s: Pdeflate_state; w: Word); inline;
 begin
+  { the lower byte first }
   put_byte(s, Byte(w));
   put_byte(s, w shr 8);
 end;
@@ -291,6 +301,7 @@ end;
 function bi_reverse(code: LongWord; len: LongInt): LongWord;
 begin
   Result := 0;
+  { the lowest bit becomes the highest }
   while len > 0 do
   begin
     Result := (Result shl 1) or (code and 1);
@@ -313,6 +324,7 @@ end;
 { all, and the last byte is filled up }
 procedure bi_windup(s: Pdeflate_state);
 begin
+  { how many bits of the last byte count }
   s^.bi_used := ((s^.bi_valid - 1) and 7) + 1;
   bi_flush(s);
   if s^.bi_valid > 0 then put_byte(s, Byte(s^.bi_buf));
@@ -322,13 +334,16 @@ end;
 
 procedure send_bits(s: Pdeflate_state; value: QWord; length: LongInt); inline;
 begin
+  { behind those that wait }
   s^.bi_buf := s^.bi_buf or (value shl s^.bi_valid);
   Inc(s^.bi_valid, length);
+  { 64 bits are full, and go out at once }
   if s^.bi_valid >= Buf_size then
   begin
     unaligned(PQWord(s^.pending_buf + s^.pending)^) := NtoLE(s^.bi_buf);
     Inc(s^.pending, 8);
     Dec(s^.bi_valid, Buf_size);
+    { those that did not fit }
     s^.bi_buf := value shr (length - s^.bi_valid);
   end;
 end;
@@ -347,6 +362,7 @@ var
 begin
   code := 0;
   next_code[0] := 0;
+  { the first code of each length }
   for bits := 1 to MAX_BITS do
   begin
     code := (code + bl_count[bits - 1]) shl 1;
@@ -355,7 +371,10 @@ begin
   for n := 0 to max_code do
   begin
     len := tree[n].Len;
+    { a value that never comes has no code }
     if len = 0 then Continue;
+    { the next one, with its bits turned round, as they are sent from the
+      lowest }
     tree[n].Code := bi_reverse(next_code[len], len);
     Inc(next_code[len]);
   end;
@@ -366,6 +385,7 @@ var
   n, length, code, dist: LongInt;
   bl_count: array[0..MAX_BITS] of Word;
 begin
+  { for each kind: its tree, its extra bits, and its limits }
   static_l_desc.static_tree := @static_ltree;
   static_l_desc.extra_bits := @extra_lbits;
   static_l_desc.extra_base := LITERALS + 1;
@@ -382,6 +402,7 @@ begin
   static_bl_desc.elems := BL_CODES;
   static_bl_desc.max_length := MAX_BL_BITS;
 
+  { which code each length has }
   length := 0;
   for code := 0 to LENGTH_CODES - 2 do
   begin
@@ -396,6 +417,7 @@ begin
   _length_code[length - 1] := LENGTH_CODES - 1;
   base_length[LENGTH_CODES - 1] := 0;
 
+  { which code each distance has, the near ones first }
   dist := 0;
   for code := 0 to 15 do
   begin
@@ -406,6 +428,7 @@ begin
       Inc(dist);
     end;
   end;
+  { from here on by the upper bits only }
   dist := dist shr 7;
   for code := 16 to D_CODES - 1 do
   begin
@@ -417,6 +440,7 @@ begin
     end;
   end;
 
+  { the fixed tree, as the format has it }
   FillChar(bl_count, SizeOf(bl_count), 0);
   for n := 0 to L_CODES + 1 do
   begin
@@ -431,6 +455,7 @@ begin
     Inc(bl_count[length]);
   end;
   gen_codes(@static_ltree, L_CODES + 1, bl_count);
+  { the fixed distances have 5 bits each }
   for n := 0 to D_CODES - 1 do
   begin
     static_dtree[n].Len := 5;
@@ -441,9 +466,11 @@ end;
 procedure init_block(s: Pdeflate_state);
 var n: LongInt;
 begin
+  { nothing was counted yet }
   for n := 0 to L_CODES - 1 do s^.dyn_ltree[n].Freq := 0;
   for n := 0 to D_CODES - 1 do s^.dyn_dtree[n].Freq := 0;
   for n := 0 to BL_CODES - 1 do s^.bl_tree[n].Freq := 0;
+  { the end of the block always comes once }
   s^.dyn_ltree[END_BLOCK].Freq := 1;
   s^.opt_len := 0;
   s^.static_len := 0;
@@ -453,6 +480,7 @@ end;
 
 procedure _tr_init(s: Pdeflate_state);
 begin
+  { the three trees and what is known about each }
   s^.l_desc.dyn_tree := @s^.dyn_ltree;
   s^.l_desc.stat_desc := @static_l_desc;
   s^.d_desc.dyn_tree := @s^.dyn_dtree;
@@ -475,9 +503,11 @@ procedure pqdownheap(s: Pdeflate_state; tree: Pct_data; k: LongInt);
 var v, j: LongInt;
 begin
   v := s^.heap[k];
+  { down to the more frequent of the two below, until it is in order }
   j := k shl 1;
   while j <= s^.heap_len do
   begin
+    { the less frequent of the two }
     if (j < s^.heap_len) and smaller(s, tree, s^.heap[j + 1], s^.heap[j]) then Inc(j);
     if smaller(s, tree, v, s^.heap[j]) then Break;
     s^.heap[k] := s^.heap[j];
@@ -506,6 +536,7 @@ begin
   for h := s^.heap_max + 1 to HEAP_SIZE - 1 do
   begin
     n := s^.heap[h];
+    { one more than what is above it }
     bits := tree[tree[n].Dad].Len + 1;
     if bits > max_length then
     begin
@@ -513,10 +544,12 @@ begin
       Inc(overflow);
     end;
     tree[n].Len := bits;
+    { not a value, but a place where two branches meet }
     if n > max_code then Continue;
     Inc(s^.bl_count[bits]);
     xbits := 0;
     if n >= base then xbits := desc.stat_desc^.extra_bits[n - base];
+    { what the block takes with this tree, and with the fixed one }
     Inc(s^.opt_len, Int64(tree[n].Freq) * (bits + xbits));
     if stree <> nil then Inc(s^.static_len, Int64(tree[n].Freq) * (stree[n].Len + xbits));
   end;
@@ -532,6 +565,7 @@ begin
     Dec(s^.bl_count[max_length]);
     Dec(overflow, 2);
   until overflow <= 0;
+  { the lengths go to the values again, the longest to the least frequent }
   h := HEAP_SIZE;
   for bits := max_length downto 1 do
   begin
@@ -563,6 +597,7 @@ begin
   max_code := -1;
   s^.heap_len := 0;
   s^.heap_max := HEAP_SIZE;
+  { all values that come go into the heap }
   for n := 0 to elems - 1 do
     if tree[n].Freq <> 0 then
     begin
@@ -592,19 +627,23 @@ begin
     if stree <> nil then Dec(s^.static_len, stree[node].Len);
   end;
   desc.max_code := max_code;
+  { brings the heap in order }
   for n := s^.heap_len div 2 downto 1 do pqdownheap(s, tree, n);
 
   node := elems;
   repeat
+    { the two least frequent ones }
     n := s^.heap[1];
     s^.heap[1] := s^.heap[s^.heap_len];
     Dec(s^.heap_len);
     pqdownheap(s, tree, 1);
     m := s^.heap[1];
+    { they are kept in order, for gen_bitlen }
     Dec(s^.heap_max);
     s^.heap[s^.heap_max] := n;
     Dec(s^.heap_max);
     s^.heap[s^.heap_max] := m;
+    { a new one above both, as frequent as both together }
     tree[node].Freq := tree[n].Freq + tree[m].Freq;
     if s^.depth[n] >= s^.depth[m] then s^.depth[node] := s^.depth[n] + 1 else s^.depth[node] := s^.depth[m] + 1;
     tree[n].Dad := node;
@@ -616,6 +655,7 @@ begin
   Dec(s^.heap_max);
   s^.heap[s^.heap_max] := s^.heap[1];
 
+  { how long each code is, and then the codes }
   gen_bitlen(s, desc);
   gen_codes(tree, max_code, s^.bl_count);
 end;
@@ -626,6 +666,7 @@ procedure scan_or_send_tree(s: Pdeflate_state; tree: Pct_data; max_code: LongInt
 
   procedure One(c: LongInt; extra, bits: LongInt); inline;
   begin
+    { it is counted, or sent }
     if not send then Inc(s^.bl_tree[c].Freq)
     else
     begin
@@ -653,13 +694,16 @@ begin
     curlen := nextlen;
     nextlen := tree[n + 1].Len;
     Inc(count);
+    { the same length again: it goes on counting }
     if (count < max_count) and (curlen = nextlen) then Continue;
+    { too few to be worth a code of their own }
     if count < min_count then
       while count > 0 do
       begin
         One(curlen, 0, 0);
         Dec(count);
       end
+    { the length itself, and then how often it comes again }
     else if curlen <> 0 then
     begin
       if curlen <> prevlen then
@@ -669,12 +713,14 @@ begin
       end;
       One(REP_3_6, count - 3, 2);
     end
+    { zeros, in one of two codes }
     else if count <= 10 then
       One(REPZ_3_10, count - 3, 3)
     else
       One(REPZ_11_138, count - 11, 7);
     count := 0;
     prevlen := curlen;
+    { how many of the next kind one code can say }
     if nextlen = 0 then
     begin
       max_count := 138;
@@ -697,29 +743,37 @@ end;
   bl_order that must be sent }
 function build_bl_tree(s: Pdeflate_state): LongInt;
 begin
+  { how often each length comes in the other two trees }
   scan_or_send_tree(s, @s^.dyn_ltree, s^.l_desc.max_code, False);
   scan_or_send_tree(s, @s^.dyn_dtree, s^.d_desc.max_code, False);
   build_tree(s, s^.bl_desc);
   Result := BL_CODES - 1;
+  { the last ones that never come can be left out }
   while (Result >= 3) and (s^.bl_tree[bl_order[Result]].Len = 0) do Dec(Result);
+  { three bits for each, and the numbers that say how many there are }
   Inc(s^.opt_len, 3 * (Int64(Result) + 1) + 5 + 5 + 4);
 end;
 
 procedure send_all_trees(s: Pdeflate_state; lcodes, dcodes, blcodes: LongInt);
 var rank: LongInt;
 begin
+  { how many codes each tree has }
   send_bits(s, lcodes - 257, 5);
   send_bits(s, dcodes - 1, 5);
   send_bits(s, blcodes - 4, 4);
+  { the lengths of the codes for the lengths }
   for rank := 0 to blcodes - 1 do send_bits(s, s^.bl_tree[bl_order[rank]].Len, 3);
+  { the other two trees, in that code }
   scan_or_send_tree(s, @s^.dyn_ltree, lcodes - 1, True);
   scan_or_send_tree(s, @s^.dyn_dtree, dcodes - 1, True);
 end;
 
 procedure _tr_stored_block(s: Pdeflate_state; buf: PByte; stored_len: SizeUInt; last: Boolean);
 begin
+  { the kind of the block, and then whole bytes }
   send_bits(s, (STORED_BLOCK shl 1) + Ord(last), 3);
   bi_windup(s);
+  { the length twice, the second time with all bits turned over }
   put_short(s, Word(stored_len));
   put_short(s, Word(not stored_len));
   if stored_len <> 0 then Move(buf^, s^.pending_buf[s^.pending], stored_len);
@@ -742,6 +796,7 @@ begin
   sx := 0;
   while sx < s^.sym_next do
   begin
+    { a byte, or a length with its distance }
     dist := s^.d_buf[sx];
     lc := s^.l_buf[sx];
     Inc(sx);
@@ -749,10 +804,12 @@ begin
       send_code(s, ltree[lc])
     else
     begin
+      { the code of the length, and the bits behind it }
       code := _length_code[lc];
       send_code(s, ltree[code + LITERALS + 1]);
       extra := extra_lbits[code];
       if extra <> 0 then send_bits(s, lc - base_length[code], extra);
+      { the code of the distance, and the bits behind it }
       Dec(dist);
       code := d_code(dist);
       send_code(s, dtree[code]);
@@ -772,8 +829,10 @@ const
   block_mask = LongWord($F3FFC07F);
 var n: LongInt;
 begin
+  { any of those that text does not have }
   for n := 0 to 31 do
     if ((block_mask shr n) and 1 <> 0) and (s^.dyn_ltree[n].Freq <> 0) then Exit(Z_BINARY);
+  { any of those that only text has }
   if (s^.dyn_ltree[9].Freq <> 0) or (s^.dyn_ltree[10].Freq <> 0) or (s^.dyn_ltree[13].Freq <> 0) then Exit(Z_TEXT);
   for n := 32 to LITERALS - 1 do
     if s^.dyn_ltree[n].Freq <> 0 then Exit(Z_TEXT);
@@ -789,28 +848,36 @@ begin
   max_blindex := 0;
   if s^.level > 0 then
   begin
+    { a guess for the caller, made only once }
     if s^.strm^.data_type = Z_UNKNOWN then s^.strm^.data_type := detect_data_type(s);
+    { trees for this block }
     build_tree(s, s^.l_desc);
     build_tree(s, s^.d_desc);
     max_blindex := build_bl_tree(s);
+    { in whole bytes, with the header }
     opt_lenb := (s^.opt_len + 3 + 7) shr 3;
     static_lenb := (s^.static_len + 3 + 7) shr 3;
+    { which tree is shorter }
     if (static_lenb <= opt_lenb) or (s^.strategy = Z_FIXED) then opt_lenb := static_lenb;
   end
   else
   begin
+    { without compression only the length counts }
     static_lenb := stored_len + 5;
     opt_lenb := static_lenb;
   end;
+  { it does not get any smaller: it goes out as it is }
   if (Int64(stored_len) + 4 <= opt_lenb) and (buf <> nil) then
     _tr_stored_block(s, buf, stored_len, last)
   else if static_lenb = opt_lenb then
   begin
+    { the fixed trees, which need not be sent }
     send_bits(s, (STATIC_TREES shl 1) + Ord(last), 3);
     compress_block(s, @static_ltree, @static_dtree);
   end
   else
   begin
+    { its own trees go first }
     send_bits(s, (DYN_TREES shl 1) + Ord(last), 3);
     send_all_trees(s, s^.l_desc.max_code + 1, s^.d_desc.max_code + 1, max_blindex + 1);
     compress_block(s, @s^.dyn_ltree, @s^.dyn_dtree);
@@ -822,6 +889,7 @@ end;
 { These two say whether the block must end here }
 function _tr_tally_lit(s: Pdeflate_state; c: Byte): Boolean; inline;
 begin
+  { a distance of 0 stands for a byte }
   s^.d_buf[s^.sym_next] := 0;
   s^.l_buf[s^.sym_next] := c;
   Inc(s^.sym_next);
@@ -832,6 +900,7 @@ end;
 { length is less MIN_MATCH }
 function _tr_tally_dist(s: Pdeflate_state; distance, length: LongWord): Boolean; inline;
 begin
+  { the match, and how often its codes come }
   s^.d_buf[s^.sym_next] := distance;
   s^.l_buf[s^.sym_next] := length;
   Inc(s^.sym_next);
@@ -866,9 +935,11 @@ var
   value: LongWord;
   h: PWord;
 begin
+  { the four bytes, mixed }
   value := LEtoN(unaligned(PLongWord(s^.window + str)^));
   h := s^.head + (LongWord(value * 66521 + 66521) shr 16) and s^.hash_mask;
   Result := h^;
+  { the one before it is linked to this one }
   s^.prev[str and s^.w_mask] := Result;
   h^ := str;
 end;
@@ -888,6 +959,7 @@ procedure slide_hash(s: Pdeflate_state);
     wsize := s^.w_size;
     while n <> 0 do
     begin
+      { gone, or w_size less }
       if p^ >= wsize then p^ := p^ - wsize else p^ := NIL_;
       Inc(p);
       Dec(n);
@@ -908,6 +980,7 @@ begin
   if len = 0 then Exit(0);
   Dec(strm^.avail_in, len);
   Move(strm^.next_in^, buf^, len);
+  { the sum of all that is read, for the end }
   case Pdeflate_state(strm^.state)^.wrap of
     1: strm^.adler := adler32(strm^.adler, buf, len);
     2: strm^.adler := crc32(strm^.adler, buf, len);
@@ -925,7 +998,9 @@ var
 begin
   wsize := s^.w_size;
   repeat
+    { how much room there is behind the text }
     more := s^.window_size - s^.lookahead - s^.strstart;
+    { the upper half moves down }
     if s^.strstart >= wsize + MAX_DIST(s) then
     begin
       Move(s^.window[wsize], s^.window^, wsize - more);
@@ -959,12 +1034,14 @@ begin
     curr := SizeUInt(s^.strstart) + s^.lookahead;
     if s^.high_water < curr then
     begin
+      { 0 behind the text, where nothing was written yet }
       init := Min(s^.window_size - curr, WIN_INIT);
       FillChar(s^.window[curr], init, 0);
       s^.high_water := curr + init;
     end
     else if s^.high_water < curr + WIN_INIT then
     begin
+      { the rest of what can be read is 0 as well }
       init := Min(curr + WIN_INIT - s^.high_water, s^.window_size - s^.high_water);
       FillChar(s^.window[s^.high_water], init, 0);
       Inc(s^.high_water, init);
@@ -976,6 +1053,7 @@ end;
 function deflateStateCheck(strm: z_streamp): Boolean;
 var s: Pdeflate_state;
 begin
+  { all that a stream must have }
   if (strm = nil) or not Assigned(strm^.zalloc) or not Assigned(strm^.zfree) then Exit(True);
   s := strm^.state;
   if (s = nil) or (s^.strm <> strm) then Exit(True);
@@ -990,6 +1068,7 @@ end;
 procedure set_level(s: Pdeflate_state; level: LongInt);
 begin
   s^.level := level;
+  { the settings of the level }
   s^.max_lazy_match := configuration_table[level].max_lazy;
   s^.good_match := configuration_table[level].good_length;
   s^.nice_match := configuration_table[level].nice_length;
@@ -1006,6 +1085,7 @@ begin
   z_default_memory(strm);
   if level = Z_DEFAULT_COMPRESSION then level := 6;
   wrap := 1;
+  { the number of bits also says which header there is }
   if windowBits < 0 then
   begin
     wrap := 0;
@@ -1017,12 +1097,14 @@ begin
     wrap := 2;
     Dec(windowBits, 16);
   end;
+  { all that cannot be }
   if (memLevel < 1) or (memLevel > MAX_MEM_LEVEL) or (method <> Z_DEFLATED) or (windowBits < 8) or
     (windowBits > 15) or (level < 0) or (level > 9) or (strategy < 0) or (strategy > Z_FIXED) or
     ((windowBits = 8) and (wrap <> 1)) then Exit(Z_STREAM_ERROR);
   { a window of 256 bytes does not work }
   if windowBits = 8 then windowBits := 9;
 
+  { the state, with nothing in it }
   s := ZALLOC(strm, 1, SizeOf(deflate_state));
   if s = nil then Exit(Z_MEM_ERROR);
   FillChar(s^, SizeOf(deflate_state), 0);
@@ -1030,19 +1112,24 @@ begin
   s^.strm := strm;
   s^.status := INIT_STATE;
   s^.wrap := wrap;
+  { the window has twice this size }
   s^.w_bits := windowBits;
   s^.w_size := LongWord(1) shl s^.w_bits;
   s^.w_mask := s^.w_size - 1;
+  { how large the hash table is depends on memLevel }
   s^.hash_bits := memLevel + 7;
   if s^.hash_bits < 15 then s^.hash_bits := 15;
   s^.hash_size := LongWord(1) shl s^.hash_bits;
   s^.hash_mask := s^.hash_size - 1;
+  { a little more, as it is read 8 bytes at a time }
   s^.window := ZALLOC(strm, s^.w_size + WINDOW_PADDING, 2);
   s^.prev := ZALLOC(strm, s^.w_size, SizeOf(Word));
   s^.head := ZALLOC(strm, s^.hash_size, SizeOf(Word));
+  { how many bytes and matches a block can have }
   s^.lit_bufsize := LongWord(1) shl (memLevel + 6);
   s^.pending_buf := ZALLOC(strm, s^.lit_bufsize, 5);
   s^.pending_buf_size := SizeUInt(s^.lit_bufsize) * 4;
+  { one of them is missing: all are given back }
   if (s^.window = nil) or (s^.prev = nil) or (s^.head = nil) or (s^.pending_buf = nil) then
   begin
     s^.status := FINISH_STATE;
@@ -1052,6 +1139,7 @@ begin
   end;
   FillChar(s^.window^, (SizeInt(s^.w_size) + WINDOW_PADDING) * 2, 0);
   FillChar(s^.prev^, SizeInt(s^.w_size) * SizeOf(Word), 0);
+  { the matches are kept behind what goes out }
   s^.d_buf := PWord(s^.pending_buf + (s^.lit_bufsize shl 1));
   s^.l_buf := s^.pending_buf + (s^.lit_bufsize shl 2);
   { One less than there is room for: without it, a block of all fixed codes
@@ -1077,7 +1165,9 @@ begin
   if deflateStateCheck(strm) or (dictionary = nil) then Exit(Z_STREAM_ERROR);
   s := strm^.state;
   wrap := s^.wrap;
+  { only before the text, and never with a gzip header }
   if (wrap = 2) or ((wrap = 1) and (s^.status <> INIT_STATE)) or (s^.lookahead <> 0) then Exit(Z_STREAM_ERROR);
+  { the header says which dictionary it was }
   if wrap = 1 then strm^.adler := adler32(strm^.adler, dictionary, dictLength);
   { so that read_buf makes no sum of it }
   s^.wrap := 0;
@@ -1094,11 +1184,13 @@ begin
     Inc(dictionary, dictLength - s^.w_size);
     dictLength := s^.w_size;
   end;
+  { the dictionary is read as if it was the input }
   avail := strm^.avail_in;
   next := strm^.next_in;
   strm^.avail_in := dictLength;
   strm^.next_in := dictionary;
   fill_window(s);
+  { all its strings go into the hash table }
   while s^.lookahead >= MIN_MATCH do
   begin
     str := s^.strstart;
@@ -1112,6 +1204,7 @@ begin
     s^.lookahead := MIN_MATCH - 1;
     fill_window(s);
   end;
+  { the text begins behind it }
   Inc(s^.strstart, s^.lookahead);
   s^.block_start := s^.strstart;
   s^.insert := s^.lookahead;
@@ -1119,6 +1212,7 @@ begin
   s^.match_length := MIN_MATCH - 1;
   s^.prev_length := MIN_MATCH - 1;
   s^.match_available := False;
+  { back to the real input }
   strm^.next_in := next;
   strm^.avail_in := avail;
   s^.wrap := wrap;
@@ -1132,6 +1226,7 @@ var
 begin
   if deflateStateCheck(strm) then Exit(Z_STREAM_ERROR);
   s := strm^.state;
+  { the last bytes that were read, at most the size of the window }
   len := s^.strstart + s^.lookahead;
   if len > s^.w_size then len := s^.w_size;
   if (dictionary <> nil) and (len <> 0) then
@@ -1144,6 +1239,7 @@ function deflateResetKeep(strm: z_streamp): LongInt;
 var s: Pdeflate_state;
 begin
   if deflateStateCheck(strm) then Exit(Z_STREAM_ERROR);
+  { nothing was read, and nothing came out }
   strm^.total_in := 0;
   strm^.total_out := 0;
   strm^.msg := nil;
@@ -1151,7 +1247,9 @@ begin
   s := strm^.state;
   s^.pending := 0;
   s^.pending_out := s^.pending_buf;
+  { the end was written, and the header is needed again }
   if s^.wrap < 0 then s^.wrap := -s^.wrap;
+  { each header has its own sum }
   if s^.wrap = 2 then
   begin
     s^.status := GZIP_STATE;
@@ -1169,6 +1267,7 @@ end;
 
 procedure lm_init(s: Pdeflate_state);
 begin
+  { an empty window }
   s^.window_size := SizeUInt(2) * s^.w_size;
   CLEAR_HASH(s);
   set_level(s, s^.level);
@@ -1218,10 +1317,12 @@ var
 begin
   if deflateStateCheck(strm) then Exit(Z_STREAM_ERROR);
   s := strm^.state;
+  { there must be room for the bits }
   if (bits < 0) or (bits > 16) or (PByte(s^.d_buf) < s^.pending_out + ((Buf_size + 7) shr 3)) then Exit(Z_BUF_ERROR);
   repeat
     put := Buf_size - s^.bi_valid;
     if put > bits then put := bits;
+    { as many as fit, and then the rest }
     s^.bi_buf := s^.bi_buf or (QWord(value and ((LongInt(1) shl put) - 1)) shl s^.bi_valid);
     Inc(s^.bi_valid, put);
     bi_flush(s);
@@ -1240,6 +1341,7 @@ begin
   s := strm^.state;
   if level = Z_DEFAULT_COMPRESSION then level := 6;
   if (level < 0) or (level > 9) or (strategy < 0) or (strategy > Z_FIXED) then Exit(Z_STREAM_ERROR);
+  { another way of searching begins with a new block }
   if ((strategy <> s^.strategy) or (configuration_table[level].func <> configuration_table[s^.level].func)) and
     (s^.last_flush <> -2) then
   begin
@@ -1286,6 +1388,7 @@ var
 
   function TextLength(p: PByte): SizeUInt;
   begin
+    { how long the text is, with the 0 at its end }
     if p = nil then Exit(0);
     Result := 1;
     while p^ <> 0 do
@@ -1300,14 +1403,17 @@ begin
   fixedlen := Most(sourceLen + (sourceLen shr 3) + (sourceLen shr 8) + (sourceLen shr 9) + 4);
   storelen := Most(sourceLen + (sourceLen shr 5) + (sourceLen shr 7) + (sourceLen shr 11) + 7);
   if fixedlen > storelen then bound := fixedlen else bound := storelen;
+  { the header and the end of gzip, unless it is known better }
   wraplen := 18;
   if not deflateStateCheck(strm) then
   begin
     s := strm^.state;
     case Abs(s^.wrap) of
       0: wraplen := 0;
+      { zlib's is longer with a dictionary }
       1: if s^.strstart <> 0 then wraplen := 10 else wraplen := 6;
       2:
+        { all that the header has in it }
         if s^.gzhead <> nil then
         begin
           if s^.gzhead^.extra <> nil then Inc(wraplen, 2 + s^.gzhead^.extra_len);
@@ -1334,6 +1440,7 @@ var
 begin
   s := strm^.state;
   bi_flush(s);
+  { as much as waits, and as there is room for }
   len := Min(s^.pending, strm^.avail_out);
   if len = 0 then Exit;
   Move(s^.pending_out^, strm^.next_out^, len);
@@ -1342,6 +1449,7 @@ begin
   Inc(strm^.total_out, len);
   Dec(strm^.avail_out, len);
   Dec(s^.pending, len);
+  { all is out: it begins at the start again }
   if s^.pending = 0 then s^.pending_out := s^.pending_buf;
 end;
 
@@ -1360,19 +1468,25 @@ begin
   scan := s^.window + s^.strstart;
   best_len := s^.prev_length;
   nice_match := s^.nice_match;
+  { no further back than this }
   if s^.strstart > MAX_DIST(s) then limit := s^.strstart - MAX_DIST(s) else limit := NIL_;
   prev := s^.prev;
   wmask := s^.w_mask;
+  { the first two bytes, and the last two of the best match }
   scan_start := unaligned(PWord(scan)^);
   scan_end := unaligned(PWord(scan + best_len - 1)^);
+  { there is a good one already, so it does not look as hard }
   if s^.prev_length >= s^.good_match then chain_length := chain_length shr 2;
+  { no longer than the text }
   if LongWord(nice_match) > s^.lookahead then nice_match := s^.lookahead;
   repeat
     match := s^.window + cur_match;
+    { most are ruled out by these four bytes }
     if (unaligned(PWord(match + best_len - 1)^) = scan_end) and (unaligned(PWord(match)^) = scan_start) then
     begin
       len := 2;
       repeat
+        { eight bytes at a time; the first bit that differs tells where }
         diff := LEtoN(unaligned(PQWord(scan + len)^)) xor LEtoN(unaligned(PQWord(match + len)^));
         if diff <> 0 then
         begin
@@ -1381,14 +1495,17 @@ begin
         end;
         Inc(len, 8);
       until len >= MAX_MATCH;
+      { the longest so far }
       if len > best_len then
       begin
         s^.match_start := cur_match;
         best_len := len;
+        { long enough }
         if len >= nice_match then Break;
         scan_end := unaligned(PWord(scan + best_len - 1)^);
       end;
     end;
+    { the next one with this hash, further back }
     cur_match := prev[cur_match and wmask];
     if cur_match <= limit then Break;
     Dec(chain_length);
@@ -1399,6 +1516,7 @@ end;
 procedure FLUSH_BLOCK_ONLY(s: Pdeflate_state; last: Boolean);
 var buf: PByte;
 begin
+  { is the text of the block still in the window? }
   if s^.block_start >= 0 then buf := s^.window + s^.block_start else buf := nil;
   _tr_flush_block(s, buf, Int64(s^.strstart) - s^.block_start, last);
   s^.block_start := s^.strstart;
@@ -1408,12 +1526,14 @@ end;
 { How these four end: with the last block, or with what there is }
 function finish_block(s: Pdeflate_state; flush: LongInt): block_state;
 begin
+  { the last block }
   if flush = Z_FINISH then
   begin
     FLUSH_BLOCK_ONLY(s, True);
     if s^.strm^.avail_out = 0 then Exit(block_state.finish_started);
     Exit(block_state.finish_done);
   end;
+  { what was gathered, if there is anything }
   if s^.sym_next <> 0 then
   begin
     FLUSH_BLOCK_ONLY(s, False);
@@ -1432,6 +1552,7 @@ var
   { moves the upper half of the window down }
   procedure SlideWindow;
   begin
+    { the end of the window goes to its beginning }
     Dec(s^.strstart, s^.w_size);
     Move(s^.window[s^.w_size], s^.window^, s^.strstart);
     if s^.matches < 2 then Inc(s^.matches);
@@ -1445,17 +1566,22 @@ begin
   last := False;
   used := strm^.avail_in;
   repeat
+    { as long as a block can be }
     len := MAX_STORED;
     { the header, and the bits before it }
     have := LongWord(s^.bi_valid + 42) shr 3;
+    { not even the header fits }
     if strm^.avail_out < have then Break;
     have := strm^.avail_out - have;
     left := Int64(s^.strstart) - s^.block_start;
+    { no longer than what there is, and than there is room for }
     if len > QWord(left) + strm^.avail_in then len := left + strm^.avail_in;
     if len > have then len := have;
+    { too small to be worth a block, unless it must come out }
     if (len < min_block) and (((len = 0) and (flush <> Z_FINISH)) or (flush = Z_NO_FLUSH) or
       (len <> left + strm^.avail_in)) then Break;
     last := (flush = Z_FINISH) and (len = left + strm^.avail_in);
+    { a header only, and its length is filled in below }
     _tr_stored_block(s, nil, 0, last);
     { the length of what comes without going through pending_buf }
     s^.pending_buf[s^.pending - 4] := Byte(len);
@@ -1463,6 +1589,7 @@ begin
     s^.pending_buf[s^.pending - 2] := Byte(not len);
     s^.pending_buf[s^.pending - 1] := Byte((not len) shr 8);
     flush_pending(strm);
+    { first what is in the window already }
     if left <> 0 then
     begin
       if left > len then left := len;
@@ -1473,6 +1600,7 @@ begin
       Inc(s^.block_start, left);
       Dec(len, left);
     end;
+    { then straight from the input to the output }
     if len <> 0 then
     begin
       read_buf(strm, strm^.next_out, len);
@@ -1486,6 +1614,7 @@ begin
   Dec(used, strm^.avail_in);
   if used <> 0 then
   begin
+    { more than a window: only the end of it counts }
     if used >= s^.w_size then
     begin
       s^.matches := 2;
@@ -1495,6 +1624,7 @@ begin
     end
     else
     begin
+      { room for it, if there is not enough }
       if s^.window_size - s^.strstart <= used then SlideWindow;
       Move((strm^.next_in - used)^, s^.window[s^.strstart], used);
       Inc(s^.strstart, used);
@@ -1504,11 +1634,13 @@ begin
   end;
   if s^.high_water < s^.strstart then s^.high_water := s^.strstart;
 
+  { all is out }
   if last then
   begin
     s^.bi_used := 8;
     Exit(block_state.finish_done);
   end;
+  { all that was asked for is out }
   if (flush <> Z_NO_FLUSH) and (flush <> Z_FINISH) and (strm^.avail_in = 0) and (s^.strstart = s^.block_start) then
     Exit(block_state.block_done);
 
@@ -1520,6 +1652,7 @@ begin
     SlideWindow;
     Inc(have, s^.w_size);
   end;
+  { as much as there is, up to its end }
   if have > strm^.avail_in then have := strm^.avail_in;
   if have <> 0 then
   begin
@@ -1537,12 +1670,14 @@ begin
   if (left >= min_block) or (((left <> 0) or (flush = Z_FINISH)) and (flush <> Z_NO_FLUSH) and
     (strm^.avail_in = 0) and (left <= have)) then
   begin
+    { what fits, and whether that is all }
     len := Min(left, have);
     last := (flush = Z_FINISH) and (strm^.avail_in = 0) and (len = left);
     _tr_stored_block(s, s^.window + s^.block_start, len, last);
     Inc(s^.block_start, len);
     flush_pending(strm);
   end;
+  { the last block is made, but it is not out yet }
   if last then
   begin
     s^.bi_used := 8;
@@ -1558,16 +1693,20 @@ var
   bflush: Boolean;
 begin
   repeat
+    { a match and the next string must be in the window as a whole }
     if s^.lookahead < MIN_LOOKAHEAD then
     begin
       fill_window(s);
       if (s^.lookahead < MIN_LOOKAHEAD) and (flush = Z_NO_FLUSH) then Exit(block_state.need_more);
+      { all is done }
       if s^.lookahead = 0 then Break;
     end;
     hash_head := NIL_;
     if s^.lookahead >= MIN_MATCH then hash_head := insert_string(s, s^.strstart);
+    { there is one with the same hash, and it is near enough }
     if (hash_head <> NIL_) and (s^.strstart - hash_head <= MAX_DIST(s)) then
       s^.match_length := longest_match(s, hash_head);
+    { long enough: a match instead of bytes }
     if s^.match_length >= MIN_MATCH then
     begin
       bflush := _tr_tally_dist(s, s^.strstart - s^.match_start, s^.match_length - MIN_MATCH);
@@ -1586,22 +1725,26 @@ begin
       end
       else
       begin
+        { a long one: its strings are left out, which is quicker }
         Inc(s^.strstart, s^.match_length);
         s^.match_length := 0;
       end;
     end
     else
     begin
+      { no match: the byte itself }
       bflush := _tr_tally_lit(s, s^.window[s^.strstart]);
       Dec(s^.lookahead);
       Inc(s^.strstart);
     end;
+    { the block is full }
     if bflush then
     begin
       FLUSH_BLOCK_ONLY(s, False);
       if s^.strm^.avail_out = 0 then Exit(block_state.need_more);
     end;
   until False;
+  { the last strings are not in the table yet }
   s^.insert := Min(s^.strstart, MIN_MATCH - 1);
   Result := finish_block(s, flush);
 end;
@@ -1613,21 +1756,26 @@ var
   bflush: Boolean;
 begin
   repeat
+    { a match and the next string must be in the window as a whole }
     if s^.lookahead < MIN_LOOKAHEAD then
     begin
       fill_window(s);
       if (s^.lookahead < MIN_LOOKAHEAD) and (flush = Z_NO_FLUSH) then Exit(block_state.need_more);
+      { all is done }
       if s^.lookahead = 0 then Break;
     end;
     hash_head := NIL_;
     if s^.lookahead >= MIN_MATCH then hash_head := insert_string(s, s^.strstart);
+    { the match of the byte before waits until this one is known }
     s^.prev_length := s^.match_length;
     s^.prev_match := s^.match_start;
     s^.match_length := MIN_MATCH - 1;
+    { it looks further only if that one was not good enough }
     if (hash_head <> NIL_) and (s^.prev_length < s^.max_lazy_match) and
       (s^.strstart - hash_head <= MAX_DIST(s)) then
     begin
       s^.match_length := longest_match(s, hash_head);
+      { a short one that is far away takes more bits than the bytes would }
       if (s^.match_length <= 5) and ((s^.strategy = Z_FILTERED) or
         ((s^.match_length = MIN_MATCH) and (s^.strstart - s^.match_start > TOO_FAR))) then
         s^.match_length := MIN_MATCH - 1;
@@ -1639,6 +1787,8 @@ begin
       bflush := _tr_tally_dist(s, s^.strstart - 1 - s^.prev_match, s^.prev_length - MIN_MATCH);
       Dec(s^.lookahead, s^.prev_length - 1);
       Dec(s^.prev_length, 2);
+      { all strings of the match go into the table; the first two are there
+        already }
       repeat
         Inc(s^.strstart);
         if s^.strstart <= max_insert then insert_string(s, s^.strstart);
@@ -1663,6 +1813,7 @@ begin
       s^.match_available := True;
     end;
   until False;
+  { the last byte still waits }
   if s^.match_available then
   begin
     _tr_tally_lit(s, s^.window[s^.strstart - 1]);
@@ -1679,12 +1830,14 @@ var
   scan: PByte;
 begin
   repeat
+    { the longest match must be in the window as a whole }
     if s^.lookahead <= MAX_MATCH then
     begin
       fill_window(s);
       if (s^.lookahead <= MAX_MATCH) and (flush = Z_NO_FLUSH) then Exit(block_state.need_more);
       if s^.lookahead = 0 then Break;
     end;
+    { how often the last byte comes again }
     s^.match_length := 0;
     if (s^.lookahead >= MIN_MATCH) and (s^.strstart > 0) then
     begin
@@ -1694,6 +1847,7 @@ begin
     end;
     if s^.match_length >= MIN_MATCH then
     begin
+      { a distance of 1 }
       bflush := _tr_tally_dist(s, 1, s^.match_length - MIN_MATCH);
       Dec(s^.lookahead, s^.match_length);
       Inc(s^.strstart, s^.match_length);
@@ -1720,6 +1874,7 @@ function compress_huff(s: Pdeflate_state; flush: LongInt): block_state;
 var bflush: Boolean;
 begin
   repeat
+    { more text, or the end }
     if s^.lookahead = 0 then
     begin
       fill_window(s);
@@ -1730,6 +1885,7 @@ begin
       end;
     end;
     s^.match_length := 0;
+    { each byte by itself }
     bflush := _tr_tally_lit(s, s^.window[s^.strstart]);
     Dec(s^.lookahead);
     Inc(s^.strstart);
@@ -1753,6 +1909,7 @@ var
 
   function Error(err: LongInt): LongInt;
   begin
+    { the text for the error, and its number }
     strm^.msg := ERR_MSG(err);
     Result := err;
   end;
@@ -1767,6 +1924,7 @@ var
 
   procedure HCRC_UPDATE;
   begin
+    { what was added to the header since beg }
     if (s^.gzhead^.hcrc <> 0) and (s^.pending > beg) then
       strm^.adler := crc32(strm^.adler, s^.pending_buf + beg, s^.pending - beg);
   end;
@@ -1777,6 +1935,7 @@ var
   begin
     beg := s^.pending;
     repeat
+      { no room: it goes out first }
       if s^.pending = s^.pending_buf_size then
       begin
         HCRC_UPDATE;
@@ -1794,12 +1953,14 @@ var
 
   procedure PutLong(value: LongWord);
   begin
+    { the lower half first }
     put_short(s, Word(value));
     put_short(s, value shr 16);
   end;
 
   procedure PutLevelAndSystem(os: Byte);
   begin
+    { 2 for the best, 4 for the quickest }
     if s^.level = 9 then put_byte(s, 2)
     else if (s^.strategy >= Z_HUFFMAN_ONLY) or (s^.level < 2) then put_byte(s, 4)
     else put_byte(s, 0);
@@ -1810,6 +1971,7 @@ const
   { Unix, as RFC 1952 has it }
   OS_CODE = 3;
 begin
+  { all that cannot be }
   if deflateStateCheck(strm) or (flush > Z_BLOCK) or (flush < 0) then Exit(Z_STREAM_ERROR);
   s := strm^.state;
   if (strm^.next_out = nil) or ((strm^.avail_in <> 0) and (strm^.next_in = nil)) or
@@ -1818,6 +1980,7 @@ begin
   old_flush := s^.last_flush;
   s^.last_flush := flush;
 
+  { what is left from the last time goes first }
   if s^.pending <> 0 then
   begin
     flush_pending(strm);
@@ -1828,23 +1991,30 @@ begin
       Exit(Z_OK);
     end;
   end
+  { nothing to do, and nothing new was asked for }
   else if (strm^.avail_in = 0) and (RANK(flush) <= RANK(old_flush)) and (flush <> Z_FINISH) then
     Exit(Error(Z_BUF_ERROR));
+  { more text after the end }
   if (s^.status = FINISH_STATE) and (strm^.avail_in <> 0) then Exit(Error(Z_BUF_ERROR));
 
+  { no header }
   if (s^.status = INIT_STATE) and (s^.wrap = 0) then s^.status := BUSY_STATE;
   if s^.status = INIT_STATE then
   begin
     { zlib's header }
     header := (Z_DEFLATED + ((s^.w_bits - 8) shl 4)) shl 8;
+    { how hard it tried; nobody needs to know }
     if (s^.strategy >= Z_HUFFMAN_ONLY) or (s^.level < 2) then level_flags := 0
     else if s^.level < 6 then level_flags := 1
     else if s^.level = 6 then level_flags := 2
     else level_flags := 3;
     header := header or (level_flags shl 6);
+    { the text begins with a dictionary, and the reader must have it too }
     if s^.strstart <> 0 then header := header or PRESET_DICT;
+    { the whole number can be divided by 31 }
     Inc(header, 31 - (header mod 31));
     putShortMSB(s, header);
+    { which dictionary it is }
     if s^.strstart <> 0 then
     begin
       putShortMSB(s, strm^.adler shr 16);
@@ -1858,9 +2028,11 @@ begin
   if s^.status = GZIP_STATE then
   begin
     strm^.adler := crc32(0, nil, 0);
+    { the two bytes gzip is known by, and the method }
     put_byte(s, 31);
     put_byte(s, 139);
     put_byte(s, 8);
+    { the caller has nothing to say: an empty header }
     if s^.gzhead = nil then
     begin
       put_byte(s, 0);
@@ -1871,6 +2043,7 @@ begin
     end
     else
     begin
+      { which parts the header has }
       put_byte(s, Ord(s^.gzhead^.text <> 0) + Ord(s^.gzhead^.hcrc <> 0) * 2 + Ord(s^.gzhead^.extra <> nil) * 4 +
         Ord(s^.gzhead^.name <> nil) * 8 + Ord(s^.gzhead^.comment <> nil) * 16);
       PutLong(s^.gzhead^.time);
@@ -1886,6 +2059,7 @@ begin
     if s^.gzhead^.extra <> nil then
     begin
       beg := s^.pending;
+      { extra bytes, as many as there is room for at a time }
       left := (s^.gzhead^.extra_len and $FFFF) - s^.gzindex;
       while s^.pending + left > s^.pending_buf_size do
       begin
@@ -1917,6 +2091,7 @@ begin
   end;
   if s^.status = HCRC_STATE then
   begin
+    { the checksum of the header }
     if s^.gzhead^.hcrc <> 0 then
     begin
       if (s^.pending + 2 > s^.pending_buf_size) and not Flushed then Exit(Z_OK);
@@ -1927,8 +2102,10 @@ begin
     if not Flushed then Exit(Z_OK);
   end;
 
+  { is there anything to do? }
   if (strm^.avail_in <> 0) or (s^.lookahead <> 0) or ((flush <> Z_NO_FLUSH) and (s^.status <> FINISH_STATE)) then
   begin
+    { the way that belongs to the level and the strategy }
     if s^.level = 0 then bstate := compress_stored(s, flush)
     else if s^.strategy = Z_HUFFMAN_ONLY then bstate := compress_huff(s, flush)
     else if s^.strategy = Z_RLE then bstate := compress_rle(s, flush)
@@ -1936,6 +2113,7 @@ begin
     else bstate := compress_slow(s, flush);
 
     if (bstate = block_state.finish_started) or (bstate = block_state.finish_done) then s^.status := FINISH_STATE;
+    { there is no more input, or no more room }
     if (bstate = block_state.need_more) or (bstate = block_state.finish_started) then
     begin
       if strm^.avail_out = 0 then s^.last_flush := -1;
@@ -1951,6 +2129,8 @@ begin
         _tr_stored_block(s, nil, 0, False);
         if flush = Z_FULL_FLUSH then
         begin
+          { nothing before this may be copied from, so that one can begin to
+            read here }
           CLEAR_HASH(s);
           if s^.lookahead = 0 then
           begin
@@ -1969,15 +2149,18 @@ begin
     end;
   end;
 
+  { the end, only when it is asked for }
   if flush <> Z_FINISH then Exit(Z_OK);
   if s^.wrap <= 0 then Exit(Z_STREAM_END);
   if s^.wrap = 2 then
   begin
+    { gzip has the sum and the length }
     PutLong(strm^.adler);
     PutLong(LongWord(strm^.total_in));
   end
   else
   begin
+    { zlib has the sum only, the upper byte first }
     putShortMSB(s, strm^.adler shr 16);
     putShortMSB(s, strm^.adler and $FFFF);
   end;
@@ -1995,6 +2178,7 @@ begin
   if deflateStateCheck(strm) then Exit(Z_STREAM_ERROR);
   s := strm^.state;
   status := s^.status;
+  { in the opposite order of how they came }
   ZFREE(strm, s^.pending_buf);
   ZFREE(strm, s^.head);
   ZFREE(strm, s^.prev);
@@ -2003,6 +2187,7 @@ begin
   s^.strm := nil;
   ZFREE(strm, s);
   strm^.state := nil;
+  { there was more to come }
   if status = BUSY_STATE then Result := Z_DATA_ERROR else Result := Z_OK;
 end;
 
@@ -2019,6 +2204,7 @@ begin
   ds := ZALLOC(dest, 1, SizeOf(deflate_state));
   if ds = nil then Exit(Z_MEM_ERROR);
   dest^.state := ds;
+  { all numbers at once, and then memory of its own }
   ds^ := ss^;
   ds^.strm := dest;
   ds^.window := ZALLOC(dest, ds^.w_size + WINDOW_PADDING, 2);
@@ -2030,13 +2216,16 @@ begin
     deflateEnd(dest);
     Exit(Z_MEM_ERROR);
   end;
+  { only what was written is copied }
   FillChar(ds^.window^, (SizeInt(ds^.w_size) + WINDOW_PADDING) * 2, 0);
   Move(ss^.window^, ds^.window^, ss^.high_water);
   FillChar(ds^.prev^, SizeInt(ds^.w_size) * SizeOf(Word), 0);
+  { how much of prev has anything in it }
   if ss^.slid or (ss^.strstart - ss^.insert > ds^.w_size) then count := ds^.w_size
   else count := ss^.strstart - ss^.insert;
   Move(ss^.prev^, ds^.prev^, count * SizeOf(Word));
   Move(ss^.head^, ds^.head^, SizeUInt(ds^.hash_size) * SizeOf(Word));
+  { the pointers go to the same places in the copy }
   ds^.pending_out := ds^.pending_buf + (ss^.pending_out - ss^.pending_buf);
   Move(ss^.pending_out^, ds^.pending_out^, ss^.pending);
   ds^.d_buf := PWord(ds^.pending_buf + (ds^.lit_bufsize shl 1));
@@ -2061,6 +2250,7 @@ var
 begin
   if (sourceLen < 0) or (destLen < 0) or ((sourceLen > 0) and (source = nil)) or ((destLen > 0) and (dest = nil)) then
     Exit(Z_STREAM_ERROR);
+  { all of the room, in pieces that 32 bits can count }
   left := destLen;
   destLen := 0;
   stream := Default(z_stream);
@@ -2079,9 +2269,11 @@ begin
       stream.avail_in := Min(sourceLen, kMost);
       Dec(sourceLen, stream.avail_in);
     end;
+    { the end, once all of the text was given }
     if sourceLen <> 0 then flush := Z_NO_FLUSH else flush := Z_FINISH;
     err := deflate(@stream, flush);
   until err <> Z_OK;
+  { how much came }
   destLen := stream.next_out - dest;
   deflateEnd(@stream);
   if err = Z_STREAM_END then Result := Z_OK else Result := err;
@@ -2094,9 +2286,11 @@ end;
 
 function compressBound(sourceLen: SizeUInt): SizeUInt;
 begin
+  { a little more than the text, for the headers of the blocks }
   Result := sourceLen + (sourceLen shr 12) + (sourceLen shr 14) + (sourceLen shr 25) + 13;
   { Chromium's: its hash finds a little less }
   Inc(Result, Result shr 7);
+  { it was too large to be counted }
   if Result < sourceLen then Result := High(SizeUInt);
 end;
 

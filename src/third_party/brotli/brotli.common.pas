@@ -20,6 +20,7 @@ unit brotli.common;
 interface
 
 const
+  { the numbers of the format: how many codes there are of each kind }
   BROTLI_CONTEXT_MAP_MAX_RLE = 16;
   BROTLI_MAX_NUMBER_OF_BLOCK_TYPES = 256;
   BROTLI_NUM_LITERAL_SYMBOLS = 256;
@@ -43,6 +44,7 @@ const
   { the furthest one can go back is this much less than the window }
   BROTLI_WINDOW_GAP = 16;
 
+  { the words of the dictionary have 4 to 24 bytes }
   BROTLI_MIN_DICTIONARY_WORD_LENGTH = 4;
   BROTLI_MAX_DICTIONARY_WORD_LENGTH = 24;
   SHARED_BROTLI_MIN_DICTIONARY_WORD_LENGTH = 4;
@@ -69,6 +71,7 @@ type
     nbits: Byte;
   end;
 
+  { the four ways in which the last two bytes choose the code of the next }
   ContextType = (CONTEXT_LSB6, CONTEXT_MSB6, CONTEXT_UTF8, CONTEXT_SIGNED);
 
   BrotliDictionary = record
@@ -211,8 +214,10 @@ begin
     tmp := tmp shr 1;
   end;
   Dec(ndistbits);
+  { each group has two halves, with as many extra bits }
   half := (offset shr ndistbits) and 1;
   group := ((ndistbits - 1) shl 1) or half;
+  { not even the first group can be used }
   if group = 0 then
   begin
     Result.max_alphabet_size := ndirect + BROTLI_NUM_DISTANCE_SHORT_CODES;
@@ -225,6 +230,7 @@ begin
   extra := LongWord(1) shl ndistbits - 1;
   start := LongWord(1) shl (ndistbits + 1) - 4;
   Inc(start, (group and 1) shl ndistbits);
+  { the last code of that group, and the longest distance it can say }
   Result.max_alphabet_size := ((group shl npostfix) or postfix) + ndirect + BROTLI_NUM_DISTANCE_SHORT_CODES + 1;
   Result.max_distance := (start + extra) shl npostfix + postfix + ndirect + 1;
 end;
@@ -238,12 +244,14 @@ end;
   many bytes the character has. }
 function ToUpperCase(p: PByte): Integer;
 begin
+  { a letter of one byte }
   if p[0] < $C0 then
   begin
     if (p[0] >= Ord('a')) and (p[0] <= Ord('z')) then
       p[0] := p[0] xor 32;
     Exit(1);
   end;
+  { one of two bytes, or of three }
   if p[0] < $E0 then
   begin
     p[1] := p[1] xor 32;
@@ -259,6 +267,7 @@ var
   uppercase: PByte;
   size: Integer;
 
+  { the text before or after the word }
   procedure Add(id: Byte);
   var
     from: PByte;
@@ -272,6 +281,7 @@ begin
   size := 0;
   Add(kTransformsData[transform_idx * 3]);
   t := kTransformsData[transform_idx * 3 + 1];
+  { which bytes of the word are left out }
   if t <= BROTLI_TRANSFORM_OMIT_LAST_9 then
     Dec(len, t)
   else if (t >= BROTLI_TRANSFORM_OMIT_FIRST_1) and (t <= BROTLI_TRANSFORM_OMIT_FIRST_9) then
@@ -280,6 +290,7 @@ begin
     Inc(word, skip);
     Dec(len, skip);
   end;
+  { the word itself, perhaps with capitals }
   if len > 0 then
   begin
     uppercase := @dst[size];
@@ -302,6 +313,7 @@ end;
 function BrotliSharedDictionaryAttach(var dict: BrotliSharedDictionary; type_: BrotliSharedDictionaryType;
   data_size: SizeUInt; data: PByte): Boolean;
 begin
+  { only plain texts, and no more than 15 }
   if (type_ <> BROTLI_SHARED_DICTIONARY_RAW) or (dict.num_prefix >= SHARED_BROTLI_MAX_COMPOUND_DICTS) then
     Exit(False);
   dict.prefix_size[dict.num_prefix] := data_size;
@@ -315,6 +327,7 @@ procedure MakeContextLookupTable;
   { for CONTEXT_UTF8, the byte before the last }
   function Utf8Second(b: Byte): Byte;
   begin
+    { letters, then digits and capitals, then other signs, then spaces }
     case b of
       Ord('a')..Ord('z'): Result := 3;
       Ord('0')..Ord('9'), Ord('A')..Ord('Z'), $E0..$FF: Result := 2;
@@ -327,6 +340,7 @@ procedure MakeContextLookupTable;
   { for CONTEXT_SIGNED: the byte is a number from -128 to 127 }
   function Signed(b: Byte): Byte;
   begin
+    { numbers near 0 are told apart better than large ones }
     case b of
       0: Result := 0;
       1..15: Result := 1;
@@ -346,8 +360,10 @@ begin
   { CONTEXT_LSB6 and CONTEXT_MSB6 do not use the byte before the last }
   for b := 0 to 255 do
   begin
+    { the lower six bits of the last byte, or its upper six }
     _kBrotliContextLookupTable[b] := b and $3F;
     _kBrotliContextLookupTable[512 + b] := b shr 2;
+    { bytes that are not ASCII: the first of a character, or one that follows }
     if b < $80 then
       _kBrotliContextLookupTable[1024 + b] := kUtf8Context[b]
     else
