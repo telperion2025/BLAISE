@@ -1,0 +1,15 @@
+const S=x=>JSON.stringify(x,(k,v)=>v instanceof Map?['M',...v]:v instanceof Set?['S',...v]:typeof v=='bigint'?v+'n':v===undefined?'U':v);
+function t(...fs){for(let f of fs)try{print(String(f).slice(0,100),S(f()))}catch(e){print(String(f).slice(0,100),String(e))}}
+t(()=>new Map([[1,2],['a','b'],[NaN,3],[-0,4],[0,5],[1.5,6],[10n,7],[10n,8],[2**31,9]]),()=>{let m=new Map([[1,2],[2,3],[3,4]]);let r=[];for(let [k,v] of m){r.push(k);if(k==1){m.delete(1);m.delete(2);m.set(9,9);for(let i=20;i<40;i++)m.set(i,i)}}return r},
+()=>{let m=new Map([[1,2],[2,3]]);let r=[];m.forEach((v,k,mm)=>{r.push([v,k,mm===m]);if(k==1){m.clear();m.set(5,6)}});return r},
+()=>{let s=new Set([1,2,3,2,1]);return [s.size,s.has(2),s.delete(2),s.delete(2),s]},()=>new Set('hello'),()=>Map(),()=>Set(),()=>new Map([1]),()=>new Map(5),()=>new Map({}),()=>new Set(5),
+()=>Map.prototype.get.call(1),()=>Map.prototype.size,()=>new Map().forEach(3),()=>Map.groupBy([1,2,3,-0,0],x=>x%2),
+()=>new Set([1,2,3]).union(new Set([3,4])),()=>new Set([1,2,3]).intersection(new Set([4,3,2])),()=>new Set([1,2,3,4]).intersection(new Set([4,3,2])),()=>new Set([1,2,3]).difference(new Map([[1,1]])),()=>new Set([1,2]).symmetricDifference(new Set([2,3])),
+()=>new Set([1,2]).isSubsetOf(new Set([1,2,3])),()=>new Set([1,2,3]).isSupersetOf(new Set([1,2])),()=>new Set([1,2]).isDisjointFrom(new Set([3])),
+()=>new Set([1]).union([1]),()=>new Set([1]).union(1),()=>new Set([1]).union({size:1}),()=>new Set([1]).union({size:-1,has(){},keys(){}}),()=>new Set([1]).union({size:1,has(){},keys(){}}),()=>new Set([1]).union({size:1,has(){},keys(){return {next(){return {done:true}}}}}),
+()=>{let w=new WeakMap,k={};w.set(k,1);return [w.get(k),w.has(k),w.has({}),w.get(1),w.delete(k),w.has(k)]},()=>new WeakMap([[1,2]]),()=>new WeakSet([1]),()=>new WeakMap().set(Symbol.for('x'),1),()=>new WeakMap().set(Symbol('x'),1).has(1),
+()=>new WeakRef({a:1}).deref(),()=>new WeakRef(1),()=>new FinalizationRegistry,()=>{let f=new FinalizationRegistry(()=>{});let o={};f.register(o,1,o);return [f.unregister(o),f.unregister(o)]},()=>new FinalizationRegistry(()=>{}).register(1),
+()=>new Map([[1,2]]).getOrInsert(1,3),()=>new Map([[1,2]]).getOrInsert(2,3),()=>new Map().getOrInsertComputed(-0,k=>Object.is(k,0)),()=>new Map().entries().__proto__.next.call({}),()=>String(new Map().entries()),
+()=>{let i=new Map([[1,2]]).entries();return [i.next(),i.next(),i.next()]},()=>{class M extends Map{set(k,v){print('set',k);return super.set(k,v)}};return new M([[1,2]])},()=>{let w=Map.prototype.set;delete Map.prototype.set;try{new Map([[1,2]])}finally{Map.prototype.set=w}},
+()=>{let m=new Map;for(let i=0;i<100000;i++)m.set(i*3,i);for(let i=0;i<100000;i+=2)m.delete(i*3);let s=0;for(let [k,v] of m)s+=v;return [m.size,s]},()=>{let m=new Map;for(let i=0;i<20000;i++)m.set('k'+i,i);return m.get('k777')});
+for(let x of [Map,Map.prototype,Set,Set.prototype,WeakMap,WeakMap.prototype,WeakSet,WeakSet.prototype,WeakRef,WeakRef.prototype,FinalizationRegistry,FinalizationRegistry.prototype,new Map().entries().__proto__,new Set().entries().__proto__])print(Reflect.ownKeys(x).map(String).join());

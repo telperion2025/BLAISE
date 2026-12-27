@@ -1,0 +1,193 @@
+{ scripts_unittest - runs the scripts of tests/js, and wants them to print what they print in V8. tools/scripts.py makes
+  the list. Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+unit scripts_unittest;
+
+{$mode delphi}{$H+}{$scopedenums on}{$pointermath on}{$modeswitch nestedprocvars}
+
+interface
+
+procedure RegisterTests;
+
+implementation
+
+uses
+  blaise.testing, v8.bootstrapper, v8.builtins, v8.dictionary, v8.execution, v8.heap, v8.install, v8.isolate,
+  v8.messages, v8.object_, v8.objects, v8.promise, v8.roots, v8.string_;
+
+type
+  TScriptCase = record
+    Name, Source, Printed: PAnsiChar;
+  end;
+
+{$I scripts_data.inc}
+
+var
+  { what the script has printed }
+  Printed: RawByteString;
+
+function Print(const A: TArguments): TTagged;
+var
+  B: TStringBuilder;
+  I: LongInt;
+
+  { apart, as what throws may have no strings of Pascal }
+  procedure Add(V: TTagged);
+  begin
+    Printed := Printed + ToUtf8(V);
+  end;
+
+begin
+  B.Init;
+  for I := 0 to A.Count - 1 do
+  begin
+    if I > 0 then
+      B.AddChar(32);
+    if HasType(A[I], TInstanceType.SYMBOL) then
+      Result := NoSideEffectsToString(A[I])
+    else
+      Result := ToString(A[I]);
+    B.AddString(Result);
+  end;
+  B.AddChar(10);
+  Add(B.Finish);
+  Result := UndefinedValue;
+end;
+
+procedure RunCase(const Name: string);
+var
+  I, Line, Start: LongInt;
+  Expected, Text: RawByteString;
+  Source, NameText: TTagged;
+
+  procedure Run;
+  begin
+    RunScript(Source, NameText);
+  end;
+
+  function LineOf(const S: RawByteString): RawByteString;
+  begin
+    Text := Copy(S, Start, 200);
+    if Pos(#10, Text) > 0 then
+      SetLength(Text, Pos(#10, Text) - 1);
+    Result := Text;
+  end;
+
+begin
+  I := 0;
+  while (I <= High(kScripts)) and (kScripts[I].Name <> Name) do
+    Inc(I);
+  if I > High(kScripts) then
+  begin
+    EXPECT_TRUE(False, 'there is no such script: ' + Name);
+    Exit;
+  end;
+  InitializeV8;
+  { each has a world of its own }
+  CreateNativeContext;
+  InstallFunction(Global, 'print', Print, 0, kNoAttributes);
+  Printed := '';
+  Source := StringFromUtf8(kScripts[I].Source);
+  NameText := StringFromUtf8(Name + '.js');
+  EXPECT_TRUE(TryRun(Run), 'it throws nothing');
+  RunMicrotasks;
+  Expected := kScripts[I].Printed;
+  if Printed = Expected then
+  begin
+    EXPECT_TRUE(True, 'it prints the same');
+    Exit;
+  end;
+  { the first line that is not the same }
+  Line := 1;
+  Start := 1;
+  I := 1;
+  while (I <= Length(Expected)) and (I <= Length(Printed)) and (Expected[I] = Printed[I]) do
+  begin
+    if Expected[I] = #10 then
+    begin
+      Inc(Line);
+      Start := I + 1;
+    end;
+    Inc(I);
+  end;
+  WriteLn('line ', Line, ' is     ', LineOf(Printed));
+  WriteLn('and should be ', LineOf(Expected));
+  EXPECT_TRUE(False, 'it prints something else');
+end;
+
+procedure ArrayErrors;
+begin
+  RunCase('array_errors');
+end;
+
+procedure Arrays;
+begin
+  RunCase('arrays');
+end;
+
+procedure Basics;
+begin
+  RunCase('basics');
+end;
+
+procedure Collections;
+begin
+  RunCase('collections');
+end;
+
+procedure Iterators;
+begin
+  RunCase('iterators');
+end;
+
+procedure Json;
+begin
+  RunCase('json');
+end;
+
+procedure NumberTexts;
+begin
+  RunCase('number_texts');
+end;
+
+procedure Numbers;
+begin
+  RunCase('numbers');
+end;
+
+procedure Promises;
+begin
+  RunCase('promises');
+end;
+
+procedure Regexps;
+begin
+  RunCase('regexps');
+end;
+
+procedure StringSymbols;
+begin
+  RunCase('string_symbols');
+end;
+
+procedure Strings;
+begin
+  RunCase('strings');
+end;
+
+procedure RegisterTests;
+begin
+  TEST('ScriptsTest', 'ArrayErrors', ArrayErrors);
+  TEST('ScriptsTest', 'Arrays', Arrays);
+  TEST('ScriptsTest', 'Basics', Basics);
+  TEST('ScriptsTest', 'Collections', Collections);
+  TEST('ScriptsTest', 'Iterators', Iterators);
+  TEST('ScriptsTest', 'Json', Json);
+  TEST('ScriptsTest', 'NumberTexts', NumberTexts);
+  TEST('ScriptsTest', 'Numbers', Numbers);
+  TEST('ScriptsTest', 'Promises', Promises);
+  TEST('ScriptsTest', 'Regexps', Regexps);
+  TEST('ScriptsTest', 'StringSymbols', StringSymbols);
+  TEST('ScriptsTest', 'Strings', Strings);
+end;
+
+end.

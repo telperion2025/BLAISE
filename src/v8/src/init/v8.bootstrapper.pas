@@ -1,0 +1,241 @@
+{ v8.bootstrapper - makes what a script finds when it begins: the global object, and all prototypes and functions that
+  are built in. After Chromium 150's v8/src/init/bootstrapper.cc. Copyright 2014 the V8 project authors. Pascal version
+  copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  What is different here: V8 does this once when it is built, and keeps a picture of the heap. }
+unit v8.bootstrapper;
+
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+
+interface
+
+uses
+  v8.objects;
+
+{ once, before anything else. What it needs of the heap stays }
+procedure InitializeV8;
+{ a NATIVE_CONTEXT: what a page has to itself. It becomes the current one }
+function CreateNativeContext: TTagged;
+{ runs a script in the current page. The result is that of its last statement. It throws }
+function RunScript(Source, Name: TTagged): TTagged;
+
+implementation
+
+uses
+  v8.builtins, v8.builtins_array, v8.builtins_async, v8.builtins_collections, v8.builtins_error, v8.builtins_function,
+    v8.builtins_iterator, v8.builtins_json,
+  v8.builtins_math, v8.builtins_number,
+  v8.builtins_object, v8.builtins_promise, v8.builtins_reflect, v8.builtins_regexp, v8.builtins_string,
+    v8.builtins_symbol, v8.builtins_uri,
+  v8.compiler, v8.contexts, v8.dictionary,
+  v8.globals, v8.heap, v8.install, v8.interpreter, v8.isolate, v8.js_objects, v8.map, v8.message_template,
+  v8.messages, v8.object_, v8.roots, v8.runtime_scopes, v8.scope_info, v8.string_;
+
+var
+  IsInitialized: Boolean;
+
+procedure InitializeV8;
+begin
+  if IsInitialized then
+    Exit;
+  IsInitialized := True;
+  InitializeStacks;
+  InitializeRoots;
+  InitializeMessages;
+  InitializeInterpreter;
+end;
+
+function EmptyFunction(const A: TArguments): TTagged;
+begin
+  Result := UndefinedValue;
+end;
+
+function ThrowRestricted(const A: TArguments): TTagged;
+begin
+  ThrowTypeError(TMessageTemplate.kStrictPoisonPill);
+  Result := 0;
+end;
+
+const
+  kConstructorFlags = [TMapFlag.kIsExtensible, TMapFlag.kIsCallable, TMapFlag.kIsConstructor];
+  kFunctionFlags = [TMapFlag.kIsExtensible, TMapFlag.kIsCallable];
+
+{ of functions. Those with a prototype have it under a name that scripts may or may not change }
+function FunctionMap(Prototype: TTagged; Flags: TMapFlags; HasPrototype: Boolean; PrototypeAttributes: LongInt):
+  TTagged;
+begin
+  Result := NewMap(TInstanceType.JS_FUNCTION, SizeOf(TJSFunction), 0, Prototype, Flags);
+  Result := MapWithProperty(Result, Str[sLength], True, kDontEnum or kReadOnly, NewNativeInfo(Str[sLength],
+    Ord(TNativeProperty.kFunctionLength)));
+  Result := MapWithProperty(Result, Str[sName], True, kDontEnum or kReadOnly, NewNativeInfo(Str[sName],
+    Ord(TNativeProperty.kFunctionName)));
+  if HasPrototype then
+    Result := MapWithProperty(Result, Str[sPrototype], True, PrototypeAttributes, NewNativeInfo(Str[sPrototype],
+      Ord(TNativeProperty.kFunctionPrototype)));
+end;
+
+procedure MakeFunctionMaps;
+var
+  Root, P, Generators, AsyncGenerators, Asyncs: TTagged;
+
+  procedure Make(Slot: TNativeSlot; Prototype: TTagged; Flags: TMapFlags; HasPrototype: Boolean;
+    PrototypeAttributes: LongInt);
+  begin
+    SetNative(Slot, FunctionMap(Prototype, Flags, HasPrototype, PrototypeAttributes));
+  end;
+
+begin
+  Root := Native(TNativeSlot.sObjectPrototype);
+  { Function.prototype is a function too }
+  P := NewFunctionWithMap(FunctionMap(Root, kFunctionFlags, False, 0), NewSharedFunctionInfo(EmptyString,
+    Smi(RegisterBuiltin(EmptyFunction)), TFunctionKind.kNormalFunction), CurrentNativeContext, 0);
+  Shared(JSFunction(P).Shared).Flags := [TSharedFlag.kIsStrict, TSharedFlag.kIsNative, TSharedFlag.kHasBeenCompiled];
+  MakePrototypeMap(P);
+  SetNative(TNativeSlot.sFunctionPrototype, P);
+  Generators := NewObjectWithPrototype(P);
+  SetNative(TNativeSlot.sGeneratorFunctionPrototype, Generators);
+  AsyncGenerators := NewObjectWithPrototype(P);
+  SetNative(TNativeSlot.sAsyncGeneratorFunctionPrototype, AsyncGenerators);
+  Asyncs := NewObjectWithPrototype(P);
+  SetNative(TNativeSlot.sAsyncFunctionPrototype, Asyncs);
+
+  Make(TNativeSlot.sSloppyFunctionMap, P, kConstructorFlags, True, kDontEnum or kDontDelete);
+  Make(TNativeSlot.sStrictFunctionMap, P, kConstructorFlags, True, kDontEnum or kDontDelete);
+  Make(TNativeSlot.sClassFunctionMap, P, kConstructorFlags, True, kDontEnum or kDontDelete or kReadOnly);
+  Make(TNativeSlot.sBuiltinConstructorMap, P, kConstructorFlags, True, kDontEnum or kDontDelete or kReadOnly);
+  Make(TNativeSlot.sBuiltinConstructorWithoutPrototypeMap, P, kConstructorFlags, False, 0);
+  Make(TNativeSlot.sBuiltinFunctionMap, P, kFunctionFlags, False, 0);
+  Make(TNativeSlot.sSloppyFunctionWithoutPrototypeMap, P, kFunctionFlags, False, 0);
+  Make(TNativeSlot.sStrictFunctionWithoutPrototypeMap, P, kFunctionFlags, False, 0);
+  Make(TNativeSlot.sAsyncFunctionMap, Asyncs, kFunctionFlags, False, 0);
+  Make(TNativeSlot.sGeneratorFunctionMap, Generators, kFunctionFlags, True, kDontEnum or kDontDelete);
+  Make(TNativeSlot.sAsyncGeneratorFunctionMap, AsyncGenerators, kFunctionFlags, True, kDontEnum or kDontDelete);
+  SetNative(TNativeSlot.sBoundFunctionMap, NewMap(TInstanceType.JS_BOUND_FUNCTION, SizeOf(TJSBoundFunction), 2, P,
+    kFunctionFlags));
+  SetNative(TNativeSlot.sBoundConstructorMap, NewMap(TInstanceType.JS_BOUND_FUNCTION, SizeOf(TJSBoundFunction), 2, P,
+    kConstructorFlags));
+  SetNative(TNativeSlot.sProxyMap, NewMap(TInstanceType.JS_PROXY, SizeOf(TJSProxy), 0, NullValue));
+  SetNative(TNativeSlot.sProxyCallableMap, NewMap(TInstanceType.JS_PROXY, SizeOf(TJSProxy), 0, NullValue,
+    kFunctionFlags));
+  SetNative(TNativeSlot.sProxyConstructorMap, NewMap(TInstanceType.JS_PROXY, SizeOf(TJSProxy), 0, NullValue,
+    kConstructorFlags));
+end;
+
+procedure MakeOtherMaps;
+var
+  Root, Map: TTagged;
+
+  function Plain(const Names: array of TRootString; Attributes: LongInt = kNoAttributes): TTagged;
+  var
+    I: LongInt;
+  begin
+    Result := NewMap(TInstanceType.JS_OBJECT, kJSObjectHeaderSize, Length(Names), Root);
+    for I := 0 to High(Names) do
+      Result := MapWithProperty(Result, Str[Names[I]], False, Attributes);
+  end;
+
+begin
+  Root := Native(TNativeSlot.sObjectPrototype);
+  SetNative(TNativeSlot.sObjectNullPrototypeMap, NewMap(TInstanceType.JS_OBJECT, kJSObjectHeaderSize, 4, NullValue));
+  SetNative(TNativeSlot.sIteratorResultMap, Plain([sValue, sDone]));
+  SetNative(TNativeSlot.sDataDescriptorMap, Plain([sValue, sWritable, sEnumerable, sConfigurable]));
+  SetNative(TNativeSlot.sAccessorDescriptorMap, Plain([sGet, sSet, sEnumerable, sConfigurable]));
+
+  Map := NewMap(TInstanceType.JS_ARGUMENTS_OBJECT, kJSObjectHeaderSize, 3, Root);
+  Map := MapWithProperty(Map, Str[sLength], False, kDontEnum);
+  SetNative(TNativeSlot.sSloppyArgumentsMap, MapWithProperty(MapWithProperty(Map, Str[sCallee], False, kDontEnum),
+    Sym[yIterator], False, kDontEnum));
+  SetNative(TNativeSlot.sStrictArgumentsMap, MapWithProperty(MapWithProperty(Map, Str[sCallee], True, kDontEnum or
+    kDontDelete), Sym[yIterator], False, kDontEnum));
+end;
+
+procedure MakeGlobalObject;
+var
+  G, Proxy, Map: TTagged;
+begin
+  Map := NewMap(TInstanceType.JS_GLOBAL_OBJECT, SizeOf(TJSGlobalObject), 0, Native(TNativeSlot.sObjectPrototype),
+    [TMapFlag.kIsExtensible, TMapFlag.kIsDictionaryMap]);
+  G := NewJSObjectFromMap(Map);
+  JSObject(G).Properties := NewDictionary(TInstanceType.GLOBAL_DICTIONARY, 128);
+  PJSGlobalObject(At(G)).NativeContext := CurrentNativeContext;
+  MakePrototypeMap(G);
+  Map := NewMap(TInstanceType.JS_GLOBAL_PROXY, kJSObjectHeaderSize + kTaggedSize, 0, G);
+  Proxy := NewJSObjectFromMap(Map);
+  JSObject(Proxy).Fields[0] := CurrentNativeContext;
+  PJSGlobalObject(At(G)).GlobalProxy := Proxy;
+  SetNative(TNativeSlot.sGlobalObject, G);
+  SetNative(TNativeSlot.sGlobalProxy, Proxy);
+end;
+
+procedure MakeThrower;
+var
+  F: TTagged;
+begin
+  F := NewBuiltinFunction(EmptyString, ThrowRestricted, 0);
+  SetIntegrityLevel(F, TIntegrityLevel.kFrozen, TShouldThrow.kThrowOnError);
+  SetNative(TNativeSlot.sThrowTypeErrorFunction, F);
+end;
+
+function CreateNativeContext: TTagged;
+var
+  Root, Map: TTagged;
+begin
+  Result := NewFixedArrayOf(Ord(TNativeSlot.sLast) + 1, UndefinedValue, TInstanceType.NATIVE_CONTEXT);
+  CurrentNativeContext := Result;
+  FixedArray(Result).Items[kContextScopeInfo] := EmptyScopeInfo(TScopeType.SCRIPT_SCOPE);
+  FixedArray(Result).Items[kContextPrevious] := UndefinedValue;
+  SetNative(TNativeSlot.sScriptContexts, NewDictionary(TInstanceType.NAME_DICTIONARY, 8));
+  SetNative(TNativeSlot.sObjectLiteralMaps, NewFixedArray(kMaximumLiteralFields + 1));
+
+  Map := NewMap(TInstanceType.JS_OBJECT, kJSObjectHeaderSize, 4, NullValue);
+  Root := NewJSObjectFromMap(Map);
+  MakePrototypeMap(Root);
+  SetNative(TNativeSlot.sObjectPrototype, Root);
+  MakeFunctionMaps;
+  MakeOtherMaps;
+  MakeGlobalObject;
+  MakeThrower;
+
+  MakeIteratorPrototypes;
+  InstallObject;
+  InstallFunctionFunction;
+  InstallGenerators;
+  { in the order in which scripts find them }
+  InstallArray;
+  InstallNumber;
+  InstallBoolean;
+  InstallString;
+  InstallSymbol;
+  InstallPromise;
+  InstallAsync;
+  InstallRegExp;
+  InstallErrors;
+  InstallValue(Global, 'globalThis', Native(TNativeSlot.sGlobalProxy));
+  InstallJSON;
+  InstallMath;
+  InstallMap;
+  InstallBigInt;
+  InstallSet;
+  InstallIterator;
+  InstallWeakCollections;
+  InstallProxy;
+  InstallReflect;
+  InstallFinalizationRegistry;
+  InstallWeakRef;
+  InstallUriFunctions;
+  InstallGlobalEval;
+  InstallGlobalNumbers;
+end;
+
+function RunScript(Source, Name: TTagged): TTagged;
+var
+  Info, F, Context: TTagged;
+begin
+  Info := CompileScript(NewScript(Source, Name, 0));
+  Context := CurrentNativeContext;
+  if FixedArray(ScopeInfoOf(Shared(Info).ScopeInfo).LocalNames).Length > 0 then
+    Context := NewScriptContext(Shared(Info).ScopeInfo);
+  F := NewFunction(Info, CurrentNativeContext, 0);
+  Result := CallWithContext(F, Native(TNativeSlot.sGlobalProxy), Context);
+end;
+
+end.

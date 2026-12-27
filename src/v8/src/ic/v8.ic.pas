@@ -1,0 +1,703 @@
+{ v8.ic - reading and writing properties from bytecode, which remembers where it found them last time. After Chromium
+  150's v8/src/ic/*. Copyright 2012 the V8 project authors. Pascal version copyright (c) 2026 telperion2025. BSD
+  licence, see licences/v8.txt.
+  A place for feedback is two values. The first one is the map of the objects that it knows, and the second one is what
+  to do with them: a small number for a field of the object itself, or IC_HANDLER. With several maps the first one is a
+  FIXED_ARRAY of such pairs, and once there are too many it is the hole.
+  What is different here: V8 watches each prototype that a handler depends on. Here a number counts the changes of all
+  prototypes together. }
+unit v8.ic;
+
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+
+interface
+
+uses
+  v8.objects;
+
+{ Slot is nil if there is no place for feedback }
+function LoadNamed(V, Name: TTagged; Slot: PTagged): TTagged;
+function LoadKeyed(V, Key: TTagged; Slot: PTagged): TTagged;
+procedure StoreNamed(V, Name, Value: TTagged; Slot: PTagged; IsStrict: Boolean);
+procedure StoreKeyed(V, Key, Value: TTagged; Slot: PTagged; IsStrict: Boolean);
+{ without asking prototypes: fields of classes and literals }
+procedure DefineNamedOwn(V, Name, Value: TTagged; Slot: PTagged);
+procedure DefineKeyedOwn(V, Key, Value: TTagged);
+
+{ of scripts: let, const and class first, then what the global object has }
+function LoadGlobal(Name: TTagged; Slot: PTagged; IsInsideTypeof: Boolean): TTagged;
+procedure StoreGlobal(Name, Value: TTagged; Slot: PTagged; IsStrict: Boolean);
+{ the variables of a new script become known. Those of the global object with the same names are hidden }
+procedure AddScriptContext(Context: TTagged);
+{ a list of three: the context, and as small numbers which slot and what kind of variable. 0 if there is none }
+function FindScriptVariable(Name: TTagged): TTagged;
+
+{ names with # }
+function LoadPrivate(V, Symbol: TTagged): TTagged;
+procedure StorePrivate(V, Symbol, Value: TTagged);
+procedure DefinePrivate(V, Symbol, Value: TTagged);
+
+implementation
+
+uses
+  v8.contexts, v8.dictionary, v8.elements_kind, v8.globals, v8.isolate, v8.js_array_buffer, v8.js_objects, v8.map,
+  v8.message_template, v8.object_, v8.roots, v8.scope_info, v8.string_;
+
+const
+  { the lowest bits of a handler }
+  kInObject = 0;
+  kOutOfObject = 1;
+  kInDictionary = 2;
+  kArrayLength = 3;
+  kStringLength = 4;
+  { nobody has it }
+  kNowhere = 5;
+  kGetter = 6;
+  kKindMask = 7;
+  kKindShift = 3;
+
+  { of IC_HANDLER }
+  kHandlerEpoch = 0;
+  { or the new map of the object }
+  kHandlerHolder = 1;
+  kHandlerPlace = 2;
+
+  kMaximumPolymorphism = 4;
+
+{ --- places --- }
+
+{ what to do with an object that has this map: 0 if it is not known }
+function FindHandler(Slot: PTagged; Map: TTagged): TTagged; inline;
+var
+  List: PFixedArray;
+  I: LongInt;
+begin
+  if Slot^ = Map then
+    Exit(Slot[1]);
+  Result := 0;
+  if (Slot^ = 0) or (PTagged(At(Slot^))^ <> Maps[TInstanceType.FIXED_ARRAY]) then
+    Exit;
+  List := FixedArray(Slot^);
+  I := 0;
+  while I < List.Length do
+  begin
+    if List.Items[I] = Map then
+      Exit(List.Items[I + 1]);
+    Inc(I, 2);
+  end;
+end;
+
+procedure Remember(Slot: PTagged; Map, Handler: TTagged);
+var
+  List: PFixedArray;
+  I: LongInt;
+  New: TTagged;
+begin
+  if (Slot = nil) or (Slot^ = TheHoleValue) then
+    Exit;
+  if (Slot^ = 0) or (Slot^ = Map) then
+  begin
+    Slot^ := Map;
+    Slot[1] := Handler;
+    Exit;
+  end;
+  if PTagged(At(Slot^))^ <> Maps[TInstanceType.FIXED_ARRAY] then
+  begin
+    New := NewArrayOf([Slot^, Slot[1], Map, Handler]);
+    Slot^ := New;
+    Slot[1] := 0;
+    Exit;
+  end;
+  List := FixedArray(Slot^);
+  I := 0;
+  while I < List.Length do
+  begin
+    if List.Items[I] = Map then
+    begin
+      List.Items[I + 1] := Handler;
+      Exit;
+    end;
+    Inc(I, 2);
+  end;
+  if List.Length >= 2 * kMaximumPolymorphism then
+  begin
+    Slot^ := TheHoleValue;
+    Exit;
+  end;
+  New := CopyFixedArray(Slot^, List.Length, List.Length + 2);
+  FixedArray(New).Items[List.Length] := Map;
+  FixedArray(New).Items[List.Length + 1] := Handler;
+  Slot^ := New;
+end;
+
+function PlaceSlot(V: TTagged; Place: LongInt): PTagged; inline;
+begin
+  if Place and kKindMask = kInObject then
+    Result := PTagged(At(V)) + Place shr kKindShift
+  else
+    Result := @FixedArray(JSObject(V).Properties).Items[Place shr kKindShift];
+end;
+
+function PlaceOfField(Map: PMap; Field: LongInt): LongInt; inline;
+begin
+  if Field < Map.InObjectCount then
+    Result := (Map.InObjectOffset div kTaggedSize + Field) shl kKindShift or kInObject
+  else
+    Result := (Field - Map.InObjectCount) shl kKindShift or kOutOfObject;
+end;
+
+function NewHandler(Holder: TTagged; Place: LongInt): TTagged;
+var
+  P: PStruct;
+begin
+  Result := NewStruct(TInstanceType.IC_HANDLER);
+  P := At(Result);
+  P.Fields[kHandlerEpoch] := Smi(PrototypeEpoch);
+  P.Fields[kHandlerHolder] := Holder;
+  P.Fields[kHandlerPlace] := Smi(Place);
+end;
+
+function IsOrdinary(InstanceType: TInstanceType): Boolean; inline;
+begin
+  Result := (InstanceType > LAST_SPECIAL_RECEIVER) or (InstanceType in [TInstanceType.JS_ARRAY,
+    TInstanceType.JS_ARGUMENTS_OBJECT, TInstanceType.JS_PRIMITIVE_WRAPPER]);
+end;
+
+{ --- reading --- }
+
+function LoadNamedSlow(V, Name: TTagged; Slot: PTagged; Map: TTagged): TTagged;
+var
+  Holder: TTagged;
+  P: TOwnProperty;
+  M: PMap;
+  Place: LongInt;
+  Key: TPropertyKey;
+begin
+  Key := KeyOfName(Name);
+  Holder := V;
+  if not IsReceiver(V) then
+  begin
+    Holder := PrototypeForLookup(V);
+    if Holder = 0 then
+      ThrowLoadFromNullish(V, Key);
+    if IsString(V) and (Name = Str[sLength]) then
+    begin
+      Remember(Slot, Map, Smi(kStringLength));
+      Exit(Smi(StringLength(V)));
+    end;
+  end;
+  { objects with a dictionary share their maps }
+  if (Map <> 0) and (IsReceiver(V) and (PMap(At(Map)).Flags * [TMapFlag.kIsDictionaryMap, TMapFlag.kIsPrototypeMap] =
+    [TMapFlag.kIsDictionaryMap])) then
+    Slot := nil;
+  if Slot = nil then
+    Map := 0;
+  repeat
+    M := MapOf(Holder);
+    if not IsOrdinary(M.InstanceType) then
+      Exit(GetProperty(Holder, Key, V));
+    if GetOwn(Holder, Key, P) then
+      Break;
+    Holder := M.Prototype;
+    if Holder = NullValue then
+    begin
+      if Map <> 0 then
+        Remember(Slot, Map, NewHandler(0, kNowhere));
+      Exit(UndefinedValue);
+    end;
+    if not (TMapFlag.kIsPrototypeMap in MapOf(Holder).Flags) then
+      MakePrototypeMap(Holder);
+  until False;
+  Result := P.Value;
+  M := MapOf(Holder);
+  Place := -1;
+  case P.Kind of
+    TPropertyKind.kData, TPropertyKind.kAccessor:
+      if TMapFlag.kIsDictionaryMap in M.Flags then
+        Place := (P.Entry + kEntryValue) shl kKindShift or kInDictionary
+      else
+        Place := PlaceOfField(M, DescriptorDetails(FixedArray(M.Descriptors), P.Entry) shr kDetailsShift);
+    TPropertyKind.kNative:
+      if (Name = Str[sLength]) and (M.InstanceType = TInstanceType.JS_ARRAY) and (Holder = V) then
+        Place := kArrayLength;
+  end;
+  if P.Kind <> TPropertyKind.kData then
+    Result := ValueOfProperty(Holder, P, Key, V);
+  { the getter may have changed anything }
+  if (Map = 0) or (Place < 0) or (P.Kind = TPropertyKind.kAccessor) then
+    Exit;
+  if (Holder = V) and not (TMapFlag.kIsPrototypeMap in M.Flags) then
+    Remember(Slot, Map, Smi(Place))
+  else
+    Remember(Slot, Map, NewHandler(Holder, Place));
+end;
+
+function LoadNamed(V, Name: TTagged; Slot: PTagged): TTagged;
+var
+  Map, Handler: TTagged;
+  Place: LongInt;
+  H: PStruct;
+begin
+  if (V and 1 = 0) or (Slot = nil) then
+    Exit(LoadNamedSlow(V, Name, nil, 0));
+  Map := PTagged(At(V))^;
+  if Slot^ = Map then
+    Handler := Slot[1]
+  else
+    Handler := FindHandler(Slot, Map);
+  if Handler and 1 = 0 then
+  begin
+    if Handler = 0 then
+      Exit(LoadNamedSlow(V, Name, Slot, Map));
+    Place := SmiValue(Handler);
+    case Place and kKindMask of
+      kInObject: Exit(PTagged(At(V))[Place shr kKindShift]);
+      kOutOfObject: Exit(FixedArray(JSObject(V).Properties).Items[Place shr kKindShift]);
+      kArrayLength: Exit(PJSArray(At(V)).Length);
+    else
+      Exit(Smi(StringLength(V)));
+    end;
+  end;
+  H := At(Handler);
+  if H.Fields[kHandlerEpoch] <> Smi(PrototypeEpoch) then
+    Exit(LoadNamedSlow(V, Name, Slot, Map));
+  Place := SmiValue(H.Fields[kHandlerPlace]);
+  case Place and kKindMask of
+    kInObject: Result := PTagged(At(H.Fields[kHandlerHolder]))[Place shr kKindShift];
+    kOutOfObject, kInDictionary:
+      Result := FixedArray(JSObject(H.Fields[kHandlerHolder]).Properties).Items[Place shr kKindShift];
+    kArrayLength: Result := PJSArray(At(V)).Length;
+  else
+    Result := UndefinedValue;
+  end;
+end;
+
+function LoadKeyed(V, Key: TTagged; Slot: PTagged): TTagged;
+var
+  Elements: PFixedArray;
+  Map: PMap;
+  Index: LongInt;
+  C: TChars;
+begin
+  if (Key and 1 = 0) and (V and 1 <> 0) and (LongInt(Key) >= 0) then
+  begin
+    Map := MapOf(V);
+    Index := SmiValue(Key);
+    if Map.InstanceType >= TInstanceType.JS_GLOBAL_OBJECT then
+    begin
+      Elements := FixedArray(JSObject(V).Elements);
+      if (Elements.Map = Maps[TInstanceType.FIXED_ARRAY]) and (Index < Elements.Length) then
+      begin
+        Result := Elements.Items[Index];
+        if Result <> TheHoleValue then
+          Exit;
+      end
+      else if (Map.InstanceType = TInstanceType.JS_TYPED_ARRAY) and (LongWord(Index) < TypedArrayLength(V)) then
+        Exit(TypedArrayGet(V, Index));
+    end
+    else if (Map.InstanceType < FIRST_NONSTRING) and (Index < StringLength(V)) then
+    begin
+      C := Chars(V);
+      Exit(StringFromCharCode(CharAt(C, Index)));
+    end;
+  end;
+  if (Key and 1 <> 0) and (V and 1 <> 0) and IsInternalized(TypeOf(Key)) and
+    (PName(At(Key)).Hash and (kHashIsKnown or kHashIsIndex) = kHashIsKnown) then
+    Exit(LoadNamedSlow(V, Key, nil, 0));
+  if IsNullOrUndefined(V) then
+    { its toString is not called then }
+    if IsReceiver(Key) then
+      ThrowTypeError(TMessageTemplate.kNonObjectPropertyLoad, V)
+    else
+      ThrowLoadFromNullish(V, ToPropertyKey(Key));
+  Result := GetV(V, ToPropertyKey(Key));
+end;
+
+{ --- writing --- }
+
+procedure RunTransition(V: TTagged; H: PStruct; Value: TTagged); inline;
+var
+  Place: LongInt;
+begin
+  Place := SmiValue(H.Fields[kHandlerPlace]);
+  MigrateToMap(V, H.Fields[kHandlerHolder]);
+  PlaceSlot(V, Place)^ := Value;
+end;
+
+{ adds a property that is not there, and remembers how }
+procedure AddAndRemember(V, Name, Value: TTagged; Slot: PTagged);
+var
+  Map, New: TTagged;
+begin
+  Map := JSObject(V).Map;
+  AddProperty(V, KeyOfName(Name), Value, kNoAttributes);
+  New := JSObject(V).Map;
+  if (Slot = nil) or (PMap(At(Map)).Flags * [TMapFlag.kIsDictionaryMap, TMapFlag.kIsPrototypeMap] <> []) or
+    (TMapFlag.kIsDictionaryMap in PMap(At(New)).Flags) then
+    Exit;
+  Remember(Slot, Map, NewHandler(New, PlaceOfField(At(New), PMap(At(New)).FieldCount - 1)));
+end;
+
+procedure StoreNamedSlow(V, Name, Value: TTagged; Slot: PTagged; IsStrict: Boolean);
+const
+  kThrows: array[Boolean] of TShouldThrow = (TShouldThrow.kDontThrow, TShouldThrow.kThrowOnError);
+var
+  Holder: TTagged;
+  P: TOwnProperty;
+  M: PMap;
+  Key: TPropertyKey;
+begin
+  Key := KeyOfName(Name);
+  if not IsReceiver(V) then
+  begin
+    if IsNullOrUndefined(V) then
+      ThrowTypeError(TMessageTemplate.kNonObjectPropertyStoreWithProperty, V, Name);
+    SetProperty(PrototypeForLookup(V), Key, Value, V, kThrows[IsStrict]);
+    Exit;
+  end;
+  M := MapOf(V);
+  if not IsOrdinary(M.InstanceType) then
+  begin
+    SetProperty(V, Key, Value, V, kThrows[IsStrict]);
+    Exit;
+  end;
+  if GetOwn(V, Key, P) then
+  begin
+    if (P.Kind <> TPropertyKind.kData) or (P.Attributes and kReadOnly <> 0) or (P.Slot = nil) then
+    begin
+      SetProperty(V, Key, Value, V, kThrows[IsStrict]);
+      Exit;
+    end;
+    P.Slot^ := Value;
+    if (Slot <> nil) and (M.Flags * [TMapFlag.kIsDictionaryMap, TMapFlag.kIsPrototypeMap] = []) then
+      Remember(Slot, JSObject(V).Map, Smi(PlaceOfField(M, DescriptorDetails(FixedArray(M.Descriptors), P.Entry) shr
+        kDetailsShift)));
+    Exit;
+  end;
+  Holder := M.Prototype;
+  while Holder <> NullValue do
+  begin
+    if not (TMapFlag.kIsPrototypeMap in MapOf(Holder).Flags) then
+      MakePrototypeMap(Holder);
+    if not IsOrdinary(TypeOf(Holder)) then
+      Break;
+    if GetOwn(Holder, Key, P) then
+    begin
+      if (P.Kind = TPropertyKind.kData) and (P.Attributes and kReadOnly = 0) then
+        Holder := NullValue;
+      Break;
+    end;
+    Holder := MapOf(Holder).Prototype;
+  end;
+  if (Holder <> NullValue) or not (TMapFlag.kIsExtensible in M.Flags) then
+    SetProperty(V, Key, Value, V, kThrows[IsStrict])
+  else
+    AddAndRemember(V, Name, Value, Slot);
+end;
+
+procedure StoreNamed(V, Name, Value: TTagged; Slot: PTagged; IsStrict: Boolean);
+var
+  Map, Handler: TTagged;
+begin
+  if (V and 1 = 0) or (Slot = nil) then
+  begin
+    StoreNamedSlow(V, Name, Value, nil, IsStrict);
+    Exit;
+  end;
+  Map := PTagged(At(V))^;
+  if Slot^ = Map then
+    Handler := Slot[1]
+  else
+    Handler := FindHandler(Slot, Map);
+  if Handler <> 0 then
+  begin
+    if Handler and 1 = 0 then
+    begin
+      PlaceSlot(V, SmiValue(Handler))^ := Value;
+      Exit;
+    end;
+    if PStruct(At(Handler)).Fields[kHandlerEpoch] = Smi(PrototypeEpoch) then
+    begin
+      RunTransition(V, At(Handler), Value);
+      Exit;
+    end;
+  end;
+  StoreNamedSlow(V, Name, Value, Slot, IsStrict);
+end;
+
+procedure StoreKeyed(V, Key, Value: TTagged; Slot: PTagged; IsStrict: Boolean);
+const
+  kThrows: array[Boolean] of TShouldThrow = (TShouldThrow.kDontThrow, TShouldThrow.kThrowOnError);
+var
+  Elements: PFixedArray;
+  Map: PMap;
+  Index: LongInt;
+begin
+  if (Key and 1 = 0) and (V and 1 <> 0) and (LongInt(Key) >= 0) then
+  begin
+    Map := MapOf(V);
+    Index := SmiValue(Key);
+    if Map.InstanceType >= TInstanceType.JS_GLOBAL_OBJECT then
+    begin
+      Elements := FixedArray(JSObject(V).Elements);
+      if Elements.Map = Maps[TInstanceType.FIXED_ARRAY] then
+      begin
+        if (Index < Elements.Length) and (Elements.Items[Index] <> TheHoleValue) then
+        begin
+          Elements.Items[Index] := Value;
+          Exit;
+        end;
+        if (Map.InstanceType = TInstanceType.JS_ARRAY) and (PJSArray(At(V)).Length = Key) and IsFastArray(V) and
+          (TMapFlag.kIsExtensible in Map.Flags) then
+        begin
+          ArrayPush(V, Value);
+          Exit;
+        end;
+      end;
+    end;
+  end;
+  if not IsReceiver(V) then
+  begin
+    if IsNullOrUndefined(V) then
+      ThrowTypeError(TMessageTemplate.kNonObjectPropertyStoreWithProperty, V, Key);
+    SetProperty(PrototypeForLookup(V), ToPropertyKey(Key), Value, V, kThrows[IsStrict]);
+    Exit;
+  end;
+  SetProperty(V, ToPropertyKey(Key), Value, V, kThrows[IsStrict]);
+end;
+
+procedure DefineNamedOwn(V, Name, Value: TTagged; Slot: PTagged);
+var
+  Map, Handler: TTagged;
+  P: TOwnProperty;
+begin
+  Map := PTagged(At(V))^;
+  if Slot <> nil then
+  begin
+    Handler := FindHandler(Slot, Map);
+    if (Handler <> 0) and (Handler and 1 <> 0) and (PStruct(At(Handler)).Fields[kHandlerEpoch] = Smi(PrototypeEpoch))
+      then
+    begin
+      RunTransition(V, At(Handler), Value);
+      Exit;
+    end;
+  end;
+  if IsOrdinary(PMap(At(Map)).InstanceType) and (TMapFlag.kIsExtensible in PMap(At(Map)).Flags) and
+    not GetOwn(V, KeyOfName(Name), P) then
+    AddAndRemember(V, Name, Value, Slot)
+  else
+    CreateDataProperty(V, KeyOfName(Name), Value, TShouldThrow.kThrowOnError);
+end;
+
+procedure DefineKeyedOwn(V, Key, Value: TTagged);
+begin
+  CreateDataProperty(V, ToPropertyKey(Key), Value, TShouldThrow.kThrowOnError);
+end;
+
+{ --- variables of scripts --- }
+
+function FindScriptVariable(Name: TTagged): TTagged;
+var
+  Table: TTagged;
+  Entry: LongInt;
+begin
+  Table := Native(TNativeSlot.sScriptContexts);
+  Entry := FindName(Table, Name);
+  if Entry < 0 then
+    Exit(0);
+  Result := FixedArray(Table).Items[Entry + kEntryValue];
+end;
+
+procedure AddScriptContext(Context: TTagged);
+var
+  Info: PScopeInfo;
+  Names: PFixedArray;
+  I, Entry, Bits: LongInt;
+  D: PFixedArray;
+  Properties, Cell, New: TTagged;
+begin
+  Info := ScopeInfoOf(FixedArray(Context).Items[kContextScopeInfo]);
+  Names := FixedArray(Info.LocalNames);
+  Properties := JSObject(Native(TNativeSlot.sGlobalObject)).Properties;
+  D := FixedArray(Properties);
+  for I := 0 to Names.Length - 1 do
+  begin
+    Bits := SmiValue(FixedArray(Info.LocalInfos).Items[I]);
+    Entry := FindName(Native(TNativeSlot.sScriptContexts), Names.Items[I]);
+    New := NewArrayOf([Context, Smi(I + ContextHeaderLength(Info)), Smi(Bits and 15)]);
+    if Entry >= 0 then
+      FixedArray(Native(TNativeSlot.sScriptContexts)).Items[Entry + kEntryValue] := New
+    else
+      SetNative(TNativeSlot.sScriptContexts, AddName(Native(TNativeSlot.sScriptContexts), Names.Items[I], New, 0));
+    { who knows the cell must look again }
+    Entry := FindName(Properties, Names.Items[I]);
+    if Entry >= 0 then
+    begin
+      Cell := D.Items[Entry + kEntryValue];
+      New := NewStruct(TInstanceType.PROPERTY_CELL);
+      PPropertyCell(At(New)).Name := PPropertyCell(At(Cell)).Name;
+      PPropertyCell(At(New)).Value := PPropertyCell(At(Cell)).Value;
+      PPropertyCell(At(New)).Details := PPropertyCell(At(Cell)).Details;
+      PPropertyCell(At(Cell)).Value := TheHoleValue;
+      D.Items[Entry + kEntryValue] := New;
+    end;
+  end;
+end;
+
+{ the cell of a property of the global object, or 0 if it is anything else than one with a value }
+function FindCell(Name: TTagged): TTagged;
+var
+  D: TTagged;
+  Entry: LongInt;
+begin
+  D := JSObject(Native(TNativeSlot.sGlobalObject)).Properties;
+  Entry := FindName(D, Name);
+  if Entry < 0 then
+    Exit(0);
+  Result := FixedArray(D).Items[Entry + kEntryValue];
+  if SmiValue(PPropertyCell(At(Result)).Details) and kAccessorBit <> 0 then
+    Result := 0;
+end;
+
+function LoadGlobal(Name: TTagged; Slot: PTagged; IsInsideTypeof: Boolean): TTagged;
+var
+  Found: TTagged;
+  Key: TPropertyKey;
+begin
+  if (Slot <> nil) and (Slot^ <> 0) then
+    if PTagged(At(Slot^))^ = Maps[TInstanceType.PROPERTY_CELL] then
+    begin
+      Result := PPropertyCell(At(Slot^)).Value;
+      if (Result <> TheHoleValue) and (SmiValue(PPropertyCell(At(Slot^)).Details) and kAccessorBit = 0) then
+        Exit;
+    end
+    else
+    begin
+      Result := FixedArray(FixedArray(Slot^).Items[0]).Items[SmiValue(FixedArray(Slot^).Items[1])];
+      if Result <> TheHoleValue then
+        Exit;
+    end;
+  Found := FindScriptVariable(Name);
+  if Found <> 0 then
+  begin
+    Result := FixedArray(FixedArray(Found).Items[0]).Items[SmiValue(FixedArray(Found).Items[1])];
+    if Result = TheHoleValue then
+      ThrowError(TErrorKind.kReferenceError, TMessageTemplate.kAccessedUninitializedVariable, Name);
+    if Slot <> nil then
+      Slot^ := Found;
+    Exit;
+  end;
+  Found := FindCell(Name);
+  if Found <> 0 then
+  begin
+    if Slot <> nil then
+      Slot^ := Found;
+    Exit(PPropertyCell(At(Found)).Value);
+  end;
+  Key := KeyOfName(Name);
+  if HasProperty(Native(TNativeSlot.sGlobalObject), Key) then
+    Exit(GetProperty(Native(TNativeSlot.sGlobalObject), Key, Native(TNativeSlot.sGlobalProxy)));
+  if not IsInsideTypeof then
+    ThrowError(TErrorKind.kReferenceError, TMessageTemplate.kNotDefined, Name);
+  Result := UndefinedValue;
+end;
+
+procedure StoreGlobal(Name, Value: TTagged; Slot: PTagged; IsStrict: Boolean);
+const
+  kThrows: array[Boolean] of TShouldThrow = (TShouldThrow.kDontThrow, TShouldThrow.kThrowOnError);
+var
+  Found: TTagged;
+  Place: PTagged;
+  Cell: PPropertyCell;
+begin
+  Found := 0;
+  if Slot <> nil then
+    Found := Slot^;
+  if (Found = 0) or (PTagged(At(Found))^ <> Maps[TInstanceType.PROPERTY_CELL]) then
+  begin
+    if Found = 0 then
+      Found := FindScriptVariable(Name);
+    if Found <> 0 then
+    begin
+      Place := @FixedArray(FixedArray(Found).Items[0]).Items[SmiValue(FixedArray(Found).Items[1])];
+      if Place^ = TheHoleValue then
+        ThrowError(TErrorKind.kReferenceError, TMessageTemplate.kAccessedUninitializedVariable, Name);
+      if TVariableMode(SmiValue(FixedArray(Found).Items[2])) in [TVariableMode.kConst, TVariableMode.kUsing,
+        TVariableMode.kAwaitUsing] then
+        ThrowTypeError(TMessageTemplate.kConstAssign, Name);
+      Place^ := Value;
+      if Slot <> nil then
+        Slot^ := Found;
+      Exit;
+    end;
+    Found := FindCell(Name);
+  end;
+  if Found <> 0 then
+  begin
+    Cell := At(Found);
+    if (Cell.Value <> TheHoleValue) and (SmiValue(Cell.Details) and (kAccessorBit or kReadOnly shl kAttributesShift) =
+      0)
+      then
+    begin
+      Cell.Value := Value;
+      if Slot <> nil then
+        Slot^ := Found;
+      Exit;
+    end;
+  end;
+  if Slot <> nil then
+  begin
+    { it may be a variable of a script now }
+    if (Slot^ <> 0) and (FindScriptVariable(Name) <> 0) then
+    begin
+      Slot^ := 0;
+      StoreGlobal(Name, Value, Slot, IsStrict);
+      Exit;
+    end;
+    Slot^ := 0;
+  end;
+  if IsStrict and not HasProperty(Native(TNativeSlot.sGlobalObject), KeyOfName(Name)) then
+    ThrowError(TErrorKind.kReferenceError, TMessageTemplate.kNotDefined, Name);
+  SetProperty(Native(TNativeSlot.sGlobalObject), KeyOfName(Name), Value, Native(TNativeSlot.sGlobalProxy),
+    kThrows[IsStrict]);
+end;
+
+{ --- names with # --- }
+
+function LoadPrivate(V, Symbol: TTagged): TTagged;
+var
+  P: TOwnProperty;
+begin
+  if IsNullOrUndefined(V) then
+    ThrowTypeError(TMessageTemplate.kNonObjectPropertyLoad, V);
+  if not IsReceiver(V) or not GetOwn(V, KeyOfName(Symbol), P) then
+  begin
+    if PSymbol(At(Symbol)).Flags and kSymbolIsPrivateBrand <> 0 then
+      ThrowTypeError(TMessageTemplate.kInvalidPrivateBrandInstance, PSymbol(At(Symbol)).Description);
+    ThrowTypeError(TMessageTemplate.kInvalidPrivateMemberRead, PSymbol(At(Symbol)).Description);
+  end;
+  Result := P.Value;
+end;
+
+procedure StorePrivate(V, Symbol, Value: TTagged);
+var
+  P: TOwnProperty;
+begin
+  if not IsReceiver(V) or not GetOwn(V, KeyOfName(Symbol), P) then
+    ThrowTypeError(TMessageTemplate.kInvalidPrivateMemberWrite, PSymbol(At(Symbol)).Description);
+  P.Slot^ := Value;
+end;
+
+procedure DefinePrivate(V, Symbol, Value: TTagged);
+var
+  P: TOwnProperty;
+begin
+  if GetOwn(V, KeyOfName(Symbol), P) then
+    if PSymbol(At(Symbol)).Flags and kSymbolIsPrivateBrand <> 0 then
+      ThrowTypeError(TMessageTemplate.kInvalidPrivateBrandReinitialization, PSymbol(At(Symbol)).Description)
+    else
+      ThrowTypeError(TMessageTemplate.kInvalidPrivateFieldReinitialization, PSymbol(At(Symbol)).Description);
+  AddProperty(V, KeyOfName(Symbol), Value, kDontEnum);
+end;
+
+end.

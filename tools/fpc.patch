@@ -22,6 +22,12 @@ start instead, at -O2. When it gave that call one of its local variables by
 address, such as Halve(Parts[1], Level - 1) with "const Part: TPart", the next
 round found that variable in its own way and wrote over it. Free Pascal 3.2.2
 does not do so. The test is CompilerTest.CallAtTheEnd.
+
+On 64-bit ARM, of two tests of the same bit with a jump behind each, as in "if
+IsSmall(V) or IsNumber(V)" with both inline and both testing V and 1, it removed
+the second. Then it made one instruction of the first test and its jump, which
+sets no flags, so that the second jump went by those of something else. Free
+Pascal 3.2.4 does not do so. The test is CompilerTest.TwoTestsOfABit.
 --- a/compiler/x86/aoptx86.pas
 +++ b/compiler/x86/aoptx86.pas
 @@ -4929,7 +4929,11 @@
@@ -169,3 +175,45 @@ does not do so. The test is CompilerTest.CallAtTheEnd.
                          if useaddr then
                            begin
                              tempnode:=ctempcreatenode.create(voidpointertype,voidpointertype.size,tt_persistent,true);
+--- a/compiler/aarch64/aoptcpu.pas
++++ b/compiler/aarch64/aoptcpu.pas
+@@ -1799,6 +1799,29 @@
+ 
+ 
+   function TCpuAsmOptimizer.PostPeepholeOptTST(var p : tai): boolean;
++
++      { TstBcTst2TstBc removes a second TST behind the jump, so that a second
++        instruction may need the flags of this one. Allocations of the flags
++        don't tell, so look at the instructions }
++      function FlagsUsedAfter(hp: tai): Boolean;
++        begin
++          Result:=false;
++          while GetNextInstruction(hp,hp) and (hp.typ=ait_instruction) do
++            case taicpu(hp).opcode of
++              A_B:
++                { they are not used across jumps that are always taken }
++                exit(taicpu(hp).condition<>C_None);
++              A_TST,A_CMP,A_CMN,A_BL,A_BLR,A_BR,A_RET,A_FCMP,A_FCMPE,A_MSR:
++                exit;
++              A_CSEL,A_CSET,A_CSETM,A_CSINC,A_CSINV,A_CSNEG,A_CINC,A_CINV,A_CNEG,
++              A_CCMP,A_CCMN,A_FCSEL,A_FCCMP,A_FCCMPE,A_ADC,A_SBC,A_NGC,A_MRS:
++                exit(true);
++              else
++                if taicpu(hp).oppostfix=PF_S then
++                  exit;
++            end;
++        end;
++
+     var
+       hp1: tai;
+       hp3: taicpu;
+@@ -1818,7 +1841,8 @@
+ 
+             tb(n)z reg0,<index of said power of 2>,label
+           }
+-          if MatchInstruction(hp1,A_B,[C_EQ,C_NE],[PF_None]) then
++          if MatchInstruction(hp1,A_B,[C_EQ,C_NE],[PF_None]) and
++            not FlagsUsedAfter(hp1) then
+             begin
+                bitval:=BsfQWord(qword(taicpu(p).oper[1]^.val));
+                case taicpu(hp1).condition of

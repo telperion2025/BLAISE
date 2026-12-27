@@ -1,4 +1,4 @@
-{ v8.ieee754 - powers and remainders of numbers, as scripts want them. After Chromium 150's v8/src/numbers/ieee754.* and
+{ v8.ieee754 - functions of numbers, as scripts want them. After Chromium 150's v8/src/numbers/ieee754.* and
   v8/src/base/ieee754.*. Copyright 2016 the V8 project authors. Pascal version copyright (c) 2026
   telperion2025. BSD licence, see licences/v8.txt.
   What is different here: the original calls the functions of a C library. These work with pairs of numbers, so with
@@ -16,6 +16,29 @@ function Pow(X, Y: Double): Double;
 { X % Y, exact, with the sign of X }
 function Modulo(X, Y: Double): Double;
 
+function Exp(X: Double): Double;
+{ e ** X - 1 }
+function Expm1(X: Double): Double;
+function Log(X: Double): Double;
+{ of 1 + X }
+function Log1p(X: Double): Double;
+function Log2(X: Double): Double;
+function Log10(X: Double): Double;
+function Cbrt(X: Double): Double;
+function Sin(X: Double): Double;
+function Cos(X: Double): Double;
+function Tan(X: Double): Double;
+function Asin(X: Double): Double;
+function Acos(X: Double): Double;
+function Atan(X: Double): Double;
+function Atan2(Y, X: Double): Double;
+function Sinh(X: Double): Double;
+function Cosh(X: Double): Double;
+function Tanh(X: Double): Double;
+function Asinh(X: Double): Double;
+function Acosh(X: Double): Double;
+function Atanh(X: Double): Double;
+
 implementation
 
 uses
@@ -30,6 +53,15 @@ type
 const
   { the natural logarithm of 2 }
   kLn2: TPair = (High: 6.93147180559945286e-01; Low: 2.31904681384629956e-17);
+  { 2 / pi, as a fraction }
+  kTwoOverPi: array[0..39] of LongWord = (
+    $A2F9836E, $4E441529, $FC2757D1, $F534DDC0, $DB629599, $3C439041, $FE5163AB, $DEBBC561, $B7246E3A, $424DD2E0,
+    $06492EEA, $09D1921C, $FE1DEB1C, $B129A73E, $E88235F5, $2EBB4484, $E99C7026, $B45F7E41, $3991D639, $835339F4,
+    $9C845F8B, $BDF9283B, $1FF897FF, $DE05980F, $EF2F118B, $5A0A6D1F, $6D367ECF, $27CB09B7, $4F463F66, $9E5FEA2D,
+    $7527BAC7, $EBE5F17B, $3D0739F7, $8A5292EA, $6BFB5FB1, $1F8D5D08, $56033046, $FC7B6BAB, $F0CFBC20, $9AF4361D);
+  kPi: TPair = (High: 3.141592653589793; Low: 1.2246467991473532e-16);
+  kHalfPi: TPair = (High: 1.5707963267948966; Low: 6.123233995736766e-17);
+  kLn10: TPair = (High: 2.302585092994046; Low: -2.1707562233822494e-16);
   kSignBit = QWord($8000000000000000);
   kHiddenBit = QWord($10000000000000);
 
@@ -156,14 +188,14 @@ begin
   end;
 end;
 
-{ the natural logarithm }
-function Logarithm(Significand: Double; Exponent: LongInt): TPair;
+{ the natural logarithm of (1 + Rest) * 2 ** Exponent }
+function LogarithmOfRest(const Rest: TPair; Exponent: LongInt): TPair;
 var
   S, Square, Series: TPair;
   I: LongInt;
 begin
   { ln(m) = 2 * (s + s^3/3 + s^5/5 + ...), where s = (m - 1) / (m + 1) }
-  S := Divide(Sum(Significand, -1), Sum(Significand, 1));
+  S := Divide(Rest, Add(Rest, Pair(2, 0)));
   Square := Multiply(S, S);
   Series := Pair(0, 0);
   for I := 22 downto 0 do
@@ -172,11 +204,35 @@ begin
   Result := Add(Multiply(kLn2, Exponent), Pair(Series.High * 2, Series.Low * 2));
 end;
 
+function Logarithm(Significand: Double; Exponent: LongInt): TPair; inline;
+begin
+  Result := LogarithmOfRest(Sum(Significand, -1), Exponent);
+end;
+
+{ e ** Value = (1 + the result) * 2 ** Exponent }
+function Exponential(Value: TPair; out Exponent: LongInt): TPair;
+var
+  Whole: TPair;
+  I: LongInt;
+begin
+  { e ** v = 2 ** n * (e ** (r / 256)) ** 256 }
+  Exponent := Round(Value.High / kLn2.High);
+  Value := Add(Value, Multiply(kLn2, -Exponent));
+  Value := Pair(Value.High / 256, Value.Low / 256);
+  { without the 1, so that no bits are lost }
+  Whole := Pair(0, 0);
+  for I := 12 downto 2 do
+    Whole := Multiply(Divide(Add(Pair(1, 0), Whole), Pair(I, 0)), Value);
+  Result := Add(Value, Multiply(Whole, Value));
+  for I := 1 to 8 do
+    Result := Add(Pair(Result.High * 2, Result.Low * 2), Multiply(Result, Result));
+end;
+
 function PositivePow(X, Y: Double): Double;
 var
   Significand: Double;
-  Exponent, Count, I, Bit: LongInt;
-  Value, Whole, Power: TPair;
+  Exponent, Count, Bit: LongInt;
+  Value, Power: TPair;
 begin
   TakeApart(X, Significand, Exponent);
   if (Y = Trunc(Y)) and (Abs(Y) <= 64) then
@@ -201,17 +257,7 @@ begin
     else
       Exit(0);
   Value := Multiply(Value, Y);
-  { e ** v = 2 ** n * (e ** (r / 256)) ** 256 }
-  Exponent := Round(Value.High / kLn2.High);
-  Value := Add(Value, Multiply(kLn2, -Exponent));
-  Value := Pair(Value.High / 256, Value.Low / 256);
-  { without the 1 until the end, so that no bits are lost }
-  Whole := Pair(0, 0);
-  for I := 12 downto 2 do
-    Whole := Multiply(Divide(Add(Pair(1, 0), Whole), Pair(I, 0)), Value);
-  Power := Add(Value, Multiply(Whole, Value));
-  for I := 1 to 8 do
-    Power := Add(Pair(Power.High * 2, Power.Low * 2), Multiply(Power, Power));
+  Power := Exponential(Value, Exponent);
   Result := Scale(Add(Pair(1, 0), Power), Exponent);
 end;
 
@@ -311,6 +357,581 @@ begin
       A := A shr (1 - ExponentA);
   end;
   PQWord(@Result)^ := A or Sign;
+end;
+
+{ --- exponentials and logarithms --- }
+
+function Exp(X: Double): Double;
+var
+  Exponent: LongInt;
+  Power: TPair;
+begin
+  if IsNan(X) then
+    Exit(X);
+  if X > 710 then
+    Exit(Infinity);
+  if X < -746 then
+    Exit(0);
+  Power := Exponential(Pair(X, 0), Exponent);
+  Result := Scale(Add(Pair(1, 0), Power), Exponent);
+end;
+
+function Expm1(X: Double): Double;
+var
+  Exponent: LongInt;
+  Power: TPair;
+begin
+  if IsNan(X) or (Abs(X) < 1e-20) then
+    Exit(X);
+  if X > 710 then
+    Exit(Infinity);
+  if X < -50 then
+    Exit(-1);
+  Power := Exponential(Pair(X, 0), Exponent);
+  if Exponent = 0 then
+    Exit(Power.High + Power.Low);
+  if Exponent > 200 then
+    Exit(Scale(Add(Pair(1, 0), Power), Exponent));
+  Power := Multiply(Add(Pair(1, 0), Power), PowerOfTwo(Exponent));
+  Power := Add(Power, Pair(-1, 0));
+  Result := Power.High + Power.Low;
+end;
+
+{ True if there is nothing to be calculated }
+function IsSpecialLog(X: Double; out Value: Double): Boolean;
+begin
+  Result := True;
+  if IsNan(X) or (X < 0) then
+    Value := NaN
+  else if X = 0 then
+    Value := NegInfinity
+  else if IsInfinite(X) then
+    Value := X
+  else
+    Result := False;
+end;
+
+function LogarithmOf(X: Double): TPair;
+var
+  Significand: Double;
+  Exponent: LongInt;
+begin
+  TakeApart(X, Significand, Exponent);
+  Result := Logarithm(Significand, Exponent);
+end;
+
+function Log(X: Double): Double;
+var
+  Value: TPair;
+begin
+  if IsSpecialLog(X, Result) then
+    Exit;
+  Value := LogarithmOf(X);
+  Result := Value.High + Value.Low;
+end;
+
+function Log1p(X: Double): Double;
+var
+  Value: TPair;
+  Significand: Double;
+  Exponent: LongInt;
+begin
+  if Abs(X) < 1e-20 then
+    Exit(X);
+  if IsSpecialLog(X + 1, Result) then
+    Exit;
+  Value := Sum(1, X);
+  TakeApart(Value.High, Significand, Exponent);
+  if Exponent = 0 then
+    Value := Pair(X, 0)
+  else
+    Value := Add(Pair(Value.High * PowerOfTwo(-Exponent), Value.Low * PowerOfTwo(-Exponent)), Pair(-1, 0));
+  Value := LogarithmOfRest(Value, Exponent);
+  Result := Value.High + Value.Low;
+end;
+
+function Log2(X: Double): Double;
+var
+  Value: TPair;
+  Significand: Double;
+  Exponent: LongInt;
+begin
+  if IsSpecialLog(X, Result) then
+    Exit;
+  TakeApart(X, Significand, Exponent);
+  Value := Add(Pair(Exponent, 0), Divide(Logarithm(Significand, 0), kLn2));
+  Result := Value.High + Value.Low;
+end;
+
+function Log10(X: Double): Double;
+var
+  Value: TPair;
+begin
+  if IsSpecialLog(X, Result) then
+    Exit;
+  Value := Divide(LogarithmOf(X), kLn10);
+  Result := Value.High + Value.Low;
+end;
+
+function Cbrt(X: Double): Double;
+var
+  Significand, Guess: Double;
+  Exponent, Rest: LongInt;
+  Value, Error: TPair;
+begin
+  if IsNan(X) or IsInfinite(X) or (X = 0) then
+    Exit(X);
+  TakeApart(Abs(X), Significand, Exponent);
+  Rest := (Exponent + 3000) mod 3;
+  Significand := Significand * (1 shl Rest);
+  Exponent := (Exponent - Rest) div 3;
+  Guess := Pow(Significand, 1 / 3);
+  { one step of Newton's method makes twice as many bits right }
+  Value := Multiply(Product(Guess, Guess), Guess);
+  Error := Add(Pair(Significand, 0), Pair(-Value.High, -Value.Low));
+  Value := Add(Pair(Guess, 0), Divide(Error, Multiply(Product(Guess, Guess), 3)));
+  Result := (Value.High + Value.Low) * PowerOfTwo(Exponent);
+  if X < 0 then
+    Result := -Result;
+end;
+
+{ --- circles --- }
+
+{ takes away as many quarters of a circle as there are. The result is their number, but only the last two bits of it }
+function TakeQuarters(X: Double; out Rest: TPair): LongInt;
+var
+  Bits: QWord;
+  Exponent, First, I, Shift: LongInt;
+  Factor: array[0..1] of QWord;
+  Digits: array[0..9] of LongWord;
+  Carry, T: QWord;
+  IsNegative: Boolean;
+
+  { 32 bits of 2 / pi from this one on. Before the first one all are 0 }
+  function BitsAt(Position: LongInt): LongWord;
+  var
+    Index: LongInt;
+  begin
+    if Position <= -32 then
+      Exit(0);
+    if Position < 0 then
+      Exit(kTwoOverPi[0] shr (-Position));
+    Index := Position shr 5;
+    Position := Position and 31;
+    Result := kTwoOverPi[Index];
+    if Position > 0 then
+      Result := LongWord(Result shl Position) or kTwoOverPi[Index + 1] shr (32 - Position);
+  end;
+
+begin
+  Rest := Pair(X, 0);
+  if Abs(X) <= 0.78539816339744828 then
+    Exit(0);
+  Bits := PQWord(@X)^;
+  IsNegative := Bits and kSignBit <> 0;
+  { X = Bits * 2 ** Exponent }
+  Exponent := LongInt(Bits shr 52 and $7FF) - 1075;
+  Bits := Bits and (kHiddenBit - 1) or kHiddenBit;
+  Factor[0] := Bits and $FFFFFFFF;
+  Factor[1] := Bits shr 32;
+  { What comes before First only gives whole circles. The product has two bits before the point, and 64 more that are
+    not wanted because of the factor }
+  First := Exponent - 2;
+  { eight digits of 2 / pi times two of X. The highest digits are the first ones }
+  FillChar(Digits, SizeOf(Digits), 0);
+  for I := 7 downto 0 do
+  begin
+    T := QWord(BitsAt(First + I * 32));
+    Carry := T * Factor[0] + Digits[I + 2];
+    Digits[I + 2] := LongWord(Carry);
+    Carry := Carry shr 32 + T * Factor[1] + Digits[I + 1];
+    Digits[I + 1] := LongWord(Carry);
+    if I > 0 then
+      Digits[I] := LongWord(Carry shr 32);
+  end;
+  { now Digits[2] begins with the number of quarters modulo 4 }
+  Result := Digits[2] shr 30;
+  Digits[2] := Digits[2] and $3FFFFFFF;
+  if Digits[2] and $20000000 <> 0 then
+  begin
+    { more than half of one: it is one more, and the rest is below 0 }
+    Inc(Result);
+    Carry := 1;
+    for I := 9 downto 2 do
+    begin
+      Carry := Carry + (not Digits[I]);
+      Digits[I] := LongWord(Carry);
+      Carry := Carry shr 32;
+    end;
+    Digits[2] := Digits[2] and $3FFFFFFF;
+    Shift := -1;
+  end
+  else
+    Shift := 1;
+  Rest := Pair(0, 0);
+  for I := 9 downto 2 do
+    Rest := Add(Rest, Pair(Digits[I] * PowerOfTwo(-30 - 32 * (I - 2)), 0));
+  Rest := Multiply(Rest, kHalfPi);
+  if (Shift < 0) <> IsNegative then
+    Rest := Pair(-Rest.High, -Rest.Low);
+  if IsNegative then
+    Result := -Result;
+  Result := Result and 3;
+end;
+
+{ of at most a quarter of pi }
+procedure SineAndCosine(const X: TPair; out Sine, Cosine: TPair);
+var
+  Square: TPair;
+  I: LongInt;
+begin
+  Square := Multiply(X, X);
+  Square := Pair(-Square.High, -Square.Low);
+  Sine := Pair(0, 0);
+  Cosine := Pair(0, 0);
+  for I := 13 downto 1 do
+  begin
+    Sine := Multiply(Divide(Add(Pair(1, 0), Sine), Pair(2 * I * (2 * I + 1), 0)), Square);
+    Cosine := Multiply(Divide(Add(Pair(1, 0), Cosine), Pair(2 * I * (2 * I - 1), 0)), Square);
+  end;
+  Sine := Add(X, Multiply(Sine, X));
+  Cosine := Add(Pair(1, 0), Cosine);
+end;
+
+{ of X and so many quarters of a circle }
+function SineOf(X: Double; Quarters: LongInt): Double;
+var
+  Rest, Sine, Cosine: TPair;
+begin
+  if IsNan(X) or IsInfinite(X) then
+    Exit(NaN);
+  Quarters := (TakeQuarters(X, Rest) + Quarters) and 3;
+  SineAndCosine(Rest, Sine, Cosine);
+  if Odd(Quarters) then
+    Sine := Cosine;
+  Result := Sine.High + Sine.Low;
+  if Quarters >= 2 then
+    Result := -Result;
+end;
+
+function Sin(X: Double): Double;
+begin
+  if Abs(X) < 1e-20 then
+    Exit(X);
+  Result := SineOf(X, 0);
+end;
+
+function Cos(X: Double): Double;
+begin
+  Result := SineOf(X, 1);
+end;
+
+function Tan(X: Double): Double;
+var
+  Rest, Sine, Cosine: TPair;
+begin
+  if Abs(X) < 1e-20 then
+    Exit(X);
+  if IsNan(X) or IsInfinite(X) then
+    Exit(NaN);
+  if Odd(TakeQuarters(X, Rest)) then
+  begin
+    SineAndCosine(Rest, Cosine, Sine);
+    Cosine := Pair(-Cosine.High, -Cosine.Low);
+  end
+  else
+    SineAndCosine(Rest, Sine, Cosine);
+  Sine := Divide(Sine, Cosine);
+  Result := Sine.High + Sine.Low;
+end;
+
+{ the angle of a point. Neither is below 0, and one is above it }
+function Angle(const Y, X: TPair): TPair;
+var
+  T, Sine, Cosine, Square: TPair;
+  Guess: Double;
+  I: LongInt;
+begin
+  if Y.High > X.High then
+  begin
+    Result := Angle(X, Y);
+    Exit(Add(kHalfPi, Pair(-Result.High, -Result.Low)));
+  end;
+  T := Divide(Y, X);
+  if T.High >= 0.001 then
+  begin
+    { turns it by a guess, so that almost nothing is left }
+    Guess := ArcTan(T.High);
+    SineAndCosine(Pair(Guess, 0), Sine, Cosine);
+    { t' = (t * cos - sin) / (cos + t * sin) }
+    Result := Add(Multiply(T, Cosine), Pair(-Sine.High, -Sine.Low));
+    T := Divide(Result, Add(Cosine, Multiply(T, Sine)));
+  end
+  else
+    Guess := 0;
+  Square := Multiply(T, T);
+  Square := Pair(-Square.High, -Square.Low);
+  Result := Pair(0, 0);
+  for I := 7 downto 1 do
+    Result := Multiply(Add(Result, Divide(Pair(1, 0), Pair(2 * I + 1, 0))), Square);
+  Result := Add(T, Multiply(Result, T));
+  if Guess <> 0 then
+    Result := Add(Pair(Guess, 0), Result);
+end;
+
+function Atan(X: Double): Double;
+var
+  Value: TPair;
+begin
+  if IsNan(X) or (Abs(X) < 1e-20) then
+    Exit(X);
+  if Abs(X) > 1e20 then
+    Result := kHalfPi.High
+  else
+  begin
+    Value := Angle(Pair(Abs(X), 0), Pair(1, 0));
+    Result := Value.High + Value.Low;
+  end;
+  if X < 0 then
+    Result := -Result;
+end;
+
+function Atan2(Y, X: Double): Double;
+var
+  Value: TPair;
+  A, B: Double;
+  ExponentA, ExponentB, Exponent: LongInt;
+  IsLeft: Boolean;
+begin
+  if IsNan(X) or IsNan(Y) then
+    Exit(NaN);
+  IsLeft := PQWord(@X)^ and kSignBit <> 0;
+  if Y = 0 then
+    if IsLeft then
+      Result := kPi.High
+    else
+      Result := 0
+  else if X = 0 then
+    Result := kHalfPi.High
+  else if IsInfinite(Y) then
+    if not IsInfinite(X) then
+      Result := kHalfPi.High
+    else if IsLeft then
+      Result := 2.356194490192345
+    else
+      Result := kHalfPi.High / 2
+  else if IsInfinite(X) then
+    if IsLeft then
+      Result := kPi.High
+    else
+      Result := 0
+  else
+  begin
+    TakeApart(Abs(Y), A, ExponentA);
+    TakeApart(Abs(X), B, ExponentB);
+    Exponent := ExponentA - ExponentB;
+    if Exponent > 120 then
+      Result := kHalfPi.High
+    else if Exponent < -120 then
+      if IsLeft then
+        Result := kPi.High
+      else
+        Result := Scale(Divide(Pair(A, 0), Pair(B, 0)), Exponent)
+    else
+    begin
+      Value := Angle(Pair(A * PowerOfTwo(Exponent), 0), Pair(B, 0));
+      if IsLeft then
+        Value := Add(kPi, Pair(-Value.High, -Value.Low));
+      Result := Value.High + Value.Low;
+    end;
+  end;
+  if PQWord(@Y)^ and kSignBit <> 0 then
+    Result := -Result;
+end;
+
+{ the square root of 1 - X * X }
+function OtherSide(X: Double): TPair;
+var
+  Square, Rest: TPair;
+  Guess: Double;
+begin
+  Square := Multiply(Sum(1, -X), Sum(1, X));
+  if Square.High <= 0 then
+    Exit(Pair(0, 0));
+  Guess := Sqrt(Square.High);
+  Rest := Product(Guess, Guess);
+  Rest := Add(Square, Pair(-Rest.High, -Rest.Low));
+  Result := QuickSum(Guess, Rest.High / (2 * Guess));
+  { once more, for the last bits }
+  Rest := Multiply(Result, Result);
+  Rest := Add(Square, Pair(-Rest.High, -Rest.Low));
+  Result := Add(Result, Pair(Rest.High / (2 * Guess), 0));
+end;
+
+function Asin(X: Double): Double;
+var
+  Value: TPair;
+begin
+  if IsNan(X) or (Abs(X) > 1) then
+    Exit(NaN);
+  if Abs(X) < 1e-20 then
+    Exit(X);
+  Value := Angle(Pair(Abs(X), 0), OtherSide(X));
+  Result := Value.High + Value.Low;
+  if X < 0 then
+    Result := -Result;
+end;
+
+function Acos(X: Double): Double;
+var
+  Value: TPair;
+begin
+  if IsNan(X) or (Abs(X) > 1) then
+    Exit(NaN);
+  if X = 1 then
+    Exit(0);
+  Value := Angle(OtherSide(X), Pair(Abs(X), 0));
+  if X < 0 then
+    Value := Add(kPi, Pair(-Value.High, -Value.Low));
+  Result := Value.High + Value.Low;
+end;
+
+{ --- hyperbolas. These are made from the others, and rounded at each step, as the original does --- }
+
+function Sinh(X: Double): Double;
+var
+  Half, T: Double;
+begin
+  if IsNan(X) then
+    Exit(X);
+  Half := 0.5;
+  if X < 0 then
+    Half := -0.5;
+  if Abs(X) < 22 then
+  begin
+    if Abs(X) < 3.725290298461914e-9 then
+      Exit(X);
+    T := Expm1(Abs(X));
+    if Abs(X) < 1 then
+      Exit(Half * (2 * T - T * T / (T + 1)));
+    Exit(Half * (T + T / (T + 1)));
+  end;
+  if Abs(X) < 709.7822265625 then
+    Exit(Half * Exp(Abs(X)));
+  if Abs(X) <= 710.4758600739439 then
+  begin
+    T := Exp(0.5 * Abs(X));
+    Exit(Half * T * T);
+  end;
+  Result := X * Infinity;
+end;
+
+function Cosh(X: Double): Double;
+var
+  T: Double;
+begin
+  if IsNan(X) then
+    Exit(X);
+  X := Abs(X);
+  { these are compared by their upper halves }
+  if X < 0.3465735912322998 then
+  begin
+    T := Expm1(X);
+    Exit(1 + T * T / (1 + T + (1 + T)));
+  end;
+  if X < 22 then
+  begin
+    T := Exp(X);
+    Exit(0.5 * T + 0.5 / T);
+  end;
+  if X < 709.78125 then
+    Exit(0.5 * Exp(X));
+  if X <= 710.4758600739439 then
+  begin
+    T := Exp(0.5 * X);
+    Exit(0.5 * T * T);
+  end;
+  Result := Infinity;
+end;
+
+{ the original has it from the C library of the system. This is what glibc does, and nearly always the same }
+function Tanh(X: Double): Double;
+var
+  T: Double;
+begin
+  if IsNan(X) or (Abs(X) < 2.7755575615628914e-17) then
+    Exit(X);
+  if Abs(X) >= 22 then
+    Result := 1
+  else if Abs(X) >= 1 then
+  begin
+    T := Expm1(2 * Abs(X));
+    Result := 1 - 2 / (T + 2);
+  end
+  else
+  begin
+    T := Expm1(-2 * Abs(X));
+    Result := -T / (T + 2);
+  end;
+  if X < 0 then
+    Result := -Result;
+end;
+
+function Asinh(X: Double): Double;
+var
+  T: Double;
+begin
+  if IsNan(X) or IsInfinite(X) or (Abs(X) < 3.725290298461914e-9) then
+    Exit(X);
+  T := Abs(X);
+  if T >= 268435456.0 + 256 then
+    Result := Log(T) + kLn2.High
+  else if T >= 2.0000009536743164 then
+    Result := Log(2 * T + 1 / (Sqrt(X * X + 1) + T))
+  else
+    Result := Log1p(T + X * X / (1 + Sqrt(1 + X * X)));
+  if X < 0 then
+    Result := -Result;
+end;
+
+function Acosh(X: Double): Double;
+var
+  T: Double;
+begin
+  if IsNan(X) or (X < 1) then
+    Exit(NaN);
+  if IsInfinite(X) then
+    Exit(X);
+  if X >= 268435456 then
+    Exit(Log(X) + kLn2.High);
+  if X = 1 then
+    Exit(0);
+  if X >= 2.0000009536743164 then
+    Exit(Log(2 * X - 1 / (X + Sqrt(X * X - 1))));
+  T := X - 1;
+  Result := Log1p(T + Sqrt(2 * T + T * T));
+end;
+
+function Atanh(X: Double): Double;
+var
+  T, U: Double;
+begin
+  if IsNan(X) or (Abs(X) > 1) then
+    Exit(NaN);
+  T := Abs(X);
+  if T = 1 then
+    Exit(X * Infinity);
+  if T < 3.725290298461914e-9 then
+    Exit(X);
+  if T < 0.5 then
+  begin
+    U := T + T;
+    Result := 0.5 * Log1p(U + U * T / (1 - T));
+  end
+  else
+    Result := 0.5 * Log1p((T + T) / (1 - T));
+  if X < 0 then
+    Result := -Result;
 end;
 
 end.

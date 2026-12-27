@@ -16,7 +16,7 @@ interface
 uses base.strings.string_view, base.strings.utf_string_conversion_utils;
 
 type
-  TNormalizer2 = (NFC, UTS46);
+  TNormalizer2 = (NFC, UTS46, NFD, NFKC, NFKD);
 
 { With UTS46, what may not be there becomes U+FFFD. Half a pair of surrogates
   stays }
@@ -75,6 +75,13 @@ begin
     C and (1 shl kDecompositionShift - 1)];
 end;
 
+function CompatibleDecomposition(C: UChar32): LongInt; inline;
+begin
+  if LongWord(C) >= kCompatibleCount then C := kCompatibleCount - 1;
+  Result := kCompatibleBlocks[kCompatibleIndex[C shr kCompatibleShift] shl kCompatibleShift +
+    C and (1 shl kCompatibleShift - 1)];
+end;
+
 function Uts46Mapping(C: UChar32): LongInt; inline;
 begin
   if LongWord(C) >= kUts46Count then C := kUts46Count - 1;
@@ -86,7 +93,8 @@ var Lo, Hi, M: LongInt;
 begin
   if (A >= LBase) and (A < LBase + LCount) and (B >= VBase) and (B < VBase + VCount) then
     Exit(SBase + ((A - LBase) * VCount + (B - VBase)) * TCount);
-  if (A >= SBase) and (A < SBase + SCount) and ((A - SBase) mod TCount = 0) and (B > TBase) and (B < TBase + TCount) then
+  if (A >= SBase) and (A < SBase + SCount) and ((A - SBase) mod TCount = 0) and (B > TBase) and (B < TBase + TCount)
+    then
     Exit(A + (B - TBase));
   Lo := 0;
   Hi := High(kPairs);
@@ -216,7 +224,13 @@ function Normalize(Form: TNormalizer2; const S: TStringView16): UnicodeString;
 var Items: TItems; I, Quick: SizeInt; C: UChar32; M: LongInt; W: array[0..1] of WideChar; Limit: WideChar;
 begin
   { nothing below this one is ever changed, but for capitals }
-  if Form = TNormalizer2.NFC then Limit := #$0300 else Limit := #$0080;
+  case Form of
+    TNormalizer2.NFC: Limit := #$0300;
+    TNormalizer2.NFKC, TNormalizer2.NFKD: Limit := #$00A0;
+    TNormalizer2.NFD: Limit := #$00C0;
+  else
+    Limit := #$0080;
+  end;
   Quick := 0;
   while (Quick < S.Len) and (S.Data[Quick] < Limit) do Inc(Quick);
   if Quick = S.Len then
@@ -234,7 +248,10 @@ begin
     { half a pair is read as itself }
     if not ReadUnicodeCharacter(S, I, C) and (Ord(S[I]) and $F800 = $D800) then C := Ord(S[I]);
     M := 0;
-    if Form = TNormalizer2.UTS46 then M := Uts46Mapping(C);
+    case Form of
+      TNormalizer2.UTS46: M := Uts46Mapping(C);
+      TNormalizer2.NFKC, TNormalizer2.NFKD: M := CompatibleDecomposition(C);
+    end;
     case M of
       0: Items.AddDecomposed(C);
       1: ;
@@ -244,7 +261,7 @@ begin
     end;
     Inc(I);
   end;
-  Items.Compose;
+  if not (Form in [TNormalizer2.NFD, TNormalizer2.NFKD]) then Items.Compose;
   Result := '';
   SetLength(Result, Items.N * 2);
   M := 0;

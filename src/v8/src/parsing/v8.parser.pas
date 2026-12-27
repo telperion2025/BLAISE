@@ -661,7 +661,7 @@ implementation
 
 uses
   base.strings.string_number_conversions, v8.ast_function_literal_id_reindexer, v8.conversions, v8.ieee754,
-  v8.rewriter;
+  v8.regexp_error, v8.regexp_parser, v8.rewriter;
 
 { numbers that are written in the script are computed with here }
 {$Q-}{$R-}{$excessprecision off}{$minfpconstprec 64}

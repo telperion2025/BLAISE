@@ -1,0 +1,32 @@
+function t(f){try{let r=f();print(typeof r==='string'?JSON.stringify(r):r===undefined?'undefined':JSON.stringify(r))}catch(e){print(String(e))}}
+let m=(r,s)=>t(()=>{let x=r.exec(s);return x&&[x.index,...x,x.groups&&Object.entries(x.groups),x.indices]});
+m(/a/,'bab');m(/(a+)(b*)/,'caabbc');m(/(?:a|ab)(?:c|bcd)(d*)/,'abcd');m(/(z)((a+)?(b+)?(c))*/,'zaacbbbcac');
+m(/(?=(a+))a*b\1/,'baaabac');m(/(.*?)a(?!(a+)b\2c)\2(.*)/,'baaabaac');m(/(?<=\$)\d+(\.\d*)?/,'x $10.53');
+m(/(?<!\$)\b\d+/,'$12 34');m(/(?<=(\d+)(\d+))$/,'1053');m(/(?<=\1(.))b/,'aab');
+m(/(?<y>\d{4})-(?<m>\d\d)/d,'on 2026-12');m(/(?<a>x)|(?<a>y)/,'y');m(/(?:(?<a>x)|(?<a>y))\k<a>/,'yy');
+m(/a{2,3}?/,'aaaa');m(/a{2,3}/,'aaaa');m(/(a{2}){2}/,'aaaaa');m(/(?:){3}x/,'x');m(/(a*)*/,'b');m(/(?:a*?)*?b/,'aab');m(/(\2a)(b)/,'ab');
+m(/^b/m,'a\nb');m(/a$/m,'a\nb');m(/a.b/,'a\nb');m(/a.b/s,'a\nb');m(/\bfoo\b/,'a foo b');m(/\Boo/,'foo');
+m(/ſ/i,'S');m(/ſ/iu,'S');m(/K/iu,'k');m(/[^x]/iu,'X');m(/\w/iu,'ſ');m(/\W/iu,'ſ');m(/[\W]/iu,'S');m(/ß/iu,'ẞ');m(/Σ/i,'ς');
+m(/\u{1F600}/u,'x😀');m(/./u,'😀');m(/./,'😀');m(/[😀-😂]/u,'😁');m(/^[^x]$/u,'😀');m(/\udf00/u,'\ud83c\udf00');m(/(?<=😀)a/u,'😀a');
+m(/\p{Lu}+/u,'abÉÀ');m(/\p{Script=Greek}/u,'aω');m(/\P{L}/u,'aω1');m(/\p{Emoji_Presentation}/u,'a😀');m(/\p{RGI_Emoji}/v,'👨‍👩‍👧!');
+m(/^\p{Emoji_Keycap_Sequence}$/v,'1️⃣');m(/[\p{L}--[a-z]]/v,'abQ');m(/[\w&&\d]/v,'ab1');m(/[\q{abc|d|}x]/v,'zabc');m(/[^\p{Lu}]/v,'Aa');m(/[[a-z]--[aeiou]]+/v,'aebcd');
+m(/(?i:a)b/,'Ab');m(/(?i:a)b/,'AB');m(/(?-i:a)b/i,'aB');m(/(?s-m:^.)$/m,'\n');m(/(?m:^a)/,'b\na');
+m(/[\b]/,'\b');m(/\cA/,'\x01');m(/\c/,'\\c');m(/[\c]/,'c');m(/\0/,'\0');m(/\07/,'\x07');m(/\8/,'8');m(/(a)\2/,'a\x02');m(/a{/,'a{');m(/a{1/,'a{1');m(/x{,5}/,'x{,5}');m(/\k<a>/,'k<a>');m(/]/,']');m(/}/,'}');
+m(/[a-\d]+/,'a-1');m(/[\s\S]/,'x');m(/[]/,'x');m(/[^]/,'x');m(/\s+/,'a \u00a0\ufeff\u2003b');m(/(?=a)*b/,'b');m(/(?=(a))?ab/,'ab');
+for(let s of ['(','a)','[','a**','\\','(?<a>x)(?<a>y)','(?<a','(?<1>a)','\\k<b>(?<a>x)','a{2,1}','[b-a]','(?<=a)*','*','+','(?','(?a)','(?i-i:a)','(?ii:a)','(?-:a)','(?x:a)','{1}'])t(()=>String(new RegExp(s)));
+for(let s of ['\\k','\\k<a>','{','}',']','\\-','\\u{110000}','\\u{1','\\1','(?=a)*','[a-\\d]','\\p{X}','\\p{Script=Foo}','\\p','\\c','\\00','[\\c]','\\u12','\\xg','a{1','\\_','(a)\\2','[\\1]'])t(()=>String(new RegExp(s,'u')));
+for(let s of ['[a--b&&c]','[(]','[a-z&&b]','[||]','\\p{RGI_Emoji}','\\P{RGI_Emoji}','[^\\p{RGI_Emoji}]','[^\\q{ab}]','[\\q{ab]','[a&&&b]','[&&a]','[a||b]','[a--]','[[a]','[a-b--c]','[~~]'])t(()=>String(new RegExp(s,'v')));
+t(()=>new RegExp('a','gg'));t(()=>new RegExp('a','uv'));t(()=>new RegExp('a','x'));t(()=>eval('/(/'));t(()=>eval('/a/gg'));t(()=>eval('1;/[b-a]/u'));t(()=>eval('if(0){/a**/}'));
+t(()=>[new RegExp('/').source,new RegExp('[/]').source,new RegExp('\n').source,new RegExp('\\\n').source,new RegExp('').source,new RegExp('\\/').source,String(new RegExp('a/b\u2028','gimsuyd'))]);
+t(()=>{let r=/a/y;return[r.exec('ba'),r.lastIndex,(r.lastIndex=1,r.exec('ba')),r.lastIndex]});
+t(()=>{let r=/a/g;r.lastIndex=5;return[r.test('aaa'),r.lastIndex,r.test('aaa'),r.lastIndex,r.test('aaa'),r.lastIndex]});
+t(()=>'aBcaB'.replace(/b/gi,'[$&$`$\'$$$1]'));t(()=>'john smith'.replace(/(\w+)\s(\w+)/,'$2, $1 $3 $03 $01'));t(()=>'2020-01'.replace(/(?<y>\d+)-(?<m>\d+)/,'$<m>/$<y>/$<z>/$<y'));
+t(()=>'abc'.replace(/(b)(?<n>x)?/g,(...a)=>JSON.stringify(a)));t(()=>'aaa'.replace(/a/g,(m,i)=>i));t(()=>'abc'.replace(/(?:)/g,'-'));t(()=>'😀a'.replace(/(?:)/gu,'-'));t(()=>'😀a'.replace(/(?:)/g,'-').length);t(()=>'aaba'.replace(/a/y,'x'));t(()=>'aaba'.replace(/a/gy,'x'));
+t(()=>'a1b2c3'.split(/\d/));t(()=>'a1b2c3'.split(/(\d)/));t(()=>'abc'.split(/(?:)/));t(()=>''.split(/a/));t(()=>''.split(/(?:)/));t(()=>'A<B>bold</B>and'.split(/<(\/)?([^<>]+)>/));t(()=>'abc'.split(/b/,1));t(()=>'aab'.split(/a*?/));t(()=>'aab'.split(/a*/));t(()=>'😀😁'.split(/(?:)/u));
+t(()=>[...'a1b22'.matchAll(/\d+/g)].map(x=>[x.index,x[0]]));t(()=>'ab'.matchAll(/a/));t(()=>'aXbX'.match(/x/gi));t(()=>'ab'.search(/b/));t(()=>'ab'.match(/x/g));
+t(()=>{/(a)(b)?/.exec('xaby');return[RegExp.$1,RegExp.$2,RegExp.$3,RegExp['$&'],RegExp['$`'],RegExp["$'"],RegExp['$+'],RegExp.input,RegExp.lastMatch]});
+t(()=>RegExp.escape('foo-bar(.*) \u2028\ud800😀,_^'));t(()=>RegExp.escape(1));t(()=>RegExp.prototype.toString.call({source:'a',flags:'q'}));t(()=>RegExp.prototype.source);t(()=>RegExp.prototype.global);t(()=>RegExp.prototype.flags);t(()=>Object.getOwnPropertyDescriptor(RegExp.prototype,'global').get.call(1));t(()=>Object.getOwnPropertyDescriptor(RegExp.prototype,'flags').get.call(1));
+t(()=>RegExp.prototype.exec.call(1));t(()=>RegExp.prototype.test.call(1));t(()=>RegExp.prototype[Symbol.split].call(1));t(()=>{let r=/a/;r.exec=()=>1;return r.test('a')});t(()=>{let r=/a/g;r.compile('b','i');return String(r)});t(()=>/a/.compile(/b/,'g'));
+t(()=>Object.getOwnPropertyDescriptor(/a/,'lastIndex'));t(()=>{let r=Object.freeze(/a/g);return r.exec('a')});t(()=>RegExp(/a/g)===RegExp);t(()=>{let r=/a/g;return RegExp(r)===r});t(()=>String(new RegExp(/a/g,'i')));t(()=>String(RegExp({[Symbol.match]:1,source:'q',flags:'m',constructor:RegExp})));
+class R extends RegExp{exec(s){let x=super.exec(s);if(x)x[0]+='!';return x}};t(()=>'aba'.replace(new R('a','g'),'<$&>'));t(()=>'abab'.split(new R('b')));t(()=>'aba'.match(new R('a','g')));t(()=>[...'aba'.matchAll(new R('a','g'))]);
+for(let o of [RegExp,RegExp.prototype,'a'.matchAll(/a/g).__proto__])for(let k of Reflect.ownKeys(o)){let d=Reflect.getOwnPropertyDescriptor(o,k);print(String(k),d.writable,d.enumerable,d.configurable,typeof d.get,typeof d.set,(d.value||d.get||'').name,(d.value||d.get||'').length)}

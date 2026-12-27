@@ -72,11 +72,30 @@ begin
   Result := not ((TRegExpFlag.kUnicode in Flags) and (TRegExpFlag.kUnicodeSets in Flags));
 end;
 
+{ the tree that it makes is thrown away: it is only about the error }
+function VerifySyntax(Pattern: TAstRawString; Flags: TRegExpFlags): TRegExpError;
+var
+  Zone, Before: TZone;
+  Data: TRegExpCompileData;
+begin
+  Before := ActiveZone;
+  Zone := TZone.Create;
+  ActiveZone := Zone;
+  Result := TRegExpError.kNone;
+  if not ParseRegExp(Pattern.Chars, Pattern.Length, False, Flags, Data) then
+    Result := Data.Error;
+  ActiveZone := Before;
+  Zone.Free;
+end;
+
 function TParser.ParseRegExpLiteral: TExpression;
 var
   Start: LongInt;
   Pattern: TAstRawString;
   Flags: TRegExpFlags;
+  Flag: TRegExpFlag;
+  Letters: UnicodeString;
+  Error: TRegExpError;
 begin
   Start := PeekPosition;
   if not FScanner.ScanRegExpPattern then
@@ -93,6 +112,19 @@ begin
     Exit(FNodes.FailureExpression);
   end;
   Next;
+  Error := VerifySyntax(Pattern, Flags);
+  if Error <> TRegExpError.kNone then
+  begin
+    if Error = TRegExpError.kStackOverflow then
+      SetStackOverflow;
+    Letters := '';
+    for Flag in Flags do
+      Letters := Letters + WideChar(kRegExpFlagLetters[Flag]);
+    FErrors.ReportMessageAt(FScanner.Current.Location.Start, FScanner.Current.Location.Stop,
+      TMessageTemplate.kMalformedRegExp, Pattern.Text, Letters, UnicodeString(kRegExpErrorStrings[Error]));
+    FScanner.SetParserError;
+    Exit(FNodes.FailureExpression);
+  end;
   Result := TRegExpLiteral.Create(Pattern, Flags, Start);
 end;
 

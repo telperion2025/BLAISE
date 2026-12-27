@@ -3,7 +3,7 @@
   telperion2025. BSD licence, see licences/v8.txt. }
 unit v8.regexp_flags;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

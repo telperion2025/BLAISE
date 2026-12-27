@@ -4,7 +4,7 @@
   What is different here: only the list of the places that a function needs is there yet. }
 unit v8.feedback_vector;
 
-{$mode delphi}{$H+}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
 
 interface
 

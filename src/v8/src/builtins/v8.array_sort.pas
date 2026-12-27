@@ -1,0 +1,613 @@
+{ v8.array_sort - puts values in order, and leaves those that are equal as they were. After Chromium 150's
+  v8/third_party/v8/builtins/array-sort.tq, which follows Python's listobject.c. Copyright (c) 2001-2026 Python Software
+  Foundation; see licences/python.txt. Pascal version copyright (c) 2026 telperion2025. BSD licence, see
+  licences/v8.txt.
+  It compares the same values in the same order as V8 does, since scripts can see that. }
+unit v8.array_sort;
+
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+
+interface
+
+uses
+  v8.objects;
+
+{ the first Count of a FIXED_ARRAY, among which undefined and holes are not. Comparator may be undefined: then they are
+  compared as strings }
+procedure SortValues(Values: TTagged; Count: LongInt; Comparator: TTagged);
+
+implementation
+
+uses
+  v8.execution, v8.object_, v8.roots, v8.string_;
+
+const
+  { up to so many are put in order one after the other }
+  kMaxBinaryInsertionSortLength = 16;
+  { so often in a row one side must win before whole pieces are moved }
+  kMinGallopWins = 7;
+  kMaxMergePending = 85;
+
+type
+  TSorter = record
+    Comparator: TTagged;
+    Work, Temp: PTagged;
+    TempArray: TTagged;
+    TempLength: LongInt;
+    MinGallop: LongInt;
+    Pending: LongInt;
+    Bases, Lengths, Powers: array[0..kMaxMergePending - 1] of LongInt;
+    function Less(A, B: TTagged): Boolean;
+    procedure BinaryInsertionSort(Low_, Start, High_: LongInt);
+    function CountAndMakeRun(Low_, High_: LongInt): LongInt;
+    procedure NeedTemp(Length: LongInt);
+    procedure PushRun(Base, Length: LongInt);
+    procedure MergeAt(I: LongInt);
+    function GallopLeft(List: PTagged; Key: TTagged; Base, Length, Hint: LongInt): LongInt;
+    function GallopRight(List: PTagged; Key: TTagged; Base, Length, Hint: LongInt): LongInt;
+    procedure MergeLow(BaseA, LengthA, BaseB, LengthB: LongInt);
+    procedure MergeHigh(BaseA, LengthA, BaseB, LengthB: LongInt);
+    procedure Sort(Length: LongInt);
+  end;
+
+function TSorter.Less(A, B: TTagged): Boolean;
+begin
+  if Comparator = UndefinedValue then
+  begin
+    A := ToString(A);
+    Exit(CompareStrings(A, ToString(B)) < 0);
+  end;
+  A := Call(Comparator, UndefinedValue, A, B);
+  if IsSmi(A) then
+    Result := LongInt(A) < 0
+  else
+    Result := ToNumberValue(A) < 0;
+end;
+
+procedure TSorter.BinaryInsertionSort(Low_, Start, High_: LongInt);
+var
+  Left, Right, Middle: LongInt;
+  Pivot: TTagged;
+begin
+  if Start = Low_ then
+    Inc(Start);
+  while Start < High_ do
+  begin
+    Left := Low_;
+    Right := Start;
+    Pivot := Work[Start];
+    while Left < Right do
+    begin
+      Middle := Left + (Right - Left) shr 1;
+      if Less(Pivot, Work[Middle]) then
+        Right := Middle
+      else
+        Left := Middle + 1;
+    end;
+    Move(Work[Left], Work[Left + 1], (Start - Left) * kTaggedSize);
+    Work[Left] := Pivot;
+    Inc(Start);
+  end;
+end;
+
+{ how many from Low_ on are in order already. If each is smaller than the one before they are turned around }
+function TSorter.CountAndMakeRun(Low_, High_: LongInt): LongInt;
+var
+  I, J: LongInt;
+  IsDescending: Boolean;
+  Previous, Current: TTagged;
+begin
+  if Low_ + 1 = High_ then
+    Exit(1);
+  Result := 2;
+  Current := Work[Low_ + 1];
+  IsDescending := Less(Current, Work[Low_]);
+  Previous := Current;
+  for I := Low_ + 2 to High_ - 1 do
+  begin
+    Current := Work[I];
+    if Less(Current, Previous) <> IsDescending then
+      Break;
+    Previous := Current;
+    Inc(Result);
+  end;
+  if IsDescending then
+  begin
+    I := Low_;
+    J := Low_ + Result - 1;
+    while I < J do
+    begin
+      Current := Work[I];
+      Work[I] := Work[J];
+      Work[J] := Current;
+      Inc(I);
+      Dec(J);
+    end;
+  end;
+end;
+
+procedure TSorter.NeedTemp(Length: LongInt);
+begin
+  if TempLength >= Length then
+    Exit;
+  if Length < 32 then
+    Length := 32;
+  TempArray := NewFixedArray(Length);
+  Temp := @FixedArray(TempArray).Items;
+  TempLength := Length;
+end;
+
+procedure TSorter.PushRun(Base, Length: LongInt);
+begin
+  Bases[Pending] := Base;
+  Lengths[Pending] := Length;
+  Inc(Pending);
+end;
+
+procedure TSorter.MergeAt(I: LongInt);
+var
+  BaseA, LengthA, BaseB, LengthB, K: LongInt;
+begin
+  BaseA := Bases[I];
+  LengthA := Lengths[I];
+  BaseB := Bases[I + 1];
+  LengthB := Lengths[I + 1];
+  Lengths[I] := LengthA + LengthB;
+  if I = Pending - 3 then
+  begin
+    Bases[I + 1] := Bases[I + 2];
+    Lengths[I + 1] := Lengths[I + 2];
+  end;
+  Dec(Pending);
+  { those that are where they belong already }
+  K := GallopRight(Work, Work[BaseB], BaseA, LengthA, 0);
+  Inc(BaseA, K);
+  Dec(LengthA, K);
+  if LengthA = 0 then
+    Exit;
+  LengthB := GallopLeft(Work, Work[BaseA + LengthA - 1], BaseB, LengthB, LengthB - 1);
+  if LengthB = 0 then
+    Exit;
+  if LengthA <= LengthB then
+    MergeLow(BaseA, LengthA, BaseB, LengthB)
+  else
+    MergeHigh(BaseA, LengthA, BaseB, LengthB);
+end;
+
+{ where Key belongs, before those that are equal. It begins to look at Hint }
+function TSorter.GallopLeft(List: PTagged; Key: TTagged; Base, Length, Hint: LongInt): LongInt;
+var
+  Last, Offset, Maximum, T: LongInt;
+begin
+  Last := 0;
+  Offset := 1;
+  if Less(List[Base + Hint], Key) then
+  begin
+    Maximum := Length - Hint;
+    while (Offset < Maximum) and Less(List[Base + Hint + Offset], Key) do
+    begin
+      Last := Offset;
+      Offset := Offset shl 1 + 1;
+    end;
+    if Offset > Maximum then
+      Offset := Maximum;
+    Inc(Last, Hint);
+    Inc(Offset, Hint);
+  end
+  else
+  begin
+    Maximum := Hint + 1;
+    while (Offset < Maximum) and not Less(List[Base + Hint - Offset], Key) do
+    begin
+      Last := Offset;
+      Offset := Offset shl 1 + 1;
+    end;
+    if Offset > Maximum then
+      Offset := Maximum;
+    T := Last;
+    Last := Hint - Offset;
+    Offset := Hint - T;
+  end;
+  Inc(Last);
+  while Last < Offset do
+  begin
+    T := Last + (Offset - Last) shr 1;
+    if Less(List[Base + T], Key) then
+      Last := T + 1
+    else
+      Offset := T;
+  end;
+  Result := Offset;
+end;
+
+{ the same, behind those that are equal }
+function TSorter.GallopRight(List: PTagged; Key: TTagged; Base, Length, Hint: LongInt): LongInt;
+var
+  Last, Offset, Maximum, T: LongInt;
+begin
+  Last := 0;
+  Offset := 1;
+  if Less(Key, List[Base + Hint]) then
+  begin
+    Maximum := Hint + 1;
+    while (Offset < Maximum) and Less(Key, List[Base + Hint - Offset]) do
+    begin
+      Last := Offset;
+      Offset := Offset shl 1 + 1;
+    end;
+    if Offset > Maximum then
+      Offset := Maximum;
+    T := Last;
+    Last := Hint - Offset;
+    Offset := Hint - T;
+  end
+  else
+  begin
+    Maximum := Length - Hint;
+    while (Offset < Maximum) and not Less(Key, List[Base + Hint + Offset]) do
+    begin
+      Last := Offset;
+      Offset := Offset shl 1 + 1;
+    end;
+    if Offset > Maximum then
+      Offset := Maximum;
+    Inc(Last, Hint);
+    Inc(Offset, Hint);
+  end;
+  Inc(Last);
+  while Last < Offset do
+  begin
+    T := Last + (Offset - Last) shr 1;
+    if Less(Key, List[Base + T]) then
+      Offset := T
+    else
+      Last := T + 1;
+  end;
+  Result := Offset;
+end;
+
+procedure TSorter.MergeLow(BaseA, LengthA, BaseB, LengthB: LongInt);
+var
+  Dest, CursorTemp, CursorB, Gallop, WinsA, WinsB: LongInt;
+  IsFirst: Boolean;
+
+  procedure TakeB; inline;
+  begin
+    Work[Dest] := Work[CursorB];
+    Inc(Dest);
+    Inc(CursorB);
+    Dec(LengthB);
+  end;
+
+  procedure TakeA; inline;
+  begin
+    Work[Dest] := Temp[CursorTemp];
+    Inc(Dest);
+    Inc(CursorTemp);
+    Dec(LengthA);
+  end;
+
+  { either nothing is left of B, or one of A, which is the last }
+  procedure Finish;
+  begin
+    if LengthB > 0 then
+      Move(Work[CursorB], Work[Dest], LengthB * kTaggedSize);
+    if LengthA > 0 then
+      Move(Temp[CursorTemp], Work[Dest + LengthB], LengthA * kTaggedSize);
+  end;
+
+begin
+  NeedTemp(LengthA);
+  Move(Work[BaseA], Temp^, LengthA * kTaggedSize);
+  Dest := BaseA;
+  CursorTemp := 0;
+  CursorB := BaseB;
+  TakeB;
+  if (LengthB = 0) or (LengthA = 1) then
+  begin
+    Finish;
+    Exit;
+  end;
+  Gallop := MinGallop;
+  repeat
+    WinsA := 0;
+    WinsB := 0;
+    repeat
+      if Less(Work[CursorB], Temp[CursorTemp]) then
+      begin
+        TakeB;
+        Inc(WinsB);
+        WinsA := 0;
+        if LengthB = 0 then
+        begin
+          Finish;
+          Exit;
+        end;
+        if WinsB >= Gallop then
+          Break;
+      end
+      else
+      begin
+        TakeA;
+        Inc(WinsA);
+        WinsB := 0;
+        if LengthA = 1 then
+        begin
+          Finish;
+          Exit;
+        end;
+        if WinsA >= Gallop then
+          Break;
+      end;
+    until False;
+    Inc(Gallop);
+    IsFirst := True;
+    while (WinsA >= kMinGallopWins) or (WinsB >= kMinGallopWins) or IsFirst do
+    begin
+      IsFirst := False;
+      Dec(Gallop);
+      if Gallop < 1 then
+        Gallop := 1;
+      MinGallop := Gallop;
+      WinsA := GallopRight(Temp, Work[CursorB], CursorTemp, LengthA, 0);
+      if WinsA > 0 then
+      begin
+        Move(Temp[CursorTemp], Work[Dest], WinsA * kTaggedSize);
+        Inc(Dest, WinsA);
+        Inc(CursorTemp, WinsA);
+        Dec(LengthA, WinsA);
+        if LengthA <= 1 then
+        begin
+          Finish;
+          Exit;
+        end;
+      end;
+      TakeB;
+      if LengthB = 0 then
+      begin
+        Finish;
+        Exit;
+      end;
+      WinsB := GallopLeft(Work, Temp[CursorTemp], CursorB, LengthB, 0);
+      if WinsB > 0 then
+      begin
+        Move(Work[CursorB], Work[Dest], WinsB * kTaggedSize);
+        Inc(Dest, WinsB);
+        Inc(CursorB, WinsB);
+        Dec(LengthB, WinsB);
+        if LengthB = 0 then
+        begin
+          Finish;
+          Exit;
+        end;
+      end;
+      TakeA;
+      if LengthA = 1 then
+      begin
+        Finish;
+        Exit;
+      end;
+    end;
+    Inc(Gallop);
+    MinGallop := Gallop;
+  until False;
+end;
+
+procedure TSorter.MergeHigh(BaseA, LengthA, BaseB, LengthB: LongInt);
+var
+  Dest, CursorTemp, CursorA, Gallop, WinsA, WinsB: LongInt;
+  IsFirst: Boolean;
+
+  procedure TakeA; inline;
+  begin
+    Work[Dest] := Work[CursorA];
+    Dec(Dest);
+    Dec(CursorA);
+    Dec(LengthA);
+  end;
+
+  procedure TakeB; inline;
+  begin
+    Work[Dest] := Temp[CursorTemp];
+    Dec(Dest);
+    Dec(CursorTemp);
+    Dec(LengthB);
+  end;
+
+  { either nothing is left of A, or one of B, which is the first }
+  procedure Finish;
+  begin
+    if LengthA > 0 then
+      Move(Work[CursorA - LengthA + 1], Work[Dest - LengthA + 1], LengthA * kTaggedSize);
+    if LengthB > 0 then
+      Move(Temp[CursorTemp - LengthB + 1], Work[Dest - LengthA - LengthB + 1], LengthB * kTaggedSize);
+  end;
+
+begin
+  NeedTemp(LengthB);
+  Move(Work[BaseB], Temp^, LengthB * kTaggedSize);
+  Dest := BaseB + LengthB - 1;
+  CursorTemp := LengthB - 1;
+  CursorA := BaseA + LengthA - 1;
+  TakeA;
+  if (LengthA = 0) or (LengthB = 1) then
+  begin
+    Finish;
+    Exit;
+  end;
+  Gallop := MinGallop;
+  repeat
+    WinsA := 0;
+    WinsB := 0;
+    repeat
+      if Less(Temp[CursorTemp], Work[CursorA]) then
+      begin
+        TakeA;
+        Inc(WinsA);
+        WinsB := 0;
+        if LengthA = 0 then
+        begin
+          Finish;
+          Exit;
+        end;
+        if WinsA >= Gallop then
+          Break;
+      end
+      else
+      begin
+        TakeB;
+        Inc(WinsB);
+        WinsA := 0;
+        if LengthB = 1 then
+        begin
+          Finish;
+          Exit;
+        end;
+        if WinsB >= Gallop then
+          Break;
+      end;
+    until False;
+    Inc(Gallop);
+    IsFirst := True;
+    while (WinsA >= kMinGallopWins) or (WinsB >= kMinGallopWins) or IsFirst do
+    begin
+      IsFirst := False;
+      Dec(Gallop);
+      if Gallop < 1 then
+        Gallop := 1;
+      MinGallop := Gallop;
+      WinsA := LengthA - GallopRight(Work, Temp[CursorTemp], BaseA, LengthA, LengthA - 1);
+      if WinsA > 0 then
+      begin
+        Dec(Dest, WinsA);
+        Dec(CursorA, WinsA);
+        Move(Work[CursorA + 1], Work[Dest + 1], WinsA * kTaggedSize);
+        Dec(LengthA, WinsA);
+        if LengthA = 0 then
+        begin
+          Finish;
+          Exit;
+        end;
+      end;
+      TakeB;
+      if LengthB = 1 then
+      begin
+        Finish;
+        Exit;
+      end;
+      WinsB := LengthB - GallopLeft(Temp, Work[CursorA], 0, LengthB, LengthB - 1);
+      if WinsB > 0 then
+      begin
+        Dec(Dest, WinsB);
+        Dec(CursorTemp, WinsB);
+        Move(Temp[CursorTemp + 1], Work[Dest + 1], WinsB * kTaggedSize);
+        Dec(LengthB, WinsB);
+        if LengthB <= 1 then
+        begin
+          Finish;
+          Exit;
+        end;
+      end;
+      TakeA;
+      if LengthA = 0 then
+      begin
+        Finish;
+        Exit;
+      end;
+    end;
+    Inc(Gallop);
+    MinGallop := Gallop;
+  until False;
+end;
+
+{ how deep in the tree of merges the border between two runs is }
+function NodePower(S1, N1, N2, N: Int64): LongInt;
+var
+  A, B: Int64;
+begin
+  Result := 0;
+  A := 2 * S1 + N1;
+  B := A + N1 + N2;
+  repeat
+    Inc(Result);
+    if A >= N then
+    begin
+      Dec(A, N);
+      Dec(B, N);
+    end
+    else if B >= N then
+      Exit;
+    A := A shl 1;
+    B := B shl 1;
+  until False;
+end;
+
+procedure TSorter.Sort(Length: LongInt);
+var
+  Step, Mask, Remainder, Sum, Low_, Remaining, MinRun, Run, Power, N: LongInt;
+begin
+  MinGallop := kMinGallopWins;
+  Remaining := Length;
+  Step := Length;
+  Mask := 0;
+  while Step >= 64 do
+  begin
+    Step := Step shr 1;
+    Mask := Mask shl 1 or 1;
+  end;
+  Remainder := Length and Mask;
+  Sum := 0;
+  Low_ := 0;
+  while Remaining <> 0 do
+  begin
+    Inc(Sum, Remainder);
+    MinRun := Step;
+    if Sum >= Mask + 1 then
+    begin
+      Dec(Sum, Mask + 1);
+      Inc(MinRun);
+    end;
+    Run := CountAndMakeRun(Low_, Low_ + Remaining);
+    if Run < MinRun then
+    begin
+      if MinRun > Remaining then
+        MinRun := Remaining;
+      BinaryInsertionSort(Low_, Low_ + Run, Low_ + MinRun);
+      Run := MinRun;
+    end;
+    if Pending > 0 then
+    begin
+      Power := NodePower(Bases[Pending - 1], Lengths[Pending - 1], Run, Length);
+      while (Pending > 1) and (Powers[Pending - 2] > Power) do
+        MergeAt(Pending - 2);
+      Powers[Pending - 1] := Power;
+    end;
+    PushRun(Low_, Run);
+    Inc(Low_, Run);
+    Dec(Remaining, Run);
+  end;
+  while Pending > 1 do
+  begin
+    N := Pending - 2;
+    if (N > 0) and (Lengths[N - 1] < Lengths[N + 1]) then
+      Dec(N);
+    MergeAt(N);
+  end;
+end;
+
+procedure SortValues(Values: TTagged; Count: LongInt; Comparator: TTagged);
+var
+  S: TSorter;
+begin
+  if Count < 2 then
+    Exit;
+  FillChar(S, SizeOf(S), 0);
+  S.Comparator := Comparator;
+  S.Work := @FixedArray(Values).Items;
+  if Count < kMaxBinaryInsertionSortLength then
+    S.BinaryInsertionSort(0, 0, Count)
+  else
+    S.Sort(Count);
+end;
+
+end.

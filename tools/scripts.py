@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""scripts.py - make tests/scripts_data.inc: the scripts in tests/js, and what V8's d8 prints for them:
+    tools/scripts.py [--check]
+With --check it only says whether they are still the same. Scripts there may use what the language has, and print.
+Copyright (c) 2026 telperion2025. BSD licence, see LICENSE."""
+import os
+import subprocess
+
+import generate
+import v8_shell
+
+FOLDER = generate.ROOT + '/tests/js'
+FLAGS = ['--jitless', '--no-wasm-jitless']
+
+
+def quoted(data):
+    """UTF-8 as a string of Pascal, in lines"""
+    lines, line, plain = [], '', False
+    for byte in data:
+        if 32 <= byte < 127:
+            piece = "''" if byte == 39 else chr(byte)
+            line += piece if plain else "'" + piece
+            plain = True
+        else:
+            line += "'" * plain + '#%d' % byte
+            plain = False
+        if len(line) > 105:
+            lines.append(line + "'" * plain)
+            line, plain = '', False
+    if line or not lines:
+        lines.append((line + "'" * plain) or "''")
+    return ' +\n      '.join(lines)
+
+
+def main():
+    cases = []
+    for name in sorted(os.listdir(FOLDER)):
+        path = '%s/%s' % (FOLDER, name)
+        with open(path, 'rb') as f:
+            source = f.read()
+        printed = subprocess.run([v8_shell.shell(), *FLAGS, name], check=True, stdout=subprocess.PIPE, cwd=FOLDER).stdout
+        cases.append("    (Name: '%s';\n      Source: %s;\n      Printed: %s)" %
+                     (os.path.splitext(name)[0], quoted(source), quoted(printed)))
+    generate.write('scripts_data.inc', '{ Made by tools/scripts.py from tests/js and what V8 makes of it; do not edit. }\n'
+                   'const\n  kScripts: array[0..%d] of TScriptCase = (\n%s);\n' % (len(cases) - 1, ',\n'.join(cases)),
+                   '../tests')
+    generate.finish('the scripts are what V8 gives')
+
+
+main()

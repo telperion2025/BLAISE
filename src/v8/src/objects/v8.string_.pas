@@ -1,0 +1,1091 @@
+{ v8.string_ - strings. After Chromium 150's v8/src/objects/string.*, string-table.*, string-comparator.* and
+  v8/src/strings/string-builder.*, string-search.h. Copyright 2012 the V8 project authors. Pascal version copyright (c)
+  2026 telperion2025. BSD licence, see licences/v8.txt.
+  What is different here: the hash is another one. A TStringBuilder writes into a string that is too long at first and
+  is made shorter in the end, as a cell of the heap may have a rest. }
+unit v8.string_;
+
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+
+interface
+
+uses
+  v8.objects;
+
+const
+  { shorter ones are written out }
+  kMinimumConsLength = 13;
+  kMinimumSliceLength = 13;
+
+type
+  { the characters of a string in one piece. They stay as long as it does }
+  TChars = record
+    Length: LongInt;
+    IsOneByte: Boolean;
+    case LongInt of
+      0: (One: PByte);
+      1: (Two: PWideChar);
+  end;
+
+  { None of it needs to be freed }
+  TStringBuilder = record
+    Buffer: TTagged;
+    Used, Capacity: LongInt;
+    IsOneByte: Boolean;
+    procedure Init(ExpectedLength: LongInt = 32);
+    procedure AddChar(C: Word); inline;
+    procedure AddCodePoint(C: LongWord);
+    procedure AddString(V: TTagged);
+    procedure AddPart(V: TTagged; First, Last: LongInt);
+    procedure AddChars(const C: TChars; First, Last: LongInt);
+    { with nothing but ASCII }
+    procedure AddAscii(Text: PAnsiChar);
+    function Finish: TTagged;
+  private
+    procedure Grow(Needed: LongInt; OneByte: Boolean);
+  end;
+
+var
+  { of characters below 256 }
+  SingleCharacters: array[0..255] of TTagged;
+
+function AllocateOneByte(Length: LongInt; out P: PByte): TTagged;
+function AllocateTwoByte(Length: LongInt; out P: PWideChar): TTagged;
+function NewOneByteString(P: PByte; Length: LongInt): TTagged;
+{ one with bytes if all fit }
+function NewTwoByteString(P: PWideChar; Length: LongInt): TTagged;
+{ of characters below 256 }
+function AsciiString(S: PAnsiChar): TTagged;
+function StringFromUnicode(const S: UnicodeString): TTagged;
+function StringFromUtf8(const S: RawByteString): TTagged;
+function StringFromCharCode(C: LongWord): TTagged; inline;
+function StringFromCodePoint(C: LongWord): TTagged;
+
+function ToUnicodeString(V: TTagged): UnicodeString;
+{ surrogates that are alone become U+FFFD }
+function ToUtf8(V: TTagged): RawByteString;
+
+{ the one string with these characters whose address is compared }
+function Internalize(V: TTagged): TTagged;
+function InternalizeAscii(S: PAnsiChar): TTagged;
+function InternalizeTwoByte(P: PWideChar; Length: LongInt): TTagged;
+{ 0 if there is none }
+function FindInternalized(V: TTagged): TTagged;
+
+{ it becomes one piece if it is not }
+function Chars(V: TTagged): TChars;
+function CharAt(const C: TChars; Index: LongInt): LongWord; inline;
+function CharCodeAt(V: TTagged; Index: LongInt): LongWord;
+{ both halves of a pair of surrogates }
+function CodePointAt(const C: TChars; Index: LongInt): LongWord;
+{ throws if it becomes too long }
+function Concat(A, B: TTagged): TTagged;
+function SubString(V: TTagged; First, Last: LongInt): TTagged;
+function StringEquals(A, B: TTagged): Boolean;
+function CompareStrings(A, B: TTagged): LongInt;
+function CharsEqual(const A: TChars; FirstA: LongInt; const B: TChars; FirstB, Count: LongInt): Boolean;
+{ -1 if it is not there }
+function FindString(const Text, Pattern: TChars; Start: LongInt): LongInt;
+function FindLastString(const Text, Pattern: TChars; Start: LongInt): LongInt;
+
+{ the word with the hash of a string or a symbol }
+function HashOf(V: TTagged): LongWord; inline;
+{ a number below 4294967295 written as scripts write it }
+function AsArrayIndex(V: TTagged; out Index: LongWord): Boolean;
+{ the same up to 2 ** 53 - 1 }
+function AsIntegerIndex(V: TTagged; out Index: Double): Boolean;
+
+implementation
+
+uses
+  v8.roots, v8.heap, v8.isolate, v8.message_template;
+
+const
+  kDeletedEntry = 2;
+
+var
+  { internalized strings. They go if nobody has them }
+  Table: PLongWord;
+  TableCapacity, TableCount: LongInt;
+
+function MapFor(InstanceType: TInstanceType; IsOneByte: Boolean): TTagged; inline;
+begin
+  Result := Maps[TInstanceType(Ord(InstanceType) + Ord(not IsOneByte))];
+end;
+
+function IsOneByteType(InstanceType: TInstanceType): Boolean; inline;
+begin
+  Result := Ord(InstanceType) and 1 = 0;
+end;
+
+procedure CheckLength(Length: Int64); inline;
+begin
+  if Length > kMaxStringLength then
+    ThrowRangeError(TMessageTemplate.kInvalidStringLength);
+end;
+
+function AllocateOneByte(Length: LongInt; out P: PByte): TTagged;
+begin
+  CheckLength(Length);
+  { it may have to become a THIN_ONE_BYTE_STRING }
+  Result := AllocateRaw(Maps[TInstanceType.SEQ_ONE_BYTE_STRING], kStringHeaderSize + PtrUInt(Length));
+  PString(At(Result)).Length := Length;
+  P := @POneByteString(At(Result)).Chars[0];
+end;
+
+function AllocateTwoByte(Length: LongInt; out P: PWideChar): TTagged;
+begin
+  CheckLength(Length);
+  Result := AllocateRaw(Maps[TInstanceType.SEQ_TWO_BYTE_STRING], kStringHeaderSize + PtrUInt(Length) * 2);
+  PString(At(Result)).Length := Length;
+  P := @PTwoByteString(At(Result)).Chars[0];
+end;
+
+function NewOneByteString(P: PByte; Length: LongInt): TTagged;
+var
+  Q: PByte;
+begin
+  if Length <= 1 then
+  begin
+    if Length <= 0 then
+      Exit(EmptyString);
+    Exit(SingleCharacters[P^]);
+  end;
+  Result := AllocateOneByte(Length, Q);
+  Move(P^, Q^, Length);
+end;
+
+function AllOneByte(P: PWideChar; Length: LongInt): Boolean;
+var
+  I: LongInt;
+begin
+  I := 0;
+  while I + 4 <= Length do
+  begin
+    if PQWord(P + I)^ and QWord($FF00FF00FF00FF00) <> 0 then
+      Exit(False);
+    Inc(I, 4);
+  end;
+  while I < Length do
+  begin
+    if Ord(P[I]) > 255 then
+      Exit(False);
+    Inc(I);
+  end;
+  Result := True;
+end;
+
+procedure Narrow(P: PWideChar; Q: PByte; Count: LongInt);
+var
+  I: LongInt;
+begin
+  for I := 0 to Count - 1 do
+    Q[I] := Byte(Ord(P[I]));
+end;
+
+procedure Widen(P: PByte; Q: PWideChar; Count: LongInt);
+var
+  I: LongInt;
+begin
+  for I := 0 to Count - 1 do
+    Q[I] := WideChar(P[I]);
+end;
+
+function NewTwoByteString(P: PWideChar; Length: LongInt): TTagged;
+var
+  Q: PByte;
+  R: PWideChar;
+begin
+  if Length <= 0 then
+    Exit(EmptyString);
+  if AllOneByte(P, Length) then
+  begin
+    if Length = 1 then
+      Exit(SingleCharacters[Ord(P^)]);
+    Result := AllocateOneByte(Length, Q);
+    Narrow(P, Q, Length);
+  end
+  else
+  begin
+    Result := AllocateTwoByte(Length, R);
+    Move(P^, R^, Length * 2);
+  end;
+end;
+
+function AsciiString(S: PAnsiChar): TTagged;
+begin
+  Result := NewOneByteString(PByte(S), StrLen(S));
+end;
+
+function StringFromUnicode(const S: UnicodeString): TTagged;
+begin
+  Result := NewTwoByteString(PWideChar(S), Length(S));
+end;
+
+function StringFromUtf8(const S: RawByteString): TTagged;
+begin
+  Result := StringFromUnicode(UTF8Decode(S));
+end;
+
+function StringFromCharCode(C: LongWord): TTagged;
+var
+  P: PWideChar;
+begin
+  if C < 256 then
+    Exit(SingleCharacters[C]);
+  Result := AllocateTwoByte(1, P);
+  P^ := WideChar(C);
+end;
+
+function StringFromCodePoint(C: LongWord): TTagged;
+var
+  P: PWideChar;
+begin
+  if C < $10000 then
+    Exit(StringFromCharCode(C));
+  Result := AllocateTwoByte(2, P);
+  P[0] := WideChar($D7C0 + C shr 10);
+  P[1] := WideChar($DC00 + C and $3FF);
+end;
+
+{ --- characters --- }
+
+{ writes V to P, which has characters of one byte or two }
+procedure WriteTo(V: TTagged; P: Pointer; IsOneByte: Boolean; First, Last: LongInt);
+var
+  S: PString;
+  Kind: TInstanceType;
+  Border: LongInt;
+
+  procedure Copy(Source: Pointer; SourceIsOneByte: Boolean);
+  begin
+    if SourceIsOneByte then
+    begin
+      if IsOneByte then
+        Move(PByte(Source)[First], P^, Last - First)
+      else
+        Widen(PByte(Source) + First, P, Last - First);
+    end
+    else if IsOneByte then
+      Narrow(PWideChar(Source) + First, P, Last - First)
+    else
+      Move(PWideChar(Source)[First], P^, PtrUInt(Last - First) * 2);
+  end;
+
+begin
+  while First < Last do
+  begin
+    S := At(V);
+    Kind := TypeOf(V);
+    case Kind of
+      TInstanceType.INTERNALIZED_ONE_BYTE_STRING, TInstanceType.SEQ_ONE_BYTE_STRING:
+        begin
+          Copy(@POneByteString(S).Chars[0], True);
+          Exit;
+        end;
+      TInstanceType.INTERNALIZED_TWO_BYTE_STRING, TInstanceType.SEQ_TWO_BYTE_STRING:
+        begin
+          Copy(@PTwoByteString(S).Chars[0], False);
+          Exit;
+        end;
+      TInstanceType.THIN_ONE_BYTE_STRING, TInstanceType.THIN_TWO_BYTE_STRING:
+        V := PThinString(S).Actual;
+      TInstanceType.SLICED_ONE_BYTE_STRING, TInstanceType.SLICED_TWO_BYTE_STRING:
+        begin
+          V := PSlicedString(S).Parent;
+          Inc(First, SmiValue(PSlicedString(S).Offset));
+          Inc(Last, SmiValue(PSlicedString(S).Offset));
+        end;
+    else
+      { the shorter side is a call, so that there are few within each other }
+      Border := StringLength(PConsString(S).First);
+      if Last <= Border then
+        V := PConsString(S).First
+      else if First >= Border then
+      begin
+        V := PConsString(S).Second;
+        Dec(First, Border);
+        Dec(Last, Border);
+      end
+      else if Border - First > Last - Border then
+      begin
+        if IsOneByte then
+          WriteTo(PConsString(S).Second, PByte(P) + (Border - First), True, 0, Last - Border)
+        else
+          WriteTo(PConsString(S).Second, PWideChar(P) + (Border - First), False, 0, Last - Border);
+        V := PConsString(S).First;
+        Last := Border;
+      end
+      else
+      begin
+        WriteTo(PConsString(S).First, P, IsOneByte, First, Border);
+        if IsOneByte then
+          Inc(PByte(P), Border - First)
+        else
+          Inc(PWideChar(P), Border - First);
+        V := PConsString(S).Second;
+        First := 0;
+        Dec(Last, Border);
+      end;
+    end;
+  end;
+end;
+
+{ a string that has its characters itself }
+function Flatten(V: TTagged): TTagged;
+var
+  S: PConsString;
+  P: PByte;
+  Q: PWideChar;
+begin
+  while True do
+  begin
+    S := At(V);
+    case TypeOf(V) of
+      TInstanceType.THIN_ONE_BYTE_STRING, TInstanceType.THIN_TWO_BYTE_STRING:
+        V := PThinString(S).Actual;
+      TInstanceType.CONS_ONE_BYTE_STRING:
+        begin
+          if S.Second <> EmptyString then
+          begin
+            Result := AllocateOneByte(S.Length, P);
+            WriteTo(V, P, True, 0, S.Length);
+            S.First := Result;
+            S.Second := EmptyString;
+            Exit;
+          end;
+          V := S.First;
+        end;
+      TInstanceType.CONS_TWO_BYTE_STRING:
+        begin
+          if S.Second <> EmptyString then
+          begin
+            Result := AllocateTwoByte(S.Length, Q);
+            WriteTo(V, Q, False, 0, S.Length);
+            S.First := Result;
+            S.Second := EmptyString;
+            Exit;
+          end;
+          V := S.First;
+        end;
+    else
+      Exit(V);
+    end;
+  end;
+end;
+
+function Chars(V: TTagged): TChars;
+var
+  Offset: LongInt;
+  Kind: TInstanceType;
+begin
+  Result.Length := StringLength(V);
+  Kind := TypeOf(V);
+  Offset := 0;
+  if Kind > TInstanceType.SEQ_TWO_BYTE_STRING then
+  begin
+    V := Flatten(V);
+    Kind := TypeOf(V);
+    if Kind >= TInstanceType.SLICED_ONE_BYTE_STRING then
+    begin
+      Offset := SmiValue(PSlicedString(At(V)).Offset);
+      V := PSlicedString(At(V)).Parent;
+      Kind := TypeOf(V);
+      { the parent was a flat one, but may have been internalized since }
+      if Kind >= TInstanceType.THIN_ONE_BYTE_STRING then
+      begin
+        V := PThinString(At(V)).Actual;
+        Kind := TypeOf(V);
+      end;
+    end;
+  end;
+  Result.IsOneByte := IsOneByteType(Kind);
+  if Result.IsOneByte then
+    Result.One := @POneByteString(At(V)).Chars[Offset]
+  else
+    Result.Two := @PTwoByteString(At(V)).Chars[Offset];
+end;
+
+function CharAt(const C: TChars; Index: LongInt): LongWord;
+begin
+  if C.IsOneByte then
+    Result := C.One[Index]
+  else
+    Result := Ord(C.Two[Index]);
+end;
+
+function CharCodeAt(V: TTagged; Index: LongInt): LongWord;
+begin
+  case TypeOf(V) of
+    TInstanceType.INTERNALIZED_ONE_BYTE_STRING, TInstanceType.SEQ_ONE_BYTE_STRING:
+      Result := POneByteString(At(V)).Chars[Index];
+    TInstanceType.INTERNALIZED_TWO_BYTE_STRING, TInstanceType.SEQ_TWO_BYTE_STRING:
+      Result := Ord(PTwoByteString(At(V)).Chars[Index]);
+  else
+    Result := CharAt(Chars(V), Index);
+  end;
+end;
+
+function CodePointAt(const C: TChars; Index: LongInt): LongWord;
+var
+  Second: LongWord;
+begin
+  Result := CharAt(C, Index);
+  if (Result and $FC00 = $D800) and (Index + 1 < C.Length) then
+  begin
+    Second := CharAt(C, Index + 1);
+    if Second and $FC00 = $DC00 then
+      Result := (Result - $D7C0) shl 10 + Second and $3FF;
+  end;
+end;
+
+function ToUnicodeString(V: TTagged): UnicodeString;
+begin
+  Result := '';
+  SetLength(Result, StringLength(V));
+  if Result <> '' then
+    WriteTo(V, PWideChar(Result), False, 0, Length(Result));
+end;
+
+function ToUtf8(V: TTagged): RawByteString;
+var
+  C: TChars;
+  I, N: LongInt;
+  Code: LongWord;
+
+  procedure Add(B: LongWord);
+  begin
+    Inc(N);
+    Result[N] := AnsiChar(B);
+  end;
+
+begin
+  C := Chars(V);
+  Result := '';
+  if C.IsOneByte then
+    SetLength(Result, Int64(C.Length) * 2)
+  else
+    SetLength(Result, Int64(C.Length) * 3);
+  N := 0;
+  I := 0;
+  while I < C.Length do
+  begin
+    Code := CodePointAt(C, I);
+    Inc(I);
+    if Code < $80 then
+      Add(Code)
+    else if Code < $800 then
+    begin
+      Add($C0 or Code shr 6);
+      Add($80 or Code and $3F);
+    end
+    else if Code < $10000 then
+    begin
+      if Code and $F800 = $D800 then
+        Code := $FFFD;
+      Add($E0 or Code shr 12);
+      Add($80 or (Code shr 6) and $3F);
+      Add($80 or Code and $3F);
+    end
+    else
+    begin
+      Inc(I);
+      Add($F0 or Code shr 18);
+      Add($80 or (Code shr 12) and $3F);
+      Add($80 or (Code shr 6) and $3F);
+      Add($80 or Code and $3F);
+    end;
+  end;
+  SetLength(Result, N);
+end;
+
+{ --- hashes --- }
+
+{ up to ten digits, and nothing before that is 0 unless it is all }
+function ParseArrayIndex(const C: TChars; out Index: LongWord): Boolean;
+var
+  I: LongInt;
+  Digit: LongWord;
+  Value: QWord;
+begin
+  Index := 0;
+  if (C.Length = 0) or (C.Length > 10) then
+    Exit(False);
+  Digit := CharAt(C, 0) - 48;
+  if (Digit > 9) or ((Digit = 0) and (C.Length > 1)) then
+    Exit(False);
+  Value := Digit;
+  for I := 1 to C.Length - 1 do
+  begin
+    Digit := CharAt(C, I) - 48;
+    if Digit > 9 then
+      Exit(False);
+    Value := Value * 10 + Digit;
+  end;
+  Index := LongWord(Value);
+  Result := Value < kMaxUInt32;
+end;
+
+function HashOfChars(const C: TChars): LongWord;
+var
+  I: LongInt;
+  H, Index: LongWord;
+begin
+  if (C.Length <= 10) and ParseArrayIndex(C, Index) then
+  begin
+    { one that does not fit is still known to be one }
+    if C.Length < 10 then
+      Exit(Index shl kHashShift or kHashIsKnown or kHashIsIndex);
+    Exit(LongWord(Index * $9E3779B1) shr 4 shl kHashShift or kHashIsKnown or kHashIsIndex);
+  end;
+  H := $811C9DC5 + LongWord(C.Length);
+  if C.IsOneByte then
+    for I := 0 to C.Length - 1 do
+      H := LongWord((H xor C.One[I]) * 16777619)
+  else
+    for I := 0 to C.Length - 1 do
+      H := LongWord((H xor Ord(C.Two[I])) * 16777619);
+  H := H xor (H shr 15);
+  Result := H shl kHashShift or kHashIsKnown;
+end;
+
+function MakeHash(V: TTagged): LongWord;
+begin
+  Result := HashOfChars(Chars(V));
+  PName(At(V)).Hash := Result;
+end;
+
+function HashOf(V: TTagged): LongWord;
+begin
+  Result := PName(At(V)).Hash;
+  if Result = 0 then
+    Result := MakeHash(V);
+end;
+
+function AsArrayIndex(V: TTagged; out Index: LongWord): Boolean;
+var
+  Hash: LongWord;
+begin
+  Hash := HashOf(V);
+  if Hash and kHashIsIndex = 0 then
+    Exit(False);
+  if StringLength(V) < 10 then
+  begin
+    Index := Hash shr kHashShift;
+    Exit(True);
+  end;
+  Result := ParseArrayIndex(Chars(V), Index);
+end;
+
+function AsIntegerIndex(V: TTagged; out Index: Double): Boolean;
+var
+  C: TChars;
+  I: LongInt;
+  Digit: LongWord;
+begin
+  C := Chars(V);
+  if (C.Length = 0) or (C.Length > 16) then
+    Exit(False);
+  Index := 0;
+  for I := 0 to C.Length - 1 do
+  begin
+    Digit := CharAt(C, I) - 48;
+    if (Digit > 9) or ((Digit = 0) and (I = 0) and (C.Length > 1)) then
+      Exit(False);
+    Index := Index * 10 + Digit;
+  end;
+  Result := Index <= kMaxSafeInteger;
+end;
+
+{ --- the table --- }
+
+procedure ForgetStrings;
+var
+  I: LongInt;
+begin
+  for I := 0 to TableCapacity - 1 do
+    if (Table[I] and 1 <> 0) and not IsMarked(TTagged(Table[I])) then
+      Table[I] := kDeletedEntry;
+end;
+
+procedure GrowTable;
+var
+  Old: PLongWord;
+  OldCapacity, I: LongInt;
+  J: LongWord;
+begin
+  Old := Table;
+  OldCapacity := TableCapacity;
+  TableCount := 0;
+  for I := 0 to OldCapacity - 1 do
+    if Old[I] and 1 <> 0 then
+      Inc(TableCount);
+  if TableCapacity = 0 then
+    TableCapacity := 4096;
+  while TableCount * 2 >= TableCapacity do
+    TableCapacity := TableCapacity * 2;
+  Table := AllocMem(PtrUInt(TableCapacity) * 4);
+  for I := 0 to OldCapacity - 1 do
+    if Old[I] and 1 <> 0 then
+    begin
+      J := (PName(At(TTagged(Old[I]))).Hash shr kHashShift) and LongWord(TableCapacity - 1);
+      while Table[J] <> 0 do
+        J := (J + 1) and LongWord(TableCapacity - 1);
+      Table[J] := Old[I];
+    end;
+  if Old <> nil then
+    FreeMem(Old);
+end;
+
+function CharsEqual(const A: TChars; FirstA: LongInt; const B: TChars; FirstB, Count: LongInt): Boolean;
+var
+  I: LongInt;
+begin
+  if A.IsOneByte and B.IsOneByte then
+    Exit(CompareByte(A.One[FirstA], B.One[FirstB], Count) = 0);
+  if not A.IsOneByte and not B.IsOneByte then
+    Exit(CompareWord(A.Two[FirstA], B.Two[FirstB], Count) = 0);
+  for I := 0 to Count - 1 do
+    if CharAt(A, FirstA + I) <> CharAt(B, FirstB + I) then
+      Exit(False);
+  Result := True;
+end;
+
+{ where it is, or else -1 }
+function Lookup(const C: TChars; Hash: LongWord): LongInt;
+var
+  J: LongWord;
+  V: TTagged;
+begin
+  J := (Hash shr kHashShift) and LongWord(TableCapacity - 1);
+  while Table[J] <> 0 do
+  begin
+    V := TTagged(Table[J]);
+    if (V and 1 <> 0) and (PString(At(V)).Hash = Hash) and (PString(At(V)).Length = C.Length) and
+      CharsEqual(Chars(V), 0, C, 0, C.Length) then
+      Exit(J);
+    J := (J + 1) and LongWord(TableCapacity - 1);
+  end;
+  Result := -1;
+end;
+
+procedure Insert(V: TTagged; Hash: LongWord);
+var
+  J: LongWord;
+begin
+  if TableCount * 4 >= TableCapacity * 3 then
+    GrowTable;
+  J := (Hash shr kHashShift) and LongWord(TableCapacity - 1);
+  while Table[J] and 1 <> 0 do
+    J := (J + 1) and LongWord(TableCapacity - 1);
+  if Table[J] = 0 then
+    Inc(TableCount);
+  Table[J] := V;
+end;
+
+function Internalize(V: TTagged): TTagged;
+var
+  Kind: TInstanceType;
+  Hash: LongWord;
+  C: TChars;
+  Index: LongInt;
+  P: PString;
+begin
+  P := At(V);
+  Kind := TypeOf(V);
+  if IsInternalized(Kind) then
+    Exit(V);
+  if Kind >= TInstanceType.THIN_ONE_BYTE_STRING then
+    Exit(PThinString(P).Actual);
+  C := Chars(V);
+  Hash := HashOf(V);
+  Index := Lookup(C, Hash);
+  if Index >= 0 then
+    Result := TTagged(Table[Index])
+  else
+  begin
+    if Kind <= TInstanceType.SEQ_TWO_BYTE_STRING then
+    begin
+      { it becomes the one itself }
+      P.Map := MapFor(TInstanceType.INTERNALIZED_ONE_BYTE_STRING, IsOneByteType(Kind));
+      Insert(V, Hash);
+      Exit(V);
+    end;
+    if C.IsOneByte then
+    begin
+      Result := AllocateRaw(Maps[TInstanceType.INTERNALIZED_ONE_BYTE_STRING], kStringHeaderSize + PtrUInt(C.Length));
+      Move(C.One^, POneByteString(At(Result)).Chars[0], C.Length);
+    end
+    else
+    begin
+      Result := AllocateRaw(Maps[TInstanceType.INTERNALIZED_TWO_BYTE_STRING],
+        kStringHeaderSize + PtrUInt(C.Length) * 2);
+      Move(C.Two^, PTwoByteString(At(Result)).Chars[0], PtrUInt(C.Length) * 2);
+    end;
+    PString(At(Result)).Length := C.Length;
+    PString(At(Result)).Hash := Hash;
+    Insert(Result, Hash);
+  end;
+  { a cell has room for this always }
+  PThinString(P).Actual := Result;
+  P.Map := MapFor(TInstanceType.THIN_ONE_BYTE_STRING, IsOneByteType(TypeOf(Result)));
+end;
+
+function FindInternalized(V: TTagged): TTagged;
+var
+  Index: LongInt;
+begin
+  if IsInternalized(TypeOf(V)) then
+    Exit(V);
+  Index := Lookup(Chars(V), HashOf(V));
+  if Index < 0 then
+    Exit(0);
+  Result := TTagged(Table[Index]);
+end;
+
+function InternalizeChars(const C: TChars): TTagged;
+var
+  Hash: LongWord;
+  Index: LongInt;
+  P: PByte;
+  Q: PWideChar;
+begin
+  if Table = nil then
+  begin
+    GrowTable;
+    AddWeakCallback(ForgetStrings);
+    RegisterRoots(@SingleCharacters, 256);
+  end;
+  Hash := HashOfChars(C);
+  Index := Lookup(C, Hash);
+  if Index >= 0 then
+    Exit(TTagged(Table[Index]));
+  if C.IsOneByte then
+  begin
+    Result := AllocateOneByte(C.Length, P);
+    Move(C.One^, P^, C.Length);
+  end
+  else if AllOneByte(C.Two, C.Length) then
+  begin
+    Result := AllocateOneByte(C.Length, P);
+    Narrow(C.Two, P, C.Length);
+  end
+  else
+  begin
+    Result := AllocateTwoByte(C.Length, Q);
+    Move(C.Two^, Q^, C.Length * 2);
+  end;
+  PString(At(Result)).Hash := Hash;
+  PTagged(At(Result))^ := MapFor(TInstanceType.INTERNALIZED_ONE_BYTE_STRING, IsOneByteType(TypeOf(Result)));
+  Insert(Result, Hash);
+end;
+
+function InternalizeAscii(S: PAnsiChar): TTagged;
+var
+  C: TChars;
+begin
+  C.Length := StrLen(S);
+  C.IsOneByte := True;
+  C.One := PByte(S);
+  Result := InternalizeChars(C);
+end;
+
+function InternalizeTwoByte(P: PWideChar; Length: LongInt): TTagged;
+var
+  C: TChars;
+begin
+  C.Length := Length;
+  C.IsOneByte := False;
+  C.Two := P;
+  Result := InternalizeChars(C);
+end;
+
+{ --- new strings from others --- }
+
+function Concat(A, B: TTagged): TTagged;
+var
+  LengthA, LengthB: LongInt;
+  IsOneByte: Boolean;
+  P: PByte;
+  Q: PWideChar;
+  C: PConsString;
+begin
+  LengthA := StringLength(A);
+  LengthB := StringLength(B);
+  if LengthA = 0 then
+    Exit(B);
+  if LengthB = 0 then
+    Exit(A);
+  CheckLength(Int64(LengthA) + LengthB);
+  IsOneByte := IsOneByteType(TypeOf(A)) and IsOneByteType(TypeOf(B));
+  if LengthA + LengthB < kMinimumConsLength then
+  begin
+    if IsOneByte then
+    begin
+      Result := AllocateOneByte(LengthA + LengthB, P);
+      WriteTo(A, P, True, 0, LengthA);
+      WriteTo(B, P + LengthA, True, 0, LengthB);
+    end
+    else
+    begin
+      Result := AllocateTwoByte(LengthA + LengthB, Q);
+      WriteTo(A, Q, False, 0, LengthA);
+      WriteTo(B, Q + LengthA, False, 0, LengthB);
+    end;
+    Exit;
+  end;
+  Result := AllocateRaw(MapFor(TInstanceType.CONS_ONE_BYTE_STRING, IsOneByte), SizeOf(TConsString));
+  C := At(Result);
+  C.Length := LengthA + LengthB;
+  C.First := A;
+  C.Second := B;
+end;
+
+function SubString(V: TTagged; First, Last: LongInt): TTagged;
+var
+  C: TChars;
+  Slice: PSlicedString;
+  Parent: TTagged;
+  Offset: LongInt;
+begin
+  if Last <= First then
+    Exit(EmptyString);
+  if (First = 0) and (Last = StringLength(V)) then
+    Exit(V);
+  C := Chars(V);
+  if Last - First = 1 then
+    Exit(StringFromCharCode(CharAt(C, First)));
+  if Last - First < kMinimumSliceLength then
+  begin
+    if C.IsOneByte then
+      Exit(NewOneByteString(C.One + First, Last - First));
+    Exit(NewTwoByteString(C.Two + First, Last - First));
+  end;
+  Parent := Flatten(V);
+  Offset := First;
+  if (TypeOf(Parent) = TInstanceType.SLICED_ONE_BYTE_STRING) or
+    (TypeOf(Parent) = TInstanceType.SLICED_TWO_BYTE_STRING) then
+  begin
+    Inc(Offset, SmiValue(PSlicedString(At(Parent)).Offset));
+    Parent := PSlicedString(At(Parent)).Parent;
+  end;
+  Result := AllocateRaw(MapFor(TInstanceType.SLICED_ONE_BYTE_STRING, C.IsOneByte), SizeOf(TSlicedString));
+  Slice := At(Result);
+  Slice.Length := Last - First;
+  Slice.Parent := Parent;
+  Slice.Offset := Smi(Offset);
+end;
+
+{ --- comparing --- }
+
+function StringEquals(A, B: TTagged): Boolean;
+var
+  HashA, HashB: LongWord;
+begin
+  if A = B then
+    Exit(True);
+  if StringLength(A) <> StringLength(B) then
+    Exit(False);
+  if IsInternalized(TypeOf(A)) and IsInternalized(TypeOf(B)) then
+    Exit(False);
+  HashA := PName(At(A)).Hash;
+  HashB := PName(At(B)).Hash;
+  if (HashA <> 0) and (HashB <> 0) and (HashA <> HashB) then
+    Exit(False);
+  Result := CharsEqual(Chars(A), 0, Chars(B), 0, StringLength(A));
+end;
+
+function CompareStrings(A, B: TTagged): LongInt;
+var
+  CA, CB: TChars;
+  I, Count: LongInt;
+begin
+  if A = B then
+    Exit(0);
+  CA := Chars(A);
+  CB := Chars(B);
+  Count := CA.Length;
+  if CB.Length < Count then
+    Count := CB.Length;
+  if CA.IsOneByte and CB.IsOneByte then
+  begin
+    Result := CompareByte(CA.One^, CB.One^, Count);
+    if Result <> 0 then
+      Exit;
+  end
+  else
+    for I := 0 to Count - 1 do
+    begin
+      Result := LongInt(CharAt(CA, I)) - LongInt(CharAt(CB, I));
+      if Result <> 0 then
+        Exit;
+    end;
+  Result := CA.Length - CB.Length;
+end;
+
+function FindString(const Text, Pattern: TChars; Start: LongInt): LongInt;
+var
+  I, Last, Found: LongInt;
+  First: LongWord;
+begin
+  if Pattern.Length = 0 then
+    Exit(Start);
+  First := CharAt(Pattern, 0);
+  Last := Text.Length - Pattern.Length;
+  if Text.IsOneByte and (First > 255) then
+    Exit(-1);
+  I := Start;
+  while I <= Last do
+  begin
+    if Text.IsOneByte then
+      Found := IndexByte(Text.One[I], Last - I + 1, First)
+    else
+      Found := IndexWord(Text.Two[I], Last - I + 1, First);
+    if Found < 0 then
+      Exit(-1);
+    Inc(I, Found);
+    if CharsEqual(Text, I + 1, Pattern, 1, Pattern.Length - 1) then
+      Exit(I);
+    Inc(I);
+  end;
+  Result := -1;
+end;
+
+function FindLastString(const Text, Pattern: TChars; Start: LongInt): LongInt;
+begin
+  Result := Text.Length - Pattern.Length;
+  if Start < Result then
+    Result := Start;
+  while (Result >= 0) and not CharsEqual(Text, Result, Pattern, 0, Pattern.Length) do
+    Dec(Result);
+  if Result < 0 then
+    Result := -1;
+end;
+
+{ --- TStringBuilder --- }
+
+procedure TStringBuilder.Init(ExpectedLength: LongInt);
+var
+  P: PByte;
+begin
+  if ExpectedLength < 16 then
+    ExpectedLength := 16;
+  Used := 0;
+  Capacity := ExpectedLength;
+  IsOneByte := True;
+  Buffer := AllocateOneByte(Capacity, P);
+end;
+
+procedure TStringBuilder.Grow(Needed: LongInt; OneByte: Boolean);
+var
+  Next: TTagged;
+  NewCapacity: Int64;
+  P: PByte;
+  Q: PWideChar;
+begin
+  CheckLength(Int64(Used) + Needed);
+  NewCapacity := Capacity;
+  if Int64(Used) + Needed > NewCapacity then
+    NewCapacity := (Int64(Used) + Needed) * 2;
+  if NewCapacity > kMaxStringLength then
+    NewCapacity := kMaxStringLength;
+  if IsOneByte and OneByte then
+  begin
+    Next := AllocateOneByte(NewCapacity, P);
+    Move(POneByteString(At(Buffer)).Chars[0], P^, Used);
+  end
+  else
+  begin
+    Next := AllocateTwoByte(NewCapacity, Q);
+    if IsOneByte then
+      Widen(@POneByteString(At(Buffer)).Chars[0], Q, Used)
+    else
+      Move(PTwoByteString(At(Buffer)).Chars[0], Q^, PtrUInt(Used) * 2);
+    IsOneByte := False;
+  end;
+  Buffer := Next;
+  Capacity := NewCapacity;
+end;
+
+procedure TStringBuilder.AddChar(C: Word);
+begin
+  if (Used = Capacity) or (IsOneByte and (C > 255)) then
+    Grow(1, C <= 255);
+  if IsOneByte then
+    POneByteString(At(Buffer)).Chars[Used] := C
+  else
+    PTwoByteString(At(Buffer)).Chars[Used] := WideChar(C);
+  Inc(Used);
+end;
+
+procedure TStringBuilder.AddCodePoint(C: LongWord);
+begin
+  if C >= $10000 then
+  begin
+    AddChar($D7C0 + C shr 10);
+    AddChar($DC00 + C and $3FF);
+  end
+  else
+    AddChar(C);
+end;
+
+procedure TStringBuilder.AddString(V: TTagged);
+begin
+  AddPart(V, 0, StringLength(V));
+end;
+
+procedure TStringBuilder.AddPart(V: TTagged; First, Last: LongInt);
+var
+  OneByte: Boolean;
+begin
+  if Last <= First then
+    Exit;
+  OneByte := IsOneByteType(TypeOf(V));
+  if (Last - First > Capacity - Used) or (IsOneByte and not OneByte) then
+    Grow(Last - First, OneByte);
+  if IsOneByte then
+    WriteTo(V, @POneByteString(At(Buffer)).Chars[Used], True, First, Last)
+  else
+    WriteTo(V, @PTwoByteString(At(Buffer)).Chars[Used], False, First, Last);
+  Inc(Used, Last - First);
+end;
+
+procedure TStringBuilder.AddChars(const C: TChars; First, Last: LongInt);
+var
+  I: LongInt;
+begin
+  if Last <= First then
+    Exit;
+  if (Last - First > Capacity - Used) or (IsOneByte and not C.IsOneByte) then
+    Grow(Last - First, C.IsOneByte);
+  if IsOneByte then
+    Move(C.One[First], POneByteString(At(Buffer)).Chars[Used], Last - First)
+  else
+    for I := First to Last - 1 do
+      PTwoByteString(At(Buffer)).Chars[Used + I - First] := WideChar(CharAt(C, I));
+  Inc(Used, Last - First);
+end;
+
+procedure TStringBuilder.AddAscii(Text: PAnsiChar);
+begin
+  while Text^ <> #0 do
+  begin
+    AddChar(Ord(Text^));
+    Inc(Text);
+  end;
+end;
+
+function TStringBuilder.Finish: TTagged;
+begin
+  if (Used > 1) and (Used >= Capacity div 2) then
+  begin
+    PString(At(Buffer)).Length := Used;
+    Exit(Buffer);
+  end;
+  if IsOneByte then
+    Result := NewOneByteString(@POneByteString(At(Buffer)).Chars[0], Used)
+  else
+    Result := NewTwoByteString(@PTwoByteString(At(Buffer)).Chars[0], Used);
+end;
+
+end.

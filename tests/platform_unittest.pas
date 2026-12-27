@@ -63,6 +63,24 @@ end;
 
 { What a JavaScript compiler will do: write a function, run it, and write
   another in the same place, which must not run as the first. }
+procedure LowMemory;
+var
+  P: array[0..2] of PByte;
+  I: LongInt;
+begin
+  for I := 0 to 2 do
+  begin
+    P[I] := PlatformMapLow(1 shl 20);
+    EXPECT_TRUE((P[I] <> nil) and (QWord(PtrUInt(P[I])) + 1 shl 20 <= QWord(1) shl 32), 'below 4 GB');
+    EXPECT_EQ(P[I][0] + P[I][1 shl 20 - 1], 0);
+    P[I][0] := I + 1;
+    P[I][1 shl 20 - 1] := I + 1;
+  end;
+  EXPECT_EQ(P[0][0] * 100 + P[1][0] * 10 + P[2][0], 123);
+  for I := 0 to 2 do
+    PlatformUnmap(P[I], 1 shl 20);
+end;
+
 procedure CodeMadeAtRunTime;
 type
   TAdd = function(a, b: LongInt): LongInt;
@@ -204,15 +222,59 @@ begin
   EXPECT_EQ(11111111, Sum);
 end;
 
+{ the common subexpressions would hide it }
+{$push}{$optimization nocse}
+type
+  TValue = type LongWord;
+
+var
+  Kinds: array[0..3] of LongInt = (0, 11, 12, 0);
+
+function IsSmall(V: TValue): Boolean; inline;
+begin
+  Result := V and 1 = 0;
+end;
+
+function IsNumber(V: TValue): Boolean; inline;
+begin
+  Result := (V and 1 = 0) or (Kinds[V shr 1] = 11);
+end;
+
+function Half(V: TValue): LongInt; noinline;
+begin
+  Result := V shr 1;
+end;
+
+function Describe(V, Last: TValue): LongInt;
+begin
+  Result := 0;
+  if V <> Last then
+    Result := Half(Last);
+  if IsSmall(V) or IsNumber(V) then
+    Exit(Half(V));
+  Result := Result + Half(V) + 10;
+end;
+{$pop}
+
+{ two jumps after tests of the same bit }
+procedure TwoTestsOfABit;
+begin
+  EXPECT_EQ(1, Describe(3, 3));
+  EXPECT_EQ(2, Describe(4, 4));
+  EXPECT_EQ(12, Describe(5, 5));
+end;
+
 procedure RegisterTests;
 begin
   TEST('CompilerTest', 'OwnField', OwnField);
   TEST('CompilerTest', 'TwoKnownBounds', TwoKnownBounds);
   TEST('CompilerTest', 'NestedArgument', NestedArgument);
   TEST('CompilerTest', 'CallAtTheEnd', CallAtTheEnd);
+  TEST('CompilerTest', 'TwoTestsOfABit', TwoTestsOfABit);
   TEST('Platform', 'Clock', @Clock);
   TEST('Platform', 'Chance', @Chance);
   TEST('Platform', 'Memory', @Memory);
+  TEST('Platform', 'LowMemory', @LowMemory);
   TEST('Platform', 'CodeMadeAtRunTime', @CodeMadeAtRunTime);
 end;
 

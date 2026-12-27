@@ -28,6 +28,8 @@ function PlatformRandom(Buf: Pointer; Size: SizeInt): Boolean;
 
 { whole pages of zeros that may be read and written; nil when there are none }
 function PlatformMap(Size: PtrUInt): Pointer;
+{ the same, but at an address below 4 GB }
+function PlatformMapLow(Size: PtrUInt): Pointer;
 { code that has been written there can be run once it is paReadExecute }
 function PlatformProtect(At: Pointer; Size: PtrUInt; Access: TPlatformAccess): Boolean;
 function PlatformUnmap(At: Pointer; Size: PtrUInt): Boolean;
@@ -93,6 +95,32 @@ function PlatformMap(Size: PtrUInt): Pointer;
 begin
   Result := fpMmap(nil, Size, PROT_READ or PROT_WRITE, MAP_PRIVATE or MAP_ANONYMOUS, -1, 0);
   if Result = Pointer(-1) then Result := nil;
+end;
+
+var
+  { where to look next }
+  LowAddress: PtrUInt = $40000000;
+
+function PlatformMapLow(Size: PtrUInt): Pointer;
+const
+  Limit = PtrUInt(1) shl 32;
+var
+  Tries: LongInt;
+begin
+  Size := (Size + $FFFF) and not PtrUInt($FFFF);
+  for Tries := 1 to 1024 do
+  begin
+    if LowAddress + Size > Limit then LowAddress := $10000000;
+    { the kernel takes the address if nothing is there }
+    Result := fpMmap(Pointer(LowAddress), Size, PROT_READ or PROT_WRITE,
+      MAP_PRIVATE or MAP_ANONYMOUS or MAP_NORESERVE, -1, 0);
+    if Result = Pointer(-1) then Exit(nil);
+    Inc(LowAddress, Size);
+    if PtrUInt(Result) + Size <= Limit then Exit;
+    fpMunmap(Result, Size);
+    Inc(LowAddress, $1000000);
+  end;
+  Result := nil;
 end;
 
 {$ifdef CPUAARCH64}

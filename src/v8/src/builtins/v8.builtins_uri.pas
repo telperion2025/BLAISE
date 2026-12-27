@@ -1,0 +1,278 @@
+{ v8.builtins_uri - encodeURI and the like. After Chromium 150's v8/src/strings/uri.cc and
+  v8/src/builtins/builtins-global.cc. Copyright 2016 the V8 project authors. Pascal version copyright (c) 2026
+  telperion2025. BSD licence, see licences/v8.txt. }
+unit v8.builtins_uri;
+
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+
+interface
+
+procedure InstallUriFunctions;
+
+implementation
+
+uses
+  v8.builtins, v8.char_predicates, v8.contexts, v8.execution, v8.install, v8.isolate, v8.message_template, v8.messages,
+  v8.object_, v8.objects, v8.string_;
+
+const
+  kLetters = ['A'..'Z', 'a'..'z', '0'..'9'];
+  kMarks = ['-', '_', '.', '!', '~', '*', '''', '(', ')'];
+  kReserved = [';', '/', '?', ':', '@', '&', '=', '+', '$', ',', '#'];
+  kNotEscaped = kLetters + ['@', '*', '_', '+', '-', '.', '/'];
+  kHex: array[0..15] of AnsiChar = '0123456789ABCDEF';
+
+type
+  TAsciiSet = set of AnsiChar;
+
+procedure ThrowMalformed;
+begin
+  ThrowError(TErrorKind.kURIError, TMessageTemplate.kURIMalformed);
+end;
+
+procedure AddByte(var B: TStringBuilder; Value: LongWord); inline;
+begin
+  B.AddChar(Ord('%'));
+  B.AddChar(Ord(kHex[Value shr 4]));
+  B.AddChar(Ord(kHex[Value and 15]));
+end;
+
+function Encode(V: TTagged; const Unescaped: TAsciiSet): TTagged;
+var
+  C: TChars;
+  B: TStringBuilder;
+  I: LongInt;
+  Code: LongWord;
+begin
+  V := ToString(V);
+  C := Chars(V);
+  B.Init(C.Length);
+  I := 0;
+  while I < C.Length do
+  begin
+    Code := CodePointAt(C, I);
+    Inc(I, 1 + Ord(Code > $FFFF));
+    if Code < 128 then
+      if AnsiChar(Code) in Unescaped then
+        B.AddChar(Code)
+      else
+        AddByte(B, Code)
+    else if Code < $800 then
+    begin
+      AddByte(B, $C0 or Code shr 6);
+      AddByte(B, $80 or Code and 63);
+    end
+    else if Code <= $FFFF then
+    begin
+      if Code and $F800 = $D800 then
+        ThrowMalformed;
+      AddByte(B, $E0 or Code shr 12);
+      AddByte(B, $80 or Code shr 6 and 63);
+      AddByte(B, $80 or Code and 63);
+    end
+    else
+    begin
+      AddByte(B, $F0 or Code shr 18);
+      AddByte(B, $80 or Code shr 12 and 63);
+      AddByte(B, $80 or Code shr 6 and 63);
+      AddByte(B, $80 or Code and 63);
+    end;
+  end;
+  Result := B.Finish;
+end;
+
+{ those of Reserved stay as they are written }
+function Decode(V: TTagged; const Reserved: TAsciiSet): TTagged;
+var
+  C: TChars;
+  B: TStringBuilder;
+  I, Start, Count: LongInt;
+  Code, Next, Least: LongWord;
+
+  { of % and two digits }
+  function ReadByte: LongWord;
+  var
+    High_, Low_: LongInt;
+  begin
+    if (I + 3 > C.Length) or (CharAt(C, I) <> Ord('%')) then
+      ThrowMalformed;
+    High_ := HexValue(CharAt(C, I + 1));
+    Low_ := HexValue(CharAt(C, I + 2));
+    if (High_ < 0) or (Low_ < 0) then
+      ThrowMalformed;
+    Inc(I, 3);
+    Result := High_ shl 4 or Low_;
+  end;
+
+begin
+  V := ToString(V);
+  C := Chars(V);
+  B.Init(C.Length);
+  I := 0;
+  while I < C.Length do
+  begin
+    if CharAt(C, I) <> Ord('%') then
+    begin
+      B.AddChar(CharAt(C, I));
+      Inc(I);
+      Continue;
+    end;
+    Start := I;
+    Code := ReadByte;
+    if Code < 128 then
+    begin
+      if AnsiChar(Code) in Reserved then
+        B.AddPart(V, Start, I)
+      else
+        B.AddChar(Code);
+      Continue;
+    end;
+    case Code of
+      $C2..$DF:
+        begin
+          Count := 1;
+          Code := Code and $1F;
+          Least := $80;
+        end;
+      $E0..$EF:
+        begin
+          Count := 2;
+          Code := Code and $F;
+          Least := $800;
+        end;
+      $F0..$F4:
+        begin
+          Count := 3;
+          Code := Code and 7;
+          Least := $10000;
+        end;
+    else
+      ThrowMalformed;
+    end;
+    while Count > 0 do
+    begin
+      Next := ReadByte;
+      if Next and $C0 <> $80 then
+        ThrowMalformed;
+      Code := Code shl 6 or Next and $3F;
+      Dec(Count);
+    end;
+    if (Code < Least) or (Code > $10FFFF) or (Code and $FFFFF800 = $D800) then
+      ThrowMalformed;
+    B.AddCodePoint(Code);
+  end;
+  Result := B.Finish;
+end;
+
+function DecodeUri(const A: TArguments): TTagged;
+begin
+  Result := Decode(A[0], kReserved);
+end;
+
+function DecodeUriComponent(const A: TArguments): TTagged;
+begin
+  Result := Decode(A[0], []);
+end;
+
+function EncodeUri(const A: TArguments): TTagged;
+begin
+  Result := Encode(A[0], kLetters + kMarks + kReserved);
+end;
+
+function EncodeUriComponent(const A: TArguments): TTagged;
+begin
+  Result := Encode(A[0], kLetters + kMarks);
+end;
+
+function Escape(const A: TArguments): TTagged;
+var
+  Shift: LongInt;
+  V: TTagged;
+  C: TChars;
+  B: TStringBuilder;
+  I: LongInt;
+  Code: LongWord;
+begin
+  V := ToString(A[0]);
+  C := Chars(V);
+  B.Init(C.Length);
+  for I := 0 to C.Length - 1 do
+  begin
+    Code := CharAt(C, I);
+    if (Code < 128) and (AnsiChar(Code) in kNotEscaped) then
+      B.AddChar(Code)
+    else if Code < 256 then
+      AddByte(B, Code)
+    else
+    begin
+      B.AddAscii('%u');
+      for Shift := 3 downto 0 do
+        B.AddChar(Ord(kHex[Code shr (Shift * 4) and 15]));
+    end;
+  end;
+  Result := B.Finish;
+end;
+
+function Unescape(const A: TArguments): TTagged;
+var
+  V: TTagged;
+  C: TChars;
+  B: TStringBuilder;
+  I: LongInt;
+  Code: LongWord;
+
+  { of so many digits. False if they are none }
+  function ReadDigits(At, Count: LongInt): Boolean;
+  var
+    J, Digit: LongInt;
+  begin
+    if At + Count > C.Length then
+      Exit(False);
+    Code := 0;
+    for J := At to At + Count - 1 do
+    begin
+      Digit := HexValue(CharAt(C, J));
+      if Digit < 0 then
+        Exit(False);
+      Code := Code shl 4 or LongWord(Digit);
+    end;
+    Result := True;
+  end;
+
+begin
+  V := ToString(A[0]);
+  C := Chars(V);
+  B.Init(C.Length);
+  I := 0;
+  while I < C.Length do
+  begin
+    if CharAt(C, I) = Ord('%') then
+      if (I + 1 < C.Length) and (CharAt(C, I + 1) = Ord('u')) and ReadDigits(I + 2, 4) then
+      begin
+        B.AddChar(Code);
+        Inc(I, 6);
+        Continue;
+      end
+      else if ReadDigits(I + 1, 2) then
+      begin
+        B.AddChar(Code);
+        Inc(I, 3);
+        Continue;
+      end;
+    B.AddChar(CharAt(C, I));
+    Inc(I);
+  end;
+  Result := B.Finish;
+end;
+
+procedure InstallUriFunctions;
+begin
+  InstallFunction(Global, 'decodeURI', DecodeUri, 1);
+  InstallFunction(Global, 'decodeURIComponent', DecodeUriComponent, 1);
+  InstallFunction(Global, 'encodeURI', EncodeUri, 1);
+  InstallFunction(Global, 'encodeURIComponent', EncodeUriComponent, 1);
+  InstallFunction(Global, 'escape', Escape, 1);
+  InstallFunction(Global, 'unescape', Unescape, 1);
+end;
+
+end.

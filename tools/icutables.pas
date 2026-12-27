@@ -521,6 +521,224 @@ begin
   Brackets.Free;
 end;
 
+{ --------------------------------------------- sets of characters --- }
+
+{ The sets that a regular expression can name. Each has the number of its
+  ranges and the number of its strings, then for each range how far it is
+  behind the one before and how long, less one, and then the strings, each
+  with its length. A number has 7 bits in a byte, the lowest first, and the
+  highest bit set if there is more }
+procedure MakeSets;
+type
+  TSet_ = record
+    Names: string;
+    Ranges: TWords;
+    Strings: TWords;
+    StringCount: LongInt;
+  end;
+const
+  Groups: array[0..7] of string = ('C=Cc,Cf,Cn,Co,Cs', 'L=Ll,Lm,Lo,Lt,Lu', 'LC=Ll,Lt,Lu', 'M=Mc,Me,Mn', 'N=Nd,Nl,No',
+    'P=Pc,Pd,Pe,Pf,Pi,Po,Ps', 'S=Sc,Sk,Sm,So', 'Z=Zl,Zp,Zs');
+  { what V8 allows, by the short names }
+  Wanted: array[0..49] of string = ('Alpha', 'AHex', 'Bidi_C', 'Bidi_M', 'CI', 'Cased', 'CWCF', 'CWCM', 'CWL', 'CWKCF',
+    'CWT', 'CWU', 'Dash', 'DI', 'Dep', 'Dia', 'Emoji', 'EComp', 'EBase', 'EMod', 'EPres', 'ExtPict', 'Ext', 'Gr_Base',
+    'Gr_Ext', 'Hex', 'IDC', 'IDS', 'Ideo', 'IDSB', 'IDST', 'Join_C', 'LOE', 'Lower', 'Math', 'NChar', 'Pat_Syn',
+    'Pat_WS', 'QMark', 'Radical', 'RI', 'STerm', 'SD', 'Term', 'UIdeo', 'Upper', 'VS', 'WSpace', 'XIDC', 'XIDS');
+var
+  F: TStringList; Sets: array of TSet_; Index: TStringList; Bytes, Starts: TWords; Line, S, V, Key, Names: string;
+  P: array of string; I, J, N, A, B: LongInt; T: TText;
+
+  function SetFor(const Name: string): LongInt;
+  begin
+    Result := Index.IndexOf(Name);
+    if Result >= 0 then Exit(PtrInt(Index.Objects[Result]));
+    Result := Length(Sets);
+    SetLength(Sets, Result + 1);
+    Sets[Result] := Default(TSet_);
+    Sets[Result].Names := Name;
+    Index.AddObject(Name, TObject(PtrInt(Result)));
+  end;
+
+  { they come in order }
+  procedure AddRange(const Name: string; A, B: LongInt);
+  var H: LongInt;
+  begin
+    with Sets[SetFor(Name)] do
+    begin
+      H := High(Ranges);
+      if (H > 0) and (Ranges[H] + 1 = LongWord(A)) then Ranges[H] := B
+      else Ranges := Concat(Ranges, [LongWord(A), LongWord(B)]);
+    end;
+  end;
+
+  procedure Number(N: LongWord);
+  begin
+    while N > 127 do
+    begin
+      Bytes := Concat(Bytes, [N and 127 or 128]);
+      N := N shr 7;
+    end;
+    Bytes := Concat(Bytes, [N]);
+  end;
+
+type
+  TState = record
+    gc, sc, scx: string;
+    Binary: array[0..49] of Boolean;
+  end;
+var
+  Defaults, Block, Props: TState; States: array of TState; Owner: array of LongInt; BlockA, BlockB: LongInt; Kind:
+    string;
+  Last: LongWord;
+
+  procedure Put(const Names: string);
+  begin
+    if SetFor(Names) >= 0 then AddRange(Names, A, B);
+  end;
+
+begin
+  Index := TStringList.Create;
+  Index.Sorted := True;
+  Index.CaseSensitive := True;
+  Sets := nil;
+  States := nil;
+  Owner := nil;
+  SetLength(Owner, LastCode + 1);
+  F := TStringList.Create;
+  F.LoadFromFile(Src + '/ppucd.txt');
+  Defaults := Default(TState);
+  Defaults.scx := '<script>';
+  Block := Defaults;
+  BlockA := -1;
+  BlockB := -1;
+  for Line in F do
+  begin
+    P := Line.Split([';']);
+    if Length(P) < 2 then Continue;
+    Kind := P[0];
+    if (Kind <> 'defaults') and (Kind <> 'block') and (Kind <> 'unassigned') and (Kind <> 'cp') then Continue;
+    ParseRange(P[1], A, B);
+    if (Kind = 'cp') and (A >= BlockA) and (B <= BlockB) then Props := Block else Props := Defaults;
+    for I := 2 to High(P) do
+    begin
+      N := Pos('=', P[I]);
+      V := Copy(P[I], N + 1, MaxInt);
+      Key := Copy(P[I], 1, N - 1);
+      if Key = 'gc' then Props.gc := V
+      else if Key = 'sc' then Props.sc := V
+      else if Key = 'scx' then Props.scx := V
+      else if (Key = '') and (V <> '') then
+        for J := 0 to High(Wanted) do
+          if V = Wanted[J] then Props.Binary[J] := True
+          else if (V[1] = '-') and (Copy(V, 2, MaxInt) = Wanted[J]) then Props.Binary[J] := False;
+    end;
+    if Kind = 'defaults' then Defaults := Props;
+    if Kind = 'block' then
+    begin
+      Block := Props;
+      BlockA := A;
+      BlockB := B;
+    end;
+    SetLength(States, Length(States) + 1);
+    States[High(States)] := Props;
+    for I := A to B do Owner[I] := High(States);
+  end;
+  B := -1;
+  while B < LastCode do
+  begin
+    A := B + 1;
+    B := A;
+    while (B < LastCode) and (Owner[B + 1] = Owner[A]) do Inc(B);
+    Props := States[Owner[A]];
+    Put('gc=' + Props.gc);
+    for S in Groups do
+      if Pos(Props.gc, Copy(S, Pos('=', S), MaxInt)) > 0 then Put('gc=' + Copy(S, 1, Pos('=', S) - 1));
+    Put('sc=' + Props.sc);
+    if Props.scx = '<script>' then Put('scx=' + Props.sc)
+    else
+      for S in Props.scx.Split([' ']) do Put('scx=' + S);
+    for J := 0 to High(Wanted) do
+      if Props.Binary[J] then Put(Wanted[J]);
+  end;
+  for S in ['emoji-sequences.txt', 'emoji-zwj-sequences.txt'] do
+  begin
+    F.LoadFromFile(Src + '/' + S);
+    for Line in F do
+    begin
+      if (Line = '') or (Line[1] = '#') then Continue;
+      P := Line.Split([';']);
+      V := Trim(P[1]);
+      T := nil;
+      if (Pos('..', P[0]) = 0) then T := ParseText(P[0]);
+      if Length(T) <= 1 then
+      begin
+        ParseRange(P[0], A, B);
+        Put(V);
+        Continue;
+      end;
+      N := SetFor(V);
+      Inc(Sets[N].StringCount);
+      Sets[N].Strings := Concat(Sets[N].Strings, [LongWord(Length(T))]);
+      for A in T do Sets[N].Strings := Concat(Sets[N].Strings, [LongWord(A)]);
+    end;
+  end;
+  { all the names of each }
+  F.LoadFromFile(Src + '/ppucd.txt');
+  for Line in F do
+  begin
+    P := Line.Split([';']);
+    if Length(P) < 4 then Continue;
+    Names := '';
+    if P[0] = 'property' then
+    begin
+      I := 2;
+      Key := '';
+    end
+    else if (P[0] = 'value') and ((P[1] = 'gc') or (P[1] = 'sc')) then
+    begin
+      I := 2;
+      Key := P[1] + '=';
+    end
+    else Continue;
+    for J := I to High(P) do
+      if (P[J] <> '') and (Pos(',' + Key + P[J] + ',', Names + ',') = 0) then Names := Names + ',' + Key + P[J];
+    if Index.IndexOf(Key + P[I]) >= 0 then Sets[SetFor(Key + P[I])].Names := Copy(Names, 2, MaxInt);
+    if (Key = 'sc=') and (Index.IndexOf('scx=' + P[I]) >= 0) then
+      Sets[SetFor('scx=' + P[I])].Names := StringReplace(Copy(Names, 2, MaxInt), 'sc=', 'scx=', [rfReplaceAll]);
+  end;
+  F.Free;
+  Bytes := nil;
+  Starts := nil;
+  Names := '';
+  for I := 0 to High(Sets) do
+    with Sets[I] do
+    begin
+      Starts := Concat(Starts, [LongWord(Length(Bytes))]);
+      Number(Length(Ranges) div 2);
+      Number(StringCount);
+      Last := 0;
+      for J := 0 to Length(Ranges) div 2 - 1 do
+      begin
+        Number(Ranges[2 * J] - Last);
+        Number(Ranges[2 * J + 1] - Ranges[2 * J]);
+        Last := Ranges[2 * J + 1] + 1;
+      end;
+      for J := 0 to High(Strings) do Number(Strings[J]);
+    end;
+  Start('icu.uniset_data - the sets of characters that have names.',
+    'ppucd.txt, emoji-sequences.txt and emoji-zwj-sequences.txt');
+  Output_.Add('  { the names of each, separated by commas }');
+  Output_.Add(Format('  kSetNames: array[0..%d] of PAnsiChar = (', [High(Sets)]));
+  for I := 0 to High(Sets) do Output_.Add('    ' + QuotedStr(Sets[I].Names) + Copy(',', 1, Ord(I < High(Sets))));
+  Output_.Add('  );');
+  Output_.Add('  { where in kSetBytes each starts }');
+  WriteWords('kSetStarts', Starts, 'LongWord');
+  WriteWords('kSetBytes', Bytes, 'Byte');
+  WriteLn('Sets: ', Length(Bytes), ' bytes');
+  Finish('icu.uniset_data.inc');
+  Index.Free;
+end;
+
 { --------------------------------------------- upper and lower case --- }
 
 { What is different from the character itself, as there are few ways to be
@@ -576,8 +794,8 @@ begin
   Start('icu.ucase_data - upper and lower case, and case folding.', 'ppucd.txt');
   Output_.Add('  { which of kCases it is }');
   WriteTable('Case', Values);
-  Output_.Add('  { what is to be added for lower case, upper case, title case and folded case, one character for one; and where')
-    ;
+  Output_.Add('  { what is to be added for lower case, upper case, title case and folded case, one character ' +
+    'for one; and where');
   Output_.Add('    in kCaseTexts the same are if they are several characters, or 0 }');
   Output_.Add(Format('  kCases: array[0..%d, 0..7] of LongInt = (', [Known.Count - 1]));
   for I := 0 to Known.Count - 1 do Output_.Add('    (' + Known[I] + ')' + Copy(',', 1, Ord(I < Known.Count - 1)));
@@ -591,9 +809,12 @@ end;
 { ------------------------------------------------------ normalization --- }
 
 procedure MakeNormalization;
+type
+  TTexts = array of TText;
 var
-  F: TStringList; Line, S: string; A, B, C, I, P: LongInt; Classes_, Decompositions, Mappings: TValues; Pool: TPool;
-  Direct: array of TText; RoundTrip: array of Boolean; Pairs: TStringList; T: TText; Lines: SizeInt;
+  F: TStringList; Line, S: string; A, B, C, I, P: LongInt; Classes_, Decompositions, Mappings, Compatible: TValues;
+    Pool: TPool;
+  Direct, Loose, Swap_: TTexts; RoundTrip: array of Boolean; Pairs: TStringList; T: TText; Lines: SizeInt;
 
   { all the way down }
   function Decompose(const T: TText): TText;
@@ -664,6 +885,35 @@ begin
     else I := Pool.Add(Decompose(T));
     for C := A to B do Mappings[C] := I;
   end;
+  F.LoadFromFile(Src + '/nfkc.txt');
+  Compatible := nil;
+  SetLength(Compatible, LastCode + 1);
+  Loose := Copy(Direct);
+  for Line in F do
+  begin
+    S := Line;
+    P := Pos('#', S);
+    if P > 0 then SetLength(S, P - 1);
+    S := Trim(S);
+    P := Pos('>', S);
+    if (P = 0) or (S[1] = '*') then Continue;
+    ParseRange(Copy(S, 1, P - 1), A, B);
+    T := ParseText(Copy(S, P + 1, MaxInt));
+    for C := A to B do Loose[C] := T;
+  end;
+  { also those that have a canonical decomposition into something that has another one }
+  Swap_ := Direct;
+  Direct := Loose;
+  Loose := Swap_;
+  for C := 0 to LastCode do
+    if Direct[C] <> nil then
+    begin
+      I := Pool.Add(Decompose([C]));
+      if I <> Decompositions[C] then Compatible[C] := I;
+    end;
+  Swap_ := Direct;
+  Direct := Loose;
+  Loose := Swap_;
   { What two characters are together must not be mapped, unless one of the two
     is: ICU would not put them together then, and we would }
   for S in Pairs do
@@ -672,13 +922,16 @@ begin
       Fail(S + ' would need an exception');
   F.Free;
 
-  Start('icu.normalizer2_data - Unicode''s normalization form C, and the mapping of UTS #46.', 'nfc.txt and uts46.txt');
+  Start('icu.normalizer2_data - Unicode''s normalization forms, and the mapping of UTS #46.',
+    'nfc.txt, nfkc.txt and uts46.txt');
   Output_.Add('  { the canonical combining class }');
   WriteTable('Ccc', Classes_);
   Output_.Add('  { where in kTexts the canonical decomposition is, to the end; 0 if there is none }');
   WriteTable('Decomposition', Decompositions);
   Output_.Add('  { the same for UTS #46. 1 is nothing at all, and 2 a character that may not be there }');
   WriteTable('Uts46', Mappings);
+  Output_.Add('  { the compatibility decomposition, where it is not the canonical one }');
+  WriteTable('Compatible', Compatible);
   Output_.Add('  { each with its length before it, in UTF-16 }');
   WriteWords('kTexts', Pool.Words, 'Word');
   Output_.Add('  { the first, the second, and what they are together; in order }');
@@ -726,6 +979,7 @@ begin
   Dst := ParamStr(2);
   Header := TStringList.Create;
   MakeProperties;
+  MakeSets;
   MakeCase;
   MakeNormalization;
 end.

@@ -27,6 +27,8 @@ function PlatformRandom(Buf: Pointer; Size: SizeInt): Boolean;
 
 { whole pages of zeros that may be read and written; nil when there are none }
 function PlatformMap(Size: PtrUInt): Pointer;
+{ the same, but at an address below 4 GB, as all are here }
+function PlatformMapLow(Size: PtrUInt): Pointer;
 { code that has been written there can be run once it is paReadExecute }
 function PlatformProtect(At: Pointer; Size: PtrUInt; Access: TPlatformAccess): Boolean;
 function PlatformUnmap(At: Pointer; Size: PtrUInt): Boolean;
@@ -105,6 +107,11 @@ end;
 function PlatformMap(Size: PtrUInt): Pointer;
 begin
   Result := mmap(nil, Size, PROT_READ or PROT_WRITE, MAP_PRIVATE or MAP_ANON, -1, 0);
+end;
+
+function PlatformMapLow(Size: PtrUInt): Pointer;
+begin
+  Result := PlatformMap(Size);
 end;
 
 { the kernel sees to the caches when memory becomes code }

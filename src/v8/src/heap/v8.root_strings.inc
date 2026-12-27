@@ -1,0 +1,35 @@
+{ strings that are always there: their names here, and what they are }
+type
+  TRootString = (sEmpty, sUndefined, sNull, sTrue, sFalse, sObject, sBoolean, sNumber, sString, sSymbol, sBigint,
+    sFunction, sHole, sUninitialized, sLength, sName, sPrototype, sConstructor, sArguments, sCaller, sCallee, sMessage,
+    sStack, sCause, sErrors, sError, sSuppressed, sValue, sWritable, sEnumerable, sConfigurable, sGet, sSet, sNext,
+    sDone, sReturn, sThrow, sToString, sValueOf, sToJSON, sIndex, sInput, sIndices, sGroups, sLastIndex, sSource,
+    sFlags, sGlobal, sIgnoreCase, sMultiline, sSticky, sUnicode, sUnicodeSets, sDotAll, sHasIndices, sExec, sRaw,
+    sThen, sResolve, sReject, sPromise, sProxy, sRevoke, sApply, sConstruct, sDefineProperty, sDeleteProperty,
+    sGetOwnPropertyDescriptor, sGetPrototypeOf, sHas, sIsExtensible, sOwnKeys, sPreventExtensions, sSetPrototypeOf,
+    sAnonymous, sDefault, sStarDefault, sNative, sDotResult, sThis, sNewTarget, sGlobalThis, sNaN, sInfinity,
+    sMinusInfinity, sZero, sOne, sObjectObject, sObjectArray, sObjectFunction, sObjectUndefined, sObjectNull,
+    sObjectArguments, sObjectBoolean, sObjectDate, sObjectError, sObjectNumber, sObjectRegExp, sObjectString,
+    sUnderscoreProto, sEval, sBound, sJoin, sConcat, sSlice, sAdd, sSize, sKeys, sStatus, sReason, sFulfilled,
+    sRejected, sDot, sComma, sMaxByteLength, sIsConcatSpreadable, sGetSpace, sSetSpace, sEnumerate, sFromIterator,
+    sStaticInitializer, sInstanceMembersInitializer, sLiteral, sLess, sPlus, sMinus, sMode, sLongest, sShortest,
+    sStrict, sPadding, sRawJSON, sWith, sType, sIsArray,
+    sStackTraceLimit);
+
+const
+  kRootStrings: array[TRootString] of PAnsiChar = ('', 'undefined', 'null', 'true', 'false', 'object', 'boolean',
+    'number', 'string', 'symbol', 'bigint', 'function', 'hole', 'uninitialized', 'length', 'name', 'prototype',
+    'constructor', 'arguments', 'caller', 'callee', 'message', 'stack', 'cause', 'errors', 'error', 'suppressed',
+    'value', 'writable', 'enumerable', 'configurable', 'get', 'set', 'next', 'done', 'return', 'throw', 'toString',
+    'valueOf', 'toJSON', 'index', 'input', 'indices', 'groups', 'lastIndex', 'source', 'flags', 'global', 'ignoreCase',
+    'multiline', 'sticky', 'unicode', 'unicodeSets', 'dotAll', 'hasIndices', 'exec', 'raw', 'then', 'resolve',
+    'reject', 'promise', 'proxy', 'revoke', 'apply', 'construct', 'defineProperty', 'deleteProperty',
+    'getOwnPropertyDescriptor', 'getPrototypeOf', 'has', 'isExtensible', 'ownKeys', 'preventExtensions',
+    'setPrototypeOf', 'anonymous', 'default', '*default*', 'native', '.result', 'this', 'new.target', 'globalThis',
+    'NaN', 'Infinity', '-Infinity', '0', '1', '[object Object]', '[object Array]', '[object Function]',
+    '[object Undefined]', '[object Null]', '[object Arguments]', '[object Boolean]', '[object Date]',
+    '[object Error]', '[object Number]', '[object RegExp]', '[object String]', '__proto__', 'eval', 'bound ', 'join',
+    'concat', 'slice', 'add', 'size', 'keys', 'status', 'reason', 'fulfilled', 'rejected', '.', ',', 'maxByteLength',
+    'isConcatSpreadable', 'get ', 'set ', 'enumerate', 'fromIterator', '<static_initializer>',
+    '<instance_members_initializer>', 'literal', '<', '+', '-', 'mode', 'longest', 'shortest', 'strict', 'padding',
+    'rawJSON', 'with', 'type', 'isArray', 'stackTraceLimit');

@@ -16,7 +16,10 @@ done <<'SUMS'
 bccc5a5ca1baea3de767e8266d59ffa13ff99595bea37ca82415851386f57dbd data/unidata/ppucd.txt
 a274f51047c087e5190792ec3a3bea9dff6dfd7155f61f88b2c476205f460c92 data/unidata/norm2/nfc.txt
 e833f817eaefbb4949620c2f8a4510746eaa48f1ed239cb1d3893af2770dd035 data/unidata/norm2/uts46.txt
+c588a09b872baa13c5367cf8f1ea0d5d26fff1e3302b040e847f6b7cb3f91198 data/unidata/norm2/nfkc.txt
 911b76cdee1723f681fcee98994bc09b8f32a4b8f4d00461ad0bed810ec86cea common/unicode/uchar.h
+12cc8267dc33cbd11ed32bcf6fc5dc2ad9c7a77bae1bdfba2f41b1b9b3ead8dd data/unidata/emoji-sequences.txt
+5b25441daed2322b068c5e70cda522946a4f0274df864445a1965a92e5fc5cad data/unidata/emoji-zwj-sequences.txt
 293adf40390583c1c5394d3dc1794ed1669e8356cdf292ca5eaac145a2a5d1e0 common/unicode/uscript.h
 SUMS
 W=$(mktemp -d)

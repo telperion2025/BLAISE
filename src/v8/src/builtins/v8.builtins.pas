@@ -1,0 +1,67 @@
+{ v8.builtins - the list of functions of scripts that are written in Pascal. After Chromium 150's
+  v8/src/builtins/builtins.* and builtins-utils.h. Copyright 2012 the V8 project authors. Pascal version copyright (c)
+  2026 telperion2025. BSD licence, see licences/v8.txt. }
+unit v8.builtins;
+
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+
+interface
+
+uses
+  v8.objects;
+
+type
+  TArguments = record
+    Callee, Receiver: TTagged;
+    { undefined if it is not called with new }
+    NewTarget: TTagged;
+    { one behind the other, without the receiver }
+    Items: PTagged;
+    Count: LongInt;
+  private
+    function GetValue(Index: LongInt): TTagged; inline;
+  public
+    function IsConstructCall: Boolean; inline;
+    { undefined for those that are not there }
+    property Values[Index: LongInt]: TTagged read GetValue; default;
+  end;
+
+  { It may throw. So it must have no strings or dynamic arrays of Pascal while it calls others }
+  TBuiltin = function(const Args: TArguments): TTagged;
+
+var
+  Builtins: array of TBuiltin;
+
+function RegisterBuiltin(Code: TBuiltin): LongInt;
+
+implementation
+
+uses
+  v8.roots;
+
+var
+  BuiltinCount: LongInt;
+
+function TArguments.GetValue(Index: LongInt): TTagged;
+begin
+  if Index < Count then
+    Result := Items[Index]
+  else
+    Result := UndefinedValue;
+end;
+
+function TArguments.IsConstructCall: Boolean;
+begin
+  Result := NewTarget <> UndefinedValue;
+end;
+
+function RegisterBuiltin(Code: TBuiltin): LongInt;
+begin
+  Result := BuiltinCount;
+  if BuiltinCount = Length(Builtins) then
+    SetLength(Builtins, BuiltinCount + 1024);
+  Builtins[BuiltinCount] := Code;
+  Inc(BuiltinCount);
+end;
+
+end.

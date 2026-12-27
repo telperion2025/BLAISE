@@ -75,7 +75,7 @@ Chromium has parts of its own from others. These come from [ICU](https://icu.uni
 | --- | --- |
 | `src/third_party/icu/icu.punycode.pas` | `source/common/punycode.cpp` |
 | `src/third_party/icu/icu.uts46.pas` | `source/common/uts46.cpp` |
-| `src/third_party/icu/icu.uchar.pas`, `icu.normalizer2.pas` | Written for BLAISE, to answer as `uchar.h` and `normalizer2.h` do |
+| `src/third_party/icu/icu.uchar.pas`, `icu.normalizer2.pas`, `icu.uniset.pas` | Written for BLAISE, to answer as `uchar.h`, `normalizer2.h` and `uniset.h` do |
 | `src/third_party/icu/icu.uscript.pas` | Written for BLAISE, to answer as `uscript.h` does |
 | `src/third_party/icu/icu.uchar_data.inc`, `icu.normalizer2_data.inc`, `icu.uscript_data.inc`, `icu.ucase_data.inc` | Made by `tools/icu.sh` from `icu4c/source/data/unidata/ppucd.txt`, `norm2/nfc.txt` and `norm2/uts46.txt` |
 | `src/third_party/icu/icu.ublock_codes.inc`, `icu.uscript_codes.inc` | Made by `tools/icu.sh` from `source/common/unicode/uchar.h` and `uscript.h` |
@@ -416,25 +416,80 @@ V8 is in Chromium's folder `v8`, under its own BSD licence: `licences/v8.txt`. T
 | `ast/v8.ast_value_factory.pas` | `ast/ast-value-factory.*` |
 | `ast/v8.modules.pas` | `ast/modules.*` and `parsing/import-attributes.*` |
 | `ast/v8.prettyprinter.pas` | `ast/prettyprinter.*` and the printing part of `scopes.cc` |
+| `builtins/v8.array_sort.pas` | `v8/third_party/v8/builtins/array-sort.tq`, which follows Python's `listobject.c`: `licences/python.txt` |
+| `builtins/v8.builtins.pas` | `builtins/builtins.*` and `builtins-utils.h` |
+| `builtins/v8.builtins_array.pas` | `builtins/builtins-array.cc`, `builtins-array-gen.cc` and `array-*.tq` |
+| `builtins/v8.builtins_async.pas` | `builtins/builtins-async-gen.cc`, `builtins-async-function-gen.cc`, `builtins-async-generator-gen.cc`, `builtins-async-iterator-gen.cc`, `array-from-async.tq` and `iterator.tq` |
+| `builtins/v8.builtins_collections.pas` | `builtins/builtins-collections-gen.cc`, `collections.tq`, `map-groupby.tq`, `set-*.tq`, `weak-ref.tq`, `finalization-registry.tq` and `builtins-weak-refs.cc` |
+| `builtins/v8.builtins_error.pas` | `builtins/builtins-error.cc` and `suppressed-error.tq` |
+| `builtins/v8.builtins_function.pas` | `builtins/builtins-function.cc`, `function.tq` and `builtins-function-gen.cc` |
+| `builtins/v8.builtins_iterator.pas` | `builtins/iterator-helpers.tq`, `iterator-from.tq`, `iterator.tq` and `builtins-generator-gen.cc` |
+| `builtins/v8.builtins_json.pas` | `json/json-parser.*`, `json-stringifier.*`, `objects/js-raw-json.cc` and `builtins/builtins-json.cc` |
+| `builtins/v8.builtins_math.pas` | `builtins/math.tq`, `builtins-math-gen.cc` and `numbers/math-random.cc` |
+| `builtins/v8.builtins_number.pas` | `builtins/builtins-number.cc`, `number.tq`, `boolean.tq`, `builtins-bigint.cc` and `builtins-global.cc` |
+| `builtins/v8.builtins_object.pas` | `builtins/builtins-object.cc`, `builtins-object-gen.cc`, `object.tq`, `object-fromentries.tq` and `object-groupby.tq` |
+| `builtins/v8.builtins_promise.pas` | `builtins/promise-constructor.tq`, `promise-then.tq`, `promise-all.tq`, `promise-all-element-closure.tq`, `promise-any.tq`, `promise-race.tq`, `promise-finally.tq`, `promise-try.tq`, `promise-withresolvers.tq` and `promise-misc.tq` |
+| `builtins/v8.builtins_reflect.pas` | `builtins/builtins-reflect.cc`, `reflect.tq`, `proxy-constructor.tq`, `proxy-revocable.tq` and `proxy-revoke.tq` |
+| `builtins/v8.builtins_regexp.pas` | `builtins/builtins-regexp.cc`, `builtins-regexp-gen.cc`, `regexp.tq`, `regexp-*.tq` and `runtime/runtime-regexp.cc` |
+| `builtins/v8.builtins_string.pas` | `builtins/builtins-string.cc`, `builtins-string.tq`, `string-*.tq` and `builtins-intl.cc` |
+| `builtins/v8.builtins_symbol.pas` | `builtins/builtins-symbol.cc` and `symbol.tq` |
+| `builtins/v8.builtins_uri.pas` | `strings/uri.cc` and `builtins/builtins-global.cc` |
+| `builtins/v8.iterator.pas` | `builtins/iterator.tq`, `builtins-iterator-gen.cc` and `builtins-array-gen.cc` (%ArrayIteratorPrototype%.next) |
+| `codegen/v8.compiler.pas` | `codegen/compiler.*`, and parts of `objects/shared-function-info.*`, `ast/ast.cc`, `objects/literal-objects.*` and `interpreter/interpreter.cc` |
 | `common/v8.globals.pas` | `common/globals.h`, `objects/function-kind.h`, `function-syntax-kind.h`, `include/v8-callbacks.h` |
 | `common/v8.message_template.pas` | `common/message-template.h` |
+| `execution/v8.execution.pas` | `execution/execution.*` |
+| `execution/v8.frames.pas` | `execution/frames.*`, `frame-constants.h` and parts of `isolate.cc` |
+| `execution/v8.isolate.pas` | `execution/isolate.*`, `stack-guard.*` and `api/api-inl.h` |
+| `execution/v8.messages.pas` | `execution/messages.*`, `objects/call-site-info.*`, and parts of `objects/objects.cc` and `objects/script.*` |
+| `heap/v8.heap.pas` | `heap/heap.*`, `mark-compact.*`, `sweeper.*`, `conservative-stack-visitor.*` and `paged-spaces.*` |
+| `heap/v8.roots.pas` | `roots/roots.*`, `heap/factory.*`, `factory-base.*` and `setup-heap-internal.cc` |
+| `ic/v8.ic.pas` | `ic/*` |
+| `init/v8.bootstrapper.pas` | `init/bootstrapper.cc` |
+| `init/v8.install.pas` | `init/bootstrapper.cc` |
 | `interpreter/v8.bytecode_array_builder.pas` | `interpreter/bytecode-array-builder.*` and `bytecode-jump-table.h` |
 | `interpreter/v8.bytecode_array_writer.pas` | `interpreter/bytecode-array-writer.*`, `constant-array-builder.*`, `handler-table-builder.*`, `bytecode-source-info.*`, `bytecode-node.*`, `bytecode-label.*` and `codegen/source-position-table.*` |
 | `interpreter/v8.bytecode_generator.pas` | `interpreter/bytecode-generator.*` and `control-flow-builders.*` |
 | `interpreter/v8.bytecode_register_optimizer.pas` | `interpreter/bytecode-register-optimizer.*` and `bytecode-register-allocator.h` |
 | `interpreter/v8.bytecodes.pas` | `interpreter/bytecodes.*`, `bytecode-operands.*`, `bytecode-register.*` and `bytecode-flags-and-tokens.*` |
+| `interpreter/v8.interpreter.pas` | `interpreter/interpreter.*`, `interpreter-generator.cc`, `interpreter-assembler.*`, `builtins/<processor>/builtins-<processor>.cc` (calls), `execution/execution.cc` and `builtins/proxy-apply.tq` and `proxy-construct.tq` |
 | `numbers/v8.conversions.pas` | `numbers/conversions.*` |
+| `numbers/v8.dtoa.pas` | `numbers/conversions.cc`, `base/numbers/bignum-dtoa.cc` and `fixed-dtoa.cc` |
 | `numbers/v8.ieee754.pas` | `numbers/ieee754.*` and `base/ieee754.*` |
+| `objects/v8.bigint.pas` | `objects/bigint.*` and `bigint/*` |
+| `objects/v8.contexts.pas` | `objects/contexts.*` |
+| `objects/v8.dictionary.pas` | `objects/dictionary.*`, `hash-table.*` and `property-details.h` |
 | `objects/v8.elements_kind.pas` | `objects/elements-kind.*` |
 | `objects/v8.feedback_vector.pas` | the kinds of slots of `objects/feedback-vector.*` |
+| `objects/v8.js_array_buffer.pas` | `objects/js-array-buffer.*`, `backing-store.*` and the typed parts of `elements.cc` |
+| `objects/v8.js_modules.pas` | `objects/module.*` |
+| `objects/v8.js_objects.pas` | `objects/js-objects.*`, `objects.*`, `lookup.*`, `elements.*`, `keys.*`, `js-proxy.h`, `js-array.*`, `js-function.*`, `property-descriptor.*`, `arguments.*` and `accessors.*` |
+| `objects/v8.map.pas` | `objects/map.*`, `descriptor-array.*`, `transitions.*`, `lookup-cache.*` and `map-updater.*` |
+| `objects/v8.object_.pas` | `objects/objects.*`, `builtins/conversion.tq`, `numbers/conversions.*` and `strings/string-case.*` |
+| `objects/v8.objects.pas` | `objects/*.h`, `instance-type.h`, `smi.h`, `tagged.h`, `map.h`, `js-objects.h`, `contexts.h` and others |
+| `objects/v8.ordered_hash_table.pas` | `objects/ordered-hash-table.*`, `js-collection.*` and `hash-table.*` |
+| `objects/v8.promise.pas` | `builtins/promise-abstract-operations.tq`, `promise-resolve.tq`, `promise-reaction-job.tq`, `promise-jobs.tq` and `execution/microtask-queue.cc` |
+| `objects/v8.scope_info.pas` | `objects/scope-info.*`, and module-request parts of `source-text-module.*` |
+| `objects/v8.string_.pas` | `objects/string.*`, `string-table.*`, `string-comparator.*` and `strings/string-builder.*`, `string-search.h` |
 | `parsing/v8.func_name_inferrer.pas` | `parsing/func-name-inferrer.*` |
 | `parsing/v8.parser.pas` | `parsing/parser-base.h`, `parser.*`, `expression-scope.h` and `parse-info.*` |
 | `parsing/v8.pending_compilation_error_handler.pas` | `parsing/pending-compilation-error-handler.*` |
 | `parsing/v8.rewriter.pas` | `parsing/rewriter.*` |
 | `parsing/v8.scanner.pas` | `parsing/scanner.h`, `scanner-inl.h`, `scanner.cc`, `literal-buffer.*` and `scanner-character-streams.*` |
 | `parsing/v8.token.pas` | `parsing/token.h` and `keywords-gen.h` |
+| `regexp/v8.regexp.pas` | `regexp/regexp.cc`, `regexp-utils.cc` and `objects/js-regexp.cc` |
+| `regexp/v8.regexp_ast.pas` | `regexp/regexp-ast.h`, `regexp-ast.cc`, `special-case.h` and the part of `regexp-compiler-tonode.cc` about CharacterRange |
+| `regexp/v8.regexp_bytecodes.pas` | written for BLAISE, in place of `regexp/regexp-bytecodes.h` |
+| `regexp/v8.regexp_compiler.pas` | written for BLAISE, in place of `regexp/regexp-compiler.cc` and `regexp-compiler-tonode.cc` |
+| `regexp/v8.regexp_error.pas` | `regexp/regexp-error.h` |
 | `regexp/v8.regexp_flags.pas` | `regexp/regexp-flags.h` |
+| `regexp/v8.regexp_interpreter.pas` | written for BLAISE, in place of `regexp/regexp-interpreter.cc` |
+| `regexp/v8.regexp_parser.pas` | `regexp/regexp-parser.cc` |
 | `runtime/v8.runtime.pas` | `runtime/runtime.h` and `runtime.cc` |
+| `runtime/v8.runtime_functions.pas` | `runtime/runtime.cc`, `runtime-internal.cc`, `runtime-object.cc`, `runtime-compiler.cc` (eval) and `runtime-generator.cc` |
+| `runtime/v8.runtime_literals.pas` | `runtime/runtime-literals.cc`, `runtime-classes.cc` and `objects/literal-objects.cc`, `template-objects.cc` |
+| `runtime/v8.runtime_object.pas` | `runtime/runtime-object.cc`, `runtime-operators.cc`, `runtime-forin.cc` and parts of `codegen/code-stub-assembler.cc` |
+| `runtime/v8.runtime_scopes.pas` | `runtime/runtime-scopes.cc` and `objects/contexts.cc` (Context::Lookup) |
 | `strings/v8.char_predicates.pas` | `strings/char-predicates.*` |
 | `zone/v8.zone.pas` | `zone/zone.*`, `zone-list.*` |
 

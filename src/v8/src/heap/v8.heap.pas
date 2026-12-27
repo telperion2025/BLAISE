@@ -1,0 +1,786 @@
+{ v8.heap - the memory of objects, and the garbage collector. After Chromium 150's v8/src/heap/heap.*, mark-compact.*,
+  sweeper.*, conservative-stack-visitor.* and paged-spaces.*. Copyright 2012 the V8 project authors. Pascal version
+  copyright (c) 2026 telperion2025. BSD licence, see licences/v8.txt.
+  Memory comes in blocks of 64 KB, each with cells of one size; what is too large for that has blocks of its own. When
+  enough has been handed out, all objects that can be reached are marked, and the others become free cells, block by
+  block when new ones are asked for.
+  What is different here: V8 has a part for young objects, and moves objects together. Here none ever moves. All words
+  of the stack that could be the address of an object keep it, as do those of ranges that somebody has registered. }
+unit v8.heap;
+
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}{$Q-}{$R-}
+
+interface
+
+uses
+  v8.objects;
+
+type
+  { gives back what a FOREIGN has outside of the heap }
+  TForeignFinalizer = procedure(Address: Pointer; Size: PtrUInt);
+  { is called when all is marked that is still used. It may ask IsMarked, and forget objects that are not }
+  TWeakCallback = procedure;
+
+const
+  kForeignFinalizerCount = 8;
+
+var
+  { bytes that objects and FOREIGNs have now, and when the next collection is }
+  HeapUsed, HeapLimit: PtrUInt;
+  { at most }
+  HeapMaximum: PtrUInt = 1024 * 1024 * 1024;
+  CollectionCount: LongInt;
+  { for tests: a collection every so many allocations, or 0 }
+  StressInterval: LongInt;
+  { of the FOREIGNs with that Kind }
+  ForeignFinalizers: array[0..kForeignFinalizerCount - 1] of TForeignFinalizer;
+
+{ Size bytes with this map, all else 0 }
+function AllocateRaw(Map: TTagged; Size: PtrUInt): TTagged;
+{ memory outside of the heap that goes when an object goes }
+procedure AdjustExternalMemory(Change: PtrInt);
+procedure CollectGarbage;
+
+{ Count values that somebody keeps outside of the heap. They stay registered until they are taken out }
+procedure RegisterRoots(First: PTagged; Count: LongInt);
+procedure UnregisterRoots(First: PTagged);
+{ the values of scripts that run: from First up to where Top says }
+procedure SetValueStack(First: PTagged; Top: PPointer);
+procedure AddWeakCallback(Callback: TWeakCallback);
+{ only for TWeakCallback }
+function IsMarked(V: TTagged): Boolean; inline;
+{ what it keeps too }
+procedure MarkAll(V: TTagged);
+
+implementation
+
+uses
+  SysUtils, blaise.platform;
+
+const
+  kBlockBits = 16;
+  kBlockSize = 1 shl kBlockBits;
+  kBlockMask = kBlockSize - 1;
+  kChunkSize = 1024 * 1024;
+  { the first cell begins at a multiple of 8 }
+  kHeaderSize = 64 + kBlockSize div 64;
+  kMaximumSmallSize = 16128;
+  kClassCount = 41;
+  kInitialLimit = 16 * 1024 * 1024;
+
+  kClassSizes: array[0..kClassCount - 1] of Word = (16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128,
+    160, 192, 224, 256, 320, 384, 448, 512, 640, 768, 896, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096, 5120,
+    6144, 8064, 9200, 12880, 16128);
+
+type
+  PBlock = ^TBlock;
+  { at the beginning of a block, or of several }
+  TBlock = record
+    { of the same class, or of large ones }
+    Next: PBlock;
+    { of a large one: all of it }
+    CellSize: PtrUInt;
+    { 0 if it is large }
+    CellCount: LongInt;
+    SizeClass: LongInt;
+    { cells behind it have never been used }
+    Untouched: LongInt;
+    IsSwept: Boolean;
+    Padding: array[0..64 - 8 - 8 - 16 - 1] of Byte;
+    { one bit for every 8 bytes }
+    Marks: array[0..kBlockSize div 64 - 1] of Byte;
+  end;
+
+  { a cell that is free: the first word is where others have their map }
+  PFreeCell = ^TFreeCell;
+  TFreeCell = record
+    Zero: LongWord;
+    Next: LongWord;
+  end;
+
+  TSizeClass = record
+    Free: PFreeCell;
+    { Current is the one from which cells are taken that were never used }
+    Blocks, Current, NextToSweep: PBlock;
+  end;
+
+  TRootRange = record
+    First: PTagged;
+    Count: LongInt;
+  end;
+
+  TForeignList = array of LongWord;
+
+var
+  Classes: array[0..kClassCount - 1] of TSizeClass;
+  { from a size in units of 8 bytes }
+  SmallClass: array[0..128] of Byte;
+  LargeBlocks: PBlock;
+  { for each block that there can be: the number of the first one that it belongs to, or 0 }
+  FirstBlock: array[0..65535] of Word;
+  FreeBlocks: PBlock;
+  RootRanges: array of TRootRange;
+  WeakCallbacks: array of TWeakCallback;
+  StackFirst: PTagged;
+  StackTopAt: PPointer;
+  { objects whose values are still to be looked at }
+  Pending: PLongWord;
+  PendingCount, PendingCapacity: PtrInt;
+  EphemeronTables, WeakCells: array of TTagged;
+  EphemeronTableCount, WeakCellCount: LongInt;
+  Foreigns: TForeignList;
+  ForeignCount: LongInt;
+  IsCollecting: Boolean;
+  AllocationCount: LongInt;
+
+procedure OutOfMemory;
+begin
+  WriteLn(StdErr, 'JavaScript heap out of memory');
+  Halt(134);
+end;
+
+{ --- blocks --- }
+
+function MapBlocks(Size: PtrUInt): PByte;
+var
+  Start, Aligned: PtrUInt;
+begin
+  Start := PtrUInt(PlatformMapLow(Size + kBlockSize));
+  if Start = 0 then
+  begin
+    CollectGarbage;
+    Start := PtrUInt(PlatformMapLow(Size + kBlockSize));
+    if Start = 0 then
+      OutOfMemory;
+  end;
+  Aligned := (Start + kBlockMask) and not PtrUInt(kBlockMask);
+  { what is over at both ends }
+  if Aligned > Start then
+    PlatformUnmap(Pointer(Start), Aligned - Start);
+  if Start + kBlockSize > Aligned then
+    PlatformUnmap(Pointer(Aligned + Size), Start + kBlockSize - Aligned);
+  Result := PByte(Aligned);
+end;
+
+function BlockNumber(P: Pointer): LongWord; inline;
+begin
+  {$ifdef V8_CAGE_BASE}
+  Result := LongWord(PByte(P) - CageBase) shr kBlockBits;
+  {$else}
+  Result := LongWord(PtrUInt(P)) shr kBlockBits;
+  {$endif}
+end;
+
+function BlockAt(Number: LongWord): PBlock; inline;
+begin
+  {$ifdef V8_CAGE_BASE}
+  Result := PBlock(CageBase + PtrUInt(Number) shl kBlockBits);
+  {$else}
+  Result := PBlock(PtrUInt(Number) shl kBlockBits);
+  {$endif}
+end;
+
+function BlockOf(P: Pointer): PBlock; inline;
+begin
+  Result := PBlock(PtrUInt(P) and not PtrUInt(kBlockMask));
+end;
+
+function NewBlock: PBlock;
+var
+  Chunk: PByte;
+  I: LongInt;
+begin
+  if FreeBlocks = nil then
+  begin
+    Chunk := MapBlocks(kChunkSize);
+    for I := kChunkSize div kBlockSize - 1 downto 0 do
+    begin
+      Result := PBlock(Chunk + I * kBlockSize);
+      Result.Next := FreeBlocks;
+      FreeBlocks := Result;
+    end;
+  end;
+  Result := FreeBlocks;
+  FreeBlocks := Result.Next;
+end;
+
+function CellAt(Block: PBlock; Index: LongInt): PFreeCell; inline;
+begin
+  Result := PFreeCell(PByte(Block) + kHeaderSize + PtrUInt(Index) * Block.CellSize);
+end;
+
+{ --- marks --- }
+
+function TestAndMark(P: Pointer): Boolean; inline;
+var
+  Block: PBlock;
+  Bit: LongWord;
+begin
+  Block := BlockOf(P);
+  Bit := (LongWord(PtrUInt(P)) and kBlockMask) shr 3;
+  Result := Block.Marks[Bit shr 3] and (1 shl (Bit and 7)) <> 0;
+  Block.Marks[Bit shr 3] := Block.Marks[Bit shr 3] or (1 shl (Bit and 7));
+end;
+
+function HasMark(P: Pointer): Boolean; inline;
+var
+  Bit: LongWord;
+begin
+  Bit := (LongWord(PtrUInt(P)) and kBlockMask) shr 3;
+  Result := BlockOf(P).Marks[Bit shr 3] and (1 shl (Bit and 7)) <> 0;
+end;
+
+function IsMarked(V: TTagged): Boolean;
+begin
+  Result := IsSmi(V) or HasMark(At(V));
+end;
+
+{ --- sweeping --- }
+
+function AddressOf(Cell: PFreeCell): LongWord; inline;
+begin
+  {$ifdef V8_CAGE_BASE}
+  if Cell = nil then
+    Exit(0);
+  Result := LongWord(PByte(Cell) - CageBase);
+  {$else}
+  Result := LongWord(PtrUInt(Cell));
+  {$endif}
+end;
+
+{ makes free cells of whatever has no mark. True if there are any }
+function Sweep(Block: PBlock; var List: TSizeClass): Boolean;
+var
+  Cell: PFreeCell;
+  I: LongInt;
+begin
+  Result := False;
+  Block.IsSwept := True;
+  Cell := CellAt(Block, 0);
+  for I := 0 to Block.Untouched - 1 do
+  begin
+    if not HasMark(Cell) then
+    begin
+      Cell.Zero := 0;
+      Cell.Next := AddressOf(List.Free);
+      List.Free := Cell;
+      Result := True;
+    end;
+    Inc(PByte(Cell), Block.CellSize);
+  end;
+end;
+
+procedure SweepAll;
+var
+  I: LongInt;
+begin
+  for I := 0 to kClassCount - 1 do
+    while Classes[I].NextToSweep <> nil do
+    begin
+      if not Classes[I].NextToSweep.IsSwept then
+        Sweep(Classes[I].NextToSweep, Classes[I]);
+      Classes[I].NextToSweep := Classes[I].NextToSweep.Next;
+    end;
+end;
+
+{ --- allocation --- }
+
+{ no free cell is left }
+procedure Refill(Index: LongInt);
+var
+  List: ^TSizeClass;
+  Block: PBlock;
+begin
+  List := @Classes[Index];
+  while List.NextToSweep <> nil do
+  begin
+    Block := List.NextToSweep;
+    List.NextToSweep := Block.Next;
+    if not Block.IsSwept and Sweep(Block, List^) then
+      Exit;
+  end;
+  if (List.Current <> nil) and (List.Current.Untouched < List.Current.CellCount) then
+    Exit;
+  Block := NewBlock;
+  FillChar(Block^, SizeOf(TBlock), 0);
+  Block.CellSize := kClassSizes[Index];
+  Block.CellCount := (kBlockSize - kHeaderSize) div kClassSizes[Index];
+  Block.SizeClass := Index;
+  Block.IsSwept := True;
+  Block.Next := List.Blocks;
+  List.Blocks := Block;
+  List.Current := Block;
+  FirstBlock[BlockNumber(Block)] := BlockNumber(Block);
+end;
+
+function AllocateLarge(Size: PtrUInt): Pointer;
+var
+  Block: PBlock;
+  All: PtrUInt;
+  I: LongWord;
+begin
+  All := (Size + kHeaderSize + kBlockMask) and not PtrUInt(kBlockMask);
+  if HeapUsed + All > HeapMaximum then
+    OutOfMemory;
+  Block := PBlock(MapBlocks(All));
+  Block.CellSize := All;
+  Block.CellCount := 0;
+  Block.IsSwept := True;
+  Block.Next := LargeBlocks;
+  LargeBlocks := Block;
+  for I := 0 to All shr kBlockBits - 1 do
+    FirstBlock[BlockNumber(Block) + I] := BlockNumber(Block);
+  Inc(HeapUsed, All);
+  Result := PByte(Block) + kHeaderSize;
+end;
+
+function ClassOf(Size: PtrUInt): LongInt; inline;
+begin
+  if Size <= 1024 then
+    Result := SmallClass[(Size + 7) shr 3]
+  else
+  begin
+    Result := 27;
+    while kClassSizes[Result] < Size do
+      Inc(Result);
+  end;
+end;
+
+function AllocateRaw(Map: TTagged; Size: PtrUInt): TTagged;
+var
+  Index: LongInt;
+  List: ^TSizeClass;
+  Cell: Pointer;
+begin
+  Inc(AllocationCount);
+  if (HeapUsed >= HeapLimit) or ((StressInterval <> 0) and (AllocationCount mod StressInterval = 0)) then
+    CollectGarbage;
+  if Size > kMaximumSmallSize then
+    Cell := AllocateLarge(Size)
+  else
+  begin
+    Index := ClassOf(Size);
+    List := @Classes[Index];
+    repeat
+      if List.Free <> nil then
+      begin
+        Cell := List.Free;
+        {$ifdef V8_CAGE_BASE}
+        if List.Free.Next = 0 then
+          List.Free := nil
+        else
+          List.Free := PFreeCell(CageBase + List.Free.Next);
+        {$else}
+        List.Free := PFreeCell(PtrUInt(List.Free.Next));
+        {$endif}
+        FillChar(Cell^, Size, 0);
+        Break;
+      end;
+      if (List.Current <> nil) and (List.Current.Untouched < List.Current.CellCount) then
+      begin
+        Cell := CellAt(List.Current, List.Current.Untouched);
+        Inc(List.Current.Untouched);
+        FillChar(Cell^, List.Current.CellSize, 0);
+        Break;
+      end;
+      Refill(Index);
+    until False;
+    Inc(HeapUsed, kClassSizes[Index]);
+  end;
+  PTagged(Cell)^ := Map;
+  Result := TaggedOf(Cell);
+  if (Map <> 0) and (PMap(At(Map)).InstanceType = TInstanceType.FOREIGN) then
+  begin
+    if ForeignCount = Length(Foreigns) then
+      SetLength(Foreigns, ForeignCount * 2 + 16);
+    Foreigns[ForeignCount] := Result;
+    Inc(ForeignCount);
+  end;
+end;
+
+procedure AdjustExternalMemory(Change: PtrInt);
+begin
+  Inc(HeapUsed, Change);
+end;
+
+{ --- marking --- }
+
+procedure Push(V: TTagged); inline;
+begin
+  if PendingCount = PendingCapacity then
+  begin
+    PendingCapacity := PendingCapacity * 2 + 4096;
+    ReallocMem(Pending, PendingCapacity * SizeOf(LongWord));
+  end;
+  Pending[PendingCount] := V;
+  Inc(PendingCount);
+end;
+
+procedure Mark(V: TTagged); inline;
+begin
+  if (V and 1 <> 0) and not TestAndMark(At(V)) then
+    Push(V);
+end;
+
+procedure MarkRange(First: PTagged; Count: PtrInt);
+var
+  Last: PTagged;
+begin
+  Last := First + Count;
+  while First < Last do
+  begin
+    Mark(First^);
+    Inc(First);
+  end;
+end;
+
+procedure MarkPending;
+var
+  V: TTagged;
+  P: PByte;
+  Map: PMap;
+begin
+  while PendingCount > 0 do
+  begin
+    Dec(PendingCount);
+    V := TTagged(Pending[PendingCount]);
+    P := At(V);
+    Mark(PTagged(P)^);
+    Map := At(PTagged(P)^);
+    case Map.Visitor of
+      TVisitorKind.kFixed:
+        MarkRange(PTagged(P + Map.TaggedStart), (Map.TaggedEnd - Map.TaggedStart) shr 2);
+      TVisitorKind.kArray:
+        MarkRange(PTagged(P + kFixedArrayHeaderSize), PFixedArray(P).Length);
+      TVisitorKind.kWeakCell:
+        begin
+          MarkRange(PTagged(P + Map.TaggedStart), (Map.TaggedEnd - Map.TaggedStart) shr 2);
+          if WeakCellCount = Length(WeakCells) then
+            SetLength(WeakCells, WeakCellCount * 2 + 16);
+          WeakCells[WeakCellCount] := V;
+          Inc(WeakCellCount);
+        end;
+      TVisitorKind.kEphemeronTable:
+        begin
+          if EphemeronTableCount = Length(EphemeronTables) then
+            SetLength(EphemeronTables, EphemeronTableCount * 2 + 16);
+          EphemeronTables[EphemeronTableCount] := V;
+          Inc(EphemeronTableCount);
+        end;
+    end;
+  end;
+end;
+
+procedure MarkAll(V: TTagged);
+begin
+  Mark(V);
+  MarkPending;
+end;
+
+{ Address may be anything. If it is within an object, that is still used }
+procedure MarkConservatively(Address: LongWord);
+var
+  Number: LongWord;
+  Block: PBlock;
+  Offset, Index: PtrInt;
+  P: PByte;
+begin
+  Number := FirstBlock[Address shr kBlockBits];
+  if Number = 0 then
+    Exit;
+  Block := BlockAt(Number);
+  Offset := PtrInt(PtrUInt(Address) - PtrUInt(Number) shl kBlockBits) - kHeaderSize;
+  if Offset < 0 then
+    Exit;
+  if Block.CellCount = 0 then
+    P := PByte(Block) + kHeaderSize
+  else
+  begin
+    Index := Offset div PtrInt(Block.CellSize);
+    if Index >= Block.Untouched then
+      Exit;
+    P := PByte(CellAt(Block, Index));
+  end;
+  if PLongWord(P)^ <> 0 then
+    Mark(TaggedOf(P));
+end;
+
+procedure MarkStack(From: Pointer);
+var
+  P, Last: PLongWord;
+begin
+  P := PLongWord(PtrUInt(From) and not PtrUInt(3));
+  Last := PLongWord(StackTop);
+  while P < Last do
+  begin
+    MarkConservatively(P^);
+    Inc(P);
+  end;
+end;
+
+{ the value of an entry is used if the table and the key are }
+procedure MarkEphemerons;
+var
+  I, J: LongInt;
+  Table: PFixedArray;
+  HasNew: Boolean;
+begin
+  repeat
+    HasNew := False;
+    I := 0;
+    while I < EphemeronTableCount do
+    begin
+      Table := FixedArray(EphemeronTables[I]);
+      { three small numbers come first, then keys and values }
+      J := 3;
+      while J < Table.Length do
+      begin
+        if IsMarked(Table.Items[J]) and not IsMarked(Table.Items[J + 1]) then
+        begin
+          HasNew := True;
+          Mark(Table.Items[J + 1]);
+          MarkPending;
+        end;
+        Inc(J, 2);
+      end;
+      Inc(I);
+    end;
+  until not HasNew;
+end;
+
+procedure ClearEphemerons;
+var
+  I, J: LongInt;
+  Table: PFixedArray;
+begin
+  for I := 0 to EphemeronTableCount - 1 do
+  begin
+    Table := FixedArray(EphemeronTables[I]);
+    J := 3;
+    while J < Table.Length do
+    begin
+      if not IsMarked(Table.Items[J]) then
+      begin
+        { a small number other than 0 is a place that was used }
+        Table.Items[J] := Smi(1);
+        Table.Items[J + 1] := 0;
+        Table.Items[0] := Smi(SmiValue(Table.Items[0]) - 1);
+        Table.Items[1] := Smi(SmiValue(Table.Items[1]) + 1);
+      end;
+      Inc(J, 2);
+    end;
+  end;
+end;
+
+procedure ClearWeakCells;
+var
+  I: LongInt;
+  Cell: PWeakCell;
+begin
+  for I := 0 to WeakCellCount - 1 do
+  begin
+    Cell := At(WeakCells[I]);
+    if not IsMarked(Cell.Target) then
+      Cell.Target := 0;
+    if not IsMarked(Cell.UnregisterToken) then
+      Cell.UnregisterToken := 0;
+  end;
+end;
+
+procedure FinalizeForeigns;
+var
+  I, Kept: LongInt;
+  Foreign: PForeign;
+begin
+  Kept := 0;
+  for I := 0 to ForeignCount - 1 do
+    if IsMarked(TTagged(Foreigns[I])) then
+    begin
+      Foreigns[Kept] := Foreigns[I];
+      Inc(Kept);
+    end
+    else
+    begin
+      Foreign := At(TTagged(Foreigns[I]));
+      if (Foreign.Address <> nil) and Assigned(ForeignFinalizers[Foreign.Kind]) then
+        ForeignFinalizers[Foreign.Kind](Foreign.Address, Foreign.Size);
+    end;
+  ForeignCount := Kept;
+end;
+
+procedure ClearMarks;
+var
+  I: LongInt;
+  Block: PBlock;
+begin
+  for I := 0 to kClassCount - 1 do
+  begin
+    Block := Classes[I].Blocks;
+    while Block <> nil do
+    begin
+      FillChar(Block.Marks, SizeOf(Block.Marks), 0);
+      Block := Block.Next;
+    end;
+  end;
+  Block := LargeBlocks;
+  while Block <> nil do
+  begin
+    FillChar(Block.Marks, SizeOf(Block.Marks), 0);
+    Block := Block.Next;
+  end;
+end;
+
+{ large ones without a mark go, and all others are to be swept. Counts what is used }
+procedure PrepareSweeping;
+var
+  Block, Next: PBlock;
+  Link: ^PBlock;
+  I, J: LongInt;
+  Count: LongInt;
+  K: LongWord;
+begin
+  Link := @LargeBlocks;
+  while Link^ <> nil do
+  begin
+    Block := Link^;
+    if HasMark(PByte(Block) + kHeaderSize) then
+    begin
+      Inc(HeapUsed, Block.CellSize);
+      Link := @Block.Next;
+      Continue;
+    end;
+    Next := Block.Next;
+    for K := 0 to Block.CellSize shr kBlockBits - 1 do
+      FirstBlock[BlockNumber(Block) + K] := 0;
+    PlatformUnmap(Block, Block.CellSize);
+    Link^ := Next;
+  end;
+  for I := 0 to kClassCount - 1 do
+  begin
+    Classes[I].Free := nil;
+    Classes[I].Current := nil;
+    Link := @Classes[I].Blocks;
+    while Link^ <> nil do
+    begin
+      Block := Link^;
+      Count := 0;
+      for J := 0 to SizeOf(Block.Marks) div 4 - 1 do
+        if PLongWord(@Block.Marks)[J] <> 0 then
+          Inc(Count, PopCnt(PLongWord(@Block.Marks)[J]));
+      if Count = 0 then
+      begin
+        Link^ := Block.Next;
+        FirstBlock[BlockNumber(Block)] := 0;
+        Block.Next := FreeBlocks;
+        FreeBlocks := Block;
+        Continue;
+      end;
+      Inc(HeapUsed, PtrUInt(Count) * Block.CellSize);
+      Block.IsSwept := False;
+      { one with room at its end can go on being filled. New objects have no marks, so that it must be swept before }
+      if (Classes[I].Current = nil) and (Block.Untouched < Block.CellCount) then
+      begin
+        Classes[I].Current := Block;
+        Sweep(Block, Classes[I]);
+      end;
+      Link := @Block.Next;
+    end;
+    Classes[I].NextToSweep := Classes[I].Blocks;
+  end;
+end;
+
+procedure CollectGarbage;
+var
+  Registers: jmp_buf;
+  I: LongInt;
+  External: PtrUInt;
+begin
+  if IsCollecting then
+    Exit;
+  IsCollecting := True;
+  Inc(CollectionCount);
+  { cells that are free must say so, or something could take them for objects }
+  SweepAll;
+  ClearMarks;
+  PendingCount := 0;
+  EphemeronTableCount := 0;
+  WeakCellCount := 0;
+  for I := 0 to High(RootRanges) do
+    MarkRange(RootRanges[I].First, RootRanges[I].Count);
+  if StackFirst <> nil then
+    MarkRange(StackFirst, PTagged(StackTopAt^) - StackFirst);
+  { what registers have is on the stack then }
+  setjmp(Registers);
+  MarkStack(@Registers);
+  MarkPending;
+  MarkEphemerons;
+  for I := 0 to High(WeakCallbacks) do
+    WeakCallbacks[I]();
+  ClearEphemerons;
+  ClearWeakCells;
+  FinalizeForeigns;
+  HeapUsed := 0;
+  PrepareSweeping;
+  External := 0;
+  for I := 0 to ForeignCount - 1 do
+    Inc(External, PForeign(At(TTagged(Foreigns[I]))).Size);
+  Inc(HeapUsed, External);
+  if HeapUsed > HeapMaximum then
+    OutOfMemory;
+  HeapLimit := HeapUsed + HeapUsed div 2 + kInitialLimit;
+  if HeapLimit > HeapMaximum then
+    HeapLimit := HeapMaximum;
+  IsCollecting := False;
+end;
+
+{ --- roots --- }
+
+procedure RegisterRoots(First: PTagged; Count: LongInt);
+begin
+  SetLength(RootRanges, Length(RootRanges) + 1);
+  RootRanges[High(RootRanges)].First := First;
+  RootRanges[High(RootRanges)].Count := Count;
+end;
+
+procedure UnregisterRoots(First: PTagged);
+var
+  I: LongInt;
+begin
+  for I := High(RootRanges) downto 0 do
+    if RootRanges[I].First = First then
+    begin
+      RootRanges[I] := RootRanges[High(RootRanges)];
+      SetLength(RootRanges, High(RootRanges));
+      Exit;
+    end;
+end;
+
+procedure SetValueStack(First: PTagged; Top: PPointer);
+begin
+  StackFirst := First;
+  StackTopAt := Top;
+end;
+
+procedure AddWeakCallback(Callback: TWeakCallback);
+begin
+  SetLength(WeakCallbacks, Length(WeakCallbacks) + 1);
+  WeakCallbacks[High(WeakCallbacks)] := Callback;
+end;
+
+procedure SetUp;
+var
+  I, J: LongInt;
+begin
+  J := 0;
+  for I := 0 to High(SmallClass) do
+  begin
+    if I * 8 > kClassSizes[J] then
+      Inc(J);
+    SmallClass[I] := J;
+  end;
+  HeapLimit := kInitialLimit;
+end;
+
+initialization
+  SetUp;
+end.
