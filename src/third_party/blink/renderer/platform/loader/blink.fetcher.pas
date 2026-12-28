@@ -52,6 +52,9 @@ type
     Destination: RawByteString;
     { for the cookies: which page asks, and within which }
     Asker: TCookieAsker;
+    { of a link with the attribute download: whatever comes is saved, and FileName is what the page calls it }
+    IsForFile: Boolean;
+    FileName: UnicodeString;
     class function Get(const AUrl: TGURL): TFetchRequest; static;
   end;
 
@@ -981,7 +984,7 @@ var
   I: SizeInt;
 begin
   Result := (A.Method = B.Method) and (A.Destination = B.Destination) and (A.Cache = B.Cache) and
-    (A.Url.Spec = B.Url.Spec) and (A.Mode = B.Mode) and
+    (A.Url.Spec = B.Url.Spec) and (A.Mode = B.Mode) and (A.IsForFile = B.IsForFile) and
     (A.Credentials = B.Credentials) and (A.Redirect = B.Redirect) and (A.Origin = B.Origin) and
     (A.ReferrerPolicy = B.ReferrerPolicy) and (A.Referrer.Spec = B.Referrer.Spec) and (A.Body = B.Body) and
     (Length(A.Headers) = Length(B.Headers));

@@ -478,7 +478,8 @@ begin
   { it comes back here when all is there }
   if FetchLater(Request, Self) then
     Exit;
-  if Fetch(Request, Answer) and (Answer.Status < 400) then
+  { 204: somebody has taken it already, or there is nothing }
+  if Fetch(Request, Answer) and (Answer.Status < 400) and (Answer.Status <> 204) then
     KeepDownload(Frame, Answer, Name);
 end;
 
@@ -514,6 +515,8 @@ begin
     Task.Frame := W.Frame;
     Task.Request := RequestOf(Element, Url);
     Task.Name := Attr(Element, kDownloadAttr);
+    Task.Request.IsForFile := True;
+    Task.Request.FileName := Task.Name;
     PostTask(Task);
     Exit;
   end;

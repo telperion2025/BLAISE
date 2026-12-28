@@ -652,6 +652,54 @@ begin
   TearDown;
 end;
 
+{ As for a file that goes to the disk: first only the headers, and then a piece that is taken away before the next. }
+procedure InPieces;
+var
+  Context: TURLRequestContext;
+  Request: THttpRequestInfo;
+  Job: TURLRequestHttpJob;
+  Error: LongInt;
+  Until_: Int64;
+  Whole: RawByteString;
+  HeldBefore, HeldAfter: LongInt;
+begin
+  SetUp;
+  Context := TURLRequestContext.Create;
+  Context.Session.Proxies := Default(TProxyConfig);
+  Request := Default(THttpRequestInfo);
+  Request.Method := 'GET';
+  Request.Url := Server.Url('/packed');
+  Job := TURLRequestHttpJob.Create(Context, Request);
+  Job.StopsAtHeaders := True;
+  Job.MostAtOnce := 1;
+  Whole := '';
+  HeldBefore := 0;
+  HeldAfter := 0;
+  Until_ := PlatformMicros + 10000000;
+  repeat
+    Error := Job.Step;
+    if Job.IsHeld then
+    begin
+      EXPECT_TRUE(Job.HasHeaders);
+      if Job.Body = '' then Inc(HeldBefore) else Inc(HeldAfter);
+      Whole := Whole + Job.TakeBody;
+      EXPECT_EQ('', Job.Body);
+    end
+    else if Error = ERR_IO_PENDING then
+    begin
+      Server.Pump;
+      Context.Session.Poll(1000);
+    end;
+  until (Error <> ERR_IO_PENDING) or (PlatformMicros > Until_);
+  EXPECT_EQ(OK, Error);
+  EXPECT_EQ('hello', Whole + Job.TakeBody);
+  EXPECT_EQ(1, HeldBefore);
+  EXPECT_TRUE(HeldAfter >= 1);
+  Job.Free;
+  Context.Free;
+  TearDown;
+end;
+
 { A host that wants TLS is not asked without it. }
 procedure GoesToTLS;
 var
@@ -687,6 +735,7 @@ begin
   TEST('HttpCacheTest', 'DependsOnHeaders', @DependsOnHeaders);
   TEST('HttpCacheTest', 'MakesRoom', @MakesRoom);
   TEST('URLRequestHttpJobTest', 'Unpacks', @Unpacks);
+  TEST('URLRequestHttpJobTest', 'InPieces', @InPieces);
   TEST('URLRequestHttpJobTest', 'GoesToTLS', @GoesToTLS);
   TEST('ProxyConfigTest', 'ServerFromText', @ServerFromText);
   TEST('ProxyConfigTest', 'Bypass', @Bypass);

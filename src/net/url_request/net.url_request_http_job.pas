@@ -52,6 +52,7 @@ type
     FHasHeaders, FIsDone: Boolean;
     FBody: RawByteString;
     FError: LongInt;
+    FIsHeld: Boolean;
     procedure AddExtraHeaders;
     procedure UpgradeToSSL;
     procedure TakeHeaders;
@@ -65,6 +66,15 @@ type
     property Headers: THttpResponseHeaders read FHeaders;
     { unpacked, as much as there is }
     property Body: RawByteString read FBody;
+    { hands out what there is of the body, and begins anew. For what is too large to be kept }
+    function TakeBody: RawByteString;
+  public
+    { Step says ERR_IO_PENDING once when the headers are there, before it reads any of the body }
+    StopsAtHeaders: Boolean;
+    { Step also says that when so many bytes have come, however fast the network is. 0: never }
+    MostAtOnce: SizeInt;
+    { Step has stopped for one of those reasons and could go on at once }
+    property IsHeld: Boolean read FIsHeld;
     { nil before the first Step }
     property Transaction: THttpCacheTransaction read FTransaction;
   end;
@@ -171,11 +181,18 @@ begin
     FDecoder := TContentDecoder.Create(GetContentEncodingTypes(FHeaders));
 end;
 
+function TURLRequestHttpJob.TakeBody: RawByteString;
+begin
+  Result := FBody;
+  FBody := '';
+end;
+
 function TURLRequestHttpJob.Step: LongInt;
 var
   Buffer: array[0..32767] of Byte;
   Count: SizeInt;
 begin
+  FIsHeld := False;
   if FIsDone then
     Exit(FError);
   if FTransaction = nil then
@@ -201,8 +218,18 @@ begin
       Exit;
     end;
     TakeHeaders;
+    if StopsAtHeaders then
+    begin
+      FIsHeld := True;
+      Exit(ERR_IO_PENDING);
+    end;
   end;
   repeat
+    if (MostAtOnce > 0) and (Length(FBody) >= MostAtOnce) then
+    begin
+      FIsHeld := True;
+      Exit(ERR_IO_PENDING);
+    end;
     Count := FTransaction.Read(@Buffer[0], SizeOf(Buffer));
     if Count = ERR_IO_PENDING then
       Exit(ERR_IO_PENDING);

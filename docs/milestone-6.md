@@ -128,5 +128,5 @@ GIOCONDA only has fonts made of dots. There the fonts go into a folder `fonts` b
 ## What somebody might miss
 
 - Text in search fields and the like is written letter by letter. Input methods for Chinese, Japanese and Korean are not there yet.
-- Downloads are written once all of a file is there.
+- There is no list of downloads, and one that broke off is not taken up again.
 - There are no bookmarks, no list of visited pages, no settings, no printing and no private windows.

@@ -421,6 +421,19 @@ begin
   EXPECT_TRUE(PlatformWriteFile(kFolder + '/some file', 'abc'));
   EXPECT_TRUE(PlatformFile(kFolder + '/some file', 100, Bytes));
   EXPECT_EQ('abc', Bytes);
+  { behind what is there, and into a file that is new }
+  EXPECT_TRUE(PlatformAppendFile(kFolder + '/some file', 'def'));
+  EXPECT_TRUE(PlatformFile(kFolder + '/some file', 100, Bytes));
+  EXPECT_EQ('abcdef', Bytes);
+  EXPECT_TRUE(PlatformAppendFile(kFolder + '/part', ''));
+  EXPECT_TRUE(PlatformAppendFile(kFolder + '/part', 'x'));
+  EXPECT_TRUE(PlatformRenameFile(kFolder + '/part', kFolder + '/whole'));
+  EXPECT_FALSE(PlatformFile(kFolder + '/part', 100, Bytes));
+  EXPECT_TRUE(PlatformFile(kFolder + '/whole', 100, Bytes));
+  EXPECT_EQ('x', Bytes);
+  EXPECT_TRUE(PlatformDeleteFile(kFolder + '/whole'));
+  EXPECT_FALSE(PlatformDeleteFile(kFolder + '/whole'));
+  EXPECT_FALSE(PlatformAppendFile(kFolder + '/none/file', 'abc'));
   { a folder that is not there }
   EXPECT_FALSE(PlatformWriteFile(kFolder + '/none/file', 'abc'));
   Names := PlatformFolder(kFolder);

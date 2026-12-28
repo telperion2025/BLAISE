@@ -17,10 +17,18 @@ uses blink.fetcher;
 { The name for the file, from what the server says, what the page says, and the address, in this order. It can neither
   lead to another folder nor hide the file. }
 function SuggestedFileName(const Answer: TFetched; const Name: UnicodeString): UnicodeString;
+{ The folder for downloads, which is made if it is not there. '' if there can be none }
+function DownloadFolder: RawByteString;
+{ Name, or something like "Name (1).txt" if there is such a file already or one that is on its way there }
+function FreeFileName(const Folder, Name: RawByteString): RawByteString;
 { Writes it. '' if that does not work, or else where it is }
 function SaveDownload(const Answer: TFetched; const Name: UnicodeString): UnicodeString;
 { the kind of a file by the end of its name, as pages see it }
 function MimeTypeOfFile(const Name: RawByteString): UnicodeString;
+
+const
+  { what is behind the name of a file as long as it is not all there }
+  kUnfinished = '.part';
 
 implementation
 
@@ -179,18 +187,36 @@ begin
       if Entry.Kind = Answer.MimeType then Exit(Result + '.' + UnicodeString(Entry.Ending));
 end;
 
-function SaveDownload(const Answer: TFetched; const Name: UnicodeString): UnicodeString;
-var
-  Folder, Base, Ending, Full: RawByteString;
-  Known: TPlatformNames;
-  I, Count: LongInt;
-  IsTaken: Boolean;
+function DownloadFolder: RawByteString;
 begin
-  Folder := PlatformHome;
-  if Folder = '' then Exit('');
-  Folder := Folder + '/Downloads';
-  if not PlatformMakeFolder(Folder) then Exit('');
-  Base := UTF8Encode(SuggestedFileName(Answer, Name));
+  Result := PlatformHome;
+  if Result = '' then Exit;
+  Result := Result + '/Downloads';
+  if not PlatformMakeFolder(Result) then Result := '';
+end;
+
+function FreeFileName(const Folder, Name: RawByteString): RawByteString;
+var
+  Base, Ending: RawByteString;
+  Known: TPlatformNames;
+  Count: LongInt;
+
+  { Some systems take capitals and small letters for the same }
+  function IsTaken(const Wanted: RawByteString): Boolean;
+  var
+    I: SizeInt;
+    Old: RawByteString;
+  begin
+    for I := 0 to High(Known) do
+    begin
+      Old := LowerCase(Known[I].Name);
+      if (Old = LowerCase(Wanted)) or (Old = LowerCase(Wanted) + kUnfinished) then Exit(True);
+    end;
+    Result := False;
+  end;
+
+begin
+  Base := Name;
   Ending := EndingOf(Base);
   if Ending <> '' then
   begin
@@ -198,18 +224,25 @@ begin
     SetLength(Base, Length(Base) - Length(Ending));
   end;
   Known := PlatformFolder(Folder);
-  { "file (1).txt", if there is a "file.txt" already. Some systems take capitals and small letters for the same }
+  { "file (1).txt", if there is a "file.txt" already }
   for Count := 0 to 9999 do
   begin
-    Full := Base + Ending;
-    if Count > 0 then Full := Base + ' (' + RawByteString(IntToStr(Count)) + ')' + Ending;
-    IsTaken := False;
-    for I := 0 to High(Known) do IsTaken := IsTaken or (LowerCase(Known[I].Name) = LowerCase(Full));
-    if IsTaken then Continue;
-    if not PlatformWriteFile(Folder + '/' + Full, Answer.Body) then Exit('');
-    Exit(UTF8Decode(Folder + '/' + Full));
+    Result := Base + Ending;
+    if Count > 0 then Result := Base + ' (' + RawByteString(IntToStr(Count)) + ')' + Ending;
+    if not IsTaken(Result) then Exit;
   end;
   Result := '';
+end;
+
+function SaveDownload(const Answer: TFetched; const Name: UnicodeString): UnicodeString;
+var
+  Folder, Full: RawByteString;
+begin
+  Folder := DownloadFolder;
+  if Folder = '' then Exit('');
+  Full := FreeFileName(Folder, UTF8Encode(SuggestedFileName(Answer, Name)));
+  if (Full = '') or not PlatformWriteFile(Folder + '/' + Full, Answer.Body) then Exit('');
+  Result := UTF8Decode(Folder + '/' + Full);
 end;
 
 end.

@@ -13,11 +13,14 @@ unit network.url_loader;
 interface
 
 uses
-  net.url_request_http_job;
+  net.url_request_http_job, blink.fetcher;
 
 var
   { nil until StartNetwork }
   NetworkContext: TURLRequestContext;
+  { The headers of an answer are there, and it is a file rather than a page. True if somebody else takes the job from
+    here on and frees it one day; whoever has asked gets an answer with the status 204 and no body }
+  OnTakeDownload: function(const Request: TFetchRequest; const Answer: TFetched; Job: TURLRequestHttpJob): Boolean;
 
 { From now on pages get what they ask for over the network. UserAgent is what the browser says that it is. }
 procedure StartNetwork(const UserAgent: RawByteString);
@@ -29,7 +32,7 @@ implementation
 uses
   blaise.platform, url.gurl, net.net_errors, net.websocket_channel, net.http_stream, net.http_util, net.http_cache,
     net.http_response_headers,
-  net.registry_controlled_domain, blink.event_loop, blink.fetcher,
+  net.registry_controlled_domain, blink.event_loop,
   blink.dom_websocket;
 
 type
@@ -38,6 +41,10 @@ type
     FJob: TURLRequestHttpJob;
     FUrl: TGURL;
     FIsHead: Boolean;
+    { as long as its headers are not there: somebody may want to take it }
+    FMayBeTaken: Boolean;
+    FRequest: TFetchRequest;
+    procedure TakeHeaders;
   public
     constructor Create(const Request: TFetchRequest);
     destructor Destroy; override;
@@ -79,6 +86,13 @@ begin
   if Request.HasBody and (Request.Body = '') then
     Info.SetHeader('Content-Length', '0');
   FJob := TURLRequestHttpJob.Create(NetworkContext, Info, kModes[Request.Cache], PartitionOf(Request));
+  FMayBeTaken := Assigned(OnTakeDownload) and (Request.IsForFile or (Request.Destination = 'document') or
+    (Request.Destination = 'iframe'));
+  if FMayBeTaken then
+  begin
+    FRequest := Request;
+    FJob.StopsAtHeaders := True;
+  end;
 end;
 
 destructor TNetworkStep.Destroy;
@@ -87,12 +101,37 @@ begin
   inherited;
 end;
 
+procedure TNetworkStep.TakeHeaders;
+var
+  Line: TNameValue;
+begin
+  Answer.Status := FJob.Headers.ResponseCode;
+  Answer.StatusText := FJob.Headers.GetStatusText;
+  Answer.Url := FUrl;
+  Answer.Headers := nil;
+  for Line in FJob.Headers.Lines do
+    AddHeader(Answer.Headers, Line.Name, Line.Value);
+end;
+
 function TNetworkStep.IsDone: Boolean;
 var
   Error: LongInt;
-  Line: TNameValue;
 begin
   Error := FJob.Step;
+  if FMayBeTaken and FJob.HasHeaders then
+  begin
+    FMayBeTaken := False;
+    TakeHeaders;
+    if Answer.IsOk and OnTakeDownload(FRequest, Answer, FJob) then
+    begin
+      FJob := nil;
+      { No Content: the page stays as it is }
+      Answer.Status := 204;
+      IsThere := True;
+      Exit(True);
+    end;
+    Error := FJob.Step;
+  end;
   if Error = ERR_IO_PENDING then
     Exit(False);
   Result := True;
@@ -103,12 +142,7 @@ begin
     Answer.Error := Error;
     Exit;
   end;
-  Answer.Status := FJob.Headers.ResponseCode;
-  Answer.StatusText := FJob.Headers.GetStatusText;
-  Answer.Url := FUrl;
-  Answer.Headers := nil;
-  for Line in FJob.Headers.Lines do
-    AddHeader(Answer.Headers, Line.Name, Line.Value);
+  TakeHeaders;
   if not FIsHead then
     Answer.Body := FJob.Body;
   Answer.Delay := 0;

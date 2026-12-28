@@ -63,6 +63,10 @@ function PlatformWriteFile(const Name, Bytes: RawByteString): Boolean;
   may look into it. }
 function PlatformMakeFolder(const Name: RawByteString; IsPrivate: Boolean = False): Boolean;
 function PlatformDeleteFile(const Name: RawByteString): Boolean;
+{ Writes behind what is in a file already, or makes a new one. False if not all of it could be written }
+function PlatformAppendFile(const Name, Bytes: RawByteString): Boolean;
+{ Gives a file another name in the same folder. There must be none with that name }
+function PlatformRenameFile(const Name, NewName: RawByteString): Boolean;
 { Where a program keeps what it needs the next time. The folder may not be there yet. '' if it is not known. }
 function PlatformProfileFolder: RawByteString;
 { Where the files of the person are who uses this program, and where the program itself is. '' if it is not known. }
@@ -520,6 +524,32 @@ end;
 function PlatformDeleteFile(const Name: RawByteString): Boolean;
 begin
   Result := DeleteFileW(PWideChar(PathOf(Name)));
+end;
+
+function PlatformAppendFile(const Name, Bytes: RawByteString): Boolean;
+var
+  Handle: THandle;
+  Got: DWORD;
+  Done: SizeInt;
+begin
+  Handle := CreateFileW(PWideChar(PathOf(Name)), GENERIC_WRITE, 0, nil, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+  if Handle = INVALID_HANDLE_VALUE then Exit(False);
+  { to the end }
+  SetFilePointer(Handle, 0, nil, FILE_END);
+  Done := 0;
+  while Done < Length(Bytes) do
+  begin
+    Got := 0;
+    if not Windows.WriteFile(Handle, Bytes[Done + 1], Min(Length(Bytes) - Done, 1 shl 30), Got, nil) or
+      (Got = 0) then Break;
+    Inc(Done, Got);
+  end;
+  Result := CloseHandle(Handle) and (Done = Length(Bytes));
+end;
+
+function PlatformRenameFile(const Name, NewName: RawByteString): Boolean;
+begin
+  Result := MoveFileExW(PWideChar(PathOf(Name)), PWideChar(PathOf(NewName)), 0);
 end;
 
 function PlatformProfileFolder: RawByteString;

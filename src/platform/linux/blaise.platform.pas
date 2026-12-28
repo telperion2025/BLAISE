@@ -63,6 +63,10 @@ function PlatformWriteFile(const Name, Bytes: RawByteString): Boolean;
   may look into it. }
 function PlatformMakeFolder(const Name: RawByteString; IsPrivate: Boolean = False): Boolean;
 function PlatformDeleteFile(const Name: RawByteString): Boolean;
+{ Writes behind what is in a file already, or makes a new one. False if not all of it could be written }
+function PlatformAppendFile(const Name, Bytes: RawByteString): Boolean;
+{ Gives a file another name in the same folder. There must be none with that name }
+function PlatformRenameFile(const Name, NewName: RawByteString): Boolean;
 { Where a program keeps what it needs the next time. The folder may not be there yet. '' if it is not known. }
 function PlatformProfileFolder: RawByteString;
 { Where the files of the person are who uses this program, and where the program itself is. '' if it is not known. }

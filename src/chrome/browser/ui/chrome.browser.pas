@@ -171,7 +171,8 @@ type
 implementation
 
 uses
-  Math, SysUtils, base.strings.string_view, blaise.platform, chrome.downloads, chrome.popup_contents, chrome.profile,
+  Math, SysUtils, base.strings.string_view, blaise.platform, chrome.downloads, chrome.popup_contents,
+    chrome.download_manager, chrome.profile,
     ui.keycode_converter, url.gurl,
   blink.blob, blink.control_mouse, blink.element_geometry, blink.event_handler, blink.form_controls,
   blink.keyboard_event_manager, blink.selection, blink.session_history, net.stream_socket, network.url_loader,
@@ -290,7 +291,9 @@ begin
   { what pages want to have remembered is written even if nothing else happens }
   Left := TimeToSaveProfile;
   if (Left >= 0) and ((Micros < 0) or (Left < Micros)) then Micros := Left;
+  if HasMoreOfDownloads then Micros := 0;
   WaitForPages(Micros);
+  StepDownloads;
   Current.Obj.ReadWindow;
   if Current.Obj.FHasTask or (Current.Obj.FEvents = nil) and (Current.Obj.TimeToStep <> 0) then Exit;
   Task := TBrowserTask.Create;
@@ -411,6 +414,11 @@ begin
   Result := (Popup.Choice <> 'yes') and not Current.Obj.FIsClosed;
 end;
 
+procedure TellNews(const Text: UnicodeString);
+begin
+  Current.Obj.Announce(Text);
+end;
+
 procedure SaveFile(Frame: TFrame; const Answer: TFetched; const Name: UnicodeString);
 var
   Path: UnicodeString;
@@ -478,6 +486,8 @@ begin
   Tell := TellAll;
   AsksToStay := AskToStay;
   KeepDownload := SaveFile;
+  OnDownloadNews := TellNews;
+  TakeDownloads;
   FToolbar := TToolbar.Create;
   FToolbar.OnCommand := Obey;
 end;
@@ -1504,6 +1514,7 @@ begin
     RunTask;
     WatchMemory;
   end;
+  StopDownloads;
   SaveProfile(True);
 end;
 

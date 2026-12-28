@@ -335,6 +335,10 @@ function RequestFor(W: TDOMWindow; const Url: TGURL; const Destination: RawByteS
 function RequestOf(Element: TElement; const Url: TGURL): TFetchRequest;
 { the last word of a header Referrer-Policy that means something, or '' }
 function TakePolicy(const Text: RawByteString): RawByteString;
+{ Does a server want an answer to be saved, by the header Content-Disposition? }
+function IsDownload(const Disposition: RawByteString): Boolean;
+{ Is there anything to be seen of an answer of that kind? What cannot be shown is saved. }
+function CanShow(const Kind: RawByteString): Boolean;
 { empties the document of a window for document.open }
 procedure OpenDocument(Window: TDOMWindow);
 { makes a document out of an answer, and begins to read it }

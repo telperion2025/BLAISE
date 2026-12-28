@@ -264,6 +264,30 @@ begin
   Result := (fpStat(Name, Info) = 0) and fpS_ISDIR(Info.st_mode);
 end;
 
+function PlatformAppendFile(const Name, Bytes: RawByteString): Boolean;
+var
+  h: cint;
+  Got: TSSize;
+  Done: SizeInt;
+begin
+  Result := False;
+  h := fpOpen(Name, O_WRONLY or O_CREAT or O_APPEND, &644);
+  if h < 0 then Exit;
+  Done := 0;
+  while Done < Length(Bytes) do
+  begin
+    Got := fpWrite(h, @Bytes[Done + 1], Length(Bytes) - Done);
+    if Got <= 0 then Break;
+    Inc(Done, Got);
+  end;
+  Result := (fpClose(h) = 0) and (Done = Length(Bytes));
+end;
+
+function PlatformRenameFile(const Name, NewName: RawByteString): Boolean;
+begin
+  Result := fpRename(Name, NewName) = 0;
+end;
+
 function PlatformDeleteFile(const Name: RawByteString): Boolean;
 begin
   Result := fpUnlink(Name) = 0;

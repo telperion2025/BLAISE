@@ -62,6 +62,10 @@ function PlatformWriteFile(const Name, Bytes: RawByteString): Boolean;
   may look into it. }
 function PlatformMakeFolder(const Name: RawByteString; IsPrivate: Boolean = False): Boolean;
 function PlatformDeleteFile(const Name: RawByteString): Boolean;
+{ Writes behind what is in a file already, or makes a new one. False if not all of it could be written }
+function PlatformAppendFile(const Name, Bytes: RawByteString): Boolean;
+{ Gives a file another name in the same folder. There must be none with that name }
+function PlatformRenameFile(const Name, NewName: RawByteString): Boolean;
 { Where a program keeps what it needs the next time. The folder may not be there yet. '' if it is not known. }
 function PlatformProfileFolder: RawByteString;
 { Where the files of the person are who uses this program, and where the program itself is. '' if it is not known. }
@@ -427,6 +431,29 @@ end;
 function PlatformDeleteFile(const Name: RawByteString): Boolean;
 begin
   Result := unlink(Name) = 0;
+end;
+
+function PlatformAppendFile(const Name, Bytes: RawByteString): Boolean;
+var
+  h, Got: LongInt;
+  Done: SizeInt;
+begin
+  Result := False;
+  h := fdopen(Name, O_WRONLY or O_CREAT or O_APPEND, &644);
+  if h < 0 then Exit;
+  Done := 0;
+  while Done < Length(Bytes) do
+  begin
+    Got := fdwrite(h, Bytes[Done + 1], Length(Bytes) - Done);
+    if Got <= 0 then Break;
+    Inc(Done, Got);
+  end;
+  Result := (fdclose(h) = 0) and (Done = Length(Bytes));
+end;
+
+function PlatformRenameFile(const Name, NewName: RawByteString): Boolean;
+begin
+  Result := rename(Name, NewName) = 0;
 end;
 
 function PlatformProfileFolder: RawByteString;
