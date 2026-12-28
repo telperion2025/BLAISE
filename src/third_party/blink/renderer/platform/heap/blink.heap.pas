@@ -94,6 +94,11 @@ var
   MemoryOfMachine: Int64 = 0;
   { how often all unused objects have been thrown away }
   CountOfCollections: LongInt = 0;
+
+{ How many bytes a store may take whose things can be made or fetched again, such as drawn tiles and answers of the
+  network: 64 MB, but no more than a thirty-second part of what the computer has, and at least 16 MB. That is 31 MB for
+  each of them on a Raspberry Pi 3. }
+function RoomForStore: Int64;
 procedure AddLayoutClasses(const Classes: array of TGarbageCollectedClass);
 function NumberOfHeapObjects: SizeInt;
 type
@@ -236,6 +241,15 @@ end;
 procedure TVisitor.TraceValue(Value: LongWord);
 begin
   if (Value <> 0) and not FNoValues then MarkScriptValue(Value);
+end;
+
+function RoomForStore: Int64;
+const
+  kMost = 64 * 1024 * 1024;
+  kLeast = 16 * 1024 * 1024;
+begin
+  if MemoryOfMachine <= 0 then Exit(kMost);
+  Result := Max(kLeast, Min(kMost, MemoryOfMachine div 32));
 end;
 
 { --- TPersistent --- }

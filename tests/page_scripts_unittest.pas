@@ -403,6 +403,72 @@ begin
   Check(True);
 end;
 
+type
+  { knows a page without keeping it }
+  TWatched = class(TGarbageCollected)
+  public
+    Window: TDOMWindow;
+    procedure Trace(Visitor: TVisitor); override;
+  end;
+
+procedure TWatched.Trace(Visitor: TVisitor);
+begin
+  inherited Trace(Visitor);
+  Visitor.TraceWeak(Window);
+end;
+
+{ A page that nobody wants any more goes at once, whatever it has planned for later: timers for the next hour, a signal
+  that will abort then, and a promise that failed and
+    that somebody could still ask about. While it is only kept for going
+  back, all of that stays with it. }
+procedure PageScriptTest_OldPageGoes;
+var
+  Frame: TPersistent<TFrame>;
+  Watched: TPersistent<TWatched>;
+  Before: function(const Request: TFetchRequest; out Answer: TFetched): Boolean;
+  Much: Int64;
+
+  { Not until there is nothing to do, as that would be in an hour. }
+  procedure Open(const Address: RawByteString);
+  var
+    Old: TDOMWindow;
+    I: LongInt;
+  begin
+    Old := Frame.Obj.Window;
+    Frame.Obj.Navigate(TGURL.Create(SV(Address)));
+    for I := 1 to 100 do
+      if (Frame.Obj.Window = Old) or (Frame.Obj.Window.Stage < TLoadStage.kLoaded) then
+        RunTask;
+    EXPECT_TRUE(Frame.Obj.Window <> Old, 'a new page');
+  end;
+
+begin
+  PrepareCore;
+  Before := OnFetch;
+  OnFetch := Serve;
+  Much := MuchMemory;
+  MuchMemory := High(Int64);
+  Page := '<!DOCTYPE html><script>setTimeout(() => 0, 3600000); setInterval(() => 0, 3600000);' +
+    'AbortSignal.timeout(3600000); Promise.reject(new Error("no")); addEventListener("unhandledrejection", ' +
+    'e => e.preventDefault())</script>';
+  Frame.Obj := NewPage;
+  Watched.Obj := TWatched.Create;
+  Open('http://blaise.test/page');
+  Watched.Obj.Window := Frame.Obj.Window;
+  Open('http://blaise.test/frame');
+  CollectAllGarbage;
+  EXPECT_TRUE(Watched.Obj.Window <> nil, 'kept for going back');
+  Frame.Obj.History.ForgetAllPages;
+  CollectAllGarbage;
+  EXPECT_TRUE(Watched.Obj.Window = nil, 'gone');
+  { and nobody waits for those timers any more }
+  while TimeToNextTask = 0 do
+    RunTask;
+  EXPECT_EQ(-1, TimeToNextTask);
+  MuchMemory := Much;
+  OnFetch := Before;
+end;
+
 { What happens to pages when memory is short: their boxes go and come back when they are needed, and at last the page
   itself gives way to another one that says why, and can be loaded again. }
 procedure PageScriptTest_ShortOfMemory;
@@ -914,6 +980,7 @@ begin
   TEST('PageScriptTest', 'Import', PageScriptTest_Import);
   TEST('PageScriptTest', 'HistoryState', PageScriptTest_HistoryState);
   TEST('PageScriptTest', 'KeptPages', PageScriptTest_KeptPages);
+  TEST('PageScriptTest', 'OldPageGoes', PageScriptTest_OldPageGoes);
   TEST('PageScriptTest', 'ShortOfMemory', PageScriptTest_ShortOfMemory);
   TEST('PageScriptTest', 'TooLongForMemory', PageScriptTest_TooLongForMemory);
   TEST('PageScriptTest', 'ReadInPortions', PageScriptTest_ReadInPortions);

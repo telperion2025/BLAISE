@@ -32,7 +32,8 @@ implementation
 
 uses
   v8.bootstrapper, v8.isolate, v8.roots, v8.string_, v8.messages, v8.js_objects, v8.object_, v8.promise, v8.contexts,
-  v8.execution, blink.heap, blink.idl, blink.event_loop, blink.reflection, blink.qualified_name, blink.html_elements,
+  v8.execution, v8.heap, blink.heap, blink.idl, blink.event_loop, blink.reflection, blink.qualified_name,
+    blink.html_elements,
   url.url_util, base.strings.string_view;
 
 type
@@ -42,7 +43,7 @@ type
   public
     Promises, Values: array of TTagged;
     Realms: array of TRealm;
-    { of these the page has been told }
+    { Of these the page has been told. The list alone does not keep them alive: see ForgetTold. }
     Told: array of TTagged;
     procedure Trace(Visitor: TVisitor); override;
   end;
@@ -73,8 +74,24 @@ begin
     Visitor.TraceValue(V);
   for V in Values do
     Visitor.TraceValue(V);
-  for V in Told do
-    Visitor.TraceValue(V);
+end;
+
+{ Called after every search for unused values. If nobody has such a promise any more, nobody can come for it either, and
+  with it would stay the whole page that it is from. }
+procedure ForgetTold;
+var
+  I, Count: LongInt;
+begin
+  if Rejections.Obj = nil then
+    Exit;
+  Count := 0;
+  for I := 0 to High(Rejections.Obj.Told) do
+    if IsMarked(Rejections.Obj.Told[I]) then
+    begin
+      Rejections.Obj.Told[Count] := Rejections.Obj.Told[I];
+      Inc(Count);
+    end;
+  SetLength(Rejections.Obj.Told, Count);
 end;
 
 { --- errors --- }
@@ -196,7 +213,10 @@ var
   T: TRejectionTask;
 begin
   if Rejections.Obj = nil then
+  begin
     Rejections.Obj := TRejections.Create;
+    AddWeakCallback(ForgetTold);
+  end;
   if Value <> TheHoleValue then
   begin
     Insert(Promise, Rejections.Obj.Promises, Length(Rejections.Obj.Promises));

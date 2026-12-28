@@ -29,6 +29,9 @@ type
     procedure Cancel;
     { the page does not want any more what this brings }
     procedure Abort; virtual;
+    { True if something else has to hold the task as long as it is wanted. The queue alone does not keep it alive then:
+      a timer that a page has set for an hour later must not keep the page for that hour when it is gone. }
+    function IsHeldElsewhere: Boolean; virtual;
     property IsCanceled: Boolean read FIsCanceled;
     property IsPosted: Boolean read FIsPosted;
     property Time: Int64 read FTime;
@@ -82,15 +85,24 @@ uses
   blaise.platform;
 
 type
+  { One place in the queue. Time and Order are kept here too, as the task may be gone when its turn comes. }
+  TPlaceInQueue = record
+    Task: TTask;
+    Time, Order: Int64;
+    { whether there is still something to run: it is not gone, nobody has called Cancel, and it was not posted again
+      meanwhile, for which it has another place }
+    function IsWanted: Boolean;
+  end;
+
   { All tasks, ordered so that the first one is always at the front: the one at I is not after those at 2 * I + 1 and 2
     * I + 2. }
   TQueue = class(TGarbageCollected)
   public
-    Tasks: array of TTask;
+    Tasks: array of TPlaceInQueue;
     Count: SizeInt;
     Order: Int64;
     procedure Trace(Visitor: TVisitor); override;
-    procedure Add(Task: TTask);
+    procedure Add(const New_: TPlaceInQueue);
     procedure RemoveFirst;
   end;
 
@@ -98,9 +110,14 @@ var
   Queue: TPersistent<TQueue>;
 
 { Which of the two comes first? }
-function IsBefore(A, B: TTask): Boolean; inline;
+function IsBefore(const A, B: TPlaceInQueue): Boolean; inline;
 begin
-  Result := (A.FTime < B.FTime) or ((A.FTime = B.FTime) and (A.FOrder < B.FOrder));
+  Result := (A.Time < B.Time) or ((A.Time = B.Time) and (A.Order < B.Order));
+end;
+
+function TPlaceInQueue.IsWanted: Boolean;
+begin
+  Result := (Task <> nil) and not Task.FIsCanceled and (Task.FOrder = Order);
 end;
 
 procedure TQueue.Trace(Visitor: TVisitor);
@@ -109,11 +126,19 @@ var
 begin
   inherited Trace(Visitor);
   for I := 0 to Count - 1 do
-    Visitor.Trace(Tasks[I]);
+  begin
+    { What will not run holds nothing any more, though its place stays until its turn comes. }
+    if not Tasks[I].IsWanted then
+      Tasks[I].Task := nil
+    else if Tasks[I].Task.IsHeldElsewhere then
+      Visitor.TraceWeak(Tasks[I].Task)
+    else
+      Visitor.Trace(Tasks[I].Task);
+  end;
 end;
 
 { Puts it at the end and lets it rise as long as it is before the one above it. }
-procedure TQueue.Add(Task: TTask);
+procedure TQueue.Add(const New_: TPlaceInQueue);
 var
   I, Up: SizeInt;
 begin
@@ -124,23 +149,23 @@ begin
   while I > 0 do
   begin
     Up := (I - 1) div 2;
-    if not IsBefore(Task, Tasks[Up]) then
+    if not IsBefore(New_, Tasks[Up]) then
       Break;
     Tasks[I] := Tasks[Up];
     I := Up;
   end;
-  Tasks[I] := Task;
+  Tasks[I] := New_;
 end;
 
 { The last one takes the place of the first, and sinks as long as one of the two below it is before it. }
 procedure TQueue.RemoveFirst;
 var
   I, Down: SizeInt;
-  Last: TTask;
+  Last: TPlaceInQueue;
 begin
   Dec(Count);
   Last := Tasks[Count];
-  Tasks[Count] := nil;
+  Tasks[Count].Task := nil;
   if Count = 0 then
     Exit;
   I := 0;
@@ -163,6 +188,11 @@ end;
 procedure TTask.Abort;
 begin
   Cancel;
+end;
+
+function TTask.IsHeldElsewhere: Boolean;
+begin
+  Result := False;
 end;
 
 { It stays in the queue until its turn comes, and is thrown away then. }
@@ -195,6 +225,8 @@ begin
 end;
 
 procedure PostTask(Task: TTask; DelayInMilliseconds: Double);
+var
+  Place: TPlaceInQueue;
 begin
   if Queue.Obj = nil then
     Queue.Obj := TQueue.Create;
@@ -205,7 +237,10 @@ begin
     Task.FTime := Task.FTime + Round(DelayInMilliseconds * 1000);
   Inc(Queue.Obj.Order);
   Task.FOrder := Queue.Obj.Order;
-  Queue.Obj.Add(Task);
+  Place.Task := Task;
+  Place.Time := Task.FTime;
+  Place.Order := Task.FOrder;
+  Queue.Obj.Add(Place);
 end;
 
 procedure PostMethod(Owner: TGarbageCollected; Method: TTaskProcedure; DelayInMilliseconds: Double);
@@ -218,7 +253,7 @@ procedure DropCanceled;
 begin
   if Queue.Obj = nil then
     Exit;
-  while (Queue.Obj.Count > 0) and Queue.Obj.Tasks[0].FIsCanceled do
+  while (Queue.Obj.Count > 0) and not Queue.Obj.Tasks[0].IsWanted do
     Queue.Obj.RemoveFirst;
 end;
 
@@ -228,7 +263,7 @@ begin
   DropCanceled;
   if (Queue.Obj = nil) or (Queue.Obj.Count = 0) then
     Exit(-1);
-  Result := Queue.Obj.Tasks[0].FTime - LoopTime;
+  Result := Queue.Obj.Tasks[0].Time - LoopTime;
   if Result < 0 then
     Result := 0;
 end;
@@ -261,7 +296,7 @@ begin
       Inc(SkippedTime, Wait)
     else
       PlatformSleep(Wait);
-  Task := Queue.Obj.Tasks[0];
+  Task := Queue.Obj.Tasks[0].Task;
   { It is taken out first, as it may post itself again. }
   Queue.Obj.RemoveFirst;
   Task.FIsPosted := False;

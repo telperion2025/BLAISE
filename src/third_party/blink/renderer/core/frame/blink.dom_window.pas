@@ -88,6 +88,8 @@ type
     Args: array of TTagged;
     procedure Trace(Visitor: TVisitor); override;
     procedure Run; override;
+    { TTimers does }
+    function IsHeldElsewhere: Boolean; override;
   end;
 
   { aborts a signal when its time has come }
@@ -97,12 +99,16 @@ type
     Signal: TAbortSignal;
     procedure Trace(Visitor: TVisitor); override;
     procedure Run; override;
+    { TTimers does }
+    function IsHeldElsewhere: Boolean; override;
   end;
 
   { all that waits for a time or the next picture }
   TTimers = class(TScriptWrappable)
   public
     List: array of TTimer;
+    { those of AbortSignal.timeout, which no script can take back }
+    Signals: array of TSignalTimer;
     LastId, Level: LongInt;
     { when the last frame has begun, by the clock of the window }
     FrameBegan: Double;
@@ -301,12 +307,15 @@ end;
 procedure TTimers.Trace(Visitor: TVisitor);
 var
   T: TTimer;
+  S: TSignalTimer;
   V: TTagged;
   I: LongInt;
 begin
   inherited Trace(Visitor);
   for T in List do
     Visitor.Trace(T);
+  for S in Signals do
+    Visitor.Trace(S);
   for V in FrameCallbacks do
     Visitor.TraceValue(V);
   for I := 0 to High(FrameEvents) do
@@ -336,6 +345,11 @@ begin
   Visitor.TraceValue(Callback);
   for V in Args do
     Visitor.TraceValue(V);
+end;
+
+function TTimer.IsHeldElsewhere: Boolean;
+begin
+  Result := True;
 end;
 
 { Takes a timer out of the list, which is all that clearTimeout has to do. An id that is not known is no error. }
@@ -439,19 +453,34 @@ procedure TSignalTimer.Run;
     Signal.Abort(NewDOMException(TDOMExceptionCode.kTimeoutError, 'signal timed out'));
   end;
 
+var
+  Timers: TTimers;
+  I: LongInt;
 begin
+  Timers := TimersOf(Window);
+  for I := High(Timers.Signals) downto 0 do
+    if Timers.Signals[I] = Self then
+      Delete(Timers.Signals, I, 1);
   if Window.IsShown then
     RunInRealm(Window.Realm, Go);
+end;
+
+function TSignalTimer.IsHeldElsewhere: Boolean;
+begin
+  Result := True;
 end;
 
 { AbortSignal.timeout(ms): a signal that aborts by itself after a while. }
 procedure SignalTimeout(C: TCall);
 var
   T: TSignalTimer;
+  Timers: TTimers;
 begin
   T := TSignalTimer.Create;
   T.Window := WindowOfRealm(C.Realm);
   T.Signal := TAbortSignal.Create(C.Realm);
+  Timers := TimersOf(T.Window);
+  Insert(T, Timers.Signals, Length(Timers.Signals));
   PostTask(T, C.Number(0));
   C.Return(T.Signal);
 end;

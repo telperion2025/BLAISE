@@ -120,7 +120,7 @@ macOS keeps the lowest 4 GB of the addresses for itself. The heap for scripts, w
 
 When somebody goes back, the page is there again at once and as it was, since the last six pages are kept whole, as in Chromium. If the program already has more than 512 MB, or an eighth of the computer's memory if that is less, each tab keeps only the last one.
 
-Nothing else may hold a page that is gone. An object of a script knows all of the page that it was made in, so what `history.pushState()` stores is copied into global objects that belong to no page, and back when it is asked for.
+Nothing else may hold a page that is gone. An object of a script knows all of the page that it was made in, so what `history.pushState()` stores is copied into global objects that belong to no page, and back when it is asked for. The queue of tasks does not hold the timers of a page, only the page itself does (`TTask.IsHeldElsewhere`): otherwise a page that had set a timer for an hour later would stay for that hour. And the list of failed promises that nobody has handled knows them only as long as a script does. `PageScriptTest.OldPageGoes` watches over both.
 
 Unused objects are looked for between two tasks: when there are twice as many as after the last time, or when all memory together has grown by half, because a small object can own a large picture. A script can have at most a quarter of the computer's memory.
 
@@ -135,6 +135,8 @@ A computer with 1 GB, such as a Raspberry Pi 3, gets short of memory after half 
 That only helps between two tasks, so no single task may need too much. A long page is read in portions of a tenth of a second (`THTMLDocumentParser.PumpTokenizer`), as in Chromium. A layout is the hungriest of all: for its boxes, lines and fragments it takes about 10 KB for each element while it runs. So `TLayoutTreeBuilder` gets a limit, which `RoomForLayout` works out from what is free. If the page would go beyond it, the old layout goes first; if that is not enough, only the beginning of the page is shown, with a line at the end that says so. Scripts still see all elements. An example is https://repo.anaconda.com/pkgs/main/linux-64/ with more than a million elements.
 
 The heap for scripts gives whole megabytes that nobody uses back to the system (`ReturnChunks` in `v8.heap`).
+
+What can be made or fetched again has a store with a limit: drawn tiles and answers of the network may take 64 MB each, but no more than a thirty-second part of the computer's memory (`RoomForStore`).
 
 Between two such searches less may be added on a small computer than on a large one. `BLAISE_MACHINE=1000` lets a large computer behave as if it had 1,000 MB.
 

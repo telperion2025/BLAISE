@@ -10,7 +10,7 @@ program blaise;
 {$endif}
 
 uses
-  SysUtils, blaise.platform, blaise.window, ui.platform_window, blink.core_initializer, blink.dom_window,
+  SysUtils, blaise.platform, blaise.window, ui.platform_window, blink.heap, blink.core_initializer, blink.dom_window,
   blink.page_layout, network.url_loader, components.autocomplete_input, chrome.browser, chrome.profile,
   chrome.system_fonts, net.filename_util;
 
@@ -46,6 +46,7 @@ begin
   InitializeCore;
   PrepareFontManager := FindSystemFonts;
   StartNetwork(kUserAgent);
+  NetworkContext.Cache.MaxSize := RoomForStore;
   if PlatformFile(PlatformEnv('BLAISE_ROOTS'), 100 * 1024 * 1024, Roots) then
     NetworkContext.Session.TrustStore.AddTrustedRootsFromPEM(Roots);
   { what was remembered the last time. BLAISE_PROFILE is another folder for that, or "none" }

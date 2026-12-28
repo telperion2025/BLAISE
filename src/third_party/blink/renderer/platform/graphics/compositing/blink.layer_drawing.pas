@@ -65,7 +65,7 @@ uses
     skia.canvas, skia.color,
   skia.draw, skia.image, skia.image_filter_types, skia.image_shader, skia.m44, skia.matrix, skia.paint, skia.path,
   skia.rect, skia.rrect, skia.shader, blink.compositor_filter_operations, blink.paint_property_nodes,
-  blink.pending_layer;
+  blink.heap, blink.pending_layer;
 
 type
   { what a tree of layers is drawn on. Its pixels are those of Content }
@@ -1353,7 +1353,7 @@ end;
 constructor TTileCache.Create;
 begin
   inherited Create;
-  Limit := 64 * 1024 * 1024;
+  Limit := RoomForStore;
   Rehash;
 end;
 
