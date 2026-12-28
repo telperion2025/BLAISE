@@ -63,6 +63,8 @@ procedure SelectAll(Window: TDOMWindow);
 function MarkedText(Window: TDOMWindow): UnicodeString;
 { scrolls the inside of a text field so that its caret can be seen }
 procedure RevealCaret(Field: TTextControl);
+{ the same for a place in Host, a part of the page that somebody writes in }
+procedure RevealPlace(const Place: TBoundary; Host: TElement);
 { the place one step on }
 function StepFrom(const Place: TBoundary; Step: TCaretStep; IsForward: Boolean): TBoundary;
 
@@ -87,7 +89,8 @@ implementation
 
 uses
   SysUtils, Math, gfx.transform, base.strings.string_view, icu.brkiter, blink.computed_style, blink.css_value_keywords,
-  blink.dom_geometry, blink.element_geometry, blink.element_inner_text, blink.event, blink.event_handler,
+  blink.dom_geometry, blink.element_geometry, blink.element_inner_text, blink.focus_controller, blink.event,
+  blink.event_handler,
   blink.event_loop, blink.html_methods, blink.idl, blink.keyboard_event_manager, blink.page_layout,
   blink.qualified_name, blink.shadow_elements, blink.text_painter, blink.text_places, blink.v8_binding;
 
@@ -330,9 +333,32 @@ begin
   Room := BoundingClientRect(Editor);
   X := Missing(Caret.X, Caret.X + 1, Room.X, Room.Right);
   Y := Missing(Caret.Y, Caret.Bottom, Room.Y, Room.Bottom);
-  if (X = 0) and (Y = 0) then Exit;
-  Now_ := ScrollPositionOf(Editor);
-  ScrollNodeTo(Editor, Now_.X + X, Now_.Y + Y);
+  if (X <> 0) or (Y <> 0) then
+  begin
+    Now_ := ScrollPositionOf(Editor);
+    if ScrollNodeTo(Editor, Now_.X + X, Now_.Y + Y) then
+    begin
+      Page := LaidOut(Field);
+      if not CaretRectOf(Page, FieldPlace(Field, CaretOffset(Field)), Caret) then Exit;
+    end;
+  end;
+  { and the page, if the field is larger than the window or has been scrolled away }
+  ScrollPartIntoView(Field, Caret);
+end;
+
+procedure RevealPlace(const Place: TBoundary; Host: TElement);
+var
+  Page: TPageLayout;
+  Caret: TRectF;
+  Node: TNode;
+begin
+  Page := LaidOut(Host);
+  if (Page = nil) or not CaretRectOf(Page, Place, Caret) then Exit;
+  { the innermost element that has a box of its own }
+  Node := Place.Node;
+  while (Node <> Host) and (Node <> nil) and not (Node.IsElementNode and (LayoutObjectOf(Node) is TLayoutBox)) do
+    Node := Node.ParentNode;
+  if Node <> nil then ScrollPartIntoView(TElement(Node), Caret);
 end;
 
 { The place in the line above or below that is nearest to the caret. Beyond the first and the last line it is the
@@ -942,6 +968,21 @@ begin
   if (Next.Node = nil) or not Host.Contains(Next.Node) then Exit;
   if TModifier.kShift in Modifiers then Selection.SetEnds(Selection.Anchor, Next)
   else Selection.SetEnds(Next, Next);
+  RevealPlace(Next, Host);
+end;
+
+{ Whoever goes through a form with the tabulator key sees where they are. }
+procedure ShowFocused(Element: TElement);
+var
+  Place: TBoundary;
+begin
+  if LaidOut(Element) = nil then Exit;
+  if IsTextField(Element) then RevealCaret(TTextControl(Element))
+  else if IsEditingHost(Element) and CaretInPage(WindowOf(Element), Place) and Element.Contains(Place.Node) then
+    RevealPlace(Place, Element)
+  { the page in a frame does it for itself }
+  else if not (Element.HTMLTag in [kIFrameTag, kFrameTag]) then ScrollIntoView(Element, 'if-needed', 'if-hidden',
+    TScrollWay.kAsStyled);
 end;
 
 { --- for scripts --- }
@@ -1188,6 +1229,7 @@ begin
   MovesCaret := MoveFocus;
   CaretHasMoved := RevealCaret;
   LineBeside := LineInField;
+  ShowsFocus := ShowFocused;
   Method(Window_getSelection, GetSelection);
   Method(DocumentOrShadowRoot_getSelection, GetSelection);
   Getter(Selection_anchorNode, GetEndNode);

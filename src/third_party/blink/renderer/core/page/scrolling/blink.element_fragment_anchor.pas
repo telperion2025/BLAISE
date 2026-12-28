@@ -155,7 +155,7 @@ begin
       RevealAncestors(Target);
       { The next press of Tab should go on from here. }
       if IsFocusable(Target) then
-        Focus(Target)
+        Focus(Target, TFocusKind.kScript, False)
       else
         SetFocusedElement(Document, nil);
     end;

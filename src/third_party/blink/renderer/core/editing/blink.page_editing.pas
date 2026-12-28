@@ -729,21 +729,6 @@ end;
 
 { --- the whole --- }
 
-{ Scrolls the page if the caret is outside of the window now. }
-procedure Reveal(const Place: TBoundary; Host: TElement);
-var
-  Page: TPageLayout;
-  Caret: TRectF;
-  Node: TNode;
-begin
-  Page := LaidOut(Host);
-  if (Page = nil) or not CaretRectOf(Page, Place, Caret) then Exit;
-  if (Caret.Y >= 0) and (Caret.Bottom <= Page.Size.Height) then Exit;
-  Node := Place.Node;
-  while (Node <> Host) and not IsBlock(Node) do Node := Node.ParentNode;
-  ScrollIntoView(TElement(Node), 'nearest', 'nearest');
-end;
-
 function EditPage(Target: TNode; const InputType, Data: UnicodeString): Boolean;
 var
   Editing: TEditing;
@@ -783,7 +768,7 @@ begin
   if Editing.Place.Node.IsConnected then
   begin
     Selection.SetEnds(Editing.Place, Editing.Place);
-    Reveal(Editing.Place, Editing.Host);
+    RevealPlace(Editing.Place, Editing.Host);
   end;
   SendInput('input', Editing.Host, InputType, Data, HasData);
   Result := True;

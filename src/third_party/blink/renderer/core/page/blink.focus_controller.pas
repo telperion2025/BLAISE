@@ -23,6 +23,8 @@ var
   IsRendered: function(Element: TElement): Boolean;
   { the element lost the focus, or got it: for change events, and the selection in it }
   FocusLeaves, FocusArrives: procedure(Element: TElement; Kind: TFocusKind);
+  { scrolls the page so that the element, or the caret in it, can be seen }
+  ShowsFocus: procedure(Element: TElement);
 
 { a script lets somebody write in it }
 function IsEditingHost(Element: TElement): Boolean;
@@ -31,10 +33,12 @@ function IsFocusable(Element: TElement): Boolean;
 function TabIndexOf(Element: TElement): LongInt;
 { is it, or one around it, one that takes no part? }
 function IsInert(Node: TNode): Boolean;
-{ as focus() does. An element that cannot have it may have one in it that can }
-procedure Focus(Element: TElement; Kind: TFocusKind = TFocusKind.kScript);
+{ As focus() does. An element that cannot have it may have one in it that can. MayScroll: the page may be scrolled so that
+  the element can be seen. After a click it never is }
+procedure Focus(Element: TElement; Kind: TFocusKind = TFocusKind.kScript; MayScroll: Boolean = True);
 { nil: none }
-procedure SetFocusedElement(Document: TDocument; Element: TElement; Kind: TFocusKind = TFocusKind.kScript);
+procedure SetFocusedElement(Document: TDocument; Element: TElement; Kind: TFocusKind = TFocusKind.kScript;
+  MayScroll: Boolean = True);
 { of a document or a shadow tree. nil if it is not in there }
 function FocusedElementIn(Root: TNode): TElement;
 { the element in Host, or its shadow tree, that gets the focus for it }
@@ -316,7 +320,7 @@ end;
 
 { The focus goes from one element to another within a document, with all events in the order that Chromium has. Any of
   them can call a script that moves the focus once more: then this one gives up. }
-procedure SetFocusedElement(Document: TDocument; Element: TElement; Kind: TFocusKind);
+procedure SetFocusedElement(Document: TDocument; Element: TElement; Kind: TFocusKind; MayScroll: Boolean);
 var
   Old: TElement;
   W, OldWindow: TDOMWindow;
@@ -366,6 +370,8 @@ begin
   Document.FocusedElement := Element;
   if Assigned(FocusArrives) then
     FocusArrives(Element, Kind);
+  if MayScroll and (Kind <> TFocusKind.kMouse) and Assigned(ShowsFocus) then
+    ShowsFocus(Element);
   Tell(Element, 'focus', False, True, Old);
   if Document.FocusedElement <> Element then
     Exit;
@@ -376,7 +382,7 @@ begin
 end;
 
 { As focus() does. An element that cannot have it may have one in it that can. }
-procedure Focus(Element: TElement; Kind: TFocusKind);
+procedure Focus(Element: TElement; Kind: TFocusKind; MayScroll: Boolean);
 var
   Other: TElement;
 begin
@@ -384,7 +390,7 @@ begin
     Exit;
   if IsFocusable(Element) then
   begin
-    SetFocusedElement(Element.GetDocument, Element, Kind);
+    SetFocusedElement(Element.GetDocument, Element, Kind, MayScroll);
     Exit;
   end;
   if (Element.AuthorShadowRoot = nil) or not Element.AuthorShadowRoot.DelegatesFocus then
@@ -394,7 +400,7 @@ begin
     Exit;
   Other := FocusDelegate(Element);
   if Other <> nil then
-    Focus(Other, Kind);
+    Focus(Other, Kind, MayScroll);
 end;
 
 { document.activeElement and shadowRoot.activeElement. Out of a shadow tree one only sees its host. }
@@ -605,7 +611,11 @@ end;
 
 { --- for scripts --- }
 
-procedure DoFocus(C: TCall); begin Focus(TElement(C.This)); end;
+{ element.focus(), perhaps with "preventScroll: true" }
+procedure DoFocus(C: TCall);
+begin
+  Focus(TElement(C.This), TFocusKind.kScript, not (C.Has(0) and C.Args[0].FieldFlag('preventScroll')));
+end;
 
 { element.blur(): only if it has the focus. }
 procedure DoBlur(C: TCall);

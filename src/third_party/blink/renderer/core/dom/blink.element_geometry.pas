@@ -25,7 +25,7 @@ function ElementFromPoint(Scope: TNode; X, Y: Double): TElement;
 function InnermostElementAt(Document: TDocument; X, Y: Double): TElement;
 { is it there to be seen, so that it may have the focus? }
 function IsFocusableByStyle(Element: TElement): Boolean;
-{ Block, InLine_: start, center, end, nearest or if-needed }
+{ Block, InLine_: start, center, end, nearest, if-needed or if-hidden }
 type
   TScrollWay = (kAsStyled, kInstantly, kSmoothly);
   { how far out: all pages around it, only those that its scripts may look into, or only the next box that can scroll }
@@ -33,6 +33,9 @@ type
 procedure ScrollIntoView(Element: TElement; const Block, InLine_: UnicodeString; Way_: TScrollWay =
   TScrollWay.kInstantly; Reach: TScrollReach =
   TScrollReach.kAll);
+{ Shows a part of what is in Element, such as the caret, by moving all boxes around it as little as possible, and Element
+  itself if it scrolls. Part is where that is in the window }
+procedure ScrollPartIntoView(Element: TElement; const Part: TRectF);
 { MayBeSmooth: in a moment if the style says so }
 procedure ScrollWindowTo(Window: TDOMWindow; X, Y: Double; MayBeSmooth: Boolean = False);
 procedure ScrollElementTo(Element: TElement; X, Y: Double);
@@ -549,17 +552,21 @@ end;
 { From the inside to the outside, every box around the element that can scroll does so, and then those in the page
   around the frame. scroll-margin of the element widens what is to be seen, and scroll-padding of a box makes the
   place smaller that counts as seen. }
-procedure ScrollIntoView(Element: TElement; const Block, InLine_: UnicodeString; Way_: TScrollWay;
-  Reach: TScrollReach);
+{ HasPart: it is not Element that is to be seen, but Part, something in it. }
+procedure ScrollToShow(Element: TElement; const Block, InLine_: UnicodeString; Way_: TScrollWay;
+  Reach: TScrollReach; HasPart: Boolean; Part: TRectF);
 
   { how far something from First to Last must go to be from Low to High as Where says }
   { "nearest" moves as little as possible, and not at all if everything is to be seen, or if it is larger than the box
-    and fills it. "if-needed" does so too, but what was not to be seen at all goes to the middle. }
+    and fills it. "if-needed" does so too, but what was not to be seen at all goes to the middle, and
+    "if-hidden" does only that. }
   function Way(const Where: UnicodeString; IsFlipped: Boolean; First, Last, Low_, High_: Double): Double;
   begin
     if (Where = 'start') and not IsFlipped or (Where = 'end') and IsFlipped then Result := First - Low_
     else if (Where = 'start') or (Where = 'end') then Result := Last - High_
-    else if (Where = 'center') or (Where = 'if-needed') and ((Last <= Low_) or (First >= High_)) then
+    else if (Where = 'if-hidden') and (Last > Low_) and (First < High_) then Result := 0
+    else if (Where = 'center') or (Where = 'if-hidden') or (Where = 'if-needed') and ((Last <= Low_) or
+      (First >= High_)) then
       Result := (First + Last) / 2 - (Low_ + High_) / 2
     else if (First >= Low_) and (Last <= High_) or (First <= Low_) and (Last >= High_) then Result := 0
     else if (First < Low_) and (Last - First <= High_ - Low_) or (Last > High_) and
@@ -625,6 +632,8 @@ var
   X, Y: Double;
   { Block and InLine_ as directions on the screen, and does each start at the right or at the bottom? }
   IsXFlipped, IsYFlipped: Boolean;
+  { is it the box of the element itself that is looked at? }
+  IsFirst: Boolean;
   WhereX, WhereY: UnicodeString;
   { how far boxes on the way will have moved when they are done }
   Ahead: TPointF;
@@ -637,7 +646,8 @@ var
     Frame: TRectF;
   begin
     Result := True;
-    if Source = Element then Rect := Page.BoundsOf(Box)
+    if HasPart and (Source = Element) then Rect := Part
+    else if Source = Element then Rect := Page.BoundsOf(Box)
     else
     begin
       Place := Page.FirstPiece(Box);
@@ -675,7 +685,15 @@ begin
   MarginRight := Style.ScrollMarginRight;
   MarginBottom := Style.ScrollMarginBottom;
   Source := Element;
+  if HasPart then
+  begin
+    MarginLeft := 0;
+    MarginTop := 0;
+    MarginRight := 0;
+    MarginBottom := 0;
+  end;
   Inner := Default(TRectF);
+  IsFirst := HasPart;
   { once for the page of the element, and once for each page around it }
   repeat
     Ahead := TPointF.Create(0, 0);
@@ -684,7 +702,8 @@ begin
     repeat
       { What stays where it is in the window does not get anywhere when the page scrolls. }
       Last := Around;
-      Around := Around.Container;
+      { the element itself may be what the part is scrolled in }
+      if IsFirst then IsFirst := False else Around := Around.Container;
       if Around = nil then Exit;
       if (Around is TLayoutView) and (Last.Style.Position = Kw.kFixed) then Exit;
       if not (Around is TLayoutBox) or not (TLayoutBox(Around).IsScrollContainer or (Around is TLayoutView)) then
@@ -721,6 +740,11 @@ begin
       begin
         { The next box needs to know where the element is now. }
         Page.UpdateLayout;
+        if Source = Element then
+        begin
+          Part.X := Part.X - (ScrollPositionOf(Node).X - Now.X);
+          Part.Y := Part.Y - (ScrollPositionOf(Node).Y - Now.Y);
+        end;
       end;
       if Reach = TScrollReach.kNearestBox then Exit;
     until Around is TLayoutView;
@@ -734,6 +758,17 @@ begin
       Exit;
     Box := BoxOf(Source);
   until Box = nil;
+end;
+
+procedure ScrollIntoView(Element: TElement; const Block, InLine_: UnicodeString; Way_: TScrollWay;
+  Reach: TScrollReach);
+begin
+  ScrollToShow(Element, Block, InLine_, Way_, Reach, False, Default(TRectF));
+end;
+
+procedure ScrollPartIntoView(Element: TElement; const Part: TRectF);
+begin
+  ScrollToShow(Element, 'nearest', 'nearest', TScrollWay.kInstantly, TScrollReach.kAll, True, Part);
 end;
 
 { the box around an element whose end of scrolling a script waits for: the first one that moves }

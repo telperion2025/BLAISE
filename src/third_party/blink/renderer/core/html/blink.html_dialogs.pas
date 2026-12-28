@@ -609,7 +609,7 @@ var
     Before := P.FocusedBefore;
     P.FocusedBefore := nil;
     if (Before <> nil) and RestoresFocus and (D.FocusedElement <> nil) and E.ShadowIncludes(D.FocusedElement) then
-      Focus(Before);
+      Focus(Before, TFocusKind.kScript, False);
     if P.Watcher <> nil then
       P.Watcher.Destroy_;
     P.Watcher := nil;
@@ -1138,7 +1138,7 @@ begin
   { The focus only goes back if it was in the dialog, or if everything else had to wait. }
   HasFocus := (GetDocument.FocusedElement <> nil) and ShadowIncludes(GetDocument.FocusedElement);
   if WasModal or HasFocus then
-    Focus(Before);
+    Focus(Before, TFocusKind.kScript, False);
 end;
 
 { As the key does it: with the event cancel. This also works with closedby="none", which is meant for people and not for

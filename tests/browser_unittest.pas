@@ -22,7 +22,7 @@ uses
   page_scripts_unittest, SysUtils, gfx.geometry, blink.atomic_string, blink.dom,
     blink.element_geometry,
   blink.core_initializer, blink.event_handler, blink.focus_controller, blink.form_state, blink.keyboard_event_manager,
-  blink.event_loop, blink.local_frame, blink.qualified_name,
+  blink.event_loop, blink.heap, blink.local_frame, blink.page_layout, blink.qualified_name,
   blink.selection, blink.shadow_elements, blink.text_finder,
   blink.web_frame_widget,
   skia.blend_mode, skia.canvas, skia.color, skia.image, skia.image_shader, skia.paint, skia.pixmap, skia.rect,
@@ -733,6 +733,66 @@ begin
   EXPECT_EQ('nold', THTMLTextAreaElement(Document.GetElementById(TAtomicString.Create('b'))).Value);
 end;
 
+{ The page and the boxes in it follow the caret, in a field that is larger than the window and in a part of the page that
+  can be written in. }
+procedure PageFollowsCaret;
+var
+  Frame: TFrame;
+  Document: TDocument;
+  Box: TElement;
+  Before: Double;
+  I: LongInt;
+
+  procedure Type_(const Key: UnicodeString; Modifiers: TModifiers);
+  var
+    Input: TKeyInput;
+  begin
+    Input := Default(TKeyInput);
+    Input.Key := Key;
+    Input.Modifiers := Modifiers;
+    KeyGoesDown(Frame, Input);
+    KeyGoesUp(Frame, Input);
+  end;
+
+begin
+  PrepareCore;
+  Frame := TFrame.Create(nil, nil, '');
+  Frame.LeaveGroup;
+  Frame.Width := 400;
+  Frame.Height := 300;
+  Document := Frame.Window.Document;
+  Document.ReplaceAll(nil);
+  OpenDocument(Frame.Window);
+  Frame.Window.Parser.Append('<!DOCTYPE html><style>* { margin: 0; line-height: 20px }</style>' +
+    '<textarea style="height: 2000px">a</textarea><div id="box" contenteditable style="height: 100px; ' +
+    'overflow: auto"><p>a<p>b<p>c<p>d<p>e<p>f<p>g<p>h<p>i<p>j</div><p style="height: 1000px"></p>' +
+    '<button id="last">x</button><a href="#" id="seen">y</a>');
+  Frame.Window.Parser.Finish;
+  { the lines go on below the window }
+  Type_('Tab', []);
+  for I := 1 to 20 do Type_('Enter', []);
+  EXPECT_TRUE(ScrollPositionOf(Document).Y > 100, 'down with the caret');
+  Type_('Home', [TModifier.kControl]);
+  EXPECT_TRUE(ScrollPositionOf(Document).Y < 10, 'and up again');
+  { a box that scrolls: it moves, and the page does only so that the box is there }
+  Box := Document.GetElementById(TAtomicString.Create('box'));
+  Type_('Tab', []);
+  EXPECT_TRUE(ScrollPositionOf(Document).Y > 1700, 'the box is there');
+  Type_('End', [TModifier.kControl]);
+  EXPECT_TRUE(ScrollPositionOf(Box).Y > 90, 'its last line');
+  Type_('Enter', []);
+  EXPECT_TRUE(ScrollPositionOf(Box).Y > 110, 'and one more');
+  Type_('Home', [TModifier.kControl]);
+  EXPECT_TRUE(ScrollPositionOf(Box).Y < 5, 'its first line');
+  { a button out of sight goes to the middle, one that is there already does not move }
+  Type_('Tab', []);
+  EXPECT_TRUE(ScrollPositionOf(Document).Y > 2700, 'the button');
+  Before := ScrollPositionOf(Document).Y;
+  Type_('Tab', []);
+  EXPECT_TRUE(Document.FocusedElement = Document.GetElementById(TAtomicString.Create('seen')), 'the link');
+  EXPECT_TRUE(ScrollPositionOf(Document).Y = Before, 'the link was there');
+end;
+
 { What Control and F do. Neither capitals nor accents nor elements within a line matter, but blocks do. }
 procedure FindInPage;
 const
@@ -820,6 +880,8 @@ const
 var
   Frame: TFrame;
   Widget: TWebFrameWidget;
+  { nothing else would keep it while tasks run }
+  Held: TPersistent<TWebFrameWidget>;
   Pixels: TSkBitmap;
   Began: Int64;
   Reds, Limes: LongInt;
@@ -832,6 +894,7 @@ begin
   Frame.Window.Parser.Append('<!DOCTYPE html><style>html{background:url(data:image/gif;base64,' + kGif + ')}</style>');
   Frame.Window.Parser.Finish;
   Widget := TWebFrameWidget.Create(Frame);
+  Held.Obj := Widget;
   Widget.Resize(20, 20);
   Pixels.Allocate(20, 20);
   Reds := 0;
@@ -882,6 +945,8 @@ const
 var
   Frame: TFrame;
   Widget: TWebFrameWidget;
+  { nothing else would keep it while tasks run }
+  Held: TPersistent<TWebFrameWidget>;
   Pixels: TSkBitmap;
 
   procedure ExpectPixel(X, Y: LongInt; Color: LongWord);
@@ -893,6 +958,7 @@ begin
   PrepareCore;
   Frame := NewPage;
   Widget := TWebFrameWidget.Create(Frame);
+  Held.Obj := Widget;
   Widget.Resize(20, 60);
   Pixels.Allocate(20, 60);
   Frame.Navigate(TGURL.Create(SV('data:text/html,' + kPage)));
@@ -968,6 +1034,8 @@ const
 var
   Frame: TFrame;
   Widget: TWebFrameWidget;
+  { nothing else would keep it while tasks run }
+  Held: TPersistent<TWebFrameWidget>;
   Pixels: TSkBitmap;
   Event: TWindowEvent;
 
@@ -986,6 +1054,7 @@ begin
   Frame.Window.Parser.Append(kPage);
   Frame.Window.Parser.Finish;
   Widget := TWebFrameWidget.Create(Frame);
+  Held.Obj := Widget;
   Widget.Resize(100, 50);
   Pixels.Allocate(100, 50);
   Widget.Paint(Pixels.Pixmap);
@@ -1059,6 +1128,7 @@ begin
   TEST('ControlMouse', 'AllOfThem', ControlsWithTheMouse);
   TEST('Selection', 'BeyondTheEdge', MarkingBeyondTheEdge);
   TEST('KeyboardEventManager', 'TabMarksAll', TabMarksAll);
+  TEST('KeyboardEventManager', 'PageFollowsCaret', PageFollowsCaret);
   TEST('DateTimeEdit', 'Typing', TypingDates);
   TEST('WebFrameWidget', 'LargerPages', LargerPages);
   TEST('WebFrameWidget', 'OnlyWhatHasChanged', OnlyWhatHasChanged);

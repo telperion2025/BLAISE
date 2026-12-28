@@ -77,7 +77,9 @@ A turn of the wheel or a key does not jump: the page goes there in about a seven
 
 ## The text holds still
 
-A picture that comes late, a font or an advertisement used to push down what somebody was just reading. Now the page is scrolled along, as in Chromium: before a page is laid out anew, the first thing that is to be seen is noted, and after that the page is scrolled by as much as that has moved. Of the 67 test pages for `css-scroll-anchoring` with something that passes in Chromium, 66 pass here completely. The one that is left moves the caret in a box that scrolls.
+A picture that comes late, a font or an advertisement used to push down what somebody was just reading. Now the page is scrolled along, as in Chromium: before a page is laid out anew, the first thing that is to be seen is noted, and after that the page is scrolled by as much as that has moved. Of the 67 test pages for `css-scroll-anchoring` with something that passes in Chromium, all pass here.
+
+The page also follows the caret now: with the keys and while writing in a field that is larger than the window, or in a box that scrolls. The tabulator key brings the next field or link into the window, and so does `focus()`.
 
 ## The window
 
@@ -154,7 +156,7 @@ What a script draws on a `<canvas>` was only there for scripts at first, and the
 
 `tools/sites.py --scripts` loads the 105 real pages of `tests/sites.txt` in both browsers, gives each two seconds after loading and compares the pictures. 79 are equal in every pixel. Of the others:
 
-- in two, sound or video players look different, as media cannot be played yet, and one has columns, which are not there yet;
+- in three, sound or video players look different, as media cannot be played yet, and one has columns, which are not there yet;
 - in three something moves all the time, so the moment decides, and in one a script scrolls a menu before Chromium has loaded its fonts and after BLAISE has;
 - in one the test server gives another text for a missing file, and in three Chromium's mouse is somewhere else;
 - in the rest, single letters or shades of colour differ by so little that nobody sees it.
