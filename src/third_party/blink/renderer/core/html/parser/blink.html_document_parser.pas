@@ -30,9 +30,15 @@ type
     FFinished, FIsEnded, FIsStopped: Boolean;
     FLevel: LongInt;
     FBlockedBy: TElement;
+    { it has read for long enough, and GoOn is going to be called }
+    FIsPausing: Boolean;
     procedure PumpTokenizer;
+    procedure GoOn;
     procedure Close;
   public
+    { It may stop in the middle of a long page, let others have their turn, and go on in a task of its own. Then the
+      page is not complete when Finish returns, and ParserIsDone tells when it is. }
+    MayPause: Boolean;
     { a script opened it, and writes all that it reads }
     IsOfScript: Boolean;
     { for a whole document }
@@ -65,6 +71,9 @@ type
   end;
 
 var
+  { how long a parser that may pause reads without doing so, in microseconds. Chromium begins with 10 milliseconds and
+    goes on with 500 }
+  ParserPortion: Int64 = 100 * 1000;
   { a script has just been read. It may block the parser. nil if there are no scripts }
   ScriptIsRead: TParserScriptProcedure;
   { a whole document has been read }
@@ -80,7 +89,11 @@ procedure ParseHTMLFragment(const Text: UnicodeString; Target: TDocumentFragment
 
 implementation
 
-uses blink.qualified_name;
+uses blaise.platform, blink.event_loop, blink.qualified_name;
+
+const
+  { asking for the time takes some, too }
+  kTokensPerLook = 64;
 
 { what the tokenizer would be doing within such an element }
 function TokenizerStateForContextElement(Element: TElement; const Options: THTMLParserOptions): THTMLTokenizerState;
@@ -131,12 +144,25 @@ begin
   Visitor.Trace(FBlockedBy);
 end;
 
-{ Reads as far as there is text and no script is waited for. }
+{ Reads as far as there is text and no script is waited for. A page may have a million elements. If it may pause, it
+  does
+  so again and again, so that the window can be used meanwhile, what has been read can be seen, and somebody can look
+  after the memory. Not while a script waits for what it has written to be read. }
 procedure THTMLDocumentParser.PumpTokenizer;
-var Token: THTMLToken; Atomic: TAtomicHTMLToken; Script: TElement;
+var Token: THTMLToken; Atomic: TAtomicHTMLToken; Script: TElement; Start: Int64; Count: LongInt;
 begin
+  if FIsPausing and (FLevel = 0) then Exit;
+  Start := PlatformMicros;
+  Count := 0;
   while not FFinished and not FIsStopped and (FBlockedBy = nil) do
   begin
+    Inc(Count);
+    if MayPause and (FLevel = 0) and (Count mod kTokensPerLook = 0) and (PlatformMicros - Start > ParserPortion) then
+    begin
+      FIsPausing := True;
+      PostMethod(Self, GoOn);
+      Break;
+    end;
     Token := FTokenizer.NextToken(FInput);
     if Token = nil then Break;
     Atomic := TAtomicHTMLToken.FromToken(Token);
@@ -151,6 +177,14 @@ begin
       RunScript(Script, ScriptIsRead);
   end;
   if not FIsStopped then FTreeBuilder.Flush;
+end;
+
+{ The task after a pause. }
+procedure THTMLDocumentParser.GoOn;
+begin
+  FIsPausing := False;
+  PumpTokenizer;
+  if FLevel = 0 then Close;
 end;
 
 { While the script runs the rest of the text is put aside. What document.write() brings is then read at once, and so

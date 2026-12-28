@@ -83,9 +83,11 @@ procedure CollectAllGarbage;
 procedure CollectGarbageIfNeeded;
 { A script may have the page laid out a thousand times without ending. Then only old layouts are thrown away: objects of
   the classes that AddLayoutClasses was told of, and only if nothing else leads to them,
-    not even a variable. It must not
-  be called while something is being laid out or painted, as an array in a variable does not count. }
+  not even a variable. It must not be called while something is being laid out or painted, as an array in a variable
+  does not count. }
 procedure CollectLayoutIfNeeded;
+{ the same, whether it is worth it or not }
+procedure CollectLayout;
 
 var
   { how much the computer has, in bytes. 0 if it is not known }
@@ -508,14 +510,14 @@ end;
 { Everything else than objects of the layout counts as used, and what they lead to as well. So this leaves much that
   CollectAllGarbage would throw away. That one must come as soon as it would have come without this, or whole pages that
   nobody sees any more stay for good. }
-procedure CollectLayoutIfNeeded;
+procedure CollectLayout;
 var
   OldAllocated, OldLimit: SizeInt;
   OldLimitOfAll: PtrUInt;
   Registers: jmp_buf;
   Obj: TGarbageCollected;
 begin
-  if (Marker <> nil) or (LayoutClasses = nil) or (GetFPCHeapStatus.CurrHeapUsed <= LimitOfLayout) then Exit;
+  if (Marker <> nil) or (LayoutClasses = nil) then Exit;
   OldAllocated := Allocated;
   OldLimit := Limit;
   OldLimitOfAll := LimitOfAll;
@@ -536,6 +538,11 @@ begin
   Allocated := OldAllocated;
   Limit := OldLimit;
   LimitOfAll := OldLimitOfAll;
+end;
+
+procedure CollectLayoutIfNeeded;
+begin
+  if GetFPCHeapStatus.CurrHeapUsed > LimitOfLayout then CollectLayout;
 end;
 
 function NumberOfHeapObjects: SizeInt;

@@ -26,7 +26,9 @@ var
   IsFull: Boolean;
   LastCount: LongInt;
   { whether each collection is written about }
-  IsWatched, TellsClasses: Boolean;
+  IsWatched: Boolean;
+  { and how many classes are named with it, the largest ones first }
+  ClassesToTell: LongInt;
   Others: array of TProcedure;
 
 { For units that keep values of scripts in plain variables. Whatever is not marked would be freed. }
@@ -68,9 +70,10 @@ var
   C: TClassCount;
 begin
   WriteLn(ErrOutput, 'memory: ', NumberOfHeapObjects, ' objects, ', GetFPCHeapStatus.CurrHeapUsed shr 20, ' MB, ',
-    HeapUsed shr 20, ' MB of scripts, ', GetFPCHeapStatus.CurrHeapSize shr 20, ' MB from the system');
-  if TellsClasses then
-    for C in CensusOfHeap(25) do
+    HeapUsed shr 20, ' MB of scripts, ', GetFPCHeapStatus.CurrHeapSize shr 20, ' MB and ', HeapMapped shr 20,
+    ' MB from the system');
+  if ClassesToTell > 0 then
+    for C in CensusOfHeap(ClassesToTell) do
       WriteLn(ErrOutput, '  ', C.Bytes shr 10:7, ' KB in ', C.Count:7, ' ', C.Name);
   Flush(ErrOutput);
 end;
@@ -78,8 +81,11 @@ end;
 { Both heaps in one go. Only this can free a listener that holds its element while the element holds the listener. }
 procedure Collect;
 begin
-  { No script runs, so nobody asks for the last exception any more. It knows the page that it is from. }
+  { No script runs, so nobody asks for the last exception any more. It knows the page that it is from, and that page
+    would stay with all that it has until another script throws something. }
   CaughtException := UndefinedValue;
+  ThrownValue := UndefinedValue;
+  ThrownFrom := 0;
   IsFull := True;
   BeginMarking;
   CollectGarbage;
@@ -124,11 +130,17 @@ begin
   EmbedderHooks.MarkMore := More;
   MarkScriptValue := MarkScript;
   CollectBothHeaps := Collect;
+  { This is called for each new page as well, and the rest is known by then. }
+  if MemoryOfMachine <> 0 then Exit;
   { for tests on a large computer how it goes on a small one, in megabytes }
   MemoryOfMachine := ValueOf(PlatformEnv('BLAISE_MACHINE')) shl 20;
   if MemoryOfMachine = 0 then MemoryOfMachine := PlatformMemory;
   IsWatched := PlatformEnv('BLAISE_MEMORY') <> nil;
-  TellsClasses := IsWatched and (PlatformEnv('BLAISE_MEMORY') = '2');
+  { 1: only how much; 2: the largest classes as well; 3: all classes }
+  case ValueOf(PlatformEnv('BLAISE_MEMORY')) of
+    2: ClassesToTell := 25;
+    3: ClassesToTell := High(ClassesToTell);
+  end;
 end;
 
 end.

@@ -16,7 +16,8 @@ procedure PrepareCore;
 implementation
 
 uses
-  blaise.testing, base.strings.string_view, url.gurl, skia.pixmap, blink.core_initializer, blink.event_loop,
+  blaise.testing, base.strings.string_view, url.gurl, skia.pixmap, blink.core_initializer, blink.event_loop, blink.heap,
+  blink.html_document_parser,
   net.net_errors, blink.fetcher, blink.local_frame, blink.page_layout, blink.fragment_painter, blink.layer_drawing,
   blink.paint_artifact, blink.session_history;
 
@@ -453,6 +454,73 @@ begin
   Frame.Detach;
 end;
 
+{ There is not enough memory for the boxes of all elements. The first ones have some, the others have none, and scripts
+  see all of them. Once there is more memory, all are laid out. }
+procedure PageScriptTest_TooLongForMemory;
+const
+  kScript = 'document.documentElement.append(document.createElement("body"));'#10 +
+    'document.body.innerHTML = "<div>word</div>".repeat(6000);'#10 +
+    'const all = document.body.children, high = i => all[i].getBoundingClientRect().height > 0;'#10 +
+    'let said = all.length + " " + high(0) + " " + high(1000) + " " + high(5999);'#10 +
+    '/* and again, when the old boxes are in the way */'#10 +
+    'all[0].textContent = "other";'#10 +
+    'said += " " + high(0) + " " + high(1000) + " " + high(5999);'#10 +
+    '/* the line at the end stands below the last one that is shown */'#10 +
+    'let last = 0; while (last < 5999 && high(last + 1)) ++last;'#10 +
+    'said += " " + (document.body.getBoundingClientRect().bottom > all[last].getBoundingClientRect().bottom + 5);'#10 +
+    'return said + " " + document.body.textContent.length;';
+var
+  Before: Int64;
+begin
+  PrepareCore;
+  Before := MemoryOfMachine;
+  { so there is only the least that a layout always gets }
+  MemoryOfMachine := 1;
+  ExpectScript('6000 true true false true true false true 24001', kScript);
+  MemoryOfMachine := Before;
+  ExpectScript('true', 'document.documentElement.append(document.createElement("body"));'#10 +
+    'document.body.innerHTML = "<div>word</div>".repeat(6000);'#10 +
+    'return document.body.lastChild.getBoundingClientRect().height > 0;');
+end;
+
+{ A long page is read in portions, and others have their turn in between. What a script writes still comes right after
+  it, and the page is complete when it says so. }
+procedure PageScriptTest_ReadInPortions;
+var
+  Frame: TFrame;
+  Before: function(const Request: TFetchRequest; out Answer: TFetched): Boolean;
+  Portion: Int64;
+  Many: RawByteString;
+  I: LongInt;
+begin
+  PrepareCore;
+  Many := '';
+  for I := 1 to 3000 do Many := Many + '<p>x</p>';
+  Page := '<!DOCTYPE html><body><script>let seen = -1, state;'#10 +
+    'const count = () => document.querySelectorAll("p").length;'#10 +
+    'setTimeout(() => { seen = count(); state = document.readyState });'#10 +
+    'document.addEventListener("DOMContentLoaded", () => fetch("/answer", { method: "POST", body: '#10 +
+    '  [seen < 6001, state, count(), document.querySelector("i").previousSibling.textContent,'#10 +
+    '  document.querySelector("i").nextSibling.id].join(" ") }));</script>' + Many +
+    '<script>/*w*/document.write("<i>");document.write("written</i><u id=after></u>")</script>' + Many +
+    '<p>last</p>';
+  HasAnswered := False;
+  Answered := '';
+  Before := OnFetch;
+  OnFetch := Serve;
+  Portion := ParserPortion;
+  ParserPortion := 0;
+  Frame := NewPage;
+  Frame.Navigate(TGURL.Create(SV('http://blaise.test/page')));
+  while not HasAnswered and RunTask do
+    ;
+  ParserPortion := Portion;
+  OnFetch := Before;
+  EXPECT_EQ('true loading 6001 /*w*/document.write("<i>");document.write("written</i><u id=after></u>") after',
+    Answered);
+  Frame.Detach;
+end;
+
 { What is marked has the colors of ::selection, or those of the browser. }
 procedure PageScriptTest_SelectionColors;
 const
@@ -755,6 +823,8 @@ begin
   TEST('PageScriptTest', 'HistoryState', PageScriptTest_HistoryState);
   TEST('PageScriptTest', 'KeptPages', PageScriptTest_KeptPages);
   TEST('PageScriptTest', 'ShortOfMemory', PageScriptTest_ShortOfMemory);
+  TEST('PageScriptTest', 'TooLongForMemory', PageScriptTest_TooLongForMemory);
+  TEST('PageScriptTest', 'ReadInPortions', PageScriptTest_ReadInPortions);
   TEST('PageScriptTest', 'SelectionColors', PageScriptTest_SelectionColors);
   TEST('PageScriptTest', 'StylesAfterChanges', PageScriptTest_StylesAfterChanges);
   TEST('PageScriptTest', 'LayoutInLoop', PageScriptTest_LayoutInLoop);

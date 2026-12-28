@@ -41,6 +41,9 @@ type
     FCounters: TCountersAttachmentContext;
     FQuoteDepth: LongInt;
     FRootStyle: TComputedStyle;
+    { what the boxes so far are going to take, and see IsCut }
+    FBytes: Int64;
+    FIsCut: Boolean;
     { those whose content is being put in just now, from outside to inside. They get copies, which style sheets see as
       if there were nothing around them }
     FUses: TArray<TElement>;
@@ -93,17 +96,24 @@ type
     function InheritingStyle(Element: TElement; PseudoId: TPseudoId; Parent: TComputedStyle): TComputedStyle;
     function ViewportElement: TElement;
     procedure PropagateStyles;
+    function IsTooMuch(Bytes: Int64): Boolean;
+    procedure AttachEnd(const Context: TContext; Style: TComputedStyle);
   public
     { do scripts run in this page? }
     Scripting: Boolean;
     { shall there be boxes also of what content-visibility: hidden hides? A script that asks for the place of
       something in there gets one }
     IncludingHiddenContent: Boolean;
+    { How much memory the boxes and their layout may take, in bytes, as far as one can tell from their number. What
+      would go beyond that gets no box, and a line at the end of the page says so. 0 if it does not matter }
+    MostBytes: Int64;
     { the styles are there already }
     constructor Create(Engine: TStyleEngine);
     destructor Destroy; override;
     { It asks this builder for the styles of first lines, so that must stay until the page is laid out }
     function Build(Document: TDocument): TLayoutView;
+    { some of the page is left out, as it would take more than MostBytes }
+    property IsCut: Boolean read FIsCut;
   end;
 
 var
@@ -123,6 +133,14 @@ uses
 
 type
   Kw = TCSSValueID;
+
+const
+  { What the layout takes at its highest point for an element with a box, for a text, and for each character of it. From
+    measurements with pages of 40000 elements: blocks, inlines, tables, flexible boxes and long texts }
+  kBytesOfElement = 10 * 1024;
+  kBytesOfText = 3 * 1024;
+  kBytesOfCharacter = 56;
+  kTextOfEnd = 'The rest of this page is not shown, as this computer does not have enough memory for it.';
 
 function StyleOf(Element: TElement): TComputedStyle; inline;
 begin
@@ -479,6 +497,31 @@ end;
 
 { The heart of it: makes the box of the element, and goes on with all that is in it. Context says where the box goes,
   and is told what came last. }
+{ Is there no room for one more that takes so much? Nothing comes after the first one that did not fit, or the page
+  would have a hole in the middle. }
+function TLayoutTreeBuilder.IsTooMuch(Bytes: Int64): Boolean;
+begin
+  if (MostBytes > 0) and (FBytes + Bytes > MostBytes) then FIsCut := True;
+  Result := FIsCut;
+  if not Result then Inc(FBytes, Bytes);
+end;
+
+{ The line that says that this is not all. It is no element, so scripts do not see it. }
+procedure TLayoutTreeBuilder.AttachEnd(const Context: TContext; Style: TComputedStyle);
+var
+  Box: TLayoutObject;
+  Text: TLayoutTextFragment;
+begin
+  Box := TLayoutBlockFlow.Create(FView, nil);
+  Box.SetStyle(FView.AnonymousStyle(Style, TDisplay.kBlock));
+  if not Context.Parent.IsChildAllowed(Box, Box.Style) then Exit;
+  Context.Parent.AddChild(Box, Context.Next);
+  Text := TLayoutTextFragment.Create(FView, nil);
+  Text.SetFragment(kTextOfEnd, 0, Length(kTextOfEnd));
+  Text.SetStyle(Box.Style);
+  Box.AddChild(Text);
+end;
+
 procedure TLayoutTreeBuilder.AttachElement(Element: TElement; var Context: TContext);
 var
   Style: TComputedStyle;
@@ -490,6 +533,7 @@ begin
   Element.LayoutObject := nil;
   Style := StyleOf(Element);
   if (Style = nil) or (Style.Display = TDisplay.kNone) or IsNeverRendered(Element, Scripting) then Exit;
+  if IsTooMuch(kBytesOfElement) then Exit;
   LoadImagesOf(Style);
   Inner := Context;
   Box := InsertBox(Element, kPseudoIdNone, Style, Context);
@@ -529,6 +573,7 @@ begin
       else if Child.IsTextNode then AttachText(TText(Child), Inner);
       Child := FlatNextSibling(Child);
     end;
+    if FIsCut and (Element = FView.Document.Body) then AttachEnd(Inner, Style);
     if kPseudoIdAfter in Style.PseudoElementStyles then AttachPseudo(Element, kPseudoIdAfter, Style, nil, Inner);
     if (kPseudoIdPickerIcon in Style.PseudoElementStyles) and (Element.HTMLTag = kSelectTag) then
       AttachPseudo(Element, kPseudoIdPickerIcon, Style, nil, Inner);
@@ -741,6 +786,7 @@ begin
   { A <marker> that is not shown can still be used by a line. }
   IsHidden := (Style.Display = TDisplay.kNone) and (Element.TagQName.Impl.SVGTag in [kSVGGTag, kSVGMarkerTag]);
   if (Style.Display in [TDisplay.kNone, TDisplay.kContents]) and not IsHidden then Exit;
+  if IsTooMuch(kBytesOfElement) then Exit;
   Box := CreateSVG(Element, Parent);
   if Box = nil then Exit;
   if IsHidden and (Box.SVG.Kind = TSVGKind.kContainer) then Box.SVG.Kind := TSVGKind.kHiddenContainer;
@@ -983,6 +1029,7 @@ begin
   Text.LayoutObject := nil;
   Style := StyleOf(FlatParentElement(Text));
   if not IsNeeded(Style) then Exit;
+  if IsTooMuch(kBytesOfText + Int64(Text.Length) * kBytesOfCharacter) then Exit;
   Parent := Context.Parent;
   Next := Context.Next;
   { something is inherited from a display: contents: then there has to be an inline that has it }

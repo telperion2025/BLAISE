@@ -105,6 +105,7 @@ type
     { what changes between the two does not count as a change }
     procedure KeepVersions;
     procedure RestoreVersions;
+    procedure DropBoxes;
   public
     { pictures and fonts of styles that are on their way: tasks }
     Coming: array of TTask;
@@ -168,7 +169,8 @@ implementation
 
 uses
 blink.text_painter, blink.style_resolver, blink.style_resolver_state, blink.computed_style_constants,
-  blaise.platform, blink.style_check,   Math, base.containers.span, base.strings.string_view, blink.atomic_string,
+  blaise.platform, v8.heap, blink.style_check, Math, base.containers.span, base.strings.string_view,
+    blink.atomic_string,
   blink.block_node, blink.css_style_sheet,
   blink.css_value_keywords, blink.dom_window, blink.layout_style, blink.layout_tree_builder,
   blink.layout_unit, blink.media_controls, blink.media_values, blink.paint_layer, blink.paint_property_builder,
@@ -603,12 +605,38 @@ begin
   Dec(UpdatesRunning);
 end;
 
+{ How much memory a layout may take, 0 if that is not known. A part of the computer is left to the system, to the
+  pictures
+  that are painted and to what the layout does not count. A page that is laid out while there is hardly any left still
+  gets a little, so that one can see what it is. }
+function RoomForLayout: Int64;
+const
+  kLeast = 32 * 1024 * 1024;
+begin
+  if MemoryOfMachine <= 0 then Exit(0);
+  Result := Max(MemoryOfMachine div 10 * 7 - Int64(GetFPCHeapStatus.CurrHeapUsed) - Int64(HeapMapped), kLeast);
+end;
+
 { Builds the tree of boxes and lays it out. This is done again if doing it has shown that something is missing: a font,
   or another row of buttons in a media element. }
 procedure TPageLayout.UpdateLayout;
 var
   Builder: TLayoutTreeBuilder;
-  IsDone: Boolean;
+  IsDone, MayDrop: Boolean;
+
+  { with the styles that are there }
+  procedure Build;
+  begin
+    Builder := TLayoutTreeBuilder.Create(FEngine);
+    { Scripts may ask for what is not drawn, too. }
+    Builder.IncludingHiddenContent := True;
+    Builder.Scripting := True;
+    Builder.MostBytes := RoomForLayout;
+    FView := Builder.Build(FDocument);
+    FBuilder.Free;
+    FBuilder := Builder;
+  end;
+
 begin
   if FIsUpdating then Exit;
   UpdateStyle;
@@ -619,14 +647,19 @@ begin
     FIsUpdating := True;
     Inc(UpdatesRunning);
     KeepVersions;
+    { nobody else is laying something out }
+    MayDrop := UpdatesRunning = 1;
     repeat
-      Builder := TLayoutTreeBuilder.Create(FEngine);
-      { Scripts may ask for what is not drawn, too. }
-      Builder.IncludingHiddenContent := True;
-      Builder.Scripting := True;
-      FView := Builder.Build(FDocument);
-      FBuilder.Free;
-      FBuilder := Builder;
+      Build;
+      { The boxes of the last time are still there, and take as much as the new ones. If that is why there is no room
+        for all of the page, they go first. }
+      if Builder.IsCut and MayDrop then
+      begin
+        MayDrop := False;
+        DropBoxes;
+        CollectLayout;
+        Build;
+      end;
       FResult := LayoutPage(FView);
       IsDone := not UpdateMediaControls(FDocument);
       { which fonts it takes is known only once there are letters to be drawn }
@@ -653,12 +686,10 @@ begin
   end;
 end;
 
-{ Style sheets, pictures and fonts stay, as they would have to be loaded again. }
-function TPageLayout.Forget: Boolean;
+{ Lets go of all boxes. The styles stay. }
+procedure TPageLayout.DropBoxes;
 begin
-  Result := (FView <> nil) and not FIsUpdating;
-  if not Result then Exit;
-  ForgetStyles(FDocument);
+  ForgetBoxes(FDocument);
   FView := nil;
   FResult := nil;
   FreeAndNil(FBuilder);
@@ -669,9 +700,18 @@ begin
   FFirst.Clear;
   FLast.Clear;
   FOrder.Clear;
+  FPiecesVersion := -1;
+end;
+
+{ Style sheets, pictures and fonts stay, as they would have to be loaded again. }
+function TPageLayout.Forget: Boolean;
+begin
+  Result := (FView <> nil) and not FIsUpdating;
+  if not Result then Exit;
+  ForgetStyles(FDocument);
+  DropBoxes;
   FStyleVersion := High(QWord);
   FLayoutVersion := High(QWord);
-  FPiecesVersion := -1;
   { all styles are asked for anew, and not only what has changed since }
   FDocument.StyledVersion := 0;
 end;

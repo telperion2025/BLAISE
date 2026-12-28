@@ -41,6 +41,8 @@ var
   ExternalUsed: PtrUInt;
   { at most }
   HeapMaximum: PtrUInt = 1024 * 1024 * 1024;
+  { what the system has given for it. More than is used, as blocks have gaps }
+  HeapMapped: PtrUInt = 0;
   CollectionCount: LongInt;
   { for tests: a collection every so many allocations, or 0 }
   StressInterval: LongInt;
@@ -134,6 +136,10 @@ var
   { for each block that there can be: the number of the first one that it belongs to, or 0 }
   FirstBlock: array[0..65535] of Word;
   FreeBlocks: PBlock;
+  { for each block of a chunk: the number of the first block of that chunk. And how many blocks of the chunk that begins
+    here are free, which only ReturnChunks uses }
+  ChunkOf: array[0..65535] of Word;
+  FreeOfChunk: array[0..65535] of Byte;
   RootRanges: array of TRootRange;
   WeakCallbacks: array of TWeakCallback;
   StackFirst: PTagged;
@@ -170,12 +176,14 @@ function MapBlocks(Size: PtrUInt): PByte;
 begin
   { it is said there that it begins at such a multiple }
   Result := PlatformMapLow(Size);
-  if Result <> nil then
-    Exit;
-  CollectGarbage;
-  Result := PlatformMapLow(Size);
   if Result = nil then
-    OutOfMemory;
+  begin
+    CollectGarbage;
+    Result := PlatformMapLow(Size);
+    if Result = nil then
+      OutOfMemory;
+  end;
+  Inc(HeapMapped, Size);
 end;
 
 { All of the heap lies within 4 GB, so 16 bits are enough for the number of a block. }
@@ -214,12 +222,55 @@ begin
     for I := kChunkSize div kBlockSize - 1 downto 0 do
     begin
       Result := PBlock(Chunk + I * kBlockSize);
+      ChunkOf[BlockNumber(Result)] := BlockNumber(Chunk);
       Result.Next := FreeBlocks;
       FreeBlocks := Result;
     end;
   end;
   Result := FreeBlocks;
   FreeBlocks := Result.Next;
+end;
+
+{ Gives megabytes that are quite free back to the system. A page with large scripts leaves many of them behind, and on a
+  small computer the rest of the browser needs them. Some are kept: half of what scripts may ask for until the next
+  collection. Otherwise a script that makes much and drops it at once would have the same memory mapped again and
+  again. }
+procedure ReturnChunks;
+const
+  kBlocksOfChunk = kChunkSize div kBlockSize;
+var
+  Block: PBlock;
+  Link: ^PBlock;
+  Kept, Number: LongInt;
+begin
+  Kept := LongInt((HeapUsed div 2 + kInitialLimit) div (2 * kChunkSize));
+  FillChar(FreeOfChunk, SizeOf(FreeOfChunk), 0);
+  Block := FreeBlocks;
+  while Block <> nil do
+  begin
+    Number := ChunkOf[BlockNumber(Block)];
+    Inc(FreeOfChunk[Number]);
+    { so many stay as they are: the count goes on from here and never is that of a whole chunk again }
+    if (FreeOfChunk[Number] = kBlocksOfChunk) and (Kept > 0) then
+    begin
+      Dec(Kept);
+      FreeOfChunk[Number] := kBlocksOfChunk + 1;
+    end;
+    Block := Block.Next;
+  end;
+  { First all of them leave the list, as the list goes through their own memory. }
+  Link := @FreeBlocks;
+  while Link^ <> nil do
+    if FreeOfChunk[ChunkOf[BlockNumber(Link^)]] = kBlocksOfChunk then
+      Link^ := Link^.Next
+    else
+      Link := @Link^.Next;
+  for Number := 0 to High(FreeOfChunk) do
+    if FreeOfChunk[Number] = kBlocksOfChunk then
+    begin
+      Dec(HeapMapped, kChunkSize);
+      PlatformUnmap(BlockAt(Number), kChunkSize);
+    end;
 end;
 
 { The cells of a block are all of the same size and lie one behind the other. }
@@ -797,6 +848,7 @@ begin
     Next := Block.Next;
     for K := 0 to Block.CellSize shr kBlockBits - 1 do
       FirstBlock[BlockNumber(Block) + K] := 0;
+    Dec(HeapMapped, Block.CellSize);
     PlatformUnmap(Block, Block.CellSize);
     Link^ := Next;
   end;
@@ -833,6 +885,7 @@ begin
     end;
     Classes[I].NextToSweep := Classes[I].Blocks;
   end;
+  ReturnChunks;
 end;
 
 { Marks all that can be reached, and frees the rest. Nothing is ever moved. It happens in one go, while the script

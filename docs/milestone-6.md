@@ -42,7 +42,7 @@ GitHub does the same after each change, and then runs the tests and the browser 
 | `BLAISE_PROFILE` | Another folder for what is remembered, or `none` for a program that remembers nothing |
 | `BLAISE_ROOTS` | A file with certificates that are trusted besides Chrome's, such as that of a proxy |
 | `BLAISE_TIMES=1` | Writes how many microseconds each picture took, and how many tiles of it were drawn anew and kept |
-| `BLAISE_MEMORY=1` | Writes how much memory is in use each time that unused objects have been thrown away; with 2, also of which classes they are |
+| `BLAISE_MEMORY=1` | Writes how much memory is in use each time that unused objects have been thrown away; with 2, also which classes take the most of it, and with 3 all classes |
 | `BLAISE_MACHINE` | For tests: how many megabytes of memory the computer is to have |
 | `BLAISE_CHECK_STYLES=1` | For tests: after each change works out all styles twice, the short way and the full way, and writes down where they differ. Makes everything slower |
 
@@ -95,6 +95,10 @@ A computer with 1 GB, such as a Raspberry Pi 3, gets short of memory after half 
 - From a quarter of the computer's memory on, pages that nobody sees lose their boxes, styles and drawn pictures. These are most of what a page needs, and are made anew when somebody looks at it. A list with 36,000 elements goes from 205 MB to 24 MB.
 - From two fifths on, the pages that were kept for going back go, and then the tabs that were not looked at for longest. They keep their title and are loaded again when they are selected. A page with a form that was sent, or that has something to lose, stays.
 - From three fifths on, the page that is shown gives way to one that says that there is not enough memory. Without that the program would end with all that is in it.
+
+That only helps between two tasks, so no single task may need too much. A long page is read in portions of a tenth of a second (`THTMLDocumentParser.PumpTokenizer`), as in Chromium. A layout is the hungriest of all: for its boxes, lines and fragments it takes about 10 KB for each element while it runs. So `TLayoutTreeBuilder` gets a limit, which `RoomForLayout` works out from what is free. If the page would go beyond it, the old layout goes first; if that is not enough, only the beginning of the page is shown, with a line at the end that says so. Scripts still see all elements. An example is https://repo.anaconda.com/pkgs/main/linux-64/ with more than a million elements.
+
+The heap for scripts gives whole megabytes that nobody uses back to the system (`ReturnChunks` in `v8.heap`).
 
 Between two such searches less may be added on a small computer than on a large one. `BLAISE_MACHINE=1000` lets a large computer behave as if it had 1,000 MB.
 

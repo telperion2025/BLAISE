@@ -2744,6 +2744,7 @@ begin
     D.ReadsShadowRoots := True;
     Options.ReadsShadowRoots := True;
     Window.Parser := THTMLDocumentParser.Create(D, Options);
+    Window.Parser.MayPause := True;
     if Assigned(PageArrived) then
       PageArrived(Window, Text);
     Window.Parser.Append(Text);

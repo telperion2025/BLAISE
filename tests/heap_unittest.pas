@@ -160,6 +160,39 @@ begin
   TearDown;
 end;
 
+{ What a long list has taken goes back to the system, and not only to those who make other objects. As above, a number
+  on the stack may keep a list, so one round out of a few is enough. }
+procedure GivesBack;
+const
+  kMaxRounds = 4;
+  kEntries = 1000000;
+var
+  Round: LongInt;
+  Full: PtrUInt;
+  IsBack: Boolean;
+begin
+  SetUp;
+  IsBack := False;
+  Round := 0;
+  while not IsBack and (Round < kMaxRounds) do
+  begin
+    Inc(Round);
+    MakeList(kEntries);
+    Full := HeapMapped;
+    EXPECT_TRUE(Full >= kEntries * (24 + 16), 'the system has given all that it takes');
+    Root[0] := 0;
+    ClearStack;
+    CollectGarbage;
+    IsBack := HeapMapped < Full - kEntries * 20;
+  end;
+  EXPECT_TRUE(IsBack, 'most of it went back');
+  { what is left still works }
+  Root[1] := NewStruct(TInstanceType.WEAK_CELL);
+  MakeList(kEntries);
+  EXPECT_TRUE(IsListGood(kEntries), 'and can be had again');
+  TearDown;
+end;
+
 { nothing but variables hold these, so the stack must be looked through }
 procedure OnlyOnTheStack;
 var
@@ -363,6 +396,7 @@ procedure RegisterTests;
 begin
   TEST('HeapTest', 'AllSizes', AllSizes);
   TEST('HeapTest', 'LongList', LongList);
+  TEST('HeapTest', 'GivesBack', GivesBack);
   TEST('HeapTest', 'OnlyOnTheStack', OnlyOnTheStack);
   TEST('HeapTest', 'WeakCells', WeakCells);
   TEST('HeapTest', 'Ephemerons', Ephemerons);

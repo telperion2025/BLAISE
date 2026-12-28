@@ -968,7 +968,7 @@ procedure TBrowser.WatchMemory;
   { without the space between things, which grows as well. So the limits above are lower than one could think }
   function Share: Double;
   begin
-    Result := (Int64(GetFPCHeapStatus.CurrHeapUsed) + Int64(HeapUsed)) / MemoryOfMachine;
+    Result := (Int64(GetFPCHeapStatus.CurrHeapUsed) + Int64(HeapMapped)) / MemoryOfMachine;
   end;
 
 const
