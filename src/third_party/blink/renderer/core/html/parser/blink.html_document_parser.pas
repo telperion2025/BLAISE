@@ -145,9 +145,8 @@ begin
 end;
 
 { Reads as far as there is text and no script is waited for. A page may have a million elements. If it may pause, it
-  does
-  so again and again, so that the window can be used meanwhile, what has been read can be seen, and somebody can look
-  after the memory. Not while a script waits for what it has written to be read. }
+  does so again and again, so that the window can be used meanwhile, what has been read can be seen, and somebody can
+  look after the memory. Not while a script waits for what it has written to be read. }
 procedure THTMLDocumentParser.PumpTokenizer;
 var Token: THTMLToken; Atomic: TAtomicHTMLToken; Script: TElement; Start: Int64; Count: LongInt;
 begin

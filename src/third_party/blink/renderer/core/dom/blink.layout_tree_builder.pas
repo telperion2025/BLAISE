@@ -495,8 +495,6 @@ begin
   LoadImages(Style.Cursor);
 end;
 
-{ The heart of it: makes the box of the element, and goes on with all that is in it. Context says where the box goes,
-  and is told what came last. }
 { Is there no room for one more that takes so much? Nothing comes after the first one that did not fit, or the page
   would have a hole in the middle. }
 function TLayoutTreeBuilder.IsTooMuch(Bytes: Int64): Boolean;
@@ -522,6 +520,8 @@ begin
   Box.AddChild(Text);
 end;
 
+{ The heart of it: makes the box of the element, and goes on with all that is in it. Context says where the box goes,
+  and is told what came last. }
 procedure TLayoutTreeBuilder.AttachElement(Element: TElement; var Context: TContext);
 var
   Style: TComputedStyle;
