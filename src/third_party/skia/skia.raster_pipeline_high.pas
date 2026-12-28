@@ -31,7 +31,7 @@ function ApproximatePow(X, Y: Single): Single;
 
 implementation
 
-uses skia.rect, skia.skcms;
+uses skia.lanes, skia.rect, skia.skcms;
 
 type
   TChannel = function(S, D, SA, DA: Single): Single;
@@ -167,6 +167,13 @@ end;
 function FromByte(X: LongWord): Single; inline;
 begin
   Result := Single(LongInt(X)) * Single(1 / 255);
+end;
+
+{ How many times four numbers there are in the pixels of S. The rows of S are always 16 long, so a step that only works
+  in them may do up to three too many. }
+function FoursOf(const S: TSkHighState): PtrInt; inline;
+begin
+  Result := (S.Count + 3) shr 2;
 end;
 
 { ---- moving colours ---------------------------------------------------------------- }
@@ -350,25 +357,44 @@ begin
   end;
 end;
 
+var
+  { how much brighter or darker each pixel of the pattern is. As it begins again after 8, a row that starts anywhere in
+    the first 8 has a whole register's worth behind it }
+  DitherRows: array[0..7, 0..7 + kSkPipelineWidth - 1] of Single;
+
+procedure MakeDitherRows;
+var
+  Row, Column: LongInt;
+  X, Y, M: LongWord;
+begin
+  for Row := 0 to 7 do
+    for Column := 0 to High(DitherRows[0]) do
+    begin
+      X := Column and 7;
+      Y := LongWord(Row) xor X;
+      { the bits of X and Y in turn, the lowest ones first }
+      M := (Y and 1) shl 5 or (X and 1) shl 4 or (Y and 2) shl 2 or (X and 2) shl 1 or (Y and 4) shr 1 or
+        (X and 4) shr 2;
+      { from there to a number around 0 }
+      DitherRows[Row][Column] := Mad(Single(LongInt(M)), 2 / 128, -63 / 128);
+    end;
+end;
+
 { a pattern of 8 by 8, so that colours that are between two others are seen }
 procedure Dither(var S: TSkHighState; Context: Pointer);
-var I: LongInt; X, Y, M: LongWord; Amount, Rate: Single;
+var
+  I: LongInt;
+  Row: PSingle;
+  { the rate, and behind it how much each pixel gets of it }
+  Values: array[0..kSkPipelineWidth] of Single;
 begin
-  Rate := PSingle(Context)^;
-  for I := 0 to S.Count - 1 do
-  begin
-    X := S.X + I;
-    Y := LongWord(S.Y) xor X;
-    { the bits of X and Y in turn, the lowest ones first }
-    M := (Y and 1) shl 5 or (X and 1) shl 4 or (Y and 2) shl 2 or (X and 2) shl 1
-      or (Y and 4) shr 1 or (X and 4) shr 2;
-    { from there to a number around 0 }
-    Amount := Mad(Single(LongInt(M)), 2 / 128, -63 / 128);
-    { a colour has to stay between 0 and alpha }
-    S.R[I] := Max(0, Min(Mad(Amount, Rate, S.R[I]), S.A[I]));
-    S.G[I] := Max(0, Min(Mad(Amount, Rate, S.G[I]), S.A[I]));
-    S.B[I] := Max(0, Min(Mad(Amount, Rate, S.B[I]), S.A[I]));
-  end;
+  Values[0] := PSingle(Context)^;
+  Row := @DitherRows[S.Y and 7][S.X and 7];
+  for I := 0 to kSkPipelineWidth - 1 do Values[I + 1] := Row[I];
+  { a colour has to stay between 0 and alpha }
+  SkLanesDither(@S.R, @Values[1], @S.A, FoursOf(S));
+  SkLanesDither(@S.G, @Values[1], @S.A, FoursOf(S));
+  SkLanesDither(@S.B, @Values[1], @S.A, FoursOf(S));
 end;
 
 { ---- memory ------------------------------------------------------------------------ }
@@ -432,25 +458,32 @@ end;
 
 { four bytes become four numbers }
 procedure LoadN32(var S: TSkHighState; Context: Pointer);
-var I: LongInt; P: PLongWord;
+var I, Fours: LongInt; P: PLongWord;
 begin
   P := PlaceOf32(S, Context);
-  for I := 0 to S.Count - 1 do FromN32(P[I], S.R[I], S.G[I], S.B[I], S.A[I]);
+  Fours := S.Count shr 2;
+  if Fours > 0 then SkLanesLoad(@S.R, P, Fours);
+  for I := Fours * 4 to S.Count - 1 do FromN32(P[I], S.R[I], S.G[I], S.B[I], S.A[I]);
 end;
 
 { what was there before }
 procedure LoadN32Dst(var S: TSkHighState; Context: Pointer);
-var I: LongInt; P: PLongWord;
+var I, Fours: LongInt; P: PLongWord;
 begin
   P := PlaceOf32(S, Context);
-  for I := 0 to S.Count - 1 do FromN32(P[I], S.DR[I], S.DG[I], S.DB[I], S.DA[I]);
+  Fours := S.Count shr 2;
+  if Fours > 0 then SkLanesLoad(@S.DR, P, Fours);
+  { what lies behind the row may not be read }
+  for I := Fours * 4 to S.Count - 1 do FromN32(P[I], S.DR[I], S.DG[I], S.DB[I], S.DA[I]);
 end;
 
 procedure StoreN32(var S: TSkHighState; Context: Pointer);
-var I: LongInt; P: PLongWord;
+var I, Fours: LongInt; P: PLongWord;
 begin
   P := PlaceOf32(S, Context);
-  for I := 0 to S.Count - 1 do
+  Fours := S.Count shr 2;
+  if Fours > 0 then SkLanesStore(P, @S.R, Fours);
+  for I := Fours * 4 to S.Count - 1 do
     { rounded, and put together again }
     P[I] := ToByte(S.B[I]) or ToByte(S.G[I]) shl 8 or ToByte(S.R[I]) shl 16 or ToByte(S.A[I]) shl 24;
 end;
@@ -664,18 +697,17 @@ begin
 end;
 
 procedure SrcOver(var S: TSkHighState; Context: Pointer);
-var I: LongInt; Rest: Single;
+const
+  kRest: array[0..1] of Single = (-1, 1);
+var Rest: TSkLanes;
 begin
-  for I := 0 to S.Count - 1 do
-  begin
-    { how much of what was there can still be seen }
-    Rest := Inv(S.A[I]);
-    { the new colour, and the rest of the old one }
-    S.R[I] := Mad(S.DR[I], Rest, S.R[I]);
-    S.G[I] := Mad(S.DG[I], Rest, S.G[I]);
-    S.B[I] := Mad(S.DB[I], Rest, S.B[I]);
-    S.A[I] := Mad(S.DA[I], Rest, S.A[I]);
-  end;
+  { how much of what was there can still be seen }
+  SkLanesLine(@Rest, @S.A, @kRest, FoursOf(S));
+  { the new colour, and the rest of the old one }
+  SkLanesAddProduct(@S.R, @S.DR, @Rest, FoursOf(S));
+  SkLanesAddProduct(@S.G, @S.DG, @Rest, FoursOf(S));
+  SkLanesAddProduct(@S.B, @S.DB, @Rest, FoursOf(S));
+  SkLanesAddProduct(@S.A, @S.DA, @Rest, FoursOf(S));
 end;
 
 { the formulas of the modes: S and D are colours, SA and DA their alphas }
@@ -1011,29 +1043,29 @@ end;
 
 { the two factors, and then the move }
 procedure MatrixScaleTranslate(var S: TSkHighState; Context: Pointer);
-var I: LongInt; M: PSingle;
+var M: PSingle; Line: array[0..1] of Single;
 begin
   M := Context;
-  for I := 0 to S.Count - 1 do
-  begin
-    S.R[I] := Mad(S.R[I], M[0], M[2]);
-    S.G[I] := Mad(S.G[I], M[1], M[3]);
-  end;
+  Line[0] := M[0];
+  Line[1] := M[2];
+  SkLanesLine(@S.R, @S.R, @Line, FoursOf(S));
+  Line[0] := M[1];
+  Line[1] := M[3];
+  SkLanesLine(@S.G, @S.G, @Line, FoursOf(S));
 end;
 
 { the full matrix of the plane }
 procedure Matrix2x3(var S: TSkHighState; Context: Pointer);
-var I: LongInt; M: PSingle; R, G: Single;
+var M: PSingle; X, Y: TSkLanes;
 begin
   M := Context;
-  for I := 0 to S.Count - 1 do
-  begin
-    { both are needed for both results }
-    R := S.R[I];
-    G := S.G[I];
-    S.R[I] := Mad(R, M[0], Mad(G, M[1], M[2]));
-    S.G[I] := Mad(R, M[3], Mad(G, M[4], M[5]));
-  end;
+  SkLanesLine(@X, @S.G, @M[1], FoursOf(S));
+  SkLanesAddScaled(@X, @S.R, @M[0], FoursOf(S));
+  SkLanesLine(@Y, @S.G, @M[4], FoursOf(S));
+  SkLanesAddScaled(@Y, @S.R, @M[3], FoursOf(S));
+  { both were needed for both results }
+  S.R := X;
+  S.G := Y;
 end;
 
 { things that are further away get smaller }
@@ -1224,18 +1256,22 @@ end;
 
 { one line for all of it }
 procedure EvenlySpaced2StopGradient(var S: TSkHighState; Context: Pointer);
-var I: LongInt; C: PSkTwoStopContext; T: Single;
+var
+  I: LongInt;
+  C: PSkTwoStopContext;
+  Lines: array[0..3, 0..1] of Single;
 begin
   C := Context;
-  { as in LookUp }
-  for I := 0 to S.Count - 1 do
+  for I := 0 to 3 do
   begin
-    T := S.R[I];
-    S.R[I] := Mad(T, C.Factor[0], C.Bias[0]);
-    S.G[I] := Mad(T, C.Factor[1], C.Bias[1]);
-    S.B[I] := Mad(T, C.Factor[2], C.Bias[2]);
-    S.A[I] := Mad(T, C.Factor[3], C.Bias[3]);
+    Lines[I][0] := C.Factor[I];
+    Lines[I][1] := C.Bias[I];
   end;
+  { the place is in R, so that one comes last }
+  SkLanesLine(@S.G, @S.R, @Lines[1], FoursOf(S));
+  SkLanesLine(@S.B, @S.R, @Lines[2], FoursOf(S));
+  SkLanesLine(@S.A, @S.R, @Lines[3], FoursOf(S));
+  SkLanesLine(@S.R, @S.R, @Lines[0], FoursOf(S));
 end;
 
 { once around is 1 }
@@ -1399,27 +1435,25 @@ end;
 
 { and these along the rows }
 procedure Matrix4x5(var S: TSkHighState; Context: Pointer);
-var I: LongInt; M: PSingle; R, G, B, A: Single;
-
-  { one number for each result }
-  function Row(M: PSingle): Single; inline;
-  begin
-    Result := Mad(R, M[0], Mad(G, M[1], Mad(B, M[2], Mad(A, M[3], M[4]))));
-  end;
-
+var
+  I: LongInt;
+  M: PSingle;
+  Results: array[0..3] of TSkLanes;
 begin
   M := Context;
-  for I := 0 to S.Count - 1 do
+  { one after the other, as all four are needed for each }
+  for I := 0 to 3 do
   begin
-    R := S.R[I];
-    G := S.G[I];
-    B := S.B[I];
-    A := S.A[I];
-    S.R[I] := Row(M);
-    S.G[I] := Row(M + 5);
-    S.B[I] := Row(M + 10);
-    S.A[I] := Row(M + 15);
+    SkLanesLine(@Results[I], @S.A, @M[3], FoursOf(S));
+    SkLanesAddScaled(@Results[I], @S.B, @M[2], FoursOf(S));
+    SkLanesAddScaled(@Results[I], @S.G, @M[1], FoursOf(S));
+    SkLanesAddScaled(@Results[I], @S.R, @M[0], FoursOf(S));
+    Inc(M, 5);
   end;
+  S.R := Results[0];
+  S.G := Results[1];
+  S.B := Results[2];
+  S.A := Results[3];
 end;
 
 { the curve of a colour space }
@@ -1972,4 +2006,6 @@ begin
   Result := kStages[Op];
 end;
 
+initialization
+  MakeDitherRows;
 end.

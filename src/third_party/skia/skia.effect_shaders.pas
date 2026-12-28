@@ -325,7 +325,8 @@ type
     FOctaves, FSeed: LongInt;
     FSelector: array[0..kBlockSize - 1] of Byte;
     { of each channel, directions with 0 for -1 and 65535 for 1 }
-    FNoise: array[0..3, 0..kBlockSize - 1, 0..1] of Word;
+    { they went through a number from 0 to 65535, as in Skia, where they are kept in a picture }
+    FNoise: array[0..3, 0..kBlockSize - 1, 0..1] of Single;
     function Random: LongInt;
     procedure Init(Seed: Single);
     procedure Stitch(Width, Height: Single);
@@ -354,6 +355,8 @@ end;
 procedure TSkNoiseShader.Init(Seed: Single);
 const
   kHalfMax: Single = 32767.5;
+  { and back }
+  kTo1: Single = 2 / 65535;
 var
   Channel, I, J, K: LongInt;
   Kept: Byte;
@@ -391,8 +394,8 @@ begin
       Gradient.Y := Single(Raw[Channel][K][1] - kBlockSize) * Single(1 / kBlockSize);
       { only the direction counts, so the length is made 1 }
       Gradient.Normalize;
-      FNoise[Channel][I][0] := SkRoundToInt(Single(Gradient.X + 1) * kHalfMax);
-      FNoise[Channel][I][1] := SkRoundToInt(Single(Gradient.Y + 1) * kHalfMax);
+      FNoise[Channel][I][0] := Mad(SkRoundToInt(Single(Gradient.X + 1) * kHalfMax), kTo1, -1);
+      FNoise[Channel][I][1] := Mad(SkRoundToInt(Single(Gradient.Y + 1) * kHalfMax), kTo1, -1);
     end;
 end;
 
@@ -441,20 +444,16 @@ var
   Sum: array[0..3] of Single;
 
   { how much the direction at one corner says about this place }
-  function Along(Index: LongInt; DX, DY: Single): Single;
-  const
-    kTo1: Single = 2 / 65535;
+  function Along(Index: LongInt; DX, DY: Single): Single; inline;
   var
-    VX, VY: Single;
+    V: PSingle;
   begin
-    { back from 0 to 65535 to a direction }
-    VX := Mad(FNoise[Channel][Index][0], kTo1, -1);
-    VY := Mad(FNoise[Channel][Index][1], kTo1, -1);
+    V := @FNoise[Channel][Index][0];
     { how far the place lies in that direction }
-    Result := Mad(VX, DX, VY * DY);
+    Result := Mad(V[0], DX, V[1] * DY);
   end;
 
-  function Lerp(From, Till, T: Single): Single;
+  function Lerp(From, Till, T: Single): Single; inline;
   begin
     Result := Mad(Till - From, T, From);
   end;

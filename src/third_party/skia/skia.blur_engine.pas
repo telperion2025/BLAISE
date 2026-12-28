@@ -10,7 +10,7 @@ unit skia.blur_engine;
 
 interface
 
-uses skia.pixmap, skia.rect;
+uses skia.lanes, skia.pixmap, skia.rect;
 
 const
   kSkMaxBlurSigma: Single = 135;
@@ -107,55 +107,47 @@ end;
 procedure TPass.Segment(Count: LongInt; Src: PSkPMColor; SrcStride: LongInt; Dst: PSkPMColor;
   DstStride: LongInt);
 var
+  Run: TSkBlurRun;
   I: LongInt;
-  Edge, Out_: TFour;
-  B0, B1, B2: PFour;
-  Color: TSkPMColor;
+  Nothing, Unused: TSkPMColor;
 begin
-  Color := 0;
-  { one pixel goes in and one comes out }
+  Nothing := 0;
+  { the same place again and again, where there are no pixels to be read or written }
+  Run.Src := PByte(Src);
+  Run.SrcStep := PtrInt(SrcStride) * SizeOf(TSkPMColor);
+  if Src = nil then
+  begin
+    Run.Src := @Nothing;
+    Run.SrcStep := 0;
+  end;
+  Run.Dst := PByte(Dst);
+  Run.DstStep := PtrInt(DstStride) * SizeOf(TSkPMColor);
+  if Dst = nil then
+  begin
+    Run.Dst := @Unused;
+    Run.DstStep := 0;
+  end;
+  Run.Sums := @FSums;
+  Run.Factor := FFactor;
   while Count > 0 do
   begin
-    Dec(Count);
-    if Src <> nil then
-    begin
-      Color := Src^;
-      Inc(Src, SrcStride);
-    end;
-    B0 := @FBuffers[FPlaces[0]];
-    B1 := @FBuffers[FPlaces[1]];
-    B2 := @FBuffers[FPlaces[2]];
-    { each channel by itself }
-    for I := 0 to 3 do
-    begin
-      Edge[I] := Color shr (I * 8) and 255;
-      { each sum gets the new value, hands itself to the next one, and loses the oldest }
-      FSums[0][I] := FSums[0][I] + Edge[I];
-      FSums[1][I] := FSums[1][I] + FSums[0][I];
-      FSums[2][I] := FSums[2][I] + FSums[1][I];
-      { divided by the number of values in it }
-      Out_[I] := LongWord(QWord(FSums[2][I]) * FFactor shr 32);
-      { the oldest value of the last sum }
-      FSums[2][I] := FSums[2][I] - B2^[I];
-      B2^[I] := FSums[1][I];
-      FSums[1][I] := FSums[1][I] - B1^[I];
-      B1^[I] := FSums[0][I];
-      FSums[0][I] := FSums[0][I] - B0^[I];
-      B0^[I] := Edge[I];
-    end;
-    { the next place, and at the end back to the first }
+    { as far as all three get before one of them has to go back to its beginning }
+    Run.Count := Count;
     for I := 0 to 2 do
     begin
-      Inc(FPlaces[I]);
-      if FPlaces[I] >= FEnds[I] then
+      Run.Olds[I] := @FBuffers[FPlaces[I]];
+      Run.Count := SkMin(LongInt(Run.Count), FEnds[I] - FPlaces[I]);
+    end;
+    SkLanesBlur(@Run);
+    Inc(Run.Src, Run.SrcStep * Run.Count);
+    Inc(Run.Dst, Run.DstStep * Run.Count);
+    for I := 0 to 2 do
+    begin
+      Inc(FPlaces[I], Run.Count);
+      if FPlaces[I] = FEnds[I] then
         FPlaces[I] := FStarts[I];
     end;
-    { nothing is written while the sum fills up }
-    if Dst <> nil then
-    begin
-      Dst^ := Out_[0] and 255 or Out_[1] and 255 shl 8 or Out_[2] and 255 shl 16 or Out_[3] and 255 shl 24;
-      Inc(Dst, DstStride);
-    end;
+    Dec(Count, Run.Count);
   end;
 end;
 

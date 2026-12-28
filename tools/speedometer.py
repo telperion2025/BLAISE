@@ -85,6 +85,8 @@ def main():
     fetch()
     Handler.reports = {"list": [], "new": threading.Condition()}
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=FILES))
+    # a browser that is closed at the end leaves connections behind, which would be reported among the results
+    server.handle_error = lambda *_: None
     threading.Thread(target=server.serve_forever, daemon=True).start()
     address = "http://127.0.0.1:%d/?startAutomatically&iterationCount=%d" % (server.server_port, given.iterations)
     if given.suites:

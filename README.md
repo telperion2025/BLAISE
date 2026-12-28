@@ -71,7 +71,7 @@ To look at the original, or at what it does:
 | `tests/pages`, `tests/expected` | Pages, and what Chromium 150 makes of them: a picture, and the place of every box |
 | `tools/` | Fetching and building what is needed |
 | `docs/conventions.md` | How C++ becomes Pascal here |
-| `docs/milestone-2.md`, `docs/milestone-3.md`, `docs/milestone-4.md`, `docs/milestone-5.md`, `docs/milestone-6.md` | What a milestone is made of, and how far it is |
+| `docs/milestone-2.md`, `docs/milestone-3.md`, `docs/milestone-4.md`, `docs/milestone-5.md`, `docs/milestone-6.md`, `docs/milestone-7.md` | What a milestone is made of, and how far it is |
 | `licences/` | Those of other people's work, where it is not the same as ours |
 
 ## Milestones
@@ -84,8 +84,8 @@ To look at the original, or at what it does:
 | 3. JavaScript | V8's parser, interpreter and memory management |
 | 4. Live page | Scripts change the page |
 | 5. Network | HTTP, TLS, cookies, cache |
-| 6. Browser | Scrolling, forms, tabs; macOS and Windows. **This is where it is now** |
-| 7. Speed | JavaScript compiled at run time, vector instructions, several cores |
+| 6. Browser | Scrolling, forms, tabs; macOS and Windows |
+| 7. Speed | JavaScript compiled at run time, vector instructions, several cores. **This is where it is now** |
 | 8. Isolation | Pages in processes of their own. Until then: no passwords, no money |
 
 ## Licence
