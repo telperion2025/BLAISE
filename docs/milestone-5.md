@@ -13,6 +13,7 @@ Pages, pictures and scripts come over the network: HTTP and TLS, cookies, and a 
 | Loading without holding up the page | done, but for modules, imported style sheets and media, which are waited for |
 | What real sites need besides | text encoders, random numbers, hashes, streams, compression and `Intl` are there |
 | WebSockets | done, over HTTP/1.1 |
+| 50 public sites | done: all load and can be read, on Linux and on GIOCONDA |
 
 ## Secrets
 
@@ -125,6 +126,69 @@ Every language sorts words in its own way, and `Intl.Collator` and `localeCompar
 `tools/wpt_sockets.py` starts the server that the web platform tests bring for this. 810 of the 947 parts of `websockets/` pass with it, in pages and in workers, over plain connections and over TLS. Most of the rest asks for `WebSocketStream`, which Chromium 150 does not ship either, or for names and passwords in HTTP, which are left out.
 
 What is not here: WebSockets over HTTP/2.
+
+## 50 public sites
+
+These were opened with `tests/visit.pas`, on Linux and on GIOCONDA for x86-64 in QEMU, and with Chromium 150 on the same day, December 27, 2026. The list was chosen from the hosts that the computer for the tests may reach, which are mostly those of open projects, so it says less about shops and newspapers. All 50 load and can be read on both systems.
+
+The seconds are until the event `load`. QEMU imitates the processor there and takes about ten times as long. It has 256 MB of memory, which is enough for 48 of them. The other two were opened with 1 GB, as a Raspberry Pi 3 has. On 64-bit ARM five of the sites were tried, and they gave the same text. The characters are those of `innerText`, on Linux and in Chromium. The last column says how much of the first window, 800 by 600, differs in color.
+
+| Site | Linux, s | GIOCONDA, s | Characters | in Chromium | Pixels that differ |
+| --- | --- | --- | --- | --- | --- |
+| pypi.org | 0.5 | 13 | 1,708 | 1,708 | 0.1 % |
+| nodejs.org/en | 1.0 | 19 | 1,557 | 1,557 | 0.2 % |
+| hackage.haskell.org | 0.4 | 12 | 2,845 | 2,845 | 0.0 % |
+| commons.wikimedia.org/wiki/Main_Page | 3.1 | 76 | 4,698 | 4,698 | 0.0 % |
+| riscosopen.org/content | 1.6 | 5 | 2,389 | 2,389 | 0.0 % |
+| tuhs.org | 0.9 | 3 | 627 | 627 | 0.0 % |
+| jupiter-ace.co.uk | 3.2 | 7 | 789 | 789 | 19.1 % |
+| bitsavers.org | 0.7 | 3 | 7,560 | 7,560 | 0.0 % |
+| bitbucket.org/product | 6.6 | 29 | 5,325 | 5,325 | 10.5 % |
+| packagist.org | 0.6 | 24 | 3,835 | 3,835 | 0.1 % |
+| hex.pm | 0.5 | 18 | 4,127 | 4,126 | 0.0 % |
+| cpan.org | 0.3 | 3 | 1,023 | 1,023 | 5.9 % |
+| pub.dev | 0.6 | 18 | 3,679 | 3,954 | 0.0 % |
+| rubygems.org | 0.5 | 11 | 1,000 | 1,000 | 0.2 % |
+| crates.io | 1.2 | 25 | 7,008 | 5,563 | 1.0 % |
+| ubuntu.com | 10.3 | 91 | 7,833 | 7,786 | 1.6 % |
+| wiki.ubuntu.com | 2.6 | 20 | 2,394 | 2,394 | 0.0 % |
+| manpages.ubuntu.com | 16.1 | 13 | 1,472 | 1,472 | 9.1 % |
+| packages.ubuntu.com | 15.1 | 75 | 11,658 | 11,674 | 21.8 % |
+| releases.ubuntu.com | 1.6 | 6 | 1,254 | 1,254 | 0.0 % |
+| documentation.ubuntu.com | 2.0 | 14 | 4,371 | 4,371 | 7.6 % |
+| discourse.ubuntu.com | 7.6 | 108 (1 GB) | 5,901 | 5,901 | 0.0 % |
+| cloud-images.ubuntu.com | 1.8 | 8 | 3,896 | 2,754 | 5.1 % |
+| planet.ubuntu.com | 1.5 | 5 | 7,205 | 7,205 | 4.0 % |
+| design.ubuntu.com | 1.8 | 9 | 2,167 | 2,167 | 6.2 % |
+| search.nixos.org/packages | 0.8 | 7 | 330 | 330 | 3.7 % |
+| wiki.nixos.org/wiki/NixOS_Wiki | 0.8 | 18 | 3,652 | 3,652 | 0.6 % |
+| discourse.nixos.org | 4.1 | 56 | 2,272 | 2,270 | 0.2 % |
+| releases.hashicorp.com | 0.5 | 1 | 6,928 | 6,928 | 2.4 % |
+| plugins.gradle.org | 0.5 | 6 | 3,295 | 3,295 | 0.0 % |
+| archive.apache.org/dist | 4.0 | 5 | 15,878 | 15,878 | 5.1 % |
+| packages.microsoft.com | 0.4 | 1 | 2,133 | 2,133 | 7.5 % |
+| dl.k8s.io | 0.3 | 3 | 33,008 | 33,008 | 17.7 % |
+| repo.anaconda.com | 0.5 | 4 | 726 | 726 | 0.1 % |
+| services.gradle.org/distributions | 10.5 | 91 (1 GB) | 409,129 | 409,129 | 0.0 % |
+| proxy.golang.org | 0.0 | 1 | 7,071 | 7,071 | 1.2 % |
+| gitlab.com/explore | 4.2 | 94 | 2,585 | 2,861 | 5.0 % |
+| archive.org | 5.5 | 72 | 0 | 0 | 56.9 % |
+| iso.qa.ubuntu.com | 1.9 | 17 | 1,821 | 1,821 | 0.0 % |
+| keyserver.ubuntu.com | 0.5 | 4 | 89 | 89 | 2.6 % |
+| autopkgtest.ubuntu.com | 1.9 | 6 | 1,356 | 1,413 | 10.0 % |
+| lists.ubuntu.com | 2.0 | 10 | 21,549 | 21,549 | 0.0 % |
+| kernel.ubuntu.com | 2.4 | 7 | 1,342 | 1,342 | 7.7 % |
+| survey.nixos.org | 1.8 | 21 | 178 | 178 | 2.5 % |
+| reproducible.nixos.org | 0.5 | 6 | 2,617 | 2,617 | 0.0 % |
+| status.nixos.org | 0.6 | 4 | 1,218 | 1,218 | 16.7 % |
+| cdimage.ubuntu.com | 1.4 | 6 | 1,197 | 1,197 | 0.0 % |
+| irclogs.ubuntu.com | 1.7 | 6 | 1,026 | 1,026 | 0.0 % |
+| changelogs.ubuntu.com | 0.8 | 2 | 679 | 679 | 0.0 % |
+| releases.nixos.org | 0.4 | 3 | 497 | 497 | 0.9 % |
+
+Where more than a few pixels differ it is mostly for one of these reasons: the page had changed between the two visits, Chromium found fonts of the system that BLAISE does not look for, or a banner came at another time. The text of archive.org is in shadow trees, which `innerText` does not enter, in Chromium neither. Many sites name hosts for counting visitors, and some for pictures, that could not be reached in either browser.
+
+GIOCONDA's Pascal library asks the system for every piece of 32 KB or more by itself, and pieces below 128 KB are never given back. A page like dl.k8s.io lost 330 MB that way. The platform for GIOCONDA sets `GrowHeapSize2` to 1 MB, and the same page now stays far below 256 MB.
 
 ## Above 2 GB
 
