@@ -1678,6 +1678,10 @@ var
   I: LongInt;
   StaysHere: Boolean;
 begin
+  { Taken out before anything else happens. Keeping the present page can throw away others if memory is short, and that
+    must not be the very page that is wanted now. }
+  Page := TKeptPage(AItem.Kept);
+  AItem.Kept := nil;
   if Assigned(SaveScroll) then
     SaveScroll(Window, Item);
   StaysHere := MayBeKept;
@@ -1691,8 +1695,6 @@ begin
   if Window.Parser <> nil then
     Window.Parser.Stop;
   Window.Frame := nil;
-  Page := TKeptPage(AItem.Kept);
-  AItem.Kept := nil;
   if History.Pending >= 0 then
     History.Index := History.Pending;
   History.Pending := -1;

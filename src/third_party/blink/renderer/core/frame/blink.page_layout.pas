@@ -72,7 +72,7 @@ type
       The same goes for the style sheets, the scrolling and the pieces. }
     FStyleVersion, FLayoutVersion: QWord;
     { from KeepVersions to RestoreVersions }
-    FKeptVersion, FKeptShared, FKeptOfDocument: QWord;
+    FKeptVersion, FKeptShared, FKeptOfDocument, FKeptWide: QWord;
     FSheetsVersion: Int64;
     FScrollVersion, FPiecesVersion: LongInt;
     { Styles and layout ask for things that would lead back here. }
@@ -165,7 +165,8 @@ function ScrollNodeTo(Node: TNode; X, Y: Double): Boolean;
 implementation
 
 uses
-  Math, base.containers.span, base.strings.string_view, blink.atomic_string, blink.block_node, blink.css_style_sheet,
+blaise.platform, blink.style_check,   Math, base.containers.span, base.strings.string_view, blink.atomic_string,
+  blink.block_node, blink.css_style_sheet,
   blink.css_value_keywords, blink.dom_window, blink.layout_style, blink.layout_tree_builder,
   blink.layout_unit, blink.media_controls, blink.media_values, blink.paint_layer, blink.paint_property_builder,
   blink.paint_property_nodes, blink.qualified_name, blink.scrollable_overflow, blink.sticky_position,
@@ -175,6 +176,8 @@ uses
 var
   { how many pages are just being laid out. One may be within another }
   UpdatesRunning: LongInt;
+  { for tests: are all styles compared after each change? }
+  IsChecking: Boolean;
 
 type
   Kw = TCSSValueID;
@@ -446,6 +449,20 @@ begin
   end;
 end;
 
+{ Only what the layout has left at the nodes. }
+procedure ForgetBoxes(Root: TNode);
+var
+  Node: TNode;
+begin
+  Node := Root;
+  while Node <> nil do
+  begin
+    Node.LayoutObject := nil;
+    if Node.IsElementNode and (TElement(Node).ShadowRoot <> nil) then ForgetBoxes(TElement(Node).ShadowRoot);
+    Node := NextNode(Node, Root);
+  end;
+end;
+
 { The engine holds what stays from one change to the next: style sheets that have been read, pictures and fonts. }
 procedure TPageLayout.EnsureEngine;
 var
@@ -513,6 +530,7 @@ begin
   FKeptVersion := DOMVersion;
   FKeptShared := SharedVersion;
   FKeptOfDocument := FDocument.Version;
+  FKeptWide := FDocument.WideVersion;
 end;
 
 procedure TPageLayout.RestoreVersions;
@@ -520,11 +538,17 @@ begin
   DOMVersion := FKeptVersion;
   SharedVersion := FKeptShared;
   FDocument.Version := FKeptOfDocument;
+  FDocument.WideVersion := FKeptWide;
+  FDocument.StyleChangeCount := 0;
 end;
 
 { Finds the style of each element, unless nothing has changed since the last time. }
 procedure TPageLayout.UpdateStyle;
 var
+  Engine: TStyleEngine;
+  IsSamePage: Boolean;
+  Partial: TStyledElements;
+  Changes: UnicodeString;
   NewSize: TSize;
 begin
   if FIsUpdating or (FWindow.Document = nil) then Exit;
@@ -533,19 +557,42 @@ begin
   if (FEngine <> nil) and (FDocument = FWindow.Document) and (FStyleVersion = VersionOf(FDocument)) and
     (FSheetsVersion = StyleSheetsVersion) and (NewSize = FSize) and (FPixelRatio = PixelRatioOf(FWindow)) then
     Exit;
+  { are the style sheets, the window and the document still those of the last time? }
+  Engine := FEngine;
+  IsSamePage := (FEngine <> nil) and (FDocument = FWindow.Document) and (FSheetsVersion = StyleSheetsVersion) and
+    (NewSize = FSize) and (FPixelRatio = PixelRatioOf(FWindow));
   if UpdatesRunning = 0 then CollectLayoutIfNeeded;
   FIsUpdating := True;
   Inc(UpdatesRunning);
   EnsureEngine;
   { the trees within controls are nothing that a script could see }
   KeepVersions;
-  ForgetStyles(FDocument);
-  FEngine.UpdateActiveStyle;
-  FEngine.RecalcStyle(True);
+  if IsSamePage and (FEngine = Engine) and (Max(FDocument.WideVersion, FKeptShared) <= FDocument.StyledVersion) then
+  begin
+    ForgetBoxes(FDocument);
+    IsSamePage := FEngine.RecalcChanged;
+    if IsSamePage and IsChecking then
+    begin
+      Changes := TextOfChanges(FDocument);
+      Partial := AllStyles(FDocument);
+      ForgetStyles(FDocument);
+      FEngine.UpdateActiveStyle;
+      FEngine.RecalcStyle(True);
+      CompareStyles(FDocument, Partial, Changes);
+    end;
+  end
+  else IsSamePage := False;
+  if not IsSamePage then
+  begin
+    ForgetStyles(FDocument);
+    FEngine.UpdateActiveStyle;
+    FEngine.RecalcStyle(True);
+  end;
   { Making those trees counted as changes; they are taken back, or it would never be up to date. }
   RestoreVersions;
   FSheetsVersion := StyleSheetsVersion;
   FStyleVersion := VersionOf(FDocument);
+  FDocument.StyledVersion := FStyleVersion;
   { The boxes are of the old styles now. }
   FLayoutVersion := High(QWord);
   FIsUpdating := False;
@@ -1219,4 +1266,6 @@ begin
   Result := True;
 end;
 
+initialization
+  IsChecking := PlatformEnv('BLAISE_CHECK_STYLES') <> nil;
 end.

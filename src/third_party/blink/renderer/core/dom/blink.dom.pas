@@ -41,8 +41,16 @@ type
   TNodeFlag = (kIsContainerFlag, kIsConnectedFlag, kIsFinishedParsingChildrenFlag, kIsLinkFlag,
     kCreatedByParserFlag, kHasDuplicateAttributesFlag, kIsInShadowTreeFlag, kNeedsSlotEventFlag,
     kIsModalFlag, kIsPopoverShownFlag,
-    { a selector has asked whether the mouse is over it, or whether it is pressed }
-    kAffectedByHoverFlag, kAffectedByActiveFlag);
+    { A selector has asked whether the mouse is over it, whether it is pressed, whether the focus is within it, or
+      whether it is empty. }
+    kAffectedByHoverFlag, kAffectedByActiveFlag, kAffectedByFocusFlag, kAffectedByEmptyFlag,
+    { of a parent: the style of one of its children depends on what stands before or behind it }
+    kChildrenAffectedBySiblingsFlag,
+    { A selector with :has() asked for something in this element, or for something that follows it. The third is for the
+      parent of one that was asked the second way. }
+    kAskedForHasFlag, kAskedForFollowingFlag, kChildAskedForFollowingFlag,
+    { only while styles are worked out: it needs a new one }
+    kNeedsStyleFlag);
   TNodeFlags = set of TNodeFlag;
 
   TContainerNode = class;
@@ -58,6 +66,30 @@ type
 
   TShadowRootMode = (kUserAgentMode, kOpenMode, kClosedMode);
   TCustomElementState = (kUncustomized, kUndefinedElement, kPrecustomized, kCustomElement, kFailedElement);
+
+  { What has happened to a node since the styles were last worked out. Everything that is not one of these may matter for
+    the whole page. }
+  TStyleChangeKind = (
+    { its attribute Name was Old and is New now }
+    kAttributeChanged,
+    { Other has come into Node, or has left it }
+    kNodeInserted, kNodeRemoved,
+    { the text of Node is another one }
+    kTextChanged,
+    { it is an element that one of these pseudo-classes was asked for }
+    kHoverChanged, kActiveChanged, kFocusChanged,
+    { it is a control and has another value }
+    kValueChanged,
+    { only what is seen within the element, such as the picture of an img }
+    kContentChanged);
+
+  TStyleChange = record
+    Kind: TStyleChangeKind;
+    Node, Other: TNode;
+    Name: TQualifiedName;
+    Old, New: TAtomicString;
+  end;
+  TStyleChanges = array of TStyleChange;
 
   { what few nodes have }
   TNodeExtras = class(TGarbageCollected)
@@ -123,6 +155,8 @@ type
     function HasTagName(const Name: TQualifiedName): Boolean; inline;
     { something of it is another one now. Pages in which it stands have to be looked at again }
     procedure NoteChange;
+    { The same if it is only one of these, which cannot reach far. Whoever is not sure uses NoteChange }
+    procedure NoteStyleChange(Kind: TStyleChangeKind);
     function IsConnected: Boolean; inline;
     { nil if there is none, or if this is no container }
     function FirstChild: TNode; inline;
@@ -480,10 +514,15 @@ type
     FIsDesignMode, FHidesFocus: Boolean;
     FInterface: LongInt;
     FVersion: QWord;
+    { of the last change that may matter for the whole page, and of the last time that all styles were worked out }
+    FWideVersion, FStyledVersion: QWord;
+    { the others since then }
+    FStyleChanges: TStyleChanges;
+    FStyleChangeCount: SizeInt;
     FBaseVersion: QWord;
     FBase: TElement;
     procedure Mark(var Field: TElement; Value: TElement);
-    procedure MarkChain(var Field: TElement; Value: TElement; Flag: TNodeFlag);
+    procedure MarkChain(var Field: TElement; Value: TElement; Flag: TNodeFlag; Kind: TStyleChangeKind);
     procedure SetCSSTarget(Value: TElement);
     procedure SetFocusedElement(Value: TElement);
     procedure SetHoverElement(Value: TElement);
@@ -553,6 +592,12 @@ type
     { What DOMVersion was after the last change of something that stands in it. It may be put back by who makes changes
       that nobody is to know of }
     property Version: QWord read FVersion write FVersion;
+    { What blink.page_layout needs to work out only the styles that can have changed: all of them if WideVersion is
+      later than StyledVersion, and else those that StyleChanges reach }
+    property WideVersion: QWord read FWideVersion write FWideVersion;
+    property StyledVersion: QWord read FStyledVersion write FStyledVersion;
+    property StyleChanges: TStyleChanges read FStyleChanges;
+    property StyleChangeCount: SizeInt read FStyleChangeCount write FStyleChangeCount;
     property HidesFocus: Boolean read FHidesFocus write SetHidesFocus;
     { all of it can be written into }
     property IsDesignMode: Boolean read FIsDesignMode write FIsDesignMode;
@@ -1353,14 +1398,54 @@ end;
 procedure TNode.NoteChange;
 begin
   Inc(DOMVersion);
-  if IsConnected and (GetDocument <> nil) then GetDocument.FVersion := DOMVersion;
+  if not IsConnected or (GetDocument = nil) then Exit;
+  GetDocument.FVersion := DOMVersion;
+  GetDocument.FWideVersion := DOMVersion;
+  { all of them are part of this now }
+  GetDocument.FStyleChangeCount := 0;
+end;
+
+{ Kept for blink.style_engine. If there are very many, looking at the whole page is no more work. }
+procedure AddStyleChange(Node, Other: TNode; Kind: TStyleChangeKind; const Name: TQualifiedName; const Old,
+  New: TAtomicString);
+const
+  kMost = 1000;
+var
+  Document: TDocument;
+begin
+  Inc(DOMVersion);
+  Document := Node.GetDocument;
+  if not Node.IsConnected or (Document = nil) then Exit;
+  Document.FVersion := DOMVersion;
+  { something that reaches further is noted already }
+  if Document.FWideVersion > Document.FStyledVersion then Exit;
+  if Document.FStyleChangeCount = kMost then
+  begin
+    Document.FWideVersion := DOMVersion;
+    Document.FStyleChangeCount := 0;
+    Exit;
+  end;
+  if Document.FStyleChangeCount = System.Length(Document.FStyleChanges) then
+    SetLength(Document.FStyleChanges, Document.FStyleChangeCount * 2 + 16);
+  Document.FStyleChanges[Document.FStyleChangeCount].Kind := Kind;
+  Document.FStyleChanges[Document.FStyleChangeCount].Node := Node;
+  Document.FStyleChanges[Document.FStyleChangeCount].Other := Other;
+  Document.FStyleChanges[Document.FStyleChangeCount].Name := Name;
+  Document.FStyleChanges[Document.FStyleChangeCount].Old := Old;
+  Document.FStyleChanges[Document.FStyleChangeCount].New := New;
+  Inc(Document.FStyleChangeCount);
+end;
+
+procedure TNode.NoteStyleChange(Kind: TStyleChangeKind);
+begin
+  AddStyleChange(Self, nil, Kind, Default(TQualifiedName), Default(TAtomicString), Default(TAtomicString));
 end;
 
 { Tells all nodes of the new part that they have come here. No script runs in here, but what has to run is noted. }
 procedure TContainerNode.NotifyNodeInserted(Root: TNode);
 var Node: TNode;
 begin
-  NoteChange;
+  AddStyleChange(Self, Root, kNodeInserted, Default(TQualifiedName), Default(TAtomicString), Default(TAtomicString));
   Node := Root;
   while Node <> nil do
   begin
@@ -1381,7 +1466,7 @@ end;
 procedure TContainerNode.NotifyNodeRemoved(Root: TNode);
 var Node: TNode; WasConnected: Boolean;
 begin
-  NoteChange;
+  AddStyleChange(Self, Root, kNodeRemoved, Default(TQualifiedName), Default(TAtomicString), Default(TAtomicString));
   WasConnected := Root.IsConnected;
   Root.FAssignedSlot := nil;
   Node := Root;
@@ -1390,6 +1475,9 @@ begin
     Node.RemovedFrom(Self);
     if WasConnected then
     begin
+      { all around it no longer has the focus or the mouse in it }
+      if (Node = FDocument.FFocusedElement) or (Node = FDocument.FHoverElement) or
+        (Node = FDocument.FActiveElement) then NoteChange;
       if Node = FDocument.FFocusedElement then FDocument.FFocusedElement := nil;
       if Node = FDocument.FHoverElement then FDocument.FHoverElement := nil;
       if Node = FDocument.FActiveElement then FDocument.FActiveElement := nil;
@@ -1864,7 +1952,7 @@ end;
 procedure TCharacterData.SetData(const Text: UnicodeString);
 begin
   FData := Text;
-  NoteChange;
+  NoteStyleChange(kTextChanged);
   if ParentNode <> nil then ParentNode.ChildrenChanged;
 end;
 
@@ -2270,7 +2358,8 @@ end;
 procedure TElement.WillChangeAttribute(const Name: TQualifiedName; const Old, New: TAtomicString; WasNull,
   IsNull: Boolean);
 begin
-  NoteChange;
+  { a script that sets what is there already changes nothing that is to be seen }
+  if (WasNull <> IsNull) or (Old <> New) then AddStyleChange(Self, nil, kAttributeChanged, Name, Old, New);
   { An attribute like popovertarget can also be set to an element by a script. Setting its text ends that. }
   if (FExtras <> nil) and (FExtras.FNames <> nil) then Parts['elements ' + Name.LocalName.Text] := nil;
   if Assigned(DOMHooks.AttributeWillChange) then DOMHooks.AttributeWillChange(Self, Name, Old, WasNull);
@@ -2678,10 +2767,12 @@ begin
 end;
 
 { The same for those that count for all elements around them, too. The mouse moves all the time, so this only is a change
-  if there is an element for which it is another answer now, and a selector has ever asked for it. }
-procedure TDocument.MarkChain(var Field: TElement; Value: TElement; Flag: TNodeFlag);
+  for those elements that a selector has asked about, and of them only for those that are around one of the two and not
+  around the other. }
+procedure TDocument.MarkChain(var Field: TElement; Value: TElement; Flag: TNodeFlag; Kind: TStyleChangeKind);
 
-  function Differs(Element, Other: TElement): Boolean;
+  { all from Element outwards that are not around Other }
+  procedure Note(Element, Other: TElement);
   var
     Around: TElement;
   begin
@@ -2692,12 +2783,11 @@ procedure TDocument.MarkChain(var Field: TElement; Value: TElement; Flag: TNodeF
         Around := Other;
         while (Around <> nil) and (Around <> Element) do Around := FlatParentElement(Around);
         { all further out are around both of them }
-        if Around <> nil then Exit(False);
-        Exit(True);
+        if Around <> nil then Exit;
+        Element.NoteStyleChange(Kind);
       end;
       Element := FlatParentElement(Element);
     end;
-    Result := False;
   end;
 
 var
@@ -2706,7 +2796,8 @@ begin
   if Field = Value then Exit;
   Before := Field;
   Field := Value;
-  if Differs(Before, Value) or Differs(Value, Before) then NoteChange;
+  Note(Before, Value);
+  Note(Value, Before);
 end;
 
 procedure TDocument.SetCSSTarget(Value: TElement);
@@ -2714,19 +2805,36 @@ begin
   Mark(FCSSTarget, Value);
 end;
 
+{ :focus is true for this element, and for the hosts of the shadow trees that it is in. }
+procedure NoteFocus(Element: TElement);
+var
+  Root: TNode;
+begin
+  while Element <> nil do
+  begin
+    Element.NoteStyleChange(kFocusChanged);
+    Root := Element.TreeRoot;
+    if Root is TShadowRoot then Element := TShadowRoot(Root).Host else Element := nil;
+  end;
+end;
+
 procedure TDocument.SetFocusedElement(Value: TElement);
 begin
-  Mark(FFocusedElement, Value);
+  if Value = FFocusedElement then Exit;
+  NoteFocus(FFocusedElement);
+  NoteFocus(Value);
+  { and for :focus-within }
+  MarkChain(FFocusedElement, Value, kAffectedByFocusFlag, kFocusChanged);
 end;
 
 procedure TDocument.SetHoverElement(Value: TElement);
 begin
-  MarkChain(FHoverElement, Value, kAffectedByHoverFlag);
+  MarkChain(FHoverElement, Value, kAffectedByHoverFlag, kHoverChanged);
 end;
 
 procedure TDocument.SetActiveElement(Value: TElement);
 begin
-  MarkChain(FActiveElement, Value, kAffectedByActiveFlag);
+  MarkChain(FActiveElement, Value, kAffectedByActiveFlag, kActiveChanged);
 end;
 
 { This decides about :focus-visible, which draws the ring around the element. }
@@ -2735,7 +2843,7 @@ begin
   if FHidesFocus = Value then
     Exit;
   FHidesFocus := Value;
-  NoteChange;
+  NoteFocus(FFocusedElement);
 end;
 
 { As about:blank. Whoever loads something sets the rest. }
@@ -2751,11 +2859,18 @@ begin
 end;
 
 procedure TDocument.Trace(Visitor: TVisitor);
+var
+  I: SizeInt;
 begin
   inherited Trace(Visitor);
   Visitor.Trace(FTemplateDocument);
   Visitor.Trace(FTemplateDocumentHost);
   Visitor.Trace(FCSSTarget);
+  for I := 0 to FStyleChangeCount - 1 do
+  begin
+    Visitor.Trace(FStyleChanges[I].Node);
+    Visitor.Trace(FStyleChanges[I].Other);
+  end;
   Visitor.Trace(FFocusedElement);
   Visitor.Trace(FHoverElement);
   Visitor.Trace(FActiveElement);

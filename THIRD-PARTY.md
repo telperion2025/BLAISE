@@ -321,6 +321,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/css/resolver/blink.font_builder.pas` | `css/resolver/font_builder.*`, and parts of `style_builder_converter.cc` and `core/style/computed_style.cc`. LGPL 2, BSD |
 | `tests/page_fonts_unittest.pas` | `css/font_face_cache_test.cc`, `font_size_functions_test.cc`. BSD |
 | `core/css/blink.media_values.pas` | `css/media_values.*` and `css/media_values_cached.*`. BSD |
+| `core/css/blink.rule_feature_set.pas` | `css/rule_feature_set.*` and `css/invalidation/`. LGPL 2 |
 | `core/css/blink.selector_checker.pas` | `css/selector_checker.*`, `css/nth_index_cache.*` and `css/style_scope_frame.*`. LGPL 2 |
 | `core/css/blink.style_rule.pas` | `css/style_rule*`, `css/style_scope.*`, `css/style_sheet_contents.*` and the text of `css/css_import_rule.cc` and its like. LGPL 2, BSD |
 | `core/css/parser/blink.at_rule_descriptor_parser.pas` | `css/parser/at_rule_descriptor_parser.*`, `css/parser/at_rule_counter_style_descriptor_parser.cc` and `css/properties/css_parsing_utils.cc`. BSD |

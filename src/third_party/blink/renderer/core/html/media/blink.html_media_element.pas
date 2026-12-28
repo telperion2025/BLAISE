@@ -12,7 +12,8 @@ unit blink.html_media_element;
 interface
 
 uses
-  url.gurl, media.file_info, blink.heap, blink.atomic_string, blink.qualified_name, blink.script_wrappable,
+  blink.media_controls, url.gurl, media.file_info, blink.heap, blink.atomic_string, blink.qualified_name,
+  blink.script_wrappable,
   blink.v8_binding, blink.dom, blink.html_elements, blink.event, blink.event_loop, blink.local_frame,
   blink.text_track;
 
@@ -51,6 +52,8 @@ type
     script gets to hear of it comes in tasks of its own. }
   THTMLMediaElement = class(TMediaHost)
   private
+    { what its controls have been told, see NoteControls }
+    FNoted: TMediaInfo;
     FNetworkState: TNetworkState;
     FReadyState: TReadyState;
     FError: TMediaError;
@@ -96,6 +99,8 @@ type
     FTracksAreReady: Boolean;
 
     { Fires an event at this element in a task. }
+    procedure SetNetworkState(Value: TNetworkState);
+    procedure NoteControls;
     procedure Schedule(const EventType: UnicodeString);
     { Does the event load of the page wait for this element? }
     procedure SetBlocks(Value: Boolean);
@@ -190,7 +195,7 @@ uses
     media.mime_util, blink.fetcher,
   blink.html_image_element, blink.html_parser_idioms, blink.html_track_element, blink.idl, blink.intersection_observer,
   blink.layout_tree_builder,
-  blink.media_controls, blink.media_query_parser, blink.media_resource, blink.names, blink.node_list,
+  blink.media_query_parser, blink.media_resource, blink.names, blink.node_list,
   blink.page_layout, blink.reflection, blink.selector_checker, blink.css_selector, blink.string_functions,
   blink.style_engine;
 
@@ -385,6 +390,7 @@ constructor THTMLMediaElement.Create(const Name: TQualifiedName; ADocument: TDoc
 begin
   inherited Create(Name, ADocument);
   FIsPaused := True;
+  FNoted := NoMedia;
   FShowsPoster := True;
   FVolume := 1;
   FRate := 1;
@@ -579,8 +585,9 @@ begin
   begin
     { There was a file, or the search for one: all state goes back to the beginning. }
     Schedule('emptied');
-    FNetworkState := TNetworkState.kEmpty;
+    SetNetworkState(TNetworkState.kEmpty);
     FReadyState := TReadyState.kHaveNothing;
+    NoteControls;
     if not FIsPaused then
     begin
       FIsPaused := True;
@@ -606,7 +613,7 @@ end;
 { The search itself goes on in a task, so that a script can still add sources after it has made the element. }
 procedure THTMLMediaElement.SelectResource;
 begin
-  FNetworkState := TNetworkState.kNoSource;
+  SetNetworkState(TNetworkState.kNoSource);
   FShowsPoster := True;
   FPlayed := TTimeRanges.Create;
   FLastSeekTime := 0;
@@ -700,7 +707,7 @@ begin
     begin
       FIsWaitingForSource := True;
       SetBlocks(False);
-      FNetworkState := TNetworkState.kEmpty;
+      SetNetworkState(TNetworkState.kEmpty);
       Exit;
     end;
     FNextNode := Node;
@@ -712,11 +719,11 @@ begin
     FIsLazy := True;
     if IsConnected then
       WatchLazily(Self, LazyBegins);
-    FNetworkState := TNetworkState.kIdle;
+    SetNetworkState(TNetworkState.kIdle);
     SetBlocks(False);
     Exit;
   end;
-  FNetworkState := TNetworkState.kLoading;
+  SetNetworkState(TNetworkState.kLoading);
   Schedule('loadstart');
   if Node <> nil then
   begin
@@ -823,7 +830,7 @@ procedure THTMLMediaElement.WaitForSource;
 begin
   FIsFromSource := False;
   FIsWaitingForSource := True;
-  FNetworkState := TNetworkState.kNoSource;
+  SetNetworkState(TNetworkState.kNoSource);
   FShowsPoster := True;
   SetBlocks(False);
 end;
@@ -848,7 +855,7 @@ begin
     or FLoadsResource then
     Exit;
   SetBlocks(True);
-  FNetworkState := TNetworkState.kLoading;
+  SetNetworkState(TNetworkState.kLoading);
   FNextNode := Source;
   FIsFromSource := True;
   FLoadsResource := True;
@@ -878,7 +885,7 @@ begin
     LoadingFailed('MEDIA_ELEMENT_ERROR: Resource load failure: document has no frame');
     Exit;
   end;
-  FNetworkState := TNetworkState.kLoading;
+  SetNetworkState(TNetworkState.kLoading);
   FCurrentSrc := Url;
   if not Url.SchemeIs('blob') and (PreloadOf(Self) = TMediaPreload.kNone) and not FIgnoresPreloadNone then
   begin
@@ -909,7 +916,7 @@ begin
   begin
     FIsDeferred := False;
     SetBlocks(True);
-    FNetworkState := TNetworkState.kLoading;
+    SetNetworkState(TNetworkState.kLoading);
   end;
   Before := SumOfDelays;
   Step := TMediaStep.kFailed;
@@ -968,7 +975,7 @@ begin
     FError := TMediaError.Create(4, '')
   else
     FError := TMediaError.Create(4, Message);
-  FNetworkState := TNetworkState.kNoSource;
+  SetNetworkState(TNetworkState.kNoSource);
   FShowsPoster := True;
   Schedule('error');
   ScheduleReject('', True);
@@ -996,7 +1003,7 @@ begin
   if FHasPlayer then
     Schedule('progress');
   Schedule('suspend');
-  FNetworkState := TNetworkState.kIdle;
+  SetNetworkState(TNetworkState.kIdle);
 end;
 
 { Those that failed to load count as ready. }
@@ -1154,8 +1161,7 @@ begin
       if First > 0 then
         Seek(First);
     end;
-    if IsVideo then
-      NoteChange;
+    NoteControls;
   end;
   { The first picture is there. The page need not wait any longer. }
   if (FReadyState >= TReadyState.kHaveCurrentData) and (Old < TReadyState.kHaveCurrentData)
@@ -1653,6 +1659,27 @@ begin
     Info.State := TMediaState.kNotLoaded;
 end;
 
+{ If the controls have something else to show now, they need new styles, just as if an attribute had changed. }
+procedure THTMLMediaElement.NoteControls;
+var
+  Info: TMediaInfo;
+  IsSame: Boolean;
+begin
+  InfoForControls(Self, Info);
+  IsSame := (Info.State = FNoted.State) and (Info.HasAudio = FNoted.HasAudio) and (Info.HasVideo = FNoted.HasVideo) and
+    ((Info.Duration = FNoted.Duration) or IsNan(Info.Duration) and IsNan(FNoted.Duration));
+  if IsSame then
+    Exit;
+  FNoted := Info;
+  NoteStyleChange(kContentChanged);
+end;
+
+procedure THTMLMediaElement.SetNetworkState(Value: TNetworkState);
+begin
+  FNetworkState := Value;
+  NoteControls;
+end;
+
 { A film has the size of its pictures if the page says nothing. }
 function SizeForLayout(Element: TElement; out Width, Height: LongInt): Boolean;
 begin
@@ -1864,7 +1891,7 @@ begin
   if This(C).FIsMuted = C.Flag(0) then
     Exit;
   This(C).FIsMuted := C.Flag(0);
-  This(C).NoteChange;
+  This(C).NoteStyleChange(kContentChanged);
   This(C).Schedule('volumechange');
 end;
 

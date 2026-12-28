@@ -26,7 +26,8 @@ interface
 uses
   blink.heap, blink.script_wrappable, blink.vector, blink.hash_map, blink.atomic_string, blink.dom,
     blink.css_property_names,
-  blink.css_selector, blink.selector_filter, blink.container_query, blink.style_rule, blink.cascade_layer,
+  blink.css_selector, blink.rule_feature_set, blink.selector_filter, blink.container_query, blink.style_rule,
+  blink.cascade_layer,
     blink.media_query_evaluator;
 
 type
@@ -87,6 +88,7 @@ type
     FLinkRules, FRootRules, FUniversalRules, FHostRules, FSlottedRules, FPartRules: TRuleDataList;
     FOtherRules: TLayeredRules;
     FRootLayer: TCascadeLayer;
+    FFeatures: TRuleFeatureSet;
     FRuleCount: LongWord;
     procedure AddStyleRule(Rule: TStyleRule; Layer: TCascadeLayer; Container: TContainerCondition; Scope:
       TStyleScope);
@@ -100,6 +102,8 @@ type
       nil }
     procedure AddRulesFromSheet(Sheet: TStyleSheetContents; Medium: TMediaQueryEvaluator; Owner: TElement = nil;
       Layer: TCascadeLayer = nil);
+    { may be nil; else all selectors are told to it. To be set before there are rules }
+    property Features: TRuleFeatureSet read FFeatures write FFeatures;
     { of attributes, and of an element that is a link, or the root }
     property IdRules: TRuleMap read FIdRules;
     property ClassRules: TRuleMap read FClassRules;
@@ -309,6 +313,7 @@ begin
   Visitor.Trace(FSlottedRules);
   Visitor.Trace(FPartRules);
   Visitor.Trace(FRootLayer);
+  Visitor.Trace(FFeatures);
   for I := 0 to FOtherRules.Size - 1 do
   begin
     Visitor.Trace(FOtherRules[I].Rule);
@@ -349,6 +354,7 @@ begin
   while Data.Selector <> nil do
   begin
     Data.Specificity := Data.Selector.Specificity;
+    if FFeatures <> nil then FFeatures.AddSelector(Data.Selector, Scope <> nil);
     Data.Position := FRuleCount;
     Inc(FRuleCount);
     Data.ValidPropertyFilter := DetermineValidPropertyFilter(Data.Selector);

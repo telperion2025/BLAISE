@@ -75,7 +75,8 @@ type
   private
     FNth: array[TNthKind] of THashMap<TElement, LongInt>;
     FActivations: THashMap<TStyleScope, TScopeMap>;
-    function MatchSelector(const Context: TSelectorCheckingContext; var Match: TSelectorMatchResult): TMatchStatus;
+    function MatchSelector(const Context: TSelectorCheckingContext; var Match: TSelectorMatchResult;
+      IsHasChecked: Boolean = False): TMatchStatus;
     function MatchForSubSelector(const Context: TSelectorCheckingContext; var Match: TSelectorMatchResult):
       TMatchStatus;
     function MatchForRelation(const Context: TSelectorCheckingContext; var Match: TSelectorMatchResult): TMatchStatus;
@@ -112,6 +113,13 @@ implementation
 uses
   blink.qualified_name, blink.attribute, blink.string_functions, blink.text_direction, blink.element_language,
   blink.computed_style, blink.form_state, blink.shadow_elements;
+
+{ Whether a selector fits this element depends on what stands beside it. So when a child comes or goes there, the styles
+  of all of them must be looked at again. }
+procedure NoteSiblings(Element: TElement); inline;
+begin
+  if Element.ParentNode <> nil then Element.ParentNode.SetFlag(kChildrenAffectedBySiblingsFlag);
+end;
 
 { --- languages --- }
 
@@ -327,20 +335,38 @@ begin
 end;
 
 { The heart of it. Checks one simple selector (such as .on), then goes on to the next on the left: MatchForSubSelector
-  if it is about the same element, MatchForRelation if there is a space, > , + or ~ between them. }
-function TSelectorChecker.MatchSelector(const Context: TSelectorCheckingContext; var Match: TSelectorMatchResult):
-  TMatchStatus;
+  if it is about the same element, MatchForRelation if there is a space, > , + or ~ between them. IsHasChecked: this one
+  is a :has() that the caller looks after, so that only the rest is to be checked. }
+function TSelectorChecker.MatchSelector(const Context: TSelectorCheckingContext; var Match: TSelectorMatchResult;
+  IsHasChecked: Boolean): TMatchStatus;
 var
-  OneResult: TSelectorMatchResult;
+  OneResult, Before: TSelectorMatchResult;
   Pseudo: TPseudoId;
+  IsHas: Boolean;
 begin
   if (Context.StyleScope <> nil) and
     (Context.Selector.IsScopeContaining or Context.Selector.IsLastInComplexSelector) then
     Exit(MatchForScopeActivation(Context, Match));
 
+  { :has() comes last, when everything else fits. It is the most work, as it looks through all that is in the element.
+    And an element that has been asked for it has to be looked at again after changes in it, so few should be asked. }
+  IsHas := (Context.Selector.Match = kPseudoClass) and (Context.Selector.PseudoType = kPseudoHas);
+  if IsHas and not IsHasChecked then
+  begin
+    Before := Match;
+    OneResult := Match;
+    Result := MatchSelector(Context, Match, True);
+    if (Result = kSelectorMatches) and not CheckOne(Context, OneResult) then
+    begin
+      Match := Before;
+      Result := kSelectorFailsLocally;
+    end;
+    Exit;
+  end;
+
   { Rules are kept sorted by id, class or tag. If the rule was found under the class "on", there is no need to check
     again that the element has it. }
-  if not (Context.Selector.IsCoveredByBucketing and not Context.IsSubSelector) then
+  if not IsHas and not (Context.Selector.IsCoveredByBucketing and not Context.IsSubSelector) then
   begin
     OneResult := Match;
     OneResult.DynamicPseudo := kPseudoIdNone;
@@ -455,12 +481,14 @@ begin
     end;
     kDirectAdjacent, kRelativeDirectAdjacent:
     begin
+      NoteSiblings(Context.Element);
       Next.Element := PreviousElementSibling(Next.Element);
       if Next.Element = nil then Exit(kSelectorFailsAllSiblings);
       Result := MatchSelector(Next, Match);
     end;
     kIndirectAdjacent, kRelativeIndirectAdjacent:
     begin
+      NoteSiblings(Context.Element);
       Next.Element := PreviousElementSibling(Next.Element);
       while Next.Element <> nil do
       begin
@@ -603,6 +631,14 @@ begin
   while Sub.Selector <> nil do
   begin
     FindRelation(Sub.Selector);
+    { remembered, so that blink.style_engine knows which elements later changes matter for }
+    if not (Leftmost in [kRelativeDirectAdjacent, kRelativeIndirectAdjacent]) then
+      Context.Element.SetFlag(kAskedForHasFlag)
+    else if Context.Element.ParentNode <> nil then
+    begin
+      Context.Element.SetFlag(kAskedForFollowingFlag);
+      Context.Element.ParentNode.SetFlag(kChildAskedForFollowingFlag);
+    end;
     case Leftmost of
       kRelativeDescendant: if CheckDescendants(Context.Element) then Exit(True);
       kRelativeChild:
@@ -749,6 +785,7 @@ begin
   Selector := Context.Selector;
   Element := Context.Element;
   Result := False;
+  if Selector.IsChildIndexedSelector then NoteSiblings(Element);
   case Selector.PseudoType of
     kPseudoNot: Result := not MatchesAnyInList(Context, Selector.SelectorList.First);
     kPseudoHost, kPseudoHostContext: Result := CheckHost(Context);
@@ -775,16 +812,24 @@ begin
       Element.SetFlag(kAffectedByActiveFlag);
       Result := IsUnder(Element, Element.GetDocument.ActiveElement);
     end;
-    kPseudoFocus: Result := HasFocus(Element);
-    kPseudoFocusVisible: Result := HasFocus(Element) and not Element.GetDocument.HidesFocus;
+    { Nothing to remember here: only the element with the focus, and the hosts of the shadow trees that it is in, can have
+      another answer, and the document looks after those itself. }
+    kPseudoFocus, kPseudoFocusVisible:
+      Result := HasFocus(Element) and
+        ((Selector.PseudoType = kPseudoFocus) or not Element.GetDocument.HidesFocus);
     kPseudoFocusWithin:
     begin
+      Element.SetFlag(kAffectedByFocusFlag);
       Host := Element.GetDocument.FocusedElement;
       while (Host <> nil) and (Host <> Element) do Host := FlatParentElement(Host);
       Result := Host <> nil;
     end;
     kPseudoRoot: Result := Element = Element.GetDocument.DocumentElement;
-    kPseudoEmpty: Result := IsEmptyElement(Element);
+    kPseudoEmpty:
+    begin
+      Element.SetFlag(kAffectedByEmptyFlag);
+      Result := IsEmptyElement(Element);
+    end;
     kPseudoFirstChild: Result := PreviousElementSibling(Element) = nil;
     kPseudoLastChild: Result := NextElementSibling(Element) = nil;
     kPseudoOnlyChild: Result := (PreviousElementSibling(Element) = nil) and (NextElementSibling(Element) = nil);

@@ -1071,13 +1071,13 @@ begin
       begin
         Select(MaxInt, MaxInt);
         { what is seen in the field is an element of its own }
-        NoteChange;
+        NoteStyleChange(kValueChanged);
       end;
       if DateEdit <> nil then
       begin
         { also if it was empty before, as some of its fields may have had something in them }
         DateEdit.ValueWasSet(Self);
-        NoteChange;
+        NoteStyleChange(kValueChanged);
       end;
     end;
     { Only the empty text gets here, which takes the files away. The binding refuses all else. }
@@ -1097,7 +1097,7 @@ procedure THTMLInputElement.SetTyped(const Text: UnicodeString);
 begin
   FValue := Text;
   IsDirty := True;
-  NoteChange;
+  NoteStyleChange(kValueChanged);
 end;
 
 { Only fields of plain text have one that scripts can see. An e-mail address or a number has none, by the standard. }
@@ -1389,7 +1389,7 @@ begin
   IsTyped := False;
   if FValue = Old then Exit;
   Select(MaxInt, MaxInt);
-  NoteChange;
+  NoteStyleChange(kValueChanged);
 end;
 
 { As long as nobody has typed, a new text in the document is a new value, with the cursor at its start. }

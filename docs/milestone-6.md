@@ -16,7 +16,7 @@ A window that somebody can read the web in: scrolling, forms, tabs, history, on 
 | Undoing what was written, in fields and in such parts | done: Control and Z, the menu and `execCommand` |
 | Screens with small pixels, and pages shown larger or smaller | done: Control (on a Mac Command) with plus, minus and 0, or with the wheel |
 | Windows | runs on Windows 2025 and in Wine, with all unit tests |
-| macOS, from OS X 10.11 on | runs on GitHub's Macs, with all unit tests on the one with an ARM processor |
+| macOS, from OS X 10.11 on | runs on GitHub's Macs, with all unit tests on both processors |
 | A day of reading on each system | to do |
 
 ## Trying it
@@ -42,6 +42,7 @@ GitHub does the same after each change, and then runs the tests and the browser 
 | `BLAISE_ROOTS` | A file with certificates that are trusted besides Chrome's, such as that of a proxy |
 | `BLAISE_TIMES=1` | Writes how many microseconds each picture took, and how many tiles of it were drawn anew and kept |
 | `BLAISE_MEMORY=1` | Writes how much memory is in use each time that unused objects have been thrown away; with 2, also of which classes they are |
+| `BLAISE_CHECK_STYLES=1` | For tests: after each change works out all styles twice, the short way and the full way, and writes down where they differ. Makes everything slower |
 
 **It is not yet safe for passwords or money.** All pages run in one process, and nobody has examined the code from outside.
 
@@ -50,6 +51,8 @@ GitHub does the same after each change, and then runs the tests and the browser 
 There is one thread and one queue of tasks, `blink.event_loop`, and everything goes through it: scripts, what comes over the network, and what somebody does in the window. When the queue has nothing to do, the program waits for the network and the window at once, until the next task is due. So a program that nobody uses takes no time at all, which matters on a Raspberry Pi.
 
 A picture is only drawn when something has changed, at most 60 times a second, and less often while a page that takes long to draw is still being read. What was drawn before is kept in tiles, and only those that have changed are drawn again: `base.content_hash` tells whether they have. Scrolling a page of nodejs.org takes about 20 ms, most of it for putting the tiles together.
+
+When a script changes something, only the elements that the change can matter for get a new style. `blink.rule_feature_set` knows from the selectors of all rules how far a class, an id, an attribute or a state such as `:hover` can reach: not at all, to what is in the element, or also to its siblings. Elements that were asked for `:has()` remember it, and get a new style when something comes or goes that such a rule asks for. Rules that are new, and a few things such as a `<body>` that comes or goes, still give the whole page new styles. The boxes are always laid out anew. On Wikimedia Commons, where each letter in the search field makes scripts change the page some twenty times, a change takes about 1 ms instead of 150 ms for the styles and 40 ms for the layout after it.
 
 ## The window
 

@@ -18,7 +18,8 @@ unit blink.style_engine;
 interface
 
 uses
-  url.gurl, blink.heap, blink.vector, blink.hash_map, blink.dom, blink.style_rule, blink.rule_set, blink.cascade_layer,
+  url.gurl, blink.heap, blink.vector, blink.hash_map, blink.dom, blink.style_rule, blink.rule_feature_set,
+    blink.rule_set, blink.cascade_layer,
   blink.media_values, blink.media_query_evaluator, blink.media_controls, blink.computed_style,
   blink.style_resolver_state,
   blink.css_font_selector, blink.counter_style, blink.style_resolver, blink.image_resource;
@@ -41,6 +42,8 @@ type
     FLayerMap: TCascadeLayerMap;
     { of the style sheets that have a title, only those with this one count }
     FPreferredTitle: UnicodeString;
+    { how far each name in the selectors reaches; of a live page only }
+    FFeatures: TRuleFeatureSet;
     FOnLoadStyleSheet: TLoadStyleSheet;
     FMayHaveFocus: Boolean;
     FTakesSheetsOfNodes: Boolean;
@@ -63,6 +66,8 @@ type
     function IsBrokenImage(Element: TElement): Boolean;
     function DurationOf(const Url: TGURL): Double;
     function InfoOfMedia(Element: TElement): TMediaInfo;
+    procedure RecalcTree(Resolver: TStyleResolver; Element: TElement; Surroundings: TStyleSurroundings;
+      IsHidden, IncludingHidden: Boolean);
   public
     { BaseUrl is that of the document }
     constructor Create(Document: TDocument; const BaseUrl: TGURL; const Media: TMediaValuesData);
@@ -74,6 +79,9 @@ type
     procedure UpdateActiveStyle;
     { gives a style to every element. What is within display: none gets one only if IncludingHidden }
     procedure RecalcStyle(IncludingHidden: Boolean = False);
+    { The same, but only for what the changes noted in the document can have reached. False if nobody can tell, and then
+      RecalcStyle must follow. The style sheets are still the same }
+    function RecalcChanged: Boolean;
     { for more styles, such as those of pseudo-elements. It belongs to the caller, and no garbage may be collected
       while it is there }
     function NewResolver: TStyleResolver;
@@ -113,7 +121,8 @@ var
 implementation
 
 uses
-  SysUtils, blink.text_encoding, blink.autofocus, base.strings.string_view, blink.atomic_string,
+  SysUtils, blink.form_state, blink.element_language, blink.text_encoding, blink.autofocus, base.strings.string_view,
+    blink.atomic_string,
   blink.string_functions, blink.string_view,
   blink.color, blink.qualified_name, blink.css_parser_mode, blink.css_parser_context, blink.css_parser,
   blink.media_query, blink.media_query_parser, blink.css_unparsed_values, blink.property_registration, blink.css_value,
@@ -193,6 +202,7 @@ begin
   Visitor.Trace(FDocument);
   Visitor.Trace(FImages);
   Visitor.Trace(FLayerMap);
+  Visitor.Trace(FFeatures);
   Visitor.Trace(FFontSelector);
   Visitor.Trace(FCounterStyles);
   Visitor.Trace(FSettings.Document);
@@ -494,6 +504,7 @@ function TStyleEngine.ReadScope(Scope: TContainerNode; out LayerMap: TCascadeLay
     Owner := nil;
     if Sheet.OwnerNode is TElement then Owner := TElement(Sheet.OwnerNode);
     Rules := TRuleSet.Create;
+    Rules.Features := FFeatures;
     Result.PushBack(Rules);
     Rules.AddRulesFromSheet(Sheet.Contents, FMedium, Owner);
   end;
@@ -538,6 +549,8 @@ end;
 procedure TStyleEngine.UpdateActiveStyle;
 begin
   FRuleSets.Clear;
+  FFeatures := nil;
+  if FTakesSheetsOfNodes then FFeatures := TRuleFeatureSet.Create;
   FLayerMap := nil;
   FPreferredTitle := '';
   if FTakesSheetsOfNodes then
@@ -661,50 +674,68 @@ begin
   end;
 end;
 
-{ The second step: a style for each element, from the root down, because many properties are taken over from the parent.
-  The way goes through the flat tree, where the children of a component stand in the slots that they are shown in. }
+{ is nothing in it to be seen? In an svg there may be something in there that others ask for }
+function HidesChildren(Element: TElement; Style: TComputedStyle): Boolean;
+begin
+  Result := (Style.Display = TDisplay.kNone) and not (Element.IsSVGElement and
+    (Element.TagQName.Impl.SVGTag in [kSVGGTag, kSVGMarkerTag]));
+end;
+
+{ Whether the text and the children of an element are only that. In a few they are rules, or what a control shows, and
+  with dir="auto" they decide about the direction of all around them. }
+function CanChangeWithin(Element: TElement): Boolean;
+begin
+  if IsWithinAutoDirection(Element) then Exit(False);
+  Result := not (Element.HTMLTag in [kStyleTag, kTextareaTag, kOptionTag, kOptgroupTag, kSelectTag, kDatalistTag,
+    kDetailsTag, kObjectTag, kPictureTag, kVideoTag, kAudioTag, kFieldsetTag]) and
+    not (Element.IsSVGElement and (Element.TagQName.Impl.SVGTag = kSVGStyleTag));
+end;
+
+{ Element and all in it, as it is shown: the children of a component stand in the slots that they are shown in. The
+  style around it is there already. }
+procedure TStyleEngine.RecalcTree(Resolver: TStyleResolver; Element: TElement; Surroundings: TStyleSurroundings;
+  IsHidden, IncludingHidden: Boolean);
+var
+  Style: TComputedStyle;
+  Child: TNode;
+begin
+  Style := Resolver.StyleForElement(Element, Surroundings);
+  Element.Style := Style;
+  Style.SetIsEnsuredInDisplayNone(IsHidden);
+  IsHidden := IsHidden or HidesChildren(Element, Style);
+  if Surroundings.RootStyle = nil then Surroundings.RootStyle := Style;
+  Surroundings.ParentStyle := Style;
+  { With "display: contents" an element has no box. For its children the box around it is the parent, which decides
+    for example whether they are flex items. }
+  if Style.Display <> TDisplay.kContents then
+  begin
+    Surroundings.LayoutParent := Element;
+    Surroundings.LayoutParentStyle := Style;
+  end;
+  Child := FlatFirstChild(Element);
+  while Child <> nil do
+  begin
+    if Child.IsElementNode then
+      if IncludingHidden or not IsHidden then
+        RecalcTree(Resolver, TElement(Child), Surroundings, IsHidden, IncludingHidden)
+      else TElement(Child).Style := nil;
+    Child := FlatNextSibling(Child);
+  end;
+  if Element.ShadowRoot = nil then Exit;
+  { what has no place in its shadow tree }
+  Child := Element.FirstChild;
+  while Child <> nil do
+  begin
+    if Child.IsElementNode and (Child.AssignedSlot = nil) then TElement(Child).Style := nil;
+    Child := Child.NextSibling;
+  end;
+end;
+
+{ The second step: a style for each element, from the root down, because many properties are taken over from the
+  parent. }
 procedure TStyleEngine.RecalcStyle(IncludingHidden: Boolean);
 var
   Resolver: TStyleResolver;
-
-  procedure Recalc(Element: TElement; Surroundings: TStyleSurroundings; IsHidden: Boolean);
-  var
-    Style: TComputedStyle;
-    Child: TNode;
-  begin
-    Style := Resolver.StyleForElement(Element, Surroundings);
-    Element.Style := Style;
-    Style.SetIsEnsuredInDisplayNone(IsHidden);
-    { in an svg there may be something in there that others ask for }
-    IsHidden := IsHidden or (Style.Display = TDisplay.kNone) and not (Element.IsSVGElement and
-      (Element.TagQName.Impl.SVGTag in [kSVGGTag, kSVGMarkerTag]));
-    if Surroundings.RootStyle = nil then Surroundings.RootStyle := Style;
-    Surroundings.ParentStyle := Style;
-    { With "display: contents" an element has no box. For its children the box around it is the parent, which decides
-      for example whether they are flex items. }
-    if Style.Display <> TDisplay.kContents then
-    begin
-      Surroundings.LayoutParent := Element;
-      Surroundings.LayoutParentStyle := Style;
-    end;
-    Child := FlatFirstChild(Element);
-    while Child <> nil do
-    begin
-      if Child.IsElementNode then
-        if IncludingHidden or not IsHidden then Recalc(TElement(Child), Surroundings, IsHidden)
-        else TElement(Child).Style := nil;
-      Child := FlatNextSibling(Child);
-    end;
-    if Element.ShadowRoot = nil then Exit;
-    { what has no place in its shadow tree }
-    Child := Element.FirstChild;
-    while Child <> nil do
-    begin
-      if Child.IsElementNode and (Child.AssignedSlot = nil) then TElement(Child).Style := nil;
-      Child := Child.NextSibling;
-    end;
-  end;
-
 begin
   if FDocument.DocumentElement = nil then Exit;
   FindLinkColors;
@@ -712,17 +743,321 @@ begin
     FTakesSheetsOfNodes);
   Resolver := NewResolver;
   try
-    Recalc(FDocument.DocumentElement, Default(TStyleSurroundings), False);
+    RecalcTree(Resolver, FDocument.DocumentElement, Default(TStyleSurroundings), False, IncludingHidden);
     if FMayHaveFocus and (FDocument.FocusedElement = nil) then
     begin
       FDocument.FocusedElement := FindAutofocus(FDocument);
       { Now :focus fits for one element and all around it, and they must be looked at once more. }
       if FDocument.FocusedElement <> nil then
-        Recalc(FDocument.DocumentElement, Default(TStyleSurroundings), False);
+        RecalcTree(Resolver, FDocument.DocumentElement, Default(TStyleSurroundings), False, IncludingHidden);
     end;
   finally
     Resolver.Free;
   end;
+end;
+
+{ --- after a change }
+
+{ Attributes that matter only for selectors, and for attr() of the element itself. Others, such as dir or type, can mean
+  something for elements elsewhere. OfState says that the attribute also decides about a pseudo-class of the element,
+  such as :link or :disabled. AreFormsPlain: no rule asks whether a control is valid, which its form would know too. }
+function IsPlainAttribute(Element: TElement; const Name: TQualifiedName; AreFormsPlain: Boolean;
+  out OfState: Boolean): Boolean;
+var
+  Text: UnicodeString;
+begin
+  OfState := False;
+  Text := Name.LocalName.Text;
+  if (Copy(Text, 1, 5) = 'data-') or (Copy(Text, 1, 5) = 'aria-') or (Text = 'style') or (Text = 'class') or
+    (Text = 'id') or (Text = 'title') or (Text = 'role') or (Text = 'hidden') or (Text = 'tabindex') then Exit(True);
+  { with an address it is a link }
+  if Text = 'href' then
+  begin
+    OfState := True;
+    Exit((Element.HTMLTag in [kATag, kAreaTag]) or Element.IsSVGElement);
+  end;
+  case Element.HTMLTag of
+    { a picture, or the shape of one }
+    kImgTag:
+      Exit((Text = 'src') or (Text = 'srcset') or (Text = 'alt') or (Text = 'width') or (Text = 'height'));
+    kInputTag, kTextareaTag, kSelectTag, kButtonTag:
+    begin
+      OfState := True;
+      Exit(AreFormsPlain and ((Text = 'disabled') or (Text = 'readonly') or (Text = 'placeholder') or
+        (Text = 'autocomplete') or (Text = 'maxlength')));
+    end;
+  end;
+  Result := Element.IsSVGElement and (Element.TagQName.Impl.SVGTag <> kSVGStyleTag) and
+    not ((Text = 'lang') or (Text = 'xml:lang') or (Text = 'part') or (Text = 'slot') or (Text = 'media'));
+end;
+
+{ False if something in here means more than its own style: it brings rules, or decides what others show. }
+function IsPlainTree(Root: TNode; AreFormsPlain: Boolean): Boolean;
+const
+  kOthers = [kStyleTag, kLinkTag, kBaseTag, kMetaTag, kSlotTag, kObjectTag, kBodyTag, kHtmlTag, kFrameTag,
+    kFramesetTag];
+  { These know their form, and it knows them. }
+  kOfForms = [kFormTag, kFieldsetTag, kInputTag, kTextareaTag, kSelectTag, kOptionTag, kOptgroupTag, kButtonTag,
+    kLabelTag, kOutputTag];
+var
+  Node: TNode;
+  Element: TElement;
+begin
+  { the first one in a fieldset is not disabled together with it; the first one in a <details> is what stays to be seen }
+  if (Root is TElement) and (TElement(Root).HTMLTag in [kLegendTag, kSummaryTag]) then Exit(False);
+  Node := Root;
+  while Node <> nil do
+  begin
+    if Node.IsElementNode then
+    begin
+      Element := TElement(Node);
+      if (Element.HTMLTag in kOthers) or (Element.AuthorShadowRoot <> nil) or Element.HasAttribute(kAutofocusAttr) or
+        Element.IsSVGElement and (Element.TagQName.Impl.SVGTag = kSVGStyleTag) then Exit(False);
+      if (Element.HTMLTag in kOfForms) and not AreFormsPlain then Exit(False);
+      { it can take the choice away from others of its name }
+      if (Element.HTMLTag = kInputTag) and (GetInputType(Element) = kRadio) then Exit(False);
+    end;
+    Node := NextNode(Node, Root);
+  end;
+  Result := True;
+end;
+
+{ What has changed since the styles were worked out is known one by one. So only those elements get a new one whose
+  style can depend on it. False if that may be all of them; then nothing has been done. }
+function TStyleEngine.RecalcChanged: Boolean;
+var
+  Changed: array of TElement;
+  Count: SizeInt;
+  Reach: TReach;
+  Resolver: TStyleResolver;
+  Element: TElement;
+  I: SizeInt;
+
+  procedure Add(Element: TElement);
+  begin
+    if Element.GetFlag(kNeedsStyleFlag) then Exit;
+    Element.SetFlag(kNeedsStyleFlag);
+    if Count = Length(Changed) then SetLength(Changed, Count * 2 + 16);
+    Changed[Count] := Element;
+    Inc(Count);
+  end;
+
+  { False if it is more than elements in one parent }
+  function AddAround(Element: TElement; Reach: TReach): Boolean;
+  begin
+    Result := Reach <> TReach.kPage;
+    case Reach of
+      TReach.kElement: Add(Element);
+      TReach.kSiblings:
+        if Element.ParentNode is TElement then Add(TElement(Element.ParentNode)) else Result := False;
+    end;
+  end;
+
+  { does no rule ask for :invalid and the like? }
+  function AreFormsPlain: Boolean;
+  begin
+    Result := (FFeatures.ReachOfState(TStateKind.kValidityState, False) = TReach.kNothing) and
+      (FFeatures.ReachOfState(TStateKind.kValidityState, True) = TReach.kNothing);
+  end;
+
+  { Something in Parent has changed that :has() asks for. So all those get new styles that were asked for :has() and can
+    have found it: everything around it, and what stands beside that. OfInner, OfFollowing: for :has(p), for :has(+ p) }
+  function AddAsked(Parent: TNode; OfInner, OfFollowing: Boolean): Boolean;
+  var
+    Child: TNode;
+  begin
+    Result := True;
+    while Result and (Parent <> nil) do
+    begin
+      if OfFollowing and Parent.GetFlag(kChildAskedForFollowingFlag) then
+      begin
+        Child := Parent.FirstChild;
+        while Result and (Child <> nil) do
+        begin
+          if Child.GetFlag(kAskedForFollowingFlag) then Result := AddAround(TElement(Child), FFeatures.ReachOfHas);
+          Child := Child.NextSibling;
+        end;
+      end;
+      if OfInner and Result and Parent.GetFlag(kAskedForHasFlag) then
+        Result := AddAround(TElement(Parent), FFeatures.ReachOfHas);
+      if Parent is TShadowRoot then Parent := TShadowRoot(Parent).Host else Parent := Parent.ParentNode;
+    end;
+  end;
+
+  function OfAttribute(const Change: TStyleChange): Boolean;
+  var
+    Element: TElement;
+    Reach: TReach;
+    Name: TAtomicString;
+    HasState: Boolean;
+
+    procedure AtLeast(Other: TReach);
+    begin
+      if Other > Reach then Reach := Other;
+    end;
+
+    procedure LookAt(InHas: Boolean);
+    begin
+      Reach := FFeatures.ReachOfAttribute(Name, InHas);
+      if Name.Text = 'class' then AtLeast(FFeatures.ReachOfClasses(Change.Old, Change.New, InHas))
+      else if Name.Text = 'id' then
+      begin
+        AtLeast(FFeatures.ReachOfId(Change.Old, InHas));
+        AtLeast(FFeatures.ReachOfId(Change.New, InHas));
+      end;
+      if HasState then AtLeast(FFeatures.ReachOfState(TStateKind.kOtherState, InHas));
+    end;
+
+  begin
+    Element := TElement(Change.Node);
+    if not IsPlainAttribute(Element, Change.Name, AreFormsPlain, HasState) then Exit(False);
+    Name := Change.Name.LocalName;
+    LookAt(True);
+    if (Reach <> TReach.kNothing) and not AddAsked(Element.ParentNode, True, True) then Exit(False);
+    LookAt(False);
+    { also for attr(), and what the attribute itself says of the style }
+    if Name.Text <> 'class' then AtLeast(TReach.kElement);
+    Result := AddAround(Element, Reach);
+  end;
+
+  { is there anything in the tree that comes or goes that a :has() asks for? }
+  function MattersForHas(Root: TNode): Boolean;
+  var
+    Node: TNode;
+  begin
+    Node := Root;
+    while Node <> nil do
+    begin
+      if Node.IsElementNode and FFeatures.MattersForHas(TElement(Node)) then Exit(True);
+      Node := NextNode(Node, Root);
+    end;
+    Result := False;
+  end;
+
+  { a pseudo-class may have another answer for Node }
+  function OfState(Node: TNode; Kind: TStateKind): Boolean;
+  var
+    Reach: TReach;
+  begin
+    if (FFeatures.ReachOfState(Kind, True) <> TReach.kNothing) and not AddAsked(Node.ParentNode, True, True) then
+      Exit(False);
+    Reach := FFeatures.ReachOfState(Kind, False);
+    if Reach = TReach.kNothing then Reach := TReach.kElement;
+    Result := AddAround(TElement(Node), Reach);
+  end;
+
+  { of the text in Parent, or of its children }
+  function OfEmptiness(Parent: TElement): Boolean;
+  begin
+    Result := not Parent.GetFlag(kAffectedByEmptyFlag) or OfState(Parent, TStateKind.kEmptyState);
+  end;
+
+  function OfChildren(const Change: TStyleChange): Boolean;
+  var
+    Parent: TElement;
+    IsAsked: Boolean;
+  begin
+    if not (Change.Node is TElement) then Exit(False);
+    Parent := TElement(Change.Node);
+    { The parent shows something of its children itself, or they are shown somewhere else. }
+    if (Parent.AuthorShadowRoot <> nil) or not IsPlainTree(Change.Other, AreFormsPlain) or
+      not CanChangeWithin(Parent) then
+      Exit(False);
+    { :has(p) or :has(+ p) somewhere further out may ask for something that has come or gone }
+    IsAsked := Change.Other.IsElementNode and MattersForHas(Change.Other);
+    if Change.Other.IsElementNode and not AddAsked(Parent, IsAsked or FFeatures.AsksForAny(False),
+      IsAsked or FFeatures.AsksForAny(True)) then Exit(False);
+    if not OfEmptiness(Parent) then Exit(False);
+    if Change.Other.IsElementNode and Parent.GetFlag(kChildrenAffectedBySiblingsFlag) then Add(Parent)
+    else if (Change.Kind = kNodeInserted) and (Change.Other is TElement) and Change.Other.IsConnected then
+      Add(TElement(Change.Other));
+    Result := True;
+  end;
+
+  function IsKnown(const Change: TStyleChange): Boolean;
+  begin
+    { What has gone since does not matter any more; that it went is a change of its own. }
+    if not Change.Node.IsConnected then Exit(True);
+    case Change.Kind of
+      kAttributeChanged: Result := OfAttribute(Change);
+      kNodeInserted, kNodeRemoved: Result := OfChildren(Change);
+      kTextChanged:
+        Result := (Change.Node.ParentNode is TElement) and CanChangeWithin(TElement(Change.Node.ParentNode)) and
+          OfEmptiness(TElement(Change.Node.ParentNode));
+      kHoverChanged: Result := OfState(Change.Node, TStateKind.kHoverState);
+      kActiveChanged: Result := OfState(Change.Node, TStateKind.kActiveState);
+      kFocusChanged: Result := OfState(Change.Node, TStateKind.kFocusState);
+      { Whether it is valid counts for the form as well. }
+      kValueChanged: Result := AreFormsPlain and OfState(Change.Node, TStateKind.kOtherState);
+      kContentChanged: Result := AddAround(TElement(Change.Node), TReach.kElement);
+    end;
+  end;
+
+  { is something around it on the list too? Then it gets its style together with that }
+  function IsWithinOther(Element: TElement): Boolean;
+  begin
+    repeat
+      Element := FlatParentElement(Element);
+    until (Element = nil) or Element.GetFlag(kNeedsStyleFlag);
+    Result := Element <> nil;
+  end;
+
+  procedure Recalc(Element: TElement);
+  var
+    Around: TStyleSurroundings;
+    Parent: TElement;
+    Style: TComputedStyle;
+    IsHidden: Boolean;
+  begin
+    Parent := FlatParentElement(Element);
+    { It is not shown anywhere, as a component has no place for it. }
+    if (Parent = nil) or (Parent.Style = nil) then
+    begin
+      Element.Style := nil;
+      Exit;
+    end;
+    BuildShadowTrees(FDocument, IsBrokenImage, InfoOfMedia, FMediaValues.Data.Scripting <> TCSSValueID.kNone,
+      FTakesSheetsOfNodes, Element);
+    Style := StyleOf(Parent);
+    Around := Default(TStyleSurroundings);
+    Around.RootStyle := StyleOf(FDocument.DocumentElement);
+    Around.ParentStyle := Style;
+    IsHidden := Style.IsEnsuredInDisplayNone or HidesChildren(Parent, Style);
+    while (Parent <> nil) and (StyleOf(Parent).Display = TDisplay.kContents) do Parent := FlatParentElement(Parent);
+    if Parent <> nil then
+    begin
+      Around.LayoutParent := Parent;
+      Around.LayoutParentStyle := StyleOf(Parent);
+    end;
+    RecalcTree(Resolver, Element, Around, IsHidden, True);
+  end;
+
+begin
+  Changed := nil;
+  Count := 0;
+  Result := (FFeatures <> nil) and (FDocument.DocumentElement <> nil) and (FDocument.DocumentElement.Style <> nil);
+  I := 0;
+  while Result and (I < FDocument.StyleChangeCount) do
+  begin
+    Result := IsKnown(FDocument.StyleChanges[I]);
+    Inc(I);
+  end;
+  for I := 0 to Count - 1 do
+    if Changed[I] = FDocument.DocumentElement then Result := False;
+  if Result and (Count > 0) then
+  begin
+    Resolver := NewResolver;
+    try
+      for I := 0 to Count - 1 do
+      begin
+        Element := Changed[I];
+        if not IsWithinOther(Element) then Recalc(Element);
+      end;
+    finally
+      Resolver.Free;
+    end;
+  end;
+  for I := 0 to Count - 1 do Changed[I].SetFlag(kNeedsStyleFlag, False);
 end;
 
 end.

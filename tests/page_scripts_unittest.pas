@@ -18,7 +18,7 @@ implementation
 uses
   blaise.testing, base.strings.string_view, url.gurl, skia.pixmap, blink.core_initializer, blink.event_loop,
   blink.fetcher, blink.local_frame, blink.page_layout, blink.fragment_painter, blink.layer_drawing,
-    blink.paint_artifact;
+  blink.paint_artifact, blink.session_history;
 
 var
   IsInitialized: Boolean;
@@ -344,6 +344,110 @@ begin
     'return said + " " + history.state;');
 end;
 
+{ Back and forth between three pages. Those that were left are kept, and are shown again as they were. But if memory is
+  short all but one go; then the one that is wanted now must not be among them, or it is read again. }
+procedure PageScriptTest_KeptPages;
+
+  procedure Check(IsShort: Boolean);
+  const
+    kSteps: array[0..7] of LongInt = (-1, 1, -1, -1, 1, 1, -2, 2);
+  var
+    Frame: TFrame;
+    Before: function(const Request: TFetchRequest; out Answer: TFetched): Boolean;
+    Much: Int64;
+    Place, Step: LongInt;
+    Windows: array[0..2] of TDOMWindow;
+
+    procedure Wait;
+    begin
+      while RunTask do
+        ;
+      EXPECT_EQ(LongWord($FF00FF00), ColorInTheCorner(Frame.Window));
+      EXPECT_EQ(Place, Frame.History.Index);
+    end;
+
+  begin
+    Before := OnFetch;
+    OnFetch := Serve;
+    Much := MuchMemory;
+    if IsShort then
+      MuchMemory := 0
+    else
+      MuchMemory := High(Int64);
+    Frame := NewPage;
+    for Place := 0 to 2 do
+    begin
+      Frame.Navigate(TGURL.Create(SV(RawByteString('http://blaise.test/frame?') + AnsiChar(Ord('0') + Place))));
+      Wait;
+      Windows[Place] := Frame.Window;
+    end;
+    Place := 2;
+    for Step in kSteps do
+    begin
+      Inc(Place, Step);
+      Frame.Traverse(Step);
+      Wait;
+      if not IsShort then
+        EXPECT_TRUE(Frame.Window = Windows[Place], 'the same page as before');
+    end;
+    MuchMemory := Much;
+    OnFetch := Before;
+  end;
+
+begin
+  PrepareCore;
+  Check(False);
+  Check(True);
+end;
+
+{ Every change of a page gives new styles only to those elements that it can matter for. Here is one of each kind, and
+  each time the color of an element that is not the one that has changed itself. }
+procedure PageScriptTest_StylesAfterChanges;
+begin
+  ExpectScript('inherit class next nth has -has +has -+has attr link -link checked empty -empty first last focus dir',
+    'const names = {}, rules = [];'#10 +
+    '["inherit", "class", "next", "nth", "has", "hasnext", "attr", "link", "checked", "empty", "first", "last",'#10 +
+    '  "focus", "dir"].forEach((name, i) => names["rgb(" + (i + 1) + ", 0, 0)"] = name);'#10 +
+    'const color = name => "color: " + Object.keys(names).find(c => names[c] == name);'#10 +
+    'const style = document.createElement("style");'#10 +
+    'style.textContent = `div { color: black } .in b { ${color("class")} } .on + p { ${color("next")} }'#10 +
+    '  :nth-child(2 of .n) { ${color("nth")} } .h:has(.deep) i { ${color("has")} }'#10 +
+    '  .f:has(+ .g) { ${color("hasnext")} } [data-x="1"] > s { ${color("attr")} } a:link u { ${color("link")} }'#10 +
+    '  input:checked + em { ${color("checked")} } .e:empty + q { ${color("empty")} }'#10 +
+    '  .l > :first-child { ${color("first")} } .l > :last-child { ${color("last")} }'#10 +
+    '  .w:focus-within h1 { ${color("focus")} } .d:dir(rtl) { ${color("dir")} }`;'#10 +
+    'document.head.append(style);'#10 +
+    'const make = html => { const e = document.createElement("div"); e.innerHTML = html;'#10 +
+    '  document.documentElement.append(e); return e; };'#10 +
+    'const of = e => names[getComputedStyle(e).color] || "none", said = [];'#10 +
+    'const $ = (e, what) => e.querySelector(what);'#10 +
+    '{ const e = make("<b>x</b>"); of($(e, "b")); e.style.color = "rgb(1, 0, 0)"; said.push(of($(e, "b")));'#10 +
+    '  e.className = "in"; said.push(of($(e, "b"))); }'#10 +
+    '{ const e = make("<h2></h2><p>x</p>"); of($(e, "p")); $(e, "h2").className = "on"; said.push(of($(e, "p"))); }'#10 +
+    '{ const e = make("<h2></h2><h3 class=n></h3>"); of($(e, "h3")); $(e, "h2").className = "n";'#10 +
+    '  said.push(of($(e, "h3"))); }'#10 +
+    '{ const e = make("<div class=h><span></span><i>x</i></div>"), i = $(e, "i"), s = $(e, "span"); of(i);'#10 +
+    '  const deep = document.createElement("span"); deep.className = "deep"; s.append(deep); said.push(of(i));'#10 +
+    '  deep.remove(); said.push(of(i) == "none" ? "-has" : "wrong"); }'#10 +
+    '{ const e = make("<h2 class=f></h2><h3></h3>"), f = $(e, "h2"); of(f); $(e, "h3").className = "g";'#10 +
+    '  said.push(of(f) == "hasnext" ? "+has" : "wrong"); $(e, "h3").remove();'#10 +
+    '  said.push(of(f) == "none" ? "-+has" : "wrong"); }'#10 +
+    '{ const e = make("<s>x</s>"); of($(e, "s")); e.dataset.x = 1; said.push(of($(e, "s"))); }'#10 +
+    '{ const e = make("<a><u>x</u></a>"), u = $(e, "u"); of(u); $(e, "a").href = "/x"; said.push(of(u));'#10 +
+    '  $(e, "a").removeAttribute("href"); said.push(of(u) == "none" ? "-link" : "wrong"); }'#10 +
+    '{ const e = make("<input type=checkbox><em>x</em>"); of($(e, "em")); $(e, "input").checked = true;'#10 +
+    '  said.push(of($(e, "em"))); }'#10 +
+    '{ const e = make("<h2 class=e>x</h2><q>x</q>"), q = $(e, "q"), h = $(e, "h2"); of(q); h.firstChild.remove();'#10 +
+    '  said.push(of(q)); h.append("y"); said.push(of(q) == "none" ? "-empty" : "wrong"); }'#10 +
+    '{ const e = make("<div class=l><h2></h2><h3></h3><h4></h4></div>"); of($(e, "h3")); $(e, "h2").remove();'#10 +
+    '  said.push(of($(e, "h3"))); $(e, "h4").after($(e, "h3")); said.push(of($(e, "h3"))); }'#10 +
+    '{ const e = make("<div class=w><h1>x</h1><button>y</button></div>"); of($(e, "h1")); $(e, "button").focus();'#10 +
+    '  said.push(of($(e, "h1"))); $(e, "button").blur(); }'#10 +
+    '{ const e = make("<h2 dir=auto class=d><b>x</b></h2>"), h = $(e, "h2"); of(h);'#10 +
+    '  $(e, "b").firstChild.data = "\u05d0"; said.push(of(h)); }'#10 +
+    'return said.join(" ");');
+end;
+
 { A script has a page of five hundred paragraphs laid out again and again. Each layout takes some 5 MB, and they must not
   all wait until the script ends. If another test has used more before, this one sees nothing. }
 procedure PageScriptTest_LayoutInLoop;
@@ -579,6 +683,8 @@ procedure RegisterTests;
 begin
   TEST('PageScriptTest', 'Import', PageScriptTest_Import);
   TEST('PageScriptTest', 'HistoryState', PageScriptTest_HistoryState);
+  TEST('PageScriptTest', 'KeptPages', PageScriptTest_KeptPages);
+  TEST('PageScriptTest', 'StylesAfterChanges', PageScriptTest_StylesAfterChanges);
   TEST('PageScriptTest', 'LayoutInLoop', PageScriptTest_LayoutInLoop);
   TEST('PageScriptTest', 'ModuleScripts', PageScriptTest_ModuleScripts);
   TEST('PageScriptTest', 'Zero', PageScriptTest_Zero);

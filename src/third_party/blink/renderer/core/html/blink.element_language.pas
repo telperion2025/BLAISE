@@ -19,7 +19,14 @@ uses blink.atomic_string, blink.text_direction, blink.dom;
 { False if nothing says which it is; empty if it says that it is not known }
 function ComputeInheritedLanguage(Element: TElement; out Language: TAtomicString): Boolean;
 { the direction that dir gives to it, or to what is around it }
+var
+  { once an element with dir="auto" has been asked for its direction, texts matter for more than themselves }
+  HasSeenAutoDirection: Boolean;
+
 function DirectionalityOf(Element: TElement): TTextDirection;
+{ Is Element, or something around it, an element with dir="auto" or a <bdi>? Then a text that comes or goes in Element
+  may turn all of that around. }
+function IsWithinAutoDirection(Element: TElement): Boolean;
 { does the element itself say so? auto is found out from its text }
 function GetOwnDirection(Element: TElement; out Direction: TTextDirection): Boolean;
 
@@ -147,7 +154,11 @@ begin
   if (Dir = kNoDir) and (Element.HTMLTag = kBdiTag) then Dir := kDirAuto;
   case Dir of
     kDirRtl: Direction := TTextDirection.kRtl;
-    kDirAuto: Direction := ResolveAuto(Element);
+    kDirAuto:
+    begin
+      HasSeenAutoDirection := True;
+      Direction := ResolveAuto(Element);
+    end;
     { a telephone number runs from left to right }
     kNoDir: Result := (Element.HTMLTag = kInputTag) and (GetInputType(Element) = kTel);
   end;
@@ -163,6 +174,19 @@ begin
     else Element := Element.ParentElement;
   end;
   Result := TTextDirection.kLtr;
+end;
+
+function IsWithinAutoDirection(Element: TElement): Boolean;
+begin
+  Result := False;
+  { almost no page has any }
+  if not HasSeenAutoDirection then Exit;
+  while Element <> nil do
+  begin
+    if (Element.HTMLTag = kBdiTag) or (GetDirAttribute(Element) = kDirAuto) then Exit(True);
+    if Element.ParentNode is TShadowRoot then Element := TShadowRoot(Element.ParentNode).Host
+    else Element := Element.ParentElement;
+  end;
 end;
 
 end.

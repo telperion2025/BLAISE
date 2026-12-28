@@ -295,7 +295,7 @@ begin
   { Any task that is on its way comes too late now. Those that wait for decode are told that this picture will not come.
     }
   Inc(FRun);
-  NoteChange;
+  NoteStyleChange(kContentChanged);
   FIsLazy := False;
   FWasLazy := False;
   Settle(False);
@@ -399,7 +399,7 @@ var
 begin
   FIsPending := False;
   { it has another size }
-  NoteChange;
+  NoteStyleChange(kContentChanged);
   for I := 0 to High(FPromises) do
     if IsThere then
       FulfillPromise(FPromises[I].Value, UndefinedValue)

@@ -29,10 +29,10 @@ type
   { what is there of this film or sound? }
   TInfoOfMedia = function(Element: TElement): TMediaInfo of object;
 
-{ gives all elements of the document that have such a tree theirs. IsLive: scripts see the document, so nothing in it
+{ gives all elements of the document, or Root and those in it, that have such a tree theirs. IsLive: scripts see the document, so nothing in it
   may change }
 procedure BuildShadowTrees(Document: TDocument; IsBroken: TIsBrokenImage; InfoOf: TInfoOfMedia; HasScripts: Boolean;
-  IsLive: Boolean = False);
+  IsLive: Boolean = False; Root: TElement = nil);
 { gives an input that moves a knob what it consists of }
 procedure BuildSliderParts(Input: TElement);
 { what a list to choose from shows for it }
@@ -736,53 +736,67 @@ begin
 end;
 
 procedure BuildShadowTrees(Document: TDocument; IsBroken: TIsBrokenImage; InfoOf: TInfoOfMedia; HasScripts: Boolean;
-  IsLive: Boolean = False);
+  IsLive: Boolean = False; Root: TElement = nil);
 var
   Builder: TBuilder;
 
-  { a script may have made shadow trees with such elements in them }
+  procedure BuildWithin(Root: TNode); forward;
+
+  { What Element itself is made of, if it is one of these. False if a script has made its tree; all in it is done then }
+  function BuildOne(Element: TElement): Boolean;
+  var
+    FirstState, State: TMediaControlsState;
+  begin
+    Result := (Element.ShadowRoot = nil) or (Element.ShadowRoot.Mode = TShadowRootMode.kUserAgentMode);
+    { there may be such elements in there too }
+    if not Result then
+    begin
+      BuildWithin(Element.ShadowRoot);
+      Exit;
+    end;
+    if MediaControlsOf(Element) <> nil then State := MediaControlsOf(Element).State
+    else State := FirstState;
+    if Element.ShadowRoot <> nil then Element.DetachShadow;
+    case Element.HTMLTag of
+      kInputTag: Builder.BuildInput(Element, IsBroken);
+      kTextareaTag: Builder.BuildTextArea(Element);
+      kSelectTag:
+        begin
+          if not IsLive then FillSelectedContents(Element);
+          Builder.BuildSelect(Element);
+        end;
+      kOptionTag: Builder.BuildOption(Element);
+      kOptgroupTag: Builder.BuildGroup(Element);
+      kProgressTag: Builder.BuildProgress(Element);
+      kMeterTag: Builder.BuildMeter(Element);
+      kDetailsTag: Builder.BuildDetails(Element);
+      kImgTag: Builder.BuildImage(Element, IsBroken);
+      { without scripts nobody else could make it play }
+      kAudioTag, kVideoTag:
+        if not HasScripts or Element.HasAttribute(kControlsAttr) then Builder.BuildMedia(Element, InfoOf, State);
+    end;
+  end;
+
   procedure BuildWithin(Root: TNode);
   var
     Element: TElement;
-    FirstState, State: TMediaControlsState;
   begin
-    Element := NextElement(Root);
+    Element := NextElement(Root, Root);
     while Element <> nil do
     begin
-      if (Element.ShadowRoot <> nil) and (Element.ShadowRoot.Mode <> TShadowRootMode.kUserAgentMode) then
-      begin
-        BuildWithin(Element.ShadowRoot);
-        Element := NextElement(Element, Root);
-        Continue;
-      end;
-      if MediaControlsOf(Element) <> nil then State := MediaControlsOf(Element).State
-      else State := FirstState;
-      if Element.ShadowRoot <> nil then Element.DetachShadow;
-      case Element.HTMLTag of
-        kInputTag: Builder.BuildInput(Element, IsBroken);
-        kTextareaTag: Builder.BuildTextArea(Element);
-        kSelectTag:
-          begin
-            if not IsLive then FillSelectedContents(Element);
-            Builder.BuildSelect(Element);
-          end;
-        kOptionTag: Builder.BuildOption(Element);
-        kOptgroupTag: Builder.BuildGroup(Element);
-        kProgressTag: Builder.BuildProgress(Element);
-        kMeterTag: Builder.BuildMeter(Element);
-        kDetailsTag: Builder.BuildDetails(Element);
-        kImgTag: Builder.BuildImage(Element, IsBroken);
-        { without scripts nobody else could make it play }
-        kAudioTag, kVideoTag:
-          if not HasScripts or Element.HasAttribute(kControlsAttr) then Builder.BuildMedia(Element, InfoOf, State);
-      end;
+      BuildOne(Element);
       Element := NextElement(Element, Root);
     end;
   end;
 
 begin
   Builder.Document := Document;
-  BuildWithin(Document);
+  if Root = nil then BuildWithin(Document)
+  else
+  begin
+    BuildOne(Root);
+    BuildWithin(Root);
+  end;
 end;
 
 end.

@@ -69,6 +69,48 @@ begin
   EXPECT_EQ(Before, NumberOfHeapObjects);
 end;
 
+type
+  { objects with much memory of their own: one that may go within a task, and one that must wait until the end of it }
+  TLargeThing = class(TGarbageCollected)
+    Bytes: array of Byte;
+    constructor Create;
+  end;
+  TLayoutThing = class(TLargeThing);
+
+constructor TLargeThing.Create;
+begin
+  SetLength(Bytes, 2 * 1024 * 1024);
+end;
+
+{ in a procedure of its own, so that nothing of them stays on the stack }
+procedure MakeLargeThings;
+begin
+  TLargeThing.Create;
+  TLayoutThing.Create;
+end;
+
+{ What is thrown away within tasks does not put off the time when all goes that is not used any more. }
+procedure SmallAndLargeCollections;
+var
+  Before, Most: PtrUInt;
+  I: LongInt;
+begin
+  AddLayoutClasses([TLayoutThing]);
+  CollectAllGarbage;
+  Before := GetFPCHeapStatus.CurrHeapUsed;
+  Most := 0;
+  for I := 1 to 100 do
+  begin
+    MakeLargeThings;
+    CollectLayoutIfNeeded;
+    if GetFPCHeapStatus.CurrHeapUsed > Most then Most := GetFPCHeapStatus.CurrHeapUsed;
+    CollectGarbageIfNeeded;
+  end;
+  { half as much again, or at least 32 MB }
+  EXPECT_TRUE(Most < Before + Before div 2 + 48 * 1024 * 1024);
+  CollectAllGarbage;
+end;
+
 { four objects: two that hold each other, one held weakly, one in the list }
 procedure MakeRing(var Root: TPersistent<TThing>);
 var A, B, C: TThing;
@@ -237,6 +279,7 @@ procedure RegisterTests;
 begin
   TEST('Heap', 'Collects', Collects);
   TEST('Heap', 'ArrayOfPersistents', ArrayOfPersistents);
+  TEST('Heap', 'SmallAndLargeCollections', SmallAndLargeCollections);
   TEST('Vector', 'All', Vectors);
   TEST('HashMap', 'All', Maps);
   TEST('Optional', 'All', Optionals);

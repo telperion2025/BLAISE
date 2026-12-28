@@ -137,6 +137,8 @@ var
   Allocated, Limit: SizeInt;
   { of all memory that Pascal has given out }
   LimitOfAll: PtrUInt;
+  { the same for the next time that CollectLayoutIfNeeded has something to do }
+  LimitOfLayout: PtrUInt;
   { those whose objects CollectLayoutIfNeeded may throw away. What is known of each class is in the table }
   LayoutClasses: array of TGarbageCollectedClass;
   KnownClasses: array[0..1023] of record
@@ -363,6 +365,7 @@ begin
   if Bytes > kSmallestLimit then Limit := Bytes else Limit := kSmallestLimit;
   Bytes := GetFPCHeapStatus.CurrHeapUsed;
   if Bytes div 2 > kSmallestGrowth then LimitOfAll := Bytes + Bytes div 2 else LimitOfAll := Bytes + kSmallestGrowth;
+  LimitOfLayout := LimitOfAll;
 end;
 
 procedure CollectAllGarbage;
@@ -492,13 +495,20 @@ begin
   end;
 end;
 
-{ Everything else than objects of the layout counts as used, and what they lead to as well. }
+{ Everything else than objects of the layout counts as used, and what they lead to as well. So this leaves much that
+  CollectAllGarbage would throw away. That one must come as soon as it would have come without this, or whole pages that
+  nobody sees any more stay for good. }
 procedure CollectLayoutIfNeeded;
 var
+  OldAllocated, OldLimit: SizeInt;
+  OldLimitOfAll: PtrUInt;
   Registers: jmp_buf;
   Obj: TGarbageCollected;
 begin
-  if (Marker <> nil) or (LayoutClasses = nil) or (GetFPCHeapStatus.CurrHeapUsed <= LimitOfAll) then Exit;
+  if (Marker <> nil) or (LayoutClasses = nil) or (GetFPCHeapStatus.CurrHeapUsed <= LimitOfLayout) then Exit;
+  OldAllocated := Allocated;
+  OldLimit := Limit;
+  OldLimitOfAll := LimitOfAll;
   BeginMarking;
   Marker.FNoValues := True;
   Obj := Heap;
@@ -513,6 +523,9 @@ begin
   MarkFromStack(@Registers);
   MarkMore;
   FinishMarking;
+  Allocated := OldAllocated;
+  Limit := OldLimit;
+  LimitOfAll := OldLimitOfAll;
 end;
 
 function NumberOfHeapObjects: SizeInt;
@@ -523,4 +536,5 @@ end;
 initialization
   Limit := kSmallestLimit;
   LimitOfAll := kSmallestGrowth;
+  LimitOfLayout := kSmallestGrowth;
 end.

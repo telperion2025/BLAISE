@@ -84,6 +84,10 @@ type
     procedure ForgetPages;
   end;
 
+var
+  { If the program has this much memory already, only the last page stays. It is less on a computer that has little. }
+  MuchMemory: Int64 = 512 * 1024 * 1024;
+
 { so much is in use that old pages should go }
 function IsMemoryShort: Boolean;
 
@@ -96,9 +100,7 @@ const
   { as many as Chromium keeps }
   kMostEntries = 50;
   kMostPages = 6;
-  { But if the program has much memory already, only the last one stays. This much is it, or this part of what the
-    computer has if that is less. }
-  kMuchMemory = 512 * 1024 * 1024;
+  { of what the computer has, see MuchMemory }
   kShareOfMemory = 8;
 
 { --- THistoryItem --- }
@@ -269,8 +271,8 @@ var
   Much: Int64;
 begin
   Much := PlatformMemory div kShareOfMemory;
-  if (Much = 0) or (Much > kMuchMemory) then
-    Much := kMuchMemory;
+  if (Much = 0) or (Much > MuchMemory) then
+    Much := MuchMemory;
   Result := Int64(GetFPCHeapStatus.CurrHeapUsed) > Much;
 end;
 
