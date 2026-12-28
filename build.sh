@@ -42,9 +42,10 @@ case $OS in
     [ -d "$D/units/$ARCH-darwin" ] || { echo "build.sh: run tools/setup.sh macos first" >&2; exit 1; }
     # Its processors are called otherwise there. OS X 10.11 is the oldest system for Intel, and 11 the first for ARM
     case $ARCH in x86_64) M=x86_64 OLDEST=10.11 ;; aarch64) M=arm64 OLDEST=11.0 ;; esac
-    # The lowest 4 GB are not for programs there, so the heap for scripts keeps 4 GB elsewhere
+    # The lowest 4 GB are not for programs there, so the heap for scripts keeps 4 GB elsewhere. -Cs is the stack that
+    # the system gives. The compiler would take it to be 256 KB on Intel, and then no script has any room
     rm -f "$U"/link*.res "$U"/symbol_order*.fpc
-    "$D/$PC" -n -l- -vew -vm6060 -Tdarwin -WM$OLDEST -O2 -dV8_CAGE_BASE $EXTRA "-XP$D/darwin/$ARCH-" -Cn \
+    "$D/$PC" -n -l- -vew -vm6060 -Tdarwin -WM$OLDEST -Cs8388608 -O2 -dV8_CAGE_BASE $EXTRA "-XP$D/darwin/$ARCH-" -Cn \
       "-Fu$D/units/$ARCH-darwin/*" $UNITS "-FU$U" "-FE$U" "$PROG"
     # Neither a Mac nor Apple's files are needed: the .tbd files only say that there are such libraries, and the names
     # in them are looked for when the program starts

@@ -18,7 +18,8 @@ uses
   base.strings.string_view, base.content_hash, url.gurl, net.net_errors, components.autocomplete_input,
   components.localized_error, ui.keycode_converter, ui.platform_window, blink.fetcher, chrome.downloads,
   chrome.popup, page_scripts_unittest, SysUtils, gfx.geometry, blink.atomic_string, blink.dom, blink.element_geometry,
-  blink.event_handler, blink.form_state, blink.local_frame, blink.selection, blink.shadow_elements, blink.text_finder,
+  blink.event_handler, blink.focus_controller, blink.form_state, blink.keyboard_event_manager, blink.local_frame,
+  blink.selection, blink.shadow_elements, blink.text_finder,
   blink.web_frame_widget,
   skia.pixmap, blaise.testing;
 
@@ -234,6 +235,139 @@ begin
   Press('Escape');
   EXPECT_TRUE(Popup.IsDone);
   EXPECT_EQ('', UTF8Encode(Popup.Choice));
+end;
+
+{ Typing into an input for a date, one key after the other. It has a value once all of its fields have something, and only
+  if there is such a date. }
+procedure TypingDates;
+var
+  Frame: TFrame;
+  Input: THTMLInputElement;
+
+  procedure Load(const Html: UnicodeString);
+  var
+    Document: TDocument;
+  begin
+    Frame := TFrame.Create(nil, nil, '');
+    Frame.LeaveGroup;
+    Frame.Width := 800;
+    Frame.Height := 600;
+    Document := Frame.Window.Document;
+    Document.ReplaceAll(nil);
+    OpenDocument(Frame.Window);
+    Frame.Window.Parser.Append('<!DOCTYPE html>' + Html);
+    Frame.Window.Parser.Finish;
+    Input := THTMLInputElement(Document.GetElementById(TAtomicString.Create('i')));
+    SetFocusedElement(Document, Input, TFocusKind.kForward);
+  end;
+
+  { letters each on their own, and names of keys that begin with a capital letter as a whole }
+  procedure Keys(const Text: array of UnicodeString);
+  var
+    Key: TKeyInput;
+    Part: UnicodeString;
+    I: LongInt;
+  begin
+    for Part in Text do
+      for I := 1 to Length(Part) do
+      begin
+        Key := Default(TKeyInput);
+        if (Part[1] >= 'A') and (Part[1] <= 'Z') then Key.Key := Part else Key.Key := Part[I];
+        KeyGoesDown(Frame, Key);
+        KeyGoesUp(Frame, Key);
+        if Length(Key.Key) > 1 then Break;
+      end;
+  end;
+
+  { what is seen of the fields, one after the other }
+  function Shown: string;
+  var
+    Part: TElement;
+  begin
+    BoundingClientRect(Input);
+    Result := '';
+    Part := FindShadowPart(Input, TShadowPart.kDateField);
+    while Part <> nil do
+    begin
+      Result := Result + string(UTF8Encode(Part.TextContent));
+      Part := NextElementSibling(Part);
+    end;
+  end;
+
+  function Value: string;
+  begin
+    Result := string(UTF8Encode(Input.Value));
+  end;
+
+var
+  Box: TRectF;
+  Press: TPointerInput;
+begin
+  PrepareCore;
+  Load('<input id="i" type="date"><input id="next">');
+  EXPECT_EQ('mm/dd/yyyy', Shown);
+  { there is no month 40, but there could be a 10, 11 or 12 }
+  Keys(['4']);
+  EXPECT_EQ('04/dd/yyyy', Shown);
+  Keys(['12']);
+  EXPECT_EQ('04/12/yyyy', Shown);
+  EXPECT_EQ('', Value);
+  EXPECT_TRUE(ValidityOf(Input) = [kBadInput]);
+  Keys(['2026']);
+  EXPECT_EQ('2026-04-12', Value);
+  EXPECT_TRUE(ValidityOf(Input) = []);
+  { back to the day and up; then a date that there is not }
+  Keys(['ArrowLeft', 'ArrowUp']);
+  EXPECT_EQ('2026-04-13', Value);
+  Keys(['31']);
+  EXPECT_EQ('04/31/2026', Shown);
+  EXPECT_EQ('', Value);
+  Keys(['ArrowLeft', 'ArrowDown']);
+  EXPECT_EQ('2026-04-30', Value);
+  { from the first month down to the last }
+  Keys(['ArrowLeft', '01', 'ArrowLeft', 'ArrowDown']);
+  EXPECT_EQ('2026-12-30', Value);
+  Keys(['Backspace']);
+  EXPECT_EQ('mm/30/2026', Shown);
+  { a script empties the other fields too, although there was no value }
+  Input.SetValue('');
+  EXPECT_EQ('mm/dd/yyyy', Shown);
+  { the tabulator key goes through the fields before it leaves }
+  Keys(['Tab', 'Tab']);
+  EXPECT_TRUE(Frame.Window.Document.FocusedElement = Input);
+  Keys(['Tab']);
+  EXPECT_FALSE(Frame.Window.Document.FocusedElement = Input);
+  { the mouse chooses a field }
+  Input.SetValue('2026-12-27');
+  Box := BoundingClientRect(Input);
+  Press := PointerInput(TPointerKind.kMouse, Box.X + 30, Box.Y + Box.Height / 2);
+  Press.Button := 0;
+  Press.Buttons := 1;
+  PointerGoesDown(Frame, Press);
+  Press.Buttons := 0;
+  PointerGoesUp(Frame, Press);
+  Keys(['5']);
+  EXPECT_EQ('2026-12-05', Value);
+
+  Load('<input id="i" type="time" value="13:05">');
+  EXPECT_EQ('01:05'#$E2#$80#$AF'PM', Shown);
+  Keys(['12', '7', 'a']);
+  EXPECT_EQ('00:07', Value);
+  Load('<input id="i" type="datetime-local" step="1" value="2026-12-27T08:09">');
+  Keys(['Tab', 'Tab', 'Tab', 'Tab', 'Tab', '42']);
+  EXPECT_EQ('2026-12-27T08:09:42', Value);
+  Load('<input id="i" type="month">');
+  Keys(['ju', 'Tab', '2025']);
+  EXPECT_EQ('2025-06', Value);
+  Load('<input id="i" type="week">');
+  Keys(['7', '2025']);
+  EXPECT_EQ('2025-W07', Value);
+  { years may have more than four digits }
+  Load('<input id="i" type="date" value="12026-01-02">');
+  EXPECT_EQ('01/02/12026', Shown);
+  Load('<input id="i" type="date" value="2026-01-02" readonly>');
+  Keys(['5', 'ArrowUp', 'Delete']);
+  EXPECT_EQ('2026-01-02', Value);
 end;
 
 { the mouse on sliders, numbers and lists. Each part is where the styles put it }
@@ -502,6 +636,7 @@ procedure RegisterPageTests;
 begin
   TEST('Popup', 'ListWithKeys', ListWithKeys);
   TEST('ControlMouse', 'AllOfThem', ControlsWithTheMouse);
+  TEST('DateTimeEdit', 'Typing', TypingDates);
   TEST('WebFrameWidget', 'LargerPages', LargerPages);
   TEST('TextFinder', 'FindInPage', FindInPage);
 end;

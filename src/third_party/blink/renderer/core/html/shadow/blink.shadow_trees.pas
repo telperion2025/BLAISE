@@ -44,12 +44,11 @@ uses
   Math, SysUtils, url.gurl, base.strings.string_view, blink.vector, blink.atomic_string, blink.qualified_name,
   blink.string_functions, blink.color, blink.css_parser_mode, blink.css_parser_context,
   blink.css_tokenizer, blink.css_value, blink.css_value_keywords, blink.css_color_value,
-  blink.css_parsing_utils, blink.style_color, blink.html_parser_idioms, blink.form_state, blink.shadow_elements;
+  blink.css_parsing_utils, blink.style_color, blink.html_parser_idioms, blink.form_state, blink.shadow_elements,
+  blink.date_time_edit;
 
 const
   kNormalBidi = 'unicode-bidi: normal;';
-  kMonths: array[1..12] of UnicodeString = ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
-    'September', 'October', 'November', 'December');
 
 type
   TBuilder = record
@@ -207,68 +206,24 @@ end;
 
 { --- dates and times --- }
 
-type
-  { a number for each of the fields. Those of a date begin at 1; all are -1 if there is no value }
-  TDateParts = record
-    Year, Month, Day, Week, Hour, Minute, Second, Milliseconds: LongInt;
-  end;
-
-{ nothing if it is wrong }
-function ValidDate(Kind: TInputType; const Text: UnicodeString): UnicodeString;
-begin
-  if IsTemporalValue(Kind, Text) then Result := Text else Result := '';
-end;
-
-{ The places of the digits are always the same, because Text has been checked: 2026-12-27T10:30:15.5. }
-function ReadDate(Kind: TInputType; const Text: UnicodeString): TDateParts;
-
-  function NumberAt(First, Count: LongInt): LongInt;
-  begin
-    Result := StrToIntDef(string(Copy(Text, First, Count)), 0);
-  end;
-
-  procedure ReadTime(First: LongInt);
-  var Rest: UnicodeString;
-  begin
-    Result.Hour := NumberAt(First, 2);
-    Result.Minute := NumberAt(First + 3, 2);
-    Result.Second := NumberAt(First + 6, 2);
-    Rest := Copy(Text, First + 9, 3);
-    if Rest = '' then Exit;
-    { ".5" is half a second, which are 500 thousandths. }
-    while Length(Rest) < 3 do Rest := Rest + '0';
-    Result.Milliseconds := StrToIntDef(string(Rest), 0);
-  end;
-
-begin
-  { This makes every field -1. }
-  FillChar(Result, SizeOf(Result), $FF);
-  if Text = '' then Exit;
-  Result.Second := 0;
-  Result.Milliseconds := 0;
-  if Kind = kTime then ReadTime(1)
-  else
-  begin
-    Result.Year := NumberAt(1, 4);
-    if Kind = kWeek then Result.Week := NumberAt(7, 2) else Result.Month := NumberAt(6, 2);
-    if Kind in [kDate, kDateTimeLocal] then Result.Day := NumberAt(9, 2);
-    if Kind = kDateTimeLocal then ReadTime(12);
-  end;
-end;
-
 { One element for each number and one for what stands between them, in the order of the United States: month, day, year.
   Edit.Fields notes all that a field could show, since it is always as wide as the widest of it. }
 procedure TBuilder.BuildDate(Input: TElement; Kind: TInputType);
 var
   Container, Edit, Wrapper: TShadowPartElement;
-  Value, Lowest: TDateParts;
+  Editing: TDateTimeEdit;
+  Value: TDateParts;
+  Shown: TDateFields;
 
-  procedure AddField(const Name, Shown: UnicodeString; const Texts: array of UnicodeString);
+  procedure AddField(Which: TDateField; const Name, Shown: UnicodeString; const Texts: array of UnicodeString);
   var
+    Element: TShadowPartElement;
     Field: TFieldTexts;
     Text: UnicodeString;
   begin
-    AddText(Add(Wrapper, kSpanTag, '-webkit-datetime-edit-' + Name + '-field'), Shown);
+    Element := Add(Wrapper, kSpanTag, '-webkit-datetime-edit-' + Name + '-field', '', '', TShadowPart.kDateField);
+    Element.IsCurrent := (Editing <> nil) and (Editing.Fields[Editing.Current] = Which);
+    AddText(Element, Shown);
     Field := Default(TFieldTexts);
     Field.IsField := True;
     Field.Texts.PushBack(Shown);
@@ -277,11 +232,11 @@ var
   end;
 
   { Digits: how many there are at least }
-  procedure AddNumber(const Name, Empty: UnicodeString; Number, Highest, Digits: LongInt);
-  var Shown: UnicodeString;
+  procedure AddNumber(Which: TDateField; const Name, Empty: UnicodeString; Digits: LongInt);
+  var Text: UnicodeString;
   begin
-    if Number < 0 then Shown := Empty else Shown := UnicodeString(Format('%.*d', [Digits, Number]));
-    AddField(Name, Shown, [Empty, UnicodeString(Format('%.*d', [Digits, Highest]))]);
+    if Value[Which] < 0 then Text := Empty else Text := UnicodeString(Format('%.*d', [Digits, Value[Which]]));
+    AddField(Which, Name, Text, [Empty, UnicodeString(Format('%.*d', [Digits, HighestOf(Input, Which)]))]);
   end;
 
   procedure AddLiteral(const Text: UnicodeString);
@@ -293,58 +248,52 @@ var
     Edit.Fields.PushBack(Literal);
   end;
 
-  procedure AddYear(const Empty: UnicodeString);
-  var Highest: LongInt;
+  function Has(Which: TDateField): Boolean;
+  var Field: TDateField;
   begin
-    Highest := ReadDate(Kind, ValidDate(Kind, Attribute(Input, kMaxAttr))).Year;
-    { The last year that a Date of JavaScript can hold. }
-    if Highest < 0 then Highest := 275760;
-    AddNumber('year', Empty, Value.Year, Highest, 4);
+    Result := False;
+    for Field in Shown do
+      if Field = Which then Result := True;
   end;
 
   procedure AddTime;
-  const kHalves: array[Boolean] of UnicodeString = ('AM', 'PM');
-  var
-    Hour: LongInt;
-    Step: Double;
-    HasSeconds, HasMilliseconds: Boolean;
-    Shown: UnicodeString;
+  const kHalves: array[0..1] of UnicodeString = ('AM', 'PM');
+  var Text: UnicodeString;
   begin
-    { from which value, and by how much, it goes up and down }
-    if not ParseNumber(Attribute(Input, kStepAttr), Step) or (Step <= 0) then Step := 60;
-    if EqualIgnoringAsciiCase(Attribute(Input, kStepAttr), 'any') then Step := 60;
-    { Seconds are shown only if somebody could need them: when the value has some, or the step is no whole number of
-      minutes. The same goes for their thousandths. }
-    Step := Max(1, Floor(Step * 1000 + 0.5));
-    HasMilliseconds := (Value.Milliseconds > 0) or (Lowest.Milliseconds > 0) or
-      (Frac(Step / 1000) <> 0);
-    HasSeconds := HasMilliseconds or (Value.Second > 0) or (Lowest.Second > 0) or (Frac(Step / 60000) <> 0);
-    Hour := Value.Hour;
-    { From 24 hours to 12: 0 and 12 are both shown as 12. }
-    if Hour >= 0 then Hour := (Hour + 11) mod 12 + 1;
-    AddNumber('hour', '--', Hour, 12, 2);
+    AddNumber(TDateField.kHour, 'hour', '--', 2);
     AddLiteral(':');
-    AddNumber('minute', '--', Value.Minute, 59, 2);
-    if HasSeconds then
+    AddNumber(TDateField.kMinute, 'minute', '--', 2);
+    if Has(TDateField.kSecond) then
     begin
       AddLiteral(':');
-      AddNumber('second', '--', Value.Second, 59, 2);
+      AddNumber(TDateField.kSecond, 'second', '--', 2);
     end;
-    if HasMilliseconds then
+    if Has(TDateField.kMillisecond) then
     begin
       AddLiteral('.');
-      AddNumber('millisecond', '---', Value.Milliseconds, 999, 3);
+      AddNumber(TDateField.kMillisecond, 'millisecond', '---', 3);
     end;
     { A narrow space that no line can be broken at, as in "10:30 AM". }
     AddLiteral(#$202F);
-    if Value.Hour < 0 then Shown := '--' else Shown := kHalves[Value.Hour >= 12];
-    AddField('ampm', Shown, ['--', kHalves[False], kHalves[True]]);
+    if Value[TDateField.kHalf] < 0 then Text := '--' else Text := kHalves[Value[TDateField.kHalf]];
+    AddField(TDateField.kHalf, 'ampm', Text, ['--', kHalves[0], kHalves[1]]);
   end;
 
-var Shown: UnicodeString;
+var Text: UnicodeString;
 begin
-  Value := ReadDate(Kind, ControlValue(Input));
-  Lowest := ReadDate(Kind, ValidDate(Kind, Attribute(Input, kMinAttr)));
+  Editing := nil;
+  { When somebody is typing, there may be something in the fields although the input has no value yet. }
+  if (Input is THTMLInputElement) and (THTMLInputElement(Input).DateEdit <> nil) then
+  begin
+    Editing := DateEditOf(Input);
+    Value := Editing.Parts;
+    Shown := Editing.Fields;
+  end
+  else
+  begin
+    Value := ReadDate(Kind, ControlValue(Input));
+    Shown := FieldsOfDate(Input, Value);
+  end;
   Container := Add(Input.AttachShadow, kDivTag, '-internal-datetime-container', '', kNormalBidi);
   Edit := Add(Container, kDivTag, '-webkit-datetime-edit', 'date-time-edit', kNormalBidi,
     TShadowPart.kDateTimeEdit);
@@ -352,11 +301,11 @@ begin
   case Kind of
     kDate, kDateTimeLocal:
     begin
-      AddNumber('month', 'mm', Value.Month, 12, 2);
+      AddNumber(TDateField.kMonth, 'month', 'mm', 2);
       AddLiteral('/');
-      AddNumber('day', 'dd', Value.Day, 31, 2);
+      AddNumber(TDateField.kDay, 'day', 'dd', 2);
       AddLiteral('/');
-      AddYear('yyyy');
+      AddNumber(TDateField.kYear, 'year', 'yyyy', 4);
       if Kind = kDateTimeLocal then
       begin
         AddLiteral(', ');
@@ -365,22 +314,23 @@ begin
     end;
     kMonth:
     begin
-      if Value.Month < 0 then Shown := '---------' else Shown := kMonths[Value.Month];
-      AddField('month', Shown, ['---------', kMonths[1], kMonths[2], kMonths[3], kMonths[4], kMonths[5], kMonths[6],
-        kMonths[7], kMonths[8], kMonths[9], kMonths[10], kMonths[11], kMonths[12]]);
+      if Value[TDateField.kMonth] < 0 then Text := '---------' else Text := kNamesOfMonths[Value[TDateField.kMonth]];
+      AddField(TDateField.kMonth, 'month', Text, ['---------', kNamesOfMonths[1], kNamesOfMonths[2],
+        kNamesOfMonths[3], kNamesOfMonths[4], kNamesOfMonths[5], kNamesOfMonths[6], kNamesOfMonths[7],
+        kNamesOfMonths[8], kNamesOfMonths[9], kNamesOfMonths[10], kNamesOfMonths[11], kNamesOfMonths[12]]);
       AddLiteral(' ');
-      AddYear('----');
+      AddNumber(TDateField.kYear, 'year', '----', 4);
     end;
     kWeek:
     begin
       AddLiteral('Week ');
-      AddNumber('week', '--', Value.Week, 53, 2);
+      AddNumber(TDateField.kWeek, 'week', '--', 2);
       AddLiteral(', ');
-      AddYear('----');
+      AddNumber(TDateField.kYear, 'year', '----', 4);
     end;
     else AddTime;
   end;
-  Add(Container, kDivTag, '-webkit-calendar-picker-indicator', 'picker');
+  Add(Container, kDivTag, '-webkit-calendar-picker-indicator', 'picker', '', TShadowPart.kPickerIndicator);
 end;
 
 { --- other inputs --- }

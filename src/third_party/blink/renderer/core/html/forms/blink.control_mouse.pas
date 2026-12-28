@@ -40,8 +40,9 @@ uses
   Math, gfx.geometry, blaise.platform, blink.atomic_string, blink.computed_style, blink.dom_geometry,
   blink.element_geometry, blink.event, blink.event_handler, blink.event_loop, blink.focus_controller,
   blink.form_controls, blink.heap, blink.html_elements, blink.keyboard_event_manager, blink.layout_geometry,
-  blink.layout_style, blink.local_frame, blink.page_layout, blink.qualified_name, blink.shadow_elements, blink.string_functions,
-  blink.css_value_keywords, blink.writing_mode;
+  blink.layout_style, blink.local_frame, blink.page_layout, blink.qualified_name, blink.shadow_elements,
+  blink.string_functions,
+  blink.css_value_keywords, blink.writing_mode, blink.date_time_edit;
 
 const
   { milliseconds that an arrow is held until it goes on by itself, and then between its steps }
@@ -264,6 +265,50 @@ begin
   else MarkTo(Select, Option);
 end;
 
+{ --- dates --- }
+
+{ The field nearest to the mouse gets the focus. The picture at the end opens the calendar when the button has gone up
+  again there, which is a click. }
+procedure PressInDate(Input: THTMLInputElement; X, Y: Double);
+var
+  Edit: TDateTimeEdit;
+  Part: TElement;
+  Area: TRectF;
+  Index, Nearest: LongInt;
+  Distance, Least: Double;
+begin
+  Edit := DateEditOf(Input);
+  Edit.IsOnPicker := IsInside(AreaOfPart(Input, TShadowPart.kPickerIndicator), X, Y);
+  Part := FindShadowPart(Input, TShadowPart.kDateField);
+  if Edit.IsOnPicker or (Part = nil) then Exit;
+  Index := 0;
+  Nearest := 0;
+  Least := MaxDouble;
+  while Part <> nil do
+  begin
+    if ShadowPartOf(Part) = TShadowPart.kDateField then
+    begin
+      Area := BoundingClientRect(Part);
+      Distance := Max(0, Max(Area.X - X, X - Area.X - Area.Width));
+      if Distance < Least then
+      begin
+        Least := Distance;
+        Nearest := Index;
+      end;
+      Inc(Index);
+    end;
+    Part := NextElementSibling(Part);
+  end;
+  GoToField(Input, Nearest);
+end;
+
+{ Has a click been on the picture? Clicks by scripts never are. }
+function TakesClick(Input: THTMLInputElement): Boolean;
+begin
+  Result := HasDateFields(Input) and (Input.DateEdit <> nil) and DateEditOf(Input).IsOnPicker;
+  if Result then DateEditOf(Input).IsOnPicker := False;
+end;
+
 { --- the three that the mouse asks --- }
 
 function Press(Target: TElement; X, Y: Double; Modifiers: TModifiers): TElement;
@@ -297,6 +342,11 @@ begin
   if not (Target is THTMLInputElement) or IsActuallyDisabled(Target) then Exit;
   Input := THTMLInputElement(Target);
   LaidOut(Input);
+  if HasDateFields(Input) then
+  begin
+    PressInDate(Input, X, Y);
+    Exit;
+  end;
   if Input.Kind = kRange then
   begin
     if (Input.Style = nil) or (FindShadowPart(Input, TShadowPart.kSliderTrack) = nil) or
@@ -457,6 +507,7 @@ begin
   PressesControl := Press;
   MovesControl := Move;
   ReleasesControl := Release;
+  IsPickerClick := TakesClick;
   KeyForList := KeyInList;
 end;
 

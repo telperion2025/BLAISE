@@ -6,7 +6,7 @@
   Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
 unit blaise.platform;
 
-{$mode delphi}{$H+}
+{$mode delphi}{$H+}{$asmmode intel}
 
 interface
 
@@ -203,12 +203,45 @@ begin
   Result := InTenths(Time) div 10 - kUntil1970;
 end;
 
+{ How many beats the processor has made since it was switched on. All of its cores count the same, at the same speed. }
+function Beats: QWord; assembler; nostackframe;
+asm
+  rdtsc
+  shl rdx, 32
+  or rax, rdx
+end;
+
+function QueryThreadCycleTime(Thread: THandle; out Cycles: QWord): LongBool; stdcall; external 'kernel32.dll';
+
+var
+  { both clocks when the program began, and how many beats a microsecond has, once that is known }
+  FirstBeats: QWord;
+  FirstMicros: Int64;
+  BeatsPerMicro: Double;
+
+{ GetThreadTimes would be simpler, but it gives a thread 1/64 second at a time, also when it slept for most of that. So,
+  as in Chromium's base/time/time_win.cc, the beats are counted that the processor has made for this thread. How fast
+  they are must be found out with the other clock, and that takes a twentieth of a second. Wine cannot count them. }
 function PlatformThreadMicros: Int64;
+const
+  kLongEnough = 50000;
 var
   Made, Ended, InKernel, InProgram: TFileTime;
+  Cycles: QWord;
+  Passed: Int64;
 begin
-  if not GetThreadTimes(GetCurrentThread, Made, Ended, InKernel, InProgram) then Exit(0);
-  Result := (InTenths(InKernel) + InTenths(InProgram)) div 10;
+  if BeatsPerMicro = 0 then
+  begin
+    Passed := PlatformMicros - FirstMicros;
+    if Passed < kLongEnough then PlatformSleep(kLongEnough - Passed);
+    BeatsPerMicro := (Beats - FirstBeats) / (PlatformMicros - FirstMicros);
+  end;
+  if not QueryThreadCycleTime(GetCurrentThread, Cycles) then
+  begin
+    if not GetThreadTimes(GetCurrentThread, Made, Ended, InKernel, InProgram) then Exit(0);
+    Exit((InTenths(InKernel) + InTenths(InProgram)) div 10);
+  end;
+  Result := Trunc(Cycles / BeatsPerMicro);
 end;
 
 var
@@ -930,6 +963,8 @@ initialization
     Rewrite(StdErr);
   end;
   QueryPerformanceFrequency(CounterRate);
+  FirstMicros := PlatformMicros;
+  FirstBeats := Beats;
   { as in C++, x / 0 is infinity and 0 / 0 no number, and not an error. Holds
     for the threads made later too }
   SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide, exOverflow, exUnderflow, exPrecision]);

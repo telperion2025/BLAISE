@@ -595,6 +595,7 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/scroll/blink.scrollbar.pas` | core/scroll/ `scrollbar.*`, `scrollbar_theme_overlay_mobile.*` and core/paint/ `paint_layer_scrollable_area.*`. BSD, Apple |
 | `core/frame/blink.web_frame_widget.pas` | core/frame/ `web_frame_widget_impl.*`. BSD |
 | `core/html/forms/blink.control_mouse.pas` | core/html/forms/: `select_type.cc`, `slider_thumb_element.cc`, `spin_button_element.cc`, `text_control_inner_elements.cc`. LGPL, Apple |
+| `core/html/forms/blink.date_time_edit.pas` | `core/html/forms/date_time_edit_element.*`, `date_time_field_element.*`, `date_time_numeric_field_element.*`, `date_time_symbolic_field_element.*` and `multiple_fields_temporal_input_type_view.*`. BSD, Google |
 | `core/page/scrolling/blink.element_fragment_anchor.pas` | core/: `page/scrolling/element_fragment_anchor.*`, `dom/tree_scope.cc`, `loader/frame_loader.cc` and `display_lock/display_lock_utilities.cc`. LGPL |
 | `core/url/blink.dom_origin.pas` | `core/url/dom_origin.*`, `platform/weborigin/security_origin.*` and `net/base/schemeful_site.cc`. BSD, Apple |
 | `core/html/parser/blink.html_preload_scanner.pas` | `core/html/parser/html_preload_scanner.cc`. BSD, Apple, Google and others |

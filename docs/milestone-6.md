@@ -9,13 +9,13 @@ A window that somebody can read the web in: scrolling, forms, tabs, history, on 
 | Scrolling with the wheel, the keys and scroll bars | done |
 | Tabs, the line with the address, history, pages for errors | done |
 | Marking and copying text | done; 33,547 of the 33,899 checks in `selection/` that Chromium passes |
-| Forms: lists, sliders, numbers, dates, colours, files | done; dates can be chosen but not typed |
+| Forms: lists, sliders, numbers, dates, colours, files | done; dates can be chosen from a calendar and typed field by field |
 | Finding a word in the page | done: Control (on a Mac Command) and F. Capitals and accents do not matter |
 | Menu of the right button, questions from pages, downloads | done |
 | Writing into parts of a page that are not fields (`contenteditable`) | done for text: writing, Enter, deleting, lists, plain text from the clipboard |
 | Undoing what was written, in fields and in such parts | done: Control and Z, the menu and `execCommand` |
 | Screens with small pixels, and pages shown larger or smaller | done: Control (on a Mac Command) with plus, minus and 0, or with the wheel |
-| Windows | runs in Wine, with all unit tests |
+| Windows | runs on Windows 2025 and in Wine, with all unit tests |
 | macOS, from OS X 10.11 on | runs on GitHub's Macs, with all unit tests on the one with an ARM processor |
 | A day of reading on each system | to do |
 

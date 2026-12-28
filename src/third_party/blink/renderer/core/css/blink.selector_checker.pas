@@ -111,7 +111,7 @@ implementation
 
 uses
   blink.qualified_name, blink.attribute, blink.string_functions, blink.text_direction, blink.element_language,
-  blink.computed_style, blink.form_state;
+  blink.computed_style, blink.form_state, blink.shadow_elements;
 
 { --- languages --- }
 
@@ -731,8 +731,11 @@ function HasFocus(Element: TElement): Boolean;
 var Focused: TElement;
 begin
   Focused := Element.GetDocument.FocusedElement;
-  Result := (Focused = Element) or (Focused <> nil) and (Element.AuthorShadowRoot <> nil) and
-    Element.AuthorShadowRoot.DelegatesFocus and Element.AuthorShadowRoot.ShadowIncludes(Focused);
+  if Focused = nil then Exit(False);
+  Result := (Focused = Element) or (Element.AuthorShadowRoot <> nil) and
+    Element.AuthorShadowRoot.DelegatesFocus and Element.AuthorShadowRoot.ShadowIncludes(Focused) or
+    { of an input for a date it is one of its fields }
+    (Element is TShadowPartElement) and TShadowPartElement(Element).IsCurrent and (Element.ShadowHost = Focused);
 end;
 
 { One line for each pseudo-class. Those that are not here, among them all that Chromium reads but that never apply here,

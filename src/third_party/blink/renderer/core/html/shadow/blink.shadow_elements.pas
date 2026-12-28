@@ -32,6 +32,8 @@ type
     kSpinButton, kSearchCancelButton,
     { what holds the fields of a date }
     kDateTimeEdit,
+    { one of them, and the picture that opens a calendar }
+    kDateField, kPickerIndicator,
     kProgressPart,
     { instead of a picture that cannot be shown }
     kAltTextContainer, kAltTextImage);
@@ -53,6 +55,8 @@ type
     Part: TShadowPart;
     { of kDateTimeEdit: from the first to the last }
     Fields: TVector<TFieldTexts>;
+    { of kDateField: it has the focus when its input has it }
+    IsCurrent: Boolean;
     { of kAltTextContainer and kAltTextImage }
     HostData: TFallbackHostData;
   end;

@@ -66,7 +66,7 @@ jobs:
           name: programs
       - run: tar xzf programs.tar.gz
       - name: Unit tests
-        run: cd ${{ matrix.folder }}; code=0; ./unittests > unittests.txt 2>&1 || code=$?; grep -v '^ok ' unittests.txt | head -80; grep '^FAIL' unittests.txt | tr '\n' ' '; tail -1 unittests.txt; exit $code
+        run: cd ${{ matrix.folder }}; code=0; ./unittests > unittests.txt 2>&1 || code=$?; sed '/^ok /d' unittests.txt | sed -n 1,80p; tail -1 unittests.txt; exit $code
       - name: The browser
         if: always()
         run: |

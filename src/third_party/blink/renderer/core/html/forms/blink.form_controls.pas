@@ -86,7 +86,8 @@ implementation
 uses
   SysUtils, Math, blink.atomic_string, blink.qualified_name, blink.string_functions, blink.html_parser_idioms,
   blink.blob, blink.event_loop, blink.focus_controller, blink.idl, blink.local_frame, blink.reflection,
-  blink.custom_element, blink.date_components, blink.shadow_trees, blink.mutation_observer, v8.builtins_date,
+  blink.custom_element, blink.date_components, blink.date_time_edit, blink.shadow_trees, blink.mutation_observer,
+  v8.builtins_date,
     v8.contexts,
   v8.execution, v8.js_objects, v8.map, v8.object_, v8.roots, v8.string_;
 
@@ -2380,6 +2381,7 @@ end;
 { The focus leaves a control. If somebody has typed there, the page is now told with the event change. }
 procedure Leave(Element: TElement; Kind: TFocusKind);
 begin
+  if HasDateFields(Element) then THTMLInputElement(Element).NoteChange;
   if (Element is TTextControl) and TTextControl(Element).IsTyped and
     (TTextControl(Element).ValueBefore <> TTextControl(Element).Value) then
   begin
@@ -2391,6 +2393,14 @@ end;
 { The focus comes. Remembers the text to compare with, and marks all of it when somebody came with the tab key. }
 procedure Arrive(Element: TElement; Kind: TFocusKind);
 begin
+  { The first field of a date, or the last one if somebody goes backwards. The mouse has chosen one itself. }
+  if HasDateFields(Element) then
+    case Kind of
+      TFocusKind.kBackward: GoToField(THTMLInputElement(Element), MaxInt);
+      TFocusKind.kForward: GoToField(THTMLInputElement(Element), 0);
+    else
+      GoToField(THTMLInputElement(Element), DateEditOf(Element).Current);
+    end;
   if Element is TTextControl then
   begin
     TTextControl(Element).ValueBefore := TTextControl(Element).Value;

@@ -6,7 +6,7 @@
   Koivisto, 2004-2011 Apple Inc., 2010 Google Inc., the Chromium Authors and others. Pascal version copyright (c) 2026
   telperion2025. BSD and LGPL 2 or later licences, see licences/chromium.txt and licences/lgpl-2.txt.
   What is different here:
-  - Text goes into a field at once, without commands that could be undone. Fields for dates are written like others.
+  - Text goes into a field at once, without commands. Fields for dates are in blink.date_time_edit.
   - There are no input methods and no access keys. }
 unit blink.keyboard_event_manager;
 
@@ -71,7 +71,8 @@ procedure AdvanceFocus(Page: TFrame; IsForward: Boolean);
 implementation
 
 uses
-  SysUtils, Math, blink.atomic_string, blink.event, blink.focus_controller, blink.form_controls, blink.form_data,
+  SysUtils, Math, blink.atomic_string, blink.date_time_edit, blink.event, blink.focus_controller, blink.form_controls,
+    blink.form_data,
   blink.html_dialogs, blink.html_elements, blink.idl, blink.page_layout, blink.qualified_name,
   blink.selection, blink.string_functions, blink.undo_stack, blink.v8_binding;
 
@@ -687,6 +688,11 @@ begin
   if Target is TElement then
     E := TElement(Target);
   HasCommand := [TModifier.kControl, TModifier.kMeta, TModifier.kAlt] * Input.Modifiers <> [];
+  { The fields of a date come one after the other, also for the tabulator key. }
+  if HasDateFields(E) and ([TModifier.kControl, TModifier.kMeta] * Input.Modifiers = []) and
+    KeyInDate(THTMLInputElement(E), Input.Key, TModifier.kShift in Input.Modifiers,
+      TModifier.kAlt in Input.Modifiers) then
+    Exit;
   { Moves the focus, back with shift. }
   if Input.Key = 'Tab' then
   begin
@@ -825,6 +831,11 @@ begin
           EditsPage(E, 'insertLineBreak', '')
         else
           EditsPage(E, 'insertParagraph', '');
+      Exit;
+    end;
+    if HasDateFields(E) then
+    begin
+      TypeInDate(THTMLInputElement(E), Input.Key);
       Exit;
     end;
     if IsWritable(E) then

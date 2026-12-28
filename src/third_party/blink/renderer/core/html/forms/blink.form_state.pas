@@ -64,6 +64,15 @@ type
     procedure Reset; virtual;
   end;
 
+  { what stands in the fields of an input for a date, of which blink.date_time_edit has the rest }
+  TDateTimeEditBase = class(TGarbageCollected)
+  public
+    { by a script or a reset }
+    procedure ValueWasSet(Input: TElement); virtual; abstract;
+    { does anything stand in one of them? }
+    function HasSome: Boolean; virtual; abstract;
+  end;
+
   THTMLInputElement = class(TTextControl)
   private
     { Kept, and not worked out from the attribute each time, as a change of the kind has to do something. }
@@ -91,6 +100,8 @@ type
     { those that somebody chose: a list of files, and their names }
     Files: TScriptWrappable;
     FileNames: array of UnicodeString;
+    { nil as long as nobody has done anything with the fields }
+    DateEdit: TDateTimeEditBase;
     procedure Trace(Visitor: TVisitor); override;
     function Value: UnicodeString; override;
     procedure SetValue(const Text: UnicodeString); override;
@@ -168,6 +179,8 @@ var
   SelectionVersion: LongInt;
   { lets somebody choose a file, a colour or a date for that input. False if the program cannot do that }
   OpensPicker: function(Input: THTMLInputElement): Boolean;
+  { was the click on the picture that opens the calendar? }
+  IsPickerClick: function(Input: THTMLInputElement): Boolean;
   { of a button that opens something or commands somebody. True if there was something to do }
   ActivateInvoker: function(Button: TElement; Event: TEvent): Boolean;
   { a click on a button of this form. Submitter is nil if it was no button }
@@ -1021,6 +1034,7 @@ begin
   inherited Trace(Visitor);
   Visitor.Trace(Files);
   Visitor.Trace(FCheckedBefore);
+  Visitor.Trace(DateEdit);
 end;
 
 { The getter of the property value, in the four modes of the standard. }
@@ -1057,6 +1071,12 @@ begin
       begin
         Select(MaxInt, MaxInt);
         { what is seen in the field is an element of its own }
+        NoteChange;
+      end;
+      if DateEdit <> nil then
+      begin
+        { also if it was empty before, as some of its fields may have had something in them }
+        DateEdit.ValueWasSet(Self);
         NoteChange;
       end;
     end;
@@ -1131,6 +1151,7 @@ begin
   if Old = kValueMode then Text := Value;
   HadSelection := HasSelection;
   FKind := New_;
+  DateEdit := nil;
   { From a field with a text to one that has it in the attribute: the text goes there. }
   if (Old = kValueMode) and (Mode in [kDefaultMode, kDefaultOnMode]) then
   begin
@@ -1226,6 +1247,8 @@ begin
     if not CheckedIsDirty then SetChecked(not IsNull);
   end
   else if (Name = kNameAttr) or (Name = kFormAttr) then UncheckOthers
+  else if (DateEdit <> nil) and not IsDirty and ((Name = kValueAttr) or (Name = kMinAttr) or (Name = kStepAttr)) then
+    DateEdit.ValueWasSet(Self)
   else if IsDirty and ((Name = kMinAttr) or (Name = kMaxAttr) or (Name = kStepAttr) or (Name = kMultipleAttr)) and
     (FKind in [kRange, kEmail]) then
     FValue := SanitizedValue(Self, FKind, FValue);
@@ -1238,6 +1261,7 @@ begin
   CheckedIsDirty := False;
   Files := nil;
   FileNames := nil;
+  if DateEdit <> nil then DateEdit.ValueWasSet(Self);
   SetChecked(Has(Self, kCheckedAttr));
 end;
 
@@ -1321,8 +1345,12 @@ begin
     end;
     kButton: if Assigned(ActivateInvoker) then ActivateInvoker(Self, Event);
     { only when a person has asked, and not a script of its own accord }
-    kFile, kColor, kDate:
+    kFile, kColor:
       if Assigned(OpensPicker) and IsConnected and (WindowOf(Self) <> nil) and IsActive(WindowOf(Self)) and
+        not Has(Self, kReadonlyAttr) then OpensPicker(Self);
+    { Elsewhere a click only goes to one of the fields. }
+    kDate:
+      if Assigned(IsPickerClick) and IsPickerClick(Self) and Assigned(OpensPicker) and
         not Has(Self, kReadonlyAttr) then OpensPicker(Self);
   end;
 end;
@@ -1729,6 +1757,8 @@ begin
     kUrl: if (Value <> '') and not IsAddress(Value) then Include(Result, kTypeMismatch);
     kDate, kMonth, kWeek, kTime, kDateTimeLocal, kNumber, kRange:
     begin
+      { a date of which only some fields are filled in, or that does not exist }
+      if (Value = '') and (Input.DateEdit <> nil) and Input.DateEdit.HasSome then Include(Result, kBadInput);
       if not NumberOfValue(Kind, Value, Number) then Exit;
       Range := StepRangeOf(Input);
       { Between the maximum and the minimum is the time of the day that is not allowed, and it is both. }
