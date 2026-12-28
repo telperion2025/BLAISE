@@ -4,7 +4,8 @@
   copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
 
   macOS calls methods of a view for all that happens to a window. Here they only write down what it was, and Next gives
-  it to whoever asks. There is one exception: while somebody changes the size of the window, macOS keeps the program inside
+  it to whoever asks. There is one exception: while somebody changes the size of the window,
+    macOS keeps the program inside
   one call until the mouse is let go, and the browser draws from there.
 
   The view keeps a copy of the picture, as macOS asks for it when it wants to have it.
@@ -20,8 +21,8 @@ interface
 uses
   ui.platform_window;
 
-{ A window of that size, at a place that the system chooses. nil if there is no desktop to have it on, and Why says what
-  is wrong. }
+{ A window of that size in pixels of a style sheet, at a place that the system chooses. nil if there is no desktop to
+  have it on, and Why says what is wrong. }
 function OpenWindow(const Title: UnicodeString; Width, Height: LongInt; out Why: RawByteString): TPlatformWindow;
 
 implementation
@@ -613,7 +614,7 @@ begin
   Event.Y := FHeight - 1 - Trunc(Place.y * FScale);
   Event.Modifiers := HeldKeys(Source.modifierFlags);
   { a touch pad says how many points the fingers went, and a wheel how many steps it was turned }
-  if Source.hasPreciseScrollingDeltas then Step := FScale else Step := kWheelStep * FScale;
+  if Source.hasPreciseScrollingDeltas then Step := 1 else Step := kWheelStep;
   { it says how far what is seen moves, and not how far the page is scrolled }
   Event.DeltaX := -Source.scrollingDeltaX * Step;
   Event.DeltaY := -Source.scrollingDeltaY * Step;

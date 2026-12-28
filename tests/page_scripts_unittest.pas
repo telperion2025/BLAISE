@@ -349,6 +349,93 @@ begin
     'return said.join(" ");');
 end;
 
+{ --- writing into the page --- }
+
+{ Writes Html, does Commands one after the other, and compares what is in the editable element then. A | is the caret,
+  before and after; two of them stand around what is marked. }
+procedure ExpectEdited(const Expected, Html, Commands: RawByteString; const Style: RawByteString = '');
+begin
+  ExpectScript(Expected,
+    'await new Promise(done => addEventListener("load", done));'#10 +
+    'const e = document.createElement("div"); e.contentEditable = true; document.body.append(e);'#10 +
+    'e.setAttribute("style", "' + Style + '");'#10 +
+    'e.innerHTML = "' + Html + '"; e.focus();'#10 +
+    'const s = getSelection(), w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);'#10 +
+    'let first = null;'#10 +
+    'for (let n; n = w.nextNode();) for (let i; (i = n.data.indexOf("|")) >= 0;) {'#10 +
+    '  n.deleteData(i, 1);'#10 +
+    '  if (!first) first = [n, i]; s.setBaseAndExtent(first[0], first[1], n, i);'#10 +
+    '}'#10 +
+    'for (const c of "' + Commands + '".split(" ")) {'#10 +
+    '  const [name, text] = c.split(":");'#10 +
+    '  if (name == "go") s.modify("move", text, "character");'#10 +
+    '  else document.execCommand(name, false, (text ?? "").replaceAll("_", " "));'#10 +
+    '}'#10 +
+    'if (s.focusNode) s.getRangeAt(0).insertNode(document.createTextNode("|"));'#10 +
+    'return e.innerHTML;');
+end;
+
+{ What Chromium makes of the same. }
+procedure PageScriptTest_InsertText;
+begin
+  ExpectEdited('abXc|d', 'ab|cd', 'insertText:X go:forward');
+  ExpectEdited('aX|d', 'a|bc|d', 'insertText:X');
+  ExpectEdited('hello|', '', 'insertText:hello');
+  { spaces at the end are seen, and become ordinary ones when a letter follows }
+  ExpectEdited('ab&nbsp;|', 'ab|', 'insertText:_');
+  ExpectEdited('ab c|', 'ab|', 'insertText:_ insertText:c');
+  ExpectEdited('ab &nbsp;|', 'ab|', 'insertText:_ insertText:_');
+  ExpectEdited('ab  |', 'ab|', 'insertText:_ insertText:_', 'white-space: pre-wrap');
+  { the br that held an empty line open goes }
+  ExpectEdited('<div>a</div><div>x|</div>', '<div>a|</div>', 'insertParagraph insertText:x');
+end;
+
+procedure PageScriptTest_InsertParagraph;
+begin
+  ExpectEdited('ab<div>|cd</div>', 'ab|cd', 'insertParagraph');
+  ExpectEdited('<p>ab</p><p><b>|cd</b></p>', '<p>ab|<b>cd</b></p>', 'insertParagraph');
+  ExpectEdited('<p>a<b>b</b></p><p><b>|c</b>d</p>', '<p>a<b>b|c</b>d</p>', 'insertParagraph');
+  ExpectEdited('<h1>ab</h1><div>x|</div>', '<h1>ab|</h1>', 'insertParagraph insertText:x');
+  ExpectEdited('<ul><li>a</li><li>b|</li></ul>', '<ul><li>a|</li></ul>', 'insertParagraph insertText:b');
+  { twice Enter ends a list }
+  ExpectEdited('<ul><li>a</li></ul><div>b|</div>', '<ul><li>a|</li></ul>',
+    'insertParagraph insertParagraph insertText:b');
+  ExpectEdited('ab<br>|cd', 'ab|cd', 'insertLineBreak');
+  ExpectEdited('ab<br>x|', 'ab|', 'insertLineBreak insertText:x');
+  ExpectEdited('ab'#10'|cd', 'ab|cd', 'insertParagraph', 'white-space: pre');
+end;
+
+procedure PageScriptTest_Delete;
+begin
+  ExpectEdited('a|c', 'ab|c', 'delete');
+  ExpectEdited('a|c', 'a|bc', 'forwardDelete');
+  { two paragraphs become one }
+  ExpectEdited('<p>ab|cd</p>', '<p>ab</p><p>|cd</p>', 'delete');
+  ExpectEdited('<p>ab|cd</p>', '<p>ab|</p><p>cd</p>', 'forwardDelete');
+  ExpectEdited('<p>a|<b>d</b>e</p>', '<p>a|b</p><p>c|<b>d</b>e</p>', 'delete');
+  ExpectEdited('ab|cd', 'ab<div>|cd</div>', 'delete');
+  ExpectEdited('ab|cd', 'ab<br>|cd', 'delete');
+  ExpectEdited('<p>|<br></p>', '<p>a|</p>', 'delete');
+  ExpectEdited('<p>|cd</p>', '<p>a|</p><p>cd</p>', 'delete forwardDelete');
+  { at the very beginning nothing is before it }
+  ExpectEdited('|ab', '|ab', 'delete');
+end;
+
+{ The arrows stop once in each empty line, and once at each end of a paragraph. }
+procedure PageScriptTest_MoveCaret;
+begin
+  ExpectEdited('<p>ab</p><p>|cd</p>', '<p>ab|</p><p>cd</p>', 'go:forward');
+  ExpectEdited('<p>ab|</p><p>cd</p>', '<p>ab</p><p>|cd</p>', 'go:backward');
+  ExpectEdited('<p>ab</p><p>|<br></p><p>cd</p>', '<p>ab|</p><p><br></p><p>cd</p>', 'go:forward');
+  ExpectEdited('<p>ab</p><p><br></p><p>|cd</p>', '<p>ab|</p><p><br></p><p>cd</p>', 'go:forward go:forward');
+  ExpectEdited('<p>a|b</p><p><br></p><p>cd</p>', '<p>ab</p><p><br></p><p>|cd</p>',
+    'go:backward go:backward go:backward');
+  ExpectEdited('ab<br>|cd', 'ab|<br>cd', 'go:forward');
+  ExpectEdited('ab|<br>cd', 'ab<br>|cd', 'go:backward');
+  ExpectEdited('ab<br>|<br>cd', 'ab|<br><br>cd', 'go:forward');
+  ExpectEdited('ab<b>c|d</b>', 'ab|<b>cd</b>', 'go:forward');
+end;
+
 { --- frames --- }
 
 { A frame is shown as its script has made it, and as other scripts have. }
@@ -404,6 +491,10 @@ begin
   TEST('PageScriptTest', 'ModuleScripts', PageScriptTest_ModuleScripts);
   TEST('PageScriptTest', 'Zero', PageScriptTest_Zero);
   TEST('PageScriptTest', 'FocusStyle', PageScriptTest_FocusStyle);
+  TEST('PageScriptTest', 'InsertText', PageScriptTest_InsertText);
+  TEST('PageScriptTest', 'InsertParagraph', PageScriptTest_InsertParagraph);
+  TEST('PageScriptTest', 'Delete', PageScriptTest_Delete);
+  TEST('PageScriptTest', 'MoveCaret', PageScriptTest_MoveCaret);
   TEST('PageScriptTest', 'Frame', PageScriptTest_Frame);
   TEST('PageScriptTest', 'Performance', PageScriptTest_Performance);
   TEST('PageScriptTest', 'ReadableStream', PageScriptTest_ReadableStream);

@@ -5,7 +5,8 @@
 
   Windows calls a procedure of the program for all that happens to a window. Here it only writes down what it was, and
   Next gives it to whoever asks. There is one exception: while somebody changes the size of the window, Windows keeps
-  the program inside one call until the mouse is let go. A clock rings meanwhile, and at each ring the browser may draw. }
+  the program inside one call until the mouse is let go. A clock rings meanwhile, and
+    at each ring the browser may draw. }
 unit blaise.window;
 
 {$mode delphi}{$H+}
@@ -15,8 +16,8 @@ interface
 uses
   ui.platform_window;
 
-{ A window of that size, at a place that the system chooses. nil if there is no desktop to have it on, and Why says what
-  is wrong. }
+{ A window of that size in pixels of a style sheet, at a place that the system chooses. nil if there is no desktop to
+  have it on, and Why says what is wrong. }
 function OpenWindow(const Title: UnicodeString; Width, Height: LongInt; out Why: RawByteString): TPlatformWindow;
 
 implementation

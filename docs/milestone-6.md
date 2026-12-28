@@ -8,10 +8,11 @@ A window that somebody can read the web in: scrolling, forms, tabs, history, on 
 | The fonts of the system | done |
 | Scrolling with the wheel, the keys and scroll bars | done |
 | Tabs, the line with the address, history, pages for errors | done |
-| Marking and copying text | done; 33,542 of the 33,899 checks in `selection/` that Chromium passes |
+| Marking and copying text | done; 33,547 of the 33,899 checks in `selection/` that Chromium passes |
 | Forms: lists, sliders, numbers, dates, colours, files | done; dates can be chosen but not typed |
 | Menu of the right button, questions from pages, downloads | done |
-| Writing into parts of a page that are not fields (`contenteditable`) | to do |
+| Writing into parts of a page that are not fields (`contenteditable`) | done for text: writing, Enter, deleting, lists, plain text from the clipboard. Nothing can be undone yet |
+| Screens with small pixels, and pages shown larger or smaller | done: Control (on a Mac Command) with plus, minus and 0, or with the wheel |
 | Windows | runs in Wine, with all unit tests |
 | macOS, from OS X 10.11 on | compiled for Intel and ARM, being tried |
 | A day of reading on each system | to do |
@@ -26,6 +27,10 @@ For Windows and macOS it is made on Linux too, without a computer that has them:
     tools/setup.sh windows macos
     ./build.sh windows x86_64 src/chrome/app/blaise.pas
     ./build.sh macos x86_64 src/chrome/app/blaise.pas
+    ./build.sh macos aarch64 src/chrome/app/blaise.pas
+    tools/macos/app.sh
+
+The last line puts both programs for macOS into `BLAISE.app`, which the Finder starts. It has no signature by Apple, so a Mac asks before it opens it the first time.
 
 GitHub does the same after each change, and then runs the tests and the browser on a Windows, an Intel Mac and an ARM Mac: `.github/workflows/other-systems.yml`. The finished programs hang on each run there.
 
@@ -51,6 +56,12 @@ On Linux it speaks with the X Window System itself, without its library: `x11.co
 
 Windows and macOS offer no such way in, so there it calls their own libraries: user32 and gdi32 on Windows, and Cocoa on macOS, for whose language, Objective-C, Free Pascal has words of its own. Both call the program for whatever happens. `blaise.window` only writes it down there, so that the browser can ask for it as on the other systems.
 
+## Two kinds of pixels
+
+A pixel of a style sheet is not always one of the screen: on many it is four, and when somebody makes a page larger it is any number. The page is laid out in its own pixels and only drawn with more of them, so that letters and pictures are as sharp as the screen can show them: `blink.web_frame_widget` knows both numbers, and `blink.layer_drawing` draws each layer with as many pixels as it takes. Chromium instead lays pages out in the pixels of the screen. The difference is only seen with scales such as 1.25, where the edge of a box may lie within a pixel and is a little soft here.
+
+Pages remember how large somebody wants them by their host, until the program ends.
+
 ## Waiting for two things
 
 The program waits for the network and the window at once. On Linux and GIOCONDA the window is a file like a connection, and one call waits for both. Windows waits for windows and for bells, so each connection rings one. macOS waits for the window alone, but a file can wake it, and a `kqueue` is a file that stands for all connections.
@@ -75,7 +86,7 @@ GIOCONDA only has fonts made of dots. There the fonts go into a folder `fonts` b
 
 ## What somebody might miss
 
-- Text in search fields and the like is written letter by letter. Dead keys and input methods for Chinese, Japanese and Korean are not there yet.
+- Text in search fields and the like is written letter by letter. Input methods for Chinese, Japanese and Korean are not there yet.
 - Only one file can be chosen at a time, and downloads are written once all of a file is there.
 - There are no bookmarks, no list of visited pages, no settings, no printing and no private windows. Cookies are gone when the program ends.
 - What is marked is always white on blue, whatever `::selection` says.

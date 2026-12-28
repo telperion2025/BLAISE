@@ -216,6 +216,9 @@ type
     IsOfScript: Boolean;
     { of a page of its own that a script has opened: how large its window is, and where. No Width: as all others }
     Width, Height, ScreenX, ScreenY: LongInt;
+    { of the topmost: how many pixels of the screen one of a style sheet has. More than 1 on screens with small pixels,
+      and when somebody has made the page larger }
+    PixelRatio: Double;
     { with nothing around the page }
     IsPopup: Boolean;
     { those with the same number can find each other. Of a page without a parent }
@@ -1081,6 +1084,7 @@ begin
   Parent := AParent;
   Owner := AOwner;
   Name := AName;
+  PixelRatio := 1;
   { What the sandbox of the element and that of the page around it forbid adds up. }
   if Parent <> nil then
     Insert(Self, Parent.Children, Length(Parent.Children));

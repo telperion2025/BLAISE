@@ -51,10 +51,11 @@ type
     constructor Create;
   end;
 
-{ Target is as large as the window. Cache may be nil }
-procedure DrawLayers(Tree: TLayerTree; const Target: TSkPixmap; Cache: TTileCache = nil);
+{ Target is as large as the window. Cache may be nil. Scale says how many pixels of Target one unit of the page has: 2
+  on most screens with small pixels. Letters and pictures are then drawn that much finer, not made larger afterwards }
+procedure DrawLayers(Tree: TLayerTree; const Target: TSkPixmap; Cache: TTileCache = nil; Scale: Single = 1);
 { all from the beginning: finds the layers too }
-procedure DrawArtifact(Artifact: TPaintArtifact; const Target: TSkPixmap; Cache: TTileCache = nil);
+procedure DrawArtifact(Artifact: TPaintArtifact; const Target: TSkPixmap; Cache: TTileCache = nil; Scale: Single = 1);
 
 implementation
 
@@ -129,12 +130,15 @@ type
     FTree: TLayerTree;
     FCache: TTileCache;
     FWindow: TRect;
+    { pixels of the window for one unit of the page }
+    FWindowScale: Single;
     { the first is that of the window }
     FSurfaces: array of TSurface;
     FPlacings: array of TPlacing;
     { those that are drawn on, each the target of the next }
     FOpen: array of TSurface;
     function SurfaceOf(Effect: TLayerEffect): TSurface;
+    function ToScreen(Node: TTransformNode): TTransform;
     function ToTarget(Node: TTransformNode; Surface: TSurface): TTransform;
     function AccumulatedClip(Clip: TClipNode; Surface: TSurface; out R: TRectF): Boolean;
     function ClipOnScreen(Clip: TClipNode): TRectF;
@@ -153,7 +157,7 @@ type
     procedure DrawTiles(const P: TPlacing);
     function DrawMask(Layer: TCompositedLayer; Surface: TSurface; out X, Y: LongInt): TSkBitmap;
   public
-    constructor Create(ATree: TLayerTree; const ATarget: TSkPixmap);
+    constructor Create(ATree: TLayerTree; const ATarget: TSkPixmap; AScale: Single);
     destructor Destroy; override;
     procedure Draw;
   end;
@@ -372,16 +376,17 @@ end;
 { --- TLayerDrawing: where things are --- }
 
 { the first surface is the window itself, so its pixels are the ones that were given }
-constructor TLayerDrawing.Create(ATree: TLayerTree; const ATarget: TSkPixmap);
+constructor TLayerDrawing.Create(ATree: TLayerTree; const ATarget: TSkPixmap; AScale: Single);
 var
   S: TSurface;
 begin
   inherited Create;
   FTree := ATree;
   FWindow := TRect.Create(0, 0, ATarget.Width, ATarget.Height);
+  FWindowScale := AScale;
   S := TSurface.Create;
   S.FEffect := ATree.Root;
-  S.FScale := TVector2dF.Create(1, 1);
+  S.FScale := TVector2dF.Create(AScale, AScale);
   S.FToTarget := TTransform.Translation(0, 0);
   S.FToScreen := S.FToTarget;
   S.FShift := TVector2dF.Create(0, 0);
@@ -402,6 +407,14 @@ begin
   inherited;
 end;
 
+{ from the space of Node to pixels of the window }
+function TLayerDrawing.ToScreen(Node: TTransformNode): TTransform;
+begin
+  SourceToDestinationProjection(Node, FTree.Root.Transform, Result);
+  if FWindowScale <> 1 then
+    Result.PostScale(FWindowScale, FWindowScale);
+end;
+
 { from the space of Node to pixels of Surface }
 function TLayerDrawing.ToTarget(Node: TTransformNode; Surface: TSurface): TTransform;
 begin
@@ -414,7 +427,7 @@ end;
 { finds how many pixels a surface should have, so that it is sharp in the window }
 procedure TLayerDrawing.FindScale(Surface: TSurface);
 begin
-  SourceToDestinationProjection(Surface.FEffect.Transform, FTree.Root.Transform, Surface.FToScreen);
+  Surface.FToScreen := ToScreen(Surface.FEffect.Transform);
   ScaleOf(Surface.FToScreen, Surface.FScale);
   { whole numbers only, since small steps would be seen when it grows }
   if Surface.FEffect.Reason = kScaleSurface then
@@ -506,17 +519,20 @@ begin
   Result := ClipOnScreen(Clip.Parent);
   if Clip.MovingFilter = nil then
   begin
-    SourceToDestinationProjection(Clip.Space, FTree.Root.Transform, M);
+    M := ToScreen(Clip.Space);
     Result.Intersect(M.MapRect(Clip.PaintRect.Rect));
     Exit;
   end;
   { what the filter brings into it is needed too }
   if not SourceToDestinationProjection(FTree.Root.Transform, Clip.MovingFilter.Space, M) then
     Exit;
+  { from pixels to units of the page comes before that }
+  if FWindowScale <> 1 then
+    M.Scale(1 / FWindowScale, 1 / FWindowScale);
   { the way back through the filter: what is needed around the part that can be seen }
   Inside := EnclosingClipRect(M.MapRect(Result));
   Around := SpreadBack(Inside, Clip.MovingFilter.MapRect(Inside));
-  SourceToDestinationProjection(Clip.MovingFilter.Space, FTree.Root.Transform, M);
+  M := ToScreen(Clip.MovingFilter.Space);
   Result.Union(M.MapRect(TRectF.Create(Around)));
 end;
 
@@ -598,7 +614,7 @@ begin
   P.ToTarget := ToTarget(L.Transform, P.Surface);
   P.ToTarget.Translate(L.Offset.X, L.Offset.Y);
   P.ToTarget.PostTranslate(P.Surface.FShift.X, P.Surface.FShift.Y);
-  SourceToDestinationProjection(L.Transform, FTree.Root.Transform, P.ToScreen);
+  P.ToScreen := ToScreen(L.Transform);
   P.ToScreen.Translate(L.Offset.X, L.Offset.Y);
 
   P.Opacity := 1;
@@ -1436,11 +1452,11 @@ begin
   Inc(FPicture);
 end;
 
-procedure DrawLayers(Tree: TLayerTree; const Target: TSkPixmap; Cache: TTileCache);
+procedure DrawLayers(Tree: TLayerTree; const Target: TSkPixmap; Cache: TTileCache; Scale: Single);
 var
   Drawing: TLayerDrawing;
 begin
-  Drawing := TLayerDrawing.Create(Tree, Target);
+  Drawing := TLayerDrawing.Create(Tree, Target, Scale);
   Drawing.FCache := Cache;
   if Cache <> nil then
   begin
@@ -1457,7 +1473,7 @@ begin
 end;
 
 { for tests and for pages that are drawn only once }
-procedure DrawArtifact(Artifact: TPaintArtifact; const Target: TSkPixmap; Cache: TTileCache);
+procedure DrawArtifact(Artifact: TPaintArtifact; const Target: TSkPixmap; Cache: TTileCache; Scale: Single);
 var
   Pending: TPendingLayers;
   Tree: TLayerTree;
@@ -1466,7 +1482,7 @@ begin
   Pending := Layerize(Artifact);
   Tree := TLayerTree.Create(Pending, Artifact.Trees.Root);
   try
-    DrawLayers(Tree, Target, Cache);
+    DrawLayers(Tree, Target, Cache, Scale);
   finally
     Tree.Free;
     for I := 0 to High(Pending) do

@@ -33,7 +33,8 @@ uses
   blink.box_border_painter, blink.box_painter, blink.box_decoration_painter, blink.color, blink.computed_style,
   blink.css_value, blink.css_value_keywords, blink.autofocus, blink.dom, blink.shadow_elements, blink.style_color,
   blink.fill_layer, blink.form_state, blink.qualified_name, blink.font_metrics, blink.graphics_context,
-  blink.layout_geometry, blink.layout_style, blink.layout_unit, blink.nine_piece_image_painter, blink.outline_painter,
+  blink.layout_geometry, blink.layout_style, blink.layout_unit, blink.local_frame, blink.nine_piece_image_painter,
+  blink.outline_painter,
   blink.paint_layer, blink.paint_property_builder, blink.paint_property_nodes, blink.computed_style_constants,
   blink.replaced_painter, blink.scrollable_overflow, blink.svg_layout, blink.svg_layout_data, blink.svg_painter,
   blink.range, blink.scrollbar, blink.selection, blink.text_direction, blink.text_painter, blink.text_places,
@@ -62,6 +63,9 @@ type
     FSVG: TSVGPainter;
     { whose mask is drawn }
     FMasked: TLayoutObject;
+    { the block with the caret of a page that can be written in, or nil, and the place of the caret }
+    FCaretBox: TLayoutObject;
+    FCaretPlace: TBoundary;
     procedure BeginItem;
     procedure EndItem(const VisualRect: TRect; Kind: TPaintItemKind = kOrdinaryItem);
     procedure PaintTextMask(const MaskRect: TRect);
@@ -315,7 +319,15 @@ begin
   end;
   { over the text }
   if Phase = kForegroundPhase then
-    PaintCaretOf(Fragment, Data.PaintOffset);
+    if (FCaretBox <> nil) and (Fragment.LayoutObject = FCaretBox) then
+    begin
+      { this one stands in the text itself, and is scrolled with it }
+      FArtifact.State := Data.Contents;
+      PaintCaretOf(Fragment, Data.ContentsOffset);
+      FArtifact.State := Own;
+    end
+    else
+      PaintCaretOf(Fragment, Data.PaintOffset);
   { a layer does it itself, after all that is in it }
   if (Phase = kForegroundPhase) and not HasOwnLayer(Fragment) then
   begin
@@ -528,19 +540,32 @@ var
   Index, First: LongInt;
   Distance: Single;
 begin
-  { only the inner part of a text field has one }
-  if not (Fragment.LayoutObject.Node is TElement) or
+  if (FCaretBox <> nil) and (Fragment.LayoutObject = FCaretBox) then
+  begin
+    if IsCaretHidden or not Fragment.Style.IsHorizontalWritingMode or
+      (Fragment.Style.Visibility <> Kw.kVisible) then
+      Exit;
+    Host := nil;
+    Style := Fragment.Style;
+  end
+  { else only the inner part of a text field has one }
+  else if not (Fragment.LayoutObject.Node is TElement) or
     (ShadowPartOf(Fragment.LayoutObject.Node) <> TShadowPart.kInnerEditor) then
-    Exit;
-  Host := TElement(Fragment.LayoutObject.Node).ShadowHost;
-  Style := Fragment.Style;
-  { upright writing is not done yet }
-  if IsCaretHidden or not ShowsCaret(Host) or (Style.Visibility <> Kw.kVisible) or
-    not Style.IsHorizontalWritingMode then
-    Exit;
+    Exit
+  else
+  begin
+    Host := TElement(Fragment.LayoutObject.Node).ShadowHost;
+    Style := Fragment.Style;
+    { upright writing is not done yet }
+    if IsCaretHidden or not ShowsCaret(Host) or (Style.Visibility <> Kw.kVisible) or
+      not Style.IsHorizontalWritingMode then
+      Exit;
+  end;
   Caret.Width := LayoutUnit(kWidth);
   Place := Default(TBoundary);
-  if Host is TTextControl then
+  if Host = nil then
+    Place := FCaretPlace
+  else if Host is TTextControl then
   begin
     if TTextControl(Host).SelectionStart <> TTextControl(Host).SelectionEnd then
       Exit;
@@ -585,6 +610,12 @@ begin
     Caret.Height := LayoutUnit(Metrics.Height);
     { in the middle of the height of a line }
     Caret.Top := (Style.ComputedLineHeight - Caret.Height) / 2;
+    if Host = nil then
+    begin
+      { the inner part of a field has neither of them }
+      Caret.Left := Caret.Left + Fragment.Border.Left + Fragment.Padding.Left;
+      Caret.Top := Caret.Top + Fragment.Border.Top + Fragment.Padding.Top;
+    end;
   end;
   Caret := Caret + Offset;
   { it blinks, so it has a layer of its own }
@@ -1459,6 +1490,9 @@ begin
       Painter.FView := View;
       Painter.FImages := Images;
       Painter.FArtifact := Artifact;
+      if IsWindow and (WindowOf(View.Document) <> nil) and
+        not SeenCaret(WindowOf(View.Document), Painter.FCaretPlace, Painter.FCaretBox) then
+        Painter.FCaretBox := nil;
       Painter.FDecorations := TBoxDecorationPainter.Create(Images);
       Painter.FDecorations.OnPaintText := Painter.PaintTextMask;
       Painter.FDecorations.OnPaintSVGMask := Painter.PaintSVGMask;

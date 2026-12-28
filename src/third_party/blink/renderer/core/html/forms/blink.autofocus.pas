@@ -62,7 +62,7 @@ end;
 function ShowsCaret(Element: TElement): Boolean;
 begin
   Result := (Element.GetDocument.FocusedElement = Element) and IsReadWrite(Element)
-    and (IsTextField(Element) or (Element.HTMLTag = kTextareaTag));
+    and (IsTextField(Element) or not (Element.HTMLTag in [kInputTag, kSelectTag, kButtonTag]));
 end;
 
 end.

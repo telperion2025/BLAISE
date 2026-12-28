@@ -19,7 +19,7 @@ interface
 
 uses
   gfx.geometry, blink.script_wrappable, blink.heap, blink.dom, blink.local_frame, blink.range, blink.layout_result,
-  blink.form_state;
+  blink.form_state, blink.layout_object;
 
 type
   TDOMSelection = class(TScriptWrappable)
@@ -66,6 +66,21 @@ procedure RevealCaret(Field: TTextControl);
 { the place one step on }
 function StepFrom(const Place: TBoundary; Step: TCaretStep; IsForward: Boolean): TBoundary;
 
+{ The start of the next word, or that of the one before the place. }
+function WordStep(const Text: UnicodeString; Offset: LongInt; IsForward: Boolean): LongInt;
+
+{ --- parts of a page that can be written in: blink.page_editing does the writing --- }
+
+{ The outermost element around the node into which one may write just as well, or nil. With designMode it is the body. }
+function EditingHostOf(Node: TNode): TElement;
+{ the one that the keyboard writes into, or nil }
+function HostWithKeyboard(Window: TDOMWindow): TElement;
+{ Where the caret is in it: the end of the selection that moves, or the beginning of the host if the selection is
+  elsewhere. False if the keyboard writes into nothing of that kind. }
+function CaretInPage(Window: TDOMWindow; out Place: TBoundary): Boolean;
+{ The same for drawing it. Box is the block with the caret in it. False too if something is marked. }
+function SeenCaret(Window: TDOMWindow; out Place: TBoundary; out Box: TLayoutObject): Boolean;
+
 procedure RegisterSelection;
 
 implementation
@@ -73,7 +88,7 @@ implementation
 uses
   SysUtils, Math, gfx.transform, base.strings.string_view, icu.brkiter, blink.computed_style, blink.css_value_keywords,
   blink.dom_geometry, blink.element_geometry, blink.element_inner_text, blink.event, blink.event_handler,
-  blink.event_loop, blink.idl, blink.keyboard_event_manager, blink.layout_object, blink.page_layout,
+  blink.event_loop, blink.html_methods, blink.idl, blink.keyboard_event_manager, blink.page_layout,
   blink.qualified_name, blink.shadow_elements, blink.text_painter, blink.text_places, blink.v8_binding;
 
 type
@@ -445,7 +460,6 @@ begin
   Result := False;
 end;
 
-{ The start of the next word, or that of the one before the place. }
 function WordStep(const Text: UnicodeString; Offset: LongInt; IsForward: Boolean): LongInt;
 var
   Start, Stop: LongInt;
@@ -474,6 +488,11 @@ end;
 
 { --- steps --- }
 
+function IsLineBreak(Node: TNode): Boolean; inline;
+begin
+  Result := (Node is TElement) and (TElement(Node).HTMLTag = kBrTag);
+end;
+
 { the nearest block around a node }
 function BlockOf(Node: TNode): TNode;
 var
@@ -482,6 +501,72 @@ begin
   Box := LayoutObjectOf(Node);
   while (Box <> nil) and (Box.IsInline or (Box.Node = nil)) do Box := Box.Parent;
   if Box = nil then Result := Node.GetDocument.Body else Result := Box.Node;
+end;
+
+{ the next text or line break that is seen, in that direction }
+function LeafBeside(Node: TNode; IsForward: Boolean): TNode;
+begin
+  Result := Node;
+  repeat
+    if IsForward then Result := NextNode(Result) else Result := PreviousNode(Result);
+  until (Result = nil) or (LayoutObjectOf(Result) <> nil) and (Result.IsTextNode or IsLineBreak(Result));
+end;
+
+{ From the edge of a text, or from an empty line, to the next place where a caret looks different. An empty line has only
+  a line break in it, and the caret stands before that. False: the next letter follows in the same line, in the text
+  Next. }
+function StepOverEdge(const Place: TBoundary; IsForward: Boolean; out Next: TBoundary): Boolean;
+var
+  Node, Leaf: TNode;
+  Index: LongInt;
+begin
+  Next := Place;
+  Result := True;
+  Node := Place.Node;
+  if not Node.IsTextNode then
+  begin
+    Node := Node.FirstChild;
+    for Index := 1 to Place.Offset do
+      if Node <> nil then Node := Node.NextSibling;
+    { somewhere else: all goes on from the nearest text }
+    if not IsLineBreak(Node) then
+    begin
+      Next := InText(Place, IsForward);
+      Exit(not Next.Node.IsTextNode or (BlockOf(Next.Node) <> BlockOf(Place.Node)));
+    end;
+  end;
+  Leaf := LeafBeside(Node, IsForward);
+  if Leaf = nil then Exit;
+  if Leaf.IsTextNode then
+  begin
+    if IsForward then Next := BoundaryOf(Leaf, 0) else Next := BoundaryOf(Leaf, NodeLength(Leaf));
+    { behind a line break a line begins, as in another block }
+    Exit((BlockOf(Leaf) <> BlockOf(Node)) or IsForward and IsLineBreak(Node));
+  end;
+  { a line break that ends the line of the text is passed over at once }
+  if IsForward and Node.IsTextNode and (BlockOf(Leaf) = BlockOf(Node)) then
+  begin
+    Node := Leaf;
+    Leaf := LeafBeside(Node, True);
+    { nothing is behind it, and so there is no line }
+    if Leaf = nil then Exit;
+    if Leaf.IsTextNode then
+    begin
+      Next := BoundaryOf(Leaf, 0);
+      Exit;
+    end;
+  end
+  else if not IsForward then
+  begin
+    { the end of the line before }
+    Node := LeafBeside(Leaf, False);
+    if (Node <> nil) and Node.IsTextNode and (BlockOf(Node) = BlockOf(Leaf)) then
+    begin
+      Next := BoundaryOf(Node, NodeLength(Node));
+      Exit;
+    end;
+  end;
+  Next := BoundaryOf(Leaf.ParentNode, Leaf.NodeIndex);
 end;
 
 function StepFrom(const Place: TBoundary; Step: TCaretStep; IsForward: Boolean): TBoundary;
@@ -495,8 +580,14 @@ var
   Other: TBoundary;
 begin
   Page := LaidOut(Place.Node);
-  Result := InText(Place, IsForward);
-  if (Page = nil) or (Result.Node = nil) then Exit;
+  Result := Place;
+  if (Page = nil) or (Place.Node = nil) then Exit;
+  if (Step = kCharacter) and not (Place.Node.IsTextNode and
+    (IsForward and (Place.Offset < NodeLength(Place.Node)) or not IsForward and (Place.Offset > 0))) then
+  begin
+    if StepOverEdge(Place, IsForward, Result) then Exit;
+  end
+  else Result := InText(Place, IsForward);
   case Step of
     kCharacter, kWord:
       begin
@@ -550,6 +641,78 @@ begin
       if IsForward then Result := BoundaryOf(Place.Node.GetDocument.Body, NodeLength(Place.Node.GetDocument.Body))
       else Result := BoundaryOf(Place.Node.GetDocument.Body, 0);
   end;
+end;
+
+{ --- parts of a page that can be written in --- }
+
+function EditingHostOf(Node: TNode): TElement;
+var
+  E: TElement;
+begin
+  Result := nil;
+  if (Node <> nil) and not (Node is TElement) then Node := Node.ParentNode;
+  if not (Node is TElement) then Exit;
+  E := TElement(Node);
+  { what is written into a field belongs to the field }
+  if (E.HTMLTag in [kInputTag, kTextareaTag, kSelectTag, kButtonTag]) or not IsContentEditable(E) then Exit;
+  Result := E;
+  while (Result.ParentElement <> nil) and IsContentEditable(Result.ParentElement) do Result := Result.ParentElement;
+  if (Result.HTMLTag = kHtmlTag) and (Result.GetDocument.Body <> nil) then Result := Result.GetDocument.Body;
+end;
+
+function HostWithKeyboard(Window: TDOMWindow): TElement;
+var
+  Document: TDocument;
+begin
+  Result := nil;
+  if Window = nil then Exit;
+  Document := Window.Document;
+  if Document = nil then Exit;
+  if Document.FocusedElement <> nil then Result := EditingHostOf(Document.FocusedElement)
+  else if Document.IsDesignMode then Result := EditingHostOf(Document.Body);
+end;
+
+function CaretInPage(Window: TDOMWindow; out Place: TBoundary): Boolean;
+var
+  Host: TElement;
+  Inside: TBoundary;
+begin
+  Place := Default(TBoundary);
+  Host := HostWithKeyboard(Window);
+  Result := Host <> nil;
+  if not Result then Exit;
+  Place := SelectionOf(Window).Focus;
+  if (Place.Node <> nil) and Host.Contains(Place.Node) then Exit;
+  { it has the focus only since a moment ago, and nobody has clicked in it }
+  Place := BoundaryOf(Host, 0);
+  if LaidOut(Host) = nil then Exit;
+  Inside := InText(Place, True);
+  if Inside.Node.IsTextNode and Host.Contains(Inside.Node) then Place := Inside;
+end;
+
+function SeenCaret(Window: TDOMWindow; out Place: TBoundary; out Box: TLayoutObject): Boolean;
+var
+  Node: TNode;
+  Selection: TDOMSelection;
+  Index: LongInt;
+begin
+  Box := nil;
+  Result := CaretInPage(Window, Place);
+  if not Result then Exit;
+  Selection := SelectionOf(Window);
+  if (Selection.Focus.Node <> nil) and not Selection.Range.IsCollapsed then Exit(False);
+  { the child that it is before, or the last one }
+  Node := Place.Node;
+  if not Node.IsTextNode and (Node.FirstChild <> nil) then
+  begin
+    Node := Node.FirstChild;
+    for Index := 1 to Place.Offset do
+      if Node.NextSibling <> nil then Node := Node.NextSibling;
+    if LayoutObjectOf(Node) = nil then Node := Place.Node;
+  end;
+  Box := LayoutObjectOf(Node);
+  while (Box <> nil) and Box.IsInline do Box := Box.Parent;
+  Result := Box <> nil;
 end;
 
 { --- the mouse --- }
@@ -614,11 +777,20 @@ function PlaceInPage(Target: TElement; X, Y: Double): TBoundary;
 var
   Page: TPageLayout;
   Around: TNode;
+  Host: TElement;
   IsInside: Boolean;
 begin
   Result := Default(TBoundary);
   Page := LaidOut(Target);
   if Page = nil then Exit;
+  { a click into a part that can be written in stays in it, also if there is no text yet }
+  Host := EditingHostOf(Target);
+  if Host <> nil then
+  begin
+    Result := PlaceNear(Page, Host, X, Y, IsInside);
+    if Result.Node = nil then Result := BoundaryOf(Target, 0);
+    Exit;
+  end;
   Around := Target;
   while Around <> nil do
   begin
@@ -718,17 +890,28 @@ end;
 
 { --- the keys --- }
 
-{ Shift and an arrow make what is marked in the page larger or smaller. Without shift the arrows scroll. }
-function MoveFocus(Target: TNode; const Key: UnicodeString; Modifiers: TModifiers): Boolean;
+{ Shift and an arrow make what is marked in the page larger or smaller. Without shift the arrows scroll, unless there is
+  a caret that can be written at: then that moves. }
+function MoveFocus(Target: TNode; const GivenKey: UnicodeString; Modifiers: TModifiers): Boolean;
 var
   Selection: TDOMSelection;
   Step: TCaretStep;
   IsForward: Boolean;
+  Host: TElement;
+  Place, Next: TBoundary;
+  Key: UnicodeString;
 begin
   Result := False;
-  if not (TModifier.kShift in Modifiers) then Exit;
+  Key := GivenKey;
+  FromMac(Key, Modifiers);
+  if WindowOf(Target) = nil then Exit;
   Selection := SelectionOf(WindowOf(Target));
-  if (Selection.Focus.Node = nil) or Selection.Range.IsCollapsed then Exit;
+  Host := HostWithKeyboard(WindowOf(Target));
+  if Host = nil then
+  begin
+    if not (TModifier.kShift in Modifiers) then Exit;
+    if (Selection.Focus.Node = nil) or Selection.Range.IsCollapsed then Exit;
+  end;
   IsForward := (Key = 'ArrowRight') or (Key = 'ArrowDown') or (Key = 'End');
   if (Key = 'ArrowLeft') or (Key = 'ArrowRight') then Step := kCharacter
   else if (Key = 'ArrowUp') or (Key = 'ArrowDown') then Step := kLine
@@ -736,8 +919,29 @@ begin
   else Exit;
   if TModifier.kControl in Modifiers then
     if Step = kCharacter then Step := kWord else if Step = kLineEnd then Step := kAll;
-  Selection.SetEnds(Selection.Anchor, StepFrom(Selection.Focus, Step, IsForward));
   Result := True;
+  if Host = nil then
+  begin
+    Selection.SetEnds(Selection.Anchor, StepFrom(Selection.Focus, Step, IsForward));
+    Exit;
+  end;
+  if not CaretInPage(WindowOf(Target), Place) then Exit;
+  if (Selection.Focus.Node = nil) or not Host.Contains(Selection.Focus.Node) then Selection.SetEnds(Place, Place);
+  { an arrow without shift first goes to the end of what is marked on that side }
+  if not (TModifier.kShift in Modifiers) and not Selection.Range.IsCollapsed and (Step = kCharacter) then
+  begin
+    if IsForward then Next := Selection.Range.Last else Next := Selection.Range.First;
+  end
+  else if Step = kAll then
+  begin
+    if IsForward then Next := InText(BoundaryOf(Host, NodeLength(Host)), False)
+    else Next := InText(BoundaryOf(Host, 0), True);
+  end
+  else Next := StepFrom(Place, Step, IsForward);
+  { it does not leave the part that can be written in }
+  if (Next.Node = nil) or not Host.Contains(Next.Node) then Exit;
+  if TModifier.kShift in Modifiers then Selection.SetEnds(Selection.Anchor, Next)
+  else Selection.SetEnds(Next, Next);
 end;
 
 { --- for scripts --- }

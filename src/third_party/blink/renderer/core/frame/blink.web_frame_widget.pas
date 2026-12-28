@@ -33,7 +33,13 @@ type
     FPaintedSheets: Int64;
     FPaintedScroll, FPaintedSelection: LongInt;
     FPaintedSize: TSize;
+    { how much room there is, and how much larger than usual the page is shown in it }
+    FRoom: TSize;
+    FScreenScale, FZoom: Double;
     FTiles: TTileCache;
+    procedure SetScreenScale(Value: Double);
+    procedure SetZoom(Value: Double);
+    procedure Fit;
     function HandleScrollbars(const Event: TWindowEvent): Boolean;
     procedure HandleMouse(const Event: TWindowEvent; X, Y: LongInt);
     procedure HandleKey(const Event: TWindowEvent);
@@ -41,13 +47,14 @@ type
     constructor Create(AFrame: TFrame);
     destructor Destroy; override;
     procedure Trace(Visitor: TVisitor); override;
-    { how much room the page has }
+    { How much room the page has. This and all places in the window are in the pixels of a style sheet, of which each has
+      ScreenScale pixels of the screen. The page itself gets less room than that if it is shown larger. }
     procedure Resize(Width, Height: LongInt);
     { something that somebody did. X and Y are where the corner of the page is in the window }
     procedure Handle(const Event: TWindowEvent; X, Y: LongInt);
     { something has changed since it was drawn }
     function NeedsPaint: Boolean;
-    { draws all of it. Target has the size of Resize }
+    { draws all of it. Target has the size of Resize times ScreenScale }
     procedure Paint(const Target: TSkPixmap);
     { the next Paint is needed whatever happens }
     procedure Invalidate;
@@ -58,6 +65,9 @@ type
     { the button that went down is up again, whatever the window says }
     procedure ReleaseMouse;
     property Frame: TFrame read FFrame;
+    property ScreenScale: Double read FScreenScale write SetScreenScale;
+    { 1 is the usual size }
+    property Zoom: Double read FZoom write SetZoom;
   end;
 
 implementation
@@ -67,7 +77,7 @@ uses
   blink.form_state,
   blink.fragment_painter,
   blink.keyboard_event_manager, blink.layout_object, blink.layout_style, blink.page_layout,
-  SysUtils, blaise.platform, blink.paint_artifact, blink.style_engine;
+  Math, SysUtils, blaise.platform, blink.paint_artifact, blink.style_engine;
 
 type
   Kw = TCSSValueID;
@@ -75,6 +85,9 @@ type
 constructor TWebFrameWidget.Create(AFrame: TFrame);
 begin
   FFrame := AFrame;
+  FScreenScale := 1;
+  FZoom := 1;
+  FRoom := TSize.Create(AFrame.Width, AFrame.Height);
   FTiles := TTileCache.Create;
 end;
 
@@ -94,11 +107,33 @@ end;
 
 procedure TWebFrameWidget.Resize(Width, Height: LongInt);
 begin
+  FRoom := TSize.Create(Width, Height);
+  Fit;
+end;
+
+{ Tells the page how large it is, in its own pixels, and how many pixels of the screen each of those has. }
+procedure TWebFrameWidget.Fit;
+begin
   { a page without any room cannot be laid out }
-  if Width < 1 then Width := 1;
-  if Height < 1 then Height := 1;
-  FFrame.Width := Width;
-  FFrame.Height := Height;
+  FFrame.Width := Max(1, Ceil(FRoom.Width / FZoom));
+  FFrame.Height := Max(1, Ceil(FRoom.Height / FZoom));
+  FFrame.PixelRatio := FScreenScale * FZoom;
+end;
+
+procedure TWebFrameWidget.SetScreenScale(Value: Double);
+begin
+  if Value = FScreenScale then Exit;
+  FScreenScale := Value;
+  Fit;
+  Invalidate;
+end;
+
+procedure TWebFrameWidget.SetZoom(Value: Double);
+begin
+  if Value = FZoom then Exit;
+  FZoom := Value;
+  Fit;
+  Invalidate;
 end;
 
 function ModifiersOf(const Event: TWindowEvent): TModifiers;
@@ -159,8 +194,8 @@ const
 var
   Input: TPointerInput;
 begin
-  FMouseX := Event.X - X;
-  FMouseY := Event.Y - Y;
+  FMouseX := Floor((Event.X - X) / FZoom);
+  FMouseY := Floor((Event.Y - Y) / FZoom);
   FHasMouse := True;
   if HandleScrollbars(Event) then Exit;
   Input := PointerInput(TPointerKind.kMouse, FMouseX, FMouseY);
@@ -178,7 +213,8 @@ begin
     kMouseMove: PointerMoves(FFrame, Input);
     kMouseDown: PointerGoesDown(FFrame, Input);
     kMouseUp: PointerGoesUp(FFrame, Input);
-    kMouseWheel: WheelTurns(FFrame, FMouseX, FMouseY, Event.DeltaX, Event.DeltaY, Input.Modifiers);
+    kMouseWheel: WheelTurns(FFrame, FMouseX, FMouseY, Event.DeltaX / FZoom, Event.DeltaY / FZoom,
+      Input.Modifiers);
   end;
 end;
 
@@ -263,7 +299,7 @@ begin
     try
       PaintPage(Layout.View, Layout.Result_.Box, Layout.Engine.Images, Artifact, True);
       T3 := PlatformMicros;
-      DrawArtifact(Artifact, Target, FTiles);
+      DrawArtifact(Artifact, Target, FTiles, FFrame.PixelRatio);
       T4 := PlatformMicros;
       if GetEnvironmentVariable('BLAISE_TIMES') = '1' then
         WriteLn(ErrOutput, 'style ', T1 - T0, ' layout ', T2 - T1, ' paint ', T3 - T2, ' draw ', T4 - T3, ' tiles ',

@@ -68,7 +68,9 @@ type
     { stands in for all that are on their way }
     FNotYet: TImageResource;
     FBrokenImage: TImageResource;
+    FPixelRatio: Double;
   public
+    constructor Create;
     procedure Trace(Visitor: TVisitor); override;
     function Load(const Url: TGURL): TImageResource;
     { nil if it was not asked for }
@@ -77,6 +79,8 @@ type
     function BrokenImage: TImageResource;
     { one of CSS. nil if it is made, such as a gradient. Scale is how many of its pixels are one of CSS }
     function ImageOf(Value: TCSSValue; out Scale: Double): TImageResource;
+    { how many pixels of the screen one of a style sheet has, for choosing from image-set() }
+    property PixelRatio: Double read FPixelRatio write FPixelRatio;
     { True if it is on its way and must not be waited for. Then something without a size is shown until it is there }
     property OnComesLater: TComesLater read FOnComesLater write FOnComesLater;
     property OnLoadImage: TLoadImage read FOnLoadImage write FOnLoadImage;
@@ -341,6 +345,12 @@ begin
   Result := FBrokenImage;
 end;
 
+constructor TImageLoader.Create;
+begin
+  inherited Create;
+  FPixelRatio := 1;
+end;
+
 { For a value of CSS. image-set() names several for screens of different density, and Scale says how much too large the
   one chosen is. }
 function TImageLoader.ImageOf(Value: TCSSValue; out Scale: Double): TImageResource;
@@ -351,7 +361,7 @@ begin
   Result := nil;
   if Value is TCSSImageSetValue then
   begin
-    Option := TCSSImageSetValue(Value).GetBestOption(1, nil);
+    Option := TCSSImageSetValue(Value).GetBestOption(FPixelRatio, nil);
     if Option = nil then
       Exit;
     Scale := Option.Resolution.ComputeDotsPerPixel(nil);

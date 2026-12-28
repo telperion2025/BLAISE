@@ -154,6 +154,16 @@ end;
 
 { --- for scripts --- }
 
+{ Those commands that do what a key does. '' for all others. }
+function TypeOfCommand(const Name: UnicodeString): UnicodeString;
+begin
+  if Name = 'delete' then Result := 'deleteContentBackward'
+  else if Name = 'forwarddelete' then Result := 'deleteContentForward'
+  else if Name = 'insertparagraph' then Result := 'insertParagraph'
+  else if Name = 'insertlinebreak' then Result := 'insertLineBreak'
+  else Result := '';
+end;
+
 { Copying and cutting need something that the user has just done. }
 procedure ExecCommand(C: TCall);
 var
@@ -175,7 +185,9 @@ begin
     if IsWritable(TElement(CommandTarget(Window))) then
       C.ReturnFlag(EditField(TElement(CommandTarget(Window)), 'insertText', C.Text(2)))
     else
-      C.ReturnFlag(Assigned(EditsPage) and EditsPage(CommandTarget(Window), 'insertText', C.Text(2)));
+      C.ReturnFlag(Assigned(EditsPage) and EditsPage(CommandTarget(Window), 'insertText', C.Text(2)))
+  else if (TypeOfCommand(Name) <> '') and Assigned(EditsPage) then
+    C.ReturnFlag(EditsPage(CommandTarget(Window), TypeOfCommand(Name), ''));
 end;
 
 procedure IsCommandThere(C: TCall);
@@ -183,7 +195,8 @@ var
   Name: UnicodeString;
 begin
   Name := ToAsciiLowerString(C.Text(0));
-  C.ReturnFlag((Name = 'copy') or (Name = 'cut') or (Name = 'selectall') or (Name = 'inserttext'));
+  C.ReturnFlag((Name = 'copy') or (Name = 'cut') or (Name = 'selectall') or (Name = 'inserttext') or
+    (TypeOfCommand(Name) <> ''));
 end;
 
 procedure GetClipboard(C: TCall);

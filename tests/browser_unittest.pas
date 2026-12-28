@@ -18,7 +18,8 @@ uses
   base.strings.string_view, base.content_hash, url.gurl, net.net_errors, components.autocomplete_input,
   components.localized_error, ui.keycode_converter, ui.platform_window, blink.fetcher, chrome.downloads,
   chrome.popup, page_scripts_unittest, SysUtils, gfx.geometry, blink.atomic_string, blink.dom, blink.element_geometry,
-  blink.event_handler, blink.form_state, blink.local_frame, blink.shadow_elements, blaise.testing;
+  blink.event_handler, blink.form_state, blink.local_frame, blink.shadow_elements, blink.web_frame_widget,
+  skia.pixmap, blaise.testing;
 
 procedure Expect(const Typed: UnicodeString; const Wanted: RawByteString);
 begin
@@ -82,6 +83,11 @@ begin
   { ´ alone, which goes onto the next letter }
   EXPECT_EQ(UnicodeString('Dead'), KeyFromKeySym($FE51, Accent));
   EXPECT_EQ($0301, Ord(Accent));
+  EXPECT_EQ(UnicodeString('é'), WithAccent(Accent, 'e'));
+  EXPECT_EQ(UnicodeString('Ü'), WithAccent(#$0308, 'U'));
+  { there is no such letter }
+  EXPECT_EQ(UnicodeString('´x'), WithAccent(Accent, 'x'));
+  EXPECT_EQ(UnicodeString('´'), WithAccent(Accent, ' '));
 end;
 
 { the address in the page is only a text, whatever is in it }
@@ -372,10 +378,87 @@ begin
   EXPECT_EQ('', Value('search'));
 end;
 
+{ On a screen with small pixels, or when somebody makes the page larger, each pixel of the page is drawn with several of
+  the screen. The page has less room then, and finds out by devicePixelRatio and by media queries. }
+procedure LargerPages;
+const
+  kPage: UnicodeString = '<!DOCTYPE html><style>html{background:white}body{margin:0}' +
+    '#a{position:absolute;left:5px;top:5px;width:10px;height:10px;background:#f00}' +
+    '#b{position:absolute;right:0;top:0;width:5px;height:5px;background:#00f}' +
+    '@media (min-resolution:2dppx){#a{background:#0f0}}</style><div id="a"></div><div id="b"></div>';
+  kWhite = $FFFFFFFF;
+  kRed = $FFFF0000;
+  kGreen = $FF00FF00;
+  kBlue = $FF0000FF;
+var
+  Frame: TFrame;
+  Widget: TWebFrameWidget;
+  Pixels: TSkBitmap;
+  Event: TWindowEvent;
+
+  procedure Look(X, Y: LongInt; Wanted: LongWord; const What: string);
+  begin
+    { they are in memory as blue, green, red }
+    EXPECT_EQ(Int64(Wanted), Int64(PLongWord(Pixels.Pixmap.Pixels)[Y * Pixels.Pixmap.Width + X]), What);
+  end;
+
+begin
+  PrepareCore;
+  Frame := TFrame.Create(nil, nil, '');
+  Frame.LeaveGroup;
+  Frame.Window.Document.ReplaceAll(nil);
+  OpenDocument(Frame.Window);
+  Frame.Window.Parser.Append(kPage);
+  Frame.Window.Parser.Finish;
+  Widget := TWebFrameWidget.Create(Frame);
+  Widget.Resize(100, 50);
+  Pixels.Allocate(100, 50);
+  Widget.Paint(Pixels.Pixmap);
+  Look(4, 4, kWhite, 'before the box');
+  Look(5, 5, kRed, 'its corner');
+  Look(14, 14, kRed, 'its other corner');
+  Look(15, 15, kWhite, 'behind it');
+  { a screen with twice as many pixels: the page has as much room as before }
+  Widget.ScreenScale := 2;
+  EXPECT_TRUE(Widget.NeedsPaint);
+  EXPECT_EQ(100, Frame.Width);
+  Pixels.Allocate(200, 100);
+  Widget.Paint(Pixels.Pixmap);
+  Look(9, 9, kWhite, 'before the box, twice as large');
+  Look(10, 10, kGreen, 'its corner, and the media query has seen it');
+  Look(29, 29, kGreen, 'its other corner');
+  Look(30, 30, kWhite, 'behind it');
+  Look(190, 9, kBlue, 'the one on the right');
+  Look(189, 9, kWhite, 'beside that');
+  { and then it is made larger, so there is less room }
+  Widget.Zoom := 2;
+  EXPECT_EQ(50, Frame.Width);
+  EXPECT_EQ(25, Frame.Height);
+  Widget.Paint(Pixels.Pixmap);
+  Look(19, 19, kWhite, 'before the box, four times as large');
+  Look(20, 20, kGreen, 'its corner');
+  Look(59, 59, kGreen, 'its other corner');
+  Look(60, 60, kWhite, 'behind it');
+  Look(180, 19, kBlue, 'the one on the right');
+  { the mouse is in the pixels of the window, where the box now goes from 10 to 30 }
+  Event := Default(TWindowEvent);
+  Event.Kind := kMouseMove;
+  Event.X := 29;
+  Event.Y := 40 + 29;
+  Widget.Handle(Event, 0, 40);
+  EXPECT_TRUE(Widget.ElementUnderMouse <> nil);
+  EXPECT_EQ('a', UTF8Encode(Widget.ElementUnderMouse.GetIdAttribute.Text));
+  Event.X := 31;
+  Widget.Handle(Event, 0, 40);
+  EXPECT_EQ('', UTF8Encode(Widget.ElementUnderMouse.GetIdAttribute.Text));
+  Pixels := Default(TSkBitmap);
+end;
+
 procedure RegisterPageTests;
 begin
   TEST('Popup', 'ListWithKeys', ListWithKeys);
   TEST('ControlMouse', 'AllOfThem', ControlsWithTheMouse);
+  TEST('WebFrameWidget', 'LargerPages', LargerPages);
 end;
 
 procedure RegisterTests;

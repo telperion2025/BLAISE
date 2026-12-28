@@ -33,12 +33,18 @@ jobs:
             mkdir out/$d
             find build/$d -maxdepth 1 \( -name 'unittests*' -o -name 'blaise*' \) -type f -exec cp {} out/$d/ \;
           done
+          tools/macos/app.sh
+          cp -r build/macos/BLAISE.app out/
           # with the permission to run them, which an upload would lose
           tar czf programs.tar.gz -C out .
       - uses: actions/upload-artifact@v4
         with:
           name: programs
           path: programs.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BLAISE-for-macOS
+          path: build/macos/BLAISE.zip
   try:
     needs: build
     strategy:
@@ -76,6 +82,14 @@ jobs:
           # it must still be there
           kill -0 $!
           kill $!
+      - name: The program for the Finder
+        if: always() && runner.os == 'macOS'
+        run: |
+          cd ${{ matrix.folder }}
+          open ../BLAISE.app --args https://nodejs.org
+          sleep 15
+          screencapture -x app.png
+          killall blaise
       - uses: actions/upload-artifact@v4
         if: always()
         with:

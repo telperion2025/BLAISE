@@ -15,8 +15,8 @@ interface
 uses
   ui.platform_window;
 
-{ A window of that size, at a place that the system chooses. nil if there is no desktop to have it on, and Why says what
-  is wrong. }
+{ A window of that size in pixels of a style sheet, at a place that the system chooses. nil if there is no desktop to
+  have it on, and Why says what is wrong. }
 function OpenWindow(const Title: UnicodeString; Width, Height: LongInt; out Why: RawByteString): TPlatformWindow;
 
 implementation

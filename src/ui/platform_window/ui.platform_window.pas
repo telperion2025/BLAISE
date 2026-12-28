@@ -5,7 +5,8 @@
   There is a unit blaise.window for each system, whose OpenWindow makes one. It may be the X Window System behind it,
   the desktop of GIOCONDA, or the windows of macOS or Windows.
 
-  What is different here: nothing calls back, except OnHeld. What somebody does with the window is asked for with Next, in
+  What is different here: nothing calls back,
+    except OnHeld. What somebody does with the window is asked for with Next, in
   the order in which it was done. The pixels are the browser's own, and Show copies them to where they are seen. }
 unit ui.platform_window;
 
@@ -44,7 +45,7 @@ type
     X, Y: LongInt;
     { as in MouseEvent: 0 left, 1 middle, 2 right, 3 back, 4 forward }
     Button: LongInt;
-    { of kMouseWheel, in pixels. Down and to the right are more than 0 }
+    { of kMouseWheel, in pixels of a style sheet, whatever Scale is. Down and to the right are more than 0 }
     DeltaX, DeltaY: Double;
     Modifiers: TWindowModifiers;
     { of a key: what it means and where it is, as in KeyboardEvent }

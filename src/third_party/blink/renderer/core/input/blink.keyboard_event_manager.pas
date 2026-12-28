@@ -55,6 +55,14 @@ procedure KeyGoesUp(Page: TFrame; const Input: TKeyInput);
 function EditField(Field: TElement; const InputType, Data: UnicodeString): Boolean;
 { somebody may write in that field now }
 function IsWritable(Field: TElement): Boolean;
+{ beforeinput or input. Only the first of them can be cancelled: then this is False }
+function SendInput(const EventType: UnicodeString; Target: TElement; const InputType, Data: UnicodeString;
+  HasData: Boolean): Boolean;
+{ On a Mac Option and the arrows go by words, and Command and the arrows to the ends of the line and of the text. This
+  makes of them what the same keys are elsewhere, where nothing changes. }
+procedure FromMac(var Key: UnicodeString; var Modifiers: TModifiers);
+{ sends all events that come before something is written. False if a script does not want it }
+function AskBeforeInput(Target: TElement; const InputType, Data: UnicodeString; HasData: Boolean): Boolean;
 { a slider or a number goes up or down by so many steps, but not beyond its ends. The page is told }
 procedure StepInput(Input: THTMLInputElement; Direction: Double);
 { to the next element that the tabulator stops at, also in other frames }
@@ -65,7 +73,7 @@ implementation
 uses
   SysUtils, Math, blink.atomic_string, blink.event, blink.focus_controller, blink.form_controls, blink.form_data,
   blink.html_dialogs, blink.html_elements, blink.idl, blink.page_layout, blink.qualified_name,
-  blink.string_functions, blink.v8_binding;
+  blink.selection, blink.string_functions, blink.v8_binding;
 
 const
   { of an arrow, as the settings of the system have it }
@@ -161,7 +169,6 @@ begin
     not IsActuallyDisabled(Field) and not Field.HasAttribute(TQualifiedName(kReadonlyAttr));
 end;
 
-{ beforeinput or input. Only the first of them can be cancelled. }
 function SendInput(const EventType: UnicodeString; Target: TElement; const InputType, Data: UnicodeString;
   HasData: Boolean): Boolean;
 var
@@ -176,6 +183,20 @@ begin
   Result := Target.DispatchEvent(E);
 end;
 
+function AskBeforeInput(Target: TElement; const InputType, Data: UnicodeString; HasData: Boolean): Boolean;
+var
+  E: TEvent;
+begin
+  Result := SendInput('beforeinput', Target, InputType, Data, HasData);
+  if not Result or not HasData then
+    Exit;
+  { An event from before beforeinput that WebKit had, and that Chromium still sends. }
+  E := TEvent.CreateOf(iTextEvent, 'textInput', True, True, True);
+  E.IsTrusted := True;
+  E.Fields.PutText('data', Data);
+  Result := Target.DispatchEvent(E);
+end;
+
 { Writes into a field in place of what is selected there, as somebody does with InputType: insertText,
   deleteContentBackward and so on. False if a script does not want it. }
 function EditField(Field: TElement; const InputType, Data: UnicodeString): Boolean;
@@ -184,7 +205,6 @@ var
   Text, Added: UnicodeString;
   Start, Stop, Most: LongInt;
   IsInsertion, HasData: Boolean;
-  E: TEvent;
 begin
   Result := False;
   Control := TTextControl(Field);
@@ -192,17 +212,8 @@ begin
   IsInsertion := Copy(InputType, 1, 6) = 'insert';
   { Events for a new line or for deleting have no text with them. }
   HasData := IsInsertion and (InputType <> 'insertLineBreak');
-  if not SendInput('beforeinput', Field, InputType, Added, HasData) then
+  if not AskBeforeInput(Field, InputType, Added, HasData) then
     Exit;
-  if HasData then
-  begin
-    { An event from before beforeinput that WebKit had, and that Chromium still sends. }
-    E := TEvent.CreateOf(iTextEvent, 'textInput', True, True, True);
-    E.IsTrusted := True;
-    E.Fields.PutText('data', Added);
-    if not Field.DispatchEvent(E) then
-      Exit;
-  end;
   { A script that heard one of the events may have disabled it. }
   if not IsWritable(Field) then
     Exit;
@@ -226,6 +237,10 @@ begin
     end
     else if (InputType = 'deleteContentForward') and (Stop < Length(Text)) then
       Inc(Stop)
+    else if InputType = 'deleteWordBackward' then
+      Start := WordStep(Text, Start, False)
+    else if InputType = 'deleteWordForward' then
+      Stop := WordStep(Text, Stop, True)
     else
       Exit(True);
   if IsInsertion then
@@ -254,13 +269,32 @@ begin
   Result := True;
 end;
 
+procedure FromMac(var Key: UnicodeString; var Modifiers: TModifiers);
+begin
+  {$ifdef DARWIN}
+  if TModifier.kAlt in Modifiers then
+    Modifiers := Modifiers - [TModifier.kAlt] + [TModifier.kControl]
+  else if TModifier.kMeta in Modifiers then
+  begin
+    Exclude(Modifiers, TModifier.kMeta);
+    if (Key = 'ArrowUp') or (Key = 'ArrowDown') then
+      Include(Modifiers, TModifier.kControl);
+    if (Key = 'ArrowLeft') or (Key = 'ArrowUp') then
+      Key := 'Home'
+    else if (Key = 'ArrowRight') or (Key = 'ArrowDown') then
+      Key := 'End';
+  end;
+  {$endif}
+end;
+
 { The arrows, Home and End. The selection has an end that stays and one that moves; without shift they fall together
   again. }
-procedure MoveInField(Control: TTextControl; const Key: UnicodeString; Modifiers: TModifiers);
+procedure MoveInField(Control: TTextControl; Key: UnicodeString; Modifiers: TModifiers);
 var
   Start, Stop, Fixed, Moving, Size: LongInt;
   Text: UnicodeString;
 begin
+  FromMac(Key, Modifiers);
   Text := Control.Value;
   Size := Length(Text);
   Start := Control.SelectionStart;
@@ -610,6 +644,20 @@ begin
     Document.ActiveElement := E;
 end;
 
+{ What Backspace and Delete take out: one letter, or a word with Control, or on a Mac with Option. }
+function WayOfDeleting(const Input: TKeyInput): UnicodeString;
+const
+  kWordKey = {$ifdef DARWIN}TModifier.kAlt{$else}TModifier.kControl{$endif};
+begin
+  Result := 'deleteContent';
+  if kWordKey in Input.Modifiers then
+    Result := 'deleteWord';
+  if Input.Key = 'Backspace' then
+    Result := Result + 'Backward'
+  else
+    Result := Result + 'Forward';
+end;
+
 { Those keys that a field uses itself, but that write nothing. True if it did something. }
 function KeyInField(Control: TTextControl; const Input: TKeyInput): Boolean;
 begin
@@ -617,10 +665,8 @@ begin
   if (Input.Key = 'ArrowLeft') or (Input.Key = 'ArrowRight') or (Input.Key = 'Home') or (Input.Key = 'End') or
     (Control.HTMLTag = kTextareaTag) and ((Input.Key = 'ArrowUp') or (Input.Key = 'ArrowDown')) then
     MoveInField(Control, Input.Key, Input.Modifiers)
-  else if Input.Key = 'Backspace' then
-    EditField(Control, 'deleteContentBackward', '')
-  else if Input.Key = 'Delete' then
-    EditField(Control, 'deleteContentForward', '')
+  else if (Input.Key = 'Backspace') or (Input.Key = 'Delete') then
+    EditField(Control, WayOfDeleting(Input), '')
   else
     Result := False;
 end;
@@ -709,8 +755,8 @@ begin
         end;
     end;
     { A part of the page that somebody may write in. }
-    if (Input.Key = 'Backspace') and Assigned(EditsPage) and EditsPage(E, 'deleteContentBackward', '') or
-      (Input.Key = 'Delete') and Assigned(EditsPage) and EditsPage(E, 'deleteContentForward', '') then
+    if ((Input.Key = 'Backspace') or (Input.Key = 'Delete')) and Assigned(EditsPage) and
+      EditsPage(E, WayOfDeleting(Input), '') then
       Exit;
     { Whatever else is typed into a field does not scroll the page. }
     if (E is TTextControl) and IsWritable(E) then

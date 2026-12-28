@@ -43,11 +43,22 @@ type
     FEvents: array of TWindowEvent;
     { all that is seen in the window, and the parts of it }
     FPixels: TSkBitmap;
+    { Everything below here is measured in the pixels of a style sheet, of which each has FScale pixels of the screen.
+      Only FPixels and FWindow are in pixels of the screen. }
+    FScale: Double;
+    FWidth, FHeight: LongInt;
+    { how much larger than usual the pages of a host are shown. A host with nothing special is not in it }
+    FZooms: array of record
+      Host: RawByteString;
+      Zoom: Double;
+    end;
     FToolbar: TToolbar;
     FTabs: array of TTab;
     FSelected: LongInt;
     { the keyboard belongs to the toolbar, and not to the page }
     FIsInToolbar: Boolean;
+    { of a dead key, waiting for the letter that it goes onto, or #0 }
+    FAccent: WideChar;
     { from where the mouse went down until it goes up again all of it belongs to that part }
     FPressed: TWebFrameWidget;
     FCursor: TWindowCursor;
@@ -71,6 +82,15 @@ type
     FNote: TPopup;
     FNoteText, FNews: UnicodeString;
     FNoteUntil: Int64;
+    { a part of the window in pixels of the screen, with those that are only partly in it }
+    function OnScreen(const Area: TRect): TRect;
+    { the other way round, for the place of the mouse }
+    procedure FromScreen(var Event: TWindowEvent);
+    procedure ShowOnScreen(const Area: TRect);
+    { makes the page that is seen larger, or smaller, or as usual with 0 }
+    procedure ChangeZoom(Steps: LongInt);
+    { gives the page the size that was chosen for its host }
+    procedure FindZoom(Widget: TWebFrameWidget);
     { without the toolbar }
     function PageArea: TRect;
     procedure ShowPopup(Popup: TPopup; Purpose: TPopupPurpose; Owner: TElement);
@@ -90,6 +110,7 @@ type
     procedure Layout;
     procedure ReadWindow;
     procedure WhileHeld;
+    procedure TakeAccent(var Event: TWindowEvent);
     procedure TakeEvents;
     procedure TakeMouse(const Event: TWindowEvent);
     { a key that means something for the browser itself. False: it is for the page }
@@ -125,7 +146,8 @@ type
 implementation
 
 uses
-  SysUtils, base.strings.string_view, blaise.platform, chrome.downloads, chrome.popup_contents, url.gurl,
+  Math, SysUtils, base.strings.string_view, blaise.platform, chrome.downloads, chrome.popup_contents,
+    ui.keycode_converter, url.gurl,
   blink.blob, blink.control_mouse, blink.element_geometry, blink.event_handler, blink.form_controls,
   blink.keyboard_event_manager, blink.selection, blink.session_history, net.stream_socket, network.url_loader,
   components.autocomplete_input, components.localized_error, blink.atomic_string, blink.autofocus,
@@ -268,13 +290,16 @@ end;
 function AreaOf(Element: TElement): TRect;
 var
   Box: TRectF;
-  X, Y: Double;
+  X, Y, Zoom: Double;
 begin
   Box := BoundingClientRect(Element);
   X := Box.X;
   Y := Box.Y;
   blink.event_handler.ToPage(WindowOf(Element), X, Y);
-  Result := TRect.Create(Round(X), Round(Y) + kToolbarHeight, Round(Box.Width), Round(Box.Height));
+  { from the pixels of the page to those of the window around it }
+  Zoom := Current.Obj.Page.Zoom;
+  Result := TRect.Create(Round(X * Zoom), Round(Y * Zoom) + kToolbarHeight, Round(Box.Width * Zoom),
+    Round(Box.Height * Zoom));
 end;
 
 function OpenList(Select: THTMLSelectElement): Boolean;
@@ -369,6 +394,7 @@ procedure OpenMenu(Page: TFrame; Target: TElement; X, Y: Double);
 var
   About: TMenuTarget;
   Popup: TPopup;
+  Zoom: Double;
   History: TSessionHistory;
 begin
   { the toolbar has none }
@@ -385,7 +411,14 @@ begin
   end;
   Popup := TPopup.CreateList(ItemsOfMenu(About));
   Current.Obj.ShowPopup(Popup, kForMenu, Target);
-  Popup.PlaceBeside(TRect.Create(Round(X), Round(Y) + kToolbarHeight, 1, 1), Current.Obj.PageArea, False);
+  Zoom := Current.Obj.Page.Zoom;
+  Popup.PlaceBeside(TRect.Create(Round(X * Zoom), Round(Y * Zoom) + kToolbarHeight, 1, 1), Current.Obj.PageArea, False);
+end;
+
+{ Pages are shown larger or smaller by their host, as in Chromium. }
+function HostOf(Widget: TWebFrameWidget): RawByteString;
+begin
+  Result := TGURL.Create(SV(UTF8Encode(Widget.Frame.Window.Document.Url))).Host;
 end;
 
 { --- TBrowser --- }
@@ -401,6 +434,7 @@ end;
 constructor TBrowser.Create(AWindow: TPlatformWindow);
 begin
   FWindow := AWindow;
+  FScale := 1;
   Current.Obj := Self;
   ErrorPage := MakeErrorPage;
   ShowsScrollbars := True;
@@ -436,7 +470,72 @@ end;
 
 function TBrowser.PageArea: TRect;
 begin
-  Result := TRect.Create(0, kToolbarHeight, FWindow.Width, FWindow.Height - kToolbarHeight);
+  Result := TRect.Create(0, kToolbarHeight, FWidth, FHeight - kToolbarHeight);
+end;
+
+function TBrowser.OnScreen(const Area: TRect): TRect;
+begin
+  Result := TRect.Bounds(Floor(Area.X * FScale), Floor(Area.Y * FScale), Ceil(Area.Right * FScale),
+    Ceil(Area.Bottom * FScale));
+  Result.Intersect(TRect.Create(0, 0, FWindow.Width, FWindow.Height));
+end;
+
+procedure TBrowser.FromScreen(var Event: TWindowEvent);
+begin
+  Event.X := Floor(Event.X / FScale);
+  Event.Y := Floor(Event.Y / FScale);
+end;
+
+procedure TBrowser.ShowOnScreen(const Area: TRect);
+begin
+  FWindow.Show(FPixels.Pixmap.Pixels, FWindow.Width * 4, OnScreen(Area));
+end;
+
+{ The steps are those of Chromium. }
+procedure TBrowser.ChangeZoom(Steps: LongInt);
+const
+  kZooms: array[0..16] of Double = (0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5);
+  kUsual = 7;
+var
+  I, J: LongInt;
+  Host: RawByteString;
+begin
+  I := kUsual;
+  if Steps <> 0 then
+  begin
+    for J := 0 to High(kZooms) do
+      if Page.Zoom >= kZooms[J] then I := J;
+    I := EnsureRange(I + Steps, 0, High(kZooms));
+  end;
+  Host := HostOf(Page);
+  for J := High(FZooms) downto 0 do
+    if FZooms[J].Host = Host then Delete(FZooms, J, 1);
+  if I <> kUsual then
+  begin
+    SetLength(FZooms, Length(FZooms) + 1);
+    FZooms[High(FZooms)].Host := Host;
+    FZooms[High(FZooms)].Zoom := kZooms[I];
+  end;
+  { what lies on the page has lost its place }
+  if (FPopup <> nil) and not FPopup.IsModal then ClosePopup;
+  for J := 0 to High(FTabs) do FindZoom(FTabs[J].Widget);
+  Announce(UnicodeString(IntToStr(Round(kZooms[I] * 100))) + ' %');
+end;
+
+procedure TBrowser.FindZoom(Widget: TWebFrameWidget);
+var
+  I: LongInt;
+  Host: RawByteString;
+  Zoom: Double;
+begin
+  Zoom := 1;
+  if FZooms <> nil then
+  begin
+    Host := HostOf(Widget);
+    for I := 0 to High(FZooms) do
+      if FZooms[I].Host = Host then Zoom := FZooms[I].Zoom;
+  end;
+  Widget.Zoom := Zoom;
 end;
 
 procedure TBrowser.ShowPopup(Popup: TPopup; Purpose: TPopupPurpose; Owner: TElement);
@@ -649,6 +748,10 @@ end;
 { Gives each part of the window its place. Pages that are not seen get their size when they are. }
 procedure TBrowser.Layout;
 begin
+  { In quarters, so that the edge of the toolbar lies between two pixels. Nothing gets smaller than usual. }
+  FScale := Max(1, Round(FWindow.Scale * 4) / 4);
+  FWidth := Ceil(FWindow.Width / FScale);
+  FHeight := Ceil(FWindow.Height / FScale);
   { a list that has lost its place goes; a question gets a new one }
   if (FPopup <> nil) and not FPopup.IsModal then ClosePopup;
   if FPopup <> nil then FPopup.PlaceAtTop(PageArea);
@@ -657,12 +760,14 @@ begin
   if (FPixels.Pixmap.Width <> FWindow.Width) or (FPixels.Pixmap.Height <> FWindow.Height) then
     FPixels.Allocate(FWindow.Width, FWindow.Height);
   { a new window that a page opens is as large as this one }
-  WindowWidth := FWindow.Width;
-  WindowHeight := FWindow.Height - kToolbarHeight;
-  FToolbar.Widget.Resize(FWindow.Width, kToolbarHeight);
+  WindowWidth := FWidth;
+  WindowHeight := FHeight - kToolbarHeight;
+  FToolbar.Widget.ScreenScale := FScale;
+  FToolbar.Widget.Resize(FWidth, kToolbarHeight);
   if FTabs <> nil then
   begin
-    Page.Resize(FWindow.Width, FWindow.Height - kToolbarHeight);
+    Page.ScreenScale := FScale;
+    Page.Resize(FWidth, FHeight - kToolbarHeight);
     Page.Invalidate;
   end;
   FToolbar.Widget.Invalidate;
@@ -789,7 +894,7 @@ function TBrowser.TakeShortcut(const Event: TWindowEvent): Boolean;
 var
   Key: UnicodeString;
   { the key with which shortcuts are written: Control, and Command on a Mac }
-  HasMain, HasShift: Boolean;
+  HasMain, HasShift, IsAlt: Boolean;
 begin
   Result := False;
   if Event.Kind <> kKeyDown then Exit;
@@ -797,18 +902,28 @@ begin
   HasMain := Event.Modifiers * [kWithControl, kWithAlt,
     kWithMeta] = [{$ifdef DARWIN}kWithMeta{$else}kWithControl{$endif}];
   HasShift := kWithShift in Event.Modifiers;
+  { on a Mac that key writes other characters, and goes through a text by words }
+  IsAlt := {$ifdef DARWIN}False{$else}Event.Modifiers = [kWithAlt]{$endif};
   Result := True;
   if HasMain and (Key = 't') then AddTab('')
   else if HasMain and ((Key = 'w') or (Key = 'f4')) then CloseTab(FSelected)
-  else if HasMain and (Key = 'l') or (Event.Modifiers = [kWithAlt]) and (Key = 'd') or (Event.Modifiers = []) and
+  else if HasMain and (Key = 'l') or IsAlt and (Key = 'd') or (Event.Modifiers = []) and
     (Key = 'f6') then
   begin
     FIsInToolbar := True;
     FToolbar.EditAddress;
   end
+  { the plus is often on a key that needs Shift, or is the one with the equals sign }
+  else if HasMain and ((Key = '+') or (Key = '=')) then ChangeZoom(1)
+  else if HasMain and (Key = '-') then ChangeZoom(-1)
+  else if HasMain and (Key = '0') then ChangeZoom(0)
   else if HasMain and (Key = 'r') or (Key = 'f5') then Page.Frame.Reload
-  else if (Event.Modifiers = [kWithAlt]) and (Key = 'arrowleft') then Page.Frame.Traverse(-1)
-  else if (Event.Modifiers = [kWithAlt]) and (Key = 'arrowright') then Page.Frame.Traverse(1)
+  else if IsAlt and (Key = 'arrowleft') then Page.Frame.Traverse(-1)
+  else if IsAlt and (Key = 'arrowright') then Page.Frame.Traverse(1)
+  {$ifdef DARWIN}
+  else if HasMain and (Key = '[') then Page.Frame.Traverse(-1)
+  else if HasMain and (Key = ']') then Page.Frame.Traverse(1)
+  {$endif}
   else if (kWithControl in Event.Modifiers) and (Key = 'tab') then
   begin
     if HasShift then SelectTab((FSelected + High(FTabs)) mod Length(FTabs))
@@ -854,6 +969,12 @@ begin
   Part := FPressed;
   if Part = nil then
     if Event.Y < kToolbarHeight then Part := FToolbar.Widget else Part := Page;
+  { the wheel with Control makes the page larger or smaller }
+  if (Event.Kind = kMouseWheel) and (Part = Page) and (Event.Modifiers = [kWithControl]) then
+  begin
+    if Event.DeltaY < 0 then ChangeZoom(1) else if Event.DeltaY > 0 then ChangeZoom(-1);
+    Exit;
+  end;
   if Part = Page then Other := FToolbar.Widget else Other := Page;
   { buttons for going back and forward that some mice have }
   if (Event.Kind = kMouseDown) and (Event.Button in [3, 4]) then
@@ -877,6 +998,21 @@ begin
   if Event.Kind <> kMouseLeave then FCursor := Part.Cursor;
 end;
 
+{ A dead key writes nothing. The letter after it is changed. }
+procedure TBrowser.TakeAccent(var Event: TWindowEvent);
+begin
+  if Event.Kind <> kKeyDown then Exit;
+  if Event.Accent <> #0 then FAccent := Event.Accent
+  else if FAccent <> #0 then
+  begin
+    { a key such as Shift is only on the way to the letter }
+    if (Event.Key = 'Shift') or (Event.Key = 'AltGraph') or (Event.Key = 'CapsLock') then Exit;
+    if (Length(Event.Key) = 1) and (Event.Modifiers * [kWithControl, kWithMeta] = []) then
+      Event.Key := WithAccent(FAccent, Event.Key);
+    FAccent := #0;
+  end;
+end;
+
 procedure TBrowser.TakeEvents;
 var
   Events: array of TWindowEvent;
@@ -898,12 +1034,14 @@ begin
       kKeyDown, kKeyUp:
       begin
         ShowCaret;
+        TakeAccent(Events[I]);
         if FPopup <> nil then FPopup.Handle(Events[I])
         else if not TakeShortcut(Events[I]) then
           if FIsInToolbar then FToolbar.Widget.Handle(Events[I], 0, 0) else Page.Handle(Events[I], 0, kToolbarHeight);
       end;
     else
       if Events[I].Kind = kMouseDown then ShowCaret;
+      FromScreen(Events[I]);
       TakeMouse(Events[I]);
     end;
     if (FPopup <> nil) and FPopup.IsDone and not FPopup.IsModal then FinishPopup;
@@ -930,7 +1068,10 @@ begin
     { beside the one that has opened it }
     Insert(Tab, FTabs, FSelected + 1);
     if Pages.Obj.Frames[I].IsInBackground then
-      Tab.Widget.Resize(FWindow.Width, FWindow.Height - kToolbarHeight)
+    begin
+      Tab.Widget.ScreenScale := FScale;
+      Tab.Widget.Resize(FWidth, FHeight - kToolbarHeight);
+    end
     else
       SelectTab(FSelected + 1);
   end;
@@ -949,6 +1090,7 @@ begin
   for I := 0 to High(FTabs) do
   begin
     FTabs[I].FindIcon;
+    FindZoom(FTabs[I].Widget);
     Look.Tabs[I].Title := FTabs[I].Title;
     Look.Tabs[I].Icon := FTabs[I].Icon;
     Look.Tabs[I].IsLoading := FTabs[I].IsLoading;
@@ -1049,21 +1191,21 @@ var
 
   { True if it was drawn }
   function PaintPart(Widget: TWebFrameWidget; const Area: TRect): Boolean;
+  var
+    Place: TRect;
   begin
     Result := Widget.NeedsPaint and (Area.Height > 0) and (Area.Width > 0);
     if not Result then Exit;
-    Widget.Paint(FPixels.Pixmap.Subset(TSkIRect.MakeXYWH(Area.X, Area.Y, Area.Width, Area.Height)));
-  end;
-
-  procedure Show(const Area: TRect);
-  begin
-    FWindow.Show(FPixels.Pixmap.Pixels, FWindow.Width * 4, Area);
+    Place := OnScreen(Area);
+    { a list or a line of text may be new, and does not know yet what the screen is like }
+    Widget.ScreenScale := FScale;
+    Widget.Paint(FPixels.Pixmap.Subset(TSkIRect.MakeXYWH(Place.X, Place.Y, Place.Width, Place.Height)));
   end;
 
 begin
   Start := PlatformMicros;
-  if PaintPart(FToolbar.Widget, TRect.Create(0, 0, FWindow.Width, kToolbarHeight)) then
-    Show(TRect.Create(0, 0, FWindow.Width, kToolbarHeight));
+  if PaintPart(FToolbar.Widget, TRect.Create(0, 0, FWidth, kToolbarHeight)) then
+    ShowOnScreen(TRect.Create(0, 0, FWidth, kToolbarHeight));
   { What lies on the page is drawn again after it, and both go to the window at once, so that nothing flickers. }
   IsNew := PaintPart(Page, PageArea);
   if IsNew then
@@ -1071,9 +1213,9 @@ begin
     if FPopup <> nil then FPopup.Widget.Invalidate;
     if FNote <> nil then FNote.Widget.Invalidate;
   end;
-  if (FNote <> nil) and PaintPart(FNote.Widget, FNote.Area) and not IsNew then Show(FNote.Area);
-  if (FPopup <> nil) and PaintPart(FPopup.Widget, FPopup.Area) and not IsNew then Show(FPopup.Area);
-  if IsNew then Show(PageArea);
+  if (FNote <> nil) and PaintPart(FNote.Widget, FNote.Area) and not IsNew then ShowOnScreen(FNote.Area);
+  if (FPopup <> nil) and PaintPart(FPopup.Widget, FPopup.Area) and not IsNew then ShowOnScreen(FPopup.Area);
+  if IsNew then ShowOnScreen(PageArea);
   Took := PlatformMicros - Start;
   FTook := Took;
   FNextPaint := Start + kFrame;

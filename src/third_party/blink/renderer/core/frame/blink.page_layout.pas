@@ -66,6 +66,8 @@ type
     FBuilder: TObject;
     FResult: TLayoutResult;
     FSize: TSize;
+    { pixels of the screen for one of a style sheet, when the engine was made }
+    FPixelRatio: Double;
     { What DOMVersion was when the styles and the boxes were made. If it is another one by now, they are out of date.
       The same goes for the style sheets, the scrolling and the pieces. }
     FStyleVersion, FLayoutVersion: QWord;
@@ -260,6 +262,12 @@ begin
   Result := TSize.Create(Size.Width.Round, Size.Height.Round);
 end;
 
+{ The same for a page and all the frames in it. }
+function PixelRatioOf(Window: TDOMWindow): Double;
+begin
+  if Window.Frame = nil then Result := 1 else Result := Window.Frame.Top.PixelRatio;
+end;
+
 { --- TPageLayout --- }
 
 constructor TPageLayout.Create(AWindow: TDOMWindow);
@@ -452,13 +460,16 @@ begin
   end;
   Url := BaseUrl(FWindow.Document);
   if (FEngine = nil) or (FDocument <> FWindow.Document) or (NewSize <> FSize) or (Url <> FEngine.GivenUrl) or
+    (FPixelRatio <> PixelRatioOf(FWindow)) or
     (FEngine.IsQuirky <> FWindow.Document.InQuirksMode) then
   begin
     IsSameDocument := FDocument = FWindow.Document;
     FDocument := FWindow.Document;
     FSize := NewSize;
+    FPixelRatio := PixelRatioOf(FWindow);
     { What media queries ask for. }
     Data := TMediaValuesData.Create(FSize.Width, FSize.Height);
+    Data.DevicePixelRatio := FPixelRatio;
     Before := FEngine;
     FEngine := TStyleEngine.Create(FDocument, Url, Data);
     { what has the attribute autofocus gets it with the events that belong to that }
@@ -477,6 +488,7 @@ begin
     FEngine.OnLoadStyleSheet := LoadStyleSheet;
     FEngine.FontSelector.Loader.OnLoadFont := LoadFont;
     FEngine.Images.OnLoadImage := LoadImage;
+    FEngine.Images.PixelRatio := FPixelRatio;
     FEngine.FontSelector.Loader.OnComesLater := FontComesLater;
     FEngine.Images.OnComesLater := ImageComesLater;
     { So the style sheets are looked at in any case. }
@@ -515,7 +527,7 @@ begin
   NewSize := SizeOfWindow(FWindow);
   { This is the usual case: a script asks for many things one after the other and changes nothing in between. }
   if (FEngine <> nil) and (FDocument = FWindow.Document) and (FStyleVersion = VersionOf(FDocument)) and
-    (FSheetsVersion = StyleSheetsVersion) and (NewSize = FSize) then
+    (FSheetsVersion = StyleSheetsVersion) and (NewSize = FSize) and (FPixelRatio = PixelRatioOf(FWindow)) then
     Exit;
   FIsUpdating := True;
   EnsureEngine;
@@ -737,6 +749,18 @@ begin
   end;
 end;
 
+{ Is the point in an area? The left and the upper edge of a rectangle belong to it, and the right and the lower one do
+  not, so of two that stand side by side only one is hit. One that is turned has all its edges. }
+function IsPointIn(const Quad: TQuadF; const Point: TPointF): Boolean;
+var
+  Bounds: TRectF;
+begin
+  Result := QuadContains(Quad, Point);
+  if not Result or (Quad[0].Y <> Quad[1].Y) or (Quad[1].X <> Quad[2].X) or (Quad[2].Y <> Quad[3].Y) then Exit;
+  Bounds := BoundsOfQuad(Quad);
+  Result := (Point.X < Bounds.Right) and (Point.Y < Bounds.Bottom);
+end;
+
 { The hit test: what is at a point, for elementFromPoint and for the mouse. All pieces are looked at, and not only those
   of the layers above, as there are never so many of them that it would matter. }
 function TPageLayout.PiecesAt(const Point: TPointF): TArray<LongInt>;
@@ -754,7 +778,7 @@ begin
   begin
     Box := FPieces[I].LayoutObject;
     { What has no area cannot be hit, and what is around it does not count here. }
-    if FPieces[I].IsOfContent or not FPieces[I].HasArea or not QuadContains(FPieces[I].Quad, Point) then Continue;
+    if FPieces[I].IsOfContent or not FPieces[I].HasArea or not IsPointIn(FPieces[I].Quad, Point) then Continue;
     { Nor can what is hidden or lets clicks through. }
     if (Box.Style.Visibility <> Kw.kVisible) or IsClickedThrough(Box.Style) then Continue;
     IsSeen := True;
@@ -762,7 +786,7 @@ begin
     Clip := FPieces[I].Clip;
     while IsSeen and (Clip >= 0) do
     begin
-      IsSeen := QuadContains(FClips[Clip].Quad, Point);
+      IsSeen := IsPointIn(FClips[Clip].Quad, Point);
       Clip := FClips[Clip].Outer;
     end;
     if not IsSeen then Continue;

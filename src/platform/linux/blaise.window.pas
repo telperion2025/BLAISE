@@ -14,8 +14,8 @@ interface
 uses
   ui.platform_window;
 
-{ A window of that size, at a place that the system chooses. nil if there is no desktop to have it on, and Why says what
-  is wrong. }
+{ A window of that size in pixels of a style sheet, at a place that the system chooses. nil if there is no desktop to
+  have it on, and Why says what is wrong. }
 function OpenWindow(const Title: UnicodeString; Width, Height: LongInt; out Why: RawByteString): TPlatformWindow;
 
 implementation
@@ -168,8 +168,6 @@ var
 begin
   inherited Create;
   FX := X;
-  FWidth := AWidth;
-  FHeight := AHeight;
   FNames.Protocols := X.Atom('WM_PROTOCOLS');
   FNames.DeleteWindow := X.Atom('WM_DELETE_WINDOW');
   FNames.NetName := X.Atom('_NET_WM_NAME');
@@ -181,6 +179,8 @@ begin
   FNames.Kind := X.Atom('_NET_WM_WINDOW_TYPE');
   FNames.KindNormal := X.Atom('_NET_WM_WINDOW_TYPE_NORMAL');
   ReadScale;
+  FWidth := Round(AWidth * FScale);
+  FHeight := Round(AHeight * FScale);
   { With the extension for keyboards a key that is held only goes down again and again, and does not come up in between.
     And the state then says which group of letters is chosen. }
   Xkb := X.Extension('XKEYBOARD');

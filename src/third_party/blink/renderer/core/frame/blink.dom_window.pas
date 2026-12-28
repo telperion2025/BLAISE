@@ -765,8 +765,11 @@ end;
 { innerWidth. All pages are laid out in one size here; the program sets it in WindowWidth. }
 procedure GetWidth(C: TCall); begin C.ReturnInt(WindowWidth); end;
 procedure GetHeight(C: TCall); begin C.ReturnInt(WindowHeight); end;
-{ devicePixelRatio: one point of CSS is one point of the picture. }
-procedure GetOne(C: TCall); begin C.ReturnInt(1); end;
+{ devicePixelRatio: pixels of the screen for one of a style sheet. }
+procedure GetPixelRatio(C: TCall);
+begin
+  if This_(C).Frame <> nil then C.ReturnNumber(This_(C).Frame.Top.PixelRatio) else C.ReturnInt(0);
+end;
 { Is the page from https or from this computer? Some interfaces exist only then. }
 procedure GetSecure(C: TCall); begin C.ReturnFlag(C.Realm.IsSecure); end;
 
@@ -2053,7 +2056,7 @@ begin
   Getter(Window_screenY, GetOuter);
   Getter(Window_screenLeft, GetOuter);
   Getter(Window_screenTop, GetOuter);
-  Getter(Window_devicePixelRatio, GetOne);
+  Getter(Window_devicePixelRatio, GetPixelRatio);
   Getter(Window_offscreenBuffering, GetTrue);
   RealmOfOther := RealmOfPart;
   IsForeign := IsOfOther;

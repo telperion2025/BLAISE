@@ -41,8 +41,16 @@ function UnicodeFromKeySym(KeySym: LongWord): WideChar;
 { What the key means, as KeyboardEvent.key says it: a letter, a name such as Enter, or Dead. Accent is then what it puts
   on the next letter, and else #0. 'Unidentified' if the number is not known. }
 function KeyFromKeySym(KeySym: LongWord; out Accent: WideChar): UnicodeString;
+{ What a dead key and the key after it write together. Accent is a character that goes onto the one before it, such as
+  $0301, and Key a letter: e gives é. If there is no such letter, both stand beside each other, and
+    with a space only the
+  accent is left. }
+function WithAccent(Accent: WideChar; const Key: UnicodeString): UnicodeString;
 
 implementation
+
+uses
+  icu.normalizer2;
 
 {$I ui.key_tables.inc}
 
@@ -146,6 +154,24 @@ begin
     Result := 'Unidentified'
   else
     Result := Letter;
+end;
+
+function WithAccent(Accent: WideChar; const Key: UnicodeString): UnicodeString;
+const
+  { the ones that go onto a letter, and the same with a place of their own }
+  kAlone: array[0..12, 0..1] of Word = (($300, $60), ($301, $B4), ($302, $5E), ($303, $7E), ($304, $AF), ($306, $2D8),
+    ($307, $2D9), ($308, $A8), ($30A, $B0), ($30B, $2DD), ($30C, $2C7), ($327, $B8), ($328, $2DB));
+var
+  Together: LongInt;
+  I: LongInt;
+begin
+  Together := -1;
+  if Length(Key) = 1 then Together := ComposePair(Ord(Key[1]), Ord(Accent));
+  if (Together > 0) and (Together < $10000) then Exit(WideChar(Together));
+  Result := '';
+  for I := 0 to High(kAlone) do
+    if kAlone[I, 0] = Ord(Accent) then Result := WideChar(kAlone[I, 1]);
+  if Key <> ' ' then Result := Result + Key;
 end;
 
 end.

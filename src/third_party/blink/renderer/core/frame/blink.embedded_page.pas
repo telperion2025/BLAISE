@@ -258,6 +258,7 @@ begin
   { The inner page gets everything from where the outer one gets it. }
   FEngine.MayHaveFocus := False;
   FEngine.Images.OnLoadImage := FOuter.Images.OnLoadImage;
+  FEngine.Images.PixelRatio := FOuter.Images.PixelRatio;
   FEngine.FontSelector.Loader.OnLoadFont := FOuter.FontSelector.Loader.OnLoadFont;
   FEngine.UpdateActiveStyle;
   FEngine.RecalcStyle;
