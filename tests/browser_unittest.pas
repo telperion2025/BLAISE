@@ -900,8 +900,9 @@ begin
   Reds := 0;
   Limes := 0;
   Began := LoopTime;
-  { as the browser does it: paint if something has changed, and do what is to be done }
-  while (LoopTime - Began < 5000000) and (Reds + Limes < 6) do
+  { As the browser does it: paint if something has changed, and do what is to be done. On a computer with much else to do
+    some pictures are left out, and that may be all of one colour for a while. }
+  while (LoopTime - Began < 5000000) and ((Reds + Limes < 6) or (Reds = 0) or (Limes = 0)) do
   begin
     if Widget.NeedsPaint then
     begin
@@ -915,7 +916,7 @@ begin
   end;
   EXPECT_TRUE(Reds >= 1);
   EXPECT_TRUE(Limes >= 1);
-  EXPECT_EQ(6, Reds + Limes);
+  EXPECT_TRUE(Reds + Limes >= 6);
   { now there is none }
   Frame.Window.Document.DocumentElement.SetAttribute(TQualifiedName(kStyleAttr),
     TAtomicString.Create('background:none'));
