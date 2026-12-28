@@ -17,7 +17,8 @@ implementation
 uses
   base.strings.string_view, base.content_hash, url.gurl, net.net_errors, components.autocomplete_input,
   components.localized_error, ui.keycode_converter, ui.platform_window, blink.fetcher, chrome.downloads,
-  chrome.popup, page_scripts_unittest, SysUtils, gfx.geometry, blink.atomic_string, blink.dom, blink.element_geometry,
+  chrome.popup, chrome.popup_contents, page_scripts_unittest, SysUtils, gfx.geometry, blink.atomic_string, blink.dom,
+    blink.element_geometry,
   blink.core_initializer, blink.event_handler, blink.focus_controller, blink.form_state, blink.keyboard_event_manager,
   blink.local_frame,
   blink.selection, blink.shadow_elements, blink.text_finder,
@@ -236,6 +237,54 @@ begin
   Press('Escape');
   EXPECT_TRUE(Popup.IsDone);
   EXPECT_EQ('', UTF8Encode(Popup.Choice));
+end;
+
+{ What a field for files says beside its button, and the lines of a folder. }
+procedure FieldsWithFiles;
+var
+  Frame: TFrame;
+  Document: TDocument;
+  Input: THTMLInputElement;
+
+  { the whole text of the parts of the field after its button }
+  function Shown: string;
+  begin
+    BoundingClientRect(Input);
+    Result := string(UTF8Encode(Input.ShadowRoot.TextContent));
+  end;
+
+begin
+  PrepareCore;
+  Frame := TFrame.Create(nil, nil, '');
+  Frame.LeaveGroup;
+  Frame.Width := 800;
+  Frame.Height := 600;
+  Document := Frame.Window.Document;
+  Document.ReplaceAll(nil);
+  OpenDocument(Frame.Window);
+  Frame.Window.Parser.Append('<!DOCTYPE html><form><input id=i type=file multiple></form>');
+  Frame.Window.Parser.Finish;
+  Input := THTMLInputElement(Document.GetElementById(TAtomicString.Create('i')));
+  EXPECT_EQ('No file chosen', Shown);
+  SetLength(Input.FileNames, 1);
+  Input.FileNames[0] := 'one.txt';
+  Input.NoteChange;
+  EXPECT_EQ('one.txt', Shown);
+  SetLength(Input.FileNames, 2);
+  Input.FileNames[1] := 'two.txt';
+  Input.NoteChange;
+  EXPECT_EQ('2 files', Shown);
+  Input.Reset;
+  EXPECT_EQ('No file chosen', Shown);
+
+  EXPECT_EQ('/a.txt', FileInFolder('/', 'a.txt'));
+  EXPECT_EQ('/home/a.txt', FileInFolder('/home', 'a.txt'));
+  EXPECT_EQ('/home', FolderAround('/home/somebody'));
+  EXPECT_EQ('/', FolderAround('/home'));
+  { There is a line to end with as soon as something is chosen, wherever it is. The folder need not exist for that. }
+  EXPECT_EQ('../', UTF8Encode(ItemsOfFolder('/no such folder', [])[0].Value));
+  EXPECT_EQ('./', UTF8Encode(ItemsOfFolder('/no such folder', ['/a.txt'])[0].Value));
+  EXPECT_EQ('Take these 2 files', UTF8Encode(ItemsOfFolder('/no such folder', ['/a.txt', '/b.txt'])[0].Text));
 end;
 
 { Typing into an input for a date, one key after the other. It has a value once all of its fields have something, and only
@@ -722,6 +771,7 @@ end;
 procedure RegisterPageTests;
 begin
   TEST('Popup', 'ListWithKeys', ListWithKeys);
+  TEST('FileInputType', 'Texts', FieldsWithFiles);
   TEST('ControlMouse', 'AllOfThem', ControlsWithTheMouse);
   TEST('Selection', 'BeyondTheEdge', MarkingBeyondTheEdge);
   TEST('KeyboardEventManager', 'TabMarksAll', TabMarksAll);

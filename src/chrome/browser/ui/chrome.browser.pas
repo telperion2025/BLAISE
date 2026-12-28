@@ -748,42 +748,77 @@ begin
   if Popup.HasField then SetFocusedWindow(Page.Frame.Window);
 end;
 
-{ Goes from folder to folder until somebody chooses a file. }
+{ Goes from folder to folder until somebody chooses a file. If the field takes several, the list stays until all are
+  chosen; to choose one again takes it out. }
 procedure TBrowser.ChooseFile(Input: THTMLInputElement);
 const
   { a page gets no file that is larger }
   kLargest = 512 * 1024 * 1024;
 var
-  Folder, Bytes: RawByteString;
+  Folder, Path, Bytes: RawByteString;
+  Chosen: array of RawByteString;
+  Names: array of UnicodeString;
   Popup: TPopup;
   Files: TFileList;
+  TakesMany: Boolean;
+  Count: LongInt;
+
+  { into the list, or out of it }
+  procedure Take;
+  var
+    I: LongInt;
+  begin
+    for I := 0 to High(Chosen) do
+      if Chosen[I] = Path then
+      begin
+        Delete(Chosen, I, 1);
+        Exit;
+      end;
+    Insert(Path, Chosen, Length(Chosen));
+  end;
+
 begin
+  Chosen := nil;
+  TakesMany := Input.HasAttribute(TQualifiedName(kMultipleAttr));
   Folder := PlatformHome;
   if Folder = '' then Folder := '/';
   repeat
-    Popup := TPopup.CreateList(ItemsOfFolder(Folder), 'Choose a file in ' + UTF8Decode(Folder));
+    if TakesMany then
+      Popup := TPopup.CreateList(ItemsOfFolder(Folder, Chosen), 'Choose files in ' + UTF8Decode(Folder))
+    else
+      Popup := TPopup.CreateList(ItemsOfFolder(Folder, []), 'Choose a file in ' + UTF8Decode(Folder));
     Popup.IsModal := True;
     Ask(Popup);
     if (Popup.Choice = '') or FIsClosed then Exit;
+    if Popup.Choice = './' then Break;
     if Popup.Choice = '../' then Folder := FolderAround(Folder)
     else
     begin
-      if Folder <> '/' then Folder := Folder + '/';
-      Folder := Folder + UTF8Encode(Popup.Choice);
-      if Folder[Length(Folder)] <> '/' then Break;
-      SetLength(Folder, Length(Folder) - 1);
+      Path := FileInFolder(Folder, UTF8Encode(Popup.Choice));
+      if Path[Length(Path)] = '/' then Folder := Copy(Path, 1, Length(Path) - 1)
+      else
+      begin
+        Take;
+        if not TakesMany then Break;
+      end;
     end;
   until False;
-  if not PlatformFile(Folder, kLargest, Bytes) then
+  Files := TFileList.Create;
+  Names := nil;
+  for Path in Chosen do
   begin
-    Announce('This file cannot be read.');
-    Exit;
+    if not PlatformFile(Path, kLargest, Bytes) then
+    begin
+      Announce('The file ' + UTF8Decode(NameOfPath(Path)) + ' cannot be read.');
+      Exit;
+    end;
+    Files.Add(TFile.Create(Bytes, UTF8Decode(NameOfPath(Path)), MimeTypeOfFile(Path), 0));
+    Insert(UTF8Decode(NameOfPath(Path)), Names, Length(Names));
   end;
   if not Input.IsConnected then Exit;
-  Files := TFileList.Create;
-  Files.Add(TFile.Create(Bytes, UTF8Decode(NameOfPath(Folder)), MimeTypeOfFile(Folder), 0));
   Input.Files := Files;
-  Input.FileNames := [UTF8Decode(NameOfPath(Folder))];
+  SetLength(Input.FileNames, Length(Names));
+  for Count := 0 to High(Names) do Input.FileNames[Count] := Names[Count];
   Input.NoteChange;
   FireInputAndChange(Input);
 end;

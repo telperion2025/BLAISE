@@ -1182,6 +1182,8 @@ begin
   SetLength(In_(C).FileNames, Length(L.Files));
   for I := 0 to High(L.Files) do
     In_(C).FileNames[I] := L.Files[I].Name;
+  { the field names them }
+  In_(C).NoteChange;
 end;
 
 { The datalist that proposes values, for types that can have one. }

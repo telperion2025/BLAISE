@@ -102,6 +102,8 @@ type
     FileNames: array of UnicodeString;
     { nil as long as nobody has done anything with the fields }
     DateEdit: TDateTimeEditBase;
+    { what a field for files says beside its button: the name of the file, or how many there are }
+    function FileStatusText: UnicodeString;
     procedure Trace(Visitor: TVisitor); override;
     function Value: UnicodeString; override;
     procedure SetValue(const Text: UnicodeString); override;
@@ -1254,11 +1256,22 @@ begin
     FValue := SanitizedValue(Self, FKind, FValue);
 end;
 
+function THTMLInputElement.FileStatusText: UnicodeString;
+begin
+  case Length(FileNames) of
+    0: Result := 'No file chosen';
+    1: Result := FileNames[0];
+    else Result := UnicodeString(IntToStr(Length(FileNames))) + ' files';
+  end;
+end;
+
 { In addition to the value: whether it is checked, and the files. }
 procedure THTMLInputElement.Reset;
 begin
   inherited Reset;
   CheckedIsDirty := False;
+  { the field names them }
+  if FileNames <> nil then NoteChange;
   Files := nil;
   FileNames := nil;
   if DateEdit <> nil then DateEdit.ValueWasSet(Self);

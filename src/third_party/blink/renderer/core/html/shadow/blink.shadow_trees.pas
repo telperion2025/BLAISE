@@ -335,7 +335,7 @@ end;
 
 { --- other inputs --- }
 
-{ A button and the name of the file next to it. }
+{ A button and what is chosen next to it. }
 procedure TBuilder.BuildFile(Input: TElement);
 var
   Root: TShadowRoot;
@@ -348,7 +348,7 @@ begin
     Button.SetAttribute(TQualifiedName(kValueAttr), TAtomicString.Create('Choose Files'))
   else Button.SetAttribute(TQualifiedName(kValueAttr), TAtomicString.Create('Choose File'));
   AddText(Button.AttachShadow, Attribute(Button, kValueAttr));
-  AddText(Add(Root, kSpanTag), 'No file chosen');
+  AddText(Add(Root, kSpanTag), THTMLInputElement(Input).FileStatusText);
 end;
 
 { any colour of CSS, but not one that lets something through. Black if it is wrong }

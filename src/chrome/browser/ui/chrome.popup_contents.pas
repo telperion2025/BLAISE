@@ -31,8 +31,12 @@ function ItemsOfMenu(const Target: TMenuTarget): TPopupItems;
 { colours to choose from. Current is as an input of the type color has it }
 function ItemsOfColors(const Current: UnicodeString): TPopupItems;
 { The files and folders in a folder. The value of a folder ends with a slash }
-function ItemsOfFolder(const Folder: RawByteString): TPopupItems;
+{ Chosen: the files that somebody has taken already, with their folders. They have a mark, and there is a line to end
+  with, whose value is './' }
+function ItemsOfFolder(const Folder: RawByteString; const Chosen: array of RawByteString): TPopupItems;
 { the folder around that one }
+{ with a slash between them }
+function FileInFolder(const Folder, Name: RawByteString): RawByteString;
 function FolderAround(const Folder: RawByteString): RawByteString;
 { what a link and a picture around an element lead to }
 procedure LookAround(Element: TElement; out Link, Image: UnicodeString);
@@ -219,8 +223,17 @@ begin
   if Result = '' then Result := '/';
 end;
 
-function ItemsOfFolder(const Folder: RawByteString): TPopupItems;
+function FileInFolder(const Folder, Name: RawByteString): RawByteString;
+begin
+  Result := Folder;
+  if Result <> '/' then Result := Result + '/';
+  Result := Result + Name;
+end;
+
+function ItemsOfFolder(const Folder: RawByteString; const Chosen: array of RawByteString): TPopupItems;
 var
+  Path, Other: RawByteString;
+  Mark: UnicodeString;
   Names: TPlatformNames;
   Taken: TPlatformName;
   I, J: SizeInt;
@@ -234,6 +247,8 @@ var
 
 begin
   Result := nil;
+  if Length(Chosen) = 1 then Add(Result, 'Take this file', './')
+  else if Length(Chosen) > 1 then Add(Result, 'Take these ' + UnicodeString(IntToStr(Length(Chosen))) + ' files', './');
   if Folder <> '/' then Add(Result, '..', '../');
   Names := PlatformFolder(Folder);
   for I := 1 to High(Names) do
@@ -252,7 +267,14 @@ begin
     { hidden }
     if Names[I].Name[1] = '.' then Continue;
     if Names[I].IsFolder then Add(Result, UTF8Decode(Names[I].Name + '/'), UTF8Decode(Names[I].Name + '/'))
-    else Add(Result, UTF8Decode(Names[I].Name), UTF8Decode(Names[I].Name));
+    else
+    begin
+      Path := FileInFolder(Folder, Names[I].Name);
+      Mark := '';
+      for Other in Chosen do
+        if Other = Path then Mark := #$2713' ';
+      Add(Result, Mark + UTF8Decode(Names[I].Name), UTF8Decode(Names[I].Name));
+    end;
   end;
 end;
 
