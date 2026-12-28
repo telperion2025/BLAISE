@@ -1241,6 +1241,8 @@ begin
       Root.KeepsRegistryNull := True
     else
       Root.Registry := Registry.Obj;
+  { its children are not shown any more }
+  E.NoteStyleChange(kShadowSheetsChanged);
   C.Return(Root);
 end;
 

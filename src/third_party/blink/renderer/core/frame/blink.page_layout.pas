@@ -601,6 +601,7 @@ var
   Began: Int64;
 begin
   if FIsUpdating or (FWindow.Document = nil) then Exit;
+  NoteAdoptedSheets(FWindow.Document);
   NewSize := SizeOfWindow(FWindow);
   { This is the usual case: a script asks for many things one after the other and changes nothing in between. }
   if (FEngine <> nil) and (FDocument = FWindow.Document) and (FStyleVersion = VersionOf(FDocument)) and

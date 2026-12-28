@@ -55,7 +55,11 @@ type
       changed: its box has to be made anew. The second says the same of something further down in it. }
     kNeedsBoxFlag, kNeedsBoxWithinFlag,
     { it, or a pseudo-element of it, has animations or transitions }
-    kHasAnimationsFlag);
+    kHasAnimationsFlag,
+    { it is a TElement. That is asked very often, and to look through the classes takes longer }
+    kIsElementFlag,
+    { the same for THTMLElement }
+    kIsHTMLElementFlag);
   TNodeFlags = set of TNodeFlag;
 
   TContainerNode = class;
@@ -88,7 +92,9 @@ type
     { only what is seen within the element, such as the picture of an img }
     kContentChanged,
     { an animation of it, or of a pseudo-element of it, has come to another value }
-    kAnimationChanged);
+    kAnimationChanged,
+    { it has a shadow tree now, or other nodes are in the slots of that; or the style sheets in there are others }
+    kSlotsChanged, kShadowSheetsChanged);
 
   TStyleChange = record
     Kind: TStyleChangeKind;
@@ -708,6 +714,16 @@ uses v8.roots, blink.string_functions, blink.names;
 
 { --- walking --- }
 
+var
+  { has there been a <base> in any page? Most have none, and then nobody has to look for it }
+  HasSeenBase: Boolean;
+
+{ False also for nil }
+function IsElement(Node: TNode): Boolean; inline;
+begin
+  Result := (Node <> nil) and (kIsElementFlag in Node.FFlags);
+end;
+
 { The next node that is not below Node: its neighbour, or that of the nearest parent that has one. }
 function NextNodeSkippingChildren(Node, StayWithin: TNode): TNode;
 begin
@@ -730,7 +746,7 @@ function NextElement(Node, StayWithin: TNode): TElement;
 begin
   repeat
     Node := NextNode(Node, StayWithin);
-  until (Node = nil) or (Node is TElement);
+  until (Node = nil) or IsElement(Node);
   Result := TElement(Node);
 end;
 
@@ -738,7 +754,7 @@ function NextElementSibling(Node: TNode): TElement;
 begin
   repeat
     Node := Node.FNext;
-  until (Node = nil) or (Node is TElement);
+  until (Node = nil) or IsElement(Node);
   Result := TElement(Node);
 end;
 
@@ -746,14 +762,14 @@ function PreviousElementSibling(Node: TNode): TElement;
 begin
   repeat
     Node := Node.FPrevious;
-  until (Node = nil) or (Node is TElement);
+  until (Node = nil) or IsElement(Node);
   Result := TElement(Node);
 end;
 
 { For a host this is the first child of its shadow tree, and for a slot the first node that it shows. }
 function FlatFirstChild(Node: TNode): TNode;
 begin
-  if not (Node is TElement) then Exit(Node.FirstChild);
+  if not IsElement(Node) then Exit(Node.FirstChild);
   if TElement(Node).FShadowRoot <> nil then Result := TElement(Node).FShadowRoot.FirstChild
   else if (Node is TSlotElement) and (TSlotElement(Node).FAssigned.Size > 0) then
     Result := TSlotElement(Node).FAssigned[0]
@@ -767,7 +783,7 @@ begin
   if Node.FAssignedSlot = nil then Exit(Node.FNext);
   { mostly the next is just the next; what is left out are comments }
   Result := Node.FNext;
-  while (Result <> nil) and (Result.FAssignedSlot = nil) and not (Result is TElement) and not (Result is TText) do
+  while (Result <> nil) and (Result.FAssignedSlot = nil) and not IsElement(Result) and not (Result is TText) do
     Result := Result.FNext;
   if (Result <> nil) and (Result.FAssignedSlot = Node.FAssignedSlot) then Exit;
   Index := Node.FAssignedSlot.FAssigned.Find(Node) + 1;
@@ -798,7 +814,7 @@ end;
 { A shadow tree comes right behind its host, and before the children of the host. }
 function NextNodeInShadow(Node, StayWithin: TNode): TNode;
 begin
-  if (Node is TElement) and (TElement(Node).FShadowRoot <> nil) then Exit(TElement(Node).FShadowRoot);
+  if IsElement(Node) and (TElement(Node).FShadowRoot <> nil) then Exit(TElement(Node).FShadowRoot);
   Result := Node.FirstChild;
   while (Result = nil) and (Node <> StayWithin) do
   begin
@@ -960,12 +976,12 @@ end;
 
 function TNode.IsElementNode: Boolean;
 begin
-  Result := Self is TElement;
+  Result := kIsElementFlag in FFlags;
 end;
 
 function TNode.IsHTMLElement: Boolean;
 begin
-  Result := Self is THTMLElement;
+  Result := kIsHTMLElementFlag in FFlags;
 end;
 
 function TNode.IsSVGElement: Boolean;
@@ -995,7 +1011,7 @@ end;
 
 function TNode.HasTagName(const Name: TQualifiedName): Boolean;
 begin
-  Result := (Self is TElement) and TElement(Self).FTagName.Matches(Name);
+  Result := IsElement(Self) and TElement(Self).FTagName.Matches(Name);
 end;
 
 function TNode.IsConnected: Boolean;
@@ -1020,7 +1036,7 @@ end;
 
 function TNode.ParentElement: TElement;
 begin
-  if FParent is TElement then Result := TElement(FParent) else Result := nil;
+  if IsElement(FParent) then Result := TElement(FParent) else Result := nil;
 end;
 
 function TNode.IsInShadowTree: Boolean;
@@ -1096,7 +1112,7 @@ end;
 
 function TNode.IsSlottable: Boolean;
 begin
-  Result := (Self is TElement) or (Self is TText);
+  Result := IsElement(Self) or (Self is TText);
 end;
 
 { Same kind, same name, same attributes in any order, and the same children. }
@@ -1243,7 +1259,7 @@ var
 begin
   Doc := Document_;
   if Doc = nil then Doc := FDocument;
-  if Self is TElement then
+  if IsElement(Self) then
   begin
     Result := Doc.CreateElement(TElement(Self).TagQName);
     TElement(Result).IsValue := TElement(Self).IsValue;
@@ -1279,7 +1295,7 @@ begin
     Result := TProcessingInstruction.Create(Doc, TProcessingInstruction(Self).Target, TCharacterData(Self).Data)
   else Exit(nil);
   CopyStateTo(Result);
-  if Self is TElement then
+  if IsElement(Self) then
   begin
     Old := TElement(Self).AuthorShadowRoot;
     { The shadow tree is only copied if whoever made it has allowed that. }
@@ -1469,16 +1485,16 @@ begin
   while Node <> nil do
   begin
     Node.InsertedInto(Self);
-    if (Node is TElement) and (TElement(Node).CustomState > kUncustomized) and Node.IsConnected and
+    if IsElement(Node) and (TElement(Node).CustomState > kUncustomized) and Node.IsConnected and
       Assigned(DOMHooks.Connected) then
       DOMHooks.Connected(TElement(Node));
-    if (Node is TElement) and Node.IsConnected and Assigned(DOMHooks.AutofocusArrived) and
+    if IsElement(Node) and Node.IsConnected and Assigned(DOMHooks.AutofocusArrived) and
       TElement(Node).HasAttribute(kAutofocusAttr) then
       DOMHooks.AutofocusArrived(TElement(Node));
     Node := NextNodeInShadow(Node, Root);
   end;
   ChildrenChanged;
-  if (Self is TElement) and (TElement(Self).FShadowRoot <> nil) then TElement(Self).FShadowRoot.AssignSlots;
+  if IsElement(Self) and (TElement(Self).FShadowRoot <> nil) then TElement(Self).FShadowRoot.AssignSlots;
 end;
 
 { Tells them that they have gone. If the document has kept one of them as the focused one or the like, it forgets it. }
@@ -1500,12 +1516,12 @@ begin
       if Node = FDocument.FFocusedElement then FDocument.FFocusedElement := nil;
       if Node = FDocument.FHoverElement then FDocument.FHoverElement := nil;
       if Node = FDocument.FActiveElement then FDocument.FActiveElement := nil;
-      if (Node is TElement) and (TElement(Node).CustomDefinition <> nil) then DOMHooks.Disconnected(TElement(Node));
+      if IsElement(Node) and (TElement(Node).CustomDefinition <> nil) then DOMHooks.Disconnected(TElement(Node));
     end;
     Node := NextNodeInShadow(Node, Root);
   end;
   ChildrenChanged;
-  if (Self is TElement) and (TElement(Self).FShadowRoot <> nil) then TElement(Self).FShadowRoot.AssignSlots;
+  if IsElement(Self) and (TElement(Self).FShadowRoot <> nil) then TElement(Self).FShadowRoot.AssignSlots;
 end;
 
 { makes the node one that belongs nowhere, but to this document }
@@ -1527,7 +1543,7 @@ begin
     Node := Nodes[I];
     while Node <> nil do
     begin
-      if Node is TElement then
+      if IsElement(Node) then
       begin
         if Count = System.Length(All) then SetLength(All, Count * 2 + 4);
         All[Count] := Node;
@@ -1547,7 +1563,7 @@ begin
   Take(NewChild);
   AppendChildCommon(NewChild);
   NotifyNodeInserted(NewChild);
-  if IsConnected and (NewChild is TElement) then
+  if IsConnected and IsElement(NewChild) then
   begin
     JustParsed := NewChild;
     TellInserted([NewChild]);
@@ -1566,7 +1582,7 @@ begin
   Take(NewChild);
   InsertBeforeCommon(NextChild, NewChild);
   NotifyNodeInserted(NewChild);
-  if IsConnected and (NewChild is TElement) then
+  if IsConnected and IsElement(NewChild) then
   begin
     JustParsed := NewChild;
     TellInserted([NewChild]);
@@ -1688,7 +1704,7 @@ var
   Count: LongInt;
 begin
   { mostly it is this }
-  if (Self is TElement) and (NewChild is TElement) and (NewChild.FirstChild = nil) and (NewChild <> Self) and
+  if IsElement(Self) and IsElement(NewChild) and (NewChild.FirstChild = nil) and (NewChild <> Self) and
      (TElement(NewChild).FShadowRoot = nil) and ((NextChild = nil) or (NextChild.FParent = Self)) and
      ((Replaced = nil) or (Replaced.FParent = Self)) and not HostIncludes then Exit(True);
   if HostIncludes then Exit(Fail(kOrder, 'The new child element contains the parent.'));
@@ -1719,13 +1735,13 @@ begin
     begin
       if Node is TText then
         Exit(Fail(kOrder, 'Nodes of type ''#text'' may not be inserted inside nodes of type ''#document''.'));
-      if Node is TElement then Inc(Count);
+      if IsElement(Node) then Inc(Count);
       Node := Node.FNext;
     end;
     if Count = 0 then Exit(True);
     if Count > 1 then Exit(Fail(kOrder, 'Only one element on document allowed.'));
   end;
-  if (NewChild is TElement) or (NewChild is TDocumentFragment) then
+  if IsElement(NewChild) or (NewChild is TDocumentFragment) then
   begin
     if HasOther(kElementNode, FFirstChild, nil) then Exit(Fail(kOrder, 'Only one element on document allowed.'));
     if (NextChild <> nil) and HasOther(kDocumentTypeNode, NextChild, nil) then
@@ -1939,12 +1955,16 @@ function TContainerNode.GetElementById(const Id: TAtomicString): TElement;
 begin
   if Id.IsEmpty then Exit(nil);
   Result := NextElement(Self, Self);
-  while (Result <> nil) and (Result.GetIdAttribute <> Id) do Result := NextElement(Result, Self);
+  { in quirks mode that field has the id in small letters }
+  if GetDocument.InQuirksMode then
+    while (Result <> nil) and (Result.GetIdAttribute <> Id) do Result := NextElement(Result, Self)
+  else
+    while (Result <> nil) and (Result.FIdForStyleResolution <> Id) do Result := NextElement(Result, Self);
 end;
 
 function TContainerNode.FirstElementChild: TElement;
 begin
-  if (FFirstChild = nil) or (FFirstChild is TElement) then Result := TElement(FFirstChild)
+  if (FFirstChild = nil) or IsElement(FFirstChild) then Result := TElement(FFirstChild)
   else Result := NextElementSibling(FFirstChild);
 end;
 
@@ -2210,6 +2230,9 @@ constructor TElement.Create(const Name: TQualifiedName; ADocument: TDocument);
 begin
   inherited Create(ADocument);
   FTagName := Name;
+  if Name.Impl^.HTMLTag = kBaseTag then HasSeenBase := True;
+  SetFlag(kIsElementFlag);
+  SetFlag(kIsHTMLElementFlag, Self is THTMLElement);
   SetFlag(kIsFinishedParsingChildrenFlag);
 end;
 
@@ -2450,7 +2473,7 @@ var Name: UnicodeString; Element: TElement; Node: TNode;
 begin
   if not Child.IsSlottable then Exit(nil);
   Name := '';
-  if Child is TElement then Name := TElement(Child).GetAttribute(TQualifiedName(kSlotAttr));
+  if IsElement(Child) then Name := TElement(Child).GetAttribute(TQualifiedName(kSlotAttr));
   Element := NextElement(Self, Self);
   while Element <> nil do
   begin
@@ -2524,7 +2547,7 @@ begin
     if IsSame then Continue;
     Slot.FAssigned.Clear;
     for Child in News[I] do Slot.FAssigned.PushBack(Child);
-    Slot.NoteChange;
+    FHost.NoteStyleChange(kSlotsChanged);
     if Assigned(DOMHooks.SlotChanged) then DOMHooks.SlotChanged(Slot);
   end;
 end;
@@ -2950,7 +2973,7 @@ begin
       HasDoctype := True;
       DoctypeAfter := After;
     end
-    else if Child is TElement then
+    else if IsElement(Child) then
     begin
       HasElement := True;
       ElementAfter := After;
@@ -3007,7 +3030,7 @@ begin
     begin
       Next.FDocument := Self;
       Next.DidMoveToNewDocument(OldDocument);
-      if (Next is TElement) then
+      if IsElement(Next) then
       begin
         for Attr in TElement(Next).FAttrs do Attr.FDocument := Self;
         if TElement(Next).CustomDefinition <> nil then DOMHooks.Adopted(TElement(Next), OldDocument);
@@ -3050,6 +3073,7 @@ end;
 { Every relative address asks for this, so it is only looked for again after a change. }
 function TDocument.FirstBase: TElement;
 begin
+  if not HasSeenBase then Exit(nil);
   if FBaseVersion <> DOMVersion then
   begin
     FBaseVersion := DOMVersion;

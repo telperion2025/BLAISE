@@ -9,18 +9,19 @@
   telperion2025.
 
   What is different here:
-  - Each style is made anew: none is kept for another element that has the same
-    declarations.
+  - Chromium keeps what the cascade has made from some declarations, and copies that for another element with the same
+    ones. Here two elements can have the same style as one object, if they agree in all that it was made from.
   - Between shadow trees !important does not turn the order around, and there are no animations, no rules of the user,
     and no @position-try. }
 unit blink.style_resolver;
 
-{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}
+{$mode delphi}{$H+}{$implicitexceptions off}{$scopedenums on}{$pointermath on}
 
 interface
 
 uses
-  blink.vector, blink.computed_style_constants, blink.css_property_names, blink.dom, blink.css_property_value_set,
+  blink.heap, blink.vector, blink.qualified_name, blink.computed_style_constants, blink.css_property_names, blink.dom,
+  blink.css_property_value_set,
   blink.selector_checker,
     blink.selector_filter,
   blink.cascade_layer, blink.rule_set, blink.element_rule_collector, blink.computed_style,
@@ -38,6 +39,34 @@ type
     RootStyle: TComputedStyle;
   end;
 
+  { Styles that elements can share, for example those of the items of a list: they have the same parent, or parents with
+    one style, and the same rules are for them. Then the style of the first is that of all. It also saves work further
+    down, as the children have the same parent style again.
+
+    There is one place for each hash, and a newer style takes the place of an older one. All that a style is made from
+    has to be compared, so whoever makes one from something else must set IsForThisElement of TStyleResolverState. }
+  TStyleCache = class(TGarbageCollected)
+  private const
+    kPlaces = 1024;
+  private type
+    TEntry = record
+      Hash: LongWord;
+      Name: PQualifiedNameImpl;
+      ParentStyle, LayoutParentStyle, RootStyle, Style: TComputedStyle;
+      PseudoId: TPseudoId;
+      IsLink, IsHidden: Boolean;
+      PseudoElementStyles: TPseudoIdFlags;
+      Matched: array of TMatchedProperties;
+    end;
+    PEntry = ^TEntry;
+  private
+    FEntries: array[0..kPlaces - 1] of TEntry;
+  public
+    procedure Trace(Visitor: TVisitor); override;
+    { after a change of a style sheet or of the window }
+    procedure Clear;
+  end;
+
   { It is good for one walk through a document: what it holds may be collected after that }
   TStyleResolver = class
   private
@@ -53,6 +82,12 @@ type
     FMatchedPseudoId: TPseudoId;
     FMatchedCount: SizeInt;
     FAnimated, FTransitioned: TCSSPropertyValueSet;
+    FCache: TStyleCache;
+    FIsHidden: Boolean;
+    { what a style of Element is asked for with. False if it may not be shared }
+    function KeyOf(Element: TElement; PseudoId: TPseudoId; const Surroundings: TStyleSurroundings;
+      out Key: TStyleCache.TEntry): Boolean;
+    function FindShared(var Key: TStyleCache.TEntry): TComputedStyle;
     procedure MatchUARules(Element: TElement; PseudoId: TPseudoId; Collector: TElementRuleCollector);
     procedure MatchPresentationalHints(Element: TElement; Collector: TElementRuleCollector);
     procedure MatchAuthorRules(Element: TElement; Collector: TElementRuleCollector);
@@ -75,6 +110,10 @@ type
     function IsWonByAnimation(ID: TCSSPropertyID): Boolean;
     property EvaluateContainerQuery: TEvaluateContainerQuery read FEvaluateContainerQuery write
       FEvaluateContainerQuery;
+    { nil, or where styles are kept for others }
+    property Cache: TStyleCache read FCache write FCache;
+    { are the elements that are asked for now within something that is not shown? }
+    property IsHidden: Boolean read FIsHidden write FIsHidden;
   end;
 
 implementation
@@ -82,8 +121,9 @@ implementation
 uses
   blink.text_direction, blink.css_value_keywords, blink.css_value, blink.css_color_value,
   blink.css_property_value, blink.css_parser_mode, blink.css_parser_context, blink.css_parser,
-  blink.css_default_style_sheets, blink.qualified_name, blink.element_language, blink.presentation_attributes,
-  blink.style_adjuster, blink.shadow_part_styles, blink.html_srcset_parser, blink.embedded_content;
+  blink.css_default_style_sheets, blink.element_language, blink.presentation_attributes,
+  blink.style_adjuster, blink.shadow_elements, blink.shadow_part_styles, blink.html_srcset_parser,
+  blink.embedded_content;
 
 { a declaration of only one property }
 function SingleDeclaration(ID: TCSSPropertyID; Value: TCSSValue): TCSSPropertyValueSet;
@@ -94,7 +134,37 @@ begin
   Result := TCSSPropertyValueSet.Create(Values, kHTMLStandardMode);
 end;
 
-{ TStyleResolver }
+{ --- TStyleCache }
+
+procedure TStyleCache.Trace(Visitor: TVisitor);
+var
+  I, J: LongInt;
+begin
+  inherited Trace(Visitor);
+  for I := 0 to kPlaces - 1 do
+  begin
+    if FEntries[I].Style = nil then Continue;
+    Visitor.Trace(FEntries[I].ParentStyle);
+    Visitor.Trace(FEntries[I].LayoutParentStyle);
+    Visitor.Trace(FEntries[I].RootStyle);
+    Visitor.Trace(FEntries[I].Style);
+    { they are compared by where they are, so nothing else may come to that place }
+    for J := 0 to High(FEntries[I].Matched) do Visitor.Trace(FEntries[I].Matched[J].Properties);
+  end;
+end;
+
+procedure TStyleCache.Clear;
+var
+  I: LongInt;
+begin
+  for I := 0 to kPlaces - 1 do
+  begin
+    FEntries[I].Style := nil;
+    FEntries[I].Matched := nil;
+  end;
+end;
+
+{ --- TStyleResolver }
 
 { It lives as long as styles are given to one document, or to one element that a script asks for. The filter in it is
   told about each element that the walk goes into, and rules out most rules with a space in them at once. }
@@ -304,9 +374,71 @@ begin
   Result := FCascade.OriginOf(ID) in [TCascadeOrigin.kAnimation, TCascadeOrigin.kTransition];
 end;
 
+{ Most elements look as their rules say. Controls also look at their type or their value, the first element is an
+  exception in some ways, and the parts that controls consist of ask what they belong to. }
+function TStyleResolver.KeyOf(Element: TElement; PseudoId: TPseudoId; const Surroundings: TStyleSurroundings;
+  out Key: TStyleCache.TEntry): Boolean;
+const
+  kOwnWays = [kInputTag, kSelectTag, kOptionTag, kOptgroupTag, kTextareaTag, kImgTag, kVideoTag, kAudioTag, kMeterTag,
+    kProgressTag, kHtmlTag, kBodyTag, kObjectTag, kEmbedTag, kIframeTag, kFrameTag];
+begin
+  Result := (FCache <> nil) and (FAnimated = nil) and (FTransitioned = nil) and (Surroundings.ParentStyle <> nil) and
+    not (Element.HTMLTag in kOwnWays) and not Element.IsMathMLElement and not (Element is TShadowPartElement);
+  if not Result then Exit;
+  Key.Name := Element.TagQName.Impl;
+  Key.ParentStyle := Surroundings.ParentStyle;
+  Key.LayoutParentStyle := Surroundings.LayoutParentStyle;
+  Key.RootStyle := Surroundings.RootStyle;
+  Key.PseudoId := PseudoId;
+  Key.IsLink := Element.IsLink;
+  Key.IsHidden := FIsHidden;
+  Key.PseudoElementStyles := FCascade.MatchResult.PseudoElementStyles;
+end;
+
+{ nil if there is none. Then Key has the hash with which it can be put there }
+function TStyleResolver.FindShared(var Key: TStyleCache.TEntry): TComputedStyle;
+var
+  Matched: PMatchedProperties;
+  Count, I: SizeInt;
+  Entry: TStyleCache.PEntry;
+
+  procedure Mix(Value: PtrUInt); inline;
+  begin
+    {$push}{$Q-}{$R-}
+    Key.Hash := (Key.Hash xor LongWord(Value shr 4) xor LongWord(Value shr 36)) * 16777619;
+    {$pop}
+  end;
+
+begin
+  Result := nil;
+  Count := FCascade.MatchResult.MatchedProperties.Size;
+  Matched := PMatchedProperties(FCascade.MatchResult.MatchedProperties.Data);
+  Key.Hash := 2166136261;
+  Mix(PtrUInt(Pointer(Key.ParentStyle)));
+  Mix(PtrUInt(Key.Name));
+  Mix(Ord(Key.PseudoId) shl 4);
+  for I := 0 to Count - 1 do Mix(PtrUInt(Pointer(Matched[I].Properties)));
+  Key.Hash := Key.Hash xor Key.Hash shr 15;
+  Entry := @FCache.FEntries[Key.Hash mod TStyleCache.kPlaces];
+  if (Entry.Style = nil) or (Entry.Hash <> Key.Hash) or (Entry.ParentStyle <> Key.ParentStyle) or
+    (Entry.LayoutParentStyle <> Key.LayoutParentStyle) or (Entry.RootStyle <> Key.RootStyle) or
+    (Entry.Name <> Key.Name) or (Entry.PseudoId <> Key.PseudoId) or (Entry.IsLink <> Key.IsLink) or
+    (Entry.IsHidden <> Key.IsHidden) or (Length(Entry.Matched) <> Count) or
+    (Entry.PseudoElementStyles <> Key.PseudoElementStyles) then Exit;
+  for I := 0 to Count - 1 do
+    if (Entry.Matched[I].Properties <> Matched[I].Properties) or (Entry.Matched[I].Origin <> Matched[I].Origin) or
+      (Entry.Matched[I].LayerOrder <> Matched[I].LayerOrder) or
+      (Entry.Matched[I].ValidPropertyFilter <> Matched[I].ValidPropertyFilter) or
+      (Entry.Matched[I].IsInlineStyle <> Matched[I].IsInlineStyle) then Exit;
+  Result := Entry.Style;
+end;
+
 function TStyleResolver.StyleForPseudoElement(Element: TElement; PseudoId: TPseudoId; const Surroundings:
   TStyleSurroundings): TComputedStyle;
 var
+  MayShare: Boolean;
+  Key: TStyleCache.TEntry;
+  I: SizeInt;
   State: TStyleResolverState;
   Parent, LayoutParent: TComputedStyle;
 begin
@@ -337,6 +469,12 @@ begin
   AddAnimated(FAnimated, TCascadeOrigin.kAnimation);
   AddAnimated(FTransitioned, TCascadeOrigin.kTransition);
   if (PseudoId <> kPseudoIdNone) and (FCascade.MatchResult.MatchedProperties.Size = 0) then Exit(nil);
+  MayShare := KeyOf(Element, PseudoId, Surroundings, Key);
+  if MayShare then
+  begin
+    Result := FindShared(Key);
+    if Result <> nil then Exit;
+  end;
   Parent := Surroundings.ParentStyle;
   if Parent = nil then Parent := FSettings.InitialStyle;
   LayoutParent := Surroundings.LayoutParentStyle;
@@ -363,9 +501,15 @@ begin
     { what quirks mode gives to a table }
     if (PseudoId = kPseudoIdNone) and (Element.HTMLTag = kBodyTag) then
       FSettings.LinkColors.Text := Result.CurrentColor;
+    MayShare := MayShare and not State.IsForThisElement;
   finally
     State.Free;
   end;
+  if not MayShare then Exit;
+  Key.Style := Result;
+  SetLength(Key.Matched, FMatchedCount);
+  for I := 0 to FMatchedCount - 1 do Key.Matched[I] := FCascade.MatchResult.MatchedProperties.Peek(I)^;
+  FCache.FEntries[Key.Hash mod TStyleCache.kPlaces] := Key;
 end;
 
 end.

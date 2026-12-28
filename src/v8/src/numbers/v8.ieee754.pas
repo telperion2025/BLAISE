@@ -470,12 +470,76 @@ begin
   Result := Logarithm(Significand, Exponent);
 end;
 
+const
+  { how many parts the numbers from 1 to 2 are divided into for QuickLog }
+  kLogParts = 128;
+
+var
+  { for each part, from sqrt(1/2) to sqrt(2): one divided by its middle, rounded, and the logarithm of the opposite }
+  Inverses: array[kLogParts div 2..kLogParts * 2] of Double;
+  LogsOfInverses: array[kLogParts div 2..kLogParts * 2] of TPair;
+  HasInverses: Boolean;
+
+procedure MakeInverses;
+var
+  I: LongInt;
+  Value: TPair;
+begin
+  for I := Low(Inverses) to High(Inverses) do
+  begin
+    Inverses[I] := kLogParts / I;
+    Value := Pair(0, 0);
+    if I <> kLogParts then Value := LogarithmOf(Inverses[I]);
+    LogsOfInverses[I] := Pair(-Value.High, -Value.Low);
+  end;
+  HasInverses := True;
+end;
+
+{ The logarithm with an error of less than its 2 ** -63th part, which is enough for nearly all numbers and takes a
+  tenth of the time. X = m * 2 ** e, and m is near the middle c of a part. With r = m / c - 1, which is small:
+  ln X = e * ln 2 + ln c + r - r ** 2 / 2 + r ** 3 / 3 - ... }
+procedure QuickLog(X: Double; out Value: TPair);
+var
+  M, R, Rest: Double;
+  Exponent, Part: LongInt;
+  Quotient, Square, Sum1: TPair;
+begin
+  if not HasInverses then MakeInverses;
+  TakeApart(X, M, Exponent);
+  Part := Round(M * kLogParts);
+  Quotient := Product(M, Inverses[Part]);
+  { exact, as High is so near to 1 }
+  Quotient := QuickSum(Quotient.High - 1, Quotient.Low);
+  R := Quotient.High;
+  Square := Product(R, R);
+  { from the third power on 53 bits are enough }
+  Rest := R * Square.High * (1 / 3 - R * (1 / 4 - R * (1 / 5 - R * (1 / 6 - R * (1 / 7 - R * (1 / 8 - R * (1 / 9 -
+    R * (1 / 10)))))))) + (Quotient.Low - R * Quotient.Low - Square.Low / 2);
+  Sum1 := Sum(R, -Square.High / 2);
+  Value := Product(kLn2.High, Exponent);
+  Value.Low := Value.Low + kLn2.Low * Exponent;
+  Value := Add(Add(Value, LogsOfInverses[Part]), Pair(Sum1.High, Sum1.Low + Rest));
+end;
+
+{ Value is not quite exact, but maybe it is clear all the same which number is the nearest one to it. Then that is
+  Nearest. Error is how far it may be off, as a part of it. }
+function IsRounded(const Value: TPair; Error: Double; out Nearest: Double): Boolean;
+var
+  Most: Double;
+begin
+  Most := Abs(Value.High) * Error;
+  Nearest := Value.High + (Value.Low + Most);
+  Result := Nearest = Value.High + (Value.Low - Most);
+end;
+
 function Log(X: Double): Double;
 var
   Value: TPair;
 begin
   if IsSpecialLog(X, Result) then
     Exit;
+  QuickLog(X, Value);
+  if IsRounded(Value, 1 / QWord($8000000000000000), Result) then Exit;
   Value := LogarithmOf(X);
   Result := Value.High + Value.Low;
 end;
@@ -516,6 +580,8 @@ var
 begin
   if IsSpecialLog(X, Result) then
     Exit;
+  QuickLog(X, Value);
+  if IsRounded(Divide(Value, kLn2), 1 / QWord($8000000000000000), Result) then Exit;
   TakeApart(X, Significand, Exponent);
   Value := Add(Pair(Exponent, 0), Divide(Logarithm(Significand, 0), kLn2));
   Result := Value.High + Value.Low;
@@ -527,6 +593,8 @@ var
 begin
   if IsSpecialLog(X, Result) then
     Exit;
+  QuickLog(X, Value);
+  if IsRounded(Divide(Value, kLn10), 1 / QWord($8000000000000000), Result) then Exit;
   Value := Divide(LogarithmOf(X), kLn10);
   Result := Value.High + Value.Low;
 end;

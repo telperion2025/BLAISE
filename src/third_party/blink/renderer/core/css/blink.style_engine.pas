@@ -49,6 +49,9 @@ type
     FPreferredTitle: UnicodeString;
     { how far each name in the selectors reaches; of a live page only }
     FFeatures: TRuleFeatureSet;
+    FStyleCache: TStyleCache;
+    { by its contents, the rules of each style sheet that scripts have given to shadow trees. Many share one }
+    FSharedRules: THashMap<TStyleSheetContents, TRuleSet>;
     FOnLoadStyleSheet: TLoadStyleSheet;
     FMayHaveFocus: Boolean;
     FTakesSheetsOfNodes, FIsPicture: Boolean;
@@ -63,6 +66,8 @@ type
     procedure AddSheetOfInstruction(Instruction: TProcessingInstruction);
     procedure FindSheets(Node: TNode);
     function ReadScope(Scope: TContainerNode; out LayerMap: TCascadeLayerMap): TVector<TRuleSet>;
+    { the rules of one shadow tree, and of all those that are within Root or belong to it }
+    procedure ReadShadowScope(Shadow: TShadowRoot);
     procedure ReadShadowScopes(Root: TNode);
     procedure RegisterProperties;
     procedure FindFontFaces;
@@ -201,6 +206,7 @@ begin
   FSettings := TStyleSettings.Create(Document, Data.ViewportWidth, Data.ViewportHeight);
   FSettings.MediaEvaluator := FMedium;
   FImages := TImageLoader.Create;
+  FStyleCache := TStyleCache.Create;
   FFontSelector := TCSSFontSelector.Create;
   FSettings.FontSelector := FFontSelector;
   if Document.InQuirksMode then Mode := kHTMLQuirksMode else Mode := kHTMLStandardMode;
@@ -227,6 +233,7 @@ end;
 { FSettings is a record and does not trace itself, so its objects are named one by one. }
 procedure TStyleEngine.Trace(Visitor: TVisitor);
 var
+  Shared: THashMap<TStyleSheetContents, TRuleSet>.PEntry;
   Entry: TStylesOfElements.PEntry;
 begin
   for Entry in FOldStyles do
@@ -245,6 +252,12 @@ begin
   Visitor.Trace(FSettings.ParserContext);
   Visitor.Trace(FSettings.InitialStyle);
   TraceVector<TRuleSet>(Visitor, FRuleSets);
+  Visitor.Trace(FStyleCache);
+  for Shared in FSharedRules do
+  begin
+    Visitor.Trace(Shared.Key);
+    Visitor.Trace(Shared.Value);
+  end;
 end;
 
 { --- style sheets }
@@ -543,10 +556,17 @@ function TStyleEngine.ReadScope(Scope: TContainerNode; out LayerMap: TCascadeLay
     if (Sheet.MediaQueries <> nil) and not FMedium.Eval(Sheet.MediaQueries) then Exit;
     Owner := nil;
     if Sheet.OwnerNode is TElement then Owner := TElement(Sheet.OwnerNode);
+    if (Owner = nil) and FSharedRules.Contains(Sheet.Contents) then
+    begin
+      Result.PushBack(FSharedRules.At(Sheet.Contents));
+      Exit;
+    end;
     Rules := TRuleSet.Create;
     Rules.Features := FFeatures;
     Result.PushBack(Rules);
     Rules.AddRulesFromSheet(Sheet.Contents, FMedium, Owner);
+    { With an owner the same rules may mean something else, as @scope can begin there. }
+    if Owner = nil then FSharedRules.Set_(Sheet.Contents, Rules);
   end;
 
 var
@@ -554,31 +574,36 @@ var
 begin
   Result.Clear;
   for Sheet in SheetsIn(Scope) do Add(Sheet);
-  for Sheet in AdoptedSheetsOf(Scope) do Add(Sheet);
+  for Sheet in AdoptedSheetsOf(Scope) do
+  begin
+    Sheet.IsInUse := True;
+    Add(Sheet);
+  end;
   LayerMap := LayerMapOf(Result);
 end;
 
 { Rules of a shadow tree are left at its root, where the resolver finds them once it comes to an element in there. The
   browser's own shadow trees, those of controls, have none. }
+procedure TStyleEngine.ReadShadowScope(Shadow: TShadowRoot);
+var
+  Rules: TScopeRules;
+begin
+  Rules := TScopeRules.Create;
+  Shadow.Parts['rules'] := Rules;
+  Rules.RuleSets := ReadScope(Shadow, Rules.LayerMap);
+end;
+
 procedure TStyleEngine.ReadShadowScopes(Root: TNode);
 var
   Node: TNode;
-  Rules: TScopeRules;
-  Shadow: TShadowRoot;
 begin
-  Node := Root.FirstChild;
+  Node := Root;
   while Node <> nil do
   begin
-    if Node.IsElementNode then
+    if Node.IsElementNode and (TElement(Node).AuthorShadowRoot <> nil) then
     begin
-      Shadow := TElement(Node).ShadowRoot;
-      if (Shadow <> nil) and (Shadow.Mode <> TShadowRootMode.kUserAgentMode) then
-      begin
-        Rules := TScopeRules.Create;
-        Shadow.Parts['rules'] := Rules;
-        Rules.RuleSets := ReadScope(Shadow, Rules.LayerMap);
-        ReadShadowScopes(Shadow);
-      end;
+      ReadShadowScope(TElement(Node).AuthorShadowRoot);
+      ReadShadowScopes(TElement(Node).AuthorShadowRoot);
     end;
     Node := NextNode(Node, Root);
   end;
@@ -589,6 +614,8 @@ end;
 procedure TStyleEngine.UpdateActiveStyle;
 begin
   FRuleSets.Clear;
+  FSharedRules.Clear;
+  FStyleCache.Clear;
   FFeatures := nil;
   if FTakesSheetsOfNodes then FFeatures := TRuleFeatureSet.Create;
   FLayerMap := nil;
@@ -632,6 +659,7 @@ end;
 function TStyleEngine.NewResolver: TStyleResolver;
 begin
   Result := TStyleResolver.Create(@FSettings, FRuleSets, FLayerMap);
+  Result.Cache := FStyleCache;
 end;
 
 { In a live page the picture that has been loaded; else the choice is made here, from srcset, sizes and the elements
@@ -739,6 +767,7 @@ var
   Style, Old: TComputedStyle;
   Child: TNode;
 begin
+  Resolver.IsHidden := IsHidden;
   Style := Resolver.StyleForElement(Element, Surroundings);
   Style.SetIsEnsuredInDisplayNone(IsHidden);
   if (FTakesSheetsOfNodes or FIsPicture) and Assigned(AnimateStyle) then
@@ -789,6 +818,8 @@ var
 begin
   if FDocument.DocumentElement = nil then Exit;
   FindLinkColors;
+  { fonts may have come }
+  FStyleCache.Clear;
   BuildShadowTrees(FDocument, IsBrokenImage, InfoOfMedia, FMediaValues.Data.Scripting <> TCSSValueID.kNone,
     FTakesSheetsOfNodes);
   Resolver := NewResolver;
@@ -820,7 +851,7 @@ begin
     while Node <> nil do
     begin
       if Node.IsElementNode then TElement(Node).Style := nil;
-      Node := NextNode(Node, Root);
+      Node := NextNodeInShadow(Node, Root);
     end;
   end;
 end;
@@ -965,7 +996,7 @@ end;
 { False if something in here means more than its own style: it brings rules, or decides what others show. }
 function IsPlainTree(Root: TNode; AreFormsPlain: Boolean): Boolean;
 const
-  kOthers = [kStyleTag, kLinkTag, kBaseTag, kMetaTag, kSlotTag, kObjectTag, kBodyTag, kHtmlTag, kFrameTag,
+  kOthers = [kStyleTag, kLinkTag, kBaseTag, kMetaTag, kObjectTag, kBodyTag, kHtmlTag, kFrameTag,
     kFramesetTag];
   { These know their form, and it knows them. }
   kOfForms = [kFormTag, kFieldsetTag, kInputTag, kTextareaTag, kSelectTag, kOptionTag, kOptgroupTag, kButtonTag,
@@ -982,7 +1013,7 @@ begin
     if Node.IsElementNode then
     begin
       Element := TElement(Node);
-      if (Element.HTMLTag in kOthers) or (Element.AuthorShadowRoot <> nil) or Element.HasAttribute(kAutofocusAttr) or
+      if (Element.HTMLTag in kOthers) or Element.HasAttribute(kAutofocusAttr) or
         Element.IsSVGElement and (Element.TagQName.Impl.SVGTag = kSVGStyleTag) then Exit(False);
       if (Element.HTMLTag in kOfForms) and not AreFormsPlain then Exit(False);
       { it can take the choice away from others of its name }
@@ -1020,7 +1051,9 @@ var
     case Reach of
       TReach.kElement: Add(Element);
       TReach.kSiblings:
-        if Element.ParentNode is TElement then Add(TElement(Element.ParentNode)) else Result := False;
+        if Element.ParentNode is TElement then Add(TElement(Element.ParentNode))
+        else if Element.ParentNode is TShadowRoot then Add(TShadowRoot(Element.ParentNode).Host)
+        else Result := False;
     end;
   end;
 
@@ -1128,18 +1161,23 @@ var
     Parent: TElement;
     IsAsked: Boolean;
   begin
-    if not (Change.Node is TElement) then Exit(False);
-    Parent := TElement(Change.Node);
-    { The parent shows something of its children itself, or they are shown somewhere else. }
-    if (Parent.AuthorShadowRoot <> nil) or not IsPlainTree(Change.Other, AreFormsPlain) or
-      not CanChangeWithin(Parent) then
-      Exit(False);
+    if Change.Node is TElement then Parent := TElement(Change.Node)
+    { that of a shadow tree itself }
+    else if (Change.Node is TShadowRoot) and (TShadowRoot(Change.Node).Host.AuthorShadowRoot = Change.Node) then
+      Parent := TShadowRoot(Change.Node).Host
+    else Exit(False);
+    { The parent shows something of its children itself. }
+    if not IsPlainTree(Change.Other, AreFormsPlain) or not CanChangeWithin(Parent) then Exit(False);
+    { shadow trees that have come with it }
+    if (Change.Kind = kNodeInserted) and Change.Other.IsConnected then ReadShadowScopes(Change.Other);
     { :has(p) or :has(+ p) somewhere further out may ask for something that has come or gone }
     IsAsked := Change.Other.IsElementNode and MattersForHas(Change.Other);
-    if Change.Other.IsElementNode and not AddAsked(Parent, IsAsked or FFeatures.AsksForAny(False),
+    if Change.Other.IsElementNode and not AddAsked(Change.Node, IsAsked or FFeatures.AsksForAny(False),
       IsAsked or FFeatures.AsksForAny(True)) then Exit(False);
     if not OfEmptiness(Parent) then Exit(False);
-    if Change.Other.IsElementNode and Parent.GetFlag(kChildrenAffectedBySiblingsFlag) then Add(Parent)
+    { the children are shown in other places, or not at all }
+    if (Change.Node = Parent) and (Parent.AuthorShadowRoot <> nil) then Add(Parent)
+    else if Change.Other.IsElementNode and Change.Node.GetFlag(kChildrenAffectedBySiblingsFlag) then Add(Parent)
     else if (Change.Kind = kNodeInserted) and (Change.Other is TElement) and Change.Other.IsConnected then
       Add(TElement(Change.Other));
     Result := True;
@@ -1167,6 +1205,15 @@ var
     end;
   end;
 
+  { the style sheets in the shadow tree of an element, or what is in its slots }
+  function OfShadow(Host: TElement; SheetsToo: Boolean): Boolean;
+  begin
+    Result := Host.AuthorShadowRoot <> nil;
+    if not Result then Exit;
+    if SheetsToo then ReadShadowScope(Host.AuthorShadowRoot);
+    Add(Host);
+  end;
+
   { what is in it is another text, or there are other children }
   procedure NoteContent(const Change: TStyleChange);
   begin
@@ -1191,6 +1238,8 @@ var
       { Whether it is valid counts for the form as well. }
       kValueChanged: Result := AreFormsPlain and OfState(Change.Node, TStateKind.kOtherState);
       kContentChanged, kAnimationChanged: Result := AddAround(TElement(Change.Node), TReach.kElement);
+      kSlotsChanged, kShadowSheetsChanged:
+        Result := OfShadow(TElement(Change.Node), Change.Kind = kShadowSheetsChanged);
     end;
   end;
 

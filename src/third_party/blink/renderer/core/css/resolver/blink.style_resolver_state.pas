@@ -89,6 +89,7 @@ type
     FFontSize: TFontSize;
     FHasFontSize, FOwnLineHeight: Boolean;
     FHasAppliedFont: Boolean;
+    FIsForThisElement: Boolean;
     { of the style as it is after UpdateFont, or nil if nobody asked }
     FFont: TFont;
     function CurrentFont: TFont;
@@ -112,6 +113,9 @@ type
     procedure FinishFont;
     function FontSizeForKeyword(Keyword: LongInt; IsMonospace: Boolean): Single;
     function IsRoot: Boolean;
+    { A value has been asked for that another element with the same rules may not have, such as that of an attribute.
+      So the style must not be shared. }
+    property IsForThisElement: Boolean read FIsForThisElement write FIsForThisElement;
     property Settings: PStyleSettings read FSettings;
     property Element: TElement read FElement;
     property PseudoId: TPseudoId read FPseudoId;
@@ -341,6 +345,7 @@ function TStyleLengthResolver.SiblingIndex: LongInt;
 var Sibling: TElement;
 begin
   Result := 0;
+  FState.FIsForThisElement := True;
   Sibling := FState.FElement;
   while Sibling <> nil do
   begin

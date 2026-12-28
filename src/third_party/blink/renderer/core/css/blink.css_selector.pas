@@ -186,10 +186,14 @@ type
     { of a tag; an empty local name is * }
     function TagQName: TQualifiedName; inline;
     function Attribute: TQualifiedName; inline;
+    { of an attribute: its name, only to look at it }
+    function AttributeImpl: PQualifiedNameImpl; inline;
     { only of & }
     function ParentRule: TNestingParent; inline;
     { to match against, and as it was written }
     function Value: TAtomicString;
+    { the same as Value = Text, without a copy of it }
+    function HasValue(const Text: TAtomicString): Boolean;
     function SerializingValue: TAtomicString;
     function Argument: TAtomicString;
     function ArgumentList: TAtomicStrings;
@@ -949,6 +953,17 @@ end;
 function TCSSSelector.ParentRule: TNestingParent;
 begin
   Result := TNestingParent(FObject);
+end;
+
+function TCSSSelector.AttributeImpl: PQualifiedNameImpl;
+begin
+  Result := FQName.Impl;
+end;
+
+function TCSSSelector.HasValue(const Text: TAtomicString): Boolean;
+begin
+  if (FObject <> nil) and not IsPseudoParent then Result := TRareData(FObject).MatchingValue = Text
+  else Result := FValue = Text;
 end;
 
 function TCSSSelector.Value: TAtomicString;

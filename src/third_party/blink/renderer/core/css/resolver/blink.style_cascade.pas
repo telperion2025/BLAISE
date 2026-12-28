@@ -1160,6 +1160,7 @@ begin
   if DetectCycle(TNodeKind.kAttribute, P.kInvalid, Name) then Exit(False);
   Lock(TNodeKind.kAttribute, P.kInvalid, Name);
   Found := Name;
+  FState.IsForThisElement := True;
   { In HTML the case of an attribute's name does not matter. }
   if FState.Element.IsHTMLElement then Found := Name.ToAsciiLower;
   Attribute := FState.Element.AttributeItem(TQualifiedName.Create(Found));

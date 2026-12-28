@@ -695,25 +695,45 @@ begin
     '  "<svg width=20 height=20><rect width=9 height=9 /></svg><input value=v><textarea>w</textarea></section>";'#10 +
     'const root = document.getElementById("host").attachShadow({ mode: "open" });'#10 +
     'root.innerHTML = "<div>before</div><div><slot name=s></slot></div><p><slot></slot></p>";'#10 +
+    'const narrow = new CSSStyleSheet, wide = new CSSStyleSheet, more = [];'#10 +
+    'narrow.replaceSync("p { width: 90px } ::slotted(*) { border-left: 5px solid }");'#10 +
+    'wide.replaceSync("div { letter-spacing: 2px } :host { margin-top: 7px } div:first-child { padding: 2px }");'#10 +
     'let seed = 7;'#10 +
     'const next = most => { seed = (seed * 1103515245 + 12345) % 2147483648; return (seed >> 8) % most; };'#10 +
-    'const all = () => [...body.querySelectorAll("*"), ...root.querySelectorAll("*")];'#10 +
+    'const all = () => [...body.querySelectorAll("*"),'#10 +
+    '  ...[root, ...more].flatMap(r => [...r.querySelectorAll("*")])];'#10 +
     'const places = () => all().map(e => { const r = e.getBoundingClientRect();'#10 +
     '  return [e.localName, e.className, r.x, r.y, r.width, r.height].join(" "); });'#10 +
     'const classes = "c f i x a r n k t g l z s".split(" ");'#10 +
     'const tags = "div span li p ol b q table td".split(" ");'#10 +
     'places();'#10 +
     'for (let i = 0; i < 150; i++) {'#10 +
-    '  const list = all(), e = list[next(list.length)], what = next(9);'#10 +
+    '  const list = all(), e = list[next(list.length)], what = next(12);'#10 +
     '  if (what < 3) e.classList.toggle(classes[next(classes.length)]);'#10 +
     '  else if (what == 3) e.append(["word ", "a much longer text ", " "][next(3)]);'#10 +
     '  else if (what == 4) { const c = document.createElement(tags[next(tags.length)]); c.textContent = "new" + i;'#10 +
     '    e.insertBefore(c, e.childNodes[next(e.childNodes.length + 1)] || null); }'#10 +
-    '  else if (what == 5) { if (e.parentNode != body && e.localName != "slot") e.remove(); }'#10 +
+    '  else if (what == 5) { if (e.parentNode != body && e.localName != "slot" && !e.shadowRoot) e.remove(); }'#10 +
     '  else if (what == 6) { if (e.firstChild && e.firstChild.data) e.firstChild.data = "text " + i; }'#10 +
     '  else if (what == 7) e.style.width = next(3) ? 20 + next(200) + "px" : "";'#10 +
     { not possible if e has the other one in it, and that may be so through a shadow tree }
-    '  else try { list[next(list.length)].append(e); } catch { }'#10 +
+    '  else if (what == 8) try { list[next(list.length)].append(e); } catch { }'#10 +
+    '  else if (what == 9) e.slot = ["s", "", "other"][next(3)];'#10 +
+    '  else {'#10 +
+    '    const all = [root, ...more], to = all[next(all.length)];'#10 +
+    '    if (what == 10) to.adoptedStyleSheets = [[], [narrow], [wide, narrow]][next(3)];'#10 +
+    '    else if (next(4) == 0) to.adoptedStyleSheets.push(wide);'#10 +
+    '    else try {'#10 +
+    '      const inner = e.attachShadow({ mode: "open" });'#10 +
+    '      inner.innerHTML = "<style>:host { padding-left: 3px } div { height: " + next(30) + "px }</style>" +'#10 +
+    '        "<div>in</div><slot></slot><p><slot name=s>none</slot></p>";'#10 +
+    '      more.push(inner);'#10 +
+    '    } catch {'#10 +
+    '      const old = to.querySelector("style");'#10 +
+    '      if (old) old.textContent = "slot { font-size: " + (9 + next(30)) +'#10 +
+    '        "px } ::slotted(b) { padding: 4px }";'#10 +
+    '    }'#10 +
+    '  }'#10 +
     '  const now = places();'#10 +
     '  document.head.append(other);'#10 +
     '  const whole = places();'#10 +

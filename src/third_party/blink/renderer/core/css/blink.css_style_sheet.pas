@@ -124,6 +124,8 @@ type
     IsDisabled, IsAlternate: Boolean;
     { it is from elsewhere, so that no script may look at its rules }
     IsClosed: Boolean;
+    { of one that a script made: a page or a shadow tree has it, or has had it }
+    IsInUse: Boolean;
     constructor Create(AContents: TStyleSheetContents; AOwnerNode: TNode);
     procedure Trace(Visitor: TVisitor); override;
     function IdlInterface: LongInt; override;
@@ -154,6 +156,8 @@ procedure SetSheetOf(Node: TNode; Sheet: TCSSStyleSheet);
 function SheetsIn(Scope: TContainerNode): TCSSStyleSheets;
 { those that a script gave to it }
 function AdoptedSheetsOf(Scope: TContainerNode): TCSSStyleSheets;
+{ Has a script changed one of those lists since the last time, as with adoptedStyleSheets.push()? Then that is noted }
+procedure NoteAdoptedSheets(Document: TDocument);
 { the context of a style sheet in Document }
 function NewSheetContext(Document: TDocument; const Url: TGURL): TCSSParserContext;
 { Says what stands behind the members of all these objects. }
@@ -168,10 +172,54 @@ uses
   blink.css_property_names, blink.css_property_value, blink.css_value, blink.reflection, blink.conditional_exp_node,
   blink.container_query, blink.local_frame;
 
+type
+  { The lists of adopted style sheets that scripts have asked for. They are arrays, and nobody is told when a script puts
+    something into one. So all of these are looked at before the styles are worked out. Seen is what was in them. }
+  TAskedLists = class(TScriptWrappable)
+  public
+    Scopes: array of TContainerNode;
+    Seen: array of TCSSStyleSheets;
+    procedure Trace(Visitor: TVisitor); override;
+  end;
+
+var
+  { is there any at all? }
+  HasAskedLists: Boolean;
+
+procedure TAskedLists.Trace(Visitor: TVisitor);
+var
+  I, J: SizeInt;
+begin
+  inherited Trace(Visitor);
+  for I := 0 to High(Scopes) do
+  begin
+    Visitor.Trace(Scopes[I]);
+    for J := 0 to High(Seen[I]) do Visitor.Trace(Seen[I][J]);
+  end;
+end;
+
 { Whoever keeps something that was worked out from style sheets compares this number to see if it still holds. }
 procedure NoteChange;
 begin
   Inc(StyleSheetsVersion);
+end;
+
+{ The rules of Sheet are others. Scripts often make a style sheet first and fill it, and only then use it: until then
+  no page looks different. }
+procedure NoteChangeOf(Sheet: TCSSStyleSheet);
+begin
+  if (Sheet = nil) or (Sheet.ConstructorDocument = nil) or Sheet.IsInUse then NoteChange;
+end;
+
+{ Other style sheets than before are in the tree that Node is in. Those of a shadow tree only count for that and what
+  is shown in it. If its host is in no page, nobody sees anything of it: when it comes into one, all is read. }
+procedure NoteSheetsAround(Node: TNode);
+var
+  Root: TNode;
+begin
+  Root := Node.TreeRoot;
+  if not (Root is TShadowRoot) then NoteChange
+  else if Root.IsConnected then TShadowRoot(Root).Host.NoteStyleChange(kShadowSheetsChanged);
 end;
 
 { Old pages without a doctype are read less strictly, which is called quirks mode. }
@@ -297,7 +345,7 @@ begin
   SetOwnRules(Own);
   if Self is TCSSRule then Around := TCSSRule(Self) else Around := nil;
   Insert(TCSSRule.Create(Rule, Around, OwnerSheet), FRules, Index);
-  NoteChange;
+  NoteChangeOf(OwnerSheet);
 end;
 
 { A script may still have the object of the deleted rule. It lives on, but belongs to nothing. }
@@ -312,7 +360,7 @@ begin
   FRules[Index].Parent := nil;
   FRules[Index].Sheet := nil;
   Delete(FRules, Index, 1);
-  NoteChange;
+  NoteChangeOf(OwnerSheet);
 end;
 
 function TRuleParent.Media: TMediaList;
@@ -558,7 +606,7 @@ begin
     if not (Parsed[I] is TStyleRuleImport) then Insert(Parsed[I], Kept, Length(Kept));
   Parsed.ReplaceRules(Kept);
   Contents := Parsed;
-  NoteChange;
+  NoteChangeOf(Self);
 end;
 
 { A page can offer several styles to choose from by giving titles to its links: those with the title that was chosen
@@ -613,7 +661,7 @@ begin
   if Old = Sheet then Exit;
   if Old <> nil then Old.OwnerNode := nil;
   Node.Parts['sheet'] := Sheet;
-  NoteChange;
+  NoteSheetsAround(Node);
 end;
 
 { Goes through all nodes of the scope. The array grows in larger steps, because pages can have many. }
@@ -687,6 +735,54 @@ begin
   Result := nil;
   V := AdoptedArray(Scope);
   if V <> UndefinedValue then SheetsOfArray(V, Result);
+end;
+
+procedure WatchAdoptedList(Scope: TContainerNode);
+var
+  Lists: TAskedLists;
+  I: SizeInt;
+begin
+  Lists := TAskedLists(Scope.GetDocument.Parts['askedlists']);
+  if Lists = nil then
+  begin
+    Lists := TAskedLists.Create;
+    Scope.GetDocument.Parts['askedlists'] := Lists;
+    HasAskedLists := True;
+  end;
+  for I := 0 to High(Lists.Scopes) do
+    if Lists.Scopes[I] = Scope then Exit;
+  Insert(Scope, Lists.Scopes, Length(Lists.Scopes));
+  Insert(AdoptedSheetsOf(Scope), Lists.Seen, Length(Lists.Seen));
+end;
+
+procedure NoteAdoptedSheets(Document: TDocument);
+var
+  Lists: TAskedLists;
+  I, J: SizeInt;
+  Now: TCSSStyleSheets;
+  IsSame: Boolean;
+begin
+  if not HasAskedLists then Exit;
+  Lists := TAskedLists(Document.Parts['askedlists']);
+  if Lists = nil then Exit;
+  for I := High(Lists.Scopes) downto 0 do
+  begin
+    { of a shadow tree that is in the page no more. If it comes back, all its style sheets are read }
+    if not Lists.Scopes[I].IsConnected then
+    begin
+      Delete(Lists.Scopes, I, 1);
+      Delete(Lists.Seen, I, 1);
+      Continue;
+    end;
+    Now := AdoptedSheetsOf(Lists.Scopes[I]);
+    IsSame := Length(Now) = Length(Lists.Seen[I]);
+    if IsSame then
+      for J := 0 to High(Now) do
+        if Now[J] <> Lists.Seen[I][J] then IsSame := False;
+    if IsSame then Continue;
+    Lists.Seen[I] := Now;
+    NoteSheetsAround(Lists.Scopes[I]);
+  end;
 end;
 
 { --- for scripts --- }
@@ -1136,7 +1232,7 @@ begin
   Copy_ := NewArray([]);
   Scope.Parts['adopted'] := TValueHolder.Create(Copy_);
   for Each in Sheets do ArrayPush(Copy_, C.Realm.Wrap(Each));
-  NoteChange;
+  NoteSheetsAround(Scope);
 end;
 
 procedure GetAdopted(C: TCall);
@@ -1149,6 +1245,7 @@ begin
     V := NewArray([]);
     TNode(C.This).Parts['adopted'] := TValueHolder.Create(V);
   end;
+  WatchAdoptedList(TContainerNode(C.This));
   C.ReturnValue(V);
 end;
 

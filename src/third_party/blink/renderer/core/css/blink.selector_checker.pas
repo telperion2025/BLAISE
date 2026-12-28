@@ -106,6 +106,9 @@ var
   { where scripts run: whether a film or sound is playing, seeking and so on }
   MatchesMediaState: function(Element: TElement; Pseudo: TPseudoType): Boolean;
 
+{ has the element an attribute that a selector such as [name=value] asks for? }
+function AnyAttributeMatches(Element: TElement; Selector: PCSSSelector): Boolean;
+
 implementation
 
 uses
@@ -199,30 +202,48 @@ begin
   end;
 end;
 
-{ Name may have * as its namespace. SVG elements in HTML have some attributes with capital letters }
-function AttributeNameMatches(Element: TElement; const Item: TAttribute; const Name: TQualifiedName): Boolean;
+{ apart from the next one, as texts are copied here }
+function AttributeTextMatches(const Text: TAtomicString; Selector: PCSSSelector; IgnoreCase: Boolean): Boolean;
 begin
-  if (Name.NamespaceURI <> StarAtom) and (Name.NamespaceURI <> Item.NamespaceURI) then Exit(False);
-  Result := (Item.LocalName = Name.LocalName) or
-    (not Element.IsHTMLElement and EqualIgnoringAsciiCase(Item.LocalName, Name.LocalName));
+  Result := AttributeValueMatches(Text, Selector.Value, Selector.Match, IgnoreCase);
 end;
 
+{ also apart: is it the same name but for its namespace, which may be *, or for its capital letters? SVG elements in
+  HTML have some attributes with those }
+function OtherNameMatches(Element: TElement; Item: PAttribute; Name: PQualifiedNameImpl): Boolean;
+begin
+  if (Name^.NamespaceURI <> StarAtom) and (Name^.NamespaceURI <> Item.Name.Impl^.NamespaceURI) then Exit(False);
+  Result := (Item.Name.Impl^.LocalName = Name^.LocalName) or
+    (not Element.IsHTMLElement and EqualIgnoringAsciiCase(Item.Name.Impl^.LocalName.Text, Name^.LocalName.Text));
+end;
+
+{ This is asked of each element of a page when a script looks for one with a certain attribute, and most do not have it.
+  So names are compared as pointers, and nothing is copied. }
 function AnyAttributeMatches(Element: TElement; Selector: PCSSSelector): Boolean;
 var
-  Name: TQualifiedName;
+  Name: PQualifiedNameImpl;
   Item: PAttribute;
   IgnoreCase: Boolean;
   I: SizeInt;
 begin
-  Name := Selector.Attribute;
-  IgnoreCase := (Selector.AttributeMatch = TAttributeMatchType.kCaseInsensitive) or
-    Selector.LegacyCaseInsensitiveMatch;
+  Name := Selector.AttributeImpl;
   for I := 0 to Element.AttributeList^.Size - 1 do
   begin
     Item := Element.AttributeList^.Peek(I);
-    if not AttributeNameMatches(Element, Item^, Name) then Continue;
-    if AttributeValueMatches(Item.Value, Selector.Value, Selector.Match, IgnoreCase) then Exit(True);
-    if Name.NamespaceURI <> StarAtom then Exit(False);
+    if Item.Name.Impl <> Name then
+    begin
+      if (Item.Name.Impl^.LocalName <> Name^.LocalName) and Element.IsHTMLElement then Continue;
+      if not OtherNameMatches(Element, Item, Name) then Continue;
+    end;
+    if Selector.Match = kAttributeSet then Exit(True);
+    IgnoreCase := (Selector.AttributeMatch = TAttributeMatchType.kCaseInsensitive) or
+      Selector.LegacyCaseInsensitiveMatch;
+    if (Selector.Match = kAttributeExact) and not IgnoreCase then
+    begin
+      if Selector.HasValue(Item.Value) then Exit(True);
+    end
+    else if AttributeTextMatches(Item.Value, Selector, IgnoreCase) then Exit(True);
+    if Name^.NamespaceURI <> StarAtom then Exit(False);
   end;
   Result := False;
 end;
@@ -243,11 +264,11 @@ begin
 end;
 
 { Classes are atoms: two of them are the same if their addresses are, so this is only a few comparisons of numbers. }
-function HasClass(Element: TElement; const Name: TAtomicString): Boolean;
+function HasClass(Element: TElement; Selector: PCSSSelector): Boolean;
 var I: SizeInt;
 begin
   for I := 0 to Element.ClassList^.Size - 1 do
-    if Element.ClassList^.Peek(I)^ = Name then Exit(True);
+    if Selector.HasValue(Element.ClassList^.Peek(I)^) then Exit(True);
   Result := False;
 end;
 
@@ -542,9 +563,9 @@ begin
   case Context.Selector.Match of
     kTag: Result := MatchesTagName(Context.Element, Context.Selector.TagQName);
     kUniversalTag: Result := NamespaceMatches(Context.Element, Context.Selector.TagQName);
-    kClass: Result := HasClass(Context.Element, Context.Selector.Value);
-    kId: Result := not Context.Selector.Value.IsEmpty and
-      (Context.Element.IdForStyleResolution = Context.Selector.Value);
+    kClass: Result := HasClass(Context.Element, Context.Selector);
+    kId: Result := not Context.Element.IdForStyleResolution.IsEmpty and
+      Context.Selector.HasValue(Context.Element.IdForStyleResolution);
     kPseudoClass: Result := CheckPseudoClass(Context);
     kPseudoElement: Result := CheckPseudoElement(Context, Match);
     else Result := Context.Selector.IsAttributeSelector and AnyAttributeMatches(Context.Element, Context.Selector);

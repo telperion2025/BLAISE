@@ -517,6 +517,7 @@ begin
   Root.IsClonable := Template.HasAttribute(kShadowrootclonableAttr);
   Root.KeepsRegistryNull := Template.HasAttribute(kShadowrootcustomelementregistryAttr);
   Root.IsDeclarative := True;
+  CurrentElement.NoteStyleChange(kShadowSheetsChanged);
   THTMLTemplateElement(Template).ParsedInto := Root;
   FOpenElements.Push(THTMLStackItem.Create(Template, Token));
 end;

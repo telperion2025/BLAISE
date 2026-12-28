@@ -131,6 +131,40 @@ begin
   Checker.Free;
 end;
 
+{ Of what the last part of a selector asks, that which the fewest elements have: an id, a class or an attribute. nil if
+  it has none of them. In quirks mode the case of ids and classes does not matter, so they cannot be compared the short
+  way. }
+function KeyOf(Part: PCSSSelector; IsQuirky: Boolean): PCSSSelector;
+begin
+  Result := nil;
+  repeat
+    case Part.Match of
+      TMatchType.kId: if not IsQuirky then Exit(Part);
+      TMatchType.kClass: if not IsQuirky then Result := Part;
+      else if Part.IsAttributeSelector and (Result = nil) then Result := Part;
+    end;
+    if Part.IsLastInComplexSelector or (Part.Relation <> TRelationType.kSubSelector) then Exit;
+    Part := Part.NextSimpleSelector;
+  until Part = nil;
+end;
+
+{ False if the element has not got that. Nothing is copied here, as this is asked of every element of the page. }
+function MayFit(Element: TElement; Key: PCSSSelector): Boolean;
+var
+  I: SizeInt;
+begin
+  case Key.Match of
+    TMatchType.kClass:
+    begin
+      for I := 0 to Element.ClassList^.Size - 1 do
+        if Key.HasValue(Element.ClassList^.Peek(I)^) then Exit(True);
+      Exit(False);
+    end;
+    TMatchType.kId: Result := Key.HasValue(Element.IdForStyleResolution);
+    else Result := AnyAttributeMatches(Element, Key);
+  end;
+end;
+
 { querySelector() and querySelectorAll(): goes through the tree in the order of the text of the page, and so gives what
   it finds in that order. }
 function FindAll(Root: TContainerNode; List: TCSSSelectorList; OnlyOne: Boolean): TNodes;
@@ -138,23 +172,18 @@ var
   Checker: TSelectorChecker;
   Element: TElement;
   Used: LongInt;
-  Id: TAtomicString;
-  First: PCSSSelector;
+  Key: PCSSSelector;
 begin
   Result := nil;
   Used := 0;
-  { The most common question is "#name". Then it is enough to compare the id, and only for those that have it the whole
-    check is made. In quirks mode the case of ids does not matter, so the short way cannot be taken. }
-  Id := NullAtom;
-  First := List.First;
-  if List.IsSingleComplexSelector and (First.NextSimpleSelector = nil) and (First.Match = TMatchType.kId) and not
-    Root.GetDocument.InQuirksMode then
-    Id := First.Value;
+  { Most elements do not fit, and mostly one can see that at once. }
+  Key := nil;
+  if List.IsSingleComplexSelector then Key := KeyOf(List.First, Root.GetDocument.InQuirksMode);
   Checker := TSelectorChecker.Create;
   Element := NextElement(Root, Root);
   while Element <> nil do
   begin
-    if (Id.IsEmpty or (Element.GetIdAttribute = Id)) and Matches(Checker, Element, List, Root) then
+    if ((Key = nil) or MayFit(Element, Key)) and Matches(Checker, Element, List, Root) then
     begin
       if Used = Length(Result) then
         SetLength(Result, Used * 2 + 4);
