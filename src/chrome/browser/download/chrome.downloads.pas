@@ -121,6 +121,15 @@ begin
     TDecodeUrlMode.kUtf8OrIsomorphic));
 end;
 
+function IsDeviceName(const Name: UnicodeString): Boolean;
+var
+  Small: UnicodeString;
+begin
+  Small := ToAsciiLowerString(Name);
+  Result := (Small = 'con') or (Small = 'prn') or (Small = 'aux') or (Small = 'nul') or (Length(Small) = 4) and
+    ((Copy(Small, 1, 3) = 'com') or (Copy(Small, 1, 3) = 'lpt')) and (Small[4] >= '0') and (Small[4] <= '9');
+end;
+
 { Only the last part, without what a system or somebody who looks at the file could stumble over. }
 function Harmless(const Name: UnicodeString): UnicodeString;
 const
@@ -143,6 +152,10 @@ begin
   { a point at the beginning hides a file, and one at the end is lost on Windows }
   while (Result <> '') and (Result[1] in ['.', ' ']) do Delete(Result, 1, 1);
   while (Result <> '') and (Result[Length(Result)] in ['.', ' ']) do SetLength(Result, Length(Result) - 1);
+  { devices of Windows, which has these names in every folder. An ending makes no difference }
+  I := Pos(UnicodeString('.'), Result);
+  if I = 0 then I := Length(Result) + 1;
+  if IsDeviceName(Copy(Result, 1, I - 1)) then Result := '_' + Result;
   { the ending stays }
   while Length(UTF8Encode(Result)) > kLongest do Delete(Result, Length(Result) div 2, 1);
 end;

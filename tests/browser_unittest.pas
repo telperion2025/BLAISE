@@ -163,6 +163,10 @@ begin
   Check('attachment; filename="C:\\Windows\\a.txt"', 'text/plain', kPage, '', 'a.txt');
   Check('attachment; filename=".bashrc"', '', kPage, '', 'bashrc');
   Check('attachment; filename=".."', '', 'https://example.com/', '', 'download');
+  { devices of Windows }
+  Check('attachment; filename=CON.txt', 'text/plain', kPage, '', '_CON.txt');
+  Check('attachment; filename=lpt1', 'text/plain', kPage, '', '_lpt1.txt');
+  Check('attachment; filename=console.txt', 'text/plain', kPage, '', 'console.txt');
   { the page says it }
   Check('', 'text/plain', kPage, 'my.txt', 'my.txt');
   { an ending from the kind, if there is none }

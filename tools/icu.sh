@@ -27,6 +27,7 @@ a356402c1124117ac8035008f75ea376631bfbdfa4abfa1dfd64659cc6662dd8 data/zone/en.tx
 dc5006e80d740663584f8dd3e2a55be3dfd1019a74d3d7e9cf15cedd3a53d740 data/misc/metaZones.txt
 38b441f390473e353502a3fbd98f46a479fe3aef77d78fb4eef502623db46039 data/misc/timezoneTypes.txt
 726b7eecf58a39bc0c9b61ba1b140bbac0f1d3d08d0d89d9d0f26ca27ad0a6a8 data/misc/zoneinfo64.txt
+7addd9b95977b860d540d29796a655b8fe7247a0fdf9641f6f759b5442041312 data/misc/windowsZones.txt
 SUMS
 # all is done in a folder of its own, which goes away in the end, also after a mistake
 W=$(mktemp -d)
@@ -37,10 +38,12 @@ mkdir "$W/new"
 "$W/icutables" "$S" "$W/new"
 # those about time zones are made by a script of its own
 python3 -I tools/timezones.py "$S" "$W/new"
+# what Windows calls the zones belongs to the unit for Windows
+place() { if [ "$(basename "$1")" = blaise.windows_zones.inc ]; then echo src/platform/windows; else echo "$T"; fi; }
 # cmp ends the script at the first file that differs
 if [ "$1" = --check ]; then
-  for f in "$W"/new/*; do cmp "$f" "$T/$(basename "$f")"; done
+  for f in "$W"/new/*; do cmp "$f" "$(place "$f")/$(basename "$f")"; done
   echo "The tables are what ICU $ICU gives."
 else
-  cp "$W"/new/* "$T/"
+  for f in "$W"/new/*; do cp "$f" "$(place "$f")/"; done
 fi

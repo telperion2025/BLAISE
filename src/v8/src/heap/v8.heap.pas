@@ -167,24 +167,15 @@ end;
 { Memory for the heap, beginning at a multiple of 64 KB. Because of that, the block of any object is found by simply
   leaving out the lower 16 bits of its address. }
 function MapBlocks(Size: PtrUInt): PByte;
-var
-  Start, Aligned: PtrUInt;
 begin
-  Start := PtrUInt(PlatformMapLow(Size + kBlockSize));
-  if Start = 0 then
-  begin
-    CollectGarbage;
-    Start := PtrUInt(PlatformMapLow(Size + kBlockSize));
-    if Start = 0 then
-      OutOfMemory;
-  end;
-  Aligned := (Start + kBlockMask) and not PtrUInt(kBlockMask);
-  { what is over at both ends }
-  if Aligned > Start then
-    PlatformUnmap(Pointer(Start), Aligned - Start);
-  if Start + kBlockSize > Aligned then
-    PlatformUnmap(Pointer(Aligned + Size), Start + kBlockSize - Aligned);
-  Result := PByte(Aligned);
+  { it is said there that it begins at such a multiple }
+  Result := PlatformMapLow(Size);
+  if Result <> nil then
+    Exit;
+  CollectGarbage;
+  Result := PlatformMapLow(Size);
+  if Result = nil then
+    OutOfMemory;
 end;
 
 { All of the heap lies within 4 GB, so 16 bits are enough for the number of a block. }
@@ -937,6 +928,9 @@ procedure SetUp;
 var
   I, J: LongInt;
 begin
+  {$ifdef V8_CAGE_BASE}
+  CageBase := PlatformLowBase;
+  {$endif}
   J := 0;
   for I := 0 to High(SmallClass) do
   begin

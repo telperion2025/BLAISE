@@ -4,7 +4,7 @@ A window that somebody can read the web in: scrolling, forms, tabs, history, on 
 
 | Part | State |
 | --- | --- |
-| A window of the system, with mouse, keys and clipboard | done for the X Window System and GIOCONDA |
+| A window of the system, with mouse, keys and clipboard | done for the X Window System, GIOCONDA and Windows; written for macOS |
 | The fonts of the system | done |
 | Scrolling with the wheel, the keys and scroll bars | done |
 | Tabs, the line with the address, history, pages for errors | done |
@@ -12,13 +12,22 @@ A window that somebody can read the web in: scrolling, forms, tabs, history, on 
 | Forms: lists, sliders, numbers, dates, colours, files | done; dates can be chosen but not typed |
 | Menu of the right button, questions from pages, downloads | done |
 | Writing into parts of a page that are not fields (`contenteditable`) | to do |
-| macOS and Windows | to do |
+| Windows | runs in Wine, with all unit tests |
+| macOS, from OS X 10.11 on | compiled for Intel and ARM, being tried |
 | A day of reading on each system | to do |
 
 ## Trying it
 
     ./build.sh linux x86_64 src/chrome/app/blaise.pas
     build/linux-x86_64/blaise https://nodejs.org
+
+For Windows and macOS it is made on Linux too, without a computer that has them:
+
+    tools/setup.sh windows macos
+    ./build.sh windows x86_64 src/chrome/app/blaise.pas
+    ./build.sh macos x86_64 src/chrome/app/blaise.pas
+
+GitHub does the same after each change, and then runs the tests and the browser on a Windows, an Intel Mac and an ARM Mac: `.github/workflows/other-systems.yml`. The finished programs hang on each run there.
 
 | Variable | What it does |
 | --- | --- |
@@ -39,6 +48,18 @@ A picture is only drawn when something has changed, at most 60 times a second, a
 `ui.platform_window` says what a window is, and the unit `blaise.window` makes one, once for each system.
 
 On Linux it speaks with the X Window System itself, without its library: `x11.connection` writes and reads the bytes of the protocol. Wayland has XWayland for such programs. On GIOCONDA it speaks with the desktop through `/dev/window`.
+
+Windows and macOS offer no such way in, so there it calls their own libraries: user32 and gdi32 on Windows, and Cocoa on macOS, for whose language, Objective-C, Free Pascal has words of its own. Both call the program for whatever happens. `blaise.window` only writes it down there, so that the browser can ask for it as on the other systems.
+
+## Waiting for two things
+
+The program waits for the network and the window at once. On Linux and GIOCONDA the window is a file like a connection, and one call waits for both. Windows waits for windows and for bells, so each connection rings one. macOS waits for the window alone, but a file can wake it, and a `kqueue` is a file that stands for all connections.
+
+## The oldest systems
+
+BLAISE needs OS X 10.11, which runs on Macs from 2008 on, or macOS 11 on a Mac with an ARM processor, or Windows 10 of 2017. For Intel it uses no instructions that came after 2003.
+
+macOS keeps the lowest 4 GB of the addresses for itself. The heap for scripts, whose references have 32 bits, therefore lies in 4 GB elsewhere, and each reference counts from their beginning. V8 does the same everywhere. `-dV8_CAGE_BASE` turns that on, on Linux too, where it can be tested.
 
 ## The browser's own parts are pages
 

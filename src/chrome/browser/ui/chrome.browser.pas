@@ -89,6 +89,7 @@ type
     function Page: TWebFrameWidget;
     procedure Layout;
     procedure ReadWindow;
+    procedure WhileHeld;
     procedure TakeEvents;
     procedure TakeMouse(const Event: TWindowEvent);
     { a key that means something for the browser itself. False: it is for the page }
@@ -759,6 +760,13 @@ begin
 end;
 
 { Takes all that has come from the window, so that nothing waits there any more. Moves of the mouse in a row are one. }
+{ Somebody holds the edge of the window. This comes from within ReadWindow, where nothing else is under way. }
+procedure TBrowser.WhileHeld;
+begin
+  ReadWindow;
+  Step;
+end;
+
 procedure TBrowser.ReadWindow;
 var
   Event: TWindowEvent;
@@ -882,7 +890,10 @@ begin
     case Events[I].Kind of
       kWindowClose: FIsClosed := True;
       kWindowSize: Layout;
-      kWindowExposed: FWindow.Show(FPixels.Pixmap.Pixels, FWindow.Width * 4, Events[I].Area);
+      kWindowExposed:
+        { if the size has changed since, all of it is about to be drawn anew }
+        if (FPixels.Pixmap.Width = FWindow.Width) and (FPixels.Pixmap.Height = FWindow.Height) then
+          FWindow.Show(FPixels.Pixmap.Pixels, FWindow.Width * 4, Events[I].Area);
       kWindowFocus, kWindowBlur: ;
       kKeyDown, kKeyUp:
       begin
@@ -1096,6 +1107,7 @@ begin
   NetworkContext.Session.Others := [Poll];
   WaitForPages := OnWaitForNetwork;
   OnWaitForNetwork := WaitForAll;
+  FWindow.OnHeld := WhileHeld;
   OnIsNetworkBusy := WindowIsOpen;
   Layout;
   while not FIsClosed do RunTask;

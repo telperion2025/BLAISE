@@ -804,6 +804,8 @@ These are under Chromium's own licence, in `LICENSE`. They follow what the origi
 | `src/chrome/browser/ui/chrome.popup.pas` | `third_party/blink/renderer/core/page/web_page_popup_impl.*`, `core/html/forms/internal_popup_menu.*`, `chrome/browser/ui/views/status_bubble_views.*` |
 | `src/chrome/browser/ui/chrome.popup_contents.pas` | `components/renderer_context_menu/`, `chrome/browser/file_select_helper.*` |
 | `src/chrome/browser/download/chrome.downloads.pas` | `chrome/browser/download/download_target_determiner.*`, `net/base/filename_util.*` |
+| `src/platform/windows/blaise.window.pas` | `ui/views/win/hwnd_message_handler.cc`, `ui/events/keycodes/platform_key_map_win.cc` |
+| `src/platform/macos/blaise.window.pas` | `components/remote_cocoa/app_shim/bridged_content_view.mm`, `ui/events/keycodes/keyboard_code_conversion_mac.mm` |
 | `src/components/omnibox/browser/components.autocomplete_input.pas` | `components/omnibox/browser/autocomplete_input.*`, `components/url_formatter/url_fixer.*` |
 | `src/components/error_page/common/components.localized_error.pas` | `components/error_page/common/localized_error.*` and the texts in `components/error_page_strings.grdp` |
 

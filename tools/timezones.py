@@ -219,5 +219,15 @@ def main():
     with open(os.path.join(target, 'icu.timezone_data.inc'), 'w') as f:
         f.write('\n'.join(out.lines) + '\n')
 
+    # What Windows calls the zones. 001 is the world: the one that is meant if the country is not known.
+    windows = resource(os.path.join(source, 'windowsZones.txt'))['mapTimezones']
+    out = Output()
+    out.lines = ['{ Made by tools/timezones.py from the files of ICU: what Windows calls the zones, and what others call',
+                 '  them. Do not change it by hand. }', 'const']
+    rows = ["    ('%s', '%s')" % (name, zones['001'][0]) for name, zones in sorted(windows.items())]
+    out.lines.append('  kWindowsZones: array[0..%d, 0..1] of RawByteString = (' % (len(rows) - 1))
+    with open(os.path.join(target, 'blaise.windows_zones.inc'), 'w') as f:
+        f.write('\n'.join(out.lines) + '\n' + ',\n'.join(rows) + ');\n')
+
 
 main()

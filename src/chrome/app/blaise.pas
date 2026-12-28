@@ -4,6 +4,10 @@
 program blaise;
 
 {$mode delphi}{$H+}
+{$ifdef WINDOWS}
+{ else Windows would open a window for text beside it }
+{$apptype gui}
+{$endif}
 
 uses
   SysUtils, blaise.platform, blaise.window, ui.platform_window, blink.core_initializer, blink.dom_window,

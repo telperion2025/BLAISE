@@ -1,8 +1,8 @@
 #!/bin/bash
 # build.sh - compile one program of BLAISE:
-#   ./build.sh [linux|gioconda] [x86_64|aarch64] [program.pas]
+#   ./build.sh [linux|gioconda|windows|macos] [x86_64|aarch64] [program.pas]
 # Without a program: the tests. It ends up in build/<system>-<processor>/.
-# For linux, tools/setup.sh first. For gioconda, GIOCONDA names the folder
+# For linux, tools/setup.sh first; for windows and macos, name them behind it. For gioconda, GIOCONDA names the folder
 # with Gioconda's source, built for that processor; GIOCONDA_FPC is where
 # its own tools/setup.sh has put its compiler.
 set -eo pipefail
@@ -15,7 +15,7 @@ U=$O/o/$N
 mkdir -p "$U"
 # it is compared with a build of Chromium whose Skia is slightly older: skia.scan says more
 [ "$N" != page_picture ] || EXTRA=-dSK_LEGACY_ALPHA_RUNS
-UNITS="-Fusrc/platform/$OS -Futests"
+UNITS="-Fusrc/platform/$OS -Fisrc/platform/posix -Futests"
 # the compiler wants every folder with units by its name
 for d in $(find src -type d -not -path 'src/platform*' | sort); do UNITS="$UNITS -Fu$d -Fi$d"; done
 case $ARCH in
@@ -30,6 +30,28 @@ case $OS in
     [ -x "$D/$PC" ] || { echo "build.sh: run tools/setup.sh first" >&2; exit 1; }
     "$D/$PC" -n -l- -vew -vm6060 -O2 $EXTRA "-XP$X" "-Fu$D/units/$ARCH-linux/*" $UNITS "-FU$U" "-FE$O" "$PROG"
     ;;
+  windows)
+    D=${BLAISE_FPC:-$HOME/.blaise-fpc}
+    [ -d "$D/units/$ARCH-win64" ] || { echo "build.sh: run tools/setup.sh windows first" >&2; exit 1; }
+    # the compiler has its own assembler and linker for it. 8 MB of stack, as on Linux
+    "$D/$PC" -n -l- -vew -vm6060 -Twin64 -O2 $EXTRA -CX -XX -k--stack=8388608 "-Fu$D/units/$ARCH-win64/*" $UNITS "-FU$U" "-FE$O" "$PROG"
+    N=$N.exe
+    ;;
+  macos)
+    D=${BLAISE_FPC:-$HOME/.blaise-fpc}
+    [ -d "$D/units/$ARCH-darwin" ] || { echo "build.sh: run tools/setup.sh macos first" >&2; exit 1; }
+    # Its processors are called otherwise there. OS X 10.11 is the oldest system for Intel, and 11 the first for ARM
+    case $ARCH in x86_64) M=x86_64 OLDEST=10.11 ;; aarch64) M=arm64 OLDEST=11.0 ;; esac
+    # The lowest 4 GB are not for programs there, so the heap for scripts keeps 4 GB elsewhere
+    rm -f "$U"/link*.res "$U"/symbol_order*.fpc
+    "$D/$PC" -n -l- -vew -vm6060 -Tdarwin -WM$OLDEST -O2 -dV8_CAGE_BASE $EXTRA "-XP$D/darwin/$ARCH-" -Cn \
+      "-Fu$D/units/$ARCH-darwin/*" $UNITS "-FU$U" "-FE$U" "$PROG"
+    # Neither a Mac nor Apple's files are needed: the .tbd files only say that there are such libraries, and the names
+    # in them are looked for when the program starts
+    "$D/darwin/$ARCH-ld" -arch $M -platform_version macos $OLDEST $OLDEST -undefined dynamic_lookup -dead_strip \
+      -order_file "$(ls -t "$U"/symbol_order*.fpc | head -1)" -filelist "$(ls -t "$U"/linkfiles*.res | head -1)" \
+      -o "$O/$N" tools/macos/libSystem.tbd tools/macos/Cocoa.tbd
+    ;;
   # there is no compiler for Gioconda itself: the one for Linux is told that it is not Linux
   gioconda)
     G=$(realpath "${GIOCONDA:?where is the source of Gioconda?}"); R=$G/build/$ARCH/rtl
@@ -43,7 +65,7 @@ case $OS in
     fpc -v0 -O2 "-Fu$G/lib" "-Fi$G/lib" "-FU$O" "-FE$O" "$G/cmd/ld.pas" >/dev/null
     "$O/ld" -Map "$O/$N.map" -o "$O/$N" "$R/crt0.o" $OBJS
     ;;
-  *) echo "build.sh: linux or gioconda?" >&2; exit 1 ;;
+  *) echo "build.sh: linux, gioconda, windows or macos?" >&2; exit 1 ;;
 esac
 # the scripts that call this read here where the program is
 echo "$O/$N"

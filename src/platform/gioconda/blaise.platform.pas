@@ -30,8 +30,11 @@ function PlatformRandom(Buf: Pointer; Size: SizeInt): Boolean;
 
 { whole pages of zeros that may be read and written; nil when there are none }
 function PlatformMap(Size: PtrUInt): Pointer;
-{ the same, but at an address below 4 GB }
+{ The same, but below 4 GB, and at a multiple of 64 KB. }
 function PlatformMapLow(Size: PtrUInt): Pointer;
+{ Some systems keep the lowest 4 GB for themselves. Below 4 GB then means from here on. nil if it is the real beginning.
+  Only known if the program was compiled with V8_CAGE_BASE. }
+function PlatformLowBase: PByte;
 { code that has been written there can be run once it is paReadExecute }
 function PlatformProtect(At: Pointer; Size: PtrUInt; Access: TPlatformAccess): Boolean;
 function PlatformUnmap(At: Pointer; Size: PtrUInt): Boolean;
@@ -60,6 +63,11 @@ function PlatformHome: RawByteString;
 function PlatformProgramFolder: RawByteString;
 { the folders with the system's fonts. Some may not be there }
 function PlatformFontFolders: TArray<RawByteString>;
+
+{ The servers that know the addresses of computers, written as in /etc/resolv.conf, and what is known without them, as
+  in /etc/hosts. '' if there is nothing. }
+function PlatformNameServers: RawByteString;
+function PlatformKnownHosts: RawByteString;
 
 { ---- connections to other computers ----
 
@@ -196,6 +204,11 @@ var
   LowMaps: array of record
     Start, Stop: PtrUInt;
   end;
+
+function PlatformLowBase: PByte;
+begin
+  Result := nil;
+end;
 
 function PlatformMapLow(Size: PtrUInt): Pointer;
 var
@@ -412,6 +425,16 @@ begin
   Result := ['/usr/share/fonts'];
 end;
 
+function PlatformNameServers: RawByteString;
+begin
+  if not PlatformFile('/etc/resolv.conf', 65536, Result) then Result := '';
+end;
+
+function PlatformKnownHosts: RawByteString;
+begin
+  if not PlatformFile('/etc/hosts', 1 shl 25, Result) then Result := '';
+end;
+
 { ---- connections ---- }
 
 function SocketError(Error: LongInt): TPlatformSocketError;
@@ -587,8 +610,8 @@ initialization
     for the threads made later too }
   SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide, exOverflow, exUnderflow, exPrecision]);
   { GIOCONDA's own programs are small, so its heap grows by 64 KB at a time. But then each piece of 32 KB or more is
-    asked for by itself, and what is smaller than 128 KB can never be given back to the system. A browser needs such
-    pieces all the time: a page of 60 MB took 330. So the heap has here the steps that it has in Free Pascal elsewhere,
-    and uses these pieces again itself. }
+    asked for by itself, and what is smaller than about 64 KB can never be given back to the system. A browser needs
+    such pieces all the time: a page of 60 MB took 330. So the heap has here the steps that it has in Free Pascal
+    elsewhere, and uses these pieces again itself. }
   GrowHeapSize2 := 1024 * 1024;
 end.

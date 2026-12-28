@@ -188,7 +188,7 @@ The seconds are until the event `load`. QEMU imitates the processor there and ta
 
 Where more than a few pixels differ it is mostly for one of these reasons: the page had changed between the two visits, Chromium found fonts of the system that BLAISE does not look for, or a banner came at another time. The text of archive.org is in shadow trees, which `innerText` does not enter, in Chromium neither. Many sites name hosts for counting visitors, and some for pictures, that could not be reached in either browser.
 
-GIOCONDA's Pascal library asks the system for every piece of 32 KB or more by itself, and pieces below 128 KB are never given back. A page like dl.k8s.io lost 330 MB that way. The platform for GIOCONDA sets `GrowHeapSize2` to 1 MB, and the same page now stays far below 256 MB.
+GIOCONDA's Pascal library asks the system for every piece of 32 KB or more by itself, and those of less than about 64 KB are never given back. A page like dl.k8s.io lost 330 MB that way. The platform for GIOCONDA sets `GrowHeapSize2` to 1 MB, and the same page now stays far below 256 MB.
 
 ## Above 2 GB
 

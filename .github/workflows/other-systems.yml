@@ -1,0 +1,85 @@
+# BLAISE on Windows and macOS. All is made on Linux, as neither needs a compiler of its own, and then tried on computers
+# with these systems: first the unit tests, then the browser with a page from the web, of which a picture is kept.
+name: other systems
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install what setup.sh names
+        run: sudo apt-get update -q && sudo apt-get install -qy fpc binutils binutils-aarch64-linux-gnu make curl patch clang lld llvm
+      - uses: actions/cache@v4
+        with:
+          path: ~/.blaise-fpc
+          key: fpc-others-${{ runner.os }}-${{ hashFiles('versions.sh', 'tools/setup.sh', 'tools/fpc.patch') }}
+      - run: tools/setup.sh windows macos
+      - name: Tests and browser for all three
+        run: |
+          for program in tests/unittests.pas src/chrome/app/blaise.pas; do
+            ./build.sh windows x86_64 $program & w=$!
+            ./build.sh macos x86_64 $program & x=$!
+            ./build.sh macos aarch64 $program & a=$!
+            wait $w && wait $x && wait $a
+          done
+          mkdir -p out
+          for d in windows-x86_64 macos-x86_64 macos-aarch64; do
+            mkdir out/$d
+            find build/$d -maxdepth 1 \( -name 'unittests*' -o -name 'blaise*' \) -type f -exec cp {} out/$d/ \;
+          done
+          # with the permission to run them, which an upload would lose
+          tar czf programs.tar.gz -C out .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: programs
+          path: programs.tar.gz
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { on: windows-2025, folder: windows-x86_64 }
+          - { on: macos-15-intel, folder: macos-x86_64 }
+          - { on: macos-15, folder: macos-aarch64 }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: programs
+      - run: tar xzf programs.tar.gz
+      - name: Unit tests
+        run: cd ${{ matrix.folder }} && ./unittests > unittests.txt 2>&1; code=$?; grep -v '^ok ' unittests.txt | tail -60; exit $code
+      - name: The browser
+        if: always()
+        run: |
+          cd ${{ matrix.folder }}
+          ./blaise https://nodejs.org > blaise.txt 2>&1 &
+          sleep 20
+          if [ "$RUNNER_OS" = Windows ]; then
+            powershell -File ../tests/screen.ps1 browser.png
+          else
+            screencapture -x browser.png
+          fi
+          tail -20 blaise.txt
+          # it must still be there
+          kill -0 $!
+          kill $!
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seen-on-${{ matrix.folder }}
+          path: |
+            ${{ matrix.folder }}/*.txt
+            ${{ matrix.folder }}/*.png

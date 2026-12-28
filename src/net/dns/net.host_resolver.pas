@@ -672,15 +672,12 @@ const
     know a way is of interest. }
   kProbe: RawByteString = #$20#$01#$48#$60#$48#$60#0#0#0#0#0#0#0#0#$88#$88;
 var
-  Text: RawByteString;
   Socket: TPlatformSocket;
 begin
   if FFixed or (FRead <> 0) and (PlatformMicros - FRead < kConfigAge) then Exit;
   FRead := PlatformMicros;
-  if not PlatformFile('/etc/resolv.conf', 65536, Text) then Text := '';
-  FConfig := ParseResolvConf(Text);
-  if not PlatformFile('/etc/hosts', 1 shl 25, Text) then Text := '';
-  FHosts := ParseHosts(Text);
+  FConfig := ParseResolvConf(PlatformNameServers);
+  FHosts := ParseHosts(PlatformKnownHosts);
   FHasIPv6 := PlatformConnect(kProbe, 53, True, Socket) = pseOk;
   if FHasIPv6 then PlatformCloseSocket(Socket);
 end;

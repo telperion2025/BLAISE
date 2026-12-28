@@ -1,0 +1,9 @@
+--- !tapi-tbd
+# Says to the linker that there is such a framework on every Mac, so that programs for macOS can be made without one.
+# Which names it has is not said here: build.sh tells the linker to look for them only when the program starts.
+tbd-version: 4
+targets: [ x86_64-macos, arm64-macos ]
+install-name: '/System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa'
+current-version: 22
+compatibility-version: 1
+...

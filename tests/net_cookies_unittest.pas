@@ -148,7 +148,8 @@ begin
   EXPECT_EQ('localhost', Domain('foo://LOCALhost', ''));
   EXPECT_EQ('host', Domain('git://HOST', ''));
   EXPECT_EQ('no', Domain('git://%2eHOST', ''));
-  EXPECT_EQ('no', Domain('o://%2e', ''));
+  { on Windows this is a file on the drive O }
+  EXPECT_EQ({$ifdef WINDOWS}''{$else}'no'{$endif}, Domain('o://%2e', ''));
   EXPECT_EQ('no', Domain('foo://'#5'.localhost', ''));
   EXPECT_EQ('192.0.2.3', Domain('http://192.0.2.3', '192.0.2.3'));
   EXPECT_EQ('192.0.2.3', Domain('http://192.0.2.3', '.192.0.2.3'));

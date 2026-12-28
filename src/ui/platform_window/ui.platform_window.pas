@@ -3,11 +3,10 @@
   version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
 
   There is a unit blaise.window for each system, whose OpenWindow makes one. It may be the X Window System behind it,
-    the
-  desktop of GIOCONDA, or the windows of macOS or Windows.
+  the desktop of GIOCONDA, or the windows of macOS or Windows.
 
-  What is different here: nothing calls back. What somebody does with the window is asked for with Next, in the order in
-  which it was done. The pixels are the browser's own, and Show copies them to where they are seen. }
+  What is different here: nothing calls back, except OnHeld. What somebody does with the window is asked for with Next, in
+  the order in which it was done. The pixels are the browser's own, and Show copies them to where they are seen. }
 unit ui.platform_window;
 
 {$mode delphi}{$H+}
@@ -66,6 +65,9 @@ type
     FWidth, FHeight: LongInt;
     FScale: Double;
   public
+    { Some systems keep the program inside a call while somebody holds the edge of the window. This is called again and
+      again meanwhile, so that what is in it follows its size. }
+    OnHeld: procedure of object;
     constructor Create;
     { The next thing that somebody has done. False if there is nothing now: this never waits. }
     function Next(out Event: TWindowEvent): Boolean; virtual; abstract;

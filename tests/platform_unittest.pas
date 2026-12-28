@@ -79,7 +79,9 @@ begin
   begin
     P[I] := PlatformMapLow(1 shl 20);
     { so that an address fits into 32 bits }
-    EXPECT_TRUE((P[I] <> nil) and (QWord(PtrUInt(P[I])) + 1 shl 20 <= QWord(1) shl 32), 'below 4 GB');
+    EXPECT_TRUE((P[I] <> nil) and (QWord(P[I] - PlatformLowBase) + 1 shl 20 <= QWord(1) shl 32), 'below 4 GB');
+    { the heap for scripts counts on that }
+    EXPECT_EQ(PtrUInt(P[I]) and $FFFF, 0);
     EXPECT_EQ(P[I][0] + P[I][1 shl 20 - 1], 0);
     P[I][0] := I + 1;
     P[I][1 shl 20 - 1] := I + 1;
@@ -98,10 +100,14 @@ const
   Add: array[0..1] of LongWord = ($0B010000, $D65F03C0);      { add w0, w0, w1; ret }
   Sub: array[0..1] of LongWord = ($4B010000, $D65F03C0);      { sub w0, w0, w1; ret }
 {$endif}
-{$ifdef CPUX86_64}
+{$if defined(CPUX86_64) and defined(WINDOWS)}
+  { it hands over the numbers in other registers }
+  Add: array[0..4] of Byte = ($89, $C8, $01, $D0, $C3);       { mov eax, ecx; add eax, edx; ret }
+  Sub: array[0..4] of Byte = ($89, $C8, $29, $D0, $C3);       { mov eax, ecx; sub eax, edx; ret }
+{$elseif defined(CPUX86_64)}
   Add: array[0..4] of Byte = ($89, $F8, $01, $F0, $C3);       { mov eax, edi; add eax, esi; ret }
   Sub: array[0..4] of Byte = ($89, $F8, $29, $F0, $C3);       { mov eax, edi; sub eax, esi; ret }
-{$endif}
+{$ifend}
 var p: Pointer; f: TAdd;
 begin
   p := PlatformMap(PAGE);
