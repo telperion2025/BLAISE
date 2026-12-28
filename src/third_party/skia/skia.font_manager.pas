@@ -22,6 +22,8 @@ uses SysUtils, Classes, base.memory.scoped_refptr, skrifa.variations, skia.typef
 type
   { an empty result: there is no such file }
   TSkReadFile = function(const Name: RawByteString): TBytes;
+  { Count bytes from Offset on, or fewer at the end of the file }
+  TSkReadPart = function(const Name: RawByteString; Offset: Int64; Count: LongInt): TBytes;
 
   TSkFontManager = class
   private type
@@ -36,12 +38,16 @@ type
       Style: TSkFontStyle;
       { once somebody has asked for it }
       Typeface: scoped_refptr<TSkTypeface>;
+      { with its names and which characters it has, but without letters. Not set if the whole file was read }
+      Outline: scoped_refptr<TSkTypeface>;
     end;
     TAlias = record
       Key, Family: UnicodeString;
     end;
   private
     FReadFile: TSkReadFile;
+    FReadPart: TSkReadPart;
+    FLastResorts: TArray<UnicodeString>;
     FEntries: array of TEntry;
     { the same, from the one that is asked first for a character }
     FSorted: array of TEntry;
@@ -52,15 +58,21 @@ type
     procedure SetDefaultFamily(const Value: UnicodeString);
     { done when the first question comes }
     procedure Sort;
+    function IsLastResort(Entry: TEntry): Boolean;
     { files are read as late as possible }
     function Load(Entry: TEntry): TSkTypeface;
+    { good enough for questions about names and characters }
+    function OutlineOf(Entry: TEntry): TSkTypeface;
+    { the tables of a font in a file that such questions need, as a font of their own. Count: how many are in the file }
+    function Excerpt(const FileName: RawByteString; Index: LongInt; out Count: LongInt): TBytes;
     function IsForLanguage(Entry: TEntry; const Language: RawByteString): Boolean;
     function FamilyIs(Entry: TEntry; const Family: UnicodeString): Boolean;
     { the entry that is nearest }
     function Match(const Family: UnicodeString; const Style: TSkFontStyle): TEntry;
     function GetFamilyNames: TArray<UnicodeString>;
   public
-    constructor Create(ReadFile: TSkReadFile);
+    { With ReadPart only a little of each file is read before the font is used }
+    constructor Create(ReadFile: TSkReadFile; ReadPart: TSkReadPart = nil);
     destructor Destroy; override;
     { all fonts that are in it. False if there are none. Of two that are as good, the one added first is taken }
     function AddFile(const FileName: RawByteString): Boolean;
@@ -78,6 +90,9 @@ type
     function MatchCharacter(C: LongWord; const Language: RawByteString): TSkTypeface;
     { asked first for characters, and used for "sans", "serif" and "monospace" if those have no alias }
     property DefaultFamily: UnicodeString read FDefaultFamily write SetDefaultFamily;
+    { Families with a part of these in their name (small letters) are only asked for a character when no other has it:
+      fonts made of dots, and those with coloured pictures. Set this before the first question }
+    property LastResorts: TArray<UnicodeString> read FLastResorts write FLastResorts;
     property FamilyNames: TArray<UnicodeString> read GetFamilyNames;
   end;
 
@@ -136,9 +151,10 @@ end;
 
 { TSkFontManager }
 
-constructor TSkFontManager.Create(ReadFile: TSkReadFile);
+constructor TSkFontManager.Create(ReadFile: TSkReadFile; ReadPart: TSkReadPart);
 begin
   FReadFile := ReadFile;
+  FReadPart := ReadPart;
 end;
 
 destructor TSkFontManager.Destroy;
@@ -153,7 +169,7 @@ end;
 function TSkFontManager.AddFile(const FileName: RawByteString): Boolean;
 var
   Bytes: TBytes;
-  I, Instance: LongInt;
+  I, Instance, Count: LongInt;
   First: TEntry;
   Face, Varied: scoped_refptr<TSkTypeface>;
 
@@ -171,6 +187,7 @@ var
     { variants have the names of the whole font }
     if Settings = nil then Entry.UniqueNames := From.UniqueNames;
     Entry.Style := From.FontStyle;
+    if Assigned(FReadPart) then Entry.Outline.Assign(From);
     Insert(Entry, FEntries, Length(FEntries));
     { the others get the bytes of the file from it }
     if First = nil then First := Entry;
@@ -178,13 +195,24 @@ var
 
 begin
   First := nil;
-  Bytes := FReadFile(FileName);
+  if Assigned(FReadPart) then Bytes := Excerpt(FileName, 0, Count)
+  else
+  begin
+    Bytes := FReadFile(FileName);
+    Count := FontCount(Bytes);
+  end;
   Result := False;
   if Bytes = nil then Exit;
   { a file can hold several fonts }
-  for I := 0 to FontCount(Bytes) - 1 do
+  for I := 0 to Count - 1 do
   begin
-    Face.Assign(TSkTypeface.Create(Bytes, I));
+    { an excerpt is a file with only one }
+    if Assigned(FReadPart) then
+    begin
+      if I > 0 then Bytes := Excerpt(FileName, I, Count);
+      Face.Assign(TSkTypeface.Create(Bytes, 0));
+    end
+    else Face.Assign(TSkTypeface.Create(Bytes, I));
     if not Face.Get.IsValid then Continue;
     Add(Face.Get, nil);
     { such as "Black" }
@@ -234,6 +262,15 @@ begin
   Result := False;
 end;
 
+function TSkFontManager.IsLastResort(Entry: TEntry): Boolean;
+var Name, Part: UnicodeString;
+begin
+  for Name in Entry.Names do
+    for Part in FLastResorts do
+      if Pos(Part, KeyOf(Name)) > 0 then Exit(True);
+  Result := False;
+end;
+
 procedure TSkFontManager.Sort;
 var Ranks: array of LongInt; Rank, I, J: LongInt; Entry: TEntry; Default_: UnicodeString; Normal: TSkFontStyle;
 begin
@@ -250,6 +287,7 @@ begin
     Rank := Distance(Entry.Style, Normal);
     { one high bit puts all others behind }
     if not FamilyIs(Entry, Default_) then Rank := Rank or 1 shl 30;
+    if IsLastResort(Entry) then Rank := Rank or 1 shl 29;
     { of those that are as good, the first stays before }
     J := I;
     while (J > 0) and (Ranks[J - 1] > Rank) do
@@ -266,6 +304,97 @@ begin
 end;
 
 { the face of an entry, which stays loaded }
+function TSkFontManager.OutlineOf(Entry: TEntry): TSkTypeface;
+begin
+  if Entry.Outline.IsSet then Result := Entry.Outline.Get else Result := Load(Entry);
+end;
+
+function TSkFontManager.Excerpt(const FileName: RawByteString; Index: LongInt; out Count: LongInt): TBytes;
+const
+  kCollectionTag = $74746366;
+  kRecordSize = 16;
+  { more is not believed }
+  kMostTables = 200;
+  kMostBytes = 16 * 1024 * 1024;
+var
+  Head, Directory, Table: TBytes;
+  Start, Size, I, J, Kept, Tables: LongInt;
+  Offset: Int64;
+
+  function U32(const Bytes: TBytes; At: LongInt): LongWord;
+  begin
+    if At + 4 > Length(Bytes) then Exit(0);
+    Result := LongWord(Bytes[At]) shl 24 or LongWord(Bytes[At + 1]) shl 16 or LongWord(Bytes[At + 2]) shl 8 or
+      Bytes[At + 3];
+  end;
+
+  procedure Put32(At: LongInt; Value: LongWord);
+  begin
+    Result[At] := Value shr 24;
+    Result[At + 1] := Value shr 16 and 255;
+    Result[At + 2] := Value shr 8 and 255;
+    Result[At + 3] := Value and 255;
+  end;
+
+  function IsWanted(Tag: LongWord): Boolean;
+  const
+    kWanted: array[0..9] of string[4] = ('head', 'hhea', 'maxp', 'OS/2', 'post', 'name', 'cmap', 'fvar', 'avar',
+      'STAT');
+  var
+    Name: string[4];
+  begin
+    for Name in kWanted do
+      if Tag = LongWord(Ord(Name[1])) shl 24 or LongWord(Ord(Name[2])) shl 16 or LongWord(Ord(Name[3])) shl 8 or
+        Ord(Name[4]) then Exit(True);
+    Result := False;
+  end;
+
+begin
+  Result := nil;
+  Count := 1;
+  Head := FReadPart(FileName, 0, 12);
+  Offset := 0;
+  if U32(Head, 0) = kCollectionTag then
+  begin
+    Count := U32(Head, 8);
+    if (Count < 0) or (Count > 1000) then Count := 0;
+    if Index >= Count then Exit;
+    Offset := U32(FReadPart(FileName, 12 + 4 * Index, 4), 0);
+    Head := FReadPart(FileName, Offset, 12);
+  end;
+  if Length(Head) < 12 then Exit;
+  Tables := Head[4] shl 8 or Head[5];
+  if (Tables = 0) or (Tables > kMostTables) then Exit;
+  Directory := FReadPart(FileName, Offset + 12, Tables * kRecordSize);
+  if Length(Directory) < Tables * kRecordSize then Exit;
+  { how large it becomes }
+  Kept := 0;
+  Size := 0;
+  for I := 0 to Tables - 1 do
+    if IsWanted(U32(Directory, I * kRecordSize)) and (U32(Directory, I * kRecordSize + 12) <= kMostBytes) then
+    begin
+      Inc(Kept);
+      Inc(Size, LongInt(U32(Directory, I * kRecordSize + 12)));
+    end;
+  Start := 12 + Kept * kRecordSize;
+  SetLength(Result, Start + Size);
+  Move(Head[0], Result[0], 12);
+  Result[4] := 0;
+  Result[5] := Kept;
+  J := 0;
+  for I := 0 to Tables - 1 do
+    if IsWanted(U32(Directory, I * kRecordSize)) and (U32(Directory, I * kRecordSize + 12) <= kMostBytes) then
+    begin
+      Table := FReadPart(FileName, U32(Directory, I * kRecordSize + 8), U32(Directory, I * kRecordSize + 12));
+      Move(Directory[I * kRecordSize], Result[12 + J * kRecordSize], kRecordSize);
+      Put32(12 + J * kRecordSize + 8, Start);
+      Put32(12 + J * kRecordSize + 12, Length(Table));
+      if Table <> nil then Move(Table[0], Result[Start], Length(Table));
+      Inc(Start, Length(Table));
+      Inc(J);
+    end;
+end;
+
 function TSkFontManager.Load(Entry: TEntry): TSkTypeface;
 var Face: TSkTypeface; Bytes: TBytes;
 begin
@@ -381,7 +510,10 @@ var Sample: LongInt; Face: TSkTypeface;
 begin
   { one letter tells whether it is made for the language }
   Sample := SampleOf(Language);
-  Face := Load(Entry);
+  Face := OutlineOf(Entry);
+  { many fonts have a few black pictures. Those that are asked for here are the coloured ones }
+  if (Sample = High(kSamples)) and (Pos(UnicodeString('emoji'), KeyOf(Face.FamilyName)) = 0) then
+    Exit(False);
   if Sample < 0 then Exit(Face.UnicharToGlyph(Ord('a')) <> 0);
   Result := Face.UnicharToGlyph(kSamples[Sample].Letter) <> 0;
   { Chinese and Japanese share letters, so the font has to say it too }
@@ -406,12 +538,12 @@ begin
       if IsForLanguage(Entry, Language) then
       begin
         { only if it has the character as well }
-        if Load(Entry).UnicharToGlyph(C) <> 0 then Exit(Load(Entry));
+        if OutlineOf(Entry).UnicharToGlyph(C) <> 0 then Exit(Load(Entry));
         Break;
       end;
   { any other one that has it }
   for Entry in FSorted do
-    if Load(Entry).UnicharToGlyph(C) <> 0 then Exit(Load(Entry));
+    if OutlineOf(Entry).UnicharToGlyph(C) <> 0 then Exit(Load(Entry));
   Result := nil;
 end;
 

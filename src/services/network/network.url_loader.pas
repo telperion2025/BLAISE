@@ -99,7 +99,10 @@ begin
   { A body that broke off is shown as far as it came, as Chromium does with pages. }
   IsThere := FJob.HasHeaders;
   if not IsThere then
+  begin
+    Answer.Error := Error;
     Exit;
+  end;
   Answer.Status := FJob.Headers.ResponseCode;
   Answer.StatusText := FJob.Headers.GetStatusText;
   Answer.Url := FUrl;

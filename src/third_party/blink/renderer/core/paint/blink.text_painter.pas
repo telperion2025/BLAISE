@@ -2,7 +2,8 @@
   150's third_party/blink/renderer/core/paint/text_fragment_painter.cc, text_painter.cc and line_relative_rect.cc.
   Copyright The Chromium Authors; Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE. What is
   different here:
-  - Not here: selected text, marks for spelling and for what was searched, and the caret.
+  - Marked text has the two colours of the browser, and not yet those of ::selection.
+  - Not here: marks for spelling and for what was searched. The caret is in blink.fragment_painter.
   - Not here yet: the marks of text-emphasis, and text that is combined or fitted. }
 unit blink.text_painter;
 
@@ -19,6 +20,10 @@ type
     drawn with the inverse of it. Letters are as much larger as the scale of AnObject says }
   TMakeSVGTextPaints = function(AnObject: TLayoutObject; TextStyle: TComputedStyle;
     const ShaderTransform: TAffineTransform): TSVGTextPaints of object;
+
+var
+  { which part of an item somebody has marked, as places in the row of its block. See blink.selection }
+  MarkedPart: function(Items: TFragmentItems; Index: LongInt; out Start, Stop: LongInt): Boolean;
 
 { is there anything to draw? }
 function IsTextVisible(Item: TFragmentItem): Boolean;
@@ -44,7 +49,7 @@ uses
   gfx.transform, blink.color, blink.css_value, blink.css_value_keywords,
   blink.float_rounded_rect, blink.font, blink.graphics_context, blink.layout_style,
   blink.layout_unit, blink.list_marker, blink.shadow, blink.shape_result_bloberizer, blink.simple_font_data,
-  blink.style_color, blink.svg_text_layout_algorithm, blink.text_direction, blink.writing_mode,
+  blink.style_color, blink.svg_text_layout_algorithm, blink.text_direction, blink.text_places, blink.writing_mode,
   skia.paint, skia.path, skia.rect;
 
 type
@@ -59,6 +64,40 @@ begin
 end;
 
 { in the space of what is drawn }
+{ The rectangle of what is marked in an item, or an empty one. The item begins at Left and Over and is Height high, as
+  the text runs. What is marked is as high as the line. }
+function MarkedRect(Container: TPhysicalBoxFragment; ItemIndex: LongInt; Left, Over, Height: Single): TRectF;
+var
+  Start, Stop, Line: LongInt;
+  From, To_, Swap: Single;
+  Item: TFragmentItem;
+begin
+  Result := Default(TRectF);
+  if not Assigned(MarkedPart) or not MarkedPart(Container.Items, ItemIndex, Start, Stop) then
+    Exit;
+  From := DistanceInItem(Container.Items, ItemIndex, Start);
+  To_ := DistanceInItem(Container.Items, ItemIndex, Stop);
+  { from right to left }
+  if From > To_ then
+  begin
+    Swap := From;
+    From := To_;
+    To_ := Swap;
+  end;
+  Result := TRectF.Create(Left + From, Over, To_ - From, Height);
+  { the line around it. Upright lines are left as they are }
+  Item := Container.Items.Items[ItemIndex];
+  if not Item.Style.IsHorizontalWritingMode then
+    Exit;
+  Line := ItemIndex;
+  while (Line >= 0) and (Container.Items.Items[Line].ItemType <> TFragmentItemType.kLine) do
+    Dec(Line);
+  if Line < 0 then
+    Exit;
+  Result.Y := Result.Y + (Container.Items.Items[Line].Rect.Top - Item.Rect.Top).ToFloat;
+  Result.Height := Container.Items.Items[Line].Rect.Height.ToFloat;
+end;
+
 function TextRectOf(Item: TFragmentItem; const ParentOffset, PaintOffset: TPhysicalOffset): TPhysicalRect;
 begin
   { lines begin on whole pixels, so that letters of all lines look the same }
@@ -152,8 +191,15 @@ begin
 end;
 
 function TextVisualRect(Container: TPhysicalBoxFragment; ItemIndex: LongInt; const Rect: TPhysicalRect): TRect;
+var
+  Marked: TRectF;
 begin
   Result := ToEnclosingRect(TextInkOverflow(Container, ItemIndex, Rect.Size) + Rect.Offset);
+  if not Container.Items.Items[ItemIndex].Style.IsHorizontalWritingMode then
+    Exit;
+  Marked := MarkedRect(Container, ItemIndex, Rect.Left.ToFloat, Rect.Top.ToFloat, Rect.Height.ToFloat);
+  if not Marked.IsEmpty then
+    Result.Union(gfx.geometry.ToEnclosingRect(Marked));
 end;
 
 { --- marks of lists }
@@ -258,7 +304,7 @@ end;
 
 { the fill and the stroke of all letters }
 procedure DrawLetters(Context: TPaintRecorder; Style: TComputedStyle; const Blobs: TTextBlobs; X, Y: Single;
-  const Looper: TDrawLooper; IsTextClip: Boolean);
+  const Looper: TDrawLooper; IsTextClip: Boolean; IsMarked: Boolean = False);
 var
   Fill, Stroke: TColor;
   StrokeWidth: Single;
@@ -278,6 +324,8 @@ begin
     Fill := ResolveColor(Style.WebkitTextFillColor, Style.CurrentColor);
     Stroke := ResolveColor(Style.WebkitTextStrokeColor, Style.CurrentColor);
   end;
+  if IsMarked then
+    Fill := TColor.FromRGB(255, 255, 255);
   { two passes, of which paint-order can exchange the order }
   for Pass := 0 to 1 do
     if (Pass = 0) xor (not IsTextClip and StrokesFirst(Style)) then
@@ -310,6 +358,7 @@ var
   Looper: TDrawLooper;
   Decorated: TDecoratedText;
   Lines: TDecorationPainter;
+  Marked: TRectF;
 begin
   Decorated := Default(TDecoratedText);
   Item := Container.Items.Items[ItemIndex];
@@ -336,6 +385,12 @@ begin
     Context.Save;
     Context.Concat(Line.ToPhysical(Mode).ToSkMatrix);
   end;
+  { what is marked has another colour behind it, over the background and below the letters }
+  Marked := Default(TRectF);
+  if not IsTextClip then
+    Marked := MarkedRect(Container, ItemIndex, Line.Left.ToFloat, Line.Over.ToFloat, Line.BlockSize.ToFloat);
+  if not Marked.IsEmpty then
+    Context.FillRect(Marked, TColor.FromRGB($19, $67, $D2));
   { the letters stand on the base line }
   Font := Style.Font.PrimaryFont;
   Ascent := 0;
@@ -369,7 +424,20 @@ begin
     Lines := TDecorationPainter.Create(Context, Decorated);
     Lines.PaintExceptLineThrough;
   end;
-  DrawLetters(Context, Style, Blobs, X, Y, Looper, IsTextClip);
+  if Marked.IsEmpty then
+    DrawLetters(Context, Style, Blobs, X, Y, Looper, IsTextClip)
+  else
+  begin
+    { the letters are drawn twice: once where they are marked and once elsewhere }
+    Context.Save;
+    Context.ClipOut(Marked);
+    DrawLetters(Context, Style, Blobs, X, Y, Looper, IsTextClip);
+    Context.Restore;
+    Context.Save;
+    Context.Clip(Marked);
+    DrawLetters(Context, Style, Blobs, X, Y, nil, IsTextClip, True);
+    Context.Restore;
+  end;
   if Lines <> nil then
     { this one is over the letters }
     Lines.PaintOnlyLineThrough;

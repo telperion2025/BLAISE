@@ -761,8 +761,17 @@ begin
     kPseudoRelativeAnchor: Result := Context.RelativeAnchor = Element;
 
     kPseudoTarget: Result := Element = Element.GetDocument.CSSTarget;
-    kPseudoHover: Result := IsUnder(Element, Element.GetDocument.HoverElement);
-    kPseudoActive: Result := IsUnder(Element, Element.GetDocument.ActiveElement);
+    { the element remembers that it was asked: only then the page has to be looked at again when the mouse moves }
+    kPseudoHover:
+    begin
+      Element.SetFlag(kAffectedByHoverFlag);
+      Result := IsUnder(Element, Element.GetDocument.HoverElement);
+    end;
+    kPseudoActive:
+    begin
+      Element.SetFlag(kAffectedByActiveFlag);
+      Result := IsUnder(Element, Element.GetDocument.ActiveElement);
+    end;
     kPseudoFocus: Result := HasFocus(Element);
     kPseudoFocusVisible: Result := HasFocus(Element) and not Element.GetDocument.HidesFocus;
     kPseudoFocusWithin:

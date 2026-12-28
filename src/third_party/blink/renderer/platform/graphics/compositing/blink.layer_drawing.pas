@@ -19,15 +19,48 @@ interface
 uses
   skia.pixmap, blink.paint_artifact, blink.property_tree_manager;
 
-{ Target is as large as the window }
-procedure DrawLayers(Tree: TLayerTree; const Target: TSkPixmap);
+type
+  { Keeps the tiles that were drawn, for the next picture of the same page. Then only those with something new in them
+    are drawn again, and when the page is scrolled those that come into sight. What a tile shows is known by a number
+    that stands for all steps that draw in it. }
+  TTileCache = class
+  private type
+    TTile = record
+      Key: QWord;
+      Pixels: TSkBitmap;
+      { in which picture it was used last }
+      Used: LongWord;
+    end;
+  private
+    FTiles: array of TTile;
+    FCount: LongInt;
+    { open addressing: the place of a tile in FTiles, plus 1; 0 is an empty slot. Its size is a power of two }
+    FSlots: array of LongInt;
+    FPicture: LongWord;
+    FBytes: SizeInt;
+    procedure Rehash;
+    function Find(Key: QWord; out Pixels: TSkBitmap): Boolean;
+    procedure Add(Key: QWord; const Pixels: TSkBitmap);
+    { a picture is done: what is too much goes, that which was not used for longest first }
+    procedure EndPicture;
+  public
+    { how much may be kept, in bytes. What the last picture needed stays in any case }
+    Limit: SizeInt;
+    { of the last picture: how many tiles were drawn, and how many were there already }
+    Drawn, Found: LongInt;
+    constructor Create;
+  end;
+
+{ Target is as large as the window. Cache may be nil }
+procedure DrawLayers(Tree: TLayerTree; const Target: TSkPixmap; Cache: TTileCache = nil);
 { all from the beginning: finds the layers too }
-procedure DrawArtifact(Artifact: TPaintArtifact; const Target: TSkPixmap);
+procedure DrawArtifact(Artifact: TPaintArtifact; const Target: TSkPixmap; Cache: TTileCache = nil);
 
 implementation
 
 uses
-  Math, cc.paint_image, cc.paint_op_buffer, gfx.geometry, gfx.transform, skia.blend_mode, skia.canvas, skia.color,
+  Math, base.content_hash, cc.paint_image, cc.paint_op_buffer, gfx.geometry, gfx.transform, skia.blend_mode,
+    skia.canvas, skia.color,
   skia.draw, skia.image, skia.image_filter_types, skia.image_shader, skia.m44, skia.matrix, skia.paint, skia.path,
   skia.rect, skia.rrect, skia.shader, blink.compositor_filter_operations, blink.paint_property_nodes,
   blink.pending_layer;
@@ -85,6 +118,8 @@ type
     Width, Height: LongInt;
     CountX, CountY: LongInt;
     procedure Init(const AWhole: TRect);
+    { AWhole consists of whole tiles }
+    procedure InitGrid(const AWhole: TRect);
     function BoundsWithBorder(I, J: LongInt): TRect;
   end;
 
@@ -92,6 +127,7 @@ type
   TLayerDrawing = class
   private
     FTree: TLayerTree;
+    FCache: TTileCache;
     FWindow: TRect;
     { the first is that of the window }
     FSurfaces: array of TSurface;
@@ -122,8 +158,10 @@ type
     procedure Draw;
   end;
 
-{ so much may be wrong because of rounding }
 const
+  { how large a tile is that is kept, with the pixels that it shares with its neighbours }
+  kGridTile = 256;
+  { so much may be wrong because of rounding }
   kClipError: Single = 0.00001;
 
 { --- helpers --- }
@@ -302,6 +340,15 @@ begin
   Height := SizeFor(Whole.Height, Height);
   CountX := CountFor(Whole.Width, Width);
   CountY := CountFor(Whole.Height, Height);
+end;
+
+procedure TTiling.InitGrid(const AWhole: TRect);
+begin
+  Whole := AWhole;
+  Width := kGridTile;
+  Height := kGridTile;
+  CountX := (Whole.Width - 2) div (Width - 2);
+  CountY := (Whole.Height - 2) div (Height - 2);
 end;
 
 { where the tile in column I and row J is, with the pixels that it shares }
@@ -769,6 +816,67 @@ begin
 end;
 
 { draws a layer tile by tile }
+{ Makes R, the part of a layer that is to be cut into tiles, larger, so that its tiles have the same places in the page
+  each time, whatever part of the page is in the layer. False if that cannot be. }
+function SnapToGrid(var R: TRect; const Offset: TVector2dF; const Raster: TAxisTransform): Boolean;
+const
+  kStep = kGridTile - 2;
+var
+  X, Y: Double;
+  DX, DY: LongInt;
+
+  function Below(Value: LongInt): LongInt;
+  begin
+    Result := Floor(Value / kStep) * kStep;
+  end;
+
+  { where the last tile ends that begins on the grid and has Value, but for the two pixels that it shares }
+  function Above(Value, First: LongInt): LongInt;
+  begin
+    Result := First + Max(1, Ceil((Value - First - 2) / kStep)) * kStep + 2;
+  end;
+
+begin
+  { small ones are a single tile }
+  if (R.Width < 2 * kGridTile) and (R.Height < 2 * kGridTile) then
+    Exit(False);
+  { from pixels of the layer to those of the page }
+  X := Double(Offset.X) * Raster.ScaleX - Raster.X;
+  Y := Double(Offset.Y) * Raster.ScaleY - Raster.Y;
+  Result := (Abs(X) < 1e8) and (Abs(Y) < 1e8) and (Frac(X) = 0) and (Frac(Y) = 0);
+  if not Result then
+    Exit;
+  DX := Round(X);
+  DY := Round(Y);
+  R := TRect.Bounds(R.X + DX, R.Y + DY, R.Right + DX, R.Bottom + DY);
+  R := TRect.Bounds(Below(R.X), Below(R.Y), Above(R.Right, Below(R.X)), Above(R.Bottom, Below(R.Y)));
+  R.Offset(-DX, -DY);
+end;
+
+{ stands for all that is seen in the pixels Content of a layer }
+function KeyOfTile(Layer: TCompositedLayer; const Raster: TAxisTransform; const Content: TRect): QWord;
+var
+  Hash: TContentHash;
+  Around: TRect;
+  Place: array[0..1] of Double;
+begin
+  { some smooth edges reach a pixel further, as in TDisplayItemList.Raster }
+  Around := TRect.Create(Content.X - 1, Content.Y - 1, Content.Width + 2, Content.Height + 2);
+  Hash := TContentHash.Start;
+  Hash.Add(Layer.List.HashOf(ToEnclosingRect(Raster.InverseMapRect(TRectF.Create(Around)))));
+  Hash.Add(QWord(Content.Width) shl 32 or LongWord(Content.Height));
+  Hash.AddSingle(Raster.ScaleX);
+  Hash.AddSingle(Raster.ScaleY);
+  { The steps have places in the page, and the layer begins at some other place each time. So what counts is where the
+    tile is in the page. }
+  Place[0] := Content.X - Raster.X + Double(Layer.Offset.X) * Raster.ScaleX;
+  Place[1] := Content.Y - Raster.Y + Double(Layer.Offset.Y) * Raster.ScaleY;
+  Hash.AddBytes(@Place, SizeOf(Place));
+  if Layer.IsOpaque then
+    Hash.AddBytes(@Layer.Background, SizeOf(Layer.Background));
+  Result := Hash.Value;
+end;
+
 procedure TLayerDrawing.DrawTiles(const P: TPlacing);
 const
   { edges are taken this much further, because of rounding }
@@ -788,7 +896,8 @@ var
   Extent, Texture: TRectF;
   Color: TSkColor4f;
   I, J: LongInt;
-  IsNewRow, IsFirst, IsWhole, IsBlended, IsAA: Boolean;
+  IsNewRow, IsFirst, IsWhole, IsBlended, IsAA, IsSnapped: Boolean;
+  Key: QWord;
   Pixels: TSkBitmap;
   Paint, Plain: TSkPaint;
 begin
@@ -848,7 +957,11 @@ begin
       IfThen(Around.Right + kSnap > InLayer.Right, InLayer.Right, Around.Right),
       IfThen(Around.Bottom + kSnap > InLayer.Bottom, InLayer.Bottom, Around.Bottom));
   end;
-  Tiling.Init(Around);
+  IsSnapped := (FCache <> nil) and SnapToGrid(Around, Layer.Offset, Raster);
+  if IsSnapped then
+    Tiling.InitGrid(Around)
+  else
+    Tiling.Init(Around);
 
   { what they are to cover, in a space in which the more precise direction has the size of the pixels }
   Cover := Max(Raster.ScaleX, Raster.ScaleY);
@@ -953,10 +1066,18 @@ begin
       Tile := TRect.Create(Tile.X, Tile.Y, Tiling.Width, Tiling.Height);
       { pictures that are used in a tile stay ready until it is done. If there was no room for all, it is
         drawn again }
-      BeginTileImages;
-      RasterTile(Layer, Raster, Tile, Pixels);
-      if not EndTileImages then
+      Key := 0;
+      if FCache <> nil then
+        Key := KeyOfTile(Layer, Raster, Tile);
+      if (FCache = nil) or not FCache.Find(Key, Pixels) then
+      begin
+        BeginTileImages;
         RasterTile(Layer, Raster, Tile, Pixels);
+        if not EndTileImages then
+          RasterTile(Layer, Raster, Tile, Pixels);
+        if FCache <> nil then
+          FCache.Add(Key, Pixels);
+      end;
       Paint.AntiAlias := IsAA;
       OnCanvas(Canvas).DrawImageRect(SkMakeImage(Pixels), SkRectOf(Texture), SkRectOf(Geometry),
         TSkSampling.Make(kSkFilterLinear, kSkMipmapNone), Paint, True);
@@ -1210,20 +1331,133 @@ begin
   SwitchTo(FSurfaces[0]);
 end;
 
-procedure DrawLayers(Tree: TLayerTree; const Target: TSkPixmap);
+{ --- TTileCache --- }
+
+constructor TTileCache.Create;
+begin
+  inherited Create;
+  Limit := 64 * 1024 * 1024;
+  Rehash;
+end;
+
+{ Finds a place for each tile again. There are at least twice as many slots as tiles. }
+procedure TTileCache.Rehash;
+var
+  I, Slot, Size: LongInt;
+begin
+  Size := 256;
+  while Size < (FCount + 1) * 2 do
+    Size := Size * 2;
+  FSlots := nil;
+  SetLength(FSlots, Size);
+  for I := 0 to FCount - 1 do
+  begin
+    Slot := FTiles[I].Key and (Size - 1);
+    while FSlots[Slot] <> 0 do
+      Slot := (Slot + 1) and (Size - 1);
+    FSlots[Slot] := I + 1;
+  end;
+end;
+
+function TTileCache.Find(Key: QWord; out Pixels: TSkBitmap): Boolean;
+var
+  Slot: LongInt;
+begin
+  Slot := Key and High(FSlots);
+  while FSlots[Slot] <> 0 do
+  begin
+    if FTiles[FSlots[Slot] - 1].Key = Key then
+    begin
+      FTiles[FSlots[Slot] - 1].Used := FPicture;
+      Pixels := FTiles[FSlots[Slot] - 1].Pixels;
+      Inc(Found);
+      Exit(True);
+    end;
+    Slot := (Slot + 1) and High(FSlots);
+  end;
+  Result := False;
+end;
+
+procedure TTileCache.Add(Key: QWord; const Pixels: TSkBitmap);
+var
+  Slot: LongInt;
+begin
+  if FCount = Length(FTiles) then
+    SetLength(FTiles, FCount * 2 + 32);
+  FTiles[FCount].Key := Key;
+  FTiles[FCount].Pixels := Pixels;
+  FTiles[FCount].Used := FPicture;
+  Inc(FCount);
+  Inc(FBytes, SizeInt(Pixels.Pixmap.Width) * Pixels.Pixmap.Height * 4);
+  Inc(Drawn);
+  if (FCount + 1) * 2 > Length(FSlots) then
+    Rehash
+  else
+  begin
+    Slot := Key and High(FSlots);
+    while FSlots[Slot] <> 0 do
+      Slot := (Slot + 1) and High(FSlots);
+    FSlots[Slot] := FCount;
+  end;
+end;
+
+procedure TTileCache.EndPicture;
+var
+  I, Count: LongInt;
+  Age, Oldest: LongWord;
+begin
+  if FBytes > Limit then
+  begin
+    { the age at which there are few enough is found by halving it }
+    Oldest := 0;
+    for I := 0 to FCount - 1 do
+      Oldest := Max(Oldest, FPicture - FTiles[I].Used);
+    Age := Oldest;
+    while (FBytes > Limit) and (Age > 0) do
+    begin
+      Age := Age div 2;
+      Count := 0;
+      for I := 0 to FCount - 1 do
+        if FPicture - FTiles[I].Used <= Age then
+        begin
+          if Count < I then
+            FTiles[Count] := FTiles[I];
+          Inc(Count);
+        end
+        else
+          Dec(FBytes, SizeInt(FTiles[I].Pixels.Pixmap.Width) * FTiles[I].Pixels.Pixmap.Height * 4);
+      { the pixels of what is left over are given back }
+      for I := Count to FCount - 1 do
+        FTiles[I].Pixels := Default(TSkBitmap);
+      FCount := Count;
+    end;
+    Rehash;
+  end;
+  Inc(FPicture);
+end;
+
+procedure DrawLayers(Tree: TLayerTree; const Target: TSkPixmap; Cache: TTileCache);
 var
   Drawing: TLayerDrawing;
 begin
   Drawing := TLayerDrawing.Create(Tree, Target);
+  Drawing.FCache := Cache;
+  if Cache <> nil then
+  begin
+    Cache.Drawn := 0;
+    Cache.Found := 0;
+  end;
   try
     Drawing.Draw;
+    if Cache <> nil then
+      Cache.EndPicture;
   finally
     Drawing.Free;
   end;
 end;
 
 { for tests and for pages that are drawn only once }
-procedure DrawArtifact(Artifact: TPaintArtifact; const Target: TSkPixmap);
+procedure DrawArtifact(Artifact: TPaintArtifact; const Target: TSkPixmap; Cache: TTileCache);
 var
   Pending: TPendingLayers;
   Tree: TLayerTree;
@@ -1232,7 +1466,7 @@ begin
   Pending := Layerize(Artifact);
   Tree := TLayerTree.Create(Pending, Artifact.Trees.Root);
   try
-    DrawLayers(Tree, Target);
+    DrawLayers(Tree, Target, Cache);
   finally
     Tree.Free;
     for I := 0 to High(Pending) do

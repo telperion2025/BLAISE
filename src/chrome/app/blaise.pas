@@ -1,0 +1,31 @@
+{ blaise - the browser:
+    blaise [ADDRESS]
+  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+program blaise;
+
+{$mode delphi}{$H+}
+
+uses
+  SysUtils, blaise.platform, blaise.window, ui.platform_window, blink.core_initializer, blink.dom_window,
+  blink.page_layout, network.url_loader, components.autocomplete_input, chrome.browser, chrome.system_fonts;
+
+var
+  Window: TPlatformWindow;
+  Browser: TBrowser;
+  Why, Roots: RawByteString;
+begin
+  Window := OpenWindow('BLAISE', 1000, 700, Why);
+  if Window = nil then
+  begin
+    WriteLn(ErrOutput, 'blaise: ', Why);
+    Halt(1);
+  end;
+  InitializeCore;
+  PrepareFontManager := FindSystemFonts;
+  StartNetwork(kUserAgent);
+  if PlatformFile(PlatformEnv('BLAISE_ROOTS'), 100 * 1024 * 1024, Roots) then
+    NetworkContext.Session.TrustStore.AddTrustedRootsFromPEM(Roots);
+  Browser := TBrowser.Create(Window);
+  if ParamCount > 0 then Browser.AddTab(AddressFor(UTF8Decode(ParamStr(1)))) else Browser.AddTab('');
+  Browser.Run;
+end.

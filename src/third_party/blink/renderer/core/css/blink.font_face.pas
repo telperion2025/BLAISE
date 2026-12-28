@@ -173,7 +173,7 @@ begin
   if (Selector <> nil) and Selector.Loader.HasWaiting then
   begin
     Selector.Loader.LoadWaiting;
-    Inc(DOMVersion);
+    NoteSharedChange;
   end;
   { Somebody waits for document.fonts.ready, which is only when the page has been laid out and wants no more fonts. }
   if (Ready <> nil) and not IsReady then
@@ -476,7 +476,7 @@ begin
       PutDescriptor(Face, kDescriptors[I].ID, Value);
       Face.ReadDescriptors(LayoutOfWindow(W).Engine.MediaValues);
       SetOf(W).Selector.SetAdded(SetOf(W).Selector.Added);
-      Inc(DOMVersion);
+      NoteSharedChange;
     end;
 end;
 
@@ -670,7 +670,7 @@ begin
     StartLoading(S, Face);
     S.Post;
   end;
-  Inc(DOMVersion);
+  NoteSharedChange;
 end;
 
 { The contrary of SetAdd. }
@@ -686,7 +686,7 @@ begin
     Drop(S.Loading, Face);
     S.Post;
   end;
-  Inc(DOMVersion);
+  NoteSharedChange;
 end;
 
 { fonts.delete(). Faces of rules cannot be taken away. }

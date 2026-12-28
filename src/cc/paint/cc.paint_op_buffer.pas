@@ -19,7 +19,7 @@ unit cc.paint_op_buffer;
 interface
 
 uses
-  cc.paint_image, gfx.geometry, skia.aaclip, skia.canvas, skia.color, skia.font, skia.image,
+  base.content_hash, cc.paint_image, gfx.geometry, skia.aaclip, skia.canvas, skia.color, skia.font, skia.image,
   skia.image_filter_types, skia.m44, skia.matrix, skia.paint, skia.path, skia.rect, skia.rrect, skia.shader;
 
 type
@@ -30,6 +30,8 @@ type
     function Resolve(const CTM: TSkMatrix; Quality: TFilterQuality): ISkShader;
     { False if it is not known without working them out }
     function IsOpaque: Boolean;
+    { what it does. Two that do the same add the same }
+    procedure AddTo(var Hash: TContentHash);
   end;
 
   { what is drawn more than once: shadows, and then the thing itself }
@@ -61,6 +63,7 @@ type
     function NothingToDraw: Boolean;
     { being drawn with half the alpha is the same as being drawn, and then shown by half }
     function SupportsFoldingAlpha: Boolean;
+    procedure AddTo(var Hash: TContentHash);
   end;
 
   TPaintOpKind = (kOtherOp, kSaveLayerAlphaOp, kRestoreOp, kDrawRecordOp, kDrawColorOp, kDrawTextOp,
@@ -75,6 +78,8 @@ type
     { how many paths a graphics card would find hard }
     function SlowPaths: LongInt; virtual;
   public
+    { all that it does. Two that draw the same add the same }
+    procedure AddTo(var Hash: TContentHash); virtual;
     property Kind: TPaintOpKind read FKind;
   end;
 
@@ -89,6 +94,7 @@ type
     function SlowPaths: LongInt; override;
   public
     constructor Create(const Flags: TPaintFlags);
+    procedure AddTo(var Hash: TContentHash); override;
     property Flags: TPaintFlags read FFlags;
   end;
 
@@ -114,6 +120,9 @@ type
   private
     FOps: array of TPaintOp;
     FCount, FSlowPaths: LongInt;
+    { of all steps, once somebody has asked for it }
+    FHash: QWord;
+    FHasHash: Boolean;
     function GetOp(Index: LongInt): TPaintOp; inline;
     { Indices: of those that are to be drawn; nil for all }
     procedure PlaybackSome(Canvas: TSkCanvas; IsPattern, KeepsState: Boolean; Indices: PLongInt;
@@ -122,6 +131,8 @@ type
     destructor Destroy; override;
     function Buffer: TPaintOpBuffer;
     procedure Push(Op: TPaintOp);
+    { stands for all that it draws }
+    function ContentHash: QWord;
     procedure Playback(Canvas: TSkCanvas; IsPattern: Boolean = False; KeepsState: Boolean = True);
     property Count: LongInt read FCount;
     property Ops[Index: LongInt]: TPaintOp read GetOp; default;
@@ -190,9 +201,14 @@ type
     FVisualRects: array of TRect;
     FBegins: array of TPairedBegin;
     FBackdropAt: LongInt;
+    { of each step, once somebody has asked for it }
+    FHashes: array of QWord;
     procedure Grow(const R: TRect);
     function RectCount: LongInt; inline;
   public
+    { The first two steps only move all of it by the place of the layer. They, and the last one that undoes them, do
+      not count for HashOf. }
+    IsMoved: Boolean;
     constructor Create;
     procedure Push(Op: TPaintOp);
     { the steps since the last end can be seen there }
@@ -205,6 +221,8 @@ type
     procedure Raster(Canvas: TSkCanvas); overload;
     { the steps from First on, Last not included. No layer or clip may be open at either }
     procedure Raster(Canvas: TSkCanvas; First, Last: LongInt); overload;
+    { stands for all that is drawn where Shown is }
+    function HashOf(const Shown: TRect): QWord;
     { from this step on something depends on what was drawn before, also beside it. The number of
       steps if nothing does }
     function BackdropAt: LongInt;
@@ -321,6 +339,7 @@ type
   public
     constructor Create(const Shader: ISkShader);
     function IsOpaque: Boolean;
+    procedure AddTo(var Hash: TContentHash);
     function Resolve(const CTM: TSkMatrix; Quality: TFilterQuality): ISkShader;
   end;
 
@@ -338,6 +357,7 @@ type
   private
     FImage: TPaintImage;
   public
+    procedure AddTo(var Hash: TContentHash);
     function Resolve(const CTM: TSkMatrix; Quality: TFilterQuality): ISkShader;
   end;
 
@@ -350,6 +370,7 @@ type
     FImage: ISkImage;
     FScaleX, FScaleY: Single;
   public
+    procedure AddTo(var Hash: TContentHash);
     function Resolve(const CTM: TSkMatrix; Quality: TFilterQuality): ISkShader;
   end;
 
@@ -586,6 +607,7 @@ type
     FBounds: TSkRect;
     function BoundsHint: PSkRect;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     constructor Create(Bounds: PSkRect);
   end;
 
@@ -594,6 +616,8 @@ type
     FFlags: TPaintFlags;
   protected
     procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+  public
+    procedure AddTo(var Hash: TContentHash); override;
   end;
 
   TSaveBackdropLayerOp = class(TLayerOp)
@@ -603,6 +627,8 @@ type
     FFilter: ISkImageFilter;
   protected
     procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+  public
+    procedure AddTo(var Hash: TContentHash); override;
   end;
 
   TSaveLayerAlphaOp = class(TLayerOp)
@@ -610,12 +636,15 @@ type
     FAlpha: Single;
   protected
     procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+  public
+    procedure AddTo(var Hash: TContentHash); override;
   end;
 
   TPairOp = class(TPaintOp)
   private
     FX, FY: Single;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     constructor Create(X, Y: Single);
   end;
 
@@ -634,6 +663,8 @@ type
     FMatrix: TSkM44;
   protected
     procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+  public
+    procedure AddTo(var Hash: TContentHash); override;
   end;
 
   TClipRectOp = class(TPaintOp)
@@ -643,6 +674,8 @@ type
     FOp: TSkClipOp;
   protected
     procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+  public
+    procedure AddTo(var Hash: TContentHash); override;
   end;
 
   TClipRRectOp = class(TPaintOp)
@@ -652,6 +685,8 @@ type
     FOp: TSkClipOp;
   protected
     procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
+  public
+    procedure AddTo(var Hash: TContentHash); override;
   end;
 
   TClipPathOp = class(TPaintOp)
@@ -662,6 +697,8 @@ type
   protected
     procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
     function SlowPaths: LongInt; override;
+  public
+    procedure AddTo(var Hash: TContentHash); override;
   end;
 
   TDrawColorOp = class(TPaintOp)
@@ -670,6 +707,7 @@ type
   protected
     procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     constructor Create(const Color: TSkColor4f);
   end;
 
@@ -678,6 +716,8 @@ type
     FRect: TSkRect;
   protected
     procedure RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint); override;
+  public
+    procedure AddTo(var Hash: TContentHash); override;
   end;
 
   TDrawOvalOp = class(TDrawRectOp)
@@ -690,6 +730,8 @@ type
     FRRect: TSkRRect;
   protected
     procedure RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint); override;
+  public
+    procedure AddTo(var Hash: TContentHash); override;
   end;
 
   TDrawDRRectOp = class(TDrawRRectOp)
@@ -697,6 +739,8 @@ type
     FInner: TSkRRect;
   protected
     procedure RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint); override;
+  public
+    procedure AddTo(var Hash: TContentHash); override;
   end;
 
   TDrawPathOp = class(TPaintOpWithFlags)
@@ -705,6 +749,8 @@ type
   protected
     function SlowPaths: LongInt; override;
     procedure RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint); override;
+  public
+    procedure AddTo(var Hash: TContentHash); override;
   end;
 
   TDrawLineOp = class(TPaintOpWithFlags)
@@ -713,6 +759,8 @@ type
   protected
     function SlowPaths: LongInt; override;
     procedure RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint); override;
+  public
+    procedure AddTo(var Hash: TContentHash); override;
   end;
 
   TDrawImageRectOp = class(TPaintOpWithFlags)
@@ -722,6 +770,8 @@ type
     FIsStrict: Boolean;
   protected
     procedure RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint); override;
+  public
+    procedure AddTo(var Hash: TContentHash); override;
   end;
 
   TDrawTextOp = class(TPaintOpWithFlags)
@@ -730,6 +780,8 @@ type
     FOrigin: TSkPoint;
   protected
     procedure RasterWithPaint(Canvas: TSkCanvas; IsPattern: Boolean; const Paint: TSkPaint); override;
+  public
+    procedure AddTo(var Hash: TContentHash); override;
   end;
 
   TDrawRecordOp = class(TPaintOp)
@@ -739,6 +791,8 @@ type
   protected
     procedure Raster(Canvas: TSkCanvas; IsPattern: Boolean); override;
     function SlowPaths: LongInt; override;
+  public
+    procedure AddTo(var Hash: TContentHash); override;
   end;
 
 procedure TSaveOp.Raster(Canvas: TSkCanvas; IsPattern: Boolean);
@@ -1081,6 +1135,7 @@ begin
     SetLength(FOps, FCount * 2 + 4);
   FOps[FCount] := Op;
   Inc(FCount);
+  FHasHash := False;
 end;
 
 { the only thing that Op draws, or nil if it draws none or more }
@@ -1816,6 +1871,274 @@ begin
     end;
   if Count > 0 then
     FBuffer.PlaybackSome(Canvas, False, True, Pointer(Indices), Count);
+end;
+
+{ ---- what stands for them ---------------------------------------------------------- }
+
+procedure TPlainPaintShader.AddTo(var Hash: TContentHash);
+begin
+  FShader.AddTo(Hash);
+end;
+
+procedure TImagePaintShader.AddTo(var Hash: TContentHash);
+begin
+  Hash.Add(FImage.UniqueID);
+  Hash.Add(Ord(FTileX) + 8 * Ord(FTileY));
+  FLocal.AddTo(Hash);
+end;
+
+procedure TRecordPaintShader.AddTo(var Hash: TContentHash);
+begin
+  Hash.Add(FRecord.Buffer.ContentHash);
+  Hash.AddBytes(@FTile, SizeOf(FTile));
+  Hash.Add(Ord(FTileX) + 8 * Ord(FTileY));
+  FLocal.AddTo(Hash);
+end;
+
+procedure AddPaint(var Hash: TContentHash; const Paint: TSkPaint);
+begin
+  Hash.AddBytes(@Paint.Color, SizeOf(Paint.Color));
+  Hash.Add(Ord(Paint.Style) + 4 * Ord(Paint.StrokeCap) + 16 * Ord(Paint.StrokeJoin) + 64 * Ord(Paint.AntiAlias) +
+    128 * Ord(Paint.Dither) + 256 * Ord(Paint.BlendMode) + 65536 * Ord(Paint.Shader <> nil) +
+    131072 * Ord(Paint.ColorFilter <> nil) + 262144 * Ord(Paint.Blur.IgnoresCTM));
+  if Paint.Style <> kSkFill then
+  begin
+    Hash.AddSingle(Paint.StrokeWidth);
+    Hash.AddSingle(Paint.StrokeMiter);
+    Paint.Dash.AddTo(Hash);
+  end;
+  if Paint.Shader <> nil then
+    Paint.Shader.AddTo(Hash);
+  if Paint.ColorFilter <> nil then
+    Paint.ColorFilter.AddTo(Hash);
+  Hash.AddSingle(Paint.Blur.Sigma);
+end;
+
+procedure TPaintFlags.AddTo(var Hash: TContentHash);
+var
+  I: SizeInt;
+begin
+  AddPaint(Hash, Paint);
+  Hash.Add(Ord(Quality) + 8 * Ord(Shader <> nil) + 16 * Ord(ImageFilter <> nil) + 32 * Length(Looper));
+  if Shader <> nil then
+    Shader.AddTo(Hash);
+  if ImageFilter <> nil then
+    ImageFilter.AddTo(Hash);
+  for I := 0 to High(Looper) do
+  begin
+    Hash.AddSingle(Looper[I].Offset.X);
+    Hash.AddSingle(Looper[I].Offset.Y);
+    Hash.AddSingle(Looper[I].BlurSigma);
+    Hash.AddBytes(@Looper[I].Color, SizeOf(Looper[I].Color));
+    Hash.Add(Ord(Looper[I].IsUnmodified) + 2 * Ord(Looper[I].IsPostTransform) + 4 * Ord(Looper[I].OverridesAlpha));
+  end;
+end;
+
+{ Which kind of step it is comes first. A step of a kind that has nothing more, such as Restore, is done with that. }
+procedure TPaintOp.AddTo(var Hash: TContentHash);
+begin
+  Hash.Add(PtrUInt(ClassType));
+end;
+
+procedure TPaintOpWithFlags.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  FFlags.AddTo(Hash);
+end;
+
+procedure TLayerOp.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.Add(Ord(FHasBounds));
+  if FHasBounds then
+    Hash.AddBytes(@FBounds, SizeOf(FBounds));
+end;
+
+procedure TSaveLayerOp.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  FFlags.AddTo(Hash);
+end;
+
+procedure TSaveBackdropLayerOp.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  FFlags.AddTo(Hash);
+  FPath.AddTo(Hash);
+  if FFilter <> nil then
+    FFilter.AddTo(Hash);
+end;
+
+procedure TSaveLayerAlphaOp.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.AddSingle(FAlpha);
+end;
+
+procedure TPairOp.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.AddSingle(FX);
+  Hash.AddSingle(FY);
+end;
+
+procedure TConcatOp.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.AddBytes(@FMatrix, SizeOf(FMatrix));
+end;
+
+procedure TClipRectOp.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.AddBytes(@FRect, SizeOf(FRect));
+  Hash.Add(Ord(FAntiAlias) + 2 * Ord(FOp));
+end;
+
+procedure AddRRect(var Hash: TContentHash; const R: TSkRRect);
+var
+  Rect: TSkRect;
+  Radii: TSkRadii;
+begin
+  Rect := R.Rect;
+  Radii := R.Radii;
+  Hash.AddBytes(@Rect, SizeOf(Rect));
+  Hash.AddBytes(@Radii, SizeOf(Radii));
+end;
+
+procedure TClipRRectOp.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  AddRRect(Hash, FRRect);
+  Hash.Add(Ord(FAntiAlias) + 2 * Ord(FOp));
+end;
+
+procedure TClipPathOp.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  FPath.AddTo(Hash);
+  Hash.Add(Ord(FAntiAlias) + 2 * Ord(FOp));
+end;
+
+procedure TDrawColorOp.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.AddBytes(@FColor, SizeOf(FColor));
+end;
+
+procedure TDrawRectOp.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.AddBytes(@FRect, SizeOf(FRect));
+end;
+
+procedure TDrawRRectOp.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  AddRRect(Hash, FRRect);
+end;
+
+procedure TDrawDRRectOp.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  AddRRect(Hash, FInner);
+end;
+
+procedure TDrawPathOp.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  FPath.AddTo(Hash);
+end;
+
+procedure TDrawLineOp.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.AddBytes(@FA, SizeOf(FA));
+  Hash.AddBytes(@FB, SizeOf(FB));
+end;
+
+procedure TDrawImageRectOp.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.Add(FImage.UniqueID);
+  Hash.AddBytes(@FSrc, SizeOf(FSrc));
+  Hash.AddBytes(@FDst, SizeOf(FDst));
+  Hash.Add(Ord(FIsStrict));
+end;
+
+procedure TDrawTextOp.AddTo(var Hash: TContentHash);
+var
+  I: SizeInt;
+begin
+  inherited AddTo(Hash);
+  Hash.AddBytes(@FOrigin, SizeOf(FOrigin));
+  for I := 0 to High(FRuns) do
+  begin
+    with FRuns[I].Font do
+    begin
+      if Typeface.Get <> nil then
+        Hash.Add(Typeface.Get.UniqueID);
+      Hash.AddSingle(Size);
+      Hash.AddSingle(SkewX);
+      Hash.Add(Ord(Embolden) + 2 * Ord(IsOnWholePixels));
+    end;
+    Hash.AddBytes(Pointer(FRuns[I].Glyphs), Length(FRuns[I].Glyphs) * SizeOf(Word));
+    Hash.AddBytes(Pointer(FRuns[I].Positions), Length(FRuns[I].Positions) * SizeOf(TSkPoint));
+  end;
+end;
+
+procedure TDrawRecordOp.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.Add(FRecord.Buffer.ContentHash);
+  Hash.Add(Ord(FKeepsState));
+end;
+
+{ It is asked for once for each tile that the list is in, so it is kept. }
+function TPaintOpBuffer.ContentHash: QWord;
+var
+  Hash: TContentHash;
+  I: LongInt;
+begin
+  if not FHasHash then
+  begin
+    Hash := TContentHash.Start;
+    for I := 0 to FCount - 1 do
+      FOps[I].AddTo(Hash);
+    FHash := Hash.Value;
+    FHasHash := True;
+  end;
+  Result := FHash;
+end;
+
+{ The same steps as Raster takes for that place. }
+function TDisplayItemList.HashOf(const Shown: TRect): QWord;
+var
+  Hash, Step: TContentHash;
+  I, First, Last: LongInt;
+begin
+  if FHashes = nil then
+  begin
+    SetLength(FHashes, RectCount);
+    for I := 0 to High(FHashes) do
+    begin
+      Step := TContentHash.Start;
+      FBuffer[I].AddTo(Step);
+      FHashes[I] := Step.Value;
+    end;
+  end;
+  First := 0;
+  Last := High(FHashes);
+  if IsMoved then
+  begin
+    First := 2;
+    Dec(Last);
+  end;
+  Hash := TContentHash.Start;
+  for I := First to Last do
+    if FVisualRects[I].Intersects(Shown) then
+      Hash.Add(FHashes[I]);
+  Result := Hash.Value;
 end;
 
 end.

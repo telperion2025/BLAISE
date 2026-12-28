@@ -7,7 +7,7 @@
   - the page is drawn once as a whole: nothing is kept for the next time, and nothing is left out because it is outside
     of the window;
   - boxes are in one piece, never spread over several pages or columns;
-  - no selection, no caret, no scrollbars, no links for printing, no colours forced by the system;
+  - scrollbars are in blink.scrollbar; no links for printing, no colours forced by the system;
   - filters and MathML are not there yet. }
 unit blink.fragment_painter;
 
@@ -22,6 +22,10 @@ uses
 procedure PaintPage(View: TLayoutView; Fragment: TPhysicalBoxFragment; Images: TImageLoader; Artifact: TPaintArtifact;
   IsWindow: Boolean = False);
 
+var
+  { it blinks: this is set while it is not to be seen }
+  IsCaretHidden: Boolean;
+
 implementation
 
 uses
@@ -32,7 +36,8 @@ uses
   blink.layout_geometry, blink.layout_style, blink.layout_unit, blink.nine_piece_image_painter, blink.outline_painter,
   blink.paint_layer, blink.paint_property_builder, blink.paint_property_nodes, blink.computed_style_constants,
   blink.replaced_painter, blink.scrollable_overflow, blink.svg_layout, blink.svg_layout_data, blink.svg_painter,
-  blink.text_direction, blink.text_painter, blink.theme_painter, blink.visual_overflow;
+  blink.range, blink.scrollbar, blink.selection, blink.text_direction, blink.text_painter, blink.text_places,
+  blink.theme_painter, blink.visual_overflow;
 
 type
   Kw = TCSSValueID;
@@ -86,6 +91,7 @@ type
     procedure PaintFloats(Fragment: TPhysicalBoxFragment; Phase: TPaintPhase);
     procedure PaintFloatingItems(Container: TPhysicalBoxFragment; First, Next: LongInt; Phase: TPaintPhase);
     procedure PaintCaretOf(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
+    procedure PaintScrollbarsOf(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
     procedure PaintResizerOf(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
     procedure PaintOutlineOf(const Rects: TOutlineRects; Style: TComputedStyle);
 
@@ -312,7 +318,10 @@ begin
     PaintCaretOf(Fragment, Data.PaintOffset);
   { a layer does it itself, after all that is in it }
   if (Phase = kForegroundPhase) and not HasOwnLayer(Fragment) then
+  begin
+    PaintScrollbarsOf(Fragment, Data.PaintOffset);
     PaintResizerOf(Fragment, Data.PaintOffset);
+  end;
   { the outline is over everything, and is not clipped }
   if Phase in [kOutlinePhase, kSelfOutlinePhase] then
     PaintObject(Fragment, kSelfOutlinePhase, Data.PaintOffset);
@@ -503,7 +512,7 @@ begin
   end;
 end;
 
-{ in a field that has the focus, before the first letter }
+{ in a field that has the focus, unless something is marked in it }
 procedure TPagePainter.PaintCaretOf(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
 const
   kWidth = 1;
@@ -512,10 +521,12 @@ var
   Host: TElement;
   Caret, Line: TPhysicalRect;
   Room, X: TLayoutUnit;
-  Item: TFragmentItem;
   Metrics: TFontMetrics;
   Color: TColor;
   Before, Own: TPropertyState;
+  Place: TBoundary;
+  Index, First: LongInt;
+  Distance: Single;
 begin
   { only the inner part of a text field has one }
   if not (Fragment.LayoutObject.Node is TElement) or
@@ -524,19 +535,28 @@ begin
   Host := TElement(Fragment.LayoutObject.Node).ShadowHost;
   Style := Fragment.Style;
   { upright writing is not done yet }
-  if not ShowsCaret(Host) or (Style.Visibility <> Kw.kVisible) or not Style.IsHorizontalWritingMode then
+  if IsCaretHidden or not ShowsCaret(Host) or (Style.Visibility <> Kw.kVisible) or
+    not Style.IsHorizontalWritingMode then
     Exit;
   Caret.Width := LayoutUnit(kWidth);
-  { with text in it, it stands before the first letter }
-  if (Fragment.Items <> nil) and (Length(Fragment.Items.Items) > 1)
-    and (Fragment.Items.Items[1].ItemType = TFragmentItemType.kText) then
+  Place := Default(TBoundary);
+  if Host is TTextControl then
   begin
-    Line := Fragment.Items.Items[0].Rect;
-    Item := Fragment.Items.Items[1];
-    Caret := Item.Rect;
-    { the first letter is on the right side then }
-    if Odd(Item.BidiLevel) then
-      Caret.Left := Caret.Left + Caret.Width;
+    if TTextControl(Host).SelectionStart <> TTextControl(Host).SelectionEnd then
+      Exit;
+    Place := FieldPlace(TTextControl(Host), CaretOffset(TTextControl(Host)));
+  end;
+  { with text in it, it stands at one of the letters }
+  if (Fragment.Items <> nil) and (Length(Fragment.Items.Items) > 1) and (Place.Node <> nil) and
+    FindCaretItem(Fragment.Items, Place, Index, Distance) then
+  begin
+    { the line that it is in }
+    First := Index;
+    while (First > 0) and (Fragment.Items.Items[First].ItemType <> TFragmentItemType.kLine) do
+      Dec(First);
+    Line := Fragment.Items.Items[First].Rect;
+    Caret := Fragment.Items.Items[Index].Rect;
+    Caret.Left := Caret.Left + LayoutUnit(Distance);
     Caret.Width := LayoutUnit(kWidth);
     { it must not leave the field on the side where the text ends }
     if Style.GetDirection = TTextDirection.kRtl then
@@ -583,6 +603,19 @@ begin
   FContext.FillRect(ToPixelSnappedRect(Caret), Color);
   EndItem(ToPixelSnappedRect(Caret));
   FArtifact.State := Before;
+end;
+
+{ over all that scrolls below them }
+procedure TPagePainter.PaintScrollbarsOf(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
+var
+  Place: TPhysicalRect;
+begin
+  if not HasScrollbars(Fragment) then
+    Exit;
+  Place := TPhysicalRect.Create(Offset, Fragment.Size);
+  BeginItem;
+  PaintScrollbars(FContext, Fragment, TRectF.Create(ToPixelSnappedRect(Place)));
+  EndItem(ToPixelSnappedRect(Place));
 end;
 
 { the corner to pull at. It lies above what the box contains }
@@ -1283,6 +1316,7 @@ begin
   if Data.Fragment <> nil then
   begin
     FArtifact.State := Own;
+    PaintScrollbarsOf(Data.Fragment, Data.PaintOffset);
     PaintResizerOf(Data.Fragment, Data.PaintOffset);
   end;
   { the mask is drawn last, and takes away from everything above }

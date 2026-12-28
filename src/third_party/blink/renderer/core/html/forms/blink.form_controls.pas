@@ -2310,7 +2310,7 @@ begin
   S := TCustomStateSet(C.This);
   if not S.Has(C.Text(0)) then
     Insert(C.Text(0), S.Names, Length(S.Names));
-  Inc(DOMVersion);
+  NoteSharedChange;
   C.ReturnValue(C.ThisValue);
 end;
 
@@ -2325,7 +2325,7 @@ begin
     if S.Names[I] = C.Text(0) then
     begin
       Delete(S.Names, I, 1);
-      Inc(DOMVersion);
+      NoteSharedChange;
       C.ReturnFlag(True);
     end;
 end;
@@ -2334,7 +2334,7 @@ end;
 procedure StateClear(C: TCall);
 begin
   TCustomStateSet(C.This).Names := nil;
-  Inc(DOMVersion);
+  NoteSharedChange;
 end;
 
 procedure StateHas(C: TCall); begin C.ReturnFlag(TCustomStateSet(C.This).Has(C.Text(0))); end;

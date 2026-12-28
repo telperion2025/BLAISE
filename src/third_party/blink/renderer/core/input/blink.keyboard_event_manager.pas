@@ -15,7 +15,7 @@ unit blink.keyboard_event_manager;
 interface
 
 uses
-  blink.dom, blink.local_frame, blink.event_handler;
+  blink.dom, blink.local_frame, blink.event_handler, blink.form_state;
 
 type
   { One key going down or up, as the system or a test gives it. Key is what it means and Code is where it is on the
@@ -37,6 +37,14 @@ var
   { something else than a text field: a part of the page that somebody may write in. InputType is as in InputEvent.
     False if there is nothing to write in }
   EditsPage: function(Target: TNode; const InputType, Data: UnicodeString): Boolean;
+  { the caret of a field has moved, so it should be seen again }
+  CaretHasMoved: procedure(Field: TTextControl);
+  { up or down by a line in a field with several of them: gives where that is in the text, or -1 }
+  LineBeside: function(Field: TTextControl; Offset: LongInt; IsForward: Boolean): LongInt;
+  { Control with A, C, X or V. False if it is nothing of that kind }
+  EditsByCommand: function(Target: TNode; const Key: UnicodeString): Boolean;
+  { a key for a list of choices: it opens the list, or goes to the option that begins with it }
+  KeyForList: function(Select: THTMLSelectElement; const Key: UnicodeString; HasAlt: Boolean): Boolean;
   { the arrows move the end of the selection }
   MovesCaret: function(Target: TNode; const Key: UnicodeString; Modifiers: TModifiers): Boolean;
 
@@ -47,6 +55,8 @@ procedure KeyGoesUp(Page: TFrame; const Input: TKeyInput);
 function EditField(Field: TElement; const InputType, Data: UnicodeString): Boolean;
 { somebody may write in that field now }
 function IsWritable(Field: TElement): Boolean;
+{ a slider or a number goes up or down by so many steps, but not beyond its ends. The page is told }
+procedure StepInput(Input: THTMLInputElement; Direction: Double);
 { to the next element that the tabulator stops at, also in other frames }
 procedure AdvanceFocus(Page: TFrame; IsForward: Boolean);
 
@@ -54,7 +64,7 @@ implementation
 
 uses
   SysUtils, Math, blink.atomic_string, blink.event, blink.focus_controller, blink.form_controls, blink.form_data,
-  blink.form_state, blink.html_dialogs, blink.html_elements, blink.idl, blink.page_layout, blink.qualified_name,
+  blink.html_dialogs, blink.html_elements, blink.idl, blink.page_layout, blink.qualified_name,
   blink.string_functions, blink.v8_binding;
 
 const
@@ -239,6 +249,8 @@ begin
   Control.IsTyped := True;
   Control.Select(Start + Length(Added), Start + Length(Added));
   SendInput('input', Field, InputType, Data, HasData);
+  if Assigned(CaretHasMoved) and Field.IsConnected then
+    CaretHasMoved(Control);
   Result := True;
 end;
 
@@ -292,6 +304,10 @@ begin
         Inc(Moving);
     end;
   end
+  { By what is seen: a long line may be divided. }
+  else if ((Key = 'ArrowUp') or (Key = 'ArrowDown')) and Assigned(LineBeside) and
+    (LineBeside(Control, Moving, Key = 'ArrowDown') >= 0) then
+    Moving := LineBeside(Control, Moving, Key = 'ArrowDown')
   { To the start of the line, or of the whole text. The arrow up goes to the end of the line above, as nothing is known
     here of where the letters are. }
   else if (Key = 'Home') or (Key = 'ArrowUp') then
@@ -323,6 +339,8 @@ begin
     Control.Select(Moving, Fixed, kBackwardDirection)
   else
     Control.Select(Fixed, Moving, kForwardDirection);
+  if Assigned(CaretHasMoved) then
+    CaretHasMoved(Control);
 end;
 
 { Enter in a field sends the form that it is in, if that is clear: by its first button, or, if there is none, if it has
@@ -364,7 +382,7 @@ begin
 end;
 
 { A slider or a number goes up or down by one step, but not beyond its ends. }
-procedure Step(Input: THTMLInputElement; Direction: Double);
+procedure StepInput(Input: THTMLInputElement; Direction: Double);
 var
   Range: TStepRange;
   Value, New_, By: Double;
@@ -603,9 +621,6 @@ begin
     EditField(Control, 'deleteContentBackward', '')
   else if Input.Key = 'Delete' then
     EditField(Control, 'deleteContentForward', '')
-  else if ([TModifier.kControl, TModifier.kMeta] * Input.Modifiers <> []) and
-    ((Input.Key = 'a') or (Input.Key = 'A')) then
-    Control.Select(0, MaxInt)
   else
     Result := False;
 end;
@@ -637,6 +652,10 @@ begin
   end;
   IsUp := (Input.Key = 'ArrowUp') or (Input.Key = 'ArrowLeft');
   IsDown := (Input.Key = 'ArrowDown') or (Input.Key = 'ArrowRight');
+  { Copying and the like work anywhere. }
+  if ([TModifier.kControl, TModifier.kMeta] * Input.Modifiers <> []) and not (TModifier.kAlt in Input.Modifiers) and
+    Assigned(EditsByCommand) and EditsByCommand(Target, Input.Key) then
+    Exit;
   if E <> nil then
   begin
     { First comes the element with the focus. }
@@ -648,6 +667,10 @@ begin
       Click(E, True);
       Exit;
     end;
+    if (E is THTMLSelectElement) and Assigned(KeyForList) and
+      ([TModifier.kControl, TModifier.kMeta] * Input.Modifiers = []) and
+      KeyForList(THTMLSelectElement(E), Input.Key, TModifier.kAlt in Input.Modifiers) then
+      Exit;
     { Space holds a button down; the click comes when it goes up. }
     if (Input.Key = ' ') and (IsPressedByKeys(E) or IsToggle(E)) and not IsActuallyDisabled(E) then
     begin
@@ -674,13 +697,13 @@ begin
           kRange:
           begin
             IsUp := (Input.Key = 'ArrowUp') or (Input.Key = 'ArrowRight');
-            Step(THTMLInputElement(E), 2 * Ord(IsUp) - 1);
+            StepInput(THTMLInputElement(E), 2 * Ord(IsUp) - 1);
             Exit;
           end;
           kNumber:
             if (Input.Key = 'ArrowUp') or (Input.Key = 'ArrowDown') then
             begin
-              Step(THTMLInputElement(E), 2 * Ord(IsUp) - 1);
+              StepInput(THTMLInputElement(E), 2 * Ord(IsUp) - 1);
               Exit;
             end;
         end;

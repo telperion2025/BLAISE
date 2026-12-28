@@ -113,7 +113,7 @@ begin
     Exit;
   FIsFallback := True;
   { Everything that depends on the tree is worked out again. }
-  Inc(DOMVersion);
+  NoteChange;
   { Those in it have not done anything while they were not seen. Now it is their turn. }
   E := NextElement(Self, Self);
   while E <> nil do
@@ -165,7 +165,7 @@ begin
       Exit;
     end;
     FIsFallback := False;
-    Inc(DOMVersion);
+    NoteChange;
     Fire('load');
     Exit;
   end;

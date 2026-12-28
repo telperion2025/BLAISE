@@ -22,7 +22,7 @@ unit skia.image_filter_types;
 interface
 
 uses
-  skia.blend_mode, skia.color_filter, skia.draw, skia.image, skia.m44, skia.matrix, skia.pixmap,
+  base.content_hash, skia.blend_mode, skia.color_filter, skia.draw, skia.image, skia.m44, skia.matrix, skia.pixmap,
   skia.raster_clip, skia.rect, skia.shader;
 
 type
@@ -159,6 +159,8 @@ type
   { nil stands for the one that gives its source }
   ISkImageFilter = interface
     ['{5B8E7D31-3C5E-4E0B-8E57-2B7A3C1D9F45}']
+    { what it does. Two that do the same add the same }
+    procedure AddTo(var Hash: TContentHash);
     function FilterImage(const Context: TSkFilterContext): TSkFilterResult;
     { what has to be drawn before, to have Desired }
     function InputLayerBounds(const Mapping: TSkFilterMapping; const Desired: TSkIRect;

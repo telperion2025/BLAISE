@@ -142,6 +142,8 @@ type
   public
     { how we call ourselves, to proxies too }
     UserAgent: RawByteString;
+    { what Poll waits for besides, such as the window of the program. Whoever put it here looks at it afterwards }
+    Others: TPollList;
     constructor Create;
     destructor Destroy; override;
     { moves everything as far as it goes without waiting }
@@ -762,7 +764,7 @@ var
   end;
 
 begin
-  List := nil;
+  List := Copy(Others);
   Until_ := High(Int64);
   if Micros >= 0 then Until_ := PlatformMicros + Micros;
   if FNewJobs then Until_ := 0;

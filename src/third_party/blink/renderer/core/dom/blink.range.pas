@@ -74,6 +74,8 @@ var
 
 { for whatever can be inserted: tells the call why not }
 function InsertChecked(C: TCall; Parent: TContainerNode; Node, Child: TNode): Boolean;
+{ Can a range have an end there? Tells the script if not. }
+function CheckPlace(C: TCall; Node: TNode; Offset: Int64): Boolean;
 procedure RegisterRanges;
 
 implementation

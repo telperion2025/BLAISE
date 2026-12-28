@@ -451,6 +451,25 @@ begin
   DrawLines($99FFFFFF, Outwards, 1);
 end;
 
+{ That which empties a search field. Chromium has a picture of it for each colour scheme. }
+procedure PaintCross(Context: TPaintRecorder; const Rect: TRect; IsDark: Boolean);
+const
+  kColors: array[Boolean] of TSkColor = ($FF5F6368, $FFBDC1C6);
+var
+  Path: TSkPathBuilder;
+  Flags: TPaintFlags;
+begin
+  Path.MoveTo(Rect.X + 1, Rect.Y + 1);
+  Path.LineTo(Rect.Right - 1, Rect.Bottom - 1);
+  Path.MoveTo(Rect.Right - 1, Rect.Y + 1);
+  Path.LineTo(Rect.X + 1, Rect.Bottom - 1);
+  Flags := TPaintFlags.Make(TSkColor4f.FromSkColor(kColors[IsDark]));
+  Flags.Paint.Style := kSkStroke;
+  Flags.Paint.StrokeWidth := Rect.Width / 6;
+  Flags.Paint.AntiAlias := True;
+  Context.DrawPath(Path.Detach, Flags);
+end;
+
 { --- all }
 
 { True: the look of the system replaces background and border }
@@ -502,7 +521,7 @@ begin
         Result := False
       else
         PaintTextField(Context, R, LookOf(Element, Style), HasBackgroundColor(Style), True);
-    TAppearance.kSearchFieldCancelButton:;
+    TAppearance.kSearchFieldCancelButton: PaintCross(Context, R, Style.DarkColorScheme);
   else
     Result := False;
   end;

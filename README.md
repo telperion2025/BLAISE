@@ -28,6 +28,11 @@ On Debian or Ubuntu, with the packages named at the top of `tools/setup.sh`:
     ./build.sh linux aarch64          # and on 64-bit ARM
     qemu-aarch64-static build/linux-aarch64/unittests
 
+The browser itself, and what it needs to know, is in `docs/milestone-6.md`:
+
+    ./build.sh linux x86_64 src/chrome/app/blaise.pas
+    build/linux-x86_64/blaise https://nodejs.org
+
 For GIOCONDA, with its source built and its image made by its own scripts:
 
     export GIOCONDA=path/to/gioconda
@@ -49,6 +54,7 @@ To look at the original, or at what it does:
     tools/html5lib.py                                  # makes the tests for reading HTML again
     tools/v8.py                                        # makes V8's lists of words and messages again
     tools/parsing_tests.py                             # makes V8's tests for reading scripts again
+    tools/keys.py                                      # makes the tables of keys again
     tools/bindings.py                                  # makes the tables of what scripts find in a page again
     tools/syntax.py build/linux-x86_64/print_ast       # compares how scripts are read with V8 itself
     tools/bytecode.py build/linux-x86_64/print_bytecode   # and what they are compiled to
@@ -59,12 +65,13 @@ To look at the original, or at what it does:
 | Folder | What is there |
 | --- | --- |
 | `src/` | The port, in folders named as Chromium's are |
-| `src/platform/` | All that depends on the system: the unit `blaise.platform`, once for each |
+| `src/platform/` | All that depends on the system: the units `blaise.platform` and `blaise.window`, once for each |
+| `src/chrome/` | The browser around the pages: tabs, toolbar, menus |
 | `tests/` | Unit tests, ported from Chromium's where it has them |
 | `tests/pages`, `tests/expected` | Pages, and what Chromium 150 makes of them: a picture, and the place of every box |
 | `tools/` | Fetching and building what is needed |
 | `docs/conventions.md` | How C++ becomes Pascal here |
-| `docs/milestone-2.md`, `docs/milestone-3.md`, `docs/milestone-4.md`, `docs/milestone-5.md` | What a milestone is made of, and how far it is |
+| `docs/milestone-2.md`, `docs/milestone-3.md`, `docs/milestone-4.md`, `docs/milestone-5.md`, `docs/milestone-6.md` | What a milestone is made of, and how far it is |
 | `licences/` | Those of other people's work, where it is not the same as ours |
 
 ## Milestones
@@ -76,8 +83,8 @@ To look at the original, or at what it does:
 | 2. First picture | A saved page, drawn as Chromium draws it. **Here it is decided whether to go on** |
 | 3. JavaScript | V8's parser, interpreter and memory management |
 | 4. Live page | Scripts change the page |
-| 5. Network | HTTP, TLS, cookies, cache. **This is where it is now** |
-| 6. Browser | Scrolling, forms, tabs; macOS and Windows |
+| 5. Network | HTTP, TLS, cookies, cache |
+| 6. Browser | Scrolling, forms, tabs; macOS and Windows. **This is where it is now** |
 | 7. Speed | JavaScript compiled at run time, vector instructions, several cores |
 | 8. Isolation | Pages in processes of their own. Until then: no passwords, no money |
 

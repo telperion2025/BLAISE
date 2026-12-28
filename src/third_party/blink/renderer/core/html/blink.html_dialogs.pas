@@ -263,7 +263,7 @@ begin
   for I := High(L.Elements) downto 0 do
     if L.Elements[I] = Element then
       Delete(L.Elements, I, 1);
-  Inc(DOMVersion);
+  Element.NoteChange;
 end;
 
 { An element that is there already moves to the end, and so above all others. }
@@ -274,7 +274,7 @@ begin
   TakeFromTop(Element);
   L := TopLayerOf(WindowOf(Element), True);
   Insert(Element, L.Elements, Length(L.Elements));
-  Inc(DOMVersion);
+  Element.NoteChange;
 end;
 
 function ActiveModalDialog(Document: TDocument): TElement;

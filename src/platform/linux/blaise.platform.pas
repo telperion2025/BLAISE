@@ -41,6 +41,26 @@ function PlatformUnmap(At: Pointer; Size: PtrUInt): Boolean;
 function PlatformEnv(const Name: RawByteString): PAnsiChar;
 { all of a small file; False when it cannot be read or has more than MaxSize }
 function PlatformFile(const Name: RawByteString; MaxSize: LongInt; out Bytes: RawByteString): Boolean;
+{ Part of a file: Count bytes from Offset on, or fewer if it ends before that. False if it cannot be read. }
+function PlatformFilePart(const Name: RawByteString; Offset: Int64; Count: LongInt; out Bytes: RawByteString): Boolean;
+type
+  TPlatformName = record
+    { without the folder }
+    Name: RawByteString;
+    IsFolder: Boolean;
+  end;
+  TPlatformNames = array of TPlatformName;
+{ What is in a folder, in no order. Empty if there is no such folder. }
+function PlatformFolder(const Name: RawByteString): TPlatformNames;
+{ Writes a file anew. The old one stays as it was if that does not work. False then. }
+function PlatformWriteFile(const Name, Bytes: RawByteString): Boolean;
+{ Makes a folder, and those that it is in. True if it is there afterwards. }
+function PlatformMakeFolder(const Name: RawByteString): Boolean;
+{ Where the files of the person are who uses this program, and where the program itself is. '' if it is not known. }
+function PlatformHome: RawByteString;
+function PlatformProgramFolder: RawByteString;
+{ the folders with the system's fonts. Some may not be there }
+function PlatformFontFolders: TArray<RawByteString>;
 
 { ---- connections to other computers ----
 
@@ -272,6 +292,118 @@ begin
   if not Result then Size := 0;
   { a copy, as making it shorter could keep the memory behind it }
   Bytes := Copy(Bytes, 1, Size);
+end;
+
+function PlatformFilePart(const Name: RawByteString; Offset: Int64; Count: LongInt; out Bytes: RawByteString): Boolean;
+var
+  h: cint;
+  Got, Size: TSSize;
+begin
+  Bytes := '';
+  h := fpOpen(Name, O_RDONLY);
+  if h < 0 then Exit(False);
+  Size := 0;
+  Got := 0;
+  if fpLSeek(h, Offset, SEEK_SET) = Offset then
+  begin
+    SetLength(Bytes, Count);
+    repeat
+      Got := fpRead(h, @Bytes[Size + 1], Count - Size);
+      if Got > 0 then Inc(Size, Got);
+    until (Got = 0) or (Size = Count) or (Got < 0) and (fpGetErrno <> ESysEINTR);
+  end
+  else Got := -1;
+  fpClose(h);
+  Result := Got >= 0;
+  if not Result then Size := 0;
+  SetLength(Bytes, Size);
+end;
+
+{ Written beside the old one first, which it replaces only when all of it is there. }
+function PlatformWriteFile(const Name, Bytes: RawByteString): Boolean;
+var
+  h: cint;
+  Got: TSSize;
+  Done: SizeInt;
+begin
+  Result := False;
+  h := fpOpen(Name + '.new', O_WRONLY or O_CREAT or O_TRUNC, &644);
+  if h < 0 then Exit;
+  Done := 0;
+  while Done < Length(Bytes) do
+  begin
+    Got := fpWrite(h, @Bytes[Done + 1], Length(Bytes) - Done);
+    if Got <= 0 then Break;
+    Inc(Done, Got);
+  end;
+  if (fpClose(h) = 0) and (Done = Length(Bytes)) then Result := fpRename(Name + '.new', Name) = 0;
+  if not Result then fpUnlink(Name + '.new');
+end;
+
+function IsFolder(const Name: RawByteString): Boolean;
+var
+  Info: TStat;
+begin
+  Result := (fpStat(Name, Info) = 0) and fpS_ISDIR(Info.st_mode);
+end;
+
+function PlatformMakeFolder(const Name: RawByteString): Boolean;
+var
+  I: SizeInt;
+begin
+  { all of them from the outside in. Those that are there already do not mind }
+  for I := 2 to Length(Name) do
+    if Name[I] = '/' then fpMkDir(Copy(Name, 1, I - 1), &755);
+  fpMkDir(Name, &755);
+  Result := IsFolder(Name);
+end;
+
+function PlatformFolder(const Name: RawByteString): TPlatformNames;
+var
+  Folder: pDir;
+  Entry: pDirent;
+  Count: LongInt;
+  Found: RawByteString;
+begin
+  Result := nil;
+  Folder := fpOpenDir(Name);
+  if Folder = nil then Exit;
+  Count := 0;
+  repeat
+    Entry := fpReadDir(Folder^);
+    if Entry = nil then Break;
+    Found := PAnsiChar(@Entry^.d_name[0]);
+    if (Found = '.') or (Found = '..') then Continue;
+    if Count = Length(Result) then SetLength(Result, 16 + 2 * Count);
+    Result[Count].Name := Found;
+    { this follows links }
+    Result[Count].IsFolder := IsFolder(Name + '/' + Found);
+    Inc(Count);
+  until False;
+  fpCloseDir(Folder^);
+  SetLength(Result, Count);
+end;
+
+function PlatformHome: RawByteString;
+begin
+  Result := PlatformEnv('HOME');
+end;
+
+function PlatformProgramFolder: RawByteString;
+begin
+  Result := fpReadLink('/proc/self/exe');
+  while (Result <> '') and (Result[Length(Result)] <> '/') do SetLength(Result, Length(Result) - 1);
+  if Result <> '' then SetLength(Result, Length(Result) - 1);
+end;
+
+{ as the settings of fontconfig have them }
+function PlatformFontFolders: TArray<RawByteString>;
+var
+  Home: RawByteString;
+begin
+  Result := ['/usr/share/fonts', '/usr/local/share/fonts'];
+  Home := PlatformHome;
+  if Home <> '' then Result := Result + [Home + '/.fonts', Home + '/.local/share/fonts'];
 end;
 
 { ---- connections ---- }

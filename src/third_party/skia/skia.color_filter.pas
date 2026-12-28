@@ -13,12 +13,14 @@ unit skia.color_filter;
 
 interface
 
-uses skia.blend_mode, skia.color, skia.raster_pipeline;
+uses base.content_hash, skia.blend_mode, skia.color, skia.raster_pipeline;
 
 type
   { nil stands for none }
   ISkColorFilter = interface
     ['{8B0C5C5E-2D0F-4B7A-9A64-5D1B3E6C7F21}']
+    { what it does. Two that do the same add the same }
+    procedure AddTo(var Hash: TContentHash);
     { adds the steps for colours multiplied by alpha, which stay so }
     procedure AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean);
     function IsAlphaUnchanged: Boolean;
@@ -55,6 +57,7 @@ type
   { a filter adds its steps to those of the shader }
   TSkColorFilter = class(TInterfacedObject, ISkColorFilter)
   public
+    procedure AddTo(var Hash: TContentHash); virtual;
     procedure AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean); virtual; abstract;
     { True: it leaves the alpha as it is }
     function IsAlphaUnchanged: Boolean; virtual;
@@ -67,6 +70,7 @@ type
     FColor: TSkColor4f;
     FMode: TSkBlendMode;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     procedure AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean); override;
     function IsAlphaUnchanged: Boolean; override;
     function IsBlend(out Mode: TSkBlendMode): Boolean; override;
@@ -77,6 +81,7 @@ type
   private
     FMatrix: TSkColorMatrix;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     procedure AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean); override;
     function IsAlphaUnchanged: Boolean; override;
   end;
@@ -87,6 +92,7 @@ type
     { alpha, red, green, blue }
     FTables: array[0..3] of TSkColorTable;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     procedure AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean); override;
   end;
 
@@ -95,6 +101,7 @@ type
   private
     FToLinear: Boolean;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     procedure AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean); override;
     function IsAlphaUnchanged: Boolean; override;
   end;
@@ -110,6 +117,7 @@ type
   private
     FOuter, FInner: ISkColorFilter;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     procedure AppendStages(var P: TSkRasterPipeline; IsOpaque: Boolean); override;
     function IsAlphaUnchanged: Boolean; override;
   end;
@@ -362,5 +370,44 @@ begin
   { tried out on the empty pixel }
   Result := (Filter <> nil) and (SkFilterColor(TSkColor4f.Create(0, 0, 0, 0), Filter).ToSkColor <> 0);
 end;
+
+{ Which kind it is comes first; the others add their numbers behind that. }
+procedure TSkColorFilter.AddTo(var Hash: TContentHash);
+begin
+  Hash.Add(PtrUInt(ClassType));
+end;
+
+procedure TSkBlendColorFilter.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.AddBytes(@FColor, SizeOf(FColor));
+  Hash.Add(Ord(FMode));
+end;
+
+procedure TSkMatrixColorFilter.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.AddBytes(@FMatrix, SizeOf(FMatrix));
+end;
+
+procedure TSkTableColorFilter.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.AddBytes(@FTables, SizeOf(FTables));
+end;
+
+procedure TSkGammaColorFilter.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.Add(Ord(FToLinear));
+end;
+
+procedure TSkComposeColorFilter.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  FOuter.AddTo(Hash);
+  FInner.AddTo(Hash);
+end;
+
 
 end.

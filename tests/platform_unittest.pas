@@ -393,8 +393,46 @@ begin
   EXPECT_TRUE(PlatformConnect('abc', 80, False, Client) = pseAddressInvalid);
 end;
 
+{ a file that is written, listed, read in parts and written again }
+procedure Files;
+const
+  kFolder = '/tmp/blaise-test/within';
+var
+  Bytes: RawByteString;
+  Names: TPlatformNames;
+begin
+  EXPECT_TRUE(PlatformMakeFolder(kFolder));
+  { making it once more does no harm }
+  EXPECT_TRUE(PlatformMakeFolder(kFolder));
+  EXPECT_TRUE(PlatformWriteFile(kFolder + '/some file', '0123456789'));
+  EXPECT_TRUE(PlatformFilePart(kFolder + '/some file', 3, 4, Bytes));
+  EXPECT_EQ('3456', Bytes);
+  { less than was asked for }
+  EXPECT_TRUE(PlatformFilePart(kFolder + '/some file', 8, 100, Bytes));
+  EXPECT_EQ('89', Bytes);
+  EXPECT_FALSE(PlatformFilePart(kFolder + '/no file', 0, 1, Bytes));
+  { the new text is shorter, and nothing of the old one stays }
+  EXPECT_TRUE(PlatformWriteFile(kFolder + '/some file', 'abc'));
+  EXPECT_TRUE(PlatformFile(kFolder + '/some file', 100, Bytes));
+  EXPECT_EQ('abc', Bytes);
+  { a folder that is not there }
+  EXPECT_FALSE(PlatformWriteFile(kFolder + '/none/file', 'abc'));
+  Names := PlatformFolder(kFolder);
+  EXPECT_EQ(1, Length(Names));
+  if Length(Names) = 1 then
+  begin
+    EXPECT_EQ('some file', Names[0].Name);
+    EXPECT_FALSE(Names[0].IsFolder);
+  end;
+  Names := PlatformFolder('/tmp/blaise-test');
+  EXPECT_EQ(1, Length(Names));
+  if Length(Names) = 1 then EXPECT_TRUE(Names[0].IsFolder);
+  EXPECT_EQ(0, Length(PlatformFolder('/no/such/folder')));
+end;
+
 procedure RegisterTests;
 begin
+  TEST('Platform', 'Files', @Files);
   TEST('CompilerTest', 'OwnField', OwnField);
   TEST('CompilerTest', 'TwoKnownBounds', TwoKnownBounds);
   TEST('CompilerTest', 'NestedArgument', NestedArgument);

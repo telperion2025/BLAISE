@@ -67,7 +67,7 @@ function SkMakeConvolutionShader(const Child: ISkShader; const What: TSkConvolut
 
 implementation
 
-uses skia.color, skia.matrix, skia.raster_pipeline, skia.raster_pipeline_high;
+uses base.content_hash, skia.color, skia.matrix, skia.raster_pipeline, skia.raster_pipeline_high;
 
 type
   { colours of a few pixels }
@@ -99,6 +99,7 @@ type
     FPassesThrough: array[0..1] of Boolean;
     procedure Shade(Step: TSkEffectStep; out C: TColors); virtual; abstract;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     function AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
       const Matrix: TSkMatrixRec): Boolean; override;
   end;
@@ -218,6 +219,7 @@ type
     FMode: TSkBlendMode;
     FDst, FSrc: ISkShader;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     function AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
       const Matrix: TSkMatrixRec): Boolean; override;
   end;
@@ -968,6 +970,21 @@ begin
   Made.FChildren[0] := Child;
   Made.FWhat := What;
   Result := Made;
+end;
+
+procedure TSkEffectShader.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  { there are too many kinds of these, and they are too rare }
+  Hash.Unknown;
+end;
+
+procedure TSkBlendShader.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.Add(Ord(FMode));
+  if FDst <> nil then FDst.AddTo(Hash);
+  if FSrc <> nil then FSrc.AddTo(Hash);
 end;
 
 end.

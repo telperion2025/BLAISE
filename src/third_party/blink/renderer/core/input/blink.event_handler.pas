@@ -60,6 +60,16 @@ var
   DragEnds: procedure(Page: TFrame; const Input: TPointerInput; WasDropped: Boolean);
   { where a text is marked with the mouse: Count is that of the clicks, 0 if it moves with the button down. X and Y are
     those of the window of Target }
+  { A control that takes the mouse for itself when the left button goes down, such as a slider. It is given all further
+    movements until the button goes up. nil if there is none. X and Y are those of the window of Target }
+  PressesControl: function(Target: TElement; X, Y: Double; Modifiers: TModifiers): TElement;
+  { Target is what the mouse is over now. X and Y are those of the window of Control }
+  MovesControl: procedure(Control, Target: TElement; X, Y: Double);
+  ReleasesControl: procedure(Control: TElement);
+  { the right button on something: X and Y are in the whole page. No script had anything against it }
+  OpensMenu: procedure(Page: TFrame; Target: TElement; X, Y: Double);
+  { the middle button on something }
+  MiddleClicked: procedure(Target: TElement; Event: TEvent);
   MarksText: procedure(Target: TElement; X, Y: Double; Count: LongInt; Modifiers: TModifiers);
 
 { An input with nothing pressed, to be filled in further. }
@@ -146,6 +156,8 @@ type
     ClickX, ClickY: Double;
     ClickButton: LongInt;
     IsMarking: Boolean;
+    { a control that has the mouse until the button goes up }
+    Held: TElement;
     { what was pressed may be dragged; it is dragged now }
     MayDrag, IsDragging: Boolean;
     { how it went down }
@@ -222,6 +234,7 @@ begin
   for I := 0 to High(Pointers) do
     Visitor.Trace(Pointers[I]);
   Visitor.Trace(PressTarget);
+  Visitor.Trace(Held);
 end;
 
 procedure TTabStart.Trace(Visitor: TVisitor);
@@ -1054,6 +1067,13 @@ begin
     SetFocusedElement(Window.Document, nil, TFocusKind.kMouse);
 end;
 
+{ the one that all others are in }
+function PageOf(Frame: TFrame): TFrame;
+begin
+  Result := Frame;
+  while Result.Parent <> nil do Result := Result.Parent;
+end;
+
 { A button of the mouse goes down, or a tap is taken as that. Counts the clicks, fires mousedown, moves the focus, and
   begins to mark text or gets ready for dragging. }
 procedure Press(State: TInputState; Pointer_: TPointer; const Input: TPointerInput; Target: TElement);
@@ -1086,9 +1106,17 @@ begin
     State.IsMarking := (Input.Button = 0) and Assigned(MarksText) and Target.IsConnected;
     if State.IsMarking then
       MarksText(Target, Pointer_.Over.X, Pointer_.Over.Y, State.Clicks, Input.Modifiers);
+    if (Input.Button = 0) and Assigned(PressesControl) and Target.IsConnected then
+      State.Held := PressesControl(Target, Pointer_.Over.X, Pointer_.Over.Y, Input.Modifiers);
+    if State.Held <> nil then
+    begin
+      State.MayDrag := False;
+      State.IsMarking := False;
+    end;
   end;
   if (Input.Button = 2) and Target.IsConnected then
-    SendClick('contextmenu', Target, Pointer_, Input, 0);
+    if SendClick('contextmenu', Target, Pointer_, Input, 0) and Assigned(OpensMenu) and Target.IsConnected then
+      OpensMenu(PageOf(WindowOf(Target).Frame), Target, Input.X, Input.Y);
 end;
 
 { A click belongs to the nearest element that has in it both the place where the button went down and the one where it
@@ -1122,6 +1150,11 @@ begin
     SetPressed(nil, State.PressTarget);
   State.IsMarking := False;
   State.MayDrag := False;
+  if (Input.Button = 0) and (State.Held <> nil) then
+  begin
+    ReleasesControl(State.Held);
+    State.Held := nil;
+  end;
   if not Pointer_.NoMouse then
     SendMouse('mouseup', Target, Input, State.Clicks);
   { where one has it all, it also has the click }
@@ -1139,7 +1172,9 @@ begin
       SendMouse('dblclick', Clicked, Input, 2);
   end
   else
-    SendClick('auxclick', Clicked, Pointer_, Input, State.Clicks);
+    if SendClick('auxclick', Clicked, Pointer_, Input, State.Clicks) and (Input.Button = 1) and Clicked.IsConnected and
+      Assigned(MiddleClicked) then
+      MiddleClicked(Clicked, MakeEvent(iPointerEvent, 'auxclick', Clicked, Input, nil));
 end;
 
 { --- the pointer --- }
@@ -1286,7 +1321,13 @@ begin
     Target := P.MouseOver.Target;
     if (Target <> nil) and not P.NoMouse and P.IsPrimary then
     begin
-      if SendMouse('mousemove', Target, Input, 0, nil, P) and P.IsDown and TryDrag(Page, State, P, Input) then
+      IsWanted := SendMouse('mousemove', Target, Input, 0, nil, P);
+      if State.Held <> nil then
+      begin
+        Place := PlaceOfTarget(State.Held, Input.X, Input.Y);
+        if WindowOf(State.Held) <> nil then MovesControl(State.Held, Target, Place.X, Place.Y);
+      end
+      else if IsWanted and P.IsDown and TryDrag(Page, State, P, Input) then
         { nothing is marked by that }
       else if State.IsMarking and Assigned(MarksText) and Target.IsConnected then
         MarksText(Target, P.Over.X, P.Over.Y, 0, Input.Modifiers);

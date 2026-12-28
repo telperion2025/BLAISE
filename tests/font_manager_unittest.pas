@@ -77,8 +77,49 @@ begin
   Manager.Free;
 end;
 
+{ the most that was read at once, and how much in all }
+var PartBytes: LongInt;
+
+function ReadPartOfFont(const Name: RawByteString; Offset: Int64; Count: LongInt): TBytes;
+begin
+  Result := Copy(ReadFont(Name), Offset, Count);
+  Dec(ReadCount);
+  Inc(PartBytes, Length(Result));
+end;
+
+{ with parts of files nothing else changes, but a file is only read when a font of it is used }
+procedure PartsAreEnoughToFindAFont;
+var Whole, Parts: TSkFontManager; A, B: TSkTypeface; I: LongInt;
+begin
+  Whole := TSkFontManager.Create(ReadFont);
+  Parts := TSkFontManager.Create(ReadFont, ReadPartOfFont);
+  EXPECT_TRUE(Whole.AddFile('boxes'));
+  EXPECT_TRUE(Whole.AddFile('cff2'));
+  ReadCount := 0;
+  PartBytes := 0;
+  EXPECT_TRUE(Parts.AddFile('boxes'));
+  EXPECT_TRUE(Parts.AddFile('cff2'));
+  EXPECT_FALSE(Parts.AddFile('none'));
+  EXPECT_EQ(Length(Whole.FamilyNames), Length(Parts.FamilyNames));
+  EXPECT_TRUE(PartBytes < Length(VariedCffFontBytes) + Length(VariableFontBytes));
+  { a character that no font has: all were asked, and none was read }
+  EXPECT_TRUE(Parts.MatchCharacter($4E00, 'en') = nil);
+  EXPECT_EQ(0, ReadCount);
+  for I := 1 to 9 do
+  begin
+    A := Whole.MatchFamilyStyle(kFamily, StyleOf(I * 100));
+    B := Parts.MatchFamilyStyle(kFamily, StyleOf(I * 100));
+    EXPECT_EQ(A.FontStyle.Weight, B.FontStyle.Weight);
+    { this one has its letters }
+    EXPECT_EQ(Length(A.Font.Bytes), Length(B.Font.Bytes));
+  end;
+  Whole.Free;
+  Parts.Free;
+end;
+
 procedure RegisterTests;
 begin
+  TEST('FontManagerTest', 'PartsAreEnoughToFindAFont', PartsAreEnoughToFindAFont);
   TEST('FontManagerTest', 'NamedInstances', NamedInstances);
   TEST('FontManagerTest', 'InstancesShareTheFile', InstancesShareTheFile);
 end;

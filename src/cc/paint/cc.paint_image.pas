@@ -36,6 +36,7 @@ type
       Image: ISkImage;
     end;
   private
+    FUniqueID: QWord;
     FWidth, FHeight: LongInt;
     FImage: ISkImage;
     { all that were made so far; one without Image could not be made }
@@ -52,6 +53,8 @@ type
     function Image: ISkImage;
     { Src, a part of it, made smaller }
     function Scaled(const Src: TSkIRect; Width, Height: LongInt): ISkImage;
+    { no other picture has this number }
+    property UniqueID: QWord read FUniqueID;
     property Width: LongInt read FWidth;
     property Height: LongInt read FHeight;
   end;
@@ -180,9 +183,14 @@ begin
       Requests[I].Image.Scaled(Requests[I].Src, Requests[I].Width, Requests[I].Height);
 end;
 
+var
+  LastPictureID: QWord;
+
 constructor TPaintImage.Create(Width, Height: LongInt);
 begin
   inherited Create;
+  Inc(LastPictureID);
+  FUniqueID := LastPictureID;
   FWidth := Width;
   FHeight := Height;
 end;

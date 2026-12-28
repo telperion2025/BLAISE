@@ -164,6 +164,10 @@ type
   TValidityFlags = set of TValidityFlag;
 
 var
+  { counts how often anything was marked, in any field or page: then the picture has to be drawn again }
+  SelectionVersion: LongInt;
+  { lets somebody choose a file, a colour or a date for that input. False if the program cannot do that }
+  OpensPicker: function(Input: THTMLInputElement): Boolean;
   { of a button that opens something or commands somebody. True if there was something to do }
   ActivateInvoker: function(Button: TElement; Event: TEvent): Boolean;
   { a click on a button of this form. Submitter is nil if it was no button }
@@ -994,6 +998,7 @@ end;
 { Puts both ends within the value, and the start before the end. }
 procedure TTextControl.Select(Start, Stop: LongInt; ADirection: TSelectionDirection);
 begin
+  Inc(SelectionVersion);
   FSelectionEnd := Max(0, Min(Stop, Length(Value)));
   FSelectionStart := Max(0, Min(Start, FSelectionEnd));
   Direction := ADirection;
@@ -1048,13 +1053,19 @@ begin
       IsDirty := True;
       IsTyped := False;
       { The cursor goes behind the new text, but stays where it is if nothing has changed. }
-      if FValue <> Old then Select(MaxInt, MaxInt);
+      if FValue <> Old then
+      begin
+        Select(MaxInt, MaxInt);
+        { what is seen in the field is an element of its own }
+        NoteChange;
+      end;
     end;
     { Only the empty text gets here, which takes the files away. The binding refuses all else. }
     kFilenameMode:
     begin
       Files := nil;
       FileNames := nil;
+      NoteChange;
     end;
     { For the modes default and on, the property is the attribute. }
     else SetAttribute(TQualifiedName(kValueAttr), TAtomicString.Create(Text));
@@ -1066,7 +1077,7 @@ procedure THTMLInputElement.SetTyped(const Text: UnicodeString);
 begin
   FValue := Text;
   IsDirty := True;
-  Inc(DOMVersion);
+  NoteChange;
 end;
 
 { Only fields of plain text have one that scripts can see. An e-mail address or a number has none, by the standard. }
@@ -1100,6 +1111,7 @@ end;
 procedure THTMLInputElement.SetChecked(NewValue: Boolean);
 begin
   FIsChecked := NewValue;
+  NoteChange;
   UncheckOthers;
 end;
 
@@ -1308,6 +1320,10 @@ begin
       if FKind = kReset then ResetForm(Form, Self) else SubmitForm(Form, Self);
     end;
     kButton: if Assigned(ActivateInvoker) then ActivateInvoker(Self, Event);
+    { only when a person has asked, and not a script of its own accord }
+    kFile, kColor, kDate:
+      if Assigned(OpensPicker) and IsConnected and (WindowOf(Self) <> nil) and IsActive(WindowOf(Self)) and
+        not Has(Self, kReadonlyAttr) then OpensPicker(Self);
   end;
 end;
 
@@ -1343,7 +1359,9 @@ begin
   FValue := WithLineFeeds(Text);
   IsDirty := True;
   IsTyped := False;
-  if FValue <> Old then Select(MaxInt, MaxInt);
+  if FValue = Old then Exit;
+  Select(MaxInt, MaxInt);
+  NoteChange;
 end;
 
 { As long as nobody has typed, a new text in the document is a new value, with the cursor at its start. }
@@ -1377,7 +1395,7 @@ var Select: THTMLSelectElement;
 begin
   if FIsSelected = Value then Exit;
   FIsSelected := Value;
-  Inc(DOMVersion);
+  NoteChange;
   Select := THTMLSelectElement(OwnerSelect(Self));
   if Select = nil then Exit;
   if Value then Select.SelectOption(Self, not Select.IsMultiple)
@@ -1454,7 +1472,7 @@ begin
   end;
   if Option <> nil then Option.FIsSelected := True;
   if not IsMultiple then FLast := Option;
-  Inc(DOMVersion);
+  NoteChange;
 end;
 
 { The selectedness setting algorithm of the standard: if more than one is selected, the last one stays; if none is, a
@@ -1482,7 +1500,7 @@ begin
     if Last <> nil then THTMLOptionElement(Last).FIsSelected := True;
   end;
   FLast := THTMLOptionElement(Last);
-  Inc(DOMVersion);
+  NoteChange;
 end;
 
 { Both attributes change how many may be selected, or have to be. }

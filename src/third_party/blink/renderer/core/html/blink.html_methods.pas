@@ -43,13 +43,23 @@ uses
   SysUtils, Math, url.gurl, base.strings.string_view, blink.heap, blink.atomic_string,
   blink.qualified_name, blink.string_functions, blink.html_elements, blink.html_parser_idioms, blink.node_list,
   blink.idl, blink.dom_url, blink.form_data, blink.form_state, blink.local_frame, blink.reflection, blink.fetcher,
-  blink.script_wrappable;
+  blink.script_wrappable, blink.event_handler, blink.event_loop;
 
 type
   { the nonce that scripts see, which the page may hide in the attribute }
   TNonce = class(TScriptWrappable)
   public
     Value, OfAttribute: UnicodeString;
+  end;
+
+  { fetches a file that a link with the attribute download leads to }
+  TSaveTask = class(TTask)
+  public
+    Frame: TFrame;
+    Request: TFetchRequest;
+    Name: UnicodeString;
+    procedure Trace(Visitor: TVisitor); override;
+    procedure Run; override;
   end;
 
 { The element whose member is called. }
@@ -455,23 +465,77 @@ begin
   end;
 end;
 
-{ A target can name another frame or a new window. With download nothing happens here, since files are not saved yet. }
+procedure TSaveTask.Trace(Visitor: TVisitor);
+begin
+  inherited Trace(Visitor);
+  Visitor.Trace(Frame);
+end;
+
+procedure TSaveTask.Run;
+var
+  Answer: TFetched;
+begin
+  { it comes back here when all is there }
+  if FetchLater(Request, Self) then
+    Exit;
+  if Fetch(Request, Answer) and (Answer.Status < 400) then
+    KeepDownload(Frame, Answer, Name);
+end;
+
+{ With the middle button, or with Control, somebody wants to keep the page and see the other one later. On a Mac it is
+  the key Command. }
+function WantsNewTab(Event: TEvent): Boolean;
+begin
+  Result := (Event <> nil) and Event.IsTrusted and ((Event.Fields.FieldInt('button') = 1) or
+    Event.Fields.FieldFlag({$ifdef DARWIN}'metaKey'{$else}'ctrlKey'{$endif}));
+end;
+
+{ A target can name another frame or a new window. With the attribute download the answer is saved in a file. }
 procedure FollowLink(Element: TElement; const Address: UnicodeString; Event: TEvent);
 var
   W: TDOMWindow;
   Frame: TFrame;
   Url: TGURL;
+  Task: TSaveTask;
 begin
   W := WindowOf(Element);
-  if (W = nil) or not W.IsShown or HasAttr(Element, kDownloadAttr) then
+  if (W = nil) or not W.IsShown then
     Exit;
   Url := CompleteUrl(Element.GetDocument, Address);
   if not Url.IsValid or Url.SchemeIs('mailto') then
     Exit;
   SendPings(Element, Url);
-  Frame := FrameFor(W, Attr(Element, kTargetAttr), Attr(Element, kRelAttr));
+  if HasAttr(Element, kDownloadAttr) then
+  begin
+    { the page stays as it is, whatever comes }
+    if not Assigned(KeepDownload) or (TSandboxFlag.kDownloads in W.Sandbox) then
+      Exit;
+    Task := TSaveTask.Create;
+    Task.Frame := W.Frame;
+    Task.Request := RequestOf(Element, Url);
+    Task.Name := Attr(Element, kDownloadAttr);
+    PostTask(Task);
+    Exit;
+  end;
+  if WantsNewTab(Event) then
+  begin
+    Frame := FrameFor(W, '_blank', 'noopener');
+    if Frame <> nil then
+      Frame.IsInBackground := not Event.Fields.FieldFlag('shiftKey');
+  end
+  else
+    Frame := FrameFor(W, Attr(Element, kTargetAttr), Attr(Element, kRelAttr));
   if Frame <> nil then
     Frame.Navigate(RequestOf(Element, Url), TNavigationKind.kLink, W);
+end;
+
+{ The middle button on something within a link. }
+procedure ClickInMiddle(Target: TElement; Event: TEvent);
+begin
+  while (Target <> nil) and not (Target is THTMLAnchorElement) do
+    Target := FlatParentElement(Target);
+  if Target <> nil then
+    THTMLAnchorElement(Target).Activate(Event);
 end;
 
 procedure GetHref(C: TCall); begin C.ReturnText(UrlAttribute(El(C), kHrefAttr)); end;
@@ -1076,6 +1140,7 @@ const
 var
   I: LongInt;
 begin
+  MiddleClicked := ClickInMiddle;
   HTMLElementClasses[kATag] := THTMLAnchorElement;
   HTMLElementClasses[kAreaTag] := THTMLAnchorElement;
   for I in kShown do

@@ -36,6 +36,8 @@ type
 
   ISkImage = interface
     ['{0B1E6C0E-0A1D-4C59-8E8D-6B5B0C4B9C11}']
+    { no other image has this number }
+    function UniqueID: QWord;
     function Bitmap: TSkBitmap;
     function Pixmap: TSkPixmap;
     { a version made smaller Index + 1 times. False if there are not that many }
@@ -73,12 +75,30 @@ type
     { each half as large as the one before }
     FLevels: array of TSkBitmap;
     FHasLevels: Boolean;
+    FUniqueID: QWord;
     procedure MakeLevels;
   public
+    constructor Create;
+    function UniqueID: QWord;
     function Bitmap: TSkBitmap;
     function Pixmap: TSkPixmap;
     function GetLevel(Index: LongInt; out Level: TSkPixmap): Boolean;
   end;
+
+var
+  LastImageID: QWord;
+
+constructor TSkImage.Create;
+begin
+  inherited Create;
+  Inc(LastImageID);
+  FUniqueID := LastImageID;
+end;
+
+function TSkImage.UniqueID: QWord;
+begin
+  Result := FUniqueID;
+end;
 
 { ---- TSkSampling ------------------------------------------------------------------- }
 

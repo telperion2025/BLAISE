@@ -18,7 +18,7 @@ unit skia.path;
 
 interface
 
-uses skia.rect, skia.matrix, skia.geometry, skia.rrect;
+uses base.content_hash, skia.rect, skia.matrix, skia.geometry, skia.rrect;
 
 type
   { the verbs say what the points are for }
@@ -135,6 +135,7 @@ type
     IsVolatile: Boolean;
     class operator Initialize(var P: TSkPath);
     class function Empty: TSkPath; static;
+    procedure AddTo(var Hash: TContentHash);
     { the usual shapes }
     class function MakeRect(const R: TSkRect; Direction: TSkPathDirection = kSkPathCW;
       Start: LongInt = 0): TSkPath; static;
@@ -2992,6 +2993,14 @@ function TSkPathBuilder.Detach(const M: TSkMatrix): TSkPath;
 begin
   Result := Snapshot(M);
   Reset;
+end;
+
+procedure TSkPath.AddTo(var Hash: TContentHash);
+begin
+  Hash.Add(Ord(FillType));
+  Hash.AddBytes(Pointer(FPoints), Length(FPoints) * SizeOf(TSkPoint));
+  Hash.AddBytes(Pointer(FVerbs), Length(FVerbs) * SizeOf(TSkPathVerb));
+  Hash.AddBytes(Pointer(FConics), Length(FConics) * SizeOf(Single));
 end;
 
 end.

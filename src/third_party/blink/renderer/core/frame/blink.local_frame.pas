@@ -109,6 +109,8 @@ type
     { LoopTime when the person did something in it that counts for what comes next, or 0; and whether there was ever
       something }
     ActiveAt: Int64;
+    { and whether that was ever }
+    HasActed: Boolean;
     WasActive: Boolean;
     { how much others are told of its address: a word, or '' }
     ReferrerPolicy: RawByteString;
@@ -223,6 +225,8 @@ type
     { what it shows, and by what it is known in the page around it }
     Item: THistoryItem;
     Key: UnicodeString;
+    { a new tab that nobody looks at yet }
+    IsInBackground: Boolean;
     { what it showed when that page was left. Its first navigation leads there }
     Restores: THistoryItem;
     { it begins with about:blank }
@@ -243,7 +247,7 @@ type
     procedure SetUrl(const Url: TGURL; State: TTagged; Kind: TNavigationKind);
     { what pushState does: nobody hears of it }
     procedure SetState(const Url: TGURL; State: TTagged; Kind: TNavigationKind);
-    { the page hears that it is about to go. True if it is gone already }
+    { the page hears that it is about to go. True if it stays, or if it is gone already }
     function WarnOfEnd: Boolean;
     { it is taken out }
     procedure Detach;
@@ -326,6 +330,13 @@ procedure InitializeFrames;
 var
   { of an object, which shows something else then }
   RefuseAnswer: function(Frame: TFrame; IsGood: Boolean): Boolean;
+  { what is shown in place of a page that could not be had. Error is one of net.net_errors }
+  ErrorPage: function(Frame: TFrame; const Url: TGURL; Error: LongInt): RawByteString;
+  { An answer that is to be kept in a file and not to be shown. Name is what the page calls the file, or '' }
+  KeepDownload: procedure(Frame: TFrame; const Answer: TFetched; const Name: UnicodeString);
+  { The page has something to lose, such as a text that is not sent yet: does the person want to stay? Without this
+    function nobody is asked }
+  AsksToStay: function(Window: TDOMWindow): Boolean;
   { the text of a page is there, and the parser is about to begin }
   PageArrived: procedure(Window: TDOMWindow; const Text: UnicodeString);
   { how many pages are just being told that they go. No window opens meanwhile }
@@ -1222,6 +1233,13 @@ begin
   Result := (Kind <> '') and (Kind <> 'inline') and (Pos('=', Kind) = 0);
 end;
 
+{ Is there anything to be seen of an answer of that kind? What cannot be shown is saved. }
+function CanShow(const Kind: RawByteString): Boolean;
+begin
+  Result := (Kind = '') or (Copy(Kind, 1, 5) = 'text/') or (Copy(Kind, 1, 6) = 'image/') or IsXMLMimeType(Kind) or
+    IsJavaScriptMimeType(Kind) or (Kind = 'application/json') or (Copy(Kind, 1, 10) = 'multipart/');
+end;
+
 { Whoever is in no sandbox may, and everybody may within his own page. For the topmost page there are two permissions of
   their own: one that always counts, and one that counts only shortly after the person has pressed something. }
 function MayNavigate(Source: TDOMWindow; Target: TFrame): Boolean;
@@ -1245,6 +1263,7 @@ procedure Activate(Window: TDOMWindow);
   procedure Go(W: TDOMWindow);
   begin
     W.ActiveAt := LoopTime + 1;
+    W.HasActed := True;
     W.WasActive := True;
   end;
 
@@ -1807,30 +1826,42 @@ begin
   ReadPage(Window, Answer);
 end;
 
-{ Fires beforeunload in the page and in all within it. There is nobody who could be asked "Do you really want to
-  leave?", so the answer is always yes; but the listeners must run, and one of them may take the frame away. }
+{ Fires beforeunload in the page and in all within it. A listener may take the frame away. It may also want the person to
+  be asked whether to leave. That only happens if the person has ever done something in the page, and only once, however
+  many frames want it. }
 function TFrame.WarnOfEnd: Boolean;
+var
+  Stays, WasAsked: Boolean;
 
   procedure Go(F: TFrame);
   var
     Child: TFrame;
     W: TDOMWindow;
+    Event: TEvent;
   begin
     W := F.Window;
     if F.IsClosed or W.IsWarned then
       Exit;
     W.IsWarned := True;
-    W.DispatchEvent(TEvent.CreateOf(iBeforeUnloadEvent, 'beforeunload', False, True), W.Document);
+    Event := TEvent.CreateOf(iBeforeUnloadEvent, 'beforeunload', False, True);
+    if (not W.DispatchEvent(Event, W.Document) or (Event.Fields.FieldText('returnValue') <> '')) and W.HasActed and
+      not WasAsked and Assigned(AsksToStay) then
+    begin
+      WasAsked := True;
+      Stays := AsksToStay(W);
+    end;
     for Child in Copy(F.Children) do
       Go(Child);
     W.IsWarned := False;
   end;
 
 begin
+  Stays := False;
+  WasAsked := False;
   Inc(Farewells);
   Go(Self);
   Dec(Farewells);
-  Result := IsClosed;
+  Result := IsClosed or Stays;
 end;
 
 { A navigation in its own task. In this order: the old page is warned; a page that was kept comes back as it is; a
@@ -1921,10 +1952,13 @@ begin
       Exit;
     end;
   end;
-  { there is nowhere to keep a download }
+  { a download leaves the page as it is }
   if IsFetched and ((Answer.Status = 204) or (Answer.Status = 205) or
-    Request.Url.SchemeIsHTTPOrHTTPS and IsDownload(Answer.Header('Content-Disposition'))) then
+    Request.Url.SchemeIsHTTPOrHTTPS and IsDownload(Answer.Header('Content-Disposition')) or Assigned(KeepDownload) and
+    not CanShow(Answer.MimeType)) then
   begin
+    if (Answer.Status <> 204) and (Answer.Status <> 205) and Assigned(KeepDownload) then
+      KeepDownload(Frame, Answer, '');
     Done;
     Exit;
   end;
@@ -1944,6 +1978,8 @@ begin
     Answer.Headers := nil;
     AddHeader(Answer.Headers, 'Content-Type', 'text/html;charset=utf-8');
     Answer.Body := '<!DOCTYPE html><title></title>';
+    if Assigned(ErrorPage) then
+      Answer.Body := ErrorPage(Frame, Request.Url, Answer.Error);
   end;
   { A server never hears what comes after the #. After a redirect it is put back on, if the new address has none of its
     own. }

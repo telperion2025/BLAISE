@@ -29,7 +29,8 @@ uses
   blink.image_bitmap_rendering_context, blink.image_data, blink.local_frame, blink.message_port, blink.data_transfer,
   blink.dom_window_storage, blink.drag_controller, blink.element_fragment_anchor, blink.modulator,
   blink.mutation_observer, blink.node_iterator, blink.node_list, blink.offscreen_canvas, blink.range,
-  blink.reflection, blink.script_controller, blink.script_loader, blink.text_metrics, blink.unified_heap,
+  blink.reflection, blink.selection, blink.clipboard_commands, blink.control_mouse, blink.script_controller,
+  blink.script_loader, blink.text_metrics, blink.unified_heap,
   blink.event_source, blink.dom_websocket, blink.html_preload_scanner,
   blink.compression_stream, blink.text_decoder_stream, blink.text_encoder, blink.crypto;
 
@@ -70,6 +71,9 @@ begin
   RegisterFocus;
   RegisterFragmentAnchors;
   RegisterInput;
+  RegisterSelection;
+  RegisterClipboard;
+  RegisterControlMouse;
   RegisterDataTransfer;
   RegisterDrag;
   RegisterImageElements;

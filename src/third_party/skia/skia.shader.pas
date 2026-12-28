@@ -11,7 +11,7 @@ unit skia.shader;
 
 interface
 
-uses skia.color, skia.color_filter, skia.matrix, skia.pixmap, skia.raster_pipeline, skia.rect;
+uses base.content_hash, skia.color, skia.color_filter, skia.matrix, skia.pixmap, skia.raster_pipeline, skia.rect;
 
 type
   { what happens outside: the edge goes on, it starts again, it goes back, or nothing }
@@ -49,6 +49,8 @@ type
 
   ISkShader = interface
     ['{5C0E1C0B-6C3C-4E0E-9C39-0C2B1F6B7A11}']
+    { what it does. Two that do the same add the same }
+    procedure AddTo(var Hash: TContentHash);
     function IsOpaque: Boolean;
     { one colour }
     function IsConstant: Boolean;
@@ -65,6 +67,8 @@ type
   { what most shaders do }
   TSkShader = class(TInterfacedObject, ISkShader)
   public
+    { only which kind it is. Those with more to say than that do so }
+    procedure AddTo(var Hash: TContentHash); virtual;
     { no unless a shader says something else }
     function IsOpaque: Boolean; virtual;
     function IsConstant: Boolean; virtual;
@@ -92,6 +96,7 @@ type
   private
     FColor: TSkColor4f;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     function IsOpaque: Boolean; override;
     function IsConstant: Boolean; override;
     function AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
@@ -112,6 +117,7 @@ type
     FMatrix: TSkMatrix;
     FShader: ISkShader;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     function IsOpaque: Boolean; override;
     function IsConstant: Boolean; override;
     function AsLuminanceColor(out C: TSkColor4f): Boolean; override;
@@ -278,6 +284,7 @@ type
     FAlpha: Single;
     FFilter: ISkColorFilter;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     function IsOpaque: Boolean; override;
     function AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
       const Matrix: TSkMatrixRec): Boolean; override;
@@ -317,6 +324,32 @@ begin
   Made.FAlpha := Alpha;
   Made.FFilter := Filter;
   Result := Made;
+end;
+
+procedure TSkShader.AddTo(var Hash: TContentHash);
+begin
+  Hash.Add(PtrUInt(ClassType));
+end;
+
+procedure TSkColorShader.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.AddBytes(@FColor, SizeOf(FColor));
+end;
+
+procedure TSkLocalMatrixShader.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  FMatrix.AddTo(Hash);
+  if FShader <> nil then FShader.AddTo(Hash);
+end;
+
+procedure TSkFilterShader.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  FShader.AddTo(Hash);
+  Hash.AddSingle(FAlpha);
+  if FFilter <> nil then FFilter.AddTo(Hash);
 end;
 
 end.

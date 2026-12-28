@@ -8,17 +8,19 @@ unit blink.element_inner_text;
 interface
 
 uses
-  blink.dom;
+  blink.dom, blink.range;
 
 { like textContent if it is not shown at all }
 function SeenText(Element: TElement): UnicodeString;
+{ the same for what lies between two places, as somebody has marked it }
+function SeenTextBetween(const First, Last: TBoundary): UnicodeString;
 
 implementation
 
 uses
-  blink.css_value_keywords, blink.element_geometry, blink.inline_item, blink.inline_node, blink.layout_object,
+  Math, blink.css_value_keywords, blink.element_geometry, blink.inline_item, blink.inline_node, blink.layout_object,
   blink.layout_style, blink.computed_style, blink.page_layout, blink.qualified_name,
-  blink.string_functions, blink.style_engine;
+  blink.string_functions, blink.style_engine, blink.text_places;
 
 type
   Kw = TCSSValueID;
@@ -28,6 +30,9 @@ type
     Text: UnicodeString;
     { line feeds that come only if something follows }
     Breaks: LongInt;
+    { only what lies between the two }
+    HasEnds: Boolean;
+    First, Last: TBoundary;
     procedure Flush;
     procedure Add(const S: UnicodeString);
     procedure Break_(Count: LongInt);
@@ -69,6 +74,7 @@ var
   Block: TLayoutObject;
   Data: TInlineNodeData;
   I: SizeInt;
+  Start, Stop: LongInt;
 begin
   { Something that has room but is not seen. }
   if Box.Style.Visibility <> Kw.kVisible then Exit;
@@ -78,9 +84,15 @@ begin
   while (Block <> nil) and Block.IsLayoutInline do Block := Block.Parent;
   if not (Block is TLayoutBlockFlow) or (TLayoutBlockFlow(Block).InlineData = nil) then Exit;
   Data := InlineNodeDataOf(TLayoutBlockFlow(Block));
+  Start := 0;
+  Stop := MaxInt;
+  { of a text in which an end lies only a part counts }
+  if HasEnds and (Box.Node = First.Node) then Start := ToRow(TLayoutText(Box), First.Offset);
+  if HasEnds and (Box.Node = Last.Node) then Stop := ToRow(TLayoutText(Box), Last.Offset);
   for I := 0 to High(Data.Items) do
     if (Data.Items[I].LayoutObject = Box) and not Data.Items[I].IsGeneratedForLineBreak then
-      Add(Copy(Data.Text, Data.Items[I].StartOffset + 1, Data.Items[I].EndOffset - Data.Items[I].StartOffset));
+      Add(Copy(Data.Text, Max(Start, Data.Items[I].StartOffset) + 1,
+        Min(Stop, Data.Items[I].EndOffset) - Max(Start, Data.Items[I].StartOffset)));
 end;
 
 { Each choice of a list is on a line of its own. }
@@ -172,6 +184,8 @@ var
   Box: TLayoutObject;
   Element: TElement;
 begin
+  if HasEnds and ((CompareBoundaries(BoundaryOf(Node, NodeLength(Node)), First) < 0) or
+    (CompareBoundaries(BoundaryOf(Node, 0), Last) > 0)) then Exit;
   if IsInHiddenSlot(Node) then Exit;
   Box := LayoutObjectOf(Node);
   if Node.IsTextNode then
@@ -231,11 +245,29 @@ begin
     if (StyleOf(Around) <> nil) and (StyleOf(Around).ContentVisibility = Kw.kHidden) then Exit('');
     Around := FlatParentElement(Around);
   end;
-  Collector.Text := '';
-  Collector.Breaks := 0;
+  Collector := Default(TCollector);
   if Element.HasTagName(kSelectTag) then Collector.AddOptions(Element)
   else if Element.HasTagName(kOptionTag) then Collector.AddOption(Element)
   else Collector.GoThroughChildren(Element);
+  Result := Collector.Text;
+end;
+
+{ What somebody gets who copies it. }
+function SeenTextBetween(const First, Last: TBoundary): UnicodeString;
+var
+  Collector: TCollector;
+  Around: TNode;
+begin
+  if LaidOut(First.Node) = nil then Exit('');
+  Collector := Default(TCollector);
+  Collector.HasEnds := True;
+  Collector.First := First;
+  Collector.Last := Last;
+  { the nearest node with both in it }
+  Around := First.Node;
+  while (Around <> nil) and not Around.Contains(Last.Node) do Around := Around.ParentNode;
+  if Around = nil then Exit('');
+  if Around.IsTextNode then Collector.GoThrough(Around) else Collector.GoThroughChildren(Around);
   Result := Collector.Text;
 end;
 

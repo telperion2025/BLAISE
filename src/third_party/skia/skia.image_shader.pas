@@ -18,7 +18,7 @@ function SkMakeImageShader(const Image: ISkImage; TileX, TileY: TSkTileMode;
 
 implementation
 
-uses skia.bitmap_context, skia.pixmap, skia.raster_pipeline, skia.rect;
+uses base.content_hash, skia.bitmap_context, skia.pixmap, skia.raster_pipeline, skia.rect;
 
 type
   TSkImageShader = class(TSkShader)
@@ -28,6 +28,7 @@ type
     FTileX, FTileY: TSkTileMode;
     FSampling: TSkSampling;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     function IsOpaque: Boolean; override;
     { the general way, with steps }
     function AppendStages(var P: TSkRasterPipeline; const Rec: TSkStageRec;
@@ -334,6 +335,19 @@ begin
   { the curve can give more than there is }
   if FSampling.IsCubic then
     P.Append(TSkPipelineOp.ClampGamut);
+end;
+
+procedure TSkImageShader.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.Add(FImage.UniqueID);
+  Hash.Add(Ord(FTileX) + 8 * Ord(FTileY) + 64 * Ord(FSampling.Filter) + 512 * Ord(FSampling.Mipmap) +
+    4096 * Ord(FSampling.IsCubic));
+  if FSampling.IsCubic then
+  begin
+    Hash.AddSingle(FSampling.B);
+    Hash.AddSingle(FSampling.C);
+  end;
 end;
 
 end.

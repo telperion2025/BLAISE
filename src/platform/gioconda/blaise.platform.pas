@@ -40,6 +40,26 @@ function PlatformUnmap(At: Pointer; Size: PtrUInt): Boolean;
 function PlatformEnv(const Name: RawByteString): PAnsiChar;
 { all of a small file; False when it cannot be read or has more than MaxSize }
 function PlatformFile(const Name: RawByteString; MaxSize: LongInt; out Bytes: RawByteString): Boolean;
+{ Part of a file: Count bytes from Offset on, or fewer if it ends before that. False if it cannot be read. }
+function PlatformFilePart(const Name: RawByteString; Offset: Int64; Count: LongInt; out Bytes: RawByteString): Boolean;
+type
+  TPlatformName = record
+    { without the folder }
+    Name: RawByteString;
+    IsFolder: Boolean;
+  end;
+  TPlatformNames = array of TPlatformName;
+{ What is in a folder, in no order. Empty if there is no such folder. }
+function PlatformFolder(const Name: RawByteString): TPlatformNames;
+{ Writes a file anew. The old one stays as it was if that does not work. False then. }
+function PlatformWriteFile(const Name, Bytes: RawByteString): Boolean;
+{ Makes a folder, and those that it is in. True if it is there afterwards. }
+function PlatformMakeFolder(const Name: RawByteString): Boolean;
+{ Where the files of the person are who uses this program, and where the program itself is. '' if it is not known. }
+function PlatformHome: RawByteString;
+function PlatformProgramFolder: RawByteString;
+{ the folders with the system's fonts. Some may not be there }
+function PlatformFontFolders: TArray<RawByteString>;
 
 { ---- connections to other computers ----
 
@@ -289,6 +309,107 @@ begin
   if not Result then Size := 0;
   { a copy, as making it shorter could keep the memory behind it }
   Bytes := Copy(Bytes, 1, Size);
+end;
+
+function PlatformFilePart(const Name: RawByteString; Offset: Int64; Count: LongInt; out Bytes: RawByteString): Boolean;
+var
+  h, Got, Size: LongInt;
+begin
+  Bytes := '';
+  h := fdopen(Name, O_RDONLY);
+  if h < 0 then Exit(False);
+  Size := 0;
+  Got := 0;
+  if fdseek(h, Offset, SEEK_SET) = Offset then
+  begin
+    SetLength(Bytes, Count);
+    repeat
+      Got := fdread(h, Bytes[Size + 1], Count - Size);
+      if Got > 0 then Inc(Size, Got);
+    until (Got = 0) or (Size = Count) or (Got < 0) and (errno <> EINTR);
+  end
+  else Got := -1;
+  fdclose(h);
+  Result := Got >= 0;
+  if not Result then Size := 0;
+  SetLength(Bytes, Size);
+end;
+
+{ Written beside the old one first, which it replaces only when all of it is there. }
+function PlatformWriteFile(const Name, Bytes: RawByteString): Boolean;
+var
+  h, Got: LongInt;
+  Done: SizeInt;
+begin
+  Result := False;
+  h := fdopen(Name + '.new', O_WRONLY or O_CREAT or O_TRUNC, &644);
+  if h < 0 then Exit;
+  Done := 0;
+  while Done < Length(Bytes) do
+  begin
+    Got := fdwrite(h, Bytes[Done + 1], Length(Bytes) - Done);
+    if Got <= 0 then Break;
+    Inc(Done, Got);
+  end;
+  if (fdclose(h) = 0) and (Done = Length(Bytes)) then Result := rename(Name + '.new', Name) = 0;
+  if not Result then unlink(Name + '.new');
+end;
+
+function IsFolder(const Name: RawByteString): Boolean;
+var
+  Info: TStat;
+begin
+  Result := (stat(Name, Info) = 0) and ((Info.st_mode and S_IFMT) = S_IFDIR);
+end;
+
+function PlatformMakeFolder(const Name: RawByteString): Boolean;
+var
+  I: SizeInt;
+begin
+  { all of them from the outside in. Those that are there already do not mind }
+  for I := 2 to Length(Name) do
+    if Name[I] = '/' then mkdir(Copy(Name, 1, I - 1), &755);
+  mkdir(Name, &755);
+  Result := IsFolder(Name);
+end;
+
+function PlatformFolder(const Name: RawByteString): TPlatformNames;
+var
+  Folder: TDir;
+  Entry: ShortString;
+  Number, Kind, Count: LongInt;
+begin
+  Result := nil;
+  if not opendir(Name, Folder) then Exit;
+  Count := 0;
+  while readdir(Folder, Entry, Number, Kind) do
+  begin
+    if (Entry = '.') or (Entry = '..') then Continue;
+    if Count = Length(Result) then SetLength(Result, 16 + 2 * Count);
+    Result[Count].Name := Entry;
+    Result[Count].IsFolder := IsFolder(Name + '/' + Entry);
+    Inc(Count);
+  end;
+  closedir(Folder);
+  SetLength(Result, Count);
+end;
+
+function PlatformHome: RawByteString;
+begin
+  Result := PlatformEnv('HOME');
+end;
+
+{ There is nobody to ask. The name that it was started by tells, if it was a whole path. }
+function PlatformProgramFolder: RawByteString;
+begin
+  Result := dirname(ParamStr(0));
+  if (Result = '') or (Result[1] <> '/') then Result := '/usr/local/lib/blaise';
+end;
+
+{ the system itself only has fonts made of dots, which pages cannot use. Whoever adds others puts them here }
+function PlatformFontFolders: TArray<RawByteString>;
+begin
+  Result := ['/usr/share/fonts'];
 end;
 
 { ---- connections ---- }

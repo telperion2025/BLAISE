@@ -1155,7 +1155,7 @@ begin
         Seek(First);
     end;
     if IsVideo then
-      Inc(DOMVersion);
+      NoteChange;
   end;
   { The first picture is there. The page need not wait any longer. }
   if (FReadyState >= TReadyState.kHaveCurrentData) and (Old < TReadyState.kHaveCurrentData)
@@ -1864,7 +1864,7 @@ begin
   if This(C).FIsMuted = C.Flag(0) then
     Exit;
   This(C).FIsMuted := C.Flag(0);
-  Inc(DOMVersion);
+  This(C).NoteChange;
   This(C).Schedule('volumechange');
 end;
 

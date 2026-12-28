@@ -10,6 +10,8 @@ unit page_scripts_unittest;
 interface
 
 procedure RegisterTests;
+{ makes ready what pages need. Only the first time does something }
+procedure PrepareCore;
 
 implementation
 
@@ -116,15 +118,20 @@ begin
   end;
 end;
 
+procedure PrepareCore;
+begin
+  if not IsInitialized then
+    InitializeCore;
+  IsInitialized := True;
+end;
+
 { Script is the body of an async function, which gives a text. IsSlow: no answer is there at once. }
 procedure ExpectScript(const Expected, Script: RawByteString; IsSlow: Boolean = False);
 var
   Frame: TFrame;
   Before: function(const Request: TFetchRequest; out Answer: TFetched): Boolean;
 begin
-  if not IsInitialized then
-    InitializeCore;
-  IsInitialized := True;
+  PrepareCore;
   Page := '<!DOCTYPE html><script>'#10 +
     'async function run() {'#10 + Script + #10'}'#10 +
     'run().catch(e => "threw " + e).then(text => fetch("/answer", { method: "POST", body: String(text) }));'#10 +

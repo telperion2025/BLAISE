@@ -17,7 +17,7 @@ unit skia.image_filters;
 interface
 
 uses
-  skia.blend_mode, skia.color, skia.color_filter, skia.effect_shaders, skia.image,
+  base.content_hash, skia.blend_mode, skia.color, skia.color_filter, skia.effect_shaders, skia.image,
   skia.image_filter_types, skia.matrix, skia.rect, skia.shader;
 
 type
@@ -38,6 +38,8 @@ type
     { without its inputs }
     function OwnCapability: TSkMatrixCapability; virtual;
   public
+    { which kind it is, and its inputs. A kind that has more to say adds that }
+    procedure AddTo(var Hash: TContentHash); virtual;
     function FilterImage(const Context: TSkFilterContext): TSkFilterResult;
     function InputLayerBounds(const Mapping: TSkFilterMapping; const Desired: TSkIRect;
       const Content: TSkMaybeBounds): TSkIRect; virtual;
@@ -197,6 +199,7 @@ type
   protected
     function Run(const Context: TSkFilterContext): TSkFilterResult; override;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     function InputLayerBounds(const Mapping: TSkFilterMapping; const Desired: TSkIRect;
       const Content: TSkMaybeBounds): TSkIRect; override;
     function OutputLayerBounds(const Mapping: TSkFilterMapping; const Content: TSkMaybeBounds): TSkMaybeBounds;
@@ -299,6 +302,7 @@ type
     function Run(const Context: TSkFilterContext): TSkFilterResult; override;
     function OwnCapability: TSkMatrixCapability; override;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     function InputLayerBounds(const Mapping: TSkFilterMapping; const Desired: TSkIRect;
       const Content: TSkMaybeBounds): TSkIRect; override;
     function OutputLayerBounds(const Mapping: TSkFilterMapping; const Content: TSkMaybeBounds): TSkMaybeBounds;
@@ -391,6 +395,7 @@ type
   protected
     function Run(const Context: TSkFilterContext): TSkFilterResult; override;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     function OutputLayerBounds(const Mapping: TSkFilterMapping; const Content: TSkMaybeBounds): TSkMaybeBounds;
       override;
     function AsColorFilter(out Input: ISkImageFilter): ISkColorFilter; override;
@@ -585,6 +590,7 @@ type
   protected
     function Run(const Context: TSkFilterContext): TSkFilterResult; override;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     function InputLayerBounds(const Mapping: TSkFilterMapping; const Desired: TSkIRect;
       const Content: TSkMaybeBounds): TSkIRect; override;
     function OutputLayerBounds(const Mapping: TSkFilterMapping; const Content: TSkMaybeBounds): TSkMaybeBounds;
@@ -678,6 +684,7 @@ type
   protected
     function Run(const Context: TSkFilterContext): TSkFilterResult; override;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     function InputLayerBounds(const Mapping: TSkFilterMapping; const Desired: TSkIRect;
       const Content: TSkMaybeBounds): TSkIRect; override;
     function OutputLayerBounds(const Mapping: TSkFilterMapping; const Content: TSkMaybeBounds): TSkMaybeBounds;
@@ -884,6 +891,7 @@ type
   protected
     function Run(const Context: TSkFilterContext): TSkFilterResult; override;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     function InputLayerBounds(const Mapping: TSkFilterMapping; const Desired: TSkIRect;
       const Content: TSkMaybeBounds): TSkIRect; override;
     function OutputLayerBounds(const Mapping: TSkFilterMapping; const Content: TSkMaybeBounds): TSkMaybeBounds;
@@ -942,6 +950,7 @@ type
     function Run(const Context: TSkFilterContext): TSkFilterResult; override;
     function OwnCapability: TSkMatrixCapability; override;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     function InputLayerBounds(const Mapping: TSkFilterMapping; const Desired: TSkIRect;
       const Content: TSkMaybeBounds): TSkIRect; override;
     function OutputLayerBounds(const Mapping: TSkFilterMapping; const Content: TSkMaybeBounds): TSkMaybeBounds;
@@ -1105,6 +1114,7 @@ type
     function Run(const Context: TSkFilterContext): TSkFilterResult; override;
     function OwnCapability: TSkMatrixCapability; override;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     function InputLayerBounds(const Mapping: TSkFilterMapping; const Desired: TSkIRect;
       const Content: TSkMaybeBounds): TSkIRect; override;
     function OutputLayerBounds(const Mapping: TSkFilterMapping; const Content: TSkMaybeBounds): TSkMaybeBounds;
@@ -1202,6 +1212,7 @@ type
     function Run(const Context: TSkFilterContext): TSkFilterResult; override;
     function OwnCapability: TSkMatrixCapability; override;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     function InputLayerBounds(const Mapping: TSkFilterMapping; const Desired: TSkIRect;
       const Content: TSkMaybeBounds): TSkIRect; override;
     function OutputLayerBounds(const Mapping: TSkFilterMapping; const Content: TSkMaybeBounds): TSkMaybeBounds;
@@ -1331,6 +1342,7 @@ type
     function Run(const Context: TSkFilterContext): TSkFilterResult; override;
     function OwnCapability: TSkMatrixCapability; override;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     function InputLayerBounds(const Mapping: TSkFilterMapping; const Desired: TSkIRect;
       const Content: TSkMaybeBounds): TSkIRect; override;
     function OutputLayerBounds(const Mapping: TSkFilterMapping; const Content: TSkMaybeBounds): TSkMaybeBounds;
@@ -1433,6 +1445,86 @@ function TSkLightingFilter.OutputLayerBounds(const Mapping: TSkFilterMapping;
 begin
   { light is everywhere }
   Result := TSkMaybeBounds.Unbounded;
+end;
+
+procedure TSkImageFilter.AddTo(var Hash: TContentHash);
+var
+  I: LongInt;
+begin
+  Hash.Add(PtrUInt(ClassType));
+  for I := 0 to High(FInputs) do
+    { nil is what the filter is used on }
+    if FInputs[I] = nil then Hash.Add(1) else FInputs[I].AddTo(Hash);
+end;
+
+procedure TSkCropFilter.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.AddBytes(@FCrop, SizeOf(FCrop));
+  Hash.Add(Ord(FMode));
+end;
+
+procedure TSkBlurFilter.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.AddSingle(FSigmaX);
+  Hash.AddSingle(FSigmaY);
+end;
+
+procedure TSkColorFilterFilter.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  if FFilter <> nil then FFilter.AddTo(Hash);
+end;
+
+procedure TSkMorphologyFilter.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.Add(Ord(FIsDilate));
+  Hash.AddSingle(FRadiusX);
+  Hash.AddSingle(FRadiusY);
+end;
+
+procedure TSkMatrixFilter.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  { rare, so it is drawn again each time }
+  Hash.Unknown;
+end;
+
+procedure TSkBlendFilter.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  { rare, so it is drawn again each time }
+  Hash.Unknown;
+end;
+
+procedure TSkShaderFilter.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  { rare, so it is drawn again each time }
+  Hash.Unknown;
+end;
+
+procedure TSkDisplacementFilter.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  { rare, so it is drawn again each time }
+  Hash.Unknown;
+end;
+
+procedure TSkConvolutionFilter.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  { rare, so it is drawn again each time }
+  Hash.Unknown;
+end;
+
+procedure TSkLightingFilter.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  { rare, so it is drawn again each time }
+  Hash.Unknown;
 end;
 
 end.

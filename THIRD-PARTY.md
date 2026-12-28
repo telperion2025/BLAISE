@@ -586,6 +586,12 @@ Blink came from WebKit, and that from KHTML. Its files are under a BSD licence, 
 | `core/timing/blink.performance.pas` | core/timing: `performance.*`, `performance_user_timing.*`, `performance_entry.*`, `performance_mark.*`, `performance_measure.*`, `performance_observer.*`, `performance_timing.*` and `performance_navigation_timing.*`. BSD |
 | `core/page/blink.drag_controller.pas` | core/page/: `drag_controller.*`, `drag_state.*`, and what core/input/ has for it in `event_handler.cc` and `mouse_event_manager.cc`. BSD, Apple |
 | `core/clipboard/blink.data_transfer.pas` | core/clipboard/: `data_transfer.*`, `data_transfer_item.*`, `data_transfer_item_list.*`, `data_object.*`, `data_object_item.*` and `clipboard_utilities.*`. BSD, Apple |
+| `core/clipboard/blink.clipboard_commands.pas` | core/editing/commands/ `clipboard_commands.*`, `editor_command.*` and modules/clipboard/ `clipboard.*`, `clipboard_promise.*`. LGPL and BSD |
+| `core/editing/blink.text_places.pas` | core/layout/inline/ `offset_mapping.*`, `inline_caret_position.*`, `fragment_item.*` and core/editing/ `local_caret_rect.*`, `visible_units.*`. LGPL and BSD |
+| `core/editing/blink.selection.pas` | core/editing/: `dom_selection.*`, `frame_selection.*`, `selection_controller.*`, `selection_modifier.*`, `visible_units_word.cc`. LGPL and BSD, Apple |
+| `core/scroll/blink.scrollbar.pas` | core/scroll/ `scrollbar.*`, `scrollbar_theme_overlay_mobile.*` and core/paint/ `paint_layer_scrollable_area.*`. BSD, Apple |
+| `core/frame/blink.web_frame_widget.pas` | core/frame/ `web_frame_widget_impl.*`. BSD |
+| `core/html/forms/blink.control_mouse.pas` | core/html/forms/: `select_type.cc`, `slider_thumb_element.cc`, `spin_button_element.cc`, `text_control_inner_elements.cc`. LGPL, Apple |
 | `core/page/scrolling/blink.element_fragment_anchor.pas` | core/: `page/scrolling/element_fragment_anchor.*`, `dom/tree_scope.cc`, `loader/frame_loader.cc` and `display_lock/display_lock_utilities.cc`. LGPL |
 | `core/url/blink.dom_origin.pas` | `core/url/dom_origin.*`, `platform/weborigin/security_origin.*` and `net/base/schemeful_site.cc`. BSD, Apple |
 | `core/html/parser/blink.html_preload_scanner.pas` | `core/html/parser/html_preload_scanner.cc`. BSD, Apple, Google and others |
@@ -783,6 +789,23 @@ These come from `net/` of Chromium and are under its own licence, a BSD one: see
 Parts of the cookies and of the chunked decoder come from Mozilla: copyright 2001 to 2003 Netscape Communications Corporation, by Darin Fisher and others, under the MPL 1.1, the GPL 2 or the LGPL 2.1. Chromium takes the last, and so does BLAISE: `licences/lgpl-2.1.txt`.
 
 `src/net/base/net.effective_tld_names.inc` is made by `tools/net.py` from the Public Suffix List, https://publicsuffix.org, which is under the Mozilla Public License 2.0: `licences/mpl-2.0.txt`. The list itself is at the address and version that Chromium 150.0.7871.323 has in `net/base/registry_controlled_domains/effective_tld_names.dat`.
+
+## Chromium's browser
+
+These are under Chromium's own licence, in `LICENSE`. They follow what the original does more than how it is written, since there it is spread over many processes and the windows of each system.
+
+| File here | In place of, in Chromium |
+| --- | --- |
+| `src/ui/platform_window/ui.platform_window.pas` | `ui/platform_window/platform_window.h`, `platform_window_delegate.h` |
+| `src/ui/events/keycodes/ui.keycode_converter.pas` | `ui/events/keycodes/dom/keycode_converter.cc`, `keysym_to_unicode.cc`, `keyboard_code_conversion_xkb.cc` |
+| `src/ui/events/keycodes/ui.key_tables.inc` | made by `tools/keys.py` from `ui/events/keycodes/dom/dom_code_data.inc`, `dom_key_data.inc`, `keysym_to_unicode.cc` and `keyboard_code_conversion_xkb.cc` |
+| `src/chrome/browser/ui/chrome.browser.pas` | `chrome/browser/ui/browser.*`, `tabs/tab_strip_model.*`, `views/frame/browser_view.*` |
+| `src/chrome/browser/ui/chrome.toolbar.pas` | `chrome/browser/ui/views/tabs/tab_strip.*`, `toolbar/toolbar_view.*`, `location_bar/location_bar_view.*` |
+| `src/chrome/browser/ui/chrome.popup.pas` | `third_party/blink/renderer/core/page/web_page_popup_impl.*`, `core/html/forms/internal_popup_menu.*`, `chrome/browser/ui/views/status_bubble_views.*` |
+| `src/chrome/browser/ui/chrome.popup_contents.pas` | `components/renderer_context_menu/`, `chrome/browser/file_select_helper.*` |
+| `src/chrome/browser/download/chrome.downloads.pas` | `chrome/browser/download/download_target_determiner.*`, `net/base/filename_util.*` |
+| `src/components/omnibox/browser/components.autocomplete_input.pas` | `components/omnibox/browser/autocomplete_input.*`, `components/url_formatter/url_fixer.*` |
+| `src/components/error_page/common/components.localized_error.pas` | `components/error_page/common/localized_error.*` and the texts in `components/error_page_strings.grdp` |
 
 ## The rest
 

@@ -73,6 +73,8 @@ type
     HasCredentials: Boolean;
     { milliseconds until it is there }
     Delay: Double;
+    { why there is none: one of the numbers in net.net_errors, or 0 if nobody knows }
+    Error: LongInt;
     { the first one of that name, or '' }
     function Header(const Name: RawByteString): RawByteString;
     { without what follows it, in small letters }
@@ -149,7 +151,8 @@ var
 implementation
 
 uses
-  blaise.platform, url.origin, base.containers.span, base.strings.string_view, net.http_util, net.url_util,
+  net.net_errors, blaise.platform, url.origin, base.containers.span, base.strings.string_view, net.http_util,
+    net.url_util,
   net.registry_controlled_domain, blink.heap,
   blink.network_utils, blink.text_encoding;
 
@@ -794,6 +797,9 @@ var
 begin
   if not FStep.IsThere then
   begin
+    { only a page as a whole says why }
+    if FRequest.Mode = TFetchMode.kAny then
+      Answer.Error := FStep.Answer.Error;
     Finish(False);
     Exit;
   end;
@@ -850,6 +856,9 @@ begin
   { Too many of them go round in a circle. }
   if not Next.IsValid or not Next.SchemeIsHTTPOrHTTPS or (FRedirects = kMaxRedirects) then
   begin
+    Answer.Error := ERR_UNSAFE_REDIRECT;
+    if FRedirects = kMaxRedirects then
+      Answer.Error := ERR_TOO_MANY_REDIRECTS;
     Finish(False);
     Exit;
   end;
@@ -971,7 +980,8 @@ function IsSameRequest(const A, B: TFetchRequest): Boolean;
 var
   I: SizeInt;
 begin
-  Result := (A.Method = B.Method) and (A.Destination = B.Destination) and (A.Cache = B.Cache) and (A.Url.Spec = B.Url.Spec) and (A.Mode = B.Mode) and
+  Result := (A.Method = B.Method) and (A.Destination = B.Destination) and (A.Cache = B.Cache) and
+    (A.Url.Spec = B.Url.Spec) and (A.Mode = B.Mode) and
     (A.Credentials = B.Credentials) and (A.Redirect = B.Redirect) and (A.Origin = B.Origin) and
     (A.ReferrerPolicy = B.ReferrerPolicy) and (A.Referrer.Spec = B.Referrer.Spec) and (A.Body = B.Body) and
     (Length(A.Headers) = Length(B.Headers));

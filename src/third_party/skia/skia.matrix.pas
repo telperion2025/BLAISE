@@ -13,7 +13,7 @@ unit skia.matrix;
 
 interface
 
-uses skia.rect;
+uses base.content_hash, skia.rect;
 
 const
   { what a matrix does: any of these }
@@ -51,6 +51,7 @@ type
     function MapPerspective(const P: TSkPoint): TSkPoint;
   public
     class function Identity: TSkMatrix; static;
+    procedure AddTo(var Hash: TContentHash);
     { row after row }
     class function MakeAll(ScaleX, SkewX, TransX, SkewY, ScaleY, TransY, Persp0, Persp1,
       Persp2: Single): TSkMatrix; static;
@@ -1044,6 +1045,11 @@ begin
   SY := SkLength(M.SkewX, M.ScaleY);
   if SkIsFinite(SX, SY) and (SkMax(SX, SY) > 0) then Exit(SkMax(SX, SY));
   Result := 1;
+end;
+
+procedure TSkMatrix.AddTo(var Hash: TContentHash);
+begin
+  Hash.AddBytes(@FMat, SizeOf(FMat));
 end;
 
 end.

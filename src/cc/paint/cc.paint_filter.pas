@@ -26,7 +26,8 @@ function MakeFlagsFilter(const Flags: TPaintFlags): ISkImageFilter;
 implementation
 
 uses
-  Math, skia.blend_mode, skia.canvas, skia.color, skia.effect_shaders, skia.image_filters, skia.m44, skia.matrix,
+  base.content_hash, Math, skia.blend_mode, skia.canvas, skia.color, skia.effect_shaders, skia.image_filters,
+    skia.m44, skia.matrix,
   skia.paint, skia.pixmap, skia.shader;
 
 type
@@ -38,6 +39,7 @@ type
     { Bounds within what is asked for, in pixels of the layer. False: nothing }
     function FindBounds(const Context: TSkFilterContext; out Bounds: TSkIRect): Boolean;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     function InputLayerBounds(const Mapping: TSkFilterMapping; const Desired: TSkIRect;
       const Content: TSkMaybeBounds): TSkIRect; override;
     function OutputLayerBounds(const Mapping: TSkFilterMapping; const Content: TSkMaybeBounds): TSkMaybeBounds;
@@ -224,6 +226,12 @@ begin
     Shader := SkMakeBlendShader(kSkBlendDstIn, Shader, SkMakeColorShader(TSkColor4f.FromSkColor(
       TSkColor4f.Create(1, 1, 1, Flags.Paint.Color.A).ToSkColor)));
   Result := SkMakeShaderFilter(Shader, Flags.Paint.Dither);
+end;
+
+procedure TSourceFilter.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.Unknown;
 end;
 
 end.

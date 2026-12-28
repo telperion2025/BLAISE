@@ -1,0 +1,388 @@
+{ browser_unittest - tests of what the browser has around its pages: what is typed into the address line, what keys are
+  called, the page that says why there is none, and the numbers that stand for a picture. Some cases of the first are
+  from Chromium's components/omnibox/browser/autocomplete_input_unittest.cc, Copyright 2012 The Chromium Authors.
+  Copyright (c) 2026 telperion2025. BSD licence, see LICENSE. }
+unit browser_unittest;
+
+{$mode delphi}{$H+}{$codepage utf8}
+
+interface
+
+procedure RegisterTests;
+{ those that need the core of Blink, after the tests that do without it }
+procedure RegisterPageTests;
+
+implementation
+
+uses
+  base.strings.string_view, base.content_hash, url.gurl, net.net_errors, components.autocomplete_input,
+  components.localized_error, ui.keycode_converter, ui.platform_window, blink.fetcher, chrome.downloads,
+  chrome.popup, page_scripts_unittest, SysUtils, gfx.geometry, blink.atomic_string, blink.dom, blink.element_geometry,
+  blink.event_handler, blink.form_state, blink.local_frame, blink.shadow_elements, blaise.testing;
+
+procedure Expect(const Typed: UnicodeString; const Wanted: RawByteString);
+begin
+  EXPECT_EQ(Wanted, AddressFor(Typed), string(UTF8Encode(Typed)));
+end;
+
+{ what is an address goes there }
+procedure Addresses;
+begin
+  Expect('', '');
+  Expect('   ', '');
+  Expect('http://foo/', 'http://foo/');
+  Expect('https://foo.com/a b', 'https://foo.com/a b');
+  Expect(' foo.com ', 'https://foo.com');
+  Expect('foo.com/bar?x=1', 'https://foo.com/bar?x=1');
+  Expect('localhost', 'http://localhost');
+  Expect('localhost:8080/x', 'http://localhost:8080/x');
+  Expect('127.0.0.1', 'http://127.0.0.1');
+  Expect('foo.com:123', 'http://foo.com:123');
+  Expect('about:blank', 'about:blank');
+  Expect('bücher.de', 'https://bücher.de');
+end;
+
+{ and what is none is searched for }
+procedure Searches;
+begin
+  Expect('foo', SearchAddress + 'foo');
+  Expect('foo bar', SearchAddress + 'foo+bar');
+  Expect('foo.c', SearchAddress + 'foo.c');
+  Expect('a@b', SearchAddress + 'a%40b');
+  Expect('?foo.com', SearchAddress + 'foo.com');
+  Expect('grün', SearchAddress + 'gr%C3%BCn');
+  Expect('c# & d', SearchAddress + 'c%23+%26+d');
+end;
+
+{ where a key is, by the numbers of three systems }
+procedure PlacesOfKeys;
+begin
+  EXPECT_EQ(UnicodeString('KeyA'), CodeFromUsb($070004));
+  EXPECT_EQ(UnicodeString('KeyA'), CodeFromEvdev(30));
+  EXPECT_EQ(UnicodeString('KeyA'), CodeFromWindows($1E));
+  EXPECT_EQ(UnicodeString('KeyA'), CodeFromMac(0));
+  EXPECT_EQ(UnicodeString('ArrowLeft'), CodeFromWindows($E04B));
+  EXPECT_EQ(UnicodeString('Numpad4'), CodeFromWindows($4B));
+  EXPECT_EQ(UnicodeString(''), CodeFromEvdev(100000));
+end;
+
+{ what a key means }
+procedure MeaningsOfKeys;
+var
+  Accent: WideChar;
+begin
+  EXPECT_EQ(UnicodeString('a'), KeyFromKeySym($61, Accent));
+  EXPECT_EQ(UnicodeString('ä'), KeyFromKeySym($E4, Accent));
+  EXPECT_EQ(UnicodeString('€'), KeyFromKeySym($20AC, Accent));
+  EXPECT_EQ(UnicodeString('Enter'), KeyFromKeySym($FF0D, Accent));
+  EXPECT_EQ(UnicodeString('ArrowLeft'), KeyFromKeySym($FF51, Accent));
+  { a letter of Unicode beyond the old lists }
+  EXPECT_EQ(UnicodeString('ш'), KeyFromKeySym($1000448, Accent));
+  EXPECT_EQ(0, Ord(Accent));
+  { ´ alone, which goes onto the next letter }
+  EXPECT_EQ(UnicodeString('Dead'), KeyFromKeySym($FE51, Accent));
+  EXPECT_EQ($0301, Ord(Accent));
+end;
+
+{ the address in the page is only a text, whatever is in it }
+procedure ErrorPages;
+var
+  Page: RawByteString;
+begin
+  Page := ErrorPageFor(TGURL.Create(SV(RawByteString('https://foo.com/?"><b>'))), ERR_NAME_NOT_RESOLVED);
+  EXPECT_TRUE(Pos('ERR_NAME_NOT_RESOLVED', Page) > 0, 'the name of the error');
+  EXPECT_TRUE(Pos('<b>foo.com</b>', Page) > 0, 'the name of the server');
+  EXPECT_EQ(0, Pos('"><b>"', Page));
+  Page := ErrorPageFor(TGURL.Create(SV(RawByteString('https://foo.com/'))), ERR_CERT_DATE_INVALID);
+  EXPECT_TRUE(Pos('not private', Page) > 0, 'of a wrong certificate');
+end;
+
+{ the same content gives the same number, and nothing else does }
+procedure ContentHashes;
+var
+  A, B: TContentHash;
+  Text: RawByteString;
+begin
+  Text := 'hello, world';
+  A := TContentHash.Start;
+  B := TContentHash.Start;
+  EXPECT_TRUE(A.Value = B.Value, 'both empty');
+  A.Add(1);
+  A.Add(2);
+  B.Add(2);
+  B.Add(1);
+  EXPECT_FALSE(A.Value = B.Value, 'the order counts');
+  A := TContentHash.Start;
+  B := TContentHash.Start;
+  A.AddBytes(Pointer(Text), Length(Text));
+  B.AddBytes(Pointer(Text), Length(Text));
+  EXPECT_TRUE(A.Value = B.Value, 'the same bytes');
+  B.AddBytes(Pointer(Text), 1);
+  EXPECT_FALSE(A.Value = B.Value, 'one more');
+  { what cannot be known is never the same as anything }
+  A := TContentHash.Start;
+  B := TContentHash.Start;
+  A.Unknown;
+  B.Unknown;
+  EXPECT_FALSE(A.Value = B.Value, 'unknown');
+  A := TContentHash.Start;
+  B := TContentHash.Start;
+  A.AddSingle(0);
+  B.AddSingle(1);
+  EXPECT_FALSE(A.Value = B.Value, 'numbers with a point');
+end;
+
+{ an answer with that header, for the names of files }
+function AnswerWith(const Disposition, Kind, Address: RawByteString): TFetched;
+begin
+  Result := Default(TFetched);
+  Result.Url := TGURL.Create(SV(Address));
+  AddHeader(Result.Headers, 'Content-Type', Kind);
+  if Disposition <> '' then AddHeader(Result.Headers, 'Content-Disposition', Disposition);
+end;
+
+{ what a file is called that a page offers. Most of these are in Chromium's net/base/filename_util_unittest.cc }
+procedure FileNames;
+
+  procedure Check(const Disposition, Kind, Address: RawByteString; const Name, Wanted: UnicodeString);
+  begin
+    EXPECT_EQ(UTF8Encode(Wanted), UTF8Encode(SuggestedFileName(AnswerWith(Disposition, Kind, Address), Name)),
+      string(Disposition + ' ' + Address));
+  end;
+
+const
+  kPage = 'https://example.com/a/b.html?x=1';
+begin
+  Check('', 'text/html', kPage, '', 'b.html');
+  Check('attachment; filename=test.txt', 'text/plain', kPage, 'other.txt', 'test.txt');
+  Check('attachment; filename="with space; and more.txt"', 'text/plain', kPage, '', 'with space; and more.txt');
+  Check('attachment; filename=plain.txt; filename*=UTF-8'#39'en'#39'na%C3%AFve.txt', 'text/plain', kPage, '',
+    UTF8Decode(RawByteString('na'#$C3#$AF've.txt')));
+  { neither to another folder nor hidden }
+  Check('attachment; filename="../../../etc/passwd.txt"', 'text/plain', kPage, '', 'passwd.txt');
+  Check('attachment; filename="C:\\Windows\\a.txt"', 'text/plain', kPage, '', 'a.txt');
+  Check('attachment; filename=".bashrc"', '', kPage, '', 'bashrc');
+  Check('attachment; filename=".."', '', 'https://example.com/', '', 'download');
+  { the page says it }
+  Check('', 'text/plain', kPage, 'my.txt', 'my.txt');
+  { an ending from the kind, if there is none }
+  Check('', 'image/png', 'https://example.com/picture', '', 'picture.png');
+  Check('', 'application/zip', 'https://example.com/', '', 'download.zip');
+  { a turned direction would make fdp.exe look like exe.pdf }
+  Check('', '', kPage, 'a'#$202E'fdp.exe', 'afdp.exe');
+  EXPECT_EQ('image/jpeg', UTF8Encode(MimeTypeOfFile('/a.b/Some.JPG')));
+  EXPECT_EQ('', UTF8Encode(MimeTypeOfFile('/a.txt/none')));
+end;
+
+{ a list on top of a page, with the keys }
+procedure ListWithKeys;
+var
+  Items: TPopupItems;
+  Popup: TPopup;
+
+  procedure Press(const Key: UnicodeString);
+  var
+    Event: TWindowEvent;
+  begin
+    Event := Default(TWindowEvent);
+    Event.Kind := kKeyDown;
+    Event.Key := Key;
+    Popup.Handle(Event);
+  end;
+
+begin
+  PrepareCore;
+  SetLength(Items, 4);
+  FillChar(Items[0], 4 * SizeOf(TPopupItem), 0);
+  Items[0].Text := 'One';
+  Items[0].Value := '1';
+  Items[1].Text := '<b>Two & a half</b>';
+  Items[1].Value := '2';
+  Items[1].IsSelected := True;
+  Items[2].Text := 'Nobody can choose this';
+  Items[2].Value := '3';
+  Items[2].IsDisabled := True;
+  Items[3].Text := 'Four';
+  Items[3].Value := '4';
+  Popup := TPopup.CreateList(Items);
+  EXPECT_FALSE(Popup.IsDone);
+  { what is chosen is marked at first }
+  Press('Enter');
+  EXPECT_TRUE(Popup.IsDone);
+  EXPECT_EQ('2', UTF8Encode(Popup.Choice));
+  Popup := TPopup.CreateList(Items);
+  Press('ArrowDown');
+  Press('Enter');
+  EXPECT_EQ('4', UTF8Encode(Popup.Choice));
+  Popup := TPopup.CreateList(Items);
+  Press('Home');
+  Press('ArrowUp');
+  Press(' ');
+  EXPECT_EQ('1', UTF8Encode(Popup.Choice));
+  Popup := TPopup.CreateList(Items);
+  Press('Escape');
+  EXPECT_TRUE(Popup.IsDone);
+  EXPECT_EQ('', UTF8Encode(Popup.Choice));
+end;
+
+{ the mouse on sliders, numbers and lists. Each part is where the styles put it }
+procedure ControlsWithTheMouse;
+const
+  kPage: UnicodeString = '<!DOCTYPE html><style>body{margin:0}input,select{position:absolute;left:0;box-sizing:border-box;' +
+    'margin:0;width:200px;height:40px}</style>' +
+    '<input id="slider" type="range" min="0" max="100" value="0" style="top:0">' +
+    '<input id="number" type="number" value="5" style="top:50px">' +
+    '<select id="list" multiple size="4" style="top:100px;height:auto;position:absolute">' +
+    '<option>a<option>b<option disabled>c<option>d</select>' +
+    '<input id="search" type="search" value="text" style="top:250px">';
+var
+  Frame: TFrame;
+  Document: TDocument;
+
+  function Control(const Id: UnicodeString): TElement;
+  begin
+    Result := Document.GetElementById(TAtomicString.Create(Id));
+  end;
+
+  procedure Mouse(X, Y: Double; IsDown: Boolean; Modifiers: TModifiers = []);
+  var
+    Input: TPointerInput;
+  begin
+    Input := PointerInput(TPointerKind.kMouse, X, Y);
+    Input.Button := -1;
+    Input.Buttons := Ord(IsDown);
+    Input.Modifiers := Modifiers;
+    PointerMoves(Frame, Input);
+  end;
+
+  procedure Press(X, Y: Double; Modifiers: TModifiers = []);
+  var
+    Input: TPointerInput;
+  begin
+    Mouse(X, Y, False, Modifiers);
+    Input := PointerInput(TPointerKind.kMouse, X, Y);
+    Input.Button := 0;
+    Input.Buttons := 1;
+    Input.Modifiers := Modifiers;
+    PointerGoesDown(Frame, Input);
+  end;
+
+  procedure LetGo(X, Y: Double);
+  var
+    Input: TPointerInput;
+  begin
+    Input := PointerInput(TPointerKind.kMouse, X, Y);
+    Input.Button := 0;
+    PointerGoesUp(Frame, Input);
+  end;
+
+  { the middle of an option }
+  procedure PressOption(Index: LongInt; Modifiers: TModifiers = []);
+  var
+    Option: TElement;
+    Box: TRectF;
+  begin
+    Option := NextOption(Control('list'), Control('list'));
+    while Index > 0 do
+    begin
+      Option := NextOption(Option, Control('list'));
+      Dec(Index);
+    end;
+    Box := BoundingClientRect(Option);
+    Press(Box.X + 5, Box.Y + Box.Height / 2, Modifiers);
+    LetGo(Box.X + 5, Box.Y + Box.Height / 2);
+  end;
+
+  function Chosen: string;
+  var
+    Option: TElement;
+  begin
+    Result := '';
+    Option := NextOption(Control('list'), Control('list'));
+    while Option <> nil do
+    begin
+      if IsSelected(Option) then Result := Result + string(UTF8Encode(Option.TextContent));
+      Option := NextOption(Option, Control('list'));
+    end;
+  end;
+
+  { the parts of controls are made with the layout }
+  function AreaOfPart(Element: TElement; Part: TShadowPart): TRectF;
+  begin
+    BoundingClientRect(Element);
+    Result := BoundingClientRect(FindShadowPart(Element, Part));
+  end;
+
+  function Value(const Id: UnicodeString): string;
+  begin
+    Result := string(UTF8Encode(ControlValue(Control(Id))));
+  end;
+
+var
+  Box: TRectF;
+begin
+  PrepareCore;
+  Frame := TFrame.Create(nil, nil, '');
+  Frame.LeaveGroup;
+  Frame.Width := 800;
+  Frame.Height := 600;
+  Document := Frame.Window.Document;
+  Document.ReplaceAll(nil);
+  OpenDocument(Frame.Window);
+  Frame.Window.Parser.Append(kPage);
+  Frame.Window.Parser.Finish;
+  { a press beside the thumb brings it there, and it follows the mouse, also outside }
+  Press(100, 20);
+  EXPECT_EQ('50', Value('slider'));
+  Mouse(150, 300, True);
+  EXPECT_TRUE(StrToIntDef(Value('slider'), 0) in [72..80], Value('slider'));
+  Mouse(900, 20, True);
+  EXPECT_EQ('100', Value('slider'));
+  LetGo(900, 20);
+  Mouse(10, 20, False);
+  EXPECT_EQ('100', Value('slider'));
+  { the arrows beside a number }
+  Box := AreaOfPart(Control('number'), TShadowPart.kSpinButton);
+  Press(Box.X + Box.Width / 2, Box.Y + 2);
+  LetGo(Box.X + Box.Width / 2, Box.Y + 2);
+  EXPECT_EQ('6', Value('number'));
+  Press(Box.X + Box.Width / 2, Box.Y + Box.Height - 2);
+  LetGo(Box.X + Box.Width / 2, Box.Y + Box.Height - 2);
+  EXPECT_EQ('5', Value('number'));
+  { a list with several choices }
+  PressOption(1);
+  EXPECT_EQ('b', Chosen);
+  PressOption(3, [TModifier.kShift]);
+  { the one that is not to be chosen is left out }
+  EXPECT_EQ('bd', Chosen);
+  PressOption(0, [TModifier.kControl]);
+  EXPECT_EQ('abd', Chosen);
+  PressOption(1, [TModifier.kControl]);
+  EXPECT_EQ('ad', Chosen);
+  PressOption(0);
+  EXPECT_EQ('a', Chosen);
+  { the cross in a search field }
+  Box := AreaOfPart(Control('search'), TShadowPart.kSearchCancelButton);
+  Press(Box.X + Box.Width / 2, Box.Y + Box.Height / 2);
+  LetGo(Box.X + Box.Width / 2, Box.Y + Box.Height / 2);
+  EXPECT_EQ('', Value('search'));
+end;
+
+procedure RegisterPageTests;
+begin
+  TEST('Popup', 'ListWithKeys', ListWithKeys);
+  TEST('ControlMouse', 'AllOfThem', ControlsWithTheMouse);
+end;
+
+procedure RegisterTests;
+begin
+  TEST('Downloads', 'FileNames', FileNames);
+  TEST('AutocompleteInput', 'Addresses', Addresses);
+  TEST('AutocompleteInput', 'Searches', Searches);
+  TEST('KeycodeConverter', 'Places', PlacesOfKeys);
+  TEST('KeycodeConverter', 'Meanings', MeaningsOfKeys);
+  TEST('LocalizedError', 'Pages', ErrorPages);
+  TEST('ContentHash', 'Values', ContentHashes);
+end;
+
+end.

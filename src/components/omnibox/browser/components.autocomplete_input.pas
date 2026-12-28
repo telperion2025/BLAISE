@@ -1,0 +1,83 @@
+{ components.autocomplete_input - what somebody means who has written something into the line with the address. After
+  Chromium 150's components/omnibox/browser/autocomplete_input.cc and components/url_formatter/url_fixer.cc. Copyright
+  2012 The Chromium Authors. Pascal version copyright (c) 2026 telperion2025. BSD licence, see LICENSE.
+
+  What is different here: it is an address or it is not; nothing is suggested, and there is no list of what was typed
+  before. All else is searched for with the search engine in SearchAddress. }
+unit components.autocomplete_input;
+
+{$mode delphi}{$H+}
+
+interface
+
+var
+  { of the search engine: what is searched for comes at its end. This one also works without scripts }
+  SearchAddress: RawByteString = 'https://html.duckduckgo.com/html/?q=';
+
+{ The address that is to be opened. '' if there is nothing in Text }
+function AddressFor(const Text: UnicodeString): RawByteString;
+
+implementation
+
+uses
+  SysUtils, base.strings.string_view, net.ip_address, net.registry_controlled_domain, url.gurl, url.url_util;
+
+{ Everything that has a meaning in an address, written so that it has none. }
+function EscapedQuery(const Text: RawByteString): RawByteString;
+const
+  kHex: array[0..15] of AnsiChar = '0123456789ABCDEF';
+var
+  C: AnsiChar;
+begin
+  Result := '';
+  for C in Text do
+    case C of
+      'a'..'z', 'A'..'Z', '0'..'9', '-', '_', '.', '~': Result := Result + C;
+      ' ': Result := Result + '+';
+    else
+      Result := Result + '%' + kHex[Ord(C) shr 4] + kHex[Ord(C) and 15];
+    end;
+end;
+
+{ Could it be the name of a server? It is one if it is a number, if it ends in a name that is given out, or if it is this
+  computer or one with a port. }
+function LooksLikeHost(const Url: TGURL; HasPort: Boolean): Boolean;
+begin
+  Result := (Url.Host = 'localhost') or HasPort or Url.HostIsIPAddress or
+    (GetRegistryLength(Url, EXCLUDE_UNKNOWN_REGISTRIES, INCLUDE_PRIVATE_REGISTRIES) > 0) and
+    (GetRegistryLength(Url, EXCLUDE_UNKNOWN_REGISTRIES, INCLUDE_PRIVATE_REGISTRIES) <> kNoRegistryLength);
+end;
+
+function AddressFor(const Text: UnicodeString): RawByteString;
+var
+  Typed, Host: RawByteString;
+  Url: TGURL;
+  I: SizeInt;
+  HasPort: Boolean;
+begin
+  Typed := UTF8Encode(UnicodeString(Trim(Text)));
+  if Typed = '' then Exit('');
+  { one with a scheme that is known }
+  Url := TGURL.Create(SV(Typed));
+  if Url.IsValid and (Url.SchemeIsHTTPOrHTTPS and (Pos('://', Typed) > 0) or Url.SchemeIs('about') or
+    Url.SchemeIs('data') or Url.SchemeIs('blob') or Url.SchemeIs('javascript')) then
+    Exit(Typed);
+  { a question mark in front says that it is to be searched for }
+  if Typed[1] = '?' then Exit(SearchAddress + EscapedQuery(RawByteString(Trim(System.Copy(Typed, 2, Length(Typed))))));
+  { the name of a server ends where something else begins, and has no spaces }
+  I := 1;
+  while (I <= Length(Typed)) and not (Typed[I] in ['/', '?', '#']) do Inc(I);
+  Host := System.Copy(Typed, 1, I - 1);
+  HasPort := (Pos(':', Host) > 1) and (StrToIntDef(string(System.Copy(Host, Pos(':', Host) + 1, 10)), -1) > 0);
+  if (Host <> '') and (Pos(' ', Host) = 0) and (Pos('@', Host) = 0) then
+  begin
+    { first the safe way. A server on this computer or in this house mostly has only the other one }
+    Url := TGURL.Create(SV('https://' + Typed));
+    if Url.IsValid and LooksLikeHost(Url, HasPort) then
+      if (Url.Host = 'localhost') or Url.HostIsIPAddress or HasPort then Exit('http://' + Typed)
+      else Exit('https://' + Typed);
+  end;
+  Result := SearchAddress + EscapedQuery(Typed);
+end;
+
+end.

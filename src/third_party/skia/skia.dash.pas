@@ -8,7 +8,8 @@ unit skia.dash;
 
 interface
 
-uses skia.rect, skia.matrix, skia.geometry, skia.path, skia.path_measure, skia.scan_hair, skia.stroke;
+uses base.content_hash, skia.rect, skia.matrix, skia.geometry, skia.path, skia.path_measure, skia.scan_hair,
+  skia.stroke;
 
 type
   { dashes that are all alike, along an axis: where the middle of each is }
@@ -38,6 +39,7 @@ type
       are no such dashes, and then the line has no gaps }
     function Init(const Intervals: array of Single; Phase: Single): Boolean;
     function IsNone: Boolean;
+    procedure AddTo(var Hash: TContentHash);
     function IntervalCount: LongInt; inline;
     { False, and Dst is empty, when Src is to stay as it is. Where the dashes are outlines
       already, Rec becomes one that fills }
@@ -621,6 +623,12 @@ begin
     Dst.Last := ShortDash(A + Tangent * Single(Distance + Rest * Single(0.5)), Rest);
   end;
   Result := True;
+end;
+
+procedure TSkDash.AddTo(var Hash: TContentHash);
+begin
+  Hash.AddBytes(Pointer(FIntervals), Length(FIntervals) * SizeOf(Single));
+  if FIntervals <> nil then Hash.AddSingle(FPhase);
 end;
 
 end.

@@ -49,7 +49,7 @@ function SkMakeTwoPointConicalGradient(const Start: TSkPoint; StartRadius: Singl
 
 implementation
 
-uses Math, libm.singles, skia.color_space, skia.raster_pipeline, skia.skcms;
+uses base.content_hash, Math, libm.singles, skia.color_space, skia.raster_pipeline, skia.skcms;
 
 const
   { a length less than this is none }
@@ -79,6 +79,7 @@ type
     { from a place in the unit space to a number, where 0 is the first colour }
     procedure AppendGradientStages(var P, Post: TSkRasterPipeline); virtual; abstract;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     constructor Create(const Gradient: TSkGradient; const PointsToUnit: TSkMatrix);
     function IsOpaque: Boolean; override;
     function AsLuminanceColor(out C: TSkColor4f): Boolean; override;
@@ -104,6 +105,8 @@ type
     FBias, FScale: Single;
   protected
     procedure AppendGradientStages(var P, Post: TSkRasterPipeline); override;
+  public
+    procedure AddTo(var Hash: TContentHash); override;
   end;
 
   { three different ways of computing the third kind }
@@ -128,6 +131,7 @@ type
   protected
     procedure AppendGradientStages(var P, Post: TSkRasterPipeline); override;
   public
+    procedure AddTo(var Hash: TContentHash); override;
     function IsOpaque: Boolean; override;
   end;
 
@@ -1015,6 +1019,33 @@ begin
   Made.FCenterDistance := Distance;
   Made.FFocal := Focal;
   Result := WithLocal(Made, Local);
+end;
+
+procedure TSkGradientShader.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.AddBytes(Pointer(FColors), Length(FColors) * SizeOf(TSkColor4f));
+  Hash.AddBytes(Pointer(FPositions), Length(FPositions) * SizeOf(Single));
+  Hash.Add(Ord(FTileMode) + 8 * Ord(FInPremul) + 16 * Ord(FSpace) + 256 * Ord(FHueMethod));
+  FPointsToUnit.AddTo(Hash);
+end;
+
+procedure TSkSweepGradient.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.AddSingle(FBias);
+  Hash.AddSingle(FScale);
+end;
+
+procedure TSkConicalGradient.AddTo(var Hash: TContentHash);
+begin
+  inherited AddTo(Hash);
+  Hash.Add(Ord(FKind) + 8 * Ord(FFocal.IsSwapped));
+  Hash.AddSingle(FRadius1);
+  Hash.AddSingle(FRadius2);
+  Hash.AddSingle(FCenterDistance);
+  Hash.AddSingle(FFocal.R1);
+  Hash.AddSingle(FFocal.FocalX);
 end;
 
 end.

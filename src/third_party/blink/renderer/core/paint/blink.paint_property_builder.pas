@@ -36,7 +36,7 @@ uses
   blink.fill_layer, blink.qualified_name, blink.form_state, blink.float_rounded_rect,
   blink.layout_style, blink.layout_unit, blink.length, blink.length_functions,
   blink.box_border_painter, blink.compositing_reason_finder, blink.compositor_filter_operations, blink.embedded_page,
-  blink.filter_effect_builder, blink.paint_layer, blink.scrollable_overflow, blink.sticky_position,
+  blink.filter_effect_builder, blink.page_layout, blink.paint_layer, blink.scrollable_overflow, blink.sticky_position,
   blink.style_transform, blink.visual_overflow;
 
 type
@@ -320,6 +320,22 @@ end;
   scaled or turned }
 procedure TPropertyBuilder.UpdateOffset;
 
+  { how far a sticky box is moved by what is around it, as that is scrolled now }
+  function StickyOffset: TPhysicalOffset;
+  var
+    Scroller: TLayoutObject;
+    Scrolled: TPointF;
+  begin
+    Scroller := nil;
+    if FIsWindow and NeedsStickyTransform then
+      Scroller := StickyScroller(FObject);
+    if (Scroller = nil) or (Scroller.Node = nil) then
+      Exit(ComputeStickyOffset(FObject));
+    Scrolled := ScrollPositionOf(Scroller.Node);
+    Result := ComputeStickyOffset(FObject, TPhysicalOffset.Create(LayoutUnit(Round(Scrolled.X)),
+      LayoutUnit(Round(Scrolled.Y))));
+  end;
+
   { something placed against an inline is counted from a box further out if the lines of that inline are in an
     anonymous block }
   function OffsetOfInlineContainer: TPhysicalOffset;
@@ -407,7 +423,7 @@ begin
   { a second node, which moves on when somebody scrolls }
   if not NeedsStickyTransform then
     Exit;
-  Rest := FContext.Current.Offset + ComputeStickyOffset(FObject);
+  Rest := FContext.Current.Offset + StickyOffset;
   X := Rest.Left.Round;
   Y := Rest.Top.Round;
   FContext.Current.Offset := Rest - TPhysicalOffset.Create(LayoutUnit(X), LayoutUnit(Y));
@@ -1002,6 +1018,7 @@ var
   Origin: TVector2dF;
   Contents: TRect;
   X, Y: LongInt;
+  Scrolled: TPointF;
 begin
   if not NeedsScrolling then
     Exit;
@@ -1037,7 +1054,12 @@ begin
   { the others get a layer only if the compositor wants one }
   Area.WantsLayer := (FObject is TLayoutView) or (FReasons <> []) or FStyle.HasWillChange('scroll-position')
     or (FStyle.BackfaceVisibility = Kw.kHidden);
-  Origin := TVector2dF.Create(X, Y);
+  { how far it is scrolled now, in whole pixels, so that the letters look the same wherever they are }
+  if (FObject.Node <> nil) and not FObject.IsPseudoElement then
+    Scrolled := ScrollPositionOf(FObject.Node)
+  else
+    Scrolled := Default(TPointF);
+  Origin := TVector2dF.Create(X, Y) + TVector2dF.Create(Round(Scrolled.X), Round(Scrolled.Y));
   FContext.Current.Transform := FTrees.Own(TTransformNode.CreateForScrolling(FContext.Current.Transform, -Origin, Area,
     FContext.Flattens, FContext.RenderingContext, FReasons * kReasonsForScrolling));
   FContext.Current.Offset := FContext.Current.Offset + TPhysicalOffset.Create(LayoutUnit(X), LayoutUnit(Y));

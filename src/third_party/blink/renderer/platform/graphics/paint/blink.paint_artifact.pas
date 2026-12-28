@@ -485,6 +485,7 @@ begin
   FList.Push(MakeSaveOp);
   FList.Push(MakeTranslateOp(-FLayerOffset.X, -FLayerOffset.Y));
   FList.EndPaintOfPairedBegin;
+  FList.IsMoved := True;
   FIsMoved := True;
 end;
 

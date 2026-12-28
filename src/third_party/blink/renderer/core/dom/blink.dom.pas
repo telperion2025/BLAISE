@@ -40,7 +40,9 @@ type
   { Facts about a node that are asked for so often that they are kept as bits. }
   TNodeFlag = (kIsContainerFlag, kIsConnectedFlag, kIsFinishedParsingChildrenFlag, kIsLinkFlag,
     kCreatedByParserFlag, kHasDuplicateAttributesFlag, kIsInShadowTreeFlag, kNeedsSlotEventFlag,
-    kIsModalFlag, kIsPopoverShownFlag);
+    kIsModalFlag, kIsPopoverShownFlag,
+    { a selector has asked whether the mouse is over it, or whether it is pressed }
+    kAffectedByHoverFlag, kAffectedByActiveFlag);
   TNodeFlags = set of TNodeFlag;
 
   TContainerNode = class;
@@ -119,6 +121,8 @@ type
     function IsDocumentFragment: Boolean; inline;
     { False for a node that is no element }
     function HasTagName(const Name: TQualifiedName): Boolean; inline;
+    { something of it is another one now. Pages in which it stands have to be looked at again }
+    procedure NoteChange;
     function IsConnected: Boolean; inline;
     { nil if there is none, or if this is no container }
     function FirstChild: TNode; inline;
@@ -475,9 +479,11 @@ type
     FCSSTarget, FFocusedElement, FHoverElement, FActiveElement: TElement;
     FIsDesignMode, FHidesFocus: Boolean;
     FInterface: LongInt;
+    FVersion: QWord;
     FBaseVersion: QWord;
     FBase: TElement;
     procedure Mark(var Field: TElement; Value: TElement);
+    procedure MarkChain(var Field: TElement; Value: TElement; Flag: TNodeFlag);
     procedure SetCSSTarget(Value: TElement);
     procedure SetFocusedElement(Value: TElement);
     procedure SetHoverElement(Value: TElement);
@@ -544,6 +550,9 @@ type
     property HoverElement: TElement read FHoverElement write SetHoverElement;
     property ActiveElement: TElement read FActiveElement write SetActiveElement;
     { the focus came with the mouse, and is not to be seen }
+    { What DOMVersion was after the last change of something that stands in it. It may be put back by who makes changes
+      that nobody is to know of }
+    property Version: QWord read FVersion write FVersion;
     property HidesFocus: Boolean read FHidesFocus write SetHidesFocus;
     { all of it can be written into }
     property IsDesignMode: Boolean read FIsDesignMode write FIsDesignMode;
@@ -596,6 +605,8 @@ var
   DocumentOf: function(Realm: TRealm): TDocument;
   { goes up with every change of any tree }
   DOMVersion: QWord;
+  { what DOMVersion was after the last change that may be about any document }
+  SharedVersion: QWord;
   { the classes of elements that have one of their own }
   HTMLElementClasses: array[THTMLTag] of TElementClass;
   SVGElementClasses: array[TSVGTag] of TElementClass;
@@ -624,6 +635,11 @@ function FlatFirstChild(Node: TNode): TNode;
 function FlatNextSibling(Node: TNode): TNode;
 { nil also for what is not shown }
 function FlatParentElement(Node: TNode): TElement;
+
+{ something has changed that any page may show }
+procedure NoteSharedChange;
+{ goes up when something in that document has changed, or something that any page may show }
+function VersionOf(Document: TDocument): QWord;
 
 implementation
 
@@ -1321,11 +1337,30 @@ begin
   FLastChild := Child;
 end;
 
+procedure NoteSharedChange;
+begin
+  Inc(DOMVersion);
+  SharedVersion := DOMVersion;
+end;
+
+function VersionOf(Document: TDocument): QWord;
+begin
+  Result := Document.FVersion;
+  if SharedVersion > Result then Result := SharedVersion;
+end;
+
+{ What is in no page changes nothing that is to be seen. }
+procedure TNode.NoteChange;
+begin
+  Inc(DOMVersion);
+  if IsConnected and (GetDocument <> nil) then GetDocument.FVersion := DOMVersion;
+end;
+
 { Tells all nodes of the new part that they have come here. No script runs in here, but what has to run is noted. }
 procedure TContainerNode.NotifyNodeInserted(Root: TNode);
 var Node: TNode;
 begin
-  Inc(DOMVersion);
+  NoteChange;
   Node := Root;
   while Node <> nil do
   begin
@@ -1346,7 +1381,7 @@ end;
 procedure TContainerNode.NotifyNodeRemoved(Root: TNode);
 var Node: TNode; WasConnected: Boolean;
 begin
-  Inc(DOMVersion);
+  NoteChange;
   WasConnected := Root.IsConnected;
   Root.FAssignedSlot := nil;
   Node := Root;
@@ -1829,7 +1864,7 @@ end;
 procedure TCharacterData.SetData(const Text: UnicodeString);
 begin
   FData := Text;
-  Inc(DOMVersion);
+  NoteChange;
   if ParentNode <> nil then ParentNode.ChildrenChanged;
 end;
 
@@ -2235,7 +2270,7 @@ end;
 procedure TElement.WillChangeAttribute(const Name: TQualifiedName; const Old, New: TAtomicString; WasNull,
   IsNull: Boolean);
 begin
-  Inc(DOMVersion);
+  NoteChange;
   { An attribute like popovertarget can also be set to an element by a script. Setting its text ends that. }
   if (FExtras <> nil) and (FExtras.FNames <> nil) then Parts['elements ' + Name.LocalName.Text] := nil;
   if Assigned(DOMHooks.AttributeWillChange) then DOMHooks.AttributeWillChange(Self, Name, Old, WasNull);
@@ -2381,7 +2416,7 @@ begin
     if IsSame then Continue;
     Slot.FAssigned.Clear;
     for Child in News[I] do Slot.FAssigned.PushBack(Child);
-    Inc(DOMVersion);
+    Slot.NoteChange;
     if Assigned(DOMHooks.SlotChanged) then DOMHooks.SlotChanged(Slot);
   end;
 end;
@@ -2538,7 +2573,7 @@ end;
 procedure TElement.SetShown(Flag: TNodeFlag; Value: Boolean);
 begin
   SetFlag(Flag, Value);
-  Inc(DOMVersion);
+  NoteChange;
 end;
 
 function TElement.IsLink: Boolean;
@@ -2639,7 +2674,39 @@ begin
   if Field = Value then
     Exit;
   Field := Value;
-  Inc(DOMVersion);
+  NoteChange;
+end;
+
+{ The same for those that count for all elements around them, too. The mouse moves all the time, so this only is a change
+  if there is an element for which it is another answer now, and a selector has ever asked for it. }
+procedure TDocument.MarkChain(var Field: TElement; Value: TElement; Flag: TNodeFlag);
+
+  function Differs(Element, Other: TElement): Boolean;
+  var
+    Around: TElement;
+  begin
+    while Element <> nil do
+    begin
+      if Element.GetFlag(Flag) then
+      begin
+        Around := Other;
+        while (Around <> nil) and (Around <> Element) do Around := FlatParentElement(Around);
+        { all further out are around both of them }
+        if Around <> nil then Exit(False);
+        Exit(True);
+      end;
+      Element := FlatParentElement(Element);
+    end;
+    Result := False;
+  end;
+
+var
+  Before: TElement;
+begin
+  if Field = Value then Exit;
+  Before := Field;
+  Field := Value;
+  if Differs(Before, Value) or Differs(Value, Before) then NoteChange;
 end;
 
 procedure TDocument.SetCSSTarget(Value: TElement);
@@ -2654,12 +2721,12 @@ end;
 
 procedure TDocument.SetHoverElement(Value: TElement);
 begin
-  Mark(FHoverElement, Value);
+  MarkChain(FHoverElement, Value, kAffectedByHoverFlag);
 end;
 
 procedure TDocument.SetActiveElement(Value: TElement);
 begin
-  Mark(FActiveElement, Value);
+  MarkChain(FActiveElement, Value, kAffectedByActiveFlag);
 end;
 
 { This decides about :focus-visible, which draws the ring around the element. }
@@ -2668,7 +2735,7 @@ begin
   if FHidesFocus = Value then
     Exit;
   FHidesFocus := Value;
-  Inc(DOMVersion);
+  NoteChange;
 end;
 
 { As about:blank. Whoever loads something sets the rest. }

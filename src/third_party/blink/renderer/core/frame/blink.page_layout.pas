@@ -14,7 +14,8 @@ interface
 
 uses
   SysUtils, gfx.geometry, gfx.transform, url.gurl, blink.heap, blink.script_wrappable, blink.hash_map, blink.dom,
-  blink.event_loop, blink.fetcher, blink.local_frame, blink.layout_geometry, blink.layout_object, blink.layout_result, blink.style_engine;
+  blink.event_loop, blink.fetcher, blink.local_frame, blink.layout_geometry, blink.layout_object, blink.layout_result,
+  blink.style_engine;
 
 type
   { One entry of the big list of all that there is to be seen. Scripts ask where an element is; here is the answer for
@@ -36,6 +37,9 @@ type
     { without transforms and scrolling, from the corner of the page }
     Offset: TPhysicalOffset;
     Size: TPhysicalSize;
+    { of what stands in lines: its item. nil for others }
+    Items: TFragmentItems;
+    ItemIndex: LongInt;
   end;
 
   { A box that hides what is beyond its edges. Outer is the clip around that, or -1. }
@@ -65,6 +69,8 @@ type
     { What DOMVersion was when the styles and the boxes were made. If it is another one by now, they are out of date.
       The same goes for the style sheets, the scrolling and the pieces. }
     FStyleVersion, FLayoutVersion: QWord;
+    { from KeepVersions to RestoreVersions }
+    FKeptVersion, FKeptShared, FKeptOfDocument: QWord;
     FSheetsVersion: Int64;
     FScrollVersion, FPiecesVersion: LongInt;
     { Styles and layout ask for things that would lead back here. }
@@ -94,6 +100,9 @@ type
     { Fills the list of pieces after a layout or after something was scrolled. }
     procedure FindPieces;
     procedure ClampScrolling;
+    { what changes between the two does not count as a change }
+    procedure KeepVersions;
+    procedure RestoreVersions;
   public
     { pictures and fonts of styles that are on their way: tasks }
     Coming: array of TTask;
@@ -109,6 +118,7 @@ type
     { the index of its first piece, or -1 }
     function FirstPiece(Box: TLayoutObject): LongInt;
     function Piece(Index: LongInt): TShownPiece;
+    property PieceCount: LongInt read FPieceCount;
     { those of the box itself }
     function QuadsOf(Box: TLayoutObject): TArray<TQuadF>;
     function BoundsOf(Box: TLayoutObject): TRectF;
@@ -128,6 +138,8 @@ type
 var
   { before the first page is laid out: finds the fonts }
   PrepareFontManager: procedure;
+  { counts how often something was scrolled, in any page }
+  ScrollVersion: LongInt;
 
 { never nil }
 function LayoutOfWindow(Window: TDOMWindow): TPageLayout;
@@ -170,13 +182,16 @@ type
     { of its corner, as it is counted in the page and without transforms and scrolling }
     Offset, Plain: TPhysicalOffset;
     Clip: LongInt;
+    { that of the lines which is being added, or nil }
+    Items: TFragmentItems;
+    ItemIndex: LongInt;
     procedure Add(Box: TLayoutObject; Fragment: TPhysicalBoxFragment; const Rect: TPhysicalRect;
       IsOfContent: Boolean = False);
     procedure AddQuad(Box: TLayoutObject; Fragment: TPhysicalBoxFragment; const Quad: TQuadF; HasArea, IsOfContent:
       Boolean; const Place: TPhysicalRect);
     function Shown(const Rect: TPhysicalRect): TQuadF;
     procedure GoThrough(Fragment: TPhysicalBoxFragment; const Corner: TPhysicalOffset);
-    procedure GoThroughItems(Items: TFragmentItems);
+    procedure GoThroughItems(List: TFragmentItems);
     procedure GoThroughColumns(Table: TPhysicalBoxFragment);
     procedure GoThroughSVG(Parent: TLayoutObject; const ToWindow: TTransform);
     procedure AddClip(Fragment: TPhysicalBoxFragment);
@@ -184,7 +199,6 @@ type
 
 var
   AreFontsReady: Boolean;
-  ScrollVersion: LongInt;
 
 { --- windows --- }
 
@@ -318,7 +332,7 @@ begin
   begin
     if IsFont then Engine.FontSelector.Loader.Arrived
     else Engine.Images.Load(Url);
-    Inc(DOMVersion);
+    NoteSharedChange;
     RequestFrame(Window);
   end;
   if IsBlocking then Window.RemoveBlocker;
@@ -478,29 +492,42 @@ begin
   Result := FEngine;
 end;
 
+procedure TPageLayout.KeepVersions;
+begin
+  FKeptVersion := DOMVersion;
+  FKeptShared := SharedVersion;
+  FKeptOfDocument := FDocument.Version;
+end;
+
+procedure TPageLayout.RestoreVersions;
+begin
+  DOMVersion := FKeptVersion;
+  SharedVersion := FKeptShared;
+  FDocument.Version := FKeptOfDocument;
+end;
+
 { Finds the style of each element, unless nothing has changed since the last time. }
 procedure TPageLayout.UpdateStyle;
 var
   NewSize: TSize;
-  Version: QWord;
 begin
   if FIsUpdating or (FWindow.Document = nil) then Exit;
   NewSize := SizeOfWindow(FWindow);
   { This is the usual case: a script asks for many things one after the other and changes nothing in between. }
-  if (FEngine <> nil) and (FDocument = FWindow.Document) and (FStyleVersion = DOMVersion) and
+  if (FEngine <> nil) and (FDocument = FWindow.Document) and (FStyleVersion = VersionOf(FDocument)) and
     (FSheetsVersion = StyleSheetsVersion) and (NewSize = FSize) then
     Exit;
   FIsUpdating := True;
   EnsureEngine;
   { the trees within controls are nothing that a script could see }
-  Version := DOMVersion;
+  KeepVersions;
   ForgetStyles(FDocument);
   FEngine.UpdateActiveStyle;
   FEngine.RecalcStyle(True);
   { Making those trees counted as changes; they are taken back, or it would never be up to date. }
-  DOMVersion := Version;
+  RestoreVersions;
   FSheetsVersion := StyleSheetsVersion;
-  FStyleVersion := DOMVersion;
+  FStyleVersion := VersionOf(FDocument);
   { The boxes are of the old styles now. }
   FLayoutVersion := High(QWord);
   FIsUpdating := False;
@@ -511,16 +538,15 @@ end;
 procedure TPageLayout.UpdateLayout;
 var
   Builder: TLayoutTreeBuilder;
-  Version: QWord;
   IsDone: Boolean;
 begin
   if FIsUpdating then Exit;
   UpdateStyle;
   if FEngine = nil then Exit;
-  if FLayoutVersion <> DOMVersion then
+  if FLayoutVersion <> VersionOf(FDocument) then
   begin
     FIsUpdating := True;
-    Version := DOMVersion;
+    KeepVersions;
     repeat
       Builder := TLayoutTreeBuilder.Create(FEngine);
       { Scripts may ask for what is not drawn, too. }
@@ -539,8 +565,8 @@ begin
         IsDone := False;
       end;
     until IsDone;
-    DOMVersion := Version;
-    FLayoutVersion := DOMVersion;
+    RestoreVersions;
+    FLayoutVersion := VersionOf(FDocument);
     FPiecesVersion := -1;
     { The page may be shorter now. }
     ClampScrolling;
@@ -812,6 +838,8 @@ begin
   Page.FPieces[Index].Quad := Quad;
   Page.FPieces[Index].HasArea := HasArea;
   Page.FPieces[Index].IsOfContent := IsOfContent;
+  Page.FPieces[Index].Items := Items;
+  Page.FPieces[Index].ItemIndex := ItemIndex;
   { The box may have pieces already: the last one of them now leads on to this one. }
   Entry := Page.FLast.Find(Box);
   if Entry <> nil then Page.FPieces[Entry.Value].Next := Index
@@ -943,22 +971,28 @@ begin
 end;
 
 { Of a box with lines: letters, pieces of inlines, and boxes that stand in a line like a letter. }
-procedure TPieceFinder.GoThroughItems(Items: TFragmentItems);
+procedure TPieceFinder.GoThroughItems(List: TFragmentItems);
 var
   I: SizeInt;
   Item: TFragmentItem;
   Moved: TPhysicalOffset;
   Box: TLayoutObject;
 begin
-  for I := 0 to High(Items.Items) do
+  for I := 0 to High(List.Items) do
   begin
-    Item := Items.Items[I];
+    Item := List.Items[I];
     { A line belongs to no element. }
     if Item.ItemType = TFragmentItemType.kLine then Continue;
     Moved := Offset + StickyOffsetOfInlines(Item.LayoutObject);
     { A box has more in it; the others are only a rectangle. }
     if (Item.Box <> nil) and Item.LayoutObject.IsBox then GoThrough(Item.Box, Moved + Item.Rect.Offset)
-    else Add(Item.LayoutObject, nil, TPhysicalRect.Create(Moved + Item.Rect.Offset, Item.Rect.Size));
+    else
+    begin
+      Items := List;
+      ItemIndex := I;
+      Add(Item.LayoutObject, nil, TPhysicalRect.Create(Moved + Item.Rect.Offset, Item.Rect.Size));
+      Items := nil;
+    end;
     { An inline that is not drawn is where its content is. What floats or has a place of its own is no such content. }
     if Item.LayoutObject.IsFloatingOrOutOfFlow or Item.LayoutObject.IsListMarker then Continue;
     Box := Item.LayoutObject.Parent;
