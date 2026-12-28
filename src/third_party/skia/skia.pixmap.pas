@@ -213,13 +213,21 @@ begin
     Dst[I] := SkPMLerp(Src[I], Dst[I], Alpha + 1);
 end;
 
-{ the picture has alpha of its own }
+{ The picture has alpha of its own. Most pixels of most pictures are either transparent or opaque, and then there is
+  nothing to be worked out. }
 procedure RowSrcAlpha(Dst, Src: PSkPMColor; Count: LongInt; Alpha: Byte);
 var
   I: LongInt;
+  Color: TSkPMColor;
 begin
   for I := 0 to Count - 1 do
-    Dst[I] := SkPMSrcOver(Src[I], Dst[I]);
+  begin
+    Color := Src[I];
+    if Color shr 24 = 255 then
+      Dst[I] := Color
+    else if Color <> 0 then
+      Dst[I] := SkPMSrcOver(Color, Dst[I]);
+  end;
 end;
 
 { both at once }

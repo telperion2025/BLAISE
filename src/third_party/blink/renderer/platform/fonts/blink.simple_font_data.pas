@@ -192,7 +192,16 @@ type
       IsHorizontal: Boolean;
       Data: THanKerningFontData;
     end;
+    { the bounds of 64 glyphs that follow each other, and one bit for each that is known }
+    TGlyphBounds = record
+      Known: QWord;
+      { empty if none is }
+      Bounds: array of TRectF;
+    end;
   private
+    { Of the glyphs that were asked for. For each the whole outline has to be read, and painting asks for all letters in
+      the window each time. }
+    FBounds: array of TGlyphBounds;
     FFontMetrics: TFontMetrics;
     FMaxCharWidth, FAvgCharWidth: Single;
     FPlatformData: TFontPlatformData;
@@ -1063,8 +1072,21 @@ begin
 end;
 
 function TSimpleFontData.BoundsForGlyph(Glyph: TGlyph): TRectF;
+var
+  Page: SizeInt;
+  Bit: QWord;
 begin
-  if FPlatformData.Size = 0 then Result := Default(TRectF) else Result := UsedBounds(FFont, Glyph);
+  if FPlatformData.Size = 0 then Exit(Default(TRectF));
+  Page := Glyph div 64;
+  Bit := QWord(1) shl (Glyph mod 64);
+  if Page >= Length(FBounds) then SetLength(FBounds, Page + 1);
+  if FBounds[Page].Bounds = nil then SetLength(FBounds[Page].Bounds, 64);
+  if FBounds[Page].Known and Bit = 0 then
+  begin
+    FBounds[Page].Bounds[Glyph mod 64] := UsedBounds(FFont, Glyph);
+    FBounds[Page].Known := FBounds[Page].Known or Bit;
+  end;
+  Result := FBounds[Page].Bounds[Glyph mod 64];
 end;
 
 { the outline itself, not rounded to pixels }

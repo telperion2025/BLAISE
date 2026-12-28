@@ -83,6 +83,17 @@ On Linux it speaks with the X Window System itself, without its library: `x11.co
 
 Windows and macOS offer no such way in, so there it calls their own libraries: user32 and gdi32 on Windows, and Cocoa on macOS, for whose language, Objective-C, Free Pascal has words of its own. Both call the program for whatever happens. `blaise.window` only writes it down there, so that the browser can ask for it as on the other systems.
 
+## Less to do for each picture
+
+A window that shows something new sixty times a second has 16 ms for each picture, and a Raspberry Pi is several times slower than the computer that this is written on. Looking where the time went gave this:
+
+- Tiles that are put down on whole pixels are copied, wherever they begin. That was only done from their corner, as in Skia.
+- The bounds of each letter are kept. They were worked out from its outline each time that the page was painted.
+- A scroll bar says exactly where it is. It said that it was somewhere in the window, so with each step of scrolling a dozen empty tiles were made for it.
+- Each page counts for itself how often it was scrolled or marked. One count for all had the parts of the browser itself drawn again with each step.
+
+Putting a scrolled page of text on the screen now takes 0.8 ms instead of 9.5, and a page with a small turning wheel needs 20 % of a core instead of 85 %.
+
 ## Two kinds of pixels
 
 A pixel of a style sheet is not always one of the screen: on many it is four, and when somebody makes a page larger it is any number. The page is laid out in its own pixels and only drawn with more of them, so that letters and pictures are as sharp as the screen can show them: `blink.web_frame_widget` knows both numbers, and `blink.layer_drawing` draws each layer with as many pixels as it takes. Chromium instead lays pages out in the pixels of the screen. The difference is only seen with scales such as 1.25, where the edge of a box may lie within a pixel and is a little soft here.
@@ -120,6 +131,8 @@ That only helps between two tasks, so no single task may need too much. A long p
 The heap for scripts gives whole megabytes that nobody uses back to the system (`ReturnChunks` in `v8.heap`).
 
 Between two such searches less may be added on a small computer than on a large one. `BLAISE_MACHINE=1000` lets a large computer behave as if it had 1,000 MB.
+
+Where the objects of JavaScript lie in a cage, as on macOS, an address is only how far into it something is. The collector cannot tell a number on the stack from an address, so it keeps what a number points at. The cage was filled from the bottom, just where small numbers and the lower halves of the program's own addresses point. It now begins at 2 GB, as on the other systems, and one collection gives back what it took two or more for.
 
 ## The browser's own parts are pages
 

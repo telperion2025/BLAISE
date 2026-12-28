@@ -25,7 +25,8 @@ uses
   blink.local_frame,
   blink.selection, blink.shadow_elements, blink.text_finder,
   blink.web_frame_widget,
-  skia.pixmap, blaise.testing;
+  skia.blend_mode, skia.canvas, skia.color, skia.image, skia.image_shader, skia.paint, skia.pixmap, skia.rect,
+  blaise.testing;
 
 procedure Expect(const Typed: UnicodeString; const Wanted: RawByteString);
 begin
@@ -775,6 +776,73 @@ begin
   Expect('things uber', kFindHere, 0, 0, '');
 end;
 
+{ A page that is scrolled or marked is drawn again, and no other: other tabs and the parts of the browser itself are not
+  told of it. }
+procedure OnlyWhatHasChanged;
+
+  function NewWidget: TWebFrameWidget;
+  var
+    Frame: TFrame;
+    Pixels: TSkBitmap;
+  begin
+    Frame := TFrame.Create(nil, nil, '');
+    Frame.LeaveGroup;
+    Frame.Window.Document.ReplaceAll(nil);
+    OpenDocument(Frame.Window);
+    Frame.Window.Parser.Append('<!DOCTYPE html><p style="height: 900px">some text</p>');
+    Frame.Window.Parser.Finish;
+    Result := TWebFrameWidget.Create(Frame);
+    Result.Resize(100, 50);
+    Pixels.Allocate(100, 50);
+    Result.Paint(Pixels.Pixmap);
+  end;
+
+var
+  A, B: TWebFrameWidget;
+begin
+  PrepareCore;
+  A := NewWidget;
+  B := NewWidget;
+  EXPECT_FALSE(A.NeedsPaint);
+  EXPECT_FALSE(B.NeedsPaint);
+  ScrollWindowTo(A.Frame.Window, 0, 30);
+  EXPECT_TRUE(A.NeedsPaint);
+  EXPECT_FALSE(B.NeedsPaint);
+end;
+
+{ A part of a picture that is put down on whole pixels is copied, with what is transparent left out. }
+procedure PartsOfPictures;
+var
+  Source, Target: TSkBitmap;
+  Canvas: TSkCanvas;
+  Paint: TSkPaint;
+  X, Y: LongInt;
+  Wanted: LongWord;
+begin
+  Source.Allocate(8, 8);
+  for Y := 0 to 7 do
+    for X := 0 to 7 do
+      if Odd(X + Y) then Source.Pixmap.Addr32(X, Y)^ := $FF000000 or LongWord(X * 16 + Y);
+  Target.Allocate(16, 16);
+  Target.Pixmap.Erase($FF112233);
+  Canvas := TSkCanvas.Create(Target.Pixmap);
+  Canvas.Translate(4, 0);
+  Paint := Default(TSkPaint);
+  Paint.Color := TSkColor4f.Create(0, 0, 0, 1);
+  Paint.BlendMode := kSkBlendSrcOver;
+  Canvas.DrawImageRect(SkMakeImage(Source), TSkRect.MakeXYWH(2, 3, 5, 4), TSkRect.MakeXYWH(1, 6, 5, 4),
+    TSkSampling.Make(kSkFilterLinear, kSkMipmapNone), Paint, True);
+  Canvas.Free;
+  for Y := 0 to 15 do
+    for X := 0 to 15 do
+    begin
+      Wanted := $FF112233;
+      if (X >= 5) and (X < 10) and (Y >= 6) and (Y < 10) and Odd(X + Y) then
+        Wanted := $FF000000 or LongWord((X - 3) * 16 + Y - 3);
+      EXPECT_EQ(Int64(Wanted), Int64(Target.Pixmap.Addr32(X, Y)^), Format('%d, %d', [X, Y]));
+    end;
+end;
+
 { On a screen with small pixels, or when somebody makes the page larger, each pixel of the page is drawn with several of
   the screen. The page has less room then, and finds out by devicePixelRatio and by media queries. }
 procedure LargerPages;
@@ -883,6 +951,8 @@ begin
   TEST('KeyboardEventManager', 'TabMarksAll', TabMarksAll);
   TEST('DateTimeEdit', 'Typing', TypingDates);
   TEST('WebFrameWidget', 'LargerPages', LargerPages);
+  TEST('WebFrameWidget', 'OnlyWhatHasChanged', OnlyWhatHasChanged);
+  TEST('WebFrameWidget', 'PartsOfPictures', PartsOfPictures);
   TEST('TextFinder', 'FindInPage', FindInPage);
 end;
 

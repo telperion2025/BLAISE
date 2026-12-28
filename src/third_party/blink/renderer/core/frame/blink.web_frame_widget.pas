@@ -31,7 +31,7 @@ type
     FPaintedWindow: TDOMWindow;
     FPaintedVersion: QWord;
     FPaintedSheets: Int64;
-    FPaintedScroll, FPaintedSelection: LongInt;
+    FPaintedMoves: Int64;
     FPaintedSize: TSize;
     { how much room there is, and how much larger than usual the page is shown in it }
     FRoom: TSize;
@@ -280,11 +280,20 @@ begin
   end;
 end;
 
+{ How often something was scrolled, moved or marked in all of them. Other tabs and the parts of the browser itself have
+  numbers of their own, so they are not drawn again for it. }
+function MovesOfAll(Frame: TFrame): Int64;
+var
+  I: SizeInt;
+begin
+  Result := Int64(Frame.Window.MoveVersion) + Frame.Window.MarkVersion;
+  for I := 0 to High(Frame.Children) do Inc(Result, MovesOfAll(Frame.Children[I]));
+end;
+
 function TWebFrameWidget.NeedsPaint: Boolean;
 begin
   Result := (FPaintedWindow <> FFrame.Window) or (FPaintedVersion <> VersionOfAll(FFrame)) or
-    (FPaintedSheets <> StyleSheetsVersion) or (FPaintedScroll <> ScrollVersion) or
-      (FPaintedSelection <> SelectionVersion) or
+    (FPaintedSheets <> StyleSheetsVersion) or (FPaintedMoves <> MovesOfAll(FFrame)) or
     (FPaintedSize <> TSize.Create(FFrame.Width, FFrame.Height));
 end;
 
@@ -324,8 +333,7 @@ begin
   FPaintedWindow := FFrame.Window;
   FPaintedVersion := VersionOfAll(FFrame);
   FPaintedSheets := StyleSheetsVersion;
-  FPaintedScroll := ScrollVersion;
-  FPaintedSelection := SelectionVersion;
+  FPaintedMoves := MovesOfAll(FFrame);
   FPaintedSize := TSize.Create(FFrame.Width, FFrame.Height);
 end;
 

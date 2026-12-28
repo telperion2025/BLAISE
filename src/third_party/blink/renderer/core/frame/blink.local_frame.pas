@@ -88,6 +88,10 @@ type
     Held: array of TTask;
     { somebody has come back to it }
     IsRestored: Boolean;
+    { how often something was scrolled in it, or moved by an animation without a new layout }
+    MoveVersion: LongInt;
+    { how often something was marked in it }
+    MarkVersion: LongInt;
     { how many frames it has ever had }
     FrameCount: LongInt;
     { how many things there are that the event load waits for }

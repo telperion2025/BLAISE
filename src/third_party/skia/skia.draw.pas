@@ -763,7 +763,10 @@ begin
     Bitmap.Pixmap := Bitmap.Pixmap.Subset(Pixels);
     { the smaller picture starts somewhere else }
     M.PreTranslate(Pixels.Left, Pixels.Top);
-    if (Pixels.Left = 0) and (Pixels.Top = 0) and (Part = TSkRect.Make(Pixels)) then
+    { Whole pixels that only move are put down as they are, wherever the part begins. Skia does so only from the corner,
+      but the pixels are the same, and tiles are drawn ten times as fast. }
+    if (Part = TSkRect.Make(Pixels)) and ((Pixels.Left = 0) and (Pixels.Top = 0) or (Plain.ColorFilter = nil) and
+      IsSprite(TSkMatrix.Concat(CTM, M), Bitmap.Pixmap.Width, Bitmap.Pixmap.Height, How, Plain.AntiAlias)) then
       DrawBitmap(SkMakeImage(Bitmap), M, Shown, How, Plain)
     else
     begin

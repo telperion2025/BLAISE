@@ -1426,7 +1426,7 @@ begin
       Entry.Applied[I].Value := Next[I].Value;
     end;
   { so that it is painted once more }
-  Inc(ScrollVersion);
+  if WindowOf(Entry.Element) <> nil then Inc(WindowOf(Entry.Element).MoveVersion);
 end;
 
 procedure TPageAnimations.Trace(Visitor: TVisitor);

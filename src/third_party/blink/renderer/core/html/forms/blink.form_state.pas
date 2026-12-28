@@ -177,8 +177,6 @@ type
   TValidityFlags = set of TValidityFlag;
 
 var
-  { counts how often anything was marked, in any field or page: then the picture has to be drawn again }
-  SelectionVersion: LongInt;
   { lets somebody choose a file, a colour or a date for that input. False if the program cannot do that }
   OpensPicker: function(Input: THTMLInputElement): Boolean;
   { was the click on the picture that opens the calendar? }
@@ -1013,7 +1011,8 @@ end;
 { Puts both ends within the value, and the start before the end. }
 procedure TTextControl.Select(Start, Stop: LongInt; ADirection: TSelectionDirection);
 begin
-  Inc(SelectionVersion);
+  { the picture of the page has to be drawn again }
+  if WindowOf(Self) <> nil then Inc(WindowOf(Self).MarkVersion);
   FSelectionEnd := Max(0, Min(Stop, Length(Value)));
   FSelectionStart := Max(0, Min(Start, FSelectionEnd));
   Direction := ADirection;

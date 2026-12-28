@@ -48,8 +48,11 @@ var
   Cage: PByte;
   { a bit for each 64 KB: whether they are taken }
   Taken: array[0..1023] of QWord;
-  { where to look next }
-  NextInCage: LongInt = 1;
+  { Where to look next. It begins just below 2 GB, as in the version without a cage. The lowest part is only used when
+    all else is full: small numbers, and the lower halves of the addresses of the program itself, look like places
+    there. The collector finds many of them on the stack, takes them for addresses of objects, and keeps what is
+    there. }
+  NextInCage: LongInt = $7FF0;
 
 const
   kCageStep = 65536;
@@ -79,8 +82,8 @@ var
 begin
   if PlatformLowBase = nil then Exit(nil);
   Steps := (Size + kCageStep - 1) div kCageStep;
-  { from the last place to the end, and then once from the beginning }
-  for Round_ := 1 to 2 do
+  { from the last place to the end, then once from 256 MB on, and at last from the beginning }
+  for Round_ := 1 to 3 do
   begin
     Start := NextInCage;
     Free := 0;
@@ -92,7 +95,7 @@ begin
         Free := 0;
       end;
     if Free = Steps then Break;
-    NextInCage := 1;
+    if Round_ = 1 then NextInCage := $1000 else NextInCage := 1;
   end;
   if Free < Steps then Exit(nil);
   { new pages in the place of those that were only kept for later }

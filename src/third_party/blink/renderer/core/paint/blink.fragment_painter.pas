@@ -639,14 +639,22 @@ end;
 { over all that scrolls below them }
 procedure TPagePainter.PaintScrollbarsOf(Fragment: TPhysicalBoxFragment; const Offset: TPhysicalOffset);
 var
-  Place: TPhysicalRect;
+  Place: TRectF;
+  Pixels: TRect;
+  IsHorizontal: Boolean;
 begin
   if not HasScrollbars(Fragment) then
     Exit;
-  Place := TPhysicalRect.Create(Offset, Fragment.Size);
-  BeginItem;
-  PaintScrollbars(FContext, Fragment, TRectF.Create(ToPixelSnappedRect(Place)));
-  EndItem(ToPixelSnappedRect(Place));
+  Place := TRectF.Create(ToPixelSnappedRect(TPhysicalRect.Create(Offset, Fragment.Size)));
+  { Each says exactly where it is. If it were said to be anywhere in the box, tiles as large as the whole window would be
+    made for it with each step of scrolling. }
+  for IsHorizontal := False to True do
+    if ScrollbarPixels(Fragment, Place, IsHorizontal, Pixels) then
+    begin
+      BeginItem;
+      PaintScrollbar(FContext, Fragment, Place, IsHorizontal);
+      EndItem(Pixels);
+    end;
 end;
 
 { the corner to pull at. It lies above what the box contains }

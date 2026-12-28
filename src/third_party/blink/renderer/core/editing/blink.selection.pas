@@ -210,7 +210,7 @@ procedure TDOMSelection.Changed;
 var
   Task: TSelectionTask;
 begin
-  Inc(SelectionVersion);
+  Inc(Window.MarkVersion);
   if FIsTelling then Exit;
   FIsTelling := True;
   Task := TSelectionTask.Create;

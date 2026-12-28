@@ -48,7 +48,11 @@ var
 function ScrollbarRects(Fragment: TPhysicalBoxFragment; const Place: TRectF; IsHorizontal: Boolean; out Track, Thumb:
   TRectF): Boolean;
 { over the content of that box }
-procedure PaintScrollbars(Context: TPaintRecorder; Fragment: TPhysicalBoxFragment; const Place: TRectF);
+procedure PaintScrollbar(Context: TPaintRecorder; Fragment: TPhysicalBoxFragment; const Place: TRectF;
+  IsHorizontal: Boolean);
+{ the pixels that PaintScrollbar changes. False if there is no such bar }
+function ScrollbarPixels(Fragment: TPhysicalBoxFragment; const Place: TRectF; IsHorizontal: Boolean; out Pixels: TRect):
+  Boolean;
 { is there anything for PaintScrollbars to do? }
 function HasScrollbars(Fragment: TPhysicalBoxFragment): Boolean;
 { the one at a point of a page, or of a frame in it }
@@ -157,23 +161,31 @@ begin
   Result := TFloatRoundedRect.Create(Rect, TCornerRadii.Create(Corner, Corner, Corner, Corner));
 end;
 
-procedure PaintScrollbars(Context: TPaintRecorder; Fragment: TPhysicalBoxFragment; const Place: TRectF);
+function ScrollbarPixels(Fragment: TPhysicalBoxFragment; const Place: TRectF; IsHorizontal: Boolean; out Pixels: TRect):
+  Boolean;
 var
   Track, Thumb: TRectF;
-  IsHorizontal: Boolean;
+begin
+  Result := ScrollbarRects(Fragment, Place, IsHorizontal, Track, Thumb);
+  { with the light line around it }
+  Thumb.Outset(1);
+  Pixels := gfx.geometry.ToEnclosingRect(Thumb);
+end;
+
+procedure PaintScrollbar(Context: TPaintRecorder; Fragment: TPhysicalBoxFragment; const Place: TRectF;
+  IsHorizontal: Boolean);
+var
+  Track, Thumb: TRectF;
   Strength: Byte;
 begin
-  for IsHorizontal := False to True do
-  begin
-    if not ScrollbarRects(Fragment, Place, IsHorizontal, Track, Thumb) then Continue;
-    Strength := 110;
-    if (ActiveNode = NodeOfBox(Fragment)) and (ActiveIsHorizontal = IsHorizontal) then Strength := 180;
-    { a thin light line around it, to be seen on a dark page }
-    Thumb.Outset(1);
-    Context.FillRoundedRect(Rounded(Thumb), TColor.FromRGBA(255, 255, 255, 90));
-    Thumb.Inset(1);
-    Context.FillRoundedRect(Rounded(Thumb), TColor.FromRGBA(0, 0, 0, Strength));
-  end;
+  if not ScrollbarRects(Fragment, Place, IsHorizontal, Track, Thumb) then Exit;
+  Strength := 110;
+  if (ActiveNode = NodeOfBox(Fragment)) and (ActiveIsHorizontal = IsHorizontal) then Strength := 180;
+  { a thin light line around it, to be seen on a dark page }
+  Thumb.Outset(1);
+  Context.FillRoundedRect(Rounded(Thumb), TColor.FromRGBA(255, 255, 255, 90));
+  Thumb.Inset(1);
+  Context.FillRoundedRect(Rounded(Thumb), TColor.FromRGBA(0, 0, 0, Strength));
 end;
 
 { Looks at the boxes around what is under the mouse, from the inside out. }

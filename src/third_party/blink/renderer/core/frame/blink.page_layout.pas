@@ -74,7 +74,7 @@ type
     { from KeepVersions to RestoreVersions }
     FKeptVersion, FKeptShared, FKeptOfDocument, FKeptWide: QWord;
     FSheetsVersion: Int64;
-    FScrollVersion, FPiecesVersion: LongInt;
+    FPiecesVersion: LongInt;
     { Styles and layout ask for things that would lead back here. }
     FIsUpdating: Boolean;
     FPieces: array of TShownPiece;
@@ -143,8 +143,6 @@ type
 var
   { before the first page is laid out: finds the fonts }
   PrepareFontManager: procedure;
-  { counts how often something was scrolled, in any page }
-  ScrollVersion: LongInt;
   { how long finding styles, laying out and painting have taken all together, until somebody sets it back to 0 }
   WorkMicros: Int64;
 
@@ -694,10 +692,10 @@ begin
     Inc(WorkMicros, PlatformMicros - Began);
   end;
   { Scrolling moves the pieces, but needs no new layout. }
-  if FPiecesVersion <> ScrollVersion then
+  if FPiecesVersion <> FWindow.MoveVersion then
   begin
     FindPieces;
-    FPiecesVersion := ScrollVersion;
+    FPiecesVersion := FWindow.MoveVersion;
   end;
 end;
 
@@ -1357,7 +1355,7 @@ begin
   if (Position.X = X) and (Position.Y = Y) then Exit;
   Position.X := X;
   Position.Y := Y;
-  Inc(ScrollVersion);
+  if WindowOf(Node) <> nil then Inc(WindowOf(Node).MoveVersion);
   Result := True;
 end;
 
