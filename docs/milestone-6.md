@@ -43,6 +43,7 @@ GitHub does the same after each change, and then runs the tests and the browser 
 | `BLAISE_ROOTS` | A file with certificates that are trusted besides Chrome's, such as that of a proxy |
 | `BLAISE_TIMES=1` | Writes how many microseconds each picture took, and how many tiles of it were drawn anew and kept |
 | `BLAISE_MEMORY=1` | Writes how much memory is in use each time that unused objects have been thrown away; with 2, also of which classes they are |
+| `BLAISE_MACHINE` | For tests: how many megabytes of memory the computer is to have |
 | `BLAISE_CHECK_STYLES=1` | For tests: after each change works out all styles twice, the short way and the full way, and writes down where they differ. Makes everything slower |
 
 **It is not yet safe for passwords or money.** All pages run in one process, and nobody has examined the code from outside.
@@ -88,6 +89,14 @@ Nothing else may hold a page that is gone. An object of a script knows all of th
 Unused objects are looked for between two tasks: when there are twice as many as after the last time, or when all memory together has grown by half, because a small object can own a large picture. A script can have at most a quarter of the computer's memory.
 
 A single task can also leave a lot behind. The turns of a mouse wheel that wait while a slow page is laid out are therefore handled for ten milliseconds at a time. And a script that changes a page and asks for a size, a thousand times in a loop, has the page laid out a thousand times. While it runs, only old layouts are thrown away, as nothing else can be told from what variables in Pascal still hold. A page of 3,000 paragraphs that does this stays at 94 MB, and was at 2 GB before.
+
+A computer with 1 GB, such as a Raspberry Pi 3, gets short of memory after half an hour of reading. After every search for unused objects `TBrowser.WatchMemory` therefore looks at how much is left in use:
+
+- From a quarter of the computer's memory on, pages that nobody sees lose their boxes, styles and drawn pictures. These are most of what a page needs, and are made anew when somebody looks at it. A list with 36,000 elements goes from 205 MB to 24 MB.
+- From two fifths on, the pages that were kept for going back go, and then the tabs that were not looked at for longest. They keep their title and are loaded again when they are selected. A page with a form that was sent, or that has something to lose, stays.
+- From three fifths on, the page that is shown gives way to one that says that there is not enough memory. Without that the program would end with all that is in it.
+
+Between two such searches less may be added on a small computer than on a large one. `BLAISE_MACHINE=1000` lets a large computer behave as if it had 1,000 MB.
 
 ## The browser's own parts are pages
 

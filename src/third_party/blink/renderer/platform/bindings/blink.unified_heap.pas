@@ -86,6 +86,7 @@ begin
   IsFull := False;
   FinishMarking;
   LastCount := CollectionCount;
+  Inc(CountOfCollections);
   if IsWatched then
     Tell;
 end;
@@ -105,6 +106,15 @@ begin
   MarkValue(Value);
 end;
 
+{ 0 if it is no number }
+function ValueOf(Text: PAnsiChar): Int64;
+var
+  Code: LongInt;
+begin
+  Val(ShortString(RawByteString(Text)), Result, Code);
+  if Code <> 0 then Result := 0;
+end;
+
 { Neither of the two units knows the other one. They have variables for what the other side should do, and these are
   filled here. }
 procedure JoinHeaps;
@@ -114,6 +124,9 @@ begin
   EmbedderHooks.MarkMore := More;
   MarkScriptValue := MarkScript;
   CollectBothHeaps := Collect;
+  { for tests on a large computer how it goes on a small one, in megabytes }
+  MemoryOfMachine := ValueOf(PlatformEnv('BLAISE_MACHINE')) shl 20;
+  if MemoryOfMachine = 0 then MemoryOfMachine := PlatformMemory;
   IsWatched := PlatformEnv('BLAISE_MEMORY') <> nil;
   TellsClasses := IsWatched and (PlatformEnv('BLAISE_MEMORY') = '2');
 end;

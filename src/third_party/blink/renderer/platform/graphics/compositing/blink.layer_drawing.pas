@@ -48,6 +48,7 @@ type
     Limit: SizeInt;
     { of the last picture: how many tiles were drawn, and how many were there already }
     Drawn, Found: LongInt;
+    property Count: LongInt read FCount;
     constructor Create;
   end;
 

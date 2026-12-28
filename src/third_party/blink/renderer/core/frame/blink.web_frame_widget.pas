@@ -58,6 +58,8 @@ type
     procedure Paint(const Target: TSkPixmap);
     { the next Paint is needed whatever happens }
     procedure Invalidate;
+    { nobody sees it now, and memory is short: what was drawn goes. False if there was nothing }
+    function ForgetPictures: Boolean;
     { what the mouse looks like where it is now }
     function Cursor: TWindowCursor;
     { the element that the mouse is over, or nil }
@@ -103,6 +105,15 @@ begin
   Visitor.Trace(FFrame);
   Visitor.Trace(FPaintedWindow);
   Visitor.Trace(FBar.Node);
+end;
+
+function TWebFrameWidget.ForgetPictures: Boolean;
+begin
+  Result := FTiles.Count > 0;
+  if not Result then Exit;
+  FTiles.Free;
+  FTiles := TTileCache.Create;
+  Invalidate;
 end;
 
 procedure TWebFrameWidget.Resize(Width, Height: LongInt);

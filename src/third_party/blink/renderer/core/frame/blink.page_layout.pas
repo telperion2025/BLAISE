@@ -117,6 +117,8 @@ type
     procedure UpdateStyle;
     { and its place }
     procedure UpdateLayout;
+    { Throws both away until somebody asks again. False if there was nothing }
+    function Forget: Boolean;
     { the index of its first piece, or -1 }
     function FirstPiece(Box: TLayoutObject): LongInt;
     function Piece(Index: LongInt): TShownPiece;
@@ -568,7 +570,8 @@ begin
   EnsureEngine;
   { the trees within controls are nothing that a script could see }
   KeepVersions;
-  if IsSamePage and (FEngine = Engine) and (Max(FDocument.WideVersion, FKeptShared) <= FDocument.StyledVersion) then
+  if IsSamePage and (FEngine = Engine) and (FStyleVersion <> High(QWord)) and (Max(FDocument.WideVersion,
+    FKeptShared) <= FDocument.StyledVersion) then
   begin
     ForgetBoxes(FDocument);
     IsSamePage := FEngine.RecalcChanged;
@@ -648,6 +651,34 @@ begin
     FindPieces;
     FPiecesVersion := ScrollVersion;
   end;
+end;
+
+{ Style sheets, pictures and fonts stay, as they would have to be loaded again. }
+function TPageLayout.Forget: Boolean;
+begin
+  Result := (FView <> nil) and not FIsUpdating;
+  if not Result then Exit;
+  ForgetStyles(FDocument);
+  FView := nil;
+  FResult := nil;
+  FreeAndNil(FBuilder);
+  { these are no objects of the heap, so they would point to where something was }
+  FPieces := nil;
+  FPieceCount := 0;
+  FClips := nil;
+  FFirst.Clear;
+  FLast.Clear;
+  FOrder.Clear;
+  FStyleVersion := High(QWord);
+  FLayoutVersion := High(QWord);
+  FPiecesVersion := -1;
+  { all styles are asked for anew, and not only what has changed since }
+  FDocument.StyledVersion := 0;
+end;
+
+function ForgetLayoutOfWindow(Window: TDOMWindow): Boolean;
+begin
+  Result := (Window.Parts['layout'] <> nil) and TPageLayout(Window.Parts['layout']).Forget;
 end;
 
 { Three steps: the transforms and clips as for drawing, then the order of the layers, then the walk itself. }
@@ -1319,6 +1350,7 @@ begin
 end;
 
 initialization
+  ForgetLayoutOf := ForgetLayoutOfWindow;
   StyleOfMarked := StyleOfSelection;
   IsChecking := PlatformEnv('BLAISE_CHECK_STYLES') <> nil;
 end.

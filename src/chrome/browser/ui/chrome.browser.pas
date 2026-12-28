@@ -29,6 +29,12 @@ type
     { of its small picture, looked for once for each document }
     Icon: UnicodeString;
     IconOf: TDOMWindow;
+    { the page was thrown away because memory was short, and is loaded again when somebody wants to see it }
+    IsDiscarded: Boolean;
+    { what it was called }
+    OldTitle: UnicodeString;
+    { which selection of a tab it was that showed this one last, counted from the beginning }
+    Shown: LongInt;
     procedure Trace(Visitor: TVisitor); override;
     function IsLoading: Boolean;
     function Title: UnicodeString;
@@ -62,6 +68,13 @@ type
     { from where the mouse went down until it goes up again all of it belongs to that part }
     FPressed: TWebFrameWidget;
     FCursor: TWindowCursor;
+    { what LoadingState was when the toolbar was told last }
+    FShownLoading: QWord;
+    { how many times a tab was selected }
+    FSelections: LongInt;
+    { WatchMemory looks again after this many collections, or at this time }
+    FCollections: LongInt;
+    FLooksAgainAt: Int64;
     FTitle: UnicodeString;
     { a task that takes the events of the window or draws is on its way }
     FHasTask: Boolean;
@@ -126,6 +139,8 @@ type
     procedure Obey(Command: TToolbarCommand; Number: LongInt; const Text: UnicodeString);
     procedure LookForPages;
     procedure ShowState;
+    { a number that is another one as soon as a tab begins or ends to load }
+    function LoadingState: QWord;
     procedure Paint;
     procedure Step;
     { how long to wait for the next time to draw. -1: for ever }
@@ -143,6 +158,8 @@ type
     procedure Trace(Visitor: TVisitor); override;
     { a new tab with that address. '' for an empty one }
     procedure AddTab(const Address: RawByteString);
+    { gives memory back when it gets short, first where nobody notices }
+    procedure WatchMemory;
     procedure SelectTab(Index: LongInt);
     procedure CloseTab(Index: LongInt);
     { shows that address in the tab that is seen }
@@ -159,7 +176,7 @@ uses
   blink.blob, blink.control_mouse, blink.element_geometry, blink.event_handler, blink.form_controls,
   blink.keyboard_event_manager, blink.selection, blink.session_history, net.stream_socket, network.url_loader,
   components.autocomplete_input, components.localized_error, blink.atomic_string, blink.autofocus,
-  blink.clipboard_commands, blink.core_initializer,
+  blink.clipboard_commands, blink.core_initializer, net.net_errors, v8.heap,
   blink.dom_window, blink.fetcher, blink.focus_controller, blink.fragment_painter, blink.names, blink.qualified_name,
   blink.reflection, blink.scrollbar, blink.string_functions;
 
@@ -206,6 +223,7 @@ end;
 
 function TTab.Title: UnicodeString;
 begin
+  if IsDiscarded then Exit(OldTitle);
   Result := Widget.Frame.Window.Document.Title;
   if Result = '' then Result := Address;
   if Result = '' then Result := 'New tab';
@@ -218,7 +236,7 @@ var
   Element: TElement;
   Rel: UnicodeString;
 begin
-  if (IconOf = Widget.Frame.Window) or (Widget.Frame.Window.Stage < TLoadStage.kWaiting) then Exit;
+  if IsDiscarded or (IconOf = Widget.Frame.Window) or (Widget.Frame.Window.Stage < TLoadStage.kWaiting) then Exit;
   IconOf := Widget.Frame.Window;
   Icon := '';
   Document := IconOf.Document;
@@ -917,8 +935,77 @@ begin
   if FTabs[FSelected].Widget.Frame.Window <> nil then SetFocusedWindow(FTabs[Index].Widget.Frame.Window);
   if Index <> FSelected then FToolbar.ResetAddress;
   FSelected := Index;
+  Inc(FSelections);
+  FTabs[Index].Shown := FSelections;
+  if FTabs[Index].IsDiscarded then
+  begin
+    FTabs[Index].IsDiscarded := False;
+    FTabs[Index].Widget.Frame.Reload;
+  end;
   FIsInToolbar := False;
   Layout;
+end;
+
+{ For computers with little memory, such as a Raspberry Pi with 1 GB, and for days with very many tabs. In three steps,
+  after how much is in use once all unused objects are gone:
+  from a quarter of the memory on, pages that nobody sees lose their boxes and pictures, which are made anew when
+  somebody looks at them; from two fifths on, pages that were kept for going back go, and then the tabs that were not
+  looked at for longest, one after the other, which are loaded again when they are selected; and from three fifths on
+  the page that is shown gives way to one that says why. That is bad, but if the system has none left, the program ends
+  with all that is in it. Chromium does all of this too, see its "discards" and "Aw, Snap!". }
+procedure TBrowser.WatchMemory;
+
+  { without the space between things, which grows as well. So the limits above are lower than one could think }
+  function Share: Double;
+  begin
+    Result := (Int64(GetFPCHeapStatus.CurrHeapUsed) + Int64(HeapUsed)) / MemoryOfMachine;
+  end;
+
+const
+  kHideAt = 0.25;
+  kDiscardAt = 0.4;
+  kGiveUpAt = 0.6;
+  { a page that has given way needs a moment to go }
+  kPause = 500 * 1000;
+var
+  Oldest: TTab;
+  Tab: TTab;
+  HasChanged: Boolean;
+begin
+  if MemoryOfMachine <= 0 then Exit;
+  if (CountOfCollections = FCollections) and ((FLooksAgainAt = 0) or (PlatformMicros < FLooksAgainAt)) then Exit;
+  if FLooksAgainAt <> 0 then CollectAllGarbage;
+  FLooksAgainAt := 0;
+  FCollections := CountOfCollections;
+  if Share < kHideAt then Exit;
+  HasChanged := False;
+  for Tab in FTabs do
+  begin
+    if Tab.Widget.Frame.ForgetLayouts(Tab <> FTabs[FSelected]) then HasChanged := True;
+    if (Tab <> FTabs[FSelected]) and Tab.Widget.ForgetPictures then HasChanged := True;
+  end;
+  if HasChanged then CollectAllGarbage;
+  FCollections := CountOfCollections;
+  if Share < kDiscardAt then Exit;
+  HasChanged := False;
+  for Tab in FTabs do
+    if (Tab.Widget.Frame.History <> nil) and Tab.Widget.Frame.History.ForgetAllPages then HasChanged := True;
+  if HasChanged then CollectAllGarbage;
+  FCollections := CountOfCollections;
+  if Share < kDiscardAt then Exit;
+  Oldest := nil;
+  for Tab in FTabs do
+    if (Tab <> FTabs[FSelected]) and not Tab.IsDiscarded and Tab.Widget.Frame.CanComeBack and
+      ((Oldest = nil) or (Tab.Shown < Oldest.Shown)) then Oldest := Tab;
+  if Oldest <> nil then
+  begin
+    Oldest.OldTitle := Oldest.Title;
+    Oldest.IsDiscarded := True;
+    Oldest.Widget.Frame.GiveUp(ERR_OUT_OF_MEMORY);
+  end
+  else if (Share >= kGiveUpAt) and not Page.Frame.Window.IsOfError then Page.Frame.GiveUp(ERR_OUT_OF_MEMORY)
+  else Exit;
+  FLooksAgainAt := PlatformMicros + kPause;
 end;
 
 procedure TBrowser.CloseTab(Index: LongInt);
@@ -1224,6 +1311,16 @@ begin
   end;
 end;
 
+{ One bit for each tab, below a one that says how many there are. With more than 63 tabs the first ones fall out. }
+function TBrowser.LoadingState: QWord;
+var
+  Tab: TTab;
+begin
+  Result := 1;
+  for Tab in FTabs do
+    Result := Result shl 1 or QWord(Ord(Tab.IsLoading));
+end;
+
 { Tells the toolbar and the window how all is now. }
 procedure TBrowser.ShowState;
 var
@@ -1232,6 +1329,7 @@ var
   History: TObject;
   Title: UnicodeString;
 begin
+  FShownLoading := LoadingState;
   Look := Default(TToolbarLook);
   SetLength(Look.Tabs, Length(FTabs));
   for I := 0 to High(FTabs) do
@@ -1322,6 +1420,8 @@ function TBrowser.TimeToStep: Int64;
 begin
   Result := TimeToPaint;
   if Result = 0 then Exit;
+  { The end of loading often changes nothing in the page itself, but the toolbar shows it. }
+  if LoadingState <> FShownLoading then Exit(0);
   if FNextBlink <> 0 then WaitUntil(FNextBlink);
   { news that are seen go after a while, and those that are new have to be shown }
   if (FNews <> '') and (FNoteText = FNews) then WaitUntil(FNoteUntil)
@@ -1378,7 +1478,7 @@ begin
   if FIsClosed then Exit;
   Blink;
   UpdateNote;
-  if TimeToPaint = 0 then
+  if (TimeToPaint = 0) or (LoadingState <> FShownLoading) then
   begin
     ShowState;
     Paint;
@@ -1399,7 +1499,11 @@ begin
   FWindow.OnHeld := WhileHeld;
   OnIsNetworkBusy := WindowIsOpen;
   Layout;
-  while not FIsClosed do RunTask;
+  while not FIsClosed do
+  begin
+    RunTask;
+    WatchMemory;
+  end;
   SaveProfile(True);
 end;
 

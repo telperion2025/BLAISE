@@ -17,7 +17,7 @@ implementation
 
 uses
   blaise.testing, base.strings.string_view, url.gurl, skia.pixmap, blink.core_initializer, blink.event_loop,
-  blink.fetcher, blink.local_frame, blink.page_layout, blink.fragment_painter, blink.layer_drawing,
+  net.net_errors, blink.fetcher, blink.local_frame, blink.page_layout, blink.fragment_painter, blink.layer_drawing,
   blink.paint_artifact, blink.session_history;
 
 var
@@ -400,6 +400,59 @@ begin
   Check(True);
 end;
 
+{ What happens to pages when memory is short: their boxes go and come back when they are needed, and at last the page
+  itself gives way to another one that says why, and can be loaded again. }
+procedure PageScriptTest_ShortOfMemory;
+var
+  Frame: TFrame;
+  Before: function(const Request: TFetchRequest; out Answer: TFetched): Boolean;
+  First: TDOMWindow;
+
+  procedure Wait;
+  begin
+    while RunTask do
+      ;
+  end;
+
+begin
+  PrepareCore;
+  Before := OnFetch;
+  OnFetch := Serve;
+  Frame := NewPage;
+  Frame.Navigate(TGURL.Create(SV(RawByteString('http://blaise.test/frame?1'))));
+  Wait;
+  First := Frame.Window;
+  EXPECT_EQ(LongWord($FF00FF00), ColorInTheCorner(First));
+  EXPECT_FALSE(Frame.ForgetLayouts(False), 'the page is still seen, and no other one is kept');
+  EXPECT_TRUE(Frame.ForgetLayouts(True));
+  EXPECT_FALSE(Frame.ForgetLayouts(True), 'they are gone already');
+  EXPECT_EQ(LongWord($FF00FF00), ColorInTheCorner(First));
+  { a page that is kept for going back }
+  Frame.Navigate(TGURL.Create(SV(RawByteString('http://blaise.test/frame?2'))));
+  Wait;
+  Frame.ForgetLayouts(False);
+  EXPECT_FALSE(Frame.ForgetLayouts(False));
+  Frame.Traverse(-1);
+  Wait;
+  EXPECT_TRUE(Frame.Window = First);
+  EXPECT_EQ(LongWord($FF00FF00), ColorInTheCorner(First));
+  { the page goes, but its address and the history stay }
+  EXPECT_TRUE(Frame.CanComeBack);
+  Frame.GiveUp(ERR_OUT_OF_MEMORY);
+  Wait;
+  EXPECT_TRUE(Frame.Window.IsOfError);
+  EXPECT_FALSE(Frame.Window = First);
+  EXPECT_EQ('http://blaise.test/frame?1', UTF8Encode(Frame.Window.Document.Url));
+  EXPECT_EQ(0, Frame.History.Index);
+  Frame.Reload;
+  Wait;
+  EXPECT_FALSE(Frame.Window.IsOfError);
+  EXPECT_EQ(LongWord($FF00FF00), ColorInTheCorner(Frame.Window));
+  EXPECT_EQ(2, Frame.History.Count);
+  OnFetch := Before;
+  Frame.Detach;
+end;
+
 { What is marked has the colors of ::selection, or those of the browser. }
 procedure PageScriptTest_SelectionColors;
 const
@@ -701,6 +754,7 @@ begin
   TEST('PageScriptTest', 'Import', PageScriptTest_Import);
   TEST('PageScriptTest', 'HistoryState', PageScriptTest_HistoryState);
   TEST('PageScriptTest', 'KeptPages', PageScriptTest_KeptPages);
+  TEST('PageScriptTest', 'ShortOfMemory', PageScriptTest_ShortOfMemory);
   TEST('PageScriptTest', 'SelectionColors', PageScriptTest_SelectionColors);
   TEST('PageScriptTest', 'StylesAfterChanges', PageScriptTest_StylesAfterChanges);
   TEST('PageScriptTest', 'LayoutInLoop', PageScriptTest_LayoutInLoop);

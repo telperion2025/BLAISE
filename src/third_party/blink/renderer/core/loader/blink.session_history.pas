@@ -82,6 +82,8 @@ type
     procedure Replace(Old, New_: THistoryItem);
     { throws away pages that were kept, if there are too many: those that are the furthest away }
     procedure ForgetPages;
+    { without exception. False if there was none }
+    function ForgetAllPages: Boolean;
   end;
 
 var
@@ -94,7 +96,7 @@ function IsMemoryShort: Boolean;
 implementation
 
 uses
-  v8.roots, blaise.platform;
+  v8.roots;
 
 const
   { as many as Chromium keeps }
@@ -270,10 +272,23 @@ function IsMemoryShort: Boolean;
 var
   Much: Int64;
 begin
-  Much := PlatformMemory div kShareOfMemory;
+  Much := MemoryOfMachine div kShareOfMemory;
   if (Much = 0) or (Much > MuchMemory) then
     Much := MuchMemory;
   Result := Int64(GetFPCHeapStatus.CurrHeapUsed) > Much;
+end;
+
+function TSessionHistory.ForgetAllPages: Boolean;
+var
+  Entry: THistoryNode;
+begin
+  Result := False;
+  for Entry in Entries do
+    if Entry.Item.Kept <> nil then
+    begin
+      Entry.Item.Kept := nil;
+      Result := True;
+    end;
 end;
 
 { Going from the present entry in both directions, the first few pages may stay. }

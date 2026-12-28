@@ -153,8 +153,8 @@ begin
   InitializeModulator;
   NameLayoutClasses;
   { A script that wants more than its share of the memory is stopped before the computer runs out of it. }
-  if (PlatformMemory > 0) and (PlatformMemory div 4 < HeapMaximum) then
-    HeapMaximum := PlatformMemory div 4;
+  if (MemoryOfMachine > 0) and (MemoryOfMachine div 4 < HeapMaximum) then
+    HeapMaximum := MemoryOfMachine div 4;
 end;
 
 { What the program calls over and over. Between two tasks nothing is on the stack that holds objects, which makes it the

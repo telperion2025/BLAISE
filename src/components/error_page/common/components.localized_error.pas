@@ -28,7 +28,10 @@ type
   end;
 
 const
-  kExplanations: array[0..13] of TExplanation = (
+  kExplanations: array[0..14] of TExplanation = (
+    (Error: ERR_OUT_OF_MEMORY; Title: 'Not enough memory';
+      Summary: 'This computer does not have enough memory for the page from <b>%s</b> together with all that is open. ' +
+      'It may help to close other tabs.'),
     (Error: ERR_NAME_NOT_RESOLVED; Title: 'This site can''t be reached';
       Summary: 'No computer with the name <b>%s</b> was found. Is there a mistake in the address?'),
     (Error: ERR_INTERNET_DISCONNECTED; Title: 'No internet'; Summary: 'This computer has no connection to the network.'),

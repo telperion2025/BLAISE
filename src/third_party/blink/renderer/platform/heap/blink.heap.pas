@@ -86,6 +86,12 @@ procedure CollectGarbageIfNeeded;
     not even a variable. It must not
   be called while something is being laid out or painted, as an array in a variable does not count. }
 procedure CollectLayoutIfNeeded;
+
+var
+  { how much the computer has, in bytes. 0 if it is not known }
+  MemoryOfMachine: Int64 = 0;
+  { how often all unused objects have been thrown away }
+  CountOfCollections: LongInt = 0;
 procedure AddLayoutClasses(const Classes: array of TGarbageCollectedClass);
 function NumberOfHeapObjects: SizeInt;
 type
@@ -323,7 +329,7 @@ end;
 
 { Everything that is not marked goes. The list is built anew without the dead ones before the first Destroy is called. }
 procedure FinishMarking;
-var I: SizeInt; Obj, Next, Last, Dead: TGarbageCollected; Bytes: SizeInt;
+var I: SizeInt; Obj, Next, Last, Dead: TGarbageCollected; Bytes: SizeInt; Growth: Int64;
 begin
   for I := 0 to Marker.FWeakCount - 1 do
     if not Marker.FWeak[I]^.FMarked then Marker.FWeak[I]^ := nil;
@@ -364,7 +370,11 @@ begin
     however large the page is. }
   if Bytes > kSmallestLimit then Limit := Bytes else Limit := kSmallestLimit;
   Bytes := GetFPCHeapStatus.CurrHeapUsed;
-  if Bytes div 2 > kSmallestGrowth then LimitOfAll := Bytes + Bytes div 2 else LimitOfAll := Bytes + kSmallestGrowth;
+  Growth := Max(Bytes div 2, kSmallestGrowth);
+  { On a small computer half as much again may be more than there is. Then the work is done more often instead. }
+  if MemoryOfMachine > 0 then
+    Growth := Min(Growth, Max(MemoryOfMachine div 2 - Int64(Bytes), kSmallestGrowth));
+  LimitOfAll := Bytes + PtrUInt(Growth);
   LimitOfLayout := LimitOfAll;
 end;
 

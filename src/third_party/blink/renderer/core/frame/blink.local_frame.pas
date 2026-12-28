@@ -119,6 +119,8 @@ type
     ReferrerPolicy: RawByteString;
     { what its answer said of keeping it }
     CacheControl: RawByteString;
+    { it only says why there is no page }
+    IsOfError: Boolean;
     { another page comes by itself, this many milliseconds after the event load. Below 0: none }
     RefreshDelay: Double;
     RefreshUrl: TGURL;
@@ -250,6 +252,12 @@ type
     { back or forward }
     procedure Traverse(Delta: LongInt);
     procedure Reload;
+    { For when memory is short. The first one shows an error page in place of the page. The second one tells whether the
+      page can be thrown away and loaded again without a loss, as far as that can be known. The third one throws away
+      the styles and boxes of all pages that are kept for going back, and if IsHidden also those of the page itself }
+    procedure GiveUp(Error: LongInt);
+    function CanComeBack: Boolean;
+    function ForgetLayouts(IsHidden: Boolean): Boolean;
     { changes the address and keeps the page }
     procedure SetUrl(const Url: TGURL; State: TTagged; Kind: TNavigationKind);
     { what pushState does: nobody hears of it }
@@ -335,6 +343,8 @@ procedure ReadPage(Window: TDOMWindow; const Answer: TFetched);
 procedure InitializeFrames;
 
 var
+  { Throws away the styles and boxes of a page. They are made anew when somebody needs them. False if there were none }
+  ForgetLayoutOf: function(Window: TDOMWindow): Boolean;
   { of an object, which shows something else then }
   RefuseAnswer: function(Frame: TFrame; IsGood: Boolean): Boolean;
   { what is shown in place of a page that could not be had. Error is one of net.net_errors }
@@ -402,6 +412,8 @@ type
     IsOfScript: Boolean;
     { the page has heard that it is about to go }
     HasWarned: Boolean;
+    { nobody is asked: the page gives way to one that says why. 0, or one of net.net_errors }
+    GivesUp: LongInt;
     Late: TFetched;
     procedure Trace(Visitor: TVisitor); override;
     procedure Run; override;
@@ -1663,6 +1675,9 @@ begin
   Children := nil;
   if History <> nil then
     History.ForgetPages;
+  { the boxes are most of what a page needs, and nobody sees them now }
+  if IsMemoryShort then
+    ForgetLayouts(False);
   { then all tabs have to give something }
   if IsMemoryShort then
     for Other in Pages.Obj.Frames do
@@ -1682,7 +1697,7 @@ begin
     must not be the very page that is wanted now. }
   Page := TKeptPage(AItem.Kept);
   AItem.Kept := nil;
-  if Assigned(SaveScroll) then
+  if not Window.IsOfError and Assigned(SaveScroll) then
     SaveScroll(Window, Item);
   StaysHere := MayBeKept;
   Unload(Self, StaysHere);
@@ -1774,7 +1789,7 @@ begin
   Old := Window;
   Origin := Old.Origin;
   { The place in the old page is noted while there still is one. }
-  if not Old.IsInitial and Assigned(SaveScroll) then
+  if not Old.IsInitial and not Old.IsOfError and Assigned(SaveScroll) then
     SaveScroll(Old, Item);
   StaysHere := False;
   { The empty first page goes without a word. }
@@ -1823,6 +1838,7 @@ begin
     Flags := Flags + Task.Sandbox;
   end;
   Window.Sandbox := Flags;
+  Window.IsOfError := Answer.Error <> 0;
   { MayBeKept looks at this when the page goes one day. }
   if not FindHeader(Answer.Headers, 'Cache-Control', Window.CacheControl) then
     Window.CacheControl := '';
@@ -1883,7 +1899,10 @@ begin
     Window.IsRestored := True;
     if Item.HasName then
       Name := Item.Name;
-  end;
+  end
+  { a page that is loaded again is still read at the same place }
+  else if (Kind = TNavigationKind.kReload) and (Task.Item <> nil) then
+    Window.IsRestored := True;
   { the page around it waits for this one now, and no more for the other }
   if (Parent <> nil) and not WasLoading and not IsLate then
     Parent.Window.AddBlocker;
@@ -1983,7 +2002,12 @@ begin
     Text := Content;
   end;
   { Only an iframe can have a srcdoc. At the top this address leads nowhere. }
-  if not HasText and Request.Url.IsAboutSrcdoc and (Frame.Parent = nil) then
+  if GivesUp <> 0 then
+  begin
+    IsFetched := False;
+    Answer.Error := GivesUp;
+  end
+  else if not HasText and Request.Url.IsAboutSrcdoc and (Frame.Parent = nil) then
     IsFetched := False
   else if HasText or Request.Url.IsAboutBlank or Request.Url.IsAboutSrcdoc then
   begin
@@ -2357,6 +2381,60 @@ begin
   T.Origin := Source.Origin;
   T.Sandbox := Source.Sandbox;
   Start(Self, T, nil);
+end;
+
+procedure TFrame.GiveUp(Error: LongInt);
+var
+  T: TNavigateTask;
+begin
+  if IsClosed or Window.IsUnloading then
+    Exit;
+  Restores := nil;
+  T := TNavigateTask.Create;
+  T.Item := Item;
+  T.Kind := TNavigationKind.kReload;
+  T.Request := TFetchRequest.Get(Item.Url);
+  { nobody is asked whether that is all right }
+  T.HasWarned := True;
+  T.GivesUp := Error;
+  Start(Self, T, nil);
+end;
+
+function TFrame.CanComeBack: Boolean;
+begin
+  Result := (Item <> nil) and Item.Url.SchemeIsHTTPOrHTTPS and (Item.Source <> nil) and
+    (TPageSource(Item.Source).Request.Method = 'GET') and (FNavigation = nil) and Window.IsLoadDone and
+    not Window.HasListeners('beforeunload') and (Opener = nil);
+end;
+
+function TFrame.ForgetLayouts(IsHidden: Boolean): Boolean;
+
+  procedure Forget(W: TDOMWindow; const Within: array of TFrame);
+  var
+    Child: TFrame;
+  begin
+    if ForgetLayoutOf(W) then
+      Result := True;
+    for Child in Within do
+      Forget(Child.Window, Child.Children);
+  end;
+
+var
+  Entry: THistoryNode;
+  Page: TKeptPage;
+begin
+  Result := False;
+  if not Assigned(ForgetLayoutOf) then
+    Exit;
+  if IsHidden then
+    Forget(Window, Children);
+  if History <> nil then
+    for Entry in History.Entries do
+    begin
+      Page := TKeptPage(Entry.Item.Kept);
+      if Page <> nil then
+        Forget(Page.Window, Page.Children);
+    end;
 end;
 
 procedure TFrame.Reload;
